@@ -10,3 +10,6 @@ Saved/
 *.VC.db
 *.opendb
 
+
+# Il gioco pronto sta in Gioco/ (file grossi con Git LFS)
+!Gioco/**

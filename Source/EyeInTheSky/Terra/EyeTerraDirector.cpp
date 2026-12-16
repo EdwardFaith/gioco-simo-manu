@@ -13,6 +13,7 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeTerraGrass.h"
+#include "Terra/EyeFriend.h"
 #include "Core/EyeAssets.h"
 
 #include "Components/AudioComponent.h"
@@ -1021,6 +1022,7 @@ void AEyeTerraGameMode::StartPlay()
 	World->SpawnActor<AEyeSpiderBot>(AEyeSpiderBot::StaticClass(), FTransform::Identity, P);
 	World->SpawnActor<AEyeSeaWar>(AEyeSeaWar::StaticClass(), FTransform::Identity, P);
 	World->SpawnActor<AEyeTerraGrass>(AEyeTerraGrass::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeFriend>(AEyeFriend::StaticClass(), FTransform::Identity, P);
 	Super::StartPlay();
 }
 

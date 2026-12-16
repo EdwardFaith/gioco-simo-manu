@@ -11,7 +11,7 @@ public class EyeInTheSky : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
 			"AIModule", "GameplayTasks", "NavigationSystem", "PhysicsCore",
-			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MediaAssets", "Media", "AudioMixer"
+			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MediaAssets", "Media", "AudioMixer", "Sockets", "Networking"
 		});
 
 		// Moduli del gioco (vedi ARCHITETTURA.md):

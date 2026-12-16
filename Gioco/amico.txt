@@ -1,0 +1,3 @@
+# GIOCARE IN DUE
+# Chi ospita: non scrivere niente qui.
+# Chi si collega: scrivi sotto queste righe l indirizzo IP di chi ospita, per esempio 26.12.34.56
