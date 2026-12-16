@@ -32,3 +32,15 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
 ## Registro
 
 - 2026-12-16, Claude di Manu: creato questo file. Inizio il multiplayer sul ramo `multiplayer`.
+- 2026-12-16, Claude di Edward (ramo `manu/pirati-spazio`): inizio LO SPAZIO NELLA MAPPA TERRA.
+  La nave-casa sopra 1,6 km non carica piu' Universe: il cielo diventa spazio nero con le stelle,
+  arrivano navi pirata a voxel, la nave-casa spara bordate (Q/E seduti in plancia) e si abbordano
+  le navi pirata (F alla porta) per combattere la ciurma e prendere il bottino.
+  Codice tutto nuovo in `Source/EyeInTheSky/Space/*` (attore `AEyeTerraSpace`, creato da solo).
+  Nei tuoi file solo agganci piccoli, segnati con `// SPAZIO`:
+  - `EyeTerraBase.h`: due getter pubblici (`GetShipOffset`, `GetShipDirX`);
+  - `EyeTerraBase.cpp` (`UpdateFlight`): tolto `OpenLevel(Universe)`, velocita' piu' alta nello spazio;
+  - `EyeSurvivor.cpp` (movimento): la "cornice nave" vale anche per le navi pirata; seduti in
+    plancia nello spazio Q/E non usano potere/calcio (sono le bordate);
+  - `EyeTerraSky.cpp` (`Evaluate`): il cielo sfuma nello spazio salendo.
+  Se cambi quelle funzioni, tieni le righe `// SPAZIO` o scrivimi qui. Unisco con una PR.
