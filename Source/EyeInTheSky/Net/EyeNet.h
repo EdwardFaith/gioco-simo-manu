@@ -1,0 +1,186 @@
+// EYE IN THE SKY - RETE: il multiplayer vero.
+//
+// Uno ospita (server "listen": gioca e fa da server), gli altri entrano: via Steam
+// (lobby, passa anche dietro i router di casa) o con l'indirizzo IP.
+// Il mondo e' generato uguale su ogni computer (stesso seme): in rete passano solo
+// le differenze (blocchi rotti e costruiti, nemici, giocatori, veicoli, esplosioni).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameStateBase.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Interfaces/OnlineSessionInterface.h"
+#include "Net/EyeNetTypes.h"
+#include "EyeNet.generated.h"
+
+class AEyeSurvivor;
+class AEyeTerraController;
+class FOnlineSessionSearch;
+
+namespace EyeNet
+{
+	/** In rete (ospite o server)? */
+	EYEINTHESKY_API bool IsNet(const UObject* Ctx);
+	/** Sei entrato nella partita di un altro (non comandi il mondo)? */
+	EYEINTHESKY_API bool IsClient(const UObject* Ctx);
+	/** Comandi il mondo (da solo o server)? */
+	inline bool IsAuthority(const UObject* Ctx) { return !IsClient(Ctx); }
+	/** Il giocatore di questo computer. */
+	EYEINTHESKY_API AEyeSurvivor* LocalSurvivor(const UObject* Ctx);
+	EYEINTHESKY_API AEyeTerraController* LocalController(const UObject* Ctx);
+	/** Tutti i giocatori (vivi e morti). */
+	EYEINTHESKY_API void Survivors(const UObject* Ctx, TArray<AEyeSurvivor*>& Out);
+	/** Il giocatore vivo piu' vicino a P (nessuno: nullptr). */
+	EYEINTHESKY_API AEyeSurvivor* NearestSurvivor(const UObject* Ctx, const FVector& P, float* OutDist = nullptr);
+
+	/** Vero mentre si applica una cosa arrivata dalla rete (non va rispedita). */
+	EYEINTHESKY_API bool IsApplying();
+	/** Il colpo e' la parte che il veicolo passa a chi guida (non va rimandato al veicolo). */
+	EYEINTHESKY_API bool IsVehiclePass();
+	struct FApplyScope
+	{
+		FApplyScope();
+		~FApplyScope();
+	};
+
+	/** Spawna sul computer le parti del mondo che non viaggiano in rete (voxel, cielo, regista...). */
+	EYEINTHESKY_API void SpawnWorld(UWorld* World);
+
+	/**
+	 * Un danno a un bersaglio che non comandiamo: lo spediamo a chi lo comanda.
+	 * Vero = spedito (o scartato perche' non e' nostro): chi chiama non deve applicarlo.
+	 */
+	EYEINTHESKY_API bool ForwardHit(AActor* Target, float Damage, const FDamageEvent& Event, AActor* Causer, int32 Part = -1);
+	/** Un comando (calcio, esecuzione, recluta...) a un nemico che non comandiamo. */
+	EYEINTHESKY_API bool ForwardCommand(AActor* Target, uint8 Kind, float Amount, AActor* Causer, const FVector& Dir = FVector::ForwardVector);
+	/** Il pacchetto di un colpo / di un comando. */
+	EYEINTHESKY_API FEyeNetHit MakeHit(AActor* Target, float Damage, const FDamageEvent& Event, AActor* Causer, int32 Part = -1);
+	EYEINTHESKY_API FEyeNetHit MakeCommand(AActor* Target, uint8 Kind, float Amount, AActor* Causer, const FVector& Dir = FVector::ForwardVector);
+	/** Applica un colpo arrivato dalla rete. */
+	EYEINTHESKY_API void ApplyHit(AActor* Target, const FEyeNetHit& Hit);
+	/** Sul server: consegna un colpo a chi comanda il bersaglio (se e' un giocatore, al suo computer). */
+	EYEINTHESKY_API void DeliverHit(AActor* Target, const FEyeNetHit& Hit);
+	/** Il nome del giocatore (Steam o "GIOCATORE n"). */
+	EYEINTHESKY_API FString NameOf(const AActor* Pawn);
+
+	/** Impacchetta i blocchi cambiati (X, Y int32; Z uint16; tipo uint8). */
+	EYEINTHESKY_API void PackVoxels(const TArray<FIntVector>& V, const TArray<uint8>& T, int32 From, int32 Count, TArray<uint8>& Out);
+	EYEINTHESKY_API void ApplyVoxels(const UObject* Ctx, const TArray<uint8>& Data);
+}
+
+/**
+ * Lo stato della partita, uguale per tutti: l'ora del giorno, e il canale per le
+ * cose che tutti devono sapere (blocchi, esplosioni, proiettili nemici, chi ha ucciso chi).
+ */
+UCLASS()
+class EYEINTHESKY_API AEyeNetState : public AGameStateBase
+{
+	GENERATED_BODY()
+
+public:
+	AEyeNetState();
+	static AEyeNetState* Get(const UObject* Ctx);
+
+	virtual void OnRep_ReplicatedHasBegunPlay() override;
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+	UFUNCTION(NetMulticast, Reliable) void Multicast_Voxels(const TArray<uint8>& Data, int32 Origin);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Boom(FVector_NetQuantize Center, float Radius, int32 Origin);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Bullet(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode);
+	UFUNCTION(NetMulticast, Reliable) void Multicast_Feed(const FString& Text, AActor* Killer, AActor* Victim);
+
+	/** Un blocco e' cambiato qui (chiamato dal mondo voxel). */
+	void OnLocalVoxel(const FIntVector& V, uint8 Type);
+	/** Esplosione qui: gli altri la vedono e sentono (i danni li fa chi l'ha causata). */
+	void OnLocalBoom(const FVector& Center, float Radius);
+	/** Sul server: blocchi arrivati da un giocatore. */
+	void ServerVoxels(const TArray<uint8>& Data, int32 Origin);
+	void ServerBoom(const FVector& Center, float Radius, int32 Origin);
+	/** Sul server: un nuovo giocatore deve ricevere tutti i blocchi cambiati finora. */
+	void SendHistoryTo(AEyeTerraController* PC);
+	/** Il numero di questo computer per le cose spedite (chi le ha mandate non le riapplica). */
+	static int32 LocalOrigin(const UObject* Ctx);
+
+	/** Ora del giorno decisa da chi ospita. */
+	UPROPERTY(Replicated) float DayTime = -1.f;
+
+private:
+	void FlushVoxels();
+	TArray<FIntVector> OutV;
+	TArray<uint8> OutT;
+	TArray<FVector> OutBoom;
+	TArray<float> OutBoomR;
+	/** Sul server: ogni blocco cambiato nella partita (per chi entra dopo). */
+	TMap<FIntVector, uint8> History;
+	struct FHistorySend
+	{
+		TWeakObjectPtr<AEyeTerraController> PC;
+		TArray<FIntVector> V;
+		TArray<uint8> T;
+		int32 Next = 0;
+	};
+	TArray<FHistorySend> HistorySends;
+	float TimeClock = 0.f;
+	bool bWorldSpawned = false;
+};
+
+/**
+ * Le partite: ospitare, cercare, entrare. Vive per tutto il gioco (anche fra un
+ * livello e l'altro).
+ */
+UCLASS()
+class EYEINTHESKY_API UEyeSessions : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UEyeSessions* Get(const UObject* Ctx);
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** Steam e' aperto e funziona? */
+	bool HasSteam() const;
+	FString GetMyName() const;
+
+	/** Ospita: la partita riparte aperta agli altri. */
+	void Host();
+	/** Cerca le partite (Steam). */
+	void Find();
+	/** Entra nella partita trovata numero i. */
+	void JoinFound(int32 Index);
+	/** Entra con l'indirizzo (IP o IP:porta). */
+	void JoinAddress(const FString& Address);
+	/** Esce dalla partita e torna al menu. */
+	void LeaveToMenu();
+	/** Apre la finestra di Steam per invitare gli amici. */
+	void InviteFriends();
+
+	struct FFound { FString Host; int32 Players = 0; int32 MaxPlayers = 0; int32 Ping = 0; };
+	const TArray<FFound>& GetFound() const { return Found; }
+	bool IsSearching() const { return bSearching; }
+	bool IsBusy() const { return bBusy; }
+
+	/** Il menu iniziale e' gia' stato chiuso (si gioca). */
+	bool bMenuDone = false;
+	/** Messaggio da mostrare nel menu (errori, stato). */
+	FString Status;
+
+private:
+	void OnCreateDone(FName Name, bool bOk);
+	void OnFindDone(bool bOk);
+	void OnJoinDone(FName Name, EOnJoinSessionCompleteResult::Type Result);
+	void OnInviteAccepted(bool bOk, int32 User, FUniqueNetIdPtr Who, const FOnlineSessionSearchResult& Result);
+	void OnDestroyThenHost(FName Name, bool bOk);
+	void OnNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
+	void OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);
+	void CreateNow();
+	IOnlineSessionPtr Sessions() const;
+
+	TSharedPtr<FOnlineSessionSearch> Search;
+	TArray<FFound> Found;
+	bool bSearching = false;
+	bool bBusy = false;
+	FDelegateHandle CreateHandle, FindHandle, JoinHandle, InviteHandle, DestroyHandle;
+};

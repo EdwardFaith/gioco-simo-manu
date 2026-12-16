@@ -13,7 +13,7 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeTerraGrass.h"
-#include "Terra/EyeFriend.h"
+#include "Net/EyeNet.h"
 #include "Core/EyeAssets.h"
 
 #include "Components/AudioComponent.h"
@@ -655,6 +655,32 @@ void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, f
 	if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Shooter)) { B.bFriendly = E->IsAlly(); }
 	if (Cast<AEyeTerraBase>(Shooter)) { B.bFriendly = true; }
 	if (Cast<AEyeSpiderBot>(Shooter)) { B.bFriendly = true; }
+	if (EyeNet::IsClient(this))
+	{
+		// chi entra non spara per i nemici (li comanda chi ospita): solo il ragno e la base sono suoi
+		if (!B.bFriendly) { return; }
+		B.bCosmetic = true;
+	}
+	Bullets.Add(B);
+	if (EyeNet::IsNet(this) && !B.bCosmetic)
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(this))
+		{
+			NS->Multicast_Bullet(Start, InVel, Color.ToFColor(true), Explode);
+		}
+	}
+}
+
+void AEyeTerraDirector::FireCosmetic(const FVector& Start, const FVector& InVel, const FLinearColor& Color, float Explode)
+{
+	FEyeBullet B;
+	B.Pos = Start;
+	B.Vel = InVel;
+	B.Damage = 0.f;
+	B.Life = 3.f;
+	B.Color = Color;
+	B.Explode = Explode;
+	B.bCosmetic = true;
 	Bullets.Add(B);
 }
 
@@ -674,13 +700,41 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		FVector End = A + Step;
 		bool bDone = B.Life <= 0.f;
 
-		// Il giocatore
-		if (Player && !Player->IsDead() && Player != B.Owner.Get() && !B.bFriendly)
+		// I giocatori (in rete: tutti; il danno arriva al computer di chi e' colpito)
+		if (!B.bCosmetic && !B.bFriendly)
+		{
+			TArray<AEyeSurvivor*> All;
+			EyeNet::Survivors(this, All);
+			for (AEyeSurvivor* Other : All)
+			{
+				if (Other == Player || Other->IsDead() || Other == B.Owner.Get()) { continue; }
+				const FVector C = Other->GetActorLocation() + FVector(0, 0, 110);
+				if (FMath::PointDistToSegment(C, A, End) < 42.f || FMath::PointDistToSegment(C + FVector(0, 0, 50), A, End) < 30.f)
+				{
+					FPointDamageEvent Ev;
+					Ev.Damage = B.Damage;
+					Ev.ShotDirection = Dir;
+					Ev.HitInfo.ImpactPoint = C;
+					Other->TakeDamage(B.Damage, Ev, nullptr, B.Owner.Get());
+					bDone = true;
+					End = C;
+					break;
+				}
+			}
+		}
+		// Il giocatore di questo computer
+		if (Player && !Player->IsDead() && Player != B.Owner.Get() && !B.bFriendly && !bDone)
 		{
 			const FVector Chest = Player->GetActorLocation() + FVector(0, 0, 110);
 			const FVector Head = Player->GetEye();
 			const float D = FMath::Min(FMath::PointDistToSegment(Chest, A, End), FMath::PointDistToSegment(Head, A, End));
-			if (D < 42.f)
+			if (D < 42.f && B.bCosmetic)
+			{
+				// il colpo vero lo calcola chi ospita: qui solo la scia finisce sul petto
+				bDone = true;
+				End = Chest;
+			}
+			else if (D < 42.f)
 			{
 				FPointDamageEvent Ev;
 				Ev.Damage = B.Damage;
@@ -707,6 +761,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 				if (E)
 				{
 					FPointDamageEvent Ev(B.Damage, Hit, Dir, nullptr);
+					if (!B.bCosmetic)
 					E->TakeDamage(B.Damage, Ev, nullptr, B.Owner.Get());
 					bDone = true;
 					End = Hit.ImpactPoint;
@@ -721,7 +776,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			float D = 0.f;
 			if (W->Raycast(A, Dir, Len, V, Hit, N, D))
 			{
-				if (B.Explode <= 0.f) { W->HitVoxel(V, 1, Hit, N); }
+				if (B.Explode <= 0.f && !B.bCosmetic) { W->HitVoxel(V, 1, Hit, N); }
 				if (FX)
 				{
 					FX->Sparks(Hit, N, 5, B.Color, 600.f);
@@ -733,7 +788,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			}
 		}
 		// Le palle di fuoco esplodono dove arrivano
-		if (bDone && B.Explode > 0.f && W)
+		if (bDone && B.Explode > 0.f && W && !B.bCosmetic)
 		{
 			W->Detonate(End, B.Explode, B.Damage * 1.5f, B.Owner.Get());
 		}
@@ -983,7 +1038,20 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 	Time += Dt;
 	AEyeSurvivor* Player = ThePlayer(this);
 	UpdateEnvironment(Dt, Player);
-	UpdateSpawns(Dt, Player);
+	// i nemici li mette chi ospita (e chi entra li riceve): attorno a ogni giocatore, a turno
+	if (!EyeNet::IsClient(this))
+	{
+		SpawnTurnTimer -= Dt;
+		if (SpawnTurnTimer <= 0.f || !SpawnFor.IsValid())
+		{
+			SpawnTurnTimer = 4.f;
+			TArray<AEyeSurvivor*> All;
+			EyeNet::Survivors(this, All);
+			All.RemoveAll([](const AEyeSurvivor* S) { return S->IsDead() || !S->IsReady(); });
+			SpawnFor = All.Num() ? All[(SpawnTurn++) % All.Num()] : Player;
+		}
+		UpdateSpawns(Dt, SpawnFor.IsValid() ? SpawnFor.Get() : Player);
+	}
 	SlowMo = FMath::Max(0.f, SlowMo - Dt);
 	UpdateBullets(Dt * (SlowMo > 0.f ? 0.15f : 1.f), Player);
 	UpdatePickups(Dt, Player);
@@ -998,32 +1066,27 @@ AEyeTerraGameMode::AEyeTerraGameMode()
 	DefaultPawnClass = AEyeSurvivor::StaticClass();
 	PlayerControllerClass = AEyeTerraController::StaticClass();
 	HUDClass = AEyeTerraHUD::StaticClass();
+	GameStateClass = AEyeNetState::StaticClass();
 }
 
 void AEyeTerraGameMode::StartPlay()
 {
-	UWorld* World = GetWorld();
-	FActorSpawnParameters P;
-	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (!AEyeVoxelWorld::Get(this))
-	{
-		World->SpawnActor<AEyeVoxelWorld>(AEyeVoxelWorld::StaticClass(), FTransform::Identity, P);
-	}
-	AEyeTerraFX::Get(this);
-	if (!AEyeTerraDirector::Get(this))
-	{
-		World->SpawnActor<AEyeTerraDirector>(AEyeTerraDirector::StaticClass(), FTransform::Identity, P);
-	}
-	World->SpawnActor<AEyeSkyWar>(AEyeSkyWar::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeColossi>(AEyeColossi::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeTerraSky>(AEyeTerraSky::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeTerraPlaces>(AEyeTerraPlaces::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeTerraBase>(AEyeTerraBase::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeSpiderBot>(AEyeSpiderBot::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeSeaWar>(AEyeSeaWar::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeTerraGrass>(AEyeTerraGrass::StaticClass(), FTransform::Identity, P);
-	World->SpawnActor<AEyeFriend>(AEyeFriend::StaticClass(), FTransform::Identity, P);
+	// lo stesso mondo lo costruisce da se' anche chi entra (Net/EyeNet.cpp). "L'amico" via MQTT non serve
+	// piu': ora c'e' il multiplayer vero.
+	EyeNet::SpawnWorld(GetWorld());
 	Super::StartPlay();
+}
+
+void AEyeTerraGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (NewPlayer && !NewPlayer->IsLocalController())
+	{
+		if (AEyeNetState* S = AEyeNetState::Get(this))
+		{
+			S->SendHistoryTo(Cast<AEyeTerraController>(NewPlayer));
+		}
+	}
 }
 
 // ======================================================================
@@ -1038,6 +1101,12 @@ void AEyeTerraController::BeginPlay()
 {
 	Super::BeginPlay();
 	SetInputMode(FInputModeGameOnly());
+	// il menu all'avvio (solo la prima volta, da soli: in rete si e' gia' scelto)
+	if (IsLocalController() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu")))
+	{
+		UEyeSessions* S = UEyeSessions::Get(this);
+		if (S && !S->bMenuDone) { OpenEyeMenu(false); }
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")))
 	{
 		EyeTerraTest();

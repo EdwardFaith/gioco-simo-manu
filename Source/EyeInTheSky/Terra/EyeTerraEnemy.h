@@ -35,6 +35,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Net/EyeNetTypes.h"
 #include "EyeTerraEnemy.generated.h"
 
 class UStaticMeshComponent;
@@ -97,6 +98,13 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+	/** In rete: un colpo applicato da chi comanda, ripetuto da tutti (pezzi che volano, morte). */
+	UFUNCTION(NetMulticast, Reliable) void Multicast_Hit(const FEyeNetHit& Hit);
+	/** Il pezzo del corpo di una mesh (-1 nessuno) e viceversa: in rete viaggia il numero. */
+	int32 GetPartOf(const UPrimitiveComponent* Mesh) const;
+	UPrimitiveComponent* GetPartMesh(int32 Part) const;
 
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
@@ -120,20 +128,20 @@ public:
 	/** Diventa ostile al giocatore (gli hai sparato, hai sparato ai suoi). */
 	void Provoke(const FVector& From);
 	/** Recluta: ti segue e combatte per te. */
-	void Recruit();
+	void Recruit(AEyeSurvivor* By = nullptr);
 	/** Hacking mentale: per un po' combatte per te. */
 	void Hack(float Seconds);
 	bool IsHacked() const { return HackTime > 0.f; }
 	/** Fermo tempo: rallentato per un po'. */
 	void SetSlowed(float Seconds);
 	/** Gli alleati: aspetta qui / seguimi. */
-	void ToggleWait() { bWaiting = !bWaiting; Home = GetActorLocation(); HomeRadius = 300.f; bHomeSet = bWaiting; }
+	void ToggleWait();
 	bool IsWaiting() const { return bWaiting; }
 
 	/** Il luogo da cui viene (0 = nessuno) e il tipo di mercante. */
-	uint64 PlaceId = 0;
-	uint8 TraderKind = 0;   // 0 banditi, 1 sopravvissuti, 2 armaiolo, 3 elettricista, 4 bottegaio
-	FString NpcName;
+	UPROPERTY(Replicated) uint64 PlaceId = 0;
+	UPROPERTY(Replicated) uint8 TraderKind = 0;   // 0 banditi, 1 sopravvissuti, 2 armaiolo, 3 elettricista, 4 bottegaio
+	UPROPERTY(Replicated) FString NpcName;
 	bool IsAlerted() const { return bAlerted; }
 	FVector GetHeadLocation() const;
 	FVector GetCenter() const;
@@ -179,10 +187,22 @@ private:
 	/** Vola verso un punto (i celesti). */
 	void Fly(float Dt, const FVector& To, float MaxSpeed, float Response);
 
-	EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
-	uint8 Team = EyeTeam::Monsters;
-	bool bHostileToPlayer = true;
-	bool bArmed = true;
+	UPROPERTY(Replicated) EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
+	UPROPERTY(Replicated) uint8 Team = EyeTeam::Monsters;
+	UPROPERTY(Replicated) bool bHostileToPlayer = true;
+	UPROPERTY(Replicated) bool bArmed = true;
+	// --- Rete ---
+	/** Lo stato per chi non lo comanda (posizione, direzione, a terra, morto...). */
+	UPROPERTY(Replicated) FEyeNetEnemy Net;
+	uint8 SeenAttack = 0;
+	float LastAttackTimer = 0.f;
+	/** Chi l'ha colpito per ultimo (a lui il merito dell'uccisione). */
+	TWeakObjectPtr<AActor> LastHitBy;
+	/** Chi l'ha reclutato (lo segue). */
+	TWeakObjectPtr<AEyeSurvivor> Leader;
+	/** Su chi entra: si muove coi dati che arrivano, senza pensare. */
+	void TickRemote(float Dt);
+	void WriteNet();
 	bool bHomeSet = false;
 	float HomeRadius = 1500.f;
 	float HackTime = 0.f;

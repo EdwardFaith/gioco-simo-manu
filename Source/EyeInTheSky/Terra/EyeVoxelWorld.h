@@ -162,6 +162,12 @@ public:
 	int32 Carve(const FVector& Center, float Radius, bool bScorch = true, int32 MaxDebris = 90);
 	/** Esplosione completa: scava, fiamme, fumo, suono, scossa, danno a chi e' vicino. */
 	void Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause);
+	/** Solo la parte da vedere e sentire di un'esplosione (fuoco, suono, scossa): in rete, quelle degli altri. */
+	void DetonateFX(const FVector& Center, float Radius);
+	/** Un blocco cambiato da un altro giocatore (se la colonna non c'e' ancora, aspetta). */
+	void ApplyRemoteVoxel(const FIntVector& V, uint8 Type);
+	/** In rete, su chi ospita: dove sono gli altri giocatori (il mondo resta vivo anche li'). */
+	TArray<FVector> ExtraFoci;
 	/** Il raggio di luce celeste: scava un cilindro lungo la linea. */
 	void CarveLine(const FVector& A, const FVector& B, float Radius);
 	/** Stacca dei blocchi dal mondo e ne fa una mesh sola (la nave che decolla). OutOrigin = angolo minimo. */
@@ -183,6 +189,8 @@ public:
 	bool bHasFocus = false;
 
 private:
+	bool bNetSync = false;
+	TMap<FIntPoint, TArray<TPair<FIntVector, uint8>>> PendingRemote;
 	FEyeVoxColumn* FindColumn(const FIntPoint& Key) const;
 	void UpdateColumns(double Now);
 	void LaunchGen(FEyeVoxColumn& C);

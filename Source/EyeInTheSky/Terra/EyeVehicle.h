@@ -14,6 +14,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Net/EyeNetTypes.h"
 #include "EyeVehicle.generated.h"
 
 class AEyeSurvivor;
@@ -31,7 +32,18 @@ class EYEINTHESKY_API AEyeVehicle : public AActor
 public:
 	AEyeVehicle();
 	static AEyeVehicle* Spawn(UWorld* World, EEyeVehicleKind Kind, const FVector& Ground, float Yaw);
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+	// --- Rete: lo comanda chi guida (fermo: chi ospita) ---
+	bool IsDrivenLocally() const;
+	/** Chi guida (anche da un altro computer). */
+	AEyeSurvivor* GetNetDriver() const { return NetDriverPawn; }
+	/** Su chi ospita: qualcuno sale o scende. */
+	void ServerSetDriver(AEyeSurvivor* S, AController* By);
+	/** Su chi ospita: dove sta il veicolo guidato da un altro. */
+	void ReceiveState(const FEyeNetVehicle& S);
 
 	EEyeVehicleKind GetKind() const { return Kind; }
 	const TCHAR* GetKindName() const;
@@ -73,7 +85,19 @@ private:
 	void Wreck();
 	static bool bPassing;
 
-	EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
+	UPROPERTY(Replicated) EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
+	UPROPERTY(Replicated) FEyeNetVehicle Net;
+	UPROPERTY(Replicated) TObjectPtr<AEyeSurvivor> NetDriverPawn;
+	UFUNCTION() void OnRep_Wrecked();
+	/** Lo simula questo computer (chi guida, o chi ospita se nessuno guida)? */
+	bool IsSimulating() const;
+	void SendNet(float Dt);
+	void FollowNet(float Dt);
+	void WreckLook();
+	void CannonFX(const FVector& Muzzle);
+	float NetClock = 0.f;
+	uint8 SeenShots = 0;
+	bool bBuilt = false;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;        // scocca: si inclina
 	UPROPERTY() TObjectPtr<USceneComponent> Turret;      // carro: segue lo sguardo
 	UPROPERTY() TObjectPtr<USceneComponent> SteerWheel;  // il volante (gira con lo sterzo)
@@ -95,8 +119,9 @@ private:
 	float Reload = 0.f, HumTimer = 0.f, HitTimer = 0.f, RunTimer = 0.f;
 	float IdleTime = 0.f;
 	bool bGrounded = false;
-	float Health = 400.f, MaxHealth = 400.f;
-	bool bWrecked = false;
+	UPROPERTY(Replicated) float Health = 400.f;
+	float MaxHealth = 400.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Wrecked) bool bWrecked = false;
 	float SmokeTimer = 0.f;
 	TWeakObjectPtr<AEyeSurvivor> Driver;
 	float EyeHeight = 165.f;

@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraEnemy.h"
+#include "Net/EyeNetTypes.h"
 #include "EyeTerraDirector.generated.h"
 
 class UDirectionalLightComponent;
@@ -38,6 +39,7 @@ struct FEyeBullet
 	FLinearColor Color = FLinearColor(1.f, 0.45f, 0.12f);
 	float Explode = 0.f;   // raggio dell'esplosione all'impatto (0 = niente)
 	bool bFriendly = false; // sparato da un tuo alleato: non ti colpisce
+	bool bCosmetic = false; // in rete, da chi entra: solo da vedere (il colpo vero lo calcola chi ospita)
 };
 
 struct FEyePickup
@@ -75,6 +77,8 @@ public:
 	/** Il relitto (la nave caduta): si saccheggia una volta. */
 	bool IsWreckLooted() const { return bWreckLooted; }
 	AEyeTerraEnemy* SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet);
+	/** In rete, da chi entra: un proiettile nemico sparato dal server, solo da vedere. */
+	void FireCosmetic(const FVector& Start, const FVector& Vel, const FLinearColor& Color, float Explode);
 
 	/** Il bioma in cui e' il giocatore (per HUD e colori). */
 	EyeTerra::EBiome GetBiome() const { return CurrentBiome; }
@@ -136,6 +140,10 @@ private:
 	float GangTimer = 120.f;
 	float Time = 0.f;
 	float CleanTimer = 0.f;
+	// in rete: attorno a chi mettere i nemici (a turno fra i giocatori)
+	TWeakObjectPtr<AEyeSurvivor> SpawnFor;
+	float SpawnTurnTimer = 0.f;
+	int32 SpawnTurn = 0;
 };
 
 /** La modalita' del pianeta di partenza: si nasce a piedi, nelle rovine. */
@@ -147,6 +155,8 @@ class EYEINTHESKY_API AEyeTerraGameMode : public AGameModeBase
 public:
 	AEyeTerraGameMode();
 	virtual void StartPlay() override;
+	/** Chi entra a partita iniziata riceve i blocchi gia' cambiati. */
+	virtual void PostLogin(APlayerController* NewPlayer) override;
 };
 
 /** Il controllore: morte e ciclo, la nave, i comandi di prova. */
@@ -158,7 +168,33 @@ class EYEINTHESKY_API AEyeTerraController : public APlayerController
 public:
 	AEyeTerraController();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void PlayerTick(float DeltaTime) override;
+
+	// --- Menu (Net/EyeMenu) ---
+	void OpenEyeMenu(bool bPause);
+	void CloseEyeMenu();
+	bool IsEyeMenuOpen() const { return EyeMenu.IsValid(); }
+
+	// --- Rete (Net/EyeNet.cpp) ---
+	/** Un colpo a qualcosa che comanda un altro computer. */
+	UFUNCTION(Server, Reliable) void Server_Hit(AActor* Target, const FEyeNetHit& Hit);
+	UFUNCTION(Client, Reliable) void Client_Hit(AActor* Target, const FEyeNetHit& Hit);
+	/** Blocchi cambiati da chi e' entrato. */
+	UFUNCTION(Server, Reliable) void Server_Voxels(const TArray<uint8>& Data);
+	/** Blocchi cambiati prima che entrassi. */
+	UFUNCTION(Client, Reliable) void Client_Voxels(const TArray<uint8>& Data);
+	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);
+	/** Un'uccisione fatta da te (calcolata da chi comanda i nemici). */
+	UFUNCTION(Client, Reliable) void Client_AddKill(int32 Points, const FString& How, bool bInnocent);
+	/** Sei morto (Killer: chi ti ha ucciso, se e' un giocatore). */
+	UFUNCTION(Server, Reliable) void Server_Died(AActor* Killer);
+	/** Sali / scendi da un veicolo. */
+	UFUNCTION(Server, Reliable) void Server_Drive(AActor* Vehicle, bool bEnter);
+	/** Il veicolo che guidi: dove sta. */
+	UFUNCTION(Server, Unreliable) void Server_VehicleState(AActor* Vehicle, const FEyeNetVehicle& State);
+	/** Hai sparato: gli altri vedono e sentono. */
+	UFUNCTION(Server, Unreliable) void Server_Shot(const FEyeNetShot& Shot);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();
@@ -175,6 +211,8 @@ public:
 	UFUNCTION(Exec) void EyeGoBiome(int32 Kind);
 
 private:
+	TSharedPtr<class SEyeMenu> EyeMenu;
+	TSharedPtr<class SWidget> MenuOverlay;
 	void RunTest(float Dt);
 	void GoToPlace(int32 Type, FRotator* OutLook = nullptr);
 	bool GoToBiome(int32 Kind, FRotator& OutLook);

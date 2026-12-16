@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+#include "Net/EyeNet.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -447,7 +448,7 @@ void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 	const float D = FVector::Dist(F.Pos, PlayerPos);
 	if (W && D < 9000.f && W->IsGeneratedAt(F.Pos))
 	{
-		W->Detonate(F.Pos, 520.f, 300.f, nullptr);
+		if (EyeNet::IsClient(this)) { W->DetonateFX(F.Pos, 520.f); } else { W->Detonate(F.Pos, 520.f, 300.f, nullptr); }   // in rete le bombe vere sono di chi ospita
 		if (FX)
 		{
 			FX->Fireball(F.Pos, 700.f);
@@ -715,7 +716,7 @@ void AEyeSkyWar::UpdateShells(float Dt, const FVector& PlayerPos)
 		if (W && W->IsGeneratedAt(P))
 		{
 			P.Z = W->GroundZ(P);
-			W->Detonate(P, 420.f, 260.f, nullptr);
+			if (EyeNet::IsClient(this)) { W->DetonateFX(P, 420.f); } else { W->Detonate(P, 420.f, 260.f, nullptr); }
 			if (FX)
 			{
 				FX->Fireball(P, 500.f);

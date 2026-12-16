@@ -7,6 +7,9 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Net/EyeNet.h"
+#include "Net/UnrealNetwork.h"
 
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -21,11 +24,17 @@ AEyeVehicle::AEyeVehicle()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	bReplicates = true;
+	SetReplicateMovement(false);
+	SetNetUpdateFrequency(20.f);
+	SetNetCullDistanceSquared(50000.f * 50000.f);
 }
 
 AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVector& Ground, float InYaw)
 {
 	if (!World) { return nullptr; }
+	// in rete i veicoli li mette chi ospita (e arrivano a tutti)
+	if (World->GetNetMode() == NM_Client) { return nullptr; }
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Ground, FRotator(0.f, InYaw, 0.f), SP);
@@ -34,6 +43,9 @@ AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVe
 	V->Pos = Ground;
 	V->Yaw = InYaw;
 	V->Build();
+	V->bBuilt = true;
+	V->Net.Pos = Ground;
+	V->Net.Yaw = InYaw;
 	return V;
 }
 
@@ -299,6 +311,12 @@ float AEyeVehicle::GroundAt(const FVector& XY, float FromZ, bool& bHit) const
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
 	if (!P || Driver.IsValid() || bWrecked) { return; }
+	if (EyeNet::IsNet(this))
+	{
+		if (NetDriverPawn && NetDriverPawn != P) { P->ShowMessage(TEXT("C'E' GIA' QUALCUNO ALLA GUIDA"), 2.f); return; }
+		if (HasAuthority()) { NetDriverPawn = P; }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_Drive(this, true); }
+	}
 	Driver = P;
 	EyeHeight = FMath::Max(80.f, P->GetEye().Z - P->GetActorLocation().Z);
 	P->SetDriving(this);
@@ -321,6 +339,11 @@ void AEyeVehicle::Exit()
 	AEyeSurvivor* P = Driver.Get();
 	Driver = nullptr;
 	bScriptDrive = false;
+	if (EyeNet::IsNet(this) && P)
+	{
+		if (HasAuthority()) { NetDriverPawn = nullptr; }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { SendNet(1.f); PC->Server_Drive(this, false); }
+	}
 	if (!P) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	const FVector Right = GetActorRightVector();
@@ -347,6 +370,12 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
+	if (EyeNet::IsNet(this))
+	{
+		if (!IsSimulating()) { FollowNet(Dt); return; }
+		SendNet(Dt);
+	}
 	AEyeSurvivor* P = Driver.Get();
 	if (P && (P->IsDead() || P->GetDriving() != this)) { Exit(); P = nullptr; }
 	HitTimer = FMath::Max(0.f, HitTimer - Dt);
@@ -743,6 +772,8 @@ void AEyeVehicle::FireCannon()
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!P || !W) { return; }
 	Reload = 2.2f;
+	++Net.Shots;
+	SeenShots = Net.Shots;
 	const FVector Dir = P->GetView().Vector();
 	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
 	FIntVector V;
@@ -799,6 +830,8 @@ bool AEyeVehicle::bPassing = false;
 float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
 {
 	if (bWrecked || Damage <= 0.f || DamageCauser == this) { return 0.f; }
+	// la vita del veicolo la tiene chi ospita
+	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
 	Health -= Damage;
 	FVector At = Pos + FVector(0, 0, 120.f);
 	FVector Dir = FVector::UpVector;
@@ -811,7 +844,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
-	if (AEyeSurvivor* P = Driver.Get())
+	if (AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get())
 	{
 		const float Share = Kind == EEyeVehicleKind::Jeep ? 0.12f : (Kind == EEyeVehicleKind::Sedan ? 0.05f : 0.f);
 		if (Share > 0.f)
@@ -832,8 +865,9 @@ void AEyeVehicle::Wreck()
 	bWrecked = true;
 	Health = 0.f;
 	Speed = 0.f;
-	AEyeSurvivor* P = Driver.Get();
+	AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get();
 	Exit();
+	NetDriverPawn = nullptr;
 	if (P)
 	{
 		// sbalzato fuori: fa male, ma si sopravvive
@@ -841,17 +875,7 @@ void AEyeVehicle::Wreck()
 		P->TakeDamage(Kind == EEyeVehicleKind::Tank ? 15.f : 25.f, FDamageEvent(), nullptr, this);
 		bPassing = false;
 	}
-	// tutto nero e bruciato, le luci spente
-	TArray<UStaticMeshComponent*> Ms;
-	GetComponents<UStaticMeshComponent>(Ms);
-	for (UStaticMeshComponent* M : Ms)
-	{
-		const float V = FMath::FRandRange(0.025f, 0.06f);
-		M->SetCustomPrimitiveDataVector3(0, FVector(V * 1.1f, V * 0.9f, V * 0.8f));
-		M->SetCustomPrimitiveDataFloat(3, 0.f);
-		M->SetCustomPrimitiveDataFloat(4, 0.95f);
-	}
-	for (USpotLightComponent* L : Headlights) { if (L) { L->SetVisibility(false); } }
+	WreckLook();
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(Pos + FVector(0, 0, 100.f), Kind == EEyeVehicleKind::Tank ? 260.f : 200.f, 35.f, this); }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 120.f), FLinearColor(0.05f, 0.04f, 0.035f), 30, FVector(0, 0, 500.f), 900.f, 25.f); }
 	SmokeTimer = 0.f;
@@ -938,4 +962,162 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 		bPushed = true;
 	}
 	return bPushed;
+}
+
+// ======================================================================
+// Rete: lo comanda chi guida; fermo, chi ospita. Gli altri lo seguono.
+// ======================================================================
+void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+{
+	Super::GetLifetimeReplicatedProps(Out);
+	DOREPLIFETIME(AEyeVehicle, Kind);
+	DOREPLIFETIME(AEyeVehicle, Net);
+	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
+	DOREPLIFETIME(AEyeVehicle, Health);
+	DOREPLIFETIME(AEyeVehicle, bWrecked);
+}
+
+void AEyeVehicle::BeginPlay()
+{
+	Super::BeginPlay();
+	// chi entra: il veicolo arriva dalla rete e si costruisce qui (il tipo e' gia' arrivato)
+	if (!HasAuthority() && !bBuilt)
+	{
+		Pos = Net.Pos.IsZero() ? GetActorLocation() : FVector(Net.Pos);
+		Yaw = Net.Pos.IsZero() ? GetActorRotation().Yaw : Net.Yaw;
+		Build();
+		bBuilt = true;
+		SeenShots = Net.Shots;
+		if (bWrecked) { WreckLook(); }
+	}
+}
+
+bool AEyeVehicle::IsDrivenLocally() const
+{
+	const AEyeSurvivor* P = Driver.Get();
+	return P && P->IsLocallyControlled();
+}
+
+bool AEyeVehicle::IsSimulating() const
+{
+	if (Driver.IsValid()) { return true; }
+	return HasAuthority() && !NetDriverPawn;
+}
+
+void AEyeVehicle::ServerSetDriver(AEyeSurvivor* S, AController* By)
+{
+	if (bWrecked) { return; }
+	if (S)
+	{
+		if (NetDriverPawn && NetDriverPawn != S) { return; }
+		// se lo guidavo io (chi ospita) non lo puo' prendere un altro
+		if (Driver.IsValid() && Driver.Get() != S) { return; }
+		NetDriverPawn = S;
+		SetActorTickInterval(0.f);
+	}
+	else if (By && NetDriverPawn && NetDriverPawn->GetController() == By)
+	{
+		NetDriverPawn = nullptr;
+		Speed = Net.Speed;
+	}
+}
+
+void AEyeVehicle::ReceiveState(const FEyeNetVehicle& S)
+{
+	Net = S;
+}
+
+void AEyeVehicle::SendNet(float Dt)
+{
+	Net.Pos = Pos;
+	Net.Yaw = Yaw;
+	Net.Pitch = Pitch;
+	Net.Roll = Roll;
+	Net.Speed = Speed;
+	Net.Steer = Steer;
+	Net.TurretYaw = TurretYaw;
+	if (HasAuthority()) { return; }   // chi ospita: Net viaggia da solo
+	NetClock -= Dt;
+	if (NetClock > 0.f) { return; }
+	NetClock = 0.05f;
+	if (AEyeTerraController* PC = EyeNet::LocalController(this))
+	{
+		PC->Server_VehicleState(this, Net);
+	}
+}
+
+void AEyeVehicle::FollowNet(float Dt)
+{
+	if (NetDriverPawn && PrimaryActorTick.TickInterval > 0.f) { SetActorTickInterval(0.f); }
+	if (Net.Pos.IsZero()) { return; }
+	const FVector Target = Net.Pos;
+	Pos = FVector::Dist(Pos, Target) > 1500.f ? Target : FMath::VInterpTo(Pos, Target, Dt, 12.f);
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Net.Yaw - Yaw), Dt, 12.f);
+	Pitch = FMath::FInterpTo(Pitch, Net.Pitch, Dt, 10.f);
+	Roll = FMath::FInterpTo(Roll, Net.Roll, Dt, 10.f);
+	Speed = Net.Speed;
+	Steer = Net.Steer;
+	TurretYaw = FMath::FInterpTo(TurretYaw, TurretYaw + FRotator::NormalizeAxis(Net.TurretYaw - TurretYaw), Dt, 10.f);
+	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
+	if (Body) { Body->SetRelativeRotation(FRotator(Pitch, 0.f, Roll)); }
+	if (Turret) { Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f)); }
+	// le ruote girano con la velocita'
+	Spin += Speed * Dt;
+	for (FWheel& Wh : Wheels)
+	{
+		if (!Wh.Spin) { continue; }
+		Wh.Spin->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(Spin / Wh.Radius), 0.f, 0.f));
+		if (Wh.bFront && Wh.Pivot) { Wh.Pivot->SetRelativeRotation(FRotator(0.f, Steer, 0.f)); }
+	}
+	// un colpo di cannone di chi guida
+	if (Net.Shots != SeenShots)
+	{
+		SeenShots = Net.Shots;
+		if (Turret) { CannonFX(Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f))); }
+	}
+	if (bWrecked && Health <= 0.f)
+	{
+		SmokeTimer -= Dt;
+		if (SmokeTimer <= 0.f)
+		{
+			SmokeTimer = 0.35f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pos + FVector(0, 0, 140.f), 3, 130.f, FLinearColor(0.03f, 0.03f, 0.03f), 6.f, 160.f); }
+		}
+	}
+}
+
+void AEyeVehicle::CannonFX(const FVector& Muzzle)
+{
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
+		FX->Fireball(Muzzle, 80.f);
+		FX->Smoke(Muzzle, 8, 90.f, FLinearColor(0.35f, 0.33f, 0.3f), 2.5f, 40.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, 0.9f, 30000.f); }
+}
+
+void AEyeVehicle::WreckLook()
+{
+	// tutto nero e bruciato, le luci spente
+	TArray<UStaticMeshComponent*> Ms;
+	GetComponents<UStaticMeshComponent>(Ms);
+	for (UStaticMeshComponent* M : Ms)
+	{
+		const float V = FMath::FRandRange(0.025f, 0.06f);
+		M->SetCustomPrimitiveDataVector3(0, FVector(V * 1.1f, V * 0.9f, V * 0.8f));
+		M->SetCustomPrimitiveDataFloat(3, 0.f);
+		M->SetCustomPrimitiveDataFloat(4, 0.95f);
+	}
+	for (USpotLightComponent* L : Headlights) { if (L) { L->SetVisibility(false); } }
+}
+
+void AEyeVehicle::OnRep_Wrecked()
+{
+	if (!bWrecked || !bBuilt) { return; }
+	// distrutto da chi ospita: qui si annerisce e chi guida viene sbalzato fuori
+	// (l'esplosione vera, coi blocchi, arriva dalla rete)
+	WreckLook();
+	if (Driver.IsValid()) { Exit(); }
+	Speed = 0.f;
 }

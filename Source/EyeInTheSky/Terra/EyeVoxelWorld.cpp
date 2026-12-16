@@ -4,6 +4,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeVehicle.h"
+#include "Net/EyeNet.h"
 #include "Core/EyeAssets.h"
 #include "EyeInTheSky.h"
 
@@ -629,6 +630,11 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	S.Data[I] = Type;
 	C->bModified = true;
 	MarkDirty(V);
+	// in rete: gli altri devono saperlo (a meno che non arrivi proprio da loro)
+	if (!EyeNet::IsApplying() && bNetSync)
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalVoxel(V, Type); }
+	}
 }
 
 void AEyeVoxelWorld::Stain(const FIntVector& V)
@@ -759,9 +765,8 @@ void AEyeVoxelWorld::CarveLine(const FVector& A, const FVector& B, float Radius)
 	}
 }
 
-void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
+void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 {
-	Carve(Center, Radius, true, 70);
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
@@ -780,6 +785,16 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 		}
 	}
 	AEyeSurvivor::Shake(this, Center, Radius / 300.f, Radius * 12.f);
+}
+
+void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
+{
+	if (EyeNet::IsNet(this) && !EyeNet::IsApplying())
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalBoom(Center, Radius); }
+	}
+	Carve(Center, Radius, true, 70);
+	DetonateFX(Center, Radius);
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
 		APawn* P = *It;
@@ -1137,6 +1152,13 @@ void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
 		C.Biome[i] = (uint8)R->Samples[i].Biome;
 	}
 	C.bGenerated = true;
+	// blocchi cambiati dagli altri giocatori quando questa colonna non c'era ancora
+	if (TArray<TPair<FIntVector, uint8>>* Pend = PendingRemote.Find(C.Key))
+	{
+		EyeNet::FApplyScope Scope;
+		for (const TPair<FIntVector, uint8>& E : *Pend) { SetVoxel(E.Key, E.Value); }
+		PendingRemote.Remove(C.Key);
+	}
 }
 
 void AEyeVoxelWorld::BuildPadded(const FEyeVoxColumn& C, int32 Section, TArray<uint8>& Out) const
@@ -1349,6 +1371,31 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		}
 	}
 
+	// In rete (chi ospita): il mondo resta vivo anche attorno agli altri giocatori (solo i dati, senza mesh:
+	// servono ai nemici, ai colpi e ai blocchi che rompono)
+	const int32 ExtraR = FMath::Min(GenR, 9);
+	for (const FVector& F : ExtraFoci)
+	{
+		const FIntPoint EC(FloorDiv(FMath::FloorToInt(F.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(F.Y / VoxelSize), ChunkSize));
+		for (const FIntPoint& O : Offsets)
+		{
+			if (O.SizeSquared() > ExtraR * ExtraR) { break; }
+			const FIntPoint K = EC + O;
+			TUniquePtr<FEyeVoxColumn>* Found = Columns.Find(K);
+			FEyeVoxColumn* C = Found ? Found->Get() : nullptr;
+			if (!C)
+			{
+				if (GenInFlight >= MaxGenTasks) { continue; }
+				TUniquePtr<FEyeVoxColumn> New = MakeUnique<FEyeVoxColumn>();
+				New->Key = K;
+				C = New.Get();
+				Columns.Add(K, MoveTemp(New));
+			}
+			C->LastWanted = Now;
+			if (!C->bGenerated && !C->bGenPending && GenInFlight < MaxGenTasks) { LaunchGen(*C); }
+		}
+	}
+
 	// Modifiche: si rifanno subito (sono vicine al giocatore)
 	for (const FIntPoint& K : DirtyColumns)
 	{
@@ -1518,6 +1565,7 @@ void AEyeVoxelWorld::UpdateImpostors()
 void AEyeVoxelWorld::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	bNetSync = EyeNet::IsNet(this);
 	if (!bHasFocus)
 	{
 		return;
@@ -1619,4 +1667,21 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 	PM->SetMaterial(0, VoxelMaterial);
 	PM->bNeverDistanceCull = true;
 	return PM;
+}
+
+void AEyeVoxelWorld::ApplyRemoteVoxel(const FIntVector& V, uint8 Type)
+{
+	if (V.Z < 1 || V.Z >= WorldHeight)
+	{
+		return;
+	}
+	const FIntPoint K(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize));
+	FEyeVoxColumn* C = FindColumn(K);
+	if (!C || !C->bGenerated)
+	{
+		// la colonna qui non esiste ancora: il cambio aspetta che venga generata
+		PendingRemote.FindOrAdd(K).Add(TPair<FIntVector, uint8>(V, Type));
+		return;
+	}
+	SetVoxel(V, Type);
 }

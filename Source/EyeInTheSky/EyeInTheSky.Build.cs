@@ -11,8 +11,12 @@ public class EyeInTheSky : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
 			"AIModule", "GameplayTasks", "NavigationSystem", "PhysicsCore",
-			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MediaAssets", "Media", "AudioMixer", "WebSockets"
+			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MediaAssets", "Media", "AudioMixer", "WebSockets",
+			"NetCore", "OnlineSubsystem", "OnlineSubsystemUtils"
 		});
+
+		// variabili con lo stesso nome in file diversi (si incontrano quando i file si compilano insieme): avviso, non errore
+		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
 
 		// Moduli del gioco (vedi ARCHITETTURA.md):
 		//   Core      - personaggio, game mode, input

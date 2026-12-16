@@ -1,0 +1,41 @@
+// EYE IN THE SKY - il menu: all'avvio (da solo, ospita, trova partite, entra con IP, esci)
+// e in pausa con ESC (riprendi, invita amici, apri agli amici, torna al menu, esci).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class AEyeTerraController;
+class SVerticalBox;
+class SEditableTextBox;
+
+class SEyeMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SEyeMenu) : _Owner(nullptr), _Pause(false) {}
+		SLATE_ARGUMENT(AEyeTerraController*, Owner)
+		SLATE_ARGUMENT(bool, Pause)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override;
+	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
+
+private:
+	enum class EPage : uint8 { Main, Find, Address, Pause };
+	void ShowPage(EPage P);
+	void RebuildFound();
+	TSharedRef<SWidget> Button(const FText& Label, TFunction<void()> OnClick, bool bBig = true);
+	class UEyeSessions* Sessions() const;
+	void Resume();
+
+	TWeakObjectPtr<AEyeTerraController> Owner;
+	bool bPause = false;
+	EPage Page = EPage::Main;
+	TSharedPtr<SVerticalBox> Body;
+	TSharedPtr<SVerticalBox> FoundList;
+	TSharedPtr<SEditableTextBox> AddressBox;
+	int32 ShownFound = -1;
+	bool bShownSearching = false;
+};

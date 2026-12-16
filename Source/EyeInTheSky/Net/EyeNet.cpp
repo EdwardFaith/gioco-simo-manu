@@ -1,0 +1,940 @@
+// EYE IN THE SKY - RETE: vedi EyeNet.h
+#include "Net/EyeNet.h"
+#include "Net/EyeMenu.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeSkyWar.h"
+#include "Terra/EyeColossus.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeSeaWar.h"
+#include "Terra/EyeTerraGrass.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerState.h"
+#include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSubsystemUtils.h"
+#include "OnlineSessionSettings.h"
+#include "Online/OnlineSessionNames.h"
+#include "Interfaces/OnlineExternalUIInterface.h"
+#include "Interfaces/OnlineIdentityInterface.h"
+#include "Framework/Application/SlateApplication.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogEyeNet, Log, All);
+
+namespace
+{
+	int32 GApplying = 0;
+	/** Il bersaglio a cui si sta applicando un colpo arrivato dalla rete (non va rispedito). */
+	AActor* GApplyTarget = nullptr;
+	/** Il colpo arriva dal veicolo che guidi (non va rimandato al veicolo). */
+	bool GVehiclePass = false;
+	const FName EyeKey(TEXT("EYEINTHESKY"));
+	const TCHAR* TerraMap = TEXT("/Game/Maps/Terra");
+	constexpr int32 VoxelsPerPacket = 1500;
+}
+
+// ======================================================================
+// Aiuti
+// ======================================================================
+namespace EyeNet
+{
+	bool IsNet(const UObject* Ctx)
+	{
+		const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		return W && W->GetNetMode() != NM_Standalone;
+	}
+
+	bool IsClient(const UObject* Ctx)
+	{
+		const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		return W && W->GetNetMode() == NM_Client;
+	}
+
+	AEyeTerraController* LocalController(const UObject* Ctx)
+	{
+		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		return W ? Cast<AEyeTerraController>(W->GetFirstPlayerController()) : nullptr;
+	}
+
+	AEyeSurvivor* LocalSurvivor(const UObject* Ctx)
+	{
+		AEyeTerraController* PC = LocalController(Ctx);
+		return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	}
+
+	void Survivors(const UObject* Ctx, TArray<AEyeSurvivor*>& Out)
+	{
+		Out.Reset();
+		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		if (!W) { return; }
+		for (TActorIterator<AEyeSurvivor> It(W); It; ++It)
+		{
+			if (IsValid(*It)) { Out.Add(*It); }
+		}
+	}
+
+	AEyeSurvivor* NearestSurvivor(const UObject* Ctx, const FVector& P, float* OutDist)
+	{
+		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		AEyeSurvivor* Best = nullptr;
+		float BestD = TNumericLimits<float>::Max();
+		if (W)
+		{
+			for (TActorIterator<AEyeSurvivor> It(W); It; ++It)
+			{
+				if (!IsValid(*It) || It->IsDead() || !It->IsReady()) { continue; }
+				const float D = FVector::Dist(It->GetActorLocation(), P);
+				if (D < BestD) { BestD = D; Best = *It; }
+			}
+		}
+		if (OutDist) { *OutDist = BestD; }
+		return Best;
+	}
+
+	bool IsApplying() { return GApplying > 0; }
+	bool IsVehiclePass() { return GVehiclePass; }
+	FApplyScope::FApplyScope() { ++GApplying; }
+	FApplyScope::~FApplyScope() { --GApplying; }
+
+	void SpawnWorld(UWorld* World)
+	{
+		if (!World) { return; }
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (!AEyeVoxelWorld::Get(World))
+		{
+			World->SpawnActor<AEyeVoxelWorld>(AEyeVoxelWorld::StaticClass(), FTransform::Identity, P);
+		}
+		AEyeTerraFX::Get(World);
+		if (!AEyeTerraDirector::Get(World))
+		{
+			World->SpawnActor<AEyeTerraDirector>(AEyeTerraDirector::StaticClass(), FTransform::Identity, P);
+		}
+		World->SpawnActor<AEyeSkyWar>(AEyeSkyWar::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeColossi>(AEyeColossi::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeTerraSky>(AEyeTerraSky::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeTerraPlaces>(AEyeTerraPlaces::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeTerraBase>(AEyeTerraBase::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeSpiderBot>(AEyeSpiderBot::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeSeaWar>(AEyeSeaWar::StaticClass(), FTransform::Identity, P);
+		World->SpawnActor<AEyeTerraGrass>(AEyeTerraGrass::StaticClass(), FTransform::Identity, P);
+	}
+
+	/** Una causa che appartiene a questo computer (il suo giocatore, il veicolo che guida, il suo ragno). */
+	static bool IsLocalCause(const UObject* Ctx, const AActor* Causer)
+	{
+		if (!Causer) { return false; }
+		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(Causer)) { return S->IsLocallyControlled(); }
+		if (const AEyeVehicle* V = Cast<AEyeVehicle>(Causer)) { return V->IsDrivenLocally(); }
+		if (Causer->IsA<AEyeSpiderBot>()) { return true; }
+		return false;
+	}
+
+	static bool IsMine(const AActor* Target)
+	{
+		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(Target)) { return S->IsLocallyControlled(); }
+		return Target->HasAuthority();
+	}
+
+	FEyeNetHit MakeHit(AActor* Target, float Damage, const FDamageEvent& Event, AActor* Causer, int32 Part)
+	{
+		FEyeNetHit H;
+		H.Kind = AEyeVehicle::IsPassingDamage() ? 7 : 0;
+		H.Damage = Damage;
+		H.Part = Part;
+		H.Causer = Causer;
+		H.Point = Target->GetActorLocation();
+		if (Event.IsOfType(FPointDamageEvent::ClassID))
+		{
+			const FPointDamageEvent& P = static_cast<const FPointDamageEvent&>(Event);
+			H.bPoint = true;
+			H.Dir = P.ShotDirection.GetSafeNormal();
+			H.Point = P.HitInfo.ImpactPoint;
+			if (H.Part < 0)
+			{
+				if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Target))
+				{
+					H.Part = E->GetPartOf(P.HitInfo.GetComponent());
+				}
+			}
+		}
+		return H;
+	}
+
+	static void Send(AActor* Target, const FEyeNetHit& H)
+	{
+		if (Target->GetWorld()->GetNetMode() != NM_Client)
+		{
+			DeliverHit(Target, H);
+		}
+		else if (AEyeTerraController* PC = LocalController(Target))
+		{
+			PC->Server_Hit(Target, H);
+		}
+	}
+
+	bool ForwardHit(AActor* Target, float Damage, const FDamageEvent& Event, AActor* Causer, int32 Part)
+	{
+		if (!Target || Target == GApplyTarget || !IsNet(Target) || IsMine(Target))
+		{
+			return false;
+		}
+		// sul computer di un ospite le cose del mondo (torrette, bombe del cielo) sono finte: non fanno male
+		if (IsClient(Target) && !IsApplying() && !IsLocalCause(Target, Causer))
+		{
+			return true;
+		}
+		Send(Target, MakeHit(Target, Damage, Event, Causer, Part));
+		return true;
+	}
+
+	FEyeNetHit MakeCommand(AActor* Target, uint8 Kind, float Amount, AActor* Causer, const FVector& Dir)
+	{
+		FEyeNetHit H;
+		H.Kind = Kind;
+		H.Damage = Amount;
+		H.Causer = Causer;
+		H.Dir = Dir;
+		H.Point = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+		return H;
+	}
+
+	bool ForwardCommand(AActor* Target, uint8 Kind, float Amount, AActor* Causer, const FVector& Dir)
+	{
+		if (!Target || Target == GApplyTarget || !IsNet(Target) || IsMine(Target))
+		{
+			return false;
+		}
+		Send(Target, MakeCommand(Target, Kind, Amount, Causer, Dir));
+		return true;
+	}
+
+	void ApplyHit(AActor* Target, const FEyeNetHit& H)
+	{
+		if (!IsValid(Target)) { return; }
+		FApplyScope Scope;
+		TGuardValue<AActor*> TargetGuard(GApplyTarget, Target);
+		TGuardValue<bool> PassGuard(GVehiclePass, H.Kind == 7);
+		AActor* Causer = H.Causer.Get();
+		AController* Inst = Causer ? Causer->GetInstigatorController() : nullptr;
+		if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Target))
+		{
+			switch (H.Kind)
+			{
+			case 1: E->Kicked(H.Dir, Causer); return;
+			case 2: E->Execute(Causer); return;
+			case 3: E->Recruit(Cast<AEyeSurvivor>(Causer)); return;
+			case 4: E->Hack(H.Damage); return;
+			case 5: E->SetSlowed(H.Damage); return;
+			case 6: E->ToggleWait(); return;
+			default: break;
+			}
+		}
+		if (H.bPoint)
+		{
+			FPointDamageEvent Ev;
+			Ev.Damage = H.Damage;
+			Ev.ShotDirection = H.Dir;
+			Ev.HitInfo.ImpactPoint = H.Point;
+			Ev.HitInfo.Location = H.Point;
+			if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Target))
+			{
+				if (UPrimitiveComponent* M = E->GetPartMesh(H.Part))
+				{
+					Ev.HitInfo.Component = M;
+					Ev.HitInfo.HitObjectHandle = FActorInstanceHandle(E);
+				}
+			}
+			Target->TakeDamage(H.Damage, Ev, Inst, Causer);
+		}
+		else
+		{
+			Target->TakeDamage(H.Damage, FDamageEvent(), Inst, Causer);
+		}
+	}
+
+	void DeliverHit(AActor* Target, const FEyeNetHit& H)
+	{
+		if (!IsValid(Target)) { return; }
+		if (AEyeSurvivor* S = Cast<AEyeSurvivor>(Target))
+		{
+			if (!S->IsLocallyControlled())
+			{
+				if (AEyeTerraController* PC = Cast<AEyeTerraController>(S->GetController()))
+				{
+					PC->Client_Hit(S, H);
+				}
+				return;
+			}
+		}
+		ApplyHit(Target, H);
+	}
+
+	FString NameOf(const AActor* Actor)
+	{
+		const APawn* P = Cast<APawn>(Actor);
+		if (P && P->GetPlayerState())
+		{
+			FString N = P->GetPlayerState()->GetPlayerName().ToUpper();
+			if (N.Len() > 18) { N = N.Left(18); }
+			if (!N.IsEmpty()) { return N; }
+			return FString::Printf(TEXT("GIOCATORE %d"), P->GetPlayerState()->GetPlayerId() % 100);
+		}
+		return TEXT("GIOCATORE");
+	}
+
+	void PackVoxels(const TArray<FIntVector>& V, const TArray<uint8>& T, int32 From, int32 Count, TArray<uint8>& Out)
+	{
+		Out.Reset(Count * 11);
+		for (int32 i = From; i < From + Count; ++i)
+		{
+			const FIntVector& P = V[i];
+			const int32 X = P.X, Y = P.Y;
+			const uint16 Z = (uint16)FMath::Clamp(P.Z, 0, 65535);
+			Out.Append(reinterpret_cast<const uint8*>(&X), 4);
+			Out.Append(reinterpret_cast<const uint8*>(&Y), 4);
+			Out.Append(reinterpret_cast<const uint8*>(&Z), 2);
+			Out.Add(T[i]);
+		}
+	}
+
+	void ApplyVoxels(const UObject* Ctx, const TArray<uint8>& Data)
+	{
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+		if (!W) { return; }
+		FApplyScope Scope;
+		for (int32 o = 0; o + 11 <= Data.Num(); o += 11)
+		{
+			int32 X, Y;
+			uint16 Z;
+			FMemory::Memcpy(&X, &Data[o], 4);
+			FMemory::Memcpy(&Y, &Data[o + 4], 4);
+			FMemory::Memcpy(&Z, &Data[o + 8], 2);
+			W->ApplyRemoteVoxel(FIntVector(X, Y, Z), Data[o + 10]);
+		}
+	}
+}
+
+// ======================================================================
+// Lo stato della partita
+// ======================================================================
+AEyeNetState::AEyeNetState()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = false;
+}
+
+AEyeNetState* AEyeNetState::Get(const UObject* Ctx)
+{
+	const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	return W ? Cast<AEyeNetState>(W->GetGameState()) : nullptr;
+}
+
+void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+{
+	Super::GetLifetimeReplicatedProps(Out);
+	DOREPLIFETIME(AEyeNetState, DayTime);
+}
+
+void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
+{
+	// chi entra: il mondo (uguale a quello di chi ospita) lo costruisce da se', prima che tutto cominci
+	if (!HasAuthority() && !bWorldSpawned)
+	{
+		bWorldSpawned = true;
+		EyeNet::SpawnWorld(GetWorld());
+		UE_LOG(LogEyeNet, Log, TEXT("Entrato in partita: mondo costruito qui"));
+	}
+	Super::OnRep_ReplicatedHasBegunPlay();
+}
+
+void AEyeNetState::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+int32 AEyeNetState::LocalOrigin(const UObject* Ctx)
+{
+	AEyeTerraController* PC = EyeNet::LocalController(Ctx);
+	return (PC && PC->PlayerState) ? PC->PlayerState->GetPlayerId() : -1;
+}
+
+void AEyeNetState::OnLocalVoxel(const FIntVector& V, uint8 Type)
+{
+	OutV.Add(V);
+	OutT.Add(Type);
+	if (HasAuthority()) { History.Add(V, Type); }
+}
+
+void AEyeNetState::OnLocalBoom(const FVector& Center, float Radius)
+{
+	if (HasAuthority())
+	{
+		Multicast_Boom(Center, Radius, LocalOrigin(this));
+	}
+	else if (AEyeTerraController* PC = EyeNet::LocalController(this))
+	{
+		PC->Server_Boom(Center, Radius);
+	}
+}
+
+void AEyeNetState::ServerBoom(const FVector& Center, float Radius, int32 Origin)
+{
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		EyeNet::FApplyScope Scope;
+		W->DetonateFX(Center, Radius);
+	}
+	Multicast_Boom(Center, Radius, Origin);
+}
+
+void AEyeNetState::Multicast_Boom_Implementation(FVector_NetQuantize Center, float Radius, int32 Origin)
+{
+	if (HasAuthority() || Origin == LocalOrigin(this)) { return; }
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		EyeNet::FApplyScope Scope;
+		W->DetonateFX(Center, Radius);
+	}
+}
+
+void AEyeNetState::ServerVoxels(const TArray<uint8>& Data, int32 Origin)
+{
+	EyeNet::ApplyVoxels(this, Data);
+	for (int32 o = 0; o + 11 <= Data.Num(); o += 11)
+	{
+		int32 X, Y;
+		uint16 Z;
+		FMemory::Memcpy(&X, &Data[o], 4);
+		FMemory::Memcpy(&Y, &Data[o + 4], 4);
+		FMemory::Memcpy(&Z, &Data[o + 8], 2);
+		History.Add(FIntVector(X, Y, Z), Data[o + 10]);
+	}
+	Multicast_Voxels(Data, Origin);
+}
+
+void AEyeNetState::Multicast_Voxels_Implementation(const TArray<uint8>& Data, int32 Origin)
+{
+	if (HasAuthority() || Origin == LocalOrigin(this)) { return; }
+	EyeNet::ApplyVoxels(this, Data);
+}
+
+void AEyeNetState::Multicast_Bullet_Implementation(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+	{
+		D->FireCosmetic(Start, Vel, FLinearColor(Color), Explode);
+	}
+}
+
+void AEyeNetState::Multicast_Feed_Implementation(const FString& Text, AActor* Killer, AActor* Victim)
+{
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	if (!Me) { return; }
+	if (Killer && Killer == Me && Victim != Me)
+	{
+		Me->AddKill(500, TEXT("GIOCATORE UCCISO"), false);
+	}
+	Me->ShowMessage(Text, 3.5f, false);
+}
+
+void AEyeNetState::SendHistoryTo(AEyeTerraController* PC)
+{
+	if (!PC || History.Num() == 0) { return; }
+	FHistorySend& S = HistorySends.AddDefaulted_GetRef();
+	S.PC = PC;
+	S.V.Reserve(History.Num());
+	S.T.Reserve(History.Num());
+	for (const TPair<FIntVector, uint8>& It : History)
+	{
+		S.V.Add(It.Key);
+		S.T.Add(It.Value);
+	}
+	UE_LOG(LogEyeNet, Log, TEXT("Spedisco %d blocchi cambiati a chi e' appena entrato"), S.V.Num());
+}
+
+void AEyeNetState::FlushVoxels()
+{
+	if (OutV.Num() == 0) { return; }
+	const int32 N = FMath::Min(OutV.Num(), VoxelsPerPacket);
+	TArray<uint8> Data;
+	EyeNet::PackVoxels(OutV, OutT, 0, N, Data);
+	OutV.RemoveAt(0, N, EAllowShrinking::No);
+	OutT.RemoveAt(0, N, EAllowShrinking::No);
+	if (HasAuthority())
+	{
+		Multicast_Voxels(Data, LocalOrigin(this));
+	}
+	else if (AEyeTerraController* PC = EyeNet::LocalController(this))
+	{
+		PC->Server_Voxels(Data);
+	}
+}
+
+void AEyeNetState::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!EyeNet::IsNet(this))
+	{
+		OutV.Reset();
+		OutT.Reset();
+		return;
+	}
+	FlushVoxels();
+
+	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	TimeClock -= DeltaSeconds;
+	if (HasAuthority())
+	{
+		if (Sky && TimeClock <= 0.f)
+		{
+			TimeClock = 1.f;
+			DayTime = Sky->DayTime;
+		}
+		// il mondo va tenuto vivo anche attorno agli altri giocatori (blocchi, nemici, luoghi)
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			W->ExtraFoci.Reset();
+			TArray<AEyeSurvivor*> All;
+			EyeNet::Survivors(this, All);
+			for (AEyeSurvivor* S : All)
+			{
+				if (!S->IsLocallyControlled()) { W->ExtraFoci.Add(S->GetActorLocation()); }
+			}
+		}
+		// chi e' entrato dopo riceve la storia dei blocchi, un pezzo per volta
+		for (int32 i = HistorySends.Num() - 1; i >= 0; --i)
+		{
+			FHistorySend& S = HistorySends[i];
+			AEyeTerraController* PC = S.PC.Get();
+			if (!PC || S.Next >= S.V.Num())
+			{
+				HistorySends.RemoveAt(i);
+				continue;
+			}
+			const int32 N = FMath::Min(VoxelsPerPacket, S.V.Num() - S.Next);
+			TArray<uint8> Data;
+			EyeNet::PackVoxels(S.V, S.T, S.Next, N, Data);
+			S.Next += N;
+			PC->Client_Voxels(Data);
+		}
+	}
+	else if (Sky && DayTime >= 0.f)
+	{
+		// l'ora la decide chi ospita: se ci si allontana troppo si riallinea
+		float D = DayTime - Sky->DayTime;
+		if (D > 0.5f) { D -= 1.f; }
+		if (D < -0.5f) { D += 1.f; }
+		if (FMath::Abs(D) > 0.004f) { Sky->SetTimeOfDay(Sky->DayTime + D); }
+	}
+}
+
+// ======================================================================
+// Il controllore: i messaggi da e per il server, il menu
+// ======================================================================
+void AEyeTerraController::Server_Hit_Implementation(AActor* Target, const FEyeNetHit& Hit)
+{
+	EyeNet::DeliverHit(Target, Hit);
+}
+
+void AEyeTerraController::Client_Hit_Implementation(AActor* Target, const FEyeNetHit& Hit)
+{
+	EyeNet::ApplyHit(Target, Hit);
+}
+
+void AEyeTerraController::Server_Voxels_Implementation(const TArray<uint8>& Data)
+{
+	if (AEyeNetState* S = AEyeNetState::Get(this))
+	{
+		S->ServerVoxels(Data, PlayerState ? PlayerState->GetPlayerId() : -2);
+	}
+}
+
+void AEyeTerraController::Client_Voxels_Implementation(const TArray<uint8>& Data)
+{
+	EyeNet::ApplyVoxels(this, Data);
+}
+
+void AEyeTerraController::Server_Boom_Implementation(FVector_NetQuantize Center, float Radius)
+{
+	if (AEyeNetState* S = AEyeNetState::Get(this))
+	{
+		S->ServerBoom(Center, FMath::Clamp(Radius, 10.f, 2000.f), PlayerState ? PlayerState->GetPlayerId() : -2);
+	}
+}
+
+void AEyeTerraController::Client_AddKill_Implementation(int32 Points, const FString& How, bool bInnocent)
+{
+	if (AEyeSurvivor* S = Cast<AEyeSurvivor>(GetPawn()))
+	{
+		S->AddKill(Points, How, bInnocent);
+	}
+}
+
+void AEyeTerraController::Server_Died_Implementation(AActor* Killer)
+{
+	AEyeNetState* S = AEyeNetState::Get(this);
+	if (!S) { return; }
+	const FString Me = EyeNet::NameOf(GetPawn());
+	FString Text;
+	if (Killer && Killer->IsA<AEyeSurvivor>() && Killer != GetPawn())
+	{
+		Text = FString::Printf(TEXT("%s HA UCCISO %s"), *EyeNet::NameOf(Killer), *Me);
+	}
+	else
+	{
+		Text = FString::Printf(TEXT("%s E' MORTO"), *Me);
+	}
+	S->Multicast_Feed(Text, Killer, GetPawn());
+}
+
+void AEyeTerraController::Server_Drive_Implementation(AActor* Vehicle, bool bEnter)
+{
+	if (AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle))
+	{
+		V->ServerSetDriver(bEnter ? Cast<AEyeSurvivor>(GetPawn()) : nullptr, this);
+	}
+}
+
+void AEyeTerraController::Server_VehicleState_Implementation(AActor* Vehicle, const FEyeNetVehicle& State)
+{
+	AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle);
+	if (V && V->GetNetDriver() == GetPawn())
+	{
+		V->ReceiveState(State);
+	}
+}
+
+void AEyeTerraController::Server_Shot_Implementation(const FEyeNetShot& Shot)
+{
+	if (AEyeSurvivor* S = Cast<AEyeSurvivor>(GetPawn()))
+	{
+		S->Multicast_Shot(Shot);
+		// gli spari si sentono: chi e' vicino viene a vedere
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (FVector::Dist(It->GetActorLocation(), S->GetActorLocation()) < 7000.f) { It->Alert(S->GetActorLocation()); }
+		}
+	}
+}
+
+void AEyeTerraController::OpenEyeMenu(bool bPause)
+{
+	if (!IsLocalController() || !GEngine || !GEngine->GameViewport) { return; }
+	CloseEyeMenu();
+	EyeMenu = SNew(SEyeMenu).Owner(this).Pause(bPause);
+	MenuOverlay = SNew(SWeakWidget).PossiblyNullContent(EyeMenu.ToSharedRef());
+	GEngine->GameViewport->AddViewportWidgetContent(MenuOverlay.ToSharedRef(), 50);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(EyeMenu);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+	bShowMouseCursor = true;
+	FlushPressedKeys();
+}
+
+void AEyeTerraController::CloseEyeMenu()
+{
+	if (MenuOverlay.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(MenuOverlay.ToSharedRef());
+	}
+	const bool bWasOpen = EyeMenu.IsValid();
+	MenuOverlay.Reset();
+	EyeMenu.Reset();
+	if (bWasOpen)
+	{
+		SetInputMode(FInputModeGameOnly());
+		bShowMouseCursor = false;
+		FlushPressedKeys();
+	}
+}
+
+void AEyeTerraController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	CloseEyeMenu();
+	Super::EndPlay(Reason);
+}
+
+// ======================================================================
+// Le partite
+// ======================================================================
+UEyeSessions* UEyeSessions::Get(const UObject* Ctx)
+{
+	const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UEyeSessions>() : nullptr;
+}
+
+IOnlineSessionPtr UEyeSessions::Sessions() const
+{
+	IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld());
+	return OSS ? OSS->GetSessionInterface() : nullptr;
+}
+
+bool UEyeSessions::HasSteam() const
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("nosteam"))) { return false; }
+	IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld());
+	return OSS && OSS->GetSubsystemName() == FName(TEXT("STEAM"));
+}
+
+FString UEyeSessions::GetMyName() const
+{
+	IOnlineSubsystem* OSS = Online::GetSubsystem(GetWorld());
+	IOnlineIdentityPtr Id = OSS ? OSS->GetIdentityInterface() : nullptr;
+	return Id.IsValid() ? Id->GetPlayerNickname(0) : FString();
+}
+
+void UEyeSessions::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().AddUObject(this, &UEyeSessions::OnNetworkFailure);
+		GEngine->OnTravelFailure().AddUObject(this, &UEyeSessions::OnTravelFailure);
+	}
+	// gli inviti di Steam (dalla lista amici): si entra direttamente
+	if (IOnlineSubsystem* OSS = IOnlineSubsystem::Get())
+	{
+		if (IOnlineSessionPtr S = OSS->GetSessionInterface())
+		{
+			InviteHandle = S->AddOnSessionUserInviteAcceptedDelegate_Handle(FOnSessionUserInviteAcceptedDelegate::CreateUObject(this, &UEyeSessions::OnInviteAccepted));
+		}
+	}
+}
+
+void UEyeSessions::Deinitialize()
+{
+	if (GEngine)
+	{
+		GEngine->OnNetworkFailure().RemoveAll(this);
+		GEngine->OnTravelFailure().RemoveAll(this);
+	}
+	Super::Deinitialize();
+}
+
+void UEyeSessions::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error)
+{
+	UE_LOG(LogEyeNet, Warning, TEXT("Rete: %s"), *Error);
+	Status = (Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout)
+		? FString(TEXT("COLLEGAMENTO PERSO CON LA PARTITA."))
+		: FString::Printf(TEXT("ERRORE DI RETE: %s"), *Error);
+	bMenuDone = false;
+	bBusy = false;
+}
+
+void UEyeSessions::OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error)
+{
+	UE_LOG(LogEyeNet, Warning, TEXT("Viaggio fallito: %s"), *Error);
+	Status = TEXT("NON SONO RIUSCITO A ENTRARE NELLA PARTITA.");
+	bMenuDone = false;
+	bBusy = false;
+}
+
+void UEyeSessions::Host()
+{
+	bMenuDone = true;
+	Status.Reset();
+	IOnlineSessionPtr S = HasSteam() ? Sessions() : nullptr;
+	if (!S.IsValid())
+	{
+		// senza Steam: si apre la partita sulla porta 7777 (gli altri entrano con l'IP)
+		UGameplayStatics::OpenLevel(GetWorld(), FName(TerraMap), true, TEXT("listen"));
+		return;
+	}
+	bBusy = true;
+	if (S->GetNamedSession(NAME_GameSession))
+	{
+		DestroyHandle = S->AddOnDestroySessionCompleteDelegate_Handle(FOnDestroySessionCompleteDelegate::CreateUObject(this, &UEyeSessions::OnDestroyThenHost));
+		S->DestroySession(NAME_GameSession);
+		return;
+	}
+	CreateNow();
+}
+
+void UEyeSessions::OnDestroyThenHost(FName Name, bool bOk)
+{
+	if (IOnlineSessionPtr S = Sessions()) { S->ClearOnDestroySessionCompleteDelegate_Handle(DestroyHandle); }
+	CreateNow();
+}
+
+void UEyeSessions::CreateNow()
+{
+	IOnlineSessionPtr S = Sessions();
+	if (!S.IsValid()) { bBusy = false; return; }
+	FOnlineSessionSettings Set;
+	Set.NumPublicConnections = 8;
+	Set.bShouldAdvertise = true;
+	Set.bAllowJoinInProgress = true;
+	Set.bIsLANMatch = false;
+	Set.bUsesPresence = true;
+	Set.bUseLobbiesIfAvailable = true;
+	Set.bAllowJoinViaPresence = true;
+	Set.bAllowInvites = true;
+	Set.Set(EyeKey, FString(TEXT("1")), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	Set.Set(SETTING_MAPNAME, FString(TEXT("Terra")), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	CreateHandle = S->AddOnCreateSessionCompleteDelegate_Handle(FOnCreateSessionCompleteDelegate::CreateUObject(this, &UEyeSessions::OnCreateDone));
+	Status = TEXT("APRO LA PARTITA SU STEAM...");
+	if (!S->CreateSession(0, NAME_GameSession, Set))
+	{
+		S->ClearOnCreateSessionCompleteDelegate_Handle(CreateHandle);
+		OnCreateDone(NAME_GameSession, false);
+	}
+}
+
+void UEyeSessions::OnCreateDone(FName Name, bool bOk)
+{
+	if (IOnlineSessionPtr S = Sessions()) { S->ClearOnCreateSessionCompleteDelegate_Handle(CreateHandle); }
+	bBusy = false;
+	UE_LOG(LogEyeNet, Log, TEXT("Partita Steam creata: %d"), bOk ? 1 : 0);
+	Status = bOk ? FString() : FString(TEXT("STEAM NON HA APERTO LA PARTITA: GLI ALTRI POSSONO ENTRARE SOLO CON L'IP."));
+	UGameplayStatics::OpenLevel(GetWorld(), FName(TerraMap), true, TEXT("listen"));
+}
+
+void UEyeSessions::Find()
+{
+	Found.Reset();
+	IOnlineSessionPtr S = HasSteam() ? Sessions() : nullptr;
+	if (!S.IsValid())
+	{
+		Status = TEXT("STEAM NON E' APERTO: APRI STEAM E RIAVVIA IL GIOCO, OPPURE ENTRA CON L'IP.");
+		return;
+	}
+	Search = MakeShared<FOnlineSessionSearch>();
+	Search->MaxSearchResults = 200;
+	Search->bIsLanQuery = false;
+	Search->QuerySettings.Set(SEARCH_LOBBIES, true, EOnlineComparisonOp::Equals);
+	Search->QuerySettings.Set(EyeKey, FString(TEXT("1")), EOnlineComparisonOp::Equals);
+	FindHandle = S->AddOnFindSessionsCompleteDelegate_Handle(FOnFindSessionsCompleteDelegate::CreateUObject(this, &UEyeSessions::OnFindDone));
+	bSearching = true;
+	Status = TEXT("CERCO LE PARTITE...");
+	if (!S->FindSessions(0, Search.ToSharedRef()))
+	{
+		OnFindDone(false);
+	}
+}
+
+void UEyeSessions::OnFindDone(bool bOk)
+{
+	if (IOnlineSessionPtr S = Sessions()) { S->ClearOnFindSessionsCompleteDelegate_Handle(FindHandle); }
+	bSearching = false;
+	Found.Reset();
+	if (Search.IsValid())
+	{
+		for (const FOnlineSessionSearchResult& R : Search->SearchResults)
+		{
+			FString Key;
+			R.Session.SessionSettings.Get(EyeKey, Key);
+			if (Key != TEXT("1")) { continue; }
+			FFound F;
+			F.Host = R.Session.OwningUserName.ToUpper();
+			F.MaxPlayers = R.Session.SessionSettings.NumPublicConnections;
+			F.Players = F.MaxPlayers - R.Session.NumOpenPublicConnections;
+			F.Ping = R.PingInMs;
+			Found.Add(F);
+		}
+	}
+	Status = Found.Num() ? FString::Printf(TEXT("%d PARTITE TROVATE"), Found.Num()) : FString(TEXT("NESSUNA PARTITA. CHIEDI AL TUO AMICO DI OSPITARE (O INVITARTI DA STEAM)."));
+	UE_LOG(LogEyeNet, Log, TEXT("Ricerca: %d risultati, %d nostri"), Search.IsValid() ? Search->SearchResults.Num() : 0, Found.Num());
+}
+
+void UEyeSessions::JoinFound(int32 Index)
+{
+	IOnlineSessionPtr S = Sessions();
+	if (!S.IsValid() || !Search.IsValid()) { return; }
+	// l'indice e' fra le partite "nostre": lo ritrovo fra tutti i risultati
+	int32 Seen = -1;
+	for (const FOnlineSessionSearchResult& R : Search->SearchResults)
+	{
+		FString Key;
+		R.Session.SessionSettings.Get(EyeKey, Key);
+		if (Key != TEXT("1")) { continue; }
+		if (++Seen != Index) { continue; }
+		if (S->GetNamedSession(NAME_GameSession)) { S->DestroySession(NAME_GameSession); }
+		JoinHandle = S->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateUObject(this, &UEyeSessions::OnJoinDone));
+		bBusy = true;
+		Status = TEXT("ENTRO NELLA PARTITA...");
+		S->JoinSession(0, NAME_GameSession, R);
+		return;
+	}
+}
+
+void UEyeSessions::OnInviteAccepted(bool bOk, int32 User, FUniqueNetIdPtr Who, const FOnlineSessionSearchResult& Result)
+{
+	IOnlineSessionPtr S = Sessions();
+	if (!bOk || !S.IsValid()) { return; }
+	if (S->GetNamedSession(NAME_GameSession)) { S->DestroySession(NAME_GameSession); }
+	JoinHandle = S->AddOnJoinSessionCompleteDelegate_Handle(FOnJoinSessionCompleteDelegate::CreateUObject(this, &UEyeSessions::OnJoinDone));
+	bBusy = true;
+	Status = TEXT("ENTRO NELLA PARTITA DEL TUO AMICO...");
+	S->JoinSession(0, NAME_GameSession, Result);
+}
+
+void UEyeSessions::OnJoinDone(FName Name, EOnJoinSessionCompleteResult::Type Result)
+{
+	IOnlineSessionPtr S = Sessions();
+	if (S.IsValid()) { S->ClearOnJoinSessionCompleteDelegate_Handle(JoinHandle); }
+	bBusy = false;
+	FString Url;
+	if (Result != EOnJoinSessionCompleteResult::Success || !S.IsValid() || !S->GetResolvedConnectString(Name, Url))
+	{
+		Status = TEXT("NON SONO RIUSCITO A ENTRARE (PARTITA PIENA O CHIUSA).");
+		return;
+	}
+	bMenuDone = true;
+	Status.Reset();
+	UE_LOG(LogEyeNet, Log, TEXT("Entro: %s"), *Url);
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		PC->ClientTravel(Url, TRAVEL_Absolute);
+	}
+}
+
+void UEyeSessions::JoinAddress(const FString& Address)
+{
+	FString A = Address.TrimStartAndEnd();
+	if (A.IsEmpty())
+	{
+		Status = TEXT("SCRIVI L'INDIRIZZO DI CHI OSPITA (ES. 93.41.12.7).");
+		return;
+	}
+	bMenuDone = true;
+	Status = TEXT("MI COLLEGO...");
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		PC->ClientTravel(A, TRAVEL_Absolute);
+	}
+}
+
+void UEyeSessions::LeaveToMenu()
+{
+	if (IOnlineSessionPtr S = Sessions())
+	{
+		if (S->GetNamedSession(NAME_GameSession)) { S->DestroySession(NAME_GameSession); }
+	}
+	bMenuDone = false;
+	UGameplayStatics::OpenLevel(GetWorld(), FName(TerraMap), true);
+}
+
+void UEyeSessions::InviteFriends()
+{
+	IOnlineSubsystem* OSS = HasSteam() ? Online::GetSubsystem(GetWorld()) : nullptr;
+	IOnlineExternalUIPtr UI = OSS ? OSS->GetExternalUIInterface() : nullptr;
+	if (!UI.IsValid() || !UI->ShowInviteUI(0, NAME_GameSession))
+	{
+		Status = TEXT("GLI INVITI FUNZIONANO SOLO CON STEAM APERTO E LA PARTITA OSPITATA.");
+	}
+}

@@ -6,6 +6,8 @@
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeTerraItems.h"
 #include "Core/EyeAssets.h"
+#include "Net/EyeNet.h"
+#include "Net/UnrealNetwork.h"
 
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -38,6 +40,12 @@ AEyeTerraEnemy::AEyeTerraEnemy()
 	Body->SetupAttachment(RootComponent);
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	SetCanBeDamaged(true);
+	// in rete: lo comanda chi ospita, gli altri lo vedono (fino a 400 m)
+	bReplicates = true;
+	SetReplicateMovement(false);
+	SetNetUpdateFrequency(20.f);
+	SetMinNetUpdateFrequency(4.f);
+	SetNetCullDistanceSquared(40000.f * 40000.f);
 }
 
 void AEyeTerraEnemy::Setup(EEyeEnemyKind InKind)
@@ -373,6 +381,10 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	{
 		return 0.f;
 	}
+	// in rete: chi entra spedisce il colpo a chi ospita; chi ospita lo applica e lo fa ripetere a tutti
+	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
+	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeHit(this, Damage, Event, DamageCauser)); }
+	if (DamageCauser) { LastHitBy = DamageCauser; }
 	FVector Point = GetCenter();
 	FVector Dir = FVector::ForwardVector;
 	int32 PartIdx = INDEX_NONE;
@@ -456,7 +468,7 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 	{
 		Health -= (PartIdx == Torso) ? D : D * 0.35f;
 	}
-	AActor* Player = ThePlayer(GetWorld());
+	AActor* Player = LastHitBy.Get();   // il merito a chi ha colpito (in rete: anche a chi e' entrato)
 	if (P.HP <= 0.f)
 	{
 		if (P.bDetachable)
@@ -679,6 +691,8 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 
 void AEyeTerraEnemy::Kicked(const FVector& Dir, AActor* By)
 {
+	if (EyeNet::ForwardCommand(this, 1, 0.f, By, Dir)) { return; }
+	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeCommand(this, 1, 0.f, By, Dir)); }
 	if (bDead || IsCelestial())
 	{
 		return;
@@ -692,6 +706,8 @@ void AEyeTerraEnemy::Kicked(const FVector& Dir, AActor* By)
 
 void AEyeTerraEnemy::Execute(AActor* By)
 {
+	if (EyeNet::ForwardCommand(this, 2, 0.f, By)) { return; }
+	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeCommand(this, 2, 0.f, By)); }
 	if (bDead)
 	{
 		return;
@@ -1421,9 +1437,17 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
 	}
 	Super::Tick(DeltaSeconds);
+	if (!HasAuthority())
+	{
+		TickRemote(FMath::Min(DeltaSeconds, 0.1f));
+		return;
+	}
+	if (EyeNet::IsNet(this)) { WriteNet(); }
 	// i lontani pensano piu' di rado (vedi in fondo): il loro passo di tempo e' piu' lungo
 	const float Dt = FMath::Min(DeltaSeconds, PrimaryActorTick.TickInterval > 0.f ? 0.25f : 0.05f);
-	AEyeSurvivor* Player = ThePlayer(GetWorld());
+	// il giocatore a cui badare: in rete il piu' vicino (gli alleati: chi li ha reclutati)
+	AEyeSurvivor* Player = EyeNet::IsNet(this) ? EyeNet::NearestSurvivor(this, GetActorLocation()) : ThePlayer(GetWorld());
+	if (Team == EyeTeam::Allies && Leader.IsValid() && !Leader->IsDead()) { Player = Leader.Get(); }
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
 	LeapTime = FMath::Max(0.f, LeapTime - Dt);
 	if (bDead)
@@ -1946,8 +1970,12 @@ void AEyeTerraEnemy::Provoke(const FVector& From)
 	}
 }
 
-void AEyeTerraEnemy::Recruit()
+void AEyeTerraEnemy::Recruit(AEyeSurvivor* By)
 {
+	if (!By && !EyeNet::IsApplying()) { By = EyeNet::LocalSurvivor(this); }
+	if (EyeNet::ForwardCommand(this, 3, 0.f, By)) { return; }
+	if (HasAuthority() && EyeNet::IsNet(this) && !bDead) { Multicast_Hit(EyeNet::MakeCommand(this, 3, 0.f, By)); }
+	Leader = By;
 	if (bDead)
 	{
 		return;
@@ -1974,6 +2002,7 @@ void AEyeTerraEnemy::Recruit()
 
 void AEyeTerraEnemy::Hack(float Seconds)
 {
+	if (EyeNet::ForwardCommand(this, 4, Seconds, EyeNet::LocalSurvivor(this))) { return; }
 	if (bDead || Team == EyeTeam::Allies)
 	{
 		return;
@@ -2192,6 +2221,114 @@ void AEyeTerraEnemy::ThinkWheel(float Dt, AEyeSurvivor* Player)
 
 void AEyeTerraEnemy::SetSlowed(float Seconds)
 {
+	if (EyeNet::ForwardCommand(this, 5, Seconds, EyeNet::LocalSurvivor(this))) { return; }
 	SlowTime = FMath::Max(SlowTime, Seconds);
 	CustomTimeDilation = 0.12f;
+}
+
+// ======================================================================
+// Rete: chi ospita comanda i nemici; chi entra li vede muoversi e ripete i colpi
+// ======================================================================
+void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+{
+	Super::GetLifetimeReplicatedProps(Out);
+	// questi servono prima che nasca il corpo (arrivano insieme all'attore)
+	DOREPLIFETIME(AEyeTerraEnemy, Kind);
+	DOREPLIFETIME(AEyeTerraEnemy, Team);
+	DOREPLIFETIME(AEyeTerraEnemy, bHostileToPlayer);
+	DOREPLIFETIME(AEyeTerraEnemy, bArmed);
+	DOREPLIFETIME(AEyeTerraEnemy, PlaceId);
+	DOREPLIFETIME(AEyeTerraEnemy, TraderKind);
+	DOREPLIFETIME(AEyeTerraEnemy, NpcName);
+	DOREPLIFETIME(AEyeTerraEnemy, Net);
+}
+
+void AEyeTerraEnemy::ToggleWait()
+{
+	if (EyeNet::ForwardCommand(this, 6, 0.f, EyeNet::LocalSurvivor(this))) { return; }
+	bWaiting = !bWaiting;
+	Home = GetActorLocation();
+	HomeRadius = 300.f;
+	bHomeSet = bWaiting;
+}
+
+int32 AEyeTerraEnemy::GetPartOf(const UPrimitiveComponent* Mesh) const
+{
+	const int32* Found = Mesh ? PartOfMesh.Find(Mesh) : nullptr;
+	return Found ? *Found : INDEX_NONE;
+}
+
+UPrimitiveComponent* AEyeTerraEnemy::GetPartMesh(int32 Part) const
+{
+	if (!Parts.IsValidIndex(Part)) { return nullptr; }
+	for (UStaticMeshComponent* M : Parts[Part].Meshes)
+	{
+		if (M) { return M; }
+	}
+	return nullptr;
+}
+
+void AEyeTerraEnemy::Multicast_Hit_Implementation(const FEyeNetHit& Hit)
+{
+	if (HasAuthority()) { return; }
+	EyeNet::ApplyHit(this, Hit);
+}
+
+void AEyeTerraEnemy::WriteNet()
+{
+	Net.Pos = GetActorLocation();
+	Net.Yaw = Yaw;
+	uint8 F = 0;
+	if (bDead) { F |= 1; }
+	if (DownTime > 0.f) { F |= 2; }
+	if (bCrawling) { F |= 4; }
+	if (bClimbing) { F |= 8; }
+	if (bAlerted) { F |= 16; }
+	Net.Flags = F;
+	// un attacco nuovo (il timer risale): gli altri vedono il colpo di mannaia / il salto
+	if (AttackTimer > LastAttackTimer + 0.2f) { ++Net.Attack; }
+	LastAttackTimer = AttackTimer;
+}
+
+void AEyeTerraEnemy::TickRemote(float Dt)
+{
+	if (bDead) { DeadTime += Dt; }
+	const FVector Old = GetActorLocation();
+	FVector New = Net.Pos;
+	if (!New.IsZero())
+	{
+		// fra un aggiornamento e l'altro si scivola verso dove e': niente scatti
+		New = FVector::Dist(Old, New) > 2500.f ? New : FMath::VInterpTo(Old, New, Dt, 10.f);
+		if (!bDead) { SetActorLocation(New); }
+	}
+	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
+	if (bDead) { Vel = FVector::ZeroVector; }
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Net.Yaw - Yaw), Dt, 10.f);
+	bAlerted = (Net.Flags & 16) != 0;
+	bCrawling = (Net.Flags & 4) != 0;
+	bClimbing = (Net.Flags & 8) != 0;
+	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
+	MoveState.bGround = FMath::Abs(Vel.Z) < 150.f;
+	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
+	AttackTimer = FMath::Max(0.f, AttackTimer - Dt);
+	if (Net.Attack != SeenAttack)
+	{
+		SeenAttack = Net.Attack;
+		AttackTimer = 1.1f;
+	}
+	// morto per chi comanda ma non qui (un colpo perso): muore anche qui
+	if ((Net.Flags & 1) && !bDead)
+	{
+		EyeNet::FApplyScope Scope;
+		Die(-GetActorForwardVector(), nullptr, 0);
+	}
+	// lontano non serve animare spesso
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	const float PD = Me ? FVector::Dist(Me->GetActorLocation(), GetActorLocation()) : 0.f;
+	AnimSkipDt += Dt;
+	if (PD < 3500.f || ++AnimFrame % 2 == 0)
+	{
+		Animate(FMath::Min(AnimSkipDt, 0.2f));
+		AnimSkipDt = 0.f;
+	}
 }

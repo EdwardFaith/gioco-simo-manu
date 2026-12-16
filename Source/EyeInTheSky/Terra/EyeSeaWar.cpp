@@ -1,4 +1,5 @@
 #include "Terra/EyeSeaWar.h"
+#include "Net/EyeNet.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -473,7 +474,7 @@ void AEyeSeaWar::UpdateShells(float Dt, const FVector& PlayerPos)
 		{
 			bEnd = true;
 			// un colpo sulla costa: il cratere vero, se sei vicino
-			if (FVector::Dist(Sh.Pos, PlayerPos) < 15000.f) { W->Detonate(Sh.Pos, 320.f, 70.f, this); }
+			if (FVector::Dist(Sh.Pos, PlayerPos) < 15000.f) { if (EyeNet::IsClient(this)) { W->DetonateFX(Sh.Pos, 320.f); } else { W->Detonate(Sh.Pos, 320.f, 70.f, this); } }
 			else if (FX) { FX->Fireball(Sh.Pos, 400.f); }
 		}
 		if (bEnd)

@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraPlaces.h"
+#include "Net/EyeNet.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSpiderBot.h"
@@ -370,6 +371,8 @@ void AEyeTerraPlaces::UpdateWonders(float Dt)
 // ----------------------------------------------------------------------
 AEyeTerraEnemy* AEyeTerraPlaces::SpawnNpc(FActive& A, EEyeEnemyKind Kind, float VX, float VY, float FloorZ, uint8 Team, bool bHostile, bool bArmed, float HomeRadius, uint8 TraderKind)
 {
+	// in rete gli abitanti li mette chi ospita (e arrivano a tutti)
+	if (EyeNet::IsClient(this)) { return nullptr; }
 	UWorld* World = GetWorld();
 	const FVector At(VX * VoxelSize, VY * VoxelSize, FloorZ * VoxelSize + 2.f);
 	const FTransform Xf(FRotator::ZeroRotator, At);
@@ -934,9 +937,36 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 			Activate(A);
 		}
 	}
+	// in rete (chi ospita): i luoghi si accendono anche attorno agli altri giocatori
+	TArray<FVector> Others;
+	if (EyeNet::IsNet(this) && !EyeNet::IsClient(this))
+	{
+		TArray<AEyeSurvivor*> All;
+		EyeNet::Survivors(this, All);
+		for (AEyeSurvivor* S : All) { if (S != Player && S->IsReady()) { Others.Add(S->GetActorLocation()); } }
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		for (const FVector& O : Others)
+		{
+			if (!W) { break; }
+			TArray<FPlace> OtherNear;
+			W->GetGen().PlacesNear(FMath::FloorToInt(O.X / VoxelSize), FMath::FloorToInt(O.Y / VoxelSize), 600, OtherNear);
+			for (const FPlace& P : OtherNear)
+			{
+				const float D = FVector2D::Distance(FVector2D(O), FVector2D(P.Center) * VoxelSize);
+				const float R = (P.Type == EPlace::Supermarket ? FMath::Max(P.Radius, P.Floor) : P.Radius) * VoxelSize;
+				if (D < ActivateDist + R)
+				{
+					FActive& A = Active.FindOrAdd(P.Id);
+					A.P = P;
+					Activate(A);
+				}
+			}
+		}
+	}
 	for (auto It = Active.CreateIterator(); It; ++It)
 	{
-		const float D = FVector2D::Distance(FVector2D(Me), FVector2D(It.Value().P.Center) * VoxelSize);
+		float D = FVector2D::Distance(FVector2D(Me), FVector2D(It.Value().P.Center) * VoxelSize);
+		for (const FVector& O : Others) { D = FMath::Min(D, (float)FVector2D::Distance(FVector2D(O), FVector2D(It.Value().P.Center) * VoxelSize)); }
 		if (D > DeactivateDist)
 		{
 			Deactivate(It.Value());
