@@ -23,6 +23,8 @@
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraItems.h"
+#include "Net/EyeNetTypes.h"
+#include "Net/EyeAvatar.h"
 #include "EyeSurvivor.generated.h"
 
 class UCameraComponent;
@@ -241,7 +243,44 @@ public:
 	void SetDriving(class AEyeVehicle* V);
 	class AEyeVehicle* GetDriving() const { return Driving.Get(); }
 
+	// --- RETE (Net/EyeNet): ogni computer comanda il suo giocatore; gli altri sono "copie" ---
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	/** Uno sparo di questo giocatore, visto dagli altri (traccianti, vampata, suono). */
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Shot(const FEyeNetShot& Shot);
+	/** Dove sono e cosa faccio, 20 volte al secondo (chi gioca -> server -> tutti). */
+	UFUNCTION(Server, Unreliable) void Server_Pose(const FEyeNetPose& P);
+	/** Vero: questo e' un altro giocatore, copiato dalla rete. */
+	bool IsRemoteCopy() const { return bRemote; }
+	/** La testa (per il nome sopra la copia). */
+	FVector GetNameAnchor() const;
+	/** Braccia e gambe perse (EyeLimb). */
+	uint8 GetLostLimbs() const { return LostLimbs; }
+	/** La siringa e la rinascita riattaccano tutto. */
+	void RestoreLimbs();
+
 private:
+	// rete
+	UPROPERTY(Replicated) FEyeNetPose Pose;
+	UPROPERTY() TObjectPtr<class UCapsuleComponent> HitBox;
+	FEyeAvatar Avatar;
+	bool bNetDecided = false;
+	bool bRemote = false;
+	float PoseClock = 0.f;
+	FVector RemoteLastPos = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LastHitBy;
+	void DecideNetRole();
+	void BecomeLocal();
+	void BecomeRemote();
+	void TickRemote(float Dt);
+	void SendPose(float Dt);
+	void SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVector>& Ends);
+	// braccia e gambe
+	uint8 LostLimbs = 0;
+	float LimbHealth[4] = { 45.f, 45.f, 45.f, 45.f };
+	void HurtLimb(int32 Limb, float Damage);
+	void LoseLimb(int32 Limb);
+	void ApplyLimbsToInput();
+
 	TWeakObjectPtr<class AEyeVehicle> Driving;
 	void ReadInput(float Dt);
 	void UpdateMovement(float Dt);

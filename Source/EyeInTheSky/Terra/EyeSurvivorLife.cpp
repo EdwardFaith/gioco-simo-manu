@@ -198,7 +198,7 @@ void AEyeSurvivor::Drink()
 
 void AEyeSurvivor::UseMedkit()
 {
-	if (Health >= 100.f)
+	if (Health >= 100.f && GetLostLimbs() == 0)
 	{
 		return;
 	}
@@ -208,6 +208,7 @@ void AEyeSurvivor::UseMedkit()
 		return;
 	}
 	Heal(60.f);
+	RestoreLimbs();   // la siringa riattacca braccia e gambe
 	ShowMessage(TEXT("SIRINGA: +60"), 1.5f);
 	Sfx2D(this, TEXT("heal"), 0.9f);
 }
@@ -225,6 +226,7 @@ void AEyeSurvivor::Swing()
 	bSwingHit = false;
 	FireCooldown = 1.f / Guns[3].Rate;
 	Sfx2D(this, TEXT("swing"), 0.6f, FMath::FRandRange(0.85f, 1.f));
+	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
 }
 
 void AEyeSurvivor::UpdateSwing(float Dt)
@@ -917,6 +919,8 @@ void AEyeSurvivor::Respawn()
 	Pitch = 0.f;
 	bDead = false;
 	Health = 100.f;
+	LastHitBy.Reset();
+	RestoreLimbs();
 	Hunger = FMath::Max(Hunger, 50.f);
 	Thirst = FMath::Max(Thirst, 50.f);
 	DeadTime = 0.f;

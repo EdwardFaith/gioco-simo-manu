@@ -17,6 +17,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeFriend.h"
+#include "Net/EyeNet.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -307,9 +308,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (!bMenu && !bScoped)
 	{
 		if (bWp) { DrawMarker(P, Wp, WpLabel, CGold); }
-		for (TActorIterator<AEyeFriend> It(GetWorld()); It; ++It)
+		// RETE: il nome sopra gli altri giocatori (rosso se morti)
+		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
-			if (It->IsHere()) { DrawMarker(P, It->GetActorLocation() + FVector(0.f, 0.f, 210.f), TEXT("AMICO"), FLinearColor(0.4f, 1.f, 0.5f)); }
+			if (*It == P || !It->IsRemoteCopy()) { continue; }
+			DrawMarker(P, It->GetNameAnchor(), EyeNet::NameOf(*It), It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : FLinearColor(0.4f, 1.f, 0.5f));
 		}
 		FVector Crate;
 		if (Bot && Bot->GetCrateHint(Crate) && (!bWp || FVector::Dist(Crate, Wp) > 300.f) && FVector::Dist(Crate, P->GetActorLocation()) < 2500.f)

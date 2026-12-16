@@ -29,6 +29,8 @@
 #include "Interfaces/OnlineExternalUIInterface.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWeakWidget.h"
+#include "Engine/DamageEvents.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEyeNet, Log, All);
 
@@ -341,9 +343,9 @@ AEyeNetState* AEyeNetState::Get(const UObject* Ctx)
 	return W ? Cast<AEyeNetState>(W->GetGameState()) : nullptr;
 }
 
-void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeNetState, DayTime);
 }
 

@@ -7,7 +7,12 @@
 #include "Terra/EyeVehicle.h"
 #include "Core/EyeAssets.h"
 #include "Space/EyeTerraSpace.h"   // SPAZIO
+#include "Terra/EyeTerraDirector.h"
+#include "Net/EyeNet.h"
 #include "EyeInTheSky.h"
+
+#include "Components/CapsuleComponent.h"
+#include "Net/UnrealNetwork.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
@@ -58,6 +63,317 @@ AEyeSurvivor::AEyeSurvivor()
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
 	bUseControllerRotationYaw = false;
 	SetCanBeDamaged(true);
+	// RETE: ogni computer muove il suo giocatore e manda la posa; niente movimento replicato
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetReplicatingMovement(false);
+	SetNetUpdateFrequency(30.f);
+	// la scatola dei colpi: accesa solo sulle copie degli altri (il tuo corpo non ferma i tuoi raggi)
+	HitBox = CreateDefaultSubobject<UCapsuleComponent>(TEXT("HitBox"));
+	HitBox->SetupAttachment(RootComponent);
+	HitBox->SetRelativeLocation(FVector(0, 0, 92.f));
+	HitBox->InitCapsuleSize(34.f, 92.f);
+	HitBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	HitBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	HitBox->SetGenerateOverlapEvents(false);
+}
+
+// ----------------------------------------------------------------------
+// RETE: chi sono? Il mio giocatore (lo comando io) o la copia di un altro
+// ----------------------------------------------------------------------
+void AEyeSurvivor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AEyeSurvivor, Pose, COND_SkipOwner);
+}
+
+void AEyeSurvivor::DecideNetRole()
+{
+	if (bNetDecided)
+	{
+		return;
+	}
+	const UWorld* W = GetWorld();
+	if (!W)
+	{
+		return;
+	}
+	if (W->GetNetMode() == NM_Standalone || IsLocallyControlled())
+	{
+		BecomeLocal();
+		return;
+	}
+	if (GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		// su chi entra: e' un altro se il mio giocatore c'e' gia' (o dopo un po' di attesa)
+		const APlayerController* PC = W->GetFirstPlayerController();
+		if ((PC && PC->GetPawn() && PC->GetPawn() != this) || Time > 3.f)
+		{
+			BecomeRemote();
+		}
+		return;
+	}
+	if (HasAuthority() && GetController() && !IsLocallyControlled())
+	{
+		BecomeRemote();   // sul server: il giocatore di un altro computer
+	}
+}
+
+void AEyeSurvivor::BecomeLocal()
+{
+	bNetDecided = true;
+	bRemote = false;
+	HitBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (Camera) { Camera->Activate(); }
+	UE_LOG(LogEye, Log, TEXT("RETE: il mio giocatore (modo %d)"), (int32)GetWorld()->GetNetMode());
+	BuildViewModel();
+	BuildBody();
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		float SpawnYaw = 0.f;
+		const FVector P = W->GetGen().SpawnPoint(SpawnYaw);
+		SetActorLocation(FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 200.f * VoxelSize));
+		BirthPoint = FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 0.f);   // Z > 0: si nasce nella metro
+		BirthYaw = SpawnYaw;
+		Yaw = SpawnYaw;
+		Pitch = 2.f;
+		W->Focus = GetActorLocation();
+		W->bHasFocus = true;
+	}
+}
+
+void AEyeSurvivor::BecomeRemote()
+{
+	bNetDecided = true;
+	bRemote = true;
+	bWorldReady = true;
+	if (Camera) { Camera->Deactivate(); }
+	if (MuzzleLight) { MuzzleLight->SetIntensity(0.f); }
+	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Avatar.Build(this, RootComponent);
+	RemoteLastPos = GetActorLocation();
+	UE_LOG(LogEye, Log, TEXT("RETE: vedo un altro giocatore (%s)"), *EyeNet::NameOf(this));
+}
+
+FVector AEyeSurvivor::GetNameAnchor() const
+{
+	return bRemote ? Avatar.GetHead() + FVector(0, 0, 30.f) : GetActorLocation() + FVector(0, 0, 210.f);
+}
+
+void AEyeSurvivor::Server_Pose_Implementation(const FEyeNetPose& P)
+{
+	Pose = P;   // il server la ripete a tutti gli altri (non a chi l'ha mandata)
+}
+
+void AEyeSurvivor::SendPose(float Dt)
+{
+	if (!EyeNet::IsNet(this))
+	{
+		return;
+	}
+	PoseClock += Dt;
+	if (PoseClock < 0.05f)
+	{
+		return;
+	}
+	PoseClock = 0.f;
+	FEyeNetPose P;
+	P.Pos = GetActorLocation();
+	P.Yaw = Yaw;
+	P.Pitch = Pitch;
+	P.Gun = (uint8)Current;
+	uint8 F = 0;
+	if (bDead) { F |= EyePoseFlags::Dead; }
+	if (bCrouched || bSliding) { F |= EyePoseFlags::Crouch; }
+	if (ReloadTimer > 0.f) { F |= EyePoseFlags::Reload; }
+	if (AimAlpha > 0.5f) { F |= EyePoseFlags::Aim; }
+	if (bSprinting) { F |= EyePoseFlags::Sprint; }
+	if (bTorchOn) { F |= EyePoseFlags::Torch; }
+	if (bInWater) { F |= EyePoseFlags::Swim; }
+	P.Flags = F;
+	P.Lost = LostLimbs;
+	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
+	P.Vehicle = Driving.Get();
+	if (HasAuthority())
+	{
+		Pose = P;
+	}
+	else
+	{
+		Server_Pose(P);
+	}
+}
+
+void AEyeSurvivor::TickRemote(float Dt)
+{
+	bWorldReady = true;
+	bDead = (Pose.Flags & EyePoseFlags::Dead) != 0;
+	Health = Pose.Health;
+	LostLimbs = Pose.Lost;
+	Yaw = Pose.Yaw;
+	Pitch = Pose.Pitch;
+	Current = FMath::Clamp((int32)Pose.Gun, 0, NumGuns - 1);
+	if (Pose.Pos.IsNearlyZero())
+	{
+		return;   // nessuna posa ancora
+	}
+	const FVector Old = GetActorLocation();
+	const FVector Target = Pose.Pos;
+	const FVector New = FVector::Dist(Old, Target) > 1500.f ? Target : FMath::VInterpTo(Old, Target, Dt, 14.f);
+	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), FRotator(0.f, Pose.Yaw, 0.f), Dt, 14.f);
+	SetActorLocationAndRotation(New, Rot);
+	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
+	FEyeAvatarIn A;
+	A.Pitch = Pose.Pitch;
+	A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
+	A.bAir = FMath::Abs(Target.Z - RemoteLastPos.Z) > 30.f;
+	A.Gun = Pose.Gun;
+	A.Flags = Pose.Flags;
+	A.Lost = Pose.Lost;
+	A.bDriving = Pose.Vehicle != nullptr;
+	A.bHidden = false;
+	RemoteLastPos = Target;
+	Avatar.Tick(Dt, A);
+	HitBox->SetCollisionEnabled(bDead || A.bDriving ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+}
+
+void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVector>& Ends)
+{
+	if (!EyeNet::IsNet(this))
+	{
+		return;
+	}
+	FEyeNetShot S;
+	S.Gun = GunId;
+	S.Muzzle = Muzzle;
+	for (const FVector& E : Ends) { S.Ends.Add(E); }
+	if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController()))
+	{
+		PC->Server_Shot(S);
+	}
+}
+
+void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
+{
+	if (!bRemote)
+	{
+		return;   // chi spara ha gia' visto e sentito tutto
+	}
+	if (Shot.Gun == 3 || Shot.Gun == 200)
+	{
+		Avatar.Swing();
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetActorLocation(), 0.7f, 1.f, 2500.f); }
+		return;
+	}
+	Avatar.Shot(Shot.Gun);
+	const FVector Muzzle = Avatar.GetMuzzle();
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (FX)
+	{
+		for (const FVector_NetQuantize& E : Shot.Ends)
+		{
+			FX->Tracer(Muzzle, E, FLinearColor(1.f, 0.75f, 0.35f), 32000.f, Shot.Ends.Num() > 1 ? 1.6f : 2.4f);
+		}
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 8.f, 900.f, 0.06f);
+		FX->Smoke(Muzzle, 2, 8.f, FLinearColor(0.25f, 0.24f, 0.22f), 0.9f, 50.f);
+	}
+	static const TCHAR* Sounds[NumGuns] = { TEXT("shot_pistol"), TEXT("shot_shotgun"), TEXT("shot_rifle"), TEXT("swing"), TEXT("shot_rifle") };
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(Sounds[FMath::Clamp((int32)Shot.Gun, 0, NumGuns - 1)], Muzzle, 1.f, FMath::FRandRange(0.93f, 1.06f), 20000.f);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Braccia e gambe: un colpo forte le stacca. La siringa (H) le riattacca.
+// ----------------------------------------------------------------------
+void AEyeSurvivor::HurtLimb(int32 Limb, float Damage)
+{
+	if (Limb < 0 || Limb > 3 || (LostLimbs & (1 << Limb)))
+	{
+		return;
+	}
+	LimbHealth[Limb] -= Damage;
+	if (LimbHealth[Limb] <= 0.f)
+	{
+		LoseLimb(Limb);
+	}
+}
+
+void AEyeSurvivor::LoseLimb(int32 Limb)
+{
+	const uint8 Bit = (uint8)(1 << Limb);   // 1 braccio sx, 2 braccio dx, 4 gamba sx, 8 gamba dx
+	if (LostLimbs & Bit)
+	{
+		return;
+	}
+	LostLimbs |= Bit;
+	static const TCHAR* Names[4] = { TEXT("IL BRACCIO SINISTRO"), TEXT("IL BRACCIO DESTRO"), TEXT("LA GAMBA SINISTRA"), TEXT("LA GAMBA DESTRA") };
+	ShowMessage(FString::Printf(TEXT("HAI PERSO %s!  H: SIRINGA PER RIATTACCARLO"), Names[Limb]), 4.f, true);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FVector At = GetActorLocation() + FVector(0, 0, Limb < 2 ? 120.f : 50.f);
+		FX->Blood(At, FVector::UpVector, 30, 500.f);
+		if (Bit == EyeLimb::ArmR)
+		{
+			// l'arma cade per terra
+			FX->Gib(GetEye() + Camera->GetForwardVector() * 40.f - FVector(0, 0, 30.f), Camera->GetForwardVector() * 150.f + FVector(0, 0, 100.f), FVector(40.f, 6.f, 10.f), FLinearColor(0.03f, 0.03f, 0.035f), FQuat(GetActorRotation()), 20.f);
+		}
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("gib"), 1.f); }
+	Trauma = 1.f;
+	if (Bit == EyeLimb::ArmR) { ReloadTimer = 0.f; }
+	RefreshViewModel();
+}
+
+void AEyeSurvivor::RestoreLimbs()
+{
+	const bool bHad = LostLimbs != 0;
+	LostLimbs = 0;
+	for (float& L : LimbHealth) { L = 45.f; }
+	if (bHad)
+	{
+		RefreshViewModel();
+		ShowMessage(TEXT("BRACCIA E GAMBE DI NUOVO A POSTO"), 2.f);
+	}
+}
+
+void AEyeSurvivor::ApplyLimbsToInput()
+{
+	if (LostLimbs == 0)
+	{
+		return;
+	}
+	const int32 Legs = ((LostLimbs & EyeLimb::LegL) ? 0 : 1) + ((LostLimbs & EyeLimb::LegR) ? 0 : 1);
+	if (Legs < 2)
+	{
+		In.bSprint = false;
+		In.Move *= Legs == 1 ? 0.55f : 0.3f;
+		if (Legs == 1)
+		{
+			// una gamba sola: si va a saltelli
+			if (In.Move.SizeSquared() > 0.01f && MoveState.bGround) { In.bJump = true; In.bJumpPressed = true; }
+		}
+		else
+		{
+			// nessuna gamba: si striscia
+			In.bCrouch = true;
+			In.bJump = false;
+			In.bJumpPressed = false;
+		}
+	}
+	if (LostLimbs & EyeLimb::ArmR)
+	{
+		In.bFire = false;
+		In.bFirePressed = false;
+		In.bReload = false;
+		In.bGrenade = false;
+	}
+	if (LostLimbs & EyeLimb::ArmL)
+	{
+		In.bAim = false;
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -440,20 +756,9 @@ bool AEyeSurvivor::WearOutfit(int32 O)
 void AEyeSurvivor::BeginPlay()
 {
 	Super::BeginPlay();
-	BuildViewModel();
-	BuildBody();
-	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
-	{
-		float SpawnYaw = 0.f;
-		const FVector P = W->GetGen().SpawnPoint(SpawnYaw);
-		SetActorLocation(FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 200.f * VoxelSize));
-		BirthPoint = FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 0.f);   // Z > 0: si nasce nella metro
-		BirthYaw = SpawnYaw;
-		Yaw = SpawnYaw;
-		Pitch = 2.f;
-		W->Focus = GetActorLocation();
-		W->bHasFocus = true;
-	}
+	// RETE: il mio giocatore costruisce armi, corpo e punto di nascita; la copia di un altro il suo pupazzo.
+	// Se ancora non si sa (il controllore arriva dopo), si decide nei primi Tick.
+	DecideNetRole();
 }
 
 void AEyeSurvivor::Teleport(const FVector& Feet)
@@ -977,6 +1282,7 @@ void AEyeSurvivor::Fire()
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
 	bool bAnyHit = false, bAnyKill = false;
+	TArray<FVector> NetEnds;   // RETE: dove sono finiti i colpi, per gli altri
 	for (int32 p = 0; p < G.Pellets; ++p)
 	{
 		const FVector Dir = FMath::VRandCone(Fwd, FMath::DegreesToRadians(SpreadDeg));
@@ -1019,8 +1325,10 @@ void AEyeSurvivor::Fire()
 		if (FX && (p % 2 == 0 || G.Pellets == 1))
 		{
 			FX->Tracer(Muzzle, End, FLinearColor(1.f, 0.75f, 0.35f), 32000.f, G.Pellets > 1 ? 1.6f : 2.4f);
+			NetEnds.Add(End);
 		}
 	}
+	SendShot((uint8)Current, Muzzle, NetEnds);
 	if (bAnyHit)
 	{
 		HitMarker = 0.18f;
@@ -1505,6 +1813,12 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 // ----------------------------------------------------------------------
 float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
 {
+	// RETE: la copia di un altro giocatore non si ferisce qui: il colpo va al suo computer
+	if (bRemote)
+	{
+		if (!bDead) { EyeNet::ForwardHit(this, Damage, Event, DamageCauser); }
+		return Damage;
+	}
 	if (bDead || bGodMode || ExecTime > 0.f || !bWorldReady)
 	{
 		return 0.f;
@@ -1512,13 +1826,31 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	// al volante i colpi li prende il veicolo (che te ne passa una parte, se e' aperto)
 	if (AEyeVehicle* V = Driving.Get())
 	{
-		if (!AEyeVehicle::IsPassingDamage() && DamageCauser != V)
+		if (!AEyeVehicle::IsPassingDamage() && !EyeNet::IsVehiclePass() && DamageCauser != V)
 		{
 			return V->TakeDamage(Damage, Event, EventInstigator, DamageCauser);
 		}
 	}
+	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
+	// dove ti ha preso: gambe, braccia, testa (il doppio)
+	if (Event.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& PE = static_cast<const FPointDamageEvent&>(Event);
+		const FVector Impact = PE.HitInfo.ImpactPoint;
+		if (!Impact.IsNearlyZero() && FVector::Dist(Impact, GetActorLocation()) < 300.f)
+		{
+			const FVector L = FRotator(0.f, Yaw, 0.f).UnrotateVector(Impact - GetActorLocation());
+			if (L.Z > 150.f) { Damage *= 2.f; }
+			else if (L.Z < 95.f) { HurtLimb(L.Y < 0.f ? 2 : 3, Damage); }
+			else if (FMath::Abs(L.Y) > 17.f) { HurtLimb(L.Y < 0.f ? 0 : 1, Damage); }
+		}
+	}
+	else if (Damage >= 35.f && FMath::FRand() < 0.3f)
+	{
+		LoseLimb(FMath::RandRange(0, 3));   // un'esplosione forte stacca un pezzo
+	}
 	Health -= Damage;
 	LastHurt = Time;
 	DamageFlash = FMath::Min(1.f, DamageFlash + Damage / 40.f);
@@ -1562,6 +1894,14 @@ void AEyeSurvivor::Die(const FVector& From)
 	CloseMenu();
 	bBuildMode = false;
 	if (Ghost) { Ghost->SetVisibility(false); }
+	// RETE: tutti leggono chi ti ha ucciso
+	if (EyeNet::IsNet(this))
+	{
+		if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController()))
+		{
+			PC->Server_Died(LastHitBy.Get());
+		}
+	}
 	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d"), Score, Kills);
 }
 
@@ -1571,6 +1911,18 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+
+	// RETE: prima si decide chi sono; la copia di un altro segue solo la sua posa
+	if (!bNetDecided)
+	{
+		DecideNetRole();
+		if (!bNetDecided) { return; }
+	}
+	if (bRemote)
+	{
+		TickRemote(Dt);
+		return;
+	}
 
 	if (!bWorldReady)
 	{
@@ -1591,6 +1943,16 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 
 	ReadInput(Dt);
+	ApplyLimbsToInput();
+	// ESC senza menu aperti: il menu della partita (ospita, entra, esci)
+	if (In.bEscape && Menu == EEyeMenu::None && !bBuildMode && !bScripted)
+	{
+		if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController()))
+		{
+			PC->OpenEyeMenu(true);
+			In = FEyeSurvivorInput();
+		}
+	}
 	if (bDead)
 	{
 		DeadTime += Dt;
@@ -1622,6 +1984,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateUse(Dt);
 	}
 	UpdateBody(Dt);
+	SendPose(Dt);
 
 	// Vita che torna se nessuno ti colpisce per un po' (e se non hai fame ne' sete)
 	if (!bDead && Time - LastHurt > 5.f && Health < 100.f && Hunger > 15.f && Thirst > 15.f)
@@ -1658,7 +2021,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !bDead;
+	const bool bShow = !Driving.IsValid() && !bDead && !(LostLimbs & EyeLimb::ArmR);   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{

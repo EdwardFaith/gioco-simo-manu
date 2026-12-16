@@ -2229,9 +2229,9 @@ void AEyeTerraEnemy::SetSlowed(float Seconds)
 // ======================================================================
 // Rete: chi ospita comanda i nemici; chi entra li vede muoversi e ripete i colpi
 // ======================================================================
-void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	// questi servono prima che nasca il corpo (arrivano insieme all'attore)
 	DOREPLIFETIME(AEyeTerraEnemy, Kind);
 	DOREPLIFETIME(AEyeTerraEnemy, Team);

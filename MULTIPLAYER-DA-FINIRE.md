@@ -55,6 +55,27 @@ Multiplayer vero (prima in due, poi più persone):
 - `Terra/EyeTerraEnemy`: replicati (Kind/Team/…/Net), `TickRemote` su chi entra, `Multicast_Hit` per
   ripetere i colpi, comandi (calcio, esecuzione, recluta…) inoltrati, merito dell'uccisione a `LastHitBy`, `Leader`.
 
+## STATO (2026-12-16, Claude di Edward)
+
+COMPILA e FUNZIONA in due sullo stesso PC (`Terra?listen -nosteam` + `127.0.0.1 -nosteam`): ognuno vede
+l'altro, niente crash. Il gioco da solo funziona come prima (prova `-EyeSpaceTest -nomenu`).
+Fatto in questo giro:
+- errori di compilazione: `OutLifetimeProps` (nome obbligatorio per `DOREPLIFETIME`), include mancanti;
+- `Build.cs`: `bUseUnity = false` (vedi NOTE-TRA-CLAUDE: i nomi doppi nei namespace anonimi si scontravano);
+- `Net/EyeAvatar.cpp`: il corpo del portfolio con armi a blocchi, mira, rinculo, ricarica, piccone,
+  accovacciato, seduto, morto, braccia/gambe perse (sangue e pezzo che vola);
+- `Terra/EyeSurvivor`: replica (Pose COND_SkipOwner, `Server_Pose` 20/s, `Multicast_Shot`), chi sono
+  (`DecideNetRole`: mio giocatore / copia di un altro, anche se il controllore arriva dopo), copia con
+  `TickRemote` + `HitBox` (capsula solo Visibility), danno alla copia -> `EyeNet::ForwardHit`, morte ->
+  `Server_Died` (chi ti ha colpito per ultimo), ESC -> `OpenEyeMenu(true)`;
+- ARTI: zona dal punto d'impatto (testa x2, gambe Z<95, braccia |Y|>17), 45 di vita per arto,
+  esplosioni forti ne staccano uno. Una gamba: saltelli; nessuna: striscia; braccio destro: niente
+  sparo e arma caduta; sinistro: niente mira. Siringa (H) e rinascita riattaccano tutto;
+- HUD: nome sopra gli altri (rosso se morti), al posto di AMICO;
+- `aggiorna-gioco.ps1` scrive `steam_appid.txt` (480) accanto all'exe.
+Ancora da fare: il volo della nave-casa in rete (punto 5), piccone e calcio che colpiscono gli altri
+giocatori, provare Steam fra due PC veri.
+
 ## DA FARE (in ordine)
 
 AGGIORNAMENTO: il lavoro è nel commit "WIP multiplayer" sul ramo `multiplayer` (caricato su GitHub). `git fetch` e `git switch multiplayer`.

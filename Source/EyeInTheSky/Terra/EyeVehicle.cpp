@@ -967,9 +967,9 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 // ======================================================================
 // Rete: lo comanda chi guida; fermo, chi ospita. Gli altri lo seguono.
 // ======================================================================
-void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
