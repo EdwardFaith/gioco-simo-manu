@@ -1,0 +1,1622 @@
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeVehicle.h"
+#include "Core/EyeAssets.h"
+#include "EyeInTheSky.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "ProceduralMeshComponent.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	constexpr int32 PadN = ChunkSize + 2;
+	constexpr int32 PadVolume = PadN * PadN * PadN;
+	FORCEINLINE int32 PIdx(int32 X, int32 Y, int32 Z) { return (X + 1) + PadN * ((Y + 1) + PadN * (Z + 1)); }
+
+	const float AOLevel[4] = { 0.36f, 0.58f, 0.8f, 1.f };
+
+	/** Blocchi "naturali" (roccia, erba, sabbia, neve, carne): spigoli morbidi, niente mosaico. */
+	FORCEINLINE bool IsNaturalPattern(uint8 Pat) { return Pat == 5 || Pat == 6 || Pat == 7 || Pat == 12 || Pat == 14; }
+	/** Blocchi che si smussano (la forma si arrotonda): i naturali e lo scafo delle navi. */
+	FORCEINLINE bool IsSmoothBlock(uint8 Blk) { return Blk != 255 && (Blk == Hull || Blk == Rubble || Blk == Scorched || Blk == Ash || Blk == AshSnow || Blk == Sand || Blk == Flesh || Blk == FleshDark || Blk == Bone || IsNaturalPattern(BlockPattern(Blk))); }
+
+	/** La mesh "greedy" di una sezione 32^3 dai voxel con il bordo (34^3). */
+	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section)
+	{
+		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
+		FEyeVoxMeshData& M = *Out;
+		auto Get = [&P](const int32* C) -> uint8 { return P[PIdx(C[0], C[1], C[2])]; };
+		auto Solid = [&P](int32 X, int32 Y, int32 Z) -> int32 { return P[PIdx(X, Y, Z)] != 0 ? 1 : 0; };
+		const double ZOff = Section * ChunkSize * VoxelSize;
+		int32 Mask[ChunkSize * ChunkSize];
+
+		for (int32 d = 0; d < 3; ++d)
+		{
+			const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+			for (int32 sgn = -1; sgn <= 1; sgn += 2)
+			{
+				FVector Normal = FVector::ZeroVector;
+				Normal[d] = sgn;
+				for (int32 i = 0; i < ChunkSize; ++i)
+				{
+					bool bAny = false;
+					for (int32 b = 0; b < ChunkSize; ++b)
+					{
+						for (int32 a = 0; a < ChunkSize; ++a)
+						{
+							int32 p[3]; p[d] = i; p[u] = a; p[v] = b;
+							const uint8 Blk = Get(p);
+							int32& K = Mask[a + b * ChunkSize];
+							K = 0;
+							if (Blk == 0 || Blk == 255) { continue; }
+							int32 q[3] = { p[0], p[1], p[2] };
+							q[d] += sgn;
+							if (Get(q) != 0) { continue; }
+							int32 Ao[4] = { 3, 3, 3, 3 };
+							if (Block(Blk).Emissive <= 0.f)
+							{
+								for (int32 k = 0; k < 4; ++k)
+								{
+									const int32 su = (k == 1 || k == 2) ? 1 : -1;
+									const int32 sv = (k >= 2) ? 1 : -1;
+									int32 r1[3] = { q[0], q[1], q[2] }; r1[u] += su;
+									int32 r2[3] = { q[0], q[1], q[2] }; r2[v] += sv;
+									int32 r3[3] = { q[0], q[1], q[2] }; r3[u] += su; r3[v] += sv;
+									const int32 S1 = Solid(r1[0], r1[1], r1[2]);
+									const int32 S2 = Solid(r2[0], r2[1], r2[2]);
+									const int32 C = Solid(r3[0], r3[1], r3[2]);
+									Ao[k] = (S1 && S2) ? 0 : 3 - (S1 + S2 + C);
+								}
+							}
+							K = (Blk + 1) | (Ao[0] << 9) | (Ao[1] << 11) | (Ao[2] << 13) | (Ao[3] << 15);
+							bAny = true;
+						}
+					}
+					if (!bAny) { continue; }
+
+					const int32 D = i + (sgn > 0 ? 1 : 0);
+					for (int32 b = 0; b < ChunkSize; ++b)
+					{
+						for (int32 a = 0; a < ChunkSize;)
+						{
+							const int32 K = Mask[a + b * ChunkSize];
+							if (!K) { ++a; continue; }
+							// i blocchi naturali si uniscono al massimo 2x2: le normali morbide non si stirano su 10 metri
+							const int32 MaxRun = IsSmoothBlock((uint8)((K & 0x1FF) - 1)) ? 1 : ChunkSize;   // (ogni vertice naturale si muove: niente quad lunghi)
+							int32 W = 1;
+							while (a + W < ChunkSize && W < MaxRun && Mask[a + W + b * ChunkSize] == K) { ++W; }
+							int32 H = 1;
+							for (; b + H < ChunkSize && H < MaxRun; ++H)
+							{
+								bool bRow = true;
+								for (int32 k = 0; k < W; ++k)
+								{
+									if (Mask[a + k + (b + H) * ChunkSize] != K) { bRow = false; break; }
+								}
+								if (!bRow) { break; }
+							}
+							for (int32 hh = 0; hh < H; ++hh)
+							{
+								for (int32 k = 0; k < W; ++k) { Mask[a + k + (b + hh) * ChunkSize] = 0; }
+							}
+
+							const uint8 Blk = (uint8)((K & 0x1FF) - 1);
+							const int32 Ao[4] = { (K >> 9) & 3, (K >> 11) & 3, (K >> 13) & 3, (K >> 15) & 3 };
+							const FBlockInfo& Info = Block(Blk);
+							const FLinearColor Base = BlockColor(Blk);
+							const bool bSoft = IsSmoothBlock(Blk);
+							const int32 CU[4] = { a, a + W, a + W, a };
+							const int32 CV[4] = { b, b, b + H, b + H };
+							const int32 V0 = M.Verts.Num();
+							for (int32 k = 0; k < 4; ++k)
+							{
+								FVector Pos;
+								Pos[d] = D * VoxelSize;
+								Pos[u] = CU[k] * VoxelSize;
+								Pos[v] = CV[k] * VoxelSize;
+								Pos.Z += ZOff;
+								M.Verts.Add(Pos);
+								FVector Nrm = Normal;
+								if (bSoft)
+								{
+									// la normale dal "pieno" attorno allo spigolo (gli 8 blocchi che lo toccano): i gradini diventano pendii
+									int32 L[3]; L[d] = D; L[u] = CU[k]; L[v] = CV[k];
+									FVector Gr = FVector::ZeroVector;
+									int32 NSolid = 0;
+									bool bAllNatural = true;
+									for (int32 o = 0; o < 8; ++o)
+									{
+										const int32 ox = o & 1, oy = (o >> 1) & 1, oz = (o >> 2) & 1;
+										const uint8 Nb = P[PIdx(L[0] - 1 + ox, L[1] - 1 + oy, L[2] - 1 + oz)];
+										if (Nb != 0)
+										{
+											Gr -= FVector(ox - 0.5f, oy - 0.5f, oz - 0.5f);
+											++NSolid;
+											if (!IsSmoothBlock(Nb)) { bAllNatural = false; }
+										}
+									}
+									if (Gr.SizeSquared() > 0.01f)
+									{
+										Gr.Normalize();
+										// e anche la forma: il vertice scivola verso la superficie media (spigoli tondi,
+										// gradini in pendio). Solo dove attorno e' tutto naturale: contro muri e
+										// costruzioni resta fermo, cosi' non si aprono fessure.
+										if (bAllNatural && NSolid > 0 && NSolid < 8)
+										{
+											M.Verts.Last() += Gr * ((NSolid / 8.f) - 0.5f) * VoxelSize * 1.15f;
+										}
+										if (FVector::DotProduct(Gr, Normal) > 0.15f) { Nrm = (Normal * 0.25f + Gr * 0.75f).GetSafeNormal(); }
+									}
+								}
+								M.Normals.Add(Nrm);
+								FLinearColor C = Base * AOLevel[Ao[k]];
+								C.A = Info.Emissive;
+								M.Colors.Add(C);
+								M.UVs.Add(FVector2D(BlockPattern(Blk), 0.0));
+							}
+							const bool bDiag13 = (Ao[0] + Ao[2]) < (Ao[1] + Ao[3]);
+							if (sgn > 0)
+							{
+								if (bDiag13) { M.Tris.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+								else { M.Tris.Append({ V0, V0 + 3, V0 + 2, V0, V0 + 2, V0 + 1 }); }
+							}
+							else
+							{
+								if (bDiag13) { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+								else { M.Tris.Append({ V0, V0 + 2, V0 + 3, V0, V0 + 1, V0 + 2 }); }
+							}
+							a += W;
+						}
+					}
+				}
+			}
+		}
+		return Out;
+	}
+
+	/** Terreno lontano: griglia di altezze dal generatore, con il buco dove ci sono i voxel. */
+	TSharedPtr<FEyeVoxMeshData> BuildFar(const FGenerator Gen, FVector Center, double Extent, double Step, double Hole, double Drop)
+	{
+		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
+		FEyeVoxMeshData& M = *Out;
+		const int32 N = FMath::RoundToInt(2.0 * Extent / Step) + 1;
+		TArray<float> H;
+		H.SetNum(N * N);
+		TArray<FLinearColor> Col;
+		Col.SetNum(N * N);
+		for (int32 j = 0; j < N; ++j)
+		{
+			for (int32 i = 0; i < N; ++i)
+			{
+				const double X = Center.X - Extent + i * Step, Y = Center.Y - Extent + j * Step;
+				const FColumnSample S = Gen.Sample(FMath::FloorToInt(X / VoxelSize), FMath::FloorToInt(Y / VoxelSize));
+				H[i + j * N] = S.Height * VoxelSize - Drop;
+				FLinearColor C = Block(S.Biome == EBiome::City ? (uint8)ConcreteDark : S.Top).Color;
+				if (S.Biome == EBiome::EyeForest) { C = FMath::Lerp(C, Block(Bark).Color, 0.35f); }
+				if (S.Biome == EBiome::Fungal) { C = FMath::Lerp(C, Block(FungusCap).Color, 0.3f); }
+				Col[i + j * N] = C;
+			}
+		}
+		TArray<int32> Map;
+		Map.Init(-1, N * N);
+		auto Vert = [&](int32 i, int32 j) -> int32
+		{
+			int32& Id = Map[i + j * N];
+			if (Id >= 0) { return Id; }
+			Id = M.Verts.Num();
+			const double X = -Extent + i * Step, Y = -Extent + j * Step;
+			M.Verts.Add(FVector(X, Y, H[i + j * N]));
+			const float hx = H[FMath::Min(i + 1, N - 1) + j * N] - H[FMath::Max(i - 1, 0) + j * N];
+			const float hy = H[i + FMath::Min(j + 1, N - 1) * N] - H[i + FMath::Max(j - 1, 0) * N];
+			M.Normals.Add(FVector(-hx, -hy, 2.0 * Step).GetSafeNormal());
+			M.Colors.Add(Col[i + j * N]);
+			return Id;
+		};
+		const double Hole2 = Hole * Hole;
+		for (int32 j = 0; j < N - 1; ++j)
+		{
+			for (int32 i = 0; i < N - 1; ++i)
+			{
+				bool bAllIn = true;
+				for (int32 k = 0; k < 4 && bAllIn; ++k)
+				{
+					const double X = -Extent + (i + (k & 1)) * Step, Y = -Extent + (j + (k >> 1)) * Step;
+					bAllIn = (X * X + Y * Y) < Hole2;
+				}
+				if (bAllIn) { continue; }
+				const int32 A = Vert(i, j), B = Vert(i + 1, j), C = Vert(i, j + 1), E = Vert(i + 1, j + 1);
+				// U = +X, V = +Y, U x V = +Z: davanti con {A,C,B},{B,C,E}
+				M.Tris.Append({ A, C, B, B, C, E });
+			}
+		}
+		return Out;
+	}
+}
+
+AEyeVoxelWorld::AEyeVoxelWorld()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	FarNear = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FarNear"));
+	FarNear->SetupAttachment(RootComponent);
+	FarFar = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FarFar"));
+	FarFar->SetupAttachment(RootComponent);
+	for (UProceduralMeshComponent* F : { FarNear.Get(), FarFar.Get() })
+	{
+		F->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		F->SetCastShadow(false);
+		F->SetAbsolute(true, true, true);
+	}
+
+	Impostors = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Impostors"));
+	Impostors->SetupAttachment(RootComponent);
+	Impostors->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Impostors->NumCustomDataFloats = 4;
+	Impostors->SetCastShadow(true);
+	Impostors->SetMobility(EComponentMobility::Movable);
+
+	Water = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Water"));
+	Water->SetupAttachment(RootComponent);
+	Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Water->SetCastShadow(false);
+	Water->SetAbsolute(true, true, true);
+}
+
+AEyeVoxelWorld* AEyeVoxelWorld::Get(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeVoxelWorld> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeVoxelWorld> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	return nullptr;
+}
+
+void AEyeVoxelWorld::BeginPlay()
+{
+	Super::BeginPlay();
+	Gen.Seed = (uint32)Seed;
+	VoxelMaterial = EyeAssets::Material(TEXT("M_Voxel"));
+	FarNear->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
+	FarFar->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
+	Impostors->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+	Impostors->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+	Water->SetStaticMesh(EyeAssets::Shape(TEXT("Plane")));
+	Water->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	Water->SetCustomPrimitiveDataVector4(0, FVector4(0.012f, 0.03f, 0.012f, 0.06f));
+	Water->SetCustomPrimitiveDataFloat(4, 0.04f);
+	Water->SetCustomPrimitiveDataFloat(5, 0.f);
+	Water->SetWorldScale3D(FVector(1400.f, 1400.f, 1.f));
+}
+
+void AEyeVoxelWorld::EndPlay(const EEndPlayReason::Type Reason)
+{
+	// I compiti in volo hanno copie dei dati: li lascio finire da soli
+	Columns.Empty();
+	Super::EndPlay(Reason);
+}
+
+FEyeVoxColumn* AEyeVoxelWorld::FindColumn(const FIntPoint& Key) const
+{
+	const TUniquePtr<FEyeVoxColumn>* C = Columns.Find(Key);
+	return C ? C->Get() : nullptr;
+}
+
+uint8 AEyeVoxelWorld::GetVoxel(const FIntVector& V) const
+{
+	if (Frame)
+	{
+		// dentro la nave in volo: esistono solo i suoi blocchi
+		const uint8* T = Frame->Find(V);
+		return T ? *T : 0;
+	}
+	if (V.Z < 0) { return Bedrock; }
+	if (V.Z >= WorldHeight) { return 0; }
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize)));
+	if (!C || !C->bGenerated)
+	{
+		return 255;
+	}
+	return C->Sections[V.Z >> 5].Get(Idx(Mod(V.X, ChunkSize), Mod(V.Y, ChunkSize), V.Z & 31));
+}
+
+bool AEyeVoxelWorld::IsGeneratedAt(const FVector& P) const
+{
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(FMath::FloorToInt(P.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(P.Y / VoxelSize), ChunkSize)));
+	return C && C->bGenerated;
+}
+
+bool AEyeVoxelWorld::IsAreaReady(const FVector& P, int32 RadiusColumns) const
+{
+	const FIntPoint K(FloorDiv(FMath::FloorToInt(P.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(P.Y / VoxelSize), ChunkSize));
+	for (int32 dy = -RadiusColumns; dy <= RadiusColumns; ++dy)
+	{
+		for (int32 dx = -RadiusColumns; dx <= RadiusColumns; ++dx)
+		{
+			const FEyeVoxColumn* C = FindColumn(K + FIntPoint(dx, dy));
+			if (!C || !C->bGenerated || (FMath::Abs(dx) < RadiusColumns && FMath::Abs(dy) < RadiusColumns && C->MeshedMask != 0xFF))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+float AEyeVoxelWorld::GroundZ(const FVector& P) const
+{
+	const FIntVector V = ToVoxel(P);
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize)));
+	if (!C || !C->bGenerated)
+	{
+		return Gen.Sample(V.X, V.Y).Height * VoxelSize;
+	}
+	const int32 LX = Mod(V.X, ChunkSize), LY = Mod(V.Y, ChunkSize);
+	for (int32 z = WorldHeight - 1; z >= 0; --z)
+	{
+		if (C->Sections[z >> 5].Get(Idx(LX, LY, z & 31)) != 0)
+		{
+			return (z + 1) * VoxelSize;
+		}
+	}
+	return 0.f;
+}
+
+FColumnSample AEyeVoxelWorld::SampleAt(const FVector& P) const
+{
+	const FIntVector V = ToVoxel(P);
+	return Gen.Sample(V.X, V.Y);
+}
+
+EBiome AEyeVoxelWorld::BiomeAt(const FVector& P) const
+{
+	const FIntVector V = ToVoxel(P);
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize)));
+	if (C && C->bGenerated && C->Biome.Num() == ChunkSize * ChunkSize)
+	{
+		return (EBiome)C->Biome[Mod(V.X, ChunkSize) + Mod(V.Y, ChunkSize) * ChunkSize];
+	}
+	return Gen.Sample(V.X, V.Y).Biome;
+}
+
+// ----------------------------------------------------------------------
+// Raggi e movimento
+// ----------------------------------------------------------------------
+bool AEyeVoxelWorld::Raycast(const FVector& Start, const FVector& InDir, float MaxDist, FIntVector& OutVoxel, FVector& OutHit, FVector& OutNormal, float& OutDist) const
+{
+	const FVector Dir = InDir.GetSafeNormal();
+	if (Dir.IsNearlyZero())
+	{
+		return false;
+	}
+	const FVector P = Start / VoxelSize;
+	FIntVector V(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z));
+	const int32 Step[3] = { Dir.X > 0 ? 1 : -1, Dir.Y > 0 ? 1 : -1, Dir.Z > 0 ? 1 : -1 };
+	double TMax[3], TDelta[3];
+	for (int32 a = 0; a < 3; ++a)
+	{
+		if (FMath::Abs(Dir[a]) < 1e-9)
+		{
+			TMax[a] = 1e30;
+			TDelta[a] = 1e30;
+		}
+		else
+		{
+			const double Next = (Step[a] > 0) ? (V[a] + 1) : V[a];
+			TMax[a] = (Next - P[a]) / Dir[a];
+			TDelta[a] = FMath::Abs(1.0 / Dir[a]);
+		}
+	}
+	const double MaxT = MaxDist / VoxelSize;
+	double T = 0.0;
+	int32 LastAxis = -1;
+	for (int32 It = 0; It < 4000; ++It)
+	{
+		if (V.Z >= WorldHeight && Dir.Z >= 0.0)
+		{
+			return false;
+		}
+		if (V.Z < WorldHeight && IsSolid(V))
+		{
+			OutVoxel = V;
+			OutDist = T * VoxelSize;
+			OutHit = Start + Dir * OutDist;
+			OutNormal = FVector::ZeroVector;
+			if (LastAxis >= 0) { OutNormal[LastAxis] = -Step[LastAxis]; }
+			else { OutNormal = -Dir; }
+			return true;
+		}
+		int32 A = 0;
+		if (TMax[1] < TMax[A]) { A = 1; }
+		if (TMax[2] < TMax[A]) { A = 2; }
+		T = TMax[A];
+		if (T > MaxT)
+		{
+			return false;
+		}
+		V[A] += Step[A];
+		TMax[A] += TDelta[A];
+		LastAxis = A;
+	}
+	return false;
+}
+
+bool AEyeVoxelWorld::LineOfSight(const FVector& A, const FVector& B) const
+{
+	FIntVector V;
+	FVector H, N;
+	float D;
+	const float Len = FVector::Dist(A, B);
+	return !Raycast(A, B - A, FMath::Max(0.f, Len - 30.f), V, H, N, D);
+}
+
+bool AEyeVoxelWorld::BoxBlocked(const FVector& Feet, const FVector& Half) const
+{
+	const int32 X0 = FMath::FloorToInt((Feet.X - Half.X) / VoxelSize), X1 = FMath::FloorToInt((Feet.X + Half.X - 0.01) / VoxelSize);
+	const int32 Y0 = FMath::FloorToInt((Feet.Y - Half.Y) / VoxelSize), Y1 = FMath::FloorToInt((Feet.Y + Half.Y - 0.01) / VoxelSize);
+	const int32 Z0 = FMath::FloorToInt(Feet.Z / VoxelSize), Z1 = FMath::FloorToInt((Feet.Z + Half.Z - 0.01) / VoxelSize);
+	for (int32 z = Z0; z <= Z1; ++z)
+	for (int32 y = Y0; y <= Y1; ++y)
+	for (int32 x = X0; x <= X1; ++x)
+	{
+		if (IsSolid(FIntVector(x, y, z)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AEyeVoxelWorld::MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out) const
+{
+	const bool bWasGround = Out.bGround;
+	Out = FEyeMoveResult();
+	const float Dist = Vel.Size() * Dt;
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(Dist / 20.f), 1, 60);
+	const float SDt = Dt / Steps;
+	for (int32 s = 0; s < Steps; ++s)
+	{
+		for (int32 a : { 0, 1, 2 })
+		{
+			const double Delta = Vel[a] * SDt;
+			if (FMath::Abs(Delta) < 1e-4)
+			{
+				continue;
+			}
+			const FVector Prev = Feet;
+			FVector Try = Feet;
+			Try[a] += Delta;
+			if (!BoxBlocked(Try, Half))
+			{
+				Feet = Try;
+				continue;
+			}
+			// Scalino automatico: un blocco (50 cm) si sale camminando
+			if (a != 2 && StepUp > 0.f && (bWasGround || Out.bGround))
+			{
+				const double NextLayer = (FMath::FloorToDouble(Feet.Z / VoxelSize) + 1.0) * VoxelSize + 0.02;
+				const double Lift = NextLayer - Feet.Z;
+				if (Lift <= StepUp + 0.05)
+				{
+					FVector Up = Try;
+					Up.Z = NextLayer;
+					FVector Above = Feet;
+					Above.Z = NextLayer;
+					if (!BoxBlocked(Above, Half) && !BoxBlocked(Up, Half))
+					{
+						Out.SteppedUp += Lift;
+						Feet = Up;
+						continue;
+					}
+				}
+			}
+			if (a == 2)
+			{
+				if (Delta < 0)
+				{
+					Feet.Z = (FMath::FloorToDouble(Try.Z / VoxelSize) + 1.0) * VoxelSize + 0.01;
+					Out.bGround = true;
+				}
+				else
+				{
+					Feet.Z = FMath::FloorToDouble((Try.Z + Half.Z) / VoxelSize) * VoxelSize - Half.Z - 0.01;
+					Out.bHitCeiling = true;
+				}
+			}
+			else
+			{
+				const double H = (a == 0) ? Half.X : Half.Y;
+				if (Delta < 0)
+				{
+					Feet[a] = (FMath::FloorToDouble((Try[a] - H) / VoxelSize) + 1.0) * VoxelSize + H + 0.01;
+				}
+				else
+				{
+					Feet[a] = FMath::FloorToDouble((Try[a] + H) / VoxelSize) * VoxelSize - H - 0.01;
+				}
+				Out.bHitWall = true;
+			}
+			if (BoxBlocked(Feet, Half))
+			{
+				Feet = Prev;
+			}
+			Vel[a] = 0.0;
+		}
+	}
+	if (Vel.Z <= 0.0 && BoxBlocked(Feet - FVector(0, 0, 3), Half))
+	{
+		Out.bGround = true;
+	}
+}
+
+// ----------------------------------------------------------------------
+// Modifiche
+// ----------------------------------------------------------------------
+void AEyeVoxelWorld::MarkDirty(const FIntVector& V)
+{
+	uint64 Seen[8];
+	int32 NumSeen = 0;
+	for (int32 dz = -1; dz <= 1; ++dz)
+	for (int32 dy = -1; dy <= 1; ++dy)
+	for (int32 dx = -1; dx <= 1; ++dx)
+	{
+		const int32 Z = V.Z + dz;
+		if (Z < 0 || Z >= WorldHeight) { continue; }
+		const FIntPoint K(FloorDiv(V.X + dx, ChunkSize), FloorDiv(V.Y + dy, ChunkSize));
+		const int32 S = Z >> 5;
+		const uint64 Key = ((uint64)(uint32)K.X << 36) ^ ((uint64)(uint32)K.Y << 4) ^ (uint64)S;
+		bool bDup = false;
+		for (int32 i = 0; i < NumSeen; ++i) { bDup |= (Seen[i] == Key); }
+		if (bDup) { continue; }
+		if (NumSeen < 8) { Seen[NumSeen++] = Key; }
+		if (FEyeVoxColumn* C = FindColumn(K))
+		{
+			if (C->MeshedMask & (1 << S) || (C->PendingMask & (1 << S)))
+			{
+				C->DirtyMask |= (1 << S);
+				DirtyColumns.Add(K);
+			}
+		}
+	}
+}
+
+void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
+{
+	if (V.Z < 1 || V.Z >= WorldHeight)
+	{
+		return;
+	}
+	FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize)));
+	if (!C || !C->bGenerated)
+	{
+		return;
+	}
+	FEyeVoxSection& S = C->Sections[V.Z >> 5];
+	const int32 I = Idx(Mod(V.X, ChunkSize), Mod(V.Y, ChunkSize), V.Z & 31);
+	if (S.Data.Num() == 0)
+	{
+		if (S.Uniform == Type)
+		{
+			return;
+		}
+		S.Data.Init(S.Uniform, SectionVolume);
+	}
+	if (S.Data[I] == Type)
+	{
+		return;
+	}
+	S.Data[I] = Type;
+	C->bModified = true;
+	MarkDirty(V);
+}
+
+void AEyeVoxelWorld::Stain(const FIntVector& V)
+{
+	const uint8 T = GetVoxel(V);
+	if (T == 0 || T == 255 || (T & BloodFlag) || Block(T).Emissive > 0.f || (T & ~BloodFlag) == Bedrock)
+	{
+		return;
+	}
+	SetVoxel(V, T | BloodFlag);
+}
+
+bool AEyeVoxelWorld::HitVoxel(const FIntVector& V, int32 Damage, const FVector& HitPoint, const FVector& Normal)
+{
+	const uint8 T = GetVoxel(V);
+	if (T == 0 || T == 255)
+	{
+		return false;
+	}
+	const FBlockInfo& Info = Block(T);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	const FLinearColor Col = BlockColor(T);
+	if (FX)
+	{
+		FX->Debris(HitPoint + Normal * 4.f, Col, 2, Normal * 350.f, 250.f, 7.f);
+		FX->Smoke(HitPoint + Normal * 10.f, 1, 18.f, Col * 1.4f + FLinearColor(0.05f, 0.05f, 0.05f), 1.2f, 40.f);
+		if (Info.Surface == ESurface::Metal)
+		{
+			FX->Sparks(HitPoint, Normal, 6, FLinearColor(1.f, 0.7f, 0.3f));
+		}
+	}
+	if (Sfx)
+	{
+		const FName Snd = (Info.Surface == ESurface::Metal) ? FName("impact_metal") : (Info.Surface == ESurface::Soft || Info.Surface == ESurface::Flesh) ? FName("impact_dirt") : FName("impact_stone");
+		Sfx->Play(Snd, HitPoint, 0.55f, FMath::FRandRange(0.85f, 1.15f), 3000.f);
+	}
+	if (Info.Hits == 255)
+	{
+		return false;
+	}
+	uint8& D = BlockDamage.FindOrAdd(V);
+	D = (uint8)FMath::Min(255, D + Damage);
+	if (D < Info.Hits)
+	{
+		return false;
+	}
+	BlockDamage.Remove(V);
+	SetVoxel(V, 0);
+	if (FX)
+	{
+		FX->Debris(VoxelCenter(V), Col, 5, Normal * 200.f, 300.f, 16.f);
+	}
+	if (Sfx)
+	{
+		Sfx->Play(TEXT("block_break"), HitPoint, 0.7f, FMath::FRandRange(0.8f, 1.2f), 3500.f);
+	}
+	// Chi stava appoggiato su questo blocco?
+	TArray<FIntVector> Seeds;
+	for (const FIntVector& O : { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0) })
+	{
+		if (IsSolid(V + O)) { Seeds.Add(V + O); }
+	}
+	CheckCollapse(Seeds);
+	return true;
+}
+
+int32 AEyeVoxelWorld::Carve(const FVector& Center, float Radius, bool bScorch, int32 MaxDebris)
+{
+	const FVector C = Center / VoxelSize;
+	const float R = Radius / VoxelSize;
+	const int32 Ri = FMath::CeilToInt(R * 1.3f);
+	const FIntVector CV = ToVoxel(Center);
+	TArray<TPair<FIntVector, uint8>> Removed;
+	for (int32 z = -Ri; z <= Ri; ++z)
+	for (int32 y = -Ri; y <= Ri; ++y)
+	for (int32 x = -Ri; x <= Ri; ++x)
+	{
+		const FIntVector V = CV + FIntVector(x, y, z);
+		const FVector D = FVector(V.X + 0.5, V.Y + 0.5, V.Z + 0.5) - C;
+		const float L = D.Size();
+		const float J = 0.82f + 0.36f * Hash01(Hash3(V.X, V.Y, V.Z, 991u));
+		const uint8 T = GetVoxel(V);
+		if (T == 0 || T == 255 || Block(T).Hits == 255)
+		{
+			continue;
+		}
+		if (L < R * J)
+		{
+			Removed.Add({ V, T });
+			SetVoxel(V, 0);
+		}
+		else if (bScorch && L < R * 1.3f && Hash01(Hash3(V.X, V.Y, V.Z, 17u)) < 0.6f && Block(T).Surface != ESurface::Metal)
+		{
+			SetVoxel(V, Scorched);
+		}
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const int32 N = FMath::Min(MaxDebris, Removed.Num());
+		for (int32 i = 0; i < N; ++i)
+		{
+			const TPair<FIntVector, uint8>& It = Removed[FMath::RandRange(0, Removed.Num() - 1)];
+			const FVector P = VoxelCenter(It.Key);
+			const FVector Out = (P - Center).GetSafeNormal();
+			FX->Debris(P, BlockColor(It.Value), 1, Out * Radius * 3.f + FVector(0, 0, Radius * 2.f), Radius * 1.5f, 22.f);
+		}
+	}
+	// Chi resta appeso? Semi sul guscio della sfera
+	TArray<FIntVector> Seeds;
+	for (int32 i = 0; i < 90; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FIntVector V = ToVoxel(Center + Dir * (Radius + VoxelSize * 1.6f));
+		if (IsSolid(V) && GetVoxel(V) != 255) { Seeds.AddUnique(V); }
+	}
+	CheckCollapse(Seeds);
+	return Removed.Num();
+}
+
+void AEyeVoxelWorld::CarveLine(const FVector& A, const FVector& B, float Radius)
+{
+	const float Len = FVector::Dist(A, B);
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(Len / (Radius * 0.8f)), 1, 400);
+	for (int32 i = 0; i <= Steps; ++i)
+	{
+		Carve(FMath::Lerp(A, B, i / (float)Steps), Radius, true, 3);
+	}
+}
+
+void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
+{
+	Carve(Center, Radius, true, 70);
+	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(Center, Radius);
+	}
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this))
+	{
+		const float D = FVector::Dist(Sfx->GetListener(), Center);
+		if (D < 8000.f)
+		{
+			Sfx->Play(TEXT("explosion_near"), Center, 1.f, FMath::FRandRange(0.85f, 1.1f), 30000.f);
+		}
+		else
+		{
+			Sfx->PlayFar(TEXT("explosion_far"), Center, 1.f, 1.f, 400000.f);
+		}
+	}
+	AEyeSurvivor::Shake(this, Center, Radius / 300.f, Radius * 12.f);
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	{
+		APawn* P = *It;
+		// chi e' al volante lo protegge il veicolo (che prende il colpo qui sotto)
+		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(P)) { if (S->GetDriving()) { continue; } }
+		const FVector PC = P->GetActorLocation() + FVector(0, 0, 80);
+		const float D = FVector::Dist(PC, Center);
+		const float Reach = Radius * 2.4f;
+		if (D > Reach)
+		{
+			continue;
+		}
+		const float F = FMath::Clamp(1.f - D / Reach, 0.f, 1.f);
+		FPointDamageEvent Ev;
+		Ev.Damage = Damage * F * F;
+		Ev.ShotDirection = (PC - Center).GetSafeNormal();
+		Ev.HitInfo.ImpactPoint = Center;
+		Ev.HitInfo.Location = Center;
+		P->TakeDamage(Ev.Damage, Ev, Cause ? Cause->GetInstigatorController() : nullptr, Cause);
+	}
+	// i veicoli: la corazza prende l'esplosione (il carro regge, la jeep salta)
+	TArray<AEyeVehicle*> Hit;
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+	{
+		if (*It == Cause || It->IsWrecked()) { continue; }
+		const float D = FVector::Dist(It->GetActorLocation() + FVector(0, 0, 100), Center);
+		if (D < Radius * 2.4f) { Hit.Add(*It); }
+	}
+	for (AEyeVehicle* V : Hit)
+	{
+		const FVector VC = V->GetActorLocation() + FVector(0, 0, 100);
+		const float F = FMath::Clamp(1.f - FVector::Dist(VC, Center) / (Radius * 2.4f), 0.f, 1.f);
+		FPointDamageEvent Ev;
+		Ev.Damage = Damage * F * F * 1.5f;
+		Ev.ShotDirection = (VC - Center).GetSafeNormal();
+		Ev.HitInfo.ImpactPoint = VC - Ev.ShotDirection * 100.f;
+		V->TakeDamage(Ev.Damage, Ev, Cause ? Cause->GetInstigatorController() : nullptr, Cause);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Crolli
+// ----------------------------------------------------------------------
+void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
+{
+	constexpr int32 Limit = 6000;
+	TSet<FIntVector> Supported;
+	static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
+	for (const FIntVector& Seed0 : Seeds)
+	{
+		if (!IsSolid(Seed0) || Supported.Contains(Seed0) || GetVoxel(Seed0) == 255)
+		{
+			continue;
+		}
+		TArray<FIntVector> Stack;
+		TSet<FIntVector> Seen;
+		Stack.Add(Seed0);
+		Seen.Add(Seed0);
+		bool bSupported = false;
+		while (Stack.Num() && !bSupported)
+		{
+			const FIntVector V = Stack.Pop(EAllowShrinking::No);
+			if (V.Z <= 2 || Supported.Contains(V) || Seen.Num() > Limit)
+			{
+				bSupported = true;
+				break;
+			}
+			for (const FIntVector& O : Order)
+			{
+				const FIntVector N = V + O;
+				const uint8 T = GetVoxel(N);
+				if (T == 255)
+				{
+					bSupported = true;
+					break;
+				}
+				if (T != 0 && !Seen.Contains(N))
+				{
+					Seen.Add(N);
+					Stack.Add(N);
+				}
+			}
+		}
+		if (bSupported)
+		{
+			Supported.Append(Seen);
+		}
+		else
+		{
+			SpawnFalling(Seen.Array());
+		}
+	}
+}
+
+void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
+{
+	if (Cells.Num() == 0)
+	{
+		return;
+	}
+	FIntVector Min = Cells[0];
+	for (const FIntVector& V : Cells)
+	{
+		Min.X = FMath::Min(Min.X, V.X); Min.Y = FMath::Min(Min.Y, V.Y); Min.Z = FMath::Min(Min.Z, V.Z);
+	}
+	FEyeFallingCluster F;
+	F.Origin = FVector(Min) * VoxelSize;
+	TSet<FIntVector> Set;
+	for (const FIntVector& V : Cells)
+	{
+		F.Cells.Add(V - Min);
+		F.Types.Add(GetVoxel(V));
+		Set.Add(V - Min);
+	}
+	for (const FIntVector& V : Cells)
+	{
+		SetVoxel(V, 0);
+	}
+	// Mesh semplice: le facce verso il vuoto
+	FEyeVoxMeshData M;
+	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
+	for (int32 i = 0; i < F.Cells.Num(); ++i)
+	{
+		const FIntVector C = F.Cells[i];
+		if (!Set.Contains(C - FIntVector(0, 0, 1))) { F.Bottom.Add(C); }
+		const FLinearColor Col = BlockColor(F.Types[i]);
+		for (const FIntVector& D : Dirs)
+		{
+			if (Set.Contains(C + D)) { continue; }
+			const FVector N(D);
+			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
+			const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+			const int32 sgn = D.X + D.Y + D.Z;
+			const int32 V0 = M.Verts.Num();
+			for (int32 k = 0; k < 4; ++k)
+			{
+				FVector P;
+				P[d] = C[d] + (sgn > 0 ? 1 : 0);
+				P[u] = C[u] + ((k == 1 || k == 2) ? 1 : 0);
+				P[v] = C[v] + (k >= 2 ? 1 : 0);
+				M.Verts.Add(P * VoxelSize);
+				M.Normals.Add(N);
+				FLinearColor VC = Col * 0.85f;
+				VC.A = Block(F.Types[i]).Emissive;
+				M.Colors.Add(VC);
+				M.UVs.Add(FVector2D(BlockPattern(F.Types[i]), 0.0));
+			}
+			if (sgn > 0) { M.Tris.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+			else { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+		}
+	}
+	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	PM->SetupAttachment(RootComponent);
+	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PM->RegisterComponent();
+	PM->SetWorldLocation(F.Origin);
+	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
+	PM->SetMaterial(0, VoxelMaterial);
+	F.Mesh = PM;
+	F.TiltRate = FRotator(FMath::FRandRange(-6.f, 6.f), 0.f, FMath::FRandRange(-6.f, 6.f));
+	const FVector Center = F.Origin + FVector(Cells.Num() > 0 ? 25.f : 0.f);
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this))
+	{
+		Sfx->Play(TEXT("collapse"), Center, FMath::Clamp(Cells.Num() / 400.f, 0.4f, 1.f), FMath::FRandRange(0.8f, 1.05f), 12000.f);
+	}
+	Falling.Add(MoveTemp(F));
+	UE_LOG(LogEye, Log, TEXT("Crollo: %d blocchi"), Cells.Num());
+}
+
+void AEyeVoxelWorld::UpdateFalling(float Dt)
+{
+	for (int32 i = Falling.Num() - 1; i >= 0; --i)
+	{
+		FEyeFallingCluster& F = Falling[i];
+		F.Age += Dt;
+		F.Vel.Z = FMath::Max(F.Vel.Z - 1800.f * Dt, -6000.f);
+		const FVector Next = F.Origin + F.Vel * Dt;
+		bool bHit = F.Age > 10.f;
+		if (!bHit)
+		{
+			for (const FIntVector& B : F.Bottom)
+			{
+				if (IsSolid(ToVoxel(Next + (FVector(B) + FVector(0.5f, 0.5f, 0.02f)) * VoxelSize)))
+				{
+					bHit = true;
+					break;
+				}
+			}
+		}
+		if (!bHit)
+		{
+			F.Origin = Next;
+			F.Tilt += F.TiltRate * Dt;
+			F.Mesh->SetWorldLocationAndRotation(F.Origin, F.Tilt);
+			continue;
+		}
+		// Impatto: si sbriciola. Parte resta come macerie, parte vola via
+		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+		int32 Debris = 0;
+		FVector Sum = FVector::ZeroVector;
+		for (int32 c = 0; c < F.Cells.Num(); ++c)
+		{
+			const FVector P = F.Origin + (FVector(F.Cells[c]) + FVector(0.5f)) * VoxelSize;
+			Sum += P;
+			FIntVector T = ToVoxel(P);
+			while (IsSolid(T) && T.Z < WorldHeight - 1) { T.Z += 1; }
+			const float R = FMath::FRand();
+			const uint8 Type = F.Types[c];
+			if (R < 0.6f)
+			{
+				// cade giu' finche' trova appoggio
+				while (T.Z > 1 && !IsSolid(T - FIntVector(0, 0, 1)) && GetVoxel(T - FIntVector(0, 0, 1)) != 255) { T.Z -= 1; }
+				SetVoxel(T, (FMath::FRand() < 0.5f) ? Type : (uint8)Rubble);
+			}
+			else if (FX && Debris < 140)
+			{
+				FX->Debris(P, BlockColor(Type), 1, FVector(FMath::FRandRange(-300.f, 300.f), FMath::FRandRange(-300.f, 300.f), 400.f), 500.f, 22.f);
+				++Debris;
+			}
+		}
+		const FVector C = Sum / FMath::Max(1, F.Cells.Num());
+		if (FX)
+		{
+			FX->Smoke(C, FMath::Clamp(F.Cells.Num() / 30, 6, 30), 160.f, FLinearColor(0.2f, 0.19f, 0.17f), 6.f, 120.f);
+		}
+		if (UEyeSfx* Sfx = UEyeSfx::Get(this))
+		{
+			Sfx->Play(TEXT("collapse"), C, 1.f, 0.7f, 20000.f);
+		}
+		AEyeSurvivor::Shake(this, C, FMath::Clamp(F.Cells.Num() / 500.f, 0.3f, 1.5f), 6000.f);
+		// Chi sta sotto viene schiacciato
+		for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+		{
+			const FVector PL = It->GetActorLocation();
+			if (FVector::Dist2D(PL, C) < 250.f + FMath::Sqrt((float)F.Cells.Num()) * 12.f && FMath::Abs(PL.Z - F.Origin.Z) < 400.f)
+			{
+				FPointDamageEvent Ev;
+				Ev.Damage = 260.f;
+				Ev.ShotDirection = FVector(0, 0, -1);
+				Ev.HitInfo.ImpactPoint = PL + FVector(0, 0, 150);
+				It->TakeDamage(Ev.Damage, Ev, nullptr, this);
+			}
+		}
+		if (F.Mesh)
+		{
+			F.Mesh->DestroyComponent();
+		}
+		Falling.RemoveAt(i);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Colonne
+// ----------------------------------------------------------------------
+UProceduralMeshComponent* AEyeVoxelWorld::AcquireMesh()
+{
+	if (MeshPool.Num())
+	{
+		UProceduralMeshComponent* M = MeshPool.Pop();
+		M->SetVisibility(true);
+		return M;
+	}
+	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
+	M->SetupAttachment(RootComponent);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetCastShadow(true);
+	M->bUseAsyncCooking = true;
+	M->RegisterComponent();
+	AllMeshes.Add(M);
+	return M;
+}
+
+void AEyeVoxelWorld::ReleaseColumn(FEyeVoxColumn& C)
+{
+	if (C.Mesh)
+	{
+		C.Mesh->ClearAllMeshSections();
+		C.Mesh->SetVisibility(false);
+		MeshPool.Add(C.Mesh);
+		C.Mesh = nullptr;
+	}
+	C.MeshedMask = 0;
+	C.DirtyMask = 0;
+	C.AgainMask = 0;
+}
+
+bool AEyeVoxelWorld::NeighborsGenerated(const FIntPoint& Key) const
+{
+	for (int32 dy = -1; dy <= 1; ++dy)
+	{
+		for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			const FEyeVoxColumn* N = FindColumn(Key + FIntPoint(dx, dy));
+			if (!N || !N->bGenerated)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
+{
+	const FGenerator G = Gen;
+	const FIntPoint K = C.Key;
+	C.bGenPending = true;
+	++GenInFlight;
+	C.GenTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, K]()
+	{
+		TSharedPtr<FEyeVoxGenResult> R = MakeShared<FEyeVoxGenResult>();
+		TArray<uint8> Raw;
+		Raw.SetNumUninitialized(ColumnVolume);
+		R->Samples.SetNum(ChunkSize * ChunkSize);
+		G.GenerateColumn(K.X, K.Y, Raw.GetData(), R->Samples.GetData());
+		for (int32 s = 0; s < SectionsPerColumn; ++s)
+		{
+			const uint8* Src = Raw.GetData() + s * SectionVolume;
+			bool bUniform = true;
+			for (int32 i = 1; i < SectionVolume; ++i)
+			{
+				if (Src[i] != Src[0]) { bUniform = false; break; }
+			}
+			if (bUniform)
+			{
+				R->Sections[s].Uniform = Src[0];
+			}
+			else
+			{
+				R->Sections[s].Data.Append(Src, SectionVolume);
+			}
+		}
+		return R;
+	});
+}
+
+void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
+{
+	TSharedPtr<FEyeVoxGenResult> R = C.GenTask.GetResult();
+	C.bGenPending = false;
+	--GenInFlight;
+	if (!R.IsValid())
+	{
+		return;
+	}
+	for (int32 s = 0; s < SectionsPerColumn; ++s)
+	{
+		C.Sections[s] = MoveTemp(R->Sections[s]);
+	}
+	C.TopZ.SetNum(ChunkSize * ChunkSize);
+	C.Biome.SetNum(ChunkSize * ChunkSize);
+	for (int32 i = 0; i < ChunkSize * ChunkSize; ++i)
+	{
+		C.TopZ[i] = (uint8)FMath::Clamp(R->Samples[i].Height, 0, 255);
+		C.Biome[i] = (uint8)R->Samples[i].Biome;
+	}
+	C.bGenerated = true;
+}
+
+void AEyeVoxelWorld::BuildPadded(const FEyeVoxColumn& C, int32 Section, TArray<uint8>& Out) const
+{
+	Out.SetNumUninitialized(PadVolume);
+	const FEyeVoxColumn* N[3][3];
+	for (int32 dy = -1; dy <= 1; ++dy)
+	{
+		for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			N[dy + 1][dx + 1] = FindColumn(C.Key + FIntPoint(dx, dy));
+		}
+	}
+	auto Read = [&](int32 LX, int32 LY, int32 Z) -> uint8
+	{
+		if (Z < 0) { return Bedrock; }
+		if (Z >= WorldHeight) { return 0; }
+		const int32 OX = LX < 0 ? -1 : (LX >= ChunkSize ? 1 : 0);
+		const int32 OY = LY < 0 ? -1 : (LY >= ChunkSize ? 1 : 0);
+		const FEyeVoxColumn* Col = N[OY + 1][OX + 1];
+		if (!Col || !Col->bGenerated) { return 255; }
+		return Col->Sections[Z >> 5].Get(Idx(LX - OX * ChunkSize, LY - OY * ChunkSize, Z & 31));
+	};
+	const int32 Z0 = Section * ChunkSize;
+	const FEyeVoxSection& S = C.Sections[Section];
+	// il cuore: righe intere
+	for (int32 z = 0; z < ChunkSize; ++z)
+	{
+		for (int32 y = 0; y < ChunkSize; ++y)
+		{
+			uint8* Dst = Out.GetData() + PIdx(0, y, z);
+			if (S.Data.Num())
+			{
+				FMemory::Memcpy(Dst, S.Data.GetData() + Idx(0, y, z), ChunkSize);
+			}
+			else
+			{
+				FMemory::Memset(Dst, S.Uniform, ChunkSize);
+			}
+		}
+	}
+	// il bordo
+	for (int32 z = -1; z <= ChunkSize; ++z)
+	{
+		for (int32 y = -1; y <= ChunkSize; ++y)
+		{
+			const bool bEdgeYZ = (z < 0 || z >= ChunkSize || y < 0 || y >= ChunkSize);
+			if (bEdgeYZ)
+			{
+				for (int32 x = -1; x <= ChunkSize; ++x)
+				{
+					Out[PIdx(x, y, z)] = Read(x, y, Z0 + z);
+				}
+			}
+			else
+			{
+				Out[PIdx(-1, y, z)] = Read(-1, y, Z0 + z);
+				Out[PIdx(ChunkSize, y, z)] = Read(ChunkSize, y, Z0 + z);
+			}
+		}
+	}
+}
+
+void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, int32 Section)
+{
+	const uint8 Bit = 1 << Section;
+	C.DirtyMask &= ~Bit;
+	const FEyeVoxSection& S = C.Sections[Section];
+	if (S.Data.Num() == 0 && S.Uniform == 0)
+	{
+		// sezione d'aria: niente da disegnare
+		if (C.Mesh) { C.Mesh->ClearMeshSection(Section); }
+		C.MeshedMask |= Bit;
+		return;
+	}
+	TArray<uint8> Padded;
+	BuildPadded(C, Section, Padded);
+	C.PendingMask |= Bit;
+	++MeshInFlight;
+	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section]()
+	{
+		return MeshSection(P, Section);
+	});
+}
+
+void AEyeVoxelWorld::FinishMeshes(int32 Budget)
+{
+	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		FEyeVoxColumn& C = *It.Value;
+		if (!C.PendingMask)
+		{
+			continue;
+		}
+		for (int32 s = 0; s < SectionsPerColumn && Budget > 0; ++s)
+		{
+			const uint8 Bit = 1 << s;
+			if (!(C.PendingMask & Bit) || !C.MeshTasks[s].IsCompleted())
+			{
+				continue;
+			}
+			TSharedPtr<FEyeVoxMeshData> R = C.MeshTasks[s].GetResult();
+			C.MeshTasks[s] = UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>>();
+			C.PendingMask &= ~Bit;
+			--MeshInFlight;
+			--Budget;
+			if (!C.Mesh)
+			{
+				C.Mesh = AcquireMesh();
+				C.Mesh->SetWorldLocation(FVector(C.Key.X * ChunkSize * VoxelSize, C.Key.Y * ChunkSize * VoxelSize, 0.0));
+			}
+			if (R.IsValid() && R->Tris.Num())
+			{
+				C.Mesh->CreateMeshSection_LinearColor(s, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false, true);
+				C.Mesh->SetMaterial(s, VoxelMaterial);
+			}
+			else
+			{
+				C.Mesh->ClearMeshSection(s);
+			}
+			C.MeshedMask |= Bit;
+			if (C.AgainMask & Bit)
+			{
+				C.AgainMask &= ~Bit;
+				C.DirtyMask |= Bit;
+				DirtyColumns.Add(C.Key);
+			}
+		}
+		if (Budget <= 0)
+		{
+			break;
+		}
+	}
+}
+
+void AEyeVoxelWorld::UpdateColumns(double Now)
+{
+	static TArray<FIntPoint> Offsets;
+	static int32 OffsetsRadius = -1;
+	const int32 GenR = LoadRadius + 1;
+	if (OffsetsRadius != GenR)
+	{
+		Offsets.Reset();
+		for (int32 y = -GenR; y <= GenR; ++y)
+		{
+			for (int32 x = -GenR; x <= GenR; ++x)
+			{
+				if (x * x + y * y <= (GenR + 0.5f) * (GenR + 0.5f)) { Offsets.Add(FIntPoint(x, y)); }
+			}
+		}
+		Offsets.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.SizeSquared() < B.SizeSquared(); });
+		OffsetsRadius = GenR;
+	}
+
+	// Generazioni finite
+	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		FEyeVoxColumn& C = *It.Value;
+		if (C.bGenPending && C.GenTask.IsCompleted())
+		{
+			FinishGen(C);
+		}
+	}
+
+	const FIntPoint Center(FloorDiv(FMath::FloorToInt(Focus.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(Focus.Y / VoxelSize), ChunkSize));
+	int32 MeshLaunches = 0;
+	for (const FIntPoint& O : Offsets)
+	{
+		const FIntPoint K = Center + O;
+		TUniquePtr<FEyeVoxColumn>* Found = Columns.Find(K);
+		FEyeVoxColumn* C = Found ? Found->Get() : nullptr;
+		if (!C)
+		{
+			if (GenInFlight >= MaxGenTasks)
+			{
+				continue;
+			}
+			TUniquePtr<FEyeVoxColumn> New = MakeUnique<FEyeVoxColumn>();
+			New->Key = K;
+			C = New.Get();
+			Columns.Add(K, MoveTemp(New));
+		}
+		C->LastWanted = Now;
+		if (!C->bGenerated)
+		{
+			if (!C->bGenPending && GenInFlight < MaxGenTasks)
+			{
+				LaunchGen(*C);
+			}
+			continue;
+		}
+		const bool bMeshRange = O.SizeSquared() <= LoadRadius * LoadRadius + LoadRadius;
+		if (!bMeshRange || C->MeshedMask == 0xFF || MeshInFlight >= MaxMeshTasks || MeshLaunches >= 24)
+		{
+			continue;
+		}
+		if (!NeighborsGenerated(K))
+		{
+			continue;
+		}
+		for (int32 s = 0; s < SectionsPerColumn; ++s)
+		{
+			const uint8 Bit = 1 << s;
+			if ((C->MeshedMask & Bit) || (C->PendingMask & Bit))
+			{
+				continue;
+			}
+			LaunchMesh(*C, s);
+			++MeshLaunches;
+		}
+	}
+
+	// Modifiche: si rifanno subito (sono vicine al giocatore)
+	for (const FIntPoint& K : DirtyColumns)
+	{
+		FEyeVoxColumn* C = FindColumn(K);
+		if (!C || !C->bGenerated)
+		{
+			continue;
+		}
+		for (int32 s = 0; s < SectionsPerColumn; ++s)
+		{
+			const uint8 Bit = 1 << s;
+			if (!(C->DirtyMask & Bit))
+			{
+				continue;
+			}
+			if (C->PendingMask & Bit)
+			{
+				C->AgainMask |= Bit;
+				C->DirtyMask &= ~Bit;
+				continue;
+			}
+			LaunchMesh(*C, s);
+		}
+	}
+	DirtyColumns.Reset();
+
+	// Lontane: via la mesh; via anche i dati se nessuno le ha toccate
+	TArray<FIntPoint> ToRemove;
+	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		FEyeVoxColumn& C = *It.Value;
+		if (Now - C.LastWanted < 1.5 || C.bGenPending || C.PendingMask)
+		{
+			continue;
+		}
+		if (C.Mesh || C.MeshedMask)
+		{
+			ReleaseColumn(C);
+		}
+		if (!C.bModified)
+		{
+			ToRemove.Add(It.Key);
+		}
+	}
+	for (const FIntPoint& K : ToRemove)
+	{
+		Columns.Remove(K);
+	}
+}
+
+void AEyeVoxelWorld::UpdateFar(double Now)
+{
+	const double Moved = FVector::Dist2D(Focus, FarNearCenter);
+	if (bFarNearPending && FarNearTask.IsCompleted())
+	{
+		TSharedPtr<FEyeVoxMeshData> R = FarNearTask.GetResult();
+		bFarNearPending = false;
+		if (R.IsValid())
+		{
+			FarNear->SetWorldLocation(FVector(FarNearCenter.X, FarNearCenter.Y, 0.0));
+			FarNear->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
+		}
+	}
+	if (bFarFarPending && FarFarTask.IsCompleted())
+	{
+		TSharedPtr<FEyeVoxMeshData> R = FarFarTask.GetResult();
+		bFarFarPending = false;
+		if (R.IsValid())
+		{
+			FarFar->SetWorldLocation(FVector(FarFarCenter.X, FarFarCenter.Y, 0.0));
+			FarFar->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
+		}
+	}
+	const FGenerator G = Gen;
+	if (!bFarNearPending && Moved > 3200.0)
+	{
+		FarNearCenter = FVector(FMath::GridSnap(Focus.X, 800.0), FMath::GridSnap(Focus.Y, 800.0), 0.0);
+		const FVector C = FarNearCenter;
+		const double Hole = (LoadRadius - 2) * ChunkSize * VoxelSize;
+		bFarNearPending = true;
+		FarNearTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C, Hole]() { return BuildFar(G, C, 120000.0, 800.0, Hole, 150.0); });
+	}
+	if (!bFarFarPending && FVector::Dist2D(Focus, FarFarCenter) > 30000.0)
+	{
+		FarFarCenter = FVector(FMath::GridSnap(Focus.X, 4800.0), FMath::GridSnap(Focus.Y, 4800.0), 0.0);
+		const FVector C = FarFarCenter;
+		bFarFarPending = true;
+		FarFarTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C]() { return BuildFar(G, C, 700000.0, 4800.0, 85000.0, 450.0); });
+	}
+	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0));
+}
+
+void AEyeVoxelWorld::UpdateImpostors()
+{
+	if (FVector::Dist2D(Focus, ImpostorCenter) < 6400.0)
+	{
+		return;
+	}
+	ImpostorCenter = Focus;
+	Impostors->ClearInstances();
+	const double Near = (LoadRadius - 1) * ChunkSize * VoxelSize;
+	const int32 VX = FMath::FloorToInt(Focus.X / VoxelSize), VY = FMath::FloorToInt(Focus.Y / VoxelSize);
+	const int32 CX = FloorDiv(VX, FGenerator::CityCell), CY = FloorDiv(VY, FGenerator::CityCell);
+	TArray<FTransform> Xf;
+	TArray<FLinearColor> Cols;
+	for (int32 dy = -8; dy <= 8; ++dy)
+	{
+		for (int32 dx = -8; dx <= 8; ++dx)
+		{
+			FCity City;
+			if (!Gen.CityInCell(CX + dx, CY + dy, City))
+			{
+				continue;
+			}
+			const int32 L = FMath::CeilToInt(City.Radius / FGenerator::LotPitch) + 1;
+			for (int32 ly = -L; ly <= L; ++ly)
+			{
+				for (int32 lx = -L; lx <= L; ++lx)
+				{
+					const FBuilding B = Gen.BuildingAt(City, lx, ly);
+					if (!B.bValid)
+					{
+						continue;
+					}
+					const FVector Min = FVector(B.Min.X, B.Min.Y, B.Ground) * VoxelSize;
+					const FVector Max = FVector(B.Max.X + 1, B.Max.Y + 1, B.Ground) * VoxelSize;
+					const FVector C = (Min + Max) * 0.5;
+					if (FVector::Dist2D(C, Focus) < Near || FVector::Dist2D(C, Focus) > 600000.0)
+					{
+						continue;
+					}
+					const bool bCollapsed = B.Ruin > 0.86f;
+					const double H = (bCollapsed ? B.Height * 0.15 : B.Height * (1.0 - B.Ruin * 0.4)) * VoxelSize;
+					const FVector Size(Max.X - Min.X, Max.Y - Min.Y, H);
+					Xf.Add(FTransform(FQuat::Identity, FVector(C.X, C.Y, Min.Z + H * 0.5), Size / 100.0));
+					Cols.Add(Block(B.Wall).Color * 0.7f);
+				}
+			}
+		}
+	}
+	// i grattacieli soli nelle radure: sagome che spuntano dalla nebbia, fino a 3,5 km
+	{
+		const int32 WX = FloorDiv(VX, FGenerator::WonderCell), WY = FloorDiv(VY, FGenerator::WonderCell);
+		for (int32 dy = -14; dy <= 14; ++dy)
+		for (int32 dx = -14; dx <= 14; ++dx)
+		{
+			FPlace P;
+			if (!Gen.WonderInCell(WX + dx, WY + dy, P) || P.Type != EPlace::Skyscraper) { continue; }
+			const int32 Wd = 18 + (int32)(P.Seed % 3u) * 2;
+			const FVector C((P.Center.X + 0.f) * VoxelSize, (P.Center.Y + 0.f) * VoxelSize, P.Ground * VoxelSize);
+			const double D2 = FVector::Dist2D(C, Focus);
+			if (D2 < Near || D2 > 350000.0) { continue; }
+			const double H = FMath::Max(3, P.Floor / 8) * 8 * VoxelSize;
+			Xf.Add(FTransform(FQuat::Identity, FVector(C.X, C.Y, C.Z + H * 0.5), FVector(Wd * VoxelSize, Wd * VoxelSize, H) / 100.0));
+			Cols.Add(Block(((P.Seed >> 4) % 3u == 0) ? ConcreteDark : Concrete).Color * 0.6f);
+		}
+	}
+	Impostors->AddInstances(Xf, false, false, false);
+	for (int32 i = 0; i < Cols.Num(); ++i)
+	{
+		const float Data[4] = { Cols[i].R, Cols[i].G, Cols[i].B, 0.f };
+		Impostors->SetCustomData(i, MakeArrayView(Data, 4), false);
+	}
+	Impostors->MarkRenderStateDirty();
+}
+
+void AEyeVoxelWorld::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bHasFocus)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	UpdateColumns(Now);
+	FinishMeshes(48);
+	UpdateFalling(FMath::Min(DeltaSeconds, 0.05f));
+	UpdateFar(Now);
+	UpdateImpostors();
+}
+
+UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin)
+{
+	if (Cells.Num() == 0)
+	{
+		return nullptr;
+	}
+	FIntVector Min = Cells[0];
+	for (const FIntVector& V : Cells)
+	{
+		Min.X = FMath::Min(Min.X, V.X); Min.Y = FMath::Min(Min.Y, V.Y); Min.Z = FMath::Min(Min.Z, V.Z);
+	}
+	TMap<FIntVector, uint8> Set;
+	for (const FIntVector& V : Cells)
+	{
+		Set.Add(V - Min, GetVoxel(V));
+	}
+	for (const FIntVector& V : Cells)
+	{
+		SetVoxel(V, 0);
+	}
+	FEyeVoxMeshData M;
+	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
+	for (const TPair<FIntVector, uint8>& It : Set)
+	{
+		const FIntVector C = It.Key;
+		const FLinearColor Col = BlockColor(It.Value);
+		for (const FIntVector& D : Dirs)
+		{
+			if (Set.Contains(C + D)) { continue; }
+			const FVector N(D);
+			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
+			const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+			const int32 sgn = D.X + D.Y + D.Z;
+			const int32 V0 = M.Verts.Num();
+			for (int32 k = 0; k < 4; ++k)
+			{
+				FVector P;
+				P[d] = C[d] + (sgn > 0 ? 1 : 0);
+				P[u] = C[u] + ((k == 1 || k == 2) ? 1 : 0);
+				P[v] = C[v] + (k >= 2 ? 1 : 0);
+				// come nel mondo: lo scafo si arrotonda (vertici verso la superficie media degli 8 blocchi attorno)
+				FVector Nrm = N;
+				FVector Pos = P * VoxelSize;
+				if (IsSmoothBlock(It.Value))
+				{
+					const FIntVector L(FMath::RoundToInt(P.X), FMath::RoundToInt(P.Y), FMath::RoundToInt(P.Z));
+					FVector Gr = FVector::ZeroVector;
+					int32 NSolid = 0;
+					bool bAll = true;
+					for (int32 o = 0; o < 8; ++o)
+					{
+						const int32 ox = o & 1, oy = (o >> 1) & 1, oz = (o >> 2) & 1;
+						if (const uint8* Nb = Set.Find(L + FIntVector(ox - 1, oy - 1, oz - 1)))
+						{
+							if (*Nb == 0) { continue; }
+							Gr -= FVector(ox - 0.5f, oy - 0.5f, oz - 0.5f);
+							++NSolid;
+							bAll &= IsSmoothBlock(*Nb);
+						}
+					}
+					if (Gr.SizeSquared() > 0.01f)
+					{
+						Gr.Normalize();
+						if (bAll && NSolid > 0 && NSolid < 8) { Pos += Gr * ((NSolid / 8.f) - 0.5f) * VoxelSize * 1.15f; }
+						if (FVector::DotProduct(Gr, N) > 0.15f) { Nrm = (N * 0.25f + Gr * 0.75f).GetSafeNormal(); }
+					}
+				}
+				M.Verts.Add(Pos);
+				M.Normals.Add(Nrm);
+				FLinearColor VC = Col;
+				VC.A = Block(It.Value).Emissive;
+				M.Colors.Add(VC);
+				M.UVs.Add(FVector2D(BlockPattern(It.Value), 0.0));
+			}
+			if (sgn > 0) { M.Tris.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+			else { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+		}
+	}
+	OutOrigin = FVector(Min) * VoxelSize;
+	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	PM->SetupAttachment(RootComponent);
+	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PM->SetAbsolute(true, true, true);
+	PM->RegisterComponent();
+	PM->SetWorldLocation(OutOrigin);
+	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
+	PM->SetMaterial(0, VoxelMaterial);
+	PM->bNeverDistanceCull = true;
+	return PM;
+}

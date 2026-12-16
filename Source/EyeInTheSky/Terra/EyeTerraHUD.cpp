@@ -1,0 +1,956 @@
+// EYE IN THE SKY - TERRA: l'HUD e i menu (disegnati a mano sul Canvas).
+//
+// In gioco: bussola (nemici, obiettivo, letto, cantiere, relitto), vita /
+// fame / sete, l'ora, il bioma, l'arma, il potere, le parole del ragno e
+// l'obiettivo, il segnalino a schermo, cosa puoi usare (F), l'Occhio che
+// vede attraverso i muri, il mirino del fucile di precisione, il bagliore.
+// Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
+// il mercante (compra / vendi), la mappa dei luoghi conosciuti.
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeTerraItems.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeVehicle.h"
+
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "EngineUtils.h"
+#include "InputCoreTypes.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	const FLinearColor CBone(0.86f, 0.82f, 0.72f);
+	const FLinearColor CBlood(0.75f, 0.05f, 0.03f);
+	const FLinearColor CDim(0.55f, 0.5f, 0.42f, 0.8f);
+	const FLinearColor CGold(1.f, 0.78f, 0.25f);
+	const FLinearColor CSpiderRed(1.f, 0.3f, 0.2f);
+	const FLinearColor CPanel(0.03f, 0.025f, 0.02f, 0.88f);
+	const FLinearColor CWater(0.3f, 0.65f, 1.f);
+	const FLinearColor CFood(0.95f, 0.6f, 0.2f);
+
+	FLinearColor PlaceColor(EPlace T)
+	{
+		switch (T)
+		{
+		case EPlace::BanditOutpost: return FLinearColor(1.f, 0.55f, 0.15f);
+		case EPlace::BanditFort: return FLinearColor(1.f, 0.15f, 0.1f);
+		case EPlace::CivilOutpost: return FLinearColor(0.35f, 1.f, 0.4f);
+		case EPlace::CelestialBase: return FLinearColor(0.85f, 0.9f, 1.f);
+		case EPlace::Supermarket: return FLinearColor(1.f, 0.9f, 0.3f);
+		case EPlace::Metro: return FLinearColor(0.4f, 0.7f, 1.f);
+		case EPlace::Bunker: return FLinearColor(0.3f, 1.f, 0.75f);
+		case EPlace::Skyscraper: return FLinearColor(0.75f, 0.72f, 0.65f);
+		case EPlace::Monolith: return FLinearColor(0.75f, 0.2f, 1.f);
+		default: return FLinearColor::White;
+		}
+	}
+
+	FLinearColor BiomeColor(EBiome B)
+	{
+		switch (B)
+		{
+		case EBiome::City: return FLinearColor(0.32f, 0.3f, 0.28f);
+		case EBiome::EyeForest: return FLinearColor(0.16f, 0.22f, 0.1f);
+		case EBiome::Fungal: return FLinearColor(0.3f, 0.16f, 0.3f);
+		case EBiome::Crater: return FLinearColor(0.25f, 0.18f, 0.12f);
+		case EBiome::Ashlands: return FLinearColor(0.28f, 0.26f, 0.2f);
+		case EBiome::Mountains: return FLinearColor(0.38f, 0.36f, 0.34f);
+		case EBiome::Shore: return FLinearColor(0.45f, 0.4f, 0.28f);
+		case EBiome::FleshSwamp: return FLinearColor(0.35f, 0.12f, 0.12f);
+		case EBiome::GlassDesert: return FLinearColor(0.5f, 0.48f, 0.4f);
+		case EBiome::Winter: return FLinearColor(0.6f, 0.63f, 0.68f);
+		case EBiome::Sea: return FLinearColor(0.05f, 0.11f, 0.18f);
+		case EBiome::Industrial: return FLinearColor(0.42f, 0.33f, 0.12f);
+		default: return FLinearColor(0.2f, 0.2f, 0.2f);
+		}
+	}
+
+	const TCHAR* PlaceLetter(EPlace T)
+	{
+		switch (T)
+		{
+		case EPlace::BanditOutpost: return TEXT("B");
+		case EPlace::BanditFort: return TEXT("X");
+		case EPlace::CivilOutpost: return TEXT("S");
+		case EPlace::CelestialBase: return TEXT("+");
+		case EPlace::Supermarket: return TEXT("$");
+		case EPlace::Metro: return TEXT("M");
+		case EPlace::Bunker: return TEXT("H");
+		case EPlace::Skyscraper: return TEXT("T");
+		case EPlace::Monolith: return TEXT("O");
+		default: return TEXT("?");
+		}
+	}
+}
+
+// ======================================================================
+// Strumenti
+// ======================================================================
+void AEyeTerraHUD::Text(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter)
+{
+	UFont* Font = GEngine->GetLargeFont();
+	Scale *= 1.6f;
+	float W = 0.f, H = 0.f;
+	if (bCenter)
+	{
+		GetTextSize(S, W, H, Font, Scale);
+		X -= W * 0.5f;
+	}
+	DrawText(S, FLinearColor(0.f, 0.f, 0.f, C.A * 0.8f), X + 2.f * Scale, Y + 2.f * Scale, Font, Scale);
+	DrawText(S, C, X, Y, Font, Scale);
+}
+
+float AEyeTerraHUD::TextWidth(const FString& S, float Scale)
+{
+	float W = 0.f, H = 0.f;
+	GetTextSize(S, W, H, GEngine->GetLargeFont(), Scale * 1.6f);
+	return W;
+}
+
+bool AEyeTerraHUD::Button(float X, float Y, float W, float H, const FString& Label, bool bEnabled, const FLinearColor& Accent)
+{
+	const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y && MouseY <= Y + H;
+	const FLinearColor Bg = !bEnabled ? FLinearColor(0.08f, 0.07f, 0.06f, 0.9f) : (bHover ? Accent * FLinearColor(0.55f, 0.55f, 0.55f, 1.f) : FLinearColor(0.14f, 0.11f, 0.09f, 0.95f));
+	DrawRect(Bg, X, Y, W, H);
+	DrawRect(bEnabled ? Accent : CDim * FLinearColor(1, 1, 1, 0.4f), X, Y + H - 2.f * U, W, 2.f * U);
+	Text(Label, X + W * 0.5f, Y + H * 0.5f - 11.f * U, bEnabled ? (bHover ? FLinearColor::White : CBone) : CDim, 0.62f * U, true);
+	return bEnabled && bHover && bClick;
+}
+
+void AEyeTerraHUD::DrawMarker(AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C)
+{
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	const FVector Eye = P->GetEye();
+	const FVector Fwd = P->GetView().Vector();
+	const FVector To = World - Eye;
+	float X, Y;
+	bool bEdge = false;
+	if (FVector::DotProduct(To, Fwd) > 10.f)
+	{
+		const FVector S = Project(World);
+		X = S.X;
+		Y = S.Y;
+	}
+	else
+	{
+		// dietro: lo metto sul bordo, dalla parte giusta
+		const float Rel = FRotator::NormalizeAxis(To.Rotation().Yaw - P->GetView().Yaw);
+		X = Rel > 0.f ? SW : 0.f;
+		Y = SH * 0.5f;
+		bEdge = true;
+	}
+	const float M = 50.f * U;
+	if (X < M || X > SW - M || Y < M || Y > SH - M) { bEdge = true; }
+	X = FMath::Clamp(X, M, SW - M);
+	Y = FMath::Clamp(Y, M + 60.f * U, SH - M - 120.f * U);
+	const float T = GetWorld()->GetTimeSeconds();
+	const float S = (9.f + FMath::Sin(T * 5.f) * 1.5f) * U;
+	// un rombo
+	DrawLine(X, Y - S, X + S, Y, C, 2.5f);
+	DrawLine(X + S, Y, X, Y + S, C, 2.5f);
+	DrawLine(X, Y + S, X - S, Y, C, 2.5f);
+	DrawLine(X - S, Y, X, Y - S, C, 2.5f);
+	DrawRect(C * FLinearColor(1, 1, 1, 0.6f), X - 2.f * U, Y - 2.f * U, 4.f * U, 4.f * U);
+	const float Dist = FVector::Dist(World, P->GetActorLocation()) / 100.f;
+	const FString D = Dist > 1000.f ? FString::Printf(TEXT("%.1f km"), Dist / 1000.f) : FString::Printf(TEXT("%d m"), FMath::RoundToInt(Dist));
+	Text(Label, X, Y - S - 26.f * U, C, 0.55f * U, true);
+	Text(D, X, Y + S + 2.f * U, C * FLinearColor(1, 1, 1, 0.75f), 0.5f * U, true);
+	(void)bEdge;
+}
+
+// ======================================================================
+void AEyeTerraHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetOwningPawn());
+	if (!P || !Canvas)
+	{
+		return;
+	}
+	U = Canvas->ClipY / 1080.f;
+	bClick = false;
+	if (PlayerOwner)
+	{
+		PlayerOwner->GetMousePosition(MouseX, MouseY);
+		bClick = PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	}
+	DrawGame(P);
+	if (!P->IsReady() || P->IsDead())
+	{
+		return;
+	}
+	switch (P->GetMenu())
+	{
+	case EEyeMenu::Spider: DrawSpiderMenu(P); break;
+	case EEyeMenu::Trade: DrawTradeMenu(P); break;
+	case EEyeMenu::Map: DrawMap(P); break;
+	default: break;
+	}
+}
+
+void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
+{
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	const float T = GetWorld()->GetTimeSeconds();
+
+	if (!P->IsReady())
+	{
+		DrawRect(FLinearColor::Black, 0, 0, SW, SH);
+		Text(TEXT("LA TERRA SI RICORDA DI TE..."), SW * 0.5f, SH * 0.45f, CBone, 1.4f * U, true);
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			Text(FString::Printf(TEXT("%d colonne"), W->GetColumnCount()), SW * 0.5f, SH * 0.52f, CDim, 0.8f * U, true);
+		}
+		return;
+	}
+	const bool bMenu = P->IsInMenu();
+	AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this);
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+
+	// Il mirino del fucile di precisione: il mondo in un cerchio
+	const FEyeGun& G = P->GetGun();
+	const bool bScoped = G.bScope && P->GetAimAlpha() > 0.85f && !bMenu;
+	if (bScoped)
+	{
+		const float CX = SW * 0.5f, CY = SH * 0.5f, R = SH * 0.44f;
+		const int32 Bands = 90;
+		for (int32 i = 0; i < Bands; ++i)
+		{
+			const float Y0 = CY - R + (2.f * R) * i / Bands;
+			const float Yc = Y0 + R / Bands - CY;
+			const float Half = FMath::Sqrt(FMath::Max(0.f, R * R - Yc * Yc));
+			DrawRect(FLinearColor::Black, 0, Y0, CX - Half, 2.f * R / Bands + 1.f);
+			DrawRect(FLinearColor::Black, CX + Half, Y0, SW - (CX + Half), 2.f * R / Bands + 1.f);
+		}
+		DrawRect(FLinearColor::Black, 0, 0, SW, CY - R);
+		DrawRect(FLinearColor::Black, 0, CY + R, SW, SH - (CY + R));
+		DrawLine(CX - R, CY, CX + R, CY, FLinearColor(0, 0, 0, 0.9f), 1.5f);
+		DrawLine(CX, CY - R, CX, CY + R, FLinearColor(0, 0, 0, 0.9f), 1.5f);
+		for (int32 k = 1; k <= 4; ++k)
+		{
+			DrawLine(CX - 8.f * U, CY + k * 30.f * U, CX + 8.f * U, CY + k * 30.f * U, FLinearColor(0, 0, 0, 0.9f), 1.5f);
+		}
+		DrawRect(FLinearColor(1.f, 0.1f, 0.05f), CX - 2.f, CY - 2.f, 4.f, 4.f);
+	}
+
+	// Il bagliore dell'Occhio (lo hai fissato)
+	if (P->GetGlare() > 0.01f)
+	{
+		DrawRect(FLinearColor(1.f, 0.95f, 0.8f, FMath::Clamp(P->GetGlare(), 0.f, 0.95f)), 0, 0, SW, SH);
+	}
+	// Danno: rosso
+	if (P->GetDamageFlash() > 0.f)
+	{
+		DrawRect(FLinearColor(0.5f, 0.f, 0.f, P->GetDamageFlash() * 0.35f), 0, 0, SW, SH);
+	}
+	if (P->GetHealth() < 35.f && !P->IsDead())
+	{
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(T * 7.f);
+		DrawRect(FLinearColor(0.3f, 0.f, 0.f, 0.12f + Pulse * 0.1f), 0, 0, SW, SH);
+	}
+	// Fame / sete gravi: i bordi si scuriscono
+	if ((P->GetHunger() < 10.f || P->GetThirst() < 10.f) && !P->IsDead())
+	{
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.18f + 0.06f * FMath::Sin(T * 2.f)), 0, 0, SW, SH);
+	}
+
+	if (P->IsDead())
+	{
+		const float A = FMath::Clamp(Fade, 0.f, 1.f);
+		Fade += GetWorld()->GetDeltaSeconds() * 0.4f;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, A * 0.7f), 0, 0, SW, SH);
+		Text(TEXT("SEI MORTO"), SW * 0.5f, SH * 0.38f, CBlood, 3.f * U, true);
+		FVector Bed;
+		const bool bBed = Base && Base->GetBed(Bed);
+		Text(bBed ? TEXT("TI RISVEGLI NEL TUO LETTO") : TEXT("TI RISVEGLI DOVE SEI NATO"), SW * 0.5f, SH * 0.5f, CBone * FLinearColor(1, 1, 1, A), 1.2f * U, true);
+		Text(TEXT("META' DELLO ZAINO E' PERSA"), SW * 0.5f, SH * 0.56f, CDim, 0.8f * U, true);
+		Text(FString::Printf(TEXT("%d uccisi    %d punti"), P->GetKills(), P->GetScore()), SW * 0.5f, SH * 0.61f, CDim, 0.8f * U, true);
+		return;
+	}
+	Fade = 0.f;
+
+	// L'Occhio: i nemici attraverso i muri
+	if (P->GetEyeVision() > 0.f)
+	{
+		DrawRect(FLinearColor(0.15f, 0.f, 0.05f, 0.12f), 0, 0, SW, SH);
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			AEyeTerraEnemy* E = *It;
+			if (E->IsDead()) { continue; }
+			const FVector C = E->GetCenter();
+			const FVector To = C - P->GetEye();
+			if (To.Size() > 9000.f || FVector::DotProduct(To, P->GetView().Vector()) < 0.f) { continue; }
+			const FVector S = Project(C);
+			const float Sz = FMath::Clamp(9000.f / FMath::Max(To.Size(), 1.f), 0.4f, 6.f) * 14.f * U;
+			const FLinearColor Col = E->IsAlly() || E->IsHacked() ? FLinearColor(0.3f, 1.f, 0.4f) : (E->IsHostile() ? FLinearColor(1.f, 0.15f, 0.1f) : FLinearColor(1.f, 0.85f, 0.3f));
+			DrawLine(S.X - Sz, S.Y - Sz * 1.6f, S.X + Sz, S.Y - Sz * 1.6f, Col, 2.f);
+			DrawLine(S.X + Sz, S.Y - Sz * 1.6f, S.X + Sz, S.Y + Sz * 1.6f, Col, 2.f);
+			DrawLine(S.X + Sz, S.Y + Sz * 1.6f, S.X - Sz, S.Y + Sz * 1.6f, Col, 2.f);
+			DrawLine(S.X - Sz, S.Y + Sz * 1.6f, S.X - Sz, S.Y - Sz * 1.6f, Col, 2.f);
+		}
+	}
+
+	// Segnalini a schermo: l'obiettivo del ragno e la cassa che sente
+	FVector Wp;
+	FString WpLabel;
+	const bool bWp = Bot && Bot->GetWaypoint(Wp, WpLabel);
+	if (!bMenu && !bScoped)
+	{
+		if (bWp) { DrawMarker(P, Wp, WpLabel, CGold); }
+		FVector Crate;
+		if (Bot && Bot->GetCrateHint(Crate) && (!bWp || FVector::Dist(Crate, Wp) > 300.f) && FVector::Dist(Crate, P->GetActorLocation()) < 2500.f)
+		{
+			DrawMarker(P, Crate, TEXT("CASSA"), FLinearColor(0.8f, 0.55f, 0.3f, 0.85f));
+		}
+	}
+
+	// Bussola in alto
+	{
+		const float CX = SW * 0.5f, CY = 34.f * U, HalfW = 340.f * U;
+		const float Yaw = P->GetView().Yaw;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), CX - HalfW, CY - 4.f * U, HalfW * 2.f, 30.f * U);
+		static const TCHAR* Names[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SO"), TEXT("O"), TEXT("NO") };
+		for (int32 i = 0; i < 72; ++i)
+		{
+			const float A = i * 5.f;
+			const float Rel = FRotator::NormalizeAxis(A - Yaw);
+			if (FMath::Abs(Rel) > 60.f) { continue; }
+			const float X = CX + Rel / 60.f * HalfW;
+			if (i % 9 == 0)
+			{
+				Text(Names[i / 9], X, CY - 2.f * U, CBone, 0.7f * U, true);
+			}
+			else
+			{
+				DrawRect(CDim, X - 1.f, CY + (i % 3 == 0 ? 8.f : 14.f) * U, 2.f, (i % 3 == 0 ? 12.f : 6.f) * U);
+			}
+		}
+		auto Pin = [&](const FVector& World, const TCHAR* Sym, const FLinearColor& C)
+		{
+			const FVector To = World - P->GetActorLocation();
+			const float Rel = FRotator::NormalizeAxis(To.Rotation().Yaw - Yaw);
+			const float X = CX + FMath::Clamp(Rel / 60.f, -1.f, 1.f) * HalfW;
+			Text(Sym, X, CY + 16.f * U, C, 0.7f * U, true);
+		};
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || !It->IsHostile() || !It->IsAlerted()) { continue; }
+			const FVector To = It->GetActorLocation() - P->GetActorLocation();
+			if (To.Size() > 9000.f) { continue; }
+			const float Rel = FRotator::NormalizeAxis(To.Rotation().Yaw - Yaw);
+			const float X = CX + FMath::Clamp(Rel / 60.f, -1.f, 1.f) * HalfW;
+			DrawRect(CBlood, X - 3.f * U, CY + 22.f * U, 6.f * U, 6.f * U);
+		}
+		if (D && !D->IsWreckLooted() && D->IsShipFound()) { Pin(D->GetShipLocation(), TEXT("^"), FLinearColor(0.4f, 0.8f, 1.f)); }
+		FVector Bed, Yard;
+		if (Base && Base->GetBed(Bed)) { Pin(Bed, TEXT("L"), CBone); }
+		if (Base && Base->GetObjectLocation(EyeItems::B_Shipyard, Yard)) { Pin(Yard, TEXT("N"), FLinearColor(0.4f, 1.f, 0.5f)); }
+		if (bWp) { Pin(Wp, TEXT("V"), CGold); }
+	}
+
+	// L'ora e il bioma (in alto a destra della bussola)
+	if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this))
+	{
+		Text(FString::Printf(TEXT("%s  %s"), *Sky->GetClock(), Sky->GetHourName()), SW * 0.5f + 360.f * U, 30.f * U, CDim, 0.6f * U);
+	}
+
+	// L'obiettivo del ragno (in alto a sinistra)
+	if (Bot && !Bot->GetObjective().IsEmpty() && !bMenu)
+	{
+		const FString& Obj = Bot->GetObjective();
+		const float X = 30.f * U, Y = 24.f * U;
+		const float W = FMath::Max(260.f * U, TextWidth(Obj, 0.6f * U) + 30.f * U);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
+		DrawRect(CSpiderRed, X, Y, 4.f * U, 62.f * U);
+		Text(TEXT("OBIETTIVO"), X + 14.f * U, Y + 6.f * U, CSpiderRed, 0.5f * U);
+		Text(Obj, X + 14.f * U, Y + 28.f * U, CBone, 0.6f * U);
+	}
+
+	// Le parole del ragno (sottotitolo)
+	if (Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty())
+	{
+		const float A = Bot->GetLineAlpha();
+		const FString& L = Bot->GetLine();
+		const float Y = SH - 220.f * U;
+		const float W = TextWidth(L, 0.75f * U) + 160.f * U;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), SW * 0.5f - W * 0.5f, Y - 8.f * U, W, 44.f * U);
+		const float NameW = TextWidth(TEXT("RAGNO:  "), 0.75f * U);
+		const float TotalW = NameW + TextWidth(L, 0.75f * U);
+		Text(TEXT("RAGNO:"), SW * 0.5f - TotalW * 0.5f, Y, CSpiderRed * FLinearColor(1, 1, 1, A), 0.75f * U);
+		Text(L, SW * 0.5f - TotalW * 0.5f + NameW, Y, CBone * FLinearColor(1, 1, 1, A), 0.75f * U);
+	}
+
+	// Vita, fame, sete (in basso a sinistra)
+	{
+		const float X = 40.f * U, Y = SH - 110.f * U, W = 300.f * U, H = 16.f * U;
+		const float HP = FMath::Clamp(P->GetHealth() / 100.f, 0.f, 1.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X - 3.f, Y - 3.f, W + 6.f, H + 6.f);
+		DrawRect(HP < 0.35f ? CBlood : CBone, X, Y, W * HP, H);
+		Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->GetHealth())), X, Y - 36.f * U, HP < 0.35f ? CBlood : CBone, 1.1f * U);
+		if (P->HasUpgrade(EyeItems::R_Armor)) { Text(TEXT("CORAZZA"), X + 70.f * U, Y - 24.f * U, CDim, 0.5f * U); }
+		auto Bar = [&](float Yb, float V, const FLinearColor& C, const TCHAR* Label, int32 Have)
+		{
+			const float F = FMath::Clamp(V / 100.f, 0.f, 1.f);
+			const bool bLow = F < 0.25f;
+			const float Blink = bLow ? 0.6f + 0.4f * FMath::Sin(T * 6.f) : 1.f;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X - 2.f, Yb - 2.f, 200.f * U + 4.f, 9.f * U + 4.f);
+			DrawRect(C * FLinearColor(Blink, Blink, Blink, 1.f), X, Yb, 200.f * U * F, 9.f * U);
+			Text(FString::Printf(TEXT("%s  (%d)"), Label, Have), X + 210.f * U, Yb - 6.f * U, bLow ? CBlood : CDim, 0.45f * U);
+		};
+		const EyeItems::FInventory& Inv = P->GetInv();
+		Bar(Y + 28.f * U, P->GetHunger(), CFood, TEXT("FAME  Z"), Inv.Get(EyeItems::Food));
+		Bar(Y + 46.f * U, P->GetThirst(), CWater, TEXT("SETE  X"), Inv.Get(EyeItems::Water));
+		if (D) { Text(BiomeName(D->GetBiome()), X, Y + 64.f * U, CDim, 0.55f * U); }
+		Text(FString::Printf(TEXT("SIRINGHE %d [H]    DENTI %d    ZAINO %d/%d kg"), Inv.Get(EyeItems::Medkit), Inv.Get(EyeItems::Teeth), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity)), X, Y - 64.f * U, CDim, 0.5f * U);
+	}
+
+	// Arma e potere (in basso a destra; al volante le armi sono in tasca)
+	if (!P->GetDriving())
+	{
+		const float X = SW - 330.f * U, Y = SH - 120.f * U;
+		Text(G.Name.ToUpper(), X, Y, CDim, 0.7f * U);
+		if (G.bMelee)
+		{
+			Text(TEXT("PICCONE"), X, Y + 30.f * U, CBone, 1.3f * U);
+		}
+		else
+		{
+			Text(FString::Printf(TEXT("%d"), G.Ammo), X, Y + 22.f * U, G.Ammo == 0 ? CBlood : CBone, 2.2f * U);
+			Text(FString::Printf(TEXT("/ %d"), G.Reserve), X + 110.f * U, Y + 52.f * U, CDim, 1.f * U);
+		}
+		Text(FString::Printf(TEXT("GRANATE %d"), P->GetGrenades()), X + 190.f * U, Y + 56.f * U, CDim, 0.6f * U);
+		if (P->IsReloading())
+		{
+			Text(TEXT("RICARICA"), SW * 0.5f, SH * 0.58f, CBone, 0.8f * U, true);
+		}
+		else if (G.Ammo == 0 && !G.bMelee && !bMenu)
+		{
+			Text(TEXT("[R] RICARICA"), SW * 0.5f, SH * 0.58f, CBlood, 0.8f * U, true);
+		}
+		if (P->OwnsPower(P->GetPower()))
+		{
+			const float Cd = P->GetPowerCooldown();
+			const float Max = EyeItems::PowerCooldown(P->GetPower(), P->GetPowerLevel());
+			const float Y2 = Y - 56.f * U;
+			Text(FString::Printf(TEXT("[Q] %s  %s"), EyeItems::PowerName(P->GetPower()), *FString::ChrN(P->GetPowerLevel() + 1, TEXT('*'))), X, Y2, Cd > 0.f ? CDim : FLinearColor(0.7f, 0.85f, 1.f), 0.6f * U);
+			DrawRect(FLinearColor(0, 0, 0, 0.5f), X, Y2 + 24.f * U, 200.f * U, 5.f * U);
+			DrawRect(FLinearColor(0.6f, 0.8f, 1.f), X, Y2 + 24.f * U, 200.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 5.f * U);
+		}
+	}
+
+	if (bMenu)
+	{
+		return;
+	}
+
+	// Al volante: tachimetro e comandi; il mirino solo sul carro (il cannone)
+	const AEyeVehicle* Veh = P->GetDriving();
+	if (Veh)
+	{
+		const bool bTank = Veh->GetKind() == EEyeVehicleKind::Tank;
+		const FString L1 = FString::Printf(TEXT("%s   %d km/h"), Veh->GetKindName(), FMath::RoundToInt(Veh->GetSpeedKmh()));
+		const TCHAR* L2 = bTank ? TEXT("W/S AVANTI-INDIETRO  A/D GIRA  CLIC CANNONE  F SCENDI") : TEXT("W/S GAS-FRENO  A/D STERZA  SPAZIO FRENO A MANO  SHIFT SPINGE  F SCENDI");
+		Text(L1, SW * 0.5f, SH - 150.f * U, CBone, 0.9f * U, true);
+		Text(L2, SW * 0.5f, SH - 125.f * U, CBone * 0.85f, 0.6f * U, true);
+		{
+			// la vita del veicolo (blindatura): verde, gialla, rossa
+			const float H = Veh->GetHealth01();
+			const float BW = 260.f * U, BH = 9.f * U, BX = SW * 0.5f - BW * 0.5f, BY = SH - 178.f * U;
+			const FLinearColor HC = H > 0.6f ? FLinearColor(0.35f, 0.85f, 0.4f) : (H > 0.3f ? FLinearColor(0.95f, 0.75f, 0.2f) : FLinearColor(0.95f, 0.2f, 0.15f));
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), BX - 2.f, BY - 2.f, BW + 4.f, BH + 4.f);
+			DrawRect(HC, BX, BY, BW * H, BH);
+			Text(bTank ? TEXT("CORAZZA") : TEXT("CARROZZERIA"), SW * 0.5f, BY - 18.f * U, CBone * 0.8f, 0.55f * U, true);
+		}
+		if (bTank)
+		{
+			const float CX = SW * 0.5f, CY = SH * 0.5f;
+			const FLinearColor C(1.f, 0.6f, 0.2f, 0.9f);
+			DrawLine(CX - 22.f * U, CY, CX - 8.f * U, CY, C, 2.f);
+			DrawLine(CX + 8.f * U, CY, CX + 22.f * U, CY, C, 2.f);
+			DrawLine(CX, CY + 8.f * U, CX, CY + 22.f * U, C, 2.f);
+			for (int32 k = 1; k <= 3; ++k) { DrawLine(CX - 5.f * U, CY + (8.f + k * 10.f) * U, CX + 5.f * U, CY + (8.f + k * 10.f) * U, C, 1.f); }
+			const float R = Veh->GetReload01();
+			if (R > 0.f) { DrawRect(C, CX - 30.f * U, CY + 50.f * U, 60.f * U * (1.f - R), 4.f * U); }
+		}
+	}
+
+	// Mirino
+	if (!bScoped && !Veh)
+	{
+		const float CX = SW * 0.5f, CY = SH * 0.5f;
+		const FLinearColor C(0.95f, 0.92f, 0.85f, 0.85f);
+		if (P->IsBuilding())
+		{
+			DrawRect(C, CX - 2.f, CY - 2.f, 4.f, 4.f);
+		}
+		else if (G.bMelee)
+		{
+			DrawLine(CX - 6.f * U, CY - 6.f * U, CX + 6.f * U, CY + 6.f * U, C, 2.f);
+			DrawLine(CX + 6.f * U, CY - 6.f * U, CX - 6.f * U, CY + 6.f * U, C, 2.f);
+		}
+		else
+		{
+			const float Gap = (6.f + P->GetSpread() * 7.f) * U;
+			const float L = 9.f * U;
+			DrawRect(C, CX - 1.f, CY - Gap - L, 2.f, L);
+			DrawRect(C, CX - 1.f, CY + Gap, 2.f, L);
+			DrawRect(C, CX - Gap - L, CY - 1.f, L, 2.f);
+			DrawRect(C, CX + Gap, CY - 1.f, L, 2.f);
+		}
+	}
+	{
+		const float CX = SW * 0.5f, CY = SH * 0.5f;
+		if (P->GetHitMarker() > 0.f)
+		{
+			const FLinearColor HC = P->GetHitMarkerKill() ? CBlood : FLinearColor::White;
+			const float S = 14.f * U;
+			for (int32 i = 0; i < 4; ++i)
+			{
+				const float SX = (i % 2) ? 1.f : -1.f, SY = (i / 2) ? 1.f : -1.f;
+				DrawLine(CX + SX * S * 0.5f, CY + SY * S * 0.5f, CX + SX * S * 1.3f, CY + SY * S * 1.3f, HC, 2.5f);
+			}
+		}
+		if (P->GetExecuteTarget() && !P->IsExecuting())
+		{
+			Text(TEXT("[F] GIUSTIZIA"), CX, CY + 40.f * U, CBlood, 0.9f * U, true);
+		}
+		else if (!P->GetUsePrompt().IsEmpty())
+		{
+			Text(P->GetUsePrompt(), CX, CY + 40.f * U, CBone, 0.75f * U, true);
+		}
+	}
+
+	// La nave-casa in volo: quota, velocita', autopilota
+	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
+	{
+		const FString L1 = FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : TEXT("MANUALE")));
+		const TCHAR* L2 = SB->IsPiloting() ? TEXT("WASD GUIDA  SPAZIO SALE  CTRL SCENDE  SHIFT SPINTA  P AUTOPILOTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   P AUTOPILOTA");
+		Text(L1, SW * 0.5f, SH - 150.f * U, SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f), 0.8f * U, true);
+		Text(L2, SW * 0.5f, SH - 125.f * U, CBone, 0.6f * U, true);
+	}
+
+	// Costruzione: cosa stai piazzando
+	if (P->IsBuilding())
+	{
+		const EyeItems::FBlueprint& BP = EyeItems::Blueprint(P->GetBlueprint());
+		const bool bHave = P->GetInv().Has(BP.Cost);
+		const float Y = 80.f * U;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), SW * 0.5f - 300.f * U, Y, 600.f * U, 74.f * U);
+		Text(FString::Printf(TEXT("COSTRUISCI: %s"), BP.Name), SW * 0.5f, Y + 6.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.75f * U, true);
+		Text(FString::Printf(TEXT("%s   -   rotella cambia, clic piazza, B esce"), *EyeItems::Describe(BP.Cost)), SW * 0.5f, Y + 40.f * U, bHave ? CBone : CBlood, 0.5f * U, true);
+	}
+
+	// Combo e punti
+	if (P->GetCombo() > 1 && P->GetComboTime() > 0.f)
+	{
+		const float Shake = FMath::Sin(T * 40.f) * 2.f * U;
+		const float X = SW - 60.f * U, Y = 120.f * U;
+		const FString C = FString::Printf(TEXT("COMBO x%d"), P->GetCombo());
+		Text(C, X - TextWidth(C, 1.8f * U) + Shake, Y, FLinearColor(1.f, 0.85f, 0.2f), 1.8f * U);
+		const FString& Word = P->GetComboWord();
+		Text(Word, X - TextWidth(Word, 1.1f * U), Y + 54.f * U, CBlood, 1.1f * U);
+		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetComboTime() / 4.f, 0.f, 1.f), 4.f * U);
+	}
+	Text(FString::Printf(TEXT("%d"), P->GetScore()), SW - 180.f * U, 60.f * U, CDim, 0.9f * U);
+	Text(TEXT("TAB ragno   M mappa   B costruisci"), SW - 30.f * U - TextWidth(TEXT("TAB ragno   M mappa   B costruisci"), 0.45f * U), SH - 30.f * U, CDim * FLinearColor(1, 1, 1, 0.6f), 0.45f * U);
+
+	// Messaggi
+	if (P->GetMessageTime() > 0.f && !P->GetMessage().IsEmpty())
+	{
+		const float A = FMath::Clamp(P->GetMessageTime() * 2.f, 0.f, 1.f);
+		if (P->IsMessageBig())
+		{
+			Text(P->GetMessage(), SW * 0.5f, SH * 0.22f, CBone * FLinearColor(1, 1, 1, A), 2.f * U, true);
+		}
+		else
+		{
+			Text(P->GetMessage(), SW * 0.5f, SH * 0.66f, CBone * FLinearColor(1, 1, 1, A), 0.9f * U, true);
+		}
+	}
+}
+
+// ======================================================================
+// Lo zaino del ragno
+// ======================================================================
+void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
+{
+	using namespace EyeItems;
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0, 0, SW, SH);
+	const float PW = 1240.f * U, PH = 820.f * U;
+	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
+	DrawRect(CPanel, PX, PY, PW, PH);
+	DrawRect(CSpiderRed, PX, PY, PW, 4.f * U);
+	Text(TEXT("IL RAGNO"), PX + 30.f * U, PY + 18.f * U, CSpiderRed, 1.1f * U);
+	FInventory& Inv = P->GetInv();
+	Text(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), PX + PW - 30.f * U - TextWidth(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), 0.6f * U), PY + 26.f * U, CBone, 0.6f * U);
+
+	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO") };
+	for (int32 i = 0; i < EyeTab::Num; ++i)
+	{
+		const float BX = PX + 30.f * U + i * 200.f * U;
+		const bool bSel = P->MenuTab == i;
+		if (Button(BX, PY + 80.f * U, 190.f * U, 44.f * U, Tabs[i], true, bSel ? CSpiderRed : CDim)) { P->MenuTab = i; }
+		if (bSel) { DrawRect(CSpiderRed, BX, PY + 80.f * U, 190.f * U, 3.f * U); }
+	}
+	const float CX = PX + 30.f * U, CY = PY + 150.f * U;
+	Tooltip.Reset();
+
+	switch (P->MenuTab)
+	{
+	case EyeTab::Pack:
+	{
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const EyeItems::FItemInfo& I = Info(i);
+			const int32 Col = i % 3, Row = i / 3;
+			const float X = CX + Col * 395.f * U, Y = CY + Row * 76.f * U;
+			const int32 N = Inv.Get(i);
+			DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), X, Y, 380.f * U, 66.f * U);
+			DrawRect(I.Color * FLinearColor(1, 1, 1, N ? 1.f : 0.25f), X + 10.f * U, Y + 13.f * U, 40.f * U, 40.f * U);
+			Text(I.Name, X + 64.f * U, Y + 8.f * U, N ? CBone : CDim, 0.62f * U);
+			Text(FString::Printf(TEXT("x%d     %.1f kg"), N, N * I.Weight), X + 64.f * U, Y + 36.f * U, CDim, 0.5f * U);
+		}
+		// le armi e i potenziamenti
+		float Y = CY + 5 * 76.f * U + 10.f * U;
+		FString Guns, Ups;
+		for (int32 g = 0; g < AEyeSurvivor::NumGuns; ++g)
+		{
+			if (P->GetGunAt(g).bOwned) { Guns += P->GetGunAt(g).Name.ToUpper() + TEXT("   "); }
+		}
+		for (int32 r = R_Backpack; r <= R_Torch; ++r)
+		{
+			if (P->HasUpgrade(r)) { Ups += FString(Recipe(r).Name) + TEXT("   "); }
+		}
+		Text(TEXT("ARMI"), CX, Y, CSpiderRed, 0.55f * U);
+		Text(Guns, CX + 140.f * U, Y, CBone, 0.55f * U);
+		Text(TEXT("POTENZIAMENTI"), CX, Y + 34.f * U, CSpiderRed, 0.55f * U);
+		Text(Ups.IsEmpty() ? FString(TEXT("nessuno: FABBRICA")) : Ups, CX + 250.f * U, Y + 34.f * U, Ups.IsEmpty() ? CDim : CBone, 0.55f * U);
+		Text(TEXT("Z mangia   X bevi   H siringa   L torcia   4 piccone   5 fucile di precisione"), CX, Y + 80.f * U, CDim, 0.5f * U);
+		break;
+	}
+	case EyeTab::Craft:
+	case EyeTab::Powers:
+	{
+		TArray<int32> List;
+		for (int32 r = 0; r < R_Num; ++r)
+		{
+			const bool bPower = Recipe(r).Kind == ERecipeKind::Power;
+			if (bPower == (P->MenuTab == EyeTab::Powers)) { List.Add(r); }
+		}
+		const float RowH = P->MenuTab == EyeTab::Powers ? 90.f * U : 47.f * U;
+		for (int32 k = 0; k < List.Num(); ++k)
+		{
+			const int32 r = List[k];
+			const FRecipe& Rc = Recipe(r);
+			const float Y = CY + k * RowH;
+			const FString Why = P->CraftProblem(r);
+			const bool bHover = MouseY >= Y && MouseY < Y + RowH - 4.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
+			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, RowH - 4.f * U);
+			Text(Rc.Name, CX + 14.f * U, Y + 6.f * U, Why.IsEmpty() ? CBone : CDim, 0.6f * U);
+			Text(Describe(Rc.Cost), CX + 330.f * U, Y + 8.f * U, Why.IsEmpty() ? CGold : CDim, 0.5f * U);
+			if (P->MenuTab == EyeTab::Powers)
+			{
+				Text(Rc.Desc, CX + 14.f * U, Y + 44.f * U, CDim, 0.48f * U);
+			}
+			else if (bHover)
+			{
+				Tooltip = Rc.Desc;
+			}
+			const float BX = PX + PW - 30.f * U - 180.f * U;
+			if (Button(BX, Y + 4.f * U, 170.f * U, 36.f * U, Why.IsEmpty() ? FString(TEXT("FABBRICA")) : Why, Why.IsEmpty(), CSpiderRed))
+			{
+				P->Craft(r);
+			}
+			// i poteri gia' tuoi: sceglilo
+			if (r >= R_PowerEye && r <= R_PowerHack && P->OwnsPower(r - R_PowerEye))
+			{
+				const bool bCur = P->GetPower() == r - R_PowerEye;
+				if (Button(BX - 180.f * U, Y + 4.f * U, 170.f * U, 36.f * U, bCur ? TEXT("IN USO (Q)") : TEXT("USA CON Q"), !bCur, FLinearColor(0.5f, 0.75f, 1.f)))
+				{
+					P->SelectPower(r - R_PowerEye);
+				}
+			}
+		}
+		if (P->MenuTab == EyeTab::Powers)
+		{
+			Text(FString::Printf(TEXT("LIVELLO DEI POTERI: %d / 4"), P->GetPowerLevel() + 1), CX, PY + PH - 50.f * U, FLinearColor(0.6f, 0.8f, 1.f), 0.6f * U);
+		}
+		break;
+	}
+	case EyeTab::Build:
+	{
+		// due colonne: a sinistra la casa, a destra (dalla meta' in poi) blocchi e fortificazioni
+		const int32 Rows = (B_Num + 1) / 2;
+		const float ColW = (PW - 60.f * U - 16.f * U) * 0.5f;
+		for (int32 b = 0; b < B_Num; ++b)
+		{
+			const FBlueprint& BP = Blueprint(b);
+			const int32 Col = b / Rows, Row = b % Rows;
+			const float X = CX + Col * (ColW + 16.f * U);
+			const float Y = CY + Row * 56.f * U;
+			const bool bHave = Inv.Has(BP.Cost);
+			const bool bHover = MouseY >= Y && MouseY < Y + 52.f * U && MouseX >= X && MouseX < X + ColW;
+			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), X, Y, ColW, 52.f * U);
+			if (b >= B_ConcreteBlock) { DrawRect(FLinearColor(0.78f, 0.56f, 0.04f, 0.8f), X, Y, 4.f * U, 52.f * U); }   // le difese: la striscia gialla
+			Text(BP.Name, X + 14.f * U, Y + 5.f * U, bHave ? CBone : CDim, 0.52f * U);
+			Text(Describe(BP.Cost), X + 14.f * U, Y + 29.f * U, bHave ? CGold : CDim, 0.4f * U);
+			if (bHover) { Tooltip = BP.Desc; }
+			if (Button(X + ColW - 150.f * U, Y + 8.f * U, 140.f * U, 36.f * U, bHave ? TEXT("COSTRUISCI") : TEXT("MANCA ROBA"), bHave, FLinearColor(0.4f, 1.f, 0.5f)))
+			{
+				P->StartBuilding(b);
+				return;
+			}
+		}
+		// la nave
+		if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+		{
+			const int32 S = Base->GetShipStage();
+			const float Y = CY + Rows * 56.f * U + 10.f * U;
+			FString Line = !Base->Has(B_Shipyard) ? FString(TEXT("NAVE: prima costruisci il CANTIERE")) :
+				(S >= ShipStages ? FString(TEXT("NAVE: PRONTA. Sali in cabina e premi F.")) :
+				S >= ShipFlyStage ? FString::Printf(TEXT("NAVE: vola sul pianeta (F in plancia, L atterra). Per lo spazio: %s (%s) al cantiere"), ShipStageName(S), *Describe(ShipStageCost(S))) :
+				FString::Printf(TEXT("NAVE %d/%d - prossima tappa: %s (%s) - al cantiere, F"), S, ShipStages, ShipStageName(S), *Describe(ShipStageCost(S))));
+			Text(Line, CX, Y, FLinearColor(0.4f, 1.f, 0.5f), 0.55f * U);
+		}
+		break;
+	}
+	case EyeTab::Wardrobe:
+	{
+		// l'armadio: il ragno tiene i vestiti e ne cuce di nuovi per qualche dente
+		for (int32 o = 0; o < EyeOutfits::Num; ++o)
+		{
+			const EyeOutfits::FOutfit& O = EyeOutfits::Get(o);
+			const float Y = CY + o * 104.f * U;
+			const bool bMine = P->OwnsOutfit(o);
+			const bool bOn = P->GetOutfit() == o;
+			const bool bHover = MouseY >= Y && MouseY < Y + 96.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
+			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 96.f * U);
+			if (bOn) { DrawRect(CSpiderRed, CX, Y, 4.f * U, 96.f * U); }
+			// il campione di stoffa: manica e guanto
+			const FLinearColor Sl = (O.Sleeve * 3.f).GetClamped(0.f, 1.f), Gl = (O.Glove * 3.f).GetClamped(0.f, 1.f);
+			DrawRect(FLinearColor(Sl.R, Sl.G, Sl.B, 1.f), CX + 16.f * U, Y + 14.f * U, 54.f * U, 68.f * U);
+			DrawRect(FLinearColor(Gl.R, Gl.G, Gl.B, 1.f), CX + 74.f * U, Y + 38.f * U, 26.f * U, 30.f * U);
+			Text(O.Name, CX + 120.f * U, Y + 10.f * U, bMine ? CBone : CDim, 0.62f * U);
+			Text(O.Desc, CX + 120.f * U, Y + 46.f * U, CDim, 0.48f * U);
+			FString Bonus;
+			if (O.Armor > 0.f) { Bonus += FString::Printf(TEXT("-%d%% danni   "), FMath::RoundToInt(O.Armor * 100.f)); }
+			if (O.Speed != 1.f) { Bonus += FString::Printf(TEXT("%+d%% velocita'   "), FMath::RoundToInt((O.Speed - 1.f) * 100.f)); }
+			if (O.Thirst != 1.f) { Bonus += FString::Printf(TEXT("%+d%% sete"), FMath::RoundToInt((O.Thirst - 1.f) * 100.f)); }
+			Text(Bonus, CX + 620.f * U, Y + 12.f * U, CGold, 0.48f * U);
+			const bool bCan = !bOn && (bMine || Inv.Get(Teeth) >= O.Teeth);
+			const FString Label = bOn ? FString(TEXT("INDOSSATO")) : (bMine ? FString(TEXT("INDOSSA")) : FString::Printf(TEXT("CUCI: %d DENTI"), O.Teeth));
+			if (Button(PX + PW - 250.f * U, Y + 28.f * U, 210.f * U, 40.f * U, Label, bCan, CSpiderRed))
+			{
+				P->WearOutfit(o);
+			}
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	if (!Tooltip.IsEmpty())
+	{
+		const float W = TextWidth(Tooltip, 0.5f * U) + 24.f * U;
+		const float X = FMath::Min(MouseX + 18.f * U, SW - W - 10.f * U);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X, MouseY + 18.f * U, W, 34.f * U);
+		Text(Tooltip, X + 12.f * U, MouseY + 24.f * U, CBone, 0.5f * U);
+	}
+	Text(TEXT("TAB / ESC chiude"), PX + PW - 30.f * U - TextWidth(TEXT("TAB / ESC chiude"), 0.45f * U), PY + PH - 34.f * U, CDim, 0.45f * U);
+}
+
+// ======================================================================
+// Il mercante
+// ======================================================================
+void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
+{
+	using namespace EyeItems;
+	AEyeTerraEnemy* Tr = P->GetTrader();
+	if (!Tr)
+	{
+		return;
+	}
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), 0, 0, SW, SH);
+	const float PW = 1240.f * U, PH = 800.f * U;
+	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
+	DrawRect(CPanel, PX, PY, PW, PH);
+	DrawRect(CGold, PX, PY, PW, 4.f * U);
+	Text(FString::Printf(TEXT("%s  -  %s"), TraderTitle(Tr->TraderKind), *Tr->NpcName.ToUpper()), PX + 30.f * U, PY + 18.f * U, CGold, 1.f * U);
+	FInventory& Inv = P->GetInv();
+	const FString Money = FString::Printf(TEXT("DENTI %d"), Inv.Get(Teeth));
+	Text(Money, PX + PW - 30.f * U - TextWidth(Money, 0.8f * U), PY + 22.f * U, CGold, 0.8f * U);
+
+	// compra
+	const float LX = PX + 30.f * U, Y0 = PY + 90.f * U;
+	Text(TEXT("COMPRA"), LX, Y0, CBone, 0.7f * U);
+	TArray<FOffer> Offers;
+	TraderOffers(Tr->TraderKind, Offers);
+	for (int32 i = 0; i < Offers.Num(); ++i)
+	{
+		const FOffer& O = Offers[i];
+		const float Y = Y0 + 44.f * U + i * 50.f * U;
+		const bool bCan = Inv.Get(Teeth) >= O.Price;
+		DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), LX, Y, 580.f * U, 46.f * U);
+		Text(O.Count > 1 ? FString::Printf(TEXT("%s x%d"), O.Name, O.Count) : FString(O.Name), LX + 12.f * U, Y + 9.f * U, bCan ? CBone : CDim, 0.58f * U);
+		if (Button(LX + 400.f * U, Y + 5.f * U, 170.f * U, 36.f * U, FString::Printf(TEXT("%d DENTI"), O.Price), bCan, CGold))
+		{
+			P->Buy(O);
+		}
+	}
+	// vendi
+	const float RX = PX + PW * 0.5f + 20.f * U;
+	Text(TEXT("VENDI"), RX, Y0, CBone, 0.7f * U);
+	int32 Row = 0;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		if (i == Teeth) { continue; }
+		const int32 N = Inv.Get(i);
+		const float Y = Y0 + 44.f * U + Row * 50.f * U;
+		++Row;
+		DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), RX, Y, 570.f * U, 46.f * U);
+		DrawRect(Info(i).Color * FLinearColor(1, 1, 1, N ? 1.f : 0.25f), RX + 8.f * U, Y + 11.f * U, 24.f * U, 24.f * U);
+		Text(FString::Printf(TEXT("%s x%d"), Info(i).Name, N), RX + 44.f * U, Y + 9.f * U, N ? CBone : CDim, 0.55f * U);
+		if (Button(RX + 270.f * U, Y + 5.f * U, 140.f * U, 36.f * U, FString::Printf(TEXT("1 = %d"), SellPrice(i)), N > 0, CGold)) { P->Sell(i, 1); }
+		if (Button(RX + 420.f * U, Y + 5.f * U, 140.f * U, 36.f * U, TEXT("TUTTI"), N > 1, CGold)) { P->Sell(i, N); }
+	}
+	Text(TEXT("F / ESC chiude"), PX + PW - 30.f * U - TextWidth(TEXT("F / ESC chiude"), 0.45f * U), PY + PH - 34.f * U, CDim, 0.45f * U);
+}
+
+// ======================================================================
+// La mappa
+// ======================================================================
+void AEyeTerraHUD::BuildMap(AEyeSurvivor* P)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	constexpr int32 N = 96;
+	constexpr int32 Step = 48;   // voxel per cella: 24 m
+	MapCenter = P->GetActorLocation();
+	MapScale = Step * VoxelSize;
+	MapColors.SetNum(N * N);
+	const FGenerator& Gen = W->GetGen();
+	const int32 X0 = FMath::FloorToInt(MapCenter.X / VoxelSize) - N / 2 * Step;
+	const int32 Y0 = FMath::FloorToInt(MapCenter.Y / VoxelSize) - N / 2 * Step;
+	for (int32 y = 0; y < N; ++y)
+	{
+		for (int32 x = 0; x < N; ++x)
+		{
+			const FColumnSample S = Gen.Sample(X0 + x * Step, Y0 + y * Step);
+			FLinearColor C = BiomeColor(S.Biome);
+			if (S.Height <= 34) { C = FLinearColor(0.08f, 0.14f, 0.2f); }
+			else
+			{
+				const float Shade = FMath::Clamp(0.65f + (S.Height - 40) / 140.f, 0.5f, 1.4f);
+				C *= Shade;
+			}
+			if (S.CityWeight > 0.5f) { C = FMath::Lerp(C, FLinearColor(0.42f, 0.4f, 0.38f), 0.6f); }
+			C.A = 1.f;
+			MapColors[x + y * N] = C;
+		}
+	}
+}
+
+void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
+{
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	if (MapColors.Num() == 0 || FVector::Dist2D(MapCenter, P->GetActorLocation()) > 30000.f)
+	{
+		BuildMap(P);
+	}
+	constexpr int32 N = 96;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), 0, 0, SW, SH);
+	const float Size = 900.f * U;
+	const float MX = (SW - Size) * 0.5f, MY = (SH - Size) * 0.5f + 20.f * U;
+	const float Cell = Size / N;
+	for (int32 i = 0; i < MapColors.Num(); ++i)
+	{
+		DrawRect(MapColors[i], MX + (i / N) * Cell, MY + (N - 1 - i % N) * Cell, Cell + 0.5f, Cell + 0.5f);
+	}
+	// mondo -> mappa: il nord (+X, come la bussola) in alto, l'est (+Y) a destra
+	const float Half = N * 0.5f * MapScale;
+	auto ToMap = [&](const FVector& Wp, float& OX, float& OY) -> bool
+	{
+		const float Fx = (Wp.X - (MapCenter.X - Half)) / (2.f * Half);
+		const float Fy = (Wp.Y - (MapCenter.Y - Half)) / (2.f * Half);
+		OX = MX + Fy * Size;
+		OY = MY + (1.f - Fx) * Size;
+		return Fx >= 0.f && Fx <= 1.f && Fy >= 0.f && Fy <= 1.f;
+	};
+	Text(TEXT("MAPPA"), MX, MY - 56.f * U, CBone, 1.f * U);
+	Text(TEXT("M / ESC chiude"), MX + Size - TextWidth(TEXT("M / ESC chiude"), 0.45f * U), MY - 30.f * U, CDim, 0.45f * U);
+	float X, Y;
+	if (AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this))
+	{
+		for (const TPair<uint64, FPlace>& It : Places->GetKnown())
+		{
+			const FPlace& Pl = It.Value;
+			if (!ToMap(AEyeTerraPlaces::PlaceLocation(Pl), X, Y)) { continue; }
+			const FLinearColor C = PlaceColor(Pl.Type) * (Places->IsAngry(Pl.Id) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor::White);
+			DrawRect(FLinearColor(0, 0, 0, 0.7f), X - 11.f * U, Y - 11.f * U, 22.f * U, 22.f * U);
+			Text(PlaceLetter(Pl.Type), X, Y - 11.f * U, C, 0.55f * U, true);
+			if (FVector2D::Distance(FVector2D(MouseX, MouseY), FVector2D(X, Y)) < 18.f * U || Places->IsVisited(Pl.Id))
+			{
+				Text(PlaceName(Pl.Type), X + 14.f * U, Y - 8.f * U, C * FLinearColor(1, 1, 1, 0.85f), 0.42f * U);
+			}
+		}
+	}
+	if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+	{
+		FVector L;
+		if (Base->GetBed(L) && ToMap(L, X, Y)) { Text(TEXT("LETTO"), X, Y - 10.f * U, CBone, 0.45f * U, true); }
+		if (Base->GetObjectLocation(EyeItems::B_Shipyard, L) && ToMap(L, X, Y)) { Text(TEXT("CANTIERE"), X, Y - 10.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.45f * U, true); }
+	}
+	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+	{
+		if (D->IsShipFound() && ToMap(D->GetShipLocation(), X, Y)) { Text(TEXT("RELITTO"), X, Y - 10.f * U, FLinearColor(0.4f, 0.8f, 1.f), 0.45f * U, true); }
+	}
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	{
+		FVector Wp;
+		FString L;
+		if (Bot->GetWaypoint(Wp, L))
+		{
+			const bool bIn = ToMap(Wp, X, Y);
+			X = FMath::Clamp(X, MX, MX + Size);
+			Y = FMath::Clamp(Y, MY, MY + Size);
+			DrawRect(CGold, X - 5.f * U, Y - 5.f * U, 10.f * U, 10.f * U);
+			Text(bIn ? L : L + TEXT(" ->"), X, Y + 8.f * U, CGold, 0.45f * U, true);
+		}
+	}
+	// tu: una freccia
+	if (ToMap(P->GetActorLocation(), X, Y))
+	{
+		const float Yaw = FMath::DegreesToRadians(P->GetView().Yaw);
+		const FVector2D F(FMath::Sin(Yaw), -FMath::Cos(Yaw));
+		const FVector2D R(-F.Y, F.X);
+		const float S = 14.f * U;
+		const FVector2D Tip = FVector2D(X, Y) + F * S, A = FVector2D(X, Y) - F * S * 0.6f + R * S * 0.6f, B = FVector2D(X, Y) - F * S * 0.6f - R * S * 0.6f;
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, FLinearColor::White, 3.f);
+		DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor::White, 3.f);
+		DrawLine(B.X, B.Y, Tip.X, Tip.Y, FLinearColor::White, 3.f);
+	}
+	// legenda
+	const float LX = MX + Size + 24.f * U;
+	float LY = MY;
+	for (int32 t = 0; t < (int32)EPlace::Num; ++t)
+	{
+		Text(FString::Printf(TEXT("%s  %s"), PlaceLetter((EPlace)t), PlaceName((EPlace)t)), LX, LY, PlaceColor((EPlace)t), 0.45f * U);
+		LY += 28.f * U;
+	}
+	Text(TEXT("rosso = ti odiano"), LX, LY + 10.f * U, CDim, 0.42f * U);
+	Text(FString::Printf(TEXT("%.1f km"), N * MapScale / 100000.f), MX, MY + Size + 8.f * U, CDim, 0.45f * U);
+}

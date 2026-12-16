@@ -1,0 +1,192 @@
+// EYE IN THE SKY - TERRA, il pianeta di partenza.
+//
+// Il mondo e' fatto di blocchi da 50 cm (voxel): tutto si rompe. Questo file
+// contiene solo i DATI e il GENERATORE (funzioni pure, usabili da qualunque
+// thread): che blocco c'e' in ogni punto, in che bioma siamo, dove stanno le
+// citta' in rovina, gli alberi con gli occhi, i funghi, i crateri.
+//
+// Coordinate: un voxel = 50 uu. Le colonne (chunk) sono 32x32 voxel in pianta
+// e alte 256 (128 m), divise in 8 sezioni da 32^3 per la mesh.
+#pragma once
+
+#include "CoreMinimal.h"
+
+namespace EyeTerra
+{
+	constexpr int32 VoxelSize = 50;            // uu
+	constexpr int32 ChunkSize = 32;            // voxel per lato
+	constexpr int32 WorldHeight = 256;         // voxel
+	constexpr int32 SectionsPerColumn = WorldHeight / ChunkSize;
+	constexpr int32 SectionVolume = ChunkSize * ChunkSize * ChunkSize;
+	constexpr int32 ColumnVolume = ChunkSize * ChunkSize * WorldHeight;
+	constexpr int32 WaterLevel = 34;           // voxel: sotto c'e' il mare tossico
+	constexpr uint8 BloodFlag = 0x80;          // bit alto: blocco sporco di sangue
+
+	/** I blocchi. 0 = aria. Il bit 7 e' il sangue. */
+	enum EBlock : uint8
+	{
+		Air = 0, Bedrock, Dirt, AshGrass, RedGrass, Rock, DarkRock, Ash, Concrete, ConcreteDark,
+		Brick, Asphalt, RustMetal, Bark, LeafDark, FungusCap, FungusGlow, EyeWhite, Iris, Pupil,
+		Gold, ToxicGoo, AshSnow, Bone, Flesh, Steel, WindowLit, Ember, Coral, JellyGlow,
+		Moss, Rubble, GlassDark, Scorched, Tile, PaleCap, IrisGold,
+		// --- sopravvivenza, basi, biomi nuovi ---
+		Plank, Marble, HaloGold, Crystal, Ice, FleshDark, Vein, NeonRed, NeonGreen,
+		GoodsRed, GoodsYellow, GoodsBlue, Electronics, ConsoleLit, Cloth, Lamp, Sand, FusedGlass,
+		ScrapWall, Hull, TileWhite, Rail,
+		// --- le casse: [F] per aprirle (o spaccale) ---
+		Crate, CrateMil, Reliquary,
+		// --- il mare, le fabbriche della Edward Industries ---
+		Hazard, Pipe, Cladding, FactoryBrick, Oil, Seaweed, Pebbles,
+		// --- la casa nella nave ---
+		Carpet, Wallpaper, Sofa, LampShade, Hob,
+		NumBlocks
+	};
+
+	/** Che suono fa un blocco quando lo colpisci o ci cammini sopra. */
+	enum class ESurface : uint8 { Soft, Stone, Metal, Wood, Flesh, Glass };
+
+	struct FBlockInfo
+	{
+		FLinearColor Color;
+		float Emissive;     // 0..1
+		uint8 Hits;         // colpi di pistola per romperlo (255 = indistruttibile)
+		ESurface Surface;
+	};
+
+	EYEINTHESKY_API const FBlockInfo& Block(uint8 Type);
+	EYEINTHESKY_API FLinearColor BlockColor(uint8 TypeWithFlags);
+	/** Il disegno della faccia (per il materiale dei blocchi: mattoni, assi, lamiera...). */
+	EYEINTHESKY_API uint8 BlockPattern(uint8 Type);
+	inline bool IsCrate(uint8 T) { T &= 0x7F; return T == Crate || T == CrateMil || T == Reliquary; }
+
+	enum class EBiome : uint8 { City, EyeForest, Fungal, Crater, Ashlands, Mountains, Shore, FleshSwamp, GlassDesert, Winter, Sea, Industrial, Num };
+	EYEINTHESKY_API const TCHAR* BiomeName(EBiome B);
+
+	/** Tutto quello che serve sapere di una colonna di terreno (senza strutture). */
+	struct FColumnSample
+	{
+		int32 Height = 0;          // primo voxel d'aria sopra il terreno
+		EBiome Biome = EBiome::Ashlands;
+		uint8 Top = AshGrass;
+		uint8 Sub = Dirt;
+		float CityWeight = 0.f;    // 0..1, 1 = dentro una citta'
+		int32 CityGround = 0;      // quota delle strade
+		uint8 CityKind = 0;        // 1 = fabbriche
+		FIntPoint CityCenter = FIntPoint::ZeroValue;
+		float CityRadius = 0.f;
+		float MountainMask = 0.f;
+	};
+
+	/** Una citta' in rovina (centro e raggio in voxel). */
+	struct FCity
+	{
+		FIntPoint Center;
+		float Radius;
+		int32 Ground;
+		uint32 Seed;
+		uint8 Kind = 0;   // 0 citta' morta, 1 le fabbriche della Edward Industries
+	};
+
+	/** Un palazzo (per i lotti di una citta'): usato anche per le sagome lontane. */
+	struct FBuilding
+	{
+		bool bValid = false;
+		FIntPoint Min, Max;        // impronta in voxel (inclusi)
+		int32 Ground = 0;
+		int32 Height = 0;          // in voxel
+		float Ruin = 0.f;          // 0 intatto .. 1 crollato
+		uint8 Wall = Concrete;
+		uint32 Seed = 0;
+		uint8 Kind = 0;            // 0 palazzo, 1 supermercato, 2 capannone, 3 ciminiera, 4 serbatoi
+	};
+
+	/** I luoghi: dove si commercia, si saccheggia, si muore. */
+	enum class EPlace : uint8
+	{
+		BanditOutpost,   // banditi che commerciano (non sparare per primo)
+		BanditFort,      // il covo dei banditi: ostile, pieno di roba
+		CivilOutpost,    // sopravvissuti: commercio, reclute, un pozzo
+		CelestialBase,   // una torre bianca che sale oltre il cielo
+		Supermarket,     // in citta': scaffali di cibo e acqua
+		Metro,           // sotto la citta': i mercanti
+		Bunker,          // il TUO bunker segreto: qui si comincia, la nave e' sul tetto
+		Skyscraper,      // un grattacielo solo, in una radura: si sale fino in cima
+		Monolith,        // forme che non dovrebbero esserci: obelischi storti, cubi sospesi, anelli
+		Num
+	};
+	EYEINTHESKY_API const TCHAR* PlaceName(EPlace P);
+
+	struct FPlace
+	{
+		EPlace Type = EPlace::Num;
+		FIntPoint Center = FIntPoint::ZeroValue;   // voxel
+		int32 Ground = 0;                          // quota del suolo (voxel)
+		int32 Radius = 0;                          // voxel
+		uint32 Seed = 0;
+		uint64 Id = 0;
+		/** Metro: il pavimento della sala (voxel). Supermercato: meta' profondita'. */
+		int32 Floor = 0;
+		/** Il bunker di casa: qui si comincia. */
+		bool bStart = false;
+	};
+
+	/** Il generatore: stesso seme = stesso pianeta. Copiabile, nessun UObject. */
+	struct EYEINTHESKY_API FGenerator
+	{
+		uint32 Seed = 1337;
+
+		FColumnSample Sample(int32 X, int32 Y) const;
+		/** La citta' piu' vicina (se esiste) che tocca questo punto. */
+		bool FindCity(int32 X, int32 Y, FCity& Out) const;
+		/** Il palazzo del lotto che contiene (X,Y), se c'e'. */
+		FBuilding BuildingAt(const FCity& City, int32 LotX, int32 LotY) const;
+		/** Riempie una colonna intera (ColumnVolume byte, indice x + 32*(y + 32*z)). */
+		void GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples = nullptr) const;
+		/** La citta' di una cella della griglia delle citta' (se c'e'). */
+		bool CityInCell(int32 CellX, int32 CellY, FCity& Out) const;
+		/** Dove nasce Edward: ai margini della prima citta', guardando i palazzi. */
+		FVector SpawnPoint(float& OutYaw) const;
+		/** Il punto (in voxel) dove giace la nave rara n-esima. */
+		FIntPoint ShipSite(int32 Index) const;
+
+		/** Avamposti e covi (griglia da 288 voxel). */
+		bool PlaceInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/** Basi celesti (griglia da 1600 voxel, rare). */
+		bool CelestialInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/** Grattacieli soli e monoliti (griglia da 520 voxel, fuori dalle citta'). */
+		bool WonderInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/** La stazione della metro all'incrocio (LotX, LotY) della citta', se c'e'. */
+		bool MetroAt(const FCity& City, int32 LotX, int32 LotY, FPlace& Out) const;
+		/** Il tuo bunker segreto, fuori dalla prima citta' (Center = il centro del tetto, Ground = il tetto, Floor = il pavimento). */
+		bool HomeBunker(FPlace& Out) const;
+		/** Tutti i luoghi entro Radius voxel da (X, Y). */
+		void PlacesNear(int32 X, int32 Y, int32 Radius, TArray<FPlace>& Out) const;
+
+		static constexpr int32 PlaceCell = 288;
+		static constexpr int32 CelestialCell = 1600;
+		static constexpr int32 WonderCell = 520;
+
+		static constexpr int32 LotPitch = 64;
+		static constexpr int32 StreetWidth = 14;
+		static constexpr int32 CityCell = 1280;
+
+	private:
+		float Fbm(float X, float Y, int32 Oct, float Off) const;
+		float Ridged(float X, float Y, int32 Oct, float Off) const;
+		void RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain) const;
+		bool CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const;
+		bool PlaceOk(int32 X, int32 Y, int32 Radius, int32& OutGround) const;
+	};
+
+	inline int32 Idx(int32 X, int32 Y, int32 Z) { return X + ChunkSize * (Y + ChunkSize * Z); }
+	inline uint32 Hash(int32 A, int32 B, uint32 S)
+	{
+		uint32 H = (uint32)A * 374761393u + (uint32)B * 668265263u + S * 2246822519u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return H ^ (H >> 16);
+	}
+	inline uint32 Hash3(int32 A, int32 B, int32 C, uint32 S) { return Hash(A, B ^ (C * 0x27d4eb2d), S); }
+	inline float Hash01(uint32 H) { return (H & 0xFFFFFF) / 16777216.f; }
+	inline int32 FloorDiv(int32 A, int32 B) { return (A >= 0) ? A / B : -((-A + B - 1) / B); }
+	inline int32 Mod(int32 A, int32 B) { const int32 R = A % B; return R < 0 ? R + B : R; }
+}

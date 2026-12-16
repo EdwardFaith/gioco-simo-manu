@@ -1,0 +1,106 @@
+// EYE IN THE SKY - TERRA: i veicoli che guidi, sempre in prima persona.
+//
+//  - JEEP: aperta, col roll-bar; veloce, salta i dossi. La tua e' fuori dal bunker.
+//  - AUTO: una berlina arrugginita senza vetri; nelle citta', ai supermercati, agli avamposti.
+//  - CARRO ARMATO: lento, gira su se stesso, sfonda i muri (i blocchi teneri li schiaccia),
+//    la torretta segue il tuo sguardo e il cannone [clic] fa saltare tutto. Uno e' parcheggiato
+//    accanto al bunker, altri nei covi dei banditi.
+//
+// [F] guardandolo: sali al posto di guida. W/S gas e freno (e retromarcia), A/D sterza,
+// SPAZIO freno a mano, SHIFT spinge, clic spara (carro), F scendi.
+// Si muove sui voxel: appoggia le quattro ruote, si inclina sulle salite, cade dai gradini,
+// sbatte contro i muri (si ferma e rimbalza), investe chi gli e' ostile.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeVehicle.generated.h"
+
+class AEyeSurvivor;
+class UStaticMeshComponent;
+class USpotLightComponent;
+
+UENUM()
+enum class EEyeVehicleKind : uint8 { Jeep, Sedan, Tank };
+
+UCLASS()
+class EYEINTHESKY_API AEyeVehicle : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeVehicle();
+	static AEyeVehicle* Spawn(UWorld* World, EEyeVehicleKind Kind, const FVector& Ground, float Yaw);
+	virtual void Tick(float DeltaSeconds) override;
+
+	EEyeVehicleKind GetKind() const { return Kind; }
+	const TCHAR* GetKindName() const;
+	/** Il punto dove guardare per salire (la portiera del guidatore). */
+	FVector GetDoor() const;
+	bool IsDriven() const { return Driver.IsValid(); }
+	float GetSpeedKmh() const { return FMath::Abs(Speed) * 0.036f; }
+	/** Il cannone del carro: 1 appena sparato, 0 carico. */
+	float GetReload01() const { return FMath::Clamp(Reload / 2.2f, 0.f, 1.f); }
+	/** Lo sguardo (da Eye lungo Dir) tocca la carrozzeria entro MaxDist? */
+	bool IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDist) const;
+	void Enter(AEyeSurvivor* P);
+	void Exit();
+	/** Per le prove: guida da solo (gas e sterzo). */
+	void SetScripted(float InThrottle, float InSteer) { ScriptThrottle = InThrottle; ScriptSteer = InSteer; bScriptDrive = true; }
+	/** Il cannone del carro (clic; o dalle prove). */
+	void FireCannon();
+
+	/** Il veicolo ha la sua vita: colpi ed esplosioni li prende la carrozzeria, a chi guida ne arriva poco
+	 *  (jeep aperta un po', auto quasi niente, carro niente). A zero esplode e ti butta fuori. */
+	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+	float GetHealth01() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	bool IsWrecked() const { return bWrecked; }
+	/** Vero mentre il veicolo passa a chi guida la sua parte del danno (non va rimandata al veicolo). */
+	static bool IsPassingDamage() { return bPassing; }
+	/** Chi sta in piedi in Feet (largo Radius) e compenetra un veicolo viene spinto fuori. Vero se spinto. */
+	static bool PushOut(const UObject* Ctx, FVector& Feet, float Radius, const AEyeVehicle* Ignore = nullptr);
+
+private:
+	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.6f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
+	void Build();
+	void AddWheel(const FVector& At, float Radius, float Width, bool bFront, const FLinearColor& Tire);
+	float GroundAt(const FVector& XY, float FromZ, bool& bHit) const;
+	void Drive(float Dt);
+	void Settle(float Dt);
+	void RunOver(float Dt);
+	/** Al posto NextPos la carrozzeria urta qualcuno o qualcosa (nemici vivi, altri veicoli, gli oggetti della base)? */
+	bool ActorBlocks(const FVector& NextPos, FVector& At, AActor*& Who) const;
+	void Wreck();
+	static bool bPassing;
+
+	EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
+	UPROPERTY() TObjectPtr<USceneComponent> Body;        // scocca: si inclina
+	UPROPERTY() TObjectPtr<USceneComponent> Turret;      // carro: segue lo sguardo
+	UPROPERTY() TObjectPtr<USceneComponent> SteerWheel;  // il volante (gira con lo sterzo)
+	struct FWheel { USceneComponent* Pivot = nullptr; USceneComponent* Spin = nullptr; float Radius = 35.f; bool bFront = false; };
+	TArray<FWheel> Wheels;
+	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Headlights;
+	TArray<UStaticMeshComponent*> Lamps;
+
+	// misure (cm) e carattere
+	float HalfLen = 200.f, HalfWid = 90.f, MaxSpeed = 2400.f, Accel = 900.f, StepUp = 60.f, WheelBase = 250.f;
+	FVector Seat = FVector::ZeroVector;     // l'occhio del guidatore, in coordinate del veicolo
+	FVector DoorLocal = FVector::ZeroVector;
+
+	// stato
+	FVector Pos = FVector::ZeroVector;      // il centro, a terra
+	float Yaw = 0.f, Pitch = 0.f, Roll = 0.f;
+	float Speed = 0.f, Steer = 0.f, VertVel = 0.f, Spin = 0.f;
+	float TurretYaw = 0.f;
+	float Reload = 0.f, HumTimer = 0.f, HitTimer = 0.f, RunTimer = 0.f;
+	float IdleTime = 0.f;
+	bool bGrounded = false;
+	float Health = 400.f, MaxHealth = 400.f;
+	bool bWrecked = false;
+	float SmokeTimer = 0.f;
+	TWeakObjectPtr<AEyeSurvivor> Driver;
+	float EyeHeight = 165.f;
+
+	bool bScriptDrive = false;
+	float ScriptThrottle = 0.f, ScriptSteer = 0.f;
+};

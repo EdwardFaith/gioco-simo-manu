@@ -1,0 +1,1305 @@
+#include "Terra/EyeTerraGen.h"
+#include "Terra/EyeTerraStamp.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/Optional.h"
+
+namespace EyeTerra
+{
+	// ------------------------------------------------------------------
+	// I blocchi: colore (lineare), luce propria, resistenza, suono.
+	// Palette post-atomica: tutto spento e polveroso, tranne le cose vive
+	// (funghi, meduse, occhi) che brillano.
+	// ------------------------------------------------------------------
+	static const FBlockInfo GBlocks[NumBlocks] = {
+		/* Air          */ { FLinearColor(0, 0, 0), 0.f, 0, ESurface::Soft },
+		/* Bedrock      */ { FLinearColor(0.03f, 0.03f, 0.03f), 0.f, 255, ESurface::Stone },
+		/* Dirt         */ { FLinearColor(0.115f, 0.075f, 0.045f), 0.f, 2, ESurface::Soft },
+		/* AshGrass     */ { FLinearColor(0.15f, 0.15f, 0.085f), 0.f, 2, ESurface::Soft },
+		/* RedGrass     */ { FLinearColor(0.42f, 0.035f, 0.02f), 0.f, 2, ESurface::Soft },
+		/* Rock         */ { FLinearColor(0.19f, 0.18f, 0.17f), 0.f, 8, ESurface::Stone },
+		/* DarkRock     */ { FLinearColor(0.07f, 0.065f, 0.06f), 0.f, 10, ESurface::Stone },
+		/* Ash          */ { FLinearColor(0.36f, 0.34f, 0.30f), 0.f, 1, ESurface::Soft },
+		/* Concrete     */ { FLinearColor(0.33f, 0.32f, 0.30f), 0.f, 5, ESurface::Stone },
+		/* ConcreteDark */ { FLinearColor(0.15f, 0.15f, 0.14f), 0.f, 6, ESurface::Stone },
+		/* Brick        */ { FLinearColor(0.26f, 0.09f, 0.055f), 0.f, 4, ESurface::Stone },
+		/* Asphalt      */ { FLinearColor(0.045f, 0.045f, 0.05f), 0.f, 4, ESurface::Stone },
+		/* RustMetal    */ { FLinearColor(0.22f, 0.085f, 0.035f), 0.f, 10, ESurface::Metal },
+		/* Bark         */ { FLinearColor(0.03f, 0.025f, 0.025f), 0.f, 3, ESurface::Wood },
+		/* LeafDark     */ { FLinearColor(0.035f, 0.06f, 0.025f), 0.f, 1, ESurface::Soft },
+		/* FungusCap    */ { FLinearColor(0.30f, 0.07f, 0.34f), 0.f, 1, ESurface::Flesh },
+		/* FungusGlow   */ { FLinearColor(0.55f, 1.0f, 0.35f), 1.f, 1, ESurface::Flesh },
+		/* EyeWhite     */ { FLinearColor(0.75f, 0.72f, 0.62f), 0.f, 1, ESurface::Flesh },
+		/* Iris         */ { FLinearColor(0.22f, 0.05f, 0.5f), 0.25f, 1, ESurface::Flesh },
+		/* Pupil        */ { FLinearColor(0.005f, 0.005f, 0.005f), 0.f, 1, ESurface::Flesh },
+		/* Gold         */ { FLinearColor(0.72f, 0.46f, 0.1f), 0.f, 12, ESurface::Metal },
+		/* ToxicGoo     */ { FLinearColor(0.25f, 0.75f, 0.06f), 0.8f, 1, ESurface::Flesh },
+		/* AshSnow      */ { FLinearColor(0.62f, 0.62f, 0.6f), 0.f, 1, ESurface::Soft },
+		/* Bone         */ { FLinearColor(0.68f, 0.62f, 0.5f), 0.f, 2, ESurface::Stone },
+		/* Flesh        */ { FLinearColor(0.35f, 0.05f, 0.05f), 0.f, 1, ESurface::Flesh },
+		/* Steel        */ { FLinearColor(0.16f, 0.17f, 0.19f), 0.f, 14, ESurface::Metal },
+		/* WindowLit    */ { FLinearColor(1.0f, 0.62f, 0.25f), 1.f, 1, ESurface::Glass },
+		/* Ember        */ { FLinearColor(1.0f, 0.25f, 0.03f), 1.f, 3, ESurface::Stone },
+		/* Coral        */ { FLinearColor(0.55f, 0.12f, 0.06f), 0.f, 2, ESurface::Stone },
+		/* JellyGlow    */ { FLinearColor(0.25f, 0.75f, 1.0f), 1.f, 1, ESurface::Flesh },
+		/* Moss         */ { FLinearColor(0.07f, 0.12f, 0.035f), 0.f, 2, ESurface::Soft },
+		/* Rubble       */ { FLinearColor(0.23f, 0.22f, 0.2f), 0.f, 3, ESurface::Stone },
+		/* GlassDark    */ { FLinearColor(0.03f, 0.045f, 0.05f), 0.f, 1, ESurface::Glass },
+		/* Scorched     */ { FLinearColor(0.035f, 0.03f, 0.028f), 0.f, 4, ESurface::Stone },
+		/* Tile         */ { FLinearColor(0.28f, 0.26f, 0.22f), 0.f, 4, ESurface::Stone },
+		/* PaleCap      */ { FLinearColor(0.6f, 0.55f, 0.45f), 0.f, 1, ESurface::Flesh },
+		/* IrisGold     */ { FLinearColor(0.8f, 0.5f, 0.05f), 0.35f, 1, ESurface::Flesh },
+		/* Plank        */ { FLinearColor(0.2f, 0.11f, 0.05f), 0.f, 3, ESurface::Wood },
+		/* Marble       */ { FLinearColor(0.78f, 0.77f, 0.74f), 0.f, 12, ESurface::Stone },
+		/* HaloGold     */ { FLinearColor(1.0f, 0.72f, 0.25f), 0.9f, 14, ESurface::Metal },
+		/* Crystal      */ { FLinearColor(0.55f, 0.85f, 1.0f), 1.f, 4, ESurface::Glass },
+		/* Ice          */ { FLinearColor(0.45f, 0.58f, 0.66f), 0.f, 2, ESurface::Glass },
+		/* FleshDark    */ { FLinearColor(0.16f, 0.02f, 0.025f), 0.f, 1, ESurface::Flesh },
+		/* Vein         */ { FLinearColor(0.9f, 0.08f, 0.05f), 0.7f, 1, ESurface::Flesh },
+		/* NeonRed      */ { FLinearColor(1.0f, 0.08f, 0.06f), 1.f, 1, ESurface::Glass },
+		/* NeonGreen    */ { FLinearColor(0.2f, 1.0f, 0.3f), 1.f, 1, ESurface::Glass },
+		/* GoodsRed     */ { FLinearColor(0.6f, 0.07f, 0.04f), 0.f, 1, ESurface::Soft },
+		/* GoodsYellow  */ { FLinearColor(0.75f, 0.55f, 0.08f), 0.f, 1, ESurface::Soft },
+		/* GoodsBlue    */ { FLinearColor(0.12f, 0.35f, 0.75f), 0.f, 1, ESurface::Glass },
+		/* Electronics  */ { FLinearColor(0.06f, 0.18f, 0.1f), 0.12f, 3, ESurface::Metal },
+		/* ConsoleLit   */ { FLinearColor(0.2f, 0.9f, 0.75f), 1.f, 3, ESurface::Glass },
+		/* Cloth        */ { FLinearColor(0.42f, 0.32f, 0.22f), 0.f, 1, ESurface::Soft },
+		/* Lamp         */ { FLinearColor(1.0f, 0.82f, 0.55f), 1.f, 1, ESurface::Glass },
+		/* Sand         */ { FLinearColor(0.66f, 0.62f, 0.52f), 0.f, 1, ESurface::Soft },
+		/* FusedGlass   */ { FLinearColor(0.18f, 0.42f, 0.36f), 0.12f, 3, ESurface::Glass },
+		/* ScrapWall    */ { FLinearColor(0.16f, 0.1f, 0.07f), 0.f, 8, ESurface::Metal },
+		/* Hull         */ { FLinearColor(0.32f, 0.33f, 0.34f), 0.f, 16, ESurface::Metal },
+		/* TileWhite    */ { FLinearColor(0.55f, 0.56f, 0.5f), 0.f, 4, ESurface::Stone },
+		/* Rail         */ { FLinearColor(0.12f, 0.08f, 0.06f), 0.f, 14, ESurface::Metal },
+		/* Crate        */ { FLinearColor(0.42f, 0.24f, 0.08f), 0.06f, 4, ESurface::Wood },
+		/* CrateMil     */ { FLinearColor(0.12f, 0.2f, 0.06f), 0.05f, 6, ESurface::Metal },
+		/* Reliquary    */ { FLinearColor(0.95f, 0.75f, 0.3f), 0.6f, 8, ESurface::Metal },
+		/* Hazard       */ { FLinearColor(0.78f, 0.56f, 0.04f), 0.f, 10, ESurface::Metal },
+		/* Pipe         */ { FLinearColor(0.36f, 0.37f, 0.38f), 0.f, 12, ESurface::Metal },
+		/* Cladding     */ { FLinearColor(0.11f, 0.19f, 0.25f), 0.f, 10, ESurface::Metal },
+		/* FactoryBrick */ { FLinearColor(0.21f, 0.065f, 0.04f), 0.f, 6, ESurface::Stone },
+		/* Oil          */ { FLinearColor(0.012f, 0.012f, 0.016f), 0.f, 1, ESurface::Soft },
+		/* Seaweed      */ { FLinearColor(0.05f, 0.17f, 0.08f), 0.f, 1, ESurface::Soft },
+		/* Pebbles      */ { FLinearColor(0.31f, 0.3f, 0.28f), 0.f, 3, ESurface::Stone },
+		/* Carpet       */ { FLinearColor(0.32f, 0.045f, 0.035f), 0.f, 1, ESurface::Soft },
+		/* Wallpaper    */ { FLinearColor(0.5f, 0.42f, 0.3f), 0.f, 3, ESurface::Wood },
+		/* Sofa         */ { FLinearColor(0.09f, 0.2f, 0.19f), 0.f, 1, ESurface::Soft },
+		/* LampShade    */ { FLinearColor(0.9f, 0.62f, 0.34f), 0.07f, 1, ESurface::Glass },
+		/* Hob          */ { FLinearColor(0.7f, 0.1f, 0.03f), 0.07f, 4, ESurface::Metal },
+	};
+	static_assert(UE_ARRAY_COUNT(GBlocks) == NumBlocks, "Ogni blocco ha la sua riga");
+
+	const FBlockInfo& Block(uint8 Type)
+	{
+		const uint8 T = Type & ~BloodFlag;
+		return GBlocks[T < NumBlocks ? T : 0];
+	}
+
+	FLinearColor BlockColor(uint8 TypeWithFlags)
+	{
+		const FBlockInfo& B = Block(TypeWithFlags);
+		if (TypeWithFlags & BloodFlag)
+		{
+			return FMath::Lerp(B.Color, FLinearColor(0.11f, 0.0f, 0.004f), 0.85f);
+		}
+		return B.Color;
+	}
+
+	uint8 BlockPattern(uint8 Type)
+	{
+		// 0 grana, 1 mattoni, 2 assi, 3 lamiera, 4 piastrelle, 5 roccia, 6 erba, 7 sabbia,
+		// 8 cemento, 9 vetro, 10 cassa, 11 strisce di pericolo, 12 carne, 13 ruggine,
+		// 14 neve e ghiaccio, 15 asfalto, 16 foglie, 17 circuiti, 18 tessuto, 19 carta da parati
+		switch (Type & 0x7F)
+		{
+		case Brick: case FactoryBrick: return 1;
+		case Plank: case Bark: return 2;
+		case Steel: case Hull: case Rail: case Pipe: case Cladding: case Gold: case HaloGold: return 3;
+		case Tile: case TileWhite: case Marble: return 4;
+		case Rock: case DarkRock: case Bedrock: case Pebbles: case Rubble: return 5;
+		case AshGrass: case RedGrass: case Moss: case Dirt: case Seaweed: return 6;
+		case Sand: case Ash: return 7;
+		case Concrete: case ConcreteDark: case Scorched: return 8;
+		case GlassDark: case FusedGlass: case Crystal: case WindowLit: return 9;
+		case Crate: case CrateMil: case Reliquary: return 10;
+		case Hazard: return 11;
+		case Flesh: case FleshDark: case Vein: case FungusCap: case PaleCap: return 12;
+		case RustMetal: case ScrapWall: return 13;
+		case AshSnow: case Ice: return 14;
+		case Asphalt: case Oil: return 15;
+		case LeafDark: return 16;
+		case Electronics: case ConsoleLit: return 17;
+		case Cloth: case Carpet: case Sofa: return 18;
+		case Wallpaper: return 19;
+		case Hob: return 3;
+		case LampShade: return 18;
+		default: return 0;
+		}
+	}
+
+	const TCHAR* BiomeName(EBiome B)
+	{
+		switch (B)
+		{
+		case EBiome::City: return TEXT("LA CITTA' MORTA");
+		case EBiome::EyeForest: return TEXT("IL BOSCO DEGLI OCCHI");
+		case EBiome::Fungal: return TEXT("LE LANDE FUNGINE");
+		case EBiome::Crater: return TEXT("IL CAMPO DEI CRATERI");
+		case EBiome::Ashlands: return TEXT("LA PIANURA DI CENERE");
+		case EBiome::Mountains: return TEXT("I MONTI SPEZZATI");
+		case EBiome::Shore: return TEXT("LA RIVA TOSSICA");
+		case EBiome::FleshSwamp: return TEXT("LA PALUDE DI CARNE");
+		case EBiome::GlassDesert: return TEXT("IL DESERTO DI VETRO");
+		case EBiome::Winter: return TEXT("L'INVERNO ATOMICO");
+		case EBiome::Sea: return TEXT("IL MARE DELLE CORAZZATE");
+		case EBiome::Industrial: return TEXT("LE FABBRICHE DELLA EDWARD INDUSTRIES");
+		default: return TEXT("");
+		}
+	}
+
+	// ------------------------------------------------------------------
+	// Rumore
+	// ------------------------------------------------------------------
+	static FORCEINLINE float P2(float X, float Y) { return FMath::PerlinNoise2D(FVector2D(X, Y)); }
+	static FORCEINLINE float P3(float X, float Y, float Z) { return FMath::PerlinNoise3D(FVector(X, Y, Z)); }
+	static FORCEINLINE float Smooth(float A, float B, float X)
+	{
+		const float T = FMath::Clamp((X - A) / (B - A), 0.f, 1.f);
+		return T * T * (3.f - 2.f * T);
+	}
+
+	float FGenerator::Fbm(float X, float Y, int32 Oct, float Off) const
+	{
+		const float S = (Seed % 997) * 0.131f + Off;
+		float Sum = 0.f, Amp = 1.f, Norm = 0.f, F = 1.f;
+		for (int32 i = 0; i < Oct; ++i)
+		{
+			Sum += P2(X * F + S + i * 17.3f, Y * F - S + i * 9.1f) * Amp;
+			Norm += Amp;
+			Amp *= 0.5f;
+			F *= 2.03f;
+		}
+		return Sum / Norm * 1.6f;
+	}
+
+	float FGenerator::Ridged(float X, float Y, int32 Oct, float Off) const
+	{
+		const float S = (Seed % 997) * 0.173f + Off;
+		float Sum = 0.f, Amp = 1.f, Norm = 0.f, F = 1.f, Prev = 1.f;
+		for (int32 i = 0; i < Oct; ++i)
+		{
+			float N = 1.f - FMath::Abs(P2(X * F + S + i * 31.7f, Y * F + S * 0.7f - i * 13.3f) * 1.4f);
+			N = FMath::Clamp(N, 0.f, 1.f);
+			N *= N;
+			Sum += N * Amp * Prev;
+			Prev = N;
+			Norm += Amp;
+			Amp *= 0.5f;
+			F *= 2.1f;
+		}
+		return Sum / Norm;
+	}
+
+	void FGenerator::RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain) const
+	{
+		const float C = Fbm(X / 2400.f, Y / 2400.f, 4, 11.3f);
+		const float Hills = Fbm(X / 320.f, Y / 320.f, 4, 57.1f);
+		const float Detail = Fbm(X / 55.f, Y / 55.f, 2, 5.5f);
+		const float MM = Fbm(X / 3000.f, Y / 3000.f, 3, 91.7f);
+		OutMountain = Smooth(-0.02f, 0.32f, MM);
+		const float R = Ridged(X / 850.f, Y / 850.f, 5, 23.9f);
+		// le montagne: creste affilate, e qua e la' un picco che buca le nuvole
+		const float Peak = Ridged(X / 260.f, Y / 260.f, 3, 61.3f);
+		OutH = 47.f + C * 22.f + Hills * 8.f + Detail * 1.3f + (R * R * 165.f + Peak * Peak * Peak * 45.f * R) * OutMountain;
+		// il mare: grandi bacini profondi
+		const float Ocean = Smooth(0.16f, 0.32f, Fbm(X / 4600.f, Y / 4600.f, 3, 444.4f)) * (1.f - OutMountain);
+		if (Ocean > 0.f)
+		{
+			const float Floor = WaterLevel - 17.f + Fbm(X / 140.f, Y / 140.f, 3, 8.8f) * 6.f;
+			OutH = FMath::Lerp(OutH, FMath::Min(OutH, Floor), Ocean);
+		}
+		// Attorno al punto di partenza niente mare ne' montagne a picco
+		const float D0 = FMath::Sqrt((float)X * X + (float)Y * Y);
+		const float Keep = 1.f - Smooth(900.f, 1900.f, D0);
+		OutH = FMath::Lerp(OutH, FMath::Clamp(OutH, (float)WaterLevel + 8.f, 75.f), Keep);
+	}
+
+	// Le citta' si chiedono di continuo (ogni colonna, ogni vertice lontano): cache condivisa fra i thread
+	static FRWLock GCityLock;
+	static TMap<uint64, TOptional<FCity>> GCityCache;
+
+	bool FGenerator::CityInCell(int32 CellX, int32 CellY, FCity& Out) const
+	{
+		const uint64 Key = ((uint64)(uint32)CellX << 40) ^ ((uint64)(uint32)CellY << 16) ^ (uint64)(Seed & 0xFFFF);
+		{
+			FReadScopeLock R(GCityLock);
+			if (const TOptional<FCity>* Hit = GCityCache.Find(Key))
+			{
+				if (Hit->IsSet()) { Out = Hit->GetValue(); return true; }
+				return false;
+			}
+		}
+		FCity C;
+		const bool bOk = CityInCellUncached(CellX, CellY, C);
+		{
+			FWriteScopeLock W(GCityLock);
+			GCityCache.Add(Key, bOk ? TOptional<FCity>(C) : TOptional<FCity>());
+		}
+		if (bOk) { Out = C; }
+		return bOk;
+	}
+
+	bool FGenerator::CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const
+	{
+		const uint32 H = Hash(CellX, CellY, Seed ^ 0xC17C17u);
+		const bool bHome = (CellX == 0 && CellY == 0);
+		if (!bHome && Hash01(H) > 0.42f)
+		{
+			return false;
+		}
+		Out.Seed = H;
+		if (bHome)
+		{
+			Out.Center = FIntPoint(0, 0);
+			Out.Radius = 330.f;
+		}
+		else
+		{
+			Out.Center = FIntPoint(CellX * CityCell + 300 + (int32)(Hash01(H * 7u + 1u) * 680.f),
+				CellY * CityCell + 300 + (int32)(Hash01(H * 13u + 5u) * 680.f));
+			Out.Radius = 200.f + Hash01(H * 3u + 9u) * 200.f;
+		}
+		float CH, CM;
+		RawHeight(Out.Center.X, Out.Center.Y, CH, CM);
+		if (!bHome && (CM > 0.35f || CH < WaterLevel + 3))
+		{
+			return false;
+		}
+		Out.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
+		// una citta' su tre e' un distretto della Edward Industries
+		Out.Kind = (!bHome && Hash01(H * 41u + 3u) < 0.34f) ? 1 : 0;
+		return true;
+	}
+
+	bool FGenerator::FindCity(int32 X, int32 Y, FCity& Out) const
+	{
+		const int32 CX = FloorDiv(X, CityCell), CY = FloorDiv(Y, CityCell);
+		float Best = 1e9f;
+		bool bFound = false;
+		for (int32 dy = -1; dy <= 1; ++dy)
+		{
+			for (int32 dx = -1; dx <= 1; ++dx)
+			{
+				FCity C;
+				if (!CityInCell(CX + dx, CY + dy, C))
+				{
+					continue;
+				}
+				const float D = FVector2f(X - C.Center.X, Y - C.Center.Y).Size() - C.Radius;
+				if (D < 90.f && D < Best)
+				{
+					Best = D;
+					Out = C;
+					bFound = true;
+				}
+			}
+		}
+		return bFound;
+	}
+
+	FColumnSample FGenerator::Sample(int32 X, int32 Y) const
+	{
+		FColumnSample S;
+		float H, MM;
+		RawHeight(X, Y, H, MM);
+		S.MountainMask = MM;
+		const float Temp = Fbm(X / 2600.f, Y / 2600.f, 3, 100.f);
+		const float Moist = Fbm(X / 2100.f, Y / 2100.f, 3, -50.f);
+		// i biomi strani: palude di carne (umido), deserto di vetro (secco)
+		const float Weird = Fbm(X / 3200.f, Y / 3200.f, 2, 313.f);
+		const float WeirdW = Smooth(0.28f, 0.4f, Weird) * (1.f - MM);
+		const float SwampW = WeirdW * Smooth(-0.14f, 0.0f, Moist);
+		const float DesertW = WeirdW * (1.f - Smooth(-0.14f, 0.0f, Moist));
+		H = FMath::Lerp(H, WaterLevel + 2.5f + Fbm(X / 40.f, Y / 40.f, 2, 7.7f) * 3.f, SwampW * 0.85f);
+		H += DesertW * (FMath::Sin(X / 23.f + Fbm(X / 90.f, Y / 90.f, 2, 3.3f) * 4.f) * 3.5f + 3.f);
+
+		FCity City;
+		if (FindCity(X, Y, City))
+		{
+			const float D = FVector2f(X - City.Center.X, Y - City.Center.Y).Size();
+			S.CityWeight = 1.f - Smooth(City.Radius, City.Radius + 85.f, D);
+			S.CityGround = City.Ground;
+			S.CityCenter = City.Center;
+			S.CityRadius = City.Radius;
+			S.CityKind = City.Kind;
+			H = FMath::Lerp(H, (float)City.Ground, S.CityWeight);
+		}
+		S.Height = FMath::Clamp(FMath::RoundToInt(H), 4, WorldHeight - 4);
+
+		if (S.CityWeight > 0.5f)
+		{
+			S.Biome = (S.CityKind == 1) ? EBiome::Industrial : EBiome::City;
+			S.Top = (S.CityKind == 1) ? Concrete : Rubble;
+			S.Sub = Dirt;
+		}
+		else if (S.Height <= WaterLevel - 6)
+		{
+			S.Biome = EBiome::Sea;
+			S.Top = (P2(X / 17.f, Y / 17.f) > 0.2f) ? Pebbles : Sand;
+			S.Sub = Sand;
+		}
+		else if (S.Height <= WaterLevel + 1)
+		{
+			S.Biome = EBiome::Shore;
+			S.Top = (S.Height <= WaterLevel - 2) ? DarkRock : Ash;
+			S.Sub = Dirt;
+		}
+		else if (S.MountainMask > 0.4f && S.Height > 76)
+		{
+			S.Biome = EBiome::Mountains;
+			S.Top = (S.Height > 150 + P2(X / 30.f, Y / 30.f) * 12.f) ? AshSnow : Rock;
+			S.Sub = Rock;
+		}
+		else if (Moist > 0.12f)
+		{
+			S.Biome = (Temp > 0.f) ? EBiome::Fungal : EBiome::EyeForest;
+			S.Top = (S.Biome == EBiome::Fungal) ? Moss : RedGrass;
+			S.Sub = Dirt;
+		}
+		else if (Temp > 0.1f)
+		{
+			S.Biome = EBiome::Crater;
+			S.Top = Ash;
+			S.Sub = Dirt;
+		}
+		else
+		{
+			S.Biome = EBiome::Ashlands;
+			S.Top = AshGrass;
+			S.Sub = Dirt;
+		}
+		if (S.CityWeight < 0.05f && S.Biome != EBiome::Mountains && S.Biome != EBiome::Sea)
+		{
+			if (SwampW > 0.5f && S.Height > WaterLevel - 3)
+			{
+				S.Biome = EBiome::FleshSwamp;
+				S.Top = FleshDark;
+				S.Sub = Flesh;
+			}
+			else if (DesertW > 0.5f && S.Biome != EBiome::Shore)
+			{
+				S.Biome = EBiome::GlassDesert;
+				S.Top = Sand;
+				S.Sub = Sand;
+			}
+			else if (Temp < -0.3f && S.Biome != EBiome::Shore && S.Biome != EBiome::Fungal)
+			{
+				S.Biome = EBiome::Winter;
+				S.Top = AshSnow;
+				S.Sub = Dirt;
+			}
+		}
+		// Chiazze: il suolo non e' mai uniforme
+		const float Patch = P2(X / 13.f + 3.3f, Y / 13.f - 7.1f);
+		if (S.Biome == EBiome::Ashlands && Patch > 0.35f) { S.Top = Ash; }
+		if (S.Biome == EBiome::EyeForest && Patch > 0.45f) { S.Top = Dirt; }
+		if (S.Biome == EBiome::Fungal && Patch > 0.4f) { S.Top = PaleCap; }
+		if (S.Biome == EBiome::Crater && Patch > 0.3f) { S.Top = Scorched; }
+		if (S.Biome == EBiome::Mountains && Patch > 0.45f && S.Height < 140) { S.Top = DarkRock; }
+		if (S.Biome == EBiome::FleshSwamp && Patch > 0.35f) { S.Top = (Patch > 0.6f) ? Vein : Flesh; }
+		if (S.Biome == EBiome::GlassDesert && Patch > 0.42f) { S.Top = FusedGlass; }
+		if (S.Biome == EBiome::Winter && Patch > 0.45f) { S.Top = Ice; }
+		if (S.CityWeight > 0.05f && S.CityWeight <= 0.5f) { S.Top = (Patch > 0.f) ? Rubble : AshGrass; }
+		if (S.Biome == EBiome::Industrial && Patch > 0.5f) { S.Top = Oil; }
+		return S;
+	}
+
+	FBuilding FGenerator::BuildingAt(const FCity& City, int32 LotX, int32 LotY) const
+	{
+		FBuilding B;
+		const int32 BaseX = City.Center.X + LotX * LotPitch, BaseY = City.Center.Y + LotY * LotPitch;
+		const float Cx = BaseX + LotPitch * 0.5f - City.Center.X, Cy = BaseY + LotPitch * 0.5f - City.Center.Y;
+		const float D = FMath::Sqrt(Cx * Cx + Cy * Cy);
+		if (D > City.Radius - 20.f)
+		{
+			return B;
+		}
+		const uint32 H = Hash(LotX, LotY, City.Seed ^ 0xB111Du);
+		if (Hash01(H) < 0.1f && !(City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3))
+		{
+			return B; // lotto vuoto: una piazza di macerie
+		}
+		B.bValid = true;
+		B.Seed = H;
+		const int32 Inner = LotPitch - StreetWidth;
+		const int32 W = 22 + (int32)(Hash01(H * 3u) * (Inner - 26));
+		const int32 L = 22 + (int32)(Hash01(H * 5u) * (Inner - 26));
+		const int32 OX = StreetWidth + 2 + (int32)(Hash01(H * 7u) * FMath::Max(0, Inner - 4 - W));
+		const int32 OY = StreetWidth + 2 + (int32)(Hash01(H * 11u) * FMath::Max(0, Inner - 4 - L));
+		B.Min = FIntPoint(BaseX + OX, BaseY + OY);
+		B.Max = FIntPoint(B.Min.X + W - 1, B.Min.Y + L - 1);
+		B.Ground = City.Ground;
+		const float Central = 1.f - FMath::Clamp(D / City.Radius, 0.f, 1.f);
+		const float Tall = 14.f + Central * Central * 120.f + Hash01(H * 17u) * (20.f + Central * 30.f);
+		B.Height = FMath::Clamp((int32)Tall / 7 * 7 + 1, 8, WorldHeight - City.Ground - 6);
+		B.Ruin = FMath::Clamp(Hash01(H * 19u) * 1.15f, 0.f, 1.f);
+		const float M = Hash01(H * 23u);
+		B.Wall = (M < 0.5f) ? Concrete : (M < 0.8f ? Brick : ConcreteDark);
+		// le fabbriche della Edward Industries: capannoni, ciminiere, serbatoi
+		if (City.Kind == 1)
+		{
+			const float K = Hash01(H * 31u);
+			B.Kind = (K < 0.55f) ? 2 : (K < 0.8f ? 3 : 4);
+			B.Min = FIntPoint(BaseX + StreetWidth + 2, BaseY + StreetWidth + 2);
+			B.Max = FIntPoint(BaseX + LotPitch - 3, BaseY + LotPitch - 3);
+			B.Height = (B.Kind == 3) ? 46 + (int32)(Hash01(H * 37u) * 30.f) : 15 + (int32)(Hash01(H * 37u) * 9.f);
+			B.Ruin = FMath::Min(B.Ruin, 0.55f);
+			B.Wall = (M < 0.6f) ? Cladding : FactoryBrick;
+			return B;
+		}
+		// il supermercato: un capannone basso che prende tutto il lotto
+		const bool bHomeMarket = (City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3);
+		if (bHomeMarket || (Hash01(H * 29u) < 0.1f && D < City.Radius * 0.85f))
+		{
+			B.Kind = 1;
+			B.Min = FIntPoint(BaseX + StreetWidth + 2, BaseY + StreetWidth + 2);
+			B.Max = FIntPoint(BaseX + LotPitch - 3, BaseY + LotPitch - 3);
+			B.Height = 10;
+			B.Ruin = FMath::Min(B.Ruin, 0.4f);
+			B.Wall = (M < 0.5f) ? Concrete : Brick;
+		}
+		return B;
+	}
+
+	FIntPoint FGenerator::ShipSite(int32 Index) const
+	{
+		const float Dist = (Index == 0) ? 2300.f : 6400.f + Index * 1500.f;
+		for (int32 Try = 0; Try < 16; ++Try)
+		{
+			const float A = Hash01(Hash(Index, Try, Seed ^ 0x5417u)) * 2.f * PI;
+			const int32 X = FMath::RoundToInt(FMath::Cos(A) * Dist), Y = FMath::RoundToInt(FMath::Sin(A) * Dist);
+			float H, M;
+			RawHeight(X, Y, H, M);
+			FCity C;
+			if (H > WaterLevel + 4 && M < 0.4f && !FindCity(X, Y, C))
+			{
+				return FIntPoint(X, Y);
+			}
+		}
+		return FIntPoint(FMath::RoundToInt(Dist), 0);
+	}
+
+	FVector FGenerator::SpawnPoint(float& OutYaw) const
+	{
+		FCity Home;
+		CityInCell(0, 0, Home);
+		// Si comincia SOTTOTERRA, nel tuo bunker segreto: nel dormitorio, accanto al letto, verso la sala
+		{
+			FPlace B;
+			if (HomeBunker(B))
+			{
+				OutYaw = 0.f;
+				return FVector((B.Center.X - 35) * VoxelSize + VoxelSize * 0.5, (B.Center.Y + 14) * VoxelSize + VoxelSize * 0.5, B.Floor * VoxelSize + 4.0);
+			}
+		}
+		// Su una strada, ai margini sud della citta', con i palazzi davanti
+		const int32 Lot = FMath::FloorToInt((Home.Radius * 0.78f) / LotPitch);
+		const int32 X = Home.Center.X + StreetWidth / 2 + LotPitch * 0;
+		const int32 Y = Home.Center.Y - Lot * LotPitch + StreetWidth / 2;
+		OutYaw = 90.f;
+		return FVector(X * VoxelSize + VoxelSize * 0.5, Y * VoxelSize + VoxelSize * 0.5, 0.0);
+	}
+
+	static void Eyeball(FStamp& St, const FVector& C, float R, const FVector& Look, uint8 IrisType)
+	{
+		St.Sphere(C, R, [&](const FVector& D, float L)
+		{
+			const float Dot = (L > 0.01f) ? FVector::DotProduct(D / L, Look) : 0.f;
+			if (Dot > 0.9f && L > R - 1.2f) { return (uint8)Pupil; }
+			if (Dot > 0.68f && L > R - 1.2f) { return IrisType; }
+			return (uint8)EyeWhite;
+		}, true);
+	}
+
+	static void EyeTree(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float H = Rn.R(18.f, 36.f);
+		const FVector Lean(Rn.R(-0.25f, 0.25f), Rn.R(-0.25f, 0.25f), 1.f);
+		FVector Top = Base + Lean.GetSafeNormal() * H;
+		// Tronco nero, un po' storto, piu' grosso alla base
+		St.Line(Base + FVector(0, 0, -2), Base + (Top - Base) * 0.5f, 1.9f, Bark, true);
+		St.Line(Base + (Top - Base) * 0.5f, Top, 1.2f, Bark, true);
+		// Radici
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float A = i * HALF_PI + Rn.R(-0.4f, 0.4f);
+			St.Line(Base + FVector(0, 0, 2), Base + FVector(FMath::Cos(A) * 5.f, FMath::Sin(A) * 5.f, -1.f), 0.9f, Bark, true);
+		}
+		const uint8 IrisT = (Rn.F() < 0.6f) ? Iris : IrisGold;
+		const int32 Branches = Rn.I(4, 7);
+		for (int32 b = 0; b < Branches; ++b)
+		{
+			const float T = Rn.R(0.45f, 0.95f);
+			const FVector From = FMath::Lerp(Base, Top, T);
+			const float A = Rn.R(0.f, 2.f * PI);
+			const float Len = Rn.R(6.f, 13.f);
+			const FVector Dir = FVector(FMath::Cos(A), FMath::Sin(A), Rn.R(0.1f, 0.9f)).GetSafeNormal();
+			const FVector To = From + Dir * Len;
+			St.Line(From, To, 0.7f, Bark, true);
+			// foglie scure e rade
+			St.Sphere(To, Rn.R(2.f, 3.6f), [&Rn](const FVector&, float) { return (uint8)(Rn.F() < 0.55f ? LeafDark : 0); });
+			if (Rn.F() < 0.6f)
+			{
+				Eyeball(St, To + Dir * 1.5f, Rn.R(1.6f, 2.6f), Dir, IrisT);
+			}
+		}
+		// Occhi sul tronco
+		const int32 Eyes = Rn.I(2, 5);
+		for (int32 e = 0; e < Eyes; ++e)
+		{
+			const float A = Rn.R(0.f, 2.f * PI);
+			const FVector Out(FMath::Cos(A), FMath::Sin(A), Rn.R(-0.2f, 0.3f));
+			const FVector P = FMath::Lerp(Base, Top, Rn.R(0.15f, 0.8f)) + Out * 1.8f;
+			Eyeball(St, P, Rn.R(1.3f, 2.4f), Out.GetSafeNormal(), IrisT);
+		}
+		St.Sphere(Top, Rn.R(3.f, 4.5f), [&Rn](const FVector&, float) { return (uint8)(Rn.F() < 0.5f ? LeafDark : 0); });
+	}
+
+	static void DeadTree(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float H = Rn.R(9.f, 20.f);
+		const FVector Top = Base + FVector(Rn.R(-2.f, 2.f), Rn.R(-2.f, 2.f), H);
+		St.Line(Base + FVector(0, 0, -1), Top, 0.9f, Bark, true);
+		const int32 Branches = Rn.I(3, 6);
+		for (int32 b = 0; b < Branches; ++b)
+		{
+			const FVector From = FMath::Lerp(Base, Top, Rn.R(0.4f, 1.f));
+			const float A = Rn.R(0.f, 2.f * PI);
+			St.Line(From, From + FVector(FMath::Cos(A), FMath::Sin(A), Rn.R(0.3f, 1.2f)) * Rn.R(3.f, 7.f), 0.5f, Bark, true);
+		}
+	}
+
+	static void Mushroom(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float H = Rn.R(10.f, 28.f);
+		const float Bend = Rn.R(-3.f, 3.f);
+		const FVector Mid = Base + FVector(Bend, -Bend * 0.5f, H * 0.5f);
+		const FVector Top = Base + FVector(Bend * 0.4f, Bend * 0.3f, H);
+		const float SR = Rn.R(1.4f, 2.4f);
+		St.Line(Base + FVector(0, 0, -1), Mid, SR, PaleCap, true);
+		St.Line(Mid, Top, SR * 0.85f, PaleCap, true);
+		const float CR = Rn.R(6.f, 12.f), CH = Rn.R(2.5f, 4.5f);
+		const float Glow = Rn.R(0.04f, 0.12f);
+		// Cappello: un ellissoide schiacciato, con macchie che brillano
+		St.Sphere(Top + FVector(0, 0, 1), CR, [&](const FVector& D, float)
+		{
+			const float E = (D.X * D.X + D.Y * D.Y) / (CR * CR) + (D.Z * D.Z) / (CH * CH);
+			if (E > 1.f || D.Z < -1.f) { return (uint8)0; }
+			if (E > 0.72f && D.Z > 0.f) { return (uint8)(Rn.F() < Glow ? FungusGlow : FungusCap); }
+			return (uint8)(D.Z < 0.f ? PaleCap : FungusCap);
+		}, true);
+		// Bulbi luminosi che pendono sotto il cappello
+		const int32 Bulbs = Rn.I(2, 6);
+		for (int32 i = 0; i < Bulbs; ++i)
+		{
+			const float A = Rn.R(0.f, 2.f * PI), R = Rn.R(CR * 0.4f, CR * 0.85f);
+			const FVector P = Top + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, -1.f);
+			const float Drop = Rn.R(2.f, 6.f);
+			St.Line(P, P - FVector(0, 0, Drop), 0.4f, PaleCap);
+			St.Sphere(P - FVector(0, 0, Drop + 1.f), Rn.R(0.8f, 1.5f), [](const FVector&, float) { return (uint8)FungusGlow; });
+		}
+	}
+
+	static void JellyTree(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float H = Rn.R(14.f, 26.f);
+		const FVector Top = Base + FVector(Rn.R(-2.f, 2.f), Rn.R(-2.f, 2.f), H);
+		St.Line(Base + FVector(0, 0, -1), Top, 0.6f, Bark, true);
+		const float BR = Rn.R(2.6f, 4.2f);
+		St.Sphere(Top, BR, [BR](const FVector& D, float L) { return (uint8)((L > BR - 1.2f || D.Z < 0.f) ? JellyGlow : 0); }, true);
+		const int32 Tendrils = Rn.I(5, 9);
+		for (int32 i = 0; i < Tendrils; ++i)
+		{
+			const float A = i * (2.f * PI / Tendrils);
+			const FVector P = Top + FVector(FMath::Cos(A) * BR * 0.8f, FMath::Sin(A) * BR * 0.8f, -1.f);
+			const float L = Rn.R(5.f, 12.f);
+			St.Line(P, P + FVector(FMath::Cos(A) * 1.5f, FMath::Sin(A) * 1.5f, -L), 0.4f, (Rn.F() < 0.5f) ? JellyGlow : Coral);
+		}
+	}
+
+	static void CoralSpire(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const int32 Arms = Rn.I(3, 6);
+		for (int32 i = 0; i < Arms; ++i)
+		{
+			FVector P = Base + FVector(0, 0, -1);
+			FVector Dir(Rn.R(-0.5f, 0.5f), Rn.R(-0.5f, 0.5f), 1.f);
+			const int32 Segs = Rn.I(3, 6);
+			for (int32 s = 0; s < Segs; ++s)
+			{
+				const FVector N = P + Dir.GetSafeNormal() * Rn.R(2.f, 4.f);
+				St.Line(P, N, 0.6f, Coral, true);
+				P = N;
+				Dir += FVector(Rn.R(-0.6f, 0.6f), Rn.R(-0.6f, 0.6f), 0.2f);
+			}
+			St.Put(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z) + 1, Bone);
+		}
+	}
+
+	static void GoldNest(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const int32 Spikes = Rn.I(5, 11);
+		for (int32 i = 0; i < Spikes; ++i)
+		{
+			const float A = Rn.R(0.f, 2.f * PI), R = Rn.R(0.f, 6.f);
+			const FVector P = Base + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, -1.f);
+			const float H = Rn.R(4.f, 13.f);
+			const FVector T = P + FVector(Rn.R(-2.f, 2.f), Rn.R(-2.f, 2.f), H);
+			St.Line(P, FMath::Lerp(P, T, 0.4f), 1.1f, Gold, true);
+			St.Line(FMath::Lerp(P, T, 0.4f), T, 0.5f, Gold, true);
+		}
+		// Ossa sparse attorno al nido
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float A = Rn.R(0.f, 2.f * PI), R = Rn.R(3.f, 9.f);
+			St.Put(FMath::FloorToInt(Base.X + FMath::Cos(A) * R), FMath::FloorToInt(Base.Y + FMath::Sin(A) * R), FMath::FloorToInt(Base.Z), Bone);
+		}
+	}
+
+	static void TankWreck(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const bool bAlongX = Rn.F() < 0.5f;
+		auto Box = [&](float X0, float X1, float Y0, float Y1, float Z0, float Z1, uint8 T)
+		{
+			for (int32 z = FMath::FloorToInt(Base.Z + Z0); z < FMath::FloorToInt(Base.Z + Z1); ++z)
+			for (float a = X0; a < X1; a += 1.f)
+			for (float b = Y0; b < Y1; b += 1.f)
+			{
+				const float X = bAlongX ? a : b, Y = bAlongX ? b : a;
+				St.Put(FMath::FloorToInt(Base.X + X), FMath::FloorToInt(Base.Y + Y), z, T, true);
+			}
+		};
+		Box(-8, 8, -4, 4, -1, 1, Steel);            // cingoli
+		Box(-7, 7, -3, 3, 1, 4, RustMetal);         // scafo
+		Box(-3, 3, -3, 3, 4, 7, RustMetal);         // torretta
+		const FVector Dir = bAlongX ? FVector(1, 0, 0.15f) : FVector(0, 1, 0.15f);
+		const FVector T0 = Base + FVector(0, 0, 5.5f);
+		St.Line(T0, T0 + Dir * Rn.R(10.f, 14.f), 0.6f, Steel, true);
+		// buchi di ruggine
+		St.Sphere(Base + FVector(Rn.R(-5.f, 5.f), Rn.R(-2.f, 2.f), 3.f), 1.8f, [](const FVector&, float) { return (uint8)Air; }, true);
+	}
+
+	static void BonePile(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// Uno scheletro steso: cranio, costole, ossa lunghe
+		const float A = Rn.R(0.f, 2.f * PI);
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f), S(-D.Y, D.X, 0.f);
+		St.Line(Base, Base + D * 4.f, 0.4f, Bone);
+		for (int32 i = 1; i < 3; ++i)
+		{
+			St.Line(Base + D * i, Base + D * i + S * 1.5f, 0.4f, Bone);
+			St.Line(Base + D * i, Base + D * i - S * 1.5f, 0.4f, Bone);
+		}
+		St.Put(FMath::FloorToInt(Base.X - D.X), FMath::FloorToInt(Base.Y - D.Y), FMath::FloorToInt(Base.Z), Bone);
+		St.Put(FMath::FloorToInt(Base.X - D.X), FMath::FloorToInt(Base.Y - D.Y), FMath::FloorToInt(Base.Z) + 1, Bone);
+	}
+
+	// --- La palude di carne ---
+	static void RibArch(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// costole enormi che escono dal fango: archi di osso
+		const float A = Rn.R(0.f, PI);
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f);
+		const int32 N = Rn.I(3, 6);
+		const float R = Rn.R(7.f, 13.f);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector C = Base + D * (i * 4.f - N * 2.f);
+			FVector Prev = C + FVector(-D.Y, D.X, 0.f) * R + FVector(0, 0, -2);
+			for (int32 s = 1; s <= 10; ++s)
+			{
+				const float T = s / 10.f * PI;
+				const FVector P = C + FVector(-D.Y, D.X, 0.f) * FMath::Cos(T) * R + FVector(0, 0, FMath::Sin(T) * R * 1.3f - 2.f);
+				St.Line(Prev, P, 0.8f, Bone, true);
+				Prev = P;
+			}
+		}
+	}
+
+	static void FleshPod(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float R = Rn.R(2.f, 4.5f);
+		St.Sphere(Base + FVector(0, 0, R * 0.6f), R, [&Rn, R](const FVector& D, float L)
+		{
+			if (L < R - 1.2f) { return (uint8)Flesh; }
+			return (uint8)(Rn.F() < 0.18f ? Vein : FleshDark);
+		}, true);
+	}
+
+	static void EyeStalk(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const float H = Rn.R(6.f, 14.f);
+		const FVector Top = Base + FVector(Rn.R(-3.f, 3.f), Rn.R(-3.f, 3.f), H);
+		St.Line(Base, Top, 0.7f, FleshDark, true);
+		Eyeball(St, Top + FVector(0, 0, 1.5f), Rn.R(1.6f, 2.8f), FVector(Rn.R(-1.f, 1.f), Rn.R(-1.f, 1.f), -0.3f).GetSafeNormal(), Iris);
+	}
+
+	// --- Il deserto di vetro ---
+	static void CrystalSpire(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const int32 N = Rn.I(2, 5);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector Dir = FVector(Rn.R(-0.5f, 0.5f), Rn.R(-0.5f, 0.5f), 1.f).GetSafeNormal();
+			const float L = Rn.R(5.f, 16.f);
+			St.Line(Base - FVector(0, 0, 1), Base + Dir * L * 0.6f, 1.2f, Crystal, true);
+			St.Line(Base + Dir * L * 0.6f, Base + Dir * L, 0.5f, Crystal, true);
+		}
+	}
+
+	static void GlassShard(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// lastre di sabbia fusa dalle bombe, piantate storte
+		const float A = Rn.R(0.f, 2.f * PI);
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f), Up = FVector(Rn.R(-0.4f, 0.4f), Rn.R(-0.4f, 0.4f), 1.f).GetSafeNormal();
+		const float W = Rn.R(2.f, 5.f), H = Rn.R(3.f, 9.f);
+		for (float u = -W; u <= W; u += 0.5f)
+		{
+			St.Line(Base + D * u - FVector(0, 0, 1), Base + D * u + Up * H * (1.f - FMath::Abs(u) / (W + 1.f)), 0.4f, FusedGlass, true);
+		}
+	}
+
+	static void ColossusBones(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// lo scheletro di un colosso caduto: un cranio grande come una casa e la spina
+		const float A = Rn.R(0.f, 2.f * PI);
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f);
+		St.Sphere(Base + FVector(0, 0, 5), 9.f, [](const FVector& V, float L) { return (uint8)((L > 7.5f || V.Z < -3.f) ? Bone : 0); }, true);
+		St.Sphere(Base + D * 6.f + FVector(0, 0, 6), 2.5f, [](const FVector&, float) { return (uint8)Air; }, true);
+		St.Sphere(Base + D * 6.f + FVector(-D.Y * 4.f, D.X * 4.f, 6), 2.5f, [](const FVector&, float) { return (uint8)Air; }, true);
+		FVector P = Base - D * 9.f;
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const FVector N = P - D * 4.f + FVector(0, 0, FMath::Sin(i * 0.5f) * 1.5f);
+			St.Line(P, N, 1.4f, Bone, true);
+			St.Line(N + FVector(0, 0, 1), N + FVector(-D.Y, D.X, 0.f) * 8.f + FVector(0, 0, 6), 0.6f, Bone, true);
+			St.Line(N + FVector(0, 0, 1), N - FVector(-D.Y, D.X, 0.f) * 8.f + FVector(0, 0, 6), 0.6f, Bone, true);
+			P = N;
+		}
+	}
+
+	// --- L'inverno atomico ---
+	static void Boulder(FStamp& St, const FVector& Base, FRng& Rn, uint8 T)
+	{
+		const float R = Rn.R(1.6f, 4.2f);
+		const FVector C = Base + FVector(0, 0, R * 0.3f);
+		// il masso: un po' schiacciato; se e' in alta quota, la neve sopra
+		St.Sphere(C, R, [T, R](const FVector& D, float L) -> uint8
+		{
+			if (D.Z < -R * 0.6f) { return 0; }
+			if (T == AshSnow) { return (D.Z > R * 0.35f) ? (uint8)AshSnow : (uint8)Rock; }
+			return (L > R - 0.9f && D.Z > 0.f) ? (uint8)Pebbles : T;
+		});
+	}
+
+	static void Kelp(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// alghe che salgono fino a pelo d'acqua, ondeggiando
+		const int32 Top = FMath::Min((int32)Base.Z + Rn.I(4, 16), WaterLevel - 1);
+		FVector P = Base;
+		for (int32 z = (int32)Base.Z; z < Top; ++z)
+		{
+			P.Z = z;
+			P.X += Rn.R(-0.5f, 0.5f);
+			P.Y += Rn.R(-0.5f, 0.5f);
+			St.Put(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), z, Seaweed);
+		}
+	}
+
+	static void SunkenHull(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		// una corazzata affondata, inclinata sul fondo: lo scafo, il ponte, un cannone
+		const float Yaw = Rn.R(0.f, 2.f * PI);
+		const FVector D(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f), Sd(-D.Y, D.X, 0.f);
+		const float Len = Rn.R(18.f, 30.f);
+		for (float u = -Len; u <= Len; u += 0.7f)
+		{
+			const float Taper = 1.f - FMath::Pow(FMath::Abs(u) / Len, 3.f);
+			const float Wd = 4.5f * Taper + 0.5f;
+			for (float v = -Wd; v <= Wd; v += 0.7f)
+			{
+				const FVector P = Base + D * u + Sd * v + FVector(0, 0, v * 0.35f);
+				const bool bEdge = FMath::Abs(v) > Wd - 0.8f;
+				for (int32 z = 0; z < 4; ++z)
+				{
+					if (z > 0 && !bEdge) { continue; }
+					St.Put(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z) + z, (z == 3) ? RustMetal : Hull);
+				}
+			}
+		}
+		St.Line(Base + FVector(0, 0, 3), Base + FVector(0, 0, 9), 2.2f, RustMetal);
+		St.Line(Base + D * Len * 0.5f + FVector(0, 0, 4), Base + D * (Len * 0.5f + 9.f) + FVector(0, 0, 6), 0.7f, Steel);
+	}
+
+	static void FrozenTree(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		DeadTree(St, Base, Rn);
+		St.Sphere(Base + FVector(0, 0, Rn.R(8.f, 14.f)), Rn.R(2.f, 3.f), [&Rn](const FVector& D, float) { return (uint8)(D.Z > 0.f && Rn.F() < 0.5f ? AshSnow : 0); });
+	}
+
+	static void IceSpike(FStamp& St, const FVector& Base, FRng& Rn)
+	{
+		const int32 N = Rn.I(1, 4);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector P = Base + FVector(Rn.R(-3.f, 3.f), Rn.R(-3.f, 3.f), -1.f);
+			const float H = Rn.R(4.f, 12.f);
+			St.Line(P, P + FVector(Rn.R(-1.f, 1.f), Rn.R(-1.f, 1.f), H * 0.5f), 1.3f, Ice, true);
+			St.Line(P + FVector(0, 0, H * 0.5f), P + FVector(0, 0, H), 0.5f, Ice, true);
+		}
+	}
+
+	// ------------------------------------------------------------------
+	// La colonna
+	// ------------------------------------------------------------------
+	void FGenerator::GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples) const
+	{
+		FMemory::Memzero(Out, ColumnVolume);
+		const int32 X0 = CX * ChunkSize, Y0 = CY * ChunkSize;
+		FStamp St{ Out, X0, Y0 };
+
+		FColumnSample Samples[ChunkSize * ChunkSize];
+		bool bAnyCity = false;
+		for (int32 ly = 0; ly < ChunkSize; ++ly)
+		{
+			for (int32 lx = 0; lx < ChunkSize; ++lx)
+			{
+				Samples[lx + ly * ChunkSize] = Sample(X0 + lx, Y0 + ly);
+				bAnyCity |= Samples[lx + ly * ChunkSize].CityWeight > 0.5f;
+			}
+		}
+
+		// --- I luoghi che toccano la colonna: spianano il terreno ---
+		TArray<FPlace> Places;
+		PlacesNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, ChunkSize, Places);
+		Places.RemoveAll([](const FPlace& P) { return P.Type == EPlace::Supermarket; });
+		auto InPlace = [&Places](float X, float Y, float Margin)
+		{
+			for (const FPlace& P : Places)
+			{
+				// attorno al bunker una radura larga: niente funghi giganti sopra la nave
+				const float Extra = (P.Type == EPlace::Bunker) ? 22.f : 0.f;
+				if (P.Type != EPlace::Metro && FVector2f(X - P.Center.X, Y - P.Center.Y).Size() < P.Radius + Margin + Extra) { return true; }
+			}
+			return false;
+		};
+		for (const FPlace& P : Places)
+		{
+			if (P.Type == EPlace::Metro) { continue; }
+			for (int32 ly = 0; ly < ChunkSize; ++ly)
+			for (int32 lx = 0; lx < ChunkSize; ++lx)
+			{
+				FColumnSample& S = Samples[lx + ly * ChunkSize];
+				const float D = FVector2f(X0 + lx - P.Center.X, Y0 + ly - P.Center.Y).Size();
+				const float W = 1.f - SmoothStep(P.Radius + 2.f, P.Radius + 14.f, D);
+				if (W <= 0.f) { continue; }
+				S.Height = FMath::RoundToInt(FMath::Lerp((float)S.Height, (float)P.Ground, W));
+				if (D < P.Radius + 1.f)
+				{
+					const uint32 HH = Hash(X0 + lx, Y0 + ly, P.Seed);
+					switch (P.Type)
+					{
+					case EPlace::CelestialBase:
+						S.Top = (FMath::Abs(D - 20.f) < 0.7f || FMath::Abs(D - 36.f) < 0.7f) ? HaloGold : Marble;
+						S.Sub = Marble;
+						break;
+					case EPlace::CivilOutpost:
+					case EPlace::Bunker:
+						S.Top = (Hash01(HH) < 0.3f) ? Moss : Dirt;
+						break;
+					case EPlace::Skyscraper:
+						// la radura: erba e muschio fino ai piedi del palazzo
+						S.Top = (Hash01(HH) < 0.25f) ? Moss : (Hash01(HH * 3u) < 0.12f ? RedGrass : AshGrass);
+						break;
+					case EPlace::Monolith:
+						S.Top = (Hash01(HH) < 0.5f) ? Ash : DarkRock;
+						S.Sub = DarkRock;
+						break;
+					default:
+						S.Top = (Hash01(HH) < 0.4f) ? Rubble : (Hash01(HH * 3u) < 0.5f ? Dirt : Ash);
+						break;
+					}
+				}
+			}
+		}
+
+		// --- Crateri (la guerra ha bucato tutto) e i siti delle navi ---
+		struct FCrater { FVector2f C; float R; };
+		TArray<FCrater, TInlineAllocator<16>> Craters;
+		{
+			constexpr int32 Cell = 112;
+			const int32 C0x = FloorDiv(X0 - 40, Cell), C1x = FloorDiv(X0 + ChunkSize + 40, Cell);
+			const int32 C0y = FloorDiv(Y0 - 40, Cell), C1y = FloorDiv(Y0 + ChunkSize + 40, Cell);
+			for (int32 cy = C0y; cy <= C1y; ++cy)
+			for (int32 cx = C0x; cx <= C1x; ++cx)
+			{
+				const uint32 H = Hash(cx, cy, Seed ^ 0xC4A7u);
+				const FVector2f C(cx * Cell + 16 + Hash01(H * 3u) * (Cell - 32), cy * Cell + 16 + Hash01(H * 5u) * (Cell - 32));
+				const FColumnSample CS = Sample(FMath::RoundToInt(C.X), FMath::RoundToInt(C.Y));
+				const float P = (CS.Biome == EBiome::Crater) ? 0.65f : (CS.Biome == EBiome::City ? 0.f : 0.12f);
+				if (Hash01(H) < P && CS.CityWeight < 0.05f && !InPlace(C.X, C.Y, 30.f))
+				{
+					Craters.Add({ C, 7.f + Hash01(H * 7u) * 17.f });
+				}
+			}
+			for (int32 i = 0; i < 2; ++i)
+			{
+				const FIntPoint S = ShipSite(i);
+				if (FMath::Abs(S.X - X0) < 120 && FMath::Abs(S.Y - Y0) < 120)
+				{
+					Craters.Add({ FVector2f(S.X, S.Y), 26.f });
+				}
+			}
+		}
+
+		// --- Terreno ---
+		for (int32 ly = 0; ly < ChunkSize; ++ly)
+		{
+			for (int32 lx = 0; lx < ChunkSize; ++lx)
+			{
+				FColumnSample& S = Samples[lx + ly * ChunkSize];
+				int32 H = S.Height;
+				uint8 Top = S.Top;
+				for (const FCrater& C : Craters)
+				{
+					const float D = FVector2f(X0 + lx - C.C.X, Y0 + ly - C.C.Y).Size() / C.R;
+					if (D < 1.f)
+					{
+						H -= FMath::RoundToInt((1.f - D * D) * C.R * 0.42f);
+						Top = (D < 0.35f && Hash01(Hash(X0 + lx, Y0 + ly, Seed)) < 0.25f) ? Ember : Scorched;
+					}
+					else if (D < 1.45f)
+					{
+						H += FMath::RoundToInt((1.f - FMath::Abs(D - 1.2f) / 0.25f) * C.R * 0.14f);
+						if (D < 1.25f) { Top = Ash; }
+					}
+				}
+				H = FMath::Clamp(H, 3, WorldHeight - 2);
+				S.Height = H;
+				S.Top = Top;
+				uint8* Col = Out + lx + ly * ChunkSize;
+				Col[0] = Bedrock;
+				for (int32 z = 1; z < H; ++z)
+				{
+					uint8 T = (z < H - 6) ? ((z < H - 20) ? DarkRock : Rock) : S.Sub;
+					if (z == H - 1) { T = Top; }
+					if (S.Biome == EBiome::Mountains && z < H - 1)
+					{
+						// strati di roccia inclinati, come le montagne vere
+						const int32 Band = (z + FMath::RoundToInt(P2(X0 / 60.f + lx / 60.f, Y0 / 60.f + ly / 60.f) * 9.f)) % 11;
+						T = (Band < 3) ? DarkRock : (Band == 7 ? Pebbles : Rock);
+						if (z > 150 && z >= H - 3) { T = AshSnow; }
+					}
+					Col[z * ChunkSize * ChunkSize] = T;
+				}
+				// Il fondo del mare tossico: melma che brilla qua e la'
+				if (H <= WaterLevel && Hash01(Hash(X0 + lx, Y0 + ly, Seed ^ 77u)) < 0.04f)
+				{
+					Col[(H - 1) * ChunkSize * ChunkSize] = ToxicGoo;
+				}
+			}
+		}
+
+		// --- Citta' in rovina ---
+		if (bAnyCity)
+		{
+			FCity City;
+			// la citta' della colonna (prendo il campione centrale con peso piu' alto)
+			const FColumnSample* Best = nullptr;
+			for (const FColumnSample& S : Samples) { if (!Best || S.CityWeight > Best->CityWeight) { Best = &S; } }
+			City.Center = Best->CityCenter;
+			City.Radius = Best->CityRadius;
+			City.Ground = Best->CityGround;
+			{
+				FCity Found;
+				if (FindCity(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, Found)) { City.Seed = Found.Seed; City.Center = Found.Center; City.Radius = Found.Radius; City.Ground = Found.Ground; City.Kind = Found.Kind; }
+				else { City.Seed = Hash(City.Center.X, City.Center.Y, Seed); }
+			}
+			const int32 G = City.Ground;
+
+			TMap<FIntPoint, FBuilding> Lots;
+			auto LotOf = [&](int32 LX, int32 LY) -> const FBuilding&
+			{
+				if (const FBuilding* B = Lots.Find(FIntPoint(LX, LY))) { return *B; }
+				return Lots.Add(FIntPoint(LX, LY), BuildingAt(City, LX, LY));
+			};
+
+			for (int32 ly = 0; ly < ChunkSize; ++ly)
+			{
+				for (int32 lx = 0; lx < ChunkSize; ++lx)
+				{
+					const FColumnSample& S = Samples[lx + ly * ChunkSize];
+					if (S.CityWeight <= 0.5f) { continue; }
+					const int32 X = X0 + lx, Y = Y0 + ly;
+					const int32 RX = X - City.Center.X, RY = Y - City.Center.Y;
+					const int32 LX = FloorDiv(RX, LotPitch), LY = FloorDiv(RY, LotPitch);
+					const int32 U = Mod(RX, LotPitch), V = Mod(RY, LotPitch);
+					const bool bStreet = U < StreetWidth || V < StreetWidth;
+					const bool bWalk = !bStreet && (U < StreetWidth + 2 || V < StreetWidth + 2 || U >= LotPitch - 1 || V >= LotPitch - 1);
+					uint8* Col = Out + lx + ly * ChunkSize;
+					const uint32 CH = Hash(X, Y, Seed ^ 0x51DEu);
+
+					// Pavimento della citta'
+					for (int32 z = S.Height; z < G; ++z) { Col[z * ChunkSize * ChunkSize] = Dirt; }
+					for (int32 z = G; z < WorldHeight && z < S.Height + 2; ++z) { Col[z * ChunkSize * ChunkSize] = 0; }
+					uint8 Floor = bStreet ? Asphalt : (bWalk ? Tile : Rubble);
+					if (City.Kind == 1)
+					{
+						Floor = bStreet ? Asphalt : Concrete;
+						if (bStreet && (U == 3 || U == 5) && V >= StreetWidth) { Floor = Rail; }   // i binari dei carrelli
+						if (!bStreet && P2(X / 7.f, Y / 7.f) > 0.45f) { Floor = Oil; }
+					}
+					if (bStreet && Hash01(CH) < 0.05f) { Floor = (Hash01(CH * 3u) < 0.5f) ? Rubble : AshGrass; }
+					if (bStreet && (U == StreetWidth / 2 || V == StreetWidth / 2) && Mod(U + V, 6) < 3) { Floor = Concrete; } // la riga di mezzeria
+					Col[(G - 1) * ChunkSize * ChunkSize] = Floor;
+
+					// Macerie in strada
+					const float M = P2(X / 9.f + 0.7f, Y / 9.f - 0.3f);
+					if (M > 0.42f)
+					{
+						const int32 MH = FMath::RoundToInt((M - 0.42f) * 16.f);
+						for (int32 z = G; z < G + MH; ++z) { Col[z * ChunkSize * ChunkSize] = (Hash01(CH + z) < 0.2f) ? ConcreteDark : Rubble; }
+					}
+
+					// Le carcasse delle auto lungo la strada
+					if (bStreet)
+					{
+						const uint32 LH = Hash(LX, LY, City.Seed ^ 0xCA2u);
+						for (int32 c = 0; c < 2; ++c)
+						{
+							const uint32 H = LH * (c + 3u) + 17u;
+							if (Hash01(H) < 0.35f) { continue; }
+							const bool bAlongX = (c == 0);
+							const int32 Pos = 18 + (int32)(Hash01(H * 3u) * 36.f);
+							const int32 Side = (Hash01(H * 5u) < 0.5f) ? 2 : StreetWidth - 6;
+							const int32 A = bAlongX ? U : V, B = bAlongX ? V : U;
+							if (A >= Pos && A < Pos + 8 && B >= Side && B < Side + 4)
+							{
+								const int32 Along = A - Pos;
+								const bool bCab = Along >= 2 && Along < 6;
+								const uint8 Body = (Hash01(H * 7u) < 0.3f) ? Scorched : RustMetal;
+								Col[G * ChunkSize * ChunkSize] = Steel;
+								Col[(G + 1) * ChunkSize * ChunkSize] = Body;
+								if (bCab) { Col[(G + 2) * ChunkSize * ChunkSize] = (Along == 2 || Along == 5) ? GlassDark : Body; }
+							}
+						}
+					}
+
+					if (bStreet) { continue; }
+
+					// --- Il palazzo del lotto ---
+					const FBuilding& B = LotOf(LX, LY);
+					if (!B.bValid || X < B.Min.X || X > B.Max.X || Y < B.Min.Y || Y > B.Max.Y) { continue; }
+					if (B.Kind == 1)
+					{
+						StampMarketColumn(Col, B, X, Y, Seed);
+						continue;
+					}
+					if (B.Kind >= 2)
+					{
+						StampFactoryColumn(Col, B, X, Y, Seed);
+						continue;
+					}
+					const int32 RX2 = X - B.Min.X, RY2 = Y - B.Min.Y;
+					const int32 W = B.Max.X - B.Min.X + 1, L = B.Max.Y - B.Min.Y + 1;
+
+					if (B.Ruin > 0.86f)
+					{
+						// Crollato: un mucchio di macerie e travi
+						const float Dx = (RX2 - W * 0.5f) / (W * 0.5f), Dy = (RY2 - L * 0.5f) / (L * 0.5f);
+						const float D = FMath::Clamp(1.f - FMath::Sqrt(Dx * Dx + Dy * Dy), 0.f, 1.f);
+						const int32 MH = FMath::RoundToInt(D * (6.f + B.Height * 0.22f) * (0.8f + 0.4f * P2(X / 4.f, Y / 4.f)));
+						for (int32 z = G; z < G + MH; ++z)
+						{
+							const float R = Hash01(CH + z * 31u);
+							Col[z * ChunkSize * ChunkSize] = (R < 0.12f) ? Steel : (R < 0.5f ? B.Wall : Rubble);
+						}
+						continue;
+					}
+
+					const bool bWall = RX2 == 0 || RY2 == 0 || RX2 == W - 1 || RY2 == L - 1;
+					const int32 Along = (RX2 == 0 || RX2 == W - 1) ? RY2 : RX2;
+					const float Jag = 0.5f + 0.5f * P2(X / 7.f + B.Seed % 97, Y / 7.f);
+					const int32 Top = FMath::Max(3, B.Height - FMath::RoundToInt(B.Ruin * Jag * B.Height * 0.75f));
+					const bool bPillar = (RX2 % 8 == 4) && (RY2 % 8 == 4);
+					const bool bCorner = (RX2 == 0 || RX2 == W - 1) && (RY2 == 0 || RY2 == L - 1);
+					for (int32 zr = 0; zr < Top; ++zr)
+					{
+						const int32 z = G + zr;
+						if (z >= WorldHeight - 1) { break; }
+						const int32 K = zr % 7;
+						uint8 T = 0;
+						if (bWall)
+						{
+							bool bOpen = (K >= 2 && K <= 4) && (Along % 5 == 2 || Along % 5 == 3);
+							if (zr >= 1 && zr <= 4 && Along % 10 >= 3 && Along % 10 <= 6) { bOpen = true; } // vetrine e porte al piano terra
+							if (bCorner) { bOpen = false; }
+							if (bOpen)
+							{
+								const float R = Hash01(Hash3(X, Y, z, B.Seed));
+								T = (R < 0.012f) ? WindowLit : (R < 0.08f ? GlassDark : 0);
+							}
+							else
+							{
+								T = (K == 0) ? ConcreteDark : B.Wall;
+							}
+						}
+						else if (K == 0 && zr > 0)
+						{
+							T = (P3(X / 6.f, Y / 6.f, z / 4.f) > 0.3f) ? 0 : Concrete;   // solai con buchi
+						}
+						else if (bPillar)
+						{
+							T = ConcreteDark;
+						}
+						// Una cassa sul pavimento, ogni tanto (a piano terra e sui solai)
+						if (!T && !bWall && !bPillar && RX2 >= 2 && RY2 >= 2 && RX2 <= W - 3 && RY2 <= L - 3 && (K == 1 || zr == 0))
+						{
+							const bool bFloor = zr == 0 || (P3(X / 6.f, Y / 6.f, (z - 1) / 4.f) <= 0.3f);
+							if (bFloor && Hash01(Hash3(X, Y, z, B.Seed ^ 0xC8A7Eu)) < 0.0035f) { T = (Hash01(Hash3(X, Y, z, B.Seed)) < 0.15f) ? CrateMil : Crate; }
+						}
+						// La guerra: buchi nei muri
+						if (T && B.Ruin > 0.25f && zr > 1)
+						{
+							if (P3(X / 5.5f + 13.f, Y / 5.5f, z / 5.5f) > 0.62f - 0.4f * B.Ruin) { T = 0; }
+						}
+						if (T) { Col[z * ChunkSize * ChunkSize] = T; }
+					}
+				}
+			}
+
+			// Colpi d'artiglieria nei palazzi (sfere vuote)
+			for (const TPair<FIntPoint, FBuilding>& It : Lots)
+			{
+				const FBuilding& B = It.Value;
+				if (!B.bValid || B.Ruin > 0.86f || B.Kind != 0) { continue; }
+				FRng Rn(B.Seed * 31u + 7u);
+				const int32 Bites = (int32)(B.Ruin * 4.f);
+				for (int32 i = 0; i < Bites; ++i)
+				{
+					const bool bSideX = Rn.F() < 0.5f;
+					const FVector C(bSideX ? (Rn.F() < 0.5f ? B.Min.X : B.Max.X) : Rn.R(B.Min.X, B.Max.X),
+						bSideX ? Rn.R(B.Min.Y, B.Max.Y) : (Rn.F() < 0.5f ? B.Min.Y : B.Max.Y),
+						B.Ground + Rn.R(4.f, B.Height * 0.9f));
+					const float R = Rn.R(3.f, 8.f);
+					St.Sphere(C, R, [](const FVector&, float) { return (uint8)Air; }, true);
+				}
+			}
+		}
+
+		// --- Avamposti, covi, basi celesti, metro ---
+		for (const FPlace& P : Places)
+		{
+			StampPlace(St, P);
+		}
+
+		// --- Alberi, funghi, nidi, carcasse ---
+		{
+			constexpr int32 Cell = 9;
+			constexpr int32 Margin = 20;
+			const int32 C0x = FloorDiv(X0 - Margin, Cell), C1x = FloorDiv(X0 + ChunkSize + Margin, Cell);
+			const int32 C0y = FloorDiv(Y0 - Margin, Cell), C1y = FloorDiv(Y0 + ChunkSize + Margin, Cell);
+			for (int32 cy = C0y; cy <= C1y; ++cy)
+			for (int32 cx = C0x; cx <= C1x; ++cx)
+			{
+				const uint32 H = Hash(cx, cy, Seed ^ 0xF10Au);
+				const float R = Hash01(H);
+				if (R > 0.6f) { continue; }
+				const int32 PX = cx * Cell + (int32)(Hash01(H * 3u) * Cell), PY = cy * Cell + (int32)(Hash01(H * 5u) * Cell);
+				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
+				const FColumnSample S = Sample(PX, PY);
+				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f)) { continue; }
+				const FVector Base(PX + 0.5f, PY + 0.5f, (float)S.Height);
+				// le radici scendono: se sotto c'e' un cratere l'albero non galleggia
+				if (S.Biome != EBiome::Crater && S.Biome != EBiome::Ashlands)
+				{
+					St.Line(Base - FVector(0, 0, 12), Base, 0.9f, (S.Biome == EBiome::Fungal) ? PaleCap : Bark);
+				}
+				FRng Rn(H * 2654435761u + 1u);
+				const float Pick = Hash01(H * 7u);
+				const bool bDry = S.Height > WaterLevel;
+				// una cassa abbandonata (rara): militare nelle terre della guerra, un reliquiario nel deserto di vetro
+				if (R > 0.594f && bDry)
+				{
+					uint8 CT = Crate;
+					if ((S.Biome == EBiome::Crater || S.Biome == EBiome::Ashlands || S.Biome == EBiome::Winter) && Pick < 0.45f) { CT = CrateMil; }
+					if (S.Biome == EBiome::GlassDesert && Pick < 0.25f) { CT = Reliquary; }
+					St.Put(PX, PY, S.Height, CT, true);
+					continue;
+				}
+				switch (S.Biome)
+				{
+				case EBiome::EyeForest:
+					if (R < 0.42f && bDry) { (Pick < 0.62f) ? EyeTree(St, Base, Rn) : DeadTree(St, Base, Rn); }
+					break;
+				case EBiome::Fungal:
+					if (R < 0.4f && bDry)
+					{
+						if (Pick < 0.55f) { Mushroom(St, Base, Rn); }
+						else if (Pick < 0.85f) { JellyTree(St, Base, Rn); }
+						else { CoralSpire(St, Base, Rn); }
+					}
+					break;
+				case EBiome::Crater:
+					if (R < 0.035f) { GoldNest(St, Base, Rn); }
+					else if (R < 0.05f) { TankWreck(St, Base, Rn); }
+					else if (R < 0.08f) { BonePile(St, Base + FVector(0, 0, 0), Rn); }
+					break;
+				case EBiome::Ashlands:
+					if (R < 0.05f) { DeadTree(St, Base, Rn); }
+					else if (R < 0.065f) { TankWreck(St, Base, Rn); }
+					else if (R < 0.1f) { BonePile(St, Base, Rn); }
+					else if (R < 0.12f) { GoldNest(St, Base, Rn); }
+					break;
+				case EBiome::Shore:
+					if (R < 0.12f) { CoralSpire(St, Base, Rn); }
+					break;
+				case EBiome::Mountains:
+					if (R < 0.05f && bDry && S.Height < 140) { DeadTree(St, Base, Rn); }
+					else if (R < 0.12f) { Boulder(St, Base, Rn, S.Height > 150 ? AshSnow : Rock); }
+					break;
+				case EBiome::Sea:
+					if (R < 0.012f) { SunkenHull(St, Base, Rn); }
+					else if (R < 0.2f) { Kelp(St, Base, Rn); }
+					else if (R < 0.26f) { Boulder(St, Base, Rn, DarkRock); }
+					break;
+				case EBiome::Industrial:
+					break;
+				case EBiome::FleshSwamp:
+					if (R < 0.05f) { RibArch(St, Base, Rn); }
+					else if (R < 0.16f) { FleshPod(St, Base, Rn); }
+					else if (R < 0.22f) { EyeStalk(St, Base, Rn); }
+					break;
+				case EBiome::GlassDesert:
+					if (R < 0.05f) { CrystalSpire(St, Base, Rn); }
+					else if (R < 0.11f) { GlassShard(St, Base, Rn); }
+					else if (R < 0.115f) { ColossusBones(St, Base, Rn); }
+					else if (R < 0.13f) { BonePile(St, Base, Rn); }
+					break;
+				case EBiome::Winter:
+					if (R < 0.07f && bDry) { FrozenTree(St, Base, Rn); }
+					else if (R < 0.12f) { IceSpike(St, Base, Rn); }
+					else if (R < 0.14f) { TankWreck(St, Base, Rn); }
+					else if (R < 0.17f) { BonePile(St, Base, Rn); }
+					break;
+				default:
+					if (R < 0.03f && bDry) { DeadTree(St, Base, Rn); }
+					break;
+				}
+			}
+		}
+		if (OutSamples)
+		{
+			FMemory::Memcpy(OutSamples, Samples, sizeof(Samples));
+		}
+	}
+}

@@ -1,0 +1,941 @@
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeSfx.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
+using namespace EyeTerra;
+
+AEyeVehicle::AEyeVehicle()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVector& Ground, float InYaw)
+{
+	if (!World) { return nullptr; }
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Ground, FRotator(0.f, InYaw, 0.f), SP);
+	if (!V) { return nullptr; }
+	V->Kind = InKind;
+	V->Pos = Ground;
+	V->Yaw = InYaw;
+	V->Build();
+	return V;
+}
+
+const TCHAR* AEyeVehicle::GetKindName() const
+{
+	switch (Kind)
+	{
+	case EEyeVehicleKind::Jeep: return TEXT("JEEP");
+	case EEyeVehicleKind::Sedan: return TEXT("AUTO");
+	default: return TEXT("CARRO ARMATO");
+	}
+}
+
+UStaticMeshComponent* AEyeVehicle::Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetGenerateOverlapEvents(false);
+	M->SetRelativeLocationAndRotation(Loc, Rot);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+	M->SetCustomPrimitiveDataFloat(4, Rough);
+	M->SetCustomPrimitiveDataFloat(5, Metal);
+	M->RegisterComponent();
+	return M;
+}
+
+void AEyeVehicle::AddWheel(const FVector& At, float Radius, float Width, bool bFront, const FLinearColor& Tire)
+{
+	FWheel W;
+	W.Radius = Radius;
+	W.bFront = bFront;
+	W.Pivot = NewObject<USceneComponent>(this);
+	W.Pivot->SetupAttachment(Body);
+	W.Pivot->SetRelativeLocation(At);
+	W.Pivot->RegisterComponent();
+	W.Spin = NewObject<USceneComponent>(this);
+	W.Spin->SetupAttachment(W.Pivot);
+	W.Spin->RegisterComponent();
+	// la gomma (l'asse del cilindro di traverso), il cerchione, i bulloni: si vede girare
+	Box(W.Spin, FVector::ZeroVector, FVector(Radius * 2.f, Radius * 2.f, Width), Tire, 0.92f, 0.f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));
+	const float Side = At.Y > 0.f ? 1.f : -1.f;
+	Box(W.Spin, FVector(0.f, Side * (Width * 0.5f + 0.5f), 0.f), FVector(Radius * 1.1f, Radius * 1.1f, 2.f), FLinearColor(0.32f, 0.31f, 0.28f), 0.4f, 0.8f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float A = i * HALF_PI;
+		Box(W.Spin, FVector(FMath::Cos(A) * Radius * 0.35f, Side * (Width * 0.5f + 1.5f), FMath::Sin(A) * Radius * 0.35f), FVector(4, 3, 4), FLinearColor(0.15f, 0.15f, 0.15f), 0.4f, 0.9f);
+	}
+	Wheels.Add(W);
+}
+
+void AEyeVehicle::Build()
+{
+	Body = NewObject<USceneComponent>(this);
+	Body->SetupAttachment(RootComponent);
+	Body->RegisterComponent();
+	const FLinearColor Iron(0.1f, 0.1f, 0.11f), Tire(0.035f, 0.033f, 0.03f), Dark(0.05f, 0.05f, 0.055f);
+	auto Light = [this](const FVector& At, float Yaw)
+	{
+		USpotLightComponent* L = NewObject<USpotLightComponent>(this);
+		L->SetupAttachment(Body);
+		L->SetRelativeLocationAndRotation(At, FRotator(-6.f, Yaw, 0.f));
+		L->SetIntensity(0.f);
+		L->SetAttenuationRadius(4500.f);
+		L->SetInnerConeAngle(14.f);
+		L->SetOuterConeAngle(32.f);
+		L->SetLightColor(FLinearColor(1.f, 0.9f, 0.72f));
+		L->SetCastShadows(false);
+		L->RegisterComponent();
+		Headlights.Add(L);
+	};
+	switch (Kind)
+	{
+	case EEyeVehicleKind::Jeep:
+	{
+		HalfLen = 200.f; HalfWid = 90.f; MaxSpeed = 2600.f; Accel = 1000.f; StepUp = 62.f; WheelBase = 250.f; MaxHealth = Health = 600.f;
+		Seat = FVector(-15.f, -40.f, 152.f);
+		DoorLocal = FVector(-15.f, -95.f, 90.f);
+		const FLinearColor Olive(0.14f, 0.16f, 0.08f), Olive2(0.11f, 0.13f, 0.06f);
+		Box(Body, FVector(0, 0, 52), FVector(390, 150, 22), Iron, 0.6f, 0.7f);                // il telaio
+		Box(Body, FVector(-40, 0, 78), FVector(300, 168, 36), Olive, 0.7f, 0.15f);            // la vasca
+		Box(Body, FVector(140, 0, 86), FVector(110, 150, 34), Olive2, 0.65f, 0.15f);          // il cofano
+		Box(Body, FVector(140, 0, 104), FVector(104, 140, 3), Olive, 0.6f, 0.2f);
+		Box(Body, FVector(197, 0, 80), FVector(8, 140, 50), Dark, 0.6f, 0.5f);                // la griglia
+		for (int32 g = -3; g <= 3; ++g) { Box(Body, FVector(202, g * 17.f, 80), FVector(2, 5, 40), Iron, 0.4f, 0.8f); }
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(Body, FVector(140, s * 82.f, 84), FVector(115, 26, 10), Olive2, 0.7f, 0.15f, 0.f, FRotator(0.f, 0.f, s * 8.f));   // i parafanghi
+			Box(Body, FVector(-125, s * 82.f, 98), FVector(90, 26, 8), Olive2, 0.7f, 0.15f);
+			UStaticMeshComponent* Lamp = Box(Body, FVector(199, s * 55.f, 98), FVector(18, 18, 6), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+			Lamps.Add(Lamp);
+			Light(FVector(205, s * 55.f, 98), 0.f);
+			Box(Body, FVector(-196, s * 62.f, 88), FVector(4, 14, 8), FLinearColor(0.8f, 0.05f, 0.03f), 0.3f, 0.f, 3.f);   // i fanali dietro
+			// il parabrezza: solo il telaio (il vetro e' rotto), i montanti
+			Box(Body, FVector(80, s * 78.f, 130), FVector(5, 5, 56), Iron, 0.5f, 0.8f, 0.f, FRotator(-12.f, 0.f, 0.f));
+			// il roll-bar
+			Box(Body, FVector(-75, s * 78.f, 128), FVector(6, 6, 64), Iron, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			// i sedili
+			Box(Body, FVector(-15, s * 40.f, 92), FVector(52, 50, 14), FLinearColor(0.12f, 0.08f, 0.05f), 0.85f);
+			Box(Body, FVector(-42, s * 40.f, 120), FVector(10, 48, 52), FLinearColor(0.12f, 0.08f, 0.05f), 0.85f, 0.f, 0.f, FRotator(-10.f, 0.f, 0.f));
+		}
+		Box(Body, FVector(86, 0, 157), FVector(5, 165, 5), Iron, 0.5f, 0.8f);
+		Box(Body, FVector(-75, 0, 160), FVector(6, 162, 6), Iron, 0.5f, 0.8f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));
+		Box(Body, FVector(62, 0, 110), FVector(24, 160, 22), Olive2 * 0.8f, 0.7f, 0.2f);      // il cruscotto
+		Box(Body, FVector(54, -40, 116), FVector(3, 26, 12), FLinearColor(0.02f, 0.02f, 0.02f), 0.3f);   // il quadrante
+		Box(Body, FVector(53, -40, 116), FVector(1, 4, 4), FLinearColor(1.f, 0.6f, 0.15f), 0.3f, 0.f, 6.f);
+		// il volante: piantone e corona, inclinati verso di te
+		SteerWheel = NewObject<USceneComponent>(this);
+		SteerWheel->SetupAttachment(Body);
+		SteerWheel->SetRelativeLocationAndRotation(FVector(40, -40, 116), FRotator(-55.f, 0.f, 0.f));
+		SteerWheel->RegisterComponent();
+		Box(Body, FVector(52, -40, 110), FVector(4, 4, 26), Iron, 0.5f, 0.8f, 0.f, FRotator(-55.f, 0.f, 0.f), TEXT("Cylinder"));
+		// la corona (un anello: bordo scuro, centro vuoto color sabbia) e le razze
+		Box(SteerWheel, FVector::ZeroVector, FVector(34, 34, 3), Dark, 0.5f, 0.2f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(SteerWheel, FVector(0, 0, 0.6f), FVector(27, 27, 3), FLinearColor(0.14f, 0.16f, 0.08f), 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(SteerWheel, FVector(0, 0, 2), FVector(30, 3, 2), Dark, 0.5f);
+		Box(SteerWheel, FVector(0, 0, 2), FVector(8, 8, 3), Iron, 0.4f, 0.7f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		// la ruota di scorta e la tanica dietro
+		Box(Body, FVector(-205, 0, 92), FVector(70, 70, 22), Tire, 0.92f, 0.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder"));
+		Box(Body, FVector(-196, 55, 85), FVector(12, 26, 36), FLinearColor(0.25f, 0.3f, 0.12f), 0.6f, 0.3f);
+		AddWheel(FVector(125, -84, 38), 38.f, 26.f, true, Tire);
+		AddWheel(FVector(125, 84, 38), 38.f, 26.f, true, Tire);
+		AddWheel(FVector(-125, -84, 38), 38.f, 26.f, false, Tire);
+		AddWheel(FVector(-125, 84, 38), 38.f, 26.f, false, Tire);
+		break;
+	}
+	case EEyeVehicleKind::Sedan:
+	{
+		HalfLen = 220.f; HalfWid = 92.f; MaxSpeed = 2300.f; Accel = 850.f; StepUp = 52.f; WheelBase = 270.f; MaxHealth = Health = 450.f;
+		Seat = FVector(-25.f, -40.f, 140.f);
+		DoorLocal = FVector(-20.f, -100.f, 90.f);
+		FRandomStream Rs((int32)(GetActorLocation().X + GetActorLocation().Y));
+		static const FLinearColor Paints[] = { FLinearColor(0.32f, 0.06f, 0.04f), FLinearColor(0.12f, 0.2f, 0.28f), FLinearColor(0.42f, 0.38f, 0.3f), FLinearColor(0.08f, 0.14f, 0.1f) };
+		const FLinearColor Paint = Paints[Rs.RandRange(0, 3)];
+		const FLinearColor Rust(0.25f, 0.1f, 0.04f);
+		Box(Body, FVector(0, 0, 62), FVector(440, 178, 52), Paint, 0.55f, 0.35f);              // la fiancata
+		Box(Body, FVector(0, 0, 36), FVector(430, 170, 8), Rust, 0.9f, 0.3f);
+		Box(Body, FVector(150, 0, 92), FVector(140, 174, 10), Paint * 1.08f, 0.5f, 0.35f, 0.f, FRotator(-3.f, 0.f, 0.f));   // il cofano
+		Box(Body, FVector(-178, 0, 92), FVector(84, 174, 10), Paint * 1.08f, 0.5f, 0.35f);      // il baule
+		Box(Body, FVector(-25, 0, 156), FVector(200, 158, 8), Paint * 0.95f, 0.5f, 0.35f);      // il tetto
+		Box(Body, FVector(-10, 30, 160.5f), FVector(80, 60, 1), Rust, 0.9f, 0.3f);             // ruggine sul tetto
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(Body, FVector(92, s * 76.f, 125), FVector(6, 6, 72), Paint * 0.9f, 0.5f, 0.35f, 0.f, FRotator(-38.f, 0.f, 0.f));   // montante A
+			Box(Body, FVector(-35, s * 80.f, 124), FVector(10, 6, 64), Paint * 0.9f, 0.5f, 0.35f);                                 // montante B
+			Box(Body, FVector(-118, s * 76.f, 124), FVector(6, 6, 70), Paint * 0.9f, 0.5f, 0.35f, 0.f, FRotator(35.f, 0.f, 0.f));  // montante C
+			UStaticMeshComponent* Lamp = Box(Body, FVector(221, s * 60.f, 78), FVector(4, 34, 14), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f);
+			Lamps.Add(Lamp);
+			Light(FVector(226, s * 60.f, 78), 0.f);
+			Box(Body, FVector(-221, s * 62.f, 80), FVector(4, 30, 12), FLinearColor(0.8f, 0.05f, 0.03f), 0.3f, 0.f, 3.f);
+			Box(Body, FVector(-20, s * 40.f, 82), FVector(56, 52, 16), FLinearColor(0.2f, 0.16f, 0.12f), 0.85f);            // sedili
+			Box(Body, FVector(-50, s * 40.f, 110), FVector(12, 50, 56), FLinearColor(0.2f, 0.16f, 0.12f), 0.85f, 0.f, 0.f, FRotator(-12.f, 0.f, 0.f));
+			Box(Body, FVector(80, s * 92.f, 100), FVector(14, 4, 8), Dark, 0.4f, 0.6f);       // gli specchietti
+		}
+		Box(Body, FVector(-110, 0, 92), FVector(50, 150, 20), FLinearColor(0.2f, 0.16f, 0.12f), 0.85f);     // il divano dietro
+		Box(Body, FVector(222, 0, 60), FVector(6, 176, 14), FLinearColor(0.5f, 0.5f, 0.48f), 0.3f, 0.9f);  // i paraurti
+		Box(Body, FVector(-222, 0, 60), FVector(6, 176, 14), FLinearColor(0.5f, 0.5f, 0.48f), 0.3f, 0.9f);
+		Box(Body, FVector(70, 0, 102), FVector(30, 170, 18), FLinearColor(0.08f, 0.07f, 0.06f), 0.6f);     // il cruscotto
+		Box(Body, FVector(57, -40, 108), FVector(2, 30, 10), FLinearColor(0.02f, 0.02f, 0.02f), 0.3f);
+		Box(Body, FVector(56, -46, 108), FVector(1, 3, 3), FLinearColor(0.3f, 0.9f, 0.6f), 0.3f, 0.f, 6.f);
+		SteerWheel = NewObject<USceneComponent>(this);
+		SteerWheel->SetupAttachment(Body);
+		SteerWheel->SetRelativeLocationAndRotation(FVector(30, -40, 112), FRotator(-62.f, 0.f, 0.f));
+		SteerWheel->RegisterComponent();
+		Box(SteerWheel, FVector::ZeroVector, FVector(38, 38, 3), Dark, 0.4f, 0.2f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(SteerWheel, FVector(0, 0, 1), FVector(28, 28, 3), Paint * 0.6f, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(SteerWheel, FVector(0, 0, 2), FVector(34, 4, 2), Dark, 0.5f);
+		AddWheel(FVector(140, -86, 34), 34.f, 24.f, true, Tire);
+		AddWheel(FVector(140, 86, 34), 34.f, 24.f, true, Tire);
+		AddWheel(FVector(-140, -86, 34), 34.f, 24.f, false, Tire);
+		AddWheel(FVector(-140, 86, 34), 34.f, 24.f, false, Tire);
+		break;
+	}
+	case EEyeVehicleKind::Tank:
+	{
+		HalfLen = 340.f; HalfWid = 165.f; MaxSpeed = 950.f; Accel = 500.f; StepUp = 110.f; WheelBase = 400.f; MaxHealth = Health = 4000.f;
+		Seat = FVector(-40.f, 0.f, 150.f);   // (sulla torretta: il capocarro fuori dal portello)
+		DoorLocal = FVector(0.f, -175.f, 120.f);
+		const FLinearColor Green(0.12f, 0.14f, 0.08f), Green2(0.095f, 0.11f, 0.06f), Mud(0.12f, 0.09f, 0.06f);
+		Box(Body, FVector(-20, 0, 92), FVector(600, 250, 80), Green, 0.75f, 0.3f);                       // lo scafo
+		Box(Body, FVector(300, 0, 96), FVector(90, 250, 52), Green2, 0.75f, 0.3f, 0.f, FRotator(-28.f, 0.f, 0.f));   // la piastra davanti, inclinata
+		Box(Body, FVector(-270, 0, 115), FVector(110, 230, 14), Green2, 0.7f, 0.3f);                   // la grata del motore
+		for (int32 g = -4; g <= 4; ++g) { Box(Body, FVector(-270, g * 24.f, 123), FVector(100, 4, 3), Iron, 0.5f, 0.7f); }
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			// i cingoli: la cinghia, i parafanghi, le ruote portanti
+			Box(Body, FVector(0, s * 150.f, 46), FVector(680, 64, 76), Tire, 0.95f, 0.2f);
+			for (int32 t = -16; t <= 16; ++t) { Box(Body, FVector(t * 21.f, s * 150.f, 85), FVector(9, 66, 3), FLinearColor(0.07f, 0.065f, 0.06f), 0.9f, 0.4f); }
+			Box(Body, FVector(0, s * 150.f, 92), FVector(690, 72, 6), Green2, 0.75f, 0.3f);
+			Box(Body, FVector(-60, s * 148.f, 104), FVector(120, 40, 22), Mud * 1.4f, 0.9f);         // casse e attrezzi sul parafango
+			UStaticMeshComponent* Lamp = Box(Body, FVector(330, s * 105.f, 118), FVector(14, 14, 8), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+			Lamps.Add(Lamp);
+			Light(FVector(338, s * 105.f, 118), 0.f);
+		}
+		for (int32 i = 0; i < 6; ++i)
+		{
+			AddWheel(FVector(-250.f + i * 100.f, -186.f, 38.f), 32.f, 10.f, false, FLinearColor(0.09f, 0.1f, 0.07f));
+			AddWheel(FVector(-250.f + i * 100.f, 186.f, 38.f), 32.f, 10.f, false, FLinearColor(0.09f, 0.1f, 0.07f));
+		}
+		// la torretta: gira da sola, segue dove guardi
+		Turret = NewObject<USceneComponent>(this);
+		Turret->SetupAttachment(Body);
+		Turret->SetRelativeLocation(FVector(10, 0, 132));
+		Turret->RegisterComponent();
+		Box(Turret, FVector(-10, 0, 0), FVector(200, 200, 26), Green, 0.75f, 0.3f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(Turret, FVector(-10, 0, 38), FVector(240, 200, 58), Green, 0.75f, 0.3f);
+		Box(Turret, FVector(118, 0, 36), FVector(40, 200, 50), Green2, 0.75f, 0.3f, 0.f, FRotator(-30.f, 0.f, 0.f));
+		Box(Turret, FVector(-150, 0, 44), FVector(60, 190, 46), Green2, 0.75f, 0.3f);           // il cesto dietro
+		Box(Turret, FVector(-40, 0, 72), FVector(56, 56, 12), Iron, 0.5f, 0.6f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // la cupola
+		Box(Turret, FVector(-40, 34, 84), FVector(46, 46, 5), Green2, 0.6f, 0.4f, 0.f, FRotator(0.f, 0.f, -70.f), TEXT("Cylinder"));   // il portello aperto
+		Box(Turret, FVector(40, 62, 78), FVector(4, 4, 90), Iron, 0.5f, 0.8f, 0.f, FRotator(0.f, 0.f, 0.f), TEXT("Cylinder"));   // l'antenna
+		// il mantelletto e la canna (si alza con lo sguardo)
+		USceneComponent* Gun = NewObject<USceneComponent>(this);
+		Gun->SetupAttachment(Turret);
+		Gun->SetRelativeLocation(FVector(128, 0, 38));
+		Gun->RegisterComponent();
+		Gun->ComponentTags.Add(TEXT("Gun"));
+		Box(Gun, FVector(10, 0, 0), FVector(40, 70, 46), Green2, 0.7f, 0.35f);
+		Box(Gun, FVector(220, 0, 0), FVector(18, 18, 400), Iron, 0.45f, 0.8f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+		Box(Gun, FVector(150, 0, 0), FVector(26, 26, 60), Iron, 0.5f, 0.75f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));   // l'evacuatore
+		Box(Gun, FVector(415, 0, 0), FVector(26, 26, 22), Iron * 0.8f, 0.5f, 0.8f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));   // il freno di bocca
+		break;
+	}
+	}
+	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
+	SetActorTickInterval(0.2f);
+}
+
+FVector AEyeVehicle::GetDoor() const
+{
+	return GetActorTransform().TransformPosition(DoorLocal);
+}
+
+bool AEyeVehicle::IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDist) const
+{
+	if (FVector::DistSquared(Eye, GetActorLocation()) > FMath::Square(MaxDist + HalfLen)) { return false; }
+	const FTransform T = GetActorTransform();
+	const FVector A = T.InverseTransformPosition(Eye);
+	const FVector B = T.InverseTransformPosition(Eye + Dir * MaxDist);
+	const FBox Hull(FVector(-HalfLen - 15.f, -HalfWid - 15.f, 0.f), FVector(HalfLen + 15.f, HalfWid + 15.f, Kind == EEyeVehicleKind::Tank ? 280.f : 190.f));
+	return FMath::LineBoxIntersection(Hull, A, B, B - A);
+}
+
+float AEyeVehicle::GroundAt(const FVector& XY, float FromZ, bool& bHit) const
+{
+	bHit = false;
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return Pos.Z; }
+	FIntVector V;
+	FVector HP, HN;
+	float HD = 0.f;
+	if (W->Raycast(FVector(XY.X, XY.Y, FromZ), FVector(0, 0, -1), 900.f, V, HP, HN, HD))
+	{
+		bHit = true;
+		return HP.Z;
+	}
+	return FromZ - 900.f;
+}
+
+void AEyeVehicle::Enter(AEyeSurvivor* P)
+{
+	if (!P || Driver.IsValid() || bWrecked) { return; }
+	Driver = P;
+	EyeHeight = FMath::Max(80.f, P->GetEye().Z - P->GetActorLocation().Z);
+	P->SetDriving(this);
+	P->SetView(Yaw, -4.f);
+	SetActorTickInterval(0.f);
+	IdleTime = 0.f;
+	HitTimer = 0.4f;   // la F che ti ha fatto salire non ti fa scendere
+	P->ShowMessage(Kind == EEyeVehicleKind::Tank
+		? FString(TEXT("CARRO ARMATO: W/S AVANTI E INDIETRO, A/D GIRA, CLIC CANNONE, F SCENDI"))
+		: FString::Printf(TEXT("%s: W/S GAS E FRENO, A/D STERZA, SPAZIO FRENO A MANO, SHIFT SPINGE, F SCENDI"), GetKindName()), 5.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(TEXT("impact_metal"), GetActorLocation(), 0.5f, 0.6f, 2000.f);
+		S->Play2D(TEXT("factory_hum"), 0.4f, Kind == EEyeVehicleKind::Tank ? 0.4f : 0.6f);
+	}
+}
+
+void AEyeVehicle::Exit()
+{
+	AEyeSurvivor* P = Driver.Get();
+	Driver = nullptr;
+	bScriptDrive = false;
+	if (!P) { return; }
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Right = GetActorRightVector();
+	// scendi dalla portiera; se c'e' un muro, dall'altra parte; se no sul tetto
+	FVector Out = Pos + FVector(0, 0, 300.f);
+	for (const float Side : { -1.f, 1.f })
+	{
+		const FVector Try = Pos + Right * Side * (HalfWid + 75.f);
+		bool bHit = false;
+		const float G = GroundAt(Try, Pos.Z + 150.f, bHit);
+		if (bHit && G < Pos.Z + 120.f && W && !W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(Try.X, Try.Y, G + 100.f))))
+		{
+			Out = FVector(Try.X, Try.Y, G + 4.f);
+			break;
+		}
+	}
+	P->SetDriving(nullptr);
+	P->Teleport(Out);
+	P->SetView(Yaw - 90.f, 0.f);
+	SetActorTickInterval(0.1f);
+}
+
+void AEyeVehicle::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	AEyeSurvivor* P = Driver.Get();
+	if (P && (P->IsDead() || P->GetDriving() != this)) { Exit(); P = nullptr; }
+	HitTimer = FMath::Max(0.f, HitTimer - Dt);
+	Reload = FMath::Max(0.f, Reload - Dt);
+	// ferito fuma, rottame brucia
+	if (bWrecked || Health < MaxHealth * 0.35f)
+	{
+		SmokeTimer -= Dt;
+		if (SmokeTimer <= 0.f)
+		{
+			SmokeTimer = bWrecked ? 0.35f : 0.6f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+			{
+				const FVector Hood = Pos + GetActorForwardVector() * HalfLen * 0.5f + FVector(0, 0, Kind == EEyeVehicleKind::Tank ? 230.f : 140.f);
+				FX->Smoke(Hood, bWrecked ? 3 : 1, bWrecked ? 130.f : 70.f, bWrecked ? FLinearColor(0.03f, 0.03f, 0.03f) : FLinearColor(0.12f, 0.12f, 0.12f), bWrecked ? 6.f : 3.f, 160.f);
+			}
+		}
+	}
+	if (bWrecked)
+	{
+		Settle(Dt);
+		return;
+	}
+	Drive(Dt);
+	Settle(Dt);
+	RunOver(Dt);
+	// da fermo e senza nessuno: basta pensarci spesso
+	if (!P && FMath::Abs(Speed) < 5.f && bGrounded)
+	{
+		IdleTime += Dt;
+		if (IdleTime > 2.f) { SetActorTickInterval(0.5f); }
+	}
+	else
+	{
+		IdleTime = 0.f;
+	}
+}
+
+void AEyeVehicle::Drive(float Dt)
+{
+	AEyeSurvivor* P = Driver.Get();
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	float Thr = 0.f, St = 0.f;
+	bool bHand = false, bBoost = false;
+	if (P && PC && !P->IsInMenu())
+	{
+		auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
+		Thr = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
+		St = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		bHand = Down(EKeys::SpaceBar);
+		bBoost = Down(EKeys::LeftShift);
+		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F)) { Exit(); return; }
+		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { FireCannon(); }
+	}
+	if (bScriptDrive && P) { Thr = ScriptThrottle; St = ScriptSteer; }
+
+	const bool bTank = Kind == EEyeVehicleKind::Tank;
+	const float Max = MaxSpeed * (bBoost && !bTank ? 1.3f : 1.f);
+	if (bGrounded)
+	{
+		if (Thr > 0.f) { Speed += (Speed < 0.f ? 2400.f : Accel * (1.f - 0.55f * FMath::Clamp(Speed / Max, 0.f, 1.f))) * Thr * Dt; }
+		else if (Thr < 0.f) { Speed += (Speed > 0.f ? -2400.f : -Accel * 0.6f) * -Thr * Dt; }
+		else { Speed -= FMath::Sign(Speed) * FMath::Min(FMath::Abs(Speed), (bTank ? 900.f : 320.f) * Dt); }
+		if (bHand) { Speed -= FMath::Sign(Speed) * FMath::Min(FMath::Abs(Speed), 2000.f * Dt); }
+		Speed = FMath::Clamp(Speed, -Max * 0.35f, Max);
+	}
+
+	// lo sterzo (il carro gira su se stesso, cingolo contro cingolo)
+	float YawRate = 0.f;
+	if (bTank)
+	{
+		YawRate = St * 42.f * (Speed < -10.f ? -1.f : 1.f);
+	}
+	else
+	{
+		const float MaxSteer = 33.f * FMath::Lerp(1.f, 0.35f, FMath::Clamp(FMath::Abs(Speed) / MaxSpeed, 0.f, 1.f));
+		Steer = FMath::FInterpTo(Steer, St * MaxSteer, Dt, 6.f);
+		YawRate = FMath::RadiansToDegrees(Speed / WheelBase * FMath::Tan(FMath::DegreesToRadians(Steer)));
+		if (bHand && FMath::Abs(Speed) > 600.f) { YawRate *= 1.7f; }   // il freno a mano: la coda scappa
+	}
+	if (!bGrounded) { YawRate *= 0.2f; }
+	const float DYaw = YawRate * Dt;
+	Yaw += DYaw;
+	if (P)
+	{
+		// lo sguardo gira con il veicolo
+		const FRotator V = P->GetView();
+		P->SetView(V.Yaw + DYaw, V.Pitch);
+	}
+
+	// avanti: prima guarda se il muso sbatte (un gradino troppo alto, un muro, una trave)
+	const FRotator R(0.f, Yaw, 0.f);
+	const FVector Fwd = R.Vector(), Right = FRotationMatrix(R).GetUnitAxis(EAxis::Y);
+	const FVector Next = Pos + Fwd * Speed * Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	bool bBlocked = false;
+	FVector BumpAt = FVector::ZeroVector;
+	if (W && FMath::Abs(Speed) > 1.f)
+	{
+		const float Dir = Speed > 0.f ? 1.f : -1.f;
+		for (const float Side : { -0.85f, 0.f, 0.85f })
+		{
+			const FVector Probe = Next + Fwd * Dir * HalfLen + Right * Side * HalfWid;
+			bool bHit = false;
+			// il gradino si misura dal terreno sotto il muso adesso (non dal centro): una rampa non e' un muro
+			bool bHitBack = false;
+			const float GBack = GroundAt(Pos + Fwd * Dir * HalfLen + Right * Side * HalfWid, Pos.Z + StepUp + 90.f, bHitBack);
+			const float Base = FMath::Max(Pos.Z, bHitBack ? FMath::Min(GBack, Pos.Z + StepUp) : Pos.Z);
+			const float G = GroundAt(Probe, Base + StepUp + 40.f, bHit);
+			const bool bWall = W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(Probe.X, Probe.Y, Base + StepUp + 30.f))) || W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(Probe.X, Probe.Y, Base + 150.f)));
+			if (bWall || (bHit && G - Base > StepUp))
+			{
+				// la roba molle (funghi, foglie, carne, stoffa) la macchina la sfonda, se va
+				const FIntVector V1 = AEyeVoxelWorld::ToVoxel(FVector(Probe.X, Probe.Y, Base + StepUp + 30.f));
+				const FIntVector V2 = AEyeVoxelWorld::ToVoxel(FVector(Probe.X, Probe.Y, Base + 150.f));
+				auto Soft = [W](const FIntVector& V)
+				{
+					switch (W->GetVoxel(V) & 0x7F)
+					{
+					case Air: case PaleCap: case FungusCap: case FungusGlow: case LeafDark: case JellyGlow: case Flesh: case FleshDark: case Vein: case Cloth: case Coral: return true;
+					default: return false;
+					}
+				};
+				if (FMath::Abs(Speed) > 250.f && Soft(V1) && Soft(V2) && !(bHit && G - Pos.Z > StepUp && !Soft(AEyeVoxelWorld::ToVoxel(FVector(Probe.X, Probe.Y, G - 20.f)))))
+				{
+					W->Carve(FVector(Probe.X, Probe.Y, Pos.Z + 110.f), 95.f, false, 10);
+					Speed *= 0.82f;
+					if (HitTimer <= 0.f)
+					{
+						HitTimer = 0.3f;
+						if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("gib"), Probe, 0.6f, 0.9f, 2500.f); }
+						AEyeSurvivor::Shake(this, Probe, 0.2f, 1500.f);
+					}
+					continue;
+				}
+				bBlocked = true;
+				BumpAt = FVector(Probe.X, Probe.Y, Pos.Z + 80.f);
+				break;
+			}
+		}
+	}
+	// poi chi c'e' davanti: nemici, altri veicoli, le cose della tua base. Nessuno si attraversa.
+	bool bActorStop = false, bPushing = false;
+	if (!bBlocked && FMath::Abs(Speed) > 1.f)
+	{
+		AActor* Who = nullptr;
+		FVector At;
+		if (ActorBlocks(Next, At, Who))
+		{
+			const float Impact = FMath::Abs(Speed);
+			AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who);
+			AEyeVehicle* O = Cast<AEyeVehicle>(Who);
+			if (E)
+			{
+				// lo investi: se va forte lo travolge (danno a lui, il veicolo si ammacca); se resta in piedi ti fermi contro
+				if (Impact > 300.f && !E->IsAlly() && RunTimer <= 0.f)
+				{
+					RunTimer = 0.15f;
+					E->TakeDamage(Impact * (bTank ? 0.3f : 0.08f), FDamageEvent(), P ? P->GetController() : nullptr, this);
+					if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Fwd, 10, FLinearColor(0.6f, 0.04f, 0.03f), 600.f); }
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_flesh"), At, 0.9f, 0.8f, 3000.f); }
+					if (!bTank) { TakeDamage(Impact * 0.01f, FDamageEvent(), nullptr, nullptr); }
+				}
+				bActorStop = !E->IsDead();
+			}
+			else if (O && bTank && O->Kind != EEyeVehicleKind::Tank)
+			{
+				// il carro spinge le macchine (e le ammacca)
+				bPushing = true;
+				if (Impact > 300.f && HitTimer <= 0.f)
+				{
+					HitTimer = 0.4f;
+					O->TakeDamage(Impact * 0.1f, FDamageEvent(), nullptr, this);
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, 0.8f, 0.6f, 4000.f); }
+				}
+				const FVector Push = Fwd * Speed * Dt * 0.85f;
+				O->Pos.X += Push.X;
+				O->Pos.Y += Push.Y;
+				O->SetActorTickInterval(0.f);
+				O->IdleTime = 0.f;
+				Speed *= FMath::Pow(0.4f, Dt);
+				Pos.X += Push.X;
+				Pos.Y += Push.Y;
+			}
+			else
+			{
+				// un altro veicolo, un oggetto della base: ci si ferma contro (anche il carro: la tua base non la schiaccia)
+				if (O && Impact > 400.f && HitTimer <= 0.f)
+				{
+					O->TakeDamage(Impact * (bTank ? 0.15f : 0.05f), FDamageEvent(), nullptr, this);
+					TakeDamage(Impact * (O->Kind == EEyeVehicleKind::Tank ? 0.12f : 0.04f), FDamageEvent(), nullptr, nullptr);
+				}
+				bActorStop = true;
+			}
+			if (bActorStop)
+			{
+				Speed = bTank ? 0.f : -Speed * 0.2f;
+				if (Impact > 300.f && HitTimer <= 0.f)
+				{
+					HitTimer = 0.5f;
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Min(1.f, Impact / 1500.f), 0.7f, 4000.f); }
+					if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, -Fwd, 14, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
+					AEyeSurvivor::Shake(this, At, FMath::Min(0.8f, Impact / 1800.f), 2000.f);
+				}
+			}
+		}
+	}
+	if (bActorStop || bPushing)
+	{
+		// fermo (o gia' spostato spingendo): non avanza
+	}
+	else if (bBlocked)
+	{
+		const float Impact = FMath::Abs(Speed);
+		if (bTank && Impact > 40.f)
+		{
+			// il carro sfonda: i blocchi davanti al muso saltano, lui rallenta e passa
+			W->Carve(BumpAt + Fwd * (Speed > 0.f ? 40.f : -40.f), 120.f, false, 16);
+			Speed *= 0.7f;
+			if (HitTimer <= 0.f)
+			{
+				HitTimer = 0.35f;
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("collapse"), BumpAt, 0.7f, 1.1f, 5000.f); }
+				AEyeSurvivor::Shake(this, BumpAt, 0.35f, 2500.f);
+			}
+		}
+		else
+		{
+			// la macchina sbatte: si ferma e rimbalza indietro un poco
+			Speed = -Speed * 0.25f;
+			if (Impact > 600.f && HitTimer <= 0.f)
+			{
+				HitTimer = 0.5f;
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), BumpAt, FMath::Min(1.f, Impact / 2000.f), 0.7f, 4000.f); S->Play(TEXT("glass_hit"), BumpAt, 0.4f, 0.8f, 3000.f); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(BumpAt, -Fwd, 18, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
+				AEyeSurvivor::Shake(this, BumpAt, FMath::Min(1.f, Impact / 1800.f), 2000.f);
+				if (Impact > 1500.f) { TakeDamage((Impact - 1500.f) * 0.12f, FDamageEvent(), nullptr, nullptr); }
+			}
+		}
+	}
+	else
+	{
+		Pos.X = Next.X;
+		Pos.Y = Next.Y;
+	}
+
+	// le ruote girano, quelle davanti sterzano, il volante pure
+	Spin += Speed * Dt;
+	for (FWheel& Wh : Wheels)
+	{
+		float S = Spin;
+		if (bTank) { S += (Wh.Pivot->GetRelativeLocation().Y > 0.f ? -1.f : 1.f) * FMath::DegreesToRadians(YawRate * Dt) * HalfWid; }
+		Wh.Spin->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(S / Wh.Radius), 0.f, 0.f));
+		if (Wh.bFront) { Wh.Pivot->SetRelativeRotation(FRotator(0.f, Steer, 0.f)); }
+	}
+	if (SteerWheel)
+	{
+		// il volante: gira attorno al suo asse (la Z del cilindro, inclinata)
+		const FQuat Tilt = FQuat(FRotator(Kind == EEyeVehicleKind::Sedan ? -62.f : -55.f, 0.f, 0.f));
+		SteerWheel->SetRelativeRotation(Tilt * FQuat(FVector::UpVector, FMath::DegreesToRadians(-Steer * 4.f)));
+	}
+
+	// la torretta segue lo sguardo; la canna si alza e si abbassa
+	if (Turret)
+	{
+		const float WantYaw = P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : TurretYaw;
+		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, 45.f * Dt);
+		Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f));
+		TArray<USceneComponent*> Kids;
+		Turret->GetChildrenComponents(false, Kids);
+		for (USceneComponent* K : Kids)
+		{
+			if (K->ComponentHasTag(TEXT("Gun")))
+			{
+				const float WantPitch = P ? FMath::Clamp(P->GetView().Pitch, -8.f, 18.f) : 0.f;
+				const FRotator Cur = K->GetRelativeRotation();
+				K->SetRelativeRotation(FRotator(FMath::FInterpTo(Cur.Pitch, WantPitch, Dt, 4.f), 0.f, 0.f));
+			}
+		}
+	}
+
+	// i fari: di notte, o sottoterra
+	const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	const bool bLights = P && Sky && Sky->IsNight();
+	for (USpotLightComponent* L : Headlights)
+	{
+		if (L) { L->SetIntensity(bLights ? 90000.f : 0.f); }
+	}
+	for (UStaticMeshComponent* L : Lamps)
+	{
+		if (L) { L->SetCustomPrimitiveDataFloat(3, bLights ? 30.f : 0.5f); }
+	}
+
+	// il motore: un ronzio che sale con i giri
+	if (P)
+	{
+		HumTimer -= Dt;
+		if (HumTimer <= 0.f)
+		{
+			const float F = FMath::Clamp(FMath::Abs(Speed) / MaxSpeed, 0.f, 1.f);
+			HumTimer = 0.75f;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("factory_hum"), 0.12f + 0.18f * F, (bTank ? 0.35f : 0.5f) + 0.6f * F); }
+		}
+	}
+}
+
+void AEyeVehicle::Settle(float Dt)
+{
+	const FRotator R(0.f, Yaw, 0.f);
+	const FVector Fwd = R.Vector(), Right = FRotationMatrix(R).GetUnitAxis(EAxis::Y);
+	const float From = Pos.Z + StepUp + 30.f;
+	// quattro angoli, ognuno la media di due punti (davanti/dietro piu' vicino al centro): i gradini dei voxel si sentono meno
+	float G[4];
+	int32 Hits = 0;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float Sx = (i < 2) ? 1.f : -1.f, Sy = (i % 2) ? 1.f : -1.f;
+		float Sum = 0.f;
+		for (const float Along : { 0.8f, 0.45f })
+		{
+			const FVector C = Pos + Fwd * Sx * HalfLen * Along + Right * Sy * HalfWid * 0.85f;
+			bool bHit = false;
+			Sum += GroundAt(C, From, bHit);
+			Hits += bHit ? 1 : 0;
+		}
+		G[i] = Sum * 0.5f;
+	}
+	if (Hits == 0)
+	{
+		// il terreno sotto non c'e' ancora (non generato): aspetta, non cadere nel vuoto
+		const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		if (!W || !W->IsAreaReady(Pos, 1)) { SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f)); return; }
+	}
+	const float Front = (G[0] + G[1]) * 0.5f, Rear = (G[2] + G[3]) * 0.5f;
+	const float Left = (G[0] + G[2]) * 0.5f, RightZ = (G[1] + G[3]) * 0.5f;
+	// le ruote poggiano sui punti piu' alti: niente sprofondare in un buco di un blocco
+	const float Target = FMath::Max((Front + Rear) * 0.5f, FMath::Max(FMath::Max(G[0], G[1]), FMath::Max(G[2], G[3])) - StepUp * 0.6f);
+	const float OldZ = Pos.Z;
+	if (Pos.Z > Target + 8.f || VertVel > 50.f)
+	{
+		// in aria: cade (e vola dai dossi, se andava forte)
+		VertVel -= 1960.f * Dt;
+		Pos.Z += VertVel * Dt;
+		if (Pos.Z <= Target)
+		{
+			if (VertVel < -500.f)
+			{
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("land"), Pos, FMath::Min(1.f, -VertVel / 1500.f), 0.6f, 3000.f); }
+				AEyeSurvivor::Shake(this, Pos, FMath::Min(0.8f, -VertVel / 2000.f), 1500.f);
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pos, 4, 60.f, FLinearColor(0.3f, 0.27f, 0.23f), 1.5f, 40.f); }
+			}
+			Pos.Z = Target;
+			VertVel = 0.f;
+			bGrounded = true;
+		}
+		else
+		{
+			bGrounded = false;
+		}
+	}
+	else
+	{
+		Pos.Z = FMath::FInterpTo(Pos.Z, Target, Dt, 16.f);
+		// la velocita' in salita resta: dalla cresta di un dosso, se vai forte, si salta
+		VertVel = FMath::Clamp((Pos.Z - OldZ) / FMath::Max(Dt, 0.001f), -200.f, 900.f) * (FMath::Abs(Speed) > 1200.f ? 0.8f : 0.f);
+		bGrounded = true;
+	}
+	if (Hits > 0 && bGrounded)
+	{
+		const float WantPitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Front - Rear, HalfLen * 1.25f)), -28.f, 28.f);
+		const float WantRoll = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Left - RightZ, HalfWid * 1.7f)), -20.f, 20.f);
+		Pitch = FMath::FInterpTo(Pitch, WantPitch, Dt, 9.f);
+		Roll = FMath::FInterpTo(Roll, WantRoll, Dt, 9.f);
+	}
+	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
+	if (Body)
+	{
+		// il molleggio: la scocca si abbassa un poco in frenata e accelerando si siede dietro
+		Body->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
+	}
+	if (AEyeSurvivor* P = Driver.Get())
+	{
+		const USceneComponent* Frame = (Kind == EEyeVehicleKind::Tank && Turret) ? Turret.Get() : Body.Get();
+		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, 118.f) : Seat;
+		const FVector Eye = Frame->GetComponentTransform().TransformPosition(SeatLocal);
+		P->Teleport(Eye - FVector(0.f, 0.f, EyeHeight));
+	}
+}
+
+void AEyeVehicle::FireCannon()
+{
+	if (Reload > 0.f || !Turret) { return; }
+	AEyeSurvivor* P = Driver.Get();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !W) { return; }
+	Reload = 2.2f;
+	const FVector Dir = P->GetView().Vector();
+	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
+	FIntVector V;
+	FVector HP, HN;
+	float HD = 0.f;
+	FVector Impact = Muzzle + Dir * 9000.f;
+	if (W->Raycast(Muzzle, Dir, 9000.f, V, HP, HN, HD)) { Impact = HP; }
+	// chi e' sulla linea di tiro (piu' vicino del muro) prende il colpo in pieno
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) { continue; }
+		const FVector C = It->GetCenter();
+		const float T = FVector::DotProduct(C - Muzzle, Dir);
+		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
+	}
+	W->Detonate(Impact, 320.f, 180.f, P);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
+		FX->Fireball(Muzzle, 80.f);
+		FX->Smoke(Muzzle, 8, 90.f, FLinearColor(0.35f, 0.33f, 0.3f), 2.5f, 40.f);
+		FX->Smoke(Pos, 6, 120.f, FLinearColor(0.3f, 0.27f, 0.23f), 2.f, 30.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("naval_gun"), 1.f, 0.9f); }
+	AEyeSurvivor::Shake(this, Muzzle, 0.9f, 3000.f);
+	Pitch += 3.f;   // il rinculo
+}
+
+void AEyeVehicle::RunOver(float Dt)
+{
+	RunTimer -= Dt;
+	if (RunTimer > 0.f || FMath::Abs(Speed) < 350.f) { return; }
+	RunTimer = 0.1f;
+	const FVector Fwd = GetActorForwardVector();
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsAlly()) { continue; }
+		const FVector L = GetActorTransform().InverseTransformPosition(It->GetActorLocation());
+		if (FMath::Abs(L.X) < HalfLen + 30.f && FMath::Abs(L.Y) < HalfWid + 20.f && L.Z > -80.f && L.Z < 220.f)
+		{
+			It->TakeDamage(FMath::Abs(Speed) * (Kind == EEyeVehicleKind::Tank ? 0.25f : 0.07f), FDamageEvent(), Driver.IsValid() ? Driver->GetController() : nullptr, this);
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(It->GetCenter(), Fwd, 10, FLinearColor(0.6f, 0.04f, 0.03f), 600.f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_flesh"), It->GetCenter(), 0.9f, 0.8f, 3000.f); }
+			if (Kind != EEyeVehicleKind::Tank) { Speed *= 0.85f; }
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Vita, rottame, urti con chi e cosa sta in giro
+// ----------------------------------------------------------------------
+bool AEyeVehicle::bPassing = false;
+
+float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (bWrecked || Damage <= 0.f || DamageCauser == this) { return 0.f; }
+	Health -= Damage;
+	FVector At = Pos + FVector(0, 0, 120.f);
+	FVector Dir = FVector::UpVector;
+	if (Event.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& PE = static_cast<const FPointDamageEvent&>(Event);
+		Dir = -PE.ShotDirection;
+		if (!PE.HitInfo.ImpactPoint.IsNearlyZero()) { At = PE.HitInfo.ImpactPoint; }
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
+	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
+	if (AEyeSurvivor* P = Driver.Get())
+	{
+		const float Share = Kind == EEyeVehicleKind::Jeep ? 0.12f : (Kind == EEyeVehicleKind::Sedan ? 0.05f : 0.f);
+		if (Share > 0.f)
+		{
+			bPassing = true;
+			P->TakeDamage(Damage * Share, Event, EventInstigator, DamageCauser);
+			bPassing = false;
+		}
+		AEyeSurvivor::Shake(this, At, FMath::Clamp(Damage / 150.f, 0.05f, 0.5f), 800.f);
+	}
+	if (Health <= 0.f) { Wreck(); }
+	return Damage;
+}
+
+void AEyeVehicle::Wreck()
+{
+	if (bWrecked) { return; }
+	bWrecked = true;
+	Health = 0.f;
+	Speed = 0.f;
+	AEyeSurvivor* P = Driver.Get();
+	Exit();
+	if (P)
+	{
+		// sbalzato fuori: fa male, ma si sopravvive
+		bPassing = true;
+		P->TakeDamage(Kind == EEyeVehicleKind::Tank ? 15.f : 25.f, FDamageEvent(), nullptr, this);
+		bPassing = false;
+	}
+	// tutto nero e bruciato, le luci spente
+	TArray<UStaticMeshComponent*> Ms;
+	GetComponents<UStaticMeshComponent>(Ms);
+	for (UStaticMeshComponent* M : Ms)
+	{
+		const float V = FMath::FRandRange(0.025f, 0.06f);
+		M->SetCustomPrimitiveDataVector3(0, FVector(V * 1.1f, V * 0.9f, V * 0.8f));
+		M->SetCustomPrimitiveDataFloat(3, 0.f);
+		M->SetCustomPrimitiveDataFloat(4, 0.95f);
+	}
+	for (USpotLightComponent* L : Headlights) { if (L) { L->SetVisibility(false); } }
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(Pos + FVector(0, 0, 100.f), Kind == EEyeVehicleKind::Tank ? 260.f : 200.f, 35.f, this); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 120.f), FLinearColor(0.05f, 0.04f, 0.035f), 30, FVector(0, 0, 500.f), 900.f, 25.f); }
+	SmokeTimer = 0.f;
+	SetActorTickInterval(0.f);
+}
+
+bool AEyeVehicle::ActorBlocks(const FVector& NextPos, FVector& At, AActor*& Who) const
+{
+	Who = nullptr;
+	const FTransform T(FRotator(0.f, Yaw, 0.f), NextPos);
+	auto Inside = [&](const FVector& WP, float R, float ZLo, float ZHi)
+	{
+		const FVector L = T.InverseTransformPosition(WP);
+		return FMath::Abs(L.X) < HalfLen + R && FMath::Abs(L.Y) < HalfWid + R && L.Z > ZLo && L.Z < ZHi;
+	};
+	auto Ahead = [&](const FVector& WP)
+	{
+		// solo cio' che sta dalla parte verso cui si va (cosi' ci si stacca, una volta fermi)
+		const FVector L = FTransform(FRotator(0.f, Yaw, 0.f), Pos).InverseTransformPosition(WP);
+		return Speed >= 0.f ? L.X > 0.f : L.X < 0.f;
+	};
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) { continue; }
+		const FVector C = It->GetActorLocation();
+		if (FVector::DistSquared2D(C, NextPos) > FMath::Square(HalfLen + 400.f)) { continue; }
+		if (Inside(C, 35.f, -150.f, 260.f) && Ahead(C)) { At = It->GetCenter(); Who = *It; return true; }
+	}
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+	{
+		if (*It == this) { continue; }
+		const AEyeVehicle* O = *It;
+		if (FVector::DistSquared2D(O->Pos, NextPos) > FMath::Square(HalfLen + O->HalfLen + 100.f)) { continue; }
+		// i quattro angoli e il centro dell'altro dentro di noi, o il nostro muso dentro l'altro
+		const FTransform OT(FRotator(0.f, O->Yaw, 0.f), O->Pos);
+		bool bHit = Inside(O->Pos, 0.f, -200.f, 300.f);
+		for (int32 i = 0; i < 4 && !bHit; ++i)
+		{
+			const FVector Cn = OT.TransformPosition(FVector((i < 2 ? 1.f : -1.f) * O->HalfLen, (i % 2 ? 1.f : -1.f) * O->HalfWid, 50.f));
+			bHit = Inside(Cn, 0.f, -200.f, 300.f);
+		}
+		for (int32 i = 0; i < 4 && !bHit; ++i)
+		{
+			const FVector Cn = T.TransformPosition(FVector((i < 2 ? 1.f : -1.f) * HalfLen, (i % 2 ? 1.f : -1.f) * HalfWid, 50.f));
+			const FVector L = OT.InverseTransformPosition(Cn);
+			bHit = FMath::Abs(L.X) < O->HalfLen && FMath::Abs(L.Y) < O->HalfWid && FMath::Abs(L.Z) < 250.f;
+		}
+		if (bHit && Ahead(O->Pos)) { At = (O->Pos + NextPos) * 0.5f + FVector(0, 0, 80.f); Who = It->bWrecked ? nullptr : const_cast<AEyeVehicle*>(O); return true; }
+	}
+	if (const AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+	{
+		for (const FEyeBaseObject& O : Base->GetObjects())
+		{
+			if (FVector::DistSquared2D(O.Pos, NextPos) > FMath::Square(HalfLen + 300.f)) { continue; }
+			if (Inside(O.Pos, 55.f, -150.f, 260.f) && Ahead(O.Pos)) { At = O.Pos + FVector(0, 0, 60.f); return true; }
+		}
+	}
+	return false;
+}
+
+bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const AEyeVehicle* Ignore)
+{
+	const UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return false; }
+	bool bPushed = false;
+	for (TActorIterator<AEyeVehicle> It(World); It; ++It)
+	{
+		const AEyeVehicle* V = *It;
+		if (V == Ignore || V->Driver.Get() == Ctx) { continue; }
+		if (FVector::DistSquared2D(V->Pos, Feet) > FMath::Square(V->HalfLen + Radius + 50.f)) { continue; }
+		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
+		FVector L = T.InverseTransformPosition(Feet);
+		const float Top = V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f;
+		if (L.Z < -100.f || L.Z > Top - 20.f) { continue; }   // sopra il tetto ci si puo' stare
+		const float EX = V->HalfLen + Radius, EY = V->HalfWid + Radius;
+		if (FMath::Abs(L.X) >= EX || FMath::Abs(L.Y) >= EY) { continue; }
+		// fuori dal lato piu' vicino
+		const float DX = EX - FMath::Abs(L.X), DY = EY - FMath::Abs(L.Y);
+		if (DX < DY) { L.X = FMath::Sign(L.X == 0.f ? 1.f : L.X) * (EX + 1.f); }
+		else { L.Y = FMath::Sign(L.Y == 0.f ? 1.f : L.Y) * (EY + 1.f); }
+		const FVector Out = T.TransformPosition(L);
+		Feet.X = Out.X;
+		Feet.Y = Out.Y;
+		bPushed = true;
+	}
+	return bPushed;
+}

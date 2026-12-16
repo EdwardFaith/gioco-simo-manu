@@ -1,0 +1,2197 @@
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraItems.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	const FLinearColor Silhouette(0.012f, 0.011f, 0.012f);
+	const FLinearColor Rag(0.045f, 0.028f, 0.02f);
+	const FLinearColor GoldC(0.8f, 0.52f, 0.12f);
+	const FLinearColor GoldDark(0.4f, 0.22f, 0.04f);
+
+	AEyeSurvivor* ThePlayer(const UWorld* World)
+	{
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	}
+}
+
+AEyeTerraEnemy::AEyeTerraEnemy()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Feet"));
+	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
+	Body->SetupAttachment(RootComponent);
+	AutoPossessAI = EAutoPossessAI::Disabled;
+	SetCanBeDamaged(true);
+}
+
+void AEyeTerraEnemy::Setup(EEyeEnemyKind InKind)
+{
+	Kind = InKind;
+	switch (Kind)
+	{
+	case EEyeEnemyKind::Mourner: Team = EyeTeam::Civilians; bHostileToPlayer = false; bArmed = false; break;
+	case EEyeEnemyKind::Celestial: case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: Team = EyeTeam::Celestials; bHostileToPlayer = true; break;
+	case EEyeEnemyKind::Bandit: case EEyeEnemyKind::Brute: Team = EyeTeam::Bandits; bHostileToPlayer = true; break;
+	case EEyeEnemyKind::Civilian: Team = EyeTeam::Civilians; bHostileToPlayer = false; bArmed = FMath::FRand() < 0.45f; break;
+	case EEyeEnemyKind::Trader: Team = EyeTeam::Civilians; bHostileToPlayer = false; bArmed = false; break;
+	default: Team = EyeTeam::Monsters; bHostileToPlayer = true; break;
+	}
+}
+
+// ----------------------------------------------------------------------
+// Il corpo
+// ----------------------------------------------------------------------
+int32 AEyeTerraEnemy::AddPart(FName Name, int32 Parent, const FVector& PivotLoc, float HP, bool bVital, bool bDetachable)
+{
+	FEyeBodyPart P;
+	P.Name = Name;
+	P.Parent = Parent;
+	P.HP = P.MaxHP = HP;
+	P.bVital = bVital;
+	P.bDetachable = bDetachable;
+	USceneComponent* Pivot = NewObject<USceneComponent>(this);
+	Pivot->SetupAttachment(Parent == INDEX_NONE ? Body.Get() : Parts[Parent].Pivot);
+	Pivot->SetRelativeLocation(PivotLoc);
+	Pivot->RegisterComponent();
+	P.Pivot = Pivot;
+	return Parts.Add(P);
+}
+
+UStaticMeshComponent* AEyeTerraEnemy::AddBox(int32 PartIdx, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Rough, float Metal, float Emissive, const FRotator& Rot, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parts[PartIdx].Pivot);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetRelativeLocationAndRotation(Loc, Rot);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCollisionObjectType(ECC_WorldDynamic);
+	M->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	M->SetCollisionResponseToAllChannels(ECR_Ignore);
+	M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	// solo i colpi (tracce di visibilita'): niente sovrapposizioni, che a ogni passo costavano
+	// milioni di query a fotogramma con tanti corpi in giro
+	M->SetGenerateOverlapEvents(false);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
+	M->SetCustomPrimitiveDataFloat(4, Rough);
+	M->SetCustomPrimitiveDataFloat(5, Metal);
+	M->SetCastShadow(Size.GetMax() > 8.f);
+	M->RegisterComponent();
+	Parts[PartIdx].Meshes.Add(M);
+	PartOfMesh.Add(M, PartIdx);
+	return M;
+}
+
+void AEyeTerraEnemy::BuildDaisy()
+{
+	const bool bRaider = Kind == EEyeEnemyKind::Raider, bCutter = Kind == EEyeEnemyKind::Cutter;
+	const FLinearColor Skin = Silhouette;
+	const FLinearColor Petal = (bRaider || bCutter) ? FLinearColor(0.42f, 0.015f, 0.015f) : FLinearColor(0.78f, 0.76f, 0.7f);
+	Half = FVector(26.f, 26.f, 190.f);
+
+	Torso = AddPart(TEXT("torso"), INDEX_NONE, FVector(0, 0, 96), 100.f, true, false);
+	AddBox(Torso, FVector(0, 0, 4), FVector(20, 32, 18), Skin, 0.9f);
+	AddBox(Torso, FVector(0, 0, 34), FVector(19, 36, 46), Skin, 0.9f);
+	if (bRaider || bCutter)
+	{
+		AddBox(Torso, FVector(2, 0, 36), FVector(21, 37, 30), Rag, 0.95f);
+		AddBox(Torso, FVector(3, 0, 18), FVector(22, 38, 5), FLinearColor(0.08f, 0.05f, 0.02f), 0.6f, 0.3f); // cinturone
+		AddBox(Torso, FVector(-12, 6, 40), FVector(8, 14, 22), Rag * 0.7f, 0.95f, 0.f, 0.f, FRotator(0, 0, 25)); // zaino stracciato
+	}
+	Head = AddPart(TEXT("head"), Torso, FVector(0, 0, 60), 45.f, true, true);
+	Parts[Head].DamageMul = 1.7f;
+	AddBox(Head, FVector(0, 0, 6), FVector(9, 9, 14), Skin, 0.9f);
+	AddBox(Head, FVector(5, 0, 26), FVector(28, 28, 7), FLinearColor(0.45f, 0.3f, 0.03f), 0.8f, 0.f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+	AddBox(Head, FVector(9, 0, 26), FVector(13, 13, 3), FLinearColor(0.005f, 0.004f, 0.004f), 0.9f, 0.f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+	const int32 NP = 13;
+	for (int32 i = 0; i < NP; ++i)
+	{
+		const uint32 H = Hash(i, (int32)GetUniqueID(), 77u);
+		if (Hash01(H) < 0.12f) { continue; } // petali caduti
+		const float A = i * 2.f * PI / NP;
+		const FVector Radial(0.f, FMath::Cos(A), FMath::Sin(A));
+		const float Len = 22.f + Hash01(H * 3u) * 8.f;
+		const FVector Loc = FVector(4.f, 0.f, 26.f) + Radial * (14.f + Len * 0.5f);
+		const FRotator R = FRotationMatrix::MakeFromZX(Radial, FVector(1, 0, 0)).Rotator() + FRotator(Hash01(H * 5u) * 14.f - 7.f, 0, 0);
+		AddBox(Head, Loc, FVector(2.5f, 9.f, Len), Petal * (0.85f + Hash01(H * 7u) * 0.25f), 0.85f, 0.f, 0.f, R);
+	}
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		const int32 U = AddPart(s < 0 ? TEXT("arm_l") : TEXT("arm_r"), Torso, FVector(0, s * 22.f, 54), 40.f, false, true);
+		Parts[U].bArm = true;
+		AddBox(U, FVector(0, 0, -15), FVector(9, 9, 32), Skin, 0.9f);
+		const int32 L = AddPart(s < 0 ? TEXT("forearm_l") : TEXT("forearm_r"), U, FVector(0, 0, -30), 30.f, false, true);
+		Parts[L].bArm = true;
+		AddBox(L, FVector(0, 0, -14), FVector(8, 8, 30), Skin, 0.9f);
+		AddBox(L, FVector(0, 0, -31), FVector(8, 6, 10), Skin, 0.9f);
+		if (bCutter && s > 0)
+		{
+			AddBox(L, FVector(6, 0, -36), FVector(4, 4, 14), FLinearColor(0.06f, 0.03f, 0.01f), 0.8f);
+			AddBox(L, FVector(6, 0, -56), FVector(2.5f, 16, 30), FLinearColor(0.25f, 0.24f, 0.24f), 0.3f, 0.9f);
+			AddBox(L, FVector(6, 6, -62), FVector(2.6f, 4, 16), FLinearColor(0.2f, 0.0f, 0.0f), 0.5f, 0.3f);
+		}
+		Arms.Add(U);
+		const int32 UL = AddPart(s < 0 ? TEXT("leg_l") : TEXT("leg_r"), Torso, FVector(0, s * 10.f, -4), 55.f, false, true);
+		Parts[UL].bLeg = true;
+		AddBox(UL, FVector(0, 0, -22), FVector(12, 12, 46), Skin, 0.9f);
+		const int32 LL = AddPart(s < 0 ? TEXT("shin_l") : TEXT("shin_r"), UL, FVector(0, 0, -44), 45.f, false, true);
+		Parts[LL].bLeg = true;
+		AddBox(LL, FVector(0, 0, -22), FVector(10, 10, 44), Skin, 0.9f);
+		AddBox(LL, FVector(6, 0, -46), FVector(22, 10, 7), (bRaider || bCutter) ? Rag : Skin, 0.9f);
+		Legs.Add(UL);
+	}
+	if (bRaider)
+	{
+		Weapon = AddPart(TEXT("rifle"), Torso, FVector(22, 12, 30), 999.f, false, false);
+		AddBox(Weapon, FVector(18, 0, 0), FVector(60, 5, 7), FLinearColor(0.03f, 0.03f, 0.03f), 0.4f, 0.8f);
+		AddBox(Weapon, FVector(10, 0, -9), FVector(6, 4, 14), FLinearColor(0.03f, 0.03f, 0.03f), 0.4f, 0.8f, 0.f, FRotator(15, 0, 0));
+		AddBox(Weapon, FVector(-16, 0, -3), FVector(18, 4, 8), Rag, 0.8f);
+	}
+	Health = 100.f;
+}
+
+void AEyeTerraEnemy::BuildSpider()
+{
+	// Il ragno d'oro: addome a piastre con la clessidra rossa che brucia,
+	// filiere, cefalotorace corazzato, otto occhi, cheliceri con le zanne nere,
+	// pedipalpi; zampe a tre segmenti con giunti, spine e pistoni.
+	Half = FVector(55.f, 55.f, 100.f);
+	const FLinearColor Black(0.012f, 0.01f, 0.01f);
+	const FLinearColor Ember(1.f, 0.12f, 0.03f);
+	const FLinearColor Chrome(0.55f, 0.55f, 0.57f);
+	Torso = AddPart(TEXT("body"), INDEX_NONE, FVector(0, 0, 75), 260.f, true, false);
+	// l'addome
+	AddBox(Torso, FVector(-52, 0, 16), FVector(86, 74, 58), GoldC, 0.25f, 1.f, 0.f, FRotator(-10, 0, 0), TEXT("Sphere"));
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const float X = -26.f - k * 17.f;
+		const float W = 52.f - FMath::Abs(k - 1.2f) * 9.f;
+		AddBox(Torso, FVector(X, 0, 41.f - k * 2.5f), FVector(15, W, 10), GoldDark, 0.3f, 1.f, 0.f, FRotator(-10.f + k * 6.f, 0, 0));
+		for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(X + 4.f, s * (W * 0.5f - 3.f), 46.f - k * 2.5f), FVector(3, 3, 3), Chrome, 0.2f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+	}
+	// la clessidra rossa che pulsa
+	AddBox(Torso, FVector(-50, 0, 46.5f), FVector(10, 12, 2), Ember, 0.3f, 0.f, 18.f, FRotator(0, 45, 0));
+	AddBox(Torso, FVector(-64, 0, 44.5f), FVector(10, 12, 2), Ember, 0.3f, 0.f, 18.f, FRotator(0, 45, 0));
+	// le prese d'aria sui fianchi, le filiere dietro
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		for (int32 v = 0; v < 3; ++v) { AddBox(Torso, FVector(-40.f - v * 10.f, s * 35.f, 14), FVector(6, 3, 14), Ember * 0.6f, 0.4f, 0.f, 6.f, FRotator(0, s * 10.f, 0)); }
+	}
+	for (int32 f = 0; f < 3; ++f)
+	{
+		AddBox(Torso, FVector(-94, (f - 1) * 8.f, 6.f + (f == 1 ? 4.f : 0.f)), FVector(8, 8, 14), GoldDark, 0.3f, 1.f, 0.f, FRotator(90, 0, 0), TEXT("Cone"));
+	}
+	// il peduncolo e il cefalotorace
+	AddBox(Torso, FVector(-12, 0, 8), FVector(20, 20, 16), Black, 0.4f, 0.8f, 0.f, FRotator(0, 0, 90), TEXT("Cylinder"));
+	AddBox(Torso, FVector(14, 0, 4), FVector(58, 54, 32), GoldC, 0.22f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Torso, FVector(14, 0, 18), FVector(42, 34, 8), GoldDark, 0.3f, 1.f);
+	AddBox(Torso, FVector(14, 0, 23), FVector(36, 5, 5), GoldC, 0.25f, 1.f);   // la cresta
+	for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(14, s * 20.f, 12), FVector(36, 4, 10), GoldDark, 0.3f, 1.f, 0.f, FRotator(0, 0, s * 25.f)); }
+	// la testa: otto occhi, i cheliceri con le zanne, i pedipalpi
+	Head = AddPart(TEXT("head"), Torso, FVector(44, 0, 4), 70.f, true, false);
+	Parts[Head].DamageMul = 2.f;
+	AddBox(Head, FVector(4, 0, 0), FVector(28, 40, 24), GoldC, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Head, FVector(2, 0, 9), FVector(22, 30, 8), GoldDark, 0.3f, 1.f);
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		AddBox(Head, FVector(16, s * 6.f, 4), FVector(9, 9, 9), Ember, 0.1f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));        // i due occhi grandi
+		AddBox(Head, FVector(14, s * 13.f, 9), FVector(5, 5, 5), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Head, FVector(10, s * 5.f, 13), FVector(4, 4, 4), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Head, FVector(6, s * 17.f, 6), FVector(4, 4, 4), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Head, FVector(19, s * 7.f, -10), FVector(11, 10, 16), GoldDark, 0.3f, 1.f, 0.f, FRotator(-20, s * 8.f, 0));             // cheliceri
+		AddBox(Head, FVector(24, s * 7.f, -22), FVector(5, 5, 14), Black, 0.1f, 0.6f, 0.f, FRotator(160, 0, s * 10.f), TEXT("Cone"));   // zanne
+		AddBox(Head, FVector(22, s * 17.f, -6), FVector(22, 5, 5), GoldC, 0.25f, 1.f, 0.f, FRotator(-35, s * 20.f, 0));                // pedipalpi
+		AddBox(Head, FVector(31, s * 21.f, -16), FVector(5, 6, 6), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
+	// le zampe
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const int32 Side = (i < 4) ? -1 : 1;
+		const int32 k = i % 4;
+		const float X = 30.f - k * 18.f;
+		const int32 U = AddPart(*FString::Printf(TEXT("leg%d"), i), Torso, FVector(X, Side * 26.f, 0), 45.f, false, true);
+		Parts[U].bLeg = true;
+		Parts[U].Pivot->SetRelativeRotation(FRotator(0.f, Side * (90.f - (k - 1.5f) * 22.f), 0.f));
+		AddBox(U, FVector(0, 0, 0), FVector(15, 15, 15), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // l'anca
+		AddBox(U, FVector(34, 0, 18), FVector(72, 9, 9), GoldC, 0.25f, 1.f, 0.f, FRotator(28, 0, 0));                            // il femore
+		AddBox(U, FVector(30, 0, 24), FVector(50, 3, 3), Chrome, 0.2f, 1.f, 0.f, FRotator(28, 0, 0), TEXT("Cylinder"));           // il pistone
+		for (int32 sp = 0; sp < 3; ++sp) { AddBox(U, FVector(18.f + sp * 16.f, 0, 17.f + sp * 8.5f), FVector(3, 3, 9), Black, 0.2f, 0.6f, 0.f, FRotator(28, 0, 0) + FRotator(0, 0, 0), TEXT("Cone")); }   // le spine
+		const int32 L = AddPart(*FString::Printf(TEXT("foot%d"), i), U, FVector(66, 0, 36), 30.f, false, true);
+		Parts[L].bLeg = true;
+		AddBox(L, FVector(0, 0, 0), FVector(13, 13, 13), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // il ginocchio
+		AddBox(L, FVector(9, 0, -30), FVector(8, 8, 60), GoldC, 0.25f, 1.f, 0.f, FRotator(-16, 0, 0));                            // la tibia
+		AddBox(L, FVector(18, 0, -60), FVector(9, 9, 9), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(L, FVector(23, 0, -78), FVector(6, 6, 36), GoldDark, 0.3f, 1.f, 0.f, FRotator(-14, 0, 0));                         // il tarso
+		AddBox(L, FVector(29, 0, -98), FVector(6, 6, 12), Black, 0.2f, 0.7f, 0.f, FRotator(180, 0, 0), TEXT("Cone"));            // l'artiglio
+	}
+	Health = 260.f;
+}
+
+void AEyeTerraEnemy::BuildCelestial()
+{
+	Half = FVector(250.f, 250.f, 400.f);
+	const FLinearColor Light(0.75f, 0.82f, 1.f);
+	Torso = AddPart(TEXT("bell"), INDEX_NONE, FVector(0, 0, 0), 1800.f, true, false);
+	AddBox(Torso, FVector(0, 0, 60), FVector(520, 520, 330), Light, 0.3f, 0.f, 1.6f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Torso, FVector(0, 0, -60), FVector(460, 460, 120), FLinearColor(0.3f, 0.35f, 0.5f), 0.4f, 0.f, 0.6f, FRotator::ZeroRotator, TEXT("Cylinder"));
+	// le costole d'oro della campana
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const float A = i * PI / 4.f;
+		AddBox(Torso, FVector(FMath::Cos(A) * 235.f, FMath::Sin(A) * 235.f, 40.f), FVector(16, 16, 300), FLinearColor(0.9f, 0.6f, 0.15f), 0.3f, 1.f, 0.4f, FRotator(0, A * 180.f / PI, 0) + FRotator(0, 0, 0));
+	}
+	Eye = AddPart(TEXT("eye"), Torso, FVector(230, 0, -10), 600.f, true, false);
+	Parts[Eye].DamageMul = 3.f;
+	AddBox(Eye, FVector(0, 0, 0), FVector(170, 170, 170), FLinearColor(0.85f, 0.82f, 0.75f), 0.15f, 0.f, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Eye, FVector(70, 0, 0), FVector(100, 100, 30), FLinearColor(0.9f, 0.5f, 0.05f), 0.2f, 0.f, 2.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+	AddBox(Eye, FVector(84, 0, 0), FVector(44, 44, 10), FLinearColor(0.f, 0.f, 0.f), 0.2f, 0.f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+	// l'aureola
+	Head = AddPart(TEXT("halo"), Torso, FVector(0, 0, 300), 999.f, false, false);
+	for (int32 i = 0; i < 20; ++i)
+	{
+		const float A = i * 2.f * PI / 20.f;
+		AddBox(Head, FVector(FMath::Cos(A) * 300.f, FMath::Sin(A) * 300.f, 0.f), FVector(70, 20, 20), FLinearColor(1.f, 0.8f, 0.35f), 0.3f, 0.f, 6.f, FRotator(0, A * 180.f / PI + 90.f, 0));
+		if (i % 4 == 0)
+		{
+			AddBox(Head, FVector(FMath::Cos(A) * 300.f, FMath::Sin(A) * 300.f, 60.f), FVector(10, 10, 120), FLinearColor(1.f, 0.85f, 0.4f), 0.3f, 0.f, 6.f);
+		}
+	}
+	// le ali
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		const int32 W = AddPart(s < 0 ? TEXT("wing_l") : TEXT("wing_r"), Torso, FVector(-60, s * 220.f, 120), 160.f, false, true);
+		AddBox(W, FVector(-40, s * 260.f, 80), FVector(260, 520, 10), FLinearColor(0.9f, 0.92f, 1.f), 0.4f, 0.f, 2.5f, FRotator(0, 0, s * 20.f));
+		AddBox(W, FVector(-120, s * 200.f, 0), FVector(160, 380, 8), FLinearColor(0.8f, 0.85f, 1.f), 0.4f, 0.f, 1.8f, FRotator(0, 0, s * 35.f));
+		Arms.Add(W);
+	}
+	// i tentacoli: catene di pezzi che si staccano
+	for (int32 t = 0; t < 8; ++t)
+	{
+		const float A = t * PI / 4.f + 0.3f;
+		int32 Prev = Torso;
+		FVector Loc(FMath::Cos(A) * 180.f, FMath::Sin(A) * 180.f, -100.f);
+		for (int32 s = 0; s < 4; ++s)
+		{
+			const int32 P = AddPart(*FString::Printf(TEXT("tent%d_%d"), t, s), Prev, Loc, 40.f, false, true);
+			AddBox(P, FVector(0, 0, -45), FVector(20.f - s * 3.f, 20.f - s * 3.f, 95), FLinearColor(0.55f, 0.65f, 0.95f), 0.5f, 0.f, 1.2f + s * 0.4f);
+			Legs.Add(P);
+			Prev = P;
+			Loc = FVector(0, 0, -95);
+		}
+	}
+	Glow = NewObject<UPointLightComponent>(this);
+	Glow->SetupAttachment(Body);
+	Glow->SetRelativeLocation(FVector(0, 0, -200));
+	Glow->SetIntensity(60000.f);
+	Glow->SetAttenuationRadius(5000.f);
+	Glow->SetLightColor(FLinearColor(0.6f, 0.75f, 1.f));
+	Glow->SetCastShadows(false);
+	Glow->RegisterComponent();
+	Health = 1800.f;
+	HoverHeight = FMath::FRandRange(1300.f, 2200.f);
+}
+
+void AEyeTerraEnemy::BeginPlay()
+{
+	Super::BeginPlay();
+	switch (Kind)
+	{
+	case EEyeEnemyKind::Spider: BuildSpider(); break;
+	case EEyeEnemyKind::Celestial: BuildCelestial(); break;
+	case EEyeEnemyKind::Seraph: BuildSeraph(); break;
+	case EEyeEnemyKind::Wheel: BuildWheel(); break;
+	case EEyeEnemyKind::Bandit: case EEyeEnemyKind::Brute: case EEyeEnemyKind::Civilian: case EEyeEnemyKind::Trader: BuildHuman(); break;
+	default: BuildDaisy(); break;
+	}
+	Home = GetActorLocation();
+	WanderTarget = Home;
+	Yaw = FMath::FRandRange(0.f, 360.f);
+	FireTimer = FMath::FRandRange(1.f, 2.5f);
+	VoiceTimer = FMath::FRandRange(2.f, 8.f);
+	SideSign = FMath::RandBool() ? 1.f : -1.f;
+}
+
+FVector AEyeTerraEnemy::GetHeadLocation() const
+{
+	if (Head != INDEX_NONE && !Parts[Head].bDetached)
+	{
+		return Parts[Head].Pivot->GetComponentLocation() + FVector(0, 0, 20);
+	}
+	return GetCenter();
+}
+
+FVector AEyeTerraEnemy::GetCenter() const
+{
+	return Torso != INDEX_NONE ? Parts[Torso].Pivot->GetComponentLocation() + FVector(0, 0, 25) : GetActorLocation();
+}
+
+// ----------------------------------------------------------------------
+// Danni, pezzi, sangue
+// ----------------------------------------------------------------------
+void AEyeTerraEnemy::BleedFX(const FVector& Point, const FVector& Dir, int32 Count)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (!FX)
+	{
+		return;
+	}
+	if (Kind == EEyeEnemyKind::Spider)
+	{
+		FX->Sparks(Point, -Dir, Count / 2 + 3, FLinearColor(1.f, 0.7f, 0.25f), 1200.f);
+		FX->Blood(Point, Dir + FVector(0, 0, 0.3f), Count, 600.f, 0.5f, true);
+	}
+	else if (IsCelestial())
+	{
+		FX->LightShards(Point, Count / 2 + 2, FLinearColor(0.8f, 0.9f, 1.f), 700.f);
+	}
+	else
+	{
+		FX->Blood(Point, Dir + FVector(0, 0, 0.25f), Count, 750.f, 0.45f);
+		FX->Blood(Point, -Dir + FVector(0, 0, 0.5f), Count / 3, 300.f, 0.7f);
+	}
+}
+
+float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (Damage <= 0.f)
+	{
+		return 0.f;
+	}
+	FVector Point = GetCenter();
+	FVector Dir = FVector::ForwardVector;
+	int32 PartIdx = INDEX_NONE;
+	bool bExplosive = true;
+	if (Event.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& P = static_cast<const FPointDamageEvent&>(Event);
+		Dir = P.ShotDirection.GetSafeNormal();
+		if (P.HitInfo.GetComponent())
+		{
+			if (const int32* Found = PartOfMesh.Find(P.HitInfo.GetComponent()))
+			{
+				PartIdx = *Found;
+				Point = P.HitInfo.ImpactPoint;
+				bExplosive = false;
+			}
+		}
+		else
+		{
+			Point = P.HitInfo.ImpactPoint;
+		}
+	}
+	if (DamageCauser && bExplosive)
+	{
+		Dir = (GetCenter() - Point).GetSafeNormal();
+	}
+	if (bExplosive)
+	{
+		// Esplosione / crollo: tutto il corpo
+		if (Damage >= 130.f && !IsCelestial())
+		{
+			if (!bDead) { Die(Dir, DamageCauser, 2); }
+			Gib(Dir + FVector(0, 0, 0.6f), Damage * 6.f);
+			return Damage;
+		}
+		PartIdx = Torso;
+		Point = GetCenter();
+		Vel += Dir * Damage * 8.f + FVector(0, 0, Damage * 4.f);
+	}
+	const bool bByPlayer = Cast<AEyeSurvivor>(DamageCauser) != nullptr;
+	if (bByPlayer && Team == EyeTeam::Allies && !bDead)
+	{
+		Damage *= 0.25f;   // fuoco amico: fa poco male, si lamenta
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("civil_scream"), GetHeadLocation(), 0.7f, 1.2f, 3000.f); }
+	}
+	HitPart(PartIdx, Damage, Point, Dir, bExplosive);
+	if (!bDead)
+	{
+		if (bByPlayer && !bHostileToPlayer && Team != EyeTeam::Allies && Kind != EEyeEnemyKind::Mourner)
+		{
+			Provoke(DamageCauser->GetActorLocation());
+		}
+		if (AEyeTerraEnemy* By = Cast<AEyeTerraEnemy>(DamageCauser))
+		{
+			if (IsEnemyOf(By) || By->IsEnemyOf(this)) { Target = By; }
+		}
+		Alert(DamageCauser ? DamageCauser->GetActorLocation() : Point - Dir * 1000.f);
+	}
+	return Damage;
+}
+
+void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, const FVector& Dir, bool bExplosive)
+{
+	if (PartIdx == INDEX_NONE || Parts[PartIdx].bDetached)
+	{
+		return;
+	}
+	FEyeBodyPart& P = Parts[PartIdx];
+	const float D = Damage * P.DamageMul;
+	P.HP -= D;
+	BleedFX(Point, Dir, FMath::Clamp((int32)(D / 6.f), 4, 22));
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		const FName Snd = (Kind == EEyeEnemyKind::Spider) ? FName("impact_metal") : (IsCelestial() ? FName("glass_hit") : FName("impact_flesh"));
+		S->Play(Snd, Point, 0.8f, FMath::FRandRange(0.85f, 1.15f), 4000.f);
+	}
+	FlinchTime = 0.18f;
+	Vel += Dir * FMath::Min(D * 4.f, 500.f) * (IsCelestial() ? 0.2f : 1.f);
+
+	if (!P.bVital || PartIdx == Torso)
+	{
+		Health -= (PartIdx == Torso) ? D : D * 0.35f;
+	}
+	AActor* Player = ThePlayer(GetWorld());
+	if (P.HP <= 0.f)
+	{
+		if (P.bDetachable)
+		{
+			Detach(PartIdx, Dir, D);
+		}
+		if (P.bVital && !bDead)
+		{
+			const int32 Style = (PartIdx == Head || PartIdx == Eye) ? 1 : 0;
+			Die(Dir, Player, Style);
+			if (PartIdx == Torso && D > 90.f && !IsCelestial())
+			{
+				Gib(Dir, D * 8.f);
+			}
+		}
+	}
+	if (!bDead && Health <= 0.f)
+	{
+		Die(Dir, Player, 0);
+	}
+	// Senza gambe: si striscia
+	if (!bDead && Kind != EEyeEnemyKind::Spider && !IsCelestial())
+	{
+		int32 LegsLeft = 0;
+		for (int32 L : Legs) { LegsLeft += Parts[L].bDetached ? 0 : 1; }
+		if (LegsLeft < 2 && !bCrawling)
+		{
+			bCrawling = true;
+			DownTime = 0.f;
+		}
+	}
+	if (Kind == EEyeEnemyKind::Spider && !bDead)
+	{
+		int32 LegsLeft = 0;
+		for (int32 L : Legs) { LegsLeft += Parts[L].bDetached ? 0 : 1; }
+		if (LegsLeft <= 3) { DownTime = FMath::Max(DownTime, 2.5f); }
+	}
+}
+
+void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
+{
+	FEyeBodyPart& P = Parts[PartIdx];
+	if (P.bDetached)
+	{
+		return;
+	}
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	// stacca anche i figli
+	TArray<int32> Stack = { PartIdx };
+	while (Stack.Num())
+	{
+		const int32 I = Stack.Pop();
+		FEyeBodyPart& Q = Parts[I];
+		if (Q.bDetached && I != PartIdx)
+		{
+			continue;
+		}
+		Q.bDetached = true;
+		for (UStaticMeshComponent* M : Q.Meshes)
+		{
+			if (!M->IsVisible())
+			{
+				continue;
+			}
+			if (FX)
+			{
+				const FVector Size = M->GetComponentScale() * 100.f;
+				const FVector4 CPD(M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[0] : 0.f,
+					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[1] : 0.f,
+					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[2] : 0.f, 0.f);
+				FLinearColor C(CPD.X, CPD.Y, CPD.Z);
+				const FVector V = Dir * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
+				if (Size.GetMax() < 60.f || !IsCelestial())
+				{
+					FX->Gib(M->GetComponentLocation(), V, Size, C, M->GetComponentQuat(), IsCelestial() ? 6.f : 40.f);
+				}
+			}
+			M->SetVisibility(false);
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		for (int32 c = 0; c < Parts.Num(); ++c)
+		{
+			if (Parts[c].Parent == I) { Stack.Add(c); }
+		}
+	}
+	// Il moncone spruzza
+	if (!IsCelestial())
+	{
+		FEyeBleeder B;
+		B.At = (P.Parent != INDEX_NONE) ? Parts[P.Parent].Pivot : Body.Get();
+		B.Time = 2.5f;
+		B.bDark = Kind == EEyeEnemyKind::Spider;
+		Bleeders.Add(B);
+	}
+	if (FX)
+	{
+		const FVector Where = P.Pivot->GetComponentLocation();
+		BleedFX(Where, Dir, 22);
+		if (PartIdx == Head && IsDaisy())
+		{
+			const bool bRed = Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter;
+			FX->Petals(Where + FVector(0, 0, 25), 26, bRed ? FLinearColor(0.42f, 0.015f, 0.015f) : FLinearColor(0.78f, 0.76f, 0.7f));
+			FX->Blood(Where, FVector(0, 0, 1), 40, 900.f, 0.8f);
+		}
+		else if (PartIdx == Head && IsHuman())
+		{
+			FX->Blood(Where, FVector(0, 0, 1), 60, 1100.f, 0.6f);
+			FX->Debris(Where, FLinearColor(0.3f, 0.02f, 0.02f), 8, FVector(0, 0, 300.f), 400.f, 6.f);
+		}
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(Kind == EEyeEnemyKind::Spider ? FName("metal_break") : FName("gore"), P.Pivot->GetComponentLocation(), 1.f, FMath::FRandRange(0.85f, 1.1f), 5000.f);
+	}
+	if (P.bArm && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
+	{
+		// senza un braccio il fucile cade
+		Detach(Weapon, Dir, 100.f);
+	}
+}
+
+void AEyeTerraEnemy::Gib(const FVector& Dir, float Force)
+{
+	for (int32 i = 0; i < Parts.Num(); ++i)
+	{
+		if (!Parts[i].bDetached && i != Torso)
+		{
+			Detach(i, (Dir + FMath::VRand() * 0.6f).GetSafeNormal(), Force * 0.15f);
+		}
+	}
+	// anche il busto va in pezzi
+	if (Torso != INDEX_NONE && !Parts[Torso].bDetached)
+	{
+		Parts[Torso].bDetachable = true;
+		Detach(Torso, Dir, Force * 0.15f);
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FVector C = GetCenter();
+		if (Kind == EEyeEnemyKind::Spider)
+		{
+			FX->Sparks(C, FVector::UpVector, 40, FLinearColor(1.f, 0.7f, 0.25f), 1800.f);
+			FX->Debris(C, GoldC, 20, Dir * 400.f, 700.f, 14.f);
+		}
+		else
+		{
+			FX->Blood(C, Dir + FVector(0, 0, 0.5f), 90, 1100.f, 0.9f);
+			FX->Debris(C, FLinearColor(0.25f, 0.02f, 0.02f), 16, Dir * 300.f, 600.f, 10.f);
+		}
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(TEXT("gib"), GetCenter(), 1.f, FMath::FRandRange(0.85f, 1.05f), 6000.f);
+	}
+	SetLifeSpan(20.f);
+}
+
+void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
+{
+	if (bDead)
+	{
+		return;
+	}
+	bDead = true;
+	DeadTime = 0.f;
+	FallDir = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
+	if (FallDir.IsNearlyZero()) { FallDir = -GetActorForwardVector(); }
+	UEyeSfx* S = UEyeSfx::Get(this);
+	if (S)
+	{
+		const FName Snd = (Kind == EEyeEnemyKind::Spider) ? FName("spider_death") : (IsCelestial() ? FName("celestial_death") : (IsHuman() ? FName("human_death") : FName("daisy_death")));
+		S->Play(Snd, GetCenter(), 1.f, FMath::FRandRange(0.9f, 1.1f), IsCelestial() ? 40000.f : 6000.f);
+	}
+	if (AEyeSurvivor* P = Cast<AEyeSurvivor>(Killer))
+	{
+		static const int32 Points[] = { 0, 100, 120, 150, 1500, 130, 250, 0, 0, 1200, 1400 };
+		const int32 Pts = Points[FMath::Clamp((int32)Kind, 0, (int32)UE_ARRAY_COUNT(Points) - 1)];
+		FString How;
+		if (Style == 1) { How = TEXT("COLPO ALLA TESTA"); }
+		if (Style == 2) { How = TEXT("A PEZZI"); }
+		if (Style == 3) { How = TEXT("GIUSTIZIATO"); }
+		const bool bInnocent = Kind == EEyeEnemyKind::Mourner || ((Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader) && !bHostileToPlayer);
+		P->AddKill(Pts * (Style ? 2 : 1), How, bInnocent);
+	}
+	// Chi muore lascia qualcosa
+	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+	{
+		using namespace EyeItems;
+		const FVector At = GetActorLocation() + FVector(0, 0, 30);
+		const FVector Side = FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
+		switch (Kind)
+		{
+		case EEyeEnemyKind::Raider: D->SpawnPickup(At, FMath::RandBool() ? 2 : 0); if (FMath::FRand() < 0.5f) { D->SpawnItem(At + Side, Teeth, FMath::RandRange(2, 6)); } break;
+		case EEyeEnemyKind::Cutter: D->SpawnPickup(At, FMath::RandRange(0, 3) == 0 ? 3 : 1); if (FMath::FRand() < 0.4f) { D->SpawnItem(At + Side, Meat, 1); } break;
+		case EEyeEnemyKind::Spider: if (FMath::FRand() < 0.5f) { D->SpawnPickup(At, 1); } D->SpawnItem(At + Side, EyeItems::Gold, FMath::RandRange(1, 2)); break;
+		case EEyeEnemyKind::Bandit: D->SpawnPickup(At, FMath::RandBool() ? 2 : 0); D->SpawnItem(At + Side, Teeth, FMath::RandRange(4, 14)); if (FMath::FRand() < 0.4f) { D->SpawnItem(At - Side, Powder, 2); } break;
+		case EEyeEnemyKind::Brute: D->SpawnPickup(At, 1); D->SpawnItem(At + Side, Teeth, FMath::RandRange(10, 25)); D->SpawnItem(At - Side, Scrap, FMath::RandRange(3, 6)); break;
+		case EEyeEnemyKind::Civilian: case EEyeEnemyKind::Trader: D->SpawnItem(At + Side, Teeth, FMath::RandRange(1, 8)); if (FMath::FRand() < 0.5f) { D->SpawnItem(At - Side, Food, 1); } break;
+		case EEyeEnemyKind::Celestial: D->SpawnPickup(At, 4); D->SpawnPickup(At + FVector(60, 0, 0), 3); D->SpawnItem(At + Side, Crystals, FMath::RandRange(3, 5)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(2, 4)); break;
+		case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: D->SpawnPickup(At, 4); D->SpawnItem(At + Side, Crystals, FMath::RandRange(2, 4)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(1, 3)); break;
+		default: break;
+		}
+	}
+	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))
+	{
+		Pl->OnNpcDied(this, Killer);
+	}
+	if (IsCelestial())
+	{
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->LightShards(GetCenter(), 120, FLinearColor(0.85f, 0.9f, 1.f), 2200.f);
+			FX->Flash(GetCenter(), FLinearColor(0.8f, 0.9f, 1.f), 3000000.f, 20000.f, 1.5f);
+		}
+		AEyeSurvivor::Shake(this, GetCenter(), 1.f, 8000.f);
+	}
+	if (Glow) { Glow->SetIntensity(0.f); }
+	SetLifeSpan(IsCelestial() ? 6.f : 90.f);
+}
+
+void AEyeTerraEnemy::Kicked(const FVector& Dir, AActor* By)
+{
+	if (bDead || IsCelestial())
+	{
+		return;
+	}
+	Vel += Dir * 900.f + FVector(0, 0, 350.f);
+	DownTime = (Kind == EEyeEnemyKind::Spider) ? 2.f : 3.5f;
+	FallDir = Dir;
+	BleedFX(GetCenter(), Dir, 6);
+	Alert(By ? By->GetActorLocation() : GetActorLocation());
+}
+
+void AEyeTerraEnemy::Execute(AActor* By)
+{
+	if (bDead)
+	{
+		return;
+	}
+	const FVector Down(0, 0, -1);
+	if (Head != INDEX_NONE && !IsCelestial())
+	{
+		Parts[Head].bDetachable = true;
+		Detach(Head, FVector(0, 0, 1), 200.f);
+	}
+	Die(Down, By, 3);
+}
+
+void AEyeTerraEnemy::Alert(const FVector& Where)
+{
+	if (bDead)
+	{
+		return;
+	}
+	LastSeen = Where;
+	if (Kind == EEyeEnemyKind::Mourner)
+	{
+		// le margherite dolenti scappano piangendo
+		if (!bAlerted)
+		{
+			bAlerted = true;
+			StateTime = 0.f;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("daisy_wail"), GetHeadLocation(), 0.9f, FMath::FRandRange(0.9f, 1.1f), 6000.f); }
+		}
+		return;
+	}
+	if (!bAlerted)
+	{
+		bAlerted = true;
+		StateTime = 0.f;
+		if (UEyeSfx* S = UEyeSfx::Get(this))
+		{
+			const FName Snd = (Kind == EEyeEnemyKind::Spider) ? FName("spider_screech") : (IsCelestial() ? FName("celestial_choir") : (IsHuman() ? (Team == EyeTeam::Bandits ? FName("bandit_shout") : FName("civil_scream")) : FName("raider_shout")));
+			S->Play(Snd, GetHeadLocation(), 1.f, FMath::FRandRange(0.9f, 1.1f), IsCelestial() ? 30000.f : 7000.f);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Comportamento
+// ----------------------------------------------------------------------
+namespace
+{
+	FVector EyeOf(const AActor* A)
+	{
+		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(A)) { return S->GetEye(); }
+		if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A)) { return E->GetCenter() + FVector(0, 0, 40); }
+		return A ? A->GetActorLocation() : FVector::ZeroVector;
+	}
+	bool IsGone(const AActor* A)
+	{
+		if (!A) { return true; }
+		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(A)) { return S->IsDead(); }
+		if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A)) { return E->IsDead(); }
+		return false;
+	}
+}
+
+bool AEyeTerraEnemy::CanSee(AActor* At) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!At || !W || IsGone(At))
+	{
+		return false;
+	}
+	return W->LineOfSight(GetHeadLocation(), EyeOf(At));
+}
+
+void AEyeTerraEnemy::FireBurstShot(AActor* At)
+{
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	if (!D || !At || Weapon == INDEX_NONE || Parts[Weapon].bDetached)
+	{
+		return;
+	}
+	const FVector Muzzle = Parts[Weapon].Pivot->GetComponentTransform().TransformPosition(FVector(52, 0, 2));
+	const FVector AimAt = EyeOf(At) - FVector(0, 0, 40) + At->GetVelocity() * 0.12f;
+	const float Dist = FVector::Dist(Muzzle, AimAt);
+	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(1.8f + Dist / 2500.f));
+	const float Dmg = (Kind == EEyeEnemyKind::Raider) ? 16.f : (Team == EyeTeam::Allies ? 22.f : (Kind == EEyeEnemyKind::Civilian ? 12.f : 14.f));
+	D->FireBullet(Muzzle, Dir * 5200.f, Dmg, this);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 40000.f, 900.f, 0.06f);
+		FEyeParticle P;
+		P.Pos = Muzzle;
+		P.Size = FVector(14.f);
+		P.Life = 0.05f;
+		P.Gravity = 0.f;
+		P.Color = FLinearColor(1.f, 0.55f, 0.2f);
+		P.Emissive = 40.f;
+		P.Flags = EyeFX::Shrink;
+		FX->Spawn(P, true);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(TEXT("shot_enemy"), Muzzle, 0.9f, FMath::FRandRange(0.9f, 1.1f), 15000.f);
+	}
+}
+
+void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
+{
+	StateTime += Dt;
+	WishDir = FVector::ZeroVector;
+	WishSpeed = 0.f;
+	const FVector Me = GetActorLocation();
+	SeenTimer -= Dt;
+	TargetTimer -= Dt;
+	if (TargetTimer <= 0.f)
+	{
+		TargetTimer = FMath::FRandRange(0.4f, 0.8f);
+		ChooseTarget(Player);
+	}
+	AActor* T = Target.Get();
+	if (IsGone(T)) { T = nullptr; Target = nullptr; }
+	bool bSee = false;
+	if (T)
+	{
+		const FVector TP = T->GetActorLocation();
+		const float D = FVector::Dist(Me, TP);
+		bSee = D < 6500.f && CanSee(T);
+		if (bSee)
+		{
+			const FVector ToP = (TP - Me).GetSafeNormal2D();
+			const bool bFacing = FVector::DotProduct(ToP, FRotator(0, Yaw, 0).Vector()) > 0.2f;
+			if (!bAlerted && Kind != EEyeEnemyKind::Mourner && (bFacing || D < 1200.f || Team == EyeTeam::Allies) && D < (Kind == EEyeEnemyKind::Spider ? 4000.f : 5500.f))
+			{
+				Alert(TP);
+			}
+			if (bAlerted) { LastSeen = TP; }
+		}
+	}
+	else if (bAlerted && Team != EyeTeam::Monsters && StateTime > 6.f)
+	{
+		bAlerted = false;   // nessuno da combattere: si torna a casa
+	}
+	const FVector ToLast = LastSeen - Me;
+	const float DistLast = FVector(ToLast.X, ToLast.Y, 0).Size();
+
+	if (Kind == EEyeEnemyKind::Mourner)
+	{
+		if (bAlerted && StateTime < 6.f)
+		{
+			WishDir = -ToLast.GetSafeNormal2D();
+			WishSpeed = 380.f;
+		}
+		else
+		{
+			bAlerted = false;
+			VoiceTimer -= Dt;
+			if (VoiceTimer <= 0.f)
+			{
+				VoiceTimer = FMath::FRandRange(5.f, 12.f);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("daisy_sob"), GetHeadLocation(), 0.6f, FMath::FRandRange(0.85f, 1.15f), 3500.f); }
+			}
+		}
+		return;
+	}
+
+	// I sopravvissuti disarmati e i mercanti scappano dai mostri
+	if (bAlerted && (!bArmed || Kind == EEyeEnemyKind::Trader) && IsHuman())
+	{
+		WishDir = -(LastSeen - Me).GetSafeNormal2D();
+		WishSpeed = 420.f;
+		if (StateTime > 5.f) { bAlerted = false; }
+		return;
+	}
+	if (!bAlerted)
+	{
+		// Gli alleati ti seguono (se non gli hai detto di aspettare)
+		if (Team == EyeTeam::Allies && Player && !Player->IsDead() && !bWaiting)
+		{
+			const FVector To = Player->GetActorLocation() - Me;
+			const float D = To.Size2D();
+			WishDir = To.GetSafeNormal2D();
+			WishSpeed = D > 1400.f ? 560.f : (D > 450.f ? 330.f : 0.f);
+			if (D > 6000.f)
+			{
+				// troppo lontano: ti raggiunge (ombra fra le rovine)
+				SetActorLocation(Player->GetActorLocation() - Player->GetView().Vector().GetSafeNormal2D() * 400.f + FVector(0, 0, 50));
+			}
+			return;
+		}
+		// I mercanti stanno al banco e ti guardano
+		if (Kind == EEyeEnemyKind::Trader)
+		{
+			WishSpeed = 0.f;
+			if (Player && FVector::Dist2D(Player->GetActorLocation(), Me) < 900.f)
+			{
+				Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((Player->GetActorLocation() - Me).Rotation().Yaw - Yaw), Dt, 3.f);
+			}
+			else if (FVector::Dist2D(Me, Home) > 120.f)
+			{
+				WishDir = (Home - Me).GetSafeNormal2D();
+				WishSpeed = 150.f;
+			}
+			return;
+		}
+		// Vagano attorno a casa
+		const float R = bHomeSet ? HomeRadius : 1500.f;
+		if (FVector::Dist2D(Me, WanderTarget) < 150.f || StateTime > 8.f)
+		{
+			WanderTarget = Home + FVector(FMath::FRandRange(-R, R), FMath::FRandRange(-R, R), 0.f);
+			StateTime = 0.f;
+		}
+		WishDir = (WanderTarget - Me).GetSafeNormal2D();
+		WishSpeed = (Kind == EEyeEnemyKind::Spider) ? 300.f : (FMath::Fmod(StateTime, 8.f) > 5.f ? 0.f : 170.f);
+		return;
+	}
+
+	VoiceTimer -= Dt;
+	if (VoiceTimer <= 0.f)
+	{
+		VoiceTimer = FMath::FRandRange(4.f, 9.f);
+		if (UEyeSfx* S = UEyeSfx::Get(this))
+		{
+			S->Play(Kind == EEyeEnemyKind::Spider ? FName("spider_chitter") : (IsHuman() ? FName("bandit_shout") : FName("raider_shout")), GetHeadLocation(), 0.7f, FMath::FRandRange(0.85f, 1.15f), 5000.f);
+		}
+	}
+
+	SideTimer -= Dt;
+	if (SideTimer <= 0.f)
+	{
+		SideTimer = FMath::FRandRange(1.2f, 2.8f);
+		SideSign = -SideSign;
+	}
+	const FVector Fwd = ToLast.GetSafeNormal2D();
+	const FVector Side = FVector(-Fwd.Y, Fwd.X, 0.f) * SideSign;
+
+	switch (Kind)
+	{
+	case EEyeEnemyKind::Raider:
+	case EEyeEnemyKind::Bandit:
+	case EEyeEnemyKind::Civilian:
+	{
+		if (!bSee || DistLast > 3000.f) { WishDir = Fwd; WishSpeed = 520.f; }
+		else if (DistLast < 1100.f) { WishDir = (-Fwd + Side).GetSafeNormal(); WishSpeed = 420.f; }
+		else { WishDir = Side; WishSpeed = 330.f; }
+		// i difensori non escono dal recinto
+		if (bHomeSet && Team != EyeTeam::Allies && FVector::Dist2D(Me + WishDir * 200.f, Home) > HomeRadius + 600.f) { WishDir = (Home - Me).GetSafeNormal2D(); }
+		if (bSee && T && DownTime <= 0.f && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
+		{
+			FireTimer -= Dt;
+			if (FireTimer <= 0.f)
+			{
+				FireTimer = FMath::FRandRange(1.6f, 3.0f) * (Kind == EEyeEnemyKind::Civilian ? 1.4f : 1.f);
+				BurstLeft = (Kind == EEyeEnemyKind::Civilian) ? FMath::RandRange(1, 2) : FMath::RandRange(3, 5);
+				BurstTimer = 0.f;
+			}
+		}
+		if (BurstLeft > 0 && T)
+		{
+			BurstTimer -= Dt;
+			if (BurstTimer <= 0.f)
+			{
+				BurstTimer = (Kind == EEyeEnemyKind::Civilian) ? 0.3f : 0.11f;
+				--BurstLeft;
+				FireBurstShot(T);
+			}
+		}
+		break;
+	}
+	case EEyeEnemyKind::Brute:
+	{
+		// avanza dritto, spara da vicino col fucile a pompa
+		WishDir = (DistLast > 700.f) ? (Fwd + Side * 0.2f).GetSafeNormal() : Side;
+		WishSpeed = (DistLast > 700.f) ? 300.f : 160.f;
+		FireTimer -= Dt;
+		if (bSee && T && DownTime <= 0.f && DistLast < 1600.f && FireTimer <= 0.f && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
+		{
+			FireTimer = FMath::FRandRange(1.3f, 2.0f);
+			FireShotgun(T);
+		}
+		break;
+	}
+	case EEyeEnemyKind::Cutter:
+	{
+		WishDir = (DistLast > 600.f) ? (Fwd + Side * 0.35f).GetSafeNormal() : Fwd;
+		WishSpeed = 820.f;
+		AttackTimer -= Dt;
+		if (T && bSee && DistLast < 190.f && AttackTimer <= 0.f)
+		{
+			AttackTimer = 1.1f;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetCenter(), 1.f, 0.8f, 3000.f); }
+			FPointDamageEvent Ev;
+			Ev.Damage = 38.f;
+			Ev.ShotDirection = Fwd;
+			T->TakeDamage(Ev.Damage, Ev, nullptr, this);
+		}
+		break;
+	}
+	case EEyeEnemyKind::Spider:
+	{
+		WishDir = (DistLast > 900.f) ? (Fwd + Side * 0.5f).GetSafeNormal() : Fwd;
+		WishSpeed = 980.f;
+		AttackTimer -= Dt;
+		if (T && bSee && DistLast < 750.f && DistLast > 200.f && MoveState.bGround && AttackTimer <= 0.f)
+		{
+			AttackTimer = 2.2f;
+			LeapTime = 1.f;
+			const FVector To = (T->GetActorLocation() - Me);
+			Vel = To.GetSafeNormal2D() * 1350.f + FVector(0, 0, 480.f + FMath::Max(0.f, (float)To.Z) * 0.8f);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("spider_screech"), GetCenter(), 1.f, 1.2f, 5000.f); }
+		}
+		if (LeapTime > 0.f && T && FVector::Dist(GetCenter(), T->GetActorLocation() + FVector(0, 0, 90)) < 170.f)
+		{
+			LeapTime = 0.f;
+			FPointDamageEvent Ev;
+			Ev.Damage = 30.f;
+			Ev.ShotDirection = Fwd;
+			T->TakeDamage(Ev.Damage, Ev, nullptr, this);
+			Vel = -Fwd * 500.f + FVector(0, 0, 300.f);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+void AEyeTerraEnemy::ThinkCelestial(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Me = GetActorLocation();
+	if (!Player || !W)
+	{
+		return;
+	}
+	const FVector P = Player->GetEye();
+	// Galleggia a distanza, in alto, girando attorno
+	const FVector Flat = (Me - P).GetSafeNormal2D();
+	const FVector Orbit = FVector(-Flat.Y, Flat.X, 0.f) * SideSign;
+	const float Ground = W->GroundZ(Me);
+	FVector Goal = P + Flat * 3000.f + Orbit * 800.f;
+	Goal.Z = FMath::Max(Ground, W->GroundZ(Goal)) + HoverHeight;
+	const FVector Acc = (Goal - Me).GetClampedToMaxSize(1000.f) * 0.9f;
+	Vel = FMath::VInterpTo(Vel, Acc, Dt, 0.8f);
+	FVector NewPos = Me + Vel * Dt;
+	NewPos.Z = FMath::Max(NewPos.Z, Ground + 700.f);
+	SetActorLocation(NewPos);
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((P - Me).Rotation().Yaw - Yaw), Dt, 1.5f);
+
+	if (!bAlerted && FVector::Dist(Me, P) < 9000.f)
+	{
+		Alert(P);
+	}
+	if (!bAlerted || Eye == INDEX_NONE || Parts[Eye].bDetached)
+	{
+		return;
+	}
+	const FVector EyePos = Parts[Eye].Pivot->GetComponentLocation();
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	switch (BeamPhase)
+	{
+	case 0:
+		BeamCooldown -= Dt;
+		VolleyTimer -= Dt;
+		if (VolleyTimer <= 0.f && W->LineOfSight(EyePos, P))
+		{
+			// una raffica di schegge di luce, a ventaglio
+			VolleyTimer = FMath::FRandRange(2.5f, 4.f);
+			if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				const FVector To = (P - EyePos).GetSafeNormal();
+				for (int32 i = 0; i < 6; ++i)
+				{
+					D->FireBullet(EyePos + To * 200.f, FMath::VRandCone(To, FMath::DegreesToRadians(7.f)) * 3600.f, 12.f, this, FLinearColor(0.7f, 0.85f, 1.f), 0.f);
+				}
+			}
+			if (S) { S->Play(TEXT("celestial_charge"), EyePos, 0.6f, 1.6f, 20000.f); }
+		}
+		if (BeamCooldown <= 0.f && W->LineOfSight(EyePos, P))
+		{
+			BeamPhase = 1;
+			BeamTime = 1.15f;
+			BeamAim = P;
+			if (S) { S->Play(TEXT("celestial_charge"), EyePos, 1.f, 1.f, 25000.f); }
+		}
+		break;
+	case 1:
+	{
+		// mira: un filo rosso che insegue (in ritardo) il giocatore
+		BeamTime -= Dt;
+		BeamAim = FMath::VInterpTo(BeamAim, P - FVector(0, 0, 30), Dt, 3.f);
+		BeamDir = (BeamAim - EyePos).GetSafeNormal();
+		if (FX) { FX->Beam(EyePos, EyePos + BeamDir * 12000.f, FLinearColor(1.f, 0.1f, 0.05f), 3.f, 0.03f); }
+		if (BeamTime <= 0.f)
+		{
+			BeamPhase = 2;
+			BeamTime = 0.6f;
+			// il raggio: scava dove tocca, uccide chi attraversa
+			FIntVector V;
+			FVector Hit, N;
+			float D = 12000.f;
+			const bool bHit = W->Raycast(EyePos + BeamDir * 300.f, BeamDir, 12000.f, V, Hit, N, D);
+			const FVector End = bHit ? Hit : EyePos + BeamDir * 12000.f;
+			if (FX)
+			{
+				FX->Beam(EyePos, End, FLinearColor(1.f, 0.92f, 0.7f), 70.f, 0.6f);
+				FX->Beam(EyePos, End, FLinearColor(1.f, 1.f, 1.f), 25.f, 0.6f);
+				FX->Flash(End, FLinearColor(1.f, 0.85f, 0.6f), 900000.f, 4000.f, 0.8f);
+				FX->LightShards(End, 30, FLinearColor(1.f, 0.9f, 0.7f), 1200.f);
+			}
+			if (bHit)
+			{
+				W->CarveLine(End - BeamDir * 100.f, End + BeamDir * 1100.f, 170.f);
+				if (FX) { FX->Fireball(End, 200.f); }
+			}
+			if (S)
+			{
+				S->Play(TEXT("celestial_beam"), EyePos, 1.f, 1.f, 30000.f);
+				S->Play(TEXT("explosion_near"), End, 0.8f, 1.2f, 15000.f);
+			}
+			AEyeSurvivor::Shake(this, End, 0.9f, 4000.f);
+			const float Miss = FMath::PointDistToSegment(P, EyePos, End);
+			if (Miss < 180.f)
+			{
+				FPointDamageEvent Ev;
+				Ev.Damage = 95.f;
+				Ev.ShotDirection = BeamDir;
+				Player->TakeDamage(Ev.Damage, Ev, nullptr, this);
+			}
+		}
+		break;
+	}
+	case 2:
+		BeamTime -= Dt;
+		if (BeamTime <= 0.f)
+		{
+			BeamPhase = 0;
+			BeamCooldown = FMath::FRandRange(2.5f, 4.5f);
+		}
+		break;
+	}
+}
+
+void AEyeTerraEnemy::Move(float Dt)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	FVector Feet = GetActorLocation();
+	if (!W->IsGeneratedAt(Feet))
+	{
+		return; // fuori dal mondo caricato: fermo
+	}
+	const bool bDown = DownTime > 0.f || bDead;
+	float Speed = WishSpeed;
+	if (bCrawling) { Speed = FMath::Min(Speed, 140.f); }
+	if (FlinchTime > 0.f) { Speed *= 0.3f; }
+	const bool bGround = MoveState.bGround;
+	if (!bDown && (bGround || bClimbing))
+	{
+		const FVector WantVel = WishDir * Speed;
+		const float Acc = 3000.f * Dt;
+		Vel.X = FMath::FInterpConstantTo(Vel.X, WantVel.X, Dt, 3000.f);
+		Vel.Y = FMath::FInterpConstantTo(Vel.Y, WantVel.Y, Dt, 3000.f);
+		(void)Acc;
+	}
+	else if (bGround)
+	{
+		Vel.X = FMath::FInterpTo(Vel.X, 0.f, Dt, 4.f);
+		Vel.Y = FMath::FInterpTo(Vel.Y, 0.f, Dt, 4.f);
+	}
+	if (bClimbing && !bDown)
+	{
+		Vel.Z = 450.f;
+	}
+	else
+	{
+		Vel.Z -= 1500.f * Dt;
+	}
+	Vel.Z = FMath::Max(Vel.Z, -4000.f);
+	FEyeMoveResult R;
+	R.bGround = bGround;
+	const FVector H = (bDead || bCrawling) ? FVector(Half.X, Half.Y, FMath::Min(Half.Z, 50.f)) : Half;
+	W->MoveBox(Feet, Vel, H, Dt, 52.f, R);
+	// Ostacolo: si salta (le margherite) o ci si arrampica (i ragni)
+	bClimbing = false;
+	if (R.bHitWall && !bDown && WishSpeed > 0.f)
+	{
+		if (Kind == EEyeEnemyKind::Spider)
+		{
+			bClimbing = true;
+		}
+		else if (R.bGround || bGround)
+		{
+			Vel.Z = 620.f;
+			if (FMath::FRand() < 0.3f) { SideTimer = 0.f; }
+		}
+	}
+	MoveState = R;
+	SetActorLocation(Feet);
+	// Caduto nel vuoto (sotto il mondo): via
+	if (Feet.Z < -2000.f)
+	{
+		Destroy();
+	}
+}
+
+void AEyeTerraEnemy::Animate(float Dt)
+{
+	const float HS = FVector(Vel.X, Vel.Y, 0.f).Size();
+	if (Kind == EEyeEnemyKind::Spider)
+	{
+		WalkPhase += HS * Dt * 0.025f;
+	}
+	else
+	{
+		// un ciclo (due passi) lungo 1,4 m camminando, fino a 2,8 m correndo: la cadenza sale con la velocita'
+		WalkPhase += HS * Dt * 2.f * PI / (140.f + HS * 0.35f);
+	}
+	const float Move = FMath::Clamp(HS / 400.f, 0.f, 1.2f);
+	AnimMove = FMath::FInterpTo(AnimMove, FMath::Clamp(HS / 300.f, 0.f, 1.2f), Dt, 6.f);
+	if (!bDead && HS > 50.f && !IsCelestial())
+	{
+		const float MoveYaw = FMath::RadiansToDegrees(FMath::Atan2(Vel.Y, Vel.X));
+		const bool bFaceTarget = bAlerted && bArmed && (Kind == EEyeEnemyKind::Raider || IsHuman());
+		const float Want = bFaceTarget ? (LastSeen - GetActorLocation()).Rotation().Yaw : MoveYaw;
+		Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Want - Yaw), Dt, 8.f);
+	}
+	else if (!bDead && bAlerted && bArmed && (Kind == EEyeEnemyKind::Raider || IsHuman()))
+	{
+		Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((LastSeen - GetActorLocation()).Rotation().Yaw - Yaw), Dt, 6.f);
+	}
+	if (!IsCelestial())
+	{
+		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	}
+
+	// Il corpo intero: a terra, morto, strisciante, arrampicato
+	float BodyPitch = 0.f;
+	if (bDead || DownTime > 0.f)
+	{
+		FallAngle = FMath::FInterpTo(FallAngle, 88.f, Dt, bDead ? 5.f : 9.f);
+	}
+	else
+	{
+		FallAngle = FMath::FInterpTo(FallAngle, bCrawling ? 82.f : 0.f, Dt, 6.f);
+	}
+	BodyPitch = -FallAngle;
+	if (bClimbing) { BodyPitch = 70.f; }
+	if (FlinchTime > 0.f) { BodyPitch += 8.f; }
+	if (IsCelestial())
+	{
+		Body->SetRelativeRotation(FRotator(bDead ? -FallAngle * 0.3f : FMath::Sin(WalkPhase * 0.3f) * 4.f, Yaw, 0.f));
+	}
+	else
+	{
+		const float RelYaw = (bDead || DownTime > 0.f) ? FRotator::NormalizeAxis(FallDir.Rotation().Yaw - Yaw) : 0.f;
+		const float PivotZ = (Kind == EEyeEnemyKind::Spider) ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle)) * 20.f;
+		Body->SetRelativeLocationAndRotation(FVector(0, 0, PivotZ), FRotator(BodyPitch, RelYaw, 0.f));
+	}
+
+	const float T = GetWorld()->GetTimeSeconds();
+	switch (Kind)
+	{
+	case EEyeEnemyKind::Spider:
+	{
+		for (int32 i = 0; i < Legs.Num(); ++i)
+		{
+			const int32 L = Legs[i];
+			const int32 Side = (i < 4) ? -1 : 1;
+			const int32 k = i % 4;
+			const float Ph = WalkPhase + ((k + (Side > 0 ? 1 : 0)) % 2) * PI;
+			const float Swing = FMath::Sin(Ph) * 22.f * Move;
+			const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 25.f * Move;
+			float Splay = bDead ? 35.f : 0.f;
+			const float BaseYaw = Side * (90.f - (k - 1.5f) * 22.f);
+			Parts[L].Pivot->SetRelativeRotation(FRotator(Lift + Splay + (DownTime > 0.f ? FMath::Sin(T * 30.f + i) * 15.f : 0.f), BaseYaw + Swing * Side, 0.f));
+		}
+		break;
+	}
+	case EEyeEnemyKind::Wheel:
+	{
+		// i due anelli girano uno dentro l'altro
+		SpinAngle += Dt * (bDead ? 20.f : 70.f);
+		if (Rings.Num() == 2)
+		{
+			Parts[Rings[0]].Pivot->SetRelativeRotation(FRotator(SpinAngle, 0.f, 0.f));
+			Parts[Rings[1]].Pivot->SetRelativeRotation(FRotator(0.f, 90.f, SpinAngle * 0.8f));
+		}
+		if (bDead) { SetActorLocation(GetActorLocation() + FVector(0, 0, -500.f * Dt)); }
+		break;
+	}
+	case EEyeEnemyKind::Seraph:
+	{
+		// sei ali che battono, a coppie sfasate
+		for (int32 i = 0; i < Wings.Num(); ++i)
+		{
+			const float S = (i % 2) ? 1.f : -1.f;
+			const float Flap = FMath::Sin(T * 5.f + (i / 2) * 1.3f) * (bDead ? 3.f : 22.f);
+			const float Base = ((i / 2) - 1) * 35.f;
+			Parts[Wings[i]].Pivot->SetRelativeRotation(FRotator(Base, 0.f, S * Flap));
+		}
+		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeRotation(FRotator(0.f, T * 40.f, 0.f)); }
+		if (bDead) { SetActorLocation(GetActorLocation() + FVector(0, 0, -600.f * Dt)); }
+		break;
+	}
+	case EEyeEnemyKind::Celestial:
+	{
+		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeRotation(FRotator(FMath::Sin(T * 0.7f) * 6.f, T * 25.f, 0.f)); }
+		for (int32 i = 0; i < Legs.Num(); ++i)
+		{
+			const float Ph = T * 1.6f + i * 0.7f;
+			Parts[Legs[i]].Pivot->SetRelativeRotation(FRotator(FMath::Sin(Ph) * 14.f, 0.f, FMath::Cos(Ph * 0.8f) * 14.f));
+		}
+		for (int32 i = 0; i < Arms.Num(); ++i)
+		{
+			const float S = (i == 0) ? -1.f : 1.f;
+			Parts[Arms[i]].Pivot->SetRelativeRotation(FRotator(0.f, 0.f, S * FMath::Sin(T * 2.2f) * 18.f));
+		}
+		if (bDead)
+		{
+			// cade, lento, poi si sbriciola in luce
+			SetActorLocation(GetActorLocation() + FVector(0, 0, -400.f * Dt));
+		}
+		break;
+	}
+	default:
+	{
+		// Umani e margherite: un passo vero. La fase avanza con la lunghezza del passo (piu' corri, piu'
+		// lungo il passo e piu' alta la cadenza); il ginocchio si piega nella fase di volo e appena
+		// all'appoggio; il bacino scende quando le gambe sono aperte; il busto ondeggia, ruota contro
+		// le anche e si inclina in corsa; da fermi si respira e si sposta il peso.
+		const bool bKneel = (Kind == EEyeEnemyKind::Mourner) && !bAlerted && HS < 30.f;
+		const bool bAim = (Kind == EEyeEnemyKind::Raider || (IsHuman() && bArmed && Weapon != INDEX_NONE)) && bAlerted && !bDead && DownTime <= 0.f;
+		const float M = AnimMove;
+		const float Run = FMath::Clamp((HS - 250.f) / 350.f, 0.f, 1.f);
+		const float HipAmp = FMath::Lerp(24.f, 42.f, Run) * FMath::Min(M, 1.f);
+		for (int32 i = 0; i < Legs.Num(); ++i)
+		{
+			const int32 UL = Legs[i];
+			const float Ph = WalkPhase + (i == 0 ? 0.f : PI);
+			float Hip = FMath::Sin(Ph) * HipAmp;
+			// flessione: picco all'inizio del volo (gamba dietro che torna avanti), piccola all'appoggio
+			const float Swing = FMath::Max(0.f, FMath::Cos(Ph + PI * 0.3f));
+			float Knee = (FMath::Pow(Swing, 1.5f) * FMath::Lerp(55.f, 95.f, Run) + FMath::Max(0.f, FMath::Sin(Ph)) * 8.f) * FMath::Min(M, 1.f);
+			if (M < 0.05f && !bDead) { Knee = 4.f + FMath::Sin(T * 0.6f + i) * 2.f; Hip = (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 2.f; }   // il peso che passa da un piede all'altro
+			if (bKneel) { Hip = 85.f; Knee = -100.f; }
+			if (!MoveState.bGround && !bDead) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
+			Parts[UL].Pivot->SetRelativeRotation(FRotator(Hip, 0.f, 0.f));
+			for (int32 c = 0; c < Parts.Num(); ++c)
+			{
+				if (Parts[c].Parent == UL) { Parts[c].Pivot->SetRelativeRotation(FRotator(-Knee, 0.f, 0.f)); }
+			}
+		}
+		for (int32 i = 0; i < Arms.Num(); ++i)
+		{
+			const int32 U = Arms[i];
+			const float S = (i == 0) ? -1.f : 1.f;
+			// le braccia contro le gambe, piu' larghe e piegate in corsa; da fermi pendono e respirano
+			float Sh = -FMath::Sin(WalkPhase) * FMath::Lerp(22.f, 48.f, Run) * FMath::Min(M, 1.f) * S + Run * 12.f;
+			float Roll = S * (4.f + Run * 6.f);
+			if (M < 0.05f) { Sh = 3.f + FMath::Sin(T * 1.1f + i) * 1.5f; }
+			if (bAim) { Sh = 75.f + FMath::Sin(T * 1.7f) * 1.2f; Roll = S * -15.f; }
+			if (Kind == EEyeEnemyKind::Cutter && bAlerted && AttackTimer > 0.6f) { Sh = (i == 1) ? 150.f - (1.1f - AttackTimer) * 400.f : Sh; }
+			if (bKneel) { Sh = 40.f + FMath::Sin(T * 1.3f + i) * 6.f; Roll = S * 20.f; }
+			if (bCrawling && !bDead) { Sh = 160.f + FMath::Sin(T * 4.f + i * PI) * 30.f; }
+			Parts[U].Pivot->SetRelativeRotation(FMath::RInterpTo(Parts[U].Pivot->GetRelativeRotation(), FRotator(Sh, 0.f, Roll), Dt, 18.f));
+		}
+		if (Torso != INDEX_NONE && Head != INDEX_NONE && !Parts[Head].bDetached)
+		{
+			float Bow = 0.f;
+			if (bKneel) { Bow = -35.f + FMath::Sin(T * 2.7f) * 4.f; } // singhiozzi
+			const float Mv = FMath::Min(M, 1.f);
+			const float Bob = -FMath::Abs(FMath::Sin(WalkPhase)) * FMath::Lerp(3.f, 7.f, Run) * Mv + FMath::Sin(T * 1.6f) * 0.6f * (1.f - Mv);   // giu' a gambe aperte; il respiro
+			const float Lean = bAim ? -4.f : -Run * 10.f * Mv;                                  // in corsa ci si butta avanti
+			const float Sway = FMath::Sin(WalkPhase) * 3.f * Mv;                                 // il peso da un lato all'altro
+			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv;        // le spalle contro le anche
+			// la testa resta piu' ferma del busto (gli occhi stabilizzano)
+			Parts[Head].Pivot->SetRelativeRotation(FRotator(Bow * 0.6f - Lean * 0.6f, -Twist * 0.7f, FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
+			Parts[Torso].Pivot->SetRelativeRotation(FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
+			if (bKneel) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0, 0, 60)); }
+			else if (!bDead) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0, 0, 96.f + Bob)); }
+		}
+		break;
+	}
+	}
+
+	// I monconi spruzzano
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		for (int32 i = Bleeders.Num() - 1; i >= 0; --i)
+		{
+			FEyeBleeder& B = Bleeders[i];
+			B.Time -= Dt;
+			if (B.Time <= 0.f || !B.At)
+			{
+				Bleeders.RemoveAtSwap(i);
+				continue;
+			}
+			if (FMath::FRand() < 0.6f)
+			{
+				FX->Blood(B.At->GetComponentLocation(), B.At->GetUpVector() + FMath::VRand() * 0.3f, 2, 350.f * B.Time, 0.25f, B.bDark);
+			}
+		}
+	}
+}
+
+void AEyeTerraEnemy::SetPartsCollision(bool bOn)
+{
+	for (FEyeBodyPart& P : Parts)
+	{
+		if (P.bDetached) { continue; }
+		for (UStaticMeshComponent* M : P.Meshes)
+		{
+			if (M && M->IsVisible()) { M->SetCollisionEnabled(bOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision); }
+		}
+	}
+}
+
+void AEyeTerraEnemy::Tick(float DeltaSeconds)
+{
+	if (SlowTime > 0.f)
+	{
+		// il tempo dell'orologio vero, non quello rallentato
+		SlowTime -= DeltaSeconds / FMath::Max(CustomTimeDilation, 0.01f);
+		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
+	}
+	Super::Tick(DeltaSeconds);
+	// i lontani pensano piu' di rado (vedi in fondo): il loro passo di tempo e' piu' lungo
+	const float Dt = FMath::Min(DeltaSeconds, PrimaryActorTick.TickInterval > 0.f ? 0.25f : 0.05f);
+	AEyeSurvivor* Player = ThePlayer(GetWorld());
+	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
+	LeapTime = FMath::Max(0.f, LeapTime - Dt);
+	if (bDead)
+	{
+		DeadTime += Dt;
+		WishDir = FVector::ZeroVector;
+		if (!IsCelestial()) { Move(Dt); }
+		Animate(Dt);
+		return;
+	}
+	if (DownTime > 0.f && !bCrawling)
+	{
+		DownTime -= Dt;
+		if (DownTime <= 0.f) { FallAngle = 60.f; }
+	}
+	if (HackTime > 0.f)
+	{
+		HackTime -= Dt;
+		if (HackTime <= 0.f)
+		{
+			// l'effetto finisce: torna quello che era
+			Team = TeamBeforeHack;
+			bHostileToPlayer = bHostileBeforeHack;
+			Target = nullptr;
+			if (Glow && !IsCelestial()) { Glow->SetIntensity(0.f); }
+		}
+	}
+	if (Kind == EEyeEnemyKind::Seraph)
+	{
+		ThinkSeraph(Dt, Player);
+	}
+	else if (Kind == EEyeEnemyKind::Wheel)
+	{
+		ThinkWheel(Dt, Player);
+	}
+	else if (IsCelestial())
+	{
+		ThinkCelestial(Dt, Player);
+	}
+	else
+	{
+		if (DownTime <= 0.f || bCrawling)
+		{
+			Think(Dt, Player);
+		}
+		Move(Dt);
+	}
+	// Il livello di dettaglio: vicino l'animazione a ogni fotogramma, oltre 35 m una volta su due;
+	// oltre 150 m (dentro il fumo, non si vede) i pezzi smettono anche di prendere colpi
+	const float PD = Player ? FVector::Dist(GetActorLocation(), Player->GetActorLocation()) : 0.f;
+	if (!bFarAway && PD > 16000.f) { bFarAway = true; SetPartsCollision(false); }
+	else if (bFarAway && PD < 14000.f) { bFarAway = false; SetPartsCollision(true); }
+	// e pensano di rado: 30 volte al secondo oltre 50 m, 10 oltre 100 m (vicino: ogni fotogramma)
+	const float WantInterval = PD > 10000.f ? 0.1f : (PD > 5000.f ? 0.033f : 0.f);
+	if (!FMath::IsNearlyEqual(PrimaryActorTick.TickInterval, WantInterval)) { SetActorTickInterval(WantInterval); }
+	const int32 Every = PD > 3500.f ? 2 : 1;
+	// chi non si vede (dietro di te, dietro un muro, sopra la metro) non muove le ossa:
+	// l'animazione e' solo per gli occhi
+	bool bSeen = true;
+	for (const FEyeBodyPart& BP : Parts)
+	{
+		if (BP.Meshes.Num() && BP.Meshes[0]) { bSeen = BP.Meshes[0]->WasRecentlyRendered(0.25f); break; }
+	}
+	AnimSkipDt += Dt;
+	if ((bSeen && ++AnimFrame % Every == 0) || FlinchTime > 0.f)
+	{
+		Animate(FMath::Min(AnimSkipDt, 0.2f));
+		AnimSkipDt = 0.f;
+	}
+	// Troppo lontano dal giocatore: sparisce (il regista ne mette altri). Gli
+	// abitanti dei luoghi li toglie EyeTerraPlaces; gli alleati ti seguono.
+	if (Player && PlaceId == 0 && Team != EyeTeam::Allies && FVector::Dist2D(GetActorLocation(), Player->GetActorLocation()) > 26000.f)
+	{
+		Destroy();
+	}
+}
+
+// ======================================================================
+// Gli altri abitanti: umani (banditi, bruti, sopravvissuti, mercanti),
+// serafini e ruote. Fazioni, bersagli, reclute, hacking.
+// ======================================================================
+void AEyeTerraEnemy::BuildHuman()
+{
+	// Persone vere, a blocchi ma con tutto: faccia (occhi, sopracciglia, naso,
+	// bocca, orecchie), capelli e barbe, giacca aperta con colletto e tasche,
+	// cintura con fibbia e tasche, mani, ginocchiere, stivali con suola.
+	const bool bBandit = Kind == EEyeEnemyKind::Bandit, bBrute = Kind == EEyeEnemyKind::Brute;
+	const bool bTrader = Kind == EEyeEnemyKind::Trader;
+	const bool bGang = bBandit || bBrute;
+	const uint32 Hs = (uint32)GetUniqueID() * 2654435761u;
+	auto R01 = [Hs](uint32 k) { return Hash01(Hs ^ (k * 0x9E3779B9u)); };
+	static const FLinearColor Skins[] = { FLinearColor(0.55f, 0.36f, 0.25f), FLinearColor(0.42f, 0.27f, 0.18f), FLinearColor(0.3f, 0.18f, 0.11f), FLinearColor(0.16f, 0.09f, 0.055f), FLinearColor(0.62f, 0.44f, 0.33f) };
+	static const FLinearColor Hairs[] = { FLinearColor(0.015f, 0.012f, 0.01f), FLinearColor(0.08f, 0.04f, 0.02f), FLinearColor(0.3f, 0.09f, 0.03f), FLinearColor(0.35f, 0.34f, 0.32f), FLinearColor(0.4f, 0.3f, 0.14f) };
+	const FLinearColor SkinC = Skins[Hs % 5];
+	const FLinearColor HairC = Hairs[(Hs >> 3) % 5];
+	// i banditi: cuoio nero e rosso; i sopravvissuti: giacche e stracci di colori spenti
+	static const FLinearColor Coats[] = { FLinearColor(0.16f, 0.12f, 0.06f), FLinearColor(0.06f, 0.09f, 0.13f), FLinearColor(0.2f, 0.06f, 0.04f), FLinearColor(0.1f, 0.12f, 0.05f), FLinearColor(0.22f, 0.18f, 0.13f), FLinearColor(0.05f, 0.05f, 0.06f) };
+	static const FLinearColor Shirts[] = { FLinearColor(0.5f, 0.48f, 0.42f), FLinearColor(0.35f, 0.08f, 0.06f), FLinearColor(0.12f, 0.2f, 0.3f), FLinearColor(0.3f, 0.28f, 0.12f) };
+	const FLinearColor Coat = bGang ? FLinearColor(0.03f, 0.025f, 0.024f) : Coats[(Hs >> 4) % 6];
+	const FLinearColor Shirt = bGang ? FLinearColor(0.32f, 0.03f, 0.02f) : Shirts[(Hs >> 7) % 4];
+	const FLinearColor Pants = bGang ? FLinearColor(0.06f, 0.05f, 0.045f) : ((R01(11) < 0.5f) ? FLinearColor(0.05f, 0.07f, 0.12f) : Coat * 0.55f + FLinearColor(0.03f, 0.03f, 0.025f));
+	const FLinearColor RedBand(0.5f, 0.025f, 0.02f);
+	const FLinearColor Leather(0.09f, 0.045f, 0.02f);
+	const FLinearColor LeatherDark(0.035f, 0.02f, 0.012f);
+	const FLinearColor Metal(0.14f, 0.14f, 0.15f);
+	const FLinearColor Brass(0.6f, 0.42f, 0.12f);
+	const FLinearColor Sole(0.015f, 0.013f, 0.012f);
+	const FLinearColor EyeWhite(0.62f, 0.6f, 0.54f);
+	const FLinearColor Pupil(0.02f, 0.015f, 0.01f);
+	Half = FVector(26.f, 26.f, 182.f);
+
+	// ---- il busto
+	Torso = AddPart(TEXT("torso"), INDEX_NONE, FVector(0, 0, 96), bBrute ? 260.f : 100.f, true, false);
+	AddBox(Torso, FVector(0, 0, 4), FVector(19, 31, 18), Pants, 0.9f);                       // bacino
+	AddBox(Torso, FVector(0, 0, 22), FVector(18, 29, 18), Shirt, 0.9f);                      // pancia
+	AddBox(Torso, FVector(0, 0, 41), FVector(21, 36, 26), Coat, 0.85f);                      // petto
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		AddBox(Torso, FVector(0, s * 18.f, 51), FVector(17, 15, 14), Coat, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // spalle
+		AddBox(Torso, FVector(10.f, s * 9.f, 30), FVector(3, 11, 38), Coat * 1.15f, 0.85f, 0.f, 0.f, FRotator(0, 0, -s * 6.f));       // i lembi della giacca aperta
+		AddBox(Torso, FVector(11.2f, s * 9.f, 22), FVector(1.5f, 7, 7), Coat * 0.7f, 0.9f);                                              // le tasche
+		AddBox(Torso, FVector(11.4f, s * 9.f, 26), FVector(1.6f, 7.5f, 1.5f), Coat * 1.3f, 0.9f);                                        // la patta
+		AddBox(Torso, FVector(5.f, s * 16.f, 10), FVector(8, 6, 9), LeatherDark, 0.7f);                                                  // tasche della cintura
+		AddBox(Torso, FVector(11.f, s * 6.f, 55), FVector(4, 9, 6), Coat * 1.25f, 0.85f, 0.f, 0.f, FRotator(0, 0, s * 25.f));            // il colletto
+	}
+	AddBox(Torso, FVector(9.8f, 0, 36), FVector(1.5f, 8, 30), Shirt * 1.1f, 0.9f);           // la maglia sotto
+	AddBox(Torso, FVector(0, 0, 13), FVector(21, 33, 4), Leather, 0.55f, 0.1f);             // cintura
+	AddBox(Torso, FVector(10.8f, 0, 13), FVector(1.5f, 6, 5), Brass, 0.3f, 1.f);            // fibbia
+	AddBox(Torso, FVector(-1, 0, 57), FVector(17, 24, 5), Coat * 0.8f, 0.85f);              // collo della giacca dietro
+	if (bGang)
+	{
+		// bandoliera di proiettili, fascia rossa al braccio, il cappotto lungo dietro
+		AddBox(Torso, FVector(11.5f, 0, 34), FVector(2, 6, 54), Leather, 0.6f, 0.f, 0.f, FRotator(0, 0, 38));
+		for (int32 i = 0; i < 6; ++i) { AddBox(Torso, FVector(12.6f, -14.f + i * 5.6f, 18.f + i * 6.4f), FVector(2.5f, 2.2f, 5), Brass, 0.3f, 1.f, 0.f, FRotator(0, 0, 38)); }
+		AddBox(Torso, FVector(-6, 0, -10), FVector(5, 30, 34), Coat, 0.85f);                 // le falde del cappotto
+		AddBox(Torso, FVector(-11, 0, 38), FVector(3, 26, 22), RedBand, 0.8f);               // il simbolo dipinto sulla schiena
+		AddBox(Torso, FVector(-11.6f, 0, 38), FVector(2, 6, 18), FLinearColor(0.7f, 0.68f, 0.6f), 0.8f);
+		AddBox(Torso, FVector(-11.6f, 0, 41), FVector(2, 16, 4), FLinearColor(0.7f, 0.68f, 0.6f), 0.8f);
+	}
+	if (bBrute)
+	{
+		// piastre di lamiera inchiodate, catena
+		AddBox(Torso, FVector(13, 0, 40), FVector(5, 32, 30), Metal, 0.45f, 0.8f);
+		AddBox(Torso, FVector(-13, 0, 40), FVector(5, 32, 30), Metal, 0.45f, 0.8f);
+		for (int32 r = 0; r < 4; ++r) { AddBox(Torso, FVector(15.6f, (r % 2 ? 12.f : -12.f), 28.f + (r / 2) * 22.f), FVector(1.5f, 2.5f, 2.5f), Brass, 0.3f, 1.f); }
+		for (int32 c = 0; c < 7; ++c) { AddBox(Torso, FVector(14.5f, -16.f + c * 5.3f, 56.f - c * 4.f), FVector(2.5f, 4.5f, 3), Metal * 1.5f, 0.3f, 1.f, 0.f, FRotator(0, 0, c % 2 ? 0.f : 90.f), TEXT("Cylinder")); }
+	}
+	if (bTrader)
+	{
+		// lo zaino enorme del mercante: il sacco a pelo, le pentole, la lanterna accesa
+		AddBox(Torso, FVector(-22, 0, 36), FVector(22, 32, 50), FLinearColor(0.24f, 0.17f, 0.08f), 0.95f);
+		AddBox(Torso, FVector(-23, 0, 66), FVector(16, 40, 14), FLinearColor(0.12f, 0.2f, 0.1f), 0.9f, 0.f, 0.f, FRotator(0, 0, 90), TEXT("Cylinder"));
+		AddBox(Torso, FVector(-34, 0, 30), FVector(2, 26, 30), FLinearColor(0.18f, 0.12f, 0.06f), 0.9f);
+		AddBox(Torso, FVector(-30, 20, 26), FVector(12, 12, 9), FLinearColor(0.35f, 0.35f, 0.37f), 0.35f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		AddBox(Torso, FVector(-30, -20, 46), FVector(7, 7, 11), FLinearColor(1.f, 0.6f, 0.2f), 0.4f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		AddBox(Torso, FVector(-30, -20, 53), FVector(8, 8, 2), Metal, 0.4f, 0.8f);
+		for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(10.5f, s * 11.f, 42), FVector(1.5f, 4, 34), Leather, 0.7f); }   // le cinghie
+	}
+	else if (!bGang && R01(1) < 0.5f)
+	{
+		AddBox(Torso, FVector(-16, 0, 36), FVector(12, 26, 30), Coat * 0.7f, 0.95f);   // zainetto
+		AddBox(Torso, FVector(-22.5f, 0, 32), FVector(1.5f, 18, 12), Coat * 0.5f, 0.95f);
+		for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(10.3f, s * 11.f, 42), FVector(1.5f, 4, 32), Leather, 0.7f); }
+	}
+
+	// ---- la testa
+	Head = AddPart(TEXT("head"), Torso, FVector(0, 0, 60), bBrute ? 90.f : 45.f, true, true);
+	Parts[Head].DamageMul = 1.8f;
+	AddBox(Head, FVector(0, 0, 5), FVector(9, 9, 12), SkinC, 0.75f);                            // collo
+	AddBox(Head, FVector(0, 0, 23), FVector(19, 17, 21), SkinC, 0.7f);                          // cranio
+	AddBox(Head, FVector(2, 0, 13), FVector(15, 14, 6), SkinC * 0.95f, 0.7f);                   // mascella
+	AddBox(Head, FVector(10.3f, 0, 21), FVector(3, 3, 6), SkinC * 0.92f, 0.7f);                 // naso
+	for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(0, s * 9.f, 22), FVector(4, 2, 6), SkinC * 0.9f, 0.7f); }   // orecchie
+	auto Face = [&](bool bEyes)
+	{
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			if (bEyes)
+			{
+				AddBox(Head, FVector(9.6f, s * 4.2f, 25), FVector(1, 4.2f, 2.4f), EyeWhite, 0.3f);
+				AddBox(Head, FVector(10.1f, s * 4.f, 25), FVector(0.6f, 1.9f, 2.1f), Pupil, 0.2f);
+			}
+			AddBox(Head, FVector(10.f, s * 4.4f, 28.2f), FVector(1.5f, 5.2f, 1.3f), HairC, 0.9f, 0.f, 0.f, FRotator(0, 0, s * (R01(12) < 0.5f ? 8.f : -6.f)));   // sopracciglia
+		}
+		AddBox(Head, FVector(9.8f, 0, 16.5f), FVector(1, 6, 1.3f), FLinearColor(0.2f, 0.05f, 0.04f), 0.5f);   // bocca
+	};
+	if (bGang)
+	{
+		const float Look = R01(2);
+		if (bBrute)
+		{
+			// l'elmo saldato: visiera a fessura che brucia di rosso
+			AddBox(Head, FVector(0, 0, 24), FVector(22, 20, 26), Metal, 0.4f, 0.85f);
+			AddBox(Head, FVector(11.2f, 0, 25), FVector(1.5f, 15, 2.5f), FLinearColor(1.f, 0.12f, 0.04f), 0.2f, 0.f, 6.f);
+			for (int32 r = 0; r < 5; ++r) { AddBox(Head, FVector(11.3f, -6.f + r * 3.f, 17), FVector(1.2f, 1.2f, 4), Metal * 0.5f, 0.4f, 0.6f); }
+			AddBox(Head, FVector(0, 0, 39), FVector(5, 4, 14), RedBand, 0.6f, 0.f, 0.f, FRotator(0, 90, 0));   // la cresta
+			for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(2, s * 11.f, 34), FVector(4, 4, 12), FLinearColor(0.65f, 0.6f, 0.5f), 0.5f, 0.f, 0.f, FRotator(0, 0, s * -35.f), TEXT("Cone")); }   // corna
+		}
+		else if (Look < 0.4f)
+		{
+			// maschera antigas: occhi tondi che brillano, filtro, cappuccio
+			AddBox(Head, FVector(8, 0, 20), FVector(8, 18, 20), FLinearColor(0.04f, 0.04f, 0.04f), 0.5f, 0.2f);
+			for (int32 s = -1; s <= 1; s += 2)
+			{
+				AddBox(Head, FVector(12.2f, s * 4.5f, 25), FVector(6, 6, 1.5f), Metal, 0.3f, 0.9f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+				AddBox(Head, FVector(12.9f, s * 4.5f, 25), FVector(4.5f, 4.5f, 1), FLinearColor(0.9f, 0.15f, 0.05f), 0.2f, 0.f, 4.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+			}
+			AddBox(Head, FVector(14, 0, 14), FVector(8, 8, 7), Metal, 0.45f, 0.8f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+			AddBox(Head, FVector(17.6f, 0, 14), FVector(6, 6, 1), Metal * 0.4f, 0.6f, 0.4f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+			AddBox(Head, FVector(-2, 0, 28), FVector(23, 22, 20), Coat * 1.2f, 0.95f);   // cappuccio
+		}
+		else if (Look < 0.75f)
+		{
+			// bandana rossa sul viso, occhiali da saldatore sulla fronte, cresta
+			Face(true);
+			AddBox(Head, FVector(9.6f, 0, 15), FVector(3, 18, 10), RedBand, 0.85f);
+			AddBox(Head, FVector(10.8f, 0, 11), FVector(2, 8, 5), RedBand * 0.8f, 0.85f, 0.f, 0.f, FRotator(0, 0, 45));
+			AddBox(Head, FVector(0, 0, 31), FVector(21, 19, 1.5f), LeatherDark, 0.6f);
+			for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(9.f, s * 4.5f, 31.5f), FVector(5, 5, 3), FLinearColor(0.15f, 0.3f, 0.25f), 0.1f, 0.5f, 0.3f, FRotator(90, 0, 0), TEXT("Cylinder")); }
+			for (int32 k = 0; k < 5; ++k) { AddBox(Head, FVector(6.f - k * 4.f, 0, 35.f), FVector(3.5f, 2.5f, 7.f - FMath::Abs(k - 1.5f)), HairC * 0.5f + RedBand * 0.6f, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cone")); }
+		}
+		else
+		{
+			// la faccia dipinta a teschio, testa rasata, cicatrice
+			Face(false);
+			AddBox(Head, FVector(9.65f, 0, 22), FVector(1, 15, 13), FLinearColor(0.75f, 0.72f, 0.66f), 0.6f);
+			for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(10.f, s * 4.2f, 24.5f), FVector(1, 5, 4.5f), FLinearColor(0.01f, 0.01f, 0.01f), 0.6f); }
+			AddBox(Head, FVector(10.f, 0, 20.5f), FVector(1, 2.5f, 2.5f), FLinearColor(0.01f, 0.01f, 0.01f), 0.6f);
+			for (int32 t = 0; t < 4; ++t) { AddBox(Head, FVector(10.f, -4.5f + t * 3.f, 16.5f), FVector(1, 1, 3.5f), FLinearColor(0.01f, 0.01f, 0.01f), 0.6f); }
+			AddBox(Head, FVector(9.f, 6.5f, 27), FVector(1.5f, 1, 9), FLinearColor(0.35f, 0.05f, 0.04f), 0.6f, 0.f, 0.f, FRotator(0, 0, 20));
+			AddBox(Head, FVector(0, 0, 33.5f), FVector(19, 17, 1.5f), HairC * 0.6f + SkinC * 0.4f, 0.9f);
+		}
+	}
+	else
+	{
+		Face(true);
+		// i capelli: corti, lunghi, raccolti, calvo; a volte la barba; cappuccio o cappello
+		const float HairR = R01(3);
+		if (HairR < 0.3f)
+		{
+			AddBox(Head, FVector(-1, 0, 33), FVector(21, 19, 6), HairC, 0.9f);
+			AddBox(Head, FVector(-7, 0, 26), FVector(7, 19, 14), HairC, 0.9f);
+			AddBox(Head, FVector(7, 0, 32.5f), FVector(6, 18, 4), HairC, 0.9f, 0.f, 0.f, FRotator(-15, 0, 0));   // il ciuffo
+		}
+		else if (HairR < 0.55f)
+		{
+			AddBox(Head, FVector(-1, 0, 33), FVector(21, 19, 6), HairC, 0.9f);
+			AddBox(Head, FVector(-7, 0, 18), FVector(7, 20, 28), HairC, 0.9f);
+			for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(1, s * 9.5f, 20), FVector(12, 2.5f, 22), HairC, 0.9f); }
+		}
+		else if (HairR < 0.7f)
+		{
+			AddBox(Head, FVector(-1, 0, 33), FVector(21, 19, 5), HairC, 0.9f);
+			AddBox(Head, FVector(-11, 0, 27), FVector(7, 7, 7), HairC, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // la crocchia
+		}
+		else if (HairR < 0.85f)
+		{
+			AddBox(Head, FVector(-2, 0, 29), FVector(25, 23, 18), Coat * 0.85f, 0.95f);   // cappuccio
+			AddBox(Head, FVector(9.5f, 0, 31), FVector(3, 21, 6), Coat * 0.7f, 0.95f);
+		}
+		else
+		{
+			AddBox(Head, FVector(-1, 0, 33), FVector(21, 19, 4), HairC, 0.9f);
+			AddBox(Head, FVector(1, 0, 35), FVector(32, 32, 2), FLinearColor(0.22f, 0.17f, 0.1f), 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // cappello
+			AddBox(Head, FVector(0, 0, 39), FVector(19, 19, 9), FLinearColor(0.22f, 0.17f, 0.1f), 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			AddBox(Head, FVector(0, 0, 36.5f), FVector(19.5f, 19.5f, 2), FLinearColor(0.08f, 0.05f, 0.03f), 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		}
+		if (R01(4) < 0.35f)
+		{
+			AddBox(Head, FVector(7, 0, 13), FVector(9, 16, 10), HairC, 0.95f);       // barba
+			AddBox(Head, FVector(10.3f, 0, 18.3f), FVector(1.5f, 8, 2), HairC, 0.95f);   // baffi
+		}
+		if (R01(5) < 0.2f)
+		{
+			// la benda sull'occhio
+			AddBox(Head, FVector(10.4f, 4.2f, 25), FVector(1, 5, 4), LeatherDark, 0.6f);
+			AddBox(Head, FVector(0, 0, 27), FVector(20.5f, 18.5f, 1.2f), LeatherDark, 0.6f, 0.f, 0.f, FRotator(0, 0, 12));
+		}
+		if (bTrader) { AddBox(Head, FVector(5, 0, 9), FVector(14, 20, 8), FLinearColor(0.32f, 0.24f, 0.16f), 0.9f); }   // la sciarpa
+	}
+
+	// ---- braccia e gambe
+	const FLinearColor Glove = bGang ? LeatherDark : (R01(6) < 0.4f ? Leather : SkinC);
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		const int32 U = AddPart(s < 0 ? TEXT("arm_l") : TEXT("arm_r"), Torso, FVector(0, s * 22.f, 54), bBrute ? 90.f : 40.f, false, true);
+		Parts[U].bArm = true;
+		AddBox(U, FVector(0, 0, -15), FVector(10, 10, 32), Coat, 0.85f);
+		if (bGang && s < 0)
+		{
+			AddBox(U, FVector(0, 0, -10), FVector(10.6f, 10.6f, 5), RedBand, 0.8f);   // la fascia
+		}
+		if (bGang && (bBrute || R01(7) < 0.5f))
+		{
+			// lo spallaccio di lamiera con le punte
+			AddBox(U, FVector(0, s * 2.f, 0), FVector(15, 13, 7), Metal, 0.45f, 0.8f, 0.f, FRotator(0, 0, s * 15.f));
+			for (int32 k = 0; k < 3; ++k) { AddBox(U, FVector(-5.f + k * 5.f, s * 5.f, 6), FVector(2.5f, 2.5f, 7), Metal * 1.6f, 0.3f, 1.f, 0.f, FRotator(0, 0, s * 25.f), TEXT("Cone")); }
+		}
+		const int32 L = AddPart(s < 0 ? TEXT("forearm_l") : TEXT("forearm_r"), U, FVector(0, 0, -30), bBrute ? 70.f : 30.f, false, true);
+		Parts[L].bArm = true;
+		AddBox(L, FVector(0, 0, -12), FVector(9, 9, 26), Coat, 0.85f);
+		AddBox(L, FVector(0, 0, -25), FVector(10, 10, 4), Coat * 0.7f, 0.85f);              // polsino
+		AddBox(L, FVector(0, 0, -31), FVector(6, 8, 9), Glove, 0.75f);                      // palmo
+		AddBox(L, FVector(1, 0, -37.5f), FVector(5, 7.5f, 5), Glove * 0.92f, 0.75f);        // dita
+		AddBox(L, FVector(3.5f, -s * 3.5f, -31), FVector(2.5f, 2.5f, 5), Glove, 0.75f, 0.f, 0.f, FRotator(0, 0, -s * 30.f));   // pollice
+		Arms.Add(U);
+		const int32 UL = AddPart(s < 0 ? TEXT("leg_l") : TEXT("leg_r"), Torso, FVector(0, s * 10.f, -4), bBrute ? 120.f : 55.f, false, true);
+		Parts[UL].bLeg = true;
+		AddBox(UL, FVector(0, 0, -22), FVector(13, 13, 46), Pants, 0.9f);
+		AddBox(UL, FVector(0, s * 6.8f, -22), FVector(8, 1.5f, 10), Pants * 0.75f, 0.9f);    // la tasca laterale
+		const int32 LL = AddPart(s < 0 ? TEXT("shin_l") : TEXT("shin_r"), UL, FVector(0, 0, -44), bBrute ? 100.f : 45.f, false, true);
+		Parts[LL].bLeg = true;
+		AddBox(LL, FVector(0, 0, -18), FVector(11, 11, 36), Pants, 0.9f);
+		if (bGang || R01(8) < 0.3f) { AddBox(LL, FVector(6.5f, 0, -3), FVector(4, 11, 9), bGang ? Metal : LeatherDark, 0.5f, bGang ? 0.7f : 0.f); }   // ginocchiera
+		AddBox(LL, FVector(1, 0, -39), FVector(14, 13, 12), LeatherDark, 0.7f);             // lo stivale
+		AddBox(LL, FVector(9, 0, -42.5f), FVector(10, 12, 7), LeatherDark, 0.7f);            // la punta
+		AddBox(LL, FVector(5, 0, -47.5f), FVector(26, 13.5f, 3), Sole, 0.9f);              // la suola
+		AddBox(LL, FVector(8.2f, 0, -36), FVector(1, 4, 8), Leather * 1.5f, 0.8f);          // i lacci
+		AddBox(LL, FVector(1, 0, -32.5f), FVector(14.5f, 13.5f, 2), Leather, 0.6f);          // il bordo
+		Legs.Add(UL);
+	}
+	if (bArmed && !bTrader)
+	{
+		Weapon = AddPart(TEXT("rifle"), Torso, FVector(22, 12, 30), 999.f, false, false);
+		const FLinearColor Gun(0.035f, 0.035f, 0.038f);
+		if (bBrute)
+		{
+			// fucile a pompa a canne mozze
+			AddBox(Weapon, FVector(14, 0, 1), FVector(46, 7, 5), Gun, 0.35f, 0.85f);
+			AddBox(Weapon, FVector(14, 0, -4), FVector(42, 6, 4), Gun, 0.35f, 0.85f);
+			AddBox(Weapon, FVector(16, 0, -6), FVector(18, 7, 6), Leather, 0.7f);
+			AddBox(Weapon, FVector(-14, 0, -4), FVector(18, 5, 10), Leather, 0.8f, 0.f, 0.f, FRotator(-10, 0, 0));
+			AddBox(Weapon, FVector(-2, 0, -8), FVector(4, 3, 9), Gun, 0.4f, 0.8f, 0.f, FRotator(15, 0, 0));
+		}
+		else
+		{
+			// fucile d'assalto: canna, caricatore curvo, mirino, calcio di legno
+			AddBox(Weapon, FVector(14, 0, 0), FVector(42, 6, 8), Gun, 0.35f, 0.85f);
+			AddBox(Weapon, FVector(45, 0, 1), FVector(24, 2.5f, 2.5f), Gun, 0.35f, 0.9f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+			AddBox(Weapon, FVector(23, 0, 0), FVector(16, 7, 7), Leather * 1.3f, 0.8f);   // guardamano
+			AddBox(Weapon, FVector(10, 0, -11), FVector(6, 4, 14), Gun, 0.4f, 0.8f, 0.f, FRotator(20, 0, 0));
+			AddBox(Weapon, FVector(2, 0, -8), FVector(4, 4, 9), Gun, 0.4f, 0.8f, 0.f, FRotator(-15, 0, 0));
+			AddBox(Weapon, FVector(-16, 0, -3), FVector(20, 5, 9), Leather * 1.3f, 0.8f);
+			AddBox(Weapon, FVector(12, 0, 6), FVector(12, 3, 3), Gun, 0.3f, 0.9f, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+		}
+	}
+	if (bBrute)
+	{
+		Body->SetRelativeScale3D(FVector(1.25f));
+		Half = FVector(34.f, 34.f, 225.f);
+	}
+	Health = bBrute ? 420.f : 100.f;
+	if (NpcName.IsEmpty())
+	{
+		static const TCHAR* Names[] = { TEXT("Ugo"), TEXT("Marta"), TEXT("Nadia"), TEXT("Il Corvo"), TEXT("Tobia"), TEXT("Irene"), TEXT("Sandro"), TEXT("Vera"), TEXT("Brando"), TEXT("Lia"), TEXT("Dente"), TEXT("Cenere"), TEXT("Elio"), TEXT("Rosa"), TEXT("Gemma"), TEXT("Nico") };
+		NpcName = Names[(Hs >> 8) % UE_ARRAY_COUNT(Names)];
+	}
+}
+
+void AEyeTerraEnemy::BuildSeraph()
+{
+	// Sei ali di fuoco attorno a una faccia che brucia. Niente corpo.
+	Half = FVector(150.f, 150.f, 300.f);
+	const FLinearColor Fire(1.f, 0.42f, 0.08f), Core(1.f, 0.85f, 0.5f);
+	Torso = AddPart(TEXT("core"), INDEX_NONE, FVector(0, 0, 0), 1100.f, true, false);
+	AddBox(Torso, FVector(0, 0, 0), FVector(150, 150, 150), Core, 0.3f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Torso, FVector(0, 0, 0), FVector(200, 200, 200), Fire * 0.6f, 0.4f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	// la faccia: un volto liscio d'oro, occhi chiusi, bocca aperta
+	Head = AddPart(TEXT("face"), Torso, FVector(95, 0, 0), 420.f, true, false);
+	Parts[Head].DamageMul = 2.5f;
+	AddBox(Head, FVector(0, 0, 0), FVector(30, 90, 120), FLinearColor(0.95f, 0.7f, 0.25f), 0.2f, 1.f, 0.6f);
+	for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(16, s * 22.f, 20), FVector(4, 26, 4), FLinearColor(0.05f, 0.02f, 0.f), 0.5f); }
+	AddBox(Head, FVector(16, 0, -30), FVector(4, 22, 26), FLinearColor(1.f, 0.95f, 0.8f), 0.3f, 0.f, 20.f);   // la bocca accesa
+	Eye = Head;
+	// sei ali: tre coppie
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const float S = (i % 2) ? 1.f : -1.f;
+		const int32 W = AddPart(*FString::Printf(TEXT("wing%d"), i), Torso, FVector(-20, S * 60.f, ((i / 2) - 1) * 70.f), 160.f, false, true);
+		for (int32 f = 0; f < 5; ++f)
+		{
+			// le penne: lame di fuoco sempre piu' lunghe verso fuori
+			const float Len = 120.f + f * 40.f;
+			AddBox(W, FVector(-f * 10.f, S * (60.f + f * 55.f), 0.f), FVector(Len, 26, 8), FMath::Lerp(Core, Fire, f / 4.f), 0.4f, 0.f, 6.f - f * 0.6f, FRotator(0, S * (8.f + f * 6.f), 0));
+		}
+		Wings.Add(W);
+	}
+	Glow = NewObject<UPointLightComponent>(this);
+	Glow->SetupAttachment(Body);
+	Glow->SetIntensity(90000.f);
+	Glow->SetAttenuationRadius(4500.f);
+	Glow->SetLightColor(FLinearColor(1.f, 0.5f, 0.15f));
+	Glow->SetCastShadows(false);
+	Glow->RegisterComponent();
+	Health = 1100.f;
+	HoverHeight = FMath::FRandRange(900.f, 1500.f);
+	VolleyTimer = 2.f;
+}
+
+void AEyeTerraEnemy::BuildWheel()
+{
+	// Due anelli pieni d'occhi, uno dentro l'altro, che girano. Al centro un fuoco.
+	Half = FVector(260.f, 260.f, 300.f);
+	const FLinearColor Bronze(0.55f, 0.36f, 0.12f);
+	Torso = AddPart(TEXT("hub"), INDEX_NONE, FVector(0, 0, 0), 1300.f, true, false);
+	AddBox(Torso, FVector::ZeroVector, FVector(90, 90, 90), FLinearColor(0.7f, 0.85f, 1.f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Eye = Torso;
+	Parts[Torso].DamageMul = 2.f;
+	for (int32 r = 0; r < 2; ++r)
+	{
+		const float Rad = r == 0 ? 280.f : 210.f;
+		const int32 Ring = AddPart(r == 0 ? TEXT("ring_out") : TEXT("ring_in"), Torso, FVector::ZeroVector, 999.f, false, false);
+		const int32 Seg = 24;
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A = i * 2.f * PI / Seg;
+			const FVector P(FMath::Cos(A) * Rad, 0.f, FMath::Sin(A) * Rad);
+			const FRotator Rot(-A * 180.f / PI, 0.f, 0.f);
+			AddBox(Ring, P, FVector(80, 40, 30), Bronze, 0.35f, 1.f, 0.f, Rot);
+			if (i % 2 == 0)
+			{
+				// un occhio sul cerchio: bianco, iride, pupilla
+				const FVector Out = P.GetSafeNormal();
+				AddBox(Ring, P + FVector(0, 24, 0), FVector(30, 12, 30), FLinearColor(0.85f, 0.8f, 0.7f), 0.2f, 0.f, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"));
+				AddBox(Ring, P + FVector(0, 30, 0), FVector(16, 6, 16), FLinearColor(0.9f, 0.4f, 0.05f), 0.2f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				AddBox(Ring, P + FVector(0, 33, 0), FVector(7, 3, 7), FLinearColor::Black, 0.2f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				AddBox(Ring, P - FVector(0, 24, 0), FVector(30, 12, 30), FLinearColor(0.85f, 0.8f, 0.7f), 0.2f, 0.f, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"));
+				(void)Out;
+			}
+		}
+		Rings.Add(Ring);
+	}
+	Glow = NewObject<UPointLightComponent>(this);
+	Glow->SetupAttachment(Body);
+	Glow->SetIntensity(70000.f);
+	Glow->SetAttenuationRadius(5000.f);
+	Glow->SetLightColor(FLinearColor(0.7f, 0.85f, 1.f));
+	Glow->SetCastShadows(false);
+	Glow->RegisterComponent();
+	Health = 1300.f;
+	HoverHeight = FMath::FRandRange(1400.f, 2400.f);
+	VolleyTimer = 1.5f;
+}
+
+bool AEyeTerraEnemy::IsEnemyOf(const AEyeTerraEnemy* Other) const
+{
+	if (!Other || Other == this || Other->bDead || bDead)
+	{
+		return false;
+	}
+	const uint8 A = Team, B = Other->Team;
+	if (A == B)
+	{
+		return false;
+	}
+	// mostri e celesti contro tutti (ma non fra loro: hanno altro da fare)
+	if ((A == EyeTeam::Monsters || A == EyeTeam::Celestials) && (B == EyeTeam::Monsters || B == EyeTeam::Celestials))
+	{
+		return false;
+	}
+	if (A == EyeTeam::Monsters || A == EyeTeam::Celestials || B == EyeTeam::Monsters || B == EyeTeam::Celestials)
+	{
+		// le margherite dolenti non le tocca nessuno
+		return Other->Kind != EEyeEnemyKind::Mourner && Kind != EEyeEnemyKind::Mourner;
+	}
+	// i tuoi alleati combattono chi ti e' ostile; chi ti e' ostile combatte i tuoi alleati
+	if (A == EyeTeam::Allies) { return Other->bHostileToPlayer; }
+	if (B == EyeTeam::Allies) { return bHostileToPlayer; }
+	// banditi e sopravvissuti: si odiano, ma si sparano solo se ostili (i covi)
+	return (A == EyeTeam::Bandits && bHostileToPlayer) || (B == EyeTeam::Bandits && Other->bHostileToPlayer);
+}
+
+void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
+{
+	if (Kind == EEyeEnemyKind::Mourner || (Kind == EEyeEnemyKind::Trader && !bHostileToPlayer))
+	{
+		Target = nullptr;
+		return;
+	}
+	const FVector Me = GetActorLocation();
+	AActor* Best = nullptr;
+	float BestD = (Team == EyeTeam::Allies) ? 5000.f : 6500.f;
+	if (Player && !Player->IsDead() && bHostileToPlayer)
+	{
+		// il giocatore e' il bersaglio preferito
+		const float D = FVector::Dist(Me, Player->GetActorLocation()) * 0.75f;
+		if (D < BestD) { BestD = D; Best = Player; }
+	}
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		AEyeTerraEnemy* O = *It;
+		if (O == this || !IsEnemyOf(O)) { continue; }
+		const float D = FVector::Dist(Me, O->GetActorLocation());
+		if (D < BestD) { BestD = D; Best = O; }
+	}
+	Target = Best;
+	if (Best && Best != Player && !bAlerted && Team != EyeTeam::Monsters && Kind != EEyeEnemyKind::Mourner && BestD < 3500.f)
+	{
+		// banditi e sopravvissuti si accorgono dei mostri vicini
+		Alert(Best->GetActorLocation());
+	}
+}
+
+void AEyeTerraEnemy::Provoke(const FVector& From)
+{
+	if (bDead || bHostileToPlayer || Team == EyeTeam::Allies)
+	{
+		return;
+	}
+	bHostileToPlayer = true;
+	if (Kind == EEyeEnemyKind::Trader || Kind == EEyeEnemyKind::Civilian)
+	{
+		// i civili scappano; chi e' armato risponde
+		bArmed = bArmed && Weapon != INDEX_NONE;
+	}
+	Alert(From);
+	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))
+	{
+		Pl->OnProvoked(this);
+	}
+}
+
+void AEyeTerraEnemy::Recruit()
+{
+	if (bDead)
+	{
+		return;
+	}
+	Team = EyeTeam::Allies;
+	bHostileToPlayer = false;
+	bHomeSet = false;
+	bAlerted = false;
+	Target = nullptr;
+	PlaceId = 0;
+	if (!bArmed || Weapon == INDEX_NONE)
+	{
+		// gli dai un fucile
+		bArmed = true;
+		if (Weapon == INDEX_NONE && Torso != INDEX_NONE)
+		{
+			Weapon = AddPart(TEXT("rifle"), Torso, FVector(22, 12, 30), 999.f, false, false);
+			AddBox(Weapon, FVector(18, 0, 0), FVector(60, 5, 7), FLinearColor(0.03f, 0.03f, 0.03f), 0.4f, 0.8f);
+			AddBox(Weapon, FVector(-16, 0, -3), FVector(18, 4, 8), FLinearColor(0.1f, 0.05f, 0.02f), 0.8f);
+		}
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("trader_greet"), GetHeadLocation(), 0.9f, 0.9f, 3000.f); }
+}
+
+void AEyeTerraEnemy::Hack(float Seconds)
+{
+	if (bDead || Team == EyeTeam::Allies)
+	{
+		return;
+	}
+	if (HackTime <= 0.f)
+	{
+		TeamBeforeHack = Team;
+		bHostileBeforeHack = bHostileToPlayer;
+	}
+	HackTime = Seconds;
+	Team = EyeTeam::Allies;
+	bHostileToPlayer = false;
+	Target = nullptr;
+	bAlerted = false;
+	if (!Glow)
+	{
+		Glow = NewObject<UPointLightComponent>(this);
+		Glow->SetupAttachment(Body);
+		Glow->SetRelativeLocation(FVector(0, 0, 200));
+		Glow->SetAttenuationRadius(600.f);
+		Glow->SetCastShadows(false);
+		Glow->RegisterComponent();
+	}
+	Glow->SetLightColor(FLinearColor(0.2f, 1.f, 0.4f));
+	if (!IsCelestial()) { Glow->SetIntensity(30000.f); }
+}
+
+void AEyeTerraEnemy::FireShotgun(AActor* At)
+{
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	if (!D || !At || Weapon == INDEX_NONE || Parts[Weapon].bDetached)
+	{
+		return;
+	}
+	const FVector Muzzle = Parts[Weapon].Pivot->GetComponentTransform().TransformPosition(FVector(40, 0, 2));
+	const FVector To = (EyeOf(At) - FVector(0, 0, 50) - Muzzle).GetSafeNormal();
+	for (int32 i = 0; i < 7; ++i)
+	{
+		D->FireBullet(Muzzle, FMath::VRandCone(To, FMath::DegreesToRadians(6.5f)) * 4200.f, 9.f, this);
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 80000.f, 1200.f, 0.08f);
+		FX->Smoke(Muzzle + To * 20.f, 4, 12.f, FLinearColor(0.25f, 0.24f, 0.22f), 1.f, 40.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_shotgun"), Muzzle, 0.9f, 0.85f, 18000.f); }
+}
+
+void AEyeTerraEnemy::Fly(float Dt, const FVector& To, float MaxSpeed, float Response)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Me = GetActorLocation();
+	const FVector Acc = (To - Me).GetClampedToMaxSize(MaxSpeed);
+	Vel = FMath::VInterpTo(Vel, Acc, Dt, Response);
+	FVector NewPos = Me + Vel * Dt;
+	if (W) { NewPos.Z = FMath::Max(NewPos.Z, W->GroundZ(Me) + 400.f); }
+	SetActorLocation(NewPos);
+}
+
+void AEyeTerraEnemy::ThinkSeraph(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Player || !W)
+	{
+		return;
+	}
+	const FVector Me = GetActorLocation();
+	const FVector P = Player->GetEye();
+	const float Dist = FVector::Dist(Me, P);
+	if (!bAlerted && Dist < 9000.f) { Alert(P); }
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((P - Me).Rotation().Yaw - Yaw), Dt, 2.5f);
+	if (Glow) { Glow->SetIntensity(80000.f + FMath::Sin(GetWorld()->GetTimeSeconds() * 9.f) * 25000.f); }
+	UEyeSfx* S = UEyeSfx::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (FX && FMath::FRand() < Dt * 14.f)
+	{
+		// scintille che cadono dalle ali
+		FX->Sparks(Me + FMath::VRand() * 200.f, FVector(0, 0, -1), 2, FLinearColor(1.f, 0.5f, 0.1f), 300.f);
+	}
+	if (!bAlerted)
+	{
+		Fly(Dt, Home + FVector(FMath::Sin(StateTime * 0.3f) * 1500.f, FMath::Cos(StateTime * 0.3f) * 1500.f, HoverHeight), 600.f, 0.8f);
+		StateTime += Dt;
+		return;
+	}
+	StateTime += Dt;
+	if (SwoopTime > 0.f)
+	{
+		// picchiata: giu' dritto sul giocatore, poi risale
+		SwoopTime -= Dt;
+		Fly(Dt, P + FVector(0, 0, 60.f), 3200.f, 3.f);
+		if (Dist < 260.f && AttackTimer <= 0.f)
+		{
+			AttackTimer = 1.2f;
+			FPointDamageEvent Ev;
+			Ev.Damage = 40.f;
+			Ev.ShotDirection = (P - Me).GetSafeNormal();
+			Player->TakeDamage(Ev.Damage, Ev, nullptr, this);
+			SwoopTime = 0.f;
+			if (FX) { FX->Fireball(Me, 260.f); }
+			if (S) { S->Play(TEXT("explosion_near"), Me, 0.7f, 1.3f, 8000.f); }
+		}
+	}
+	else
+	{
+		const FVector Flat = (Me - P).GetSafeNormal2D();
+		const FVector Orbit = FVector(-Flat.Y, Flat.X, 0.f) * SideSign;
+		FVector Goal = P + Flat * 2200.f + Orbit * 1200.f;
+		Goal.Z = FMath::Max(W->GroundZ(Goal), W->GroundZ(P)) + HoverHeight;
+		Fly(Dt, Goal, 1500.f, 1.2f);
+		VolleyTimer -= Dt;
+		if (VolleyTimer <= 0.f && W->LineOfSight(Me, P))
+		{
+			// palle di fuoco che esplodono dove cadono
+			VolleyTimer = FMath::FRandRange(1.8f, 3.f);
+			if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				for (int32 i = 0; i < 3; ++i)
+				{
+					const FVector Lead = P + Player->GetVelocity() * FMath::FRandRange(0.2f, 0.6f) - FVector(0, 0, 80);
+					const FVector Dir = FMath::VRandCone((Lead - Me).GetSafeNormal(), FMath::DegreesToRadians(4.f));
+					D->FireBullet(Me + Dir * 180.f, Dir * 2400.f, 25.f, this, FLinearColor(1.f, 0.45f, 0.1f), 220.f);
+				}
+			}
+			if (S) { S->Play(TEXT("celestial_charge"), Me, 0.8f, 1.9f, 15000.f); }
+		}
+		AttackTimer -= Dt;
+		SideTimer -= Dt;
+		if (SideTimer <= 0.f)
+		{
+			SideTimer = FMath::FRandRange(5.f, 9.f);
+			SideSign = -SideSign;
+			if (W->LineOfSight(Me, P) && Dist < 5000.f)
+			{
+				SwoopTime = 2.f;
+				if (S) { S->Play(TEXT("celestial_choir"), Me, 1.f, 1.6f, 20000.f); }
+			}
+		}
+	}
+	// l'aura: chi e' troppo vicino brucia
+	AuraTimer -= Dt;
+	if (AuraTimer <= 0.f)
+	{
+		AuraTimer = 0.4f;
+		if (Dist < 450.f)
+		{
+			FPointDamageEvent Ev;
+			Ev.Damage = 6.f;
+			Ev.ShotDirection = (P - Me).GetSafeNormal();
+			Player->TakeDamage(Ev.Damage, Ev, nullptr, this);
+		}
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (*It != this && IsEnemyOf(*It) && FVector::Dist(It->GetActorLocation(), Me) < 500.f)
+			{
+				FPointDamageEvent Ev;
+				Ev.Damage = 15.f;
+				Ev.ShotDirection = FVector(0, 0, -1);
+				It->TakeDamage(Ev.Damage, Ev, nullptr, this);
+			}
+		}
+	}
+}
+
+void AEyeTerraEnemy::ThinkWheel(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Player || !W)
+	{
+		return;
+	}
+	const FVector Me = GetActorLocation();
+	const FVector P = Player->GetEye();
+	if (!bAlerted && FVector::Dist(Me, P) < 10000.f) { Alert(P); }
+	StateTime += Dt;
+	// rotola nell'aria, lento, sempre di fronte
+	const FVector Flat = (Me - P).GetSafeNormal2D();
+	const FVector Orbit = FVector(-Flat.Y, Flat.X, 0.f) * SideSign;
+	FVector Goal = P + Flat * 3400.f + Orbit * 600.f;
+	Goal.Z = FMath::Max(W->GroundZ(Goal), W->GroundZ(P)) + HoverHeight;
+	Fly(Dt, Goal, 700.f, 0.6f);
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((P - Me).Rotation().Yaw - Yaw), Dt, 1.f);
+	if (Glow) { Glow->SetIntensity(60000.f + FMath::Sin(StateTime * 4.f) * 30000.f); }
+	if (!bAlerted)
+	{
+		return;
+	}
+	// spirali di luce: una raffica che gira
+	VolleyTimer -= Dt;
+	if (VolleyTimer <= 0.f && BurstLeft <= 0 && W->LineOfSight(Me, P))
+	{
+		VolleyTimer = FMath::FRandRange(3.5f, 5.f);
+		BurstLeft = 18;
+		BurstTimer = 0.f;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("celestial_choir"), Me, 0.9f, 1.3f, 25000.f); }
+	}
+	if (BurstLeft > 0)
+	{
+		BurstTimer -= Dt;
+		if (BurstTimer <= 0.f)
+		{
+			BurstTimer = 0.07f;
+			--BurstLeft;
+			if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				const FVector To = (P - Me).GetSafeNormal();
+				const FVector Right = FVector::CrossProduct(To, FVector::UpVector).GetSafeNormal();
+				const FVector Up = FVector::CrossProduct(Right, To);
+				const float A = BurstLeft * 0.7f;
+				const FVector Off = (Right * FMath::Cos(A) + Up * FMath::Sin(A)) * 0.09f;
+				D->FireBullet(Me + To * 150.f, (To + Off).GetSafeNormal() * 3000.f, 11.f, this, FLinearColor(0.75f, 0.9f, 1.f), 0.f);
+			}
+		}
+	}
+}
+
+void AEyeTerraEnemy::SetSlowed(float Seconds)
+{
+	SlowTime = FMath::Max(SlowTime, Seconds);
+	CustomTimeDilation = 0.12f;
+}

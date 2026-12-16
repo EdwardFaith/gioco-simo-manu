@@ -1,0 +1,227 @@
+// EYE IN THE SKY - TERRA: il mondo a voxel distruttibile.
+//
+// Colonne 32x32x256 voxel da 50 cm, generate sui thread di lavoro attorno al
+// giocatore (FGenerator) e trasformate in mesh "greedy" con occlusione ai
+// vertici (le fessure e gli angoli sono scuri, come in un mondo a blocchi
+// vero). Tutto si rompe: i colpi scheggiano i blocchi, le esplosioni li
+// scavano, quello che resta senza appoggio CADE come un blocco unico e si
+// sbriciola a terra. Il sangue sporca i blocchi per sempre.
+//
+// Niente collisioni di Unreal: chi si muove (giocatore, nemici, schegge)
+// chiede direttamente ai voxel (MoveBox, Raycast, IsSolid). Cosi' un blocco
+// rotto e' subito attraversabile, senza ricalcolare nessuna collisione.
+//
+// Oltre il raggio dei voxel: un terreno "lontano" liscio (due anelli di
+// dettaglio, fino a 7 km), le sagome dei palazzi delle citta' lontane e il
+// mare tossico.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Tasks/Task.h"
+#include "Terra/EyeTerraGen.h"
+#include "EyeVoxelWorld.generated.h"
+
+class UProceduralMeshComponent;
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+class UMaterialInterface;
+
+struct FEyeVoxSection
+{
+	TArray<uint8> Data;      // vuoto = uniforme
+	uint8 Uniform = 0;
+	FORCEINLINE uint8 Get(int32 I) const { return Data.Num() ? Data[I] : Uniform; }
+};
+
+struct FEyeVoxMeshData
+{
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+};
+
+struct FEyeVoxGenResult
+{
+	FEyeVoxSection Sections[EyeTerra::SectionsPerColumn];
+	TArray<EyeTerra::FColumnSample> Samples; // 32x32 (per biomi e altezza)
+};
+
+struct FEyeVoxColumn
+{
+	FIntPoint Key = FIntPoint::ZeroValue;
+	FEyeVoxSection Sections[EyeTerra::SectionsPerColumn];
+	TArray<uint8> TopZ;        // 32x32: primo voxel d'aria sopra il terreno generato
+	TArray<uint8> Biome;       // 32x32
+	bool bGenerated = false;
+	bool bGenPending = false;
+	bool bModified = false;
+	UE::Tasks::TTask<TSharedPtr<FEyeVoxGenResult>> GenTask;
+	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
+	uint8 DirtyMask = 0;       // sezioni da rifare
+	uint8 MeshedMask = 0;      // sezioni con mesh valida (o vuota)
+	uint8 PendingMask = 0;
+	uint8 AgainMask = 0;       // modificate mentre la mesh era in calcolo
+	UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>> MeshTasks[EyeTerra::SectionsPerColumn];
+	double LastWanted = 0.0;
+};
+
+/** Un pezzo di struttura che si e' staccato e cade. */
+struct FEyeFallingCluster
+{
+	TArray<FIntVector> Cells;  // offset dal minimo
+	TArray<uint8> Types;
+	FVector Origin;            // uu, angolo minimo
+	FVector Vel = FVector::ZeroVector;
+	FRotator Tilt = FRotator::ZeroRotator;
+	FRotator TiltRate = FRotator::ZeroRotator;
+	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
+	TArray<FIntVector> Bottom; // celle con il vuoto sotto
+	float Age = 0.f;
+};
+
+struct FEyeMoveResult
+{
+	bool bGround = false;
+	bool bHitWall = false;
+	bool bHitCeiling = false;
+	float SteppedUp = 0.f;     // uu saliti con lo scalino automatico
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeVoxelWorld : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeVoxelWorld();
+
+	static AEyeVoxelWorld* Get(const UObject* WorldContext);
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** Raggio dei voxel in colonne (16 m l'una). */
+	UPROPERTY(EditAnywhere, Category = "Terra")
+	int32 LoadRadius = 12;
+
+	UPROPERTY(EditAnywhere, Category = "Terra")
+	int32 Seed = 1337;
+
+	UPROPERTY(EditAnywhere, Category = "Terra")
+	int32 MaxGenTasks = 14;
+
+	UPROPERTY(EditAnywhere, Category = "Terra")
+	int32 MaxMeshTasks = 40;
+
+	const EyeTerra::FGenerator& GetGen() const { return Gen; }
+
+	// --- Domande ai voxel ---
+	static FORCEINLINE FIntVector ToVoxel(const FVector& P)
+	{
+		return FIntVector(FMath::FloorToInt(P.X / EyeTerra::VoxelSize), FMath::FloorToInt(P.Y / EyeTerra::VoxelSize), FMath::FloorToInt(P.Z / EyeTerra::VoxelSize));
+	}
+	static FORCEINLINE FVector VoxelCenter(const FIntVector& V)
+	{
+		return FVector((V.X + 0.5) * EyeTerra::VoxelSize, (V.Y + 0.5) * EyeTerra::VoxelSize, (V.Z + 0.5) * EyeTerra::VoxelSize);
+	}
+	/** 255 = colonna non ancora generata. */
+	uint8 GetVoxel(const FIntVector& V) const;
+	/** Le colonne non generate contano come piene (non ci si cade dentro). */
+	FORCEINLINE bool IsSolid(const FIntVector& V) const
+	{
+		if (V.Z < 0) { return true; }
+		if (V.Z >= EyeTerra::WorldHeight) { return false; }
+		return GetVoxel(V) != 0;
+	}
+	bool IsGeneratedAt(const FVector& P) const;
+	bool IsAreaReady(const FVector& P, int32 RadiusColumns) const;
+	/** Quota (uu) del primo vuoto sopra il terreno in quel punto, cercando dall'alto. */
+	float GroundZ(const FVector& P) const;
+	EyeTerra::EBiome BiomeAt(const FVector& P) const;
+	EyeTerra::FColumnSample SampleAt(const FVector& P) const;
+
+	/** Raggio contro i voxel. OutVoxel = il blocco colpito, OutNormal = faccia. */
+	bool Raycast(const FVector& Start, const FVector& Dir, float MaxDist, FIntVector& OutVoxel, FVector& OutHit, FVector& OutNormal, float& OutDist) const;
+	bool LineOfSight(const FVector& A, const FVector& B) const;
+
+	/** Una scatola (piedi al centro in basso, Half = mezza larghezza x/y, Z = altezza) e' dentro un blocco? */
+	bool BoxBlocked(const FVector& Feet, const FVector& Half) const;
+	/** Muove la scatola con la velocita', asse per asse, con lo scalino automatico (StepUp in uu). */
+	void MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out) const;
+
+	// --- Modifiche ---
+	void SetVoxel(const FIntVector& V, uint8 Type);
+	/** Un colpo su un blocco. Ritorna true se si e' rotto. */
+	bool HitVoxel(const FIntVector& V, int32 Damage, const FVector& HitPoint, const FVector& Normal);
+	void Stain(const FIntVector& V);
+	/** Scava una sfera (raggio in uu). Ritorna quanti blocchi ha tolto. */
+	int32 Carve(const FVector& Center, float Radius, bool bScorch = true, int32 MaxDebris = 90);
+	/** Esplosione completa: scava, fiamme, fumo, suono, scossa, danno a chi e' vicino. */
+	void Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause);
+	/** Il raggio di luce celeste: scava un cilindro lungo la linea. */
+	void CarveLine(const FVector& A, const FVector& B, float Radius);
+	/** Stacca dei blocchi dal mondo e ne fa una mesh sola (la nave che decolla). OutOrigin = angolo minimo. */
+	UProceduralMeshComponent* DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin);
+
+	// --- Stato ---
+	int32 GetColumnCount() const { return Columns.Num(); }
+	int32 GetPendingCount() const { return GenInFlight + MeshInFlight; }
+	int32 GetFallingCount() const { return Falling.Num(); }
+	FVector GetFocus() const { return Focus; }
+
+	/** La nave in volo: per il tempo di un movimento le domande ai voxel vedono solo i blocchi della nave
+	 *  (in coordinate del decollo). Solo sul game thread, sempre in coppia. */
+	void BeginShipFrame(const TMap<FIntVector, uint8>* Cells) { Frame = Cells; }
+	void EndShipFrame() { Frame = nullptr; }
+
+	/** Chi chiede il mondo attorno a se' (giocatore). */
+	FVector Focus = FVector::ZeroVector;
+	bool bHasFocus = false;
+
+private:
+	FEyeVoxColumn* FindColumn(const FIntPoint& Key) const;
+	void UpdateColumns(double Now);
+	void LaunchGen(FEyeVoxColumn& C);
+	void FinishGen(FEyeVoxColumn& C);
+	bool NeighborsGenerated(const FIntPoint& Key) const;
+	void LaunchMesh(FEyeVoxColumn& C, int32 Section);
+	void FinishMeshes(int32 Budget);
+	void BuildPadded(const FEyeVoxColumn& C, int32 Section, TArray<uint8>& Out) const;
+	void MarkDirty(const FIntVector& V);
+	void ReleaseColumn(FEyeVoxColumn& C);
+	UProceduralMeshComponent* AcquireMesh();
+
+	void CheckCollapse(const TArray<FIntVector>& Seeds);
+	void SpawnFalling(const TArray<FIntVector>& Cells);
+	void UpdateFalling(float Dt);
+
+	void UpdateFar(double Now);
+	void UpdateImpostors();
+
+	EyeTerra::FGenerator Gen;
+	const TMap<FIntVector, uint8>* Frame = nullptr;
+	TMap<FIntPoint, TUniquePtr<FEyeVoxColumn>> Columns;
+	TSet<FIntPoint> DirtyColumns;
+	TMap<FIntVector, uint8> BlockDamage;
+	TArray<FEyeFallingCluster> Falling;
+	int32 GenInFlight = 0;
+	int32 MeshInFlight = 0;
+
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> MeshPool;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> AllMeshes;
+	UPROPERTY() TObjectPtr<UMaterialInterface> VoxelMaterial;
+
+	// Lontano
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarNear;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarFar;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Impostors;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Water;
+	UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>> FarNearTask, FarFarTask;
+	bool bFarNearPending = false, bFarFarPending = false;
+	FVector FarNearCenter = FVector(1e12), FarFarCenter = FVector(1e12), ImpostorCenter = FVector(1e12);
+	double LastFarCheck = 0.0;
+};

@@ -1,0 +1,957 @@
+// EYE IN THE SKY - TERRA: la sopravvivenza di Edward (fame, sete, zaino,
+// casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
+// EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeVehicle.h"
+#include "Core/EyeAssets.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+
+using namespace EyeTerra;
+using namespace EyeItems;
+
+namespace
+{
+	constexpr float HungerTime = 1500.f;   // secondi da sazio a morto di fame (25 minuti)
+	constexpr float ThirstTime = 1000.f;   // da dissetato a secco (circa 17 minuti)
+
+	void Sfx2D(const UObject* Ctx, const TCHAR* Name, float Vol = 0.8f, float Pitch = 1.f)
+	{
+		if (UEyeSfx* S = UEyeSfx::Get(Ctx)) { S->Play2D(FName(Name), Vol, Pitch); }
+	}
+}
+
+// ----------------------------------------------------------------------
+// Lo zaino
+// ----------------------------------------------------------------------
+int32 AEyeSurvivor::GiveItem(int32 Item, int32 N)
+{
+	Inv.Capacity = 80.f + (HasUpgrade(R_Backpack) ? 60.f : 0.f);
+	return Inv.Add(Item, N);
+}
+
+void AEyeSurvivor::LootCrate(const FIntVector& V, uint8 Type, bool bBroken)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	const FVector At = AEyeVoxelWorld::VoxelCenter(V);
+	if (!bBroken)
+	{
+		W->SetVoxel(V, 0);
+	}
+	ELoot Table = ELoot::City;
+	const uint8 T = Type & 0x7F;
+	if (T == CrateMil) { Table = ELoot::Military; }
+	else if (T == Reliquary) { Table = ELoot::Celestial; }
+	else if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Table = Pl->LootTableAt(At); }
+	TArray<FStack> Loot;
+	RollLoot(Table, Hash3(V.X, V.Y, V.Z, 0xC4A7Eu), Loot);
+	// le casse militari a volte hanno granate, i reliquiari a volte cristalli in piu'
+	if (T == CrateMil && Hash01(Hash3(V.X, V.Y, V.Z, 77u)) < 0.4f) { GiveGrenades(1); }
+	FString Got;
+	for (const FStack& S : Loot)
+	{
+		// sfondata a colpi: cade tutto per terra; aperta con le mani: nello zaino
+		const int32 Took = bBroken ? 0 : GiveItem(S.Item, S.Count);
+		if (Took < S.Count)
+		{
+			if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				D->SpawnItem(At + FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 10.f), S.Item, S.Count - Took);
+			}
+		}
+	}
+	++CratesOpened;
+	ShowMessage(FString(bBroken ? TEXT("CASSA SFONDATA: ") : TEXT("CASSA: ")) + Describe(Loot), 3.f);
+	Sfx2D(this, TEXT("crate_open"), 0.9f, FMath::FRandRange(0.9f, 1.1f));
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Debris(At, BlockColor(Type), 8, FVector(0, 0, 250.f), 250.f, 10.f);
+		if (T == Reliquary) { FX->LightShards(At, 20, FLinearColor(1.f, 0.85f, 0.4f), 500.f); }
+	}
+}
+
+// ----------------------------------------------------------------------
+// Fame, sete, torcia
+// ----------------------------------------------------------------------
+void AEyeSurvivor::UpdateLife(float Dt)
+{
+	if (bDead)
+	{
+		return;
+	}
+	Inv.Capacity = 80.f + (HasUpgrade(R_Backpack) ? 60.f : 0.f);
+	if (!bGodMode && !bScripted)
+	{
+		const float Work = bSprinting ? 1.6f : 1.f;
+		Hunger = FMath::Max(0.f, Hunger - Dt * 100.f / HungerTime * Work);
+		Thirst = FMath::Max(0.f, Thirst - Dt * 100.f / ThirstTime * Work * (CurrentBiomeIsHot() ? 1.5f : 1.f) * EyeOutfits::Get(Outfit).Thirst);
+	}
+	if ((Hunger <= 0.f || Thirst <= 0.f) && !bGodMode)
+	{
+		StarveTick += Dt;
+		if (StarveTick > 1.f)
+		{
+			StarveTick = 0.f;
+			Health -= (Hunger <= 0.f ? 1.5f : 0.f) + (Thirst <= 0.f ? 2.f : 0.f);
+			LastHurt = Time;
+			DamageFlash = FMath::Min(1.f, DamageFlash + 0.15f);
+			if (Health <= 0.f) { Die(GetActorLocation()); return; }
+		}
+	}
+	if (In.bEat) { Eat(); }
+	if (In.bDrink) { Drink(); }
+	if (In.bMedkit) { UseMedkit(); }
+	if (In.bTorch)
+	{
+		if (!HasUpgrade(R_Torch))
+		{
+			ShowMessage(TEXT("NIENTE TORCIA: LA FABBRICA IL RAGNO"), 1.5f);
+		}
+		else
+		{
+			bTorchOn = !bTorchOn;
+			Sfx2D(this, TEXT("weapon_switch"), 0.4f, 1.6f);
+		}
+	}
+	if (bTorchOn && !Torch)
+	{
+		Torch = NewObject<USpotLightComponent>(this);
+		Torch->SetupAttachment(Camera);
+		Torch->SetRelativeLocation(FVector(10, 12, -8));
+		Torch->SetIntensity(60000.f);
+		Torch->SetAttenuationRadius(4000.f);
+		Torch->SetInnerConeAngle(14.f);
+		Torch->SetOuterConeAngle(30.f);
+		Torch->SetLightColor(FLinearColor(1.f, 0.9f, 0.75f));
+		Torch->SetCastShadows(true);
+		Torch->RegisterComponent();
+	}
+	if (Torch) { Torch->SetVisibility(bTorchOn); }
+}
+
+bool AEyeSurvivor::CurrentBiomeIsHot() const
+{
+	const AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	return D && (D->GetBiome() == EBiome::GlassDesert || D->GetBiome() == EBiome::Ashlands);
+}
+
+void AEyeSurvivor::Eat()
+{
+	if (Hunger > 97.f)
+	{
+		ShowMessage(TEXT("NON HAI FAME"), 1.f);
+		return;
+	}
+	if (Inv.Take(Food, 1))
+	{
+		Hunger = FMath::Min(100.f, Hunger + 35.f);
+		ShowMessage(TEXT("MANGIATO: UNA SCATOLETTA"), 1.5f);
+	}
+	else if (Inv.Take(Meat, 1))
+	{
+		// la carne cruda sfama poco e fa male
+		Hunger = FMath::Min(100.f, Hunger + 15.f);
+		Health = FMath::Max(1.f, Health - 6.f);
+		ShowMessage(TEXT("CARNE CRUDA. CUOCILA AL FALO'."), 2.f);
+	}
+	else
+	{
+		ShowMessage(TEXT("NIENTE DA MANGIARE"), 1.5f);
+		return;
+	}
+	Sfx2D(this, TEXT("eat"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
+}
+
+void AEyeSurvivor::Drink()
+{
+	if (Thirst > 97.f)
+	{
+		ShowMessage(TEXT("NON HAI SETE"), 1.f);
+		return;
+	}
+	if (!Inv.Take(Water, 1))
+	{
+		ShowMessage(TEXT("NIENTE ACQUA"), 1.5f);
+		return;
+	}
+	Thirst = FMath::Min(100.f, Thirst + 45.f);
+	ShowMessage(TEXT("BEVUTO"), 1.f);
+	Sfx2D(this, TEXT("drink"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
+}
+
+void AEyeSurvivor::UseMedkit()
+{
+	if (Health >= 100.f)
+	{
+		return;
+	}
+	if (!Inv.Take(Medkit, 1))
+	{
+		ShowMessage(TEXT("NIENTE SIRINGHE"), 1.5f);
+		return;
+	}
+	Heal(60.f);
+	ShowMessage(TEXT("SIRINGA: +60"), 1.5f);
+	Sfx2D(this, TEXT("heal"), 0.9f);
+}
+
+// ----------------------------------------------------------------------
+// Il piccone
+// ----------------------------------------------------------------------
+void AEyeSurvivor::Swing()
+{
+	if (SwingTime > 0.f)
+	{
+		return;
+	}
+	SwingTime = 0.42f;
+	bSwingHit = false;
+	FireCooldown = 1.f / Guns[3].Rate;
+	Sfx2D(this, TEXT("swing"), 0.6f, FMath::FRandRange(0.85f, 1.f));
+}
+
+void AEyeSurvivor::UpdateSwing(float Dt)
+{
+	if (SwingTime <= 0.f)
+	{
+		return;
+	}
+	SwingTime -= Dt;
+	if (bSwingHit || SwingTime > 0.22f)
+	{
+		return;
+	}
+	bSwingHit = true;
+	const FVector Eye = GetEye();
+	const FVector Fwd = Camera->GetForwardVector();
+	UEyeSfx* S = UEyeSfx::Get(this);
+	// prima i corpi
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePick), false, this);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Fwd * 260.f, ECC_Visibility, Q) && Cast<AEyeTerraEnemy>(Hit.GetActor()))
+	{
+		FPointDamageEvent Ev(Guns[3].Damage, Hit, Fwd, nullptr);
+		AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Hit.GetActor());
+		const bool bWasDead = E->IsDead();
+		E->TakeDamage(Guns[3].Damage, Ev, GetController(), this);
+		HitMarker = 0.18f;
+		bHitMarkerKill = !bWasDead && E->IsDead();
+		Trauma = FMath::Min(1.f, Trauma + 0.3f);
+		if (S) { S->Play2D(TEXT("gore"), 0.6f, FMath::FRandRange(0.9f, 1.2f)); }
+		return;
+	}
+	// poi i blocchi: si scava, e quello che si rompe va nello zaino
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FIntVector V;
+	FVector HP, HN;
+	float HD = 0.f;
+	if (!W || !W->Raycast(Eye, Fwd, 260.f, V, HP, HN, HD))
+	{
+		return;
+	}
+	const uint8 Before = W->GetVoxel(V);
+	Trauma = FMath::Min(1.f, Trauma + 0.12f);
+	if (!W->HitVoxel(V, 3, HP, HN))
+	{
+		return;
+	}
+	if (IsCrate(Before))
+	{
+		LootCrate(V, Before, false);
+		return;
+	}
+	FStack Y;
+	if (YieldOfBlock(Before, Y, (uint32)FMath::Rand()))
+	{
+		const int32 Got = GiveItem(Y.Item, Y.Count);
+		if (Got > 0)
+		{
+			ShowMessage(FString::Printf(TEXT("+%d %s"), Got, Info(Y.Item).Name), 0.9f);
+			if (S) { S->Play2D(TEXT("pickup"), 0.35f, 1.4f); }
+		}
+		else if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+		{
+			D->SpawnItem(HP + HN * 20.f, Y.Item, Y.Count);
+			ShowMessage(TEXT("ZAINO PIENO"), 1.f);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Fabbrica, mercanti
+// ----------------------------------------------------------------------
+FString AEyeSurvivor::CraftProblem(int32 R) const
+{
+	const FRecipe& Rc = Recipe(R);
+	if (Rc.Kind == ERecipeKind::Upgrade && HasUpgrade(R)) { return TEXT("GIA' FATTO"); }
+	if (R >= R_PowerEye && R <= R_PowerHack && OwnsPower(R - R_PowerEye)) { return TEXT("GIA' TUO"); }
+	if (R == R_PowerLevel && PowerLevel >= 3) { return TEXT("AL MASSIMO"); }
+	if (R == R_PowerLevel && PowersOwned == 0) { return TEXT("PRIMA UN POTERE"); }
+	if (R == R_SniperAmmo && !Guns[4].bOwned) { return TEXT("SERVE IL FUCILE"); }
+	if (R == R_CookMeat)
+	{
+		const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+		if (!B || !B->IsNear(B_Campfire, GetActorLocation(), 700.f)) { return TEXT("SERVE UN FALO' VICINO"); }
+	}
+	if (!Inv.Has(Rc.Cost)) { return TEXT("MANCA ROBA"); }
+	return FString();
+}
+
+bool AEyeSurvivor::Craft(int32 R)
+{
+	const FString Why = CraftProblem(R);
+	if (!Why.IsEmpty())
+	{
+		ShowMessage(Why, 1.5f);
+		Sfx2D(this, TEXT("empty"), 0.6f);
+		return false;
+	}
+	Inv.Pay(Recipe(R).Cost);
+	switch (R)
+	{
+	case R_PistolAmmo: GiveAmmo(0, 12); break;
+	case R_Shells: GiveAmmo(1, 8); break;
+	case R_RifleAmmo: GiveAmmo(2, 30); break;
+	case R_SniperAmmo: GiveAmmo(4, 5); break;
+	case R_Grenade: GiveGrenades(1); break;
+	case R_Medkit: Inv.Add(Medkit, 1); break;
+	case R_CookMeat: Inv.Add(Food, 2); break;
+	case R_Purify: Inv.Add(Water, 1); break;
+	case R_PowerEye: case R_PowerBlink: case R_PowerStop: case R_PowerHack:
+		PowersOwned |= 1u << (R - R_PowerEye);
+		CurrentPower = R - R_PowerEye;
+		break;
+	case R_PowerLevel: PowerLevel = FMath::Min(3, PowerLevel + 1); break;
+	default: Upgrades |= 1u << R; break;
+	}
+	++Crafted;
+	ShowMessage(FString::Printf(TEXT("IL RAGNO HA FATTO: %s"), Recipe(R).Name), 2.f);
+	Sfx2D(this, TEXT("craft"), 0.9f, FMath::FRandRange(0.95f, 1.05f));
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnCrafted(R); }
+	return true;
+}
+
+bool AEyeSurvivor::Buy(const FOffer& O)
+{
+	if (Inv.Get(Teeth) < O.Price)
+	{
+		ShowMessage(TEXT("NON HAI ABBASTANZA DENTI"), 1.5f);
+		Sfx2D(this, TEXT("empty"), 0.6f);
+		return false;
+	}
+	switch (O.Kind)
+	{
+	case EOffer::Item:
+		if (GiveItem(O.Item, O.Count) <= 0) { ShowMessage(TEXT("ZAINO PIENO"), 1.5f); return false; }
+		break;
+	case EOffer::Sniper:
+		if (Guns[4].bOwned) { ShowMessage(TEXT("CE L'HAI GIA'"), 1.5f); return false; }
+		Guns[4].bOwned = true;
+		SwitchTo(4);
+		break;
+	case EOffer::Grenades: GiveGrenades(O.Count); break;
+	case EOffer::PistolAmmo: GiveAmmo(0, O.Count); break;
+	case EOffer::Shells: GiveAmmo(1, O.Count); break;
+	case EOffer::RifleAmmo: GiveAmmo(2, O.Count); break;
+	case EOffer::SniperAmmo: GiveAmmo(4, O.Count); break;
+	case EOffer::Armor:
+		if (HasUpgrade(R_Armor)) { ShowMessage(TEXT("CE L'HAI GIA'"), 1.5f); return false; }
+		Upgrades |= 1u << R_Armor;
+		break;
+	default: break;
+	}
+	Inv.Take(Teeth, O.Price);
+	ShowMessage(FString::Printf(TEXT("COMPRATO: %s"), O.Name), 1.5f);
+	Sfx2D(this, TEXT("coins"), 0.9f);
+	return true;
+}
+
+bool AEyeSurvivor::Sell(int32 Item, int32 N)
+{
+	if (Item == Teeth || !Inv.Take(Item, N))
+	{
+		return false;
+	}
+	Inv.Add(Teeth, SellPrice(Item) * N);
+	Sfx2D(this, TEXT("coins"), 0.7f, 1.2f);
+	return true;
+}
+
+// ----------------------------------------------------------------------
+// Menu
+// ----------------------------------------------------------------------
+void AEyeSurvivor::OpenMenu(EEyeMenu M, AEyeTerraEnemy* Trader)
+{
+	Menu = M;
+	TradePartner = Trader;
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->bShowMouseCursor = true;
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+		int32 SX = 0, SY = 0;
+		PC->GetViewportSize(SX, SY);
+		PC->SetMouseLocation(SX / 2, SY / 2);
+	}
+	Sfx2D(this, M == EEyeMenu::Trade ? TEXT("trader_greet") : TEXT("bot_talk"), 0.6f, 1.2f);
+}
+
+void AEyeSurvivor::CloseMenu()
+{
+	if (Menu == EEyeMenu::None)
+	{
+		return;
+	}
+	Menu = EEyeMenu::None;
+	TradePartner = nullptr;
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->bShowMouseCursor = false;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void AEyeSurvivor::UpdateMenus(float Dt)
+{
+	if (bDead)
+	{
+		return;
+	}
+	if (In.bEscape && Menu != EEyeMenu::None) { CloseMenu(); return; }
+	if (In.bMenuSpider)
+	{
+		if (Menu == EEyeMenu::Spider) { CloseMenu(); }
+		else { CloseMenu(); OpenMenu(EEyeMenu::Spider); }
+		return;
+	}
+	if (In.bMenuMap)
+	{
+		if (Menu == EEyeMenu::Map) { CloseMenu(); }
+		else { CloseMenu(); OpenMenu(EEyeMenu::Map); }
+		return;
+	}
+	if (Menu == EEyeMenu::Trade)
+	{
+		AEyeTerraEnemy* T = TradePartner.Get();
+		if (In.bUse || !T || T->IsDead() || T->IsHostile() || FVector::Dist(T->GetActorLocation(), GetActorLocation()) > 600.f)
+		{
+			CloseMenu();
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Costruire
+// ----------------------------------------------------------------------
+void AEyeSurvivor::SetBlueprint(int32 B)
+{
+	Blueprint = FMath::Clamp(B, 0, (int32)B_Num - 1);
+}
+
+void AEyeSurvivor::StartBuilding(int32 B)
+{
+	SetBlueprint(B);
+	bBuildMode = true;
+	CloseMenu();
+	ShowMessage(FString::Printf(TEXT("COSTRUISCI: %s   (clic piazza, rotella cambia, B esce)"), EyeItems::Blueprint(Blueprint).Name), 2.5f);
+	Sfx2D(this, TEXT("weapon_switch"), 0.5f, 0.8f);
+}
+
+void AEyeSurvivor::SelectPower(int32 P)
+{
+	if (OwnsPower(P))
+	{
+		CurrentPower = P;
+		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.3f);
+	}
+}
+
+bool AEyeSurvivor::GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || !bBuildMode)
+	{
+		return false;
+	}
+	FIntVector V;
+	FVector HP, HN;
+	float HD = 0.f;
+	if (!W->Raycast(GetEye(), Camera->GetForwardVector(), 900.f, V, HP, HN, HD))
+	{
+		return false;
+	}
+	const FBlueprint& BP = EyeItems::Blueprint(Blueprint);
+	if (BP.Block)
+	{
+		const FIntVector P = V + FIntVector(FMath::RoundToInt(HN.X), FMath::RoundToInt(HN.Y), FMath::RoundToInt(HN.Z));
+		OutPos = AEyeVoxelWorld::VoxelCenter(P);
+		OutSize = FVector(VoxelSize);
+		// non dentro di me
+		const FVector Feet = GetActorLocation();
+		const bool bInMe = FMath::Abs(OutPos.X - Feet.X) < 25.f + 28.f && FMath::Abs(OutPos.Y - Feet.Y) < 25.f + 28.f && OutPos.Z + 25.f > Feet.Z && OutPos.Z - 25.f < Feet.Z + 176.f;
+		bOutOk = !W->IsSolid(P) && !bInMe && Inv.Has(BP.Cost);
+		return true;
+	}
+	// gli oggetti stanno per terra, sopra il blocco colpito
+	if (HN.Z < 0.5f)
+	{
+		return false;
+	}
+	OutPos = HP;
+	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	OutSize = B ? B->ObjectSize(Blueprint) : FVector(100.f);
+	bOutOk = Inv.Has(BP.Cost) && B && B->CanPlace(Blueprint, HP);
+	return true;
+}
+
+void AEyeSurvivor::UpdateBuild(float Dt)
+{
+	if (In.bBuild && !bDead)
+	{
+		bBuildMode = !bBuildMode;
+		ShowMessage(bBuildMode ? FString::Printf(TEXT("COSTRUISCI: %s   (rotella cambia, clic piazza, B esce)"), EyeItems::Blueprint(Blueprint).Name) : FString(TEXT("BASTA COSTRUIRE")), 2.f);
+		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 0.8f);
+	}
+	if (!Ghost)
+	{
+		Ghost = NewObject<UStaticMeshComponent>(this);
+		Ghost->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		Ghost->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
+		Ghost->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ghost->SetAbsolute(true, true, true);
+		Ghost->SetCastShadow(false);
+		Ghost->RegisterComponent();
+	}
+	FVector Pos = FVector::ZeroVector, Size = FVector(100.f);
+	bool bOk = false;
+	const bool bShow = bBuildMode && !IsInMenu() && GetBuildGhost(Pos, Size, bOk);
+	Ghost->SetVisibility(bShow);
+	if (!bShow)
+	{
+		return;
+	}
+	const FLinearColor C = bOk ? FLinearColor(0.2f, 1.f, 0.35f) : FLinearColor(1.f, 0.15f, 0.1f);
+	const float Pulse = 0.25f + 0.1f * FMath::Sin(Time * 6.f);
+	Ghost->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Pulse));
+	Ghost->SetWorldLocationAndRotation(Pos + FVector(0, 0, EyeItems::Blueprint(Blueprint).Block ? 0.f : Size.Z * 0.5f), FRotator(0.f, Yaw, 0.f));
+	Ghost->SetWorldScale3D(Size / 100.f);
+	if (In.Scroll != 0)
+	{
+		SetBlueprint((Blueprint + In.Scroll + B_Num) % B_Num);
+		ShowMessage(FString::Printf(TEXT("%s: %s"), EyeItems::Blueprint(Blueprint).Name, *Describe(EyeItems::Blueprint(Blueprint).Cost)), 2.f);
+	}
+	if (In.bFirePressed)
+	{
+		const FBlueprint& BP = EyeItems::Blueprint(Blueprint);
+		if (!bOk)
+		{
+			ShowMessage(Inv.Has(BP.Cost) ? FString(TEXT("NON QUI")) : FString::Printf(TEXT("SERVE: %s"), *Describe(BP.Cost)), 1.5f);
+			Sfx2D(this, TEXT("empty"), 0.6f);
+			return;
+		}
+		bool bPlaced = false;
+		if (BP.Block)
+		{
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+			{
+				W->SetVoxel(AEyeVoxelWorld::ToVoxel(Pos), BP.Block);
+				bPlaced = true;
+			}
+		}
+		else if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+		{
+			bPlaced = B->Place(Blueprint, Pos, Yaw + 180.f);
+		}
+		if (bPlaced)
+		{
+			Inv.Pay(BP.Cost);
+			Sfx2D(this, TEXT("build"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pos, 3, 30.f, FLinearColor(0.4f, 0.38f, 0.35f), 1.f, 60.f); }
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Poteri
+// ----------------------------------------------------------------------
+void AEyeSurvivor::UpdatePowers(float Dt)
+{
+	PowerCooldown = FMath::Max(0.f, PowerCooldown - Dt);
+	EyeVision = FMath::Max(0.f, EyeVision - Dt);
+	if (bDead)
+	{
+		return;
+	}
+	if (In.bNextPower)
+	{
+		if (PowersOwned == 0)
+		{
+			ShowMessage(TEXT("NESSUN POTERE: IL RAGNO LI FA COI CRISTALLI"), 2.f);
+		}
+		else
+		{
+			for (int32 k = 1; k <= P_Num; ++k)
+			{
+				const int32 N = (CurrentPower + k) % P_Num;
+				if (OwnsPower(N)) { CurrentPower = N; break; }
+			}
+			ShowMessage(FString::Printf(TEXT("POTERE: %s"), PowerName(CurrentPower)), 1.5f);
+		}
+	}
+	if (In.bPower) { UsePower(); }
+}
+
+void AEyeSurvivor::UsePower()
+{
+	if (!OwnsPower(CurrentPower))
+	{
+		ShowMessage(PowersOwned ? FString(TEXT("T PER CAMBIARE POTERE")) : FString(TEXT("NESSUN POTERE: IL RAGNO LI FA COI CRISTALLI")), 2.f);
+		return;
+	}
+	if (PowerCooldown > 0.f)
+	{
+		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), PowerName(CurrentPower), PowerCooldown), 1.f);
+		return;
+	}
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	const FVector Eye = GetEye();
+	const FVector Fwd = Camera->GetForwardVector();
+	const float Lv = (float)PowerLevel;
+	switch (CurrentPower)
+	{
+	case P_Eye:
+		EyeVision = 7.f + Lv * 4.f;
+		if (S) { S->Play2D(TEXT("power_eye"), 0.9f); }
+		break;
+	case P_Blink:
+	{
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		const float Range = 1200.f + Lv * 400.f;
+		FIntVector V;
+		FVector HP, HN;
+		float HD = Range;
+		FVector To = Eye + Fwd * Range;
+		if (W && W->Raycast(Eye, Fwd, Range, V, HP, HN, HD)) { To = HP + HN * 60.f; }
+		FVector Feet = To - FVector(0, 0, 150.f);
+		// se c'e' un muro: un po' indietro, finche' c'e' posto
+		for (int32 k = 0; k < 12 && W && W->BoxBlocked(Feet, FVector(28.f, 28.f, 176.f)); ++k)
+		{
+			Feet -= Fwd * 60.f;
+			Feet.Z += 25.f;
+		}
+		if (FX)
+		{
+			FX->LightShards(Eye, 30, FLinearColor(0.7f, 0.9f, 1.f), 700.f);
+			FX->Beam(Eye - FVector(0, 0, 40), Feet + FVector(0, 0, 100), FLinearColor(0.6f, 0.85f, 1.f), 20.f, 0.3f);
+		}
+		SetActorLocation(Feet);
+		Vel = Fwd * 400.f;
+		if (FX) { FX->LightShards(Feet + FVector(0, 0, 100), 30, FLinearColor(0.7f, 0.9f, 1.f), 700.f); }
+		if (S) { S->Play2D(TEXT("power_blink"), 0.9f); }
+		break;
+	}
+	case P_Stop:
+	{
+		const float Dur = 3.f + Lv * 1.5f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsAlly()) { It->SetSlowed(Dur); }
+		}
+		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this)) { D->SlowMo = Dur; }
+		if (S) { S->Play2D(TEXT("power_stop"), 1.f); }
+		break;
+	}
+	case P_Hack:
+	{
+		AEyeTerraEnemy* Best = nullptr;
+		float BestDot = 0.97f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->IsAlly() || It->GetKind() == EEyeEnemyKind::Mourner) { continue; }
+			const FVector To = It->GetCenter() - Eye;
+			if (To.Size() > 6000.f) { continue; }
+			const float Dot = FVector::DotProduct(To.GetSafeNormal(), Fwd);
+			if (Dot > BestDot) { BestDot = Dot; Best = *It; }
+		}
+		if (!Best)
+		{
+			ShowMessage(TEXT("GUARDA QUALCUNO"), 1.f);
+			return;
+		}
+		Best->Hack(8.f + Lv * 6.f);
+		if (FX) { FX->Beam(Eye - FVector(0, 0, 30), Best->GetHeadLocation(), FLinearColor(0.2f, 1.f, 0.4f), 6.f, 0.4f); }
+		ShowMessage(TEXT("E' TUO, PER UN PO'"), 1.5f);
+		if (S) { S->Play2D(TEXT("power_hack"), 0.9f); }
+		break;
+	}
+	default:
+		break;
+	}
+	PowerCooldown = EyeItems::PowerCooldown(CurrentPower, PowerLevel);
+	Trauma = FMath::Min(1.f, Trauma + 0.2f);
+}
+
+// ----------------------------------------------------------------------
+// F: cosa c'e' davanti
+// ----------------------------------------------------------------------
+EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
+{
+	OutActor = nullptr;
+	const FVector Eye = GetEye();
+	const FVector Fwd = Camera->GetForwardVector();
+	// il ragno: lo guardi (o gli premi sopra col mirino) e si apre il suo menu
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	{
+		const FVector To = Bot->GetBodyCenter() - Eye;
+		const float D = To.Size();
+		if (D < 650.f && FVector::DotProduct(To.GetSafeNormal(), Fwd) > 0.93f)
+		{
+			OutActor = Bot;
+			return EEyeUse::Spider;
+		}
+	}
+	// le persone
+	AEyeTerraEnemy* Best = nullptr;
+	float BestD = 320.f;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsHostile() || !It->IsHuman()) { continue; }
+		const FVector To = It->GetCenter() + FVector(0, 0, 40) - Eye;
+		const float D = To.Size();
+		if (D < BestD && FVector::DotProduct(To.GetSafeNormal(), Fwd) > 0.8f)
+		{
+			BestD = D;
+			Best = *It;
+		}
+	}
+	if (Best)
+	{
+		OutActor = Best;
+		if (Best->IsTrader()) { return EEyeUse::Trade; }
+		if (Best->IsAlly()) { return EEyeUse::Talk; }
+		return Best->GetTeam() == EyeTeam::Civilians ? EEyeUse::Recruit : EEyeUse::Talk;
+	}
+	// gli oggetti della base (falo', letto, cassa, torretta, cantiere, nave)
+	if (const AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	{
+		FString Dummy;
+		if (B->FindUsable(Eye, Fwd, Dummy) != INDEX_NONE)
+		{
+			OutActor = const_cast<AEyeTerraBase*>(B);
+			return EEyeUse::Object;
+		}
+	}
+	// i veicoli: guardi la carrozzeria da vicino
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDriven() && !It->IsWrecked() && It->IsAimedBy(Eye, Fwd, 420.f))
+		{
+			OutActor = *It;
+			return EEyeUse::Vehicle;
+		}
+	}
+	// i blocchi: casse, ghiaccio da sciogliere
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		FIntVector V;
+		FVector HP, HN;
+		float HD = 0.f;
+		if (W->Raycast(Eye, Fwd, 280.f, V, HP, HN, HD))
+		{
+			const uint8 T = W->GetVoxel(V) & 0x7F;
+			OutVoxel = V;
+			if (IsCrate(T)) { return EEyeUse::Crate; }
+			if (T == Ice || T == AshSnow) { return EEyeUse::Drink; }
+		}
+	}
+	return EEyeUse::None;
+}
+
+void AEyeSurvivor::UpdateUse(float Dt)
+{
+	UsePrompt.Reset();
+	UseKind = EEyeUse::None;
+	if (bDead || IsInMenu() || bBuildMode)
+	{
+		return;
+	}
+	AActor* A = nullptr;
+	FIntVector V;
+	UseKind = FindUse(A, V);
+	UseActor = A;
+	UseVoxel = V;
+	AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A);
+	switch (UseKind)
+	{
+	case EEyeUse::Spider: UsePrompt = TEXT("[F] RAGNO: ZAINO, ARMADIO, FABBRICA, COSTRUISCI"); break;
+	case EEyeUse::Trade: UsePrompt =FString::Printf(TEXT("[F] COMMERCIA CON %s (%s)"), *E->NpcName.ToUpper(), TraderTitle(E->TraderKind)); break;
+	case EEyeUse::Recruit: UsePrompt = FString::Printf(TEXT("[F] RECLUTA %s  (30 DENTI, 2 CIBO)"), *E->NpcName.ToUpper()); break;
+	case EEyeUse::Talk: UsePrompt = E->IsAlly() ? FString::Printf(TEXT("[F] %s: %s"), *E->NpcName.ToUpper(), E->IsHacked() ? TEXT("(IPNOTIZZATO)") : TEXT("ASPETTA QUI / SEGUIMI")) : FString::Printf(TEXT("[F] PARLA CON %s"), *E->NpcName.ToUpper()); break;
+	case EEyeUse::Crate: UsePrompt = TEXT("[F] APRI LA CASSA"); break;
+	case EEyeUse::Drink: UsePrompt = TEXT("[F] SCIOGLI E BEVI"); break;
+	case EEyeUse::Object:
+		if (const AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->FindUsable(GetEye(), Camera->GetForwardVector(), UsePrompt); }
+		break;
+	case EEyeUse::Vehicle:
+		if (const AEyeVehicle* Veh = Cast<AEyeVehicle>(A))
+		{
+			UsePrompt = Veh->GetKind() == EEyeVehicleKind::Tank ? TEXT("[F] SALI SUL CARRO ARMATO") : Veh->GetKind() == EEyeVehicleKind::Jeep ? TEXT("[F] SALI SULLA JEEP") : TEXT("[F] SALI IN MACCHINA");
+		}
+		break;
+	default: break;
+	}
+}
+
+void AEyeSurvivor::DoUse()
+{
+	AActor* A = UseActor.Get();
+	AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A);
+	switch (UseKind)
+	{
+	case EEyeUse::Spider:
+		OpenMenu(EEyeMenu::Spider);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Dimmi. Zaino, fabbrica, armadio, o costruisco io.")); }
+		break;
+	case EEyeUse::Trade:
+		if (E) { OpenMenu(EEyeMenu::Trade, E); }
+		break;
+	case EEyeUse::Recruit:
+	{
+		if (!E) { break; }
+		int32 Allies = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Allies += (It->IsAlly() && !It->IsDead() && !It->IsHacked()) ? 1 : 0; }
+		if (Allies >= 3) { ShowMessage(TEXT("HAI GIA' TRE COMPAGNI"), 1.5f); break; }
+		const TArray<FStack> Cost = { { Teeth, 30 }, { Food, 2 } };
+		if (!Inv.Pay(Cost)) { ShowMessage(FString::Printf(TEXT("%s: \"PORTAMI 30 DENTI E 2 SCATOLETTE\""), *E->NpcName.ToUpper()), 2.5f); break; }
+		E->Recruit();
+		ShowMessage(FString::Printf(TEXT("%s VIENE CON TE"), *E->NpcName.ToUpper()), 2.5f, true);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRecruited(E); }
+		break;
+	}
+	case EEyeUse::Talk:
+		if (E && E->IsAlly() && !E->IsHacked())
+		{
+			E->ToggleWait();
+			ShowMessage(FString::Printf(TEXT("%s: \"%s\""), *E->NpcName.ToUpper(), E->IsWaiting() ? TEXT("ASPETTO QUI") : TEXT("TI SEGUO")), 2.f);
+		}
+		else if (E)
+		{
+			static const TCHAR* Lines[] = {
+				TEXT("NON GUARDARE L'OCCHIO. MAI."), TEXT("DI NOTTE SCENDONO GLI ANGELI."), TEXT("I BANDITI ACCETTANO I DENTI. TUTTI LI ACCETTANO."),
+				TEXT("SOTTO LA CITTA' C'E' LA METRO. LI' SI COMPRA DI TUTTO."), TEXT("I GIGANTI CAMMINANO DA SEMPRE. NON SI FERMANO."),
+				TEXT("LA TORRE BIANCA SALE FINO AL CIELO. DENTRO CI SONO I CRISTALLI."), TEXT("HO VISTO UNA NAVE CADUTA, IN UN CRATERE.") };
+			ShowMessage(FString::Printf(TEXT("%s: \"%s\""), *E->NpcName.ToUpper(), Lines[(E->GetUniqueID() + (uint32)Time / 7) % UE_ARRAY_COUNT(Lines)]), 4.f);
+		}
+		break;
+	case EEyeUse::Crate:
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			const uint8 T = W->GetVoxel(UseVoxel);
+			if (IsCrate(T)) { LootCrate(UseVoxel, T, false); }
+		}
+		break;
+	case EEyeUse::Drink:
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			W->SetVoxel(UseVoxel, 0);
+			Thirst = FMath::Min(100.f, Thirst + 20.f);
+			ShowMessage(TEXT("ACQUA GELATA, SA DI CENERE"), 1.5f);
+			Sfx2D(this, TEXT("drink"), 0.8f, 0.9f);
+		}
+		break;
+	case EEyeUse::Object:
+		if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+		{
+			FString Dummy;
+			const int32 I = B->FindUsable(GetEye(), Camera->GetForwardVector(), Dummy);
+			if (I != INDEX_NONE) { B->Use(I, this); }
+		}
+		break;
+	case EEyeUse::Vehicle:
+		if (AEyeVehicle* Veh = Cast<AEyeVehicle>(A)) { Veh->Enter(this); }
+		break;
+	default:
+		break;
+	}
+}
+
+// ----------------------------------------------------------------------
+// La morte non e' la fine: ci si sveglia
+// ----------------------------------------------------------------------
+void AEyeSurvivor::Respawn()
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FVector At = BirthPoint;
+	float NewYaw = BirthYaw;
+	bool bBed = false;
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	{
+		FVector Bed;
+		if (B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
+	}
+	if (W && !bBed && At.Z <= 0.f)
+	{
+		At.Z = W->GroundZ(At) + 4.f;
+	}
+	Teleport(At);
+	Yaw = NewYaw;
+	Pitch = 0.f;
+	bDead = false;
+	Health = 100.f;
+	Hunger = FMath::Max(Hunger, 50.f);
+	Thirst = FMath::Max(Thirst, 50.f);
+	DeadTime = 0.f;
+	Lean = 0.f;
+	DamageFlash = 0.f;
+	Combo = 0;
+	Inv.LoseHalf();
+	RefreshViewModel();
+	ShowMessage(bBed ? FString(TEXT("TI SVEGLI NEL TUO LETTO. META' DELLO ZAINO E' PERSA.")) : FString(TEXT("TI SVEGLI DOVE SEI NATO. META' DELLO ZAINO E' PERSA.")), 5.f, false);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
+}
+
+void AEyeSurvivor::MakeStartCamp()
+{
+	// si comincia nel tuo bunker segreto (BirthPoint.Z > 0): letto, cassa, fuoco; la nave sul tetto, due torrette all'uscita
+	if (bCampMade || BirthPoint.Z <= 0.f) { return; }
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	EyeTerra::FPlace B;
+	if (!Base || !W || !W->GetGen().HomeBunker(B)) { return; }
+	bCampMade = true;
+	// (vedi il bunker in EyeTerraGenPlaces.cpp: sala comando al centro, dormitorio e mensa a ovest, armeria e
+	// poligono a est, garage e rampa a sud, sala macchine e scalone per il tetto a nord)
+	auto At = [&B](float X, float Y, int32 Z) { return FVector((B.Center.X + X) * VoxelSize, (B.Center.Y + Y) * VoxelSize, Z * VoxelSize); };
+	Base->PlaceFree(EyeItems::B_Bed, At(-40.f, 16.f, B.Floor), 0.f);
+	Base->PlaceFree(EyeItems::B_Chest, At(40.f, 10.f, B.Floor), 90.f);
+	Base->PlaceFree(EyeItems::B_Campfire, At(-30.f, -26.f, B.Floor), 0.f);
+	// la nave sul tetto, finita: vola sul pianeta e va nello spazio da subito
+	Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
+	// le torrette in cima alla rampa del garage
+	Base->PlaceFree(EyeItems::B_Turret, At(-11.f, -60.f, B.Ground), -90.f);
+	Base->PlaceFree(EyeItems::B_Turret, At(11.f, -60.f, B.Ground), -90.f);
+	// nel garage: la jeep e il carro armato, il muso verso il portone e la rampa
+	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At(-5.5f, -22.f, B.Floor), -90.f);
+	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(5.5f, -22.5f, B.Floor), -90.f);
+	ShowMessage(TEXT("IL TUO BUNKER. NESSUNO SA CHE C'E'. LA NAVE E' SUL TETTO."), 5.f, false);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Buongiorno. A sud il garage con la jeep e il carro, a est il poligono per provare armi e poteri, a nord lo scalone per la nave. Qui non viene nessuno.")); }
+}

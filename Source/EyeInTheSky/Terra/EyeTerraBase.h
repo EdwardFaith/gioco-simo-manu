@@ -1,0 +1,191 @@
+// EYE IN THE SKY - TERRA: la tua base.
+//
+// Quello che costruisci col tasto B (i blocchi li scrive direttamente il
+// sopravvissuto nel mondo; qui ci sono gli OGGETTI):
+//  - FALO': luce, calore; [F] cuoce tutta la carne.
+//  - LETTO: e' dove ti svegli quando muori; [F] dormi (di notte salti al
+//    mattino, ma fame e sete scendono).
+//  - CASSA: [F] metti dentro le risorse (non cibo, acqua, siringhe e denti) /
+//    riprendile. Quello che c'e' dentro non si perde morendo.
+//  - TORRETTA: spara da sola a chi ti e' ostile. [F] la ricarichi.
+//  - CANTIERE NAVALE: una piattaforma d'acciaio. Al terminale [F] costruisci
+//    la nave, a tappe (chiglia, scafo, interni, motori, nucleo celeste): ogni
+//    tappa scrive i suoi blocchi nel mondo (la nave si puo' visitare: cabina,
+//    cuccette, tavolo, armadietti, plancia con i sedili, sala motori). Finita,
+//    [F] SALI E DECOLLA: i blocchi si staccano dal mondo e la nave sale, con
+//    te dentro, fino allo spazio (mappa Universe).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeTerraBase.generated.h"
+
+class AEyeSurvivor;
+class UStaticMeshComponent;
+
+/** Tutte le tappe della nave (EyeItems::ShipStages, ripetuto qui per non includere gli oggetti). */
+constexpr int32 EyeShipAllStages = 5;
+class UPointLightComponent;
+class UProceduralMeshComponent;
+
+/** Un blocco della nave, in coordinate della nave (x lungo, y largo, z alto). */
+struct FEyeShipVox
+{
+	FIntVector L = FIntVector::ZeroValue;
+	uint8 T = 0;
+};
+
+struct FEyeBaseObject
+{
+	uint8 Type = 0;            // EyeItems::EBlueprint
+	FVector Pos = FVector::ZeroVector;
+	float Yaw = 0.f;
+	USceneComponent* Root = nullptr;
+	USceneComponent* Head = nullptr;      // torretta: la testa che gira
+	UPointLightComponent* Light = nullptr;
+	TArray<UStaticMeshComponent*> Flames;
+	TArray<int32> Store;       // cassa
+	int32 Ammo = 0;            // torretta
+	float Timer = 0.f;
+	TWeakObjectPtr<AActor> Target;
+	FIntVector Pad = FIntVector::ZeroValue;   // cantiere: l'angolo della piattaforma (voxel); cancello: il piede
+	bool bOpen = false;        // cancello aperto / faro acceso a mano
+	bool bAlongX = false;      // cancello: l'anta corre lungo X del mondo
+	class USpotLightComponent* Spot = nullptr;   // faro
+	UStaticMeshComponent* Lens = nullptr;        // faro: il vetro; cancello: la spia
+	int32 Shot = 0;            // mitragliera: quale canna
+	float FallVel = 0.f;       // senza appoggio cade (la gravita' vale anche per la tua roba)
+	float FallCheck = 0.f;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeTerraBase : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeTerraBase();
+	static AEyeTerraBase* Get(const UObject* WorldContext);
+	virtual void Tick(float DeltaSeconds) override;
+
+	FVector ObjectSize(int32 Blueprint) const;
+	bool CanPlace(int32 Blueprint, const FVector& Ground) const;
+	bool Place(int32 Blueprint, const FVector& Ground, float Yaw);
+	/** L'oggetto che guardi (entro 2,5 m): indice e scritta [F]. */
+	int32 FindUsable(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const;
+	void Use(int32 Index, AEyeSurvivor* By);
+	bool GetBed(FVector& Out) const;
+	bool Has(int32 Blueprint) const;
+	bool IsNear(int32 Blueprint, const FVector& P, float Radius) const;
+	bool GetObjectLocation(int32 Blueprint, FVector& Out) const;
+	const TArray<FEyeBaseObject>& GetObjects() const { return Objects; }
+
+	/** La nave: tappe fatte (0..5) e decollo. */
+	int32 GetShipStage() const { return ShipStage; }
+	bool IsLaunching() const { return bLaunching; }
+	FString ShipStageProblem(const AEyeSurvivor* By) const;
+	/** Per le prove: costruisce tutto senza pagare. */
+	void DebugBuildShip(const FVector& Ground, float Yaw) { BuildStartShip(Ground, Yaw, EyeShipAllStages); }
+	/** La nave che hai gia' (sul tetto del bunker): il cantiere e le prime Stages tappe, senza pagare. */
+	void BuildStartShip(const FVector& Ground, float Yaw, int32 Stages);
+	/** Il piazzamento senza controlli di distanza (per la base di partenza). */
+	void PlaceFree(int32 Blueprint, const FVector& Ground, float Yaw);
+	void DebugLaunch(AEyeSurvivor* By) { Launch(By); }
+	/** Per le prove: come premere L in plancia. */
+	void DebugLand() { if (bFlying) { bLanding = true; bAutopilot = false; } }
+	bool GetShipCabin(FVector& OutPos, FRotator& OutLook) const;
+	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
+	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
+	/** Dove stare in una stanza della nave (0 macchine, 1 officina, 2 soggiorno, 3 cucina, 4 camera, 5 plancia, 6 fuori). */
+	bool GetShipRoom(int32 Room, FVector& OutPos, FRotator& OutLook) const;
+	/** Il ragno sta costruendo o riparando la nave? (percentuale) */
+	bool IsShipWorking() const { return bShipWork; }
+	int32 GetShipWorkPercent() const;
+	int32 GetShipDamage() const { return ShipDamage; }
+	/** Le prove: una cannonata sul fianco, poi il ragno ripara. */
+	void DebugDamageShip();
+
+	// --- La nave-casa in volo: la guidi dalla plancia, o la lasci all'autopilota e giri per casa ---
+	bool IsFlying() const { return bFlying; }
+	bool IsAutopilot() const { return bAutopilot; }
+	bool IsPiloting() const { return bSeated; }
+	bool IsLanding() const { return bLanding; }
+	float GetShipSpeed() const { return ShipVel.Size(); }
+	float GetShipAltitude() const;
+	/** Sei dentro la nave in volo? OutOffset = di quanto si e' spostata dal posto in cui era (i suoi blocchi sono li'). */
+	bool IsAboard(const FVector& WorldFeet, FVector& OutOffset) const;
+	const TMap<FIntVector, uint8>& GetShipCells() const { return ShipCells; }
+
+private:
+	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.7f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
+	void BuildVisual(FEyeBaseObject& O);
+	void StampPad(FEyeBaseObject& O);
+	/** I blocchi di una tappa (la nave-casa: macchine, officina, soggiorno, cucina, camera, plancia). */
+	void ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const;
+	/** Il ragno comincia: una tappa (Stage >= 0) o la riparazione (-1). */
+	void StartShipWork(int32 Stage);
+	void UpdateShipWork(float Dt);
+	void RebuildShipExpected();
+	int32 FindShipDamage(TArray<FEyeShipVox>* Out) const;
+	int32 RepairCost() const { return FMath::Max(1, (ShipDamage + 7) / 8); }
+	void MakeShipTV();
+	/** Un punto continuo della nave (voxel locali) -> mondo. */
+	FVector ShipLocal(const FVector& U) const;
+	void Launch(AEyeSurvivor* By);
+	void UpdateLaunch(float Dt);
+	void UpdateTurret(FEyeBaseObject& O, float Dt);
+	void UpdateWire(FEyeBaseObject& O, float Dt);
+	void UpdateSearchlight(FEyeBaseObject& O, float Dt);
+	/** Il cancello: scrive i pali e l'anta (chiusa) o la toglie (aperta). */
+	void SetGate(FEyeBaseObject& O, bool bOpen);
+	/** Voxel della nave in coordinate locali (x lungo, y largo, z alto) -> mondo. */
+	FIntVector ShipToWorld(int32 X, int32 Y, int32 Z) const;
+
+	TArray<FEyeBaseObject> Objects;
+	int32 ShipStage = 0;
+	int32 Shipyard = INDEX_NONE;
+	FIntVector ShipOrigin = FIntVector::ZeroValue;
+	int32 ShipDirX = 1;   // la nave guarda verso +X o -X del mondo
+
+	bool bLaunching = false;
+	float LaunchTime = 0.f;
+	FVector LaunchStart = FVector::ZeroVector;
+	FVector RiderOffset = FVector::ZeroVector;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> ShipMesh;
+	UPROPERTY() TObjectPtr<UPointLightComponent> EngineLight;
+	TWeakObjectPtr<AEyeSurvivor> Rider;
+	float Time = 0.f;
+
+	// il volo
+	void UpdateFlight(float Dt);
+	void SitDown(AEyeSurvivor* By);
+	void StandUp(AEyeSurvivor* By);
+	bool bFlying = false;
+	bool bAutopilot = false;
+	bool bSeated = false;
+	bool bLanding = false;
+	bool bCeilingSaid = false;
+	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
+	bool TouchesGround(const FIntVector& Off) const;
+	void Land(const FIntVector& Off);
+	FVector ShipOffset = FVector::ZeroVector;   // quanto si e' mossa la nave dal cantiere
+	FVector ShipVel = FVector::ZeroVector;
+	FVector AutoDir = FVector::ZeroVector;
+	FIntVector ShipMin = FIntVector::ZeroValue, ShipMax = FIntVector::ZeroValue;
+	TMap<FIntVector, uint8> ShipCells;          // i blocchi della nave, dove erano al decollo
+	float SpaceTimer = 0.f;
+
+	// il cantiere del ragno
+	TArray<FEyeShipVox> Work;
+	bool bShipWork = false;
+	int32 WorkStage = -1;
+	int32 WorkTotal = 1;
+	int32 WorkDone = 0;
+	float WorkAcc = 0.f;
+	float WorkFx = 0.f;
+	TMap<FIntVector, uint8> ShipExpected;
+	int32 ShipDamage = 0;
+	float DamageTimer = 0.f;
+	UPROPERTY() TObjectPtr<USceneComponent> ShipTV;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> ShipLights;
+};

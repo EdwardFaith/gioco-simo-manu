@@ -1,0 +1,416 @@
+// EYE IN THE SKY - TERRA: Edward White a piedi, in prima persona.
+//
+// Movimento deciso e nostro (niente CharacterMovement): la scatola del corpo
+// si muove contro i voxel. Corsa, scivolata, salto, scalino automatico di un
+// blocco, aggrappata ai bordi. Tre armi fatte a blocchi (rivoltella, fucile a
+// pompa, mitra): rinculo, pompata, ricarica a una cartuccia per volta,
+// bossoli che saltano via. Calcio (E), esecuzione dei nemici a terra (F),
+// granate (G), mira (tasto destro). Colpisce i blocchi (che si scheggiano e
+// si rompono) e i pezzi dei corpi.
+//
+// Vita bassa: si muore in fretta, come in Hotline Miami. Le uccisioni di fila
+// fanno la COMBO.
+//
+// SOPRAVVIVENZA (EyeSurvivorLife.cpp): fame e sete che calano (Z mangia, X
+// beve, H siringa), lo zaino (lo porta il ragno rosso), il PICCONE (4) che
+// scava e raccoglie, il FUCILE DI PRECISIONE (5, si compra), le casse (F), i
+// menu (Tab il ragno, M la mappa, F il mercante), la costruzione (B), i
+// poteri (Q usa, T cambia), la torcia (L). Si muore: ci si sveglia al letto
+// (o dove si e' nati) con meta' dello zaino.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraItems.h"
+#include "EyeSurvivor.generated.h"
+
+class UCameraComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UAudioComponent;
+class USpotLightComponent;
+class AEyeTerraEnemy;
+
+/** I menu: il ragno (zaino, fabbrica, poteri, progetti), il mercante, la mappa. */
+enum class EEyeMenu : uint8 { None, Spider, Trade, Map };
+
+/** Le schede del menu del ragno. */
+namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Num }; }
+
+/** L'armadio del ragno: i vestiti (colore di maniche e guanti, piccoli vantaggi). */
+namespace EyeOutfits
+{
+	struct FOutfit
+	{
+		const TCHAR* Name;
+		const TCHAR* Desc;
+		FLinearColor Sleeve;
+		FLinearColor Glove;
+		int32 Teeth;     // quanto costa farlo cucire al ragno
+		float Armor;     // danno subito x (1 - Armor)
+		float Speed;     // velocita' x
+		float Thirst;    // sete x
+	};
+	constexpr int32 Num = 5;
+	inline const FOutfit& Get(int32 i)
+	{
+		static const FOutfit All[Num] = {
+			{ TEXT("GIACCA DA CAMPO"), TEXT("Quella con cui sei sceso nella metro."), FLinearColor(0.045f, 0.05f, 0.026f), FLinearColor(0.02f, 0.017f, 0.015f), 0, 0.f, 1.f, 1.f },
+			{ TEXT("TUTA DA METRO"), TEXT("Arancione, leggera: corri un po' di piu'."), FLinearColor(0.32f, 0.09f, 0.01f), FLinearColor(0.03f, 0.03f, 0.03f), 8, 0.f, 1.07f, 1.f },
+			{ TEXT("TELO DEL DESERTO"), TEXT("Chiaro e largo: la sete cala piu' piano."), FLinearColor(0.28f, 0.22f, 0.13f), FLinearColor(0.12f, 0.09f, 0.06f), 12, 0.f, 1.f, 0.7f },
+			{ TEXT("CAPPOTTO PESANTE"), TEXT("Cuoio nero imbottito: meno danni, un po' piu' lento."), FLinearColor(0.012f, 0.012f, 0.014f), FLinearColor(0.035f, 0.022f, 0.014f), 18, 0.18f, 0.95f, 1.1f },
+			{ TEXT("SETA DEL RAGNO"), TEXT("La tesse lui per te: rossa, leggera e dura."), FLinearColor(0.3f, 0.012f, 0.01f), FLinearColor(0.015f, 0.01f, 0.01f), 30, 0.22f, 1.05f, 1.f },
+		};
+		return All[FMath::Clamp(i, 0, Num - 1)];
+	}
+}
+
+/** Cosa c'e' davanti (F). */
+enum class EEyeUse : uint8 { None, Execute, Trade, Recruit, Talk, Crate, Drink, Object, Spider, Vehicle };
+
+struct FEyeGun
+{
+	FString Name;
+	int32 Mag = 6;
+	int32 Ammo = 6;
+	int32 Reserve = 30;
+	int32 MaxReserve = 60;
+	float Rate = 2.f;
+	int32 Pellets = 1;
+	float Damage = 40.f;
+	float Spread = 1.f;
+	int32 BlockDamage = 1;
+	float Recoil = 3.f;
+	float ReloadTime = 2.f;
+	bool bAuto = false;
+	bool bPump = false;
+	bool bShellByShell = false;
+	bool bMelee = false;     // il piccone
+	bool bOwned = true;      // il fucile di precisione si compra
+	bool bScope = false;
+	FName Sound;
+	USceneComponent* Model = nullptr;
+	USceneComponent* Muzzle = nullptr;
+	USceneComponent* Moving = nullptr;   // pompa / tamburo / otturatore
+	FVector Hip = FVector(30, 14, -16);
+	FVector Ads = FVector(22, 0, -8);
+};
+
+/** Ingressi del giocatore (tastiera o pilota automatico dei test). */
+struct FEyeSurvivorInput
+{
+	FVector2D Move = FVector2D::ZeroVector;
+	FVector2D Look = FVector2D::ZeroVector;
+	bool bJump = false, bJumpPressed = false;
+	bool bSprint = false;
+	bool bCrouch = false, bCrouchPressed = false;
+	bool bFire = false, bFirePressed = false;
+	bool bAim = false;
+	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
+	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
+	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bEscape = false;
+	int32 SelectWeapon = -1;
+	int32 Scroll = 0;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeSurvivor : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AEyeSurvivor();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+
+	/** Scossa della camera per tutti i sopravvissuti vicini. */
+	static void Shake(const UObject* Ctx, const FVector& Pos, float Strength, float Radius);
+
+	static constexpr int32 NumGuns = 5;   // rivoltella, pompa, mitra, piccone, precisione
+
+	// --- Stato per HUD e direttore ---
+	float GetHealth() const { return Health; }
+	const FEyeGun& GetGunAt(int32 i) const { return Guns[FMath::Clamp(i, 0, NumGuns - 1)]; }
+	float GetAimAlpha() const { return AimAlpha; }
+	bool IsDead() const { return bDead; }
+	bool IsReady() const { return bWorldReady; }
+	const FEyeGun& GetGun() const { return Guns[Current]; }
+	int32 GetGunIndex() const { return Current; }
+	int32 GetGrenades() const { return Grenades; }
+	bool IsReloading() const { return ReloadTimer > 0.f; }
+	float GetSpread() const { return CurrentSpread; }
+	FVector GetEye() const;
+	FRotator GetView() const { return FRotator(Pitch, Yaw, 0.f); }
+	FVector GetFeet() const { return GetActorLocation(); }
+	FVector GetVelocity() const override { return Vel; }
+	float GetHitMarker() const { return HitMarker; }
+	bool GetHitMarkerKill() const { return bHitMarkerKill; }
+	float GetDamageFlash() const { return DamageFlash; }
+	FVector GetDamageFrom() const { return DamageFrom; }
+	bool IsUnderwater() const;
+	bool IsInWater() const { return bInWater; }
+	int32 GetScore() const { return Score; }
+	int32 GetCombo() const { return Combo; }
+	float GetComboTime() const { return ComboTimer; }
+	const FString& GetComboWord() const { return ComboWord; }
+	int32 GetKills() const { return Kills; }
+	AEyeTerraEnemy* GetExecuteTarget() const { return ExecTarget; }
+	bool IsExecuting() const { return ExecTime > 0.f; }
+
+	/** Testo in mezzo allo schermo. */
+	void ShowMessage(const FString& Text, float Seconds = 3.f, bool bBig = false);
+	const FString& GetMessage() const { return Message; }
+	float GetMessageTime() const { return MessageTime; }
+	bool IsMessageBig() const { return bMessageBig; }
+
+	void AddKill(int32 Points, const FString& How, bool bInnocent = false);
+	void GiveAmmo(int32 Gun, int32 Amount);
+	void GiveGrenades(int32 N) { Grenades = FMath::Min(6, Grenades + N); }
+	void Heal(float H) { Health = FMath::Min(100.f, Health + H); }
+	/** Fissare l'Occhio: brucia la vista, fa male. */
+	void Glare(float Dt);
+	float GetGlare() const { return GlareAmount; }
+
+	// --- Sopravvivenza (EyeSurvivorLife.cpp) ---
+	/** Mette nello zaino quanto ci sta; ritorna quanti ne ha presi. */
+	int32 GiveItem(int32 Item, int32 N);
+	EyeItems::FInventory& GetInv() { return Inv; }
+	const EyeItems::FInventory& GetInv() const { return Inv; }
+	float GetHunger() const { return Hunger; }
+	float GetThirst() const { return Thirst; }
+	bool HasUpgrade(int32 Recipe) const { return (Upgrades & (1u << Recipe)) != 0; }
+	bool OwnsPower(int32 Power) const { return (PowersOwned & (1u << Power)) != 0; }
+	int32 GetPower() const { return CurrentPower; }
+	int32 GetPowerLevel() const { return PowerLevel; }
+	float GetPowerCooldown() const { return PowerCooldown; }
+	float GetEyeVision() const { return EyeVision; }
+	bool IsTorchOn() const { return bTorchOn; }
+	/** Si puo' fabbricare? Ritorna "" se si', altrimenti perche' no. */
+	FString CraftProblem(int32 Recipe) const;
+	bool Craft(int32 Recipe);
+	bool Buy(const EyeItems::FOffer& Offer);
+	bool Sell(int32 Item, int32 N);
+	// menu
+	EEyeMenu GetMenu() const { return Menu; }
+	bool IsInMenu() const { return Menu != EEyeMenu::None; }
+	void OpenMenu(EEyeMenu M, AEyeTerraEnemy* Trader = nullptr);
+	void CloseMenu();
+	AEyeTerraEnemy* GetTrader() const { return TradePartner.Get(); }
+	int32 MenuTab = 0;
+	// costruzione
+	bool IsBuilding() const { return bBuildMode; }
+	int32 GetBlueprint() const { return Blueprint; }
+	void SetBlueprint(int32 B);
+	/** Dal menu del ragno: scegli il progetto ed entra in costruzione. */
+	void StartBuilding(int32 B);
+	/** Dal menu del ragno: il potere che usi con Q. */
+	void SelectPower(int32 P);
+	/** L'armadio: indossa un vestito (se non e' tuo, il ragno lo cuce per i denti). */
+	bool WearOutfit(int32 O);
+	int32 GetOutfit() const { return Outfit; }
+	bool OwnsOutfit(int32 O) const { return (OutfitsOwned & (1u << O)) != 0; }
+	bool GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const;
+	// cosa c'e' davanti
+	const FString& GetUsePrompt() const { return UsePrompt; }
+	/** Risvegliarsi dopo la morte: al letto (se c'e'), con meta' dello zaino. */
+	void Respawn();
+	/** All'inizio, nella metro: il fuoco, il letto nella tenda, il baule. */
+	void MakeStartCamp();
+	bool bCampMade = false;
+	/** Il punto dove si rinasce senza letto. */
+	FVector GetBirthPoint() const { return BirthPoint; }
+	/** Apre una cassa (blocco): il bottino nello zaino, il resto per terra. */
+	void LootCrate(const FIntVector& V, uint8 Type, bool bBroken);
+	/** Il bottino trovato finora (per le prove e il ragno). */
+	int32 CratesOpened = 0;
+	int32 Crafted = 0;
+
+	/** Per i test: guida automatica (niente tastiera). */
+	bool bScripted = false;
+	FEyeSurvivorInput Scripted;
+	bool bGodMode = false;
+	void SetView(float InYaw, float InPitch) { Yaw = InYaw; Pitch = InPitch; }
+	void Teleport(const FVector& Feet);
+	/** A bordo della nave che decolla: niente gravita', ti porta lei. */
+	void SetRiding(bool b) { bRiding = b; Vel = FVector::ZeroVector; }
+	bool IsRiding() const { return bRiding; }
+	/** Al volante (jeep, auto, carro): ti porta il veicolo, le armi in tasca. */
+	void SetDriving(class AEyeVehicle* V);
+	class AEyeVehicle* GetDriving() const { return Driving.Get(); }
+
+private:
+	TWeakObjectPtr<class AEyeVehicle> Driving;
+	void ReadInput(float Dt);
+	void UpdateMovement(float Dt);
+	void UpdateCamera(float Dt);
+	void UpdateWeapon(float Dt);
+	void UpdateViewModel(float Dt);
+	void UpdateGrenades(float Dt);
+	void UpdateExecution(float Dt);
+	void Fire();
+	void StartReload();
+	void DoKick();
+	void ThrowGrenade();
+	void SwitchTo(int32 Index);
+	void Footstep(float Volume);
+	void Die(const FVector& From);
+	void BuildViewModel();
+	/** Le armi: visibile solo quella in mano (mai due insieme), in rendering "prima persona" (non entrano nei muri). */
+	void RefreshViewModel();
+	/** Il corpo intero: guardando in basso vedi gambe e bacino, il resto fa solo l'ombra. Cammina, si accovaccia, scivola. */
+	void BuildBody();
+	void UpdateBody(float Dt);
+	UPROPERTY() TObjectPtr<USceneComponent> BodyRoot;
+	USceneComponent* BodyLegs = nullptr;
+	USceneComponent* BodyPelvis = nullptr;
+	USceneComponent* BodyTorso = nullptr;
+	USceneComponent* BodyHip[2] = { nullptr, nullptr };
+	USceneComponent* BodyKnee[2] = { nullptr, nullptr };
+	USceneComponent* BodyAnkle[2] = { nullptr, nullptr };
+	USceneComponent* BodyArm[2] = { nullptr, nullptr };
+	float LegPhase = 0.f, LegAmp = 0.f, LegYaw = 0.f, BodyCrouch = 0.f;
+	USceneComponent* Part(USceneComponent* Parent, const FVector& Loc, const FRotator& Rot = FRotator::ZeroRotator);
+	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Rough = 0.6f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
+	void BuildHands(USceneComponent* Gun, const FVector& Grip, const FVector& Fore, float ForeR);
+	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Rough = 0.5f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
+	/** Dove appare sullo schermo un punto dell'arma (disegnata col suo campo visivo), al campo visivo della camera. */
+	FVector GunToView(const FVector& WorldPos) const;
+	static constexpr float GunFov = 70.f;
+	AEyeTerraEnemy* FindExecuteTarget() const;
+	// sopravvivenza
+	bool CurrentBiomeIsHot() const;
+	void UpdateLife(float Dt);
+	void UpdateMenus(float Dt);
+	void UpdateBuild(float Dt);
+	void UpdatePowers(float Dt);
+	void UpdateUse(float Dt);
+	void DoUse();
+	void UsePower();
+	void Eat();
+	void Drink();
+	void UseMedkit();
+	void Swing();
+	void UpdateSwing(float Dt);
+	EEyeUse FindUse(AActor*& OutActor, FIntVector& OutVoxel) const;
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<USceneComponent> ViewRoot;
+	UPROPERTY() TObjectPtr<USceneComponent> Boot;
+	UPROPERTY() TObjectPtr<USceneComponent> LeftArm;
+	UPROPERTY() TObjectPtr<UPointLightComponent> MuzzleLight;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GrenadeMeshes;
+	UPROPERTY() TObjectPtr<UAudioComponent> Heartbeat;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GloveParts;
+	int32 Outfit = 0;
+	uint32 OutfitsOwned = 1;
+	void ApplyOutfit();
+
+	FEyeSurvivorInput In;
+	FEyeGun Guns[NumGuns];
+	int32 Current = 1;
+	int32 Grenades = 3;
+
+	// Movimento
+	FVector Vel = FVector::ZeroVector;
+	FEyeMoveResult MoveState;
+	float Yaw = 0.f, Pitch = 0.f;
+	bool bCrouched = false, bSliding = false, bSprinting = false, bInWater = false;
+	float CoyoteTime = 0.f, JumpBuffer = 0.f;
+	float EyeHeight = 160.f;
+	float StepSmooth = 0.f;
+	float LandDip = 0.f, LandDipVel = 0.f;
+	float BobPhase = 0.f, BobAmount = 0.f;
+	float StepDistance = 0.f;
+	float FallSpeed = 0.f;
+	float AirTime = 0.f;
+	float SlideTime = 0.f;
+	float Fov = 95.f;
+	float Lean = 0.f;
+
+	// Armi
+	float FireCooldown = 0.f;
+	float PumpTimer = 0.f;
+	float ReloadTimer = 0.f;
+	float ShellTimer = 0.f;
+	float SwitchTimer = 0.f;
+	float Kick = 0.f, KickVel = 0.f;
+	float CurrentSpread = 1.f;
+	float AimAlpha = 0.f;
+	float RecoilPitch = 0.f;
+	float FlashTime = 0.f;
+	FVector2D SwayLag = FVector2D::ZeroVector;
+	float KickTime = 0.f;
+	bool bKickHit = false;
+	float GrenadeAnim = 0.f;
+
+	// Esecuzioni
+	UPROPERTY() TObjectPtr<AEyeTerraEnemy> ExecTarget;
+	float ExecTime = 0.f;
+	int32 ExecStomps = 0;
+
+	struct FGrenade
+	{
+		FVector Pos;
+		FVector Vel;
+		float Fuse;
+		UStaticMeshComponent* Mesh;
+	};
+	TArray<FGrenade> Live;
+
+	// Vita
+	float Health = 100.f;
+	bool bDead = false;
+	float DeadTime = 0.f;
+	float LastHurt = -100.f;
+	float DamageFlash = 0.f;
+	FVector DamageFrom = FVector::ZeroVector;
+	float WaterHurt = 0.f;
+	float Trauma = 0.f;
+	float ShakeTime = 0.f;
+	float GlareAmount = 0.f;
+
+	// Combo e messaggi
+	int32 Score = 0, Combo = 0, Kills = 0;
+	float ComboTimer = 0.f;
+	FString ComboWord;
+	float HitMarker = 0.f;
+	bool bHitMarkerKill = false;
+	FString Message;
+	float MessageTime = 0.f;
+	bool bMessageBig = false;
+
+	bool bWorldReady = false;
+	float ReadyWait = 0.f;
+	float Time = 0.f;
+
+	// Sopravvivenza
+	EyeItems::FInventory Inv;
+	float Hunger = 100.f, Thirst = 100.f;
+	float StarveTick = 0.f;
+	uint32 Upgrades = 0;
+	uint32 PowersOwned = 0;
+	int32 CurrentPower = 0;
+	int32 PowerLevel = 1;
+	float PowerCooldown = 0.f;
+	float EyeVision = 0.f;
+	bool bTorchOn = false;
+	UPROPERTY() TObjectPtr<USpotLightComponent> Torch;
+	EEyeMenu Menu = EEyeMenu::None;
+	TWeakObjectPtr<AEyeTerraEnemy> TradePartner;
+	bool bBuildMode = false;
+	int32 Blueprint = 0;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Ghost;
+	FString UsePrompt;
+	EEyeUse UseKind = EEyeUse::None;
+	TWeakObjectPtr<AActor> UseActor;
+	FIntVector UseVoxel = FIntVector::ZeroValue;
+	float SwingTime = 0.f;
+	bool bSwingHit = false;
+	FVector BirthPoint = FVector::ZeroVector;
+	float BirthYaw = 0.f;
+	bool bRiding = false;
+};

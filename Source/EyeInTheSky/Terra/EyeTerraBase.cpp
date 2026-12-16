@@ -1,0 +1,1755 @@
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraItems.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
+#include "EngineUtils.h"
+#include "Engine/DamageEvents.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+using namespace EyeTerra;
+using namespace EyeItems;
+
+namespace
+{
+	constexpr int32 PadX = 80, PadY = 46;
+	/** La nave-casa: 60 x 20 x 14 voxel (30 m x 10 m x 7 m). x 0 poppa .. 59 prua.
+	 *  Un ponte solo, un gradino da terra; un corridoio di 4 m (y 6..13) libero da poppa a prua;
+	 *  fra le stanze archi di 4 x 3,5 m; la porta sul fianco e' di 3 x 3 m. */
+	constexpr int32 ShipLen = 60, ShipW = 20;
+	constexpr int32 Deck = 1;              // il pavimento; si cammina da z 2 in su
+	constexpr int32 TaperFrom = ShipLen - 13;
+	constexpr int32 AisleLo = 6, AisleHi = 13;
+	constexpr int32 DoorX0 = 15, DoorX1 = 20;
+
+	/** La sagoma della nave: dentro lo scafo? Una sezione tonda (pancia stretta, fianchi dritti,
+	 *  dorso a cupola) che a prua si stringe, si abbassa e si alza: un muso a goccia. */
+	bool InHull(int32 X, int32 Y, int32 Z)
+	{
+		if (X < 0 || X >= ShipLen) { return false; }
+		int32 Lo, Hi;
+		switch (Z)
+		{
+		case 0: Lo = 3; Hi = 16; break;
+		case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 9: Lo = 0; Hi = 19; break;
+		case 10: Lo = 1; Hi = 18; break;
+		case 11: Lo = 2; Hi = 17; break;
+		case 12: Lo = 4; Hi = 15; break;
+		case 13: Lo = 7; Hi = 12; break;
+		default: return false;
+		}
+		const int32 T = FMath::Max(0, X - TaperFrom);
+		Lo += (T * 2) / 3;
+		Hi -= (T * 2) / 3;
+		if (Z > 13 - (T * 3) / 5 || Z < T / 6) { return false; }
+		// la poppa: il ventre sale verso gli ugelli
+		if (X <= 1 && Z == 0) { return false; }
+		return Y >= Lo && Y <= Hi;
+	}
+	bool IsShell(int32 X, int32 Y, int32 Z)
+	{
+		return InHull(X, Y, Z) && (!InHull(X + 1, Y, Z) || !InHull(X - 1, Y, Z) || !InHull(X, Y + 1, Z) || !InHull(X, Y - 1, Z) || !InHull(X, Y, Z + 1) || !InHull(X, Y, Z - 1));
+	}
+	bool IsInside(int32 X, int32 Y, int32 Z) { return InHull(X, Y, Z) && !IsShell(X, Y, Z); }
+	/** La porta sul fianco (y 0), nell'officina: sei blocchi di largo, sei di alto. */
+	bool IsDoor(int32 X, int32 Y, int32 Z) { return Y == 0 && X >= DoorX0 && X <= DoorX1 && Z > Deck && Z <= Deck + 6; }
+	/** Le pareti fra le stanze (x) con l'arco in mezzo. */
+	constexpr int32 Walls[] = { 11, 24, 35, 43, 49 };
+	bool IsWallDoor(int32 Y, int32 Z) { return Y >= AisleLo && Y <= AisleHi && Z > Deck && Z <= Deck + 7; }
+	/** Le stanze, da poppa a prua. */
+	enum class ERoom : uint8 { Engine, Workshop, Living, Kitchen, Bedroom, Cockpit };
+	ERoom RoomAt(int32 X)
+	{
+		if (X < 11) { return ERoom::Engine; }
+		if (X < 24) { return ERoom::Workshop; }
+		if (X < 35) { return ERoom::Living; }
+		if (X < 43) { return ERoom::Kitchen; }
+		if (X < 49) { return ERoom::Bedroom; }
+		return ERoom::Cockpit;
+	}
+}
+
+AEyeTerraBase::AEyeTerraBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+AEyeTerraBase* AEyeTerraBase::Get(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeTerraBase> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeTerraBase> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	return nullptr;
+}
+
+UStaticMeshComponent* AEyeTerraBase::Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetRelativeLocationAndRotation(Loc, Rot);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+	M->SetCustomPrimitiveDataFloat(4, Rough);
+	M->SetCustomPrimitiveDataFloat(5, Metal);
+	M->RegisterComponent();
+	return M;
+}
+
+FVector AEyeTerraBase::ObjectSize(int32 B) const
+{
+	switch (B)
+	{
+	case B_Campfire: return FVector(120, 120, 60);
+	case B_Bed: return FVector(220, 110, 60);
+	case B_Chest: return FVector(110, 70, 70);
+	case B_Turret: return FVector(100, 100, 170);
+	case B_Shipyard: return FVector(PadX * VoxelSize, PadY * VoxelSize, 40);
+	case B_Gate: return FVector(50, 300, 300);
+	case B_Wire: return FVector(80, 220, 80);
+	case B_Searchlight: return FVector(90, 90, 220);
+	case B_HeavyTurret: return FVector(170, 170, 170);
+	default: return FVector(100);
+	}
+}
+
+bool AEyeTerraBase::CanPlace(int32 B, const FVector& Ground) const
+{
+	if (Ground.Z < (WaterLevel + 1) * VoxelSize)
+	{
+		return false;
+	}
+	if (B == B_Shipyard && Shipyard != INDEX_NONE)
+	{
+		return false;   // un cantiere solo
+	}
+	const FVector Size = ObjectSize(B);
+	for (const FEyeBaseObject& O : Objects)
+	{
+		const FVector OS = ObjectSize(O.Type);
+		const float Need = (FMath::Max(Size.X, Size.Y) + FMath::Max(OS.X, OS.Y)) * 0.45f;
+		if (FVector::Dist2D(O.Pos, Ground) < Need) { return false; }
+	}
+	return true;
+}
+
+bool AEyeTerraBase::Place(int32 B, const FVector& Ground, float Yaw)
+{
+	if (!CanPlace(B, Ground))
+	{
+		return false;
+	}
+	PlaceFree(B, Ground, Yaw);
+	return true;
+}
+
+void AEyeTerraBase::PlaceFree(int32 B, const FVector& Ground, float Yaw)
+{
+	FEyeBaseObject O;
+	O.Type = (uint8)B;
+	O.Pos = Ground;
+	O.Yaw = Yaw;
+	if (B == B_Chest) { O.Store.SetNumZeroed(EyeItems::Num); }
+	if (B == B_Turret) { O.Ammo = 80; }
+	if (B == B_HeavyTurret) { O.Ammo = 60; }
+	const int32 I = Objects.Add(O);
+	if (B == B_Shipyard)
+	{
+		Shipyard = I;
+		StampPad(Objects[I]);
+	}
+	if (B == B_Gate)
+	{
+		// l'anta di traverso a chi la piazza: lungo X del mondo se guardavi lungo Y
+		FEyeBaseObject& G = Objects[I];
+		const float Rad = FMath::DegreesToRadians(G.Yaw);
+		G.bAlongX = FMath::Abs(FMath::Sin(Rad)) > FMath::Abs(FMath::Cos(Rad));
+		G.Pad = AEyeVoxelWorld::ToVoxel(G.Pos + FVector(0, 0, 10.f));
+		G.Yaw = G.bAlongX ? -90.f : 0.f;   // cosi' la Y locale corre lungo l'anta, verso + del mondo
+		const FVector C = AEyeVoxelWorld::VoxelCenter(G.Pad);
+		G.Pos = FVector(C.X, C.Y, G.Pos.Z);
+		SetGate(G, false);
+	}
+	BuildVisual(Objects[I]);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnBuilt(B); }
+}
+
+void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
+{
+	USceneComponent* R = NewObject<USceneComponent>(this);
+	R->SetupAttachment(RootComponent);
+	R->SetAbsolute(true, true, true);
+	R->SetWorldLocationAndRotation(O.Pos, FRotator(0.f, O.Yaw, 0.f));
+	R->RegisterComponent();
+	O.Root = R;
+	const FLinearColor WoodC(0.2f, 0.11f, 0.05f), StoneC(0.3f, 0.28f, 0.26f), IronC(0.12f, 0.12f, 0.13f);
+	switch (O.Type)
+	{
+	case B_Campfire:
+	{
+		// il cerchio di pietre (tonde, di grandezze diverse), la cenere, la brace, i ceppi a capanna, le fiamme
+		FRandomStream Rs((int32)(O.Pos.X * 7.f + O.Pos.Y));
+		for (int32 i = 0; i < 11; ++i)
+		{
+			const float A = i * 2.f * PI / 11.f + Rs.FRandRange(-0.12f, 0.12f);
+			const float S = Rs.FRandRange(0.8f, 1.25f);
+			const FLinearColor SC = StoneC * Rs.FRandRange(0.7f, 1.15f);
+			Box(R, FVector(FMath::Cos(A) * 50.f, FMath::Sin(A) * 50.f, 7.f * S), FVector(26, 20, 16) * S, SC, 0.92f, 0.f, 0.f, FRotator(Rs.FRandRange(-12.f, 12.f), A * 57.3f, Rs.FRandRange(-15.f, 15.f)), TEXT("Sphere"));
+		}
+		Box(R, FVector(0, 0, 1.5f), FVector(84, 84, 3), FLinearColor(0.05f, 0.045f, 0.04f), 1.f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(R, FVector(0, 0, 3.f), FVector(46, 46, 3), FLinearColor(1.f, 0.28f, 0.05f), 0.9f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cylinder"))->SetCastShadow(false);
+		for (int32 i = 0; i < 7; ++i)
+		{
+			Box(R, FVector(Rs.FRandRange(-22.f, 22.f), Rs.FRandRange(-22.f, 22.f), 5.f), FVector(9, 7, 6), FLinearColor(1.f, 0.35f, 0.06f), 0.8f, 0.f, 10.f, FRotator(Rs.FRandRange(0.f, 40.f), Rs.FRandRange(0.f, 360.f), 0.f))->SetCastShadow(false);
+		}
+		for (int32 i = 0; i < 5; ++i)
+		{
+			// i ceppi appoggiati in cima: una capanna
+			const float A = i * 2.f * PI / 5.f;
+			Box(R, FVector(FMath::Cos(A) * 16.f, FMath::Sin(A) * 16.f, 22.f), FVector(9, 9, 62), WoodC * Rs.FRandRange(0.6f, 1.f), 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"))
+				->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.55f, -FMath::Sin(A) * 0.55f, 1.f)).Rotator());
+		}
+		for (int32 i = 0; i < 5; ++i)
+		{
+			// le fiamme: lingue a cono, l'anima gialla, il bordo arancio
+			const bool bCore = i < 2;
+			UStaticMeshComponent* F = Box(R, FVector(Rs.FRandRange(-9.f, 9.f), Rs.FRandRange(-9.f, 9.f), 30.f), FVector(20, 20, 40),
+				bCore ? FLinearColor(1.f, 0.75f, 0.25f) : FLinearColor(1.f, 0.32f, 0.05f), 0.5f, 0.f, bCore ? 40.f : 22.f, FRotator(0, i * 45.f, 0), TEXT("Cone"));
+			F->SetCastShadow(false);
+			O.Flames.Add(F);
+		}
+		// il treppiede con la pentola
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float A = i * 2.f * PI / 3.f + 0.5f;
+			UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 36.f, FMath::Sin(A) * 36.f, 45.f), FVector(3, 3, 96), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.4f, -FMath::Sin(A) * 0.4f, 1.f)).Rotator());
+		}
+		Box(R, FVector(0, 0, 84), FVector(1.5f, 1.5f, 20), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(R, FVector(0, 0, 66), FVector(30, 30, 22), FLinearColor(0.06f, 0.06f, 0.065f), 0.35f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		O.Light = NewObject<UPointLightComponent>(this);
+		O.Light->SetupAttachment(R);
+		O.Light->SetRelativeLocation(FVector(0, 0, 80));
+		O.Light->SetIntensity(50000.f);
+		O.Light->SetAttenuationRadius(2400.f);
+		O.Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+		O.Light->RegisterComponent();
+		break;
+	}
+	case B_Bed:
+	{
+		// una branda vera: telaio di legno con testiera, materasso, lenzuolo, cuscino, coperta militare piegata a meta'
+		for (int32 c = 0; c < 4; ++c) { Box(R, FVector((c % 2) ? 98.f : -98.f, (c / 2) ? 47.f : -47.f, 20.f), FVector(9, 9, 40), WoodC * 0.8f, 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")); }
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(R, FVector(0, s * 48.f, 30), FVector(204, 6, 12), WoodC, 0.7f);
+		}
+		Box(R, FVector(98, 0, 30), FVector(6, 100, 12), WoodC, 0.7f);
+		Box(R, FVector(-104, 0, 52), FVector(8, 104, 62), WoodC, 0.65f);
+		Box(R, FVector(-104, 0, 86), FVector(12, 110, 8), WoodC * 1.25f, 0.6f);
+		Box(R, FVector(0, 0, 41), FVector(198, 92, 14), FLinearColor(0.55f, 0.52f, 0.46f), 0.95f);
+		Box(R, FVector(-2, 0, 48.5f), FVector(196, 94, 2), FLinearColor(0.75f, 0.73f, 0.68f), 0.95f);
+		Box(R, FVector(-78, 0, 54), FVector(32, 66, 14), FLinearColor(0.82f, 0.8f, 0.74f), 0.95f, 0.f, 0.f, FRotator(0.f, 0.f, 0.f), TEXT("Sphere"));
+		Box(R, FVector(30, 0, 51), FVector(124, 98, 6), FLinearColor(0.16f, 0.2f, 0.09f), 0.95f);
+		Box(R, FVector(-30, 0, 53), FVector(14, 98, 9), FLinearColor(0.16f, 0.2f, 0.09f) * 1.15f, 0.95f);
+		Box(R, FVector(30, 0, 54.5f), FVector(124, 99, 1.5f), FLinearColor(0.35f, 0.05f, 0.04f), 0.95f);
+		break;
+	}
+	case B_Chest:
+	{
+		// il baule militare: verde oliva, spigoli di ferro, maniglie, la serratura, la scritta gialla
+		const FLinearColor Olive(0.1f, 0.13f, 0.06f);
+		Box(R, FVector(0, 0, 26), FVector(100, 60, 48), Olive, 0.75f, 0.1f);
+		Box(R, FVector(0, 0, 55), FVector(104, 64, 12), Olive * 1.15f, 0.7f, 0.1f);
+		for (int32 c = 0; c < 8; ++c)
+		{
+			Box(R, FVector((c % 2) ? 50.f : -50.f, ((c / 2) % 2) ? 30.f : -30.f, (c / 4) ? 58.f : 4.f), FVector(10, 10, 10), IronC, 0.35f, 0.95f);
+		}
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(R, FVector(s * 53.f, 0, 36), FVector(4, 26, 5), IronC, 0.35f, 0.95f);
+			Box(R, FVector(s * 30.f, 0, 33), FVector(6, 66, 60), IronC * 1.3f, 0.4f, 0.9f);
+		}
+		Box(R, FVector(0, -32, 47), FVector(12, 4, 14), FLinearColor(0.7f, 0.5f, 0.15f), 0.3f, 1.f);
+		Box(R, FVector(0, -31, 22), FVector(40, 1, 8), FLinearColor(0.75f, 0.6f, 0.1f), 0.8f);
+		break;
+	}
+	case B_Turret:
+	case B_HeavyTurret:
+	{
+		const bool bHeavy = O.Type == B_HeavyTurret;
+		if (bHeavy)
+		{
+			// il nido di sacchi di sabbia, due giri
+			for (int32 k = 0; k < 2; ++k)
+			for (int32 i = 0; i < 12; ++i)
+			{
+				const float A = (i + k * 0.5f) * 2.f * PI / 12.f;
+				Box(R, FVector(FMath::Cos(A) * 78.f, FMath::Sin(A) * 78.f, 12.f + k * 22.f), FVector(48, 30, 24), FLinearColor(0.42f, 0.36f, 0.24f) * (0.85f + 0.15f * (i % 3)), 0.98f, 0.f, 0.f, FRotator(0.f, A * 57.3f + 90.f, 0.f), TEXT("Sphere"));
+			}
+			Box(R, FVector(0, 0, 50), FVector(36, 36, 100), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		}
+		else
+		{
+			// il treppiede con la piastra
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const float A = i * 2.f * PI / 3.f;
+				UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 28.f, FMath::Sin(A) * 28.f, 48.f), FVector(7, 7, 104), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+				L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.35f, -FMath::Sin(A) * 0.35f, 1.f)).Rotator());
+				Box(R, FVector(FMath::Cos(A) * 46.f, FMath::Sin(A) * 46.f, 2.f), FVector(16, 16, 4), IronC, 0.5f, 0.8f);
+			}
+			Box(R, FVector(0, 0, 98), FVector(30, 30, 16), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			Box(R, FVector(18, 18, 30), FVector(26, 16, 18), FLinearColor(0.12f, 0.15f, 0.07f), 0.7f, 0.2f);   // la cassa dei colpi
+		}
+		USceneComponent* H = NewObject<USceneComponent>(this);
+		H->SetupAttachment(R);
+		H->SetRelativeLocation(FVector(0, 0, bHeavy ? 118.f : 122.f));
+		H->RegisterComponent();
+		O.Head = H;
+		const FLinearColor Body = bHeavy ? FLinearColor(0.13f, 0.15f, 0.09f) : FLinearColor(0.2f, 0.18f, 0.08f);
+		Box(H, FVector(0, 0, 0), bHeavy ? FVector(64, 50, 36) : FVector(50, 36, 30), Body, 0.6f, 0.5f);
+		Box(H, FVector(-6, 0, bHeavy ? 21.f : 18.f), bHeavy ? FVector(54, 44, 8) : FVector(40, 30, 6), Body * 1.2f, 0.55f, 0.5f);
+		// lo scudo davanti
+		Box(H, FVector(bHeavy ? 36.f : 28.f, 0, 6), bHeavy ? FVector(6, 90, 54) : FVector(5, 60, 40), IronC * 1.4f, 0.5f, 0.85f, 0.f, FRotator(-8.f, 0.f, 0.f));
+		for (int32 b = 0; b < (bHeavy ? 2 : 1); ++b)
+		{
+			const float Y = bHeavy ? (b ? 12.f : -12.f) : 0.f;
+			Box(H, FVector(bHeavy ? 85.f : 62.f, Y, 3), FVector(7, 7, bHeavy ? 100.f : 76.f), IronC, 0.35f, 0.95f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+			Box(H, FVector(bHeavy ? 137.f : 102.f, Y, 3), FVector(12, 12, 14), IronC * 0.7f, 0.4f, 0.9f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));   // il freno di bocca
+		}
+		Box(H, FVector(-34, bHeavy ? 30.f : 0.f, 4), FVector(22, 30, 26), FLinearColor(0.12f, 0.1f, 0.05f), 0.7f, 0.3f);
+		Box(H, FVector(30, -14, 20), FVector(5, 5, 5), FLinearColor(1.f, 0.1f, 0.05f), 0.3f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		break;
+	}
+	case B_Gate:
+	{
+		// i pali e l'anta sono blocchi (si rompono, fermano chi arriva); qui la spia sopra il palo
+		const float Side = 3.f * VoxelSize;
+		O.Lens = Box(R, FVector(0, -Side, 6.f * VoxelSize + 12.f), FVector(16, 16, 16), FLinearColor(1.f, 0.15f, 0.05f), 0.3f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(R, FVector(0, Side - VoxelSize, 6.f * VoxelSize + 12.f), FVector(16, 16, 16), FLinearColor(1.f, 0.6f, 0.1f), 0.3f, 0.f, 20.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		break;
+	}
+	case B_Wire:
+	{
+		// i cavalli di frisia di legno ai due capi, e la spirale di filo fra loro
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			for (int32 k = -1; k <= 1; k += 2)
+			{
+				Box(R, FVector(0, s * 100.f, 38), FVector(6, 6, 100), WoodC, 0.9f, 0.f, 0.f, FRotator(0.f, 0.f, k * 35.f));
+			}
+		}
+		const FLinearColor WireC(0.2f, 0.19f, 0.18f);
+		const int32 N = 56;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float T0 = i / (float)N, T1 = (i + 1) / (float)N;
+			auto At = [](float T) { const float A = T * 2.f * PI * 9.f; return FVector(FMath::Cos(A) * 34.f, -95.f + T * 190.f, 38.f + FMath::Sin(A) * 34.f); };
+			const FVector A = At(T0), B = At(T1);
+			UStaticMeshComponent* Seg = Box(R, (A + B) * 0.5f, FVector(1.6f, 1.6f, FVector::Dist(A, B) + 1.f), WireC, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			Seg->SetRelativeRotation(FRotationMatrix::MakeFromZ(B - A).Rotator());
+			Seg->SetCastShadow(i % 2 == 0);
+			if (i % 3 == 0) { Box(R, A, FVector(5, 1, 1), WireC, 0.4f, 0.9f, 0.f, FRotator(0.f, i * 37.f, 45.f))->SetCastShadow(false); }
+		}
+		break;
+	}
+	case B_Searchlight:
+	{
+		// il palo a traliccio, la testa che gira, il vetro e la luce vera
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float A = i * HALF_PI + PI * 0.25f;
+			UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 20.f, FMath::Sin(A) * 20.f, 70.f), FVector(5, 5, 145), IronC, 0.5f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.12f, -FMath::Sin(A) * 0.12f, 1.f)).Rotator());
+		}
+		for (int32 k = 0; k < 3; ++k) { Box(R, FVector(0, 0, 30.f + k * 45.f), FVector(38.f - k * 6.f, 38.f - k * 6.f, 3), IronC, 0.5f, 0.85f); }
+		Box(R, FVector(0, 0, 146), FVector(26, 26, 10), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		USceneComponent* H = NewObject<USceneComponent>(this);
+		H->SetupAttachment(R);
+		H->SetRelativeLocation(FVector(0, 0, 172));
+		H->RegisterComponent();
+		O.Head = H;
+		Box(H, FVector(0, 0, 0), FVector(56, 56, 56), FLinearColor(0.08f, 0.09f, 0.1f), 0.4f, 0.9f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+		O.Lens = Box(H, FVector(29, 0, 0), FVector(50, 50, 3), FLinearColor(1.f, 0.95f, 0.8f), 0.1f, 0.f, 2.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+		O.Lens->SetCastShadow(false);
+		for (int32 s = -1; s <= 1; s += 2) { Box(H, FVector(0, s * 32.f, -10), FVector(6, 6, 40), IronC, 0.5f, 0.85f); }
+		O.Spot = NewObject<USpotLightComponent>(this);
+		O.Spot->SetupAttachment(H);
+		O.Spot->SetRelativeLocation(FVector(34, 0, 0));
+		O.Spot->SetIntensity(0.f);
+		O.Spot->SetAttenuationRadius(6000.f);
+		O.Spot->SetInnerConeAngle(5.f);
+		O.Spot->SetOuterConeAngle(11.f);
+		O.Spot->SetLightColor(FLinearColor(1.f, 0.95f, 0.85f));
+		O.Spot->SetCastShadows(true);
+		O.Spot->RegisterComponent();
+		break;
+	}
+	case B_Shipyard:
+	{
+		// il terminale al bordo della piattaforma: la colonnina, lo schermo inclinato, la tastiera, l'antenna
+		const FVector T(-(PadX * 0.5f + 1.5f) * VoxelSize, 0.f, 0.f);
+		Box(R, T + FVector(0, 0, 4), FVector(70, 100, 8), FLinearColor(0.78f, 0.56f, 0.04f), 0.6f, 0.4f);
+		Box(R, T + FVector(0, 0, 60), FVector(40, 70, 120), IronC, 0.5f, 0.8f);
+		Box(R, T + FVector(22, 0, 84), FVector(20, 64, 6), IronC * 1.4f, 0.45f, 0.8f, 0.f, FRotator(-15, 0, 0));
+		Box(R, T + FVector(16, 0, 105), FVector(10, 60, 40), FLinearColor(0.2f, 0.9f, 0.7f), 0.2f, 0.f, 6.f, FRotator(-25, 0, 0));
+		Box(R, T + FVector(-10, 28, 175), FVector(3, 3, 110), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(R, T + FVector(-10, 28, 232), FVector(7, 7, 7), FLinearColor(1.f, 0.1f, 0.05f), 0.3f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		O.Light = NewObject<UPointLightComponent>(this);
+		O.Light->SetupAttachment(R);
+		O.Light->SetRelativeLocation(FVector(0, 0, 700));
+		O.Light->SetIntensity(90000.f);
+		O.Light->SetAttenuationRadius(3000.f);
+		O.Light->SetLightColor(FLinearColor(0.8f, 0.9f, 1.f));
+		O.Light->RegisterComponent();
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+// ----------------------------------------------------------------------
+// Il cantiere: la piattaforma e la nave, blocco per blocco
+// ----------------------------------------------------------------------
+FIntVector AEyeTerraBase::ShipToWorld(int32 X, int32 Y, int32 Z) const
+{
+	return ShipOrigin + FIntVector(X * ShipDirX, Y * ShipDirX, Z);
+}
+
+void AEyeTerraBase::StampPad(FEyeBaseObject& O)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	// la piattaforma sempre lungo X; il terminale dalla parte del giocatore
+	const FIntVector C = AEyeVoxelWorld::ToVoxel(O.Pos - FVector(0, 0, 10));
+	ShipDirX = FMath::Cos(FMath::DegreesToRadians(O.Yaw)) >= 0.f ? -1 : 1;
+	O.Yaw = ShipDirX > 0 ? 180.f : 0.f;   // il terminale a -X se la nave guarda a +X
+	const FIntVector P0 = C - FIntVector(PadX / 2, PadY / 2, 0);
+	O.Pad = P0;
+	for (int32 x = 0; x < PadX; ++x)
+	for (int32 y = 0; y < PadY; ++y)
+	{
+		// sotto: pietra fino al primo pieno (non riempie le stanze di sotto: il bunker); sopra: aria (spiana)
+		for (int32 z = -1; z >= -6; --z)
+		{
+			const FIntVector V = P0 + FIntVector(x, y, z);
+			if (W->IsSolid(V)) { break; }
+			W->SetVoxel(V, Rock);
+		}
+		const bool bEdge = x == 0 || y == 0 || x == PadX - 1 || y == PadY - 1;
+		W->SetVoxel(P0 + FIntVector(x, y, 0), bEdge ? ((x + y) % 2 ? NeonGreen : Steel) : (((x / 3) + (y / 3)) % 2 ? Steel : Hull));
+		for (int32 z = 1; z < 26; ++z) { W->SetVoxel(P0 + FIntVector(x, y, z), 0); }
+	}
+	// quattro pali con la luce
+	for (int32 c = 0; c < 4; ++c)
+	{
+		const int32 x = (c % 2) ? PadX - 1 : 0, y = (c / 2) ? PadY - 1 : 0;
+		for (int32 z = 1; z <= 9; ++z) { W->SetVoxel(P0 + FIntVector(x, y, z), z == 9 ? Lamp : Steel); }
+	}
+	// la gru: un portale sopra la poppa
+	const int32 GX = ShipDirX > 0 ? 1 : PadX - 2;
+	for (int32 z = 1; z <= 23; ++z)
+	{
+		W->SetVoxel(P0 + FIntVector(GX, 1, z), (z % 6 == 5) ? Hazard : RustMetal);
+		W->SetVoxel(P0 + FIntVector(GX, PadY - 2, z), (z % 6 == 5) ? Hazard : RustMetal);
+	}
+	for (int32 y = 1; y <= PadY - 2; ++y) { W->SetVoxel(P0 + FIntVector(GX, y, 23), (y % 4 == 0) ? Lamp : RustMetal); }
+	// l'origine della nave: poppa verso la gru, prua verso il lato opposto
+	ShipOrigin = ShipDirX > 0 ? P0 + FIntVector(9, (PadY - ShipW) / 2, 1) : P0 + FIntVector(PadX - 10, PadY - 1 - (PadY - ShipW) / 2, 1);
+	// la posizione dell'oggetto (per il terminale): il centro della piattaforma
+	O.Pos = W->VoxelCenter(C) + FVector(0, 0, VoxelSize * 0.5f);
+}
+
+FVector AEyeTerraBase::ShipLocal(const FVector& U) const
+{
+	// un punto continuo della nave (in voxel locali) -> mondo
+	const FVector O = FVector(ShipOrigin) * VoxelSize;
+	return O + FVector(ShipDirX > 0 ? U.X : 1.f - U.X, ShipDirX > 0 ? U.Y : 1.f - U.Y, U.Z) * VoxelSize;
+}
+
+namespace
+{
+	/** Gli oblo', il lucernario e il parabrezza: dove la lamiera diventa vetro. */
+	bool IsWindow(int32 X, int32 Y, int32 Z)
+	{
+		if (!IsShell(X, Y, Z) || IsDoor(X, Y, Z)) { return false; }
+		const ERoom R = RoomAt(X);
+		// il parabrezza: tutta la cupola della plancia, con due montanti
+		if (R == ERoom::Cockpit) { return Z >= Deck + 3 && X != 50 && X != 54 && !(Z >= 11); }
+		const bool bSide = !InHull(X, Y - 1, Z) || !InHull(X, Y + 1, Z);
+		if (bSide && Z >= Deck + 3 && Z <= Deck + 5 && R != ERoom::Engine && (X % 5 >= 1 && X % 5 <= 3)) { return true; }
+		// il lucernario sopra il soggiorno
+		return Z == 13 && R == ERoom::Living && X >= 27 && X <= 32;
+	}
+	/** Il rivestimento interno delle pareti lunghe. */
+	uint8 LiningFor(ERoom R, int32 Z)
+	{
+		switch (R)
+		{
+		case ERoom::Engine: return Z == Deck + 4 ? Pipe : Steel;
+		case ERoom::Workshop: return Z == Deck + 1 ? Hazard : ScrapWall;
+		case ERoom::Living: case ERoom::Bedroom: return Z == Deck + 1 ? Plank : Wallpaper;
+		case ERoom::Kitchen: return Z <= Deck + 3 ? TileWhite : Tile;
+		default: return Electronics;
+		}
+	}
+	uint8 FloorFor(ERoom R, int32 X, int32 Y)
+	{
+		switch (R)
+		{
+		case ERoom::Engine: return ((X + Y) % 2) ? Steel : Hazard;
+		case ERoom::Workshop: return ((X / 2 + Y / 2) % 2) ? Steel : Hull;
+		case ERoom::Kitchen: return ((X + Y) % 2) ? TileWhite : Tile;
+		case ERoom::Cockpit: return Steel;
+		default: return Plank;
+		}
+	}
+}
+
+void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
+{
+	auto Put = [&Out](int32 X, int32 Y, int32 Z, uint8 T) { Out.Add({ FIntVector(X, Y, Z), T }); };
+	const int32 F = Deck + 1;   // il primo strato d'aria sopra il pavimento
+	switch (Stage)
+	{
+	case 0:   // CHIGLIA: i pattini d'atterraggio, la chiglia, le costole, il ponte, gli scalini
+	{
+		for (int32 lx : { 5, 27, 45 })
+		{
+			for (int32 ly : { 1, 17 })
+			{
+				for (int32 dx = 0; dx < 3; ++dx) for (int32 dy = 0; dy < 2; ++dy) { if (!InHull(lx + dx, ly + dy, 0)) { Put(lx + dx, ly + dy, 0, Steel); } }
+			}
+		}
+		for (int32 x = 0; x < ShipLen; ++x)
+		for (int32 y = 0; y < ShipW; ++y)
+		for (int32 z = 0; z <= 13; ++z)
+		{
+			if (IsShell(x, y, z) && !IsDoor(x, y, z) && (x % 3 == 0 || z <= 1 || z >= 12)) { Put(x, y, z, Hull); }
+			else if (IsInside(x, y, z) && z == Deck) { Put(x, y, z, FloorFor(RoomAt(x), x, y)); }
+		}
+		// davanti alla porta: due file di gradini larghi quanto la porta, e i corrimano ai lati
+		for (int32 x = DoorX0; x <= DoorX1; ++x) { Put(x, -1, 0, Steel); Put(x, -2, 0, Hazard); }
+		for (int32 y = -2; y <= -1; ++y) { Put(DoorX0 - 1, y, 0, Steel); Put(DoorX0 - 1, y, 1, Hazard); Put(DoorX1 + 1, y, 0, Steel); Put(DoorX1 + 1, y, 1, Hazard); }
+		break;
+	}
+	case 1:   // SCAFO: le lamiere, gli oblo', il parabrezza, la cornice della porta
+		for (int32 x = 0; x < ShipLen; ++x)
+		for (int32 y = 0; y < ShipW; ++y)
+		for (int32 z = 0; z <= 13; ++z)
+		{
+			if (!IsShell(x, y, z) || IsDoor(x, y, z)) { continue; }
+			uint8 T = Hull;
+			if (IsWindow(x, y, z))
+			{
+				// il parabrezza e' aperto (si vede il mondo dal posto di guida), con una traversa e due montanti;
+				// gli oblo' restano vetro scuro
+				T = RoomAt(x) == ERoom::Cockpit ? ((z == Deck + 6 || y == 4 || y == ShipW - 5) ? Steel : Air) : GlassDark;
+			}
+			if (y == 0 && (x == DoorX0 - 1 || x == DoorX1 + 1) && z > Deck && z <= Deck + 7) { T = Hazard; }
+			if (y == 0 && x >= DoorX0 && x <= DoorX1 && z == Deck + 7) { T = Hazard; }
+			Put(x, y, z, T);
+		}
+		break;
+	case 2:   // INTERNI: la casa
+	{
+		for (int32 x = 1; x < ShipLen - 1; ++x)
+		for (int32 y = 1; y < ShipW - 1; ++y)
+		for (int32 z = F; z <= 12; ++z)
+		{
+			if (!IsInside(x, y, z)) { continue; }
+			const ERoom R = RoomAt(x);
+			bool bWall = false;
+			for (int32 Wx : Walls) { bWall |= (x == Wx); }
+			if (bWall)
+			{
+				if (IsWallDoor(y, z)) { continue; }
+				const bool bFrame = (y == AisleLo - 1 || y == AisleHi + 1) && z <= Deck + 8;
+				const bool bLintel = z == Deck + 8 && y >= AisleLo && y <= AisleHi;
+				const bool bSteel = (x == 11 || x == 24 || x == 49);
+				Put(x, y, z, (bFrame || bLintel) ? (bSteel ? Hazard : Bark) : (bSteel ? Steel : Plank));
+				continue;
+			}
+			// il rivestimento delle pareti lunghe (non davanti agli oblo' e alla porta)
+			const bool bLining = (y == 1 || y == ShipW - 2) && z <= Deck + 7 && !IsWindow(x, y == 1 ? 0 : ShipW - 1, z) && !IsDoor(x, 0, z);
+			if (bLining && R != ERoom::Cockpit) { Put(x, y, z, LiningFor(R, z)); continue; }
+			// le luci sul soffitto, lungo il corridoio
+			if (!IsInside(x, y, z + 1) && x % 4 == 2 && (y == 9 || y == 10) && R != ERoom::Cockpit) { Put(x, y, z, LampShade); }
+		}
+		// OFFICINA (x 12..23; la porta e' a y 0, x 15..20: li' davanti resta vuoto)
+		for (int32 x = 13; x <= 18; ++x) { Put(x, 17, F, Steel); Put(x, 17, F + 1, Plank); Put(x, 17, F + 4, Plank); }   // il banco e la mensola
+		Put(14, 17, F + 2, Electronics); Put(16, 17, F + 2, RustMetal); Put(17, 17, F + 5, GoodsYellow); Put(13, 17, F + 5, GoodsRed);
+		for (int32 z = F; z <= F + 4; ++z) { Put(12, 2, z, Steel); Put(12, 4, z, Steel); Put(13, 2, z, Steel); Put(13, 4, z, Steel); }
+		for (int32 z = F; z <= F + 4; z += 2) { Put(12, 3, z, Plank); Put(13, 3, z, Plank); }
+		Put(12, 3, F + 1, GoodsRed); Put(13, 3, F + 3, GoodsBlue); Put(12, 3, F + 3, GoodsYellow);
+		Put(21, 16, F, Crate); Put(22, 16, F, CrateMil); Put(22, 17, F, Crate); Put(21, 17, F, CrateMil); Put(22, 17, F + 1, Crate);
+		for (int32 x = 21; x <= 23; ++x) for (int32 y = 2; y <= 4; ++y) { Put(x, y, Deck, Hazard); }   // la piazzola del ragno
+		// SOGGIORNO (x 25..34): tappeto, divano lungo, tavolino, mobile della TV, libreria, lampada, pianta
+		for (int32 x = 26; x <= 33; ++x) for (int32 y = 3; y <= 16; ++y) { Put(x, y, Deck, Carpet); }
+		for (int32 x = 26; x <= 32; ++x) { Put(x, 3, F, Sofa); Put(x, 2, F, Sofa); Put(x, 2, F + 1, Sofa); }
+		for (int32 x : { 25, 33 }) { Put(x, 2, F, Sofa); Put(x, 3, F, Sofa); Put(x, 2, F + 1, Sofa); Put(x, 3, F + 1, Sofa); }
+		for (int32 x = 28; x <= 30; ++x) { Put(x, 5, F, Plank); }
+		for (int32 x = 27; x <= 32; ++x) { Put(x, 17, F, (x == 29 || x == 30) ? Electronics : Plank); }
+		for (int32 y = 14; y <= 17; ++y)
+		for (int32 z = F; z <= F + 5; ++z)
+		{
+			static const uint8 Books[] = { GoodsRed, GoodsBlue, GoodsYellow, Cloth };
+			Put(34, y, z, (z % 2 == 0) ? Books[(y + z) % 4] : Plank);
+		}
+		Put(34, 4, F, Steel); Put(34, 4, F + 1, Steel); Put(34, 4, F + 2, Steel); Put(34, 4, F + 3, LampShade);
+		Put(25, 17, F, Crate); Put(25, 17, F + 1, LeafDark); Put(25, 17, F + 2, LeafDark); Put(25, 16, F + 1, LeafDark);
+		// CUCINA (x 36..42): banconi col fornello e il lavello, pensili, frigo, tavolo con le sedie
+		for (int32 x = 36; x <= 41; ++x)
+		{
+			Put(x, 17, F, x == 38 ? Hob : (x == 39 ? TileWhite : Steel));
+			Put(x, 17, F + 4, Plank);
+		}
+		for (int32 y = 16; y <= 17; ++y) for (int32 z = F; z <= F + 4; ++z) { Put(42, y, z, z == F + 2 ? Steel : TileWhite); }
+		for (int32 x = 37; x <= 40; ++x) for (int32 y = 2; y <= 3; ++y) { Put(x, y, F, Plank); }
+		for (int32 x : { 37, 40 }) { Put(x, 4, F, Bark); }
+		// CAMERA (x 44..48): letto matrimoniale, cuscini, comodino con la lampada, armadio, tappeto
+		for (int32 x = 44; x <= 47; ++x)
+		for (int32 y = 14; y <= 17; ++y)
+		{
+			Put(x, y, F, Bark);
+			if (x == 44) { Put(x, y, F + 1, Bark); }
+			else { Put(x, y, F + 1, x == 45 ? TileWhite : Cloth); }
+		}
+		Put(48, 17, F, Plank); Put(48, 17, F + 1, LampShade);
+		for (int32 x = 45; x <= 47; ++x) for (int32 z = F; z <= F + 4; ++z) { Put(x, 2, z, z == F + 4 ? Bark : Plank); }
+		for (int32 x = 44; x <= 48; ++x) for (int32 y = AisleLo; y <= AisleHi; ++y) { Put(x, y, Deck, Carpet); }
+		// PLANCIA (x 50..58): le consolle sotto il parabrezza, i due sedili ai lati del corridoio, il pannello in alto
+		for (int32 x = 56; x < ShipLen; ++x)
+		for (int32 y = 1; y < ShipW - 1; ++y)
+		{
+			if (IsInside(x, y, F)) { Put(x, y, F, ((x + y) % 3 == 0) ? ConsoleLit : Electronics); }
+		}
+		for (int32 y : { 5, 14 })
+		{
+			Put(53, y, F, Sofa);
+			Put(52, y, F, Sofa);
+			Put(52, y, F + 1, Sofa);
+			Put(55, y, F, ConsoleLit);
+		}
+		for (int32 x = 51; x <= 53; ++x) for (int32 y = 8; y <= 11; ++y) { if (IsInside(x, y, 9) && !IsInside(x, y, 10)) { Put(x, y, 9, (x + y) % 2 ? ConsoleLit : Electronics); } }
+		break;
+	}
+	case 3:   // MOTORI: la sala macchine, gli ugelli, le ali, la deriva
+	{
+		for (int32 x = 2; x <= 10; ++x)
+		{
+			for (int32 y : { 2, 17 })
+			{
+				Put(x, y, F, (x % 2) ? RustMetal : Electronics);
+				Put(x, y, F + 1, (x % 3 == 0) ? ConsoleLit : RustMetal);
+				Put(x, y, F + 2, Pipe);
+			}
+			for (int32 y = 2; y <= 17; ++y) { if (IsInside(x, y, 11) && !IsInside(x, y, 12)) { Put(x, y, 11, Pipe); } }
+		}
+		// due turbine ai lati del corridoio
+		for (int32 y : { 3, 15 })
+		{
+			for (int32 x = 3; x <= 9; ++x) for (int32 dy = 0; dy < 2; ++dy) for (int32 z = F; z <= F + 3; ++z)
+			{
+				const bool bRing = (x % 2 == 1);
+				Put(x, y + dy, z, bRing ? Steel : (z == F + 1 ? Ember : RustMetal));
+			}
+		}
+		struct FNozzle { float Y, Z, R; };
+		for (const FNozzle& N : { FNozzle{ 5.f, 5.5f, 2.8f }, FNozzle{ 14.f, 5.5f, 2.8f }, FNozzle{ 9.5f, 10.f, 1.9f } })
+		{
+			for (int32 y = -1; y <= ShipW; ++y)
+			for (int32 z = 0; z <= 14; ++z)
+			{
+				const float D = FMath::Sqrt(FMath::Square(y + 0.5f - N.Y - 0.5f) + FMath::Square(z + 0.5f - N.Z - 0.5f));
+				if (D <= N.R) { Put(-1, y, z, D < N.R - 0.9f ? Ember : RustMetal); Put(-2, y, z, D < N.R - 0.9f ? NeonRed : 0); Put(-3, y, z, 0); }
+				else if (D <= N.R + 0.8f) { Put(-1, y, z, Steel); Put(-2, y, z, Steel); Put(-3, y, z, Hull); }
+			}
+		}
+		// le ali a mezza altezza, sopra la porta, e le luci di posizione sulle punte
+		for (int32 x = 4; x <= 32; ++x)
+		{
+			const int32 Span = FMath::Min(10, (32 - x) / 2 + 1);
+			for (int32 k = 1; k <= Span; ++k)
+			{
+				const bool bTip = k == Span && x <= 9;
+				Put(x, -k, 9, bTip ? NeonRed : Hull);
+				Put(x, ShipW - 1 + k, 9, bTip ? NeonGreen : Hull);
+				if (k <= Span / 2 && x <= 26) { Put(x, -k, 8, Hull); Put(x, ShipW - 1 + k, 8, Hull); }
+			}
+		}
+		// la deriva
+		for (int32 x = 0; x <= 9; ++x)
+		for (int32 z = 13; z <= 13 + (9 - x) / 2 + 1; ++z)
+		{
+			Put(x, 9, z, Hull);
+			Put(x, 10, z, Hull);
+		}
+		Put(0, 9, 19, Lamp); Put(0, 10, 19, Lamp);
+		break;
+	}
+	case 4:   // NUCLEO CELESTE: il cuore di cristallo, l'oro, il neon
+	{
+		// il nucleo: un cuore di cristallo in una gabbia di tubi e d'oro, in fondo alla sala macchine
+		for (int32 y = AisleLo + 1; y <= AisleHi - 1; ++y)
+		for (int32 z = F; z <= F + 5; ++z)
+		{
+			const bool bCore = (y >= 8 && y <= 11) && (z >= F + 1 && z <= F + 3);
+			const bool bCage = (y == AisleLo + 1 || y == AisleHi - 1) || z == F || z == F + 5;
+			if (bCore) { Put(2, y, z, Crystal); Put(3, y, z, (z == F + 2) ? Crystal : Pipe); }
+			else if (bCage) { Put(2, y, z, (z == F || z == F + 5) ? HaloGold : Pipe); Put(3, y, z, (y == AisleLo + 1 || y == AisleHi - 1) ? Pipe : HaloGold); }
+		}
+		for (int32 x = 1; x < TaperFrom; ++x)
+		{
+			// le luci di via lungo i fianchi, una ogni due metri
+			if (x % 4 == 0 && IsShell(x, 0, 8) && !IsWindow(x, 0, 8) && !IsDoor(x, 0, 8)) { Put(x, 0, 8, NeonRed); }
+			if (x % 4 == 0 && IsShell(x, ShipW - 1, 8) && !IsWindow(x, ShipW - 1, 8)) { Put(x, ShipW - 1, 8, NeonGreen); }
+			// la striscia d'oro sul dorso
+			if (IsShell(x, 9, 13) && !IsWindow(x, 9, 13)) { Put(x, 9, 13, HaloGold); Put(x, 10, 13, HaloGold); }
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+void AEyeTerraBase::RebuildShipExpected()
+{
+	ShipExpected.Reset();
+	TArray<FEyeShipVox> L;
+	for (int32 s = 0; s < ShipStage; ++s)
+	{
+		L.Reset();
+		ShipStageBlocks(s, L);
+		for (const FEyeShipVox& V : L)
+		{
+			if (V.T) { ShipExpected.Add(V.L, V.T); }
+			else { ShipExpected.Remove(V.L); }
+		}
+	}
+}
+
+int32 AEyeTerraBase::FindShipDamage(TArray<FEyeShipVox>* Out) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return 0; }
+	int32 N = 0;
+	for (const TPair<FIntVector, uint8>& It : ShipExpected)
+	{
+		if ((W->GetVoxel(ShipToWorld(It.Key.X, It.Key.Y, It.Key.Z)) & 0x7F) != It.Value)
+		{
+			++N;
+			if (Out) { Out->Add({ It.Key, It.Value }); }
+		}
+	}
+	return N;
+}
+
+void AEyeTerraBase::StartShipWork(int32 Stage)
+{
+	Work.Reset();
+	if (Stage >= 0) { ShipStageBlocks(Stage, Work); }
+	else { FindShipDamage(&Work); }
+	// dal basso in alto, da poppa a prua: si vede crescere
+	Work.StableSort([](const FEyeShipVox& A, const FEyeShipVox& B) { return A.L.Z != B.L.Z ? A.L.Z < B.L.Z : (A.L.X != B.L.X ? A.L.X < B.L.X : A.L.Y < B.L.Y); });
+	WorkStage = Stage;
+	WorkTotal = FMath::Max(1, Work.Num());
+	WorkDone = 0;
+	WorkAcc = 0.f;
+	bShipWork = true;
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	{
+		Bot->Say(Stage >= 0 ? FString::Printf(TEXT("Ci penso io: %s. Tu tienimi lontani i guai."), ShipStageName(Stage)) : FString::Printf(TEXT("La nave e' ferita: %d pezzi da rimettere. Saldo io."), Work.Num()));
+	}
+}
+
+void AEyeTerraBase::UpdateShipWork(float Dt)
+{
+	if (!bShipWork) { return; }
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this);
+	if (!W) { return; }
+	if (Work.Num() == 0)
+	{
+		bShipWork = false;
+		if (WorkStage >= 0)
+		{
+			ShipStage = FMath::Max(ShipStage, WorkStage + 1);
+			RebuildShipExpected();
+			if (WorkStage == 2) { MakeShipTV(); }
+			if (AEyeSurvivor* P = Cast<AEyeSurvivor>(UGameplayStatics::GetPlayerPawn(this, 0)))
+			{
+				P->ShowMessage(FString::Printf(TEXT("NAVE: %s FATTO (%d/%d)"), ShipStageName(WorkStage), ShipStage, ShipStages), 3.f, true);
+			}
+			if (Bot) { Bot->OnShipStage(ShipStage); }
+		}
+		else if (Bot) { Bot->Say(TEXT("Riparata. Come nuova, quasi.")); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 1.f, 0.7f); }
+		ShipDamage = 0;
+		return;
+	}
+	// il ragno deve essere li': salda dal fianco della nave, col laser
+	const FEyeShipVox& Next = Work[0];
+	const FVector WeldAt = ShipLocal(FVector(Next.L) + FVector(0.5f));
+	const FVector Spot = ShipLocal(FVector(FMath::Clamp(Next.L.X + 0.5f, -2.f, ShipLen + 1.f), Next.L.Y > ShipW / 2 ? ShipW + 5.f : -5.f, 0.f));
+	bool bNear = true;
+	if (Bot)
+	{
+		Bot->Weld(Spot, WeldAt);
+		bNear = FVector::Dist2D(Bot->GetActorLocation(), Spot) < 700.f;
+	}
+	WorkAcc += Dt * (bNear ? (WorkStage >= 0 ? 150.f : 30.f) : 12.f);
+	int32 Placed = 0;
+	while (WorkAcc >= 1.f && Work.Num() > 0)
+	{
+		WorkAcc -= 1.f;
+		const FEyeShipVox V = Work[0];
+		Work.RemoveAt(0, EAllowShrinking::No);
+		W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T);
+		++WorkDone;
+		++Placed;
+	}
+	WorkFx -= Dt;
+	if (Placed > 0 && WorkFx <= 0.f)
+	{
+		WorkFx = 0.12f;
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->Sparks(WeldAt, FVector::UpVector, 10, FLinearColor(1.f, 0.7f, 0.3f), 700.f);
+			FX->Flash(WeldAt, FLinearColor(0.6f, 0.8f, 1.f), 20000.f, 900.f, 0.08f);
+		}
+		if (FMath::FRand() < 0.3f)
+		{
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(FMath::FRand() < 0.5f ? TEXT("craft") : TEXT("impact_metal"), WeldAt, 0.45f, FMath::FRandRange(0.9f, 1.3f), 3000.f); }
+		}
+	}
+}
+
+void AEyeTerraBase::MakeShipTV()
+{
+	if (ShipTV) { return; }
+	// le luci calde di casa, una per stanza
+	for (float X : { 5.f, 17.5f, 29.5f, 39.5f, 46.f, 54.f })
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+		L->SetupAttachment(RootComponent);
+		L->SetAbsolute(true, true, true);
+		L->SetWorldLocation(ShipLocal(FVector(X, 10.f, 10.f)));
+		L->SetIntensity(X < 8.f ? 9000.f : 7000.f);
+		L->SetAttenuationRadius(1100.f);
+		L->SetLightColor(X < 8.f ? FLinearColor(0.6f, 0.8f, 1.f) : FLinearColor(1.f, 0.78f, 0.5f));
+		L->SetCastShadows(false);
+		L->RegisterComponent();
+		ShipLights.Add(L);
+	}
+	// la TV del soggiorno: sul mobile, contro la parete lunga, guarda il divano
+	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))
+	{
+		const FVector At = ShipLocal(FVector(30.f, 17.9f, 4.2f));
+		ShipTV = Pl->AddFixedScreen(At, FRotator(0.f, ShipDirX > 0 ? -90.f : 90.f, 0.f), FVector2D(170.f, 96.f));
+	}
+}
+
+int32 AEyeTerraBase::GetShipWorkPercent() const
+{
+	return bShipWork ? FMath::Clamp(WorkDone * 100 / WorkTotal, 0, 99) : 100;
+}
+
+bool AEyeTerraBase::GetShipRoom(int32 Room, FVector& OutPos, FRotator& OutLook) const
+{
+	// per le prove e per il ragno: dove stare in ogni stanza, e dove guardare
+	if (Shipyard == INDEX_NONE) { return false; }
+	struct FView { FVector From, To; };
+	static const FView Views[] = {
+		{ FVector(10.f, 6.5f, 2.f), FVector(3.f, 10.f, 4.5f) },     // 0 sala macchine, verso il nucleo
+		{ FVector(13.f, 9.f, 2.f), FVector(18.f, 18.f, 3.5f) },     // 1 officina, verso il banco
+		{ FVector(29.5f, 4.6f, 2.f), FVector(30.f, 18.f, 4.f) },    // 2 soggiorno, dal divano verso la TV
+		{ FVector(36.5f, 9.f, 2.f), FVector(40.f, 18.f, 3.f) },     // 3 cucina
+		{ FVector(48.f, 8.f, 2.f), FVector(45.f, 16.f, 2.5f) },     // 4 camera, verso il letto
+		{ FVector(50.6f, 10.f, 2.f), FVector(60.f, 10.f, 5.f) },    // 5 plancia
+		{ FVector(18.f, -14.f, 0.f), FVector(18.f, 2.f, 4.f) },     // 6 fuori, davanti alla porta
+		{ FVector(-14.f, -40.f, 0.f), FVector(30.f, 10.f, 6.f) },   // 7 la nave intera, di tre quarti
+		{ FVector(40.f, -22.f, 0.f), FVector(30.f, -1.f, 6.f) },    // 8 il fianco del soggiorno
+		{ FVector(-14.f, 60.f, 0.f), FVector(30.f, 10.f, 6.f) },    // 9 tre quarti, dall'altro fianco
+		{ FVector(76.f, -34.f, 0.f), FVector(30.f, 10.f, 6.f) },    // 10 tre quarti, da prua
+		{ FVector(76.f, 54.f, 0.f), FVector(30.f, 10.f, 6.f) },     // 11 tre quarti, da prua, l'altro fianco
+	};
+	const FView& V = Views[FMath::Clamp(Room, 0, (int32)UE_ARRAY_COUNT(Views) - 1)];
+	OutPos = ShipLocal(V.From);
+	OutLook = (ShipLocal(V.To) - (OutPos + FVector(0, 0, 160.f))).Rotation();
+	return true;
+}
+
+FString AEyeTerraBase::ShipStageProblem(const AEyeSurvivor* By) const
+
+{
+	if (ShipStage >= ShipStages) { return FString(); }
+	if (!By || !By->GetInv().Has(ShipStageCost(ShipStage)))
+	{
+		return FString::Printf(TEXT("SERVE: %s"), *Describe(ShipStageCost(ShipStage)));
+	}
+	return FString();
+}
+
+bool AEyeTerraBase::GetShipCabin(FVector& OutPos, FRotator& OutLook) const
+{
+	if (Shipyard == INDEX_NONE)
+	{
+		return false;
+	}
+	// in plancia, fra i due sedili, davanti alle consolle
+	OutPos = ShipLocal(FVector(54.f, 10.f, Deck + 1.f));
+	OutLook = FRotator(-4.f, ShipDirX > 0 ? 0.f : 180.f, 0.f);
+	return true;
+}
+
+void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stages)
+{
+	if (Shipyard == INDEX_NONE)
+	{
+		PlaceFree(B_Shipyard, Ground, Yaw);
+	}
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	TArray<FEyeShipVox> L;
+	while (ShipStage < FMath::Min(Stages, (int32)ShipStages) && W)
+	{
+		L.Reset();
+		ShipStageBlocks(ShipStage, L);
+		for (const FEyeShipVox& V : L) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); }
+		++ShipStage;
+	}
+	RebuildShipExpected();
+	MakeShipTV();
+	UE_LOG(LogTemp, Display, TEXT("EyeTerraBase: nave a %s, tappe %d, pavimento pieno %d"), *(FVector(ShipOrigin) * VoxelSize).ToString(), ShipStage, (W && W->IsSolid(ShipOrigin - FIntVector(0, 0, 1))) ? 1 : 0);
+}
+
+void AEyeTerraBase::DebugDamageShip()
+{
+	// le prove: una cannonata sul fianco, poi il ragno ripara
+	if (Shipyard == INDEX_NONE) { return; }
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(ShipLocal(FVector(30.f, -0.5f, 5.f)), 220.f, 0.f, this); }
+	ShipDamage = FindShipDamage(nullptr);
+	if (ShipDamage > 0) { StartShipWork(-1); }
+}
+
+// ----------------------------------------------------------------------
+// [F]
+// ----------------------------------------------------------------------
+int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const
+{
+	int32 Best = INDEX_NONE;
+	float BestD = 300.f;
+	for (int32 i = 0; i < Objects.Num(); ++i)
+	{
+		const FEyeBaseObject& O = Objects[i];
+		FVector At = O.Pos + FVector(0, 0, 50);
+		if (O.Type == B_Shipyard)
+		{
+			// il terminale; e, a nave finita, anche la plancia
+			At = O.Root ? O.Root->GetComponentTransform().TransformPosition(FVector(-(PadX * 0.5f + 1.5f) * VoxelSize, 0.f, 100.f)) : At;
+			FVector Cab;
+			FRotator Look;
+			if (bFlying) { continue; }
+			if (ShipStage >= ShipFlyStage && GetShipCabin(Cab, Look) && FVector::Dist(Cab + FVector(0, 0, 100), Eye) < 260.f)
+			{
+				OutPrompt = ShipStage >= ShipStages ? TEXT("[F] DECOLLA (VERSO LO SPAZIO)") : TEXT("[F] DECOLLA (SUL PIANETA)");
+				return i;
+			}
+		}
+		const FVector To = At - Eye;
+		const float D = To.Size();
+		if (D < BestD && FVector::DotProduct(To.GetSafeNormal(), Dir) > 0.6f)
+		{
+			BestD = D;
+			Best = i;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+	const FEyeBaseObject& O = Objects[Best];
+	switch (O.Type)
+	{
+	case B_Campfire: OutPrompt = TEXT("[F] CUOCI LA CARNE"); break;
+	case B_Bed: OutPrompt = TEXT("[F] DORMI (QUI TI SVEGLI SE MUORI)"); break;
+	case B_Chest:
+	{
+		int32 N = 0;
+		for (int32 c : O.Store) { N += c; }
+		OutPrompt = N > 0 ? FString::Printf(TEXT("[F] RIPRENDI (%d COSE DENTRO)"), N) : FString(TEXT("[F] METTI DENTRO LE RISORSE"));
+		break;
+	}
+	case B_Turret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (2 POLVERE, 2 ROTTAMI)   COLPI %d"), O.Ammo); break;
+	case B_HeavyTurret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (3 POLVERE, 3 ROTTAMI)   COLPI %d"), O.Ammo); break;
+	case B_Gate: OutPrompt = O.bOpen ? TEXT("[F] CHIUDI IL CANCELLO") : TEXT("[F] APRI IL CANCELLO"); break;
+	case B_Wire: OutPrompt = TEXT("FILO SPINATO: CHI CI PASSA SANGUINA"); break;
+	case B_Searchlight: OutPrompt = O.bOpen ? TEXT("[F] FARO: SOLO DI NOTTE") : TEXT("[F] FARO: SEMPRE ACCESO"); break;
+	case B_Shipyard:
+		if (bShipWork) { OutPrompt = FString::Printf(TEXT("IL RAGNO STA %s: %d%%"), WorkStage >= 0 ? TEXT("COSTRUENDO") : TEXT("RIPARANDO"), GetShipWorkPercent()); }
+		else if (ShipDamage > 0) { OutPrompt = FString::Printf(TEXT("[F] IL RAGNO RIPARA LA NAVE (%d PEZZI, GRATIS). VOLA ANCHE COSI'"), ShipDamage); }
+		else
+		{
+			OutPrompt = ShipStage < ShipStages
+				? FString::Printf(TEXT("[F] IL RAGNO COSTRUISCE %d/%d: %s  (%s)"), ShipStage + 1, ShipStages, ShipStageName(ShipStage), *Describe(ShipStageCost(ShipStage)))
+				: FString(TEXT("LA NAVE E' PRONTA: SALI DALLA RAMPA, LA PLANCIA E' A PRUA"));
+			if (ShipStage >= ShipFlyStage && ShipStage < ShipStages && !bShipWork && ShipDamage == 0) { OutPrompt += TEXT("   (VOLA GIA': SALI IN PLANCIA)"); }
+		}
+		break;
+	default: break;
+	}
+	return Best;
+}
+
+void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
+{
+	if (!Objects.IsValidIndex(Index) || !By)
+	{
+		return;
+	}
+	FEyeBaseObject& O = Objects[Index];
+	UEyeSfx* S = UEyeSfx::Get(this);
+	FInventory& Inv = By->GetInv();
+	switch (O.Type)
+	{
+	case B_Campfire:
+	{
+		const int32 N = Inv.Get(Meat);
+		if (N <= 0) { By->ShowMessage(TEXT("NIENTE CARNE DA CUOCERE"), 1.5f); break; }
+		Inv.Take(Meat, N);
+		Inv.Add(Food, N);
+		By->ShowMessage(FString::Printf(TEXT("%d CARNE CUOCIUTA: %d CIBO"), N, N), 2.f);
+		if (S) { S->Play2D(TEXT("eat"), 0.6f, 0.7f); }
+		break;
+	}
+	case B_Bed:
+	{
+		AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+		if (Sky && Sky->IsNight())
+		{
+			Sky->SetTimeOfDay(0.02f);
+			By->Heal(100.f);
+			By->ShowMessage(TEXT("HAI DORMITO FINO ALL'ALBA. L'OCCHIO SI APRE."), 3.f, false);
+		}
+		else
+		{
+			By->Heal(25.f);
+			By->ShowMessage(TEXT("UN PISOLINO. SI DORME SOLO DI NOTTE."), 2.f);
+		}
+		if (S) { S->Play2D(TEXT("heal"), 0.6f, 0.6f); }
+		break;
+	}
+	case B_Chest:
+	{
+		int32 Stored = 0;
+		for (int32 c : O.Store) { Stored += c; }
+		if (Stored > 0)
+		{
+			for (int32 i = 0; i < EyeItems::Num; ++i) { O.Store[i] -= By->GiveItem(i, O.Store[i]); }
+			By->ShowMessage(TEXT("RIPRESO QUELLO CHE CI STA NELLO ZAINO"), 2.f);
+		}
+		else
+		{
+			for (int32 i = 0; i < EyeItems::Num; ++i)
+			{
+				if (i == Food || i == Water || i == Medkit || i == Teeth) { continue; }
+				O.Store[i] += Inv.Get(i);
+				Inv.Take(i, Inv.Get(i));
+			}
+			By->ShowMessage(TEXT("RISORSE AL SICURO NELLA CASSA"), 2.f);
+		}
+		if (S) { S->Play2D(TEXT("crate_open"), 0.7f, 0.8f); }
+		break;
+	}
+	case B_Turret:
+		if (!Inv.Pay({ { Powder, 2 }, { Scrap, 2 } })) { By->ShowMessage(TEXT("SERVONO 2 POLVERE E 2 ROTTAMI"), 1.5f); break; }
+		O.Ammo += 60;
+		By->ShowMessage(TEXT("TORRETTA: +60 COLPI"), 1.5f);
+		if (S) { S->Play2D(TEXT("reload_mag"), 0.8f); }
+		break;
+	case B_HeavyTurret:
+		if (!Inv.Pay({ { Powder, 3 }, { Scrap, 3 } })) { By->ShowMessage(TEXT("SERVONO 3 POLVERE E 3 ROTTAMI"), 1.5f); break; }
+		O.Ammo += 80;
+		By->ShowMessage(TEXT("MITRAGLIERA: +80 COLPI"), 1.5f);
+		if (S) { S->Play2D(TEXT("reload_mag"), 0.9f, 0.8f); }
+		break;
+	case B_Gate:
+		SetGate(O, !O.bOpen);
+		if (S) { S->Play(TEXT("impact_metal"), O.Pos, 0.8f, O.bOpen ? 0.7f : 0.55f, 3000.f); S->Play(TEXT("metal_break"), O.Pos, 0.35f, 1.4f, 3000.f); }
+		break;
+	case B_Searchlight:
+		O.bOpen = !O.bOpen;
+		if (S) { S->Play2D(TEXT("weapon_switch"), 0.6f, 0.7f); }
+		break;
+	case B_Shipyard:
+	{
+		// in plancia si decolla sempre: qualche lamiera ammaccata non ferma la nave
+		if (!bFlying && !bShipWork)
+		{
+			FVector Cab;
+			FRotator Look;
+			if (ShipStage >= ShipFlyStage && GetShipCabin(Cab, Look) && FVector::Dist(Cab + FVector(0, 0, 100), By->GetEye()) < 260.f)
+			{
+				Launch(By);
+				break;
+			}
+		}
+		if (bShipWork)
+		{
+			By->ShowMessage(FString::Printf(TEXT("IL RAGNO STA LAVORANDO: %d%%"), GetShipWorkPercent()), 1.5f);
+			break;
+		}
+		if (ShipDamage > 0)
+		{
+			// le riparazioni le fa il ragno, gratis: la nave e' casa tua
+			StartShipWork(-1);
+			break;
+		}
+		if (bFlying)
+		{
+			By->ShowMessage(TEXT("LA NAVE E' IN VOLO"), 1.5f);
+			break;
+		}
+		if (ShipStage >= ShipStages)
+		{
+			By->ShowMessage(TEXT("SALI A BORDO: LA PLANCIA E' A PRUA"), 2.f);
+			break;
+		}
+		const FString Why = ShipStageProblem(By);
+		if (!Why.IsEmpty())
+		{
+			By->ShowMessage(Why, 2.5f);
+			if (S) { S->Play2D(TEXT("empty"), 0.6f); }
+			break;
+		}
+		Inv.Pay(ShipStageCost(ShipStage));
+		StartShipWork(ShipStage);
+		By->ShowMessage(FString::Printf(TEXT("IL RAGNO COSTRUISCE: %s"), ShipStageName(ShipStage)), 3.f, true);
+		if (S) { S->Play2D(TEXT("build"), 1.f, 0.7f); S->Play2D(TEXT("metal_break"), 0.5f, 1.3f); }
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+bool AEyeTerraBase::GetBed(FVector& Out) const
+{
+	return GetObjectLocation(B_Bed, Out);
+}
+
+bool AEyeTerraBase::Has(int32 B) const
+{
+	for (const FEyeBaseObject& O : Objects) { if (O.Type == B) { return true; } }
+	return false;
+}
+
+bool AEyeTerraBase::GetObjectLocation(int32 B, FVector& Out) const
+{
+	for (int32 i = Objects.Num() - 1; i >= 0; --i)
+	{
+		if (Objects[i].Type == B) { Out = Objects[i].Pos; return true; }
+	}
+	return false;
+}
+
+bool AEyeTerraBase::IsNear(int32 B, const FVector& P, float Radius) const
+{
+	for (const FEyeBaseObject& O : Objects)
+	{
+		if (O.Type == B && FVector::Dist(O.Pos, P) < Radius) { return true; }
+	}
+	return false;
+}
+
+// ----------------------------------------------------------------------
+// Torrette
+// ----------------------------------------------------------------------
+void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
+{
+	if (!O.Head)
+	{
+		return;
+	}
+	const bool bHeavy = O.Type == B_HeavyTurret;
+	O.Timer -= Dt;
+	const FVector Gun = O.Head->GetComponentLocation();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (O.Timer <= -0.5f)
+	{
+		// un bersaglio ogni mezzo secondo: il piu' vicino che ti e' ostile
+		O.Timer = 0.f;
+		AActor* Best = nullptr;
+		float BestD = bHeavy ? 5200.f : 3500.f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || !It->IsHostile()) { continue; }
+			const float D = FVector::Dist(It->GetCenter(), Gun);
+			if (D < BestD && W && W->LineOfSight(Gun, It->GetCenter())) { BestD = D; Best = *It; }
+		}
+		O.Target = Best;
+	}
+	AEyeTerraEnemy* T = Cast<AEyeTerraEnemy>(O.Target.Get());
+	if (!T || T->IsDead())
+	{
+		O.Head->SetRelativeRotation(FRotator(0.f, Time * 20.f, 0.f));
+		return;
+	}
+	const FVector To = (T->GetCenter() - Gun).GetSafeNormal();
+	const FRotator Want = To.Rotation() - FRotator(0.f, O.Yaw, 0.f);
+	O.Head->SetRelativeRotation(FMath::RInterpTo(O.Head->GetRelativeRotation(), FRotator(Want.Pitch, Want.Yaw, 0.f), Dt, bHeavy ? 4.f : 8.f));
+	// spara solo quando la canna e' (quasi) sul bersaglio
+	const bool bAimed = FVector::DotProduct(O.Head->GetForwardVector(), To) > 0.97f;
+	if (O.Timer <= 0.f && O.Ammo > 0 && bAimed)
+	{
+		O.Timer = bHeavy ? 0.13f : 0.18f;
+		--O.Ammo;
+		const float Side = bHeavy ? ((++O.Shot % 2) ? 12.f : -12.f) : 0.f;
+		const FVector Muzzle = Gun + O.Head->GetForwardVector() * (bHeavy ? 140.f : 104.f) + O.Head->GetRightVector() * Side;
+		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+		{
+			D->FireBullet(Muzzle, FMath::VRandCone(To, FMath::DegreesToRadians(bHeavy ? 0.9f : 1.5f)) * (bHeavy ? 8000.f : 6000.f), bHeavy ? 38.f : 20.f, this, FLinearColor(1.f, 0.85f, 0.3f));
+		}
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), bHeavy ? 50000.f : 30000.f, bHeavy ? 1100.f : 800.f, 0.05f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_rifle"), Muzzle, bHeavy ? 0.8f : 0.6f, bHeavy ? 0.75f : 1.2f, bHeavy ? 16000.f : 12000.f); }
+	}
+}
+
+// ----------------------------------------------------------------------
+// Le fortificazioni: cancello, filo spinato, faro
+// ----------------------------------------------------------------------
+void AEyeTerraBase::SetGate(FEyeBaseObject& O, bool bOpen)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	O.bOpen = bOpen;
+	auto Cell = [&O](int32 I, int32 Z) { return O.Pad + (O.bAlongX ? FIntVector(I, 0, Z) : FIntVector(0, I, Z)); };
+	// i due pali (sempre), l'architrave con le strisce
+	for (int32 z = -1; z <= 5; ++z)
+	{
+		W->SetVoxel(Cell(-3, z), z == 5 ? Hazard : Steel);
+		W->SetVoxel(Cell(2, z), z == 5 ? Hazard : Steel);
+	}
+	for (int32 i = -2; i <= 1; ++i) { W->SetVoxel(Cell(i, 5), (i % 2) ? Hazard : Steel); }
+	// l'anta: lamiera blindata con una fascia gialla; aperta = aria
+	for (int32 i = -2; i <= 1; ++i)
+	for (int32 z = 0; z <= 4; ++z)
+	{
+		W->SetVoxel(Cell(i, z), bOpen ? (uint8)Air : (z == 2 ? (uint8)Hazard : (uint8)Hull));
+	}
+	if (O.Lens)
+	{
+		const FLinearColor C = bOpen ? FLinearColor(0.15f, 1.f, 0.25f) : FLinearColor(1.f, 0.15f, 0.05f);
+		O.Lens->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 30.f));
+	}
+}
+
+void AEyeTerraBase::UpdateWire(FEyeBaseObject& O, float Dt)
+{
+	O.Timer -= Dt;
+	if (O.Timer > 0.f || !O.Root) { return; }
+	O.Timer = 0.4f;
+	const FTransform T = O.Root->GetComponentTransform();
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || !It->IsHostile()) { continue; }
+		const FVector L = T.InverseTransformPosition(It->GetActorLocation());
+		if (FMath::Abs(L.X) < 75.f && FMath::Abs(L.Y) < 115.f && L.Z > -60.f && L.Z < 140.f)
+		{
+			It->TakeDamage(9.f, FDamageEvent(), nullptr, this);
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(It->GetCenter(), FVector::UpVector, 4, FLinearColor(0.6f, 0.05f, 0.03f), 300.f); }
+		}
+	}
+}
+
+void AEyeTerraBase::UpdateSearchlight(FEyeBaseObject& O, float Dt)
+{
+	if (!O.Head || !O.Spot) { return; }
+	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	const bool bOn = O.bOpen || (Sky && Sky->IsNight());
+	const float Want = bOn ? 600000.f : 0.f;
+	const float Now = FMath::FInterpTo(O.Spot->Intensity, Want, Dt, 3.f);
+	O.Spot->SetIntensity(Now);
+	if (O.Lens) { O.Lens->SetCustomPrimitiveDataVector4(0, FVector4(1.f, 0.95f, 0.8f, 2.f + 60.f * Now / 600000.f)); }
+	if (!bOn) { return; }
+	// insegue chi arriva (il piu' vicino, ostile, entro 50 m), se no spazza piano
+	O.Timer -= Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Eye = O.Head->GetComponentLocation();
+	if (O.Timer <= 0.f)
+	{
+		O.Timer = 0.6f;
+		AActor* Best = nullptr;
+		float BestD = 5000.f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || !It->IsHostile()) { continue; }
+			const float D = FVector::Dist(It->GetCenter(), Eye);
+			if (D < BestD && W && W->LineOfSight(Eye, It->GetCenter())) { BestD = D; Best = *It; }
+		}
+		O.Target = Best;
+	}
+	FRotator WantRot;
+	if (const AEyeTerraEnemy* T = Cast<AEyeTerraEnemy>(O.Target.Get()))
+	{
+		WantRot = (T->GetCenter() - Eye).Rotation() - FRotator(0.f, O.Yaw, 0.f);
+	}
+	else
+	{
+		WantRot = FRotator(-12.f + FMath::Sin(Time * 0.37f) * 5.f, FMath::Sin(Time * 0.21f + O.Pos.X) * 80.f, 0.f);
+	}
+	O.Head->SetRelativeRotation(FMath::RInterpTo(O.Head->GetRelativeRotation(), FRotator(WantRot.Pitch, WantRot.Yaw, 0.f), Dt, 2.5f));
+}
+
+// ----------------------------------------------------------------------
+// Il decollo
+// ----------------------------------------------------------------------
+void AEyeTerraBase::Launch(AEyeSurvivor* By)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (bLaunching || bFlying || !W || ShipStage < ShipFlyStage || bShipWork)
+	{
+		return;
+	}
+	TArray<FIntVector> Cells;
+	ShipCells.Reset();
+	ShipMin = FIntVector(INT_MAX);
+	ShipMax = FIntVector(INT_MIN);
+	for (int32 x = -5; x <= ShipLen + 1; ++x)
+	for (int32 y = -12; y <= ShipW + 11; ++y)
+	for (int32 z = 0; z <= 22; ++z)
+	{
+		const FIntVector V = ShipToWorld(x, y, z);
+		// solo la nave (e quello che ci hai messo dentro): non la terra su cui e' posata
+		if (W->IsSolid(V) && (ShipExpected.Contains(FIntVector(x, y, z)) || InHull(x, y, z)))
+		{
+			Cells.Add(V);
+			// i blocchi della nave restano "veri" per chi ci cammina dentro mentre vola
+			ShipCells.Add(V, W->GetVoxel(V));
+			ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
+			ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
+		}
+	}
+	FVector Origin;
+	ShipMesh = W->DetachToMesh(Cells, Origin);
+	if (!ShipMesh)
+	{
+		ShipCells.Reset();
+		return;
+	}
+	bLaunching = true;
+	bFlying = true;
+	bAutopilot = false;
+	bLanding = false;
+	bCeilingSaid = false;
+	LaunchTime = 0.f;
+	LaunchStart = ShipMesh->GetComponentLocation();
+	ShipOffset = FVector::ZeroVector;
+	ShipVel = FVector::ZeroVector;
+	Rider = By;
+	if (By)
+	{
+		By->CloseMenu();
+		SitDown(By);
+		By->ShowMessage(TEXT("LA CASA SI ALZA. WASD GUIDA, SPAZIO SALE, CTRL SCENDE, SHIFT SPINGE, P AUTOPILOTA, L ATTERRA"), 6.f, true);
+	}
+	EngineLight = NewObject<UPointLightComponent>(this);
+	EngineLight->SetupAttachment(ShipMesh);
+	EngineLight->SetRelativeLocation(ShipLocal(FVector(-9.f, ShipW * 0.5f, 6.f)) - LaunchStart);
+	if (ShipTV) { ShipTV->SetVisibility(false, true); }
+	for (UPointLightComponent* L : ShipLights) { if (L) { L->SetVisibility(false); } }
+	EngineLight->SetIntensity(0.f);
+	EngineLight->SetAttenuationRadius(8000.f);
+	EngineLight->SetLightColor(FLinearColor(1.f, 0.45f, 0.15f));
+	EngineLight->RegisterComponent();
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.f); }
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnLaunch(); }
+}
+
+float AEyeTerraBase::GetShipAltitude() const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!bFlying || !W) { return 0.f; }
+	const FVector P = LaunchStart + ShipOffset;
+	const EyeTerra::FColumnSample S = W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize));
+	return P.Z - FMath::Max(S.Height, WaterLevel) * VoxelSize;
+}
+
+bool AEyeTerraBase::IsAboard(const FVector& WorldFeet, FVector& OutOffset) const
+{
+	if (!bFlying || bSeated && Rider.IsValid() && Rider->IsRiding())
+	{
+		return false;
+	}
+	OutOffset = ShipOffset;
+	const FIntVector V = AEyeVoxelWorld::ToVoxel(WorldFeet - ShipOffset);
+	return V.X >= ShipMin.X - 1 && V.X <= ShipMax.X + 1 && V.Y >= ShipMin.Y - 1 && V.Y <= ShipMax.Y + 1 && V.Z >= ShipMin.Z - 1 && V.Z <= ShipMax.Z + 4;
+}
+
+bool AEyeTerraBase::TouchesGround(const FIntVector& Off) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	for (const TPair<FIntVector, uint8>& C : ShipCells)
+	{
+		const FIntVector Below = C.Key - FIntVector(0, 0, 1);
+		if (ShipCells.Contains(Below)) { continue; }   // solo la pancia
+		if (W->IsSolid(Below + Off) || W->IsSolid(C.Key + Off)) { return true; }
+	}
+	return false;
+}
+
+void AEyeTerraBase::Land(const FIntVector& Off)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	// i blocchi tornano nel mondo, dove la nave e' arrivata
+	for (const TPair<FIntVector, uint8>& C : ShipCells) { W->SetVoxel(C.Key + Off, C.Value); }
+	ShipCells.Reset();
+	ShipOrigin += Off;
+	const FVector Move = FVector(Off) * VoxelSize;
+	if (ShipMesh) { ShipMesh->DestroyComponent(); ShipMesh = nullptr; }
+	if (EngineLight) { EngineLight->DestroyComponent(); EngineLight = nullptr; }
+	for (UPointLightComponent* L : ShipLights)
+	{
+		if (L) { L->SetWorldLocation(L->GetComponentLocation() + Move); L->SetVisibility(true); }
+	}
+	if (ShipTV) { ShipTV->SetWorldLocation(ShipTV->GetComponentLocation() + Move); ShipTV->SetVisibility(true, true); }
+	bFlying = false;
+	bLaunching = false;
+	bAutopilot = false;
+	bLanding = false;
+	ShipVel = FVector::ZeroVector;
+	ShipOffset = FVector::ZeroVector;
+	AEyeSurvivor* R = Rider.Get();
+	if (R && bSeated)
+	{
+		FVector Cab;
+		FRotator Look;
+		GetShipCabin(Cab, Look);
+		bSeated = false;
+		R->SetRiding(false);
+		R->Teleport(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f));
+	}
+	bSeated = false;
+	if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); }
+	const FVector At = ShipLocal(FVector(ShipLen * 0.5f, ShipW * 0.5f, 0.f));
+	AEyeSurvivor::Shake(this, At, 0.6f, 6000.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 14, 120.f, FLinearColor(0.32f, 0.29f, 0.26f), 3.f, 400.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); }
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Posati. Casa nuova, stessa casa.")); }
+}
+
+void AEyeTerraBase::SitDown(AEyeSurvivor* By)
+{
+	FVector Cab;
+	FRotator Look;
+	if (!By || !GetShipCabin(Cab, Look)) { return; }
+	bSeated = true;
+	By->SetRiding(true);
+	By->Teleport(Cab + ShipOffset);
+	By->SetView(Look.Yaw, Look.Pitch);
+}
+
+void AEyeTerraBase::StandUp(AEyeSurvivor* By)
+{
+	FVector Cab;
+	FRotator Look;
+	if (!By || !GetShipCabin(Cab, Look)) { return; }
+	bSeated = false;
+	By->SetRiding(false);
+	// un passo indietro dalla consolle, verso poppa
+	By->Teleport(Cab + ShipOffset + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f));
+	By->ShowMessage(bAutopilot ? TEXT("L'AUTOPILOTA TIENE LA ROTTA. GIRA PER CASA") : TEXT("SEI IN PIEDI: LA NAVE SI FERMA IN ARIA"), 3.f);
+}
+
+void AEyeTerraBase::UpdateLaunch(float Dt)
+{
+	UpdateFlight(Dt);
+}
+
+void AEyeTerraBase::UpdateFlight(float Dt)
+{
+	if (!bFlying || !ShipMesh)
+	{
+		return;
+	}
+	LaunchTime += Dt;
+	AEyeSurvivor* R = Rider.Get();
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!R && PC) { R = Cast<AEyeSurvivor>(PC->GetPawn()); Rider = R; }
+	auto Down = [PC](const FKey& K) { return PC && PC->IsInputKeyDown(K); };
+	auto Hit = [PC](const FKey& K) { return PC && PC->WasInputKeyJustPressed(K); };
+
+	// sedersi / alzarsi alla plancia (F), autopilota (P)
+	FVector Cab;
+	FRotator Look;
+	GetShipCabin(Cab, Look);
+	if (R && LaunchTime > 4.f && !R->IsInMenu())
+	{
+		if (bSeated && Hit(EKeys::F)) { StandUp(R); }
+		else if (!bSeated && Hit(EKeys::F) && FVector::Dist(R->GetActorLocation(), Cab + ShipOffset) < 260.f) { SitDown(R); }
+		if (bSeated && Hit(EKeys::L))
+		{
+			bLanding = !bLanding;
+			bAutopilot = false;
+			R->ShowMessage(bLanding ? TEXT("ATTERRAGGIO: LA CASA SCENDE DRITTA E SI POSA") : TEXT("ATTERRAGGIO ANNULLATO"), 2.5f, true);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.6f, bLanding ? 0.7f : 1.1f); }
+		}
+		if (Hit(EKeys::P))
+		{
+			bLanding = false;
+			bAutopilot = !bAutopilot;
+			AutoDir = R->GetView().Vector().GetSafeNormal2D();
+			if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+			{
+				FVector Wp;
+				FString Lb;
+				if (Bot->GetWaypoint(Wp, Lb)) { AutoDir = (Wp - (LaunchStart + ShipOffset)).GetSafeNormal2D(); }
+			}
+			R->ShowMessage(bAutopilot ? TEXT("AUTOPILOTA INSERITO") : TEXT("AUTOPILOTA SPENTO: GUIDI TU"), 2.5f, true);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.6f, bAutopilot ? 1.3f : 0.8f); }
+		}
+	}
+
+	// la spinta che vuoi
+	FVector Want = FVector::ZeroVector;
+	float MaxSpeed = 2800.f;
+	const float Alt = GetShipAltitude();
+	if (LaunchTime < 4.f)
+	{
+		Want = FVector(0, 0, 350.f * FMath::Min(1.f, LaunchTime / 2.f));   // si stacca dal cantiere
+	}
+	else if (bLanding)
+	{
+		// scende dritta, piano piano negli ultimi metri
+		Want = FVector(0.f, 0.f, Alt > 2500.f ? -900.f : -260.f);
+	}
+	else if (bAutopilot)
+	{
+		Want = AutoDir * 3200.f;
+		Want.Z = Alt < 4500.f ? 600.f : (Alt > 7000.f ? -300.f : 0.f);   // tiene la quota (45-70 m dal suolo)
+		MaxSpeed = 3400.f;
+	}
+	else if (bSeated && R && !R->IsInMenu())
+	{
+		const FRotator V(0.f, R->GetView().Yaw, 0.f);
+		const FVector F = V.Vector(), Rt = FRotationMatrix(V).GetUnitAxis(EAxis::Y);
+		const bool bBoost = Down(EKeys::LeftShift);
+		MaxSpeed = bBoost ? 9000.f : 2800.f;
+		if (Down(EKeys::W)) { Want += F; }
+		if (Down(EKeys::S)) { Want -= F; }
+		if (Down(EKeys::D)) { Want += Rt; }
+		if (Down(EKeys::A)) { Want -= Rt; }
+		Want = Want.GetSafeNormal() * MaxSpeed;
+		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 3000.f : 1200.f; }
+		if (Down(EKeys::LeftControl) || Down(EKeys::C)) { Want.Z -= 1200.f; }
+	}
+	// accelera con peso: la casa e' pesante
+	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, 0.9f);
+	// non entra nel terreno: sotto i 12 m dal suolo spinge in su
+	if (Alt < 1200.f && LaunchTime > 4.f && !bLanding) { ShipVel.Z = FMath::Max(ShipVel.Z, (1200.f - Alt) * 2.f); }
+	// senza il nucleo celeste non si esce dal cielo
+	if (ShipStage < ShipStages && LaunchStart.Z + ShipOffset.Z > 60000.f)
+	{
+		ShipVel.Z = FMath::Min(ShipVel.Z, -200.f);
+		if (!bCeilingSaid && R)
+		{
+			bCeilingSaid = true;
+			R->ShowMessage(TEXT("PIU' SU NON SALE: SERVE IL NUCLEO CELESTE (AL TERMINALE DEL CANTIERE)"), 4.f, true);
+		}
+	}
+	ShipOffset += ShipVel * Dt;
+	// si posa: appena un blocco della pancia tocca qualcosa, la nave torna blocchi nel mondo
+	if (bLanding && ShipVel.Z < 0.f)
+	{
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		const FVector P = LaunchStart + ShipOffset;
+		if (W && W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height <= WaterLevel + 1)
+		{
+			bLanding = false;
+			if (R) { R->ShowMessage(TEXT("NON SUL MARE: CERCA TERRA"), 2.5f, true); }
+		}
+		else
+		{
+			const FIntVector Off(FMath::RoundToInt(ShipOffset.X / VoxelSize), FMath::RoundToInt(ShipOffset.Y / VoxelSize), FMath::FloorToInt(ShipOffset.Z / VoxelSize));
+			if (TouchesGround(Off))
+			{
+				Land(Off);
+				return;
+			}
+		}
+	}
+	const float Speed = ShipVel.Size();
+	// rolla e beccheggia un poco, come una barca nell'aria (solo la mesh: chi e' dentro non scivola)
+	const FVector Shake = LaunchTime < 3.5f ? FMath::VRand() * 6.f * LaunchTime : FVector(0, 0, FMath::Sin(Time * 0.9f) * 6.f);
+	const FVector Pos = LaunchStart + ShipOffset + Shake;
+	ShipMesh->SetWorldLocationAndRotation(Pos, FRotator::ZeroRotator);
+	if (EngineLight) { EngineLight->SetIntensity((0.35f + FMath::Min(1.f, Speed / 3000.f)) * 40000.f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FVector Exhaust = Pos + (ShipLocal(FVector(-4.f, FMath::RandBool() ? 5.5f : 14.5f, 6.f)) - LaunchStart);
+		if (FMath::FRand() < 0.25f + Speed / 6000.f) { FX->Smoke(Exhaust - FVector(0, 0, 60), 1, 70.f + Speed * 0.02f, FLinearColor(0.3f, 0.28f, 0.26f), 3.f, 60.f); }
+		if (FMath::FRand() < Speed / 9000.f) { FX->Fireball(Exhaust, 60.f + Speed * 0.01f); }
+	}
+	if (LaunchTime < 4.f) { AEyeSurvivor::Shake(this, Pos, Dt * 3.f, 6000.f); }
+	if (R && bSeated)
+	{
+		R->Teleport(Cab + ShipOffset);
+	}
+	// abbastanza in alto: lo spazio
+	const float AbsZ = LaunchStart.Z + ShipOffset.Z;
+	if (AbsZ > 160000.f)
+	{
+		SpaceTimer += Dt;
+		if (SpaceTimer > 1.5f)
+		{
+			bFlying = false;
+			bLaunching = false;
+			if (R) { R->SetRiding(false); }
+			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Maps/Universe")));
+		}
+	}
+	else
+	{
+		SpaceTimer = 0.f;
+	}
+}
+
+void AEyeTerraBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
+	for (FEyeBaseObject& O : Objects)
+	{
+		// la gravita': senza nulla sotto, l'oggetto cade fino al primo appoggio (il cantiere e i blocchi
+		// costruiti sono voxel: quelli crollano col mondo)
+		if (GW && O.Root && O.Type != B_Shipyard && O.Type != B_ConcreteBlock && O.Type != B_SteelPlate && !(bFlying || bLaunching))
+		{
+			O.FallCheck -= Dt;
+			if (O.FallVel > 0.f || O.FallCheck <= 0.f)
+			{
+				O.FallCheck = 0.3f;
+				const FVector Below = O.Pos - FVector(0, 0, 8.f);
+				bool bSupported = false;
+				for (const FVector& Off : { FVector::ZeroVector, FVector(20, 0, 0), FVector(-20, 0, 0), FVector(0, 20, 0), FVector(0, -20, 0) })
+				{
+					bSupported |= GW->IsSolid(AEyeVoxelWorld::ToVoxel(Below + Off));
+				}
+				if (!bSupported && GW->IsGeneratedAt(O.Pos))
+				{
+					O.FallVel = FMath::Min(O.FallVel + 1500.f * Dt, 3000.f);
+					FVector NewPos = O.Pos - FVector(0, 0, O.FallVel * Dt);
+					// si ferma sul primo blocco
+					const FIntVector V = AEyeVoxelWorld::ToVoxel(NewPos - FVector(0, 0, 1.f));
+					if (GW->IsSolid(V))
+					{
+						NewPos.Z = (V.Z + 1) * VoxelSize;
+						if (O.FallVel > 600.f)
+						{
+							if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), NewPos, FMath::Min(1.f, O.FallVel / 2000.f), 0.7f, 3000.f); }
+							if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(NewPos + FVector(0, 0, 20), 3, 40.f, FLinearColor(0.3f, 0.28f, 0.25f), 1.5f, 40.f); }
+						}
+						O.FallVel = 0.f;
+					}
+					O.Root->SetWorldLocation(O.Root->GetComponentLocation() + (NewPos - O.Pos));
+					O.Pos = NewPos;
+				}
+				else
+				{
+					O.FallVel = 0.f;
+				}
+			}
+		}
+		switch (O.Type)
+		{
+		case B_Campfire:
+			if (O.Light) { O.Light->SetIntensity(45000.f + FMath::PerlinNoise1D(Time * 6.f + O.Pos.X) * 25000.f); }
+			for (int32 i = 0; i < O.Flames.Num(); ++i)
+			{
+				const float F = 0.7f + 0.4f * FMath::Abs(FMath::Sin(Time * (5.f + i) + i * 1.7f));
+				O.Flames[i]->SetRelativeScale3D(FVector(0.2f * F, 0.2f * F, 0.45f * F + 0.1f));
+				O.Flames[i]->SetRelativeRotation(FRotator(0.f, Time * 90.f * (i % 2 ? 1.f : -1.f) + i * 45.f, 0.f));
+			}
+			O.Timer -= Dt;
+			if (O.Timer <= 0.f)
+			{
+				O.Timer = 0.5f;
+				// un filo di fumo fine, ma solo all'aperto (sotto un tetto, nel bunker, passerebbe attraverso il soffitto)
+				AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+				const bool bOpenSky = VW && VW->LineOfSight(O.Pos + FVector(0, 0, 90), O.Pos + FVector(0, 0, 900));
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && bOpenSky) { FX->Smoke(O.Pos + FVector(0, 0, 70), 2, 4.f, FLinearColor(0.16f, 0.15f, 0.14f), 1.8f, 130.f); }
+			}
+			break;
+		case B_Turret:
+		case B_HeavyTurret:
+			UpdateTurret(O, Dt);
+			break;
+		case B_Wire:
+			UpdateWire(O, Dt);
+			break;
+		case B_Searchlight:
+			UpdateSearchlight(O, Dt);
+			break;
+		case B_Shipyard:
+			if (O.Light) { O.Light->SetIntensity(60000.f + (ShipStage >= ShipStages ? FMath::Sin(Time * 3.f) * 40000.f : 0.f)); }
+			break;
+		default:
+			break;
+		}
+	}
+	UpdateShipWork(Dt);
+	// i danni alla nave (esplosioni, picconate): li conta ogni tanto, se sei vicino
+	DamageTimer -= Dt;
+	if (DamageTimer <= 0.f && Shipyard != INDEX_NONE && ShipStage > 0 && !bShipWork && !bLaunching)
+	{
+		DamageTimer = 2.f;
+		const APawn* P = UGameplayStatics::GetPlayerPawn(this, 0);
+		if (P && FVector::Dist(P->GetActorLocation(), Objects[Shipyard].Pos) < 9000.f)
+		{
+			const int32 Was = ShipDamage;
+			ShipDamage = FindShipDamage(nullptr);
+			if (ShipDamage > 20 && Was == 0)
+			{
+				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Hanno colpito la nave. Al terminale, F: la riparo io.")); }
+			}
+		}
+	}
+	UpdateLaunch(Dt);
+}

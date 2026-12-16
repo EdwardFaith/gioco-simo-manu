@@ -1,0 +1,1836 @@
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeVehicle.h"
+#include "Core/EyeAssets.h"
+#include "EyeInTheSky.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	const FLinearColor GunMetal(0.025f, 0.025f, 0.03f);
+	const FLinearColor Wood(0.1f, 0.04f, 0.015f);
+	const FLinearColor Glove(0.02f, 0.017f, 0.015f);
+	const FLinearColor Sleeve(0.045f, 0.05f, 0.026f);
+	const FLinearColor Bandage(0.36f, 0.32f, 0.26f);
+	const FLinearColor DryBlood(0.09f, 0.005f, 0.004f);
+
+	constexpr float Gravity = 1500.f;
+	constexpr float StandHeight = 176.f;
+	constexpr float CrouchHeight = 116.f;
+	constexpr float Radius = 28.f;
+
+	float Approach(float From, float To, float Rate) { return From < To ? FMath::Min(From + Rate, To) : FMath::Max(From - Rate, To); }
+}
+
+AEyeSurvivor::AEyeSurvivor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Feet"));
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(RootComponent);
+	Camera->SetRelativeLocation(FVector(0, 0, 160));
+	Camera->SetFieldOfView(95.f);
+	Camera->bUsePawnControlRotation = false;
+	ViewRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ViewModel"));
+	ViewRoot->SetupAttachment(Camera);
+	MuzzleLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleLight"));
+	MuzzleLight->SetupAttachment(ViewRoot);
+	MuzzleLight->SetIntensity(0.f);
+	MuzzleLight->SetAttenuationRadius(1400.f);
+	MuzzleLight->SetLightColor(FLinearColor(1.f, 0.62f, 0.25f));
+	MuzzleLight->SetCastShadows(false);
+	AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	bUseControllerRotationYaw = false;
+	SetCanBeDamaged(true);
+}
+
+// ----------------------------------------------------------------------
+// Il modello in prima persona: blocchi, nessun modello importato
+// ----------------------------------------------------------------------
+USceneComponent* AEyeSurvivor::Part(USceneComponent* Parent, const FVector& Loc, const FRotator& Rot)
+{
+	USceneComponent* S = NewObject<USceneComponent>(this);
+	S->SetupAttachment(Parent);
+	S->SetRelativeLocationAndRotation(Loc, Rot);
+	S->RegisterComponent();
+	return S;
+}
+
+UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Rough, float Metal, float Emissive, const FRotator& Rot, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetRelativeLocationAndRotation(Loc, Rot);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetCastShadow(false);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
+	M->SetCustomPrimitiveDataFloat(4, Rough);
+	M->SetCustomPrimitiveDataFloat(5, Metal);
+	M->RegisterComponent();
+	// i pezzi del vestito: l'armadio del ragno li ricolora
+	if (Color == Glove) { GloveParts.Add(M); }
+	else if (Color == Sleeve || Color == Sleeve * 0.8f) { SleeveParts.Add(M); }
+	return M;
+}
+
+UStaticMeshComponent* AEyeSurvivor::Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Rough, float Metal, float Emissive, const FRotator& Rot)
+{
+	// un cilindro steso lungo X del pezzo (Rot gira l'asse)
+	const FRotator R = (Rot.Quaternion() * FRotator(90.f, 0.f, 0.f).Quaternion()).Rotator();
+	return Box(Parent, Loc, FVector(Dia, Dia, Len), Color, Rough, Metal, Emissive, R, TEXT("Cylinder"));
+}
+
+FVector AEyeSurvivor::GunToView(const FVector& WorldPos) const
+{
+	// le armi si disegnano con un campo visivo loro (GunFov): un punto dell'arma (la bocca) appare sullo
+	// schermo dove, col campo visivo della camera, starebbe questo punto (stessa profondita')
+	if (!Camera) { return WorldPos; }
+	const FTransform CT = Camera->GetComponentTransform();
+	FVector L = CT.InverseTransformPosition(WorldPos);
+	const float K = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
+	L.Y *= K;
+	L.Z *= K;
+	return CT.TransformPosition(L);
+}
+
+void AEyeSurvivor::BuildHands(USceneComponent* Gun, const FVector& Grip, const FVector& Fore, float ForeR)
+{
+	const FLinearColor Knuckle = Glove * 1.6f;
+	// --- Mano destra: stretta sull'impugnatura, indice sul grilletto, pollice sopra ---
+	USceneComponent* R = Part(Gun, Grip, FRotator(-15, 0, 0));
+	Box(R, FVector(-0.6f, 2.4f, 0.4f), FVector(5.6f, 1.8f, 7.2f), Glove, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // il dorso
+	Box(R, FVector(-1.6f, 0.f, 0.6f), FVector(3.f, 4.6f, 7.f), Glove, 0.85f);                                                          // il palmo dietro
+	for (int32 f = 0; f < 3; ++f)
+	{
+		// medio, anulare, mignolo: avvolgono il davanti dell'impugnatura
+		const float Z = -0.8f - f * 2.05f;
+		Cyl(R, FVector(2.3f, 0.6f, Z), 4.4f, 1.85f, Glove, 0.85f, 0.f, 0.f, FRotator(0, 90, 0));
+		Box(R, FVector(2.6f, -1.5f, Z), FVector(1.9f, 1.4f, 1.8f), Knuckle, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
+	Cyl(R, FVector(3.4f, -0.2f, 2.3f), 4.2f, 1.6f, Glove, 0.85f, 0.f, 0.f, FRotator(-10, 0, 0));   // l'indice sul grilletto
+	Cyl(R, FVector(1.2f, -2.1f, 3.0f), 4.6f, 1.75f, Glove, 0.85f, 0.f, 0.f, FRotator(0, -8, 0));   // il pollice
+	// il polso e l'avambraccio, verso il basso a destra
+	USceneComponent* RA = Part(R, FVector(-2.5f, 3.f, -1.5f), FRotator(12, -16, 0));
+	Cyl(RA, FVector(-1.5f, 0.f, 0.f), 4.f, 6.2f, Bandage, 0.95f);
+	Box(RA, FVector(-1.f, 3.f, 0.8f), FVector(2.4f, 0.8f, 2.6f), DryBlood, 0.9f);
+	Cyl(RA, FVector(-13.f, 0.f, 0.f), 20.f, 7.6f, Sleeve, 0.95f);
+	Cyl(RA, FVector(-3.6f, 0.f, 0.f), 1.6f, 8.2f, Sleeve * 0.8f, 0.95f);   // il polsino arrotolato
+	// --- Mano sinistra: regge la canna da sotto, dita sul fianco destro, pollice a sinistra ---
+	USceneComponent* L = Part(Gun, Fore);
+	Box(L, FVector(0.f, 0.f, -ForeR - 1.1f), FVector(7.4f, 5.2f, 2.6f), Glove, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	for (int32 f = 0; f < 4; ++f)
+	{
+		const float X = 2.6f - f * 1.75f;
+		Cyl(L, FVector(X, ForeR + 0.7f, -ForeR * 0.2f), 4.2f, 1.6f, Glove, 0.85f, 0.f, 0.f, FRotator(80, 0, 0));
+		Box(L, FVector(X, ForeR + 0.4f, ForeR * 0.6f), FVector(1.6f, 1.5f, 1.6f), Knuckle, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
+	Cyl(L, FVector(1.f, -ForeR - 0.8f, 0.2f), 5.4f, 1.7f, Glove, 0.85f, 0.f, 0.f, FRotator(8, 6, 0));   // il pollice
+	USceneComponent* LA = Part(L, FVector(-2.f, -2.f, -ForeR - 2.f), FRotator(24, 30, 0));
+	Cyl(LA, FVector(-1.5f, 0.f, 0.f), 3.6f, 5.8f, Glove, 0.85f);
+	Cyl(LA, FVector(-13.f, 0.f, 0.f), 22.f, 7.2f, Sleeve, 0.95f);
+	Cyl(LA, FVector(-3.4f, 0.f, 0.f), 1.6f, 7.8f, Sleeve * 0.8f, 0.95f);
+}
+
+void AEyeSurvivor::BuildViewModel()
+{
+	// colori: acciaio brunito, acciaio fosfatato, legno, polimero, ottone, il buio della canna
+	const FLinearColor Blued(0.055f, 0.058f, 0.066f);
+	const FLinearColor Park(0.075f, 0.072f, 0.066f);
+	const FLinearColor Poly(0.028f, 0.03f, 0.028f);
+	const FLinearColor WoodL(0.2f, 0.085f, 0.035f);
+	const FLinearColor WoodD(0.11f, 0.045f, 0.018f);
+	const FLinearColor Brass(0.62f, 0.42f, 0.16f);
+	const FLinearColor Bore(0.004f, 0.004f, 0.004f);
+	const FLinearColor Worn(0.16f, 0.16f, 0.17f);   // l'acciaio consumato sugli spigoli
+	// dove sta l'arma a riposo: un punto dello schermo (x, y in -1..1) a una certa distanza
+	const float TanH = FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
+	auto HipAt = [TanH](float Sx, float Sy, float Dist) { return FVector(Dist, Sx * Dist * TanH, Sy * Dist * TanH / 1.7778f); };
+
+	// --- Rivoltella: tamburo a sei colpi, canna con la bindella, calcio di noce ---
+	{
+		FEyeGun& G = Guns[0];
+		G.Name = TEXT("RIVOLTELLA");
+		G.Mag = G.Ammo = 6; G.Reserve = 30; G.MaxReserve = 48;
+		G.Rate = 3.2f; G.Damage = 110.f; G.Spread = 0.5f; G.BlockDamage = 3; G.Recoil = 6.5f;
+		G.ReloadTime = 0.38f; G.bShellByShell = true; G.Sound = TEXT("shot_pistol");
+		G.Hip = HipAt(0.34f, -0.62f, 34.f); G.Ads = FVector(25.f, 0.f, -4.6f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Box(M, FVector(0.5f, 0, 0), FVector(11.f, 2.9f, 6.f), Blued, 0.28f, 1.f);                    // il castello
+		Box(M, FVector(1.5f, 0, 3.4f), FVector(10.f, 2.4f, 1.4f), Blued, 0.28f, 1.f);                // il ponte
+		Box(M, FVector(1.5f, 0, 4.0f), FVector(10.f, 1.2f, 0.3f), Worn, 0.3f, 1.f);
+		Cyl(M, FVector(14.f, 0, 1.6f), 16.f, 2.3f, Blued, 0.25f, 1.f);                             // la canna
+		Box(M, FVector(14.f, 0, 2.9f), FVector(16.f, 1.0f, 0.8f), Blued, 0.25f, 1.f);              // la bindella
+		Cyl(M, FVector(12.5f, 0, -0.3f), 13.f, 1.7f, Blued, 0.3f, 1.f);                            // la guaina dell'estrattore
+		Cyl(M, FVector(22.05f, 0, 1.6f), 0.3f, 1.3f, Bore, 1.f);                                   // la bocca, buia
+		Cyl(M, FVector(22.f, 0, 1.6f), 0.4f, 2.35f, Worn, 0.3f, 1.f);
+		Box(M, FVector(21.f, 0, 3.9f), FVector(1.4f, 0.5f, 1.4f), Blued, 0.3f, 1.f);              // mirino
+		Box(M, FVector(21.5f, 0, 4.4f), FVector(0.3f, 0.52f, 0.3f), FLinearColor(0.9f, 0.4f, 0.05f), 0.4f, 0.f, 2.f);
+		for (int32 s : { -1, 1 }) { Box(M, FVector(-3.f, s * 0.75f, 4.15f), FVector(1.2f, 0.5f, 0.9f), Blued, 0.3f, 1.f); } // la tacca
+		G.Moving = Part(M, FVector(3.4f, 0, 0.9f));
+		Cyl(G.Moving, FVector::ZeroVector, 6.4f, 6.f, Blued * 1.3f, 0.22f, 1.f);
+		for (int32 i = 0; i < 6; ++i)
+		{
+			USceneComponent* Fl = Part(G.Moving, FVector::ZeroVector, FRotator(0, 0, i * 60.f + 30.f));
+			Cyl(Fl, FVector(0, 0, 2.75f), 5.2f, 1.1f, Blued * 0.5f, 0.3f, 1.f);                     // le scanalature
+			USceneComponent* Ch = Part(G.Moving, FVector::ZeroVector, FRotator(0, 0, i * 60.f));
+			Cyl(Ch, FVector(3.22f, 0, 1.75f), 0.1f, 1.2f, Bore, 1.f);                              // le camere
+			Cyl(Ch, FVector(-3.22f, 0, 1.75f), 0.1f, 1.25f, Brass, 0.35f, 1.f);                    // i fondelli
+		}
+		Box(M, FVector(-4.8f, 0, 3.3f), FVector(2.2f, 1.2f, 2.8f), Blued, 0.3f, 1.f, 0.f, FRotator(-25, 0, 0));   // il cane
+		Box(M, FVector(-6.1f, 0, 4.4f), FVector(1.8f, 1.4f, 0.8f), Worn, 0.5f, 1.f, 0.f, FRotator(-10, 0, 0));
+		Box(M, FVector(2.6f, 0, -5.4f), FVector(6.2f, 0.9f, 0.7f), Blued, 0.3f, 1.f);              // il ponticello
+		Box(M, FVector(5.5f, 0, -4.3f), FVector(0.7f, 0.9f, 2.6f), Blued, 0.3f, 1.f, 0.f, FRotator(15, 0, 0));
+		Box(M, FVector(1.8f, 0, -3.8f), FVector(0.8f, 0.7f, 2.8f), Worn, 0.3f, 1.f, 0.f, FRotator(18, 0, 0));    // il grilletto
+		Box(M, FVector(-3.8f, 0, -6.6f), FVector(4.6f, 3.3f, 9.4f), WoodL, 0.45f, 0.f, 0.f, FRotator(-18, 0, 0)); // il calcio
+		Box(M, FVector(-5.5f, 0, -11.f), FVector(4.9f, 3.3f, 2.6f), WoodL, 0.45f, 0.f, 0.f, FRotator(-18, 0, 0), TEXT("Sphere"));
+		Box(M, FVector(-1.6f, 0, -6.4f), FVector(1.0f, 3.5f, 8.6f), Blued, 0.3f, 1.f, 0.f, FRotator(-18, 0, 0));  // la cinghia d'acciaio
+		for (int32 s : { -1, 1 })
+		{
+			Cyl(M, FVector(-3.6f, s * 1.68f, -6.4f), 0.1f, 2.2f, WoodD, 0.5f, 0.f, 0.f, FRotator(0, 90, 0));    // il medaglione
+			Box(M, FVector(-0.5f, s * 1.5f, 1.2f), FVector(0.6f, 0.2f, 0.6f), Worn, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // le viti
+		}
+		G.Muzzle = Part(M, FVector(22.4f, 0, 1.6f));
+		BuildHands(M, FVector(-3.8f, 0, -6.6f), FVector(4.f, 0, -6.6f), 2.f);
+	}
+	// --- Fucile a pompa: canna lunga con bindella, serbatoio tubolare, pompa di legno, cartucce sul fianco ---
+	{
+		FEyeGun& G = Guns[1];
+		G.Name = TEXT("FUCILE A POMPA");
+		G.Mag = G.Ammo = 6; G.Reserve = 24; G.MaxReserve = 40;
+		G.Rate = 1.6f; G.Pellets = 9; G.Damage = 36.f; G.Spread = 4.5f; G.BlockDamage = 1; G.Recoil = 8.f;
+		G.ReloadTime = 0.42f; G.bPump = true; G.bShellByShell = true; G.Sound = TEXT("shot_shotgun");
+		G.Hip = HipAt(0.3f, -0.58f, 36.f); G.Ads = FVector(26.f, 0.f, -4.2f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Box(M, FVector(0, 0, 0.2f), FVector(20.f, 4.f, 6.6f), Blued, 0.3f, 1.f);                      // il castello
+		Box(M, FVector(0, 0, 3.6f), FVector(20.f, 3.4f, 0.6f), Blued * 1.2f, 0.3f, 1.f);
+		Box(M, FVector(3.f, 2.02f, 1.f), FVector(7.f, 0.1f, 2.6f), Bore, 1.f);                         // la finestra
+		Box(M, FVector(3.f, 2.06f, 1.f), FVector(6.f, 0.1f, 0.4f), Worn, 0.4f, 1.f);
+		Box(M, FVector(-6.f, 0, 3.95f), FVector(5.f, 1.6f, 0.4f), Bore, 1.f);                          // la scanalatura di mira
+		Cyl(M, FVector(34.f, 0, 1.9f), 48.f, 2.7f, Blued, 0.25f, 1.f);                                // la canna
+		Box(M, FVector(34.f, 0, 3.4f), FVector(48.f, 0.9f, 0.4f), Blued, 0.3f, 1.f);                  // la bindella
+		for (int32 i = 0; i < 9; ++i) { Box(M, FVector(13.f + i * 5.2f, 0, 3.2f), FVector(0.6f, 0.9f, 0.6f), Blued * 0.6f, 0.4f, 1.f); }
+		Cyl(M, FVector(58.05f, 0, 1.9f), 0.3f, 1.9f, Bore, 1.f);
+		Box(M, FVector(57.4f, 0, 3.9f), FVector(0.8f, 0.8f, 0.8f), Brass, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); // la perlina
+		Cyl(M, FVector(27.f, 0, -1.75f), 34.f, 2.5f, Blued, 0.3f, 1.f);                               // il serbatoio
+		Cyl(M, FVector(44.4f, 0, -1.75f), 1.0f, 2.7f, Worn, 0.35f, 1.f);
+		Box(M, FVector(42.f, 0, 0.1f), FVector(1.4f, 3.0f, 5.6f), Blued, 0.3f, 1.f);                  // la fascetta
+		G.Moving = Part(M, FVector(22.f, 0, -1.9f));
+		Cyl(G.Moving, FVector::ZeroVector, 16.f, 4.8f, WoodL, 0.45f);                                 // la pompa
+		for (int32 i = 0; i < 6; ++i) { Cyl(G.Moving, FVector(-5.5f + i * 2.2f, 0, 0), 0.7f, 4.95f, WoodD, 0.6f); }
+		for (int32 s : { -1, 1 }) { Box(G.Moving, FVector(-10.f, s * 2.1f, 0.8f), FVector(9.f, 0.3f, 0.8f), Blued, 0.3f, 1.f); }   // le aste
+		Box(M, FVector(-21.f, 0, -3.f), FVector(24.f, 3.8f, 6.2f), WoodL, 0.45f, 0.f, 0.f, FRotator(8, 0, 0));        // il calcio
+		Box(M, FVector(-21.f, 0, -0.4f), FVector(22.f, 3.0f, 2.f), WoodL * 1.1f, 0.45f, 0.f, 0.f, FRotator(8, 0, 0), TEXT("Sphere"));
+		Box(M, FVector(-33.2f, 0, -4.6f), FVector(1.8f, 4.1f, 8.f), Poly, 0.9f, 0.f, 0.f, FRotator(8, 0, 0));         // il calciolo di gomma
+		Box(M, FVector(-8.5f, 0, -5.2f), FVector(5.f, 3.4f, 8.f), WoodL, 0.45f, 0.f, 0.f, FRotator(-25, 0, 0));       // l'impugnatura
+		Box(M, FVector(-1.5f, 0, -4.5f), FVector(7.f, 1.f, 0.8f), Blued, 0.3f, 1.f);                                 // il ponticello
+		Box(M, FVector(-1.f, 0, -3.6f), FVector(0.8f, 0.7f, 2.4f), Worn, 0.3f, 1.f, 0.f, FRotator(15, 0, 0));
+		for (int32 i = 0; i < 4; ++i)
+		{
+			// le cartucce di scorta sul fianco sinistro: rosse col fondello d'ottone
+			Cyl(M, FVector(-5.f + i * 2.6f, -2.5f, 0.6f), 4.6f, 2.f, FLinearColor(0.32f, 0.025f, 0.02f), 0.6f, 0.f, 0.f, FRotator(-90, 0, 0));
+			Cyl(M, FVector(-5.f + i * 2.6f, -2.5f, -2.2f), 1.2f, 2.1f, Brass, 0.3f, 1.f, 0.f, FRotator(-90, 0, 0));
+		}
+		Box(M, FVector(-5.f + 1.5f * 2.6f, -1.85f, 0.f), FVector(11.f, 0.6f, 4.f), Poly, 0.8f);
+		G.Muzzle = Part(M, FVector(58.5f, 0, 1.9f));
+		BuildHands(M, FVector(-8.5f, 0, -5.2f), FVector(22.f, 0, -1.9f), 2.4f);
+	}
+	// --- Mitra: castello fosfatato, slitta, paramano forato, caricatore curvo, calcio a stampella ---
+	{
+		FEyeGun& G = Guns[2];
+		G.Name = TEXT("MITRA");
+		G.Mag = G.Ammo = 30; G.Reserve = 90; G.MaxReserve = 210;
+		G.Rate = 10.f; G.Damage = 34.f; G.Spread = 1.4f; G.BlockDamage = 1; G.Recoil = 1.7f;
+		G.ReloadTime = 2.1f; G.bAuto = true; G.Sound = TEXT("shot_rifle");
+		G.Hip = HipAt(0.3f, -0.6f, 35.f); G.Ads = FVector(22.f, 0.f, -5.1f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Box(M, FVector(0, 0, 1.f), FVector(24.f, 3.4f, 3.6f), Park, 0.55f, 0.7f);                     // il castello alto
+		Box(M, FVector(-1.f, 0, -2.2f), FVector(16.f, 3.f, 3.f), Park * 0.9f, 0.55f, 0.7f);           // il castello basso
+		Box(M, FVector(3.f, 1.72f, 1.2f), FVector(6.f, 0.1f, 1.8f), Bore, 1.f);                       // la finestra
+		Box(M, FVector(4.f, 0, 3.3f), FVector(26.f, 2.f, 1.f), Park * 0.8f, 0.6f, 0.7f);              // la slitta
+		for (int32 i = 0; i < 10; ++i) { Box(M, FVector(-8.f + i * 2.6f, 0, 3.95f), FVector(1.2f, 2.1f, 0.5f), Park * 0.8f, 0.6f, 0.7f); }
+		Cyl(M, FVector(21.f, 0, 0.7f), 16.f, 4.5f, Poly, 0.85f);                                      // il paramano
+		for (int32 i = 0; i < 5; ++i)
+		{
+			for (int32 s : { -1, 1 }) { Box(M, FVector(15.f + i * 3.f, s * 2.15f, 0.7f), FVector(1.6f, 0.3f, 0.9f), Bore, 1.f); }
+		}
+		Cyl(M, FVector(34.f, 0, 0.8f), 14.f, 1.6f, Park, 0.4f, 0.9f);                                // la canna
+		Cyl(M, FVector(42.f, 0, 0.8f), 4.f, 2.3f, Park * 0.7f, 0.5f, 0.9f);                          // lo spegnifiamma
+		for (int32 i = 0; i < 4; ++i)
+		{
+			USceneComponent* Sl = Part(M, FVector(42.4f, 0, 0.8f), FRotator(0, 0, i * 90.f));
+			Box(Sl, FVector(0, 0, 1.12f), FVector(2.6f, 0.5f, 0.1f), Bore, 1.f);
+		}
+		Cyl(M, FVector(44.05f, 0, 0.8f), 0.2f, 1.f, Bore, 1.f);
+		Box(M, FVector(27.f, 0, 3.4f), FVector(1.6f, 1.8f, 1.8f), Park, 0.55f, 0.7f);                 // la base del mirino
+		Box(M, FVector(27.f, 0, 4.5f), FVector(0.6f, 0.5f, 1.2f), Park, 0.55f, 0.7f);                 // il mirino
+		Box(M, FVector(-6.f, 0, 4.9f), FVector(1.4f, 2.6f, 1.8f), Park, 0.55f, 0.7f);                 // la diottra
+		Box(M, FVector(-6.f, 0, 5.05f), FVector(1.5f, 0.8f, 0.8f), Bore, 1.f);
+		Box(M, FVector(-8.f, 2.0f, 2.f), FVector(2.f, 1.2f, 1.f), Worn, 0.4f, 1.f);                  // la manetta d'armamento
+		G.Moving = Part(M, FVector(4.f, 0, -3.5f));
+		Box(G.Moving, FVector(0.5f, 0, -4.f), FVector(5.4f, 2.6f, 8.6f), Park * 1.2f, 0.5f, 0.8f, 0.f, FRotator(12, 0, 0));    // il caricatore
+		Box(G.Moving, FVector(2.6f, 0, -11.f), FVector(5.4f, 2.6f, 7.f), Park * 1.2f, 0.5f, 0.8f, 0.f, FRotator(26, 0, 0));
+		Box(G.Moving, FVector(4.4f, 0, -14.6f), FVector(6.f, 3.f, 1.f), Poly, 0.8f, 0.f, 0.f, FRotator(30, 0, 0));
+		for (int32 i = 0; i < 4; ++i) { Box(G.Moving, FVector(0.8f + i * 0.6f, 1.32f, -4.f - i * 2.4f), FVector(3.4f, 0.1f, 0.5f), Park * 0.7f, 0.5f, 0.8f, 0.f, FRotator(18, 0, 0)); }
+		Box(M, FVector(-7.f, 0, -6.f), FVector(4.f, 3.2f, 8.4f), Poly, 0.85f, 0.f, 0.f, FRotator(-20, 0, 0));        // l'impugnatura
+		for (int32 i = 0; i < 3; ++i) { Box(M, FVector(-5.f - i * 0.9f, 0, -4.f - i * 2.4f), FVector(0.8f, 3.3f, 1.2f), Poly * 1.4f, 0.9f, 0.f, 0.f, FRotator(-20, 0, 0), TEXT("Sphere")); }
+		Box(M, FVector(-2.5f, 0, -4.6f), FVector(6.f, 1.f, 0.7f), Park, 0.55f, 0.7f);
+		Box(M, FVector(-2.5f, 0, -3.6f), FVector(0.8f, 0.7f, 2.2f), Worn, 0.4f, 1.f, 0.f, FRotator(15, 0, 0));
+		for (int32 s : { -1, 1 }) { Cyl(M, FVector(-14.f, s * 1.3f, 0.f), 16.f, 0.9f, Park, 0.5f, 0.8f, 0.f, FRotator(-4, 0, 0)); }   // la stampella
+		Box(M, FVector(-22.5f, 0, -1.4f), FVector(1.3f, 3.4f, 8.f), Poly, 0.85f);
+		Box(M, FVector(-17.f, 0, 1.6f), FVector(8.f, 2.6f, 1.6f), Poly, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		G.Muzzle = Part(M, FVector(44.5f, 0, 0.8f));
+		BuildHands(M, FVector(-7.f, 0, -6.f), FVector(21.f, 0, 0.7f), 2.3f);
+	}
+	// --- Piccone: manico tondo di frassino col nastro, testa forgiata a punta e a scalpello ---
+	{
+		FEyeGun& G = Guns[3];
+		G.Name = TEXT("PICCONE");
+		G.Mag = G.Ammo = 0; G.Reserve = 0; G.MaxReserve = 0;
+		G.Rate = 2.4f; G.Damage = 55.f; G.Recoil = 0.f; G.bMelee = true;
+		G.Hip = HipAt(0.36f, -0.7f, 34.f); G.Ads = G.Hip;
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		G.Moving = Part(M, FVector::ZeroVector);
+		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
+		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
+		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f);                                   // l'occhio
+		Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));  // il cuneo
+		Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"));     // la punta
+		Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")); // il filo lucido
+		Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone"));        // lo scalpello
+		Box(G.Moving, FVector(31, 0, 30.6f), FVector(3.f, 2.f, 1.6f), DryBlood, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
+		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
+	}
+	// --- Fucile di precisione: canna pesante, freno di bocca, cannocchiale vero, otturatore a pomello ---
+	{
+		FEyeGun& G = Guns[4];
+		G.Name = TEXT("PRECISIONE");
+		G.Mag = G.Ammo = 5; G.Reserve = 10; G.MaxReserve = 40;
+		G.Rate = 0.9f; G.Damage = 300.f; G.Spread = 0.08f; G.BlockDamage = 4; G.Recoil = 12.f;
+		G.ReloadTime = 2.6f; G.bScope = true; G.bOwned = false; G.Sound = TEXT("shot_rifle");
+		G.Hip = HipAt(0.3f, -0.58f, 38.f); G.Ads = FVector(13.f, 0.f, -6.f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Cyl(M, FVector(0, 0, 0.4f), 26.f, 4.f, Blued, 0.25f, 1.f);                                    // il castello
+		Cyl(M, FVector(30.f, 0, 0.4f), 22.f, 2.7f, Blued, 0.25f, 1.f);                               // la canna, grossa
+		Cyl(M, FVector(53.f, 0, 0.4f), 26.f, 2.1f, Blued, 0.25f, 1.f);
+		Cyl(M, FVector(69.f, 0, 0.4f), 6.f, 3.3f, Blued * 0.8f, 0.35f, 1.f);                         // il freno di bocca
+		for (int32 i = 0; i < 3; ++i) { for (int32 s : { -1, 1 }) { Box(M, FVector(67.5f + i * 1.6f, s * 1.62f, 0.4f), FVector(0.9f, 0.1f, 1.8f), Bore, 1.f); } }
+		Cyl(M, FVector(72.05f, 0, 0.4f), 0.2f, 1.f, Bore, 1.f);
+		Cyl(M, FVector(4.f, 0, 6.f), 22.f, 3.f, Poly, 0.4f, 0.6f);                                   // il cannocchiale
+		Cyl(M, FVector(17.f, 0, 6.f), 4.f, 3.4f, Poly, 0.4f, 0.6f, 0.f, FRotator::ZeroRotator);
+		Cyl(M, FVector(20.f, 0, 6.f), 3.f, 4.8f, Poly, 0.4f, 0.6f);                                  // la campana dell'obiettivo
+		Cyl(M, FVector(21.55f, 0, 6.f), 0.1f, 4.3f, FLinearColor(0.08f, 0.2f, 0.28f), 0.05f, 0.f, 0.6f);   // la lente
+		Cyl(M, FVector(-9.f, 0, 6.f), 5.f, 4.f, Poly, 0.4f, 0.6f);                                   // l'oculare
+		Cyl(M, FVector(-11.55f, 0, 6.f), 0.1f, 3.4f, FLinearColor(0.05f, 0.12f, 0.16f), 0.05f, 0.f, 0.3f);
+		Box(M, FVector(4.f, 0, 8.4f), FVector(2.f, 2.f, 1.8f), Poly, 0.5f, 0.6f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // le torrette
+		Cyl(M, FVector(4.f, 2.4f, 6.f), 1.8f, 2.f, Poly, 0.5f, 0.6f, 0.f, FRotator(0, 90, 0));
+		for (float X : { -3.f, 10.f })
+		{
+			Box(M, FVector(X, 0, 3.4f), FVector(1.6f, 2.2f, 3.2f), Blued, 0.3f, 1.f);                 // gli anelli
+			Cyl(M, FVector(X, 0, 6.f), 1.6f, 3.5f, Blued, 0.3f, 1.f);
+		}
+		Box(M, FVector(18.f, 0, -1.8f), FVector(26.f, 4.4f, 4.6f), WoodL, 0.45f);                    // l'astina
+		Box(M, FVector(18.f, 0, -4.f), FVector(24.f, 3.6f, 1.6f), WoodL, 0.45f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(M, FVector(-6.f, 0, -2.6f), FVector(16.f, 4.f, 6.f), WoodL, 0.45f);
+		Box(M, FVector(-25.f, 0, -2.6f), FVector(26.f, 3.8f, 8.6f), WoodL, 0.45f, 0.f, 0.f, FRotator(4, 0, 0));       // il calcio
+		Box(M, FVector(-23.f, 0, 2.3f), FVector(15.f, 3.4f, 2.2f), WoodL * 1.1f, 0.45f, 0.f, 0.f, FRotator(4, 0, 0), TEXT("Sphere"));   // la guanciola
+		Box(M, FVector(-38.6f, 0, -3.6f), FVector(1.6f, 4.f, 9.f), Poly, 0.9f, 0.f, 0.f, FRotator(4, 0, 0));
+		Box(M, FVector(-8.f, 0, -6.6f), FVector(4.f, 3.2f, 8.f), WoodL, 0.45f, 0.f, 0.f, FRotator(-20, 0, 0));
+		Box(M, FVector(2.f, 0, -4.6f), FVector(7.f, 3.f, 3.f), Blued, 0.3f, 1.f);                   // il caricatore
+		Box(M, FVector(-3.f, 0, -5.f), FVector(6.f, 1.f, 0.7f), Blued, 0.3f, 1.f);
+		Box(M, FVector(-3.f, 0, -4.f), FVector(0.8f, 0.7f, 2.2f), Worn, 0.3f, 1.f, 0.f, FRotator(15, 0, 0));
+		for (int32 s : { -1, 1 }) { Cyl(M, FVector(30.f, s * 1.1f, -4.6f), 14.f, 0.9f, Blued, 0.35f, 1.f); }   // il bipiede chiuso
+		G.Moving = Part(M, FVector(-4.f, 2.f, 1.f));
+		Cyl(G.Moving, FVector(0, 1.6f, 0), 3.4f, 0.9f, Blued * 1.6f, 0.25f, 1.f, 0.f, FRotator(0, 90, 0));          // l'otturatore
+		Box(G.Moving, FVector(0, 3.6f, -0.4f), FVector(1.9f, 1.9f, 1.9f), Worn, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		G.Muzzle = Part(M, FVector(72.5f, 0, 0.4f));
+		BuildHands(M, FVector(-8.f, 0, -6.6f), FVector(20.f, 0, -1.8f), 2.6f);
+	}
+	for (int32 i = 0; i < NumGuns; ++i)
+	{
+		Guns[i].Model->SetVisibility(i == Current, true);
+	}
+
+	// --- Lo scarpone per il calcio e le esecuzioni ---
+	Boot = Part(Camera, FVector(10, 4, -90));
+	Box(Boot, FVector(0, 0, 0), FVector(30, 12, 10), FLinearColor(0.045f, 0.032f, 0.022f), 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(Boot, FVector(1, 0, -5), FVector(32, 13, 3.f), FLinearColor(0.012f, 0.012f, 0.012f), 0.9f);
+	Box(Boot, FVector(-10, 0, 3), FVector(11, 12.5f, 13), FLinearColor(0.04f, 0.028f, 0.02f), 0.7f);
+	for (int32 i = 0; i < 4; ++i) { Box(Boot, FVector(4.f - i * 3.f, 0, 5.2f - i * 0.4f), FVector(1.f, 8.f, 0.5f), FLinearColor(0.15f, 0.12f, 0.08f), 0.9f); }
+	Cyl(Boot, FVector(-16, 0, 22), 34.f, 13.f, Sleeve * 0.8f, 0.95f, 0.f, 0.f, FRotator(65, 0, 0));
+
+	// --- Il braccio sinistro per le granate ---
+	LeftArm = Part(Camera, FVector(20, -18, -40));
+	Box(LeftArm, FVector(0, 0, 0), FVector(7.5f, 5.f, 8.f), Glove, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(LeftArm, FVector(0, 0, 3.f), FVector(6.f, 6.f, 7.f), FLinearColor(0.08f, 0.1f, 0.05f), 0.6f, 0.2f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(LeftArm, FVector(0, 0, 6.8f), FVector(2.f, 2.f, 1.4f), Worn, 0.4f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+	Cyl(LeftArm, FVector(-14, -3, -6), 24.f, 7.2f, Sleeve, 0.95f, 0.f, 0.f, FRotator(15, 20, 0));
+	Boot->SetVisibility(false, true);
+	LeftArm->SetVisibility(false, true);
+	RefreshViewModel();
+	ApplyOutfit();
+}
+
+void AEyeSurvivor::ApplyOutfit()
+{
+	const EyeOutfits::FOutfit& O = EyeOutfits::Get(Outfit);
+	for (UStaticMeshComponent* M : SleeveParts)
+	{
+		if (M) { M->SetCustomPrimitiveDataVector4(0, FVector4(O.Sleeve.R, O.Sleeve.G, O.Sleeve.B, 0.f)); }
+	}
+	for (UStaticMeshComponent* M : GloveParts)
+	{
+		if (M) { M->SetCustomPrimitiveDataVector4(0, FVector4(O.Glove.R, O.Glove.G, O.Glove.B, 0.f)); }
+	}
+}
+
+bool AEyeSurvivor::WearOutfit(int32 O)
+{
+	if (O < 0 || O >= EyeOutfits::Num || O == Outfit)
+	{
+		return false;
+	}
+	const EyeOutfits::FOutfit& F = EyeOutfits::Get(O);
+	if (!OwnsOutfit(O))
+	{
+		if (!Inv.Take(EyeItems::Teeth, F.Teeth))
+		{
+			ShowMessage(FString::Printf(TEXT("IL RAGNO VUOLE %d DENTI PER CUCIRLO"), F.Teeth), 2.5f);
+			return false;
+		}
+		OutfitsOwned |= 1u << O;
+		ShowMessage(FString::Printf(TEXT("IL RAGNO HA CUCITO: %s"), F.Name), 3.f);
+	}
+	else
+	{
+		ShowMessage(FString::Printf(TEXT("INDOSSI: %s"), F.Name), 2.f);
+	}
+	Outfit = O;
+	ApplyOutfit();
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("step_soft"), 0.5f, 0.7f); }
+	return true;
+}
+
+// ----------------------------------------------------------------------
+void AEyeSurvivor::BeginPlay()
+{
+	Super::BeginPlay();
+	BuildViewModel();
+	BuildBody();
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		float SpawnYaw = 0.f;
+		const FVector P = W->GetGen().SpawnPoint(SpawnYaw);
+		SetActorLocation(FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 200.f * VoxelSize));
+		BirthPoint = FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 0.f);   // Z > 0: si nasce nella metro
+		BirthYaw = SpawnYaw;
+		Yaw = SpawnYaw;
+		Pitch = 2.f;
+		W->Focus = GetActorLocation();
+		W->bHasFocus = true;
+	}
+}
+
+void AEyeSurvivor::Teleport(const FVector& Feet)
+{
+	SetActorLocation(Feet);
+	Vel = FVector::ZeroVector;
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		W->Focus = Feet;
+	}
+}
+
+void AEyeSurvivor::SetDriving(AEyeVehicle* V)
+{
+	if (AEyeVehicle* Old = Driving.Get()) { RemoveTickPrerequisiteActor(Old); }
+	Driving = V;
+	SetRiding(V != nullptr);
+	if (V)
+	{
+		// prima si muove il veicolo, poi la camera: niente scatti
+		AddTickPrerequisiteActor(V);
+		ReloadTimer = 0.f;
+		AimAlpha = 0.f;
+	}
+	RefreshViewModel();
+}
+
+FVector AEyeSurvivor::GetEye() const
+{
+	return Camera->GetComponentLocation();
+}
+
+bool AEyeSurvivor::IsUnderwater() const
+{
+	return GetEye().Z < WaterLevel * VoxelSize - 15.f;
+}
+
+void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength, float InRadius)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<AEyeSurvivor> It(World); It; ++It)
+	{
+		const float D = FVector::Dist(It->GetActorLocation(), Pos);
+		if (D < InRadius)
+		{
+			It->Trauma = FMath::Min(1.2f, It->Trauma + Strength * (1.f - D / InRadius));
+		}
+	}
+}
+
+void AEyeSurvivor::ShowMessage(const FString& Text, float Seconds, bool bBig)
+{
+	Message = Text;
+	MessageTime = Seconds;
+	bMessageBig = bBig;
+}
+
+void AEyeSurvivor::AddKill(int32 Points, const FString& How, bool bInnocent)
+{
+	if (bInnocent)
+	{
+		Combo = 0;
+		ComboTimer = 0.f;
+		ShowMessage(TEXT("NON AVEVA FATTO NIENTE."), 2.5f);
+		return;
+	}
+	++Kills;
+	Combo = (ComboTimer > 0.f) ? Combo + 1 : 1;
+	ComboTimer = 4.f;
+	Score += Points * FMath::Max(1, Combo);
+	static const TCHAR* Words[] = { TEXT(""), TEXT(""), TEXT("DOPPIO"), TEXT("TRIPLO"), TEXT("MATTANZA"), TEXT("MACELLO"), TEXT("SENZA PIETA'"), TEXT("CARNEFICINA TOTALE") };
+	ComboWord = How.IsEmpty() ? FString(Words[FMath::Min(Combo, 7)]) : How;
+	bHitMarkerKill = true;
+	HitMarker = 0.3f;
+}
+
+void AEyeSurvivor::Glare(float Dt)
+{
+	GlareAmount = FMath::Min(1.f, GlareAmount + Dt * 0.8f);
+	Trauma = FMath::Min(0.4f, Trauma + Dt * 0.3f);
+	if (GlareAmount > 0.6f && !bGodMode)
+	{
+		Health -= 4.f * Dt;
+		LastHurt = Time;
+		if (Health <= 0.f) { Die(GetActorLocation()); }
+	}
+}
+
+void AEyeSurvivor::GiveAmmo(int32 Gun, int32 Amount)
+{
+	if (Gun < 0 || Gun >= NumGuns || Guns[Gun].bMelee)
+	{
+		return;
+	}
+	Guns[Gun].Reserve = FMath::Min(Guns[Gun].MaxReserve, Guns[Gun].Reserve + Amount);
+}
+
+// ----------------------------------------------------------------------
+void AEyeSurvivor::ReadInput(float Dt)
+{
+	const FEyeSurvivorInput Prev = In;
+	if (bScripted)
+	{
+		In = Scripted;
+		Scripted.bJumpPressed = Scripted.bCrouchPressed = Scripted.bFirePressed = false;
+		Scripted.bReload = Scripted.bKick = Scripted.bUse = Scripted.bGrenade = false;
+		Scripted.SelectWeapon = -1;
+		Scripted.Look = FVector2D::ZeroVector;
+		return;
+	}
+	In = FEyeSurvivorInput();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
+	auto Press = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	In.bMenuSpider = Press(EKeys::Tab) || Press(EKeys::I);
+	In.bMenuMap = Press(EKeys::M);
+	In.bEscape = Press(EKeys::Escape);
+	if (Menu != EEyeMenu::None)
+	{
+		// nei menu: il mouse e' per i bottoni (li gestisce l'HUD), niente movimento
+		In.bUse = Press(EKeys::F);
+		return;
+	}
+	In.bEat = Press(EKeys::Z);
+	In.bDrink = Press(EKeys::X);
+	In.bMedkit = Press(EKeys::H);
+	In.bPower = Press(EKeys::Q);
+	In.bNextPower = Press(EKeys::T);
+	In.bTorch = Press(EKeys::L);
+	In.bBuild = Press(EKeys::B);
+	In.Move.X = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
+	In.Move.Y = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	float DX = 0.f, DY = 0.f;
+	PC->GetInputMouseDelta(DX, DY);
+	In.Look = FVector2D(DX, DY);
+	In.bJump = Down(EKeys::SpaceBar);
+	In.bJumpPressed = Press(EKeys::SpaceBar);
+	In.bSprint = Down(EKeys::LeftShift);
+	In.bCrouch = Down(EKeys::LeftControl) || Down(EKeys::C);
+	In.bCrouchPressed = Press(EKeys::LeftControl) || Press(EKeys::C);
+	In.bFire = Down(EKeys::LeftMouseButton);
+	In.bFirePressed = Press(EKeys::LeftMouseButton);
+	In.bAim = Down(EKeys::RightMouseButton);
+	In.bReload = Press(EKeys::R);
+	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
+	In.bUse = Press(EKeys::F);
+	In.bGrenade = Press(EKeys::G);
+	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
+	if (Press(EKeys::Two)) { In.SelectWeapon = 1; }
+	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
+	if (Press(EKeys::Four)) { In.SelectWeapon = 3; }
+	if (Press(EKeys::Five)) { In.SelectWeapon = 4; }
+	if (Press(EKeys::MouseScrollUp)) { In.Scroll = 1; }
+	if (Press(EKeys::MouseScrollDown)) { In.Scroll = -1; }
+}
+
+// ----------------------------------------------------------------------
+void AEyeSurvivor::UpdateMovement(float Dt)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	FVector Feet = GetActorLocation();
+	const bool bLocked = ExecTime > 0.f || bDead;
+
+	// Guardare
+	if (!bLocked)
+	{
+		const float Sens = 2.5f * (1.f - AimAlpha * 0.35f);
+		Yaw += In.Look.X * Sens;
+		Pitch = FMath::Clamp(Pitch + In.Look.Y * Sens, -88.f, 88.f);
+		SwayLag += FVector2D(-In.Look.X, In.Look.Y) * 0.06f;
+	}
+	SwayLag = FMath::Vector2DInterpTo(SwayLag, FVector2D::ZeroVector, Dt, 9.f);
+	SwayLag.X = FMath::Clamp(SwayLag.X, -3.f, 3.f);
+	SwayLag.Y = FMath::Clamp(SwayLag.Y, -3.f, 3.f);
+	if (bRiding)
+	{
+		// a bordo: si guarda, non si cammina
+		Vel = FVector::ZeroVector;
+		MoveState.bGround = true;
+		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		W->Focus = Feet;
+		return;
+	}
+
+	// a bordo della nave-casa in volo: si cammina nelle sue stanze (le coordinate sono quelle del decollo)
+	FVector ShipOff = FVector::ZeroVector;
+	AEyeTerraBase* ShipBase = AEyeTerraBase::Get(this);
+	bool bShipFrame = ShipBase && ShipBase->IsAboard(Feet, ShipOff);
+	if (bShipFrame)
+	{
+		Feet -= ShipOff;
+		W->BeginShipFrame(&ShipBase->GetShipCells());
+	}
+
+	const FRotator YawRot(0.f, Yaw, 0.f);
+	const FVector Fwd = YawRot.Vector(), Right = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
+	FVector Wish = bLocked ? FVector::ZeroVector : (Fwd * In.Move.X + Right * In.Move.Y);
+	if (Wish.SizeSquared() > 1.f) { Wish.Normalize(); }
+
+	const bool bGround = MoveState.bGround;
+	bInWater = Feet.Z < WaterLevel * VoxelSize - 20.f;
+
+	// Accovacciarsi / scivolata
+	const float HorizSpeed = FVector(Vel.X, Vel.Y, 0.f).Size();
+	if (In.bCrouchPressed && bGround && bSprinting && HorizSpeed > 650.f && !bSliding)
+	{
+		bSliding = true;
+		SlideTime = 0.f;
+		const FVector Dir = FVector(Vel.X, Vel.Y, 0.f).GetSafeNormal();
+		Vel += Dir * 420.f;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("slide"), Feet, 0.7f, FMath::FRandRange(0.9f, 1.1f), 2500.f); }
+	}
+	const bool bWantCrouch = In.bCrouch || bSliding;
+	if (bWantCrouch)
+	{
+		bCrouched = true;
+	}
+	else if (bCrouched && !W->BoxBlocked(Feet, FVector(Radius, Radius, StandHeight)))
+	{
+		bCrouched = false;
+	}
+	const float Height = bCrouched ? CrouchHeight : StandHeight;
+
+	bSprinting = !bLocked && In.bSprint && In.Move.X > 0.1f && !bCrouched && AimAlpha < 0.5f && !bInWater;
+	float Speed = (bCrouched ? 330.f : (bSprinting ? 960.f : 600.f)) * EyeOutfits::Get(Outfit).Speed;
+	if (bInWater) { Speed *= 0.55f; }
+	if (AimAlpha > 0.5f) { Speed *= 0.7f; }
+
+	if (bSliding)
+	{
+		SlideTime += Dt;
+		FVector H(Vel.X, Vel.Y, 0.f);
+		const float S = FMath::Max(0.f, H.Size() - 520.f * Dt);
+		H = H.GetSafeNormal() * S;
+		Vel.X = H.X; Vel.Y = H.Y;
+		if (S < 420.f || !In.bCrouch || SlideTime > 1.2f || !bGround)
+		{
+			bSliding = false;
+		}
+	}
+	else if (bGround)
+	{
+		const FVector Target = Wish * Speed;
+		FVector H(Vel.X, Vel.Y, 0.f);
+		const float Accel = (Wish.IsNearlyZero() ? 7000.f : 9000.f) * Dt;
+		H.X = Approach(H.X, Target.X, Accel * FMath::Max(0.3f, FMath::Abs(Wish.X) + (Wish.IsNearlyZero() ? 1.f : 0.f)));
+		H.Y = Approach(H.Y, Target.Y, Accel * FMath::Max(0.3f, FMath::Abs(Wish.Y) + (Wish.IsNearlyZero() ? 1.f : 0.f)));
+		Vel.X = H.X; Vel.Y = H.Y;
+	}
+	else
+	{
+		// In aria: controllo, ma non si accelera oltre
+		FVector H(Vel.X, Vel.Y, 0.f);
+		const float Before = H.Size();
+		H += Wish * 2200.f * Dt;
+		const float Cap = FMath::Max(Before, Speed);
+		if (H.Size() > Cap) { H = H.GetSafeNormal() * Cap; }
+		Vel.X = H.X; Vel.Y = H.Y;
+	}
+
+	// Salto (con un attimo di tolleranza dopo il bordo e prima di toccare terra)
+	CoyoteTime = bGround ? 0.12f : CoyoteTime - Dt;
+	JumpBuffer = In.bJumpPressed ? 0.15f : JumpBuffer - Dt;
+	if (!bLocked && JumpBuffer > 0.f && CoyoteTime > 0.f && !bCrouched)
+	{
+		Vel.Z = bInWater ? 420.f : 610.f;
+		JumpBuffer = 0.f;
+		CoyoteTime = 0.f;
+		bSliding = false;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("jump"), Feet, 0.4f, FMath::FRandRange(0.9f, 1.1f), 2000.f); }
+	}
+	// Aggrappata: contro un bordo alto fino a ~1,6 m, saltando, si sale
+	if (!bGround && !bLocked && In.bJump && In.Move.X > 0.2f && Vel.Z < 500.f && Vel.Z > -600.f)
+	{
+		const FVector Probe = Feet + Fwd * 30.f;
+		if (W->BoxBlocked(Probe, FVector(Radius, Radius, Height)) && !W->BoxBlocked(Probe + FVector(0, 0, 165), FVector(Radius, Radius, Height)) && !W->BoxBlocked(Feet + FVector(0, 0, 165), FVector(Radius, Radius, Height)))
+		{
+			Vel.Z = 560.f;
+			Vel += Fwd * 120.f;
+		}
+	}
+
+	Vel.Z -= Gravity * Dt * (bInWater ? 0.45f : 1.f);
+	Vel.Z = FMath::Max(Vel.Z, bInWater ? -500.f : -5000.f);
+	FallSpeed = Vel.Z;
+
+	const FVector Half(Radius, Radius, Height);
+	FEyeMoveResult R;
+	R.bGround = bGround;
+	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R);
+	if (bShipFrame)
+	{
+		W->EndShipFrame();
+		Feet += ShipOff;
+		bShipFrame = false;
+	}
+	if (R.SteppedUp > 0.f)
+	{
+		StepSmooth -= R.SteppedUp;
+	}
+	// i veicoli sono solidi: non ci si passa attraverso (se lo spostamento non entra in un muro)
+	{
+		FVector Pushed = Feet;
+		if (AEyeVehicle::PushOut(this, Pushed, Radius) && !W->BoxBlocked(Pushed, Half))
+		{
+			const FVector D = Pushed - Feet;
+			Feet = Pushed;
+			const FVector N = D.GetSafeNormal2D();
+			const float Into = FVector::DotProduct(FVector(Vel.X, Vel.Y, 0.f), N);
+			if (Into < 0.f) { Vel -= N * Into; }
+		}
+	}
+	// Atterraggio
+	if (R.bGround && !bGround)
+	{
+		const float Impact = -FallSpeed;
+		if (Impact > 300.f)
+		{
+			LandDipVel -= FMath::Min(Impact, 2000.f) * 0.06f;
+			Footstep(FMath::Clamp(Impact / 1200.f, 0.3f, 1.f));
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("land"), Feet, FMath::Clamp(Impact / 1400.f, 0.2f, 1.f), 1.f, 2000.f); }
+		}
+		if (Impact > 1500.f && !bGodMode && !bInWater)
+		{
+			FPointDamageEvent Ev;
+			Ev.Damage = (Impact - 1500.f) * 0.09f;
+			Ev.ShotDirection = FVector(0, 0, -1);
+			TakeDamage(Ev.Damage, Ev, nullptr, this);
+		}
+		AirTime = 0.f;
+	}
+	if (!R.bGround) { AirTime += Dt; }
+	MoveState = R;
+	SetActorLocation(Feet);
+	SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	W->Focus = Feet;
+
+	// Passi
+	if (R.bGround && !bSliding)
+	{
+		const float HS = FVector(Vel.X, Vel.Y, 0.f).Size();
+		StepDistance += HS * Dt;
+		const float Stride = bSprinting ? 230.f : (bCrouched ? 140.f : 175.f);
+		if (StepDistance > Stride)
+		{
+			StepDistance = 0.f;
+			Footstep(bCrouched ? 0.25f : (bSprinting ? 0.75f : 0.5f));
+		}
+		BobAmount = FMath::FInterpTo(BobAmount, FMath::Clamp(HS / 600.f, 0.f, 1.6f), Dt, 10.f);
+		BobPhase += HS * Dt * 0.0165f;
+	}
+	else
+	{
+		BobAmount = FMath::FInterpTo(BobAmount, 0.f, Dt, 6.f);
+	}
+
+	// Acqua tossica: brucia
+	if (bInWater && !bDead)
+	{
+		WaterHurt += Dt;
+		if (WaterHurt > 0.5f)
+		{
+			WaterHurt = 0.f;
+			if (!bGodMode)
+			{
+				Health -= 3.f;
+				LastHurt = Time;
+				if (Health <= 0.f) { Die(Feet); }
+			}
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("geiger"), 0.5f, FMath::FRandRange(0.8f, 1.3f)); }
+		}
+	}
+}
+
+void AEyeSurvivor::Footstep(float Volume)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	if (!W || !S)
+	{
+		return;
+	}
+	const uint8 T = W->GetVoxel(AEyeVoxelWorld::ToVoxel(GetActorLocation() - FVector(0, 0, 10)));
+	FName Snd = TEXT("step_soft");
+	if (bInWater) { Snd = TEXT("step_water"); }
+	else if (T != 0 && T != 255)
+	{
+		switch (Block(T).Surface)
+		{
+		case ESurface::Stone: case ESurface::Glass: Snd = TEXT("step_stone"); break;
+		case ESurface::Metal: Snd = TEXT("step_metal"); break;
+		case ESurface::Flesh: Snd = TEXT("step_flesh"); break;
+		default: break;
+		}
+	}
+	S->Play(Snd, GetActorLocation(), Volume, FMath::FRandRange(0.85f, 1.15f), 2500.f);
+}
+
+// ----------------------------------------------------------------------
+void AEyeSurvivor::UpdateCamera(float Dt)
+{
+	const float TargetEye = bDead ? 25.f : (bSliding ? 80.f : (bCrouched ? 100.f : 158.f));
+	EyeHeight = FMath::FInterpTo(EyeHeight, TargetEye, Dt, bDead ? 3.f : 12.f);
+	StepSmooth = FMath::FInterpTo(StepSmooth, 0.f, Dt, 14.f);
+	// molla dell'atterraggio
+	LandDipVel += (-LandDip * 160.f - LandDipVel * 16.f) * Dt;
+	LandDip += LandDipVel * Dt;
+
+	const float BobZ = FMath::Sin(BobPhase * 2.f) * 2.6f * BobAmount;
+	const float BobY = FMath::Sin(BobPhase) * 1.6f * BobAmount;
+	Camera->SetRelativeLocation(FVector(0.f, BobY * (1.f - AimAlpha), EyeHeight + StepSmooth + BobZ * (1.f - AimAlpha * 0.7f) + LandDip));
+
+	// Scossa (trauma^2, rumore morbido)
+	Trauma = FMath::Max(0.f, Trauma - Dt * 1.4f);
+	ShakeTime += Dt;
+	const float T2 = Trauma * Trauma;
+	const float SP = FMath::PerlinNoise1D(ShakeTime * 18.f) * 6.f * T2;
+	const float SY = FMath::PerlinNoise1D(ShakeTime * 18.f + 50.f) * 6.f * T2;
+	const float SR = FMath::PerlinNoise1D(ShakeTime * 18.f + 100.f) * 8.f * T2;
+
+	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, 7.f);
+	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
+	Lean = FMath::FInterpTo(Lean, TargetLean, Dt, bDead ? 2.f : 8.f);
+	Camera->SetWorldRotation(FRotator(Pitch + RecoilPitch + SP, Yaw + SY, Lean + SR));
+
+	float TargetFov = 95.f;
+	if (bSprinting) { TargetFov = 103.f; }
+	if (bSliding) { TargetFov = 108.f; }
+	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : 72.f, AimAlpha);
+	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
+	Camera->SetFieldOfView(Fov);
+	// le armi hanno un campo visivo loro: non si deformano correndo, si avvicinano mirando
+	Camera->SetFirstPersonFieldOfView(GunFov);
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetControlRotation(FRotator(Pitch, Yaw, 0.f));
+	}
+}
+
+// ----------------------------------------------------------------------
+// Armi
+// ----------------------------------------------------------------------
+void AEyeSurvivor::SwitchTo(int32 Index)
+{
+	if (Index == Current || Index < 0 || Index >= NumGuns || SwitchTimer > 0.f)
+	{
+		return;
+	}
+	if (!Guns[Index].bOwned)
+	{
+		ShowMessage(TEXT("NON CE L'HAI: SI COMPRA DALL'ARMAIOLO"), 1.5f);
+		return;
+	}
+	// (la vecchia si nasconde in RefreshViewModel)
+	Current = Index;
+	RefreshViewModel();
+	SwitchTimer = 0.35f;
+	ReloadTimer = 0.f;
+	PumpTimer = 0.f;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("weapon_switch"), 0.5f); }
+}
+
+void AEyeSurvivor::StartReload()
+{
+	FEyeGun& G = Guns[Current];
+	if (G.bMelee || ReloadTimer > 0.f || G.Ammo >= G.Mag || G.Reserve <= 0)
+	{
+		return;
+	}
+	ReloadTimer = G.bShellByShell ? 0.25f + G.ReloadTime : G.ReloadTime;
+	ShellTimer = G.bShellByShell ? 0.25f + G.ReloadTime : 0.f;
+	if (!G.bShellByShell)
+	{
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("reload_mag"), 0.7f); }
+	}
+}
+
+void AEyeSurvivor::Fire()
+{
+	FEyeGun& G = Guns[Current];
+	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	if (G.bMelee)
+	{
+		Swing();
+		return;
+	}
+	if (G.Ammo <= 0)
+	{
+		if (Sfx) { Sfx->Play2D(TEXT("empty"), 0.6f); }
+		FireCooldown = 0.25f;
+		StartReload();
+		return;
+	}
+	--G.Ammo;
+	ReloadTimer = 0.f;
+	FireCooldown = 1.f / G.Rate;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const FVector Eye = Camera->GetComponentLocation();
+	const FVector Fwd = Camera->GetForwardVector();
+	const FVector Muzzle = GunToView(G.Muzzle->GetComponentLocation());
+	const bool bMoving = FVector(Vel.X, Vel.Y, 0).Size() > 200.f || !MoveState.bGround;
+	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha));
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
+	bool bAnyHit = false, bAnyKill = false;
+	for (int32 p = 0; p < G.Pellets; ++p)
+	{
+		const FVector Dir = FMath::VRandCone(Fwd, FMath::DegreesToRadians(SpreadDeg));
+		const float Range = 30000.f;
+		FIntVector V;
+		FVector VHit = FVector::ZeroVector, VNormal = FVector::UpVector;
+		float VDist = Range;
+		const bool bVox = W && W->Raycast(Eye, Dir, Range, V, VHit, VNormal, VDist);
+		FHitResult Hit;
+		const bool bPawn = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * (bVox ? VDist : Range), ECC_Visibility, Params);
+		FVector End = Eye + Dir * Range;
+		// gli schermi giganti si rompono a colpi (se non c'e' niente davanti)
+		float ScreenDist = 0.f;
+		AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
+		if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
+		{
+			End = Eye + Dir * ScreenDist;
+			bAnyHit = true;
+		}
+		else if (bPawn && Hit.GetActor())
+		{
+			End = Hit.ImpactPoint;
+			FPointDamageEvent Ev(G.Damage, Hit, Dir, nullptr);
+			AActor* Target = Hit.GetActor();
+			AEyeTerraEnemy* HitEnemy = Cast<AEyeTerraEnemy>(Target);
+			const bool bWasDead = HitEnemy && HitEnemy->IsDead();
+			Target->TakeDamage(G.Damage, Ev, GetController(), this);
+			bAnyHit = true;
+			if (HitEnemy && !bWasDead && HitEnemy->IsDead()) { bAnyKill = true; }
+		}
+		else if (bVox)
+		{
+			End = VHit;
+			const uint8 Before = W->GetVoxel(V);
+			if (W->HitVoxel(V, G.BlockDamage, VHit, VNormal) && IsCrate(Before))
+			{
+				LootCrate(V, Before, true);   // cassa sfondata a colpi: la roba cade per terra
+			}
+		}
+		if (FX && (p % 2 == 0 || G.Pellets == 1))
+		{
+			FX->Tracer(Muzzle, End, FLinearColor(1.f, 0.75f, 0.35f), 32000.f, G.Pellets > 1 ? 1.6f : 2.4f);
+		}
+	}
+	if (bAnyHit)
+	{
+		HitMarker = 0.18f;
+		bHitMarkerKill = bAnyKill;
+		if (Sfx) { Sfx->Play2D(TEXT("hitmarker"), 0.35f, bAnyKill ? 0.7f : 1.f); }
+	}
+
+	// Vampata, luce, fumo, bossolo
+	if (FX)
+	{
+		for (int32 i = 0; i < 6; ++i)
+		{
+			FEyeParticle P;
+			P.Pos = Muzzle + Fwd * (4.f + i * 3.f);
+			P.Vel = (Fwd + FMath::VRand() * 0.35f) * FMath::FRandRange(300.f, 1200.f);
+			P.Size = FVector(FMath::FRandRange(3.f, 9.f) * (G.Pellets > 1 ? 1.6f : 1.f));
+			P.Rot = FMath::VRand().ToOrientationQuat();
+			P.Life = FMath::FRandRange(0.03f, 0.08f);
+			P.Gravity = 0.f;
+			P.Color = FLinearColor(1.f, 0.55f, 0.15f);
+			P.Emissive = 40.f;
+			P.Flags = EyeFX::Shrink;
+			FX->Spawn(P, true);
+		}
+		FX->Smoke(Muzzle + Fwd * 15.f, G.Pellets > 1 ? 4 : 2, 8.f, FLinearColor(0.25f, 0.24f, 0.22f), 0.9f, 50.f);
+		if (!G.bPump && !G.bShellByShell)
+		{
+			const FVector R = Camera->GetRightVector();
+			FX->Casing(Muzzle - Fwd * 30.f + R * 3.f, R * FMath::FRandRange(220.f, 320.f) + FVector(0, 0, 250.f) + Vel, false);
+		}
+	}
+	MuzzleLight->SetWorldLocation(Muzzle + Fwd * 20.f);
+	MuzzleLight->SetIntensity(G.Pellets > 1 ? 120000.f : 70000.f);
+	FlashTime = 0.06f;
+
+	if (Sfx)
+	{
+		Sfx->Play(G.Sound, Eye, 1.f, FMath::FRandRange(0.93f, 1.06f), 20000.f);
+		Sfx->PlayFar(TEXT("echo"), Eye + Fwd * 8000.f, 0.25f, 1.f, 60000.f);
+	}
+
+	Kick = 1.f;
+	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
+	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
+	CurrentSpread = FMath::Min(CurrentSpread + (G.bAuto ? 0.35f : 0.6f), 3.f);
+	Trauma = FMath::Min(1.f, Trauma + (G.Pellets > 1 ? 0.35f : 0.15f));
+	if (G.bPump)
+	{
+		PumpTimer = 0.62f;
+	}
+
+	// Gli spari si sentono: chi e' vicino viene a vedere
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 7000.f)
+		{
+			It->Alert(GetActorLocation());
+		}
+	}
+}
+
+AEyeTerraEnemy* AEyeSurvivor::FindExecuteTarget() const
+{
+	AEyeTerraEnemy* Best = nullptr;
+	float BestD = 280.f;
+	const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDown())
+		{
+			continue;
+		}
+		const FVector D = It->GetActorLocation() - GetActorLocation();
+		const float L = FVector(D.X, D.Y, 0).Size();
+		if (L < BestD && FVector::DotProduct(D.GetSafeNormal2D(), Fwd) > 0.1f && FMath::Abs(D.Z) < 150.f)
+		{
+			BestD = L;
+			Best = *It;
+		}
+	}
+	return Best;
+}
+
+void AEyeSurvivor::DoKick()
+{
+	if (KickTime > 0.f || ExecTime > 0.f)
+	{
+		return;
+	}
+	KickTime = 0.55f;
+	bKickHit = false;
+	Boot->SetVisibility(true, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.6f, FMath::FRandRange(0.9f, 1.1f)); }
+}
+
+void AEyeSurvivor::ThrowGrenade()
+{
+	if (Grenades <= 0 || GrenadeAnim > 0.f)
+	{
+		if (Grenades <= 0) { ShowMessage(TEXT("NIENTE GRANATE"), 1.2f); }
+		return;
+	}
+	--Grenades;
+	GrenadeAnim = 0.5f;
+	LeftArm->SetVisibility(true, true);
+	FGrenade G;
+	G.Pos = GetEye() + Camera->GetForwardVector() * 50.f - Camera->GetRightVector() * 15.f;
+	G.Vel = Camera->GetForwardVector() * 1700.f + FVector(0, 0, 320.f) + Vel * 0.6f;
+	G.Fuse = 2.3f;
+	G.Mesh = Box(nullptr, G.Pos, FVector(9.f), FLinearColor(0.06f, 0.08f, 0.03f), 0.6f, 0.3f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	G.Mesh->SetAbsolute(true, true, true);
+	G.Mesh->SetWorldLocation(G.Pos);
+	G.Mesh->SetCastShadow(true);
+	Live.Add(G);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("pin"), 0.7f); }
+}
+
+void AEyeSurvivor::UpdateGrenades(float Dt)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	for (int32 i = Live.Num() - 1; i >= 0; --i)
+	{
+		FGrenade& G = Live[i];
+		G.Fuse -= Dt;
+		G.Vel.Z -= 1500.f * Dt;
+		const FVector Next = G.Pos + G.Vel * Dt;
+		if (W && W->IsSolid(AEyeVoxelWorld::ToVoxel(Next)))
+		{
+			const FIntVector A = AEyeVoxelWorld::ToVoxel(G.Pos), B = AEyeVoxelWorld::ToVoxel(Next);
+			if (A.Z != B.Z) { G.Vel.Z *= -0.35f; G.Vel.X *= 0.6f; G.Vel.Y *= 0.6f; }
+			if (A.X != B.X) { G.Vel.X *= -0.4f; }
+			if (A.Y != B.Y) { G.Vel.Y *= -0.4f; }
+			if (G.Vel.Size() > 200.f)
+			{
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("grenade_bounce"), G.Pos, 0.5f, FMath::FRandRange(0.9f, 1.2f), 2500.f); }
+			}
+		}
+		else
+		{
+			G.Pos = Next;
+		}
+		G.Mesh->SetWorldLocation(G.Pos);
+		if (G.Fuse <= 0.f)
+		{
+			if (W) { W->Detonate(G.Pos, 260.f, 320.f, this); }
+			G.Mesh->DestroyComponent();
+			Live.RemoveAt(i);
+		}
+	}
+}
+
+void AEyeSurvivor::UpdateExecution(float Dt)
+{
+	if (ExecTime <= 0.f)
+	{
+		return;
+	}
+	ExecTime -= Dt;
+	AEyeTerraEnemy* T = ExecTarget;
+	if (!T || (T->IsDead() && ExecStomps == 0))
+	{
+		ExecTime = 0.f;
+		Boot->SetVisibility(false, true);
+		return;
+	}
+	// Guardo la testa
+	const FVector Head = T->GetHeadLocation();
+	const FRotator Look = (Head - GetEye()).Rotation();
+	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Look.Yaw - Yaw), Dt, 10.f);
+	Pitch = FMath::FInterpTo(Pitch, Look.Pitch, Dt, 10.f);
+	const float Elapsed = 1.15f - ExecTime;
+	const int32 Want = FMath::Min(3, (int32)(Elapsed / 0.3f));
+	if (Want > ExecStomps)
+	{
+		ExecStomps = Want;
+		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+		if (FX)
+		{
+			FX->Blood(Head, FVector(0, 0, 1), 26, 700.f, 0.9f, T->GetKind() == EEyeEnemyKind::Spider);
+		}
+		Trauma = FMath::Min(1.f, Trauma + 0.5f);
+		if (UEyeSfx* S = UEyeSfx::Get(this))
+		{
+			S->Play(TEXT("stomp"), Head, 1.f, FMath::FRandRange(0.85f, 1.05f), 3000.f);
+			S->Play(TEXT("gore"), Head, 0.8f, FMath::FRandRange(0.8f, 1.1f), 3000.f);
+		}
+		if (ExecStomps >= 3)
+		{
+			T->Execute(this);
+		}
+	}
+	if (ExecTime <= 0.f)
+	{
+		Boot->SetVisibility(false, true);
+		ExecTarget = nullptr;
+	}
+}
+
+void AEyeSurvivor::UpdateWeapon(float Dt)
+{
+	FEyeGun& G = Guns[Current];
+	FireCooldown -= Dt;
+	SwitchTimer = FMath::Max(0.f, SwitchTimer - Dt);
+	HitMarker = FMath::Max(0.f, HitMarker - Dt);
+	CurrentSpread = FMath::FInterpTo(CurrentSpread, 1.f, Dt, 4.f);
+	AimAlpha = FMath::FInterpTo(AimAlpha, (In.bAim && !bSprinting && ReloadTimer <= 0.f && !bDead) ? 1.f : 0.f, Dt, 14.f);
+	FlashTime -= Dt;
+	if (FlashTime <= 0.f) { MuzzleLight->SetIntensity(0.f); }
+	KickVel += (-Kick * 220.f - KickVel * 22.f) * Dt;
+	Kick += KickVel * Dt;
+	Kick = FMath::Clamp(Kick, -0.5f, 1.2f);
+
+	if (bDead || ExecTime > 0.f)
+	{
+		return;
+	}
+	if (In.SelectWeapon >= 0) { SwitchTo(In.SelectWeapon); }
+	if (In.Scroll != 0 && !bBuildMode)
+	{
+		// la rotella salta le armi che non hai
+		int32 N = Current;
+		for (int32 k = 0; k < NumGuns; ++k)
+		{
+			N = (N + In.Scroll + NumGuns) % NumGuns;
+			if (Guns[N].bOwned) { break; }
+		}
+		SwitchTo(N);
+	}
+	if (In.bKick) { DoKick(); }
+	if (In.bGrenade) { ThrowGrenade(); }
+	if (In.bUse)
+	{
+		if (AEyeTerraEnemy* T = FindExecuteTarget())
+		{
+			ExecTarget = T;
+			ExecTime = 1.15f;
+			ExecStomps = 0;
+			Boot->SetVisibility(true, true);
+			ShowMessage(TEXT("ESECUZIONE"), 1.f);
+		}
+		else
+		{
+			DoUse();
+		}
+	}
+	if (In.bReload) { StartReload(); }
+
+	// Pompa
+	if (PumpTimer > 0.f)
+	{
+		const float Before = PumpTimer;
+		PumpTimer -= Dt;
+		if (Before > 0.4f && PumpTimer <= 0.4f)
+		{
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("pump"), 0.8f); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+			{
+				const FVector R = Camera->GetRightVector();
+				FX->Casing(G.Model->GetComponentLocation() + R * 4.f, R * 260.f + FVector(0, 0, 300.f) + Vel, true);
+			}
+		}
+	}
+
+	// Ricarica
+	if (ReloadTimer > 0.f)
+	{
+		ReloadTimer -= Dt;
+		if (G.bShellByShell)
+		{
+			ShellTimer -= Dt;
+			if (ShellTimer <= 0.f)
+			{
+				if (G.Ammo < G.Mag && G.Reserve > 0)
+				{
+					++G.Ammo;
+					--G.Reserve;
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("shell_in"), 0.6f, FMath::FRandRange(0.95f, 1.05f)); }
+				}
+				if (G.Ammo < G.Mag && G.Reserve > 0)
+				{
+					ShellTimer = G.ReloadTime;
+					ReloadTimer = G.ReloadTime + 0.05f;
+				}
+				else
+				{
+					ReloadTimer = 0.f;
+					if (G.bPump) { PumpTimer = 0.5f; }
+				}
+			}
+			// sparare interrompe la ricarica
+			if (In.bFirePressed && G.Ammo > 0)
+			{
+				ReloadTimer = 0.f;
+			}
+		}
+		else if (ReloadTimer <= 0.f)
+		{
+			const int32 Need = G.Mag - G.Ammo;
+			const int32 Take = FMath::Min(Need, G.Reserve);
+			G.Ammo += Take;
+			G.Reserve -= Take;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bolt"), 0.7f); }
+		}
+	}
+
+	const bool bWantFire = (G.bAuto || G.bMelee) ? In.bFire : In.bFirePressed;
+	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && GrenadeAnim <= 0.f)
+	{
+		Fire();
+	}
+	UpdateSwing(Dt);
+	if (!G.bMelee && G.Ammo == 0 && G.Reserve > 0 && ReloadTimer <= 0.f && FireCooldown <= -0.3f)
+	{
+		StartReload();
+	}
+
+	// Calcio
+	if (KickTime > 0.f)
+	{
+		KickTime -= Dt;
+		if (!bKickHit && KickTime < 0.4f)
+		{
+			bKickHit = true;
+			const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
+			bool bHit = false;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead()) { continue; }
+				const FVector D = It->GetCenter() - (GetActorLocation() + FVector(0, 0, 90));
+				if (D.Size() < 240.f && FVector::DotProduct(D.GetSafeNormal(), Fwd) > 0.35f)
+				{
+					It->Kicked(Fwd, this);
+					bHit = true;
+				}
+			}
+			AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			FIntVector V;
+			FVector HP, HN;
+			float HD;
+			if (!bHit && W && W->Raycast(GetActorLocation() + FVector(0, 0, 60), Fwd, 140.f, V, HP, HN, HD))
+			{
+				W->HitVoxel(V, 3, HP, HN);
+				bHit = true;
+			}
+			if (bHit)
+			{
+				Trauma = FMath::Min(1.f, Trauma + 0.35f);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("kick_hit"), 0.9f, FMath::FRandRange(0.9f, 1.1f)); }
+			}
+		}
+		if (KickTime <= 0.f && ExecTime <= 0.f)
+		{
+			Boot->SetVisibility(false, true);
+		}
+	}
+	if (GrenadeAnim > 0.f)
+	{
+		GrenadeAnim -= Dt;
+		if (GrenadeAnim <= 0.f) { LeftArm->SetVisibility(false, true); }
+	}
+}
+
+void AEyeSurvivor::UpdateViewModel(float Dt)
+{
+	const FEyeGun& G = Guns[Current];
+	FVector Off = FMath::Lerp(G.Hip, G.Ads, AimAlpha);
+	FRotator Rot = FRotator::ZeroRotator;
+	const float Calm = 1.f - AimAlpha * 0.85f;
+	Off.Z += FMath::Sin(BobPhase * 2.f) * 0.7f * BobAmount * Calm;
+	Off.Y += FMath::Sin(BobPhase) * 0.9f * BobAmount * Calm;
+	Off.Y += SwayLag.X * 0.8f * Calm;
+	Off.Z += SwayLag.Y * 0.8f * Calm;
+	Rot.Yaw += SwayLag.X * 1.2f * Calm;
+	Rot.Pitch += SwayLag.Y * 1.2f * Calm;
+	Off.X -= Kick * (G.Pellets > 1 ? 7.f : 4.f);
+	Rot.Pitch += Kick * G.Recoil * 1.4f;
+	Off.Z -= LandDip * 0.08f;
+
+	static float SprintA = 0.f;
+	SprintA = FMath::FInterpTo(SprintA, bSprinting && FireCooldown < -0.15f ? 1.f : 0.f, Dt, 8.f);
+	Rot.Yaw += 32.f * SprintA;
+	Rot.Pitch -= 14.f * SprintA;
+	Off.Z -= 4.f * SprintA;
+	Off.Y -= 3.f * SprintA;
+
+	if (ReloadTimer > 0.f)
+	{
+		const float S = FMath::Min(1.f, ReloadTimer * 6.f) * (G.bShellByShell ? 0.7f : 1.f);
+		Off.Z -= 7.f * S;
+		Rot.Roll -= 30.f * S;
+		Rot.Pitch += 12.f * S;
+		if (G.bShellByShell)
+		{
+			Off.Z += FMath::Sin(ShellTimer / FMath::Max(0.05f, G.ReloadTime) * PI) * 1.5f;
+		}
+		else if (Current == 2)
+		{
+			// il caricatore esce e rientra
+			const float P = 1.f - ReloadTimer / G.ReloadTime;
+			const float Out = FMath::Clamp(FMath::Sin(P * PI) * 1.6f, 0.f, 1.f);
+			G.Moving->SetRelativeLocation(FVector(4.f, 0.f, -3.5f - Out * 14.f));
+		}
+		else if (G.bScope)
+		{
+			// l'otturatore: su, indietro, avanti, giu'
+			const float P = 1.f - ReloadTimer / G.ReloadTime;
+			const float Back = FMath::Clamp(FMath::Sin(P * PI) * 1.5f, 0.f, 1.f);
+			G.Moving->SetRelativeLocationAndRotation(FVector(-4.f - Back * 5.f, 2.f, 1.f), FRotator(0.f, 0.f, -Back * 70.f));
+		}
+	}
+	else if (Current == 2)
+	{
+		G.Moving->SetRelativeLocation(FVector(4.f, 0.f, -3.5f));
+	}
+	else if (G.bScope)
+	{
+		// dopo ogni colpo l'otturatore si riarma
+		const float B = FMath::Clamp(FireCooldown * 2.2f, 0.f, 1.f);
+		const float Back = FMath::Sin(B * PI);
+		G.Moving->SetRelativeLocationAndRotation(FVector(-4.f - Back * 5.f, 2.f, 1.f), FRotator(0.f, 0.f, -Back * 70.f));
+	}
+	// Il piccone: si alza e cala
+	if (G.bMelee)
+	{
+		const float P = SwingTime > 0.f ? 1.f - SwingTime / 0.42f : 0.f;
+		const float Up = (P < 0.35f) ? FMath::Sin(P / 0.35f * PI * 0.5f) : FMath::Cos((P - 0.35f) / 0.65f * PI * 0.5f);
+		const float Down = (P >= 0.35f) ? FMath::Sin((P - 0.35f) / 0.65f * PI) : 0.f;
+		G.Moving->SetRelativeRotation(FRotator(Up * 55.f - Down * 70.f, 0.f, Up * 10.f));
+		Off.X += Down * 10.f;
+	}
+	if (SwitchTimer > 0.f)
+	{
+		Off.Z -= 26.f * (SwitchTimer / 0.35f);
+		Rot.Pitch -= 30.f * (SwitchTimer / 0.35f);
+	}
+	if (bSliding) { Rot.Roll -= 14.f; Off.Y -= 2.f; }
+	if (KickTime > 0.f || ExecTime > 0.f) { Off.Y += 8.f; Off.Z -= 6.f; Rot.Roll += 18.f; }
+	if (GrenadeAnim > 0.f) { Off.Z -= 10.f; }
+	if (bDead) { Off.Z -= 40.f; }
+
+	// La pompa va indietro e avanti
+	if (G.bPump)
+	{
+		float P = 0.f;
+		if (PumpTimer > 0.f && PumpTimer < 0.5f)
+		{
+			P = FMath::Sin((0.5f - PumpTimer) / 0.5f * PI);
+			Rot.Roll += P * 6.f;
+			Rot.Pitch += P * 4.f;
+		}
+		G.Moving->SetRelativeLocation(FVector(22.f - P * 9.f, 0.f, -1.9f));
+	}
+	// Il tamburo gira a ogni colpo
+	if (Current == 0)
+	{
+		const float Angle = (6 - G.Ammo) * 60.f + Kick * 30.f;
+		G.Moving->SetRelativeRotation(FRotator(0.f, 0.f, Angle));
+	}
+	G.Model->SetRelativeLocationAndRotation(Off, Rot);
+
+	// Lo scarpone: calcio in avanti, oppure i pestoni dell'esecuzione
+	if (ExecTime > 0.f)
+	{
+		const float E = 1.15f - ExecTime;
+		const float Ph = FMath::Fmod(E, 0.3f) / 0.3f;
+		const float Up = FMath::Sin(Ph * PI);
+		Boot->SetRelativeLocationAndRotation(FVector(48.f, 4.f, -60.f + Up * 25.f), FRotator(-20.f - Up * 30.f, 0.f, 0.f));
+	}
+	else if (KickTime > 0.f)
+	{
+		const float P = 1.f - KickTime / 0.55f;
+		const float Ext = FMath::Sin(FMath::Clamp(P * 1.4f, 0.f, 1.f) * PI);
+		Boot->SetRelativeLocationAndRotation(FVector(10.f + Ext * 55.f, 6.f, -85.f + Ext * 30.f), FRotator(Ext * 12.f, 0.f, 0.f));
+	}
+	if (GrenadeAnim > 0.f)
+	{
+		const float P = 1.f - GrenadeAnim / 0.5f;
+		LeftArm->SetRelativeLocationAndRotation(FVector(12.f + P * 40.f, -20.f + P * 8.f, -35.f + FMath::Sin(P * PI) * 30.f), FRotator(P * -40.f, 0.f, 0.f));
+	}
+}
+
+// ----------------------------------------------------------------------
+float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (bDead || bGodMode || ExecTime > 0.f || !bWorldReady)
+	{
+		return 0.f;
+	}
+	// al volante i colpi li prende il veicolo (che te ne passa una parte, se e' aperto)
+	if (AEyeVehicle* V = Driving.Get())
+	{
+		if (!AEyeVehicle::IsPassingDamage() && DamageCauser != V)
+		{
+			return V->TakeDamage(Damage, Event, EventInstigator, DamageCauser);
+		}
+	}
+	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
+	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
+	Health -= Damage;
+	LastHurt = Time;
+	DamageFlash = FMath::Min(1.f, DamageFlash + Damage / 40.f);
+	FVector From = DamageCauser ? DamageCauser->GetActorLocation() : GetActorLocation();
+	if (Event.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& P = static_cast<const FPointDamageEvent&>(Event);
+		From = GetActorLocation() - P.ShotDirection * 500.f;
+	}
+	DamageFrom = From;
+	Trauma = FMath::Min(1.f, Trauma + Damage / 60.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Blood(GetEye() - FVector(0, 0, 40), (GetActorLocation() - From).GetSafeNormal(), 10, 400.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play2D(TEXT("hurt"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
+	}
+	if (Health <= 0.f)
+	{
+		Die(From);
+	}
+	return Damage;
+}
+
+void AEyeSurvivor::Die(const FVector& From)
+{
+	if (bDead)
+	{
+		return;
+	}
+	bDead = true;
+	Health = 0.f;
+	DeadTime = 0.f;
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play2D(TEXT("death"), 1.f);
+	}
+	RefreshViewModel();
+	CloseMenu();
+	bBuildMode = false;
+	if (Ghost) { Ghost->SetVisibility(false); }
+	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d"), Score, Kills);
+}
+
+void AEyeSurvivor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+
+	if (!bWorldReady)
+	{
+		// Aspetto che il mondo attorno sia pronto, poi appoggio i piedi a terra
+		ReadyWait += Dt;
+		if (W && W->IsAreaReady(GetActorLocation(), 2))
+		{
+			FVector P = GetActorLocation();
+			P.Z = BirthPoint.Z > 0.f ? BirthPoint.Z : W->GroundZ(P) + 2.f;
+			SetActorLocation(P);
+			bWorldReady = true;
+			MakeStartCamp();
+			MoveState.bGround = true;
+			UE_LOG(LogEye, Log, TEXT("Terra pronta in %.1f s"), ReadyWait);
+		}
+		UpdateCamera(Dt);
+		return;
+	}
+
+	ReadInput(Dt);
+	if (bDead)
+	{
+		DeadTime += Dt;
+		In = FEyeSurvivorInput();
+	}
+	if (Driving.IsValid())
+	{
+		// al volante: si guarda attorno, si vive; le mani sono sul volante
+		if (bBuildMode) { bBuildMode = false; }
+		UpdateMenus(Dt);
+		UpdateMovement(Dt);
+		UpdateGrenades(Dt);
+		UpdateCamera(Dt);
+		UpdateLife(Dt);
+		UsePrompt.Reset();
+	}
+	else
+	{
+		UpdateMenus(Dt);
+		UpdateMovement(Dt);
+		UpdateWeapon(Dt);
+		UpdateExecution(Dt);
+		UpdateGrenades(Dt);
+		UpdateCamera(Dt);
+		UpdateViewModel(Dt);
+		UpdateLife(Dt);
+		UpdateBuild(Dt);
+		UpdatePowers(Dt);
+		UpdateUse(Dt);
+	}
+	UpdateBody(Dt);
+
+	// Vita che torna se nessuno ti colpisce per un po' (e se non hai fame ne' sete)
+	if (!bDead && Time - LastHurt > 5.f && Health < 100.f && Hunger > 15.f && Thirst > 15.f)
+	{
+		Health = FMath::Min(100.f, Health + 14.f * Dt);
+	}
+	DamageFlash = FMath::Max(0.f, DamageFlash - Dt * 1.2f);
+	GlareAmount = FMath::Max(0.f, GlareAmount - Dt * 0.5f);
+	ComboTimer = FMath::Max(0.f, ComboTimer - Dt);
+	if (ComboTimer <= 0.f) { Combo = 0; }
+	MessageTime = FMath::Max(0.f, MessageTime - Dt);
+
+	// Il cuore quando stai per morire
+	const bool bLow = !bDead && Health < 35.f;
+	if (bLow && !Heartbeat)
+	{
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { Heartbeat = S->Loop(TEXT("heartbeat"), 0.8f); }
+	}
+	else if (!bLow && Heartbeat)
+	{
+		Heartbeat->FadeOut(0.5f, 0.f);
+		Heartbeat = nullptr;
+	}
+
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->AshCenter = GetEye();
+	}
+}
+
+// ----------------------------------------------------------------------
+// Armi in mano: una sola alla volta, renderizzata "in prima persona"
+// ----------------------------------------------------------------------
+void AEyeSurvivor::RefreshViewModel()
+{
+	if (!ViewRoot) { return; }
+	const bool bShow = !Driving.IsValid() && !bDead;
+	ViewRoot->SetVisibility(bShow, false);
+	for (int32 i = 0; i < NumGuns; ++i)
+	{
+		if (Guns[i].Model) { Guns[i].Model->SetVisibility(bShow && i == Current, true); }
+	}
+	if (MuzzleLight) { MuzzleLight->SetVisibility(bShow); }
+	// tutto cio' che pende dalla camera (armi, mani, scarpone, braccio delle granate) si disegna in
+	// prima persona: campo visivo suo e profondita' schiacciata verso l'occhio, cosi' non entra mai nei muri
+	TArray<USceneComponent*> Kids;
+	Camera->GetChildrenComponents(true, Kids);
+	for (USceneComponent* K : Kids)
+	{
+		if (UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K))
+		{
+			if (Pm->FirstPersonPrimitiveType != EFirstPersonPrimitiveType::FirstPerson) { Pm->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson); }
+		}
+	}
+	Camera->SetEnableFirstPersonFieldOfView(true);
+	Camera->SetEnableFirstPersonScale(true);
+	Camera->SetFirstPersonFieldOfView(GunFov);
+	Camera->SetFirstPersonScale(0.22f);
+}
+
+// ----------------------------------------------------------------------
+// Il corpo: forme tonde (cilindri, sfere), giunture che si piegano
+// ----------------------------------------------------------------------
+void AEyeSurvivor::BuildBody()
+{
+	const FLinearColor Pants(0.085f, 0.08f, 0.062f);
+	const FLinearColor PantsDark(0.05f, 0.047f, 0.038f);
+	const FLinearColor BootC(0.06f, 0.042f, 0.028f);
+	const FLinearColor Sole(0.01f, 0.01f, 0.01f);
+	const FLinearColor Strap(0.02f, 0.018f, 0.014f);
+	const FLinearColor Buckle(0.25f, 0.22f, 0.15f);
+	const FLinearColor Skin(0.32f, 0.2f, 0.14f);
+	const FLinearColor Vest(0.035f, 0.04f, 0.03f);
+	const FLinearColor Pad(0.02f, 0.02f, 0.022f);
+
+	BodyRoot = Part(RootComponent, FVector(-9.f, 0.f, 0.f));
+	BodyLegs = Part(BodyRoot, FVector::ZeroVector);
+	BodyPelvis = Part(BodyRoot, FVector(0, 0, 96.f));
+	// il bacino: pantaloni, cintura con fibbia, tasche e fondina
+	Box(BodyPelvis, FVector(0, 0, 0), FVector(26, 34, 22), Pants, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(BodyPelvis, FVector(0, 0, 6), FVector(24, 34, 14), Pants, 0.9f, 0.f, 0.f, FRotator(0, 0, 0), TEXT("Cylinder"));
+	Box(BodyPelvis, FVector(0, 0, 10), FVector(25, 35.5f, 5), Strap, 0.6f, 0.1f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+	Box(BodyPelvis, FVector(12.4f, 0, 10), FVector(1.5f, 6, 4), Buckle, 0.3f, 0.9f);
+	Box(BodyPelvis, FVector(6, -15, 6), FVector(9, 5, 9), Strap, 0.7f);                     // tasca sinistra
+	Box(BodyPelvis, FVector(-4, 17, 0), FVector(14, 5, 18), Strap, 0.7f, 0.f, 0.f, FRotator(-8, 0, 0));   // fondina
+	Box(BodyPelvis, FVector(-4, 18.5f, 6), FVector(8, 3, 6), GunMetal, 0.4f, 0.8f);
+
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Y = s == 0 ? -10.f : 10.f;
+		BodyHip[s] = Part(BodyPelvis, FVector(0, Y, -4.f));
+		// la coscia: un cilindro che si stringe al ginocchio, con la tasca cargo
+		Box(BodyHip[s], FVector(0, 0, -21.f), FVector(16, 16, 44), Pants, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(BodyHip[s], FVector(0, 0, -2.f), FVector(17, 17, 12), Pants, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(BodyHip[s], FVector(1, (s == 0 ? -8.f : 8.f), -22.f), FVector(11, 4, 13), PantsDark, 0.9f);
+		Box(BodyHip[s], FVector(1, (s == 0 ? -10.f : 10.f), -18.f), FVector(10, 1, 2), Strap, 0.8f);
+		BodyKnee[s] = Part(BodyHip[s], FVector(0, 0, -44.f));
+		Box(BodyKnee[s], FVector(0, 0, 0), FVector(14, 14, 14), Pants, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(BodyKnee[s], FVector(6.5f, 0, -1.f), FVector(5, 12, 13), Pad, 0.5f, 0.1f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // ginocchiera
+		// lo stinco, con lo stivale alto
+		Box(BodyKnee[s], FVector(0, 0, -20.f), FVector(13, 13, 40), Pants, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(BodyKnee[s], FVector(0, 0, -33.f), FVector(14.5f, 14.5f, 16), BootC, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		for (int32 k = 0; k < 3; ++k) { Box(BodyKnee[s], FVector(7.f, 0, -28.f - k * 4.f), FVector(1.f, 8, 1.f), Strap, 0.8f); }   // lacci
+		BodyAnkle[s] = Part(BodyKnee[s], FVector(0, 0, -42.f));
+		// il piede: tomaia tonda, punta, suola spessa, tacco
+		Box(BodyAnkle[s], FVector(5, 0, -3.f), FVector(26, 12.5f, 10), BootC, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(BodyAnkle[s], FVector(3, 0, -1.f), FVector(16, 13, 10), BootC, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(BodyAnkle[s], FVector(5.5f, 0, -8.f), FVector(29, 13.5f, 3.5f), Sole, 0.95f);
+		Box(BodyAnkle[s], FVector(-6, 0, -6.f), FVector(8, 12.5f, 3), Sole, 0.95f);
+	}
+
+	// dal busto in su: non lo vedi (sta dietro l'occhio) ma fa l'ombra
+	BodyTorso = Part(BodyPelvis, FVector(0, 0, 14.f));
+	Box(BodyTorso, FVector(0, 0, 22), FVector(26, 40, 46), Sleeve, 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+	Box(BodyTorso, FVector(0, 0, 44), FVector(26, 44, 18), Sleeve, 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(BodyTorso, FVector(3, 0, 22), FVector(27, 36, 34), Vest, 0.8f);                       // il giubbotto tattico
+	for (int32 k = -1; k <= 1; ++k) { Box(BodyTorso, FVector(16, k * 10.f, 14), FVector(5, 8, 11), Strap, 0.75f); }   // caricatori
+	Box(BodyTorso, FVector(-20, 0, 26), FVector(14, 32, 38), Strap, 0.85f, 0.f, 0.f, FRotator(4, 0, 0));   // lo zaino
+	Box(BodyTorso, FVector(-28, 0, 12), FVector(12, 34, 12), PantsDark, 0.9f, 0.f, 0.f, FRotator(0, 0, 90), TEXT("Cylinder"));   // il sacco a pelo
+	Box(BodyTorso, FVector(0, 0, 56), FVector(11, 11, 10), Skin, 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // collo
+	Box(BodyTorso, FVector(1, 0, 71), FVector(21, 19, 24), Skin, 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));     // testa
+	Box(BodyTorso, FVector(-1, 0, 77), FVector(23, 21, 15), Vest, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));    // berretto
+	for (int32 s = 0; s < 2; ++s)
+	{
+		// le braccia che tengono l'arma (per l'ombra): spalla, gomito, mano
+		const float Y = s == 0 ? -21.f : 21.f;
+		BodyArm[s] = Part(BodyTorso, FVector(0, Y, 44), FRotator(s == 0 ? 60.f : 35.f, s == 0 ? 25.f : -15.f, 0.f));
+		Box(BodyArm[s], FVector(0, 0, 0), FVector(14, 14, 14), Sleeve, 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(BodyArm[s], FVector(0, 0, -15), FVector(12, 12, 30), Sleeve, 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		USceneComponent* Elbow = Part(BodyArm[s], FVector(0, 0, -30), FRotator(s == 0 ? 40.f : 60.f, 0, 0));
+		Box(Elbow, FVector(0, 0, -13), FVector(10, 10, 28), Sleeve, 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Box(Elbow, FVector(0, 0, -29), FVector(9, 8, 10), Glove, 0.85f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
+	Box(BodyTorso, FVector(40, 6, 30), FVector(70, 5, 8), GunMetal, 0.4f, 0.8f);            // l'arma (solo ombra)
+
+	// ombre per tutto; il busto in su non lo vede chi lo indossa
+	TArray<USceneComponent*> Kids;
+	BodyRoot->GetChildrenComponents(true, Kids);
+	TArray<USceneComponent*> Upper;
+	BodyTorso->GetChildrenComponents(true, Upper);
+	{
+		// anche la cintura e il bacino (visti da sopra sono solo una macchia): restano le gambe
+		TArray<USceneComponent*> Pel;
+		BodyPelvis->GetChildrenComponents(false, Pel);
+		for (USceneComponent* K : Pel) { if (Cast<UPrimitiveComponent>(K)) { Upper.Add(K); } }
+	}
+	for (USceneComponent* K : Kids)
+	{
+		if (UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K))
+		{
+			Pm->SetCastShadow(true);
+			if (Upper.Contains(K))
+			{
+				Pm->SetOwnerNoSee(true);
+				Pm->bCastHiddenShadow = true;
+			}
+		}
+	}
+	ApplyOutfit();
+}
+
+void AEyeSurvivor::UpdateBody(float Dt)
+{
+	if (!BodyRoot) { return; }
+	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady;
+	if (BodyRoot->IsVisible() != bShow)
+	{
+		BodyRoot->SetVisibility(bShow, true);
+		// anche l'ombra del busto (che fa ombra pur essendo nascosto a chi lo indossa) se ne va con il corpo
+		TArray<USceneComponent*> Kids;
+		BodyRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids) { if (UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K)) { Pm->SetCastShadow(bShow); } }
+	}
+	if (!bShow) { return; }
+
+	// la velocita' nel riferimento del corpo
+	const FRotator R(0.f, Yaw, 0.f);
+	const FVector Fwd = R.Vector(), Right = FRotationMatrix(R).GetUnitAxis(EAxis::Y);
+	const FVector H(Vel.X, Vel.Y, 0.f);
+	const float Spd = MoveState.bGround ? H.Size() : 0.f;
+	const float VF = FVector::DotProduct(H, Fwd), VR = FVector::DotProduct(H, Right);
+	// le gambe vanno nella direzione del passo (di lato si gira il bacino, all'indietro si cammina all'indietro)
+	float TargetYaw = 0.f;
+	if (Spd > 60.f)
+	{
+		TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(VR, FMath::Abs(VF) + 1.f)) * (VF < -20.f ? -1.f : 1.f);
+		TargetYaw = FMath::Clamp(TargetYaw, -65.f, 65.f);
+	}
+	LegYaw = FMath::FInterpTo(LegYaw, TargetYaw, Dt, 8.f);
+	const float Dir = VF < -20.f ? -1.f : 1.f;
+	// la falcata segue la strada fatta (cosi' i piedi non pattinano)
+	const float Stride = bSprinting ? 190.f : (bCrouched ? 110.f : 150.f);
+	LegPhase += Spd * Dt / Stride * PI * Dir;
+	LegAmp = FMath::FInterpTo(LegAmp, FMath::Clamp(Spd / 600.f, 0.f, 1.35f), Dt, 10.f);
+	BodyCrouch = FMath::FInterpTo(BodyCrouch, bSliding ? 2.f : (bCrouched ? 1.f : 0.f), Dt, 10.f);
+
+	const float C = FMath::Min(BodyCrouch, 1.f), SL = FMath::Max(BodyCrouch - 1.f, 0.f);
+	const float Air = MoveState.bGround ? 0.f : 1.f;
+	const float PelvisZ = 96.f - 34.f * C - 34.f * SL - 6.f * Air + FMath::Abs(FMath::Sin(LegPhase)) * 3.f * LegAmp;
+	BodyPelvis->SetRelativeLocation(FVector(0.f, 0.f, PelvisZ));
+	BodyPelvis->SetRelativeRotation(FRotator(0.f, LegYaw, 0.f));
+	// il busto resta verso lo sguardo, piegato in avanti accovacciato e quando si corre
+	BodyTorso->SetRelativeRotation(FRotator(-(8.f * C + 6.f * (bSprinting ? 1.f : 0.f)), -LegYaw, 0.f));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Ph = LegPhase + (s == 0 ? 0.f : PI);
+		const float Swing = FMath::Sin(Ph) * 34.f * LegAmp;
+		const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 55.f * LegAmp;
+		// accovacciato: coscia in avanti, ginocchio piegato; in scivolata: gambe avanti, distese
+		const float HipP = Swing + 70.f * C + 10.f * SL + 25.f * Air * (s == 0 ? 1.f : 0.4f);
+		const float KneeP = -(Lift + 110.f * C - 90.f * SL + 40.f * Air);
+		BodyHip[s]->SetRelativeRotation(FRotator(HipP, 0.f, 0.f));
+		BodyKnee[s]->SetRelativeRotation(FRotator(FMath::Min(KneeP, 0.f), 0.f, 0.f));
+		// il piede resta parallelo al suolo
+		BodyAnkle[s]->SetRelativeRotation(FRotator(-(HipP + FMath::Min(KneeP, 0.f)) * 0.8f, 0.f, 0.f));
+	}
+}

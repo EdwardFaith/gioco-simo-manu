@@ -1,0 +1,578 @@
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "EngineUtils.h"
+
+using namespace EyeFX;
+
+AEyeTerraFX::AEyeTerraFX()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	auto MakeISM = [this](const TCHAR* Name, bool bShadow)
+	{
+		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		C->SetupAttachment(RootComponent);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(bShadow);
+		C->NumCustomDataFloats = 4;
+		C->bUseDefaultCollision = false;
+		C->SetCanEverAffectNavigation(false);
+		return C;
+	};
+	SolidISM = MakeISM(TEXT("Solid"), true);
+	GlowISM = MakeISM(TEXT("Glow"), false);
+	AshISM = MakeISM(TEXT("Ash"), false);
+}
+
+AEyeTerraFX* AEyeTerraFX::Get(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeTerraFX> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeTerraFX> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEyeTerraFX* FX = World->SpawnActor<AEyeTerraFX>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	Cached = FX;
+	return FX;
+}
+
+void AEyeTerraFX::InitPool(FPool& Pool, UInstancedStaticMeshComponent* ISM, int32 Count)
+{
+	Pool.Parts.SetNum(Count);
+	Pool.Xf.Init(FTransform(FQuat::Identity, FVector(0, 0, -100000), FVector::ZeroVector), Count);
+	Pool.Dirty.Init(0, Count);
+	ISM->AddInstances(Pool.Xf, false, false, false);
+	const float Zero[4] = { 0, 0, 0, 0 };
+	for (int32 i = 0; i < Count; ++i)
+	{
+		ISM->SetCustomData(i, MakeArrayView(Zero, 4), false);
+	}
+}
+
+void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
+{
+	if (Solid.Parts.Num() == 0)
+	{
+		SolidISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		SolidISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+		GlowISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
+		InitPool(Solid, SolidISM, MaxSolid);
+		InitPool(Glow, GlowISM, MaxGlow);
+	}
+	if (bGlow)
+	{
+		SpawnIn(Glow, GlowISM, P);
+	}
+	else
+	{
+		SpawnIn(Solid, SolidISM, P);
+	}
+}
+
+void AEyeTerraFX::SpawnIn(FPool& Pool, UInstancedStaticMeshComponent* ISM, const FEyeParticle& P)
+{
+	// Cerca uno slot libero vicino al cursore; se e' tutto pieno ricicla il cursore (il piu' vecchio, circa)
+	const int32 N = Pool.Parts.Num();
+	int32 Slot = Pool.Cursor;
+	for (int32 i = 0; i < 64; ++i)
+	{
+		const int32 S = (Pool.Cursor + i) % N;
+		if (!Pool.Parts[S].bAlive)
+		{
+			Slot = S;
+			break;
+		}
+	}
+	Pool.Cursor = (Slot + 1) % N;
+	FEyeParticle& Q = Pool.Parts[Slot];
+	Q = P;
+	Q.bAlive = true;
+	Q.MaxLife = FMath::Max(0.01f, P.Life);
+	const float Data[4] = { P.Color.R, P.Color.G, P.Color.B, P.Emissive };
+	ISM->SetCustomData(Slot, MakeArrayView(Data, 4), false);
+	Pool.bCustomDirty = true;
+}
+
+void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, float Dt, AEyeVoxelWorld* World, int32& OutAlive)
+{
+	OutAlive = 0;
+	const int32 N = Pool.Parts.Num();
+	if (N == 0)
+	{
+		return;
+	}
+	const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector::ZeroVector);
+	for (int32 i = 0; i < N; ++i)
+	{
+		FEyeParticle& P = Pool.Parts[i];
+		if (!P.bAlive)
+		{
+			if (Pool.Dirty[i])
+			{
+				Pool.Xf[i] = Hidden;
+				Pool.Dirty[i] = 0;
+			}
+			continue;
+		}
+		P.Life -= Dt;
+		if (P.Life <= 0.f)
+		{
+			P.bAlive = false;
+			Pool.Xf[i] = Hidden;
+			continue;
+		}
+		++OutAlive;
+		Pool.Dirty[i] = 1;
+
+		if (P.Flags & Sleeping)
+		{
+			// Se il blocco sotto sparisce, il pezzo ricade
+			if (World && ((i + FrameCount) & 7) == 0)
+			{
+				if (!World->IsSolid(World->ToVoxel(P.Pos - FVector(0, 0, P.Size.Z * 0.5f + 6.f))))
+				{
+					P.Flags &= ~Sleeping;
+				}
+			}
+			if (P.Flags & Sleeping)
+			{
+				float S = 1.f;
+				if (P.Life < 2.f) { S = P.Life / 2.f; }
+				Pool.Xf[i] = FTransform(P.Rot, P.Pos, P.Size * (S / 100.f));
+				continue;
+			}
+		}
+
+		P.Vel.Z -= P.Gravity * Dt;
+		if (P.Drag > 0.f)
+		{
+			P.Vel *= FMath::Max(0.f, 1.f - P.Drag * Dt);
+		}
+		if (P.Flags & Flutter)
+		{
+			const float Ph = i * 1.7f + Time * 2.3f;
+			P.Vel.X += FMath::Sin(Ph) * 260.f * Dt;
+			P.Vel.Y += FMath::Cos(Ph * 0.8f) * 260.f * Dt;
+		}
+		FVector NewPos = P.Pos + P.Vel * Dt;
+
+		if ((P.Flags & Collide) && World)
+		{
+			const FIntVector NV = World->ToVoxel(NewPos);
+			if (World->IsSolid(NV))
+			{
+				if (P.Flags & Stain)
+				{
+					if (StainsThisFrame < 40)
+					{
+						World->Stain(NV);
+						++StainsThisFrame;
+					}
+					// la goccia si schiaccia sul blocco: resta un attimo, piatta
+					P.Flags &= ~(Stain | Collide);
+					P.Flags |= Sleeping;
+					P.Vel = FVector::ZeroVector;
+					P.Size = FVector(P.Size.X * 1.8f, P.Size.Y * 1.8f, 1.5f);
+					P.Life = FMath::Min(P.Life, 2.5f);
+					Pool.Xf[i] = FTransform(FQuat::Identity, P.Pos, P.Size / 100.f);
+					continue;
+				}
+				if (P.Flags & Bounce)
+				{
+					const FIntVector OV = World->ToVoxel(P.Pos);
+					FVector V = P.Vel;
+					if (OV.Z != NV.Z) { V.Z = -V.Z * 0.3f; V.X *= 0.55f; V.Y *= 0.55f; }
+					if (OV.X != NV.X) { V.X = -V.X * 0.35f; }
+					if (OV.Y != NV.Y) { V.Y = -V.Y * 0.35f; }
+					P.Vel = V;
+					P.Spin *= 0.5f;
+					NewPos = P.Pos;
+					if (P.Vel.SizeSquared() < 70.f * 70.f && OV.Z != NV.Z)
+					{
+						// a terra: appoggiato, fermo
+						P.Flags |= Sleeping;
+						const FRotator R = P.Rot.Rotator();
+						P.Rot = FRotator(0.f, R.Yaw, 0.f).Quaternion();
+						const float Floor = (NV.Z + 1) * EyeTerra::VoxelSize;
+						P.Pos.Z = Floor + P.Size.Z * 0.5f;
+						Pool.Xf[i] = FTransform(P.Rot, P.Pos, P.Size / 100.f);
+						continue;
+					}
+				}
+				else
+				{
+					P.bAlive = false;
+					Pool.Xf[i] = Hidden;
+					continue;
+				}
+			}
+		}
+		P.Pos = NewPos;
+		if (!P.Spin.IsNearlyZero())
+		{
+			const float A = P.Spin.Size() * Dt;
+			P.Rot = FQuat(P.Spin.GetSafeNormal(), A) * P.Rot;
+		}
+		if (P.Flags & AlignVel)
+		{
+			P.Rot = FRotationMatrix::MakeFromX(P.Vel.GetSafeNormal()).ToQuat();
+		}
+		const float T = P.Life / P.MaxLife;
+		FVector Scale = P.Size;
+		if (P.Flags & Shrink) { Scale *= T; }
+		if (P.Flags & Grow) { Scale *= (1.f + (1.f - T) * 2.2f) * FMath::Min(1.f, T * 4.f); }
+		if (P.Flags & Fade) { Scale *= FMath::Min(1.f, T * 2.f); }
+		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
+	}
+	ISM->BatchUpdateInstancesTransforms(0, Pool.Xf, false, true, true);
+	if (Pool.bCustomDirty)
+	{
+		ISM->MarkRenderStateDirty();
+		Pool.bCustomDirty = false;
+	}
+}
+
+void AEyeTerraFX::UpdateAsh(float Dt)
+{
+	if (AshPos.Num() == 0)
+	{
+		AshISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		AshISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+		TArray<FTransform> X;
+		for (int32 i = 0; i < MaxAsh; ++i)
+		{
+			AshPos.Add(AshCenter + FVector(FMath::FRandRange(-2000.f, 2000.f), FMath::FRandRange(-2000.f, 2000.f), FMath::FRandRange(-600.f, 1400.f)));
+			AshVel.Add(FVector(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f), -FMath::FRandRange(50.f, 110.f)));
+			X.Add(FTransform(AshPos.Last()));
+		}
+		AshISM->AddInstances(X, false, false, false);
+		for (int32 i = 0; i < MaxAsh; ++i)
+		{
+			const bool bEmber = (i % 23) == 0;
+			const float Data[4] = { bEmber ? 1.f : AshColor.R, bEmber ? 0.3f : AshColor.G, bEmber ? 0.05f : AshColor.B, bEmber ? 4.f : 0.f };
+			AshISM->SetCustomData(i, MakeArrayView(Data, 4), false);
+		}
+		AshISM->MarkRenderStateDirty();
+	}
+	TArray<FTransform> X;
+	X.SetNum(MaxAsh);
+	const int32 Live = FMath::Clamp(FMath::RoundToInt(MaxAsh * AshDensity), 0, MaxAsh);
+	for (int32 i = 0; i < MaxAsh; ++i)
+	{
+		FVector& P = AshPos[i];
+		const float Ph = i * 0.37f + Time * 1.1f;
+		P += (AshVel[i] + FVector(FMath::Sin(Ph) * 40.f, FMath::Cos(Ph * 1.3f) * 40.f, 0.f)) * Dt;
+		FVector D = P - AshCenter;
+		// si ricicla dentro una scatola attorno alla camera
+		if (D.X > 2000.f) { P.X -= 4000.f; } else if (D.X < -2000.f) { P.X += 4000.f; }
+		if (D.Y > 2000.f) { P.Y -= 4000.f; } else if (D.Y < -2000.f) { P.Y += 4000.f; }
+		if (D.Z < -600.f) { P.Z += 2000.f; } else if (D.Z > 1400.f) { P.Z -= 2000.f; }
+		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) : 0.f;
+		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
+	}
+	AshISM->BatchUpdateInstancesTransforms(0, X, false, true, true);
+}
+
+void AEyeTerraFX::UpdateLights(float Dt)
+{
+	for (int32 i = 0; i < Lights.Num(); ++i)
+	{
+		if (LightLife[i] <= 0.f)
+		{
+			continue;
+		}
+		LightLife[i] -= Dt;
+		const float T = FMath::Max(0.f, LightLife[i] / LightMaxLife[i]);
+		Lights[i]->SetIntensity(LightPeak[i] * T * T);
+		if (LightLife[i] <= 0.f)
+		{
+			Lights[i]->SetVisibility(false);
+		}
+	}
+}
+
+void AEyeTerraFX::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	++FrameCount;
+	StainsThisFrame = 0;
+	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
+	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
+	UpdatePool(Glow, GlowISM, Dt, World, AliveGlow);
+	UpdateAsh(Dt);
+	UpdateLights(Dt);
+}
+
+// ----------------------------------------------------------------------
+// Ricette
+// ----------------------------------------------------------------------
+static FVector RandCone(const FVector& Dir, float Spread)
+{
+	return (Dir.GetSafeNormal() + FMath::VRand() * Spread).GetSafeNormal();
+}
+
+void AEyeTerraFX::Debris(const FVector& Pos, const FLinearColor& Color, int32 Count, const FVector& BaseVel, float Speed, float Size)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * Size;
+		P.Vel = BaseVel + FMath::VRand() * Speed * FMath::FRandRange(0.3f, 1.f) + FVector(0, 0, Speed * 0.4f);
+		const float S = Size * FMath::FRandRange(0.25f, 0.6f);
+		P.Size = FVector(S);
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * FMath::FRandRange(4.f, 14.f);
+		P.Life = FMath::FRandRange(4.f, 9.f);
+		P.Gravity = 1600.f;
+		P.Color = Color * FMath::FRandRange(0.7f, 1.1f);
+		P.Flags = Collide | Bounce;
+		Spawn(P, false);
+	}
+}
+
+void AEyeTerraFX::Blood(const FVector& Pos, const FVector& Dir, int32 Count, float Speed, float Spread, bool bDark)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * 4.f;
+		P.Vel = RandCone(Dir, Spread) * Speed * FMath::FRandRange(0.25f, 1.1f);
+		const float S = FMath::FRandRange(2.5f, 7.f);
+		P.Size = FVector(S);
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * 8.f;
+		P.Life = FMath::FRandRange(2.f, 4.f);
+		P.Gravity = 1400.f;
+		P.Drag = 0.4f;
+		P.Color = bDark ? FLinearColor(0.012f, 0.01f, 0.008f) : FLinearColor(0.18f, 0.0f, 0.005f) * FMath::FRandRange(0.6f, 1.2f);
+		P.Flags = Collide | Stain;
+		Spawn(P, false);
+	}
+}
+
+void AEyeTerraFX::Gib(const FVector& Pos, const FVector& Vel, const FVector& Size, const FLinearColor& Color, const FQuat& Rot, float Life)
+{
+	FEyeParticle P;
+	P.Pos = Pos;
+	P.Vel = Vel;
+	P.Size = Size;
+	P.Rot = Rot;
+	P.Spin = FMath::VRand() * FMath::FRandRange(3.f, 10.f);
+	P.Life = Life;
+	P.Gravity = 1500.f;
+	P.Color = Color;
+	P.Flags = Collide | Bounce;
+	Spawn(P, false);
+	// Una scia di sangue dal pezzo
+	Blood(Pos, Vel.GetSafeNormal(), 5, Vel.Size() * 0.6f, 0.4f);
+}
+
+void AEyeTerraFX::Petals(const FVector& Pos, int32 Count, const FLinearColor& Color)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * 12.f;
+		P.Vel = FMath::VRand() * FMath::FRandRange(150.f, 600.f) + FVector(0, 0, 250.f);
+		P.Size = FVector(FMath::FRandRange(9.f, 16.f), FMath::FRandRange(3.f, 5.f), 0.8f);
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * FMath::FRandRange(2.f, 6.f);
+		P.Life = FMath::FRandRange(5.f, 10.f);
+		P.Gravity = 160.f;
+		P.Drag = 1.6f;
+		P.Color = Color * FMath::FRandRange(0.8f, 1.05f);
+		P.Flags = Collide | Bounce | Flutter;
+		Spawn(P, false);
+	}
+}
+
+void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, const FLinearColor& Color, float Speed)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos;
+		P.Vel = RandCone(Dir, 0.8f) * Speed * FMath::FRandRange(0.3f, 1.2f);
+		P.Size = FVector(FMath::FRandRange(6.f, 14.f), 1.2f, 1.2f);
+		P.Life = FMath::FRandRange(0.15f, 0.5f);
+		P.Gravity = 900.f;
+		P.Color = Color;
+		P.Emissive = 30.f;
+		P.Flags = AlignVel | Shrink | Collide | Bounce;
+		Spawn(P, true);
+	}
+}
+
+void AEyeTerraFX::Smoke(const FVector& Pos, int32 Count, float Size, const FLinearColor& Color, float Life, float Rise)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * Size * 0.6f;
+		P.Vel = FMath::VRand() * Rise * 0.6f + FVector(0, 0, Rise);
+		const float S = Size * FMath::FRandRange(0.5f, 1.f);
+		P.Size = FVector(S);
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * 0.4f;
+		P.Life = Life * FMath::FRandRange(0.7f, 1.2f);
+		P.Gravity = 0.f;
+		P.Drag = 0.5f;
+		P.Color = Color * FMath::FRandRange(0.8f, 1.15f);
+		P.Flags = Grow;
+		Spawn(P, false);
+	}
+}
+
+void AEyeTerraFX::Tracer(const FVector& From, const FVector& To, const FLinearColor& Color, float Speed, float Width)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 1.f)
+	{
+		return;
+	}
+	FEyeParticle P;
+	P.Pos = From + D / Len * FMath::Min(150.f, Len * 0.5f);
+	P.Vel = D / Len * Speed;
+	P.Size = FVector(FMath::Min(Len, 260.f), Width, Width);
+	P.Life = FMath::Max(0.02f, (Len - 150.f) / Speed);
+	P.Gravity = 0.f;
+	P.Color = Color;
+	P.Emissive = 20.f;
+	P.Flags = AlignVel;
+	Spawn(P, true);
+}
+
+void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
+{
+	FEyeParticle P;
+	P.Pos = Pos;
+	P.Vel = Vel;
+	P.Size = bShell ? FVector(6.f, 2.4f, 2.4f) : FVector(3.f, 1.f, 1.f);
+	P.Rot = FMath::VRand().ToOrientationQuat();
+	P.Spin = FMath::VRand() * 18.f;
+	P.Life = 12.f;
+	P.Gravity = 1200.f;
+	P.Color = bShell ? FLinearColor(0.45f, 0.02f, 0.01f) : FLinearColor(0.6f, 0.4f, 0.1f);
+	P.Flags = Collide | Bounce;
+	Spawn(P, false);
+}
+
+void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
+{
+	for (int32 i = 0; i < 26; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * Radius * 0.3f;
+		P.Vel = FMath::VRand() * Radius * FMath::FRandRange(1.f, 3.f) + FVector(0, 0, Radius);
+		const float S = Radius * FMath::FRandRange(0.25f, 0.5f);
+		P.Size = FVector(S);
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * 2.f;
+		P.Life = FMath::FRandRange(0.35f, 0.8f);
+		P.Gravity = -200.f;
+		P.Drag = 2.5f;
+		P.Color = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(1.f, 0.15f, 0.02f), FMath::FRand());
+		P.Emissive = 12.f;
+		P.Flags = Fade | Grow;
+		Spawn(P, true);
+	}
+	Smoke(Pos + FVector(0, 0, Radius * 0.3f), 18, Radius * 0.45f, FLinearColor(0.03f, 0.028f, 0.025f), 6.f, Radius * 0.5f);
+	Sparks(Pos, FVector::UpVector, 30, FLinearColor(1.f, 0.6f, 0.2f), 2200.f);
+	Flash(Pos + FVector(0, 0, 100), FLinearColor(1.f, 0.5f, 0.15f), 400000.f, Radius * 8.f, 0.5f);
+}
+
+void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Intensity, float Radius, float Life)
+{
+	if (Lights.Num() == 0)
+	{
+		for (int32 i = 0; i < 10; ++i)
+		{
+			UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+			L->SetupAttachment(RootComponent);
+			L->SetMobility(EComponentMobility::Movable);
+			L->SetCastShadows(false);
+			L->SetVisibility(false);
+			L->bUseInverseSquaredFalloff = true;
+			L->RegisterComponent();
+			Lights.Add(L);
+			LightLife.Add(0.f);
+			LightMaxLife.Add(1.f);
+			LightPeak.Add(0.f);
+		}
+	}
+	const int32 i = LightCursor;
+	LightCursor = (LightCursor + 1) % Lights.Num();
+	UPointLightComponent* L = Lights[i];
+	L->SetWorldLocation(Pos);
+	L->SetLightColor(Color);
+	L->SetAttenuationRadius(Radius);
+	L->SetIntensity(Intensity);
+	L->SetVisibility(true);
+	LightLife[i] = Life;
+	LightMaxLife[i] = Life;
+	LightPeak[i] = Intensity;
+}
+
+void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 1.f)
+	{
+		return;
+	}
+	FEyeParticle P;
+	P.Pos = (From + To) * 0.5f;
+	P.Vel = FVector::ZeroVector;
+	P.Size = FVector(Len, Width, Width);
+	P.Rot = FRotationMatrix::MakeFromX(D / Len).ToQuat();
+	P.Life = Life;
+	P.Gravity = 0.f;
+	P.Color = Color;
+	P.Emissive = 25.f;
+	P.Flags = Fade;
+	Spawn(P, true);
+}
+
+void AEyeTerraFX::LightShards(const FVector& Pos, int32 Count, const FLinearColor& Color, float Speed)
+{
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FEyeParticle P;
+		P.Pos = Pos + FMath::VRand() * 30.f;
+		P.Vel = FMath::VRand() * Speed * FMath::FRandRange(0.3f, 1.f);
+		P.Size = FVector(FMath::FRandRange(6.f, 22.f));
+		P.Rot = FMath::VRand().ToOrientationQuat();
+		P.Spin = FMath::VRand() * 6.f;
+		P.Life = FMath::FRandRange(1.5f, 3.5f);
+		P.Gravity = 300.f;
+		P.Drag = 0.8f;
+		P.Color = Color;
+		P.Emissive = 15.f;
+		P.Flags = Fade | Shrink | Collide | Bounce;
+		Spawn(P, true);
+	}
+}

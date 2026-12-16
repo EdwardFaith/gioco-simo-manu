@@ -1,0 +1,123 @@
+// EYE IN THE SKY - TERRA: gli effetti, tutti a cubetti come il mondo.
+//
+// Due "piscine" di istanze (InstancedStaticMesh): cubi opachi (schegge, sangue,
+// pezzi di corpo, bossoli, fumo, petali, cenere) e cubi luminosi additivi
+// (scintille, fiammate, traccianti, braci, schegge di luce celeste). Ogni cubo
+// ha la sua fisica leggera e collide con i voxel del mondo: il sangue che cade
+// SPORCA i blocchi (restano rossi), i pezzi rimbalzano e restano a terra.
+// Piu' un piccolo gruppo di luci puntiformi riciclate per i lampi.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeTerraFX.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UPointLightComponent;
+class AEyeVoxelWorld;
+
+namespace EyeFX
+{
+	enum EFlags : uint16
+	{
+		Collide = 1 << 0,   // si ferma/rimbalza sui voxel
+		Bounce = 1 << 1,    // rimbalza e poi resta a terra
+		Stain = 1 << 2,     // sangue: sporca il blocco che tocca
+		Shrink = 1 << 3,    // si rimpicciolisce con la vita
+		Grow = 1 << 4,      // fumo: cresce
+		AlignVel = 1 << 5,  // allungato lungo la velocita' (traccianti)
+		Flutter = 1 << 6,   // petali e cenere: volteggiano
+		Fade = 1 << 7,      // (luminosi) l'intensita' cala con la vita
+		Sleeping = 1 << 8,  // fermo a terra
+		Follow = 1 << 9,    // cenere: si ricicla attorno alla camera
+	};
+}
+
+struct FEyeParticle
+{
+	FVector Pos = FVector::ZeroVector;
+	FVector Vel = FVector::ZeroVector;
+	FVector Size = FVector(10.f);       // uu
+	FQuat Rot = FQuat::Identity;
+	FVector Spin = FVector::ZeroVector; // rad/s (asse * velocita')
+	float Life = 1.f;
+	float MaxLife = 1.f;
+	float Gravity = 980.f;
+	float Drag = 0.f;
+	FLinearColor Color = FLinearColor::White;
+	float Emissive = 0.f;
+	uint16 Flags = 0;
+	bool bAlive = false;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeTerraFX : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeTerraFX();
+
+	static AEyeTerraFX* Get(const UObject* WorldContext);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Generico. bGlow = cubo luminoso additivo. */
+	void Spawn(const FEyeParticle& P, bool bGlow);
+
+	// --- Ricette ---
+	void Debris(const FVector& Pos, const FLinearColor& Color, int32 Count, const FVector& BaseVel, float Speed, float Size);
+	void Blood(const FVector& Pos, const FVector& Dir, int32 Count, float Speed, float Spread = 0.6f, bool bDark = false);
+	void Gib(const FVector& Pos, const FVector& Vel, const FVector& Size, const FLinearColor& Color, const FQuat& Rot, float Life = 45.f);
+	void Petals(const FVector& Pos, int32 Count, const FLinearColor& Color);
+	void Sparks(const FVector& Pos, const FVector& Dir, int32 Count, const FLinearColor& Color, float Speed = 900.f);
+	void Smoke(const FVector& Pos, int32 Count, float Size, const FLinearColor& Color, float Life = 4.f, float Rise = 60.f);
+	void Tracer(const FVector& From, const FVector& To, const FLinearColor& Color, float Speed = 30000.f, float Width = 3.f);
+	void Casing(const FVector& Pos, const FVector& Vel, bool bShell);
+	void Fireball(const FVector& Pos, float Radius);
+	void Flash(const FVector& Pos, const FLinearColor& Color, float Intensity, float Radius, float Life);
+	void Beam(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life);
+	void LightShards(const FVector& Pos, int32 Count, const FLinearColor& Color, float Speed);
+
+	int32 GetAliveCount() const { return AliveSolid + AliveGlow; }
+
+	/** Cenere che cade attorno a questo punto (la camera). */
+	FVector AshCenter = FVector::ZeroVector;
+	FLinearColor AshColor = FLinearColor(0.45f, 0.43f, 0.4f);
+	float AshDensity = 1.f;
+
+private:
+	struct FPool
+	{
+		TArray<FEyeParticle> Parts;
+		TArray<FTransform> Xf;
+		TArray<uint8> Dirty;
+		int32 Cursor = 0;
+		bool bCustomDirty = false;
+	};
+
+	void InitPool(FPool& Pool, UInstancedStaticMeshComponent* ISM, int32 Count);
+	void UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, float Dt, AEyeVoxelWorld* World, int32& OutAlive);
+	void SpawnIn(FPool& Pool, UInstancedStaticMeshComponent* ISM, const FEyeParticle& P);
+	void UpdateAsh(float Dt);
+	void UpdateLights(float Dt);
+
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SolidISM;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AshISM;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
+
+	FPool Solid, Glow;
+	TArray<float> LightLife, LightMaxLife, LightPeak;
+	int32 LightCursor = 0;
+	TArray<FVector> AshPos;
+	TArray<FVector> AshVel;
+	int32 AliveSolid = 0, AliveGlow = 0;
+	int32 StainsThisFrame = 0;
+	uint32 FrameCount = 0;
+	float Time = 0.f;
+
+	static constexpr int32 MaxSolid = 5000;
+	static constexpr int32 MaxGlow = 2500;
+	static constexpr int32 MaxAsh = 700;
+};

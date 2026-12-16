@@ -1,0 +1,2101 @@
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeSkyWar.h"
+#include "Terra/EyeColossus.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeSeaWar.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraItems.h"
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeTerraGrass.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/AudioComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "UnrealClient.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	AEyeSurvivor* ThePlayer(const UObject* Ctx)
+	{
+		const UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	}
+
+	struct FBiomeLook
+	{
+		FLinearColor Fog;
+		float Density;
+		float Ash;
+		FLinearColor AshColor;
+	};
+
+	FBiomeLook LookOf(EBiome B)
+	{
+		switch (B)
+		{
+		case EBiome::City:      return { FLinearColor(0.42f, 0.13f, 0.07f), 0.013f, 0.5f, FLinearColor(0.35f, 0.3f, 0.28f) };
+		case EBiome::EyeForest: return { FLinearColor(0.55f, 0.44f, 0.10f), 0.030f, 0.2f, FLinearColor(0.7f, 0.62f, 0.3f) };
+		case EBiome::Fungal:    return { FLinearColor(0.22f, 0.14f, 0.32f), 0.020f, 0.6f, FLinearColor(0.4f, 0.8f, 0.7f) };
+		case EBiome::Crater:    return { FLinearColor(0.48f, 0.22f, 0.07f), 0.010f, 0.7f, FLinearColor(0.25f, 0.2f, 0.18f) };
+		case EBiome::Ashlands:  return { FLinearColor(0.30f, 0.28f, 0.26f), 0.018f, 1.0f, FLinearColor(0.55f, 0.53f, 0.5f) };
+		case EBiome::Mountains: return { FLinearColor(0.24f, 0.26f, 0.31f), 0.006f, 0.4f, FLinearColor(0.75f, 0.75f, 0.78f) };
+		case EBiome::Shore:     return { FLinearColor(0.17f, 0.30f, 0.14f), 0.015f, 0.3f, FLinearColor(0.4f, 0.5f, 0.35f) };
+		case EBiome::FleshSwamp:  return { FLinearColor(0.38f, 0.06f, 0.07f), 0.034f, 0.4f, FLinearColor(0.6f, 0.15f, 0.12f) };
+		case EBiome::GlassDesert: return { FLinearColor(0.30f, 0.45f, 0.42f), 0.008f, 0.6f, FLinearColor(0.7f, 0.9f, 0.85f) };
+		case EBiome::Winter:      return { FLinearColor(0.36f, 0.40f, 0.46f), 0.022f, 1.0f, FLinearColor(0.85f, 0.88f, 0.92f) };
+		case EBiome::Sea:         return { FLinearColor(0.20f, 0.30f, 0.33f), 0.009f, 0.5f, FLinearColor(0.55f, 0.65f, 0.68f) };
+		case EBiome::Industrial:  return { FLinearColor(0.45f, 0.36f, 0.16f), 0.032f, 1.0f, FLinearColor(0.42f, 0.36f, 0.25f) };
+		default:                return { FLinearColor(0.3f, 0.25f, 0.15f), 0.02f, 0.5f, FLinearColor(0.4f, 0.4f, 0.4f) };
+		}
+	}
+
+	FLinearColor PickupColor(int32 Type)
+	{
+		switch (Type)
+		{
+		case 0: return FLinearColor(0.9f, 0.7f, 0.2f);
+		case 1: return FLinearColor(0.85f, 0.12f, 0.08f);
+		case 2: return FLinearColor(0.3f, 0.8f, 0.3f);
+		case 3: return FLinearColor(0.35f, 0.45f, 0.15f);
+		default: return FLinearColor(0.2f, 0.7f, 1.f);
+		}
+	}
+}
+
+// ======================================================================
+// Il regista
+// ======================================================================
+AEyeTerraDirector::AEyeTerraDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
+	Sun->SetupAttachment(RootComponent);
+	Sun->SetMobility(EComponentMobility::Movable);
+
+	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
+	SkyLight->SetupAttachment(RootComponent);
+	SkyLight->SetMobility(EComponentMobility::Movable);
+	SkyLight->bRealTimeCapture = true;
+	SkyLight->bLowerHemisphereIsBlack = false;
+
+	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
+	Atmosphere->SetupAttachment(RootComponent);
+
+	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
+	Fog->SetupAttachment(RootComponent);
+
+	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
+	Post->SetupAttachment(RootComponent);
+	Post->bUnbound = true;
+
+	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("Clouds"));
+	Clouds->SetupAttachment(RootComponent);
+}
+
+AEyeTerraDirector* AEyeTerraDirector::Get(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeTerraDirector> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeTerraDirector> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	return nullptr;
+}
+
+void AEyeTerraDirector::BeginPlay()
+{
+	Super::BeginPlay();
+	SetupEnvironment();
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		WindLoop = S->Loop(TEXT("amb_wind"), 0.5f);
+		DroneLoop = S->Loop(TEXT("amb_drone"), 0.35f);
+		WarLoop = S->Loop(TEXT("amb_war"), 0.4f);
+	}
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		const FIntPoint Site = W->GetGen().ShipSite(0);
+		const FColumnSample S = W->GetGen().Sample(Site.X, Site.Y);
+		ShipLocation = FVector(Site.X * VoxelSize, Site.Y * VoxelSize, S.Height * VoxelSize);
+	}
+}
+
+void AEyeTerraDirector::SetupEnvironment()
+{
+	// La luce viene dall'Occhio (AEyeTerraSky): direzione, colore e forza
+	// cambiano con l'ora. Il disco del sole dell'atmosfera non si vede: il
+	// sole e' l'Occhio.
+	Sun->SetWorldRotation(FRotator(-11.f, 62.f, 0.f));
+	Sun->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
+	Sun->SetIntensity(6.5f);
+	Sun->SetLightColor(FLinearColor(1.f, 0.62f, 0.38f));
+	Sun->SetAtmosphereSunLight(true);
+	Sun->SetForwardShadingPriority(1);
+	Sun->SetDynamicShadowDistanceMovableLight(12000.f);
+	Sun->SetDynamicShadowCascades(4);
+	Sun->SetCastShadows(true);
+	// ombre morbide (il sole e' un occhio grande) e ombre di contatto sui dettagli piccoli
+	Sun->LightSourceAngle = 1.2f;
+	Sun->ContactShadowLength = 0.04f;
+	Sun->MarkRenderStateDirty();
+
+	SkyLight->SetIntensity(1.5f);
+	SkyLight->SetLowerHemisphereColor(FLinearColor(0.06f, 0.04f, 0.03f));
+
+	// Cielo: polvere e cenere (Mie alto, che assorbe), blu spento
+	Atmosphere->SetRayleighScattering(FLinearColor(0.26f, 0.32f, 0.5f));
+	Atmosphere->SetRayleighScatteringScale(0.026f);
+	Atmosphere->SetMieScattering(FLinearColor(0.9f, 0.75f, 0.55f));
+	Atmosphere->SetMieScatteringScale(0.012f);
+	Atmosphere->SetMieAbsorption(FLinearColor(0.5f, 0.6f, 0.8f));
+	Atmosphere->SetMieAbsorptionScale(0.006f);
+	Atmosphere->SetMieAnisotropy(0.85f);
+	Atmosphere->SetMieExponentialDistribution(2.4f);
+	Atmosphere->SetOtherAbsorption(FLinearColor(0.2f, 0.4f, 0.9f));
+	Atmosphere->SetOtherAbsorptionScale(0.0012f);
+	Atmosphere->SetMultiScatteringFactor(1.f);
+	Atmosphere->SetGroundAlbedo(FColor(40, 30, 24));
+	Atmosphere->SetAerialPespectiveViewDistanceScale(0.32f);
+	// il cielo piu' chiaro del suolo: le sagome lontane (colossi, navi) si staccano
+	Atmosphere->SetSkyLuminanceFactor(FLinearColor(2.4f, 1.9f, 1.5f));
+
+	// Nebbia bassa e velenosa, volumetrica (i raggi del sole ci passano dentro)
+	Fog->SetWorldLocation(FVector(0, 0, WaterLevel * VoxelSize));
+	Fog->SetFogDensity(0.03f);
+	Fog->SetFogHeightFalloff(0.22f);
+	Fog->SetFogInscatteringColor(FogColor);
+	Fog->SetDirectionalInscatteringColor(FLinearColor(0.9f, 0.45f, 0.18f));
+	Fog->SetDirectionalInscatteringExponent(6.f);
+	Fog->SetFogMaxOpacity(0.985f);   // il lontano si perde davvero
+	Fog->SetStartDistance(300.f);
+	Fog->SetVolumetricFog(true);
+	Fog->SetVolumetricFogScatteringDistribution(0.6f);
+	Fog->SetVolumetricFogExtinctionScale(1.6f);
+	Fog->SetVolumetricFogAlbedo(FColor(200, 180, 160));
+	Fog->SetVolumetricFogDistance(9000.f);
+
+	// Nuvole: il cielo coperto di fumo
+	if (UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+	{
+		Clouds->SetMaterial(CloudMat);
+		Clouds->SetLayerBottomAltitude(2.2f);
+		Clouds->SetLayerHeight(5.f);
+		Clouds->SetTracingMaxDistance(60.f);
+	}
+	else
+	{
+		Clouds->SetVisibility(false);
+	}
+
+	// Pellicola cinematografica: colori pieni ma non accesi, ombre fredde e luci calde
+	// (prima era tutto velato di seppia), grana fine, vignetta e aberrazione leggere
+	FPostProcessSettings& P = Post->Settings;
+	P.bOverride_ColorSaturation = true;
+	P.ColorSaturation = FVector4(BaseSaturation, BaseSaturation, BaseSaturation, 1.f);
+	P.bOverride_ColorContrast = true;
+	P.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	P.bOverride_ColorGain = true;
+	P.ColorGain = FVector4(1.03f, 1.f, 0.96f, 1.f);
+	P.bOverride_ColorGammaShadows = true;
+	P.ColorGammaShadows = FVector4(0.94f, 0.99f, 1.05f, 1.f);
+	P.bOverride_ColorSaturationHighlights = true;
+	P.ColorSaturationHighlights = FVector4(0.9f, 0.9f, 0.9f, 1.f);
+	P.bOverride_FilmGrainIntensity = true;
+	P.FilmGrainIntensity = 0.12f;
+	P.bOverride_VignetteIntensity = true;
+	P.VignetteIntensity = 0.45f;
+	P.bOverride_SceneFringeIntensity = true;
+	P.SceneFringeIntensity = 0.2f;
+	// il taglio "atomico": ombre verde-petrolio, luci color brace, mezzitoni piu' duri
+	P.bOverride_ColorGainHighlights = true;
+	P.ColorGainHighlights = FVector4(1.06f, 0.99f, 0.9f, 1.f);
+	P.bOverride_ColorContrastShadows = true;
+	P.ColorContrastShadows = FVector4(1.05f, 1.05f, 1.05f, 1.f);
+	P.bOverride_ColorOffsetShadows = true;
+	P.ColorOffsetShadows = FVector4(-0.004f, 0.002f, 0.004f, 0.f);
+	P.bOverride_ColorSaturationMidtones = true;
+	P.ColorSaturationMidtones = FVector4(1.05f, 1.f, 0.95f, 1.f);
+	// Lumen un po' piu' fine (la luce rimbalza meglio nelle stanze e nella metro)
+	P.bOverride_LumenFinalGatherQuality = true;
+	P.LumenFinalGatherQuality = 1.5f;
+	P.bOverride_LumenSceneLightingQuality = true;
+	P.LumenSceneLightingQuality = 1.25f;
+	P.bOverride_BloomIntensity = true;
+	P.BloomIntensity = 0.9f;
+	P.bOverride_AutoExposureBias = true;
+	P.AutoExposureBias = 0.f;
+	// la resa: un filo di mosso sui movimenti veloci, riflessi di lente sulle luci forti,
+	// esposizione locale (le ombre non si chiudono nel nero, i neon non bruciano)
+	P.bOverride_MotionBlurAmount = true;
+	P.MotionBlurAmount = 0.3f;
+	P.bOverride_MotionBlurMax = true;
+	P.MotionBlurMax = 3.f;
+	P.bOverride_LensFlareIntensity = true;
+	P.LensFlareIntensity = 0.35f;
+	P.bOverride_LocalExposureHighlightContrastScale = true;
+	P.LocalExposureHighlightContrastScale = 0.8f;
+	P.bOverride_LocalExposureShadowContrastScale = true;
+	P.LocalExposureShadowContrastScale = 0.85f;
+	P.bOverride_BloomThreshold = true;
+	P.BloomThreshold = 1.2f;
+}
+
+void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Player || !W)
+	{
+		return;
+	}
+	const FVector P = Player->GetActorLocation();
+	const EBiome B = W->BiomeAt(P);
+	if (B != CurrentBiome)
+	{
+		BiomeTimer += Dt;
+		if (BiomeTimer > 1.2f || CurrentBiome == EBiome::Num)
+		{
+			CurrentBiome = B;
+			BiomeTimer = 0.f;
+			Player->ShowMessage(BiomeName(B), 3.5f, true);
+		}
+	}
+	else
+	{
+		BiomeTimer = 0.f;
+	}
+	const FBiomeLook L = LookOf(CurrentBiome);
+	// la tinta della nebbia un po' meno carica: l'aria sporca, non un filtro colorato
+	const float FogLum = L.Fog.GetLuminance();
+	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), 0.25f);
+	FogColor = FMath::Lerp(FogColor, FogSoft, FMath::Min(1.f, Dt * 0.5f));
+	// L'ora del giorno: l'Occhio comanda la luce e il colore del cielo
+	FLinearColor FogTint = FLinearColor::White;
+	if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this))
+	{
+		const FEyeSkyLook& SL = Sky->GetLook();
+		Sun->SetWorldRotation((-Sky->GetSunDir()).Rotation());
+		Sun->SetIntensity(SL.SunIntensity);
+		Sun->SetLightColor(SL.SunColor);
+		SkyLight->SetIntensity(SL.SkyLight);
+		Fog->SetDirectionalInscatteringColor(SL.SunColor * 0.9f);
+		FogTint = SL.FogTint;
+		SkyRefresh -= Dt;
+		if (SkyRefresh <= 0.f)
+		{
+			// l'atmosfera si ricalcola: non a ogni fotogramma
+			SkyRefresh = 0.2f;
+			Atmosphere->SetRayleighScattering(SL.Rayleigh);
+			Atmosphere->SetSkyLuminanceFactor(SL.SkyTint);
+		}
+	}
+	FogDensityTarget = FMath::Lerp(FogDensityTarget, L.Density, FMath::Min(1.f, Dt * 0.5f));
+	// la nebbia OVATTA la distanza: vicino si vede bene, oltre i 150-250 m il mondo sparisce nel fumo
+	const float Density = FogDensityTarget * 1.9f + 0.012f;
+	Fog->SetFogInscatteringColor(FogColor * FogTint);
+	Fog->SetFogDensity(Density);
+	Fog->SetVolumetricFogEmissive(FogColor * FogTint * 0.003f);
+	// il fumo basso che striscia fra le rovine: un secondo strato di nebbia, fitto, alto pochi metri,
+	// che segue la quota del suolo sotto di te e respira piano
+	SmokeTimer += Dt;
+	SmokeRefresh -= Dt;
+	if (SmokeRefresh <= 0.f)
+	{
+		SmokeRefresh = 0.5f;   // non a ogni fotogramma: costa ricostruire lo stato della nebbia
+		const float Surface = W->GroundZ(P);
+		// sotto il terreno naturale (non solo sotto un tetto: le case restano come sono)
+		const FIntVector V = AEyeVoxelWorld::ToVoxel(P);
+		bUnderground = P.Z < FMath::Min(Surface, W->GetGen().Sample(V.X, V.Y).Height * VoxelSize) - 300.f;
+		// il tuo bunker (il terreno li' e' stato spianato: il campione naturale non basta)
+		EyeTerra::FPlace Bk;
+		if (!bUnderground && W->GetGen().HomeBunker(Bk))
+		{
+			bUnderground = FMath::Abs(V.X - Bk.Center.X) <= 46 && FMath::Abs(V.Y - Bk.Center.Y) <= 30 && V.Z < Bk.Ground - 2;
+		}
+		const float GroundHere = FMath::Min(Surface, P.Z);
+		// sottoterra niente fumo fitto all'altezza degli occhi: resta solo la foschia
+		Fog->SetSecondFogDensity(bUnderground ? Density * 0.3f : Density * (1.6f + 0.5f * FMath::Sin(SmokeTimer * 0.07f)));
+		Fog->SetSecondFogHeightFalloff(1.4f);
+		Fog->SetSecondFogHeightOffset(GroundHere - Fog->GetComponentLocation().Z + 250.f);
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->AshCenter = Player->GetEye();
+		// sottoterra la cenere non cade (e i fiocchi davanti agli occhi sembrerebbero blocchi)
+		FX->AshDensity = bUnderground ? 0.f : FMath::Lerp(FX->AshDensity, L.Ash, FMath::Min(1.f, Dt * 0.5f));
+		FX->AshColor = FMath::Lerp(FX->AshColor, L.AshColor, FMath::Min(1.f, Dt * 0.5f));
+	}
+	// Sott'acqua: tutto verde e cieco
+	FPostProcessSettings& PS = Post->Settings;
+	const bool bUnder = Player->IsUnderwater();
+	PS.bOverride_SceneColorTint = true;
+	PS.SceneColorTint = bUnder ? FLinearColor(0.35f, 0.7f, 0.3f) : FLinearColor::White;
+	// Poca vita: il mondo perde colore
+	const float Hurt = 1.f - FMath::Clamp(Player->GetHealth() / 60.f, 0.f, 1.f);
+	const float Sat = BaseSaturation * (1.f - Hurt * 0.75f);
+	PS.ColorSaturation = FVector4(Sat + Hurt * 0.2f, Sat, Sat, 1.f);
+	PS.VignetteIntensity = 0.45f + Hurt * 0.7f;
+	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'
+	ExposureBias = FMath::FInterpTo(ExposureBias, bUnderground ? -1.3f : 0.f, Dt, 1.5f);
+	PS.AutoExposureBias = ExposureBias;
+
+	// Suoni lontani: campane che nessuno suona, pianti
+	UEyeSfx* S = UEyeSfx::Get(this);
+	BellTimer -= Dt;
+	if (S && BellTimer <= 0.f)
+	{
+		BellTimer = FMath::FRandRange(35.f, 80.f);
+		const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+		S->PlayFar(TEXT("bell"), P + Dir * FMath::FRandRange(40000.f, 90000.f), 0.7f, FMath::FRandRange(0.8f, 1.0f));
+	}
+	MournTimer -= Dt;
+	if (S && MournTimer <= 0.f)
+	{
+		MournTimer = FMath::FRandRange(14.f, 30.f);
+		const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+		S->PlayFar(TEXT("daisy_wail"), P + Dir * FMath::FRandRange(4000.f, 9000.f), 0.35f, FMath::FRandRange(0.7f, 0.95f), 20000.f);
+	}
+	if (WindLoop)
+	{
+		const float Alt = FMath::Clamp((P.Z / VoxelSize - 60.f) / 80.f, 0.f, 1.f);
+		WindLoop->SetVolumeMultiplier(0.35f + Alt * 0.6f + (CurrentBiome == EBiome::Ashlands ? 0.25f : 0.f));
+	}
+}
+
+// ----------------------------------------------------------------------
+// Chi abita i dintorni
+// ----------------------------------------------------------------------
+int32 AEyeTerraDirector::CountEnemies(bool bHostileOnly) const
+{
+	int32 N = 0;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && (!bHostileOnly || It->IsHostile()))
+		{
+			++N;
+		}
+	}
+	return N;
+}
+
+bool AEyeTerraDirector::IsSafeZone(const FVector& P, float Extra) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	EyeTerra::FPlace B;
+	if (!W || !W->GetGen().HomeBunker(B)) { return false; }
+	const FVector C((B.Center.X + 0.5f) * VoxelSize, (B.Center.Y + 0.5f) * VoxelSize, P.Z);
+	return FVector::Dist2D(P, C) < 11000.f + Extra;
+}
+
+bool AEyeTerraDirector::FindSpawnSpot(const FVector& Around, float MinDist, float MaxDist, FVector& Out) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return false;
+	}
+	for (int32 Try = 0; Try < 16; ++Try)
+	{
+		const float A = FMath::FRandRange(0.f, 2.f * PI);
+		const float D = FMath::FRandRange(MinDist, MaxDist);
+		FVector P = Around + FVector(FMath::Cos(A) * D, FMath::Sin(A) * D, 0.f);
+		if (!W->IsGeneratedAt(P) || IsSafeZone(P, 3000.f))
+		{
+			continue;
+		}
+		const float Z = W->GroundZ(P);
+		if (Z < (WaterLevel + 1) * VoxelSize)
+		{
+			continue; // mare tossico
+		}
+		P.Z = Z + 2.f;
+		if (W->BoxBlocked(P, FVector(30.f, 30.f, 180.f)))
+		{
+			continue;
+		}
+		Out = P;
+		return true;
+	}
+	return false;
+}
+
+AEyeTerraEnemy* AEyeTerraDirector::SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	const FTransform Xf(FRotator::ZeroRotator, Feet);
+	AEyeTerraEnemy* E = World->SpawnActorDeferred<AEyeTerraEnemy>(AEyeTerraEnemy::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (E)
+	{
+		E->Setup(Kind);
+		UGameplayStatics::FinishSpawningActor(E, Xf);
+	}
+	return E;
+}
+
+void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
+{
+	if (!bSpawning || !Player || Player->IsDead() || !Player->IsReady())
+	{
+		return;
+	}
+	const FVector P = Player->GetActorLocation();
+	// a casa (e nei primi minuti) si respira: nessun ostile nuovo, e chi gira nella zona sicura senza
+	// che tu lo veda se ne va
+	const bool bHome = IsSafeZone(P);
+	const bool bCalm = bHome || IsGrace();
+	CleanTimer -= Dt;
+	if (bHome && CleanTimer <= 0.f)
+	{
+		CleanTimer = 2.f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && It->IsHostile() && It->PlaceId == 0 && IsSafeZone(It->GetActorLocation(), 1500.f) && !It->WasRecentlyRendered(1.f))
+			{
+				It->Destroy();
+			}
+		}
+	}
+	if (bCalm)
+	{
+		// i timer ripartono a casa: uscendo non arriva tutto insieme
+		WaveTimer = FMath::Max(WaveTimer, 45.f);
+		GangTimer = FMath::Max(GangTimer, 60.f);
+		CelestialTimer = FMath::Max(CelestialTimer, 50.f);
+	}
+	SpawnTimer -= Dt;
+	if (SpawnTimer <= 0.f && bCalm)
+	{
+		// solo le margherite dolenti (innocenti), e lontano
+		SpawnTimer = FMath::FRandRange(4.f, 8.f);
+	}
+	else if (SpawnTimer <= 0.f)
+	{
+		SpawnTimer = FMath::FRandRange(2.5f, 5.f);
+		const int32 Hostile = CountEnemies(true);
+		const int32 All = CountEnemies(false);
+		const EBiome B = CurrentBiome;
+		const AEyeTerraSky* SkyNow = AEyeTerraSky::Get(this);
+		const bool bNightSpawn = SkyNow && SkyNow->IsNight();
+		const bool bMournful = (B == EBiome::City || B == EBiome::EyeForest || B == EBiome::Ashlands);
+		if (bMournful && All - Hostile < 5 && FMath::FRand() < 0.5f)
+		{
+			FVector Spot;
+			if (FindSpawnSpot(P, 2200.f, 5000.f, Spot))
+			{
+				SpawnEnemy(EEyeEnemyKind::Mourner, Spot);
+			}
+		}
+		else if (Hostile < (bNightSpawn ? 9 : 7))
+		{
+			float R = FMath::FRand();
+			EEyeEnemyKind K = EEyeEnemyKind::Raider;
+			auto Pick = [&R, &K](float Chance, EEyeEnemyKind Kind) { if (R >= 0.f && R < Chance) { K = Kind; R = -1.f; } else if (R >= 0.f) { R -= Chance; } };
+			switch (B)
+			{
+			case EBiome::City:      Pick(0.5f, EEyeEnemyKind::Raider); Pick(0.3f, EEyeEnemyKind::Cutter); Pick(0.2f, EEyeEnemyKind::Spider); break;
+			case EBiome::EyeForest: Pick(0.45f, EEyeEnemyKind::Cutter); Pick(0.35f, EEyeEnemyKind::Raider); Pick(0.2f, EEyeEnemyKind::Spider); break;
+			case EBiome::Fungal:    Pick(0.45f, EEyeEnemyKind::Spider); Pick(0.3f, EEyeEnemyKind::Cutter); Pick(0.25f, EEyeEnemyKind::Raider); break;
+			case EBiome::Crater:    Pick(0.65f, EEyeEnemyKind::Spider); Pick(0.35f, EEyeEnemyKind::Raider); break;
+			case EBiome::Mountains: Pick(0.5f, EEyeEnemyKind::Spider); Pick(0.5f, EEyeEnemyKind::Raider); break;
+			case EBiome::Shore:     Pick(0.5f, EEyeEnemyKind::Cutter); Pick(0.5f, EEyeEnemyKind::Raider); break;
+			case EBiome::FleshSwamp:  Pick(0.5f, EEyeEnemyKind::Cutter); Pick(0.3f, EEyeEnemyKind::Spider); Pick(0.2f, EEyeEnemyKind::Raider); break;
+			case EBiome::GlassDesert: Pick(0.5f, EEyeEnemyKind::Spider); Pick(0.3f, EEyeEnemyKind::Raider); Pick(0.2f, EEyeEnemyKind::Cutter); break;
+			case EBiome::Winter:      Pick(0.5f, EEyeEnemyKind::Raider); Pick(0.3f, EEyeEnemyKind::Cutter); Pick(0.2f, EEyeEnemyKind::Spider); break;
+			case EBiome::Industrial:  Pick(0.55f, EEyeEnemyKind::Bandit); Pick(0.25f, EEyeEnemyKind::Raider); Pick(0.2f, EEyeEnemyKind::Spider); break;
+			case EBiome::Sea:         Pick(0.6f, EEyeEnemyKind::Cutter); Pick(0.4f, EEyeEnemyKind::Raider); break;
+			default:                Pick(0.5f, EEyeEnemyKind::Raider); Pick(0.3f, EEyeEnemyKind::Cutter); Pick(0.2f, EEyeEnemyKind::Spider); break;
+			}
+			FVector Spot;
+			if (FindSpawnSpot(P, 3000.f, 6000.f, Spot))
+			{
+				// i ragni vengono in tre
+				const int32 N = (K == EEyeEnemyKind::Spider) ? FMath::RandRange(1, 3) : 1;
+				for (int32 i = 0; i < N; ++i)
+				{
+					SpawnEnemy(K, Spot + FVector(i * 140.f, i * 90.f, 0.f));
+				}
+			}
+		}
+	}
+
+	// Ondata: una banda di predoni che arriva da una direzione sola
+	WaveTimer -= Dt;
+	if (WaveTimer <= 0.f)
+	{
+		WaveTimer = FMath::FRandRange(60.f, 100.f);
+		FVector Spot;
+		if (FindSpawnSpot(P, 4500.f, 6000.f, Spot))
+		{
+			const int32 N = FMath::RandRange(4, 6);
+			for (int32 i = 0; i < N; ++i)
+			{
+				FVector S2 = Spot + FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), 0.f);
+				if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+				{
+					if (!W->IsGeneratedAt(S2)) { continue; }
+					S2.Z = W->GroundZ(S2) + 2.f;
+				}
+				if (AEyeTerraEnemy* E = SpawnEnemy(i % 3 == 0 ? EEyeEnemyKind::Cutter : EEyeEnemyKind::Raider, S2))
+				{
+					E->Alert(P);
+				}
+			}
+			Player->ShowMessage(TEXT("ARRIVANO"), 2.f, false);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("raider_shout"), Spot, 1.f, 0.8f, 20000.f); }
+		}
+	}
+
+	// Una banda di banditi che gira per il pianeta (ostili: rapinano)
+	GangTimer -= Dt;
+	if (GangTimer <= 0.f)
+	{
+		GangTimer = FMath::FRandRange(100.f, 170.f);
+		FVector Spot;
+		if (CurrentBiome != EBiome::Fungal && FindSpawnSpot(P, 5000.f, 7000.f, Spot))
+		{
+			const int32 N = FMath::RandRange(3, 5);
+			for (int32 i = 0; i < N; ++i)
+			{
+				FVector S2 = Spot + FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), 0.f);
+				if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+				{
+					if (!W->IsGeneratedAt(S2)) { continue; }
+					S2.Z = W->GroundZ(S2) + 2.f;
+				}
+				if (AEyeTerraEnemy* E = SpawnEnemy((i == 0 && FMath::FRand() < 0.6f) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S2))
+				{
+					E->SetHome(Spot, 2500.f);
+				}
+			}
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("bandit_shout"), Spot, 1.f, 0.9f, 20000.f); }
+		}
+	}
+
+	// Un essere celeste scende a guardare. Di notte sono di piu' (e peggiori)
+	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	const bool bNight = Sky && Sky->IsNight();
+	CelestialTimer -= Dt * (bNight ? 2.2f : 1.f);
+	if (CelestialTimer <= 0.f)
+	{
+		CelestialTimer = FMath::FRandRange(80.f, 140.f);
+		int32 Count = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			Count += (!It->IsDead() && It->IsCelestial() && It->PlaceId == 0) ? 1 : 0;
+		}
+		if (Count < (bNight ? 3 : 1))
+		{
+			const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+			FVector At = P + Dir * 7000.f;
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+			{
+				At.Z = FMath::Max(W->GroundZ(P), (float)(W->SampleAt(At).Height * VoxelSize)) + 2500.f;
+			}
+			const float R = FMath::FRand();
+			const EEyeEnemyKind K = (R < 0.45f) ? EEyeEnemyKind::Celestial : (R < 0.75f ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Wheel);
+			SpawnEnemy(K, At);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("celestial_choir"), At, 1.f, 0.7f, 60000.f); }
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Proiettili nemici: traccianti lenti, si schivano
+// ----------------------------------------------------------------------
+void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, float Damage, AActor* Shooter, const FLinearColor& Color, float Explode)
+{
+	FEyeBullet B;
+	B.Pos = Start;
+	B.Vel = InVel;
+	B.Damage = Damage;
+	B.Life = 3.f;
+	B.Owner = Shooter;
+	B.Color = Color;
+	B.Explode = Explode;
+	if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Shooter)) { B.bFriendly = E->IsAlly(); }
+	if (Cast<AEyeTerraBase>(Shooter)) { B.bFriendly = true; }
+	if (Cast<AEyeSpiderBot>(Shooter)) { B.bFriendly = true; }
+	Bullets.Add(B);
+}
+
+void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	for (int32 i = Bullets.Num() - 1; i >= 0; --i)
+	{
+		FEyeBullet& B = Bullets[i];
+		B.Life -= Dt;
+		const FVector A = B.Pos;
+		const FVector Step = B.Vel * Dt;
+		const float Len = Step.Size();
+		const FVector Dir = Step / FMath::Max(Len, 1.f);
+		FVector End = A + Step;
+		bool bDone = B.Life <= 0.f;
+
+		// Il giocatore
+		if (Player && !Player->IsDead() && Player != B.Owner.Get() && !B.bFriendly)
+		{
+			const FVector Chest = Player->GetActorLocation() + FVector(0, 0, 110);
+			const FVector Head = Player->GetEye();
+			const float D = FMath::Min(FMath::PointDistToSegment(Chest, A, End), FMath::PointDistToSegment(Head, A, End));
+			if (D < 42.f)
+			{
+				FPointDamageEvent Ev;
+				Ev.Damage = B.Damage;
+				Ev.ShotDirection = Dir;
+				Ev.HitInfo.ImpactPoint = Chest;
+				Player->TakeDamage(B.Damage, Ev, nullptr, B.Owner.Get());
+				bDone = true;
+				End = Chest;
+			}
+			else if (D < 260.f && FVector::DotProduct(Chest - A, Dir) > 0.f && FVector::DotProduct(Chest - End, Dir) < 0.f && S)
+			{
+				S->Play(TEXT("flyby"), Chest + Dir * 100.f, 0.9f, FMath::FRandRange(0.9f, 1.2f), 1500.f);
+			}
+		}
+		// Altri corpi (i predoni si colpiscono fra loro)
+		if (!bDone)
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(EyeBullet), false, B.Owner.Get());
+			if (GetWorld()->LineTraceSingleByChannel(Hit, A, End, ECC_Visibility, Q) && Hit.GetActor())
+			{
+				AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Hit.GetActor());
+				if (E && B.bFriendly && E->IsAlly()) { E = nullptr; }   // gli alleati non si colpiscono fra loro
+				if (E)
+				{
+					FPointDamageEvent Ev(B.Damage, Hit, Dir, nullptr);
+					E->TakeDamage(B.Damage, Ev, nullptr, B.Owner.Get());
+					bDone = true;
+					End = Hit.ImpactPoint;
+				}
+			}
+		}
+		// I blocchi
+		if (!bDone && W)
+		{
+			FIntVector V;
+			FVector Hit, N;
+			float D = 0.f;
+			if (W->Raycast(A, Dir, Len, V, Hit, N, D))
+			{
+				if (B.Explode <= 0.f) { W->HitVoxel(V, 1, Hit, N); }
+				if (FX)
+				{
+					FX->Sparks(Hit, N, 5, B.Color, 600.f);
+					FX->Debris(Hit, BlockColor(W->GetVoxel(V)), 4, N * 200.f, 250.f, 5.f);
+				}
+				if (S) { S->Play(TEXT("impact_stone"), Hit, 0.6f, FMath::FRandRange(0.9f, 1.2f), 2500.f); }
+				bDone = true;
+				End = Hit;
+			}
+		}
+		// Le palle di fuoco esplodono dove arrivano
+		if (bDone && B.Explode > 0.f && W)
+		{
+			W->Detonate(End, B.Explode, B.Damage * 1.5f, B.Owner.Get());
+		}
+		// Il tracciante: una lama di luce (arancione; azzurra quella dei celesti)
+		if (FX)
+		{
+			const FVector Tail = End - Dir * FMath::Min(260.f, FVector::Dist(A, End) + 200.f);
+			FEyeParticle P;
+			P.Pos = (Tail + End) * 0.5f;
+			const float Thick = B.Explode > 0.f ? 40.f : 4.f;
+			P.Size = FVector(FVector::Dist(Tail, End), Thick, Thick);
+			P.Rot = Dir.ToOrientationQuat();
+			P.Life = Dt * 1.2f;
+			P.Gravity = 0.f;
+			P.Color = B.Color;
+			P.Emissive = 60.f;
+			FX->Spawn(P, true);
+		}
+		B.Pos = End;
+		if (bDone)
+		{
+			Bullets.RemoveAtSwap(i);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Raccolte
+// ----------------------------------------------------------------------
+void AEyeTerraDirector::SpawnPickup(const FVector& Pos, int32 Type)
+{
+	FEyePickup P;
+	P.Pos = Pos;
+	P.Type = Type;
+	P.Age = 0.f;
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(RootComponent);
+	const bool bItem = Type >= 10;
+	M->SetStaticMesh(EyeAssets::Shape(Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube"))));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetAbsolute(true, true, true);
+	M->SetWorldLocation(Pos);
+	M->SetWorldScale3D(Type == 4 ? FVector(0.12f, 0.12f, 0.3f) : (bItem ? FVector(0.2f) : FVector(0.26f, 0.18f, 0.16f)));
+	const FLinearColor C = bItem ? EyeItems::Info(Type - 10).Color : PickupColor(Type);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 6.f));
+	M->SetCustomPrimitiveDataFloat(4, 0.5f);
+	M->SetCustomPrimitiveDataFloat(5, 0.f);
+	M->SetCastShadow(false);
+	M->RegisterComponent();
+	P.Mesh = M;
+	Pickups.Add(P);
+}
+
+void AEyeTerraDirector::SpawnItem(const FVector& Pos, int32 Item, int32 Count)
+{
+	if (Count <= 0 || Item < 0 || Item >= EyeItems::Num)
+	{
+		return;
+	}
+	SpawnPickup(Pos, 10 + Item);
+	Pickups.Last().Count = Count;
+}
+
+void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	for (int32 i = Pickups.Num() - 1; i >= 0; --i)
+	{
+		FEyePickup& P = Pickups[i];
+		P.Age += Dt;
+		if (W && !W->IsSolid(AEyeVoxelWorld::ToVoxel(P.Pos - FVector(0, 0, 20))) && W->IsGeneratedAt(P.Pos))
+		{
+			P.Pos.Z -= 600.f * Dt;
+		}
+		const float Bob = FMath::Sin(P.Age * 3.f) * 8.f + 22.f;
+		P.Mesh->SetWorldLocationAndRotation(P.Pos + FVector(0, 0, Bob), FRotator(0.f, P.Age * 90.f, 0.f));
+		bool bTaken = false;
+		if (Player && !Player->IsDead() && FVector::Dist(Player->GetActorLocation() + FVector(0, 0, 60), P.Pos) < 140.f)
+		{
+			bTaken = true;
+			FString Msg;
+			switch (P.Type)
+			{
+			case 0: Player->GiveAmmo(0, 12); Msg = TEXT("+12 COLPI RIVOLTELLA"); break;
+			case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22:
+			{
+				const int32 Got = Player->GiveItem(P.Type - 10, P.Count);
+				if (Got <= 0)
+				{
+					bTaken = false;
+					if (Player->GetMessageTime() <= 0.f) { Player->ShowMessage(TEXT("ZAINO PIENO"), 1.f); }
+					break;
+				}
+				P.Count -= Got;
+				bTaken = P.Count <= 0;
+				Msg = FString::Printf(TEXT("+%d %s"), Got, EyeItems::Info(P.Type - 10).Name);
+				break;
+			}
+			case 1: Player->GiveAmmo(1, 8); Msg = TEXT("+8 CARTUCCE"); break;
+			case 2: Player->GiveAmmo(2, 30); Msg = TEXT("+30 COLPI MITRA"); break;
+			case 3: Player->GiveGrenades(2); Msg = TEXT("+2 GRANATE"); break;
+			default: Player->Heal(50.f); Msg = TEXT("SIRINGA: +50"); break;
+			}
+			if (!Msg.IsEmpty())
+			{
+				Player->ShowMessage(Msg, 1.5f, false);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(P.Type == 4 ? FName("heal") : (P.Type == 22 ? FName("coins") : FName("pickup")), 0.8f, 1.f); }
+			}
+		}
+		if (bTaken || P.Age > (P.Type >= 10 ? 400.f : 90.f) || P.Pos.Z < -1000.f)
+		{
+			P.Mesh->DestroyComponent();
+			Pickups.RemoveAtSwap(i);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// La nave: rarissima, in fondo a un cratere lontano
+// ----------------------------------------------------------------------
+void AEyeTerraDirector::BuildShip()
+{
+	bShipBuilt = true;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (W && W->IsGeneratedAt(ShipLocation))
+	{
+		// appoggiata sul gradone piu' alto sotto di lei (sporge, come caduta)
+		float Top = -1e9f;
+		for (int32 ix = -2; ix <= 2; ++ix)
+		{
+			for (int32 iy = -2; iy <= 2; ++iy)
+			{
+				Top = FMath::Max(Top, W->GroundZ(ShipLocation + FVector(ix * 550.f, iy * 400.f, 0.f)));
+			}
+		}
+		ShipLocation.Z = Top;
+	}
+	Ship = NewObject<USceneComponent>(this);
+	Ship->SetupAttachment(RootComponent);
+	Ship->SetAbsolute(true, true, true);
+	Ship->SetWorldLocationAndRotation(ShipLocation + FVector(0, 0, 120), FRotator(-6.f, 35.f, 8.f));
+	Ship->RegisterComponent();
+	auto Box = [this](const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"))
+	{
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+		M->SetupAttachment(Ship);
+		M->SetStaticMesh(EyeAssets::Shape(Shape));
+		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetRelativeLocationAndRotation(Loc, Rot);
+		M->SetRelativeScale3D(Size / 100.f);
+		M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+		M->SetCustomPrimitiveDataFloat(4, Rough);
+		M->SetCustomPrimitiveDataFloat(5, Metal);
+		M->RegisterComponent();
+	};
+	const FLinearColor Hull(0.18f, 0.17f, 0.16f), Rust(0.25f, 0.1f, 0.04f), Gold(0.7f, 0.5f, 0.15f);
+	Box(FVector(0, 0, 0), FVector(1400, 360, 260), Hull, 0.5f, 0.8f, 0.f);
+	Box(FVector(760, 0, -10), FVector(400, 280, 200), Hull, 0.5f, 0.8f, 0.f, FRotator(-8, 0, 0));
+	Box(FVector(980, 0, 30), FVector(160, 180, 120), FLinearColor(0.9f, 0.6f, 0.2f), 0.1f, 0.f, 1.5f, FRotator(-15, 0, 0)); // la cabina accesa
+	Box(FVector(-200, 0, 150), FVector(700, 120, 80), Rust, 0.8f, 0.5f, 0.f);
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		Box(FVector(-150, s * 700.f, -40), FVector(700, 1100, 40), Hull, 0.5f, 0.8f, 0.f, FRotator(0, s * -12.f, s * 6.f));
+		Box(FVector(-500, s * 1150.f, 40), FVector(500, 60, 260), Gold, 0.3f, 1.f, 0.f, FRotator(0, 0, s * -20.f));
+		Box(FVector(-760, s * 180.f, 0), FVector(120, 160, 160), FLinearColor(0.3f, 0.8f, 1.f), 0.2f, 0.f, 8.f, FRotator(90, 0, 0), TEXT("Cylinder"));
+	}
+	Box(FVector(-700, 0, 230), FVector(300, 30, 320), Rust, 0.8f, 0.5f, 0.f, FRotator(-30, 0, 0));
+	// La colonna di luce, dritta: si vede da lontano, se sai dove guardare
+	{
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+		M->SetupAttachment(RootComponent);
+		M->SetAbsolute(true, true, true);
+		M->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
+		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetWorldLocation(ShipLocation + FVector(0, 0, 40300));
+		M->SetWorldScale3D(FVector(0.5f, 0.5f, 800.f));
+		M->SetCustomPrimitiveDataVector4(0, FVector4(0.4f, 0.8f, 1.f, 3.f));
+		M->SetCastShadow(false);
+		M->bNeverDistanceCull = true;
+		M->RegisterComponent();
+	}
+
+	ShipBeacon = NewObject<UPointLightComponent>(this);
+	ShipBeacon->SetupAttachment(Ship);
+	ShipBeacon->SetRelativeLocation(FVector(0, 0, 500));
+	ShipBeacon->SetIntensity(200000.f);
+	ShipBeacon->SetAttenuationRadius(6000.f);
+	ShipBeacon->SetLightColor(FLinearColor(0.4f, 0.8f, 1.f));
+	ShipBeacon->SetCastShadows(false);
+	ShipBeacon->RegisterComponent();
+}
+
+void AEyeTerraDirector::UpdateShip(float Dt, AEyeSurvivor* Player)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!bShipBuilt && W && W->IsGeneratedAt(ShipLocation))
+	{
+		BuildShip();
+	}
+	if (!bShipBuilt || !Player)
+	{
+		return;
+	}
+	if (ShipBeacon && !bWreckLooted)
+	{
+		ShipBeacon->SetIntensity(120000.f + FMath::Sin(Time * 2.f) * 80000.f);
+	}
+	const float D = FVector::Dist(Player->GetActorLocation(), ShipLocation);
+	if (!bShipFound && D < 2500.f)
+	{
+		bShipFound = true;
+		Player->ShowMessage(TEXT("UN RELITTO. IL NUCLEO E' ANCORA CALDO."), 4.f, true);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bell"), 0.6f, 1.4f); }
+	}
+	// Il relitto non vola piu': si smonta (circuiti, cristalli, rottami) una volta sola
+	if (D < 900.f && !Player->IsDead() && !bWreckLooted)
+	{
+		APlayerController* PC = Cast<APlayerController>(Player->GetController());
+		if (Player->GetMessageTime() <= 0.f)
+		{
+			Player->ShowMessage(TEXT("[F] SMONTA IL RELITTO"), 0.5f, false);
+		}
+		if (PC && PC->WasInputKeyJustPressed(EKeys::F) && !Player->IsInMenu())
+		{
+			bWreckLooted = true;
+			using namespace EyeItems;
+			const FStack Loot[] = { { Crystals, 6 }, { Circuits, 8 }, { Scrap, 20 }, { EyeItems::Gold, 4 } };
+			for (const FStack& L : Loot)
+			{
+				const int32 Got = Player->GiveItem(L.Item, L.Count);
+				if (Got < L.Count) { SpawnItem(Player->GetActorLocation() + FMath::VRand() * 80.f + FVector(0, 0, 60), L.Item, L.Count - Got); }
+			}
+			Player->ShowMessage(TEXT("6 CRISTALLI, 8 CIRCUITI, 20 ROTTAMI, 4 ORO"), 4.f, false);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 1.f, 0.8f); }
+			if (ShipBeacon) { ShipBeacon->SetIntensity(0.f); }
+		}
+	}
+}
+
+void AEyeTerraDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	AEyeSurvivor* Player = ThePlayer(this);
+	UpdateEnvironment(Dt, Player);
+	UpdateSpawns(Dt, Player);
+	SlowMo = FMath::Max(0.f, SlowMo - Dt);
+	UpdateBullets(Dt * (SlowMo > 0.f ? 0.15f : 1.f), Player);
+	UpdatePickups(Dt, Player);
+	UpdateShip(Dt, Player);
+}
+
+// ======================================================================
+// Modalita'
+// ======================================================================
+AEyeTerraGameMode::AEyeTerraGameMode()
+{
+	DefaultPawnClass = AEyeSurvivor::StaticClass();
+	PlayerControllerClass = AEyeTerraController::StaticClass();
+	HUDClass = AEyeTerraHUD::StaticClass();
+}
+
+void AEyeTerraGameMode::StartPlay()
+{
+	UWorld* World = GetWorld();
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (!AEyeVoxelWorld::Get(this))
+	{
+		World->SpawnActor<AEyeVoxelWorld>(AEyeVoxelWorld::StaticClass(), FTransform::Identity, P);
+	}
+	AEyeTerraFX::Get(this);
+	if (!AEyeTerraDirector::Get(this))
+	{
+		World->SpawnActor<AEyeTerraDirector>(AEyeTerraDirector::StaticClass(), FTransform::Identity, P);
+	}
+	World->SpawnActor<AEyeSkyWar>(AEyeSkyWar::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeColossi>(AEyeColossi::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeTerraSky>(AEyeTerraSky::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeTerraPlaces>(AEyeTerraPlaces::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeTerraBase>(AEyeTerraBase::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeSpiderBot>(AEyeSpiderBot::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeSeaWar>(AEyeSeaWar::StaticClass(), FTransform::Identity, P);
+	World->SpawnActor<AEyeTerraGrass>(AEyeTerraGrass::StaticClass(), FTransform::Identity, P);
+	Super::StartPlay();
+}
+
+// ======================================================================
+// Controllore
+// ======================================================================
+AEyeTerraController::AEyeTerraController()
+{
+	bShowMouseCursor = false;
+}
+
+void AEyeTerraController::BeginPlay()
+{
+	Super::BeginPlay();
+	SetInputMode(FInputModeGameOnly());
+	if (FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")))
+	{
+		EyeTerraTest();
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")))
+	{
+		bWalk = true;
+		DisableInput(this);
+		ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
+	}
+}
+
+void AEyeTerraController::EyeGod()
+{
+	if (AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn()))
+	{
+		P->bGodMode = !P->bGodMode;
+		P->ShowMessage(P->bGodMode ? TEXT("DIO") : TEXT("MORTALE"), 1.5f);
+	}
+}
+
+void AEyeTerraController::EyeSpawn(int32 Kind)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !D || !W)
+	{
+		return;
+	}
+	const FVector Fwd = P->GetView().Vector().GetSafeNormal2D();
+	FVector At = P->GetActorLocation() + Fwd * (Kind == 4 ? 4000.f : 1400.f);
+	At.Z = W->GroundZ(At) + (Kind == 4 ? 1600.f : 2.f);
+	const EEyeEnemyKind K = (EEyeEnemyKind)FMath::Clamp(Kind, 0, (int32)EEyeEnemyKind::Wheel);
+	if (K == EEyeEnemyKind::Seraph || K == EEyeEnemyKind::Wheel) { At.Z = W->GroundZ(At) + 1400.f; }
+	D->SpawnEnemy(K, At);
+}
+
+void AEyeTerraController::EyeTime(float T)
+{
+	if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this))
+	{
+		Sky->SetTimeOfDay(T);
+	}
+}
+
+void AEyeTerraController::EyeGive(int32 Item, int32 Count)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	if (!P)
+	{
+		return;
+	}
+	if (Item < 0)
+	{
+		for (int32 i = 0; i < EyeItems::Num; ++i) { P->GiveItem(i, FMath::Max(Count, 10)); }
+		return;
+	}
+	P->GiveItem(Item, Count);
+}
+
+void AEyeTerraController::GoToPlace(int32 Type, FRotator* OutLook)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !W)
+	{
+		return;
+	}
+	const FVector Me = P->GetActorLocation();
+	TArray<FPlace> Places;
+	W->GetGen().PlacesNear(FMath::FloorToInt(Me.X / VoxelSize), FMath::FloorToInt(Me.Y / VoxelSize), 2600, Places);
+	const FPlace* Best = nullptr;
+	float BestD = 1e12f;
+	for (const FPlace& Pl : Places)
+	{
+		if ((int32)Pl.Type != Type) { continue; }
+		const float Dd = FVector2D::Distance(FVector2D(Me), FVector2D(Pl.Center) * VoxelSize);
+		if (Dd < BestD) { BestD = Dd; Best = &Pl; }
+	}
+	if (!Best)
+	{
+		P->ShowMessage(TEXT("NIENTE QUI VICINO"), 2.f);
+		return;
+	}
+	// davanti all'ingresso, a distanza: guardando il centro
+	const FVector C(Best->Center.X * VoxelSize, Best->Center.Y * VoxelSize, Best->Ground * VoxelSize);
+	FVector At = C + FVector(-(Best->Radius + 14) * VoxelSize, -(Best->Radius + 6) * VoxelSize * 0.5f, 0.f);
+	// metro: sul marciapiede, davanti al banco di mezzo, guardando i binari e lo schermo
+	const float MetroY0 = (Best->Center.Y - 7) + (Best->Ground - Best->Floor - 1) + 1;
+	if (Best->Type == EPlace::Metro) { At = FVector((Best->Center.X - 7 + 3.5f) * VoxelSize, (MetroY0 + 1.5f) * VoxelSize, Best->Floor * VoxelSize + 20.f); }
+	// supermercato: in strada, davanti alla facciata (lo schermo sopra il tetto)
+	if (Best->Type == EPlace::Supermarket) { At = C + FVector(0.f, -(Best->Floor + 46) * VoxelSize, 0.f); }
+	if (Best->Type == EPlace::CelestialBase) { At = C + FVector(-90.f * VoxelSize, -40.f * VoxelSize, 0.f); }
+	At.Z = FMath::Max(At.Z, (float)(W->GetGen().Sample(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize)).Height * VoxelSize)) + 40.f;
+	if (Best->Type == EPlace::Metro) { At.Z = Best->Floor * VoxelSize + 20.f; }
+	P->Teleport(At);
+	if (OutLook) { *OutLook = (C + FVector(0, 0, Best->Type == EPlace::CelestialBase ? 4000.f : 200.f) - At).Rotation(); }
+	if (Best->Type == EPlace::Metro && OutLook) { *OutLook = FRotator(4.f, 90.f, 0.f); }
+	if (Best->Type == EPlace::Supermarket && OutLook) { *OutLook = (FVector(C.X, (Best->Center.Y - Best->Floor) * VoxelSize, (Best->Ground + 14) * VoxelSize) - At).Rotation(); }
+}
+
+bool AEyeTerraController::GoToBiome(int32 Kind, FRotator& OutLook)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !W)
+	{
+		return false;
+	}
+	const FGenerator& Gen = W->GetGen();
+	const FVector Me = P->GetActorLocation();
+	const FIntPoint Mv(FMath::FloorToInt(Me.X / VoxelSize), FMath::FloorToInt(Me.Y / VoxelSize));
+	auto Height = [&Gen](const FVector2D& V) { return Gen.Sample(FMath::FloorToInt(V.X), FMath::FloorToInt(V.Y)).Height; };
+	if (Kind == 1)
+	{
+		// la citta'-fabbrica piu' vicina: su un incrocio a meta' raggio, guardando il centro
+		const int32 CX = FloorDiv(Mv.X, FGenerator::CityCell), CY = FloorDiv(Mv.Y, FGenerator::CityCell);
+		FCity Best;
+		float BestD = 1e12f;
+		for (int32 dx = -10; dx <= 10; ++dx)
+		{
+			for (int32 dy = -10; dy <= 10; ++dy)
+			{
+				FCity C;
+				if (Gen.CityInCell(CX + dx, CY + dy, C) && C.Kind == 1)
+				{
+					const float D = FVector2D::Distance(FVector2D(Mv), FVector2D(C.Center));
+					if (D < BestD) { BestD = D; Best = C; }
+				}
+			}
+		}
+		if (BestD > 1e11f) { return false; }
+		const int32 Lots = FMath::Max(1, (int32)(Best.Radius * 0.45f) / FGenerator::LotPitch);
+		const FVector At((Best.Center.X + Lots * FGenerator::LotPitch + FGenerator::StreetWidth / 2) * VoxelSize, (Best.Center.Y + FGenerator::StreetWidth / 2) * VoxelSize, Best.Ground * VoxelSize + 60.f);
+		P->Teleport(At);
+		OutLook = (FVector(Best.Center.X * VoxelSize, Best.Center.Y * VoxelSize, Best.Ground * VoxelSize + 1500.f) - At).Rotation();
+		return true;
+	}
+	// mare o montagne: a cerchi sempre piu' larghi
+	for (int32 R = 200; R < 30000; R += 200)
+	{
+		const int32 NA = FMath::Max(16, R / 120);
+		for (int32 i = 0; i < NA; ++i)
+		{
+			const float A = i * 2.f * PI / NA;
+			const FVector2D V = FVector2D(Mv) + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
+			if (Kind == 0)
+			{
+				if (Height(V) > WaterLevel - 8) { continue; }
+				bool bOpen = true;
+				for (int32 k = 0; k < 8 && bOpen; ++k)
+				{
+					const float B = k * PI / 4.f;
+					bOpen = Height(V + FVector2D(FMath::Cos(B), FMath::Sin(B)) * 160.f) <= WaterLevel - 5;
+				}
+				if (!bOpen) { continue; }
+				// la riva: dal mare verso di me, finche' non c'e' terra
+				const FVector2D Dir = (FVector2D(Mv) - V).GetSafeNormal();
+				FVector2D Coast = V;
+				for (int32 s = 0; s < 3000 && Height(Coast) <= WaterLevel + 1; s += 4) { Coast += Dir * 4.f; }
+				Coast += Dir * 6.f;
+				const FVector At(Coast.X * VoxelSize, Coast.Y * VoxelSize, Height(Coast) * VoxelSize + 60.f);
+				P->Teleport(At);
+				const FVector Sea(V.X * VoxelSize, V.Y * VoxelSize, WaterLevel * VoxelSize);
+				OutLook = FRotator(2.f, (Sea - At).Rotation().Yaw, 0.f);
+				if (AEyeSeaWar* SW = AEyeSeaWar::Get(this)) { SW->DebugStartAt(Sea); }
+				return true;
+			}
+			const FColumnSample S = Gen.Sample(FMath::FloorToInt(V.X), FMath::FloorToInt(V.Y));
+			if (S.MountainMask > 0.7f && S.Height > 140)
+			{
+				const FVector2D Dir = (FVector2D(Mv) - V).GetSafeNormal();
+				const FVector2D Stand = V + Dir * 1100.f;
+				const FVector At(Stand.X * VoxelSize, Stand.Y * VoxelSize, FMath::Max(Height(Stand), WaterLevel + 1) * VoxelSize + 60.f);
+				P->Teleport(At);
+				OutLook = (FVector(V.X * VoxelSize, V.Y * VoxelSize, S.Height * VoxelSize * 0.8f) - At).Rotation();
+				UE_LOG(LogTemp, Display, TEXT("EyeGoBiome: montagna alta %d (maschera %.2f) a %d voxel, io a quota %d"), S.Height, S.MountainMask, R, Height(Stand));
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void AEyeTerraController::EyeGoBiome(int32 Kind)
+{
+	FRotator Look;
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	if (P && GoToBiome(Kind, Look)) { P->SetView(Look.Yaw, Look.Pitch); }
+	else if (P) { P->ShowMessage(TEXT("NIENTE QUI VICINO"), 2.f); }
+}
+
+void AEyeTerraController::EyeGo(int32 Place)
+{
+	FRotator Look;
+	GoToPlace(Place, &Look);
+	if (AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn())) { P->SetView(Look.Yaw, Look.Pitch); }
+}
+
+void AEyeTerraController::EyeShip()
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	if (P && D)
+	{
+		P->Teleport(D->GetShipLocation() + FVector(-2200.f, 0.f, 3000.f));
+	}
+}
+
+void AEyeTerraController::EyeTerraTest()
+{
+	bTest = true;
+	TestTime = 0.f;
+	TestStep = 0;
+	if (AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn()))
+	{
+		P->bScripted = true;
+		P->bGodMode = true;
+	}
+	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+	{
+		D->bSpawning = false;
+	}
+	DisableInput(this);
+	ConsoleCommand(TEXT("r.MotionBlurQuality 0"));
+}
+
+extern ENGINE_API float GAverageFPS;   // la media del motore (UnrealEngine.cpp)
+
+void AEyeTerraController::Shot(const FString& Name)
+{
+	const FString File = FPaths::ProjectSavedDir() / TEXT("Screenshots/Terra_") + Name + TEXT(".png");
+	FScreenshotRequest::RequestScreenshot(File, true, false);
+	UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: foto %s  (%.0f fps)"), *File, GAverageFPS);
+}
+
+void AEyeTerraController::RunTest(float Dt)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !D || !W)
+	{
+		return;
+	}
+	P->bScripted = true;
+	if (TestStep == 0)
+	{
+		// aspetta che il mondo ci sia (e un po' di piu', per le mesh lontane)
+		if (P->IsReady() && W->GetPendingCount() == 0)
+		{
+			TestTime += Dt;
+		}
+		if (TestTime > 4.f)
+		{
+			// -EyeTestFrom=N: salta ai passi che servono
+			TestStep = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("EyeTestFrom="), TestStep);
+			TestTime = 0.f;
+		}
+		return;
+	}
+	// -EyeTestTo=N: dopo il passo N esce
+	int32 TestTo = 999;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeTestTo="), TestTo) && TestStep > TestTo && TestStep < 37) { TestStep = 37; TestTime = 0.f; }
+	const bool bEnter = TestTime == 0.f;   // primo fotogramma del passo
+	TestTime += Dt;
+	const FRotator View = P->GetView();
+	auto Next = [this](float At) { if (TestTime >= At) { ++TestStep; TestTime = 0.f; return true; } return false; };
+	switch (TestStep)
+	{
+	case 1:
+	{
+		if (bEnter && TestSub == 0)
+		{
+			// chi c'e' intorno (per le prestazioni): per tipo e per distanza
+			TMap<FString, int32> Census;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				const float Dd = FVector::Dist(It->GetActorLocation(), P->GetActorLocation());
+				const FString Key = FString::Printf(TEXT("%s %s %s"), *UEnum::GetValueAsString(It->GetKind()), It->PlaceId ? TEXT("luogo") : TEXT("regista"), Dd < 5000.f ? TEXT("<50m") : (Dd < 15000.f ? TEXT("<150m") : TEXT(">150m")));
+				Census.FindOrAdd(Key)++;
+			}
+			for (const TPair<FString, int32>& C : Census) { UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: censimento %s = %d"), *C.Key, C.Value); }
+			UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: partenza sottoterra %d, Z=%.0f"), D->IsUnderground() ? 1 : 0, P->GetActorLocation().Z);
+			for (TActorIterator<AEyeTerraGrass> It(GetWorld()); It; ++It) { UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: erba, fiori e sassi: %d istanze"), It->GetInstanceCount()); }
+		}
+		// il bunker: il dormitorio, la sala comando, l'armeria, poi fuori (la nave sul tetto)
+		EyeTerra::FPlace Bk;
+		if (!W->GetGen().HomeBunker(Bk))
+		{
+			P->SetView(View.Yaw, 4.f);
+			if (Next(1.f)) { Shot(TEXT("01_partenza")); }
+			break;
+		}
+		auto BAt = [&Bk](float X, float Y, float Z) { return FVector((Bk.Center.X + X) * VoxelSize, (Bk.Center.Y + Y) * VoxelSize, Z * VoxelSize); };
+		struct FBView { FVector From, To; const TCHAR* Name; };
+		const float Fz = (float)Bk.Floor, Gz = (float)Bk.Ground;
+		const FBView Views[] = {
+			{ BAt(-35.f, 14.f, Fz), BAt(-34.f, 28.f, Fz + 2.f), TEXT("01a_bunker_dormitorio") },
+			{ BAt(-11.f, -11.f, Fz), BAt(0.f, 13.f, Fz + 5.f), TEXT("01b_bunker_sala") },
+			{ BAt(18.f, -14.f, Fz), BAt(40.f, -15.f, Fz + 2.f), TEXT("01c_bunker_poligono") },
+			{ BAt(12.f, -84.f, Gz), BAt(0.5f, 0.f, Gz + 4.f), TEXT("01d_bunker_fuori") },
+			{ BAt(8.f, -88.f, Gz), BAt(0.5f, -68.f, Gz + 2.f), TEXT("01e_fortificazioni") },
+		};
+		constexpr int32 NumViews = UE_ARRAY_COUNT(Views);
+		if (TestSub >= NumViews)
+		{
+			// i veicoli del piazzale: prima tutti e due da fuori, poi la jeep (guida), il carro (spara)
+			const int32 VS = TestSub - NumViews;
+			AEyeVehicle* Jeep = nullptr;
+			AEyeVehicle* Tank = nullptr;
+			{
+				// i piu' vicini al bunker (gli altri sono parcheggiati ai posti)
+				float BestJ = 8000.f, BestT = 8000.f;
+				for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+				{
+					const float Dd = FVector::Dist2D(It->GetActorLocation(), BAt(0.f, -22.f, Gz));
+					if (It->GetKind() == EEyeVehicleKind::Jeep && Dd < BestJ) { BestJ = Dd; Jeep = *It; }
+					if (It->GetKind() == EEyeVehicleKind::Tank && Dd < BestT) { BestT = Dd; Tank = *It; }
+				}
+			}
+			AEyeVehicle* V = VS == 1 ? Jeep : (VS == 2 ? Tank : nullptr);
+			if (TestTime < Dt * 1.5f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: veicoli jeep %d carro %d"), Jeep ? 1 : 0, Tank ? 1 : 0);
+				// scendi da quello di prima (qui: la foto del passo prima e' gia' fatta)
+				if (AEyeVehicle* Old = P->GetDriving()) { Old->Exit(); }
+				P->SetRiding(false);
+				if (V)
+				{
+					P->Teleport(V->GetDoor() - FVector(0.f, 0.f, 90.f));
+					V->Enter(P);
+					V->SetScripted(VS == 1 ? 1.f : 0.5f, 0.f);
+				}
+				else if (VS == 0 && Jeep)
+				{
+					// sospesi un poco sopra il piazzale (fermi), di lato: tutti e due i veicoli nella foto
+					const FVector Mid = Tank ? (Jeep->GetActorLocation() + Tank->GetActorLocation()) * 0.5f : Jeep->GetActorLocation();
+					P->SetRiding(false);
+					P->Teleport(BAt(12.f, -17.f, Fz));
+				}
+			}
+			if (VS == 2 && V && TestTime > 2.5f && TestTime < 2.5f + Dt * 1.5f) { P->SetView(P->GetView().Yaw, 7.f); V->FireCannon(); }
+			if (VS == 0)
+			{
+				const FVector Look = Jeep ? (Tank ? (Jeep->GetActorLocation() + Tank->GetActorLocation()) * 0.5f : Jeep->GetActorLocation()) : BAt(0.f, -45.f, Gz);
+				const FRotator R = (Look + FVector(0, 0, 80.f) - P->GetEye()).Rotation();
+				P->SetView(R.Yaw, R.Pitch);
+			}
+			const float ShotAt = VS == 1 ? 3.5f : (VS == 2 ? 2.62f : 3.f);
+			if (TestTime > ShotAt)
+			{
+				static const TCHAR* Names[] = { TEXT("01f_veicoli"), TEXT("01g_jeep_guida"), TEXT("01h_carro_cannone") };
+				Shot(Names[FMath::Min(VS, 2)]);
+				if (V) { UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: %s a %.0f km/h, mosso fino a %s"), V->GetKindName(), V->GetSpeedKmh(), *V->GetActorLocation().ToString()); }
+				TestTime = 0.f;
+				if (++TestSub >= NumViews + 3)
+				{
+					// (si scende al passo dopo: la foto si scatta a fine fotogramma)
+					TestSub = 0;
+					P->SetRiding(false);
+					Next(0.f);
+				}
+			}
+			break;
+		}
+		const FBView& BV = Views[FMath::Min(TestSub, NumViews - 1)];
+		if (TestTime < Dt * 1.5f)
+		{
+			FVector From = BV.From;
+			if (TestSub >= 3) { From.Z = W->GroundZ(From) + 2.f; }
+			P->Teleport(From);
+			if (TestSub == 4)
+			{
+				// le difese davanti all'uscita: il cancello, il filo spinato, il faro, la mitragliera
+				if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+				{
+					auto Ground = [&](float X, float Y) { FVector G = BAt(X, Y, Gz); G.Z = W->GroundZ(G); return G; };
+					Base->PlaceFree(EyeItems::B_Gate, Ground(0.5f, -71.f), 90.f);
+					Base->PlaceFree(EyeItems::B_Wire, Ground(-12.f, -73.f), 90.f);
+					Base->PlaceFree(EyeItems::B_Wire, Ground(13.f, -73.f), 90.f);
+					Base->PlaceFree(EyeItems::B_Searchlight, Ground(-16.f, -64.f), -90.f);
+					Base->PlaceFree(EyeItems::B_HeavyTurret, Ground(17.f, -64.f), -90.f);
+					for (int32 x = -20; x <= 20; ++x)
+					{
+						if (x >= -8 && x <= 8) { continue; }   // il cancello (largo: ci passa il carro)
+						for (int32 z = 0; z < 3; ++z) { W->SetVoxel(AEyeVoxelWorld::ToVoxel(Ground(x + 0.5f, -70.5f) + FVector(0, 0, 25.f + z * VoxelSize)), z == 2 ? EyeTerra::Hull : EyeTerra::ConcreteDark); }
+					}
+				}
+			}
+		}
+		{
+			const FRotator R = (BV.To - P->GetEye()).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+		}
+		if (TestTime > (TestSub >= 3 ? 5.f : 1.5f))
+		{
+			Shot(BV.Name);
+			TestTime = 0.f;
+			++TestSub;
+		}
+		break;
+	}
+	case 2:
+		if (bEnter)
+		{
+			if (AEyeVehicle* Old = P->GetDriving()) { Old->Exit(); }
+			P->SetView(View.Yaw + 180.f, 18.f);
+		}
+		if (Next(1.5f)) { Shot(TEXT("02_cielo")); }
+		break;
+	case 3:
+		if (bEnter)
+		{
+			P->SetView(View.Yaw + 180.f, 0.f);
+			const FVector Fwd = FRotator(0.f, View.Yaw + 180.f, 0.f).Vector();
+			FVector A = P->GetActorLocation() + Fwd * 900.f;
+			A.Z = W->GroundZ(A) + 2.f;
+			D->SpawnEnemy(EEyeEnemyKind::Raider, A);
+			FVector B = P->GetActorLocation() + Fwd * 700.f + FVector(-Fwd.Y, Fwd.X, 0.f) * 350.f;
+			B.Z = W->GroundZ(B) + 2.f;
+			D->SpawnEnemy(EEyeEnemyKind::Mourner, B);
+		}
+		if (Next(2.f)) { Shot(TEXT("03_margherite")); }
+		break;
+	case 4:
+	{
+		// mira alla testa del predone e spara
+		AEyeTerraEnemy* Target = nullptr;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->GetKind() == EEyeEnemyKind::Raider && !It->IsDead()) { Target = *It; }
+		}
+		if (Target)
+		{
+			const FRotator R = (Target->GetHeadLocation() - P->GetEye()).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+			P->Scripted.bFire = true;
+			P->Scripted.bFirePressed = bEnter;
+		}
+		else
+		{
+			P->Scripted.bFire = false;
+		}
+		if (Next(0.35f)) { Shot(TEXT("04_sparo")); P->Scripted.bFire = false; }
+		break;
+	}
+	case 5:
+		if (Next(1.f)) { Shot(TEXT("05_gore")); }
+		break;
+	case 6:
+		if (bEnter)
+		{
+			P->SetView(View.Yaw, -8.f);
+			P->Scripted.bGrenade = true;
+		}
+		if (Next(2.2f)) { Shot(TEXT("06_granata")); }
+		break;
+	case 7:
+		if (bEnter)
+		{
+			const FVector Fwd = FRotator(0.f, View.Yaw, 0.f).Vector();
+			for (int32 i = 0; i < 3; ++i)
+			{
+				FVector A = P->GetActorLocation() + Fwd * (1000.f + i * 200.f) + FVector(-Fwd.Y, Fwd.X, 0.f) * (i - 1) * 300.f;
+				A.Z = W->GroundZ(A) + 2.f;
+				D->SpawnEnemy(EEyeEnemyKind::Spider, A);
+			}
+			FVector C = P->GetActorLocation() + Fwd * 4500.f;
+			C.Z = W->GroundZ(P->GetActorLocation()) + 1800.f;
+			D->SpawnEnemy(EEyeEnemyKind::Celestial, C);
+		}
+		P->SetView(View.Yaw, 10.f);
+		if (Next(2.5f)) { Shot(TEXT("07_ragni_celeste")); }
+		break;
+	case 8:
+		if (bEnter)
+		{
+			EyeShip();
+			UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: nave in %s"), *D->GetShipLocation().ToString());
+		}
+		if (W->IsAreaReady(P->GetActorLocation(), 3) && TestTime > 3.f)
+		{
+			const FRotator R = (D->GetShipLocation() + FVector(0, 0, 250.f) - P->GetEye()).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+		}
+		if (Next(14.f))
+		{
+			Shot(TEXT("08_nave"));
+			UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: nave trovata %d, giocatore %s"), D->IsShipFound(), *P->GetActorLocation().ToString());
+		}
+		break;
+	case 9:
+	case 10:
+	{
+		// un colosso (9), poi l'Occhio nel cielo (10)
+		FVector Look = P->GetEye() + FRotator(6.f, View.Yaw + 90.f, 0.f).Vector() * 1000.f;
+		for (TActorIterator<AEyeColossi> It(GetWorld()); It; ++It)
+		{
+			if (TestStep == 9 && It->Num() > 0) { Look = It->GetLookPoint(TestColossus % It->Num()); }
+		}
+		AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+		if (TestStep == 10 && Sky)
+		{
+			Look = P->GetEye() + Sky->GetSunDir() * 100000.f + FVector(0, 0, -12000.f);
+		}
+		const FRotator R = (Look - P->GetEye()).Rotation();
+		P->SetView(R.Yaw, FMath::Clamp(R.Pitch, -30.f, 60.f));
+		const bool bColossus = TestStep == 9;
+		if (Next(2.f)) { Shot(bColossus ? TEXT("09_colosso") : TEXT("10_occhio")); }
+		break;
+	}
+	case 11: case 12: case 13: case 14:
+	{
+		// l'Occhio a ore diverse: alba, mezzogiorno, tramonto, notte
+		static const float Hours[] = { 0.03f, 0.3f, 0.62f, 0.85f };
+		static const TCHAR* Names[] = { TEXT("11_occhio_alba"), TEXT("12_occhio_giorno"), TEXT("13_occhio_tramonto"), TEXT("14_notte") };
+		const int32 k = TestStep - 11;
+		if (bEnter) { EyeTime(Hours[k]); }
+		if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this))
+		{
+			const FRotator R = Sky->GetSunDir().Rotation();
+			P->SetView(R.Yaw, FMath::Clamp(R.Pitch - 12.f, -10.f, 70.f));
+		}
+		if (Next(2.5f)) { Shot(Names[k]); }
+		break;
+	}
+	case 15: case 16: case 17: case 18: case 19:
+	{
+		// i luoghi: supermercato, metro, avamposto dei banditi, sopravvissuti, base celeste
+		static const int32 Types[] = { 4, 5, 0, 2, 3 };
+		static const TCHAR* Names[] = { TEXT("15_supermercato"), TEXT("16_metro"), TEXT("17_banditi"), TEXT("18_sopravvissuti"), TEXT("19_base_celeste") };
+		const int32 k = TestStep - 15;
+		if (bEnter) { EyeTime(0.28f); EyeGo(Types[k]); TestSub = 0; }
+		AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this);
+		if (TestSub == 0 && TestTime > 9.f && W->IsAreaReady(P->GetActorLocation(), 2))
+		{
+			Shot(Names[k]);
+			if (Pl)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: %s - video %d, schermi %d, in onda %d - %s"), Names[k], Pl->GetVideoCount(), Pl->GetScreenCount(), Pl->GetPlayingCount(), *Pl->GetVideoDebug());
+			}
+			// poi lo sguardo sullo schermo piu' vicino (se c'e', entro 60 m): il video si deve vedere
+			FVector Scr;
+			if (Pl && Pl->GetNearestScreen(P->GetEye(), Scr) && FVector::Dist(Scr, P->GetEye()) < 6000.f) { TestSub = 1; TestTime = 0.001f; }
+			else { Next(0.f); }
+		}
+		else if (TestSub == 1)
+		{
+			FVector Scr;
+			if (Pl && Pl->GetNearestScreen(P->GetEye(), Scr)) { const FRotator R = (Scr - P->GetEye()).Rotation(); P->SetView(R.Yaw, R.Pitch); }
+			if (TestTime > 1.5f) { Shot(FString(Names[k]) + TEXT("_schermo")); TestSub = 0; Next(0.f); }
+		}
+		else if (TestTime > 30.f) { Next(0.f); Shot(Names[k]); }
+		break;
+	}
+	case 20:
+	{
+		// il ragno: lo guardo
+		if (bEnter) { EyeGive(-1, 20); }
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+		{
+			if (bEnter)
+			{
+				// il ragno a quattro metri, di tre quarti
+				const FVector Fwd = FRotator(0.f, View.Yaw, 0.f).Vector();
+				FVector At = P->GetActorLocation() + Fwd * 420.f;
+				At.Z = W->GroundZ(At);
+				Bot->PlaceAt(At, View.Yaw + 140.f);
+				Bot->bStay = true;
+			}
+			if (TestTime < 1.f) { Bot->Say(TEXT("Sono qui. Porto io lo zaino.")); }
+			const FRotator R = (Bot->GetActorLocation() + FVector(0, 0, 40) - P->GetEye()).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+		}
+		if (Next(3.f)) { Shot(TEXT("20_ragno")); if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->bStay = false; } }
+		break;
+	}
+	case 21:
+		if (bEnter) { P->OpenMenu(EEyeMenu::Spider); P->MenuTab = EyeTab::Craft; TestSub = 0; }
+		if (TestSub == 0 && TestTime > 1.f) { Shot(TEXT("21_menu_fabbrica")); TestSub = 1; }
+		if (TestSub == 1 && TestTime > 1.3f) { P->MenuTab = EyeTab::Wardrobe; TestSub = 2; }
+		if (TestSub == 2 && TestTime > 2.f) { Shot(TEXT("21b_armadio")); TestSub = 3; }
+		if (TestSub == 3 && TestTime > 2.3f) { P->MenuTab = EyeTab::Build; TestSub = 4; }
+		if (Next(3.2f)) { Shot(TEXT("21c_costruisci")); TestSub = 0; }
+		break;
+	case 22:
+		if (bEnter) { P->CloseMenu(); P->OpenMenu(EEyeMenu::Map); }
+		if (Next(1.f)) { Shot(TEXT("22_mappa")); }
+		break;
+	case 23:
+	{
+		// la nave-casa costruita (tutte le tappe), vista da fuori di tre quarti
+		AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+		if (bEnter && Base)
+		{
+			P->CloseMenu();
+			// dietro di me (lontano dai palazzi), poi il punto da cui la nave si vede tutta
+			const FVector Fwd = FRotator(0.f, View.Yaw, 0.f).Vector();
+			FVector G = P->GetActorLocation() - Fwd * 3600.f;
+			G.Z = W->GroundZ(G);
+			Base->DebugBuildShip(G, View.Yaw + 180.f);
+			FVector Yard;
+			Base->GetObjectLocation(EyeItems::B_Shipyard, Yard);
+			for (int32 c : { 7, 9, 10, 11 })
+			{
+				FVector At;
+				if (!Base->GetShipRoom(c, At, TestLook)) { continue; }
+				At.Z = W->GroundZ(At) + 60.f;
+				if (W->LineOfSight(At + FVector(0, 0, 200.f), Yard + FVector(0, 0, 300.f)) || c == 11)
+				{
+					P->Teleport(At);
+					break;
+				}
+			}
+		}
+		if (Base) { FVector Y; if (Base->GetObjectLocation(EyeItems::B_Shipyard, Y)) { const FRotator R = (Y + FVector(0, 0, 300) - P->GetEye()).Rotation(); P->SetView(R.Yaw, R.Pitch); } }
+		if (TestTime > 4.f && (W->IsAreaReady(P->GetActorLocation(), 1) || TestTime > 20.f) && Next(TestTime)) { Shot(TEXT("23_nave_sul_bunker")); TestSub = 0; }
+		break;
+	}
+	case 24:
+	{
+		// dentro, in prima persona, stanza per stanza
+		static const int32 Rooms[] = { 6, 1, 2, 3, 4, 5, 0 };
+		static const TCHAR* Names[] = { TEXT("24a_rampa"), TEXT("24b_officina"), TEXT("24c_soggiorno"), TEXT("24d_cucina"), TEXT("24e_camera"), TEXT("24f_plancia"), TEXT("24g_sala_macchine") };
+		AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+		FVector At;
+		FRotator Look;
+		if (Base && Base->GetShipRoom(Rooms[TestSub], At, Look))
+		{
+			if (TestTime < Dt * 1.5f) { P->Teleport(At); }
+			P->SetView(Look.Yaw, Look.Pitch);
+		}
+		if (TestTime > 2.2f)
+		{
+			Shot(Names[TestSub]);
+			TestTime = 0.f;
+			if (++TestSub >= (int32)UE_ARRAY_COUNT(Rooms)) { TestSub = 0; Next(0.f); }
+		}
+		break;
+	}
+	case 25:
+	{
+		// una cannonata sul fianco: il ragno ripara col laser
+		AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+		FVector At;
+		FRotator Look;
+		if (bEnter && Base)
+		{
+			Base->DebugDamageShip();
+			if (Base->GetShipRoom(8, At, Look)) { P->Teleport(At); }
+		}
+		if (Base && Base->GetShipRoom(8, At, Look)) { P->SetView(Look.Yaw, Look.Pitch); }
+		if (TestTime > 1.f && TestSub == 0) { Shot(TEXT("25a_nave_colpita")); TestSub = 1; }
+		if (Next(3.5f))
+		{
+			Shot(TEXT("25b_ragno_ripara"));
+			TestSub = 0;
+			UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: riparazione %d%%, danni %d"), Base ? Base->GetShipWorkPercent() : -1, Base ? Base->GetShipDamage() : -1);
+		}
+		break;
+	}
+	case 26: case 27: case 28: case 29: case 30:
+	{
+		// i biomi nuovi: il mare con la battaglia (due foto), le fabbriche, l'insegna, le montagne
+		static const int32 Kinds[] = { 0, 0, 1, 1, 2 };
+		static const TCHAR* Names[] = { TEXT("26_mare"), TEXT("27_battaglia_navale"), TEXT("28_fabbriche"), TEXT("29_insegna_edward"), TEXT("30_montagne") };
+		const int32 k = TestStep - 26;
+		const bool bMove = (k == 0 || k == 2 || k == 4);
+		if (bEnter)
+		{
+			EyeTime(k == 3 ? 0.42f : 0.3f);
+			if (bMove)
+			{
+				FRotator Look;
+				if (GoToBiome(Kinds[k], Look)) { TestLook = Look; }
+				else { UE_LOG(LogTemp, Warning, TEXT("EyeTerraTest: bioma %d non trovato"), Kinds[k]); }
+			}
+		}
+		if (k == 3)
+		{
+			// l'insegna sul pilone: la cerco e la guardo
+			FVector Sign = P->GetEye() + TestLook.Vector() * 1000.f;
+			for (TActorIterator<AEyeTerraPlaces> It(GetWorld()); It; ++It)
+			{
+				TArray<USceneComponent*> Comps;
+				It->GetComponents<USceneComponent>(Comps);
+				for (USceneComponent* C : Comps) { if (C->ComponentHasTag(TEXT("EdwardSign"))) { Sign = C->GetComponentLocation(); } }
+			}
+			const FRotator R = (Sign - P->GetEye()).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+		}
+		else
+		{
+			P->SetView(TestLook.Yaw, TestLook.Pitch);
+		}
+		const float Wait = (k == 1) ? 6.f : (k == 3 ? 3.f : (k == 4 ? 25.f : 10.f));
+		if (TestTime > Wait && (W->IsAreaReady(P->GetActorLocation(), 2) || TestTime > 30.f) && Next(TestTime))
+		{
+			Shot(Names[k]);
+			if (AEyeSeaWar* SW = AEyeSeaWar::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: %s - navi %d, giocatore %s"), Names[k], SW->CountShips(), *P->GetActorLocation().ToString()); }
+		}
+		break;
+	}
+	case 31: case 32:
+	{
+		// la fila: banditi, un bruto, sopravvissuti, un mercante, un ragno d'oro (fermi, in posa)
+		if (bEnter && TestStep == 31)
+		{
+			EyeTime(0.3f);
+			EyeGo(2);
+			TestLineup.Reset();
+		}
+		if (TestStep == 31 && TestTime > 8.f && TestLineup.Num() == 0)
+		{
+			static const EEyeEnemyKind Kinds[] = { EEyeEnemyKind::Bandit, EEyeEnemyKind::Bandit, EEyeEnemyKind::Brute, EEyeEnemyKind::Bandit, EEyeEnemyKind::Civilian, EEyeEnemyKind::Trader, EEyeEnemyKind::Civilian, EEyeEnemyKind::Civilian, EEyeEnemyKind::Spider };
+			const FVector Fwd = FRotator(0.f, View.Yaw, 0.f).Vector();
+			const FVector Right = FRotator(0.f, View.Yaw + 90.f, 0.f).Vector();
+			for (int32 i = 0; i < UE_ARRAY_COUNT(Kinds); ++i)
+			{
+				FVector At = P->GetActorLocation() + Fwd * (Kinds[i] == EEyeEnemyKind::Spider ? 700.f : 520.f) + Right * (i - 4) * 105.f;
+				At.Z = W->GroundZ(At) + 2.f;
+				if (AEyeTerraEnemy* E = D->SpawnEnemy(Kinds[i], At))
+				{
+					E->SetActorRotation(FRotator(0.f, View.Yaw + 180.f, 0.f));
+					E->CustomTimeDilation = 0.f;
+					TestLineup.Add(E);
+				}
+			}
+			P->SetView(View.Yaw, -6.f);
+		}
+		if (TestStep == 31 && TestLineup.Num() && Next(10.f)) { Shot(TEXT("31_persone")); }
+		if (TestStep == 32)
+		{
+			// da vicino: le facce dei primi due banditi
+			if (TestLineup.Num() > 1 && TestLineup[1].IsValid())
+			{
+				const FVector Face = TestLineup[1]->GetActorLocation() + FVector(0, 0, 165.f);
+				if (bEnter) { P->Teleport(Face - FRotator(0.f, View.Yaw, 0.f).Vector() * 260.f + FVector(0, 0, -170.f) + FRotator(0.f, View.Yaw + 90.f, 0.f).Vector() * 50.f); }
+				const FRotator R = (Face - P->GetEye()).Rotation();
+				P->SetView(R.Yaw, R.Pitch);
+			}
+			if (Next(2.f)) { Shot(TEXT("32_facce")); }
+		}
+		break;
+	}
+	case 33:
+	{
+		// per ultimo il decollo (poi si cambia mappa)
+		AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+		FVector Cab;
+		FRotator Look;
+		if (bEnter && Base && Base->GetShipCabin(Cab, Look)) { P->Teleport(Cab); P->SetView(Look.Yaw, Look.Pitch); }
+		if (TestTime > 6.f && TestSub == 0 && Base && Base->GetShipCabin(Cab, Look)) { P->Teleport(Cab); Base->DebugLaunch(P); TestSub = 1; }
+		if (TestSub == 1 && TestTime > 11.f)
+		{
+			Shot(TEXT("33_decollo"));
+			// e poi giu': l'atterraggio (L), la casa torna blocchi nel mondo
+			if (Base) { Base->DebugLand(); }
+			TestSub = 2;
+			LandStart = TestTime;
+		}
+		if (TestSub == 2 && Base && (!Base->IsFlying() || TestTime - LandStart > 45.f))
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: atterraggio %s dopo %.1f s"), Base->IsFlying() ? TEXT("FALLITO") : TEXT("riuscito"), TestTime - LandStart);
+			TestSub = 3;
+			LandStart = TestTime;
+		}
+		if (TestSub == 3 && TestTime - LandStart > 2.5f && Next(0.f)) { Shot(TEXT("33b_atterrata")); TestSub = 0; }
+		break;
+	}
+	case 34: case 35: case 36:
+	{
+		// i luoghi nuovi: il grattacielo nella radura, il monolito; poi la nave da sbarco e le lune
+		const int32 k = TestStep - 34;
+		if (bEnter)
+		{
+			EyeTime(k == 2 ? 0.36f : 0.31f);
+			const EyeTerra::EPlace Want = (k == 1) ? EyeTerra::EPlace::Monolith : EyeTerra::EPlace::Skyscraper;
+			const FIntVector V = AEyeVoxelWorld::ToVoxel(P->GetActorLocation());
+			const int32 CX = EyeTerra::FloorDiv(V.X, EyeTerra::FGenerator::WonderCell), CY = EyeTerra::FloorDiv(V.Y, EyeTerra::FGenerator::WonderCell);
+			bool bFound = false;
+			for (int32 R = 0; R < 12 && !bFound; ++R)
+			for (int32 dy = -R; dy <= R && !bFound; ++dy)
+			for (int32 dx = -R; dx <= R && !bFound; ++dx)
+			{
+				if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R) { continue; }
+				EyeTerra::FPlace Pl;
+				if (!W->GetGen().WonderInCell(CX + dx, CY + dy, Pl) || Pl.Type != Want) { continue; }
+				bFound = true;
+				const float Back = (k == 0) ? 58.f : 52.f;
+				const FVector C(Pl.Center.X * VoxelSize, Pl.Center.Y * VoxelSize, Pl.Ground * VoxelSize);
+				P->Teleport(C + FVector(-Back * VoxelSize, -Back * 0.6f * VoxelSize, 4.f));
+				TestSpot = C;
+				UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: %s a %s (alto %d voxel)"), k == 1 ? TEXT("monolito") : TEXT("grattacielo"), *C.ToString(), Pl.Floor);
+			}
+			if (!bFound) { UE_LOG(LogTemp, Warning, TEXT("EyeTerraTest: luogo %d non trovato"), k); TestSpot = P->GetActorLocation() + FVector(3000.f, 0, 0); }
+			if (k == 2)
+			{
+				for (TActorIterator<AEyeSkyWar> It(GetWorld()); It; ++It)
+				{
+					It->ForceLander(P->GetActorLocation() + FVector(9000.f, 3000.f, 0.f), 0);
+				}
+			}
+		}
+		FRotator R;
+		if (k == 2)
+		{
+			// la nave da sbarco davanti e, dietro, la luna rossa bassa
+			R = ((P->GetActorLocation() + FVector(9000.f, 3000.f, 4600.f)) - P->GetEye()).Rotation();
+			R.Pitch += 4.f;
+		}
+		else
+		{
+			R = ((TestSpot + FVector(0, 0, k == 0 ? 2200.f : 1800.f)) - P->GetEye()).Rotation();
+		}
+		P->SetView(R.Yaw, R.Pitch);
+		static const TCHAR* Names[] = { TEXT("34_grattacielo"), TEXT("35_monolito"), TEXT("36_nave_sbarco") };
+		if (TestTime > 8.f && (W->IsAreaReady(P->GetActorLocation(), 2) || TestTime > 30.f) && Next(TestTime)) { Shot(Names[k]); }
+		break;
+	}
+	case 37:
+		if (Next(0.5f)) { ConsoleCommand(TEXT("quit")); }
+		break;
+	default:
+		break;
+	}
+}
+
+void AEyeTerraController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (bWalk) { RunWalk(DeltaTime); }
+	if (bTest)
+	{
+		RunTest(DeltaTime);
+	}
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	if (P && P->IsDead())
+	{
+		DeadWait += DeltaTime;
+		if (DeadWait > 5.f)
+		{
+			DeadWait = 0.f;
+			P->Respawn();
+		}
+	}
+	else
+	{
+		DeadWait = 0.f;
+	}
+}
+
+// ----------------------------------------------------------------------
+// La prova vera: si cammina con i tasti (simulati), nessun teletrasporto
+// ----------------------------------------------------------------------
+void AEyeTerraController::RunWalk(float Dt)
+{
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	EyeTerra::FPlace Bk;
+	if (!P || !D || !W || !W->GetGen().HomeBunker(Bk)) { return; }
+	P->bScripted = true;
+	P->Scripted = FEyeSurvivorInput();
+	if (WalkIdx < 0)
+	{
+		if (P->IsReady() && W->GetPendingCount() == 0) { WalkTime += Dt; }
+		if (WalkTime > 3.f)
+		{
+			WalkIdx = 0;
+			WalkTime = 0.f;
+			WalkLast = P->GetActorLocation();
+			// la prima cosa: guardarsi i piedi
+			P->SetView(P->GetView().Yaw, -72.f);
+			WalkPause = 1.2f;
+			UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: si parte da %s, sottoterra %d, salute %.0f"), *P->GetActorLocation().ToString(), D->IsUnderground() ? 1 : 0, P->GetHealth());
+		}
+		return;
+	}
+	if (WalkPause > 0.f)
+	{
+		WalkPause -= Dt;
+		if (WalkPause <= 0.f && WalkIdx == 0 && WalkTotal == 0.f) { Shot(TEXT("w01_gambe")); WalkTotal = 0.001f; }
+		return;
+	}
+	struct FPt { float X, Y, Lvl; const TCHAR* Name; float LookYaw, LookPitch; bool bPush; };
+	// Lvl: in voxel sopra il pavimento (0 = stanze, 13 = suolo)
+	static const FPt Path[] = {
+		{ -43.3f, 12.f, 0, TEXT("w02_arma_al_muro"), 180.f, 0.f, true },
+		{ -30.f, 8.f, 0, nullptr, 0, 0, false },
+		{ -20.f, 8.f, 0, nullptr, 0, 0, false },
+		{ -10.f, 8.f, 0, nullptr, 0, 0, false },
+		{ -6.f, 0.f, 0, nullptr, 0, 0, false },
+		{ 0.f, -9.f, 0, nullptr, 0, 0, false },
+		{ 0.f, -19.f, 0, TEXT("w03_garage"), -90.f, -4.f, false },
+		{ 0.f, -29.f, 0, nullptr, 0, 0, false },
+		{ 0.f, -45.f, 7, nullptr, 0, 0, false },
+		{ 0.f, -62.f, 13, TEXT("w04_rampa"), 90.f, -18.f, false },
+		{ 0.f, -80.f, 13, TEXT("w05_fuori"), 90.f, 4.f, false },
+		{ 0.f, -45.f, 7, nullptr, 0, 0, false },
+		{ 0.f, -29.f, 0, nullptr, 0, 0, false },
+		{ 0.f, -12.f, 0, nullptr, 0, 0, false },
+		{ -6.f, -4.f, 0, nullptr, 0, 0, false },
+		{ -1.f, 11.f, 0, nullptr, 0, 0, false },
+		{ -1.f, 19.f, 0, nullptr, 0, 0, false },
+		{ -4.f, 23.5f, 0, nullptr, 0, 0, false },
+		{ -13.5f, 23.5f, 0, nullptr, 0, 0, false },
+		{ -13.5f, 27.5f, 0, nullptr, 0, 0, false },
+		{ 0.f, 27.5f, 7, TEXT("w06_scalone"), 0.f, 18.f, false },
+		{ 13.f, 27.5f, 13, nullptr, 0, 0, false },
+		{ 14.5f, 25.5f, 13, nullptr, 0, 0, false },
+		{ 12.5f, 24.5f, 13, nullptr, 0, 0, false },
+		{ 12.5f, 18.f, 13, TEXT("w07_tetto_nave"), 1000.f, -6.f, false },
+	};
+	constexpr int32 Num = UE_ARRAY_COUNT(Path);
+	auto BAt = [&Bk](float X, float Y, float Z) { return FVector((Bk.Center.X + X) * VoxelSize, (Bk.Center.Y + Y) * VoxelSize, Z * VoxelSize); };
+	if (WalkIdx >= Num && WalkTotal < 60.f)
+	{
+		// sul tetto un minuto, fermi, a vedere se arriva qualcuno (la zona sicura)
+		WalkTotal += Dt;
+		return;
+	}
+	// poi giu' dal tetto, fino alla nave: su per il gradino, dentro dalla porta, lungo il corridoio
+	// fino alla cabina, e via (F al posto di guida)
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	struct FShipPt { float X, Y; const TCHAR* Name; float LookYaw, LookPitch; };
+	static const FShipPt ShipPath[] = {
+		{ 17.5f, -7.f, TEXT("w08_nave_porta"), 90.f, 4.f },
+		{ 17.5f, -1.5f, nullptr, 0, 0 },
+		{ 17.5f, 3.f, nullptr, 0, 0 },
+		{ 17.5f, 9.5f, TEXT("w09_nave_officina"), 180.f, -4.f },
+		{ 29.f, 9.5f, TEXT("w10_nave_salotto"), 0.f, -4.f },
+		{ 39.f, 9.5f, nullptr, 0, 0 },
+		{ 46.f, 9.5f, TEXT("w11_nave_letto"), 0.f, -4.f },
+		{ 53.f, 10.f, TEXT("w12_nave_cabina"), 0.f, 0.f },
+	};
+	constexpr int32 NumShip = UE_ARRAY_COUNT(ShipPath);
+	if (WalkIdx >= Num && Base && ShipIdx <= NumShip + 1)
+	{
+		if (ShipIdx == NumShip)
+		{
+			// al posto di guida: F e si parte
+			ShipT += Dt;
+			if (ShipT < 0.5f) { P->Scripted.bUse = true; return; }
+			if (ShipT > 9.f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: nave: in volo %d, a %s"), Base->IsFlying() ? 1 : 0, *P->GetActorLocation().ToString());
+				Shot(TEXT("w13_nave_decolla"));
+				++ShipIdx;
+				ShipT = 0.f;
+			}
+			return;
+		}
+		if (ShipIdx > NumShip)
+		{
+			ShipT += Dt;
+			if (ShipT < 3.f) { return; }
+			++ShipIdx;
+		}
+		else
+		{
+			const FShipPt& S = ShipPath[ShipIdx];
+			// lo yaw delle foto e' relativo alla nave (0 = verso la prua)
+			const FVector Fwd = Base->ShipPoint(FVector(1, 0, 0)) - Base->ShipPoint(FVector::ZeroVector);
+			const FVector SGoal = Base->ShipPoint(FVector(S.X, S.Y, 2.f));
+			const FVector SFeet = P->GetActorLocation();
+			FVector STo = SGoal - SFeet;
+			STo.Z = 0.f;
+			ShipT += Dt;
+			if (STo.Size() < 45.f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: nave, tappa %d raggiunta in %.1f s, a %s"), ShipIdx, ShipT, *SFeet.ToString());
+				if (S.Name)
+				{
+					P->SetView(Fwd.Rotation().Yaw + S.LookYaw, S.LookPitch);
+					Shot(S.Name);
+					WalkPause = 0.6f;
+				}
+				++ShipIdx;
+				ShipT = 0.f;
+				WalkStill = 0.f;
+				WalkLast = SFeet;
+				return;
+			}
+			P->SetView(STo.Rotation().Yaw, 0.f);
+			P->Scripted.Move = FVector2D(1.f, 0.f);
+			if (FVector::Dist(SFeet, WalkLast) > 30.f) { WalkLast = SFeet; WalkStill = 0.f; }
+			else { WalkStill += Dt; }
+			if (WalkStill > 4.f)
+			{
+				const FVector Ahead = SFeet + STo.GetSafeNormal() * 45.f;
+				FString Col;
+				for (int32 z = 0; z <= 4; ++z) { Col += W->IsSolid(AEyeVoxelWorld::ToVoxel(Ahead + FVector(0, 0, 25.f + z * VoxelSize))) ? TEXT("#") : TEXT("."); }
+				UE_LOG(LogTemp, Warning, TEXT("EyeWalkTest: nave, BLOCCATO verso la tappa %d a %s (davanti, dal basso: %s), lo porto avanti"), ShipIdx, *SFeet.ToString(), *Col);
+				++WalkFails;
+				P->Teleport(SGoal + FVector(0, 0, 4.f));
+				WalkStill = 0.f;
+			}
+			return;
+		}
+	}
+	if (WalkIdx >= Num)
+	{
+		int32 Near = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && It->IsHostile() && FVector::Dist2D(It->GetActorLocation(), P->GetActorLocation()) < 11000.f)
+			{
+				++Near;
+				UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: ostile %s (luogo %d) a %.0f m"), *UEnum::GetValueAsString(It->GetKind()), (int32)It->PlaceId, FVector::Dist2D(It->GetActorLocation(), P->GetActorLocation()) / 100.f);
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: FINE: %d tappe, %d bloccate, salute %.0f, ostili entro 110 m: %d, %.0f fps"), Num, WalkFails, P->GetHealth(), Near, GAverageFPS);
+		ConsoleCommand(TEXT("quit"));
+		bWalk = false;
+		return;
+	}
+	const FPt& T = Path[WalkIdx];
+	const FVector Goal = BAt(T.X, T.Y, (float)Bk.Floor + T.Lvl);
+	const FVector Feet = P->GetActorLocation();
+	FVector To = Goal - Feet;
+	To.Z = 0.f;
+	WalkTime += Dt;
+	const bool bArrived = T.bPush ? WalkTime > 2.2f : To.Size() < 60.f;
+	if (bArrived)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeWalkTest: tappa %d raggiunta in %.1f s, a %s (z pavimento+%.1f voxel), salute %.0f, %.0f fps"), WalkIdx, WalkTime, *Feet.ToString(), Feet.Z / VoxelSize - Bk.Floor, P->GetHealth(), GAverageFPS);
+		if (T.Name)
+		{
+			float LY = T.LookYaw;
+			if (LY > 999.f) { LY = (BAt(0.5f, 0.5f, Bk.Ground + 4.f) - P->GetEye()).Rotation().Yaw; }
+			P->SetView(LY, T.LookPitch);
+			Shot(T.Name);
+			WalkPause = 0.6f;
+		}
+		++WalkIdx;
+		WalkTime = 0.f;
+		WalkStill = 0.f;
+		WalkLast = Feet;
+		return;
+	}
+	// cammina verso la tappa (guardando dove va)
+	const float Yaw = To.Rotation().Yaw;
+	P->SetView(Yaw, 0.f);
+	P->Scripted.Move = FVector2D(1.f, 0.f);
+	// bloccato? (fermo per 4 secondi)
+	if (FVector::Dist(Feet, WalkLast) > 30.f) { WalkLast = Feet; WalkStill = 0.f; }
+	else { WalkStill += Dt; }
+	if (WalkStill > 4.f && !T.bPush)
+	{
+		// cosa c'e' davanti: la testa sbatte? i piedi?
+		const FVector Ahead = Feet + To.GetSafeNormal() * 45.f;
+		FString Col;
+		for (int32 z = 0; z <= 4; ++z) { Col += W->IsSolid(AEyeVoxelWorld::ToVoxel(Ahead + FVector(0, 0, 25.f + z * VoxelSize))) ? TEXT("#") : TEXT("."); }
+		UE_LOG(LogTemp, Warning, TEXT("EyeWalkTest: BLOCCATO verso la tappa %d a %s (davanti, dal basso: %s), lo porto avanti"), WalkIdx, *Feet.ToString(), *Col);
+		++WalkFails;
+		P->Teleport(Goal + FVector(0, 0, 4.f));
+		WalkStill = 0.f;
+	}
+}

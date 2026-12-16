@@ -1,0 +1,255 @@
+// EYE IN THE SKY - TERRA: chi abita il pianeta.
+//
+// Corpi fatti di blocchi (niente modelli di Unreal): ogni pezzo (testa,
+// braccio, gamba, zampa, tentacolo) ha la sua vita. Sparagli: i pezzi si
+// staccano e volano, il moncone spruzza, senza gambe si striscia. Un colpo
+// forte da vicino li fa a pezzi. Calcio (E) li butta a terra; a terra si
+// giustiziano (F).
+//
+//  - MARGHERITE DOLENTI: sagome nere con la testa a margherita bianca.
+//    Piangono fra le rovine. Non attaccano. Ucciderle non porta niente.
+//  - PREDONI: margherite coi petali rossi e un fucile; sparano raffiche di
+//    traccianti (si schivano), si spostano di lato.
+//  - SQUARTATORI: predoni con la mannaia, corrono e saltano gli ostacoli.
+//  - RAGNI D'ORO: metallo dorato, otto zampe, occhi rossi; si arrampicano sui
+//    muri e saltano addosso. Sanguinano olio e scintille.
+//  - ESSERI CELESTIALI: meduse-angelo alte dieci metri con l'aureola e un
+//    occhio enorme. Volano. Caricano un raggio di luce che SCAVA il mondo.
+//    Molto forti: servono granate, il fucile lungo, o scappare.
+//  - SERAFINI: sei ali di fuoco attorno a una faccia che brucia. Picchiano dal
+//    cielo, lanciano palle di fuoco, bruciano chi sta vicino.
+//  - RUOTE (Ofanim): due anelli pieni d'occhi che girano uno nell'altro e
+//    sparano spirali di luce. Gli occhi si possono cavare.
+//  - BANDITI: uomini con la maschera antigas e il fucile. Negli avamposti
+//    commerciano: non sparano se non spari tu (ma ricordano). In giro e nei
+//    covi, sparano. I BRUTI sono grossi, corazzati, col fucile a pompa.
+//  - SOPRAVVISSUTI: gente stracciata negli avamposti e nella metro. Alcuni
+//    armati. Si possono RECLUTARE: ti seguono e combattono per te.
+//  - MERCANTI: negli avamposti e nella metro. [F] per commerciare.
+//
+// FAZIONI (Team): 0 mostri, 1 banditi, 2 sopravvissuti, 3 i tuoi alleati,
+// 4 celesti. I mostri e i celesti attaccano tutti; i banditi combattono i
+// mostri e (se li hai provocati) te; gli alleati combattono chi ti e' ostile.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "EyeTerraEnemy.generated.h"
+
+class UStaticMeshComponent;
+class AEyeSurvivor;
+
+UENUM()
+enum class EEyeEnemyKind : uint8
+{
+	Mourner,
+	Raider,
+	Cutter,
+	Spider,
+	Celestial,
+	Bandit,
+	Brute,
+	Civilian,
+	Trader,
+	Seraph,
+	Wheel
+};
+
+namespace EyeTeam
+{
+	enum : uint8 { Monsters = 0, Bandits = 1, Civilians = 2, Allies = 3, Celestials = 4 };
+}
+
+struct FEyeBodyPart
+{
+	FName Name;
+	USceneComponent* Pivot = nullptr;
+	TArray<UStaticMeshComponent*> Meshes;
+	int32 Parent = INDEX_NONE;
+	float HP = 50.f;
+	float MaxHP = 50.f;
+	float DamageMul = 1.f;
+	bool bVital = false;       // distrutto = morto
+	bool bDetachable = true;
+	bool bDetached = false;
+	bool bLeg = false;
+	bool bArm = false;
+};
+
+struct FEyeBleeder
+{
+	USceneComponent* At = nullptr;
+	float Time = 0.f;
+	bool bDark = false;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeTerraEnemy : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AEyeTerraEnemy();
+
+	void Setup(EEyeEnemyKind InKind);
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+
+	EEyeEnemyKind GetKind() const { return Kind; }
+	bool IsDead() const { return bDead; }
+	bool IsDown() const { return !bDead && DownTime > 0.f; }
+	/** Ostile al giocatore (adesso). */
+	bool IsHostile() const { return bHostileToPlayer && !bDead; }
+	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
+	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
+	bool IsDaisy() const { return Kind == EEyeEnemyKind::Mourner || Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter; }
+	uint8 GetTeam() const { return Team; }
+	bool IsAlly() const { return Team == EyeTeam::Allies; }
+	bool IsTrader() const { return Kind == EEyeEnemyKind::Trader; }
+	/** Questo e quell'altro si sparano? */
+	bool IsEnemyOf(const AEyeTerraEnemy* Other) const;
+
+	/** Fazione e atteggiamento: per gli abitanti dei luoghi. */
+	void SetTeam(uint8 InTeam, bool bInHostile) { Team = InTeam; bHostileToPlayer = bInHostile; }
+	void SetHome(const FVector& InHome, float InRadius) { Home = InHome; HomeRadius = InRadius; bHomeSet = true; }
+	void SetArmed(bool bInArmed) { bArmed = bInArmed; }
+	bool IsArmed() const { return bArmed; }
+	/** Diventa ostile al giocatore (gli hai sparato, hai sparato ai suoi). */
+	void Provoke(const FVector& From);
+	/** Recluta: ti segue e combatte per te. */
+	void Recruit();
+	/** Hacking mentale: per un po' combatte per te. */
+	void Hack(float Seconds);
+	bool IsHacked() const { return HackTime > 0.f; }
+	/** Fermo tempo: rallentato per un po'. */
+	void SetSlowed(float Seconds);
+	/** Gli alleati: aspetta qui / seguimi. */
+	void ToggleWait() { bWaiting = !bWaiting; Home = GetActorLocation(); HomeRadius = 300.f; bHomeSet = bWaiting; }
+	bool IsWaiting() const { return bWaiting; }
+
+	/** Il luogo da cui viene (0 = nessuno) e il tipo di mercante. */
+	uint64 PlaceId = 0;
+	uint8 TraderKind = 0;   // 0 banditi, 1 sopravvissuti, 2 armaiolo, 3 elettricista, 4 bottegaio
+	FString NpcName;
+	bool IsAlerted() const { return bAlerted; }
+	FVector GetHeadLocation() const;
+	FVector GetCenter() const;
+
+	/** Calcio: spinta e (spesso) a terra. */
+	void Kicked(const FVector& Dir, AActor* By);
+	/** Esecuzione: il colpo di grazia (testa). */
+	void Execute(AActor* By);
+	/** Allerta (sentito uno sparo, colpito un compagno...). */
+	void Alert(const FVector& Where);
+
+	float GetCorpseAge() const { return bDead ? DeadTime : 0.f; }
+
+private:
+	// --- Costruzione del corpo ---
+	int32 AddPart(FName Name, int32 Parent, const FVector& PivotLoc, float HP, bool bVital, bool bDetachable);
+	UStaticMeshComponent* AddBox(int32 Part, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Rough = 0.7f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
+	void BuildDaisy();
+	void BuildSpider();
+	void BuildCelestial();
+	void BuildHuman();
+	void BuildSeraph();
+	void BuildWheel();
+
+	// --- Danni ---
+	void HitPart(int32 Part, float Damage, const FVector& Point, const FVector& Dir, bool bExplosive);
+	void Detach(int32 Part, const FVector& Dir, float Force);
+	void Gib(const FVector& Dir, float Force);
+	void Die(const FVector& Dir, AActor* Killer, int32 Style);
+	void BleedFX(const FVector& Point, const FVector& Dir, int32 Count);
+
+	// --- Comportamento ---
+	void Think(float Dt, AEyeSurvivor* Player);
+	void ThinkCelestial(float Dt, AEyeSurvivor* Player);
+	void ThinkSeraph(float Dt, AEyeSurvivor* Player);
+	void ThinkWheel(float Dt, AEyeSurvivor* Player);
+	void ChooseTarget(AEyeSurvivor* Player);
+	void Move(float Dt);
+	void Animate(float Dt);
+	void FireBurstShot(AActor* At);
+	void FireShotgun(AActor* At);
+	bool CanSee(AActor* At) const;
+	/** Vola verso un punto (i celesti). */
+	void Fly(float Dt, const FVector& To, float MaxSpeed, float Response);
+
+	EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
+	uint8 Team = EyeTeam::Monsters;
+	bool bHostileToPlayer = true;
+	bool bArmed = true;
+	bool bHomeSet = false;
+	float HomeRadius = 1500.f;
+	float HackTime = 0.f;
+	float SlowTime = 0.f;
+	bool bWaiting = false;
+	uint8 TeamBeforeHack = 0;
+	bool bHostileBeforeHack = true;
+	TWeakObjectPtr<AActor> Target;
+	float TargetTimer = 0.f;
+	float VolleyTimer = 3.f;
+	float SwoopTime = 0.f;
+	float AuraTimer = 0.f;
+	float SpinAngle = 0.f;
+	TArray<int32> Rings;      // la ruota: i due anelli (pezzi)
+	TArray<int32> Wings;      // il serafino: sei ali
+	TArray<FEyeBodyPart> Parts;
+	TMap<const UPrimitiveComponent*, int32> PartOfMesh;
+	TArray<FEyeBleeder> Bleeders;
+	int32 Torso = INDEX_NONE, Head = INDEX_NONE, Weapon = INDEX_NONE, Eye = INDEX_NONE;
+	TArray<int32> Legs, Arms;
+
+	UPROPERTY() TObjectPtr<USceneComponent> Body;   // tutto il corpo (si inclina, cade)
+
+	FVector Vel = FVector::ZeroVector;
+	FVector Half = FVector(30.f, 30.f, 180.f);
+	FEyeMoveResult MoveState;
+	FVector WishDir = FVector::ZeroVector;
+	float WishSpeed = 0.f;
+	float Yaw = 0.f;
+	float WalkPhase = 0.f;
+	float AnimMove = 0.f;      // quanto cammina, smorzato (niente scatti fra fermo e corsa)
+	// lontano, nel fumo: l'animazione si aggiorna di rado, i pezzi non prendono colpi
+	float AnimSkipDt = 0.f;
+	int32 AnimFrame = 0;
+	bool bFarAway = false;
+	void SetPartsCollision(bool bOn);
+	float Health = 100.f;
+
+	bool bDead = false;
+	bool bAlerted = false;
+	bool bClimbing = false;
+	bool bCrawling = false;
+	float DeadTime = 0.f;
+	float DownTime = 0.f;
+	float FlinchTime = 0.f;
+	float StateTime = 0.f;
+	float FireTimer = 0.f;
+	int32 BurstLeft = 0;
+	float BurstTimer = 0.f;
+	float AttackTimer = 0.f;
+	float LeapTime = 0.f;
+	float SideTimer = 0.f;
+	float SideSign = 1.f;
+	float VoiceTimer = 0.f;
+	float SeenTimer = 0.f;
+	float FallAngle = 0.f;
+	FVector FallDir = FVector::ForwardVector;
+	FVector Home = FVector::ZeroVector;
+	FVector WanderTarget = FVector::ZeroVector;
+	FVector LastSeen = FVector::ZeroVector;
+	float HoverHeight = 1500.f;
+
+	// celeste: il raggio
+	int32 BeamPhase = 0;       // 0 niente, 1 mira, 2 fuoco
+	float BeamTime = 0.f;
+	FVector BeamAim = FVector::ZeroVector;
+	FVector BeamDir = FVector::ForwardVector;
+	float BeamCooldown = 4.f;
+	UPROPERTY() TObjectPtr<class UPointLightComponent> Glow;
+};

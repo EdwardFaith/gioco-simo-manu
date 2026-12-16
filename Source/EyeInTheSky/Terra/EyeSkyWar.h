@@ -1,0 +1,111 @@
+// EYE IN THE SKY - TERRA: la guerra che e' ancora sopra di noi.
+//
+// In cielo due flotte si combattono senza fine: caccia che si inseguono e si
+// sparano traccianti, contraerea che scoppia lontano. I caccia abbattuti
+// cadono in fiamme e si schiantano
+// (se vicino a te, scavano un cratere vero). Ogni tanto l'artiglieria colpisce
+// a caso intorno a te: si sente il fischio, poi la terra salta.
+//
+// Nessuno ti guarda (tranne l'Occhio). Sei sotto, come tutti.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeSkyWar.generated.h"
+
+class UStaticMeshComponent;
+
+struct FEyeFighter
+{
+	USceneComponent* Root = nullptr;
+	FVector Pos = FVector::ZeroVector;
+	FVector Dir = FVector::ForwardVector;
+	float Speed = 7000.f;
+	int32 Side = 0;         // 0 rossi, 1 ossa
+	int32 Target = INDEX_NONE;
+	float FireTimer = 0.f;
+	float Roll = 0.f;
+	bool bFalling = false;
+	float FallSpin = 0.f;
+	FVector FallVel = FVector::ZeroVector;
+	float Respawn = 0.f;     // > 0: morto, rientra fra un po'
+	bool bLow = false;       // passaggio radente
+	float SmokeTimer = 0.f;
+};
+
+struct FEyeShell
+{
+	FVector Target;
+	float Time;
+	bool bWhistled;
+};
+
+/** Una corazzata: 600 m di ferro sospesi nel cielo, sparano bordate all'altra flotta. */
+struct FEyeCapital
+{
+	USceneComponent* Root = nullptr;
+	int32 Side = 0;
+	FVector Offset = FVector::ZeroVector;   // rispetto al centro della battaglia
+	float Yaw = 0.f;
+	float FireTimer = 2.f;
+	TArray<FVector> Guns;                   // le torrette (locali)
+};
+
+/** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
+struct FEyeLander
+{
+	USceneComponent* Root = nullptr;
+	USceneComponent* Beam = nullptr;
+	int32 Side = 0;
+	int32 State = 0;        // 0 in orbita (nascosta), 1 scende, 2 sbarca, 3 risale
+	FVector Pos = FVector::ZeroVector;
+	FVector Ground = FVector::ZeroVector;
+	float T = 0.f;
+	float Yaw = 0.f;
+	int32 Dropped = 0;
+	float DropTimer = 0.f;
+	float DustTimer = 0.f;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeSkyWar : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeSkyWar();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Il cannone a caso: colpisce vicino a un punto fra Delay secondi. */
+	void CallArtillery(const FVector& Near, float MinDist, float MaxDist, float Delay);
+	/** Per il test: una nave da sbarco gia' ferma sopra Ground, che sbarca. */
+	void ForceLander(const FVector& Ground, int32 Side);
+
+	bool bArtillery = true;
+
+private:
+	USceneComponent* MakeFighter(int32 Side, int32 Variant);
+	USceneComponent* MakeCapital(FEyeCapital& C);
+	USceneComponent* MakeLander(FEyeLander& L);
+	void UpdateCapitals(float Dt, const FVector& Center, const FVector& PlayerPos);
+	void UpdateLanders(float Dt, const FVector& PlayerPos);
+	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, float Metal = 0.6f);
+	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"), float Metal = 0.6f);
+	void SpawnFighterAt(FEyeFighter& F, const FVector& Center);
+	void UpdateFighters(float Dt, const FVector& Center, const FVector& PlayerPos);
+	void UpdateFlak(float Dt, const FVector& PlayerPos);
+	void UpdateShells(float Dt, const FVector& PlayerPos);
+	void Crash(FEyeFighter& F, const FVector& PlayerPos);
+
+	TArray<FEyeFighter> Fighters;
+	TArray<FEyeShell> Shells;
+	TArray<FEyeCapital> Capitals;
+	TArray<FEyeLander> Landers;
+	float LanderTimer = 300.f;
+	FVector BattleCenter = FVector::ZeroVector;
+	float FlakTimer = 1.f;
+	float ArtilleryTimer = 25.f;
+	float LowPassTimer = 20.f;
+	float Time = 0.f;
+};

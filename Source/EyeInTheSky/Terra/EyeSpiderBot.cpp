@@ -1,0 +1,773 @@
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeTerraItems.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraFX.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/PointLightComponent.h"
+#include "Engine/DamageEvents.h"
+#include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	AEyeSurvivor* SpiderPlayer(const UObject* Ctx)
+	{
+		const UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	}
+
+	const FLinearColor CRed(0.62f, 0.03f, 0.02f);
+	const FLinearColor CDarkRed(0.22f, 0.015f, 0.01f);
+	const FLinearColor CSteel(0.12f, 0.12f, 0.13f);
+}
+
+AEyeSpiderBot::AEyeSpiderBot()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+AEyeSpiderBot* AEyeSpiderBot::Get(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeSpiderBot> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeSpiderBot> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	return nullptr;
+}
+
+UStaticMeshComponent* AEyeSpiderBot::Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetRelativeLocationAndRotation(Loc, Rot);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+	M->SetCustomPrimitiveDataFloat(4, Rough);
+	M->SetCustomPrimitiveDataFloat(5, Metal);
+	M->RegisterComponent();
+	return M;
+}
+
+void AEyeSpiderBot::BeginPlay()
+{
+	Super::BeginPlay();
+	Build();
+}
+
+void AEyeSpiderBot::Build()
+{
+	Body = NewObject<USceneComponent>(this);
+	Body->SetupAttachment(RootComponent);
+	Body->SetRelativeLocation(FVector(0, 0, 62));
+	Body->RegisterComponent();
+	// l'addome: e' lo zaino. Piastre rosse, una cinghia, due casse legate sopra.
+	Box(Body, FVector(-42, 0, 6), FVector(96, 74, 54), CRed, 0.35f, 0.7f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(Body, FVector(-42, 0, 30), FVector(70, 56, 14), CDarkRed, 0.5f, 0.6f);
+	Box(Body, FVector(-50, 0, 42), FVector(40, 34, 22), FLinearColor(0.35f, 0.22f, 0.1f), 0.8f, 0.f);
+	Box(Body, FVector(-24, 0, 40), FVector(22, 28, 18), FLinearColor(0.2f, 0.24f, 0.18f), 0.7f, 0.2f);
+	Box(Body, FVector(-42, 0, 32), FVector(6, 78, 4), CSteel, 0.6f, 0.8f);
+	// la luce posteriore che pulsa
+	Box(Body, FVector(-90, 0, 10), FVector(10, 18, 8), FLinearColor(1.f, 0.15f, 0.05f), 0.3f, 0.f, 8.f);
+	// le piastre dell'addome con i rivetti, le cinghie sulle casse, l'antenna con il disco
+	for (int32 k = 0; k < 3; ++k)
+	{
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(Body, FVector(-22.f - k * 20.f, s * 34.f, 10), FVector(16, 6, 26), CDarkRed, 0.45f, 0.7f, 0.f, FRotator(0.f, s * (8.f - k * 8.f), s * 12.f));
+			Box(Body, FVector(-22.f - k * 20.f, s * 37.5f, 18), FVector(3, 3, 3), CSteel, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		}
+	}
+	Box(Body, FVector(-50, 0, 42), FVector(41, 4, 23), FLinearColor(0.08f, 0.05f, 0.03f), 0.7f);
+	Box(Body, FVector(-50, 0, 42), FVector(4, 35, 23), FLinearColor(0.08f, 0.05f, 0.03f), 0.7f);
+	Box(Body, FVector(-50, 0, 53.5f), FVector(8, 8, 2), CSteel, 0.3f, 1.f);
+	Box(Body, FVector(-66, 14, 60), FVector(2, 2, 40), CSteel, 0.4f, 0.9f, 0.f, FRotator(0.f, 0.f, -8.f), TEXT("Cylinder"));
+	Box(Body, FVector(-66, 17, 80), FVector(14, 14, 3), CSteel, 0.3f, 1.f, 0.f, FRotator(25.f, 0.f, -20.f), TEXT("Cylinder"));
+	Box(Body, FVector(-66, 17.5f, 82), FVector(3, 3, 3), FLinearColor(1.f, 0.2f, 0.05f), 0.2f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(Body, FVector(-8, 0, 6), FVector(16, 16, 14), FLinearColor(0.05f, 0.05f, 0.05f), 0.4f, 0.8f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));   // il collo
+	// il torace e la testa
+	Box(Body, FVector(8, 0, 0), FVector(44, 50, 34), CRed, 0.35f, 0.7f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(Body, FVector(10, 0, 15), FVector(30, 30, 6), CDarkRed, 0.45f, 0.7f);
+	Box(Body, FVector(48, 0, 8), FVector(10, 30, 10), FLinearColor(0.03f, 0.03f, 0.035f), 0.15f, 0.6f);   // la visiera
+	for (int32 g = 0; g < 4; ++g) { Box(Body, FVector(45.f, -9.f + g * 6.f, -6.f), FVector(6, 2, 6), FLinearColor(0.04f, 0.04f, 0.04f), 0.5f, 0.6f); }   // la griglia dell'altoparlante
+	Box(Body, FVector(36, 0, 4), FVector(34, 40, 28), CDarkRed, 0.4f, 0.7f);
+	Eye = Box(Body, FVector(54, 0, 8), FVector(20, 20, 20), FLinearColor(1.f, 0.85f, 0.35f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		Box(Body, FVector(52, s * 13.f, -4), FVector(8, 8, 8), FLinearColor(1.f, 0.25f, 0.1f), 0.2f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(Body, FVector(30, s * 10.f, 32), FVector(3, 3, 34), CSteel, 0.5f, 0.9f, 0.f, FRotator(0.f, 0.f, s * 14.f));
+		Box(Body, FVector(30, s * 14.f, 50), FVector(6, 6, 6), FLinearColor(1.f, 0.2f, 0.05f), 0.2f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		// le mandibole
+		Box(Body, FVector(58, s * 9.f, -16), FVector(16, 4, 4), CSteel, 0.5f, 0.9f, 0.f, FRotator(-30.f, s * -15.f, 0.f));
+	}
+	// le otto zampe: anca (sale), ginocchio (scende)
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const float Side = i < 4 ? 1.f : -1.f;
+		const int32 k = i % 4;
+		FLeg L;
+		L.Side = Side;
+		L.Phase = (k % 2 == 0 ? 0.f : PI) + (Side > 0 ? 0.f : PI);
+		L.Hip = NewObject<USceneComponent>(this);
+		L.Hip->SetupAttachment(Body);
+		L.Hip->SetRelativeLocation(FVector(22.f - k * 16.f, Side * 18.f, -2.f));
+		L.Hip->SetRelativeRotation(FRotator(0.f, Side * (60.f - k * 38.f) + (Side > 0 ? 0.f : 180.f), 0.f));
+		L.Hip->RegisterComponent();
+		// segmento alto: verso fuori (+X locale) e in su
+		Box(L.Hip, FVector(32, 0, 14), FVector(70, 8, 8), CRed, 0.35f, 0.7f, 0.f, FRotator(22.f, 0.f, 0.f));
+		Box(L.Hip, FVector(0, 0, 0), FVector(14, 14, 14), CSteel, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		L.Knee = NewObject<USceneComponent>(this);
+		L.Knee->SetupAttachment(L.Hip);
+		L.Knee->SetRelativeLocation(FVector(64, 0, 27));
+		L.Knee->RegisterComponent();
+		Box(L.Knee, FVector(0, 0, 0), FVector(12, 12, 12), CSteel, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(L.Knee, FVector(18, 0, -40), FVector(7, 7, 88), CDarkRed, 0.4f, 0.7f, 0.f, FRotator(-24.f, 0.f, 0.f));
+		Box(L.Knee, FVector(36, 0, -82), FVector(9, 9, 12), CSteel, 0.5f, 0.9f);
+		Box(L.Knee, FVector(40, 0, -90), FVector(6, 6, 10), FLinearColor(0.03f, 0.03f, 0.03f), 0.3f, 0.8f, 0.f, FRotator(180.f, 0.f, 0.f), TEXT("Cone"));   // l'artiglio
+		Box(L.Knee, FVector(24, 3.5f, -36), FVector(3, 3, 50), CSteel, 0.25f, 1.f, 0.f, FRotator(-24.f, 0.f, 0.f), TEXT("Cylinder"));                     // il pistone
+		Box(L.Hip, FVector(30, 0, 20), FVector(46, 3, 3), CSteel, 0.25f, 1.f, 0.f, FRotator(22.f, 0.f, 0.f), TEXT("Cylinder"));
+		Box(L.Hip, FVector(30, 0, 12.5f), FVector(24, 9, 3), CDarkRed, 0.45f, 0.7f, 0.f, FRotator(22.f, 0.f, 0.f));
+		Legs.Add(L);
+	}
+	// il laser (un filo rosso, acceso per un attimo)
+	Beam = NewObject<UStaticMeshComponent>(this);
+	Beam->SetupAttachment(RootComponent);
+	Beam->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
+	Beam->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
+	Beam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Beam->SetCustomPrimitiveDataVector4(0, FVector4(1.f, 0.08f, 0.03f, 30.f));
+	Beam->SetAbsolute(true, true, true);
+	Beam->SetCastShadow(false);
+	Beam->SetVisibility(false);
+	Beam->RegisterComponent();
+	Glow = NewObject<UPointLightComponent>(this);
+	Glow->SetupAttachment(Body);
+	Glow->SetRelativeLocation(FVector(70, 0, 10));
+	Glow->SetIntensity(900.f);
+	Glow->SetAttenuationRadius(500.f);
+	Glow->SetLightColor(FLinearColor(1.f, 0.6f, 0.3f));
+	Glow->SetCastShadows(false);
+	Glow->RegisterComponent();
+}
+
+// ----------------------------------------------------------------------
+void AEyeSpiderBot::Say(const FString& InLine, float Seconds)
+{
+	if (InLine.IsEmpty() || InLine == Line && LineTime > 0.f)
+	{
+		return;
+	}
+	if (LineTime > 1.5f && !Queue.Contains(InLine))
+	{
+		Queue.Add(InLine);
+		return;
+	}
+	Line = InLine;
+	LineTime = Seconds > 0.f ? Seconds : 3.5f + InLine.Len() * 0.045f;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.55f, FMath::FRandRange(0.95f, 1.1f)); }
+}
+
+FVector AEyeSpiderBot::GetBodyCenter() const
+{
+	return Body ? Body->GetComponentLocation() : GetActorLocation() + FVector(0, 0, 70.f);
+}
+
+bool AEyeSpiderBot::GetWaypoint(FVector& Out, FString& OutLabel) const
+{
+	Out = Waypoint;
+	OutLabel = WaypointLabel;
+	return bWaypoint;
+}
+
+bool AEyeSpiderBot::PointTo(EPlace Type, const FString& Label)
+{
+	AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
+	AEyeSurvivor* P = SpiderPlayer(this);
+	FPlace Found;
+	if (!Places || !P || !Places->FindNearest(Type, P->GetActorLocation(), Found, false))
+	{
+		return false;
+	}
+	Places->Reveal(Found);
+	Waypoint = AEyeTerraPlaces::PlaceLocation(Found) + FVector(0, 0, 200);
+	WaypointLabel = Label;
+	bWaypoint = true;
+	return true;
+}
+
+// ----------------------------------------------------------------------
+// I fatti
+// ----------------------------------------------------------------------
+void AEyeSpiderBot::OnCrafted(int32 Recipe)
+{
+	using namespace EyeItems;
+	switch (Recipe)
+	{
+	case R_SpiderLaser: Say(TEXT("Un laser. Per me. Adesso chi ti tocca, lo buco.")); break;
+	case R_Backpack: Say(TEXT("Piu' spazio nella pancia. Porto il doppio, mi lamento il doppio.")); break;
+	case R_Scanner: Say(TEXT("Lo scanner vede piu' lontano. Le casse non si nascondono piu'.")); break;
+	case R_PowerEye: Say(TEXT("L'Occhio. Q per guardare attraverso i muri. Non fissare il sole troppo a lungo.")); break;
+	case R_PowerBlink: Say(TEXT("Il Salto. Q e sei dove guardi. Non guardare nel vuoto.")); break;
+	case R_PowerStop: Say(TEXT("Il Fermo. Q e il mondo rallenta per tutti tranne te.")); break;
+	case R_PowerHack: Say(TEXT("La Voce. Guarda un nemico, Q, e combattera' per te. Per un po'.")); break;
+	case R_PowerLevel: Say(TEXT("I tuoi poteri sono piu' forti. Lo sento anch'io.")); break;
+	default: if (Step != 3) { Say(TEXT("Fatto. Lo metto nello zaino.")); } break;
+	}
+}
+
+void AEyeSpiderBot::OnRecruited(AEyeTerraEnemy* E)
+{
+	++Recruited;
+	const FString Name = E && !E->NpcName.IsEmpty() ? E->NpcName : TEXT("Questo");
+	Say(FString::Printf(TEXT("%s viene con noi. F su di lui: aspetta qui, o seguici."), *Name));
+}
+
+void AEyeSpiderBot::OnRespawn()
+{
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	FVector Bed;
+	if (Base && Base->GetBed(Bed))
+	{
+		Say(TEXT("Sei tornato. Al letto, come sempre. Meta' della roba e' rimasta la' fuori."));
+	}
+	else
+	{
+		Say(TEXT("Sei tornato. Senza un letto ti risvegli qui. Costruiscine uno (B). E hai perso meta' della roba."));
+	}
+}
+
+void AEyeSpiderBot::OnBuilt(int32 B)
+{
+	using namespace EyeItems;
+	switch (B)
+	{
+	case B_Campfire: Say(TEXT("Un fuoco. Qui si cuoce la carne e si fabbricano le cose difficili.")); break;
+	case B_Bed: Say(TEXT("Un letto. Se muori, ti risvegli qui. Di notte ci puoi dormire fino all'alba.")); break;
+	case B_Chest: Say(TEXT("Un baule. Quello che ci metti non lo perdi quando muori.")); break;
+	case B_Turret: Say(TEXT("Una torretta. Ricaricala con polvere e rottami (F).")); break;
+	case B_Shipyard: Say(TEXT("Il cantiere. Qui nasce la nave. Ogni tappa vuole il suo materiale: F per costruire.")); break;
+	case B_Gate: Say(TEXT("Un cancello. F lo apre e lo chiude. Un muro tutto intorno e siamo un forte.")); break;
+	case B_Wire: Say(TEXT("Filo spinato. Chi ci passa si taglia. Mettilo davanti ai muri, non dietro.")); break;
+	case B_Searchlight: Say(TEXT("Un faro. Di notte spazza il buio e si incolla a chi arriva.")); break;
+	case B_HeavyTurret: Say(TEXT("La mitragliera. Tira lontano e fa male. Ricaricala con polvere e rottami.")); break;
+	default: break;
+	}
+}
+
+void AEyeSpiderBot::OnShipStage(int32 S)
+{
+	static const TCHAR* Lines[] = {
+		TEXT("La chiglia e' su, con la rampa. E' una nave, se strizzi gli occhi."),
+		TEXT("Lo scafo e' chiuso. Oblo', parabrezza, la porta sul fianco. Entra pure."),
+		TEXT("Gli interni: officina, soggiorno con la TV, cucina, camera col letto vero. E' casa."),
+		TEXT("I motori e le ali. Quando li accendi tremera' mezza citta'."),
+		TEXT("Il nucleo celeste batte. La nave e' pronta. Sali dalla rampa, in plancia premi F."),
+	};
+	Say(Lines[FMath::Clamp(S - 1, 0, 4)]);
+}
+
+void AEyeSpiderBot::OnLaunch()
+{
+	Say(TEXT("Tieniti. Io mi tengo a te."), 9.f);
+}
+
+void AEyeSpiderBot::OnPlaceFound(const FPlace& P)
+{
+	switch (P.Type)
+	{
+	case EPlace::BanditOutpost: Say(TEXT("Banditi. Se non spari per primo, commerciano. Il capo e' quello col cappotto lungo.")); break;
+	case EPlace::BanditFort: Say(TEXT("Il covo. Qui sparano e basta. Ma il bunker e' pieno di casse.")); break;
+	case EPlace::CivilOutpost: Say(TEXT("Sopravvissuti. Gente come te. Con denti e cibo li convinci a venire con noi.")); break;
+	case EPlace::CelestialBase: Say(TEXT("Una torre dei celesti. Cristalli, reliquie... e guardiani. Non da solo.")); break;
+	case EPlace::Supermarket: Say(TEXT("Un supermercato. Scatolette e acqua sugli scaffali: rompi, apri, prendi.")); break;
+	case EPlace::Metro: Say(TEXT("La metro. Giu' ci sono i mercanti: armi, pezzi, progetti. Paga in denti.")); break;
+	case EPlace::Bunker: Say(TEXT("Casa. Nessuno sa che c'e'. La nave e' sul tetto: la scala esce sotto il muschio.")); break;
+	default: break;
+	}
+}
+
+// ----------------------------------------------------------------------
+// La catena degli obiettivi
+// ----------------------------------------------------------------------
+void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
+{
+	using namespace EyeItems;
+	const FInventory& Inv = P->GetInv();
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	bWaypoint = false;
+	FString Intro;
+	bool bDone = false;
+	switch (Step)
+	{
+	case 0:
+		Intro = TEXT("Sono il tuo ragno. Porto io lo zaino. Prendi 10 ROTTAMI e 5 LEGNO: col piccone (4) rompi lamiere, macchine, alberi.");
+		Objective = FString::Printf(TEXT("ROTTAMI %d/10   LEGNO %d/5"), FMath::Min(10, Inv.Get(Scrap)), FMath::Min(5, Inv.Get(Wood)));
+		bDone = Inv.Get(Scrap) >= 10 && Inv.Get(Wood) >= 5;
+		break;
+	case 1:
+		Intro = TEXT("Le casse: F per aprirle, o spaccale. Te ne segno una.");
+		Objective = TEXT("APRI UNA CASSA");
+		if (bCrate) { Waypoint = CratePos; WaypointLabel = TEXT("CASSA"); bWaypoint = true; }
+		bDone = P->CratesOpened > 0;
+		break;
+	case 2:
+		Intro = TEXT("Senza cibo e acqua non duri. Fame Z, sete X. C'e' un supermercato: ti ci porto.");
+		Objective = FString::Printf(TEXT("SCATOLETTE %d/2   ACQUA %d/2"), FMath::Min(2, Inv.Get(Food)), FMath::Min(2, Inv.Get(Water)));
+		PointTo(EPlace::Supermarket, TEXT("SUPERMERCATO"));
+		bDone = Inv.Get(Food) >= 2 && Inv.Get(Water) >= 2;
+		break;
+	case 3:
+		Intro = TEXT("Apri il mio zaino (Tab), pagina FABBRICA: munizioni, siringhe, poteri. Fabbrica qualcosa.");
+		Objective = TEXT("FABBRICA QUALCOSA (TAB)");
+		bDone = P->Crafted > 0;
+		break;
+	case 4:
+		Intro = TEXT("Serve una casa. B per costruire: un FALO' e un LETTO. Se muori, ti svegli al letto.");
+		Objective = FString::Printf(TEXT("FALO' %s   LETTO %s  (B)"), Base && Base->Has(B_Campfire) ? TEXT("FATTO") : TEXT("-"), Base && Base->Has(B_Bed) ? TEXT("FATTO") : TEXT("-"));
+		bDone = Base && Base->Has(B_Campfire) && Base->Has(B_Bed);
+		break;
+	case 5:
+		Intro = TEXT("Non siamo soli. C'e' un avamposto di sopravvissuti: andiamo a vedere.");
+		Objective = TEXT("TROVA I SOPRAVVISSUTI");
+		PointTo(EPlace::CivilOutpost, TEXT("SOPRAVVISSUTI"));
+		bDone = Places && Places->CountVisited(EPlace::CivilOutpost) > 0;
+		break;
+	case 6:
+		Intro = TEXT("Parla con qualcuno (F). Con 30 denti e 2 scatolette viene con noi e combatte al tuo fianco.");
+		Objective = FString::Printf(TEXT("RECLUTA UN SOPRAVVISSUTO  (DENTI %d/30)"), Inv.Get(Teeth));
+		PointTo(EPlace::CivilOutpost, TEXT("SOPRAVVISSUTI"));
+		bDone = Recruited > 0;
+		break;
+	case 7:
+		Intro = TEXT("Sotto la citta' c'e' la metro. I mercanti vendono armi e progetti. Il fucile di precisione, per esempio.");
+		Objective = TEXT("SCENDI NELLA METRO");
+		PointTo(EPlace::Metro, TEXT("METRO"));
+		bDone = Places && Places->CountVisited(EPlace::Metro) > 0;
+		break;
+	case 8:
+		Intro = TEXT("La nave che e' caduta: e' un relitto, ma dentro ci sono cristalli e circuiti. Smontiamola.");
+		Objective = TEXT("SMONTA IL RELITTO");
+		if (D && !D->GetShipLocation().IsZero()) { Waypoint = D->GetShipLocation() + FVector(0, 0, 300); WaypointLabel = TEXT("RELITTO"); bWaypoint = true; }
+		bDone = D && D->IsWreckLooted();
+		break;
+	case 9:
+		Intro = TEXT("Da qui si va via solo con una nave nostra. Costruisci il CANTIERE (B), su un posto piatto e largo.");
+		Objective = TEXT("COSTRUISCI IL CANTIERE (B)");
+		bDone = Base && Base->Has(B_Shipyard);
+		break;
+	case 10:
+	{
+		const int32 S = Base ? Base->GetShipStage() : 0;
+		Intro = (S >= ShipFlyStage)
+			? FString(TEXT("La nave sul tetto vola gia': sali, in plancia F, e giri il pianeta. Per uscire dal cielo pero' serve il NUCLEO CELESTE: lo monto io al terminale."))
+			: FString(TEXT("Ora la nave, una tappa alla volta: porti il materiale al terminale (F) e io la costruisco, saldo per saldo."));
+		if (S < ShipStages)
+		{
+			const FString Problem = Base ? Base->ShipStageProblem(P) : FString();
+			Objective = FString::Printf(TEXT("NAVE %d/%d: %s%s%s"), S, ShipStages, ShipStageName(S), Problem.IsEmpty() ? TEXT("") : TEXT(" - "), *Problem);
+			// i cristalli li hanno i celesti
+			bool bNeedCrystals = false;
+			for (const FStack& C : ShipStageCost(S)) { bNeedCrystals |= C.Item == Crystals && Inv.Get(Crystals) < C.Count; }
+			FVector Yard;
+			if (bNeedCrystals && PointTo(EPlace::CelestialBase, TEXT("CRISTALLI")))
+			{
+				if (AdviceLast.FindRef(TEXT("crystals")) <= 0.f) { Say(TEXT("Servono cristalli. Li hanno i celesti, nella loro torre. Portati gente.")); AdviceLast.Add(TEXT("crystals"), 120.f); }
+			}
+			else if (Problem.IsEmpty() && Base && Base->GetObjectLocation(B_Shipyard, Yard))
+			{
+				Waypoint = Yard + FVector(0, 0, 300);
+				WaypointLabel = TEXT("CANTIERE");
+				bWaypoint = true;
+			}
+		}
+		bDone = S >= ShipStages;
+		break;
+	}
+	case 11:
+	{
+		Intro = TEXT("E' pronta. Sali dalla rampa, attraversa la casa fino alla plancia, F. Andiamo a vedere cosa c'e' sopra l'Occhio.");
+		Objective = TEXT("DECOLLA (F IN CABINA)");
+		FVector Cab;
+		FRotator Look;
+		if (Base && Base->GetShipCabin(Cab, Look)) { Waypoint = Cab; WaypointLabel = TEXT("CABINA"); bWaypoint = true; }
+		bDone = Base && Base->IsLaunching();
+		break;
+	}
+	default:
+		Objective = FString();
+		break;
+	}
+	if (Step != StepSaid && !Intro.IsEmpty())
+	{
+		StepSaid = Step;
+		Say(Intro);
+	}
+	if (bDone && Step <= 11)
+	{
+		++Step;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("pickup"), 0.6f, 1.4f); }
+		P->ShowMessage(TEXT("OBIETTIVO COMPIUTO"), 2.f, false);
+	}
+}
+
+void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
+{
+	for (TPair<FName, float>& It : AdviceLast) { It.Value -= Dt; }
+	AdviceTimer -= Dt;
+	if (AdviceTimer > 0.f || LineTime > 0.f)
+	{
+		return;
+	}
+	AdviceTimer = 6.f;
+	using namespace EyeItems;
+	const FInventory& Inv = P->GetInv();
+	auto Tip = [&](const TCHAR* Key, bool bWhen, const FString& Text, float Again) -> bool
+	{
+		if (!bWhen || AdviceLast.FindRef(Key) > 0.f) { return false; }
+		AdviceLast.Add(Key, Again);
+		Say(Text);
+		return true;
+	};
+	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	if (Tip(TEXT("thirst"), P->GetThirst() < 25.f, Inv.Get(Water) > 0 ? TEXT("Hai sete. X per bere.") : TEXT("Hai sete e non c'e' acqua. Il ghiaccio si scioglie (F), o cerca bottiglie nei supermercati."), 60.f)) { return; }
+	if (Tip(TEXT("hunger"), P->GetHunger() < 25.f, Inv.Get(Food) > 0 ? TEXT("Hai fame. Z per mangiare.") : (Inv.Get(Meat) > 0 ? TEXT("Hai fame. La carne cruda fa male: cuocila al falo'.") : TEXT("Hai fame. Le scatolette stanno nei supermercati e nelle casse.")), 60.f)) { return; }
+	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Stai sanguinando. H per la siringa."), 30.f)) { return; }
+	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Spore e rottami: ti fabbrico una siringa (Tab)."), 60.f)) { return; }
+	if (Tip(TEXT("full"), Inv.Weight() > Inv.Capacity * 0.9f, TEXT("Sono pieno. Vendi qualcosa ai mercanti, o lascialo nel baule."), 120.f)) { return; }
+	if (Tip(TEXT("night"), Sky && Sky->IsNight(), TEXT("E' notte. Scendono i celesti. Stai vicino a un fuoco, o dormi (letto, F)."), 400.f)) { return; }
+	if (Tip(TEXT("ammo"), P->GetGun().Reserve + P->GetGun().Ammo < 6 && !P->GetGun().bMelee, TEXT("Sei a secco. Polvere e rottami: le munizioni le fabbrico io (Tab)."), 90.f)) { return; }
+	if (Tip(TEXT("teeth"), Inv.Get(Teeth) >= 60 && Step >= 7, TEXT("Hai un sacco di denti. In metro c'e' chi vende il fucile di precisione."), 300.f)) { return; }
+	if (Tip(TEXT("power"), Inv.Get(Crystals) >= 4 && !P->OwnsPower(P_Eye) && !P->OwnsPower(P_Blink), TEXT("Hai cristalli. Posso farti un potere: Tab, pagina POTERI."), 200.f)) { return; }
+	if (Tip(TEXT("crate"), bCrate && Step != 1, TEXT("Sento una cassa qui vicino. Te la segno."), 90.f)) { return; }
+}
+
+// ----------------------------------------------------------------------
+// Lo scanner e il laser
+// ----------------------------------------------------------------------
+void AEyeSpiderBot::UpdateScanner(AEyeSurvivor* P)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W)
+	{
+		return;
+	}
+	const int32 R = P->HasUpgrade(EyeItems::R_Scanner) ? 30 : 16;
+	const FIntVector C = AEyeVoxelWorld::ToVoxel(P->GetActorLocation());
+	float Best = 1e9f;
+	bCrate = false;
+	for (int32 dx = -R; dx <= R; ++dx)
+	{
+		for (int32 dy = -R; dy <= R; ++dy)
+		{
+			const float D2 = dx * dx + dy * dy;
+			if (D2 > R * R || D2 >= Best) { continue; }
+			for (int32 dz = -8; dz <= 8; ++dz)
+			{
+				const FIntVector V(C.X + dx, C.Y + dy, C.Z + dz);
+				if (V.Z < 0 || V.Z >= WorldHeight) { continue; }
+				const uint8 T = W->GetVoxel(V);
+				if (T != 255 && IsCrate(T))
+				{
+					Best = D2;
+					CratePos = AEyeVoxelWorld::VoxelCenter(V);
+					bCrate = true;
+					break;
+				}
+			}
+		}
+	}
+}
+
+void AEyeSpiderBot::UpdateLaser(float Dt, AEyeSurvivor* P)
+{
+	BeamTime -= Dt;
+	WorkTime -= Dt;
+	if (WorkTime > 0.f && Eye)
+	{
+		// il laser da saldatore: azzurro, tremolante, sul pezzo che sta mettendo
+		const FVector From = Eye->GetComponentLocation();
+		const FVector To = WeldAt + FMath::VRand() * 8.f;
+		Beam->SetWorldLocationAndRotation((From + To) * 0.5f, FRotationMatrix::MakeFromZ(To - From).Rotator());
+		Beam->SetWorldScale3D(FVector(0.03f + FMath::FRand() * 0.02f, 0.03f, FVector::Dist(From, To) / 100.f));
+		Beam->SetCustomPrimitiveDataVector4(0, FVector4(0.5f, 0.8f, 1.f, 40.f));
+		Beam->SetVisibility(true);
+		return;
+	}
+	Beam->SetCustomPrimitiveDataVector4(0, FVector4(1.f, 0.08f, 0.03f, 30.f));
+	Beam->SetVisibility(BeamTime > 0.f);
+	if (!P->HasUpgrade(EyeItems::R_SpiderLaser))
+	{
+		return;
+	}
+	LaserTimer -= Dt;
+	if (LaserTimer > 0.f)
+	{
+		return;
+	}
+	LaserTimer = 0.7f;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector From = Eye->GetComponentLocation();
+	AEyeTerraEnemy* Best = nullptr;
+	float BestD = 2600.f;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		AEyeTerraEnemy* E = *It;
+		if (!E->IsHostile() || E->IsAlly() || E->IsHacked()) { continue; }
+		const float D = FVector::Dist(E->GetCenter(), From);
+		if (D < BestD && (!W || W->LineOfSight(From, E->GetCenter()))) { BestD = D; Best = E; }
+	}
+	if (!Best)
+	{
+		return;
+	}
+	const FVector To = Best->GetCenter();
+	FDamageEvent Ev;
+	Best->TakeDamage(14.f, Ev, nullptr, this);
+	const FVector Mid = (From + To) * 0.5f;
+	Beam->SetWorldLocationAndRotation(Mid, FRotationMatrix::MakeFromZ(To - From).Rotator());
+	Beam->SetWorldScale3D(FVector(0.04f, 0.04f, FVector::Dist(From, To) / 100.f));
+	BeamTime = 0.12f;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("celestial_beam"), From, 0.35f, 2.2f, 3000.f); }
+}
+
+// ----------------------------------------------------------------------
+// Cammina dietro di te
+// ----------------------------------------------------------------------
+void AEyeSpiderBot::UpdateMove(float Dt, AEyeSurvivor* P)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector PF = P->GetFeet();
+	const FRotator View(0.f, P->GetView().Yaw, 0.f);
+	const FVector Fwd = View.Vector();
+	const FVector Right = FRotationMatrix(View).GetUnitAxis(EAxis::Y);
+
+	// la tua scia: un punto ogni 60 cm (le ultime decine di metri)
+	if (Trail.Num() == 0 || FVector::Dist(Trail.Last(), PF) > 60.f)
+	{
+		if (Trail.Num() > 0 && FVector::Dist(Trail.Last(), PF) > 600.f) { Trail.Reset(); }   // un salto (teletrasporto, respawn): la scia ricomincia
+		Trail.Add(PF);
+		if (Trail.Num() > 90) { Trail.RemoveAt(0, 1, EAllowShrinking::No); }
+	}
+	// dove stare: sulla scia, 2,5 m dietro di te. Non davanti, non di lato: se giri la testa lui non si muove
+	auto TrailPoint = [this, &PF](float Back)
+	{
+		float Acc = 0.f;
+		FVector Prev = PF;
+		for (int32 i = Trail.Num() - 1; i >= 0; --i)
+		{
+			const float Seg = FVector::Dist(Prev, Trail[i]);
+			if (Acc + Seg >= Back) { return FMath::Lerp(Prev, Trail[i], (Back - Acc) / FMath::Max(Seg, 1.f)); }
+			Acc += Seg;
+			Prev = Trail[i];
+		}
+		return Prev;
+	};
+	const float Gap = FVector::Dist2D(Feet, PF);
+	FVector Want = Feet;
+	if (Gap > 330.f || FMath::Abs(Feet.Z - PF.Z) > 160.f)
+	{
+		Want = TrailPoint(250.f);
+	}
+	else if (Gap < 110.f)
+	{
+		// troppo addosso: un passo indietro, lontano da te
+		const FVector Away = (Feet - PF).GetSafeNormal2D();
+		Want = PF + (Away.IsNearlyZero() ? -Fwd : Away) * 180.f;
+	}
+	// al cantiere: sta al fianco della nave e salda
+	const bool bWork = WorkTime > 0.f && !bStay;
+	if (bWork) { Want = WorkSpot; }
+	if (!bPlaced || (!bStay && !bWork && P->IsRiding()))
+	{
+		Feet = PF - Fwd * 150.f;
+		Feet.Z = PF.Z;
+		bPlaced = true;
+		StuckTime = 0.f;
+	}
+	// bloccato o perso: se in 2,5 s non si e' avvicinato a te, o e' troppo lontano, o a un'altra quota
+	// (sul tetto del bunker mentre tu sei dentro, caduto in un buco), riappare dietro di te
+	if (!bStay && !bWork)
+	{
+		const float Dist3 = FVector::Dist(Feet, PF);
+		const bool bOtherFloor = FMath::Abs(Feet.Z - PF.Z) > 260.f && Gap < 1500.f;
+		if (Dist3 < 420.f && !bOtherFloor)
+		{
+			StuckTime = 0.f;
+			BestGap = Dist3;
+		}
+		else
+		{
+			if (Dist3 < BestGap - 60.f && !bOtherFloor) { BestGap = Dist3; StuckTime = 0.f; }
+			StuckTime += Dt;
+			if (StuckTime > 2.5f || Dist3 > 2800.f)
+			{
+				BlinkTo(TrailPoint(200.f));
+				Want = Feet;
+			}
+		}
+	}
+	if (bStay) { Want = Feet; }
+	// in volo sulla nave-casa: ti sta accanto e basta (sotto i suoi piedi c'e' la nave, non il mondo)
+	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
+	{
+		Feet = PF + Right * 140.f + Fwd * 120.f;
+		Vel = FVector::ZeroVector;
+		Speed = 0.f;
+		SetActorLocationAndRotation(Feet, FRotator(0.f, Yaw, 0.f));
+		Body->SetRelativeLocation(FVector(0, 0, 62.f + FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f) * 1.5f));
+		return;
+	}
+	FVector Delta = Want - Feet;
+	Delta.Z = 0.f;
+	const float Dist = Delta.Size();
+	const float Max = FMath::Max(700.f, P->GetVelocity().Size2D() * 1.25f);
+	const float TargetSpeed = Dist < 80.f ? 0.f : FMath::Min(Max, Dist * 3.f);
+	const FVector TargetVel = Dist > 1.f ? Delta / Dist * TargetSpeed : FVector::ZeroVector;
+	Vel = FMath::VInterpTo(Vel, TargetVel, Dt, 6.f);
+	Feet += Vel * Dt;
+	// il ragno si arrampica: sta sempre sul primo appoggio sotto di se'
+	float GroundZ = PF.Z;
+	if (W)
+	{
+		FIntVector Hv;
+		FVector Hit, N;
+		float HD;
+		// cerca l'appoggio poco sopra di se' (non dal cielo: sotto un tetto, nel bunker, troverebbe il tetto)
+		const float From = FMath::Max(Feet.Z, PF.Z) + 140.f;
+		if (W->Raycast(FVector(Feet.X, Feet.Y, From), FVector(0, 0, -1), 1400.f, Hv, Hit, N, HD)) { GroundZ = Hit.Z; }
+	}
+	Feet.Z = FMath::FInterpTo(Feet.Z, GroundZ, Dt, 12.f);
+	Speed = Vel.Size2D();
+	Walk += Dt * (Speed / 55.f);
+	// guarda dove va, o te
+	const FVector Look = Speed > 60.f ? Vel : (bWork ? WeldAt - Feet : PF - Feet);
+	if (!Look.IsNearlyZero()) { Yaw = FMath::FixedTurn(Yaw, Look.Rotation().Yaw, 360.f * Dt); }
+	SetActorLocationAndRotation(Feet, FRotator(0.f, Yaw, 0.f));
+	// il corpo sobbalza e si inclina
+	const float Bob = FMath::Sin(Walk * 2.f) * FMath::Min(1.f, Speed / 300.f) * 4.f;
+	const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f) * 1.5f;
+	Body->SetRelativeLocationAndRotation(FVector(0, 0, 62.f + Bob + Breath), FRotator(-FMath::Min(1.f, Speed / 600.f) * 6.f, 0.f, 0.f));
+}
+
+void AEyeSpiderBot::BlinkTo(const FVector& At)
+{
+	const FVector From = Feet;
+	UE_LOG(LogTemp, Display, TEXT("EyeSpiderBot: salta da te (era a %.0f m, bloccato %.1f s)"), FVector::Dist(From, At) / 100.f, StuckTime);
+	Feet = At;
+	Vel = FVector::ZeroVector;
+	StuckTime = 0.f;
+	BestGap = 1e9f;
+	SetActorLocation(Feet);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(From + FVector(0, 0, 60), FLinearColor(0.4f, 0.8f, 1.f), 20000.f, 500.f, 0.12f);
+		FX->Flash(At + FVector(0, 0, 60), FLinearColor(0.4f, 0.8f, 1.f), 30000.f, 600.f, 0.15f);
+		FX->Sparks(At + FVector(0, 0, 50), FVector::UpVector, 14, FLinearColor(0.5f, 0.85f, 1.f), 500.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("celestial_beam"), At, 0.4f, 1.6f, 2500.f); }
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - BlinkSaid > 40.f)
+	{
+		BlinkSaid = Now;
+		Say(TEXT("Eccomi. Mi ero incastrato: salto da te."));
+	}
+}
+
+void AEyeSpiderBot::UpdateLegs(float Dt)
+{
+	// andatura a tetrapode: quattro zampe spingono a terra (lente, all'indietro), le altre quattro
+	// si alzano e tornano avanti (veloci). Da fermo le zampe si assestano una alla volta.
+	LegAmt = FMath::FInterpTo(LegAmt, FMath::Min(1.f, Speed / 250.f), Dt, 5.f);
+	const float Amt = LegAmt;
+	const float T = GetWorld()->GetTimeSeconds();
+	int32 Idx = 0;
+	for (FLeg& L : Legs)
+	{
+		const float Ph = FMath::Fmod(Walk + L.Phase, 2.f * PI) / (2.f * PI);   // 0..1
+		// 0..0.6 appoggio (la zampa scorre indietro), 0.6..1 volo (si alza e torna avanti)
+		float Sweep, Lift;
+		if (Ph < 0.6f) { Sweep = FMath::Lerp(1.f, -1.f, Ph / 0.6f); Lift = 0.f; }
+		else { const float Q = (Ph - 0.6f) / 0.4f; Sweep = FMath::Lerp(-1.f, 1.f, FMath::SmoothStep(0.f, 1.f, Q)); Lift = FMath::Sin(Q * PI); }
+		// da fermo: ogni tanto una zampa si solleva e si riappoggia
+		const float Fidget = (1.f - Amt) * FMath::Max(0.f, FMath::Sin(T * 0.9f + Idx * 2.3f) - 0.93f) * 14.f;
+		const FRotator Base = L.Hip->GetRelativeRotation();
+		L.Hip->SetRelativeRotation(FRotator((Lift * Amt + Fidget) * 20.f, Base.Yaw, 0.f));
+		L.Knee->SetRelativeRotation(FRotator(-(Lift * Amt + Fidget) * 16.f + (1.f - Lift) * Amt * 4.f, Sweep * 20.f * Amt, 0.f));
+		++Idx;
+	}
+	// il corpo: ondeggia di lato al ritmo del passo, beccheggia quando frena
+	if (Body)
+	{
+		const FRotator R = Body->GetRelativeRotation();
+		Body->SetRelativeRotation(FRotator(R.Pitch, 0.f, FMath::Sin(Walk) * 3.f * Amt));
+	}
+}
+
+void AEyeSpiderBot::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	AEyeSurvivor* P = SpiderPlayer(this);
+	if (!P || !P->IsReady() || !Body)
+	{
+		return;
+	}
+	UpdateMove(DeltaSeconds, P);
+	UpdateLegs(DeltaSeconds);
+	UpdateLaser(DeltaSeconds, P);
+	ScanTimer -= DeltaSeconds;
+	if (ScanTimer <= 0.f)
+	{
+		ScanTimer = 2.5f;
+		UpdateScanner(P);
+	}
+	QuestTimer -= DeltaSeconds;
+	if (QuestTimer <= 0.f && !P->IsDead())
+	{
+		QuestTimer = 0.5f;
+		UpdateQuest(P);
+	}
+	if (!P->IsDead()) { UpdateAdvice(DeltaSeconds, P); }
+	// le parole
+	if (LineTime > 0.f)
+	{
+		LineTime -= DeltaSeconds;
+		if (LineTime <= 0.f && Queue.Num())
+		{
+			const FString Next = Queue[0];
+			Queue.RemoveAt(0);
+			Line.Reset();
+			Say(Next);
+		}
+	}
+	// l'occhio pulsa quando parla
+	const float Talk = LineTime > 0.f ? 0.5f + 0.5f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f)) : 0.f;
+	Eye->SetCustomPrimitiveDataFloat(3, 8.f + Talk * 20.f);
+	Glow->SetIntensity(700.f + Talk * 1500.f);
+}
