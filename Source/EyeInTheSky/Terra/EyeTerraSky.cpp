@@ -2,6 +2,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSfx.h"
 #include "Core/EyeAssets.h"
+#include "Space/EyeTerraSpace.h"   // SPAZIO
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -298,6 +299,11 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		Moons[i]->SetCustomPrimitiveDataFloat(1, SunDir.Y);
 		Moons[i]->SetCustomPrimitiveDataFloat(2, SunDir.Z);
 		Moons[i]->SetCustomPrimitiveDataFloat(3, FMath::Lerp(2.2f, 1.1f, Daylight));
+	}
+	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
+	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)
+	{
+		Look = FEyeSkyLook::Lerp(Look, AEyeTerraSpace::SpaceLook(), SpaceA);
 	}
 	// la luce del mondo sbatte con la palpebra
 	Look.SunIntensity *= FMath::Lerp(0.12f, 1.f, BlinkMul);

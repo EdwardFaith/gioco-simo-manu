@@ -6,6 +6,10 @@ public class EyeInTheSky : ModuleRules
 	public EyeInTheSky(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// SPAZIO: ogni .cpp si compila da solo. Con i file "unity" (piu' .cpp incollati insieme)
+		// i nomi uguali nei namespace anonimi (Gravity, ThePlayer...) si scontrano appena si
+		// aggiunge un file nuovo e cambiano i gruppi.
+		bUseUnity = false;
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

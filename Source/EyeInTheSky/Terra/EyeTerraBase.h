@@ -93,6 +93,11 @@ public:
 	void DebugLaunch(AEyeSurvivor* By) { Launch(By); }
 	/** Per le prove: come premere L in plancia. */
 	void DebugLand() { if (bFlying) { bLanding = true; bAutopilot = false; } }
+	// SPAZIO (Space/EyeTerraSpace): dove e' la nave in volo, e i comandi delle prove
+	FVector GetShipOffset() const { return ShipOffset; }
+	FVector GetShipVelocity() const { return ShipVel; }
+	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
+	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
 	bool GetShipCabin(FVector& OutPos, FRotator& OutLook) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }

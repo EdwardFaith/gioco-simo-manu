@@ -44,3 +44,11 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
     plancia nello spazio Q/E non usano potere/calcio (sono le bordate);
   - `EyeTerraSky.cpp` (`Evaluate`): il cielo sfuma nello spazio salendo.
   Se cambi quelle funzioni, tieni le righe `// SPAZIO` o scrivimi qui. Unisco con una PR.
+  - `EyeInTheSky.Build.cs`: `bUseUnity = false`. Con i file "unity" i nomi uguali nei namespace
+    anonimi (`Gravity` in EyeSeaWar/EyeSurvivor, `ThePlayer` in EyeTerraDirector/EyeTerraPlaces...)
+    si scontrano appena si aggiunge un .cpp nuovo. Cosi' ogni file si compila da solo e non succede piu'.
+  - FATTO e provato (prova automatica `-EyeSpaceTest`): decollo, spazio, pirata, bordate, arrembaggio,
+    ciurma uccisa, bottino, ritorno a casa.
+- 2026-12-16, Claude di Edward: l'utente mi ha passato `MULTIPLAYER-DA-FINIRE.md`. Dopo lo spazio
+  continuo io il ramo `multiplayer` (EyeAvatar.cpp, EyeSurvivor in rete, HUD, compilare). Se ci lavori
+  anche tu, scrivi qui cosa stai toccando.

@@ -1,0 +1,843 @@
+#include "Space/EyeTerraSpace.h"
+#include "Space/EyeSpacePirates.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Core/EyeAssets.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "UnrealClient.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	constexpr float SpaceFrom = 130000.f;      // 1,3 km: il cielo comincia a scurirsi
+	constexpr float SpaceTo = 210000.f;        // 2,1 km: spazio pieno
+	constexpr float StarDistance = 1800000.f;
+	constexpr int32 NumStars = 1400;
+	constexpr float BallSpeed = 7000.f;
+	constexpr float ReloadTime = 4.f;
+	// i cannoni della nave-casa (voxel della nave: x verso la prua, y dal lato della porta, z dal fondo)
+	const float CannonX[4] = { 8.f, 27.f, 38.f, 46.f };
+	constexpr float CannonZ = 5.f;
+	constexpr float HomeW = 20.f;
+
+	APlayerController* LocalPC(const UObject* Ctx)
+	{
+		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		return W ? W->GetFirstPlayerController() : nullptr;
+	}
+
+	float YawTo(const FVector& From, const FVector& To)
+	{
+		return (To - From).Rotation().Yaw;
+	}
+}
+
+AEyeTerraSpace::AEyeTerraSpace()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+AEyeTerraSpace* AEyeTerraSpace::Get(const UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World || !World->IsGameWorld() || World->bIsTearingDown)
+	{
+		return nullptr;
+	}
+	static TWeakObjectPtr<AEyeTerraSpace> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World)
+	{
+		return Cached.Get();
+	}
+	for (TActorIterator<AEyeTerraSpace> It(World); It; ++It)
+	{
+		Cached = *It;
+		return *It;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEyeTerraSpace* S = World->SpawnActor<AEyeTerraSpace>(AEyeTerraSpace::StaticClass(), FTransform::Identity, Params);
+	Cached = S;
+	return S;
+}
+
+float AEyeTerraSpace::SpaceAlpha(const UObject* Ctx)
+{
+	Get(Ctx);   // lo spazio esiste da quando il cielo lo chiede
+	const APlayerController* PC = LocalPC(Ctx);
+	if (!PC)
+	{
+		return 0.f;
+	}
+	const float Z = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.f);
+	const float T = FMath::Clamp((Z - SpaceFrom) / (SpaceTo - SpaceFrom), 0.f, 1.f);
+	return T * T * (3.f - 2.f * T);
+}
+
+FEyeSkyLook AEyeTerraSpace::SpaceLook()
+{
+	FEyeSkyLook L;
+	L.Rayleigh = FLinearColor(0.f, 0.f, 0.f);
+	L.SkyTint = FLinearColor(0.02f, 0.02f, 0.035f);
+	L.SunColor = FLinearColor(1.f, 0.93f, 0.85f);
+	L.SunIntensity = 9.f;
+	L.FogTint = FLinearColor(0.015f, 0.015f, 0.03f);
+	L.SkyLight = 0.35f;
+	L.EyeBright = 1.4f;
+	L.Name = TEXT("SPAZIO");
+	return L;
+}
+
+float AEyeTerraSpace::SpeedScale(const UObject* Ctx)
+{
+	return 1.f + 2.f * SpaceAlpha(Ctx);
+}
+
+bool AEyeTerraSpace::OwnsHelmKeys(const AEyeSurvivor* S)
+{
+	if (!S || !S->IsRiding())
+	{
+		return false;
+	}
+	const AEyeTerraBase* Base = AEyeTerraBase::Get(S);
+	return Base && Base->IsFlying() && Base->IsPiloting() && SpaceAlpha(S) > 0.5f;
+}
+
+bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& OutOffset, const TMap<FIntVector, uint8>*& OutCells)
+{
+	AEyeTerraSpace* S = Get(Ctx);
+	if (!S)
+	{
+		return false;
+	}
+	for (AEyeSpacePirateShip* P : S->Pirates)
+	{
+		if (IsValid(P) && !P->IsSinking() && P->ContainsFeet(Feet))
+		{
+			OutOffset = P->GetFrameOffset();
+			OutCells = &P->GetCells();
+			return true;
+		}
+	}
+	return false;
+}
+
+void AEyeTerraSpace::BeginPlay()
+{
+	Super::BeginPlay();
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
+
+	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
+	Stars = NewObject<UInstancedStaticMeshComponent>(this);
+	Stars->SetupAttachment(RootComponent);
+	Stars->SetAbsolute(true, true, true);
+	Stars->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
+	Stars->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Stars->SetCastShadow(false);
+	Stars->bNeverDistanceCull = true;
+	Stars->RegisterComponent();
+	EyeAssets::ApplyNeon(Stars, FLinearColor(0.75f, 0.82f, 1.f), 0.f);
+	FRandomStream R(4242);
+	for (int32 i = 0; i < NumStars; ++i)
+	{
+		FVector D = R.GetUnitVector();
+		D.Z = FMath::Abs(D.Z) * 0.9f + 0.05f;   // quasi tutte sopra l'orizzonte: sotto c'e' il pianeta
+		D.Normalize();
+		const float Size = R.FRandRange(14.f, 60.f) * (R.FRand() < 0.04f ? 2.2f : 1.f);
+		Stars->AddInstance(FTransform(FRotator::ZeroRotator, D * StarDistance, FVector(Size)), false);
+	}
+	Stars->SetVisibility(false);
+}
+
+void AEyeTerraSpace::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	const APlayerController* PC = LocalPC(this);
+	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	Alpha = SpaceAlpha(this);
+	UpdateStars(Cam, Alpha);
+	UpdateCannons(Dt);
+	UpdateBalls(Dt);
+	UpdatePirates(Dt, Alpha);
+	UpdateBoarding(Dt);
+	if (bTest)
+	{
+		UpdateTest(Dt);
+	}
+}
+
+AEyeSurvivor* AEyeTerraSpace::GetPlayer() const
+{
+	const APlayerController* PC = LocalPC(this);
+	return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+}
+
+UStaticMeshComponent* AEyeTerraSpace::Box(const FVector& Size, const FLinearColor& C, float Em, const TCHAR* Shape)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(RootComponent);
+	M->SetAbsolute(true, true, true);
+	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetWorldScale3D(Size / 100.f);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+	M->SetCustomPrimitiveDataFloat(4, 0.45f);
+	M->SetCustomPrimitiveDataFloat(5, 0.8f);
+	M->RegisterComponent();
+	return M;
+}
+
+void AEyeTerraSpace::Hint(AEyeSurvivor* P, const FString& Text, float Every)
+{
+	if (!P)
+	{
+		return;
+	}
+	if (Text != LastHint || Time > HintTimer)
+	{
+		P->ShowMessage(Text, 3.f);
+		LastHint = Text;
+		HintTimer = Time + Every;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Il cielo che diventa spazio
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
+{
+	if (!Stars)
+	{
+		return;
+	}
+	const bool bShow = A > 0.02f;
+	if (Stars->IsVisible() != bShow)
+	{
+		Stars->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		return;
+	}
+	Stars->SetWorldLocation(Cam);
+	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Stars->GetMaterial(0)))
+	{
+		MID->SetScalarParameterValue(TEXT("Intensity"), 30.f * A * A);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// La nave-casa: dove e', i suoi cannoni
+// ---------------------------------------------------------------------------
+
+bool AEyeTerraSpace::GetHomeShip(FVector& OutCenter, FVector& OutForward, FVector& OutRight) const
+{
+	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (!Base || !Base->IsFlying())
+	{
+		return false;
+	}
+	const FVector Off = Base->GetShipOffset();
+	OutCenter = Base->ShipPoint(FVector(30.f, HomeW * 0.5f, 6.f)) + Off;
+	OutForward = (Base->ShipPoint(FVector(40.f, 10.f, 6.f)) - Base->ShipPoint(FVector(20.f, 10.f, 6.f))).GetSafeNormal();
+	OutRight = FVector::CrossProduct(FVector::UpVector, OutForward).GetSafeNormal();
+	return true;
+}
+
+bool AEyeTerraSpace::HitsHome(const FVector& P) const
+{
+	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (!Base || !Base->IsFlying())
+	{
+		return false;
+	}
+	return Base->GetShipCells().Contains(AEyeVoxelWorld::ToVoxel(P - Base->GetShipOffset()));
+}
+
+void AEyeTerraSpace::UpdateCannons(float Dt)
+{
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	const bool bFly = Base && Base->IsFlying();
+	if (Cannons.Num() == 0)
+	{
+		if (!bFly)
+		{
+			return;
+		}
+		// 8 cannoni: canna e affusto, quattro per fianco
+		for (int32 i = 0; i < 8; ++i)
+		{
+			Cannons.Add(Box(FVector(48.f, 48.f, 230.f), FLinearColor(0.03f, 0.03f, 0.035f), 0.f, TEXT("Cylinder")));
+			Cannons.Add(Box(FVector(110.f, 90.f, 55.f), FLinearColor(0.09f, 0.04f, 0.02f)));
+		}
+	}
+	for (UStaticMeshComponent* C : Cannons)
+	{
+		if (C && C->IsVisible() != bFly)
+		{
+			C->SetVisibility(bFly);
+		}
+	}
+	if (!bFly)
+	{
+		Queued.Reset();
+		return;
+	}
+	const FVector Off = Base->GetShipOffset();
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const float X = CannonX[i % 4];
+		const float Y = i < 4 ? -0.6f : HomeW + 0.6f;
+		const FVector At = Base->ShipPoint(FVector(X, Y, CannonZ)) + Off;
+		const FVector Out = (Base->ShipPoint(FVector(X, Y, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		Cannons[i * 2]->SetWorldLocationAndRotation(At + Out * 70.f, FRotationMatrix::MakeFromZ(Out).Rotator());
+		Cannons[i * 2 + 1]->SetWorldLocationAndRotation(At - Out * 10.f - FVector(0, 0, 40.f), Out.Rotation());
+	}
+
+	// In plancia, nello spazio: Q bordata a sinistra, E a destra
+	AEyeSurvivor* P = GetPlayer();
+	APlayerController* PC = LocalPC(this);
+	if (P && PC && OwnsHelmKeys(P) && !P->IsInMenu())
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Q)) { FireHomeBroadside(-1); }
+		if (PC->WasInputKeyJustPressed(EKeys::E)) { FireHomeBroadside(1); }
+		if (Alpha > 0.9f)
+		{
+			Hint(P, TEXT("IN PLANCIA: Q BORDATA A SINISTRA, E A DESTRA. IL MOUSE ALZA O ABBASSA IL TIRO"), 25.f);
+		}
+	}
+
+	// le cannonate in coda, una dopo l'altra
+	FVector HC, HF, HR;
+	GetHomeShip(HC, HF, HR);
+	for (int32 q = Queued.Num() - 1; q >= 0; --q)
+	{
+		if (Time < Queued[q].Value)
+		{
+			continue;
+		}
+		const int32 k = Queued[q].Key;   // 0..3 cannone, +4 se a destra
+		Queued.RemoveAt(q);
+		const float X = CannonX[k % 4];
+		const FVector DoorOut = (Base->ShipPoint(FVector(X, -0.6f, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		const bool bWantRight = k >= 4;
+		const bool bDoorIsRight = FVector::DotProduct(DoorOut, HR) > 0.f;
+		const float Y = (bWantRight == bDoorIsRight) ? -0.6f : HomeW + 0.6f;
+		const FVector At = Base->ShipPoint(FVector(X, Y, CannonZ)) + Off;
+		const FVector Out = (Base->ShipPoint(FVector(X, Y, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		const float Pitch = P ? FMath::Clamp(P->GetView().Pitch, -25.f, 25.f) : 0.f;
+		FVector Dir = Out * FMath::Cos(FMath::DegreesToRadians(Pitch)) + FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(Pitch));
+		Dir = FMath::VRandCone(Dir, FMath::DegreesToRadians(1.2f));
+		const FVector Muzzle = At + Out * 190.f;
+		FireCannonball(Muzzle, Dir * BallSpeed + Base->GetShipVelocity(), true);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->Flash(Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 12.f, 1600.f, 0.15f);
+			FX->Smoke(Muzzle + Out * 60.f, 3, 140.f, FLinearColor(0.35f, 0.33f, 0.31f), 2.5f, 20.f);
+			FX->Sparks(Muzzle, Out, 10, FLinearColor(1.f, 0.6f, 0.2f), 1600.f);
+		}
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.9f, 1.1f), 12000.f); }
+		AEyeSurvivor::Shake(this, Muzzle, 0.25f, 4000.f);
+	}
+}
+
+void AEyeTerraSpace::FireHomeBroadside(int32 SideSign)
+{
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (!Base || !Base->IsFlying())
+	{
+		return;
+	}
+	float& Ready = SideSign > 0 ? ReadyRight : ReadyLeft;
+	if (Time < Ready)
+	{
+		Hint(GetPlayer(), FString::Printf(TEXT("CANNONI %s IN RICARICA: %.0f S"), SideSign > 0 ? TEXT("DI DESTRA") : TEXT("DI SINISTRA"), Ready - Time), 0.5f);
+		return;
+	}
+	Ready = Time + ReloadTime;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Queued.Add(TPair<int32, float>(i + (SideSign > 0 ? 4 : 0), Time + i * 0.13f));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Le palle di cannone
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer)
+{
+	FEyeCannonball B;
+	B.Pos = From;
+	B.Vel = Velocity;
+	B.bFromPlayer = bFromPlayer;
+	if (BallPool.Num() > 0)
+	{
+		B.Mesh = BallPool.Pop();
+		B.Mesh->SetVisibility(true);
+	}
+	else
+	{
+		B.Mesh = Box(FVector(60.f), bFromPlayer ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor(0.08f, 0.02f, 0.01f), 0.f, TEXT("Sphere"));
+	}
+	// la palla rovente si vede nel nero
+	B.Mesh->SetCustomPrimitiveDataVector4(0, bFromPlayer ? FVector4(1.f, 0.55f, 0.2f, 2.f) : FVector4(1.f, 0.15f, 0.05f, 2.f));
+	B.Mesh->SetWorldLocation(From);
+	Balls.Add(B);
+}
+
+void AEyeTerraSpace::UpdateBalls(float Dt)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	AEyeSurvivor* P = GetPlayer();
+	for (int32 i = Balls.Num() - 1; i >= 0; --i)
+	{
+		FEyeCannonball& B = Balls[i];
+		B.Life += Dt;
+		const FVector Step = B.Vel * Dt;
+		const int32 N = FMath::Clamp(FMath::CeilToInt(Step.Size() / 40.f), 1, 64);
+		bool bHit = false;
+		for (int32 k = 1; k <= N && !bHit; ++k)
+		{
+			const FVector S = B.Pos + Step * (float(k) / N);
+			if (B.bFromPlayer)
+			{
+				for (AEyeSpacePirateShip* Pi : Pirates)
+				{
+					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
+					{
+						Pi->TakeCannonball(S);
+						bHit = true;
+						break;
+					}
+				}
+			}
+			else if (HitsHome(S))
+			{
+				bHit = true;
+				if (FX)
+				{
+					FX->Fireball(S, 260.f);
+					FX->Sparks(S, -B.Vel.GetSafeNormal(), 24, FLinearColor(1.f, 0.5f, 0.15f), 1500.f);
+					FX->Smoke(S, 4, 160.f, FLinearColor(0.2f, 0.19f, 0.18f), 3.f, 40.f);
+				}
+				if (Sfx) { Sfx->Play(TEXT("explosion_near"), S, 1.f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
+				AEyeSurvivor::Shake(this, S, 0.6f, 5000.f);
+				if (P && !P->IsDead())
+				{
+					const float D = FVector::Dist(P->GetActorLocation() + FVector(0, 0, 90.f), S);
+					if (D < 900.f)
+					{
+						P->TakeDamage(40.f * (1.f - D / 900.f), FDamageEvent(), nullptr, this);
+					}
+				}
+			}
+			if (bHit)
+			{
+				B.Pos = S;
+			}
+		}
+		if (!bHit)
+		{
+			B.Pos += Step;
+			if (FX && FMath::FRand() < 0.35f)
+			{
+				FX->Smoke(B.Pos, 1, 50.f, FLinearColor(0.3f, 0.29f, 0.28f), 0.9f, 0.f);
+			}
+		}
+		if (B.Mesh)
+		{
+			B.Mesh->SetWorldLocation(B.Pos);
+		}
+		if (bHit || B.Life > 5.f)
+		{
+			if (B.Mesh)
+			{
+				B.Mesh->SetVisibility(false);
+				BallPool.Add(B.Mesh);
+			}
+			Balls.RemoveAtSwap(i);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// I pirati
+// ---------------------------------------------------------------------------
+
+AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside)
+{
+	FVector HC, HF, HR;
+	if (!GetHomeShip(HC, HF, HR))
+	{
+		return nullptr;
+	}
+	const int32 Side = FMath::RandBool() ? 1 : -1;
+	const int32 Dir = HF.X >= 0.f ? 1 : -1;
+	const FVector At = bAlongside ? HC + HR * Side * 3800.f : HC + HR * Side * 16000.f - HF * 14000.f;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEyeSpacePirateShip* S = GetWorld()->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(At), Params);
+	if (!S)
+	{
+		return nullptr;
+	}
+	S->Setup(Dir, Side, At, FMath::Rand());
+	Pirates.Add(S);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(At, FLinearColor(1.f, 0.3f, 0.1f), 30.f, 20000.f, 0.6f); }
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("ship_horn"), 0.9f, 0.7f); }
+	if (AEyeSurvivor* P = GetPlayer())
+	{
+		P->ShowMessage(Side > 0 ? TEXT("VELE PIRATA A DESTRA! IN PLANCIA: E SPARA LA BORDATA") : TEXT("VELE PIRATA A SINISTRA! IN PLANCIA: Q SPARA LA BORDATA"), 5.f, true);
+	}
+	return S;
+}
+
+AEyeSpacePirateShip* AEyeTerraSpace::FindPirate(bool bDisabledOnly) const
+{
+	for (AEyeSpacePirateShip* P : Pirates)
+	{
+		if (IsValid(P) && !P->IsSinking() && (!bDisabledOnly || P->IsDisabled()))
+		{
+			return P;
+		}
+	}
+	return nullptr;
+}
+
+void AEyeTerraSpace::UpdatePirates(float Dt, float A)
+{
+	Pirates.RemoveAll([](const TObjectPtr<AEyeSpacePirateShip>& P) { return !IsValid(P); });
+	AEyeSurvivor* P = GetPlayer();
+	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	const bool bFly = Base && Base->IsFlying();
+
+	if (bFly && A > 0.85f)
+	{
+		SpaceTime += Dt;
+		if (!bWasInSpace)
+		{
+			bWasInSpace = true;
+			if (P) { P->ShowMessage(TEXT("LO SPAZIO. QUASSU' GIRANO I PIRATI: IN PLANCIA Q ED E SPARANO LE BORDATE"), 6.f, true); }
+		}
+	}
+	else if (A < 0.3f)
+	{
+		SpaceTime = 0.f;
+		bWasInSpace = false;
+		NextPirate = 8.f;
+	}
+
+	// se torni giu' (o ti allontani troppo) i pirati spariscono oltre le nuvole
+	for (AEyeSpacePirateShip* Pi : Pirates)
+	{
+		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi)
+		{
+			continue;
+		}
+		const bool bFar = P && FVector::Dist(P->GetActorLocation(), Pi->GetCenter()) > 90000.f;
+		if (bFar || (!bFly && A < 0.3f))
+		{
+			Pi->Destroy();
+		}
+	}
+
+	if (!bTest && bFly && SpaceTime > NextPirate && !FindPirate(false))
+	{
+		SpawnPirate(false);
+		NextPirate = SpaceTime + 45.f;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// L'arrembaggio
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
+{
+	if (!P || !Pirate)
+	{
+		return;
+	}
+	const float Y = Pirate->SideFacing(P->GetActorLocation());
+	const FVector Feet = Pirate->DeckPoint(31.f, Y) + FVector(0, 0, 5.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		// la cima dell'arpione
+		FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.2f); }
+	P->Teleport(Feet);
+	P->SetView(YawTo(Feet, Pirate->GetCenter()), 0.f);
+	P->ShowMessage(TEXT("ALL'ARREMBAGGIO!"), 2.f, true);
+	Pirate->OnBoarded();
+	Boarded = Pirate;
+	HintTimer = Time + 2.5f;
+}
+
+void AEyeTerraSpace::ReturnHome(AEyeSurvivor* P)
+{
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	FVector Pos;
+	FRotator Look;
+	if (!P || !Base || !Base->IsFlying() || !Base->GetShipRoom(1, Pos, Look))
+	{
+		return;
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Pos + Base->GetShipOffset() + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+	}
+	P->Teleport(Pos + Base->GetShipOffset() + FVector(0, 0, 10.f));
+	P->SetView(Look.Yaw, 0.f);
+	const AEyeSpacePirateShip* B = Boarded.Get();
+	P->ShowMessage(B && B->IsCaptured() ? TEXT("A CASA, COL BOTTINO. LA NAVE PIRATA SALTA IN ARIA") : TEXT("RITIRATA! DI NUOVO A CASA"), 3.f, true);
+	Boarded.Reset();
+}
+
+void AEyeTerraSpace::UpdateBoarding(float Dt)
+{
+	AEyeSurvivor* P = GetPlayer();
+	APlayerController* PC = LocalPC(this);
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (!P || !PC || P->IsDead() || P->IsInMenu())
+	{
+		return;
+	}
+	const bool bF = PC->WasInputKeyJustPressed(EKeys::F);
+	const FVector Feet = P->GetActorLocation();
+
+	// sul ponte di una nave pirata
+	for (AEyeSpacePirateShip* Pi : Pirates)
+	{
+		if (!IsValid(Pi) || Pi->IsSinking() || !Pi->ContainsFeet(Feet))
+		{
+			continue;
+		}
+		Boarded = Pi;
+		const int32 Left = Pi->CrewAlive();
+		if (Left == 0)
+		{
+			Hint(P, TEXT("NAVE CONQUISTATA! F: TORNA ALLA NAVE-CASA"), 5.f);
+		}
+		else
+		{
+			Hint(P, FString::Printf(TEXT("ARREMBAGGIO! PIRATI A BORDO: %d   (F: RITIRATA SULLA NAVE-CASA)"), Left), 6.f);
+		}
+		if (bF)
+		{
+			ReturnHome(P);
+		}
+		return;
+	}
+
+	FVector Off;
+	FVector HC, HF, HR;
+	if (!Base || !Base->IsFlying() || P->IsRiding())
+	{
+		return;
+	}
+	// caduto nel vuoto (da una nave pirata o dalla nave-casa): la cima lo riporta a casa
+	if (!Base->IsAboard(Feet, Off))
+	{
+		if (Alpha > 0.5f && GetHomeShip(HC, HF, HR) && Feet.Z < HC.Z - 2500.f)
+		{
+			ReturnHome(P);
+			P->ShowMessage(TEXT("CADUTO NEL VUOTO: LA CIMA DI SICUREZZA TI HA RIPORTATO A BORDO"), 4.f, true);
+		}
+		return;
+	}
+	// in piedi nella nave-casa, con una nave pirata in avaria accanto
+	AEyeSpacePirateShip* Pi = FindPirate(true);
+	if (!Pi || !GetHomeShip(HC, HF, HR) || FVector::Dist(HC, Pi->GetCenter()) > 12000.f)
+	{
+		return;
+	}
+	FVector Cab;
+	FRotator Look;
+	const bool bNearHelm = Base->GetShipCabin(Cab, Look) && FVector::Dist(Feet, Cab + Base->GetShipOffset()) < 350.f;
+	if (bNearHelm)
+	{
+		return;
+	}
+	Hint(P, TEXT("LA NAVE PIRATA E' IN AVARIA. F: ALL'ARREMBAGGIO!"), 5.f);
+	if (bF)
+	{
+		Board(P, Pi);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Prova automatica (-EyeSpaceTest): decollo, spazio, pirata, bordate,
+// arrembaggio, ciurma, ritorno. Tre foto in Saved/Screenshots, poi chiude.
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::UpdateTest(float Dt)
+{
+	TestTime += Dt;
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	AEyeSurvivor* P = GetPlayer();
+	auto Shot = [](const TCHAR* Name)
+	{
+		FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: foto %s"), Name);
+	};
+	auto LookAt = [P](const FVector& At)
+	{
+		if (P)
+		{
+			const FVector Eye = P->GetActorLocation() + FVector(0, 0, 160.f);
+			const FRotator R = (At - Eye).Rotation();
+			P->SetView(R.Yaw, R.Pitch);
+		}
+	};
+	AEyeSpacePirateShip* Pi = FindPirate(false);
+	FVector HC, HF, HR;
+	const bool bHome = GetHomeShip(HC, HF, HR);
+
+	switch (TestStep)
+	{
+	case 0:
+	{
+		FVector Cab;
+		FRotator Look;
+		if (TestTime > 9.f && Base && P && Base->GetShipCabin(Cab, Look))
+		{
+			P->Teleport(Cab);
+			Base->DebugLaunch(P);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: decollo"));
+			TestStep = 1;
+		}
+		else if (TestTime > 45.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeSpaceTest: nessuna nave-casa da far decollare"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
+	case 1:
+		if (TestTime > 13.f && Base)
+		{
+			Base->DebugSetShipOffset(FVector(0.f, 0.f, 220000.f));
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: nello spazio, alpha %.2f"), Alpha);
+			TestStep = 2;
+		}
+		break;
+	case 2:
+		if (TestTime > 15.5f)
+		{
+			Pi = SpawnPirate(true);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: pirata %s, alpha %.2f"), Pi ? TEXT("arrivato") : TEXT("MANCA"), Alpha);
+			TestStep = 3;
+		}
+		break;
+	case 3:
+		if (Pi) { LookAt(Pi->GetCenter() + FVector(0, 0, 400.f)); }
+		if (TestTime > 19.f)
+		{
+			Shot(TEXT("EyeSpace1"));
+			TestStep = 4;
+		}
+		break;
+	case 4:
+		if (Pi && bHome)
+		{
+			LookAt(Pi->GetCenter());
+			const int32 Side = FVector::DotProduct(Pi->GetCenter() - HC, HR) > 0.f ? 1 : -1;
+			FireHomeBroadside(Side);
+		}
+		if (TestTime > 27.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: vita pirata dopo le bordate %.0f"), Pi ? Pi->Health : -1.f);
+			if (Pi && !Pi->IsDisabled()) { Pi->DebugDisable(); }
+			TestStep = 5;
+		}
+		break;
+	case 5:
+		if (TestTime > 29.f && Base && P && Pi)
+		{
+			Base->DebugStandUp(P);
+			Board(P, Pi);
+			TestStep = 6;
+		}
+		break;
+	case 6:
+		if (Pi)
+		{
+			// guarda il pirata piu' vicino
+			float Best = TNumericLimits<float>::Max();
+			FVector Target = Pi->GetCenter();
+			for (TActorIterator<AEyeSpacePirate> It(GetWorld()); It; ++It)
+			{
+				const float D = FVector::Dist(It->GetActorLocation(), P->GetActorLocation());
+				if (!It->IsDead() && D < Best) { Best = D; Target = It->GetActorLocation() + FVector(0, 0, 120.f); }
+			}
+			LookAt(Target);
+		}
+		if (TestTime > 32.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: a bordo del pirata %d, pirati %d, vita %.0f"),
+				Pi && P ? (Pi->ContainsFeet(P->GetActorLocation()) ? 1 : 0) : -1, Pi ? Pi->CrewAlive() : -1, P ? P->GetHealth() : -1.f);
+			Shot(TEXT("EyeSpace2"));
+			TestStep = 7;
+		}
+		break;
+	case 7:
+		if (TestTime > 34.f)
+		{
+			for (TActorIterator<AEyeSpacePirate> It(GetWorld()); It; ++It) { It->DebugKill(P); }
+			TestStep = 8;
+		}
+		break;
+	case 8:
+		if (bHome) { LookAt(HC); }
+		if (TestTime > 36.5f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: conquistata %d, denti %d"), Pi && Pi->IsCaptured() ? 1 : 0, P ? P->GetInv().Get(EyeItems::Teeth) : -1);
+			Shot(TEXT("EyeSpace3"));
+			TestStep = 9;
+		}
+		break;
+	case 9:
+		if (TestTime > 38.f)
+		{
+			ReturnHome(P);
+			FVector Off;
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: ritorno a casa %d"), Base && P && Base->IsAboard(P->GetActorLocation(), Off) ? 1 : 0);
+			TestStep = 10;
+		}
+		break;
+	case 10:
+		if (TestTime > 42.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fine, pirati %d"), Pirates.Num());
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	default:
+		break;
+	}
+}

@@ -10,6 +10,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraItems.h"
 #include "Core/EyeAssets.h"
+#include "Space/EyeTerraSpace.h"   // SPAZIO
 
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -1570,7 +1571,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		const FRotator V(0.f, R->GetView().Yaw, 0.f);
 		const FVector F = V.Vector(), Rt = FRotationMatrix(V).GetUnitAxis(EAxis::Y);
 		const bool bBoost = Down(EKeys::LeftShift);
-		MaxSpeed = bBoost ? 9000.f : 2800.f;
+		MaxSpeed = (bBoost ? 9000.f : 2800.f) * AEyeTerraSpace::SpeedScale(this);   // SPAZIO: nel vuoto corre di piu'
 		if (Down(EKeys::W)) { Want += F; }
 		if (Down(EKeys::S)) { Want -= F; }
 		if (Down(EKeys::D)) { Want += Rt; }
@@ -1631,23 +1632,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	{
 		R->Teleport(Cab + ShipOffset);
 	}
-	// abbastanza in alto: lo spazio
-	const float AbsZ = LaunchStart.Z + ShipOffset.Z;
-	if (AbsZ > 160000.f)
-	{
-		SpaceTimer += Dt;
-		if (SpaceTimer > 1.5f)
-		{
-			bFlying = false;
-			bLaunching = false;
-			if (R) { R->SetRiding(false); }
-			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Maps/Universe")));
-		}
-	}
-	else
-	{
-		SpaceTimer = 0.f;
-	}
+	// SPAZIO: abbastanza in alto il cielo diventa spazio, nella stessa mappa (AEyeTerraSpace):
+	// niente piu' cambio di livello verso Universe.
+	SpaceTimer = 0.f;
 }
 
 void AEyeTerraBase::Tick(float DeltaSeconds)

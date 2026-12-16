@@ -1,0 +1,163 @@
+// EYE IN THE SKY - TERRA, LO SPAZIO: le navi pirata e la loro ciurma.
+//
+// Una nave pirata e' fatta di blocchi come la nave-casa (scafo di ruggine e
+// ossa, ponte di assi, due alberi con le vele e l'Occhio dipinto sopra, castello
+// di poppa con le finestre rosse). Non ruota: va solo avanti e indietro lungo X
+// del mondo, come la nave-casa, cosi' ci si puo' camminare sopra con la stessa
+// "cornice" dei voxel (AEyeVoxelWorld::BeginShipFrame).
+//
+// Si affianca alla nave-casa e spara bordate. Le cannonate fanno buchi veri
+// nello scafo. A vita zero resta IN AVARIA: si ferma, fuma, e la ciurma sale
+// sul ponte. Si abborda (F dalla nave-casa), si uccide la ciurma, il bottino va
+// nello zaino; poi la nave pirata esplode e cade.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeSpacePirates.generated.h"
+
+class UProceduralMeshComponent;
+class UStaticMeshComponent;
+class UBoxComponent;
+class UTextRenderComponent;
+class UPointLightComponent;
+class AEyeSpacePirate;
+class AEyeSurvivor;
+
+UCLASS()
+class EYEINTHESKY_API AEyeSpacePirateShip : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeSpacePirateShip();
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** Lunghezza, larghezza (voxel) e quota del ponte (si cammina da z DeckZ in su). */
+	static constexpr int32 Len = 64;
+	static constexpr int32 Wid = 16;
+	static constexpr int32 DeckZ = 9;
+
+	/** Costruisce la nave. InDir = +1 prua verso +X del mondo, -1 verso -X. Center = centro del ponte (uu). */
+	void Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed);
+
+	// --- La cornice per camminarci sopra ---
+	const TMap<FIntVector, uint8>& GetCells() const { return Cells; }
+	/** mondo = cella * 50 + Offset */
+	FVector GetFrameOffset() const { return Offset; }
+	/** I piedi sono sul ponte (o dentro lo scafo) di questa nave? */
+	bool ContainsFeet(const FVector& Feet) const;
+
+	// --- Coordinate della nave (in voxel: x 0 poppa .. Len prua, y 0 .. Wid, z dal fondo) ---
+	FVector ToShip(const FVector& World) const;
+	FVector ToWorld(const FVector& Ship) const;
+	/** I piedi sul ponte in quel punto (cerca il primo blocco pieno sotto la quota del ponte). */
+	FVector DeckPoint(float X, float Y) const;
+	/** Ci si puo' stare in piedi (pavimento sotto, aria per il corpo)? */
+	bool IsWalkable(float X, float Y) const;
+	/** Il lato (y basso o alto) che guarda verso un punto del mondo. */
+	float SideFacing(const FVector& World) const;
+
+	FVector GetCenter() const;
+	int32 GetDir() const { return Dir; }
+	int32 GetSide() const { return Side; }
+
+	// --- Combattimento ---
+	/** Un punto del mondo e' dentro un blocco dello scafo? */
+	bool HitsHull(const FVector& P) const;
+	/** Colpita da una palla di cannone: buco nello scafo, danno. */
+	void TakeCannonball(const FVector& P);
+	float GetHealth01() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	bool IsDisabled() const { return bDisabled; }
+	bool IsSinking() const { return bSinking; }
+	bool IsCaptured() const { return bCaptured; }
+	int32 CrewAlive() const;
+	void OnCrewDied(AEyeSpacePirate* Who, AActor* Killer);
+	/** Esplode e cade (bLoud = esplosione grande). */
+	void Sink(bool bLoud);
+	/** Il giocatore e' salito a bordo. */
+	void OnBoarded();
+	/** Per le prove: in avaria subito. */
+	void DebugDisable();
+
+	float Health = 100.f;
+	float MaxHealth = 100.f;
+
+private:
+	void Build(int32 Seed);
+	void Remesh();
+	FIntVector ShipToCell(int32 X, int32 Y, int32 Z) const;
+	void Put(int32 X, int32 Y, int32 Z, uint8 Block);
+	void UpdateSail(float Dt);
+	void FireBroadside();
+	void Disable();
+	void SpawnCrew();
+	void GiveLoot(AEyeSurvivor* To);
+
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UTextRenderComponent> Label;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Lantern;
+	UPROPERTY() TArray<TObjectPtr<AEyeSpacePirate>> Crew;
+
+	TMap<FIntVector, uint8> Cells;
+	FIntVector Origin = FIntVector(0, 0, 40);
+	FVector Offset = FVector::ZeroVector;
+	FVector Vel = FVector::ZeroVector;
+	int32 Dir = 1;
+	int32 Side = 1;
+	float Time = 0.f;
+	float NextBroadside = 7.f;
+	float RemeshTimer = 0.f;
+	float SinkTime = 0.f;
+	float FxTimer = 0.f;
+	float LeftTime = 0.f;
+	int32 ShotsQueued = 0;
+	float ShotTimer = 0.f;
+	bool bDisabled = false;
+	bool bSinking = false;
+	bool bCaptured = false;
+	bool bCrewSpawned = false;
+	bool bBoarded = false;
+	bool bDirty = false;
+};
+
+/** Un pirata della ciurma: cammina sul ponte della sua nave e spara. Due colpi e cade. */
+UCLASS()
+class EYEINTHESKY_API AEyeSpacePirate : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeSpacePirate();
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float Damage, const struct FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+
+	/** Pos = punto del ponte in coordinate nave (voxel). */
+	void Init(AEyeSpacePirateShip* InShip, const FVector2D& InPos, bool bInCaptain);
+	bool IsDead() const { return bDead; }
+	/** Per le prove. */
+	void DebugKill(AActor* By);
+
+private:
+	UStaticMeshComponent* Part(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Em = 0.f);
+	void Shoot(AEyeSurvivor* P);
+
+	UPROPERTY() TObjectPtr<UBoxComponent> Body;
+	UPROPERTY() TObjectPtr<USceneComponent> Visual;
+
+	TWeakObjectPtr<AEyeSpacePirateShip> Ship;
+	FVector2D Pos = FVector2D::ZeroVector;
+	FVector2D WanderTo = FVector2D::ZeroVector;
+	float Yaw = 0.f;
+	float Health = 60.f;
+	float NextShot = 2.f;
+	float Time = 0.f;
+	float DeadTime = 0.f;
+	float WanderTimer = 0.f;
+	float SeenTime = 0.f;
+	bool bDead = false;
+	bool bCaptain = false;
+};

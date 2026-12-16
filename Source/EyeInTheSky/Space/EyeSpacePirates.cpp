@@ -1,0 +1,926 @@
+#include "Space/EyeSpacePirates.h"
+#include "Space/EyeTerraSpace.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraGen.h"
+#include "Terra/EyeTerraItems.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Core/EyeAssets.h"
+
+#include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/World.h"
+#include "ProceduralMeshComponent.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	constexpr float VS = EyeTerra::VoxelSize;
+	constexpr float PirateBallSpeed = 6000.f;
+	const float GunX[4] = { 18.f, 26.f, 37.f, 45.f };
+}
+
+// ===========================================================================
+// La nave pirata
+// ===========================================================================
+
+AEyeSpacePirateShip::AEyeSpacePirateShip()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+FIntVector AEyeSpacePirateShip::ShipToCell(int32 X, int32 Y, int32 Z) const
+{
+	if (Dir > 0)
+	{
+		return FIntVector(Origin.X - Len / 2 + X, Origin.Y - Wid / 2 + Y, Origin.Z + Z);
+	}
+	return FIntVector(Origin.X + Len / 2 - X - 1, Origin.Y + Wid / 2 - Y - 1, Origin.Z + Z);
+}
+
+FVector AEyeSpacePirateShip::ToWorld(const FVector& S) const
+{
+	const FVector C = Dir > 0
+		? FVector(Origin.X - Len / 2 + S.X, Origin.Y - Wid / 2 + S.Y, Origin.Z + S.Z)
+		: FVector(Origin.X + Len / 2 - S.X, Origin.Y + Wid / 2 - S.Y, Origin.Z + S.Z);
+	return C * VS + Offset;
+}
+
+FVector AEyeSpacePirateShip::ToShip(const FVector& World) const
+{
+	const FVector C = (World - Offset) / VS;
+	if (Dir > 0)
+	{
+		return FVector(C.X - Origin.X + Len / 2, C.Y - Origin.Y + Wid / 2, C.Z - Origin.Z);
+	}
+	return FVector(Origin.X + Len / 2 - C.X, Origin.Y + Wid / 2 - C.Y, C.Z - Origin.Z);
+}
+
+void AEyeSpacePirateShip::Put(int32 X, int32 Y, int32 Z, uint8 B)
+{
+	if (B == Air)
+	{
+		Cells.Remove(ShipToCell(X, Y, Z));
+	}
+	else
+	{
+		Cells.Add(ShipToCell(X, Y, Z), B);
+	}
+}
+
+FVector AEyeSpacePirateShip::GetCenter() const
+{
+	return ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ));
+}
+
+bool AEyeSpacePirateShip::ContainsFeet(const FVector& Feet) const
+{
+	const FVector S = ToShip(Feet);
+	return S.X >= -2.f && S.X <= Len + 7.f && S.Y >= -2.f && S.Y <= Wid + 2.f && S.Z >= -1.f && S.Z <= DeckZ + 26.f;
+}
+
+FVector AEyeSpacePirateShip::DeckPoint(float X, float Y) const
+{
+	const int32 IX = FMath::FloorToInt(X), IY = FMath::FloorToInt(Y);
+	for (int32 Z = DeckZ + 2; Z >= 0; --Z)
+	{
+		if (Cells.Contains(ShipToCell(IX, IY, Z)) && !Cells.Contains(ShipToCell(IX, IY, Z + 1)) && !Cells.Contains(ShipToCell(IX, IY, Z + 2)))
+		{
+			return ToWorld(FVector(X, Y, Z + 1));
+		}
+	}
+	return ToWorld(FVector(X, Y, DeckZ));
+}
+
+bool AEyeSpacePirateShip::IsWalkable(float X, float Y) const
+{
+	const int32 IX = FMath::FloorToInt(X), IY = FMath::FloorToInt(Y);
+	for (int32 Z = DeckZ - 1; Z <= DeckZ; ++Z)
+	{
+		if (Cells.Contains(ShipToCell(IX, IY, Z)) && !Cells.Contains(ShipToCell(IX, IY, Z + 1)) && !Cells.Contains(ShipToCell(IX, IY, Z + 2)) && !Cells.Contains(ShipToCell(IX, IY, Z + 3)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+float AEyeSpacePirateShip::SideFacing(const FVector& World) const
+{
+	return ToShip(World).Y < Wid * 0.5f ? 2.5f : Wid - 2.5f;
+}
+
+bool AEyeSpacePirateShip::HitsHull(const FVector& P) const
+{
+	return Cells.Contains(AEyeVoxelWorld::ToVoxel(P - Offset));
+}
+
+// ---------------------------------------------------------------------------
+// Costruzione
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed)
+{
+	Dir = InDir >= 0 ? 1 : -1;
+	Side = InSide >= 0 ? 1 : -1;
+	Offset = Center - FVector(Origin.X, Origin.Y, Origin.Z + DeckZ) * VS;
+	Build(Seed);
+
+	Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh->SetupAttachment(RootComponent);
+	Mesh->SetAbsolute(true, true, true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->bNeverDistanceCull = true;
+	Mesh->RegisterComponent();
+	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+	Remesh();
+
+	Label = NewObject<UTextRenderComponent>(this);
+	Label->SetupAttachment(RootComponent);
+	Label->SetAbsolute(true, true, true);
+	Label->SetHorizontalAlignment(EHTA_Center);
+	Label->SetWorldSize(260.f);
+	Label->SetTextRenderColor(FColor(255, 70, 40));
+	Label->RegisterComponent();
+
+	Lantern = NewObject<UPointLightComponent>(this);
+	Lantern->SetupAttachment(RootComponent);
+	Lantern->SetAbsolute(true, true, true);
+	Lantern->SetIntensity(60000.f);
+	Lantern->SetAttenuationRadius(3500.f);
+	Lantern->SetLightColor(FLinearColor(1.f, 0.35f, 0.15f));
+	Lantern->SetCastShadows(false);
+	Lantern->RegisterComponent();
+
+	SpawnCrew();
+}
+
+void AEyeSpacePirateShip::Build(int32 Seed)
+{
+	FRandomStream R(Seed);
+	Cells.Reset();
+	const float Mid = Wid * 0.5f;
+	// la sagoma: mezza larghezza a una x e a una quota (si stringe verso la prua e verso la chiglia)
+	auto HalfW = [&](int32 X, int32 Z) -> float
+	{
+		float H = Mid - 0.3f;
+		if (X > Len - 18) { H *= 1.f - FMath::Pow((X - (Len - 18)) / 18.f, 1.6f) * 0.88f; }
+		if (X < 3) { H *= 0.88f; }
+		const float T = FMath::Clamp(Z / float(DeckZ - 1), 0.f, 1.f);
+		return H * (0.35f + 0.65f * FMath::Pow(T, 0.55f));
+	};
+	auto Inside = [&](int32 X, int32 Y, int32 Z) -> bool
+	{
+		if (X < 0 || X >= Len || Z < 0 || Z >= DeckZ) { return false; }
+		if (Z < 2 && (X < 4 || X > Len - 10)) { return false; }   // la chiglia sale a poppa e a prua
+		return FMath::Abs(Y + 0.5f - Mid) <= HalfW(X, Z);
+	};
+
+	// --- lo scafo: un guscio (ruggine, una fascia d'ossa, la chiglia d'acciaio) ---
+	for (int32 X = 0; X < Len; ++X)
+	{
+		for (int32 Y = 0; Y < Wid; ++Y)
+		{
+			for (int32 Z = 0; Z < DeckZ; ++Z)
+			{
+				if (!Inside(X, Y, Z)) { continue; }
+				const bool bShell = Z == DeckZ - 1 || !Inside(X + 1, Y, Z) || !Inside(X - 1, Y, Z) || !Inside(X, Y + 1, Z) || !Inside(X, Y - 1, Z) || !Inside(X, Y, Z - 1);
+				if (!bShell) { continue; }
+				uint8 B = RustMetal;
+				if (Z == DeckZ - 1) { B = Plank; }
+				else if (Z == DeckZ - 3) { B = Bone; }
+				else if (Z <= 1) { B = Steel; }
+				else if (R.FRand() < 0.18f) { B = ScrapWall; }
+				Put(X, Y, Z, B);
+			}
+		}
+	}
+	// --- le murate (parapetto) sul bordo del ponte; un varco per lato in mezzo, per l'arrembaggio ---
+	for (int32 X = 0; X < Len; ++X)
+	{
+		for (int32 Y = 0; Y < Wid; ++Y)
+		{
+			if (!Inside(X, Y, DeckZ - 1)) { continue; }
+			const bool bEdge = !Inside(X + 1, Y, DeckZ - 1) || !Inside(X - 1, Y, DeckZ - 1) || !Inside(X, Y + 1, DeckZ - 1) || !Inside(X, Y - 1, DeckZ - 1);
+			if (bEdge && !(X >= 29 && X <= 33))
+			{
+				Put(X, Y, DeckZ, Rail);
+			}
+		}
+	}
+	// --- il castello di poppa: la cabina del capitano, finestre rosse ---
+	const int32 CabX0 = 1, CabX1 = 12;
+	for (int32 X = CabX0; X <= CabX1; ++X)
+	{
+		for (int32 Y = 0; Y < Wid; ++Y)
+		{
+			if (!Inside(X, Y, DeckZ - 1)) { continue; }
+			const bool bWall = X == CabX0 || X == CabX1 || !Inside(X, Y + 1, DeckZ - 1) || !Inside(X, Y - 1, DeckZ - 1);
+			for (int32 Z = DeckZ; Z <= DeckZ + 4; ++Z)
+			{
+				uint8 B = Air;
+				if (bWall)
+				{
+					B = ScrapWall;
+					if (Z == DeckZ + 2 && (X % 3 == 1 || X == CabX0)) { B = NeonRed; }
+					if (X == CabX1 && FMath::Abs(Y + 0.5f - Mid) < 1.6f && Z <= DeckZ + 2) { B = Air; }   // la porta
+				}
+				Put(X, Y, Z, B);
+			}
+			Put(X, Y, DeckZ + 5, Plank);
+			if (bWall) { Put(X, Y, DeckZ + 6, Rail); }
+		}
+	}
+	Put(CabX0 + 1, 1, DeckZ + 7, Lamp);
+	Put(CabX0 + 1, Wid - 2, DeckZ + 7, Lamp);
+	// dentro la cabina: un forziere d'oro e due casse
+	Put(CabX0 + 2, int32(Mid), DeckZ, EyeTerra::Gold);
+	Put(CabX0 + 2, int32(Mid) - 1, DeckZ, EyeTerra::Gold);
+	Put(CabX0 + 3, 2, DeckZ, GoodsRed);
+	Put(CabX0 + 3, Wid - 3, DeckZ, GoodsYellow);
+
+	// --- il castello di prua: un gradino piu' su ---
+	for (int32 X = Len - 13; X < Len; ++X)
+	{
+		for (int32 Y = 0; Y < Wid; ++Y)
+		{
+			if (Inside(X, Y, DeckZ - 1) && !Cells.Contains(ShipToCell(X, Y, DeckZ))) { Put(X, Y, DeckZ, Plank); }
+		}
+	}
+	// lo sperone: un corno d'osso davanti alla prua
+	for (int32 i = 0; i < 7; ++i)
+	{
+		const int32 Z = DeckZ - 2 + i / 3;
+		Put(Len - 1 + i, int32(Mid), Z, Bone);
+		if (i < 3) { Put(Len - 1 + i, int32(Mid) - 1, Z, Bone); }
+	}
+	Put(Len - 3, int32(Mid), DeckZ + 1, Lamp);
+
+	// --- due alberi, i pennoni e le vele con l'Occhio dipinto ---
+	const int32 MastX[2] = { 23, 43 };
+	for (int32 m = 0; m < 2; ++m)
+	{
+		const int32 MX = MastX[m];
+		const int32 Top = DeckZ + (m == 0 ? 22 : 19);
+		for (int32 Z = DeckZ; Z <= Top; ++Z) { Put(MX, int32(Mid), Z, Bark); }
+		for (int32 Z = Top + 1; Z <= Top + 2; ++Z) { Put(MX, int32(Mid), Z, NeonRed); Put(MX - 1, int32(Mid), Z, NeonRed); }   // la bandiera
+		const int32 YardLo = DeckZ + 6, YardHi = Top - 2;
+		for (int32 Y = 1; Y < Wid - 1; ++Y)
+		{
+			Put(MX, Y, YardLo, Bark);
+			Put(MX, Y, YardHi, Bark);
+		}
+		const float CY = Mid, CZ = (YardLo + YardHi) * 0.5f;
+		for (int32 Y = 1; Y < Wid - 1; ++Y)
+		{
+			for (int32 Z = YardLo + 1; Z < YardHi; ++Z)
+			{
+				const float D = FVector2D(Y + 0.5f - CY, (Z + 0.5f - CZ) * 1.25f).Size();
+				uint8 B = (R.FRand() < 0.06f) ? Air : Cloth;   // vele strappate
+				if (D < 1.3f) { B = NeonRed; }
+				else if (D < 2.4f) { B = Iris; }
+				else if (D < 4.4f) { B = Bone; }
+				Put(MX + 1, Y, Z, B);
+			}
+		}
+	}
+	// --- i cannoni: quattro per fianco, canne d'acciaio che sporgono dalla murata ---
+	for (int32 g = 0; g < 4; ++g)
+	{
+		const int32 X = int32(GunX[g]);
+		for (int32 s = 0; s < 2; ++s)
+		{
+			int32 Y = s == 0 ? 0 : Wid - 1;
+			while (!Inside(X, Y, DeckZ - 1) && Y > 0 && Y < Wid - 1) { Y += s == 0 ? 1 : -1; }
+			Put(X, Y, DeckZ, Steel);
+			Put(X, s == 0 ? Y - 1 : Y + 1, DeckZ, Steel);
+			Put(X, s == 0 ? Y + 1 : Y - 1, DeckZ, Steel);
+		}
+	}
+	// carico sul ponte
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const int32 X = R.RandRange(15, Len - 16);
+		const int32 Y = R.RandRange(3, Wid - 4);
+		if (X >= 28 && X <= 34) { continue; }
+		if (!Cells.Contains(ShipToCell(X, Y, DeckZ))) { Put(X, Y, DeckZ, R.RandBool() ? GoodsBlue : GoodsYellow); }
+	}
+}
+
+void AEyeSpacePirateShip::Remesh()
+{
+	if (!Mesh)
+	{
+		return;
+	}
+	TArray<FVector> Verts, Normals;
+	TArray<int32> Tris;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
+	for (const TPair<FIntVector, uint8>& It : Cells)
+	{
+		const FIntVector C = It.Key;
+		FLinearColor Col = BlockColor(It.Value);
+		Col.A = Block(It.Value).Emissive;
+		const FVector2D UV(BlockPattern(It.Value), 0.0);
+		for (const FIntVector& D : Dirs)
+		{
+			if (Cells.Contains(C + D)) { continue; }
+			const FVector N(D);
+			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
+			const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+			const int32 sgn = D.X + D.Y + D.Z;
+			const int32 V0 = Verts.Num();
+			for (int32 k = 0; k < 4; ++k)
+			{
+				FVector P;
+				P[d] = C[d] + (sgn > 0 ? 1 : 0);
+				P[u] = C[u] + ((k == 1 || k == 2) ? 1 : 0);
+				P[v] = C[v] + (k >= 2 ? 1 : 0);
+				Verts.Add(P * VS);
+				Normals.Add(N);
+				Colors.Add(Col);
+				UVs.Add(UV);
+			}
+			if (sgn > 0) { Tris.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+			else { Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+		}
+	}
+	Mesh->ClearAllMeshSections();
+	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false, false);
+	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+	Mesh->SetWorldLocation(Offset);
+	bDirty = false;
+	RemeshTimer = 0.12f;
+}
+
+// ---------------------------------------------------------------------------
+// La ciurma
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::SpawnCrew()
+{
+	if (bCrewSpawned || !GetWorld())
+	{
+		return;
+	}
+	bCrewSpawned = true;
+	const FVector2D Spots[6] = { FVector2D(19.5f, 4.5f), FVector2D(27.5f, 11.5f), FVector2D(36.5f, 5.5f), FVector2D(40.5f, 10.5f), FVector2D(48.5f, 7.5f), FVector2D(14.5f, 8.f) };
+	for (int32 i = 0; i < 6; ++i)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AEyeSpacePirate* P = GetWorld()->SpawnActor<AEyeSpacePirate>(AEyeSpacePirate::StaticClass(), FTransform(ToWorld(FVector(Spots[i].X, Spots[i].Y, DeckZ))), Params);
+		if (P)
+		{
+			P->Init(this, Spots[i], i == 5);
+			Crew.Add(P);
+		}
+	}
+}
+
+int32 AEyeSpacePirateShip::CrewAlive() const
+{
+	int32 N = 0;
+	for (const AEyeSpacePirate* P : Crew)
+	{
+		if (IsValid(P) && !P->IsDead()) { ++N; }
+	}
+	return N;
+}
+
+void AEyeSpacePirateShip::OnCrewDied(AEyeSpacePirate* Who, AActor* Killer)
+{
+	if (bCaptured || CrewAlive() > 0)
+	{
+		return;
+	}
+	AEyeSurvivor* P = Cast<AEyeSurvivor>(Killer);
+	if (!P)
+	{
+		if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this)) { P = S->GetPlayer(); }
+	}
+	if (!P || !ContainsFeet(P->GetActorLocation()))
+	{
+		return;   // la ciurma e' morta sotto le cannonate: niente arrembaggio, niente bottino
+	}
+	bCaptured = true;
+	bDisabled = true;
+	GiveLoot(P);
+}
+
+void AEyeSpacePirateShip::GiveLoot(AEyeSurvivor* To)
+{
+	FRandomStream R(GetUniqueID() * 31 + int32(Time * 10.f));
+	const int32 Teeth = R.RandRange(30, 60);
+	const int32 Pow = R.RandRange(3, 7);
+	const int32 Cry = R.RandRange(1, 3);
+	const int32 Scr = R.RandRange(6, 12);
+	const int32 Gld = R.RandRange(1, 3);
+	To->GiveItem(EyeItems::Teeth, Teeth);
+	To->GiveItem(EyeItems::Powder, Pow);
+	To->GiveItem(EyeItems::Crystals, Cry);
+	To->GiveItem(EyeItems::Scrap, Scr);
+	To->GiveItem(EyeItems::Gold, Gld);
+	To->ShowMessage(FString::Printf(TEXT("NAVE CONQUISTATA! BOTTINO: %d DENTI D'ORO, %d ORO, %d POLVERE, %d CRISTALLI, %d ROTTAMI"), Teeth, Gld, Pow, Cry, Scr), 6.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("coins"), 1.f); }
+	// l'oro della cabina sparisce: e' nello zaino
+	TArray<FIntVector> Gold2;
+	for (const TPair<FIntVector, uint8>& C : Cells) { if ((C.Value & 0x7F) == EyeTerra::Gold) { Gold2.Add(C.Key); } }
+	for (const FIntVector& C : Gold2) { Cells.Remove(C); }
+	bDirty = true;
+}
+
+void AEyeSpacePirateShip::OnBoarded()
+{
+	bBoarded = true;
+	LeftTime = 0.f;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("raider_shout"), GetCenter(), 1.f, 0.9f, 8000.f); }
+}
+
+// ---------------------------------------------------------------------------
+// Combattimento
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
+{
+	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
+	const uint8* T = Cells.Find(Hit);
+	const FLinearColor Col = T ? BlockColor(*T) : FLinearColor(0.2f, 0.1f, 0.05f);
+	int32 Removed = 0;
+	for (int32 X = -2; X <= 2; ++X)
+	{
+		for (int32 Y = -2; Y <= 2; ++Y)
+		{
+			for (int32 Z = -2; Z <= 2; ++Z)
+			{
+				const FIntVector D(X, Y, Z);
+				if (FVector(D).Size() > 1.7f + FMath::FRand() * 0.6f) { continue; }
+				if (Cells.Remove(Hit + D) > 0) { ++Removed; }
+			}
+		}
+	}
+	bDirty = true;
+	Health -= 9.f;
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(P, 220.f);
+		FX->Debris(P, Col, 14 + Removed, Vel, 900.f, 18.f);
+		FX->Sparks(P, (P - GetCenter()).GetSafeNormal(), 20, FLinearColor(1.f, 0.55f, 0.15f), 1400.f);
+		FX->Smoke(P, 3, 180.f, FLinearColor(0.18f, 0.17f, 0.16f), 4.f, 30.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(TEXT("explosion_far"), P, 1.f, FMath::FRandRange(0.85f, 1.1f), 20000.f);
+		S->Play(TEXT("metal_break"), P, 0.8f, FMath::FRandRange(0.9f, 1.1f), 8000.f);
+	}
+	if (Health <= 0.f && !bDisabled)
+	{
+		Disable();
+	}
+	else if (Health < -60.f && !bSinking)
+	{
+		Sink(true);
+	}
+}
+
+void AEyeSpacePirateShip::Disable()
+{
+	bDisabled = true;
+	if (Lantern) { Lantern->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f)); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), GetCenter(), 1.f, 0.7f, 20000.f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(GetCenter() + FVector(0, 0, 200.f), 500.f); }
+	if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this))
+	{
+		if (AEyeSurvivor* P = S->GetPlayer())
+		{
+			P->ShowMessage(TEXT("LA NAVE PIRATA E' IN AVARIA! ALZATI DALLA PLANCIA E PREMI F PER L'ARREMBAGGIO"), 6.f, true);
+		}
+	}
+}
+
+void AEyeSpacePirateShip::DebugDisable()
+{
+	Health = 0.f;
+	if (!bDisabled) { Disable(); }
+}
+
+void AEyeSpacePirateShip::Sink(bool bLoud)
+{
+	if (bSinking)
+	{
+		return;
+	}
+	bSinking = true;
+	SinkTime = 0.f;
+	if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this))
+	{
+		AEyeSurvivor* P = S->GetPlayer();
+		if (P && ContainsFeet(P->GetActorLocation()))
+		{
+			S->ReturnHome(P);
+		}
+	}
+	for (AEyeSpacePirate* C : Crew)
+	{
+		if (IsValid(C)) { C->Destroy(); }
+	}
+	Crew.Reset();
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(GetCenter(), bLoud ? 900.f : 600.f);
+		FX->Flash(GetCenter(), FLinearColor(1.f, 0.5f, 0.2f), 40.f, 30000.f, 0.5f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), GetCenter(), 1.f, 0.6f, 40000.f); }
+	AEyeSurvivor::Shake(this, GetCenter(), 0.8f, 12000.f);
+	if (Label) { Label->SetText(FText::GetEmpty()); }
+}
+
+void AEyeSpacePirateShip::FireBroadside()
+{
+	ShotsQueued = 4;
+	ShotTimer = 0.f;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("bandit_shout"), GetCenter(), 1.f, 0.8f, 9000.f); }
+}
+
+// ---------------------------------------------------------------------------
+// Il volo
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::UpdateSail(float Dt)
+{
+	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
+	FVector HC, HF, HR;
+	const bool bHome = Space && Space->GetHomeShip(HC, HF, HR);
+	FVector Want = FVector::ZeroVector;
+	if (bHome && !bDisabled)
+	{
+		// si affianca, un po' avanti e indietro, e insegue la nave-casa
+		const FVector Target = HC + HR * Side * 3800.f + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
+		const FVector Err = Target - GetCenter();
+		Want = Err * 0.6f;
+		const float Max = 2600.f;
+		if (Want.Size() > Max) { Want = Want.GetSafeNormal() * Max; }
+		// la stessa velocita' della nave-casa, piu' l'inseguimento
+		if (const AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+		{
+			Want += Base->GetShipVelocity();
+		}
+	}
+	const float Acc = bDisabled ? 0.6f : 2.5f;
+	Vel = FMath::Lerp(Vel, Want, FMath::Clamp(Acc * Dt, 0.f, 1.f));
+	if (bSinking)
+	{
+		Vel.Z -= 980.f * Dt;
+	}
+
+	const FVector Delta = Vel * Dt + (bSinking ? FVector::ZeroVector : FVector(0, 0, FMath::Sin(Time * 1.1f) * 0.6f));
+	// chi e' sul ponte viaggia con la nave
+	if (Space && !bSinking)
+	{
+		if (AEyeSurvivor* P = Space->GetPlayer())
+		{
+			if (ContainsFeet(P->GetActorLocation()))
+			{
+				P->SetActorLocation(P->GetActorLocation() + Delta);
+			}
+		}
+	}
+	Offset += Delta;
+}
+
+void AEyeSpacePirateShip::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	UpdateSail(Dt);
+
+	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
+	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+
+	// le bordate
+	if (!bDisabled && !bSinking && Space)
+	{
+		FVector HC, HF, HR;
+		if (Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f && Time > NextBroadside)
+		{
+			NextBroadside = Time + FMath::FRandRange(5.5f, 7.5f);
+			FireBroadside();
+		}
+		if (ShotsQueued > 0)
+		{
+			ShotTimer -= Dt;
+			if (ShotTimer <= 0.f && Space->GetHomeShip(HC, HF, HR))
+			{
+				ShotTimer = 0.16f;
+				const int32 g = 4 - ShotsQueued;
+				--ShotsQueued;
+				const float Y = SideFacing(HC) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
+				const FVector Muzzle = ToWorld(FVector(GunX[g] + 0.5f, Y, DeckZ + 0.5f));
+				const FVector Aim = HC + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
+				const FVector D = (Aim - Muzzle).GetSafeNormal();
+				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false);
+				if (FX)
+				{
+					FX->Flash(Muzzle, FLinearColor(1.f, 0.4f, 0.15f), 12.f, 1600.f, 0.15f);
+					FX->Smoke(Muzzle, 3, 130.f, FLinearColor(0.3f, 0.28f, 0.26f), 2.5f, 20.f);
+				}
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.8f, 0.95f), 14000.f); }
+			}
+		}
+	}
+
+	// in avaria: fumo e fiamme dai buchi
+	FxTimer -= Dt;
+	if ((bDisabled || Health < 50.f) && FX && FxTimer <= 0.f && !bSinking)
+	{
+		FxTimer = bDisabled ? 0.25f : 0.6f;
+		const FVector At = ToWorld(FVector(FMath::FRandRange(8.f, Len - 8.f), FMath::FRandRange(2.f, Wid - 2.f), DeckZ + 1.f));
+		FX->Smoke(At, 1, 220.f, FLinearColor(0.08f, 0.08f, 0.08f), 5.f, 160.f);
+		if (bDisabled && FMath::FRand() < 0.3f) { FX->Fireball(At, 90.f); }
+	}
+
+	// conquistata e lasciata: salta in aria
+	if (bCaptured && !bSinking)
+	{
+		const bool bOn = P && ContainsFeet(P->GetActorLocation());
+		LeftTime = bOn ? 0.f : LeftTime + Dt;
+		if (LeftTime > 4.f) { Sink(true); }
+	}
+
+	if (bSinking)
+	{
+		SinkTime += Dt;
+		if (FX && FMath::FRand() < 0.5f)
+		{
+			FX->Fireball(ToWorld(FVector(FMath::FRandRange(0.f, Len), FMath::FRandRange(0.f, Wid), FMath::FRandRange(0.f, DeckZ))), 160.f);
+		}
+		if (SinkTime > 9.f)
+		{
+			Destroy();
+			return;
+		}
+	}
+
+	RemeshTimer -= Dt;
+	if (bDirty && RemeshTimer <= 0.f)
+	{
+		Remesh();
+	}
+	else if (Mesh)
+	{
+		Mesh->SetWorldLocation(Offset);
+	}
+	if (Lantern) { Lantern->SetWorldLocation(ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ + 8.f))); }
+	if (Label && !bSinking)
+	{
+		Label->SetWorldLocation(ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ + 30.f)));
+		if (P)
+		{
+			const FVector To = P->GetActorLocation() + FVector(0, 0, 150.f) - Label->GetComponentLocation();
+			Label->SetWorldRotation(FRotator(0.f, To.Rotation().Yaw, 0.f));
+		}
+		FString Text;
+		if (bCaptured) { Text = TEXT("CONQUISTATA"); }
+		else if (bDisabled) { Text = FString::Printf(TEXT("IN AVARIA - F: ARREMBAGGIO  (PIRATI %d)"), CrewAlive()); }
+		else
+		{
+			const int32 Bars = FMath::CeilToInt(GetHealth01() * 10.f);
+			Text = TEXT("PIRATI  ") + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
+		}
+		Label->SetText(FText::FromString(Text));
+	}
+}
+
+void AEyeSpacePirateShip::EndPlay(const EEndPlayReason::Type Reason)
+{
+	for (AEyeSpacePirate* C : Crew)
+	{
+		if (IsValid(C)) { C->Destroy(); }
+	}
+	Crew.Reset();
+	Super::EndPlay(Reason);
+}
+
+// ===========================================================================
+// Un pirata della ciurma
+// ===========================================================================
+
+AEyeSpacePirate::AEyeSpacePirate()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Body = CreateDefaultSubobject<UBoxComponent>(TEXT("Body"));
+	Body->SetBoxExtent(FVector(30.f, 30.f, 90.f));
+	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Body->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	RootComponent = Body;
+	Visual = CreateDefaultSubobject<USceneComponent>(TEXT("Visual"));
+	Visual->SetupAttachment(Body);
+}
+
+UStaticMeshComponent* AEyeSpacePirate::Part(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Em)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetRelativeLocation(Loc);
+	M->SetRelativeScale3D(Size / 100.f);
+	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+	M->SetCustomPrimitiveDataFloat(4, 0.7f);
+	M->SetCustomPrimitiveDataFloat(5, 0.1f);
+	M->RegisterComponent();
+	return M;
+}
+
+void AEyeSpacePirate::Init(AEyeSpacePirateShip* InShip, const FVector2D& InPos, bool bInCaptain)
+{
+	Ship = InShip;
+	Pos = InPos;
+	WanderTo = InPos;
+	bCaptain = bInCaptain;
+	Health = bCaptain ? 120.f : 60.f;
+	NextShot = FMath::FRandRange(1.5f, 3.f);
+	// il corpo: stivali, gambe, giacca, fascia, testa, cappello (il capitano: tricorno rosso e lanterna)
+	const FLinearColor Coat = bCaptain ? FLinearColor(0.25f, 0.02f, 0.02f) : FLinearColor(FMath::FRandRange(0.03f, 0.08f), 0.04f, FMath::FRandRange(0.02f, 0.06f));
+	const float S = bCaptain ? 1.15f : 1.f;
+	Visual->SetRelativeScale3D(FVector(S));
+	Visual->SetRelativeLocation(FVector(0, 0, -90.f * S));
+	Part(Visual, FVector(0, -12, 18), FVector(24, 18, 36), FLinearColor(0.02f, 0.015f, 0.01f));
+	Part(Visual, FVector(0, 12, 18), FVector(24, 18, 36), FLinearColor(0.02f, 0.015f, 0.01f));
+	Part(Visual, FVector(0, -11, 58), FVector(18, 16, 48), FLinearColor(0.12f, 0.09f, 0.06f));
+	Part(Visual, FVector(0, 11, 58), FVector(18, 16, 48), FLinearColor(0.12f, 0.09f, 0.06f));
+	Part(Visual, FVector(0, 0, 112), FVector(30, 46, 64), Coat);
+	Part(Visual, FVector(1, 0, 88), FVector(32, 48, 8), FLinearColor(0.5f, 0.05f, 0.03f));
+	Part(Visual, FVector(0, -30, 110), FVector(14, 14, 56), Coat);
+	Part(Visual, FVector(0, 30, 110), FVector(14, 14, 56), Coat);
+	Part(Visual, FVector(0, 0, 160), FVector(26, 26, 28), FLinearColor(0.35f, 0.25f, 0.18f));
+	Part(Visual, FVector(13, -6, 164), FVector(4, 7, 5), FLinearColor(1.f, 0.1f, 0.05f), 4.f);   // l'occhio rosso
+	Part(Visual, FVector(13, 6, 164), FVector(4, 8, 6), FLinearColor(0.01f, 0.01f, 0.01f));      // la benda
+	Part(Visual, FVector(0, 0, 180), FVector(40, 40, 8), bCaptain ? FLinearColor(0.35f, 0.02f, 0.02f) : FLinearColor(0.03f, 0.03f, 0.03f));
+	Part(Visual, FVector(0, 0, 190), FVector(24, 24, 16), bCaptain ? FLinearColor(0.35f, 0.02f, 0.02f) : FLinearColor(0.03f, 0.03f, 0.03f));
+	Part(Visual, FVector(30, 30, 104), FVector(60, 8, 8), FLinearColor(0.03f, 0.03f, 0.035f));   // il trombone
+	if (bCaptain)
+	{
+		Part(Visual, FVector(0, -28, 140), FVector(30, 12, 6), FLinearColor(1.f, 0.75f, 0.2f), 1.5f);   // spallina d'oro
+	}
+}
+
+void AEyeSpacePirate::Shoot(AEyeSurvivor* P)
+{
+	const FVector From = GetActorLocation() + FVector(0, 0, 25.f) + GetActorForwardVector() * 50.f;
+	const FVector To = P->GetActorLocation() + FVector(0, 0, FMath::FRandRange(60.f, 160.f));
+	const float Dist = FVector::Dist(From, To);
+	const float HitChance = FMath::Clamp(0.75f - Dist / 6000.f, 0.25f, 0.7f);
+	const bool bHit = FMath::FRand() < HitChance;
+	const FVector End = bHit ? To : To + FMath::VRand() * 140.f;
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(From, End, FLinearColor(1.f, 0.4f, 0.2f), 20000.f, 3.f);
+		FX->Flash(From, FLinearColor(1.f, 0.6f, 0.3f), 6.f, 500.f, 0.08f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_enemy"), From, 1.f, FMath::FRandRange(0.9f, 1.1f), 6000.f); }
+	if (bHit)
+	{
+		P->TakeDamage(bCaptain ? 14.f : 10.f, FPointDamageEvent(10.f, FHitResult(), (End - From).GetSafeNormal(), nullptr), nullptr, this);
+	}
+}
+
+void AEyeSpacePirate::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	AEyeSpacePirateShip* S = Ship.Get();
+	if (!S)
+	{
+		Destroy();
+		return;
+	}
+	if (bDead)
+	{
+		// steso sul ponte, poi giu' nel vuoto
+		DeadTime += Dt;
+		SetActorLocation(S->ToWorld(FVector(Pos.X, Pos.Y, S->DeckZ)) + FVector(0, 0, 18.f));
+		Visual->SetRelativeRotation(FRotator(FMath::Min(DeadTime * 400.f, 88.f), 0.f, 0.f));
+		if (DeadTime > 12.f) { Destroy(); }
+		return;
+	}
+	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
+	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
+	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation());
+
+	// camminare: verso il giocatore se e' a bordo, se no qua e la' sul ponte
+	FVector2D Goal = WanderTo;
+	if (bAboard)
+	{
+		const FVector PS = S->ToShip(P->GetActorLocation());
+		const FVector2D PP(PS.X, PS.Y);
+		const float D = FVector2D::Distance(PP, Pos);
+		Goal = D > 9.f ? PP : Pos + (Pos - PP).GetSafeNormal() * (D < 5.f ? 1.f : 0.f);
+	}
+	else
+	{
+		WanderTimer -= Dt;
+		if (WanderTimer <= 0.f)
+		{
+			WanderTimer = FMath::FRandRange(2.f, 5.f);
+			WanderTo = Pos + FVector2D(FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(-3.f, 3.f));
+		}
+	}
+	const FVector2D To = Goal - Pos;
+	const float Speed = (bAboard ? 5.f : 2.f) * Dt;   // voxel al secondo
+	if (To.Size() > 0.3f)
+	{
+		const FVector2D Step = To.GetSafeNormal() * FMath::Min(Speed, To.Size());
+		const FVector2D Next = Pos + Step;
+		if (S->IsWalkable(Next.X, Next.Y)) { Pos = Next; }
+		else if (S->IsWalkable(Pos.X + Step.X, Pos.Y)) { Pos.X += Step.X; }
+		else if (S->IsWalkable(Pos.X, Pos.Y + Step.Y)) { Pos.Y += Step.Y; }
+		else { WanderTimer = 0.f; }
+	}
+	const FVector Feet = S->DeckPoint(Pos.X, Pos.Y);
+	SetActorLocation(Feet + FVector(0, 0, 90.f * (bCaptain ? 1.15f : 1.f)));
+	FVector Look = bAboard ? P->GetActorLocation() - GetActorLocation() : S->ToWorld(FVector(Goal.X, Goal.Y, S->DeckZ)) - S->ToWorld(FVector(Pos.X, Pos.Y, S->DeckZ));
+	Look.Z = 0.f;
+	if (Look.SizeSquared() > 1.f)
+	{
+		Yaw = FMath::FixedTurn(Yaw, Look.Rotation().Yaw, 360.f * Dt);
+	}
+	SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	Visual->SetRelativeLocation(FVector(0, 0, -90.f * (bCaptain ? 1.15f : 1.f) + FMath::Abs(FMath::Sin(Time * 9.f)) * (To.Size() > 0.3f ? 5.f : 0.f)));
+
+	// sparare: solo a chi sale a bordo, e dopo un attimo per accorgersene
+	SeenTime = bAboard ? SeenTime + Dt : 0.f;
+	NextShot -= Dt;
+	if (bAboard && SeenTime > 1.2f && NextShot <= 0.f)
+	{
+		NextShot = FMath::FRandRange(1.4f, 2.6f);
+		Shoot(P);
+	}
+	if (bAboard && FMath::FRand() < Dt * 0.08f)
+	{
+		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("raider_shout"), GetActorLocation(), 0.8f, FMath::FRandRange(0.8f, 1.1f), 3000.f); }
+	}
+}
+
+float AEyeSpacePirate::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (bDead || Damage <= 0.f)
+	{
+		return 0.f;
+	}
+	Health -= Damage;
+	FVector HitPoint = GetActorLocation() + FVector(0, 0, 40.f);
+	FVector HitDir = FVector::UpVector;
+	if (Event.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& PE = static_cast<const FPointDamageEvent&>(Event);
+		HitDir = PE.ShotDirection;
+		if (!PE.HitInfo.ImpactPoint.IsNearlyZero()) { HitPoint = PE.HitInfo.ImpactPoint; }
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(HitPoint, -HitDir, 10, 350.f); }
+	SeenTime = 5.f;
+	if (Health <= 0.f)
+	{
+		AActor* Killer = DamageCauser;
+		if (EventInstigator && EventInstigator->GetPawn()) { Killer = EventInstigator->GetPawn(); }
+		else if (DamageCauser && DamageCauser->GetOwner()) { Killer = DamageCauser->GetOwner(); }
+		DebugKill(Killer);
+	}
+	else if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play(TEXT("hurt"), GetActorLocation(), 0.8f, 0.8f, 3000.f);
+	}
+	return Damage;
+}
+
+void AEyeSpacePirate::DebugKill(AActor* By)
+{
+	if (bDead)
+	{
+		return;
+	}
+	bDead = true;
+	Health = 0.f;
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("human_death"), GetActorLocation(), 1.f, 0.85f, 4000.f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(GetActorLocation(), FVector::UpVector, 24, 500.f); }
+	if (AEyeSpacePirateShip* S = Ship.Get())
+	{
+		S->OnCrewDied(this, By);
+	}
+}
