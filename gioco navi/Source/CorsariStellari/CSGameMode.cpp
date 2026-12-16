@@ -1,4 +1,4 @@
-﻿#include "CSGameMode.h"
+#include "CSGameMode.h"
 
 #include "CSBoarding.h"
 #include "CSEffects.h"
@@ -7,6 +7,8 @@
 #include "CSPlayerShip.h"
 #include "CSVisuals.h"
 #include "CSWorldObjects.h"
+#include "Components/PrimitiveComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
@@ -39,7 +41,7 @@ void ACSGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	ShowMessage(TEXT("Recupera i 5 frammenti della Carta Astrale!"), 7.f);
+	ShowMessage(TEXT("Recupera i 5 frammenti della Carta Astrale!   (F: lascia il timone e cammina sulla nave)"), 8.f);
 }
 
 bool ACSGameMode::IsFree(const FVector& Loc, float Clearance) const
@@ -64,13 +66,14 @@ bool ACSGameMode::IsFree(const FVector& Loc, float Clearance) const
 void ACSGameMode::BuildUniverse()
 {
 	UWorld* W = GetWorld();
+	const float K = CSWorld;
 
 	// Sole lontano e luci.
-	const FVector SunLoc(110000.f, 45000.f, 12000.f);
+	const FVector SunLoc = FVector(110000.f, 45000.f, 12000.f) * K;
 	Sun = CSVis::SpawnAt<ACSPlanet>(W, SunLoc);
 	if (Sun)
 	{
-		Sun->SetupStar(9000.f, FLinearColor(1.f, 0.6f, 0.25f));
+		Sun->SetupStar(9000.f * K, FLinearColor(1.f, 0.6f, 0.25f));
 	}
 	if (ACSSkyRig* Sky = CSVis::SpawnAt<ACSSkyRig>(W, FVector::ZeroVector))
 	{
@@ -89,20 +92,20 @@ void ACSGameMode::BuildUniverse()
 	int32 Seed = 11;
 	for (const FPlanetDef& D : Defs)
 	{
-		if (ACSPlanet* P = CSVis::SpawnAt<ACSPlanet>(W, D.Loc))
+		if (ACSPlanet* P = CSVis::SpawnAt<ACSPlanet>(W, D.Loc * K))
 		{
-			P->Setup(D.Name, D.Radius, D.Color, D.bRing, D.Ring, D.Radius * 0.22f, Seed++);
+			P->Setup(D.Name, D.Radius * K, D.Color, D.bRing, D.Ring, D.Radius * K * 0.22f, Seed++);
 			Planets.Add(P);
 		}
 	}
 
 	// Frammenti della Carta Astrale.
 	const FVector FragmentLocs[] = {
-		FVector(5500.f, 2500.f, 0.f),
-		FVector(14000.f, -12900.f, 0.f),
-		FVector(-17850.f, -6500.f, 0.f),
-		FVector(29000.f, 18800.f, 0.f),
-		FVector(-12000.f, 19800.f, 0.f),
+		FVector(5500.f, 2500.f, 0.f) * K,
+		FVector(14000.f, -12900.f, 0.f) * K,
+		FVector(-17850.f, -6500.f, 0.f) * K,
+		FVector(29000.f, 18800.f, 0.f) * K,
+		FVector(-12000.f, 19800.f, 0.f) * K,
 	};
 	for (const FVector& L : FragmentLocs)
 	{
@@ -114,9 +117,9 @@ void ACSGameMode::BuildUniverse()
 	FragmentsTotal = Fragments.Num();
 
 	// Fascia di asteroidi ad anello + ammasso attorno al terzo frammento.
-	auto AddAsteroid = [this, W](const FVector& L, float R)
+	auto AddAsteroid = [this, W, K](const FVector& L, float R)
 	{
-		if (!IsFree(L, R + 900.f))
+		if (!IsFree(L, R + 900.f * K))
 		{
 			return;
 		}
@@ -129,19 +132,19 @@ void ACSGameMode::BuildUniverse()
 	for (int32 i = 0; i < 170; ++i)
 	{
 		const float Angle = Rng.FRandRange(0.f, 2.f * PI);
-		const float Dist = Rng.FRandRange(17000.f, 21500.f);
-		AddAsteroid(FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, Rng.FRandRange(-500.f, 500.f)), Rng.FRandRange(150.f, 650.f));
+		const float Dist = Rng.FRandRange(17000.f, 21500.f) * K;
+		AddAsteroid(FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, Rng.FRandRange(-500.f, 500.f) * K), Rng.FRandRange(150.f, 650.f) * K);
 	}
 	for (int32 i = 0; i < 25; ++i)
 	{
-		const FVector2D R = FMath::RandPointInCircle(3000.f);
-		AddAsteroid(FragmentLocs[2] + FVector(R.X, R.Y, Rng.FRandRange(-300.f, 300.f)), Rng.FRandRange(150.f, 450.f));
+		const FVector2D R = FMath::RandPointInCircle(3000.f * K);
+		AddAsteroid(FragmentLocs[2] + FVector(R.X, R.Y, Rng.FRandRange(-300.f, 300.f) * K), Rng.FRandRange(150.f, 450.f) * K);
 	}
 
 	// Primi pirati.
-	SpawnPirate(FVector(13000.f, 4000.f, 0.f));
-	SpawnPirate(FVector(-9000.f, -10000.f, 0.f));
-	SpawnPirate(FVector(21000.f, -2000.f, 0.f));
+	SpawnPirate(FVector(13000.f, 4000.f, 0.f) * K);
+	SpawnPirate(FVector(-9000.f, -10000.f, 0.f) * K);
+	SpawnPirate(FVector(21000.f, -2000.f, 0.f) * K);
 }
 
 ACSPirateShip* ACSGameMode::SpawnPirate(const FVector& Loc, bool bFlagship)
@@ -160,17 +163,18 @@ ACSPirateShip* ACSGameMode::SpawnPirate(const FVector& Loc, bool bFlagship)
 
 void ACSGameMode::SpawnTreasurePlanet()
 {
-	const FVector Loc(-36000.f, 30000.f, 0.f);
+	const float K = CSWorld;
+	const FVector Loc = FVector(-36000.f, 30000.f, 0.f) * K;
 	TreasurePlanet = CSVis::SpawnAt<ACSPlanet>(GetWorld(), Loc);
 	if (TreasurePlanet)
 	{
-		TreasurePlanet->SetupTreasure(4000.f);
+		TreasurePlanet->SetupTreasure(4000.f * K);
 		Planets.Add(TreasurePlanet);
 	}
 	// I guardiani del tesoro.
-	SpawnPirate(Loc + FVector(7000.f, -3000.f, 0.f), true);
-	SpawnPirate(Loc + FVector(5000.f, -7000.f, 0.f));
-	SpawnPirate(Loc + FVector(8000.f, 2000.f, 0.f));
+	SpawnPirate(Loc + FVector(7000.f, -3000.f, 0.f) * K, true);
+	SpawnPirate(Loc + FVector(5000.f, -7000.f, 0.f) * K);
+	SpawnPirate(Loc + FVector(8000.f, 2000.f, 0.f) * K);
 }
 
 FVector ACSGameMode::GetGravityAt(const FVector& Loc) const
@@ -244,7 +248,7 @@ void ACSGameMode::OnFragmentCollected(ACSFragment* Fragment)
 		return;
 	}
 	Fragments.Remove(Fragment);
-	ACSFlash::Spawn(GetWorld(), Fragment->GetActorLocation(), 200.f, 2500.f, 0.8f, FLinearColor(0.3f, 0.9f, 1.f), 6.f, 6000.f);
+	ACSFlash::Spawn(GetWorld(), Fragment->GetActorLocation(), 2000.f, 25000.f, 0.8f, FLinearColor(0.3f, 0.9f, 1.f), 6.f, 60000.f);
 	Fragment->Destroy();
 
 	++FragmentsFound;
@@ -284,6 +288,139 @@ void ACSGameMode::OnShipDestroyed(ACSShip* Ship)
 	}
 }
 
+// ================================================================ Timone e ciurma
+
+bool ACSGameMode::IsOnFoot() const
+{
+	return IsValid(Captain);
+}
+
+void ACSGameMode::LeaveHelm()
+{
+	ACSPlayerShip* P = GetPlayerShip();
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!P || !PC || IsOnFoot())
+	{
+		return;
+	}
+	const FVector Feet = P->DeckPoint(ACSShip::HelmStand);
+	const float Yaw = P->GetActorRotation().Yaw;
+	Captain = CSVis::SpawnAt<ACSBoarder>(GetWorld(), Feet + FVector(0.f, 0.f, 100.f), FRotator(0.f, Yaw, 0.f));
+	if (!Captain)
+	{
+		return;
+	}
+	Captain->Health = P->CaptainHealth;
+	Captain->MaxHealth = P->CaptainMaxHealth;
+	P->SetFirstPerson(false);
+	PC->Possess(Captain);
+	Captain->PlaceCaptain(Feet, Yaw);
+	ShowMessage(TEXT("A piedi sul ponte. F vicino a cannoni, timone, stiva e cabina per usarli."), 4.f);
+}
+
+void ACSGameMode::TakeHelm()
+{
+	ACSPlayerShip* P = GetPlayerShip();
+	if (!P || !IsOnFoot())
+	{
+		return;
+	}
+	if (IsBoarding())
+	{
+		ShowMessage(TEXT("Prima finisci l'arrembaggio (B)!"), 2.f);
+		return;
+	}
+	APlayerController* PC = Cast<APlayerController>(Captain->GetController());
+	P->CaptainHealth = Captain->Health;
+	bShowEquip = false;
+	bShowInventory = false;
+	Captain->Destroy();
+	Captain = nullptr;
+	if (PC)
+	{
+		PC->Possess(P);
+	}
+	P->SetFirstPerson(true);
+}
+
+void ACSGameMode::SpawnDeckhand(int32 Slot)
+{
+	ACSPlayerShip* P = GetPlayerShip();
+	if (!P || P->Cannons.Num() == 0)
+	{
+		return;
+	}
+	const FCSCannon& Cn = P->Cannons[Slot % P->Cannons.Num()];
+	const FVector Local = Cn.Stand + FVector(6.f, 0.f, 0.f);
+	const float LocalYaw = Cn.Side * 90.f;
+	ACSCrewman* C = CSVis::SpawnAt<ACSCrewman>(GetWorld(), P->DeckPoint(Local) + FVector(0.f, 0.f, 100.f));
+	if (!C)
+	{
+		return;
+	}
+	C->Setup(0, Slot % 2 == 1, false);
+	C->HomeShip = P;
+	C->HomeLocal = Local;
+	C->HomeYaw = LocalYaw;
+	C->PlaceAt(P->DeckPoint(Local), P->GetActorRotation().Yaw + LocalYaw);
+	Crew.Add(C);
+}
+
+// ================================================================ Partita
+
+void ACSGameMode::RunTestOptions()
+{
+	ACSPlayerShip* P = GetPlayerShip();
+	if (!P)
+	{
+		return;
+	}
+	const TCHAR* Cmd = FCommandLine::Get();
+	const float Yaw = P->GetActorRotation().Yaw;
+	if (FParse::Param(Cmd, TEXT("testhelm")))
+	{
+		P->SetFirstPerson(true);
+	}
+	if (FParse::Param(Cmd, TEXT("testhold")))
+	{
+		P->Inv.AddLoot(0, 6);
+		P->Inv.AddLoot(1, 4);
+		P->Inv.AddLoot(3, 5);
+		P->RefreshInterior();
+	}
+	const bool bFoot = FParse::Param(Cmd, TEXT("testfoot")) || FParse::Param(Cmd, TEXT("testcannon")) || FParse::Param(Cmd, TEXT("testhold"))
+		|| FParse::Param(Cmd, TEXT("testcabin")) || FParse::Param(Cmd, TEXT("testequip")) || FParse::Param(Cmd, TEXT("testdeck"));
+	if (bFoot)
+	{
+		LeaveHelm();
+	}
+	if (!IsOnFoot())
+	{
+		if (FParse::Param(Cmd, TEXT("testboard")) && Pirates.Num() > 0)
+		{
+			StartBoarding(Pirates[0]);
+		}
+		return;
+	}
+	if (FParse::Param(Cmd, TEXT("testcannon")))
+	{
+		Captain->ManCannon(5);
+	}
+	else if (FParse::Param(Cmd, TEXT("testhold")))
+	{
+		Captain->PlaceCaptain(P->DeckPoint(FVector(-92.f, 6.f, ACSShip::HoldFloor)), Yaw + 175.f);
+	}
+	else if (FParse::Param(Cmd, TEXT("testcabin")) || FParse::Param(Cmd, TEXT("testequip")))
+	{
+		Captain->PlaceCaptain(P->DeckPoint(FVector(-172.f, -8.f, ACSShip::DeckHeight)), Yaw + 130.f);
+		bShowEquip = FParse::Param(Cmd, TEXT("testequip"));
+	}
+	else if (FParse::Param(Cmd, TEXT("testdeck")))
+	{
+		Captain->PlaceCaptain(P->DeckPoint(FVector(150.f, 30.f, ACSShip::DeckHeight)), Yaw + 190.f);
+	}
+}
+
 void ACSGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -294,6 +431,12 @@ void ACSGameMode::Tick(float DeltaSeconds)
 	{
 		if (Phase == ECSPhase::Playing && PC->WasInputKeyJustPressed(EKeys::Escape))
 		{
+			if (bShowEquip || bShowInventory)
+			{
+				bShowEquip = false;
+				bShowInventory = false;
+				return;
+			}
 			UGameplayStatics::SetGamePaused(this, !bPaused);
 			return;
 		}
@@ -325,7 +468,8 @@ void ACSGameMode::Tick(float DeltaSeconds)
 	{
 		++ShotsDone;
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("test%d.png"), ShotsDone), true, false);
-	}	LootReportTime -= DeltaSeconds;
+	}
+	LootReportTime -= DeltaSeconds;
 	BoardingCooldown -= DeltaSeconds;
 	Crew.RemoveAll([](const TObjectPtr<ACSCrewman>& C) { return !IsValid(C) || C->bDead; });
 	if (PC && (PC->WasInputKeyJustPressed(EKeys::I) || PC->WasInputKeyJustPressed(EKeys::Tab) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left)))
@@ -338,27 +482,31 @@ void ACSGameMode::Tick(float DeltaSeconds)
 	}
 	PlayTime += DeltaSeconds;
 
-	// Opzioni di test da riga di comando: -testboard (abbordaggio subito), -testhelm (visuale timone).
+	ACSPlayerShip* Player = GetPlayerShip();
+
+	// La ciurma prende posto ai cannoni della Cometa.
+	if (!bDeckhandsSpawned && Player && PlayTime > 0.3f)
+	{
+		bDeckhandsSpawned = true;
+		for (int32 i = 0; i < Player->Inv.Crew; ++i)
+		{
+			SpawnDeckhand(i);
+		}
+	}
+
+	// Opzioni di test da riga di comando (vedi README).
 	static bool bTestDone = false;
 	if (!bTestDone && PlayTime > 2.f)
 	{
 		bTestDone = true;
-		if (FParse::Param(FCommandLine::Get(), TEXT("testhelm")) && GetPlayerShip())
-		{
-			GetPlayerShip()->SetFirstPerson(true);
-		}
-		if (FParse::Param(FCommandLine::Get(), TEXT("testboard")) && Pirates.Num() > 0)
-		{
-			StartBoarding(Pirates[0]);
-		}
+		RunTestOptions();
 	}
 
-
-	ACSPlayerShip* Player = GetPlayerShip();
 	Pirates.RemoveAll([](const TObjectPtr<ACSPirateShip>& S) { return !IsValid(S) || S->bDead; });
 
 	if (Player && !Player->bDead)
 	{
+		const float K = CSWorld;
 		const FVector PLoc = Player->GetActorLocation();
 
 		// Rinforzi pirati: piu' frammenti trovi, piu' navi ti inseguono.
@@ -372,8 +520,8 @@ void ACSGameMode::Tick(float DeltaSeconds)
 				for (int32 Try = 0; Try < 10; ++Try)
 				{
 					const float Angle = Rng.FRandRange(0.f, 2.f * PI);
-					const FVector L = PLoc + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Rng.FRandRange(15000.f, 19000.f);
-					if (IsFree(L, 2500.f) && L.Size2D() < WorldRadius)
+					const FVector L = PLoc + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Rng.FRandRange(15000.f, 19000.f) * K;
+					if (IsFree(L, 2500.f * K) && L.Size2D() < WorldRadius)
 					{
 						SpawnPirate(FVector(L.X, L.Y, 0.f));
 						break;
@@ -383,7 +531,7 @@ void ACSGameMode::Tick(float DeltaSeconds)
 		}
 
 		// Arrivo su Aurelia = vittoria.
-		if (IsValid(TreasurePlanet) && FVector::Dist(PLoc, TreasurePlanet->GetActorLocation()) < TreasurePlanet->Radius + 1600.f)
+		if (IsValid(TreasurePlanet) && FVector::Dist(PLoc, TreasurePlanet->GetActorLocation()) < TreasurePlanet->Radius + Player->Radius + 1600.f * K)
 		{
 			Phase = ECSPhase::Won;
 			EndTime = PlayTime;
@@ -394,7 +542,7 @@ void ACSGameMode::Tick(float DeltaSeconds)
 		// Confine del sistema.
 		if (PLoc.Size2D() > WorldRadius)
 		{
-			Player->Drift += -PLoc.GetSafeNormal2D() * 2500.f * DeltaSeconds;
+			Player->Drift += -PLoc.GetSafeNormal2D() * 2500.f * K * DeltaSeconds;
 			if (MessageTime < 0.5f)
 			{
 				ShowMessage(TEXT("Oltre questo punto c'e' solo il vuoto. Torna indietro!"), 1.5f);
@@ -404,6 +552,11 @@ void ACSGameMode::Tick(float DeltaSeconds)
 }
 
 // ================================================================ Arrembaggio
+
+bool ACSGameMode::IsBoarding() const
+{
+	return IsValid(BoardedShip) && IsValid(Captain);
+}
 
 ACSPirateShip* ACSGameMode::FindBoardTarget() const
 {
@@ -421,7 +574,7 @@ ACSPirateShip* ACSGameMode::FindBoardTarget() const
 			continue;
 		}
 		const float D = FVector::Dist2D(T->GetActorLocation(), P->GetActorLocation());
-		if (D < P->Radius + T->Radius + 1500.f && D < BestDist)
+		if (D < P->Radius + T->Radius + 6000.f && D < BestDist)
 		{
 			BestDist = D;
 			Best = T;
@@ -435,7 +588,7 @@ int32 ACSGameMode::CountCrew(int32 InTeam) const
 	int32 N = 0;
 	for (const ACSCrewman* C : Crew)
 	{
-		if (IsValid(C) && !C->bDead && C->Team == InTeam)
+		if (IsValid(C) && !C->bDead && C->Team == InTeam && (InTeam == 1 || C->bBoarding))
 		{
 			++N;
 		}
@@ -446,18 +599,20 @@ int32 ACSGameMode::CountCrew(int32 InTeam) const
 void ACSGameMode::StartBoarding(ACSPirateShip* Target)
 {
 	ACSPlayerShip* P = GetPlayerShip();
-	APlayerController* PC = P ? Cast<APlayerController>(P->GetController()) : nullptr;
-	if (!P || !PC || !IsValid(Target))
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!P || !PC || !IsValid(Target) || IsBoarding())
 	{
 		return;
 	}
 	UWorld* W = GetWorld();
+	bShowEquip = false;
 
 	// Affianca la nave pirata alla Cometa e aggancia entrambe.
 	const FVector Right = P->GetActorRightVector();
 	const float Side = FVector::DotProduct(Target->GetActorLocation() - P->GetActorLocation(), Right) >= 0.f ? 1.f : -1.f;
+	BoardSide = Side;
 	P->SetGrappled(true);
-	const float Gap = 65.f * P->GetModelScale() + 65.f * Target->GetModelScale() + 120.f;
+	const float Gap = P->GetHalfBeam() + Target->GetHalfBeam() + 200.f;
 	Target->SetActorRotation(P->GetActorRotation());
 	Target->SetActorLocation(P->GetActorLocation() + Right * Side * Gap);
 	Target->SetGrappled(true);
@@ -465,35 +620,44 @@ void ACSGameMode::StartBoarding(ACSPirateShip* Target)
 	BoardingCooldown = 1.f;
 
 	// Rampini: corde luminose tra le due navi.
-	for (float X : { -120.f, 60.f, 180.f })
+	for (float X : { -120.f, -20.f, 80.f, 170.f })
 	{
-		ACSBeam::Spawn(W, P->DeckPoint(FVector(X, Side * 63.f, 63.f)), Target->DeckPoint(FVector(X * 0.9f, -Side * 63.f, 63.f)),
-			FLinearColor(1.f, 0.8f, 0.4f), 0.04f);
+		ACSBeam::Spawn(W, P->DeckPoint(FVector(X, Side * 64.f, 39.f)), Target->DeckPoint(FVector(X * 0.9f, -Side * 64.f, 39.f)),
+			FLinearColor(1.f, 0.8f, 0.4f), 0.06f, 2.f);
 	}
 
 	// Il capitano salta sul ponte nemico.
-	const FVector BoardLoc = Target->DeckPoint(FVector(-40.f, -Side * 38.f, ACSShip::DeckHeight)) + FVector(0.f, 0.f, 110.f);
+	const FVector BoardFeet = Target->DeckPoint(FVector(-40.f, -Side * 45.f, ACSShip::DeckHeight));
 	const float FaceYaw = (Right * Side).Rotation().Yaw;
-	Boarder = CSVis::SpawnAt<ACSBoarder>(W, BoardLoc, FRotator(0.f, FaceYaw, 0.f));
-	if (!Boarder)
+	if (!IsOnFoot())
 	{
-		P->SetGrappled(false);
-		Target->SetGrappled(false);
-		return;
-	}
-	Boarder->SafeSpot = BoardLoc;
-	PC->Possess(Boarder);
-	PC->SetControlRotation(FRotator(0.f, FaceYaw, 0.f));
-
-	// La tua ciurma.
-	const int32 Allies = FMath::Min(P->Inv.Crew, 4);
-	for (int32 i = 0; i < Allies; ++i)
-	{
-		const FVector L = Target->DeckPoint(FVector(-75.f + i * 50.f, -Side * 22.f, ACSShip::DeckHeight)) + FVector(0.f, 0.f, 110.f);
-		if (ACSCrewman* C = CSVis::SpawnAt<ACSCrewman>(W, L, FRotator(0.f, FaceYaw, 0.f)))
+		Captain = CSVis::SpawnAt<ACSBoarder>(W, BoardFeet + FVector(0.f, 0.f, 100.f), FRotator(0.f, FaceYaw, 0.f));
+		if (!Captain)
 		{
-			C->Setup(0, i % 2 == 1, false);
-			Crew.Add(C);
+			P->SetGrappled(false);
+			Target->SetGrappled(false);
+			BoardedShip = nullptr;
+			return;
+		}
+		Captain->Health = P->CaptainHealth;
+		P->SetFirstPerson(false);
+		PC->Possess(Captain);
+	}
+	else
+	{
+		Captain->LeaveCannon();
+	}
+	Captain->PlaceCaptain(BoardFeet, FaceYaw);
+
+	// La tua ciurma (fino a 4) salta con te.
+	int32 Allies = 0;
+	for (ACSCrewman* C : Crew)
+	{
+		if (IsValid(C) && C->Team == 0 && Allies < 4)
+		{
+			C->bBoarding = true;
+			C->PlaceAt(Target->DeckPoint(FVector(-90.f + Allies * 25.f, -Side * 38.f, ACSShip::DeckHeight)), FaceYaw);
+			++Allies;
 		}
 	}
 
@@ -502,12 +666,14 @@ void ACSGameMode::StartBoarding(ACSPirateShip* Target)
 	const int32 Enemies = 2 + FMath::CeilToInt(HealthFrac * 3.f) + (Target->bFlagship ? 3 : 0);
 	for (int32 i = 0; i < Enemies; ++i)
 	{
-		float X = Rng.FRandRange(-60.f, 215.f);
-		float Y = Rng.FRandRange(5.f, 45.f) * Side;
-		const FVector L = Target->DeckPoint(FVector(X, Y, ACSShip::DeckHeight)) + FVector(0.f, 0.f, 110.f);
-		if (ACSCrewman* C = CSVis::SpawnAt<ACSCrewman>(W, L, FRotator(0.f, FaceYaw + 180.f, 0.f)))
+		const float X = Rng.FRandRange(-120.f, 170.f);
+		const float Y = Rng.FRandRange(12.f, 48.f) * Side;
+		const FVector Feet = Target->DeckPoint(FVector(X, Y, ACSShip::DeckHeight));
+		if (ACSCrewman* C = CSVis::SpawnAt<ACSCrewman>(W, Feet + FVector(0.f, 0.f, 100.f), FRotator(0.f, FaceYaw + 180.f, 0.f)))
 		{
 			C->Setup(1, Rng.FRand() < 0.4f, Target->bFlagship && i < 2);
+			C->bBoarding = true;
+			C->PlaceAt(Feet, FaceYaw + 180.f);
 			Crew.Add(C);
 		}
 	}
@@ -524,27 +690,39 @@ void ACSGameMode::EndBoarding()
 	ACSPirateShip* Target = BoardedShip;
 	ACSPlayerShip* P = GetPlayerShip();
 
+	// I pirati restano sulla loro nave; la tua ciurma torna ai cannoni.
 	for (ACSCrewman* C : Crew)
 	{
-		if (IsValid(C))
+		if (!IsValid(C))
+		{
+			continue;
+		}
+		if (C->Team == 1)
 		{
 			C->Destroy();
 		}
+		else if (C->bBoarding)
+		{
+			C->bBoarding = false;
+			if (C->HomeShip.IsValid())
+			{
+				C->PlaceAt(C->HomeShip->DeckPoint(C->HomeLocal), C->HomeShip->GetActorRotation().Yaw + C->HomeYaw);
+			}
+		}
 	}
-	Crew.Empty();
-
-	APlayerController* PC = Cast<APlayerController>(Boarder->GetController());
-	Boarder->Destroy();
-	Boarder = nullptr;
+	Crew.RemoveAll([](const TObjectPtr<ACSCrewman>& C) { return !IsValid(C) || C->Team == 1; });
 	BoardedShip = nullptr;
 	BoardingCooldown = 1.f;
 	if (!P)
 	{
 		return;
 	}
-	if (PC)
+
+	// Il capitano torna sul ponte della Cometa (se non ci e' gia' saltato da solo).
+	const UPrimitiveComponent* Base = Captain->GetCharacterMovement()->GetMovementBase();
+	if (!Base || Base->GetOwner() != P)
 	{
-		PC->Possess(P);
+		Captain->PlaceCaptain(P->DeckPoint(FVector(-60.f, BoardSide * 40.f, ACSShip::DeckHeight)), P->GetActorRotation().Yaw);
 	}
 	P->SetGrappled(false);
 
@@ -571,20 +749,34 @@ void ACSGameMode::EndBoarding()
 			}
 			bFull |= Added < Count;
 		}
+		const int32 Balls = FMath::Min(Inv.MaxCannonballs - Inv.Cannonballs, Rng.RandRange(6, 10));
+		Inv.Cannonballs += Balls;
+		LootReport += FString::Printf(TEXT("+%d palle di cannone   "), Balls);
+		// A volte nella stiva nemica c'e' anche equipaggiamento nuovo.
+		if (Target->bFlagship || Rng.FRand() < 0.65f)
+		{
+			const FString Gear = Inv.UnlockRandomGear(Rng);
+			if (!Gear.IsEmpty())
+			{
+				LootReport += FString::Printf(TEXT("NUOVO: %s (armadio in cabina)   "), *Gear);
+			}
+		}
 		if (bFull)
 		{
 			LootReport += TEXT("(stiva piena!)");
 		}
-		LootReportTime = 7.f;
+		LootReportTime = 9.f;
 		Inv.Ammo = FMath::Min(Inv.MaxAmmo, Inv.Ammo + 15);
 		Inv.Medkits += 1;
 		FString Recruit;
 		if (Inv.Crew < Inv.MaxCrew)
 		{
+			SpawnDeckhand(Inv.Crew);
 			++Inv.Crew;
 			Recruit = TEXT(" Un prigioniero si unisce alla ciurma!");
 		}
 		P->Heal(30.f);
+		P->RefreshInterior();
 		Score += Target->bFlagship ? 600 : 300;
 		ShowMessage(FString::Printf(TEXT("Nave catturata! Bottino nella stiva.%s"), *Recruit), 5.f);
 		// La nave catturata viene affondata (non lasciamo navi ai pirati).
@@ -615,7 +807,7 @@ void ACSGameMode::OnCrewmanDied(ACSCrewman* Crewman)
 	}
 	else if (CountCrew(1) == 0 && IsBoarding())
 	{
-		ShowMessage(TEXT("Ponte libero! Premi F per prendere il bottino e tornare a bordo."), 8.f);
+		ShowMessage(TEXT("Ponte libero! Premi B per prendere il bottino e tornare a bordo."), 8.f);
 	}
 }
 
@@ -627,11 +819,6 @@ void ACSGameMode::OnBoarderDied()
 	}
 	Phase = ECSPhase::Lost;
 	EndTime = PlayTime;
-	EndReason = TEXT("Sei caduto durante l'arrembaggio.");
+	EndReason = IsBoarding() ? TEXT("Sei caduto durante l'arrembaggio.") : TEXT("Il capitano e' caduto.");
 	ShowMessage(TEXT("Il capitano e' caduto..."), 1000.f);
 }
-bool ACSGameMode::IsBoarding() const
-{
-	return IsValid(Boarder);
-}
-

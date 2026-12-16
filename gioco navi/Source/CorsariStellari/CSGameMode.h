@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "CSVisuals.h"
 #include "CSGameMode.generated.h"
 
 class ACSPlanet;
@@ -22,7 +23,7 @@ enum class ECSPhase : uint8
 };
 
 // Regole della partita: costruisce il sistema stellare, conta punti e frammenti,
-// fa comparire i pirati e decide vittoria/sconfitta.
+// fa comparire i pirati, gestisce il capitano a piedi e gli arrembaggi.
 UCLASS()
 class CORSARISTELLARI_API ACSGameMode : public AGameModeBase
 {
@@ -55,10 +56,11 @@ public:
 	UPROPERTY()
 	TObjectPtr<ACSPlayerShip> PlayerShip;
 
-	// Arrembaggio in corso.
+	// Il capitano a piedi (nullo quando e' al timone).
 	UPROPERTY()
-	TObjectPtr<ACSBoarder> Boarder;
+	TObjectPtr<ACSBoarder> Captain;
 
+	// Nave pirata agganciata durante un arrembaggio.
 	UPROPERTY()
 	TObjectPtr<ACSPirateShip> BoardedShip;
 
@@ -66,15 +68,22 @@ public:
 	TArray<TObjectPtr<ACSCrewman>> Crew;   // pirati a piedi di entrambe le squadre
 
 	bool bShowInventory = false;
+	bool bShowEquip = false;               // armadio della cabina
+	int32 EquipCol = 0;
+	int32 EquipRow = 0;
 	float BoardingCooldown = 0.f;
 	FString LootReport;
 	float LootReportTime = 0.f;
 	FString EndReason;
 
 	bool IsBoarding() const;
+	bool IsOnFoot() const;
+	void LeaveHelm();
+	void TakeHelm();
 	ACSPirateShip* FindBoardTarget() const;
 	void StartBoarding(ACSPirateShip* Target);
 	void EndBoarding();
+	// InTeam 0: solo la ciurma che combatte (non quella rimasta ai cannoni).
 	int32 CountCrew(int32 InTeam) const;
 	void OnCrewmanDied(ACSCrewman* Crewman);
 	void OnBoarderDied();
@@ -97,14 +106,18 @@ public:
 	ACSPlayerShip* GetPlayerShip() const;
 	bool GetObjective(FVector& OutLocation, FString& OutLabel) const;
 
-	static constexpr float WorldRadius = 60000.f;
+	static constexpr float WorldRadius = 60000.f * CSWorld;
 
 private:
 	void BuildUniverse();
 	ACSPirateShip* SpawnPirate(const FVector& Loc, bool bFlagship = false);
 	void SpawnTreasurePlanet();
 	bool IsFree(const FVector& Loc, float Clearance) const;
+	void SpawnDeckhand(int32 Slot);
+	void RunTestOptions();
 
 	FRandomStream Rng;
 	float RespawnTimer = 8.f;
+	float BoardSide = 1.f;
+	bool bDeckhandsSpawned = false;
 };

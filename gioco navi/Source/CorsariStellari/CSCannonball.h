@@ -25,7 +25,7 @@ private:
 	int32 Team = 0;
 	FVector Velocity = FVector::ZeroVector;
 	float Damage = 10.f;
-	float Life = 2.5f;
+	float Life = 2.2f;
 	FLinearColor Color = FLinearColor::White;
 	bool bReady = false;
 };

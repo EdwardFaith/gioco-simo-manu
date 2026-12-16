@@ -21,14 +21,14 @@ void ACSCannonball::Init(ACSShip* InShooter, int32 InTeam, const FVector& InVelo
 	Damage = InDamage;
 	Color = InColor;
 	SetActorRotation(Velocity.Rotation());
-	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.4f), Color, ECSMat::Glow, 8.f);
-	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector(-90.f, 0.f, 0.f), FRotator::ZeroRotator, FVector(2.2f, 0.45f, 0.45f), Color, ECSMat::Additive, 2.5f);
+	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.6f), Color, ECSMat::Glow, 8.f);
+	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector(-400.f, 0.f, 0.f), FRotator::ZeroRotator, FVector(9.f, 1.6f, 1.6f), Color, ECSMat::Additive, 2.5f);
 	bReady = true;
 }
 
 void ACSCannonball::Explode(float Size)
 {
-	ACSFlash::Spawn(GetWorld(), GetActorLocation(), 60.f, Size, 0.3f, Color, 10.f, Size * 3.f);
+	ACSFlash::Spawn(GetWorld(), GetActorLocation(), Size * 0.1f, Size, 0.35f, Color, 10.f, Size * 3.f);
 	Destroy();
 }
 
@@ -63,7 +63,7 @@ void ACSCannonball::Tick(float DeltaSeconds)
 		{
 			Ship->TakeCannonHit(Damage);
 			SetActorLocation(Closest);
-			Explode(450.f);
+			Explode(3500.f);
 			return;
 		}
 	}
@@ -74,7 +74,7 @@ void ACSCannonball::Tick(float DeltaSeconds)
 		{
 			if (IsValid(A) && FVector::DistSquared(End, A->GetActorLocation()) < FMath::Square(A->Radius))
 			{
-				Explode(300.f);
+				Explode(2500.f);
 				return;
 			}
 		}
@@ -82,7 +82,7 @@ void ACSCannonball::Tick(float DeltaSeconds)
 		{
 			if (IsValid(P) && FVector::DistSquared(End, P->GetActorLocation()) < FMath::Square(P->Radius))
 			{
-				Explode(300.f);
+				Explode(2500.f);
 				return;
 			}
 		}

@@ -22,6 +22,11 @@ enum class ECSMat : uint8
 	Halo
 };
 
+// Scala del mondo: le navi sono 10 volte piu' grandi del primo prototipo
+// (scafo ~120 m, calpestabile), quindi pianeti, distanze e velocita' sono
+// moltiplicati per questo fattore.
+constexpr float CSWorld = 10.f;
+
 namespace CSVis
 {
 	// Shape: "Cube", "Sphere", "Cylinder", "Cone" (tutti alti/larghi 100 unita')

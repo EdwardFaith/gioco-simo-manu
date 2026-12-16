@@ -78,20 +78,20 @@ ACSDebris::ACSDebris()
 }
 
 void ACSDebris::Burst(UWorld* World, const FVector& Loc, const FVector& BaseVel, int32 Count,
-	const FLinearColor& ColorA, const FLinearColor& ColorB)
+	const FLinearColor& ColorA, const FLinearColor& ColorB, float Scale)
 {
 	for (int32 i = 0; i < Count; ++i)
 	{
-		ACSDebris* D = CSVis::SpawnAt<ACSDebris>(World, Loc + FMath::VRand() * 80.f, FMath::VRand().Rotation());
+		ACSDebris* D = CSVis::SpawnAt<ACSDebris>(World, Loc + FMath::VRand() * 80.f * Scale, FMath::VRand().Rotation());
 		if (!D)
 		{
 			continue;
 		}
 		const bool bGlow = (i % 4 == 0);
-		D->BaseScale = FVector(FMath::FRandRange(0.2f, 0.7f), FMath::FRandRange(0.1f, 0.4f), FMath::FRandRange(0.05f, 0.3f));
+		D->BaseScale = FVector(FMath::FRandRange(0.2f, 0.7f), FMath::FRandRange(0.1f, 0.4f), FMath::FRandRange(0.05f, 0.3f)) * Scale;
 		D->Piece = CSVis::AddPart(D, D->GetRootComponent(), TEXT("Cube"), FVector::ZeroVector, FRotator::ZeroRotator,
 			D->BaseScale, bGlow ? ColorB : ColorA, bGlow ? ECSMat::Glow : ECSMat::Lit, 3.f);
-		D->Vel = BaseVel + FMath::VRand() * FMath::FRandRange(400.f, 1400.f);
+		D->Vel = BaseVel + FMath::VRand() * FMath::FRandRange(400.f, 1400.f) * Scale;
 		D->Spin = FRotator(FMath::FRandRange(-360.f, 360.f), FMath::FRandRange(-360.f, 360.f), FMath::FRandRange(-360.f, 360.f));
 		D->Life = FMath::FRandRange(2.f, 4.f);
 	}

@@ -64,7 +64,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	float PickupRadius = 550.f;
+	float PickupRadius = 5500.f;
 
 private:
 	UPROPERTY()

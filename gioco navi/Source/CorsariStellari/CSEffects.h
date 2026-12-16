@@ -50,7 +50,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	static void Burst(UWorld* World, const FVector& Loc, const FVector& BaseVel, int32 Count,
-		const FLinearColor& ColorA, const FLinearColor& ColorB);
+		const FLinearColor& ColorA, const FLinearColor& ColorB, float Scale = 1.f);
 
 private:
 	UPROPERTY()

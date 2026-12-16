@@ -4,6 +4,7 @@
 #include "CSGameMode.h"
 #include "CSPirateShip.h"
 #include "CSPlayerShip.h"
+#include "CSVisuals.h"
 #include "CSWorldObjects.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -16,6 +17,7 @@ namespace
 	const FLinearColor Gold(1.f, 0.78f, 0.35f);
 	const FLinearColor Cyan(0.35f, 0.9f, 1.f);
 	const FLinearColor Red(1.f, 0.25f, 0.2f);
+	const FLinearColor Green(0.3f, 0.95f, 0.45f);
 	const FLinearColor Pale(0.92f, 0.9f, 0.85f);
 }
 
@@ -34,6 +36,13 @@ void ACSHUD::Bar(float X, float Y, float W, float H, float Frac, const FLinearCo
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X - 2.f * S, Y - 2.f * S, W + 4.f * S, H + 4.f * S);
 	DrawRect(FLinearColor(Color.R * 0.25f, Color.G * 0.25f, Color.B * 0.25f, 0.8f), X, Y, W, H);
 	DrawRect(Color, X, Y, W * FMath::Clamp(Frac, 0.f, 1.f), H);
+}
+
+void ACSHUD::Panel(float X, float Y, float W, float H)
+{
+	DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.88f), X, Y, W, H);
+	DrawRect(Gold, X, Y, W, 3.f * S);
+	DrawRect(Gold, X, Y + H - 3.f * S, W, 3.f * S);
 }
 
 void ACSHUD::Marker(const FVector& World, const FLinearColor& Color, const FString& Label, float Size, bool bClampToEdge)
@@ -93,7 +102,7 @@ void ACSHUD::Radar(ACSGameMode* G, ACSPlayerShip* P)
 {
 	const float R = 120.f * S;
 	const FVector2D C(ScreenW - R - 30.f * S, ScreenH - R - 30.f * S);
-	const float Range = 32000.f;
+	const float Range = 32000.f * CSWorld;
 	const float Yaw = P->GetActorRotation().Yaw;
 	const FVector PLoc = P->GetActorLocation();
 
@@ -183,20 +192,21 @@ void ACSHUD::DrawShipHUD(ACSGameMode* G, ACSPlayerShip* P)
 	FVector CamLoc;
 	FRotator CamRot;
 	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const float K = CSWorld;
 
 	if (G->Phase == ECSPhase::Playing && !P->bDead)
 	{
 		// Mirino del cannone di prua.
-		Marker(P->GetActorLocation() + P->GetActorForwardVector() * 9000.f, FLinearColor(1.f, 1.f, 1.f, 0.6f), FString(), 8.f * S, false);
+		Marker(P->GetActorLocation() + P->GetActorForwardVector() * 9000.f * K, FLinearColor(1.f, 1.f, 1.f, 0.6f), FString(), 8.f * S, false);
 
 		// Pirati vicini con barra della vita.
 		for (ACSPirateShip* Pi : G->Pirates)
 		{
 			if (!IsValid(Pi) || Pi->bDead) continue;
 			const float Dist = FVector::Dist(Pi->GetActorLocation(), P->GetActorLocation());
-			if (Dist > 22000.f) continue;
+			if (Dist > 22000.f * K) continue;
 			if (FVector::DotProduct(Pi->GetActorLocation() - CamLoc, CamRot.Vector()) < 0.f) continue;
-			const FVector Scr = Project(Pi->GetActorLocation() + FVector(0.f, 0.f, 1300.f * Pi->GetModelScale() / ACSShip::ShipScale));
+			const FVector Scr = Project(Pi->GetActorLocation() + FVector(0.f, 0.f, 420.f * Pi->GetModelScale()));
 			const float W = 70.f * S;
 			Bar(Scr.X - W * 0.5f, Scr.Y, W, 6.f * S, Pi->Health / Pi->MaxHealth, Red);
 			Txt(FString::Printf(TEXT("%s %dm"), Pi->bFlagship ? TEXT("AMMIRAGLIA") : TEXT("PIRATA"), FMath::RoundToInt(Dist / 100.f)),
@@ -216,7 +226,7 @@ void ACSHUD::DrawShipHUD(ACSGameMode* G, ACSPlayerShip* P)
 		if (ACSPirateShip* Target = G->FindBoardTarget())
 		{
 			Marker(Target->GetActorLocation(), Gold, FString(), 22.f * S, false);
-			Txt(TEXT("F  ALL'ARREMBAGGIO!"), ScreenW * 0.5f, ScreenH * 0.74f, Gold, Med, 1.6f * S, 1);
+			Txt(TEXT("B  ALL'ARREMBAGGIO!"), ScreenW * 0.5f, ScreenH * 0.74f, Gold, Med, 1.6f * S, 1);
 			Txt(FString::Printf(TEXT("Equipaggio nemico stimato: %d   (danneggia la nave per trovarne meno)"),
 				2 + FMath::CeilToInt(Target->Health / Target->MaxHealth * 3.f) + (Target->bFlagship ? 3 : 0)),
 				ScreenW * 0.5f, ScreenH * 0.74f + 44.f * S, Pale, Small, 1.0f * S, 1);
@@ -230,7 +240,7 @@ void ACSHUD::DrawShipHUD(ACSGameMode* G, ACSPlayerShip* P)
 	Y += 38.f * S;
 	Txt(TEXT("SCAFO"), X, Y, Pale, Small, 1.0f * S);
 	const float HF = P->Health / P->MaxHealth;
-	Bar(X + 110.f * S, Y + 3.f * S, 260.f * S, 14.f * S, HF, HF > 0.35f ? FLinearColor(0.3f, 0.95f, 0.45f) : Red);
+	Bar(X + 110.f * S, Y + 3.f * S, 260.f * S, 14.f * S, HF, HF > 0.35f ? Green : Red);
 	Y += 28.f * S;
 	Txt(TEXT("VENTO SOLARE"), X, Y, Pale, Small, 1.0f * S);
 	Bar(X + 110.f * S, Y + 3.f * S, 260.f * S, 14.f * S, P->Energy / P->MaxEnergy, Gold);
@@ -238,28 +248,29 @@ void ACSHUD::DrawShipHUD(ACSGameMode* G, ACSPlayerShip* P)
 	Txt(TEXT("VELE"), X, Y, Pale, Small, 1.0f * S);
 	Bar(X + 110.f * S, Y + 3.f * S, 260.f * S, 14.f * S, FMath::Abs(P->Throttle), P->Throttle >= 0.f ? Cyan : Red);
 	Y += 28.f * S;
-	Txt(FString::Printf(TEXT("VELOCITA'  %d nodi%s"), FMath::RoundToInt(FMath::Abs(P->Speed) / 25.f), P->bBoosting ? TEXT("   TURBO!") : TEXT("")),
+	Txt(FString::Printf(TEXT("VELOCITA'  %d nodi%s"), FMath::RoundToInt(FMath::Abs(P->Speed) / 250.f), P->bBoosting ? TEXT("   TURBO!") : TEXT("")),
 		X, Y, P->bBoosting ? Gold : Pale, Small, 1.0f * S);
 	Y += 28.f * S;
-	Txt(TEXT("BORDATA SX"), X, Y, Pale, Small, 1.0f * S);
-	Bar(X + 110.f * S, Y + 3.f * S, 120.f * S, 10.f * S, P->GetLeftReload(), FLinearColor(1.f, 0.55f, 0.2f));
-	Txt(TEXT("DX"), X + 245.f * S, Y, Pale, Small, 1.0f * S);
-	Bar(X + 275.f * S, Y + 3.f * S, 95.f * S, 10.f * S, P->GetRightReload(), FLinearColor(1.f, 0.55f, 0.2f));
+	const int32 L = P->CountLoaded(false), R = P->CountLoaded(true);
+	Txt(FString::Printf(TEXT("CANNONI CARICHI   Q sx %d/4    E dx %d/4"), L, R), X, Y, (L + R) > 0 ? FLinearColor(1.f, 0.6f, 0.25f) : Red, Small, 1.0f * S);
 	Y += 28.f * S;
-	Txt(FString::Printf(TEXT("VISUALE: %s  (V)"), P->bFirstPerson ? TEXT("TIMONE") : TEXT("ESTERNA")), X, Y, Pale * 0.8f, Small, 1.0f * S);
+	Txt(FString::Printf(TEXT("PALLE IN STIVA  %d     ciurma ai cannoni  %d"), P->Inv.Cannonballs, P->Inv.Crew), X, Y, Pale, Small, 1.0f * S);
+	Y += 28.f * S;
+	Txt(FString::Printf(TEXT("VISUALE: %s  (V)      F  lascia il timone"), P->bFirstPerson ? TEXT("TIMONE") : TEXT("ESTERNA")), X, Y, Pale * 0.8f, Small, 1.0f * S);
 
 	Radar(G, P);
 }
 
-void ACSHUD::DrawBoardingHUD(ACSGameMode* G, ACSPlayerShip* P)
+void ACSHUD::DrawFootHUD(ACSGameMode* G, ACSPlayerShip* P)
 {
-	ACSBoarder* B = G->Boarder;
+	ACSBoarder* B = G->Captain;
 	UFont* Med = GEngine->GetMediumFont();
 	UFont* Small = GEngine->GetSmallFont();
 	APlayerController* PC = GetOwningPlayerController();
 	FVector CamLoc;
 	FRotator CamRot;
 	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const bool bBoarding = G->IsBoarding();
 
 	// Colpito: bordo rosso.
 	if (B->HitFlash > 0.f)
@@ -271,10 +282,34 @@ void ACSHUD::DrawBoardingHUD(ACSGameMode* G, ACSPlayerShip* P)
 		DrawRect(FLinearColor(1.f, 0.f, 0.f, A), ScreenW - 40.f * S, 0.f, 40.f * S, ScreenH);
 	}
 
-	// Mirino.
 	const float CX = ScreenW * 0.5f, CY = ScreenH * 0.5f;
 	const FLinearColor CrossCol(1.f, 1.f, 1.f, 0.8f);
-	if (B->Weapon == 1)
+	if (B->MannedCannon >= 0)
+	{
+		// Mirino del cannone: dove arrivera' la palla.
+		const bool bLoaded = P->Cannons.IsValidIndex(B->MannedCannon) && P->Cannons[B->MannedCannon].bLoaded;
+		const FVector Aim = P->CannonMuzzle(B->MannedCannon) + P->CannonForward(B->MannedCannon) * 60000.f;
+		const FVector Scr = Project(Aim);
+		const FLinearColor Col = bLoaded ? FLinearColor(1.f, 0.6f, 0.25f) : Red;
+		const float R = 22.f * S;
+		for (int32 i = 0; i < 24; ++i)
+		{
+			const float A0 = 2.f * PI * i / 24.f, A1 = 2.f * PI * (i + 1) / 24.f;
+			DrawLine(Scr.X + FMath::Cos(A0) * R, Scr.Y + FMath::Sin(A0) * R, Scr.X + FMath::Cos(A1) * R, Scr.Y + FMath::Sin(A1) * R, Col, 2.f * S);
+		}
+		DrawRect(Col, Scr.X - 2.f * S, Scr.Y - 2.f * S, 4.f * S, 4.f * S);
+		Txt(bLoaded ? TEXT("CANNONE CARICO") : TEXT("CANNONE SCARICO"), CX, ScreenH * 0.62f, Col, Med, 1.3f * S, 1);
+		for (ACSPirateShip* Pi : G->Pirates)
+		{
+			if (!IsValid(Pi) || Pi->bDead) continue;
+			if (FVector::DotProduct(Pi->GetActorLocation() - CamLoc, CamRot.Vector()) < 0.f) continue;
+			const FVector PS = Project(Pi->GetActorLocation() + FVector(0.f, 0.f, 420.f * Pi->GetModelScale()));
+			Bar(PS.X - 35.f * S, PS.Y, 70.f * S, 6.f * S, Pi->Health / Pi->MaxHealth, Red);
+			Txt(FString::Printf(TEXT("%dm"), FMath::RoundToInt(FVector::Dist(Pi->GetActorLocation(), P->GetActorLocation()) / 100.f)),
+				PS.X, PS.Y - 22.f * S, Red, Small, 1.0f * S, 1);
+		}
+	}
+	else if (B->Weapon == 1 && !B->bCarryBall)
 	{
 		DrawLine(CX - 14.f * S, CY, CX - 5.f * S, CY, CrossCol, 2.f * S);
 		DrawLine(CX + 5.f * S, CY, CX + 14.f * S, CY, CrossCol, 2.f * S);
@@ -287,47 +322,95 @@ void ACSHUD::DrawBoardingHUD(ACSGameMode* G, ACSPlayerShip* P)
 	}
 
 	// Pirati sul ponte: rossi i nemici, azzurri la tua ciurma.
-	for (ACSCrewman* C : G->Crew)
+	if (bBoarding)
 	{
-		if (!IsValid(C) || C->bDead) continue;
-		const FVector Head = C->GetActorLocation() + FVector(0.f, 0.f, 120.f);
-		if (FVector::DotProduct(Head - CamLoc, CamRot.Vector()) < 0.f) continue;
-		const FVector Scr = Project(Head);
-		const float W = 60.f * S;
-		const FLinearColor Col = C->Team == 1 ? Red : Cyan;
-		Bar(Scr.X - W * 0.5f, Scr.Y, W, 5.f * S, C->Health / C->MaxHealth, Col);
-		if (C->Team == 1 && C->bTough)
+		for (ACSCrewman* C : G->Crew)
 		{
-			Txt(TEXT("NOSTROMO"), Scr.X, Scr.Y - 20.f * S, Red, Small, 0.9f * S, 1);
+			if (!IsValid(C) || C->bDead || !C->bBoarding) continue;
+			const FVector Head = C->GetActorLocation() + FVector(0.f, 0.f, 120.f);
+			if (FVector::DotProduct(Head - CamLoc, CamRot.Vector()) < 0.f) continue;
+			const FVector Scr = Project(Head);
+			const float W = 60.f * S;
+			const FLinearColor Col = C->Team == 1 ? Red : Cyan;
+			Bar(Scr.X - W * 0.5f, Scr.Y, W, 5.f * S, C->Health / C->MaxHealth, Col);
+			if (C->Team == 1 && C->bTough)
+			{
+				Txt(TEXT("NOSTROMO"), Scr.X, Scr.Y - 20.f * S, Red, Small, 0.9f * S, 1);
+			}
 		}
 	}
 
-	// In basso a sinistra: capitano e arma.
+	// Azione disponibile.
+	const FString Prompt = B->GetPrompt();
+	if (!Prompt.IsEmpty() && !G->bShowEquip)
+	{
+		Txt(Prompt, CX, ScreenH * 0.68f, Gold, Med, 1.3f * S, 1);
+	}
+	if (B->bCarryBall && B->MannedCannon < 0)
+	{
+		Txt(TEXT("Hai una palla di cannone in mano   (G per posarla)"), CX, ScreenH * 0.68f + 40.f * S, Pale, Small, 1.05f * S, 1);
+	}
+
+	// In basso a sinistra: capitano ed equipaggiamento.
 	const float X = 30.f * S;
-	float Y = ScreenH - 170.f * S;
+	float Y = ScreenH - 200.f * S;
 	Txt(TEXT("CAPITANO"), X, Y, Gold, Med, 1.2f * S);
+	Txt(P->Inv.GetOutfit().Name, X + 170.f * S, Y + 6.f * S, Pale * 0.8f, Small, 1.0f * S);
 	Y += 38.f * S;
 	Txt(TEXT("VITA"), X, Y, Pale, Small, 1.0f * S);
 	const float HF = B->Health / B->MaxHealth;
-	Bar(X + 90.f * S, Y + 3.f * S, 280.f * S, 16.f * S, HF, HF > 0.35f ? FLinearColor(0.3f, 0.95f, 0.45f) : Red);
+	Bar(X + 90.f * S, Y + 3.f * S, 280.f * S, 16.f * S, HF, HF > 0.35f ? Green : Red);
 	Y += 30.f * S;
 	const FString AmmoTxt = B->Weapon == 1 ? FString::Printf(TEXT("   colpi %d / %d"), P->Inv.Ammo, P->Inv.MaxAmmo) : FString();
 	Txt(B->WeaponName() + AmmoTxt, X, Y, B->Weapon == 1 && P->Inv.Ammo == 0 ? Red : Cyan, Small, 1.1f * S);
 	Y += 28.f * S;
-	Txt(FString::Printf(TEXT("MEDIKIT %d  (H)      1 sciabola   2 pistola"), P->Inv.Medkits), X, Y, Pale, Small, 1.0f * S);
+	Txt(FString::Printf(TEXT("MEDIKIT %d  (H)      1 arma bianca   2 arma da fuoco"), P->Inv.Medkits), X, Y, Pale, Small, 1.0f * S);
+	Y += 28.f * S;
+	Txt(TEXT("F usa   B arrembaggio   I inventario   SHIFT corri"), X, Y, Pale * 0.75f, Small, 1.0f * S);
 
-	// In alto al centro: situazione.
-	const int32 Enemies = G->CountCrew(1);
-	const int32 Allies = G->CountCrew(0);
-	Txt(FString::Printf(TEXT("ARREMBAGGIO   pirati nemici %d   la tua ciurma %d"), Enemies, Allies), ScreenW * 0.5f, 26.f * S,
-		Enemies > 0 ? Red : Gold, Med, 1.2f * S, 1);
-	if (Enemies == 0)
+	if (bBoarding)
 	{
-		Txt(TEXT("F  PRENDI IL BOTTINO E TORNA A BORDO"), ScreenW * 0.5f, ScreenH * 0.72f, Gold, Med, 1.5f * S, 1);
+		// In alto al centro: situazione dell'arrembaggio.
+		const int32 Enemies = G->CountCrew(1);
+		const int32 Allies = G->CountCrew(0);
+		Txt(FString::Printf(TEXT("ARREMBAGGIO   pirati nemici %d   la tua ciurma %d"), Enemies, Allies), CX, 26.f * S,
+			Enemies > 0 ? Red : Gold, Med, 1.2f * S, 1);
+		if (Enemies == 0)
+		{
+			Txt(TEXT("B  PRENDI IL BOTTINO E TORNA A BORDO"), CX, ScreenH * 0.74f, Gold, Med, 1.5f * S, 1);
+		}
+		else
+		{
+			Txt(TEXT("B  ritirata sulla Cometa"), CX, ScreenH - 40.f * S, Pale * 0.8f, Small, 1.0f * S, 1);
+		}
 	}
 	else
 	{
-		Txt(TEXT("F  ritirata sulla Cometa"), ScreenW * 0.5f, ScreenH - 40.f * S, Pale * 0.8f, Small, 1.0f * S, 1);
+		// In alto a sinistra: la nave continua a navigare anche senza timoniere.
+		float SY = 28.f * S;
+		Txt(TEXT("COMETA ERRANTE  (senza timoniere)"), X, SY, Gold, Med, 1.1f * S);
+		SY += 36.f * S;
+		Txt(TEXT("SCAFO"), X, SY, Pale, Small, 1.0f * S);
+		const float SF = P->Health / P->MaxHealth;
+		Bar(X + 110.f * S, SY + 3.f * S, 220.f * S, 12.f * S, SF, SF > 0.35f ? Green : Red);
+		SY += 26.f * S;
+		Txt(FString::Printf(TEXT("VELOCITA'  %d nodi"), FMath::RoundToInt(FMath::Abs(P->Speed) / 250.f)), X, SY, Pale, Small, 1.0f * S);
+		SY += 26.f * S;
+		Txt(FString::Printf(TEXT("CANNONI CARICHI  sx %d/4   dx %d/4"), P->CountLoaded(false), P->CountLoaded(true)), X, SY, FLinearColor(1.f, 0.6f, 0.25f), Small, 1.0f * S);
+		SY += 26.f * S;
+		Txt(FString::Printf(TEXT("PALLE IN STIVA  %d"), P->Inv.Cannonballs), X, SY, Pale, Small, 1.0f * S);
+
+		if (ACSPirateShip* Target = G->FindBoardTarget())
+		{
+			Marker(Target->GetActorLocation(), Gold, TEXT("B  ARREMBAGGIO"), 22.f * S, false);
+		}
+		FVector ObjLoc;
+		FString ObjLabel;
+		if (G->GetObjective(ObjLoc, ObjLabel))
+		{
+			Marker(ObjLoc, ObjLabel == TEXT("AURELIA") ? Gold : Cyan, ObjLabel, 12.f * S, true);
+		}
+		Radar(G, P);
 	}
 }
 
@@ -338,25 +421,25 @@ void ACSHUD::DrawInventory(ACSGameMode* G, ACSPlayerShip* P)
 	UFont* Small = GEngine->GetSmallFont();
 	const FCSInventory& Inv = P->Inv;
 
-	const float W = 1100.f * S, H = 640.f * S;
+	const float W = 1100.f * S, H = 660.f * S;
 	const float X = (ScreenW - W) * 0.5f, Y = (ScreenH - H) * 0.5f;
-	DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.88f), X, Y, W, H);
-	DrawRect(Gold, X, Y, W, 3.f * S);
-	DrawRect(Gold, X, Y + H - 3.f * S, W, 3.f * S);
+	Panel(X, Y, W, H);
 	DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.4f), X + W * 0.42f, Y + 90.f * S, 2.f * S, H - 140.f * S);
 	Txt(TEXT("INVENTARIO E STIVA"), X + W * 0.5f, Y + 20.f * S, Gold, Big, 1.6f * S, 1);
 
 	// Colonna sinistra: il capitano.
 	float LX = X + 40.f * S;
 	float LY = Y + 100.f * S;
-	const float Line = 34.f * S;
+	const float Line = 32.f * S;
 	Txt(TEXT("CAPITANO"), LX, LY, Gold, Med, 1.2f * S);
 	LY += Line + 10.f * S;
-	Txt(TEXT("1  Sciabola al plasma"), LX, LY, Pale, Small, 1.15f * S); LY += Line;
-	Txt(FString::Printf(TEXT("2  Pistola a plasma   %d / %d colpi"), Inv.Ammo, Inv.MaxAmmo), LX, LY, Pale, Small, 1.15f * S); LY += Line;
-	Txt(FString::Printf(TEXT("Medikit   %d"), Inv.Medkits), LX, LY, Pale, Small, 1.15f * S); LY += Line + 14.f * S;
+	Txt(FString::Printf(TEXT("1  %s"), *Inv.GetMelee().Name), LX, LY, Pale, Small, 1.15f * S); LY += Line;
+	Txt(FString::Printf(TEXT("2  %s   %d / %d colpi"), *Inv.GetRanged().Name, Inv.Ammo, Inv.MaxAmmo), LX, LY, Pale, Small, 1.15f * S); LY += Line;
+	Txt(FString::Printf(TEXT("Vestito: %s"), *Inv.GetOutfit().Name), LX, LY, Pale, Small, 1.15f * S); LY += Line;
+	Txt(FString::Printf(TEXT("Medikit   %d"), Inv.Medkits), LX, LY, Pale, Small, 1.15f * S); LY += Line + 12.f * S;
 	Txt(TEXT("NAVE"), LX, LY, Gold, Med, 1.2f * S); LY += Line + 10.f * S;
 	Txt(FString::Printf(TEXT("Ciurma   %d / %d pirati"), Inv.Crew, Inv.MaxCrew), LX, LY, Cyan, Small, 1.15f * S); LY += Line;
+	Txt(FString::Printf(TEXT("Palle di cannone   %d / %d"), Inv.Cannonballs, Inv.MaxCannonballs), LX, LY, Pale, Small, 1.15f * S); LY += Line;
 	Txt(FString::Printf(TEXT("Scafo   %d%%"), FMath::RoundToInt(P->Health / P->MaxHealth * 100.f)), LX, LY, Pale, Small, 1.15f * S); LY += Line;
 	Txt(FString::Printf(TEXT("Carta Astrale   %d / %d frammenti"), G->FragmentsFound, G->FragmentsTotal), LX, LY, Cyan, Small, 1.15f * S); LY += Line;
 	Txt(FString::Printf(TEXT("Pirati affondati   %d"), G->PiratesSunk), LX, LY, Pale, Small, 1.15f * S);
@@ -385,8 +468,86 @@ void ACSHUD::DrawInventory(ACSGameMode* G, ACSPlayerShip* P)
 		RY += Line;
 	}
 	Txt(FString::Printf(TEXT("VALORE TOTALE   %d dobloni"), Inv.HoldValue()), RX + RW, Y + H - 90.f * S, Gold, Med, 1.2f * S, 2);
+	Txt(TEXT("Le casse del bottino si vedono anche nella stiva della nave"), RX, Y + H - 130.f * S, Pale * 0.7f, Small, 1.0f * S);
 
-	Txt(TEXT("I / TAB  chiudi"), X + W * 0.5f, Y + H - 40.f * S, Pale * 0.8f, Small, 1.0f * S, 1);
+	Txt(TEXT("I / TAB / ESC  chiudi"), X + W * 0.5f, Y + H - 40.f * S, Pale * 0.8f, Small, 1.0f * S, 1);
+}
+
+void ACSHUD::DrawEquip(ACSGameMode* G, ACSPlayerShip* P)
+{
+	UFont* Big = GEngine->GetLargeFont();
+	UFont* Med = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	const FCSInventory& Inv = P->Inv;
+
+	const float W = 1300.f * S, H = 560.f * S;
+	const float X = (ScreenW - W) * 0.5f, Y = (ScreenH - H) * 0.5f;
+	Panel(X, Y, W, H);
+	Txt(TEXT("ARMADIO DEL CAPITANO"), X + W * 0.5f, Y + 20.f * S, Gold, Big, 1.6f * S, 1);
+
+	const float ColW = (W - 80.f * S) / 3.f;
+	const TCHAR* Titles[3] = { TEXT("ARMI BIANCHE"), TEXT("ARMI DA FUOCO"), TEXT("VESTIARIO") };
+	for (int32 Col = 0; Col < 3; ++Col)
+	{
+		const float CXp = X + 40.f * S + Col * ColW;
+		float CY = Y + 100.f * S;
+		Txt(Titles[Col], CXp, CY, G->EquipCol == Col ? Gold : Pale * 0.8f, Med, 1.2f * S);
+		CY += 50.f * S;
+		const int32 Rows = Col == 0 ? Inv.OwnedMelee.Num() : (Col == 1 ? Inv.OwnedRanged.Num() : Inv.OwnedOutfit.Num());
+		for (int32 Row = 0; Row < Rows; ++Row)
+		{
+			bool bOwned = false, bEquipped = false;
+			FString Name, Stats;
+			FLinearColor Swatch = Pale;
+			if (Col == 0)
+			{
+				const FCSMeleeType& T = FCSInventory::MeleeTypes()[Row];
+				bOwned = Inv.OwnedMelee[Row]; bEquipped = Inv.Melee == Row;
+				Name = T.Name; Swatch = T.Glow;
+				Stats = FString::Printf(TEXT("danno %d   colpi/s %.1f   portata %.1f m"), FMath::RoundToInt(T.Damage), 1.f / T.Cooldown, T.Reach / 100.f);
+			}
+			else if (Col == 1)
+			{
+				const FCSRangedType& T = FCSInventory::RangedTypes()[Row];
+				bOwned = Inv.OwnedRanged[Row]; bEquipped = Inv.Ranged == Row;
+				Name = T.Name; Swatch = T.Glow;
+				Stats = T.Pellets > 1
+					? FString::Printf(TEXT("%d pallini da %d   ricarica %.1f s"), T.Pellets, FMath::RoundToInt(T.Damage), T.Cooldown)
+					: FString::Printf(TEXT("danno %d   ricarica %.1f s%s"), FMath::RoundToInt(T.Damage), T.Cooldown, T.bAuto ? TEXT("   raffica") : TEXT(""));
+			}
+			else
+			{
+				const FCSOutfitType& T = FCSInventory::OutfitTypes()[Row];
+				bOwned = Inv.OwnedOutfit[Row]; bEquipped = Inv.Outfit == Row;
+				Name = T.Name; Swatch = T.Main;
+				Stats = FString::Printf(TEXT("armatura %d%%   velocita' %d%%"), FMath::RoundToInt(T.Armor * 100.f), FMath::RoundToInt(T.SpeedMult * 100.f));
+			}
+			const bool bSel = G->EquipCol == Col && G->EquipRow == Row;
+			const float RowH = 78.f * S;
+			if (bSel)
+			{
+				DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.18f), CXp - 10.f * S, CY - 6.f * S, ColW - 20.f * S, RowH - 6.f * S);
+				DrawRect(Gold, CXp - 10.f * S, CY - 6.f * S, 4.f * S, RowH - 6.f * S);
+			}
+			if (bOwned)
+			{
+				DrawRect(Swatch, CXp, CY + 6.f * S, 18.f * S, 18.f * S);
+				Txt(Name, CXp + 30.f * S, CY, bEquipped ? Gold : Pale, Small, 1.2f * S);
+				Txt(Stats, CXp + 30.f * S, CY + 30.f * S, Pale * 0.75f, Small, 0.95f * S);
+				if (bEquipped)
+				{
+					Txt(TEXT("IN USO"), CXp + ColW - 40.f * S, CY, Green, Small, 1.0f * S, 2);
+				}
+			}
+			else
+			{
+				Txt(TEXT("? ? ?"), CXp + 30.f * S, CY, Pale * 0.5f, Small, 1.2f * S);
+				Txt(TEXT("da trovare nelle stive pirata"), CXp + 30.f * S, CY + 30.f * S, Pale * 0.45f, Small, 0.95f * S);
+			}
+			CY += RowH;
+		}
+	}
+	Txt(TEXT("A / D colonna     W / S scegli     SPAZIO o click indossa     F / ESC chiudi"), X + W * 0.5f, Y + H - 44.f * S, Pale * 0.8f, Small, 1.05f * S, 1);
 }
 
 void ACSHUD::DrawHUD()
@@ -420,9 +581,9 @@ void ACSHUD::DrawHUD()
 		DrawRect(FLinearColor(1.f, 0.f, 0.f, A), ScreenW - 30.f * S, 0.f, 30.f * S, ScreenH);
 	}
 
-	if (G->IsBoarding())
+	if (G->IsOnFoot())
 	{
-		DrawBoardingHUD(G, P);
+		DrawFootHUD(G, P);
 	}
 	else
 	{
@@ -459,27 +620,31 @@ void ACSHUD::DrawHUD()
 	}
 
 	// Comandi all'inizio.
-	if (G->Phase == ECSPhase::Playing && G->PlayTime < 16.f && !UGameplayStatics::IsGamePaused(this) && !G->IsBoarding())
+	if (G->Phase == ECSPhase::Playing && G->PlayTime < 16.f && !UGameplayStatics::IsGamePaused(this) && !G->IsOnFoot())
 	{
 		const float A = FMath::Clamp(16.f - G->PlayTime, 0.f, 1.f);
 		const float X = ScreenW * 0.5f;
-		float Y = ScreenH * 0.62f;
+		float Y = ScreenH * 0.6f;
 		Txt(TEXT("CORSARI DELLE STELLE"), X, Y, FLinearColor(Gold.R, Gold.G, Gold.B, A), Big, 2.2f * S, 1);
 		Y += 70.f * S;
 		const TCHAR* Lines[] = {
-			TEXT("W / S  vele     A / D  timone     SHIFT  vento solare (turbo)"),
-			TEXT("SPAZIO o click  cannone di prua     Q / E  bordata sinistra / destra"),
-			TEXT("V  visuale dal timone     F  arrembaggio (vicino a una nave pirata)     I  inventario e stiva"),
-			TEXT("A piedi: WASD + mouse, click attacca, 1 sciabola, 2 pistola, H medikit     ESC pausa"),
+			TEXT("AL TIMONE:  W / S vele    A / D timone    SHIFT vento solare    click cannone di prua    Q / E bordate"),
+			TEXT("V visuale dal timone    B arrembaggio    F lascia il timone e cammina sulla nave"),
+			TEXT("A PIEDI:  WASD + mouse    F usa cannoni, timone, stiva e armadio    click attacca    1 / 2 armi    H medikit"),
+			TEXT("Cannoni a mano: prendi una palla in stiva, F sul cannone per caricarlo, F per usarlo, click per sparare"),
 		};
 		for (const TCHAR* L : Lines)
 		{
-			Txt(L, X, Y, FLinearColor(Pale.R, Pale.G, Pale.B, A), Small, 1.15f * S, 1);
+			Txt(L, X, Y, FLinearColor(Pale.R, Pale.G, Pale.B, A), Small, 1.1f * S, 1);
 			Y += 28.f * S;
 		}
 	}
 
-	if (G->bShowInventory)
+	if (G->bShowEquip)
+	{
+		DrawEquip(G, P);
+	}
+	else if (G->bShowInventory)
 	{
 		DrawInventory(G, P);
 	}

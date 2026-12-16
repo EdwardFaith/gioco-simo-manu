@@ -95,7 +95,7 @@ void ACSPlanet::SetupTreasure(float InRadius)
 		FVector(D * 2.2f, D * 2.2f, 0.02f), Gold, ECSMat::Additive, 0.6f);
 	// Faro: colonna di luce visibile da lontano.
 	CSVis::AddPart(this, RootComponent, TEXT("Cylinder"), FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator,
-		FVector(1.2f, 1.2f, 1000.f), Gold, ECSMat::Additive, 3.f);
+		FVector(1.2f * CSWorld, 1.2f * CSWorld, 1000.f * CSWorld), Gold, ECSMat::Additive, 3.f);
 }
 
 void ACSPlanet::Tick(float DeltaSeconds)
@@ -162,11 +162,12 @@ void ACSFragment::BeginPlay()
 	BaseLocation = GetActorLocation();
 	Time = FMath::FRand() * 5.f;
 	const FLinearColor Cyan(0.25f, 0.9f, 1.f);
-	CSVis::AddPart(this, Gem, TEXT("Cube"), FVector::ZeroVector, FRotator(45.f, 0.f, 45.f), FVector(1.4f), Cyan, ECSMat::Glow, 5.f);
-	CSVis::AddPart(this, Gem, TEXT("Cube"), FVector::ZeroVector, FRotator(0.f, 45.f, 0.f), FVector(1.0f, 1.0f, 2.2f), Cyan, ECSMat::Additive, 1.5f);
-	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(4.5f), Cyan, ECSMat::Halo, 3.f);
+	const float K = CSWorld;
+	CSVis::AddPart(this, Gem, TEXT("Cube"), FVector::ZeroVector, FRotator(45.f, 0.f, 45.f), FVector(1.4f) * K, Cyan, ECSMat::Glow, 5.f);
+	CSVis::AddPart(this, Gem, TEXT("Cube"), FVector::ZeroVector, FRotator(0.f, 45.f, 0.f), FVector(1.0f, 1.0f, 2.2f) * K, Cyan, ECSMat::Additive, 1.5f);
+	CSVis::AddPart(this, RootComponent, TEXT("Sphere"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(4.5f) * K, Cyan, ECSMat::Halo, 3.f);
 	// Colonna di luce per vederli da lontano.
-	CSVis::AddPart(this, RootComponent, TEXT("Cylinder"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.25f, 0.25f, 120.f), Cyan, ECSMat::Additive, 2.f);
+	CSVis::AddPart(this, RootComponent, TEXT("Cylinder"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.25f * K, 0.25f * K, 120.f * K), Cyan, ECSMat::Additive, 2.f);
 }
 
 void ACSFragment::Tick(float DeltaSeconds)
@@ -177,7 +178,7 @@ void ACSFragment::Tick(float DeltaSeconds)
 	{
 		Gem->SetRelativeRotation(FRotator(0.f, Time * 60.f, 0.f));
 	}
-	SetActorLocation(BaseLocation + FVector(0.f, 0.f, FMath::Sin(Time * 1.5f) * 60.f));
+	SetActorLocation(BaseLocation + FVector(0.f, 0.f, FMath::Sin(Time * 1.5f) * 60.f * CSWorld));
 
 	ACSGameMode* GM = GetWorld() ? Cast<ACSGameMode>(GetWorld()->GetAuthGameMode()) : nullptr;
 	ACSPlayerShip* Player = GM ? GM->GetPlayerShip() : nullptr;
@@ -202,6 +203,9 @@ ACSSkyRig::ACSSkyRig()
 	SunLight->SetUsingAbsoluteRotation(true);
 	SunLight->Intensity = 8.f;
 	SunLight->LightColor = FColor(255, 228, 196);
+	// Le navi sono lunghe ~120 m: ombre fino a 800 m dalla telecamera.
+	SunLight->DynamicShadowDistanceMovableLight = 80000.f;
+	SunLight->DynamicShadowCascades = 4;
 
 	FillLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("FillLight"));
 	FillLight->SetupAttachment(RootComponent);
@@ -253,8 +257,8 @@ void ACSSkyRig::BeginPlay()
 				Dir.Z *= 0.25f;
 				Dir.Normalize();
 			}
-			const float Size = Rng.FRandRange(3.f, 9.f) * (Rng.FRand() < 0.05f ? 2.5f : 1.f);
-			Set.ISM->AddInstance(FTransform(FRotator::ZeroRotator, Dir * 400000.f, FVector(Size)));
+			const float Size = Rng.FRandRange(3.f, 9.f) * (Rng.FRand() < 0.05f ? 2.5f : 1.f) * CSWorld;
+			Set.ISM->AddInstance(FTransform(FRotator::ZeroRotator, Dir * 400000.f * CSWorld, FVector(Size)));
 		}
 	}
 }
