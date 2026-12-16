@@ -719,7 +719,7 @@ void ACSGameMode::EndBoarding()
 	}
 
 	// Il capitano torna sul ponte della Cometa (se non ci e' gia' saltato da solo).
-	const UPrimitiveComponent* Base = Captain->GetCharacterMovement()->GetMovementBase();
+	const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Captain->GetCharacterMovement()->GetMovementBaseObject());
 	if (!Base || Base->GetOwner() != P)
 	{
 		Captain->PlaceCaptain(P->DeckPoint(FVector(-60.f, BoardSide * 40.f, ACSShip::DeckHeight)), P->GetActorRotation().Yaw);

@@ -185,7 +185,7 @@ void ACSPlayerShip::BuildExtras()
 	}
 	for (float X : { -130.f, -40.f, 70.f, 150.f })
 	{
-		AddLamp(FVector(X, 0.f, 30.5f), 4200.f, 8000.f);
+		AddLamp(FVector(X, 0.f, 30.5f), 5200.f, 22000.f);
 	}
 	// Una luce sul ponte vicino al timone, per la notte eterna dello spazio.
 	AddLamp(FVector(-150.f, 0.f, 48.f), 3000.f, 3000.f);

@@ -707,6 +707,9 @@ void ACSBoarder::Tick(float DeltaSeconds)
 	}
 	GunPivot->SetRelativeRotation(FRotator(Recoil * 12.f, 0.f, 0.f));
 	BallPivot->SetRelativeLocation(FVector(55.f, -6.f, -34.f + FMath::Sin(GetWorld()->GetTimeSeconds() * 3.f) * 1.5f));
+	// Al cannone ci si alza un po' per guardare oltre la canna.
+	const float EyeZ = FMath::FInterpTo(Camera->GetRelativeLocation().Z, MannedCannon >= 0 ? 150.f : 64.f, DeltaSeconds, 8.f);
+	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeZ));
 
 	ACSGameMode* G = GM();
 	ACSPlayerShip* P = Ship();

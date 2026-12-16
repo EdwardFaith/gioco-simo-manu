@@ -52,7 +52,7 @@ ACSShip::ACSShip()
 			FCSCannon C;
 			C.Side = Side;
 			C.Pivot = FVector(X, Side * 59.f, 39.5f);
-			C.Stand = FVector(X, Side * 51.f, DeckHeight);
+			C.Stand = FVector(X, Side * 48.f, DeckHeight);
 			Cannons.Add(C);
 		}
 	}
