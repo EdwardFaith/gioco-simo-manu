@@ -21,6 +21,11 @@ Queste regole servono a non pestarsi i piedi.
   Se aggiungete asset veri (modelli, suoni), metteteli in `Content/` in cartelle con nomi chiari e teneteli piccoli.
 - Prima di aprire una PR il progetto deve compilare: `.\Scripts\build.ps1 -Config Development`.
 - Testi del gioco in italiano. Niente accenti nelle stringhe C++ (usare l'apostrofo: `e'`, `piu'`) perché i font del motore non li mostrano sempre bene.
+- Per provare velocemente: avvia l'eseguibile con `-testboard` (arrembaggio subito), `-testhelm` (visuale timone)
+  e `-testshot` (screenshot della sola finestra di gioco in `Saved/Screenshots`). Non fare screenshot dell'intero
+  desktop: possono finirci dentro finestre private.
+- Windows PowerShell 5.1 legge i file UTF-8 senza BOM come ANSI: per modificare file con lettere accentate
+  usa gli strumenti di modifica dei file, non `Get-Content`/`Set-Content`.
 - Non committare `Binaries/`, `Intermediate/`, `Saved/`, `Build/`, `DerivedDataCache/` (già nel `.gitignore`).
 - Il gioco è *ispirato* alle storie di pirati dello spazio ma è originale: niente nomi, personaggi o grafica presi da film o giochi esistenti.
 

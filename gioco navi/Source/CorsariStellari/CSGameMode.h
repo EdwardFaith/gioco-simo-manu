@@ -10,6 +10,8 @@ class ACSFragment;
 class ACSShip;
 class ACSPirateShip;
 class ACSPlayerShip;
+class ACSBoarder;
+class ACSCrewman;
 
 UENUM()
 enum class ECSPhase : uint8
@@ -49,6 +51,33 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<ACSPlanet> Sun;
+
+	UPROPERTY()
+	TObjectPtr<ACSPlayerShip> PlayerShip;
+
+	// Arrembaggio in corso.
+	UPROPERTY()
+	TObjectPtr<ACSBoarder> Boarder;
+
+	UPROPERTY()
+	TObjectPtr<ACSPirateShip> BoardedShip;
+
+	UPROPERTY()
+	TArray<TObjectPtr<ACSCrewman>> Crew;   // pirati a piedi di entrambe le squadre
+
+	bool bShowInventory = false;
+	float BoardingCooldown = 0.f;
+	FString LootReport;
+	float LootReportTime = 0.f;
+	FString EndReason;
+
+	bool IsBoarding() const;
+	ACSPirateShip* FindBoardTarget() const;
+	void StartBoarding(ACSPirateShip* Target);
+	void EndBoarding();
+	int32 CountCrew(int32 InTeam) const;
+	void OnCrewmanDied(ACSCrewman* Crewman);
+	void OnBoarderDied();
 
 	ECSPhase Phase = ECSPhase::Playing;
 	int32 FragmentsFound = 0;

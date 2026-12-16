@@ -20,7 +20,7 @@ public:
 
 	bool bFlagship = false;
 	bool bAggro = false;
-	float AggroRange = 12000.f;
+	float AggroRange = 16000.f;
 
 protected:
 	virtual void Die() override;

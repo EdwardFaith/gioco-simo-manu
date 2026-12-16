@@ -1,4 +1,4 @@
-# Corsari delle Stelle
+﻿# Corsari delle Stelle
 
 Videogioco di pirati nello spazio fatto con **Unreal Engine 5.8** (C++).
 Guidi la *Cometa Errante*, un veliero con vele solari, in un sistema stellare
@@ -8,7 +8,16 @@ pieno di pianeti, asteroidi e navi pirata.
 è completa compare **Aurelia**, il pianeta perduto dei corsari. Raggiungilo
 superando l'ammiraglia pirata che lo sorveglia.
 
+**Arrembaggio:** avvicinati a una nave pirata e premi **F**. Le navi si agganciano
+e salti sul ponte nemico **in prima persona** insieme alla tua ciurma. Elimina
+l'equipaggio con la sciabola o la pistola a plasma. Se vinci, il bottino finisce
+nella **stiva**, la nave si ripara, ricevi munizioni e un medikit, e un
+prigioniero si unisce alla ciurma. Più la nave nemica è danneggiata, meno pirati
+trovi a bordo.
+
 ## Comandi
+
+**Alla guida della nave** (terza persona; **V** per la prima persona al timone)
 
 | Azione | Tastiera / mouse | Gamepad |
 |---|---|---|
@@ -17,12 +26,25 @@ superando l'ammiraglia pirata che lo sorveglia.
 | Cannone di prua | Spazio o click sinistro | A |
 | Bordata sinistra / destra | Q / E | dorsali L / R |
 | Vento solare (turbo) | Shift sinistro | B |
-| Guarda di lato | tasto destro o C | — |
-| Pausa | Esc | — |
-| Ricomincia / esci (in pausa o a fine partita) | R / X | — |
+| Visuale esterna / timone | V (al timone il mouse guarda intorno, C ricentra) | levetta destra (click) |
+| Arrembaggio | F vicino a una nave pirata | Y |
+
+**A piedi durante l'arrembaggio** (prima persona)
+
+| Azione | Tastiera / mouse | Gamepad |
+|---|---|---|
+| Muoversi / guardare | WASD + mouse | levette |
+| Correre / saltare | Shift / Spazio | levetta sx (click) / A |
+| Attacco | click sinistro (sciabola: un colpo; pistola: tieni premuto) | grilletto R |
+| Cambia arma | 1 sciabola, 2 pistola, rotellina | X |
+| Medikit | H | croce su |
+| Torna sulla nave (bottino o ritirata) | F | Y |
+
+**Sempre:** I o Tab per inventario e stiva, Esc per la pausa (in pausa R ricomincia, X esce).
 
 Consigli: i pianeti hanno gravità e ti attirano. Toccarli o urtare gli asteroidi
 danneggia lo scafo. Ogni frammento ripara la nave e ricarica il vento solare.
+Se cadi dal ponte durante un arrembaggio la ciurma ti ripesca, ma perdi vita.
 
 ## Giocare
 
@@ -42,6 +64,10 @@ cd gioco-simo-manu
 
 Per aprirlo nell'editor: doppio click su `CorsariStellari.uproject`.
 
+Opzioni di test per l'eseguibile: `-testboard` (parte subito un arrembaggio),
+`-testhelm` (visuale dal timone), `-testshot` (salva screenshot della finestra di
+gioco in `Saved/Screenshots`).
+
 ### Com'è fatto
 
 Tutta la grafica viene costruita dal codice usando le forme base del motore
@@ -50,14 +76,16 @@ leggero e si può modificare quasi tutto in C++.
 
 | File (`Source/CorsariStellari/`) | Cosa fa |
 |---|---|
-| `CSGameMode` | Regole della partita, costruzione del sistema stellare, punteggio, vittoria/sconfitta |
-| `CSShip` | Base comune delle navi: modello 3D, movimento, cannoni, danni |
-| `CSPlayerShip` | Nave del giocatore: comandi e telecamera |
+| `CSGameMode` | Regole della partita, sistema stellare, arrembaggi, bottino, vittoria/sconfitta |
+| `CSShip` | Base comune delle navi: modello 3D, ponte calpestabile, movimento, cannoni, danni |
+| `CSPlayerShip` | Nave del giocatore: comandi, telecamera esterna e visuale dal timone |
 | `CSPirateShip` | IA dei pirati (pattuglia, inseguimento, bordate) e ammiraglia |
-| `CSCannonball` | Proiettili |
+| `CSBoarding` | Arrembaggio: capitano in prima persona, pirati a piedi (nemici e ciurma), colpi |
+| `CSInventory` | Inventario del capitano e stiva con il bottino |
+| `CSCannonball` | Palle di cannone |
 | `CSWorldObjects` | Pianeti, sole, asteroidi, frammenti, cielo stellato e luci |
 | `CSEffects` | Lampi, esplosioni, rottami |
-| `CSHUD` | Interfaccia: barre, radar, indicatori, menu |
+| `CSHUD` | Interfaccia: barre, radar, indicatori, inventario, menu |
 | `CSVisuals` | Funzioni di aiuto per creare i pezzi 3D colorati |
 
 `Scripts/setup_content.py` rigenera i materiali (`Content/Materials`) e la mappa
