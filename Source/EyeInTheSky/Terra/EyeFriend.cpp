@@ -2,50 +2,35 @@
 #include "Terra/EyeSurvivor.h"
 #include "Core/EyeAssets.h"
 
-#include "Common/UdpSocketBuilder.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Interfaces/IPv4/IPv4Address.h"
+#include "IWebSocket.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
-#include "SocketSubsystem.h"
-#include "Sockets.h"
+#include "Modules/ModuleManager.h"
+#include "WebSocketsModule.h"
 
 namespace
 {
-	constexpr int32 FriendPort = 7777;
-	constexpr uint32 FriendMagic = 0x31455945; // "EYE1"
+	constexpr uint32 FriendMagic = 0x32455945; // "EYE2"
 
 	struct FFriendPacket
 	{
 		uint32 Magic;
+		uint32 Id;
 		float X, Y, Z; // piedi
 		float Yaw;
 	};
 
-	/** L'IP di chi ospita: da -amico= o dalla prima riga utile di amico.txt. Vuoto = ospiti tu. */
-	FString ReadHostAddress()
+	/** Stringa MQTT: due byte di lunghezza e poi il testo. */
+	void AddString(TArray<uint8>& Out, const FString& Text)
 	{
-		FString Address;
-		if (FParse::Value(FCommandLine::Get(), TEXT("amico="), Address))
-		{
-			return Address;
-		}
-		TArray<FString> Lines;
-		FFileHelper::LoadFileToStringArray(Lines, *FPaths::Combine(FPaths::RootDir(), TEXT("amico.txt")));
-		for (FString& Line : Lines)
-		{
-			Line.TrimStartAndEndInline();
-			if (!Line.IsEmpty() && !Line.StartsWith(TEXT("#")))
-			{
-				return Line;
-			}
-		}
-		return FString();
+		const FTCHARToUTF8 Utf8(*Text);
+		Out.Add((uint8)(Utf8.Length() >> 8));
+		Out.Add((uint8)(Utf8.Length() & 255));
+		Out.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
 	}
 }
 
@@ -60,83 +45,163 @@ void AEyeFriend::BeginPlay()
 	Super::BeginPlay();
 	BuildBody();
 	SetActorHiddenInGame(true);
-	OpenSocket();
+
+	// amico.txt accanto a EyeInTheSky.exe: "stanza=..." (e, se serve, "server=...")
+	ServerUrl = TEXT("ws://broker.hivemq.com:8000/mqtt");
+	FString Room = TEXT("eyeinthesky-default");
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *FPaths::Combine(FPaths::RootDir(), TEXT("amico.txt")));
+	for (FString& Line : Lines)
+	{
+		Line.TrimStartAndEndInline();
+		FString Key, Value;
+		if (Line.StartsWith(TEXT("#")) || !Line.Split(TEXT("="), &Key, &Value))
+		{
+			continue;
+		}
+		Key.TrimStartAndEndInline();
+		Value.TrimStartAndEndInline();
+		if (Key == TEXT("stanza") && !Value.IsEmpty()) { Room = Value; }
+		if (Key == TEXT("server") && !Value.IsEmpty()) { ServerUrl = Value; }
+	}
+	// niente caratteri speciali nel nome della stanza (# e + in MQTT sono jolly)
+	FString Clean;
+	for (const TCHAR C : Room.Left(64))
+	{
+		if (FChar::IsAlnum(C) || C == TEXT('-') || C == TEXT('_')) { Clean.AppendChar(C); }
+	}
+	Topic = TEXT("eyeinthesky/") + Clean;
+	MyId = FGuid::NewGuid().A | 1;
+	Connect();
 }
 
 void AEyeFriend::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (Socket)
-	{
-		Socket->Close();
-		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
-		Socket = nullptr;
-	}
+	Disconnect();
 	Super::EndPlay(Reason);
 }
 
-void AEyeFriend::OpenSocket()
+void AEyeFriend::Connect()
 {
-	const FString HostAddress = ReadHostAddress();
-	bHost = HostAddress.IsEmpty();
-	if (!bHost)
+	Disconnect();
+	FModuleManager::LoadModuleChecked<FWebSocketsModule>(TEXT("WebSockets"));
+	Socket = FWebSocketsModule::Get().CreateWebSocket(ServerUrl, TEXT("mqtt"));
+	Socket->OnConnected().AddWeakLambda(this, [this]()
 	{
-		FIPv4Address Ip;
-		if (!FIPv4Address::Parse(HostAddress, Ip))
+		TArray<uint8> Body;
+		AddString(Body, TEXT("MQTT"));
+		Body.Append({ 4, 2, 0, 60 }); // versione 3.1.1, sessione pulita, 60 s
+		AddString(Body, FString::Printf(TEXT("eye-%08x"), MyId));
+		SendPacket(0x10, Body);
+	});
+	Socket->OnRawMessage().AddWeakLambda(this, [this](const void* Data, SIZE_T Size, SIZE_T)
+	{
+		OnBytes(static_cast<const uint8*>(Data), (int32)Size);
+	});
+	Socket->Connect();
+}
+
+void AEyeFriend::Disconnect()
+{
+	if (Socket.IsValid())
+	{
+		Socket->OnConnected().Clear();
+		Socket->OnRawMessage().Clear();
+		Socket->Close();
+		Socket.Reset();
+	}
+	Inbox.Reset();
+	bJoined = false;
+}
+
+void AEyeFriend::SendPacket(uint8 Type, const TArray<uint8>& Body)
+{
+	if (!Socket.IsValid() || !Socket->IsConnected())
+	{
+		return;
+	}
+	TArray<uint8> Out;
+	Out.Add(Type);
+	int32 Length = Body.Num();
+	do
+	{
+		uint8 Byte = Length & 127;
+		Length >>= 7;
+		Out.Add(Length > 0 ? (Byte | 128) : Byte);
+	} while (Length > 0);
+	Out.Append(Body);
+	Socket->Send(Out.GetData(), Out.Num(), true);
+}
+
+void AEyeFriend::OnBytes(const uint8* Data, int32 Size)
+{
+	Inbox.Append(Data, Size);
+	// I pacchetti arrivano anche spezzati o attaccati: si legge finche' ce n'e' uno intero.
+	while (Inbox.Num() >= 2)
+	{
+		int32 Length = 0, Pos = 1, Shift = 0;
+		bool bComplete = false;
+		while (Pos < Inbox.Num() && Pos <= 4)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("amico.txt: '%s' non e' un indirizzo IP."), *HostAddress);
+			const uint8 Byte = Inbox[Pos++];
+			Length |= (Byte & 127) << Shift;
+			Shift += 7;
+			if (!(Byte & 128)) { bComplete = true; break; }
+		}
+		if (Length > 4096 || (!bComplete && Pos > 4))
+		{
+			Inbox.Reset(); // roba che non e' nostra
 			return;
 		}
-		Peer = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
-		Peer->SetIp(Ip.Value);
-		Peer->SetPort(FriendPort);
+		if (!bComplete || Inbox.Num() < Pos + Length)
+		{
+			return;
+		}
+		HandlePacket(Inbox[0], Inbox.GetData() + Pos, Length);
+		if (Inbox.Num() < Pos + Length)
+		{
+			return;
+		}
+		Inbox.RemoveAt(0, Pos + Length);
 	}
-	Socket = FUdpSocketBuilder(TEXT("EyeFriend")).AsNonBlocking().BoundToPort(bHost ? FriendPort : 0).Build();
 }
 
-void AEyeFriend::Send()
+void AEyeFriend::HandlePacket(uint8 Type, const uint8* Body, int32 Size)
 {
-	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!Socket || !Peer.IsValid() || !Me)
+	if ((Type & 0xF0) == 0x20 && Size >= 2 && Body[1] == 0) // CONNACK: entra nella stanza
 	{
-		return;
+		TArray<uint8> Sub = { 0, 1 };
+		AddString(Sub, Topic);
+		Sub.Add(0);
+		SendPacket(0x82, Sub);
 	}
-	const FVector P = Me->GetActorLocation();
-	const FFriendPacket Packet{ FriendMagic, (float)P.X, (float)P.Y, (float)P.Z, (float)Me->GetActorRotation().Yaw };
-	int32 Sent = 0;
-	Socket->SendTo(reinterpret_cast<const uint8*>(&Packet), sizeof(Packet), Sent, *Peer);
-}
-
-void AEyeFriend::Receive()
-{
-	if (!Socket)
+	else if ((Type & 0xF0) == 0x90) // SUBACK
 	{
-		return;
+		if (!bJoined)
+		{
+			bJoined = true;
+			Say(TEXT("ONLINE: ASPETTO IL TUO AMICO"));
+		}
 	}
-	TSharedRef<FInternetAddr> From = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
-	uint8 Data[64];
-	int32 Read = 0;
-	// Al massimo 32 pacchetti a fotogramma.
-	for (int32 i = 0; i < 32 && Socket->RecvFrom(Data, sizeof(Data), Read, *From); ++i)
+	else if ((Type & 0xF0) == 0x30 && Size >= 2) // PUBLISH
 	{
+		const int32 Skip = 2 + ((Body[0] << 8) | Body[1]);
 		FFriendPacket Packet;
-		if (Read != sizeof(Packet))
+		if (Size - Skip != (int32)sizeof(Packet))
 		{
-			continue;
+			return;
 		}
-		FMemory::Memcpy(&Packet, Data, sizeof(Packet));
-		if (Packet.Magic != FriendMagic || !FMath::IsFinite(Packet.X) || !FMath::IsFinite(Packet.Y) || !FMath::IsFinite(Packet.Z) || !FMath::IsFinite(Packet.Yaw))
+		FMemory::Memcpy(&Packet, Body + Skip, sizeof(Packet));
+		if (Packet.Magic != FriendMagic || Packet.Id == MyId
+			|| !FMath::IsFinite(Packet.X) || !FMath::IsFinite(Packet.Y) || !FMath::IsFinite(Packet.Z) || !FMath::IsFinite(Packet.Yaw))
 		{
-			continue;
+			return;
 		}
-		if (bHost)
+		if (bHere && Packet.Id != FriendId)
 		{
-			// Si risponde a chi ha scritto per primo; un altro entra solo se quello tace.
-			if (Peer.IsValid() && !(*Peer == *From) && bHere)
-			{
-				continue;
-			}
-			Peer = From->Clone();
+			return; // si segue un amico solo
 		}
+		FriendId = Packet.Id;
 		TargetPos = FVector(Packet.X, Packet.Y, Packet.Z);
 		TargetYaw = Packet.Yaw;
 		Silence = 0.f;
@@ -145,28 +210,64 @@ void AEyeFriend::Receive()
 			bHere = true;
 			SetActorHiddenInGame(false);
 			SetActorLocation(TargetPos);
-			if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(UGameplayStatics::GetPlayerPawn(this, 0)))
-			{
-				Me->ShowMessage(TEXT("IL TUO AMICO E' QUI"), 4.f);
-			}
+			Say(TEXT("IL TUO AMICO E' QUI"));
 		}
 	}
+}
+
+void AEyeFriend::Say(const TCHAR* Text)
+{
+	if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		Me->ShowMessage(Text, 4.f);
+	}
+}
+
+void AEyeFriend::SendPosition()
+{
+	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Me)
+	{
+		return;
+	}
+	const FVector P = Me->GetActorLocation();
+	const FFriendPacket Packet{ FriendMagic, MyId, (float)P.X, (float)P.Y, (float)P.Z, (float)Me->GetActorRotation().Yaw };
+	TArray<uint8> Body;
+	AddString(Body, Topic);
+	Body.Append(reinterpret_cast<const uint8*>(&Packet), sizeof(Packet));
+	SendPacket(0x30, Body);
 }
 
 void AEyeFriend::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Silence += DeltaSeconds;
-	Receive();
 
-	SendClock += DeltaSeconds;
-	if (SendClock >= 0.05f) // 20 volte al secondo
+	// Caduta la linea (o mai salita): si riprova ogni 10 secondi.
+	RetryClock += DeltaSeconds;
+	if (Socket.IsValid() && Socket->IsConnected() && bJoined)
 	{
-		SendClock = 0.f;
-		Send();
+		RetryClock = 0.f;
+		SendClock += DeltaSeconds;
+		if (SendClock >= 0.1f) // 10 volte al secondo
+		{
+			SendClock = 0.f;
+			SendPosition();
+		}
+		PingClock += DeltaSeconds;
+		if (PingClock >= 20.f)
+		{
+			PingClock = 0.f;
+			SendPacket(0xC0, TArray<uint8>());
+		}
+	}
+	else if (RetryClock >= 10.f)
+	{
+		RetryClock = 0.f;
+		Connect();
 	}
 
-	if (bHere && Silence > 3.f)
+	if (bHere && Silence > 4.f)
 	{
 		bHere = false;
 		SetActorHiddenInGame(true);

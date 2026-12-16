@@ -1,3 +1,4 @@
 # GIOCARE IN DUE
-# Chi ospita: non scrivere niente qui.
-# Chi si collega: scrivi sotto queste righe l indirizzo IP di chi ospita, per esempio 26.12.34.56
+# Non serve fare niente: aprite il gioco tutti e due.
+# Vi vedete se qui sotto avete la STESSA stanza.
+stanza=simo-manu-2ffd50f27d10

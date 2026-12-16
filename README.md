@@ -10,9 +10,9 @@ Windows 64 bit. Se compare "PC protetto": "Ulteriori informazioni" e poi "Esegui
 
 ## Giocare in due
 
-Chi si collega scrive in `Gioco\amico.txt` l'indirizzo IP di chi ospita. Chi ospita non scrive niente
-(e consente l'accesso se Windows lo chiede). Da case diverse: Radmin VPN, stessa rete, e si usa l'IP di Radmin.
-Porta UDP 7777. Si condivide solo la posizione: nemici, blocchi, veicoli e nave restano separati.
+Aprite il gioco tutti e due: si collega da solo via internet, anche da case diverse, senza programmi e senza
+indirizzi IP. Vi vedete se in `Gioco\amico.txt` avete la stessa `stanza=`. Si passa solo la posizione, tramite il
+server pubblico di messaggi broker.hivemq.com. Nemici, blocchi, veicoli e nave restano separati.
 
 ## Codice
 

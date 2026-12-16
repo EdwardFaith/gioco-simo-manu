@@ -1,18 +1,18 @@
-// EYE IN THE SKY - "l'amico": vedersi nello stesso punto di Terra.
+// EYE IN THE SKY - "l'amico": vedersi nello stesso punto di Terra, da case diverse.
 // Non e' un multiplayer: ognuno gioca il suo mondo (il seme e' lo stesso, quindi
-// e' identico) e i due PC si scambiano solo posizione e direzione via UDP.
+// e' identico) e si scambia solo posizione e direzione.
 // Nemici, blocchi, veicoli e nave NON sono condivisi.
 //
-// Chi ospita non deve fare niente. Chi si collega scrive l'indirizzo IP di chi
-// ospita nel file amico.txt accanto a EyeInTheSky.exe (o -amico=IP). Porta 7777.
+// Nessun programma da installare e nessuna porta da aprire: i due giochi si
+// collegano a un server pubblico di messaggi (MQTT su WebSocket) e si parlano in
+// una "stanza". Chi ha la stessa stanza in amico.txt si vede.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "EyeFriend.generated.h"
 
-class FSocket;
-class FInternetAddr;
+class IWebSocket;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -30,9 +30,14 @@ public:
 	bool IsHere() const { return bHere; }
 
 private:
-	void OpenSocket();
-	void Send();
-	void Receive();
+	void Connect();
+	void Disconnect();
+	/** Un pacchetto MQTT: tipo + lunghezza + contenuto. */
+	void SendPacket(uint8 Type, const TArray<uint8>& Body);
+	void OnBytes(const uint8* Data, int32 Size);
+	void HandlePacket(uint8 Type, const uint8* Body, int32 Size);
+	void SendPosition();
+	void Say(const TCHAR* Text);
 	void BuildBody();
 	void Animate(float Dt);
 
@@ -40,11 +45,17 @@ private:
 	USceneComponent* Joint(USceneComponent* Parent, const FVector& At);
 	UStaticMeshComponent* Part(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, uint32 Hex, float Rough = 0.9f, float Metal = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 
-	FSocket* Socket = nullptr;
-	TSharedPtr<FInternetAddr> Peer;
-	bool bHost = true;
+	TSharedPtr<IWebSocket> Socket;
+	TArray<uint8> Inbox;
+	FString ServerUrl;
+	FString Topic;
+	uint32 MyId = 0;
+	uint32 FriendId = 0;
+	bool bJoined = false; // iscritto alla stanza
 	bool bHere = false;
+	float RetryClock = 0.f;
 	float SendClock = 0.f;
+	float PingClock = 0.f;
 	float Silence = 0.f;
 	FVector TargetPos = FVector::ZeroVector;
 	float TargetYaw = 0.f;

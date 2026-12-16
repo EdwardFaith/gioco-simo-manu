@@ -62,8 +62,8 @@ public:
 	bool IsUnderground() const { return bUnderground; }
 	/** Casa: entro 110 m dal bunker non arriva nessuno di ostile (ne' ondate, ne' bande, ne' celesti, ne' artiglieria). */
 	bool IsSafeZone(const FVector& P, float Extra = 0.f) const;
-	/** I primi 7 minuti: tempo per guardarsi attorno, provare armi, poteri e veicoli. */
-	bool IsGrace() const { return Time < 420.f; }
+	/** Il primo minuto: tempo per guardarsi attorno, provare armi, poteri e veicoli. */
+	bool IsGrace() const { return Time < 60.f; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
