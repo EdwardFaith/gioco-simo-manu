@@ -70,7 +70,8 @@ int32 AEyeTerraEnemy::AddPart(FName Name, int32 Parent, const FVector& PivotLoc,
 	FEyeBodyPart P;
 	P.Name = Name;
 	P.Parent = Parent;
-	P.HP = P.MaxHP = HP;
+	// i corpi si smembrano facilmente: braccia, gambe e pezzi staccabili reggono poco
+	P.HP = P.MaxHP = HP * ((bDetachable && !bVital) ? 0.55f : 1.f);
 	P.bVital = bVital;
 	P.bDetachable = bDetachable;
 	USceneComponent* Pivot = NewObject<USceneComponent>(this);
@@ -419,6 +420,22 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 			if (!bDead) { Die(Dir, DamageCauser, 2); }
 			Gib(Dir + FVector(0, 0, 0.6f), Damage * 6.f);
 			return Damage;
+		}
+		// le esplosioni strappano braccia e gambe (piu' forte e', piu' pezzi)
+		if (Damage >= 35.f && !IsCelestial())
+		{
+			TArray<int32> Can;
+			for (int32 i = 0; i < Parts.Num(); ++i)
+			{
+				if (i != Torso && Parts[i].bDetachable && !Parts[i].bDetached && !Parts[i].bVital) { Can.Add(i); }
+			}
+			int32 Rip = FMath::Min(Can.Num(), FMath::RandRange(1, Damage >= 90.f ? 4 : 2));
+			while (Rip-- > 0 && Can.Num())
+			{
+				const int32 k = FMath::RandRange(0, Can.Num() - 1);
+				if (FMath::FRand() < 0.45f + Damage / 200.f) { Detach(Can[k], (Dir + FMath::VRand() * 0.5f).GetSafeNormal(), Damage); }
+				Can.RemoveAtSwap(k);
+			}
 		}
 		PartIdx = Torso;
 		Point = GetCenter();

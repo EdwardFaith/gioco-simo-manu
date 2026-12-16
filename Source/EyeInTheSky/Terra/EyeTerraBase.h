@@ -18,6 +18,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Net/EyeNetTypes.h"
 #include "EyeTerraBase.generated.h"
 
 class AEyeSurvivor;
@@ -98,6 +99,7 @@ public:
 	FVector GetShipVelocity() const { return ShipVel; }
 	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
+	void DebugSetShipYaw(float Y) { ShipYaw = Y; ShipQuat = FRotator(0.f, Y, 0.f).Quaternion(); }
 	bool GetShipCabin(FVector& OutPos, FRotator& OutLook) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
@@ -121,7 +123,47 @@ public:
 	bool IsAboard(const FVector& WorldFeet, FVector& OutOffset) const;
 	const TMap<FIntVector, uint8>& GetShipCells() const { return ShipCells; }
 
+	// --- La nave gira (imbardata): coordinate "del decollo" (quelle dei blocchi) <-> mondo ---
+	/** Un punto in coordinate del decollo (es. GetShipCabin, ShipPoint) -> dove e' ora nel mondo. */
+	FVector FlyPoint(const FVector& LaunchPos) const;
+	/** Un punto del mondo -> coordinate del decollo. */
+	FVector FlyLocal(const FVector& World) const;
+	/** La rotazione della nave in volo (solo imbardata). */
+	FQuat GetShipQuat() const { return ShipQuat; }
+	float GetShipYaw() const { return ShipYaw; }
+	/** Seduto in plancia: terza persona (V cambia). */
+	bool IsThirdPerson() const { return bThirdPerson; }
+	/** Il centro della nave nel mondo e il suo davanti. */
+	FVector GetShipCenter() const;
+	FVector GetShipForward() const;
+	/** Chi e' seduto in plancia (su questo computer). */
+	AEyeSurvivor* GetPilot() const { return bSeated ? Rider.Get() : nullptr; }
+
+	// --- RETE: la nave la muove il computer di chi la guida; gli altri la copiano ---
+	/** Lo stato della nave da mandare agli altri. */
+	FEyeNetShip MakeNetShip() const;
+	/** Lo stato arrivato dalla rete (chi non la guida). */
+	void ApplyNetShip(const FEyeNetShip& S);
+	/** Questo computer muove la nave (da soli: sempre). */
+	bool IsShipOwner() const;
+
 private:
+	FQuat ShipQuat = FQuat::Identity;
+	float ShipYaw = 0.f;
+	FVector ShipPivot = FVector::ZeroVector;
+	bool bThirdPerson = true;
+	float NetSendClock = 0.f;
+	int32 NetLaunchSeq = 0;
+	bool bNetFollower = false;
+	float ClaimTime = -100.f;
+	float NetRetry = 0.f;
+	FIntVector LastLandOff = FIntVector::ZeroValue;
+	void UpdateShipVisual(float Dt);
+	/** Porta con la nave chi ci cammina dentro (il giocatore di questo computer). */
+	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat);
+	void LaunchCells();
+	void SendNetShip(float Dt, bool bForce);
+
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.7f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
 	void BuildVisual(FEyeBaseObject& O);
 	void StampPad(FEyeBaseObject& O);

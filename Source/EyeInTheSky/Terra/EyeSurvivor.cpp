@@ -151,7 +151,8 @@ void AEyeSurvivor::BecomeRemote()
 	if (Camera) { Camera->Deactivate(); }
 	if (MuzzleLight) { MuzzleLight->SetIntensity(0.f); }
 	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Avatar.Build(this, RootComponent);
+	Faction = Pose.Faction;
+	Avatar.Build(this, RootComponent, Faction);
 	RemoteLastPos = GetActorLocation();
 	UE_LOG(LogEye, Log, TEXT("RETE: vedo un altro giocatore (%s)"), *EyeNet::NameOf(this));
 }
@@ -168,6 +169,8 @@ void AEyeSurvivor::Server_Pose_Implementation(const FEyeNetPose& P)
 
 void AEyeSurvivor::SendPose(float Dt)
 {
+	// la mia fazione: quella scelta nel menu
+	if (const UEyeSessions* Ses = UEyeSessions::Get(this)) { Faction = (uint8)Ses->GetFaction(); }
 	if (!EyeNet::IsNet(this))
 	{
 		return;
@@ -195,6 +198,20 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Lost = LostLimbs;
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
 	P.Vehicle = Driving.Get();
+	P.Faction = Faction;
+	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	{
+		FVector Dummy;
+		if (B->IsFlying() && (bRiding || B->IsAboard(P.Pos, Dummy)))
+		{
+			P.Pos = B->FlyLocal(GetActorLocation());
+			P.Yaw = Yaw - B->GetShipYaw();
+			P.Extra |= EyePoseExtra::OnShip;
+			if (bRiding) { P.Extra |= EyePoseExtra::Helm; }
+		}
+	}
+	if (AEyeTerraSpace::IsManning(this)) { P.Extra |= EyePoseExtra::Cannon; }
 	if (HasAuthority())
 	{
 		Pose = P;
@@ -211,6 +228,13 @@ void AEyeSurvivor::TickRemote(float Dt)
 	bDead = (Pose.Flags & EyePoseFlags::Dead) != 0;
 	Health = Pose.Health;
 	LostLimbs = Pose.Lost;
+	if (Pose.Faction != Faction)
+	{
+		// ha scelto un'altra fazione (o la posa e' arrivata dopo): il corpo si rifa'
+		Faction = Pose.Faction;
+		Avatar.Destroy();
+		Avatar.Build(this, RootComponent, Faction);
+	}
 	Yaw = Pose.Yaw;
 	Pitch = Pose.Pitch;
 	Current = FMath::Clamp((int32)Pose.Gun, 0, NumGuns - 1);
@@ -219,9 +243,25 @@ void AEyeSurvivor::TickRemote(float Dt)
 		return;   // nessuna posa ancora
 	}
 	const FVector Old = GetActorLocation();
-	const FVector Target = Pose.Pos;
-	const FVector New = FVector::Dist(Old, Target) > 1500.f ? Target : FMath::VInterpTo(Old, Target, Dt, 14.f);
-	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), FRotator(0.f, Pose.Yaw, 0.f), Dt, 14.f);
+	FVector Target = Pose.Pos;
+	FVector New;
+	float PoseYaw = Pose.Yaw;
+	AEyeTerraBase* ShipB = (Pose.Extra & EyePoseExtra::OnShip) ? AEyeTerraBase::Get(this) : nullptr;
+	if (ShipB && ShipB->IsFlying())
+	{
+		// a bordo: si interpola dentro la nave, poi si porta nel mondo (non resta indietro mentre la nave corre)
+		const FVector OldL = ShipB->FlyLocal(Old);
+		const FVector NewL = FVector::Dist(OldL, Target) > 1500.f ? Target : FMath::VInterpTo(OldL, Target, Dt, 14.f);
+		New = ShipB->FlyPoint(NewL);
+		Target = ShipB->FlyPoint(Target);
+		PoseYaw += ShipB->GetShipYaw();
+	}
+	else
+	{
+		New = FVector::Dist(Old, Target) > 1500.f ? Target : FMath::VInterpTo(Old, Target, Dt, 14.f);
+	}
+	Yaw = PoseYaw;
+	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), FRotator(0.f, PoseYaw, 0.f), Dt, 14.f);
 	SetActorLocationAndRotation(New, Rot);
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
@@ -231,7 +271,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Gun = Pose.Gun;
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost;
-	A.bDriving = Pose.Vehicle != nullptr;
+	A.bDriving = Pose.Vehicle != nullptr || (Pose.Extra & EyePoseExtra::Helm);
 	A.bHidden = false;
 	RemoteLastPos = Target;
 	Avatar.Tick(Dt, A);
@@ -254,11 +294,29 @@ void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVe
 	}
 }
 
+void AEyeSurvivor::SendCannonShot(const FVector& Muzzle, const FVector& Velocity)
+{
+	TArray<FVector> E;
+	E.Add(Muzzle + Velocity);
+	SendShot(201, Muzzle, E);
+}
+
 void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 {
 	if (!bRemote)
 	{
 		return;   // chi spara ha gia' visto e sentito tutto
+	}
+	if (Shot.Gun == 201)
+	{
+		// un cannone della nave-casa usato a mano: la palla parte anche qui
+		if (Shot.Ends.Num() > 0)
+		{
+			if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->FireCannonball(Shot.Muzzle, FVector(Shot.Ends[0]) - FVector(Shot.Muzzle), true); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Shot.Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 12.f, 1600.f, 0.15f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Shot.Muzzle, 1.f, 1.f, 12000.f); }
+		}
+		return;
 	}
 	if (Shot.Gun == 3 || Shot.Gun == 200)
 	{
@@ -273,12 +331,12 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 	{
 		for (const FVector_NetQuantize& E : Shot.Ends)
 		{
-			FX->Tracer(Muzzle, E, FLinearColor(1.f, 0.75f, 0.35f), 32000.f, Shot.Ends.Num() > 1 ? 1.6f : 2.4f);
+			FX->Tracer(Muzzle, E, Shot.Gun == 5 ? FLinearColor(0.3f, 1.f, 0.4f) : (Shot.Gun == 6 ? FLinearColor(1.f, 0.45f, 0.1f) : FLinearColor(1.f, 0.75f, 0.35f)), Shot.Gun == 6 ? 9000.f : 32000.f, Shot.Ends.Num() > 1 ? 1.6f : 2.4f);
 		}
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 8.f, 900.f, 0.06f);
 		FX->Smoke(Muzzle, 2, 8.f, FLinearColor(0.25f, 0.24f, 0.22f), 0.9f, 50.f);
 	}
-	static const TCHAR* Sounds[NumGuns] = { TEXT("shot_pistol"), TEXT("shot_shotgun"), TEXT("shot_rifle"), TEXT("swing"), TEXT("shot_rifle") };
+	static const TCHAR* Sounds[NumGuns] = { TEXT("shot_pistol"), TEXT("shot_shotgun"), TEXT("shot_rifle"), TEXT("swing"), TEXT("shot_rifle"), TEXT("shot_rifle"), TEXT("shot_shotgun"), TEXT("shot_shotgun") };
 	if (UEyeSfx* S = UEyeSfx::Get(this))
 	{
 		S->Play(Sounds[FMath::Clamp((int32)Shot.Gun, 0, NumGuns - 1)], Muzzle, 1.f, FMath::FRandRange(0.93f, 1.06f), 20000.f);
@@ -687,6 +745,73 @@ void AEyeSurvivor::BuildViewModel()
 		G.Muzzle = Part(M, FVector(72.5f, 0, 0.4f));
 		BuildHands(M, FVector(-8.f, 0, -6.6f), FVector(20.f, 0, -1.8f), 2.6f);
 	}
+	// --- Fucile a raggi: canna a bobine, cella d'energia verde, raffica continua ---
+	{
+		FEyeGun& G = Guns[5];
+		G.Name = TEXT("FUCILE A RAGGI");
+		G.Mag = G.Ammo = 40; G.Reserve = 120; G.MaxReserve = 240;
+		G.Rate = 14.f; G.Damage = 22.f; G.Spread = 0.6f; G.BlockDamage = 1; G.Recoil = 0.8f;
+		G.ReloadTime = 1.8f; G.bAuto = true; G.Sound = TEXT("shot_rifle"); G.Tracer = FLinearColor(0.3f, 1.f, 0.4f);
+		G.Hip = HipAt(0.3f, -0.6f, 35.f); G.Ads = FVector(22.f, 0.f, -5.f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Box(M, FVector(0, 0, 0), FVector(22.f, 4.6f, 7.f), Poly, 0.4f, 0.5f);                           // il corpo
+		Box(M, FVector(0, 0, 4.f), FVector(18.f, 3.f, 1.2f), Worn, 0.3f, 1.f);
+		for (int32 i = 0; i < 6; ++i) { Cyl(M, FVector(14.f + i * 3.f, 0, 1.f), 1.6f, 4.4f, Brass, 0.3f, 1.f); }   // le bobine
+		Cyl(M, FVector(22.f, 0, 1.f), 22.f, 2.f, Blued, 0.25f, 1.f);                                 // la canna
+		Cyl(M, FVector(33.2f, 0, 1.f), 0.4f, 1.4f, FLinearColor(0.3f, 1.f, 0.4f), 0.2f, 0.f, 8.f);    // la bocca accesa
+		G.Moving = Part(M, FVector(2.f, 0, -4.5f));
+		Box(G.Moving, FVector(0, 0, -3.f), FVector(6.f, 3.6f, 8.f), FLinearColor(0.15f, 0.7f, 0.2f), 0.2f, 0.f, 4.f);   // la cella
+		Box(M, FVector(-14.f, 0, -2.f), FVector(16.f, 3.6f, 6.f), Poly, 0.6f, 0.2f);                  // il calcio
+		Box(M, FVector(-6.f, 0, -6.f), FVector(4.f, 3.f, 8.f), Poly, 0.6f, 0.2f, 0.f, FRotator(-20, 0, 0));
+		G.Muzzle = Part(M, FVector(33.5f, 0, 1.f));
+		BuildHands(M, FVector(-6.f, 0, -6.f), FVector(16.f, 0, -1.f), 2.4f);
+	}
+	// --- Lanciarazzi: tubo largo, razzo rosso in testa, mirino a cornice ---
+	{
+		FEyeGun& G = Guns[6];
+		G.Name = TEXT("LANCIARAZZI");
+		G.Mag = G.Ammo = 1; G.Reserve = 6; G.MaxReserve = 12;
+		G.Rate = 0.8f; G.Damage = 160.f; G.Spread = 0.3f; G.BlockDamage = 6; G.Recoil = 14.f;
+		G.ReloadTime = 2.4f; G.Explode = 520.f; G.Sound = TEXT("shot_shotgun"); G.Tracer = FLinearColor(1.f, 0.45f, 0.1f);
+		G.Hip = HipAt(0.34f, -0.5f, 40.f); G.Ads = FVector(24.f, 0.f, -9.f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Cyl(M, FVector(6.f, 0, 2.f), 60.f, 9.f, Park, 0.5f, 0.6f);                                    // il tubo
+		Cyl(M, FVector(36.2f, 0, 2.f), 0.6f, 9.6f, Worn, 0.4f, 1.f);
+		Cyl(M, FVector(-24.2f, 0, 2.f), 0.6f, 9.6f, Worn, 0.4f, 1.f);
+		G.Moving = Part(M, FVector(38.f, 0, 2.f));
+		Box(G.Moving, FVector(2.f, 0, 0), FVector(8.f, 6.f, 6.f), FLinearColor(0.5f, 0.05f, 0.03f), 0.5f, 0.f, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));   // il razzo
+		Box(M, FVector(4.f, 0, 8.5f), FVector(5.f, 5.f, 0.6f), Blued, 0.3f, 1.f);                    // il mirino
+		Box(M, FVector(0.f, 0, -6.f), FVector(5.f, 3.4f, 9.f), Poly, 0.6f, 0.2f, 0.f, FRotator(-15, 0, 0));
+		Box(M, FVector(14.f, 0, -5.f), FVector(4.f, 3.f, 7.f), Poly, 0.6f, 0.2f);
+		G.Muzzle = Part(M, FVector(37.f, 0, 2.f));
+		BuildHands(M, FVector(0.f, 0, -6.f), FVector(14.f, 0, -5.f), 2.6f);
+	}
+	// --- Doppietta: due canne affiancate, devastante da vicino (fa a pezzi) ---
+	{
+		FEyeGun& G = Guns[7];
+		G.Name = TEXT("DOPPIETTA");
+		G.Mag = G.Ammo = 2; G.Reserve = 16; G.MaxReserve = 32;
+		G.Rate = 3.f; G.Pellets = 14; G.Damage = 34.f; G.Spread = 6.5f; G.BlockDamage = 2; G.Recoil = 11.f;
+		G.ReloadTime = 1.6f; G.Sound = TEXT("shot_shotgun");
+		G.Hip = HipAt(0.3f, -0.58f, 36.f); G.Ads = FVector(26.f, 0.f, -4.f);
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		Box(M, FVector(0, 0, 0), FVector(10.f, 5.f, 6.f), Blued, 0.3f, 1.f);                          // la bascula
+		for (int32 s : { -1, 1 })
+		{
+			Cyl(M, FVector(24.f, s * 1.5f, 1.5f), 40.f, 2.9f, Blued, 0.25f, 1.f);                     // le canne
+			Cyl(M, FVector(44.05f, s * 1.5f, 1.5f), 0.3f, 2.f, Bore, 1.f);
+		}
+		G.Moving = Part(M, FVector(14.f, 0, -2.f));
+		Box(G.Moving, FVector(0, 0, 0), FVector(14.f, 5.f, 4.f), WoodL, 0.45f);                       // l'astina
+		Box(M, FVector(-18.f, 0, -3.f), FVector(24.f, 4.f, 6.5f), WoodD, 0.45f, 0.f, 0.f, FRotator(8, 0, 0));   // il calcio
+		Box(M, FVector(-6.f, 0, -4.f), FVector(5.f, 3.4f, 7.f), WoodD, 0.45f, 0.f, 0.f, FRotator(-22, 0, 0));
+		Box(M, FVector(-3.f, 0, 3.5f), FVector(2.f, 1.4f, 1.4f), Worn, 0.4f, 1.f, 0.f, FRotator(-30, 0, 0));    // i cani
+		G.Muzzle = Part(M, FVector(44.5f, 0, 1.5f));
+		BuildHands(M, FVector(-6.f, 0, -4.f), FVector(14.f, 0, -2.f), 2.4f);
+	}
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
 		Guns[i].Model->SetVisibility(i == Current, true);
@@ -919,10 +1044,34 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
 	if (Press(EKeys::Four)) { In.SelectWeapon = 3; }
 	if (Press(EKeys::Five)) { In.SelectWeapon = 4; }
+	if (Press(EKeys::Six)) { In.SelectWeapon = 5; }
+	if (Press(EKeys::Seven)) { In.SelectWeapon = 6; }
+	if (Press(EKeys::Eight)) { In.SelectWeapon = 7; }
+	// la ruota delle armi: tieni premuta la rotella del mouse (o Y), scegli col mouse, lascia
+	if (Down(EKeys::MiddleMouseButton) || Down(EKeys::Y))
+	{
+		if (!bWheelOpen) { bWheelOpen = true; WheelAim = FVector2D::ZeroVector; WheelPick = -1; }
+		WheelAim += FVector2D(DX, DY) * 0.08f;
+		if (WheelAim.Size() > 1.f) { WheelAim.Normalize(); }
+		if (WheelAim.Size() > 0.35f)
+		{
+			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(WheelAim.X, WheelAim.Y));
+			WheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / 45.f)) % NumGuns;
+		}
+		In.Look = FVector2D::ZeroVector;
+		In.bFire = In.bFirePressed = false;
+	}
+	else if (bWheelOpen)
+	{
+		bWheelOpen = false;
+		if (WheelPick >= 0) { In.SelectWeapon = WheelPick; }
+	}
 	if (Press(EKeys::MouseScrollUp)) { In.Scroll = 1; }
 	if (Press(EKeys::MouseScrollDown)) { In.Scroll = -1; }
 	// SPAZIO: in plancia, nello spazio, Q ed E sono le bordate della nave-casa
 	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }
+	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
+	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
 }
 
 // ----------------------------------------------------------------------
@@ -963,9 +1112,11 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	bool bShipFrame = ShipBase && ShipBase->IsAboard(Feet, ShipOff);
 	const TMap<FIntVector, uint8>* SpaceDeck = nullptr;   // SPAZIO: il ponte di una nave pirata abbordata
 	if (!bShipFrame) { bShipFrame = AEyeTerraSpace::FindDeck(this, Feet, ShipOff, SpaceDeck); }
+	const bool bHomeFrame = bShipFrame && !SpaceDeck;   // la nave-casa gira: si cammina nelle sue coordinate
+	const FQuat ShipQ = bHomeFrame ? ShipBase->GetShipQuat() : FQuat::Identity;
 	if (bShipFrame)
 	{
-		Feet -= ShipOff;
+		Feet = bHomeFrame ? ShipBase->FlyLocal(Feet) : Feet - ShipOff;
 		W->BeginShipFrame(SpaceDeck ? SpaceDeck : &ShipBase->GetShipCells());
 	}
 
@@ -1064,11 +1215,13 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	const FVector Half(Radius, Radius, Height);
 	FEyeMoveResult R;
 	R.bGround = bGround;
+	if (bShipFrame) { Vel = ShipQ.UnrotateVector(Vel); }
 	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R);
 	if (bShipFrame)
 	{
 		W->EndShipFrame();
-		Feet += ShipOff;
+		Vel = ShipQ.RotateVector(Vel);
+		Feet = bHomeFrame ? ShipBase->FlyPoint(Feet) : Feet + ShipOff;
 		bShipFrame = false;
 	}
 	if (R.SteppedUp > 0.f)
@@ -1199,6 +1352,25 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
 	Lean = FMath::FInterpTo(Lean, TargetLean, Dt, bDead ? 2.f : 8.f);
 	Camera->SetWorldRotation(FRotator(Pitch + RecoilPitch + SP, Yaw + SY, Lean + SR));
+	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
+	{
+		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
+		if (ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this && ShipB->IsThirdPerson())
+		{
+			const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
+			const FVector Want = ShipB->GetShipCenter() - Dir * 5600.f + FVector(0.f, 0.f, 1500.f);
+			ShipCam = bShipCamOn ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
+			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
+			bShipCamOn = true;
+			Camera->SetWorldLocation(ShipCam);
+			Camera->SetWorldRotation((ShipB->GetShipCenter() + Dir * 3000.f - ShipCam).Rotation());
+		}
+		else if (bShipCamOn)
+		{
+			bShipCamOn = false;
+			if (ViewRoot) { ViewRoot->SetHiddenInGame(false, true); }
+		}
+	}
 
 	float TargetFov = 95.f;
 	if (bSprinting) { TargetFov = 103.f; }
@@ -1324,8 +1496,13 @@ void AEyeSurvivor::Fire()
 		}
 		if (FX && (p % 2 == 0 || G.Pellets == 1))
 		{
-			FX->Tracer(Muzzle, End, FLinearColor(1.f, 0.75f, 0.35f), 32000.f, G.Pellets > 1 ? 1.6f : 2.4f);
+			FX->Tracer(Muzzle, End, G.Tracer, G.Explode > 0.f ? 9000.f : 32000.f, G.Pellets > 1 ? 1.6f : (G.Explode > 0.f ? 6.f : 2.4f));
 			NetEnds.Add(End);
+		}
+		// il razzo: esplode dove arriva (blocchi, nemici, tutto intorno)
+		if (G.Explode > 0.f && W)
+		{
+			W->Detonate(End - Dir * 30.f, G.Explode, G.Damage, this);
 		}
 	}
 	SendShot((uint8)Current, Muzzle, NetEnds);
@@ -1835,6 +2012,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
+	bool bHeadShot = false;
 	if (Event.IsOfType(FPointDamageEvent::ClassID))
 	{
 		const FPointDamageEvent& PE = static_cast<const FPointDamageEvent&>(Event);
@@ -1842,16 +2020,23 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		if (!Impact.IsNearlyZero() && FVector::Dist(Impact, GetActorLocation()) < 300.f)
 		{
 			const FVector L = FRotator(0.f, Yaw, 0.f).UnrotateVector(Impact - GetActorLocation());
-			if (L.Z > 150.f) { Damage *= 2.f; }
+			if (L.Z > 150.f) { Damage *= 2.f; bHeadShot = true; }
 			else if (L.Z < 95.f) { HurtLimb(L.Y < 0.f ? 2 : 3, Damage); }
 			else if (FMath::Abs(L.Y) > 17.f) { HurtLimb(L.Y < 0.f ? 0 : 1, Damage); }
 		}
 	}
-	else if (Damage >= 35.f && FMath::FRand() < 0.3f)
+	else if (Damage >= 25.f && FMath::FRand() < 0.5f)
 	{
-		LoseLimb(FMath::RandRange(0, 3));   // un'esplosione forte stacca un pezzo
+		LoseLimb(FMath::RandRange(0, 3));   // un'esplosione forte stacca un pezzo (o due)
+		if (Damage >= 70.f) { LoseLimb(FMath::RandRange(0, 3)); }
 	}
 	Health -= Damage;
+	// il colpo che uccide: alla testa la stacca, un'esplosione fa a pezzi
+	if (Health <= 0.f && !bDead)
+	{
+		if (bHeadShot && Damage >= 60.f) { LostLimbs |= EyeLimb::Head; }
+		else if (!Event.IsOfType(FPointDamageEvent::ClassID) && Damage >= 60.f) { LostLimbs |= EyeLimb::Head | (uint8)(1 << FMath::RandRange(0, 3)) | (uint8)(1 << FMath::RandRange(0, 3)); }
+	}
 	LastHurt = Time;
 	DamageFlash = FMath::Min(1.f, DamageFlash + Damage / 40.f);
 	FVector From = DamageCauser ? DamageCauser->GetActorLocation() : GetActorLocation();

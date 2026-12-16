@@ -73,8 +73,11 @@ Fatto in questo giro:
   sparo e arma caduta; sinistro: niente mira. Siringa (H) e rinascita riattaccano tutto;
 - HUD: nome sopra gli altri (rosso se morti), al posto di AMICO;
 - `aggiorna-gioco.ps1` scrive `steam_appid.txt` (480) accanto all'exe.
-Ancora da fare: il volo della nave-casa in rete (punto 5), piccone e calcio che colpiscono gli altri
-giocatori, provare Steam fra due PC veri.
+2026-12-17 (Claude di Edward): FATTO anche il volo della nave-casa in rete (chi guida la muove,
+gli altri la vedono e ci salgono come equipaggio; vedi NOTE-TRA-CLAUDE.md), fazioni nella posa,
+cannoni a mano. Provato in due finestre: chi entra vede decollare e girare la nave di chi ospita.
+Ancora da fare: piccone e calcio che colpiscono gli altri giocatori, navi pirata uguali per tutti
+(ora ogni computer ha le sue), provare Steam fra due PC veri.
 
 ## DA FARE (in ordine)
 

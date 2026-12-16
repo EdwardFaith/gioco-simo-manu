@@ -28,6 +28,8 @@ namespace EyeNet
 	/** Il giocatore di questo computer. */
 	EYEINTHESKY_API AEyeSurvivor* LocalSurvivor(const UObject* Ctx);
 	EYEINTHESKY_API AEyeTerraController* LocalController(const UObject* Ctx);
+	/** Il numero (PlayerId) del giocatore di questo computer (-1: nessuno). */
+	EYEINTHESKY_API int32 LocalPlayerId(const UObject* Ctx);
 	/** Tutti i giocatori (vivi e morti). */
 	EYEINTHESKY_API void Survivors(const UObject* Ctx, TArray<AEyeSurvivor*>& Out);
 	/** Il giocatore vivo piu' vicino a P (nessuno: nullptr). */
@@ -105,6 +107,8 @@ public:
 
 	/** Ora del giorno decisa da chi ospita. */
 	UPROPERTY(Replicated) float DayTime = -1.f;
+	/** La nave-casa in volo (la manda chi la guida). */
+	UPROPERTY(Replicated) FEyeNetShip Ship;
 
 private:
 	void FlushVoxels();
@@ -164,6 +168,9 @@ public:
 
 	/** Il menu iniziale e' gia' stato chiuso (si gioca). */
 	bool bMenuDone = false;
+	/** La fazione scelta nel menu (EyeFaction); resta salvata per la prossima volta. */
+	int32 GetFaction() const;
+	void SetFaction(int32 F);
 	/** Messaggio da mostrare nel menu (errori, stato). */
 	FString Status;
 

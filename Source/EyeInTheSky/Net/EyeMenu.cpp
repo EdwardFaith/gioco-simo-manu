@@ -1,6 +1,7 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
 #include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -131,6 +132,42 @@ void SEyeMenu::ShowPage(EPage P)
 	switch (P)
 	{
 	case EPage::Main:
+	{
+		// la fazione: si sceglie prima di giocare (resta salvata)
+		Heading(LOCTEXT("FactionH", "LA TUA FAZIONE (VEDI IL SEGNO SOLO DEI TUOI ALLEATI)"));
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 f = 0; f < EyeFaction::Count; ++f)
+		{
+			Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
+			[
+				SNew(SButton)
+				.ButtonColorAndOpacity_Lambda([this, f]() { UEyeSessions* S = Sessions(); return (S && S->GetFaction() == f) ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
+				.ContentPadding(FMargin(12.f, 6.f))
+				.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(EyeFaction::Name(f)))
+					.Font(Font(15))
+					.ColorAndOpacity(FSlateColor(EyeFaction::Color(f)))
+				]
+			];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row];
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 18)
+		[
+			SNew(STextBlock)
+			.AutoWrapText(true)
+			.Text_Lambda([this]()
+			{
+				UEyeSessions* S = Sessions();
+				const int32 F = S ? S->GetFaction() : 0;
+				const TCHAR* Desc = F == EyeFaction::Fnord ? TEXT("I FNORD: INSETTI ALIENI. CHITINA, ALI, OCCHI ROSSI.")
+					: (F == EyeFaction::Faithful ? TEXT("I FEDELI: TONACHE CHIARE E ORO. CREDONO ANCORA.") : TEXT("I SEGUACI DELL'OCCHIO: NERO E ROSSO, L'OCCHIO SUL PETTO."));
+				return FText::FromString(Desc);
+			})
+			.Font(Font(12, false)).ColorAndOpacity(Dim)
+		];
+	}
 		Add(Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { Resume(); }));
 		Add(Button(LOCTEXT("Host", "OSPITA UNA PARTITA"), [this]() { if (UEyeSessions* S = Sessions()) { S->Host(); } }));
 		Add(Button(LOCTEXT("Find", "TROVA PARTITE (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Find(); } ShowPage(EPage::Find); }));

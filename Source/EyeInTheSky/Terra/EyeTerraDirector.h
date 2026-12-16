@@ -195,6 +195,8 @@ public:
 	UFUNCTION(Server, Unreliable) void Server_VehicleState(AActor* Vehicle, const FEyeNetVehicle& State);
 	/** Hai sparato: gli altri vedono e sentono. */
 	UFUNCTION(Server, Unreliable) void Server_Shot(const FEyeNetShot& Shot);
+	/** La nave-casa: lo stato di chi la guida. */
+	UFUNCTION(Server, Reliable) void Server_Ship(const FEyeNetShip& S);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

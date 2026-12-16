@@ -58,6 +58,8 @@ public:
 	static float SpeedScale(const UObject* Ctx);
 	/** In plancia, nello spazio, Q/E sono le bordate: il corpo non le usa per poteri e calci. */
 	static bool OwnsHelmKeys(const AEyeSurvivor* S);
+	/** Stai usando a mano un cannone della nave-casa? (niente passi, niente spari col fucile) */
+	static bool IsManning(const AEyeSurvivor* S);
 	/** Se i piedi sono sul ponte di una nave pirata: la sua cornice (OutOffset, OutCells). */
 	static bool FindDeck(const UObject* Ctx, const FVector& Feet, FVector& OutOffset, const TMap<FIntVector, uint8>*& OutCells);
 
@@ -109,7 +111,14 @@ private:
 	float Alpha = 0.f;
 	TWeakObjectPtr<AEyeSpacePirateShip> Boarded;
 	bool bWasInSpace = false;
+	/** Il cannone che usi a mano (-1: nessuno), la ricarica di ognuno. */
+	int32 Manned = -1;
+	float CannonReady[8] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+	void UpdateManned(AEyeTerraBase* Base, float Dt);
+	void FireOneCannon(AEyeTerraBase* Base, int32 i, const FVector& Dir);
 	bool bTest = false;
+	float NetTestTime = 0.f;
+	int32 NetTestStep = 0;
 	int32 TestStep = 0;
 	float TestTime = 0.f;
 };

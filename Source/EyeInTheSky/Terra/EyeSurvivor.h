@@ -91,6 +91,9 @@ struct FEyeGun
 	bool bMelee = false;     // il piccone
 	bool bOwned = true;      // il fucile di precisione si compra
 	bool bScope = false;
+	/** Esplode dove colpisce (raggio in cm, 0: no): il lanciarazzi. */
+	float Explode = 0.f;
+	FLinearColor Tracer = FLinearColor(1.f, 0.75f, 0.35f);
 	FName Sound;
 	USceneComponent* Model = nullptr;
 	USceneComponent* Muzzle = nullptr;
@@ -131,7 +134,7 @@ public:
 	/** Scossa della camera per tutti i sopravvissuti vicini. */
 	static void Shake(const UObject* Ctx, const FVector& Pos, float Strength, float Radius);
 
-	static constexpr int32 NumGuns = 5;   // rivoltella, pompa, mitra, piccone, precisione
+	static constexpr int32 NumGuns = 8;   // rivoltella, pompa, mitra, piccone, precisione, raggio, lanciarazzi, doppietta
 
 	// --- Stato per HUD e direttore ---
 	float GetHealth() const { return Health; }
@@ -255,6 +258,13 @@ public:
 	FVector GetNameAnchor() const;
 	/** Braccia e gambe perse (EyeLimb). */
 	uint8 GetLostLimbs() const { return LostLimbs; }
+	/** La fazione (EyeFaction): la sceglie chi gioca nel menu; per gli altri arriva con la posa. */
+	uint8 GetFaction() const { return Faction; }
+	/** La ruota delle armi (tenendo la rotella del mouse): aperta? quale arma indica? */
+	bool IsWheelOpen() const { return bWheelOpen; }
+	int32 GetWheelPick() const { return WheelPick; }
+	/** Un cannone della nave-casa sparato a mano: gli altri vedono la palla. */
+	void SendCannonShot(const FVector& Muzzle, const FVector& Velocity);
 	/** La siringa e la rinascita riattaccano tutto. */
 	void RestoreLimbs();
 
@@ -276,6 +286,10 @@ private:
 	void SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVector>& Ends);
 	// braccia e gambe
 	uint8 LostLimbs = 0;
+	uint8 Faction = 0;
+	bool bWheelOpen = false;
+	FVector2D WheelAim = FVector2D::ZeroVector;
+	int32 WheelPick = -1;
 	float LimbHealth[4] = { 45.f, 45.f, 45.f, 45.f };
 	void HurtLimb(int32 Limb, float Damage);
 	void LoseLimb(int32 Limb);
@@ -452,4 +466,6 @@ private:
 	FVector BirthPoint = FVector::ZeroVector;
 	float BirthYaw = 0.f;
 	bool bRiding = false;
+	FVector ShipCam = FVector::ZeroVector;   // la camera da fuori, alla plancia
+	bool bShipCamOn = false;
 };

@@ -31,6 +31,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SWeakWidget.h"
 #include "Engine/DamageEvents.h"
+#include "Misc/ConfigCacheIni.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEyeNet, Log, All);
 
@@ -67,6 +68,12 @@ namespace EyeNet
 	{
 		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
 		return W ? Cast<AEyeTerraController>(W->GetFirstPlayerController()) : nullptr;
+	}
+
+	int32 LocalPlayerId(const UObject* Ctx)
+	{
+		AEyeTerraController* PC = LocalController(Ctx);
+		return PC && PC->PlayerState ? PC->PlayerState->GetPlayerId() : -1;
 	}
 
 	AEyeSurvivor* LocalSurvivor(const UObject* Ctx)
@@ -347,6 +354,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeNetState, DayTime);
+	DOREPLIFETIME(AEyeNetState, Ship);
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
@@ -617,6 +625,35 @@ void AEyeTerraController::Server_VehicleState_Implementation(AActor* Vehicle, co
 	{
 		V->ReceiveState(State);
 	}
+}
+
+int32 UEyeSessions::GetFaction() const
+{
+	int32 F = 0;
+	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Faction"), F, GGameUserSettingsIni); }
+	return FMath::Clamp(F, 0, (int32)EyeFaction::Count - 1);
+}
+
+void UEyeSessions::SetFaction(int32 F)
+{
+	if (GConfig)
+	{
+		GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("Faction"), FMath::Clamp(F, 0, (int32)EyeFaction::Count - 1), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+}
+
+void AEyeTerraController::Server_Ship_Implementation(const FEyeNetShip& S)
+{
+	// la nave-casa: chi la guida manda lo stato, il server lo passa a tutti
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS || !PlayerState) { return; }
+	FEyeNetShip C = S;
+	C.Owner = S.bFlying ? PlayerState->GetPlayerId() : -1;
+	NS->Ship = C;
+	NS->ForceNetUpdate();
+	// anche chi ospita la segue
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { if (!S.bFlying) { B->ApplyNetShip(C); } }
 }
 
 void AEyeTerraController::Server_Shot_Implementation(const FEyeNetShot& Shot)

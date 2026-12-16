@@ -7,6 +7,8 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
+#include "Net/EyeNet.h"
+#include "Net/EyeAvatar.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -119,6 +121,20 @@ bool AEyeTerraSpace::OwnsHelmKeys(const AEyeSurvivor* S)
 	return Base && Base->IsFlying() && Base->IsPiloting() && SpaceAlpha(S) > 0.5f;
 }
 
+bool AEyeTerraSpace::IsManning(const AEyeSurvivor* S)
+{
+	const UWorld* W = S ? S->GetWorld() : nullptr;
+	if (!W || !S->IsLocallyControlled())
+	{
+		return false;
+	}
+	for (TActorIterator<AEyeTerraSpace> It(W); It; ++It)
+	{
+		return It->Manned >= 0;
+	}
+	return false;
+}
+
 bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& OutOffset, const TMap<FIntVector, uint8>*& OutCells)
 {
 	AEyeTerraSpace* S = Get(Ctx);
@@ -181,6 +197,33 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	if (bTest)
 	{
 		UpdateTest(Dt);
+	}
+	// prova in rete (-EyeShipNetTest): chi ospita decolla e gira la nave; tutti scrivono dove la vedono
+	static const bool bNetTest = FParse::Param(FCommandLine::Get(), TEXT("EyeShipNetTest"));
+	if (bNetTest)
+	{
+		NetTestTime += Dt;
+		AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+		AEyeSurvivor* P = GetPlayer();
+		FVector Cab;
+		FRotator Look;
+		if (NetTestStep == 0 && EyeNet::IsNet(this) && !EyeNet::IsClient(this) && NetTestTime > 70.f && Base && P && Base->GetShipCabin(Cab, Look))
+		{
+			P->Teleport(Cab);
+			Base->DebugLaunch(P);
+			NetTestStep = 1;
+			UE_LOG(LogTemp, Display, TEXT("RETE: prova nave, decollo"));
+		}
+		if (NetTestStep == 1 && NetTestTime > 78.f && Base)
+		{
+			Base->DebugSetShipYaw(30.f);
+			NetTestStep = 2;
+		}
+		if (NetTestTime > 95.f && NetTestStep < 3)
+		{
+			NetTestStep = 3;
+			UE_LOG(LogTemp, Display, TEXT("RETE: prova nave, in volo %d, spostata %s, gira %.0f"), Base && Base->IsFlying() ? 1 : 0, Base ? *Base->GetShipOffset().ToString() : TEXT("-"), Base ? Base->GetShipYaw() : 0.f);
+		}
 	}
 }
 
@@ -257,9 +300,8 @@ bool AEyeTerraSpace::GetHomeShip(FVector& OutCenter, FVector& OutForward, FVecto
 	{
 		return false;
 	}
-	const FVector Off = Base->GetShipOffset();
-	OutCenter = Base->ShipPoint(FVector(30.f, HomeW * 0.5f, 6.f)) + Off;
-	OutForward = (Base->ShipPoint(FVector(40.f, 10.f, 6.f)) - Base->ShipPoint(FVector(20.f, 10.f, 6.f))).GetSafeNormal();
+	OutCenter = Base->FlyPoint(Base->ShipPoint(FVector(30.f, HomeW * 0.5f, 6.f)));
+	OutForward = (Base->FlyPoint(Base->ShipPoint(FVector(40.f, 10.f, 6.f))) - Base->FlyPoint(Base->ShipPoint(FVector(20.f, 10.f, 6.f)))).GetSafeNormal();
 	OutRight = FVector::CrossProduct(FVector::UpVector, OutForward).GetSafeNormal();
 	return true;
 }
@@ -271,7 +313,7 @@ bool AEyeTerraSpace::HitsHome(const FVector& P) const
 	{
 		return false;
 	}
-	return Base->GetShipCells().Contains(AEyeVoxelWorld::ToVoxel(P - Base->GetShipOffset()));
+	return Base->GetShipCells().Contains(AEyeVoxelWorld::ToVoxel(Base->FlyLocal(P)));
 }
 
 void AEyeTerraSpace::UpdateCannons(float Dt)
@@ -303,16 +345,18 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		Queued.Reset();
 		return;
 	}
-	const FVector Off = Base->GetShipOffset();
 	for (int32 i = 0; i < 8; ++i)
 	{
 		const float X = CannonX[i % 4];
 		const float Y = i < 4 ? -0.6f : HomeW + 0.6f;
-		const FVector At = Base->ShipPoint(FVector(X, Y, CannonZ)) + Off;
-		const FVector Out = (Base->ShipPoint(FVector(X, Y, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		const FVector At = Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ)));
+		const FVector Out = (Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ))) - Base->FlyPoint(Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ)))).GetSafeNormal2D();
 		Cannons[i * 2]->SetWorldLocationAndRotation(At + Out * 70.f, FRotationMatrix::MakeFromZ(Out).Rotator());
 		Cannons[i * 2 + 1]->SetWorldLocationAndRotation(At - Out * 10.f - FVector(0, 0, 40.f), Out.Rotation());
+		CannonReady[i] = FMath::Max(0.f, CannonReady[i] - Dt);
 	}
+	// l'equipaggio: i cannoni si usano anche a mano, in piedi accanto (F), mirando col mouse
+	UpdateManned(Base, Dt);
 
 	// In plancia, nello spazio: Q bordata a sinistra, E a destra
 	AEyeSurvivor* P = GetPlayer();
@@ -339,12 +383,12 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		const int32 k = Queued[q].Key;   // 0..3 cannone, +4 se a destra
 		Queued.RemoveAt(q);
 		const float X = CannonX[k % 4];
-		const FVector DoorOut = (Base->ShipPoint(FVector(X, -0.6f, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		const FVector DoorOut = (Base->FlyPoint(Base->ShipPoint(FVector(X, -0.6f, CannonZ))) - Base->FlyPoint(Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ)))).GetSafeNormal2D();
 		const bool bWantRight = k >= 4;
 		const bool bDoorIsRight = FVector::DotProduct(DoorOut, HR) > 0.f;
 		const float Y = (bWantRight == bDoorIsRight) ? -0.6f : HomeW + 0.6f;
-		const FVector At = Base->ShipPoint(FVector(X, Y, CannonZ)) + Off;
-		const FVector Out = (Base->ShipPoint(FVector(X, Y, CannonZ)) - Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ))).GetSafeNormal2D();
+		const FVector At = Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ)));
+		const FVector Out = (Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ))) - Base->FlyPoint(Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ)))).GetSafeNormal2D();
 		const float Pitch = P ? FMath::Clamp(P->GetView().Pitch, -25.f, 25.f) : 0.f;
 		FVector Dir = Out * FMath::Cos(FMath::DegreesToRadians(Pitch)) + FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(Pitch));
 		Dir = FMath::VRandCone(Dir, FMath::DegreesToRadians(1.2f));
@@ -358,6 +402,106 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		}
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.9f, 1.1f), 12000.f); }
 		AEyeSurvivor::Shake(this, Muzzle, 0.25f, 4000.f);
+	}
+}
+
+void AEyeTerraSpace::UpdateManned(AEyeTerraBase* Base, float Dt)
+{
+	AEyeSurvivor* P = GetPlayer();
+	APlayerController* PC = LocalPC(this);
+	if (!P || !PC || P->IsRiding() || P->IsDead() || P->IsInMenu())
+	{
+		Manned = -1;
+		return;
+	}
+	auto CannonAt = [Base](int32 i, FVector& OutAt, FVector& OutOut)
+	{
+		const float X = CannonX[i % 4];
+		const float Y = i < 4 ? -0.6f : HomeW + 0.6f;
+		OutAt = Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ)));
+		OutOut = (OutAt - Base->FlyPoint(Base->ShipPoint(FVector(X, HomeW * 0.5f, CannonZ)))).GetSafeNormal2D();
+	};
+	const FVector Feet = P->GetActorLocation();
+	// il cannone piu' vicino (entro 3 m)
+	int32 Near = -1;
+	float Best = 300.f;
+	for (int32 i = 0; i < 8; ++i)
+	{
+		FVector At, Out;
+		CannonAt(i, At, Out);
+		const float D = FVector::Dist2D(Feet, At - Out * 60.f) + FMath::Abs(Feet.Z + 60.f - At.Z) * 0.5f;
+		if (D < Best) { Best = D; Near = i; }
+	}
+	const bool bF = PC->WasInputKeyJustPressed(EKeys::F);
+	if (Manned >= 0)
+	{
+		FVector At, Out;
+		CannonAt(Manned, At, Out);
+		if (bF || Near != Manned)
+		{
+			Manned = -1;
+			P->ShowMessage(TEXT("LASCI IL CANNONE"), 1.2f);
+			return;
+		}
+		// mira dove guardi, ma solo verso fuori (fino a 70 gradi di lato, -30 / +50 in alto)
+		const FRotator View = P->GetView();
+		const float OutYaw = Out.Rotation().Yaw;
+		const float DYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(OutYaw, View.Yaw), -70.f, 70.f);
+		const FRotator AimRot(FMath::Clamp(View.Pitch, -30.f, 50.f), OutYaw + DYaw, 0.f);
+		const FVector Dir = AimRot.Vector();
+		Cannons[Manned * 2]->SetWorldLocationAndRotation(At + Dir * 70.f, FRotationMatrix::MakeFromZ(Dir).Rotator());
+		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			if (CannonReady[Manned] <= 0.f)
+			{
+				FireOneCannon(Base, Manned, Dir);
+				CannonReady[Manned] = 2.f;
+			}
+			else
+			{
+				P->ShowMessage(TEXT("IN RICARICA..."), 0.6f);
+			}
+		}
+		Hint(P, TEXT("CANNONE: MOUSE MIRA, CLIC SINISTRO SPARA, F LASCIA"), 30.f);
+		return;
+	}
+	if (Near >= 0)
+	{
+		FVector Cab;
+		FRotator Look;
+		const bool bHelm = Base->GetShipCabin(Cab, Look) && FVector::Dist(Feet, Base->FlyPoint(Cab)) < 300.f;
+		if (!bHelm)
+		{
+			Hint(P, TEXT("F: USA IL CANNONE"), 6.f);
+			if (bF)
+			{
+				Manned = Near;
+				P->ShowMessage(TEXT("AL CANNONE! MIRA COL MOUSE, CLIC PER SPARARE"), 2.f);
+			}
+		}
+	}
+}
+
+void AEyeTerraSpace::FireOneCannon(AEyeTerraBase* Base, int32 i, const FVector& InDir)
+{
+	const float X = CannonX[i % 4];
+	const float Y = i < 4 ? -0.6f : HomeW + 0.6f;
+	const FVector At = Base->FlyPoint(Base->ShipPoint(FVector(X, Y, CannonZ)));
+	const FVector Dir = FMath::VRandCone(InDir, FMath::DegreesToRadians(0.6f));
+	const FVector Muzzle = At + Dir * 190.f;
+	FireCannonball(Muzzle, Dir * BallSpeed + Base->GetShipVelocity(), true);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 12.f, 1600.f, 0.15f);
+		FX->Smoke(Muzzle + Dir * 60.f, 3, 140.f, FLinearColor(0.35f, 0.33f, 0.31f), 2.5f, 20.f);
+		FX->Sparks(Muzzle, Dir, 10, FLinearColor(1.f, 0.6f, 0.2f), 1600.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.9f, 1.1f), 12000.f); }
+	AEyeSurvivor::Shake(this, Muzzle, 0.35f, 3000.f);
+	// in rete: gli altri vedono il colpo (il proiettile nemico condiviso)
+	if (EyeNet::IsNet(this))
+	{
+		if (AEyeSurvivor* P = GetPlayer()) { P->SendCannonShot(Muzzle, Dir * BallSpeed + Base->GetShipVelocity()); }
 	}
 }
 
@@ -607,9 +751,9 @@ void AEyeTerraSpace::ReturnHome(AEyeSurvivor* P)
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
-		FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Pos + Base->GetShipOffset() + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+		FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Base->FlyPoint(Pos) + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
 	}
-	P->Teleport(Pos + Base->GetShipOffset() + FVector(0, 0, 10.f));
+	P->Teleport(Base->FlyPoint(Pos) + FVector(0, 0, 10.f));
 	P->SetView(Look.Yaw, 0.f);
 	const AEyeSpacePirateShip* B = Boarded.Get();
 	P->ShowMessage(B && B->IsCaptured() ? TEXT("A CASA, COL BOTTINO. LA NAVE PIRATA SALTA IN ARIA") : TEXT("RITIRATA! DI NUOVO A CASA"), 3.f, true);
@@ -676,7 +820,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	}
 	FVector Cab;
 	FRotator Look;
-	const bool bNearHelm = Base->GetShipCabin(Cab, Look) && FVector::Dist(Feet, Cab + Base->GetShipOffset()) < 350.f;
+	const bool bNearHelm = Base->GetShipCabin(Cab, Look) && FVector::Dist(Feet, Base->FlyPoint(Cab)) < 350.f;
 	if (bNearHelm)
 	{
 		return;
@@ -692,6 +836,12 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 // Prova automatica (-EyeSpaceTest): decollo, spazio, pirata, bordate,
 // arrembaggio, ciurma, ritorno. Tre foto in Saved/Screenshots, poi chiude.
 // ---------------------------------------------------------------------------
+
+static TArray<TSharedPtr<FEyeAvatar>>& TestAvatars()
+{
+	static TArray<TSharedPtr<FEyeAvatar>> A;
+	return A;
+}
 
 void AEyeTerraSpace::UpdateTest(float Dt)
 {
@@ -830,7 +980,40 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		}
 		break;
 	case 10:
-		if (TestTime > 42.f)
+		// le tre fazioni davanti alla camera (il Fnord e' il modello fatto in Blender)
+		if (TestTime > 40.f && TestAvatars().Num() == 0 && P)
+		{
+			const FRotator V(0.f, P->GetView().Yaw, 0.f);
+			const FVector Fwd = V.Vector(), Rt = FRotationMatrix(V).GetUnitAxis(EAxis::Y);
+			for (int32 f = 0; f < 3; ++f)
+			{
+				AActor* Host = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity);
+				USceneComponent* Root = NewObject<USceneComponent>(Host);
+				Host->SetRootComponent(Root);
+				Root->RegisterComponent();
+				Host->SetActorLocationAndRotation(P->GetActorLocation() + Fwd * 330.f + Rt * (f - 1) * 120.f, (-Fwd).Rotation());
+				TSharedPtr<FEyeAvatar> A = MakeShared<FEyeAvatar>();
+				A->Build(Host, Root, f);
+				TestAvatars().Add(A);
+			}
+			P->SetView(V.Yaw, -12.f);
+		}
+		for (const TSharedPtr<FEyeAvatar>& A : TestAvatars())
+		{
+			FEyeAvatarIn In;
+			In.Gun = 2;
+			In.Speed = 120.f;
+			A->Tick(Dt, In);
+		}
+		if (TestTime > 41.5f && TestStep == 10)
+		{
+			Shot(TEXT("EyeFactions"));
+			TestStep = 11;
+		}
+		break;
+	case 11:
+		for (const TSharedPtr<FEyeAvatar>& A : TestAvatars()) { FEyeAvatarIn In; In.Gun = 2; A->Tick(Dt, In); }
+		if (TestTime > 43.f)
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fine, pirati %d"), Pirates.Num());
 			FPlatformMisc::RequestExit(false);

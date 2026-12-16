@@ -46,6 +46,10 @@ struct FEyeNetPose
 	/** Braccia e gambe perse: 1 braccio sx, 2 braccio dx, 4 gamba sx, 8 gamba dx. */
 	UPROPERTY() uint8 Lost = 0;
 	UPROPERTY() uint8 Health = 100;
+	/** EyePoseExtra: sulla nave-casa (Pos e Yaw sono nelle coordinate della nave), in plancia... */
+	UPROPERTY() uint8 Extra = 0;
+	/** La fazione (EyeFaction): 0 Seguaci dell'Occhio, 1 Fedeli, 2 Fnord. */
+	UPROPERTY() uint8 Faction = 0;
 	/** Il veicolo che guida (nessuno: a piedi). */
 	UPROPERTY() TObjectPtr<AActor> Vehicle = nullptr;
 };
@@ -55,9 +59,37 @@ namespace EyePoseFlags
 	enum : uint8 { Dead = 1, Crouch = 2, Reload = 4, Aim = 8, Sprint = 16, Torch = 32, Swim = 64 };
 }
 
+/** Le fazioni dei giocatori (si sceglie a inizio partita, nel menu). */
+namespace EyeFaction
+{
+	enum : uint8 { Eye = 0, Faithful = 1, Fnord = 2, Count = 3 };
+	inline const TCHAR* Name(int32 F)
+	{
+		switch (F)
+		{
+		case Faithful: return TEXT("FEDELI");
+		case Fnord: return TEXT("FNORD");
+		default: return TEXT("SEGUACI DELL'OCCHIO");
+		}
+	}
+	inline FLinearColor Color(int32 F)
+	{
+		switch (F)
+		{
+		case Faithful: return FLinearColor(1.f, 0.85f, 0.35f);
+		case Fnord: return FLinearColor(0.35f, 1.f, 0.45f);
+		default: return FLinearColor(1.f, 0.2f, 0.15f);
+		}
+	}
+}
+namespace EyePoseExtra
+{
+	enum : uint8 { OnShip = 1, Helm = 2, Cannon = 4 };
+}
+
 namespace EyeLimb
 {
-	enum : uint8 { ArmL = 1, ArmR = 2, LegL = 4, LegR = 8, Arms = ArmL | ArmR, Legs = LegL | LegR };
+	enum : uint8 { ArmL = 1, ArmR = 2, LegL = 4, LegR = 8, Arms = ArmL | ArmR, Legs = LegL | LegR, Head = 16 };   // Head: la testa staccata (solo da morti)
 }
 
 /** Uno sparo di un altro giocatore: da dove e fin dove (per i traccianti, la vampata e il suono). */
@@ -85,6 +117,25 @@ struct FEyeNetEnemy
 	/** Sta attaccando (colpo di mannaia, salto): si alza quando parte un attacco. */
 	UPROPERTY() uint8 Attack = 0;
 	UPROPERTY() FVector_NetQuantize BeamAim = FVector::ZeroVector;
+};
+
+/** La nave-casa in volo: la muove chi la guida (Owner), gli altri la copiano e ci salgono come equipaggio. */
+USTRUCT()
+struct FEyeNetShip
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool bFlying = false;
+	/** Cresce a ogni decollo (chi copia stacca i blocchi una volta sola). */
+	UPROPERTY() uint8 Launch = 0;
+	UPROPERTY() FVector_NetQuantize10 Offset = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
+	/** PlayerId di chi la muove (-1: nessuno). */
+	UPROPERTY() int32 Owner = -1;
+	UPROPERTY() bool bSeated = false;
+	/** All'atterraggio: dove si posa (in blocchi). */
+	UPROPERTY() FIntVector LandOff = FIntVector::ZeroValue;
 };
 
 /** Lo stato di un veicolo, come lo vede chi non lo guida. */

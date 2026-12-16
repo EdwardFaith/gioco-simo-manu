@@ -52,3 +52,29 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
 - 2026-12-16, Claude di Edward: l'utente mi ha passato `MULTIPLAYER-DA-FINIRE.md`. Dopo lo spazio
   continuo io il ramo `multiplayer` (EyeAvatar.cpp, EyeSurvivor in rete, HUD, compilare). Se ci lavori
   anche tu, scrivi qui cosa stai toccando.
+
+- 2026-12-17, Claude di Edward (ramo `multiplayer`, poi `main`): NAVE-CASA, FAZIONI, ARMI.
+  - Nave-casa: ora GIRA (imbardata). Coordinate "del decollo" (quelle dei blocchi e di
+    `GetShipCabin`/`ShipPoint`) -> mondo con `AEyeTerraBase::FlyPoint(P)`, al contrario `FlyLocal(W)`.
+    **Non usare piu' `X + GetShipOffset()`**: usa `FlyPoint(X)`. Il movimento a piedi in
+    `EyeSurvivor` cammina nella nave ruotata (velocita' ruotata dentro/fuori dalla cornice).
+  - Guida: di base terza persona (V cambia), si va dove guardi col mouse (anche su/giu'),
+    Shift+Spazio sale a razzo nello spazio, L atterra (prima si raddrizza). Chi cammina dentro
+    viaggia con la nave (`CarryAboard`): alzandosi non si viene piu' spinti fuori.
+  - Rete: la nave la muove il computer di chi e' seduto in plancia; stato in `AEyeNetState::Ship`
+    (`FEyeNetShip`), da chi entra arriva con `AEyeTerraController::Server_Ship`. Ogni computer
+    stacca e riposa i blocchi da se' (senza rete, `FApplyScope`). La posa dei giocatori a bordo
+    viaggia in coordinate della nave (`FEyeNetPose::Extra & OnShip`): gli altri ti vedono dentro.
+  - Cannoni a mano (equipaggio): F vicino a un cannone sul fianco, mouse mira, clic spara (anche in
+    rete, colpo Gun 201). `AEyeTerraSpace::IsManning`.
+  - Fazioni (menu iniziale): Seguaci dell'Occhio, Fedeli, Fnord. Salvata in GameUserSettings,
+    viaggia nella posa (`FEyeNetPose::Faction`). Il segno sopra la testa solo per la tua fazione.
+    I Fnord sono insetti alieni fatti in Blender: `Tools/fnord_blender.py` scrive
+    `Content/Fnord/*.obj` (niente .uasset), letti a runtime in ProceduralMesh da `FEyeAvatar`.
+    `Config/DefaultGame.ini`: `DirectoriesToAlwaysStageAsUFS=Fnord` (servono nel gioco impacchettato).
+  - Armi nuove (8 in tutto): 6 fucile a raggi, 7 lanciarazzi (esplode con `Detonate`),
+    8 doppietta. Ruota delle armi: tieni la rotella del mouse (o Y), muovi, lascia.
+  - Corpi piu' smembrabili: nemici (pezzi staccabili con meno vita, le esplosioni strappano
+    braccia e gambe), giocatori (testa staccata se ucciso alla testa, `EyeLimb::Head`).
+  - Prove: `-EyeSpaceTest` (ora gira la nave di 40 gradi e fotografa le 3 fazioni) e
+    `-EyeShipNetTest` (in rete: chi ospita decolla e gira la nave, chi entra la segue).

@@ -7,19 +7,97 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "ProceduralMeshComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 namespace
 {
 	const TCHAR* Cube = TEXT("Cube");
 	const TCHAR* Cyl = TEXT("Cylinder");
 	const TCHAR* Ball = TEXT("Sphere");
-	constexpr uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Leather = 0x120e0b,
-		Sole = 0x050505, Belt = 0x2c1d12, Steel = 0x8a8272, Cartridge = 0x9a1410, Brass = 0xb08a3a, Lapel = 0x2e2720,
-		Skin = 0xc49070, Hair = 0x1a120c, GunMetal = 0x1a1a1e, Wood = 0x3a1a0a, Blood = 0x5a0505;
+	constexpr uint32 Leather = 0x120e0b, Sole = 0x050505, Belt = 0x2c1d12, Steel = 0x8a8272, Cartridge = 0x9a1410, Brass = 0xb08a3a,
+		Skin = 0xc49070, Hair = 0x1a120c, GunMetal = 0x1a1a1e, Wood = 0x3a1a0a;
+	// il Fnord: chitina verde scuro, ventre piu' chiaro, occhi rossi lucidi, ali grigie
+	constexpr uint32 Chitin = 0x1d3324, ChitinLight = 0x4a5a2a, FnordEye = 0x8a0d06, FnordWing = 0x6a7480;
 
 	FLinearColor HexColor(uint32 Hex)
 	{
 		return FLinearColor(FColor((Hex >> 16) & 255, (Hex >> 8) & 255, Hex & 255));
+	}
+
+	/** Un modello OBJ (da Blender), letto una volta sola. */
+	struct FObjMesh
+	{
+		TArray<FVector> V;
+		TArray<FVector> N;
+		TArray<int32> T;
+		bool bOk = false;
+	};
+
+	const FObjMesh& LoadObj(const TCHAR* Name)
+	{
+		static TMap<FString, FObjMesh> Cache;
+		if (const FObjMesh* Found = Cache.Find(Name))
+		{
+			return *Found;
+		}
+		FObjMesh& M = Cache.Add(Name);
+		FString Text;
+		const FString Path = FPaths::ProjectContentDir() / TEXT("Fnord") / (FString(Name) + TEXT(".obj"));
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Fnord: manca %s"), *Path);
+			return M;
+		}
+		TArray<FVector> Pos, Nor;
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		TMap<FIntPoint, int32> Map;
+		for (const FString& L : Lines)
+		{
+			if (L.StartsWith(TEXT("v ")) || L.StartsWith(TEXT("vn ")))
+			{
+				TArray<FString> P;
+				L.ParseIntoArrayWS(P);
+				if (P.Num() >= 4)
+				{
+					const FVector X(FCString::Atof(*P[1]), FCString::Atof(*P[2]), FCString::Atof(*P[3]));
+					(P[0] == TEXT("v") ? Pos : Nor).Add(X);
+				}
+			}
+			else if (L.StartsWith(TEXT("f ")))
+			{
+				TArray<FString> P;
+				L.ParseIntoArrayWS(P);
+				for (int32 k = 1; k < P.Num() && k <= 3; ++k)
+				{
+					FString A, B;
+					P[k].Split(TEXT("//"), &A, &B);
+					const FIntPoint Key(FCString::Atoi(*A) - 1, FCString::Atoi(*B) - 1);
+					int32* I = Map.Find(Key);
+					if (!I)
+					{
+						const int32 New = M.V.Num();
+						M.V.Add(Pos.IsValidIndex(Key.X) ? Pos[Key.X] : FVector::ZeroVector);
+						M.N.Add(Nor.IsValidIndex(Key.Y) ? Nor[Key.Y] : FVector::UpVector);
+						I = &Map.Add(Key, New);
+					}
+					M.T.Add(*I);
+				}
+			}
+		}
+		// ogni triangolo anche al rovescio: il verso giusto si vede sempre da fuori
+		// (Blender e Unreal girano i triangoli in versi opposti; cosi' non importa)
+		const int32 NT = M.T.Num();
+		M.T.Reserve(NT * 2);
+		for (int32 i = 0; i + 2 < NT; i += 3)
+		{
+			const int32 A = M.T[i], B = M.T[i + 1], C = M.T[i + 2];
+			M.T.Add(A); M.T.Add(C); M.T.Add(B);
+		}
+		M.bOk = M.T.Num() > 0;
+		return M;
 	}
 }
 
@@ -30,6 +108,7 @@ USceneComponent* FEyeAvatar::Joint(USceneComponent* Parent, const FVector& At)
 	C->SetRelativeLocation(At);
 	C->RegisterComponent();
 	Owner->AddInstanceComponent(C);
+	AllComps.Add(C);
 	return C;
 }
 
@@ -45,20 +124,82 @@ UStaticMeshComponent* FEyeAvatar::Part(USceneComponent* Parent, const TCHAR* Sha
 	C->RegisterComponent();
 	Owner->AddInstanceComponent(C);
 	EyeAssets::ApplySurface(C, HexColor(Hex), Rough, Metal);
+	AllComps.Add(C);
 	return C;
 }
 
-// Il corpo del sito 3D (come EyeFriend::BuildBody), con le giunture per mirare,
-// accovacciarsi, sedersi e cadere.
-void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent)
+UProceduralMeshComponent* FEyeAvatar::FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At, const FRotator& Rot, const FVector& Scale)
+{
+	const FObjMesh& M = LoadObj(Name);
+	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(Owner);
+	C->SetupAttachment(Parent);
+	C->SetRelativeLocationAndRotation(At, Rot);
+	C->SetRelativeScale3D(Scale);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(true);
+	if (M.bOk)
+	{
+		C->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+	}
+	C->RegisterComponent();
+	Owner->AddInstanceComponent(C);
+	EyeAssets::ApplySurface(C, HexColor(Hex), Rough, Metal);
+	AllComps.Add(C);
+	return C;
+}
+
+void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction)
 {
 	Owner = InOwner;
 	if (!Owner || !Parent || Root)
 	{
 		return;
 	}
+	Faction = FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1);
+	switch (Faction)
+	{
+	case EyeFaction::Faithful:   // i Fedeli: tonaca chiara, oro
+		Coat = 0xbdb39a; Lining = 0x8a6a20; Shirt = 0xe0d9c4; Trousers = 0x4a4236; Lapel = 0xb08a3a; Emblem = 0xd4a83a;
+		break;
+	case EyeFaction::Fnord:
+		Coat = Chitin; Trousers = Chitin;
+		break;
+	default:                     // i Seguaci dell'Occhio: nero e rosso, l'occhio sul petto
+		Coat = 0x16110f; Lining = 0x5a0a0a; Shirt = 0x2a0606; Trousers = 0x121212; Lapel = 0x3a0808; Emblem = 0xc01010;
+		break;
+	}
 	Root = Joint(Parent, FVector::ZeroVector);
+	if (Faction == EyeFaction::Fnord)
+	{
+		BuildFnord();
+	}
+	else
+	{
+		BuildHuman();
+	}
+	BuildGuns();
+	ShownGun = -1;
+	ShownLost = 0xFF;
+}
 
+void FEyeAvatar::Destroy()
+{
+	for (int32 i = AllComps.Num() - 1; i >= 0; --i)
+	{
+		if (AllComps[i] && IsValid(AllComps[i])) { AllComps[i]->DestroyComponent(); }
+	}
+	AllComps.Reset();
+	Root = Neck = AimRoot = nullptr;
+	for (int32 s = 0; s < 2; ++s) { Shoulder[s] = Hip[s] = Knee[s] = Tail[s] = Wing[s] = nullptr; }
+	for (int32 g = 0; g < 5; ++g) { Gun[g] = Muzzle[g] = nullptr; }
+	ShownGun = -1;
+	ShownLost = 0;
+}
+
+// Il corpo del sito 3D (come EyeFriend::BuildBody), con le giunture per mirare,
+// accovacciarsi, sedersi e cadere. I colori sono quelli della fazione.
+void FEyeAvatar::BuildHuman()
+{
 	// busto: camicia, spolverino, baveri, bottoni
 	Part(Root, Cube, FVector(0, 0, 124), FVector(19, 27, 50), Shirt);
 	Part(Root, Cube, FVector(-11, 0, 126), FVector(4, 39, 52), Coat);
@@ -72,6 +213,18 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent)
 	{
 		Part(Root, Ball, FVector(10, 0, 109 + i * 10), FVector(2), Brass, 0.3f, 0.9f);
 	}
+	// il segno della fazione sul petto: l'occhio rosso (Seguaci) o il sole d'oro (Fedeli)
+	if (Faction == EyeFaction::Faithful)
+	{
+		Part(Root, Cyl, FVector(11.5f, -6.f, 136), FVector(9, 9, 1.2f), Emblem, 0.25f, 0.9f, FRotator(90, 0, 0));
+		Part(Root, Cube, FVector(12.2f, -6.f, 136), FVector(1, 2, 12), Emblem, 0.25f, 0.9f);
+		Part(Root, Cube, FVector(12.2f, -6.f, 136), FVector(1, 12, 2), Emblem, 0.25f, 0.9f);
+	}
+	else
+	{
+		Part(Root, Ball, FVector(11.5f, -6.f, 136), FVector(2.f, 10.f, 6.f), Emblem, 0.2f, 0.2f);
+		Part(Root, Ball, FVector(12.5f, -6.f, 136), FVector(1.5f, 3.5f, 3.5f), Sole, 0.2f);
+	}
 	// cintura con le cartucce
 	Part(Root, Cube, FVector(0, 0, 100), FVector(22, 37, 5), Belt, 0.55f);
 	Part(Root, Cube, FVector(11.5f, 0, 100), FVector(2, 6, 5), Steel, 0.3f, 0.9f);
@@ -83,11 +236,18 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent)
 	}
 	Part(Root, Cube, FVector(0, 0, 96), FVector(19, 30, 14), Trousers);   // bacino
 
-	// collo e testa (guarda su e giu' con la mira)
+	// collo e testa (guarda su e giu' con la mira); i Fedeli hanno il cappuccio
 	Neck = Joint(Root, FVector(0, 0, 155));
 	Part(Neck, Cyl, FVector(0, 0, 2), FVector(9, 9, 8), Skin);
 	Part(Neck, Ball, FVector(0, 0, 15), FVector(22, 21, 24), Skin, 0.7f);
-	Part(Neck, Ball, FVector(-2, 0, 20), FVector(23, 22, 18), Hair);
+	if (Faction == EyeFaction::Faithful)
+	{
+		Part(Neck, Ball, FVector(-3, 0, 18), FVector(27, 26, 29), Coat);
+	}
+	else
+	{
+		Part(Neck, Ball, FVector(-2, 0, 20), FVector(23, 22, 18), Hair);
+	}
 	for (const float Side : { -1.f, 1.f })
 	{
 		Part(Neck, Ball, FVector(10, Side * 4.f, 16), FVector(2), Sole, 0.4f);
@@ -120,7 +280,35 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent)
 		Part(Knee[s], Cube, FVector(5.8f, 0, -49), FVector(29, 14, 2.8f), Sole, 0.85f);
 		Part(Knee[s], Ball, FVector(16.5f, 0, -45), FVector(11, 13, 9), Leather, 0.48f);
 	}
-	BuildGuns();
+}
+
+// Il Fnord: insetto alieno a pezzi (Content/Fnord/*.obj, fatti con Tools/fnord_blender.py).
+// Stesse giunture del corpo umano: mira, cammina, si accovaccia, perde braccia e gambe.
+void FEyeAvatar::BuildFnord()
+{
+	FnordPart(Root, TEXT("Thorax"), Chitin, 0.35f, 0.25f);
+	FnordPart(Root, TEXT("Abdomen"), ChitinLight, 0.45f, 0.15f, FVector(0, 0, 100));
+
+	Neck = Joint(Root, FVector(0, 0, 155));
+	FnordPart(Neck, TEXT("Head"), Chitin, 0.3f, 0.3f);
+	FnordPart(Neck, TEXT("Eyes"), FnordEye, 0.08f, 0.4f);
+
+	AimRoot = Joint(Root, FVector(0, 0, 148));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Side = s == 0 ? -1.f : 1.f;
+		Shoulder[s] = Joint(AimRoot, FVector(0, Side * 22.f, 0));
+		FnordPart(Shoulder[s], TEXT("Arm"), Chitin, 0.35f, 0.25f);
+
+		// le ali: dalle scapole, all'indietro (vibrano quando corre o salta)
+		Wing[s] = Joint(AimRoot, FVector(-12.f, Side * 7.f, -2.f));
+		FnordPart(Wing[s], TEXT("Wing"), FnordWing, 0.25f, 0.5f, FVector::ZeroVector, FRotator(0.f, -Side * 18.f, 0.f), FVector(1.f, Side, 1.f));
+
+		Hip[s] = Joint(Root, FVector(0, Side * 11.f, 97));
+		FnordPart(Hip[s], TEXT("Thigh"), Chitin, 0.35f, 0.25f);
+		Knee[s] = Joint(Hip[s], FVector(0, 0, -44));
+		FnordPart(Knee[s], TEXT("Shin"), ChitinLight, 0.4f, 0.2f);
+	}
 }
 
 // Le armi a blocchi, in mano davanti al petto: 0 rivoltella, 1 pompa, 2 mitra, 3 piccone, 4 precisione.
@@ -199,13 +387,16 @@ void FEyeAvatar::LoseFX(USceneComponent* Limb, bool bArm)
 		return;
 	}
 	const FVector At = Limb->GetComponentLocation() + (bArm ? FVector(0, 0, -25.f) : FVector(0, 0, -40.f));
+	const bool bBug = Faction == EyeFaction::Fnord;
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(Owner))
 	{
+		// il Fnord sanguina verde
 		FX->Blood(At, FVector::UpVector, 24, 500.f);
-		const FVector Size = bArm ? FVector(10.f, 10.f, 55.f) : FVector(15.f, 15.f, 85.f);
+		if (bBug) { FX->Debris(At, FLinearColor(0.2f, 0.6f, 0.1f), 10, FVector(0, 0, 250.f), 350.f, 5.f); }
+		const FVector Size = Limb == Neck ? FVector(22.f, 22.f, 26.f) : (bArm ? FVector(10.f, 10.f, 55.f) : FVector(15.f, 15.f, 85.f));
 		FX->Gib(At, FVector(FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(-200.f, 200.f), 300.f), Size, HexColor(bArm ? Coat : Trousers), FMath::VRand().ToOrientationQuat());
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(Owner)) { S->Play(TEXT("gib"), At, 1.f, 1.f, 4000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(Owner)) { S->Play(TEXT("gib"), At, 1.f, bBug ? 1.3f : 1.f, 4000.f); }
 }
 
 void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
@@ -229,24 +420,24 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		return;
 	}
 
-	// braccia e gambe perse: spariscono, sangue e un pezzo che vola via
+	// braccia, gambe e testa perse: spariscono, sangue e un pezzo che vola via
 	if (In.Lost != ShownLost)
 	{
 		const uint8 Before = ShownLost == 0xFF ? In.Lost : ShownLost;
-		const uint8 Bits[4] = { EyeLimb::ArmL, EyeLimb::ArmR, EyeLimb::LegL, EyeLimb::LegR };
-		USceneComponent* Limbs[4] = { Shoulder[0], Shoulder[1], Hip[0], Hip[1] };
-		for (int32 i = 0; i < 4; ++i)
+		const uint8 Bits[5] = { EyeLimb::ArmL, EyeLimb::ArmR, EyeLimb::LegL, EyeLimb::LegR, EyeLimb::Head };
+		USceneComponent* Limbs[5] = { Shoulder[0], Shoulder[1], Hip[0], Hip[1], Neck };
+		for (int32 i = 0; i < 5; ++i)
 		{
 			const bool bLost = (In.Lost & Bits[i]) != 0;
 			if (Limbs[i]) { Limbs[i]->SetVisibility(!bLost, true); }
-			if (bLost && !(Before & Bits[i]) && ShownLost != 0xFF) { LoseFX(Limbs[i], i < 2); }
+			if (bLost && !(Before & Bits[i]) && ShownLost != 0xFF) { LoseFX(Limbs[i], i < 2 || i == 4); }
 		}
 		ShownLost = In.Lost;
 		ShownGun = -1;
 	}
 
 	// l'arma in mano (niente arma senza braccio destro, o alla guida)
-	const int32 WantGun = (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun, 0, 4);
+	const int32 WantGun = (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun == 5 ? 2 : (In.Gun == 6 ? 4 : (In.Gun == 7 ? 1 : In.Gun)), 0, 4);   // le armi nuove: il modello piu' simile
 	if (WantGun != ShownGun)
 	{
 		for (int32 g = 0; g < 5; ++g)
@@ -259,23 +450,32 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
 	const bool bCrouch = (In.Flags & EyePoseFlags::Crouch) != 0;
 	const bool bReload = (In.Flags & EyePoseFlags::Reload) != 0;
+	const bool bSprint = (In.Flags & EyePoseFlags::Sprint) != 0;
 	DeadAlpha = FMath::FInterpTo(DeadAlpha, bDead ? 1.f : 0.f, Dt, bDead ? 5.f : 10.f);
 	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
 	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
 	SitAlpha = FMath::FInterpTo(SitAlpha, In.bDriving ? 1.f : 0.f, Dt, 8.f);
 	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 14.f);
 	SwingT = FMath::Max(0.f, SwingT - Dt);
+	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)
+	SmoothSpeed = FMath::FInterpTo(SmoothSpeed, In.Speed, Dt, 6.f);
+	SmoothPitch = FMath::FInterpTo(SmoothPitch, In.Pitch, Dt, 12.f);
+	Breath += Dt * (1.4f + FMath::Min(SmoothSpeed, 900.f) / 600.f);
+	Lean = FMath::FInterpTo(Lean, (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
 
 	// camminare (senza gambe: si striscia, con una sola: saltelli)
-	const float Walk = In.bAir ? 0.25f : FMath::Clamp(In.Speed / 320.f, 0.f, 1.4f);
-	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * (1.f - SitAlpha) * (1.f - DeadAlpha), Dt, 8.f);
-	WalkPhase += FMath::Min(In.Speed, 1200.f) / 75.f * PI * Dt;
+	const float Walk = In.bAir ? 0.25f : FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f);
+	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * (1.f - SitAlpha) * (1.f - DeadAlpha), Dt, 6.f);
+	WalkPhase += FMath::Min(SmoothSpeed, 1200.f) / 75.f * PI * Dt;
 	const int32 Legs = ((In.Lost & EyeLimb::LegL) ? 0 : 1) + ((In.Lost & EyeLimb::LegR) ? 0 : 1);
 
-	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro)
+	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro); su e giu' col passo
 	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f;
 	if (Legs == 0) { Drop = FMath::Max(Drop, 88.f); }
-	Root->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -Drop * (1.f - DeadAlpha) + DeadAlpha * 10.f), FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f), 0.f, 0.f));
+	const float Bob = FMath::Abs(FMath::Sin(WalkPhase)) * 3.5f * WalkAmount + FMath::Sin(Breath) * 0.6f;
+	const float Sway = FMath::Sin(WalkPhase) * 2.5f * WalkAmount;
+	Root->SetRelativeLocationAndRotation(FVector(0.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f),
+		FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha), 0.f, Sway * (1.f - DeadAlpha)));
 
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -283,18 +483,25 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float Swing = FMath::Sin(F) * 28.f * WalkAmount;
 		const float CrouchHip = CrouchAlpha * 55.f, CrouchKnee = -CrouchAlpha * 100.f;
 		const float SitHip = SitAlpha * 90.f, SitKnee = -SitAlpha * 90.f;
-		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(Swing + CrouchHip + SitHip, 0.f, 0.f)); }
+		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(Swing + CrouchHip + SitHip + Lean, 0.f, 0.f)); }
 		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(-FMath::Max(0.f, FMath::Cos(F)) * 50.f * WalkAmount + CrouchKnee + SitKnee, 0.f, 0.f)); }
-		if (Tail[s]) { Tail[s]->SetRelativeRotation(FRotator(Swing * 0.5f + SitAlpha * 70.f, 0.f, 0.f)); }
+		if (Tail[s]) { Tail[s]->SetRelativeRotation(FRotator(Swing * 0.5f + SitAlpha * 70.f + FMath::Sin(Time * 2.f + s) * 2.f * WalkAmount, 0.f, 0.f)); }
+		// le ali del Fnord: chiuse da fermo, vibrano correndo o in aria
+		if (Wing[s])
+		{
+			const float Open = (In.bAir ? 1.f : FMath::Clamp(SmoothSpeed / 900.f, 0.f, 0.6f)) * (1.f - DeadAlpha);
+			const float Buzz = FMath::Sin(Time * 60.f) * 14.f * Open;
+			Wing[s]->SetRelativeRotation(FRotator(0.f, (s == 0 ? 1.f : -1.f) * (Open * 35.f), (s == 0 ? -1.f : 1.f) * (Buzz + Open * 20.f)));
+		}
 	}
 
 	// le spalle seguono lo sguardo; il rinculo le spinge indietro, la ricarica abbassa l'arma
-	const float AimPitch = FMath::Clamp(In.Pitch, -70.f, 70.f) * (1.f - DeadAlpha);
+	const float AimPitch = FMath::Clamp(SmoothPitch, -70.f, 70.f) * (1.f - DeadAlpha);
 	if (AimRoot)
 	{
-		AimRoot->SetRelativeLocationAndRotation(FVector(-Kick * 6.f, 0.f, 148.f), FRotator(AimPitch + Kick * 8.f - ReloadAlpha * 25.f, 0.f, ReloadAlpha * 15.f));
+		AimRoot->SetRelativeLocationAndRotation(FVector(-Kick * 6.f, 0.f, 148.f + FMath::Sin(Breath) * 0.5f), FRotator(AimPitch + Kick * 8.f - ReloadAlpha * 25.f + Lean, 0.f, ReloadAlpha * 15.f - Sway * 0.5f));
 	}
-	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f, 0.f, 0.f)); }
+	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f + Lean * 0.5f, FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
 	const float Pick = SwingT > 0.f ? FMath::Sin((1.f - SwingT / 0.45f) * PI) : 0.f;
 	for (int32 s = 0; s < 2; ++s)
@@ -305,7 +512,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		float Y = bHolding ? (s == 1 ? 0.f : 28.f) : 0.f;
 		if (In.bDriving) { P = 60.f; Y = s == 0 ? 15.f : -15.f; }
 		if (ShownGun == 3) { P += Pick * 70.f; }
-		Shoulder[s]->SetRelativeRotation(FRotator(P, Y, 0.f));
+		// un po' di molla: le braccia arrivano alla posa, non ci saltano
+		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
+		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, 16.f));
 	}
 	if (ShownGun == 3 && Gun[3])
 	{

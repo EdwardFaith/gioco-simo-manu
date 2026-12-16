@@ -311,14 +311,36 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// RETE: il nome sopra gli altri giocatori (rosso se morti)
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
-			if (*It == P || !It->IsRemoteCopy()) { continue; }
-			DrawMarker(P, It->GetNameAnchor(), EyeNet::NameOf(*It), It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : FLinearColor(0.4f, 1.f, 0.5f));
+			// solo gli alleati della tua fazione hanno il segno (gli altri li riconosci dal corpo)
+			if (*It == P || !It->IsRemoteCopy() || It->GetFaction() != P->GetFaction()) { continue; }
+			DrawMarker(P, It->GetNameAnchor(), EyeNet::NameOf(*It), It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : EyeFaction::Color(P->GetFaction()));
 		}
 		FVector Crate;
 		if (Bot && Bot->GetCrateHint(Crate) && (!bWp || FVector::Dist(Crate, Wp) > 300.f) && FVector::Dist(Crate, P->GetActorLocation()) < 2500.f)
 		{
 			DrawMarker(P, Crate, TEXT("CASSA"), FLinearColor(0.8f, 0.55f, 0.3f, 0.85f));
 		}
+	}
+
+	// La ruota delle armi (tenendo la rotella del mouse o Y): otto spicchi intorno al mirino
+	if (P->IsWheelOpen() && !bMenu)
+	{
+		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 230.f * U;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+		for (int32 g = 0; g < AEyeSurvivor::NumGuns; ++g)
+		{
+			const float A = FMath::DegreesToRadians(g * 45.f);
+			const float X = CX + FMath::Sin(A) * R, Y = CY - FMath::Cos(A) * R;
+			const bool bPick = P->GetWheelPick() == g;
+			const bool bOwned = P->GetGunAt(g).bOwned;
+			const float W = 250.f * U, H = 64.f * U;
+			DrawRect(bPick ? FLinearColor(0.45f, 0.06f, 0.04f, 0.92f) : FLinearColor(0.06f, 0.05f, 0.045f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
+			if (g == P->GetGunIndex()) { DrawRect(FLinearColor(0.9f, 0.75f, 0.4f, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
+			Text(FString::Printf(TEXT("%d  %s"), g + 1, *P->GetGunAt(g).Name), X, Y - 22.f * U, bOwned ? (bPick ? FLinearColor::White : CBone) : CDim, 0.55f * U, true);
+			const FEyeGun& WG = P->GetGunAt(g);
+			Text(bOwned ? (WG.bMelee ? FString(TEXT("MISCHIA")) : FString::Printf(TEXT("%d / %d"), WG.Ammo, WG.Reserve)) : FString(TEXT("DALL'ARMAIOLO")), X, Y + 4.f * U, CDim, 0.45f * U, true);
+		}
+		Text(TEXT("MUOVI IL MOUSE E LASCIA"), CX, CY - 10.f * U, CDim, 0.5f * U, true);
 	}
 
 	// Bussola in alto
@@ -541,7 +563,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
 	{
 		const FString L1 = FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : TEXT("MANUALE")));
-		const TCHAR* L2 = SB->IsPiloting() ? TEXT("WASD GUIDA  SPAZIO SALE  CTRL SCENDE  SHIFT SPINTA  P AUTOPILOTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   P AUTOPILOTA");
+		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE DIREZIONE  W AVANTI  SHIFT SPINTA  SHIFT+SPAZIO NELLO SPAZIO  CTRL SCENDE  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
 		Text(L1, SW * 0.5f, SH - 150.f * U, SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f), 0.8f * U, true);
 		Text(L2, SW * 0.5f, SH - 125.f * U, CBone, 0.6f * U, true);
 	}
@@ -643,7 +665,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		Text(Guns, CX + 140.f * U, Y, CBone, 0.55f * U);
 		Text(TEXT("POTENZIAMENTI"), CX, Y + 34.f * U, CSpiderRed, 0.55f * U);
 		Text(Ups.IsEmpty() ? FString(TEXT("nessuno: FABBRICA")) : Ups, CX + 250.f * U, Y + 34.f * U, Ups.IsEmpty() ? CDim : CBone, 0.55f * U);
-		Text(TEXT("Z mangia   X bevi   H siringa   L torcia   4 piccone   5 fucile di precisione"), CX, Y + 80.f * U, CDim, 0.5f * U);
+		Text(TEXT("Z mangia   X bevi   H siringa   L torcia   1-8 armi   ROTELLA PREMUTA (o Y): RUOTA DELLE ARMI"), CX, Y + 80.f * U, CDim, 0.5f * U);
 		break;
 	}
 	case EyeTab::Craft:

@@ -28,7 +28,11 @@ struct FEyeAvatarIn
 class EYEINTHESKY_API FEyeAvatar
 {
 public:
-	void Build(AActor* InOwner, USceneComponent* Parent);
+	/** Faction: EyeFaction (i Fnord sono insetti alieni, i modelli fatti in Blender: Content/Fnord). */
+	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0);
+	/** Toglie il corpo (per rifarlo con un'altra fazione). */
+	void Destroy();
+	int32 GetFaction() const { return Faction; }
 	bool IsBuilt() const { return Root != nullptr; }
 	void Tick(float Dt, const FEyeAvatarIn& In);
 	/** Ha sparato (rinculo). */
@@ -44,6 +48,10 @@ private:
 	USceneComponent* Joint(USceneComponent* Parent, const FVector& At);
 	UStaticMeshComponent* Part(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, uint32 Hex, float Rough = 0.85f, float Metal = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 	void BuildGuns();
+	void BuildHuman();
+	void BuildFnord();
+	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
+	class UProceduralMeshComponent* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void LoseFX(USceneComponent* Limb, bool bArm);
 
 	AActor* Owner = nullptr;
@@ -54,6 +62,11 @@ private:
 	USceneComponent* Hip[2] = { nullptr, nullptr };
 	USceneComponent* Knee[2] = { nullptr, nullptr };
 	USceneComponent* Tail[2] = { nullptr, nullptr };
+	USceneComponent* Wing[2] = { nullptr, nullptr };   // Fnord
+	TArray<USceneComponent*> AllComps;
+	int32 Faction = 0;
+	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;
+	float SmoothSpeed = 0.f, SmoothPitch = 0.f, Breath = 0.f, Lean = 0.f;
 	USceneComponent* Gun[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
 	USceneComponent* Muzzle[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
 	int32 ShownGun = -1;
