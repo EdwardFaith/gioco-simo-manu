@@ -1,0 +1,115 @@
+// EYE IN THE SKY - TERRA, LO SPAZIO (stessa mappa, niente caricamenti).
+//
+// Salendo con la nave-casa sopra ~1,5 km il cielo sfuma nel nero e compaiono
+// le stelle (AEyeTerraSky chiede SpaceAlpha e SpaceLook). La nave-casa non
+// carica piu' la mappa Universe: lo spazio e' qui, sopra Terra.
+//
+// Nello spazio:
+//  - arrivano NAVI PIRATA a blocchi (EyeSpacePirates) che si affiancano e
+//    sparano bordate;
+//  - la nave-casa ha 4 cannoni per fianco: seduto in plancia Q spara la bordata
+//    a sinistra, E a destra (ricarica 4 s). Il mouse alza o abbassa il tiro;
+//  - una nave pirata IN AVARIA si abborda: in piedi nella nave-casa, F. Sul
+//    ponte pirata si combatte la ciurma; F per tornare a casa. Il bottino
+//    (denti, polvere, cristalli) va nello zaino.
+//
+// L'attore si crea da solo la prima volta che il cielo chiede SpaceAlpha.
+// Nei file di Terra ci sono solo agganci piccoli, segnati "// SPAZIO".
+// Prova automatica: avviare il gioco con -EyeSpaceTest (salva 3 foto e chiude).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeTerraSpace.generated.h"
+
+class AEyeSpacePirateShip;
+class AEyeSurvivor;
+class AEyeTerraBase;
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+struct FEyeSkyLook;
+
+/** Una palla di cannone in volo. */
+struct FEyeCannonball
+{
+	FVector Pos = FVector::ZeroVector;
+	FVector Vel = FVector::ZeroVector;
+	float Life = 0.f;
+	bool bFromPlayer = false;
+	UStaticMeshComponent* Mesh = nullptr;
+};
+
+UCLASS()
+class EYEINTHESKY_API AEyeTerraSpace : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeTerraSpace();
+
+	/** Lo spazio di questa mappa (lo crea la prima volta, solo nella mappa di Terra). */
+	static AEyeTerraSpace* Get(const UObject* Ctx);
+
+	/** 0 = cielo, 1 = spazio: dalla quota della camera. */
+	static float SpaceAlpha(const UObject* Ctx);
+	/** Come appare il mondo nello spazio (nero, stelle, sole bianco). */
+	static FEyeSkyLook SpaceLook();
+	/** La nave-casa e' piu' veloce nel vuoto. */
+	static float SpeedScale(const UObject* Ctx);
+	/** In plancia, nello spazio, Q/E sono le bordate: il corpo non le usa per poteri e calci. */
+	static bool OwnsHelmKeys(const AEyeSurvivor* S);
+	/** Se i piedi sono sul ponte di una nave pirata: la sua cornice (OutOffset, OutCells). */
+	static bool FindDeck(const UObject* Ctx, const FVector& Feet, FVector& OutOffset, const TMap<FIntVector, uint8>*& OutCells);
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Spara una palla (dalla nave-casa o da un pirata). */
+	void FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer);
+
+	/** La nave-casa in volo: centro, avanti, destra (mondo). */
+	bool GetHomeShip(FVector& OutCenter, FVector& OutForward, FVector& OutRight) const;
+	/** Un punto del mondo dentro un blocco della nave-casa in volo? */
+	bool HitsHome(const FVector& P) const;
+
+	AEyeSurvivor* GetPlayer() const;
+	/** Il giocatore torna sulla nave-casa (con la cima dell'arpione). */
+	void ReturnHome(AEyeSurvivor* P);
+
+private:
+	void UpdateStars(const FVector& Cam, float Alpha);
+	void UpdateCannons(float Dt);
+	void UpdateBalls(float Dt);
+	void UpdatePirates(float Dt, float Alpha);
+	void UpdateBoarding(float Dt);
+	void FireHomeBroadside(int32 SideSign);
+	void Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate);
+	AEyeSpacePirateShip* SpawnPirate(bool bAlongside);
+	AEyeSpacePirateShip* FindPirate(bool bDisabledOnly) const;
+	void Hint(AEyeSurvivor* P, const FString& Text, float Every = 4.f);
+	UStaticMeshComponent* Box(const FVector& Size, const FLinearColor& C, float Em = 0.f, const TCHAR* Shape = TEXT("Cube"));
+	void UpdateTest(float Dt);
+
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Stars;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cannons;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> BallPool;
+	UPROPERTY() TArray<TObjectPtr<AEyeSpacePirateShip>> Pirates;
+
+	TArray<FEyeCannonball> Balls;
+	TArray<FVector> StarDirs;
+	/** Coda delle cannonate della nave-casa: lato e tempo. */
+	TArray<TPair<int32, float>> Queued;
+	float Time = 0.f;
+	float ReadyLeft = 0.f;
+	float ReadyRight = 0.f;
+	float SpaceTime = 0.f;
+	float NextPirate = 8.f;
+	float HintTimer = 0.f;
+	FString LastHint;
+	float Alpha = 0.f;
+	TWeakObjectPtr<AEyeSpacePirateShip> Boarded;
+	bool bWasInSpace = false;
+	bool bTest = false;
+	int32 TestStep = 0;
+	float TestTime = 0.f;
+};

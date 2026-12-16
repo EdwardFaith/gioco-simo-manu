@@ -6,6 +6,7 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVehicle.h"
 #include "Core/EyeAssets.h"
+#include "Space/EyeTerraSpace.h"   // SPAZIO
 #include "EyeInTheSky.h"
 
 #include "Camera/CameraComponent.h"
@@ -615,6 +616,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::Five)) { In.SelectWeapon = 4; }
 	if (Press(EKeys::MouseScrollUp)) { In.Scroll = 1; }
 	if (Press(EKeys::MouseScrollDown)) { In.Scroll = -1; }
+	// SPAZIO: in plancia, nello spazio, Q ed E sono le bordate della nave-casa
+	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }
 }
 
 // ----------------------------------------------------------------------
@@ -653,10 +656,12 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	FVector ShipOff = FVector::ZeroVector;
 	AEyeTerraBase* ShipBase = AEyeTerraBase::Get(this);
 	bool bShipFrame = ShipBase && ShipBase->IsAboard(Feet, ShipOff);
+	const TMap<FIntVector, uint8>* SpaceDeck = nullptr;   // SPAZIO: il ponte di una nave pirata abbordata
+	if (!bShipFrame) { bShipFrame = AEyeTerraSpace::FindDeck(this, Feet, ShipOff, SpaceDeck); }
 	if (bShipFrame)
 	{
 		Feet -= ShipOff;
-		W->BeginShipFrame(&ShipBase->GetShipCells());
+		W->BeginShipFrame(SpaceDeck ? SpaceDeck : &ShipBase->GetShipCells());
 	}
 
 	const FRotator YawRot(0.f, Yaw, 0.f);
