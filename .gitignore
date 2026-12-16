@@ -1,0 +1,25 @@
+# Cartelle generate da Unreal (si ricreano da sole)
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+.vs/
+.idea/
+.vscode/
+
+# File di progetto generati
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# Contenuti personali dell'editor
+Content/Developers/
+Content/Collections/
+
+# Pacchetti zip del gioco (si caricano nelle Release di GitHub, non nel repo)
+*.zip
