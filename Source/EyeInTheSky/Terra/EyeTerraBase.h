@@ -110,6 +110,12 @@ public:
 	bool IsShipWorking() const { return bShipWork; }
 	int32 GetShipWorkPercent() const;
 	int32 GetShipDamage() const { return ShipDamage; }
+	/** Lo scafo della nave in volo (0..100): schianti e cannonate lo consumano; a 0 la nave precipita. */
+	float GetShipHull() const { return ShipHull; }
+	/** La nave e' distrutta e sta precipitando. */
+	bool IsWrecking() const { return bFlying && bWrecking; }
+	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */
+	void DamageShip(float Amount, const FVector& At);
 	/** Le prove: una cannonata sul fianco, poi il ragno ripara. */
 	void DebugDamageShip();
 
@@ -227,7 +233,22 @@ private:
 	bool bCeilingSaid = false;
 	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
 	bool TouchesGround(const FIntVector& Off) const;
-	void Land(const FIntVector& Off);
+	void Land(const FIntVector& Off, bool bWreck = false);
+
+	// schianti e scafo
+	float ShipHull = 100.f;
+	bool bWrecking = false;
+	bool bLastLandWreck = false;
+	float FlySpeed = 0.f;          // la velocita' lungo la prua che tiene il pilota (W/S)
+	float CrashCooldown = 0.f;
+	float WarnTimer = 0.f;
+	float WreckTimer = -1.f;
+	/** I punti della pelle esterna della nave (coordinate del decollo): toccano il mondo? */
+	TArray<FVector> SkinPts;
+	int32 CountShipHits(FVector& OutAt) const;
+	void StartWreck();
+	/** Dopo lo schianto finale: il relitto si spacca e il ragno comincia a ripararlo. */
+	void WreckAftermath();
 	FVector ShipOffset = FVector::ZeroVector;   // quanto si e' mossa la nave dal cantiere
 	FVector ShipVel = FVector::ZeroVector;
 	FVector AutoDir = FVector::ZeroVector;

@@ -580,6 +580,8 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			else if (HitsHome(S))
 			{
 				bHit = true;
+				// NAVE: le cannonate consumano lo scafo (lo conta chi guida la nave-casa)
+				if (AEyeTerraBase* HomeB = AEyeTerraBase::Get(this)) { HomeB->DamageShip(5.f, S); }
 				if (FX)
 				{
 					FX->Fireball(S, 260.f);

@@ -562,9 +562,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// La nave-casa in volo: quota, velocita', autopilota
 	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
 	{
-		const FString L1 = FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : (SB->IsHyper() ? TEXT("IPERVELOCITA'") : TEXT("MANUALE"))));
-		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE PRUA (ANCHE SU/GIU')  W AVANTI  SHIFT SPINTA  J IPERVELOCITA'  SPAZIO/CTRL SU/GIU'  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
-		Text(L1, SW * 0.5f, SH - 150.f * U, SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f), 0.8f * U, true);
+		const int32 Hull = FMath::RoundToInt(SB->GetShipHull());
+		const FString L1 = SB->IsWrecking()
+			? FString(TEXT("NAVE-CASA DISTRUTTA: PRECIPITA!"))
+			: FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   SCAFO %d%%   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), Hull, SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : (SB->IsHyper() ? TEXT("IPERVELOCITA'") : TEXT("MANUALE"))));
+		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE PRUA  A/D VIRATA  W ACCELERA  S FRENA  SHIFT SPINTA  J IPERVELOCITA'  SPAZIO/CTRL SU/GIU'  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
+		const FLinearColor C1 = (SB->IsWrecking() || Hull < 25) ? FLinearColor(1.f, 0.15f, 0.1f) : (SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f));
+		Text(L1, SW * 0.5f, SH - 150.f * U, C1, 0.8f * U, true);
 		Text(L2, SW * 0.5f, SH - 125.f * U, CBone, 0.6f * U, true);
 	}
 

@@ -140,6 +140,9 @@ struct FEyeNetShip
 	UPROPERTY() bool bSeated = false;
 	/** All'atterraggio: dove si posa (in blocchi). */
 	UPROPERTY() FIntVector LandOff = FIntVector::ZeroValue;
+	/** Lo scafo (0..100) e se la nave e' un relitto che precipita (o si e' appena schiantata). */
+	UPROPERTY() uint8 Hull = 100;
+	UPROPERTY() bool bWreck = false;
 };
 
 /** Lo stato di un veicolo, come lo vede chi non lo guida. */

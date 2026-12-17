@@ -1364,7 +1364,7 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	{
 		By->CloseMenu();
 		SitDown(By);
-		By->ShowMessage(TEXT("LA CASA SI ALZA. MOUSE: LA PRUA VA DOVE GUARDI (ANCHE IN SU), W AVANTI, SHIFT SPINTA, J IPERVELOCITA', V VISTA, L ATTERRA"), 7.f, true);
+		By->ShowMessage(TEXT("LA CASA SI ALZA. MOUSE PRUA, A/D VIRATA, W ACCELERA, S FRENA, SHIFT SPINTA, J IPERVELOCITA', L ATTERRA. ATTENTO: GLI SCHIANTI LA ROMPONO"), 7.f, true);
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.f); }
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnLaunch(); }
@@ -1422,6 +1422,47 @@ void AEyeTerraBase::LaunchCells()
 	bHyper = false;
 	ShipQuat = FQuat::Identity;
 	ShipPivot = (FVector(ShipMin) + FVector(ShipMax) + FVector(1.f)) * 0.5f * VoxelSize;
+	// la pelle esterna (i blocchi piu' in fuori lungo x, y e z): sono quelli che urtano il mondo
+	{
+		TMap<FIntPoint, FIntPoint> AlongX, AlongY, AlongZ;   // min e max per ogni riga
+		auto Grow = [](TMap<FIntPoint, FIntPoint>& M, const FIntPoint& K, int32 V)
+		{
+			if (FIntPoint* E = M.Find(K)) { E->X = FMath::Min(E->X, V); E->Y = FMath::Max(E->Y, V); }
+			else { M.Add(K, FIntPoint(V, V)); }
+		};
+		for (const TPair<FIntVector, uint8>& C : ShipCells)
+		{
+			Grow(AlongX, FIntPoint(C.Key.Y, C.Key.Z), C.Key.X);
+			Grow(AlongY, FIntPoint(C.Key.X, C.Key.Z), C.Key.Y);
+			Grow(AlongZ, FIntPoint(C.Key.X, C.Key.Y), C.Key.Z);
+		}
+		SkinPts.Reset();
+		for (const TPair<FIntVector, uint8>& C : ShipCells)
+		{
+			const FIntVector& V = C.Key;
+			const FIntPoint& X = AlongX[FIntPoint(V.Y, V.Z)];
+			const FIntPoint& Y = AlongY[FIntPoint(V.X, V.Z)];
+			const FIntPoint& Z = AlongZ[FIntPoint(V.X, V.Y)];
+			if (V.X == X.X || V.X == X.Y || V.Y == Y.X || V.Y == Y.Y || V.Z == Z.X || V.Z == Z.Y)
+			{
+				SkinPts.Add(AEyeVoxelWorld::VoxelCenter(V));
+			}
+		}
+		constexpr int32 MaxSkin = 1500;
+		if (SkinPts.Num() > MaxSkin)
+		{
+			const int32 Step = SkinPts.Num() / MaxSkin + 1;
+			TArray<FVector> Few;
+			for (int32 i = 0; i < SkinPts.Num(); i += Step) { Few.Add(SkinPts[i]); }
+			SkinPts = MoveTemp(Few);
+		}
+	}
+	ShipHull = 100.f;
+	bWrecking = false;
+	bLastLandWreck = false;
+	FlySpeed = 0.f;
+	CrashCooldown = 0.f;
+	WreckTimer = -1.f;
 	EngineLight = NewObject<UPointLightComponent>(this);
 	EngineLight->SetupAttachment(ShipMesh);
 	EngineLight->SetRelativeLocation(ShipLocal(FVector(-9.f, ShipW * 0.5f, 6.f)) - LaunchStart);
@@ -1502,7 +1543,7 @@ bool AEyeTerraBase::TouchesGround(const FIntVector& Off) const
 	return false;
 }
 
-void AEyeTerraBase::Land(const FIntVector& Off)
+void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return; }
@@ -1528,7 +1569,7 @@ void AEyeTerraBase::Land(const FIntVector& Off)
 		for (AEyeSurvivor* S : All)
 		{
 			FVector Dummy;
-			if (S && !S->IsRemoteCopy() && S != Rider.Get() && IsAboard(S->GetActorLocation(), Dummy))
+			if (S && !S->IsRemoteCopy() && !(bSeated && S == Rider.Get()) && IsAboard(S->GetActorLocation(), Dummy))
 			{
 				S->SetActorLocation(FlyLocal(S->GetActorLocation()) + Move + FVector(0, 0, 4.f));
 			}
@@ -1557,12 +1598,38 @@ void AEyeTerraBase::Land(const FIntVector& Off)
 		R->Teleport(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f));
 	}
 	bSeated = false;
-	if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); }
+	bWrecking = false;
+	bLastLandWreck = bWreck;
+	FlySpeed = 0.f;
 	const FVector At = ShipLocal(FVector(ShipLen * 0.5f, ShipW * 0.5f, 0.f));
-	AEyeSurvivor::Shake(this, At, 0.6f, 6000.f);
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 14, 120.f, FLinearColor(0.32f, 0.29f, 0.26f), 3.f, 400.f); }
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); }
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Posati. Casa nuova, stessa casa.")); }
+	if (bWreck)
+	{
+		// il relitto: a chi e' qui vicino lo dice lo schermo, il botto lo sentono tutti
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn()); Me && FVector::Dist(Me->GetActorLocation(), At) < 20000.f)
+			{
+				Me->ShowMessage(TEXT("LA NAVE SI E' SCHIANTATA. IL RAGNO RACCOGLIE I PEZZI E LA RIPARA"), 5.f, true);
+			}
+		}
+		AEyeSurvivor::Shake(this, At, 2.5f, 15000.f);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->Smoke(At, 30, 260.f, FLinearColor(0.14f, 0.13f, 0.12f), 6.f, 600.f);
+			FX->Fireball(At + FVector(0, 0, 300.f), 700.f);
+		}
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), At, 1.f, 0.6f, 40000.f); S->Play2D(TEXT("metal_break"), 1.f, 0.45f); }
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Che botta. Raccolgo i pezzi e saldo, voi non toccate niente.")); }
+		if (!bNetFollower) { WreckTimer = 0.8f; }   // chi la guidava la spacca (i blocchi viaggiano in rete)
+	}
+	else
+	{
+		if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); }
+		AEyeSurvivor::Shake(this, At, 0.6f, 6000.f);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 14, 120.f, FLinearColor(0.32f, 0.29f, 0.26f), 3.f, 400.f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); }
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Posati. Casa nuova, stessa casa.")); }
+	}
 	if (!bNetFollower)
 	{
 		SendNetShip(0.f, true);   // gli altri la posano nello stesso punto
@@ -1576,6 +1643,7 @@ void AEyeTerraBase::SitDown(AEyeSurvivor* By)
 	if (!By || !GetShipCabin(Cab, Look)) { return; }
 	bSeated = true;
 	Rider = By;
+	FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // riparte alla velocita' che aveva
 	By->SetRiding(true);
 	By->Teleport(FlyPoint(Cab));
 	By->SetView(Look.Yaw + ShipYaw, Look.Pitch);
@@ -1657,6 +1725,8 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.Owner = bFlying ? EyeNet::LocalPlayerId(this) : -1;
 	S.bSeated = bSeated;
 	S.LandOff = LastLandOff;
+	S.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(ShipHull), 0, 100);
+	S.bWreck = bWrecking || bLastLandWreck;
 	return S;
 }
 
@@ -1706,6 +1776,19 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		ShipOffset = FVector::Dist(ShipOffset, Target) > (S.bHyper ? 40000.f : 4000.f) ? Target : FMath::VInterpTo(ShipOffset, Target, Dt, 12.f);
 		ShipVel = S.Vel;
 		bHyper = S.bHyper;
+		ShipHull = S.Hull;
+		if (S.bWreck && !bWrecking)
+		{
+			bWrecking = true;
+			if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			{
+				FVector Dummy;
+				if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn()); Me && IsAboard(Me->GetActorLocation(), Dummy))
+				{
+					Me->ShowMessage(TEXT("LA NAVE E' DISTRUTTA E PRECIPITA! TENETEVI!"), 4.f, true);
+				}
+			}
+		}
 		const float K = FMath::Min(1.f, Dt * 12.f);
 		ShipYaw += FMath::FindDeltaAngleDegrees(ShipYaw, S.Yaw) * K;
 		ShipPitch += (S.Pitch - ShipPitch) * K;
@@ -1717,7 +1800,7 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 	{
 		bNetFollower = true;
 		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa atterra (pilota di un altro)"));
-		Land(S.LandOff);
+		Land(S.LandOff, S.bWreck);
 		bNetFollower = false;
 	}
 }
@@ -1775,6 +1858,122 @@ void AEyeTerraBase::UpdateShipVisual(float Dt)
 	}
 	if (LaunchTime < 3.f) { AEyeSurvivor::Shake(this, FlyPoint(LaunchStart), Dt * 2.f, 6000.f); }
 	if (bHyper) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 1.7f, 4000.f); }
+	// scafo rovinato: fuma; distrutta: brucia e lascia la scia mentre cade
+	if (FX && SkinPts.Num() > 0 && (bWrecking || ShipHull < 50.f))
+	{
+		const float Rate = bWrecking ? 0.9f : (ShipHull < 25.f ? 0.4f : 0.15f);
+		if (FMath::FRand() < Rate)
+		{
+			const FVector P = FlyPoint(SkinPts[FMath::RandRange(0, SkinPts.Num() - 1)]);
+			FX->Smoke(P, 1, bWrecking ? 180.f : 90.f, FLinearColor(0.1f, 0.09f, 0.08f), bWrecking ? 4.f : 2.5f, 120.f);
+			if (bWrecking && FMath::FRand() < 0.35f) { FX->Fireball(P, 220.f); }
+		}
+		if (bWrecking) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 1.5f, 5000.f); }
+	}
+}
+
+int32 AEyeTerraBase::CountShipHits(FVector& OutAt) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return 0; }
+	int32 N = 0;
+	FVector Sum = FVector::ZeroVector;
+	for (const FVector& L : SkinPts)
+	{
+		const FVector P = FlyPoint(L);
+		const FIntVector V = AEyeVoxelWorld::ToVoxel(P);
+		if (V.Z >= WorldHeight) { continue; }
+		// sotto il fondo del mondo conta come roccia; le colonne non ancora fatte (255) no
+		const uint8 T = V.Z < 0 ? 1 : W->GetVoxel(V);
+		if (T != 0 && T != 255)
+		{
+			Sum += P;
+			++N;
+		}
+	}
+	if (N > 0) { OutAt = Sum / N; }
+	return N;
+}
+
+void AEyeTerraBase::DamageShip(float Amount, const FVector& At)
+{
+	if (!bFlying || bWrecking || Amount <= 0.f || !IsShipOwner())
+	{
+		return;
+	}
+	const float Was = ShipHull;
+	ShipHull = FMath::Max(0.f, ShipHull - Amount);
+	if (ShipHull <= 0.f)
+	{
+		StartWreck();
+		return;
+	}
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	{
+		if (Was >= 50.f && ShipHull < 50.f) { Bot->Say(TEXT("Scafo a meta'. Piano con le manovre.")); }
+		else if (Was >= 25.f && ShipHull < 25.f) { Bot->Say(TEXT("Scafo quasi andato! Ancora un colpo e cadiamo.")); }
+	}
+	SendNetShip(0.f, true);
+}
+
+void AEyeTerraBase::StartWreck()
+{
+	if (!bFlying || bWrecking)
+	{
+		return;
+	}
+	bWrecking = true;
+	ShipHull = 0.f;
+	bHyper = false;
+	bAutopilot = false;
+	bLanding = false;
+	FlySpeed = 0.f;
+	// il pilota viene sbalzato dal sedile (resta dentro: cade con la nave)
+	AEyeSurvivor* R = Rider.Get();
+	FVector Cab;
+	FRotator Look;
+	if (R && bSeated && GetShipCabin(Cab, Look))
+	{
+		bSeated = false;
+		R->SetRiding(false);
+		R->Teleport(FlyPoint(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f)));
+	}
+	bSeated = false;
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		FVector Dummy;
+		if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn()); Me && IsAboard(Me->GetActorLocation(), Dummy))
+		{
+			Me->ShowMessage(TEXT("LA NAVE E' DISTRUTTA E PRECIPITA! TENETEVI!"), 4.f, true);
+		}
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		for (int32 i = 0; i < 4 && SkinPts.Num() > 0; ++i) { FX->Fireball(FlyPoint(SkinPts[FMath::RandRange(0, SkinPts.Num() - 1)]), 500.f); }
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), GetShipCenter(), 1.f, 0.7f, 40000.f); }
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Perdiamo quota! Aggrappatevi a qualcosa!")); }
+	AEyeSurvivor::Shake(this, GetShipCenter(), 2.f, 8000.f);
+	SendNetShip(0.f, true);
+}
+
+void AEyeTerraBase::WreckAftermath()
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || bFlying || Shipyard == INDEX_NONE)
+	{
+		return;
+	}
+	// il relitto si spacca: un'esplosione in mezzo e squarci sui fianchi (blocchi veri: viaggiano in rete)
+	W->Detonate(ShipLocal(FVector(ShipLen * 0.45f, ShipW * 0.5f, 6.f)), 380.f, 30.f, this);
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const float Y = FMath::RandBool() ? FMath::FRandRange(-0.5f, 3.f) : FMath::FRandRange(ShipW - 3.f, ShipW + 0.5f);
+		W->Carve(ShipLocal(FVector(FMath::FRandRange(2.f, ShipLen - 3.f), Y, FMath::FRandRange(2.f, 12.f))), FMath::FRandRange(180.f, 320.f), true, 30);
+	}
+	// il ragno comincia subito a rimetterla in sesto (poi si riparte dalla plancia)
+	ShipDamage = FindShipDamage(nullptr);
+	if (ShipDamage > 0 && !bShipWork) { StartShipWork(-1); }
 }
 
 void AEyeTerraBase::UpdateFlight(float Dt)
@@ -1804,7 +2003,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		else if (!bSeated && !Me->IsRiding() && Hit(EKeys::F) && FVector::Dist(Me->GetActorLocation(), FlyPoint(Cab)) < 260.f)
 		{
 			const AEyeNetState* NS = AEyeNetState::Get(this);
-			if (EyeNet::IsNet(this) && NS && NS->Ship.bSeated && !bOwner)
+			if (bWrecking)
+			{
+				Me->ShowMessage(TEXT("I COMANDI NON RISPONDONO: LA NAVE PRECIPITA!"), 2.f, true);
+			}
+			else if (EyeNet::IsNet(this) && NS && NS->Ship.bSeated && !bOwner)
 			{
 				Me->ShowMessage(TEXT("IN PLANCIA C'E' GIA' UN PILOTA: FAI DA EQUIPAGGIO (F AI CANNONI)"), 2.5f);
 			}
@@ -1862,13 +2065,29 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	float PitchTo = 0.f;                           // il beccheggio voluto (di base: dritta)
 	const float Alt = GetShipAltitude();
 	const float SpaceScale = AEyeTerraSpace::SpeedScale(this);
-	constexpr float MaxPitch = 70.f;
+	constexpr float MaxPitch = 80.f;
+	bool bManual = false;    // la guida a mano: niente "mani invisibili" che la tengono su, ci si puo' schiantare
+	float Bank = 0.f;        // A/D: rollio in piu' in virata
+	CrashCooldown -= Dt;
+	WarnTimer -= Dt;
+	if (bWrecking)
+	{
+		bLanding = false;
+		bAutopilot = false;
+	}
 	if (LaunchTime < 2.5f)
 	{
 		// si stacca dal cantiere: dritta, liscia, senza scatti
 		const float U = FMath::Clamp(LaunchTime / 2.f, 0.f, 1.f);
 		Want = FVector(0, 0, 1400.f * U * U * (3.f - 2.f * U));
 		bHyper = false;
+	}
+	else if (bWrecking)
+	{
+		// distrutta: niente motori, cade di muso girando su se stessa
+		bHyper = false;
+		PitchTo = -30.f;
+		Want = ShipVel;
 	}
 	else if (bLanding)
 	{
@@ -1890,7 +2109,12 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	else if (bSeated && R && !R->IsInMenu())
 	{
 		// come un caccia spaziale: la PRUA va dove guardi col mouse (anche in su e in giu'), e la nave
-		// vola dove punta la prua. Chi e' dentro si inclina con lei.
+		// vola dove punta la prua, con lo slancio che ha. Chi e' dentro si inclina con lei.
+		bManual = true;
+		// A/D: virata (la vista gira, la prua la segue e la nave si piega di piu')
+		const float Turn = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		if (Turn != 0.f) { R->SetView(R->GetView().Yaw + Turn * 80.f * Dt, R->GetView().Pitch); }
+		Bank = Turn * 25.f;
 		const FRotator V(FMath::Clamp(R->GetView().Pitch, -MaxPitch, MaxPitch), R->GetView().Yaw, 0.f);
 		TurnTo = V.Yaw;
 		PitchTo = V.Pitch;
@@ -1908,16 +2132,14 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			}
 		}
 		const bool bBoost = Down(EKeys::LeftShift);
-		MaxSpeed = (bHyper ? 30000.f : (bBoost ? 12000.f : 3500.f)) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
-		const FVector Nose = GetShipForward();
-		float Thrust = 0.f;
-		if (Down(EKeys::W)) { Thrust += 1.f; }
-		if (Down(EKeys::S)) { Thrust -= 0.5f; }
-		if (bHyper) { Thrust = FMath::Max(Thrust, 1.f); }   // in ipervelocita' corre da sola
-		Want = Nose * Thrust * MaxSpeed;
-		const float Strafe = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
-		// A/D: di lato, rispetto alla prua
-		Want += GetShipYawQuat().RotateVector(FVector(0.f, ShipDirX >= 0 ? 1.f : -1.f, 0.f)) * Strafe * 1800.f * SpaceScale;
+		MaxSpeed = (bHyper ? 30000.f : (bBoost ? 12000.f : 4500.f)) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
+		// la velocita' la tieni tu: W accelera, S frena fino a fermarsi in aria, senza niente plana
+		if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 12000.f); }   // in ipervelocita' corre da sola
+		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
+		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, 4500.f); }
+		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Min(FlySpeed, 1600.f * SpaceScale), Dt, 1800.f); }
+		Want = GetShipForward() * FlySpeed;
+		if (bBoost && FlySpeed > 6000.f) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.8f, 4000.f); }
 		// Spazio / Ctrl: su e giu' dritti (con Shift a razzo)
 		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 32000.f : 3000.f; }
 		if (Down(EKeys::LeftControl) || Down(EKeys::C)) { Want.Z -= bBoost ? 20000.f : 3000.f; }
@@ -1926,16 +2148,40 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	{
 		bHyper = false;   // nessuno al timone: si ferma e si raddrizza
 	}
-	// vicino al suolo la prua non punta giu' troppo
-	if (Alt < 6000.f) { PitchTo = FMath::Max(PitchTo, -15.f - 45.f * FMath::Clamp((Alt - 1500.f) / 4500.f, 0.f, 1.f)); }
+	if (!bManual)
+	{
+		FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // se ti siedi, riparte da qui
+	}
+	// vicino al suolo la prua non punta giu' troppo (a mano invece si': sta a te tirare su)
+	if (Alt < 6000.f && !bManual && !bWrecking) { PitchTo = FMath::Max(PitchTo, -15.f - 45.f * FMath::Clamp((Alt - 1500.f) / 4500.f, 0.f, 1.f)); }
 	// accelera con peso, ma la spinta verticale e' forte
 	const FVector OldOff = ShipOffset;
 	const FQuat OldQ = ShipQuat;
 	const float OldYaw = ShipYaw;
-	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, bHyper ? 1.6f : (Want.Size() > 9000.f ? 2.2f : 1.4f));
+	const float OldPitch = ShipPitch;
+	const float OldRoll = ShipRoll;
+	if (bWrecking)
+	{
+		// cade: la gravita' tira giu', l'aria frena il resto
+		ShipVel.Z -= 2000.f * Dt;
+		ShipVel.X *= 1.f - 0.35f * Dt;
+		ShipVel.Y *= 1.f - 0.35f * Dt;
+	}
+	else
+	{
+		// a mano la nave segue la prua in fretta (poca deriva); da sola ha piu' peso
+		ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, bHyper ? 1.6f : (bManual ? 3.f : (Want.Size() > 9000.f ? 2.2f : 1.4f)));
+	}
+	// a mano: avviso se stai per piantarti nel terreno
+	if (bManual && R && WarnTimer <= 0.f && ShipVel.Z < -600.f && Alt + ShipVel.Z * 1.5f < 0.f)
+	{
+		WarnTimer = 1.2f;
+		R->ShowMessage(TEXT("TERRENO! TIRA SU!"), 1.f, true);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.7f, 1.6f); }
+	}
 	// non entra nel terreno: la nave inclinata scende di piu' con la coda (o la prua)
 	const float MinAlt = 1200.f + FMath::Abs(FMath::Sin(FMath::DegreesToRadians(ShipPitch))) * ShipLen * VoxelSize * 0.5f + FMath::Abs(FMath::Sin(FMath::DegreesToRadians(ShipRoll))) * ShipW * VoxelSize * 0.5f;
-	if (LaunchTime > 2.5f && !bLanding)
+	if (LaunchTime > 2.5f && !bLanding && !bManual && !bWrecking)
 	{
 		if (Alt < MinAlt) { ShipVel.Z = FMath::Max(ShipVel.Z, (MinAlt - Alt) * 2.f); }
 		// in picchiata veloce: frena prima di toccare
@@ -1957,24 +2203,111 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 	}
 	ShipOffset += ShipVel * Dt;
-	// la prua gira (imbardata fino a 60 gradi al secondo, beccheggio 45), e in virata si piega
+	// la prua gira (a mano: imbardata fino a 100 gradi al secondo, beccheggio 80), e in virata si piega
+	const float YawMax = bManual ? 100.f : 60.f;
+	const float PitchMax = bManual ? 80.f : 45.f;
+	const float Resp = bManual ? 5.f : 4.f;
 	float YawRate = 0.f;
 	if (TurnTo != TNumericLimits<float>::Max())
 	{
 		const float Now = GetShipForward().Rotation().Yaw;
 		const float D = bLanding ? FMath::FindDeltaAngleDegrees(ShipYaw, 0.f) : FMath::FindDeltaAngleDegrees(Now, TurnTo);
-		const float Step = FMath::Clamp(D * FMath::Min(1.f, Dt * 4.f), -60.f * Dt, 60.f * Dt);
+		const float Step = FMath::Clamp(D * FMath::Min(1.f, Dt * Resp), -YawMax * Dt, YawMax * Dt);
 		ShipYaw += Step;
 		YawRate = Step / FMath::Max(Dt, 0.001f);
 		if (bLanding && FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f) { ShipYaw = 0.f; }
 	}
-	const float PStep = FMath::Clamp((PitchTo - ShipPitch) * FMath::Min(1.f, Dt * 4.f), -45.f * Dt, 45.f * Dt);
+	if (bWrecking) { ShipYaw += 14.f * Dt; }   // il relitto gira su se stesso
+	const float PStep = FMath::Clamp((PitchTo - ShipPitch) * FMath::Min(1.f, Dt * Resp), -PitchMax * Dt, PitchMax * Dt);
 	ShipPitch = FMath::Clamp(ShipPitch + PStep, -MaxPitch, MaxPitch);
-	const float RollTo = bLanding ? 0.f : FMath::Clamp(YawRate * 0.45f, -28.f, 28.f);
-	ShipRoll = FMath::FInterpTo(ShipRoll, RollTo, Dt, 3.f);
+	const float RollTo = bLanding ? 0.f : (bWrecking ? 38.f : FMath::Clamp(YawRate * 0.5f + Bank, -55.f, 55.f));
+	ShipRoll = FMath::FInterpTo(ShipRoll, RollTo, Dt, bManual ? 5.f : 3.f);
 	if (bLanding && FMath::Abs(ShipPitch) < 0.5f) { ShipPitch = 0.f; }
 	if (bLanding && FMath::Abs(ShipRoll) < 0.5f) { ShipRoll = 0.f; }
 	MakeShipQuat();
+
+	// SCHIANTI: la pelle della nave tocca il mondo (palazzi, montagne) o va sotto il terreno / il mare
+	if (LaunchTime > 2.5f && !bLanding)
+	{
+		FVector At = FVector::ZeroVector;
+		const int32 Hits = CountShipHits(At);
+		const float AltNow = GetShipAltitude();
+		if (bWrecking)
+		{
+			if (Hits > 0 || AltNow < 80.f)
+			{
+				// il relitto tocca terra: i blocchi tornano nel mondo dove e' caduto
+				FIntVector Off(FMath::RoundToInt(ShipOffset.X / VoxelSize), FMath::RoundToInt(ShipOffset.Y / VoxelSize), FMath::FloorToInt(ShipOffset.Z / VoxelSize));
+				// si posa sopra quello che ha colpito (non dentro la roccia: chi e' a bordo resterebbe murato)
+				if (const AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this))
+				{
+					for (int32 Up = 0; Up < 40; ++Up)
+					{
+						bool bInside = false;
+						for (const TPair<FIntVector, uint8>& C : ShipCells)
+						{
+							const uint8 T = WW->GetVoxel(C.Key + Off);
+							if (T != 0 && T != 255) { bInside = true; break; }
+						}
+						if (!bInside) { break; }
+						++Off.Z;
+					}
+				}
+				CarryAboard(OldOff, OldQ, OldYaw);   // chi e' dentro cade con lei fino all'ultimo
+				Land(Off, true);
+				return;
+			}
+		}
+		else if (Hits > 0 || AltNow < -150.f)
+		{
+			if (Hits == 0) { At = GetShipCenter() - FVector(0.f, 0.f, 300.f); }
+			const float Speed = ShipVel.Size();
+			const FVector Dir = ShipVel.GetSafeNormal();
+			// non si entra nei muri: torna dove era un attimo fa
+			ShipOffset = OldOff;
+			ShipYaw = OldYaw;
+			ShipPitch = OldPitch;
+			ShipRoll = OldRoll;
+			MakeShipQuat();
+			AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			if (CrashCooldown <= 0.f && Speed > 700.f)
+			{
+				// lo SCHIANTO: sfonda quello che trova (palazzi, rocce) e la nave si ammacca
+				CrashCooldown = 0.4f;
+				const float Rad = FMath::Clamp(200.f + Speed * 0.08f, 280.f, 950.f);
+				if (W && Hits > 0) { W->Carve(At + Dir * Rad * 0.3f, Rad, true, 50); }
+				if (W) { W->DetonateFX(At, Rad * 0.7f); }
+				AEyeSurvivor::Shake(this, At, FMath::Min(2.5f, Speed / 3000.f), 9000.f);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.6f, 20000.f); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, -Dir, 40, FLinearColor(1.f, 0.6f, 0.2f), 2500.f); }
+				const bool bPlow = Speed > 4500.f && Hits > 0;   // forte: passa attraverso
+				if (bPlow)
+				{
+					ShipVel *= 0.6f;
+				}
+				else
+				{
+					ShipVel = -ShipVel * 0.3f;
+					ShipVel.Z = FMath::Max(ShipVel.Z, 600.f);
+				}
+				FlySpeed = bPlow ? ShipVel.Size() : 0.f;
+				DamageShip((Speed - 700.f) / 120.f, At);
+				if (R && bSeated && !bWrecking)
+				{
+					R->ShowMessage(FString::Printf(TEXT("SCHIANTO! SCAFO %d%%"), FMath::RoundToInt(ShipHull)), 2.f, true);
+				}
+			}
+			else
+			{
+				// striscia (o subito dopo un urto): se corre ancora, sfonda un po'; se no si stacca
+				if (W && Hits > 0 && Speed > 2500.f) { W->Carve(At + Dir * 150.f, 320.f, true, 6); }
+				ShipVel *= Speed > 2500.f ? 0.85f : 0.4f;
+				ShipVel.Z = FMath::Max(ShipVel.Z, 250.f);
+				FlySpeed = FMath::Min(FlySpeed, ShipVel.Size());
+				ShipOffset.Z += 30.f;
+			}
+		}
+	}
 	// chi cammina dentro viaggia con la nave, e si inclina con lei (non scivola piu' fuori)
 	CarryAboard(OldOff, OldQ, OldYaw);
 	// si posa: appena un blocco della pancia tocca qualcosa, la nave torna blocchi nel mondo
@@ -2090,6 +2423,15 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			break;
 		default:
 			break;
+		}
+	}
+	if (WreckTimer > 0.f)
+	{
+		WreckTimer -= Dt;
+		if (WreckTimer <= 0.f)
+		{
+			WreckTimer = -1.f;
+			WreckAftermath();
 		}
 	}
 	UpdateShipWork(Dt);

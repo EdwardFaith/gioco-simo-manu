@@ -89,3 +89,14 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
     `Pitch`, `Roll`, `bHyper`.
   - Decollo senza tremolio (la mesh resta sui blocchi veri), meno fumo/fiammate.
   - Cielo: tolte le lune/pianeti (`EyeTerraSky`). Spazio piu' vicino: 750 m -> 1,2 km (prima 1,3 -> 2,1).
+
+- 2026-12-17, Claude di Manu (su `main`, unito il ramo `claude/vigilant-bardeen-7kkwah`): NAVE PIU' DINAMICA, SCHIANTI, SCAFO.
+  - Guida a mano: velocita' "tenuta" (`FlySpeed`): W accelera, S frena fino a fermarsi, senza niente plana.
+    A/D = virata (gira la vista, la prua segue, rollio fino a 55 gradi). Beccheggio fino a 80 gradi,
+    imbardata fino a 100 gradi/s. A mano non c'e' piu' la "quota minima" invisibile: ci si schianta.
+  - Schianti: `SkinPts` (pelle esterna della nave, calcolata in `LaunchCells`) contro i voxel
+    (`CountShipHits`). Forte = `Carve` (sfonda palazzi/rocce, i blocchi viaggiano in rete) + danno allo
+    scafo; piano = rimbalza. Sotto il terreno/mare conta come schianto.
+  - Scafo `ShipHull` 0..100 (`DamageShip`, anche le cannonate pirata: riga `// NAVE` in `EyeTerraSpace.cpp`).
+    A 0: `StartWreck`, la nave precipita; a terra `Land(Off, true)`, poi `WreckAftermath` la squarcia e
+    il ragno la ripara da solo. In rete: `FEyeNetShip::Hull` e `bWreck`.
