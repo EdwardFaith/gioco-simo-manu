@@ -273,3 +273,14 @@ Per non lavorare mai sugli stessi pezzi:
 - Menu: pagina `JoinSetup` (fazione, vestito, classe) prima di entrare da Steam o con l'IP (`PendingJoin`).
 - Prova: `-EyeBaseTest` (basi nel log, nave posata su una piazzola, si sta in piedi sul ponte, al timone; foto EyeBaseField).
 - Rinascita (Respawn): per ora invariata (letto o base di casa); la riga AEyeGrave::Find di Edward non e' toccata.
+
+### 2026-12-17 (11) - Claude di Simo: IN CORSO, ARREMBAGGIO COME IL MEGAZORD (prendo un pezzo della fase F: solo l'abbordaggio)
+Richiesta dell'utente: gli abbordaggi devono funzionare come le unioni delle navi alleate (megazord).
+La nave pirata in avaria viene presa coi rampini, accosta al fianco della nave-casa (posto 0/1 del megazord), i suoi
+blocchi entrano in `ShipCells` con la passerella; finito l'arrembaggio si stacca e salta in aria.
+Tocco SOLO:
+- `Space/EyeSpacePirates.*` (stato "agganciata": ToWorld/ToShip passano dalla nave-casa, Sink la stacca);
+- `Space/EyeTerraSpace.cpp` SOLO `Board`, `ReturnHome`, `UpdateBoarding` (+ i passi della prova dell'arrembaggio);
+- `Terra/EyeTerraBase.h` SOLO la parte del megazord (`SetDockSource`, `PirateMask`, `DockSource[4]`) e il corpo di
+  `SyncDocks/MergeDock` che sta in `Terra/EyeWingShip.cpp`. Non tocco DamageShip/UpdateFlight.
+Il resto della fase F (soldati, carri, battaglie) resta libero.
