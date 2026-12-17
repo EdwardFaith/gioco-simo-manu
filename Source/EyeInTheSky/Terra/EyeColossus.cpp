@@ -226,6 +226,10 @@ void AEyeColossi::BuildChoir(FEyeColossus& C)
 void AEyeColossi::BeginPlay()
 {
 	Super::BeginPlay();
+	// FASE E: i quattro colossi lontani (il pastore a margherita, la citta' che cammina, la madre d'oro, il
+	// coro celeste) sono stati tolti su richiesta dell'utente: al loro posto ci sono i giganti a blocchi
+	// (Terra/EyeGiant), che si avvicinano e si combattono. Questo attore resta per farli arrivare.
+	if (bOldColossi)
 	for (int32 i = 0; i < 4; ++i)
 	{
 		FEyeColossus C;
