@@ -35,6 +35,7 @@ namespace
 AEyeSpiderBot::AEyeSpiderBot()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;   // dopo la nave-casa e chi ci cammina: niente tremolio in volo
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 

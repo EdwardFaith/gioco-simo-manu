@@ -82,7 +82,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 		BlastRemesh -= Dt;
 		if (BlastRemesh < 0.f && ShipMesh)
 		{
-			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->BuildCellMesh(ShipCells, ShipMin, ShipMesh); }
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->BuildCellMesh(ShipCells, MeshMin, ShipMesh); }
 		}
 	}
 }
@@ -128,13 +128,9 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	if (bHelm && PC && PC->WasInputKeyJustPressed(EKeys::J))
 	{
 		AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
-		if (A < 0.5f)
+		if (A < 0.5f || !Sp || Sp->GetAimedPlanet() < 0)
 		{
-			Me->ShowMessage(TEXT("IL SALTO OLTRE LA LUCE SI FA NELLO SPAZIO: SALI (SHIFT + SPAZIO)"), 2.5f, true);
-		}
-		else if (!Sp || Sp->GetAimedPlanet() < 0)
-		{
-			Me->ShowMessage(TEXT("GUARDA UN PIANETA NEL CIELO E TIENI J"), 2.5f, true);
+			// solo l'ipervelocita' (la accende UpdateFlight)
 		}
 		else if (Energy < 30.f)
 		{
@@ -156,6 +152,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			WarpTime = 0.f;
 			WarpCharge = 0.f;
 			bWarpJumped = false;
+			bHyper = false;
 			Energy -= 30.f;
 			Me->ShowMessage(FString::Printf(TEXT("SALTO VERSO %s"), *Planet(Aimed).Name), 2.f, true);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }
@@ -269,6 +266,16 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), From, 0.9f, FMath::FRandRange(1.0f, 1.2f), 12000.f); }
 	AEyeSurvivor::Shake(this, Eye, 0.18f, 3000.f);
 	if (EyeNet::IsNet(this)) { Me->SendCannonShot(From + Dir * 150.f, Vel); }
+	// MEGAZORD: sparano anche i cannoni di prua delle navi agganciate
+	for (int32 s = 0; s < 4; ++s)
+	{
+		if (!IsDocked(s)) { continue; }
+		const FVector F2 = FlyPoint(ShipLocal(FVector(VLen + 0.5f, DockOffsetY(s) + (HelmGunSide ? 4.f : 15.f), 7.f)));
+		const FVector D2 = (Target - F2).GetSafeNormal();
+		Sp->FireCannonball(F2 + D2 * 150.f, D2 * 16000.f + ShipVel, true);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(F2, FLinearColor(1.f, 0.6f, 0.25f), 10.f, 1400.f, 0.12f); }
+		if (EyeNet::IsNet(this)) { Me->SendCannonShot(F2 + D2 * 150.f, D2 * 16000.f + ShipVel); }
+	}
 }
 
 // ----------------------------------------------------------------------

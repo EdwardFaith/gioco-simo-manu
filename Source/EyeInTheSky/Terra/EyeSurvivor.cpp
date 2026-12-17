@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraPlaces.h"
@@ -212,7 +213,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
 		FVector Dummy;
-		if (B->IsFlying() && (bRiding || B->IsAboard(P.Pos, Dummy)))
+		if (B->IsFlying() && ((bRiding && !AEyeWingShip::PilotedBy(this)) || B->IsAboard(P.Pos, Dummy)))
 		{
 			P.Pos = B->FlyLocal(GetActorLocation());
 			P.Yaw = Yaw - B->GetShipYaw();
@@ -1432,15 +1433,17 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
-		if (ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this && ShipB->IsThirdPerson())
+		AEyeWingShip* WingB = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;   // la tua nave personale
+		if (WingB || (ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this && ShipB->IsThirdPerson()))
 		{
+			const FVector Center = WingB ? WingB->GetActorLocation() : ShipB->GetShipCenter();
 			const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
-			const FVector Want = ShipB->GetShipCenter() - Dir * 5600.f + FVector(0.f, 0.f, 1500.f);
+			const FVector Want = Center - Dir * 5600.f + FVector(0.f, 0.f, 1500.f);
 			ShipCam = bShipCamOn ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
 			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
 			bShipCamOn = true;
 			Camera->SetWorldLocation(ShipCam);
-			Camera->SetWorldRotation((ShipB->GetShipCenter() + Dir * 3000.f - ShipCam).Rotation());
+			Camera->SetWorldRotation((Center + Dir * 3000.f - ShipCam).Rotation());
 		}
 		else if (bShipCamOn)
 		{
@@ -1460,6 +1463,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		FVector HyperOff;
 		if (bRiding || HB->IsAboard(GetActorLocation(), HyperOff)) { TargetFov = HB->IsHyper() ? FMath::Max(122.f, TargetFov + HB->GetFovKick()) : TargetFov + HB->GetFovKick(); }
 	}
+	// il cannocchiale del cassero: zoom forte
+	TargetFov = FMath::Lerp(TargetFov, 14.f, Spyglass);
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
 	Camera->SetFieldOfView(Fov);
 	// le armi hanno un campo visivo loro: non si deformano correndo, si avvicinano mirando
@@ -2095,6 +2100,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
+	Damage *= 0.5f;   // FACILE (per provare): meta' dei danni
 	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
 	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
@@ -2182,6 +2188,16 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	// prima si muove la nave-casa, poi chi ci sta dentro: cosi' la telecamera non resta indietro di un
+	// fotogramma (in volo veloce la nave e il ragno sembravano tremare)
+	if (!bAfterShip)
+	{
+		if (AEyeTerraBase* SB = AEyeTerraBase::Get(this))
+		{
+			AddTickPrerequisiteActor(SB);
+			bAfterShip = true;
+		}
+	}
 
 	// RETE: prima si decide chi sono; la copia di un altro segue solo la sua posa
 	if (!bNetDecided)
@@ -2259,7 +2275,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	SendPose(Dt);
 
 	// Vita che torna se nessuno ti colpisce per un po' (e se non hai fame ne' sete)
-	if (!bDead && Time - LastHurt > 5.f && Health < 100.f && Hunger > 15.f && Thirst > 15.f)
+	if (!bDead && Time - LastHurt > 3.f && Health < 100.f && Hunger > 15.f && Thirst > 15.f)   // FACILE: si guarisce prima
 	{
 		Health = FMath::Min(100.f, Health + 14.f * Dt);
 	}

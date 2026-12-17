@@ -26,8 +26,8 @@ using namespace EyeItems;
 
 namespace
 {
-	constexpr float HungerTime = 1500.f;   // secondi da sazio a morto di fame (25 minuti)
-	constexpr float ThirstTime = 1000.f;   // da dissetato a secco (circa 17 minuti)
+	constexpr float HungerTime = 3600.f;   // FACILE (per provare): un'ora da sazio a morto di fame (era 25 minuti)
+	constexpr float ThirstTime = 2700.f;   // FACILE: 45 minuti (erano 17)
 
 	void Sfx2D(const UObject* Ctx, const TCHAR* Name, float Vol = 0.8f, float Pitch = 1.f)
 	{
@@ -960,6 +960,8 @@ void AEyeSurvivor::MakeStartCamp()
 	Base->PlaceFree(EyeItems::B_Campfire, At(-30.f, -26.f, B.Floor), 0.f);
 	// la nave sul tetto, finita: vola sul pianeta e va nello spazio da subito
 	Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
+	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per la dispensa della nave
+	GiveItem(Food, 8); GiveItem(Water, 8); GiveItem(Medkit, 4); GiveItem(Teeth, 60); GiveItem(Meat, 3);
 	// le torrette in cima alla rampa del garage
 	Base->PlaceFree(EyeItems::B_Turret, At(-11.f, -60.f, B.Ground), -90.f);
 	Base->PlaceFree(EyeItems::B_Turret, At(11.f, -60.f, B.Ground), -90.f);

@@ -22,11 +22,13 @@ namespace EyeTerra
 	constexpr int32 WaterLevel = 34;           // voxel: sotto c'e' il mare tossico
 	constexpr uint8 BloodFlag = 0x80;          // bit alto: blocco sporco di sangue
 
-	// --- I PIANETI: lo stesso mondo infinito, a 200 km l'uno dall'altro lungo X. Ognuno ha i suoi
+	// --- I PIANETI: lo stesso mondo infinito, a 60 km l'uno dall'altro lungo X. Ognuno ha i suoi
 	// biomi e il suo cielo; ci si va col SALTO della nave-casa (Space/EyeTerraSpace), niente caricamenti.
 	// I pianeti sono INFINITI e generati dal numero (0 = Terra; 1, 2, 3... e -1, -2...): piu' esplori,
 	// piu' ne trovi. Ognuno ha nome, biomi, flora (il blocco dell'erba e delle foglie) e fauna sue.
-	constexpr int32 PlanetSpacing = 400000;    // voxel (200 km)
+	constexpr int32 PlanetSpacing = 120000;    // voxel (60 km): in ipervelocita' dall'orbita meno di 30 secondi
+	/** Quanto e' grande il pianeta visto dall'orbita (raggio in uu): una sfera sotto la sua fascia di mondo. */
+	inline double PlanetVisualRadius(float Size) { return (double)PlanetSpacing * VoxelSize * Size * 2.6; }
 	/** Su che pianeta e' questa colonna (0 = Terra). */
 	inline int32 PlanetAt(int32 VoxelX)
 	{

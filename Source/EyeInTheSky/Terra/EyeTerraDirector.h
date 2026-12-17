@@ -201,6 +201,8 @@ public:
 	UFUNCTION(Server, Unreliable) void Server_Shot(const FEyeNetShot& Shot);
 	/** La nave-casa: lo stato di chi la guida. */
 	UFUNCTION(Server, Reliable) void Server_Ship(const FEyeNetShip& S);
+	/** La nave personale (una per giocatore): stato e aggancio al megazord. */
+	UFUNCTION(Server, Unreliable) void Server_Wing(const FEyeNetWing& W);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

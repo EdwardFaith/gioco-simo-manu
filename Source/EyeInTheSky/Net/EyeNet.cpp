@@ -355,6 +355,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeNetState, DayTime);
 	DOREPLIFETIME(AEyeNetState, Ship);
+	DOREPLIFETIME(AEyeNetState, Wings);
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
@@ -641,6 +642,26 @@ void UEyeSessions::SetFaction(int32 F)
 		GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("Faction"), FMath::Clamp(F, 0, (int32)EyeFaction::Count - 1), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+}
+
+void AEyeNetState::SetWing(const FEyeNetWing& W)
+{
+	for (FEyeNetWing& E : Wings)
+	{
+		if (E.Owner == W.Owner) { E = W; ForceNetUpdate(); return; }
+	}
+	Wings.Add(W);
+	ForceNetUpdate();
+}
+
+void AEyeTerraController::Server_Wing_Implementation(const FEyeNetWing& W)
+{
+	// la nave personale: il padrone manda lo stato, il server lo passa a tutti
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS || !PlayerState) { return; }
+	FEyeNetWing C = W;
+	C.Owner = PlayerState->GetPlayerId();
+	NS->SetWing(C);
 }
 
 void AEyeTerraController::Server_Ship_Implementation(const FEyeNetShip& S)

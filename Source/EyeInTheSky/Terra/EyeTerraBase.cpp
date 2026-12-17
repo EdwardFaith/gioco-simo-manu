@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraFX.h"
@@ -721,14 +722,8 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 				if (k <= Span / 2 && x <= 26) { Put(x, -k, 8, Hull); Put(x, ShipW - 1 + k, 8, Hull); }
 			}
 		}
-		// la deriva
-		for (int32 x = 0; x <= 9; ++x)
-		for (int32 z = 13; z <= 13 + (9 - x) / 2 + 1; ++z)
-		{
-			Put(x, 9, z, Hull);
-			Put(x, 10, z, Hull);
-		}
-		Put(0, 9, 19, Lamp); Put(0, 10, 19, Lamp);
+		// IL PONTE DI COPERTA E IL CASSERO (al posto della deriva): tutto si cammina
+		ShipDeckBlocks(Out);
 		// IL VELIERO: tre alberi sul dorso con i pennoni (le vele di luce si aprono in volo), il bompresso a prua,
 		// le lanterne di poppa e le coffe con la lanterna in cima
 		for (int32 Mx : { 16, 31, 44 })
@@ -786,6 +781,103 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 	}
 }
 
+void AEyeTerraBase::ShipDeckBlocks(TArray<FEyeShipVox>& Out) const
+{
+	// Coordinate della nave: x 0 poppa .. 59 prua, y 0..19, il dorso dello scafo finisce a z 13.
+	//  - PONTE DI COPERTA a z 14 (si cammina da z 15), x 0..48, con le murate alte 1 m;
+	//  - sotto, fra scafo tondo e ponte, il fasciame dritto (fianchi da galeone);
+	//  - la SCALA vera: dall'officina (x 12, y 14..15) sale verso prua fino al ponte (esce a x 24);
+	//  - il CASSERO a poppa (x 0..11, z 15..19): la cabina del capitano (carta stellare, armeria, branda);
+	//  - sopra, il CASSERETTO (z 20): timone, campana, cannocchiale; ci si sale dalla scaletta a y 1..2.
+	auto Put = [&Out](int32 X, int32 Y, int32 Z, uint8 T) { Out.Add({ FIntVector(X, Y, Z), T }); };
+	constexpr int32 DeckZ = 14, DeckEnd = 48, CasX = 11, RoofZ = 20;
+	// i fianchi dritti fino al ponte
+	for (int32 x = 0; x <= DeckEnd; ++x)
+	for (int32 y = 0; y < ShipW; ++y)
+	for (int32 z = 10; z <= 13; ++z)
+	{
+		if (!InHull(x, y, z) && (y <= 1 || y >= ShipW - 2 || z >= 12 || x == 0)) { Put(x, y, z, (z == 11) ? Bark : Plank); }
+	}
+	// il ponte: tavole, bordo di trave, il lucernario del soggiorno resta vetro
+	for (int32 x = 0; x <= DeckEnd; ++x)
+	for (int32 y = 0; y < ShipW; ++y)
+	{
+		const bool bEdge = y == 0 || y == ShipW - 1 || x == 0 || x == DeckEnd;
+		const bool bSky = x >= 27 && x <= 32 && y >= 8 && y <= 11;
+		Put(x, y, DeckZ, bSky ? GlassDark : (bEdge ? Bark : Plank));
+	}
+	// le murate (2 blocchi: non si scavalcano) con le lanterne ogni 8 m
+	for (int32 x = CasX + 1; x <= DeckEnd; ++x)
+	{
+		for (int32 y : { 0, ShipW - 1 })
+		{
+			Put(x, y, DeckZ + 1, Plank);
+			Put(x, y, DeckZ + 2, (x % 16 == 0) ? Lamp : Bark);
+		}
+	}
+	for (int32 y = 0; y < ShipW; ++y) { Put(DeckEnd, y, DeckZ + 1, Plank); Put(DeckEnd, y, DeckZ + 2, (y == 0 || y == ShipW - 1) ? Lamp : Bark); }
+	// LA SCALA: sale verso prua lungo y 14..15, dal pavimento dell'officina (z 2) al ponte (z 15)
+	for (int32 k = 0; k <= 11; ++k)
+	{
+		const int32 X = 12 + k;
+		for (int32 y = 14; y <= 15; ++y)
+		{
+			for (int32 z = 2; z <= 2 + k; ++z) { Put(X, y, z, z == 2 + k ? Plank : Bark); }
+			// sopra i gradini alti: il soffitto, il dorso e il ponte si aprono (la tromba della scala)
+			if (k >= 4) { for (int32 z = FMath::Max(12, 3 + k); z <= DeckZ; ++z) { Put(X, y, z, 0); } }
+		}
+	}
+	// la ringhiera attorno alla tromba della scala, sul ponte (aperta verso prua, dove si esce)
+	for (int32 x = 15; x <= 23; ++x) { Put(x, 13, DeckZ + 1, Bark); Put(x, 13, DeckZ + 2, Bark); Put(x, 16, DeckZ + 1, Bark); Put(x, 16, DeckZ + 2, Bark); }
+	for (int32 y = 13; y <= 16; ++y) { Put(15, y, DeckZ + 1, Bark); Put(15, y, DeckZ + 2, y == 13 || y == 16 ? Lamp : Bark); }
+	// IL CASSERO: pareti, finestre, porta verso prua, tetto
+	for (int32 x = 0; x <= CasX; ++x)
+	for (int32 y = 0; y < ShipW; ++y)
+	for (int32 z = DeckZ + 1; z <= RoofZ; ++z)
+	{
+		const bool bWall = x == 0 || x == CasX || y == 0 || y == ShipW - 1;
+		if (z == RoofZ) { Put(x, y, z, (x == 0 || x == CasX || y == 0 || y == ShipW - 1) ? Bark : Plank); continue; }
+		if (!bWall) { continue; }
+		const bool bDoor = x == CasX && y >= 8 && y <= 11 && z <= DeckZ + 4;
+		if (bDoor) { continue; }
+		const bool bCorner = (x == 0 || x == CasX) && (y == 0 || y == ShipW - 1);
+		const bool bWindow = !bCorner && (z == DeckZ + 2 || z == DeckZ + 3) && ((x == 0 && y % 3 != 0) || ((y == 0 || y == ShipW - 1) && x % 3 != 0 && x > 1 && x < CasX - 1));
+		Put(x, y, z, bWindow ? GlassDark : (bCorner || z == DeckZ + 1 ? Bark : Plank));
+	}
+	// la porta: cornice d'oro
+	for (int32 z = DeckZ + 1; z <= DeckZ + 5; ++z) { Put(CasX, 7, z, HaloGold); Put(CasX, 12, z, HaloGold); }
+	// dentro: le lanterne al soffitto, la carta stellare, l'armeria, la branda, il tappeto
+	Put(3, 9, RoofZ - 1, Lamp); Put(8, 10, RoofZ - 1, Lamp);
+	for (int32 x = 2; x <= 9; ++x) for (int32 y = 7; y <= 12; ++y) { Put(x, y, DeckZ, Carpet); }
+	for (int32 x = 5; x <= 7; ++x) for (int32 y = 8; y <= 11; ++y) { Put(x, y, DeckZ + 1, Bark); Put(x, y, DeckZ + 2, (x == 6 && (y == 9 || y == 10)) ? ConsoleLit : Plank); }
+	for (int32 y = 2; y <= 6; ++y)
+	{
+		Put(1, y, DeckZ + 1, Steel); Put(1, y, DeckZ + 2, (y % 2) ? NeonRed : Steel); Put(1, y, DeckZ + 3, (y % 2) ? Steel : GoodsRed); Put(1, y, DeckZ + 4, Steel);
+	}
+	for (int32 x = 1; x <= 4; ++x) for (int32 y = 15; y <= 18; ++y) { Put(x, y, DeckZ + 1, Bark); Put(x, y, DeckZ + 2, x == 1 ? TileWhite : Cloth); }
+	// IL CASSERETTO (sopra il cassero): parapetto, lanterne, timone, campana, cannocchiale
+	for (int32 x = 0; x <= CasX; ++x)
+	for (int32 y = 0; y < ShipW; ++y)
+	{
+		const bool bEdge = x == 0 || x == CasX || y == 0 || y == ShipW - 1;
+		if (!bEdge || (x == CasX && (y == 1 || y == 2))) { continue; }
+		const bool bCorner = (x == 0 || x == CasX) && (y == 0 || y == ShipW - 1);
+		Put(x, y, RoofZ + 1, bCorner ? Lamp : Bark);
+	}
+	Put(7, 9, RoofZ + 1, Bark); Put(7, 10, RoofZ + 1, Bark);
+	Put(7, 8, RoofZ + 2, Bark); Put(7, 9, RoofZ + 2, HaloGold); Put(7, 10, RoofZ + 2, HaloGold); Put(7, 11, RoofZ + 2, Bark);
+	Put(7, 9, RoofZ + 3, Bark); Put(7, 10, RoofZ + 3, Bark);
+	for (int32 z = RoofZ + 1; z <= RoofZ + 4; ++z) { Put(10, 2, z, Bark); }
+	Put(10, 3, RoofZ + 4, Bark); Put(10, 3, RoofZ + 3, HaloGold);
+	Put(1, 9, RoofZ + 1, Steel); Put(1, 9, RoofZ + 2, Steel); Put(1, 10, RoofZ + 2, Steel);
+	// la scaletta dal ponte al casseretto, lungo la murata di sinistra (y 1..2), sale verso poppa
+	for (int32 k = 0; k <= 5; ++k)
+	{
+		const int32 X = 17 - k;
+		for (int32 y = 1; y <= 2; ++y) { for (int32 z = DeckZ + 1; z <= DeckZ + 1 + k; ++z) { Put(X, y, z, z == DeckZ + 1 + k ? Plank : Bark); } }
+	}
+}
+
 void AEyeTerraBase::RebuildShipExpected()
 {
 	ShipExpected.Reset();
@@ -797,7 +889,7 @@ void AEyeTerraBase::RebuildShipExpected()
 		for (const FEyeShipVox& V : L)
 		{
 			if (V.T) { ShipExpected.Add(V.L, V.T); }
-			else { ShipExpected.Remove(V.L); }
+			else { ShipExpected.Remove(V.L); }   // un buco voluto (la scala che scende sottocoperta)
 		}
 	}
 	// l'EDITOR: i blocchi messi o tolti a mano (0 = tolto, e il ragno non lo rimette)
@@ -1016,6 +1108,11 @@ void AEyeTerraBase::DebugDamageShip()
 // ----------------------------------------------------------------------
 int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const
 {
+	// prima le cose della nave (cassero, cucina, casseretto): indici -10, -11...
+	if (const int32 Spot = FindShipSpot(Eye, Dir, OutPrompt); Spot != INDEX_NONE)
+	{
+		return -10 - Spot;
+	}
 	int32 Best = INDEX_NONE;
 	float BestD = 300.f;
 	for (int32 i = 0; i < Objects.Num(); ++i)
@@ -1082,6 +1179,11 @@ int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString&
 
 void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 {
+	if (Index <= -10)
+	{
+		UseShipSpot(-10 - Index, By);
+		return;
+	}
 	if (!Objects.IsValidIndex(Index) || !By)
 	{
 		return;
@@ -1449,6 +1551,9 @@ void AEyeTerraBase::LaunchCells()
 		ShipCells.Reset();
 		return;
 	}
+	MeshMin = ShipMin;   // l'angolo della mesh resta questo anche quando il megazord la allarga
+	DockMask = 0;
+	for (int32 s = 0; s < 4; ++s) { DockAdded[s].Reset(); DockRemoved[s].Reset(); }
 	bLaunching = true;
 	bFlying = true;
 	bAutopilot = false;
@@ -1591,6 +1696,8 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return; }
+	// MEGAZORD: prima di posarsi le navi agganciate si staccano (restano in aria, libere)
+	for (int32 s = 3; s >= 0; --s) { if (IsDocked(s)) { MergeDock(s, false); } }
 	{
 		// i blocchi tornano nel mondo, dove la nave e' arrivata (ogni computer li rimette da se')
 		EyeNet::FApplyScope NoNet;
@@ -1819,9 +1926,21 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		const FVector OldOff = ShipOffset;
 		const FQuat OldQ = ShipQuat;
 		const float OldYaw = ShipYaw;
-		const FVector Target = FVector(S.Offset) + FVector(S.Vel) * 0.05f;
+		// lo stato arriva a scatti: tra uno e l'altro la nave va avanti con la sua velocita' (niente
+		// tremolio per chi sta a bordo), poi si corregge piano verso dove dovrebbe essere
+		if (!FVector(S.Offset).Equals(NetLastOffset, 0.5f))
+		{
+			NetLastOffset = FVector(S.Offset);
+			NetAge = 0.f;
+		}
+		else
+		{
+			NetAge = FMath::Min(NetAge + Dt, 0.5f);
+		}
+		const FVector Target = FVector(S.Offset) + FVector(S.Vel) * (0.05f + NetAge);
+		const FVector Predicted = ShipOffset + FVector(S.Vel) * Dt;
 		// in ipervelocita' si salta piu' lontano prima di "teletrasportarla"
-		ShipOffset = FVector::Dist(ShipOffset, Target) > (S.bHyper ? 40000.f : 4000.f) ? Target : FMath::VInterpTo(ShipOffset, Target, Dt, 12.f);
+		ShipOffset = FVector::Dist(Predicted, Target) > (S.bHyper ? 600000.f : 4000.f) ? Target : FMath::VInterpTo(Predicted, Target, Dt, 6.f);
 		ShipVel = S.Vel;
 		bHyper = S.bHyper;
 		ShipHull = S.Hull;
@@ -1949,6 +2068,7 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At)
 	{
 		return;
 	}
+	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
 	const float Was = ShipHull;
 	ShipHull = FMath::Max(0.f, ShipHull - Amount);
 	if (ShipHull <= 0.f)
@@ -2048,8 +2168,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		{
 			StandUp(Me);
 		}
-		else if (!bSeated && !Me->IsRiding() && Hit(EKeys::F) && FVector::Dist(Me->GetActorLocation(), FlyPoint(Cab)) < 260.f)
+		else if (!bSeated && !Me->IsRiding() && ((Hit(EKeys::F) && FVector::Dist(Me->GetActorLocation(), FlyPoint(Cab)) < 260.f) || WheelRequest.Get() == Me))
 		{
+			WheelRequest.Reset();   // dal timone del casseretto: si va in plancia
 			const AEyeNetState* NS = AEyeNetState::Get(this);
 			if (bWrecking)
 			{
@@ -2189,7 +2310,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		const FRotator V(FMath::Clamp(R->GetView().Pitch, -MaxPitch, MaxPitch), R->GetView().Yaw, 0.f);
 		TurnTo = V.Yaw;
 		PitchTo = V.Pitch;
-		if (Hit(EKeys::J) && !WarpAimed())
+		if (Hit(EKeys::J))   // J: ipervelocita' (tenuto su un pianeta, nello spazio: il salto istantaneo)
 		{
 			if (!bHyper && Alt < 3000.f)
 			{
@@ -2204,17 +2325,23 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 		const bool bBoost = Down(EKeys::LeftShift) && Energy > 0.5f;   // la spinta brucia l'energia stellare
 		if (bBoost && Down(EKeys::W)) { Energy = FMath::Max(0.f, Energy - 2.2f * Dt); }
-		MaxSpeed = (bHyper ? 30000.f : (bBoost ? 12000.f : 4500.f)) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
+		// IN ORBITA (sopra 8 km, mondo spento) l'ipervelocita' va a 3,2 km/s: un pianeta (60 km) in meno di
+		// mezzo minuto. Piu' giu' resta a 900 m/s (sotto c'e' il mondo da caricare).
+		const bool bOrbit = AEyeTerraSpace::InOrbit(this);
+		MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
+		if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
+		MaxSpeed *= 1.f + 0.15f * GetDockedCount();   // MEGAZORD: ogni nave agganciata spinge
 		// la velocita' la tieni tu: W accelera, S frena fino a fermarsi in aria, senza niente plana
-		if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 12000.f); }   // in ipervelocita' corre da sola
+		if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
+		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
 		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
 		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, 4500.f); }
 		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Min(FlySpeed, 1600.f * SpaceScale), Dt, 1800.f); }
 		Want = GetShipForward() * FlySpeed;
 		if (bBoost && FlySpeed > 6000.f) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.8f, 4000.f); }
 		// Spazio / Ctrl: su e giu' dritti (con Shift a razzo)
-		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 32000.f : 3000.f; }
-		if (Down(EKeys::LeftControl) || Down(EKeys::C)) { Want.Z -= bBoost ? 20000.f : 3000.f; }
+		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 32000.f * SpaceScale : 3000.f; }   // a razzo verso l'orbita
+		if (Down(EKeys::LeftControl) || Down(EKeys::C)) { Want.Z -= bBoost ? 20000.f * SpaceScale : 3000.f; }
 	}
 	else
 	{
@@ -2423,6 +2550,9 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	// le navi personali (la tua e quelle degli altri) e il megazord
+	AEyeWingShip::UpdateAll(this);
+	SyncDocks();
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
 	for (FEyeBaseObject& O : Objects)
 	{

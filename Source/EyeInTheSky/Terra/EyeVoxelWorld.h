@@ -174,6 +174,7 @@ public:
 	UProceduralMeshComponent* DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin);
 	/** Rifa' la mesh di blocchi staccati (es. la nave-casa colpita in volo): Min e' l'angolo della mesh. */
 	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const;
+	UMaterialInterface* GetVoxelMaterial() const { return VoxelMaterial; }
 
 	// --- Stato ---
 	int32 GetColumnCount() const { return Columns.Num(); }
@@ -190,8 +191,12 @@ public:
 	FVector Focus = FVector::ZeroVector;
 	bool bHasFocus = false;
 
+	/** In orbita il mondo a blocchi e' spento (AEyeTerraSpace::InOrbit). */
+	bool IsSuspended() const { return bSuspended; }
+
 private:
 	bool bNetSync = false;
+	bool bSuspended = false;
 	TMap<FIntPoint, TArray<TPair<FIntVector, uint8>>> PendingRemote;
 	FEyeVoxColumn* FindColumn(const FIntPoint& Key) const;
 	void UpdateColumns(double Now);

@@ -4,6 +4,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeVehicle.h"
+#include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Core/EyeAssets.h"
 #include "EyeInTheSky.h"
@@ -1327,6 +1328,10 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 	int32 MeshLaunches = 0;
 	for (const FIntPoint& O : Offsets)
 	{
+		if (bSuspended)
+		{
+			break;   // in orbita: niente mondo attorno a te
+		}
 		const FIntPoint K = Center + O;
 		TUniquePtr<FEyeVoxColumn>* Found = Columns.Find(K);
 		FEyeVoxColumn* C = Found ? Found->Get() : nullptr;
@@ -1571,11 +1576,36 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
+	// in ORBITA il mondo a blocchi si spegne (la citta' non serve, sotto c'e' la sfera del pianeta):
+	// le colonne se ne vanno da sole (restano solo i dati di quelle cambiate), via il lontano e il mare
+	const bool bOrbit = AEyeTerraSpace::InOrbit(this);
+	if (bOrbit != bSuspended)
+	{
+		bSuspended = bOrbit;
+		if (FarNear) { FarNear->ClearAllMeshSections(); }
+		if (FarFar) { FarFar->ClearAllMeshSections(); }
+		if (Impostors) { Impostors->ClearInstances(); }
+		if (Water) { Water->SetVisibility(!bOrbit); }
+		FarNearCenter = FarFarCenter = ImpostorCenter = FVector(1e12);
+		UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %s"), bOrbit ? TEXT("in orbita, mondo spento") : TEXT("giu' dall'orbita, mondo acceso"));
+	}
 	UpdateColumns(Now);
 	FinishMeshes(48);
 	UpdateFalling(FMath::Min(DeltaSeconds, 0.05f));
-	UpdateFar(Now);
-	UpdateImpostors();
+	if (!bSuspended)
+	{
+		UpdateFar(Now);
+		UpdateImpostors();
+	}
+	else if (MeshPool.Num())
+	{
+		// le mesh liberate non si tengono in serbo: la memoria torna libera
+		for (UProceduralMeshComponent* M : MeshPool)
+		{
+			if (M) { AllMeshes.Remove(M); M->DestroyComponent(); }
+		}
+		MeshPool.Reset();
+	}
 }
 
 UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin)

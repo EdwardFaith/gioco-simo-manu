@@ -124,3 +124,24 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
   - Scafo `ShipHull` 0..100 (`DamageShip`, anche le cannonate pirata: riga `// NAVE` in `EyeTerraSpace.cpp`).
     A 0: `StartWreck`, la nave precipita; a terra `Land(Off, true)`, poi `WreckAftermath` la squarcia e
     il ragno la ripara da solo. In rete: `FEyeNetShip::Hull` e `bWreck`.
+
+### 2026-12-17 - Claude di Simo: pianeti vicini, orbita, ponti della nave, fame, menu, NAVE PERSONALE e MEGAZORD
+- Pianeti a 60 km (`PlanetSpacing` 120000 voxel, `PlanetVisualRadius`). Sopra 8 km (`AEyeTerraSpace::InOrbit`, isteresi 8/7 km)
+  il mondo a voxel si spegne (`AEyeVoxelWorld::IsSuspended`: niente colonne, lontani, impostori, acqua) e il pianeta di
+  partenza diventa una sfera come gli altri (`EyeTerraPlanets.cpp`, 7 corpi). Ipervelocita' J: 3,2 km/s in orbita.
+- Tremolii: nave-casa, ragno e nave personale in `TG_PostPhysics`; il giocatore ha la nave-casa come prerequisito di tick.
+  In rete la nave copiata usa dead-reckoning (`NetLastOffset`, `NetAge`).
+- La nave: ponte di coperta a z 14, scala dall'officina, cassero a poppa (carta stellare, armeria, branda), casseretto
+  (timone, campana, cannocchiale), cucina e dispensa. `ShipDeckBlocks` (EyeTerraBase.cpp) e `EyeShipDecks.cpp`
+  (`FindShipSpot/UseShipSpot`, indici -10-k in `FindUsable/Use`). La deriva non c'e' piu'.
+- Fame: le bestie (ragni, cutter, serafini, celesti) lasciano carne (sempre fuori da Terra); dispensa della nave 5 denti.
+  FACILE per provare: danni x0,5, fame 60 min, sete 45, scorte iniziali, energia 100 (cerca "FACILE" per toglierlo).
+- Menu: NUOVA PARTITA -> classe, vestito, "apri l'editor della nave all'inizio" (GConfig "EyeInTheSky": Class, Outfit,
+  StartEditor; `AEyeSurvivor::ApplyStartChoices`). Pagina COMANDI dal menu principale e dalla pausa.
+- NAVE PERSONALE (`Terra/EyeWingShip.*`): ogni giocatore ha la sua (U la chiama, F al timone, terza persona).
+  Rete: `AEyeNetState::Wings` (replicato) + `AEyeTerraController::Server_Wing`. La nave-casa resta quella di chi ospita.
+- MEGAZORD: U vicino alla nave-casa in volo -> la nave personale si aggancia al fianco (posti 0..3, y +-34 / +-68).
+  I blocchi entrano DAVVERO in `ShipCells` della nave-casa (`MergeDock`, passerella e varchi nelle murate), quindi si
+  cammina tutta; ogni nave agganciata: +15% velocita', danni /(1+0,5n), cannoni di prua in piu'. Ogni computer unisce da
+  se' guardando `Dock` delle navi personali (`SyncDocks`). La mesh resta con l'angolo `MeshMin` (non ShipMin).
+  Prima di posarsi si staccano tutte. Provato in -EyeSpaceTest (celle 10169 -> 20395 -> 10169).

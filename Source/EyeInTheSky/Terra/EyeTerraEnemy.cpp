@@ -4,6 +4,7 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraItems.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
@@ -746,6 +747,14 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		case EEyeEnemyKind::Celestial: D->SpawnPickup(At, 4); D->SpawnPickup(At + FVector(60, 0, 0), 3); D->SpawnItem(At + Side, Crystals, FMath::RandRange(3, 5)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(2, 4)); break;
 		case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: D->SpawnPickup(At, 4); D->SpawnItem(At + Side, Crystals, FMath::RandRange(2, 4)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(1, 3)); break;
 		default: break;
+		}
+		// LA CACCIA: le bestie (non le macchine, non le persone) lasciano carne da cuocere (fuoco, cucina della nave);
+		// sugli altri pianeti sempre, su Terra spesso
+		const bool bBeast = Kind == EEyeEnemyKind::Spider || Kind == EEyeEnemyKind::Cutter || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Celestial;
+		if (bBeast)
+		{
+			const bool bAlien = EyeTerra::PlanetAtWorld(At.X) != 0;
+			if (bAlien || FMath::FRand() < 0.6f) { D->SpawnItem(At + FVector(0, 0, 20), Meat, bAlien ? FMath::RandRange(1, 3) : 1); }
 		}
 	}
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))

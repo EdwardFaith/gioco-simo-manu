@@ -290,6 +290,11 @@ public:
 	float GetJetFuel() const { return JetFuel; }
 	/** L'editor della nave (AEyeTerraBase): si vola libero, niente armi. */
 	void SetShipEditing(bool b) { bShipEditing = b; Vel = FVector::ZeroVector; RefreshViewModel(); }
+	/** Le scelte del menu NUOVA PARTITA (classe, vestito, editor della nave all'inizio). */
+	void ApplyStartChoices();
+	/** Il cannocchiale del cassero: F lo prende e lo lascia (anche muovendosi). */
+	void ToggleSpyglass() { bSpyglass = !bSpyglass; }
+	bool IsSpyglass() const { return bSpyglass; }
 	bool IsShipEditing() const { return bShipEditing; }
 
 private:
@@ -392,6 +397,13 @@ private:
 	FEyeGun BaseGuns[NumGuns];
 	int32 Class = 1;
 	bool bShipEditing = false;
+	bool bAfterShip = false;
+	bool bForceClass = false;
+	bool bChoicesApplied = false;
+	bool bStartEditorDone = false;
+	float StartEditorTimer = -1.f;
+	float Spyglass = 0.f;          // il cannocchiale sul cassero (0 spento, 1 tutto zoom)
+	bool bSpyglass = false;
 	float AbilityCD = 0.f;
 	float AbilityTime = 0.f;
 	float JetFuel = 1.f;

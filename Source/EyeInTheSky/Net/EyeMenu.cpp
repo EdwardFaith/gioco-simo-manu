@@ -3,6 +3,10 @@
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeArsenal.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
@@ -132,6 +136,19 @@ void SEyeMenu::ShowPage(EPage P)
 	switch (P)
 	{
 	case EPage::Main:
+		Add(Button(LOCTEXT("New", "NUOVA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
+		Add(Button(LOCTEXT("Find", "TROVA PARTITE (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Find(); } ShowPage(EPage::Find); }));
+		Add(Button(LOCTEXT("Ip", "ENTRA CON L'INDIRIZZO IP"), [this]() { ShowPage(EPage::Address); }));
+		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }, false));
+		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
+		break;
+
+	case EPage::Controls:
+		AddControls();
+		Add(Button(LOCTEXT("BackK", "INDIETRO"), [this]() { ShowPage(bPause ? EPage::Pause : EPage::Main); }, false));
+		break;
+
+	case EPage::NewGame:
 	{
 		// la fazione: si sceglie prima di giocare (resta salvata)
 		Heading(LOCTEXT("FactionH", "LA TUA FAZIONE (VEDI IL SEGNO SOLO DEI TUOI ALLEATI)"));
@@ -167,13 +184,16 @@ void SEyeMenu::ShowPage(EPage P)
 			})
 			.Font(Font(12, false)).ColorAndOpacity(Dim)
 		];
-	}
-		Add(Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { Resume(); }));
-		Add(Button(LOCTEXT("Host", "OSPITA UNA PARTITA"), [this]() { if (UEyeSessions* S = Sessions()) { S->Host(); } }));
-		Add(Button(LOCTEXT("Find", "TROVA PARTITE (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Find(); } ShowPage(EPage::Find); }));
-		Add(Button(LOCTEXT("Ip", "ENTRA CON L'INDIRIZZO IP"), [this]() { ShowPage(EPage::Address); }));
-		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
+		AddNewGameSetup();
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { Resume(); })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Host", "OSPITA"), [this]() { if (UEyeSessions* S = Sessions()) { S->Host(); } })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })]
+		];
 		break;
+	}
 
 	case EPage::Find:
 		Heading(LOCTEXT("FindH", "PARTITE APERTE"));
@@ -209,6 +229,7 @@ void SEyeMenu::ShowPage(EPage P)
 	{
 		Heading(LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
+		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
 		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;
 		if (Mode == NM_ListenServer)
@@ -261,10 +282,134 @@ FReply SEyeMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key)
 	if (Key.GetKey() == EKeys::Escape)
 	{
 		if (Page == EPage::Pause) { Resume(); }
+		else if (bPause) { ShowPage(EPage::Pause); }
 		else if (Page != EPage::Main) { ShowPage(EPage::Main); }
 		return FReply::Handled();
 	}
 	return SCompoundWidget::OnKeyDown(Geometry, Key);
+}
+
+// ----------------------------------------------------------------------
+// NUOVA PARTITA: il personaggio (fazione qui sopra, vestito), la classe, l'editor della nave
+// ----------------------------------------------------------------------
+int32 SEyeMenu::GetSetting(const TCHAR* Key, int32 Default)
+{
+	int32 V = Default;
+	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), Key, V, GGameUserSettingsIni); }
+	return V;
+}
+
+void SEyeMenu::SetSetting(const TCHAR* Key, int32 Value)
+{
+	if (!GConfig) { return; }
+	GConfig->SetInt(TEXT("EyeInTheSky"), Key, Value, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void SEyeMenu::AddNewGameSetup()
+{
+	auto Pick = [](const FString& Label, TFunction<bool()> IsOn, TFunction<void()> OnClick, const FLinearColor& Col) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.ButtonColorAndOpacity_Lambda([IsOn]() { return IsOn() ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
+			.ContentPadding(FMargin(10.f, 5.f))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(12)).ColorAndOpacity(FSlateColor(Col))
+			];
+	};
+	auto Small = [this](const FString& T, const FLinearColor& C, int32 Size)
+	{
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(T)).Font(Font(Size, Size > 13)).ColorAndOpacity(C)];
+	};
+
+	// IL PERSONAGGIO: il vestito (tutti disponibili da subito)
+	Small(TEXT("IL TUO PERSONAGGIO: IL VESTITO"), Dim, 15);
+	{
+		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+		for (int32 o = 0; o < EyeOutfits::Num; ++o)
+		{
+			const EyeOutfits::FOutfit& F = EyeOutfits::Get(o);
+			Row->AddSlot()[Pick(F.Name, [o]() { return GetSetting(TEXT("Outfit"), 0) == o; }, [o]() { SetSetting(TEXT("Outfit"), o); }, FLinearColor(F.Sleeve.R * 2.f + 0.5f, F.Sleeve.G * 2.f + 0.45f, F.Sleeve.B * 2.f + 0.4f))];
+		}
+		Body->AddSlot().AutoHeight()[Row];
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 10)
+		[
+			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
+			.Text_Lambda([]() { return FText::FromString(EyeOutfits::Get(GetSetting(TEXT("Outfit"), 0)).Desc); })
+		];
+	}
+	// LA CLASSE (come in PlanetSide 2): si cambia anche dopo, sulla nave
+	Small(TEXT("LA CLASSE (SI CAMBIA ANCHE SULLA NAVE: ARMERIA DEL CASSERO O TAB)"), Dim, 15);
+	{
+		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+		for (int32 c = 0; c < EyeClass::Num; ++c)
+		{
+			const EyeClass::FInfo& I = EyeClass::Get(c);
+			Row->AddSlot()[Pick(I.Name, [c]() { return GetSetting(TEXT("Class"), 1) == c; }, [c]() { SetSetting(TEXT("Class"), c); }, FLinearColor(I.Color.R * 0.6f + 0.4f, I.Color.G * 0.6f + 0.4f, I.Color.B * 0.6f + 0.4f))];
+		}
+		Body->AddSlot().AutoHeight()[Row];
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 10)
+		[
+			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
+			.Text_Lambda([]()
+			{
+				const EyeClass::FInfo& I = EyeClass::Get(FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1));
+				return FText::FromString(FString::Printf(TEXT("%s  ABILITA' (V): %s.  DANNI PRESI %d%%, VELOCITA' %d%%"), I.Desc, I.Ability, FMath::RoundToInt(I.Armor * 100.f), FMath::RoundToInt(I.Speed * 100.f)));
+			})
+		];
+	}
+	// LA NAVE: l'editor si apre appena entri in gioco
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+	[
+		Pick(TEXT("APRI L'EDITOR DELLA NAVE ALL'INIZIO"), []() { return GetSetting(TEXT("StartEditor"), 1) != 0; }, []() { SetSetting(TEXT("StartEditor"), GetSetting(TEXT("StartEditor"), 1) != 0 ? 0 : 1); }, Ink)
+	];
+}
+
+void SEyeMenu::AddControls()
+{
+	static const TCHAR* Lines[] = {
+		TEXT("A PIEDI"),
+		TEXT("WASD muoversi   SPAZIO salto   SHIFT corsa   CTRL accucciarsi"),
+		TEXT("MOUSE SINISTRO spara   DESTRO mira   R ricarica   1-8 o ROTELLA armi   tieni CLIC CENTRALE o Y: ruota delle armi"),
+		TEXT("F usa (porte, casse, sedili, botola, armeria, timone...)   G granata   E calcio"),
+		TEXT("Q potere   T cambia potere   V abilita' della classe   Z mangia   X bevi   H medicina   L torcia"),
+		TEXT("TAB o I menu del ragno (zaino, classe, arsenale...)   M mappa   B costruisci   ESC pausa"),
+		TEXT("K la nave vola da te   N editor della nave (vicino alla nave posata)"),
+		TEXT(""),
+		TEXT("SULLA NAVE"),
+		TEXT("F in plancia o al timone del casseretto: guida   F ai cannoni sui fianchi: spara a mano"),
+		TEXT("SCALA dall'officina al ponte di coperta, scaletta al casseretto (campana, cannocchiale, timone)"),
+		TEXT("CASSERO: carta stellare, armeria (classe), branda   CUCINA: fornello (cuoce la carne), dispensa"),
+		TEXT("P pilota automatico   L atterra   V terza / prima persona"),
+		TEXT(""),
+		TEXT("LA TUA NAVE E IL MEGAZORD"),
+		TEXT("U a piedi: la tua nave personale arriva   F vicino: al timone   F al timone: scendi"),
+		TEXT("U al timone vicino alla nave-casa in volo (o U a bordo di lei): AGGANCIO, le navi diventano una"),
+		TEXT("U da agganciato: ti sganci e riparti   ogni nave agganciata: piu' velocita', scafo e cannoni"),
+		TEXT(""),
+		TEXT("ALLA GUIDA"),
+		TEXT("MOUSE prua   A/D virata   W/S velocita'   SHIFT spinta (energia)   SPAZIO/CTRL su e giu'"),
+		TEXT("J ipervelocita' (in orbita, sopra 8 km, 3 km/s)   tieni J su un pianeta: salto istantaneo"),
+		TEXT("MOUSE SINISTRO cannoni di prua   Q/E bordate a sinistra/destra (nello spazio)"),
+		TEXT(""),
+		TEXT("EDITOR DELLA NAVE"),
+		TEXT("WASD/SPAZIO/CTRL vola   MOUSE SINISTRO metti   DESTRO togli   ROTELLA o Q/E pezzo   N esci"),
+	};
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	for (const TCHAR* L : Lines)
+	{
+		const FString S(L);
+		const bool bHead = S == TEXT("A PIEDI") || S == TEXT("SULLA NAVE") || S == TEXT("ALLA GUIDA") || S == TEXT("LA TUA NAVE E IL MEGAZORD") || S == TEXT("EDITOR DELLA NAVE");
+		List->AddSlot().AutoHeight().Padding(0, bHead ? 6 : 1, 0, 1)
+		[
+			SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(L)).Font(Font(bHead ? 15 : 11, bHead)).ColorAndOpacity(bHead ? Blood : Ink)
+		];
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+	[
+		SNew(SBox).MaxDesiredHeight(480.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+	];
 }
 
 #undef LOCTEXT_NAMESPACE

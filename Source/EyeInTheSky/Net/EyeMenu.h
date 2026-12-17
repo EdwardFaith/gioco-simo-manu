@@ -23,7 +23,12 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls };
+	/** Il personaggio (fazione, vestito), la classe e l'editor della nave all'inizio: salvati in GameUserSettings. */
+	void AddNewGameSetup();
+	void AddControls();
+	static int32 GetSetting(const TCHAR* Key, int32 Default);
+	static void SetSetting(const TCHAR* Key, int32 Value);
 	void ShowPage(EPage P);
 	void RebuildFound();
 	TSharedRef<SWidget> Button(const FText& Label, TFunction<void()> OnClick, bool bBig = true);

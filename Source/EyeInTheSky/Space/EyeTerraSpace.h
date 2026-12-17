@@ -54,6 +54,11 @@ public:
 	static float SpaceAlpha(const UObject* Ctx);
 	/** Come appare il mondo nello spazio (nero, stelle, sole bianco). */
 	static FEyeSkyLook SpaceLook();
+	/** In ORBITA (camera sopra 8 km, si esce sotto 7 km): il mondo a blocchi si spegne e il pianeta
+	 *  sotto diventa una sfera, come gli altri. */
+	static bool InOrbit(const UObject* Ctx);
+	static constexpr float OrbitIn = 800000.f;
+	static constexpr float OrbitOut = 700000.f;
 	/** La nave-casa e' piu' veloce nel vuoto. */
 	static float SpeedScale(const UObject* Ctx);
 	/** In plancia, nello spazio, Q/E sono le bordate: il corpo non le usa per poteri e calci. */
@@ -84,6 +89,7 @@ public:
 		int32 Index = 0;
 		FVector Dir = FVector::UpVector;   // da dove lo vedi (dalla camera)
 		float Radius = 0.f;                // quanto e' grande a 1.4e6 di distanza
+		double Distance = 0.0;             // uu dalla camera alla sua superficie
 	};
 	/** I pianeti visibili (gli altri, non quello sotto di te) e quello che stai guardando (-1 nessuno). */
 	const TArray<FPlanetMark>& GetPlanetMarks() const { return Marks; }
@@ -98,6 +104,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
 	TArray<FPlanetMark> Marks;
 	int32 AimedPlanet = -1;
+	bool bOrbit = false;
 	TArray<FVector> StreakPos;
 
 	void UpdateStars(const FVector& Cam, float Alpha);

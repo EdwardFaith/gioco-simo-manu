@@ -186,7 +186,26 @@ public:
 	/** Una cannonata pirata nella nave in volo: i blocchi saltano via (la mesh si rifa'). */
 	void BlastShip(const FVector& WorldPos, float Radius);
 
+	// --- IL MEGAZORD (Terra/EyeWingShip.cpp): le navi personali si agganciano ai fianchi della nave-casa in volo ---
+	/** I blocchi della nave com'e' di serie (tutte le tappe), in voxel della nave. */
+	void GetDefaultShipBlocks(TMap<FIntVector, uint8>& Out) const;
+	/** Dove sta (centro e rotazione nel mondo) una nave agganciata al posto Slot (0..3). Falso: la nave-casa non vola. */
+	bool GetDockTransform(int32 Slot, FVector& OutCenter, FQuat& OutRot) const;
+	/** Si puo' agganciare adesso (in volo, non in atterraggio, non relitto)? */
+	bool CanDock() const { return bFlying && !bLanding && !bWrecking; }
+	bool IsDocked(int32 Slot) const { return Slot >= 0 && Slot < 4 && ((DockMask >> Slot) & 1); }
+	int32 GetDockedCount() const;
+	/** Il fianco (in voxel della nave) di un posto: -34, +34, -68, +68. */
+	static int32 DockOffsetY(int32 Slot) { return (Slot % 2 == 0 ? -1 : 1) * 34 * (Slot / 2 + 1); }
+
 private:
+	void SyncDocks();
+	void MergeDock(int32 Slot, bool bOn);
+	void RecalcShipBounds();
+	uint8 DockMask = 0;
+	TMap<FIntVector, uint8> DockAdded[4];     // i blocchi che ogni nave agganciata aggiunge (coordinate del decollo)
+	TMap<FIntVector, uint8> DockRemoved[4];   // i pezzi di murata tolti per le passerelle (da rimettere)
+	FIntVector MeshMin = FIntVector::ZeroValue;
 	// --- IL VELIERO DELLE STELLE ---
 	void UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner);
 	void UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner);
@@ -198,7 +217,7 @@ private:
 	void CheckRefit();
 	/** Nello spazio guardi un pianeta: J tenuto e' il salto (non l'ipervelocita'). */
 	bool WarpAimed() const;
-	float Energy = 60.f;
+	float Energy = 100.f;   // FACILE: si parte col pieno
 	float WarpCharge = 0.f;
 	float WarpTime = -1.f;
 	int32 WarpTarget = 0;
@@ -218,6 +237,8 @@ private:
 	float HelmGunReady = 0.f;
 	int32 HelmGunSide = 0;
 	bool bRefitChecked = false;
+	FVector NetLastOffset = FVector::ZeroVector;
+	float NetAge = 0.f;
 	float BlastRemesh = -1.f;
 	TMap<FIntVector, uint8> ShipCustom;          // l'editor: blocchi messi (tipo) o tolti (0), in coordinate della nave
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Sails;
@@ -250,6 +271,14 @@ private:
 	void StampPad(FEyeBaseObject& O);
 	/** I blocchi di una tappa (la nave-casa: macchine, officina, soggiorno, cucina, camera, plancia). */
 	void ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const;
+	/** Il ponte di coperta sul dorso, la scala dall'officina, il cassero a poppa (cabina del capitano) e il casseretto sopra. */
+	void ShipDeckBlocks(TArray<FEyeShipVox>& Out) const;
+public:
+	/** Le cose da usare sulla nave (F): carta stellare, armeria, branda, cucina, dispensa, campana, cannocchiale, timone. */
+	int32 FindShipSpot(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const;
+	void UseShipSpot(int32 Spot, AEyeSurvivor* By);
+private:
+	TWeakObjectPtr<AEyeSurvivor> WheelRequest;
 	/** Il ragno comincia: una tappa (Stage >= 0) o la riparazione (-1). */
 	void StartShipWork(int32 Stage);
 	void UpdateShipWork(float Dt);

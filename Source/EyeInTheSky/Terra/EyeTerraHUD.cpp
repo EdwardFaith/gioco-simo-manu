@@ -601,11 +601,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const EyeTerra::FPlanetInfo& PI2 = EyeTerra::Planet(M.Index);
 				const bool bAim = Sp->GetAimedPlanet() == M.Index;
 				const FLinearColor C = bAim ? FLinearColor(0.7f, 0.9f, 1.f) : FLinearColor(PI2.Atmo.R, PI2.Atmo.G, PI2.Atmo.B, 0.7f);
-				Text(PI2.Name, S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
+				const FString Eta = SB->GetShipSpeed() > 5000.f ? FString::Printf(TEXT("  ~%d s"), FMath::RoundToInt(M.Distance / SB->GetShipSpeed())) : FString();
+					Text(FString::Printf(TEXT("%s  %.0f km%s"), *PI2.Name, (float)(M.Distance / 100000.0), *Eta), S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
 				if (bAim)
 				{
 					Text(PI2.Desc, S.X, S.Y + 4.f * U, CBone, 0.5f * U, true);
-					Text(SB->IsPiloting() ? TEXT("TIENI J: SALTO OLTRE LA LUCE (30 ENERGIA)") : TEXT("IN PLANCIA: J PER IL SALTO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
+					Text(SB->IsPiloting() ? TEXT("PRUA SUL PIANETA, J: IPERVELOCITA'   TIENI J: SALTO ISTANTANEO (30 ENERGIA)") : TEXT("IN PLANCIA: J PER IL VIAGGIO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
 				}
 			}
 		}

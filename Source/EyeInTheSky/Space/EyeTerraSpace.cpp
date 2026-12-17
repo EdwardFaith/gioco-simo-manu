@@ -1,5 +1,6 @@
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpacePirates.h"
+#include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraSky.h"
@@ -58,6 +59,7 @@ namespace
 AEyeTerraSpace::AEyeTerraSpace()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;   // dopo la nave-casa e chi ci cammina: niente tremolio in volo
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -96,6 +98,19 @@ float AEyeTerraSpace::SpaceAlpha(const UObject* Ctx)
 	const float Z = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.f);
 	const float T = FMath::Clamp((Z - SpaceFrom) / (SpaceTo - SpaceFrom), 0.f, 1.f);
 	return T * T * (3.f - 2.f * T);
+}
+
+bool AEyeTerraSpace::InOrbit(const UObject* Ctx)
+{
+	AEyeTerraSpace* S = Get(Ctx);
+	const APlayerController* PC = LocalPC(Ctx);
+	if (!S || !PC)
+	{
+		return false;
+	}
+	const float Z = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.f);
+	S->bOrbit = S->bOrbit ? Z > OrbitOut : Z > OrbitIn;
+	return S->bOrbit;
 }
 
 FEyeSkyLook AEyeTerraSpace::SpaceLook()
@@ -1062,6 +1077,50 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			FVector Off;
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: dopo il salto pianeta %d, a bordo %d, salto finito %d"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), Base->IsAboard(P->GetActorLocation(), Off) ? 1 : 0, Base->IsWarping() ? 0 : 1);
 			Shot(TEXT("EyeNewPlanet"));
+			TestStep = 50;
+		}
+		break;
+	case 50:
+		// MEGAZORD: la nave personale arriva e si aggancia al fianco della nave-casa in volo
+		if (Base && P)
+		{
+			static int32 CellsBefore = 0;
+			CellsBefore = Base->GetShipCells().Num();
+			if (AEyeWingShip* WS = AEyeWingShip::DebugCall(P, Base->GetShipCenter() + FVector(0.f, 7000.f, 2500.f)))
+			{
+				WS->DebugDock();
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: nave personale chiamata, celle nave-casa %d, in aggancio %d"), CellsBefore, WS->GetDock() < 0 ? 1 : 0);
+			}
+			TestTime = 300.f;
+			TestStep = 51;
+		}
+		break;
+	case 51:
+	{
+		AEyeWingShip* WS = P ? AEyeWingShip::Mine(P) : nullptr;
+		if (P && WS) { LookAt(WS->GetActorLocation()); }
+		if (Base && ((WS && WS->GetDock() >= 0 && Base->IsDocked(WS->GetDock()) && TestTime > 302.f) || TestTime > 315.f))
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: megazord agganciate %d, posto %d, celle nave-casa %d, dopo %.1f s"), Base->GetDockedCount(), WS ? WS->GetDock() : -9, Base->GetShipCells().Num(), TestTime - 300.f);
+			Shot(TEXT("EyeMegazord"));
+			TestTime = 330.f;
+			TestStep = 52;
+		}
+		break;
+	}
+	case 52:
+		if (TestTime > 331.5f)
+		{
+			if (AEyeWingShip* WS = P ? AEyeWingShip::Mine(P) : nullptr) { WS->DebugUndock(); }
+			TestStep = 53;
+		}
+		break;
+	case 53:
+		if (TestTime > 332.5f && Base)
+		{
+			const AEyeWingShip* WS = P ? AEyeWingShip::Mine(P) : nullptr;
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: sganciata: agganciate %d, celle nave-casa %d, nave personale libera %d"), Base->GetDockedCount(), Base->GetShipCells().Num(), WS && WS->GetDock() < 0 ? 1 : 0);
+			TestTime = 53.5f;
 			TestStep = 15;
 		}
 		break;

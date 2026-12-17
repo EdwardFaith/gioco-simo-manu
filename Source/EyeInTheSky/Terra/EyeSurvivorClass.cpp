@@ -7,6 +7,9 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Net/EyeNetTypes.h"
+#include "Net/EyeNet.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -117,10 +120,35 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 	return true;
 }
 
+void AEyeSurvivor::ApplyStartChoices()
+{
+	// le scelte del menu NUOVA PARTITA (EyeMenu.cpp): classe, vestito, l'editor della nave all'inizio
+	if (!GConfig || bRemote)
+	{
+		return;
+	}
+	int32 C = Class, O = Outfit, Ed = 1;
+	GConfig->GetInt(Section, TEXT("Class"), C, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Outfit"), O, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("StartEditor"), Ed, GGameUserSettingsIni);
+	C = FMath::Clamp(C, 0, (int32)EyeClass::Num - 1);
+	if (C != Class)
+	{
+		bForceClass = true;
+		SetClass(C);
+		bForceClass = false;
+	}
+	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
+	OutfitsOwned |= 1u << O;   // nell'editor del personaggio i vestiti sono tutti tuoi
+	if (O != Outfit) { WearOutfit(O); }
+	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
+	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
+}
+
 bool AEyeSurvivor::SetClass(int32 InClass)
 {
 	InClass = FMath::Clamp(InClass, 0, (int32)EyeClass::Num - 1);
-	if (!IsAtShip())
+	if (!IsAtShip() && !bForceClass)
 	{
 		ShowMessage(TEXT("LA CLASSE SI CAMBIA SULLA NAVE-CASA"), 2.f);
 		return false;
@@ -239,6 +267,31 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 {
 	AbilityCD = FMath::Max(0.f, AbilityCD - Dt);
 	AbilityTime = FMath::Max(0.f, AbilityTime - Dt);
+	// chiuso il menu iniziale: classe e vestito scelti, poi l'editor della nave (una volta)
+	const UEyeSessions* Ses = UEyeSessions::Get(this);
+	const bool bMenuClosed = !Ses || Ses->bMenuDone || FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
+	if (!bChoicesApplied && bMenuClosed && bWorldReady)
+	{
+		bChoicesApplied = true;
+		ApplyStartChoices();
+	}
+	if (StartEditorTimer > 0.f && bMenuClosed && !IsInMenu())
+	{
+		StartEditorTimer -= Dt;
+		if (StartEditorTimer <= 0.f)
+		{
+			bStartEditorDone = true;
+			AEyeTerraBase* B = AEyeTerraBase::Get(this);
+			if (B && !B->IsFlying() && !B->IsEditing())
+			{
+				B->ToggleEditor(this);
+				ShowMessage(TEXT("EDITOR DELLA NAVE: SISTEMALA COME VUOI. N PER USCIRE"), 5.f, true);
+			}
+		}
+	}
+	// il cannocchiale: si apre piano, si chiude muovendosi o con F
+	if (bSpyglass && (In.Move.SizeSquared() > 0.1f || bDead || IsInMenu())) { bSpyglass = false; }
+	Spyglass = FMath::FInterpTo(Spyglass, bSpyglass ? 1.f : 0.f, Dt, 8.f);
 	if (In.bAbility && !bDead && !IsInMenu())
 	{
 		UseAbility();

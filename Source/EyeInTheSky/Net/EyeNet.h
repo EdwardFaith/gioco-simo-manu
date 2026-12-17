@@ -109,6 +109,10 @@ public:
 	UPROPERTY(Replicated) float DayTime = -1.f;
 	/** La nave-casa in volo (la manda chi la guida). */
 	UPROPERTY(Replicated) FEyeNetShip Ship;
+	/** Le navi personali dei giocatori (una per giocatore). */
+	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
+	/** Sul server: lo stato della nave personale di un giocatore. */
+	void SetWing(const FEyeNetWing& W);
 
 private:
 	void FlushVoxels();

@@ -145,6 +145,26 @@ struct FEyeNetShip
 	UPROPERTY() bool bWreck = false;
 };
 
+/** La nave personale di un giocatore (ognuno ha la sua): dove vola e se e' agganciata alla nave-casa (MEGAZORD). */
+USTRUCT()
+struct FEyeNetWing
+{
+	GENERATED_BODY()
+
+	/** PlayerId del padrone. */
+	UPROPERTY() int32 Owner = -1;
+	/** Chiamata (esiste nel mondo). */
+	UPROPERTY() bool bOut = false;
+	UPROPERTY() FVector_NetQuantize10 Pos = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() float Pitch = 0.f;
+	UPROPERTY() float Roll = 0.f;
+	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
+	UPROPERTY() bool bPiloted = false;
+	/** -1 libera; 0..3 il posto nel megazord (fianco sinistro, destro, poi i due esterni). */
+	UPROPERTY() int8 Dock = -1;
+};
+
 /** Lo stato di un veicolo, come lo vede chi non lo guida. */
 USTRUCT()
 struct FEyeNetVehicle
