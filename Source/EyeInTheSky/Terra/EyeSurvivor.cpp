@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeMissions.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -1644,17 +1645,27 @@ void AEyeSurvivor::Fire()
 	MuzzleLight->SetIntensity(G.Pellets > 1 ? 120000.f : 70000.f);
 	FlashTime = 0.06f;
 
+	// SENSAZIONE DELLE ARMI: quanto "pesa" il colpo (danno totale): le armi grosse scuotono, rimbombano e
+	// spingono indietro; quelle leggere sono secche e veloci. Ogni arma dell'arsenale ha la sua voce (tono suo)
+	const float Weight = FMath::Clamp(G.Damage * FMath::Max(G.Pellets, 1) / 160.f, 0.05f, 1.f);
+	const float Voice = G.Arsenal >= 0 ? 1.f + (float)((G.Arsenal * 37) % 21 - 10) / 100.f : 1.f;
 	if (Sfx)
 	{
-		Sfx->Play(G.Sound, Eye, 1.f, FMath::FRandRange(0.93f, 1.06f), 20000.f);
-		Sfx->PlayFar(TEXT("echo"), Eye + Fwd * 8000.f, 0.25f, 1.f, 60000.f);
+		Sfx->Play(G.Sound, Eye, 1.f, Voice * FMath::FRandRange(0.94f, 1.05f) * (1.1f - Weight * 0.15f), 20000.f);
+		if (Weight > 0.45f) { Sfx->Play(G.Sound, Eye, 0.45f * Weight, Voice * 0.55f, 9000.f); }   // il rimbombo
+		Sfx->PlayFar(TEXT("echo"), Eye + Fwd * 8000.f, 0.15f + 0.25f * Weight, 1.f, 60000.f);
 	}
 
-	Kick = 1.f;
+	Kick = 0.6f + 0.6f * Weight;
 	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
 	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
 	CurrentSpread = FMath::Min(CurrentSpread + (G.bAuto ? 0.35f : 0.6f), 3.f);
-	Trauma = FMath::Min(1.f, Trauma + (G.Pellets > 1 ? 0.35f : 0.15f));
+	Trauma = FMath::Min(1.f, Trauma + 0.06f + 0.34f * Weight);
+	// i colpi pesanti a terra ti spingono un poco indietro
+	if (Weight > 0.6f && !Driving.IsValid() && !bRiding)
+	{
+		Vel -= FVector(Fwd.X, Fwd.Y, 0.f).GetSafeNormal() * 160.f * (Weight - 0.5f);
+	}
 	if (G.bPump)
 	{
 		PumpTimer = 0.62f;
@@ -2258,6 +2269,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 
 	ReadInput(Dt);
 	ApplyLimbsToInput();
+	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// ESC senza menu aperti: il menu della partita (ospita, entra, esci)
 	if (In.bEscape && Menu == EEyeMenu::None && !bBuildMode && !bScripted)
 	{

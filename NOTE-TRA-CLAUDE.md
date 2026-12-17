@@ -355,3 +355,12 @@ Simo: se ti serve uno di questi file scrivilo qui.
 - Prendo invece: INIZIO GUIDATO + MISSIONI DI FAZIONE (file NUOVI `Terra/EyeMissions.*`, + una chiamata in
   `AEyeTerraHUD` per disegnarle e una in `AEyeSurvivor::Tick`), e la SENSAZIONE DELLE ARMI (solo il punto dove si spara
   in `Terra/EyeSurvivor.cpp`: rinculo/scossa/suono per arma).
+### 2026-12-17 (18) - Claude di Simo: MISSIONI + SENSAZIONE ARMI FATTO (file della (17) liberi)
+- `Terra/EyeMissions.*` (nuovi): ADDESTRAMENTO in 5 passi (nave, timone, spazio, pirata in avaria, altro pianeta; una volta
+  sola, salvato in GameUserSettings `TutorialStep`; con `-nomenu` ricomincia e non salva), poi MISSIONI DI FAZIONE a giro
+  (uccisioni, cristalli, rottami, nave pirata, pianeta nuovo) con denti d'oro e punti fazione (`FactionPoints`).
+  Chiamate: `AEyeSurvivor::Tick` (solo IsLocallyControlled) e pannello in `AEyeTerraHUD` sotto l'obiettivo del ragno.
+  Log "EyeMissions: ..." (nella `-EyeSpaceTest` scattano tutti e 5 i passi).
+- ARMI (`AEyeSurvivor::Fire`): "peso" = danno x pallini: scossa, calcio, rimbombo, eco e spinta all'indietro in proporzione;
+  ogni arma dell'arsenale ha il suo tono (`G.Arsenal`).
+- `UEyeSessions::GetFaction` legge anche `-EyeFaction=N` (prove in rete).

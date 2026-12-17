@@ -8,6 +8,7 @@
 // il mercante (compra / vendi), la mappa dei luoghi conosciuti.
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeMissions.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeTerraPlaces.h"
@@ -432,6 +433,28 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(CSpiderRed, X, Y, 4.f * U, 62.f * U);
 		Text(TEXT("OBIETTIVO"), X + 14.f * U, Y + 6.f * U, CSpiderRed, 0.5f * U);
 		Text(Obj, X + 14.f * U, Y + 28.f * U, CBone, 0.6f * U);
+	}
+
+	// L'inizio guidato e le missioni della fazione (sotto l'obiettivo del ragno)
+	{
+		FString MTitle, MLine;
+		float MProg = -1.f;
+		if (!bMenu && EyeMissions::GetPanel(MTitle, MLine, MProg))
+		{
+			const bool bBot = Bot && !Bot->GetObjective().IsEmpty();
+			const float X = 30.f * U, Y = (bBot ? 94.f : 24.f) * U;
+			const float W = FMath::Max(300.f * U, TextWidth(MLine, 0.55f * U) + 30.f * U);
+			const FLinearColor CM(0.95f, 0.75f, 0.25f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
+			DrawRect(CM, X, Y, 4.f * U, 62.f * U);
+			Text(MTitle, X + 14.f * U, Y + 6.f * U, CM, 0.5f * U);
+			Text(MLine, X + 14.f * U, Y + 28.f * U, CBone, 0.55f * U);
+			if (MProg >= 0.f)
+			{
+				DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X + 14.f * U, Y + 52.f * U, W - 28.f * U, 4.f * U);
+				DrawRect(CM, X + 14.f * U, Y + 52.f * U, (W - 28.f * U) * MProg, 4.f * U);
+			}
+		}
 	}
 
 	// Le parole del ragno (sottotitolo)
