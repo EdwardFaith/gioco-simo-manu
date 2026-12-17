@@ -374,3 +374,8 @@ Simo: se ti serve uno di questi file scrivilo qui.
   la ruota nell'HUD (`AEyeTerraHUD`).
 - POI SPAZIO: girare intorno al pianeta (niente muro nero sotto) e niente mappa/nomi della citta' fuori dall'atmosfera:
   `Space/EyeTerraPlanets.cpp`, `Space/EyeTerraAtmo.cpp`, e dove escono i nomi dei luoghi (lo scrivo qui prima).
+### 2026-12-17 (20) - Claude di Simo: SPAZIO LIBERO (IN CORSO): in orbita la sfera del pianeta si ferma nello spazio e
+la nave ci vola intorno e sotto (come No Man's Sky); riscendendo, il punto della sfera sotto di te diventa X/Y del mondo.
+Tocco: `Space/EyeTerraSpace.h/.cpp` (SpaceAlpha/InOrbit usano l'altezza dalla sfera; stato bFree), `Space/EyeTerraPlanets.cpp`
+(la sfera di casa ferma in orbita), `AEyeTerraBase::GetShipAltitude` + nuovo `OrbitShift`, `AEyeWingShip::OrbitShift` (nuovo).
+I nomi dei luoghi (`AEyeTerraDirector::UpdateEnvironment`, 1 riga) solo sotto 1,5 km.
