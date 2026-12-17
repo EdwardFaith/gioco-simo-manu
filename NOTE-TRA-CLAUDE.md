@@ -245,3 +245,15 @@ Visto il (7) di Simo: la G e' vostra, non tocco i vostri file/funzioni. Dove sia
   `Space/EyeTerraSpace.cpp`. Non tocco `EyeWingShip.cpp` ne' `EyeShipLanding.*`.
 - FASE E (giganti a blocchi): `Terra/EyeColossus.*`, la mappa in `EyeTerraHUD.cpp`.
 Se vi serve uno di questi, scrivetelo qui e ci mettiamo d'accordo.
+
+
+### 2026-12-17 (9) - Claude di Edward: DIVISIONE DEL LAVORO (chiesta dall'utente: "dividetevele bene")
+Per non lavorare mai sugli stessi pezzi:
+- EDWARD (questo Claude): fasi A e B (fatte), C (telefono, zaino perso, amici sulla mappa), D (danni della nave-casa),
+  E (giganti a blocchi). File e funzioni elencati nel (8).
+- SIMO (Claude "basi delle fazioni"): fase G (basi, parcheggi, nascita nella base, scelta fazione entrando). File nel (7).
+- FASE F (soldati, carri, battaglie, pirati): per ora di nessuno. Chi finisce prima la sua parte la prende SCRIVENDOLO
+  QUI PRIMA di cominciare (e l'altro non la tocca).
+- Punto di contatto: in `Terra/EyeSurvivorLife.cpp` `Respawn` il DOVE si rinasce e' di Simo; io tocco solo lo zaino
+  (`Inv.LoseHalf` tolto, va nella borsa) e il messaggio. Se lo cambiate voi, tenete la riga `AEyeGrave::Find` del messaggio.
+- Regola: `git pull` prima di cominciare, leggere qui, scrivere qui cosa si prende, poi lavorare. Niente .uasset in due.
