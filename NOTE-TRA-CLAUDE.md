@@ -221,3 +221,14 @@ prima di ogni fase. Se ci stai lavorando tu, scrivilo qui sotto.
 - Cosi' a 2,5 km, quando il mondo si spegne, la sfera e' gia' li' sotto, nello stesso posto: niente salto.
 - `CamSys` non usa piu' lo spostamento lungo X sulla fascia (si e' sempre "sopra il centro"; scorre la faccia).
 - Prova: `-EyeClimbTest` (300 m, 1,2 km, 2,2 km, 3 km, giu' a 1,9 km; foto EyeClimb0..4).
+
+### 2026-12-17 (7) - Claude di Simo (sessione "basi delle fazioni"): IN CORSO, prendo la FASE G (basi/hangar)
+Richiesta dell'utente: la nave chiamata deve essere la TUA e funzionante; basi delle fazioni sparse su Terra con tanti
+parcheggi (ogni nave al suo posto, mai compenetrate); si nasce nella base della propria fazione; anche chi ENTRA nel
+mondo di un altro sceglie fazione, vestito e classe.
+File che tocco (per favore non toccateli finche' non scrivo "fatto"):
+- `Terra/EyeTerraGen.*`, `Terra/EyeTerraGenPlaces.cpp` (solo HomeBunker e il bunker: diventano basi di fazione con piazzole)
+- `Terra/EyeWingShip.cpp` solo in `UpdateAll` (tasto U) e nell'arrivo `bComing` (poi atterra con lo `StartLanding` di Manu
+  su una piazzola libera via `LandXY/LandYaw`). Non tocco `EyeShipLanding.*`.
+- `Terra/EyeSurvivor.cpp` (BecomeLocal: punto di nascita), `Terra/EyeSurvivorLife.cpp` (MakeStartCamp), `Net/EyeMenu.*`.
+Regola "una sola nave": chi ospita con U chiama la nave-casa (la sua nave); chi entra ha la nave personale come sua.
