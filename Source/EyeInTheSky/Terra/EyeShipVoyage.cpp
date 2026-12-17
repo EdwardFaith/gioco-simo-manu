@@ -78,6 +78,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	UpdateWarp(Dt, Me, bOwner);
 	UpdateSails(Dt);
 	UpdateHelmGuns(Dt, Me);
+	UpdateFlightRepair(Dt);   // il ragno rimette i blocchi colpiti
 
 	// la nave colpita: la mesh si rifa' (raccolte le cannonate di un attimo)
 	if (BlastRemesh >= 0.f)
@@ -90,6 +91,67 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 }
 
+
+// ----------------------------------------------------------------------
+// IL RAGNO RIPARA A OGNI COLPO: in volo rimette i blocchi persi, uno alla volta (scintille dove salda)
+// ----------------------------------------------------------------------
+void AEyeTerraBase::UpdateFlightRepair(float Dt)
+{
+	if (FlightLost.Num() == 0 || bWrecking || ShipHull <= 0.f)
+	{
+		FlightFixAcc = 0.f;
+		if (FlightLost.Num() == 0) { bFlightFixSaid = false; }
+		return;
+	}
+	if (!bFlightFixSaid)
+	{
+		bFlightFixSaid = true;
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(FMath::RandBool() ? TEXT("Colpiti! Saldo io, voi tenete la rotta.") : TEXT("Buco nello scafo. Ci penso io.")); }
+	}
+	FlightFixAcc += Dt * 14.f;   // blocchi al secondo
+	int32 Placed = 0;
+	FIntVector Last = FIntVector::ZeroValue;
+	while (FlightFixAcc >= 1.f && FlightLost.Num() > 0)
+	{
+		FlightFixAcc -= 1.f;
+		TMap<FIntVector, uint8>::TIterator It = FlightLost.CreateIterator();
+		const FIntVector V = It.Key();
+		const uint8 T = It.Value();
+		It.RemoveCurrent();
+		if (ShipCells.Contains(V)) { continue; }
+		ShipCells.Add(V, T);
+		if (EngineKeys.Contains(V)) { ++EngineNow; }
+		ShipDamage = FMath::Max(0, ShipDamage - 1);
+		// lo scafo torna su in proporzione (lo conta chi guida: gli altri lo ricevono dalla rete)
+		if (!bNetFollower) { ShipHull = FMath::Min(100.f, ShipHull + 250.f / FMath::Max(1, ShipCells.Num())); }
+		Last = V;
+		++Placed;
+	}
+	if (Placed == 0)
+	{
+		return;
+	}
+	BlastRemesh = FMath::Max(BlastRemesh, 0.15f);
+	FlightFixFx -= Dt;
+	if (FlightFixFx <= 0.f)
+	{
+		FlightFixFx = 0.1f;
+		const FVector At = FlyPoint(FVector(Last) * VoxelSize + FVector(25.f));
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->Sparks(At, FVector::UpVector, 8, FLinearColor(1.f, 0.7f, 0.3f), 600.f);
+			FX->Flash(At, FLinearColor(0.6f, 0.8f, 1.f), 20000.f, 700.f, 0.06f);
+		}
+		if (FMath::FRand() < 0.35f)
+		{
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(FMath::RandBool() ? TEXT("craft") : TEXT("impact_metal"), At, 0.45f, FMath::FRandRange(0.9f, 1.3f), 3000.f); }
+		}
+	}
+	if (FlightLost.Num() == 0)
+	{
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Riparata. Avanti cosi'.")); }
+	}
+}
 bool AEyeTerraBase::WarpAimed() const
 {
 	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
@@ -342,6 +404,7 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 			{
 				FX->Smoke(FlyPoint(FVector(V) * VoxelSize + FVector(25.f)), 1, 60.f, FLinearColor(0.25f, 0.22f, 0.2f), 1.5f, 30.f);
 			}
+			FlightLost.Add(V, *T);   // il ragno lo rimette
 			ShipCells.Remove(V);
 			if (EngineKeys.Contains(V)) { --EngineNow; }   // FASE D: un pezzo di motore
 			++Lost;
@@ -409,8 +472,8 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 	// si posa a 38 m da te, di fianco (dove guardi a destra)
 	const FVector Side = FRotationMatrix(FRotator(0.f, By->GetView().Yaw, 0.f)).GetUnitAxis(EAxis::Y);
 	SummonSpot = Me + Side * 3800.f;
-	// lontanissima (un altro pianeta): prima salta sopra di te
-	if (FVector::Dist2D(GetShipCenter(), SummonSpot) > 200000.f)
+	// CHIAMATA = TELETRASPORTO (voluto): la nave sparisce da dov'era e ricompare sopra di te, poi si posa accanto
+	if (FVector::Dist2D(GetShipCenter(), SummonSpot) > 1500.f)
 	{
 		const FVector OldOff = ShipOffset;
 		const FQuat OldQ = ShipQuat;
@@ -421,7 +484,7 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 		WarpLength = 2.6f;
 		bWarpJumped = true;
 	}
-	By->ShowMessage(TEXT("LA NAVE ARRIVA COL PILOTA AUTOMATICO"), 3.f, true);
+	By->ShowMessage(TEXT("LA NAVE SI TELETRASPORTA DA TE E SI POSA ACCANTO"), 3.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.7f, 1.2f); }
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Arrivo. Tienimi un posto libero.")); }
 	SendNetShip(0.f, true);

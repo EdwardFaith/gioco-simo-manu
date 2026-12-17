@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -293,7 +294,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		{
 			CurrentBiome = B;
 			BiomeTimer = 0.f;
-			Player->ShowMessage(BiomeName(B), 3.5f, true);
+			// i nomi dei luoghi solo dentro l'atmosfera (sotto 1,5 km): da lassu' non servono
+			if (AEyeTerraSpace::AltitudeOf(this, P) < 150000.f) { Player->ShowMessage(BiomeName(B), 3.5f, true); }
 		}
 	}
 	else

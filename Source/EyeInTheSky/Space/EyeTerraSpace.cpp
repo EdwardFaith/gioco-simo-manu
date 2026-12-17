@@ -106,7 +106,7 @@ float AEyeTerraSpace::SpaceAlpha(const UObject* Ctx)
 	{
 		return 0.f;
 	}
-	const float Z = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.f);
+	const float Z = AltitudeOf(Ctx, PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector));
 	const float T = FMath::Clamp((Z - SpaceFrom) / (SpaceTo - SpaceFrom), 0.f, 1.f);
 	return T * T * (3.f - 2.f * T);
 }
@@ -119,7 +119,7 @@ bool AEyeTerraSpace::InOrbit(const UObject* Ctx)
 	{
 		return false;
 	}
-	const float Z = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.f);
+	const float Z = AltitudeOf(Ctx, PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector));
 	S->bOrbit = S->bOrbit ? Z > OrbitOut : Z > OrbitIn;
 	return S->bOrbit;
 }
@@ -220,6 +220,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	Time += Dt;
 	const APlayerController* PC = LocalPC(this);
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	UpdateFreeOrbit(Cam);   // SPAZIO LIBERO: in orbita la sfera si ferma e ci si vola intorno
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);
@@ -1304,9 +1305,55 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: quota %.1f km, in orbita %d, mondo spento %d, colonne %d"), Base->GetShipCenter().Z / 100000.f, InOrbit(this) ? 1 : 0, W && W->IsSuspended() ? 1 : 0, W ? W->GetColumnCount() : -1);
 			Shot(TEXT("EyeOrbit"));
+			TestStep = 58;
+		}
+		break;
+	case 58:
+	case 59:
+	case 60:
+	case 61:
+	{
+		// SPAZIO LIBERO: la nave va SOTTO il pianeta (3,2 km sotto la sfera), si guarda su; poi scende a 2,3 km
+		// da sotto e rientra nel mondo a blocchi dall'altra parte; poi torna dov'era
+		static FVector Saved = FVector::ZeroVector;
+		FVector C;
+		double R = 0.0;
+		const bool bFreeNow = GetFreeOrbit(this, C, R);
+		if (TestStep == 58 && TestTime > 406.f && Base && P)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: spazio libero %d"), bFreeNow ? 1 : 0);
+			if (!bFreeNow) { TestStep = 57; break; }
+			Saved = Base->GetShipOffset();
+			Base->DebugSetShipOffset(Base->GetShipOffset() + (C + FVector(0.f, 0.f, -(float)R - 320000.f) - Base->GetShipCenter()));
+			P->Teleport(Base->FlyPoint(Base->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			TestStep = 59;
+		}
+		else if (TestStep == 59 && Base && P)
+		{
+			LookAt(C);
+			if (TestTime > 409.5f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: sotto il pianeta: quota %.1f km, in orbita %d, spazio libero %d"), Base->GetShipAltitude() / 100000.f, InOrbit(this) ? 1 : 0, bFreeNow ? 1 : 0);
+				Shot(TEXT("EyeUnder"));
+				TestStep = 61;
+			}
+		}
+		else if (TestStep == 61 && TestTime > 410.5f && Base && P && bFreeNow)
+		{
+			Base->DebugSetShipOffset(Base->GetShipOffset() + (C + FVector(0.f, 0.f, -(float)R - 230000.f) - Base->GetShipCenter()));
+			P->Teleport(Base->FlyPoint(Base->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			TestStep = 60;
+		}
+		else if (TestStep == 60 && TestTime > 411.5f && Base && P)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: rientro da sotto: spazio libero %d, nave a Z %.1f km, quota %.1f km, giocatore a bordo %d"), bFreeNow ? 1 : 0, Base->GetShipCenter().Z / 100000.f, Base->GetShipAltitude() / 100000.f, FVector::Dist(P->GetActorLocation(), Base->GetShipCenter()) < 6000.f ? 1 : 0);
+			Base->DebugSetShipOffset(Saved);
+			P->Teleport(Base->FlyPoint(Base->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			TestTime = 405.5f;
 			TestStep = 57;
 		}
 		break;
+	}
 	case 57:
 		if (TestTime > 405.5f && Base && P)
 		{

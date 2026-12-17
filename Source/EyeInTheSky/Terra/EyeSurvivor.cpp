@@ -584,8 +584,9 @@ void AEyeSurvivor::BuildViewModel()
 		Cyl(M, FVector(22.05f, 0, 1.6f), 0.3f, 1.3f, Bore, 1.f);                                   // la bocca, buia
 		Cyl(M, FVector(22.f, 0, 1.6f), 0.4f, 2.35f, Worn, 0.3f, 1.f);
 		Box(M, FVector(21.f, 0, 3.9f), FVector(1.4f, 0.5f, 1.4f), Blued, 0.3f, 1.f);              // mirino
-		Box(M, FVector(21.5f, 0, 4.4f), FVector(0.3f, 0.52f, 0.3f), FLinearColor(0.9f, 0.4f, 0.05f), 0.4f, 0.f, 2.f);
-		for (int32 s : { -1, 1 }) { Box(M, FVector(-3.f, s * 0.75f, 4.15f), FVector(1.2f, 0.5f, 0.9f), Blued, 0.3f, 1.f); } // la tacca
+		Box(M, FVector(21.5f, 0, 4.45f), FVector(0.3f, 0.52f, 0.3f), FLinearColor(0.9f, 0.4f, 0.05f), 0.4f, 0.f, 2.f);
+		// MIRA VERA: l'occhio sta a 4,6 sopra il castello; il mirino arriva li' e la tacca e' aperta al centro
+		for (int32 s : { -1, 1 }) { Box(M, FVector(-3.f, s * 0.85f, 4.3f), FVector(1.2f, 0.5f, 1.0f), Blued, 0.3f, 1.f); } // la tacca
 		G.Moving = Part(M, FVector(3.4f, 0, 0.9f));
 		Cyl(G.Moving, FVector::ZeroVector, 6.4f, 6.f, Blued * 1.3f, 0.22f, 1.f);
 		for (int32 i = 0; i < 6; ++i)
@@ -596,8 +597,8 @@ void AEyeSurvivor::BuildViewModel()
 			Cyl(Ch, FVector(3.22f, 0, 1.75f), 0.1f, 1.2f, Bore, 1.f);                              // le camere
 			Cyl(Ch, FVector(-3.22f, 0, 1.75f), 0.1f, 1.25f, Brass, 0.35f, 1.f);                    // i fondelli
 		}
-		Box(M, FVector(-4.8f, 0, 3.3f), FVector(2.2f, 1.2f, 2.8f), Blued, 0.3f, 1.f, 0.f, FRotator(-25, 0, 0));   // il cane
-		Box(M, FVector(-6.1f, 0, 4.4f), FVector(1.8f, 1.4f, 0.8f), Worn, 0.5f, 1.f, 0.f, FRotator(-10, 0, 0));
+		Box(M, FVector(-4.8f, 0, 2.3f), FVector(2.2f, 1.2f, 2.4f), Blued, 0.3f, 1.f, 0.f, FRotator(-25, 0, 0));   // il cane (sotto la linea di mira)
+		Box(M, FVector(-6.1f, 0, 3.2f), FVector(1.8f, 1.4f, 0.7f), Worn, 0.5f, 1.f, 0.f, FRotator(-10, 0, 0));
 		Box(M, FVector(2.6f, 0, -5.4f), FVector(6.2f, 0.9f, 0.7f), Blued, 0.3f, 1.f);              // il ponticello
 		Box(M, FVector(5.5f, 0, -4.3f), FVector(0.7f, 0.9f, 2.6f), Blued, 0.3f, 1.f, 0.f, FRotator(15, 0, 0));
 		Box(M, FVector(1.8f, 0, -3.8f), FVector(0.8f, 0.7f, 2.8f), Worn, 0.3f, 1.f, 0.f, FRotator(18, 0, 0));    // il grilletto
@@ -631,7 +632,7 @@ void AEyeSurvivor::BuildViewModel()
 		Box(M, FVector(34.f, 0, 3.4f), FVector(48.f, 0.9f, 0.4f), Blued, 0.3f, 1.f);                  // la bindella
 		for (int32 i = 0; i < 9; ++i) { Box(M, FVector(13.f + i * 5.2f, 0, 3.2f), FVector(0.6f, 0.9f, 0.6f), Blued * 0.6f, 0.4f, 1.f); }
 		Cyl(M, FVector(58.05f, 0, 1.9f), 0.3f, 1.9f, Bore, 1.f);
-		Box(M, FVector(57.4f, 0, 3.9f), FVector(0.8f, 0.8f, 0.8f), Brass, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); // la perlina
+		Box(M, FVector(57.4f, 0, 3.8f), FVector(0.8f, 0.8f, 0.8f), Brass, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); // la perlina
 		Cyl(M, FVector(27.f, 0, -1.75f), 34.f, 2.5f, Blued, 0.3f, 1.f);                               // il serbatoio
 		Cyl(M, FVector(44.4f, 0, -1.75f), 1.0f, 2.7f, Worn, 0.35f, 1.f);
 		Box(M, FVector(42.f, 0, 0.1f), FVector(1.4f, 3.0f, 5.6f), Blued, 0.3f, 1.f);                  // la fascetta
@@ -685,8 +686,14 @@ void AEyeSurvivor::BuildViewModel()
 		Cyl(M, FVector(44.05f, 0, 0.8f), 0.2f, 1.f, Bore, 1.f);
 		Box(M, FVector(27.f, 0, 3.4f), FVector(1.6f, 1.8f, 1.8f), Park, 0.55f, 0.7f);                 // la base del mirino
 		Box(M, FVector(27.f, 0, 4.5f), FVector(0.6f, 0.5f, 1.2f), Park, 0.55f, 0.7f);                 // il mirino
-		Box(M, FVector(-6.f, 0, 4.9f), FVector(1.4f, 2.6f, 1.8f), Park, 0.55f, 0.7f);                 // la diottra
-		Box(M, FVector(-6.f, 0, 5.05f), FVector(1.5f, 0.8f, 0.8f), Bore, 1.f);
+		// la diottra: un anello VUOTO (l'occhio a 5,1 ci guarda dentro), e le orecchie ai lati del mirino
+		for (int32 s : { -1, 1 })
+		{
+			Box(M, FVector(-6.f, s * 1.15f, 5.0f), FVector(1.4f, 0.6f, 2.4f), Park, 0.55f, 0.7f);
+			Box(M, FVector(27.f, s * 1.1f, 4.8f), FVector(1.2f, 0.4f, 1.4f), Park, 0.55f, 0.7f);
+		}
+		Box(M, FVector(-6.f, 0, 4.25f), FVector(1.4f, 2.9f, 0.5f), Park, 0.55f, 0.7f);
+		Box(M, FVector(-6.f, 0, 6.0f), FVector(1.4f, 2.9f, 0.4f), Park, 0.55f, 0.7f);
 		Box(M, FVector(-8.f, 2.0f, 2.f), FVector(2.f, 1.2f, 1.f), Worn, 0.4f, 1.f);                  // la manetta d'armamento
 		G.Moving = Part(M, FVector(4.f, 0, -3.5f));
 		Box(G.Moving, FVector(0.5f, 0, -4.f), FVector(5.4f, 2.6f, 8.6f), Park * 1.2f, 0.5f, 0.8f, 0.f, FRotator(12, 0, 0));    // il caricatore
@@ -785,10 +792,17 @@ void AEyeSurvivor::BuildViewModel()
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
 		Box(M, FVector(0, 0, 0), FVector(22.f, 4.6f, 7.f), Poly, 0.4f, 0.5f);                           // il corpo
-		Box(M, FVector(0, 0, 4.f), FVector(18.f, 3.f, 1.2f), Worn, 0.3f, 1.f);
+		Box(M, FVector(0, 0, 3.7f), FVector(18.f, 3.f, 0.6f), Worn, 0.3f, 1.f);   // bassa: non copre il mirino
 		for (int32 i = 0; i < 6; ++i) { Cyl(M, FVector(14.f + i * 3.f, 0, 1.f), 1.6f, 4.4f, Brass, 0.3f, 1.f); }   // le bobine
 		Cyl(M, FVector(22.f, 0, 1.f), 22.f, 2.f, Blued, 0.25f, 1.f);                                 // la canna
 		Cyl(M, FVector(33.2f, 0, 1.f), 0.4f, 1.4f, FLinearColor(0.3f, 1.f, 0.4f), 0.2f, 0.f, 8.f);    // la bocca accesa
+		// le mire: anello vuoto dietro, palina col punto verde davanti (l'occhio a 5)
+		for (int32 s : { -1, 1 }) { Box(M, FVector(-7.f, s * 1.15f, 5.0f), FVector(1.2f, 0.6f, 2.4f), Worn, 0.3f, 1.f); }
+		Box(M, FVector(-7.f, 0, 4.1f), FVector(1.2f, 2.9f, 0.6f), Worn, 0.3f, 1.f);
+		Box(M, FVector(-7.f, 0, 5.95f), FVector(1.2f, 2.9f, 0.4f), Worn, 0.3f, 1.f);
+		Box(M, FVector(19.f, 0, 3.6f), FVector(1.6f, 1.6f, 0.8f), Worn, 0.3f, 1.f);
+		Box(M, FVector(19.f, 0, 4.3f), FVector(0.8f, 0.45f, 1.2f), Worn, 0.3f, 1.f);
+		Box(M, FVector(19.f, 0, 4.85f), FVector(0.4f, 0.47f, 0.3f), FLinearColor(0.3f, 1.f, 0.4f), 0.2f, 0.f, 6.f);
 		G.Moving = Part(M, FVector(2.f, 0, -4.5f));
 		Box(G.Moving, FVector(0, 0, -3.f), FVector(6.f, 3.6f, 8.f), FLinearColor(0.15f, 0.7f, 0.2f), 0.2f, 0.f, 4.f);   // la cella
 		Box(M, FVector(-14.f, 0, -2.f), FVector(16.f, 3.6f, 6.f), Poly, 0.6f, 0.2f);                  // il calcio
@@ -811,7 +825,13 @@ void AEyeSurvivor::BuildViewModel()
 		Cyl(M, FVector(-24.2f, 0, 2.f), 0.6f, 9.6f, Worn, 0.4f, 1.f);
 		G.Moving = Part(M, FVector(38.f, 0, 2.f));
 		Box(G.Moving, FVector(2.f, 0, 0), FVector(8.f, 6.f, 6.f), FLinearColor(0.5f, 0.05f, 0.03f), 0.5f, 0.f, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));   // il razzo
-		Box(M, FVector(4.f, 0, 8.5f), FVector(5.f, 5.f, 0.6f), Blued, 0.3f, 1.f);                    // il mirino
+		// il mirino a cornice: una cornice VUOTA dietro e una palina davanti (l'occhio a 9 sopra il tubo)
+		for (int32 s : { -1, 1 }) { Box(M, FVector(-10.f, s * 2.2f, 8.8f), FVector(0.8f, 0.5f, 4.6f), Blued, 0.3f, 1.f); }
+		Box(M, FVector(-10.f, 0, 11.f), FVector(0.8f, 4.9f, 0.4f), Blued, 0.3f, 1.f);
+		Box(M, FVector(-10.f, 0, 6.8f), FVector(0.8f, 4.9f, 0.8f), Blued, 0.3f, 1.f);
+		Box(M, FVector(28.f, 0, 7.0f), FVector(1.6f, 1.6f, 1.2f), Blued, 0.3f, 1.f);
+		Box(M, FVector(28.f, 0, 8.2f), FVector(0.6f, 0.5f, 1.6f), Blued, 0.3f, 1.f);
+		Box(M, FVector(28.f, 0, 8.85f), FVector(0.4f, 0.52f, 0.3f), FLinearColor(1.f, 0.45f, 0.1f), 0.4f, 0.f, 3.f);
 		Box(M, FVector(0.f, 0, -6.f), FVector(5.f, 3.4f, 9.f), Poly, 0.6f, 0.2f, 0.f, FRotator(-15, 0, 0));
 		Box(M, FVector(14.f, 0, -5.f), FVector(4.f, 3.f, 7.f), Poly, 0.6f, 0.2f);
 		G.Muzzle = Part(M, FVector(37.f, 0, 2.f));
@@ -837,7 +857,9 @@ void AEyeSurvivor::BuildViewModel()
 		Box(G.Moving, FVector(0, 0, 0), FVector(14.f, 5.f, 4.f), WoodL, 0.45f);                       // l'astina
 		Box(M, FVector(-18.f, 0, -3.f), FVector(24.f, 4.f, 6.5f), WoodD, 0.45f, 0.f, 0.f, FRotator(8, 0, 0));   // il calcio
 		Box(M, FVector(-6.f, 0, -4.f), FVector(5.f, 3.4f, 7.f), WoodD, 0.45f, 0.f, 0.f, FRotator(-22, 0, 0));
-		Box(M, FVector(-3.f, 0, 3.5f), FVector(2.f, 1.4f, 1.4f), Worn, 0.4f, 1.f, 0.f, FRotator(-30, 0, 0));    // i cani
+		for (int32 s : { -1, 1 }) { Box(M, FVector(-3.f, s * 1.9f, 2.9f), FVector(2.f, 0.8f, 1.2f), Worn, 0.4f, 1.f, 0.f, FRotator(-30, 0, 0)); }   // i cani, ai lati
+		Box(M, FVector(24.f, 0, 2.9f), FVector(40.f, 1.0f, 0.4f), Blued, 0.3f, 1.f);                  // la bindella fra le canne
+		Box(M, FVector(43.5f, 0, 3.55f), FVector(0.8f, 0.8f, 0.8f), Brass, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // la perlina
 		G.Muzzle = Part(M, FVector(44.5f, 0, 1.5f));
 		BuildHands(M, FVector(-6.f, 0, -4.f), FVector(14.f, 0, -2.f), 2.4f);
 	}
@@ -848,7 +870,7 @@ void AEyeSurvivor::BuildViewModel()
 		UStaticMeshComponent* Acc = nullptr;
 		if (!Guns[i].bMelee && Guns[i].Muzzle)
 		{
-			Acc = Box(Guns[i].Muzzle, FVector(-14.f, 0.f, 2.4f), FVector(18.f, 0.9f, 0.7f), FLinearColor(1.f, 1.f, 1.f), 0.2f, 0.f, 12.f);
+			Acc = Box(Guns[i].Muzzle, FVector(-14.f, 1.7f, 0.f), FVector(18.f, 0.4f, 0.7f), FLinearColor(1.f, 1.f, 1.f), 0.2f, 0.f, 12.f);   // sul fianco: mai sulla linea di mira
 		}
 		GunAccents.Add(Acc);
 		BaseGuns[i] = Guns[i];
@@ -1084,6 +1106,10 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAbility = Press(EKeys::V) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
+	if (Press(EKeys::NumPadOne)) { In.PowerKey = 0; }     // i POTERI sul tastierino numerico, tutti pronti
+	if (Press(EKeys::NumPadTwo)) { In.PowerKey = 1; }
+	if (Press(EKeys::NumPadThree)) { In.PowerKey = 2; }
+	if (Press(EKeys::NumPadFour)) { In.PowerKey = 3; }
 	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
 	if (Press(EKeys::Two)) { In.SelectWeapon = 1; }
 	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
@@ -1104,7 +1130,10 @@ void AEyeSurvivor::ReadInput(float Dt)
 			WheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / 45.f)) % NumGuns;
 		}
 		In.Look = FVector2D::ZeroVector;
-		In.bFire = In.bFirePressed = false;
+		// dentro la ruota: clic sinistro / destro = il modello dopo / prima della stessa famiglia
+		if (WheelPick >= 0 && Press(EKeys::LeftMouseButton)) { CycleFamily(WheelPick, 1); }
+		if (WheelPick >= 0 && Press(EKeys::RightMouseButton)) { CycleFamily(WheelPick, -1); }
+		In.bFire = In.bFirePressed = In.bAim = false;
 	}
 	else if (bWheelOpen)
 	{
@@ -1114,7 +1143,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::MouseScrollUp)) { In.Scroll = 1; }
 	if (Press(EKeys::MouseScrollDown)) { In.Scroll = -1; }
 	// SPAZIO: in plancia, nello spazio, Q ed E sono le bordate della nave-casa
-	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }
+	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; In.bDrink = false; }   // X al timone = freno
 	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
@@ -1986,6 +2015,12 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 {
 	const FEyeGun& G = Guns[Current];
 	FVector Off = FMath::Lerp(G.Hip, G.Ads, AimAlpha);
+	// col cannocchiale si guarda DENTRO la lente: il fucile (e le mani) non si disegnano, c'e' solo la vista ingrandita
+	if (G.Model && ViewRoot && ViewRoot->IsVisible())
+	{
+		const bool bInScope = G.bScope && AimAlpha > 0.85f;
+		if (G.Model->IsVisible() == bInScope) { G.Model->SetVisibility(!bInScope, true); }
+	}
 	FRotator Rot = FRotator::ZeroRotator;
 	const float Calm = 1.f - AimAlpha * 0.85f;
 	Off.Z += FMath::Sin(BobPhase * 2.f) * 0.7f * BobAmount * Calm;
@@ -2270,6 +2305,28 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	ReadInput(Dt);
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
+	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)
+	static const bool bAimTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAimTest"));
+	if (bAimTest && IsLocallyControlled())
+	{
+		static float AT = 0.f;
+		static int32 AShot = -1;
+		AT += Dt;
+		const int32 Slot = FMath::FloorToInt((AT - 4.f) / 2.f);
+		if (Slot >= 0 && Slot < NumGuns)
+		{
+			if (Current != Slot) { In.SelectWeapon = Slot; }
+			In.bAim = true;
+			SetView(0.f, 0.f);
+			if (AShot != Slot && AT - 4.f - Slot * 2.f > 1.6f)
+			{
+				AShot = Slot;
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeAim%d"), Slot), false, false);
+				UE_LOG(LogTemp, Display, TEXT("EyeAimTest: arma %d %s, mira %.2f"), Slot, *Guns[Slot].Name, AimAlpha);
+			}
+		}
+		else if (Slot >= NumGuns) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	// ESC senza menu aperti: il menu della partita (ospita, entra, esci)
 	if (In.bEscape && Menu == EEyeMenu::None && !bBuildMode && !bScripted)
 	{

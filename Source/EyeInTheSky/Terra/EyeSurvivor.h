@@ -124,6 +124,7 @@ struct FEyeSurvivorInput
 	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
 	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bMenuPhone = false, bEscape = false;
 	int32 SelectWeapon = -1;
+	int32 PowerKey = -1;     // tastierino numerico 1..4: quel potere, subito
 	int32 Scroll = 0;
 };
 
@@ -198,7 +199,8 @@ public:
 	bool OwnsPower(int32 Power) const { return (PowersOwned & (1u << Power)) != 0; }
 	int32 GetPower() const { return CurrentPower; }
 	int32 GetPowerLevel() const { return PowerLevel; }
-	float GetPowerCooldown() const { return PowerCooldown; }
+	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 3)]; }
+	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 3)]; }
 	float GetEyeVision() const { return EyeVision; }
 	bool IsTorchOn() const { return bTorchOn; }
 	/** Si puo' fabbricare? Ritorna "" se si', altrimenti perche' no. */
@@ -275,6 +277,10 @@ public:
 	/** La ruota delle armi (tenendo la rotella del mouse): aperta? quale arma indica? */
 	bool IsWheelOpen() const { return bWheelOpen; }
 	int32 GetWheelPick() const { return WheelPick; }
+	/** RUOTA: un'arma per tipo; dalla ruota cambi modello dentro la famiglia (pistole, fucili, precisione...). */
+	void CycleFamily(int32 Slot, int32 Dir);
+	/** Che modello della famiglia hai in quel posto (Index 1..Count). */
+	void GetFamilyInfo(int32 Slot, int32& OutIndex, int32& OutCount) const;
 	/** Un cannone della nave-casa sparato a mano: gli altri vedono la palla. */
 	void SendCannonShot(const FVector& Muzzle, const FVector& Velocity);
 	/** La siringa e la rinascita riattaccano tutto. */
@@ -507,7 +513,7 @@ private:
 	uint32 PowersOwned = 0xFu;   // TUTTI SBLOCCATI (chiesto): occhio, lampo, ferma-tempo, hackeraggio
 	int32 CurrentPower = 0;
 	int32 PowerLevel = 1;
-	float PowerCooldown = 0.f;
+	float PowerCD[4] = { 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo: sono tutti pronti insieme
 	float EyeVision = 0.f;
 	bool bTorchOn = false;
 	UPROPERTY() TObjectPtr<USpotLightComponent> Torch;

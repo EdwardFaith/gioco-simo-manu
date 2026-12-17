@@ -18,6 +18,7 @@
 #include "Space/EyePlanetTex.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSurvivor.h"
@@ -238,7 +239,9 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 	Marks.Reset();
 	AimedPlanet = -1;
 	const bool bOrbitNow = InOrbit(this);
-	const int32 Here = PlanetAtWorld(Cam.X);
+	const int32 Here = bFree ? FreeHere : PlanetAtWorld(Cam.X);
+	// la quota della camera: dalla sfera ferma (spazio libero) o la Z
+	const double CamAlt = bFree ? (FVector3d(Cam) - FVector3d(FreeCenter)).Size() - FreeR : (double)Cam.Z;
 	// FASE B - DECOLLO CONTINUO: salendo il suolo si piega come la sfera del pianeta che sta sotto
 	// (spostamento nei materiali del suolo, Tools/build_curve_materials.py): a terra piatto come
 	// sempre, dagli 800 m piano piano, a 2,5 km (orbita, mondo spento) uguale alla sfera.
@@ -248,7 +251,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			CurveMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Materials/MPC_Planet.MPC_Planet"));
 		}
 		UMaterialParameterCollectionInstance* MPI = CurveMPC ? GetWorld()->GetParameterCollectionInstance(CurveMPC) : nullptr;
-		const float K = FMath::SmoothStep(80000.f, OrbitIn, (float)Cam.Z);
+		const float K = FMath::SmoothStep(80000.f, OrbitIn, (float)CamAlt);
 		const float Curve = (float)(K / (2.0 * PlanetRadius(Here)));
 		if (MPI && !FMath::IsNearlyEqual(Curve, LastCurve, 1e-12f))
 		{
@@ -314,7 +317,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		W[2] = W[1].Cross(W[0]);
 		// dove sei rispetto al centro del pianeta di sotto (la sua sfera sta sotto la fascia: PlanetCenterX, -raggio)
 		// sempre dritto sopra il centro (volando sulla fascia e' la faccia del pianeta che ti scorre sotto)
-		FVector3d Off(0.0, 0.0, Cam.Z + PlanetRadius(Here));
+		FVector3d Off = bFree ? FVector3d(Cam) - FVector3d(FreeCenter) : FVector3d(0.0, 0.0, Cam.Z + PlanetRadius(Here));
 		if (Target != EyeBody && InSystem(Target) && Target != Here)
 		{
 			Off = Off + (FVector3d(0.0, 0.0, Cam.Z + PlanetRadius(Target)) - Off) * E;
@@ -343,7 +346,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			// punto piu' alto a quota 0 proprio sotto di te: da terra sta sotto il mondo a blocchi (si
 			// vede solo oltre il suolo lontano), salendo il suolo curvo ci si appoggia sopra
 			const bool bTrue = bHereBody && !bTrip;
-			if (bTrue ? Cam.Z < 0.0 : (!bShow || Dist < R * 1.001))
+			if (bTrue ? CamAlt < 0.0 : (!bShow || Dist < R * 1.001))
 			{
 				if (Body->IsVisible()) { Body->SetVisibility(false); }
 				if (Halo && Halo->IsVisible()) { Halo->SetVisibility(false); }
@@ -356,7 +359,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			const bool bBehind = Dist > StarDist && FMath::Acos(FMath::Clamp(FVector3d(Dir).Dot(Sun), -1.0, 1.0)) < EyeAng;
 			const float DrawD = bTrue ? (float)Dist : (bBehind ? BehindEyeDistance : PlanetDistance);
 			const float Radius = bTrue ? (float)R : (float)(DrawD * R / Dist);   // stesso angolo visto da qui
-			const FVector At = bTrue ? FVector(Cam.X, Cam.Y, -R) : Cam + Dir * DrawD;
+			const FVector At = bTrue ? (bFree ? FreeCenter : FVector(Cam.X, Cam.Y, -R)) : Cam + Dir * DrawD;
 			const bool bBig = bTrue || Radius > DrawD * 0.3f;
 			// il pianeta gira sul suo asse inclinato (i giganti piu' in fretta)
 			const double Spin = 2.0 * PI * Days * (P.Look == (uint8)EPlanetLook::Bands || P.Look == (uint8)EPlanetLook::Ringed ? 2.4 : 1.0) + k;
@@ -375,7 +378,10 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			{
 				// volando sulla fascia la faccia ti scorre sotto (X e Y del mondo = giri sulla sfera)
 				const double Rr = PlanetRadius(Here);
-				Face = FQuat(FVector(0, 1, 0), (float)(-(Cam.X - PlanetCenterX(Here)) / Rr)) * FQuat(FVector(1, 0, 0), (float)FMath::Fmod(Cam.Y / Rr, 2.0 * PI)) * Face;
+				// nello spazio libero la faccia resta quella di quando sei salito: la sfera e' ferma, sei tu che giri
+				const double Fa = bFree ? FreeA : -(Cam.X - PlanetCenterX(Here)) / Rr;
+				const double Fb = bFree ? FreeB : FMath::Fmod(Cam.Y / Rr, 2.0 * PI);
+				Face = FQuat(FVector(0, 1, 0), (float)Fa) * FQuat(FVector(1, 0, 0), (float)Fb) * Face;
 			}
 			Body->SetWorldLocationAndRotation(At, Face);
 			Body->SetWorldScale3D(FVector(Radius * 2.f / 100.f));
@@ -481,5 +487,108 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 				MID->SetScalarParameterValue(TEXT("Intensity"), 40.f * Tunnel);
 			}
 		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// SPAZIO LIBERO: sopra i 2,7 km la sfera del pianeta si ferma nel mondo (com'era in quel momento)
+// e ci si vola intorno, anche sotto, come in No Man's Sky. Riscendendo sotto i 2,4 km il punto della
+// sfera che hai sotto diventa il suo posto nel mondo a blocchi: tu (e la nave che guidi o su cui
+// stai) ci venite portati, girati in modo che "giu'" torni giu'.
+// ----------------------------------------------------------------------
+bool AEyeTerraSpace::GetFreeOrbit(const UObject* Ctx, FVector& OutCenter, double& OutRadius)
+{
+	AEyeTerraSpace* S = Get(Ctx);
+	if (!S || !S->bFree) { return false; }
+	OutCenter = S->FreeCenter;
+	OutRadius = S->FreeR;
+	return true;
+}
+
+float AEyeTerraSpace::AltitudeOf(const UObject* Ctx, const FVector& P)
+{
+	FVector C;
+	double R;
+	if (GetFreeOrbit(Ctx, C, R)) { return (float)((FVector3d(P) - FVector3d(C)).Size() - R); }
+	return P.Z;
+}
+
+void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
+{
+	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	const bool bTrip = Base && Base->IsVoyage();
+	if (!bFree)
+	{
+		const int32 Here = PlanetAtWorld(Cam.X);
+		if (bTrip || !InSystem(Here) || Cam.Z < OrbitIn + 20000.f) { return; }
+		FreeHere = Here;
+		FreeR = PlanetRadius(Here);
+		FreeCenter = FVector(Cam.X, Cam.Y, -FreeR);
+		FreeA = -(Cam.X - PlanetCenterX(Here)) / FreeR;
+		FreeB = FMath::Fmod(Cam.Y / FreeR, 2.0 * PI);
+		FreeY0 = Cam.Y;
+		bFree = true;
+		UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: spazio libero intorno al pianeta %d (raggio %.0f km)"), Here, FreeR / 100000.0);
+		return;
+	}
+	const double Alt = (FVector3d(Cam) - FVector3d(FreeCenter)).Size() - FreeR;
+	if (bTrip || Alt < OrbitIn - 10000.f)
+	{
+		LeaveFreeOrbit(Cam);
+	}
+}
+
+void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
+{
+	bFree = false;
+	const FVector3d D = FVector3d(Cam) - FVector3d(FreeCenter);
+	const double Alt = D.Size() - FreeR;
+	const FVector N = FVector(D.GetSafeNormal());
+	// la faccia di quando sei salito: G(a,b) = giro intorno a Y (a) per giro intorno a X (b)
+	auto G = [](double A, double B) { return FQuat(FVector(0, 1, 0), (float)A) * FQuat(FVector(1, 0, 0), (float)B); };
+	const FQuat GA = G(FreeA, FreeB);
+	const FVector M = GA.Inverse().RotateVector(N);   // il punto sotto di te, sul corpo del pianeta
+	// G(a,b)^-1 su = giro X(-b) di giro Y(-a) di su: x = sY sin a, (y, z) = (tX sin b, cos b) cos a
+	const float SY = FQuat(FVector(0, 1, 0), -1.f).RotateVector(FVector::UpVector).X / FMath::Sin(1.f);
+	const float TX = FQuat(FVector(1, 0, 0), -1.f).RotateVector(FVector::UpVector).Y / FMath::Sin(1.f);
+	double A = FMath::Asin(FMath::Clamp(M.X / SY, -1.f, 1.f));
+	const double B = FMath::Atan2(M.Y / TX, M.Z);
+	// la fascia del pianeta e' larga 60 km: piu' in la' si scende sul bordo
+	const double MaxA = (PlanetSpacing * VoxelSize * 0.5 - 300000.0) / FreeR;
+	A = FMath::Clamp(A, -MaxA, MaxA);
+	FVector Flat;
+	Flat.X = (float)(PlanetCenterX(FreeHere) - A * FreeR);
+	double Y = B * FreeR;
+	const double Per = 2.0 * PI * FreeR;
+	Y += Per * FMath::RoundToDouble((FreeY0 - Y) / Per);
+	Flat.Y = (float)Y;
+	Flat.Z = (float)FMath::Max(Alt, 30000.0);
+	const FQuat Rot = G(A, B) * GA.Inverse();
+	const float Err = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(G(A, B).Inverse().RotateVector(FVector::UpVector), M), -1.f, 1.f)));
+	UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: giu' nel mondo a blocchi a X %.1f km Y %.1f km quota %.1f km (errore %.2f gradi)"), Flat.X / 100000.f, Flat.Y / 100000.f, Flat.Z / 100000.f, Err);
+
+	AEyeSurvivor* P = GetPlayer();
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	bool bDone = false;
+	if (P && Base && Base->IsFlying())
+	{
+		FVector Off;
+		if (Base->GetPilot() == P || Base->IsAboard(P->GetActorLocation(), Off))
+		{
+			Base->OrbitShift(Cam, Flat, Rot);
+			bDone = true;
+		}
+	}
+	if (!bDone && P)
+	{
+		if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(P))
+		{
+			WS->OrbitShift(Cam, Flat, Rot);
+			bDone = true;
+		}
+	}
+	if (!bDone && P)
+	{
+		P->Teleport(Flat + Rot.RotateVector(P->GetActorLocation() - Cam));
 	}
 }

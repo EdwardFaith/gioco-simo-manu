@@ -615,7 +615,7 @@ void AEyeSurvivor::UpdateBuild(float Dt)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::UpdatePowers(float Dt)
 {
-	PowerCooldown = FMath::Max(0.f, PowerCooldown - Dt);
+	for (float& Cd : PowerCD) { Cd = FMath::Max(0.f, Cd - Dt); }
 	EyeVision = FMath::Max(0.f, EyeVision - Dt);
 	if (bDead)
 	{
@@ -637,7 +637,13 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			ShowMessage(FString::Printf(TEXT("POTERE: %s"), PowerName(CurrentPower)), 1.5f);
 		}
 	}
-	if (In.bPower) { UsePower(); }
+	// TASTIERINO NUMERICO: 1 occhio, 2 lampo, 3 ferma-tempo, 4 hackeraggio (subito, senza cambiare con T)
+	if (In.PowerKey >= 0 && In.PowerKey < P_Num)
+	{
+		CurrentPower = In.PowerKey;
+		UsePower();
+	}
+	else if (In.bPower) { UsePower(); }
 }
 
 void AEyeSurvivor::UsePower()
@@ -647,9 +653,9 @@ void AEyeSurvivor::UsePower()
 		ShowMessage(PowersOwned ? FString(TEXT("T PER CAMBIARE POTERE")) : FString(TEXT("NESSUN POTERE: IL RAGNO LI FA COI CRISTALLI")), 2.f);
 		return;
 	}
-	if (PowerCooldown > 0.f)
+	if (PowerCD[CurrentPower] > 0.f)
 	{
-		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), PowerName(CurrentPower), PowerCooldown), 1.f);
+		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), PowerName(CurrentPower), PowerCD[CurrentPower]), 1.f);
 		return;
 	}
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
@@ -727,7 +733,7 @@ void AEyeSurvivor::UsePower()
 	default:
 		break;
 	}
-	PowerCooldown = EyeItems::PowerCooldown(CurrentPower, PowerLevel);
+	PowerCD[CurrentPower] = EyeItems::PowerCooldown(CurrentPower, PowerLevel) * 0.5f;   // pronti di nuovo in fretta
 	Trauma = FMath::Min(1.f, Trauma + 0.2f);
 }
 

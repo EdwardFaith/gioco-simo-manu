@@ -317,3 +317,48 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 		}
 	}
 }
+
+// ----------------------------------------------------------------------
+// LA RUOTA DELLE ARMI: un posto per tipo, e dentro il posto tutta la famiglia (l'arma di base + quelle
+// dell'arsenale dello stesso tipo). Con la ruota aperta: clic sinistro il modello dopo, destro quello prima.
+// ----------------------------------------------------------------------
+namespace
+{
+	void FamilyList(int32 Slot, TArray<int32>& Out)
+	{
+		Out.Reset();
+		Out.Add(-1);   // l'arma di base del posto
+		for (int32 i = 0; i < EyeArsenal::Num(); ++i)
+		{
+			if (EyeArsenal::Get(i).Slot == Slot) { Out.Add(i); }
+		}
+	}
+}
+
+void AEyeSurvivor::CycleFamily(int32 Slot, int32 Dir)
+{
+	if (Slot < 0 || Slot >= NumGuns)
+	{
+		return;
+	}
+	TArray<int32> L;
+	FamilyList(Slot, L);
+	if (L.Num() < 2)
+	{
+		ShowMessage(TEXT("NESSUN ALTRO MODELLO DI QUESTO TIPO"), 1.2f);
+		return;
+	}
+	const int32 Cur = FMath::Max(0, L.IndexOfByKey(Guns[Slot].Arsenal));
+	const int32 Next = L[(Cur + Dir + L.Num()) % L.Num()];
+	EquipArsenal(Next, Slot);
+	Guns[Slot].bOwned = true;   // tutto sbloccato
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("reload_mag"), 0.6f, 1.3f); }
+}
+
+void AEyeSurvivor::GetFamilyInfo(int32 Slot, int32& OutIndex, int32& OutCount) const
+{
+	TArray<int32> L;
+	FamilyList(FMath::Clamp(Slot, 0, NumGuns - 1), L);
+	OutCount = L.Num();
+	OutIndex = FMath::Max(0, L.IndexOfByKey(Guns[FMath::Clamp(Slot, 0, NumGuns - 1)].Arsenal)) + 1;
+}

@@ -379,3 +379,11 @@ la nave ci vola intorno e sotto (come No Man's Sky); riscendendo, il punto della
 Tocco: `Space/EyeTerraSpace.h/.cpp` (SpaceAlpha/InOrbit usano l'altezza dalla sfera; stato bFree), `Space/EyeTerraPlanets.cpp`
 (la sfera di casa ferma in orbita), `AEyeTerraBase::GetShipAltitude` + nuovo `OrbitShift`, `AEyeWingShip::OrbitShift` (nuovo).
 I nomi dei luoghi (`AEyeTerraDirector::UpdateEnvironment`, 1 riga) solo sotto 1,5 km.
+### 2026-12-17 (21) - Claude di Simo: FATTO (19)+(20). Ragno ripara la nave in volo a ogni colpo (`UpdateFlightRepair`);
+chiamata nave = teletrasporto; timone che non segue lo sguardo (A/D rotta, frecce prua, ALT = vista, X freno);
+poteri su NUM 1-4 tutti pronti; ruota armi: clic sx/dx cambia modello della famiglia; MIRE VERE sulle armi
+(tacca/diottra vuote, cannocchiale senza modello davanti). SPAZIO LIBERO: sopra 2,7 km la sfera si ferma
+(`AEyeTerraSpace::GetFreeOrbit/AltitudeOf`), si vola intorno e sotto; sotto 2,4 km `OrbitShift` riporta nave/giocatore
+nel mondo a blocchi nel punto giusto. Nomi dei luoghi solo sotto 1,5 km di quota. Prova: -EyeSpaceTest (passi 58-61), -EyeAimTest.
+PROSSIMO (Simo l'ha chiesto): 10 pianeti sferici, mappe finite grandi come Skyrim, distinti. Tocchera' EyeTerraGen.*,
+EyeVoxelWorld (bordi/avvolgimento), EyeTerraPlanets: prima di partire scrivo una nota (22) con i file.

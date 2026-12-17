@@ -206,7 +206,11 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 					W->bComing = true;
 					W->bAutoLand = true;
 					W->DockGoal = -1;
-					Me->ShowMessage(TEXT("LA TUA NAVE ARRIVA E ATTERRA. SALI A BORDO, F AL TIMONE"), 3.f);
+					// CHIAMATA = TELETRASPORTO (voluto): sparisce da dov'era e ricompare poco sopra il posto, poi si posa
+					W->Pos = Spot + FVector(0.f, 0.f, 2500.f);
+					W->ApplyTransform();
+					if (AEyeTerraFX* TFX = AEyeTerraFX::Get(Base)) { TFX->Flash(W->Pos, FLinearColor(0.5f, 0.8f, 1.f), 40.f, 6000.f, 0.4f); }
+					Me->ShowMessage(TEXT("LA TUA NAVE SI TELETRASPORTA E ATTERRA. SALI A BORDO, F AL TIMONE"), 3.f);
 					Sfx(Base, TEXT("ship_horn"), Spot, 0.8f, 1.15f);
 				}
 			}
@@ -492,21 +496,30 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	if (bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 400000.f); }
 	else if (bHyper) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }
 	else if (!bMenu && Down(EKeys::W)) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
-	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, 0.f, Dt, 4500.f); }
+	else if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; }   // X: FRENO
+	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, 0.f, Dt, 30000.f); }
 	else { Throttle = FMath::FInterpConstantTo(Throttle, FMath::Min(Throttle, 1600.f * SpaceScale), Dt, 1800.f); }
 	if (!bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 60000.f); }
-	// la prua segue la vista (il mouse), con la virata che inclina lo scafo
+	// LA ROTTA E' DELLA NAVE, NON DELLO SGUARDO (il mouse guarda e mira libero): A/D virano, frecce su/giu' la prua,
+	// tenendo ALT il mouse guida come prima
 	const FRotator View = Me->GetView();
+	if (!bHelmInit) { HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; }
+	const float TurnKey = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	const float NoseKey = bMenu ? 0.f : (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
+	if (!bMenu && (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt))) { HelmYaw = View.Yaw; HelmPitch = View.Pitch; }
+	HelmYaw += TurnKey * 90.f * Dt;
+	HelmPitch = FMath::Clamp(HelmPitch + NoseKey * 55.f * Dt, -45.f, 45.f);
 	const float Turn = bHyper ? 0.8f : 2.2f;
-	const float YawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rot.Yaw, View.Yaw) * Turn, -90.f, 90.f);
+	const float YawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw) * Turn, -90.f, 90.f);
 	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + YawRate * Dt);
-	Rot.Pitch = FMath::FInterpTo(Rot.Pitch, FMath::Clamp(View.Pitch, -45.f, 45.f), Dt, Turn);
-	const float Side = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	Rot.Pitch = FMath::FInterpTo(Rot.Pitch, HelmPitch, Dt, Turn);
+	const float Side = 0.f;
 	const float Vert = bMenu ? 0.f : (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f);
 	Rot.Roll = FMath::FInterpTo(Rot.Roll, FMath::Clamp(YawRate * 0.35f + Side * 14.f, -30.f, 30.f), Dt, 3.f);
 	const FVector Right = FRotationMatrix(FRotator(0.f, Rot.Yaw, 0.f)).GetUnitAxis(EAxis::Y);
 	const FVector Want = Rot.Vector() * Throttle + FVector(0.f, 0.f, Vert * 3000.f * SpaceScale) + Right * Side * 2000.f * SpaceScale;
-	Vel = FMath::VInterpTo(Vel, Want, Dt, bHyper ? 1.2f : 2.f);
+	const bool bBrake = !bMenu && (Down(EKeys::X) || Down(EKeys::S));
+	Vel = FMath::VInterpTo(Vel, Want, Dt, bHyper ? 1.2f : (bBrake ? (Down(EKeys::X) ? 14.f : 7.f) : 2.f));   // in frenata si ferma in un attimo
 	Pos += Vel * Dt;
 	if (!bMenu && Down(EKeys::LeftMouseButton)) { FireGuns(Me); }
 	if (Engine) { Engine->SetIntensity(FMath::Clamp(Throttle / 4500.f, 0.05f, 2.f) * 50000.f); }
@@ -550,6 +563,7 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 {
 	if (!By) { return; }
 	bPiloted = true;
+	bHelmInit = false;
 	bComing = false;
 	Pilot = By;
 	PilotTime = 0.f;
@@ -1391,5 +1405,22 @@ void AEyeWingShip::UpdateBaseTest(AEyeTerraBase* Base)
 		break;
 	default:
 		break;
+	}
+}
+
+void AEyeWingShip::OrbitShift(const FVector& Pivot, const FVector& NewPivot, const FQuat& Q)
+{
+	// dallo spazio libero al mondo a blocchi: stessa posizione rispetto a chi guida, "giu'" di nuovo giu'
+	const float OldYaw = Rot.Yaw;
+	Pos = NewPivot + Q.RotateVector(Pos - Pivot);
+	Vel = Q.RotateVector(Vel);
+	const FVector Fw = Q.RotateVector(Rot.Vector());
+	const float DYaw = FMath::FindDeltaAngleDegrees(OldYaw, Fw.Rotation().Yaw);
+	Rot.Yaw += DYaw;
+	HelmYaw += DYaw;
+	ApplyTransform();
+	if (AEyeSurvivor* P = Pilot.Get())
+	{
+		P->Teleport(NewPivot + Q.RotateVector(P->GetActorLocation() - Pivot));
 	}
 }

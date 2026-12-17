@@ -58,6 +58,11 @@ public:
 	/** In ORBITA (camera sopra 2,5 km, si esce sotto 2,1 km, sopra le nuvole): il mondo a blocchi si spegne e il pianeta
 	 *  sotto diventa una sfera, come gli altri. */
 	static bool InOrbit(const UObject* Ctx);
+	/** SPAZIO LIBERO: in orbita la sfera del pianeta sta ferma nel mondo e ci si vola intorno (anche sotto).
+	 *  true = attiva, col centro e il raggio della sfera. */
+	static bool GetFreeOrbit(const UObject* Ctx, FVector& OutCenter, double& OutRadius);
+	/** La quota di un punto: dalla sfera nello spazio libero, se no la Z. */
+	static float AltitudeOf(const UObject* Ctx, const FVector& P);
 	static constexpr float OrbitIn = 250000.f;
 	static constexpr float OrbitOut = 210000.f;
 	/** Lo strato di nuvole (fra 1,6 e 1,9 km): da sopra copre il mondo che si accende e si spegne. */
@@ -116,6 +121,13 @@ public:
 
 private:
 	void UpdatePlanets(const FVector& Cam, float A, float Dt);
+	void UpdateFreeOrbit(const FVector& Cam);
+	void LeaveFreeOrbit(const FVector& Cam);
+	bool bFree = false;
+	FVector FreeCenter = FVector::ZeroVector;
+	double FreeR = 1.0;
+	double FreeA = 0.0, FreeB = 0.0, FreeY0 = 0.0;
+	int32 FreeHere = 0;
 	/** La faccia di un corpo (pianeta o luna): la texture appena e' pronta. */
 	void ApplyFace(int32 Slot, EyeTerra::EPlanetLook Look, int32 Seed, bool bSmall, const FLinearColor& Avg, const FLinearColor& Atmo, float AtmoK, float Glow);
 	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> BodyMids;

@@ -128,6 +128,8 @@ public:
 	bool IsLanding() const { return bLanding; }
 	float GetShipSpeed() const { return ShipVel.Size(); }
 	float GetShipAltitude() const;
+	/** SPAZIO LIBERO: riscendendo la nave (e chi c'e' sopra) va dal punto della sfera al suo posto nel mondo a blocchi. */
+	void OrbitShift(const FVector& Pivot, const FVector& NewPivot, const FQuat& Rot);
 	/** Sei dentro la nave in volo? OutOffset = di quanto si e' spostata dal posto in cui era (i suoi blocchi sono li'). */
 	bool IsAboard(const FVector& WorldFeet, FVector& OutOffset) const;
 	const TMap<FIntVector, uint8>& GetShipCells() const { return ShipCells; }
@@ -256,6 +258,17 @@ private:
 	FVector NetLastOffset = FVector::ZeroVector;
 	float NetAge = 0.f;
 	float BlastRemesh = -1.f;
+	/** IL RAGNO RIPARA A OGNI COLPO: i blocchi persi in volo (coordinate del decollo) che rimette uno alla volta. */
+	TMap<FIntVector, uint8> FlightLost;
+	/** GUIDA: la rotta della nave e' sua (A/D, frecce), il mouse guarda libero (ALT: il mouse guida). */
+	float HelmYaw = 0.f;
+	float HelmPitch = 0.f;
+	bool bHelmInit = false;
+	bool bHelmBrake = false;
+	float FlightFixAcc = 0.f;
+	float FlightFixFx = 0.f;
+	bool bFlightFixSaid = false;
+	void UpdateFlightRepair(float Dt);
 	TMap<FIntVector, uint8> ShipCustom;          // l'editor: blocchi messi (tipo) o tolti (0), in coordinate della nave
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Sails;
 	TArray<FVector> SailBase;                     // per ogni vela: (larghezza, altezza, 0) per l'animazione

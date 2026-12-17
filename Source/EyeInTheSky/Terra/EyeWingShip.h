@@ -85,6 +85,10 @@ private:
 	void SendNet(float Dt, bool bForce);
 	FVector LocalToWorld(const FVector& U) const;
 	void ApplyTransform();
+public:
+	/** SPAZIO LIBERO: riscendendo la nave va dal punto della sfera al suo posto nel mondo a blocchi. */
+	void OrbitShift(const FVector& Pivot, const FVector& NewPivot, const FQuat& Q);
+private:
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
@@ -103,6 +107,9 @@ private:
 	bool bComing = false;
 	bool bHyper = false;
 	float Throttle = 0.f;
+	float HelmYaw = 0.f;     // la rotta (A/D, frecce; ALT: il mouse)
+	float HelmPitch = 0.f;
+	bool bHelmInit = false;
 	float Time = 0.f;
 	float PilotTime = 0.f;
 	float GunReady = 0.f;

@@ -368,9 +368,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			if (g == P->GetGunIndex()) { DrawRect(FLinearColor(0.9f, 0.75f, 0.4f, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
 			Text(FString::Printf(TEXT("%d  %s"), g + 1, *P->GetGunAt(g).Name), X, Y - 22.f * U, bOwned ? (bPick ? FLinearColor::White : CBone) : CDim, 0.55f * U, true);
 			const FEyeGun& WG = P->GetGunAt(g);
-			Text(bOwned ? (WG.bMelee ? FString(TEXT("MISCHIA")) : FString::Printf(TEXT("%d / %d"), WG.Ammo, WG.Reserve)) : FString(TEXT("DALL'ARMAIOLO")), X, Y + 4.f * U, CDim, 0.45f * U, true);
+			int32 FamI = 1, FamN = 1;
+			P->GetFamilyInfo(g, FamI, FamN);
+			const FString Ammo = WG.bMelee ? FString(TEXT("MISCHIA")) : FString::Printf(TEXT("%d / %d"), WG.Ammo, WG.Reserve);
+			Text(FamN > 1 ? FString::Printf(TEXT("%s   MODELLO %d/%d"), *Ammo, FamI, FamN) : Ammo, X, Y + 4.f * U, bPick && FamN > 1 ? CGold : CDim, 0.45f * U, true);
 		}
 		Text(TEXT("MUOVI IL MOUSE E LASCIA"), CX, CY - 10.f * U, CDim, 0.5f * U, true);
+		Text(TEXT("CLIC SINISTRO / DESTRO: CAMBIA MODELLO DELLA FAMIGLIA"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
 	}
 
 	// Bussola in alto
@@ -491,7 +495,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const EyeItems::FInventory& Inv = P->GetInv();
 		Bar(Y + 28.f * U, P->GetHunger(), CFood, TEXT("FAME  Z"), Inv.Get(EyeItems::Food));
 		Bar(Y + 46.f * U, P->GetThirst(), CWater, TEXT("SETE  X"), Inv.Get(EyeItems::Water));
-		if (D) { Text(BiomeName(D->GetBiome()), X, Y + 64.f * U, CDim, 0.55f * U); }
+		if (D && AEyeTerraSpace::AltitudeOf(this, P->GetActorLocation()) < 150000.f) { Text(BiomeName(D->GetBiome()), X, Y + 64.f * U, CDim, 0.55f * U); }   // fuori dall'atmosfera niente nomi
 		Text(FString::Printf(TEXT("SIRINGHE %d [H]    DENTI %d    ZAINO %d/%d kg"), Inv.Get(EyeItems::Medkit), Inv.Get(EyeItems::Teeth), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity)), X, Y - 64.f * U, CDim, 0.5f * U);
 	}
 
@@ -518,14 +522,17 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			Text(TEXT("[R] RICARICA"), SW * 0.5f, SH * 0.58f, CBlood, 0.8f * U, true);
 		}
-		if (P->OwnsPower(P->GetPower()))
+		// I POTERI: tutti e quattro, ognuno col suo tasto del tastierino numerico e la sua ricarica
+		for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
 		{
-			const float Cd = P->GetPowerCooldown();
-			const float Max = EyeItems::PowerCooldown(P->GetPower(), P->GetPowerLevel());
-			const float Y2 = Y - 56.f * U;
-			Text(FString::Printf(TEXT("[Q] %s  %s"), EyeItems::PowerName(P->GetPower()), *FString::ChrN(P->GetPowerLevel() + 1, TEXT('*'))), X, Y2, Cd > 0.f ? CDim : FLinearColor(0.7f, 0.85f, 1.f), 0.6f * U);
-			DrawRect(FLinearColor(0, 0, 0, 0.5f), X, Y2 + 24.f * U, 200.f * U, 5.f * U);
-			DrawRect(FLinearColor(0.6f, 0.8f, 1.f), X, Y2 + 24.f * U, 200.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 5.f * U);
+			if (!P->OwnsPower(Pw)) { continue; }
+			const float Cd = P->GetPowerCooldownOf(Pw);
+			const float Max = EyeItems::PowerCooldown(Pw, P->GetPowerLevel()) * 0.5f;
+			const float Y2 = Y - (56.f + 34.f * (EyeItems::P_Num - 1 - Pw)) * U;
+			const bool bSel = Pw == P->GetPower();
+			Text(FString::Printf(TEXT("[NUM %d] %s%s"), Pw + 1, EyeItems::PowerName(Pw), bSel ? TEXT("  <") : TEXT("")), X, Y2, Cd > 0.f ? CDim : FLinearColor(0.7f, 0.85f, 1.f), 0.5f * U);
+			DrawRect(FLinearColor(0, 0, 0, 0.5f), X, Y2 + 20.f * U, 200.f * U, 4.f * U);
+			DrawRect(FLinearColor(0.6f, 0.8f, 1.f), X, Y2 + 20.f * U, 200.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 4.f * U);
 		}
 	}
 

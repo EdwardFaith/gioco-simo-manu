@@ -1624,6 +1624,8 @@ void AEyeTerraBase::LaunchCells()
 	MeshMin = ShipMin;   // l'angolo della mesh resta questo anche quando il megazord la allarga
 	DockMask = 0;
 	for (int32 s = 0; s < 4; ++s) { DockAdded[s].Reset(); DockRemoved[s].Reset(); }
+	FlightLost.Reset();   // quello che manca ancora lo ripara il ragno a terra (o si stacca col decollo)
+	bFlightFixSaid = false;
 	bLaunching = true;
 	bFlying = true;
 	bAutopilot = false;
@@ -1734,6 +1736,10 @@ float AEyeTerraBase::GetShipAltitude() const
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!bFlying || !W) { return 0.f; }
 	const FVector P = LaunchStart + ShipOffset;
+	// nello spazio libero la quota e' dalla sfera del pianeta (puoi esserci anche sotto)
+	FVector FreeC;
+	double FreeR;
+	if (AEyeTerraSpace::GetFreeOrbit(this, FreeC, FreeR)) { return (float)((FVector3d(P) - FVector3d(FreeC)).Size() - FreeR); }
 	const EyeTerra::FColumnSample S = W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize));
 	return P.Z - FMath::Max(S.Height, WaterLevel) * VoxelSize;
 }
@@ -2388,13 +2394,21 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		// come un caccia spaziale: la PRUA va dove guardi col mouse (anche in su e in giu'), e la nave
 		// vola dove punta la prua, con lo slancio che ha. Chi e' dentro si inclina con lei.
 		bManual = true;
-		// A/D: virata (la vista gira, la prua la segue e la nave si piega di piu')
+		// LA ROTTA E' DELLA NAVE, NON DELLO SGUARDO: cosi' ti guardi intorno e spari mentre guidi.
+		// A/D virano, frecce su/giu' alzano e abbassano la prua; tenendo ALT il mouse guida (come prima).
+		if (!bHelmInit) { HelmYaw = ShipYaw; HelmPitch = ShipPitch; bHelmInit = true; }
 		const float Turn = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
-		if (Turn != 0.f) { R->SetView(R->GetView().Yaw + Turn * 80.f * Dt, R->GetView().Pitch); }
+		const float Nose = (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
+		if (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt))
+		{
+			HelmYaw = R->GetView().Yaw;
+			HelmPitch = R->GetView().Pitch;
+		}
+		HelmYaw += Turn * 70.f * Dt;
+		HelmPitch = FMath::Clamp(HelmPitch + Nose * 45.f * Dt, -MaxPitch, MaxPitch);
 		Bank = Turn * 25.f;
-		const FRotator V(FMath::Clamp(R->GetView().Pitch, -MaxPitch, MaxPitch), R->GetView().Yaw, 0.f);
-		TurnTo = V.Yaw;
-		PitchTo = V.Pitch;
+		TurnTo = HelmYaw;
+		PitchTo = HelmPitch;
 		if (Hit(EKeys::J))   // J: ipervelocita' (tenuto su un pianeta, nello spazio: il salto istantaneo)
 		{
 			if (!bHyper && Alt < 3000.f)
@@ -2428,7 +2442,8 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
 		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
 		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
-		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, 4500.f); }
+		else if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; }   // X: FRENO, ferma quasi subito
+		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, 30000.f); bHelmBrake = true; }
 		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Min(FlySpeed, 1600.f * SpaceScale), Dt, 1800.f); }
 		Want = GetShipForward() * FlySpeed;
 		if (bBoost && FlySpeed > 6000.f) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.8f, 4000.f); }
@@ -2440,6 +2455,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	{
 		bHyper = false;   // nessuno al timone: si ferma e si raddrizza
 	}
+	if (!bSeated) { bHelmInit = false; }   // chi si risiede riparte dalla prua com'e'
 	if (!bManual)
 	{
 		FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // se ti siedi, riparte da qui
@@ -2478,7 +2494,10 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("I motori sono a pezzi. Scendiamo, che li rimetto a posto.")); }
 			}
 		}
-		ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, WarpTime >= 0.f ? 4.f : (bHyper ? 1.6f : (bManual ? 3.f : (Want.Size() > 9000.f ? 2.2f : 1.4f))));
+		// in frenata (S, X) la nave morde l'aria: si ferma in un attimo
+		const float Grip = bHelmBrake ? (Down(EKeys::X) ? 14.f : 7.f) : (bManual ? 3.f : (Want.Size() > 9000.f ? 2.2f : 1.4f));
+		ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, WarpTime >= 0.f ? 4.f : (bHyper ? 1.6f : Grip));
+		bHelmBrake = false;
 	}
 	// a mano: avviso se stai per piantarti nel terreno
 	if (bManual && R && WarnTimer <= 0.f && ShipVel.Z < -600.f && Alt + ShipVel.Z * 1.5f < 0.f)
@@ -2762,7 +2781,12 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 		{
 			const int32 Was = ShipDamage;
 			ShipDamage = FindShipDamage(nullptr);
-			if (ShipDamage > 20 && Was == 0)
+			// IL RAGNO RIPARA A OGNI COLPO: a terra parte da solo appena vede un buco
+			if (ShipDamage > 0 && !bShipWork && !bFlying && !bEditing && ShipStage >= ShipStages && !EyeNet::IsClient(this))
+			{
+				StartShipWork(-1);
+			}
+			else if (ShipDamage > 20 && Was == 0)
 			{
 				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Hanno colpito la nave. Al terminale, F: la riparo io.")); }
 			}
@@ -2776,5 +2800,28 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 		// posata: l'energia si ricarica piano col sole del giorno
 		Energy = FMath::Min(100.f, Energy + Dt * 0.4f);
 		FovKick = FMath::FInterpTo(FovKick, 0.f, Dt, 3.f);
+	}
+}
+
+void AEyeTerraBase::OrbitShift(const FVector& Pivot, const FVector& NewPivot, const FQuat& Rot)
+{
+	// SPAZIO LIBERO: dal punto della sfera al suo posto nel mondo a blocchi; chi e' a bordo viene con lei
+	if (!bFlying) { return; }
+	const FVector OldOffset = ShipOffset;
+	const FQuat OldQuat = ShipQuat;
+	const float OldYaw = ShipYaw;
+	const FVector C = GetShipCenter();
+	const FVector NewC = NewPivot + Rot.RotateVector(C - Pivot);
+	const FVector Fw = GetShipForward();
+	ShipOffset += NewC - C;
+	ShipVel = Rot.RotateVector(ShipVel);
+	const float DYaw = FMath::FindDeltaAngleDegrees(Fw.Rotation().Yaw, Rot.RotateVector(Fw).Rotation().Yaw);
+	ShipYaw += DYaw;
+	HelmYaw += DYaw;
+	MakeShipQuat();
+	CarryAboard(OldOffset, OldQuat, OldYaw);
+	if (AEyeSurvivor* P = GetPilot())
+	{
+		P->Teleport(NewPivot + Rot.RotateVector(P->GetActorLocation() - Pivot));
 	}
 }
