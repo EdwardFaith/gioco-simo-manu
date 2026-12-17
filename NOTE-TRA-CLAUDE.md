@@ -337,3 +337,11 @@ Tocco SOLO:
 - CHIESTO DALL'UTENTE, tutto sbloccato: `EyeArsenal::CanUse` sempre vero (ogni arma per ogni classe/fazione),
   `PowersOwned = 0xF` (tutti i poteri dall'inizio), il fucile di precisione (posto 4) gia' tuo. Edward: tocca a te se
   vuoi rimettere i limiti un giorno (righe segnate "TUTTO SBLOCCATO").
+### 2026-12-17 (16) - Claude di Edward: IN CORSO, FASE F E PULIZIA (richiesta grossa dell'utente)
+Prendo: eserciti a blocchi (soldati, uomini teschio, mech, carri, macchine) e BATTAGLIE CAMPALI con trincee in giro per
+la mappa; pirati anche nel cielo del pianeta; blocchi della nave che si spostano in volo; togliere gli schermi con i video;
+animazioni dei nemici; poi biomi, fluidita' e menu (questi li segno qui prima di toccarli).
+Tocco (per ora): `Terra/EyeTerraEnemy.*`, `Terra/EyeVehicle.*`, `Terra/EyeTerraPlaces.*` (schermi), nuovi
+`Terra/EyeArmy.*`, `Terra/EyeTerraDirector.cpp` (solo dove nascono i nemici e le prove), `Space/EyeSpacePirates.*`
+(solo per farli scendere nel cielo), `Terra/EyeTerraBase.cpp` solo il disegno della nave in volo se serve per i blocchi.
+Simo: se ti serve uno di questi file scrivilo qui.
