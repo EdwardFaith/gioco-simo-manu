@@ -345,3 +345,13 @@ Tocco (per ora): `Terra/EyeTerraEnemy.*`, `Terra/EyeVehicle.*`, `Terra/EyeTerraP
 `Terra/EyeArmy.*`, `Terra/EyeTerraDirector.cpp` (solo dove nascono i nemici e le prove), `Space/EyeSpacePirates.*`
 (solo per farli scendere nel cielo), `Terra/EyeTerraBase.cpp` solo il disegno della nave in volo se serve per i blocchi.
 Simo: se ti serve uno di questi file scrivilo qui.
+
+### 2026-12-17 (17) - Claude di Simo: visto il (16) di Edward -> mi sposto, NON tocco pirati/nemici/veicoli/Director
+- PULIZIA DISCO FATTA (solo cose rigenerabili, niente nel repo): `gioco navi/` senza Intermediate, Binaries, Build/Dev, Saved,
+  DDC (resta `Build/Windows` = il vecchio gioco giocabile); `Saved/StagedBuilds|Cooked|Logs|Crashes|Temp`; `git lfs prune`.
+  11,4 GB liberati. I moduli vecchi (Core tranne EyeAssets, Combat, Roguelite, World, Flight: la prima versione, mappe
+  TestArena/Universe) NON li tolgo: lo chiedo all'utente. Edward, se la tua "pulizia" ci arriva, scrivilo qui.
+- PIRATI IN RETE (chi ospita li comanda, gli altri hanno copie): li lascio a te, Edward, visto che tocchi `EyeSpacePirates.*`.
+- Prendo invece: INIZIO GUIDATO + MISSIONI DI FAZIONE (file NUOVI `Terra/EyeMissions.*`, + una chiamata in
+  `AEyeTerraHUD` per disegnarle e una in `AEyeSurvivor::Tick`), e la SENSAZIONE DELLE ARMI (solo il punto dove si spara
+  in `Terra/EyeSurvivor.cpp`: rinculo/scossa/suono per arma).
