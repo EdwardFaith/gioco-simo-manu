@@ -13,6 +13,8 @@
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeWingShip.h"
+#include "Net/EyeNet.h"
 #include "Core/EyeAssets.h"
 
 #include "Camera/CameraComponent.h"
@@ -967,8 +969,12 @@ void AEyeSurvivor::MakeStartCamp()
 	Base->PlaceFree(EyeItems::B_Bed, At(-40.f, 16.f, B.Floor), 0.f);
 	Base->PlaceFree(EyeItems::B_Chest, At(40.f, 10.f, B.Floor), 90.f);
 	Base->PlaceFree(EyeItems::B_Campfire, At(-30.f, -26.f, B.Floor), 0.f);
-	// la nave sul tetto, finita: vola sul pianeta e va nello spazio da subito
-	Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
+	// UNA NAVE PER GIOCATORE. Chi ospita (o gioca da solo): la nave-casa sul tetto, finita (vola subito).
+	// Chi entra nel mondo di un altro: la sua nave arriva e si posa su una piazzola libera del piazzale
+	// (ognuna al suo posto, mai una dentro l'altra)
+	const bool bClient = EyeNet::IsClient(this);
+	if (!bClient) { Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages); }
+	else { AEyeWingShip::ParkAtHomeBase(this); }
 	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per la dispensa della nave
 	GiveItem(Food, 8); GiveItem(Water, 8); GiveItem(Medkit, 4); GiveItem(Teeth, 60); GiveItem(Meat, 3);
 	// le torrette in cima alla rampa del garage
@@ -977,6 +983,6 @@ void AEyeSurvivor::MakeStartCamp()
 	// nel garage: la jeep e il carro armato, il muso verso il portone e la rampa
 	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At(-5.5f, -22.f, B.Floor), -90.f);
 	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(5.5f, -22.5f, B.Floor), -90.f);
-	ShowMessage(TEXT("IL TUO BUNKER. NESSUNO SA CHE C'E'. LA NAVE E' SUL TETTO."), 5.f, false);
+	ShowMessage(FString::Printf(TEXT("BASE DEI %s. %s IL PIAZZALE DELLE NAVI E' A NORD."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO:") : TEXT("LA NAVE E' SUL TETTO.")), 5.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Buongiorno. A sud il garage con la jeep e il carro, a est il poligono per provare armi e poteri, a nord lo scalone per la nave. Qui non viene nessuno.")); }
 }

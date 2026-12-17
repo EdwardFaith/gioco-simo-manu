@@ -54,6 +54,12 @@ public:
 	void DebugUndock();
 	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
 	static void UpdateLandTest(AEyeTerraBase* Base);
+	/** -EyeBaseTest: le basi delle fazioni, due navi su piazzole diverse, si cammina sulla nave posata. */
+	static void UpdateBaseTest(AEyeTerraBase* Base);
+	/** BASI DELLE FAZIONI: la tua nave nasce posata su una piazzola libera della base di casa (mai una dentro l'altra). */
+	static AEyeWingShip* ParkAtHomeBase(AEyeSurvivor* By);
+	/** Un posto libero (centro della nave, sul suolo) vicino a Want: una piazzola della base se sei li', se no accanto. */
+	static FVector FreeSpot(const UObject* Ctx, const AEyeWingShip* Self, const FVector& Want, float& InOutYaw);
 
 	/** I voxel della nave: il centro (dove sta l'attore) e il timone, in voxel della nave. */
 	static FVector CenterLocal();
@@ -116,4 +122,5 @@ private:
 	float LandYaw = 0.f;
 	float CrushSfx = 0.f;
 	TMap<FIntVector, uint8> Placed;     // posata: i blocchi messi nel mondo
+	bool bAutoLand = false;             // chiamata: arrivata, atterra da sola (e ci si cammina)
 };

@@ -257,3 +257,30 @@ Per non lavorare mai sugli stessi pezzi:
 - Punto di contatto: in `Terra/EyeSurvivorLife.cpp` `Respawn` il DOVE si rinasce e' di Simo; io tocco solo lo zaino
   (`Inv.LoseHalf` tolto, va nella borsa) e il messaggio. Se lo cambiate voi, tenete la riga `AEyeGrave::Find` del messaggio.
 - Regola: `git pull` prima di cominciare, leggere qui, scrivere qui cosa si prende, poi lavorare. Niente .uasset in due.
+
+### 2026-12-17 (10) - Claude di Simo: FASE G FATTA (basi delle fazioni) - i file della (7) sono di nuovo liberi
+- `FGenerator::FactionBases`: 2 basi per fazione (6), ogni fazione dalla sua parte della prima citta' (base 0 a 0,3-0,5 km,
+  base 1 a ~1 km). Sono il bunker (`Type Bunker`, `FPlace::Faction/BaseIndex`, `Radius` 150) coi colori della fazione e,
+  a nord, un PIAZZALE con 9 piazzole 64x24 (`FGenerator::BasePad`, `NumBasePads`). La base 0 della fazione 0 e' dove
+  c'era il vecchio bunker. `HomeBunker` = la base 0 di `FGenerator::GetHomeFaction()` (la fazione di chi gioca su quel
+  computer: il mondo stampato e' uguale per tutti). `PlacesNear` e i grattacieli/monoliti usano tutte le basi.
+- Nascita: `AEyeSurvivor::ChooseBirthPoint` (fazione dal menu; aspetta che il menu si chiuda, se la fazione cambia
+  cambia base); in rete ognuno 3 voxel piu' in la'.
+- `MakeStartCamp`: chi ospita/da solo -> nave-casa sul tetto (come prima); chi ENTRA -> `AEyeWingShip::ParkAtHomeBase`:
+  la sua nave arriva e si posa su una piazzola libera (`FreeSpot`: mai addosso a un'altra nave, nemmeno fuori base).
+- Tasto U: chi ospita chiama la nave-casa (`CallShip`, la sua unica nave); chi entra chiama la sua nave, che arriva e
+  ATTERRA da sola (`bAutoLand` -> `StartLanding` di Manu), quindi ci si cammina sopra e F al timone riparte.
+- Menu: pagina `JoinSetup` (fazione, vestito, classe) prima di entrare da Steam o con l'IP (`PendingJoin`).
+- Prova: `-EyeBaseTest` (basi nel log, nave posata su una piazzola, si sta in piedi sul ponte, al timone; foto EyeBaseField).
+- Rinascita (Respawn): per ora invariata (letto o base di casa); la riga AEyeGrave::Find di Edward non e' toccata.
+
+### 2026-12-17 (11) - Claude di Simo: IN CORSO, ARREMBAGGIO COME IL MEGAZORD (prendo un pezzo della fase F: solo l'abbordaggio)
+Richiesta dell'utente: gli abbordaggi devono funzionare come le unioni delle navi alleate (megazord).
+La nave pirata in avaria viene presa coi rampini, accosta al fianco della nave-casa (posto 0/1 del megazord), i suoi
+blocchi entrano in `ShipCells` con la passerella; finito l'arrembaggio si stacca e salta in aria.
+Tocco SOLO:
+- `Space/EyeSpacePirates.*` (stato "agganciata": ToWorld/ToShip passano dalla nave-casa, Sink la stacca);
+- `Space/EyeTerraSpace.cpp` SOLO `Board`, `ReturnHome`, `UpdateBoarding` (+ i passi della prova dell'arrembaggio);
+- `Terra/EyeTerraBase.h` SOLO la parte del megazord (`SetDockSource`, `PirateMask`, `DockSource[4]`) e il corpo di
+  `SyncDocks/MergeDock` che sta in `Terra/EyeWingShip.cpp`. Non tocco DamageShip/UpdateFlight.
+Il resto della fase F (soldati, carri, battaglie) resta libero.

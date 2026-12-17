@@ -17,6 +17,7 @@
 #include "Terra/EyeTerraStamp.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/Optional.h"
+#include <atomic>
 
 namespace EyeTerra
 {
@@ -30,7 +31,7 @@ namespace EyeTerra
 		case EPlace::CelestialBase: return TEXT("BASE CELESTE");
 		case EPlace::Supermarket: return TEXT("SUPERMERCATO");
 		case EPlace::Metro: return TEXT("STAZIONE DELLA METRO");
-		case EPlace::Bunker: return TEXT("IL TUO BUNKER");
+		case EPlace::Bunker: return TEXT("BASE DI FAZIONE");
 		case EPlace::Skyscraper: return TEXT("GRATTACIELO NELLA RADURA");
 		case EPlace::Monolith: return TEXT("IL MONOLITO");
 		default: return TEXT("");
@@ -179,8 +180,8 @@ namespace EyeTerra
 			if (R0 > 0.82f) { return false; }
 			const bool bTower = R0 < 0.58f;
 			const int32 Radius = bTower ? 34 : 30;
-			FPlace Home;
-			const bool bHome = HomeBunker(Home);
+			TArray<FPlace> Homes;
+			FactionBases(Homes);
 			for (int32 Try = 0; Try < 4; ++Try)
 			{
 				const uint32 H2 = H * (Try * 7u + 3u) + 101u;
@@ -189,7 +190,9 @@ namespace EyeTerra
 				int32 Ground = 0;
 				if (!PlaceOk(X, Y, Radius + 6, Ground)) { continue; }
 				// non sopra casa (la zona sicura resta vuota) e non addosso agli altri luoghi
-				if (bHome && FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() < Home.Radius + Radius + 150.f) { continue; }
+				bool bNearHome = false;
+				for (const FPlace& Home : Homes) { bNearHome |= FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() < Home.Radius + Radius + 150.f; }
+				if (bNearHome) { continue; }
 				bool bClear = true;
 				for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
 				for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
@@ -252,9 +255,10 @@ namespace EyeTerra
 		Out.Reset();
 		auto Near = [X, Y, Radius](const FPlace& P) { return FVector2f(P.Center.X - X, P.Center.Y - Y).Size() < Radius + P.Radius; };
 		{
-			FPlace B;
-			// (piu' largo: la radura attorno al bunker tiene lontani gli alberi delle colonne vicine)
-			if (HomeBunker(B) && FVector2f(B.Center.X - X, B.Center.Y - Y).Size() < Radius + B.Radius + 60) { Out.Add(B); }
+			TArray<FPlace> Bases;
+			FactionBases(Bases);
+			// (piu' largo: la radura attorno alle basi tiene lontani gli alberi delle colonne vicine)
+			for (const FPlace& B : Bases) { if (FVector2f(B.Center.X - X, B.Center.Y - Y).Size() < Radius + B.Radius + 60) { Out.Add(B); } }
 		}
 		{
 			const int32 C0x = FloorDiv(X - Radius, PlaceCell), C1x = FloorDiv(X + Radius, PlaceCell);
@@ -888,62 +892,127 @@ namespace EyeTerra
 			B(42, 26, G, 42, 26, G + 18, Steel);
 			for (int32 z = G + 6; z <= G + 16; z += 4) { B(41, 26, z, 43, 26, z, RustMetal); }
 			Pt(42, 26, G + 19, NeonRed);
+
+			// --- LA FAZIONE: il colore sul bordo del tetto, sulle piazzole e sulle torri ---
+			const uint8 Acc = P.Faction == 1 ? HaloGold : (P.Faction == 2 ? NeonGreen : NeonRed);
+			const uint8 Acc2 = P.Faction == 1 ? Marble : (P.Faction == 2 ? Moss : ConcreteDark);
+			B(-47, -31, G - 1, 47, -31, G - 1, Acc);
+			B(-47, 31, G - 1, 47, 31, G - 1, Acc);
+			B(-47, -31, G - 1, -47, 31, G - 1, Acc);
+			B(47, -31, G - 1, 47, 31, G - 1, Acc);
+
+			// --- IL PIAZZALE DELLE NAVI, a nord: 9 piazzole (FGenerator::BasePad), ogni nave al suo posto ---
+			B(-101, 34, G - 5, 101, 121, G - 2, Concrete);
+			B(-101, 34, G - 1, 101, 121, G - 1, Concrete);
+			B(-101, 34, G, 101, 121, G + 26, Air);
+			for (int32 Pad = 0; Pad < FGenerator::NumBasePads; ++Pad)
+			{
+				const FIntPoint C = FGenerator::BasePad(P, Pad) - P.Center;
+				const int32 X0 = C.X - 32, X1 = C.X + 31, Y0 = C.Y - 12, Y1 = C.Y + 11;
+				B(X0 + 1, Y0 + 1, G - 1, X1 - 1, Y1 - 1, G - 1, Acc2);
+				B(X0, Y0, G - 1, X1, Y0, G - 1, Acc);
+				B(X0, Y1, G - 1, X1, Y1, G - 1, Acc);
+				B(X0, Y0, G - 1, X0, Y1, G - 1, Acc);
+				B(X1, Y0, G - 1, X1, Y1, G - 1, Acc);
+				for (const int32 LX : { X0, X1 }) for (const int32 LY : { Y0, Y1 }) { Pt(LX, LY, G, Lamp); }
+				// il numero della piazzola: tanti puntini quante e' (1..9), a ovest
+				for (int32 k = 0; k <= Pad; ++k) { Pt(X0 + 3 + (k % 3) * 2, Y0 + 4 + (k / 3) * 2, G - 1, Hazard); }
+				// la linea gialla al centro, dove si posa la chiglia
+				for (int32 x = X0 + 6; x <= X1 - 6; x += 4) { Pt(x, C.Y, G - 1, Hazard); }
+			}
+			// le torri della fazione agli angoli del piazzale, e quella grande in fondo
+			for (const int32 TX : { -101, 101 })
+			for (const int32 TY : { 34, 121 })
+			{
+				B(TX, TY, G, TX, TY, G + 12, Steel);
+				Pt(TX, TY, G + 13, Acc);
+				Pt(TX, TY, G + 14, Lamp);
+			}
+			B(-4, 124, G - 3, 4, 127, G + 30, Cladding);
+			B(-3, 125, G + 24, 3, 126, G + 28, Acc);
+			B(-4, 124, G + 31, 4, 127, G + 31, Acc);
+			Pt(0, 125, G + 32, Lamp);
 		}
+	}
+
+	static std::atomic<int32> GHomeFaction{ 0 };
+	void FGenerator::SetHomeFaction(int32 F) { GHomeFaction = FMath::Clamp(F, 0, 2); }
+	int32 FGenerator::GetHomeFaction() { return GHomeFaction; }
+
+	FIntPoint FGenerator::BasePad(const FPlace& Base, int32 Pad)
+	{
+		// il piazzale a nord del bunker: 3 file da 3 piazzole (64 x 24 voxel), la nave lunga X
+		Pad = ((Pad % NumBasePads) + NumBasePads) % NumBasePads;
+		return FIntPoint(Base.Center.X + (Pad % 3 - 1) * 66, Base.Center.Y + 52 + (Pad / 3) * 26);
 	}
 
 	bool FGenerator::HomeBunker(FPlace& Out) const
 	{
+		TArray<FPlace> All;
+		FactionBases(All);
+		const int32 F = GHomeFaction;
+		for (const FPlace& B : All) { if (B.Faction == F && B.BaseIndex == 0) { Out = B; return true; } }
+		for (const FPlace& B : All) { if (B.BaseIndex == 0) { Out = B; return true; } }
+		return false;
+	}
+
+	void FGenerator::FactionBases(TArray<FPlace>& Out) const
+	{
 		static FRWLock Lock;
-		static TMap<uint32, TOptional<FPlace>> Cache;
+		static TMap<uint32, TArray<FPlace>> Cache;
 		{
 			FReadScopeLock R(Lock);
-			if (const TOptional<FPlace>* Hit = Cache.Find(Seed))
-			{
-				if (Hit->IsSet()) { Out = Hit->GetValue(); return true; }
-				return false;
-			}
+			if (const TArray<FPlace>* Hit = Cache.Find(Seed)) { Out = *Hit; return; }
 		}
-		TOptional<FPlace> Found;
+		TArray<FPlace> Found;
 		FCity Home;
 		if (CityInCell(0, 0, Home))
 		{
-			// fuori dalla prima citta', verso sud prima di tutto, lontano dagli altri luoghi
-			for (int32 Ring = 0; Ring < 8 && !Found.IsSet(); ++Ring)
-			for (int32 a = 0; a < 16 && !Found.IsSet(); ++a)
+			const FIntPoint S = ShipSite(0);
+			// ogni fazione dalla sua parte della citta' (sud, nord-est, nord-ovest); la seconda base molto piu' lontano
+			for (int32 Base = 0; Base < 2; ++Base)
+			for (int32 Fac = 0; Fac < 3; ++Fac)
 			{
-				const float Ang = -HALF_PI + ((a % 2) ? 1.f : -1.f) * ((a + 1) / 2) * (PI / 8.f);
-				const float D = Home.Radius + 95.f + Ring * 45.f;
-				const int32 X = Home.Center.X + FMath::RoundToInt(FMath::Cos(Ang) * D);
-				const int32 Y = Home.Center.Y + FMath::RoundToInt(FMath::Sin(Ang) * D);
-				int32 G = 0;
-				if (!PlaceOk(X, Y, 62, G)) { continue; }
-				bool bClear = true;
-				for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
-				for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
+				bool bDone = false;
+				for (int32 Ring = 0; Ring < 12 && !bDone; ++Ring)
+				for (int32 a = 0; a < 16 && !bDone; ++a)
 				{
-					FPlace O;
-					if (PlaceInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + ((O.Type == EPlace::BanditOutpost || O.Type == EPlace::BanditFort || O.Type == EPlace::CelestialBase) ? 260.f : 95.f)) { bClear = false; }   // i covi ostili ben oltre la zona sicura
+					const float Ang = -HALF_PI + Fac * (2.f * PI / 3.f) + Base * 0.5f + ((a % 2) ? 1.f : -1.f) * ((a + 1) / 2) * (PI / 8.f);
+					const float D = Home.Radius + 110.f + Ring * 45.f + Base * 1100.f;
+					const int32 X = Home.Center.X + FMath::RoundToInt(FMath::Cos(Ang) * D);
+					const int32 Y = Home.Center.Y + FMath::RoundToInt(FMath::Sin(Ang) * D);
+					int32 G = 0;
+					if (!PlaceOk(X, Y, 62, G)) { continue; }
+					bool bClear = true;
+					for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
+					for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
+					{
+						FPlace O;
+						if (PlaceInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + ((O.Type == EPlace::BanditOutpost || O.Type == EPlace::BanditFort || O.Type == EPlace::CelestialBase) ? 300.f : 170.f)) { bClear = false; }   // i covi ostili ben oltre la zona sicura
+					}
+					for (const FPlace& O : Found) { if (FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < 450.f) { bClear = false; } }
+					if (!bClear || FVector2f(S.X - X, S.Y - Y).Size() < 220.f) { continue; }
+					FPlace P;
+					P.Type = EPlace::Bunker;
+					P.Center = FIntPoint(X, Y);
+					P.Ground = FMath::Max(G, WaterLevel + 16);
+					P.Floor = P.Ground - 13;
+					P.Radius = 150;   // il bunker e, a nord, il piazzale delle navi: tutto spianato
+					P.Seed = Hash(X, Y, Seed ^ 0xB0Bu);
+					P.Id = PlaceId(EPlace::Bunker, P.Center);
+					P.bStart = true;
+					P.Faction = (uint8)Fac;
+					P.BaseIndex = (uint8)Base;
+					Found.Add(P);
+					bDone = true;
 				}
-				const FIntPoint S = ShipSite(0);
-				if (!bClear || FVector2f(S.X - X, S.Y - Y).Size() < 170.f) { continue; }
-				FPlace P;
-				P.Type = EPlace::Bunker;
-				P.Center = FIntPoint(X, Y);
-				P.Ground = FMath::Max(G, WaterLevel + 16);
-				P.Floor = P.Ground - 13;
-				P.Radius = 60;
-				P.Seed = Hash(X, Y, Seed ^ 0xB0Bu);
-				P.Id = PlaceId(EPlace::Bunker, P.Center);
-				P.bStart = true;
-				Found = P;
 			}
 		}
 		{
 			FWriteScopeLock W(Lock);
 			Cache.Add(Seed, Found);
 		}
-		if (Found.IsSet()) { Out = Found.GetValue(); return true; }
-		return false;
+		Out = Found;
 	}
 
 	// ------------------------------------------------------------------

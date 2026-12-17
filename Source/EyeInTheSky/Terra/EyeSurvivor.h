@@ -313,6 +313,8 @@ private:
 	TWeakObjectPtr<AActor> LastHitBy;
 	void DecideNetRole();
 	void BecomeLocal();
+	/** La base della propria fazione: dove si nasce (vedi FGenerator::FactionBases). */
+	void ChooseBirthPoint();
 	void BecomeRemote();
 	void TickRemote(float Dt);
 	void SendPose(float Dt);
@@ -522,6 +524,7 @@ private:
 	bool bSwingHit = false;
 	FVector BirthPoint = FVector::ZeroVector;
 	float BirthYaw = 0.f;
+	int32 BirthFaction = 0;
 	bool bRiding = false;
 	FVector ShipCam = FVector::ZeroVector;   // la camera da fuori, alla plancia
 	bool bShipCamOn = false;

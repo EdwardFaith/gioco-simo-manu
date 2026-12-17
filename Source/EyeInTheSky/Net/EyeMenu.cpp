@@ -148,42 +148,21 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("BackK", "INDIETRO"), [this]() { ShowPage(bPause ? EPage::Pause : EPage::Main); }, false));
 		break;
 
-	case EPage::NewGame:
-	{
-		// la fazione: si sceglie prima di giocare (resta salvata)
-		Heading(LOCTEXT("FactionH", "LA TUA FAZIONE (VEDI IL SEGNO SOLO DEI TUOI ALLEATI)"));
-		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-		for (int32 f = 0; f < EyeFaction::Count; ++f)
-		{
-			Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
-			[
-				SNew(SButton)
-				.ButtonColorAndOpacity_Lambda([this, f]() { UEyeSessions* S = Sessions(); return (S && S->GetFaction() == f) ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
-				.ContentPadding(FMargin(12.f, 6.f))
-				.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } return FReply::Handled(); })
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(EyeFaction::Name(f)))
-					.Font(Font(15))
-					.ColorAndOpacity(FSlateColor(EyeFaction::Color(f)))
-				]
-			];
-		}
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row];
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 18)
+	case EPage::JoinSetup:
+		// si entra nel mondo di un altro: anche qui fazione, vestito e classe (si nasce nella base della fazione)
+		Heading(LOCTEXT("JoinSetupH", "PRIMA DI ENTRARE: CHI SEI?"));
+		AddFactionPicker();
+		AddNewGameSetup();
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
 		[
-			SNew(STextBlock)
-			.AutoWrapText(true)
-			.Text_Lambda([this]()
-			{
-				UEyeSessions* S = Sessions();
-				const int32 F = S ? S->GetFaction() : 0;
-				const TCHAR* Desc = F == EyeFaction::Fnord ? TEXT("I FNORD: INSETTI ALIENI. CHITINA, ALI, OCCHI ROSSI.")
-					: (F == EyeFaction::Faithful ? TEXT("I FEDELI: TONACHE CHIARE E ORO. CREDONO ANCORA.") : TEXT("I SEGUACI DELL'OCCHIO: NERO E ROSSO, L'OCCHIO SUL PETTO."));
-				return FText::FromString(Desc);
-			})
-			.Font(Font(12, false)).ColorAndOpacity(Dim)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("JoinGo", "ENTRA"), [this]() { if (PendingJoin) { TFunction<void()> J = PendingJoin; J(); } })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("BackJ", "INDIETRO"), [this]() { ShowPage(EPage::Main); })]
 		];
+		break;
+
+	case EPage::NewGame:
+		AddFactionPicker();
 		AddNewGameSetup();
 		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
 		[
@@ -193,7 +172,6 @@ void SEyeMenu::ShowPage(EPage P)
 			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })]
 		];
 		break;
-	}
 
 	case EPage::Find:
 		Heading(LOCTEXT("FindH", "PARTITE APERTE"));
@@ -218,10 +196,10 @@ void SEyeMenu::ShowPage(EPage P)
 			.HintText(LOCTEXT("IpHint", "es. 93.41.12.7"))
 			.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How)
 			{
-				if (How == ETextCommit::OnEnter) { if (UEyeSessions* S = Sessions()) { S->JoinAddress(T.ToString()); } }
+				if (How == ETextCommit::OnEnter) { const FString A = T.ToString(); PendingJoin = [this, A]() { if (UEyeSessions* S = Sessions()) { S->JoinAddress(A); } }; ShowPage(EPage::JoinSetup); }
 			})
 		];
-		Add(Button(LOCTEXT("Join", "ENTRA"), [this]() { if (UEyeSessions* S = Sessions()) { S->JoinAddress(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString()); } }));
+		Add(Button(LOCTEXT("Join", "AVANTI: CHI SEI?"), [this]() { const FString A = AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(); PendingJoin = [this, A]() { if (UEyeSessions* S = Sessions()) { S->JoinAddress(A); } }; ShowPage(EPage::JoinSetup); }));
 		Add(Button(LOCTEXT("Back2", "INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
 		break;
 
@@ -263,7 +241,7 @@ void SEyeMenu::RebuildFound()
 	{
 		const UEyeSessions::FFound& F = S->GetFound()[i];
 		const FText Label = FText::FromString(FString::Printf(TEXT("ENTRA DA %s   (%d/%d, %d ms)"), *F.Host, F.Players, F.MaxPlayers, F.Ping));
-		FoundList->AddSlot().AutoHeight()[Button(Label, [this, i]() { if (UEyeSessions* S2 = Sessions()) { S2->JoinFound(i); } }, false)];
+		FoundList->AddSlot().AutoHeight()[Button(Label, [this, i]() { PendingJoin = [this, i]() { if (UEyeSessions* S2 = Sessions()) { S2->JoinFound(i); } }; ShowPage(EPage::JoinSetup); }, false)];
 	}
 }
 
@@ -306,6 +284,44 @@ void SEyeMenu::SetSetting(const TCHAR* Key, int32 Value)
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
+
+void SEyeMenu::AddFactionPicker()
+{
+	// la fazione: si sceglie prima di giocare (resta salvata); si nasce nella sua base
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(STextBlock).Text(LOCTEXT("FactionH", "LA TUA FAZIONE (SI NASCE NELLA SUA BASE; VEDI IL SEGNO SOLO DEI TUOI ALLEATI)")).Font(Font(20)).ColorAndOpacity(Dim)];
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (int32 f = 0; f < EyeFaction::Count; ++f)
+	{
+		Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity_Lambda([this, f]() { UEyeSessions* S = Sessions(); return (S && S->GetFaction() == f) ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
+			.ContentPadding(FMargin(12.f, 6.f))
+			.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } return FReply::Handled(); })
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(EyeFaction::Name(f)))
+				.Font(Font(15))
+				.ColorAndOpacity(FSlateColor(EyeFaction::Color(f)))
+			]
+		];
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Row];
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 18)
+	[
+		SNew(STextBlock)
+		.AutoWrapText(true)
+		.Text_Lambda([this]()
+		{
+			UEyeSessions* S = Sessions();
+			const int32 F = S ? S->GetFaction() : 0;
+			const TCHAR* Desc = F == EyeFaction::Fnord ? TEXT("I FNORD: INSETTI ALIENI. CHITINA, ALI, OCCHI ROSSI.")
+				: (F == EyeFaction::Faithful ? TEXT("I FEDELI: TONACHE CHIARE E ORO. CREDONO ANCORA.") : TEXT("I SEGUACI DELL'OCCHIO: NERO E ROSSO, L'OCCHIO SUL PETTO."));
+			return FText::FromString(Desc);
+		})
+		.Font(Font(12, false)).ColorAndOpacity(Dim)
+	];
+}
 void SEyeMenu::AddNewGameSetup()
 {
 	auto Pick = [](const FString& Label, TFunction<bool()> IsOn, TFunction<void()> OnClick, const FLinearColor& Col) -> TSharedRef<SWidget>
@@ -384,7 +400,8 @@ void SEyeMenu::AddControls()
 		TEXT("P pilota automatico   L atterra   V terza / prima persona"),
 		TEXT(""),
 		TEXT("LA TUA NAVE E IL MEGAZORD"),
-		TEXT("U a piedi: la tua nave personale arriva   F vicino: al timone   F al timone: scendi"),
+		TEXT("U a piedi: la TUA nave arriva e atterra (chi ospita: la nave-casa; chi entra: la sua nave)   F vicino: al timone"),
+		TEXT("BASI DELLE FAZIONI: si nasce nella base della propria fazione; a nord il piazzale, una piazzola per nave"),
 		TEXT("U al timone vicino alla nave-casa in volo (o U a bordo di lei): AGGANCIO, le navi diventano una"),
 		TEXT("U da agganciato: ti sganci e riparti   ogni nave agganciata: piu' velocita', scafo e cannoni"),
 		TEXT(""),
