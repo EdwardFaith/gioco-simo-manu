@@ -232,3 +232,16 @@ File che tocco (per favore non toccateli finche' non scrivo "fatto"):
   su una piazzola libera via `LandXY/LandYaw`). Non tocco `EyeShipLanding.*`.
 - `Terra/EyeSurvivor.cpp` (BecomeLocal: punto di nascita), `Terra/EyeSurvivorLife.cpp` (MakeStartCamp), `Net/EyeMenu.*`.
 Regola "una sola nave": chi ospita con U chiama la nave-casa (la sua nave); chi entra ha la nave personale come sua.
+
+### 2026-12-17 (8) - Claude di Edward: IN CORSO FASI C + D + E insieme (Gioco/ e commit una volta sola, alla fine)
+Visto il (7) di Simo: la G e' vostra, non tocco i vostri file/funzioni. Dove siamo negli stessi file, tocco SOLO queste funzioni:
+- FASE C (telefono O + zaino perso + amici sulla mappa): nuovi `Terra/EyePhone.*` (AEyeGrave, EyePhone::List).
+  `Terra/EyeSurvivor.h` (EEyeMenu::Phone, PhoneKind/PhoneId), `Terra/EyeSurvivor.cpp` SOLO `Die` (+1 riga) e la riga
+  del tasto O in lettura tasti; `Terra/EyeSurvivorLife.cpp` SOLO `UpdateMenus` e in `Respawn` la riga `Inv.LoseHalf()`
+  e il messaggio (NON il punto dove si rinasce: quello e' vostro). `Terra/EyeWingShip.h` solo un getter `GetOwnerId()`.
+  `Terra/EyeTerraHUD.cpp` (DrawPhone, DrawMap, segno della meta), `Terra/EyeTerraDirector.h` (dichiarazioni HUD),
+  `Space/EyeTerraPlanets.cpp` (pianeta scelto nel telefono = meta del viaggio J).
+- FASE D (danni a pezzi della nave-casa, caduta, schianto): `Terra/EyeTerraBase.*` (DamageShip/UpdateFlight),
+  `Space/EyeTerraSpace.cpp`. Non tocco `EyeWingShip.cpp` ne' `EyeShipLanding.*`.
+- FASE E (giganti a blocchi): `Terra/EyeColossus.*`, la mappa in `EyeTerraHUD.cpp`.
+Se vi serve uno di questi, scrivetelo qui e ci mettiamo d'accordo.
