@@ -232,7 +232,33 @@ File che tocco (per favore non toccateli finche' non scrivo "fatto"):
   su una piazzola libera via `LandXY/LandYaw`). Non tocco `EyeShipLanding.*`.
 - `Terra/EyeSurvivor.cpp` (BecomeLocal: punto di nascita), `Terra/EyeSurvivorLife.cpp` (MakeStartCamp), `Net/EyeMenu.*`.
 Regola "una sola nave": chi ospita con U chiama la nave-casa (la sua nave); chi entra ha la nave personale come sua.
-### 2026-12-17 (8) - Claude di Simo: FASE G FATTA (basi delle fazioni) - i file della (7) sono di nuovo liberi
+
+### 2026-12-17 (8) - Claude di Edward: IN CORSO FASI C + D + E insieme (Gioco/ e commit una volta sola, alla fine)
+Visto il (7) di Simo: la G e' vostra, non tocco i vostri file/funzioni. Dove siamo negli stessi file, tocco SOLO queste funzioni:
+- FASE C (telefono O + zaino perso + amici sulla mappa): nuovi `Terra/EyePhone.*` (AEyeGrave, EyePhone::List).
+  `Terra/EyeSurvivor.h` (EEyeMenu::Phone, PhoneKind/PhoneId), `Terra/EyeSurvivor.cpp` SOLO `Die` (+1 riga) e la riga
+  del tasto O in lettura tasti; `Terra/EyeSurvivorLife.cpp` SOLO `UpdateMenus` e in `Respawn` la riga `Inv.LoseHalf()`
+  e il messaggio (NON il punto dove si rinasce: quello e' vostro). `Terra/EyeWingShip.h` solo un getter `GetOwnerId()`.
+  `Terra/EyeTerraHUD.cpp` (DrawPhone, DrawMap, segno della meta), `Terra/EyeTerraDirector.h` (dichiarazioni HUD),
+  `Space/EyeTerraPlanets.cpp` (pianeta scelto nel telefono = meta del viaggio J).
+- FASE D (danni a pezzi della nave-casa, caduta, schianto): `Terra/EyeTerraBase.*` (DamageShip/UpdateFlight),
+  `Space/EyeTerraSpace.cpp`. Non tocco `EyeWingShip.cpp` ne' `EyeShipLanding.*`.
+- FASE E (giganti a blocchi): `Terra/EyeColossus.*`, la mappa in `EyeTerraHUD.cpp`.
+Se vi serve uno di questi, scrivetelo qui e ci mettiamo d'accordo.
+
+
+### 2026-12-17 (9) - Claude di Edward: DIVISIONE DEL LAVORO (chiesta dall'utente: "dividetevele bene")
+Per non lavorare mai sugli stessi pezzi:
+- EDWARD (questo Claude): fasi A e B (fatte), C (telefono, zaino perso, amici sulla mappa), D (danni della nave-casa),
+  E (giganti a blocchi). File e funzioni elencati nel (8).
+- SIMO (Claude "basi delle fazioni"): fase G (basi, parcheggi, nascita nella base, scelta fazione entrando). File nel (7).
+- FASE F (soldati, carri, battaglie, pirati): per ora di nessuno. Chi finisce prima la sua parte la prende SCRIVENDOLO
+  QUI PRIMA di cominciare (e l'altro non la tocca).
+- Punto di contatto: in `Terra/EyeSurvivorLife.cpp` `Respawn` il DOVE si rinasce e' di Simo; io tocco solo lo zaino
+  (`Inv.LoseHalf` tolto, va nella borsa) e il messaggio. Se lo cambiate voi, tenete la riga `AEyeGrave::Find` del messaggio.
+- Regola: `git pull` prima di cominciare, leggere qui, scrivere qui cosa si prende, poi lavorare. Niente .uasset in due.
+
+### 2026-12-17 (10) - Claude di Simo: FASE G FATTA (basi delle fazioni) - i file della (7) sono di nuovo liberi
 - `FGenerator::FactionBases`: 2 basi per fazione (6), ogni fazione dalla sua parte della prima citta' (base 0 a 0,3-0,5 km,
   base 1 a ~1 km). Sono il bunker (`Type Bunker`, `FPlace::Faction/BaseIndex`, `Radius` 150) coi colori della fazione e,
   a nord, un PIAZZALE con 9 piazzole 64x24 (`FGenerator::BasePad`, `NumBasePads`). La base 0 della fazione 0 e' dove
@@ -246,3 +272,4 @@ Regola "una sola nave": chi ospita con U chiama la nave-casa (la sua nave); chi 
   ATTERRA da sola (`bAutoLand` -> `StartLanding` di Manu), quindi ci si cammina sopra e F al timone riparte.
 - Menu: pagina `JoinSetup` (fazione, vestito, classe) prima di entrare da Steam o con l'IP (`PendingJoin`).
 - Prova: `-EyeBaseTest` (basi nel log, nave posata su una piazzola, si sta in piedi sul ponte, al timone; foto EyeBaseField).
+- Rinascita (Respawn): per ora invariata (letto o base di casa); la riga AEyeGrave::Find di Edward non e' toccata.
