@@ -26,8 +26,8 @@ using namespace EyeTerra;
 
 namespace
 {
-	constexpr float SpaceFrom = 130000.f;      // 1,3 km: il cielo comincia a scurirsi
-	constexpr float SpaceTo = 210000.f;        // 2,1 km: spazio pieno
+	constexpr float SpaceFrom = 75000.f;       // 750 m: il cielo comincia a scurirsi
+	constexpr float SpaceTo = 120000.f;        // 1,2 km: spazio pieno (prima 2,1 km: troppo lungo)
 	constexpr float StarDistance = 1800000.f;
 	constexpr int32 NumStars = 1400;
 	constexpr float BallSpeed = 7000.f;
@@ -594,6 +594,8 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			else if (HitsHome(S))
 			{
 				bHit = true;
+				// NAVE: le cannonate consumano lo scafo (lo conta chi guida la nave-casa)
+				if (AEyeTerraBase* HomeB = AEyeTerraBase::Get(this)) { HomeB->DamageShip(5.f, S); }
 				if (FX)
 				{
 					FX->Fireball(S, 260.f);
@@ -1099,7 +1101,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		if (TestTime > 202.f)
 		{
 			Shot(TEXT("EyeSummon"));
-			if (Base && P) { Base->ToggleEditor(P); }
+			if (Base && P) { UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: prima dell'editor: volo %d, tappa %d, distanza 3D %.0f m"), Base->IsFlying() ? 1 : 0, Base->GetShipStage(), FVector::Dist(P->GetActorLocation(), Base->GetShipCenter()) / 100.f); Base->ToggleEditor(P); }
 			TestStep = 18;
 		}
 		break;

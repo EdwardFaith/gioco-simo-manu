@@ -57,11 +57,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	SailOpen = FMath::FInterpTo(SailOpen, LaunchTime > 3.f ? 1.f : 0.f, Dt, 1.2f);
 	Energy = FMath::Min(100.f, Energy + Dt * (0.6f + 4.f * A) * SailOpen);
 
-	// GAME FEEL: si inclina in virata, alza la prua salendo; la vista si allarga con la velocita'
-	const float YawRate = Dt > 0.f ? FMath::FindDeltaAngleDegrees(LastYaw, ShipYaw) / Dt : 0.f;
-	LastYaw = ShipYaw;
-	Bank = FMath::FInterpTo(Bank, FMath::Clamp(-YawRate * 0.14f, -7.f, 7.f), Dt, 2.5f);
-	PitchTilt = FMath::FInterpTo(PitchTilt, FMath::Clamp(-ShipVel.Z / 1800.f, -5.f, 5.f), Dt, 2.f);
+	// GAME FEEL: la vista si allarga con la velocita' e nel salto (l'inclinazione della nave la fa UpdateFlight)
 	float Kick = FMath::Min(14.f, ShipVel.Size() / 2500.f) + WarpCharge * 6.f;
 	if (WarpTime >= 0.f) { Kick += 32.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((2.6f - WarpTime) / 0.7f, 0.f, 1.f); }
 	FovKick = FMath::FInterpTo(FovKick, Kick, Dt, 4.f);
@@ -91,6 +87,12 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 }
 
+bool AEyeTerraBase::WarpAimed() const
+{
+	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	return Sp && AEyeTerraSpace::SpaceAlpha(this) >= 0.5f && Sp->GetAimedPlanet() >= 0;
+}
+
 void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -107,7 +109,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			const FQuat OldQ = ShipQuat;
 			const double Delta = PlanetCenterX(WarpTarget) - GetShipCenter().X + FMath::FRandRange(-20000.f, 20000.f);
 			ShipOffset.X += Delta;
-			CarryAboard(OldOff, OldQ);
+			CarryAboard(OldOff, OldQ, ShipYaw);
 			if (AEyeSurvivor* R = Rider.Get()) { if (bSeated) { FVector Cab; FRotator Lk; GetShipCabin(Cab, Lk); R->Teleport(FlyPoint(Cab)); } }
 			SendNetShip(0.f, true);
 			const FPlanetInfo& P = Planet(WarpTarget);
@@ -367,7 +369,7 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 		const FQuat OldQ = ShipQuat;
 		const FVector Delta = SummonSpot + FVector(0.f, 0.f, 9000.f) - GetShipCenter();
 		ShipOffset += FVector(Delta.X - 6000.f, Delta.Y, FMath::Max(0.f, Delta.Z));
-		CarryAboard(OldOff, OldQ);
+		CarryAboard(OldOff, OldQ, ShipYaw);
 		WarpTime = 1.3f;
 		bWarpJumped = true;
 	}
@@ -442,7 +444,7 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 		By->ShowMessage(TEXT("L'EDITOR SI APRE CON LA NAVE POSATA"), 2.f);
 		return;
 	}
-	if (FVector::Dist(By->GetActorLocation(), GetShipCenter()) > 4500.f)
+	if (FVector::Dist(By->GetActorLocation(), GetShipCenter()) > 9000.f)
 	{
 		By->ShowMessage(TEXT("AVVICINATI ALLA NAVE PER L'EDITOR (N)"), 2.f);
 		return;

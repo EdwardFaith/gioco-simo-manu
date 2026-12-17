@@ -41,6 +41,14 @@ namespace
 	constexpr float Radius = 28.f;
 
 	float Approach(float From, float To, float Rate) { return From < To ? FMath::Min(From + Rate, To) : FMath::Max(From - Rate, To); }
+
+	/** La nave-casa in volo si inclina (prua su/giu', virate): chi ci sta dentro si inclina con lei. */
+	FQuat ShipTiltAt(const UObject* Ctx, const FVector& Feet)
+	{
+		const AEyeTerraBase* B = AEyeTerraBase::Get(Ctx);
+		FVector Dummy;
+		return (B && B->IsFlying() && B->IsAboard(Feet, Dummy)) ? B->GetShipTilt() : FQuat::Identity;
+	}
 }
 
 AEyeSurvivor::AEyeSurvivor()
@@ -262,7 +270,9 @@ void AEyeSurvivor::TickRemote(float Dt)
 		New = FVector::Dist(Old, Target) > 1500.f ? Target : FMath::VInterpTo(Old, Target, Dt, 14.f);
 	}
 	Yaw = PoseYaw;
-	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), FRotator(0.f, PoseYaw, 0.f), Dt, 14.f);
+	// a bordo (non al timone) il corpo si inclina con la nave
+	const FQuat RemoteTilt = (ShipB && ShipB->IsFlying() && !(Pose.Extra & EyePoseExtra::Helm)) ? ShipB->GetShipTilt() : FQuat::Identity;
+	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), (RemoteTilt * FRotator(0.f, PoseYaw, 0.f).Quaternion()).Rotator(), Dt, 14.f);
 	SetActorLocationAndRotation(New, Rot);
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
@@ -1161,7 +1171,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	const TMap<FIntVector, uint8>* SpaceDeck = nullptr;   // SPAZIO: il ponte di una nave pirata abbordata
 	if (!bShipFrame) { bShipFrame = AEyeTerraSpace::FindDeck(this, Feet, ShipOff, SpaceDeck); }
 	const bool bHomeFrame = bShipFrame && !SpaceDeck;   // la nave-casa gira: si cammina nelle sue coordinate
-	const FQuat ShipQ = bHomeFrame ? ShipBase->GetShipQuat() : FQuat::Identity;
+	// solo l'imbardata: dentro la nave la gravita' tira verso il SUO pavimento, anche quando punta in su
+	const FQuat ShipQ = bHomeFrame ? ShipBase->GetShipYawQuat() : FQuat::Identity;
 	if (bShipFrame)
 	{
 		Feet = bHomeFrame ? ShipBase->FlyLocal(Feet) : Feet - ShipOff;
@@ -1326,7 +1337,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	if (!R.bGround) { AirTime += Dt; }
 	MoveState = R;
 	SetActorLocation(Feet);
-	SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	SetActorRotation(ShipTiltAt(this, Feet) * FRotator(0.f, Yaw, 0.f).Quaternion());
 	W->Focus = Feet;
 
 	// Passi
@@ -1415,7 +1426,9 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, 7.f);
 	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
 	Lean = FMath::FInterpTo(Lean, TargetLean, Dt, bDead ? 2.f : 8.f);
-	Camera->SetWorldRotation(FRotator(Pitch + RecoilPitch + SP, Yaw + SY, Lean + SR));
+	// a bordo della nave-casa inclinata (non al timone: il pilota guarda dove va la nave) la vista si inclina con lei
+	const FQuat Tilt = bRiding ? FQuat::Identity : ShipTiltAt(this, GetActorLocation());
+	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP, Yaw + SY, Lean + SR).Quaternion());
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
@@ -1440,11 +1453,12 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	if (bSprinting) { TargetFov = 103.f; }
 	if (bSliding) { TargetFov = 108.f; }
 	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : 72.f, AimAlpha);
-	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce
-	if (AEyeTerraBase* FB = AEyeTerraBase::Get(this))
+	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce;
+	// IPERVELOCITA': ancora di piu' (pilota e chi e' a bordo)
+	if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying())
 	{
-		FVector Dummy;
-		if (FB->IsFlying() && (bRiding || FB->IsAboard(GetActorLocation(), Dummy))) { TargetFov += FB->GetFovKick(); }
+		FVector HyperOff;
+		if (bRiding || HB->IsAboard(GetActorLocation(), HyperOff)) { TargetFov = HB->IsHyper() ? FMath::Max(122.f, TargetFov + HB->GetFovKick()) : TargetFov + HB->GetFovKick(); }
 	}
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
 	Camera->SetFieldOfView(Fov);

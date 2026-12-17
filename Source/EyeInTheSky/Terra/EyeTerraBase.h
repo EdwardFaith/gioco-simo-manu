@@ -99,7 +99,8 @@ public:
 	FVector GetShipVelocity() const { return ShipVel; }
 	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
-	void DebugSetShipYaw(float Y) { ShipYaw = Y; ShipQuat = FRotator(0.f, Y, 0.f).Quaternion(); }
+	void DebugSetShipYaw(float Y) { ShipYaw = Y; MakeShipQuat(); }
+	void DebugSetShipPitch(float P) { ShipPitch = P; MakeShipQuat(); }
 	bool GetShipCabin(FVector& OutPos, FRotator& OutLook) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
@@ -109,6 +110,12 @@ public:
 	bool IsShipWorking() const { return bShipWork; }
 	int32 GetShipWorkPercent() const;
 	int32 GetShipDamage() const { return ShipDamage; }
+	/** Lo scafo della nave in volo (0..100): schianti e cannonate lo consumano; a 0 la nave precipita. */
+	float GetShipHull() const { return ShipHull; }
+	/** La nave e' distrutta e sta precipitando. */
+	bool IsWrecking() const { return bFlying && bWrecking; }
+	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */
+	void DamageShip(float Amount, const FVector& At);
 	/** Le prove: una cannonata sul fianco, poi il ragno ripara. */
 	void DebugDamageShip();
 
@@ -128,9 +135,16 @@ public:
 	FVector FlyPoint(const FVector& LaunchPos) const;
 	/** Un punto del mondo -> coordinate del decollo. */
 	FVector FlyLocal(const FVector& World) const;
-	/** La rotazione della nave in volo (solo imbardata). */
+	/** La rotazione della nave in volo: imbardata, beccheggio (prua su/giu') e rollio (in virata). */
 	FQuat GetShipQuat() const { return ShipQuat; }
 	float GetShipYaw() const { return ShipYaw; }
+	float GetShipPitch() const { return ShipPitch; }
+	/** Solo l'imbardata (chi cammina dentro: la velocita' si gira con questa, la gravita' resta "il pavimento"). */
+	FQuat GetShipYawQuat() const { return FRotator(0.f, ShipYaw, 0.f).Quaternion(); }
+	/** L'inclinazione della nave nel mondo (beccheggio + rollio, senza l'imbardata): chi e' a bordo si inclina con lei. */
+	FQuat GetShipTilt() const { return bFlying ? ShipQuat * GetShipYawQuat().Inverse() : FQuat::Identity; }
+	/** Ipervelocita' (J in plancia). */
+	bool IsHyper() const { return bFlying && bHyper; }
 	/** Seduto in plancia: terza persona (V cambia). */
 	bool IsThirdPerson() const { return bThirdPerson; }
 	/** Il centro della nave nel mondo e il suo davanti. */
@@ -182,15 +196,14 @@ private:
 	void UpdateEditor(float Dt);
 	void UpdateHelmGuns(float Dt, AEyeSurvivor* Me);
 	void CheckRefit();
+	/** Nello spazio guardi un pianeta: J tenuto e' il salto (non l'ipervelocita'). */
+	bool WarpAimed() const;
 	float Energy = 60.f;
 	float WarpCharge = 0.f;
 	float WarpTime = -1.f;
 	int32 WarpTarget = 0;
 	bool bWarpJumped = false;
 	float FovKick = 0.f;
-	float Bank = 0.f;
-	float PitchTilt = 0.f;
-	float LastYaw = 0.f;
 	float SailOpen = 0.f;
 	bool bSummoned = false;
 	TWeakObjectPtr<AEyeSurvivor> Summoner;
@@ -213,6 +226,11 @@ private:
 
 	FQuat ShipQuat = FQuat::Identity;
 	float ShipYaw = 0.f;
+	float ShipPitch = 0.f;   // + prua in su
+	float ShipRoll = 0.f;    // + si piega a destra
+	bool bHyper = false;
+	/** ShipQuat da imbardata, beccheggio e rollio (rispetto alla prua, che puo' guardare +X o -X). */
+	void MakeShipQuat();
 	FVector ShipPivot = FVector::ZeroVector;
 	bool bThirdPerson = true;
 	float NetSendClock = 0.f;
@@ -223,7 +241,7 @@ private:
 	FIntVector LastLandOff = FIntVector::ZeroValue;
 	void UpdateShipVisual(float Dt);
 	/** Porta con la nave chi ci cammina dentro (il giocatore di questo computer). */
-	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat);
+	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, float OldYaw);
 	void LaunchCells();
 	void SendNetShip(float Dt, bool bForce);
 
@@ -277,7 +295,22 @@ private:
 	bool bCeilingSaid = false;
 	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
 	bool TouchesGround(const FIntVector& Off) const;
-	void Land(const FIntVector& Off);
+	void Land(const FIntVector& Off, bool bWreck = false);
+
+	// schianti e scafo
+	float ShipHull = 100.f;
+	bool bWrecking = false;
+	bool bLastLandWreck = false;
+	float FlySpeed = 0.f;          // la velocita' lungo la prua che tiene il pilota (W/S)
+	float CrashCooldown = 0.f;
+	float WarnTimer = 0.f;
+	float WreckTimer = -1.f;
+	/** I punti della pelle esterna della nave (coordinate del decollo): toccano il mondo? */
+	TArray<FVector> SkinPts;
+	int32 CountShipHits(FVector& OutAt) const;
+	void StartWreck();
+	/** Dopo lo schianto finale: il relitto si spacca e il ragno comincia a ripararlo. */
+	void WreckAftermath();
 	FVector ShipOffset = FVector::ZeroVector;   // quanto si e' mossa la nave dal cantiere
 	FVector ShipVel = FVector::ZeroVector;
 	FVector AutoDir = FVector::ZeroVector;
