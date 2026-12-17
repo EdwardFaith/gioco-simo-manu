@@ -364,3 +364,13 @@ Simo: se ti serve uno di questi file scrivilo qui.
 - ARMI (`AEyeSurvivor::Fire`): "peso" = danno x pallini: scossa, calcio, rimbombo, eco e spinta all'indietro in proporzione;
   ogni arma dell'arsenale ha il suo tono (`G.Arsenal`).
 - `UEyeSessions::GetFaction` legge anche `-EyeFaction=N` (prove in rete).
+### 2026-12-17 (19) - Claude di Simo: IN CORSO, nuova lista dell'utente. Prendo:
+- RAGNO RIPARA A OGNI COLPO: `BlastShip` + ripresa in volo (`Terra/EyeShipVoyage.cpp`), controllo danni a terra
+  (`DamageTimer` in `UpdateFlight`, `Terra/EyeTerraBase.cpp`).
+- GUIDA NAVE: frenata quasi istantanea e nave che NON segue lo sguardo (solo i comandi di guida in `UpdateFlight`/
+  `EyeShipVoyage.cpp`; Edward, il tuo disegno dei blocchi in volo non lo tocco).
+- POTERI SUL TASTIERINO NUMERICO tutti pronti, RUOTA DELLE ARMI per famiglie, MIRA (tasto destro/sinistro) coperta dal modello:
+  `Terra/EyeSurvivor.cpp` (input, arma in mano), `Terra/EyeSurvivorLife.cpp` (UsePower), `Terra/EyeSurvivorClass.cpp`,
+  la ruota nell'HUD (`AEyeTerraHUD`).
+- POI SPAZIO: girare intorno al pianeta (niente muro nero sotto) e niente mappa/nomi della citta' fuori dall'atmosfera:
+  `Space/EyeTerraPlanets.cpp`, `Space/EyeTerraAtmo.cpp`, e dove escono i nomi dei luoghi (lo scrivo qui prima).
