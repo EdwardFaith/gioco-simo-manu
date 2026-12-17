@@ -612,6 +612,7 @@ void AEyeWingShip::StartDocking(AEyeSurvivor* By)
 		if (*It != this && It->Dock >= 0 && It->Dock < 4) { bUsed[It->Dock] = true; }
 		if (*It != this && It->DockGoal >= 0 && It->DockGoal < 4) { bUsed[It->DockGoal] = true; }
 	}
+	for (int32 s = 0; s < 4; ++s) { if (B->IsSlotTaken(s)) { bUsed[s] = true; } }   // anche le navi nemiche prese coi rampini
 	int32 Slot = -1;
 	for (int32 s = 0; s < 4 && Slot < 0; ++s)
 	{
@@ -1081,6 +1082,12 @@ void AEyeTerraBase::SyncDocks()
 			const int32 D = It->GetDock();
 			if (D >= 0 && D < 4) { Want |= (uint8)(1 << D); }
 		}
+		Want |= PirateMask;   // arrembaggio: la nave nemica presa coi rampini
+	}
+	else if (PirateMask)
+	{
+		PirateMask = 0;
+		for (int32 s = 0; s < 4; ++s) { DockSource[s].Reset(); }
 		// un posto esterno senza quello interno non sta in piedi
 		for (int32 s = 2; s < 4; ++s) { if (!((Want >> (s - 2)) & 1)) { Want &= (uint8)~(1 << s); } }
 	}
@@ -1111,9 +1118,18 @@ void AEyeTerraBase::MergeDock(int32 Slot, bool bOn)
 		const int32 Off = DockOffsetY(Slot);
 		const int32 Sign = Off < 0 ? -1 : 1;
 		TMap<FIntVector, uint8> Blocks;
-		GetDefaultShipBlocks(Blocks);
+		const bool bEnemy = DockSource[Slot].Num() > 0;
+		if (bEnemy) { Blocks = DockSource[Slot]; }   // arrembaggio: i blocchi della nave pirata
+		else { GetDefaultShipBlocks(Blocks); }
 		// i bordi che la passerella attraversa: quello di questa nave e quello della nave piu' vicina al centro
-		const int32 MyEdge = Off + (Sign < 0 ? WingW - 1 : 0);
+		int32 MyEdge = Off + (Sign < 0 ? WingW - 1 : 0);
+		if (bEnemy)
+		{
+			// la nave nemica e' piu' stretta: il suo bordo e' l'ultimo blocco del ponte verso la nave-casa
+			int32 Lo = INT_MAX, Hi = INT_MIN;
+			for (const TPair<FIntVector, uint8>& B : Blocks) { if (B.Key.Z == 14) { Lo = FMath::Min(Lo, B.Key.Y); Hi = FMath::Max(Hi, B.Key.Y); } }
+			if (Lo <= Hi) { MyEdge = Off + (Sign < 0 ? Hi : Lo); }
+		}
 		const int32 NearOff = (Slot < 2) ? 0 : DockOffsetY(Slot - 2);
 		const int32 NearEdge = NearOff + (Sign < 0 ? 0 : WingW - 1);
 		constexpr int32 BX0 = 20, BX1 = 23, DeckZ = 14;
@@ -1122,6 +1138,8 @@ void AEyeTerraBase::MergeDock(int32 Slot, bool bOn)
 		{
 			const FIntVector L = B.Key;
 			if (L.Y + Off == MyEdge && IsGap(L.X, L.Z)) { continue; }   // il varco nella murata
+			// arrembaggio: dal varco si entra sul ponte nemico (niente casse o sartiame proprio li')
+			if (bEnemy && IsGap(L.X, L.Z) && FMath::Abs(L.Y + Off - MyEdge) <= 3) { continue; }
 			const FIntVector V = ShipToWorld(L.X, L.Y + Off, L.Z);
 			if (!ShipCells.Contains(V)) { ShipCells.Add(V, B.Value); DockAdded[Slot].Add(V, B.Value); }
 		}
@@ -1165,6 +1183,38 @@ void AEyeTerraBase::RecalcShipBounds()
 		ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
 		ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
 	}
+}
+
+void AEyeTerraBase::SetDockSource(int32 Slot, const TMap<FIntVector, uint8>* Cells)
+{
+	if (Slot < 0 || Slot > 3)
+	{
+		return;
+	}
+	// cambia quello che sta nel posto: si stacca il vecchio, SyncDocks rimette il nuovo
+	if (IsDocked(Slot)) { MergeDock(Slot, false); }
+	if (Cells && Cells->Num() > 0)
+	{
+		DockSource[Slot] = *Cells;
+		PirateMask |= (uint8)(1 << Slot);
+	}
+	else
+	{
+		DockSource[Slot].Reset();
+		PirateMask &= (uint8)~(1 << Slot);
+	}
+	SyncDocks();
+}
+
+bool AEyeTerraBase::IsSlotTaken(int32 Slot) const
+{
+	if (Slot < 0 || Slot > 3) { return true; }
+	if (IsDocked(Slot) || ((PirateMask >> Slot) & 1)) { return true; }
+	for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
+	{
+		if (It->GetDock() == Slot) { return true; }
+	}
+	return false;
 }
 
 // ======================================================================

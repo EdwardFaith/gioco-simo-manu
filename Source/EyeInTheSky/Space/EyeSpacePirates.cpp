@@ -47,6 +47,11 @@ FIntVector AEyeSpacePirateShip::ShipToCell(int32 X, int32 Y, int32 Z) const
 
 FVector AEyeSpacePirateShip::ToWorld(const FVector& S) const
 {
+	if (bDockedNow)
+	{
+		// agganciata: e' parte della nave-casa (si muove e gira con lei)
+		if (const AEyeTerraBase* B = AEyeTerraBase::Get(this)) { return B->FlyPoint(B->ShipPoint(ToHomeLocal(S))); }
+	}
 	const FVector C = Dir > 0
 		? FVector(Origin.X - Len / 2 + S.X, Origin.Y - Wid / 2 + S.Y, Origin.Z + S.Z)
 		: FVector(Origin.X + Len / 2 - S.X, Origin.Y + Wid / 2 - S.Y, Origin.Z + S.Z);
@@ -55,12 +60,34 @@ FVector AEyeSpacePirateShip::ToWorld(const FVector& S) const
 
 FVector AEyeSpacePirateShip::ToShip(const FVector& World) const
 {
+	FVector Docked;
+	if (bDockedNow && HomeLocalToShip(World, Docked)) { return Docked; }
 	const FVector C = (World - Offset) / VS;
 	if (Dir > 0)
 	{
 		return FVector(C.X - Origin.X + Len / 2, C.Y - Origin.Y + Wid / 2, C.Z - Origin.Z);
 	}
 	return FVector(Origin.X + Len / 2 - C.X, Origin.Y + Wid / 2 - C.Y, C.Z - Origin.Z);
+}
+
+// --- arrembaggio-megazord: la nave pirata messa nel posto del megazord, ponte allineato a quello della nave-casa ---
+FVector AEyeSpacePirateShip::ToHomeLocal(const FVector& S) const
+{
+	// x: centrata sui 60 della nave-casa; y: centrata nei 20 del posto; z: il ponte (DeckZ) sul ponte di coperta (15)
+	return FVector(S.X - 2.f, S.Y + 2.f + AEyeTerraBase::DockOffsetY(FMath::Max(DockSlot, 0)), S.Z + 6.f);
+}
+
+bool AEyeSpacePirateShip::HomeLocalToShip(const FVector& World, FVector& OutS) const
+{
+	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	if (!B) { return false; }
+	// ShipPoint e' affine: P = A + (d, d, 1) * U * VS
+	const FVector A = B->ShipPoint(FVector::ZeroVector);
+	const float D = (B->ShipPoint(FVector(1.f, 0.f, 0.f)).X - A.X) >= 0.f ? 1.f : -1.f;
+	const FVector P = B->FlyLocal(World) - A;
+	const FVector U(P.X * D / VS, P.Y * D / VS, P.Z / VS);
+	OutS = FVector(U.X + 2.f, U.Y - 2.f - AEyeTerraBase::DockOffsetY(FMath::Max(DockSlot, 0)), U.Z - 6.f);
+	return true;
 }
 
 void AEyeSpacePirateShip::Put(int32 X, int32 Y, int32 Z, uint8 B)
@@ -447,6 +474,107 @@ void AEyeSpacePirateShip::OnBoarded()
 }
 
 // ---------------------------------------------------------------------------
+// ARREMBAGGIO COME IL MEGAZORD: rampini, accosto, i blocchi entrano nella nave-casa
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::StartGrapple(int32 Slot)
+{
+	if (bGrapple || bDockedNow || bSinking || Slot < 0 || Slot > 1)
+	{
+		return;
+	}
+	DockSlot = Slot;
+	bGrapple = true;
+	GrappleT = 0.f;
+	Vel = FVector::ZeroVector;
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->Play2D(TEXT("whistle"), 0.7f, 1.2f);
+		S->Play(TEXT("metal_break"), GetCenter(), 0.8f, 1.3f, 9000.f);
+	}
+}
+
+void AEyeSpacePirateShip::UpdateGrapple(float Dt)
+{
+	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	if (!B || !B->CanDock())
+	{
+		// la nave-casa si posa o precipita: i rampini si strappano
+		bGrapple = false;
+		DockSlot = -1;
+		return;
+	}
+	GrappleT += Dt;
+	// dove deve andare il centro del ponte: il posto del megazord, accanto alla nave-casa
+	const FVector Want = B->FlyPoint(B->ShipPoint(ToHomeLocal(FVector(Len * 0.5f, Wid * 0.5f, DeckZ))));
+	const FVector Now = GetCenter();
+	const float D = FVector::Dist(Want, Now);
+	Offset += (Want - Now).GetClampedToMaxSize(FMath::Max(1500.f, D * 2.2f) * Dt);
+	// le cime dei rampini, tese fra le due murate
+	RopeFx -= Dt;
+	if (RopeFx <= 0.f)
+	{
+		RopeFx = 0.12f;
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			for (const float X : { 14.f, 32.f, 50.f })
+			{
+				const FVector From = B->FlyPoint(B->ShipPoint(FVector(X - 2.f, DockSlot == 0 ? 0.f : 19.f, 16.f)));
+				const FVector To = ToWorld(FVector(X, DockSlot == 0 ? Wid - 0.5f : 0.5f, DeckZ + 1.f));
+				FX->Tracer(From, To, FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+			}
+		}
+	}
+	if (D < 80.f || GrappleT > 6.f)
+	{
+		// TOCCATI: i blocchi della nave pirata entrano nella nave-casa (come una nave del megazord)
+		TMap<FIntVector, uint8> Source;
+		for (const TPair<FIntVector, uint8>& C : Cells)
+		{
+			const FIntVector K = C.Key;
+			const FIntVector S = Dir > 0
+				? FIntVector(K.X - Origin.X + Len / 2, K.Y - Origin.Y + Wid / 2, K.Z - Origin.Z)
+				: FIntVector(Origin.X + Len / 2 - 1 - K.X, Origin.Y + Wid / 2 - 1 - K.Y, K.Z - Origin.Z);
+			// nel sistema della nave del megazord (il posto lo aggiunge la nave-casa)
+			Source.Add(FIntVector(S.X - 2, S.Y + 2, S.Z + 6), C.Value);
+		}
+		bGrapple = false;
+		bDockedNow = true;
+		B->SetDockSource(DockSlot, &Source);
+		if (Mesh) { Mesh->SetVisibility(false); }
+		if (UEyeSfx* S = UEyeSfx::Get(this))
+		{
+			S->Play(TEXT("metal_break"), Want, 1.f, 0.7f, 12000.f);
+			S->Play(TEXT("raider_shout"), Want, 1.f, 0.9f, 8000.f);
+		}
+		AEyeSurvivor::Shake(this, Want, 0.7f, 9000.f);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Want, FLinearColor(1.f, 0.6f, 0.25f), 30.f, 9000.f, 0.3f); }
+		if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
+		{
+			if (AEyeSurvivor* P = Sp->GetPlayer()) { P->ShowMessage(TEXT("AGGANCIATA COI RAMPINI! LE NAVI SONO UNA: ATTRAVERSA LA PASSERELLA, ALL'ARREMBAGGIO!"), 5.f, true); }
+		}
+	}
+}
+
+void AEyeSpacePirateShip::UndockFromHome()
+{
+	if (!bDockedNow && !bGrapple)
+	{
+		return;
+	}
+	const FVector Was = GetCenter();
+	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	if (bDockedNow && B) { B->SetDockSource(DockSlot, nullptr); }
+	bDockedNow = false;
+	bGrapple = false;
+	DockSlot = -1;
+	// torna una nave a se', li' dov'era (dritta lungo X, come sempre)
+	Offset += Was - GetCenter();
+	bDirty = true;
+	if (Mesh) { Mesh->SetVisibility(true); }
+}
+
+// ---------------------------------------------------------------------------
 // Combattimento
 // ---------------------------------------------------------------------------
 
@@ -529,6 +657,8 @@ void AEyeSpacePirateShip::Sink(bool bLoud)
 			S->ReturnHome(P);
 		}
 	}
+	// era agganciata alla nave-casa: prima si stacca (i suoi blocchi escono dalla nave-casa)
+	UndockFromHome();
 	for (AEyeSpacePirate* C : Crew)
 	{
 		if (IsValid(C)) { C->Destroy(); }
@@ -602,7 +732,14 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
-	UpdateSail(Dt);
+	if (bGrapple) { UpdateGrapple(Dt); }
+	else if (bDockedNow)
+	{
+		// agganciata: ferma nel posto del megazord; se la nave-casa si posa o precipita, si stacca e salta in aria
+		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
+		if (!HB || !HB->CanDock()) { Sink(false); }
+	}
+	else { UpdateSail(Dt); }
 
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
 	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;

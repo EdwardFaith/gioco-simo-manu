@@ -201,6 +201,11 @@ public:
 	int32 GetDockedCount() const;
 	/** Il fianco (in voxel della nave) di un posto: -34, +34, -68, +68. */
 	static int32 DockOffsetY(int32 Slot) { return (Slot % 2 == 0 ? -1 : 1) * 34 * (Slot / 2 + 1); }
+	/** ARREMBAGGIO COME IL MEGAZORD: una nave nemica agganciata al posto Slot (0..1) con i SUOI blocchi
+	 *  (voxel come quelli della nave del megazord, il posto lo aggiunge qui). nullptr: si stacca. */
+	void SetDockSource(int32 Slot, const TMap<FIntVector, uint8>* Cells);
+	/** Il posto e' preso (nave agganciata, in aggancio o nave nemica coi rampini)? */
+	bool IsSlotTaken(int32 Slot) const;
 
 private:
 	void SyncDocks();
@@ -209,6 +214,8 @@ private:
 	uint8 DockMask = 0;
 	TMap<FIntVector, uint8> DockAdded[4];     // i blocchi che ogni nave agganciata aggiunge (coordinate del decollo)
 	TMap<FIntVector, uint8> DockRemoved[4];   // i pezzi di murata tolti per le passerelle (da rimettere)
+	TMap<FIntVector, uint8> DockSource[4];    // arrembaggio: i blocchi della nave nemica (vuoto = nave del megazord)
+	uint8 PirateMask = 0;
 	FIntVector MeshMin = FIntVector::ZeroValue;
 	// --- IL VELIERO DELLE STELLE ---
 	void UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner);

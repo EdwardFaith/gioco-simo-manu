@@ -766,6 +766,28 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 	{
 		return;
 	}
+	// ARREMBAGGIO COME IL MEGAZORD: i rampini la tirano al fianco, i suoi blocchi entrano nella nave-casa
+	// e si passa a piedi dalla passerella. Se i due fianchi sono gia' occupati (navi alleate agganciate):
+	// la cima dell'arpione, come prima.
+	if (AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->CanDock() && !Pirate->IsGrappling() && !Pirate->IsDockedToHome())
+	{
+		FVector HC, HF, HR;
+		const int32 Near = (GetHomeShip(HC, HF, HR) && FVector::DotProduct(Pirate->GetCenter() - HC, HR) > 0.f) ? 1 : 0;
+		const int32 Want = !HB->IsSlotTaken(Near) ? Near : (!HB->IsSlotTaken(1 - Near) ? 1 - Near : -1);
+		if (Want >= 0)
+		{
+			Pirate->StartGrapple(Want);
+			Pirate->OnBoarded();
+			Boarded = Pirate;
+			P->ShowMessage(TEXT("RAMPINI! LA NAVE PIRATA VIENE TIRATA AL FIANCO..."), 2.5f, true);
+			HintTimer = Time + 3.f;
+			return;
+		}
+	}
+	if (Pirate->IsGrappling() || Pirate->IsDockedToHome())
+	{
+		return;
+	}
 	const float Y = Pirate->SideFacing(P->GetActorLocation());
 	const FVector Feet = Pirate->DeckPoint(31.f, Y) + FVector(0, 0, 5.f);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
@@ -867,7 +889,17 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	{
 		return;
 	}
-	Hint(P, TEXT("LA NAVE PIRATA E' IN AVARIA. F: ALL'ARREMBAGGIO!"), 5.f);
+	if (Pi->IsGrappling())
+	{
+		Hint(P, TEXT("RAMPINI TESI: LA NAVE PIRATA ACCOSTA..."), 2.f);
+		return;
+	}
+	if (Pi->IsDockedToHome())
+	{
+		Hint(P, TEXT("NAVE PIRATA AGGANCIATA: ATTRAVERSA LA PASSERELLA (A META' DEL PONTE, SUL FIANCO)"), 4.f);
+		return;
+	}
+	Hint(P, TEXT("LA NAVE PIRATA E' IN AVARIA. F: RAMPINI E ARREMBAGGIO!"), 5.f);
 	if (bF)
 	{
 		Board(P, Pi);
@@ -986,6 +1018,21 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		}
 		break;
 	case 6:
+		if (Pi && Base && P && !Pi->IsGrappling())
+		{
+			// ARREMBAGGIO-MEGAZORD: agganciata coi rampini, si passa sul suo ponte (la prova ci va dritta)
+			static bool bCrossed = false;
+			if (!bCrossed)
+			{
+				bCrossed = true;
+				const bool bDocked = Pi->IsDockedToHome();
+				FVector OffD;
+				const FVector Deck = Pi->DeckPoint(31.f, Pi->GetDockSlot() == 0 ? AEyeSpacePirateShip::Wid - 2.f : 2.f) + FVector(0, 0, 5.f);
+				P->Teleport(Deck);
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: ARREMBAGGIO agganciata coi rampini %d, posto %d, celle nave-casa %d, sul ponte pirata %d, dentro la nave-casa %d"),
+					bDocked ? 1 : 0, Pi->GetDockSlot(), Base->GetShipCells().Num(), Pi->ContainsFeet(Deck) ? 1 : 0, Base->IsAboard(Deck, OffD) ? 1 : 0);
+			}
+		}
 		if (Pi)
 		{
 			// guarda il pirata piu' vicino

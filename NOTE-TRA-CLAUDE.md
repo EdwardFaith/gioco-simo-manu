@@ -284,3 +284,13 @@ Tocco SOLO:
 - `Terra/EyeTerraBase.h` SOLO la parte del megazord (`SetDockSource`, `PirateMask`, `DockSource[4]`) e il corpo di
   `SyncDocks/MergeDock` che sta in `Terra/EyeWingShip.cpp`. Non tocco DamageShip/UpdateFlight.
 Il resto della fase F (soldati, carri, battaglie) resta libero.
+### 2026-12-17 (12) - Claude di Simo: ARREMBAGGIO-MEGAZORD FATTO (i file della (11) sono di nuovo liberi)
+- F con una nave pirata in avaria accanto: `AEyeSpacePirateShip::StartGrapple(Slot)` (posto 0/1 del megazord, il fianco
+  verso il pirata; se occupati da navi alleate, la vecchia cima dell'arpione). Le cime tirano la nave al fianco
+  (`UpdateGrapple`), poi i suoi blocchi entrano in `ShipCells` con `AEyeTerraBase::SetDockSource` (+ `PirateMask`,
+  `DockSource[4]`, `IsSlotTaken`): `MergeDock` usa quei blocchi, fa varco e passerella come per le navi alleate.
+- Agganciata: la mesh del pirata e' nascosta, `ToWorld/ToShip` passano dalla nave-casa (`ToHomeLocal`, ponte z 9 -> 15),
+  quindi ciurma, `ContainsFeet`, lanterna e scritta seguono la nave-casa anche se gira.
+- Si stacca (`UndockFromHome`) quando affonda (conquistata e lasciata 4 s, o troppo danneggiata) o se la nave-casa si posa.
+- Le navi alleate (`StartDocking`) non prendono i posti presi coi rampini.
+- Prova `-EyeSpaceTest`: "ARREMBAGGIO agganciata coi rampini 1 ... celle nave-casa 13605"; dopo il ritorno torna 10161.

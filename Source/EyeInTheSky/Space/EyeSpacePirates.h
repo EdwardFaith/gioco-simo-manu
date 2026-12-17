@@ -79,6 +79,14 @@ public:
 	void Sink(bool bLoud);
 	/** Il giocatore e' salito a bordo. */
 	void OnBoarded();
+	/** ARREMBAGGIO COME IL MEGAZORD: i rampini la tirano al fianco della nave-casa (posto Slot del megazord),
+	 *  poi i suoi blocchi entrano nella nave-casa con la passerella (si attraversa a piedi). */
+	void StartGrapple(int32 Slot);
+	bool IsGrappling() const { return bGrapple; }
+	bool IsDockedToHome() const { return bDockedNow; }
+	int32 GetDockSlot() const { return DockSlot; }
+	/** Si stacca dalla nave-casa (torna una nave a se', li' dov'e'). */
+	void UndockFromHome();
 	/** Per le prove: in avaria subito. */
 	void DebugDisable();
 
@@ -121,6 +129,16 @@ private:
 	bool bCrewSpawned = false;
 	bool bBoarded = false;
 	bool bDirty = false;
+	// arrembaggio-megazord
+	int32 DockSlot = -1;
+	bool bGrapple = false;
+	bool bDockedNow = false;
+	float GrappleT = 0.f;
+	float RopeFx = 0.f;
+	void UpdateGrapple(float Dt);
+	/** Nave pirata (voxel, x 0..Len) -> nave-casa (voxel locali, posto incluso) e ritorno. */
+	FVector ToHomeLocal(const FVector& S) const;
+	bool HomeLocalToShip(const FVector& World, FVector& OutS) const;
 };
 
 /** Un pirata della ciurma: cammina sul ponte della sua nave e spara. Due colpi e cade. */
