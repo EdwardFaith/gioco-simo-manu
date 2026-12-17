@@ -212,6 +212,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);
+	UpdateAtmosphere(Cam, Dt);
 	UpdateCannons(Dt);
 	UpdateBalls(Dt);
 	UpdatePirates(Dt, Alpha);
@@ -1120,6 +1121,46 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		{
 			const AEyeWingShip* WS = P ? AEyeWingShip::Mine(P) : nullptr;
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: sganciata: agganciate %d, celle nave-casa %d, nave personale libera %d"), Base->GetDockedCount(), Base->GetShipCells().Num(), WS && WS->GetDock() < 0 ? 1 : 0);
+			TestTime = 400.f;
+			TestStep = 54;
+		}
+		break;
+	case 54:
+		// ORBITA: la nave sale a 3,2 km, il giocatore sul ponte di coperta guarda giu': il pianeta e' una sfera
+		if (Base && P && TestTime > 400.5f)
+		{
+			const FVector C = Base->GetShipCenter();
+			Base->DebugSetShipOffset(Base->GetShipOffset() + FVector(0.f, 0.f, 320000.f - C.Z));
+			P->Teleport(Base->FlyPoint(Base->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			TestStep = 55;
+		}
+		break;
+	case 55:
+		if (Base && P && TestTime > 404.6f) { P->Teleport(Base->GetShipCenter() + FVector(0.f, 9000.f, 2000.f)); LookAt(P->GetActorLocation() + FVector(30000.f, 20000.f, -60000.f)); }   // fuori dalla nave: si vede giu'
+		if (TestTime > 405.f && Base)
+		{
+			const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: quota %.1f km, in orbita %d, mondo spento %d, colonne %d"), Base->GetShipCenter().Z / 100000.f, InOrbit(this) ? 1 : 0, W && W->IsSuspended() ? 1 : 0, W ? W->GetColumnCount() : -1);
+			Shot(TEXT("EyeOrbit"));
+			TestStep = 57;
+		}
+		break;
+	case 57:
+		if (TestTime > 405.5f && Base && P)
+		{
+			// giu' fra le nuvole (sotto 2,1 km il mondo si riaccende)
+			Base->DebugSetShipOffset(Base->GetShipOffset() + FVector(0.f, 0.f, 190000.f - Base->GetShipCenter().Z));
+			P->Teleport(Base->FlyPoint(Base->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			TestStep = 56;
+		}
+		break;
+	case 56:
+		if (Base && P) { LookAt(Base->GetShipCenter() + FVector(100000.f, 0.f, -30000.f)); }
+		if (TestTime > 410.f && Base)
+		{
+			const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fra le nuvole a %.1f km, in orbita %d, mondo spento %d"), Base->GetShipCenter().Z / 100000.f, InOrbit(this) ? 1 : 0, W && W->IsSuspended() ? 1 : 0);
+			Shot(TEXT("EyeClouds"));
 			TestTime = 53.5f;
 			TestStep = 15;
 		}

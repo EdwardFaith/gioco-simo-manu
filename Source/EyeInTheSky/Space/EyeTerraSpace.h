@@ -54,11 +54,13 @@ public:
 	static float SpaceAlpha(const UObject* Ctx);
 	/** Come appare il mondo nello spazio (nero, stelle, sole bianco). */
 	static FEyeSkyLook SpaceLook();
-	/** In ORBITA (camera sopra 8 km, si esce sotto 7 km): il mondo a blocchi si spegne e il pianeta
+	/** In ORBITA (camera sopra 2,5 km, si esce sotto 2,1 km, sopra le nuvole): il mondo a blocchi si spegne e il pianeta
 	 *  sotto diventa una sfera, come gli altri. */
 	static bool InOrbit(const UObject* Ctx);
-	static constexpr float OrbitIn = 800000.f;
-	static constexpr float OrbitOut = 700000.f;
+	static constexpr float OrbitIn = 250000.f;
+	static constexpr float OrbitOut = 210000.f;
+	/** Lo strato di nuvole (fra 1,6 e 1,9 km): da sopra copre il mondo che si accende e si spegne. */
+	static constexpr float CloudZ = 160000.f;
 	/** La nave-casa e' piu' veloce nel vuoto. */
 	static float SpeedScale(const UObject* Ctx);
 	/** In plancia, nello spazio, Q/E sono le bordate: il corpo non le usa per poteri e calci. */
@@ -98,6 +100,15 @@ public:
 
 private:
 	void UpdatePlanets(const FVector& Cam, float A, float Dt);
+	// --- L'ATMOSFERA (Space/EyeTerraAtmo.cpp): nuvole, fuoco del rientro, ingresso e uscita ---
+	void UpdateAtmosphere(const FVector& Cam, float Dt);
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Clouds;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Plasma;
+	FIntPoint CloudCell = FIntPoint(INT_MAX, INT_MAX);
+	bool bWasOrbit = false;
+	float AtmoSfxTimer = 0.f;
+	float AtmoFxTimer = 0.f;
+	float AtmoMsgTime = -100.f;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetBodies;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetHalos;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetRings;

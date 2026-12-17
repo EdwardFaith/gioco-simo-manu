@@ -145,3 +145,9 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
   cammina tutta; ogni nave agganciata: +15% velocita', danni /(1+0,5n), cannoni di prua in piu'. Ogni computer unisce da
   se' guardando `Dock` delle navi personali (`SyncDocks`). La mesh resta con l'angolo `MeshMin` (non ShipMin).
   Prima di posarsi si staccano tutte. Provato in -EyeSpaceTest (celle 10169 -> 20395 -> 10169).
+### 2026-12-17 (2) - Claude di Simo: orbita piu' bassa e atmosfera
+- Orbita (mondo spento, pianeta-sfera) ora sopra 2,5 km (`OrbitIn` 250000, `OrbitOut` 210000): prima a 8 km la citta'
+  restava sotto il cielo gia' nero. Strato di nuvole fra 1,6 e 1,9 km (`Space/EyeTerraAtmo.cpp`, `CloudZ`) che copre il
+  mondo mentre si accende/spegne; si vedono solo sopra 1 km (dal suolo resta il cielo dell'Occhio).
+- Rientro: nave (casa o personale) veloce fra 0,6 e 3 km -> guscio di plasma, scintille, vento, camera che trema.
+  Messaggi "FUORI DALL'ATMOSFERA" / "INGRESSO NELL'ATMOSFERA". Editor nave: N che chiude non riapre (`EditCloseTime`).
