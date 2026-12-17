@@ -316,3 +316,13 @@ Il resto della fase F (soldati, carri, battaglie) resta libero.
 - Si stacca (`UndockFromHome`) quando affonda (conquistata e lasciata 4 s, o troppo danneggiata) o se la nave-casa si posa.
 - Le navi alleate (`StartDocking`) non prendono i posti presi coi rampini.
 - Prova `-EyeSpaceTest`: "ARREMBAGGIO agganciata coi rampini 1 ... celle nave-casa 13605"; dopo il ritorno torna 10161.
+
+### 2026-12-17 (14) - Claude di Simo: IN CORSO, NAVI DEGLI ALTRI GIOCATORI VISIBILI
+Problema trovato: dopo le basi delle fazioni chi entra nasce nella sua base e non prepara piu' la nave-casa di chi ospita
+(prima la costruiva sullo stesso tetto): quando chi ospita decolla, `LaunchCells` sul client non trova blocchi -> invisibile.
+Tocco SOLO:
+- `Net/EyeNet.h/.cpp`: `AEyeNetState::HostFaction` (replicato; lo mette chi ospita in `MakeStartCamp`).
+- `Terra/EyeTerraBase.cpp` SOLO `LaunchCells` (chi segue la nave di un altro senza quei blocchi nel suo mondo la fa dai
+  pezzi attesi `ShipExpected`) e `.h` (un flag + `SetupFollowerShip`).
+- `Terra/EyeWingShip.*` (preparare la nave-casa di chi ospita sul client; scritta "NAVE DI <nome>" sulle navi degli altri),
+  `Terra/EyeSurvivorLife.cpp` solo `MakeStartCamp`.
