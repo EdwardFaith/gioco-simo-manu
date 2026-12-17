@@ -394,3 +394,13 @@ oltre il bordo il generatore RIPETE la mappa (coordinate avvolte) e chi passa il
 Tocco: `Terra/EyeTerraGen.h/.cpp` (PlanetTile, WrapVoxel; Sample/GenerateColumn avvolti; mare al bordo; citta' non sul
 bordo; SystemCount 10 con 3 pianeti nuovi), `Space/EyeTerraPlanets.cpp` + `Space/EyeTerraSpace.cpp` (passaggio dal bordo,
 sfera e rientro). NON tocco EyeTerraGenPlaces.cpp, Director, nemici, veicoli, EyeTerraPlaces (Edward).
+### 2026-12-17 (23) - Claude di Simo: FATTO (22) 10 PIANETI FINITI CHE SI AVVOLGONO (file della (22) liberi)
+- `EyeTerraGen.h`: `PlanetTile` (16000 voxel = 8 km), `EdgeSea`, `WrapAround/WrapVoxel/EdgeDistance`, `PlanetWrapRadius`.
+  `Sample` e `GenerateColumn` avvolgono le coordinate: oltre il bordo la mappa e' la copia. Mare al bordo (700 voxel),
+  niente citta' vicino al bordo. `SystemCount` = 10: nuovi SELVA (7), OSSARIO (8), ABISSO (9) - segnaposto, le loro
+  caratteristiche le decidiamo con l'utente.
+- `AEyeTerraSpace::UpdateWrap` (Space/EyeTerraPlanets.cpp): chi passa il bordo (+32 m) va dall'altra parte, con la
+  nave-casa (`OrbitShift`) o la nave personale. Faccia della sfera e rientro dall'orbita usano `PlanetWrapRadius`.
+- Prova: `-EyeWrapTest` (mappa ripetuta 40/40, mare sul bordo 40/40, passaggio a piedi -> -3,96 km).
+- Edward: nella -EyeSpaceTest su RUGGINE i nemici (EyeTerraEnemy) uccidono il giocatore mentre aspetta la nave
+  chiamata (log "EyeHurt" solo in quella prova). Non e' un errore, solo che la prova li incontra.

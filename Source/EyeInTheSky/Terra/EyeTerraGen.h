@@ -38,6 +38,33 @@ namespace EyeTerra
 	inline int32 PlanetAtWorld(double WorldX) { return PlanetAt((int32)FMath::Clamp(FMath::FloorToDouble(WorldX / VoxelSize), -2.0e9, 2.0e9)); }
 	/** Il centro del pianeta, in uu (X). */
 	inline double PlanetCenterX(int32 Index) { return (double)Index * PlanetSpacing * VoxelSize; }
+
+	// --- PIANETI FINITI CHE SI AVVOLGONO: ogni pianeta e' una mappa di PlanetTile x PlanetTile voxel (8 km,
+	// come Skyrim) centrata su (PlanetCenterX, 0), col mare tutto intorno al bordo. Oltre il bordo il mondo
+	// si RIPETE (le coordinate si avvolgono), e chi passa il bordo viene portato dall'altra parte: si fa il
+	// giro del pianeta come su una palla. Dallo spazio e' una sfera.
+	constexpr int32 PlanetTile = 16000;        // voxel (8 km), multiplo di ChunkSize
+	constexpr int32 EdgeSea = 700;             // voxel: il mare del bordo (la costa comincia cosi' lontano dal bordo)
+	inline int32 WrapAround(int32 V, int32 Center)
+	{
+		int32 D = (V - Center + PlanetTile / 2) % PlanetTile;
+		if (D < 0) { D += PlanetTile; }
+		return Center - PlanetTile / 2 + D;
+	}
+	/** Il punto della mappa del suo pianeta che corrisponde a (X, Y) voxel (dentro la mappa: uguale). */
+	inline void WrapVoxel(int32& X, int32& Y)
+	{
+		X = WrapAround(X, PlanetAt(X) * PlanetSpacing);
+		Y = WrapAround(Y, 0);
+	}
+	/** Quanto (voxel) manca al bordo della mappa del pianeta (negativo: oltre). */
+	inline int32 EdgeDistance(int32 X, int32 Y)
+	{
+		const int32 Lx = FMath::Abs(X - PlanetAt(X) * PlanetSpacing);
+		return PlanetTile / 2 - FMath::Max(Lx, FMath::Abs(Y));
+	}
+	/** Il raggio con cui la mappa si avvolge sulla sfera: un giro intero = PlanetTile (uu). */
+	inline double PlanetWrapRadius() { return (double)PlanetTile * VoxelSize / (2.0 * PI); }
 	struct FPlanetInfo
 	{
 		FString Name;
@@ -69,7 +96,7 @@ namespace EyeTerra
 	// scendendo su un pianeta entra nella sua fascia (vedi Space/EyeTerraPlanets.cpp).
 	// ------------------------------------------------------------------
 	enum class EPlanetLook : uint8 { Terra, Rust, Bands, Ringed, Ice, Toxic, Lava, Moon, MoonSulfur, MoonIce };
-	constexpr int32 SystemCount = 7;
+	constexpr int32 SystemCount = 10;   // 10 pianeti, ognuno una mappa finita che si avvolge
 	inline bool InSystem(int32 Index) { return Index >= 0 && Index < SystemCount; }
 	/** "Il pianeta" numero EyeBody e' l'Occhio stesso (si puo' puntare, ma avvicinarsi brucia). */
 	constexpr int32 EyeBody = 100;

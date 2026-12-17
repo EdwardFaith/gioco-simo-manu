@@ -19,6 +19,9 @@
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Net/EyeNet.h"
+#include "UnrealClient.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSurvivor.h"
@@ -377,7 +380,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			if (bHereBody)
 			{
 				// volando sulla fascia la faccia ti scorre sotto (X e Y del mondo = giri sulla sfera)
-				const double Rr = PlanetRadius(Here);
+				const double Rr = PlanetWrapRadius();   // un giro della mappa (8 km) = un giro della sfera
 				// nello spazio libero la faccia resta quella di quando sei salito: la sfera e' ferma, sei tu che giri
 				const double Fa = bFree ? FreeA : -(Cam.X - PlanetCenterX(Here)) / Rr;
 				const double Fb = bFree ? FreeB : FMath::Fmod(Cam.Y / Rr, 2.0 * PI);
@@ -524,8 +527,8 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 		FreeHere = Here;
 		FreeR = PlanetRadius(Here);
 		FreeCenter = FVector(Cam.X, Cam.Y, -FreeR);
-		FreeA = -(Cam.X - PlanetCenterX(Here)) / FreeR;
-		FreeB = FMath::Fmod(Cam.Y / FreeR, 2.0 * PI);
+		FreeA = -(Cam.X - PlanetCenterX(Here)) / PlanetWrapRadius();
+		FreeB = FMath::Fmod(Cam.Y / PlanetWrapRadius(), 2.0 * PI);
 		FreeY0 = Cam.Y;
 		bFree = true;
 		UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: spazio libero intorno al pianeta %d (raggio %.0f km)"), Here, FreeR / 100000.0);
@@ -552,15 +555,22 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 	const float SY = FQuat(FVector(0, 1, 0), -1.f).RotateVector(FVector::UpVector).X / FMath::Sin(1.f);
 	const float TX = FQuat(FVector(1, 0, 0), -1.f).RotateVector(FVector::UpVector).Y / FMath::Sin(1.f);
 	double A = FMath::Asin(FMath::Clamp(M.X / SY, -1.f, 1.f));
-	const double B = FMath::Atan2(M.Y / TX, M.Z);
-	// la fascia del pianeta e' larga 60 km: piu' in la' si scende sul bordo
-	const double MaxA = (PlanetSpacing * VoxelSize * 0.5 - 300000.0) / FreeR;
-	A = FMath::Clamp(A, -MaxA, MaxA);
+	double B = FMath::Atan2(M.Y / TX, M.Z);
+	// ogni punto della sfera e' DUE punti della mappa avvolta: si prende quello piu' vicino a dove eri salito
+	{
+		auto Dot = [&](double Aa, double Bb) { return FVector::DotProduct(G(Aa, Bb).Inverse().RotateVector(FVector::UpVector), M); };
+		auto Wd = [](double D) { return FMath::Abs(FMath::UnwindRadians(D)); };
+		const double A2 = A >= 0.0 ? PI - A : -PI - A;
+		const double B2 = FMath::UnwindRadians(B + PI);
+		if (Dot(A2, B2) > 0.999f && Wd(A2 - FreeA) + Wd(B2 - FreeB) < Wd(A - FreeA) + Wd(B - FreeB)) { A = A2; B = B2; }
+	}
+	// PIANETI FINITI: la sfera e' la mappa avvolta (a in -90..90 gradi = meta' mappa in X, b un giro = tutta in Y)
+	const double Rw = PlanetWrapRadius();
 	FVector Flat;
-	Flat.X = (float)(PlanetCenterX(FreeHere) - A * FreeR);
-	double Y = B * FreeR;
-	const double Per = 2.0 * PI * FreeR;
-	Y += Per * FMath::RoundToDouble((FreeY0 - Y) / Per);
+	Flat.X = (float)(PlanetCenterX(FreeHere) - A * Rw);
+	double Y = B * Rw;
+	Y = (double)WrapAround(FMath::RoundToInt(Y / VoxelSize), 0) * VoxelSize;
+
 	Flat.Y = (float)Y;
 	Flat.Z = (float)FMath::Max(Alt, 30000.0);
 	const FQuat Rot = G(A, B) * GA.Inverse();
@@ -590,5 +600,113 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 	if (!bDone && P)
 	{
 		P->Teleport(Flat + Rot.RotateVector(P->GetActorLocation() - Cam));
+	}
+}
+
+// ----------------------------------------------------------------------
+// PIANETI FINITI: la mappa e' 8 x 8 km; chi passa il bordo (sul mare) va dall'altra parte, con la nave
+// che guida o su cui sta. Il mondo oltre il bordo e' la copia (EyeTerra::WrapVoxel), quindi non si vede il salto.
+// ----------------------------------------------------------------------
+void AEyeTerraSpace::UpdateWrap()
+{
+	if (bFree) { return; }
+	AEyeSurvivor* P = GetPlayer();
+	if (!P || P->IsRemoteCopy()) { return; }
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (Base && Base->IsVoyage()) { return; }
+	FVector At = P->GetActorLocation();
+	int32 Who = 0;   // 0 a piedi, 1 nave-casa, 2 la tua nave
+	AEyeWingShip* WS = nullptr;
+	FVector Off;
+	if (Base && Base->IsFlying() && (Base->GetPilot() == P || Base->IsAboard(At, Off)))
+	{
+		if (EyeNet::IsClient(this)) { return; }   // la nave la sposta chi ospita: tu vieni con lei
+		At = Base->GetShipCenter();
+		Who = 1;
+	}
+	else if ((WS = AEyeWingShip::PilotedBy(P)) != nullptr)
+	{
+		At = WS->GetActorLocation();
+		Who = 2;
+	}
+	const int32 Pl = PlanetAtWorld(At.X);
+	if (!InSystem(Pl)) { return; }
+	const double Half = (PlanetTile / 2 + 64) * (double)VoxelSize;   // 32 m oltre il bordo: niente avanti e indietro
+	const double Full = (double)PlanetTile * VoxelSize;
+	const double Lx = At.X - PlanetCenterX(Pl);
+	FVector D = FVector::ZeroVector;
+	if (Lx > Half) { D.X = -Full; } else if (Lx < -Half) { D.X = Full; }
+	if (At.Y > Half) { D.Y = -Full; } else if (At.Y < -Half) { D.Y = Full; }
+	if (D.IsZero()) { return; }
+	if (Who == 1) { Base->OrbitShift(At, At + D, FQuat::Identity); }
+	else if (Who == 2) { WS->OrbitShift(At, At + D, FQuat::Identity); }
+	else { P->Teleport(P->GetActorLocation() + D); }
+	UE_LOG(LogTemp, Display, TEXT("EyeWrap: passato il bordo del pianeta %d (%s): ora a X %.2f km, Y %.2f km dal centro"), Pl, Who == 1 ? TEXT("nave-casa") : (Who == 2 ? TEXT("nave personale") : TEXT("a piedi")), (At.X + D.X - PlanetCenterX(Pl)) / 100000.0, (At.Y + D.Y) / 100000.0);
+}
+
+void AEyeTerraSpace::UpdateWrapTest(float Dt)
+{
+	// -EyeWrapTest: il bordo visto da vicino (foto), il passaggio a piedi, e che la mappa si ripeta uguale
+	WrapTestTime += Dt;
+	AEyeSurvivor* P = GetPlayer();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !W) { return; }
+	const double Half = PlanetTile / 2 * (double)VoxelSize;
+	auto Ground = [W](double X, double Y) { return (double)FMath::Max(W->GetGen().Sample(FMath::FloorToInt(X / VoxelSize), FMath::FloorToInt(Y / VoxelSize)).Height, WaterLevel) * VoxelSize; };
+	auto Look = [P](const FVector& At)
+	{
+		const FVector Eye = P->GetActorLocation() + FVector(0, 0, 160.f);
+		const FRotator R = (At - Eye).Rotation();
+		P->SetView(R.Yaw, R.Pitch);
+	};
+	if (WrapTestStep == 0 && WrapTestTime > 20.f)
+	{
+		// la ripetizione: lo stesso punto preso dentro e una mappa piu' in la' (X e Y)
+		int32 Same = 0, Tot = 0;
+		for (int32 i = 0; i < 40; ++i)
+		{
+			const int32 X = -7000 + i * 357, Y = -6000 + i * 311;
+			const int32 A = W->GetGen().Sample(X, Y).Height;
+			Same += (A == W->GetGen().Sample(X + PlanetTile, Y).Height && A == W->GetGen().Sample(X, Y - PlanetTile).Height) ? 1 : 0;
+			++Tot;
+		}
+		int32 SeaEdge = 0;
+		for (int32 i = 0; i < 40; ++i) { SeaEdge += W->GetGen().Sample(PlanetTile / 2 - 20, -7800 + i * 400).Height <= WaterLevel ? 1 : 0; }
+		UE_LOG(LogTemp, Display, TEXT("EyeWrapTest: mappa ripetuta uguale %d/%d, mare sul bordo %d/40"), Same, Tot, SeaEdge);
+		// sulla costa, guardando il bordo (oltre: la costa dall'altra parte)
+		const double X = Half - 900.0 * VoxelSize;
+		P->Teleport(FVector(X, 0.0, Ground(X, 0.0) + 300.0));
+		WrapTestStep = 1;
+	}
+	else if (WrapTestStep == 1)
+	{
+		Look(FVector(Half + 900.0 * VoxelSize, 0.0, WaterLevel * VoxelSize));
+		if (WrapTestTime > 30.f)
+		{
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeEdge"), true, false);
+			WrapTestStep = 2;
+		}
+	}
+	else if (WrapTestStep == 2 && WrapTestTime > 31.f)
+	{
+		// oltre il bordo di 40 m, sul mare: deve ritrovarsi dall'altra parte
+		P->Teleport(FVector(Half + 4000.0, 1000.0, WaterLevel * VoxelSize + 2500.0));
+		WrapTestStep = 3;
+	}
+	else if (WrapTestStep == 3 && WrapTestTime > 33.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeWrapTest: dopo il bordo a X %.2f km (atteso circa -3.96), Y %.2f km"), P->GetActorLocation().X / 100000.f, P->GetActorLocation().Y / 100000.f);
+		Look(P->GetActorLocation() + FVector(100000.f, 0.f, -8000.f));
+		WrapTestStep = 4;
+	}
+	else if (WrapTestStep == 4 && WrapTestTime > 40.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeEdge2"), true, false);
+		WrapTestStep = 5;
+	}
+	else if (WrapTestStep == 5 && WrapTestTime > 41.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeWrapTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
 	}
 }

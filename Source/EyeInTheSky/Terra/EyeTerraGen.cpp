@@ -291,6 +291,31 @@ namespace EyeTerra
 				P.Color = FLinearColor(0.3f, 0.12f, 0.08f); P.Atmo = FLinearColor(1.f, 0.45f, 0.2f); P.bRing = false;
 				P.Desc = TEXT("IL PIU' VICINO ALL'OCCHIO. LAVA E CENERE");
 				break;
+			// --- I TRE NUOVI (8, 9, 10): segnaposto, le loro caratteristiche le decidiamo con l'utente ---
+			case 7:
+				Set(EPlanetLook::Terra, 0.1f, 1.15e8, 18.f, 5.6f, 12.f, 1);
+				P.Name = TEXT("SELVA");
+				P.BiomeMask = Base | Bio(EBiome::EyeForest) | Bio(EBiome::Fungal) | Bio(EBiome::Mountains);
+				P.Grass = Moss; P.Leaf = LeafDark; P.Wood = Bark; P.Fauna = 2; P.Hills = 1.3f;
+				P.Color = FLinearColor(0.15f, 0.42f, 0.2f); P.Atmo = FLinearColor(0.55f, 0.9f, 0.6f); P.bRing = false;
+				P.Desc = TEXT("FORESTE DI OCCHI SOTTO PIOGGE CONTINUE. BESTIE GROSSE");
+				break;
+			case 8:
+				Set(EPlanetLook::Rust, 0.09f, 2.6e8, 60.f, 2.8f, 40.f, 2);
+				P.Name = TEXT("OSSARIO");
+				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Ashlands) | Bio(EBiome::Crater);
+				P.Grass = Bone; P.Leaf = Flesh; P.Wood = Bone; P.Fauna = 1; P.Hills = 0.9f;
+				P.Color = FLinearColor(0.75f, 0.68f, 0.55f); P.Atmo = FLinearColor(0.9f, 0.7f, 0.6f); P.bRing = false;
+				P.Desc = TEXT("UN CIMITERO DI GIGANTI. OSSA, CARNE E SCIAMI");
+				break;
+			case 9:
+				Set(EPlanetLook::Ice, 0.16f, 3.6e8, 100.f, 0.3f, 8.f, 3);
+				P.Name = TEXT("ABISSO");
+				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::GlassDesert);
+				P.Grass = Coral; P.Leaf = JellyGlow; P.Wood = Seaweed; P.Fauna = 3; P.Hills = 0.5f;
+				P.Color = FLinearColor(0.1f, 0.25f, 0.55f); P.Atmo = FLinearColor(0.4f, 0.6f, 1.f); P.bRing = true;
+				P.Desc = TEXT("UN MARE QUASI SENZA FINE, ISOLE DI CORALLO E MACCHINE SOMMERSE");
+				break;
 			default: break;
 			}
 			if (I != 0)
@@ -471,6 +496,11 @@ namespace EyeTerra
 		Out.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
 		// una citta' su tre e' un distretto della Edward Industries
 		Out.Kind = (!bHome && Hash01(H * 41u + 3u) < 0.34f) ? 1 : 0;
+		// PIANETI FINITI: niente citta' sul mare del bordo (ne' oltre: quelle sono copie)
+		if (!bHome && EdgeDistance(Out.Center.X, Out.Center.Y) < (int32)Out.Radius + EdgeSea + 200)
+		{
+			return false;
+		}
 		return true;
 	}
 
@@ -504,7 +534,16 @@ namespace EyeTerra
 	{
 		FColumnSample S;
 		float H, MM;
+		WrapVoxel(X, Y);   // PIANETI FINITI: oltre il bordo la mappa si ripete
 		RawHeight(X, Y, H, MM);
+		// il mare del bordo: la terra finisce prima del bordo, cosi' il giro del pianeta non ha cuciture
+		const int32 Edge = EdgeDistance(X, Y);
+		if (Edge < EdgeSea)
+		{
+			const float K = 1.f - Smooth(40.f, (float)EdgeSea, (float)Edge);
+			H = FMath::Lerp(H, WaterLevel - 16.f, K);
+			MM *= 1.f - K;
+		}
 		const int32 PlanetIdx = PlanetAt(X);
 		const FPlanetInfo* PInfo = PlanetIdx != 0 ? &Planet(PlanetIdx) : nullptr;
 		if (PInfo)
@@ -1093,6 +1132,13 @@ namespace EyeTerra
 	void FGenerator::GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples) const
 	{
 		FMemory::Memzero(Out, ColumnVolume);
+		{
+			// PIANETI FINITI: una colonna oltre il bordo e' la copia di quella dentro la mappa
+			int32 Wx = CX * ChunkSize, Wy = CY * ChunkSize;
+			WrapVoxel(Wx, Wy);
+			CX = Wx / ChunkSize;
+			CY = Wy / ChunkSize;
+		}
 		const int32 X0 = CX * ChunkSize, Y0 = CY * ChunkSize;
 		FStamp St{ Out, X0, Y0 };
 

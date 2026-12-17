@@ -2145,6 +2145,8 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		if (!bDead) { EyeNet::ForwardHit(this, Damage, Event, DamageCauser); }
 		return Damage;
 	}
+	static const bool bLogHits = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
+	if (bLogHits && !bDead && Damage > 5.f) { UE_LOG(LogTemp, Display, TEXT("EyeHurt: %.0f da %s"), Damage, DamageCauser ? *DamageCauser->GetName() : TEXT("-")); }
 	if (bDead || bGodMode || ExecTime > 0.f || !bWorldReady)
 	{
 		return 0.f;
@@ -2241,7 +2243,7 @@ void AEyeSurvivor::Die(const FVector& From)
 			PC->Server_Died(LastHitBy.Get());
 		}
 	}
-	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d"), Score, Kills);
+	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d (ultimo colpo da %s, fame %.0f, sete %.0f, a Z %.0f)"), Score, Kills, LastHitBy.IsValid() ? *LastHitBy->GetName() : TEXT("niente"), Hunger, Thirst, GetActorLocation().Z);
 }
 
 void AEyeSurvivor::Tick(float DeltaSeconds)

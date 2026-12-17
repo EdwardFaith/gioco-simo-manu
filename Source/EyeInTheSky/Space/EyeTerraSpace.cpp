@@ -221,6 +221,9 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	const APlayerController* PC = LocalPC(this);
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 	UpdateFreeOrbit(Cam);   // SPAZIO LIBERO: in orbita la sfera si ferma e ci si vola intorno
+	UpdateWrap();
+	static const bool bWrapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWrapTest"));
+	if (bWrapTest) { UpdateWrapTest(Dt); }
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);

@@ -122,6 +122,10 @@ public:
 private:
 	void UpdatePlanets(const FVector& Cam, float A, float Dt);
 	void UpdateFreeOrbit(const FVector& Cam);
+	void UpdateWrap();   // PIANETI FINITI: chi passa il bordo della mappa va dall'altra parte
+	void UpdateWrapTest(float Dt);
+	float WrapTestTime = 0.f;
+	int32 WrapTestStep = 0;
 	void LeaveFreeOrbit(const FVector& Cam);
 	bool bFree = false;
 	FVector FreeCenter = FVector::ZeroVector;
