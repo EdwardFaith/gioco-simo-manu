@@ -284,7 +284,29 @@ Tocco SOLO:
 - `Terra/EyeTerraBase.h` SOLO la parte del megazord (`SetDockSource`, `PirateMask`, `DockSource[4]`) e il corpo di
   `SyncDocks/MergeDock` che sta in `Terra/EyeWingShip.cpp`. Non tocco DamageShip/UpdateFlight.
 Il resto della fase F (soldati, carri, battaglie) resta libero.
-### 2026-12-17 (12) - Claude di Simo: ARREMBAGGIO-MEGAZORD FATTO (i file della (11) sono di nuovo liberi)
+
+### 2026-12-17 (12) - Claude di Edward: FASI C + D + E FATTE (i file del (8) sono di nuovo liberi)
+- C, TELEFONO (tasto O, `EEyeMenu::Phone`, `AEyeTerraHUD::DrawPhone`): mete da `EyePhone::List` (`Terra/EyePhone.*`):
+  nave-casa, la mia nave (`AEyeWingShip::Mine`), zaino perso, amici della tua fazione (dalla rete), navi degli amici
+  (`AEyeWingShip::GetOwnerId`), pianeti. Clic = segui: segno a schermo, sulla mappa; un pianeta diventa la meta del
+  viaggio J (`EyePhone::TargetPlanet` in `UpdatePlanets`). La meta sta in `AEyeSurvivor::PhoneKind/PhoneId`.
+- C, ZAINO PERSO (`AEyeGrave`): in `Die` tutto lo zaino va in una borsa con una colonna di luce; ci passi accanto e lo
+  riprendi; morire di nuovo prima = il vecchio e' perso. Niente piu' `LoseHalf`. Solo locale.
+- C, MAPPA: amici della fazione, navi, zaino, meta (fuori mappa: sul bordo con ->), giganti.
+- D, DANNI A PEZZI (`Terra/EyeTerraBase.*`, `EyeShipVoyage.cpp` BlastShip): i blocchi di poppa al decollo sono i MOTORI
+  (`EngineKeys`, `GetEngineHealth`); ogni blocco perso toglie scafo in proporzione alla nave; motori < 45% = la nave
+  perde quota (a 0 neanche Spazio la tiene), < 25% niente iper/viaggio; HUD "MOTORI %". Le esplosioni addosso alla nave
+  in volo le staccano i blocchi (`AEyeVoxelWorld::DetonateFX`). Il resto (schianto, relitto, riparazione) c'era gia'.
+- E, GIGANTE A BLOCCHI (`Terra/EyeGiant.*`): ~4700 blocchi da 1 m in 6 pezzi animati, occhio in testa e nel petto
+  (punti deboli); i colpi (traccia ECC_Visibility) e le esplosioni staccano blocchi; pesta il suolo da vicino; crolla
+  (+1000 punti, denti, rottami). Ne arriva uno ogni 7 minuti (il primo dopo 3) a ~900 m: `AEyeGiant::UpdateSpawner`
+  chiamato da `AEyeColossi::Tick`. Sulla mappa con la vita. Solo locale.
+- TOLTI (chiesto dall'utente) i 4 colossi lontani di prima (pastore a margherita, citta' che cammina, madre d'oro ragno,
+  coro celeste): `AEyeColossi::bOldColossi = false`; l'attore resta solo per far arrivare i giganti a blocchi.
+- Prove: `-EyePhoneTest`, `-EyeDamageTest`, `-EyeGiantTest` (dopo la G di Simo servono anche `-nomenu`).
+- La FASE F resta: l'arrembaggio e' di Simo (11); soldati/carri/battaglie liberi.
+
+### 2026-12-17 (13) - Claude di Simo: ARREMBAGGIO-MEGAZORD FATTO (i file della (11) sono di nuovo liberi)
 - F con una nave pirata in avaria accanto: `AEyeSpacePirateShip::StartGrapple(Slot)` (posto 0/1 del megazord, il fianco
   verso il pirata; se occupati da navi alleate, la vecchia cima dell'arpione). Le cime tirano la nave al fianco
   (`UpdateGrapple`), poi i suoi blocchi entrano in `ShipCells` con `AEyeTerraBase::SetDockSource` (+ `PirateMask`,

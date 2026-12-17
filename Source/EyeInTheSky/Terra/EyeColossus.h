@@ -75,5 +75,7 @@ private:
 	void Step(FEyeColossus& C, const FVector& Foot);
 
 	TArray<FEyeColossus> Colossi;
+	/** I colossi lontani di prima: spenti (FASE E, richiesta dell'utente). */
+	static constexpr bool bOldColossi = false;
 	float Time = 0.f;
 };
