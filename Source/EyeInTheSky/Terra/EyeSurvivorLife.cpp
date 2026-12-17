@@ -2,6 +2,7 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyePhone.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -452,6 +453,12 @@ void AEyeSurvivor::UpdateMenus(float Dt)
 	{
 		if (Menu == EEyeMenu::Spider) { CloseMenu(); }
 		else { CloseMenu(); OpenMenu(EEyeMenu::Spider); }
+		return;
+	}
+	if (In.bMenuPhone)
+	{
+		if (Menu == EEyeMenu::Phone) { CloseMenu(); }
+		else { CloseMenu(); OpenMenu(EEyeMenu::Phone); }
 		return;
 	}
 	if (In.bMenuMap)
@@ -937,9 +944,11 @@ void AEyeSurvivor::Respawn()
 	Lean = 0.f;
 	DamageFlash = 0.f;
 	Combo = 0;
-	Inv.LoseHalf();
 	RefreshViewModel();
-	ShowMessage(bBed ? FString(TEXT("TI SVEGLI NEL TUO LETTO. META' DELLO ZAINO E' PERSA.")) : FString(TEXT("TI SVEGLI DOVE SEI NATO. META' DELLO ZAINO E' PERSA.")), 5.f, false);
+	// FASE C: lo zaino e' rimasto dove sei morto (AEyeGrave): il telefono te lo segna
+	const bool bBag = AEyeGrave::Find(this) != nullptr;
+	if (bBag) { SetPhoneTarget((uint8)EyePhone::EKind::Bag, -1); }
+	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : TEXT("TI SVEGLI DOVE SEI NATO. ")) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 }
 

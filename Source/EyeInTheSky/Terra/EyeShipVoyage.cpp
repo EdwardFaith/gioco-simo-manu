@@ -162,6 +162,10 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		{
 			Me->ShowMessage(TEXT("PER IL VIAGGIO FRA I PIANETI SALI IN ORBITA (SOPRA 2,5 KM)"), 2.5f, true);
 		}
+		else if (GetEngineHealth() < 0.25f)
+		{
+			Me->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE VIAGGIO. SCENDI A TERRA E FALLI RIPARARE AL RAGNO"), 2.5f, true);
+		}
 		else if (Energy < 30.f)
 		{
 			Me->ShowMessage(FString::Printf(TEXT("SERVE ENERGIA STELLARE: %d / 30 (LE VELE SI CARICANO NELLO SPAZIO)"), FMath::FloorToInt(Energy)), 2.5f, true);
@@ -173,7 +177,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
 	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
-	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f && AEyeTerraSpace::InOrbit(this))
+	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
 	{
 		WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.5f);
 		WarpTarget = Aimed;
@@ -339,6 +343,7 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 				FX->Smoke(FlyPoint(FVector(V) * VoxelSize + FVector(25.f)), 1, 60.f, FLinearColor(0.25f, 0.22f, 0.2f), 1.5f, 30.f);
 			}
 			ShipCells.Remove(V);
+			if (EngineKeys.Contains(V)) { --EngineNow; }   // FASE D: un pezzo di motore
 			++Lost;
 		}
 	}
@@ -346,6 +351,9 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 	{
 		BlastRemesh = FMath::Max(BlastRemesh, 0.08f);
 		ShipDamage += Lost;
+		// FASE D: ogni blocco perso e' scafo perso, in proporzione alla nave (perdere 2/5 dei blocchi = distrutta);
+		// lo conta chi guida (DamageShip lo manda in rete)
+		DamageShip(Lost * 250.f / FMath::Max(1, ShipCells.Num() + Lost), WorldPos);
 	}
 }
 

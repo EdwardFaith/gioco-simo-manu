@@ -29,6 +29,9 @@
 #include "Engine/Font.h"
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
+#include "Terra/EyePhone.h"
+#include "Terra/EyeGiant.h"
+#include "Terra/EyeTerraGen.h"
 
 using namespace EyeTerra;
 
@@ -199,6 +202,7 @@ void AEyeTerraHUD::DrawHUD()
 	case EEyeMenu::Spider: DrawSpiderMenu(P); break;
 	case EEyeMenu::Trade: DrawTradeMenu(P); break;
 	case EEyeMenu::Map: DrawMap(P); break;
+	case EEyeMenu::Phone: DrawPhone(P); break;
 	default: break;
 	}
 }
@@ -313,6 +317,26 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (!bMenu && !bScoped)
 	{
 		if (bWp) { DrawMarker(P, Wp, WpLabel, CGold); }
+		// FASE C: la meta del telefono (per un pianeta: il segno nel cielo, dove lo vedi)
+		EyePhone::FDest Goal;
+		if (EyePhone::Resolve(P, (EyePhone::EKind)P->GetPhoneKind(), P->GetPhoneId(), Goal))
+		{
+			const FLinearColor GC(0.3f, 1.f, 0.9f);
+			if (Goal.bWhere)
+			{
+				DrawMarker(P, Goal.Where + FVector(0, 0, 150.f), FString::Printf(TEXT("META: %s"), *Goal.Name), GC);
+			}
+			else if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
+			{
+				for (const AEyeTerraSpace::FPlanetMark& Mk : Sp->GetPlanetMarks())
+				{
+					if (Mk.Index == Goal.Id && PlayerOwner && PlayerOwner->PlayerCameraManager)
+					{
+						DrawMarker(P, PlayerOwner->PlayerCameraManager->GetCameraLocation() + Mk.Dir * 200000.f, FString::Printf(TEXT("META: %s - %s"), *Goal.Name, AEyeTerraSpace::InOrbit(this) ? TEXT("TIENI J IN PLANCIA") : TEXT("SALI IN ORBITA (2,5 KM)")), GC);
+					}
+				}
+			}
+		}
 		// RETE: il nome sopra gli altri giocatori (rosso se morti)
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
@@ -570,7 +594,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const int32 Hull = FMath::RoundToInt(SB->GetShipHull());
 		const FString L1 = SB->IsWrecking()
 			? FString(TEXT("NAVE-CASA DISTRUTTA: PRECIPITA!"))
-			: FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   SCAFO %d%%   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), Hull, SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : (SB->IsHyper() ? TEXT("IPERVELOCITA'") : TEXT("MANUALE"))));
+			: FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   SCAFO %d%%   MOTORI %d%%   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), Hull, FMath::RoundToInt(SB->GetEngineHealth() * 100.f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : (SB->IsHyper() ? TEXT("IPERVELOCITA'") : TEXT("MANUALE"))));
 		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE PRUA  A/D VIRATA  W/S VELOCITA'  SHIFT SPINTA  J IPERVELOCITA' (GUARDANDO UN PIANETA: SALTO)  LMB CANNONI  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
 		const FLinearColor C1 = (SB->IsWrecking() || Hull < 25) ? FLinearColor(1.f, 0.15f, 0.1f) : (SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f));
 		Text(L1, SW * 0.5f, SH - 150.f * U, C1, 0.8f * U, true);
@@ -1125,6 +1149,36 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 			Text(bIn ? L : L + TEXT(" ->"), X, Y + 8.f * U, CGold, 0.45f * U, true);
 		}
 	}
+	// FASE C: gli amici della tua fazione, le navi, lo zaino perso e la meta del telefono (fuori mappa: sul bordo)
+	{
+		TArray<EyePhone::FDest> Dests;
+		EyePhone::List(P, Dests);
+		for (const EyePhone::FDest& D : Dests)
+		{
+			if (!D.bWhere) { continue; }
+			const bool bGoal = (uint8)D.Kind == P->GetPhoneKind() && D.Id == P->GetPhoneId();
+			const bool bIn = ToMap(D.Where, X, Y);
+			if (!bIn && !bGoal && D.Kind != EyePhone::EKind::Friend) { continue; }
+			X = FMath::Clamp(X, MX, MX + Size);
+			Y = FMath::Clamp(Y, MY, MY + Size);
+			const float R = (bGoal ? 8.f : 6.f) * U;
+			DrawRect(FLinearColor::Black, X - R - 2.f * U, Y - R - 2.f * U, 2.f * R + 4.f * U, 2.f * R + 4.f * U);
+			DrawRect(bGoal ? FLinearColor(0.3f, 1.f, 0.9f) : D.Color, X - R, Y - R, 2.f * R, 2.f * R);
+			Text(bIn ? D.Name : D.Name + TEXT(" ->"), X, Y + 9.f * U, bGoal ? FLinearColor(0.3f, 1.f, 0.9f) : D.Color, 0.42f * U, true);
+		}
+	}
+	// FASE E: i giganti (rossi; fuori mappa sul bordo, con la freccia)
+	for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) { continue; }
+		const bool bIn = ToMap(It->GetActorLocation(), X, Y);
+		X = FMath::Clamp(X, MX, MX + Size);
+		Y = FMath::Clamp(Y, MY, MY + Size);
+		const float R = (10.f + 3.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f)) * U;
+		DrawRect(FLinearColor::Black, X - R - 2.f * U, Y - R - 2.f * U, 2.f * R + 4.f * U, 2.f * R + 4.f * U);
+		DrawRect(FLinearColor(1.f, 0.1f, 0.05f), X - R, Y - R, 2.f * R, 2.f * R);
+		Text(FString::Printf(TEXT("%s %d%%%s"), *It->GetGiantName(), FMath::RoundToInt(It->GetHealth() * 100.f), bIn ? TEXT("") : TEXT(" ->")), X, Y + 12.f * U, FLinearColor(1.f, 0.3f, 0.2f), 0.48f * U, true);
+	}
 	// tu: una freccia
 	if (ToMap(P->GetActorLocation(), X, Y))
 	{
@@ -1147,4 +1201,56 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	}
 	Text(TEXT("rosso = ti odiano"), LX, LY + 10.f * U, CDim, 0.42f * U);
 	Text(FString::Printf(TEXT("%.1f km"), N * MapScale / 100000.f), MX, MY + Size + 8.f * U, CDim, 0.45f * U);
+}
+
+// ----------------------------------------------------------------------
+// FASE C: IL TELEFONO (O). Le mete: clic = segui (di nuovo clic = smetti).
+// ----------------------------------------------------------------------
+void AEyeTerraHUD::DrawPhone(AEyeSurvivor* P)
+{
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	const float W = 460.f * U, H = 860.f * U;
+	const float X0 = SW - W - 60.f * U, Y0 = (SH - H) * 0.5f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0, 0, SW, SH);
+	// il telefono: cornice, schermo, la tacca in alto
+	DrawRect(FLinearColor(0.08f, 0.08f, 0.09f, 0.98f), X0 - 14.f * U, Y0 - 14.f * U, W + 28.f * U, H + 28.f * U);
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.06f, 0.98f), X0, Y0, W, H);
+	DrawRect(FLinearColor(0.08f, 0.08f, 0.09f, 1.f), X0 + W * 0.35f, Y0, W * 0.3f, 16.f * U);
+	Text(TEXT("TELEFONO"), X0 + 24.f * U, Y0 + 30.f * U, FLinearColor(0.3f, 1.f, 0.9f), 0.8f * U);
+	Text(TEXT("O / ESC chiude"), X0 + W - 24.f * U - TextWidth(TEXT("O / ESC chiude"), 0.4f * U), Y0 + 42.f * U, CDim, 0.4f * U);
+	TArray<EyePhone::FDest> Dests;
+	EyePhone::List(P, Dests);
+	float Y = Y0 + 90.f * U;
+	const TCHAR* LastHead = nullptr;
+	for (const EyePhone::FDest& D : Dests)
+	{
+		const TCHAR* Head = D.Kind == EyePhone::EKind::Planet ? TEXT("PIANETI") : (D.Kind == EyePhone::EKind::Friend ? TEXT("AMICI DELLA TUA FAZIONE") : (D.Kind == EyePhone::EKind::FriendShip ? TEXT("NAVI DEGLI AMICI") : TEXT("LE TUE COSE")));
+		if (Head != LastHead)
+		{
+			LastHead = Head;
+			Text(Head, X0 + 24.f * U, Y + 4.f * U, CDim, 0.42f * U);
+			Y += 30.f * U;
+		}
+		if (Y > Y0 + H - 110.f * U) { break; }
+		const bool bGoal = (uint8)D.Kind == P->GetPhoneKind() && D.Id == P->GetPhoneId();
+		const bool bHover = MouseX >= X0 + 16.f * U && MouseX <= X0 + W - 16.f * U && MouseY >= Y && MouseY <= Y + 44.f * U;
+		DrawRect(bGoal ? FLinearColor(0.05f, 0.35f, 0.32f, 0.95f) : (bHover ? FLinearColor(0.1f, 0.16f, 0.18f, 0.95f) : FLinearColor(0.05f, 0.08f, 0.09f, 0.9f)), X0 + 16.f * U, Y, W - 32.f * U, 44.f * U);
+		DrawRect(D.Color, X0 + 16.f * U, Y, 6.f * U, 44.f * U);
+		Text(D.Name, X0 + 34.f * U, Y + 8.f * U, bGoal ? FLinearColor::White : CBone, 0.5f * U);
+		Text(D.Info, X0 + W - 30.f * U - TextWidth(D.Info, 0.42f * U), Y + 12.f * U, CDim, 0.42f * U);
+		if (bHover && bClick)
+		{
+			if (bGoal) { P->SetPhoneTarget(0, -1); P->ShowMessage(TEXT("NESSUNA META"), 1.5f, false); }
+			else
+			{
+				P->SetPhoneTarget((uint8)D.Kind, D.Id);
+				P->ShowMessage(D.Kind == EyePhone::EKind::Planet ? FString::Printf(TEXT("META: %s. SALI IN ORBITA (2,5 KM) E TIENI J IN PLANCIA"), *D.Name) : FString::Printf(TEXT("META: %s (%s). SEGUI IL SEGNO"), *D.Name, *D.Info), 3.f, false);
+			}
+		}
+		Y += 50.f * U;
+	}
+	if (P->GetPhoneKind() != 0 && Button(X0 + 16.f * U, Y0 + H - 70.f * U, W - 32.f * U, 50.f * U, TEXT("NESSUNA META"), true, CDim))
+	{
+		P->SetPhoneTarget(0, -1);
+	}
 }

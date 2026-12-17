@@ -1,4 +1,6 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeGiant.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"
@@ -787,6 +789,12 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 		}
 	}
 	AEyeSurvivor::Shake(this, Center, Radius / 300.f, Radius * 12.f);
+	// FASE D: un'esplosione addosso alla nave-casa in volo le stacca i blocchi li' (e lo scafo cala)
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	{
+		if (B->IsFlying() && FVector::Dist(B->GetShipCenter(), Center) < Radius + 6000.f) { B->BlastShip(Center, Radius * 0.6f); }
+	}
+	AEyeGiant::OnExplosion(this, Center, Radius);   // FASE E: e ai giganti
 }
 
 void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)

@@ -43,6 +43,8 @@ public:
 
 	/** -1 libera, 0..3 il posto nel megazord. */
 	int32 GetDock() const { return Dock; }
+	/** PlayerId del padrone (FASE C: "NAVE DI ..." nel telefono). */
+	int32 GetOwnerId() const { return OwnerId; }
 	bool IsPiloted() const { return bPiloted; }
 	FVector GetVelocity() const { return Vel; }
 
