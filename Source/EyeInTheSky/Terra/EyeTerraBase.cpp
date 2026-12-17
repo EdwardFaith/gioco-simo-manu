@@ -1882,6 +1882,10 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.LandOff = LastLandOff;
 	S.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(ShipHull), 0, 100);
 	S.bWreck = bWrecking || bLastLandWreck;
+	// SISTEMA: il viaggio fra i pianeti (chi e' a bordo vede lo stesso sistema che corre)
+	S.Warp = WarpTime >= 0.f && WarpLength > 3.f ? (int16)WarpTarget : (int16)-1;
+	S.WarpT = WarpTime;
+	S.WarpLen = WarpLength;
 	return S;
 }
 
@@ -1944,6 +1948,14 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		ShipVel = S.Vel;
 		bHyper = S.bHyper;
 		ShipHull = S.Hull;
+		// SISTEMA: il viaggio lo fa il pilota; qui si segue il suo orologio
+		if (S.Warp >= 0 && S.WarpT < S.WarpLen - 0.3f && (WarpTime < 0.f || WarpTarget != S.Warp || FMath::Abs(WarpTime - S.WarpT) > 1.f))
+		{
+			WarpTarget = S.Warp;
+			WarpLength = S.WarpLen;
+			WarpTime = S.WarpT;
+			bWarpJumped = true;
+		}
 		if (S.bWreck && !bWrecking)
 		{
 			bWrecking = true;
@@ -2260,9 +2272,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	}
 	else if (WarpTime >= 0.f)
 	{
-		// OLTRE LA LUCE: la nave tira dritta (il salto vero lo fa UpdateWarp)
-		Want = GetShipForward() * 60000.f;
-		MaxSpeed = 60000.f;
+		// OLTRE LA LUCE: la nave tira dritta (il salto vero lo fa UpdateWarp). SISTEMA: nel VIAGGIO lungo
+		// la nave resta quasi ferma sopra il suo pianeta: a correre e' il sistema intorno (EyeTerraPlanets.cpp)
+		const float WarpSpeed = WarpLength > 3.f ? 1500.f : 60000.f;
+		Want = GetShipForward() * WarpSpeed;
+		MaxSpeed = WarpSpeed;
 	}
 	else if (bSummoned && !bLanding)
 	{
@@ -2522,7 +2536,8 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		else
 		{
 			const FIntVector Off(FMath::RoundToInt(ShipOffset.X / VoxelSize), FMath::RoundToInt(ShipOffset.Y / VoxelSize), FMath::FloorToInt(ShipOffset.Z / VoxelSize));
-			if (TouchesGround(Off))
+			// ATTERRAGGIO VERO: alberi, tetti, massi sotto la pancia si schiacciano; si posa solo sul suolo vero
+			if (TouchesGround(Off) && !CrushLanding(Off))
 			{
 				Land(Off);
 				return;

@@ -143,6 +143,10 @@ struct FEyeNetShip
 	/** Lo scafo (0..100) e se la nave e' un relitto che precipita (o si e' appena schiantata). */
 	UPROPERTY() uint8 Hull = 100;
 	UPROPERTY() bool bWreck = false;
+	/** SISTEMA: il viaggio fra i pianeti (-1 nessuno; 100 l'Occhio), a che punto e quanto dura. */
+	UPROPERTY() int16 Warp = -1;
+	UPROPERTY() float WarpT = -1.f;
+	UPROPERTY() float WarpLen = 2.6f;
 };
 
 /** La nave personale di un giocatore (ognuno ha la sua): dove vola e se e' agganciata alla nave-casa (MEGAZORD). */
@@ -163,6 +167,8 @@ struct FEyeNetWing
 	UPROPERTY() bool bPiloted = false;
 	/** -1 libera; 0..3 il posto nel megazord (fianco sinistro, destro, poi i due esterni). */
 	UPROPERTY() int8 Dock = -1;
+	/** Posata a terra: i suoi blocchi sono nel mondo (la mesh si nasconde). */
+	UPROPERTY() bool bLanded = false;
 };
 
 /** Lo stato di un veicolo, come lo vede chi non lo guida. */

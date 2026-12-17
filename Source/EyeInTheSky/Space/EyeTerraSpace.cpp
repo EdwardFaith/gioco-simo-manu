@@ -1,7 +1,13 @@
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpacePirates.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "ImageUtils.h"
+#include "Space/EyePlanetTex.h"
+#include "ProceduralMeshComponent.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeTerraFX.h"
@@ -118,7 +124,7 @@ FEyeSkyLook AEyeTerraSpace::SpaceLook()
 	FEyeSkyLook L;
 	L.Rayleigh = FLinearColor(0.f, 0.f, 0.f);
 	L.SkyTint = FLinearColor(0.02f, 0.02f, 0.035f);
-	L.SunColor = FLinearColor(1.f, 0.93f, 0.85f);
+	L.SunColor = FLinearColor(1.f, 0.74f, 0.48f);   // SISTEMA: la luce dell'Occhio, calda e un po' arancione
 	L.SunIntensity = 9.f;
 	L.FogTint = FLinearColor(0.015f, 0.015f, 0.03f);
 	L.SkyLight = 0.35f;
@@ -871,6 +877,9 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 // arrembaggio, ciurma, ritorno. Tre foto in Saved/Screenshots, poi chiude.
 // ---------------------------------------------------------------------------
 
+static int32 GSysShot = 0;       // SISTEMA: le foto del sistema fatte
+static float GWarpStart = 0.f;   // SISTEMA: quando e' partito il viaggio della prova
+
 static TArray<TSharedPtr<FEyeAvatar>>& TestAvatars()
 {
 	static TArray<TSharedPtr<FEyeAvatar>> A;
@@ -904,6 +913,8 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	{
 	case 0:
 	{
+		// niente menu sopra le foto
+		if (AEyeTerraController* TC = Cast<AEyeTerraController>(GetWorld()->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
 		FVector Cab;
 		FRotator Look;
 		if (TestTime > 9.f && Base && P && Base->GetShipCabin(Cab, Look))
@@ -1047,9 +1058,60 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		break;
 	case 11:
 		for (const TSharedPtr<FEyeAvatar>& A : TestAvatars()) { FEyeAvatarIn In; In.Gun = 2; A->Tick(Dt, In); }
+		// SISTEMA: in orbita (sopra 2,5 km il mondo si spegne e Terra e' una sfera), poi i pianeti nel cielo
+		if (Base && Base->GetShipCenter().Z < 290000.f) { Base->DebugSetShipOffset(FVector(0.f, 0.f, 300000.f)); }
+		// SISTEMA: foto dalla cima dell'albero (fuori dalla nave): sotto, l'Occhio, il gigante a bande
+		{
+			static float T11 = -1.f;
+			if (T11 < 0.f)
+			{
+				T11 = TestTime;
+				// le facce dei pianeti su disco, per guardarle (Saved/PlanetTex)
+				for (int32 L = 0; L <= (int32)EPlanetLook::MoonIce; ++L)
+				{
+					TArray<FColor> Px;
+					EyePlanetTex::Paint((EPlanetLook)L, L, 512, 256, Px);
+					for (FColor& C : Px) { C.A = 255; }
+					TArray64<uint8> Png;
+					FImageUtils::PNGCompressImageArray(512, 256, TArrayView64<const FColor>(Px.GetData(), Px.Num()), Png);
+					FFileHelper::SaveArrayToFile(Png, *(FPaths::ProjectSavedDir() / FString::Printf(TEXT("PlanetTex/Look%d.png"), L)));
+				}
+			}
+			const float TS = TestTime - T11;
+			const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+			if (GSysShot == 0 && TS > 4.f)
+			{
+				int32 Ready = 0;
+				for (bool B : BodyHasTex) { Ready += B ? 1 : 0; }
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: SISTEMA facce pronte %d/%d, Occhio x%.2f, CamSys %s, gigante visibile %d scala %.1f"), Ready, BodyHasTex.Num(), EyeScaleNow, *CamSys.ToString(),
+					PlanetBodies.IsValidIndex(2) && PlanetBodies[2]->IsVisible() ? 1 : 0, PlanetBodies.IsValidIndex(2) ? PlanetBodies[2]->GetComponentScale().X : 0.f);
+			}
+			auto FromMast = [&](const FVector& Dir, const TCHAR* Name)
+			{
+				Base->DebugStandUp(P);
+				P->Teleport(FlyMast(Base) + FVector(0.f, 0.f, 500.f));
+				LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Dir * 100000.f);
+				Shot(Name);
+				++GSysShot;
+			};
+			if (P && Base && GSysShot == 0 && TS > 4.f) { FromMast(FVector(0.3f, 0.f, -1.f).GetSafeNormal(), TEXT("EyeSysBelow")); }
+			else if (P && Base && GSysShot == 1 && TS > 5.5f && Sky) { FromMast(Sky->GetSunDir(), TEXT("EyeSysEye")); }
+			else if (P && Base && GSysShot == 2 && TS > 7.f)
+			{
+				FVector D = FVector::ForwardVector;
+				for (const FPlanetMark& M : Marks) { if (M.Index == 2) { D = M.Dir; } }
+				FromMast(D, TEXT("EyeSysGiant"));
+			}
+			else if (P && Base && GSysShot == 3 && TS > 8.5f)
+			{
+				FVector D = FVector::ForwardVector;
+				for (const FPlanetMark& M : Marks) { if (M.Index == 3) { D = M.Dir; } }
+				FromMast(D, TEXT("EyeSysRinged"));
+			}
+		}
 		// IL VELIERO: i pianeti nel cielo, guardane uno
 		if (Marks.Num() > 0 && P) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Marks[0].Dir * 100000.f); }
-		if (TestTime > 45.f)
+		if (TestTime > 45.f && GSysShot >= 4)
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: pianeti nel cielo %d, guardato %d, vele %d, energia %.0f"), Marks.Num(), AimedPlanet, Base ? Base->GetSailCount() : -1, Base ? Base->GetEnergy() : -1.f);
 			Shot(TEXT("EyePlanets"));
@@ -1061,19 +1123,23 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: salto verso %d (%s) da %d"), Marks[0].Index, *EyeTerra::Planet(Marks[0].Index).Name, EyeTerra::PlanetAtWorld(Base->GetShipCenter().X));
 			Base->DebugWarp(Marks[0].Index);
+			GWarpStart = TestTime;
 			TestStep = 13;
 		}
 		break;
 	case 13:
-		if (TestTime > 47.f)
+		// SISTEMA: a meta' del viaggio (il pianeta di partenza dietro, quello d'arrivo che cresce)
+		if (Base && P) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + FVector(0.f, 0.f, -1.f) * 100000.f + Base->GetShipForward() * 60000.f); }
+		if (Base && TestTime > GWarpStart + Base->GetWarpLength() * 0.55f)
 		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: viaggio a meta' (%.0f s), in viaggio %d, Occhio x%.2f"), Base->GetWarpLength(), bVoyage ? 1 : 0, EyeScaleNow);
 			Shot(TEXT("EyeWarp"));
 			TestStep = 14;
 		}
 		break;
 	case 14:
 		if (P && Base) { LookAt(FlyMast(Base)); }
-		if (TestTime > 52.f && Base && P)
+		if (Base && P && TestTime > GWarpStart + Base->GetWarpLength() + 3.f && !Base->IsWarping())
 		{
 			FVector Off;
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: dopo il salto pianeta %d, a bordo %d, salto finito %d"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), Base->IsAboard(P->GetActorLocation(), Off) ? 1 : 0, Base->IsWarping() ? 0 : 1);

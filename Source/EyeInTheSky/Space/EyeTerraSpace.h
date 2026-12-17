@@ -28,6 +28,7 @@ class AEyeTerraBase;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 struct FEyeSkyLook;
+namespace EyeTerra { enum class EPlanetLook : uint8; }
 
 /** Una palla di cannone in volo. */
 struct FEyeCannonball
@@ -95,11 +96,33 @@ public:
 	};
 	/** I pianeti visibili (gli altri, non quello sotto di te) e quello che stai guardando (-1 nessuno). */
 	const TArray<FPlanetMark>& GetPlanetMarks() const { return Marks; }
+	/** Il pianeta che guardi (-1 nessuno, EyeTerra::EyeBody l'Occhio). */
 	int32 GetAimedPlanet() const { return AimedPlanet; }
 	static constexpr float PlanetDistance = 1400000.f;
+	/** Le cose piu' lontane dell'Occhio si disegnano dietro di lui (l'Occhio sta a 24 km). */
+	static constexpr float BehindEyeDistance = 3000000.f;
+
+	// --- IL SISTEMA DELL'OCCHIO ---
+	/** Quanto e' grande l'Occhio adesso rispetto a come si vede da Terra (piu' vicino = piu' grande). */
+	static float EyeScale(const UObject* Ctx);
+	/** In viaggio fra due pianeti (lontano dal pianeta di sotto: niente nuvole ne' mondo). */
+	bool IsVoyaging() const { return bVoyage; }
+	/** Dove sei nel sistema (uu, l'Occhio nell'origine) e da quale pianeta stai guardando. */
+	FVector3d GetCamSys() const { return CamSys; }
+	/** Giorni del sistema (uguali per tutti i giocatori: dal tempo del server). */
+	double SystemDays() const;
+	/** Quanto dura il viaggio verso un pianeta (o l'Occhio) da quello di sotto (secondi). */
+	float VoyageSeconds(int32 From, int32 To) const;
 
 private:
 	void UpdatePlanets(const FVector& Cam, float A, float Dt);
+	/** La faccia di un corpo (pianeta o luna): la texture appena e' pronta. */
+	void ApplyFace(int32 Slot, EyeTerra::EPlanetLook Look, int32 Seed, bool bSmall, const FLinearColor& Avg, const FLinearColor& Atmo, float AtmoK, float Glow);
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> BodyMids;
+	TArray<bool> BodyHasTex;
+	FVector3d CamSys = FVector3d::ZeroVector;
+	float EyeScaleNow = 1.f;
+	bool bVoyage = false;
 	// --- L'ATMOSFERA (Space/EyeTerraAtmo.cpp): nuvole, fuoco del rientro, ingresso e uscita ---
 	void UpdateAtmosphere(const FVector& Cam, float Dt);
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Clouds;
@@ -109,7 +132,7 @@ private:
 	float AtmoSfxTimer = 0.f;
 	float AtmoFxTimer = 0.f;
 	float AtmoMsgTime = -100.f;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetBodies;
+	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetBodies;   // SISTEMA: sfere lisce fatte dal gioco
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetHalos;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetRings;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;

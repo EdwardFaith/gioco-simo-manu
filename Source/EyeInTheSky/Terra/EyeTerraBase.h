@@ -169,6 +169,10 @@ public:
 	bool IsWarping() const { return WarpTime >= 0.f; }
 	float GetWarpTime() const { return WarpTime; }
 	int32 GetWarpTarget() const { return WarpTarget; }
+	/** SISTEMA: quanto dura il salto (2,6 s il vecchio salto; di piu' il VIAGGIO fra i pianeti, che si vede tutto). */
+	float GetWarpLength() const { return WarpLength; }
+	/** SISTEMA: il viaggio vero (non il salto corto della chiamata K). */
+	bool IsVoyage() const { return WarpTime >= 0.f && WarpLength > 3.f; }
 	/** Quanto si allarga la vista (velocita', salto): per la camera. */
 	float GetFovKick() const { return FovKick; }
 	/** K a piedi: la nave vola da te col pilota automatico e si posa accanto. */
@@ -181,7 +185,7 @@ public:
 	FString GetEditBlockName() const;
 	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
 	/** Per le prove: il salto verso un pianeta, senza J ne' energia. */
-	void DebugWarp(int32 Target) { if (bFlying) { WarpTime = 0.f; WarpTarget = Target; bWarpJumped = false; } }
+	void DebugWarp(int32 Target) { if (bFlying) { WarpTime = 0.f; WarpTarget = Target; WarpLength = VoyageLength(Target); bWarpJumped = false; } }
 	int32 GetSailCount() const { return Sails.Num(); }
 	/** Una cannonata pirata nella nave in volo: i blocchi saltano via (la mesh si rifa'). */
 	void BlastShip(const FVector& WorldPos, float Radius);
@@ -221,6 +225,8 @@ private:
 	float WarpCharge = 0.f;
 	float WarpTime = -1.f;
 	int32 WarpTarget = 0;
+	float WarpLength = 2.6f;   // SISTEMA
+	float VoyageLength(int32 Target) const;
 	bool bWarpJumped = false;
 	float FovKick = 0.f;
 	float SailOpen = 0.f;
@@ -326,6 +332,12 @@ private:
 	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
 	bool TouchesGround(const FIntVector& Off) const;
 	void Land(const FIntVector& Off, bool bWreck = false);
+	// ATTERRAGGIO VERO (Terra/EyeShipLanding.cpp): toccato qualcosa, schiaccia quello che sta sopra il suolo vero
+	// (alberi, palazzi, massi) e continua a scendere; falso = e' sul suolo vero, si posa
+	bool CrushLanding(const FIntVector& Off);
+	int32 LandPadZ = INT_MIN;
+	FIntPoint LandPadAt = FIntPoint::ZeroValue;
+	float LastCrushSfx = -10.f;
 
 	// schianti e scafo
 	float ShipHull = 100.f;

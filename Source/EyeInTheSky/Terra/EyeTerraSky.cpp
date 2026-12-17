@@ -257,6 +257,8 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 	{
 		const FQuat Face = FRotationMatrix::MakeFromXZ(-SunDir, FVector::UpVector).ToQuat();
 		EyeBall->SetWorldLocationAndRotation(Cam + SunDir * EyeDistance, Face * Gaze.Quaternion());
+		// SISTEMA: piu' vicino all'Occhio (Brace) e' enorme, lontano (Gelo) e' piccolo (Space/EyeTerraPlanets.cpp)
+		EyeBall->SetWorldScale3D(FVector(EyeRadius / 50.f * AEyeTerraSpace::EyeScale(this)));
 		EyeBall->SetCustomPrimitiveDataFloat(0, ShownOpen);
 		EyeBall->SetCustomPrimitiveDataFloat(1, Dilation);
 		EyeBall->SetCustomPrimitiveDataFloat(2, Look.EyeBright * (1.f + Stare * 0.6f));

@@ -2,11 +2,15 @@
 //
 // Ogni giocatore ha la sua nave (lo stesso veliero delle stelle, in piccolo equipaggio: uno):
 //  - U a piedi: la tua nave scende dal cielo e si ferma accanto a te; F vicino: sali al timone;
-//  - al timone: MOUSE prua, W/S, SHIFT spinta, SPAZIO/CTRL su e giu', J ipervelocita', CLIC i cannoni, F scendi;
+//  - al timone: MOUSE prua, W/S, SHIFT spinta, SPAZIO/CTRL su e giu', J ipervelocita', CLIC i cannoni;
+//  - F al timone (sul pianeta, non in orbita): ATTERRA DAVVERO. Si raddrizza, scende dritta, schiaccia quello che
+//    trova (alberi, palazzi, massi) fino al suolo vero e si posa: i suoi blocchi entrano nel mondo, ci si cammina.
+//    F vicino alla nave posata: al timone, i blocchi tornano nave e si riparte (vedi Terra/EyeShipLanding.*);
 //  - U al timone vicino alla nave-casa in volo (o U a bordo della nave-casa): la tua nave si AGGANCIA al fianco
 //    della nave-casa. I blocchi si uniscono davvero: nasce una nave sola, piu' grande, con le passerelle fra
 //    i ponti, che si cammina tutta (MEGAZORD). Piu' navi agganciate: piu' veloce, piu' resistente, piu' cannoni;
-//  - U di nuovo (agganciata): ti sganci e riparti al timone della tua nave.
+//  - U di nuovo (agganciata): ti sganci e riparti al timone della tua nave;
+//  - quando la nave-casa del megazord si posa, le navi agganciate si posano accanto a lei, nello stesso modo.
 // La nave-casa resta quella di chi ospita (K la chiama); le navi personali viaggiano in rete (AEyeNetState::Wings).
 #pragma once
 
@@ -19,6 +23,7 @@ class AEyeSurvivor;
 class AEyeTerraBase;
 class UProceduralMeshComponent;
 class UPointLightComponent;
+namespace EyeLanding { struct FColumn; }
 
 UCLASS()
 class EYEINTHESKY_API AEyeWingShip : public AActor
@@ -45,6 +50,8 @@ public:
 	static AEyeWingShip* DebugCall(AEyeSurvivor* By, const FVector& At);
 	void DebugDock();
 	void DebugUndock();
+	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
+	static void UpdateLandTest(AEyeTerraBase* Base);
 
 	/** I voxel della nave: il centro (dove sta l'attore) e il timone, in voxel della nave. */
 	static FVector CenterLocal();
@@ -61,6 +68,12 @@ private:
 	void StartDocking(AEyeSurvivor* By);
 	void Undock(AEyeSurvivor* By);
 	void FireGuns(AEyeSurvivor* Me);
+	// ATTERRAGGIO VERO
+	void StartLanding(AEyeSurvivor* By);
+	void UpdateLanding(float Dt, AEyeSurvivor* Me);
+	void Settle(AEyeSurvivor* Me);     // posata: schiaccia quello che resta dentro e mette i blocchi nel mondo
+	void TakeOff();                    // i blocchi tornano nave
+	void Footprint(TArray<EyeLanding::FColumn>& Out) const;   // le colonne (mondo) dove sta adesso
 	void SendNet(float Dt, bool bForce);
 	FVector LocalToWorld(const FVector& U) const;
 	void ApplyTransform();
@@ -90,4 +103,15 @@ private:
 	float NetAge = 0.f;
 	FEyeNetWing NetLast;
 	bool bMeshHidden = false;
+	// ATTERRAGGIO VERO
+	TMap<FIntVector, uint8> Cells;      // i blocchi della nave (voxel della nave)
+	TArray<FIntVector> LocalCols;       // per ogni colonna della nave: X, Y e la pancia (Z piu' basso)
+	int32 CellTop = 0;                  // il blocco piu' alto (Z)
+	bool bLanding = false;
+	bool bLanded = false;
+	int32 PadZ = INT_MIN;               // il suolo vero sotto (INT_MIN: non ancora scelto)
+	FVector LandXY = FVector::ZeroVector;
+	float LandYaw = 0.f;
+	float CrushSfx = 0.f;
+	TMap<FIntVector, uint8> Placed;     // posata: i blocchi messi nel mondo
 };

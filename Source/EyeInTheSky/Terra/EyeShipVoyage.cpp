@@ -2,8 +2,10 @@
 //
 //  - ENERGIA STELLARE: le vele di luce si aprono in volo e caricano l'energia
 //    (poco nel cielo, tanta nello spazio). La spinta (Shift) e il salto la spendono.
-//  - SALTO OLTRE LA LUCE: nello spazio, in plancia, guarda un pianeta e tieni J:
-//    la nave entra nel tunnel e in due secondi e' sopra quel pianeta (stessa mappa).
+//  - VIAGGIO OLTRE LA LUCE (SISTEMA): in orbita, in plancia, guarda un pianeta del sistema e tieni J:
+//    la nave entra nel tunnel e attraversa il sistema dell'Occhio (8-30 s, si vede il pianeta
+//    crescere); arrivata, e' in orbita sopra quel pianeta (stessa mappa, nessun caricamento).
+//    Puntare l'OCCHIO si puo': ci si avvicina, la nave brucia e viene respinta.
 //  - CHIAMATA (K a piedi): la nave vuota vola da te col pilota automatico e si posa accanto.
 //  - EDITOR (N, vicino alla nave posata): voli intorno alla nave, LMB metti un
 //    blocco, RMB lo togli, rotella / Q-E scegli il pezzo (anche un albero intero).
@@ -59,7 +61,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 
 	// GAME FEEL: la vista si allarga con la velocita' e nel salto (l'inclinazione della nave la fa UpdateFlight)
 	float Kick = FMath::Min(14.f, ShipVel.Size() / 2500.f) + WarpCharge * 6.f;
-	if (WarpTime >= 0.f) { Kick += 32.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((2.6f - WarpTime) / 0.7f, 0.f, 1.f); }
+	if (WarpTime >= 0.f) { Kick += 32.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((WarpLength - WarpTime) / 0.7f, 0.f, 1.f); }
 	FovKick = FMath::FInterpTo(FovKick, Kick, Dt, 4.f);
 
 	// chi non guida vede il salto quando la nave "sparisce" di colpo verso un altro pianeta
@@ -67,6 +69,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	if (!bOwner && FMath::Abs(ShipOffset.X - LastX) > 100000.0 && WarpTime < 0.f)
 	{
 		WarpTime = 1.3f;
+		WarpLength = 2.6f;
 		bWarpJumped = true;
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.6f); }
 	}
@@ -90,7 +93,13 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 bool AEyeTerraBase::WarpAimed() const
 {
 	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
-	return Sp && AEyeTerraSpace::SpaceAlpha(this) >= 0.5f && Sp->GetAimedPlanet() >= 0;
+	return Sp && AEyeTerraSpace::InOrbit(this) && Sp->GetAimedPlanet() >= 0;
+}
+
+float AEyeTerraBase::VoyageLength(int32 Target) const
+{
+	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	return Sp ? Sp->VoyageSeconds(PlanetAtWorld(GetShipCenter().X), Target) : 10.f;
 }
 
 void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
@@ -101,7 +110,24 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	{
 		WarpTime += Dt;
 		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 2.5f, 8000.f);
-		if (bOwner && !bWarpJumped && WarpTime >= 1.3f)
+		const bool bLong = WarpLength > 3.f;
+		// VERSO L'OCCHIO: a meta' viaggio si e' vicinissimi, la nave brucia; poi l'Occhio la respinge
+		if (WarpTarget == EyeBody)
+		{
+			const float Heat = FMath::Clamp(1.f - FMath::Abs(WarpTime / WarpLength - 0.5f) / 0.22f, 0.f, 1.f);
+			if (Heat > 0.f)
+			{
+				AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 6.f * Heat, 8000.f);
+				if (bOwner) { DamageShip(Dt * 14.f * Heat, GetShipCenter() + GetShipForward() * 1500.f); }
+				if (Me && FMath::Fmod(WarpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("L'OCCHIO TI BRUCIA! LA NAVE VIENE RESPINTA"), 2.f, true); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && FMath::FRand() < Dt * 8.f * Heat)
+				{
+					FX->Flash(GetShipCenter() + FMath::VRand() * 1500.f, FLinearColor(1.f, 0.5f, 0.15f), 30.f, 5000.f, 0.3f);
+				}
+			}
+			bWarpJumped = true;   // nessun pianeta d'arrivo: si torna dove si era
+		}
+		if (bOwner && !bWarpJumped && WarpTime >= (bLong ? WarpLength - 0.2f : 1.3f))
 		{
 			// il salto: la nave (e chi c'e' dentro) passa sopra l'altro pianeta, alla stessa quota
 			bWarpJumped = true;
@@ -115,7 +141,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			const FPlanetInfo& P = Planet(WarpTarget);
 			if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *P.Name, *P.Desc), 6.f, true); }
 		}
-		if (WarpTime >= 2.6f)
+		if (WarpTime >= WarpLength)
 		{
 			WarpTime = -1.f;
 			if (bOwner) { ShipVel = GetShipForward() * 3000.f; }
@@ -132,6 +158,10 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		{
 			// solo l'ipervelocita' (la accende UpdateFlight)
 		}
+		else if (!AEyeTerraSpace::InOrbit(this))
+		{
+			Me->ShowMessage(TEXT("PER IL VIAGGIO FRA I PIANETI SALI IN ORBITA (SOPRA 2,5 KM)"), 2.5f, true);
+		}
 		else if (Energy < 30.f)
 		{
 			Me->ShowMessage(FString::Printf(TEXT("SERVE ENERGIA STELLARE: %d / 30 (LE VELE SI CARICANO NELLO SPAZIO)"), FMath::FloorToInt(Energy)), 2.5f, true);
@@ -143,18 +173,20 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
 	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
-	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f)
+	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f && AEyeTerraSpace::InOrbit(this))
 	{
 		WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.5f);
 		WarpTarget = Aimed;
 		if (WarpCharge >= 1.f)
 		{
 			WarpTime = 0.f;
+			WarpLength = VoyageLength(Aimed);
 			WarpCharge = 0.f;
 			bWarpJumped = false;
 			bHyper = false;
 			Energy -= 30.f;
-			Me->ShowMessage(FString::Printf(TEXT("SALTO VERSO %s"), *Planet(Aimed).Name), 2.f, true);
+			Me->ShowMessage(FString::Printf(TEXT("VIAGGIO VERSO %s: %d SECONDI"), *BodyName(Aimed), FMath::RoundToInt(WarpLength)), 3.f, true);
+			SendNetShip(0.f, true);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter(), FLinearColor(0.6f, 0.8f, 1.f), 60.f, 9000.f, 0.6f); }
 		}
@@ -378,6 +410,7 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 		ShipOffset += FVector(Delta.X - 6000.f, Delta.Y, FMath::Max(0.f, Delta.Z));
 		CarryAboard(OldOff, OldQ, ShipYaw);
 		WarpTime = 1.3f;
+		WarpLength = 2.6f;
 		bWarpJumped = true;
 	}
 	By->ShowMessage(TEXT("LA NAVE ARRIVA COL PILOTA AUTOMATICO"), 3.f, true);

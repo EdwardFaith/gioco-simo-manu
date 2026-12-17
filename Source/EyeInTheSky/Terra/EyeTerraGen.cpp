@@ -223,6 +223,85 @@ namespace EyeTerra
 		}
 	}
 
+	namespace
+	{
+		constexpr uint16 Bio(EBiome B) { return (uint16)(1u << (uint32)B); }
+
+		// I SETTE PIANETI DEL SISTEMA DELL'OCCHIO: ognuno con la sua faccia, la sua orbita e un suolo
+		// che le somiglia (Ruggine e' rossa e piena di crateri, Gelo e' ghiaccio, Brace e' lava...).
+		FPlanetInfo MakeSystem(int32 I, FPlanetInfo P)
+		{
+			if (!InSystem(I)) { return P; }
+			const uint16 Base = Bio(EBiome::Sea) | Bio(EBiome::Shore) | Bio(EBiome::City) | Bio(EBiome::Industrial);
+			auto Set = [&P](EPlanetLook L, float Size, double Orbit, float Days, float Phase, float Tilt, uint8 Moons)
+			{
+				P.Look = (uint8)L; P.Size = Size; P.OrbitRadius = Orbit; P.OrbitDays = Days; P.OrbitPhase = Phase; P.Tilt = Tilt; P.Moons = Moons;
+			};
+			switch (I)
+			{
+			case 0:   // Terra: terza dall'Occhio, una luna
+				Set(EPlanetLook::Terra, 0.12f, 6.5e7, 8.f, 0.f, 23.f, 1);
+				P.Color = FLinearColor(0.18f, 0.3f, 0.45f);
+				break;
+			case 1:
+				Set(EPlanetLook::Rust, 0.075f, 9.2e7, 13.f, 2.1f, 25.f, 2);
+				P.Name = TEXT("RUGGINE");
+				P.BiomeMask = Base | Bio(EBiome::Crater) | Bio(EBiome::GlassDesert) | Bio(EBiome::Ashlands) | Bio(EBiome::Mountains);
+				P.Grass = RedGrass; P.Leaf = NeonRed; P.Wood = RustMetal; P.Fauna = 3; P.Hills = 1.4f;
+				P.Color = FLinearColor(0.7f, 0.3f, 0.15f); P.Atmo = FLinearColor(1.f, 0.55f, 0.35f); P.bRing = false;
+				P.Desc = TEXT("IL PIANETA ROSSO. CRATERI, DESERTI DI VETRO, MACCHINE SELVATICHE");
+				break;
+			case 2:
+				Set(EPlanetLook::Bands, 0.55f, 1.5e8, 30.f, 4.f, 3.f, 4);
+				P.Name = TEXT("GRAN BANDA");
+				P.BiomeMask = Base | Bio(EBiome::Fungal) | Bio(EBiome::FleshSwamp);
+				P.Grass = JellyGlow; P.Leaf = FungusGlow; P.Wood = PaleCap; P.Fauna = 2; P.Hills = 0.6f;
+				P.Color = FLinearColor(0.8f, 0.6f, 0.4f); P.Atmo = FLinearColor(1.f, 0.75f, 0.5f); P.bRing = false;
+				P.Desc = TEXT("GIGANTE A BANDE. SOTTO LE NUBI: PALUDI, FUNGHI E BESTIE GIGANTI");
+				break;
+			case 3:
+				Set(EPlanetLook::Ringed, 0.45f, 2.2e8, 50.f, 1.f, 26.f, 3);
+				P.Name = TEXT("CORONA");
+				P.BiomeMask = Base | Bio(EBiome::GlassDesert) | Bio(EBiome::Mountains);
+				P.Grass = Sand; P.Leaf = HaloGold; P.Wood = Marble; P.Fauna = 4; P.Hills = 1.2f;
+				P.Color = FLinearColor(0.85f, 0.75f, 0.5f); P.Atmo = FLinearColor(1.f, 0.9f, 0.6f); P.bRing = true;
+				P.Desc = TEXT("IL GIGANTE CON GLI ANELLI. DESERTI D'ORO, NIENTE DI VIVO");
+				break;
+			case 4:
+				Set(EPlanetLook::Ice, 0.25f, 3.0e8, 80.f, 5.2f, 60.f, 1);
+				P.Name = TEXT("GELO");
+				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::Mountains) | Bio(EBiome::Crater);
+				P.Grass = Ice; P.Leaf = Crystal; P.Wood = Bone; P.Fauna = 1; P.Hills = 1.1f;
+				P.Color = FLinearColor(0.55f, 0.8f, 0.9f); P.Atmo = FLinearColor(0.6f, 0.85f, 1.f); P.bRing = false;
+				P.Desc = TEXT("L'ULTIMO, IL PIU' FREDDO. GHIACCIO, CRISTALLI, SCIAMI");
+				break;
+			case 5:
+				Set(EPlanetLook::Toxic, 0.11f, 4.5e7, 5.f, 3.f, 2.f, 0);
+				P.Name = TEXT("VELO");
+				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Fungal) | Bio(EBiome::EyeForest);
+				P.Grass = NeonGreen; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
+				P.Color = FLinearColor(0.9f, 0.8f, 0.45f); P.Atmo = FLinearColor(0.95f, 0.9f, 0.4f); P.bRing = false;
+				P.Desc = TEXT("SEMPRE COPERTO DA NUBI GIALLE. SOTTO: PALUDI E SCIAMI");
+				break;
+			case 6:
+				Set(EPlanetLook::Lava, 0.07f, 3.0e7, 3.f, 0.7f, 0.f, 0);
+				P.Name = TEXT("BRACE");
+				P.BiomeMask = Base | Bio(EBiome::Ashlands) | Bio(EBiome::Crater) | Bio(EBiome::Mountains);
+				P.Grass = Scorched; P.Leaf = Ember; P.Wood = DarkRock; P.Fauna = 4; P.Hills = 1.6f;
+				P.Color = FLinearColor(0.3f, 0.12f, 0.08f); P.Atmo = FLinearColor(1.f, 0.45f, 0.2f); P.bRing = false;
+				P.Desc = TEXT("IL PIU' VICINO ALL'OCCHIO. LAVA E CENERE");
+				break;
+			default: break;
+			}
+			if (I != 0)
+			{
+				static const TCHAR* Owners[] = { TEXT("SEGUACI DELL'OCCHIO"), TEXT("FEDELI"), TEXT("FNORD") };
+				P.Desc += P.Owner == 255 ? FString(TEXT(". NESSUNA FAZIONE")) : FString::Printf(TEXT(". GUERRA: LO TENGONO I %s"), Owners[P.Owner % 3]);
+			}
+			return P;
+		}
+	}
+
 	const FPlanetInfo& Planet(int32 Index)
 	{
 		{
@@ -231,7 +310,38 @@ namespace EyeTerra
 		}
 		FWriteScopeLock Lock(GPlanetLock);
 		if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
-		return *GPlanets.Add(Index, MakeUnique<FPlanetInfo>(MakePlanet(Index)));
+		return *GPlanets.Add(Index, MakeUnique<FPlanetInfo>(MakeSystem(Index, MakePlanet(Index))));
+	}
+
+	double EyeSysRadius() { return 1.3e7; }
+
+	FVector3d SystemPos(int32 Index, double Days)
+	{
+		const FPlanetInfo& P = Planet(Index);
+		const double A = P.OrbitPhase + 2.0 * PI * Days / FMath::Max(0.1f, P.OrbitDays);
+		return FVector3d(FMath::Cos(A) * P.OrbitRadius, FMath::Sin(A) * P.OrbitRadius, FMath::Sin(A + Index) * P.OrbitRadius * 0.02);
+	}
+
+	FVector3d MoonPos(int32 Index, int32 Moon, double Days)
+	{
+		const double R = PlanetRadius(Index);
+		const double Orbit = R * (Index == 0 ? 4.5 : 2.4 + 1.3 * Moon);
+		const double A = Moon * 2.3 + Index + 2.0 * PI * Days / (0.7 + 0.9 * Moon);
+		const double Inc = FMath::DegreesToRadians(4.0 + Moon * 3.0);
+		const FVector3d Local(FMath::Cos(A) * Orbit, FMath::Sin(A) * Orbit * FMath::Cos(Inc), FMath::Sin(A) * Orbit * FMath::Sin(Inc));
+		return SystemPos(Index, Days) + Local;
+	}
+
+	double MoonRadius(int32 Index, int32 Moon)
+	{
+		return PlanetRadius(Index) * (Index == 0 ? 0.27 : 0.07 + 0.04 * (Moon % 3));
+	}
+
+	EPlanetLook MoonLook(int32 Index, int32 Moon)
+	{
+		if (Index == 2) { static const EPlanetLook L[] = { EPlanetLook::MoonSulfur, EPlanetLook::MoonIce, EPlanetLook::Moon, EPlanetLook::MoonIce }; return L[Moon % 4]; }
+		if (Index == 3) { static const EPlanetLook L[] = { EPlanetLook::MoonIce, EPlanetLook::Moon, EPlanetLook::MoonSulfur }; return L[Moon % 3]; }
+		return EPlanetLook::Moon;
 	}
 
 	// ------------------------------------------------------------------

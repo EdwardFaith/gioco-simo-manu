@@ -52,8 +52,38 @@ namespace EyeTerra
 		uint8 Fauna = 0;                            // 0 Terra, 1 sciami, 2 bestie grosse, 3 macchine, 4 niente di vivo (solo fazioni)
 		float Hills = 1.f;                          // quanto e' mosso il terreno
 		uint8 Owner = 255;                          // la fazione che lo tiene (255 = nessuna): li' si combatte
+		// --- IL SISTEMA DELL'OCCHIO (Space/EyeTerraPlanets.cpp): solo i pianeti 0..SystemCount-1 ---
+		uint8 Look = 0;                             // EPlanetLook: come e' la sua faccia vista dallo spazio
+		double OrbitRadius = 0.0;                   // uu dall'Occhio
+		float OrbitDays = 10.f;                     // giorni (del gioco) per fare un giro
+		float OrbitPhase = 0.f;                     // radianti al giorno 0
+		float Tilt = 0.f;                           // inclinazione dell'asse (gradi)
+		uint8 Moons = 0;
 	};
 	EYEINTHESKY_API const FPlanetInfo& Planet(int32 Index);
+
+	// ------------------------------------------------------------------
+	// IL SISTEMA DELL'OCCHIO: l'Occhio al centro (e' lui la stella) e SystemCount pianeti che gli
+	// girano intorno, ognuno con la sua orbita, le sue lune e la sua faccia. Le superfici restano
+	// le fasce del mondo a blocchi (PlanetCenterX): nello spazio la nave vola nel sistema, e
+	// scendendo su un pianeta entra nella sua fascia (vedi Space/EyeTerraPlanets.cpp).
+	// ------------------------------------------------------------------
+	enum class EPlanetLook : uint8 { Terra, Rust, Bands, Ringed, Ice, Toxic, Lava, Moon, MoonSulfur, MoonIce };
+	constexpr int32 SystemCount = 7;
+	inline bool InSystem(int32 Index) { return Index >= 0 && Index < SystemCount; }
+	/** "Il pianeta" numero EyeBody e' l'Occhio stesso (si puo' puntare, ma avvicinarsi brucia). */
+	constexpr int32 EyeBody = 100;
+	inline FString BodyName(int32 Index) { return Index == EyeBody ? FString(TEXT("L'OCCHIO")) : Planet(Index).Name; }
+	/** Il raggio dell'Occhio (uu, nel sistema). */
+	EYEINTHESKY_API double EyeSysRadius();
+	/** Il raggio vero (uu) di un pianeta del sistema. */
+	inline double PlanetRadius(int32 Index) { return PlanetVisualRadius(Planet(Index).Size); }
+	/** Dove sta un pianeta del sistema (uu, l'Occhio nell'origine, orbite nel piano XY), al giorno Days. */
+	EYEINTHESKY_API FVector3d SystemPos(int32 Index, double Days);
+	/** Le lune: posizione nel sistema, raggio e faccia. */
+	EYEINTHESKY_API FVector3d MoonPos(int32 Index, int32 Moon, double Days);
+	EYEINTHESKY_API double MoonRadius(int32 Index, int32 Moon);
+	EYEINTHESKY_API EPlanetLook MoonLook(int32 Index, int32 Moon);
 
 	/** I blocchi. 0 = aria. Il bit 7 e' il sangue. */
 	enum EBlock : uint8

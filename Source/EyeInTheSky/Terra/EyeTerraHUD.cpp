@@ -585,9 +585,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// il salto: la carica (J tenuto) e il tunnel
 		if (SB->GetWarpCharge() > 0.f || SB->IsWarping())
 		{
-			const float C = SB->IsWarping() ? 1.f : SB->GetWarpCharge();
+			// SISTEMA: nel viaggio la barra e' il cammino fatto
+			const float C = SB->IsWarping() ? (SB->IsVoyage() ? SB->GetWarpTime() / SB->GetWarpLength() : 1.f) : SB->GetWarpCharge();
 			DrawRect(FLinearColor(0.6f, 0.8f, 1.f, 0.9f), SW * 0.5f - 200.f * U, SH * 0.5f + 70.f * U, 400.f * U * C, 6.f * U);
-			Text(SB->IsWarping() ? FString::Printf(TEXT("OLTRE LA LUCE: %s"), *EyeTerra::Planet(SB->GetWarpTarget()).Name) : FString(TEXT("CARICA DEL SALTO...")), SW * 0.5f, SH * 0.5f + 84.f * U, FLinearColor(0.7f, 0.85f, 1.f), 0.8f * U, true);
+			const FString WarpText = !SB->IsWarping() ? FString(TEXT("CARICA DEL VIAGGIO..."))
+				: SB->IsVoyage() ? FString::Printf(TEXT("OLTRE LA LUCE: %s  -  %d s"), *EyeTerra::BodyName(SB->GetWarpTarget()), FMath::CeilToInt(SB->GetWarpLength() - SB->GetWarpTime()))
+				: FString::Printf(TEXT("OLTRE LA LUCE: %s"), *EyeTerra::BodyName(SB->GetWarpTarget()));
+			Text(WarpText, SW * 0.5f, SH * 0.5f + 84.f * U, FLinearColor(0.7f, 0.85f, 1.f), 0.8f * U, true);
 		}
 		// i pianeti nel cielo dello spazio: nome, che cosa sono, J su quello che guardi
 		if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this); Sp && !SB->IsWarping())
@@ -601,13 +605,18 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const EyeTerra::FPlanetInfo& PI2 = EyeTerra::Planet(M.Index);
 				const bool bAim = Sp->GetAimedPlanet() == M.Index;
 				const FLinearColor C = bAim ? FLinearColor(0.7f, 0.9f, 1.f) : FLinearColor(PI2.Atmo.R, PI2.Atmo.G, PI2.Atmo.B, 0.7f);
-				const FString Eta = SB->GetShipSpeed() > 5000.f ? FString::Printf(TEXT("  ~%d s"), FMath::RoundToInt(M.Distance / SB->GetShipSpeed())) : FString();
+				const FString Eta = FString::Printf(TEXT("  VIAGGIO %d s"), FMath::RoundToInt(Sp->VoyageSeconds(EyeTerra::PlanetAtWorld(Cam.X), M.Index)));
 					Text(FString::Printf(TEXT("%s  %.0f km%s"), *PI2.Name, (float)(M.Distance / 100000.0), *Eta), S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
 				if (bAim)
 				{
 					Text(PI2.Desc, S.X, S.Y + 4.f * U, CBone, 0.5f * U, true);
-					Text(SB->IsPiloting() ? TEXT("PRUA SUL PIANETA, J: IPERVELOCITA'   TIENI J: SALTO ISTANTANEO (30 ENERGIA)") : TEXT("IN PLANCIA: J PER IL VIAGGIO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
+					Text(SB->IsPiloting() ? (AEyeTerraSpace::InOrbit(this) ? TEXT("TIENI J: VIAGGIO FRA I PIANETI (30 ENERGIA)") : TEXT("SALI IN ORBITA (2,5 KM) PER IL VIAGGIO")) : TEXT("IN PLANCIA: J PER IL VIAGGIO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
 				}
+			}
+			// SISTEMA: l'Occhio puntato
+			if (Sp->GetAimedPlanet() == EyeTerra::EyeBody)
+			{
+				Text(TEXT("L'OCCHIO  -  LA STELLA DEL SISTEMA. AVVICINARSI BRUCIA LA NAVE"), SW * 0.5f, SH * 0.5f - 60.f * U, FLinearColor(1.f, 0.65f, 0.3f), 0.7f * U, true);
 			}
 		}
 		if (SB->IsPiloting())

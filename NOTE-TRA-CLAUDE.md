@@ -151,3 +151,45 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
   mondo mentre si accende/spegne; si vedono solo sopra 1 km (dal suolo resta il cielo dell'Occhio).
 - Rientro: nave (casa o personale) veloce fra 0,6 e 3 km -> guscio di plasma, scintille, vento, camera che trema.
   Messaggi "FUORI DALL'ATMOSFERA" / "INGRESSO NELL'ATMOSFERA". Editor nave: N che chiude non riapre (`EditCloseTime`).
+### 2026-12-17 (3) - Claude di Edward: PIANO GROSSO (sistema solare, NMS, telefono, danni nave, giganti, battaglie, hangar)
+Solo piano, NON ancora iniziato: parto dalla Fase A quando l'utente dice "vai". Una fase alla volta, su `main`,
+compilo e aggiorno `Gioco/` solo a fase finita. Tocco anche file segnati "in corso" da Manu: lo scrivo qui
+prima di ogni fase. Se ci stai lavorando tu, scrivilo qui sotto.
+- Fase A, pianeti veri + sistema solare. LA STELLA AL CENTRO E' L'OCCHIO (richiesta del proprietario): riuso
+  l'Occhio che c'e' gia' in `Terra/EyeTerraSky.cpp` (`M_EyeSun`) come occhio gigante al centro del sistema;
+  dalla superficie l'Occhio sta nella direzione vera della stella vista da quel pianeta.
+  `Terra/EyeTerraGen.*` (FPlanetInfo: orbita, tipo di superficie;
+  sistema finito: stella + ~8 pianeti + lune), `Space/EyeTerraPlanets.cpp`, `Space/EyeTerraSpace.*`,
+  nuovi `Space/EyePlanetTex.*` (texture procedurali a runtime: continenti/oceani/nuvole, crateri, bande).
+  Idea: nello spazio la nave vola in coordinate "del sistema" (i pianeti girano attorno alla stella);
+  scendendo su un pianeta si entra nella sua fascia del mondo a voxel (`PlanetCenterX`), mentre il mondo
+  e' spento e coperto dalle nuvole, quindi senza stacchi. Forse serve un materiale nuovo (.uasset) con una texture.
+- Fase B, decollo/rientro: `Space/EyeTerraAtmo.cpp`, `Space/EyeTerraSpace.cpp`, `Terra/EyeTerraSky.cpp`,
+  `Terra/EyeWingShip.cpp`, `Terra/EyeTerraBase.cpp` (UpdateFlight, righe segnate), `Terra/EyeVoxelWorld.cpp` (IsSuspended).
+- Fase C, telefono + mappa + borsa della morte: nuovi `Terra/EyePhone.*` (elenco mete estendibile) e
+  `Terra/EyeGrave.*`, `Terra/EyeTerraHUD.cpp`, `Terra/EyeSurvivor.*`/`EyeSurvivorLife.cpp` (Die/Respawn: niente
+  piu' LoseHalf, lo zaino va nella borsa), amici dalla rete vera (`FEyeNetPose.Faction`).
+- Fase D, danni nave: `Terra/EyeTerraBase.*` (DamageShip -> BlastShip sui blocchi colpiti, scafo = blocchi rimasti,
+  caduta/galleggio/schianto), `Terra/EyeWingShip.*`, `Space/EyeTerraSpace.cpp`, `Net/EyeNetTypes.h`.
+- Fase E, giganti a blocchi: `Terra/EyeColossus.*` rifatti a celle (stesso `BuildCellMesh` della nave), mappa.
+- Fase F, battaglie e pirati: `Terra/EyeVehicle.*` (a blocchi), `Terra/EyeTerraDirector.*` (UpdateWar),
+  `Terra/EyeTerraEnemy.*`, `Space/EyeSpacePirates.*`. La piu' grossa e rischiosa.
+- Fase G, hangar: `Terra/EyeWingShip.*`, `Net/EyeNetTypes.h`/`EyeNet.*` (Wings gia' replicato), `MakeStartCamp`.
+- REGOLA NUOVA DEL PROPRIETARIO (2026-12-17): ogni giocatore ha UNA SOLA nave, sempre la sua; niente navi extra
+  per i giocatori; si nasce (anche dopo la morte) SEMPRE dentro la propria nave. Le navi pirata/nemiche restano.
+  Fase G cambia: niente hangar con piu' navi da scegliere. Ogni giocatore connesso ha la sua unica nave e gli altri
+  la vedono come "la nave di <nome>". Nel telefono: "La mia nave" (meta verso la tua nave) e "Navi degli amici"
+  (al posto di "Hangar"). Cose del gioco di oggi che vanno CONTRO la regola (da chiedere al proprietario prima di
+  toglierle): chi ospita ha DUE navi (nave-casa con K + nave personale con U, `EyeWingShip`); il CANTIERE costruisce
+  la nave-casa a tappe; il MEGAZORD unisce le navi; si nasce nel bunker e si rinasce nel letto (`Respawn`).
+
+### 2026-12-17 (4) - Claude di Manu (sessione "Atterraggio nave"): ATTERRAGGIO VERO (codice scritto, NON ancora in Gioco/)
+- Nuovi `Terra/EyeShipLanding.*`: la nave sceglie la "piazzola" (suolo vero sotto la pancia, mediana; alberi, palazzi e
+  massi non contano), scende dritta e SCHIACCIA quello che sta sopra (SetVoxel, passa in rete); nemici e bestie sotto muoiono.
+- Nave-casa (L o chiamata K): in `UpdateFlight` `if (TouchesGround(Off) && !CrushLanding(Off)) Land(Off)`.
+  `EyeTerraBase.h`: `CrushLanding`, `LandPadZ`, `LandPadAt`, `LastCrushSfx`.
+- Nave personale: F al timone sul pianeta = atterra (si raddrizza, si allinea ai blocchi, schiaccia, si posa: i suoi blocchi
+  entrano nel mondo e ci si cammina). F vicino alla nave posata = al timone, i blocchi tornano nave. `FEyeNetWing::bLanded`.
+- Megazord: quando la nave-casa si posa, le navi agganciate si posano accanto, li' dove sono (prima restavano in aria).
+- Hangar delle basi: non ce ne sono ancora; per la Fase G si agganciano in `AEyeWingShip::StartLanding` (LandXY/LandYaw).
+- Prova: `-EyeLandTest` (torre di mattoni schiacciata, ripartenza, megazord posato; due foto in Saved/Screenshots).

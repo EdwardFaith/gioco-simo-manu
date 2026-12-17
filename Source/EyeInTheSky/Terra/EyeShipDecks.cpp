@@ -8,6 +8,7 @@
 //    porta in plancia, posata la fa decollare).
 // I blocchi sono in EyeTerraBase.cpp (ShipDeckBlocks).
 #include "Terra/EyeTerraBase.h"
+#include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraFX.h"
@@ -86,12 +87,17 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		const int32 Here = PlanetAtWorld(GetShipCenter().X);
 		FString T = FString::Printf(TEXT("SEI SU %s.  "), *Planet(Here).Name);
 		static const TCHAR* FaunaName[] = { TEXT("come Terra"), TEXT("sciami"), TEXT("bestie grosse"), TEXT("macchine"), TEXT("niente di vivo") };
-		for (int32 d : { -2, -1, 1, 2 })
+		// SISTEMA: tutti i pianeti dell'Occhio, dal piu' vicino all'Occhio al piu' lontano
+		const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+		TArray<int32> Order;
+		for (int32 j = 0; j < SystemCount; ++j) { if (j != Here) { Order.Add(j); } }
+		Order.Sort([](int32 L, int32 R) { return Planet(L).OrbitRadius < Planet(R).OrbitRadius; });
+		for (int32 j : Order)
 		{
-			const FPlanetInfo& P = Planet(Here + d);
-			const float Km = FMath::Abs((float)(PlanetCenterX(Here + d) - GetShipCenter().X)) / 100000.f;
+			const FPlanetInfo& P = Planet(j);
 			const FString Who = P.Owner < 3 ? FString::Printf(TEXT(", %s"), EyeFaction::Name(P.Owner)) : FString();
-			T += FString::Printf(TEXT("%s %s %.0f km (%s%s)   "), d < 0 ? TEXT("<-") : TEXT("->"), *P.Name, Km, FaunaName[FMath::Clamp((int32)P.Fauna, 0, 4)], *Who);
+			const int32 Secs = Sp ? FMath::RoundToInt(Sp->VoyageSeconds(Here, j)) : 0;
+			T += FString::Printf(TEXT("%s: %d s di viaggio (%s%s)   "), *P.Name, Secs, FaunaName[FMath::Clamp((int32)P.Fauna, 0, 4)], *Who);
 		}
 		By->ShowMessage(T, 9.f, false);
 		if (S) { S->Play2D(TEXT("craft"), 0.5f, 1.3f); }

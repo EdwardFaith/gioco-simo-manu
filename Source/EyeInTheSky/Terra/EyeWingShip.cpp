@@ -8,6 +8,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeShipLanding.h"
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "ProceduralMeshComponent.h"
@@ -15,6 +16,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Misc/CommandLine.h"
+#include "HAL/PlatformMisc.h"
+#include "UnrealClient.h"
 
 using namespace EyeTerra;
 
@@ -82,6 +86,18 @@ void AEyeWingShip::BuildMesh()
 	if (!VW || !B) { return; }
 	TMap<FIntVector, uint8> Blocks;
 	B->GetDefaultShipBlocks(Blocks);
+	// per l'atterraggio: i blocchi e, per ogni colonna, la pancia
+	Cells = Blocks;
+	TMap<FIntPoint, int32> Low;
+	CellTop = 0;
+	for (const TPair<FIntVector, uint8>& C : Blocks)
+	{
+		int32& Z = Low.FindOrAdd(FIntPoint(C.Key.X, C.Key.Y), INT_MAX);
+		Z = FMath::Min(Z, C.Key.Z);
+		CellTop = FMath::Max(CellTop, C.Key.Z);
+	}
+	LocalCols.Reset();
+	for (const TPair<FIntPoint, int32>& L : Low) { LocalCols.Add(FIntVector(L.Key.X, L.Key.Y, L.Value)); }
 	Mesh = NewObject<UProceduralMeshComponent>(this);
 	Mesh->SetupAttachment(Root);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -130,6 +146,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 {
 	UWorld* World = Base ? Base->GetWorld() : nullptr;
 	if (!World) { return; }
+	static const bool bLandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLandTest"));
+	if (bLandTest) { UpdateLandTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
@@ -154,7 +172,7 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 			else
 			{
 				if (!W) { W = Spawn(World, Base->GetShipCenter() + FVector(0.f, 0.f, 9000.f), Base->GetShipQuat().Rotator().Yaw, true, EyeNet::LocalPlayerId(Base)); }
-				if (W) { W->StartDocking(nullptr); }
+				if (W) { W->TakeOff(); W->StartDocking(nullptr); }
 			}
 		}
 		else if (!Me->IsRiding())
@@ -172,6 +190,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 			if (!W) { W = Spawn(World, Spot + FVector(0.f, 0.f, 14000.f), Yaw + 90.f, true, EyeNet::LocalPlayerId(Base)); }
 			if (W)
 			{
+				W->TakeOff();
+				W->bLanding = false;
 				W->Goal = Spot;
 				W->bComing = true;
 				W->DockGoal = -1;
@@ -224,7 +244,7 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 	else { TickRemote(Dt); }
 	// agganciata e unita alla nave-casa: i suoi blocchi sono la' (la mesh qui si nasconde)
 	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
-	const bool bHide = Dock >= 0 && B && B->IsDocked(Dock);
+	const bool bHide = (Dock >= 0 && B && B->IsDocked(Dock)) || (bLocal ? bLanded : NetLast.bLanded);
 	if (Mesh && bHide != bMeshHidden)
 	{
 		bMeshHidden = bHide;
@@ -266,11 +286,22 @@ void AEyeWingShip::TickLocal(float Dt)
 	FVector C; FQuat Q;
 	if (Dock >= 0)
 	{
-		if (!B || !B->CanDock() || !B->GetDockTransform(Dock, C, Q))
+		// mentre la nave-casa atterra il megazord resta unito (scende e schiaccia tutto insieme)
+		if (!B || !(B->CanDock() || B->IsLanding()) || !B->GetDockTransform(Dock, C, Q))
 		{
-			// la nave-casa si posa (o precipita): ci si stacca e si resta in aria
 			Dock = -1;
 			Vel = FVector::ZeroVector;
+			if (B && !B->IsFlying())
+			{
+				// MEGAZORD: la nave-casa si e' posata. La tua nave si posa accanto a lei, li' dov'e'
+				// (schiaccia quello che c'e' e i suoi blocchi entrano nel mondo: ci si cammina ancora)
+				Settle(nullptr);
+				if (Me) { Me->ShowMessage(TEXT("IL MEGAZORD SI E' POSATO: LA TUA NAVE E' ATTERRATA ACCANTO ALLA NAVE-CASA"), 3.f, true); }
+				ApplyTransform();
+				SendNet(0.f, true);
+				return;
+			}
+			// la nave-casa precipita: ci si stacca e si resta in aria
 			if (Me) { Me->ShowMessage(TEXT("LA TUA NAVE SI E' STACCATA DALLA NAVE-CASA"), 2.5f); }
 		}
 		else
@@ -323,6 +354,27 @@ void AEyeWingShip::TickLocal(float Dt)
 			}
 			if (AEyeSurvivor* P = Pilot.Get(); P && bPiloted) { P->Teleport(LocalToWorld(HelmLocal())); }
 			ApplyTransform();
+			SendNet(Dt, false);
+			return;
+		}
+	}
+	if (bLanding)
+	{
+		UpdateLanding(Dt, Me);
+		ApplyTransform();
+		SendNet(Dt, false);
+		return;
+	}
+	if (bLanded)
+	{
+		// posata: e' blocchi nel mondo. F vicino: al timone (e si riparte)
+		if (Engine) { Engine->SetIntensity(0.f); }
+		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f)
+		{
+			SitDown(Me);
+		}
+		else
+		{
 			SendNet(Dt, false);
 			return;
 		}
@@ -386,7 +438,10 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	const bool bMenu = Me->IsInMenu();
 	if (!bMenu && PilotTime > 0.5f && Hit(EKeys::F))
 	{
-		StandUp(Me);
+		// vicino alla nave-casa in volo si scende sul suo ponte; sul pianeta si ATTERRA davvero
+		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
+		if (HB && HB->IsFlying() && FVector::Dist(HB->GetShipCenter(), Pos) < 8000.f) { StandUp(Me); }
+		else { StartLanding(Me); }
 		return;
 	}
 	if (!bMenu && Hit(EKeys::J))
@@ -465,11 +520,12 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	Pilot = By;
 	PilotTime = 0.f;
 	Throttle = 0.f;
+	TakeOff();   // se era posata, i blocchi tornano nave
 	By->CloseMenu();
 	By->SetRiding(true);
 	By->Teleport(LocalToWorld(HelmLocal()));
 	By->SetView(Rot.Yaw, 0.f);
-	By->ShowMessage(TEXT("LA TUA NAVE: MOUSE PRUA, W/S, SHIFT SPINTA, SPAZIO/CTRL SU-GIU', A/D DI LATO, J IPERVELOCITA', CLIC CANNONI, U MEGAZORD, F SCENDI"), 7.f, true);
+	By->ShowMessage(TEXT("LA TUA NAVE: MOUSE PRUA, W/S, SHIFT SPINTA, SPAZIO/CTRL SU-GIU', A/D DI LATO, J IPERVELOCITA', CLIC CANNONI, U MEGAZORD, F ATTERRA"), 7.f, true);
 	Sfx(this, TEXT("ship_launch"), Pos, 0.8f, 1.2f);
 	SendNet(0.f, true);
 }
@@ -542,6 +598,8 @@ void AEyeWingShip::StartDocking(AEyeSurvivor* By)
 		return;
 	}
 	DockGoal = Slot;
+	TakeOff();
+	bLanding = false;
 	bComing = false;
 	bHyper = false;
 	Throttle = 0.f;
@@ -601,6 +659,7 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 	W.Vel = Vel;
 	W.bPiloted = bPiloted;
 	W.Dock = (int8)Dock;
+	W.bLanded = bLanded;
 	if (!EyeNet::IsClient(this))
 	{
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->SetWing(W); }
@@ -609,6 +668,199 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 	{
 		PC->Server_Wing(W);
 	}
+}
+
+// ----------------------------------------------------------------------
+// ATTERRAGGIO VERO (F al timone): si raddrizza, scende dritta, schiaccia, si posa
+// ----------------------------------------------------------------------
+namespace
+{
+	float Snap90(float Yaw) { return FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw / 90.f) * 90.f); }
+	float SnapVox(float V) { return FMath::RoundToFloat(V / VoxelSize) * VoxelSize; }
+}
+
+void AEyeWingShip::Footprint(TArray<EyeLanding::FColumn>& Out) const
+{
+	Out.Reset(LocalCols.Num());
+	for (const FIntVector& L : LocalCols)
+	{
+		const FIntVector V = AEyeVoxelWorld::ToVoxel(LocalToWorld(FVector(L.X + 0.5f, L.Y + 0.5f, L.Z + 0.5f)));
+		Out.Add({ FIntPoint(V.X, V.Y), V.Z });
+	}
+}
+
+void AEyeWingShip::StartLanding(AEyeSurvivor* By)
+{
+	if (AEyeTerraSpace::InOrbit(this))
+	{
+		if (By) { By->ShowMessage(TEXT("IN ORBITA NON SI ATTERRA: SCENDI SOTTO I 2,5 KM (CTRL)"), 2.5f, true); }
+		return;
+	}
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		if (W->GetGen().Sample(FMath::FloorToInt(Pos.X / VoxelSize), FMath::FloorToInt(Pos.Y / VoxelSize)).Height <= WaterLevel + 1)
+		{
+			if (By) { By->ShowMessage(TEXT("SOTTO C'E' IL MARE: CERCA TERRA PER ATTERRARE"), 2.5f, true); }
+			return;
+		}
+	}
+	bLanding = true;
+	bHyper = false;
+	Throttle = 0.f;
+	PadZ = INT_MIN;
+	LandYaw = Snap90(Rot.Yaw);
+	LandXY = FVector(SnapVox(Pos.X), SnapVox(Pos.Y), 0.f);
+	if (By) { By->ShowMessage(TEXT("ATTERRAGGIO: LA NAVE SI RADDRIZZA, SCENDE E SCHIACCIA QUELLO CHE TROVA"), 3.f, true); }
+	Sfx(this, TEXT("power_blink"), Pos, 0.8f, 0.7f);
+	SendNet(0.f, true);
+}
+
+void AEyeWingShip::UpdateLanding(float Dt, AEyeSurvivor* Me)
+{
+	const FVector Old = Pos;
+	// si raddrizza e si mette dritta sulla griglia dei blocchi (cosi' i blocchi si posano giusti)
+	const float DY = FMath::FindDeltaAngleDegrees(Rot.Yaw, LandYaw);
+	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + FMath::Clamp(DY, -60.f * Dt, 60.f * Dt));
+	Rot.Pitch = FMath::FInterpConstantTo(Rot.Pitch, 0.f, Dt, 40.f);
+	Rot.Roll = FMath::FInterpConstantTo(Rot.Roll, 0.f, Dt, 40.f);
+	const float DXY = FVector::Dist2D(Pos, LandXY);
+	Pos.X = FMath::FInterpConstantTo(Pos.X, LandXY.X, Dt, FMath::Max(300.f, DXY * 2.f));
+	Pos.Y = FMath::FInterpConstantTo(Pos.Y, LandXY.Y, Dt, FMath::Max(300.f, DXY * 2.f));
+	const bool bAligned = FMath::Abs(DY) < 0.5f && FMath::Abs(Rot.Pitch) < 0.5f && FMath::Abs(Rot.Roll) < 0.5f && DXY < 2.f;
+	if (bAligned)
+	{
+		Rot = FRotator(0.f, LandYaw, 0.f);
+		Pos.X = LandXY.X;
+		Pos.Y = LandXY.Y;
+	}
+	const float Ground = GroundZ(this, Pos);
+	TArray<EyeLanding::FColumn> Cols;
+	// a 100 m dal suolo (e dritta) sceglie la piazzola: il suolo vero sotto la pancia, non alberi o tetti
+	if (PadZ == INT_MIN && bAligned && Pos.Z - Ground < 200.f * VoxelSize)
+	{
+		Footprint(Cols);
+		if (!EyeLanding::FindPad(this, Cols, PadZ))
+		{
+			PadZ = INT_MIN;
+			bLanding = false;
+			if (Me) { Me->ShowMessage(TEXT("SOTTO C'E' IL MARE: ATTERRAGGIO ANNULLATO"), 2.5f, true); }
+			return;
+		}
+		auto InBox = [this](const FVector& P)
+		{
+			const FVector L = Rot.UnrotateVector(P - Pos) / VoxelSize + CenterLocal();
+			return L.X >= -1.f && L.X <= WingLen + 1.f && L.Y >= -1.f && L.Y <= WingW + 1.f;
+		};
+		EyeLanding::CrushPawns(this, Pos, WingLen * VoxelSize, InBox);
+	}
+	float DownTo;
+	float Speed;
+	if (PadZ == INT_MIN)
+	{
+		// ancora alta (o non ancora dritta): scende veloce fino a 100 m dal suolo
+		DownTo = FMath::Min(Pos.Z, Ground + 190.f * VoxelSize);   // mai su: se e' gia' bassa resta li' finche' non e' dritta
+		Speed = FMath::Clamp((Pos.Z - DownTo) * 1.2f, 600.f, 9000.f);
+	}
+	else
+	{
+		// la pancia si appoggia sul voxel sopra la piazzola
+		int32 MinZ = INT_MAX;
+		for (const FIntVector& L : LocalCols) { MinZ = FMath::Min(MinZ, L.Z); }
+		DownTo = (PadZ + 1 - MinZ) * VoxelSize + CenterLocal().Z * VoxelSize;
+		Speed = FMath::Clamp((Pos.Z - DownTo) * 1.5f, 260.f, 5000.f);
+		// SCHIACCIA: quello che sta sotto la pancia salta via mentre scende
+		if (Cols.Num() == 0) { Footprint(Cols); }
+		if (EyeLanding::CrushSlab(this, Cols, 3, 1, PadZ, Pos, 20) > 0)
+		{
+			Speed = 260.f;
+			CrushSfx -= Dt;
+			if (CrushSfx <= 0.f)
+			{
+				CrushSfx = 0.35f;
+				AEyeSurvivor::Shake(this, Pos, 0.45f, 8000.f);
+				Sfx(this, TEXT("metal_break"), Pos - FVector(0.f, 0.f, 300.f), 0.9f, FMath::FRandRange(0.55f, 0.8f));
+			}
+		}
+	}
+	Pos.Z = FMath::FInterpConstantTo(Pos.Z, DownTo, Dt, Speed);
+	Vel = (Pos - Old) / FMath::Max(Dt, 0.001f);
+	if (Engine) { Engine->SetIntensity(30000.f); }
+	if (AEyeSurvivor* P = Pilot.Get(); P && bPiloted) { P->Teleport(LocalToWorld(HelmLocal())); }
+	if (PadZ != INT_MIN && FMath::Abs(Pos.Z - DownTo) < 1.f)
+	{
+		Pos.Z = DownTo;
+		Settle(Me);
+	}
+}
+
+void AEyeWingShip::Settle(AEyeSurvivor* Me)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	// esatta sulla griglia: i blocchi vanno nel mondo dove si vede la nave
+	Rot = FRotator(0.f, Snap90(Rot.Yaw), 0.f);
+	Pos = FVector(SnapVox(Pos.X), SnapVox(Pos.Y), SnapVox(Pos.Z));
+	Vel = FVector::ZeroVector;
+	Throttle = 0.f;
+	bHyper = false;
+	bLanding = false;
+	bComing = false;
+	PadZ = INT_MIN;
+	if (!W)
+	{
+		return;
+	}
+	TArray<EyeLanding::FColumn> Cols;
+	Footprint(Cols);
+	auto InBox = [this](const FVector& P)
+	{
+		const FVector L = Rot.UnrotateVector(P - Pos) / VoxelSize + CenterLocal();
+		return L.X >= -1.f && L.X <= WingLen + 1.f && L.Y >= -1.f && L.Y <= WingW + 1.f && L.Z >= -3.f && L.Z <= CellTop + 2.f;
+	};
+	EyeLanding::CrushPawns(this, Pos, WingLen * VoxelSize, InBox);
+	// quello che resta dentro lo scafo (un masso, un muro, la collina) si schiaccia
+	int32 MinZ = INT_MAX;
+	for (const FIntVector& L : LocalCols) { MinZ = FMath::Min(MinZ, L.Z); }
+	EyeLanding::CrushSlab(this, Cols, 0, CellTop - MinZ, -1000000, Pos, 30);
+	// i blocchi della nave entrano nel mondo (passano dalla rete: gli altri la vedono posata e ci camminano)
+	Placed.Reset();
+	for (const TPair<FIntVector, uint8>& C : Cells)
+	{
+		const FIntVector V = AEyeVoxelWorld::ToVoxel(LocalToWorld(FVector(C.Key) + FVector(0.5f)));
+		if (W->GetVoxel(V) != 0) { continue; }   // indistruttibile: resta quello
+		W->SetVoxel(V, C.Value);
+		Placed.Add(V, C.Value);
+	}
+	bLanded = true;
+	EyeLanding::Touchdown(this, LocalToWorld(FVector(WingLen * 0.5f, WingW * 0.5f, MinZ)), WingLen * VoxelSize * 0.6f);
+	// chi era al timone resta in piedi sul ponte
+	if (AEyeSurvivor* P = Pilot.Get(); P && bPiloted)
+	{
+		P->SetRiding(false);
+		P->Teleport(LocalToWorld(HelmLocal() + FVector(2.f, 0.f, 0.f)));
+	}
+	bPiloted = false;
+	Pilot.Reset();
+	if (Me) { Me->ShowMessage(TEXT("ATTERRATA. F VICINO ALLA NAVE: AL TIMONE E SI RIPARTE"), 3.f, true); }
+	SendNet(0.f, true);
+}
+
+void AEyeWingShip::TakeOff()
+{
+	if (!bLanded)
+	{
+		return;
+	}
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		// solo i blocchi ancora suoi (se qualcuno li ha rotti o cambiati, restano come sono)
+		for (const TPair<FIntVector, uint8>& C : Placed)
+		{
+			if (W->GetVoxel(C.Key) == C.Value) { W->SetVoxel(C.Key, 0); }
+		}
+	}
+	Placed.Reset();
+	bLanded = false;
+	SendNet(0.f, true);
 }
 
 // --- le prove ---
@@ -629,6 +881,133 @@ void AEyeWingShip::DebugDock()
 void AEyeWingShip::DebugUndock()
 {
 	Undock(nullptr);
+}
+
+void AEyeWingShip::UpdateLandTest(AEyeTerraBase* Base)
+{
+	static int32 Step = 0;
+	static float T = 0.f;
+	static float StepT = 0.f;
+	static FIntVector Tower;
+	UWorld* World = Base->GetWorld();
+	const float Dt = FMath::Min(World->GetDeltaSeconds(), 0.05f);
+	T += Dt;
+	StepT += Dt;
+	AEyeSurvivor* P = EyeNet::LocalSurvivor(Base);
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Base);
+	AEyeWingShip* W = Mine(Base);
+	if (!P || !VW) { return; }
+	auto Next = [](int32 S) { Step = S; StepT = 0.f; };
+	auto Shot = [](const TCHAR* Name)
+	{
+		FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeLandTest: foto %s"), Name);
+	};
+	auto LookFrom = [P, World](const FVector& Eye, const FVector& At)
+	{
+		if (AEyeTerraController* TC = Cast<AEyeTerraController>(World->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
+		P->Teleport(Eye);
+		const FRotator R = (At - (Eye + FVector(0, 0, 160.f))).Rotation();
+		P->SetView(R.Yaw, R.Pitch);
+	};
+	auto TowerLeft = [VW]()
+	{
+		int32 N = 0;
+		for (int32 z = 0; z < 40; ++z) for (int32 y = 0; y < 6; ++y) for (int32 x = 0; x < 6; ++x)
+		{
+			if (VW->GetVoxel(Tower + FIntVector(x, y, z)) == Brick) { ++N; }
+		}
+		return N;
+	};
+	switch (Step)
+	{
+	case 0:
+		if (T > 9.f)
+		{
+			// una torre di mattoni dove la nave atterrera'
+			const FVector S = P->GetActorLocation() + FVector(0.f, 7000.f, 0.f);
+			const FIntPoint C(FMath::FloorToInt(S.X / VoxelSize), FMath::FloorToInt(S.Y / VoxelSize));
+			const int32 G = VW->GetGen().Sample(C.X, C.Y).Height;
+			Tower = FIntVector(C.X - 3, C.Y - 3, G);
+			for (int32 z = 0; z < 40; ++z) for (int32 y = 0; y < 6; ++y) for (int32 x = 0; x < 6; ++x) { VW->SetVoxel(Tower + FIntVector(x, y, z), Brick); }
+			W = DebugCall(P, FVector(S.X, S.Y, (G + 80) * VoxelSize));
+			if (W) { W->SitDown(P); W->StartLanding(P); }
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: torre %d blocchi, nave %s, atterraggio %d"), TowerLeft(), W ? TEXT("si") : TEXT("NO"), W ? (int32)W->bLanding : -1);
+			Next(1);
+		}
+		break;
+	case 1:
+		if (W && FMath::Fmod(StepT, 1.f) < Dt)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: t %.0f z %.0f pad %d landing %d landed %d torre %d"), StepT, W->Pos.Z, W->PadZ, (int32)W->bLanding, (int32)W->bLanded, TowerLeft());
+		}
+		if (W && W->bLanded)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: POSATA in %.1f s, blocchi nel mondo %d, torre rimasta %d, pilota a cavallo %d"), StepT, W->Placed.Num(), TowerLeft(), (int32)P->IsRiding());
+			LookFrom(W->Pos + FVector(-2500.f, -4500.f, 2500.f), W->Pos);
+			Next(2);
+		}
+		else if (StepT > 60.f) { UE_LOG(LogTemp, Error, TEXT("EyeLandTest: la nave non si e' posata")); Next(9); }
+		break;
+	case 2:
+		if (StepT > 1.5f) { Shot(TEXT("land_1_posata")); Next(3); }
+		break;
+	case 3:
+		if (StepT > 1.f && W)
+		{
+			W->SitDown(P);
+			int32 Left = 0;
+			for (const TPair<FIntVector, uint8>& C : W->Placed) { Left += VW->GetVoxel(C.Key) == C.Value ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: ripartita, landed %d, blocchi rimasti %d"), (int32)W->bLanded, Left);
+			Next(4);
+		}
+		break;
+	case 4:
+		if (StepT > 2.f && W)
+		{
+			// MEGAZORD: la nave-casa decolla, la tua si aggancia, la nave-casa si posa
+			W->StandUp(P);
+			FVector Cab; FRotator Look;
+			if (Base->GetShipCabin(Cab, Look)) { P->Teleport(Cab); Base->DebugLaunch(P); }
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: decollo nave-casa %d"), (int32)Base->IsFlying());
+			Next(5);
+		}
+		break;
+	case 5:
+		if (StepT > 6.f && W)
+		{
+			W->Pos = Base->GetShipCenter() + FVector(0.f, 0.f, 3000.f);
+			W->DebugDock();
+			Next(6);
+		}
+		break;
+	case 6:
+		if (W && W->Dock >= 0 && Base->IsDocked(W->Dock))
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: agganciata al posto %d, ora la nave-casa atterra"), W->Dock);
+			Base->DebugLand();
+			Next(7);
+		}
+		else if (StepT > 30.f) { UE_LOG(LogTemp, Error, TEXT("EyeLandTest: aggancio fallito")); Next(9); }
+		break;
+	case 7:
+		if (!Base->IsFlying())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeLandTest: MEGAZORD POSATO in %.1f s: la tua nave landed %d, blocchi %d, dock %d"), StepT, W ? (int32)W->bLanded : -1, W ? W->Placed.Num() : -1, W ? W->Dock : -9);
+			if (W) { LookFrom(W->Pos + FVector(-4000.f, -7000.f, 3500.f), W->Pos); }
+			Next(8);
+		}
+		else if (StepT > 90.f) { UE_LOG(LogTemp, Error, TEXT("EyeLandTest: la nave-casa non si e' posata")); Next(9); }
+		break;
+	case 8:
+		if (StepT > 1.5f) { Shot(TEXT("land_2_megazord")); Next(9); }
+		break;
+	case 9:
+		if (StepT > 2.f) { UE_LOG(LogTemp, Display, TEXT("EyeLandTest: fine")); FPlatformMisc::RequestExit(false); Next(10); }
+		break;
+	default:
+		break;
+	}
 }
 
 // ======================================================================
@@ -672,7 +1051,7 @@ void AEyeTerraBase::SyncDocks()
 {
 	// le navi agganciate (la mia e quelle degli altri): i loro blocchi entrano nella nave-casa
 	uint8 Want = 0;
-	if (CanDock())
+	if (CanDock() || (bFlying && bLanding && !bWrecking))   // atterrando il megazord resta unito
 	{
 		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
 		{
