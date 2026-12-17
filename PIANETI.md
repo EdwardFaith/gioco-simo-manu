@@ -17,7 +17,8 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - Nemici: banditi (covi e strade), droni dell'Occhio (sorveglianza volante che chiama rinforzi).
 - Obiettivo: costruire la nave (raccogliere pezzi e materiali per finirla e partire).
 - Clima: piogge di cenere (cielo grigio, cenere che cade, ogni tanto tempeste).
-- Unico (proposta, da confermare): commercio e cantiere della nave.
+- Le citta' sono CITTA' RIBELLI dei Seguaci dell'Occhio. Le altre fazioni (dopo l'imboscata in orbita) vengono su
+  Terra per PORRE FINE ALLA RIBELLIONE: assaltano le citta' ribelli.
 
 ## 1 - RUGGINE (il pianeta rosso) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
 - Ambienti: crateri (rottami e minerali), canyon rossi (gole strette, agguati).
@@ -90,6 +91,5 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - Clima/unico: tempeste marine (onde enormi, pioggia); SI VA SOTT'ACQUA (nuoto, ossigeno, veicoli subacquei);
   MAREE (l'acqua sale e scende, copre e scopre le isole); VEICOLI NAVALI di fazione (barche e sottomarini).
 
-## Cose da chiarire piu' avanti
-- TERRA come casa dei Seguaci: cosa fanno li' le altre fazioni dopo l'imboscata (assedio come Corona? raid?).
-- L'interazione unica di TERRA (proposta: commercio e cantiere).
+## COMMERCIO (deciso 2026-12-18)
+- Si commercia SOLO sul pianeta casa della propria fazione o su un pianeta che la propria fazione ha conquistato.
