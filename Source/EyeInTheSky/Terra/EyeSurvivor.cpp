@@ -139,10 +139,22 @@ void AEyeSurvivor::BecomeLocal()
 	UE_LOG(LogEye, Log, TEXT("RETE: il mio giocatore (modo %d)"), (int32)GetWorld()->GetNetMode());
 	BuildViewModel();
 	BuildBody();
+	ChooseBirthPoint();
+}
+
+void AEyeSurvivor::ChooseBirthPoint()
+{
+	// si nasce nella base principale della propria FAZIONE (scelta nel menu), nel dormitorio;
+	// in rete ognuno un passo piu' in la' (non uno dentro l'altro)
+	const UEyeSessions* Ses = UEyeSessions::Get(this);
+	BirthFaction = Ses ? Ses->GetFaction() : 0;
+	EyeTerra::FGenerator::SetHomeFaction(BirthFaction);
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
 	{
 		float SpawnYaw = 0.f;
-		const FVector P = W->GetGen().SpawnPoint(SpawnYaw);
+		FVector P = W->GetGen().SpawnPoint(SpawnYaw);
+		const int32 Slot = EyeNet::IsNet(this) ? FMath::Abs(EyeNet::LocalPlayerId(this)) % 6 : 0;
+		P.X += Slot * 3.f * VoxelSize;
 		SetActorLocation(FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 200.f * VoxelSize));
 		BirthPoint = FVector(P.X, P.Y, P.Z > 0.0 ? P.Z : 0.f);   // Z > 0: si nasce nella metro
 		BirthYaw = SpawnYaw;
@@ -2215,6 +2227,17 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	{
 		// Aspetto che il mondo attorno sia pronto, poi appoggio i piedi a terra
 		ReadyWait += Dt;
+		// il menu iniziale e' ancora aperto: si aspetta la scelta della fazione (se cambia, cambia la base)
+		{
+			const UEyeSessions* Ses = UEyeSessions::Get(this);
+			const bool bMenuClosed = !Ses || Ses->bMenuDone || FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
+			if (!bMenuClosed)
+			{
+				UpdateCamera(Dt);
+				return;
+			}
+			if (Ses && Ses->GetFaction() != BirthFaction) { ChooseBirthPoint(); }
+		}
 		if (W && W->IsAreaReady(GetActorLocation(), 2))
 		{
 			FVector P = GetActorLocation();

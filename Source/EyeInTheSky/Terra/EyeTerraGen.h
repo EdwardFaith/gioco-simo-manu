@@ -191,6 +191,9 @@ namespace EyeTerra
 		int32 Floor = 0;
 		/** Il bunker di casa: qui si comincia. */
 		bool bStart = false;
+		/** Le basi delle fazioni (Type Bunker): di chi e' (EyeFaction) e quale (0 = la principale). */
+		uint8 Faction = 0;
+		uint8 BaseIndex = 0;
 	};
 
 	/** Il generatore: stesso seme = stesso pianeta. Copiabile, nessun UObject. */
@@ -222,6 +225,18 @@ namespace EyeTerra
 		bool MetroAt(const FCity& City, int32 LotX, int32 LotY, FPlace& Out) const;
 		/** Il tuo bunker segreto, fuori dalla prima citta' (Center = il centro del tetto, Ground = il tetto, Floor = il pavimento). */
 		bool HomeBunker(FPlace& Out) const;
+		/**
+		 * LE BASI DELLE FAZIONI: 2 per fazione, sparse attorno alla prima citta' (ogni fazione dalla sua parte).
+		 * Sono bunker coi colori della fazione e un piazzale con NumBasePads piazzole: ogni nave al suo posto.
+		 * La base 0 della fazione 0 e' il vecchio bunker di casa. HomeBunker = la base 0 della fazione di casa.
+		 */
+		void FactionBases(TArray<FPlace>& Out) const;
+		static constexpr int32 NumBasePads = 9;
+		/** Il centro (voxel) della piazzola Pad della base: la nave ci si posa lunga X (imbardata 0). */
+		static FIntPoint BasePad(const FPlace& Base, int32 Pad);
+		/** La fazione di chi gioca su questo computer: decide quale base e' "casa" (il mondo e' uguale per tutti). */
+		static void SetHomeFaction(int32 F);
+		static int32 GetHomeFaction();
 		/** Tutti i luoghi entro Radius voxel da (X, Y). */
 		void PlacesNear(int32 X, int32 Y, int32 Radius, TArray<FPlace>& Out) const;
 

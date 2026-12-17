@@ -26,6 +26,8 @@ namespace
 {
 	constexpr int32 WingLen = 60;
 	constexpr int32 WingW = 20;
+	float Snap90(float Yaw) { return FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw / 90.f) * 90.f); }
+	float SnapVox(float V) { return FMath::RoundToFloat(V / VoxelSize) * VoxelSize; }
 
 	float GroundZ(const UObject* Ctx, const FVector& P)
 	{
@@ -148,6 +150,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 	if (!World) { return; }
 	static const bool bLandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLandTest"));
 	if (bLandTest) { UpdateLandTest(Base); }
+	static const bool bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseTest"));
+	if (bBaseTest) { UpdateBaseTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
@@ -162,7 +166,7 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 		{
 			W->StartDocking(Me);
 		}
-		else if (!Me->IsRiding() && Base->IsFlying() && Base->IsAboard(Me->GetActorLocation(), Dummy))
+		else if (!Me->IsRiding() && EyeNet::IsClient(Base) && Base->IsFlying() && Base->IsAboard(Me->GetActorLocation(), Dummy))
 		{
 			// a bordo della nave-casa in volo: la tua nave arriva col pilota automatico e si aggancia al fianco
 			if (!Base->CanDock())
@@ -175,28 +179,36 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 				if (W) { W->TakeOff(); W->StartDocking(nullptr); }
 			}
 		}
+		else if (!Me->IsRiding() && !EyeNet::IsClient(Base))
+		{
+			// UNA SOLA NAVE PER GIOCATORE: chi ospita (o gioca da solo) ha la nave-casa, ed e' lei che arriva
+			Base->CallShip(Me);
+		}
 		else if (!Me->IsRiding())
 		{
-			// a piedi: la tua nave scende dal cielo e si ferma davanti a te
-			const float Yaw = Me->GetView().Yaw;
-			FVector Spot = Me->GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 4200.f;
-			float G = GroundZ(Base, Spot);
-			if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Base))
+			// a piedi: la tua nave scende dal cielo, si ferma davanti a te e ATTERRA (poi ci si cammina sopra)
+			float Yaw = Me->GetView().Yaw + 90.f;
+			const FVector Want = Me->GetActorLocation() + FRotator(0.f, Me->GetView().Yaw, 0.f).Vector() * 4200.f;
+			FVector Spot = FreeSpot(Base, W, Want, Yaw);
+			if (W && W->bLanded && FVector::Dist2D(W->Pos, Spot) < 2000.f)
 			{
-				FIntVector V; FVector Hit, N; float D = 0.f;
-				if (VW->Raycast(Spot + FVector(0.f, 0.f, 15000.f), FVector(0.f, 0.f, -1.f), 30000.f, V, Hit, N, D)) { G = FMath::Max(G, Hit.Z); }
+				Me->ShowMessage(TEXT("LA TUA NAVE E' GIA' QUI: SALI E F AL TIMONE"), 2.5f);
 			}
-			Spot.Z = FMath::Max(Spot.Z, G) + 800.f;
-			if (!W) { W = Spawn(World, Spot + FVector(0.f, 0.f, 14000.f), Yaw + 90.f, true, EyeNet::LocalPlayerId(Base)); }
-			if (W)
+			else
 			{
-				W->TakeOff();
-				W->bLanding = false;
-				W->Goal = Spot;
-				W->bComing = true;
-				W->DockGoal = -1;
-				Me->ShowMessage(TEXT("LA TUA NAVE ARRIVA. F VICINO: AL TIMONE"), 3.f);
-				Sfx(Base, TEXT("ship_horn"), Spot, 0.8f, 1.15f);
+				if (!W) { W = Spawn(World, Spot + FVector(0.f, 0.f, 14000.f), Yaw, true, EyeNet::LocalPlayerId(Base)); }
+				if (W)
+				{
+					W->TakeOff();
+					W->bLanding = false;
+					W->Goal = Spot;
+					W->LandYaw = Yaw;
+					W->bComing = true;
+					W->bAutoLand = true;
+					W->DockGoal = -1;
+					Me->ShowMessage(TEXT("LA TUA NAVE ARRIVA E ATTERRA. SALI A BORDO, F AL TIMONE"), 3.f);
+					Sfx(Base, TEXT("ship_horn"), Spot, 0.8f, 1.15f);
+				}
 			}
 		}
 	}
@@ -390,8 +402,21 @@ void AEyeWingShip::TickLocal(float Dt)
 			// chiamata: scende dal cielo e rallenta arrivando
 			const float D = FVector::Dist(Pos, Goal);
 			Pos = FMath::VInterpConstantTo(Pos, Goal, Dt, FMath::Clamp(D * 1.2f, 600.f, 30000.f));
-			if (D < 30.f) { bComing = false; }
+			if (bAutoLand) { Rot.Yaw = FMath::FixedTurn(Rot.Yaw, LandYaw, 45.f * Dt); }
 			Vel = FVector::ZeroVector;
+			if (D < 30.f)
+			{
+				bComing = false;
+				if (bAutoLand)
+				{
+					// arrivata: si posa li' (si raddrizza sulla griglia e schiaccia quello che c'e')
+					bAutoLand = false;
+					const float Want = LandYaw;
+					StartLanding(nullptr);
+					if (bLanding) { LandYaw = Snap90(Want); }
+					if (bLanding) { LandXY = FVector(SnapVox(Goal.X), SnapVox(Goal.Y), 0.f); }
+				}
+			}
 		}
 		else
 		{
@@ -675,8 +700,6 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 // ----------------------------------------------------------------------
 namespace
 {
-	float Snap90(float Yaw) { return FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw / 90.f) * 90.f); }
-	float SnapVox(float V) { return FMath::RoundToFloat(V / VoxelSize) * VoxelSize; }
 }
 
 void AEyeWingShip::Footprint(TArray<EyeLanding::FColumn>& Out) const
@@ -1141,5 +1164,173 @@ void AEyeTerraBase::RecalcShipBounds()
 		const FIntVector& V = C.Key;
 		ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
 		ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
+	}
+}
+
+// ======================================================================
+// LE BASI DELLE FAZIONI: ogni nave al suo posto (piazzole del piazzale, vedi FGenerator::BasePad)
+// ======================================================================
+FVector AEyeWingShip::FreeSpot(const UObject* Ctx, const AEyeWingShip* Self, const FVector& Want, float& InOutYaw)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
+	// dove stanno le altre navi (le mie copie degli altri, e quello che dice la rete)
+	TArray<FVector> Others;
+	if (World)
+	{
+		for (TActorIterator<AEyeWingShip> It(World); It; ++It) { if (*It != Self && !It->IsActorBeingDestroyed()) { Others.Add(It->Pos); } }
+	}
+	if (const AEyeNetState* NS = AEyeNetState::Get(Ctx))
+	{
+		const int32 MyId = EyeNet::LocalPlayerId(Ctx);
+		for (const FEyeNetWing& E : NS->Wings) { if (E.bOut && E.Owner != MyId) { Others.Add(FVector(E.Pos)); } }
+	}
+	if (const AEyeTerraBase* B = AEyeTerraBase::Get(Ctx)) { Others.Add(B->GetShipCenter()); }
+	auto Clear = [&Others](const FVector& P, float R) { for (const FVector& O : Others) { if (FVector::Dist2D(O, P) < R) { return false; } } return true; };
+	auto OnGround = [VW, Ctx](FVector P)
+	{
+		float G = GroundZ(Ctx, P);
+		if (VW)
+		{
+			FIntVector V; FVector Hit, N; float D = 0.f;
+			if (VW->Raycast(P + FVector(0.f, 0.f, 15000.f), FVector(0.f, 0.f, -1.f), 30000.f, V, Hit, N, D)) { G = FMath::Max(G, Hit.Z); }
+		}
+		P.Z = G + 800.f;
+		return P;
+	};
+	// alla base di casa: la prima piazzola libera
+	EyeTerra::FPlace Home;
+	if (VW && VW->GetGen().HomeBunker(Home) && FVector::Dist2D(Want, FVector(Home.Center.X, Home.Center.Y, 0.f) * VoxelSize) < 260.f * VoxelSize)
+	{
+		const int32 Start = EyeNet::IsNet(Ctx) ? FMath::Abs(EyeNet::LocalPlayerId(Ctx)) % EyeTerra::FGenerator::NumBasePads : 0;
+		for (int32 i = 0; i < EyeTerra::FGenerator::NumBasePads; ++i)
+		{
+			const FIntPoint C = EyeTerra::FGenerator::BasePad(Home, Start + i);
+			const FVector P(C.X * VoxelSize, C.Y * VoxelSize, (Home.Ground + 16) * VoxelSize);
+			if (Clear(P, 1500.f))
+			{
+				InOutYaw = 0.f;
+				return P;
+			}
+		}
+	}
+	// altrove: accanto a dove vuoi, ma mai addosso a un'altra nave (si sposta di lato)
+	const FVector Side = FRotator(0.f, InOutYaw, 0.f).Vector();
+	FVector Spot = Want;
+	for (int32 Try = 0; Try < 10 && !Clear(Spot, 3800.f); ++Try)
+	{
+		Spot = Want + Side * 3800.f * ((Try / 2) + 1) * ((Try % 2) ? -1.f : 1.f);
+	}
+	return OnGround(Spot);
+}
+
+AEyeWingShip* AEyeWingShip::ParkAtHomeBase(AEyeSurvivor* By)
+{
+	if (!By) { return nullptr; }
+	if (AEyeWingShip* Have = Mine(By)) { return Have; }
+	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(By);
+	EyeTerra::FPlace Home;
+	if (!VW || !VW->GetGen().HomeBunker(Home)) { return nullptr; }
+	float Yaw = 0.f;
+	const FVector Spot = FreeSpot(By, nullptr, FVector(Home.Center.X, Home.Center.Y + 78, 0.f) * VoxelSize, Yaw);
+	AEyeWingShip* W = Spawn(By->GetWorld(), Spot + FVector(0.f, 0.f, 9000.f), Yaw, true, EyeNet::LocalPlayerId(By));
+	if (!W) { return nullptr; }
+	W->Goal = Spot;
+	W->LandYaw = Yaw;
+	W->bComing = true;
+	W->bAutoLand = true;
+	UE_LOG(LogTemp, Display, TEXT("EyeWingShip: la nave di %d va alla piazzola %s"), EyeNet::LocalPlayerId(By), *Spot.ToString());
+	return W;
+}
+
+void AEyeWingShip::UpdateBaseTest(AEyeTerraBase* Base)
+{
+	static int32 Step = 0;
+	static float T = 0.f;
+	static float StepT = 0.f;
+	static FVector Second = FVector::ZeroVector;
+	UWorld* World = Base->GetWorld();
+	const float Dt = FMath::Min(World->GetDeltaSeconds(), 0.05f);
+	T += Dt;
+	StepT += Dt;
+	AEyeSurvivor* P = EyeNet::LocalSurvivor(Base);
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Base);
+	AEyeWingShip* W = Mine(Base);
+	if (!P || !VW) { return; }
+	auto Next = [](int32 S) { Step = S; StepT = 0.f; };
+	auto Shot = [](const TCHAR* Name)
+	{
+		FScreenshotRequest::RequestScreenshot(FString(Name), true, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: foto %s"), Name);
+	};
+	auto LookFrom = [P, World](const FVector& Eye, const FVector& At)
+	{
+		if (AEyeTerraController* TC = Cast<AEyeTerraController>(World->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
+		P->Teleport(Eye);
+		const FRotator R = (At - (Eye + FVector(0, 0, 160.f))).Rotation();
+		P->SetView(R.Yaw, R.Pitch);
+	};
+	EyeTerra::FPlace Home;
+	const bool bHome = VW->GetGen().HomeBunker(Home);
+	const FVector HomeC = bHome ? FVector(Home.Center.X, Home.Center.Y, Home.Ground) * VoxelSize : FVector::ZeroVector;
+	switch (Step)
+	{
+	case 0:
+		if (T > 9.f)
+		{
+			TArray<EyeTerra::FPlace> All;
+			VW->GetGen().FactionBases(All);
+			for (const EyeTerra::FPlace& B : All)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: base fazione %d n.%d a (%d, %d) quota %d, da casa %.0f m"), B.Faction, B.BaseIndex, B.Center.X, B.Center.Y, B.Ground, bHome ? FVector2f(B.Center.X - Home.Center.X, B.Center.Y - Home.Center.Y).Size() * 0.5f : -1.f);
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: casa = fazione %d, giocatore a %.0f m dal centro della base"), EyeTerra::FGenerator::GetHomeFaction(), FVector::Dist2D(P->GetActorLocation(), HomeC) / 100.f);
+			W = ParkAtHomeBase(P);
+			Next(1);
+		}
+		break;
+	case 1:
+		if (W && FMath::Fmod(StepT, 2.f) < Dt) { UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: t %.0f z %.0f in arrivo %d atterra %d posata %d"), StepT, W->Pos.Z, (int32)W->bComing, (int32)W->bLanding, (int32)W->bLanded); }
+		if (W && W->bLanded)
+		{
+			float Yaw = 0.f;
+			Second = FreeSpot(Base, nullptr, HomeC + FVector(0.f, 78.f * VoxelSize, 0.f), Yaw);
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: POSATA in %.1f s su %s, blocchi nel mondo %d; la piazzola libera dopo e' a %.0f m (diversa %d)"), StepT, *W->Pos.ToString(), W->Placed.Num(), FVector::Dist2D(Second, W->Pos) / 100.f, FVector::Dist2D(Second, W->Pos) > 1000.f ? 1 : 0);
+			// sul ponte: si sta in piedi sui blocchi della nave posata
+			P->Teleport(W->LocalToWorld(FVector(30.f, 10.f, 15.2f)));
+			Next(2);
+		}
+		else if (StepT > 60.f) { UE_LOG(LogTemp, Error, TEXT("EyeBaseTest: la nave non si e' posata")); Next(4); }
+		break;
+	case 2:
+		if (StepT > 3.f && W)
+		{
+			const float Deck = W->LocalToWorld(FVector(30.f, 10.f, 15.f)).Z;
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: sul ponte dopo 3 s: piedi %.0f, ponte %.0f, differenza %.0f cm (in piedi %d)"), P->GetActorLocation().Z, Deck, P->GetActorLocation().Z - Deck, FMath::Abs(P->GetActorLocation().Z - Deck) < 120.f ? 1 : 0);
+			LookFrom(HomeC + FVector(-150.f * VoxelSize, -40.f * VoxelSize, 90.f * VoxelSize), HomeC + FVector(0.f, 70.f * VoxelSize, 0.f));
+			Next(3);
+		}
+		break;
+	case 3:
+		if (StepT > 0.3f) { Shot(TEXT("EyeBaseField")); Next(4); }
+		break;
+	case 4:
+		if (StepT > 1.f && W)
+		{
+			// F vicino alla nave posata: al timone (si riparte)
+			W->SitDown(P);
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: al timone %d, blocchi tornati nave %d"), W->bPiloted ? 1 : 0, W->bLanded ? 0 : 1);
+			Next(5);
+		}
+		else if (StepT > 1.f) { Next(5); }
+		break;
+	case 5:
+		if (StepT > 2.f) { Shot(TEXT("EyeBaseHelm")); Next(6); }
+		break;
+	case 6:
+		if (StepT > 2.f) { UE_LOG(LogTemp, Display, TEXT("EyeBaseTest: fine")); FPlatformMisc::RequestExit(false); Next(7); }
+		break;
+	default:
+		break;
 	}
 }

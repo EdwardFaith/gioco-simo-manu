@@ -23,7 +23,10 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup };
+	/** Chi ENTRA nel mondo di un altro: prima fazione, vestito e classe, poi si entra davvero (questa). */
+	TFunction<void()> PendingJoin;
+	void AddFactionPicker();
 	/** Il personaggio (fazione, vestito), la classe e l'editor della nave all'inizio: salvati in GameUserSettings. */
 	void AddNewGameSetup();
 	void AddControls();
