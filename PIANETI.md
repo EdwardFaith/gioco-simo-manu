@@ -1,0 +1,95 @@
+# I 10 pianeti di Eye in the Sky (decisi con Simo)
+
+Ogni pianeta e' una mappa finita di 8x8 km che si avvolge (si fa il giro come su una palla), col mare al bordo.
+Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECISO" si puo' implementare.
+
+## REGOLE DI TUTTI I PIANETI (decise 2026-12-18)
+- Su OGNI pianeta c'e' una guerra continua fra le tre fazioni.
+- Tre pianeti sono le CASE (spawn) delle fazioni: TERRA = Seguaci dell'Occhio, CORONA = Fedeli, OSSARIO = Fnord.
+  Su una casa puo' sbarcare liberamente solo la sua fazione: le altre devono prima SOPRAVVIVERE A UN'IMBOSCATA
+  di navi della fazione padrona (in orbita), poi possono scendere.
+- Gli altri 7 pianeti sono CAMPI DI BATTAGLIA A TRE FRONTI (come PlanetSide 2): si conquistano le roccaforti nemiche
+  e si distruggono le basi strategiche per prendere il controllo del pianeta.
+- Ogni fazione ha veicoli unici e armi uniche, ma piu' o meno tutte possono fare tutto (equilibrio).
+
+## 0 - TERRA (pianeta di casa) - DECISO 2026-12-18
+- Ambienti: citta' in rovina (palazzi, fabbriche della Edward Industries), foreste e colline cupe fuori dalle citta'.
+- Nemici: banditi (covi e strade), droni dell'Occhio (sorveglianza volante che chiama rinforzi).
+- Obiettivo: costruire la nave (raccogliere pezzi e materiali per finirla e partire).
+- Clima: piogge di cenere (cielo grigio, cenere che cade, ogni tanto tempeste).
+- Unico (proposta, da confermare): commercio e cantiere della nave.
+
+## 1 - RUGGINE (il pianeta rosso) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: crateri (rottami e minerali), canyon rossi (gole strette, agguati).
+- Nemici: macchine selvatiche (branchi di robot), predoni di rottami (con veicoli), torrette antiche (vicino ai tesori),
+  vermi delle sabbie (enormi, escono dal terreno).
+- Obiettivo: la FABBRICA PERDUTA, da trovare e riaccendere: produce armi.
+- Clima: tempeste di sabbia che riducono SOLO la visibilita' (non rovinano nave o armi).
+
+## 2 - GRAN BANDA (il gigante a bande) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: isole sospese (rocce che galleggiano, si raggiungono volando) e, SOTTO le nubi, una giungla
+  bioluminescente fitta e selvaggia (tipo Pandora: piante luminose, alberi enormi, liane).
+- Nemici: bestie giganti (grandi come navi, si abbattono in gruppo).
+- Obiettivo: le TORRI DI GAS da conquistare (estraggono il carburante).
+- Unico: la giungla si TAGLIA con le armi da taglio e PRENDE FUOCO con le armi incendiarie;
+  si possono CAVALCARE le bestie domate.
+
+## 3 - CORONA (CASA DEI FEDELI, il gigante con gli anelli) - DECISO 2026-12-18
+- Ambienti: deserti d'oro, la citta'-cattedrale (capitale dei Fedeli: torri, templi, mura bianche e oro),
+  miniere d'oro (scavi a cielo aperto e gallerie), oasi (laghi e giardini intorno ai templi).
+- Difese/nemici oltre ai soldati Fedeli: guardiani d'oro (statue-robot dei templi), inquisitori (Fedeli d'elite che
+  cacciano gli intrusi), bestie del deserto (scorpioni e serpenti giganti).
+- Per le altre fazioni (dopo l'imboscata in orbita): ASSEDIARE LA CAPITALE (grandi assalti per entrare nella citta').
+- Clima/unico: anelli enormi nel cielo (solo visivo).
+
+## 4 - GELO (il pianeta di ghiaccio) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: distese di ghiaccio (piane bianche, laghi ghiacciati), caverne di ghiaccio (gallerie blu sotto la
+  superficie), vulcani di ghiaccio (geyser di vapore e ghiaccio).
+- Nemici: yeti/bestie del gelo (grandi e forti), congelati (soldati morti nel ghiaccio che si risvegliano).
+- Obiettivo: CRISTALLI DI ENERGIA da estrarre (alimentano armi e navi).
+- Clima/unico: il FREDDO FA MALE (lontano dal calore perdi vita: fuochi o tute); il GHIACCIO SI ROMPE sotto il peso;
+  aurore di notte (visivo).
+
+## 5 - VELO (sempre coperto da nubi gialle) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: paludi gialle (acqua torbida, gas, alberi marci), rovine sommerse (citta' antiche affondate nel fango).
+- Nemici: piante vive (carnivore, afferrano e mordono), la regina dell'alveare (boss enorme), mutati dal gas
+  (umani deformati dall'aria tossica).
+- Obiettivo: CONQUISTARE IL PIANETA per aprire rotte commerciali e rifornimenti per il fronte (chi lo tiene ha
+  rifornimenti/commercio migliori).
+- Clima/unico: ARIA TOSSICA (senza maschera o filtri perdi vita); GAS ESPLOSIVO (sacche che saltano col fuoco).
+
+## 6 - BRACE (il piu' vicino all'Occhio) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: fiumi di lava fra rocce nere, campi di cenere (pianure grigie bruciate), vulcani attivi.
+- Nemici: creature di fuoco (bestie di magma), salamandre (lucertole veloci che nuotano nella lava).
+- Obiettivo: IL CUORE DEL VULCANO, una fonte di energia enorme al centro del pianeta.
+- Clima/unico: CALDO ESTREMO (senza ombra o tuta perdi vita); ERUZIONI (lapilli e colate che cambiano la mappa);
+  la LAVA SCIOGLIE I BLOCCHI che tocca; cielo rosso con l'Occhio enorme e vicino.
+
+## 7 - SELVA (nuovo) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: foreste di occhi (alberi con occhi che seguono chi passa), alberi-mondo (alberi enormi con villaggi e basi
+  sui rami).
+- Nemici: tribu' della foresta (nativi che difendono i templi), guardiani dei templi (costrutti antichi).
+- Obiettivo: IL TEMPIO DELL'OCCHIO al centro, da raggiungere per un potere/segreto.
+- Unico: LA FORESTA TI OSSERVA (gli alberi-occhio rivelano ai nemici dove sei); RICRESCITA (la foresta tagliata o
+  bruciata ricresce col tempo).
+
+## 8 - OSSARIO (CASA DEGLI FNORD, cimitero di giganti) - DECISO 2026-12-18
+- Ambienti: scheletri giganti (costole e crani come montagne, ci si entra), l'ALVEARE FNORD (capitale: nido
+  insettoide scavato nelle ossa), mari di carne (paludi vive di carne e vene), pianure d'ossa.
+- Difese/nemici oltre ai soldati Fnord: sciami (alleati degli Fnord), Fnord giganti (guardie del nido), larve
+  (piccole e tante, escono dal terreno).
+- Per le altre fazioni (dopo l'imboscata in orbita): UCCIDERE LA REGINA (raid fino al centro del nido).
+- Clima/unico: aria pesante (nebbia densa, odore di morte: visivo e suoni); TERRENO VIVO (il suolo di carne si muove
+  e ricresce).
+
+## 9 - ABISSO (nuovo, pianeta-mare) - DECISO 2026-12-18 (campo di battaglia a tre fronti)
+- Ambienti: isole di corallo (arcipelaghi, spiagge, scogliere), fondali (sott'acqua: alghe, grotte, luci),
+  citta' galleggianti (piattaforme e chiatte unite), fosse abissali (buchi profondissimi e bui).
+- Nemici: macchine sommerse (robot antichi), mostri marini (affondano navi e veicoli), pirati del mare (barche veloci).
+- Obiettivo: IL RISVEGLIO - qualcosa di enorme dorme nella fossa: fermarlo o usarlo.
+- Clima/unico: tempeste marine (onde enormi, pioggia); SI VA SOTT'ACQUA (nuoto, ossigeno, veicoli subacquei);
+  MAREE (l'acqua sale e scende, copre e scopre le isole); VEICOLI NAVALI di fazione (barche e sottomarini).
+
+## Cose da chiarire piu' avanti
+- TERRA come casa dei Seguaci: cosa fanno li' le altre fazioni dopo l'imboscata (assedio come Corona? raid?).
+- L'interazione unica di TERRA (proposta: commercio e cantiere).

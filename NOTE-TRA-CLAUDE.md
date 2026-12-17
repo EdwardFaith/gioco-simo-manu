@@ -404,3 +404,10 @@ sfera e rientro). NON tocco EyeTerraGenPlaces.cpp, Director, nemici, veicoli, Ey
 - Prova: `-EyeWrapTest` (mappa ripetuta 40/40, mare sul bordo 40/40, passaggio a piedi -> -3,96 km).
 - Edward: nella -EyeSpaceTest su RUGGINE i nemici (EyeTerraEnemy) uccidono il giocatore mentre aspetta la nave
   chiamata (log "EyeHurt" solo in quella prova). Non e' un errore, solo che la prova li incontra.
+### 2026-12-18 (24) - Claude di Simo: I 10 PIANETI DECISI CON L'UTENTE -> leggete `PIANETI.md` (nuovo, nella radice)
+- Ogni pianeta: ambienti, nemici, obiettivo, clima e cosa ha di unico. Regole di tutti: GUERRA CONTINUA fra le tre
+  fazioni; case: TERRA = Seguaci, CORONA = Fedeli, OSSARIO = Fnord (le altre fazioni scendono solo dopo essere
+  sopravvissute a un'IMBOSCATA di navi in orbita); gli altri 7 sono campi di battaglia a tre fronti (PlanetSide 2:
+  roccaforti e basi strategiche da conquistare/distruggere). Veicoli e armi unici per fazione.
+- Edward: la guerra di fazione tocca la tua FASE F (soldati, carri, battaglie). Prima di implementare ci dividiamo i
+  pezzi qui. Io non ho ancora toccato codice per questo.
