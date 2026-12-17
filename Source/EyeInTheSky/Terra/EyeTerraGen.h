@@ -22,6 +22,37 @@ namespace EyeTerra
 	constexpr int32 WaterLevel = 34;           // voxel: sotto c'e' il mare tossico
 	constexpr uint8 BloodFlag = 0x80;          // bit alto: blocco sporco di sangue
 
+	// --- I PIANETI: lo stesso mondo infinito, a 200 km l'uno dall'altro lungo X. Ognuno ha i suoi
+	// biomi e il suo cielo; ci si va col SALTO della nave-casa (Space/EyeTerraSpace), niente caricamenti.
+	// I pianeti sono INFINITI e generati dal numero (0 = Terra; 1, 2, 3... e -1, -2...): piu' esplori,
+	// piu' ne trovi. Ognuno ha nome, biomi, flora (il blocco dell'erba e delle foglie) e fauna sue.
+	constexpr int32 PlanetSpacing = 400000;    // voxel (200 km)
+	/** Su che pianeta e' questa colonna (0 = Terra). */
+	inline int32 PlanetAt(int32 VoxelX)
+	{
+		const int32 Shifted = VoxelX + PlanetSpacing / 2;
+		return Shifted >= 0 ? Shifted / PlanetSpacing : -((-Shifted + PlanetSpacing - 1) / PlanetSpacing);
+	}
+	inline int32 PlanetAtWorld(double WorldX) { return PlanetAt((int32)FMath::Clamp(FMath::FloorToDouble(WorldX / VoxelSize), -2.0e9, 2.0e9)); }
+	/** Il centro del pianeta, in uu (X). */
+	inline double PlanetCenterX(int32 Index) { return (double)Index * PlanetSpacing * VoxelSize; }
+	struct FPlanetInfo
+	{
+		FString Name;
+		FString Desc;
+		FLinearColor Color = FLinearColor::White;   // visto dallo spazio
+		FLinearColor Atmo = FLinearColor::White;    // l'aria (cielo e nebbia), l'alone dallo spazio
+		float Size = 0.1f;                          // raggio, in unita' del sistema
+		bool bRing = false;
+		FVector SysPos = FVector::ZeroVector;       // dove sta nel sistema dell'Occhio (unita' del sistema)
+		uint16 BiomeMask = 0xFFFF;                  // i biomi che ci sono (bit = EBiome)
+		uint8 Grass = 0, Leaf = 0, Wood = 0;        // la flora: 0 = come su Terra
+		uint8 Fauna = 0;                            // 0 Terra, 1 sciami, 2 bestie grosse, 3 macchine, 4 niente di vivo (solo fazioni)
+		float Hills = 1.f;                          // quanto e' mosso il terreno
+		uint8 Owner = 255;                          // la fazione che lo tiene (255 = nessuna): li' si combatte
+	};
+	EYEINTHESKY_API const FPlanetInfo& Planet(int32 Index);
+
 	/** I blocchi. 0 = aria. Il bit 7 e' il sangue. */
 	enum EBlock : uint8
 	{

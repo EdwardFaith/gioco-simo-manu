@@ -17,7 +17,12 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeFriend.h"
+#include "Terra/EyeArsenal.h"
+#include "Terra/EyeTerraGen.h"
+#include "Space/EyeTerraSpace.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -563,9 +568,84 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
 	{
 		const FString L1 = FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : TEXT("MANUALE")));
-		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE DIREZIONE  W AVANTI  SHIFT SPINTA  SHIFT+SPAZIO NELLO SPAZIO  CTRL SCENDE  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
+		const TCHAR* L2 = SB->IsPiloting() ? TEXT("MOUSE DIREZIONE  W AVANTI  SHIFT SPINTA  SHIFT+SPAZIO SPAZIO  LMB CANNONI DI PRUA  J SALTO  V VISTA  L ATTERRA  F ALZATI") : TEXT("F IN PLANCIA PER GUIDARE   F AI CANNONI SUI FIANCHI   P AUTOPILOTA");
 		Text(L1, SW * 0.5f, SH - 150.f * U, SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f), 0.8f * U, true);
 		Text(L2, SW * 0.5f, SH - 125.f * U, CBone, 0.6f * U, true);
+		// l'energia stellare raccolta dalle vele
+		const FLinearColor EC(1.f, 0.8f, 0.35f);
+		const float BW = 360.f * U, BX = SW * 0.5f - BW * 0.5f, BY = SH - 178.f * U;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, BY, BW, 12.f * U);
+		DrawRect(SB->GetEnergy() >= 30.f ? EC : CBlood, BX, BY, BW * SB->GetEnergy() / 100.f, 12.f * U);
+		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.6f), BX + BW * 0.3f, BY - 3.f * U, 2.f * U, 18.f * U);   // il segno del salto (30)
+		Text(FString::Printf(TEXT("ENERGIA STELLARE %d"), FMath::FloorToInt(SB->GetEnergy())), BX - 12.f * U - TextWidth(TEXT("ENERGIA STELLARE 100"), 0.5f * U), BY - 4.f * U, EC, 0.5f * U);
+		// il salto: la carica (J tenuto) e il tunnel
+		if (SB->GetWarpCharge() > 0.f || SB->IsWarping())
+		{
+			const float C = SB->IsWarping() ? 1.f : SB->GetWarpCharge();
+			DrawRect(FLinearColor(0.6f, 0.8f, 1.f, 0.9f), SW * 0.5f - 200.f * U, SH * 0.5f + 70.f * U, 400.f * U * C, 6.f * U);
+			Text(SB->IsWarping() ? FString::Printf(TEXT("OLTRE LA LUCE: %s"), *EyeTerra::Planet(SB->GetWarpTarget()).Name) : FString(TEXT("CARICA DEL SALTO...")), SW * 0.5f, SH * 0.5f + 84.f * U, FLinearColor(0.7f, 0.85f, 1.f), 0.8f * U, true);
+		}
+		// i pianeti nel cielo dello spazio: nome, che cosa sono, J su quello che guardi
+		if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this); Sp && !SB->IsWarping())
+		{
+			const APlayerController* PC = GetOwningPlayerController();
+			const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+			for (const AEyeTerraSpace::FPlanetMark& M : Sp->GetPlanetMarks())
+			{
+				const FVector S = Canvas->Project(Cam + M.Dir * AEyeTerraSpace::PlanetDistance);
+				if (S.Z <= 0.f) { continue; }
+				const EyeTerra::FPlanetInfo& PI2 = EyeTerra::Planet(M.Index);
+				const bool bAim = Sp->GetAimedPlanet() == M.Index;
+				const FLinearColor C = bAim ? FLinearColor(0.7f, 0.9f, 1.f) : FLinearColor(PI2.Atmo.R, PI2.Atmo.G, PI2.Atmo.B, 0.7f);
+				Text(PI2.Name, S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
+				if (bAim)
+				{
+					Text(PI2.Desc, S.X, S.Y + 4.f * U, CBone, 0.5f * U, true);
+					Text(SB->IsPiloting() ? TEXT("TIENI J: SALTO OLTRE LA LUCE (30 ENERGIA)") : TEXT("IN PLANCIA: J PER IL SALTO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
+				}
+			}
+		}
+		if (SB->IsPiloting())
+		{
+			// il mirino dei cannoni di prua
+			const float CX = SW * 0.5f, CY = SH * 0.5f;
+			for (int32 i = 0; i < 4; ++i)
+			{
+				const float A = i * HALF_PI + PI * 0.25f;
+				DrawLine(CX + FMath::Cos(A) * 10.f * U, CY + FMath::Sin(A) * 10.f * U, CX + FMath::Cos(A) * 22.f * U, CY + FMath::Sin(A) * 22.f * U, FLinearColor(1.f, 0.6f, 0.25f, 0.8f), 2.f);
+			}
+		}
+	}
+	// la nave in arrivo (K)
+	if (const AEyeTerraBase* CB = AEyeTerraBase::Get(this); CB && CB->IsComing() && CB->IsFlying())
+	{
+		const FVector Sc = Canvas->Project(CB->GetShipCenter());
+		if (Sc.Z > 0.f)
+		{
+			Text(FString::Printf(TEXT("LA NAVE  %d m"), FMath::RoundToInt(FVector::Dist(CB->GetShipCenter(), P->GetActorLocation()) / 100.f)), Sc.X, Sc.Y, FLinearColor(1.f, 0.8f, 0.35f), 0.6f * U, true);
+		}
+	}
+	// l'editor della nave
+	if (const AEyeTerraBase* EB = AEyeTerraBase::Get(this); EB && EB->IsEditing())
+	{
+		const float Y = 80.f * U;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), SW * 0.5f - 330.f * U, Y, 660.f * U, 78.f * U);
+		Text(FString::Printf(TEXT("EDITOR DELLA NAVE - PEZZO: %s"), *EB->GetEditBlockName()), SW * 0.5f, Y + 6.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.75f * U, true);
+		Text(TEXT("WASD/SPAZIO/CTRL vola   SHIFT veloce   LMB metti   RMB togli   rotella o Q/E pezzo   N esci"), SW * 0.5f, Y + 44.f * U, CBone, 0.5f * U, true);
+		DrawRect(FLinearColor(0.4f, 1.f, 0.5f, 0.9f), SW * 0.5f - 2.f * U, SH * 0.5f - 2.f * U, 4.f * U, 4.f * U);
+	}
+	// la classe: l'abilita' (V) e il jetpack
+	{
+		const EyeClass::FInfo& CI = EyeClass::Get(P->GetClass());
+		const float X = 40.f * U, Y = SH - 205.f * U;
+		const float CD = P->GetAbilityCooldown();
+		Text(FString::Printf(TEXT("%s   V: %s"), CI.Name, CD > 0.f ? *FString::Printf(TEXT("%.0f s"), CD) : TEXT("PRONTA")), X, Y, CD > 0.f ? CDim : CI.Color, 0.5f * U);
+		if (P->GetClass() == EyeClass::LightAssault && P->GetJetFuel() < 0.999f)
+		{
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y + 24.f * U, 160.f * U, 6.f * U);
+			DrawRect(CI.Color, X, Y + 24.f * U, 160.f * U * P->GetJetFuel(), 6.f * U);
+		}
+		if (P->IsCloaked()) { DrawRect(FLinearColor(0.2f, 0.5f, 1.f, 0.12f), 0, 0, SW, SH); }
 	}
 
 	// Costruzione: cosa stai piazzando
@@ -624,13 +704,14 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	FInventory& Inv = P->GetInv();
 	Text(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), PX + PW - 30.f * U - TextWidth(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), 0.6f * U), PY + 26.f * U, CBone, 0.6f * U);
 
-	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO") };
+	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO"), TEXT("CLASSE"), TEXT("ARSENALE") };
+	static_assert(UE_ARRAY_COUNT(Tabs) == EyeTab::Num, "una scheda per ogni EyeTab");
 	for (int32 i = 0; i < EyeTab::Num; ++i)
 	{
-		const float BX = PX + 30.f * U + i * 200.f * U;
+		const float BX = PX + 30.f * U + i * 168.f * U;
 		const bool bSel = P->MenuTab == i;
-		if (Button(BX, PY + 80.f * U, 190.f * U, 44.f * U, Tabs[i], true, bSel ? CSpiderRed : CDim)) { P->MenuTab = i; }
-		if (bSel) { DrawRect(CSpiderRed, BX, PY + 80.f * U, 190.f * U, 3.f * U); }
+		if (Button(BX, PY + 80.f * U, 160.f * U, 44.f * U, Tabs[i], true, bSel ? CSpiderRed : CDim)) { P->MenuTab = i; }
+		if (bSel) { DrawRect(CSpiderRed, BX, PY + 80.f * U, 160.f * U, 3.f * U); }
 	}
 	const float CX = PX + 30.f * U, CY = PY + 150.f * U;
 	Tooltip.Reset();
@@ -784,6 +865,75 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				P->WearOutfit(o);
 			}
 		}
+		break;
+	}
+	case EyeTab::Class:
+	{
+		// le classi (come in PlanetSide 2): si cambiano solo sulla nave-casa
+		const bool bShip = P->IsAtShip();
+		for (int32 c = 0; c < EyeClass::Num; ++c)
+		{
+			const EyeClass::FInfo& CI = EyeClass::Get(c);
+			const float Y = CY + c * 100.f * U;
+			const bool bOn = P->GetClass() == c;
+			DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 92.f * U);
+			DrawRect(FLinearColor(CI.Color.R, CI.Color.G, CI.Color.B, bOn ? 1.f : 0.45f), CX, Y, bOn ? 8.f * U : 4.f * U, 92.f * U);
+			Text(CI.Name, CX + 20.f * U, Y + 8.f * U, bOn ? CI.Color : CBone, 0.7f * U);
+			Text(CI.Desc, CX + 20.f * U, Y + 42.f * U, CDim, 0.46f * U);
+			Text(FString::Printf(TEXT("V: %s"), CI.Ability), CX + 20.f * U, Y + 66.f * U, CGold, 0.44f * U);
+			Text(FString::Printf(TEXT("RESISTENZA %d%%   VELOCITA' %d%%"), FMath::RoundToInt(100.f / CI.Armor), FMath::RoundToInt(CI.Speed * 100.f)), CX + 560.f * U, Y + 12.f * U, CBone, 0.5f * U);
+			const FString Label = bOn ? FString(TEXT("IN USO")) : (bShip ? FString(TEXT("DIVENTA")) : FString(TEXT("SOLO SULLA NAVE")));
+			if (Button(PX + PW - 250.f * U, Y + 24.f * U, 210.f * U, 40.f * U, Label, !bOn && bShip, CI.Color))
+			{
+				P->SetClass(c);
+			}
+		}
+		break;
+	}
+	case EyeTab::Arsenal:
+	{
+		// l'arsenale: 60 armi, divise per posto (1-8). Quelle di un'altra fazione si vedono ma non si prendono.
+		for (int32 s = 0; s < EyeArsenal::NumSlots; ++s)
+		{
+			const bool bSel = ArsenalSlot == s;
+			if (Button(CX + s * 147.f * U, CY, 140.f * U, 34.f * U, FString::Printf(TEXT("%d %s"), s + 1, EyeArsenal::SlotName(s)), true, bSel ? CGold : CDim)) { ArsenalSlot = s; }
+		}
+		const bool bShip = P->IsAtShip();
+		const FEyeGun& Cur = P->GetGunAt(ArsenalSlot);
+		float Y = CY + 46.f * U;
+		Text(FString::Printf(TEXT("IN MANO NEL POSTO %d: %s"), ArsenalSlot + 1, *Cur.Name), CX, Y, CGold, 0.55f * U);
+		if (Cur.Arsenal >= 0 && Button(PX + PW - 300.f * U, Y - 6.f * U, 260.f * U, 34.f * U, TEXT("RIMETTI QUELLA DI BASE"), bShip, CDim))
+		{
+			P->EquipArsenal(-1, ArsenalSlot);
+		}
+		Y += 40.f * U;
+		for (int32 w = 0; w < EyeArsenal::Num(); ++w)
+		{
+			const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(w);
+			if (Wd.Slot != ArsenalSlot) { continue; }
+			const bool bCan = EyeArsenal::CanUse(Wd, P->GetClass(), P->GetFaction());
+			const bool bOn = Cur.Arsenal == w;
+			const bool bHover = MouseY >= Y && MouseY < Y + 50.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
+			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 50.f * U);
+			DrawRect(FLinearColor(Wd.Color.R, Wd.Color.G, Wd.Color.B, 1.f), CX, Y, 5.f * U, 50.f * U);
+			Text(Wd.Name, CX + 16.f * U, Y + 4.f * U, bCan ? (bOn ? CGold : CBone) : CDim, 0.52f * U);
+			Text(Wd.Desc, CX + 16.f * U, Y + 28.f * U, CDim, 0.4f * U);
+			const FString Stats = Wd.Slot == EyeArsenal::SMelee
+				? FString::Printf(TEXT("DANNO %d   COLPI/S %.1f   PORTATA %.1f m"), FMath::RoundToInt(Wd.Damage), Wd.Rate, Wd.Reach / 100.f)
+				: FString::Printf(TEXT("DANNO %d%s   COLPI/S %.1f   CARICATORE %d%s%s"), FMath::RoundToInt(Wd.Damage), Wd.Pellets > 1 ? *FString::Printf(TEXT("x%d"), Wd.Pellets) : TEXT(""), Wd.Rate, Wd.Mag, Wd.bAuto ? TEXT("   AUTO") : TEXT(""), Wd.Explode > 0.f ? TEXT("   ESPLODE") : TEXT(""));
+			Text(Stats, CX + 470.f * U, Y + 6.f * U, bCan ? CBone : CDim, 0.42f * U);
+			FString Who;
+			if (Wd.Faction >= 0) { Who = FString::Printf(TEXT("SOLO %s   "), EyeFaction::Name(Wd.Faction)); }
+			for (int32 c = 0; c < EyeClass::Num; ++c) { if (Wd.Classes & (1 << c)) { Who += FString(EyeClass::Get(c).Name).Left(4) + TEXT(" "); } }
+			Text(Who, CX + 470.f * U, Y + 28.f * U, Wd.Faction >= 0 ? EyeFaction::Color(Wd.Faction) : CDim, 0.36f * U);
+			const FString Label = bOn ? FString(TEXT("IN MANO")) : (!bCan ? FString(TEXT("NON PER TE")) : (bShip ? FString(TEXT("PRENDI")) : FString(TEXT("SULLA NAVE"))));
+			if (Button(PX + PW - 200.f * U, Y + 7.f * U, 160.f * U, 36.f * U, Label, bCan && !bOn && bShip, CGold))
+			{
+				P->EquipArsenal(w);
+			}
+			Y += 54.f * U;
+		}
+		Text(TEXT("Le armi si prendono sulla nave-casa. Quelle colorate di una fazione sono la sua tecnologia."), CX, PY + PH - 34.f * U, CDim, 0.45f * U);
 		break;
 	}
 	default:

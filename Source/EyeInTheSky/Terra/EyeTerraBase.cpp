@@ -583,6 +583,14 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 			}
 			if (y == 0 && (x == DoorX0 - 1 || x == DoorX1 + 1) && z > Deck && z <= Deck + 7) { T = Hazard; }
 			if (y == 0 && x >= DoorX0 && x <= DoorX1 && z == Deck + 7) { T = Hazard; }
+			// IL VELIERO: i fianchi sono fasciame di legno (tavole e travi scure a corsi), una cinta d'oro sotto il dorso
+			if (T == Hull && x >= 2)
+			{
+				const bool bSide = !InHull(x, y - 1, z) || !InHull(x, y + 1, z);
+				if (bSide && z >= 1 && z <= 9) { T = (z == 3 || z == 7) ? Bark : Plank; }
+				else if (bSide && z == 10) { T = HaloGold; }
+				else if (z == 0) { T = Bark; }
+			}
 			Put(x, y, z, T);
 		}
 		break;
@@ -721,6 +729,35 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 			Put(x, 10, z, Hull);
 		}
 		Put(0, 9, 19, Lamp); Put(0, 10, 19, Lamp);
+		// IL VELIERO: tre alberi sul dorso con i pennoni (le vele di luce si aprono in volo), il bompresso a prua,
+		// le lanterne di poppa e le coffe con la lanterna in cima
+		for (int32 Mx : { 16, 31, 44 })
+		{
+			const int32 Top = Mx == 31 ? 40 : 36;
+			for (int32 z = 13; z <= Top; ++z)
+			{
+				for (int32 dx = 0; dx < 2; ++dx) for (int32 dy = 0; dy < 2; ++dy) { Put(Mx + dx, 9 + dy, z, Bark); }
+			}
+			Put(Mx, 9, Top + 1, Lamp); Put(Mx + 1, 10, Top + 1, Lamp);
+			// i pennoni: travi larghe quanto la nave e oltre
+			for (int32 Yz : { 22, Top - 6 })
+			{
+				const int32 Half = Yz == 22 ? 13 : 10;
+				for (int32 y = 10 - Half; y <= 9 + Half; ++y) { Put(Mx, y, Yz, Bark); Put(Mx + 1, y, Yz, Bark); }
+				Put(Mx, 10 - Half, Yz + 1, HaloGold); Put(Mx, 9 + Half, Yz + 1, HaloGold);
+			}
+			// la coffa
+			for (int32 dx = -1; dx <= 2; ++dx) for (int32 dy = -1; dy <= 2; ++dy) { if (dx < 0 || dx > 1 || dy < 0 || dy > 1) { Put(Mx + dx, 9 + dy, Top - 3, Plank); } }
+		}
+		// il bompresso: una trave che sale in avanti dalla prua
+		for (int32 k = 0; k <= 12; ++k)
+		{
+			Put(ShipLen - 2 + k, 9, 9 + k / 2, Bark);
+			Put(ShipLen - 2 + k, 10, 9 + k / 2, Bark);
+		}
+		Put(ShipLen + 10, 9, 16, HaloGold); Put(ShipLen + 10, 10, 16, HaloGold);
+		// le lanterne di poppa
+		for (int32 y : { 2, 17 }) { Put(-1, y, 12, Lamp); Put(-1, y, 13, HaloGold); }
 		break;
 	}
 	case 4:   // NUCLEO CELESTE: il cuore di cristallo, l'oro, il neon
@@ -762,6 +799,12 @@ void AEyeTerraBase::RebuildShipExpected()
 			if (V.T) { ShipExpected.Add(V.L, V.T); }
 			else { ShipExpected.Remove(V.L); }
 		}
+	}
+	// l'EDITOR: i blocchi messi o tolti a mano (0 = tolto, e il ragno non lo rimette)
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		if (C.Value) { ShipExpected.Add(C.Key, C.Value); }
+		else { ShipExpected.Remove(C.Key); }
 	}
 }
 
@@ -834,7 +877,7 @@ void AEyeTerraBase::UpdateShipWork(float Dt)
 		Bot->Weld(Spot, WeldAt);
 		bNear = FVector::Dist2D(Bot->GetActorLocation(), Spot) < 700.f;
 	}
-	WorkAcc += Dt * (bNear ? (WorkStage >= 0 ? 150.f : 30.f) : 12.f);
+	WorkAcc += Dt * (bNear ? (WorkStage != -1 ? 150.f : 30.f) : (WorkStage == -2 ? 80.f : 12.f));
 	int32 Placed = 0;
 	while (WorkAcc >= 1.f && Work.Num() > 0)
 	{
@@ -1384,12 +1427,12 @@ void AEyeTerraBase::LaunchCells()
 	ShipCells.Reset();
 	ShipMin = FIntVector(INT_MAX);
 	ShipMax = FIntVector(INT_MIN);
-	for (int32 x = -5; x <= ShipLen + 1; ++x)
-	for (int32 y = -12; y <= ShipW + 11; ++y)
-	for (int32 z = 0; z <= 22; ++z)
+	for (int32 x = -12; x <= ShipLen + 14; ++x)
+	for (int32 y = -14; y <= ShipW + 13; ++y)
+	for (int32 z = 0; z <= 44; ++z)
 	{
 		const FIntVector V = ShipToWorld(x, y, z);
-		// solo la nave (e quello che ci hai messo dentro): non la terra su cui e' posata
+		// solo la nave (e quello che ci hai messo dentro, e quello che hai aggiunto con l'editor): non la terra su cui e' posata
 		if (W->IsSolid(V) && (ShipExpected.Contains(FIntVector(x, y, z)) || InHull(x, y, z)))
 		{
 			Cells.Add(V);
@@ -1428,6 +1471,7 @@ void AEyeTerraBase::LaunchCells()
 	EngineLight->SetAttenuationRadius(8000.f);
 	EngineLight->SetLightColor(FLinearColor(1.f, 0.45f, 0.15f));
 	EngineLight->RegisterComponent();
+	BuildSails();   // il veliero apre le vele di luce
 }
 
 FVector AEyeTerraBase::FlyPoint(const FVector& L) const
@@ -1504,6 +1548,10 @@ void AEyeTerraBase::Land(const FIntVector& Off)
 	ShipCells.Reset();
 	ShipOrigin += Off;
 	const FVector Move = FVector(Off) * VoxelSize;
+	ClearSails();
+	bSummoned = false;
+	WarpTime = -1.f;
+	WarpCharge = 0.f;
 	if (ShipMesh) { ShipMesh->DestroyComponent(); ShipMesh = nullptr; }
 	if (EngineLight) { EngineLight->DestroyComponent(); EngineLight = nullptr; }
 	for (UPointLightComponent* L : ShipLights)
@@ -1724,8 +1772,14 @@ void AEyeTerraBase::UpdateShipVisual(float Dt)
 {
 	const float Speed = ShipVel.Size();
 	// rolla e beccheggia un poco, come una barca nell'aria (solo la mesh: chi e' dentro non scivola)
-	const FVector Shake = LaunchTime < 3.5f ? FMath::VRand() * 6.f * LaunchTime : FVector(0, 0, FMath::Sin(Time * 0.9f) * 6.f);
-	ShipMesh->SetWorldLocationAndRotation(FlyPoint(LaunchStart) + Shake, ShipQuat);
+	// GAME FEEL: niente tremolio a caso, un rollio morbido (rumore lento); in virata la nave si inclina, in salita
+	// alza la prua. Solo la mesh e le vele: chi cammina dentro resta sul suo pavimento dritto.
+	const float Settle = FMath::Clamp(1.f - LaunchTime / 3.5f, 0.f, 1.f);
+	const FVector Shake = FVector(FMath::PerlinNoise1D(Time * 7.f) * 10.f * Settle, FMath::PerlinNoise1D(Time * 7.f + 30.f) * 10.f * Settle, FMath::Sin(Time * 0.9f) * 6.f + FMath::PerlinNoise1D(Time * 0.5f + 70.f) * 8.f);
+	const FVector Pivot = FlyPoint(ShipPivot);
+	const FQuat Tilt = FQuat(GetShipForward(), FMath::DegreesToRadians(Bank)) * FQuat(FVector::CrossProduct(GetShipForward(), FVector::UpVector).GetSafeNormal(), FMath::DegreesToRadians(PitchTilt));
+	const FQuat Q = Tilt * ShipQuat;
+	ShipMesh->SetWorldLocationAndRotation(Pivot + Tilt.RotateVector(FlyPoint(LaunchStart) - Pivot) + Shake, Q);
 	if (EngineLight) { EngineLight->SetIntensity((0.35f + FMath::Min(1.f, Speed / 3000.f)) * 40000.f); }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
@@ -1810,7 +1864,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	if (!bOwner)
 	{
 		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { ApplyNetShip(NS->Ship); }
-		if (bFlying && ShipMesh) { UpdateShipVisual(Dt); }
+		if (bFlying && ShipMesh) { UpdateVoyage(Dt, Me, false); UpdateShipVisual(Dt); }
 		return;
 	}
 
@@ -1823,6 +1877,29 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	if (LaunchTime < 2.5f)
 	{
 		Want = FVector(0, 0, 900.f * FMath::Min(1.f, LaunchTime / 1.2f));   // si stacca dal cantiere
+	}
+	else if (WarpTime >= 0.f)
+	{
+		// OLTRE LA LUCE: la nave tira dritta (il salto vero lo fa UpdateWarp)
+		Want = GetShipForward() * 60000.f;
+		MaxSpeed = 60000.f;
+	}
+	else if (bSummoned && !bLanding)
+	{
+		// CHIAMATA (K): vola da chi l'ha chiamata, alta sopra il terreno, poi si posa accanto
+		const FVector Here = GetShipCenter();
+		FVector To = SummonSpot - Here;
+		To.Z = 0.f;
+		const float Dist = To.Size();
+		Want = To.GetSafeNormal() * FMath::Min(9000.f * SpaceScale, 600.f + Dist * 1.2f);
+		Want.Z = Alt < 5000.f ? 1500.f : (Alt > 12000.f ? -2500.f : 0.f);
+		MaxSpeed = 9000.f * SpaceScale;
+		if (Dist > 1500.f) { TurnTo = To.Rotation().Yaw; }
+		if (Dist < 1600.f)
+		{
+			bLanding = true;
+			if (AEyeSurvivor* Sm = Summoner.Get()) { Sm->ShowMessage(TEXT("LA NAVE E' ARRIVATA: SI POSA"), 2.5f, true); }
+		}
 	}
 	else if (bLanding)
 	{
@@ -1844,7 +1921,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		// si guida dove guardi: anche in su e in giu'; la prua si gira verso la vista
 		const FRotator V(R->GetView().Pitch, R->GetView().Yaw, 0.f);
 		const FVector F = V.Vector(), Rt = FRotationMatrix(FRotator(0.f, V.Yaw, 0.f)).GetUnitAxis(EAxis::Y);
-		const bool bBoost = Down(EKeys::LeftShift);
+		// la spinta (Shift) brucia l'energia stellare: a secco si va piano
+		const bool bBoost = Down(EKeys::LeftShift) && Energy > 0.5f;
+		if (bBoost && (Down(EKeys::W) || Down(EKeys::SpaceBar))) { Energy = FMath::Max(0.f, Energy - 2.2f * Dt); }
 		MaxSpeed = (bBoost ? 12000.f : 3500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
 		if (Down(EKeys::W)) { Want += F; }
 		if (Down(EKeys::S)) { Want -= F * 0.6f; }
@@ -1859,7 +1938,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	// accelera con peso, ma la spinta verticale e' forte
 	const FVector OldOff = ShipOffset;
 	const FQuat OldQ = ShipQuat;
-	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, Want.Size() > 9000.f ? 2.2f : 1.4f);
+	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, WarpTime >= 0.f ? 4.f : (Want.Size() > 9000.f ? 2.2f : 1.4f));
 	// non entra nel terreno: sotto i 12 m dal suolo spinge in su
 	if (Alt < 1200.f && LaunchTime > 2.5f && !bLanding) { ShipVel.Z = FMath::Max(ShipVel.Z, (1200.f - Alt) * 2.f); }
 	// senza il nucleo celeste non si esce dal cielo
@@ -1904,6 +1983,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				return;
 			}
 		}
+	}
+	UpdateVoyage(Dt, Me, true);
+	if (!bFlying)
+	{
+		return;
 	}
 	UpdateShipVisual(Dt);
 	if (R && bSeated)
@@ -2017,5 +2101,13 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	CheckRefit();
+	UpdateEditor(Dt);
 	UpdateLaunch(Dt);
+	if (!bFlying)
+	{
+		// posata: l'energia si ricarica piano col sole del giorno
+		Energy = FMath::Min(100.f, Energy + Dt * 0.4f);
+		FovKick = FMath::FInterpTo(FovKick, 0.f, Dt, 3.f);
+	}
 }

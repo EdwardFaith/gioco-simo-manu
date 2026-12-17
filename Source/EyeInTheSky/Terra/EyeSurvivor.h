@@ -38,7 +38,7 @@ class AEyeTerraEnemy;
 enum class EEyeMenu : uint8 { None, Spider, Trade, Map };
 
 /** Le schede del menu del ragno. */
-namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Num }; }
+namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Class, Arsenal, Num }; }
 
 /** L'armadio del ragno: i vestiti (colore di maniche e guanti, piccoli vantaggi). */
 namespace EyeOutfits
@@ -94,6 +94,11 @@ struct FEyeGun
 	/** Esplode dove colpisce (raggio in cm, 0: no): il lanciarazzi. */
 	float Explode = 0.f;
 	FLinearColor Tracer = FLinearColor(1.f, 0.75f, 0.35f);
+	/** ARSENALE: l'arma dell'arsenale in questo posto (-1 quella di base), la striscia accesa, la portata in mischia. */
+	int32 Arsenal = -1;
+	bool bGlow = false;
+	bool bSilent = false;
+	float Reach = 260.f;
 	FName Sound;
 	USceneComponent* Model = nullptr;
 	USceneComponent* Muzzle = nullptr;
@@ -113,6 +118,9 @@ struct FEyeSurvivorInput
 	bool bFire = false, bFirePressed = false;
 	bool bAim = false;
 	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
+	bool bAbility = false;   // V a piedi: l'abilita' della classe
+	bool bCallShip = false;  // K: la nave vola da te
+	bool bShipEditor = false;   // N: l'editor della nave
 	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
 	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bEscape = false;
 	int32 SelectWeapon = -1;
@@ -268,6 +276,22 @@ public:
 	/** La siringa e la rinascita riattaccano tutto. */
 	void RestoreLimbs();
 
+	// --- CLASSI E ARSENALE (Terra/EyeArsenal) ---
+	int32 GetClass() const { return Class; }
+	/** Cambia classe (solo sulla nave-casa, o vicino): le armi che la classe non puo' portare tornano quelle di base. */
+	bool SetClass(int32 InClass);
+	/** Mette un'arma dell'arsenale nel suo posto (-1: rimette quella di base del posto Slot). */
+	bool EquipArsenal(int32 Weapon, int32 Slot = -1);
+	/** Sei sulla nave-casa (o a due passi)? Li' si cambia classe e arsenale. */
+	bool IsAtShip() const;
+	float GetAbilityCooldown() const { return AbilityCD; }
+	float GetAbilityTime() const { return AbilityTime; }
+	bool IsCloaked() const { return Class == 0 && AbilityTime > 0.f; }
+	float GetJetFuel() const { return JetFuel; }
+	/** L'editor della nave (AEyeTerraBase): si vola libero, niente armi. */
+	void SetShipEditing(bool b) { bShipEditing = b; Vel = FVector::ZeroVector; RefreshViewModel(); }
+	bool IsShipEditing() const { return bShipEditing; }
+
 private:
 	// rete
 	UPROPERTY(Replicated) FEyeNetPose Pose;
@@ -364,6 +388,21 @@ private:
 
 	FEyeSurvivorInput In;
 	FEyeGun Guns[NumGuns];
+	// classi e arsenale
+	FEyeGun BaseGuns[NumGuns];
+	int32 Class = 1;
+	bool bShipEditing = false;
+	float AbilityCD = 0.f;
+	float AbilityTime = 0.f;
+	float JetFuel = 1.f;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunAccents;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PickHead;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Blade;
+	void UseAbility();
+	void UpdateAbility(float Dt);
+	void ApplyGunLook(int32 Slot);
+	void SaveLoadout() const;
+	void LoadLoadout();
 	int32 Current = 1;
 	int32 Grenades = 3;
 

@@ -78,3 +78,28 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
     braccia e gambe), giocatori (testa staccata se ucciso alla testa, `EyeLimb::Head`).
   - Prove: `-EyeSpaceTest` (ora gira la nave di 40 gradi e fotografa le 3 fazioni) e
     `-EyeShipNetTest` (in rete: chi ospita decolla e gira la nave, chi entra la segue).
+
+- 2026-12-17, Claude di Edward (ramo `multiplayer`, poi `main`): PIANETI, VELIERO, CLASSI, ARSENALE.
+  - PIANETI INFINITI: stesso mondo, un pianeta ogni 200 km lungo X (`EyeTerra::PlanetAt/Planet()` in
+    `EyeTerraGen.*`). Il pianeta 0 e' Terra; gli altri sono procedurali: nome, 2-3 biomi selvaggi,
+    erba/foglie/tronchi di altro materiale, colline, colore del cielo (`EyeTerraSky`), fauna
+    (`UpdateSpawns`: sciami, bestie, macchine, niente) e una fazione padrona (citta' solo se ce l'ha).
+  - GUERRE TRA FAZIONI: `AEyeTerraDirector::UpdateWar/SpawnSquad`, soldati = nemici umani con
+    `MakeSoldier` (Team 5..7, armatura col colore e lo stemma, arma della fazione in `FireBurstShot`).
+  - SALTO OLTRE LA LUCE: nello spazio i pianeti vicini sono sfere nel cielo (`Space/EyeTerraPlanets.cpp`);
+    in plancia guardi un pianeta e tieni J: tunnel, `ShipOffset.X` salta al nuovo pianeta (gli altri
+    computer lo copiano: salto > 4000 = scatto). Costa 30 ENERGIA STELLARE.
+  - IL VELIERO (`Terra/EyeShipVoyage.cpp`, stessa classe `AEyeTerraBase`): fasciame di legno, tre alberi
+    con pennoni e bompresso (tappa 1 e 3; le navi vecchie le "rifa'" il ragno gratis, `CheckRefit`),
+    vele di luce (mesh sulle vele) che caricano l'energia; inclinazione in virata, FOV con la velocita'.
+    K a piedi: la nave vola da te e si posa (`CallShip`). N vicino alla nave posata: EDITOR (voli,
+    LMB metti, RMB togli, rotella pezzo; `ShipCustom` entra in `ShipExpected`). In plancia LMB:
+    cannoni di prua verso il mirino. Le palle del giocatore scavano il terreno (`Detonate`), quelle
+    pirata staccano blocchi dalla nave in volo (`BlastShip` + `AEyeVoxelWorld::BuildCellMesh`).
+  - CLASSI (`Terra/EyeArsenal.*`, `EyeSurvivorClass.cpp`): Infiltrato, Assalto leggero (jetpack),
+    Medico, Ingegnere, Assalto pesante, MAX; abilita' su V; si cambiano sulla nave (menu TAB, CLASSE).
+  - ARSENALE: 60 armi nuove (11 da mischia, spade laser comprese), alcune di una sola fazione; vanno
+    in uno degli 8 posti (menu TAB, ARSENALE, sulla nave). Classe e armi salvate in GameUserSettings.
+  - Da fare: l'editor e le armi dell'arsenale non viaggiano ancora in rete (le modifiche alla nave
+    si vedono come blocchi, ma il decollo degli altri non le conta); unire due navi in una ("megazord")
+    serve prima una nave per giocatore.

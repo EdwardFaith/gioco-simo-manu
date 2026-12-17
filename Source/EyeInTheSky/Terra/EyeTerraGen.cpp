@@ -157,6 +157,84 @@ namespace EyeTerra
 	}
 
 	// ------------------------------------------------------------------
+	// I pianeti: generati dal loro numero (sempre uguali, per tutti i giocatori)
+	// ------------------------------------------------------------------
+	namespace
+	{
+		FRWLock GPlanetLock;
+		TMap<int32, TUniquePtr<FPlanetInfo>> GPlanets;
+
+		FPlanetInfo MakePlanet(int32 I)
+		{
+			FPlanetInfo P;
+			P.SysPos = FVector(I * 1.0f, FMath::Sin(I * 1.7f) * 0.8f, FMath::Cos(I * 2.3f) * 0.3f);
+			if (I == 0)
+			{
+				P.Name = TEXT("TERRA");
+				P.Desc = TEXT("CASA. CENERE, OCCHI E CITTA' MORTE");
+				P.Color = FLinearColor(0.32f, 0.28f, 0.22f);
+				P.Atmo = FLinearColor(1.f, 0.75f, 0.55f);
+				P.Size = 0.12f;
+				return P;
+			}
+			const uint32 H = Hash(I, 0x5EED, 0x91A7E7u);
+			FRandomStream R((int32)(H & 0x7FFFFFFF));
+			// il nome: due o tre sillabe
+			static const TCHAR* Syl[] = { TEXT("KA"), TEXT("VOR"), TEXT("ZEL"), TEXT("THU"), TEXT("MIR"), TEXT("OSS"), TEXT("NEX"), TEXT("ARI"), TEXT("DRU"), TEXT("YLL"),
+				TEXT("QUA"), TEXT("SEB"), TEXT("ORM"), TEXT("ILU"), TEXT("GAR"), TEXT("PHE"), TEXT("TOK"), TEXT("UNA"), TEXT("REX"), TEXT("LIO"), TEXT("CAR"), TEXT("NEB") };
+			const int32 NS = UE_ARRAY_COUNT(Syl);
+			P.Name = FString(Syl[R.RandRange(0, NS - 1)]) + Syl[R.RandRange(0, NS - 1)];
+			if (R.FRand() < 0.4f) { P.Name += Syl[R.RandRange(0, NS - 1)]; }
+			P.Name += FString::Printf(TEXT("-%d"), FMath::Abs(I) * 7 + R.RandRange(1, 6));
+			// i biomi: due o tre
+			static const EBiome Wild[] = { EBiome::EyeForest, EBiome::Fungal, EBiome::Crater, EBiome::Ashlands, EBiome::Mountains, EBiome::FleshSwamp, EBiome::GlassDesert, EBiome::Winter };
+			const int32 NB = R.RandRange(2, 3);
+			P.BiomeMask = (1u << (uint32)EBiome::Sea) | (1u << (uint32)EBiome::Shore) | (1u << (uint32)EBiome::City) | (1u << (uint32)EBiome::Industrial);
+			FString BiomeText;
+			for (int32 k = 0; k < NB; ++k)
+			{
+				const EBiome B = Wild[R.RandRange(0, UE_ARRAY_COUNT(Wild) - 1)];
+				if (!(P.BiomeMask & (1u << (uint32)B)))
+				{
+					P.BiomeMask |= 1u << (uint32)B;
+					BiomeText += (BiomeText.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(BiomeName(B));
+				}
+			}
+			// la flora: l'erba, le foglie e i tronchi di un altro mondo
+			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, NeonGreen, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
+			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, NeonRed, Iris, IrisGold, HaloGold, Vein, NeonGreen, PaleCap };
+			static const uint8 Woods[] = { Bark, Bone, Marble, FleshDark, PaleCap, DarkRock, Coral, RustMetal };
+			P.Grass = Grasses[R.RandRange(0, UE_ARRAY_COUNT(Grasses) - 1)];
+			P.Leaf = Leaves[R.RandRange(0, UE_ARRAY_COUNT(Leaves) - 1)];
+			P.Wood = Woods[R.RandRange(0, UE_ARRAY_COUNT(Woods) - 1)];
+			P.Fauna = (uint8)R.RandRange(1, 4);
+			P.Hills = R.FRandRange(0.45f, 1.9f);
+			P.Owner = R.FRand() < 0.6f ? (uint8)R.RandRange(0, 2) : 255;
+			P.Size = R.FRandRange(0.06f, 0.16f);
+			P.bRing = R.FRand() < 0.3f;
+			const FLinearColor G = Block(P.Grass).Color;
+			P.Atmo = FLinearColor::MakeFromHSV8((uint8)R.RandRange(0, 255), (uint8)R.RandRange(60, 200), 255);
+			P.Color = FLinearColor::LerpUsingHSV(G, P.Atmo, 0.25f);
+			static const TCHAR* FaunaText[] = { TEXT(""), TEXT("SCIAMI"), TEXT("BESTIE GIGANTI"), TEXT("MACCHINE SELVATICHE"), TEXT("NIENTE DI VIVO") };
+			static const TCHAR* Owners[] = { TEXT("SEGUACI DELL'OCCHIO"), TEXT("FEDELI"), TEXT("FNORD") };
+			P.Desc = FString::Printf(TEXT("%s. FAUNA: %s. %s"), *BiomeText, FaunaText[P.Fauna],
+				P.Owner == 255 ? TEXT("NESSUNA FAZIONE") : *FString::Printf(TEXT("GUERRA: LO TENGONO I %s"), Owners[P.Owner]));
+			return P;
+		}
+	}
+
+	const FPlanetInfo& Planet(int32 Index)
+	{
+		{
+			FReadScopeLock Lock(GPlanetLock);
+			if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
+		}
+		FWriteScopeLock Lock(GPlanetLock);
+		if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
+		return *GPlanets.Add(Index, MakeUnique<FPlanetInfo>(MakePlanet(Index)));
+	}
+
+	// ------------------------------------------------------------------
 	// Rumore
 	// ------------------------------------------------------------------
 	static FORCEINLINE float P2(float X, float Y) { return FMath::PerlinNoise2D(FVector2D(X, Y)); }
@@ -252,6 +330,12 @@ namespace EyeTerra
 	{
 		const uint32 H = Hash(CellX, CellY, Seed ^ 0xC17C17u);
 		const bool bHome = (CellX == 0 && CellY == 0);
+		// gli altri pianeti: citta' solo dove una fazione ha le sue basi (piu' rade)
+		const int32 Pl = PlanetAt(CellX * CityCell + CityCell / 2);
+		if (Pl != 0 && (Planet(Pl).Owner == 255 || Hash01(H ^ 0x9A7u) > 0.5f))
+		{
+			return false;
+		}
 		if (!bHome && Hash01(H) > 0.42f)
 		{
 			return false;
@@ -311,6 +395,13 @@ namespace EyeTerra
 		FColumnSample S;
 		float H, MM;
 		RawHeight(X, Y, H, MM);
+		const int32 PlanetIdx = PlanetAt(X);
+		const FPlanetInfo* PInfo = PlanetIdx != 0 ? &Planet(PlanetIdx) : nullptr;
+		if (PInfo)
+		{
+			// ogni pianeta ha il suo rilievo (piatto, mosso, montagne altissime)
+			H = WaterLevel + 6.f + (H - WaterLevel - 6.f) * PInfo->Hills;
+		}
 		S.MountainMask = MM;
 		const float Temp = Fbm(X / 2600.f, Y / 2600.f, 3, 100.f);
 		const float Moist = Fbm(X / 2100.f, Y / 2100.f, 3, -50.f);
@@ -396,6 +487,34 @@ namespace EyeTerra
 				S.Biome = EBiome::Winter;
 				S.Top = AshSnow;
 				S.Sub = Dirt;
+			}
+		}
+		// gli altri pianeti: solo i loro biomi (gli altri diventano uno dei loro, scelto dal clima)
+		if (PInfo && S.Biome != EBiome::City && S.Biome != EBiome::Industrial && S.Biome != EBiome::Sea && S.Biome != EBiome::Shore
+			&& !(PInfo->BiomeMask & (1u << (uint32)S.Biome)))
+		{
+			EBiome Allowed[16];
+			int32 N = 0;
+			for (int32 b = 0; b < (int32)EBiome::Num; ++b)
+			{
+				const EBiome B = (EBiome)b;
+				if ((PInfo->BiomeMask & (1u << b)) && B != EBiome::City && B != EBiome::Industrial && B != EBiome::Sea && B != EBiome::Shore) { Allowed[N++] = B; }
+			}
+			if (N > 0)
+			{
+				const float Pick = FMath::Clamp((Temp + Moist) * 0.5f + 0.5f, 0.f, 0.999f);
+				S.Biome = Allowed[FMath::Clamp((int32)(Pick * N), 0, N - 1)];
+				switch (S.Biome)
+				{
+				case EBiome::EyeForest: S.Top = RedGrass; S.Sub = Dirt; break;
+				case EBiome::Fungal: S.Top = Moss; S.Sub = Dirt; break;
+				case EBiome::Crater: S.Top = Ash; S.Sub = Dirt; break;
+				case EBiome::Mountains: S.Top = Rock; S.Sub = Rock; break;
+				case EBiome::FleshSwamp: S.Top = FleshDark; S.Sub = Flesh; break;
+				case EBiome::GlassDesert: S.Top = Sand; S.Sub = Sand; break;
+				case EBiome::Winter: S.Top = AshSnow; S.Sub = Dirt; break;
+				default: S.Top = AshGrass; S.Sub = Dirt; break;
+				}
 			}
 		}
 		// Chiazze: il suolo non e' mai uniforme
@@ -1296,6 +1415,18 @@ namespace EyeTerra
 					break;
 				}
 			}
+		}
+		// gli altri pianeti: un'altra flora (l'erba, le foglie e i tronchi cambiano materia e colore)
+		if (const int32 Pl = PlanetAt(X0 + ChunkSize / 2); Pl != 0)
+		{
+			const FPlanetInfo& PFlora = Planet(Pl);
+			uint8 Map[256];
+			for (int32 i = 0; i < 256; ++i) { Map[i] = (uint8)i; }
+			auto Swap = [&Map](uint8 From, uint8 To) { if (To) { Map[From] = To; Map[From | BloodFlag] = To | BloodFlag; } };
+			for (uint8 G : { (uint8)AshGrass, (uint8)RedGrass, (uint8)Moss }) { Swap(G, PFlora.Grass); }
+			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap, (uint8)Seaweed }) { Swap(L, PFlora.Leaf); }
+			Swap(Bark, PFlora.Wood);
+			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		if (OutSamples)
 		{

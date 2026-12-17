@@ -8,6 +8,7 @@
 #include "Core/EyeAssets.h"
 #include "Space/EyeTerraSpace.h"   // SPAZIO
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeArsenal.h"
 #include "Net/EyeNet.h"
 #include "EyeInTheSky.h"
 
@@ -690,12 +691,15 @@ void AEyeSurvivor::BuildViewModel()
 		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
 		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
 		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f);                                   // l'occhio
-		Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));  // il cuneo
-		Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"));     // la punta
-		Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")); // il filo lucido
-		Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone"));        // lo scalpello
-		Box(G.Moving, FVector(31, 0, 30.6f), FVector(3.f, 2.f, 1.6f), DryBlood, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f));                                   // l'occhio
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")));  // il cuneo
+		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
+		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
+		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
+		PickHead.Add(Box(G.Moving, FVector(31, 0, 30.6f), FVector(3.f, 2.f, 1.6f), DryBlood, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")));
+		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
+		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Blade->SetHiddenInGame(true);
 		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
 		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
 	}
@@ -812,10 +816,24 @@ void AEyeSurvivor::BuildViewModel()
 		G.Muzzle = Part(M, FVector(44.5f, 0, 1.5f));
 		BuildHands(M, FVector(-6.f, 0, -4.f), FVector(14.f, 0, -2.f), 2.4f);
 	}
+	// ARSENALE: una striscia accesa lungo la canna (il colore della tecnologia dell'arma), spenta sulle armi di base
+	GunAccents.Reset();
+	for (int32 i = 0; i < NumGuns; ++i)
+	{
+		UStaticMeshComponent* Acc = nullptr;
+		if (!Guns[i].bMelee && Guns[i].Muzzle)
+		{
+			Acc = Box(Guns[i].Muzzle, FVector(-14.f, 0.f, 2.4f), FVector(18.f, 0.9f, 0.7f), FLinearColor(1.f, 1.f, 1.f), 0.2f, 0.f, 12.f);
+		}
+		GunAccents.Add(Acc);
+		BaseGuns[i] = Guns[i];
+	}
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
 		Guns[i].Model->SetVisibility(i == Current, true);
+		ApplyGunLook(i);
 	}
+	LoadLoadout();
 
 	// --- Lo scarpone per il calcio e le esecuzioni ---
 	Boot = Part(Camera, FVector(10, 4, -90));
@@ -1037,6 +1055,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
+	In.bAbility = Press(EKeys::V) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
 	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
@@ -1072,6 +1091,19 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }
 	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
+	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
+	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; }
+	In.bCallShip = Press(EKeys::K) && !bRiding;
+	In.bShipEditor = Press(EKeys::N) && !bRiding && !bShipEditing;
+	// l'editor della nave: il mouse mette e toglie blocchi, la rotella sceglie il pezzo
+	if (bShipEditing)
+	{
+		In.bFire = In.bFirePressed = In.bAim = false;
+		In.bKick = In.bPower = In.bBuild = In.bUse = In.bGrenade = In.bAbility = In.bReload = false;
+		In.SelectWeapon = -1;
+		In.Scroll = 0;
+		bWheelOpen = false;
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -1102,6 +1134,22 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		Vel = FVector::ZeroVector;
 		MoveState.bGround = true;
 		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		W->Focus = Feet;
+		return;
+	}
+	if (bShipEditing)
+	{
+		// l'editor: si vola liberi attorno alla nave (attraverso i blocchi), Spazio su, Ctrl giu', Shift veloce
+		const FVector Look = FRotator(Pitch, Yaw, 0.f).Vector();
+		const FVector Rt = FRotationMatrix(FRotator(0.f, Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+		FVector Fly = Look * In.Move.X + Rt * In.Move.Y + FVector(0, 0, (In.bJump ? 1.f : 0.f) - (In.bCrouch ? 1.f : 0.f));
+		if (Fly.SizeSquared() > 1.f) { Fly.Normalize(); }
+		Vel = FMath::VInterpTo(Vel, Fly * (In.bSprint ? 3200.f : 1300.f), Dt, 8.f);
+		Feet += Vel * Dt;
+		SetActorLocation(Feet);
+		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		MoveState.bGround = false;
+		FallSpeed = 0.f;
 		W->Focus = Feet;
 		return;
 	}
@@ -1153,6 +1201,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	float Speed = (bCrouched ? 330.f : (bSprinting ? 960.f : 600.f)) * EyeOutfits::Get(Outfit).Speed;
 	if (bInWater) { Speed *= 0.55f; }
 	if (AimAlpha > 0.5f) { Speed *= 0.7f; }
+	// la classe: il MAX e' lento (ma con la CARICA corre il doppio), l'assalto leggero svelto
+	Speed *= EyeClass::Get(Class).Speed * ((Class == EyeClass::Max && AbilityTime > 0.f) ? 2.4f : 1.f);
 
 	if (bSliding)
 	{
@@ -1209,6 +1259,20 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 
 	Vel.Z -= Gravity * Dt * (bInWater ? 0.45f : 1.f);
+	// ASSALTO LEGGERO: il jetpack (tieni SPAZIO in aria)
+	if (Class == EyeClass::LightAssault && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
+	{
+		Vel.Z = FMath::Min(Vel.Z + (Gravity + 1100.f) * Dt, 650.f);
+		JetFuel = FMath::Max(0.f, JetFuel - Dt / 2.6f);
+		if (AEyeTerraFX* JFX = AEyeTerraFX::Get(this); JFX && FMath::FRand() < 0.5f)
+		{
+			JFX->Smoke(Feet + FVector(0, 0, 60.f) - FRotator(0.f, Yaw, 0.f).Vector() * 30.f, 1, 12.f, FLinearColor(0.5f, 0.45f, 0.4f), 0.6f, -200.f);
+		}
+	}
+	else if (bGround)
+	{
+		JetFuel = FMath::Min(1.f, JetFuel + Dt / 3.f);
+	}
 	Vel.Z = FMath::Max(Vel.Z, bInWater ? -500.f : -5000.f);
 	FallSpeed = Vel.Z;
 
@@ -1376,6 +1440,12 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	if (bSprinting) { TargetFov = 103.f; }
 	if (bSliding) { TargetFov = 108.f; }
 	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : 72.f, AimAlpha);
+	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce
+	if (AEyeTerraBase* FB = AEyeTerraBase::Get(this))
+	{
+		FVector Dummy;
+		if (FB->IsFlying() && (bRiding || FB->IsAboard(GetActorLocation(), Dummy))) { TargetFov += FB->GetFovKick(); }
+	}
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
 	Camera->SetFieldOfView(Fov);
 	// le armi hanno un campo visivo loro: non si deformano correndo, si avvicinano mirando
@@ -1525,7 +1595,7 @@ void AEyeSurvivor::Fire()
 			P.Rot = FMath::VRand().ToOrientationQuat();
 			P.Life = FMath::FRandRange(0.03f, 0.08f);
 			P.Gravity = 0.f;
-			P.Color = FLinearColor(1.f, 0.55f, 0.15f);
+			P.Color = G.bGlow ? G.Tracer : FLinearColor(1.f, 0.55f, 0.15f);
 			P.Emissive = 40.f;
 			P.Flags = EyeFX::Shrink;
 			FX->Spawn(P, true);
@@ -1557,10 +1627,10 @@ void AEyeSurvivor::Fire()
 		PumpTimer = 0.62f;
 	}
 
-	// Gli spari si sentono: chi e' vicino viene a vedere
+	// Gli spari si sentono: chi e' vicino viene a vedere (le armi silenziate quasi no)
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
-		if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 7000.f)
+		if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < (G.bSilent ? 600.f : 7000.f))
 		{
 			It->Alert(GetActorLocation());
 		}
@@ -2011,6 +2081,8 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
+	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
+	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
 	bool bHeadShot = false;
 	if (Event.IsOfType(FPointDamageEvent::ClassID))
@@ -2159,6 +2231,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateMenus(Dt);
 		UpdateMovement(Dt);
 		UpdateWeapon(Dt);
+		UpdateAbility(Dt);
 		UpdateExecution(Dt);
 		UpdateGrenades(Dt);
 		UpdateCamera(Dt);
@@ -2206,7 +2279,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !bDead && !(LostLimbs & EyeLimb::ArmR);   // senza braccio destro l'arma e' caduta
+	const bool bShow = !Driving.IsValid() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing;   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{

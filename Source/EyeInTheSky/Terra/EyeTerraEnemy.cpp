@@ -328,12 +328,71 @@ void AEyeTerraEnemy::BeginPlay()
 	case EEyeEnemyKind::Bandit: case EEyeEnemyKind::Brute: case EEyeEnemyKind::Civilian: case EEyeEnemyKind::Trader: BuildHuman(); break;
 	default: BuildDaisy(); break;
 	}
+	if (EyeTeam::IsFaction(Team) && IsHuman()) { ApplyFactionLook(); }
 	Home = GetActorLocation();
 	WanderTarget = Home;
 	Yaw = FMath::FRandRange(0.f, 360.f);
 	FireTimer = FMath::FRandRange(1.f, 2.5f);
 	VoiceTimer = FMath::FRandRange(2.f, 8.f);
 	SideSign = FMath::RandBool() ? 1.f : -1.f;
+}
+
+void AEyeTerraEnemy::MakeSoldier(int32 InFaction, bool bFriendly)
+{
+	Team = (uint8)(EyeTeam::FactionFirst + FMath::Clamp(InFaction, 0, 2));
+	bHostileToPlayer = !bFriendly;
+	bArmed = true;
+	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); }
+}
+
+void AEyeTerraEnemy::ApplyFactionLook()
+{
+	if (bFactionLook || Torso == INDEX_NONE)
+	{
+		return;
+	}
+	bFactionLook = true;
+	const int32 F = GetSoldierFaction();
+	const FLinearColor C = EyeFaction::Color(F);
+	const FLinearColor Dark = C * 0.18f;
+	const FLinearColor Plate = F == 1 ? FLinearColor(0.75f, 0.7f, 0.58f) : (F == 2 ? FLinearColor(0.05f, 0.09f, 0.04f) : FLinearColor(0.04f, 0.035f, 0.035f));
+	// la corazza: piastre sul petto e sulla schiena, spalline col colore della fazione
+	AddBox(Torso, FVector(12.5f, 0, 40), FVector(6, 34, 30), Plate, 0.4f, 0.6f);
+	AddBox(Torso, FVector(-12.5f, 0, 40), FVector(6, 34, 30), Plate, 0.4f, 0.6f);
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		AddBox(Torso, FVector(0, s * 21.f, 54), FVector(22, 14, 9), C, 0.5f, 0.3f, 0.6f, FRotator(0, 0, s * 12.f));
+	}
+	// l'emblema: Seguaci un occhio rosso, Fedeli un sole d'oro, Fnord tre punti verdi
+	if (F == 0)
+	{
+		AddBox(Torso, FVector(15.8f, 0, 42), FVector(2, 12, 8), FLinearColor(0.8f, 0.75f, 0.7f), 0.5f, 0.f, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Torso, FVector(16.6f, 0, 42), FVector(2, 5, 5), C, 0.4f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
+	else if (F == 1)
+	{
+		AddBox(Torso, FVector(15.8f, 0, 42), FVector(2, 11, 11), C, 0.3f, 0.8f, 3.f, FRotator(0, 0, 45));
+		AddBox(Torso, FVector(16.2f, 0, 42), FVector(2, 11, 11), C, 0.3f, 0.8f, 3.f);
+	}
+	else
+	{
+		for (int32 k = 0; k < 3; ++k) { AddBox(Torso, FVector(15.8f, -7.f + k * 7.f, 42.f + (k == 1 ? 5.f : 0.f)), FVector(2, 4, 4), C, 0.4f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+	}
+	// l'elmo con la visiera che brilla
+	if (Head != INDEX_NONE)
+	{
+		AddBox(Head, FVector(0, 0, 28), FVector(22, 20, 16), Plate, 0.4f, 0.6f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Head, FVector(9.5f, 0, 24), FVector(4, 16, 5), C, 0.2f, 0.f, 10.f);
+		if (F == 2)
+		{
+			// i Fnord: antenne
+			for (int32 s = -1; s <= 1; s += 2) { AddBox(Head, FVector(2, s * 6.f, 42), FVector(2, 2, 22), Dark, 0.6f, 0.f, 0.f, FRotator(0, 0, s * 20.f), TEXT("Cylinder")); }
+		}
+		else if (F == 1)
+		{
+			AddBox(Head, FVector(-4, 0, 36), FVector(6, 4, 14), C, 0.4f, 0.8f, 1.f);   // la cresta
+		}
+	}
 }
 
 FVector AEyeTerraEnemy::GetHeadLocation() const
@@ -795,6 +854,11 @@ bool AEyeTerraEnemy::CanSee(AActor* At) const
 	{
 		return false;
 	}
+	// l'INFILTRATO con la mimetica accesa: lo vedi solo a due passi
+	if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(At))
+	{
+		if (S->IsCloaked() && FVector::Dist(S->GetActorLocation(), GetActorLocation()) > 350.f) { return false; }
+	}
 	return W->LineOfSight(GetHeadLocation(), EyeOf(At));
 }
 
@@ -810,7 +874,14 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	const float Dist = FVector::Dist(Muzzle, AimAt);
 	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(1.8f + Dist / 2500.f));
 	const float Dmg = (Kind == EEyeEnemyKind::Raider) ? 16.f : (Team == EyeTeam::Allies ? 22.f : (Kind == EEyeEnemyKind::Civilian ? 12.f : 14.f));
-	D->FireBullet(Muzzle, Dir * 5200.f, Dmg, this);
+	// i soldati delle fazioni: ognuno con la tecnologia sua
+	switch (GetSoldierFaction())
+	{
+	case 0: D->FireBullet(Muzzle, Dir * 9500.f, 13.f, this, FLinearColor(1.f, 0.08f, 0.05f)); break;                 // Seguaci: laser rosso, velocissimo
+	case 1: D->FireBullet(Muzzle, Dir * 4200.f, 16.f, this, FLinearColor(1.f, 0.8f, 0.25f), 140.f); break;         // Fedeli: plasma d'oro che scoppia
+	case 2: for (int32 k = 0; k < 3; ++k) { D->FireBullet(Muzzle, FMath::VRandCone(Dir, 0.06f) * 4800.f, 7.f, this, FLinearColor(0.35f, 1.f, 0.15f)); } break;   // Fnord: acido a spruzzo
+	default: D->FireBullet(Muzzle, Dir * 5200.f, Dmg, this); break;
+	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 40000.f, 900.f, 0.06f);
@@ -1930,6 +2001,8 @@ bool AEyeTerraEnemy::IsEnemyOf(const AEyeTerraEnemy* Other) const
 		// le margherite dolenti non le tocca nessuno
 		return Other->Kind != EEyeEnemyKind::Mourner && Kind != EEyeEnemyKind::Mourner;
 	}
+	// la guerra: le fazioni diverse si sparano sempre
+	if (EyeTeam::IsFaction(A) && EyeTeam::IsFaction(B)) { return true; }
 	// i tuoi alleati combattono chi ti e' ostile; chi ti e' ostile combatte i tuoi alleati
 	if (A == EyeTeam::Allies) { return Other->bHostileToPlayer; }
 	if (B == EyeTeam::Allies) { return bHostileToPlayer; }

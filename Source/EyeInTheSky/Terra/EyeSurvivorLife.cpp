@@ -11,6 +11,7 @@
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
 
 #include "Camera/CameraComponent.h"
@@ -247,8 +248,17 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	// prima i corpi
 	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePick), false, this);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Fwd * 260.f, ECC_Visibility, Q) && Cast<AEyeTerraEnemy>(Hit.GetActor()))
+	const float Reach = Guns[3].Reach;   // le spade laser e la frusta arrivano piu' lontano
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Fwd * Reach, ECC_Visibility, Q) && Cast<AEyeTerraEnemy>(Hit.GetActor()))
 	{
+		if (Guns[3].Explode > 0.f)
+		{
+			if (AEyeVoxelWorld* XW = AEyeVoxelWorld::Get(this)) { XW->Detonate(Hit.ImpactPoint, Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
+		}
+		if (Guns[3].bGlow)
+		{
+			if (AEyeTerraFX* BFX = AEyeTerraFX::Get(this)) { BFX->Sparks(Hit.ImpactPoint, -Fwd, 18, Guns[3].Tracer, 900.f); }
+		}
 		FPointDamageEvent Ev(Guns[3].Damage, Hit, Fwd, nullptr);
 		AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Hit.GetActor());
 		const bool bWasDead = E->IsDead();
@@ -264,7 +274,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	FIntVector V;
 	FVector HP, HN;
 	float HD = 0.f;
-	if (!W || !W->Raycast(Eye, Fwd, 260.f, V, HP, HN, HD))
+	if (!W || !W->Raycast(Eye, Fwd, Reach, V, HP, HN, HD))
 	{
 		return;
 	}

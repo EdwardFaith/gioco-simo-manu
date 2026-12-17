@@ -78,7 +78,28 @@ public:
 	/** Il giocatore torna sulla nave-casa (con la cima dell'arpione). */
 	void ReturnHome(AEyeSurvivor* P);
 
+	// --- I PIANETI NEL CIELO DELLO SPAZIO (Space/EyeTerraPlanets.cpp) ---
+	struct FPlanetMark
+	{
+		int32 Index = 0;
+		FVector Dir = FVector::UpVector;   // da dove lo vedi (dalla camera)
+		float Radius = 0.f;                // quanto e' grande a 1.4e6 di distanza
+	};
+	/** I pianeti visibili (gli altri, non quello sotto di te) e quello che stai guardando (-1 nessuno). */
+	const TArray<FPlanetMark>& GetPlanetMarks() const { return Marks; }
+	int32 GetAimedPlanet() const { return AimedPlanet; }
+	static constexpr float PlanetDistance = 1400000.f;
+
 private:
+	void UpdatePlanets(const FVector& Cam, float A, float Dt);
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetBodies;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetHalos;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetRings;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
+	TArray<FPlanetMark> Marks;
+	int32 AimedPlanet = -1;
+	TArray<FVector> StreakPos;
+
 	void UpdateStars(const FVector& Cam, float Alpha);
 	void UpdateCannons(float Dt);
 	void UpdateBalls(float Dt);

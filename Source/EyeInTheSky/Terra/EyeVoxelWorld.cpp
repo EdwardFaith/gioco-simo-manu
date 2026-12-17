@@ -1589,14 +1589,39 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 	{
 		Min.X = FMath::Min(Min.X, V.X); Min.Y = FMath::Min(Min.Y, V.Y); Min.Z = FMath::Min(Min.Z, V.Z);
 	}
-	TMap<FIntVector, uint8> Set;
+	TMap<FIntVector, uint8> World;
 	for (const FIntVector& V : Cells)
 	{
-		Set.Add(V - Min, GetVoxel(V));
+		World.Add(V, GetVoxel(V));
 	}
 	for (const FIntVector& V : Cells)
 	{
 		SetVoxel(V, 0);
+	}
+	OutOrigin = FVector(Min) * VoxelSize;
+	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	PM->SetupAttachment(RootComponent);
+	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PM->SetAbsolute(true, true, true);
+	PM->RegisterComponent();
+	PM->SetWorldLocation(OutOrigin);
+	PM->SetMaterial(0, VoxelMaterial);
+	PM->bNeverDistanceCull = true;
+	BuildCellMesh(World, Min, PM);
+	return PM;
+}
+
+void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const
+{
+	if (!PM)
+	{
+		return;
+	}
+	TMap<FIntVector, uint8> Set;
+	Set.Reserve(Cells.Num());
+	for (const TPair<FIntVector, uint8>& C : Cells)
+	{
+		if (C.Value) { Set.Add(C.Key - Min, C.Value); }
 	}
 	FEyeVoxMeshData M;
 	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
@@ -1656,17 +1681,9 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 			else { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
 		}
 	}
-	OutOrigin = FVector(Min) * VoxelSize;
-	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
-	PM->SetupAttachment(RootComponent);
-	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PM->SetAbsolute(true, true, true);
-	PM->RegisterComponent();
-	PM->SetWorldLocation(OutOrigin);
+	PM->ClearAllMeshSections();
 	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
 	PM->SetMaterial(0, VoxelMaterial);
-	PM->bNeverDistanceCull = true;
-	return PM;
 }
 
 void AEyeVoxelWorld::ApplyRemoteVoxel(const FIntVector& V, uint8 Type)

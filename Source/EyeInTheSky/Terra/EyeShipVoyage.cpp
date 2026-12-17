@@ -1,0 +1,562 @@
+// EYE IN THE SKY - IL VELIERO DELLE STELLE (stessa classe di EyeTerraBase.cpp).
+//
+//  - ENERGIA STELLARE: le vele di luce si aprono in volo e caricano l'energia
+//    (poco nel cielo, tanta nello spazio). La spinta (Shift) e il salto la spendono.
+//  - SALTO OLTRE LA LUCE: nello spazio, in plancia, guarda un pianeta e tieni J:
+//    la nave entra nel tunnel e in due secondi e' sopra quel pianeta (stessa mappa).
+//  - CHIAMATA (K a piedi): la nave vuota vola da te col pilota automatico e si posa accanto.
+//  - EDITOR (N, vicino alla nave posata): voli intorno alla nave, LMB metti un
+//    blocco, RMB lo togli, rotella / Q-E scegli il pezzo (anche un albero intero).
+//    Le modifiche partono con la nave e il ragno non le "ripara" via.
+//  - CANNONI DI PRUA: in plancia, LMB spara verso il mirino (anche in prima persona).
+//  - DANNI VOXEL: le cannonate pirata staccano i blocchi della nave in volo.
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraGen.h"
+#include "Space/EyeTerraSpace.h"
+#include "Net/EyeNet.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "ProceduralMeshComponent.h"
+
+using namespace EyeTerra;
+
+namespace
+{
+	constexpr int32 VLen = 60, VW = 20;          // come ShipLen / ShipW in EyeTerraBase.cpp
+	const int32 MastX[] = { 16, 31, 44 };
+	int32 MastTop(int32 Mx) { return Mx == 31 ? 40 : 36; }
+
+	struct FEditPiece { uint8 Block; const TCHAR* Name; };
+	const FEditPiece Pieces[] = {
+		{ Plank, TEXT("TAVOLE") }, { Bark, TEXT("TRAVE") }, { Hull, TEXT("LAMIERA") }, { Steel, TEXT("ACCIAIO") },
+		{ GlassDark, TEXT("VETRO") }, { HaloGold, TEXT("ORO") }, { Cloth, TEXT("STOFFA") }, { Lamp, TEXT("LANTERNA") },
+		{ NeonRed, TEXT("NEON ROSSO") }, { NeonGreen, TEXT("NEON VERDE") }, { Crystal, TEXT("CRISTALLO") }, { Sofa, TEXT("DIVANO") },
+		{ Crate, TEXT("CASSA") }, { 0, TEXT("ALBERO CON PENNONE") },
+	};
+	constexpr int32 NumPieces = UE_ARRAY_COUNT(Pieces);
+	bool InEditBox(const FIntVector& L) { return L.X >= -12 && L.X <= VLen + 14 && L.Y >= -14 && L.Y <= VW + 13 && L.Z >= 0 && L.Z <= 44; }
+}
+
+// ----------------------------------------------------------------------
+// In volo: energia, inclinazione, salto, vele, cannoni di prua
+// ----------------------------------------------------------------------
+void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
+{
+	const float A = AEyeTerraSpace::SpaceAlpha(this);
+	// le vele si aprono dopo il distacco; raccolgono la luce delle stelle
+	SailOpen = FMath::FInterpTo(SailOpen, LaunchTime > 3.f ? 1.f : 0.f, Dt, 1.2f);
+	Energy = FMath::Min(100.f, Energy + Dt * (0.6f + 4.f * A) * SailOpen);
+
+	// GAME FEEL: si inclina in virata, alza la prua salendo; la vista si allarga con la velocita'
+	const float YawRate = Dt > 0.f ? FMath::FindDeltaAngleDegrees(LastYaw, ShipYaw) / Dt : 0.f;
+	LastYaw = ShipYaw;
+	Bank = FMath::FInterpTo(Bank, FMath::Clamp(-YawRate * 0.14f, -7.f, 7.f), Dt, 2.5f);
+	PitchTilt = FMath::FInterpTo(PitchTilt, FMath::Clamp(-ShipVel.Z / 1800.f, -5.f, 5.f), Dt, 2.f);
+	float Kick = FMath::Min(14.f, ShipVel.Size() / 2500.f) + WarpCharge * 6.f;
+	if (WarpTime >= 0.f) { Kick += 32.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((2.6f - WarpTime) / 0.7f, 0.f, 1.f); }
+	FovKick = FMath::FInterpTo(FovKick, Kick, Dt, 4.f);
+
+	// chi non guida vede il salto quando la nave "sparisce" di colpo verso un altro pianeta
+	static double LastX = 0.0;
+	if (!bOwner && FMath::Abs(ShipOffset.X - LastX) > 100000.0 && WarpTime < 0.f)
+	{
+		WarpTime = 1.3f;
+		bWarpJumped = true;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.6f); }
+	}
+	LastX = ShipOffset.X;
+
+	UpdateWarp(Dt, Me, bOwner);
+	UpdateSails(Dt);
+	UpdateHelmGuns(Dt, Me);
+
+	// la nave colpita: la mesh si rifa' (raccolte le cannonate di un attimo)
+	if (BlastRemesh >= 0.f)
+	{
+		BlastRemesh -= Dt;
+		if (BlastRemesh < 0.f && ShipMesh)
+		{
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->BuildCellMesh(ShipCells, ShipMin, ShipMesh); }
+		}
+	}
+}
+
+void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const float A = AEyeTerraSpace::SpaceAlpha(this);
+	if (WarpTime >= 0.f)
+	{
+		WarpTime += Dt;
+		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 2.5f, 8000.f);
+		if (bOwner && !bWarpJumped && WarpTime >= 1.3f)
+		{
+			// il salto: la nave (e chi c'e' dentro) passa sopra l'altro pianeta, alla stessa quota
+			bWarpJumped = true;
+			const FVector OldOff = ShipOffset;
+			const FQuat OldQ = ShipQuat;
+			const double Delta = PlanetCenterX(WarpTarget) - GetShipCenter().X + FMath::FRandRange(-20000.f, 20000.f);
+			ShipOffset.X += Delta;
+			CarryAboard(OldOff, OldQ);
+			if (AEyeSurvivor* R = Rider.Get()) { if (bSeated) { FVector Cab; FRotator Lk; GetShipCabin(Cab, Lk); R->Teleport(FlyPoint(Cab)); } }
+			SendNetShip(0.f, true);
+			const FPlanetInfo& P = Planet(WarpTarget);
+			if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *P.Name, *P.Desc), 6.f, true); }
+		}
+		if (WarpTime >= 2.6f)
+		{
+			WarpTime = -1.f;
+			if (bOwner) { ShipVel = GetShipForward() * 3000.f; }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
+		}
+		return;
+	}
+	const bool bHelm = Me && bSeated && Rider.Get() == Me && bOwner && !Me->IsInMenu();
+	const bool bJ = bHelm && PC && PC->IsInputKeyDown(EKeys::J);
+	if (bHelm && PC && PC->WasInputKeyJustPressed(EKeys::J))
+	{
+		AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+		if (A < 0.5f)
+		{
+			Me->ShowMessage(TEXT("IL SALTO OLTRE LA LUCE SI FA NELLO SPAZIO: SALI (SHIFT + SPAZIO)"), 2.5f, true);
+		}
+		else if (!Sp || Sp->GetAimedPlanet() < 0)
+		{
+			Me->ShowMessage(TEXT("GUARDA UN PIANETA NEL CIELO E TIENI J"), 2.5f, true);
+		}
+		else if (Energy < 30.f)
+		{
+			Me->ShowMessage(FString::Printf(TEXT("SERVE ENERGIA STELLARE: %d / 30 (LE VELE SI CARICANO NELLO SPAZIO)"), FMath::FloorToInt(Energy)), 2.5f, true);
+		}
+		else if (UEyeSfx* S = UEyeSfx::Get(this))
+		{
+			S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f);
+		}
+	}
+	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
+	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f)
+	{
+		WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.5f);
+		WarpTarget = Aimed;
+		if (WarpCharge >= 1.f)
+		{
+			WarpTime = 0.f;
+			WarpCharge = 0.f;
+			bWarpJumped = false;
+			Energy -= 30.f;
+			Me->ShowMessage(FString::Printf(TEXT("SALTO VERSO %s"), *Planet(Aimed).Name), 2.f, true);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter(), FLinearColor(0.6f, 0.8f, 1.f), 60.f, 9000.f, 0.6f); }
+		}
+	}
+	else
+	{
+		WarpCharge = FMath::Max(0.f, WarpCharge - Dt * 1.5f);
+	}
+}
+
+// ----------------------------------------------------------------------
+// Le vele di luce: si gonfiano col vento delle stelle
+// ----------------------------------------------------------------------
+void AEyeTerraBase::ClearSails()
+{
+	for (UStaticMeshComponent* S : Sails) { if (S) { S->DestroyComponent(); } }
+	Sails.Reset();
+	SailBase.Reset();
+	SailOpen = 0.f;
+}
+
+void AEyeTerraBase::BuildSails()
+{
+	ClearSails();
+	if (!ShipMesh)
+	{
+		return;
+	}
+	for (int32 Mx : MastX)
+	{
+		const int32 Top = MastTop(Mx);
+		// l'albero c'e' davvero? (i pennoni li ha messi il ragno o l'editor)
+		if (!ShipCells.Contains(ShipToWorld(Mx, 9, 22)) || !ShipCells.Contains(ShipToWorld(Mx, 0, 22)))
+		{
+			continue;
+		}
+		struct FSail { float Z0, Z1, Half; };
+		for (const FSail& S : { FSail{ 23.f, Top - 6.f, 13.f }, FSail{ Top - 5.f, Top - 1.f, 10.f } })
+		{
+			const float H = (S.Z1 - S.Z0) * VoxelSize;
+			const float Wd = S.Half * 2.f * VoxelSize;
+			const FVector Loc = ShipLocal(FVector(Mx + 2.4f, 10.f, (S.Z0 + S.Z1) * 0.5f)) - LaunchStart;
+			UStaticMeshComponent* M = Box(ShipMesh, Loc, FVector(120.f, Wd, H), FLinearColor(0.9f, 0.82f, 0.62f), 0.9f, 0.f, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"));
+			M->SetCastShadow(false);
+			M->bNeverDistanceCull = true;
+			Sails.Add(M);
+			SailBase.Add(FVector(Wd, H, 0.f));
+		}
+	}
+}
+
+void AEyeTerraBase::UpdateSails(float Dt)
+{
+	const float A = AEyeTerraSpace::SpaceAlpha(this);
+	const float Speed = ShipVel.Size();
+	for (int32 i = 0; i < Sails.Num(); ++i)
+	{
+		UStaticMeshComponent* M = Sails[i];
+		if (!M) { continue; }
+		const FVector B = SailBase[i];
+		const float Flutter = FMath::PerlinNoise1D(Time * 2.3f + i * 3.1f) * 0.12f;
+		const float Belly = (0.25f + 0.75f * SailOpen) * (0.75f + 0.25f * FMath::Min(1.f, Speed / 6000.f)) + Flutter;
+		M->SetRelativeScale3D(FVector(1.2f * FMath::Max(0.1f, Belly), B.X / 100.f, B.Y / 100.f * FMath::Max(0.12f, SailOpen)));
+		// la luce: d'oro mentre raccolgono (piu' forte nello spazio), bianca nel salto
+		const float Glow = WarpTime >= 0.f ? 2.5f : (0.05f + 0.45f * A * SailOpen + WarpCharge * 1.5f);
+		const FLinearColor C = WarpTime >= 0.f ? FLinearColor(0.75f, 0.85f, 1.f) : FLinearColor(0.95f, 0.8f, 0.5f);
+		M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Glow));
+	}
+}
+
+// ----------------------------------------------------------------------
+// I cannoni di prua: in plancia, LMB, verso il mirino
+// ----------------------------------------------------------------------
+void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
+{
+	HelmGunReady -= Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!Me || !PC || !bSeated || Rider.Get() != Me || Me->IsInMenu() || WarpTime >= 0.f || !PC->IsInputKeyDown(EKeys::LeftMouseButton) || HelmGunReady > 0.f)
+	{
+		return;
+	}
+	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	if (!Sp || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	HelmGunReady = 0.32f;
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	// dove punta il mirino: il primo blocco (o lontano lontano)
+	FVector Target = Eye + Look * 80000.f;
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		FIntVector V;
+		FVector Hit, N;
+		float D = 0.f;
+		if (W->Raycast(Eye + Look * 3000.f, Look, 60000.f, V, Hit, N, D)) { Target = Hit; }
+	}
+	HelmGunSide = 1 - HelmGunSide;
+	const FVector From = FlyPoint(ShipLocal(FVector(VLen + 0.5f, HelmGunSide ? 4.f : 15.f, 7.f)));
+	const FVector Dir = (Target - From).GetSafeNormal();
+	const FVector Vel = Dir * 16000.f + ShipVel;
+	Sp->FireCannonball(From + Dir * 150.f, Vel, true);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(From, FLinearColor(1.f, 0.6f, 0.25f), 12.f, 1600.f, 0.12f);
+		FX->Smoke(From + Dir * 80.f, 2, 120.f, FLinearColor(0.35f, 0.33f, 0.31f), 2.f, 20.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), From, 0.9f, FMath::FRandRange(1.0f, 1.2f), 12000.f); }
+	AEyeSurvivor::Shake(this, Eye, 0.18f, 3000.f);
+	if (EyeNet::IsNet(this)) { Me->SendCannonShot(From + Dir * 150.f, Vel); }
+}
+
+// ----------------------------------------------------------------------
+// Le cannonate nella nave in volo: i blocchi saltano via
+// ----------------------------------------------------------------------
+void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
+{
+	if (!bFlying || !ShipMesh)
+	{
+		return;
+	}
+	const FVector L = FlyLocal(WorldPos);
+	const int32 R = FMath::CeilToInt(Radius / VoxelSize);
+	const FIntVector C = AEyeVoxelWorld::ToVoxel(L);
+	int32 Lost = 0;
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	for (int32 x = -R; x <= R; ++x)
+	for (int32 y = -R; y <= R; ++y)
+	for (int32 z = -R; z <= R; ++z)
+	{
+		const FIntVector V = C + FIntVector(x, y, z);
+		if (FVector(x, y, z).Size() * VoxelSize > Radius) { continue; }
+		if (const uint8* T = ShipCells.Find(V))
+		{
+			// il nucleo e il pavimento della plancia reggono (la nave non si spezza in due)
+			if (*T == Crystal) { continue; }
+			if (FX && Lost < 6)
+			{
+				FX->Smoke(FlyPoint(FVector(V) * VoxelSize + FVector(25.f)), 1, 60.f, FLinearColor(0.25f, 0.22f, 0.2f), 1.5f, 30.f);
+			}
+			ShipCells.Remove(V);
+			++Lost;
+		}
+	}
+	if (Lost > 0)
+	{
+		BlastRemesh = FMath::Max(BlastRemesh, 0.08f);
+		ShipDamage += Lost;
+	}
+}
+
+// ----------------------------------------------------------------------
+// K: la nave vola da te
+// ----------------------------------------------------------------------
+void AEyeTerraBase::CallShip(AEyeSurvivor* By)
+{
+	if (!By)
+	{
+		return;
+	}
+	if (ShipStage < 4 || bShipWork)
+	{
+		By->ShowMessage(ShipStage < 4 ? TEXT("LA NAVE NON VOLA ANCORA (SERVONO I MOTORI)") : TEXT("IL RAGNO STA LAVORANDO ALLA NAVE"), 2.5f);
+		return;
+	}
+	if (bEditing)
+	{
+		return;
+	}
+	const FVector Me = By->GetActorLocation();
+	FVector Off;
+	if (bFlying && IsAboard(Me, Off))
+	{
+		By->ShowMessage(TEXT("SEI GIA' SULLA NAVE"), 1.5f);
+		return;
+	}
+	if (bFlying && bSeated)
+	{
+		By->ShowMessage(TEXT("LA GUIDA UN ALTRO: CHIEDIGLI UN PASSAGGIO"), 2.f);
+		return;
+	}
+	if (!bFlying && FVector::Dist2D(Me, GetShipCenter()) < 3000.f)
+	{
+		By->ShowMessage(TEXT("LA NAVE E' GIA' QUI"), 1.5f);
+		return;
+	}
+	if (!bFlying)
+	{
+		Launch(nullptr);
+		if (!bFlying) { return; }
+	}
+	else
+	{
+		bNetFollower = false;
+		ClaimTime = Time;
+	}
+	Summoner = By;
+	bSummoned = true;
+	bLanding = false;
+	bAutopilot = false;
+	// si posa a 38 m da te, di fianco (dove guardi a destra)
+	const FVector Side = FRotationMatrix(FRotator(0.f, By->GetView().Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+	SummonSpot = Me + Side * 3800.f;
+	// lontanissima (un altro pianeta): prima salta sopra di te
+	if (FVector::Dist2D(GetShipCenter(), SummonSpot) > 200000.f)
+	{
+		const FVector OldOff = ShipOffset;
+		const FQuat OldQ = ShipQuat;
+		const FVector Delta = SummonSpot + FVector(0.f, 0.f, 9000.f) - GetShipCenter();
+		ShipOffset += FVector(Delta.X - 6000.f, Delta.Y, FMath::Max(0.f, Delta.Z));
+		CarryAboard(OldOff, OldQ);
+		WarpTime = 1.3f;
+		bWarpJumped = true;
+	}
+	By->ShowMessage(TEXT("LA NAVE ARRIVA COL PILOTA AUTOMATICO"), 3.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.7f, 1.2f); }
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Arrivo. Tienimi un posto libero.")); }
+	SendNetShip(0.f, true);
+}
+
+// ----------------------------------------------------------------------
+// Il ragno monta gli alberi e le vele sulle navi fatte prima del veliero
+// ----------------------------------------------------------------------
+void AEyeTerraBase::CheckRefit()
+{
+	if (bRefitChecked || bFlying || bShipWork || bLaunching || ShipStage < 4 || Time < 6.f)
+	{
+		return;
+	}
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || !W->IsGeneratedAt(ShipLocal(FVector(31.f, 9.f, 30.f))))
+	{
+		return;
+	}
+	bRefitChecked = true;
+	if (W->GetVoxel(ShipToWorld(31, 9, 30)) != Bark && !ShipCustom.Contains(FIntVector(31, 9, 30)))
+	{
+		StartShipWork(-1);
+		WorkStage = -2;
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Monto gli alberi e le vele di luce: diventa un veliero delle stelle.")); }
+	}
+}
+
+// ----------------------------------------------------------------------
+// L'EDITOR DELLA NAVE
+// ----------------------------------------------------------------------
+int32 AEyeTerraBase::GetEditBlock() const
+{
+	return Pieces[FMath::Clamp(EditPick, 0, NumPieces - 1)].Block;
+}
+
+FString AEyeTerraBase::GetEditBlockName() const
+{
+	return Pieces[FMath::Clamp(EditPick, 0, NumPieces - 1)].Name;
+}
+
+bool AEyeTerraBase::GetEditGhost(FVector& OutPos, bool& bOutRemove) const
+{
+	OutPos = EditGhostPos;
+	bOutRemove = bEditRemove;
+	return bEditing && bEditGhost;
+}
+
+void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
+{
+	if (!By)
+	{
+		return;
+	}
+	if (bEditing)
+	{
+		bEditing = false;
+		By->SetShipEditing(false);
+		if (EditGhostMesh) { EditGhostMesh->SetVisibility(false); }
+		FVector Cab;
+		FRotator Look;
+		if (GetShipCabin(Cab, Look)) { By->Teleport(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f)); }
+		By->ShowMessage(TEXT("EDITOR CHIUSO: LE MODIFICHE PARTONO CON LA NAVE"), 2.5f, true);
+		return;
+	}
+	if (bFlying || ShipStage <= 0)
+	{
+		By->ShowMessage(TEXT("L'EDITOR SI APRE CON LA NAVE POSATA"), 2.f);
+		return;
+	}
+	if (FVector::Dist(By->GetActorLocation(), GetShipCenter()) > 4500.f)
+	{
+		By->ShowMessage(TEXT("AVVICINATI ALLA NAVE PER L'EDITOR (N)"), 2.f);
+		return;
+	}
+	bEditing = true;
+	EditOpenTime = Time;
+	Editor = By;
+	By->SetShipEditing(true);
+	By->Teleport(ShipLocal(FVector(VLen * 0.5f, -22.f, 24.f)));
+	By->SetView(ShipDirX > 0 ? 90.f : -90.f, -25.f);
+	By->ShowMessage(TEXT("EDITOR: WASD + SPAZIO/CTRL VOLI, LMB METTI, RMB TOGLI, ROTELLA O Q/E IL PEZZO, N ESCI"), 6.f, true);
+}
+
+void AEyeTerraBase::UpdateEditor(float Dt)
+{
+	if (!bEditing)
+	{
+		return;
+	}
+	AEyeSurvivor* E = Editor.Get();
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!E || E->IsDead() || bFlying || !PC || !W)
+	{
+		bEditing = false;
+		if (E) { E->SetShipEditing(false); }
+		if (EditGhostMesh) { EditGhostMesh->SetVisibility(false); }
+		return;
+	}
+	if (E->IsInMenu())
+	{
+		return;
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::N) && Time - EditOpenTime > 0.3f)
+	{
+		ToggleEditor(E);
+		return;
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::E)) { EditPick = (EditPick + 1) % NumPieces; }
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) || PC->WasInputKeyJustPressed(EKeys::Q)) { EditPick = (EditPick + NumPieces - 1) % NumPieces; }
+
+	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : E->GetActorLocation();
+	const FVector Look = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector() : FVector::ForwardVector;
+	FIntVector V;
+	FVector Hit, N;
+	float D = 0.f;
+	bEditGhost = W->Raycast(Eye, Look, 4000.f, V, Hit, N, D);
+	bEditRemove = PC->IsInputKeyDown(EKeys::RightMouseButton);
+	auto ToLocal = [this](const FIntVector& WV) { return FIntVector((WV.X - ShipOrigin.X) * ShipDirX, (WV.Y - ShipOrigin.Y) * ShipDirX, WV.Z - ShipOrigin.Z); };
+	const FIntVector Place = V + FIntVector(FMath::RoundToInt(N.X), FMath::RoundToInt(N.Y), FMath::RoundToInt(N.Z));
+	if (!EditGhostMesh)
+	{
+		EditGhostMesh = Box(RootComponent, FVector::ZeroVector, FVector(54.f), FLinearColor(0.3f, 1.f, 0.4f), 0.5f, 0.f, 4.f);
+		EditGhostMesh->SetAbsolute(true, true, true);
+		EditGhostMesh->SetWorldScale3D(FVector(0.54f));
+		EditGhostMesh->SetCastShadow(false);
+	}
+	const FIntVector GV = bEditRemove ? V : Place;
+	EditGhostPos = W->VoxelCenter(GV);
+	EditGhostMesh->SetVisibility(bEditGhost);
+	EditGhostMesh->SetWorldLocation(EditGhostPos);
+	const bool bInside = InEditBox(ToLocal(GV));
+	const FLinearColor GC = !bInside ? FLinearColor(0.4f, 0.4f, 0.4f) : (bEditRemove ? FLinearColor(1.f, 0.2f, 0.1f) : FLinearColor(0.3f, 1.f, 0.4f));
+	EditGhostMesh->SetCustomPrimitiveDataVector4(0, FVector4(GC.R, GC.G, GC.B, 4.f));
+	if (!bEditGhost)
+	{
+		return;
+	}
+	const bool bPlace = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	const bool bRemove = PC->WasInputKeyJustReleased(EKeys::RightMouseButton) || (bEditRemove && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton));
+	if (!bPlace && !bRemove)
+	{
+		return;
+	}
+	if (!bInside)
+	{
+		E->ShowMessage(TEXT("FUORI DALLA NAVE (TROPPO LONTANO DAL SUO POSTO)"), 1.5f);
+		return;
+	}
+	UEyeSfx* S = UEyeSfx::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	auto PutOne = [&](const FIntVector& WV, uint8 T)
+	{
+		const FIntVector L = ToLocal(WV);
+		if (!InEditBox(L)) { return; }
+		if (T && W->IsSolid(WV)) { return; }
+		W->SetVoxel(WV, T);
+		ShipCustom.Add(L, T);
+	};
+	if (bRemove && !bPlace)
+	{
+		if (W->IsSolid(V))
+		{
+			PutOne(V, 0);
+			if (FX) { FX->Sparks(W->VoxelCenter(V), N, 10, FLinearColor(1.f, 0.4f, 0.2f), 600.f); }
+			if (S) { S->Play2D(TEXT("block_break"), 0.6f, 1.1f); }
+		}
+	}
+	else
+	{
+		const uint8 T = (uint8)GetEditBlock();
+		if (T)
+		{
+			PutOne(Place, T);
+		}
+		else
+		{
+			// un albero intero: 2x2 per 22 blocchi, col pennone largo in alto
+			for (int32 z = 0; z < 22; ++z) for (int32 dx = 0; dx < 2; ++dx) for (int32 dy = 0; dy < 2; ++dy) { PutOne(Place + FIntVector(dx, dy, z), Bark); }
+			for (int32 y = -10; y <= 11; ++y) { PutOne(Place + FIntVector(0, y, 15), Bark); PutOne(Place + FIntVector(1, y, 15), Bark); }
+			PutOne(Place + FIntVector(0, 0, 22), Lamp);
+		}
+		if (FX) { FX->Sparks(W->VoxelCenter(Place), N, 8, FLinearColor(0.4f, 1.f, 0.5f), 500.f); }
+		if (S) { S->Play2D(TEXT("build"), 0.5f, 1.3f); }
+	}
+	RebuildShipExpected();
+}

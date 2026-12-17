@@ -138,6 +138,10 @@ private:
 	bool bShipBuilt = false;
 	bool bWreckLooted = false;
 	float GangTimer = 120.f;
+	/** GUERRA DELLE FAZIONI: sui pianeti tenuti da una fazione arrivano squadre che si sparano. */
+	float WarTimer = 30.f;
+	void UpdateWar(float Dt, AEyeSurvivor* Player);
+	void SpawnSquad(int32 Faction, const FVector& At, const FVector& Goal, bool bFriendly, int32 Count);
 	float Time = 0.f;
 	float CleanTimer = 0.f;
 	// in rete: attorno a chi mettere i nemici (a turno fra i giocatori)
@@ -268,6 +272,7 @@ private:
 	float MouseX = 0.f, MouseY = 0.f;
 	bool bClick = false;
 	FString Tooltip;
+	int32 ArsenalSlot = 0;   // la pagina ARSENALE: quale posto (1-8) si guarda
 	TArray<FLinearColor> MapColors;
 	FVector MapCenter = FVector(1e12);
 	float MapScale = 0.f;

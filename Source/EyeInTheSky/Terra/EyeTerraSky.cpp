@@ -3,6 +3,7 @@
 #include "Terra/EyeSfx.h"
 #include "Core/EyeAssets.h"
 #include "Space/EyeTerraSpace.h"   // SPAZIO
+#include "Terra/EyeTerraGen.h"     // i pianeti
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -299,6 +300,14 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		Moons[i]->SetCustomPrimitiveDataFloat(1, SunDir.Y);
 		Moons[i]->SetCustomPrimitiveDataFloat(2, SunDir.Z);
 		Moons[i]->SetCustomPrimitiveDataFloat(3, FMath::Lerp(2.2f, 1.1f, Daylight));
+	}
+	// gli altri pianeti: un'altra aria (cielo e nebbia del loro colore)
+	if (const int32 Pl = EyeTerra::PlanetAtWorld(Cam.X); Pl != 0)
+	{
+		const FLinearColor A = EyeTerra::Planet(Pl).Atmo;
+		Look.Rayleigh = FLinearColor(Look.Rayleigh.R * A.R, Look.Rayleigh.G * A.G, Look.Rayleigh.B * A.B) * 1.4f;
+		Look.SkyTint = FMath::Lerp(Look.SkyTint, FLinearColor(Look.SkyTint.R * A.R, Look.SkyTint.G * A.G, Look.SkyTint.B * A.B) * 1.5f, 0.8f);
+		Look.FogTint = FMath::Lerp(Look.FogTint, FLinearColor(A.R, A.G, A.B) * (Look.FogTint.R + Look.FogTint.G + Look.FogTint.B) * 0.5f, 0.75f);
 	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
 	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)

@@ -545,11 +545,23 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 			case EBiome::Sea:         Pick(0.6f, EEyeEnemyKind::Cutter); Pick(0.4f, EEyeEnemyKind::Raider); break;
 			default:                Pick(0.5f, EEyeEnemyKind::Raider); Pick(0.3f, EEyeEnemyKind::Cutter); Pick(0.2f, EEyeEnemyKind::Spider); break;
 			}
+			// gli altri pianeti: la loro fauna
+			const int32 Pl = EyeTerra::PlanetAtWorld(P.X);
+			const uint8 Fauna = Pl != 0 ? EyeTerra::Planet(Pl).Fauna : 0;
+			int32 Swarm = 1;
+			switch (Fauna)
+			{
+			case 1: K = EEyeEnemyKind::Spider; Swarm = FMath::RandRange(3, 6); break;                                              // sciami
+			case 2: K = FMath::FRand() < 0.5f ? EEyeEnemyKind::Cutter : (FMath::FRand() < 0.5f ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial); break;   // bestie grosse
+			case 3: K = FMath::FRand() < 0.6f ? EEyeEnemyKind::Spider : EEyeEnemyKind::Wheel; Swarm = K == EEyeEnemyKind::Spider ? 2 : 1; break;            // macchine
+			case 4: Swarm = 0; break;                                                                                             // niente di vivo
+			default: break;
+			}
 			FVector Spot;
-			if (FindSpawnSpot(P, 3000.f, 6000.f, Spot))
+			if (Swarm > 0 && FindSpawnSpot(P, 3000.f, 6000.f, Spot))
 			{
 				// i ragni vengono in tre
-				const int32 N = (K == EEyeEnemyKind::Spider) ? FMath::RandRange(1, 3) : 1;
+				const int32 N = Fauna != 0 ? Swarm : ((K == EEyeEnemyKind::Spider) ? FMath::RandRange(1, 3) : 1);
 				for (int32 i = 0; i < N; ++i)
 				{
 					SpawnEnemy(K, Spot + FVector(i * 140.f, i * 90.f, 0.f));
@@ -611,6 +623,12 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		}
 	}
 
+	// la guerra delle fazioni (sui pianeti che una fazione tiene)
+	if (!bCalm)
+	{
+		UpdateWar(Dt, Player);
+	}
+
 	// Un essere celeste scende a guardare. Di notte sono di piu' (e peggiori)
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	const bool bNight = Sky && Sky->IsNight();
@@ -636,6 +654,76 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 			SpawnEnemy(K, At);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("celestial_choir"), At, 1.f, 0.7f, 60000.f); }
 		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// La guerra delle fazioni: Seguaci dell'Occhio, Fedeli e Fnord si contendono i pianeti
+// ----------------------------------------------------------------------
+void AEyeTerraDirector::SpawnSquad(int32 Faction, const FVector& At, const FVector& Goal, bool bFriendly, int32 Count)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FVector S2 = At + FVector(FMath::FRandRange(-450.f, 450.f), FMath::FRandRange(-450.f, 450.f), 0.f);
+		if (W)
+		{
+			if (!W->IsGeneratedAt(S2)) { continue; }
+			S2.Z = W->GroundZ(S2) + 2.f;
+		}
+		// i Fedeli hanno piu' corazzati, i Fnord sono tanti e leggeri
+		const bool bHeavy = (Faction == 1 && i % 3 == 0) || (Faction == 0 && i == 0);
+		if (AEyeTerraEnemy* E = SpawnEnemy(bHeavy ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S2))
+		{
+			E->MakeSoldier(Faction, bFriendly);
+			E->SetHome(Goal, 3000.f);
+			E->Alert(Goal);
+		}
+	}
+}
+
+void AEyeTerraDirector::UpdateWar(float Dt, AEyeSurvivor* Player)
+{
+	const FVector P = Player->GetActorLocation();
+	const int32 Pl = EyeTerra::PlanetAtWorld(P.X);
+	const uint8 Holder = EyeTerra::Planet(Pl).Owner;
+	if (Holder > 2)
+	{
+		return;
+	}
+	WarTimer -= Dt;
+	if (WarTimer > 0.f)
+	{
+		return;
+	}
+	WarTimer = FMath::FRandRange(70.f, 110.f);
+	int32 Soldiers = 0;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		Soldiers += (!It->IsDead() && It->GetSoldierFaction() >= 0) ? 1 : 0;
+	}
+	if (Soldiers > 16)
+	{
+		return;
+	}
+	const int32 Attacker = (Holder + FMath::RandRange(1, 2)) % 3;
+	const int32 Mine = Player->GetFaction();
+	const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+	const FVector Goal = P + Dir * FMath::FRandRange(800.f, 1800.f);
+	FVector A, B;
+	if (!FindSpawnSpot(Goal + Dir * 3500.f, 0.f, 1200.f, A) || !FindSpawnSpot(Goal - Dir * 3500.f, 0.f, 1200.f, B))
+	{
+		WarTimer = 10.f;
+		return;
+	}
+	SpawnSquad(Holder, A, Goal, Holder == Mine, FMath::RandRange(4, 6));
+	SpawnSquad(Attacker, B, Goal, Attacker == Mine, FMath::RandRange(4, 6));
+	Player->ShowMessage(FString::Printf(TEXT("BATTAGLIA! I %s ATTACCANO I %s%s"), *FString(EyeFaction::Name(Attacker)).ToUpper(), *FString(EyeFaction::Name(Holder)).ToUpper(),
+		(Holder == Mine || Attacker == Mine) ? TEXT(": I TUOI SONO LI', AIUTALI") : TEXT("")), 5.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		S->PlayFar(TEXT("raider_shout"), A, 1.f, 0.7f, 20000.f);
+		S->PlayFar(TEXT("bandit_shout"), B, 1.f, 0.9f, 20000.f);
 	}
 }
 

@@ -59,7 +59,10 @@ enum class EEyeEnemyKind : uint8
 
 namespace EyeTeam
 {
-	enum : uint8 { Monsters = 0, Bandits = 1, Civilians = 2, Allies = 3, Celestials = 4 };
+	enum : uint8 { Monsters = 0, Bandits = 1, Civilians = 2, Allies = 3, Celestials = 4,
+		// i soldati delle tre fazioni (EyeFaction + 5): si fanno la guerra fra loro
+		FactionFirst = 5, FactionLast = 7 };
+	inline bool IsFaction(uint8 T) { return T >= FactionFirst && T <= FactionLast; }
 }
 
 struct FEyeBodyPart
@@ -122,6 +125,11 @@ public:
 
 	/** Fazione e atteggiamento: per gli abitanti dei luoghi. */
 	void SetTeam(uint8 InTeam, bool bInHostile) { Team = InTeam; bHostileToPlayer = bInHostile; }
+	/** GUERRA DELLE FAZIONI: diventa un soldato di una fazione (0 Seguaci, 1 Fedeli, 2 Fnord), con la
+	 *  divisa e l'arma della sua gente. bFriendly = della tua fazione (non ti spara, combatte con te). */
+	void MakeSoldier(int32 InFaction, bool bFriendly);
+	/** La fazione del soldato (-1 se non e' un soldato). */
+	int32 GetSoldierFaction() const { return EyeTeam::IsFaction(Team) ? Team - EyeTeam::FactionFirst : -1; }
 	void SetHome(const FVector& InHome, float InRadius) { Home = InHome; HomeRadius = InRadius; bHomeSet = true; }
 	void SetArmed(bool bInArmed) { bArmed = bInArmed; }
 	bool IsArmed() const { return bArmed; }
@@ -165,6 +173,9 @@ private:
 	void BuildHuman();
 	void BuildSeraph();
 	void BuildWheel();
+	/** La divisa della fazione sopra il corpo umano (elmo, corazza, emblema). */
+	void ApplyFactionLook();
+	bool bFactionLook = false;
 
 	// --- Danni ---
 	void HitPart(int32 Part, float Damage, const FVector& Point, const FVector& Dir, bool bExplosive);

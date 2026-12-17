@@ -1,0 +1,266 @@
+// EYE IN THE SKY - TERRA: le CLASSI e l'ARSENALE di Edward (Terra/EyeArsenal).
+// Stessa classe di EyeSurvivor.cpp, file a parte.
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeArsenal.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Net/EyeNetTypes.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
+#include "Misc/ConfigCacheIni.h"
+
+namespace
+{
+	const TCHAR* Section = TEXT("EyeInTheSky");
+}
+
+bool AEyeSurvivor::IsAtShip() const
+{
+	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	if (!B || B->GetShipStage() <= 0)
+	{
+		return false;
+	}
+	FVector Off;
+	if (B->IsFlying())
+	{
+		return B->IsAboard(GetActorLocation(), Off);
+	}
+	return FVector::Dist(GetActorLocation(), B->GetShipCenter()) < 2600.f;
+}
+
+void AEyeSurvivor::ApplyGunLook(int32 Slot)
+{
+	if (Slot < 0 || Slot >= NumGuns)
+	{
+		return;
+	}
+	const FEyeGun& G = Guns[Slot];
+	if (GunAccents.IsValidIndex(Slot) && GunAccents[Slot])
+	{
+		GunAccents[Slot]->SetHiddenInGame(!G.bGlow);
+		GunAccents[Slot]->SetCustomPrimitiveDataVector4(0, FVector4(G.Tracer.R, G.Tracer.G, G.Tracer.B, 14.f));
+	}
+	if (Slot == EyeArsenal::SMelee)
+	{
+		// le spade di luce: la lama accesa al posto della testa del piccone
+		const bool bBlade = G.bGlow;
+		if (Blade)
+		{
+			Blade->SetHiddenInGame(!bBlade);
+			Blade->SetCustomPrimitiveDataVector4(0, FVector4(G.Tracer.R, G.Tracer.G, G.Tracer.B, 30.f));
+			Blade->SetRelativeScale3D(FVector(0.026f, 0.026f, FMath::Clamp(G.Reach / 530.f, 0.35f, 0.9f)));
+		}
+		for (UStaticMeshComponent* H : PickHead)
+		{
+			if (H) { H->SetHiddenInGame(bBlade); }
+		}
+	}
+}
+
+bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
+{
+	if (Weapon < 0)
+	{
+		// di nuovo l'arma di base di quel posto
+		if (Slot < 0 || Slot >= NumGuns) { return false; }
+		FEyeGun& G = Guns[Slot];
+		const bool bWasOwned = G.bOwned && G.Arsenal < 0;
+		const FEyeGun& B = BaseGuns[Slot];
+		G.Name = B.Name; G.Mag = B.Mag; G.Ammo = FMath::Min(G.Ammo, B.Mag); G.Reserve = FMath::Min(G.Reserve, B.MaxReserve); G.MaxReserve = B.MaxReserve;
+		G.Rate = B.Rate; G.Pellets = B.Pellets; G.Damage = B.Damage; G.Spread = B.Spread; G.BlockDamage = B.BlockDamage; G.Recoil = B.Recoil;
+		G.ReloadTime = B.ReloadTime; G.bAuto = B.bAuto; G.bPump = B.bPump; G.bShellByShell = B.bShellByShell; G.bScope = B.bScope;
+		G.Explode = B.Explode; G.Tracer = B.Tracer; G.Sound = B.Sound; G.Reach = B.Reach;
+		G.bOwned = B.bOwned || bWasOwned;
+		G.Arsenal = -1; G.bGlow = false; G.bSilent = false;
+		ApplyGunLook(Slot);
+		return true;
+	}
+	if (Weapon >= EyeArsenal::Num())
+	{
+		return false;
+	}
+	const EyeArsenal::FWeapon& W = EyeArsenal::Get(Weapon);
+	if (!EyeArsenal::CanUse(W, Class, Faction))
+	{
+		ShowMessage(W.Faction >= 0 && W.Faction != Faction ? FString::Printf(TEXT("SOLO PER I %s"), EyeFaction::Name(W.Faction)) : FString::Printf(TEXT("LA CLASSE %s NON LA PUO' PORTARE"), EyeClass::Get(Class).Name), 2.f);
+		return false;
+	}
+	FEyeGun& G = Guns[W.Slot];
+	G.Name = W.Name;
+	G.Arsenal = Weapon;
+	G.bOwned = true;
+	G.Rate = W.Rate; G.Pellets = W.Pellets; G.Damage = W.Damage; G.Spread = W.Spread; G.Recoil = W.Recoil;
+	G.ReloadTime = W.Reload; G.bAuto = W.bAuto; G.Explode = W.Explode; G.Tracer = W.Color; G.bGlow = W.bGlow;
+	G.bSilent = FString(W.Name).Contains(TEXT("SILENZ")) || FString(W.Name).Contains(TEXT("BALESTRA"));
+	G.Reach = W.Reach;
+	G.BlockDamage = FMath::Clamp(FMath::RoundToInt(W.Damage * W.Pellets / 60.f), 1, 6);
+	G.bScope = W.bScope && W.Slot == EyeArsenal::SSniper;
+	if (!G.bMelee)
+	{
+		G.Mag = FMath::Max(1, W.Mag);
+		G.Ammo = G.Mag;
+		G.MaxReserve = G.Mag * 6;
+		G.Reserve = G.Mag * 3;
+		// pompa e colpo per colpo solo dove ha senso (le armi piccole a caricatore si ricaricano in un colpo)
+		G.bPump = BaseGuns[W.Slot].bPump && !W.bAuto && W.Rate < 2.f;
+		G.bShellByShell = BaseGuns[W.Slot].bShellByShell && G.Mag <= 8;
+		const bool bEnergy = W.bGlow || W.Faction >= 0;
+		G.Sound = W.Explode > 200.f ? FName(TEXT("shot_shotgun")) : (W.Pellets > 1 ? FName(TEXT("shot_shotgun")) : (bEnergy || W.bAuto ? FName(TEXT("shot_rifle")) : BaseGuns[W.Slot].Sound));
+	}
+	ApplyGunLook(W.Slot);
+	if (W.Slot == Current) { RefreshViewModel(); }
+	SaveLoadout();
+	return true;
+}
+
+bool AEyeSurvivor::SetClass(int32 InClass)
+{
+	InClass = FMath::Clamp(InClass, 0, (int32)EyeClass::Num - 1);
+	if (!IsAtShip())
+	{
+		ShowMessage(TEXT("LA CLASSE SI CAMBIA SULLA NAVE-CASA"), 2.f);
+		return false;
+	}
+	Class = InClass;
+	AbilityTime = 0.f;
+	AbilityCD = 0.f;
+	// le armi che la nuova classe non puo' portare tornano quelle di base
+	for (int32 s = 0; s < NumGuns; ++s)
+	{
+		if (Guns[s].Arsenal >= 0 && !EyeArsenal::CanUse(EyeArsenal::Get(Guns[s].Arsenal), Class, Faction))
+		{
+			EquipArsenal(-1, s);
+		}
+	}
+	ShowMessage(FString::Printf(TEXT("CLASSE: %s.  V: %s"), EyeClass::Get(Class).Name, EyeClass::Get(Class).Ability), 4.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.7f, 1.2f); }
+	SaveLoadout();
+	return true;
+}
+
+void AEyeSurvivor::SaveLoadout() const
+{
+	if (!GConfig || bRemote)
+	{
+		return;
+	}
+	FString L;
+	for (int32 s = 0; s < NumGuns; ++s) { L += FString::Printf(TEXT("%d,"), Guns[s].Arsenal); }
+	GConfig->SetInt(Section, TEXT("Class"), Class, GGameUserSettingsIni);
+	GConfig->SetString(Section, TEXT("Loadout"), *L, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void AEyeSurvivor::LoadLoadout()
+{
+	if (!GConfig)
+	{
+		return;
+	}
+	int32 C = Class;
+	if (GConfig->GetInt(Section, TEXT("Class"), C, GGameUserSettingsIni)) { Class = FMath::Clamp(C, 0, (int32)EyeClass::Num - 1); }
+	FString L;
+	if (GConfig->GetString(Section, TEXT("Loadout"), L, GGameUserSettingsIni))
+	{
+		TArray<FString> Parts;
+		L.ParseIntoArray(Parts, TEXT(","));
+		for (const FString& P : Parts)
+		{
+			const int32 W = FCString::Atoi(*P);
+			if (W >= 0 && W < EyeArsenal::Num() && EyeArsenal::CanUse(EyeArsenal::Get(W), Class, Faction))
+			{
+				EquipArsenal(W);
+			}
+		}
+	}
+}
+
+void AEyeSurvivor::UseAbility()
+{
+	const EyeClass::FInfo& CI = EyeClass::Get(Class);
+	if (AbilityCD > 0.f)
+	{
+		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), CI.Ability, AbilityCD), 0.8f);
+		return;
+	}
+	AbilityCD = CI.Cooldown;
+	AbilityTime = CI.Duration;
+	UEyeSfx* S = UEyeSfx::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const FVector Feet = GetActorLocation();
+	switch (Class)
+	{
+	case EyeClass::Infiltrator:
+		ShowMessage(TEXT("MIMETICA: NON TI VEDONO"), 1.5f);
+		if (S) { S->Play2D(TEXT("eye_whisper"), 0.6f, 1.5f); }
+		break;
+	case EyeClass::LightAssault:
+	{
+		const FVector Dir = FRotator(FMath::Max(Pitch, 10.f), Yaw, 0.f).Vector();
+		Vel += Dir * 1500.f + FVector(0, 0, 500.f);
+		JetFuel = 1.f;
+		if (FX) { FX->Smoke(Feet + FVector(0, 0, 40.f), 6, 40.f, FLinearColor(0.6f, 0.5f, 0.4f), 1.2f, 0.f); FX->Fireball(Feet + FVector(0, 0, 50.f), 60.f); }
+		if (S) { S->Play2D(TEXT("jump"), 1.f, 0.6f); }
+		break;
+	}
+	case EyeClass::Medic:
+		Heal(60.f);
+		RestoreLimbs();
+		if (FX) { FX->Flash(Feet + FVector(0, 0, 100.f), FLinearColor(0.3f, 1.f, 0.4f), 20.f, 900.f, 0.4f); FX->Sparks(Feet + FVector(0, 0, 90.f), FVector::UpVector, 30, FLinearColor(0.3f, 1.f, 0.4f), 500.f); }
+		ShowMessage(TEXT("CURA: +60"), 1.2f);
+		if (S) { S->Play2D(TEXT("heal"), 0.9f, 1.f); }
+		break;
+	case EyeClass::Engineer:
+		for (int32 g = 0; g < NumGuns; ++g) { if (!Guns[g].bMelee) { Guns[g].Reserve = Guns[g].MaxReserve; } }
+		GiveGrenades(2);
+		ShowMessage(TEXT("CASSA DI MUNIZIONI: TUTTO PIENO"), 1.5f);
+		if (S) { S->Play2D(TEXT("reload_mag"), 1.f, 0.8f); }
+		break;
+	case EyeClass::Heavy:
+		ShowMessage(TEXT("SCUDO ACCESO"), 1.2f);
+		if (FX) { FX->Flash(Feet + FVector(0, 0, 100.f), FLinearColor(1.f, 0.3f, 0.25f), 20.f, 600.f, 0.3f); }
+		if (S) { S->Play2D(TEXT("impact_metal"), 0.8f, 0.6f); }
+		break;
+	case EyeClass::Max:
+		ShowMessage(TEXT("CARICA!"), 1.f);
+		Trauma = FMath::Min(1.f, Trauma + 0.4f);
+		if (S) { S->Play2D(TEXT("ship_launch"), 0.5f, 1.6f); }
+		break;
+	default:
+		break;
+	}
+}
+
+void AEyeSurvivor::UpdateAbility(float Dt)
+{
+	AbilityCD = FMath::Max(0.f, AbilityCD - Dt);
+	AbilityTime = FMath::Max(0.f, AbilityTime - Dt);
+	if (In.bAbility && !bDead && !IsInMenu())
+	{
+		UseAbility();
+	}
+	// K: la nave vola da te; N: l'editor della nave (posata, vicino)
+	if (!bDead && !IsInMenu() && (In.bCallShip || In.bShipEditor))
+	{
+		if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+		{
+			if (In.bCallShip) { B->CallShip(this); }
+			else { B->ToggleEditor(this); }
+		}
+	}
+	// il MAX in carica travolge chi trova davanti
+	if (Class == EyeClass::Max && AbilityTime > 0.f)
+	{
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && It->IsHostile() && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 180.f)
+			{
+				It->Kicked(FRotator(0.f, Yaw, 0.f).Vector(), this);
+			}
+		}
+	}
+}

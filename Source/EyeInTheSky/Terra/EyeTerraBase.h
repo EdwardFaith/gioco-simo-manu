@@ -147,7 +147,70 @@ public:
 	/** Questo computer muove la nave (da soli: sempre). */
 	bool IsShipOwner() const;
 
+	// --- IL VELIERO DELLE STELLE (Terra/EyeShipVoyage.cpp) ---
+	/** L'energia stellare (0..100): le vele la raccolgono, la spinta e il salto la spendono. */
+	float GetEnergy() const { return Energy; }
+	/** Il salto oltre la luce: carica (0..1, J tenuto), in corso, verso quale pianeta. */
+	float GetWarpCharge() const { return WarpCharge; }
+	bool IsWarping() const { return WarpTime >= 0.f; }
+	float GetWarpTime() const { return WarpTime; }
+	int32 GetWarpTarget() const { return WarpTarget; }
+	/** Quanto si allarga la vista (velocita', salto): per la camera. */
+	float GetFovKick() const { return FovKick; }
+	/** K a piedi: la nave vola da te col pilota automatico e si posa accanto. */
+	void CallShip(AEyeSurvivor* By);
+	bool IsComing() const { return bSummoned; }
+	/** L'editor della nave (N, nave posata): voli intorno, metti e togli blocchi. */
+	bool IsEditing() const { return bEditing; }
+	void ToggleEditor(AEyeSurvivor* By);
+	int32 GetEditBlock() const;
+	FString GetEditBlockName() const;
+	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
+	/** Per le prove: il salto verso un pianeta, senza J ne' energia. */
+	void DebugWarp(int32 Target) { if (bFlying) { WarpTime = 0.f; WarpTarget = Target; bWarpJumped = false; } }
+	int32 GetSailCount() const { return Sails.Num(); }
+	/** Una cannonata pirata nella nave in volo: i blocchi saltano via (la mesh si rifa'). */
+	void BlastShip(const FVector& WorldPos, float Radius);
+
 private:
+	// --- IL VELIERO DELLE STELLE ---
+	void UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner);
+	void UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner);
+	void UpdateSails(float Dt);
+	void BuildSails();
+	void ClearSails();
+	void UpdateEditor(float Dt);
+	void UpdateHelmGuns(float Dt, AEyeSurvivor* Me);
+	void CheckRefit();
+	float Energy = 60.f;
+	float WarpCharge = 0.f;
+	float WarpTime = -1.f;
+	int32 WarpTarget = 0;
+	bool bWarpJumped = false;
+	float FovKick = 0.f;
+	float Bank = 0.f;
+	float PitchTilt = 0.f;
+	float LastYaw = 0.f;
+	float SailOpen = 0.f;
+	bool bSummoned = false;
+	TWeakObjectPtr<AEyeSurvivor> Summoner;
+	FVector SummonSpot = FVector::ZeroVector;
+	bool bEditing = false;
+	float EditOpenTime = -10.f;
+	TWeakObjectPtr<AEyeSurvivor> Editor;
+	int32 EditPick = 0;
+	FVector EditGhostPos = FVector::ZeroVector;
+	bool bEditGhost = false;
+	bool bEditRemove = false;
+	float HelmGunReady = 0.f;
+	int32 HelmGunSide = 0;
+	bool bRefitChecked = false;
+	float BlastRemesh = -1.f;
+	TMap<FIntVector, uint8> ShipCustom;          // l'editor: blocchi messi (tipo) o tolti (0), in coordinate della nave
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Sails;
+	TArray<FVector> SailBase;                     // per ogni vela: (larghezza, altezza, 0) per l'animazione
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> EditGhostMesh;
+
 	FQuat ShipQuat = FQuat::Identity;
 	float ShipYaw = 0.f;
 	FVector ShipPivot = FVector::ZeroVector;

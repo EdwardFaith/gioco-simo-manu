@@ -37,6 +37,12 @@ namespace
 	constexpr float CannonZ = 5.f;
 	constexpr float HomeW = 20.f;
 
+	/** Per le prove: la cima dell'albero di maestra della nave in volo (per guardare le vele). */
+	FVector FlyMast(const AEyeTerraBase* B)
+	{
+		return B->FlyPoint(B->ShipPoint(FVector(32.f, 10.f, 30.f)));
+	}
+
 	APlayerController* LocalPC(const UObject* Ctx)
 	{
 		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
@@ -190,6 +196,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
+	UpdatePlanets(Cam, Alpha, Dt);
 	UpdateCannons(Dt);
 	UpdateBalls(Dt);
 	UpdatePirates(Dt, Alpha);
@@ -555,6 +562,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* Sfx = UEyeSfx::Get(this);
 	AEyeSurvivor* P = GetPlayer();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	for (int32 i = Balls.Num() - 1; i >= 0; --i)
 	{
 		FEyeCannonball& B = Balls[i];
@@ -576,6 +584,12 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 						break;
 					}
 				}
+				// TUTTO DISTRUTTIBILE: la palla che arriva a terra (o in un nemico) fa un cratere nei voxel
+				if (!bHit && W && B.Life > 0.15f && !HitsHome(S) && W->IsSolid(AEyeVoxelWorld::ToVoxel(S)))
+				{
+					W->Detonate(S, 420.f, 160.f, P);
+					bHit = true;
+				}
 			}
 			else if (HitsHome(S))
 			{
@@ -588,6 +602,8 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				}
 				if (Sfx) { Sfx->Play(TEXT("explosion_near"), S, 1.f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
 				AEyeSurvivor::Shake(this, S, 0.6f, 5000.f);
+				// la nave-casa perde i blocchi colpiti (il ragno li rimette all'atterraggio)
+				if (AEyeTerraBase* HB = AEyeTerraBase::Get(this)) { HB->BlastShip(S, 110.f); }
 				if (P && !P->IsDead())
 				{
 					const float D = FVector::Dist(P->GetActorLocation() + FVector(0, 0, 90.f), S);
@@ -1013,7 +1029,90 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		break;
 	case 11:
 		for (const TSharedPtr<FEyeAvatar>& A : TestAvatars()) { FEyeAvatarIn In; In.Gun = 2; A->Tick(Dt, In); }
-		if (TestTime > 43.f)
+		// IL VELIERO: i pianeti nel cielo, guardane uno
+		if (Marks.Num() > 0 && P) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Marks[0].Dir * 100000.f); }
+		if (TestTime > 45.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: pianeti nel cielo %d, guardato %d, vele %d, energia %.0f"), Marks.Num(), AimedPlanet, Base ? Base->GetSailCount() : -1, Base ? Base->GetEnergy() : -1.f);
+			Shot(TEXT("EyePlanets"));
+			TestStep = 12;
+		}
+		break;
+	case 12:
+		if (TestTime > 46.f && Base && Marks.Num() > 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: salto verso %d (%s) da %d"), Marks[0].Index, *EyeTerra::Planet(Marks[0].Index).Name, EyeTerra::PlanetAtWorld(Base->GetShipCenter().X));
+			Base->DebugWarp(Marks[0].Index);
+			TestStep = 13;
+		}
+		break;
+	case 13:
+		if (TestTime > 47.f)
+		{
+			Shot(TEXT("EyeWarp"));
+			TestStep = 14;
+		}
+		break;
+	case 14:
+		if (P && Base) { LookAt(FlyMast(Base)); }
+		if (TestTime > 52.f && Base && P)
+		{
+			FVector Off;
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: dopo il salto pianeta %d, a bordo %d, salto finito %d"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), Base->IsAboard(P->GetActorLocation(), Off) ? 1 : 0, Base->IsWarping() ? 0 : 1);
+			Shot(TEXT("EyeNewPlanet"));
+			TestStep = 15;
+		}
+		break;
+	case 15:
+		// CHIAMATA (K): il giocatore a terra, la nave bassa e lontana: vola da lui e si posa
+		if (TestTime > 53.f && Base && P)
+		{
+			AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			const FVector C = Base->GetShipCenter();
+			FVector Ground = C;
+			for (int32 t = 0; t < 12 && W; ++t)
+			{
+				const FVector Try = C + FVector(t * 3000.f, 9000.f + t * 1000.f, 0.f);
+				const EyeTerra::FColumnSample S = W->GetGen().Sample(FMath::FloorToInt(Try.X / VoxelSize), FMath::FloorToInt(Try.Y / VoxelSize));
+				Ground = FVector(Try.X, Try.Y, (S.Height + 2) * VoxelSize);
+				if (S.Height > WaterLevel + 2) { break; }
+			}
+			Base->DebugSetShipOffset(Base->GetShipOffset() - FVector(0.f, 0.f, C.Z - Ground.Z - 7000.f));
+			Base->DebugStandUp(P);
+			P->Teleport(Ground + FVector(0, 0, 300.f));
+			Base->CallShip(P);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: chiamata la nave, arriva %d"), Base->IsComing() ? 1 : 0);
+			TestStep = 16;
+		}
+		break;
+	case 16:
+		if (Base && P && Base->IsFlying()) { LookAt(Base->GetShipCenter()); }
+		if (Base && (!Base->IsFlying() || TestTime > 110.f))
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: nave posata accanto %d, distanza %.0f m"), Base->IsFlying() ? 0 : 1, P ? FVector::Dist2D(P->GetActorLocation(), Base->GetShipCenter()) / 100.f : -1.f);
+			if (P) { LookAt(Base->GetShipCenter() + FVector(0, 0, 600.f)); }
+			TestTime = 200.f;
+			TestStep = 17;
+		}
+		break;
+	case 17:
+		if (TestTime > 202.f)
+		{
+			Shot(TEXT("EyeSummon"));
+			if (Base && P) { Base->ToggleEditor(P); }
+			TestStep = 18;
+		}
+		break;
+	case 18:
+		if (TestTime > 205.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: editor %d, pezzo %s"), Base && Base->IsEditing() ? 1 : 0, Base ? *Base->GetEditBlockName() : TEXT("-"));
+			Shot(TEXT("EyeEditor"));
+			TestStep = 19;
+		}
+		break;
+	case 19:
+		if (TestTime > 206.5f)
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fine, pirati %d"), Pirates.Num());
 			FPlatformMisc::RequestExit(false);

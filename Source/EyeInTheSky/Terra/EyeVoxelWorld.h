@@ -172,6 +172,8 @@ public:
 	void CarveLine(const FVector& A, const FVector& B, float Radius);
 	/** Stacca dei blocchi dal mondo e ne fa una mesh sola (la nave che decolla). OutOrigin = angolo minimo. */
 	UProceduralMeshComponent* DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin);
+	/** Rifa' la mesh di blocchi staccati (es. la nave-casa colpita in volo): Min e' l'angolo della mesh. */
+	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const;
 
 	// --- Stato ---
 	int32 GetColumnCount() const { return Columns.Num(); }
