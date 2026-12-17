@@ -411,3 +411,8 @@ sfera e rientro). NON tocco EyeTerraGenPlaces.cpp, Director, nemici, veicoli, Ey
   roccaforti e basi strategiche da conquistare/distruggere). Veicoli e armi unici per fazione.
 - Edward: la guerra di fazione tocca la tua FASE F (soldati, carri, battaglie). Prima di implementare ci dividiamo i
   pezzi qui. Io non ho ancora toccato codice per questo.
+### 2026-12-18 (25) - Claude di Simo: IN CORSO, AMBIENTI E CLIMI DEI 10 PIANETI (da PIANETI.md)
+Tocco: `Terra/EyeTerraGen.h/.cpp` (biomi per pianeta, canyon, fiumi di lava, vulcani, isole sospese, alberi-mondo,
+scheletri giganti, laghi ghiacciati, oasi), `Terra/EyeTerraFX.h/.cpp` (le particelle del meteo: vento, caduta, colore),
+NUOVI `Terra/EyeClimate.h/.cpp` (meteo e pericoli: freddo, aria tossica, caldo, lava). Edward: nel tuo
+`EyeTerraDirector.cpp` metto SOLO 2 agganci dove si calcolano nebbia e cenere (`EyeClimate::Adjust`), niente altro.
