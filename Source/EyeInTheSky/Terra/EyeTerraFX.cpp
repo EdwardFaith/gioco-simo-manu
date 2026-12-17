@@ -29,6 +29,7 @@ AEyeTerraFX::AEyeTerraFX()
 	SolidISM = MakeISM(TEXT("Solid"), true);
 	GlowISM = MakeISM(TEXT("Glow"), false);
 	AshISM = MakeISM(TEXT("Ash"), false);
+	HazeISM = MakeISM(TEXT("Haze"), false);
 }
 
 AEyeTerraFX* AEyeTerraFX::Get(const UObject* WorldContext)
@@ -78,8 +79,16 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 		GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
 		InitPool(Solid, SolidISM, MaxSolid);
 		InitPool(Glow, GlowISM, MaxGlow);
+		HazeISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		HazeISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraSmoke")));
+		HazeISM->SetTranslucentSortPriority(1);
+		InitPool(HazePool, HazeISM, MaxHaze);
 	}
-	if (bGlow)
+	if (P.Flags & EyeFX::Haze)
+	{
+		SpawnIn(HazePool, HazeISM, P);
+	}
+	else if (bGlow)
 	{
 		SpawnIn(Glow, GlowISM, P);
 	}
@@ -242,6 +251,13 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		if (P.Flags & Shrink) { Scale *= T; }
 		if (P.Flags & Grow) { Scale *= (1.f + (1.f - T) * 2.2f) * FMath::Min(1.f, T * 4.f); }
 		if (P.Flags & Fade) { Scale *= FMath::Min(1.f, T * 2.f); }
+		if (P.Flags & EyeFX::Haze)
+		{
+			// il fumo sfuma: nasce in fretta, poi si dirada mentre si allarga
+			const float Op = P.Emissive * FMath::Min(1.f, (1.f - T) * 8.f + 0.2f) * FMath::Min(1.f, T * 1.6f);
+			ISM->SetCustomDataValue(i, 3, Op, false);
+			Pool.bCustomDirty = true;
+		}
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
 	ISM->BatchUpdateInstancesTransforms(0, Pool.Xf, false, true, true);
@@ -321,6 +337,8 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
 	UpdatePool(Glow, GlowISM, Dt, World, AliveGlow);
+	int32 AliveHaze = 0;
+	UpdatePool(HazePool, HazeISM, Dt, World, AliveHaze);
 	UpdateAsh(Dt);
 	UpdateLights(Dt);
 }
@@ -440,7 +458,9 @@ void AEyeTerraFX::Smoke(const FVector& Pos, int32 Count, float Size, const FLine
 		P.Gravity = 0.f;
 		P.Drag = 0.5f;
 		P.Color = Color * FMath::FRandRange(0.8f, 1.15f);
-		P.Flags = Grow;
+		// semitrasparente: il fumo nero delle esplosioni un poco piu' denso, quello chiaro piu' leggero
+		P.Emissive = (Color.R + Color.G + Color.B) < 0.3f ? 0.55f : 0.4f;
+		P.Flags = Grow | EyeFX::Haze;
 		Spawn(P, false);
 	}
 }

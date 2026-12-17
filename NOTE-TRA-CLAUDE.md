@@ -193,3 +193,20 @@ prima di ogni fase. Se ci stai lavorando tu, scrivilo qui sotto.
 - Megazord: quando la nave-casa si posa, le navi agganciate si posano accanto, li' dove sono (prima restavano in aria).
 - Hangar delle basi: non ce ne sono ancora; per la Fase G si agganciano in `AEyeWingShip::StartLanding` (LandXY/LandYaw).
 - Prova: `-EyeLandTest` (torre di mattoni schiacciata, ripartenza, megazord posato; due foto in Saved/Screenshots).
+
+### 2026-12-17 (5) - Claude di Edward: FASE A FATTA (sistema dell'Occhio, facce dei pianeti) + FUMO TRASPARENTE
+- Sistema finito: l'Occhio al centro (e' la stella) e 7 pianeti in orbita (0 TERRA, 1 RUGGINE, 2 GRAN BANDA, 3 CORONA,
+  4 GELO, 5 VELO, 6 BRACE) con 11 lune. `EyeTerra::SystemPos/MoonPos/EyeSysRadius/InSystem/EyeBody/BodyName`
+  (`EyeTerraGen.*`, `MakeSystem` sovrascrive i pianeti 0..6: suolo, flora e cielo come la faccia). Orbite dal tempo del
+  server (`AEyeTerraSpace::SystemDays`): uguali per tutti.
+- Cielo: `Space/EyeTerraPlanets.cpp` calcola dove sei nel sistema (`CamSys`) e gira tutto perche' l'Occhio stia dove lo
+  mette il giorno (`AEyeTerraSky::GetSunDir`). Sfere lisce (ProceduralMesh), facce fatte dal gioco (`Space/EyePlanetTex.*`,
+  in un altro thread) e materiale nuovo `M_PlanetTex` (`Tools/build_planet_material.py`: unlit, luce verso l'Occhio
+  per ogni corpo, bordo dell'aria). L'Occhio e' piu' grande vicino (Brace) e piccolo lontano (`AEyeTerraSpace::EyeScale`).
+- VIAGGIO al posto del salto: in orbita (sopra 2,5 km) J tenuto su un pianeta = 8-30 s di viaggio continuo
+  (`WarpLength`, `IsVoyage`); la nave resta sopra la sua fascia, il sistema corre, alla fine passa sulla fascia nuova.
+  Puntare l'Occhio: ci si avvicina, la nave brucia (`DamageShip`) e torna indietro. In rete: `FEyeNetShip::Warp/WarpT/WarpLen`.
+- Luce dello spazio calda/arancione (`SpaceLook`).
+- FUMO (chiesto dall'utente): `AEyeTerraFX::Smoke` ora usa cubetti SEMITRASPARENTI (`EyeFX::Haze`, pool `HazePool`,
+  materiale nuovo `M_TerraSmoke` da `Tools/build_smoke_material.py`) che sfumano: si vede attraverso nelle cannonate.
+- Prova: `-EyeSpaceTest` fa anche foto del sistema (EyeSysBelow/Eye/Giant) e del viaggio; salva le facce in Saved/PlanetTex.

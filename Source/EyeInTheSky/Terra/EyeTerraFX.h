@@ -30,6 +30,7 @@ namespace EyeFX
 		Fade = 1 << 7,      // (luminosi) l'intensita' cala con la vita
 		Sleeping = 1 << 8,  // fermo a terra
 		Follow = 1 << 9,    // cenere: si ricicla attorno alla camera
+		Haze = 1 << 10,     // fumo SEMITRASPARENTE (M_TerraSmoke): Emissive = opacita' iniziale, sfuma con la vita
 	};
 }
 
@@ -105,9 +106,11 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SolidISM;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AshISM;
+	/** Il fumo: cubetti semitrasparenti (si vede attraverso, anche negli arrembaggi e nelle cannonate). */
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HazeISM;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 
-	FPool Solid, Glow;
+	FPool Solid, Glow, HazePool;
 	TArray<float> LightLife, LightMaxLife, LightPeak;
 	int32 LightCursor = 0;
 	TArray<FVector> AshPos;
@@ -120,4 +123,5 @@ private:
 	static constexpr int32 MaxSolid = 5000;
 	static constexpr int32 MaxGlow = 2500;
 	static constexpr int32 MaxAsh = 700;
+	static constexpr int32 MaxHaze = 1500;
 };

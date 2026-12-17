@@ -4,6 +4,8 @@
 #include "Misc/FileHelper.h"
 #include "ImageUtils.h"
 #include "Space/EyePlanetTex.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
 #include "ProceduralMeshComponent.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
@@ -1086,27 +1088,27 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: SISTEMA facce pronte %d/%d, Occhio x%.2f, CamSys %s, gigante visibile %d scala %.1f"), Ready, BodyHasTex.Num(), EyeScaleNow, *CamSys.ToString(),
 					PlanetBodies.IsValidIndex(2) && PlanetBodies[2]->IsVisible() ? 1 : 0, PlanetBodies.IsValidIndex(2) ? PlanetBodies[2]->GetComponentScale().X : 0.f);
 			}
-			auto FromMast = [&](const FVector& Dir, const TCHAR* Name)
+			// una telecamera solo per le foto, poco sopra la nave, che guarda dove serve
+			static TWeakObjectPtr<ACameraActor> PhotoCam;
+			APlayerController* TPC = GetWorld()->GetFirstPlayerController();
+			auto DirFor = [&](int32 i) -> FVector
 			{
-				Base->DebugStandUp(P);
-				P->Teleport(FlyMast(Base) + FVector(0.f, 0.f, 500.f));
-				LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Dir * 100000.f);
-				Shot(Name);
-				++GSysShot;
+				if (i == 1 && Sky) { return Sky->GetSunDir(); }
+				const int32 Want = i == 2 ? 2 : (i == 3 ? 3 : -1);
+				for (const FPlanetMark& M : Marks) { if (M.Index == Want) { return M.Dir; } }
+				return FVector(0.4f, 0.f, -1.f).GetSafeNormal();   // il pianeta di sotto
 			};
-			if (P && Base && GSysShot == 0 && TS > 4.f) { FromMast(FVector(0.3f, 0.f, -1.f).GetSafeNormal(), TEXT("EyeSysBelow")); }
-			else if (P && Base && GSysShot == 1 && TS > 5.5f && Sky) { FromMast(Sky->GetSunDir(), TEXT("EyeSysEye")); }
-			else if (P && Base && GSysShot == 2 && TS > 7.f)
+			static const TCHAR* Names[] = { TEXT("EyeSysBelow"), TEXT("EyeSysEye"), TEXT("EyeSysGiant"), TEXT("EyeSysRinged") };
+			if (Base && TPC && GSysShot < 4 && TS > 4.f + GSysShot * 1.5f)
 			{
-				FVector D = FVector::ForwardVector;
-				for (const FPlanetMark& M : Marks) { if (M.Index == 2) { D = M.Dir; } }
-				FromMast(D, TEXT("EyeSysGiant"));
-			}
-			else if (P && Base && GSysShot == 3 && TS > 8.5f)
-			{
-				FVector D = FVector::ForwardVector;
-				for (const FPlanetMark& M : Marks) { if (M.Index == 3) { D = M.Dir; } }
-				FromMast(D, TEXT("EyeSysRinged"));
+				if (!PhotoCam.IsValid()) { PhotoCam = GetWorld()->SpawnActor<ACameraActor>(); }
+				const FVector D = DirFor(GSysShot);
+				const FVector At = Base->GetShipCenter() - D * 6000.f + FVector(0.f, 0.f, 3000.f);
+				PhotoCam->SetActorLocationAndRotation(At, D.Rotation());
+				PhotoCam->GetCameraComponent()->SetFieldOfView(70.f);
+				TPC->SetViewTarget(PhotoCam.Get());
+				if (TS > 4.7f + GSysShot * 1.5f) { Shot(Names[GSysShot]); ++GSysShot; }
+				if (GSysShot == 4) { TPC->SetViewTarget(TPC->GetPawn()); }
 			}
 		}
 		// IL VELIERO: i pianeti nel cielo, guardane uno
