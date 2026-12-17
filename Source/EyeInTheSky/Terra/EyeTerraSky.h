@@ -80,9 +80,6 @@ private:
 	void Evaluate();
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> EyeBall;
-	/** Le lune giganti, basse sull'orizzonte, sopra i colossi: seguono la camera come l'Occhio. */
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Moons;
-	TArray<FVector> MoonDirs;
 
 	FVector SunDir = FVector(0.3f, 0.5f, 0.4f).GetSafeNormal();
 	FEyeSkyLook Look;

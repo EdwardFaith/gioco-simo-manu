@@ -130,6 +130,10 @@ struct FEyeNetShip
 	UPROPERTY() uint8 Launch = 0;
 	UPROPERTY() FVector_NetQuantize10 Offset = FVector::ZeroVector;
 	UPROPERTY() float Yaw = 0.f;
+	/** Prua su/giu' e rollio (la nave si guida in 3D). */
+	UPROPERTY() float Pitch = 0.f;
+	UPROPERTY() float Roll = 0.f;
+	UPROPERTY() bool bHyper = false;
 	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
 	/** PlayerId di chi la muove (-1: nessuno). */
 	UPROPERTY() int32 Owner = -1;

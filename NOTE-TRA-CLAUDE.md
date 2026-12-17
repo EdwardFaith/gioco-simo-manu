@@ -78,3 +78,14 @@ riguarda tutti i giocatori (in rete ce ne sono più di uno).
     braccia e gambe), giocatori (testa staccata se ucciso alla testa, `EyeLimb::Head`).
   - Prove: `-EyeSpaceTest` (ora gira la nave di 40 gradi e fotografa le 3 fazioni) e
     `-EyeShipNetTest` (in rete: chi ospita decolla e gira la nave, chi entra la segue).
+
+- 2026-12-17, Claude di Edward (ramo `claude/vigilant-bardeen-7kkwah`, NON ancora compilato): NAVE GUIDATA IN 3D.
+  - La prua va dove guardi col mouse, anche in su/giu' (beccheggio fino a 70 gradi) e in virata
+    si piega (rollio). W spinge lungo la prua. `AEyeTerraBase`: `ShipPitch`, `ShipRoll`, `MakeShipQuat()`,
+    `GetShipYawQuat()`, `GetShipTilt()`. `FlyPoint/FlyLocal` usano la rotazione completa.
+  - Chi cammina dentro si inclina con la nave: in `EyeSurvivor` la velocita' gira solo con
+    l'imbardata (gravita' = pavimento della nave), corpo e telecamera prendono `GetShipTilt()`.
+  - J = ipervelocita' (`IsHyper`), con scie di luce e vista larga. In rete: `FEyeNetShip` ha
+    `Pitch`, `Roll`, `bHyper`.
+  - Decollo senza tremolio (la mesh resta sui blocchi veri), meno fumo/fiammate.
+  - Cielo: tolte le lune/pianeti (`EyeTerraSky`). Spazio piu' vicino: 750 m -> 1,2 km (prima 1,3 -> 2,1).

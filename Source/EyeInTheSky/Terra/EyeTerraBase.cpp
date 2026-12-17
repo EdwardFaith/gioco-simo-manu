@@ -1364,7 +1364,7 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	{
 		By->CloseMenu();
 		SitDown(By);
-		By->ShowMessage(TEXT("LA CASA SI ALZA. MOUSE: DOVE ANDARE, W AVANTI, SHIFT SPINTA, SHIFT+SPAZIO DRITTI NELLO SPAZIO, V VISTA, L ATTERRA"), 7.f, true);
+		By->ShowMessage(TEXT("LA CASA SI ALZA. MOUSE: LA PRUA VA DOVE GUARDI (ANCHE IN SU), W AVANTI, SHIFT SPINTA, J IPERVELOCITA', V VISTA, L ATTERRA"), 7.f, true);
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.f); }
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnLaunch(); }
@@ -1417,6 +1417,9 @@ void AEyeTerraBase::LaunchCells()
 	ShipOffset = FVector::ZeroVector;
 	ShipVel = FVector::ZeroVector;
 	ShipYaw = 0.f;
+	ShipPitch = 0.f;
+	ShipRoll = 0.f;
+	bHyper = false;
 	ShipQuat = FQuat::Identity;
 	ShipPivot = (FVector(ShipMin) + FVector(ShipMax) + FVector(1.f)) * 0.5f * VoxelSize;
 	EngineLight = NewObject<UPointLightComponent>(this);
@@ -1428,6 +1431,13 @@ void AEyeTerraBase::LaunchCells()
 	EngineLight->SetAttenuationRadius(8000.f);
 	EngineLight->SetLightColor(FLinearColor(1.f, 0.45f, 0.15f));
 	EngineLight->RegisterComponent();
+}
+
+void AEyeTerraBase::MakeShipQuat()
+{
+	// beccheggio e rollio sono "della prua": se la nave guarda -X i loro segni nel mondo si invertono
+	const float Dir = ShipDirX >= 0 ? 1.f : -1.f;
+	ShipQuat = FRotator(ShipPitch * Dir, ShipYaw, ShipRoll * Dir).Quaternion();
 }
 
 FVector AEyeTerraBase::FlyPoint(const FVector& L) const
@@ -1531,6 +1541,9 @@ void AEyeTerraBase::Land(const FIntVector& Off)
 	ShipVel = FVector::ZeroVector;
 	ShipOffset = FVector::ZeroVector;
 	ShipYaw = 0.f;
+	ShipPitch = 0.f;
+	ShipRoll = 0.f;
+	bHyper = false;
 	ShipQuat = FQuat::Identity;
 	LastLandOff = Off;
 	AEyeSurvivor* R = Rider.Get();
@@ -1581,10 +1594,10 @@ void AEyeTerraBase::StandUp(AEyeSurvivor* By)
 	SendNetShip(0.f, true);
 }
 
-void AEyeTerraBase::CarryAboard(const FVector& OldOffset, const FQuat& OldQuat)
+void AEyeTerraBase::CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, float OldYaw)
 {
-	const FQuat Delta = ShipQuat * OldQuat.Inverse();
-	const float DYaw = Delta.Rotator().Yaw;
+	// la vista di chi e' a bordo gira con la prua (il beccheggio e il rollio li aggiunge la telecamera)
+	const float DYaw = FMath::FindDeltaAngleDegrees(OldYaw, ShipYaw);
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
 	for (AEyeSurvivor* S : All)
@@ -1637,6 +1650,9 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.Launch = (uint8)(NetLaunchSeq & 255);
 	S.Offset = ShipOffset;
 	S.Yaw = ShipYaw;
+	S.Pitch = ShipPitch;
+	S.Roll = ShipRoll;
+	S.bHyper = bHyper;
 	S.Vel = ShipVel;
 	S.Owner = bFlying ? EyeNet::LocalPlayerId(this) : -1;
 	S.bSeated = bSeated;
@@ -1684,12 +1700,18 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		bNetFollower = true;
 		const FVector OldOff = ShipOffset;
 		const FQuat OldQ = ShipQuat;
+		const float OldYaw = ShipYaw;
 		const FVector Target = FVector(S.Offset) + FVector(S.Vel) * 0.05f;
-		ShipOffset = FVector::Dist(ShipOffset, Target) > 4000.f ? Target : FMath::VInterpTo(ShipOffset, Target, Dt, 12.f);
+		// in ipervelocita' si salta piu' lontano prima di "teletrasportarla"
+		ShipOffset = FVector::Dist(ShipOffset, Target) > (S.bHyper ? 40000.f : 4000.f) ? Target : FMath::VInterpTo(ShipOffset, Target, Dt, 12.f);
 		ShipVel = S.Vel;
-		ShipYaw += FMath::FindDeltaAngleDegrees(ShipYaw, S.Yaw) * FMath::Min(1.f, Dt * 12.f);
-		ShipQuat = FRotator(0.f, ShipYaw, 0.f).Quaternion();
-		CarryAboard(OldOff, OldQ);
+		bHyper = S.bHyper;
+		const float K = FMath::Min(1.f, Dt * 12.f);
+		ShipYaw += FMath::FindDeltaAngleDegrees(ShipYaw, S.Yaw) * K;
+		ShipPitch += (S.Pitch - ShipPitch) * K;
+		ShipRoll += (S.Roll - ShipRoll) * K;
+		MakeShipQuat();
+		CarryAboard(OldOff, OldQ, OldYaw);
 	}
 	else if (bFlying)
 	{
@@ -1723,17 +1745,36 @@ void AEyeTerraBase::UpdateLaunch(float Dt)
 void AEyeTerraBase::UpdateShipVisual(float Dt)
 {
 	const float Speed = ShipVel.Size();
-	// rolla e beccheggia un poco, come una barca nell'aria (solo la mesh: chi e' dentro non scivola)
-	const FVector Shake = LaunchTime < 3.5f ? FMath::VRand() * 6.f * LaunchTime : FVector(0, 0, FMath::Sin(Time * 0.9f) * 6.f);
-	ShipMesh->SetWorldLocationAndRotation(FlyPoint(LaunchStart) + Shake, ShipQuat);
-	if (EngineLight) { EngineLight->SetIntensity((0.35f + FMath::Min(1.f, Speed / 3000.f)) * 40000.f); }
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	// la mesh sta ESATTAMENTE dove sono i blocchi "veri" della nave: niente tremolio a caso (prima al
+	// decollo la casa saltellava ogni fotogramma e i blocchi sembravano andare per conto loro).
+	// Il rombo del decollo lo senti nella telecamera, non nei muri.
+	ShipMesh->SetWorldLocationAndRotation(FlyPoint(LaunchStart), ShipQuat);
+	if (EngineLight) { EngineLight->SetIntensity((0.35f + FMath::Min(1.f, Speed / 3000.f) + (bHyper ? 1.5f : 0.f)) * 40000.f); }
+	if (EngineLight) { EngineLight->SetLightColor(bHyper ? FLinearColor(0.45f, 0.7f, 1.f) : FLinearColor(1.f, 0.45f, 0.15f)); }
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const float SpaceA = AEyeTerraSpace::SpaceAlpha(this);
+	if (FX)
 	{
-		const FVector Exhaust = FlyPoint(ShipLocal(FVector(-4.f, FMath::RandBool() ? 5.5f : 14.5f, 6.f))) + Shake;
-		if (FMath::FRand() < 0.25f + Speed / 6000.f) { FX->Smoke(Exhaust - FVector(0, 0, 60), 1, 70.f + Speed * 0.02f, FLinearColor(0.3f, 0.28f, 0.26f), 3.f, 60.f); }
-		if (FMath::FRand() < Speed / 9000.f) { FX->Fireball(Exhaust, 60.f + FMath::Min(Speed, 20000.f) * 0.01f); }
+		// scarico dei motori: fumo solo nell'aria e solo piano, una fiammata ogni tanto (non a raffica)
+		const FVector Exhaust = FlyPoint(ShipLocal(FVector(-4.f, FMath::RandBool() ? 5.5f : 14.5f, 6.f)));
+		if (SpaceA < 0.5f && Speed < 8000.f && FMath::FRand() < 0.2f + Speed / 8000.f) { FX->Smoke(Exhaust - FVector(0, 0, 60), 1, 70.f + Speed * 0.02f, FLinearColor(0.3f, 0.28f, 0.26f), 2.5f, 60.f); }
+		if (!bHyper && FMath::FRand() < FMath::Min(0.15f, Speed / 40000.f)) { FX->Fireball(Exhaust, 60.f + FMath::Min(Speed, 12000.f) * 0.006f); }
+		// IPERVELOCITA': scie di luce che ti sfrecciano accanto
+		if (bHyper && Speed > 8000.f)
+		{
+			const FVector Dir = ShipVel.GetSafeNormal();
+			const FVector Center = GetShipCenter();
+			for (int32 i = 0; i < 4; ++i)
+			{
+				FVector Side = FVector::CrossProduct(Dir, FMath::VRand()).GetSafeNormal();
+				if (Side.IsNearlyZero()) { Side = FVector::UpVector; }
+				const FVector From = Center + Dir * FMath::FRandRange(6000.f, 14000.f) + Side * FMath::FRandRange(2500.f, 7000.f);
+				FX->Tracer(From, From - Dir * FMath::FRandRange(6000.f, 12000.f), FLinearColor(0.55f, 0.8f, 1.f), 90000.f, 5.f);
+			}
+		}
 	}
-	if (LaunchTime < 4.f) { AEyeSurvivor::Shake(this, FlyPoint(LaunchStart), Dt * 3.f, 6000.f); }
+	if (LaunchTime < 3.f) { AEyeSurvivor::Shake(this, FlyPoint(LaunchStart), Dt * 2.f, 6000.f); }
+	if (bHyper) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 1.7f, 4000.f); }
 }
 
 void AEyeTerraBase::UpdateFlight(float Dt)
@@ -1818,22 +1859,29 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	FVector Want = FVector::ZeroVector;
 	float MaxSpeed = 2800.f;
 	float TurnTo = TNumericLimits<float>::Max();   // l'imbardata verso cui girare la prua
+	float PitchTo = 0.f;                           // il beccheggio voluto (di base: dritta)
 	const float Alt = GetShipAltitude();
 	const float SpaceScale = AEyeTerraSpace::SpeedScale(this);
+	constexpr float MaxPitch = 70.f;
 	if (LaunchTime < 2.5f)
 	{
-		Want = FVector(0, 0, 900.f * FMath::Min(1.f, LaunchTime / 1.2f));   // si stacca dal cantiere
+		// si stacca dal cantiere: dritta, liscia, senza scatti
+		const float U = FMath::Clamp(LaunchTime / 2.f, 0.f, 1.f);
+		Want = FVector(0, 0, 1400.f * U * U * (3.f - 2.f * U));
+		bHyper = false;
 	}
 	else if (bLanding)
 	{
 		// prima si raddrizza (i blocchi tornano nel mondo dritti), poi scende dritta
+		bHyper = false;
 		TurnTo = 0.f;
-		const bool bStraight = FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f;
+		const bool bStraight = FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f && FMath::Abs(ShipPitch) < 0.5f && FMath::Abs(ShipRoll) < 0.5f;
 		Want = FVector(0.f, 0.f, !bStraight ? 0.f : (Alt > 60000.f ? -12000.f : (Alt > 2500.f ? -2200.f : -260.f)));
 		MaxSpeed = 12000.f;
 	}
 	else if (bAutopilot)
 	{
+		bHyper = false;
 		Want = AutoDir * 3200.f;
 		Want.Z = Alt < 4500.f ? 600.f : (Alt > 7000.f ? -300.f : 0.f);   // tiene la quota (45-70 m dal suolo)
 		MaxSpeed = 3400.f;
@@ -1841,31 +1889,67 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	}
 	else if (bSeated && R && !R->IsInMenu())
 	{
-		// si guida dove guardi: anche in su e in giu'; la prua si gira verso la vista
-		const FRotator V(R->GetView().Pitch, R->GetView().Yaw, 0.f);
-		const FVector F = V.Vector(), Rt = FRotationMatrix(FRotator(0.f, V.Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+		// come un caccia spaziale: la PRUA va dove guardi col mouse (anche in su e in giu'), e la nave
+		// vola dove punta la prua. Chi e' dentro si inclina con lei.
+		const FRotator V(FMath::Clamp(R->GetView().Pitch, -MaxPitch, MaxPitch), R->GetView().Yaw, 0.f);
+		TurnTo = V.Yaw;
+		PitchTo = V.Pitch;
+		if (Hit(EKeys::J))
+		{
+			if (!bHyper && Alt < 3000.f)
+			{
+				R->ShowMessage(TEXT("TROPPO VICINO AL SUOLO PER L'IPERVELOCITA'"), 2.f, true);
+			}
+			else
+			{
+				bHyper = !bHyper;
+				R->ShowMessage(bHyper ? TEXT("IPERVELOCITA'! (J PER USCIRE)") : TEXT("IPERVELOCITA' SPENTA"), 1.8f, true);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), bHyper ? 0.9f : 0.5f, bHyper ? 1.5f : 0.7f); }
+			}
+		}
 		const bool bBoost = Down(EKeys::LeftShift);
-		MaxSpeed = (bBoost ? 12000.f : 3500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
-		if (Down(EKeys::W)) { Want += F; }
-		if (Down(EKeys::S)) { Want -= F * 0.6f; }
-		if (Down(EKeys::D)) { Want += Rt * 0.7f; }
-		if (Down(EKeys::A)) { Want -= Rt * 0.7f; }
-		Want = Want.GetSafeNormal() * MaxSpeed;
-		// salire: Spazio; con Shift si sale a razzo, dritti nello spazio (pochi secondi)
+		MaxSpeed = (bHyper ? 30000.f : (bBoost ? 12000.f : 3500.f)) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
+		const FVector Nose = GetShipForward();
+		float Thrust = 0.f;
+		if (Down(EKeys::W)) { Thrust += 1.f; }
+		if (Down(EKeys::S)) { Thrust -= 0.5f; }
+		if (bHyper) { Thrust = FMath::Max(Thrust, 1.f); }   // in ipervelocita' corre da sola
+		Want = Nose * Thrust * MaxSpeed;
+		const float Strafe = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		// A/D: di lato, rispetto alla prua
+		Want += GetShipYawQuat().RotateVector(FVector(0.f, ShipDirX >= 0 ? 1.f : -1.f, 0.f)) * Strafe * 1800.f * SpaceScale;
+		// Spazio / Ctrl: su e giu' dritti (con Shift a razzo)
 		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 32000.f : 3000.f; }
 		if (Down(EKeys::LeftControl) || Down(EKeys::C)) { Want.Z -= bBoost ? 20000.f : 3000.f; }
-		if (Down(EKeys::W) || Down(EKeys::S) || Down(EKeys::A) || Down(EKeys::D)) { TurnTo = V.Yaw; }
 	}
+	else
+	{
+		bHyper = false;   // nessuno al timone: si ferma e si raddrizza
+	}
+	// vicino al suolo la prua non punta giu' troppo
+	if (Alt < 6000.f) { PitchTo = FMath::Max(PitchTo, -15.f - 45.f * FMath::Clamp((Alt - 1500.f) / 4500.f, 0.f, 1.f)); }
 	// accelera con peso, ma la spinta verticale e' forte
 	const FVector OldOff = ShipOffset;
 	const FQuat OldQ = ShipQuat;
-	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, Want.Size() > 9000.f ? 2.2f : 1.4f);
-	// non entra nel terreno: sotto i 12 m dal suolo spinge in su
-	if (Alt < 1200.f && LaunchTime > 2.5f && !bLanding) { ShipVel.Z = FMath::Max(ShipVel.Z, (1200.f - Alt) * 2.f); }
+	const float OldYaw = ShipYaw;
+	ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, bHyper ? 1.6f : (Want.Size() > 9000.f ? 2.2f : 1.4f));
+	// non entra nel terreno: la nave inclinata scende di piu' con la coda (o la prua)
+	const float MinAlt = 1200.f + FMath::Abs(FMath::Sin(FMath::DegreesToRadians(ShipPitch))) * ShipLen * VoxelSize * 0.5f + FMath::Abs(FMath::Sin(FMath::DegreesToRadians(ShipRoll))) * ShipW * VoxelSize * 0.5f;
+	if (LaunchTime > 2.5f && !bLanding)
+	{
+		if (Alt < MinAlt) { ShipVel.Z = FMath::Max(ShipVel.Z, (MinAlt - Alt) * 2.f); }
+		// in picchiata veloce: frena prima di toccare
+		if (ShipVel.Z < 0.f && Alt + ShipVel.Z * 0.8f < MinAlt)
+		{
+			ShipVel.Z = FMath::Max(ShipVel.Z, (MinAlt - Alt) / 0.8f);
+			if (bHyper) { bHyper = false; if (R) { R->ShowMessage(TEXT("SUOLO! IPERVELOCITA' SPENTA"), 1.5f, true); } }
+		}
+	}
 	// senza il nucleo celeste non si esce dal cielo
 	if (ShipStage < ShipStages && LaunchStart.Z + ShipOffset.Z > 60000.f)
 	{
 		ShipVel.Z = FMath::Min(ShipVel.Z, -200.f);
+		bHyper = false;
 		if (!bCeilingSaid && R)
 		{
 			bCeilingSaid = true;
@@ -1873,20 +1957,28 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 	}
 	ShipOffset += ShipVel * Dt;
-	// la prua gira (al massimo 50 gradi al secondo)
+	// la prua gira (imbardata fino a 60 gradi al secondo, beccheggio 45), e in virata si piega
+	float YawRate = 0.f;
 	if (TurnTo != TNumericLimits<float>::Max())
 	{
 		const float Now = GetShipForward().Rotation().Yaw;
-		const float D = FMath::FindDeltaAngleDegrees(Now, TurnTo);
-		const float Step = FMath::Clamp(D, -50.f * Dt, 50.f * Dt);
-		ShipYaw = bLanding ? ShipYaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f), -50.f * Dt, 50.f * Dt) : ShipYaw + Step;
+		const float D = bLanding ? FMath::FindDeltaAngleDegrees(ShipYaw, 0.f) : FMath::FindDeltaAngleDegrees(Now, TurnTo);
+		const float Step = FMath::Clamp(D * FMath::Min(1.f, Dt * 4.f), -60.f * Dt, 60.f * Dt);
+		ShipYaw += Step;
+		YawRate = Step / FMath::Max(Dt, 0.001f);
 		if (bLanding && FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f) { ShipYaw = 0.f; }
-		ShipQuat = FRotator(0.f, ShipYaw, 0.f).Quaternion();
 	}
-	// chi cammina dentro viaggia con la nave (non scivola piu' fuori)
-	CarryAboard(OldOff, OldQ);
+	const float PStep = FMath::Clamp((PitchTo - ShipPitch) * FMath::Min(1.f, Dt * 4.f), -45.f * Dt, 45.f * Dt);
+	ShipPitch = FMath::Clamp(ShipPitch + PStep, -MaxPitch, MaxPitch);
+	const float RollTo = bLanding ? 0.f : FMath::Clamp(YawRate * 0.45f, -28.f, 28.f);
+	ShipRoll = FMath::FInterpTo(ShipRoll, RollTo, Dt, 3.f);
+	if (bLanding && FMath::Abs(ShipPitch) < 0.5f) { ShipPitch = 0.f; }
+	if (bLanding && FMath::Abs(ShipRoll) < 0.5f) { ShipRoll = 0.f; }
+	MakeShipQuat();
+	// chi cammina dentro viaggia con la nave, e si inclina con lei (non scivola piu' fuori)
+	CarryAboard(OldOff, OldQ, OldYaw);
 	// si posa: appena un blocco della pancia tocca qualcosa, la nave torna blocchi nel mondo
-	if (bLanding && ShipVel.Z < 0.f && ShipYaw == 0.f)
+	if (bLanding && ShipVel.Z < 0.f && ShipYaw == 0.f && ShipPitch == 0.f && ShipRoll == 0.f)
 	{
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 		const FVector P = LaunchStart + ShipOffset;
