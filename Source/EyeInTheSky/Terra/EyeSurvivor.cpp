@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
@@ -1049,6 +1050,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	auto Press = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
 	In.bMenuSpider = Press(EKeys::Tab) || Press(EKeys::I);
 	In.bMenuMap = Press(EKeys::M);
+	In.bMenuPhone = Press(EKeys::O);   // FASE C: il telefono
 	In.bEscape = Press(EKeys::Escape);
 	if (Menu != EEyeMenu::None)
 	{
@@ -2183,6 +2185,8 @@ void AEyeSurvivor::Die(const FVector& From)
 	CloseMenu();
 	bBuildMode = false;
 	if (Ghost) { Ghost->SetVisibility(false); }
+	// FASE C: lo zaino resta qui (si riprende passandoci accanto; il telefono lo ritrova)
+	if (!bRemote) { AEyeGrave::Drop(this); }
 	// RETE: tutti leggono chi ti ha ucciso
 	if (EyeNet::IsNet(this))
 	{

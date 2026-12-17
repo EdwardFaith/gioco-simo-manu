@@ -1527,6 +1527,7 @@ void AEyeTerraBase::LaunchCells()
 	EyeNet::FApplyScope NoNet;
 	TArray<FIntVector> Cells;
 	ShipCells.Reset();
+	EngineKeys.Reset();
 	ShipMin = FIntVector(INT_MAX);
 	ShipMax = FIntVector(INT_MIN);
 	for (int32 x = -12; x <= ShipLen + 14; ++x)
@@ -1540,6 +1541,7 @@ void AEyeTerraBase::LaunchCells()
 			Cells.Add(V);
 			// i blocchi della nave restano "veri" per chi ci cammina dentro mentre vola
 			ShipCells.Add(V, W->GetVoxel(V));
+			if (x < 11) { EngineKeys.Add(V); }   // FASE D: la poppa (sala macchine e ugelli) sono i motori
 			ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
 			ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
 		}
@@ -1551,6 +1553,10 @@ void AEyeTerraBase::LaunchCells()
 		ShipCells.Reset();
 		return;
 	}
+	// FASE D: i motori interi sono i piu' che si sono visti (se riparti senza riparare restano rotti)
+	EngineNow = EngineKeys.Num();
+	EngineBase = FMath::Max(EngineBase, EngineNow);
+	bEngineWarned = false;
 	MeshMin = ShipMin;   // l'angolo della mesh resta questo anche quando il megazord la allarga
 	DockMask = 0;
 	for (int32 s = 0; s < 4; ++s) { DockAdded[s].Reset(); DockRemoved[s].Reset(); }
@@ -2345,6 +2351,14 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
 		if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
 		MaxSpeed *= 1.f + 0.15f * GetDockedCount();   // MEGAZORD: ogni nave agganciata spinge
+		// FASE D: con i motori rotti va piano (e l'ipervelocita' non parte)
+		const float Eng = GetEngineHealth();
+		MaxSpeed *= 0.3f + 0.7f * Eng;
+		if (bHyper && Eng < 0.25f)
+		{
+			bHyper = false;
+			if (R) { R->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE IPERVELOCITA'"), 2.f, true); }
+		}
 		// la velocita' la tieni tu: W accelera, S frena fino a fermarsi in aria, senza niente plana
 		if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
 		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
@@ -2383,6 +2397,22 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	else
 	{
 		// a mano la nave segue la prua in fretta (poca deriva); da sola ha piu' peso
+		// FASE D: con meno di meta' dei motori la nave non regge il suo peso: scende (a motori morti
+		// neanche Spazio la tiene su: cade piano, si puo' solo guidarla verso terra)
+		const float EngNow = GetEngineHealth();
+		if (EngNow < 0.45f && LaunchTime > 2.5f && !bLanding && WarpTime < 0.f)
+		{
+			Want.Z -= (0.45f - EngNow) / 0.45f * 3500.f;
+			if (!bEngineWarned)
+			{
+				bEngineWarned = true;
+				if (APlayerController* WPC = GetWorld()->GetFirstPlayerController())
+				{
+					if (AEyeSurvivor* WMe = Cast<AEyeSurvivor>(WPC->GetPawn())) { WMe->ShowMessage(TEXT("MOTORI COLPITI! LA NAVE PERDE QUOTA: PORTALA A TERRA"), 4.f, true); }
+				}
+				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("I motori sono a pezzi. Scendiamo, che li rimetto a posto.")); }
+			}
+		}
 		ShipVel = FMath::VInterpTo(ShipVel, Want, Dt, WarpTime >= 0.f ? 4.f : (bHyper ? 1.6f : (bManual ? 3.f : (Want.Size() > 9000.f ? 2.2f : 1.4f))));
 	}
 	// a mano: avviso se stai per piantarti nel terreno

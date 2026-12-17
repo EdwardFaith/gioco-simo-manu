@@ -16,6 +16,7 @@
 // la nave passa sulla fascia nuova (il mondo e' spento in orbita): nessuno stacco.
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyePlanetTex.h"
+#include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraSky.h"
@@ -423,6 +424,12 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 				BestAng = Ang;
 				AimedPlanet = j;
 			}
+		}
+		// FASE C: il pianeta scelto nel telefono e' la meta del viaggio anche se non lo guardi
+		if (AimedPlanet < 0 && !bTrip)
+		{
+			const int32 Phone = EyePhone::TargetPlanet(this);
+			if (Phone >= 0 && Phone != Here && InSystem(Phone)) { AimedPlanet = Phone; }
 		}
 		// l'Occhio stesso si puo' puntare (ma avvicinarsi brucia)
 		if (bShow && !bTrip)

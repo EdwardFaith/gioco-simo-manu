@@ -35,7 +35,7 @@ class USpotLightComponent;
 class AEyeTerraEnemy;
 
 /** I menu: il ragno (zaino, fabbrica, poteri, progetti), il mercante, la mappa. */
-enum class EEyeMenu : uint8 { None, Spider, Trade, Map };
+enum class EEyeMenu : uint8 { None, Spider, Trade, Map, Phone };
 
 /** Le schede del menu del ragno. */
 namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Class, Arsenal, Num }; }
@@ -122,7 +122,7 @@ struct FEyeSurvivorInput
 	bool bCallShip = false;  // K: la nave vola da te
 	bool bShipEditor = false;   // N: l'editor della nave
 	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
-	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bEscape = false;
+	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bMenuPhone = false, bEscape = false;
 	int32 SelectWeapon = -1;
 	int32 Scroll = 0;
 };
@@ -268,6 +268,10 @@ public:
 	uint8 GetLostLimbs() const { return LostLimbs; }
 	/** La fazione (EyeFaction): la sceglie chi gioca nel menu; per gli altri arriva con la posa. */
 	uint8 GetFaction() const { return Faction; }
+	/** FASE C: la meta scelta nel telefono (EyePhone::EKind, Id). */
+	uint8 GetPhoneKind() const { return PhoneKind; }
+	int32 GetPhoneId() const { return PhoneId; }
+	void SetPhoneTarget(uint8 Kind, int32 Id) { PhoneKind = Kind; PhoneId = Id; }
 	/** La ruota delle armi (tenendo la rotella del mouse): aperta? quale arma indica? */
 	bool IsWheelOpen() const { return bWheelOpen; }
 	int32 GetWheelPick() const { return WheelPick; }
@@ -495,6 +499,8 @@ private:
 
 	// Sopravvivenza
 	EyeItems::FInventory Inv;
+	uint8 PhoneKind = 0;
+	int32 PhoneId = -1;
 	float Hunger = 100.f, Thirst = 100.f;
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;

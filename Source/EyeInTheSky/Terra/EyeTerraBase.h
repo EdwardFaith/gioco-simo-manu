@@ -116,6 +116,8 @@ public:
 	bool IsWrecking() const { return bFlying && bWrecking; }
 	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */
 	void DamageShip(float Amount, const FVector& At);
+	/** FASE D: i motori (la poppa, sala macchine e ugelli): 1 interi, 0 distrutti. Pochi motori = lenta e perde quota. */
+	float GetEngineHealth() const { return EngineBase > 0 ? FMath::Clamp((float)EngineNow / (float)EngineBase, 0.f, 1.f) : 1.f; }
 	/** Le prove: una cannonata sul fianco, poi il ragno ripara. */
 	void DebugDamageShip();
 
@@ -348,6 +350,11 @@ private:
 
 	// schianti e scafo
 	float ShipHull = 100.f;
+	/** FASE D: i blocchi dei motori al decollo (in coordinate del mondo, come ShipCells) e quanti ne restano. */
+	TSet<FIntVector> EngineKeys;
+	int32 EngineNow = 0;
+	int32 EngineBase = 0;
+	bool bEngineWarned = false;
 	bool bWrecking = false;
 	bool bLastLandWreck = false;
 	float FlySpeed = 0.f;          // la velocita' lungo la prua che tiene il pilota (W/S)

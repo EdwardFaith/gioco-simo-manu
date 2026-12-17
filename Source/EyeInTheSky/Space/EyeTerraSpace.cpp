@@ -15,6 +15,9 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyePhone.h"
+#include "Terra/EyeGiant.h"
+#include "Engine/DamageEvents.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeAvatar.h"
@@ -186,7 +189,7 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 void AEyeTerraSpace::BeginPlay()
 {
 	Super::BeginPlay();
-	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest"));
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest"));
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
@@ -920,6 +923,9 @@ static TArray<TSharedPtr<FEyeAvatar>>& TestAvatars()
 	return A;
 }
 
+static int32 GPhoneItems = 0;
+static float GDamageZ = 0.f;
+
 void AEyeTerraSpace::UpdateTest(float Dt)
 {
 	TestTime += Dt;
@@ -951,6 +957,18 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		if (AEyeTerraController* TC = Cast<AEyeTerraController>(GetWorld()->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
 		FVector Cab;
 		FRotator Look;
+		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")))
+		{
+			TestStep = 110;   // FASE E: il gigante (-EyeGiantTest)
+			TestTime = 0.f;
+			break;
+		}
+		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")))
+		{
+			TestStep = 90;   // FASE C: a piedi, senza decollare (-EyePhoneTest)
+			TestTime = 0.f;
+			break;
+		}
 		if (TestTime > 9.f && Base && P && Base->GetShipCabin(Cab, Look))
 		{
 			P->Teleport(Cab);
@@ -970,6 +988,12 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		if (TestTime > 13.f && Base && FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")))
 		{
 			TestStep = 80;   // FASE B: solo la salita (-EyeClimbTest)
+			break;
+		}
+		if (TestTime > 13.f && Base && FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")))
+		{
+			TestStep = 100;   // FASE D: motori colpiti, la nave scende; un'esplosione sulla prua (-EyeDamageTest)
+			TestTime = 0.f;
 			break;
 		}
 		if (TestTime > 13.f && Base)
@@ -1386,6 +1410,233 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		LookAt(P->GetActorLocation() + FVector(100000.f, 30000.f, -FMath::Max(8000.f, H * 0.35f)));
 		break;
 	}
+	case 90:
+		// FASE C - muori lontano dalla nave con lo zaino pieno
+		if (P && TestTime > 1.f)
+		{
+			P->Teleport(P->GetActorLocation() + FVector(4000.f, 2500.f, 0.f));
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { const FVector L = P->GetActorLocation(); P->Teleport(FVector(L.X, L.Y, W->GroundZ(L) + 4.f)); }
+			P->GiveItem(EyeItems::Scrap, 7);
+			int32 Before = 0;
+			for (int32 i = 0; i < EyeItems::Num; ++i) { Before += P->GetInv().Count[i]; }
+			GPhoneItems = Before;
+			P->TakeDamage(1e6f, FDamageEvent(), nullptr, nullptr);
+			int32 After = 0;
+			for (int32 i = 0; i < EyeItems::Num; ++i) { After += P->GetInv().Count[i]; }
+			const AEyeGrave* G = AEyeGrave::Find(this);
+			UE_LOG(LogTemp, Display, TEXT("EyePhoneTest: morto %d, cose prima %d, dopo %d, borsa %d (%d cose)"), P->IsDead() ? 1 : 0, Before, After, G ? 1 : 0, G ? G->CountItems() : 0);
+			TestStep = 91;
+		}
+		break;
+	case 91:
+		if (P && TestTime > 4.f)
+		{
+			if (P->IsDead()) { P->Respawn(); }
+			EyePhone::FDest D;
+			const bool bGoal = EyePhone::Current(this, D);
+			UE_LOG(LogTemp, Display, TEXT("EyePhoneTest: rinato, meta %s, a %s"), bGoal ? *D.Name : TEXT("NESSUNA"), bGoal ? *D.Info : TEXT("-"));
+			TestStep = 92;
+		}
+		break;
+	case 92:
+		if (P && TestTime > 7.f)
+		{
+			if (AEyeGrave* G = AEyeGrave::Find(this)) { LookAt(G->GetActorLocation()); }
+			if (TestTime > 8.f) { Shot(TEXT("EyePhoneMark")); P->OpenMenu(EEyeMenu::Phone); TestStep = 93; }
+		}
+		break;
+	case 93:
+		if (P && TestTime > 9.5f) { Shot(TEXT("EyePhone")); TestStep = 94; }
+		break;
+	case 94:
+		if (P && TestTime > 11.f) { P->CloseMenu(); P->OpenMenu(EEyeMenu::Map); TestStep = 95; }
+		break;
+	case 95:
+		if (P && TestTime > 12.5f)
+		{
+			Shot(TEXT("EyePhoneMap"));
+			TestStep = 951;
+		}
+		break;
+	case 951:
+		if (P && TestTime > 13.f)
+		{
+			P->CloseMenu();
+			if (AEyeGrave* G = AEyeGrave::Find(this)) { P->Teleport(G->GetActorLocation() + FVector(0.f, 0.f, 20.f)); }
+			TestStep = 96;
+		}
+		break;
+	case 96:
+		if (P && TestTime < 16.f)
+		{
+			if (AEyeGrave* G = AEyeGrave::Find(this)) { P->Teleport(G->GetActorLocation() + FVector(60.f, 0.f, 20.f)); }
+		}
+		if (P && TestTime > 16.f)
+		{
+			int32 Now = 0;
+			for (int32 i = 0; i < EyeItems::Num; ++i) { Now += P->GetInv().Count[i]; }
+			const AEyeGrave* G = AEyeGrave::Find(this);
+			UE_LOG(LogTemp, Display, TEXT("EyePhoneTest: ripreso, borsa %d, cose %d (erano %d), distanza %.0f, morto %d"), G ? 1 : 0, Now, GPhoneItems, G ? FVector::Dist(G->GetActorLocation(), P->GetActorLocation()) : -1.f, P->IsDead() ? 1 : 0);
+			// un pianeta come meta: in orbita il viaggio J va li' anche senza guardarlo
+			P->SetPhoneTarget((uint8)EyePhone::EKind::Planet, 4);
+			if (Base) { Base->DebugSetShipOffset(Base->GetShipOffset() + FVector(0.f, 0.f, 300000.f - Base->GetShipCenter().Z)); P->Teleport(Base->GetShipCenter() + FVector(0.f, 9000.f, 2000.f)); }
+			TestStep = 97;
+		}
+		break;
+	case 97:
+		if (P && Base) { P->Teleport(Base->GetShipCenter() + FVector(0.f, 9000.f, 2000.f)); LookAt(P->GetActorLocation() + FVector(100000.f, 0.f, -20000.f)); }
+		if (TestTime > 21.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyePhoneTest: in orbita %d, pianeta per il viaggio %d (voluto 4)"), InOrbit(this) ? 1 : 0, AimedPlanet);
+			Shot(TEXT("EyePhonePlanet"));
+			TestStep = 98;
+		}
+		break;
+	case 98:
+		if (TestTime > 22.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyePhoneTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	case 100:
+		if (Base && P && TestTime > 1.f)
+		{
+			Base->DebugSetShipOffset(Base->GetShipOffset() + FVector(0.f, 0.f, 150000.f - Base->GetShipCenter().Z));
+			TestStep = 101;
+		}
+		break;
+	case 101:
+		if (Base && P && TestTime > 4.f)
+		{
+			const float H0 = Base->GetShipHull();
+			// tre cannonate sulla poppa (la sala macchine)
+			for (int32 i = 0; i < 15; ++i) { Base->BlastShip(Base->FlyPoint(Base->ShipPoint(FVector(-2.f + (i % 5) * 3.f, 2.f + (i / 5) * 7.f, 6.f + (i % 2) * 4.f))), 300.f); }
+			GDamageZ = Base->GetShipCenter().Z;
+			UE_LOG(LogTemp, Display, TEXT("EyeDamageTest: poppa colpita: motori %.0f%%, scafo %.0f -> %.0f, quota %.0f m"), Base->GetEngineHealth() * 100.f, H0, Base->GetShipHull(), GDamageZ / 100.f);
+			TestStep = 102;
+		}
+		break;
+	case 102:
+		if (Base && P) { P->Teleport(Base->GetShipCenter() + FVector(-6000.f, 4000.f, 1500.f)); LookAt(Base->GetShipCenter()); }
+		if (Base && TestTime > 12.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeDamageTest: dopo 8 s: quota %.0f m (era %.0f), motori %.0f%%"), Base->GetShipCenter().Z / 100.f, GDamageZ / 100.f, Base->GetEngineHealth() * 100.f);
+			Shot(TEXT("EyeDamageStern"));
+			const float H0 = Base->GetShipHull();
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->DetonateFX(Base->FlyPoint(Base->ShipPoint(FVector(40.f, 0.f, 6.f))), 420.f); }
+			UE_LOG(LogTemp, Display, TEXT("EyeDamageTest: esplosione sulla prua: scafo %.0f -> %.0f"), H0, Base->GetShipHull());
+			TestStep = 103;
+		}
+		break;
+	case 103:
+		if (Base && P) { P->Teleport(Base->GetShipCenter() + FVector(9000.f, 4000.f, 1500.f)); LookAt(Base->GetShipCenter()); }
+		if (TestTime > 14.f)
+		{
+			Shot(TEXT("EyeDamageBow"));
+			TestStep = 104;
+		}
+		break;
+	case 104:
+		if (TestTime > 15.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeDamageTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	case 110:
+	{
+		AEyeGiant* G = nullptr;
+		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { G = *It; }
+		static bool bOut = false;
+		if (G && P && !bOut)
+		{
+			// fuori dal bunker, in superficie, a una sessantina di metri da lui
+			bOut = true;
+			FVector At = G->GetActorLocation() + (P->GetActorLocation() - G->GetActorLocation()).GetSafeNormal2D() * 7000.f;
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { At.Z = W->GroundZ(At) + 4.f; }
+			P->Teleport(At);
+		}
+		if (G && P && TestTime > 10.f)
+		{
+			LookAt(G->GetActorLocation() + FVector(0, 0, 3000.f));
+			UE_LOG(LogTemp, Display, TEXT("EyeGiantTest: gigante a %.0f m, blocchi %d, vita %.0f%%"), FVector::Dist(G->GetActorLocation(), P->GetActorLocation()) / 100.f, G->GetCellCount(), G->GetHealth() * 100.f);
+			TestStep = 111;
+		}
+		else if (TestTime > 40.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeGiantTest: nessun gigante"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
+	case 111:
+	{
+		AEyeGiant* G = nullptr;
+		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { G = *It; }
+		if (G && P) { LookAt(G->GetActorLocation() + FVector(0, 0, 3000.f)); }
+		if (TestTime > 13.f) { Shot(TEXT("EyeGiant")); TestStep = 1111; }
+		break;
+	}
+	case 1111:
+	{
+		if (P && TestTime > 13.4f) { P->OpenMenu(EEyeMenu::Map); TestStep = 112; }
+		break;
+	}
+	case 112:
+		if (P && TestTime > 14.5f) { Shot(TEXT("EyeGiantMap")); TestStep = 113; }
+		break;
+	case 113:
+	{
+		if (P && TestTime > 15.5f)
+		{
+			P->CloseMenu();
+			AEyeGiant* G = nullptr;
+			for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { G = *It; }
+			if (G)
+			{
+				// un colpo vero (come AEyeSurvivor::Fire): la traccia deve prendere il gigante
+				const FVector Eye = P->GetActorLocation() + FVector(0, 0, 160.f);
+				const FVector Aim = G->GetActorLocation() + FVector(0, 0, 3000.f);
+				FHitResult Hit;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(EyeGiantTest), false, P);
+				const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Aim + (Aim - Eye).GetSafeNormal() * 5000.f, ECC_Visibility, Q);
+				UE_LOG(LogTemp, Display, TEXT("EyeGiantTest: colpo di prova: preso %s"), bHit && Hit.GetActor() == G ? TEXT("IL GIGANTE") : (bHit && Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("niente")));
+				// tanti colpi negli occhi (testa e petto)
+				const FVector F = G->GetActorForwardVector();
+				for (int32 i = 0; i < 40 && !G->IsDead(); ++i)
+				{
+					const FVector At = G->GetActorLocation() + F * 380.f + FVector(0.f, 0.f, (i % 2) ? 4350.f : 3200.f) + G->GetActorRightVector() * FMath::FRandRange(-250.f, 250.f);
+					FHitResult H;
+					H.ImpactPoint = At;
+					G->TakeDamage(60.f, FPointDamageEvent(60.f, H, -F, nullptr), nullptr, P);
+				}
+				UE_LOG(LogTemp, Display, TEXT("EyeGiantTest: dopo i colpi: blocchi %d, vita %.0f%%, crollato %d"), G->GetCellCount(), G->GetHealth() * 100.f, G->IsDead() ? 1 : 0);
+			}
+			TestStep = 114;
+		}
+		break;
+	}
+	case 114:
+	{
+		AEyeGiant* G = nullptr;
+		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { G = *It; }
+		if (G && P) { LookAt(G->GetActorLocation() + FVector(0, 0, 1500.f)); }
+		if (TestTime > 19.f) { Shot(TEXT("EyeGiantDown")); TestStep = 115; }
+		if (P && TestTime < 15.9f) { P->CloseMenu(); }
+		break;
+	}
+	case 115:
+		if (TestTime > 20.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeGiantTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
 	default:
 		break;
 	}

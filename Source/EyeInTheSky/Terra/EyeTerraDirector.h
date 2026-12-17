@@ -267,6 +267,8 @@ private:
 	void DrawSpiderMenu(class AEyeSurvivor* P);
 	void DrawTradeMenu(class AEyeSurvivor* P);
 	void DrawMap(class AEyeSurvivor* P);
+	/** FASE C: il telefono (O), le mete (Terra/EyePhone). */
+	void DrawPhone(class AEyeSurvivor* P);
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	void BuildMap(class AEyeSurvivor* P);
 	float Fade = 1.f;

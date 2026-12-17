@@ -1,0 +1,68 @@
+// EYE IN THE SKY - FASE E: IL GIGANTE A BLOCCHI (un boss grande come un palazzo).
+//
+// Alto una quarantina di metri, fatto di blocchi da un metro (gambe, busto, braccia, testa), con un
+// grande occhio in faccia e uno piu' piccolo nel petto: sono i punti deboli. Ogni colpo gli stacca i
+// blocchi dove arriva (le esplosioni di piu'); se gli occhi sono quasi spenti o ha perso meta' del
+// corpo, crolla. Cammina verso di te, ogni passo fa tremare; da vicino pesta il suolo (cratere).
+// Sulla mappa (M) c'e' il suo segno. Ognuno ha i suoi giganti: non passano in rete.
+// Ne arriva uno ogni tanto (AEyeGiant::UpdateSpawner, chiamato da AEyeColossi::Tick).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeGiant.generated.h"
+
+class UProceduralMeshComponent;
+
+UCLASS()
+class EYEINTHESKY_API AEyeGiant : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeGiant();
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float Damage, const struct FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
+
+	/** Ne fa arrivare uno ogni tanto vicino al giocatore (e toglie quelli rimasti troppo lontano). */
+	static void UpdateSpawner(UObject* Ctx, float Dt);
+	static AEyeGiant* SpawnAt(UWorld* World, const FVector& Feet, float Yaw);
+	/** Un'esplosione (AEyeVoxelWorld::DetonateFX): stacca i blocchi dei giganti che tocca. */
+	static void OnExplosion(const UObject* Ctx, const FVector& Center, float Radius);
+
+	bool IsDead() const { return bDead; }
+	/** 1 intero, 0 crollato. */
+	float GetHealth() const;
+	FString GetGiantName() const { return TEXT("GIGANTE"); }
+	int32 GetCellCount() const { return CellsNow; }
+
+private:
+	struct FPart
+	{
+		USceneComponent* Pivot = nullptr;
+		UProceduralMeshComponent* Mesh = nullptr;
+		TMap<FIntVector, uint8> Cells;   // in blocchi da 1 m, attorno al perno
+		bool bDirty = true;
+	};
+	enum EPart : int32 { LegL = 0, LegR, Torso, Head, ArmL, ArmR, NumParts };
+
+	void Build();
+	void Fill(int32 Part, const FIntVector& A, const FIntVector& B, uint8 Type);
+	void Rebuild(int32 Part);
+	/** Stacca i blocchi entro Radius (uu) da WorldPos: quanti ne ha tolti. */
+	int32 Blast(const FVector& WorldPos, float Radius);
+	void Collapse(AActor* By);
+	static bool IsEye(uint8 T);
+
+	UPROPERTY() TObjectPtr<USceneComponent> Root;
+	FPart Parts[NumParts];
+	int32 CellsStart = 0, CellsNow = 0, EyeStart = 0, EyeNow = 0;
+	float Phase = 0.f;
+	float Heading = 0.f;
+	float StompCool = 3.f;
+	float Flash = 0.f;
+	float DeadTime = 0.f;
+	float LastSin = 0.f;
+	bool bDead = false;
+	bool bSeen = false;
+};
