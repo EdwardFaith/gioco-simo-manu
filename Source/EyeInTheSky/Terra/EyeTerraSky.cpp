@@ -14,7 +14,6 @@ namespace
 	constexpr float EyeDistance = 2400000.f;   // 24 km: oltre le nuvole e i colossi
 	constexpr float EyeRadius = 470000.f;      // ~22 gradi di cielo
 	constexpr float NightStart = 0.72f;
-	constexpr float MoonDistance = 2000000.f;  // 20 km: davanti all'Occhio, dietro a tutto il resto
 
 	struct FSkyKey
 	{
@@ -111,35 +110,7 @@ void AEyeTerraSky::BeginPlay()
 	EyeBall->SetVisibleInRayTracing(false);
 	EyeBall->SetWorldScale3D(FVector(EyeRadius / 50.f));
 	EyeBall->RegisterComponent();
-	// le lune: una ferita arrugginita bassa a sud-ovest, una pallida alta a nord, e il Pozzo, un
-	// mondo morto enorme che spunta per meta' dall'orizzonte a est
-	struct FMoonDef { float Az, El, AngR; FLinearColor Tint; float Seed; };
-	const FMoonDef Defs[] = {
-		{ 215.f, 9.f, 15.f, FLinearColor(0.95f, 0.45f, 0.22f), 1.f },
-		{ 338.f, 21.f, 6.5f, FLinearColor(0.85f, 0.85f, 0.8f), 2.f },
-		{ 58.f, -9.f, 27.f, FLinearColor(0.55f, 0.48f, 0.62f), 3.f },
-	};
-	for (const FMoonDef& D : Defs)
-	{
-		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-		M->SetupAttachment(RootComponent);
-		M->SetAbsolute(true, true, true);
-		M->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
-		M->SetMaterial(0, EyeAssets::Material(TEXT("M_Moon")));
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		M->SetCastShadow(false);
-		M->bNeverDistanceCull = true;
-		M->SetVisibleInRayTracing(false);
-		M->SetWorldScale3D(FVector(MoonDistance * FMath::Tan(FMath::DegreesToRadians(D.AngR)) / 50.f));
-		M->SetCustomPrimitiveDataFloat(4, D.Tint.R);
-		M->SetCustomPrimitiveDataFloat(5, D.Tint.G);
-		M->SetCustomPrimitiveDataFloat(6, D.Tint.B);
-		M->SetCustomPrimitiveDataFloat(7, D.Seed);
-		M->SetTranslucentSortPriority(-1);
-		M->RegisterComponent();
-		Moons.Add(M);
-		MoonDirs.Add(FRotator(D.El, D.Az, 0.f).Vector());
-	}
+	// niente lune ne' pianeti nel cielo: solo l'Occhio (piu' pulito e piu' leggero)
 	Evaluate();
 }
 
@@ -289,16 +260,6 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		EyeBall->SetCustomPrimitiveDataFloat(1, Dilation);
 		EyeBall->SetCustomPrimitiveDataFloat(2, Look.EyeBright * (1.f + Stare * 0.6f));
 		EyeBall->SetCustomPrimitiveDataFloat(3, 1.f - Daylight);
-	}
-	// le lune seguono la camera; la luce arriva dall'Occhio, di notte splendono di piu'
-	for (int32 i = 0; i < Moons.Num(); ++i)
-	{
-		if (!Moons[i]) { continue; }
-		Moons[i]->SetWorldLocation(Cam + MoonDirs[i] * MoonDistance);
-		Moons[i]->SetCustomPrimitiveDataFloat(0, SunDir.X);
-		Moons[i]->SetCustomPrimitiveDataFloat(1, SunDir.Y);
-		Moons[i]->SetCustomPrimitiveDataFloat(2, SunDir.Z);
-		Moons[i]->SetCustomPrimitiveDataFloat(3, FMath::Lerp(2.2f, 1.1f, Daylight));
 	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
 	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)

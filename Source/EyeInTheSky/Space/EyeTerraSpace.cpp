@@ -26,8 +26,8 @@ using namespace EyeTerra;
 
 namespace
 {
-	constexpr float SpaceFrom = 130000.f;      // 1,3 km: il cielo comincia a scurirsi
-	constexpr float SpaceTo = 210000.f;        // 2,1 km: spazio pieno
+	constexpr float SpaceFrom = 75000.f;       // 750 m: il cielo comincia a scurirsi
+	constexpr float SpaceTo = 120000.f;        // 1,2 km: spazio pieno (prima 2,1 km: troppo lungo)
 	constexpr float StarDistance = 1800000.f;
 	constexpr int32 NumStars = 1400;
 	constexpr float BallSpeed = 7000.f;
