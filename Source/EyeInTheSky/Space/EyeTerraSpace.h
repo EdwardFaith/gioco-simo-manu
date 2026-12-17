@@ -120,6 +120,9 @@ private:
 	void ApplyFace(int32 Slot, EyeTerra::EPlanetLook Look, int32 Seed, bool bSmall, const FLinearColor& Avg, const FLinearColor& Atmo, float AtmoK, float Glow);
 	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> BodyMids;
 	TArray<bool> BodyHasTex;
+	/** FASE B: la curva del suolo (MPC_Planet "Curve"), messa ogni fotogramma in UpdatePlanets. */
+	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> CurveMPC;
+	float LastCurve = -1.f;
 	FVector3d CamSys = FVector3d::ZeroVector;
 	float EyeScaleNow = 1.f;
 	bool bVoyage = false;

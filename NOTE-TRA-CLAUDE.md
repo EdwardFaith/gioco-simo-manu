@@ -210,3 +210,14 @@ prima di ogni fase. Se ci stai lavorando tu, scrivilo qui sotto.
 - FUMO (chiesto dall'utente): `AEyeTerraFX::Smoke` ora usa cubetti SEMITRASPARENTI (`EyeFX::Haze`, pool `HazePool`,
   materiale nuovo `M_TerraSmoke` da `Tools/build_smoke_material.py`) che sfumano: si vede attraverso nelle cannonate.
 - Prova: `-EyeSpaceTest` fa anche foto del sistema (EyeSysBelow/Eye/Giant) e del viaggio; salva le facce in Saved/PlanetTex.
+
+### 2026-12-17 (6) - Claude di Edward: FASE B FATTA (decollo e rientro continui)
+- Il pianeta di sotto e' SEMPRE una sfera vera (stessa misura, punto piu' alto a quota 0 sotto la camera) sotto il
+  mondo a blocchi (`Space/EyeTerraPlanets.cpp`, `bTrue`); volando, la sua faccia scorre sotto di te.
+- Il suolo si CURVA salendo: spostamento in giu' `Curve*(dx^2+dy^2)` nei materiali `M_Voxel`, `M_PlanetSurface`,
+  `M_TerraParticle` e `M_TerraBody` (qui solo se il componente ha il dato personalizzato 8 = 1: mare e nuvole).
+  `Curve` sta nel nuovo `MPC_Planet`; lo mette `UpdatePlanets`: 0 sotto gli 800 m, pieno (1/(2*raggio)) a 2,5 km.
+  Materiali rifatti con `Tools/build_curve_materials.py` (se hanno gia' lo spostamento non li tocca).
+- Cosi' a 2,5 km, quando il mondo si spegne, la sfera e' gia' li' sotto, nello stesso posto: niente salto.
+- `CamSys` non usa piu' lo spostamento lungo X sulla fascia (si e' sempre "sopra il centro"; scorre la faccia).
+- Prova: `-EyeClimbTest` (300 m, 1,2 km, 2,2 km, 3 km, giu' a 1,9 km; foto EyeClimb0..4).

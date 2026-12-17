@@ -53,6 +53,7 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 		Clouds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Clouds->SetCastShadow(false);
 		Clouds->bNeverDistanceCull = true;
+		Clouds->SetCustomPrimitiveDataFloat(8, 1.f);   // FASE B: le nuvole si curvano col pianeta
 		Clouds->SetCustomPrimitiveDataFloat(4, 0.95f);   // ruvide, senza riflessi
 		Clouds->SetCustomPrimitiveDataFloat(5, 0.f);
 		Clouds->RegisterComponent();

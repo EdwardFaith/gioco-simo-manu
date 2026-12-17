@@ -31,6 +31,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 
 using namespace EyeTerra;
 
@@ -236,6 +238,23 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 	AimedPlanet = -1;
 	const bool bOrbitNow = InOrbit(this);
 	const int32 Here = PlanetAtWorld(Cam.X);
+	// FASE B - DECOLLO CONTINUO: salendo il suolo si piega come la sfera del pianeta che sta sotto
+	// (spostamento nei materiali del suolo, Tools/build_curve_materials.py): a terra piatto come
+	// sempre, dagli 800 m piano piano, a 2,5 km (orbita, mondo spento) uguale alla sfera.
+	{
+		if (!CurveMPC)
+		{
+			CurveMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Materials/MPC_Planet.MPC_Planet"));
+		}
+		UMaterialParameterCollectionInstance* MPI = CurveMPC ? GetWorld()->GetParameterCollectionInstance(CurveMPC) : nullptr;
+		const float K = FMath::SmoothStep(80000.f, OrbitIn, (float)Cam.Z);
+		const float Curve = (float)(K / (2.0 * PlanetRadius(Here)));
+		if (MPI && !FMath::IsNearlyEqual(Curve, LastCurve, 1e-12f))
+		{
+			LastCurve = Curve;
+			MPI->SetScalarParameterValue(TEXT("Curve"), Curve);
+		}
+	}
 	const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	const FVector3d Sun = FVector3d(Sky ? Sky->GetSunDir() : FVector::UpVector).GetSafeNormal();
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -293,7 +312,8 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		W[1] = OrbitNorthWorld(Sun);
 		W[2] = W[1].Cross(W[0]);
 		// dove sei rispetto al centro del pianeta di sotto (la sua sfera sta sotto la fascia: PlanetCenterX, -raggio)
-		FVector3d Off(Cam.X - PlanetCenterX(Here), 0.0, Cam.Z + PlanetRadius(Here));
+		// sempre dritto sopra il centro (volando sulla fascia e' la faccia del pianeta che ti scorre sotto)
+		FVector3d Off(0.0, 0.0, Cam.Z + PlanetRadius(Here));
 		if (Target != EyeBody && InSystem(Target) && Target != Here)
 		{
 			Off = Off + (FVector3d(0.0, 0.0, Cam.Z + PlanetRadius(Target)) - Off) * E;
@@ -318,7 +338,11 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			const double Dist = V.Size();
 			// quello sotto di te come sfera solo in orbita o in viaggio (piu' in basso c'e' il mondo a blocchi)
 			const bool bHereBody = m < 0 && j == Here;
-			if (!bShow || Dist < R * 1.001 || (bHereBody && !bOrbitNow && !bTrip))
+			// FASE B: il tuo pianeta (fuori dal viaggio) e' una sfera VERA, grande quanto lui, col suo
+			// punto piu' alto a quota 0 proprio sotto di te: da terra sta sotto il mondo a blocchi (si
+			// vede solo oltre il suolo lontano), salendo il suolo curvo ci si appoggia sopra
+			const bool bTrue = bHereBody && !bTrip;
+			if (bTrue ? Cam.Z < 0.0 : (!bShow || Dist < R * 1.001))
 			{
 				if (Body->IsVisible()) { Body->SetVisibility(false); }
 				if (Halo && Halo->IsVisible()) { Halo->SetVisibility(false); }
@@ -329,10 +353,10 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			// piu' lontano dell'Occhio E dietro il suo disco: si disegna dietro di lui (che lo copre)
 			const double EyeAng = FMath::Atan(EyeAngTan * EyeScaleNow) * 1.15;
 			const bool bBehind = Dist > StarDist && FMath::Acos(FMath::Clamp(FVector3d(Dir).Dot(Sun), -1.0, 1.0)) < EyeAng;
-			const float DrawD = bBehind ? BehindEyeDistance : PlanetDistance;
-			const float Radius = (float)(DrawD * R / Dist);   // stesso angolo visto da qui
-			const FVector At = Cam + Dir * DrawD;
-			const bool bBig = Radius > DrawD * 0.3f;
+			const float DrawD = bTrue ? (float)Dist : (bBehind ? BehindEyeDistance : PlanetDistance);
+			const float Radius = bTrue ? (float)R : (float)(DrawD * R / Dist);   // stesso angolo visto da qui
+			const FVector At = bTrue ? FVector(Cam.X, Cam.Y, -R) : Cam + Dir * DrawD;
+			const bool bBig = bTrue || Radius > DrawD * 0.3f;
 			// il pianeta gira sul suo asse inclinato (i giganti piu' in fretta)
 			const double Spin = 2.0 * PI * Days * (P.Look == (uint8)EPlanetLook::Bands || P.Look == (uint8)EPlanetLook::Ringed ? 2.4 : 1.0) + k;
 			const FQuat Axis(FVector(1, 0, 0), FMath::DegreesToRadians(m < 0 ? P.Tilt : 5.f));
@@ -345,7 +369,14 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 				return FMatrix(X, Y, Z, FVector::ZeroVector).ToQuat();
 			};
 			Body->SetVisibility(true);
-			Body->SetWorldLocationAndRotation(At, Frame(Q0));
+			FQuat Face = Frame(Q0);
+			if (bHereBody)
+			{
+				// volando sulla fascia la faccia ti scorre sotto (X e Y del mondo = giri sulla sfera)
+				const double Rr = PlanetRadius(Here);
+				Face = FQuat(FVector(0, 1, 0), (float)(-(Cam.X - PlanetCenterX(Here)) / Rr)) * FQuat(FVector(1, 0, 0), (float)FMath::Fmod(Cam.Y / Rr, 2.0 * PI)) * Face;
+			}
+			Body->SetWorldLocationAndRotation(At, Face);
 			Body->SetWorldScale3D(FVector(Radius * 2.f / 100.f));
 			// la luce: da dove sta l'Occhio rispetto a QUESTO corpo (non dal sole del motore)
 			const FVector3d Lw = ToWorld((-Q).GetSafeNormal(), S, W);

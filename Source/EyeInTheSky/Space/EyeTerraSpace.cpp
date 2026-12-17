@@ -186,7 +186,7 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 void AEyeTerraSpace::BeginPlay()
 {
 	Super::BeginPlay();
-	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest"));
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
@@ -935,6 +935,11 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		break;
 	}
 	case 1:
+		if (TestTime > 13.f && Base && FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")))
+		{
+			TestStep = 80;   // FASE B: solo la salita (-EyeClimbTest)
+			break;
+		}
 		if (TestTime > 13.f && Base)
 		{
 			Base->DebugSetShipOffset(FVector(0.f, 0.f, 220000.f));
@@ -1296,6 +1301,44 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestStep = 99;
 		}
 		break;
+	case 80:
+	{
+		// FASE B - LA SALITA: la nave a 300 m, 1,2 km, 2,2 km, 3 km e di nuovo giu' a 1,9 km; il giocatore
+		// fuori dalla nave guarda l'orizzonte: il suolo si curva piano piano fino alla sfera
+		static const float Heights[] = { 30000.f, 120000.f, 220000.f, 300000.f, 190000.f };
+		static int32 Stage = -1;
+		static float StageT = 0.f;
+		if (!Base || !P) { break; }
+		static bool bShotDone = false;
+		if (Stage < 0)
+		{
+			if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this)) { Sky->SetTimeOfDay(0.25f); }
+		}
+		if (Stage >= 0 && !bShotDone && TestTime - StageT > 7.f)
+		{
+			bShotDone = true;
+			const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			UE_LOG(LogTemp, Display, TEXT("EyeClimbTest: quota %.1f km, curva %.3g, in orbita %d, mondo spento %d, colonne %d"), Base->GetShipCenter().Z / 100000.f, LastCurve, InOrbit(this) ? 1 : 0, W && W->IsSuspended() ? 1 : 0, W ? W->GetColumnCount() : -1);
+			Shot(*FString::Printf(TEXT("EyeClimb%d"), Stage));
+		}
+		if (Stage < 0 || TestTime - StageT > 8.f)
+		{
+			bShotDone = false;
+			if (++Stage >= (int32)UE_ARRAY_COUNT(Heights))
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeClimbTest: fine"));
+				FPlatformMisc::RequestExit(false);
+				TestStep = 99;
+				break;
+			}
+			StageT = TestTime;
+			Base->DebugSetShipOffset(Base->GetShipOffset() + FVector(0.f, 0.f, Heights[Stage] - Base->GetShipCenter().Z));
+		}
+		const float H = Base->GetShipCenter().Z;
+		P->Teleport(Base->GetShipCenter() + FVector(0.f, 9000.f, 2000.f));
+		LookAt(P->GetActorLocation() + FVector(100000.f, 30000.f, -FMath::Max(8000.f, H * 0.35f)));
+		break;
+	}
 	default:
 		break;
 	}
