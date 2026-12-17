@@ -387,3 +387,10 @@ poteri su NUM 1-4 tutti pronti; ruota armi: clic sx/dx cambia modello della fami
 nel mondo a blocchi nel punto giusto. Nomi dei luoghi solo sotto 1,5 km di quota. Prova: -EyeSpaceTest (passi 58-61), -EyeAimTest.
 PROSSIMO (Simo l'ha chiesto): 10 pianeti sferici, mappe finite grandi come Skyrim, distinti. Tocchera' EyeTerraGen.*,
 EyeVoxelWorld (bordi/avvolgimento), EyeTerraPlanets: prima di partire scrivo una nota (22) con i file.
+### 2026-12-17 (22) - Claude di Simo: IN CORSO, 10 PIANETI FINITI CHE SI AVVOLGONO (scelta dell'utente)
+Ogni pianeta = mappa finita 8x8 km (16000 voxel) centrata su (PlanetCenterX, 0), circondata da un mare al bordo;
+oltre il bordo il generatore RIPETE la mappa (coordinate avvolte) e chi passa il bordo viene portato dall'altra parte
+(sopra il mare, cosi' non si vede). Dallo spazio resta la sfera; la faccia gira con il raggio "di avvolgimento".
+Tocco: `Terra/EyeTerraGen.h/.cpp` (PlanetTile, WrapVoxel; Sample/GenerateColumn avvolti; mare al bordo; citta' non sul
+bordo; SystemCount 10 con 3 pianeti nuovi), `Space/EyeTerraPlanets.cpp` + `Space/EyeTerraSpace.cpp` (passaggio dal bordo,
+sfera e rientro). NON tocco EyeTerraGenPlaces.cpp, Director, nemici, veicoli, EyeTerraPlaces (Edward).
