@@ -356,6 +356,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, DayTime);
 	DOREPLIFETIME(AEyeNetState, Ship);
 	DOREPLIFETIME(AEyeNetState, Wings);
+	DOREPLIFETIME(AEyeNetState, HostFaction);
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
@@ -632,6 +633,7 @@ int32 UEyeSessions::GetFaction() const
 {
 	int32 F = 0;
 	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Faction"), F, GGameUserSettingsIni); }
+	FParse::Value(FCommandLine::Get(), TEXT("EyeFaction="), F);   // le prove in rete: due fazioni sullo stesso PC
 	return FMath::Clamp(F, 0, (int32)EyeFaction::Count - 1);
 }
 

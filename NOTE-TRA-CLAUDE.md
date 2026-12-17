@@ -326,3 +326,14 @@ Tocco SOLO:
   pezzi attesi `ShipExpected`) e `.h` (un flag + `SetupFollowerShip`).
 - `Terra/EyeWingShip.*` (preparare la nave-casa di chi ospita sul client; scritta "NAVE DI <nome>" sulle navi degli altri),
   `Terra/EyeSurvivorLife.cpp` solo `MakeStartCamp`.
+### 2026-12-17 (15) - Claude di Simo: NAVI DEGLI ALTRI VISIBILI FATTO (file della (14) liberi) + TUTTO SBLOCCATO
+- `AEyeNetState::HostFaction` (replicato, lo mette chi ospita in `MakeStartCamp`). Chi entra: `AEyeTerraBase::SetupFollowerShip`
+  segna il cantiere sulla base 0 di quella fazione (senza toccare blocchi), quindi `LaunchCells` trova la nave quando decolla.
+  Se li' il mondo non e' caricato (base lontana), `LaunchCells` la fa dal progetto con `AEyeVoxelWorld::MeshFromCells`
+  (nuovo: scarta i blocchi in arrivo dalla rete per quei posti).
+- Navi personali degli altri POSATE: la mesh resta visibile se sono a piu' di 200 m o il mondo li' non e' caricato.
+- Prova: `-EyeShipNetTest` ora fa anche dire a chi entra cosa vede; `-EyeFaction=N` sceglie la fazione da riga di comando
+  (due fazioni sullo stesso PC). Esito: "chi entra vede la nave-casa: blocchi 17989".
+- CHIESTO DALL'UTENTE, tutto sbloccato: `EyeArsenal::CanUse` sempre vero (ogni arma per ogni classe/fazione),
+  `PowersOwned = 0xF` (tutti i poteri dall'inizio), il fucile di precisione (posto 4) gia' tuo. Edward: tocca a te se
+  vuoi rimettere i limiti un giorno (righe segnate "TUTTO SBLOCCATO").

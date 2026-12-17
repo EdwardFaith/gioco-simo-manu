@@ -128,6 +128,7 @@ namespace EyeArsenal
 
 	bool CanUse(const FWeapon& W, int32 Class, int32 Faction)
 	{
-		return (W.Classes & (1u << FMath::Clamp(Class, 0, 5))) && (W.Faction < 0 || W.Faction == Faction);
+		// TUTTO SBLOCCATO (chiesto): ogni arma per ogni classe e fazione
+		return true;
 	}
 }

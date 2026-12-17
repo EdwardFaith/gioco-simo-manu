@@ -1516,6 +1516,47 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	SendNetShip(0.f, true);
 }
 
+
+void AEyeTerraBase::SetupFollowerShip()
+{
+	if (Shipyard != INDEX_NONE || !EyeNet::IsClient(this))
+	{
+		return;
+	}
+	const AEyeNetState* NS = AEyeNetState::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!NS || !W || NS->HostFaction < 0)
+	{
+		return;
+	}
+	TArray<EyeTerra::FPlace> Bases;
+	W->GetGen().FactionBases(Bases);
+	for (const EyeTerra::FPlace& B : Bases)
+	{
+		if (B.Faction != (uint8)NS->HostFaction || B.BaseIndex != 0)
+		{
+			continue;
+		}
+		// lo stesso punto di MakeStartCamp di chi ospita: il centro del bunker, sul tetto. Come StampPad ma SENZA
+		// toccare i blocchi (spianerebbe la nave arrivata dalla rete): solo dove sta la nave e come guarda
+		const FVector Ground((B.Center.X + 0.5f) * VoxelSize, (B.Center.Y + 0.5f) * VoxelSize, B.Ground * VoxelSize);
+		const FIntVector C = AEyeVoxelWorld::ToVoxel(Ground - FVector(0, 0, 10));
+		FEyeBaseObject O;
+		O.Type = (uint8)EyeItems::B_Shipyard;
+		ShipDirX = -1;   // Yaw 0, come chi ospita
+		O.Yaw = 0.f;
+		const FIntVector P0 = C - FIntVector(PadX / 2, PadY / 2, 0);
+		O.Pad = P0;
+		ShipOrigin = ShipDirX > 0 ? P0 + FIntVector(9, (PadY - ShipW) / 2, 1) : P0 + FIntVector(PadX - 10, PadY - 1 - (PadY - ShipW) / 2, 1);
+		O.Pos = W->VoxelCenter(C) + FVector(0, 0, VoxelSize * 0.5f);
+		Shipyard = Objects.Add(O);
+		ShipStage = EyeShipAllStages;
+		RebuildShipExpected();
+		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di chi ospita (fazione %d) e' sulla sua base a %s: la vedo"), NS->HostFaction, *Ground.ToString());
+		return;
+	}
+}
+
 void AEyeTerraBase::LaunchCells()
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -1547,7 +1588,30 @@ void AEyeTerraBase::LaunchCells()
 		}
 	}
 	FVector Origin;
-	ShipMesh = W->DetachToMesh(Cells, Origin);
+	if (EyeNet::IsClient(this) && Cells.Num() < ShipExpected.Num() / 2)
+	{
+		// RETE: la nave-casa di chi ospita e' posata dove qui il mondo non e' ancora caricato (un'altra base):
+		// la si fa dal progetto, cosi' chi entra la vede partire e volare
+		for (const FIntVector& V : Cells) { W->SetVoxel(V, 0); }
+		ShipCells.Reset();
+		EngineKeys.Reset();
+		ShipMin = FIntVector(INT_MAX);
+		ShipMax = FIntVector(INT_MIN);
+		for (const TPair<FIntVector, uint8>& E : ShipExpected)
+		{
+			const FIntVector V = ShipToWorld(E.Key.X, E.Key.Y, E.Key.Z);
+			ShipCells.Add(V, E.Value);
+			if (E.Key.X < 11) { EngineKeys.Add(V); }
+			ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
+			ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
+		}
+		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di chi ospita e' lontana (%d blocchi qui): la faccio dal progetto (%d)"), Cells.Num(), ShipCells.Num());
+		ShipMesh = W->MeshFromCells(ShipCells, Origin);
+	}
+	else
+	{
+		ShipMesh = W->DetachToMesh(Cells, Origin);
+	}
 	if (!ShipMesh)
 	{
 		ShipCells.Reset();
@@ -1999,6 +2063,7 @@ void AEyeTerraBase::UpdateLaunch(float Dt)
 		{
 			const AEyeNetState* NS = AEyeNetState::Get(this);
 			NetRetry -= Dt;
+			SetupFollowerShip();   // chi entra: la nave-casa di chi ospita (una volta)
 			if (NS && NS->Ship.bFlying && NS->Ship.Owner != EyeNet::LocalPlayerId(this) && NetRetry <= 0.f)
 			{
 				NetRetry = 1.f;

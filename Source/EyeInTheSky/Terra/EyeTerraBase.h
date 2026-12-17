@@ -280,6 +280,9 @@ private:
 	/** Porta con la nave chi ci cammina dentro (il giocatore di questo computer). */
 	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, float OldYaw);
 	void LaunchCells();
+	/** RETE, chi entra: la nave-casa di chi ospita sta sul tetto della SUA base (base 0 della sua fazione):
+	 *  qui si segna il cantiere uguale al suo (i blocchi arrivano dalla rete), cosi' quando decolla si vede. */
+	void SetupFollowerShip();
 	void SendNetShip(float Dt, bool bForce);
 
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.7f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));

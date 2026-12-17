@@ -973,7 +973,12 @@ void AEyeSurvivor::MakeStartCamp()
 	// Chi entra nel mondo di un altro: la sua nave arriva e si posa su una piazzola libera del piazzale
 	// (ognuna al suo posto, mai una dentro l'altra)
 	const bool bClient = EyeNet::IsClient(this);
-	if (!bClient) { Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages); }
+	if (!bClient)
+	{
+		Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
+		// chi entra deve sapere su quale base sta la nave-casa (per vederla e salirci)
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->HostFaction = (int8)B.Faction; NS->ForceNetUpdate(); }
+	}
 	else { AEyeWingShip::ParkAtHomeBase(this); }
 	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per la dispensa della nave
 	GiveItem(Food, 8); GiveItem(Water, 8); GiveItem(Medkit, 4); GiveItem(Teeth, 60); GiveItem(Meat, 3);

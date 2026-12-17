@@ -256,7 +256,16 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 	else { TickRemote(Dt); }
 	// agganciata e unita alla nave-casa: i suoi blocchi sono la' (la mesh qui si nasconde)
 	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
-	const bool bHide = (Dock >= 0 && B && B->IsDocked(Dock)) || (bLocal ? bLanded : NetLast.bLanded);
+	bool bLandedHere = bLocal ? bLanded : NetLast.bLanded;
+	if (!bLocal && bLandedHere)
+	{
+		// la nave di un altro posata: i suoi blocchi ci sono solo dove qui il mondo e' caricato. Lontano (un'altra
+		// base) si vede la mesh, cosi' le navi degli altri giocatori si vedono sempre
+		const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		bLandedHere = VW && VW->IsGeneratedAt(Pos) && Me && FVector::Dist(Me->GetActorLocation(), Pos) < 20000.f;
+	}
+	const bool bHide = (Dock >= 0 && B && B->IsDocked(Dock)) || bLandedHere;
 	if (Mesh && bHide != bMeshHidden)
 	{
 		bMeshHidden = bHide;

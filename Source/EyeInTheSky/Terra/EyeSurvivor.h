@@ -504,7 +504,7 @@ private:
 	float Hunger = 100.f, Thirst = 100.f;
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
-	uint32 PowersOwned = 0;
+	uint32 PowersOwned = 0xFu;   // TUTTI SBLOCCATI (chiesto): occhio, lampo, ferma-tempo, hackeraggio
 	int32 CurrentPower = 0;
 	int32 PowerLevel = 1;
 	float PowerCooldown = 0.f;

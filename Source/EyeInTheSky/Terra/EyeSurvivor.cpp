@@ -733,7 +733,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("PRECISIONE");
 		G.Mag = G.Ammo = 5; G.Reserve = 10; G.MaxReserve = 40;
 		G.Rate = 0.9f; G.Damage = 300.f; G.Spread = 0.08f; G.BlockDamage = 4; G.Recoil = 12.f;
-		G.ReloadTime = 2.6f; G.bScope = true; G.bOwned = false; G.Sound = TEXT("shot_rifle");
+		G.ReloadTime = 2.6f; G.bScope = true; G.bOwned = true; G.Sound = TEXT("shot_rifle");
 		G.Hip = HipAt(0.3f, -0.58f, 38.f); G.Ads = FVector(13.f, 0.f, -6.f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;

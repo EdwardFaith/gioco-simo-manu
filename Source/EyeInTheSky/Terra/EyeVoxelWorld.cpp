@@ -1650,6 +1650,35 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 	return PM;
 }
 
+UProceduralMeshComponent* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin)
+{
+	if (Cells.Num() == 0)
+	{
+		return nullptr;
+	}
+	FIntVector Min(INT_MAX);
+	for (const TPair<FIntVector, uint8>& C : Cells)
+	{
+		Min = FIntVector(FMath::Min(Min.X, C.Key.X), FMath::Min(Min.Y, C.Key.Y), FMath::Min(Min.Z, C.Key.Z));
+	}
+	// quello che doveva ancora arrivare in quei posti (la nave posata) non va piu' rimesso
+	for (TPair<FIntPoint, TArray<TPair<FIntVector, uint8>>>& P : PendingRemote)
+	{
+		P.Value.RemoveAll([&Cells](const TPair<FIntVector, uint8>& E) { return Cells.Contains(E.Key); });
+	}
+	OutOrigin = FVector(Min) * VoxelSize;
+	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	PM->SetupAttachment(RootComponent);
+	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PM->SetAbsolute(true, true, true);
+	PM->RegisterComponent();
+	PM->SetWorldLocation(OutOrigin);
+	PM->SetMaterial(0, VoxelMaterial);
+	PM->bNeverDistanceCull = true;
+	BuildCellMesh(Cells, Min, PM);
+	return PM;
+}
+
 void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const
 {
 	if (!PM)

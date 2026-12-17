@@ -111,6 +111,8 @@ public:
 	UPROPERTY(Replicated) FEyeNetShip Ship;
 	/** Le navi personali dei giocatori (una per giocatore). */
 	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
+	/** La fazione di chi ospita (-1: non ancora): chi entra sa dove sta la nave-casa (base 0 di quella fazione). */
+	UPROPERTY(Replicated) int8 HostFaction = -1;
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

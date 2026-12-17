@@ -257,6 +257,24 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		{
 			NetTestStep = 3;
 			UE_LOG(LogTemp, Display, TEXT("RETE: prova nave, in volo %d, spostata %s, gira %.0f"), Base && Base->IsFlying() ? 1 : 0, Base ? *Base->GetShipOffset().ToString() : TEXT("-"), Base ? Base->GetShipYaw() : 0.f);
+			// chi entra: la nave-casa di chi ospita si vede? (blocchi, distanza) e una foto da vicino
+			if (EyeNet::IsClient(this) && Base && P)
+			{
+				const FVector SC = Base->GetShipCenter();
+				const FVector Eye = SC + FVector(-4000.f, -3500.f, 1500.f);
+				P->Teleport(Eye);
+				const FRotator R = (SC - (Eye + FVector(0, 0, 160.f))).Rotation();
+				P->SetView(R.Yaw, R.Pitch);
+				int32 Wings = 0;
+				for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { ++Wings; }
+				UE_LOG(LogTemp, Display, TEXT("RETE: chi entra vede la nave-casa: blocchi %d, centro %s, navi personali %d"), Base->GetShipCells().Num(), *SC.ToString(), Wings);
+				NetTestStep = 4;
+			}
+		}
+		if (NetTestStep == 4 && NetTestTime > 97.f)
+		{
+			NetTestStep = 5;
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeNetShip"), true, false);
 		}
 	}
 }
