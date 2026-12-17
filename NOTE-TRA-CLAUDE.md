@@ -416,3 +416,14 @@ Tocco: `Terra/EyeTerraGen.h/.cpp` (biomi per pianeta, canyon, fiumi di lava, vul
 scheletri giganti, laghi ghiacciati, oasi), `Terra/EyeTerraFX.h/.cpp` (le particelle del meteo: vento, caduta, colore),
 NUOVI `Terra/EyeClimate.h/.cpp` (meteo e pericoli: freddo, aria tossica, caldo, lava). Edward: nel tuo
 `EyeTerraDirector.cpp` metto SOLO 2 agganci dove si calcolano nebbia e cenere (`EyeClimate::Adjust`), niente altro.
+### 2026-12-18 (26) - Claude di Simo: FATTO, AMBIENTI E CLIMI DEI 10 PIANETI. File liberi.
+- `EyeTerraGen.cpp`: ogni pianeta ha i suoi biomi (anche Terra) e il suo suolo; canyon (Ruggine), oasi e sabbia d'oro
+  (Corona), vulcani di ghiaccio e laghi ghiacciati (Gelo), paludi basse (Velo), fiumi di lava e vulcani (Brace,
+  blocco Ember), isole sospese (Gran Banda), alberi-mondo (Selva), scheletri giganti col cranio cavo (Ossario),
+  mare alto e coste di corallo (Abisso).
+- NUOVI `Terra/EyeClimate.h/.cpp`: il meteo per pianeta (cenere, sabbia, spore, neve, lapilli, pioggia), tempeste
+  a cicli di qualche minuto (`-EyeStorm` le forza), e i pericoli: freddo su Gelo (si salva vicino a braci/lampade),
+  aria tossica su Velo, caldo e lava su Brace. In nave o su un veicolo si e' al riparo. Per ora non uccidono (min 20), la lava si'.
+- `EyeTerraDirector.cpp` (Edward): solo l'aggancio `EyeClimate::Adjust` dopo `LookOf`, come detto.
+- Prova: `-EyePlanetTour` (una foto per pianeta, `-EyeTourOnly=278` per sceglierne alcuni).
+- Edward: i NEMICI di ogni pianeta (PIANETI.md) e la guerra a 3 fazioni restano a te / da dividerci.

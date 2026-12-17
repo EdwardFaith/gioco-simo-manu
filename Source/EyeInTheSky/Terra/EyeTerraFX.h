@@ -86,6 +86,13 @@ public:
 	FVector AshCenter = FVector::ZeroVector;
 	FLinearColor AshColor = FLinearColor(0.45f, 0.43f, 0.4f);
 	float AshDensity = 1.f;
+	// CLIMI (EyeClimate): vento, quanto cade in fretta, quanto e' grande e quanto brilla (neve, sabbia, spore, lapilli)
+	FVector AshWind = FVector::ZeroVector;
+	float AshFall = 1.f;
+	float AshSize = 1.f;
+	float AshGlow = 0.f;
+	FLinearColor AppliedAshColor = FLinearColor(-1.f, 0.f, 0.f);
+	float AppliedAshGlow = -1.f;
 
 private:
 	struct FPool

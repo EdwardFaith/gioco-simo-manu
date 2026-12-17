@@ -241,12 +241,13 @@ namespace EyeTerra
 			{
 			case 0:   // Terra: terza dall'Occhio, una luna
 				Set(EPlanetLook::Terra, 0.12f, 6.5e7, 8.f, 0.f, 23.f, 1);
+				P.BiomeMask = Base | Bio(EBiome::EyeForest) | Bio(EBiome::Fungal) | Bio(EBiome::Ashlands);   // citta' ribelli, foreste e colline
 				P.Color = FLinearColor(0.18f, 0.3f, 0.45f);
 				break;
 			case 1:
 				Set(EPlanetLook::Rust, 0.075f, 9.2e7, 13.f, 2.1f, 25.f, 2);
 				P.Name = TEXT("RUGGINE");
-				P.BiomeMask = Base | Bio(EBiome::Crater) | Bio(EBiome::GlassDesert) | Bio(EBiome::Ashlands) | Bio(EBiome::Mountains);
+				P.BiomeMask = Base | Bio(EBiome::Crater) | Bio(EBiome::Ashlands);   // crateri e canyon rossi
 				P.Grass = RedGrass; P.Leaf = NeonRed; P.Wood = RustMetal; P.Fauna = 3; P.Hills = 1.4f;
 				P.Color = FLinearColor(0.7f, 0.3f, 0.15f); P.Atmo = FLinearColor(1.f, 0.55f, 0.35f); P.bRing = false;
 				P.Desc = TEXT("IL PIANETA ROSSO. CRATERI, DESERTI DI VETRO, MACCHINE SELVATICHE");
@@ -254,7 +255,7 @@ namespace EyeTerra
 			case 2:
 				Set(EPlanetLook::Bands, 0.55f, 1.5e8, 30.f, 4.f, 3.f, 4);
 				P.Name = TEXT("GRAN BANDA");
-				P.BiomeMask = Base | Bio(EBiome::Fungal) | Bio(EBiome::FleshSwamp);
+				P.BiomeMask = Base | Bio(EBiome::Fungal) | Bio(EBiome::EyeForest);   // giungla luminosa sotto le nubi
 				P.Grass = JellyGlow; P.Leaf = FungusGlow; P.Wood = PaleCap; P.Fauna = 2; P.Hills = 0.6f;
 				P.Color = FLinearColor(0.8f, 0.6f, 0.4f); P.Atmo = FLinearColor(1.f, 0.75f, 0.5f); P.bRing = false;
 				P.Desc = TEXT("GIGANTE A BANDE. SOTTO LE NUBI: PALUDI, FUNGHI E BESTIE GIGANTI");
@@ -262,7 +263,7 @@ namespace EyeTerra
 			case 3:
 				Set(EPlanetLook::Ringed, 0.45f, 2.2e8, 50.f, 1.f, 26.f, 3);
 				P.Name = TEXT("CORONA");
-				P.BiomeMask = Base | Bio(EBiome::GlassDesert) | Bio(EBiome::Mountains);
+				P.BiomeMask = Base | Bio(EBiome::GlassDesert) | Bio(EBiome::Crater);   // deserti e miniere d'oro
 				P.Grass = Sand; P.Leaf = HaloGold; P.Wood = Marble; P.Fauna = 4; P.Hills = 1.2f;
 				P.Color = FLinearColor(0.85f, 0.75f, 0.5f); P.Atmo = FLinearColor(1.f, 0.9f, 0.6f); P.bRing = true;
 				P.Desc = TEXT("IL GIGANTE CON GLI ANELLI. DESERTI D'ORO, NIENTE DI VIVO");
@@ -270,7 +271,7 @@ namespace EyeTerra
 			case 4:
 				Set(EPlanetLook::Ice, 0.25f, 3.0e8, 80.f, 5.2f, 60.f, 1);
 				P.Name = TEXT("GELO");
-				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::Mountains) | Bio(EBiome::Crater);
+				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::Mountains);   // distese di ghiaccio
 				P.Grass = Ice; P.Leaf = Crystal; P.Wood = Bone; P.Fauna = 1; P.Hills = 1.1f;
 				P.Color = FLinearColor(0.55f, 0.8f, 0.9f); P.Atmo = FLinearColor(0.6f, 0.85f, 1.f); P.bRing = false;
 				P.Desc = TEXT("L'ULTIMO, IL PIU' FREDDO. GHIACCIO, CRISTALLI, SCIAMI");
@@ -278,7 +279,7 @@ namespace EyeTerra
 			case 5:
 				Set(EPlanetLook::Toxic, 0.11f, 4.5e7, 5.f, 3.f, 2.f, 0);
 				P.Name = TEXT("VELO");
-				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Fungal) | Bio(EBiome::EyeForest);
+				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Fungal);   // paludi gialle
 				P.Grass = NeonGreen; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
 				P.Color = FLinearColor(0.9f, 0.8f, 0.45f); P.Atmo = FLinearColor(0.95f, 0.9f, 0.4f); P.bRing = false;
 				P.Desc = TEXT("SEMPRE COPERTO DA NUBI GIALLE. SOTTO: PALUDI E SCIAMI");
@@ -286,7 +287,7 @@ namespace EyeTerra
 			case 6:
 				Set(EPlanetLook::Lava, 0.07f, 3.0e7, 3.f, 0.7f, 0.f, 0);
 				P.Name = TEXT("BRACE");
-				P.BiomeMask = Base | Bio(EBiome::Ashlands) | Bio(EBiome::Crater) | Bio(EBiome::Mountains);
+				P.BiomeMask = Base | Bio(EBiome::Ashlands) | Bio(EBiome::Crater) | Bio(EBiome::Mountains);   // cenere, lava, vulcani
 				P.Grass = Scorched; P.Leaf = Ember; P.Wood = DarkRock; P.Fauna = 4; P.Hills = 1.6f;
 				P.Color = FLinearColor(0.3f, 0.12f, 0.08f); P.Atmo = FLinearColor(1.f, 0.45f, 0.2f); P.bRing = false;
 				P.Desc = TEXT("IL PIU' VICINO ALL'OCCHIO. LAVA E CENERE");
@@ -295,7 +296,7 @@ namespace EyeTerra
 			case 7:
 				Set(EPlanetLook::Terra, 0.1f, 1.15e8, 18.f, 5.6f, 12.f, 1);
 				P.Name = TEXT("SELVA");
-				P.BiomeMask = Base | Bio(EBiome::EyeForest) | Bio(EBiome::Fungal) | Bio(EBiome::Mountains);
+				P.BiomeMask = Base | Bio(EBiome::EyeForest);   // foreste di occhi e alberi-mondo
 				P.Grass = Moss; P.Leaf = LeafDark; P.Wood = Bark; P.Fauna = 2; P.Hills = 1.3f;
 				P.Color = FLinearColor(0.15f, 0.42f, 0.2f); P.Atmo = FLinearColor(0.55f, 0.9f, 0.6f); P.bRing = false;
 				P.Desc = TEXT("FORESTE DI OCCHI SOTTO PIOGGE CONTINUE. BESTIE GROSSE");
@@ -303,7 +304,7 @@ namespace EyeTerra
 			case 8:
 				Set(EPlanetLook::Rust, 0.09f, 2.6e8, 60.f, 2.8f, 40.f, 2);
 				P.Name = TEXT("OSSARIO");
-				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Ashlands) | Bio(EBiome::Crater);
+				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Ashlands);   // mari di carne e pianure d'ossa
 				P.Grass = Bone; P.Leaf = Flesh; P.Wood = Bone; P.Fauna = 1; P.Hills = 0.9f;
 				P.Color = FLinearColor(0.75f, 0.68f, 0.55f); P.Atmo = FLinearColor(0.9f, 0.7f, 0.6f); P.bRing = false;
 				P.Desc = TEXT("UN CIMITERO DI GIGANTI. OSSA, CARNE E SCIAMI");
@@ -311,7 +312,7 @@ namespace EyeTerra
 			case 9:
 				Set(EPlanetLook::Ice, 0.16f, 3.6e8, 100.f, 0.3f, 8.f, 3);
 				P.Name = TEXT("ABISSO");
-				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::GlassDesert);
+				P.BiomeMask = Base | Bio(EBiome::Fungal);   // isole di corallo
 				P.Grass = Coral; P.Leaf = JellyGlow; P.Wood = Seaweed; P.Fauna = 3; P.Hills = 0.5f;
 				P.Color = FLinearColor(0.1f, 0.25f, 0.55f); P.Atmo = FLinearColor(0.4f, 0.6f, 1.f); P.bRing = true;
 				P.Desc = TEXT("UN MARE QUASI SENZA FINE, ISOLE DI CORALLO E MACCHINE SOMMERSE");
@@ -536,6 +537,70 @@ namespace EyeTerra
 		float H, MM;
 		WrapVoxel(X, Y);   // PIANETI FINITI: oltre il bordo la mappa si ripete
 		RawHeight(X, Y, H, MM);
+		// --- GLI AMBIENTI DEI PIANETI (PIANETI.md): il rilievo che ognuno ha solo lui ---
+		uint8 Feature = 0;   // 1 lava, 2 ghiaccio (cono), 3 oasi, 4 canyon
+		const int32 Pl0 = PlanetAt(X);
+		// un cono (vulcano) nella sua cella: alto Hgt, raggio R, con la bocca in cima
+		auto Cone = [&](int32 Cell, float R, float Hgt, uint32 Salt, uint8 MouthFeature)
+		{
+			const int32 Cx = FloorDiv(X, Cell), Cy = FloorDiv(Y, Cell);
+			const uint32 Hc = Hash(Cx, Cy, Seed ^ Salt);
+			if (Hash01(Hc) > 0.6f) { return; }
+			const float Px = Cx * Cell + Cell * 0.3f + Hash01(Hc * 3u) * Cell * 0.4f;
+			const float Py = Cy * Cell + Cell * 0.3f + Hash01(Hc * 5u) * Cell * 0.4f;
+			const float D = FVector2f(X - Px, Y - Py).Size();
+			if (D >= R) { return; }
+			const float K = 1.f - D / R;
+			float Up = K * K * (3.f - 2.f * K) * Hgt;
+			if (D < R * 0.16f) { Up -= (R * 0.16f - D) * 1.2f; Feature = MouthFeature; }   // la bocca
+			H += Up;
+			MM = FMath::Max(MM, K);
+		};
+		switch (Pl0)
+		{
+		case 1:   // RUGGINE: canyon rossi, gole strette e profonde
+		{
+			const float Cn = FMath::Abs(Fbm(X / 650.f, Y / 650.f, 3, 911.f));
+			if (Cn < 0.07f) { H -= FMath::Sqrt(1.f - Cn / 0.07f) * 30.f; Feature = 4; }
+			break;
+		}
+		case 3:   // CORONA: le oasi nel deserto d'oro (un laghetto, il verde intorno)
+		{
+			const int32 Cell = 900;
+			const int32 Cx = FloorDiv(X, Cell), Cy = FloorDiv(Y, Cell);
+			const uint32 Hc = Hash(Cx, Cy, Seed ^ 0x0A515u);
+			const float Px = Cx * Cell + 250.f + Hash01(Hc * 3u) * 400.f, Py = Cy * Cell + 250.f + Hash01(Hc * 5u) * 400.f;
+			const float D = FVector2f(X - Px, Y - Py).Size();
+			if (Hash01(Hc) < 0.55f && D < 70.f)
+			{
+				H = FMath::Lerp(H, WaterLevel + 3.f, 1.f - Smooth(40.f, 70.f, D));
+				if (D < 18.f) { H = WaterLevel - 2.f; }
+				Feature = 3;
+			}
+			break;
+		}
+		case 4:   // GELO: vulcani di ghiaccio (geyser)
+			Cone(800, 70.f, 34.f, 0x6E15u, 2);
+			break;
+		case 5:   // VELO: paludi gialle, quasi tutto basso e bagnato
+			H = FMath::Lerp(H, WaterLevel + 1.5f, 0.55f);
+			break;
+		case 6:   // BRACE: fiumi di lava e vulcani attivi
+		{
+			const float Lr = FMath::Abs(Fbm(X / 900.f, Y / 900.f, 3, 577.f));
+			if (Lr < 0.03f)
+			{
+				H = FMath::Lerp(H, WaterLevel + 4.f, 1.f - (Lr / 0.03f) * 0.6f);
+				if (Lr < 0.018f) { Feature = 1; }
+			}
+			Cone(1400, 380.f, 110.f, 0x7011Cu, 1);
+			break;
+		}
+		case 9:   // ABISSO: il mare quasi senza fine, solo isole
+			H -= 12.f;
+			break;
+		default: break;
+		}
 		// il mare del bordo: la terra finisce prima del bordo, cosi' il giro del pianeta non ha cuciture
 		const int32 Edge = EdgeDistance(X, Y);
 		if (Edge < EdgeSea)
@@ -545,7 +610,7 @@ namespace EyeTerra
 			MM *= 1.f - K;
 		}
 		const int32 PlanetIdx = PlanetAt(X);
-		const FPlanetInfo* PInfo = PlanetIdx != 0 ? &Planet(PlanetIdx) : nullptr;
+		const FPlanetInfo* PInfo = &Planet(PlanetIdx);   // anche Terra ha i suoi biomi (PIANETI.md)
 		if (PInfo)
 		{
 			// ogni pianeta ha il suo rilievo (piatto, mosso, montagne altissime)
@@ -678,6 +743,46 @@ namespace EyeTerra
 		if (S.Biome == EBiome::Winter && Patch > 0.45f) { S.Top = Ice; }
 		if (S.CityWeight > 0.05f && S.CityWeight <= 0.5f) { S.Top = (Patch > 0.f) ? Rubble : AshGrass; }
 		if (S.Biome == EBiome::Industrial && Patch > 0.5f) { S.Top = Oil; }
+		// --- IL SUOLO DI OGNI PIANETA (PIANETI.md) ---
+		const bool bWild = S.CityWeight < 0.3f && S.Biome != EBiome::Sea;
+		if (bWild)
+		{
+			switch (PlanetIdx)
+			{
+			case 1:   // RUGGINE: terra rossa e bruciata, i canyon di roccia scura
+				S.Top = (Feature == 4) ? ((Patch > 0.1f) ? DarkRock : Scorched) : ((Patch > 0.25f) ? Scorched : RedGrass);
+				if (Feature == 4) { S.Sub = Rock; }
+				break;
+			case 2:   // GRAN BANDA: la giungla che brilla
+				if (S.Biome != EBiome::Shore) { S.Top = (Patch > 0.88f) ? JellyGlow : Moss; }   // qua e la' il suolo brilla (non tutto: acceca)
+				break;
+			case 3:   // CORONA: sabbia d'oro (qua e la' oro vero), le oasi verdi
+				if (Feature == 3 && S.Height > WaterLevel) { S.Biome = EBiome::EyeForest; S.Top = Moss; }
+				else if (S.Biome == EBiome::GlassDesert) { S.Top = (Patch > 0.62f) ? HaloGold : Sand; }
+				break;
+			case 4:   // GELO: i laghi sono ghiacciati, i geyser di ghiaccio
+				if (S.Height <= WaterLevel + 1 && Edge >= EdgeSea) { S.Height = WaterLevel + 1; S.Top = Ice; S.Biome = EBiome::Winter; }
+				if (Feature == 2) { S.Top = Ice; S.Sub = Ice; }
+				break;
+			case 5:   // VELO: paludi gialle
+				if (S.Biome == EBiome::FleshSwamp || S.Biome == EBiome::Shore) { S.Top = (Patch > 0.3f) ? Sand : Moss; S.Sub = Dirt; }
+				break;
+			case 6:   // BRACE: la lava (fiumi e bocche dei vulcani) e la cenere
+				if (Feature == 1) { S.Top = Ember; S.Sub = DarkRock; S.Biome = EBiome::Ashlands; }
+				else if (S.Biome == EBiome::Ashlands) { S.Top = (Patch > 0.2f) ? Ash : Scorched; }
+				break;
+			case 7:   // SELVA: muschio sotto gli alberi
+				if (S.Biome == EBiome::EyeForest && Patch < 0.45f) { S.Top = Moss; }
+				break;
+			case 8:   // OSSARIO: le pianure d'ossa
+				if (S.Biome == EBiome::Ashlands) { S.Top = (Patch > 0.3f) ? Pebbles : Bone; S.Sub = Bone; }
+				break;
+			case 9:   // ABISSO: coralli sulle coste
+				if (S.Biome == EBiome::Shore) { S.Top = Coral; }
+				break;
+			default: break;
+			}
+		}
 		return S;
 	}
 
@@ -1468,6 +1573,122 @@ namespace EyeTerra
 					const float R = Rn.R(3.f, 8.f);
 					St.Sphere(C, R, [](const FVector&, float) { return (uint8)Air; }, true);
 				}
+			}
+		}
+
+		// --- LE MERAVIGLIE DEI PIANETI (PIANETI.md): isole sospese, alberi-mondo, scheletri di giganti ---
+		{
+			const int32 Pl = PlanetAt(X0 + ChunkSize / 2);
+			// ogni cella (Cell voxel) puo' avere la sua meraviglia, grande fino a Reach voxel dal centro
+			auto ForCells = [&](int32 Cell, int32 Reach, uint32 Salt, auto&& Fn)
+			{
+				const int32 C0x = FloorDiv(X0 - Reach, Cell), C1x = FloorDiv(X0 + ChunkSize + Reach, Cell);
+				const int32 C0y = FloorDiv(Y0 - Reach, Cell), C1y = FloorDiv(Y0 + ChunkSize + Reach, Cell);
+				for (int32 cy = C0y; cy <= C1y; ++cy)
+				for (int32 cx = C0x; cx <= C1x; ++cx)
+				{
+					const uint32 Hc = Hash(cx, cy, Seed ^ Salt);
+					const FVector2f C(cx * Cell + Cell * 0.25f + Hash01(Hc * 3u) * Cell * 0.5f, cy * Cell + Cell * 0.25f + Hash01(Hc * 5u) * Cell * 0.5f);
+					if (EdgeDistance((int32)C.X, (int32)C.Y) < EdgeSea + Reach) { continue; }   // niente sul mare del bordo
+					Fn(C, Hc);
+				}
+			};
+			if (Pl == 2)
+			{
+				// GRAN BANDA: ISOLE SOSPESE, rocce che galleggiano alte sopra la giungla (si raggiungono volando)
+				ForCells(260, 60, 0x15701u, [&](const FVector2f& C, uint32 Hc)
+				{
+					if (Hash01(Hc) > 0.5f) { return; }
+					const float R = 16.f + Hash01(Hc * 7u) * 26.f;
+					const int32 Ground = Sample((int32)C.X, (int32)C.Y).Height;
+					const int32 Base = FMath::Min(Ground + 70 + (int32)(Hash01(Hc * 11u) * 60.f), WorldHeight - 30);
+					for (int32 ly = 0; ly < ChunkSize; ++ly)
+					for (int32 lx = 0; lx < ChunkSize; ++lx)
+					{
+						const float D = FVector2f(X0 + lx - C.X, Y0 + ly - C.Y).Size() / R;
+						if (D >= 1.f) { continue; }
+						const int32 Top = Base + 3 + FMath::RoundToInt((1.f - D) * 4.f);
+						const int32 Bottom = Base - FMath::RoundToInt((1.f - D * D) * R * 0.9f + P2((X0 + lx) / 7.f, (Y0 + ly) / 7.f) * 3.f);
+						for (int32 z = FMath::Max(Bottom, 1); z < Top; ++z)
+						{
+							St.Put(X0 + lx, Y0 + ly, z, (z == Top - 1) ? ((Hash01(Hash(X0 + lx, Y0 + ly, Seed ^ 0x15u)) < 0.2f) ? JellyGlow : Moss) : (z > Top - 4 ? Dirt : Rock));
+						}
+					}
+					FRng Rn(Hc * 2654435761u + 7u);
+					JellyTree(St, FVector(C.X + 0.5f, C.Y + 0.5f, (float)Base + 7.f), Rn);
+				});
+			}
+			else if (Pl == 7)
+			{
+				// SELVA: ALBERI-MONDO, tronchi enormi con rami larghi (un giorno ci staranno villaggi e basi)
+				ForCells(170, 52, 0x7AEEu, [&](const FVector2f& C, uint32 Hc)
+				{
+					if (Hash01(Hc) > 0.55f) { return; }
+					const int32 Ground = Sample((int32)C.X, (int32)C.Y).Height;
+					if (Ground <= WaterLevel + 1) { return; }
+					const float Ht = 70.f + Hash01(Hc * 7u) * 50.f;
+					const FVector B(C.X + 0.5f, C.Y + 0.5f, (float)Ground);
+					St.Line(B - FVector(0, 0, 10), B + FVector(0, 0, Ht), 4.5f, Bark);
+					for (int32 r = 0; r < 5; ++r)
+					{
+						const float A = r * 1.256f + Hash01(Hc * 13u) * 6.28f;
+						St.Line(B + FVector(0, 0, 8), B + FVector(FMath::Cos(A) * 14.f, FMath::Sin(A) * 14.f, -6.f), 2.2f, Bark);   // le radici
+					}
+					auto Leaves = [](const FVector&, float) -> uint8 { return LeafDark; };
+					for (int32 b = 0; b < 6; ++b)
+					{
+						const float A = b * 1.05f + Hash01(Hc * 17u + b) * 0.8f;
+						const float Z = Ht * (0.55f + b * 0.07f);
+						const float L = 22.f + Hash01(Hc * 19u + b) * 12.f;
+						const FVector End = B + FVector(FMath::Cos(A) * L, FMath::Sin(A) * L, Z + 8.f);
+						St.Line(B + FVector(0, 0, Z), End, 1.8f, Bark);
+						St.Sphere(End, 8.f, Leaves);
+					}
+					St.Sphere(B + FVector(0, 0, Ht + 4.f), 15.f, Leaves);
+				});
+			}
+			else if (Pl == 8)
+			{
+				// OSSARIO: SCHELETRI DI GIGANTI, la spina, le costole fino a terra e il cranio cavo (ci si entra)
+				ForCells(420, 110, 0x055Au, [&](const FVector2f& C, uint32 Hc)
+				{
+					if (Hash01(Hc) > 0.5f) { return; }
+					const int32 Ground = Sample((int32)C.X, (int32)C.Y).Height;
+					const float A = Hash01(Hc * 7u) * 6.28f;
+					const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f), Side(-FMath::Sin(A), FMath::Cos(A), 0.f);
+					const float Len = 130.f + Hash01(Hc * 11u) * 60.f;
+					const float Rr = 22.f + Hash01(Hc * 13u) * 10.f;
+					const FVector Mid(C.X, C.Y, (float)Ground);
+					for (int32 i = 0; i <= 12; ++i)
+					{
+						const float T = i / 12.f;
+						const float Rib = Rr * FMath::Sin(PI * (0.15f + T * 0.75f));   // piu' grandi in mezzo
+						const FVector P = Mid + Dir * (T - 0.5f) * Len + FVector(0, 0, Rib * 0.95f);
+						if (i < 12) { St.Line(P, Mid + Dir * ((i + 1) / 12.f - 0.5f) * Len + FVector(0, 0, Rr * FMath::Sin(PI * (0.15f + (i + 1) / 12.f * 0.75f)) * 0.95f), 2.2f, Bone); }
+						if (i % 2 == 0 && i > 0 && i < 12)
+						{
+							for (int32 s = -1; s <= 1; s += 2)
+							{
+								const FVector A1 = P + Side * s * Rib * 0.7f + FVector(0, 0, Rib * 0.15f);
+								const FVector A2 = P + Side * s * Rib * 1.0f - FVector(0, 0, Rib * 0.5f);
+								const FVector A3 = P + Side * s * Rib * 0.8f - FVector(0, 0, Rib * 0.95f + 4.f);
+								St.Line(P, A1, 1.4f, Bone);
+								St.Line(A1, A2, 1.4f, Bone);
+								St.Line(A2, A3, 1.4f, Bone);
+							}
+						}
+					}
+					// il cranio: una sfera cava con le orbite aperte
+					const FVector Head = Mid + Dir * (Len * 0.5f + 10.f) + FVector(0, 0, 9.f);
+					St.Sphere(Head, 12.f, [&](const FVector& D, float L) -> uint8
+					{
+						if (L < 9.5f) { return 0; }
+						const FVector N = D / FMath::Max(L, 0.01f);
+						if (FVector::DotProduct(N, Dir) > 0.6f && FMath::Abs(FVector::DotProduct(N, Side)) > 0.2f && N.Z > -0.1f) { return 0; }   // le orbite
+						if (FVector::DotProduct(N, -Dir) > 0.75f) { return 0; }   // l'entrata dietro
+						return Bone;
+					});
+				});
 			}
 		}
 

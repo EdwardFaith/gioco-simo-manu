@@ -23,6 +23,7 @@
 #include "Net/EyeNet.h"
 #include "UnrealClient.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeClimate.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSurvivor.h"
 #include "Core/EyeAssets.h"
@@ -708,5 +709,61 @@ void AEyeTerraSpace::UpdateWrapTest(float Dt)
 	{
 		UE_LOG(LogTemp, Display, TEXT("EyeWrapTest: fine"));
 		FGenericPlatformMisc::RequestExit(false);
+	}
+}
+
+void AEyeTerraSpace::UpdatePlanetTour(float Dt)
+{
+	// -EyePlanetTour: si salta su ognuno dei 10 pianeti, nel punto che mostra meglio il suo ambiente, e si fa una foto
+	WrapTestTime += Dt;
+	AEyeSurvivor* P = GetPlayer();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || !W || WrapTestTime < 18.f) { return; }
+	// -EyeTourOnly=278: solo quei pianeti
+	static FString Only = [] { FString S; FParse::Value(FCommandLine::Get(), TEXT("EyeTourOnly="), S); return S; }();
+	const int32 Idx = WrapTestStep / 2;
+	const int32 Count = Only.IsEmpty() ? SystemCount : Only.Len();
+	const int32 Pl = (Idx < Count) ? (Only.IsEmpty() ? Idx : (Only[Idx] - TCHAR('0'))) : SystemCount;
+	if (Pl >= SystemCount)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyePlanetTour: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+		return;
+	}
+	const float T = WrapTestTime - 18.f - Idx * 12.f;
+	if (WrapTestStep % 2 == 0 && T >= 0.f)
+	{
+		// il punto: asciutto e, se c'e', col segno del pianeta (lava, ghiaccio, oro, ossa, coralli...)
+		const int32 CX = FMath::RoundToInt(PlanetCenterX(Pl) / VoxelSize);
+		FIntPoint Best(CX + 900, 900);
+		int32 BestScore = -1;
+		for (int32 j = 0; j < 30 && BestScore < 3; ++j)
+		for (int32 i = 0; i < 30 && BestScore < 3; ++i)
+		{
+			const int32 X = CX - 5200 + i * 359 + (Pl == 0 ? 2500 : 0), Y = -5200 + j * 359;
+			const FColumnSample S = W->GetGen().Sample(X, Y);
+			if (S.Height <= WaterLevel + 2 || S.CityWeight > 0.3f) { continue; }
+			int32 Score = 1;
+			const uint8 Tp = S.Top;
+			if ((Pl == 6 && Tp == Ember) || (Pl == 4 && Tp == Ice) || (Pl == 3 && Tp == HaloGold) || (Pl == 8 && Tp == Bone) || (Pl == 9 && Tp == Coral) || (Pl == 2 && Tp == JellyGlow) || (Pl == 1 && Tp == DarkRock) || (Pl == 5 && Tp == Sand) || (Pl == 7 && Tp == Moss)) { Score = 3; }
+			if (Score > BestScore) { BestScore = Score; Best = FIntPoint(X, Y); }
+		}
+		const FColumnSample S = W->GetGen().Sample(Best.X, Best.Y);
+		// un po' indietro e in alto, per vedere il posto (e non caderci dentro se e' lava)
+		P->Teleport(FVector((Best.X - 60) * (double)VoxelSize, Best.Y * (double)VoxelSize, (W->GetGen().Sample(Best.X - 60, Best.Y).Height + 3) * (double)VoxelSize));
+		TourHealth = P->GetHealth();
+		UE_LOG(LogTemp, Display, TEXT("EyePlanetTour: %d %s, punto %d (bioma %d, top %d) tempo: %s"), Pl, *Planet(Pl).Name, BestScore, (int32)S.Biome, (int32)S.Top,
+			*EyeClimate::WeatherName(Pl, EyeClimate::Storm(this, Pl)));
+		++WrapTestStep;
+	}
+	else if (WrapTestStep % 2 == 1)
+	{
+		P->SetView(0.f, (Pl == 2 || Pl == 7 || Pl == 8) ? 12.f : -10.f);   // le meraviglie stanno in alto
+		if (T >= 10.f)
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyePlanet%d"), Pl), true, false);
+			UE_LOG(LogTemp, Display, TEXT("EyePlanetTour: %d vita %.0f -> %.0f, quota %.0f m"), Pl, TourHealth, P->GetHealth(), P->GetActorLocation().Z / 100.f);
+			++WrapTestStep;
+		}
 	}
 }

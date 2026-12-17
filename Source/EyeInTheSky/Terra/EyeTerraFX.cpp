@@ -290,20 +290,33 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		}
 		AshISM->MarkRenderStateDirty();
 	}
+	// CLIMI: il colore (e la luce) delle particelle cambia col pianeta e col tempo
+	if (!AppliedAshColor.Equals(AshColor, 0.03f) || FMath::Abs(AppliedAshGlow - AshGlow) > 0.05f)
+	{
+		AppliedAshColor = AshColor;
+		AppliedAshGlow = AshGlow;
+		for (int32 i = 0; i < MaxAsh; ++i)
+		{
+			const bool bEmber = (i % 23) == 0;
+			const float Data[4] = { bEmber ? 1.f : AshColor.R, bEmber ? 0.3f : AshColor.G, bEmber ? 0.05f : AshColor.B, bEmber ? 4.f : AshGlow };
+			AshISM->SetCustomData(i, MakeArrayView(Data, 4), false);
+		}
+		AshISM->MarkRenderStateDirty();
+	}
 	TArray<FTransform> X;
 	X.SetNum(MaxAsh);
-	const int32 Live = FMath::Clamp(FMath::RoundToInt(MaxAsh * AshDensity), 0, MaxAsh);
+	const int32 Live = FMath::Clamp(FMath::RoundToInt(MaxAsh * FMath::Min(AshDensity, 1.f)), 0, MaxAsh);
 	for (int32 i = 0; i < MaxAsh; ++i)
 	{
 		FVector& P = AshPos[i];
 		const float Ph = i * 0.37f + Time * 1.1f;
-		P += (AshVel[i] + FVector(FMath::Sin(Ph) * 40.f, FMath::Cos(Ph * 1.3f) * 40.f, 0.f)) * Dt;
+		P += (AshVel[i] * AshFall + AshWind + FVector(FMath::Sin(Ph) * 40.f, FMath::Cos(Ph * 1.3f) * 40.f, 0.f)) * Dt;
 		FVector D = P - AshCenter;
 		// si ricicla dentro una scatola attorno alla camera
 		if (D.X > 2000.f) { P.X -= 4000.f; } else if (D.X < -2000.f) { P.X += 4000.f; }
 		if (D.Y > 2000.f) { P.Y -= 4000.f; } else if (D.Y < -2000.f) { P.Y += 4000.f; }
 		if (D.Z < -600.f) { P.Z += 2000.f; } else if (D.Z > 1400.f) { P.Z -= 2000.f; }
-		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) : 0.f;
+		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) * AshSize : 0.f;
 		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
 	}
 	AshISM->BatchUpdateInstancesTransforms(0, X, false, true, true);

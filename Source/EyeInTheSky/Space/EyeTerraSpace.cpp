@@ -224,6 +224,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateWrap();
 	static const bool bWrapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWrapTest"));
 	if (bWrapTest) { UpdateWrapTest(Dt); }
+	static const bool bTour = FParse::Param(FCommandLine::Get(), TEXT("EyePlanetTour"));
+	if (bTour) { UpdatePlanetTour(Dt); }
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);

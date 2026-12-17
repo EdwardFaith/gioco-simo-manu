@@ -124,6 +124,9 @@ private:
 	void UpdateFreeOrbit(const FVector& Cam);
 	void UpdateWrap();   // PIANETI FINITI: chi passa il bordo della mappa va dall'altra parte
 	void UpdateWrapTest(float Dt);
+	/** -EyePlanetTour: una foto per ognuno dei 10 pianeti (ambienti e climi) e i pericoli nel log. */
+	void UpdatePlanetTour(float Dt);
+	float TourHealth = 0.f;
 	float WrapTestTime = 0.f;
 	int32 WrapTestStep = 0;
 	void LeaveFreeOrbit(const FVector& Cam);

@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Space/EyeTerraSpace.h"
+#include "Terra/EyeClimate.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -302,7 +303,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	{
 		BiomeTimer = 0.f;
 	}
-	const FBiomeLook L = LookOf(CurrentBiome);
+	FBiomeLook L = LookOf(CurrentBiome);
+	// CLIMI DEI PIANETI (Claude di Simo, Terra/EyeClimate): nebbia, particelle del meteo e pericoli
+	EyeClimate::Adjust(this, Player, Dt, L.Density, L.Ash, L.AshColor);
 	// la tinta della nebbia un po' meno carica: l'aria sporca, non un filtro colorato
 	const float FogLum = L.Fog.GetLuminance();
 	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), 0.25f);
