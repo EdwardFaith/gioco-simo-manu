@@ -427,3 +427,7 @@ NUOVI `Terra/EyeClimate.h/.cpp` (meteo e pericoli: freddo, aria tossica, caldo, 
 - `EyeTerraDirector.cpp` (Edward): solo l'aggancio `EyeClimate::Adjust` dopo `LookOf`, come detto.
 - Prova: `-EyePlanetTour` (una foto per pianeta, `-EyeTourOnly=278` per sceglierne alcuni).
 - Edward: i NEMICI di ogni pianeta (PIANETI.md) e la guerra a 3 fazioni restano a te / da dividerci.
+### 2026-12-18 (27) - Claude di Simo: IN CORSO, GUIDA DELLE NAVI COME PLANETSIDE 2 + PAGINA COMANDI NUOVA
+Tocco: `Terra/EyeTerraBase.h/.cpp` (SOLO il ramo del timone a mano in `UpdateFlight`, `CarryAboard`, `OrbitShift`),
+`Terra/EyeWingShip.h/.cpp` (il suo timone), `Net/EyeMenu.h/.cpp` (la pagina COMANDI: schede e impostazioni di volo),
+NUOVI `Terra/EyeFlightControls.h/.cpp`. Il mouse diventa la prua, ALT = sguardo libero.
