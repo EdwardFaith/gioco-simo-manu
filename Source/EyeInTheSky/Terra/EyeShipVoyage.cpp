@@ -438,6 +438,7 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 	if (bEditing)
 	{
 		bEditing = false;
+		EditCloseTime = Time;
 		By->SetShipEditing(false);
 		if (EditGhostMesh) { EditGhostMesh->SetVisibility(false); }
 		FVector Cab;
@@ -445,6 +446,10 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 		if (GetShipCabin(Cab, Look)) { By->Teleport(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f)); }
 		By->ShowMessage(TEXT("EDITOR CHIUSO: LE MODIFICHE PARTONO CON LA NAVE"), 2.5f, true);
 		return;
+	}
+	if (Time - EditCloseTime < 0.4f)
+	{
+		return;   // appena chiuso con N: non si riapre con lo stesso tasto
 	}
 	if (bFlying || ShipStage <= 0)
 	{

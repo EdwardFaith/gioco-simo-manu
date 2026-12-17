@@ -229,6 +229,7 @@ private:
 	FVector SummonSpot = FVector::ZeroVector;
 	bool bEditing = false;
 	float EditOpenTime = -10.f;
+	float EditCloseTime = -10.f;   // lo stesso N che chiude non deve riaprire (il giocatore legge i tasti dopo la nave)
 	TWeakObjectPtr<AEyeSurvivor> Editor;
 	int32 EditPick = 0;
 	FVector EditGhostPos = FVector::ZeroVector;

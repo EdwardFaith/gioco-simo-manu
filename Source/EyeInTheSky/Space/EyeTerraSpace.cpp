@@ -1175,6 +1175,13 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	case 19:
 		if (TestTime > 206.5f)
 		{
+			if (Base && P)
+			{
+				// N chiude: la nave chiude e il giocatore, subito dopo, legge lo stesso N (non deve riaprire)
+				Base->ToggleEditor(P);
+				Base->ToggleEditor(P);
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: editor dopo N %d (0 = chiuso)"), Base->IsEditing() ? 1 : 0);
+			}
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fine, pirati %d"), Pirates.Num());
 			FPlatformMisc::RequestExit(false);
 			TestStep = 99;
