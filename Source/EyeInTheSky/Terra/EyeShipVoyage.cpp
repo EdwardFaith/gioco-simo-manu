@@ -386,6 +386,8 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 		float D = 0.f;
 		if (W->Raycast(Eye + Look * 3000.f, Look, 60000.f, V, Hit, N, D)) { Target = Hit; }
 	}
+	// LOCK ON: col bersaglio agganciato si mira dove sara' (il tasto destro, AEyeSurvivor::UpdateLockOn)
+	const bool bLocked = Me->LockAim(GetShipCenter(), ShipVel, 16000.f, Target);
 	// EDITOR: le armi messe dal giocatore sparano DAL LORO PUNTO verso il mirino (i cannoni di prua solo se non ce ne sono)
 	{
 		TArray<FIntVector> Cannons, Lasers;
@@ -400,7 +402,9 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 			auto FireFrom = [&](const FIntVector& L, bool bLaser)
 			{
 				const FVector From = FlyPoint(ShipLocal(FVector(L) + FVector(0.5f)));
-				const FVector Dir = (Target - From).GetSafeNormal();
+				FVector Aim = Target;
+				if (bLocked) { Me->LockAim(From, ShipVel, bLaser ? 34000.f : 16000.f, Aim); }
+				const FVector Dir = (Aim - From).GetSafeNormal();
 				const FVector Vel = Dir * (bLaser ? 34000.f : 16000.f) + ShipVel;
 				Sp->FireCannonball(From + Dir * 120.f, Vel, true);
 				if (FX) { FX->Flash(From + Dir * 60.f, bLaser ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(1.f, 0.6f, 0.25f), bLaser ? 6.f : 12.f, bLaser ? 900.f : 1600.f, 0.08f); }

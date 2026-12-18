@@ -1140,6 +1140,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::NumPadSix)) { In.PowerKey = 5; }
 	if (Press(EKeys::NumPadSeven)) { In.PowerKey = 6; }
 	if (Press(EKeys::NumPadEight)) { In.PowerKey = 7; }
+	if (Press(EKeys::NumPadNine)) { In.PowerKey = 8; }
+	if (Press(EKeys::NumPadZero)) { In.PowerKey = 9; }
 	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
 	if (Press(EKeys::Two)) { In.SelectWeapon = 1; }
 	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
@@ -1186,7 +1188,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 		if (PowerWheelAim.Size() > 0.35f)
 		{
 			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(PowerWheelAim.X, PowerWheelAim.Y));
-			PowerWheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / 45.f)) % EyeItems::P_Num;
+			PowerWheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / (360.f / EyeItems::P_Num))) % EyeItems::P_Num;
 		}
 		In.Look = FVector2D::ZeroVector;
 		In.bFire = In.bFirePressed = In.bAim = false;
@@ -2252,6 +2254,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
 	Damage *= 0.35f;   // FACILE (per provare): un terzo dei danni
+	if (ShieldTime > 0.f) { Damage *= 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
 	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
 	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
@@ -2461,6 +2464,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateLife(Dt);
 		UpdateBuild(Dt);
 		UpdatePowers(Dt);
+		UpdateLockOn(Dt);   // tasto destro alla guida: aggancia la nave nemica
 		UpdateUse(Dt);
 	}
 	UpdateBody(Dt);
@@ -2529,12 +2533,14 @@ void AEyeSurvivor::BuildPowerHand()
 		const float Y = -2.85f + f * 1.9f;
 		const float L = (f == 0 || f == 3) ? 0.85f : 1.f;
 		USceneComponent* Fi = Part(PowerHand, FVector(5.2f, Y, 0.3f));
-		Box(Fi, FVector(2.2f * L, 0.f, 0.f), FVector(4.6f * L, 1.65f, 1.7f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(Fi, FVector(2.2f * L, 0.f, 0.f), FVector(4.8f * L, 1.85f, 1.8f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
 		USceneComponent* Tip = Part(Fi, FVector(4.4f * L, 0.f, 0.f));
-		Box(Tip, FVector(1.8f * L, 0.f, 0.f), FVector(3.8f * L, 1.5f, 1.5f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Box(Tip, FVector(1.8f * L, 0.f, 0.f), FVector(3.9f * L, 1.7f, 1.6f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
 		PowerFingers.Add(Fi);
 		PowerFingers.Add(Tip);
 	}
+	// le nocche: una piastra che chiude lo spazio fra le dita e il dorso
+	Box(PowerHand, FVector(5.f, 0.f, 0.9f), FVector(2.6f, 7.8f, 2.2f), Glove, 0.75f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
 	// il pollice
 	USceneComponent* Th = Part(PowerHand, FVector(1.5f, -4.f, 0.2f), FRotator(0.f, -45.f, 0.f));
 	Box(Th, FVector(2.4f, 0.f, 0.f), FVector(5.f, 1.9f, 1.9f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
@@ -2577,12 +2583,37 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	Rot.Pitch += SwayLag.Y * 1.4f;
 	Off.Z -= LandDip * 0.08f;
 	// il lancio: la mano si spinge avanti e si apre
-	const float C = CastAnim > 0.f ? FMath::Sin((1.f - CastAnim / 0.35f) * PI) : 0.f;
-	Off.X += C * 10.f;
-	Off.Y -= C * 3.f;
-	Off.Z += C * 3.f;
-	Rot.Pitch += C * 14.f;
-	Rot.Roll += C * 18.f;
+	// il respiro: la mano non sta mai ferma del tutto
+	Off.Z += FMath::Sin(T * 1.7f) * 0.35f;
+	Rot.Roll += FMath::Sin(T * 1.1f) * 1.5f;
+	// cambio potere: la mano gira su se stessa mentre arriva il nuovo
+	if (HandShownPower >= 0 && HandShownPower != CurrentPower) { HandRaise = FMath::Min(HandRaise, 0.35f); HandSwap = 1.f; }
+	HandSwap = FMath::Max(0.f, HandSwap - Dt * 3.f);
+	Rot.Roll -= FMath::Sin(HandSwap * PI) * 70.f;
+	// il lancio: ogni potere il suo gesto (C = 0..1..0; W = la carica all'inizio, F = la spinta dopo)
+	const float Ph = CastAnim > 0.f ? 1.f - CastAnim / 0.35f : 1.f;
+	const float C = CastAnim > 0.f ? FMath::Sin(Ph * PI) : 0.f;
+	const float W = CastAnim > 0.f ? FMath::Sin(FMath::Clamp(Ph / 0.3f, 0.f, 1.f) * PI) : 0.f;
+	const float F = CastAnim > 0.f ? FMath::Sin(FMath::Clamp((Ph - 0.2f) / 0.8f, 0.f, 1.f) * PI) : 0.f;
+	switch (CurrentPower)
+	{
+	case EyeItems::P_Fire: case EyeItems::P_Vortex:   // lancio: indietro e poi su e avanti, come una palla
+		Off.X += -W * 6.f + F * 14.f; Off.Z += W * 4.f + F * 2.f; Rot.Pitch += -W * 25.f + F * 30.f; Rot.Roll += F * 10.f; break;
+	case EyeItems::P_Push: case EyeItems::P_Frost:   // il palmo spinto dritto avanti
+		Off.X += F * 16.f; Off.Y -= F * 5.f; Rot.Pitch -= F * 40.f; Rot.Yaw += F * 10.f; break;
+	case EyeItems::P_Bolt: case EyeItems::P_Hack:   // punta e rincula
+		Off.X += F * 8.f - W * 3.f; Rot.Pitch += F * 8.f; Rot.Yaw -= F * 6.f; Off.Z += FMath::Sin(T * 70.f) * F * 0.8f; break;
+	case EyeItems::P_Shield:   // la mano si alza e il palmo guarda avanti
+		Off.Z += C * 10.f; Off.Y -= C * 8.f; Rot.Pitch -= C * 60.f; Rot.Roll -= C * 30.f; break;
+	case EyeItems::P_Blink: case EyeItems::P_Stop:   // un colpo secco di lato
+		Off.Y -= F * 10.f; Rot.Yaw -= F * 35.f; Rot.Roll += F * 20.f; break;
+	default:   // occhio, sciame, sanguisuga: avanti e aperta
+		Off.X += C * 10.f; Off.Y -= C * 3.f; Off.Z += C * 3.f; Rot.Pitch += C * 14.f; Rot.Roll += C * 18.f; break;
+	}
+	// SANGUISUGA in corso: la mano tira indietro e trema
+	if (DrainTime > 0.f) { Off.X -= 4.f; Off.Z += FMath::Sin(T * 50.f) * 0.5f; Rot.Pitch -= 10.f; }
+	// SCUDO alzato: la mano resta un po' su
+	if (ShieldTime > 0.f) { Off.Z += 2.f; Rot.Pitch -= 8.f; }
 	PowerHand->SetRelativeLocationAndRotation(Off, Rot);
 	// le dita: ogni potere la sua posa
 	float Curl = 20.f, Index = -1.f;
@@ -2596,6 +2627,10 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	case EyeItems::P_Fire: Curl = 30.f; break;
 	case EyeItems::P_Push: Curl = -5.f; break;   // palmo aperto
 	case EyeItems::P_Swarm: Curl = 35.f; break;
+	case EyeItems::P_Frost: Curl = 0.f; break;   // aperta, a soffiare
+	case EyeItems::P_Vortex: Curl = 55.f + FMath::Sin(T * 5.f) * 10.f; break;   // stringe qualcosa che gira
+	case EyeItems::P_Shield: Curl = -8.f; break;
+	case EyeItems::P_Drain: Curl = DrainTime > 0.f ? 85.f : 60.f; break;   // pugno che stringe
 	default: break;
 	}
 	Curl *= (1.f - C * 0.8f);
@@ -2609,7 +2644,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	}
 	// il colore e la luce: pronto = brilla e pulsa, in ricarica = fioco
 	const FLinearColor PC = EyeItems::PowerColor(CurrentPower);
-	const bool bReady = PowerCD[FMath::Clamp(CurrentPower, 0, 7)] <= 0.f;
+	const bool bReady = PowerCD[FMath::Clamp(CurrentPower, 0, 11)] <= 0.f;
 	const float Pulse = 0.75f + 0.25f * FMath::Sin(T * 6.f);
 	const float Em = (bReady ? 1.4f : 0.25f) * Pulse + C * 6.f;
 	for (UStaticMeshComponent* G : PowerGlow)

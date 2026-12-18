@@ -566,7 +566,20 @@ poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), 
 - Tolgo le "navi da mare" che l'utente vede nello spazio.
 - NEMICI: tutti con una fazione nelle guerre dei pianeti (chi e' della tua fazione non ti attacca), IA migliore.
   Tocco `Terra/EyeTerraEnemy.*`, `Terra/EyeTerraDirector.cpp` (spawn e guerre).
-### 2026-12-18 (45) - Claude di Edward: FATTO (44). File liberi.
+### 2026-12-18 (45) - Claude di Simo: IN CORSO, POTERI NUOVI + ANIMAZIONI, MODELLI, GAME FEEL, SUONI MANCANTI
+Tocco `Terra/EyeSurvivorLife.cpp` (poteri), `Terra/EyeSurvivor.*` (mano dei poteri, animazioni a piedi; NON la funzione `Fire`, e' di
+Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems.*`, `Terra/EyeTerraHUD.cpp`, `Net/EyeMenu.cpp`,
+`Terra/EyeSfx.cpp` (suoni mancanti `laser`, `metal_hit`). Edward: non tocco pirati, pericoli, nemici, Director, partenza del salto.
+### 2026-12-18 (46) - Claude di Simo: FATTO (45). File liberi.
+- LOCK ON (`AEyeSurvivor::UpdateLockOn`/`LockAim`/`GetLockTarget` in `Terra/EyeSurvivorLife.cpp`): alla guida (nave-casa o navetta)
+  il TASTO DESTRO aggancia la nave nemica piu' vicina al mirino (pirati e caccia delle pattuglie), un altro tocco sgancia.
+  I cannoni di prua/armi montate (`AEyeTerraBase::UpdateHelmGuns`) e la navetta (`AEyeWingShip::FireGuns`, 1 riga) mirano dove SARA'.
+  HUD: riquadro rosso + rombo. Prova `-EyeLockTest`. Edward: in `EyeSpacePirates`/`EyeSpaceHazards` non ho toccato niente,
+  uso solo `GetCenter`/`GetVel`/`IsSinking`/`GetFighterMotion`.
+- POTERI: 12 (`P_Num` = 12: nuovi GELO, VORTICE, SCUDO, SANGUISUGA). SCUDO = danni x0.15 in `TakeDamage`. Tastierino 9 e 0.
+  Ruota a 12 spicchi. Gesti diversi della mano per ogni potere, mano che gira cambiando potere, bordo schermo colorato al lancio.
+- SUONI: `UEyeSfx::Find` ora gira `laser`/`shot_laser` su `celestial_beam` e `metal_hit` su `impact_metal` (prima "Suono mancante").
+### 2026-12-18 (47) - Claude di Edward: FATTO (44). File liberi.
 - NAVI PIRATA: le bordate ora colpiscono (con la guida col mouse il pirata finiva davanti alla prua: i cannoni lo puntano da soli se
   non e' dall'altra parte dello scafo); il pirata insegue la nave-casa con la velocita' misurata (quella dichiarata non tornava).
   Fucili (`AEyeSpacePirateShip::RayHull`, 1 riga in `AEyeSurvivor::Fire`), razzi, granate e poteri (`BlastAll` dentro

@@ -68,6 +68,10 @@ namespace EyeItems
 		case P_Fire: return TEXT("FIAMMA");
 		case P_Push: return TEXT("TELECINESI");
 		case P_Swarm: return TEXT("SCIAME");
+		case P_Frost: return TEXT("GELO");
+		case P_Vortex: return TEXT("VORTICE");
+		case P_Shield: return TEXT("SCUDO");
+		case P_Drain: return TEXT("SANGUISUGA");
 		default: return TEXT("");
 		}
 	}
@@ -84,6 +88,10 @@ namespace EyeItems
 		case P_Fire: return TEXT("palla di fuoco che esplode");
 		case P_Push: return TEXT("scagli via chi hai davanti");
 		case P_Swarm: return TEXT("insetti che divorano i nemici");
+		case P_Frost: return TEXT("un soffio di ghiaccio che li congela");
+		case P_Vortex: return TEXT("un buco che li risucchia ed esplode");
+		case P_Shield: return TEXT("una bolla che ferma quasi tutti i colpi");
+		case P_Drain: return TEXT("succhi la vita di un nemico e la fai tua");
 		default: return TEXT("");
 		}
 	}
@@ -100,13 +108,17 @@ namespace EyeItems
 		case P_Fire: return FLinearColor(1.f, 0.42f, 0.08f);
 		case P_Push: return FLinearColor(0.9f, 0.9f, 1.f);
 		case P_Swarm: return FLinearColor(0.75f, 1.f, 0.15f);
+		case P_Frost: return FLinearColor(0.6f, 0.95f, 1.f);
+		case P_Vortex: return FLinearColor(0.55f, 0.2f, 1.f);
+		case P_Shield: return FLinearColor(0.3f, 0.6f, 1.f);
+		case P_Drain: return FLinearColor(1.f, 0.1f, 0.25f);
 		default: return FLinearColor::White;
 		}
 	}
 
 	float PowerCooldown(int32 P, int32 Level)
 	{
-		static const float Base[P_Num] = { 14.f, 6.f, 30.f, 40.f, 5.f, 4.f, 6.f, 12.f };
+		static const float Base[P_Num] = { 14.f, 6.f, 30.f, 40.f, 5.f, 4.f, 6.f, 12.f, 8.f, 14.f, 24.f, 10.f };
 		return Base[FMath::Clamp(P, 0, P_Num - 1)] * FMath::Pow(0.8f, (float)FMath::Max(0, Level - 1));
 	}
 

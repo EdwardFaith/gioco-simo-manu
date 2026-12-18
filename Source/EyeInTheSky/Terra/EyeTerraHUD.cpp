@@ -435,6 +435,43 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const float CD = FVector2D::Distance(FVector2D(Sp.X, Sp.Y), FVector2D(SW * 0.5f, SH * 0.5f));
 				if (CD < BestD) { BestD = CD; Best = i; }
 			}
+			// LOCK ON: il bersaglio agganciato ha un riquadro rosso che pulsa, il rombo grande e la distanza
+			FVector LP, LV;
+			if (P->GetLockTarget(LP, LV))
+			{
+				const FVector Sp = Project(LP);
+				FVector AimP;
+				P->LockAim(From, MyVel, 16000.f, AimP);
+				const FVector Ap = Project(AimP);
+				const float Pul = 0.75f + 0.25f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 10.f);
+				const FLinearColor KC(1.f, 0.15f, 0.1f, Pul);
+				if (Sp.Z > 0.f)
+				{
+					const float B = 34.f * U, K = 12.f * U;
+					for (int32 c = 0; c < 4; ++c)
+					{
+						const float SX = (c % 2) ? 1.f : -1.f, SY = (c / 2) ? 1.f : -1.f;
+						DrawLine(Sp.X + SX * B, Sp.Y + SY * B, Sp.X + SX * (B - K), Sp.Y + SY * B, KC, 3.f);
+						DrawLine(Sp.X + SX * B, Sp.Y + SY * B, Sp.X + SX * B, Sp.Y + SY * (B - K), KC, 3.f);
+					}
+					Text(FString::Printf(TEXT("AGGANCIATO  %.1f KM"), FVector::Dist(LP, From) / 100000.f), Sp.X, Sp.Y - B - 20.f * U, KC, 0.5f * U, true);
+					if (Ap.Z > 0.f)
+					{
+						FVector2D A2(Ap.X, Ap.Y);
+						const FVector2D D2 = A2 - FVector2D(Sp.X, Sp.Y);
+						if (D2.Size() > 220.f * U) { A2 = FVector2D(Sp.X, Sp.Y) + D2.GetSafeNormal() * 220.f * U; }
+						const float R = 16.f * U;
+						DrawLine(A2.X - R, A2.Y, A2.X, A2.Y - R, KC, 3.f); DrawLine(A2.X, A2.Y - R, A2.X + R, A2.Y, KC, 3.f);
+						DrawLine(A2.X + R, A2.Y, A2.X, A2.Y + R, KC, 3.f); DrawLine(A2.X, A2.Y + R, A2.X - R, A2.Y, KC, 3.f);
+					}
+				}
+				else
+				{
+					// dietro di te: una freccia sul bordo verso il bersaglio
+					Text(TEXT("BERSAGLIO DIETRO DI TE"), SW * 0.5f, SH * 0.72f, KC, 0.55f * U, true);
+				}
+				Text(TEXT("TASTO DESTRO: SGANCIA"), SW * 0.5f, SH * 0.76f, FLinearColor(1.f, 0.6f, 0.5f, 0.8f), 0.42f * U, true);
+			}
 			for (int32 i = 0; i < Tg.Num(); ++i)
 			{
 				if (Dist[i] > 80000.f) { continue; }
@@ -453,29 +490,49 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawLine(Sp.X, Sp.Y, L.X, L.Y, FLinearColor(LC.R, LC.G, LC.B, 0.3f), 1.f);
 				if (bLock)
 				{
-					Text(FString::Printf(TEXT("AGGANCIATO  %.1f KM"), Dist[i] / 100000.f), L.X, L.Y + 16.f * U, LC, 0.45f * U, true);
+					if (!P->IsLockedOn()) { Text(FString::Printf(TEXT("TASTO DESTRO: AGGANCIA  (%.1f KM)"), Dist[i] / 100000.f), L.X, L.Y + 16.f * U, LC, 0.42f * U, true); }
 				}
 			}
 		}
 	}
 
-	// La ruota dei POTERI (tenendo Q): otto spicchi del colore del potere
+	// POTERI: il bordo dello schermo si accende del colore del potere appena lanciato; lo SCUDO lascia una cornice blu
+	if (!bMenu && (P->GetCastFlash() > 0.f || P->GetShieldTime() > 0.f))
+	{
+		const bool bSh = P->GetShieldTime() > 0.f;
+		const FLinearColor PC = EyeItems::PowerColor(bSh && P->GetCastFlash() <= 0.f ? EyeItems::P_Shield : P->GetPower());
+		const float A = FMath::Max(P->GetCastFlash() * 0.35f, bSh ? 0.12f + 0.05f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f) : 0.f);
+		const float B = 60.f * U;
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const float Ak = A * (1.f - k / 6.f);
+			const float O = k * B / 6.f;
+			const FLinearColor C(PC.R, PC.G, PC.B, Ak * 0.5f);
+			DrawRect(C, 0.f, O, SW, B / 6.f);
+			DrawRect(C, 0.f, SH - O - B / 6.f, SW, B / 6.f);
+			DrawRect(C, O, 0.f, B / 6.f, SH);
+			DrawRect(C, SW - O - B / 6.f, 0.f, B / 6.f, SH);
+		}
+		if (bSh) { Text(FString::Printf(TEXT("SCUDO  %.0f S"), P->GetShieldTime()), SW * 0.5f, SH * 0.82f, FLinearColor(0.5f, 0.75f, 1.f, 0.9f), 0.5f * U, true); }
+	}
+
+	// La ruota dei POTERI (tenendo Q): dodici spicchi del colore del potere
 	if (P->IsPowerWheelOpen() && !bMenu)
 	{
-		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 230.f * U, RX = 340.f * U;   // un ovale: gli spicchi non si toccano
+		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 275.f * U, RX = 420.f * U;   // un ovale: gli spicchi non si toccano
 		DrawRect(FLinearColor(0.f, 0.f, 0.03f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 		for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
 		{
-			const float A = FMath::DegreesToRadians(Pw * 45.f);
+			const float A = FMath::DegreesToRadians(Pw * 360.f / EyeItems::P_Num);
 			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetPowerWheelPick() == Pw;
 			const FLinearColor PC = EyeItems::PowerColor(Pw);
 			const float Cd = P->GetPowerCooldownOf(Pw);
-			const float W = 250.f * U, H = 66.f * U;
+			const float W = 232.f * U, H = 62.f * U;
 			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
 			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
-			Text(FString::Printf(TEXT("%d  %s"), Pw + 1, EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
+			Text(Pw < 10 ? FString::Printf(TEXT("%d  %s"), (Pw + 1) % 10, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
 			Text(EyeItems::PowerDesc(Pw), X, Y - 2.f * U, FLinearColor(0.8f, 0.8f, 0.85f), 0.4f * U, true);
 			Text(Cd > 0.f ? FString::Printf(TEXT("RICARICA %.0f S"), Cd) : FString(TEXT("PRONTO")), X, Y + 16.f * U, Cd > 0.f ? CDim : CGold, 0.4f * U, true);
 		}

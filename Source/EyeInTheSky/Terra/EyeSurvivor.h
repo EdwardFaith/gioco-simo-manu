@@ -180,6 +180,12 @@ public:
 	static void DiaryAdd(const TCHAR* Key, int32 Add = 1);
 	/** L'OCCHIO TI GUARDA: si spalanca dopo le imprese grosse. */
 	void EyeNotice();
+	/** LOCK ON (tasto destro alla guida): la nave nemica agganciata. */
+	bool IsLockedOn() const { return bLockOn; }
+	bool GetLockTarget(FVector& OutPos, FVector& OutVel) const { OutPos = LockPos; OutVel = LockVel; return bLockOn; }
+	/** Dove mirare da From perche' un colpo a ProjSpeed (piu' la velocita' di chi spara) prenda il bersaglio agganciato. */
+	bool LockAim(const FVector& From, const FVector& ShooterVel, float ProjSpeed, FVector& OutPoint) const;
+	void UpdateLockOn(float Dt);
 	float GetDamageFlash() const { return DamageFlash; }
 	FVector GetDamageFrom() const { return DamageFrom; }
 	bool IsUnderwater() const;
@@ -217,8 +223,8 @@ public:
 	bool OwnsPower(int32 Power) const { return (PowersOwned & (1u << Power)) != 0; }
 	int32 GetPower() const { return CurrentPower; }
 	int32 GetPowerLevel() const { return PowerLevel; }
-	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 7)]; }
-	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 7)]; }
+	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 11)]; }
+	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 11)]; }
 	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
 	bool IsPowerHand() const { return bPowerHand; }
 	bool IsPowerWheelOpen() const { return bPowerWheelOpen; }
@@ -229,6 +235,8 @@ public:
 	float GetTitleAlpha() const { return TitleTime < 0.f ? 0.f : (TitleTime < 1.f ? TitleTime : (TitleTime > 4.5f ? FMath::Max(0.f, (6.f - TitleTime) / 1.5f) : 1.f)); }
 	const FString& GetTitleName() const { return TitleName; }
 	const FString& GetTitleSub() const { return TitleSub; }
+	float GetShieldTime() const { return ShieldTime; }
+	float GetCastFlash() const { return CastFlash; }
 	float GetEyeVision() const { return EyeVision; }
 	bool IsTorchOn() const { return bTorchOn; }
 	/** Si puo' fabbricare? Ritorna "" se si', altrimenti perche' no. */
@@ -550,10 +558,10 @@ private:
 	float Hunger = 100.f, Thirst = 100.f;
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
-	uint32 PowersOwned = 0xFFu;   // TUTTI SBLOCCATI (chiesto): gli otto poteri
+	uint32 PowersOwned = 0xFFFu;   // TUTTI SBLOCCATI (chiesto): i dodici poteri
 	int32 CurrentPower = 0;
 	int32 PowerLevel = 1;
-	float PowerCD[8] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo
+	float PowerCD[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo
 	// la mano dei poteri
 	bool bPowerHand = false;
 	bool bPowerWheelOpen = false;
@@ -566,11 +574,22 @@ private:
 	TWeakObjectPtr<class AEyeTerraEnemy> SwarmTarget;
 	float SwarmTime = 0.f;
 	TArray<FVector4> FireBalls;   // FIAMMA: dove esplode (xyz) e fra quanto (w)
+	// GELO, VORTICE, SCUDO, SANGUISUGA
+	FVector VortexPos = FVector::ZeroVector;
+	float VortexTime = 0.f;
+	float ShieldTime = 0.f;
+	TWeakObjectPtr<class AEyeTerraEnemy> DrainTarget;
+	float DrainTime = 0.f;
+	float CastFlash = 0.f;   // il bordo dello schermo del colore del potere, appena lanciato
+	float HandSwap = 0.f;     // la mano che gira cambiando potere
 	FString TitleName, TitleSub;
 	float TitleTime = -1.f;
 	float LastTitle = -100.f;
 	float CamPrevYaw = 0.f, CamPrevSpd = 0.f, CamBank = 0.f;   // GAME FEEL: la camera della nave
 	double HitStopUntil = 0.0;
+	bool bLockOn = false;
+	FVector LockPos = FVector::ZeroVector, LockVel = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LockActor;   // la nave pirata (i caccia non sono attori: si seguono per posizione)
 	UPROPERTY() TObjectPtr<USceneComponent> PowerHand;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PowerGlow;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> PowerFingers;
