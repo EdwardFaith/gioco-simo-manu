@@ -536,3 +536,8 @@ della fase F; `M_VoxelShip` rifatto dal nuovo `M_Voxel` (ha anche il dato 9 = ni
 - METEORITI (`Space/EyeSpaceHazards.cpp`): 1-5 di danno e mai sotto il 10% di scafo; navetta: 1-5 al pilota.
 - MENU COMANDI (`Net/EyeMenu.cpp`): schede nuove SPAZIO e COSA SUCCEDE SE..., una riga di spiegazione per scheda, testi
   aggiornati, menu piu largo sulla pagina COMANDI. Foto: `-EyeKeysTab=N`. Prova schianti: `-EyeCrashTest`.
+### 2026-12-18 (42) - Claude di Simo: IN CORSO, POTERI STILE BIOSHOCK (mano, tasto destro, ruota dei poteri) E GAME FEEL DEL VOLO E DEI COLPI
+Tocco `Terra/EyeSurvivorLife.cpp` (poteri), `Terra/EyeSurvivor.*` (mano dei poteri, camera, colpi), `Terra/EyeTerraItems.*` (lista
+poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), `Terra/EyeTerraBase.cpp` e `Terra/EyeShipVoyage.cpp`
+(volo, bordata, salto luce), `Space/EyeTerraSpace.cpp`/`EyeTerraAtmo.cpp` (scie, stelle), `Terra/EyeSpiderBot.cpp` (frasi),
+`Net/EyeMenu.cpp` (comandi). Edward: non tocco `EyeTerraEnemy.*` ne `EyeMech.*`.
