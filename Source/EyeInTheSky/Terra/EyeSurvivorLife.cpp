@@ -507,9 +507,34 @@ void AEyeSurvivor::SelectPower(int32 P)
 {
 	if (OwnsPower(P))
 	{
+		if (!IsEquipped(P)) { EquipPower(MenuEquipSlot, P); }   // un potere in mano e' sempre fra i 4
 		CurrentPower = P;
 		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.3f);
 	}
+}
+
+int32 AEyeSurvivor::EquipSlotOf(int32 Pw) const
+{
+	for (int32 S = 0; S < NumEquip; ++S)
+	{
+		if (Equipped[S] == Pw) { return S; }
+	}
+	return -1;
+}
+
+void AEyeSurvivor::EquipPower(int32 Slot, int32 Pw)
+{
+	if (Slot < 0 || Slot >= NumEquip || Pw < 0 || Pw >= EyeItems::P_Num || !OwnsPower(Pw)) { return; }
+	const int32 Old = Equipped[Slot];
+	const int32 Was = EquipSlotOf(Pw);
+	if (Was == Slot) { return; }
+	if (Was >= 0) { Equipped[Was] = Old; }   // era gia' in un altro posto: si scambiano
+	Equipped[Slot] = Pw;
+	// il potere in mano non e' piu' fra i 4: in mano va quello nuovo
+	if (!IsEquipped(CurrentPower)) { CurrentPower = Pw; }
+	Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.1f);
+	UE_LOG(LogTemp, Display, TEXT("EyeLoadout: posto %d = %s (prima %s)  ->  %s | %s | %s | %s"), Slot + 1, EyeItems::PowerName(Pw), EyeItems::PowerName(Old),
+		EyeItems::PowerName(Equipped[0]), EyeItems::PowerName(Equipped[1]), EyeItems::PowerName(Equipped[2]), EyeItems::PowerName(Equipped[3]));
 }
 
 bool AEyeSurvivor::GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const
@@ -1268,6 +1293,42 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			++KS;
 		}
 	}
+	// -EyeLoadoutTest: i 4 poteri equipaggiati (scambi, tastierino, T, foto del menu POTERI e della ruota)
+	static const bool bLoadoutTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLoadoutTest"));
+	if (bLoadoutTest && !bRemote)
+	{
+		static int32 LS = 0;
+		static float LNext = 20.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (LS == 7 || LS == 8) { bPowerWheelOpen = true; PowerWheelPick = Equipped[1]; }   // la ruota resta aperta per la foto
+		if (Tm > LNext)
+		{
+			auto Show = [this](const TCHAR* What)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeLoadoutTest: %s  ->  %s | %s | %s | %s, in mano %s"), What, PowerName(Equipped[0]), PowerName(Equipped[1]), PowerName(Equipped[2]), PowerName(Equipped[3]), PowerName(CurrentPower));
+			};
+			if (LS == 0) { Show(TEXT("inizio")); LNext = Tm + 0.3f; }
+			else if (LS == 1) { EquipPower(0, P_Swarm); EquipPower(3, P_Shield); Show(TEXT("posto 1 = Sciame, posto 4 = Scudo")); LNext = Tm + 0.3f; }
+			else if (LS == 2) { EquipPower(1, P_Swarm); Show(TEXT("Sciame nel posto 2 (scambio)")); LNext = Tm + 0.3f; }
+			else if (LS == 3)
+			{
+				// T cinque volte (come fa il tasto): deve girare solo fra i 4
+				FString Seq;
+				for (int32 k = 0; k < 5; ++k) { CurrentPower = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + 1) % NumEquip]; Seq += FString(PowerName(CurrentPower)) + TEXT(" > "); }
+				UE_LOG(LogTemp, Display, TEXT("EyeLoadoutTest: T in giro: %s (tutti equipaggiati: %d)"), *Seq, IsEquipped(CurrentPower) ? 1 : 0);
+				EquipPower(EquipSlotOf(CurrentPower), P_Drain);
+				Show(TEXT("tolto quello in mano, messa la Sanguisuga"));
+				LNext = Tm + 0.3f;
+			}
+			else if (LS == 4) { OpenMenu(EEyeMenu::Spider); MenuTab = EyeTab::Powers; MenuEquipSlot = 2; LNext = Tm + 1.2f; }
+			else if (LS == 5) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Menu"), true, false); LNext = Tm + 0.8f; }
+			else if (LS == 6) { CloseMenu(); LNext = Tm + 0.8f; }
+			else if (LS == 7) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Ruota"), true, false); LNext = Tm + 0.8f; }
+			else if (LS == 8) { bPowerWheelOpen = false; Show(TEXT("fine")); LNext = Tm + 0.5f; }
+			else if (LS == 9) { FGenericPlatformMisc::RequestExit(false); }
+			++LS;
+		}
+	}
 	// -EyeReactTest: come reagiscono i nemici (foto: gelo, fulmine, fuoco, vortice, sanguisuga)
 	static const bool bReactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeReactTest"));
 	if (bReactTest && !bRemote)
@@ -1395,9 +1456,9 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	// T: il potere dopo (e la mano si alza)
 	if (In.bNextPower)
 	{
-		In.PowerKey = (CurrentPower + 1) % P_Num;
+		In.PowerKey = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + 1) % NumEquip];
 	}
-	// tastierino 1..8, la ruota dei poteri, la rotella con la mano alzata: quel potere in mano
+	// tastierino 1..4, la ruota dei poteri, la rotella con la mano alzata: quel potere in mano
 	if (In.PowerKey >= 0 && In.PowerKey < P_Num)
 	{
 		if (OwnsPower(In.PowerKey))

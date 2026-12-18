@@ -300,6 +300,14 @@ public:
 	void StartBuilding(int32 B);
 	/** Dal menu del ragno: il potere che usi con Q. */
 	void SelectPower(int32 P);
+	/** 4 POTERI EQUIPAGGIATI (Claude di Simo): solo questi vanno nella ruota, sul tastierino 1-4 e con T / rotella. */
+	static constexpr int32 NumEquip = 4;
+	int32 GetEquipped(int32 Slot) const { return Equipped[FMath::Clamp(Slot, 0, NumEquip - 1)]; }
+	int32 EquipSlotOf(int32 Pw) const;   // -1 se non e' equipaggiato
+	bool IsEquipped(int32 Pw) const { return EquipSlotOf(Pw) >= 0; }
+	/** Mette quel potere in quel posto; se era gia' in un altro posto i due si scambiano. */
+	void EquipPower(int32 Slot, int32 Pw);
+	int32 MenuEquipSlot = 0;   // nel menu POTERI: il posto che stai cambiando
 	/** L'armadio: indossa un vestito (se non e' tuo, il ragno lo cuce per i denti). */
 	bool WearOutfit(int32 O);
 	int32 GetOutfit() const { return Outfit; }
@@ -601,7 +609,8 @@ private:
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
 	uint32 PowersOwned = 0xFFFu;   // TUTTI SBLOCCATI (chiesto): i dodici poteri
-	int32 CurrentPower = 0;
+	int32 Equipped[4] = { EyeItems::P_Blink, EyeItems::P_Bolt, EyeItems::P_Fire, EyeItems::P_Frost };   // all'inizio: Salto, Fulmine, Fiamma, Gelo
+	int32 CurrentPower = EyeItems::P_Blink;
 	int32 PowerLevel = 1;
 	int32 PowerRank[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	float PowerXP[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };

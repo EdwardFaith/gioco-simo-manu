@@ -679,3 +679,10 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 
 ## 54 - Claude di Simo - IN CORSO: 4 poteri equipaggiati (al posto di tutti e 12 insieme)
 - Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp` (ruota e lista poteri), `Net/EyeMenu.cpp` (scheda POTERI per scegliere i 4). Niente nemici, niente nave.
+
+## 55 - Claude di Simo - FATTO: 4 poteri equipaggiati. File liberi.
+- In mano si portano solo 4 poteri (`Equipped[4]`, all'inizio Salto, Fulmine, Fiamma, Gelo). Tastierino 1-4, ruota con Q (4 spicchi: su, destra, giu', sinistra), T e rotella girano solo fra questi.
+- `EquipPower(Posto, Potere)`: se il potere era gia' in un altro posto i due si scambiano; se togli quello in mano, in mano va il nuovo. `EquipSlotOf`, `IsEquipped`, `GetEquipped`.
+- Menu del ragno, scheda POTERI: sotto le ricette ci sono i 4 posti (clicca il posto) e i 12 poteri (clicca per metterlo li'). "USA CON Q" su un potere non equipaggiato lo mette nel posto scelto.
+- Lista in basso a destra e guida (Net/EyeMenu.cpp) aggiornate. Niente salvataggio: la scelta vale per la partita in corso.
+- Prova: `-EyeLoadoutTest` (log `EyeLoadoutTest:`, foto EyeLoadout_Menu e EyeLoadout_Ruota).

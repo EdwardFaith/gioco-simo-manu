@@ -549,25 +549,26 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (bSh) { Text(FString::Printf(TEXT("SCUDO  %.0f S"), P->GetShieldTime()), SW * 0.5f, SH * 0.82f, FLinearColor(0.5f, 0.75f, 1.f, 0.9f), 0.5f * U, true); }
 	}
 
-	// La ruota dei POTERI (tenendo Q): dodici spicchi del colore del potere
+	// La ruota dei POTERI (tenendo Q): i 4 equipaggiati, uno per lato, del colore del potere
 	if (P->IsPowerWheelOpen() && !bMenu)
 	{
-		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 275.f * U, RX = 420.f * U;   // un ovale: gli spicchi non si toccano
+		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 200.f * U, RX = 330.f * U;   // un ovale: gli spicchi non si toccano
 		DrawRect(FLinearColor(0.f, 0.f, 0.03f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
-		for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+		for (int32 Sl = 0; Sl < AEyeSurvivor::NumEquip; ++Sl)
 		{
-			const float A = FMath::DegreesToRadians(Pw * 360.f / EyeItems::P_Num);
+			const int32 Pw = P->GetEquipped(Sl);
+			const float A = FMath::DegreesToRadians(Sl * 360.f / AEyeSurvivor::NumEquip);
 			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetPowerWheelPick() == Pw;
 			const FLinearColor PC = EyeItems::PowerColor(Pw);
-			const float W = 232.f * U, H = 62.f * U;
+			const float W = 280.f * U, H = 70.f * U;
 			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
 			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
 			// POTENZIAMENTI: quanto manca al prossimo rango
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - W * 0.5f + 8.f * U, Y + H * 0.5f - 9.f * U, W - 16.f * U, 3.f * U);
 			DrawRect(FLinearColor(1.f, 0.85f, 0.4f, 0.9f), X - W * 0.5f + 8.f * U, Y + H * 0.5f - 9.f * U, (W - 16.f * U) * P->GetRankProgress(Pw), 3.f * U);
-			Text(Pw < 10 ? FString::Printf(TEXT("%d  %s"), (Pw + 1) % 10, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
+			Text(FString::Printf(TEXT("%d  %s"), Sl + 1, EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
 			Text(EyeItems::PowerDesc(Pw), X, Y - 2.f * U, FLinearColor(0.8f, 0.8f, 0.85f), 0.4f * U, true);
 			Text(FString::Printf(TEXT("ENERGIA %.0f   %s"), P->CastCost(Pw), RankTag(P->GetPowerRank(Pw))), X, Y + 16.f * U, P->CanAffordPower(Pw) ? CGold : FLinearColor(1.f, 0.35f, 0.3f), 0.4f * U, true);
 		}
@@ -730,13 +731,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			Text(TEXT("[R] RICARICA"), SW * 0.5f, SH * 0.58f, CBlood, 0.8f * U, true);
 		}
-		// I POTERI: otto, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano piu' grande
+		// I POTERI: i 4 equipaggiati, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano piu' grande
 		if (!P->IsRiding() && !P->GetDriving())   // al timone no: li' ci sono i pianeti
 		{
 			const bool bHand = P->IsPowerHand();
 			const int32 Cur = P->GetPower();
 			const FLinearColor CC = EyeItems::PowerColor(Cur);
-			const float YTop = Y - (64.f + 22.f * EyeItems::P_Num) * U;
+			const float YTop = Y - (64.f + 22.f * AEyeSurvivor::NumEquip) * U;
 			Text(FString::Printf(TEXT("%s %s"), bHand ? TEXT("IN MANO:") : TEXT("[Q] POTERE:"), EyeItems::PowerName(Cur)), X, YTop - 30.f * U, bHand ? CC : CDim, (bHand ? 0.6f : 0.5f) * U);
 			// ENERGIA: la barra unica (lampeggia rossa quando non basta)
 			{
@@ -748,15 +749,15 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawRect(FLinearColor(1, 1, 1, 0.8f), CostX - 1.f, BY - 2.f * U, 2.f, 12.f * U);   // quanto costa il potere in mano
 				Text(FString::Printf(TEXT("ENERGIA %.0f"), En), X + BW + 8.f * U, BY - 4.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : CBone, 0.42f * U);
 			}
-			for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+			for (int32 Sl = 0; Sl < AEyeSurvivor::NumEquip; ++Sl)   // solo i 4 equipaggiati (tastierino 1-4)
 			{
-				if (!P->OwnsPower(Pw)) { continue; }
+				const int32 Pw = P->GetEquipped(Sl);
 				const bool bCan = P->CanAffordPower(Pw);
 				const float Cost = P->CastCost(Pw);
-				const float Y2 = YTop + 22.f * Pw * U;
+				const float Y2 = YTop + 22.f * Sl * U;
 				const bool bSel = Pw == Cur;
 				const FLinearColor PC = EyeItems::PowerColor(Pw);
-				Text(FString::Printf(TEXT("%s %s %s"), Pw < 10 ? *FString::FromInt((Pw + 1) % 10) : TEXT("-"), EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
+				Text(FString::Printf(TEXT("%d %s %s"), Sl + 1, EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
 				DrawRect(FLinearColor(0, 0, 0, 0.5f), X + 150.f * U, Y2 + 7.f * U, 60.f * U, 4.f * U);
 				DrawRect(bCan ? PC : FLinearColor(PC.R * 0.4f, PC.G * 0.4f, PC.B * 0.4f, 0.8f), X + 150.f * U, Y2 + 7.f * U, 60.f * U * Cost / 45.f, 4.f * U);   // quanto costa
 			}
@@ -1129,7 +1130,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			const bool bPower = Recipe(r).Kind == ERecipeKind::Power;
 			if (bPower == (P->MenuTab == EyeTab::Powers)) { List.Add(r); }
 		}
-		const float RowH = P->MenuTab == EyeTab::Powers ? 90.f * U : 47.f * U;
+		const float RowH = P->MenuTab == EyeTab::Powers ? 72.f * U : 47.f * U;
 		for (int32 k = 0; k < List.Num(); ++k)
 		{
 			const int32 r = List[k];
@@ -1142,7 +1143,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			Text(Describe(Rc.Cost), CX + 330.f * U, Y + 8.f * U, Why.IsEmpty() ? CGold : CDim, 0.5f * U);
 			if (P->MenuTab == EyeTab::Powers)
 			{
-				Text(Rc.Desc, CX + 14.f * U, Y + 44.f * U, CDim, 0.48f * U);
+				Text(Rc.Desc, CX + 14.f * U, Y + 40.f * U, CDim, 0.48f * U);
 			}
 			else if (bHover)
 			{
@@ -1165,6 +1166,35 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		}
 		if (P->MenuTab == EyeTab::Powers)
 		{
+			// I 4 POTERI EQUIPAGGIATI: clicca un posto (1-4), poi il potere da metterci
+			const float EY = CY + List.Num() * RowH + 12.f * U;
+			const int32 ES = FMath::Clamp(P->MenuEquipSlot, 0, AEyeSurvivor::NumEquip - 1);
+			Text(FString::Printf(TEXT("POTERI EQUIPAGGIATI (tastierino 1-4, ruota con Q):  scegli un posto, poi il potere da metterci  -  ora cambi il posto %d"), ES + 1), CX, EY, FLinearColor(0.6f, 0.8f, 1.f), 0.5f * U);
+			const float SlW = (PW - 60.f * U - 3.f * 10.f * U) / AEyeSurvivor::NumEquip;
+			for (int32 Sl = 0; Sl < AEyeSurvivor::NumEquip; ++Sl)
+			{
+				const int32 Pw = P->GetEquipped(Sl);
+				const float SX = CX + Sl * (SlW + 10.f * U), SY = EY + 30.f * U;
+				if (Sl == ES) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.9f), SX - 3.f * U, SY - 3.f * U, SlW + 6.f * U, 46.f * U); }
+				if (Button(SX, SY, SlW, 40.f * U, FString::Printf(TEXT("%d  %s %s"), Sl + 1, EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), true, EyeItems::PowerColor(Pw)))
+				{
+					P->MenuEquipSlot = Sl;
+				}
+			}
+			// tutti e dodici: quelli gia' equipaggiati hanno il numero del posto
+			const int32 PerRow = 6;
+			const float BW = (PW - 60.f * U - (PerRow - 1) * 8.f * U) / PerRow;
+			for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+			{
+				if (!P->OwnsPower(Pw)) { continue; }
+				const float BX2 = CX + (Pw % PerRow) * (BW + 8.f * U), BY2 = EY + 84.f * U + (Pw / PerRow) * 42.f * U;
+				const int32 At = P->EquipSlotOf(Pw);
+				const FString L = At >= 0 ? FString::Printf(TEXT("[%d] %s"), At + 1, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw));
+				if (Button(BX2, BY2, BW, 36.f * U, L, At != ES, EyeItems::PowerColor(Pw)))
+				{
+					P->EquipPower(ES, Pw);
+				}
+			}
 			Text(FString::Printf(TEXT("LIVELLO DEI POTERI: %d / 4"), P->GetPowerLevel() + 1), CX, PY + PH - 50.f * U, FLinearColor(0.6f, 0.8f, 1.f), 0.6f * U);
 		}
 		break;

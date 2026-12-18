@@ -1139,16 +1139,11 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAbility = Press(EKeys::V) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
-	if (Press(EKeys::NumPadOne)) { In.PowerKey = 0; }     // i POTERI sul tastierino numerico, tutti pronti
-	if (Press(EKeys::NumPadTwo)) { In.PowerKey = 1; }
-	if (Press(EKeys::NumPadThree)) { In.PowerKey = 2; }
-	if (Press(EKeys::NumPadFour)) { In.PowerKey = 3; }
-	if (Press(EKeys::NumPadFive)) { In.PowerKey = 4; }
-	if (Press(EKeys::NumPadSix)) { In.PowerKey = 5; }
-	if (Press(EKeys::NumPadSeven)) { In.PowerKey = 6; }
-	if (Press(EKeys::NumPadEight)) { In.PowerKey = 7; }
-	if (Press(EKeys::NumPadNine)) { In.PowerKey = 8; }
-	if (Press(EKeys::NumPadZero)) { In.PowerKey = 9; }
+	// i 4 POTERI EQUIPAGGIATI sul tastierino numerico 1-4 (si scelgono nel menu, scheda POTERI)
+	if (Press(EKeys::NumPadOne)) { In.PowerKey = Equipped[0]; }
+	if (Press(EKeys::NumPadTwo)) { In.PowerKey = Equipped[1]; }
+	if (Press(EKeys::NumPadThree)) { In.PowerKey = Equipped[2]; }
+	if (Press(EKeys::NumPadFour)) { In.PowerKey = Equipped[3]; }
 	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
 	if (Press(EKeys::Two)) { In.SelectWeapon = 1; }
 	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
@@ -1187,7 +1182,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
 	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; if (bPowerHand) { SetPowerHand(false); } }
-	// la ruota dei poteri (tieni Q): come quella delle armi, otto spicchi
+	// la ruota dei poteri (tieni Q): quattro spicchi, i poteri equipaggiati (su, destra, giu', sinistra)
 	if (bPowerWheelOpen)
 	{
 		PowerWheelAim += FVector2D(DX, DY) * 0.08f;
@@ -1195,7 +1190,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 		if (PowerWheelAim.Size() > 0.35f)
 		{
 			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(PowerWheelAim.X, PowerWheelAim.Y));
-			PowerWheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / (360.f / EyeItems::P_Num))) % EyeItems::P_Num;
+			const int32 Slot = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / (360.f / NumEquip))) % NumEquip;
+			PowerWheelPick = Equipped[Slot];
 		}
 		In.Look = FVector2D::ZeroVector;
 		In.bFire = In.bFirePressed = In.bAim = false;
@@ -1210,7 +1206,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 		else
 		{
 			In.bCastPower = Press(EKeys::RightMouseButton);
-			if (In.Scroll != 0) { In.PowerKey = (CurrentPower + (In.Scroll > 0 ? 1 : EyeItems::P_Num - 1)) % EyeItems::P_Num; In.Scroll = 0; }
+			if (In.Scroll != 0) { In.PowerKey = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + (In.Scroll > 0 ? 1 : NumEquip - 1)) % NumEquip]; In.Scroll = 0; }
 			In.bFire = In.bFirePressed = In.bAim = false;
 		}
 	}
