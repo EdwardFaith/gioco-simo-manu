@@ -473,3 +473,5 @@ tranne `EyeAssets.*`; le mappe `Content/Maps/TestArena.umap` e `Universe.umap`. 
 ### 2026-12-18 (32) - Claude di Simo: FATTO (31) PULIZIA. File liberi.
 Tolti Combat, Roguelite, World, Flight, Core (resta solo `Core/EyeAssets.*`) e le mappe TestArena/Universe.
 `GlobalDefaultGameMode` = `EyeTerraGameMode`. Se serve qualcosa: e tutto nella storia di git (commit prima di 0264a38).
+### 2026-12-18 (33) - Claude di Simo: IN CORSO, LUCE DI GRAN BANDA TROPPO FORTE
+Tocco `Terra/EyeClimate.*` e, se serve, nel `EyeTerraDirector.cpp` solo esposizione/bloom per pianeta, e i blocchi luminosi di Gran Banda in `Terra/EyeTerraGen.cpp`.
