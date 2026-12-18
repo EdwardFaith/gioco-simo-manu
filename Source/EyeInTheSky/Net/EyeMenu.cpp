@@ -403,7 +403,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del ragno: zaino, classe, arsenale...") },
-		{ TEXT("M"), TEXT("mappa") }, { TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("la TUA nave vola da te e atterra") },
+		{ TEXT("M"), TEXT("mappa 3D del pianeta (si sblocca entrando nella sua atmosfera; trascina = gira, rotella = zoom, Q/E altri pianeti)") }, { TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("la TUA nave vola da te e atterra") },
 		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("ESC"), TEXT("pausa") },
 	};
 	static const FKeyRow Fight[] = {

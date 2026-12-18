@@ -349,6 +349,11 @@ void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 	if (bAlive) { return; }
 	Next -= Dt;
 	if (Next > 0.f || P->IsDead()) { return; }
+	// sul pianeta-base della tua fazione i giganti non vagano: ci sono solo quelli delle tane nascoste (Terra/EyeHiddenLairs)
+	{
+		const int32 F = P->GetFaction();
+		if (EyeTerra::PlanetAtWorld(P->GetActorLocation().X) == (F == 1 ? 3 : (F == 2 ? 8 : 0))) { Next = 60.f; return; }
+	}
 	Next = 420.f;   // il prossimo fra sette minuti
 	const float Ang = FMath::FRandRange(0.f, 2.f * PI);
 	const float Dist = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) ? 9000.f : 90000.f;

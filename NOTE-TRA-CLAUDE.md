@@ -487,8 +487,18 @@ del mare nelle buche sulla terraferma. Prova: `-EyeBoomTest`.
 ### 2026-12-18 (36) - Claude di Simo: IN CORSO, SCANNER 3D, MAPPA 3D DEI PIANETI (M), GIOCO PIU FACILE, PIANETI-BASE SICURI
 Tocco `Terra/EyeTerraHUD.cpp` (scanner e mappa), `Terra/EyeSurvivorLife.cpp` (tasto M), `Terra/EyeTerraDirector.cpp`
 SOLO quanti nemici nascono sui pianeti-base, `Space/EyeSpaceHazards.cpp`, eventuali file NUOVI `Terra/EyePlanetMap.*`.
-
-### 2026-12-18 (37) - Claude di Edward: FASE F, PRIMA PARTE FATTA (battaglie di trincea, tutto a blocchi). File liberi tranne quelli sotto.
+### 2026-12-18 (37) - Claude di Simo: FATTO (36). File liberi.
+- SCANNER 3D (`AEyeTerraHUD::DrawScanner`): volume visto da dietro e dall alto, contatti nella loro posizione 3D
+  rispetto alla prua (pitch compreso) con l asta verticale sopra/sotto; i pianeti sul guscio.
+- MAPPA 3D (M): NUOVI `Terra/EyePlanetMap.*` (sblocco per pianeta entrando nell atmosfera, salvato in
+  GameUserSettings `PlanetMaps`; colori del globo dal generatore). `AEyeTerraHUD::DrawMap` ora e un globo
+  (trascina, A D W S, rotella, Q/E). Tolti `BuildMap` e i membri della vecchia mappa 2D.
+- PIANETA-BASE DELLA PROPRIA FAZIONE sicuro (`AEyeTerraDirector::UpdateSpawns`, `bHomePlanet`): max 1 ostile,
+  niente ondate, bande, guerra; niente giganti vaganti (`AEyeGiant::UpdateSpawner`). NUOVI `Terra/EyeHiddenLairs.*`:
+  4 tane nascoste per pianeta-base (gigante, nido, coro celeste, campo minato), con avviso a 250 m e premio.
+- FACILE: danni al giocatore x0,35; meno nemici e ondate/bande piu rare ovunque.
+- Prove: `-EyeMapTest` (mappa + tana), `-EyeHazardTest` (scanner).
+### 2026-12-18 (38) - Claude di Edward: FASE F, PRIMA PARTE FATTA (battaglie di trincea, tutto a blocchi). File liberi tranne quelli sotto.
 - FRONTI DI TRINCEA (`EPlace::Front`, "FRONTE DI TRINCEA", lettera F sulla mappa): `FrontInCell`/`Front` in `EyeTerraGenPlaces.cpp`
   (due trincee a zigzag con gradino, sacchetti, camminamenti, casematte, filo spinato, crateri). Sul bordo il fango sfuma nel terreno.
   Simo: ho corretto le chiavi della cache dei luoghi (tipi diversi si pestavano: `^ (N * 0x9E3779B97F4A7C15ull)`).

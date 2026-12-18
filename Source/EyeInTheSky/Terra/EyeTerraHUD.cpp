@@ -22,6 +22,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyePlanetMap.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeWingShip.h"
 #include "Camera/PlayerCameraManager.h"
@@ -197,6 +198,11 @@ void AEyeTerraHUD::DrawHUD()
 	{
 		PlayerOwner->GetMousePosition(MouseX, MouseY);
 		bClick = PlayerOwner->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	}
+	// MAPPA 3D: entrando nell'atmosfera di un pianeta la sua mappa si sblocca (M)
+	if (!P->IsRemoteCopy() && EyePlanetMap::Note(this, P->GetActorLocation()))
+	{
+		P->ShowMessage(FString::Printf(TEXT("MAPPA 3D DI %s SBLOCCATA: PREMI M"), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(P->GetActorLocation().X)).Name), 4.f, true);
 	}
 	DrawGame(P);
 	if (!P->IsReady() || P->IsDead())
@@ -1159,108 +1165,155 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 // ======================================================================
 // La mappa
 // ======================================================================
-void AEyeTerraHUD::BuildMap(AEyeSurvivor* P)
-{
-	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!W)
-	{
-		return;
-	}
-	constexpr int32 N = 96;
-	constexpr int32 Step = 48;   // voxel per cella: 24 m
-	MapCenter = P->GetActorLocation();
-	MapScale = Step * VoxelSize;
-	MapColors.SetNum(N * N);
-	const FGenerator& Gen = W->GetGen();
-	const int32 X0 = FMath::FloorToInt(MapCenter.X / VoxelSize) - N / 2 * Step;
-	const int32 Y0 = FMath::FloorToInt(MapCenter.Y / VoxelSize) - N / 2 * Step;
-	for (int32 y = 0; y < N; ++y)
-	{
-		for (int32 x = 0; x < N; ++x)
-		{
-			const FColumnSample S = Gen.Sample(X0 + x * Step, Y0 + y * Step);
-			FLinearColor C = BiomeColor(S.Biome);
-			if (S.Height <= 34) { C = FLinearColor(0.08f, 0.14f, 0.2f); }
-			else
-			{
-				const float Shade = FMath::Clamp(0.65f + (S.Height - 40) / 140.f, 0.5f, 1.4f);
-				C *= Shade;
-			}
-			if (S.CityWeight > 0.5f) { C = FMath::Lerp(C, FLinearColor(0.42f, 0.4f, 0.38f), 0.6f); }
-			C.A = 1.f;
-			MapColors[x + y * N] = C;
-		}
-	}
-}
-
+// ----------------------------------------------------------------------
+// LA MAPPA 3D (M): il pianeta come un globo (Terra/EyePlanetMap). Si sblocca entrando nella sua atmosfera.
+// Trascina col mouse (o frecce / A D) per girarlo, rotella per lo zoom, Q / E per gli altri pianeti sbloccati.
+// ----------------------------------------------------------------------
 void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 {
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
-	if (MapColors.Num() == 0 || FVector::Dist2D(MapCenter, P->GetActorLocation()) > 30000.f)
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const int32 Here = EyeTerra::PlanetAtWorld(P->GetActorLocation().X);
+	const bool bJustOpened = Now - MapLastTime > 0.5f;
+	MapLastTime = Now;
+	DrawRect(FLinearColor(0.f, 0.01f, 0.02f, 0.9f), 0, 0, SW, SH);
+	// le stelle dietro
+	for (int32 i = 0; i < 140; ++i)
 	{
-		BuildMap(P);
+		const uint32 H = (uint32)i * 2654435761u;
+		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.15f + 0.4f * ((H >> 20) & 7) / 7.f), (H % 1000) / 1000.f * SW, ((H >> 10) % 1000) / 1000.f * SH, 2.f, 2.f);
 	}
-	constexpr int32 N = 96;
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), 0, 0, SW, SH);
-	const float Size = 900.f * U;
-	const float MX = (SW - Size) * 0.5f, MY = (SH - Size) * 0.5f + 20.f * U;
-	const float Cell = Size / N;
-	for (int32 i = 0; i < MapColors.Num(); ++i)
+	// quale pianeta: quello dove sei (se sbloccato), poi Q / E tra gli sbloccati
+	TArray<int32> Open;
+	for (int32 i = 0; i < EyeTerra::SystemCount; ++i) { if (EyePlanetMap::IsUnlocked(i)) { Open.Add(i); } }
+	if (bJustOpened)
 	{
-		DrawRect(MapColors[i], MX + (i / N) * Cell, MY + (N - 1 - i % N) * Cell, Cell + 0.5f, Cell + 0.5f);
+		MapPlanet = EyePlanetMap::IsUnlocked(Here) ? Here : (Open.Num() ? Open[0] : -1);
+		MapZoom = 1.f;
+		if (MapPlanet == Here)
+		{
+			float Lon, Lat;
+			EyePlanetMap::ToLonLat(P->GetActorLocation(), Here, Lon, Lat);
+			MapYaw = -Lon;
+			MapPitch = Lat;
+		}
 	}
-	// mondo -> mappa: il nord (+X, come la bussola) in alto, l'est (+Y) a destra
-	const float Half = N * 0.5f * MapScale;
-	auto ToMap = [&](const FVector& Wp, float& OX, float& OY) -> bool
+	if (PlayerOwner && Open.Num() > 1)
 	{
-		const float Fx = (Wp.X - (MapCenter.X - Half)) / (2.f * Half);
-		const float Fy = (Wp.Y - (MapCenter.Y - Half)) / (2.f * Half);
-		OX = MX + Fy * Size;
-		OY = MY + (1.f - Fx) * Size;
-		return Fx >= 0.f && Fx <= 1.f && Fy >= 0.f && Fy <= 1.f;
+		const int32 Idx = FMath::Max(0, Open.IndexOfByKey(MapPlanet));
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::E)) { MapPlanet = Open[(Idx + 1) % Open.Num()]; }
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::Q)) { MapPlanet = Open[(Idx + Open.Num() - 1) % Open.Num()]; }
+	}
+	Text(TEXT("MAPPA 3D"), 60.f * U, 50.f * U, CBone, 1.f * U);
+	Text(TEXT("M / ESC chiude"), SW - 60.f * U - TextWidth(TEXT("M / ESC chiude"), 0.45f * U), 64.f * U, CDim, 0.45f * U);
+	if (MapPlanet < 0)
+	{
+		Text(TEXT("NESSUNA MAPPA ANCORA"), SW * 0.5f, SH * 0.42f, CBone, 0.9f * U, true);
+		Text(TEXT("Entra nell'atmosfera di un pianeta per sbloccare la sua mappa 3D"), SW * 0.5f, SH * 0.42f + 50.f * U, CDim, 0.55f * U, true);
+		return;
+	}
+	// girare e zoomare
+	if (PlayerOwner)
+	{
+		const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
+		if (PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton) && bMapDrag)
+		{
+			MapYaw += (MouseX - MapDragX) * 0.006f / MapZoom;
+			MapPitch = FMath::Clamp(MapPitch + (MouseY - MapDragY) * 0.006f / MapZoom, -1.5f, 1.5f);
+		}
+		bMapDrag = PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+		MapDragX = MouseX;
+		MapDragY = MouseY;
+		const float Turn = ((PlayerOwner->IsInputKeyDown(EKeys::Right) || PlayerOwner->IsInputKeyDown(EKeys::D)) ? 1.f : 0.f) - ((PlayerOwner->IsInputKeyDown(EKeys::Left) || PlayerOwner->IsInputKeyDown(EKeys::A)) ? 1.f : 0.f);
+		const float Tip = (PlayerOwner->IsInputKeyDown(EKeys::Down) || PlayerOwner->IsInputKeyDown(EKeys::S) ? 1.f : 0.f) - (PlayerOwner->IsInputKeyDown(EKeys::Up) || PlayerOwner->IsInputKeyDown(EKeys::W) ? 1.f : 0.f);
+		MapYaw -= Turn * 1.4f * Dt / MapZoom;
+		MapPitch = FMath::Clamp(MapPitch - Tip * 1.2f * Dt / MapZoom, -1.5f, 1.5f);
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MapZoom = FMath::Min(3.f, MapZoom * 1.2f); }
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MapZoom = FMath::Max(0.6f, MapZoom / 1.2f); }
+	}
+	const float R = SH * 0.36f * MapZoom;
+	const float CX = SW * 0.47f, CY = SH * 0.52f;
+	const float CY0 = FMath::Cos(MapYaw), SY0 = FMath::Sin(MapYaw), CP = FMath::Cos(MapPitch), SP = FMath::Sin(MapPitch);
+	// lon/lat -> schermo (Depth > 0 = la faccia verso di te)
+	auto Proj = [&](float Lon, float Lat, float& OX, float& OY, float& Depth)
+	{
+		FVector V(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat));
+		V = FVector(V.X * CY0 - V.Y * SY0, V.X * SY0 + V.Y * CY0, V.Z);   // gira attorno all'asse
+		V = FVector(V.X * CP + V.Z * SP, V.Y, -V.X * SP + V.Z * CP);      // inclina
+		OX = CX + V.Y * R;
+		OY = CY - V.Z * R;
+		Depth = V.X;
 	};
-	Text(TEXT("MAPPA"), MX, MY - 56.f * U, CBone, 1.f * U);
-	Text(TEXT("M / ESC chiude"), MX + Size - TextWidth(TEXT("M / ESC chiude"), 0.45f * U), MY - 30.f * U, CDim, 0.45f * U);
-	float X, Y;
+	const EyeTerra::FPlanetInfo& PI_ = EyeTerra::Planet(MapPlanet);
+	// l'alone dell'atmosfera
+	// il disco di fondo (niente buchi tra le celle ai bordi)
+	for (float Yy = -R; Yy < R; Yy += 2.f)
+	{
+		const float Hw = FMath::Sqrt(FMath::Max(0.f, R * R - Yy * Yy));
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 1.f), CX - Hw, CY + Yy, Hw * 2.f, 2.5f);
+	}
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const float RR = R * (1.006f + k * 0.008f);
+		for (int32 i = 0; i < 72; ++i)
+		{
+			const float A0 = i * 2.f * PI / 72.f, A1 = (i + 1) * 2.f * PI / 72.f;
+			DrawLine(CX + FMath::Cos(A0) * RR, CY + FMath::Sin(A0) * RR, CX + FMath::Cos(A1) * RR, CY + FMath::Sin(A1) * RR, PI_.Atmo * FLinearColor(0.6f, 0.75f, 1.f, 0.3f - k * 0.09f), 1.5f);
+		}
+	}
+	// il terreno
+	int32 N = 0;
+	const TArray<FLinearColor>& Cols = EyePlanetMap::Colors(W->GetGen(), MapPlanet, N);
+	const int32 NLat = N / 2;
+	const float DLon = 2.f * PI / N, DLat = PI / NLat;
+	for (int32 j = 0; j < NLat; ++j)
+	{
+		const float Lat = -0.5f * PI + (j + 0.5f) * DLat;
+		const float CosL = FMath::Cos(Lat);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Lon = -PI + (i + 0.5f) * DLon;
+			float X, Y, D;
+			Proj(Lon, Lat, X, Y, D);
+			if (D <= 0.02f) { continue; }
+			const float Lit = 0.35f + 0.65f * D;
+			const float Sx = FMath::Max(2.f, R * DLon * CosL * 1.35f * FMath::Max(0.5f, D));
+			const float Sy = FMath::Max(2.f, R * DLat * 1.35f * FMath::Max(0.5f, D));
+			FLinearColor C = Cols[i + j * N] * Lit;
+			C.A = 1.f;
+			DrawRect(C, X - Sx * 0.5f, Y - Sy * 0.5f, Sx, Sy);
+		}
+	}
+	// i segni sul globo
+	auto Mark = [&](const FVector& Wp, const FLinearColor& C, const FString& Label, float Size)
+	{
+		if (EyeTerra::PlanetAtWorld(Wp.X) != MapPlanet) { return; }
+		float Lon, Lat, X, Y, D;
+		EyePlanetMap::ToLonLat(Wp, MapPlanet, Lon, Lat);
+		Proj(Lon, Lat, X, Y, D);
+		if (D < -0.05f) { return; }   // dietro il pianeta
+		const float S = Size * U;
+		DrawRect(FLinearColor::Black, X - S - 2.f * U, Y - S - 2.f * U, 2.f * S + 4.f * U, 2.f * S + 4.f * U);
+		DrawRect(C, X - S, Y - S, 2.f * S, 2.f * S);
+		if (!Label.IsEmpty()) { Text(Label, X + S + 5.f * U, Y - 9.f * U, C, 0.42f * U); }
+	};
 	if (AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this))
 	{
 		for (const TPair<uint64, FPlace>& It : Places->GetKnown())
 		{
 			const FPlace& Pl = It.Value;
-			if (!ToMap(AEyeTerraPlaces::PlaceLocation(Pl), X, Y)) { continue; }
 			const FLinearColor C = PlaceColor(Pl.Type) * (Places->IsAngry(Pl.Id) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor::White);
-			DrawRect(FLinearColor(0, 0, 0, 0.7f), X - 11.f * U, Y - 11.f * U, 22.f * U, 22.f * U);
-			Text(PlaceLetter(Pl.Type), X, Y - 11.f * U, C, 0.55f * U, true);
-			if (FVector2D::Distance(FVector2D(MouseX, MouseY), FVector2D(X, Y)) < 18.f * U || Places->IsVisited(Pl.Id))
-			{
-				Text(PlaceName(Pl.Type), X + 14.f * U, Y - 8.f * U, C * FLinearColor(1, 1, 1, 0.85f), 0.42f * U);
-			}
+			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString(), 4.f);
 		}
 	}
 	if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
 	{
 		FVector L;
-		if (Base->GetBed(L) && ToMap(L, X, Y)) { Text(TEXT("LETTO"), X, Y - 10.f * U, CBone, 0.45f * U, true); }
-		if (Base->GetObjectLocation(EyeItems::B_Shipyard, L) && ToMap(L, X, Y)) { Text(TEXT("CANTIERE"), X, Y - 10.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.45f * U, true); }
+		if (Base->GetObjectLocation(EyeItems::B_Shipyard, L)) { Mark(L, FLinearColor(0.4f, 1.f, 0.5f), TEXT("CANTIERE"), 5.f); }
+		Mark(Base->GetShipCenter(), FLinearColor(1.f, 0.8f, 0.35f), TEXT("LA NAVE"), 5.f);
 	}
-	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
-	{
-		if (D->IsShipFound() && ToMap(D->GetShipLocation(), X, Y)) { Text(TEXT("RELITTO"), X, Y - 10.f * U, FLinearColor(0.4f, 0.8f, 1.f), 0.45f * U, true); }
-	}
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
-	{
-		FVector Wp;
-		FString L;
-		if (Bot->GetWaypoint(Wp, L))
-		{
-			const bool bIn = ToMap(Wp, X, Y);
-			X = FMath::Clamp(X, MX, MX + Size);
-			Y = FMath::Clamp(Y, MY, MY + Size);
-			DrawRect(CGold, X - 5.f * U, Y - 5.f * U, 10.f * U, 10.f * U);
-			Text(bIn ? L : L + TEXT(" ->"), X, Y + 8.f * U, CGold, 0.45f * U, true);
-		}
-	}
-	// FASE C: gli amici della tua fazione, le navi, lo zaino perso e la meta del telefono (fuori mappa: sul bordo)
 	{
 		TArray<EyePhone::FDest> Dests;
 		EyePhone::List(P, Dests);
@@ -1268,50 +1321,50 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		{
 			if (!D.bWhere) { continue; }
 			const bool bGoal = (uint8)D.Kind == P->GetPhoneKind() && D.Id == P->GetPhoneId();
-			const bool bIn = ToMap(D.Where, X, Y);
-			if (!bIn && !bGoal && D.Kind != EyePhone::EKind::Friend) { continue; }
-			X = FMath::Clamp(X, MX, MX + Size);
-			Y = FMath::Clamp(Y, MY, MY + Size);
-			const float R = (bGoal ? 8.f : 6.f) * U;
-			DrawRect(FLinearColor::Black, X - R - 2.f * U, Y - R - 2.f * U, 2.f * R + 4.f * U, 2.f * R + 4.f * U);
-			DrawRect(bGoal ? FLinearColor(0.3f, 1.f, 0.9f) : D.Color, X - R, Y - R, 2.f * R, 2.f * R);
-			Text(bIn ? D.Name : D.Name + TEXT(" ->"), X, Y + 9.f * U, bGoal ? FLinearColor(0.3f, 1.f, 0.9f) : D.Color, 0.42f * U, true);
+			if (!bGoal && D.Kind != EyePhone::EKind::Friend) { continue; }
+			Mark(D.Where, bGoal ? FLinearColor(0.3f, 1.f, 0.9f) : D.Color, D.Name, bGoal ? 6.f : 4.f);
 		}
 	}
-	// FASE E: i giganti (rossi; fuori mappa sul bordo, con la freccia)
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	{
+		FVector Wp;
+		FString L;
+		if (Bot->GetWaypoint(Wp, L)) { Mark(Wp, CGold, L, 5.f); }
+	}
 	for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead()) { continue; }
-		const bool bIn = ToMap(It->GetActorLocation(), X, Y);
-		X = FMath::Clamp(X, MX, MX + Size);
-		Y = FMath::Clamp(Y, MY, MY + Size);
-		const float R = (10.f + 3.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f)) * U;
-		DrawRect(FLinearColor::Black, X - R - 2.f * U, Y - R - 2.f * U, 2.f * R + 4.f * U, 2.f * R + 4.f * U);
-		DrawRect(FLinearColor(1.f, 0.1f, 0.05f), X - R, Y - R, 2.f * R, 2.f * R);
-		Text(FString::Printf(TEXT("%s %d%%%s"), *It->GetGiantName(), FMath::RoundToInt(It->GetHealth() * 100.f), bIn ? TEXT("") : TEXT(" ->")), X, Y + 12.f * U, FLinearColor(1.f, 0.3f, 0.2f), 0.48f * U, true);
+		if (!It->IsDead() && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 40000.f) {   // i boss si scoprono andandoci vicino
+			 Mark(It->GetActorLocation(), FLinearColor(1.f, 0.15f, 0.08f), It->GetGiantName(), 6.f); }
 	}
-	// tu: una freccia
-	if (ToMap(P->GetActorLocation(), X, Y))
+	// tu: un punto che pulsa
+	if (Here == MapPlanet)
 	{
-		const float Yaw = FMath::DegreesToRadians(P->GetView().Yaw);
-		const FVector2D F(FMath::Sin(Yaw), -FMath::Cos(Yaw));
-		const FVector2D R(-F.Y, F.X);
-		const float S = 14.f * U;
-		const FVector2D Tip = FVector2D(X, Y) + F * S, A = FVector2D(X, Y) - F * S * 0.6f + R * S * 0.6f, B = FVector2D(X, Y) - F * S * 0.6f - R * S * 0.6f;
-		DrawLine(Tip.X, Tip.Y, A.X, A.Y, FLinearColor::White, 3.f);
-		DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor::White, 3.f);
-		DrawLine(B.X, B.Y, Tip.X, Tip.Y, FLinearColor::White, 3.f);
+		const float Pulse = 6.f + 3.f * FMath::Sin(Now * 6.f);
+		Mark(P->GetActorLocation(), FLinearColor::White, TEXT("TU"), Pulse);
 	}
-	// legenda
-	const float LX = MX + Size + 24.f * U;
-	float LY = MY;
-	for (int32 t = 0; t < (int32)EPlace::Num; ++t)
-	{
-		Text(FString::Printf(TEXT("%s  %s"), PlaceLetter((EPlace)t), PlaceName((EPlace)t)), LX, LY, PlaceColor((EPlace)t), 0.45f * U);
-		LY += 28.f * U;
-	}
-	Text(TEXT("rosso = ti odiano"), LX, LY + 10.f * U, CDim, 0.42f * U);
-	Text(FString::Printf(TEXT("%.1f km"), N * MapScale / 100000.f), MX, MY + Size + 8.f * U, CDim, 0.45f * U);
+	// il pannello
+	const float LX = SW - 470.f * U;
+	float LY = 150.f * U;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), LX - 20.f * U, LY - 20.f * U, 420.f * U, 500.f * U);
+	Text(PI_.Name, LX, LY, PI_.Atmo, 0.95f * U);
+	LY += 50.f * U;
+	Text(PI_.Desc.Left(46), LX, LY, CDim, 0.62f * U);
+	LY += 28.f * U;
+	if (PI_.Desc.Len() > 46) { Text(PI_.Desc.Mid(46, 46), LX, LY, CDim, 0.62f * U); LY += 28.f * U; }
+	LY += 14.f * U;
+	Text(Here == MapPlanet ? TEXT("SEI QUI") : TEXT("PIANETA VISITATO"), LX, LY, Here == MapPlanet ? FLinearColor::White : CDim, 0.62f * U);
+	LY += 40.f * U;
+	auto Key = [&](const TCHAR* K, const TCHAR* What) { Text(K, LX, LY, CGold, 0.56f * U); Text(What, LX + 150.f * U, LY, CBone, 0.56f * U); LY += 34.f * U; };
+	Key(TEXT("TRASCINA"), TEXT("gira il pianeta"));
+	Key(TEXT("A D W S"), TEXT("gira anche coi tasti"));
+	Key(TEXT("ROTELLA"), TEXT("zoom"));
+	if (Open.Num() > 1) { Key(TEXT("Q / E"), TEXT("altri pianeti sbloccati")); }
+	LY += 14.f * U;
+	Text(FString::Printf(TEXT("MAPPE SBLOCCATE: %d su %d"), Open.Num(), EyeTerra::SystemCount), LX, LY, CDim, 0.56f * U);
+	LY += 26.f * U;
+	FString Names;
+	for (int32 i : Open) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(", ")) + EyeTerra::Planet(i).Name; }
+	Text(Names.Left(40), LX, LY, CDim, 0.5f * U);
 }
 
 // ----------------------------------------------------------------------
@@ -1378,51 +1431,77 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	const bool bHome = Base && Base->IsFlying() && Base->GetPilot() == P;
 	if (!Wing && !bHome) { return; }
 	const FVector Ship = Wing ? Wing->GetPos() : Base->GetShipCenter();
-	const float Yaw = P->GetView().Yaw;
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
-	const float R = 112.f * U;
+	const float R = 140.f * U;
 	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;
 	const float Range = 150000.f;   // 1,5 km
 	const FLinearColor CEnemy(1.f, 0.22f, 0.15f), CAlly(0.3f, 1.f, 0.45f), CHaz(1.f, 0.6f, 0.15f), CObj(0.3f, 1.f, 0.9f), CPlan(0.45f, 0.65f, 1.f);
 	const FLinearColor Frame(0.6f, 0.85f, 1.f, 0.55f);
-	// il disco
-	DrawRect(FLinearColor(0.02f, 0.05f, 0.08f, 0.55f), CX - R, CY - R, R * 2.f, R * 2.f);
-	for (int32 Ring = 1; Ring <= 2; ++Ring)
+	// SCANNER 3D (come nei simulatori spaziali): un volume visto da dietro e dall'alto. L'ellisse e' il piano della
+	// nave (avanti = in fondo, destra = destra); ogni contatto sta al suo posto nello spazio, e un'asta verticale lo
+	// collega al piano: asta in su = sopra di te, in giu' = sotto. Gira con la prua in tutte le direzioni (anche in picchiata).
+	const FQuat View = P->GetView().Quaternion();
+	const FVector VF = View.GetForwardVector(), VR = View.GetRightVector(), VU = View.GetUpVector();
+	const float Tilt = 0.42f;   // quanto e' schiacciata l'ellisse (vista dall'alto)
+	const float Lift = 0.9f;    // quanto sale l'asta per "sopra"
+	auto Proj = [&](float Fw, float Rt, float Up) { return FVector2D(CX + Rt * R, CY - Fw * R * Tilt - Up * R * Lift * 0.62f); };
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.08f, 0.5f), CX - R - 8.f * U, CY - R - 8.f * U, R * 2.f + 16.f * U, R * 2.f + 16.f * U);
+	// la sfera: il contorno, l'equatore (il piano della nave) a due distanze, e i due meridiani
+	auto Ring = [&](TFunctionRef<FVector(float)> Pt, const FLinearColor& C, float Th)
 	{
-		const float RR = R * Ring / 2.f;
 		for (int32 i = 0; i < 48; ++i)
 		{
-			const float A0 = i * 2.f * PI / 48.f, A1 = (i + 1) * 2.f * PI / 48.f;
-			DrawLine(CX + FMath::Cos(A0) * RR, CY + FMath::Sin(A0) * RR, CX + FMath::Cos(A1) * RR, CY + FMath::Sin(A1) * RR, Frame, Ring == 2 ? 2.f : 1.f);
+			const FVector A = Pt(i * 2.f * PI / 48.f), B = Pt((i + 1) * 2.f * PI / 48.f);
+			const FVector2D SA = Proj(A.X, A.Y, A.Z), SB = Proj(B.X, B.Y, B.Z);
+			const float Back = (A.X + B.X) * 0.5f;   // la parte lontana piu' tenue
+			DrawLine(SA.X, SA.Y, SB.X, SB.Y, C * FLinearColor(1, 1, 1, Back > 0.f ? 0.45f : 1.f), Th);
 		}
+	};
+	Ring([](float A) { return FVector(FMath::Sin(A), FMath::Cos(A), 0.f); }, Frame, 2.f);
+	Ring([](float A) { return FVector(FMath::Sin(A), FMath::Cos(A), 0.f) * 0.5f; }, Frame * FLinearColor(1, 1, 1, 0.6f), 1.f);
+	Ring([](float A) { return FVector(FMath::Cos(A), 0.f, FMath::Sin(A)); }, Frame * FLinearColor(1, 1, 1, 0.35f), 1.f);
+	Ring([](float A) { return FVector(0.f, FMath::Cos(A), FMath::Sin(A)); }, Frame * FLinearColor(1, 1, 1, 0.35f), 1.f);
+	{
+		const FVector2D A = Proj(-1.f, 0.f, 0.f), B = Proj(1.f, 0.f, 0.f), C = Proj(0.f, -1.f, 0.f), D = Proj(0.f, 1.f, 0.f);
+		DrawLine(A.X, A.Y, B.X, B.Y, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
+		DrawLine(C.X, C.Y, D.X, D.Y, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
+		Text(TEXT("PRUA"), B.X, B.Y - 18.f * U, Frame, 0.38f * U, true);
 	}
-	DrawLine(CX - R, CY, CX + R, CY, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
-	DrawLine(CX, CY - R, CX, CY + R, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
-	// il fascio che gira
-	const float Sweep = GetWorld()->GetTimeSeconds() * 2.2f;
-	DrawLine(CX, CY, CX + FMath::Cos(Sweep) * R, CY + FMath::Sin(Sweep) * R, FLinearColor(0.5f, 1.f, 0.8f, 0.5f), 2.f);
-	// la tua nave: una freccia in mezzo, sempre verso l'alto (il radar gira con la prua)
-	DrawLine(CX, CY - 9.f * U, CX - 6.f * U, CY + 6.f * U, FLinearColor::White, 2.f);
-	DrawLine(CX, CY - 9.f * U, CX + 6.f * U, CY + 6.f * U, FLinearColor::White, 2.f);
-	Text(TEXT("SCANNER"), CX, CY - R - 22.f * U, Frame, 0.55f * U, true);
-	Text(TEXT("1,5 km"), CX + R - 26.f * U, CY + R - 16.f * U, Frame, 0.4f * U, true);
+	// il fascio che gira sul piano
+	{
+		const float Sweep = GetWorld()->GetTimeSeconds() * 2.2f;
+		const FVector2D E = Proj(FMath::Cos(Sweep), FMath::Sin(Sweep), 0.f);
+		DrawLine(CX, CY, E.X, E.Y, FLinearColor(0.5f, 1.f, 0.8f, 0.5f), 2.f);
+	}
+	// la tua nave: un piccolo dardo al centro, che punta verso la prua
+	{
+		const FVector2D T = Proj(0.09f, 0.f, 0.f), L = Proj(-0.06f, -0.06f, 0.f), Rr = Proj(-0.06f, 0.06f, 0.f);
+		DrawLine(T.X, T.Y, L.X, L.Y, FLinearColor::White, 2.f);
+		DrawLine(T.X, T.Y, Rr.X, Rr.Y, FLinearColor::White, 2.f);
+		DrawLine(L.X, L.Y, Rr.X, Rr.Y, FLinearColor::White, 2.f);
+	}
+	Text(TEXT("SCANNER 3D"), CX, CY - R - 30.f * U, Frame, 0.55f * U, true);
+	Text(TEXT("1,5 km"), CX + R - 26.f * U, CY + R * Tilt + 6.f * U, Frame, 0.4f * U, true);
 
 	int32 NEnemy = 0, NAlly = 0, NHaz = 0, NObj = 0;
 	auto Blip = [&](const FVector& At, const FLinearColor& C, float Size, bool bEdgeArrow)
 	{
 		const FVector D = At - Ship;
-		const FVector L = FRotator(0.f, -Yaw, 0.f).RotateVector(FVector(D.X, D.Y, 0.f));   // avanti = in su
-		FVector2D S(L.Y / Range * R, -L.X / Range * R);
-		const bool bOut = S.Size() > R * 0.94f;
+		FVector L(FVector::DotProduct(D, VF), FVector::DotProduct(D, VR), FVector::DotProduct(D, VU));
+		L /= Range;
+		const bool bOut = L.Size() > 0.96f;
 		if (bOut)
 		{
 			if (!bEdgeArrow) { return; }
-			S = S.GetSafeNormal() * R * 0.94f;
+			L = L.GetSafeNormal() * 0.96f;   // fuori portata: sul guscio della sfera, nella sua direzione
 		}
-		const float Z = FMath::Clamp(D.Z / Range, -1.f, 1.f);   // sopra (grande) o sotto (piccolo)
-		const float Sz = Size * U * (1.f + Z * 0.4f);
-		DrawRect(C, CX + S.X - Sz, CY + S.Y - Sz, Sz * 2.f, Sz * 2.f);
-		if (FMath::Abs(Z) > 0.15f) { DrawLine(CX + S.X, CY + S.Y, CX + S.X, CY + S.Y + Z * 14.f * U, C, 1.f); }   // la stanghetta: quanto sopra/sotto
+		const FVector2D Base2 = Proj(L.X, L.Y, 0.f), Dot = Proj(L.X, L.Y, L.Z);
+		const float Sz = Size * U * (1.f - L.X * 0.25f);   // davanti (lontano dall'occhio) un po' piu' piccolo
+		// l'asta dal piano al contatto, e la sua ombra sul piano
+		DrawLine(Base2.X, Base2.Y, Dot.X, Dot.Y, C * FLinearColor(1, 1, 1, 0.75f), 1.5f);
+		DrawRect(C * FLinearColor(1, 1, 1, 0.4f), Base2.X - 2.f * U, Base2.Y - 1.f * U, 4.f * U, 2.f * U);
+		DrawRect(C, Dot.X - Sz, Dot.Y - Sz, Sz * 2.f, Sz * 2.f);
+		if (bOut) { DrawRect(FLinearColor::White, Dot.X - 1.f * U, Dot.Y - 1.f * U, 2.f * U, 2.f * U); }
 	};
 	const int32 Mine = P->GetFaction();
 	TArray<TPair<FVector, FString>> Brackets;
@@ -1462,8 +1541,11 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	{
 		for (const AEyeTerraSpace::FPlanetMark& Mk : Sp->GetPlanetMarks())
 		{
-			const FVector L = FRotator(0.f, -Yaw, 0.f).RotateVector(FVector(Mk.Dir.X, Mk.Dir.Y, 0.f));
-			const FVector2D S = FVector2D(L.Y, -L.X).GetSafeNormal() * (R + 10.f * U);
+			// 3D: sul guscio della sfera, nella sua direzione vera (anche sopra o sotto di te)
+			const FVector L = FVector(FVector::DotProduct(Mk.Dir, VF), FVector::DotProduct(Mk.Dir, VR), FVector::DotProduct(Mk.Dir, VU)).GetSafeNormal() * 1.05f;
+			const FVector2D B2 = Proj(L.X, L.Y, 0.f), S2 = Proj(L.X, L.Y, L.Z);
+			DrawLine(B2.X, B2.Y, S2.X, S2.Y, CPlan * FLinearColor(1, 1, 1, 0.5f), 1.f);
+			const FVector2D S = S2 - FVector2D(CX, CY);
 			DrawRect(CPlan, CX + S.X - 4.f * U, CY + S.Y - 4.f * U, 8.f * U, 8.f * U);
 			const FString& Name = EyeTerra::Planet(Mk.Index).Name;
 			Text(Name.Left(3), CX + S.X, CY + S.Y + 5.f * U, CPlan, 0.4f * U, true);

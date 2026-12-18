@@ -10,6 +10,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraSky.h"
@@ -291,6 +292,29 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (BStep == 2 && Time > 25.f) { Count(TEXT("dopo")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom"), true, false); BStep = 3; }
 		else if (BStep == 3 && Time > 34.f) { Count(TEXT("dopo 9 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom2"), true, false); BStep = 4; }
 		else if (BStep == 4 && Time > 36.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// -EyeMapTest: la mappa 3D (foto), poi una tana nascosta (il nido) che si sveglia (foto e log)
+	static const bool bMapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMapTest"));
+	if (bMapTest)
+	{
+		static int32 MStep = 0;
+		AEyeSurvivor* MP = GetPlayer();
+		if (MP && MStep == 0 && Time > 22.f) { MP->OpenMenu(EEyeMenu::Map); MStep = 1; }
+		else if (MP && MStep == 1 && Time > 24.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMap3D"), true, false); MStep = 2; }
+		else if (MP && MStep == 2 && Time > 25.5f)
+		{
+			MP->CloseMenu();
+			FVector L;
+			if (EyeLairs::LairSpot(this, PlanetAtWorld(MP->GetActorLocation().X), 1, L)) { MP->Teleport(L + FVector(4000.f, 0.f, 600.f)); UE_LOG(LogTemp, Display, TEXT("EyeMapTest: vado alla tana a %s"), *L.ToCompactString()); }
+			MStep = 3;
+		}
+		else if (MP && MStep == 3 && Time > 33.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeMapTest: tane sveglie %d, vita %.0f"), EyeLairs::NumWoken(), MP->GetHealth());
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeLair"), true, false);
+			MStep = 4;
+		}
+		else if (MStep == 4 && Time > 35.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
