@@ -1,6 +1,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -495,6 +496,11 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	// che tu lo veda se ne va
 	const bool bHome = IsSafeZone(P);
 	const bool bCalm = bHome || IsGrace();
+	// IL PIANETA-BASE DELLA TUA FAZIONE (Terra Seguaci, Corona Fedeli, Ossario Fnord) e' un posto sicuro: pochissimi
+	// ostili, niente ondate, bande o guerra. I pericoli veri sono nascosti (Terra/EyeHiddenLairs). Claude di Simo.
+	const int32 MyFac = Player->GetFaction();
+	const bool bHomePlanet = EyeTerra::PlanetAtWorld(P.X) == (MyFac == 1 ? 3 : (MyFac == 2 ? 8 : 0));
+	EyeLairs::Update(this, Player, Dt, bHomePlanet);
 	CleanTimer -= Dt;
 	if (bHome && CleanTimer <= 0.f)
 	{
@@ -522,7 +528,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	}
 	else if (SpawnTimer <= 0.f)
 	{
-		SpawnTimer = FMath::FRandRange(2.5f, 5.f);
+		SpawnTimer = bHomePlanet ? FMath::FRandRange(12.f, 20.f) : FMath::FRandRange(3.5f, 6.5f);   // FACILE
 		const int32 Hostile = CountEnemies(true);
 		const int32 All = CountEnemies(false);
 		const EBiome B = CurrentBiome;
@@ -537,7 +543,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 				SpawnEnemy(EEyeEnemyKind::Mourner, Spot);
 			}
 		}
-		else if (Hostile < (bNightSpawn ? 9 : 7))
+		else if (Hostile < (bHomePlanet ? 1 : (bNightSpawn ? 6 : 5)))
 		{
 			float R = FMath::FRand();
 			EEyeEnemyKind K = EEyeEnemyKind::Raider;
@@ -583,10 +589,11 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	}
 
 	// Ondata: una banda di predoni che arriva da una direzione sola
+	if (bHomePlanet) { WaveTimer = FMath::Max(WaveTimer, 30.f); GangTimer = FMath::Max(GangTimer, 30.f); }
 	WaveTimer -= Dt;
 	if (WaveTimer <= 0.f)
 	{
-		WaveTimer = FMath::FRandRange(60.f, 100.f);
+		WaveTimer = FMath::FRandRange(100.f, 160.f);   // FACILE
 		FVector Spot;
 		if (FindSpawnSpot(P, 4500.f, 6000.f, Spot))
 		{
@@ -613,7 +620,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	GangTimer -= Dt;
 	if (GangTimer <= 0.f)
 	{
-		GangTimer = FMath::FRandRange(100.f, 170.f);
+		GangTimer = FMath::FRandRange(160.f, 240.f);   // FACILE
 		FVector Spot;
 		if (CurrentBiome != EBiome::Fungal && FindSpawnSpot(P, 5000.f, 7000.f, Spot))
 		{
@@ -636,7 +643,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	}
 
 	// la guerra delle fazioni (sui pianeti che una fazione tiene)
-	if (!bCalm)
+	if (!bCalm && !bHomePlanet)
 	{
 		UpdateWar(Dt, Player);
 	}
@@ -653,7 +660,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		{
 			Count += (!It->IsDead() && It->IsCelestial() && It->PlaceId == 0) ? 1 : 0;
 		}
-		if (Count < (bNight ? 3 : 1))
+		if (Count < (bHomePlanet ? (bNight ? 1 : 0) : (bNight ? 2 : 1)))
 		{
 			const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
 			FVector At = P + Dir * 7000.f;

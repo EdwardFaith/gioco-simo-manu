@@ -272,14 +272,15 @@ private:
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);
-	void BuildMap(class AEyeSurvivor* P);
+	// la mappa 3D (Terra/EyePlanetMap)
+	int32 MapPlanet = -1;
+	float MapYaw = 0.f, MapPitch = 0.f, MapZoom = 1.f, MapLastTime = -10.f;
+	bool bMapDrag = false;
+	float MapDragX = 0.f, MapDragY = 0.f;
 	float Fade = 1.f;
 	float U = 1.f;
 	float MouseX = 0.f, MouseY = 0.f;
 	bool bClick = false;
 	FString Tooltip;
 	int32 ArsenalSlot = 0;   // la pagina ARSENALE: quale posto (1-8) si guarda
-	TArray<FLinearColor> MapColors;
-	FVector MapCenter = FVector(1e12);
-	float MapScale = 0.f;
 };
