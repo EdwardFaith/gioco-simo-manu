@@ -557,3 +557,12 @@ poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), 
   `AEyeSpaceHazards::GetFighterMotion`), `EyeNotice` (l'Occhio si spalanca: tane, giganti, navi affondate).
 - DIARIO DI BORDO: pagina nel menu di pausa (`SEyeMenu::AddDiary`, `EPage::Diary`), conti in GameUserSettings `Diario.*`.
 - COMANDI: nuova scheda POTERI (indici scheda +1: GUIDA ora e' 4). Foto: `-EyeKeysTab=N` (99 = diario).
+### 2026-12-18 (44) - Claude di Edward: IN CORSO, lista dell'utente che sta giocando (navi pirata, spazio, nemici)
+- NAVI PIRATA distruggibili davvero (anche coi fucili, razzi, granate, navetta), arrembaggio anche dalla navetta, ciurma che si uccide,
+  nave che salta in aria; MENO pirati. Tocco `Space/EyeSpacePirates.*` e in `Space/EyeTerraSpace.cpp` solo UpdatePirates/UpdateBalls/
+  Board/ReturnHome/UpdateBoarding (+ prova). In `Terra/EyeSurvivor.cpp` SOLO 1 riga in `Fire` (il colpo prende lo scafo pirata).
+- IPERSPAZIO = FUGA: chi ti attacca (pirati, pattuglie) resta indietro. ATTERRARE SUGLI ALTRI PIANETI: niente detriti/meteoriti che
+  incagliano la nave nel rientro, meno colpi. Tocco `Space/EyeSpaceHazards.*` (fasce e pattuglie) e dove parte il salto.
+- Tolgo le "navi da mare" che l'utente vede nello spazio.
+- NEMICI: tutti con una fazione nelle guerre dei pianeti (chi e' della tua fazione non ti attacca), IA migliore.
+  Tocco `Terra/EyeTerraEnemy.*`, `Terra/EyeTerraDirector.cpp` (spawn e guerre).
