@@ -16,6 +16,8 @@
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWingShip.h"
+#include "Space/EyeSpaceHazards.h"
+#include "Space/EyeSpacePirates.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeMenu.h"
 #include "Core/EyeAssets.h"
@@ -657,6 +659,164 @@ void AEyeSurvivor::EyeNotice()
 	Trauma = FMath::Min(1.f, Trauma + 0.3f);
 }
 
+// ----------------------------------------------------------------------
+// LOCK ON: alla guida (nave-casa o navetta) il tasto destro aggancia la nave nemica piu' vicina al mirino;
+// un altro tocco la sgancia. Agganciata: i cannoni mirano dove SARA' e la nave la segue piano.
+// ----------------------------------------------------------------------
+bool AEyeSurvivor::LockAim(const FVector& From, const FVector& ShooterVel, float ProjSpeed, FVector& OutPoint) const
+{
+	if (!bLockOn || ProjSpeed <= 0.f) { return false; }
+	// due passi bastano: il tempo di volo dipende da dove sara'
+	FVector P = LockPos;
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const float T = FVector::Dist(From, P) / ProjSpeed;
+		P = LockPos + (LockVel - ShooterVel) * T;
+	}
+	OutPoint = P;
+	return true;
+}
+
+void AEyeSurvivor::UpdateLockOn(float Dt)
+{
+	if (bRemote) { return; }
+	// -EyeLockTest: navetta nello spazio, una pattuglia, aggancio col "tasto destro", foto, sgancio
+	static const bool bLockTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLockTest"));
+	bool bTestPress = false;
+	if (bLockTest)
+	{
+		static int32 LS = 0;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		AEyeSpaceHazards* LHz = AEyeSpaceHazards::Get(this);
+		AEyeTerraBase* LB = AEyeTerraBase::Get(this);
+		if (LS == 0 && Tm > 20.f && LB) { LB->DebugLaunch(this); LS = 1; }
+		else if (LS == 1 && Tm > 23.f && LB) { LB->DebugSetShipOffset(FVector(0.f, 0.f, 2500000.f)); LS = 10; }
+		else if (LS == 10 && Tm > 26.f) { if (LHz) { LHz->SpawnPatrol((Faction + 1) % 3, false); } LS = 2; }
+		else if (LS == 2 && Tm > 29.f)
+		{
+			TArray<TPair<FVector, FVector>> F;
+			if (LHz) { LHz->GetFighterMotion(F); }
+			const AEyeTerraBase* LW = LB && LB->IsFlying() ? LB : nullptr;
+			if (F.Num() > 0 && LW) { const FRotator R = (F[0].Key - LW->GetShipCenter()).Rotation(); Yaw = R.Yaw; Pitch = R.Pitch; }
+			UE_LOG(LogTemp, Display, TEXT("EyeLockTest: caccia %d, in volo %d"), F.Num(), LW ? 1 : 0);
+			LS = 3;
+		}
+		else if (LS == 3 && Tm > 30.5f) { bTestPress = true; LS = 4; }
+		else if (LS == 4 && Tm > 33.f)
+		{
+			FVector AimP = FVector::ZeroVector;
+			const AEyeTerraBase* LW = LB && LB->IsFlying() ? LB : nullptr;
+			const bool bAim = LW && LockAim(LW->GetShipCenter(), LW->GetShipVelocity(), 16000.f, AimP);
+			UE_LOG(LogTemp, Display, TEXT("EyeLockTest: agganciato %d, distanza %.0f m, mira calcolata %d"), bLockOn ? 1 : 0, LW ? FVector::Dist(LockPos, LW->GetShipCenter()) / 100.f : -1.f, bAim ? 1 : 0);
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeLockOn"), true, false);
+			LS = 5;
+		}
+		else if (LS == 5 && Tm > 34.f) { bTestPress = bLockOn; LS = 6; }
+		else if (LS == 6 && Tm > 35.f) { UE_LOG(LogTemp, Display, TEXT("EyeLockTest: dopo il secondo tocco agganciato %d"), bLockOn ? 1 : 0); FGenericPlatformMisc::RequestExit(false); LS = 7; }
+	}
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	const AEyeWingShip* WS = AEyeWingShip::PilotedBy(this);
+	const bool bHelm = !bDead && (WS || (B && B->IsFlying() && B->GetPilot() == this));
+	if (!bHelm || !PC)
+	{
+		if (bLockOn) { bLockOn = false; LockActor.Reset(); }
+		return;
+	}
+	const FVector ShipPos = WS ? WS->GetActorLocation() : B->GetShipCenter();
+	// i bersagli: navi pirata e caccia delle pattuglie
+	TArray<TPair<FVector, FVector>> Tg;
+	TArray<AActor*> TgActor;
+	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+	{
+		if (It->IsSinking()) { continue; }
+		Tg.Add(TPair<FVector, FVector>(It->GetCenter(), It->GetVel()));
+		TgActor.Add(*It);
+	}
+	if (const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this))
+	{
+		const int32 N0 = Tg.Num();
+		Hz->GetFighterMotion(Tg);
+		for (int32 i = N0; i < Tg.Num(); ++i) { TgActor.Add(nullptr); }
+	}
+	const bool bPress = bTestPress || (!IsInMenu() && PC->WasInputKeyJustPressed(EKeys::RightMouseButton));
+	if (bPress && bLockOn)
+	{
+		bLockOn = false;
+		LockActor.Reset();
+		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 0.8f);
+		ShowMessage(TEXT("BERSAGLIO SGANCIATO"), 1.f);
+		return;
+	}
+	if (bPress && !bLockOn)
+	{
+		// il piu' vicino al centro del mirino, entro 25 gradi e 1,2 km
+		const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : ShipPos;
+		const FVector Look = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector() : FRotator(Pitch, Yaw, 0.f).Vector();
+		int32 Best = -1;
+		float BestDot = FMath::Cos(FMath::DegreesToRadians(25.f));
+		for (int32 i = 0; i < Tg.Num(); ++i)
+		{
+			if (FVector::Dist(Tg[i].Key, ShipPos) > 120000.f) { continue; }
+			const float Dot = FVector::DotProduct((Tg[i].Key - Eye).GetSafeNormal(), Look);
+			if (Dot > BestDot) { BestDot = Dot; Best = i; }
+		}
+		if (Best < 0)
+		{
+			ShowMessage(TEXT("NESSUNA NAVE NEMICA NEL MIRINO"), 1.f);
+			Sfx2D(this, TEXT("empty"), 0.5f, 1.f);
+			return;
+		}
+		bLockOn = true;
+		LockPos = Tg[Best].Key;
+		LockVel = Tg[Best].Value;
+		LockActor = TgActor[Best];
+		Sfx2D(this, TEXT("pin"), 0.7f, 1.4f);
+		ShowMessage(TEXT("BERSAGLIO AGGANCIATO  -  I CANNONI MIRANO DA SOLI"), 1.5f);
+		return;
+	}
+	if (!bLockOn) { return; }
+	// seguire il bersaglio: la nave pirata per nome, il caccia per dove doveva essere
+	if (AActor* A = LockActor.Get())
+	{
+		const AEyeSpacePirateShip* Pi = Cast<AEyeSpacePirateShip>(A);
+		if (!Pi || Pi->IsSinking()) { bLockOn = false; }
+		else { LockPos = Pi->GetCenter(); LockVel = Pi->GetVel(); }
+	}
+	else if (LockActor.IsStale() || LockActor.IsValid())
+	{
+		bLockOn = false;   // la nave pirata non c'e' piu'
+	}
+	else
+	{
+		const FVector Want = LockPos + LockVel * Dt;
+		int32 Best = -1;
+		float BestD = 4000.f;
+		for (int32 i = 0; i < Tg.Num(); ++i)
+		{
+			if (TgActor[i]) { continue; }
+			const float D = FVector::Dist(Tg[i].Key, Want);
+			if (D < BestD) { BestD = D; Best = i; }
+		}
+		if (Best < 0) { bLockOn = false; }
+		else { LockPos = Tg[Best].Key; LockVel = Tg[Best].Value; }
+	}
+	if (bLockOn && FVector::Dist(LockPos, ShipPos) > 160000.f) { bLockOn = false; }
+	if (!bLockOn)
+	{
+		ShowMessage(TEXT("BERSAGLIO PERSO"), 1.f);
+		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 0.7f);
+		return;
+	}
+	// la nave lo segue piano (se muovi il mouse comandi tu)
+	if (In.Look.Size() < 2.f)
+	{
+		const FRotator To = (LockPos - ShipPos).Rotation();
+		Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(To.Yaw - Yaw), Dt, 1.6f);
+		Pitch = FMath::FInterpTo(Pitch, FMath::Clamp(To.Pitch, -80.f, 80.f), Dt, 1.6f);
+	}
+}
+
 void AEyeSurvivor::ShowPlanetTitle()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -740,6 +900,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	{
 		static int32 St = 0;
 		static float Next = 20.f;
+		static int32 PhotoPw = 0, ResumeSt = 0;
 		const float Tm = GetWorld()->GetTimeSeconds();
 		if (Tm > Next)
 		{
@@ -766,7 +927,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			}
 			else if (St >= 5 && St < 5 + P_Num)
 			{
-				const int32 Pw = (St - 5 + 4) % P_Num;   // prima i nuovi
+				const int32 Pw = (St - 5 + 8) % P_Num;   // prima i nuovi
 				CurrentPower = Pw;
 				PowerCD[Pw] = 0.f;
 				SetPowerHand(true);
@@ -774,10 +935,10 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 				int32 NE = 0;
 				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead()) { ++NE; } }
 				UE_LOG(LogTemp, Display, TEXT("EyePowerTest: %s lanciato, ricarica %.1f, mano %d, nemici vivi %d, colpito %d"), PowerName(Pw), PowerCD[Pw], bPowerHand ? 1 : 0, NE, HitMarker > 0.f ? 1 : 0);
-				Next = Tm + (Pw == P_Fire ? 0.25f : 0.9f);
-				if (Pw == P_Fire) { St = 100; return; }
+				Next = Tm + (Pw == P_Fire ? 0.25f : Pw == P_Vortex ? 1.2f : Pw == P_Drain ? 1.f : 0.9f);
+				if (Pw == P_Fire || Pw == P_Vortex || Pw == P_Drain) { PhotoPw = Pw; ResumeSt = St; St = 100; return; }
 			}
-			else if (St == 100) { FScreenshotRequest::RequestScreenshot(TEXT("EyePowerFire"), true, false); St = 5 + 2; Next = Tm + 0.8f; return; }
+			else if (St == 100) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyePower_%s"), PowerName(PhotoPw)), true, false); St = ResumeSt + 1; Next = Tm + 0.8f; return; }
 			else if (St == 5 + P_Num) { SetPowerHand(false); UE_LOG(LogTemp, Display, TEXT("EyePowerTest: fine, mano %d, arma visibile %d"), bPowerHand ? 1 : 0, Guns[Current].Model && Guns[Current].Model->IsVisible() ? 1 : 0); Next = Tm + 1.f; }
 			else if (St == 6 + P_Num) { FGenericPlatformMisc::RequestExit(false); }
 			++St;
@@ -817,6 +978,80 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 void AEyeSurvivor::UpdateSwarm(float Dt)
 {
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	// SCUDO: il tempo scorre; GELO/VORTICE/SANGUISUGA lavorano per qualche secondo
+	ShieldTime = FMath::Max(0.f, ShieldTime - Dt);
+	CastFlash = FMath::Max(0.f, CastFlash - Dt * 2.5f);
+	if (ShieldTime > 0.f && FX && FMath::FRand() < Dt * 6.f)
+	{
+		FX->LightShards(GetActorLocation() + FVector(0, 0, 90.f) + FMath::VRand() * 80.f, 2, PowerColor(P_Shield), 120.f);
+	}
+	if (VortexTime > 0.f)
+	{
+		VortexTime -= Dt;
+		const float Lv = (float)PowerLevel;
+		// i nemici vicini vengono tirati dentro
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->IsAlly()) { continue; }
+			const FVector To = VortexPos - It->GetActorLocation();
+			const float D = To.Size();
+			if (D > 1400.f + Lv * 200.f || D < 60.f) { continue; }
+			It->SetSlowed(0.3f);
+			It->SetActorLocation(It->GetActorLocation() + To.GetSafeNormal() * FMath::Min(D - 50.f, (500.f + 900.f * (1.f - D / 1600.f)) * Dt), true);
+		}
+		if (FX)
+		{
+			// un anello che gira e si stringe
+			const float Tm = GetWorld()->GetTimeSeconds();
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float A = Tm * 9.f + k * 2.094f;
+				const float R = 120.f + 60.f * VortexTime;
+				FX->LightShards(VortexPos + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, FMath::Sin(A * 0.5f) * 40.f), 1, PowerColor(P_Vortex), 60.f);
+			}
+			if (FMath::FRand() < Dt * 8.f) { FX->Smoke(VortexPos, 1, 70.f, FLinearColor(0.1f, 0.02f, 0.2f, 0.7f), 0.8f, 0.f); }
+		}
+		if (VortexTime <= 0.f)
+		{
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(VortexPos, 260.f + Lv * 30.f, 160.f + Lv * 40.f, this); }
+			if (FX) { FX->Flash(VortexPos, PowerColor(P_Vortex), 14.f, 2200.f, 0.5f); FX->LightShards(VortexPos, 60, PowerColor(P_Vortex), 1800.f); }
+			if (UEyeSfx* VS = UEyeSfx::Get(this)) { VS->Play(TEXT("explosion_near"), VortexPos, 1.f, 0.7f, 9000.f); }
+			Shake(this, VortexPos, 0.6f, 4000.f);
+			HitMarker = 0.25f;
+		}
+	}
+	if (DrainTime > 0.f)
+	{
+		DrainTime -= Dt;
+		AEyeTerraEnemy* T = DrainTarget.Get();
+		if (!T || T->IsDead() || FVector::Dist(T->GetCenter(), GetEye()) > 3500.f)
+		{
+			DrainTime = 0.f;
+			DrainTarget.Reset();
+		}
+		else
+		{
+			const float Lv = (float)PowerLevel;
+			const float Dmg = (30.f + Lv * 10.f) * Dt;
+			FDamageEvent Ev;
+			T->TakeDamage(Dmg, Ev, GetController(), this);
+			Heal(Dmg * 0.8f);
+			T->SetSlowed(0.3f);
+			if (FX)
+			{
+				// il filo rosso: gocce che vanno dal nemico alla mano
+				const FVector HandW = GetEye() + Camera->GetForwardVector() * 45.f + Camera->GetRightVector() * 16.f - Camera->GetUpVector() * 14.f;
+				const float Ph = FMath::Frac(GetWorld()->GetTimeSeconds() * 2.f);
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const float A = FMath::Frac(Ph + k * 0.25f);
+					FX->LightShards(FMath::Lerp(T->GetCenter(), HandW, A), 1, PowerColor(P_Drain), 40.f);
+				}
+			}
+			if (T->IsDead()) { HitMarker = 0.25f; bHitMarkerKill = true; }
+			else { HitMarker = FMath::Max(HitMarker, 0.05f); }
+		}
+	}
 	// le palle di fuoco in volo: esplodono quando arrivano
 	for (int32 i = FireBalls.Num() - 1; i >= 0; --i)
 	{
@@ -1052,11 +1287,73 @@ void AEyeSurvivor::UsePower()
 		if (S) { S->Play2D(TEXT("power_hack"), 0.7f, 0.5f); }
 		break;
 	}
+	case P_Frost:
+	{
+		// GELO: un soffio a cono, chi ci sta dentro resta quasi fermo e prende freddo
+		int32 N = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->IsAlly()) { continue; }
+			const FVector To = It->GetCenter() - Eye;
+			const float D = To.Size();
+			if (D > 1600.f + Lv * 300.f || FVector::DotProduct(To.GetSafeNormal(), Fwd) < 0.75f) { continue; }
+			It->SetSlowed(4.f + Lv * 1.5f);
+			FDamageEvent Ev;
+			It->TakeDamage(25.f + Lv * 10.f, Ev, GetController(), this);
+			if (FX) { FX->LightShards(It->GetCenter(), 18, PC, 300.f); FX->Smoke(It->GetCenter(), 2, 80.f, FLinearColor(0.75f, 0.9f, 1.f, 0.6f), 2.5f, 10.f); }
+			++N;
+		}
+		if (FX)
+		{
+			for (int32 k = 1; k <= 8; ++k)
+			{
+				const FVector At = Hand + Fwd * (250.f + k * 180.f) + FMath::VRand() * (k * 25.f);   // non davanti agli occhi
+				FX->Smoke(At, 1, 40.f + k * 12.f, FLinearColor(0.8f, 0.93f, 1.f, 0.5f), 0.9f, 0.f);
+			}
+			FX->LightShards(Hand + Fwd * 800.f, 16, PC, 700.f);
+		}
+		if (N > 0) { HitMarker = 0.25f; }
+		if (S) { S->Play2D(TEXT("amb_wind"), 0.9f, 1.6f); S->Play2D(TEXT("glass_hit"), 0.7f, 0.7f); }
+		break;
+	}
+	case P_Vortex:
+	{
+		// VORTICE: un buco nero dove guardi; risucchia per 2,5 secondi e poi esplode
+		VortexPos = AimPoint(3500.f) - Fwd * 100.f;
+		VortexTime = 2.5f;
+		if (FX) { FX->Tracer(Hand, VortexPos, PC, 9000.f, 10.f); FX->Flash(VortexPos, PC, 10.f, 800.f, 0.4f); }
+		if (S) { S->Play2D(TEXT("celestial_charge"), 0.9f, 0.7f); }
+		break;
+	}
+	case P_Shield:
+	{
+		// SCUDO: per qualche secondo i colpi passano appena
+		ShieldTime = 6.f + Lv * 2.f;
+		if (FX) { FX->LightShards(GetActorLocation() + FVector(0, 0, 100.f), 50, PC, 600.f); FX->Flash(GetActorLocation() + FVector(0, 0, 100.f), PC, 8.f, 900.f, 0.4f); }
+		ShowMessage(TEXT("SCUDO ALZATO"), 1.2f);
+		if (S) { S->Play2D(TEXT("celestial_choir"), 0.6f, 1.3f); }
+		break;
+	}
+	case P_Drain:
+	{
+		// SANGUISUGA: un filo rosso fra la mano e il nemico; la sua vita passa a te
+		AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, 3000.f, 0.9f);
+		if (!T)
+		{
+			ShowMessage(TEXT("GUARDA UN NEMICO"), 1.f);
+			return;
+		}
+		DrainTarget = T;
+		DrainTime = 2.5f + Lv * 0.5f;
+		if (S) { S->Play2D(TEXT("heartbeat"), 1.f, 1.2f); }
+		break;
+	}
 	default:
 		break;
 	}
 	PowerCD[CurrentPower] = EyeItems::PowerCooldown(CurrentPower, PowerLevel) * 0.5f;   // pronti di nuovo in fretta
 	CastAnim = 0.35f;
+	CastFlash = 1.f;
 	DiaryAdd(TEXT("Diario.Poteri"));
 	Trauma = FMath::Min(1.f, Trauma + 0.2f);
 }

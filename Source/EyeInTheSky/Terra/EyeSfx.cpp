@@ -24,7 +24,11 @@ USoundBase* UEyeSfx::Find(FName Name)
 	{
 		return nullptr;
 	}
-	const FString N = Name.ToString();
+	FString N = Name.ToString();
+	// i nomi senza file: un suono che c'e' e somiglia (prima davano "Suono mancante")
+	if (N == TEXT("laser")) { N = TEXT("celestial_beam"); }
+	else if (N == TEXT("metal_hit")) { N = TEXT("impact_metal"); }
+	else if (N == TEXT("shot_laser")) { N = TEXT("celestial_beam"); }
 	USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/S_%s.S_%s"), *N, *N));
 	if (!S)
 	{

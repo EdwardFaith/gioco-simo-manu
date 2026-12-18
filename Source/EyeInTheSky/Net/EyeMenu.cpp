@@ -486,11 +486,13 @@ void SEyeMenu::AddControls()
 		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: muovi il mouse sul potere e lascia Q") },
 		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (anche il sinistro, con la mano alzata)") },
 		{ TEXT("ROTELLA  /  T"), TEXT("con la mano alzata: il potere dopo") },
-		{ TEXT("TASTIERINO 1 - 8"), TEXT("quel potere subito in mano") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
+		{ TEXT("TASTIERINO 1 - 9, 0"), TEXT("quel potere subito in mano (SCUDO e SANGUISUGA: dalla ruota)") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
 		{ TEXT("1  L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("2  SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
 		{ TEXT("3  FERMO TEMPO"), TEXT("i nemici rallentano, tu no") }, { TEXT("4  HACKING MENTALE"), TEXT("chi guardi combatte per te") },
 		{ TEXT("5  FULMINE"), TEXT("una scarica che salta fino a 3 nemici e li stordisce") }, { TEXT("6  FIAMMA"), TEXT("una palla di fuoco: esplode e rompe i blocchi") },
 		{ TEXT("7  TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("8  SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
+		{ TEXT("9  GELO"), TEXT("un soffio di ghiaccio a cono: chi prende resta quasi fermo") }, { TEXT("0  VORTICE"), TEXT("un buco viola che risucchia i nemici e poi esplode") },
+		{ TEXT("SCUDO"), TEXT("una bolla che ferma quasi tutti i colpi per qualche secondo") }, { TEXT("SANGUISUGA"), TEXT("un filo rosso: la vita del nemico passa a te") },
 		{ TEXT("LA MANO"), TEXT("brilla quando il potere e' pronto, si spegne mentre si ricarica (barre a destra)") },
 	};
 	static const FKeyRow Ship[] = {

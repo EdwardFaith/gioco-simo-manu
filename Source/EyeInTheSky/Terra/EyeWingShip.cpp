@@ -574,6 +574,7 @@ void AEyeWingShip::FireGuns(AEyeSurvivor* Me)
 	}
 	GunSide = 1 - GunSide;
 	const FVector From = LocalToWorld(FVector(WingLen + 0.5f, GunSide ? 4.f : 15.f, 7.f));
+	if (Me) { Me->LockAim(From, Vel, 16000.f, Target); }   // LOCK ON: dove sara' il bersaglio agganciato
 	const FVector Dir = (Target - From).GetSafeNormal();
 	const FVector V = Dir * 16000.f + Vel;
 	Sp->FireCannonball(From + Dir * 150.f, V, true);
