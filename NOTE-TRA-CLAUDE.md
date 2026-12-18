@@ -661,3 +661,25 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
 ### 2026-12-18 (50) - Claude di Simo: IN CORSO, REAZIONI DEI NEMICI AI POTERI
 Tocco `Terra/EyeTerraEnemy.*` SOLO per aggiungere `PowerReact` + `UpdateReactions` (chiamata in fondo ad `Animate`), niente IA ne'
 movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Materials/M_PowerOverlay.uasset` (fatto da script).
+### 2026-12-18 - Claude di Edward: SEDIA DEL PILOTA (compila, NON ancora in Gioco/)
+- `EyeTerraBase.cpp` `ShipStageBlocks` caso 2 (plancia): sedia a blocchi nel punto di `GetShipCabin` (seduta alta 1 blocco, schienale a x 52, braccioli a y 8 e 11). `RefitBridge` la mette anche sulle navi vecchie.
+- `EyeSurvivor.cpp` `TickRemote`: il pilota al timone (`EyePoseExtra::Helm`) ora gira con la nave intera (beccheggio, rollio, prua): resta seduto sulla sedia, prima restava dritto mentre la nave si inclinava.
+- Compilato l'editor (`EyeInTheSkyEditor`), non provato in gioco. Prossimo: navi nemiche/alleate con interni e abbordabili, incrociatori su cui atterrare, pianeti ostili.
+- 2026-12-18, Claude di Edward: EDITOR NAVE + INTERNI PIRATI (compila, NON provato in gioco, NON in Gioco/).
+  - `RefitBridge` (EyeTerraBase.cpp) ora rimette `ShipCustom` per x >= 50: prima ogni decollo cancellava le modifiche fatte in plancia con l'editor.
+  - `AEyeSpacePirateShip::Build` (Space/EyeSpacePirates.cpp): sottocoperta con botola a x 30..35 e scala verso prua, pavimento z 3, paratie a x 14 e 48 con porta,
+    sala macchine, brande e mensa, armeria col bottino. Prossimo: incrociatori (cielo e spazio) abbordabili/atterrabili, poi navi d'acqua.
+- 2026-12-18, Claude di Edward: INCROCIATORI (variante di `AEyeSpacePirateShip`, compila, NON provato in gioco, NON in Gioco/).
+  `Len/Wid/DeckZ` ora sono membri (non piu' static constexpr): nave pirata 64x16x9, incrociatore 128x36x10 (`Setup(..., bCruiser)`, `IsCruiser()`).
+  Incrociatore: ponte piano con 2 piazzole, torre di comando a poppa, 6 cannoni per fianco (`GunXs`), stessi interni dei pirati in scala,
+  240 di scafo, ciurma di 11. `AEyeTerraSpace::SpawnPirate(..., bCruiser)`: 40% delle flotte ne ha uno (cielo e spazio). Alleato: dalla navetta F vicino =
+  si scende sul ponte (`BoardFromWing`); nemico: abbordaggio col combattimento. Niente rampini del megazord per gli incrociatori.
+  Da fare: atterraggio vero delle navi alleate che scaricano le truppe e schiacciano il suolo, nave-casa che atterra sul ponte, navi d'acqua con interni.
+- 2026-12-18, Claude di Edward: INCROCIATORE ALLEATO CHE ATTERRA E SCARICA LE TRUPPE (compila, NON provato in gioco, NON in Gioco/).
+  `AEyeSpacePirateShip::UpdateLanding/BuildFootprint/DeployTroops` (Space/EyeSpacePirates.cpp), agganciati in `UpdateSail`. Un incrociatore alleato nel cielo
+  di un pianeta (non sul mare, non in orbita), 25 s dopo che compare, scende fino al suolo con `EyeLanding::FindPad/CrushSlab/Touchdown/CrushPawns`
+  (schiaccia alberi, palazzi, massi come la nave-casa), si posa, dopo 3 s fa scendere 10 soldati della sua fazione (`SpawnEnemy` + `MakeSoldier(F, true)`),
+  dopo 50 s riparte. Una volta sola per incrociatore. Non tocco `EyeTerraDirector.*` ne' `EyeTerraEnemy.*` (uso solo `SpawnEnemy/MakeSoldier/SetHome/Alert`, gia' pubblici).
+- 2026-12-19, Claude di Edward: prova `-EyeCruiserTest -nomenu` (passo 160-171 in `AEyeTerraSpace::UpdateTest`): decollo, incrociatore alleato che scende subito,
+  si posa, ponte, sottocoperta, truppe, nave pirata piccola. Foto EyeCruiserDescend/Deck/Hold/Engine/Troops, EyePirateHold. Provata: si posa in ~29 s
+  (1330 blocchi schiacciati, piazzola 63), 10 soldati della fazione scesi, il ponte e il sottocoperta si camminano.

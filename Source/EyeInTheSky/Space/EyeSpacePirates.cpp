@@ -4,6 +4,9 @@
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeShipLanding.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraGen.h"
@@ -25,7 +28,6 @@ namespace
 {
 	constexpr float VS = EyeTerra::VoxelSize;
 	constexpr float PirateBallSpeed = 6000.f;
-	const float GunX[4] = { 18.f, 26.f, 37.f, 45.f };
 }
 
 // ===========================================================================
@@ -155,10 +157,17 @@ bool AEyeSpacePirateShip::HitsHull(const FVector& P) const
 // Costruzione
 // ---------------------------------------------------------------------------
 
-void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed)
+void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed, bool bInCruiser)
 {
 	Dir = InDir >= 0 ? 1 : -1;
 	Side = InSide >= 0 ? 1 : -1;
+	bCruiser = bInCruiser;
+	if (bCruiser)
+	{
+		// l'INCROCIATORE: 64 m di scafo, 18 di larghezza, con piazzole sul ponte dove si atterra
+		Len = 128; Wid = 36; DeckZ = 10;
+		Health = MaxHealth = 240.f;
+	}
 	Offset = Center - FVector(Origin.X, Origin.Y, Origin.Z + DeckZ) * VS;
 	Build(Seed);
 
@@ -201,7 +210,8 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 	auto HalfW = [&](int32 X, int32 Z) -> float
 	{
 		float H = Mid - 0.3f;
-		if (X > Len - 18) { H *= 1.f - FMath::Pow((X - (Len - 18)) / 18.f, 1.6f) * 0.88f; }
+		const int32 BowLen = bCruiser ? 34 : 18;   // quanto si stringe la prua
+		if (X > Len - BowLen) { H *= 1.f - FMath::Pow((X - (Len - BowLen)) / float(BowLen), 1.6f) * 0.88f; }
 		if (X < 3) { H *= 0.88f; }
 		const float T = FMath::Clamp(Z / float(DeckZ - 1), 0.f, 1.f);
 		return H * (0.35f + 0.65f * FMath::Pow(T, 0.55f));
@@ -239,12 +249,75 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 		{
 			if (!Inside(X, Y, DeckZ - 1)) { continue; }
 			const bool bEdge = !Inside(X + 1, Y, DeckZ - 1) || !Inside(X - 1, Y, DeckZ - 1) || !Inside(X, Y + 1, DeckZ - 1) || !Inside(X, Y - 1, DeckZ - 1);
-			if (bEdge && !(X >= 29 && X <= 33))
+			if (bEdge && !(X >= Len / 2 - 3 && X <= Len / 2 + 1))
 			{
 				Put(X, Y, DeckZ, Rail);
 			}
 		}
 	}
+	if (bCruiser)
+	{
+		// --- INCROCIATORE: il ponte e' tutto piano. Due PIAZZOLE di atterraggio (bordo rosso, fondo d'acciaio), la torre di
+		// comando a poppa con le finestre, l'antenna, i cannoni sui fianchi ---
+		GunXs = { 32.f, 46.f, 60.f, 74.f, 88.f, 102.f };
+		const int32 Pads[2] = { Len * 36 / 100, Len * 66 / 100 };
+		for (int32 P = 0; P < 2; ++P)
+		{
+			for (int32 X = Pads[P] - 10; X <= Pads[P] + 10; ++X)
+			{
+				for (int32 Y = int32(Mid) - 10; Y <= int32(Mid) + 10; ++Y)
+				{
+					if (!Inside(X, Y, DeckZ - 1)) { continue; }
+					const bool bRim = X == Pads[P] - 10 || X == Pads[P] + 10 || Y == int32(Mid) - 10 || Y == int32(Mid) + 10;
+					const bool bMark = (X == Pads[P] && FMath::Abs(Y - int32(Mid)) <= 5) || (Y == int32(Mid) && FMath::Abs(X - Pads[P]) <= 5);   // la croce al centro
+					Put(X, Y, DeckZ - 1, bRim ? NeonRed : (bMark ? ConsoleLit : Steel));
+				}
+			}
+		}
+		const int32 TX0 = 8, TX1 = 22, TY0 = int32(Mid) - 6, TY1 = int32(Mid) + 5;
+		for (int32 X = TX0; X <= TX1; ++X)
+		{
+			for (int32 Y = TY0; Y <= TY1; ++Y)
+			{
+				const bool bWall = X == TX0 || X == TX1 || Y == TY0 || Y == TY1;
+				for (int32 Z = DeckZ; Z <= DeckZ + 6; ++Z)
+				{
+					uint8 B = Air;
+					if (bWall)
+					{
+						B = (Z == DeckZ + 3 || Z == DeckZ + 4) && (X + Y) % 4 != 0 ? ConsoleLit : Steel;   // la fascia di finestre
+						if (X == TX1 && Y >= int32(Mid) - 1 && Y <= int32(Mid) && Z <= DeckZ + 3) { B = Air; }   // la porta, verso prua
+					}
+					Put(X, Y, Z, B);
+				}
+				Put(X, Y, DeckZ + 7, Steel);
+			}
+		}
+		// dentro la torre: le consolle contro la parete di poppa, la poltrona del comandante, una lampada
+		for (int32 Y = TY0 + 1; Y <= TY1 - 1; ++Y) { Put(TX0 + 1, Y, DeckZ, (Y % 2) ? ConsoleLit : Electronics); Put(TX0 + 1, Y, DeckZ + 1, Electronics); }
+		Put(TX0 + 4, int32(Mid) - 1, DeckZ, Sofa); Put(TX0 + 4, int32(Mid), DeckZ, Sofa); Put(TX0 + 3, int32(Mid) - 1, DeckZ + 1, Sofa); Put(TX0 + 3, int32(Mid), DeckZ + 1, Sofa);
+		Put((TX0 + TX1) / 2, int32(Mid), DeckZ + 6, Lamp);
+		// l'antenna sul tetto e la bandiera
+		for (int32 Z = DeckZ + 8; Z <= DeckZ + 16; ++Z) { Put(TX0 + 4, int32(Mid), Z, Steel); }
+		Put(TX0 + 4, int32(Mid), DeckZ + 17, NeonRed); Put(TX0 + 3, int32(Mid), DeckZ + 17, NeonRed);
+		// i cannoni: tre blocchi d'acciaio sul bordo di ogni fianco
+		for (float GX : GunXs)
+		{
+			const int32 X = int32(GX);
+			for (int32 s = 0; s < 2; ++s)
+			{
+				int32 Y = s == 0 ? 0 : Wid - 1;
+				while (!Inside(X, Y, DeckZ - 1) && Y > 0 && Y < Wid - 1) { Y += s == 0 ? 1 : -1; }
+				Put(X, Y, DeckZ, Steel);
+				Put(X, s == 0 ? Y + 1 : Y - 1, DeckZ, Steel);
+				Put(X, s == 0 ? Y + 1 : Y - 1, DeckZ + 1, Steel);
+				Put(X, s == 0 ? Y - 1 : Y + 1, DeckZ, Steel);
+			}
+		}
+	}
+	else
+	{
+	GunXs = { 18.f, 26.f, 37.f, 45.f };
 	// --- il castello di poppa: la cabina del capitano, finestre rosse ---
 	const int32 CabX0 = 1, CabX1 = 12;
 	for (int32 X = CabX0; X <= CabX1; ++X)
@@ -322,9 +395,9 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 		}
 	}
 	// --- i cannoni: quattro per fianco, canne d'acciaio che sporgono dalla murata ---
-	for (int32 g = 0; g < 4; ++g)
+	for (int32 g = 0; g < GunXs.Num(); ++g)
 	{
-		const int32 X = int32(GunX[g]);
+		const int32 X = int32(GunXs[g]);
 		for (int32 s = 0; s < 2; ++s)
 		{
 			int32 Y = s == 0 ? 0 : Wid - 1;
@@ -341,6 +414,79 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 		const int32 Y = R.RandRange(3, Wid - 4);
 		if (X >= 28 && X <= 34) { continue; }
 		if (!Cells.Contains(ShipToCell(X, Y, DeckZ))) { Put(X, Y, DeckZ, R.RandBool() ? GoodsBlue : GoodsYellow); }
+	}
+	}   // fine della parte solo delle navi pirata (il castello, i pennoni, i cannoni)
+
+	// --- (Edward) GLI INTERNI: sottocoperta, dalla botola a meta' ponte: la sala macchine a poppa, le brande e la mensa nel
+	// mezzo, l'armeria a prua. Si cammina sul pavimento di assi (z 3); le paratie hanno una porta alta 4 blocchi.
+	// Le misure sono in proporzione alla lunghezza (nave pirata 64 voxel, incrociatore 128) ---
+	{
+		const int32 FloorZ = 2, MidY = int32(Mid), HatchX0 = Len / 2 - 2, StairLen = DeckZ - 4;
+		const int32 B1 = Len * 14 / 64, B2 = Len * 48 / 64;   // le due paratie
+		// il bordo dello scafo a quella quota: dove stanno le brande, i tubi e le rastrelliere
+		auto Edge = [&](int32 X, int32 Z, int32& Lo, int32& Hi)
+		{
+			Lo = -1; Hi = -1;
+			for (int32 Y = 0; Y < Wid; ++Y) { if (Inside(X, Y, Z)) { if (Lo < 0) { Lo = Y; } Hi = Y; } }
+		};
+		auto Fill = [&](int32 X, int32 Y, int32 Z, uint8 B)
+		{
+			if (Inside(X, Y, Z) && !Cells.Contains(ShipToCell(X, Y, Z))) { Put(X, Y, Z, B); }
+		};
+		for (int32 X = 0; X < Len; ++X)
+		{
+			for (int32 Y = 0; Y < Wid; ++Y) { if (Inside(X, Y, FloorZ + 1)) { Fill(X, Y, FloorZ, Plank); } }
+		}
+		// la botola nel ponte e la scala che scende verso prua (ogni gradino un blocco piu' in basso)
+		for (int32 X = HatchX0; X <= HatchX0 + StairLen; ++X) { Put(X, MidY - 1, DeckZ - 1, Air); Put(X, MidY, DeckZ - 1, Air); }
+		for (int32 I = 0; I < StairLen; ++I)
+		{
+			for (int32 Z = FloorZ + 1; Z <= DeckZ - 2 - I; ++Z) { Put(HatchX0 + I, MidY - 1, Z, Plank); Put(HatchX0 + I, MidY, Z, Plank); }
+		}
+		// le paratie (poppa/mezzo e mezzo/prua) con la porta in mezzo
+		for (int32 X : { B1, B2 })
+		{
+			for (int32 Y = 0; Y < Wid; ++Y) { for (int32 Z = FloorZ + 1; Z <= DeckZ - 2; ++Z) { Fill(X, Y, Z, ScrapWall); } }
+			for (int32 Z = FloorZ + 1; Z <= FloorZ + 4; ++Z) { Put(X, MidY - 1, Z, Air); Put(X, MidY, Z, Air); }
+		}
+		// SALA MACCHINE (x 4..13): il nucleo, i tubi lungo i fianchi, le consolle
+		for (int32 Z = FloorZ + 1; Z <= FloorZ + 3; ++Z) { for (int32 X = 8; X <= 9; ++X) { Put(X, MidY - 1, Z, Ember); Put(X, MidY, Z, Ember); } }
+		for (int32 X = 5; X <= B1 - 2; ++X)
+		{
+			int32 Lo, Hi;
+			Edge(X, FloorZ + 2, Lo, Hi);
+			if (Lo < 0) { continue; }
+			Fill(X, Lo + 1, FloorZ + 1, Pipe); Fill(X, Hi - 1, FloorZ + 1, Pipe);
+			Fill(X, Lo + 1, FloorZ + 2, (X % 2) ? ConsoleLit : Electronics); Fill(X, Hi - 1, FloorZ + 2, (X % 2) ? Electronics : ConsoleLit);
+		}
+		// BRANDE (lungo i fianchi) E MENSA (a prua della scala)
+		for (int32 X = B1 + 3; X < B2 - 3; X += 4)
+		{
+			int32 Lo, Hi;
+			Edge(X, FloorZ + 2, Lo, Hi);
+			if (Lo < 0) { continue; }
+			for (int32 Y : { Lo + 1, Hi - 1 }) { Fill(X, Y, FloorZ + 1, Cloth); Fill(X + 1, Y, FloorZ + 1, Cloth); Fill(X + 1, Y, FloorZ + 2, Bone); }
+		}
+		for (int32 X = B2 - 9; X <= B2 - 7; ++X)
+		{
+			Fill(X, MidY - 1, FloorZ + 2, Plank); Fill(X, MidY, FloorZ + 2, Plank);
+			if (X != B2 - 8) { Fill(X, MidY - 1, FloorZ + 1, Bark); Fill(X, MidY, FloorZ + 1, Bark); }
+		}
+		// ARMERIA E BOTTINO (oltre la seconda paratia): rastrelliere d'acciaio ai lati, casse e un mucchio d'oro in fondo
+		for (int32 X = B2 + 2; X <= FMath::Min(Len - 6, B2 + 10); ++X)
+		{
+			int32 Lo, Hi;
+			Edge(X, FloorZ + 3, Lo, Hi);
+			if (Lo >= 0 && Hi - Lo > 4)
+			{
+				for (int32 Z = FloorZ + 1; Z <= FloorZ + 3; ++Z) { Fill(X, Lo + 1, Z, Steel); Fill(X, Hi - 1, Z, Steel); }
+				Fill(X, Lo + 1, FloorZ + 4, (X % 2) ? NeonRed : Steel); Fill(X, Hi - 1, FloorZ + 4, (X % 2) ? Steel : NeonRed);
+			}
+		}
+		for (int32 I = 0; I < 5; ++I) { Fill(B2 + 4 + I * 2, MidY - 1, FloorZ + 1, (I % 2) ? GoodsRed : GoodsBlue); Fill(B2 + 4 + I * 2, MidY, FloorZ + 1, (I % 2) ? GoodsYellow : GoodsRed); }
+		Fill(B2 + 11, MidY - 1, FloorZ + 1, EyeTerra::Gold); Fill(B2 + 11, MidY, FloorZ + 1, EyeTerra::Gold); Fill(B2 + 11, MidY, FloorZ + 2, EyeTerra::Gold);
+		// le lampade appese al soffitto (non sopra la scala)
+		for (int32 X = 8; X < Len - 6; X += 5) { for (int32 Y : { MidY - 3, MidY + 2 }) { Fill(X, Y, DeckZ - 2, Lamp); } }
 	}
 }
 
@@ -403,15 +549,23 @@ void AEyeSpacePirateShip::SpawnCrew()
 		return;
 	}
 	bCrewSpawned = true;
-	const FVector2D Spots[6] = { FVector2D(19.5f, 4.5f), FVector2D(27.5f, 11.5f), FVector2D(36.5f, 5.5f), FVector2D(40.5f, 10.5f), FVector2D(48.5f, 7.5f), FVector2D(14.5f, 8.f) };
-	for (int32 i = 0; i < 6; ++i)
+	TArray<FVector2D> Spots = { FVector2D(19.5f, 4.5f), FVector2D(27.5f, 11.5f), FVector2D(36.5f, 5.5f), FVector2D(40.5f, 10.5f), FVector2D(48.5f, 7.5f), FVector2D(14.5f, 8.f) };
+	if (bCruiser)
+	{
+		// l'incrociatore: il comandante nella torre di comando (l'ultimo), il resto della ciurma sparsa sul ponte
+		const float MidF = Wid * 0.5f;
+		Spots = { FVector2D(30.5f, MidF - 9.f), FVector2D(30.5f, MidF + 9.f), FVector2D(50.5f, MidF - 12.f), FVector2D(50.5f, MidF + 12.f), FVector2D(66.5f, MidF - 8.f), FVector2D(66.5f, MidF + 8.f),
+			FVector2D(80.5f, MidF - 12.f), FVector2D(80.5f, MidF + 12.f), FVector2D(98.5f, MidF - 6.f), FVector2D(98.5f, MidF + 6.f), FVector2D(14.5f, MidF) };
+	}
+	const int32 NCrew = Spots.Num();
+	for (int32 i = 0; i < NCrew; ++i)
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AEyeSpacePirate* P = GetWorld()->SpawnActor<AEyeSpacePirate>(AEyeSpacePirate::StaticClass(), FTransform(ToWorld(FVector(Spots[i].X, Spots[i].Y, DeckZ))), Params);
 		if (P)
 		{
-			P->Init(this, Spots[i], i == 5);
+			P->Init(this, Spots[i], i == NCrew - 1);
 			Crew.Add(P);
 		}
 	}
@@ -858,7 +1012,7 @@ void AEyeSpacePirateShip::Sink(bool bLoud)
 
 void AEyeSpacePirateShip::FireBroadside()
 {
-	ShotsQueued = 4;
+	ShotsQueued = GunXs.Num();
 	ShotTimer = 0.f;
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("bandit_shout"), GetCenter(), 1.f, 0.8f, 9000.f); }
 }
@@ -885,7 +1039,7 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 	else if (bHome && !bDisabled)
 	{
 		// si affianca, un po' avanti e indietro, e insegue la nave-casa (gli amici ti scortano un po' piu' in la')
-		const FVector Target = HC + HR * Side * (bFriendly ? 6000.f : 3800.f) + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
+		const FVector Target = HC + HR * Side * ((bFriendly ? 6000.f : 3800.f) + (bCruiser ? 2800.f : 0.f)) + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
 		const FVector Err = Target - GetCenter();
 		Want = Err * 1.2f;
 		const float Max = 3200.f;
@@ -900,6 +1054,16 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 		Want += HomeVel;
 	}
 	if (bHome) { LastHC = HC; bHaveHC = true; } else { bHaveHC = false; }
+	// INCROCIATORE ALLEATO: se e' il momento scende a posarsi sul pianeta (e poi riparte)
+	if (bCruiser && bFriendly && !bDisabled && !bSinking && !bDockedNow && !bGrapple)
+	{
+		FVector LandWant;
+		if (UpdateLanding(Dt, LandWant))
+		{
+			Want = LandWant;
+			if (LandState == ELand::Landed) { Vel = FVector::ZeroVector; }
+		}
+	}
 	const float Acc = bDisabled ? 0.6f : 4.f;
 	Vel = FMath::Lerp(Vel, Want, FMath::Clamp(Acc * Dt, 0.f, 1.f));
 	if (bSinking)
@@ -907,7 +1071,7 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 		Vel.Z -= 980.f * Dt;
 	}
 
-	const FVector Delta = Vel * Dt + (bSinking ? FVector::ZeroVector : FVector(0, 0, FMath::Sin(Time * 1.1f) * 0.6f));
+	const FVector Delta = Vel * Dt + ((bSinking || LandState == ELand::Landed) ? FVector::ZeroVector : FVector(0, 0, FMath::Sin(Time * 1.1f) * 0.6f));
 	// chi e' sul ponte viaggia con la nave
 	if (Space && !bSinking)
 	{
@@ -920,6 +1084,144 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 		}
 	}
 	Offset += Delta;
+}
+
+// ---------------------------------------------------------------------------
+// INCROCIATORE ALLEATO: l'atterraggio che schiaccia tutto, le truppe che scendono
+// ---------------------------------------------------------------------------
+
+void AEyeSpacePirateShip::BuildFootprint(TArray<EyeLanding::FColumn>& Out, int32& MinBottom) const
+{
+	TMap<FIntPoint, int32> Low;
+	MinBottom = INT_MAX;
+	for (const TPair<FIntVector, uint8>& C : Cells)
+	{
+		const FIntVector V = AEyeVoxelWorld::ToVoxel((FVector(C.Key) + FVector(0.5f)) * VS + Offset);
+		int32& B = Low.FindOrAdd(FIntPoint(V.X, V.Y), INT_MAX);
+		B = FMath::Min(B, V.Z);
+		MinBottom = FMath::Min(MinBottom, V.Z);
+	}
+	Out.Reset();
+	Out.Reserve(Low.Num());
+	for (const TPair<FIntPoint, int32>& L : Low) { Out.Add({ L.Key, L.Value }); }
+}
+
+bool AEyeSpacePirateShip::UpdateLanding(float Dt, FVector& OutWant)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	const FVector Center = GetCenter();
+	const bool bAtmo = AEyeTerraSpace::SpaceAlpha(this) < 0.3f && !W->IsSuspended() && W->IsGeneratedAt(Center);
+	const float KeelZ = ToWorld(FVector(Len * 0.5f, Wid * 0.5f, 0.f)).Z;
+	const float GroundUU = bAtmo ? W->GroundZ(Center) : 0.f;
+
+	if (LandState == ELand::None)
+	{
+		LandWait += Dt;
+		if (bLandDone || !bAtmo || LandWait < 25.f) { return false; }
+		const FIntVector V = AEyeVoxelWorld::ToVoxel(Center);
+		if (W->GetGen().Sample(V.X, V.Y).Height <= EyeTerra::WaterLevel + 1) { LandWait = 15.f; return false; }   // sul mare no: riprova fra poco
+		const float Dist = KeelZ - GroundUU;
+		if (Dist < 3000.f || Dist > 200000.f) { LandWait = 15.f; return false; }
+		LandState = ELand::Descend;
+		LandPad = INT_MIN;
+		CrushTimer = 0.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeCruiser: scende, chiglia a %.0f m dal suolo"), Dist / 100.f);
+		if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this))
+		{
+			if (AEyeSurvivor* P = S->GetPlayer()) { P->ShowMessage(FString::Printf(TEXT("L'INCROCIATORE DEI %s SCENDE A TERRA PER FAR SBARCARE LE TRUPPE: STAI LONTANO DAL SUO PUNTO DI ATTERRAGGIO"), EyeFaction::Name(Faction)), 6.f, true); }
+		}
+	}
+
+	if (LandState == ELand::Descend)
+	{
+		if (!bAtmo) { LandState = ELand::None; bLandDone = true; return false; }   // il mondo non c'e' piu': rinuncia
+		const float Dist = KeelZ - GroundUU;
+		FVector Want(0.f, 0.f, -FMath::Clamp(Dist * 0.35f, 220.f, 1500.f));
+		if (Dist < 3000.f)
+		{
+			// vicino al suolo: si sceglie la piazzola e si schiaccia quello che sta sotto, 10 volte al secondo
+			CrushTimer -= Dt;
+			if (CrushTimer <= 0.f)
+			{
+				CrushTimer = 0.1f;
+				TArray<EyeLanding::FColumn> Cols;
+				int32 MinB;
+				BuildFootprint(Cols, MinB);
+				if (LandPad == INT_MIN && !EyeLanding::FindPad(this, Cols, LandPad)) { LandState = ELand::None; bLandDone = true; return false; }
+				const int32 Gone = EyeLanding::CrushSlab(this, Cols, 2, DeckZ, LandPad, Center, 30);
+				CrushedTotal += Gone;
+				if (Gone > 0)
+				{
+					AEyeSurvivor::Shake(this, Center, 0.5f, 9000.f);
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), Center - FVector(0.f, 0.f, 600.f), 0.9f, FMath::FRandRange(0.5f, 0.75f), 20000.f); }
+				}
+				else if (MinB <= LandPad + 2)
+				{
+					// toccato il suolo vero: si posa, con il botto e la polvere; chi sta sotto muore
+					TSet<FIntPoint> Foot;
+					for (const EyeLanding::FColumn& C : Cols) { Foot.Add(C.XY); }
+					const int32 Pad = LandPad;
+					auto InBox = [&Foot, Pad](const FVector& P) { const FIntVector V = AEyeVoxelWorld::ToVoxel(P); return Foot.Contains(FIntPoint(V.X, V.Y)) && V.Z > Pad - 3; };
+					EyeLanding::CrushPawns(this, Center, Len * VS * 0.6f, InBox);
+					EyeLanding::Touchdown(this, FVector(Center.X, Center.Y, (LandPad + 1) * VS), Len * VS * 0.3f);
+					LandState = ELand::Landed;
+					LandTimer = 0.f;
+					UE_LOG(LogTemp, Display, TEXT("EyeCruiser: posato sul suolo (piazzola %d), blocchi schiacciati %d"), LandPad, CrushedTotal);
+				}
+			}
+			Want.Z = FMath::Max(Want.Z, -260.f);   // piano, mentre schiaccia
+		}
+		OutWant = Want;
+		return true;
+	}
+
+	if (LandState == ELand::Landed)
+	{
+		LandTimer += Dt;
+		if (LandTimer > 3.f && !bTroopsOut) { bTroopsOut = true; DeployTroops(); }
+		if (LandTimer > 50.f) { LandState = ELand::Ascend; LandTimer = 0.f; UE_LOG(LogTemp, Display, TEXT("EyeCruiser: riparte")); }
+		OutWant = FVector::ZeroVector;
+		return true;
+	}
+
+	// Ascend: riparte verso l'alto, poi torna a scortare la nave-casa
+	LandTimer += Dt;
+	if (LandTimer > 14.f) { LandState = ELand::None; bLandDone = true; return false; }
+	OutWant = FVector(0.f, 0.f, FMath::Clamp(LandTimer * 160.f, 0.f, 1500.f));
+	return true;
+}
+
+void AEyeSpacePirateShip::DeployTroops()
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraDirector* Director = AEyeTerraDirector::Get(this);
+	if (!W || !Director) { return; }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("ship_horn"), GetCenter(), 1.f, 0.6f, 30000.f); }
+	// il portello: si scende dai due fianchi, a meta' scafo; la meta' e' un punto 80 m davanti alla prua
+	FVector Goal = ToWorld(FVector(Len + 160.f, Wid * 0.5f, 0.f));
+	if (W->IsGeneratedAt(Goal)) { Goal.Z = W->GroundZ(Goal); }
+	int32 Out = 0;
+	for (int32 i = 0; i < 10; ++i)
+	{
+		// fuori dallo scafo, sul suolo della piazzola (non sul ponte): l'altezza e' quella dove si e' posata
+		const float Y = (i % 2 == 0) ? -7.f : Wid + 7.f;
+		FVector At = ToWorld(FVector(Len * 0.5f + (i / 2 - 2) * 3.f, Y, 0.f));
+		if (!W->IsGeneratedAt(At)) { continue; }
+		At.Z = (LandPad != INT_MIN) ? (LandPad + 1) * VS + 4.f : W->GroundZ(At) + 2.f;
+		if (AEyeTerraEnemy* E = Director->SpawnEnemy((i % 4 == 0) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, At))
+		{
+			E->MakeSoldier(Faction, true);
+			E->SetHome(Goal, 3000.f);
+			E->Alert(Goal);
+			++Out;
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeCruiser: sbarco, %d soldati della fazione %d"), Out, Faction);
+	if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this))
+	{
+		if (AEyeSurvivor* P = S->GetPlayer()) { P->ShowMessage(FString::Printf(TEXT("SBARCO! %d SOLDATI DEI %s SCENDONO DALL'INCROCIATORE"), Out, EyeFaction::Name(Faction)), 5.f, true); }
+	}
 }
 
 void AEyeSpacePirateShip::Tick(float DeltaSeconds)
@@ -962,10 +1264,10 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 			if (ShotTimer <= 0.f)
 			{
 				ShotTimer = 0.16f;
-				const int32 g = 4 - ShotsQueued;
+				const int32 g = FMath::Clamp(GunXs.Num() - ShotsQueued, 0, FMath::Max(0, GunXs.Num() - 1));
 				--ShotsQueued;
 				const float Y = SideFacing(BroadsideAt) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
-				const FVector Muzzle = ToWorld(FVector(GunX[g] + 0.5f, Y, DeckZ + 0.5f));
+				const FVector Muzzle = ToWorld(FVector((GunXs.IsValidIndex(g) ? GunXs[g] : Len * 0.5f) + 0.5f, Y, DeckZ + 0.5f));
 				const FVector Aim = BroadsideAt + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
 				const FVector D = (Aim - Muzzle).GetSafeNormal();
 				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false, this);
@@ -1031,12 +1333,12 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		}
 		FString Text;
 		if (bCaptured) { Text = TEXT("CONQUISTATA"); }
-		else if (bFriendly && !bDisabled) { Text = FString::Printf(TEXT("PIRATI %s (TUA FAZIONE)"), EyeFaction::Name(Faction)); }
-		else if (bDisabled) { Text = FString::Printf(TEXT("IN AVARIA - F: ARREMBAGGIO  (PIRATI %d)"), CrewAlive()); }
+		else if (bFriendly && !bDisabled) { Text = bCruiser ? FString::Printf(TEXT("INCROCIATORE %s - ALLEATO: SI ATTERRA SUL PONTE"), EyeFaction::Name(Faction)) : FString::Printf(TEXT("PIRATI %s (TUA FAZIONE)"), EyeFaction::Name(Faction)); }
+		else if (bDisabled) { Text = bCruiser ? FString::Printf(TEXT("INCROCIATORE IN AVARIA - F: ARREMBAGGIO  (EQUIPAGGIO %d)"), CrewAlive()) : FString::Printf(TEXT("IN AVARIA - F: ARREMBAGGIO  (PIRATI %d)"), CrewAlive()); }
 		else
 		{
 			const int32 Bars = FMath::CeilToInt(GetHealth01() * 10.f);
-			Text = FString::Printf(TEXT("PIRATI %s  "), EyeFaction::Name(Faction)) + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
+			Text = (bCruiser ? FString::Printf(TEXT("INCROCIATORE %s  "), EyeFaction::Name(Faction)) : FString::Printf(TEXT("PIRATI %s  "), EyeFaction::Name(Faction))) + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
 		}
 		Label->SetText(FText::FromString(Text));
 	}

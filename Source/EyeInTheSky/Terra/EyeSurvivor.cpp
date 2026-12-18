@@ -290,8 +290,11 @@ void AEyeSurvivor::TickRemote(float Dt)
 	}
 	Yaw = PoseYaw;
 	// a bordo (non al timone) il corpo si inclina con la nave
-	const FQuat RemoteTilt = (ShipB && ShipB->IsFlying() && !(Pose.Extra & EyePoseExtra::Helm)) ? ShipB->GetShipTilt() : FQuat::Identity;
-	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), (RemoteTilt * FRotator(0.f, PoseYaw, 0.f).Quaternion()).Rotator(), Dt, 14.f);
+	// il pilota seduto sulla sua sedia gira con la nave intera (prua compresa): resta seduto com'e', non cambia posizione in volo
+	const bool bPilotSeat = ShipB && ShipB->IsFlying() && (Pose.Extra & EyePoseExtra::Helm);
+	const FQuat RemoteTilt = (ShipB && ShipB->IsFlying()) ? ShipB->GetShipTilt() : FQuat::Identity;
+	const FQuat BodyYaw = FRotator(0.f, bPilotSeat ? ShipB->GetShipYaw() : PoseYaw, 0.f).Quaternion();
+	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), (RemoteTilt * BodyYaw).Rotator(), Dt, 14.f);
 	SetActorLocationAndRotation(New, Rot);
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
