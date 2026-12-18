@@ -360,11 +360,27 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		Fog->SetSecondFogHeightFalloff(1.4f);
 		Fog->SetSecondFogHeightOffset(GroundHere - Fog->GetComponentLocation().Z + 250.f);
 	}
+	// NELLO SPAZIO niente nebbia: quella volumetrica, accesa dalla luce dei motori, faceva un ALONE GIALLO sotto la
+	// nave e velava le stelle. Si spegne salendo e torna rientrando nell'aria. Claude di Simo.
+	{
+		const float SK = AEyeTerraSpace::SpaceAlpha(this);
+		if (SK > 0.01f)
+		{
+			Fog->SetFogDensity(Density * FMath::Square(1.f - SK));
+			Fog->SetSecondFogDensity(0.f);
+			Fog->SetVolumetricFogEmissive(FLinearColor::Black);
+		}
+		const bool bVolWant = SK < 0.3f;
+		if (Fog->bEnableVolumetricFog != bVolWant) { Fog->SetVolumetricFog(bVolWant); }
+		// e niente nuvole volumetriche del cielo: dallo spazio erano chiazze beige sospese tutto intorno
+		if (Clouds && Clouds->IsVisible() != bVolWant && Clouds->GetMaterial()) { Clouds->SetVisibility(bVolWant); }
+	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->AshCenter = Player->GetEye();
 		// sottoterra la cenere non cade (e i fiocchi davanti agli occhi sembrerebbero blocchi)
-		FX->AshDensity = bUnderground ? 0.f : FMath::Lerp(FX->AshDensity, L.Ash, FMath::Min(1.f, Dt * 0.5f));
+		// nello spazio niente cenere: i fiocchi vicini alla camera sembravano grandi chiazze beige (Claude di Simo)
+		FX->AshDensity = (bUnderground || AEyeTerraSpace::SpaceAlpha(this) > 0.2f) ? 0.f : FMath::Lerp(FX->AshDensity, L.Ash, FMath::Min(1.f, Dt * 0.5f));
 		FX->AshColor = FMath::Lerp(FX->AshColor, L.AshColor, FMath::Min(1.f, Dt * 0.5f));
 	}
 	// Sott'acqua: tutto verde e cieco

@@ -525,6 +525,7 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 	{
 		const int32 Here = PlanetAtWorld(Cam.X);
 		if (bTrip || !InSystem(Here) || Cam.Z < OrbitIn + 20000.f) { return; }
+		if (const AEyeSurvivor* FP = GetPlayer(); FP && FP->GetActorLocation().Z < OrbitIn) { return; }   // appena rinato a terra: la camera e' ancora su
 		FreeHere = Here;
 		FreeR = PlanetRadius(Here);
 		FreeCenter = FVector(Cam.X, Cam.Y, -FreeR);
@@ -540,6 +541,11 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 	{
 		LeaveFreeOrbit(Cam);
 	}
+}
+
+void AEyeTerraSpace::ForgetFreeOrbit(const UObject* Ctx)
+{
+	if (AEyeTerraSpace* S = Get(Ctx)) { S->bFree = false; UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: lasciato (rinascita a terra)")); }
 }
 
 void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)

@@ -2254,7 +2254,7 @@ void AEyeSurvivor::Die(const FVector& From)
 	bBuildMode = false;
 	if (Ghost) { Ghost->SetVisibility(false); }
 	// FASE C: lo zaino resta qui (si riprende passandoci accanto; il telefono lo ritrova)
-	if (!bRemote) { AEyeGrave::Drop(this); }
+	if (!bRemote && !bSpaceDeath) { AEyeGrave::Drop(this); }   // nello spazio lo zaino resta con te
 	// RETE: tutti leggono chi ti ha ucciso
 	if (EyeNet::IsNet(this))
 	{

@@ -1613,6 +1613,8 @@ void AEyeTerraBase::LaunchCells()
 	{
 		ShipMesh = W->DetachToMesh(Cells, Origin);
 	}
+	// il disegno dei blocchi segue la nave (M_VoxelShip: coordinate locali), non scorre quando vola
+	if (ShipMesh) { if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { ShipMesh->SetMaterial(0, SM); } }
 	if (!ShipMesh)
 	{
 		ShipCells.Reset();
@@ -1684,6 +1686,7 @@ void AEyeTerraBase::LaunchCells()
 	FlySpeed = 0.f;
 	CrashCooldown = 0.f;
 	WreckTimer = -1.f;
+	ControlFix = -1.f;
 	EngineLight = NewObject<UPointLightComponent>(this);
 	EngineLight->SetupAttachment(ShipMesh);
 	EngineLight->SetRelativeLocation(ShipLocal(FVector(-9.f, ShipW * 0.5f, 6.f)) - LaunchStart);
@@ -1831,6 +1834,7 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 	}
 	bSeated = false;
 	bWrecking = false;
+	ControlFix = -1.f;
 	bLastLandWreck = bWreck;
 	FlySpeed = 0.f;
 	const FVector At = ShipLocal(FVector(ShipLen * 0.5f, ShipW * 0.5f, 0.f));
@@ -2180,38 +2184,56 @@ void AEyeTerraBase::StartWreck()
 	{
 		return;
 	}
-	bWrecking = true;
-	ShipHull = 0.f;
 	bHyper = false;
 	bAutopilot = false;
 	bLanding = false;
 	FlySpeed = 0.f;
-	// il pilota viene sbalzato dal sedile (resta dentro: cade con la nave)
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
 	AEyeSurvivor* R = Rider.Get();
-	FVector Cab;
-	FRotator Look;
-	if (R && bSeated && GetShipCabin(Cab, Look))
-	{
-		bSeated = false;
-		R->SetRiding(false);
-		R->Teleport(FlyPoint(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f)));
-	}
-	bSeated = false;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		FVector Dummy;
-		if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn()); Me && IsAboard(Me->GetActorLocation(), Dummy))
-		{
-			Me->ShowMessage(TEXT("LA NAVE E' DISTRUTTA E PRECIPITA! TENETEVI!"), 4.f, true);
-		}
-	}
+	FVector Dummy;
+	const bool bMeAboard = Me && (R == Me || IsAboard(Me->GetActorLocation(), Dummy));
+	const FVector Center = GetShipCenter();
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		for (int32 i = 0; i < 4 && SkinPts.Num() > 0; ++i) { FX->Fireball(FlyPoint(SkinPts[FMath::RandRange(0, SkinPts.Num() - 1)]), 500.f); }
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), GetShipCenter(), 1.f, 0.7f, 40000.f); }
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Perdiamo quota! Aggrappatevi a qualcosa!")); }
-	AEyeSurvivor::Shake(this, GetShipCenter(), 2.f, 8000.f);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), Center, 1.f, 0.7f, 40000.f); }
+	AEyeSurvivor::Shake(this, Center, 2.f, 8000.f);
+
+	// NELLO SPAZIO la nave esplode: chi e' a bordo muore e rinasce nella base della sua fazione; la nave resta
+	// ferma (rimessa in sesto) e alla rinascita vola da te come quando la chiami (AEyeSurvivor::Respawn). Claude di Simo.
+	if (AEyeTerraSpace::InOrbit(this) || AEyeTerraSpace::AltitudeOf(this, Center) > AEyeTerraSpace::OrbitOut)
+	{
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			for (int32 i = 0; i < 10 && SkinPts.Num() > 0; ++i) { FX->Fireball(FlyPoint(SkinPts[FMath::RandRange(0, SkinPts.Num() - 1)]), 900.f); }
+		}
+		if (R && bSeated) { R->SetRiding(false); }
+		bSeated = false;
+		bWrecking = false;
+		ShipHull = 60.f;
+		ShipVel = FVector::ZeroVector;
+		if (bMeAboard && !Me->IsDead())
+		{
+			Me->ShowMessage(TEXT("LA NAVE ESPLODE NEL VUOTO!"), 3.f, true);
+			Me->DieInSpace(Center);
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeShip: nave esplosa nello spazio (a bordo: %d)"), bMeAboard ? 1 : 0);
+		SendNetShip(0.f, true);
+		return;
+	}
+
+	// NELL'ATMOSFERA i comandi saltano e la nave precipita, ma il ragno corre a riparli: fra 3 secondi si guida di
+	// nuovo (il pilota resta al suo posto). Se tocca terra prima, si schianta come prima.
+	bWrecking = true;
+	ShipHull = 0.f;
+	ControlFix = 3.f;
+	if (bMeAboard)
+	{
+		Me->ShowMessage(TEXT("I COMANDI NON RISPONDONO! IL RAGNO LI STA RIPARANDO..."), 3.f, true);
+	}
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Perdiamo quota! Tengo io i cavi: tre secondi e ti ridò i comandi!")); }
 	SendNetShip(0.f, true);
 }
 
@@ -2264,7 +2286,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			const AEyeNetState* NS = AEyeNetState::Get(this);
 			if (bWrecking)
 			{
-				Me->ShowMessage(TEXT("I COMANDI NON RISPONDONO: LA NAVE PRECIPITA!"), 2.f, true);
+				Me->ShowMessage(TEXT("I COMANDI NON RISPONDONO: IL RAGNO LI STA RIPARANDO..."), 2.f, true);
 			}
 			else if (EyeNet::IsNet(this) && NS && NS->Ship.bSeated && !bOwner)
 			{
@@ -2333,6 +2355,23 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	{
 		bLanding = false;
 		bAutopilot = false;
+		// il ragno ripara i comandi mentre si cade: poi si guida di nuovo (scafo rattoppato)
+		if (ControlFix > 0.f)
+		{
+			ControlFix -= Dt;
+			if (ControlFix <= 0.f)
+			{
+				ControlFix = -1.f;
+				bWrecking = false;
+				ShipHull = 35.f;
+				ShipVel.Z = FMath::Max(ShipVel.Z, -600.f);   // riprende quota piano, senza strappi
+				if (Me) { Me->ShowMessage(R == Me ? TEXT("IL RAGNO HA RIPARATO I COMANDI: RIPRENDI LA GUIDA!") : TEXT("IL RAGNO HA RIPARATO I COMANDI: TORNA IN PLANCIA (F)"), 3.f, true); }
+				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Fatto! Comandi rimessi. Scafo rattoppato, ma non farci l'abitudine.")); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.7f, 1.2f); }
+				UE_LOG(LogTemp, Display, TEXT("EyeShip: il ragno ha riparato i comandi (quota %.0f)"), Alt);
+				SendNetShip(0.f, true);
+			}
+		}
 	}
 	if (LaunchTime < 2.5f)
 	{

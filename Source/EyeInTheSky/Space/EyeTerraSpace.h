@@ -61,6 +61,8 @@ public:
 	/** SPAZIO LIBERO: in orbita la sfera del pianeta sta ferma nel mondo e ci si vola intorno (anche sotto).
 	 *  true = attiva, col centro e il raggio della sfera. */
 	static bool GetFreeOrbit(const UObject* Ctx, FVector& OutCenter, double& OutRadius);
+	/** Si esce dallo spazio libero senza spostare niente (chi rinasce a terra dopo la morte nello spazio). */
+	static void ForgetFreeOrbit(const UObject* Ctx);
 	/** La quota di un punto: dalla sfera nello spazio libero, se no la Z. */
 	static float AltitudeOf(const UObject* Ctx, const FVector& P);
 	static constexpr float OrbitIn = 250000.f;

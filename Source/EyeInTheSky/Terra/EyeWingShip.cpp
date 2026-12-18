@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Core/EyeAssets.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeFlightControls.h"
 #include "Space/EyeSpaceHazards.h"
@@ -108,7 +109,7 @@ void AEyeWingShip::BuildMesh()
 	Mesh->SetRelativeLocation(-CenterLocal() * VoxelSize);
 	Mesh->bNeverDistanceCull = true;
 	Mesh->RegisterComponent();
-	Mesh->SetMaterial(0, VW->GetVoxelMaterial());
+	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { Mesh->SetMaterial(0, SM); } else { Mesh->SetMaterial(0, VW->GetVoxelMaterial()); }   // il disegno segue la nave
 	VW->BuildCellMesh(Blocks, FIntVector::ZeroValue, Mesh);
 	// la fiamma dei motori, a poppa
 	Engine = NewObject<UPointLightComponent>(this);

@@ -246,6 +246,8 @@ public:
 	bool bCampMade = false;
 	/** Il punto dove si rinasce senza letto. */
 	FVector GetBirthPoint() const { return BirthPoint; }
+	/** La nave e' esplosa nello spazio: si muore (lo zaino non resta nel vuoto) e si rinasce nella base della fazione. */
+	void DieInSpace(const FVector& From) { bSpaceDeath = true; Die(From); }
 	/** Apre una cassa (blocco): il bottino nello zaino, il resto per terra. */
 	void LootCrate(const FIntVector& V, uint8 Type, bool bBroken);
 	/** Il bottino trovato finora (per le prove e il ragno). */
@@ -546,6 +548,7 @@ private:
 	TWeakObjectPtr<AActor> UseActor;
 	FIntVector UseVoxel = FIntVector::ZeroValue;
 	float SwingTime = 0.f;
+	bool bSpaceDeath = false;   // morto nello spazio: si rinasce nella base della fazione, non nel letto
 	bool bSwingHit = false;
 	FVector BirthPoint = FVector::ZeroVector;
 	float BirthYaw = 0.f;

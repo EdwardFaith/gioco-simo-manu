@@ -2,6 +2,7 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Space/EyeTerraSpace.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
@@ -926,6 +927,8 @@ void AEyeSurvivor::DoUse()
 // ----------------------------------------------------------------------
 void AEyeSurvivor::Respawn()
 {
+	// morto nello spazio: si esce dallo spazio libero PRIMA di scendere (se no la discesa ti riporta in cielo)
+	if (bSpaceDeath) { AEyeTerraSpace::ForgetFreeOrbit(this); }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	FVector At = BirthPoint;
 	float NewYaw = BirthYaw;
@@ -933,7 +936,7 @@ void AEyeSurvivor::Respawn()
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
 		FVector Bed;
-		if (B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
+		if (!bSpaceDeath && B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
 	}
 	if (W && !bBed && At.Z <= 0.f)
 	{
@@ -956,6 +959,14 @@ void AEyeSurvivor::Respawn()
 	// FASE C: lo zaino e' rimasto dove sei morto (AEyeGrave): il telefono te lo segna
 	const bool bBag = AEyeGrave::Find(this) != nullptr;
 	if (bBag) { SetPhoneTarget((uint8)EyePhone::EKind::Bag, -1); }
+	if (bSpaceDeath)
+	{
+		bSpaceDeath = false;
+		if (AEyeTerraBase* Ship = AEyeTerraBase::Get(this)) { Ship->CallShip(this); }   // la nave torna da te
+		ShowMessage(TEXT("LA NAVE E' ESPLOSA NELLO SPAZIO. TI SVEGLI NELLA BASE DELLA TUA FAZIONE: LA NAVE TORNA QUI DA SOLA, IL RAGNO LA STA RIPARANDO."), 6.f, true);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ti ho ripescato. La nave arriva: l'ho rattoppata io.")); }
+		return;
+	}
 	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : TEXT("TI SVEGLI DOVE SEI NATO. ")) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 }

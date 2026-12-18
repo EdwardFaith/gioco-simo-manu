@@ -404,6 +404,7 @@ private:
 	float CrashCooldown = 0.f;
 	float WarnTimer = 0.f;
 	float WreckTimer = -1.f;
+	float ControlFix = -1.f;   // il ragno sta riparando i comandi (secondi che mancano)
 	/** I punti della pelle esterna della nave (coordinate del decollo): toccano il mondo? */
 	TArray<FVector> SkinPts;
 	int32 CountShipHits(FVector& OutAt) const;

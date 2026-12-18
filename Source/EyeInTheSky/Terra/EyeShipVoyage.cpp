@@ -544,7 +544,7 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 		const FVector OldOff = ShipOffset;
 		const FQuat OldQ = ShipQuat;
 		const FVector Delta = SummonSpot + FVector(0.f, 0.f, 9000.f) - GetShipCenter();
-		ShipOffset += FVector(Delta.X - 6000.f, Delta.Y, FMath::Max(0.f, Delta.Z));
+		ShipOffset += FVector(Delta.X - 6000.f, Delta.Y, Delta.Z < -30000.f ? Delta.Z : FMath::Max(0.f, Delta.Z));   // dallo spazio scende sopra di te
 		CarryAboard(OldOff, OldQ, ShipYaw);
 		WarpTime = 1.3f;
 		WarpLength = 2.6f;

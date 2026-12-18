@@ -207,8 +207,7 @@ void AEyeTerraSpace::BeginPlay()
 	for (int32 i = 0; i < NumStars; ++i)
 	{
 		FVector D = R.GetUnitVector();
-		D.Z = FMath::Abs(D.Z) * 0.9f + 0.05f;   // quasi tutte sopra l'orizzonte: sotto c'e' il pianeta
-		D.Normalize();
+		// tutto il cielo, anche sotto i piedi: nello spazio libero il pianeta copre da solo quelle dietro (Claude di Simo)
 		const float Size = R.FRandRange(14.f, 60.f) * (R.FRand() < 0.04f ? 2.2f : 1.f);
 		Stars->AddInstance(FTransform(FRotator::ZeroRotator, D * StarDistance, FVector(Size)), false);
 	}
@@ -290,6 +289,31 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (BStep == 2 && Time > 25.f) { Count(TEXT("dopo")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom"), true, false); BStep = 3; }
 		else if (BStep == 3 && Time > 34.f) { Count(TEXT("dopo 9 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom2"), true, false); BStep = 4; }
 		else if (BStep == 4 && Time > 36.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// -EyeWreckTest: comandi rotti in aria (il ragno li ripara), poi foto nello spazio guardando in giu' (stelle),
+	// poi la nave esplode nello spazio: si muore, si rinasce nella base della fazione e la nave torna (log e foto)
+	static const bool bWreckTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWreckTest"));
+	if (bWreckTest)
+	{
+		static int32 WStep = 0;
+		AEyeSurvivor* WP = GetPlayer();
+		AEyeTerraBase* WB = AEyeTerraBase::Get(this);
+		auto Log = [&](const TCHAR* When)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeWreckTest %s: vola %d, precipita %d, morto %d, pianeta %d, quota nave %.0f m, giocatore %s, orbita %d"), When,
+				WB && WB->IsFlying() ? 1 : 0, WB && WB->IsWrecking() ? 1 : 0, WP && WP->IsDead() ? 1 : 0, WP ? PlanetAtWorld(WP->GetActorLocation().X) : -1,
+				WB ? AltitudeOf(this, WB->GetShipCenter()) / 100.f : -1.f, WP ? *WP->GetActorLocation().ToCompactString() : TEXT("-"), InOrbit(this) ? 1 : 0);
+		};
+		if (WP && WB && WStep == 0 && Time > 22.f) { WB->DebugLaunch(WP); WStep = 1; }
+		else if (WB && WStep == 1 && Time > 26.f) { WB->DebugSetShipOffset(FVector(0.f, 0.f, 150000.f)); WStep = 2; }
+		else if (WB && WStep == 2 && Time > 28.f) { WB->DamageShip(1000.f, WB->GetShipCenter()); Log(TEXT("comandi rotti")); WStep = 3; }
+		else if (WB && WStep == 3 && Time > 32.f) { Log(TEXT("dopo 4 s (deve essere precipita 0)")); WB->DebugSetShipOffset(FVector(0.f, 0.f, 2500000.f)); WStep = 4; }
+		else if (WP && WStep == 4 && Time > 38.f) { WP->SetView(0.f, -60.f); WStep = 5; }
+		else if (WStep == 5 && Time > 39.f) { { const APlayerController* PC9 = GetWorld()->GetFirstPlayerController(); UE_LOG(LogTemp, Display, TEXT("EyeWreckTest nuvole visibili %d, camera %s, libero %d"), Clouds && Clouds->IsVisible() ? 1 : 0, PC9 && PC9->PlayerCameraManager ? *PC9->PlayerCameraManager->GetCameraLocation().ToCompactString() : TEXT("-"), bFree ? 1 : 0); } Log(TEXT("nello spazio")); FScreenshotRequest::RequestScreenshot(TEXT("EyeSpaceDown"), true, false); WStep = 6; }
+		else if (WB && WStep == 6 && Time > 41.f) { WB->DamageShip(1000.f, WB->GetShipCenter()); Log(TEXT("esplosa (deve essere morto 1)")); WStep = 7; }
+		else if (WP && WStep == 7 && Time > 45.f) { WP->Respawn(); Log(TEXT("rinato")); WStep = 8; }
+		else if (WStep == 8 && Time > 62.f) { Log(TEXT("dopo 17 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeRespawnHome"), true, false); WStep = 9; }
+		else if (WStep == 9 && Time > 64.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
 	// -EyeMapTest: la mappa 3D (foto), poi una tana nascosta (il nido) che si sveglia (foto e log)
 	static const bool bMapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMapTest"));
@@ -986,7 +1010,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	// caduto nel vuoto (da una nave pirata o dalla nave-casa): la cima lo riporta a casa
 	if (!Base->IsAboard(Feet, Off))
 	{
-		if (Alpha > 0.5f && GetHomeShip(HC, HF, HR) && Feet.Z < HC.Z - 2500.f)
+		if (Alpha > 0.5f && AltitudeOf(this, Feet) > 100000.f && GetHomeShip(HC, HF, HR) && Feet.Z < HC.Z - 2500.f)   // appena rinato a terra: niente cima
 		{
 			ReturnHome(P);
 			P->ShowMessage(TEXT("CADUTO NEL VUOTO: LA CIMA DI SICUREZZA TI HA RIPORTATO A BORDO"), 4.f, true);

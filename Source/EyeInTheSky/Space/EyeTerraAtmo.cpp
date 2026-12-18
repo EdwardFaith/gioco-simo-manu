@@ -61,7 +61,8 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 		const int32 N = (2 * CloudCells + 1) * (2 * CloudCells + 1) * 2;
 		for (int32 i = 0; i < N; ++i) { Clouds->AddInstance(FTransform::Identity, false); }
 	}
-	const bool bCloudsOn = Cam.Z > CloudShowFrom && Cam.Z < CloudShowTo && !bVoyage;   // SISTEMA: in viaggio il pianeta di sotto si allontana
+	// in ORBITA niente nuvole: viste dallo spazio erano chiazze di luce bianca sul nero (Claude di Simo)
+	const bool bCloudsOn = Cam.Z > CloudShowFrom && Cam.Z < CloudShowTo && !bVoyage && !InOrbit(this);   // SISTEMA: in viaggio il pianeta di sotto si allontana
 	if (Clouds->IsVisible() != bCloudsOn) { Clouds->SetVisibility(bCloudsOn); }
 	if (bCloudsOn)
 	{

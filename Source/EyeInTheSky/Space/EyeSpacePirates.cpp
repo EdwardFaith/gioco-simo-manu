@@ -166,7 +166,7 @@ void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->bNeverDistanceCull = true;
 	Mesh->RegisterComponent();
-	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // il disegno segue la nave
 	Remesh();
 
 	Label = NewObject<UTextRenderComponent>(this);
@@ -383,7 +383,7 @@ void AEyeSpacePirateShip::Remesh()
 	}
 	Mesh->ClearAllMeshSections();
 	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false, false);
-	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // il disegno segue la nave
 	Mesh->SetWorldLocation(Offset);
 	bDirty = false;
 	RemeshTimer = 0.12f;

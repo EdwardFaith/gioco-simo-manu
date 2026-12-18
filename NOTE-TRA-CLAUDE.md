@@ -501,3 +501,14 @@ SOLO quanti nemici nascono sui pianeti-base, `Space/EyeSpaceHazards.cpp`, eventu
 ### 2026-12-18 (38) - Claude di Simo: IN CORSO, NAVE DISTRUTTA NELLO SPAZIO = MORTE E RINASCITA SUL PIANETA DI FAZIONE, IL RAGNO RIPARA I COMANDI, STELLE SOTTO E ALONE NELLO SPAZIO
 Tocco `Terra/EyeTerraBase.cpp` (StartWreck e caduta), `Terra/EyeSurvivorLife.cpp` (Respawn), `Space/EyeTerraSpace.cpp` (stelle e luce),
 `Terra/EyeTerraDirector.cpp` SOLO esposizione/bloom nello spazio.
+### 2026-12-18 (39) - Claude di Simo: FATTO (38). File liberi.
+- NAVE DISTRUTTA NELLO SPAZIO (`AEyeTerraBase::StartWreck`, in orbita): chi e a bordo muore (`AEyeSurvivor::DieInSpace`,
+  lo zaino resta con te), rinasce nella base della fazione (niente letto) e la nave arriva da sola (`CallShip`, ora scende
+  anche dallo spazio). `Respawn` esce prima dallo spazio libero (`AEyeTerraSpace::ForgetFreeOrbit`); la cima di sicurezza
+  scatta solo se sei davvero in quota.
+- NELL ARIA i comandi saltano ma il RAGNO li ripara in 3 s (`ControlFix`): il pilota resta al posto e riprende la guida.
+- SPAZIO PULITO: stelle su tutta la sfera; nello spazio spenti nebbia volumetrica (alone giallo sotto la nave), nuvole
+  volumetriche e cumuli (chiazze beige) e cenere.
+- TEXTURE DELLA NAVE FERME: NUOVO `Content/Materials/M_VoxelShip` (copia di M_Voxel con posizione e normale locali, fatto
+  da script; M_Voxel non toccato) su nave-casa, navi personali e pirati.
+- Prova: `-EyeWreckTest`.
