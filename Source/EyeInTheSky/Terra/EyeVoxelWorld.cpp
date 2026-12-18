@@ -1500,6 +1500,14 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		FarFarTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C]() { return BuildFar(G, C, 700000.0, 4800.0, 85000.0, 450.0); });
 	}
 	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0));
+	// sotto il livello del mare ma sulla terraferma (una buca, una base scavata): il piano del mare visto da sotto
+	// copriva tutto il mondo. Lo si spegne finche' non si torna su (o nel mare vero).
+	if (!bSuspended)
+	{
+		const FIntVector FV = ToVoxel(Focus);
+		const bool bDryPit = Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.Sample(FV.X, FV.Y).Height > WaterLevel;
+		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
+	}
 }
 
 void AEyeVoxelWorld::UpdateImpostors()

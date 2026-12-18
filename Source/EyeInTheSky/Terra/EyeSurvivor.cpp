@@ -992,7 +992,8 @@ FVector AEyeSurvivor::GetEye() const
 
 bool AEyeSurvivor::IsUnderwater() const
 {
-	return GetEye().Z < WaterLevel * VoxelSize - 15.f;
+	// solo dove c'e' davvero il mare: una buca scavata sulla terraferma sotto il livello del mare e' asciutta
+	return bSeaColumn && GetEye().Z < WaterLevel * VoxelSize - 15.f;
 }
 
 void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength, float InRadius)
@@ -1239,7 +1240,17 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	if (Wish.SizeSquared() > 1.f) { Wish.Normalize(); }
 
 	const bool bGround = MoveState.bGround;
-	bInWater = Feet.Z < WaterLevel * VoxelSize - 20.f;
+	{
+		// il mare c'e' solo dove il terreno naturale sta sotto il suo livello (non nelle buche delle esplosioni)
+		SeaCheck -= Dt;
+		if (SeaCheck <= 0.f)
+		{
+			SeaCheck = 0.25f;
+			const FIntVector FV = AEyeVoxelWorld::ToVoxel(Feet);
+			bSeaColumn = W->GetGen().Sample(FV.X, FV.Y).Height <= WaterLevel;
+		}
+	}
+	bInWater = bSeaColumn && Feet.Z < WaterLevel * VoxelSize - 20.f;
 
 	// Accovacciarsi / scivolata
 	const float HorizSpeed = FVector(Vel.X, Vel.Y, 0.f).Size();

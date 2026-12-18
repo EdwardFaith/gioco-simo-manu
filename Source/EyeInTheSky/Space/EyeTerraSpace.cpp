@@ -264,6 +264,32 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (EStep == 2 && Time > 26.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); EStep = 3; }
 		else if (EStep == 3 && Time > 28.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
+	// -EyeBoomTest: esplosioni accanto al giocatore, poi conta quante colonne del mondo si vedono e fa una foto
+	static const bool bBoomTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBoomTest"));
+	if (bBoomTest)
+	{
+		static int32 BStep = 0;
+		AEyeSurvivor* BP = GetPlayer();
+		AEyeVoxelWorld* BW = AEyeVoxelWorld::Get(this);
+		auto Count = [&](const TCHAR* When)
+		{
+			int32 Vis = 0, All = 0;
+			if (BW)
+			{
+				TInlineComponentArray<UProceduralMeshComponent*> Ms(BW);
+				for (UProceduralMeshComponent* M : Ms) { ++All; if (M->IsVisible() && M->GetNumSections() > 0) { ++Vis; } }
+			}
+			const APlayerController* PC0 = GetWorld()->GetFirstPlayerController();
+			const FVector CamL = PC0 && PC0->PlayerCameraManager ? PC0->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+			const FRotator CamR = PC0 && PC0->PlayerCameraManager ? PC0->PlayerCameraManager->GetCameraRotation() : FRotator::ZeroRotator;
+			UE_LOG(LogTemp, Display, TEXT("EyeBoomTest %s: mesh visibili %d su %d, giocatore %s vita %.0f, camera %s %s, orbita %d"), When, Vis, All, BP ? *BP->GetActorLocation().ToString() : TEXT("-"), BP ? BP->GetHealth() : -1.f, *CamL.ToString(), *CamR.ToString(), InOrbit(this) ? 1 : 0);
+		};
+		if (BP && BW && BStep == 0 && Time > 22.f) { Count(TEXT("prima")); BW->Detonate(BP->GetActorLocation() + BP->GetActorForwardVector() * 700.f, 420.f, 160.f, BP); BStep = 1; }
+		else if (BP && BW && BStep == 1 && Time > 23.f) { BW->Detonate(BP->GetActorLocation() + BP->GetActorForwardVector() * 300.f, 600.f, 60.f, BP); BStep = 2; }
+		else if (BStep == 2 && Time > 25.f) { Count(TEXT("dopo")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom"), true, false); BStep = 3; }
+		else if (BStep == 3 && Time > 34.f) { Count(TEXT("dopo 9 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom2"), true, false); BStep = 4; }
+		else if (BStep == 4 && Time > 36.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);

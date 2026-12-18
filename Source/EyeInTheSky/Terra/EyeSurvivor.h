@@ -386,6 +386,8 @@ private:
 	int32 LookFaction = -1;
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
+	bool bSeaColumn = true;   // sotto i piedi c'e' il mare (non una buca sulla terraferma)
+	float SeaCheck = 0.f;
 	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Rough = 0.5f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 	/** Dove appare sullo schermo un punto dell'arma (disegnata col suo campo visivo), al campo visivo della camera. */
 	FVector GunToView(const FVector& WorldPos) const;

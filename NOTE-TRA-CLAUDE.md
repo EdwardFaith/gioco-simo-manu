@@ -479,3 +479,11 @@ Tocco `Terra/EyeClimate.*` e, se serve, nel `EyeTerraDirector.cpp` solo esposizi
 NUOVO `EyeClimate::ExposureBias(Ctx, Pos)`: Gran Banda -1,1, Corona -0,3; il Director lo somma all esposizione e
 abbassa il bloom in proporzione. In `EyeTerraSky.cpp` su Gran Banda cielo, luce del cielo e sole piu bassi.
 Anche: bracciale dei Seguaci in prima persona meno luminoso.
+### 2026-12-18 (35) - Claude di Simo: FATTO, MONDO INVISIBILE DOPO UN ESPLOSIONE. File liberi.
+Causa: "sott acqua" era solo "sotto il livello del mare" (34 voxel); la base e 3 blocchi sopra: un cratere ci portava
+sotto, con nebbia verde, annegamento e il piano del mare visto da sotto che copriva tutto. Ora il mare c e solo dove
+il terreno naturale sta sotto il livello (`AEyeSurvivor::bSeaColumn`), e `AEyeVoxelWorld::UpdateFar` spegne il piano
+del mare nelle buche sulla terraferma. Prova: `-EyeBoomTest`.
+### 2026-12-18 (36) - Claude di Simo: IN CORSO, SCANNER 3D, MAPPA 3D DEI PIANETI (M), GIOCO PIU FACILE, PIANETI-BASE SICURI
+Tocco `Terra/EyeTerraHUD.cpp` (scanner e mappa), `Terra/EyeSurvivorLife.cpp` (tasto M), `Terra/EyeTerraDirector.cpp`
+SOLO quanti nemici nascono sui pianeti-base, `Space/EyeSpaceHazards.cpp`, eventuali file NUOVI `Terra/EyePlanetMap.*`.
