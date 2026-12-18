@@ -698,3 +698,9 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 
 ## 58 - Claude di Simo - IN CORSO: animazioni della mano dei poteri (gesto di lancio per potere, effetto sulla mano, cambio potere)
 - Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeSurvivorFaction.cpp` (la mano per fazione). Niente nemici, niente nave, niente rete.
+
+## 59 - Claude di Simo - FATTO: animazioni della mano dei poteri. File liberi.
+- `UpdatePowerHand` (Terra/EyeSurvivor.cpp): un GESTO DI LANCIO diverso per ognuno dei 12 poteri (prima erano a coppie), con carica, spinta e ritorno; durata per potere (`CastLen`, tabella in `UsePower`). Fermo tempo e Sanguisuga chiudono il pugno alla fine.
+- PARTICELLE SULLA MANO (`PowerMotes`, 12 sfere luminose create in `BuildPowerHand`): Fiamma = fiamme dalle dita; Gelo = cristalli che luccicano sulle nocche e brina che cade; Fulmine = scariche fra le dita; Occhio = anelli intorno al globo; Salto = scie indietro; Fermo tempo = orologio intorno al polso; Hacking = cubetti verdi sull'indice; Telecinesi = anelli dal palmo; Sciame = insetti; Vortice = spirale; Scudo = esagono davanti al palmo; Sanguisuga = gocce dalle dita.
+- CAMBIO POTERE: la mano scende, si chiude a pugno girando, poi si riapre di colpo con un lampo. Ferma, ogni 7 secondi la mano gira il polso e muove le dita da sola.
+- Prova: `-EyeHandAnimTest` (foto EyeHandAnim_Fiamma/Gelo/Fulmine/Sanguisuga/Lancio/Cambio). Non toccata `EyeSurvivorFaction.cpp`.

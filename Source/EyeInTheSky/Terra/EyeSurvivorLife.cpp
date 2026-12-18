@@ -1197,6 +1197,30 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			++HS;
 		}
 	}
+	// -EyeHandAnimTest: le animazioni della mano (particelle di Fiamma, Gelo, Fulmine, Sanguisuga; Fiamma a meta' lancio; il cambio potere)
+	static const bool bHandAnimTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandAnimTest"));
+	if (bHandAnimTest && !bRemote)
+	{
+		static int32 AS = 0;
+		static float ANext = 20.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > ANext)
+		{
+			static const int32 Pws[4] = { P_Fire, P_Frost, P_Bolt, P_Drain };
+			static const TCHAR* Names[4] = { TEXT("Fiamma"), TEXT("Gelo"), TEXT("Fulmine"), TEXT("Sanguisuga") };
+			if (AS < 8)
+			{
+				const int32 Ix = AS / 2;
+				if (AS % 2 == 0) { CurrentPower = Pws[Ix]; HandShownPower = Pws[Ix]; HandSwap = 0.f; PowerEnergy = 100.f; SetPowerHand(true); Pitch = -12.f; ANext = Tm + 1.5f; }
+				else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHandAnim_%s"), Names[Ix]), true, false); UE_LOG(LogTemp, Display, TEXT("EyeHandAnimTest: %s, particelle %d"), Names[Ix], PowerMotes.Num()); ANext = Tm + 0.5f; }
+			}
+			else if (AS == 8) { CurrentPower = P_Fire; HandShownPower = P_Fire; CastLen = 0.5f; CastAnim = 0.27f; FScreenshotRequest::RequestScreenshot(TEXT("EyeHandAnim_Lancio"), true, false); ANext = Tm + 1.2f; }
+			else if (AS == 9) { CurrentPower = P_Frost; ANext = Tm + 0.28f; }   // il cambio: a meta' la mano si riapre col lampo
+			else if (AS == 10) { FScreenshotRequest::RequestScreenshot(TEXT("EyeHandAnim_Cambio"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeHandAnimTest: cambio, HandSwap %.2f"), HandSwap); ANext = Tm + 1.f; }
+			else { UE_LOG(LogTemp, Display, TEXT("EyeHandAnimTest: fine")); FGenericPlatformMisc::RequestExit(false); }
+			++AS;
+		}
+	}
 	// -EyeComboTest: le cinque combinazioni, ognuna davanti al nemico piu' vicino (log EyeCombo, foto del frantumato)
 	static const bool bComboTest = FParse::Param(FCommandLine::Get(), TEXT("EyeComboTest"));
 	if (bComboTest && !bRemote)
@@ -1975,7 +1999,12 @@ void AEyeSurvivor::UsePower()
 	if (CastPw == P_Eye && bR3) { PowerEnergy = 100.f; EnergyFlash = 0.f; }   // RANGO III: l'Occhio ricarica tutto
 	GainPowerXP(CastPw, 1.f);   // POTENZIAMENTI: ogni lancio insegna qualcosa
 	EnergyWait = 1.2f;
-	CastAnim = 0.35f;
+	// ogni potere il suo gesto, e la sua durata (Claude di Simo)
+	{
+		static const float Len[12] = { 0.55f, 0.3f, 0.6f, 0.4f, 0.4f, 0.5f, 0.45f, 0.5f, 0.55f, 0.6f, 0.55f, 0.6f };
+		CastLen = Len[FMath::Clamp(CastPw, 0, 11)];
+		CastAnim = CastLen;
+	}
 	CastFlash = 1.f;
 	if (CurrentPower == P_Push || CurrentPower == P_Frost) { NetAt = Eye + Fwd * 900.f; }
 	{

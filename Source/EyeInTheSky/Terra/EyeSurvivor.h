@@ -638,6 +638,8 @@ private:
 	float DrainTime = 0.f;
 	float CastFlash = 0.f;   // il bordo dello schermo del colore del potere, appena lanciato
 	float HandSwap = 0.f;     // la mano che gira cambiando potere
+	float CastLen = 0.35f;    // quanto dura il gesto del lancio (ogni potere il suo)
+	float HandIdle = 0.f;     // ogni tanto la mano fa un gesto da sola
 	float PowerEnergy = 100.f;
 	float EnergyWait = 0.f;   // dopo un lancio la barra aspetta un attimo prima di risalire
 	float EnergyFlash = 0.f;   // la barra lampeggia rossa quando non basta
@@ -658,6 +660,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PowerGlow;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> PowerFingers;
 	UPROPERTY() TObjectPtr<USceneComponent> PowerOrb;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PowerMotes;   // le particelle del potere sulla mano (fiamme, brina, scintille...)
 	void BuildPowerHand();
 	void UpdatePowerHand(float Dt);
 	void UpdateSwarm(float Dt);

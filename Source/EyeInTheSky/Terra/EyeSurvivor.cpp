@@ -2644,6 +2644,13 @@ void AEyeSurvivor::BuildPowerHand()
 		const float A = k * 2.094f;
 		PowerGlow.Add(Box(PowerOrb, FVector(FMath::Cos(A) * 3.6f, FMath::Sin(A) * 3.6f, (k - 1) * 1.2f), FVector(0.8f, 0.8f, 0.8f), Vein, 0.5f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere")));
 	}
+	// LE PARTICELLE DEL POTERE (Claude di Simo): dodici puntini di luce che UpdatePowerHand muove
+	// in modo diverso per ogni potere (fiamme dalle dita, brina, scariche, insetti, gocce...)
+	PowerMotes.Reset();
+	for (int32 k = 0; k < 12; ++k)
+	{
+		PowerMotes.Add(Box(PowerHand, FVector(4.5f, 0.f, 5.5f), FVector(1.f, 1.f, 1.f), Vein, 0.5f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere")));
+	}
 	PowerHand->SetRelativeScale3D(FVector(0.6f));   // una mano, non un tronco
 	PowerHand->SetVisibility(false, true);
 	HandShownPower = -1;
@@ -2669,29 +2676,61 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	// il respiro: la mano non sta mai ferma del tutto
 	Off.Z += FMath::Sin(T * 1.7f) * 0.35f;
 	Rot.Roll += FMath::Sin(T * 1.1f) * 1.5f;
-	// cambio potere: la mano gira su se stessa mentre arriva il nuovo
-	if (HandShownPower >= 0 && HandShownPower != CurrentPower) { HandRaise = FMath::Min(HandRaise, 0.35f); HandSwap = 1.f; }
-	HandSwap = FMath::Max(0.f, HandSwap - Dt * 3.f);
-	Rot.Roll -= FMath::Sin(HandSwap * PI) * 70.f;
-	// il lancio: ogni potere il suo gesto (C = 0..1..0; W = la carica all'inizio, F = la spinta dopo)
-	const float Ph = CastAnim > 0.f ? 1.f - CastAnim / 0.35f : 1.f;
-	const float C = CastAnim > 0.f ? FMath::Sin(Ph * PI) : 0.f;
-	const float W = CastAnim > 0.f ? FMath::Sin(FMath::Clamp(Ph / 0.3f, 0.f, 1.f) * PI) : 0.f;
-	const float F = CastAnim > 0.f ? FMath::Sin(FMath::Clamp((Ph - 0.2f) / 0.8f, 0.f, 1.f) * PI) : 0.f;
+	// CAMBIO POTERE (Claude di Simo): la mano scende, si chiude a pugno girando, poi si riapre di colpo col potere nuovo
+	if (HandShownPower >= 0 && HandShownPower != CurrentPower) { HandRaise = FMath::Min(HandRaise, 0.45f); HandSwap = 1.f; }
+	HandSwap = FMath::Max(0.f, HandSwap - Dt * 2.6f);
+	const float SwapSpin = FMath::Sin(HandSwap * UE_PI);
+	Rot.Roll -= SwapSpin * 80.f;
+	Rot.Pitch += SwapSpin * 12.f;
+	const float SwapPop = HandSwap > 0.f && HandSwap < 0.45f ? FMath::Sin(HandSwap / 0.45f * UE_PI) : 0.f;   // l'apertura col lampo
+	// ogni tanto, ferma, la mano fa un gesto da sola (gira il polso, muove le dita)
+	HandIdle += Dt;
+	if (HandIdle > 7.f) { HandIdle = 0.f; }
+	const float Idle = (HandIdle > 5.6f && CastAnim <= 0.f && HandSwap <= 0.f) ? FMath::Sin((HandIdle - 5.6f) / 1.4f * UE_PI) : 0.f;
+	Rot.Roll += Idle * 35.f;
+	Rot.Pitch -= Idle * 10.f;
+	Off.Z += Idle * 1.5f;
+	// il lancio: OGNI POTERE IL SUO GESTO (Ph 0..1; C = 0..1..0; W = la carica all'inizio, F = la spinta, K = il ritorno)
+	const float CL = FMath::Max(0.1f, CastLen);
+	const float Ph = CastAnim > 0.f ? 1.f - CastAnim / CL : 1.f;
+	const float C = CastAnim > 0.f ? FMath::Sin(Ph * UE_PI) : 0.f;
+	const float W = CastAnim > 0.f ? FMath::Sin(FMath::Clamp(Ph / 0.3f, 0.f, 1.f) * UE_PI) : 0.f;
+	const float F = CastAnim > 0.f ? FMath::Sin(FMath::Clamp((Ph - 0.2f) / 0.6f, 0.f, 1.f) * UE_PI) : 0.f;
+	const float K = CastAnim > 0.f ? FMath::Sin(FMath::Clamp((Ph - 0.65f) / 0.35f, 0.f, 1.f) * UE_PI) : 0.f;
 	switch (CurrentPower)
 	{
-	case EyeItems::P_Fire: case EyeItems::P_Vortex:   // lancio: indietro e poi su e avanti, come una palla
-		Off.X += -W * 6.f + F * 14.f; Off.Z += W * 4.f + F * 2.f; Rot.Pitch += -W * 25.f + F * 30.f; Rot.Roll += F * 10.f; break;
-	case EyeItems::P_Push: case EyeItems::P_Frost:   // il palmo spinto dritto avanti
-		Off.X += F * 16.f; Off.Y -= F * 5.f; Rot.Pitch -= F * 40.f; Rot.Yaw += F * 10.f; break;
-	case EyeItems::P_Bolt: case EyeItems::P_Hack:   // punta e rincula
-		Off.X += F * 8.f - W * 3.f; Rot.Pitch += F * 8.f; Rot.Yaw -= F * 6.f; Off.Z += FMath::Sin(T * 70.f) * F * 0.8f; break;
-	case EyeItems::P_Shield:   // la mano si alza e il palmo guarda avanti
-		Off.Z += C * 10.f; Off.Y -= C * 8.f; Rot.Pitch -= C * 60.f; Rot.Roll -= C * 30.f; break;
-	case EyeItems::P_Blink: case EyeItems::P_Stop:   // un colpo secco di lato
-		Off.Y -= F * 10.f; Rot.Yaw -= F * 35.f; Rot.Roll += F * 20.f; break;
-	default:   // occhio, sciame, sanguisuga: avanti e aperta
-		Off.X += C * 10.f; Off.Y -= C * 3.f; Off.Z += C * 3.f; Rot.Pitch += C * 14.f; Rot.Roll += C * 18.f; break;
+	case EyeItems::P_Eye:   // la mano sale davanti all'occhio, il palmo verso di te, poi si scosta
+		Off.Y -= C * 9.f; Off.Z += C * 7.f; Off.X -= C * 3.f; Rot.Pitch -= C * 45.f; Rot.Roll -= C * 50.f; break;
+	case EyeItems::P_Blink:   // uno strappo secco: di lato e avanti, come tagliare l'aria
+		Off.Y -= F * 15.f; Off.X += F * 7.f - W * 2.f; Rot.Yaw -= F * 50.f; Rot.Roll += F * 30.f; break;
+	case EyeItems::P_Stop:   // il palmo in su, si alza, e alla fine la mano si chiude: il tempo e' preso
+		Off.Z += C * 8.f; Off.Y -= C * 4.f; Rot.Roll -= C * 85.f; Rot.Pitch -= C * 10.f; Off.Z -= K * 2.f; break;
+	case EyeItems::P_Hack:   // punta l'indice, scatta avanti e trema come un segnale
+		Off.X += F * 10.f - W * 3.f; Rot.Pitch += F * 6.f; Rot.Yaw -= F * 5.f;
+		Rot.Yaw += FMath::Sin(T * 60.f) * F * 3.f; Off.Z += FMath::Sin(T * 47.f) * F * 0.6f; break;
+	case EyeItems::P_Bolt:   // l'artiglio si carica indietro e scarica avanti, tutto il braccio trema
+		Off.X += F * 13.f - W * 6.f; Off.Z += W * 3.f; Rot.Pitch += -W * 18.f + F * 14.f;
+		Off.Y += FMath::Sin(T * 83.f) * (F + W) * 1.1f; Off.Z += FMath::Sin(T * 71.f) * (F + W) * 1.1f; break;
+	case EyeItems::P_Fire:   // tira indietro e lancia la palla, poi il braccio segue
+		Off.X += -W * 10.f + F * 19.f; Off.Z += W * 8.f - F * 1.f - K * 3.f; Rot.Pitch += -W * 40.f + F * 50.f; Rot.Roll += F * 18.f; Rot.Yaw -= F * 8.f; break;
+	case EyeItems::P_Push:   // il palmo dritto avanti con forza, e un contraccolpo
+		Off.X += F * 21.f - W * 7.f - K * 4.f; Off.Y -= F * 6.f; Rot.Pitch -= F * 58.f; Rot.Yaw += F * 10.f; break;
+	case EyeItems::P_Swarm:   // la mano si apre in su e libera gli insetti con un colpo di dita
+		Off.X += F * 8.f; Off.Z += F * 7.f; Rot.Pitch += F * 22.f; Rot.Roll += FMath::Sin(Ph * UE_PI * 3.f) * F * 22.f; break;
+	case EyeItems::P_Frost:   // il palmo avanti che spazza da destra a sinistra, come un soffio
+		Off.X += F * 14.f; Off.Y += (0.5f - Ph) * F * 18.f; Rot.Pitch -= F * 48.f; Rot.Yaw += (Ph - 0.5f) * F * 50.f; break;
+	case EyeItems::P_Vortex:   // un cerchio nell'aria, poi la spinta al centro
+	{
+		const float A = Ph * 2.f * UE_PI;
+		Off.Y += FMath::Sin(A) * W * 7.f; Off.Z += (FMath::Cos(A) - 1.f) * W * 6.f;
+		Off.X += F * 14.f; Rot.Roll += C * 70.f; Rot.Pitch += F * 20.f; break;
+	}
+	case EyeItems::P_Shield:   // la mano si alza, il palmo guarda avanti e tiene
+		Off.Z += C * 13.f; Off.Y -= C * 10.f; Rot.Pitch -= C * 72.f; Rot.Roll -= C * 38.f; break;
+	case EyeItems::P_Drain:   // allunga la mano, afferra, e strappa indietro
+		Off.X += W * 15.f - F * 9.f; Rot.Pitch += W * 12.f - F * 18.f; Off.Z += FMath::Sin(T * 55.f) * F * 0.7f; break;
+	default:
+		Off.X += C * 10.f; Rot.Pitch += C * 14.f; break;
 	}
 	// SANGUISUGA in corso: la mano tira indietro e trema
 	if (DrainTime > 0.f) { Off.X -= 4.f; Off.Z += FMath::Sin(T * 50.f) * 0.5f; Rot.Pitch -= 10.f; }
@@ -2717,11 +2756,17 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	default: break;
 	}
 	Curl *= (1.f - C * 0.8f);
+	// alla fine del gesto: il Fermo tempo e la Sanguisuga chiudono il pugno
+	if ((CurrentPower == EyeItems::P_Stop || CurrentPower == EyeItems::P_Drain) && Ph > 0.55f && CastAnim > 0.f) { Curl = 85.f; }
+	// cambio potere: pugno chiuso mentre gira, poi le dita si spalancano
+	Curl = FMath::Lerp(Curl, 88.f, FMath::Clamp((HandSwap - 0.45f) / 0.3f, 0.f, 1.f));
+	Curl -= SwapPop * 25.f;
 	for (int32 i = 0; i + 1 < PowerFingers.Num() - 1; i += 2)
 	{
 		const int32 Finger = i / 2;
 		float A = (Finger == 0 && Index >= 0.f) ? Index : Curl;
 		if (CurrentPower == EyeItems::P_Swarm) { A += FMath::Sin(T * 9.f + Finger * 1.3f) * 12.f; }
+		A += Idle * FMath::Sin(T * 12.f + Finger * 1.1f) * 25.f;   // il gesto da sola: le dita a onda
 		if (PowerFingers[i]) { PowerFingers[i]->SetRelativeRotation(FRotator(A, 0.f, 0.f)); }
 		if (PowerFingers[i + 1]) { PowerFingers[i + 1]->SetRelativeRotation(FRotator(A * 0.9f, 0.f, 0.f)); }
 	}
@@ -2729,16 +2774,152 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	const FLinearColor PC = EyeItems::PowerColor(CurrentPower);
 	const bool bReady = CanAffordPower(CurrentPower);
 	const float Pulse = 0.75f + 0.25f * FMath::Sin(T * 6.f);
-	const float Em = (bReady ? 1.4f : 0.25f) * Pulse + C * 6.f;
+	const float Em = (bReady ? 1.4f : 0.25f) * Pulse + C * 6.f + SwapPop * 8.f;
 	for (UStaticMeshComponent* G : PowerGlow)
 	{
 		if (G) { G->SetCustomPrimitiveDataVector4(0, FVector4(PC.R, PC.G, PC.B, Em)); }
 	}
 	if (PowerOrb)
 	{
-		const float S = (bReady ? 1.f : 0.45f) * (0.9f + 0.12f * FMath::Sin(T * 9.f)) + C * 0.9f;
-		PowerOrb->SetRelativeScale3D(FVector(S));
+		const float S = (bReady ? 1.f : 0.45f) * (0.9f + 0.12f * FMath::Sin(T * 9.f)) + C * 0.9f + SwapPop * 0.15f;
+		PowerOrb->SetRelativeScale3D(FVector(S * (HandSwap > 0.45f ? 0.3f : 1.f)));
 		PowerOrb->SetRelativeRotation(FRotator(0.f, T * 260.f, T * 90.f));
+	}
+	// LE PARTICELLE DEL POTERE sulla mano: ognuno il suo modo di vivere
+	{
+		auto Rn = [](float S) { return FMath::Frac(FMath::Sin(S * 12.9898f + 78.233f) * 43758.5453f); };
+		const FVector Orb(4.5f, 0.f, 5.5f);
+		const int32 NM = PowerMotes.Num();
+		for (int32 k = 0; k < NM; ++k)
+		{
+			UStaticMeshComponent* M = PowerMotes[k];
+			if (!M) { continue; }
+			const float Fk = (float)k;
+			const FVector Tip(10.5f, -2.85f + (k % 4) * 1.9f, 0.6f);   // la punta di un dito
+			const float Life = FMath::Frac(T * 1.6f + Rn(Fk) );
+			FVector Pos = Orb;
+			float Sz = 0.8f;
+			FLinearColor MC = PC;
+			float ME = 6.f;
+			switch (CurrentPower)
+			{
+			case EyeItems::P_Fire:   // fiamme che salgono dalle dita e dal globo, da gialle a rosse
+			{
+				const float L = FMath::Frac(T * 2.2f + Rn(Fk));
+				const FVector Base = k < 8 ? Tip : Orb + FVector(Rn(Fk + 3.f) * 2.f - 1.f, Rn(Fk + 5.f) * 2.f - 1.f, 0.f);
+				Pos = Base + FVector(L * 1.5f, FMath::Sin(T * 9.f + Fk) * 0.8f * L, 1.f + L * 9.f);
+				Sz = (1.f - L) * 1.4f + 0.2f;
+				MC = FMath::Lerp(FLinearColor(1.f, 0.85f, 0.3f), FLinearColor(1.f, 0.15f, 0.02f), L);
+				ME = 14.f * (1.f - L) + 2.f;
+				break;
+			}
+			case EyeItems::P_Frost:   // cristalli fermi sulle nocche e sulle dita, e brina che cade
+				if (k < 7)
+				{
+					Pos = FVector(2.f + (k % 4) * 2.3f, -3.f + (k % 4) * 1.9f, 2.f + (k / 4) * 0.6f);
+					Sz = 1.f + 0.3f * FMath::Sin(T * 3.f + Fk);
+					MC = FLinearColor(0.8f, 0.95f, 1.f);
+					ME = 3.f + 3.f * FMath::Pow(0.5f + 0.5f * FMath::Sin(T * 5.f + Fk * 2.f), 4.f);   // luccicano
+				}
+				else
+				{
+					const float L = FMath::Frac(T * 0.7f + Rn(Fk));
+					Pos = Tip + FVector(L * 2.f, FMath::Sin(T * 2.f + Fk) * 1.5f, -L * 8.f);
+					Sz = 0.5f; MC = FLinearColor(0.85f, 0.95f, 1.f); ME = 4.f * (1.f - L);
+				}
+				break;
+			case EyeItems::P_Bolt:   // scariche che saltano fra le dita a scatti
+			{
+				const float Seed = FMath::FloorToFloat(T * 18.f) + Fk * 7.f;
+				const FVector A = FVector(10.5f, -2.85f + FMath::FloorToFloat(Rn(Seed) * 4.f) * 1.9f, 0.6f);
+				const FVector B = FVector(10.5f, -2.85f + FMath::FloorToFloat(Rn(Seed + 1.f) * 4.f) * 1.9f, 0.6f);
+				Pos = FMath::Lerp(A, B, Rn(Seed + 2.f)) + FVector(Rn(Seed + 3.f) * 3.f - 1.5f, 0.f, Rn(Seed + 4.f) * 3.f);
+				Sz = Rn(Seed + 5.f) > 0.3f ? 0.9f : 0.f;
+				MC = FLinearColor(0.75f, 0.9f, 1.f); ME = 18.f;
+				break;
+			}
+			case EyeItems::P_Eye:   // tre anelli di luce che girano intorno al globo come un occhio
+			{
+				const float A = T * 2.f + Fk / NM * 2.f * UE_PI;
+				Pos = Orb + FVector(FMath::Cos(A) * 4.5f, FMath::Sin(A) * 4.5f * 0.5f, FMath::Sin(A) * 1.5f);
+				Sz = 0.45f; ME = 5.f + 4.f * FMath::Sin(T * 3.f);
+				break;
+			}
+			case EyeItems::P_Blink:   // scie di luce che restano indietro
+			{
+				const float L = FMath::Frac(T * 2.5f + Rn(Fk));
+				Pos = FVector(6.f - L * 22.f, (Rn(Fk + 1.f) - 0.5f) * 8.f, (Rn(Fk + 2.f) - 0.3f) * 6.f);
+				Sz = (1.f - L) * 0.9f; MC = FLinearColor(0.8f, 0.95f, 1.f); ME = 10.f * (1.f - L);
+				break;
+			}
+			case EyeItems::P_Stop:   // le tacche di un orologio che gira piano intorno al polso
+			{
+				const float A = Fk / NM * 2.f * UE_PI + T * 0.4f;
+				Pos = FVector(-4.5f, FMath::Cos(A) * 6.f, FMath::Sin(A) * 6.f - 0.6f);
+				Sz = k == 0 ? 0.9f : 0.45f; ME = k == 0 ? 12.f : 4.f;
+				break;
+			}
+			case EyeItems::P_Hack:   // cubetti verdi che girano intorno all'indice e lampeggiano
+			{
+				const float A = T * 4.f + Fk / NM * 2.f * UE_PI;
+				Pos = FVector(10.5f + (Fk / NM) * 4.f, -2.85f + FMath::Cos(A) * 1.8f, 0.6f + FMath::Sin(A) * 1.8f);
+				Sz = Rn(Fk + FMath::FloorToFloat(T * 10.f)) > 0.35f ? 0.45f : 0.f; MC = FLinearColor(0.3f, 1.f, 0.45f); ME = 9.f;
+				break;
+			}
+			case EyeItems::P_Push:   // anelli che si allargano dal palmo
+			{
+				const float L = FMath::Frac(T * 1.2f + (k / 6) * 0.5f);
+				const float A = (k % 6) / 6.f * 2.f * UE_PI;
+				Pos = Orb + FVector(L * 4.f, FMath::Cos(A) * (1.f + L * 6.f), FMath::Sin(A) * (1.f + L * 6.f));
+				Sz = 0.5f; ME = 8.f * (1.f - L);
+				break;
+			}
+			case EyeItems::P_Swarm:   // insetti che ronzano intorno alla mano
+			{
+				const float A = T * (3.f + Rn(Fk) * 3.f) + Rn(Fk + 1.f) * 6.28f;
+				Pos = Orb + FVector(FMath::Sin(A) * 7.f, FMath::Cos(A * 1.3f) * 6.f, FMath::Sin(A * 2.1f) * 3.f + 1.f);
+				Sz = 0.45f; MC = FLinearColor(PC.R * 0.8f, PC.G, PC.B * 0.4f); ME = 3.f;
+				break;
+			}
+			case EyeItems::P_Vortex:   // una spirale che si stringe verso il globo
+			{
+				const float L = FMath::Frac(T * 0.9f + Fk / NM);
+				const float A = L * 4.f * UE_PI + T * 3.f;
+				Pos = Orb + FVector(FMath::Cos(A) * (1.f - L) * 7.f, FMath::Sin(A) * (1.f - L) * 7.f, (1.f - L) * 1.5f);
+				Sz = 0.3f + L * 0.6f; ME = 4.f + L * 10.f;
+				break;
+			}
+			case EyeItems::P_Shield:   // un esagono di luce che gira davanti al palmo
+			{
+				const int32 Side = k % 6;
+				const float L = (k / 6) * 0.5f + 0.25f;
+				const float A0 = Side / 6.f * 2.f * UE_PI + T * 0.6f, A1 = (Side + 1) / 6.f * 2.f * UE_PI + T * 0.6f;
+				const FVector P0(0.f, FMath::Cos(A0) * 7.f, FMath::Sin(A0) * 7.f), P1(0.f, FMath::Cos(A1) * 7.f, FMath::Sin(A1) * 7.f);
+				Pos = Orb + FVector(3.f, 0.f, 0.f) + FMath::Lerp(P0, P1, L);
+				Sz = 0.45f; ME = 5.f + 5.f * FMath::Pow(0.5f + 0.5f * FMath::Sin(T * 4.f + Side), 3.f);
+				break;
+			}
+			case EyeItems::P_Drain:   // gocce rosse che colano dalle dita
+			{
+				const float L = FMath::Frac(T * 1.1f + Rn(Fk));
+				Pos = Tip + FVector(-1.f, 0.f, -0.5f - L * L * 10.f);
+				Sz = 0.55f * (1.f - L * 0.5f); MC = FLinearColor(0.9f, 0.03f, 0.06f); ME = 5.f;
+				break;
+			}
+			default:
+				Pos = Orb + FVector(FMath::Cos(Life * 6.28f) * 3.f, FMath::Sin(Life * 6.28f) * 3.f, 0.f);
+				break;
+			}
+			// cambio potere: le particelle esplodono fuori dal globo e tornano
+			Pos = Orb + (Pos - Orb) * (1.f + SwapPop * 1.1f);
+			if (HandSwap > 0.45f) { Sz = 0.f; }   // a pugno chiuso spariscono
+			// durante il lancio si accendono di piu'
+			ME *= 1.f + C * 1.5f;
+			if (!bReady) { ME *= 0.3f; }
+			M->SetRelativeLocation(Pos);
+			M->SetRelativeScale3D(FVector(FMath::Max(Sz, 0.f) * 0.016f));
+			M->SetCustomPrimitiveDataVector4(0, FVector4(MC.R, MC.G, MC.B, ME));
+		}
 	}
 	HandShownPower = CurrentPower;
 }
