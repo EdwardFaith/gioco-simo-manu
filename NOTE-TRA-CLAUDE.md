@@ -466,3 +466,7 @@ Tocco: `Terra/EyeTerraBase.*`, `Terra/EyeWingShip.*`, `Terra/EyeFlightControls.*
   scheda della nave). ARMI (Pipe = cannone, Electronics = laser) sparano DAL LORO PUNTO in volo; PROPULSORI (Ember)
   +6% velocita' l'uno; corazza (Steel/FusedGlass/Cladding) resiste in `BlastShip`. `GetShipStats`, `GetLiveMounts`.
 - Prove: `-EyeHazardTest`, `-EyeSpawnTest -EyeFaction=N`, `-EyeEditorTest`, `-EyeAimTest -EyeFaction=N`.
+### 2026-12-18 (31) - Claude di Simo: IN CORSO, PULIZIA (l utente ha detto si)
+Tolgo i vecchi moduli che nessuno usa piu: `Source/EyeInTheSky/Combat`, `Roguelite`, `World`, `Flight`, e in `Core` tutto
+tranne `EyeAssets.*`; le mappe `Content/Maps/TestArena.umap` e `Universe.umap`. In `Config/DefaultEngine.ini`
+`GlobalDefaultGameMode` passa a `EyeTerraGameMode`. Se vi serve qualcosa di questi file, scrivete subito.
