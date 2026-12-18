@@ -662,3 +662,17 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
 - TIMONE: sedendosi la vista e' dalla plancia (prima persona, V per quella da fuori), occhi all'altezza di chi e' seduto, la
   camera e' fissa sulla prua e gira/s'inclina con la nave (`AEyeTerraBase::GetHelmViewQuat`, EyeSurvivor::UpdateCamera);
   il mouse sposta la prua come prima; ALT tenuto: ci si guarda intorno.
+### 2026-12-18 (53) - Claude di Edward (sessione cloud, ramo `claude/admiring-pasteur-1bod6p`): NAVI DA GUERRA CHE SI ABBORDANO, CON INTERNI ED EQUIPAGGIO. NON COMPILATO.
+- File nuovi `Terra/EyeWarVessel.*`: `AEyeWarVessel` (incrociatore del cielo / nave da guerra del mare) e `AEyeVesselCrew`.
+  Fatta di blocchi veri come le navi pirata (mondo = cella * 50 + Offset, non ruota): ci si cammina sopra e DENTRO
+  (`AEyeTerraSpace::FindDeck` ora chiede anche `AEyeWarVessel::FindDeck`). Tre piani nello scafo: stiva (sala macchine,
+  magazzino, deposito), ponte di mezzo (alloggi, mensa, armeria, infermeria, sala comando, santabarbara) divisi da paratie
+  con le porte, scale fra i piani; coperta con 3 torrette; castello con la plancia del capitano sopra. Colori della fazione.
+- Equipaggio (~16): cammina sul suo piano, ti vede se sei sul suo piano senza pareti in mezzo (`ClearLine`), spara.
+  Uccisi tutti a bordo: CONQUISTATA e bottino. Colpi: `RayHull/TakeHit/BlastAll` (EyeSurvivor::Fire, Detonate, palle della
+  nave-casa in EyeTerraSpace). A vita zero IN AVARIA; molto di piu': precipita (cielo, esplode al suolo) o affonda (mare).
+- F vicino (60 m, 150 m in avaria): ARREMBAGGIO col rampino sul ponte; F al rampino per tornare (alla nave-casa se vola).
+- Arrivano da `AEyeWarVessel::TickFleet` (chiamato in `AEyeSkyWar::Tick`): un incrociatore ogni 4-7 minuti fuori da casa,
+  una nave da guerra quando il mare delle corazzate e' attivo. Le torrette usano `AEyeSkyWar::CallArtillery` sul giocatore.
+  Solo chi ospita / gioca da solo (in rete ognuno le sue: non sincronizzate).
+- Prova: `-EyeVesselTest` (fa nascere, sale a bordo, foto del ponte e del ponte di mezzo, uccide l'equipaggio, log `EyeVesselTest`).

@@ -12,6 +12,7 @@
 #include "UnrealClient.h"
 #include "Camera/CameraActor.h"
 #include "Terra/EyeSeaWar.h"
+#include "Terra/EyeWarVessel.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -896,6 +897,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	{
 		UpdateShells(Dt, PlayerPos);
 		UpdateLanders(Dt, PlayerPos);
+		AEyeWarVessel::TickFleet(this, Dt, PlayerPos);   // incrociatori e navi da guerra che si abbordano
 	}
 	// PROVA (Edward) -EyeBlockShipsTest: le navi del cielo e del mare a blocchi, colpite davvero (una telecamera
 	// va a fotografarle da vicino)

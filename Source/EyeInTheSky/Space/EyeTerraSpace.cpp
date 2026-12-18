@@ -1,4 +1,5 @@
 #include "Space/EyeTerraSpace.h"
+#include "Terra/EyeWarVessel.h"
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeSpaceHazards.h"
 #include "Terra/EyeSkyWar.h"
@@ -176,21 +177,20 @@ bool AEyeTerraSpace::IsManning(const AEyeSurvivor* S)
 
 bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& OutOffset, const TMap<FIntVector, uint8>*& OutCells)
 {
-	AEyeTerraSpace* S = Get(Ctx);
-	if (!S)
+	if (AEyeTerraSpace* S = Get(Ctx))
 	{
-		return false;
-	}
-	for (AEyeSpacePirateShip* P : S->Pirates)
-	{
-		if (IsValid(P) && !P->IsSinking() && P->ContainsFeet(Feet))
+		for (AEyeSpacePirateShip* P : S->Pirates)
 		{
-			OutOffset = P->GetFrameOffset();
-			OutCells = &P->GetCells();
-			return true;
+			if (IsValid(P) && !P->IsSinking() && P->ContainsFeet(Feet))
+			{
+				OutOffset = P->GetFrameOffset();
+				OutCells = &P->GetCells();
+				return true;
+			}
 		}
 	}
-	return false;
+	// (Edward) le navi da guerra del cielo e del mare che si abbordano (Terra/EyeWarVessel): anche dentro
+	return AEyeWarVessel::FindDeck(Ctx, Feet, OutOffset, OutCells);
 }
 
 void AEyeTerraSpace::BeginPlay()
@@ -818,6 +818,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				{
 					if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this); Sw && Sw->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sw->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
 					if (AEyeSeaWar* Sea = AEyeSeaWar::Get(this); Sea && Sea->IsActive() && Sea->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sea->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
+					if (AEyeWarVessel* WV = AEyeWarVessel::RayHull(this, B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { WV->TakeHit(SkyHit, 60.f, 150.f, P); bHit = true; if (P) { P->MarkHit(WV->IsSinking()); } break; }
 				}
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
