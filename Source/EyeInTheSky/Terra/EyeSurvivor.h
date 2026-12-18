@@ -138,6 +138,13 @@ struct FEyeSkinRec
 	uint8 Tag = 0;   // 1 arma, 2 mani e braccia, 3 corpo
 };
 
+/** COMBINAZIONI DEI POTERI: i segni che un potere lascia su un nemico (congelato, in fiamme, mangiato dallo sciame). */
+struct FEyePowerMark
+{
+	TWeakObjectPtr<AEyeTerraEnemy> E;
+	float T[3] = { 0.f, 0.f, 0.f };
+};
+
 UCLASS()
 class EYEINTHESKY_API AEyeSurvivor : public APawn
 {
@@ -180,6 +187,18 @@ public:
 	static void DiaryAdd(const TCHAR* Key, int32 Add = 1);
 	/** L'OCCHIO TI GUARDA: si spalanca dopo le imprese grosse. */
 	void EyeNotice();
+	/** COMBINAZIONI: segni sui nemici e la scritta grande quando due poteri si sommano. */
+	enum { PM_Frozen = 0, PM_Burning = 1, PM_Swarmed = 2 };
+	void MarkEnemy(AEyeTerraEnemy* E, int32 Kind, float Secs);
+	bool HasMark(const AEyeTerraEnemy* E, int32 Kind) const;
+	void ClearMark(const AEyeTerraEnemy* E, int32 Kind);
+	void PowerCombo(const TCHAR* Name, const FVector& At, const FLinearColor& C);
+	void Shatter(AEyeTerraEnemy* E);
+	void UpdatePowerMarks(float Dt);
+	void FireCombos(const FVector& At, float Rad);
+	const FString& GetPowerComboText() const { return PowerComboText; }
+	float GetPowerComboTime() const { return PowerComboTime; }
+	FLinearColor GetPowerComboColor() const { return PowerComboColor; }
 	/** RETE: i poteri viaggiano come "colpi" con questo numero + il potere (vedi Multicast_Shot). */
 	static constexpr uint8 PowerNetBase = 210;
 	/** Un potere lanciato da un altro giocatore: effetti per tutti, e chi ospita lo applica ai nemici. */
@@ -595,6 +614,11 @@ private:
 	float PowerEnergy = 100.f;
 	float EnergyWait = 0.f;   // dopo un lancio la barra aspetta un attimo prima di risalire
 	float EnergyFlash = 0.f;   // la barra lampeggia rossa quando non basta
+	TArray<FEyePowerMark> PowerMarks;
+	FString PowerComboText;
+	float PowerComboTime = 0.f;
+	FLinearColor PowerComboColor = FLinearColor::White;
+	bool bVortexFire = false;   // TORNADO DI FUOCO: una fiamma e' finita nel vortice
 	FString TitleName, TitleSub;
 	float TitleTime = -1.f;
 	float LastTitle = -100.f;

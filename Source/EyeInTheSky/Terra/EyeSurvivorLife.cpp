@@ -741,6 +741,153 @@ void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector&
 }
 
 // ----------------------------------------------------------------------
+// COMBINAZIONI DEI POTERI
+//  FRANTUMATO       Gelo, poi Telecinesi o Fulmine: il nemico congelato va in pezzi
+//  SCIOLTO          Gelo, poi Fiamma: il ghiaccio esplode in vapore bollente
+//  TEMPESTA         Fulmine mentre c'e' un Vortice: la scarica colpisce tutti quelli risucchiati
+//  TORNADO DI FUOCO Fiamma dentro il Vortice: il vortice brucia ed esplode molto piu' forte
+//  SCIAME IN FIAMME Fiamma su chi ha lo Sciame addosso: gli insetti bruciano e il fuoco salta ai vicini
+// ----------------------------------------------------------------------
+void AEyeSurvivor::MarkEnemy(AEyeTerraEnemy* E, int32 Kind, float Secs)
+{
+	if (!E || Kind < 0 || Kind > 2) { return; }
+	for (FEyePowerMark& M : PowerMarks)
+	{
+		if (M.E.Get() == E) { M.T[Kind] = FMath::Max(M.T[Kind], Secs); return; }
+	}
+	FEyePowerMark M;
+	M.E = E;
+	M.T[Kind] = Secs;
+	PowerMarks.Add(M);
+}
+
+bool AEyeSurvivor::HasMark(const AEyeTerraEnemy* E, int32 Kind) const
+{
+	if (!E || Kind < 0 || Kind > 2) { return false; }
+	for (const FEyePowerMark& M : PowerMarks)
+	{
+		if (M.E.Get() == E) { return M.T[Kind] > 0.f; }
+	}
+	return false;
+}
+
+void AEyeSurvivor::ClearMark(const AEyeTerraEnemy* E, int32 Kind)
+{
+	for (FEyePowerMark& M : PowerMarks)
+	{
+		if (M.E.Get() == E && Kind >= 0 && Kind <= 2) { M.T[Kind] = 0.f; }
+	}
+}
+
+void AEyeSurvivor::PowerCombo(const TCHAR* Name, const FVector& At, const FLinearColor& C)
+{
+	PowerComboText = FString::Printf(TEXT("COMBO: %s!"), Name);
+	PowerComboTime = 1.8f;
+	PowerComboColor = C;
+	AddPowerEnergy(15.f);   // il premio: un po' di energia
+	HitStop(0.08f);
+	Trauma = FMath::Min(1.f, Trauma + 0.4f);
+	HitMarker = 0.3f;
+	DiaryAdd(TEXT("Diario.Combo"));
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bell"), 0.7f, 1.5f); S->Play(TEXT("explosion_near"), At, 0.6f, 1.3f, 8000.f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(At, C, 14.f, 1400.f, 0.3f); }
+	UE_LOG(LogTemp, Display, TEXT("EyeCombo: %s"), Name);
+}
+
+void AEyeSurvivor::Shatter(AEyeTerraEnemy* E)
+{
+	if (!E || E->IsDead()) { return; }
+	const FVector C = E->GetCenter();
+	ClearMark(E, PM_Frozen);
+	FDamageEvent Ev;
+	E->TakeDamage(120.f + PowerLevel * 40.f, Ev, GetController(), this);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FLinearColor Ice(0.7f, 0.95f, 1.f);
+		FX->LightShards(C, 30, Ice, 800.f);
+		FX->Debris(C, FLinearColor(0.75f, 0.9f, 1.f), 24, FVector(0, 0, 300.f), 900.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("glass_hit"), C, 1.f, 0.6f, 6000.f); }
+	PowerCombo(TEXT("FRANTUMATO"), C, FLinearColor(0.7f, 0.95f, 1.f));
+}
+
+// i segni passano col tempo; chi brucia prende danno, chi e' congelato fuma di freddo
+void AEyeSurvivor::UpdatePowerMarks(float Dt)
+{
+	PowerComboTime = FMath::Max(0.f, PowerComboTime - Dt);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	for (int32 i = PowerMarks.Num() - 1; i >= 0; --i)
+	{
+		FEyePowerMark& M = PowerMarks[i];
+		AEyeTerraEnemy* E = M.E.Get();
+		if (!E || E->IsDead()) { PowerMarks.RemoveAtSwap(i); continue; }
+		const FVector C = E->GetCenter();
+		if (M.T[PM_Frozen] > 0.f)
+		{
+			E->SetSlowed(0.3f);
+			if (FX && FMath::FRand() < Dt * 6.f) { FX->LightShards(C + FMath::VRand() * 40.f, 2, FLinearColor(0.7f, 0.95f, 1.f), 80.f); }
+		}
+		if (M.T[PM_Burning] > 0.f && !bRemote)
+		{
+			FDamageEvent Ev;
+			E->TakeDamage((12.f + PowerLevel * 4.f) * Dt, Ev, GetController(), this);
+			if (FX && FMath::FRand() < Dt * 10.f) { FX->Sparks(C + FMath::VRand() * 30.f, FVector(0, 0, 1), 4, PowerColor(P_Fire), 300.f); }
+			if (FX && FMath::FRand() < Dt * 3.f) { FX->Smoke(C, 1, 50.f, FLinearColor(0.1f, 0.08f, 0.06f, 0.6f), 1.5f, 80.f); }
+		}
+		bool bAny = false;
+		for (float& T : M.T) { T = FMath::Max(0.f, T - Dt); bAny |= T > 0.f; }
+		if (!bAny) { PowerMarks.RemoveAtSwap(i); }
+	}
+}
+
+// una fiamma e' esplosa in At (raggio Rad): cerca le combinazioni
+void AEyeSurvivor::FireCombos(const FVector& At, float Rad)
+{
+	// TORNADO DI FUOCO
+	if (VortexTime > 0.f && !bVortexFire && FVector::Dist(At, VortexPos) < 1000.f)
+	{
+		bVortexFire = true;
+		PowerCombo(TEXT("TORNADO DI FUOCO"), VortexPos, PowerColor(P_Fire));
+	}
+	bool bMelt = false, bSwarm = false;
+	FVector MeltAt = At, SwarmAt = At;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsAlly()) { continue; }
+		const float D = FVector::Dist(It->GetCenter(), At);
+		if (D > FMath::Max(Rad * 1.6f + 150.f, 500.f)) { continue; }   // anche se vicino a te l'esplosione e' piccola
+		FDamageEvent Ev;
+		if (HasMark(*It, PM_Frozen))
+		{
+			// SCIOLTO: il ghiaccio diventa vapore bollente
+			ClearMark(*It, PM_Frozen);
+			It->TakeDamage(80.f + PowerLevel * 25.f, Ev, GetController(), this);
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(It->GetCenter(), 6, 120.f, FLinearColor(0.9f, 0.9f, 0.95f, 0.6f), 2.5f, 120.f); }
+			bMelt = true;
+			MeltAt = It->GetCenter();
+		}
+		if (HasMark(*It, PM_Swarmed))
+		{
+			// SCIAME IN FIAMME: chi ha gli insetti addosso prende fuoco, e il fuoco salta ai vicini
+			ClearMark(*It, PM_Swarmed);
+			It->TakeDamage(50.f + PowerLevel * 15.f, Ev, GetController(), this);
+			for (TActorIterator<AEyeTerraEnemy> J(GetWorld()); J; ++J)
+			{
+				if (!J->IsDead() && !J->IsAlly() && FVector::Dist(J->GetCenter(), It->GetCenter()) < 700.f) { MarkEnemy(*J, PM_Burning, 5.f); }
+			}
+			bSwarm = true;
+			SwarmAt = It->GetCenter();
+		}
+		else
+		{
+			MarkEnemy(*It, PM_Burning, 2.5f);   // la fiamma lascia bruciare un po'
+		}
+	}
+	if (bMelt) { PowerCombo(TEXT("SCIOLTO"), MeltAt, FLinearColor(1.f, 0.85f, 0.7f)); }
+	if (bSwarm) { PowerCombo(TEXT("SCIAME IN FIAMME"), SwarmAt, FLinearColor(1.f, 0.6f, 0.1f)); }
+}
+
+// ----------------------------------------------------------------------
 // LOCK ON: alla guida (nave-casa o navetta) il tasto destro aggancia la nave nemica piu' vicina al mirino;
 // un altro tocco la sgancia. Agganciata: i cannoni mirano dove SARA' e la nave la segue piano.
 // ----------------------------------------------------------------------
@@ -1021,6 +1168,55 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			++HS;
 		}
 	}
+	// -EyeComboTest: le cinque combinazioni, ognuna davanti al nemico piu' vicino (log EyeCombo, foto del frantumato)
+	static const bool bComboTest = FParse::Param(FCommandLine::Get(), TEXT("EyeComboTest"));
+	if (bComboTest && !bRemote)
+	{
+		static int32 CS = 0;
+		static float CNext = 20.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		auto GoNear = [this]()
+		{
+			AEyeTerraEnemy* Near = nullptr;
+			float ND = 1e12f;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && !It->IsAlly()) { const float D = FVector::DistSquared(It->GetCenter(), GetActorLocation()); if (D < ND) { ND = D; Near = *It; } } }
+			if (!Near) { return (AEyeTerraEnemy*)nullptr; }
+			const FVector C = Near->GetCenter();
+			Teleport(C + FVector(450.f, 0.f, 500.f));   // sopra e un po' di lato: niente muri fra me e lui
+			const FRotator Look = (C - (C + FVector(450.f, 0.f, 710.f))).Rotation();
+			SetView(Look.Yaw, Look.Pitch);
+			return Near;
+		};
+		auto Cast = [this](int32 Pw) { CurrentPower = Pw; PowerCD[Pw] = 0.f; PowerEnergy = 100.f; SetPowerHand(true); UsePower(); };
+		static TWeakObjectPtr<AEyeTerraEnemy> CT;
+		if (Tm > CNext)
+		{
+			switch (CS)
+			{
+			case 0: CT = GoNear(); CNext = Tm + 0.5f; break;
+			case 1: Cast(P_Frost); CNext = Tm + 0.5f; break;
+			case 2: Cast(P_Push); CNext = Tm + 0.05f; break;
+			case 3: FScreenshotRequest::RequestScreenshot(TEXT("EyeComboShatter"), true, false); CNext = Tm + 1.5f; break;
+			case 4: CT = GoNear(); CNext = Tm + 0.5f; break;
+			case 5: Cast(P_Frost); CNext = Tm + 0.4f; break;
+			case 6: Cast(P_Fire); CNext = Tm + 2.f; break;
+			case 7: CT = GoNear(); CNext = Tm + 0.5f; break;
+			case 8: Cast(P_Vortex); if (CT.IsValid()) { VortexPos = CT->GetCenter(); } CNext = Tm + 0.5f; break;
+			case 9: Cast(P_Bolt); CNext = Tm + 3.f; break;
+			case 10: CT = GoNear(); CNext = Tm + 0.5f; break;
+			case 11: Cast(P_Vortex); if (CT.IsValid()) { VortexPos = CT->GetCenter(); } CNext = Tm + 0.3f; break;
+			case 12: Cast(P_Fire); CNext = Tm + 0.6f; break;
+			case 13: FScreenshotRequest::RequestScreenshot(TEXT("EyeComboTornado"), true, false); CNext = Tm + 3.f; break;
+			case 14: CT = GoNear(); CNext = Tm + 0.5f; break;
+			case 15: Cast(P_Swarm); CNext = Tm + 0.4f; break;
+			case 16: if (AEyeTerraEnemy* SW = SwarmTarget.Get()) { const FVector SC = SW->GetCenter(); Teleport(SC + FVector(450.f, 0.f, 500.f)); const FRotator L2 = (SC - (SC + FVector(450.f, 0.f, 710.f))).Rotation(); SetView(L2.Yaw, L2.Pitch); UE_LOG(LogTemp, Display, TEXT("EyeComboTest: sciame su un nemico, segnato %d"), HasMark(SW, PM_Swarmed) ? 1 : 0); } CNext = Tm + 0.1f; break;
+			case 17: Cast(P_Fire); CNext = Tm + 2.5f; break;
+			case 18: UE_LOG(LogTemp, Display, TEXT("EyeComboTest: fine, energia %.0f"), PowerEnergy); FGenericPlatformMisc::RequestExit(false); break;
+			default: break;
+			}
+			++CS;
+		}
+	}
 	// -EyePowerTest: mano del potere, ruota dei poteri, gli otto poteri lanciati uno dopo l'altro (con le foto)
 	static const bool bPowerTest = FParse::Param(FCommandLine::Get(), TEXT("EyePowerTest"));
 	if (bPowerTest && !bRemote)
@@ -1106,6 +1302,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 void AEyeSurvivor::UpdateSwarm(float Dt)
 {
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UpdatePowerMarks(Dt);   // COMBINAZIONI: i segni sui nemici
 	// SCUDO: il tempo scorre; GELO/VORTICE/SANGUISUGA lavorano per qualche secondo
 	ShieldTime = FMath::Max(0.f, ShieldTime - Dt);
 	CastFlash = FMath::Max(0.f, CastFlash - Dt * 2.5f);
@@ -1142,7 +1339,11 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		}
 		if (VortexTime <= 0.f && !bRemote)   // l'esplosione: solo chi l'ha lanciato (arriva agli altri da sola)
 		{
-			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(VortexPos, 260.f + Lv * 30.f, 160.f + Lv * 40.f, this); }
+			const float VR = (260.f + Lv * 30.f) * (bVortexFire ? 1.6f : 1.f), VD = (160.f + Lv * 40.f) + (bVortexFire ? 100.f : 0.f);
+			if (bVortexFire) { FireCombos(VortexPos, VR); }   // e chi era li' brucia
+			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(VortexPos, VR, VD, this); }
+			if (bVortexFire && FX) { FX->Fireball(VortexPos, VR * 1.3f); FX->Smoke(VortexPos, 10, 200.f, FLinearColor(0.08f, 0.06f, 0.05f), 5.f, 120.f); }
+			bVortexFire = false;
 			if (FX) { FX->Flash(VortexPos, PowerColor(P_Vortex), 14.f, 2200.f, 0.5f); FX->LightShards(VortexPos, 60, PowerColor(P_Vortex), 1800.f); }
 			if (UEyeSfx* VS = UEyeSfx::Get(this)) { VS->Play(TEXT("explosion_near"), VortexPos, 1.f, 0.7f, 9000.f); }
 			Shake(this, VortexPos, 0.6f, 4000.f);
@@ -1192,6 +1393,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		// la fiamma non brucia chi la lancia: vicino a te esplode piu' piccola
 		const float Dist = FVector::Dist(At, GetEye());
 		const float Rad = FMath::Min(220.f + Lv * 30.f, FMath::Max(60.f, Dist - 200.f));
+		FireCombos(At, Rad);   // COMBINAZIONI: sciolto, sciame in fiamme, tornado di fuoco
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(At, Rad, 140.f + Lv * 40.f, this); }
 		if (FX)
 		{
@@ -1223,6 +1425,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		const float Dmg = 7.f + PowerLevel * 3.f;
 		FDamageEvent Ev;
 		T->TakeDamage(Dmg, Ev, GetController(), this);
+		MarkEnemy(T, PM_Swarmed, 3.f);   // COMBINAZIONI: con lo sciame addosso
 		T->SetSlowed(0.4f);
 		if (FX)
 		{
@@ -1264,7 +1467,7 @@ void AEyeSurvivor::UsePower()
 		FIntVector V;
 		FVector HP, HN;
 		float HD = Range;
-		if (W && W->Raycast(Eye, Fwd, Range, V, HP, HN, HD)) { return HP; }
+		if (W && W->Raycast(Eye + Fwd * 40.f, Fwd, Range, V, HP, HN, HD)) { return HP; }   // un po' avanti: la testa contro un blocco non ferma il potere
 		return Eye + Fwd * Range;
 	};
 	FVector NetAt = AimPoint(3000.f);   // RETE: dove gli altri vedono arrivare il potere
@@ -1332,6 +1535,22 @@ void AEyeSurvivor::UsePower()
 	case P_Bolt:
 	{
 		// FULMINE: la scarica salta fino a 3 nemici e li stordisce
+		// COMBINAZIONI: TEMPESTA, un fulmine mentre c'e' un vortice colpisce tutti quelli risucchiati
+		if (VortexTime > 0.f)
+		{
+			int32 NT = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || It->IsAlly() || FVector::Dist(It->GetCenter(), VortexPos) > 1300.f) { continue; }
+				if (FX) { FX->Beam(VortexPos, It->GetCenter(), PC, 6.f, 0.35f); FX->Sparks(It->GetCenter(), FVector(0, 0, 1), 16, PC, 900.f); }
+				FDamageEvent TEv;
+				It->TakeDamage(60.f + Lv * 20.f, TEv, GetController(), this);
+				It->SetSlowed(2.5f);
+				++NT;
+			}
+			if (FX) { FX->Beam(Hand, VortexPos, PC, 8.f, 0.3f); }
+			if (NT > 0) { PowerCombo(TEXT("TEMPESTA"), VortexPos, PC); }
+		}
 		TArray<AEyeTerraEnemy*> Hit;
 		AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, 3500.f, 0.93f);
 		FVector From = Hand;
@@ -1349,6 +1568,7 @@ void AEyeSurvivor::UsePower()
 			}
 			FDamageEvent Ev;
 			T->TakeDamage(k == 0 ? Dmg : Dmg * 0.7f, Ev, GetController(), this);
+			if (HasMark(T, PM_Frozen)) { Shatter(T); }   // COMBINAZIONI: congelato + fulmine = frantumato
 			T->SetSlowed(2.f + Lv * 0.5f);
 			Hit.Add(T);
 			if (k == 0) { NetAt = C; }
@@ -1369,7 +1589,7 @@ void AEyeSurvivor::UsePower()
 	{
 		// FIAMMA: una palla di fuoco che vola dove guardi ed esplode
 		FVector To = AimPoint(5000.f);
-		if (AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, FVector::Dist(Eye, To), 0.985f)) { To = T->GetCenter(); }
+		if (AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, FMath::Max(FVector::Dist(Eye, To), 700.f), 0.985f)) { To = T->GetCenter(); }
 		const float Dist = FVector::Dist(Hand, To);
 		if (FX) { FX->Tracer(Hand, To, PC, 6000.f, 14.f); FX->Flash(Hand, PC, 6.f, 400.f, 0.2f); }
 		FireBalls.Add(FVector4(To.X, To.Y, To.Z, Dist / 6000.f));
@@ -1386,6 +1606,7 @@ void AEyeSurvivor::UsePower()
 			const FVector To = It->GetCenter() - Eye;
 			const float D = To.Size();
 			if (D > 1800.f + Lv * 300.f || FVector::DotProduct(To.GetSafeNormal(), Fwd) < 0.6f) { continue; }
+			if (HasMark(*It, PM_Frozen)) { Shatter(*It); }   // COMBINAZIONI: congelato + telecinesi = frantumato
 			It->Kicked((To.GetSafeNormal() + FVector(0, 0, 0.45f)).GetSafeNormal(), this);
 			FDamageEvent Ev;
 			It->TakeDamage(20.f + Lv * 10.f, Ev, GetController(), this);
@@ -1433,6 +1654,7 @@ void AEyeSurvivor::UsePower()
 			const float D = To.Size();
 			if (D > 1600.f + Lv * 300.f || FVector::DotProduct(To.GetSafeNormal(), Fwd) < 0.75f) { continue; }
 			It->SetSlowed(4.f + Lv * 1.5f);
+			MarkEnemy(*It, PM_Frozen, 4.f + Lv * 1.5f);   // COMBINAZIONI: congelato
 			FDamageEvent Ev;
 			It->TakeDamage(25.f + Lv * 10.f, Ev, GetController(), this);
 			if (FX) { FX->LightShards(It->GetCenter(), 18, PC, 300.f); FX->Smoke(It->GetCenter(), 2, 80.f, FLinearColor(0.75f, 0.9f, 1.f, 0.6f), 2.5f, 10.f); }

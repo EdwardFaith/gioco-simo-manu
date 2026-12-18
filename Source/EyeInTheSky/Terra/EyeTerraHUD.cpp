@@ -498,6 +498,18 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	// COMBINAZIONI: la scritta grande sotto il mirino (cresce e sfuma)
+	if (!bMenu && P->GetPowerComboTime() > 0.f)
+	{
+		const float CT = P->GetPowerComboTime();
+		const float A = FMath::Clamp(CT / 0.5f, 0.f, 1.f);
+		const float Pop = 1.f + FMath::Clamp((CT - 1.5f) / 0.3f, 0.f, 1.f) * 0.5f;
+		const FLinearColor C = P->GetPowerComboColor();
+		Text(P->GetPowerComboText(), SW * 0.5f + 2.f * U, SH * 0.36f + 2.f * U, FLinearColor(0.f, 0.f, 0.f, 0.7f * A), 1.1f * Pop * U, true);
+		Text(P->GetPowerComboText(), SW * 0.5f, SH * 0.36f, FLinearColor(C.R, C.G, C.B, A), 1.1f * Pop * U, true);
+		Text(TEXT("+15 ENERGIA"), SW * 0.5f, SH * 0.36f + 38.f * U, FLinearColor(1.f, 1.f, 1.f, 0.8f * A), 0.5f * U, true);
+	}
+
 	// POTERI: il bordo dello schermo si accende del colore del potere appena lanciato; lo SCUDO lascia una cornice blu
 	if (!bMenu && (P->GetCastFlash() > 0.f || P->GetShieldTime() > 0.f))
 	{
@@ -988,7 +1000,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	// Combo e punti
-	if (P->GetCombo() > 1 && P->GetComboTime() > 0.f)
+	if (P->GetCombo() > 1 && P->GetPowerComboTime() > 0.f)
 	{
 		const float Shake = FMath::Sin(T * 40.f) * 2.f * U;
 		const float X = SW - 60.f * U, Y = 120.f * U;
@@ -996,7 +1008,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(C, X - TextWidth(C, 1.8f * U) + Shake, Y, FLinearColor(1.f, 0.85f, 0.2f), 1.8f * U);
 		const FString& Word = P->GetComboWord();
 		Text(Word, X - TextWidth(Word, 1.1f * U), Y + 54.f * U, CBlood, 1.1f * U);
-		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetComboTime() / 4.f, 0.f, 1.f), 4.f * U);
+		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetPowerComboTime() / 4.f, 0.f, 1.f), 4.f * U);
 	}
 	Text(FString::Printf(TEXT("%d"), P->GetScore()), SW - 180.f * U, 60.f * U, CDim, 0.9f * U);
 	Text(TEXT("TAB ragno   M mappa   B costruisci"), SW - 30.f * U - TextWidth(TEXT("TAB ragno   M mappa   B costruisci"), 0.45f * U), SH - 30.f * U, CDim * FLinearColor(1, 1, 1, 0.6f), 0.45f * U);

@@ -650,3 +650,11 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
 - `Terra/EyeSurvivorFaction.cpp` (`ApplyFactionLook`): pezzi della fazione anche sulla mano dei poteri (Q), in `FactionExtras`
   (`PowerExtrasStart`): Fnord artigli ricurvi + chitina + sacche verdi; Fedeli anelli d'oro con rune, punte d'avorio, rosario;
   Seguaci piastre d'acciaio, led rossi sulle dita, bracciale con l'occhio rosso. Prova `-EyeHandTest` (foto EyeHand_0..2).
+### 2026-12-18 (49) - Claude di Simo: FATTO, COMBINAZIONI DEI POTERI. File liberi.
+- `Terra/EyeSurvivorLife.cpp`: segni sui nemici (`FEyePowerMark`, `MarkEnemy/HasMark/ClearMark`, `UpdatePowerMarks`:
+  congelato = rallenta, in fiamme = danno nel tempo). Combo (`PowerCombo`: scritta grande, +15 energia, rallentatore, diario):
+  FRANTUMATO (Gelo + Telecinesi/Fulmine, `Shatter`), SCIOLTO (Gelo + Fiamma), TEMPESTA (Fulmine con un Vortice attivo),
+  TORNADO DI FUOCO (Fiamma dentro il Vortice, `bVortexFire`), SCIAME IN FIAMME (Fiamma su chi ha lo Sciame). `FireCombos`
+  si controlla PRIMA dell'esplosione (se no il nemico e' gia' morto). Fiamma: il punto di mira parte 40 cm avanti all'occhio.
+- Nomi: c'era gia' `Combo`/`GetComboTime` (corpo a corpo): i miei sono `PowerCombo`/`GetPowerComboTime`.
+- Prova `-EyeComboTest` (log `EyeCombo:`), scheda POTERI con le 5 combo, diario "Combinazioni riuscite".
