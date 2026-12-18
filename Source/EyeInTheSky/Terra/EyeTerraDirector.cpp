@@ -1,6 +1,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyeArmy.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -640,6 +641,8 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	{
 		UpdateWar(Dt, Player);
 	}
+	// FASE F: i fronti di trincea vicini si accendono (battaglie campali)
+	AEyeFront::UpdateAll(this, Player, Dt);
 
 	// Un essere celeste scende a guardare. Di notte sono di piu' (e peggiori)
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
@@ -863,6 +866,14 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 					FPointDamageEvent Ev(B.Damage, Hit, Dir, nullptr);
 					if (!B.bCosmetic)
 					E->TakeDamage(B.Damage, Ev, nullptr, B.Owner.Get());
+					bDone = true;
+					End = Hit.ImpactPoint;
+				}
+				else if (AEyeVehicle* Veh = Cast<AEyeVehicle>(Hit.GetActor()))
+				{
+					// i carri e le macchine: le pallottole scheggiano i blocchi della carrozzeria
+					FPointDamageEvent Ev(B.Damage * 0.35f, Hit, Dir, nullptr);
+					if (!B.bCosmetic && !(B.bFriendly && !Veh->IsArmy())) { Veh->TakeDamage(Ev.Damage, Ev, nullptr, B.Owner.Get()); }
 					bDone = true;
 					End = Hit.ImpactPoint;
 				}

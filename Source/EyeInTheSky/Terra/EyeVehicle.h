@@ -62,6 +62,16 @@ public:
 	/** Il cannone del carro (clic; o dalle prove). */
 	void FireCannon();
 
+	/** FASE F: un carro DEGLI ESERCITI. Senza nessuno dentro si guida da solo: va verso Goal (poi ci gira
+	 *  attorno), la torretta segue il nemico piu' vicino e il cannone spara. Team come i soldati (EyeTeam).
+	 *  bHostile: spara anche a te. La carrozzeria prende il colore dell'esercito. */
+	void MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal, const FLinearColor& Tint);
+	void SetArmyGoal(const FVector& InGoal) { ArmyGoal = InGoal; }
+	bool IsArmy() const { return bArmy; }
+	uint8 GetArmyTeam() const { return ArmyTeam; }
+	/** E' un nemico di quel soldato? (per i bersagli dei soldati e dei carri) */
+	bool IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) const;
+
 	/** Il veicolo ha la sua vita: colpi ed esplosioni li prende la carrozzeria, a chi guida ne arriva poco
 	 *  (jeep aperta un po', auto quasi niente, carro niente). A zero esplode e ti butta fuori. */
 	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
@@ -126,6 +136,17 @@ private:
 	TWeakObjectPtr<AEyeSurvivor> Driver;
 	float EyeHeight = 165.f;
 
+	// l'esercito (MakeArmy)
+	bool bArmy = false;
+	uint8 ArmyTeam = 0;
+	bool bArmyHostile = false;
+	FVector ArmyGoal = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> ArmyTarget;
+	float ArmyThink = 0.f;
+	float ArmyAimYaw = 0.f;
+	float ArmyPatrol = 0.f;
+	void ArmyDrive(float Dt, float& OutThr, float& OutSteer);
+	void FireCannonDir(const FVector& Dir, AActor* Who);
 	bool bScriptDrive = false;
 	float ScriptThrottle = 0.f, ScriptSteer = 0.f;
 };

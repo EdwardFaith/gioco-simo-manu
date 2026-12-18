@@ -963,6 +963,7 @@ void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
 	PM->SetWorldLocation(F.Origin);
 	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
 	PM->SetMaterial(0, VoxelMaterial);
+	PM->SetCustomPrimitiveDataFloat(9, 1.f);
 	F.Mesh = PM;
 	F.TiltRate = FRotator(FMath::FRandRange(-6.f, 6.f), 0.f, FMath::FRandRange(-6.f, 6.f));
 	const FVector Center = F.Origin + FVector(Cells.Num() > 0 ? 25.f : 0.f);
@@ -1693,6 +1694,9 @@ void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const F
 	{
 		return;
 	}
+	// navi, giganti, pezzi staccati: niente curva del pianeta (M_Voxel, dato 9 = Flat). Con la curva i blocchi
+	// si spostavano ognuno un po' diverso secondo la distanza dalla telecamera e in volo "viaggiavano" sulla nave.
+	PM->SetCustomPrimitiveDataFloat(9, 1.f);
 	TMap<FIntVector, uint8> Set;
 	Set.Reserve(Cells.Num());
 	for (const TPair<FIntVector, uint8>& C : Cells)

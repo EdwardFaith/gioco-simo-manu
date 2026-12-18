@@ -202,6 +202,7 @@ namespace EyeTerra
 		Bunker,          // il TUO bunker segreto: qui si comincia, la nave e' sul tetto
 		Skyscraper,      // un grattacielo solo, in una radura: si sale fino in cima
 		Monolith,        // forme che non dovrebbero esserci: obelischi storti, cubi sospesi, anelli
+		Front,           // FRONTE DI TRINCEA: due linee di trincee una davanti all'altra, la battaglia campale
 		Num
 	};
 	EYEINTHESKY_API const TCHAR* PlaceName(EPlace P);
@@ -248,6 +249,8 @@ namespace EyeTerra
 		bool CelestialInCell(int32 CellX, int32 CellY, FPlace& Out) const;
 		/** Grattacieli soli e monoliti (griglia da 520 voxel, fuori dalle citta'). */
 		bool WonderInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/** I FRONTI DI TRINCEA (griglia da FrontCell voxel, uno ogni due celle circa): li' si combatte. */
+		bool FrontInCell(int32 CellX, int32 CellY, FPlace& Out) const;
 		/** La stazione della metro all'incrocio (LotX, LotY) della citta', se c'e'. */
 		bool MetroAt(const FCity& City, int32 LotX, int32 LotY, FPlace& Out) const;
 		/** Il tuo bunker segreto, fuori dalla prima citta' (Center = il centro del tetto, Ground = il tetto, Floor = il pavimento). */
@@ -270,6 +273,7 @@ namespace EyeTerra
 		static constexpr int32 PlaceCell = 288;
 		static constexpr int32 CelestialCell = 1600;
 		static constexpr int32 WonderCell = 520;
+		static constexpr int32 FrontCell = 760;
 
 		static constexpr int32 LotPitch = 64;
 		static constexpr int32 StreetWidth = 14;
@@ -294,4 +298,37 @@ namespace EyeTerra
 	inline float Hash01(uint32 H) { return (H & 0xFFFFFF) / 16777216.f; }
 	inline int32 FloorDiv(int32 A, int32 B) { return (A >= 0) ? A / B : -((-A + B - 1) / B); }
 	inline int32 Mod(int32 A, int32 B) { const int32 R = A % B; return R < 0 ? R + B : R; }
+
+	/**
+	 * La forma di un FRONTE DI TRINCEA (in voxel, attorno a P.Center): U lungo il fronte, V attraverso.
+	 * Due trincee a zig-zag a V = -LineOff (lato 0) e +LineOff (lato 1); in mezzo la terra di nessuno.
+	 * La usano il generatore (scava) e il regista (mette i soldati nelle trincee).
+	 */
+	namespace FrontShape
+	{
+		constexpr int32 HalfLen = 70;
+		constexpr int32 LineOff = 30;
+		inline float Angle(const FPlace& P) { return Hash01(P.Seed * 13u + 7u) * 3.14159265f; }
+		inline void ToLocal(const FPlace& P, float X, float Y, float& U, float& V)
+		{
+			const float A = Angle(P), C = FMath::Cos(A), S = FMath::Sin(A);
+			const float DX = X - P.Center.X, DY = Y - P.Center.Y;
+			U = DX * C + DY * S;
+			V = -DX * S + DY * C;
+		}
+		inline FVector2D ToWorld(const FPlace& P, float U, float V)
+		{
+			const float A = Angle(P), C = FMath::Cos(A), S = FMath::Sin(A);
+			return FVector2D(P.Center.X + U * C - V * S, P.Center.Y + U * S + V * C);
+		}
+		/** Il centro della trincea del lato Side (0/1) al punto U: zig-zag di 16 voxel, largo 3. */
+		inline float LineV(float U, int32 Side)
+		{
+			const float T = FMath::Fmod(FMath::Abs(U + 400.f), 16.f) / 16.f;
+			const float Tri = FMath::Abs(T * 2.f - 1.f) * 2.f - 1.f;
+			return (Side == 0 ? -1.f : 1.f) * LineOff + Tri * 3.f;
+		}
+		/** Il fortino di cemento dietro la trincea del lato Side: centro U. */
+		inline float PillboxU(int32 Side) { return Side == 0 ? -56.f : 56.f; }
+	}
 }

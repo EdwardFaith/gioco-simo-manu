@@ -18,6 +18,8 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeArmy.h"
+#include "Terra/EyeVehicle.h"
 #include "Engine/DamageEvents.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
@@ -190,7 +192,7 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 void AEyeTerraSpace::BeginPlay()
 {
 	Super::BeginPlay();
-	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest"));
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest"));
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
@@ -812,23 +814,32 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	const bool bFly = Base && Base->IsFlying();
 
-	if (bFly && A > 0.85f)
+	// i pirati girano nello SPAZIO e anche nel CIELO del pianeta (richiesta dell'utente): basta volare alti
+	float Alt = 0.f;
+	if (bFly)
+	{
+		FVector HC, HF, HR;
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		if (GetHomeShip(HC, HF, HR)) { Alt = W && A < 0.5f ? HC.Z - W->GroundZ(HC) : 1e6f; }
+	}
+	const bool bHigh = bFly && (A > 0.85f || Alt > 25000.f);   // nel cielo: almeno 250 m sopra il suolo
+	if (bHigh)
 	{
 		SpaceTime += Dt;
-		if (!bWasInSpace)
+		if (A > 0.85f && !bWasInSpace)
 		{
 			bWasInSpace = true;
 			if (P) { P->ShowMessage(TEXT("LO SPAZIO. QUASSU' GIRANO I PIRATI: IN PLANCIA Q ED E SPARANO LE BORDATE"), 6.f, true); }
 		}
 	}
-	else if (A < 0.3f)
+	if (!bFly)
 	{
 		SpaceTime = 0.f;
 		bWasInSpace = false;
-		NextPirate = 8.f;
+		NextPirate = 25.f;   // nel cielo il primo arriva dopo un po' di volo
 	}
 
-	// se torni giu' (o ti allontani troppo) i pirati spariscono oltre le nuvole
+	// se ti posi (o ti allontani troppo) i pirati spariscono oltre le nuvole
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
 		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi)
@@ -836,16 +847,16 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 			continue;
 		}
 		const bool bFar = P && FVector::Dist(P->GetActorLocation(), Pi->GetCenter()) > 90000.f;
-		if (bFar || (!bFly && A < 0.3f))
+		if (bFar || !bFly)
 		{
 			Pi->Destroy();
 		}
 	}
 
-	if (!bTest && bFly && SpaceTime > NextPirate && !FindPirate(false))
+	if (!bTest && bHigh && SpaceTime > NextPirate && !FindPirate(false))
 	{
 		SpawnPirate(false);
-		NextPirate = SpaceTime + 45.f;
+		NextPirate = SpaceTime + (A > 0.85f ? 45.f : 70.f);
 	}
 }
 
@@ -1047,6 +1058,12 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		if (AEyeTerraController* TC = Cast<AEyeTerraController>(GetWorld()->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
 		FVector Cab;
 		FRotator Look;
+		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")))
+		{
+			TestStep = 120;   // FASE F: il fronte di trincea (-EyeFrontTest)
+			TestTime = 0.f;
+			break;
+		}
 		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")))
 		{
 			TestStep = 110;   // FASE E: il gigante (-EyeGiantTest)
@@ -1773,6 +1790,158 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestStep = 99;
 		}
 		break;
+	// ------------------------------------------------------------------
+	// FASE F: -EyeFrontTest. Il fronte piu' vicino: ci si va, si guarda la battaglia, un assalto, la mappa.
+	// ------------------------------------------------------------------
+	case 120:
+	{
+		static EyeTerra::FPlace GFront;
+		static bool bFound = false;
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		if (P && W && !bFound && TestTime > 1.f)
+		{
+			P->bGodMode = true;
+			TArray<EyeTerra::FPlace> Near;
+			const FVector Me = P->GetActorLocation();
+			W->GetGen().PlacesNear(FMath::FloorToInt(Me.X / EyeTerra::VoxelSize), FMath::FloorToInt(Me.Y / EyeTerra::VoxelSize), 9000, Near);
+			float BestD = 1e12f;
+			for (const EyeTerra::FPlace& Pl : Near)
+			{
+				const float D = FVector2D::Distance(FVector2D(Pl.Center), FVector2D(Me / EyeTerra::VoxelSize));
+				if (Pl.Type == EyeTerra::EPlace::Front && D < BestD) { BestD = D; GFront = Pl; bFound = true; }
+			}
+			if (!bFound) { UE_LOG(LogTemp, Error, TEXT("EyeFrontTest: nessun fronte entro 4.5 km")); FPlatformMisc::RequestExit(false); TestStep = 99; break; }
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: fronte a %.0f m (%d,%d)"), BestD * EyeTerra::VoxelSize / 100.f, GFront.Center.X, GFront.Center.Y);
+			// in fondo alle trincee, di lato: si vede tutta la terra di nessuno
+			const FVector2D XY = EyeTerra::FrontShape::ToWorld(GFront, EyeTerra::FrontShape::HalfLen + 26.f, 4.f);
+			P->Teleport(FVector(XY.X * EyeTerra::VoxelSize, XY.Y * EyeTerra::VoxelSize, (GFront.Ground + 3) * EyeTerra::VoxelSize));
+		}
+		if (bFound && P && W)
+		{
+			const FVector C(GFront.Center.X * EyeTerra::VoxelSize, GFront.Center.Y * EyeTerra::VoxelSize, GFront.Ground * EyeTerra::VoxelSize);
+			// tenere i piedi per terra mentre il mondo si carica
+			if (W->IsAreaReady(P->GetActorLocation(), 2) && TestTime < 8.f)
+			{
+				FVector F = P->GetActorLocation();
+				F.Z = W->GroundZ(F) + 4.f;
+				P->Teleport(F);
+			}
+			LookAt(C + FVector(0, 0, 150.f));
+			if (AEyeFront* Fr = AEyeFront::Nearest(this, C))
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: fronte acceso: %s (%d) contro %s (%d)"), *Fr->GetArmyName(0), Fr->CountAlive(0), *Fr->GetArmyName(1), Fr->CountAlive(1));
+				TestStep = 121;
+				TestTime = 0.f;
+			}
+			else if (TestTime > 40.f) { UE_LOG(LogTemp, Error, TEXT("EyeFrontTest: il fronte non si accende")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		}
+		break;
+	}
+	case 121:
+	case 122:
+	case 123:
+	case 124:
+	case 125:
+	{
+		AEyeFront* Fr = AEyeFront::Nearest(this, P ? P->GetActorLocation() : FVector::ZeroVector);
+		if (!Fr || !P) { TestStep = 126; break; }
+		const FVector High = Fr->LineCenter(0) + (Fr->LineCenter(0) - Fr->LineCenter(1)).GetSafeNormal2D() * 2200.f + FVector(0, 0, 1600.f);
+		if (TestStep == 121)
+		{
+			LookAt(Fr->GetActorLocation() + FVector(0, 0, 150.f));
+			if (TestTime > 7.f)
+			{
+				Shot(TEXT("EyeFront1"));
+				UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: dopo 7 s: vivi %d / %d, morti %d / %d"), Fr->CountAlive(0), Fr->CountAlive(1), Fr->GetKills(1), Fr->GetKills(0));
+				Fr->ForceAssault(0);
+				TestStep = 122;
+			}
+		}
+		else if (TestStep == 122)
+		{
+			LookAt(Fr->GetActorLocation() + FVector(0, 0, 150.f));
+			if (TestTime > 12.f)
+			{
+				Shot(TEXT("EyeFront2"));
+				UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: assalto in corso (%d): vivi %d / %d"), Fr->GetAssaulting(), Fr->CountAlive(0), Fr->CountAlive(1));
+				TestStep = 123;
+			}
+		}
+		else if (TestStep == 123)
+		{
+			// dall'alto, dietro una trincea: tenuto fermo in aria
+			if (TestTime > 12.3f) { P->Teleport(High); LookAt(Fr->LineCenter(1)); }
+			if (TestTime > 14.5f) { Shot(TEXT("EyeFront3")); TestStep = 124; }
+		}
+		else if (TestStep == 124)
+		{
+			// dentro la trincea, dietro i sacchetti, sul gradino
+			if (TestTime > 14.8f && TestTime < 15.4f) { P->Teleport(Fr->SlotPoint(0, 5) + FVector(0, 0, 10.f)); }
+			P->SetView((Fr->LineCenter(1) - Fr->LineCenter(0)).Rotation().Yaw, 2.f);
+			if (TestTime > 17.5f)
+			{
+				Shot(TEXT("EyeFront4"));
+				UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: dopo 17 s: vivi %d / %d, morti %d / %d"), Fr->CountAlive(0), Fr->CountAlive(1), Fr->GetKills(1), Fr->GetKills(0));
+				TestStep = 125;
+			}
+		}
+		else if (TestStep == 125 && TestTime > 18.f)
+		{
+			P->OpenMenu(EEyeMenu::Map);
+			TestStep = 1251;
+		}
+		break;
+	}
+	case 1251:
+		if (TestTime > 19.f) { Shot(TEXT("EyeFrontMap")); TestStep = 126; }
+		break;
+	case 126:
+		if (TestTime > 20.f)
+		{
+			if (P) { P->CloseMenu(); }
+			TestStep = 127;
+		}
+		break;
+	case 127:
+	case 128:
+	{
+		// i carri armati a blocchi: guardati da vicino, poi quanti ne restano
+		AEyeFront* Fr = AEyeFront::Nearest(this, P ? P->GetActorLocation() : FVector::ZeroVector);
+		AEyeVehicle* Tank = nullptr;
+		float Best = 1e12f;
+		for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsArmy() || !P) { continue; }
+			const float D = FVector::Dist(It->GetActorLocation(), P->GetActorLocation());
+			if (D < Best) { Best = D; Tank = *It; }
+		}
+		if (Tank && P)
+		{
+			const FVector TP = Tank->GetActorLocation();
+			const FVector Back = (TP - Fr->LineCenter(Fr->LineCenter(0).Equals(TP, 1.f) ? 1 : 0)).GetSafeNormal2D();
+			if (TestStep == 127 && TestTime < 23.f) { P->Teleport(TP + FVector(Back.Y, -Back.X, 0.f) * 900.f + FVector(0, 0, 450.f)); }
+			LookAt(TP + FVector(0, 0, 120.f));
+		}
+		if (TestStep == 127 && TestTime > 25.f)
+		{
+			Shot(TEXT("EyeFrontTank"));
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: carri %d / %d (vicino a %.0f m)"), Fr ? Fr->CountTanks(0) : -1, Fr ? Fr->CountTanks(1) : -1, Best / 100.f);
+			TestStep = 128;
+		}
+		else if (TestStep == 128 && TestTime > 45.f)
+		{
+			Shot(TEXT("EyeFrontTank2"));
+			int32 Wrecks = 0;
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsWrecked()) { ++Wrecks; } }
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: dopo 45 s: vivi %d / %d, morti %d / %d, carri %d / %d, rottami %d"),
+				Fr ? Fr->CountAlive(0) : -1, Fr ? Fr->CountAlive(1) : -1, Fr ? Fr->GetKills(1) : -1, Fr ? Fr->GetKills(0) : -1,
+				Fr ? Fr->CountTanks(0) : -1, Fr ? Fr->CountTanks(1) : -1, Wrecks);
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
 	default:
 		break;
 	}

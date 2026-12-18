@@ -167,6 +167,7 @@ void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center
 	Mesh->bNeverDistanceCull = true;
 	Mesh->RegisterComponent();
 	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+	Mesh->SetCustomPrimitiveDataFloat(9, 1.f);   // niente curva del pianeta sulla nave
 	Remesh();
 
 	Label = NewObject<UTextRenderComponent>(this);

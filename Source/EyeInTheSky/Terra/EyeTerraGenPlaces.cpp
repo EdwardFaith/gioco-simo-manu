@@ -34,6 +34,7 @@ namespace EyeTerra
 		case EPlace::Bunker: return TEXT("BASE DI FAZIONE");
 		case EPlace::Skyscraper: return TEXT("GRATTACIELO NELLA RADURA");
 		case EPlace::Monolith: return TEXT("IL MONOLITO");
+		case EPlace::Front: return TEXT("FRONTE DI TRINCEA");
 		default: return TEXT("");
 		}
 	}
@@ -93,7 +94,7 @@ namespace EyeTerra
 
 	bool FGenerator::PlaceInCell(int32 CellX, int32 CellY, FPlace& Out) const
 	{
-		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ 0x1ull;
+		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0x1ull * 0x9E3779B97F4A7C15ull);   // il tipo sparso su tutti i bit: prima le chiavi dei tipi diversi si scambiavano
 		return Cached(Key, Out, [this, CellX, CellY](FPlace& P)
 		{
 			const uint32 H = Hash(CellX, CellY, Seed ^ 0x9147u);
@@ -137,7 +138,7 @@ namespace EyeTerra
 
 	bool FGenerator::CelestialInCell(int32 CellX, int32 CellY, FPlace& Out) const
 	{
-		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ 0x2ull;
+		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0x2ull * 0x9E3779B97F4A7C15ull);   // il tipo sparso su tutti i bit: prima le chiavi dei tipi diversi si scambiavano
 		return Cached(Key, Out, [this, CellX, CellY](FPlace& P)
 		{
 			if (CellX == 0 && CellY == 0) { return false; }
@@ -172,7 +173,7 @@ namespace EyeTerra
 
 	bool FGenerator::WonderInCell(int32 CellX, int32 CellY, FPlace& Out) const
 	{
-		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ 0x3ull;
+		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0x3ull * 0x9E3779B97F4A7C15ull);   // il tipo sparso su tutti i bit: prima le chiavi dei tipi diversi si scambiavano
 		return Cached(Key, Out, [this, CellX, CellY](FPlace& P)
 		{
 			const uint32 H = Hash(CellX, CellY, Seed ^ 0x5C7Au);
@@ -213,6 +214,54 @@ namespace EyeTerra
 				// il grattacielo: quanti voxel di altezza (piani da 8), sotto il tetto del mondo
 				P.Floor = bTower ? FMath::Min(8 * (8 + (int32)(Hash01(H2 * 11u) * 11.f)), ((WorldHeight - 14 - Ground) / 8) * 8) : 0;
 				if (bTower && P.Floor < 40) { continue; }
+				P.Id = PlaceId(P.Type, P.Center);
+				return true;
+			}
+			return false;
+		});
+	}
+
+	bool FGenerator::FrontInCell(int32 CellX, int32 CellY, FPlace& Out) const
+	{
+		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0x7ull * 0x9E3779B97F4A7C15ull);   // il tipo sparso su tutti i bit: prima le chiavi dei tipi diversi si scambiavano
+		return Cached(Key, Out, [this, CellX, CellY](FPlace& P)
+		{
+			const uint32 H = Hash(CellX, CellY, Seed ^ 0xF707u);
+			if (Hash01(H) > 0.55f) { return false; }
+			const int32 Radius = 84;
+			TArray<FPlace> Homes;
+			FactionBases(Homes);
+			for (int32 Try = 0; Try < 5; ++Try)
+			{
+				const uint32 H2 = H * (Try * 11u + 5u) + 977u;
+				const int32 X = CellX * FrontCell + 110 + (int32)(Hash01(H2 * 3u) * (FrontCell - 220));
+				const int32 Y = CellY * FrontCell + 110 + (int32)(Hash01(H2 * 5u) * (FrontCell - 220));
+				int32 Ground = 0;
+				if (!PlaceOk(X, Y, Radius + 4, Ground)) { continue; }
+				bool bClear = true;
+				for (const FPlace& Home : Homes) { bClear &= FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() > Home.Radius + Radius + 260.f; }
+				for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
+				for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
+				{
+					FPlace O;
+					if (PlaceInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 40.f) { bClear = false; }
+				}
+				for (int32 cy = FloorDiv(Y, WonderCell) - 1; cy <= FloorDiv(Y, WonderCell) + 1 && bClear; ++cy)
+				for (int32 cx = FloorDiv(X, WonderCell) - 1; cx <= FloorDiv(X, WonderCell) + 1 && bClear; ++cx)
+				{
+					FPlace O;
+					if (WonderInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 40.f) { bClear = false; }
+				}
+				{
+					FPlace O;
+					if (CelestialInCell(FloorDiv(X, CelestialCell), FloorDiv(Y, CelestialCell), O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 40.f) { bClear = false; }
+				}
+				if (!bClear) { continue; }
+				P.Type = EPlace::Front;
+				P.Center = FIntPoint(X, Y);
+				P.Ground = Ground;
+				P.Radius = Radius;
+				P.Seed = H2;
 				P.Id = PlaceId(P.Type, P.Center);
 				return true;
 			}
@@ -288,6 +337,16 @@ namespace EyeTerra
 			{
 				FPlace P;
 				if (WonderInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
+			}
+		}
+		{
+			const int32 C0x = FloorDiv(X - Radius - 100, FrontCell), C1x = FloorDiv(X + Radius + 100, FrontCell);
+			const int32 C0y = FloorDiv(Y - Radius - 100, FrontCell), C1y = FloorDiv(Y + Radius + 100, FrontCell);
+			for (int32 cy = C0y; cy <= C1y; ++cy)
+			for (int32 cx = C0x; cx <= C1x; ++cx)
+			{
+				FPlace P;
+				if (FrontInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
 			}
 		}
 		// in citta': supermercati e stazioni della metro
@@ -1249,6 +1308,118 @@ namespace EyeTerra
 		}
 	}
 
+	// ------------------------------------------------------------------
+	// IL FRONTE DI TRINCEA: due trincee a zig-zag, i sacchetti, i reticolati, i crateri, i fortini
+	// ------------------------------------------------------------------
+	static void Front(FStamp& St, const FPlace& P)
+	{
+		using namespace FrontShape;
+		const int32 G = P.Ground;   // il primo voxel d'aria sopra il terreno spianato
+		const int32 R = P.Radius;
+		const int32 XA = FMath::Max(P.Center.X - R, St.X0), XB = FMath::Min(P.Center.X + R, St.X0 + ChunkSize - 1);
+		const int32 YA = FMath::Max(P.Center.Y - R, St.Y0), YB = FMath::Min(P.Center.Y + R, St.Y0 + ChunkSize - 1);
+		if (XA > XB || YA > YB) { return; }
+		static const float Comms[] = { -44.f, 0.f, 44.f };
+		for (int32 y = YA; y <= YB; ++y)
+		for (int32 x = XA; x <= XB; ++x)
+		{
+			float U, V;
+			ToLocal(P, x + 0.5f, y + 0.5f, U, V);
+			if (FMath::Abs(U) > R || FMath::Abs(V) > R) { continue; }
+			const uint32 HH = Hash(x, y, P.Seed ^ 0x7E1u);
+			// la terra di nessuno: fango bruciato, reticolati, ossa
+			if (FMath::Abs(V) < LineOff - 6 && FMath::Abs(U) < HalfLen + 6)
+			{
+				if (Hash01(HH) < 0.4f) { St.Put(x, y, G - 1, Hash01(HH * 7u) < 0.5f ? Scorched : Ash, true); }
+				const float WireD = FMath::Abs(FMath::Abs(V) - 17.f);
+				if (WireD < 0.6f && FMath::Abs(U) < HalfLen)
+				{
+					const bool bPost = FMath::Abs(FMath::Fmod(U + 400.f, 6.f) - 3.f) < 0.55f;
+					if (bPost) { St.Put(x, y, G, RustMetal, true); St.Put(x, y, G + 1, RustMetal, true); }
+					else if (Hash01(HH * 3u) < 0.75f) { St.Put(x, y, G + (Hash01(HH * 11u) < 0.5f ? 1 : 0), Rail, true); }
+				}
+				else if (Hash01(HH * 5u) < 0.012f) { St.Put(x, y, G, Bone, true); }
+				else if (Hash01(HH * 9u) < 0.004f)
+				{
+					// un tronco bruciato
+					const int32 Hh = 2 + (int32)(Hash01(HH * 13u) * 5.f);
+					for (int32 z = G; z < G + Hh; ++z) { St.Put(x, y, z, Bark, true); }
+				}
+			}
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const float Sg = Side == 0 ? -1.f : 1.f;
+				const float D = (V - LineV(U, Side)) * Sg;   // > 0 dietro la trincea, < 0 verso il nemico
+				const bool bRun = FMath::Abs(U) <= HalfLen;
+				// i camminamenti: dalla trincea all'indietro, larghi 3
+				bool bComm = false, bCommWall = false;
+				for (float C : Comms)
+				{
+					bComm |= FMath::Abs(U - C) <= 1.2f && D >= 0.f && D <= 26.f;
+					bCommWall |= FMath::Abs(U - C) <= 2.2f && D >= 0.f && D <= 27.f;
+				}
+				// il fortino di cemento dietro la trincea
+				const float PU = U - PillboxU(Side);
+				if (FMath::Abs(PU) <= 4.5f && D >= 5.f && D <= 11.5f)
+				{
+					const bool bIn = FMath::Abs(PU) <= 3.5f && D >= 6.f && D <= 10.5f;
+					for (int32 z = G - 1; z <= G + 3; ++z)
+					{
+						uint8 T = (z == G + 3 || z == G - 1 || !bIn) ? ConcreteDark : Air;
+						if (!bIn && z == G + 2 && D < 6.f && FMath::Abs(PU) <= 2.5f) { T = Air; }        // la feritoia verso il nemico
+						if (!bIn && z <= G + 1 && z >= G && D > 10.5f && FMath::Abs(PU) <= 1.f) { T = Air; }   // la porta dietro
+						St.Put(x, y, z, T, true);
+					}
+					continue;
+				}
+				// la bandiera del lato (il colore lo mette il regista con la battaglia)
+				if (FMath::Abs(U - (Side == 0 ? 14.f : -14.f)) <= 0.5f && FMath::Abs(D - 7.f) <= 0.5f)
+				{
+					for (int32 z = G; z <= G + 9; ++z) { St.Put(x, y, z, RustMetal, true); }
+				}
+				if ((bRun && FMath::Abs(D) <= 1.5f) || bComm)
+				{
+					// lo scavo: aria fino in cima, le assi sul fondo, il gradino di tiro dalla parte del nemico
+					for (int32 z = G - 4; z <= G + 3; ++z) { St.Put(x, y, z, Air, true); }
+					St.Put(x, y, G - 5, Plank, true);
+					if (bRun && D < -0.4f) { St.Put(x, y, G - 4, Plank, true); St.Put(x, y, G - 3, Plank, true); }
+				}
+				else if ((bRun && FMath::Abs(D) <= 2.6f) || bCommWall)
+				{
+					// le pareti di assi (se qui non c'e' gia' lo scavo dell'altro tratto)
+					for (int32 z = G - 5; z <= G - 1; ++z) { if (St.Get(x, y, z) != Air) { St.Put(x, y, z, (z == G - 1 && Hash01(HH * 17u) < 0.3f) ? Dirt : Plank, true); } }
+				}
+				else if (bRun && D < -2.6f && D >= -4.6f)
+				{
+					// il parapetto di sacchetti verso il nemico: una fila (dal gradino ci si vede sopra),
+					// ogni tanto un merlo piu' alto per ripararsi
+					St.Put(x, y, G, Hash01(HH * 31u) < 0.25f ? Dirt : Sand, true);
+					if (D > -3.8f && FMath::Abs(FMath::Fmod(U + 400.f, 9.f) - 4.5f) < 0.6f) { St.Put(x, y, G + 1, Sand, true); }
+				}
+				else if (bRun && D > 2.6f && D <= 4.2f && Hash01(HH * 23u) < 0.6f)
+				{
+					St.Put(x, y, G, Dirt, true);   // il terrapieno dietro
+				}
+			}
+		}
+		// i crateri delle granate nella terra di nessuno (e qualcuno sulle trincee)
+		for (int32 k = 0; k < 26; ++k)
+		{
+			const uint32 HK = Hash(k, 77, P.Seed);
+			const FVector2D C = ToWorld(P, (Hash01(HK) * 2.f - 1.f) * HalfLen, (Hash01(HK * 3u) * 2.f - 1.f) * (LineOff + 4));
+			const float Rc = 2.5f + Hash01(HK * 5u) * 4.5f;
+			for (int32 y = FMath::FloorToInt(C.Y - Rc); y <= FMath::CeilToInt(C.Y + Rc); ++y)
+			for (int32 x = FMath::FloorToInt(C.X - Rc); x <= FMath::CeilToInt(C.X + Rc); ++x)
+			{
+				const float Dd = FVector2D(x + 0.5f - C.X, y + 0.5f - C.Y).Size();
+				if (Dd > Rc) { continue; }
+				const int32 Depth = FMath::RoundToInt((1.f - Dd / Rc) * Rc * 0.6f);
+				for (int32 z = G - Depth; z <= G + 2; ++z) { if (St.Get(x, y, z) != Plank && St.Get(x, y, z) != ConcreteDark) { St.Put(x, y, z, Air, true); } }
+				if (St.Get(x, y, G - Depth - 1) != Air && St.Get(x, y, G - Depth - 1) != Plank) { St.Put(x, y, G - Depth - 1, Scorched, true); }
+			}
+		}
+	}
+
 	void StampPlace(FStamp& St, const FPlace& P)
 	{
 		switch (P.Type)
@@ -1261,6 +1432,7 @@ namespace EyeTerra
 		case EPlace::Metro: Metro(St, P); break;
 		case EPlace::Skyscraper: Skyscraper(St, P); break;
 		case EPlace::Monolith: Monolith(St, P); break;
+		case EPlace::Front: Front(St, P); break;
 		default: break;
 		}
 	}

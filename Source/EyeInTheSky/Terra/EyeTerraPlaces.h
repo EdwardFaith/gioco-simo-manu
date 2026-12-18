@@ -57,6 +57,9 @@ class EYEINTHESKY_API AEyeTerraPlaces : public AActor
 	GENERATED_BODY()
 
 public:
+	/** Gli schermi con i video: tolti su richiesta dell'utente (rimettere true per riaverli). */
+	static constexpr bool bScreensOn = false;
+
 	AEyeTerraPlaces();
 	static AEyeTerraPlaces* Get(const UObject* WorldContext);
 	virtual void BeginPlay() override;

@@ -1,4 +1,6 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeBlocks.h"
+#include "Terra/EyeVehicle.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -330,6 +332,9 @@ void AEyeTerraEnemy::BeginPlay()
 	default: BuildDaisy(); break;
 	}
 	if (EyeTeam::IsFaction(Team) && IsHuman()) { ApplyFactionLook(); }
+	if (Team == EyeTeam::Skulls && IsHuman()) { ApplySkullLook(); }
+	// TUTTO A BLOCCHI: ogni pezzo del corpo diventa cubetti (le scatole restano solo per i colpi)
+	EyeBlocks::BlockifyActor(this, BlockRes(), true);
 	Home = GetActorLocation();
 	WanderTarget = Home;
 	Yaw = FMath::FRandRange(0.f, 360.f);
@@ -343,7 +348,70 @@ void AEyeTerraEnemy::MakeSoldier(int32 InFaction, bool bFriendly)
 	Team = (uint8)(EyeTeam::FactionFirst + FMath::Clamp(InFaction, 0, 2));
 	bHostileToPlayer = !bFriendly;
 	bArmed = true;
-	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); }
+	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); ReBlock(); }
+}
+
+float AEyeTerraEnemy::BlockRes() const
+{
+	// cubetti da 4 cm per una persona, piu' grossi per chi e' grande
+	return FMath::Clamp(Half.Z / 45.f, 4.f, 12.f);
+}
+
+void AEyeTerraEnemy::ReBlock()
+{
+	if (Torso != INDEX_NONE) { EyeBlocks::Blockify(Parts[Torso].Pivot, BlockRes(), true); }
+	if (Head != INDEX_NONE) { EyeBlocks::Blockify(Parts[Head].Pivot, BlockRes(), true); }
+}
+
+void AEyeTerraEnemy::MakeSkull()
+{
+	Team = EyeTeam::Skulls;
+	bHostileToPlayer = true;
+	bArmed = true;
+	if (!Parts.IsEmpty() && IsHuman()) { ApplySkullLook(); ReBlock(); }
+}
+
+void AEyeTerraEnemy::ApplySkullLook()
+{
+	if (bSkullLook || Torso == INDEX_NONE)
+	{
+		return;
+	}
+	bSkullLook = true;
+	const FLinearColor BoneC(0.78f, 0.74f, 0.62f), BoneD(0.5f, 0.46f, 0.36f), Hole(0.008f, 0.006f, 0.005f);
+	const FLinearColor SkRag(0.035f, 0.03f, 0.028f), Rust(0.28f, 0.1f, 0.04f), SkGlow(0.6f, 1.f, 0.4f);
+	// la testa vera sparisce: al suo posto il TESCHIO (cranio, orbite vuote con la luce verde, denti)
+	if (Head != INDEX_NONE)
+	{
+		for (UStaticMeshComponent* M : Parts[Head].Meshes)
+		{
+			if (M) { PartOfMesh.Remove(M); M->DestroyComponent(); }
+		}
+		Parts[Head].Meshes.Reset();
+		AddBox(Head, FVector(0, 0, 5), FVector(7, 7, 12), BoneD, 0.8f);                     // le vertebre del collo
+		AddBox(Head, FVector(-1, 0, 25), FVector(21, 18, 20), BoneC, 0.75f);                // il cranio
+		AddBox(Head, FVector(2, 0, 34), FVector(17, 15, 6), BoneC, 0.75f);                  // la calotta
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			AddBox(Head, FVector(9.6f, s * 4.6f, 25), FVector(2.5f, 6, 6), Hole, 0.9f);           // le orbite
+			AddBox(Head, FVector(10.2f, s * 4.6f, 25), FVector(1, 1.8f, 1.8f), SkGlow, 0.2f, 0.f, 9.f);   // la luce dentro
+			AddBox(Head, FVector(6, s * 7.f, 18), FVector(8, 4, 6), BoneC * 0.9f, 0.75f);          // gli zigomi
+		}
+		AddBox(Head, FVector(10.1f, 0, 19.5f), FVector(1.5f, 3, 4), Hole, 0.9f);                // il naso
+		AddBox(Head, FVector(4, 0, 11), FVector(14, 14, 5), BoneD, 0.75f);                      // la mandibola
+		for (int32 t = 0; t < 6; ++t) { AddBox(Head, FVector(10.6f, -5.f + t * 2.f, 14.5f), FVector(1.2f, 1.4f, 2.6f), BoneC * 1.1f, 0.5f); }   // i denti
+		AddBox(Head, FVector(-1, 0, 37), FVector(23, 21, 4), Rust, 0.5f, 0.7f);                 // l'elmo arrugginito spaccato
+		AddBox(Head, FVector(-3, 0, 31), FVector(19, 22, 10), Rust * 0.8f, 0.5f, 0.7f);
+	}
+	// il cappotto a brandelli e le costole di fuori, una cartucciera di ossa
+	AddBox(Torso, FVector(12.4f, 0, 40), FVector(3, 26, 26), Hole, 0.9f);
+	for (int32 r = 0; r < 4; ++r)
+	{
+		AddBox(Torso, FVector(13.4f, 0, 31.f + r * 6.f), FVector(1.5f, 22.f - r * 1.5f, 2.f), BoneC, 0.7f);
+	}
+	AddBox(Torso, FVector(13.6f, 0, 40), FVector(1.5f, 3, 26), BoneC, 0.7f);   // lo sterno
+	AddBox(Torso, FVector(0, 0, 2), FVector(22, 34, 22), SkRag, 0.95f);
+	for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(0, s * 20.f, 55), FVector(18, 14, 10), BoneD, 0.7f, 0.f, 0.f, FRotator(0, 0, s * 14.f)); }   // spalline d'osso
 }
 
 void AEyeTerraEnemy::ApplyFactionLook()
@@ -532,6 +600,11 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 	FEyeBodyPart& P = Parts[PartIdx];
 	const float D = Damage * P.DamageMul;
 	P.HP -= D;
+	// i cubetti saltano dove arriva il colpo
+	for (USceneComponent* Ch : P.Pivot->GetAttachChildren())
+	{
+		if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->Blast(Point, FMath::Clamp(D * (bExplosive ? 0.25f : 0.12f), 4.f, 16.f), false); }
+	}
 	BleedFX(Point, Dir, FMath::Clamp((int32)(D / 6.f), 4, 22));
 	if (UEyeSfx* S = UEyeSfx::Get(this))
 	{
@@ -604,6 +677,11 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 			continue;
 		}
 		Q.bDetached = true;
+		// i cubetti del pezzo spariscono (volano via come pezzi)
+		for (USceneComponent* Ch : Q.Pivot->GetAttachChildren())
+		{
+			if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); }
+		}
 		for (UStaticMeshComponent* M : Q.Meshes)
 		{
 			if (!M->IsVisible())
@@ -852,6 +930,7 @@ namespace
 		if (!A) { return true; }
 		if (const AEyeSurvivor* S = Cast<AEyeSurvivor>(A)) { return S->IsDead(); }
 		if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A)) { return E->IsDead(); }
+		if (const AEyeVehicle* V = Cast<AEyeVehicle>(A)) { return V->IsWrecked(); }
 		return false;
 	}
 }
@@ -975,6 +1054,11 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 		WishDir = -(LastSeen - Me).GetSafeNormal2D();
 		WishSpeed = 420.f;
 		if (StateTime > 5.f) { bAlerted = false; }
+		return;
+	}
+	if (!bAlerted && bPost && IsHuman())
+	{
+		ThinkPost(Dt, Me, nullptr, false);
 		return;
 	}
 	if (!bAlerted)
@@ -1127,6 +1211,33 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	}
 	default:
 		break;
+	}
+	if (bPost && IsHuman()) { ThinkPost(Dt, Me, T, bSee); }
+}
+
+void AEyeTerraEnemy::ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee)
+{
+	// AL FRONTE: chi tiene la trincea resta sul suo gradino (un passo a destra e a sinistra), chi va
+	// all'assalto corre dritto verso la trincea nemica sparando e poi la tiene.
+	const FVector To = Post - Me;
+	const float D = To.Size2D();
+	if (!bHoldPost && D > 250.f)
+	{
+		WishDir = To.GetSafeNormal2D();
+		WishSpeed = 560.f;
+		return;
+	}
+	if (!bHoldPost) { bHoldPost = true; }
+	if (D > 70.f)
+	{
+		WishDir = To.GetSafeNormal2D();
+		WishSpeed = FMath::Min(380.f, D * 3.f);
+	}
+	else
+	{
+		WishDir = FVector::ZeroVector;
+		WishSpeed = 0.f;
+		if (!T || !bSee) { Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(PostYaw - Yaw), Dt, 2.f); }
 	}
 }
 
@@ -1606,7 +1717,10 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	bool bSeen = true;
 	for (const FEyeBodyPart& BP : Parts)
 	{
-		if (BP.Meshes.Num() && BP.Meshes[0]) { bSeen = BP.Meshes[0]->WasRecentlyRendered(0.25f); break; }
+		// (le scatole non si disegnano: conta la mesh a blocchi del pezzo)
+		const UPrimitiveComponent* Vis = BP.Meshes.Num() ? BP.Meshes[0] : nullptr;
+		for (USceneComponent* Ch : BP.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { Vis = B; break; } }
+		if (Vis) { bSeen = Vis->WasRecentlyRendered(0.25f); break; }
 	}
 	AnimSkipDt += Dt;
 	if ((bSeen && ++AnimFrame % Every == 0) || FlinchTime > 0.f)
@@ -2000,6 +2114,11 @@ bool AEyeTerraEnemy::IsEnemyOf(const AEyeTerraEnemy* Other) const
 	{
 		return false;
 	}
+	// gli uomini teschio contro tutti i vivi
+	if (A == EyeTeam::Skulls || B == EyeTeam::Skulls)
+	{
+		return Other->Kind != EEyeEnemyKind::Mourner && Kind != EEyeEnemyKind::Mourner;
+	}
 	// mostri e celesti contro tutti (ma non fra loro: hanno altro da fare)
 	if ((A == EyeTeam::Monsters || A == EyeTeam::Celestials) && (B == EyeTeam::Monsters || B == EyeTeam::Celestials))
 	{
@@ -2041,6 +2160,16 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 		if (O == this || !IsEnemyOf(O)) { continue; }
 		const float D = FVector::Dist(Me, O->GetActorLocation());
 		if (D < BestD) { BestD = D; Best = O; }
+	}
+	// i carri degli eserciti nemici (un po' meno attraenti di un uomo: non si buca la corazza col fucile)
+	if (IsHuman() || IsSkull())
+	{
+		for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsArmy() || !It->IsArmyEnemyOf(Team, bHostileToPlayer)) { continue; }
+			const float D = FVector::Dist(Me, It->GetActorLocation()) * 1.4f;
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
 	}
 	Target = Best;
 	if (Best && Best != Player && !bAlerted && Team != EyeTeam::Monsters && Kind != EEyeEnemyKind::Mourner && BestD < 3500.f)

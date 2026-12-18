@@ -63,6 +63,7 @@ namespace
 		case EPlace::Bunker: return FLinearColor(0.3f, 1.f, 0.75f);
 		case EPlace::Skyscraper: return FLinearColor(0.75f, 0.72f, 0.65f);
 		case EPlace::Monolith: return FLinearColor(0.75f, 0.2f, 1.f);
+		case EPlace::Front: return FLinearColor(0.95f, 0.35f, 0.2f);
 		default: return FLinearColor::White;
 		}
 	}
@@ -100,6 +101,7 @@ namespace
 		case EPlace::Bunker: return TEXT("H");
 		case EPlace::Skyscraper: return TEXT("T");
 		case EPlace::Monolith: return TEXT("O");
+		case EPlace::Front: return TEXT("F");
 		default: return TEXT("?");
 		}
 	}
