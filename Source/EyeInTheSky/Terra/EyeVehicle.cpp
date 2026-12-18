@@ -724,7 +724,7 @@ void AEyeVehicle::Settle(float Dt)
 	if (Pos.Z > Target + 8.f || VertVel > 50.f)
 	{
 		// in aria: cade (e vola dai dossi, se andava forte)
-		VertVel -= 1960.f * Dt;
+		VertVel -= EyeTerra::WorldGravity * Dt;   // (Edward) gravita' vera (prima il doppio)
 		Pos.Z += VertVel * Dt;
 		if (Pos.Z <= Target)
 		{
@@ -994,6 +994,8 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
 	DOREPLIFETIME(AEyeVehicle, Health);
 	DOREPLIFETIME(AEyeVehicle, bWrecked);
+	DOREPLIFETIME(AEyeVehicle, NetArmyTeam);
+	DOREPLIFETIME(AEyeVehicle, NetArmyTint);
 }
 
 void AEyeVehicle::BeginPlay()
@@ -1008,6 +1010,7 @@ void AEyeVehicle::BeginPlay()
 		EyeBlocks::BlockifyActor(this, 7.f, true);
 		bBuilt = true;
 		SeenShots = Net.Shots;
+		if (NetArmyTeam != 0 && !bArmyPainted) { bArmy = true; ArmyTeam = NetArmyTeam; PaintArmy(NetArmyTint); }
 		if (bWrecked) { WreckLook(); }
 	}
 }
@@ -1155,6 +1158,23 @@ void AEyeVehicle::MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal,
 	ArmyAimYaw = Yaw;
 	ArmyPatrol = FMath::FRandRange(0.f, 10.f);
 	MaxHealth = Health = (Kind == EEyeVehicleKind::Tank) ? 900.f : 300.f;
+	NetArmyTeam = InTeam;
+	NetArmyTint = Tint;
+	PaintArmy(Tint);
+	SetActorTickInterval(0.f);
+}
+
+void AEyeVehicle::OnRep_ArmyLook()
+{
+	if (NetArmyTeam == 0) { return; }
+	bArmy = true;
+	ArmyTeam = NetArmyTeam;
+	if (bBuilt && !bArmyPainted) { PaintArmy(NetArmyTint); }
+}
+
+void AEyeVehicle::PaintArmy(const FLinearColor& Tint)
+{
+	bArmyPainted = true;
 	// la vernice dell'esercito sulle lamiere (poi di nuovo a blocchi)
 	TArray<UStaticMeshComponent*> Ms;
 	GetComponents<UStaticMeshComponent>(Ms);
@@ -1169,15 +1189,23 @@ void AEyeVehicle::MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal,
 		M->SetCustomPrimitiveDataVector3(0, FVector(N.R, N.G, N.B));
 	}
 	EyeBlocks::BlockifyActor(this, 7.f, true);
-	SetActorTickInterval(0.f);
 }
 
 bool AEyeVehicle::IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) const
 {
 	if (!bArmy || bWrecked || OtherTeam == ArmyTeam) { return false; }
-	if (ArmyTeam == EyeTeam::Allies || (!bArmyHostile && OtherTeam == EyeTeam::Allies)) { return bOtherHostileToPlayer; }
-	return EyeTeam::IsFaction(OtherTeam) || OtherTeam == EyeTeam::Skulls || OtherTeam == EyeTeam::Monsters || OtherTeam == EyeTeam::Celestials
-		|| (OtherTeam == EyeTeam::Allies && bArmyHostile);
+	if (ArmyTeam == EyeTeam::Allies) { return bOtherHostileToPlayer; }
+	if (OtherTeam == EyeTeam::Allies)
+	{
+		// i tuoi reclutati: nemici del carro se il carro e' di un'altra fazione (o ostile a tutti)
+		if (EyeTeam::IsFaction(ArmyTeam))
+		{
+			const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+			return bArmyHostile && (!Me || Me->GetFaction() != ArmyTeam - EyeTeam::FactionFirst);
+		}
+		return bArmyHostile;
+	}
+	return EyeTeam::IsFaction(OtherTeam) || OtherTeam == EyeTeam::Skulls || OtherTeam == EyeTeam::Monsters || OtherTeam == EyeTeam::Celestials;
 }
 
 void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
@@ -1204,13 +1232,17 @@ void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
 			const float D = FVector::Dist(It->Pos, Pos) * 0.8f;   // un carro nemico prima di tutto
 			if (D < BestD) { BestD = D; Best = *It; }
 		}
-		if (bArmyHostile)
+		// (Edward) GUERRA CONDIVISA: i giocatori, ognuno con la sua fazione. Il carro di una fazione spara a chi
+		// non e' della sua (bArmyHostile = "ostile agli stranieri"); gli altri carri ostili a tutti i giocatori.
+		TArray<AEyeSurvivor*> Players;
+		EyeNet::Survivors(this, Players);
+		for (AEyeSurvivor* Pl : Players)
 		{
-			if (AEyeSurvivor* Pl = EyeNet::LocalSurvivor(this))
-			{
-				const float D = FVector::Dist(Pl->GetActorLocation(), Pos) * 1.1f;
-				if (!Pl->IsDead() && D < BestD) { BestD = D; Best = Pl; }
-			}
+			if (!Pl || Pl->IsDead()) { continue; }
+			const bool bFoe = EyeTeam::IsFaction(ArmyTeam) ? (bArmyHostile && Pl->GetFaction() != ArmyTeam - EyeTeam::FactionFirst) : bArmyHostile;
+			if (!bFoe) { continue; }
+			const float D = FVector::Dist(Pl->GetActorLocation(), Pos) * 1.1f;
+			if (D < BestD) { BestD = D; Best = Pl; }
 		}
 		ArmyTarget = Best;
 	}

@@ -1300,6 +1300,11 @@ namespace EyeTerra
 						// la radura: erba e muschio fino ai piedi del palazzo
 						S.Top = (Hash01(HH) < 0.25f) ? Moss : (Hash01(HH * 3u) < 0.12f ? RedGrass : AshGrass);
 						break;
+					case EPlace::WarBase:
+						// il piazzale di cemento della base, che sfuma nel terreno vicino alle mura
+						S.Top = (D > P.Radius - 2.f && Hash01(HH * 7u) < 0.5f) ? Dirt : ((Hash01(HH) < 0.2f) ? ConcreteDark : Concrete);
+						S.Sub = Dirt;
+						break;
 					case EPlace::Monolith:
 						S.Top = (Hash01(HH) < 0.5f) ? Ash : DarkRock;
 						S.Sub = DarkRock;

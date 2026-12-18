@@ -42,7 +42,7 @@ namespace
 	const FLinearColor Bandage(0.36f, 0.32f, 0.26f);
 	const FLinearColor DryBlood(0.09f, 0.005f, 0.004f);
 
-	constexpr float Gravity = 1500.f;
+	constexpr float Gravity = EyeTerra::WorldGravity;   // (Edward) gravita' vera (prima 1500)
 	constexpr float StandHeight = 176.f;
 	constexpr float CrouchHeight = 116.f;
 	constexpr float Radius = 28.f;
@@ -1426,7 +1426,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		const FVector Probe = Feet + Fwd * 30.f;
 		if (W->BoxBlocked(Probe, FVector(Radius, Radius, Height)) && !W->BoxBlocked(Probe + FVector(0, 0, 165), FVector(Radius, Radius, Height)) && !W->BoxBlocked(Feet + FVector(0, 0, 165), FVector(Radius, Radius, Height)))
 		{
-			Vel.Z = 560.f;
+			Vel.Z = 451.f;   // salto alto 1 m come prima (con la gravita' vera basta meno spinta)
 			Vel += Fwd * 120.f;
 		}
 	}
@@ -1595,10 +1595,24 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
 		AEyeWingShip* WingB = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;   // la tua nave personale
-		if (WingB || (ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this && ShipB->IsThirdPerson()))
+		// (Edward) VISUALE AGGANCIATA ALLA NAVE: al timone si guarda da dove guarda la nave (prua, beccheggio e
+		// rollio nelle virate); il mouse dice dove deve andare, la vista arriva con lei. ALT tenuto: sguardo libero.
+		const bool bHelmShip = ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this;
+		bool bFreeLook = false;
+		if (const APlayerController* LPC = Cast<APlayerController>(GetController())) { bFreeLook = LPC->IsInputKeyDown(EKeys::LeftAlt) || LPC->IsInputKeyDown(EKeys::RightAlt); }
+		bool bAnchor = false;
+		FRotator ShipRot = FRotator::ZeroRotator;
+		if (!bFreeLook && WingB) { ShipRot = WingB->GetRot(); bAnchor = true; }
+		else if (!bFreeLook && bHelmShip) { ShipRot = FRotationMatrix::MakeFromXZ(ShipB->GetShipForward(), ShipB->GetShipQuat().GetUpVector()).Rotator(); bAnchor = true; }
+		if (bAnchor && bHelmShip && !ShipB->IsThirdPerson())
+		{
+			// in plancia, prima persona: la testa e' attaccata alla nave
+			Camera->SetWorldRotation(FRotator(ShipRot.Pitch + SP, ShipRot.Yaw + SY, ShipRot.Roll + SR));
+		}
+		if (WingB || (bHelmShip && ShipB->IsThirdPerson()))
 		{
 			const FVector Center = WingB ? WingB->GetActorLocation() : ShipB->GetShipCenter();
-			const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
+			const FVector Dir = bAnchor ? FRotator(ShipRot.Pitch, ShipRot.Yaw, 0.f).Vector() : FRotator(Pitch, Yaw, 0.f).Vector();
 			// GAME FEEL: piu' vai forte piu' la camera resta indietro; in virata si inclina; frenando di colpo trema
 			const float ShipSpd = WingB ? WingB->GetVelocity().Size() : ShipB->GetShipVelocity().Size();
 			const float Back = FMath::Clamp(ShipSpd * 0.05f, 0.f, 2600.f);
@@ -1615,7 +1629,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			if (Accel < -9000.f) { Trauma = FMath::Max(Trauma, FMath::Min(0.55f, -Accel / 60000.f)); }
 			Camera->SetWorldLocation(ShipCam);
 			FRotator CamRot = (Center + Dir * 3000.f - ShipCam).Rotation();
-			CamRot.Roll = CamBank + SR;
+			CamRot.Roll = (bAnchor ? ShipRot.Roll * 0.6f : CamBank) + SR;   // agganciata: si inclina con la nave
 			CamRot.Pitch += SP;
 			CamRot.Yaw += SY;   // la scossa vale anche da fuori
 			Camera->SetWorldRotation(CamRot);
@@ -1946,7 +1960,7 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	{
 		FGrenade& G = Live[i];
 		G.Fuse -= Dt;
-		G.Vel.Z -= 1500.f * Dt;
+		G.Vel.Z -= EyeTerra::WorldGravity * Dt;
 		const FVector Next = G.Pos + G.Vel * Dt;
 		if (W && W->IsSolid(AEyeVoxelWorld::ToVoxel(Next)))
 		{

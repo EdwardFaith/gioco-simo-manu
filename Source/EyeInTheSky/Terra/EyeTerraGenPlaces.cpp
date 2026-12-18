@@ -35,6 +35,7 @@ namespace EyeTerra
 		case EPlace::Skyscraper: return TEXT("GRATTACIELO NELLA RADURA");
 		case EPlace::Monolith: return TEXT("IL MONOLITO");
 		case EPlace::Front: return TEXT("FRONTE DI TRINCEA");
+		case EPlace::WarBase: return TEXT("BASE DA CONQUISTARE");
 		default: return TEXT("");
 		}
 	}
@@ -269,6 +270,89 @@ namespace EyeTerra
 		});
 	}
 
+	bool FGenerator::WarBaseInCell(int32 CellX, int32 CellY, FPlace& Out) const
+	{
+		const uint64 Key = ((uint64)(uint32)CellX << 32) ^ (uint64)(uint32)CellY ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0xBull * 0x9E3779B97F4A7C15ull);
+		return Cached(Key, Out, [this, CellX, CellY](FPlace& P)
+		{
+			const uint32 H = Hash(CellX, CellY, Seed ^ 0xBA5Eu);
+			const int32 Radius = WarBaseRadius;
+			TArray<FPlace> Homes;
+			FactionBases(Homes);
+			for (int32 Try = 0; Try < 6; ++Try)
+			{
+				const uint32 H2 = H * (Try * 13u + 7u) + 1291u;
+				const int32 X = CellX * WarCell + 90 + (int32)(Hash01(H2 * 3u) * (WarCell - 180));
+				const int32 Y = CellY * WarCell + 90 + (int32)(Hash01(H2 * 5u) * (WarCell - 180));
+				int32 Ground = 0;
+				if (!PlaceOk(X, Y, Radius + 4, Ground)) { continue; }
+				// lontano dalle basi-casa delle fazioni (li' si e' al sicuro) e dagli altri luoghi
+				bool bClear = true;
+				for (const FPlace& Home : Homes) { bClear &= FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() > Home.Radius + Radius + 420.f; }
+				for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
+				for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
+				{
+					FPlace O;
+					if (PlaceInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 30.f) { bClear = false; }
+				}
+				for (int32 cy = FloorDiv(Y, WonderCell) - 1; cy <= FloorDiv(Y, WonderCell) + 1 && bClear; ++cy)
+				for (int32 cx = FloorDiv(X, WonderCell) - 1; cx <= FloorDiv(X, WonderCell) + 1 && bClear; ++cx)
+				{
+					FPlace O;
+					if (WonderInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 30.f) { bClear = false; }
+				}
+				for (int32 cy = FloorDiv(Y, FrontCell) - 1; cy <= FloorDiv(Y, FrontCell) + 1 && bClear; ++cy)
+				for (int32 cx = FloorDiv(X, FrontCell) - 1; cx <= FloorDiv(X, FrontCell) + 1 && bClear; ++cx)
+				{
+					FPlace O;
+					if (FrontInCell(cx, cy, O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 30.f) { bClear = false; }
+				}
+				{
+					FPlace O;
+					if (CelestialInCell(FloorDiv(X, CelestialCell), FloorDiv(Y, CelestialCell), O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 30.f) { bClear = false; }
+				}
+				if (!bClear) { continue; }
+				// DI CHI E' ALL'INIZIO: ogni pianeta ha tre "capitali", una per fazione; la base va alla piu' vicina.
+				// Sul pianeta-casa di una fazione la sua capitale e' la sua base-casa: il territorio attorno e' suo.
+				const int32 Pl = PlanetAt(X);
+				const int32 PCX = Pl * PlanetSpacing;
+				int32 Owner = 0;
+				float BestD = TNumericLimits<float>::Max();
+				for (int32 f = 0; f < 3; ++f)
+				{
+					FVector2f Cap((float)(PCX + (int32)((Hash01(Hash(Pl, f, Seed ^ 0xCA9u)) - 0.5f) * 9000.f)), (float)((int32)((Hash01(Hash(Pl, f + 7, Seed ^ 0xCA9u)) - 0.5f) * 9000.f)));
+					for (const FPlace& Home : Homes)
+					{
+						if (Home.Faction == f && Home.BaseIndex == 0 && PlanetAt(Home.Center.X) == Pl) { Cap = FVector2f(Home.Center.X, Home.Center.Y); }
+					}
+					const float D = FVector2f(Cap.X - X, Cap.Y - Y).Size() * (0.85f + 0.3f * Hash01(Hash(X, Y + f, Seed ^ 0x0A1u)));
+					if (D < BestD) { BestD = D; Owner = f; }
+				}
+				P.Type = EPlace::WarBase;
+				P.Center = FIntPoint(X, Y);
+				P.Ground = Ground;
+				P.Radius = Radius;
+				P.Seed = H2;
+				P.Faction = (uint8)Owner;
+				P.Id = PlaceId(P.Type, P.Center);
+				return true;
+			}
+			return false;
+		});
+	}
+
+	void FGenerator::WarNeighbors(const FPlace& Base, TArray<FPlace>& Out) const
+	{
+		Out.Reset();
+		const FIntPoint C = WarCellOf(Base.Center.X, Base.Center.Y);
+		for (int32 dy = -1; dy <= 1; ++dy)
+		for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			FPlace O;
+			if ((dx || dy) && WarBaseInCell(C.X + dx, C.Y + dy, O) && PlanetAt(O.Center.X) == PlanetAt(Base.Center.X)) { Out.Add(O); }
+		}
+	}
+
 	bool FGenerator::MetroAt(const FCity& City, int32 LotX, int32 LotY, FPlace& Out) const
 	{
 		if (City.Ground < 44)
@@ -347,6 +431,16 @@ namespace EyeTerra
 			{
 				FPlace P;
 				if (FrontInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
+			}
+		}
+		{
+			const int32 C0x = FloorDiv(X - Radius - 100, WarCell), C1x = FloorDiv(X + Radius + 100, WarCell);
+			const int32 C0y = FloorDiv(Y - Radius - 100, WarCell), C1y = FloorDiv(Y + Radius + 100, WarCell);
+			for (int32 cy = C0y; cy <= C1y; ++cy)
+			for (int32 cx = C0x; cx <= C1x; ++cx)
+			{
+				FPlace P;
+				if (WarBaseInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
 			}
 		}
 		// in citta': supermercati e stazioni della metro
@@ -1420,6 +1514,58 @@ namespace EyeTerra
 		}
 	}
 
+	// (Edward) LA BASE DA CONQUISTARE: piazzale di cemento, mura con quattro cancelli, il bunker col pennone in mezzo
+	// (la bandiera la mette AEyeWar, col colore di chi la tiene), la zona di conquista a strisce, due torrette, ripari.
+	static void WarBase(FStamp& St, const FPlace& P)
+	{
+		const int32 G = P.Ground, CX = P.Center.X, CY = P.Center.Y;
+		const float R = P.Radius - 4.f;
+		// le mura: cancelli ai quattro punti cardinali
+		const int32 Steps = FMath::CeilToInt(2.f * PI * R * 2.5f);
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			const float Ang = i * 2.f * PI / Steps;
+			bool bGate = false;
+			for (int32 g = 0; g < 4; ++g) { bGate |= FMath::Abs(FMath::FindDeltaAngleRadians(Ang, g * HALF_PI)) < 3.5f / R; }
+			if (bGate) { continue; }
+			const int32 X = CX + FMath::RoundToInt(FMath::Cos(Ang) * R), Y = CY + FMath::RoundToInt(FMath::Sin(Ang) * R);
+			const uint32 HH = Hash(X, Y, P.Seed);
+			for (int32 z = G - 1; z < G + 4; ++z) { St.Put(X, Y, z, (Hash01(HH + z) < 0.25f) ? ConcreteDark : Concrete, true); }
+			if ((i % 5) == 0) { St.Put(X, Y, G + 4, Concrete, true); }   // merli
+		}
+		// la zona di conquista: un anello a strisce attorno al bunker
+		for (int32 y = CY - 10; y <= CY + 10; ++y)
+		for (int32 x = CX - 10; x <= CX + 10; ++x)
+		{
+			const float D = FVector2f(x - CX, y - CY).Size();
+			if (D > 8.5f && D < 10.f) { St.Put(x, y, G - 1, ((x + y) & 1) ? Hazard : ConcreteDark, true); }
+		}
+		// il bunker: porte su tutti e quattro i lati, il tetto d'acciaio, il pennone sopra
+		Shack(St, CX - 5, CY - 5, G, 11, 11, 5, ConcreteDark, Steel, 0, P.Seed);
+		Fill(St, CX, CY + 5, G, CX + 1, CY + 5, G + 2, Air);
+		Fill(St, CX - 5, CY, G, CX - 5, CY + 1, G + 2, Air);
+		Fill(St, CX + 5, CY, G, CX + 5, CY + 1, G + 2, Air);
+		Fill(St, CX - 3, CY - 3, G, CX - 3, CY - 3, G, ConsoleLit);
+		St.Put(CX + 3, CY + 3, G, CrateMil, true);
+		St.Put(CX - 3, CY + 3, G, Lamp, true);
+		Fill(St, CX, CY, G + 6, CX, CY, G + 17, Steel);
+		// le torrette agli angoli e i ripari davanti ai cancelli
+		Tower(St, CX + 20, CY + 20, G, 7, Steel, Plank, Rail);
+		Tower(St, CX - 24, CY - 24, G, 7, Steel, Plank, Rail);
+		for (int32 g = 0; g < 4; ++g)
+		{
+			const float A = g * HALF_PI;
+			const FIntPoint In = Polar(P, A, 18.f), Out2 = Polar(P, A, R + 7.f);
+			const int32 Px = FMath::RoundToInt(-FMath::Sin(A) * 3.f), Py = FMath::RoundToInt(FMath::Cos(A) * 3.f);
+			for (int32 k = -1; k <= 1; ++k)
+			{
+				St.Put(In.X + Px * k, In.Y + Py * k, G, Rubble, true);
+				St.Put(In.X + Px * k, In.Y + Py * k, G + 1, Rubble, true);
+				St.Put(Out2.X + Px * k, Out2.Y + Py * k, G, Rubble, true);
+			}
+		}
+	}
+
 	void StampPlace(FStamp& St, const FPlace& P)
 	{
 		switch (P.Type)
@@ -1433,6 +1579,7 @@ namespace EyeTerra
 		case EPlace::Skyscraper: Skyscraper(St, P); break;
 		case EPlace::Monolith: Monolith(St, P); break;
 		case EPlace::Front: Front(St, P); break;
+		case EPlace::WarBase: WarBase(St, P); break;
 		default: break;
 		}
 	}

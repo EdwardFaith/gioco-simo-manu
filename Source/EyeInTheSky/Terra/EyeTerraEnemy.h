@@ -114,8 +114,11 @@ public:
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
 	bool IsDown() const { return !bDead && DownTime > 0.f; }
-	/** Ostile al giocatore (adesso). */
-	bool IsHostile() const { return bHostileToPlayer && !bDead; }
+	/** Ostile al giocatore di QUESTO computer (adesso). */
+	bool IsHostile() const;
+	/** (Edward) GUERRA CONDIVISA: ostile a quel giocatore? I soldati delle fazioni guardano la fazione di
+	 *  CIASCUN giocatore: amici di chi e' della loro fazione, nemici degli altri (anche in rete, in due). */
+	bool IsHostileTo(const AEyeSurvivor* P) const;
 	bool IsInCover() const { return bCover && !bDead; }
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
 	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
@@ -231,7 +234,10 @@ private:
 
 	UPROPERTY(Replicated) EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
 	UPROPERTY(Replicated) uint8 Team = EyeTeam::Monsters;
+	/** Per i soldati di una fazione vuol dire "ostile a chi NON e' della mia fazione" (vedi IsHostileTo). */
 	UPROPERTY(Replicated) bool bHostileToPlayer = true;
+	/** Un soldato colpito da uno della sua stessa fazione: da li' e' ostile a tutti. */
+	UPROPERTY(Replicated) bool bRogue = false;
 	UPROPERTY(Replicated) bool bArmed = true;
 	// --- Rete ---
 	/** Lo stato per chi non lo comanda (posizione, direzione, a terra, morto...). */

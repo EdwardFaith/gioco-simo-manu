@@ -2641,7 +2641,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	if (bWrecking)
 	{
 		// cade: la gravita' tira giu', l'aria frena il resto
-		ShipVel.Z -= 2000.f * Dt;
+		ShipVel.Z -= EyeTerra::WorldGravity * Dt;   // (Edward) gravita' vera
 		ShipVel.X *= 1.f - 0.35f * Dt;
 		ShipVel.Y *= 1.f - 0.35f * Dt;
 	}

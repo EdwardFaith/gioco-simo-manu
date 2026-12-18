@@ -113,6 +113,8 @@ public:
 	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
 	/** La fazione di chi ospita (-1: non ancora): chi entra sa dove sta la nave-casa (base 0 di quella fazione). */
 	UPROPERTY(Replicated) int8 HostFaction = -1;
+	/** (Edward) GUERRA CONDIVISA: le basi cambiate o contese (le decide chi ospita, vedi Terra/EyeWar). */
+	UPROPERTY(Replicated) TArray<FEyeNetWarBase> War;
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

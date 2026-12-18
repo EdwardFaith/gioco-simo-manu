@@ -26,6 +26,9 @@ namespace EyeTerra
 	// biomi e il suo cielo; ci si va col SALTO della nave-casa (Space/EyeTerraSpace), niente caricamenti.
 	// I pianeti sono INFINITI e generati dal numero (0 = Terra; 1, 2, 3... e -1, -2...): piu' esplori,
 	// piu' ne trovi. Ognuno ha nome, biomi, flora (il blocco dell'erba e delle foglie) e fauna sue.
+	/** (Edward) LA GRAVITA' VERA: 9,8 m/s^2 (in cm/s^2). Tutto cade con questa: giocatori, nemici, veicoli, blocchi che
+	 *  crollano, granate, schegge, oggetti a terra, navi che precipitano. Prima ognuno aveva la sua (1500-2000). */
+	constexpr float WorldGravity = 980.f;
 	constexpr int32 PlanetSpacing = 120000;    // voxel (60 km): in ipervelocita' dall'orbita meno di 30 secondi
 	/** Quanto e' grande il pianeta visto dall'orbita (raggio in uu): una sfera sotto la sua fascia di mondo. */
 	inline double PlanetVisualRadius(float Size) { return (double)PlanetSpacing * VoxelSize * Size * 2.6; }
@@ -203,6 +206,7 @@ namespace EyeTerra
 		Skyscraper,      // un grattacielo solo, in una radura: si sale fino in cima
 		Monolith,        // forme che non dovrebbero esserci: obelischi storti, cubi sospesi, anelli
 		Front,           // FRONTE DI TRINCEA: due linee di trincee una davanti all'altra, la battaglia campale
+		WarBase,         // (Edward) BASE DA CONQUISTARE (tipo PlanetSide): una ogni WarCell, collegate alle vicine; Faction = chi la tiene all'inizio
 		Num
 	};
 	EYEINTHESKY_API const TCHAR* PlaceName(EPlace P);
@@ -251,6 +255,16 @@ namespace EyeTerra
 		bool WonderInCell(int32 CellX, int32 CellY, FPlace& Out) const;
 		/** I FRONTI DI TRINCEA (griglia da FrontCell voxel, uno ogni due celle circa): li' si combatte. */
 		bool FrontInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/**
+		 * (Edward) LE BASI DA CONQUISTARE, TIPO PLANETSIDE: una per cella della griglia da WarCell voxel (se il posto va bene),
+		 * collegate alle basi delle celle vicine. Ogni pianeta e' diviso fra le tre fazioni: Faction = chi la tiene
+		 * all'inizio (la piu' vicina delle tre "capitali" del pianeta). Uguale su tutti i computer (stesso seme).
+		 */
+		bool WarBaseInCell(int32 CellX, int32 CellY, FPlace& Out) const;
+		/** Le basi collegate a questa (le celle attorno, anche in diagonale, se hanno una base). */
+		void WarNeighbors(const FPlace& Base, TArray<FPlace>& Out) const;
+		/** La cella della griglia delle basi che contiene questo punto (voxel). */
+		static FIntPoint WarCellOf(int32 X, int32 Y);
 		/** La stazione della metro all'incrocio (LotX, LotY) della citta', se c'e'. */
 		bool MetroAt(const FCity& City, int32 LotX, int32 LotY, FPlace& Out) const;
 		/** Il tuo bunker segreto, fuori dalla prima citta' (Center = il centro del tetto, Ground = il tetto, Floor = il pavimento). */
@@ -274,6 +288,8 @@ namespace EyeTerra
 		static constexpr int32 CelestialCell = 1600;
 		static constexpr int32 WonderCell = 520;
 		static constexpr int32 FrontCell = 760;
+		static constexpr int32 WarCell = 600;
+		static constexpr int32 WarBaseRadius = 34;
 
 		static constexpr int32 LotPitch = 64;
 		static constexpr int32 StreetWidth = 14;
@@ -297,6 +313,7 @@ namespace EyeTerra
 	inline uint32 Hash3(int32 A, int32 B, int32 C, uint32 S) { return Hash(A, B ^ (C * 0x27d4eb2d), S); }
 	inline float Hash01(uint32 H) { return (H & 0xFFFFFF) / 16777216.f; }
 	inline int32 FloorDiv(int32 A, int32 B) { return (A >= 0) ? A / B : -((-A + B - 1) / B); }
+	inline FIntPoint FGenerator::WarCellOf(int32 X, int32 Y) { return FIntPoint(FloorDiv(X, WarCell), FloorDiv(Y, WarCell)); }
 	inline int32 Mod(int32 A, int32 B) { const int32 R = A % B; return R < 0 ? R + B : R; }
 
 	/**

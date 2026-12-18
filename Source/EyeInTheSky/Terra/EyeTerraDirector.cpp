@@ -2,6 +2,7 @@
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeArmy.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -1041,8 +1042,11 @@ void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
 		P.Age += Dt;
 		if (W && !W->IsSolid(AEyeVoxelWorld::ToVoxel(P.Pos - FVector(0, 0, 20))) && W->IsGeneratedAt(P.Pos))
 		{
-			P.Pos.Z -= 600.f * Dt;
+			// (Edward) cade accelerando con la gravita' vera
+			P.FallVel = FMath::Min(P.FallVel + EyeTerra::WorldGravity * Dt, 5500.f);
+			P.Pos.Z -= FMath::Min(P.FallVel * Dt, 40.f);   // a passi corti: non attraversa i pavimenti sottili
 		}
+		else { P.FallVel = 0.f; }
 		const float Bob = FMath::Sin(P.Age * 3.f) * 8.f + 22.f;
 		P.Mesh->SetWorldLocationAndRotation(P.Pos + FVector(0, 0, Bob), FRotator(0.f, P.Age * 90.f, 0.f));
 		bool bTaken = false;
@@ -1235,6 +1239,8 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 	UpdateBullets(Dt * (SlowMo > 0.f ? 0.15f : 1.f), Player);
 	UpdatePickups(Dt, Player);
 	UpdateShip(Dt, Player);
+	// (Edward) LA GUERRA DELLE FAZIONI tipo PlanetSide: basi da conquistare, legioni, carri (Terra/EyeWar)
+	AEyeWar::UpdateAll(this, Player, Dt);
 }
 
 // ======================================================================

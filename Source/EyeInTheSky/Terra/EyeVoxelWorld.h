@@ -216,6 +216,11 @@ private:
 	void CheckCollapse(const TArray<FIntVector>& Seeds);
 	void SpawnFalling(const TArray<FIntVector>& Cells);
 	void UpdateFalling(float Dt);
+	/** (Edward) NIENTE BLOCCHI SOSPESI: ogni blocco tolto (in qualsiasi modo: spari, esplosioni, atterraggi che
+	 *  schiacciano, crolli) lascia qui il suo posto; a ogni giro si guarda se i vicini poggiano ancora su qualcosa,
+	 *  e chi resta appeso cade. Un po' per volta, per non far scattare il gioco. */
+	TSet<FIntVector> PendingCollapse;
+	void UpdatePendingCollapse();
 
 	void UpdateFar(double Now);
 	void UpdateImpostors();

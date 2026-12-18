@@ -635,6 +635,9 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	S.Data[I] = Type;
 	C->bModified = true;
 	MarkDirty(V);
+	// (Edward) un blocco tolto qui: dopo si guarda se quello che ci poggiava resta appeso (chi arriva dalla rete
+	// no: il crollo lo fa il computer dove e' successo, e manda i blocchi caduti)
+	if (Type == 0 && !EyeNet::IsApplying() && PendingCollapse.Num() < 60000) { PendingCollapse.Add(V); }
 	// in rete: gli altri devono saperlo (a meno che non arrivi proprio da loro)
 	if (!EyeNet::IsApplying() && bNetSync)
 	{
@@ -853,7 +856,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 // ----------------------------------------------------------------------
 void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
 {
-	constexpr int32 Limit = 6000;
+	constexpr int32 Limit = 14000;   // (Edward) anche i pezzi grossi appesi cadono (prima oltre 6000 blocchi restavano in aria)
 	TSet<FIntVector> Supported;
 	static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
 	for (const FIntVector& Seed0 : Seeds)
@@ -900,6 +903,26 @@ void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
 			SpawnFalling(Seen.Array());
 		}
 	}
+}
+
+void AEyeVoxelWorld::UpdatePendingCollapse()
+{
+	if (PendingCollapse.Num() == 0) { return; }
+	// fino a 500 posti per giro: i vicini ancora pieni sono i semi del controllo
+	TArray<FIntVector> Seeds;
+	int32 Taken = 0;
+	for (auto It = PendingCollapse.CreateIterator(); It && Taken < 500; ++It, ++Taken)
+	{
+		const FIntVector V = *It;
+		It.RemoveCurrent();
+		for (const FIntVector& O : { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) })
+		{
+			const FIntVector N = V + O;
+			const uint8 T = GetVoxel(N);
+			if (T != 0 && T != 255) { Seeds.AddUnique(N); }
+		}
+	}
+	CheckCollapse(Seeds);
 }
 
 void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
@@ -984,7 +1007,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 	{
 		FEyeFallingCluster& F = Falling[i];
 		F.Age += Dt;
-		F.Vel.Z = FMath::Max(F.Vel.Z - 1800.f * Dt, -6000.f);
+		F.Vel.Z = FMath::Max(F.Vel.Z - EyeTerra::WorldGravity * Dt, -5500.f);   // (Edward) gravita' vera; 55 m/s = la velocita' massima di caduta nell'aria
 		const FVector Next = F.Origin + F.Vel * Dt;
 		bool bHit = F.Age > 10.f;
 		if (!bHit)
@@ -1612,6 +1635,7 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 	}
 	UpdateColumns(Now);
 	FinishMeshes(48);
+	UpdatePendingCollapse();
 	UpdateFalling(FMath::Min(DeltaSeconds, 0.05f));
 	if (!bSuspended)
 	{

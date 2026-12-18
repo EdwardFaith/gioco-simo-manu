@@ -99,6 +99,8 @@ private:
 	UPROPERTY(Replicated) FEyeNetVehicle Net;
 	UPROPERTY(Replicated) TObjectPtr<AEyeSurvivor> NetDriverPawn;
 	UFUNCTION() void OnRep_Wrecked();
+	/** (Edward) GUERRA CONDIVISA: chi entra vede il carro dell'esercito col suo colore. */
+	UFUNCTION() void OnRep_ArmyLook();
 	/** Lo simula questo computer (chi guida, o chi ospita se nessuno guida)? */
 	bool IsSimulating() const;
 	void SendNet(float Dt);
@@ -139,6 +141,11 @@ private:
 	// l'esercito (MakeArmy)
 	bool bArmy = false;
 	uint8 ArmyTeam = 0;
+	/** Per chi entra: la squadra (0 = non e' un carro d'esercito) e la vernice. */
+	UPROPERTY(ReplicatedUsing = OnRep_ArmyLook) uint8 NetArmyTeam = 0;
+	UPROPERTY(Replicated) FLinearColor NetArmyTint = FLinearColor::Black;
+	bool bArmyPainted = false;
+	void PaintArmy(const FLinearColor& Tint);
 	bool bArmyHostile = false;
 	FVector ArmyGoal = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> ArmyTarget;

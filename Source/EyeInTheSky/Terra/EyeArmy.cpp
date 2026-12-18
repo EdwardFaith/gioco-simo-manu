@@ -296,8 +296,8 @@ void AEyeFront::SpawnTank(int32 Side)
 	AEyeVehicle* T = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At, YawToward(Side));
 	if (!T) { return; }
 	const int32 A = Army[Side];
-	const bool bFriendly = A < 3 && A == MyFaction;
-	T->MakeArmy(TeamOf(Side), !bFriendly, TankPost(Side, K), GetArmyColor(Side));
+	// (Edward) GUERRA CONDIVISA: il carro di una fazione e' ostile a chi non e' della sua (giocatore per giocatore)
+	T->MakeArmy(TeamOf(Side), true, TankPost(Side, K), GetArmyColor(Side));
 	Tanks[Side].Add(T);
 	UE_LOG(LogTemp, Display, TEXT("EyeFront: carro dei %s in arrivo"), *GetArmyName(Side));
 }

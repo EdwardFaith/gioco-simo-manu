@@ -24,6 +24,7 @@
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeArmy.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeVehicle.h"
 #include "Engine/DamageEvents.h"
 #include "Core/EyeAssets.h"
@@ -197,7 +198,7 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 void AEyeTerraSpace::BeginPlay()
 {
 	Super::BeginPlay();
-	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserTest"));
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeWarBaseTest"));
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
@@ -1266,6 +1267,7 @@ static TArray<TSharedPtr<FEyeAvatar>>& TestAvatars()
 }
 
 static int32 GPhoneItems = 0;
+static EyeTerra::FPlace GWarTestBase;   // -EyeWarBaseTest: la base da guardare
 static float GDamageZ = 0.f;
 
 void AEyeTerraSpace::UpdateTest(float Dt)
@@ -1299,6 +1301,12 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		if (AEyeTerraController* TC = Cast<AEyeTerraController>(GetWorld()->GetFirstPlayerController())) { TC->CloseEyeMenu(); }
 		FVector Cab;
 		FRotator Look;
+		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyeWarBaseTest")))
+		{
+			TestStep = 180;   // LA GUERRA DELLE BASI (-EyeWarBaseTest)
+			TestTime = 0.f;
+			break;
+		}
 		if (TestTime > 9.f && P && FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")))
 		{
 			TestStep = 120;   // FASE F: il fronte di trincea (-EyeFrontTest)
@@ -2018,6 +2026,99 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestStep = 99;
 		}
 		break;
+	case 180:
+	{
+		// (Edward) -EyeWarBaseTest: vai alla base da conquistare piu' vicina, guarda la guarnigione, fai partire una legione,
+		// guarda la marcia e la battaglia, la barra della conquista. Foto EyeWarBase1..5
+		static FVector GBaseFeet = FVector::ZeroVector;
+		AEyeWar* War = AEyeWar::Get(this);
+		EyeTerra::FPlace B;
+		if (P && War && War->NearestBase(P->GetActorLocation(), 400000.f, B))
+		{
+			GWarTestBase = B;
+			GBaseFeet = AEyeWar::BaseFeet(B);
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: base a %.0f m, cella (%d,%d), dei %s (tu sei dei %s)"), FVector::Dist2D(GBaseFeet, P->GetActorLocation()) / 100.f, B.Center.X, B.Center.Y, EyeFaction::Name(War->OwnerOf(B)), EyeFaction::Name(P->GetFaction()));
+			P->Teleport(GBaseFeet + FVector(-3200.f, -3200.f, 3000.f));
+			TestStep = 181;
+			TestTime = 0.f;
+		}
+		else if (TestTime > 10.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeWarBaseTest: nessuna base da conquistare trovata"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
+	case 181:
+	case 182:
+	case 183:
+	case 184:
+	case 185:
+	{
+		static FVector GFeet = FVector::ZeroVector;
+		AEyeWar* War = AEyeWar::Get(this);
+		AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+		const EyeTerra::FPlace& B = GWarTestBase;
+		if (!P || !War || !VW) { break; }
+		GFeet = AEyeWar::BaseFeet(B);
+		// la prova non deve fermarsi se una legione ti ammazza: rinasci e torni sul tetto del bunker a guardare
+		if (P->IsDead()) { P->Respawn(); }
+		if (TestStep >= 183 && FVector::Dist2D(P->GetActorLocation(), GFeet) > 3000.f) { P->Teleport(GFeet + FVector(150.f, 150.f, 6.f * 50.f + 10.f)); }
+		// a terra, fuori dalle mura, guardando il pennone
+		if (TestStep == 181 && TestTime > 6.f && VW->IsGeneratedAt(P->GetActorLocation()))
+		{
+			FVector L = P->GetActorLocation();
+			L.Z = VW->GroundZ(L) + 4.f;
+			P->Teleport(L);
+			TestStep = 182;
+			TestTime = 0.f;
+		}
+		if (TestStep == 182) { LookAt(AEyeWar::FlagTop(B) - FVector(0, 0, 500.f)); }
+		if (TestStep >= 183)
+		{
+			// dal tetto: si guarda la legione (il carro piu' vicino, se no il soldato nemico piu' vicino)
+			AActor* Look = nullptr;
+			float BestL = 1e12f;
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsArmy() && !It->IsWrecked()) { const float D = FVector::DistSquared(It->GetActorLocation(), GFeet); if (D < BestL) { BestL = D; Look = *It; } } }
+			if (!Look) { for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && It->GetSoldierFaction() >= 0 && It->GetSoldierFaction() != War->OwnerOf(B)) { const float D = FVector::DistSquared(It->GetActorLocation(), GFeet); if (D < BestL) { BestL = D; Look = *It; } } } }
+			LookAt(Look ? Look->GetActorLocation() : AEyeWar::FlagTop(B));
+		}
+		if (TestStep == 182 && TestTime > 4.f)
+		{
+			Shot(TEXT("EyeWarBase0"));
+			int32 Sold = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Sold += (!It->IsDead() && It->GetSoldierFaction() >= 0 && FVector::Dist2D(It->GetActorLocation(), GFeet) < 3000.f) ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: basi attive %d, soldati alla base %d"), War->DebugActiveBases(), Sold);
+			// sul tetto del bunker, accanto al pennone: da qui si vede arrivare la legione
+			P->Teleport(GFeet + FVector(150.f, 150.f, 6.f * 50.f + 10.f));
+			const int32 N = War->DebugLaunchLegion(GFeet);
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: legione partita con %d soldati"), N);
+			TestStep = 183;
+			TestTime = 0.f;
+		}
+		static float NextLog = 0.f;
+		if (TestStep >= 183 && TestTime > NextLog)
+		{
+			NextLog = TestTime + 5.f;
+			FEyeWarHud H;
+			War->GetHud(GFeet, H);
+			int32 Tanks = 0;
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { Tanks += (It->IsArmy() && !It->IsWrecked()) ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: %.0f s: dei %s, conquista %d (%.0f%%), alla bandiera S%d F%d N%d, carri %d"), TestTime, EyeFaction::Name(H.Owner), H.Capper, H.Progress * 100.f, H.Count[0], H.Count[1], H.Count[2], Tanks);
+		}
+		if (TestStep == 183 && TestTime > 12.f) { Shot(TEXT("EyeWarBase1")); TestStep = 184; }
+		if (TestStep == 184 && TestTime > 30.f) { Shot(TEXT("EyeWarBase2")); TestStep = 185; }
+		if (TestStep == 185 && TestTime > 55.f && TestTime - Dt <= 55.f) { Shot(TEXT("EyeWarBase3")); }
+		if (TestStep == 185 && TestTime > 90.f)
+		{
+			Shot(TEXT("EyeWarBase4"));
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
 	case 140:
 		// (Edward) -EyePirateWarTest: due flotte pirata di fazioni diverse, nello spazio; si devono cannoneggiare fra loro
 		if (TestTime > 17.f)

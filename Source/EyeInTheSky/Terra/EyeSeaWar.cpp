@@ -17,7 +17,7 @@ using namespace EyeTerra;
 namespace
 {
 	constexpr float SeaZ = WaterLevel * VoxelSize - 12.f;
-	constexpr float Gravity = 1800.f;
+	constexpr float Gravity = EyeTerra::WorldGravity;   // (Edward) gravita' vera: i cannoni mirano con questa
 	constexpr int32 PerSide = 4;
 
 	AEyeSurvivor* ThePlayer(const UObject* Ctx)

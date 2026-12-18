@@ -68,9 +68,9 @@ void AEyeTerraEnemy::Setup(EEyeEnemyKind InKind)
 	const int32 F = KindFaction(Kind);
 	if (F >= 0)
 	{
-		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		// ostile a chi non e' della sua fazione: lo decide IsHostileTo per ogni giocatore
 		Team = (uint8)(EyeTeam::FactionFirst + F);
-		bHostileToPlayer = !Me || Me->GetFaction() != F;
+		bHostileToPlayer = true;
 	}
 }
 
@@ -93,9 +93,8 @@ void AEyeTerraEnemy::SetTeam(uint8 InTeam, bool bInHostile)
 	const int32 F = KindFaction(Kind);
 	if (F >= 0 && (InTeam == EyeTeam::Monsters || InTeam == EyeTeam::Celestials))
 	{
-		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 		Team = (uint8)(EyeTeam::FactionFirst + F);
-		bHostileToPlayer = bInHostile && (!Me || Me->GetFaction() != F);
+		bHostileToPlayer = bInHostile;
 	}
 }
 
@@ -380,7 +379,11 @@ void AEyeTerraEnemy::BeginPlay()
 void AEyeTerraEnemy::MakeSoldier(int32 InFaction, bool bFriendly)
 {
 	Team = (uint8)(EyeTeam::FactionFirst + FMath::Clamp(InFaction, 0, 2));
-	bHostileToPlayer = !bFriendly;
+	// (Edward) GUERRA CONDIVISA: un soldato combatte chi non e' della sua fazione, giocatore per giocatore
+	// (IsHostileTo); bFriendly (riferito a chi ospita) non serve piu' a decidere
+	(void)bFriendly;
+	bHostileToPlayer = true;
+	bRogue = false;
 	bArmed = true;
 	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); ReBlock(); }
 }
@@ -612,7 +615,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	HitPart(PartIdx, Damage, Point, Dir, bExplosive);
 	if (!bDead)
 	{
-		if (bByPlayer && !bHostileToPlayer && Team != EyeTeam::Allies && Kind != EEyeEnemyKind::Mourner)
+		if (bByPlayer && !IsHostileTo(Cast<AEyeSurvivor>(DamageCauser)) && Team != EyeTeam::Allies && Kind != EEyeEnemyKind::Mourner)
 		{
 			Provoke(DamageCauser->GetActorLocation());
 		}
@@ -1518,7 +1521,7 @@ void AEyeTerraEnemy::Move(float Dt)
 	}
 	else
 	{
-		Vel.Z -= 1500.f * Dt;
+		Vel.Z -= EyeTerra::WorldGravity * Dt;   // (Edward) gravita' vera
 	}
 	Vel.Z = FMath::Max(Vel.Z, -4000.f);
 	FEyeMoveResult R;
@@ -1535,7 +1538,7 @@ void AEyeTerraEnemy::Move(float Dt)
 		}
 		else if (R.bGround || bGround)
 		{
-			Vel.Z = 620.f;
+			Vel.Z = 501.f;   // salta il muretto come prima (1,3 m) con la gravita' vera
 			if (FMath::FRand() < 0.3f) { SideTimer = 0.f; }
 		}
 	}
@@ -1808,17 +1811,31 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 			if (Glow && !IsCelestial()) { Glow->SetIntensity(0.f); }
 		}
 	}
+	// (Edward) GUERRA CONDIVISA: gli angeli (Fedeli) inseguono il giocatore ostile piu' vicino, non chi e' dei Fedeli
+	AEyeSurvivor* Prey = nullptr;
+	if (IsCelestial())
+	{
+		TArray<AEyeSurvivor*> All;
+		if (EyeNet::IsNet(this)) { EyeNet::Survivors(this, All); } else if (Player) { All.Add(Player); }
+		float BestPrey = TNumericLimits<float>::Max();
+		for (AEyeSurvivor* S : All)
+		{
+			if (!S || S->IsDead() || !IsHostileTo(S)) { continue; }
+			const float D = FVector::DistSquared(S->GetActorLocation(), GetActorLocation());
+			if (D < BestPrey) { BestPrey = D; Prey = S; }
+		}
+	}
 	if (Kind == EEyeEnemyKind::Seraph)
 	{
-		ThinkSeraph(Dt, Player);
+		ThinkSeraph(Dt, Prey);
 	}
 	else if (Kind == EEyeEnemyKind::Wheel)
 	{
-		ThinkWheel(Dt, Player);
+		ThinkWheel(Dt, Prey);
 	}
 	else if (IsCelestial())
 	{
-		ThinkCelestial(Dt, Player);
+		ThinkCelestial(Dt, Prey);
 	}
 	else
 	{
@@ -2228,6 +2245,21 @@ void AEyeTerraEnemy::BuildWheel()
 	VolleyTimer = 1.5f;
 }
 
+bool AEyeTerraEnemy::IsHostileTo(const AEyeSurvivor* P) const
+{
+	if (bDead) { return false; }
+	if (EyeTeam::IsFaction(Team) && !bRogue)
+	{
+		return bHostileToPlayer && (!P || P->GetFaction() != GetSoldierFaction());
+	}
+	return bHostileToPlayer;
+}
+
+bool AEyeTerraEnemy::IsHostile() const
+{
+	return IsHostileTo(EyeNet::LocalSurvivor(this));
+}
+
 bool AEyeTerraEnemy::IsEnemyOf(const AEyeTerraEnemy* Other) const
 {
 	if (!Other || Other == this || Other->bDead || bDead)
@@ -2257,8 +2289,8 @@ bool AEyeTerraEnemy::IsEnemyOf(const AEyeTerraEnemy* Other) const
 	// la guerra: le fazioni diverse si sparano sempre
 	if (EyeTeam::IsFaction(A) && EyeTeam::IsFaction(B)) { return true; }
 	// i tuoi alleati combattono chi ti e' ostile; chi ti e' ostile combatte i tuoi alleati
-	if (A == EyeTeam::Allies) { return Other->bHostileToPlayer; }
-	if (B == EyeTeam::Allies) { return bHostileToPlayer; }
+	if (A == EyeTeam::Allies) { return Other->IsHostileTo(Leader.IsValid() ? Leader.Get() : EyeNet::LocalSurvivor(this)); }
+	if (B == EyeTeam::Allies) { return IsHostileTo(Other->Leader.IsValid() ? Other->Leader.Get() : EyeNet::LocalSurvivor(this)); }
 	// banditi e sopravvissuti: si odiano, ma si sparano solo se ostili (i covi)
 	return (A == EyeTeam::Bandits && bHostileToPlayer) || (B == EyeTeam::Bandits && Other->bHostileToPlayer);
 }
@@ -2273,11 +2305,15 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	const FVector Me = GetActorLocation();
 	AActor* Best = nullptr;
 	float BestD = (Team == EyeTeam::Allies) ? 5000.f : 6500.f;
-	if (Player && !Player->IsDead() && bHostileToPlayer && !Player->IsShipEditing())   // (Edward) nell'hangar non ti vedono
+	// i giocatori sono il bersaglio preferito; in rete TUTTI, ognuno con la sua fazione (GUERRA CONDIVISA)
+	TArray<AEyeSurvivor*> Players;
+	if (EyeNet::IsNet(this)) { EyeNet::Survivors(this, Players); }
+	else if (Player) { Players.Add(Player); }
+	for (AEyeSurvivor* Pl : Players)
 	{
-		// il giocatore e' il bersaglio preferito
-		const float D = FVector::Dist(Me, Player->GetActorLocation()) * 0.75f;
-		if (D < BestD) { BestD = D; Best = Player; }
+		if (!Pl || Pl->IsDead() || Pl->IsShipEditing() || !IsHostileTo(Pl)) { continue; }   // (Edward) nell'hangar non ti vedono
+		const float D = FVector::Dist(Me, Pl->GetActorLocation()) * 0.75f;
+		if (D < BestD) { BestD = D; Best = Pl; }
 	}
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
@@ -2297,7 +2333,7 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 		}
 	}
 	Target = Best;
-	if (Best && Best != Player && !bAlerted && Team != EyeTeam::Monsters && Kind != EEyeEnemyKind::Mourner && BestD < 3500.f)
+	if (Best && !Cast<AEyeSurvivor>(Best) && !bAlerted && Team != EyeTeam::Monsters && Kind != EEyeEnemyKind::Mourner && BestD < 3500.f)
 	{
 		// banditi e sopravvissuti si accorgono dei mostri vicini
 		Alert(Best->GetActorLocation());
@@ -2306,11 +2342,22 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 
 void AEyeTerraEnemy::Provoke(const FVector& From)
 {
-	if (bDead || bHostileToPlayer || Team == EyeTeam::Allies)
+	if (bDead || Team == EyeTeam::Allies)
 	{
 		return;
 	}
-	bHostileToPlayer = true;
+	if (EyeTeam::IsFaction(Team))
+	{
+		// un soldato colpito da uno della sua fazione: diventa ostile a tutti
+		if (bRogue) { return; }
+		bRogue = true;
+		bHostileToPlayer = true;
+	}
+	else
+	{
+		if (bHostileToPlayer) { return; }
+		bHostileToPlayer = true;
+	}
 	if (Kind == EEyeEnemyKind::Trader || Kind == EEyeEnemyKind::Civilian)
 	{
 		// i civili scappano; chi e' armato risponde
@@ -2589,6 +2636,7 @@ void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AEyeTerraEnemy, Kind);
 	DOREPLIFETIME(AEyeTerraEnemy, Team);
 	DOREPLIFETIME(AEyeTerraEnemy, bHostileToPlayer);
+	DOREPLIFETIME(AEyeTerraEnemy, bRogue);
 	DOREPLIFETIME(AEyeTerraEnemy, bArmed);
 	DOREPLIFETIME(AEyeTerraEnemy, PlaceId);
 	DOREPLIFETIME(AEyeTerraEnemy, TraderKind);

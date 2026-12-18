@@ -187,3 +187,23 @@ struct FEyeNetVehicle
 	/** Cresce a ogni colpo di cannone (gli altri sentono e vedono lo sparo). */
 	UPROPERTY() uint8 Shots = 0;
 };
+
+/** (Edward) GUERRA CONDIVISA: una base da conquistare che non e' piu' com'era all'inizio (o che si sta conquistando). */
+USTRUCT()
+struct FEyeNetWarBase
+{
+	GENERATED_BODY()
+
+	/** La cella della griglia delle basi (EyeTerra::FGenerator::WarCellOf). */
+	UPROPERTY() int32 CX = 0;
+	UPROPERTY() int32 CY = 0;
+	/** Chi la tiene (EyeFaction). */
+	UPROPERTY() int8 Owner = 0;
+	/** Chi la sta conquistando (-1 nessuno) e quanto (0..100). */
+	UPROPERTY() int8 Capper = -1;
+	UPROPERTY() uint8 Progress = 0;
+	/** Quanti soldati per fazione ci sono vicino alla bandiera (per lo schermo). */
+	UPROPERTY() uint8 Count0 = 0;
+	UPROPERTY() uint8 Count1 = 0;
+	UPROPERTY() uint8 Count2 = 0;
+};

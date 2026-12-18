@@ -49,6 +49,7 @@ struct FEyePickup
 	int32 Count = 1;
 	float Age;
 	UStaticMeshComponent* Mesh;
+	float FallVel = 0.f;
 };
 
 UCLASS()

@@ -51,6 +51,8 @@ public:
 	bool IsPiloted() const { return bPiloted; }
 	FVector GetVelocity() const { return Vel; }
 	FVector GetPos() const { return Pos; }
+	/** Dove punta il muso (beccheggio, imbardata, rollio): la visuale del pilota ci resta agganciata. */
+	FRotator GetRot() const { return Rot; }
 	/** SPAZIO (Space/EyeSpaceHazards): l'urto con un meteorite, la nave rimbalza via lungo Normal. */
 	void SpaceImpact(const FVector& Normal, float Push);
 
