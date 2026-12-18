@@ -109,6 +109,8 @@ public:
 	void DebugSetThirdPerson(bool b) { bThirdPerson = b; }
 	/** (Edward) al timone in prima persona (V): guidi dalla plancia vera, quella di blocchi nella prua. */
 	bool IsCockpitView() const { return bFlying && bSeated && !bThirdPerson && !bWrecking; }
+	/** Al timone: la vista del pilota seduto e' fissa sulla prua, gira e s'inclina con la nave. */
+	FQuat GetHelmViewQuat() const { return ShipQuat * FRotator(0.f, ShipDirX > 0 ? 0.f : 180.f, 0.f).Quaternion(); }
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
 	void DebugSetShipYaw(float Y) { ShipYaw = Y; MakeShipQuat(); }
 	void DebugSetShipPitch(float P) { ShipPitch = P; MakeShipQuat(); }
@@ -202,7 +204,8 @@ public:
 	bool IsComing() const { return bSummoned; }
 	/** L'editor della nave (N, nave posata): voli intorno, metti e togli blocchi. */
 	bool IsEditing() const { return bEditing; }
-	void ToggleEditor(AEyeSurvivor* By);
+	/** bAnywhere: dal menu (HANGAR) o all'inizio, anche lontano dalla nave. */
+	void ToggleEditor(AEyeSurvivor* By, bool bAnywhere = false);
 	int32 GetEditBlock() const;
 	FString GetEditBlockName() const;
 	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
@@ -304,6 +307,22 @@ private:
 	bool bFlightFixSaid = false;
 	void UpdateFlightRepair(float Dt);
 	TMap<FIntVector, uint8> ShipCustom;          // l'editor: blocchi messi (tipo) o tolti (0), in coordinate della nave
+	// HANGAR: l'editor lavora su una COPIA della nave dentro una stanza chiusa, in alto sopra la nave (fuori dal mondo
+	// a blocchi): li' niente la puo' rompere. Uscendo, le modifiche passano alla nave vera e si salvano su file
+	// (Saved/EyeShipEditor.txt): alla partita dopo la nave e' come l'hai lasciata.
+	TMap<FIntVector, uint8> HangarCells;         // la copia, in coordinate della nave
+	TMap<FIntVector, uint8> HangarEdits;         // cosa e' cambiato in questa visita (0 = tolto)
+	FVector HangarBase = FVector::ZeroVector;    // dove sta l'angolo (0,0,0) della copia
+	FVector HangarReturn = FVector::ZeroVector;  // dove eri prima di entrare
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> HangarMesh;
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> HangarRoom;
+	void OpenHangarRoom();
+	void CloseHangarRoom();
+	void RebuildHangarMesh();
+	/** La nave com'e' adesso (blocchi del progetto + quelli dentro lo scafo + quelli dell'editor), in coordinate della nave. */
+	void CollectShipCells(TMap<FIntVector, uint8>& Out) const;
+	void SaveShipCustom() const;
+	void LoadShipCustom();
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Sails;
 	TArray<FVector> SailBase;                     // per ogni vela: (larghezza, altezza, 0) per l'animazione
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> EditGhostMesh;

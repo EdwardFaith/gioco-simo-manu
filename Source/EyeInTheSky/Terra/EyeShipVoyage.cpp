@@ -7,7 +7,9 @@
 //    crescere); arrivata, e' in orbita sopra quel pianeta (stessa mappa, nessun caricamento).
 //    Puntare l'OCCHIO si puo': ci si avvicina, la nave brucia e viene respinta.
 //  - CHIAMATA (K a piedi): la nave vuota vola da te col pilota automatico e si posa accanto.
-//  - EDITOR (N, vicino alla nave posata): voli intorno alla nave, LMB metti un
+//  - EDITOR / HANGAR (N vicino alla nave posata, o HANGAR dal menu): una copia della nave in una stanza
+//    chiusa sopra il mondo (li' niente la rompe); uscendo le modifiche vanno sulla nave vera e si salvano
+//    (Saved/EyeShipEditor.txt). Voli intorno alla nave, LMB metti un
 //    blocco, RMB lo togli, rotella / Q-E scegli il pezzo (anche un albero intero).
 //    Le modifiche partono con la nave e il ragno non le "ripara" via.
 //  - CANNONI DI PRUA: in plancia, LMB spara verso il mirino (anche in prima persona).
@@ -622,7 +624,52 @@ bool AEyeTerraBase::GetEditGhost(FVector& OutPos, bool& bOutRemove) const
 	return bEditing && bEditGhost;
 }
 
-void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
+namespace
+{
+	// L'HANGAR: una stanza chiusa 300 m sopra la nave, sopra il tetto del mondo a blocchi (256 blocchi = 128 m):
+	// niente terreno, niente nemici, niente esplosioni. Dentro c'e' una copia della nave.
+	constexpr float HangarZ = 30000.f;
+	const FIntVector RoomMin(-15, -17, -1), RoomMax(VLen + 16, VW + 16, 48);   // in blocchi della nave (pareti comprese)
+
+	// il raggio del mouse contro la copia della nave (in blocchi della nave); sotto z 0 c'e' il pavimento dell'hangar
+	bool HangarRay(const TMap<FIntVector, uint8>& Cells, const FVector& P, const FVector& InDir, float MaxT, FIntVector& OutV, FVector& OutN)
+	{
+		const FVector Dir = InDir.GetSafeNormal();
+		if (Dir.IsNearlyZero()) { return false; }
+		FIntVector V(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z));
+		const int32 Step[3] = { Dir.X > 0 ? 1 : -1, Dir.Y > 0 ? 1 : -1, Dir.Z > 0 ? 1 : -1 };
+		double TMax[3], TDelta[3];
+		for (int32 a = 0; a < 3; ++a)
+		{
+			if (FMath::Abs(Dir[a]) < 1e-9) { TMax[a] = 1e30; TDelta[a] = 1e30; continue; }
+			const double Next = (Step[a] > 0) ? (V[a] + 1) : V[a];
+			TMax[a] = (Next - P[a]) / Dir[a];
+			TDelta[a] = FMath::Abs(1.0 / Dir[a]);
+		}
+		int32 LastAxis = -1;
+		double T = 0.0;
+		for (int32 It = 0; It < 600 && T <= MaxT; ++It)
+		{
+			const uint8* C = Cells.Find(V);
+			if ((C && *C) || V.Z < 0)
+			{
+				OutV = V;
+				OutN = FVector::ZeroVector;
+				if (LastAxis >= 0) { OutN[LastAxis] = -Step[LastAxis]; }
+				else { OutN.Z = 1.f; }
+				return true;
+			}
+			const int32 A = (TMax[0] < TMax[1]) ? (TMax[0] < TMax[2] ? 0 : 2) : (TMax[1] < TMax[2] ? 1 : 2);
+			T = TMax[A];
+			TMax[A] += TDelta[A];
+			V[A] += Step[A];
+			LastAxis = A;
+		}
+		return false;
+	}
+}
+
+void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By, bool bAnywhere)
 {
 	if (!By)
 	{
@@ -634,10 +681,10 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 		EditCloseTime = Time;
 		By->SetShipEditing(false);
 		if (EditGhostMesh) { EditGhostMesh->SetVisibility(false); }
-		FVector Cab;
-		FRotator Look;
-		if (GetShipCabin(Cab, Look)) { By->Teleport(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f)); }
-		By->ShowMessage(TEXT("EDITOR CHIUSO: LE MODIFICHE PARTONO CON LA NAVE"), 2.5f, true);
+		const int32 Changed = HangarEdits.Num();
+		CloseHangarRoom();
+		By->Teleport(HangarReturn);
+		By->ShowMessage(Changed > 0 ? FString::Printf(TEXT("HANGAR CHIUSO: %d BLOCCHI CAMBIATI, LA NAVE E' PRONTA (E SALVATA)"), Changed) : FString(TEXT("HANGAR CHIUSO")), 3.f, true);
 		return;
 	}
 	if (Time - EditCloseTime < 0.4f)
@@ -649,7 +696,7 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 		By->ShowMessage(TEXT("L'EDITOR SI APRE CON LA NAVE POSATA"), 2.f);
 		return;
 	}
-	if (FVector::Dist(By->GetActorLocation(), GetShipCenter()) > 9000.f)
+	if (!bAnywhere && FVector::Dist(By->GetActorLocation(), GetShipCenter()) > 9000.f)
 	{
 		By->ShowMessage(TEXT("AVVICINATI ALLA NAVE PER L'EDITOR (N)"), 2.f);
 		return;
@@ -657,10 +704,119 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 	bEditing = true;
 	EditOpenTime = Time;
 	Editor = By;
+	HangarReturn = By->GetActorLocation();
+	OpenHangarRoom();
 	By->SetShipEditing(true);
-	By->Teleport(ShipLocal(FVector(VLen * 0.5f, -22.f, 24.f)));
-	By->SetView(ShipDirX > 0 ? 90.f : -90.f, -25.f);
-	By->ShowMessage(TEXT("HANGAR: QUI NESSUNO TI ATTACCA"), 2.f);
+	By->Teleport(HangarBase + FVector(VLen * 0.5f, -12.f, 20.f) * VoxelSize);
+	By->SetView(90.f, -25.f);
+	By->ShowMessage(TEXT("HANGAR: QUI LA NAVE NON SI ROMPE. N PER USCIRE"), 3.f);
+}
+
+void AEyeTerraBase::OpenHangarRoom()
+{
+	CloseHangarRoom();
+	HangarEdits.Reset();
+	CollectShipCells(HangarCells);
+	// sopra la nave vera (lo stesso pezzo di mondo resta caricato), oltre il tetto del mondo a blocchi
+	const FVector C = GetShipCenter();
+	HangarBase = FVector(C.X - VLen * 0.5f * VoxelSize, C.Y - VW * 0.5f * VoxelSize, HangarZ);
+	RebuildHangarMesh();
+
+	// la stanza: pavimento, soffitto, quattro pareti, strisce di luce e lampade
+	const FVector Lo = HangarBase + FVector(RoomMin) * VoxelSize;
+	const FVector Hi = HangarBase + FVector(RoomMax + FIntVector(1, 1, 1)) * VoxelSize;
+	const FVector Mid = (Lo + Hi) * 0.5f;
+	const FVector Sz = Hi - Lo;
+	constexpr float Th = 200.f;
+	auto Wall = [&](const FVector& At, const FVector& Size, const FLinearColor& Col, float Em)
+	{
+		UStaticMeshComponent* M = Box(RootComponent, FVector::ZeroVector, FVector(100.f), Col, 0.6f, 0.5f, Em);
+		M->SetAbsolute(true, true, true);
+		M->SetWorldLocation(At);
+		M->SetWorldScale3D(Size / 100.f);
+		HangarRoom.Add(M);
+	};
+	const FLinearColor Metal(0.16f, 0.17f, 0.19f), Floor(0.1f, 0.1f, 0.11f), Stripe(0.9f, 0.65f, 0.1f);
+	Wall(FVector(Mid.X, Mid.Y, Lo.Z + VoxelSize - Th * 0.5f), FVector(Sz.X, Sz.Y, Th), Floor, 0.f);   // il pavimento (sotto la nave, z 0)
+	Wall(FVector(Mid.X, Mid.Y, Hi.Z + Th * 0.5f), FVector(Sz.X, Sz.Y, Th), Metal, 0.f);
+	Wall(FVector(Lo.X - Th * 0.5f, Mid.Y, Mid.Z), FVector(Th, Sz.Y + Th * 2.f, Sz.Z + Th * 2.f), Metal, 0.f);
+	Wall(FVector(Hi.X + Th * 0.5f, Mid.Y, Mid.Z), FVector(Th, Sz.Y + Th * 2.f, Sz.Z + Th * 2.f), Metal, 0.f);
+	Wall(FVector(Mid.X, Lo.Y - Th * 0.5f, Mid.Z), FVector(Sz.X, Th, Sz.Z + Th * 2.f), Metal, 0.f);
+	Wall(FVector(Mid.X, Hi.Y + Th * 0.5f, Mid.Z), FVector(Sz.X, Th, Sz.Z + Th * 2.f), Metal, 0.f);
+	// strisce gialle sul pavimento attorno alla nave, file di luci sul soffitto
+	const float FloorTop = Lo.Z + VoxelSize + 2.f;
+	const FVector S0 = HangarBase + FVector(-3.f, -3.f, 0.f) * VoxelSize, S1 = HangarBase + FVector(VLen + 3.f, VW + 3.f, 0.f) * VoxelSize;
+	Wall(FVector((S0.X + S1.X) * 0.5f, S0.Y, FloorTop), FVector(S1.X - S0.X, 40.f, 4.f), Stripe, 0.3f);
+	Wall(FVector((S0.X + S1.X) * 0.5f, S1.Y, FloorTop), FVector(S1.X - S0.X, 40.f, 4.f), Stripe, 0.3f);
+	Wall(FVector(S0.X, (S0.Y + S1.Y) * 0.5f, FloorTop), FVector(40.f, S1.Y - S0.Y, 4.f), Stripe, 0.3f);
+	Wall(FVector(S1.X, (S0.Y + S1.Y) * 0.5f, FloorTop), FVector(40.f, S1.Y - S0.Y, 4.f), Stripe, 0.3f);
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const float Y = FMath::Lerp(Lo.Y, Hi.Y, (k + 0.5f) / 4.f);
+		Wall(FVector(Mid.X, Y, Hi.Z - 10.f), FVector(Sz.X * 0.9f, 60.f, 20.f), FLinearColor(0.9f, 0.95f, 1.f), 8.f);
+	}
+	for (int32 i = 0; i < 3; ++i)
+	for (int32 j = 0; j < 2; ++j)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+		L->SetupAttachment(RootComponent);
+		L->SetAbsolute(true, true, true);
+		L->SetWorldLocation(FVector(FMath::Lerp(Lo.X, Hi.X, (i + 0.5f) / 3.f), FMath::Lerp(Lo.Y, Hi.Y, (j + 0.5f) / 2.f), Hi.Z - 300.f));
+		L->SetIntensity(60000.f);
+		L->SetAttenuationRadius(5000.f);
+		L->SetLightColor(FLinearColor(0.9f, 0.95f, 1.f));
+		L->SetCastShadows(false);
+		L->RegisterComponent();
+		HangarRoom.Add(L);
+	}
+}
+
+void AEyeTerraBase::RebuildHangarMesh()
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	if (!HangarMesh)
+	{
+		HangarMesh = NewObject<UProceduralMeshComponent>(this);
+		HangarMesh->SetupAttachment(RootComponent);
+		HangarMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		HangarMesh->SetAbsolute(true, true, true);
+		HangarMesh->RegisterComponent();
+		HangarMesh->bNeverDistanceCull = true;
+		HangarMesh->SetMaterial(0, W->GetVoxelMaterial());
+	}
+	const FIntVector Min(-20, -20, -2);
+	HangarMesh->SetWorldLocation(HangarBase + FVector(Min) * VoxelSize);
+	HangarMesh->ClearAllMeshSections();
+	W->BuildCellMesh(HangarCells, Min, HangarMesh);
+	HangarMesh->SetVisibility(true);
+}
+
+void AEyeTerraBase::CloseHangarRoom()
+{
+	// le modifiche passano alla nave vera (anche in rete: SetVoxel), poi si salva tutto su file
+	if (HangarEdits.Num() > 0)
+	{
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			for (const TPair<FIntVector, uint8>& E : HangarEdits)
+			{
+				W->SetVoxel(ShipToWorld(E.Key.X, E.Key.Y, E.Key.Z), E.Value);
+			}
+		}
+		RebuildShipExpected();
+		ShipDamage = FindShipDamage(nullptr);
+		SaveShipCustom();
+		HangarEdits.Reset();
+	}
+	for (USceneComponent* C : HangarRoom) { if (C) { C->DestroyComponent(); } }
+	HangarRoom.Reset();
+	if (HangarMesh)
+	{
+		HangarMesh->ClearAllMeshSections();
+		HangarMesh->SetVisibility(false);
+	}
+	HangarCells.Reset();
 }
 
 void AEyeTerraBase::UpdateEditor(float Dt)
@@ -675,9 +831,18 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 	if (!E || E->IsDead() || bFlying || !PC || !W)
 	{
 		bEditing = false;
-		if (E) { E->SetShipEditing(false); }
+		CloseHangarRoom();
+		if (E) { E->SetShipEditing(false); if (!E->IsDead()) { E->Teleport(HangarReturn); } }
 		if (EditGhostMesh) { EditGhostMesh->SetVisibility(false); }
 		return;
+	}
+	{
+		// nell'hangar si vola, ma non si esce dalle pareti
+		const FVector Lo = HangarBase + FVector(RoomMin + FIntVector(1, 1, 1)) * VoxelSize;
+		const FVector Hi = HangarBase + FVector(RoomMax - FIntVector(1, 1, 4)) * VoxelSize;
+		const FVector P = E->GetActorLocation();
+		const FVector Q(FMath::Clamp(P.X, Lo.X, Hi.X), FMath::Clamp(P.Y, Lo.Y, Hi.Y), FMath::Clamp(P.Z, Lo.Z, Hi.Z));
+		if (!Q.Equals(P, 1.f)) { E->Teleport(Q); }
 	}
 	if (E->IsInMenu())
 	{
@@ -701,12 +866,11 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : E->GetActorLocation();
 	const FVector Look = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector() : FVector::ForwardVector;
+	// tutto avviene sulla COPIA nell'hangar, in coordinate della nave (V, Place, GV sono gia' "locali")
 	FIntVector V;
-	FVector Hit, N;
-	float D = 0.f;
-	bEditGhost = W->Raycast(Eye, Look, 4000.f, V, Hit, N, D);
+	FVector N;
+	bEditGhost = HangarRay(HangarCells, (Eye - HangarBase) / VoxelSize, Look, 4000.f / VoxelSize, V, N);
 	bEditRemove = PC->IsInputKeyDown(EKeys::RightMouseButton);
-	auto ToLocal = [this](const FIntVector& WV) { return FIntVector((WV.X - ShipOrigin.X) * ShipDirX, (WV.Y - ShipOrigin.Y) * ShipDirX, WV.Z - ShipOrigin.Z); };
 	const FIntVector Place = V + FIntVector(FMath::RoundToInt(N.X), FMath::RoundToInt(N.Y), FMath::RoundToInt(N.Z));
 	if (!EditGhostMesh)
 	{
@@ -716,10 +880,10 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		EditGhostMesh->SetCastShadow(false);
 	}
 	const FIntVector GV = bEditRemove ? V : Place;
-	EditGhostPos = W->VoxelCenter(GV);
+	EditGhostPos = HangarBase + (FVector(GV) + FVector(0.5f)) * VoxelSize;
 	EditGhostMesh->SetVisibility(bEditGhost);
 	EditGhostMesh->SetWorldLocation(EditGhostPos);
-	const bool bInside = InEditBox(ToLocal(GV));
+	const bool bInside = InEditBox(GV);
 	const FLinearColor CatCol[] = { FLinearColor(0.3f, 1.f, 0.4f), FLinearColor(0.35f, 0.6f, 1.f), FLinearColor(1.f, 0.35f, 0.2f), FLinearColor(1.f, 0.65f, 0.1f), FLinearColor(0.9f, 0.5f, 1.f) };
 	const FLinearColor GC = !bInside ? FLinearColor(0.4f, 0.4f, 0.4f) : (bEditRemove ? FLinearColor(1.f, 0.2f, 0.1f) : CatCol[FMath::Clamp(EditCat, 0, 4)]);
 	EditGhostMesh->SetCustomPrimitiveDataVector4(0, FVector4(GC.R, GC.G, GC.B, 4.f));
@@ -740,20 +904,23 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 	}
 	UEyeSfx* S = UEyeSfx::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
-	auto PutOne = [&](const FIntVector& WV, uint8 T)
+	auto IsFull = [this](const FIntVector& L) { const uint8* C = HangarCells.Find(L); return C && *C; };
+	auto PutOne = [&](const FIntVector& L, uint8 T)
 	{
-		const FIntVector L = ToLocal(WV);
 		if (!InEditBox(L)) { return; }
-		if (T && W->IsSolid(WV)) { return; }
-		W->SetVoxel(WV, T);
+		if (T && IsFull(L)) { return; }
+		if (T) { HangarCells.Add(L, T); }
+		else { HangarCells.Remove(L); }
+		HangarEdits.Add(L, T);
 		ShipCustom.Add(L, T);
 	};
+	auto Center = [this](const FIntVector& L) { return HangarBase + (FVector(L) + FVector(0.5f)) * VoxelSize; };
 	if (bRemove && !bPlace)
 	{
-		if (W->IsSolid(V))
+		if (IsFull(V))
 		{
 			PutOne(V, 0);
-			if (FX) { FX->Sparks(W->VoxelCenter(V), N, 10, FLinearColor(1.f, 0.4f, 0.2f), 600.f); }
+			if (FX) { FX->Sparks(Center(V), N, 10, FLinearColor(1.f, 0.4f, 0.2f), 600.f); }
 			if (S) { S->Play2D(TEXT("block_break"), 0.6f, 1.1f); }
 		}
 	}
@@ -771,10 +938,12 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 			for (int32 y = -10; y <= 11; ++y) { PutOne(Place + FIntVector(0, y, 15), Bark); PutOne(Place + FIntVector(1, y, 15), Bark); }
 			PutOne(Place + FIntVector(0, 0, 22), Lamp);
 		}
-		if (FX) { FX->Sparks(W->VoxelCenter(Place), N, 8, FLinearColor(0.4f, 1.f, 0.5f), 500.f); }
+		if (FX) { FX->Sparks(Center(Place), N, 8, FLinearColor(0.4f, 1.f, 0.5f), 500.f); }
 		if (S) { S->Play2D(TEXT("build"), 0.5f, 1.3f); }
 	}
 	RebuildShipExpected();
+	RebuildHangarMesh();
+	SaveShipCustom();   // anche se il gioco si chiude dentro l'hangar
 }
 
 // ----------------------------------------------------------------------
@@ -874,4 +1043,6 @@ void AEyeTerraBase::DebugEditorFill()
 	EditPickInCat = 0;
 	EditPick = PieceIndex(2, 0);
 	RebuildShipExpected();
+	SaveShipCustom();
+	if (bEditing) { CollectShipCells(HangarCells); RebuildHangarMesh(); }
 }

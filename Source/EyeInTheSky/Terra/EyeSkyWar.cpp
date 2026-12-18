@@ -475,7 +475,7 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 	if (LanderTimer <= 0.f)
 	{
 		LanderTimer = FMath::FRandRange(260.f, 420.f);
-		const bool bCalm = !Dir || Dir->IsGrace() || Dir->IsSafeZone(PlayerPos, 6000.f) || !Dir->bSpawning || !W || (Player && Player->IsRiding());
+		const bool bCalm = !Dir || Dir->IsGrace() || Dir->IsSafeZone(PlayerPos, 6000.f) || !Dir->bSpawning || !W || (Player && (Player->IsRiding() || Player->IsShipEditing()));
 		FEyeLander* Free = nullptr;
 		for (FEyeLander& L : Landers) { if (L.State == 0) { Free = &L; break; } }
 		if (!bCalm && Free)

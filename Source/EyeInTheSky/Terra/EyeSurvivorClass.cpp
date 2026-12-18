@@ -284,7 +284,7 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 			AEyeTerraBase* B = AEyeTerraBase::Get(this);
 			if (B && !B->IsFlying() && !B->IsEditing())
 			{
-				B->ToggleEditor(this);
+				B->ToggleEditor(this, true);
 				ShowMessage(TEXT("CANTIERE: SISTEMA LA NAVE COME VUOI (N PER USCIRE)"), 4.f);
 			}
 		}

@@ -1567,7 +1567,7 @@ void AEyeSurvivor::Footstep(float Volume)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::UpdateCamera(float Dt)
 {
-	const float TargetEye = bDead ? 25.f : (bSliding ? 80.f : (bCrouched ? 100.f : 158.f));
+	const float TargetEye = bDead ? 25.f : (bCockpitCam ? 112.f : (bSliding ? 80.f : (bCrouched ? 100.f : 158.f)));   // al timone si sta seduti
 	EyeHeight = FMath::FInterpTo(EyeHeight, TargetEye, Dt, bDead ? 3.f : 12.f);
 	StepSmooth = FMath::FInterpTo(StepSmooth, 0.f, Dt, 14.f);
 	// molla dell'atterraggio
@@ -1632,6 +1632,15 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		{
 			if (!bCockpitCam && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
 			bCockpitCam = true;
+			// SEDUTO AL TIMONE: testa e busto fermi, si guarda avanti dove va la nave (il mouse sposta la prua,
+			// non la testa). ALT tenuto: ci si guarda intorno.
+			const bool bLookAround = GetWorld() && GetWorld()->GetFirstPlayerController() && (GetWorld()->GetFirstPlayerController()->IsInputKeyDown(EKeys::LeftAlt) || GetWorld()->GetFirstPlayerController()->IsInputKeyDown(EKeys::RightAlt));
+			const FQuat HelmQ = ShipB->GetHelmViewQuat();
+			Camera->SetWorldLocation(GetActorLocation() + HelmQ.RotateVector(FVector(0.f, 0.f, EyeHeight)));
+			if (!bLookAround)
+			{
+				Camera->SetWorldRotation(HelmQ * FRotator(SP - 4.f, SY, SR).Quaternion());
+			}
 		}
 		else if (bCockpitCam)
 		{

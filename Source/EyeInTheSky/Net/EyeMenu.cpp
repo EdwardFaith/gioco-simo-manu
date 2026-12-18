@@ -233,11 +233,7 @@ void SEyeMenu::OpenHangar(AEyeTerraController* PC)
 		Me->ShowMessage(TEXT("HANGAR: PRIMA COSTRUISCI LA NAVE AL CANTIERE DELLA BASE"), 3.f, true);
 		return;
 	}
-	if (FVector::Dist(Me->GetActorLocation(), B->GetShipCenter()) > 9000.f)
-	{
-		Me->Teleport(B->GetShipCenter() + FVector(0.f, 0.f, 1200.f));   // l'hangar e' dove sta la nave
-	}
-	B->ToggleEditor(Me);
+	B->ToggleEditor(Me, true);   // l'hangar e' una stanza a parte (EyeShipVoyage.cpp): uscendo torni dov'eri
 }
 
 void SEyeMenu::Resume()

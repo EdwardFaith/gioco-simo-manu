@@ -650,3 +650,15 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
 - `Terra/EyeSurvivorFaction.cpp` (`ApplyFactionLook`): pezzi della fazione anche sulla mano dei poteri (Q), in `FactionExtras`
   (`PowerExtrasStart`): Fnord artigli ricurvi + chitina + sacche verdi; Fedeli anelli d'oro con rune, punte d'avorio, rosario;
   Seguaci piastre d'acciaio, led rossi sulle dita, bracciale con l'occhio rosso. Prova `-EyeHandTest` (foto EyeHand_0..2).
+### 2026-12-18 (52) - Claude di Edward (sessione cloud, ramo `claude/admiring-pasteur-1bod6p`): HANGAR VERO, NAVE DELL'EDITOR SALVATA, TIMONE SEDUTO. NON COMPILATO (da qui non si puo').
+- HANGAR (Terra/EyeShipVoyage.cpp `ToggleEditor/OpenHangarRoom/CloseHangarRoom/RebuildHangarMesh`): l'editor non lavora piu' sulla
+  nave posata nel mondo ma su una COPIA (`HangarCells`, coordinate della nave) in una stanza chiusa 300 m sopra la nave (sopra il tetto
+  del mondo a blocchi): pavimento, pareti, luci. Raggio del mouse sulla copia (`HangarRay`). Uscendo (N) le modifiche (`HangarEdits`)
+  passano alla nave vera con SetVoxel e torni dov'eri (`HangarReturn`). `ToggleEditor(By, bAnywhere)`: dal menu e all'inizio niente
+  "avvicinati". Il cielo (EyeSkyWar) non manda navi da sbarco mentre sei nell'hangar.
+- EDITOR SALVATO: `ShipCustom` ora si salva in `Saved/EyeShipEditor.txt` (X Y Z TIPO) a ogni modifica e si ricarica in
+  `BuildStartShip` (`LoadShipCustom`). Prima a ogni partita la nave tornava quella di base. `RefitBridge` rimette i blocchi
+  dell'editor nella prua (prima li cancellava).
+- TIMONE: sedendosi la vista e' dalla plancia (prima persona, V per quella da fuori), occhi all'altezza di chi e' seduto, la
+  camera e' fissa sulla prua e gira/s'inclina con la nave (`AEyeTerraBase::GetHelmViewQuat`, EyeSurvivor::UpdateCamera);
+  il mouse sposta la prua come prima; ALT tenuto: ci si guarda intorno.

@@ -20,6 +20,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "EngineUtils.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Engine/DamageEvents.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -903,6 +905,66 @@ void AEyeTerraBase::RebuildShipExpected()
 	}
 }
 
+void AEyeTerraBase::CollectShipCells(TMap<FIntVector, uint8>& Out) const
+{
+	// come LaunchCells: i blocchi del progetto (anche quelli rotti, cosi' nell'hangar la nave e' intera),
+	// piu' quello che c'e' dentro lo scafo e quello messo con l'editor
+	Out = ShipExpected;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	for (int32 x = -12; x <= ShipLen + 14; ++x)
+	for (int32 y = -14; y <= ShipW + 13; ++y)
+	for (int32 z = 0; z <= 44; ++z)
+	{
+		if (!InHull(x, y, z)) { continue; }
+		const FIntVector L(x, y, z);
+		const uint8 T = W->GetVoxel(ShipToWorld(x, y, z));
+		if (T != 0 && T != 255 && (T & 0x7F) != 0 && !Out.Contains(L)) { Out.Add(L, (uint8)(T & 0x7F)); }
+	}
+}
+
+namespace
+{
+	FString ShipSaveFile() { return FPaths::ProjectSavedDir() / TEXT("EyeShipEditor.txt"); }
+}
+
+void AEyeTerraBase::SaveShipCustom() const
+{
+	// una riga per blocco: X Y Z TIPO (in coordinate della nave; tipo 0 = tolto)
+	FString Txt;
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		Txt += FString::Printf(TEXT("%d %d %d %d\n"), C.Key.X, C.Key.Y, C.Key.Z, (int32)C.Value);
+	}
+	FFileHelper::SaveStringToFile(Txt, *ShipSaveFile());
+}
+
+void AEyeTerraBase::LoadShipCustom()
+{
+	FString Txt;
+	if (EyeNet::IsClient(this) || !FFileHelper::LoadFileToString(Txt, *ShipSaveFile()))
+	{
+		return;
+	}
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	TArray<FString> Lines;
+	Txt.ParseIntoArrayLines(Lines);
+	int32 N = 0;
+	for (const FString& Line : Lines)
+	{
+		TArray<FString> P;
+		Line.ParseIntoArrayWS(P);
+		if (P.Num() != 4) { continue; }
+		const FIntVector L(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
+		const int32 T = FCString::Atoi(*P[3]);
+		if (T < 0 || T > 127 || L.Z < 0 || L.Z > 44) { continue; }
+		ShipCustom.Add(L, (uint8)T);
+		if (W) { W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), (uint8)T); }
+		++N;
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeTerraBase: nave dell'editor caricata, %d blocchi cambiati"), N);
+}
+
 int32 AEyeTerraBase::FindShipDamage(TArray<FEyeShipVox>* Out) const
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -1092,6 +1154,7 @@ void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stage
 		for (const FEyeShipVox& V : L) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); }
 		++ShipStage;
 	}
+	LoadShipCustom();   // EDITOR: la nave come l'hai lasciata nella partita prima
 	RebuildShipExpected();
 	MakeShipTV();
 	UE_LOG(LogTemp, Display, TEXT("EyeTerraBase: nave a %s, tappe %d, pavimento pieno %d"), *(FVector(ShipOrigin) * VoxelSize).ToString(), ShipStage, (W && W->IsSolid(ShipOrigin - FIntVector(0, 0, 1))) ? 1 : 0);
@@ -1583,6 +1646,11 @@ void AEyeTerraBase::RefitBridge()
 		ShipStageBlocks(S, L);
 		for (const FEyeShipVox& V : L) { if (V.L.X >= 50 && V.L.X < ShipLen + 2) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); } }
 	}
+	// quello che hai messo o tolto con l'editor nella prua non si perde
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		if (C.Key.X >= 50) { W->SetVoxel(ShipToWorld(C.Key.X, C.Key.Y, C.Key.Z), C.Value); }
+	}
 	RebuildShipExpected();
 	// controllo: il corridoio dalla camera al timone deve essere libero (x 48..55, y 6..13, all'altezza di una persona)
 	int32 Blocked = 0;
@@ -1911,6 +1979,7 @@ void AEyeTerraBase::SitDown(AEyeSurvivor* By)
 	if (!By || !GetShipCabin(Cab, Look)) { return; }
 	bSeated = true;
 	Rider = By;
+	bThirdPerson = false;   // al timone ci si siede e si guarda avanti dalla plancia (V: vista da fuori)
 	FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // riparte alla velocita' che aveva
 	By->SetRiding(true);
 	By->Teleport(FlyPoint(Cab));
