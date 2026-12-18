@@ -1304,6 +1304,15 @@ namespace EyeTerra
 						S.Top = (Hash01(HH) < 0.5f) ? Ash : DarkRock;
 						S.Sub = DarkRock;
 						break;
+					case EPlace::Front:
+					{
+						// il fango del fronte: verso il bordo si sfrangia nel terreno di prima (niente cerchio netto)
+						const float Edge = (D - P.Radius * 0.62f) / (P.Radius * 0.38f) + (FMath::PerlinNoise2D(FVector2D((X0 + lx) / 9.f, (Y0 + ly) / 9.f)) * 0.6f);
+						if (Hash01(HH * 29u) < Edge) { break; }
+						S.Top = (Hash01(HH) < 0.45f) ? Dirt : (Hash01(HH * 3u) < 0.5f ? Scorched : Rubble);
+						S.Sub = Dirt;
+						break;
+					}
 					default:
 						S.Top = (Hash01(HH) < 0.4f) ? Rubble : (Hash01(HH * 3u) < 0.5f ? Dirt : Ash);
 						break;

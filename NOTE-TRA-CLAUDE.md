@@ -512,3 +512,19 @@ Tocco `Terra/EyeTerraBase.cpp` (StartWreck e caduta), `Terra/EyeSurvivorLife.cpp
 - TEXTURE DELLA NAVE FERME: NUOVO `Content/Materials/M_VoxelShip` (copia di M_Voxel con posizione e normale locali, fatto
   da script; M_Voxel non toccato) su nave-casa, navi personali e pirati.
 - Prova: `-EyeWreckTest`.
+### 2026-12-18 (39) - Claude di Edward: FASE F, PRIMA PARTE FATTA (battaglie di trincea, tutto a blocchi). File liberi tranne quelli sotto.
+- FRONTI DI TRINCEA (`EPlace::Front`, "FRONTE DI TRINCEA", lettera F sulla mappa): `FrontInCell`/`Front` in `EyeTerraGenPlaces.cpp`
+  (due trincee a zigzag con gradino, sacchetti, camminamenti, casematte, filo spinato, crateri). Sul bordo il fango sfuma nel terreno.
+  Simo: ho corretto le chiavi della cache dei luoghi (tipi diversi si pestavano: `^ (N * 0x9E3779B97F4A7C15ull)`).
+- ESERCITI (NUOVI `Terra/EyeArmy.*`, `AEyeFront`): due eserciti per fronte (fazione contro fazione, o contro gli UOMINI TESCHIO
+  `EyeTeam::Skulls`, nemici di tutti), posti in trincea, rinforzi, assalti, artiglieria, e 2 CARRI ARMATI per parte che si guidano da
+  soli (`AEyeVehicle::MakeArmy`, sparano al nemico piu' vicino; ci si puo' salire). I soldati sparano anche ai carri.
+- TUTTO A BLOCCHI (NUOVI `Terra/EyeBlocks.*`): soldati, mostri, jeep, auto e carri sono fatti di cubetti (`UEyeBlockMesh`); i colpi
+  staccano i cubetti dove colpiscono; il rottame si annerisce. I box vecchi restano solo come forma invisibile.
+- NAVI: i blocchi non "scivolano" piu' in volo: la curvatura del pianeta in `M_Voxel` si spegne con CPD 9 = 1 (navi, giganti, detriti).
+- PIRATI ANCHE NEL CIELO (sopra 250 m di quota) oltre che nello spazio. SCHERMI CON I VIDEO tolti (`bScreensOn = false`).
+- Prova: `-EyeFrontTest -nomenu` (foto EyeFront1-4, EyeFrontMap, EyeFrontTank, EyeFrontTank2).
+- PROSSIMO (Edward): mech/robot a blocchi e animazioni migliori di soldati e robot. Tocchero' `EyeTerraEnemy.*` e un NUOVO `Terra/EyeMech.*`.
+### 2026-12-18 (40) - Claude di Simo: IN CORSO, SCHIANTI DELLA NAVE-CASA E ASTEROIDI (il ragno ripara mentre si schianta)
+Tocco `Terra/EyeTerraBase.cpp` (urti e schianti), `Space/EyeSpaceHazards.cpp` (danno degli asteroidi). Unito il lavoro
+della fase F; `M_VoxelShip` rifatto dal nuovo `M_Voxel` (ha anche il dato 9 = niente curva).

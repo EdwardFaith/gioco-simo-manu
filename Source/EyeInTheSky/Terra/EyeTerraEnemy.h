@@ -61,7 +61,9 @@ namespace EyeTeam
 {
 	enum : uint8 { Monsters = 0, Bandits = 1, Civilians = 2, Allies = 3, Celestials = 4,
 		// i soldati delle tre fazioni (EyeFaction + 5): si fanno la guerra fra loro
-		FactionFirst = 5, FactionLast = 7 };
+		FactionFirst = 5, FactionLast = 7,
+		// GLI UOMINI TESCHIO: un esercito di morti che combatte tutti (anche te), nelle trincee dei fronti
+		Skulls = 8 };
 	inline bool IsFaction(uint8 T) { return T >= FactionFirst && T <= FactionLast; }
 }
 
@@ -131,6 +133,15 @@ public:
 	/** La fazione del soldato (-1 se non e' un soldato). */
 	int32 GetSoldierFaction() const { return EyeTeam::IsFaction(Team) ? Team - EyeTeam::FactionFirst : -1; }
 	void SetHome(const FVector& InHome, float InRadius) { Home = InHome; HomeRadius = InRadius; bHomeSet = true; }
+	/** FRONTE DI TRINCEA: il suo posto. bHold = resta li' (al riparo, sul gradino) e spara; altrimenti ci corre
+	 *  sparando (l'assalto): arrivato, tiene la posizione. Yaw = dove guarda quando non ha nessuno da colpire. */
+	void SetPost(const FVector& InPost, float InYaw, bool bInHold) { Post = InPost; PostYaw = InYaw; bPost = true; bHoldPost = bInHold; bHomeSet = false; }
+	void ClearPost() { bPost = false; }
+	bool HasPost() const { return bPost; }
+	bool IsHoldingPost() const { return bPost && bHoldPost; }
+	/** Diventa un UOMO TESCHIO: teschio al posto della faccia, costole sul petto, ostile a tutti. */
+	void MakeSkull();
+	bool IsSkull() const { return Team == EyeTeam::Skulls; }
 	void SetArmed(bool bInArmed) { bArmed = bInArmed; }
 	bool IsArmed() const { return bArmed; }
 	/** Diventa ostile al giocatore (gli hai sparato, hai sparato ai suoi). */
@@ -176,6 +187,18 @@ private:
 	/** La divisa della fazione sopra il corpo umano (elmo, corazza, emblema). */
 	void ApplyFactionLook();
 	bool bFactionLook = false;
+	void ApplySkullLook();
+	/** La misura dei cubetti del corpo e il rifare a blocchi busto e testa (dopo la divisa). */
+	float BlockRes() const;
+	void ReBlock();
+	bool bSkullLook = false;
+	// il posto al fronte (SetPost)
+	FVector Post = FVector::ZeroVector;
+	float PostYaw = 0.f;
+	bool bPost = false;
+	bool bHoldPost = false;
+	/** Muove verso il posto al fronte (alla fine di Think). */
+	void ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee);
 
 	// --- Danni ---
 	void HitPart(int32 Part, float Damage, const FVector& Point, const FVector& Dir, bool bExplosive);

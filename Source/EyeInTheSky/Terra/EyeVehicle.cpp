@@ -1,4 +1,6 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeBlocks.h"
+#include "Net/EyeNet.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraBase.h"
@@ -43,6 +45,7 @@ AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVe
 	V->Pos = Ground;
 	V->Yaw = InYaw;
 	V->Build();
+	EyeBlocks::BlockifyActor(V, 7.f, true);   // TUTTO A BLOCCHI: la carrozzeria diventa cubetti da 7 cm
 	V->bBuilt = true;
 	V->Net.Pos = Ground;
 	V->Net.Yaw = InYaw;
@@ -140,6 +143,7 @@ void AEyeVehicle::Build()
 			Box(Body, FVector(-125, s * 82.f, 98), FVector(90, 26, 8), Olive2, 0.7f, 0.15f);
 			UStaticMeshComponent* Lamp = Box(Body, FVector(199, s * 55.f, 98), FVector(18, 18, 6), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
 			Lamps.Add(Lamp);
+			Lamp->ComponentTags.Add(TEXT("EyeNoBlock"));   // i fari restano scatole (si accendono)
 			Light(FVector(205, s * 55.f, 98), 0.f);
 			Box(Body, FVector(-196, s * 62.f, 88), FVector(4, 14, 8), FLinearColor(0.8f, 0.05f, 0.03f), 0.3f, 0.f, 3.f);   // i fanali dietro
 			// il parabrezza: solo il telaio (il vetro e' rotto), i montanti
@@ -197,6 +201,7 @@ void AEyeVehicle::Build()
 			Box(Body, FVector(-118, s * 76.f, 124), FVector(6, 6, 70), Paint * 0.9f, 0.5f, 0.35f, 0.f, FRotator(35.f, 0.f, 0.f));  // montante C
 			UStaticMeshComponent* Lamp = Box(Body, FVector(221, s * 60.f, 78), FVector(4, 34, 14), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f);
 			Lamps.Add(Lamp);
+			Lamp->ComponentTags.Add(TEXT("EyeNoBlock"));   // i fari restano scatole (si accendono)
 			Light(FVector(226, s * 60.f, 78), 0.f);
 			Box(Body, FVector(-221, s * 62.f, 80), FVector(4, 30, 12), FLinearColor(0.8f, 0.05f, 0.03f), 0.3f, 0.f, 3.f);
 			Box(Body, FVector(-20, s * 40.f, 82), FVector(56, 52, 16), FLinearColor(0.2f, 0.16f, 0.12f), 0.85f);            // sedili
@@ -241,6 +246,7 @@ void AEyeVehicle::Build()
 			Box(Body, FVector(-60, s * 148.f, 104), FVector(120, 40, 22), Mud * 1.4f, 0.9f);         // casse e attrezzi sul parafango
 			UStaticMeshComponent* Lamp = Box(Body, FVector(330, s * 105.f, 118), FVector(14, 14, 8), FLinearColor(1.f, 0.92f, 0.75f), 0.2f, 0.f, 0.5f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
 			Lamps.Add(Lamp);
+			Lamp->ComponentTags.Add(TEXT("EyeNoBlock"));   // i fari restano scatole (si accendono)
 			Light(FVector(338, s * 105.f, 118), 0.f);
 		}
 		for (int32 i = 0; i < 6; ++i)
@@ -403,7 +409,7 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	Settle(Dt);
 	RunOver(Dt);
 	// da fermo e senza nessuno: basta pensarci spesso
-	if (!P && FMath::Abs(Speed) < 5.f && bGrounded)
+	if (!P && !bArmy && FMath::Abs(Speed) < 5.f && bGrounded)
 	{
 		IdleTime += Dt;
 		if (IdleTime > 2.f) { SetActorTickInterval(0.5f); }
@@ -431,6 +437,7 @@ void AEyeVehicle::Drive(float Dt)
 		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { FireCannon(); }
 	}
 	if (bScriptDrive && P) { Thr = ScriptThrottle; St = ScriptSteer; }
+	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); }
 
 	const bool bTank = Kind == EEyeVehicleKind::Tank;
 	const float Max = MaxSpeed * (bBoost && !bTank ? 1.3f : 1.f);
@@ -641,7 +648,7 @@ void AEyeVehicle::Drive(float Dt)
 	// la torretta segue lo sguardo; la canna si alza e si abbassa
 	if (Turret)
 	{
-		const float WantYaw = P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : TurretYaw;
+		const float WantYaw = P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
 		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, 45.f * Dt);
 		Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f));
 		TArray<USceneComponent*> Kids;
@@ -767,14 +774,20 @@ void AEyeVehicle::Settle(float Dt)
 
 void AEyeVehicle::FireCannon()
 {
-	if (Reload > 0.f || !Turret) { return; }
 	AEyeSurvivor* P = Driver.Get();
+	if (!P) { return; }
+	FireCannonDir(P->GetView().Vector(), P);
+}
+
+void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
+{
+	if (Reload > 0.f || !Turret) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!P || !W) { return; }
-	Reload = 2.2f;
+	AEyeSurvivor* P = Driver.Get();
+	if (!W) { return; }
+	Reload = P ? 2.2f : 4.5f;
 	++Net.Shots;
 	SeenShots = Net.Shots;
-	const FVector Dir = P->GetView().Vector();
 	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
 	FIntVector V;
 	FVector HP, HN;
@@ -789,7 +802,7 @@ void AEyeVehicle::FireCannon()
 		const float T = FVector::DotProduct(C - Muzzle, Dir);
 		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
 	}
-	W->Detonate(Impact, 320.f, 180.f, P);
+	W->Detonate(Impact, 320.f, P ? 180.f : 120.f, Who ? Who : this);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
@@ -797,7 +810,11 @@ void AEyeVehicle::FireCannon()
 		FX->Smoke(Muzzle, 8, 90.f, FLinearColor(0.35f, 0.33f, 0.3f), 2.5f, 40.f);
 		FX->Smoke(Pos, 6, 120.f, FLinearColor(0.3f, 0.27f, 0.23f), 2.f, 30.f);
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("naval_gun"), 1.f, 0.9f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		if (P) { S->Play2D(TEXT("naval_gun"), 1.f, 0.9f); }
+		else { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.85f, 1.f), 30000.f); }
+	}
 	AEyeSurvivor::Shake(this, Muzzle, 0.9f, 3000.f);
 	Pitch += 3.f;   // il rinculo
 }
@@ -842,6 +859,8 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 		if (!PE.HitInfo.ImpactPoint.IsNearlyZero()) { At = PE.HitInfo.ImpactPoint; }
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
+	// i blocchi della carrozzeria saltano dove colpisci
+	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
 	if (AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get())
@@ -986,6 +1005,7 @@ void AEyeVehicle::BeginPlay()
 		Pos = Net.Pos.IsZero() ? GetActorLocation() : FVector(Net.Pos);
 		Yaw = Net.Pos.IsZero() ? GetActorRotation().Yaw : Net.Yaw;
 		Build();
+		EyeBlocks::BlockifyActor(this, 7.f, true);
 		bBuilt = true;
 		SeenShots = Net.Shots;
 		if (bWrecked) { WreckLook(); }
@@ -1110,6 +1130,7 @@ void AEyeVehicle::WreckLook()
 		M->SetCustomPrimitiveDataFloat(4, 0.95f);
 	}
 	for (USpotLightComponent* L : Headlights) { if (L) { L->SetVisibility(false); } }
+	EyeBlocks::ScorchActor(this, 0.92f);
 }
 
 void AEyeVehicle::OnRep_Wrecked()
@@ -1120,4 +1141,114 @@ void AEyeVehicle::OnRep_Wrecked()
 	WreckLook();
 	if (Driver.IsValid()) { Exit(); }
 	Speed = 0.f;
+}
+
+// ----------------------------------------------------------------------
+// FASE F: i carri degli eserciti
+// ----------------------------------------------------------------------
+void AEyeVehicle::MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal, const FLinearColor& Tint)
+{
+	bArmy = true;
+	ArmyTeam = InTeam;
+	bArmyHostile = bInHostile;
+	ArmyGoal = InGoal;
+	ArmyAimYaw = Yaw;
+	ArmyPatrol = FMath::FRandRange(0.f, 10.f);
+	MaxHealth = Health = (Kind == EEyeVehicleKind::Tank) ? 900.f : 300.f;
+	// la vernice dell'esercito sulle lamiere (poi di nuovo a blocchi)
+	TArray<UStaticMeshComponent*> Ms;
+	GetComponents<UStaticMeshComponent>(Ms);
+	for (UStaticMeshComponent* M : Ms)
+	{
+		if (M->ComponentHasTag(TEXT("EyeNoBlock"))) { continue; }
+		const TArray<float>& D = M->GetCustomPrimitiveData().Data;
+		if (D.Num() < 3) { continue; }
+		const FLinearColor C(D[0], D[1], D[2]);
+		if (C.GetLuminance() < 0.03f) { continue; }   // le parti nere (cingoli, gomme) restano
+		const FLinearColor N = FMath::Lerp(C, Tint * FMath::Max(0.25f, C.GetLuminance() * 2.2f), 0.55f);
+		M->SetCustomPrimitiveDataVector3(0, FVector(N.R, N.G, N.B));
+	}
+	EyeBlocks::BlockifyActor(this, 7.f, true);
+	SetActorTickInterval(0.f);
+}
+
+bool AEyeVehicle::IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) const
+{
+	if (!bArmy || bWrecked || OtherTeam == ArmyTeam) { return false; }
+	if (ArmyTeam == EyeTeam::Allies || (!bArmyHostile && OtherTeam == EyeTeam::Allies)) { return bOtherHostileToPlayer; }
+	return EyeTeam::IsFaction(OtherTeam) || OtherTeam == EyeTeam::Skulls || OtherTeam == EyeTeam::Monsters || OtherTeam == EyeTeam::Celestials
+		|| (OtherTeam == EyeTeam::Allies && bArmyHostile);
+}
+
+void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
+{
+	if (bWrecked) { return; }
+	ArmyThink -= Dt;
+	ArmyPatrol += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (ArmyThink <= 0.f)
+	{
+		ArmyThink = FMath::FRandRange(0.8f, 1.4f);
+		// il bersaglio: il nemico piu' vicino (anche te, se ti odia)
+		AActor* Best = nullptr;
+		float BestD = 9000.f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || !IsArmyEnemyOf(It->GetTeam(), It->IsHostile())) { continue; }
+			const float D = FVector::Dist(It->GetActorLocation(), Pos);
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+		{
+			if (*It == this || !It->IsArmy() || It->IsWrecked() || !IsArmyEnemyOf(It->GetArmyTeam(), It->bArmyHostile)) { continue; }
+			const float D = FVector::Dist(It->Pos, Pos) * 0.8f;   // un carro nemico prima di tutto
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		if (bArmyHostile)
+		{
+			if (AEyeSurvivor* Pl = EyeNet::LocalSurvivor(this))
+			{
+				const float D = FVector::Dist(Pl->GetActorLocation(), Pos) * 1.1f;
+				if (!Pl->IsDead() && D < BestD) { BestD = D; Best = Pl; }
+			}
+		}
+		ArmyTarget = Best;
+	}
+	AActor* T = ArmyTarget.Get();
+	if (T)
+	{
+		const FVector TP = T->GetActorLocation() + FVector(0, 0, 90.f);
+		ArmyAimYaw = (TP - Pos).Rotation().Yaw;
+		const FVector Muzzle = Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
+		const float Aligned = FMath::Abs(FRotator::NormalizeAxis(Yaw + TurretYaw - ArmyAimYaw));
+		if (Reload <= 0.f && Aligned < 4.f && W)
+		{
+			// la linea di tiro: niente muro in mezzo (o il muro e' vicino al bersaglio)
+			FVector Dir = (TP - Muzzle).GetSafeNormal();
+			FIntVector V;
+			FVector HP, HN;
+			float HD = 0.f;
+			const float Dist = FVector::Dist(TP, Muzzle);
+			const bool bBlocked = W->Raycast(Muzzle, Dir, Dist, V, HP, HN, HD) && HD < Dist - 600.f;
+			if (!bBlocked || FMath::FRand() < 0.15f)
+			{
+				// non sono cecchini: un po' di dispersione
+				Dir = (Dir + FMath::VRand() * 0.025f).GetSafeNormal();
+				FireCannonDir(Dir, this);
+			}
+		}
+	}
+	// la guida: verso la meta; arrivato, avanti e indietro lungo la linea (non si sta fermi sotto il tiro)
+	FVector Goal = ArmyGoal;
+	const FVector Side = FVector::CrossProduct((ArmyGoal - Pos).GetSafeNormal2D(), FVector::UpVector);
+	if (FVector::Dist2D(Pos, ArmyGoal) < 900.f)
+	{
+		Goal = ArmyGoal + FRotator(0.f, FMath::RadiansToDegrees(ArmyPatrol * 0.15f), 0.f).Vector() * 700.f;
+	}
+	const FVector To = Goal - Pos;
+	const float D = To.Size2D();
+	const float Err = FRotator::NormalizeAxis(To.Rotation().Yaw - Yaw);
+	OutSteer = FMath::Clamp(Err / 30.f, -1.f, 1.f);
+	OutThr = D > 250.f ? (FMath::Abs(Err) > 70.f ? 0.f : 0.55f) : 0.f;
+	(void)Side;
 }

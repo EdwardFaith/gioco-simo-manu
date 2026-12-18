@@ -71,6 +71,7 @@ AEyeTerraPlaces* AEyeTerraPlaces::Get(const UObject* WorldContext)
 void AEyeTerraPlaces::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!bScreensOn) { return; }   // niente schermi: niente video ne' lettori
 	FindVideos();
 	for (int32 i = 0; i < MaxPlayers; ++i)
 	{
@@ -642,6 +643,8 @@ void AEyeTerraPlaces::Deactivate(FActive& A)
 // ----------------------------------------------------------------------
 void AEyeTerraPlaces::AddScreen(FActive& A, const FVector& Pos, const FRotator& Rot, const FVector2D& Size, bool bPoles)
 {
+	// TOLTI gli schermi con i video (richiesta dell'utente): non si costruiscono piu' da nessuna parte
+	if (!bScreensOn) { return; }
 	USceneComponent* R = NewRoot(Pos, Rot);
 	A.Roots.Add(R);
 	const FLinearColor Frame(0.04f, 0.04f, 0.045f);
@@ -701,6 +704,7 @@ void AEyeTerraPlaces::AddScreen(FActive& A, const FVector& Pos, const FRotator& 
 USceneComponent* AEyeTerraPlaces::AddFixedScreen(const FVector& Pos, const FRotator& Rot, const FVector2D& Size)
 {
 	Fixed.P.Id = 0xF1DEDull;
+	if (!bScreensOn) { return nullptr; }
 	AddScreen(Fixed, Pos, Rot, Size, false);
 	return Fixed.Roots.Num() ? Fixed.Roots.Last() : nullptr;
 }
