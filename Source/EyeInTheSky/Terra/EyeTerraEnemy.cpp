@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeSurvivor.h"
@@ -1745,6 +1746,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			}
 		}
 	}
+	UpdateReactions(Dt);   // REAZIONI AI POTERI: colore e movimento sopra l'animazione
 }
 
 void AEyeTerraEnemy::SetPartsCollision(bool bOn)
@@ -2681,5 +2683,120 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	{
 		Animate(FMath::Min(AnimSkipDt, 0.2f));
 		AnimSkipDt = 0.f;
+	}
+}
+
+// ----------------------------------------------------------------------
+// REAZIONI AI POTERI (Claude di Simo): uno strato colorato sopra tutto il corpo (M_PowerOverlay) e un movimento
+// sopra l'animazione. Ghiaccio azzurro e fermo; fuoco arancio che si agita; scossa bianca che trema; vortice viola
+// che gira; sanguisuga rossa che si piega; sciame giallo-verde che si contorce; hackerato verde (IsHacked).
+// Si chiama in fondo ad Animate: vale anche per chi guarda da lontano in rete.
+// ----------------------------------------------------------------------
+void AEyeTerraEnemy::PowerReact(int32 R, float Seconds)
+{
+	if (R < 0 || R >= R_Num || bDead) { return; }
+	ReactTime[R] = FMath::Max(ReactTime[R], Seconds);
+	ReactLast = R;   // l'ultimo potere ricevuto si vede sopra gli altri
+}
+
+void AEyeTerraEnemy::UpdateReactions(float Dt)
+{
+	for (float& T : ReactTime) { T = FMath::Max(0.f, T - Dt); }
+	if (bDead) { for (float& T : ReactTime) { T = 0.f; } }
+	// il piu' importante si vede
+	static const int32 Order[R_Num] = { R_Shock, R_Frozen, R_Burning, R_Drain, R_Vortex, R_Swarm };
+	int32 Top = -1;
+	if (ReactTime[ReactLast] > 0.f) { Top = ReactLast; }
+	else { for (int32 R : Order) { if (ReactTime[R] > 0.f) { Top = R; break; } } }
+	const bool bHackGlow = !bDead && IsHacked();
+	if (Top < 0 && !bHackGlow)
+	{
+		if (bReactOverlay)
+		{
+			TArray<UMeshComponent*> Comps;
+			GetComponents<UMeshComponent>(Comps);
+			for (UMeshComponent* C : Comps) { C->SetOverlayMaterial(nullptr); }
+			// i blocchi riprendono il loro materiale
+			for (const TPair<TWeakObjectPtr<UMeshComponent>, TWeakObjectPtr<UMaterialInterface>>& P : ReactSaved)
+			{
+				if (P.Key.IsValid() && P.Value.IsValid()) { P.Key->SetMaterial(0, P.Value.Get()); }
+			}
+			ReactSaved.Reset();
+			bReactOverlay = false;
+		}
+		return;
+	}
+	// lo strato
+	if (!ReactMID)
+	{
+		static TWeakObjectPtr<UMaterialInterface> Base;
+		if (!Base.IsValid()) { Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_PowerOverlay.M_PowerOverlay")); }
+		if (!Base.IsValid()) { return; }
+		ReactMID = UMaterialInstanceDynamic::Create(Base.Get(), this);
+		static TWeakObjectPtr<UMaterialInterface> BlockBase;
+		if (!BlockBase.IsValid()) { BlockBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_PowerBlock.M_PowerBlock")); }
+		if (BlockBase.IsValid()) { ReactBlockMID = UMaterialInstanceDynamic::Create(BlockBase.Get(), this); }
+	}
+	const float T = GetWorld()->GetTimeSeconds();
+	FLinearColor C(0.3f, 1.f, 0.4f, 2.f);   // hackerato
+	float Amount = 0.45f, Flick = 0.f;
+	const float Fade = Top >= 0 ? FMath::Clamp(ReactTime[Top] / 0.4f, 0.f, 1.f) : 1.f;
+	switch (Top)
+	{
+	case R_Frozen: C = FLinearColor(0.25f, 0.65f, 1.f, 2.5f); Amount = 0.9f; break;
+	case R_Burning: C = FLinearColor(1.f, 0.4f, 0.05f, 4.f + FMath::Sin(T * 23.f) * 1.5f); Amount = 0.8f; Flick = 0.8f; break;
+	case R_Shock: C = FLinearColor(0.6f, 0.85f, 1.f, FMath::FRand() < 0.5f ? 9.f : 1.5f); Amount = 0.8f; Flick = 1.f; break;
+	case R_Vortex: C = FLinearColor(0.55f, 0.15f, 1.f, 3.5f); Amount = 0.8f; Flick = 0.3f; break;
+	case R_Drain: C = FLinearColor(1.f, 0.03f, 0.1f, 3.f + FMath::Sin(T * 9.f) * 1.5f); Amount = 0.85f; break;
+	case R_Swarm: C = FLinearColor(0.7f, 1.f, 0.1f, 2.5f); Amount = 0.7f; Flick = 0.9f; break;
+	default: break;
+	}
+	for (UMaterialInstanceDynamic* MID : { ReactMID.Get(), ReactBlockMID.Get() })
+	{
+		if (!MID) { continue; }
+		MID->SetVectorParameterValue(TEXT("Tint"), C);
+		MID->SetScalarParameterValue(TEXT("Amount"), Amount * Fade);
+		MID->SetScalarParameterValue(TEXT("Flicker"), Flick);
+	}
+	if (!bReactOverlay)
+	{
+		TArray<UMeshComponent*> Comps;
+		GetComponents<UMeshComponent>(Comps);
+		for (UMeshComponent* M : Comps)
+		{
+			// i blocchi (mesh procedurali) non disegnano lo strato sopra: a loro si cambia il materiale finche' dura
+			if (ReactBlockMID && M->IsA<UProceduralMeshComponent>())
+			{
+				ReactSaved.Add(M, M->GetMaterial(0));
+				M->SetMaterial(0, ReactBlockMID);
+			}
+			else { M->SetOverlayMaterial(ReactMID); }
+		}
+		UE_LOG(LogTemp, Verbose, TEXT("EyeReact: %s strato su %d pezzi, blocchi col materiale cambiato %d, mid blocchi %d"), *GetName(), Comps.Num(), ReactSaved.Num(), ReactBlockMID ? 1 : 0);
+		bReactOverlay = true;
+	}
+	// il movimento: sopra quello che Animate ha appena messo (Body viene rimesso a posto ogni volta)
+	if (!Body || Top < 0) { return; }
+	switch (Top)
+	{
+	case R_Shock:   // trema tutto
+		Body->AddRelativeRotation(FRotator(FMath::FRandRange(-7.f, 7.f), FMath::FRandRange(-5.f, 5.f), FMath::FRandRange(-7.f, 7.f)));
+		break;
+	case R_Burning:   // si agita
+		Body->AddRelativeRotation(FRotator(FMath::Sin(T * 11.f) * 6.f, FMath::Sin(T * 7.f) * 14.f, FMath::Sin(T * 13.f) * 12.f));
+		break;
+	case R_Vortex:   // gira su se stesso, inclinato verso il centro
+		ReactSpin += Dt * 720.f;
+		Body->AddRelativeRotation(FRotator(-15.f, ReactSpin, 10.f));
+		break;
+	case R_Drain:   // piegato indietro, tremante
+		Body->AddRelativeRotation(FRotator(-14.f + FMath::Sin(T * 40.f) * 2.f, 0.f, FMath::Sin(T * 33.f) * 2.f));
+		break;
+	case R_Swarm:   // si contorce e si gratta
+		Body->AddRelativeRotation(FRotator(FMath::Sin(T * 17.f) * 5.f, FMath::Sin(T * 9.f) * 18.f, FMath::Sin(T * 21.f) * 7.f));
+		break;
+	default:   // ghiaccio: fermo, un tremito di freddo
+		Body->AddRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(T * 60.f) * 0.6f));
+		break;
 	}
 }

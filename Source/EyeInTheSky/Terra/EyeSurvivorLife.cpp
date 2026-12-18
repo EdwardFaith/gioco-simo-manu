@@ -707,7 +707,7 @@ void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector&
 		break;
 	case P_Bolt:
 		if (FX) { FX->Beam(From, At, PC, 7.f, 0.22f); FX->Sparks(At, FVector(0, 0, 1), 26, PC, 1100.f); }
-		if (bHost) { Near(At, 500.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		Near(At, 500.f, [bHost](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(2.5f); } E->PowerReact(AEyeTerraEnemy::R_Shock, 1.2f); });
 		break;
 	case P_Fire:
 		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
@@ -718,11 +718,11 @@ void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector&
 		break;
 	case P_Swarm: case P_Drain:
 		if (FX) { FX->Beam(From, At, PC, 3.f, 0.5f); FX->LightShards(At, 20, PC, 300.f); }
-		if (bHost) { Near(At, 300.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		Near(At, 300.f, [bHost, Pw](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(2.5f); } E->PowerReact(Pw == P_Drain ? AEyeTerraEnemy::R_Drain : AEyeTerraEnemy::R_Swarm, 2.5f); });
 		break;
 	case P_Frost:
 		if (FX) { for (int32 k = 1; k <= 6; ++k) { FX->Smoke(From + Dir * (k * 160.f), 1, 40.f + k * 12.f, FLinearColor(0.8f, 0.93f, 1.f, 0.5f), 0.9f, 0.f); } }
-		if (bHost) { Near(At, 900.f, [](AEyeTerraEnemy* E) { E->SetSlowed(5.f); }); }
+		Near(At, 900.f, [bHost](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(5.f); } E->PowerReact(AEyeTerraEnemy::R_Frozen, 4.f); });
 		break;
 	case P_Vortex:
 		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
@@ -825,8 +825,11 @@ void AEyeSurvivor::UpdatePowerMarks(float Dt)
 		if (M.T[PM_Frozen] > 0.f)
 		{
 			E->SetSlowed(0.3f);
+			E->PowerReact(AEyeTerraEnemy::R_Frozen, 0.25f);   // REAZIONE: azzurro e fermo
 			if (FX && FMath::FRand() < Dt * 6.f) { FX->LightShards(C + FMath::VRand() * 40.f, 2, FLinearColor(0.7f, 0.95f, 1.f), 80.f); }
 		}
+		if (M.T[PM_Burning] > 0.f) { E->PowerReact(AEyeTerraEnemy::R_Burning, 0.25f); }
+		if (M.T[PM_Swarmed] > 0.f) { E->PowerReact(AEyeTerraEnemy::R_Swarm, 0.25f); }
 		if (M.T[PM_Burning] > 0.f && !bRemote)
 		{
 			FDamageEvent Ev;
@@ -1217,6 +1220,74 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			++CS;
 		}
 	}
+	// -EyeReactTest: come reagiscono i nemici (foto: gelo, fulmine, fuoco, vortice, sanguisuga)
+	static const bool bReactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeReactTest"));
+	if (bReactTest && !bRemote)
+	{
+		static int32 RS = 0;
+		static float RNext = 20.f;
+		static TWeakObjectPtr<AEyeTerraEnemy> ReactTarget;
+		static const bool bReactDirect = FParse::Param(FCommandLine::Get(), TEXT("EyeReactDirect"));
+		const float Tm = GetWorld()->GetTimeSeconds();
+		auto GoNear = [this, &ReactTarget = ReactTarget]()
+		{
+			AEyeTerraEnemy* Near = nullptr;
+			float ND = 1e12f;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && !It->IsAlly() && !It->IsCelestial() && It->IsHostile() && It->GetKind() != EEyeEnemyKind::Mourner) { const float D = FVector::DistSquared(It->GetCenter(), GetActorLocation()); if (D < ND) { ND = D; Near = *It; } } }
+			if (!Near) { return; }
+			ReactTarget = Near;
+			const FVector C = Near->GetCenter();
+			// da dove si vede: otto direzioni, la prima senza blocchi in mezzo
+			FVector Best = C + FVector(380.f, 0.f, -60.f);
+			if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this))
+			{
+				for (int32 a = 0; a < 8; ++a)
+				{
+					const FVector Dir(FMath::Cos(a * PI / 4.f), FMath::Sin(a * PI / 4.f), 0.f);
+					const FVector Feet = C + Dir * 380.f + FVector(0.f, 0.f, -60.f);
+					const FVector EyeP = Feet + FVector(0.f, 0.f, 210.f);
+					FIntVector V; FVector HP, HN; float HD = 0.f;
+					if (!VW->Raycast(EyeP, (C - EyeP).GetSafeNormal(), FVector::Dist(C, EyeP) - 40.f, V, HP, HN, HD)) { Best = Feet; break; }
+				}
+			}
+			Teleport(Best);
+			const FRotator Look = (C - (Best + FVector(0.f, 0.f, 210.f))).Rotation();
+			SetView(Look.Yaw, Look.Pitch);
+		};
+		auto CastP = [this](int32 Pw) { CurrentPower = Pw; PowerCD[Pw] = 0.f; PowerEnergy = 100.f; SetPowerHand(true); UsePower(); };
+		static const int32 Seq[5] = { P_Frost, P_Bolt, P_Fire, P_Vortex, P_Drain };
+		static const TCHAR* Names[5] = { TEXT("EyeReact_Gelo"), TEXT("EyeReact_Fulmine"), TEXT("EyeReact_Fuoco"), TEXT("EyeReact_Vortice"), TEXT("EyeReact_Sanguisuga") };
+		if (Tm > RNext && RS < 15)
+		{
+			const int32 K = RS / 3, Step = RS % 3;
+			if (Step == 0 && bReactDirect)
+			{
+				// un bandito davanti, fermo: si vede solo la reazione
+				if (!ReactTarget.IsValid() || ReactTarget->IsDead())
+				{
+					const FVector F = FRotator(0.f, Camera->GetComponentRotation().Yaw, 0.f).Vector();
+					if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this)) { ReactTarget = D->SpawnEnemy(EEyeEnemyKind::Bandit, GetActorLocation() + F * 400.f - FVector(0.f, 0.f, 90.f)); }
+				}
+				if (ReactTarget.IsValid()) { const FRotator L = (ReactTarget->GetCenter() - GetEye()).Rotation(); SetView(L.Yaw, L.Pitch); ReactTarget->SetActorLocation(GetActorLocation() + FRotator(0.f, L.Yaw, 0.f).Vector() * 400.f - FVector(0.f, 0.f, 90.f)); }
+				if (ReactTarget.IsValid()) { ReactTarget->SetSlowed(30.f); }
+				if (K == 0) { FScreenshotRequest::RequestScreenshot(TEXT("EyeReact_Prima"), true, false); }
+				RNext = Tm + 0.8f;
+			}
+			else 			if (Step == 0) { GoNear(); if (K == 0) { FScreenshotRequest::RequestScreenshot(TEXT("EyeReact_Prima"), true, false); } RNext = Tm + 0.5f; }
+			else if (Step == 1 && bReactDirect) { static const int32 RK[5] = { AEyeTerraEnemy::R_Frozen, AEyeTerraEnemy::R_Shock, AEyeTerraEnemy::R_Burning, AEyeTerraEnemy::R_Vortex, AEyeTerraEnemy::R_Drain }; if (ReactTarget.IsValid()) { ReactTarget->PowerReact(RK[K], 1.6f); } RNext = Tm + 0.5f; }
+			else if (Step == 1) { CastP(Seq[K]); if (Seq[K] == P_Vortex) { VortexPos = GetEye() + Camera->GetForwardVector() * 380.f + FVector(0.f, 0.f, 100.f); VortexTime = 1.4f; } RNext = Tm + (Seq[K] == P_Fire ? 0.7f : 0.6f); }
+			else
+			{
+				int32 NR = 0;
+				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { for (int32 r = 0; r < AEyeTerraEnemy::R_Num; ++r) { if (It->IsReacting(r)) { ++NR; break; } } }
+				UE_LOG(LogTemp, Display, TEXT("EyeReactTest: %s, nemici che reagiscono %d"), Names[K], NR);
+				FScreenshotRequest::RequestScreenshot(Names[K], true, false);
+				RNext = Tm + 1.2f;
+			}
+			++RS;
+		}
+		else if (RS == 15 && Tm > RNext) { FGenericPlatformMisc::RequestExit(false); ++RS; }
+	}
 	// -EyePowerTest: mano del potere, ruota dei poteri, gli otto poteri lanciati uno dopo l'altro (con le foto)
 	static const bool bPowerTest = FParse::Param(FCommandLine::Get(), TEXT("EyePowerTest"));
 	if (bPowerTest && !bRemote)
@@ -1323,6 +1394,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 			const float D = To.Size();
 			if (D > 1400.f + Lv * 200.f || D < 60.f) { continue; }
 			It->SetSlowed(0.3f);
+			It->PowerReact(AEyeTerraEnemy::R_Vortex, 0.3f);   // REAZIONE: gira nel vortice
 			It->SetActorLocation(It->GetActorLocation() + To.GetSafeNormal() * FMath::Min(D - 50.f, (500.f + 900.f * (1.f - D / 1600.f)) * Dt), true);
 		}
 		if (FX)
@@ -1367,6 +1439,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 			T->TakeDamage(Dmg, Ev, GetController(), this);
 			Heal(Dmg * 0.8f);
 			T->SetSlowed(0.3f);
+			T->PowerReact(AEyeTerraEnemy::R_Drain, 0.3f);   // REAZIONE: rosso, piegato
 			if (FX)
 			{
 				// il filo rosso: gocce che vanno dal nemico alla mano
@@ -1546,6 +1619,7 @@ void AEyeSurvivor::UsePower()
 				FDamageEvent TEv;
 				It->TakeDamage(60.f + Lv * 20.f, TEv, GetController(), this);
 				It->SetSlowed(2.5f);
+				It->PowerReact(AEyeTerraEnemy::R_Shock, 1.2f);
 				++NT;
 			}
 			if (FX) { FX->Beam(Hand, VortexPos, PC, 8.f, 0.3f); }
@@ -1570,6 +1644,7 @@ void AEyeSurvivor::UsePower()
 			T->TakeDamage(k == 0 ? Dmg : Dmg * 0.7f, Ev, GetController(), this);
 			if (HasMark(T, PM_Frozen)) { Shatter(T); }   // COMBINAZIONI: congelato + fulmine = frantumato
 			T->SetSlowed(2.f + Lv * 0.5f);
+			T->PowerReact(AEyeTerraEnemy::R_Shock, 1.f + Lv * 0.3f);   // REAZIONE: trema e brilla
 			Hit.Add(T);
 			if (k == 0) { NetAt = C; }
 			From = C;
