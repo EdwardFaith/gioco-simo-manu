@@ -111,7 +111,7 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 		const float MX = FMath::Max(Mz.X, 10.f), MZ = Mz.Z;
 		if (bTech)
 		{
-			for (int32 s : { -1, 1 }) { Add(G.Model, FVector(MX * 0.45f, s * 2.7f, MZ - 0.8f), FVector(MX * 0.55f, 0.2f, 0.35f), Red, 0.4f, 0.f, 2.f, FRotator::ZeroRotator, TEXT("Cube")); }
+			for (int32 s : { 1 }) { Add(G.Model, FVector(MX * 0.45f, s * 2.7f, MZ - 0.8f), FVector(MX * 0.55f, 0.2f, 0.35f), Red, 0.4f, 0.f, 2.f, FRotator::ZeroRotator, TEXT("Cube")); }
 			Add(G.Model, FVector(MX * 0.7f, 0.f, MZ - 3.4f), FVector(4.f, 2.4f, 1.6f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));       // l'emettitore
 			Add(G.Model, FVector(MX * 0.7f + 2.1f, 0.f, MZ - 3.4f), FVector(0.3f, 1.4f, 1.f), Red, 0.4f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Cube"));
 			Add(G.Model, FVector(-1.f, 2.6f, MZ - 1.5f), FVector(2.2f, 0.6f, 2.2f), Red, 0.3f, 0.f, 5.f, FRotator::ZeroRotator, TEXT("Sphere"));        // l'occhio sul fianco
@@ -148,8 +148,8 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 			if (bTech)
 			{
 				Add(B, FVector(-9.f, 0.f, 0.f), FVector(8.4f, 8.6f, 9.f), Dark, 0.3f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder"));    // il bracciale
-				Add(B, FVector(-9.f, 0.f, 4.5f), FVector(6.f, 0.5f, 0.9f), Red, 0.4f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cube"));
-				Add(B, FVector(-13.f, 0.f, 4.4f), FVector(2.f, 2.f, 1.f), Red, 0.3f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				Add(B, FVector(-9.f, 0.f, 4.3f), FVector(5.f, 0.4f, 0.5f), Red, 0.4f, 0.f, 1.2f, FRotator::ZeroRotator, TEXT("Cube"));
+				Add(B, FVector(-12.5f, 0.f, 4.2f), FVector(1.2f, 1.2f, 0.6f), Red, 0.3f, 0.f, 1.5f, FRotator::ZeroRotator, TEXT("Sphere"));
 			}
 			else if (bHoly)
 			{

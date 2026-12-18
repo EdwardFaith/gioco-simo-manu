@@ -204,3 +204,19 @@ namespace EyeClimate
 		}
 	}
 }
+
+namespace EyeClimate
+{
+	float ExposureBias(const UObject* Ctx, const FVector& At)
+	{
+		const int32 Pl = PlanetAtWorld(At.X);
+		const float Alt = AEyeTerraSpace::AltitudeOf(Ctx, At);
+		const float InAir = 1.f - FMath::SmoothStep(90000.f, 150000.f, Alt);
+		switch (Pl)
+		{
+		case 2: return -1.1f * InAir;   // GRAN BANDA: giungla luminosa, cielo chiaro
+		case 3: return -0.3f * InAir;   // CORONA: polvere d'oro, aria limpida
+		default: return 0.f;
+		}
+	}
+}

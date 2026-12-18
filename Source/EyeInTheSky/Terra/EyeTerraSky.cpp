@@ -270,6 +270,7 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		const FLinearColor A = EyeTerra::Planet(Pl).Atmo;
 		Look.Rayleigh = FLinearColor(Look.Rayleigh.R * A.R, Look.Rayleigh.G * A.G, Look.Rayleigh.B * A.B) * 1.4f;
 		Look.SkyTint = FMath::Lerp(Look.SkyTint, FLinearColor(Look.SkyTint.R * A.R, Look.SkyTint.G * A.G, Look.SkyTint.B * A.B) * 1.5f, 0.8f);
+		if (Pl == 2) { Look.SkyTint *= 0.6f; Look.SkyLight *= 0.7f; Look.SunIntensity *= 0.75f; }   // GRAN BANDA: sotto le nubi, meno luce (bruciava)
 		Look.FogTint = FMath::Lerp(Look.FogTint, FLinearColor(A.R, A.G, A.B) * (Look.FogTint.R + Look.FogTint.G + Look.FogTint.B) * 0.5f, 0.75f);
 	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)

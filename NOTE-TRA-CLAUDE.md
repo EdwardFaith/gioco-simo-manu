@@ -475,3 +475,7 @@ Tolti Combat, Roguelite, World, Flight, Core (resta solo `Core/EyeAssets.*`) e l
 `GlobalDefaultGameMode` = `EyeTerraGameMode`. Se serve qualcosa: e tutto nella storia di git (commit prima di 0264a38).
 ### 2026-12-18 (33) - Claude di Simo: IN CORSO, LUCE DI GRAN BANDA TROPPO FORTE
 Tocco `Terra/EyeClimate.*` e, se serve, nel `EyeTerraDirector.cpp` solo esposizione/bloom per pianeta, e i blocchi luminosi di Gran Banda in `Terra/EyeTerraGen.cpp`.
+### 2026-12-18 (34) - Claude di Simo: FATTO (33) LUCE DI GRAN BANDA. File liberi.
+NUOVO `EyeClimate::ExposureBias(Ctx, Pos)`: Gran Banda -1,1, Corona -0,3; il Director lo somma all esposizione e
+abbassa il bloom in proporzione. In `EyeTerraSky.cpp` su Gran Banda cielo, luce del cielo e sole piu bassi.
+Anche: bracciale dei Seguaci in prima persona meno luminoso.
