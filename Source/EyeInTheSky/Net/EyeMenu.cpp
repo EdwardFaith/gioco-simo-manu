@@ -60,7 +60,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		.Padding(FMargin(110.f, 0.f, 0.f, 0.f))
 		[
 			SNew(SBox)
-			.WidthOverride(620.f)
+			.WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1150.f : 620.f); })   // i COMANDI piu' larghi
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
@@ -103,6 +103,8 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
+	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { ControlsTab = KeysTab; ShowPage(EPage::Controls); }
 }
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
@@ -398,25 +400,42 @@ void SEyeMenu::AddControls()
 {
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
-	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("IMPOSTAZIONI") };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("IMPOSTAZIONI") };
+	// una riga sotto le schede: a cosa serve la scheda
+	static const TCHAR* Intros[] = {
+		TEXT("Esplori, sopravvivi e costruisci. Fame e sete scendono piano: mangia (Z) e bevi (X) quando le barre si accorciano."),
+		TEXT("Ogni fazione ha armi sue. Il mirino e' pulito: le armi sono fatte per non coprire la vista."),
+		TEXT("La nave-casa si gira tutta a piedi: plancia, ponte, cannoni, cassero, cucina e stiva."),
+		TEXT("COME IN PLANETSIDE 2: si mira con la nave. Vale per la nave-casa e per la tua navetta."),
+		TEXT("Sopra i 2,5 km sei in orbita: il pianeta diventa una sfera e ci puoi volare intorno. Guarda lo SCANNER 3D in alto a destra."),
+		TEXT("In due o piu' giocatori le navi si agganciano e diventano una sola, piu' grande e forte."),
+		TEXT("Si apre vicino alla nave posata (N). Metti blocchi, corazza, armi e propulsori dove vuoi."),
+		TEXT("Le regole del mondo, in breve: cosa succede nelle situazioni importanti."),
+		TEXT("Come risponde la nave in volo. Le scelte restano salvate."),
+	};
 	static const FKeyRow Foot[] = {
-		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi") },
+		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del ragno: zaino, classe, arsenale...") },
-		{ TEXT("M"), TEXT("mappa 3D del pianeta (si sblocca entrando nella sua atmosfera; trascina = gira, rotella = zoom, Q/E altri pianeti)") }, { TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("la TUA nave vola da te e atterra") },
-		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("ESC"), TEXT("pausa") },
+		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
+		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
+		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti sbloccati") },
+		{ TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
+		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("ESC"), TEXT("pausa (qui trovi sempre questi comandi)") },
 	};
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
-		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi (un'arma per famiglia)") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("TASTIERINO 1 - 4"), TEXT("i poteri, tutti pronti") },
+		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: un'arma per famiglia, scegli quale portare") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("TASTIERINO 1 - 4"), TEXT("i poteri: tutti sbloccati e pronti") },
 		{ TEXT("Q  /  T"), TEXT("usa potere  /  cambia potere") }, { TEXT("V"), TEXT("abilita' della classe") },
+		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
 		{ TEXT("SCALA"), TEXT("dall'officina al ponte; scaletta al casseretto (campana, cannocchiale, timone)") },
 		{ TEXT("CASSERO"), TEXT("carta stellare, armeria (cambi classe), branda") }, { TEXT("CUCINA"), TEXT("fornello (cuoce la carne), dispensa") },
-		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra") }, { TEXT("V"), TEXT("terza / prima persona") },
+		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra (la nave si raddrizza e scende dritta)") }, { TEXT("V"), TEXT("terza / prima persona") },
+		{ TEXT("F di nuovo"), TEXT("ti alzi dal timone: resti a bordo e la nave resta sospesa") },
 	};
 	static const FKeyRow Fly[] = {
 		{ TEXT("MOUSE"), TEXT("la PRUA: la nave gira dove muovi il mouse, la camera e i cannoni di prua la seguono") },
@@ -424,22 +443,38 @@ void SEyeMenu::AddControls()
 		{ TEXT("W"), TEXT("spinta avanti") }, { TEXT("S"), TEXT("frena, poi va indietro") },
 		{ TEXT("A / D"), TEXT("rollio e virata (oppure di lato: scheda IMPOSTAZIONI)") }, { TEXT("FRECCE SU / GIU'"), TEXT("prua su e giu' senza mouse") },
 		{ TEXT("SPAZIO  /  CTRL"), TEXT("sali  /  scendi") }, { TEXT("SHIFT"), TEXT("postbruciatore (consuma l'energia stellare)") },
-		{ TEXT("X"), TEXT("freno d'emergenza") }, { TEXT("nessun tasto"), TEXT("la nave resta sospesa in aria (cambiabile)") },
-		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J su un pianeta: salto istantaneo") },
-		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
+		{ TEXT("X"), TEXT("freno d'emergenza: si ferma di colpo a qualsiasi velocita'") }, { TEXT("nessun tasto"), TEXT("la nave resta sospesa in aria (cambiabile)") },
+		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J guardando un pianeta: salto istantaneo") },
+		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua, o le armi che hai montato nell'editor") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
 		{ TEXT("P  /  L  /  V"), TEXT("pilota automatico  /  atterra  /  terza o prima persona") },
+	};
+	static const FKeyRow Space[] = {
+		{ TEXT("SCANNER 3D"), TEXT("in alto a destra: l'ellisse e' il piano della nave, ogni punto sta dove si trova davvero; l'asta dice se e' sopra o sotto di te") },
+		{ TEXT("COLORI"), TEXT("rosso nemici, verde alleati, arancio pericoli, turchese obiettivi, blu i pianeti (sul bordo, con la distanza sotto)") },
+		{ TEXT("METEORITI"), TEXT("graffiano appena lo scafo, non lo distruggono: schivali guardando lo scanner") },
+		{ TEXT("PATTUGLIE"), TEXT("le navi delle fazioni nemiche ti cacciano: Q / E le bordate, mouse sinistro i cannoni di prua") },
+		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};
 	static const FKeyRow Mega[] = {
 		{ TEXT("U a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
 		{ TEXT("U al timone"), TEXT("vicino alla nave-casa in volo: AGGANCIO, le navi diventano una") },
 		{ TEXT("U agganciato"), TEXT("ti sganci e riparti") }, { TEXT("MEGAZORD"), TEXT("ogni nave agganciata: piu' velocita', scafo e cannoni") },
+		{ TEXT("ABBORDAGGI"), TEXT("una nave nemica abbordata si aggancia come un megazord: conquistala e il bottino e' tuo") },
 		{ TEXT("BASI"), TEXT("si nasce nella base della propria fazione; a nord il piazzale, una piazzola per nave") },
 	};
 	static const FKeyRow Edit[] = {
-		{ TEXT("W A S D  SPAZIO  CTRL"), TEXT("vola") }, { TEXT("MOUSE SINISTRO"), TEXT("metti un pezzo") }, { TEXT("MOUSE DESTRO"), TEXT("togli") },
+		{ TEXT("W A S D  SPAZIO  CTRL"), TEXT("vola intorno alla nave (SHIFT piu' veloce)") }, { TEXT("MOUSE SINISTRO"), TEXT("metti un pezzo") }, { TEXT("MOUSE DESTRO"), TEXT("togli") },
 		{ TEXT("1 - 5"), TEXT("categoria: SCAFO, DIFESA, ARMI, PROPULSORI, ARREDO") }, { TEXT("ROTELLA  /  Q E"), TEXT("cambia pezzo") },
-		{ TEXT("ARMI"), TEXT("sparano dal punto dove le metti (LMB in plancia, in volo)") }, { TEXT("PROPULSORI"), TEXT("+6% di velocita' ciascuno, fino a +60%") },
-		{ TEXT("DIFESA"), TEXT("corazza: i colpi la staccano di rado") }, { TEXT("N"), TEXT("esci dall'editor") },
+		{ TEXT("ARMI"), TEXT("cannoni e laser sparano dal punto dove li metti (mouse sinistro in plancia, in volo)") }, { TEXT("PROPULSORI"), TEXT("+6% di velocita' ciascuno, fino a +60%; fanno fiamma quando tieni W") },
+		{ TEXT("DIFESA"), TEXT("corazza: acciaio e vetro fuso reggono meta' dei colpi, il rivestimento l'80%") }, { TEXT("N"), TEXT("esci dall'editor") },
+	};
+	static const FKeyRow What[] = {
+		{ TEXT("MUORI A PIEDI"), TEXT("ti svegli nel tuo letto (o dove sei nato); lo zaino resta dove sei caduto: il telefono (O) lo ritrova") },
+		{ TEXT("LA NAVE ESPLODE NELLO SPAZIO"), TEXT("se te la distruggono in battaglia in orbita muori e rinasci nella base della tua fazione; lo zaino resta con te e la nave torna da sola") },
+		{ TEXT("TI SCHIANTI"), TEXT("lo scafo si ammacca e il ragno lo rattoppa piano piano; se finisci dentro il pianeta il ragno tira fuori la nave") },
+		{ TEXT("I COMANDI NON RISPONDONO"), TEXT("scafo a zero: la nave precipita ma il ragno ripara i comandi in 3 secondi. Se tocchi terra prima, e' uno schianto") },
+		{ TEXT("IL TUO PIANETA-BASE"), TEXT("e' sicuro: pochi nemici, niente ondate ne' guerra. Ma ha 4 TANE NASCOSTE con un boss: il ragno ti avvisa quando sei vicino") },
+		{ TEXT("GLI ALTRI PIANETI"), TEXT("sono campi di battaglia fra le tre fazioni: roccaforti da conquistare, trincee, eserciti e carri armati") },
 	};
 
 	// le schede
@@ -470,7 +505,7 @@ void SEyeMenu::AddControls()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
-					SNew(SBox).WidthOverride(230.f)
+					SNew(SBox).WidthOverride(270.f)
 					[
 						SNew(SBorder)
 						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -478,7 +513,7 @@ void SEyeMenu::AddControls()
 						.Padding(FMargin(10.f, 5.f))
 						.HAlign(HAlign_Center)
 						[
-							SNew(STextBlock).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))
+							SNew(STextBlock).AutoWrapText(true).Justification(ETextJustify::Center).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))
 						]
 					]
 				]
@@ -515,17 +550,18 @@ void SEyeMenu::AddControls()
 	};
 	auto Flip = [](const TCHAR* Key, int32 Def) { return [Key, Def]() { SetSetting(Key, GetSetting(Key, Def) != 0 ? 0 : 1); }; };
 
+	ControlsTab = FMath::Clamp(ControlsTab, 0, (int32)UE_ARRAY_COUNT(Tabs) - 1);
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(Intros[ControlsTab])).Font(Font(13, false)).ColorAndOpacity(Dim)];
 	switch (ControlsTab)
 	{
 	case 0: Rows(Foot, UE_ARRAY_COUNT(Foot)); break;
 	case 1: Rows(Fight, UE_ARRAY_COUNT(Fight)); break;
 	case 2: Rows(Ship, UE_ARRAY_COUNT(Ship)); break;
-	case 3:
-		List->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(TEXT("COME IN PLANETSIDE 2: si mira con la nave. Vale per la nave-casa e per la tua navetta."))).Font(Font(12, false)).ColorAndOpacity(Dim)];
-		Rows(Fly, UE_ARRAY_COUNT(Fly));
-		break;
-	case 4: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
-	case 5: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
+	case 3: Rows(Fly, UE_ARRAY_COUNT(Fly)); break;
+	case 4: Rows(Space, UE_ARRAY_COUNT(Space)); break;
+	case 5: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
+	case 6: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
+	case 7: Rows(What, UE_ARRAY_COUNT(What)); break;
 	default:
 	{
 		const EyeFlight::FSettings& FS = EyeFlight::Get();
@@ -543,7 +579,7 @@ void SEyeMenu::AddControls()
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 	[
-		SNew(SBox).MaxDesiredHeight(430.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+		SNew(SBox).MaxDesiredHeight(520.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
 	];
 }
 

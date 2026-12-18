@@ -317,6 +317,40 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (WStep == 8 && Time > 62.f) { Log(TEXT("dopo 17 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeRespawnHome"), true, false); WStep = 9; }
 		else if (WStep == 9 && Time > 64.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
+	// -EyeCrashTest: schianto nello spazio (non si muore, il ragno ripara), nave dentro il pianeta (la tira fuori), scafo che risale
+	static const bool bCrashTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCrashTest"));
+	if (bCrashTest)
+	{
+		static int32 CStep = 0;
+		AEyeSurvivor* CP = GetPlayer();
+		AEyeTerraBase* CB = AEyeTerraBase::Get(this);
+		auto Log = [&](const TCHAR* When)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeCrashTest %s: vola %d, precipita %d, morto %d, scafo %.0f, quota nave %.0f m"), When,
+				CB && CB->IsFlying() ? 1 : 0, CB && CB->IsWrecking() ? 1 : 0, CP && CP->IsDead() ? 1 : 0, CB ? CB->GetShipHull() : -1.f, CB ? CB->GetShipAltitude() / 100.f : -1.f);
+		};
+		if (CP && CB && CStep == 0 && Time > 22.f) { CB->DebugLaunch(CP); CStep = 1; }
+		else if (CB && CStep == 1 && Time > 26.f) { CB->DebugSetShipOffset(FVector(0.f, 0.f, 2500000.f)); CStep = 2; }
+		else if (CB && CStep == 2 && Time > 31.f) { CB->DamageShip(1000.f, CB->GetShipCenter(), true); Log(TEXT("schianto nello spazio (morto 0, precipita 1)")); CStep = 3; }
+		else if (CB && CStep == 3 && Time > 35.f) { Log(TEXT("dopo 4 s (precipita 0)")); CB->DebugSetShipOffset(FVector(0.f, 0.f, 100000.f)); CStep = 4; }
+		else if (CB && CStep == 4 && Time > 39.f) { Log(TEXT("in aria")); CB->DebugSetShipOffset(FVector(0.f, 0.f, -150000.f)); CStep = 5; }
+		else if (CB && CStep == 5 && Time > 42.f) { Log(TEXT("dopo essere finita dentro (quota > 0)")); CB->DamageShip(10.f, CB->GetShipCenter(), true); Log(TEXT("urto")); CStep = 6; }
+		else if (CB && CStep == 6 && Time > 49.f) { Log(TEXT("7 s dopo l'urto (scafo risalito)")); CStep = 7; }
+		else if (CStep == 7 && Time > 50.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// -EyeKeysTab=N: foto della pagina COMANDI (scheda N) dal menu di pausa
+	{
+		static int32 KTab = -2;
+		if (KTab == -2) { KTab = -1; FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KTab); }
+		static int32 KStep = 0;
+		if (KTab >= 0)
+		{
+			AEyeTerraController* KPC = Cast<AEyeTerraController>(GetWorld()->GetFirstPlayerController());
+			if (KPC && KStep == 0 && Time > 22.f) { KPC->OpenEyeMenu(true); KStep = 1; }
+			else if (KStep == 1 && Time > 24.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeKeys%d"), KTab), true, false); KStep = 2; }
+			else if (KStep == 2 && Time > 25.5f) { FGenericPlatformMisc::RequestExit(false); }
+		}
+	}
 	// -EyeMapTest: la mappa 3D (foto), poi una tana nascosta (il nido) che si sveglia (foto e log)
 	static const bool bMapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMapTest"));
 	if (bMapTest)

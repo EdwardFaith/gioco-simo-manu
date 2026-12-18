@@ -2156,7 +2156,7 @@ int32 AEyeTerraBase::CountShipHits(FVector& OutAt) const
 	return N;
 }
 
-void AEyeTerraBase::DamageShip(float Amount, const FVector& At)
+void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 {
 	if (!bFlying || bWrecking || Amount <= 0.f || !IsShipOwner())
 	{
@@ -2165,9 +2165,11 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At)
 	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
 	const float Was = ShipHull;
 	ShipHull = FMath::Max(0.f, ShipHull - Amount);
+	// a ogni urto il ragno si mette a rattoppare (UpdateFlight: lo scafo risale piano, se la nave non e' dentro il pianeta)
+	if (bCollision) { HullFixDelay = 1.f; }
 	if (ShipHull <= 0.f)
 	{
-		StartWreck();
+		StartWreck(bCollision);
 		return;
 	}
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
@@ -2178,7 +2180,7 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At)
 	SendNetShip(0.f, true);
 }
 
-void AEyeTerraBase::StartWreck()
+void AEyeTerraBase::StartWreck(bool bCollision)
 {
 	if (!bFlying || bWrecking)
 	{
@@ -2203,7 +2205,8 @@ void AEyeTerraBase::StartWreck()
 
 	// NELLO SPAZIO la nave esplode: chi e' a bordo muore e rinasce nella base della sua fazione; la nave resta
 	// ferma (rimessa in sesto) e alla rinascita vola da te come quando la chiami (AEyeSurvivor::Respawn). Claude di Simo.
-	if (AEyeTerraSpace::InOrbit(this) || AEyeTerraSpace::AltitudeOf(this, Center) > AEyeTerraSpace::OrbitOut)
+	// (solo se colpita in battaglia: dopo un urto o uno schianto precipita e il ragno la ripara, vedi sotto)
+	if (!bCollision && (AEyeTerraSpace::InOrbit(this) || AEyeTerraSpace::AltitudeOf(this, Center) > AEyeTerraSpace::OrbitOut))
 	{
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 		{
@@ -2371,6 +2374,49 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				UE_LOG(LogTemp, Display, TEXT("EyeShip: il ragno ha riparato i comandi (quota %.0f)"), Alt);
 				SendNetShip(0.f, true);
 			}
+		}
+	}
+	// SCHIANTI (Claude di Simo): finita DENTRO il pianeta (a tutta velocita' succedeva), il ragno la tira fuori sopra il
+	// suolo; fuori dal pianeta, dopo ogni urto il ragno rattoppa lo scafo piano piano (anche mentre precipita)
+	if (LaunchTime > 2.5f && WarpTime < 0.f)
+	{
+		const bool bInside = Alt < -400.f;
+		InsideTime = bInside ? InsideTime + Dt : 0.f;
+		if (InsideTime > 0.4f)
+		{
+			InsideTime = 0.f;
+			const FVector OldOffIn = ShipOffset;
+			FVector Up = FVector::UpVector;
+			FVector FreeC;
+			double FreeR;
+			if (AEyeTerraSpace::GetFreeOrbit(this, FreeC, FreeR)) { Up = (GetShipCenter() - FreeC).GetSafeNormal(); }
+			ShipOffset += Up * (-Alt + 2500.f);
+			ShipVel = Up * 400.f;
+			FlySpeed = 0.f;
+			CarryAboard(OldOffIn, ShipQuat, ShipYaw);
+			if (R && bSeated) { R->Teleport(FlyPoint(Cab)); }
+			if (Me) { Me->ShowMessage(TEXT("LA NAVE ERA FINITA DENTRO IL PIANETA: IL RAGNO L'HA TIRATA FUORI"), 3.f, true); }
+			UE_LOG(LogTemp, Display, TEXT("EyeShip: fuori dal pianeta (era a quota %.0f)"), Alt);
+			SendNetShip(0.f, true);
+		}
+		if (HullFixDelay > 0.f && !bInside)
+		{
+			HullFixDelay -= Dt;
+			if (HullFixDelay <= 0.f)
+			{
+				HullFixDelay = 0.f;
+				static float LastFixSay = -100.f;
+				if (Time - LastFixSay > 20.f)
+				{
+					LastFixSay = Time;
+					if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Botta presa. Rattoppo io lo scafo, tu pensa a guidare.")); }
+				}
+			}
+		}
+		else if (HullFixDelay == 0.f && !bInside && !bWrecking)
+		{
+			ShipHull = FMath::Min(100.f, ShipHull + 6.f * Dt);   // un punto ogni sesto di secondo
+			if (ShipHull >= 100.f) { HullFixDelay = -1.f; }
 		}
 	}
 	if (LaunchTime < 2.5f)
@@ -2595,7 +2641,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				AEyeSurvivor::Shake(this, At, FMath::Min(2.5f, Impact / 3000.f), 9000.f);
 				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.6f, 20000.f); }
 				if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this)) { WW->DetonateFX(At, 600.f); }
-				DamageShip(FMath::Min(40.f, (Impact - 2500.f) / 300.f), At);
+				DamageShip(FMath::Min(40.f, (Impact - 2500.f) / 300.f), At, true);
 				if (R && bSeated) { R->ShowMessage(FString::Printf(TEXT("SCHIANTO! SCAFO %d%%"), FMath::RoundToInt(ShipHull)), 2.f, true); }
 			}
 		}
@@ -2689,7 +2735,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 					ShipVel.Z = FMath::Max(ShipVel.Z, 600.f);
 				}
 				FlySpeed = bPlow ? ShipVel.Size() : 0.f;
-				DamageShip((Speed - 700.f) / 120.f, At);
+				DamageShip((Speed - 700.f) / 120.f, At, true);
 				if (R && bSeated && !bWrecking)
 				{
 					R->ShowMessage(FString::Printf(TEXT("SCHIANTO! SCAFO %d%%"), FMath::RoundToInt(ShipHull)), 2.f, true);

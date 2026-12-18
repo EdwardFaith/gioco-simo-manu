@@ -528,3 +528,11 @@ Tocco `Terra/EyeTerraBase.cpp` (StartWreck e caduta), `Terra/EyeSurvivorLife.cpp
 ### 2026-12-18 (40) - Claude di Simo: IN CORSO, SCHIANTI DELLA NAVE-CASA E ASTEROIDI (il ragno ripara mentre si schianta)
 Tocco `Terra/EyeTerraBase.cpp` (urti e schianti), `Space/EyeSpaceHazards.cpp` (danno degli asteroidi). Unito il lavoro
 della fase F; `M_VoxelShip` rifatto dal nuovo `M_Voxel` (ha anche il dato 9 = niente curva).
+### 2026-12-18 (41) - Claude di Simo: FATTO (40). File liberi.
+- SCHIANTI: `DamageShip(Amount, At, bCollision)`. Gli urti (suolo, meteoriti) non fanno piu esplodere la nave nello spazio:
+  precipita e il ragno ripara i comandi (`StartWreck(bCollision)`). Solo i colpi in battaglia in orbita uccidono.
+  Dopo ogni urto il ragno rattoppa lo scafo (`HullFixDelay`, +6 al secondo). Nave finita dentro il pianeta: dopo 0,4 s
+  il ragno la tira fuori sopra il suolo (`InsideTime`, anche nello spazio libero).
+- METEORITI (`Space/EyeSpaceHazards.cpp`): 1-5 di danno e mai sotto il 10% di scafo; navetta: 1-5 al pilota.
+- MENU COMANDI (`Net/EyeMenu.cpp`): schede nuove SPAZIO e COSA SUCCEDE SE..., una riga di spiegazione per scheda, testi
+  aggiornati, menu piu largo sulla pagina COMANDI. Foto: `-EyeKeysTab=N`. Prova schianti: `-EyeCrashTest`.

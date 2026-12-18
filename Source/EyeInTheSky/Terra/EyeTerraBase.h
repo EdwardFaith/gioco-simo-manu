@@ -122,7 +122,8 @@ public:
 	/** La nave e' distrutta e sta precipitando. */
 	bool IsWrecking() const { return bFlying && bWrecking; }
 	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */
-	void DamageShip(float Amount, const FVector& At);
+	/** bCollision: urto o schianto (asteroidi, suolo): non fa esplodere la nave nello spazio, la fa precipitare e il ragno la ripara. */
+	void DamageShip(float Amount, const FVector& At, bool bCollision = false);
 	/** SPAZIO (Space/EyeSpaceHazards): l'urto con un meteorite, la nave rimbalza via lungo Normal. */
 	void SpaceImpact(const FVector& Normal, float Push);
 	/** Quanto e' grande la nave (raggio in uu, per gli urti nello spazio). */
@@ -408,7 +409,9 @@ private:
 	/** I punti della pelle esterna della nave (coordinate del decollo): toccano il mondo? */
 	TArray<FVector> SkinPts;
 	int32 CountShipHits(FVector& OutAt) const;
-	void StartWreck();
+	void StartWreck(bool bCollision = false);
+	float HullFixDelay = -1.f;   // dopo un urto: fra quanto il ragno comincia a rattoppare lo scafo
+	float InsideTime = 0.f;   // da quanto la nave e' dentro il pianeta (poi il ragno la tira fuori)
 	/** Dopo lo schianto finale: il relitto si spacca e il ragno comincia a ripararlo. */
 	void WreckAftermath();
 	FVector ShipOffset = FVector::ZeroVector;   // quanto si e' mossa la nave dal cantiere

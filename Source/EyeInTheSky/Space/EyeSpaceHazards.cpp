@@ -226,12 +226,13 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 		if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P))
 		{
 			W->SpaceImpact(N, 1800.f);
-			P->TakeDamage(FMath::Clamp(Speed / 900.f, 2.f, 20.f), FDamageEvent(), nullptr, nullptr);
+			P->TakeDamage(FMath::Clamp(Speed / 2000.f, 1.f, 5.f), FDamageEvent(), nullptr, nullptr);   // poco danno
 		}
 		else if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 		{
 			B->SpaceImpact(N, 1800.f);
-			B->DamageShip(FMath::Clamp(Speed / 500.f, 2.f, 25.f), At);
+			// un meteorite graffia: poco danno, e non distrugge mai la nave (il ragno poi rattoppa)
+			B->DamageShip(FMath::Min(FMath::Clamp(Speed / 1500.f, 1.f, 5.f), FMath::Max(0.f, B->GetShipHull() - 10.f)), At, true);
 		}
 		AEyeSurvivor::Shake(this, At, FMath::Min(2.f, Speed / 3000.f), 9000.f);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.7f, 20000.f); }
