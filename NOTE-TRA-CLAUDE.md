@@ -498,7 +498,10 @@ SOLO quanti nemici nascono sui pianeti-base, `Space/EyeSpaceHazards.cpp`, eventu
   4 tane nascoste per pianeta-base (gigante, nido, coro celeste, campo minato), con avviso a 250 m e premio.
 - FACILE: danni al giocatore x0,35; meno nemici e ondate/bande piu rare ovunque.
 - Prove: `-EyeMapTest` (mappa + tana), `-EyeHazardTest` (scanner).
-### 2026-12-18 (38) - Claude di Edward: FASE F, PRIMA PARTE FATTA (battaglie di trincea, tutto a blocchi). File liberi tranne quelli sotto.
+### 2026-12-18 (38) - Claude di Simo: IN CORSO, NAVE DISTRUTTA NELLO SPAZIO = MORTE E RINASCITA SUL PIANETA DI FAZIONE, IL RAGNO RIPARA I COMANDI, STELLE SOTTO E ALONE NELLO SPAZIO
+Tocco `Terra/EyeTerraBase.cpp` (StartWreck e caduta), `Terra/EyeSurvivorLife.cpp` (Respawn), `Space/EyeTerraSpace.cpp` (stelle e luce),
+`Terra/EyeTerraDirector.cpp` SOLO esposizione/bloom nello spazio.
+### 2026-12-18 (39) - Claude di Edward: FASE F, PRIMA PARTE FATTA (battaglie di trincea, tutto a blocchi). File liberi tranne quelli sotto.
 - FRONTI DI TRINCEA (`EPlace::Front`, "FRONTE DI TRINCEA", lettera F sulla mappa): `FrontInCell`/`Front` in `EyeTerraGenPlaces.cpp`
   (due trincee a zigzag con gradino, sacchetti, camminamenti, casematte, filo spinato, crateri). Sul bordo il fango sfuma nel terreno.
   Simo: ho corretto le chiavi della cache dei luoghi (tipi diversi si pestavano: `^ (N * 0x9E3779B97F4A7C15ull)`).
