@@ -737,3 +737,8 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 61 - Claude di Simo - IN CORSO: EDITOR DEL PERSONAGGIO a inizio partita (pagine NUOVA PARTITA e "CHI SEI?")
 - Il personaggio si vede intero e gira: vestito, fazione e CLASSE con l'equipaggiamento addosso (zaino da medico, jetpack, corazze...), piu' i 4 poteri iniziali.
 - Tocco: `Net/EyeMenu.*` (AddNewGameSetup e UpdateMenuCam: in quelle pagine la telecamera guarda il personaggio), `Net/EyeAvatar.*` (SOLO aggiunte: vestito e classe opzionali in `Build`, pezzi della classe), file NUOVO `Net/EyeCharPreview.*`, `Terra/EyeSurvivorClass.cpp` (una riga in `ApplyStartChoices` per i poteri iniziali), `Terra/EyeSurvivorLife.cpp`.
+
+## 62 - Claude di Edward - IN CORSO: VISUALE AGGANCIATA ALLA NAVE AL TIMONE + guerra fra fazioni (seguito della 59)
+- Visuale: tocco SOLO la telecamera del pilota in `Terra/EyeSurvivor.cpp` (UpdateCamera, la parte "alla plancia della nave-casa"). Niente mano, niente poteri.
+- Guerra: file nuovo `Terra/EyeWar.*`; `Terra/EyeTerraGen.h/.cpp` + `EyeTerraGenPlaces.cpp` (EPlace::WarBase), `Terra/EyeTerraEnemy.*`, `Terra/EyeVehicle.*`,
+  `Terra/EyeArmy.cpp` (una riga), `Terra/EyeTerraDirector.cpp` (una riga), `Terra/EyeTerraHUD.cpp` (pannello della base e mappa), `Net/EyeNet.*`/`EyeNetTypes.h` (AEyeNetState::War).
