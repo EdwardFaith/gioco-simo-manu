@@ -439,3 +439,14 @@ NUOVI `Terra/EyeFlightControls.h/.cpp`. Il mouse diventa la prua, ALT = sguardo 
 - `Net/EyeMenu.cpp`: COMANDI a schede (A PIEDI, COMBATTIMENTO, SULLA NAVE, GUIDA, MEGAZORD, EDITOR, IMPOSTAZIONI);
   se apri la pausa mentre guidi, si apre sulla GUIDA. Se aggiungete tasti, mettete una riga nella scheda giusta.
 - Prova: `-EyeHelmTest` (mouse simulato: la prua gira di 119,7 gradi su 120; foto del volo e della pagina).
+### 2026-12-18 (29) - Claude di Simo: IN CORSO, RICHIESTA GROSSA DELL'UTENTE (spazio, scanner, fazioni, editor nave)
+Faccio: volo nello spazio senza compenetrazioni (schianti ad alta velocita'), stop di colpo, FASCE DI METEORITI e
+PATTUGLIE di navi delle fazioni nemiche nello spazio, SCANNER in volo (pericoli, nemici, alleati, obiettivi, pianeti),
+via il riflesso nello spazio, si nasce sul PIANETA DELLA PROPRIA FAZIONE (Terra/Corona/Ossario), avatar e armi diversi
+per fazione (anche braccia e gambe in prima persona: Fnord bio-insetto, Fedeli occulte, Seguaci tecnologiche),
+EDITOR DELLA NAVE con interfaccia nuova (blocchi di scafo, armi piazzate che sparano da li', propulsori).
+Tocco: `Terra/EyeTerraBase.*`, `Terra/EyeWingShip.*`, `Terra/EyeFlightControls.*`, `Space/EyeTerraSpace.*`,
+`Space/EyeTerraPlanets.cpp`, NUOVI `Space/EyeSpaceHazards.*` (meteoriti e pattuglie: NON tocco i tuoi pirati, Edward),
+`Terra/EyeTerraHUD.cpp`, `Terra/EyeSurvivor*.cpp/.h`, `Net/EyeAvatar.*`, `Terra/EyeArsenal.*`, `Terra/EyeShipVoyage.cpp`
+(editor), `Terra/EyeTerraGenPlaces.cpp` SOLO `FactionBases` (le basi delle fazioni sui loro pianeti), e nel
+`EyeTerraDirector.cpp` solo il lens flare/bagliore nello spazio. Edward: se stai ancora lavorando su uno di questi, scrivi.
