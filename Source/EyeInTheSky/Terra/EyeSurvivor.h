@@ -251,7 +251,20 @@ public:
 	/** ENERGIA dei poteri: una barra sola (0..100) che si ricarica da sola e con le uccisioni. */
 	float GetPowerEnergy() const { return PowerEnergy; }
 	float GetEnergyFlash() const { return EnergyFlash; }
-	bool CanAffordPower(int32 Pw) const { return PowerEnergy >= EyeItems::PowerCost(Pw) && PowerCD[FMath::Clamp(Pw, 0, 11)] <= 0.f; }
+	bool CanAffordPower(int32 Pw) const { return PowerEnergy >= CastCost(Pw) && PowerCD[FMath::Clamp(Pw, 0, 11)] <= 0.f; }
+	// POTENZIAMENTI (Claude di Simo): ogni potere cresce usandolo. Rango 0..3; ogni rango e' piu' forte e costa meno, al III un effetto suo.
+	static constexpr int32 MaxPowerRank = 3;
+	int32 GetPowerRank(int32 Pw) const { return PowerRank[FMath::Clamp(Pw, 0, 11)]; }
+	float GetPowerXP(int32 Pw) const { return PowerXP[FMath::Clamp(Pw, 0, 11)]; }
+	static float RankXP(int32 Rank);   // esperienza che serve per arrivare a quel rango
+	float GetRankProgress(int32 Pw) const;   // 0..1 verso il prossimo rango
+	float CastCost(int32 Pw) const { return EyeItems::PowerCost(Pw) * (1.f - 0.12f * GetPowerRank(Pw)); }
+	float PowerLv(int32 Pw) const { return (float)(PowerLevel + GetPowerRank(Pw)); }   // la forza di quel potere
+	void GainPowerXP(int32 Pw, float Amount);
+	const FString& GetRankUpText() const { return RankUpText; }
+	float GetRankUpTime() const { return RankUpTime; }
+	FLinearColor GetRankUpColor() const { return RankUpColor; }
+	static const TCHAR* RankPerk(int32 Pw);   // cosa fa in piu' al rango III
 	void AddPowerEnergy(float E) { PowerEnergy = FMath::Clamp(PowerEnergy + E, 0.f, 100.f); }
 	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
 	bool IsPowerHand() const { return bPowerHand; }
@@ -287,6 +300,14 @@ public:
 	void StartBuilding(int32 B);
 	/** Dal menu del ragno: il potere che usi con Q. */
 	void SelectPower(int32 P);
+	/** 4 POTERI EQUIPAGGIATI (Claude di Simo): solo questi vanno nella ruota, sul tastierino 1-4 e con T / rotella. */
+	static constexpr int32 NumEquip = 4;
+	int32 GetEquipped(int32 Slot) const { return Equipped[FMath::Clamp(Slot, 0, NumEquip - 1)]; }
+	int32 EquipSlotOf(int32 Pw) const;   // -1 se non e' equipaggiato
+	bool IsEquipped(int32 Pw) const { return EquipSlotOf(Pw) >= 0; }
+	/** Mette quel potere in quel posto; se era gia' in un altro posto i due si scambiano. */
+	void EquipPower(int32 Slot, int32 Pw);
+	int32 MenuEquipSlot = 0;   // nel menu POTERI: il posto che stai cambiando
 	/** L'armadio: indossa un vestito (se non e' tuo, il ragno lo cuce per i denti). */
 	bool WearOutfit(int32 O);
 	int32 GetOutfit() const { return Outfit; }
@@ -588,8 +609,14 @@ private:
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
 	uint32 PowersOwned = 0xFFFu;   // TUTTI SBLOCCATI (chiesto): i dodici poteri
-	int32 CurrentPower = 0;
+	int32 Equipped[4] = { EyeItems::P_Blink, EyeItems::P_Bolt, EyeItems::P_Fire, EyeItems::P_Frost };   // all'inizio: Salto, Fulmine, Fiamma, Gelo
+	int32 CurrentPower = EyeItems::P_Blink;
 	int32 PowerLevel = 1;
+	int32 PowerRank[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	float PowerXP[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+	FString RankUpText;
+	float RankUpTime = 0.f;
+	FLinearColor RankUpColor = FLinearColor::White;
 	float PowerCD[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo
 	// la mano dei poteri
 	bool bPowerHand = false;

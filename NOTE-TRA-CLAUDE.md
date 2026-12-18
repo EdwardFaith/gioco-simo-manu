@@ -683,3 +683,40 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - 2026-12-19, Claude di Edward: prova `-EyeCruiserTest -nomenu` (passo 160-171 in `AEyeTerraSpace::UpdateTest`): decollo, incrociatore alleato che scende subito,
   si posa, ponte, sottocoperta, truppe, nave pirata piccola. Foto EyeCruiserDescend/Deck/Hold/Engine/Troops, EyePirateHold. Provata: si posa in ~29 s
   (1330 blocchi schiacciati, piazzola 63), 10 soldati della fazione scesi, il ponte e il sottocoperta si camminano.
+
+## 51 - Claude di Simo - FATTO: reazioni dei nemici ai poteri
+- `Terra/EyeTerraEnemy.*`: aggiunti SOLO `PowerReact(R, Secondi)`, `IsReacting(R)` e `UpdateReactions` (chiamata in fondo ad `Animate`, quindi si vede anche in rete). Niente IA ne' movimento toccati.
+  - Gelo azzurro e fermo; Fulmine bianco che trema; Fuoco arancio che si agita; Vortice viola che gira; Sanguisuga rossa piegata indietro; Sciame giallo-verde che si contorce; hackerato verde.
+  - Vince sempre l'ultimo potere ricevuto.
+- Materiali nuovi: `Content/Materials/M_PowerBlock.uasset` (i blocchi del nemico cambiano materiale finche' dura) e `M_PowerOverlay.uasset` (strato sopra gli altri pezzi).
+- Prova: `-EyeReactTest -EyeReactDirect` (foto EyeReact_*).
+
+## 52 - Claude di Simo - IN CORSO: potenziamenti dei poteri (ranghi I-III con esperienza)
+- Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp` (ruota e lista poteri), `Net/EyeMenu.cpp` (scheda POTERI). Niente nemici, niente nave.
+
+## 53 - Claude di Simo - FATTO: potenziamenti dei poteri
+- Ogni potere cresce usandolo (`GainPowerXP`): ranghi I, II, III a 8 / 24 / 50 punti. Ogni rango: +1 al livello di quel potere (`PowerLv(P)` = PowerLevel + rango) e -12% di energia (`CastCost`).
+- Al rango III un effetto suo per ogni potere (`RankPerk`): l'Occhio ricarica tutto, il Salto esplode all'arrivo, il Fermo Tempo congela, l'Hacking prende altri 2 nemici, il Fulmine salta fino a 6, la Fiamma lascia a bruciare, la Telecinesi stordisce, lo Sciame cura, il Gelo e' piu' largo e dura il doppio, il Vortice esplode piu' grande, lo Scudo ferma tutto, la Sanguisuga passa al prossimo nemico.
+- HUD: scritta "X SALE AL RANGO II", rango e barretta nella ruota e nella lista. Menu POTERI: righe RANGHI e RANGO III. Prova: `-EyeRankTest`.
+
+## 54 - Claude di Simo - IN CORSO: 4 poteri equipaggiati (al posto di tutti e 12 insieme)
+- Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp` (ruota e lista poteri), `Net/EyeMenu.cpp` (scheda POTERI per scegliere i 4). Niente nemici, niente nave.
+
+## 55 - Claude di Simo - FATTO: 4 poteri equipaggiati. File liberi.
+- In mano si portano solo 4 poteri (`Equipped[4]`, all'inizio Salto, Fulmine, Fiamma, Gelo). Tastierino 1-4, ruota con Q (4 spicchi: su, destra, giu', sinistra), T e rotella girano solo fra questi.
+- `EquipPower(Posto, Potere)`: se il potere era gia' in un altro posto i due si scambiano; se togli quello in mano, in mano va il nuovo. `EquipSlotOf`, `IsEquipped`, `GetEquipped`.
+- Menu del ragno, scheda POTERI: sotto le ricette ci sono i 4 posti (clicca il posto) e i 12 poteri (clicca per metterlo li'). "USA CON Q" su un potere non equipaggiato lo mette nel posto scelto.
+- Lista in basso a destra e guida (Net/EyeMenu.cpp) aggiornate. Niente salvataggio: la scelta vale per la partita in corso.
+- Prova: `-EyeLoadoutTest` (log `EyeLoadoutTest:`, foto EyeLoadout_Menu e EyeLoadout_Ruota).
+
+## 56 - Claude di Simo - IN CORSO: grafiche dei poteri (riquadri animati: Fiamma in fiamme, Gelo congelato, ...)
+- Tocco solo `Terra/EyeTerraHUD.cpp/.h` (ruota dei poteri, lista in basso a destra, scheda POTERI). Poi vengono: animazioni della mano/poteri e l'editor del personaggio a inizio partita (li prenoto a parte).
+
+## 57 - Claude di Simo - FATTO: grafiche dei poteri. File liberi.
+- `AEyeTerraHUD::PowerFrame(Potere, X, Y, W, H, bHot, Alpha)` (dichiarata in `Terra/EyeTerraDirector.h`): ogni potere ha il suo riquadro animato, solo rettangoli e linee (niente asset). Fiamma: lingue di fuoco e scintille; Gelo: ghiaccioli, neve, fiocchi, luccichio; Fulmine: scariche e lampi; Occhio: occhio che guarda e scanner; Salto: strisce di luce; Fermo tempo: orologio e sabbia; Hacking: pioggia di codice; Telecinesi: onde; Sciame: insetti; Vortice: spirale a due bracci; Scudo: esagoni che pulsano; Sanguisuga: gocce e battito.
+- `PowerButton(...)`: bottone col riquadro del potere. Usati nella ruota (Q), nei 4 posti e nei 12 poteri della scheda POTERI, e dietro il potere in mano nella lista in basso a destra.
+- Linee traslucide con `FCanvasLineItem` + `SE_BLEND_Translucent` (`DrawLine` dell'HUD ignora la trasparenza).
+- Prova: `-EyeLoadoutTest` (ora mette Fiamma e Gelo nella ruota per la foto).
+
+## 58 - Claude di Simo - IN CORSO: animazioni della mano dei poteri (gesto di lancio per potere, effetto sulla mano, cambio potere)
+- Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeSurvivorFaction.cpp` (la mano per fazione). Niente nemici, niente nave, niente rete.

@@ -507,9 +507,34 @@ void AEyeSurvivor::SelectPower(int32 P)
 {
 	if (OwnsPower(P))
 	{
+		if (!IsEquipped(P)) { EquipPower(MenuEquipSlot, P); }   // un potere in mano e' sempre fra i 4
 		CurrentPower = P;
 		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.3f);
 	}
+}
+
+int32 AEyeSurvivor::EquipSlotOf(int32 Pw) const
+{
+	for (int32 S = 0; S < NumEquip; ++S)
+	{
+		if (Equipped[S] == Pw) { return S; }
+	}
+	return -1;
+}
+
+void AEyeSurvivor::EquipPower(int32 Slot, int32 Pw)
+{
+	if (Slot < 0 || Slot >= NumEquip || Pw < 0 || Pw >= EyeItems::P_Num || !OwnsPower(Pw)) { return; }
+	const int32 Old = Equipped[Slot];
+	const int32 Was = EquipSlotOf(Pw);
+	if (Was == Slot) { return; }
+	if (Was >= 0) { Equipped[Was] = Old; }   // era gia' in un altro posto: si scambiano
+	Equipped[Slot] = Pw;
+	// il potere in mano non e' piu' fra i 4: in mano va quello nuovo
+	if (!IsEquipped(CurrentPower)) { CurrentPower = Pw; }
+	Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.1f);
+	UE_LOG(LogTemp, Display, TEXT("EyeLoadout: posto %d = %s (prima %s)  ->  %s | %s | %s | %s"), Slot + 1, EyeItems::PowerName(Pw), EyeItems::PowerName(Old),
+		EyeItems::PowerName(Equipped[0]), EyeItems::PowerName(Equipped[1]), EyeItems::PowerName(Equipped[2]), EyeItems::PowerName(Equipped[3]));
 }
 
 bool AEyeSurvivor::GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const
@@ -707,7 +732,7 @@ void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector&
 		break;
 	case P_Bolt:
 		if (FX) { FX->Beam(From, At, PC, 7.f, 0.22f); FX->Sparks(At, FVector(0, 0, 1), 26, PC, 1100.f); }
-		if (bHost) { Near(At, 500.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		Near(At, 500.f, [bHost](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(2.5f); } E->PowerReact(AEyeTerraEnemy::R_Shock, 1.2f); });
 		break;
 	case P_Fire:
 		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
@@ -718,11 +743,11 @@ void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector&
 		break;
 	case P_Swarm: case P_Drain:
 		if (FX) { FX->Beam(From, At, PC, 3.f, 0.5f); FX->LightShards(At, 20, PC, 300.f); }
-		if (bHost) { Near(At, 300.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		Near(At, 300.f, [bHost, Pw](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(2.5f); } E->PowerReact(Pw == P_Drain ? AEyeTerraEnemy::R_Drain : AEyeTerraEnemy::R_Swarm, 2.5f); });
 		break;
 	case P_Frost:
 		if (FX) { for (int32 k = 1; k <= 6; ++k) { FX->Smoke(From + Dir * (k * 160.f), 1, 40.f + k * 12.f, FLinearColor(0.8f, 0.93f, 1.f, 0.5f), 0.9f, 0.f); } }
-		if (bHost) { Near(At, 900.f, [](AEyeTerraEnemy* E) { E->SetSlowed(5.f); }); }
+		Near(At, 900.f, [bHost](AEyeTerraEnemy* E) { if (bHost) { E->SetSlowed(5.f); } E->PowerReact(AEyeTerraEnemy::R_Frozen, 4.f); });
 		break;
 	case P_Vortex:
 		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
@@ -800,7 +825,7 @@ void AEyeSurvivor::Shatter(AEyeTerraEnemy* E)
 	const FVector C = E->GetCenter();
 	ClearMark(E, PM_Frozen);
 	FDamageEvent Ev;
-	E->TakeDamage(120.f + PowerLevel * 40.f, Ev, GetController(), this);
+	E->TakeDamage(120.f + PowerLv(P_Frost) * 40.f, Ev, GetController(), this);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		const FLinearColor Ice(0.7f, 0.95f, 1.f);
@@ -815,6 +840,7 @@ void AEyeSurvivor::Shatter(AEyeTerraEnemy* E)
 void AEyeSurvivor::UpdatePowerMarks(float Dt)
 {
 	PowerComboTime = FMath::Max(0.f, PowerComboTime - Dt);
+	RankUpTime = FMath::Max(0.f, RankUpTime - Dt);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	for (int32 i = PowerMarks.Num() - 1; i >= 0; --i)
 	{
@@ -825,12 +851,15 @@ void AEyeSurvivor::UpdatePowerMarks(float Dt)
 		if (M.T[PM_Frozen] > 0.f)
 		{
 			E->SetSlowed(0.3f);
+			E->PowerReact(AEyeTerraEnemy::R_Frozen, 0.25f);   // REAZIONE: azzurro e fermo
 			if (FX && FMath::FRand() < Dt * 6.f) { FX->LightShards(C + FMath::VRand() * 40.f, 2, FLinearColor(0.7f, 0.95f, 1.f), 80.f); }
 		}
+		if (M.T[PM_Burning] > 0.f) { E->PowerReact(AEyeTerraEnemy::R_Burning, 0.25f); }
+		if (M.T[PM_Swarmed] > 0.f) { E->PowerReact(AEyeTerraEnemy::R_Swarm, 0.25f); }
 		if (M.T[PM_Burning] > 0.f && !bRemote)
 		{
 			FDamageEvent Ev;
-			E->TakeDamage((12.f + PowerLevel * 4.f) * Dt, Ev, GetController(), this);
+			E->TakeDamage((12.f + PowerLv(P_Fire) * 4.f) * Dt, Ev, GetController(), this);
 			if (FX && FMath::FRand() < Dt * 10.f) { FX->Sparks(C + FMath::VRand() * 30.f, FVector(0, 0, 1), 4, PowerColor(P_Fire), 300.f); }
 			if (FX && FMath::FRand() < Dt * 3.f) { FX->Smoke(C, 1, 50.f, FLinearColor(0.1f, 0.08f, 0.06f, 0.6f), 1.5f, 80.f); }
 		}
@@ -1217,6 +1246,157 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			++CS;
 		}
 	}
+	// -EyeRankTest: i ranghi dei poteri (foto della scritta e della ruota, poi tutti i poteri al rango III su banditi veri)
+	static const bool bRankTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRankTest"));
+	if (bRankTest && !bRemote)
+	{
+		static int32 KS = 0;
+		static float KNext = 20.f;
+		static TArray<TWeakObjectPtr<AEyeTerraEnemy>> KFoes;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (KS == 3) { bPowerWheelOpen = true; PowerWheelPick = P_Fire; }   // la ruota resta aperta per la foto
+		if (Tm > KNext)
+		{
+			if (KS == 0) { GainPowerXP(P_Frost, 9.f); KNext = Tm + 0.4f; }
+			else if (KS == 1) { FScreenshotRequest::RequestScreenshot(TEXT("EyeRank_Scritta"), true, false); KNext = Tm + 1.f; }
+			else if (KS == 2) { for (int32 p = 0; p < P_Num; ++p) { GainPowerXP(p, 60.f); } RankUpTime = 0.f; KNext = Tm + 0.6f; }
+			else if (KS == 3) { FScreenshotRequest::RequestScreenshot(TEXT("EyeRank_Ruota"), true, false); KNext = Tm + 0.6f; }
+			else if (KS >= 4 && KS < 4 + 2 * P_Num)
+			{
+				bPowerWheelOpen = false;
+				const int32 Pw = (KS - 4) / 2;
+				if ((KS - 4) % 2 == 0)
+				{
+					// tre banditi davanti, fermi
+					for (TWeakObjectPtr<AEyeTerraEnemy>& F : KFoes) { if (F.IsValid() && !F->IsDead()) { F->Destroy(); } }
+					KFoes.Reset();
+					const FVector Fw = FRotator(0.f, Camera->GetComponentRotation().Yaw, 0.f).Vector();
+					const FVector Rt = FRotator(0.f, Camera->GetComponentRotation().Yaw + 90.f, 0.f).Vector();
+					if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+					{
+						for (int32 k = -1; k <= 1; ++k) { if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Bandit, GetActorLocation() + Fw * 600.f + Rt * (k * 160.f) - FVector(0, 0, 90.f))) { E->SetSlowed(30.f); KFoes.Add(E); } }
+					}
+					if (KFoes.Num() > 0 && KFoes[0].IsValid()) { const FRotator L = (KFoes[0]->GetCenter() + Rt * 160.f - GetEye()).Rotation(); SetView(L.Yaw, L.Pitch); }
+					KNext = Tm + 0.5f;
+				}
+				else
+				{
+					CurrentPower = Pw; PowerCD[Pw] = 0.f; PowerEnergy = 100.f; SetPowerHand(true);
+					const float E0 = PowerEnergy;
+					UsePower();
+					if (Pw == P_Vortex) { VortexPos = KFoes.Num() > 0 && KFoes[0].IsValid() ? KFoes[0]->GetCenter() : VortexPos; }
+					UE_LOG(LogTemp, Display, TEXT("EyeRankTest: %s rango %d, costo %.1f (energia %.0f -> %.0f)"), PowerName(Pw), GetPowerRank(Pw), CastCost(Pw), E0, PowerEnergy);
+					KNext = Tm + (Pw == P_Vortex || Pw == P_Drain || Pw == P_Swarm ? 3.f : 1.2f);
+				}
+			}
+			else if (KS == 4 + 2 * P_Num) { FGenericPlatformMisc::RequestExit(false); }
+			++KS;
+		}
+	}
+	// -EyeLoadoutTest: i 4 poteri equipaggiati (scambi, tastierino, T, foto del menu POTERI e della ruota)
+	static const bool bLoadoutTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLoadoutTest"));
+	if (bLoadoutTest && !bRemote)
+	{
+		static int32 LS = 0;
+		static float LNext = 20.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (LS == 7 || LS == 8) { bPowerWheelOpen = true; PowerWheelPick = Equipped[1]; }   // la ruota resta aperta per la foto
+		if (Tm > LNext)
+		{
+			auto Show = [this](const TCHAR* What)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeLoadoutTest: %s  ->  %s | %s | %s | %s, in mano %s"), What, PowerName(Equipped[0]), PowerName(Equipped[1]), PowerName(Equipped[2]), PowerName(Equipped[3]), PowerName(CurrentPower));
+			};
+			if (LS == 0) { Show(TEXT("inizio")); LNext = Tm + 0.3f; }
+			else if (LS == 1) { EquipPower(0, P_Swarm); EquipPower(3, P_Shield); Show(TEXT("posto 1 = Sciame, posto 4 = Scudo")); LNext = Tm + 0.3f; }
+			else if (LS == 2) { EquipPower(1, P_Swarm); Show(TEXT("Sciame nel posto 2 (scambio)")); LNext = Tm + 0.3f; }
+			else if (LS == 3)
+			{
+				// T cinque volte (come fa il tasto): deve girare solo fra i 4
+				FString Seq;
+				for (int32 k = 0; k < 5; ++k) { CurrentPower = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + 1) % NumEquip]; Seq += FString(PowerName(CurrentPower)) + TEXT(" > "); }
+				UE_LOG(LogTemp, Display, TEXT("EyeLoadoutTest: T in giro: %s (tutti equipaggiati: %d)"), *Seq, IsEquipped(CurrentPower) ? 1 : 0);
+				EquipPower(EquipSlotOf(CurrentPower), P_Drain);
+				Show(TEXT("tolto quello in mano, messa la Sanguisuga"));
+				LNext = Tm + 0.3f;
+			}
+			else if (LS == 4) { OpenMenu(EEyeMenu::Spider); MenuTab = EyeTab::Powers; MenuEquipSlot = 2; LNext = Tm + 1.2f; }
+			else if (LS == 5) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Menu"), true, false); LNext = Tm + 0.8f; }
+			else if (LS == 6) { CloseMenu(); EquipPower(0, P_Fire); EquipPower(1, P_Frost); LNext = Tm + 0.8f; }
+			else if (LS == 7) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Ruota"), true, false); LNext = Tm + 0.8f; }
+			else if (LS == 8) { bPowerWheelOpen = false; Show(TEXT("fine")); LNext = Tm + 0.5f; }
+			else if (LS == 9) { FGenericPlatformMisc::RequestExit(false); }
+			++LS;
+		}
+	}
+	// -EyeReactTest: come reagiscono i nemici (foto: gelo, fulmine, fuoco, vortice, sanguisuga)
+	static const bool bReactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeReactTest"));
+	if (bReactTest && !bRemote)
+	{
+		static int32 RS = 0;
+		static float RNext = 20.f;
+		static TWeakObjectPtr<AEyeTerraEnemy> ReactTarget;
+		static const bool bReactDirect = FParse::Param(FCommandLine::Get(), TEXT("EyeReactDirect"));
+		const float Tm = GetWorld()->GetTimeSeconds();
+		auto GoNear = [this, &ReactTarget = ReactTarget]()
+		{
+			AEyeTerraEnemy* Near = nullptr;
+			float ND = 1e12f;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && !It->IsAlly() && !It->IsCelestial() && It->IsHostile() && It->GetKind() != EEyeEnemyKind::Mourner) { const float D = FVector::DistSquared(It->GetCenter(), GetActorLocation()); if (D < ND) { ND = D; Near = *It; } } }
+			if (!Near) { return; }
+			ReactTarget = Near;
+			const FVector C = Near->GetCenter();
+			// da dove si vede: otto direzioni, la prima senza blocchi in mezzo
+			FVector Best = C + FVector(380.f, 0.f, -60.f);
+			if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this))
+			{
+				for (int32 a = 0; a < 8; ++a)
+				{
+					const FVector Dir(FMath::Cos(a * PI / 4.f), FMath::Sin(a * PI / 4.f), 0.f);
+					const FVector Feet = C + Dir * 380.f + FVector(0.f, 0.f, -60.f);
+					const FVector EyeP = Feet + FVector(0.f, 0.f, 210.f);
+					FIntVector V; FVector HP, HN; float HD = 0.f;
+					if (!VW->Raycast(EyeP, (C - EyeP).GetSafeNormal(), FVector::Dist(C, EyeP) - 40.f, V, HP, HN, HD)) { Best = Feet; break; }
+				}
+			}
+			Teleport(Best);
+			const FRotator Look = (C - (Best + FVector(0.f, 0.f, 210.f))).Rotation();
+			SetView(Look.Yaw, Look.Pitch);
+		};
+		auto CastP = [this](int32 Pw) { CurrentPower = Pw; PowerCD[Pw] = 0.f; PowerEnergy = 100.f; SetPowerHand(true); UsePower(); };
+		static const int32 Seq[5] = { P_Frost, P_Bolt, P_Fire, P_Vortex, P_Drain };
+		static const TCHAR* Names[5] = { TEXT("EyeReact_Gelo"), TEXT("EyeReact_Fulmine"), TEXT("EyeReact_Fuoco"), TEXT("EyeReact_Vortice"), TEXT("EyeReact_Sanguisuga") };
+		if (Tm > RNext && RS < 15)
+		{
+			const int32 K = RS / 3, Step = RS % 3;
+			if (Step == 0 && bReactDirect)
+			{
+				// un bandito davanti, fermo: si vede solo la reazione
+				if (!ReactTarget.IsValid() || ReactTarget->IsDead())
+				{
+					const FVector F = FRotator(0.f, Camera->GetComponentRotation().Yaw, 0.f).Vector();
+					if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this)) { ReactTarget = D->SpawnEnemy(EEyeEnemyKind::Bandit, GetActorLocation() + F * 400.f - FVector(0.f, 0.f, 90.f)); }
+				}
+				if (ReactTarget.IsValid()) { const FRotator L = (ReactTarget->GetCenter() - GetEye()).Rotation(); SetView(L.Yaw, L.Pitch); ReactTarget->SetActorLocation(GetActorLocation() + FRotator(0.f, L.Yaw, 0.f).Vector() * 400.f - FVector(0.f, 0.f, 90.f)); }
+				if (ReactTarget.IsValid()) { ReactTarget->SetSlowed(30.f); }
+				if (K == 0) { FScreenshotRequest::RequestScreenshot(TEXT("EyeReact_Prima"), true, false); }
+				RNext = Tm + 0.8f;
+			}
+			else 			if (Step == 0) { GoNear(); if (K == 0) { FScreenshotRequest::RequestScreenshot(TEXT("EyeReact_Prima"), true, false); } RNext = Tm + 0.5f; }
+			else if (Step == 1 && bReactDirect) { static const int32 RK[5] = { AEyeTerraEnemy::R_Frozen, AEyeTerraEnemy::R_Shock, AEyeTerraEnemy::R_Burning, AEyeTerraEnemy::R_Vortex, AEyeTerraEnemy::R_Drain }; if (ReactTarget.IsValid()) { ReactTarget->PowerReact(RK[K], 1.6f); } RNext = Tm + 0.5f; }
+			else if (Step == 1) { CastP(Seq[K]); if (Seq[K] == P_Vortex) { VortexPos = GetEye() + Camera->GetForwardVector() * 380.f + FVector(0.f, 0.f, 100.f); VortexTime = 1.4f; } RNext = Tm + (Seq[K] == P_Fire ? 0.7f : 0.6f); }
+			else
+			{
+				int32 NR = 0;
+				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { for (int32 r = 0; r < AEyeTerraEnemy::R_Num; ++r) { if (It->IsReacting(r)) { ++NR; break; } } }
+				UE_LOG(LogTemp, Display, TEXT("EyeReactTest: %s, nemici che reagiscono %d"), Names[K], NR);
+				FScreenshotRequest::RequestScreenshot(Names[K], true, false);
+				RNext = Tm + 1.2f;
+			}
+			++RS;
+		}
+		else if (RS == 15 && Tm > RNext) { FGenericPlatformMisc::RequestExit(false); ++RS; }
+	}
 	// -EyePowerTest: mano del potere, ruota dei poteri, gli otto poteri lanciati uno dopo l'altro (con le foto)
 	static const bool bPowerTest = FParse::Param(FCommandLine::Get(), TEXT("EyePowerTest"));
 	if (bPowerTest && !bRemote)
@@ -1276,9 +1456,9 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	// T: il potere dopo (e la mano si alza)
 	if (In.bNextPower)
 	{
-		In.PowerKey = (CurrentPower + 1) % P_Num;
+		In.PowerKey = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + 1) % NumEquip];
 	}
-	// tastierino 1..8, la ruota dei poteri, la rotella con la mano alzata: quel potere in mano
+	// tastierino 1..4, la ruota dei poteri, la rotella con la mano alzata: quel potere in mano
 	if (In.PowerKey >= 0 && In.PowerKey < P_Num)
 	{
 		if (OwnsPower(In.PowerKey))
@@ -1314,7 +1494,8 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 	if (VortexTime > 0.f)
 	{
 		VortexTime -= Dt;
-		const float Lv = (float)PowerLevel;
+		const float Lv = PowerLv(P_Vortex);
+		const float R3 = GetPowerRank(P_Vortex) >= MaxPowerRank ? 1.4f : 1.f;   // RANGO III: esplosione piu' grande
 		// i nemici vicini vengono tirati dentro
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 		{
@@ -1323,6 +1504,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 			const float D = To.Size();
 			if (D > 1400.f + Lv * 200.f || D < 60.f) { continue; }
 			It->SetSlowed(0.3f);
+			It->PowerReact(AEyeTerraEnemy::R_Vortex, 0.3f);   // REAZIONE: gira nel vortice
 			It->SetActorLocation(It->GetActorLocation() + To.GetSafeNormal() * FMath::Min(D - 50.f, (500.f + 900.f * (1.f - D / 1600.f)) * Dt), true);
 		}
 		if (FX)
@@ -1339,7 +1521,10 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		}
 		if (VortexTime <= 0.f && !bRemote)   // l'esplosione: solo chi l'ha lanciato (arriva agli altri da sola)
 		{
-			const float VR = (260.f + Lv * 30.f) * (bVortexFire ? 1.6f : 1.f), VD = (160.f + Lv * 40.f) + (bVortexFire ? 100.f : 0.f);
+			const float VR = (260.f + Lv * 30.f) * (bVortexFire ? 1.6f : 1.f) * R3, VD = ((160.f + Lv * 40.f) + (bVortexFire ? 100.f : 0.f)) * R3;
+			int32 NV = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && !It->IsAlly() && FVector::Dist(It->GetCenter(), VortexPos) < VR * 1.8f) { ++NV; } }
+			GainPowerXP(P_Vortex, NV * 2.f);
 			if (bVortexFire) { FireCombos(VortexPos, VR); }   // e chi era li' brucia
 			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(VortexPos, VR, VD, this); }
 			if (bVortexFire && FX) { FX->Fireball(VortexPos, VR * 1.3f); FX->Smoke(VortexPos, 10, 200.f, FLinearColor(0.08f, 0.06f, 0.05f), 5.f, 120.f); }
@@ -1356,17 +1541,31 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		AEyeTerraEnemy* T = DrainTarget.Get();
 		if (!T || T->IsDead() || FVector::Dist(T->GetCenter(), GetEye()) > 3500.f)
 		{
-			DrainTime = 0.f;
-			DrainTarget.Reset();
+			// RANGO III: se e' morto, il filo passa al prossimo
+			AEyeTerraEnemy* Next = nullptr;
+			if (T && T->IsDead() && GetPowerRank(P_Drain) >= MaxPowerRank)
+			{
+				TArray<AEyeTerraEnemy*> DSkip;
+				DSkip.Add(T);
+				Next = NearestEnemy(GetWorld(), T->GetCenter(), 1500.f, DSkip);
+			}
+			if (Next) { DrainTarget = Next; DrainTime = FMath::Max(DrainTime, 1.5f); }
+			else
+			{
+				DrainTime = 0.f;
+				DrainTarget.Reset();
+			}
 		}
 		else
 		{
-			const float Lv = (float)PowerLevel;
+			const float Lv = PowerLv(P_Drain);
 			const float Dmg = (30.f + Lv * 10.f) * Dt;
+			GainPowerXP(P_Drain, 2.f * Dt);
 			FDamageEvent Ev;
 			T->TakeDamage(Dmg, Ev, GetController(), this);
 			Heal(Dmg * 0.8f);
 			T->SetSlowed(0.3f);
+			T->PowerReact(AEyeTerraEnemy::R_Drain, 0.3f);   // REAZIONE: rosso, piegato
 			if (FX)
 			{
 				// il filo rosso: gocce che vanno dal nemico alla mano
@@ -1389,11 +1588,22 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 		if (FireBalls[i].W > 0.f) { continue; }
 		const FVector At(FireBalls[i].X, FireBalls[i].Y, FireBalls[i].Z);
 		FireBalls.RemoveAt(i);
-		const float Lv = (float)PowerLevel;
+		const float Lv = PowerLv(P_Fire);
 		// la fiamma non brucia chi la lancia: vicino a te esplode piu' piccola
 		const float Dist = FVector::Dist(At, GetEye());
 		const float Rad = FMath::Min(220.f + Lv * 30.f, FMath::Max(60.f, Dist - 200.f));
 		FireCombos(At, Rad);   // COMBINAZIONI: sciolto, sciame in fiamme, tornado di fuoco
+		{
+			int32 NF = 0;
+			const bool bBurn = GetPowerRank(P_Fire) >= MaxPowerRank;   // RANGO III: chi e' preso continua a bruciare
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || It->IsAlly() || FVector::Dist(It->GetCenter(), At) > FMath::Max(Rad * 1.6f + 150.f, 500.f)) { continue; }
+				++NF;
+				if (bBurn) { MarkEnemy(*It, PM_Burning, 5.f); }
+			}
+			GainPowerXP(P_Fire, NF * 2.f);
+		}
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(At, Rad, 140.f + Lv * 40.f, this); }
 		if (FX)
 		{
@@ -1422,7 +1632,9 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 	if (Bite <= 0.f)
 	{
 		Bite = 0.25f;
-		const float Dmg = 7.f + PowerLevel * 3.f;
+		const float Dmg = 7.f + PowerLv(P_Swarm) * 3.f;
+		GainPowerXP(P_Swarm, 0.5f);
+		if (GetPowerRank(P_Swarm) >= MaxPowerRank) { Heal(2.f); }   // RANGO III: ogni morso ti cura
 		FDamageEvent Ev;
 		T->TakeDamage(Dmg, Ev, GetController(), this);
 		MarkEnemy(T, PM_Swarmed, 3.f);   // COMBINAZIONI: con lo sciame addosso
@@ -1443,9 +1655,9 @@ void AEyeSurvivor::UsePower()
 		return;
 	}
 	if (PowerCD[CurrentPower] > 0.f) { return; }   // mezzo secondo fra un lancio e l'altro
-	if (PowerEnergy < PowerCost(CurrentPower))
+	if (PowerEnergy < CastCost(CurrentPower))
 	{
-		ShowMessage(FString::Printf(TEXT("ENERGIA SCARSA: %s ne vuole %.0f"), PowerName(CurrentPower), PowerCost(CurrentPower)), 1.f);
+		ShowMessage(FString::Printf(TEXT("ENERGIA SCARSA: %s ne vuole %.0f"), PowerName(CurrentPower), CastCost(CurrentPower)), 1.f);
 		EnergyFlash = 1.f;
 		Sfx2D(this, TEXT("weapon_switch"), 0.3f, 0.6f);
 		return;
@@ -1459,7 +1671,9 @@ void AEyeSurvivor::UsePower()
 	// la mano: da li' parte il potere
 	const FVector Hand = Eye + Fwd * 45.f + Right * 16.f - Up * 14.f;
 	const FLinearColor PC = PowerColor(CurrentPower);
-	const float Lv = (float)PowerLevel;
+	const float Lv = PowerLv(CurrentPower);   // POTENZIAMENTI: il livello di base piu' il rango di questo potere
+	const bool bR3 = GetPowerRank(CurrentPower) >= MaxPowerRank;   // rango III: l'effetto in piu'
+	const int32 CastPw = CurrentPower;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	// dove arriva lo sguardo (muro o lontano)
 	auto AimPoint = [&](float Range) -> FVector
@@ -1500,6 +1714,24 @@ void AEyeSurvivor::UsePower()
 		}
 		SetActorLocation(Feet);
 		Vel = Fwd * 400.f;
+		if (bR3)
+		{
+			// RANGO III: dove arrivi esplode di luce e scaglia via chi e' vicino
+			int32 NB = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || It->IsAlly()) { continue; }
+				const FVector BTo = It->GetCenter() - Feet;
+				if (BTo.Size() > 550.f) { continue; }
+				It->Kicked((BTo.GetSafeNormal2D() + FVector(0, 0, 0.6f)).GetSafeNormal(), this);
+				FDamageEvent BEv;
+				It->TakeDamage(40.f + Lv * 10.f, BEv, GetController(), this);
+				It->PowerReact(AEyeTerraEnemy::R_Shock, 1.f);
+				++NB;
+			}
+			if (FX) { FX->Flash(Feet + FVector(0, 0, 100), PC, 12.f, 900.f, 0.4f); FX->LightShards(Feet + FVector(0, 0, 100), 50, PC, 1000.f); }
+			if (NB > 0) { HitMarker = 0.25f; GainPowerXP(P_Blink, NB * 1.f); }
+		}
 		if (FX) { FX->LightShards(Feet + FVector(0, 0, 100), 30, PC, 700.f); }
 		if (S) { S->Play2D(TEXT("power_blink"), 0.9f); }
 		break;
@@ -1509,7 +1741,13 @@ void AEyeSurvivor::UsePower()
 		const float Dur = 3.f + Lv * 1.5f;
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 		{
-			if (!It->IsAlly()) { It->SetSlowed(Dur); }
+			if (It->IsAlly() || It->IsDead()) { continue; }
+			It->SetSlowed(Dur);
+			if (FVector::Dist(It->GetCenter(), Eye) < 3000.f)
+			{
+				if (bR3) { MarkEnemy(*It, PM_Frozen, Dur); }   // RANGO III: fermi e congelati (si frantumano)
+				GainPowerXP(P_Stop, 0.5f);
+			}
 		}
 		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this)) { D->SlowMo = Dur; }
 		if (FX) { FX->Flash(Hand, PC, 10.f, 1500.f, 0.6f); FX->LightShards(Hand, 40, PC, 900.f); }
@@ -1526,6 +1764,21 @@ void AEyeSurvivor::UsePower()
 			return;
 		}
 		Best->Hack(8.f + Lv * 6.f);
+		GainPowerXP(P_Hack, 3.f);
+		if (bR3)
+		{
+			// RANGO III: anche i due piu' vicini
+			TArray<AEyeTerraEnemy*> HSkip;
+			HSkip.Add(Best);
+			for (int32 k = 0; k < 2; ++k)
+			{
+				AEyeTerraEnemy* H2 = NearestEnemy(GetWorld(), Best->GetCenter(), 1500.f, HSkip);
+				if (!H2 || H2->GetKind() == EEyeEnemyKind::Mourner) { break; }
+				H2->Hack(8.f + Lv * 6.f);
+				HSkip.Add(H2);
+				if (FX) { FX->Beam(Best->GetHeadLocation(), H2->GetHeadLocation(), PC, 4.f, 0.4f); }
+			}
+		}
 		NetAt = Best->GetCenter();
 		if (FX) { FX->Beam(Hand, Best->GetHeadLocation(), PC, 6.f, 0.4f); FX->LightShards(Best->GetHeadLocation(), 16, PC, 400.f); }
 		ShowMessage(TEXT("E' TUO, PER UN PO'"), 1.5f);
@@ -1546,6 +1799,7 @@ void AEyeSurvivor::UsePower()
 				FDamageEvent TEv;
 				It->TakeDamage(60.f + Lv * 20.f, TEv, GetController(), this);
 				It->SetSlowed(2.5f);
+				It->PowerReact(AEyeTerraEnemy::R_Shock, 1.2f);
 				++NT;
 			}
 			if (FX) { FX->Beam(Hand, VortexPos, PC, 8.f, 0.3f); }
@@ -1555,7 +1809,7 @@ void AEyeSurvivor::UsePower()
 		AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, 3500.f, 0.93f);
 		FVector From = Hand;
 		const float Dmg = 55.f + Lv * 20.f;
-		for (int32 k = 0; k < 3 && T; ++k)
+		for (int32 k = 0; k < (bR3 ? 6 : 3) && T; ++k)   // RANGO III: fino a 6
 		{
 			const FVector C = T->GetCenter();
 			if (FX)
@@ -1570,6 +1824,7 @@ void AEyeSurvivor::UsePower()
 			T->TakeDamage(k == 0 ? Dmg : Dmg * 0.7f, Ev, GetController(), this);
 			if (HasMark(T, PM_Frozen)) { Shatter(T); }   // COMBINAZIONI: congelato + fulmine = frantumato
 			T->SetSlowed(2.f + Lv * 0.5f);
+			T->PowerReact(AEyeTerraEnemy::R_Shock, 1.f + Lv * 0.3f);   // REAZIONE: trema e brilla
 			Hit.Add(T);
 			if (k == 0) { NetAt = C; }
 			From = C;
@@ -1582,6 +1837,7 @@ void AEyeSurvivor::UsePower()
 			FX->Sparks(To, -Fwd, 20, PC, 900.f);
 		}
 		if (Hit.Num() > 0) { HitMarker = 0.25f; }
+		GainPowerXP(P_Bolt, Hit.Num() * 2.f);
 		if (S) { S->Play2D(TEXT("laser"), 0.9f, 0.55f); S->Play2D(TEXT("power_hack"), 0.5f, 1.6f); }
 		break;
 	}
@@ -1610,6 +1866,7 @@ void AEyeSurvivor::UsePower()
 			It->Kicked((To.GetSafeNormal() + FVector(0, 0, 0.45f)).GetSafeNormal(), this);
 			FDamageEvent Ev;
 			It->TakeDamage(20.f + Lv * 10.f, Ev, GetController(), this);
+			if (bR3) { It->SetSlowed(2.5f); It->PowerReact(AEyeTerraEnemy::R_Vortex, 2.f); }   // RANGO III: stordito
 			if (FX) { FX->LightShards(It->GetCenter(), 10, PC, 500.f); }
 			++N;
 		}
@@ -1619,6 +1876,7 @@ void AEyeSurvivor::UsePower()
 			FX->Smoke(Eye + Fwd * 300.f, 6, 90.f, FLinearColor(0.5f, 0.5f, 0.55f, 0.4f), 1.2f, 20.f);
 		}
 		Vel -= Fwd * 250.f;   // il rinculo dell'onda
+		GainPowerXP(P_Push, N * 2.f);
 		if (N > 0) { HitMarker = 0.25f; }
 		if (S) { S->Play2D(TEXT("power_blink"), 1.f, 0.45f); }
 		break;
@@ -1652,9 +1910,10 @@ void AEyeSurvivor::UsePower()
 			if (It->IsDead() || It->IsAlly()) { continue; }
 			const FVector To = It->GetCenter() - Eye;
 			const float D = To.Size();
-			if (D > 1600.f + Lv * 300.f || FVector::DotProduct(To.GetSafeNormal(), Fwd) < 0.75f) { continue; }
-			It->SetSlowed(4.f + Lv * 1.5f);
-			MarkEnemy(*It, PM_Frozen, 4.f + Lv * 1.5f);   // COMBINAZIONI: congelato
+			if (D > 1600.f + Lv * 300.f || FVector::DotProduct(To.GetSafeNormal(), Fwd) < (bR3 ? 0.6f : 0.75f)) { continue; }   // RANGO III: cono piu' largo
+			const float FrT = (4.f + Lv * 1.5f) * (bR3 ? 2.f : 1.f);   // e ghiaccio doppio
+			It->SetSlowed(FrT);
+			MarkEnemy(*It, PM_Frozen, FrT);   // COMBINAZIONI: congelato
 			FDamageEvent Ev;
 			It->TakeDamage(25.f + Lv * 10.f, Ev, GetController(), this);
 			if (FX) { FX->LightShards(It->GetCenter(), 18, PC, 300.f); FX->Smoke(It->GetCenter(), 2, 80.f, FLinearColor(0.75f, 0.9f, 1.f, 0.6f), 2.5f, 10.f); }
@@ -1669,6 +1928,7 @@ void AEyeSurvivor::UsePower()
 			}
 			FX->LightShards(Hand + Fwd * 800.f, 16, PC, 700.f);
 		}
+		GainPowerXP(P_Frost, N * 2.f);
 		if (N > 0) { HitMarker = 0.25f; }
 		if (S) { S->Play2D(TEXT("amb_wind"), 0.9f, 1.6f); S->Play2D(TEXT("glass_hit"), 0.7f, 0.7f); }
 		break;
@@ -1686,7 +1946,7 @@ void AEyeSurvivor::UsePower()
 	case P_Shield:
 	{
 		// SCUDO: per qualche secondo i colpi passano appena
-		ShieldTime = 6.f + Lv * 2.f;
+		ShieldTime = 6.f + Lv * 2.f + (bR3 ? 2.f : 0.f);
 		if (FX) { FX->LightShards(GetActorLocation() + FVector(0, 0, 100.f), 50, PC, 600.f); FX->Flash(GetActorLocation() + FVector(0, 0, 100.f), PC, 8.f, 900.f, 0.4f); }
 		ShowMessage(TEXT("SCUDO ALZATO"), 1.2f);
 		if (S) { S->Play2D(TEXT("celestial_choir"), 0.6f, 1.3f); }
@@ -1711,7 +1971,9 @@ void AEyeSurvivor::UsePower()
 		break;
 	}
 	PowerCD[CurrentPower] = 0.5f;
-	PowerEnergy = FMath::Max(0.f, PowerEnergy - PowerCost(CurrentPower));
+	PowerEnergy = FMath::Max(0.f, PowerEnergy - CastCost(CastPw));
+	if (CastPw == P_Eye && bR3) { PowerEnergy = 100.f; EnergyFlash = 0.f; }   // RANGO III: l'Occhio ricarica tutto
+	GainPowerXP(CastPw, 1.f);   // POTENZIAMENTI: ogni lancio insegna qualcosa
 	EnergyWait = 1.2f;
 	CastAnim = 0.35f;
 	CastFlash = 1.f;
@@ -1994,4 +2256,72 @@ void AEyeSurvivor::MakeStartCamp()
 	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(5.5f, -22.5f, B.Floor), -90.f);
 	ShowMessage(FString::Printf(TEXT("BASE DEI %s. %s IL PIAZZALE DELLE NAVI E' A NORD."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO:") : TEXT("LA NAVE E' SUL TETTO.")), 5.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Buongiorno. A sud il garage con la jeep e il carro, a est il poligono per provare armi e poteri, a nord lo scalone per la nave. Qui non viene nessuno.")); }
+}
+
+// ----------------------------------------------------------------------
+// POTENZIAMENTI DEI POTERI (Claude di Simo): ogni potere cresce usandolo. Lancio = un po' di esperienza,
+// ogni nemico colpito di piu'. Ranghi I, II, III: piu' forza (il livello del potere sale di uno a rango),
+// costa il 12% in meno a rango, e al III un effetto tutto suo (RankPerk).
+// ----------------------------------------------------------------------
+float AEyeSurvivor::RankXP(int32 Rank)
+{
+	static const float Need[4] = { 0.f, 8.f, 24.f, 50.f };
+	return Need[FMath::Clamp(Rank, 0, 3)];
+}
+
+float AEyeSurvivor::GetRankProgress(int32 Pw) const
+{
+	const int32 R = GetPowerRank(Pw);
+	if (R >= MaxPowerRank) { return 1.f; }
+	const float A = RankXP(R), B = RankXP(R + 1);
+	return FMath::Clamp((GetPowerXP(Pw) - A) / (B - A), 0.f, 1.f);
+}
+
+const TCHAR* AEyeSurvivor::RankPerk(int32 Pw)
+{
+	switch (Pw)
+	{
+	case P_Eye: return TEXT("ti rida' tutta l'energia");
+	case P_Blink: return TEXT("dove arrivi esplode e scaglia via chi e' vicino");
+	case P_Stop: return TEXT("chi e' fermo nel tempo e' anche congelato");
+	case P_Hack: return TEXT("prende anche i due nemici piu' vicini");
+	case P_Bolt: return TEXT("salta fino a 6 nemici");
+	case P_Fire: return TEXT("chi e' preso dall'esplosione continua a bruciare");
+	case P_Push: return TEXT("chi vola resta stordito");
+	case P_Swarm: return TEXT("ogni morso ti cura");
+	case P_Frost: return TEXT("cono piu' largo, ghiaccio che dura il doppio");
+	case P_Vortex: return TEXT("esplosione molto piu' grande");
+	case P_Shield: return TEXT("nessun colpo passa");
+	case P_Drain: return TEXT("quando uno muore il filo passa al prossimo");
+	default: return TEXT("");
+	}
+}
+
+void AEyeSurvivor::GainPowerXP(int32 Pw, float Amount)
+{
+	if (bRemote || Pw < 0 || Pw >= P_Num || Amount <= 0.f) { return; }
+	PowerXP[Pw] += Amount;
+	static const TCHAR* Roman[4] = { TEXT(""), TEXT("I"), TEXT("II"), TEXT("III") };
+	while (PowerRank[Pw] < MaxPowerRank && PowerXP[Pw] >= RankXP(PowerRank[Pw] + 1))
+	{
+		++PowerRank[Pw];
+		const int32 R = PowerRank[Pw];
+		RankUpText = FString::Printf(TEXT("%s SALE AL RANGO %s"), PowerName(Pw), Roman[R]);
+		RankUpColor = PowerColor(Pw);
+		RankUpTime = 3.5f;
+		PowerEnergy = 100.f;   // il premio: energia piena
+		CastFlash = 1.f;
+		if (R == MaxPowerRank) { ShowMessage(FString::Printf(TEXT("RANGO III: %s"), RankPerk(Pw)), 4.f); }
+		else { ShowMessage(FString::Printf(TEXT("piu' forte, costa %.0f"), CastCost(Pw)), 2.5f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("celestial_choir"), 0.7f, 1.1f + 0.1f * R); S->Play2D(TEXT("bell"), 0.6f, 0.9f + 0.15f * R); }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			const FVector C = GetActorLocation() + FVector(0, 0, 110.f);
+			FX->LightShards(C, 40 + R * 15, RankUpColor, 700.f);
+			FX->Flash(C, RankUpColor, 8.f, 900.f, 0.5f);
+		}
+		Trauma = FMath::Min(1.f, Trauma + 0.25f);
+		DiaryAdd(TEXT("Diario.Ranghi"));
+		UE_LOG(LogTemp, Display, TEXT("EyeRank: %s rango %d (xp %.0f)"), PowerName(Pw), R, PowerXP[Pw]);
+	}
 }

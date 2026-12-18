@@ -407,7 +407,7 @@ void SEyeMenu::AddDiary()
 	Line(FString::Printf(TEXT("Navi nemiche mandate a fondo: %d."), N(TEXT("Diario.Navi"))));
 	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti"))));
 	Line(FString::Printf(TEXT("Nemici caduti sotto i miei colpi: %d."), N(TEXT("Diario.Uccisioni"))));
-	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo"))));
+	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d.   Ranghi saliti: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo")), N(TEXT("Diario.Ranghi"))));
 	Line(TEXT("PERDITE"), true);
 	const int32 Deaths = N(TEXT("Diario.Morti"));
 	Line(Deaths == 0 ? FString(TEXT("Non sono mai morto. Il ragno dice che e' fortuna.")) : FString::Printf(TEXT("Sono morto %d volte. Il ragno mi ha sempre ripescato."), Deaths));
@@ -633,20 +633,21 @@ void SEyeMenu::AddControls()
 	};
 	static const FKeyRow Pow[] = {
 		{ TEXT("Q (un tocco)"), TEXT("alzi la mano del potere al posto dell'arma; un altro tocco e torna l'arma") },
-		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: muovi il mouse sul potere e lascia Q") },
+		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: i 4 equipaggiati, muovi il mouse sul potere e lascia Q") },
 		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (il SINISTRO riprende l'arma e spara)") },
 		{ TEXT("ROTELLA  /  T"), TEXT("con la mano alzata: il potere dopo") },
-		{ TEXT("TASTIERINO 1 - 9, 0"), TEXT("quel potere subito in mano (SCUDO e SANGUISUGA: dalla ruota)") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
-		{ TEXT("1  L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("2  SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
-		{ TEXT("3  FERMO TEMPO"), TEXT("i nemici rallentano, tu no") }, { TEXT("4  HACKING MENTALE"), TEXT("chi guardi combatte per te") },
-		{ TEXT("5  FULMINE"), TEXT("una scarica che salta fino a 3 nemici e li stordisce") }, { TEXT("6  FIAMMA"), TEXT("una palla di fuoco: esplode e rompe i blocchi") },
-		{ TEXT("7  TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("8  SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
-		{ TEXT("9  GELO"), TEXT("un soffio di ghiaccio a cono: chi prende resta quasi fermo") }, { TEXT("0  VORTICE"), TEXT("un buco viola che risucchia i nemici e poi esplode") },
+		{ TEXT("TASTIERINO 1 - 4"), TEXT("uno dei 4 POTERI EQUIPAGGIATI subito in mano (li scegli col Tab, scheda POTERI)") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
+		{ TEXT("L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
+		{ TEXT("FERMO TEMPO"), TEXT("i nemici rallentano, tu no") }, { TEXT("HACKING MENTALE"), TEXT("chi guardi combatte per te") },
+		{ TEXT("FULMINE"), TEXT("una scarica che salta fino a 3 nemici e li stordisce") }, { TEXT("FIAMMA"), TEXT("una palla di fuoco: esplode e rompe i blocchi") },
+		{ TEXT("TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
+		{ TEXT("GELO"), TEXT("un soffio di ghiaccio a cono: chi prende resta quasi fermo") }, { TEXT("VORTICE"), TEXT("un buco viola che risucchia i nemici e poi esplode") },
 		{ TEXT("SCUDO"), TEXT("una bolla che ferma quasi tutti i colpi per qualche secondo") }, { TEXT("SANGUISUGA"), TEXT("un filo rosso: la vita del nemico passa a te") },
 		{ TEXT("COMBO  GELO + TELECINESI"), TEXT("FRANTUMATO: il nemico congelato va in pezzi (anche col FULMINE)") }, { TEXT("COMBO  GELO + FIAMMA"), TEXT("SCIOLTO: il ghiaccio esplode in vapore bollente") },
 		{ TEXT("COMBO  VORTICE + FULMINE"), TEXT("TEMPESTA: la scarica colpisce tutti quelli risucchiati") }, { TEXT("COMBO  VORTICE + FIAMMA"), TEXT("TORNADO DI FUOCO: il vortice brucia ed esplode molto piu' forte") },
 		{ TEXT("COMBO  SCIAME + FIAMMA"), TEXT("SCIAME IN FIAMME: gli insetti bruciano e il fuoco salta ai vicini") }, { TEXT("OGNI COMBO"), TEXT("+15 energia e un attimo di rallentatore") },
 		{ TEXT("ENERGIA"), TEXT("una barra sola per tutti i poteri: ognuno ne consuma un po', risale da sola e con ogni uccisione") }, { TEXT("LA MANO"), TEXT("brilla quando hai energia per il potere in mano, si spegne quando non basta") },
+		{ TEXT("RANGHI"), TEXT("ogni potere cresce usandolo: piu' nemici colpisci, prima sale. Rango I, II, III: piu' forte e costa meno") }, { TEXT("RANGO III"), TEXT("un effetto in piu' per ogni potere: lo leggi nella ruota (tieni Q) sotto il potere scelto") },
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },

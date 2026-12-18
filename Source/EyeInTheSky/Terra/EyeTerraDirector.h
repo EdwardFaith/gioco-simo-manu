@@ -263,6 +263,10 @@ private:
 	float TextWidth(const FString& S, float Scale);
 	/** Un bottone: ritorna true se cliccato questo fotogramma. */
 	bool Button(float X, float Y, float W, float H, const FString& Label, bool bEnabled, const FLinearColor& Accent);
+	/** GRAFICHE DEI POTERI (Claude di Simo): il riquadro animato di ogni potere (Fiamma in fiamme, Gelo congelato...). bHot = scelto / sotto il mouse. */
+	void PowerFrame(int32 Pw, float X, float Y, float W, float H, bool bHot, float Alpha = 1.f);
+	/** Un bottone col riquadro del potere: true se cliccato. */
+	bool PowerButton(int32 Pw, float X, float Y, float W, float H, const FString& Label, bool bEnabled);
 	void DrawGame(class AEyeSurvivor* P);
 	void DrawSpiderMenu(class AEyeSurvivor* P);
 	void DrawTradeMenu(class AEyeSurvivor* P);

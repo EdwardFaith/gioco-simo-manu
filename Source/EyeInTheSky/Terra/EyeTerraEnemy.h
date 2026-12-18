@@ -157,6 +157,10 @@ public:
 	bool IsHacked() const { return HackTime > 0.f; }
 	/** Fermo tempo: rallentato per un po'. */
 	void SetSlowed(float Seconds);
+	/** REAZIONI AI POTERI (Claude di Simo): il nemico si colora e si muove secondo il potere che lo ha preso. */
+	enum { R_Frozen = 0, R_Burning, R_Shock, R_Vortex, R_Drain, R_Swarm, R_Num };
+	void PowerReact(int32 R, float Seconds);
+	bool IsReacting(int32 R) const { return R >= 0 && R < R_Num && ReactTime[R] > 0.f; }
 	/** Gli alleati: aspetta qui / seguimi. */
 	void ToggleWait();
 	bool IsWaiting() const { return bWaiting; }
@@ -245,6 +249,15 @@ private:
 	float HomeRadius = 1500.f;
 	float HackTime = 0.f;
 	float SlowTime = 0.f;
+	// REAZIONI AI POTERI
+	float ReactTime[6] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+	float ReactSpin = 0.f;
+	int32 ReactLast = 0;
+	bool bReactOverlay = false;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> ReactMID;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> ReactBlockMID;
+	TMap<TWeakObjectPtr<UMeshComponent>, TWeakObjectPtr<UMaterialInterface>> ReactSaved;   // il materiale dei blocchi, da rimettere
+	void UpdateReactions(float Dt);
 	bool bWaiting = false;
 	uint8 TeamBeforeHack = 0;
 	bool bHostileBeforeHack = true;
