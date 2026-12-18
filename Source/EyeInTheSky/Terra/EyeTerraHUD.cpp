@@ -30,6 +30,7 @@
 #include "Net/EyeNetTypes.h"
 
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "EngineUtils.h"
@@ -144,6 +145,250 @@ bool AEyeTerraHUD::Button(float X, float Y, float W, float H, const FString& Lab
 	DrawRect(Bg, X, Y, W, H);
 	DrawRect(bEnabled ? Accent : CDim * FLinearColor(1, 1, 1, 0.4f), X, Y + H - 2.f * U, W, 2.f * U);
 	Text(Label, X + W * 0.5f, Y + H * 0.5f - 11.f * U, bEnabled ? (bHover ? FLinearColor::White : CBone) : CDim, 0.62f * U, true);
+	return bEnabled && bHover && bClick;
+}
+
+// GRAFICHE DEI POTERI (Claude di Simo): ogni potere ha il suo riquadro disegnato e animato.
+// Tutto fatto a rettangoli e linee dentro il riquadro: niente immagini, niente asset nuovi.
+void AEyeTerraHUD::PowerFrame(int32 Pw, float X, float Y, float W, float H, bool bHot, float Alpha)
+{
+	const float T = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.f;
+	const FLinearColor PC = EyeItems::PowerColor(Pw);
+	const float Hot = bHot ? 1.f : 0.8f;
+	const float Glow = 0.5f + 0.5f * FMath::Sin(T * 2.6f + Pw);   // il respiro del riquadro
+	auto Rnd = [](float S) { return FMath::Frac(FMath::Sin(S * 12.9898f + 78.233f) * 43758.5453f); };
+	auto Col = [Alpha](float R, float G, float B, float A) { return FLinearColor(R, G, B, FMath::Clamp(A * Alpha, 0.f, 1.f)); };
+	auto Box = [this, X, Y, W, H](float BX, float BY, float BW, float BH, const FLinearColor& C)
+	{
+		// rettangolo tagliato al riquadro
+		const float X0 = FMath::Max(BX, X), Y0 = FMath::Max(BY, Y), X1 = FMath::Min(BX + BW, X + W), Y1 = FMath::Min(BY + BH, Y + H);
+		if (X1 > X0 && Y1 > Y0) { DrawRect(C, X0, Y0, X1 - X0, Y1 - Y0); }
+	};
+	auto Ln = [this, X, Y, W, H](float AX, float AY, float BX, float BY, const FLinearColor& C, float Th)
+	{
+		// DrawLine non rispetta la trasparenza: una linea del Canvas in modo traslucido
+		FCanvasLineItem Li(FVector2D(FMath::Clamp(AX, X, X + W), FMath::Clamp(AY, Y, Y + H)), FVector2D(FMath::Clamp(BX, X, X + W), FMath::Clamp(BY, Y, Y + H)));
+		Li.SetColor(C);
+		Li.LineThickness = Th;
+		Li.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Li);
+	};
+	const float CX = X + W * 0.5f, CY = Y + H * 0.5f;
+	// il fondo: il colore del potere scurito
+	DrawRect(Col(PC.R * (0.16f + 0.08f * Glow) + 0.02f, PC.G * (0.16f + 0.08f * Glow) + 0.02f, PC.B * (0.16f + 0.08f * Glow) + 0.03f, 0.92f), X, Y, W, H);
+	DrawRect(Col(PC.R, PC.G, PC.B, (0.10f + 0.12f * Glow) * Hot), X, Y + H * 0.55f, W, H * 0.45f);   // una luce dal basso
+	switch (Pw)
+	{
+	case EyeItems::P_Eye:   // un occhio che guarda in giro, e la riga dello scanner
+	{
+		const float EW = FMath::Min(W * 0.32f, H * 0.9f), EH = H * 0.32f;
+		FVector2D Prev(CX - EW, CY);
+		for (int32 i = 1; i <= 16; ++i)
+		{
+			const float A = i / 16.f * 2.f * UE_PI;
+			const FVector2D Pt(CX - FMath::Cos(A) * EW, CY - FMath::Sin(A) * EH);
+			Ln(Prev.X, Prev.Y, Pt.X, Pt.Y, Col(PC.R, PC.G, PC.B, 0.7f * Hot), 2.f);
+			Prev = Pt;
+		}
+		const float Look = FMath::Sin(T * 1.7f) * FMath::Cos(T * 0.6f) * EW * 0.45f;
+		Box(CX + Look - EH * 0.45f, CY - EH * 0.45f, EH * 0.9f, EH * 0.9f, Col(PC.R, PC.G, PC.B, 0.85f * Hot));
+		Box(CX + Look - EH * 0.2f, CY - EH * 0.2f, EH * 0.4f, EH * 0.4f, Col(0.f, 0.f, 0.f, 0.8f));
+		const float SY = Y + FMath::Frac(T * 0.8f) * H;
+		Box(X, SY, W, 2.f, Col(PC.R, PC.G, PC.B, 0.85f * Hot));
+		Box(X, SY - 6.f, W, 6.f, Col(PC.R, PC.G, PC.B, 0.2f * Hot));
+		break;
+	}
+	case EyeItems::P_Blink:   // strisce di luce che scappano verso destra
+		for (int32 i = 0; i < 18; ++i)
+		{
+			const float Sp =  1.2f + Rnd(i) * 1.6f;
+			const float LX = X + FMath::Frac(T * Sp + Rnd(i + 20.f)) * (W + 80.f) - 60.f;
+			const float LY = Y + (0.1f + 0.8f * Rnd(i + 40.f)) * H;
+			Ln(LX, LY, LX + 30.f + 40.f * Rnd(i + 3.f), LY, Col(0.85f, 0.97f, 1.f, (0.45f + 0.5f * Rnd(i + 9.f)) * Hot), 1.5f + Rnd(i + 7.f) * 2.f);
+		}
+		break;
+	case EyeItems::P_Stop:   // un orologio dietro, la lancetta lenta, le tacche sul bordo
+	{
+		const float R = H * 0.42f, OX = X + W - R - 8.f;
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const float A = i / 12.f * 2.f * UE_PI;
+			Ln(OX + FMath::Sin(A) * R * 0.8f, CY - FMath::Cos(A) * R * 0.8f, OX + FMath::Sin(A) * R, CY - FMath::Cos(A) * R, Col(PC.R, PC.G, PC.B, 0.8f * Hot), 2.f);
+		}
+		const float AH = T * 0.5f, AM = T * 3.2f;
+		Ln(OX, CY, OX + FMath::Sin(AH) * R * 0.5f, CY - FMath::Cos(AH) * R * 0.5f, Col(PC.R, PC.G, PC.B, 0.95f * Hot), 3.f);
+		Ln(OX, CY, OX + FMath::Sin(AM) * R * 0.85f, CY - FMath::Cos(AM) * R * 0.85f, Col(1.f, 1.f, 1.f, 0.8f * Hot), 1.5f);
+		// la sabbia: granelli che cadono piano piano a sinistra
+		for (int32 i = 0; i < 20; ++i) { Box(X + 6.f + i * 7.f, Y + FMath::Frac(T * 0.3f + Rnd(i)) * H, 3.f, 3.f, Col(PC.R, PC.G, PC.B, 0.75f * Hot)); }
+		break;
+	}
+	case EyeItems::P_Hack:   // pioggia di codice verde
+		for (int32 c = 0; c * 9.f < W; ++c)
+		{
+			const float Sp = 0.9f + Rnd(c) * 1.4f;
+			const float Head = FMath::Frac(T * Sp + Rnd(c + 50.f)) * (H + 40.f) - 20.f;
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const float A = (1.f - k / 6.f) * (Rnd(c * 7.f + k + FMath::FloorToFloat(T * 8.f)) > 0.3f ? 1.f : 0.3f);
+				Box(X + c * 9.f + 2.f, Head - k * 6.f, 4.f, 4.f, Col(k == 0 ? 0.8f : 0.3f, 1.f, k == 0 ? 0.85f : 0.45f, A * 0.8f * Hot));
+			}
+		}
+		break;
+	case EyeItems::P_Bolt:   // fulmini che cambiano forma a scatti
+	{
+		const float Seed = FMath::FloorToFloat(T * 15.f);
+		const bool bFlash = Rnd(Seed + 3.f) > 0.55f;
+		if (bFlash) { DrawRect(Col(0.7f, 0.85f, 1.f, 0.25f * Hot), X, Y, W, H); }
+		for (int32 b = 0; b < 3; ++b)
+		{
+			float PX = X + (0.15f + 0.6f * Rnd(Seed + b * 11.f)) * W, PY = Y;
+			const int32 Seg = 6;
+			for (int32 s = 0; s < Seg; ++s)
+			{
+				const float NX = PX + (Rnd(Seed + b * 31.f + s) - 0.5f) * H * 0.7f, NY = PY + H / Seg;
+				Ln(PX, PY, NX, NY, Col(0.8f, 0.93f, 1.f, (bFlash ? 1.f : 0.75f) * Hot), b == 0 ? 3.f : 1.5f);
+				PX = NX; PY = NY;
+			}
+		}
+		break;
+	}
+	case EyeItems::P_Fire:   // FIAMME: lingue che salgono dal basso, scintille
+	{
+		const int32 N = FMath::Max(8, FMath::RoundToInt(W / 7.f));
+		const float CW = W / N;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Fl = 0.45f + 0.3f * FMath::Sin(T * (9.f + Rnd(i) * 6.f) + i * 1.7f) + 0.2f * Rnd(i + FMath::FloorToFloat(T * 12.f) * 0.01f);
+			const float FH = H * FMath::Clamp(Fl, 0.15f, 0.85f) * (bHot ? 1.f : 0.75f);
+			Box(X + i * CW, Y + H - FH, CW + 1.f, FH, Col(1.f, 0.2f, 0.03f, 0.8f));
+			Box(X + i * CW + CW * 0.15f, Y + H - FH * 0.65f, CW * 0.7f, FH * 0.65f, Col(1.f, 0.6f, 0.08f, 0.85f));
+			Box(X + i * CW + CW * 0.3f, Y + H - FH * 0.3f, CW * 0.4f, FH * 0.3f, Col(1.f, 0.95f, 0.5f, 0.9f));
+		}
+		for (int32 s = 0; s < 22; ++s)   // scintille
+		{
+			const float Life = FMath::Frac(T * (1.1f + Rnd(s) * 0.9f) + Rnd(s + 9.f));
+			Box(X + Rnd(s + 4.f) * W + FMath::Sin(T * 3.f + s) * 4.f, Y + H - Life * H * 1.1f, 3.f, 3.f, Col(1.f, 0.85f, 0.35f, (1.f - Life) * Hot));
+		}
+		Box(X, Y, W, 3.f, Col(1.f, 0.5f, 0.05f, (0.6f + 0.4f * Glow) * Hot));   // il bordo arroventato
+		break;
+	}
+	case EyeItems::P_Push:   // onde che si allargano da sinistra
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const float F = FMath::Frac(T * 1.2f + k / 6.f);
+			const float WX = X + F * W;
+			for (int32 s = 0; s < 6; ++s)
+			{
+				const float Y0 = Y + s * H / 6.f, Y1 = Y + (s + 1) * H / 6.f;
+				const float Bend = FMath::Sin((s + 0.5f) / 6.f * UE_PI) * 14.f;
+				Ln(WX + Bend * (s / 6.f), Y0, WX + Bend * ((s + 1) / 6.f), Y1, Col(PC.R, PC.G, PC.B, (1.f - F) * 0.95f * Hot), 3.f);
+			}
+		}
+		break;
+	case EyeItems::P_Swarm:   // insetti che ronzano in giro
+		for (int32 i = 0; i < 34; ++i)
+		{
+			const float A = T * (2.2f + Rnd(i) * 2.5f) + Rnd(i + 3.f) * 6.28f;
+			const float BX = CX + FMath::Sin(A) * W * 0.42f * Rnd(i + 5.f) + FMath::Sin(A * 2.3f) * W * 0.08f;
+			const float BY = CY + FMath::Cos(A * 1.3f) * H * 0.4f;
+			Box(BX, BY, 4.f, 3.f, Col(PC.R * 0.8f, PC.G, PC.B * 0.4f, 0.95f * Hot));
+			Box(BX - 1.f, BY - 1.f, 1.f, 1.f, Col(1.f, 1.f, 1.f, 0.8f * Hot * (FMath::Frac(T * 25.f + i) > 0.5f ? 1.f : 0.f)));   // le ali
+		}
+		break;
+	case EyeItems::P_Frost:   // GELO: brina sul bordo, ghiaccioli che pendono, cristalli
+	{
+		DrawRect(Col(0.6f, 0.85f, 1.f, 0.14f + 0.08f * Glow), X, Y, W, H);
+		for (int32 s = 0; s < 16; ++s)   // la neve che scende
+		{
+			const float Fa = FMath::Frac(T * (0.35f + 0.3f * Rnd(s + 90.f)) + Rnd(s + 60.f));
+			Box(X + Rnd(s + 30.f) * W + FMath::Sin(T * 2.f + s) * 6.f, Y + Fa * H, 2.f, 2.f, Col(1.f, 1.f, 1.f, (1.f - Fa * 0.6f) * 0.9f * Hot));
+		}
+		Box(X, Y, W, 3.f, Col(0.9f, 0.97f, 1.f, 0.8f * Hot));
+		Box(X, Y + H - 2.f, W, 2.f, Col(0.85f, 0.95f, 1.f, 0.5f * Hot));
+		Box(X, Y, 2.f, H, Col(0.85f, 0.95f, 1.f, 0.5f * Hot));
+		Box(X + W - 2.f, Y, 2.f, H, Col(0.85f, 0.95f, 1.f, 0.5f * Hot));
+		for (int32 i = 0; i * 11.f < W; ++i)   // ghiaccioli
+		{
+			const float L = H * (0.12f + 0.3f * Rnd(i + 2.f));
+			const float IX = X + i * 11.f + 5.f;
+			Ln(IX - 3.f, Y + 2.f, IX, Y + L, Col(0.9f, 0.97f, 1.f, 0.85f * Hot), 1.5f);
+			Ln(IX + 3.f, Y + 2.f, IX, Y + L, Col(0.9f, 0.97f, 1.f, 0.85f * Hot), 1.5f);
+			if (Rnd(i + 70.f) > 0.4f)   // una goccia che luccica
+			{
+				Box(IX - 1.5f, Y + L, 3.f, 3.f, Col(1.f, 1.f, 1.f, FMath::Pow(0.5f + 0.5f * FMath::Sin(T * 6.f + i * 2.1f), 3.f) * Hot));
+			}
+		}
+		for (int32 c = 0; c < 3; ++c)   // fiocchi agli angoli
+		{
+			const float FX = c == 0 ? X + 12.f : (c == 1 ? X + W - 14.f : X + W * 0.5f), FY = c == 2 ? Y + H - 12.f : Y + H - 14.f, R = 7.f;
+			for (int32 a = 0; a < 3; ++a)
+			{
+				const float A = a / 3.f * UE_PI + T * 0.8f;
+				Ln(FX - FMath::Cos(A) * R, FY - FMath::Sin(A) * R, FX + FMath::Cos(A) * R, FY + FMath::Sin(A) * R, Col(0.95f, 1.f, 1.f, 0.9f * Hot), 1.5f);
+			}
+		}
+		const float Sh = FMath::Frac(T * 0.55f) * (W + 60.f) - 30.f;   // il luccichio che passa
+		Ln(X + Sh, Y + H, X + Sh + 20.f, Y, Col(1.f, 1.f, 1.f, 0.45f * Hot), 5.f);
+		break;
+	}
+	case EyeItems::P_Vortex:   // una spirale che gira
+		for (int32 i = 0; i < 80; ++i)
+		{
+			const float F = i / 80.f;
+			const float A = F * 5.f * UE_PI - T * 4.5f + (i % 2) * UE_PI;   // due bracci
+			const float R = F * FMath::Min(W * 0.45f, H * 0.9f);
+			Box(CX + FMath::Cos(A) * R - 2.f, CY + FMath::Sin(A) * R * 0.45f - 2.f, 4.f, 4.f, Col(FMath::Lerp(1.f, PC.R, F), FMath::Lerp(1.f, PC.G, F), FMath::Lerp(1.f, PC.B, F), (1.f - F * 0.7f) * Hot));
+			Box(CX - 3.f, CY - 3.f, 6.f, 6.f, Col(0.f, 0.f, 0.f, 0.9f));   // il buco al centro
+		}
+		break;
+	case EyeItems::P_Shield:   // esagoni che pulsano
+	{
+		const float S = 10.f;
+		for (int32 r = 0; r * S * 1.5f < H + S; ++r)
+		{
+			for (int32 c = 0; c * S * 1.73f < W + S; ++c)
+			{
+				const float HX = X + c * S * 1.73f + (r % 2) * S * 0.87f, HY = Y + r * S * 1.5f;
+				const float Pu = 0.2f + 0.7f * FMath::Pow(FMath::Max(0.f, FMath::Sin(T * 4.f - (HX - X) * 0.04f)), 2.f);
+				for (int32 e = 0; e < 3; ++e)
+				{
+					const float A0 = (e * 60.f + 30.f) * UE_PI / 180.f, A1 = (e * 60.f + 90.f) * UE_PI / 180.f;
+					Ln(HX + FMath::Cos(A0) * S, HY + FMath::Sin(A0) * S, HX + FMath::Cos(A1) * S, HY + FMath::Sin(A1) * S, Col(FMath::Lerp(PC.R, 1.f, Pu * 0.5f), FMath::Lerp(PC.G, 1.f, Pu * 0.5f), FMath::Lerp(PC.B, 1.f, Pu * 0.5f), Pu * Hot), 1.5f);
+				}
+			}
+		}
+		break;
+	}
+	case EyeItems::P_Drain:   // gocce rosse che colano, un battito
+	{
+		const float Beat = FMath::Pow(FMath::Max(0.f, FMath::Sin(T * 5.f)), 8.f) + 0.6f * FMath::Pow(FMath::Max(0.f, FMath::Sin(T * 5.f - 0.7f)), 8.f);   // tu-tum
+		DrawRect(Col(0.9f, 0.f, 0.05f, 0.3f * Beat), X, Y, W, H);
+		for (int32 i = 0; i * 13.f < W; ++i)
+		{
+			const float L = H * (0.08f + 0.2f * Rnd(i));
+			const float DX = X + i * 13.f + 6.f;
+			Box(DX - 2.f, Y, 4.f, L * (1.f + 0.25f * Beat), Col(0.85f, 0.02f, 0.06f, 0.9f * Hot));
+			const float Fall = FMath::Frac(T * (0.7f + 0.6f * Rnd(i + 5.f)) + Rnd(i + 8.f));
+			Box(DX - 1.5f, Y + L + Fall * (H - L), 3.f, 4.f, Col(1.f, 0.08f, 0.1f, (1.f - Fall * 0.7f) * Hot));
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	// il bordo del colore del potere (piu' acceso se scelto)
+	const float BA = (bHot ? 1.f : 0.5f + 0.35f * Glow) * Alpha;
+	DrawRect(FLinearColor(PC.R, PC.G, PC.B, BA), X, Y, 4.f, H);
+	DrawRect(FLinearColor(PC.R, PC.G, PC.B, BA * 0.6f), X, Y + H - 1.f, W, 1.f);
+}
+
+bool AEyeTerraHUD::PowerButton(int32 Pw, float X, float Y, float W, float H, const FString& Label, bool bEnabled)
+{
+	const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y && MouseY <= Y + H;
+	PowerFrame(Pw, X, Y, W, H, bHover || !bEnabled, 1.f);
+	if (!bEnabled) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.85f), X, Y + H - 3.f * U, W, 3.f * U); }   // gia' qui: la riga bianca
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), X + W * 0.1f, Y + H * 0.5f - 11.f * U, W * 0.8f, 22.f * U);   // per leggere la scritta
+	Text(Label, X + W * 0.5f, Y + H * 0.5f - 11.f * U, bHover ? FLinearColor::White : CBone, 0.58f * U, true);
 	return bEnabled && bHover && bClick;
 }
 
@@ -562,8 +807,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const bool bPick = P->GetPowerWheelPick() == Pw;
 			const FLinearColor PC = EyeItems::PowerColor(Pw);
 			const float W = 280.f * U, H = 70.f * U;
-			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
-			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
+			PowerFrame(Pw, X - W * 0.5f, Y - H * 0.5f, W, H, bPick);   // il riquadro animato del potere
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.4f), X - W * 0.5f + 10.f * U, Y - 28.f * U, W - 20.f * U, 58.f * U);   // per leggere le scritte
 			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
 			// POTENZIAMENTI: quanto manca al prossimo rango
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - W * 0.5f + 8.f * U, Y + H * 0.5f - 9.f * U, W - 16.f * U, 3.f * U);
@@ -755,6 +1000,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const bool bCan = P->CanAffordPower(Pw);
 				const float Cost = P->CastCost(Pw);
 				const float Y2 = YTop + 22.f * Sl * U;
+				if (Pw == Cur) { PowerFrame(Pw, X - 6.f * U, Y2 - 1.f * U, 222.f * U, 20.f * U, true, 0.8f); DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y2 + 2.f * U, 140.f * U, 14.f * U); }   // il riquadro del potere in mano
 				const bool bSel = Pw == Cur;
 				const FLinearColor PC = EyeItems::PowerColor(Pw);
 				Text(FString::Printf(TEXT("%d %s %s"), Sl + 1, EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
@@ -1176,7 +1422,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				const int32 Pw = P->GetEquipped(Sl);
 				const float SX = CX + Sl * (SlW + 10.f * U), SY = EY + 30.f * U;
 				if (Sl == ES) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.9f), SX - 3.f * U, SY - 3.f * U, SlW + 6.f * U, 46.f * U); }
-				if (Button(SX, SY, SlW, 40.f * U, FString::Printf(TEXT("%d  %s %s"), Sl + 1, EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), true, EyeItems::PowerColor(Pw)))
+				if (PowerButton(Pw, SX, SY, SlW, 40.f * U, FString::Printf(TEXT("%d  %s %s"), Sl + 1, EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), true))
 				{
 					P->MenuEquipSlot = Sl;
 				}
@@ -1190,7 +1436,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				const float BX2 = CX + (Pw % PerRow) * (BW + 8.f * U), BY2 = EY + 84.f * U + (Pw / PerRow) * 42.f * U;
 				const int32 At = P->EquipSlotOf(Pw);
 				const FString L = At >= 0 ? FString::Printf(TEXT("[%d] %s"), At + 1, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw));
-				if (Button(BX2, BY2, BW, 36.f * U, L, At != ES, EyeItems::PowerColor(Pw)))
+				if (PowerButton(Pw, BX2, BY2, BW, 36.f * U, L, At != ES))
 				{
 					P->EquipPower(ES, Pw);
 				}

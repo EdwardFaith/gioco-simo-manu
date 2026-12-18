@@ -689,3 +689,9 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 
 ## 56 - Claude di Simo - IN CORSO: grafiche dei poteri (riquadri animati: Fiamma in fiamme, Gelo congelato, ...)
 - Tocco solo `Terra/EyeTerraHUD.cpp/.h` (ruota dei poteri, lista in basso a destra, scheda POTERI). Poi vengono: animazioni della mano/poteri e l'editor del personaggio a inizio partita (li prenoto a parte).
+
+## 57 - Claude di Simo - FATTO: grafiche dei poteri. File liberi.
+- `AEyeTerraHUD::PowerFrame(Potere, X, Y, W, H, bHot, Alpha)` (dichiarata in `Terra/EyeTerraDirector.h`): ogni potere ha il suo riquadro animato, solo rettangoli e linee (niente asset). Fiamma: lingue di fuoco e scintille; Gelo: ghiaccioli, neve, fiocchi, luccichio; Fulmine: scariche e lampi; Occhio: occhio che guarda e scanner; Salto: strisce di luce; Fermo tempo: orologio e sabbia; Hacking: pioggia di codice; Telecinesi: onde; Sciame: insetti; Vortice: spirale a due bracci; Scudo: esagoni che pulsano; Sanguisuga: gocce e battito.
+- `PowerButton(...)`: bottone col riquadro del potere. Usati nella ruota (Q), nei 4 posti e nei 12 poteri della scheda POTERI, e dietro il potere in mano nella lista in basso a destra.
+- Linee traslucide con `FCanvasLineItem` + `SE_BLEND_Translucent` (`DrawLine` dell'HUD ignora la trasparenza).
+- Prova: `-EyeLoadoutTest` (ora mette Fiamma e Gelo nella ruota per la foto).

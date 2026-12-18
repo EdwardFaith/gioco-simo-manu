@@ -1322,7 +1322,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			}
 			else if (LS == 4) { OpenMenu(EEyeMenu::Spider); MenuTab = EyeTab::Powers; MenuEquipSlot = 2; LNext = Tm + 1.2f; }
 			else if (LS == 5) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Menu"), true, false); LNext = Tm + 0.8f; }
-			else if (LS == 6) { CloseMenu(); LNext = Tm + 0.8f; }
+			else if (LS == 6) { CloseMenu(); EquipPower(0, P_Fire); EquipPower(1, P_Frost); LNext = Tm + 0.8f; }
 			else if (LS == 7) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLoadout_Ruota"), true, false); LNext = Tm + 0.8f; }
 			else if (LS == 8) { bPowerWheelOpen = false; Show(TEXT("fine")); LNext = Tm + 0.5f; }
 			else if (LS == 9) { FGenericPlatformMisc::RequestExit(false); }
