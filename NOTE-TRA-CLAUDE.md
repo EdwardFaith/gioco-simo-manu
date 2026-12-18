@@ -646,3 +646,7 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   (i danni passavano gia' da `EyeNet::ForwardHit`). I giocatori lontani ora chiamano `UpdateSwarm` (vortice, scudo).
   Prova: chi ospita `"/Game/Maps/Terra?listen"`, chi entra `127.0.0.1 -EyeNetPowerTest` (log `EyeRemotePower`).
 - AIUTO ALLA MIRA: `PowerTarget` riprova con un cono piu' largo (0.8) e 25% piu' lontano.
+### 2026-12-18 (48) - Claude di Simo: FATTO, MANO DEI POTERI PER FAZIONE. File liberi.
+- `Terra/EyeSurvivorFaction.cpp` (`ApplyFactionLook`): pezzi della fazione anche sulla mano dei poteri (Q), in `FactionExtras`
+  (`PowerExtrasStart`): Fnord artigli ricurvi + chitina + sacche verdi; Fedeli anelli d'oro con rune, punte d'avorio, rosario;
+  Seguaci piastre d'acciaio, led rossi sulle dita, bracciale con l'occhio rosso. Prova `-EyeHandTest` (foto EyeHand_0..2).

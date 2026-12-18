@@ -32,7 +32,8 @@ namespace
 void AEyeSurvivor::UpdateFactionLook()
 {
 	if (bRemote) { return; }
-	if (Faction != LookFaction) { ApplyFactionLook(Faction); }
+	static const bool bHandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandTest"));   // la prova sceglie lei la fazione
+	if (Faction != LookFaction && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
 }
 
 void AEyeSurvivor::ApplyFactionLook(int32 F)
@@ -172,6 +173,77 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 		else if (bTech)
 		{
 			Add(B, FVector(-0.6f, HB.Value == 0 ? 3.4f : 0.f, 1.5f), FVector(3.f, 0.5f, 2.f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));   // la piastra del guanto
+		}
+	}
+	// la MANO DEI POTERI (tasto Q): ogni fazione la sua. Le dita sono in PowerFingers (base, punta) x4 e poi il pollice.
+	if (PowerHand)
+	{
+		const int32 NFirst = PowerExtrasStart = FactionExtras.Num();
+		const int32 NF = PowerFingers.Num() - 1;   // l'ultimo e' il pollice
+		for (int32 i = 0; i + 1 < NF; i += 2)
+		{
+			USceneComponent* Fi = PowerFingers[i];
+			USceneComponent* Tip = PowerFingers[i + 1];
+			if (!Fi || !Tip) { continue; }
+			const int32 Fn = i / 2;
+			const float L = (Fn == 0 || Fn == 3) ? 0.85f : 1.f;
+			if (bBug)
+			{
+				// FNORD: la chitina sulle falangi e un artiglio ricurvo al posto dell'unghia
+				Add(Fi, FVector(2.2f * L, 0.f, 0.95f), FVector(4.2f * L, 2.f, 0.8f), Chitin, 0.2f, 0.2f, 0.f, FRotator(3.f, 0.f, 0.f), TEXT("Sphere"));
+				Add(Tip, FVector(1.6f * L, 0.f, 0.85f), FVector(3.2f * L, 1.8f, 0.7f), Chitin, 0.2f, 0.2f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				Add(Tip, FVector(3.9f * L + 1.f, 0.f, -0.2f), FVector(3.4f, 0.75f, 1.f), Chitin * 0.45f, 0.15f, 0.3f, 0.f, FRotator(22.f, 0.f, 0.f), TEXT("Cube"));
+				Add(Tip, FVector(3.9f * L + 2.6f, 0.f, -0.9f), FVector(1.8f, 0.5f, 0.6f), Chitin * 0.35f, 0.15f, 0.3f, 0.f, FRotator(45.f, 0.f, 0.f), TEXT("Cube"));
+			}
+			else if (bHoly)
+			{
+				// FEDELI: un anello d'oro per dito; sull'indice e sul mignolo l'anello ha la runa che brilla
+				Add(Fi, FVector(1.2f * L, 0.f, 0.f), FVector(2.4f, 2.4f, 0.7f), Gold, 0.2f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder"));
+				if (Fn == 0 || Fn == 3) { Add(Fi, FVector(1.2f * L, 0.f, 1.15f), FVector(0.8f, 0.8f, 0.3f), GoldGlow, 0.3f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Cube")); }
+				Add(Tip, FVector(3.5f * L, 0.f, 0.f), FVector(1.1f, 1.5f, 1.5f), Ivory, 0.5f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));   // la punta d'avorio
+			}
+			else
+			{
+				// SEGUACI: le piastre d'acciaio sulle falangi e un led rosso in punta
+				Add(Fi, FVector(2.2f * L, 0.f, 0.95f), FVector(3.9f * L, 1.75f, 0.45f), Dark, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));
+				Add(Tip, FVector(1.7f * L, 0.f, 0.85f), FVector(3.f * L, 1.55f, 0.4f), Dark, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));
+				Add(Tip, FVector(3.1f * L, 0.f, 1.1f), FVector(0.55f, 0.55f, 0.25f), Red, 0.3f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cube"));
+			}
+		}
+		if (USceneComponent* Th = PowerFingers.Num() > 0 ? PowerFingers.Last() : nullptr)
+		{
+			if (bBug) { Add(Th, FVector(5.4f, 0.f, -0.2f), FVector(3.f, 0.8f, 1.f), Chitin * 0.45f, 0.15f, 0.3f, 0.f, FRotator(20.f, 0.f, 0.f), TEXT("Cube")); }
+			else if (bHoly) { Add(Th, FVector(2.2f, 0.f, 0.f), FVector(2.6f, 2.6f, 0.8f), Gold, 0.2f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder")); }
+			else { Add(Th, FVector(2.4f, 0.f, 1.f), FVector(4.f, 1.8f, 0.45f), Dark, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube")); }
+		}
+		// il dorso e l'avambraccio
+		if (bBug)
+		{
+			for (int32 k = 0; k < 2; ++k) { Add(PowerHand, FVector(-6.f - k * 4.f, 0.f, 3.2f), FVector(4.f, 6.f, 2.f), Chitin, 0.2f, 0.2f, 0.f, FRotator(-8.f, 0.f, 0.f), TEXT("Sphere")); }   // le placche
+			for (float X : { -6.f, -10.f }) { Add(PowerHand, FVector(X, 0.f, 4.6f), FVector(3.6f, 0.6f, 0.6f), Chitin * 0.5f, 0.2f, 0.2f, 0.f, FRotator(-40.f, 0.f, 0.f), TEXT("Cube")); }   // gli aculei
+			for (int32 s : { -1, 1 }) { Add(PowerHand, FVector(-5.5f, s * 3.7f, 0.2f), FVector(1.8f, 1.1f, 1.4f), BugGlow, 0.3f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Sphere")); }   // le sacche che pulsano
+			for (int32 s : { -1, 1 }) { Add(PowerHand, FVector(-3.5f, s * 4.f, 0.5f), FVector(4.f, 0.7f, 0.8f), Chitin * 0.45f, 0.2f, 0.2f, 0.f, FRotator(0.f, s * -25.f, 0.f), TEXT("Cube")); }   // le mandibole del polso
+		}
+		else if (bHoly)
+		{
+			for (float X : { -6.5f }) { Add(PowerHand, FVector(X, 0.f, -0.5f), FVector(8.1f, 8.1f, 0.9f), Gold, 0.2f, 1.f, 0.f, FRotator(96.f, 0.f, 0.f), TEXT("Cylinder")); }   // le fasce d'oro
+			for (int32 k = 0; k < 3; ++k) { Add(PowerHand, FVector(-7.2f - k * 1.2f, 0.f, 3.7f), FVector(0.9f, 0.25f, 0.6f), GoldGlow, 0.3f, 0.f, 3.f, FRotator(0.f, 0.f, k * 30.f), TEXT("Cube")); }   // le rune
+			for (int32 k = 0; k < 4; ++k) { Add(PowerHand, FVector(-3.f - k * 1.1f, 0.f, -4.2f - (k % 2) * 0.5f - k * 0.3f), FVector(0.9f, 0.9f, 0.9f), Ivory, 0.4f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); }   // il rosario
+			Add(PowerHand, FVector(-7.5f, 0.f, -6.6f), FVector(0.3f, 0.3f, 2.f), Gold, 0.2f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));   // la croce
+			Add(PowerHand, FVector(-7.5f, 0.f, -6.2f), FVector(1.2f, 0.3f, 0.3f), Gold, 0.2f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));
+		}
+		else
+		{
+			Add(PowerHand, FVector(-8.f, 0.f, -0.7f), FVector(8.3f, 8.3f, 5.f), Dark, 0.25f, 1.f, 0.f, FRotator(96.f, 0.f, 0.f), TEXT("Cylinder"));   // il bracciale
+			Add(PowerHand, FVector(-8.f, 0.f, 3.7f), FVector(2.f, 2.f, 0.6f), Dark * 0.6f, 0.2f, 1.f, 0.f, FRotator(6.f, 0.f, 0.f), TEXT("Cylinder"));   // la ghiera dell'occhio
+			Add(PowerHand, FVector(-8.f, 0.f, 4.f), FVector(1.2f, 1.2f, 0.5f), Red, 0.2f, 0.f, 3.f, FRotator(6.f, 0.f, 0.f), TEXT("Sphere"));        // l'occhio rosso
+			for (int32 s : { -1, 1 }) { Add(PowerHand, FVector(-8.f, s * 4.25f, -0.7f), FVector(4.f, 0.3f, 0.4f), Red, 0.4f, 0.f, 1.5f, FRotator::ZeroRotator, TEXT("Cube")); }   // le linee rosse
+			for (int32 s : { -1, 1 }) { Add(PowerHand, FVector(-3.5f, s * 3.6f, 0.2f), FVector(0.5f, 0.5f, 3.f), Dark * 0.5f, 0.4f, 0.5f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder")); }   // i cavi
+		}
+		// la mano nascosta resta nascosta: i pezzi nuovi seguono la sua visibilita'
+		for (int32 k = NFirst; k < FactionExtras.Num(); ++k)
+		{
+			if (USceneComponent* X = FactionExtras[k].Get()) { X->SetVisibility(PowerHand->IsVisible()); }
 		}
 	}
 	// le gambe (si vedono guardando in basso) e il busto (in terza persona)

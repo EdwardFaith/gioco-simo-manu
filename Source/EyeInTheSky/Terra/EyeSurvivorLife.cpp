@@ -1006,6 +1006,21 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 		}
 		else if (NS == 4 && Tm > NNext + 4.f) { FGenericPlatformMisc::RequestExit(false); NS = 5; }
 	}
+	// -EyeHandTest: la mano dei poteri delle tre fazioni, una foto ciascuna (a meta' lancio)
+	static const bool bHandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandTest"));
+	if (bHandTest && !bRemote)
+	{
+		static int32 HS = 0;
+		static float HNext = 20.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > HNext)
+		{
+			if (HS % 2 == 0 && HS < 6) { ApplyFactionLook(HS / 2); CurrentPower = (HS / 2 == 0) ? P_Bolt : (HS / 2 == 1 ? P_Fire : P_Swarm); SetPowerHand(true); Pitch = -10.f; HNext = Tm + 1.6f; }
+			else if (HS < 6) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d"), HS / 2), true, false); HNext = Tm + 0.6f; }
+			else { FGenericPlatformMisc::RequestExit(false); }
+			++HS;
+		}
+	}
 	// -EyePowerTest: mano del potere, ruota dei poteri, gli otto poteri lanciati uno dopo l'altro (con le foto)
 	static const bool bPowerTest = FParse::Param(FCommandLine::Get(), TEXT("EyePowerTest"));
 	if (bPowerTest && !bRemote)

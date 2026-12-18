@@ -422,6 +422,7 @@ private:
 	TArray<TPair<TWeakObjectPtr<USceneComponent>, uint8>> HandBones;   // 0 mano destra, 1 avambraccio destro, 2 mano sinistra, 3 avambraccio sinistro
 	TArray<TWeakObjectPtr<USceneComponent>> FactionExtras;
 	int32 LookFaction = -1;
+	int32 PowerExtrasStart = 0;   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
 	bool bSeaColumn = true;   // sotto i piedi c'e' il mare (non una buca sulla terraferma)
