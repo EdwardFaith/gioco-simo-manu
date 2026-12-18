@@ -1197,9 +1197,12 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (bPowerHand && !bWheelOpen && !bPowerWheelOpen)
 	{
 		if (In.SelectWeapon >= 0) { SetPowerHand(false); }
+		// (Edward) il tasto SINISTRO e' sempre lo sparo: con la mano del potere alzata riprende l'arma
+		// (l'utente non riusciva piu' a sparare); il potere si lancia col DESTRO
+		else if (Press(EKeys::LeftMouseButton)) { SetPowerHand(false); In.bAim = false; }
 		else
 		{
-			In.bCastPower = Press(EKeys::RightMouseButton) || Press(EKeys::LeftMouseButton);
+			In.bCastPower = Press(EKeys::RightMouseButton);
 			if (In.Scroll != 0) { In.PowerKey = (CurrentPower + (In.Scroll > 0 ? 1 : EyeItems::P_Num - 1)) % EyeItems::P_Num; In.Scroll = 0; }
 			In.bFire = In.bFirePressed = In.bAim = false;
 		}
@@ -1215,6 +1218,47 @@ void AEyeSurvivor::ReadInput(float Dt)
 		In.SelectWeapon = -1;
 		In.Scroll = 0;
 		bWheelOpen = false;
+	}
+	// PROVA (Edward) -EyeMenuTest (seconda parte): l'hangar
+	static const bool bMenuTest2 = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuTest"));
+	if (bMenuTest2 && bShipEditing)
+	{
+		static float HT = 0.f;
+		const float Was = HT;
+		HT += GetWorld()->GetDeltaSeconds();
+		if (Was < 3.f && HT >= 3.f)
+		{
+			const float Before = Health;
+			FDamageEvent DE;
+			TakeDamage(50.f, DE, nullptr, nullptr);
+			UE_LOG(LogTemp, Display, TEXT("EyeMenuTest: nell'hangar, colpo da 50: vita %.0f -> %.0f"), Before, Health);
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeHangar"), true, false);
+		}
+		if (HT > 5.f) { FPlatformMisc::RequestExit(false); }
+	}
+	// PROVA (Edward) -EyeShootTest: il tasto sparo premuto da solo ogni mezzo secondo, e cosa lo blocca
+	static const bool bShootTest = FParse::Param(FCommandLine::Get(), TEXT("EyeShootTest"));
+	if (bShootTest && IsReady() && !bDead)
+	{
+		static float T = 0.f, NextT = 12.f;
+		static int32 Ph = 0;
+		T += GetWorld()->GetDeltaSeconds();
+		// prima: sale sulla nave, la guida in prima persona, poi si alza e scende (come quando giochi)
+		AEyeTerraBase* SB = AEyeTerraBase::Get(this);
+		FVector Cab; FRotator Lk;
+		if (Ph == 0 && T > 8.f && SB && SB->GetShipCabin(Cab, Lk)) { Teleport(Cab); SB->DebugLaunch(this); SB->DebugSetThirdPerson(false); Ph = 1; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: decollo")); }
+		if (Ph == 1 && T > 14.f && SB) { SB->DebugStandUp(this); Ph = 2; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: in piedi, cavalca %d"), bRiding ? 1 : 0); }
+		if (Ph < 2) { NextT = T + 1.f; }
+		if (Ph >= 2 && T > NextT)
+		{
+			NextT += 0.5f;
+			In.bFire = In.bFirePressed = true;
+			const FEyeGun& G = Guns[Current];
+			UE_LOG(LogTemp, Display, TEXT("EyeShootTest: %.1f s arma %s colpi %d/%d mano %d costruzione %d cavalca %d editor %d braccio %d timer fuoco %.2f pompa %.2f cambio %.2f ricarica %.2f calcio %.2f granata %.2f menu %d"),
+				T, *G.Name, G.Ammo, G.Reserve, bPowerHand ? 1 : 0, bBuildMode ? 1 : 0, bRiding ? 1 : 0, bShipEditing ? 1 : 0, (LostLimbs & EyeLimb::ArmR) ? 1 : 0,
+				FireCooldown, PumpTimer, SwitchTimer, ReloadTimer, KickTime, GrenadeAnim, IsInMenu() ? 1 : 0);
+			if (T > 22.f) { FPlatformMisc::RequestExit(false); }
+		}
 	}
 }
 
@@ -1654,6 +1698,7 @@ void AEyeSurvivor::StartReload()
 void AEyeSurvivor::Fire()
 {
 	FEyeGun& G = Guns[Current];
+	if (FParse::Param(FCommandLine::Get(), TEXT("EyeShootTest"))) { UE_LOG(LogTemp, Display, TEXT("EyeShootTest: SPARATO con %s"), *G.Name); }
 	UEyeSfx* Sfx = UEyeSfx::Get(this);
 	if (G.bMelee)
 	{
@@ -2248,6 +2293,8 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		if (!bDead) { EyeNet::ForwardHit(this, Damage, Event, DamageCauser); }
 		return Damage;
 	}
+	// (Edward) L'HANGAR: mentre personalizzi la nave nessuno ti fa male
+	if (bShipEditing) { return 0.f; }
 	static const bool bLogHits = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
 	if (bLogHits && !bDead && Damage > 5.f) { UE_LOG(LogTemp, Display, TEXT("EyeHurt: %.0f da %s"), Damage, DamageCauser ? *DamageCauser->GetName() : TEXT("-")); }
 	if (bDead || bGodMode || ExecTime > 0.f || !bWorldReady)

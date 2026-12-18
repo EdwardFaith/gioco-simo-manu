@@ -18,12 +18,19 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual ~SEyeMenu();
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override;
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi };
+	/** (Edward) IL MENU DA GIOCO VERO: dietro, una telecamera gira lenta intorno alla nave-casa. */
+	TWeakObjectPtr<class ACameraActor> MenuCam;
+	float MenuOrbit = 0.f;
+	void UpdateMenuCam(float Dt);
+	/** L'HANGAR: chiude il menu e apre l'editor della nave (nave posata), dove nessuno ti attacca. */
+	static void OpenHangar(AEyeTerraController* PC);
 	/** Chi ENTRA nel mondo di un altro: prima fazione, vestito e classe, poi si entra davvero (questa). */
 	TFunction<void()> PendingJoin;
 	void AddFactionPicker();

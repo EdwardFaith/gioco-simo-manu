@@ -615,3 +615,14 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   rifa' anche sulle navi gia' costruite, al decollo. In prima persona al timone (V) niente arma in mano (`bCockpitCam` in EyeSurvivor).
 - NAVI PIRATA PER FAZIONE (`AEyeSpacePirateShip::SetFaction`): stessa nave a blocchi, colori della fazione (Fedeli marmo e oro,
   Fnord nero e verde acido, Seguaci ruggine e Occhio rosso).
+### 2026-12-18 (50) - Claude di Edward: FATTO, MENU NUOVO, HANGAR, PLANCIA SENZA OSTACOLI, SPARO. File liberi.
+- MENU (Net/EyeMenu.*): nel menu principale una telecamera (`SEyeMenu::UpdateMenuCam`) gira lenta intorno alla nave-casa (senza nave:
+  alta sul paesaggio); pannello nero sfumato a sinistra col filo rosso, titolo grande + "LA GUERRA DELLE TRE FAZIONI", pulsanti che si
+  accendono passandoci sopra. Pulsanti: GIOCA, HANGAR, MULTIGIOCATORE (trova / IP / ospita), COMANDI, ESCI; in pausa anche HANGAR.
+  Il nero "LA TERRA SI RICORDA DI TE" non copre piu' il menu principale (EyeTerraHUD).
+- HANGAR (`SEyeMenu::OpenHangar`): apre l'editor della nave (N) con la nave posata; dentro nessuno ti attacca: niente danni
+  (`AEyeSurvivor::TakeDamage`), i nemici non ti scelgono come bersaglio, il Director non fa nascere nessuno. HUD "HANGAR".
+- PLANCIA: il corridoio y 6..13 e' libero fino al cruscotto (i blocchi del sedile bloccavano il passaggio); `RefitBridge` gira
+  anche al caricamento (una volta, con la nave posata), cosi' le navi vecchie si sistemano subito.
+- SPARO: con la mano del potere alzata (Q) il tasto SINISTRO ora riprende l'arma e spara; il potere si lancia col DESTRO.
+- Prove nuove: `-EyeMenuTest` (foto del menu, HANGAR, colpo senza danno), `-EyeShootTest` (sparo a piedi, anche dopo aver guidato).

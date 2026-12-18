@@ -226,6 +226,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 
 	if (!P->IsReady())
 	{
+		// (Edward) nel menu principale dietro si vede la scena (la telecamera gira intorno alla nave): niente nero
+		if (const UEyeSessions* Ses = UEyeSessions::Get(this); Ses && !Ses->bMenuDone && !FParse::Param(FCommandLine::Get(), TEXT("nomenu"))) { return; }
 		DrawRect(FLinearColor::Black, 0, 0, SW, SH);
 		Text(TEXT("LA TERRA SI RICORDA DI TE..."), SW * 0.5f, SH * 0.45f, CBone, 1.4f * U, true);
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
@@ -875,7 +877,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// --- il titolo ---
 		DrawRect(CPanelE, SW * 0.5f - 300.f * U, 20.f * U, 600.f * U, 58.f * U);
 		DrawRect(Acc, SW * 0.5f - 300.f * U, 68.f * U, 600.f * U, 2.f * U);
-		Text(TEXT("CANTIERE  -  EDITOR DELLA NAVE"), SW * 0.5f, 26.f * U, CBone, 0.8f * U, true);
+		Text(TEXT("HANGAR  -  EDITOR DELLA NAVE"), SW * 0.5f, 26.f * U, CBone, 0.8f * U, true);
+		Text(TEXT("QUI NESSUNO TI ATTACCA   -   N PER USCIRE"), SW * 0.5f, 52.f * U, FLinearColor(0.45f, 1.f, 0.55f), 0.55f * U, true);
 		// --- il catalogo ---
 		const float PX = 30.f * U, PW = 470.f * U;
 		float Y = SH * 0.2f;

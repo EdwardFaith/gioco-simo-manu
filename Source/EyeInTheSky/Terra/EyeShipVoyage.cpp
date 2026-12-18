@@ -660,7 +660,7 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 	By->SetShipEditing(true);
 	By->Teleport(ShipLocal(FVector(VLen * 0.5f, -22.f, 24.f)));
 	By->SetView(ShipDirX > 0 ? 90.f : -90.f, -25.f);
-	By->ShowMessage(TEXT("CANTIERE APERTO"), 1.5f);
+	By->ShowMessage(TEXT("HANGAR: QUI NESSUNO TI ATTACCA"), 2.f);
 }
 
 void AEyeTerraBase::UpdateEditor(float Dt)

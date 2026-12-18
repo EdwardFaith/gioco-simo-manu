@@ -378,6 +378,7 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> EngineLight;
 	/** (Edward) LA PLANCIA NUOVA anche sulle navi gia' costruite: riscrive i blocchi della prua prima del decollo. */
 	void RefitBridge();
+	bool bBridgeRefitted = false;
 	TWeakObjectPtr<AEyeSurvivor> Rider;
 	float Time = 0.f;
 

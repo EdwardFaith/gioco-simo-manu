@@ -675,12 +675,10 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 			Put(x, y, F, Electronics);
 			if (x == 57 && IsInside(x, y, F + 1)) { Put(x, y, F + 1, (y % 3 == 0) ? ConsoleLit : Electronics); }
 		}
-		// il sedile del pilota (si siede a x 54, lo schienale dietro)
-		for (int32 y = 9; y <= 10; ++y) { Put(52, y, F, Sofa); Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); Put(51, y, F + 2, Sofa); }
-		// i braccioli con le consolle
-		for (int32 x = 53; x <= 55; ++x) { for (int32 y : { 7, 12 }) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 55 ? ConsoleLit : Electronics); } }
-		// i due sedili di chi viaggia, piu' indietro ai lati
-		for (int32 y : { 4, 15 }) { Put(52, y, F, Sofa); Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); }
+		// (Edward) il corridoio (y 6..13) resta LIBERO fino al cruscotto: si passa dalla camera alla plancia senza
+		// inciampare. Ai lati: le consolle e i sedili di chi viaggia; il pilota sta in piedi al timone in mezzo
+		for (int32 x = 53; x <= 55; ++x) { for (int32 y : { 4, 15 }) { if (IsInside(x, y, F)) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 55 ? ConsoleLit : Electronics); } } }
+		for (int32 y : { 3, 16 }) { if (IsInside(51, y, F)) { Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); } }
 		break;
 	}
 	case 3:   // MOTORI: la sala macchine, gli ugelli, le ali, la deriva
@@ -1586,6 +1584,10 @@ void AEyeTerraBase::RefitBridge()
 		for (const FEyeShipVox& V : L) { if (V.L.X >= 50 && V.L.X < ShipLen + 2) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); } }
 	}
 	RebuildShipExpected();
+	// controllo: il corridoio dalla camera al timone deve essere libero (x 48..55, y 6..13, all'altezza di una persona)
+	int32 Blocked = 0;
+	for (int32 x = 48; x <= 55; ++x) for (int32 y = 6; y <= 13; ++y) for (int32 z = Deck + 1; z <= Deck + 4; ++z) { Blocked += W->IsSolid(ShipToWorld(x, y, z)) ? 1 : 0; }
+	UE_LOG(LogTemp, Display, TEXT("EyeTerraBase: plancia rifatta, blocchi nel corridoio %d"), Blocked);
 }
 
 void AEyeTerraBase::LaunchCells()
@@ -2860,6 +2862,12 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	AEyeWingShip::UpdateAll(this);
 	SyncDocks();
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
+	// (Edward) la plancia nuova anche sulla nave posata di una partita vecchia, appena il mondo li' e' caricato
+	if (!bBridgeRefitted && !bFlying && !EyeNet::IsClient(this) && GW && Shipyard != INDEX_NONE && ShipStage >= 3 && Time > 3.f)
+	{
+		const FVector Bow = FVector(ShipToWorld(54, 10, 2)) * EyeTerra::VoxelSize;
+		if (GW->IsGeneratedAt(Bow)) { RefitBridge(); bBridgeRefitted = true; }
+	}
 	for (FEyeBaseObject& O : Objects)
 	{
 		// la gravita': senza nulla sotto, l'oggetto cade fino al primo appoggio (il cantiere e i blocchi

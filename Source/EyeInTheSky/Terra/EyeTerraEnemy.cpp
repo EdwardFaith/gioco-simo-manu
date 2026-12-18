@@ -2271,7 +2271,7 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	const FVector Me = GetActorLocation();
 	AActor* Best = nullptr;
 	float BestD = (Team == EyeTeam::Allies) ? 5000.f : 6500.f;
-	if (Player && !Player->IsDead() && bHostileToPlayer)
+	if (Player && !Player->IsDead() && bHostileToPlayer && !Player->IsShipEditing())   // (Edward) nell'hangar non ti vedono
 	{
 		// il giocatore e' il bersaglio preferito
 		const float D = FVector::Dist(Me, Player->GetActorLocation()) * 0.75f;

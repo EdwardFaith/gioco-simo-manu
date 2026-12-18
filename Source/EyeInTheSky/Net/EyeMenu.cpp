@@ -23,6 +23,9 @@
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/World.h"
+#include "Camera/CameraActor.h"
+#include "UnrealClient.h"
+#include "Camera/CameraComponent.h"
 
 #define LOCTEXT_NAMESPACE "EyeMenu"
 
@@ -51,9 +54,33 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
+			// in pausa si scurisce tutto; nel menu principale la scena (la nave che gira) resta viva
 			SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, bPause ? 0.6f : 0.72f))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, bPause ? 0.6f : 0.f))
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		[
+			// il pannello a sinistra: nero che sfuma verso destra, con il filo rosso sul bordo
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1350.f : 700.f); })
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.55f : 0.82f))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(60.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.3f : 0.5f))]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(50.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.12f : 0.22f))]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(3.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.75f, 0.08f, 0.05f, 0.7f))]]
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(0.f, 0.f, 40.f, 30.f))
+		[
+			SNew(STextBlock).Text(LOCTEXT("Ver", "SIMO & MANU  -  UNREAL ENGINE 5.8")).Font(Font(12, false)).ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.45f))
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
@@ -66,7 +93,11 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(52)).ColorAndOpacity(Ink)
+					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(64)).ColorAndOpacity(Ink)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 6)
+				[
+					SNew(STextBlock).Text(LOCTEXT("Sub", "LA GUERRA DELLE TRE FAZIONI")).Font(Font(18)).ColorAndOpacity(Blood)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 30)
 				[
@@ -110,21 +141,113 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
 {
-	return SNew(SBox)
-		.Padding(FMargin(0.f, 4.f))
+	// (Edward) pulsanti da gioco vero: passandoci sopra si accendono di rosso e la scritta si sposta un po'
+	TSharedPtr<SButton> Btn;
+	TSharedRef<SWidget> W = SNew(SBox)
+		.Padding(FMargin(0.f, 3.f))
 		[
-			SNew(SButton)
-			.ButtonColorAndOpacity(FLinearColor(0.08f, 0.06f, 0.05f, 0.9f))
-			.ContentPadding(FMargin(18.f, bBig ? 10.f : 6.f))
+			SAssignNew(Btn, SButton)
+			.ButtonColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f))
+			.ContentPadding(FMargin(0.f, bBig ? 6.f : 3.f))
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
-			[
-				SNew(STextBlock).Text(Label).Font(Font(bBig ? 24 : 17)).ColorAndOpacity(Ink)
-			]
 		];
+	TWeakPtr<SButton> WB = Btn;
+	Btn->SetContent(
+		SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FSlateColor(bH ? FLinearColor(0.55f, 0.05f, 0.03f, 0.85f) : FLinearColor(0.f, 0.f, 0.f, 0.f)); })
+		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FMargin(bH ? 30.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
+		[
+			SNew(STextBlock).Text(Label).Font(Font(bBig ? 26 : 17))
+			.ColorAndOpacity_Lambda([WB]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FSlateColor(bH ? FLinearColor(1.f, 0.95f, 0.85f) : Ink); })
+		]);
+	return W;
+}
+
+SEyeMenu::~SEyeMenu()
+{
+	// la telecamera del menu se ne va: si torna a guardare con gli occhi del personaggio
+	if (ACameraActor* C = MenuCam.Get())
+	{
+		if (AEyeTerraController* PC = Owner.Get()) { if (PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); } }
+		C->Destroy();
+	}
+}
+
+void SEyeMenu::UpdateMenuCam(float Dt)
+{
+	AEyeTerraController* PC = Owner.Get();
+	if (bPause || !PC || !PC->GetWorld())
+	{
+		return;
+	}
+	const AEyeTerraBase* B = AEyeTerraBase::Get(PC);
+	const bool bShip = B && B->GetShipStage() > 0;
+	const APawn* Me = PC->GetPawn();
+	if (!bShip && !Me)
+	{
+		return;
+	}
+	if (!MenuCam.IsValid())
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ACameraActor* C = PC->GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		if (!C) { return; }
+		C->GetCameraComponent()->SetFieldOfView(55.f);
+		C->GetCameraComponent()->bConstrainAspectRatio = false;
+		MenuCam = C;
+		PC->SetViewTarget(C);
+	}
+	MenuOrbit += Dt * 4.f;   // gradi al secondo: lenta, solenne
+	const FVector Center = bShip ? B->GetShipCenter() : Me->GetActorLocation();
+	// con la nave: le gira intorno da fuori; senza (partita nuova, si nasce nel bunker): alta sul paesaggio
+	const float Dist = bShip ? 6500.f : 14000.f;
+	const FVector Off = FRotator(0.f, MenuOrbit + 200.f, 0.f).Vector() * Dist + FVector(0.f, 0.f, bShip ? 2600.f : 7000.f);
+	// la nave sta un po' a destra (a sinistra c'e' il menu)
+	const FVector Look = Center - Off;
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Look.GetSafeNormal()).GetSafeNormal();
+	MenuCam->SetActorLocationAndRotation(Center + Off, (Center - Side * Dist * 0.32f - (Center + Off)).Rotation());
+	if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
+}
+
+void SEyeMenu::OpenHangar(AEyeTerraController* PC)
+{
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	AEyeTerraBase* B = AEyeTerraBase::Get(PC);
+	if (!Me || !B)
+	{
+		return;
+	}
+	if (B->IsEditing())
+	{
+		return;
+	}
+	if (B->IsFlying())
+	{
+		Me->ShowMessage(TEXT("HANGAR: PRIMA ATTERRA CON LA NAVE (L AL TIMONE)"), 3.f, true);
+		return;
+	}
+	if (B->GetShipStage() <= 0)
+	{
+		Me->ShowMessage(TEXT("HANGAR: PRIMA COSTRUISCI LA NAVE AL CANTIERE DELLA BASE"), 3.f, true);
+		return;
+	}
+	if (FVector::Dist(Me->GetActorLocation(), B->GetShipCenter()) > 9000.f)
+	{
+		Me->Teleport(B->GetShipCenter() + FVector(0.f, 0.f, 1200.f));   // l'hangar e' dove sta la nave
+	}
+	B->ToggleEditor(Me);
 }
 
 void SEyeMenu::Resume()
 {
+	if (ACameraActor* C = MenuCam.Get())
+	{
+		if (AEyeTerraController* MPC = Owner.Get()) { if (MPC->GetPawn()) { MPC->SetViewTarget(MPC->GetPawn()); } }
+		C->Destroy();
+		MenuCam.Reset();
+	}
 	if (UEyeSessions* S = Sessions())
 	{
 		S->bMenuDone = true;
@@ -151,11 +274,19 @@ void SEyeMenu::ShowPage(EPage P)
 	switch (P)
 	{
 	case EPage::Main:
-		Add(Button(LOCTEXT("New", "NUOVA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
+		Add(Button(LOCTEXT("New", "GIOCA"), [this]() { ShowPage(EPage::NewGame); }));
+		Add(Button(LOCTEXT("HangarM", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
+		Add(Button(LOCTEXT("MultiM", "MULTIGIOCATORE"), [this]() { ShowPage(EPage::Multi); }));
+		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
+		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
+		break;
+
+	case EPage::Multi:
+		Heading(LOCTEXT("MultiH", "GIOCA CON GLI AMICI"));
 		Add(Button(LOCTEXT("Find", "TROVA PARTITE (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Find(); } ShowPage(EPage::Find); }));
 		Add(Button(LOCTEXT("Ip", "ENTRA CON L'INDIRIZZO IP"), [this]() { ShowPage(EPage::Address); }));
-		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }, false));
-		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
+		Add(Button(LOCTEXT("HostM", "OSPITA UNA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
+		Add(Button(LOCTEXT("BackMu", "INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
 		break;
 
 	case EPage::Controls:
@@ -227,6 +358,7 @@ void SEyeMenu::ShowPage(EPage P)
 	{
 		Heading(LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
+		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
@@ -311,6 +443,24 @@ void SEyeMenu::RebuildFound()
 void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
+	UpdateMenuCam(Dt);
+	// PROVA (Edward) -EyeMenuTest: foto del menu, poi il pulsante HANGAR
+	static const bool bMenuTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuTest"));
+	if (bMenuTest && !bPause)
+	{
+		static float MT = 0.f;
+		const float Was = MT;
+		MT += Dt;
+		if (Was < 30.f && MT >= 30.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMenu"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeMenuTest: foto del menu, telecamera %d"), MenuCam.IsValid() ? 1 : 0); }
+		if (Was < 32.f && MT >= 32.f)
+		{
+			const TWeakObjectPtr<AEyeTerraController> P2 = Owner;
+			UE_LOG(LogTemp, Display, TEXT("EyeMenuTest: premo HANGAR"));
+			Resume();
+			if (P2.IsValid()) { OpenHangar(P2.Get()); }
+			return;
+		}
+	}
 	UEyeSessions* S = Sessions();
 	if (Page == EPage::Find && S && (S->GetFound().Num() != ShownFound || S->IsSearching() != bShownSearching))
 	{
@@ -484,7 +634,7 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Pow[] = {
 		{ TEXT("Q (un tocco)"), TEXT("alzi la mano del potere al posto dell'arma; un altro tocco e torna l'arma") },
 		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: muovi il mouse sul potere e lascia Q") },
-		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (anche il sinistro, con la mano alzata)") },
+		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (il SINISTRO riprende l'arma e spara)") },
 		{ TEXT("ROTELLA  /  T"), TEXT("con la mano alzata: il potere dopo") },
 		{ TEXT("TASTIERINO 1 - 9, 0"), TEXT("quel potere subito in mano (SCUDO e SANGUISUGA: dalla ruota)") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
 		{ TEXT("1  L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("2  SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
