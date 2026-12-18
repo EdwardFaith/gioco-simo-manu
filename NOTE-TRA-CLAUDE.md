@@ -695,3 +695,6 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - `PowerButton(...)`: bottone col riquadro del potere. Usati nella ruota (Q), nei 4 posti e nei 12 poteri della scheda POTERI, e dietro il potere in mano nella lista in basso a destra.
 - Linee traslucide con `FCanvasLineItem` + `SE_BLEND_Translucent` (`DrawLine` dell'HUD ignora la trasparenza).
 - Prova: `-EyeLoadoutTest` (ora mette Fiamma e Gelo nella ruota per la foto).
+
+## 58 - Claude di Simo - IN CORSO: animazioni della mano dei poteri (gesto di lancio per potere, effetto sulla mano, cambio potere)
+- Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeSurvivorFaction.cpp` (la mano per fazione). Niente nemici, niente nave, niente rete.
