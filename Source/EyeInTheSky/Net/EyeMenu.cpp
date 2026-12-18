@@ -403,7 +403,7 @@ void SEyeMenu::AddDiary()
 	Line(FString::Printf(TEXT("Navi nemiche mandate a fondo: %d."), N(TEXT("Diario.Navi"))));
 	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti"))));
 	Line(FString::Printf(TEXT("Nemici caduti sotto i miei colpi: %d."), N(TEXT("Diario.Uccisioni"))));
-	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d."), N(TEXT("Diario.Poteri"))));
+	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo"))));
 	Line(TEXT("PERDITE"), true);
 	const int32 Deaths = N(TEXT("Diario.Morti"));
 	Line(Deaths == 0 ? FString(TEXT("Non sono mai morto. Il ragno dice che e' fortuna.")) : FString::Printf(TEXT("Sono morto %d volte. Il ragno mi ha sempre ripescato."), Deaths));
@@ -639,6 +639,9 @@ void SEyeMenu::AddControls()
 		{ TEXT("7  TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("8  SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
 		{ TEXT("9  GELO"), TEXT("un soffio di ghiaccio a cono: chi prende resta quasi fermo") }, { TEXT("0  VORTICE"), TEXT("un buco viola che risucchia i nemici e poi esplode") },
 		{ TEXT("SCUDO"), TEXT("una bolla che ferma quasi tutti i colpi per qualche secondo") }, { TEXT("SANGUISUGA"), TEXT("un filo rosso: la vita del nemico passa a te") },
+		{ TEXT("COMBO  GELO + TELECINESI"), TEXT("FRANTUMATO: il nemico congelato va in pezzi (anche col FULMINE)") }, { TEXT("COMBO  GELO + FIAMMA"), TEXT("SCIOLTO: il ghiaccio esplode in vapore bollente") },
+		{ TEXT("COMBO  VORTICE + FULMINE"), TEXT("TEMPESTA: la scarica colpisce tutti quelli risucchiati") }, { TEXT("COMBO  VORTICE + FIAMMA"), TEXT("TORNADO DI FUOCO: il vortice brucia ed esplode molto piu' forte") },
+		{ TEXT("COMBO  SCIAME + FIAMMA"), TEXT("SCIAME IN FIAMME: gli insetti bruciano e il fuoco salta ai vicini") }, { TEXT("OGNI COMBO"), TEXT("+15 energia e un attimo di rallentatore") },
 		{ TEXT("ENERGIA"), TEXT("una barra sola per tutti i poteri: ognuno ne consuma un po', risale da sola e con ogni uccisione") }, { TEXT("LA MANO"), TEXT("brilla quando hai energia per il potere in mano, si spegne quando non basta") },
 	};
 	static const FKeyRow Ship[] = {
