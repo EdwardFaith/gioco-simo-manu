@@ -668,3 +668,6 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
   - Vince sempre l'ultimo potere ricevuto.
 - Materiali nuovi: `Content/Materials/M_PowerBlock.uasset` (i blocchi del nemico cambiano materiale finche' dura) e `M_PowerOverlay.uasset` (strato sopra gli altri pezzi).
 - Prova: `-EyeReactTest -EyeReactDirect` (foto EyeReact_*).
+
+## 52 - Claude di Simo - IN CORSO: potenziamenti dei poteri (ranghi I-III con esperienza)
+- Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp` (ruota e lista poteri), `Net/EyeMenu.cpp` (scheda POTERI). Niente nemici, niente nave.
