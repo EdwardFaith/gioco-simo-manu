@@ -407,7 +407,7 @@ void SEyeMenu::AddDiary()
 	Line(FString::Printf(TEXT("Navi nemiche mandate a fondo: %d."), N(TEXT("Diario.Navi"))));
 	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti"))));
 	Line(FString::Printf(TEXT("Nemici caduti sotto i miei colpi: %d."), N(TEXT("Diario.Uccisioni"))));
-	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo"))));
+	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d.   Ranghi saliti: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo")), N(TEXT("Diario.Ranghi"))));
 	Line(TEXT("PERDITE"), true);
 	const int32 Deaths = N(TEXT("Diario.Morti"));
 	Line(Deaths == 0 ? FString(TEXT("Non sono mai morto. Il ragno dice che e' fortuna.")) : FString::Printf(TEXT("Sono morto %d volte. Il ragno mi ha sempre ripescato."), Deaths));
@@ -647,6 +647,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("COMBO  VORTICE + FULMINE"), TEXT("TEMPESTA: la scarica colpisce tutti quelli risucchiati") }, { TEXT("COMBO  VORTICE + FIAMMA"), TEXT("TORNADO DI FUOCO: il vortice brucia ed esplode molto piu' forte") },
 		{ TEXT("COMBO  SCIAME + FIAMMA"), TEXT("SCIAME IN FIAMME: gli insetti bruciano e il fuoco salta ai vicini") }, { TEXT("OGNI COMBO"), TEXT("+15 energia e un attimo di rallentatore") },
 		{ TEXT("ENERGIA"), TEXT("una barra sola per tutti i poteri: ognuno ne consuma un po', risale da sola e con ogni uccisione") }, { TEXT("LA MANO"), TEXT("brilla quando hai energia per il potere in mano, si spegne quando non basta") },
+		{ TEXT("RANGHI"), TEXT("ogni potere cresce usandolo: piu' nemici colpisci, prima sale. Rango I, II, III: piu' forte e costa meno") }, { TEXT("RANGO III"), TEXT("un effetto in piu' per ogni potere: lo leggi nella ruota (tieni Q) sotto il potere scelto") },
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },

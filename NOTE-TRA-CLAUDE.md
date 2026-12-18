@@ -671,3 +671,8 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 
 ## 52 - Claude di Simo - IN CORSO: potenziamenti dei poteri (ranghi I-III con esperienza)
 - Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp` (ruota e lista poteri), `Net/EyeMenu.cpp` (scheda POTERI). Niente nemici, niente nave.
+
+## 53 - Claude di Simo - FATTO: potenziamenti dei poteri
+- Ogni potere cresce usandolo (`GainPowerXP`): ranghi I, II, III a 8 / 24 / 50 punti. Ogni rango: +1 al livello di quel potere (`PowerLv(P)` = PowerLevel + rango) e -12% di energia (`CastCost`).
+- Al rango III un effetto suo per ogni potere (`RankPerk`): l'Occhio ricarica tutto, il Salto esplode all'arrivo, il Fermo Tempo congela, l'Hacking prende altri 2 nemici, il Fulmine salta fino a 6, la Fiamma lascia a bruciare, la Telecinesi stordisce, lo Sciame cura, il Gelo e' piu' largo e dura il doppio, il Vortice esplode piu' grande, lo Scudo ferma tutto, la Sanguisuga passa al prossimo nemico.
+- HUD: scritta "X SALE AL RANGO II", rango e barretta nella ruota e nella lista. Menu POTERI: righe RANGHI e RANGO III. Prova: `-EyeRankTest`.

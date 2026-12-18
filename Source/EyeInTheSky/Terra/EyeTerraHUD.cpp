@@ -42,6 +42,11 @@ using namespace EyeTerra;
 
 namespace
 {
+	// POTENZIAMENTI: il rango in stelline (vuoto al rango 0)
+	const TCHAR* RankTag(int32 R) { static const TCHAR* T[4] = { TEXT(""), TEXT("I"), TEXT("II"), TEXT("III") }; return T[FMath::Clamp(R, 0, 3)]; }
+}
+namespace
+{
 	const FLinearColor CBone(0.86f, 0.82f, 0.72f);
 	const FLinearColor CBlood(0.75f, 0.05f, 0.03f);
 	const FLinearColor CDim(0.55f, 0.5f, 0.42f, 0.8f);
@@ -510,6 +515,20 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(TEXT("+15 ENERGIA"), SW * 0.5f, SH * 0.36f + 38.f * U, FLinearColor(1.f, 1.f, 1.f, 0.8f * A), 0.5f * U, true);
 	}
 
+	// POTENZIAMENTI: "GELO SALE AL RANGO II", in alto, con tre stelline
+	if (!bMenu && P->GetRankUpTime() > 0.f)
+	{
+		const float RT = P->GetRankUpTime();
+		const float A = FMath::Clamp(RT / 0.6f, 0.f, 1.f);
+		const float Pop = 1.f + FMath::Clamp((RT - 3.1f) / 0.4f, 0.f, 1.f) * 0.6f;
+		const FLinearColor C = P->GetRankUpColor();
+		const float RY = SH * 0.22f;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * A), SW * 0.5f - 330.f * U, RY - 30.f * U, 660.f * U, 84.f * U);
+		DrawRect(FLinearColor(C.R, C.G, C.B, 0.9f * A), SW * 0.5f - 330.f * U, RY - 30.f * U, 660.f * U, 3.f * U);
+		Text(P->GetRankUpText(), SW * 0.5f, RY, FLinearColor(C.R, C.G, C.B, A), 1.f * Pop * U, true);
+		Text(TEXT("ENERGIA PIENA"), SW * 0.5f, RY + 34.f * U, FLinearColor(1.f, 1.f, 1.f, 0.8f * A), 0.45f * U, true);
+	}
+
 	// POTERI: il bordo dello schermo si accende del colore del potere appena lanciato; lo SCUDO lascia una cornice blu
 	if (!bMenu && (P->GetCastFlash() > 0.f || P->GetShieldTime() > 0.f))
 	{
@@ -545,13 +564,25 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
 			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
+			// POTENZIAMENTI: quanto manca al prossimo rango
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - W * 0.5f + 8.f * U, Y + H * 0.5f - 9.f * U, W - 16.f * U, 3.f * U);
+			DrawRect(FLinearColor(1.f, 0.85f, 0.4f, 0.9f), X - W * 0.5f + 8.f * U, Y + H * 0.5f - 9.f * U, (W - 16.f * U) * P->GetRankProgress(Pw), 3.f * U);
 			Text(Pw < 10 ? FString::Printf(TEXT("%d  %s"), (Pw + 1) % 10, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
 			Text(EyeItems::PowerDesc(Pw), X, Y - 2.f * U, FLinearColor(0.8f, 0.8f, 0.85f), 0.4f * U, true);
-			Text(FString::Printf(TEXT("ENERGIA %.0f"), EyeItems::PowerCost(Pw)), X, Y + 16.f * U, P->CanAffordPower(Pw) ? CGold : FLinearColor(1.f, 0.35f, 0.3f), 0.4f * U, true);
+			Text(FString::Printf(TEXT("ENERGIA %.0f   %s"), P->CastCost(Pw), RankTag(P->GetPowerRank(Pw))), X, Y + 16.f * U, P->CanAffordPower(Pw) ? CGold : FLinearColor(1.f, 0.35f, 0.3f), 0.4f * U, true);
 		}
 		Text(TEXT("POTERI: MUOVI IL MOUSE E LASCIA Q"), CX, CY - 22.f * U, CBone, 0.5f * U, true);
 		Text(FString::Printf(TEXT("ENERGIA %.0f / 100"), P->GetPowerEnergy()), CX, CY + 2.f * U, CBone, 0.45f * U, true);
 		Text(TEXT("POI TASTO DESTRO PER LANCIARLO"), CX, CY + 26.f * U, CGold, 0.45f * U, true);
+		{
+			const int32 Pk = P->GetPowerWheelPick();
+			if (Pk >= 0 && Pk < EyeItems::P_Num)
+			{
+				const int32 Rk = P->GetPowerRank(Pk);
+				const FString RL = Rk >= AEyeSurvivor::MaxPowerRank ? FString::Printf(TEXT("RANGO III: %s"), AEyeSurvivor::RankPerk(Pk)) : FString::Printf(TEXT("RANGO %s  -  al III: %s"), RankTag(Rk), AEyeSurvivor::RankPerk(Pk));
+				Text(RL, CX, CY + 52.f * U, EyeItems::PowerColor(Pk), 0.42f * U, true);
+			}
+		}
 	}
 
 	// Bussola in alto
@@ -713,7 +744,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const float BW = 210.f * U, BY = YTop - 46.f * U;
 				DrawRect(FLinearColor(0, 0, 0, 0.55f), X, BY, BW, 8.f * U);
 				DrawRect(FMath::Lerp(FLinearColor(CC.R, CC.G, CC.B, 0.95f), FLinearColor(1.f, 0.1f, 0.1f, 1.f), Fl), X, BY, BW * En / 100.f, 8.f * U);
-				const float CostX = X + BW * FMath::Clamp(EyeItems::PowerCost(Cur) / 100.f, 0.f, 1.f);
+				const float CostX = X + BW * FMath::Clamp(P->CastCost(Cur) / 100.f, 0.f, 1.f);
 				DrawRect(FLinearColor(1, 1, 1, 0.8f), CostX - 1.f, BY - 2.f * U, 2.f, 12.f * U);   // quanto costa il potere in mano
 				Text(FString::Printf(TEXT("ENERGIA %.0f"), En), X + BW + 8.f * U, BY - 4.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : CBone, 0.42f * U);
 			}
@@ -721,11 +752,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			{
 				if (!P->OwnsPower(Pw)) { continue; }
 				const bool bCan = P->CanAffordPower(Pw);
-				const float Cost = EyeItems::PowerCost(Pw);
+				const float Cost = P->CastCost(Pw);
 				const float Y2 = YTop + 22.f * Pw * U;
 				const bool bSel = Pw == Cur;
 				const FLinearColor PC = EyeItems::PowerColor(Pw);
-				Text(FString::Printf(TEXT("%s %s"), Pw < 10 ? *FString::FromInt((Pw + 1) % 10) : TEXT("-"), EyeItems::PowerName(Pw)), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
+				Text(FString::Printf(TEXT("%s %s %s"), Pw < 10 ? *FString::FromInt((Pw + 1) % 10) : TEXT("-"), EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
 				DrawRect(FLinearColor(0, 0, 0, 0.5f), X + 150.f * U, Y2 + 7.f * U, 60.f * U, 4.f * U);
 				DrawRect(bCan ? PC : FLinearColor(PC.R * 0.4f, PC.G * 0.4f, PC.B * 0.4f, 0.8f), X + 150.f * U, Y2 + 7.f * U, 60.f * U * Cost / 45.f, 4.f * U);   // quanto costa
 			}

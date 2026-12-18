@@ -251,7 +251,20 @@ public:
 	/** ENERGIA dei poteri: una barra sola (0..100) che si ricarica da sola e con le uccisioni. */
 	float GetPowerEnergy() const { return PowerEnergy; }
 	float GetEnergyFlash() const { return EnergyFlash; }
-	bool CanAffordPower(int32 Pw) const { return PowerEnergy >= EyeItems::PowerCost(Pw) && PowerCD[FMath::Clamp(Pw, 0, 11)] <= 0.f; }
+	bool CanAffordPower(int32 Pw) const { return PowerEnergy >= CastCost(Pw) && PowerCD[FMath::Clamp(Pw, 0, 11)] <= 0.f; }
+	// POTENZIAMENTI (Claude di Simo): ogni potere cresce usandolo. Rango 0..3; ogni rango e' piu' forte e costa meno, al III un effetto suo.
+	static constexpr int32 MaxPowerRank = 3;
+	int32 GetPowerRank(int32 Pw) const { return PowerRank[FMath::Clamp(Pw, 0, 11)]; }
+	float GetPowerXP(int32 Pw) const { return PowerXP[FMath::Clamp(Pw, 0, 11)]; }
+	static float RankXP(int32 Rank);   // esperienza che serve per arrivare a quel rango
+	float GetRankProgress(int32 Pw) const;   // 0..1 verso il prossimo rango
+	float CastCost(int32 Pw) const { return EyeItems::PowerCost(Pw) * (1.f - 0.12f * GetPowerRank(Pw)); }
+	float PowerLv(int32 Pw) const { return (float)(PowerLevel + GetPowerRank(Pw)); }   // la forza di quel potere
+	void GainPowerXP(int32 Pw, float Amount);
+	const FString& GetRankUpText() const { return RankUpText; }
+	float GetRankUpTime() const { return RankUpTime; }
+	FLinearColor GetRankUpColor() const { return RankUpColor; }
+	static const TCHAR* RankPerk(int32 Pw);   // cosa fa in piu' al rango III
 	void AddPowerEnergy(float E) { PowerEnergy = FMath::Clamp(PowerEnergy + E, 0.f, 100.f); }
 	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
 	bool IsPowerHand() const { return bPowerHand; }
@@ -590,6 +603,11 @@ private:
 	uint32 PowersOwned = 0xFFFu;   // TUTTI SBLOCCATI (chiesto): i dodici poteri
 	int32 CurrentPower = 0;
 	int32 PowerLevel = 1;
+	int32 PowerRank[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	float PowerXP[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+	FString RankUpText;
+	float RankUpTime = 0.f;
+	FLinearColor RankUpColor = FLinearColor::White;
 	float PowerCD[12] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo
 	// la mano dei poteri
 	bool bPowerHand = false;

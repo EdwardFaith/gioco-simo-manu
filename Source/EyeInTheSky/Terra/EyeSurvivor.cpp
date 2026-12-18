@@ -2340,7 +2340,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
 	Damage *= 0.35f;   // FACILE (per provare): un terzo dei danni
-	if (ShieldTime > 0.f) { Damage *= 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
+	if (ShieldTime > 0.f) { GainPowerXP(EyeItems::P_Shield, Damage * 0.1f); Damage *= GetPowerRank(EyeItems::P_Shield) >= MaxPowerRank ? 0.f : 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
 	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
 	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
