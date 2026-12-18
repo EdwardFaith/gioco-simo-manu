@@ -566,3 +566,7 @@ poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), 
 - Tolgo le "navi da mare" che l'utente vede nello spazio.
 - NEMICI: tutti con una fazione nelle guerre dei pianeti (chi e' della tua fazione non ti attacca), IA migliore.
   Tocco `Terra/EyeTerraEnemy.*`, `Terra/EyeTerraDirector.cpp` (spawn e guerre).
+### 2026-12-18 (45) - Claude di Simo: IN CORSO, POTERI NUOVI + ANIMAZIONI, MODELLI, GAME FEEL, SUONI MANCANTI
+Tocco `Terra/EyeSurvivorLife.cpp` (poteri), `Terra/EyeSurvivor.*` (mano dei poteri, animazioni a piedi; NON la funzione `Fire`, e' di
+Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems.*`, `Terra/EyeTerraHUD.cpp`, `Net/EyeMenu.cpp`,
+`Terra/EyeSfx.cpp` (suoni mancanti `laser`, `metal_hit`). Edward: non tocco pirati, pericoli, nemici, Director, partenza del salto.
