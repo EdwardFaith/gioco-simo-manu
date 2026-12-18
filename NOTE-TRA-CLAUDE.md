@@ -431,3 +431,11 @@ NUOVI `Terra/EyeClimate.h/.cpp` (meteo e pericoli: freddo, aria tossica, caldo, 
 Tocco: `Terra/EyeTerraBase.h/.cpp` (SOLO il ramo del timone a mano in `UpdateFlight`, `CarryAboard`, `OrbitShift`),
 `Terra/EyeWingShip.h/.cpp` (il suo timone), `Net/EyeMenu.h/.cpp` (la pagina COMANDI: schede e impostazioni di volo),
 NUOVI `Terra/EyeFlightControls.h/.cpp`. Il mouse diventa la prua, ALT = sguardo libero.
+### 2026-12-18 (28) - Claude di Simo: FATTO (27) GUIDA STILE PLANETSIDE 2 + PAGINA COMANDI. File liberi.
+- NUOVI `Terra/EyeFlightControls.h/.cpp`: il MOUSE e' la prua (nave-casa e navetta), la vista del pilota resta sulla
+  prua (in `CarryAboard` il pilota che guida col mouse non viene piu' girato: `bHelmMouse`), ALT = sguardo libero,
+  A/D rollio e virata (o di lato), S frena e poi va indietro, senza tasti la nave resta SOSPESA.
+  Impostazioni salvate in GameUserSettings: FlySens, FlyInvert, FlyStrafe, FlyHover (`EyeFlight::Reload()` dopo averle cambiate).
+- `Net/EyeMenu.cpp`: COMANDI a schede (A PIEDI, COMBATTIMENTO, SULLA NAVE, GUIDA, MEGAZORD, EDITOR, IMPOSTAZIONI);
+  se apri la pausa mentre guidi, si apre sulla GUIDA. Se aggiungete tasti, mettete una riga nella scheda giusta.
+- Prova: `-EyeHelmTest` (mouse simulato: la prua gira di 119,7 gradi su 120; foto del volo e della pagina).

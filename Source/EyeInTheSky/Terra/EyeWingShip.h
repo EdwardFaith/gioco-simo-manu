@@ -56,6 +56,8 @@ public:
 	static void UpdateLandTest(AEyeTerraBase* Base);
 	/** -EyeBaseTest: le basi delle fazioni, due navi su piazzole diverse, si cammina sulla nave posata. */
 	static void UpdateBaseTest(AEyeTerraBase* Base);
+	/** -EyeHelmTest: il timone col mouse (stile PlanetSide 2) e la pagina COMANDI, con le foto. */
+	static void UpdateHelmTest(AEyeTerraBase* Base);
 	/** BASI DELLE FAZIONI: la tua nave nasce posata su una piazzola libera della base di casa (mai una dentro l'altra). */
 	static AEyeWingShip* ParkAtHomeBase(AEyeSurvivor* By);
 	/** Un posto libero (centro della nave, sul suolo) vicino a Want: una piazzola della base se sei li', se no accanto. */
@@ -110,6 +112,8 @@ private:
 	float HelmYaw = 0.f;     // la rotta (A/D, frecce; ALT: il mouse)
 	float HelmPitch = 0.f;
 	bool bHelmInit = false;
+	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
+	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
 	float Time = 0.f;
 	float PilotTime = 0.f;
 	float GunReady = 0.f;

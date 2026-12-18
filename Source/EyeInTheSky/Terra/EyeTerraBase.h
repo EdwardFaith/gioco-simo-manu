@@ -264,6 +264,8 @@ private:
 	float HelmYaw = 0.f;
 	float HelmPitch = 0.f;
 	bool bHelmInit = false;
+	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
+	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
 	bool bHelmBrake = false;
 	float FlightFixAcc = 0.f;
 	float FlightFixFx = 0.f;

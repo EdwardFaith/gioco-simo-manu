@@ -1,6 +1,7 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeFlightControls.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraFX.h"
@@ -1914,7 +1915,7 @@ void AEyeTerraBase::CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, 
 			continue;
 		}
 		S->SetActorLocation(ShipPivot + ShipQuat.RotateVector(L - ShipPivot) + ShipOffset);
-		if (FMath::Abs(DYaw) > 0.0001f)
+		if (FMath::Abs(DYaw) > 0.0001f && !(bHelmMouse && S == GetPilot()))   // chi guida col mouse guarda gia' la prua
 		{
 			S->SetView(S->GetView().Yaw + DYaw, S->GetView().Pitch);
 		}
@@ -2394,19 +2395,19 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		// come un caccia spaziale: la PRUA va dove guardi col mouse (anche in su e in giu'), e la nave
 		// vola dove punta la prua, con lo slancio che ha. Chi e' dentro si inclina con lei.
 		bManual = true;
-		// LA ROTTA E' DELLA NAVE, NON DELLO SGUARDO: cosi' ti guardi intorno e spari mentre guidi.
-		// A/D virano, frecce su/giu' alzano e abbassano la prua; tenendo ALT il mouse guida (come prima).
-		if (!bHelmInit) { HelmYaw = ShipYaw; HelmPitch = ShipPitch; bHelmInit = true; }
-		const float Turn = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		// COME PLANETSIDE 2 (Terra/EyeFlightControls): il MOUSE e' la prua, la camera sta sulla prua e i cannoni
+		// di prua sparano li'. ALT tenuto: sguardo libero. A/D rollio e virata (o di lato, nelle impostazioni).
+		const EyeFlight::FSettings& FS = EyeFlight::Get();
+		if (!bHelmInit) { HelmYaw = ShipYaw; HelmPitch = ShipPitch; bHelmInit = true; bHelmFree = false; R->SetView(HelmYaw, HelmPitch); }
+		const bool bFreeLook = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt);
+		EyeFlight::SteerWithMouse(R, bFreeLook, HelmYaw, HelmPitch, MaxPitch, bHelmFree);
+		const float AD = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 		const float Nose = (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
-		if (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt))
-		{
-			HelmYaw = R->GetView().Yaw;
-			HelmPitch = R->GetView().Pitch;
-		}
-		HelmYaw += Turn * 70.f * Dt;
+		const float Strafe = FS.bStrafeAD ? AD : 0.f;
+		if (!FS.bStrafeAD) { HelmYaw += AD * 55.f * Dt; }   // rollio: la nave si inclina e vira
 		HelmPitch = FMath::Clamp(HelmPitch + Nose * 45.f * Dt, -MaxPitch, MaxPitch);
-		Bank = Turn * 25.f;
+		if (!bFreeLook && (AD != 0.f || Nose != 0.f)) { R->SetView(HelmYaw, HelmPitch); }
+		Bank = FS.bStrafeAD ? AD * 15.f : AD * 38.f;
 		TurnTo = HelmYaw;
 		PitchTo = HelmPitch;
 		if (Hit(EKeys::J))   // J: ipervelocita' (tenuto su un pianeta, nello spazio: il salto istantaneo)
@@ -2438,14 +2439,20 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			bHyper = false;
 			if (R) { R->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE IPERVELOCITA'"), 2.f, true); }
 		}
-		// la velocita' la tieni tu: W accelera, S frena fino a fermarsi in aria, senza niente plana
+		// la spinta (PlanetSide 2): W avanti, S frena e poi va indietro, senza tasti resta SOSPESA (o tiene la velocita')
 		if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
 		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
 		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
 		else if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; }   // X: FRENO, ferma quasi subito
-		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, 30000.f); bHelmBrake = true; }
-		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Min(FlySpeed, 1600.f * SpaceScale), Dt, 1800.f); }
+		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, -1500.f * SpaceScale, Dt, FlySpeed > 0.f ? 30000.f : 2500.f); bHelmBrake = FlySpeed > 0.f; }
+		else if (FS.bHover) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, FlySpeed > 6000.f ? 9000.f : 2600.f); }
+		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Max(FlySpeed, 0.f), Dt, 1800.f); }
 		Want = GetShipForward() * FlySpeed;
+		if (Strafe != 0.f)
+		{
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, GetShipForward()).GetSafeNormal();
+			Want += Right * Strafe * 2600.f * SpaceScale;
+		}
 		if (bBoost && FlySpeed > 6000.f) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.8f, 4000.f); }
 		// Spazio / Ctrl: su e giu' dritti (con Shift a razzo)
 		if (Down(EKeys::SpaceBar)) { Want.Z += bBoost ? 32000.f * SpaceScale : 3000.f; }   // a razzo verso l'orbita
@@ -2456,6 +2463,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		bHyper = false;   // nessuno al timone: si ferma e si raddrizza
 	}
 	if (!bSeated) { bHelmInit = false; }   // chi si risiede riparte dalla prua com'e'
+	bHelmMouse = bManual;
 	if (!bManual)
 	{
 		FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // se ti siedi, riparte da qui
@@ -2822,6 +2830,7 @@ void AEyeTerraBase::OrbitShift(const FVector& Pivot, const FVector& NewPivot, co
 	CarryAboard(OldOffset, OldQuat, OldYaw);
 	if (AEyeSurvivor* P = GetPilot())
 	{
+		if (bHelmMouse) { P->SetView(HelmYaw, HelmPitch); }   // la vista del pilota e' la prua
 		P->Teleport(NewPivot + Rot.RotateVector(P->GetActorLocation() - Pivot));
 	}
 }

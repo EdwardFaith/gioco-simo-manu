@@ -5,6 +5,9 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeArsenal.h"
+#include "Terra/EyeFlightControls.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWingShip.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -90,7 +93,16 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+	// chi e' al timone trova i COMANDI gia' aperti sulla GUIDA
+	if (AEyeTerraController* C = Owner.Get())
+	{
+		const AEyeSurvivor* Me = Cast<AEyeSurvivor>(C->GetPawn());
+		const AEyeTerraBase* B = AEyeTerraBase::Get(C);
+		if (Me && (Me->IsRiding() || AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 3; }
+	}
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
+	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
+	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 }
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
@@ -384,48 +396,152 @@ void SEyeMenu::AddNewGameSetup()
 
 void SEyeMenu::AddControls()
 {
-	static const TCHAR* Lines[] = {
-		TEXT("A PIEDI"),
-		TEXT("WASD muoversi   SPAZIO salto   SHIFT corsa   CTRL accucciarsi"),
-		TEXT("MOUSE SINISTRO spara   DESTRO mira   R ricarica   1-8 o ROTELLA armi   tieni CLIC CENTRALE o Y: ruota delle armi"),
-		TEXT("F usa (porte, casse, sedili, botola, armeria, timone...)   G granata   E calcio"),
-		TEXT("Q potere   T cambia potere   V abilita' della classe   Z mangia   X bevi   H medicina   L torcia"),
-		TEXT("TAB o I menu del ragno (zaino, classe, arsenale...)   M mappa   B costruisci   ESC pausa"),
-		TEXT("K la nave vola da te   N editor della nave (vicino alla nave posata)"),
-		TEXT(""),
-		TEXT("SULLA NAVE"),
-		TEXT("F in plancia o al timone del casseretto: guida   F ai cannoni sui fianchi: spara a mano"),
-		TEXT("SCALA dall'officina al ponte di coperta, scaletta al casseretto (campana, cannocchiale, timone)"),
-		TEXT("CASSERO: carta stellare, armeria (classe), branda   CUCINA: fornello (cuoce la carne), dispensa"),
-		TEXT("P pilota automatico   L atterra   V terza / prima persona"),
-		TEXT(""),
-		TEXT("LA TUA NAVE E IL MEGAZORD"),
-		TEXT("U a piedi: la TUA nave arriva e atterra (chi ospita: la nave-casa; chi entra: la sua nave)   F vicino: al timone"),
-		TEXT("BASI DELLE FAZIONI: si nasce nella base della propria fazione; a nord il piazzale, una piazzola per nave"),
-		TEXT("U al timone vicino alla nave-casa in volo (o U a bordo di lei): AGGANCIO, le navi diventano una"),
-		TEXT("U da agganciato: ti sganci e riparti   ogni nave agganciata: piu' velocita', scafo e cannoni"),
-		TEXT(""),
-		TEXT("ALLA GUIDA"),
-		TEXT("MOUSE prua   A/D virata   W/S velocita'   SHIFT spinta (energia)   SPAZIO/CTRL su e giu'"),
-		TEXT("J ipervelocita' (in orbita, sopra 8 km, 3 km/s)   tieni J su un pianeta: salto istantaneo"),
-		TEXT("MOUSE SINISTRO cannoni di prua   Q/E bordate a sinistra/destra (nello spazio)"),
-		TEXT(""),
-		TEXT("EDITOR DELLA NAVE"),
-		TEXT("WASD/SPAZIO/CTRL vola   MOUSE SINISTRO metti   DESTRO togli   ROTELLA o Q/E pezzo   N esci"),
+	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
+	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("IMPOSTAZIONI") };
+	static const FKeyRow Foot[] = {
+		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi") },
+		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
+		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del ragno: zaino, classe, arsenale...") },
+		{ TEXT("M"), TEXT("mappa") }, { TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("la TUA nave vola da te e atterra") },
+		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("ESC"), TEXT("pausa") },
 	};
-	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
-	for (const TCHAR* L : Lines)
+	static const FKeyRow Fight[] = {
+		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
+		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi (un'arma per famiglia)") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("TASTIERINO 1 - 4"), TEXT("i poteri, tutti pronti") },
+		{ TEXT("Q  /  T"), TEXT("usa potere  /  cambia potere") }, { TEXT("V"), TEXT("abilita' della classe") },
+	};
+	static const FKeyRow Ship[] = {
+		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
+		{ TEXT("SCALA"), TEXT("dall'officina al ponte; scaletta al casseretto (campana, cannocchiale, timone)") },
+		{ TEXT("CASSERO"), TEXT("carta stellare, armeria (cambi classe), branda") }, { TEXT("CUCINA"), TEXT("fornello (cuoce la carne), dispensa") },
+		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra") }, { TEXT("V"), TEXT("terza / prima persona") },
+	};
+	static const FKeyRow Fly[] = {
+		{ TEXT("MOUSE"), TEXT("la PRUA: la nave gira dove muovi il mouse, la camera e i cannoni di prua la seguono") },
+		{ TEXT("tieni ALT"), TEXT("sguardo libero: ti guardi intorno senza girare la nave") },
+		{ TEXT("W"), TEXT("spinta avanti") }, { TEXT("S"), TEXT("frena, poi va indietro") },
+		{ TEXT("A / D"), TEXT("rollio e virata (oppure di lato: scheda IMPOSTAZIONI)") }, { TEXT("FRECCE SU / GIU'"), TEXT("prua su e giu' senza mouse") },
+		{ TEXT("SPAZIO  /  CTRL"), TEXT("sali  /  scendi") }, { TEXT("SHIFT"), TEXT("postbruciatore (consuma l'energia stellare)") },
+		{ TEXT("X"), TEXT("freno d'emergenza") }, { TEXT("nessun tasto"), TEXT("la nave resta sospesa in aria (cambiabile)") },
+		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J su un pianeta: salto istantaneo") },
+		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
+		{ TEXT("P  /  L  /  V"), TEXT("pilota automatico  /  atterra  /  terza o prima persona") },
+	};
+	static const FKeyRow Mega[] = {
+		{ TEXT("U a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
+		{ TEXT("U al timone"), TEXT("vicino alla nave-casa in volo: AGGANCIO, le navi diventano una") },
+		{ TEXT("U agganciato"), TEXT("ti sganci e riparti") }, { TEXT("MEGAZORD"), TEXT("ogni nave agganciata: piu' velocita', scafo e cannoni") },
+		{ TEXT("BASI"), TEXT("si nasce nella base della propria fazione; a nord il piazzale, una piazzola per nave") },
+	};
+	static const FKeyRow Edit[] = {
+		{ TEXT("W A S D  SPAZIO  CTRL"), TEXT("vola") }, { TEXT("MOUSE SINISTRO"), TEXT("metti un pezzo") }, { TEXT("MOUSE DESTRO"), TEXT("togli") },
+		{ TEXT("ROTELLA  /  Q E"), TEXT("cambia pezzo") }, { TEXT("N"), TEXT("esci dall'editor") },
+	};
+
+	// le schede
+	TSharedRef<SWrapBox> TabRow = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4.f, 4.f));
+	for (int32 t = 0; t < UE_ARRAY_COUNT(Tabs); ++t)
 	{
-		const FString S(L);
-		const bool bHead = S == TEXT("A PIEDI") || S == TEXT("SULLA NAVE") || S == TEXT("ALLA GUIDA") || S == TEXT("LA TUA NAVE E IL MEGAZORD") || S == TEXT("EDITOR DELLA NAVE");
-		List->AddSlot().AutoHeight().Padding(0, bHead ? 6 : 1, 0, 1)
+		const bool bOn = t == ControlsTab;
+		TabRow->AddSlot()
 		[
-			SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(L)).Font(Font(bHead ? 15 : 11, bHead)).ColorAndOpacity(bHead ? Blood : Ink)
+			SNew(SButton)
+			.ButtonColorAndOpacity(bOn ? FLinearColor(0.45f, 0.07f, 0.04f, 1.f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f))
+			.ContentPadding(FMargin(12.f, 6.f))
+			.OnClicked_Lambda([this, t]() { ControlsTab = t; ShowPage(EPage::Controls); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Text(FText::FromString(Tabs[t])).Font(Font(13)).ColorAndOpacity(bOn ? FLinearColor::White : Ink)
+			]
 		];
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[TabRow];
+
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	auto Rows = [&List](const FKeyRow* R, int32 N)
+	{
+		for (int32 i = 0; i < N; ++i)
+		{
+			List->AddSlot().AutoHeight().Padding(0, 3)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(230.f)
+					[
+						SNew(SBorder)
+						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(FLinearColor(0.16f, 0.13f, 0.11f, 1.f))
+						.Padding(FMargin(10.f, 5.f))
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(14, 0, 0, 0)
+				[
+					SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(R[i].Desc)).Font(Font(13, false)).ColorAndOpacity(Ink)
+				]
+			];
+		}
+	};
+	// una riga delle impostazioni: nome, valore, e i bottoni per cambiarlo
+	auto Setting = [this, &List](const FString& Name, const FString& Value, const FString& Hint, TFunction<void()> Prev, TFunction<void()> Next)
+	{
+		auto Arrow = [this](const TCHAR* L, TFunction<void()> Fn) -> TSharedRef<SWidget>
+		{
+			return SNew(SButton)
+				.ButtonColorAndOpacity(FLinearColor(0.12f, 0.09f, 0.07f, 0.95f))
+				.ContentPadding(FMargin(12.f, 4.f))
+				.OnClicked_Lambda([this, Fn]() { Fn(); EyeFlight::Reload(); ShowPage(EPage::Controls); return FReply::Handled(); })
+				[SNew(STextBlock).Text(FText::FromString(L)).Font(Font(14)).ColorAndOpacity(Ink)];
+		};
+		List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(300.f)[SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(14)).ColorAndOpacity(Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Arrow(TEXT("<"), Prev)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)
+			[
+				SNew(SBox).WidthOverride(250.f).HAlign(HAlign_Center)[SNew(STextBlock).Text(FText::FromString(Value)).Font(Font(14)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Arrow(TEXT(">"), Next)]
+		];
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(Hint)).Font(Font(11, false)).ColorAndOpacity(Dim)];
+	};
+	auto Flip = [](const TCHAR* Key, int32 Def) { return [Key, Def]() { SetSetting(Key, GetSetting(Key, Def) != 0 ? 0 : 1); }; };
+
+	switch (ControlsTab)
+	{
+	case 0: Rows(Foot, UE_ARRAY_COUNT(Foot)); break;
+	case 1: Rows(Fight, UE_ARRAY_COUNT(Fight)); break;
+	case 2: Rows(Ship, UE_ARRAY_COUNT(Ship)); break;
+	case 3:
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(TEXT("COME IN PLANETSIDE 2: si mira con la nave. Vale per la nave-casa e per la tua navetta."))).Font(Font(12, false)).ColorAndOpacity(Dim)];
+		Rows(Fly, UE_ARRAY_COUNT(Fly));
+		break;
+	case 4: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
+	case 5: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
+	default:
+	{
+		const EyeFlight::FSettings& FS = EyeFlight::Get();
+		const int32 Sens = FMath::RoundToInt(FS.Sens * 100.f);
+		Setting(TEXT("SENSIBILITA' DEL MOUSE IN VOLO"), FString::Printf(TEXT("%d %%"), Sens), TEXT("Quanto gira la prua per ogni movimento del mouse."),
+			[Sens]() { SetSetting(TEXT("FlySens"), FMath::Max(20, Sens - 10)); }, [Sens]() { SetSetting(TEXT("FlySens"), FMath::Min(300, Sens + 10)); });
+		Setting(TEXT("ASSE VERTICALE"), FS.bInvertY ? TEXT("INVERTITO (DA AVIATORE)") : TEXT("NORMALE"), TEXT("Invertito: mouse in su = prua in giu', come una cloche."),
+			Flip(TEXT("FlyInvert"), 0), Flip(TEXT("FlyInvert"), 0));
+		Setting(TEXT("TASTI A / D"), FS.bStrafeAD ? TEXT("SPOSTAMENTO DI LATO") : TEXT("ROLLIO E VIRATA"), TEXT("Di lato: la nave scivola a destra e sinistra (utile per schivare mirando)."),
+			Flip(TEXT("FlyStrafe"), 0), Flip(TEXT("FlyStrafe"), 0));
+		Setting(TEXT("SENZA TASTI LA NAVE"), FS.bHover ? TEXT("RESTA SOSPESA") : TEXT("MANTIENE LA VELOCITA'"), TEXT("Sospesa: lasciando W si ferma in aria, come i caccia di PlanetSide 2."),
+			Flip(TEXT("FlyHover"), 1), Flip(TEXT("FlyHover"), 1));
+		break;
+	}
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 	[
-		SNew(SBox).MaxDesiredHeight(480.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+		SNew(SBox).MaxDesiredHeight(430.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
 	];
 }
 

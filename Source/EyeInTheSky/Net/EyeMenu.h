@@ -43,6 +43,7 @@ private:
 	EPage Page = EPage::Main;
 	TSharedPtr<SVerticalBox> Body;
 	TSharedPtr<SVerticalBox> FoundList;
+	int32 ControlsTab = 0;   // la scheda aperta nella pagina COMANDI
 	TSharedPtr<SEditableTextBox> AddressBox;
 	int32 ShownFound = -1;
 	bool bShownSearching = false;

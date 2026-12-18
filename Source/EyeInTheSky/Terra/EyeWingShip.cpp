@@ -1,6 +1,7 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeFlightControls.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraGen.h"
@@ -152,6 +153,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 	if (bLandTest) { UpdateLandTest(Base); }
 	static const bool bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseTest"));
 	if (bBaseTest) { UpdateBaseTest(Base); }
+	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
+	if (bHelmTest) { UpdateHelmTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
@@ -497,28 +500,32 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	else if (bHyper) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }
 	else if (!bMenu && Down(EKeys::W)) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
 	else if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; }   // X: FRENO
-	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, 0.f, Dt, 30000.f); }
-	else { Throttle = FMath::FInterpConstantTo(Throttle, FMath::Min(Throttle, 1600.f * SpaceScale), Dt, 1800.f); }
+	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, -1500.f * SpaceScale, Dt, Throttle > 0.f ? 30000.f : 2500.f); }   // frena, poi indietro
+	else if (EyeFlight::Get().bHover) { Throttle = FMath::FInterpConstantTo(Throttle, 0.f, Dt, Throttle > 6000.f ? 9000.f : 2600.f); }   // PlanetSide 2: resta sospesa
+	else { Throttle = FMath::FInterpConstantTo(Throttle, FMath::Max(Throttle, 0.f), Dt, 1800.f); }
 	if (!bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 60000.f); }
-	// LA ROTTA E' DELLA NAVE, NON DELLO SGUARDO (il mouse guarda e mira libero): A/D virano, frecce su/giu' la prua,
-	// tenendo ALT il mouse guida come prima
-	const FRotator View = Me->GetView();
-	if (!bHelmInit) { HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; }
-	const float TurnKey = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	// COME PLANETSIDE 2 (Terra/EyeFlightControls): il MOUSE e' la prua (camera e cannoni la seguono), ALT sguardo
+	// libero, A/D rollio e virata (o di lato), frecce su/giu' la prua
+	const EyeFlight::FSettings& FS = EyeFlight::Get();
+	if (!bHelmInit) { HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bHelmFree = false; Me->SetView(HelmYaw, HelmPitch); }
+	const bool bFreeLook = !bMenu && (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt));
+	if (!bMenu) { EyeFlight::SteerWithMouse(Me, bFreeLook, HelmYaw, HelmPitch, 60.f, bHelmFree); }
+	const float AD = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 	const float NoseKey = bMenu ? 0.f : (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
-	if (!bMenu && (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt))) { HelmYaw = View.Yaw; HelmPitch = View.Pitch; }
-	HelmYaw += TurnKey * 90.f * Dt;
-	HelmPitch = FMath::Clamp(HelmPitch + NoseKey * 55.f * Dt, -45.f, 45.f);
-	const float Turn = bHyper ? 0.8f : 2.2f;
-	const float YawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw) * Turn, -90.f, 90.f);
+	if (!FS.bStrafeAD) { HelmYaw += AD * 70.f * Dt; }
+	HelmPitch = FMath::Clamp(HelmPitch + NoseKey * 55.f * Dt, -60.f, 60.f);
+	if (!bMenu && !bFreeLook && (AD != 0.f || NoseKey != 0.f)) { Me->SetView(HelmYaw, HelmPitch); }
+	const float Turn = bHyper ? 0.8f : 3.f;   // la navetta e' agile
+	const float YawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw) * Turn, -120.f, 120.f);
 	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + YawRate * Dt);
 	Rot.Pitch = FMath::FInterpTo(Rot.Pitch, HelmPitch, Dt, Turn);
-	const float Side = 0.f;
+	const float Side = FS.bStrafeAD ? AD : 0.f;
 	const float Vert = bMenu ? 0.f : (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f);
-	Rot.Roll = FMath::FInterpTo(Rot.Roll, FMath::Clamp(YawRate * 0.35f + Side * 14.f, -30.f, 30.f), Dt, 3.f);
+	const float RollKey = FS.bStrafeAD ? 0.f : AD;
+	Rot.Roll = FMath::FInterpTo(Rot.Roll, FMath::Clamp(YawRate * 0.3f + Side * 14.f + RollKey * 30.f, -50.f, 50.f), Dt, 4.f);
 	const FVector Right = FRotationMatrix(FRotator(0.f, Rot.Yaw, 0.f)).GetUnitAxis(EAxis::Y);
 	const FVector Want = Rot.Vector() * Throttle + FVector(0.f, 0.f, Vert * 3000.f * SpaceScale) + Right * Side * 2000.f * SpaceScale;
-	const bool bBrake = !bMenu && (Down(EKeys::X) || Down(EKeys::S));
+	const bool bBrake = !bMenu && (Down(EKeys::X) || (Down(EKeys::S) && Throttle > 0.f));
 	Vel = FMath::VInterpTo(Vel, Want, Dt, bHyper ? 1.2f : (bBrake ? (Down(EKeys::X) ? 14.f : 7.f) : 2.f));   // in frenata si ferma in un attimo
 	Pos += Vel * Dt;
 	if (!bMenu && Down(EKeys::LeftMouseButton)) { FireGuns(Me); }
@@ -573,7 +580,7 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	By->SetRiding(true);
 	By->Teleport(LocalToWorld(HelmLocal()));
 	By->SetView(Rot.Yaw, 0.f);
-	By->ShowMessage(TEXT("LA TUA NAVE: MOUSE PRUA, W/S, SHIFT SPINTA, SPAZIO/CTRL SU-GIU', A/D DI LATO, J IPERVELOCITA', CLIC CANNONI, U MEGAZORD, F ATTERRA"), 7.f, true);
+	By->ShowMessage(TEXT("LA TUA NAVE: MOUSE PRUA, ALT GUARDA INTORNO, W/S SPINTA, A/D ROLLIO, SPAZIO/CTRL SU-GIU', SHIFT POSTBRUCIATORE, J IPERVELOCITA', CLIC CANNONI, U MEGAZORD, F ATTERRA (TUTTI I COMANDI: ESC > COMANDI)"), 7.f, true);
 	Sfx(this, TEXT("ship_launch"), Pos, 0.8f, 1.2f);
 	SendNet(0.f, true);
 }
@@ -1421,6 +1428,60 @@ void AEyeWingShip::OrbitShift(const FVector& Pivot, const FVector& NewPivot, con
 	ApplyTransform();
 	if (AEyeSurvivor* P = Pilot.Get())
 	{
+		P->SetView(HelmYaw, HelmPitch);   // guida col mouse: la vista e' la prua
 		P->Teleport(NewPivot + Q.RotateVector(P->GetActorLocation() - Pivot));
+	}
+}
+
+void AEyeWingShip::UpdateHelmTest(AEyeTerraBase* Base)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	static float Yaw0 = 0.f;
+	UWorld* World = Base->GetWorld();
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
+	if (!World || !Me) { return; }
+	T += World->GetDeltaSeconds();
+	AEyeWingShip* W = Mine(Base);
+	if (Step == 0 && T > 20.f)
+	{
+		W = DebugCall(Me, Me->GetActorLocation() + FVector(3000.f, 0.f, 4000.f));
+		if (W) { W->SitDown(Me); }
+		Step = 1;
+	}
+	else if (Step == 1 && T > 24.f && W)
+	{
+		Yaw0 = W->Rot.Yaw;
+		UE_LOG(LogTemp, Display, TEXT("EyeHelmTest: seduto %d, prua %.1f, vista %.1f"), W->bPiloted ? 1 : 0, W->Rot.Yaw, Me->GetView().Yaw);
+		Step = 2;
+	}
+	else if (Step == 2 && W)
+	{
+		// il "mouse": 40 gradi al secondo a destra e un po' in su, per 3 secondi
+		const FRotator V = Me->GetView();
+		Me->SetView(V.Yaw + 40.f * World->GetDeltaSeconds(), V.Pitch + 4.f * World->GetDeltaSeconds());
+		if (T > 27.f) { Step = 3; }
+	}
+	else if (Step == 3 && T > 29.f && W)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeHelmTest: prua girata di %.1f gradi (atteso circa 120), timone %.1f, vista %.1f, beccheggio %.1f, velocita' %.0f"),
+			FMath::FindDeltaAngleDegrees(Yaw0, W->Rot.Yaw), W->HelmYaw, Me->GetView().Yaw, W->Rot.Pitch, W->Vel.Size());
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeHelm"), true, false);
+		Step = 4;
+	}
+	else if (Step == 4 && T > 31.f)
+	{
+		if (AEyeTerraController* PC = Cast<AEyeTerraController>(World->GetFirstPlayerController())) { PC->OpenEyeMenu(true); }
+		Step = 5;
+	}
+	else if (Step == 5 && T > 33.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeControls"), true, false);
+		Step = 6;
+	}
+	else if (Step == 6 && T > 34.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeHelmTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
 	}
 }
