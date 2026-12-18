@@ -724,4 +724,6 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 59 - Claude di Edward - IN CORSO: GUERRA FRA FAZIONI tipo PlanetSide, tappa 1 "ogni nemico sotto una bandiera"
 - Banditi e bruti (gang, avamposti, forti) diventano soldati della fazione che tiene la zona; stendardo sulla schiena dei soldati.
 - Tocco: `Terra/EyeTerraEnemy.h/.cpp` (squadra dei banditi, stendardo), `Terra/EyeTerraDirector.cpp` (gang), forse `Terra/EyeTerraPlaces.cpp`.
+  ANCHE RETE: la guerra deve essere UGUALE per i due giocatori (decide chi ospita; basi e bandiere mandate a chi entra), e i soldati sono
+  amici/nemici in base alla fazione di OGNI giocatore (non piu' un solo `bHostileToPlayer` calcolato su chi ospita): tocco anche `Net/EyeNet.*` (poco).
   NON tocco `EyeSurvivor*` (mano dei poteri di Simo). Dopo vengono: basi da conquistare (file nuovo `Terra/EyeWarZone.*` + generatore), guerra sempre attorno al giocatore, mappa.
