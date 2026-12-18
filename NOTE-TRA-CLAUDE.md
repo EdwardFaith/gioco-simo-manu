@@ -720,3 +720,8 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 
 ## 58 - Claude di Simo - IN CORSO: animazioni della mano dei poteri (gesto di lancio per potere, effetto sulla mano, cambio potere)
 - Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeSurvivorFaction.cpp` (la mano per fazione). Niente nemici, niente nave, niente rete.
+
+## 59 - Claude di Edward - IN CORSO: GUERRA FRA FAZIONI tipo PlanetSide, tappa 1 "ogni nemico sotto una bandiera"
+- Banditi e bruti (gang, avamposti, forti) diventano soldati della fazione che tiene la zona; stendardo sulla schiena dei soldati.
+- Tocco: `Terra/EyeTerraEnemy.h/.cpp` (squadra dei banditi, stendardo), `Terra/EyeTerraDirector.cpp` (gang), forse `Terra/EyeTerraPlaces.cpp`.
+  NON tocco `EyeSurvivor*` (mano dei poteri di Simo). Dopo vengono: basi da conquistare (file nuovo `Terra/EyeWarZone.*` + generatore), guerra sempre attorno al giocatore, mappa.
