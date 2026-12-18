@@ -63,6 +63,39 @@ void AEyeTerraEnemy::Setup(EEyeEnemyKind InKind)
 	case EEyeEnemyKind::Trader: Team = EyeTeam::Civilians; bHostileToPlayer = false; bArmed = false; break;
 	default: Team = EyeTeam::Monsters; bHostileToPlayer = true; break;
 	}
+	// (Edward) la fazione della bestia: quelle della tua fazione non ti attaccano
+	const int32 F = KindFaction(Kind);
+	if (F >= 0)
+	{
+		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		Team = (uint8)(EyeTeam::FactionFirst + F);
+		bHostileToPlayer = !Me || Me->GetFaction() != F;
+	}
+}
+
+int32 AEyeTerraEnemy::KindFaction(EEyeEnemyKind K)
+{
+	switch (K)
+	{
+	case EEyeEnemyKind::Raider: case EEyeEnemyKind::Cutter: return 0;
+	case EEyeEnemyKind::Celestial: case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: return 1;
+	case EEyeEnemyKind::Spider: return 2;
+	default: return -1;
+	}
+}
+
+void AEyeTerraEnemy::SetTeam(uint8 InTeam, bool bInHostile)
+{
+	Team = InTeam;
+	bHostileToPlayer = bInHostile;
+	// i luoghi chiedono "mostri" o "celesti": diventano la fazione della loro specie
+	const int32 F = KindFaction(Kind);
+	if (F >= 0 && (InTeam == EyeTeam::Monsters || InTeam == EyeTeam::Celestials))
+	{
+		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		Team = (uint8)(EyeTeam::FactionFirst + F);
+		bHostileToPlayer = bInHostile && (!Me || Me->GetFaction() != F);
+	}
 }
 
 // ----------------------------------------------------------------------

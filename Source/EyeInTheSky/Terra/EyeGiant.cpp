@@ -1,6 +1,7 @@
 // EYE IN THE SKY - FASE E: il gigante a blocchi. Vedi EyeGiant.h.
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraFX.h"
@@ -278,11 +279,18 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		return;
 	}
 	FVector Loc = GetActorLocation();
-	FVector To = P->GetActorLocation() - Loc;
+	const bool bFriendly = P->GetFaction() == 2;   // Fnord
+	PreyTimer -= Dt;
+	if (PreyTimer <= 0.f) { PreyTimer = 1.5f; Prey = ChoosePrey(P, bFriendly); }
+	AActor* Tgt = Prey.Get();
+	if (const AEyeTerraEnemy* TE = Cast<AEyeTerraEnemy>(Tgt); TE && TE->IsDead()) { Tgt = nullptr; }
+	const bool bHunt = Tgt != nullptr;
+	if (!Tgt) { Tgt = P; }   // nessuna preda: va da te (amico: ti segue a distanza)
+	FVector To = Tgt->GetActorLocation() - Loc;
 	To.Z = 0.f;
 	const float D = To.Size();
 	Heading = FMath::FixedTurn(Heading, To.Rotation().Yaw, 18.f * Dt);
-	const bool bWalk = D > 2600.f;
+	const bool bWalk = D > ((bFriendly && !bHunt) ? 6000.f : 2600.f);
 	Phase += Dt * (bWalk ? 0.3f : 0.06f);
 	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 420.f * Dt; }
 	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
@@ -297,7 +305,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	if (Parts[Head].Pivot)
 	{
 		const FVector Eye = Parts[Head].Pivot->GetComponentLocation();
-		const float Pitch = FMath::Clamp((P->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f);
+		const float Pitch = FMath::Clamp((Tgt->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f);
 		Parts[Head].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 4000.f + FMath::Abs(S) * 60.f));
 		Parts[Head].Pivot->SetRelativeRotation(FRotator(Pitch, 0.f, 0.f));
 	}
@@ -312,17 +320,38 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	if (!bSeen && D < 60000.f)
 	{
 		bSeen = true;
-		P->ShowMessage(TEXT("UN GIGANTE TI HA VISTO! MIRA AGLI OCCHI (TESTA E PETTO)"), 4.f, true);
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Quello e' un gigante. Gli occhi: la' e' debole. E stagli lontano dai piedi.")); }
+		P->ShowMessage(bFriendly ? TEXT("UN GIGANTE DEI FNORD: E' DEI TUOI, COMBATTE CON TE") : TEXT("UN GIGANTE DEI FNORD TI HA VISTO! MIRA AGLI OCCHI (TESTA E PETTO)"), 4.f, true);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(bFriendly ? TEXT("Un robot gigante dei Fnord. Per una volta e' dalla nostra parte.") : TEXT("Quello e' un gigante dei Fnord. Gli occhi: la' e' debole. E stagli lontano dai piedi.")); }
 	}
 	// da vicino pesta il suolo verso di te: un cratere (fa male)
 	StompCool -= Dt;
-	if (D < 3800.f && StompCool <= 0.f)
+	if (D < 3800.f && StompCool <= 0.f && (!bFriendly || bHunt))
 	{
 		StompCool = 5.5f;
 		const FVector At = Loc + To.GetSafeNormal() * FMath::Clamp(D, 1500.f, 2200.f);
 		W->Detonate(FVector(At.X, At.Y, W->GroundZ(At)), 420.f, 45.f, this);
 	}
+}
+
+AActor* AEyeGiant::ChoosePrey(AEyeSurvivor* P, bool bFriendly) const
+{
+	const FVector Me = GetActorLocation();
+	AActor* Best = nullptr;
+	float BestD = 16000.f;
+	if (!bFriendly && P && !P->IsDead())
+	{
+		const float D = FVector::Dist2D(Me, P->GetActorLocation()) * 0.7f;   // tu sei la preda preferita
+		if (D < BestD) { BestD = D; Best = P; }
+	}
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		// tutti quelli delle altre fazioni (non i Fnord, non i civili)
+		if (It->IsDead() || It->GetTeam() == EyeTeam::FactionFirst + 2 || It->GetTeam() == EyeTeam::Civilians) { continue; }
+		if (bFriendly && !It->IsHostile() && It->GetTeam() == EyeTeam::Allies) { continue; }
+		const float D = FVector::Dist2D(Me, It->GetActorLocation());
+		if (D < BestD) { BestD = D; Best = *It; }
+	}
+	return Best;
 }
 
 AEyeGiant* AEyeGiant::SpawnAt(UWorld* World, const FVector& Feet, float Yaw)
@@ -355,7 +384,7 @@ void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 	// sul pianeta-base della tua fazione i giganti non vagano: ci sono solo quelli delle tane nascoste (Terra/EyeHiddenLairs)
 	{
 		const int32 F = P->GetFaction();
-		if (EyeTerra::PlanetAtWorld(P->GetActorLocation().X) == (F == 1 ? 3 : (F == 2 ? 8 : 0))) { Next = 60.f; return; }
+		if (!FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) && EyeTerra::PlanetAtWorld(P->GetActorLocation().X) == (F == 1 ? 3 : (F == 2 ? 8 : 0))) { Next = 60.f; return; }
 	}
 	Next = 420.f;   // il prossimo fra sette minuti
 	const float Ang = FMath::FRandRange(0.f, 2.f * PI);

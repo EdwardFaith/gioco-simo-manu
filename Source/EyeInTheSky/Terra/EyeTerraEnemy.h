@@ -127,7 +127,10 @@ public:
 	bool IsEnemyOf(const AEyeTerraEnemy* Other) const;
 
 	/** Fazione e atteggiamento: per gli abitanti dei luoghi. */
-	void SetTeam(uint8 InTeam, bool bInHostile) { Team = InTeam; bHostileToPlayer = bInHostile; }
+	void SetTeam(uint8 InTeam, bool bInHostile);
+	/** (Edward) LA GUERRA COLOSSALE: ogni bestia ha la sua fazione. Margherite (predoni, falciatori) = Seguaci
+	 *  dell'Occhio, angeli (celesti, serafini, ruote) = Fedeli, ragni = Fnord. -1 = nessuna. */
+	static int32 KindFaction(EEyeEnemyKind K);
 	/** GUERRA DELLE FAZIONI: diventa un soldato di una fazione (0 Seguaci, 1 Fedeli, 2 Fnord), con la
 	 *  divisa e l'arma della sua gente. bFriendly = della tua fazione (non ti spara, combatte con te). */
 	void MakeSoldier(int32 InFaction, bool bFriendly);

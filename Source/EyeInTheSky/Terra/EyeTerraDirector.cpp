@@ -675,6 +675,20 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	{
 		const float Was = GWarTest;
 		GWarTest += Dt;
+		if (Was < 12.f && GWarTest >= 12.f)
+		{
+			// le bestie delle tre fazioni: margherita (Occhio), angelo (Fedeli), ragno (Fnord)
+			const EEyeEnemyKind Beasts[3] = { EEyeEnemyKind::Raider, EEyeEnemyKind::Celestial, EEyeEnemyKind::Spider };
+			for (int32 b = 0; b < 3; ++b)
+			{
+				FVector At = P + FVector(FMath::Cos(b * 2.1f), FMath::Sin(b * 2.1f), 0.f) * 3500.f;
+				if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { At.Z = VW->GroundZ(At) + 4.f; }
+				if (AEyeTerraEnemy* E = SpawnEnemy(Beasts[b], At))
+				{
+					UE_LOG(LogTemp, Display, TEXT("EyeWarTest: bestia %d fazione %d ostile %d (la tua fazione %d)"), b, E->GetSoldierFaction(), E->IsHostile() ? 1 : 0, Player->GetFaction());
+				}
+			}
+		}
 		if (FMath::FloorToInt(Was / 10.f) != FMath::FloorToInt(GWarTest / 10.f))
 		{
 			int32 ByF[3] = { 0, 0, 0 }, Friendly = 0, Hostile = 0, InCover = 0, Dead = 0;
@@ -769,7 +783,7 @@ void AEyeTerraDirector::UpdateWar(float Dt, AEyeSurvivor* Player)
 	int32 Soldiers = 0;
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
-		Soldiers += (!It->IsDead() && It->GetSoldierFaction() >= 0) ? 1 : 0;
+		Soldiers += (!It->IsDead() && It->GetSoldierFaction() >= 0 && It->IsHuman()) ? 1 : 0;
 	}
 	if (Soldiers > 16)
 	{

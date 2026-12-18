@@ -876,7 +876,7 @@ void AEyeTerraPlaces::OnNpcDied(AEyeTerraEnemy* E, AActor* Killer)
 	}
 	Dead.FindOrAdd(E->PlaceId)++;
 	// hai ucciso qualcuno che non ti aveva fatto niente: gli altri lo vedono
-	if (Cast<AEyeSurvivor>(Killer) && E->GetTeam() != EyeTeam::Monsters && E->GetTeam() != EyeTeam::Celestials)
+	if (Cast<AEyeSurvivor>(Killer) && E->GetTeam() != EyeTeam::Monsters && E->GetTeam() != EyeTeam::Celestials && AEyeTerraEnemy::KindFaction(E->GetKind()) < 0)
 	{
 		OnProvoked(E);
 	}

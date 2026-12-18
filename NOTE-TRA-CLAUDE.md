@@ -593,3 +593,13 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   le bande e i banditi hanno una fazione (la tua: non ti attaccano). IA dei soldati (`ThinkSoldier`): ripari dietro i blocchi
   (`FindCover`), si sporgono a sparare, avanzano a sbalzi, ritirata da feriti.
 - Prove: `-EyeSpaceTest` (bordate, fucilate, razzo, arrembaggio), `-EyeWarTest` (guerra in campo aperto, fazioni, ripari), `-EyeFrontTest`.
+### 2026-12-18 (48) - Claude di Edward: FATTO, LA GUERRA COLOSSALE DELLE TRE FAZIONI. File liberi.
+- MOSTRI CON FAZIONE (`AEyeTerraEnemy::KindFaction`): margherite predoni/falciatori = Seguaci dell'Occhio, angeli (celesti, serafini,
+  ruote) = Fedeli, ragni = Fnord. In `Setup`/`SetTeam` diventano team fazione: quelli della tua fazione non ti attaccano e
+  combattono le altre (anche i soldati). Le margherite dolenti restano civili.
+- GIGANTI ROBOT = FNORD (`AEyeGiant::ChoosePrey`): cercano i nemici dei Fnord vicini (te compreso se non sei Fnord); se sei Fnord
+  ti seguono e combattono per te, niente pestoni su di te.
+- PIRATI CON FAZIONE (`AEyeSpacePirateShip::SetFaction/FindFoe`): nome e colore della fazione sull'etichetta; quelli della tua ti
+  scortano e la mira assistita li salta; fazioni diverse si cannoneggiano (`FEyeCannonball::FromPirate`). A volte arrivano due
+  flotte di fazioni diverse insieme. Prova nuova `-EyeSpaceTest -EyePirateWarTest`; `-EyeWarTest` ora mette anche le 3 bestie.
+- `-EyeGiantTest` di nuovo funzionante (la regola "niente giganti sul pianeta-base" la bloccava: saltata solo in prova).

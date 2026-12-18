@@ -1,4 +1,5 @@
 #include "Space/EyeTerraSpace.h"
+#include "Net/EyeNetTypes.h"
 #include "Space/EyeSpaceHazards.h"
 #include "Space/EyeSpacePirates.h"
 #include "Misc/Paths.h"
@@ -620,7 +621,7 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		// (Edward) i cannonieri puntano la nave pirata che sta da quel lato (prima le bordate passavano sopra o sotto)
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
-			if (!IsValid(Pi) || Pi->IsSinking() || Pi->IsDockedToHome()) { continue; }
+			if (!IsValid(Pi) || Pi->IsSinking() || Pi->IsDockedToHome() || Pi->IsFriendly()) { continue; }
 			const FVector To = Pi->GetCenter() - FVector(0, 0, 120.f) - Muzzle;
 			// i cannoni girano: basta che non sia dall'altra parte dello scafo (con la guida col mouse il pirata finisce spesso davanti)
 			if (To.Size() > 14000.f || FVector::DotProduct(To.GetSafeNormal(), Out) < -0.15f) { continue; }
@@ -767,9 +768,10 @@ void AEyeTerraSpace::FireHomeBroadside(int32 SideSign)
 
 static int32 GBallWhy[4] = { 0, 0, 0, 0 };   // prove: perche' spariscono le palle (caccia, pirata, terreno, tempo)
 
-void AEyeTerraSpace::FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer)
+void AEyeTerraSpace::FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer, AEyeSpacePirateShip* FromPirate)
 {
 	FEyeCannonball B;
+	B.FromPirate = FromPirate;
 	B.Pos = From;
 	B.Vel = Velocity;
 	B.bFromPlayer = bFromPlayer;
@@ -833,6 +835,18 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 					bHit = true;
 				}
 			}
+			else if (const AEyeSpacePirateShip* Shooter = B.FromPirate.Get(); Shooter && B.Life > 0.1f && [&]()
+				{
+					// (Edward) pirati contro pirati: la palla prende la nave dell'altra fazione
+					for (AEyeSpacePirateShip* Pi : Pirates)
+					{
+						if (IsValid(Pi) && Pi != Shooter && !Pi->IsSinking() && Pi->GetFaction() != Shooter->GetFaction() && Pi->HitsHull(S)) { Pi->TakeCannonball(S); return true; }
+					}
+					return false;
+				}())
+			{
+				bHit = true;
+			}
 			else if (HitsHome(S))
 			{
 				bHit = true;
@@ -891,7 +905,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 // I pirati
 // ---------------------------------------------------------------------------
 
-AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside)
+AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction)
 {
 	FVector HC, HF, HR;
 	if (!GetHomeShip(HC, HF, HR))
@@ -909,12 +923,17 @@ AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside)
 		return nullptr;
 	}
 	S->Setup(Dir, Side, At, FMath::Rand());
+	// (Edward) la fazione dei pirati: -1 = una nemica a caso
+	const int32 Mine = GetPlayer() ? GetPlayer()->GetFaction() : 0;
+	const int32 Fac = Faction >= 0 ? Faction : (Mine + FMath::RandRange(1, 2)) % 3;
+	S->SetFaction(Fac, Fac == Mine);
 	Pirates.Add(S);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(At, FLinearColor(1.f, 0.3f, 0.1f), 30.f, 20000.f, 0.6f); }
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("ship_horn"), 0.9f, 0.7f); }
 	if (AEyeSurvivor* P = GetPlayer())
 	{
-		P->ShowMessage(Side > 0 ? TEXT("VELE PIRATA A DESTRA! IN PLANCIA: E SPARA LA BORDATA") : TEXT("VELE PIRATA A SINISTRA! IN PLANCIA: Q SPARA LA BORDATA"), 5.f, true);
+		if (S->IsFriendly()) { P->ShowMessage(FString::Printf(TEXT("PIRATI DEI %s: SONO DELLA TUA FAZIONE, TI SCORTANO"), EyeFaction::Name(S->GetFaction())), 5.f, true); }
+		else { P->ShowMessage(FString::Printf(TEXT("PIRATI DEI %s %s! IN PLANCIA: %s SPARA LA BORDATA"), EyeFaction::Name(S->GetFaction()), Side > 0 ? TEXT("A DESTRA") : TEXT("A SINISTRA"), Side > 0 ? TEXT("E") : TEXT("Q")), 5.f, true); }
 	}
 	return S;
 }
@@ -923,7 +942,7 @@ AEyeSpacePirateShip* AEyeTerraSpace::FindPirate(bool bDisabledOnly) const
 {
 	for (AEyeSpacePirateShip* P : Pirates)
 	{
-		if (IsValid(P) && !P->IsSinking() && (!bDisabledOnly || P->IsDisabled()))
+		if (IsValid(P) && !P->IsSinking() && (!bDisabledOnly || P->IsDisabled()) && (!P->IsFriendly() || !bDisabledOnly))
 		{
 			return P;
 		}
@@ -993,7 +1012,12 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	}
 	else if (!bTest && bHigh && SpaceTime > NextPirate && !FindPirate(false))
 	{
-		SpawnPirate(false);
+		// (Edward) i pirati hanno una fazione: a volte due flotte di fazioni diverse si fanno la guerra fra loro
+		const int32 Mine = P ? P->GetFaction() : 0;
+		const int32 F1 = FMath::RandRange(0, 2);
+		SpawnPirate(false, F1);
+		if (FMath::FRand() < 0.5f) { SpawnPirate(false, (F1 + FMath::RandRange(1, 2)) % 3); }
+		(void)Mine;
 		NextPirate = SpaceTime + (A > 0.85f ? 110.f : 150.f);
 	}
 }
@@ -1299,7 +1323,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		{
 			Base->DebugSetShipOffset(FVector(0.f, 0.f, 220000.f));
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: nello spazio, alpha %.2f"), Alpha);
-			TestStep = 2;
+			TestStep = FParse::Param(FCommandLine::Get(), TEXT("EyePirateWarTest")) ? 140 : 2;
 		}
 		break;
 	case 2:
@@ -1733,6 +1757,35 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestStep = 99;
 		}
 		break;
+	case 140:
+		// (Edward) -EyePirateWarTest: due flotte pirata di fazioni diverse, nello spazio; si devono cannoneggiare fra loro
+		if (TestTime > 17.f)
+		{
+			AEyeSpacePirateShip* A1 = SpawnPirate(true, 1);
+			AEyeSpacePirateShip* A2 = SpawnPirate(true, 2);
+			if (A1 && A2) { A2->SetActorLocation(A1->GetActorLocation() + FVector(5000.f, 0.f, 0.f)); }
+			UE_LOG(LogTemp, Display, TEXT("EyePirateWarTest: flotte %d %d"), A1 ? 1 : 0, A2 ? 1 : 0);
+			TestStep = 141;
+		}
+		break;
+	case 141:
+	{
+		static float NextLog = 27.f;
+		if (TestTime > NextLog)
+		{
+			NextLog += 10.f;
+			FString Out;
+			for (AEyeSpacePirateShip* Pq : Pirates) { if (IsValid(Pq)) { Out += FString::Printf(TEXT(" [fazione %d amico %d vita %.0f%s]"), Pq->GetFaction(), Pq->IsFriendly() ? 1 : 0, Pq->GetHealth01() * 100.f, Pq->IsSinking() ? TEXT(" affonda") : TEXT("")); } }
+			UE_LOG(LogTemp, Display, TEXT("EyePirateWarTest: %.0f s:%s"), TestTime, *Out);
+		}
+		if (TestTime > 90.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyePirateWarTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
 	case 80:
 	{
 		// FASE B - LA SALITA: la nave a 300 m, 1,2 km, 2,2 km, 3 km e di nuovo giu' a 1,9 km; il giocatore

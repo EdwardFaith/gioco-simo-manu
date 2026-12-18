@@ -1,5 +1,6 @@
 #include "Space/EyeSpacePirates.h"
 #include "EngineUtils.h"
+#include "Net/EyeNetTypes.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
@@ -735,6 +736,31 @@ void AEyeSpacePirateShip::BlastAll(const UObject* Ctx, const FVector& At, float 
 	}
 }
 
+void AEyeSpacePirateShip::SetFaction(int32 F, bool bInFriendly)
+{
+	Faction = FMath::Clamp(F, 0, 2);
+	bFriendly = bInFriendly;
+	if (Label)
+	{
+		const FLinearColor C = EyeFaction::Color(Faction);
+		Label->SetTextRenderColor(C.ToFColor(true));
+	}
+	if (Lantern) { Lantern->SetLightColor(EyeFaction::Color(Faction)); }
+}
+
+AEyeSpacePirateShip* AEyeSpacePirateShip::FindFoe(float Range) const
+{
+	AEyeSpacePirateShip* Best = nullptr;
+	float BestD = Range;
+	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+	{
+		if (*It == this || It->IsSinking() || It->GetFaction() == Faction || It->IsDockedToHome()) { continue; }
+		const float D = FVector::Dist(It->GetCenter(), GetCenter());
+		if (D < BestD) { BestD = D; Best = *It; }
+	}
+	return Best;
+}
+
 void AEyeSpacePirateShip::Disable()
 {
 	bDisabled = true;
@@ -806,10 +832,19 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 	FVector HC, HF, HR;
 	const bool bHome = Space && Space->GetHomeShip(HC, HF, HR);
 	FVector Want = FVector::ZeroVector;
-	if (bHome && !bDisabled)
+	AEyeSpacePirateShip* SailFoe = (!bDisabled && (bFriendly || !bHome)) ? FindFoe(30000.f) : nullptr;
+	if (SailFoe)
 	{
-		// si affianca, un po' avanti e indietro, e insegue la nave-casa
-		const FVector Target = HC + HR * Side * 3800.f + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
+		// (Edward) a caccia del pirata dell'altra fazione: gli si affianca e lo cannoneggia
+		const FVector Target = SailFoe->GetCenter() + FVector(0.f, (float)Side * 4200.f, 300.f);
+		Want = (Target - GetCenter()) * 1.2f;
+		if (Want.Size() > 3200.f) { Want = Want.GetSafeNormal() * 3200.f; }
+		Want += SailFoe->GetVel();
+	}
+	else if (bHome && !bDisabled)
+	{
+		// si affianca, un po' avanti e indietro, e insegue la nave-casa (gli amici ti scortano un po' piu' in la')
+		const FVector Target = HC + HR * Side * (bFriendly ? 6000.f : 3800.f) + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
 		const FVector Err = Target - GetCenter();
 		Want = Err * 1.2f;
 		const float Max = 3200.f;
@@ -868,24 +903,31 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	if (!bDisabled && !bSinking && Space)
 	{
 		FVector HC, HF, HR;
-		if (Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f && Time > NextBroadside)
+		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
+		bool bAim = false;
+		FVector AimAt = FVector::ZeroVector;
+		if (!bFriendly && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
+		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); }
+		if (bAim && Time > NextBroadside)
 		{
 			NextBroadside = Time + FMath::FRandRange(5.5f, 7.5f);
+			BroadsideAt = AimAt;
 			FireBroadside();
 		}
+		if (bAim) { BroadsideAt = AimAt; }
 		if (ShotsQueued > 0)
 		{
 			ShotTimer -= Dt;
-			if (ShotTimer <= 0.f && Space->GetHomeShip(HC, HF, HR))
+			if (ShotTimer <= 0.f)
 			{
 				ShotTimer = 0.16f;
 				const int32 g = 4 - ShotsQueued;
 				--ShotsQueued;
-				const float Y = SideFacing(HC) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
+				const float Y = SideFacing(BroadsideAt) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
 				const FVector Muzzle = ToWorld(FVector(GunX[g] + 0.5f, Y, DeckZ + 0.5f));
-				const FVector Aim = HC + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
+				const FVector Aim = BroadsideAt + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
 				const FVector D = (Aim - Muzzle).GetSafeNormal();
-				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false);
+				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false, this);
 				if (FX)
 				{
 					FX->Flash(Muzzle, FLinearColor(1.f, 0.4f, 0.15f), 12.f, 1600.f, 0.15f);
@@ -948,11 +990,12 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		}
 		FString Text;
 		if (bCaptured) { Text = TEXT("CONQUISTATA"); }
+		else if (bFriendly && !bDisabled) { Text = FString::Printf(TEXT("PIRATI %s (TUA FAZIONE)"), EyeFaction::Name(Faction)); }
 		else if (bDisabled) { Text = FString::Printf(TEXT("IN AVARIA - F: ARREMBAGGIO  (PIRATI %d)"), CrewAlive()); }
 		else
 		{
 			const int32 Bars = FMath::CeilToInt(GetHealth01() * 10.f);
-			Text = TEXT("PIRATI  ") + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
+			Text = FString::Printf(TEXT("PIRATI %s  "), EyeFaction::Name(Faction)) + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
 		}
 		Label->SetText(FText::FromString(Text));
 	}
@@ -1122,7 +1165,7 @@ void AEyeSpacePirate::Tick(float DeltaSeconds)
 	// sparare: solo a chi sale a bordo, e dopo un attimo per accorgersene
 	SeenTime = bAboard ? SeenTime + Dt : 0.f;
 	NextShot -= Dt;
-	if (bAboard && SeenTime > 1.2f && NextShot <= 0.f)
+	if (bAboard && SeenTime > 1.2f && NextShot <= 0.f && !S->IsFriendly())
 	{
 		NextShot = FMath::FRandRange(1.4f, 2.6f);
 		Shoot(P);

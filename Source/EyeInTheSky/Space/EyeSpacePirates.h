@@ -94,6 +94,12 @@ public:
 	 *  poi i suoi blocchi entrano nella nave-casa con la passerella (si attraversa a piedi). */
 	void StartGrapple(int32 Slot);
 	bool IsGrappling() const { return bGrapple; }
+	// --- (Edward) LE FAZIONI DEI PIRATI: quelli della tua ti scortano, fazioni diverse si sparano fra loro ---
+	void SetFaction(int32 F, bool bInFriendly);
+	int32 GetFaction() const { return Faction; }
+	bool IsFriendly() const { return bFriendly; }
+	/** La nave pirata nemica piu' vicina (di un'altra fazione), entro Range. */
+	AEyeSpacePirateShip* FindFoe(float Range) const;
 	bool IsDockedToHome() const { return bDockedNow; }
 	int32 GetDockSlot() const { return DockSlot; }
 	/** Si stacca dalla nave-casa (torna una nave a se', li' dov'e'). */
@@ -130,6 +136,9 @@ private:
 	FVector Vel = FVector::ZeroVector;
 	int32 Dir = 1;
 	int32 Side = 1;
+	int32 Faction = 0;
+	bool bFriendly = false;
+	FVector BroadsideAt = FVector::ZeroVector;   // dove punta la bordata in corso
 	float Time = 0.f;
 	float NextBroadside = 7.f;
 	float RemeshTimer = 0.f;

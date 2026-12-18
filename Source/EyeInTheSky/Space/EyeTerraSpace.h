@@ -37,6 +37,7 @@ struct FEyeCannonball
 	FVector Vel = FVector::ZeroVector;
 	float Life = 0.f;
 	bool bFromPlayer = false;
+	TWeakObjectPtr<class AEyeSpacePirateShip> FromPirate;   // (Edward) le palle dei pirati colpiscono anche i pirati delle altre fazioni
 	UStaticMeshComponent* Mesh = nullptr;
 };
 
@@ -82,7 +83,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Spara una palla (dalla nave-casa o da un pirata). */
-	void FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer);
+	void FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer, class AEyeSpacePirateShip* FromPirate = nullptr);
 
 	/** La nave-casa in volo: centro, avanti, destra (mondo). */
 	bool GetHomeShip(FVector& OutCenter, FVector& OutForward, FVector& OutRight) const;
@@ -174,7 +175,7 @@ private:
 	void UpdateBoarding(float Dt);
 	void FireHomeBroadside(int32 SideSign);
 	void Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate);
-	AEyeSpacePirateShip* SpawnPirate(bool bAlongside);
+	AEyeSpacePirateShip* SpawnPirate(bool bAlongside, int32 Faction = -1);
 	AEyeSpacePirateShip* FindPirate(bool bDisabledOnly) const;
 	void Hint(AEyeSurvivor* P, const FString& Text, float Every = 4.f);
 	UStaticMeshComponent* Box(const FVector& Size, const FLinearColor& C, float Em = 0.f, const TCHAR* Shape = TEXT("Cube"));

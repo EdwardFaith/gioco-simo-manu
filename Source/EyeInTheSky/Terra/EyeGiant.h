@@ -60,6 +60,10 @@ private:
 	float Phase = 0.f;
 	float Heading = 0.f;
 	float StompCool = 3.f;
+	// (Edward) I GIGANTI SONO DEI FNORD: se sei dei Fnord combattono per te, se no vengono per te e per gli altri
+	TWeakObjectPtr<AActor> Prey;
+	float PreyTimer = 0.f;
+	AActor* ChoosePrey(class AEyeSurvivor* P, bool bFriendly) const;
 	float Flash = 0.f;
 	float DeadTime = 0.f;
 	float LastSin = 0.f;
