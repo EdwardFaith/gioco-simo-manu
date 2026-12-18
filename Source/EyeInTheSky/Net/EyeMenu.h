@@ -53,6 +53,9 @@ private:
 	TSharedPtr<SVerticalBox> Body;
 	TSharedPtr<SVerticalBox> FoundList;
 	int32 ControlsTab = 0;   // la scheda aperta nella pagina COMANDI
+	int32 EditPowerSlot = 0;   // EDITOR DEL PERSONAGGIO: il posto (1-4) dei poteri iniziali che stai cambiando
+	/** I 4 poteri iniziali salvati (StartPower0..3), sempre validi e diversi fra loro. */
+	static void GetStartPowers(int32 Out[4]);
 	TSharedPtr<SEditableTextBox> AddressBox;
 	int32 ShownFound = -1;
 	bool bShownSearching = false;

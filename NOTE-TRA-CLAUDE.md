@@ -742,3 +742,10 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Visuale: tocco SOLO la telecamera del pilota in `Terra/EyeSurvivor.cpp` (UpdateCamera, la parte "alla plancia della nave-casa"). Niente mano, niente poteri.
 - Guerra: file nuovo `Terra/EyeWar.*`; `Terra/EyeTerraGen.h/.cpp` + `EyeTerraGenPlaces.cpp` (EPlace::WarBase), `Terra/EyeTerraEnemy.*`, `Terra/EyeVehicle.*`,
   `Terra/EyeArmy.cpp` (una riga), `Terra/EyeTerraDirector.cpp` (una riga), `Terra/EyeTerraHUD.cpp` (pannello della base e mappa), `Net/EyeNet.*`/`EyeNetTypes.h` (AEyeNetState::War).
+
+## 63 - Claude di Simo - FATTO: EDITOR DEL PERSONAGGIO (61). File liberi.
+- Pagine NUOVA PARTITA e "CHI SEI?": la telecamera del menu lascia la nave e guarda il personaggio intero su una pedana alta nel cielo, a destra dello schermo; gira piano. File NUOVO `Net/EyeCharPreview.*` (pedana, luci, `FEyeAvatar`, 4 sfere dei poteri); in `Net/EyeMenu.cpp` lo crea `UpdateMenuCam` e lo toglie `Resume`/distruttore.
+- `FEyeAvatar::Build(..., Outfit, Class)` (parametri nuovi, -1 = come prima): il vestito colora spolverino e pantaloni; `BuildGear()` mette addosso la classe: Infiltrato cappuccio+visore+mantello, Assalto leggero jetpack, Medico zaino bianco con croce + fascia, Ingegnere cassetta gialla + occhialoni + antenna, Pesante elmo+corazza+spallacci+generatore, MAX esoscheletro. In mano l'arma della classe. Gli altri giocatori in rete NON la vedono ancora (servirebbe mandare classe e vestito nella posa).
+- I 4 POTERI INIZIALI: nel menu (posti 1-4 + i 12 poteri), salvati come `StartPower0..3`; in gioco `AEyeSurvivor::ApplyStartPowers()` (chiamata da `ApplyStartChoices`, una riga in `EyeSurvivorClass.cpp`).
+- Prova: `-EyeCharTest` SENZA `-nomenu` (foto EyeChar_Medico/Assalto/Ingegnere/MAX; rimette le scelte com'erano).
+- PROSSIMO (chiesto dall'utente): negli editor (personaggio, nave, hangar) i nemici non attaccano e non coprono la visuale; sul pianeta della tua fazione i nemici non ti attaccano. Tocca nemici/fazioni: Edward, ne parliamo qui prima.

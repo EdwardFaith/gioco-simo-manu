@@ -307,6 +307,8 @@ public:
 	bool IsEquipped(int32 Pw) const { return EquipSlotOf(Pw) >= 0; }
 	/** Mette quel potere in quel posto; se era gia' in un altro posto i due si scambiano. */
 	void EquipPower(int32 Slot, int32 Pw);
+	/** I 4 POTERI INIZIALI scelti nell'editor del personaggio (StartPower0..3 in GameUserSettings). */
+	void ApplyStartPowers();
 	int32 MenuEquipSlot = 0;   // nel menu POTERI: il posto che stai cambiando
 	/** L'armadio: indossa un vestito (se non e' tuo, il ragno lo cuce per i denti). */
 	bool WearOutfit(int32 O);

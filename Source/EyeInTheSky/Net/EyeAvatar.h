@@ -29,7 +29,8 @@ class EYEINTHESKY_API FEyeAvatar
 {
 public:
 	/** Faction: EyeFaction (i Fnord sono insetti alieni, i modelli fatti in Blender: Content/Fnord). */
-	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0);
+	// (Claude di Simo) InOutfit e InClass: l'editor del personaggio. -1 = come prima (solo la fazione).
+	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0, int32 InOutfit = -1, int32 InClass = -1);
 	/** Toglie il corpo (per rifarlo con un'altra fazione). */
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
@@ -48,6 +49,8 @@ private:
 	USceneComponent* Joint(USceneComponent* Parent, const FVector& At);
 	UStaticMeshComponent* Part(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, uint32 Hex, float Rough = 0.85f, float Metal = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 	void BuildGuns();
+	/** L'EQUIPAGGIAMENTO DELLA CLASSE addosso (zaino da medico, jetpack, corazze...). */
+	void BuildGear();
 	void BuildHuman();
 	void BuildFnord();
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
@@ -65,6 +68,7 @@ private:
 	USceneComponent* Wing[2] = { nullptr, nullptr };   // Fnord
 	TArray<USceneComponent*> AllComps;
 	int32 Faction = 0;
+	int32 Outfit = -1, Class = -1;
 	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;
 	float SmoothSpeed = 0.f, SmoothPitch = 0.f, Breath = 0.f, Lean = 0.f;
 	USceneComponent* Gun[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
