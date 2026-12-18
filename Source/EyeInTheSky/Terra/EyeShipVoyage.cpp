@@ -202,7 +202,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	if (WarpTime >= 0.f)
 	{
 		WarpTime += Dt;
-		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 2.5f, 8000.f);
+		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.25f, 8000.f);   // (Edward) un fremito, non un terremoto
 		const bool bLong = WarpLength > 3.f;
 		// VERSO L'OCCHIO: a meta' viaggio si e' vicinissimi, la nave brucia; poi l'Occhio la respinge
 		if (WarpTarget == EyeBody)
@@ -210,7 +210,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			const float Heat = FMath::Clamp(1.f - FMath::Abs(WarpTime / WarpLength - 0.5f) / 0.22f, 0.f, 1.f);
 			if (Heat > 0.f)
 			{
-				AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 6.f * Heat, 8000.f);
+				AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 1.5f * Heat, 8000.f);
 				if (bOwner) { DamageShip(Dt * 14.f * Heat, GetShipCenter() + GetShipForward() * 1500.f); }
 				if (Me && FMath::Fmod(WarpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("L'OCCHIO TI BRUCIA! LA NAVE VIENE RESPINTA"), 2.f, true); }
 				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && FMath::FRand() < Dt * 8.f * Heat)
@@ -239,7 +239,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			WarpTime = -1.f;
 			if (bOwner) { ShipVel = GetShipForward() * 3000.f; }
 			// IL COLPO ALL'USCITA: lampo, scossa forte, il pianeta davanti
-			AEyeSurvivor::Shake(this, GetShipCenter(), 1.2f, 20000.f);
+			AEyeSurvivor::Shake(this, GetShipCenter(), 0.35f, 20000.f);
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 80.f, 12000.f, 0.5f); FX->LightShards(GetShipCenter() + GetShipForward() * 2500.f, 60, FLinearColor(0.7f, 0.85f, 1.f), 6000.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
 		}
@@ -262,10 +262,6 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		{
 			Me->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE VIAGGIO. SCENDI A TERRA E FALLI RIPARARE AL RAGNO"), 2.5f, true);
 		}
-		else if (Energy < 30.f)
-		{
-			Me->ShowMessage(FString::Printf(TEXT("SERVE ENERGIA STELLARE: %d / 30 (LE VELE SI CARICANO NELLO SPAZIO)"), FMath::FloorToInt(Energy)), 2.5f, true);
-		}
 		else if (UEyeSfx* S = UEyeSfx::Get(this))
 		{
 			S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f);
@@ -273,10 +269,29 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
 	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
-	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
+	// (Edward) ANDARE SUGLI ALTRI PIANETI: prima ci volavi incontro e non arrivavi mai (sono lontanissimi, si
+	// raggiungono solo col viaggio). Ora: in orbita, muso sul pianeta + IPERVELOCITA' per 2 secondi = si parte
+	// da soli; oppure J tenuto come prima. L'energia stellare non blocca piu' il viaggio (se c'e', si consuma).
+	static float AutoHold = 0.f;
+	static int32 LastHint = -1;
+	const bool bCanGo = bHelm && A >= 0.5f && Aimed >= 0 && Aimed != EyeBody && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f;
+	AutoHold = (bCanGo && bHyper) ? AutoHold + Dt : 0.f;
+	if (bCanGo && Aimed != LastHint && Me)
 	{
-		WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.5f);
-		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 3.f * WarpCharge, 8000.f);   // la carica: la nave trema sempre di piu'
+		Me->ShowMessage(FString::Printf(TEXT("%s: TIENI IL MUSO SOPRA E VAI IN IPERVELOCITA' (O TIENI J) PER ANDARCI"), *BodyName(Aimed)), 3.5f, true);
+	}
+	LastHint = bCanGo ? Aimed : -1;
+	// puntato ma ancora troppo basso: dillo, invece di non fare niente
+	if (bHelm && bHyper && A >= 0.5f && Aimed >= 0 && Aimed != EyeBody && !AEyeTerraSpace::InOrbit(this) && Me && FMath::Fmod(Time, 3.f) < Dt)
+	{
+		Me->ShowMessage(FString::Printf(TEXT("PER ANDARE SU %s SALI ANCORA: SOPRA 2,5 KM (MUSO IN SU)"), *BodyName(Aimed)), 2.5f, true);
+	}
+	if (AutoHold > 0.f && bCanGo && Me && FMath::Fmod(AutoHold, 1.f) < Dt) { Me->ShowMessage(FString::Printf(TEXT("ROTTA SU %s..."), *BodyName(Aimed)), 1.f, true); }
+	if ((bJ || AutoHold > 2.f) && A >= 0.5f && Aimed >= 0 && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
+	{
+		WarpCharge = AutoHold > 2.f ? 1.f : FMath::Min(1.f, WarpCharge + Dt / 1.5f);
+		AutoHold = 0.f;
+		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.6f * WarpCharge, 8000.f);   // la carica: la nave trema sempre di piu'
 		WarpTarget = Aimed;
 		if (WarpCharge >= 1.f)
 		{
@@ -285,7 +300,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			WarpCharge = 0.f;
 			bWarpJumped = false;
 			bHyper = false;
-			Energy -= 30.f;
+			Energy = FMath::Max(0.f, Energy - 30.f);
 			Me->ShowMessage(FString::Printf(TEXT("VIAGGIO VERSO %s: %d SECONDI"), *BodyName(Aimed), FMath::RoundToInt(WarpLength)), 3.f, true);
 			SendNetShip(0.f, true);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }

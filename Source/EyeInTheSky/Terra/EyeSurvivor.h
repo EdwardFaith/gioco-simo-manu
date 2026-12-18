@@ -618,4 +618,5 @@ private:
 	bool bRiding = false;
 	FVector ShipCam = FVector::ZeroVector;   // la camera da fuori, alla plancia
 	bool bShipCamOn = false;
+	bool bCockpitCam = false;   // (Edward) alla guida in prima persona: nella cabina sulla prua
 };

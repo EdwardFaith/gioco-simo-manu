@@ -1323,7 +1323,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		{
 			Base->DebugSetShipOffset(FVector(0.f, 0.f, 220000.f));
 			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: nello spazio, alpha %.2f"), Alpha);
-			TestStep = FParse::Param(FCommandLine::Get(), TEXT("EyePirateWarTest")) ? 140 : 2;
+			TestStep = FParse::Param(FCommandLine::Get(), TEXT("EyePirateWarTest")) ? 140 : (FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageTest")) ? 150 : 2);
 		}
 		break;
 	case 2:
@@ -1757,6 +1757,80 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestStep = 99;
 		}
 		break;
+	case 150:
+	case 151:
+	{
+		// (Edward) -EyeVoyageTest: muso su un pianeta + ipervelocita' = il viaggio parte da solo; poi si scende a terra
+		static int32 Want = -1;
+		if (Marks.Num() > 0 && P && Want < 0) { Want = Marks[0].Index; }
+		for (const FPlanetMark& Mk : Marks) { if (Mk.Index == Want && P) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Mk.Dir * 100000.f); } }
+		if (TestStep == 150 && Base) { Base->DebugSetThirdPerson(false); if (Base->GetShipOffset().Z < 300000.f) { Base->DebugSetShipOffset(FVector(Base->GetShipOffset().X, Base->GetShipOffset().Y, 300000.f)); } }
+		if (TestStep == 150 && TestTime > 17.5f && TestTime - Dt <= 17.5f) { Shot(TEXT("EyeCockpit")); }
+		if (TestStep == 150 && TestTime > 18.f && Base)
+		{
+			Base->DebugSetHyper(true);
+			UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: ipervelocita' col muso su %d, guardato %d, pilota %d, da pianeta %d"), Want, AimedPlanet, Base->GetPilot() == P ? 1 : 0, EyeTerra::PlanetAtWorld(Base->GetShipCenter().X));
+			TestStep = 151;
+		}
+		if (TestStep == 151 && Base && Base->IsWarping())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: viaggio partito da solo dopo %.1f s verso %d"), TestTime - 18.f, Want);
+			TestStep = 152;
+		}
+		if (TestStep == 151 && TestTime > 40.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeVoyageTest: il viaggio NON e' partito (guardato %d)"), AimedPlanet);
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
+	case 152:
+		if (Base && !Base->IsWarping())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: arrivato sul pianeta %d (%s), quota %.0f m"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(Base->GetShipCenter().X)).Name, AltitudeOf(this, Base->GetShipCenter()) / 100.f);
+			Base->DebugSetHyper(false);
+			Shot(TEXT("EyeCockpitArrive"));
+			TestTime = 500.f;
+			TestStep = 153;
+		}
+		break;
+	case 153:
+		// la discesa: la nave scende a 250 m/s fino a 300 m dal suolo
+		if (Base && P)
+		{
+			AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+			const FVector C = Base->GetShipCenter();
+			const bool bGen = VW && VW->IsGeneratedAt(C);
+			const float Ground = bGen ? VW->GroundZ(C) : -1e9f;
+			FVector O = Base->GetShipOffset();
+			if (!bGen || C.Z - Ground > 30000.f) { O.Z -= Dt * 25000.f; Base->DebugSetShipOffset(O); }
+			LookAt(C + Base->GetShipForward() * 20000.f - FVector(0, 0, 15000.f));
+			static float NextLog = 505.f;
+			if (TestTime > NextLog)
+			{
+				NextLog += 5.f;
+				UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: discesa: quota %.0f m, mondo caricato %d, suolo a %.0f m sotto, nello spazio %.2f, pianeta %d"), AltitudeOf(this, C) / 100.f, bGen ? 1 : 0, bGen ? (C.Z - Ground) / 100.f : -1.f, Alpha, EyeTerra::PlanetAtWorld(C.X));
+			}
+			if (bGen && C.Z - Ground <= 30000.f && TestTime > 506.f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: ATTERRAGGIO POSSIBILE: a %.0f m dal suolo del pianeta %d"), (C.Z - Ground) / 100.f, EyeTerra::PlanetAtWorld(C.X));
+				Shot(TEXT("EyeVoyageLow"));
+				TestTime = 600.f;
+				TestStep = 154;
+			}
+			else if (TestTime > 580.f)
+			{
+				UE_LOG(LogTemp, Error, TEXT("EyeVoyageTest: la discesa NON arriva al suolo"));
+				Shot(TEXT("EyeVoyageFail"));
+				FPlatformMisc::RequestExit(false);
+				TestStep = 99;
+			}
+		}
+		break;
+	case 154:
+		if (TestTime > 603.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		break;
 	case 140:
 		// (Edward) -EyePirateWarTest: due flotte pirata di fazioni diverse, nello spazio; si devono cannoneggiare fra loro
 		if (TestTime > 17.f)
@@ -1771,6 +1845,8 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	case 141:
 	{
 		static float NextLog = 27.f;
+		if (Pirates.Num() > 0 && IsValid(Pirates[0]) && P && TestTime < 24.f) { LookAt(Pirates[0]->GetCenter()); }
+		if (TestTime > 23.f && TestTime - Dt <= 23.f) { Shot(TEXT("EyePirateFactions")); }
 		if (TestTime > NextLog)
 		{
 			NextLog += 10.f;

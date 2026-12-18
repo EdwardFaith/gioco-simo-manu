@@ -603,3 +603,15 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   scortano e la mira assistita li salta; fazioni diverse si cannoneggiano (`FEyeCannonball::FromPirate`). A volte arrivano due
   flotte di fazioni diverse insieme. Prova nuova `-EyeSpaceTest -EyePirateWarTest`; `-EyeWarTest` ora mette anche le 3 bestie.
 - `-EyeGiantTest` di nuovo funzionante (la regola "niente giganti sul pianeta-base" la bloccava: saltata solo in prova).
+### 2026-12-18 (49) - Claude di Edward: FATTO, VIAGGIO FRA I PIANETI, PLANCIA NUOVA, IPERSPAZIO CALMO, NAVI PIRATA PER FAZIONE. File liberi.
+- ANDARE SUGLI ALTRI PIANETI (`AEyeTerraBase::UpdateWarp`, Terra/EyeShipVoyage.cpp): l'utente ci volava incontro e non arrivava mai.
+  Ora in orbita: muso sul pianeta + ipervelocita' per 2 s = il viaggio parte da solo (o J tenuto come prima). L'energia stellare
+  non blocca piu' il viaggio. Messaggi: nome del pianeta puntato e "sali sopra 2,5 km" se sei troppo basso. Prova `-EyeSpaceTest -EyeVoyageTest`
+  (parte, arriva, scende fino a 300 m dal suolo: il pianeta si carica).
+- IPERSPAZIO: tolta la scossa continua in ipervelocita', scosse del salto molto piu' leggere; il campo visivo largo solo per chi guida
+  (106 invece di 122), chi cammina dentro non lo ha piu'.
+- PLANCIA NUOVA (blocchi della prua, `ShipStageBlocks` tappe 1-2): cupola tutta aperta sopra il cruscotto (spina in alto + un arco),
+  cruscotto a due piani, sedile del pilota in mezzo, braccioli con le consolle, due sedili ai lati. `AEyeTerraBase::RefitBridge` la
+  rifa' anche sulle navi gia' costruite, al decollo. In prima persona al timone (V) niente arma in mano (`bCockpitCam` in EyeSurvivor).
+- NAVI PIRATA PER FAZIONE (`AEyeSpacePirateShip::SetFaction`): stessa nave a blocchi, colori della fazione (Fedeli marmo e oro,
+  Fnord nero e verde acido, Seguaci ruggine e Occhio rosso).

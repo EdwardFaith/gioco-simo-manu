@@ -105,6 +105,10 @@ public:
 	FVector GetShipOffset() const { return ShipOffset; }
 	FVector GetShipVelocity() const { return ShipVel; }
 	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
+	void DebugSetHyper(bool b) { bHyper = b; }
+	void DebugSetThirdPerson(bool b) { bThirdPerson = b; }
+	/** (Edward) al timone in prima persona (V): guidi dalla plancia vera, quella di blocchi nella prua. */
+	bool IsCockpitView() const { return bFlying && bSeated && !bThirdPerson && !bWrecking; }
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
 	void DebugSetShipYaw(float Y) { ShipYaw = Y; MakeShipQuat(); }
 	void DebugSetShipPitch(float P) { ShipPitch = P; MakeShipQuat(); }
@@ -372,6 +376,8 @@ private:
 	FVector RiderOffset = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> ShipMesh;
 	UPROPERTY() TObjectPtr<UPointLightComponent> EngineLight;
+	/** (Edward) LA PLANCIA NUOVA anche sulle navi gia' costruite: riscrive i blocchi della prua prima del decollo. */
+	void RefitBridge();
 	TWeakObjectPtr<AEyeSurvivor> Rider;
 	float Time = 0.f;
 

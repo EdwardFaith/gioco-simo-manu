@@ -138,6 +138,7 @@ private:
 	int32 Side = 1;
 	int32 Faction = 0;
 	bool bFriendly = false;
+	bool bRecolored = false;
 	FVector BroadsideAt = FVector::ZeroVector;   // dove punta la bordata in corso
 	float Time = 0.f;
 	float NextBroadside = 7.f;

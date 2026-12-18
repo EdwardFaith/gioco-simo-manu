@@ -1575,6 +1575,18 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			bShipCamOn = false;
 			if (ViewRoot) { ViewRoot->SetHiddenInGame(false, true); }
 		}
+		// (Edward) al timone in prima persona: dalla plancia vera, con le mani libere (niente arma davanti)
+		const bool bCock = !WingB && ShipB && ShipB->GetPilot() == this && ShipB->IsCockpitView();
+		if (bCock)
+		{
+			if (!bCockpitCam && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
+			bCockpitCam = true;
+		}
+		else if (bCockpitCam)
+		{
+			bCockpitCam = false;
+			if (ViewRoot && !bShipCamOn) { ViewRoot->SetHiddenInGame(false, true); }
+		}
 	}
 
 	float TargetFov = 95.f;
@@ -1585,8 +1597,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	// IPERVELOCITA': ancora di piu' (pilota e chi e' a bordo)
 	if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying())
 	{
-		FVector HyperOff;
-		if (bRiding || HB->IsAboard(GetActorLocation(), HyperOff)) { TargetFov = HB->IsHyper() ? FMath::Max(122.f, TargetFov + HB->GetFovKick()) : TargetFov + HB->GetFovKick(); }
+		// (Edward) solo chi guida: chi cammina dentro vede la nave ferma intorno a se', senza deformazioni
+		if (bRiding) { TargetFov = HB->IsHyper() ? FMath::Max(106.f, TargetFov + HB->GetFovKick() * 0.5f) : TargetFov + HB->GetFovKick() * 0.5f; }
 	}
 	// il cannocchiale del cassero: zoom forte
 	TargetFov = FMath::Lerp(TargetFov, 14.f, Spyglass);

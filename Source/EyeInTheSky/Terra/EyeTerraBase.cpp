@@ -512,7 +512,8 @@ namespace
 		if (!IsShell(X, Y, Z) || IsDoor(X, Y, Z)) { return false; }
 		const ERoom R = RoomAt(X);
 		// il parabrezza: tutta la cupola della plancia, con due montanti
-		if (R == ERoom::Cockpit) { return Z >= Deck + 3 && X != 50 && X != 54 && !(Z >= 11); }
+		// (Edward) LA CUPOLA: tutta la prua sopra il cruscotto e' vetro aperto (si vede davanti, ai lati e in alto)
+		if (R == ERoom::Cockpit) { return Z >= Deck + 3 && X >= 51; }
 		const bool bSide = !InHull(X, Y - 1, Z) || !InHull(X, Y + 1, Z);
 		if (bSide && Z >= Deck + 3 && Z <= Deck + 5 && R != ERoom::Engine && (X % 5 >= 1 && X % 5 <= 3)) { return true; }
 		// il lucernario sopra il soggiorno
@@ -581,7 +582,8 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 			{
 				// il parabrezza e' aperto (si vede il mondo dal posto di guida), con una traversa e due montanti;
 				// gli oblo' restano vetro scuro
-				T = RoomAt(x) == ERoom::Cockpit ? ((z == Deck + 6 || y == 4 || y == ShipW - 5) ? Steel : Air) : GlassDark;
+				// la cupola della plancia: aperta, con solo la spina dorsale in alto e un arco sopra il posto di guida
+				T = RoomAt(x) == ERoom::Cockpit ? (((y == 9 || y == 10) && z >= 10) || (x == 54 && z >= 11) ? Steel : Air) : GlassDark;
 			}
 			if (y == 0 && (x == DoorX0 - 1 || x == DoorX1 + 1) && z > Deck && z <= Deck + 7) { T = Hazard; }
 			if (y == 0 && x >= DoorX0 && x <= DoorX1 && z == Deck + 7) { T = Hazard; }
@@ -664,19 +666,21 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 		for (int32 x = 45; x <= 47; ++x) for (int32 z = F; z <= F + 4; ++z) { Put(x, 2, z, z == F + 4 ? Bark : Plank); }
 		for (int32 x = 44; x <= 48; ++x) for (int32 y = AisleLo; y <= AisleHi; ++y) { Put(x, y, Deck, Carpet); }
 		// PLANCIA (x 50..58): le consolle sotto il parabrezza, i due sedili ai lati del corridoio, il pannello in alto
-		for (int32 x = 56; x < ShipLen; ++x)
+		// (Edward) LA PLANCIA NUOVA: il cruscotto a due piani sotto la cupola, il posto di guida in mezzo,
+		// le consolle dei braccioli, due sedili per chi viaggia; davanti al pilota niente che copra la vista
+		for (int32 x = 57; x < ShipLen; ++x)
 		for (int32 y = 1; y < ShipW - 1; ++y)
 		{
-			if (IsInside(x, y, F)) { Put(x, y, F, ((x + y) % 3 == 0) ? ConsoleLit : Electronics); }
+			if (!IsInside(x, y, F)) { continue; }
+			Put(x, y, F, Electronics);
+			if (x == 57 && IsInside(x, y, F + 1)) { Put(x, y, F + 1, (y % 3 == 0) ? ConsoleLit : Electronics); }
 		}
-		for (int32 y : { 5, 14 })
-		{
-			Put(53, y, F, Sofa);
-			Put(52, y, F, Sofa);
-			Put(52, y, F + 1, Sofa);
-			Put(55, y, F, ConsoleLit);
-		}
-		for (int32 x = 51; x <= 53; ++x) for (int32 y = 8; y <= 11; ++y) { if (IsInside(x, y, 9) && !IsInside(x, y, 10)) { Put(x, y, 9, (x + y) % 2 ? ConsoleLit : Electronics); } }
+		// il sedile del pilota (si siede a x 54, lo schienale dietro)
+		for (int32 y = 9; y <= 10; ++y) { Put(52, y, F, Sofa); Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); Put(51, y, F + 2, Sofa); }
+		// i braccioli con le consolle
+		for (int32 x = 53; x <= 55; ++x) { for (int32 y : { 7, 12 }) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 55 ? ConsoleLit : Electronics); } }
+		// i due sedili di chi viaggia, piu' indietro ai lati
+		for (int32 y : { 4, 15 }) { Put(52, y, F, Sofa); Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); }
 		break;
 	}
 	case 3:   // MOTORI: la sala macchine, gli ugelli, le ali, la deriva
@@ -1497,6 +1501,7 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	{
 		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { if (NS->Ship.bFlying) { return; } }
 	}
+	RefitBridge();
 	LaunchCells();
 	if (!bFlying)
 	{
@@ -1556,6 +1561,31 @@ void AEyeTerraBase::SetupFollowerShip()
 		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di chi ospita (fazione %d) e' sulla sua base a %s: la vedo"), NS->HostFaction, *Ground.ToString());
 		return;
 	}
+}
+
+void AEyeTerraBase::RefitBridge()
+{
+	// le navi costruite prima avevano la plancia vecchia: si rifanno i blocchi dalla x 49 in avanti
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || bFlying || Shipyard == INDEX_NONE || ShipStage < 3)
+	{
+		return;
+	}
+	EyeNet::FApplyScope NoNet;
+	for (int32 x = 50; x < ShipLen; ++x)
+	for (int32 y = 1; y < ShipW - 1; ++y)
+	for (int32 z = Deck + 1; z <= 13; ++z)
+	{
+		if (IsInside(x, y, z)) { W->SetVoxel(ShipToWorld(x, y, z), Air); }
+	}
+	TArray<FEyeShipVox> L;
+	for (int32 S = 0; S < FMath::Min(ShipStage, 3); ++S)
+	{
+		L.Reset();
+		ShipStageBlocks(S, L);
+		for (const FEyeShipVox& V : L) { if (V.L.X >= 50 && V.L.X < ShipLen + 2) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); } }
+	}
+	RebuildShipExpected();
 }
 
 void AEyeTerraBase::LaunchCells()
@@ -2118,7 +2148,7 @@ void AEyeTerraBase::UpdateShipVisual(float Dt)
 		}
 	}
 	if (LaunchTime < 3.f) { AEyeSurvivor::Shake(this, FlyPoint(LaunchStart), Dt * 2.f, 6000.f); }
-	if (bHyper) { AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 1.7f, 4000.f); }
+	// (Edward) in ipervelocita' niente scossa continua: la visuale impazziva, soprattutto per chi e' dentro
 	// scafo rovinato: fuma; distrutta: brucia e lascia la scia mentre cade
 	if (FX && SkinPts.Num() > 0 && (bWrecking || ShipHull < 50.f))
 	{

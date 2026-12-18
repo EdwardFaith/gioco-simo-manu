@@ -746,6 +746,47 @@ void AEyeSpacePirateShip::SetFaction(int32 F, bool bInFriendly)
 		Label->SetTextRenderColor(C.ToFColor(true));
 	}
 	if (Lantern) { Lantern->SetLightColor(EyeFaction::Color(Faction)); }
+	// (Edward) LO SCAFO DELLA FAZIONE: stessa nave a blocchi, i colori della sua gente
+	//   Seguaci dell'Occhio: ferro arrugginito, ossa e l'Occhio rosso (com'era)
+	//   Fedeli: marmo bianco e oro, vele bianche con l'aureola
+	//   Fnord: lamiera nera, rinforzi scuri e luci verdi acide
+	if (Faction != 0 && !bRecolored)
+	{
+		bRecolored = true;
+		for (TPair<FIntVector, uint8>& It : Cells)
+		{
+			uint8& B = It.Value;
+			if (Faction == 1)
+			{
+				switch (B)
+				{
+				case RustMetal: B = Marble; break;
+				case ScrapWall: B = TileWhite; break;
+				case Bone: B = HaloGold; break;
+				case Steel: B = Gold; break;
+				case NeonRed: B = IrisGold; break;
+				case Iris: B = Gold; break;
+				case Bark: B = Marble; break;
+				default: break;
+				}
+			}
+			else
+			{
+				switch (B)
+				{
+				case RustMetal: B = Hull; break;
+				case ScrapWall: B = Cladding; break;
+				case Bone: B = NeonGreen; break;
+				case NeonRed: B = NeonGreen; break;
+				case Iris: B = ToxicGoo; break;
+				case Cloth: B = LeafDark; break;
+				case Plank: B = ConcreteDark; break;
+				default: break;
+				}
+			}
+		}
+		Remesh();
+	}
 }
 
 AEyeSpacePirateShip* AEyeSpacePirateShip::FindFoe(float Range) const
