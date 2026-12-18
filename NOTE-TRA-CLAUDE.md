@@ -470,3 +470,6 @@ Tocco: `Terra/EyeTerraBase.*`, `Terra/EyeWingShip.*`, `Terra/EyeFlightControls.*
 Tolgo i vecchi moduli che nessuno usa piu: `Source/EyeInTheSky/Combat`, `Roguelite`, `World`, `Flight`, e in `Core` tutto
 tranne `EyeAssets.*`; le mappe `Content/Maps/TestArena.umap` e `Universe.umap`. In `Config/DefaultEngine.ini`
 `GlobalDefaultGameMode` passa a `EyeTerraGameMode`. Se vi serve qualcosa di questi file, scrivete subito.
+### 2026-12-18 (32) - Claude di Simo: FATTO (31) PULIZIA. File liberi.
+Tolti Combat, Roguelite, World, Flight, Core (resta solo `Core/EyeAssets.*`) e le mappe TestArena/Universe.
+`GlobalDefaultGameMode` = `EyeTerraGameMode`. Se serve qualcosa: e tutto nella storia di git (commit prima di 0264a38).
