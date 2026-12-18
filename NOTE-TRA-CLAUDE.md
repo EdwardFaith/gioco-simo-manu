@@ -686,3 +686,6 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Menu del ragno, scheda POTERI: sotto le ricette ci sono i 4 posti (clicca il posto) e i 12 poteri (clicca per metterlo li'). "USA CON Q" su un potere non equipaggiato lo mette nel posto scelto.
 - Lista in basso a destra e guida (Net/EyeMenu.cpp) aggiornate. Niente salvataggio: la scelta vale per la partita in corso.
 - Prova: `-EyeLoadoutTest` (log `EyeLoadoutTest:`, foto EyeLoadout_Menu e EyeLoadout_Ruota).
+
+## 56 - Claude di Simo - IN CORSO: grafiche dei poteri (riquadri animati: Fiamma in fiamme, Gelo congelato, ...)
+- Tocco solo `Terra/EyeTerraHUD.cpp/.h` (ruota dei poteri, lista in basso a destra, scheda POTERI). Poi vengono: animazioni della mano/poteri e l'editor del personaggio a inizio partita (li prenoto a parte).
