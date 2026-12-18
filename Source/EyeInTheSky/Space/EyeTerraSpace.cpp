@@ -15,6 +15,7 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeTerraFX.h"
@@ -196,7 +197,7 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 void AEyeTerraSpace::BeginPlay()
 {
 	Super::BeginPlay();
-	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest"));
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserTest"));
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
@@ -914,7 +915,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 // I pirati
 // ---------------------------------------------------------------------------
 
-AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction)
+AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction, bool bCruiser)
 {
 	FVector HC, HF, HR;
 	if (!GetHomeShip(HC, HF, HR))
@@ -923,7 +924,8 @@ AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction)
 	}
 	const int32 Side = FMath::RandBool() ? 1 : -1;
 	const int32 Dir = HF.X >= 0.f ? 1 : -1;
-	const FVector At = bAlongside ? HC + HR * Side * 3800.f : HC + HR * Side * 16000.f - HF * 14000.f;
+	const float Extra = bCruiser ? 2800.f : 0.f;   // l'incrociatore e' grande: un po' piu' in la'
+	const FVector At = bAlongside ? HC + HR * Side * (3800.f + Extra) : HC + HR * Side * (16000.f + Extra) - HF * 14000.f;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AEyeSpacePirateShip* S = GetWorld()->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(At), Params);
@@ -931,7 +933,7 @@ AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction)
 	{
 		return nullptr;
 	}
-	S->Setup(Dir, Side, At, FMath::Rand());
+	S->Setup(Dir, Side, At, FMath::Rand(), bCruiser);
 	// (Edward) la fazione dei pirati: -1 = una nemica a caso
 	const int32 Mine = GetPlayer() ? GetPlayer()->GetFaction() : 0;
 	const int32 Fac = Faction >= 0 ? Faction : (Mine + FMath::RandRange(1, 2)) % 3;
@@ -941,7 +943,12 @@ AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction)
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("ship_horn"), 0.9f, 0.7f); }
 	if (AEyeSurvivor* P = GetPlayer())
 	{
-		if (S->IsFriendly()) { P->ShowMessage(FString::Printf(TEXT("PIRATI DEI %s: SONO DELLA TUA FAZIONE, TI SCORTANO"), EyeFaction::Name(S->GetFaction())), 5.f, true); }
+		if (bCruiser)
+		{
+			if (S->IsFriendly()) { P->ShowMessage(FString::Printf(TEXT("INCROCIATORE ALLEATO DEI %s: CI SI ATTERRA SUL PONTE (IN NAVETTA, F VICINO)"), EyeFaction::Name(S->GetFaction())), 6.f, true); }
+			else { P->ShowMessage(FString::Printf(TEXT("INCROCIATORE NEMICO DEI %s %s! IN PLANCIA: %s SPARA LA BORDATA"), EyeFaction::Name(S->GetFaction()), Side > 0 ? TEXT("A DESTRA") : TEXT("A SINISTRA"), Side > 0 ? TEXT("E") : TEXT("Q")), 6.f, true); }
+		}
+		else if (S->IsFriendly()) { P->ShowMessage(FString::Printf(TEXT("PIRATI DEI %s: SONO DELLA TUA FAZIONE, TI SCORTANO"), EyeFaction::Name(S->GetFaction())), 5.f, true); }
 		else { P->ShowMessage(FString::Printf(TEXT("PIRATI DEI %s %s! IN PLANCIA: %s SPARA LA BORDATA"), EyeFaction::Name(S->GetFaction()), Side > 0 ? TEXT("A DESTRA") : TEXT("A SINISTRA"), Side > 0 ? TEXT("E") : TEXT("Q")), 5.f, true); }
 	}
 	return S;
@@ -1024,7 +1031,8 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		// (Edward) i pirati hanno una fazione: a volte due flotte di fazioni diverse si fanno la guerra fra loro
 		const int32 Mine = P ? P->GetFaction() : 0;
 		const int32 F1 = FMath::RandRange(0, 2);
-		SpawnPirate(false, F1);
+		// (Edward) a volte la flotta ha un INCROCIATORE: una nave grande, con gli interni e il ponte dove si atterra (alleato) o si abborda (nemico)
+		SpawnPirate(false, F1, FMath::FRand() < 0.4f);
 		if (FMath::FRand() < 0.5f) { SpawnPirate(false, (F1 + FMath::RandRange(1, 2)) % 3); }
 		(void)Mine;
 		NextPirate = SpaceTime + (A > 0.85f ? 110.f : 150.f);
@@ -1044,7 +1052,8 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 	// ARREMBAGGIO COME IL MEGAZORD: i rampini la tirano al fianco, i suoi blocchi entrano nella nave-casa
 	// e si passa a piedi dalla passerella. Se i due fianchi sono gia' occupati (navi alleate agganciate):
 	// la cima dell'arpione, come prima.
-	if (AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->CanDock() && !Pirate->IsGrappling() && !Pirate->IsDockedToHome())
+	// (l'incrociatore e' troppo grande per i rampini del megazord: ci si sale dal ponte, come sotto)
+	if (AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->CanDock() && !Pirate->IsCruiser() && !Pirate->IsGrappling() && !Pirate->IsDockedToHome())
 	{
 		FVector HC, HF, HR;
 		const int32 Near = (GetHomeShip(HC, HF, HR) && FVector::DotProduct(Pirate->GetCenter() - HC, HR) > 0.f) ? 1 : 0;
@@ -1064,7 +1073,7 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 		return;
 	}
 	const float Y = Pirate->SideFacing(P->GetActorLocation());
-	const FVector Feet = Pirate->DeckPoint(31.f, Y) + FVector(0, 0, 5.f);
+	const FVector Feet = Pirate->DeckPoint(float(Pirate->Len / 2 - 1), Y) + FVector(0, 0, 5.f);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		// la cima dell'arpione
@@ -1092,7 +1101,9 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	}
 	if (!Best) { return false; }
 	const float Y = Best->SideFacing(Wing->GetPos());
-	const FVector Feet = Best->DeckPoint(31.f, Y) + FVector(0, 0, 5.f);
+	// l'incrociatore ALLEATO: la navetta si posa su una piazzola del ponte (il pilota scende davanti a lei)
+	const bool bLand = Best->IsCruiser() && Best->IsFriendly();
+	const FVector Feet = Best->DeckPoint(float(Best->Len / 2 - 1), Y) + FVector(0, 0, 5.f);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Tracer(Wing->GetPos(), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
@@ -1100,7 +1111,7 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.2f); }
 	P->Teleport(Feet);
 	P->SetView(YawTo(Feet, Best->GetCenter()), 0.f);
-	P->ShowMessage(TEXT("ALL'ARREMBAGGIO! UCCIDI LA CIURMA (F: TORNA ALLA NAVETTA)"), 3.f, true);
+	P->ShowMessage(bLand ? TEXT("ATTERRATO SULL'INCROCIATORE ALLEATO. SOTTOCOPERTA: LA BOTOLA A META' PONTE (F: TORNA ALLA NAVETTA)") : TEXT("ALL'ARREMBAGGIO! UCCIDI LA CIURMA (F: TORNA ALLA NAVETTA)"), 4.f, true);
 	Best->OnBoarded();
 	Boarded = Best;
 	BoardedFromWing = Wing;
@@ -1160,7 +1171,11 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		}
 		Boarded = Pi;
 		const int32 Left = Pi->CrewAlive();
-		if (Left == 0)
+		if (Pi->IsCruiser() && Pi->IsFriendly())
+		{
+			Hint(P, TEXT("INCROCIATORE ALLEATO: SEI A BORDO. F: TORNA (O ALLA NAVETTA)"), 6.f);
+		}
+		else if (Left == 0)
 		{
 			Hint(P, TEXT("NAVE CONQUISTATA! F: TORNA ALLA NAVE-CASA"), 5.f);
 		}
@@ -1182,7 +1197,8 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			if (IsValid(Pi) && !Pi->IsSinking() && FVector::Dist(Pi->GetCenter(), Wing->GetPos()) < 7000.f)
 			{
-				Hint(P, Pi->IsDisabled() ? TEXT("NAVE PIRATA IN AVARIA: F ARREMBAGGIO!") : TEXT("NAVE PIRATA VICINA: F ARREMBAGGIO (O ABBATTILA COI CANNONI)"), 3.f);
+				if (Pi->IsCruiser() && Pi->IsFriendly()) { Hint(P, TEXT("INCROCIATORE ALLEATO: F PER ATTERRARE SUL PONTE"), 3.f); }
+				else { Hint(P, Pi->IsDisabled() ? TEXT("NAVE PIRATA IN AVARIA: F ARREMBAGGIO!") : TEXT("NAVE PIRATA VICINA: F ARREMBAGGIO (O ABBATTILA COI CANNONI)"), 3.f); }
 				break;
 			}
 		}
@@ -1328,6 +1344,12 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			TestTime = 0.f;
 			break;
 		}
+		if (TestTime > 13.f && Base && FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserTest")))
+		{
+			TestStep = 160;   // INCROCIATORE: scende, schiaccia, scarica le truppe, interni (-EyeCruiserTest)
+			TestTime = 0.f;
+			break;
+		}
 		if (TestTime > 13.f && Base)
 		{
 			Base->DebugSetShipOffset(FVector(0.f, 0.f, 220000.f));
@@ -1399,7 +1421,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 				bCrossed = true;
 				const bool bDocked = Pi->IsDockedToHome();
 				FVector OffD;
-				const FVector Deck = Pi->DeckPoint(31.f, Pi->GetDockSlot() == 0 ? AEyeSpacePirateShip::Wid - 2.f : 2.f) + FVector(0, 0, 5.f);
+				const FVector Deck = Pi->DeckPoint(31.f, Pi->GetDockSlot() == 0 ? Pi->Wid - 2.f : 2.f) + FVector(0, 0, 5.f);
 				P->Teleport(Deck);
 				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: ARREMBAGGIO agganciata coi rampini %d, posto %d, celle nave-casa %d, sul ponte pirata %d, dentro la nave-casa %d"),
 					bDocked ? 1 : 0, Pi->GetDockSlot(), Base->GetShipCells().Num(), Pi->ContainsFeet(Deck) ? 1 : 0, Base->IsAboard(Deck, OffD) ? 1 : 0);
@@ -1839,6 +1861,162 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		break;
 	case 154:
 		if (TestTime > 603.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		break;
+	case 160:
+		// (Edward) -EyeCruiserTest: la nave-casa a 300 m sopra la terra, un incrociatore alleato accanto che scende subito
+		if (Base && TestTime > 1.f)
+		{
+			Base->DebugSetShipOffset(FVector(0.f, 0.f, 30000.f));
+			TestTime = 0.f;
+			TestStep = 161;
+		}
+		break;
+	case 161:
+		if (P && TestTime > 5.f)
+		{
+			Pi = SpawnPirate(true, P->GetFaction(), true);
+			if (Pi) { Pi->DebugStartLanding(); }
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: incrociatore %s, celle %d, equipaggio %d, alleato %d, %dx%dx%d"), Pi ? TEXT("creato") : TEXT("MANCA"), Pi ? Pi->GetCells().Num() : -1, Pi ? Pi->CrewAlive() : -1, Pi && Pi->IsFriendly() ? 1 : 0, Pi ? Pi->Len : 0, Pi ? Pi->Wid : 0, Pi ? Pi->DeckZ : 0);
+			if (!Pi) { FPlatformMisc::RequestExit(false); TestStep = 99; break; }
+			TestStep = 162;
+			TestTime = 0.f;
+		}
+		break;
+	case 162:
+	{
+		static bool bShotDown = false;
+		static float NextLog = 3.f;
+		if (Pi && Pi->DebugLandState() <= 1) { LookAt(Pi->GetCenter()); }
+		if (Pi && TestTime > NextLog)
+		{
+			NextLog += 4.f;
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: %.0f s: stato %d, quota centro %.0f m, schiacciati %d"), TestTime, Pi->DebugLandState(), Pi->GetCenter().Z / 100.f, Pi->DebugCrushed());
+		}
+		if (Pi && Pi->DebugLandState() == 1 && !bShotDown && TestTime > 8.f) { bShotDown = true; Shot(TEXT("EyeCruiserDescend")); }
+		if (Pi && Pi->DebugLandState() == 2)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: POSATO dopo %.0f s, blocchi schiacciati %d"), TestTime, Pi->DebugCrushed());
+			if (Base && P) { Base->DebugStandUp(P); }
+			TestStep = 163;
+			TestTime = 0.f;
+		}
+		else if (TestTime > 150.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeCruiserTest: l'incrociatore NON si e' posato (stato %d)"), Pi ? Pi->DebugLandState() : -1);
+			Shot(TEXT("EyeCruiserFail"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	}
+	case 163:
+		// sul ponte, vicino alla botola: la torre di comando e la piazzola
+		if (Pi && P && Base && TestTime > 1.f)
+		{
+			const FVector Feet = Pi->DeckPoint(float(Pi->Len / 2 - 1), Pi->SideFacing(Base->GetShipCenter())) + FVector(0, 0, 5.f);
+			P->Teleport(Feet);
+			LookAt(Pi->ToWorld(FVector(Pi->Len * 0.3f, Pi->Wid * 0.5f, Pi->DeckZ + 3.f)));
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: sul ponte %d"), Pi->ContainsFeet(P->GetActorLocation()) ? 1 : 0);
+			TestStep = 164;
+			TestTime = 0.f;
+		}
+		break;
+	case 164:
+		if (Pi && P && TestTime > 2.f)
+		{
+			Shot(TEXT("EyeCruiserDeck"));
+			TestStep = 165;
+			TestTime = 0.f;
+		}
+		break;
+	case 165:
+		// sottocoperta: dalla botola in giu' (a prua della scala, il pavimento e' a quota 3)
+		if (Pi && P && TestTime > 1.f)
+		{
+			P->Teleport(Pi->ToWorld(FVector(Pi->Len * 0.5f + 8.f, Pi->Wid * 0.5f + 5.f, 3.2f)));
+			LookAt(Pi->ToWorld(FVector(Pi->Len * 0.85f, Pi->Wid * 0.5f, 5.f)));
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: sottocoperta %d, a bordo %d"), Pi->IsWalkable(Pi->Len * 0.5f + 1.f, Pi->Wid * 0.5f + 6.f) ? 1 : 0, Pi->ContainsFeet(P->GetActorLocation()) ? 1 : 0);
+			TestStep = 166;
+			TestTime = 0.f;
+		}
+		break;
+	case 166:
+		if (Pi && P && TestTime > 2.f)
+		{
+			Shot(TEXT("EyeCruiserHold"));
+			P->Teleport(Pi->ToWorld(FVector(Pi->Len * 0.3f, Pi->Wid * 0.5f, 3.2f)));
+			LookAt(Pi->ToWorld(FVector(Pi->Len * 0.12f, Pi->Wid * 0.5f, 4.f)));
+			TestStep = 167;
+			TestTime = 0.f;
+		}
+		break;
+	case 167:
+		if (Pi && P && TestTime > 2.f)
+		{
+			Shot(TEXT("EyeCruiserEngine"));
+			TestStep = 168;
+			TestTime = 0.f;
+		}
+		break;
+	case 168:
+		// fuori, a terra davanti al fianco: le truppe che scendono (dopo 3 s dalla posa)
+		if (Pi && P && Pi->DebugTroopsOut() && TestTime > 1.f)
+		{
+			AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+			FVector Out = Pi->ToWorld(FVector(Pi->Len * 0.5f, -26.f, 0.f));
+			if (VW) { Out.Z = VW->GroundZ(Out) + 4.f; }
+			P->Teleport(Out);
+			LookAt(Pi->GetCenter());
+			TestStep = 169;
+			TestTime = 0.f;
+		}
+		else if (TestTime > 30.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("EyeCruiserTest: le truppe NON sono scese"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
+		break;
+	case 169:
+		if (Pi && P && TestTime > 3.f)
+		{
+			int32 Soldiers = 0;
+			int32 OnDeck = 0;
+			const float PadTop = (Pi->DebugPad() + 1) * 50.f;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (!It->IsDead() && It->GetSoldierFaction() >= 0 && It->IsHuman()) { ++Soldiers; OnDeck += (It->GetActorLocation().Z > PadTop + 250.f) ? 1 : 0; }
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: soldati in campo %d (fazione %d), sopra la piazzola (sul ponte?) %d"), Soldiers, Pi->GetFaction(), OnDeck);
+			LookAt(Pi->GetCenter());
+			Shot(TEXT("EyeCruiserTroops"));
+			TestStep = 170;
+			TestTime = 0.f;
+		}
+		break;
+	case 170:
+		// una nave pirata normale: gli interni nuovi (a quota 3, dalla scala verso prua)
+		if (P && TestTime > 3.f)
+		{
+			AEyeSpacePirateShip* Ps = SpawnPirate(true, (P->GetFaction() + 1) % 3, false);
+			if (Ps)
+			{
+				P->Teleport(Ps->ToWorld(FVector(Ps->Len * 0.5f + 8.f, Ps->Wid * 0.5f + 3.f, 3.2f)));
+				LookAt(Ps->ToWorld(FVector(Ps->Len * 0.85f, Ps->Wid * 0.5f, 5.f)));
+				UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: nave pirata %dx%dx%d, sottocoperta a bordo %d"), Ps->Len, Ps->Wid, Ps->DeckZ, Ps->ContainsFeet(P->GetActorLocation()) ? 1 : 0);
+			}
+			TestStep = 171;
+			TestTime = 0.f;
+		}
+		break;
+	case 171:
+		if (TestTime > 2.5f)
+		{
+			Shot(TEXT("EyePirateHold"));
+			UE_LOG(LogTemp, Display, TEXT("EyeCruiserTest: fine"));
+			FPlatformMisc::RequestExit(false);
+			TestStep = 99;
+		}
 		break;
 	case 140:
 		// (Edward) -EyePirateWarTest: due flotte pirata di fazioni diverse, nello spazio; si devono cannoneggiare fra loro

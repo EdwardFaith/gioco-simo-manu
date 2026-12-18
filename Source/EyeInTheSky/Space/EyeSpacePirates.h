@@ -14,6 +14,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Terra/EyeShipLanding.h"
 #include "EyeSpacePirates.generated.h"
 
 class UProceduralMeshComponent;
@@ -35,13 +36,15 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
-	/** Lunghezza, larghezza (voxel) e quota del ponte (si cammina da z DeckZ in su). */
-	static constexpr int32 Len = 64;
-	static constexpr int32 Wid = 16;
-	static constexpr int32 DeckZ = 9;
+	/** Lunghezza, larghezza (voxel) e quota del ponte (si cammina da z DeckZ in su). Nave pirata 64x16, incrociatore 128x36. */
+	int32 Len = 64;
+	int32 Wid = 16;
+	int32 DeckZ = 9;
 
-	/** Costruisce la nave. InDir = +1 prua verso +X del mondo, -1 verso -X. Center = centro del ponte (uu). */
-	void Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed);
+	/** Costruisce la nave. InDir = +1 prua verso +X del mondo, -1 verso -X. Center = centro del ponte (uu).
+	 *  bInCruiser: INCROCIATORE, una nave grande con ponte piano e piazzole dove si atterra, torre di comando e interni. */
+	void Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed, bool bInCruiser = false);
+	bool IsCruiser() const { return bCruiser; }
 
 	// --- La cornice per camminarci sopra ---
 	const TMap<FIntVector, uint8>& GetCells() const { return Cells; }
@@ -106,6 +109,13 @@ public:
 	void UndockFromHome();
 	/** Per le prove: in avaria subito. */
 	void DebugDisable();
+	/** Per le prove (-EyeCruiserTest): l'incrociatore alleato scende subito; stato 0 niente, 1 scende, 2 posato, 3 riparte. */
+	void DebugStartLanding() { LandWait = 999.f; }
+	int32 DebugLandState() const { return (int32)LandState; }
+	bool DebugTroopsOut() const { return bTroopsOut; }
+	int32 DebugCrushed() const { return CrushedTotal; }
+	/** La quota del suolo dove si e' posato (voxel), per le prove. */
+	int32 DebugPad() const { return LandPad; }
 
 	float Health = 100.f;
 	float MaxHealth = 100.f;
@@ -130,6 +140,8 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> Lantern;
 	UPROPERTY() TArray<TObjectPtr<AEyeSpacePirate>> Crew;
 
+	bool bCruiser = false;
+	TArray<float> GunXs;   // dove stanno i cannoni sui fianchi (in x della nave)
 	TMap<FIntVector, uint8> Cells;
 	FIntVector Origin = FIntVector(0, 0, 40);
 	FVector Offset = FVector::ZeroVector;
@@ -161,6 +173,22 @@ private:
 	float GrappleT = 0.f;
 	float RopeFx = 0.f;
 	void UpdateGrapple(float Dt);
+	// INCROCIATORE ALLEATO NEL CIELO DI UN PIANETA: scende fino al suolo SCHIACCIANDO quello che trova, si posa,
+	// fa scendere le truppe, poi riparte
+	enum class ELand : uint8 { None, Descend, Landed, Ascend };
+	ELand LandState = ELand::None;
+	bool bLandDone = false;
+	bool bTroopsOut = false;
+	int32 CrushedTotal = 0;
+	float LandWait = 0.f;
+	float LandTimer = 0.f;
+	float CrushTimer = 0.f;
+	int32 LandPad = INT_MIN;
+	/** Dove va il centro della nave mentre atterra/riparte; vero = comanda lei (non segue la nave-casa). */
+	bool UpdateLanding(float Dt, FVector& OutWant);
+	/** Per ogni colonna dello scafo (voxel del mondo), la quota piu' bassa; MinBottom = la chiglia. */
+	void BuildFootprint(TArray<EyeLanding::FColumn>& Out, int32& MinBottom) const;
+	void DeployTroops();
 	/** Nave pirata (voxel, x 0..Len) -> nave-casa (voxel locali, posto incluso) e ritorno. */
 	FVector ToHomeLocal(const FVector& S) const;
 	bool HomeLocalToShip(const FVector& World, FVector& OutS) const;

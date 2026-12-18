@@ -661,6 +661,28 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
 ### 2026-12-18 (50) - Claude di Simo: IN CORSO, REAZIONI DEI NEMICI AI POTERI
 Tocco `Terra/EyeTerraEnemy.*` SOLO per aggiungere `PowerReact` + `UpdateReactions` (chiamata in fondo ad `Animate`), niente IA ne'
 movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Materials/M_PowerOverlay.uasset` (fatto da script).
+### 2026-12-18 - Claude di Edward: SEDIA DEL PILOTA (compila, NON ancora in Gioco/)
+- `EyeTerraBase.cpp` `ShipStageBlocks` caso 2 (plancia): sedia a blocchi nel punto di `GetShipCabin` (seduta alta 1 blocco, schienale a x 52, braccioli a y 8 e 11). `RefitBridge` la mette anche sulle navi vecchie.
+- `EyeSurvivor.cpp` `TickRemote`: il pilota al timone (`EyePoseExtra::Helm`) ora gira con la nave intera (beccheggio, rollio, prua): resta seduto sulla sedia, prima restava dritto mentre la nave si inclinava.
+- Compilato l'editor (`EyeInTheSkyEditor`), non provato in gioco. Prossimo: navi nemiche/alleate con interni e abbordabili, incrociatori su cui atterrare, pianeti ostili.
+- 2026-12-18, Claude di Edward: EDITOR NAVE + INTERNI PIRATI (compila, NON provato in gioco, NON in Gioco/).
+  - `RefitBridge` (EyeTerraBase.cpp) ora rimette `ShipCustom` per x >= 50: prima ogni decollo cancellava le modifiche fatte in plancia con l'editor.
+  - `AEyeSpacePirateShip::Build` (Space/EyeSpacePirates.cpp): sottocoperta con botola a x 30..35 e scala verso prua, pavimento z 3, paratie a x 14 e 48 con porta,
+    sala macchine, brande e mensa, armeria col bottino. Prossimo: incrociatori (cielo e spazio) abbordabili/atterrabili, poi navi d'acqua.
+- 2026-12-18, Claude di Edward: INCROCIATORI (variante di `AEyeSpacePirateShip`, compila, NON provato in gioco, NON in Gioco/).
+  `Len/Wid/DeckZ` ora sono membri (non piu' static constexpr): nave pirata 64x16x9, incrociatore 128x36x10 (`Setup(..., bCruiser)`, `IsCruiser()`).
+  Incrociatore: ponte piano con 2 piazzole, torre di comando a poppa, 6 cannoni per fianco (`GunXs`), stessi interni dei pirati in scala,
+  240 di scafo, ciurma di 11. `AEyeTerraSpace::SpawnPirate(..., bCruiser)`: 40% delle flotte ne ha uno (cielo e spazio). Alleato: dalla navetta F vicino =
+  si scende sul ponte (`BoardFromWing`); nemico: abbordaggio col combattimento. Niente rampini del megazord per gli incrociatori.
+  Da fare: atterraggio vero delle navi alleate che scaricano le truppe e schiacciano il suolo, nave-casa che atterra sul ponte, navi d'acqua con interni.
+- 2026-12-18, Claude di Edward: INCROCIATORE ALLEATO CHE ATTERRA E SCARICA LE TRUPPE (compila, NON provato in gioco, NON in Gioco/).
+  `AEyeSpacePirateShip::UpdateLanding/BuildFootprint/DeployTroops` (Space/EyeSpacePirates.cpp), agganciati in `UpdateSail`. Un incrociatore alleato nel cielo
+  di un pianeta (non sul mare, non in orbita), 25 s dopo che compare, scende fino al suolo con `EyeLanding::FindPad/CrushSlab/Touchdown/CrushPawns`
+  (schiaccia alberi, palazzi, massi come la nave-casa), si posa, dopo 3 s fa scendere 10 soldati della sua fazione (`SpawnEnemy` + `MakeSoldier(F, true)`),
+  dopo 50 s riparte. Una volta sola per incrociatore. Non tocco `EyeTerraDirector.*` ne' `EyeTerraEnemy.*` (uso solo `SpawnEnemy/MakeSoldier/SetHome/Alert`, gia' pubblici).
+- 2026-12-19, Claude di Edward: prova `-EyeCruiserTest -nomenu` (passo 160-171 in `AEyeTerraSpace::UpdateTest`): decollo, incrociatore alleato che scende subito,
+  si posa, ponte, sottocoperta, truppe, nave pirata piccola. Foto EyeCruiserDescend/Deck/Hold/Engine/Troops, EyePirateHold. Provata: si posa in ~29 s
+  (1330 blocchi schiacciati, piazzola 63), 10 soldati della fazione scesi, il ponte e il sottocoperta si camminano.
 
 ## 51 - Claude di Simo - FATTO: reazioni dei nemici ai poteri
 - `Terra/EyeTerraEnemy.*`: aggiunti SOLO `PowerReact(R, Secondi)`, `IsReacting(R)` e `UpdateReactions` (chiamata in fondo ad `Animate`, quindi si vede anche in rete). Niente IA ne' movimento toccati.
@@ -699,7 +721,14 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 58 - Claude di Simo - IN CORSO: animazioni della mano dei poteri (gesto di lancio per potere, effetto sulla mano, cambio potere)
 - Tocco: `Terra/EyeSurvivor.h/.cpp`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeSurvivorFaction.cpp` (la mano per fazione). Niente nemici, niente nave, niente rete.
 
-## 59 - Claude di Simo - FATTO: animazioni della mano dei poteri. File liberi.
+## 59 - Claude di Edward - IN CORSO: GUERRA FRA FAZIONI tipo PlanetSide, tappa 1 "ogni nemico sotto una bandiera"
+- Banditi e bruti (gang, avamposti, forti) diventano soldati della fazione che tiene la zona; stendardo sulla schiena dei soldati.
+- Tocco: `Terra/EyeTerraEnemy.h/.cpp` (squadra dei banditi, stendardo), `Terra/EyeTerraDirector.cpp` (gang), forse `Terra/EyeTerraPlaces.cpp`.
+  ANCHE RETE: la guerra deve essere UGUALE per i due giocatori (decide chi ospita; basi e bandiere mandate a chi entra), e i soldati sono
+  amici/nemici in base alla fazione di OGNI giocatore (non piu' un solo `bHostileToPlayer` calcolato su chi ospita): tocco anche `Net/EyeNet.*` (poco).
+  NON tocco `EyeSurvivor*` (mano dei poteri di Simo). Dopo vengono: basi da conquistare (file nuovo `Terra/EyeWarZone.*` + generatore), guerra sempre attorno al giocatore, mappa.
+
+## 60 - Claude di Simo - FATTO: animazioni della mano dei poteri. File liberi.
 - `UpdatePowerHand` (Terra/EyeSurvivor.cpp): un GESTO DI LANCIO diverso per ognuno dei 12 poteri (prima erano a coppie), con carica, spinta e ritorno; durata per potere (`CastLen`, tabella in `UsePower`). Fermo tempo e Sanguisuga chiudono il pugno alla fine.
 - PARTICELLE SULLA MANO (`PowerMotes`, 12 sfere luminose create in `BuildPowerHand`): Fiamma = fiamme dalle dita; Gelo = cristalli che luccicano sulle nocche e brina che cade; Fulmine = scariche fra le dita; Occhio = anelli intorno al globo; Salto = scie indietro; Fermo tempo = orologio intorno al polso; Hacking = cubetti verdi sull'indice; Telecinesi = anelli dal palmo; Sciame = insetti; Vortice = spirale; Scudo = esagono davanti al palmo; Sanguisuga = gocce dalle dita.
 - CAMBIO POTERE: la mano scende, si chiude a pugno girando, poi si riapre di colpo con un lampo. Ferma, ogni 7 secondi la mano gira il polso e muove le dita da sola.

@@ -679,6 +679,12 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 		// inciampare. Ai lati: le consolle e i sedili di chi viaggia; il pilota sta in piedi al timone in mezzo
 		for (int32 x = 53; x <= 55; ++x) { for (int32 y : { 4, 15 }) { if (IsInside(x, y, F)) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 55 ? ConsoleLit : Electronics); } } }
 		for (int32 y : { 3, 16 }) { if (IsInside(51, y, F)) { Put(51, y, F, Sofa); Put(51, y, F + 1, Sofa); } }
+		// LA SEDIA DEL PILOTA: il pilota si siede nel punto di GetShipCabin (x 54, y 10, sul pavimento, fra i voxel 53/54 e 9/10).
+		// Seduta alta un blocco (50 cm, dove stanno i fianchi del corpo seduto), schienale dietro (x 52), braccioli ai lati.
+		// Il corpo del pilota segue l'inclinazione della nave (EyeSurvivor::TickRemote), quindi non si stacca dalla sedia in volo.
+		for (int32 x = 53; x <= 54; ++x) for (int32 y = 9; y <= 10; ++y) { if (IsInside(x, y, F)) { Put(x, y, F, Sofa); } }
+		for (int32 y = 9; y <= 10; ++y) for (int32 z = F; z <= F + 2; ++z) { if (IsInside(52, y, z)) { Put(52, y, z, Sofa); } }
+		for (int32 y : { 8, 11 }) for (int32 x = 53; x <= 54; ++x) { if (IsInside(x, y, F)) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 54 ? ConsoleLit : Steel); } }
 		break;
 	}
 	case 3:   // MOTORI: la sala macchine, gli ugelli, le ali, la deriva
@@ -1582,6 +1588,11 @@ void AEyeTerraBase::RefitBridge()
 		L.Reset();
 		ShipStageBlocks(S, L);
 		for (const FEyeShipVox& V : L) { if (V.L.X >= 50 && V.L.X < ShipLen + 2) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); } }
+	}
+	// l'EDITOR: quello che il giocatore ha messo o tolto nella plancia (x >= 50) non va perso (prima si cancellava a ogni decollo)
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		if (C.Key.X >= 50) { W->SetVoxel(ShipToWorld(C.Key.X, C.Key.Y, C.Key.Z), C.Value); }
 	}
 	RebuildShipExpected();
 	// controllo: il corridoio dalla camera al timone deve essere libero (x 48..55, y 6..13, all'altezza di una persona)

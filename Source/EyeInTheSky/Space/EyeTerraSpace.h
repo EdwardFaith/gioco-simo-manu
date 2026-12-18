@@ -175,7 +175,7 @@ private:
 	void UpdateBoarding(float Dt);
 	void FireHomeBroadside(int32 SideSign);
 	void Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate);
-	AEyeSpacePirateShip* SpawnPirate(bool bAlongside, int32 Faction = -1);
+	AEyeSpacePirateShip* SpawnPirate(bool bAlongside, int32 Faction = -1, bool bCruiser = false);
 	AEyeSpacePirateShip* FindPirate(bool bDisabledOnly) const;
 	void Hint(AEyeSurvivor* P, const FString& Text, float Every = 4.f);
 	UStaticMeshComponent* Box(const FVector& Size, const FLinearColor& C, float Em = 0.f, const TCHAR* Shape = TEXT("Cube"));
