@@ -1,4 +1,5 @@
 #include "Space/EyeTerraSpace.h"
+#include "Space/EyeSpaceHazards.h"
 #include "Space/EyeSpacePirates.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -222,10 +223,47 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 	UpdateFreeOrbit(Cam);   // SPAZIO LIBERO: in orbita la sfera si ferma e ci si vola intorno
 	UpdateWrap();
+	AEyeSpaceHazards::Ensure(GetWorld());   // meteoriti e pattuglie (Space/EyeSpaceHazards)
 	static const bool bWrapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWrapTest"));
 	if (bWrapTest) { UpdateWrapTest(Dt); }
 	static const bool bTour = FParse::Param(FCommandLine::Get(), TEXT("EyePlanetTour"));
 	if (bTour) { UpdatePlanetTour(Dt); }
+	// -EyeSpawnTest (con -EyeFaction=N): dove si nasce, una foto e il pianeta
+	static const bool bSpawnTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpawnTest"));
+	if (bSpawnTest)
+	{
+		static int32 SStep = 0;
+		if (AEyeSurvivor* SP = GetPlayer(); SP && SStep == 0 && Time > 25.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSpawnTest: fazione %d nata sul pianeta %d (%s) a X %.1f km Y %.1f km"), (int32)SP->GetFaction(), PlanetAtWorld(SP->GetActorLocation().X), *Planet(PlanetAtWorld(SP->GetActorLocation().X)).Name, SP->GetActorLocation().X / 100000.f, SP->GetActorLocation().Y / 100000.f);
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeSpawn"), true, false);
+			SStep = 1;
+		}
+		else if (SStep == 1 && Time > 27.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// -EyeEditorTest: apre l'editor accanto alla nave, mette armi, corazza e propulsori, foto del pannello
+	static const bool bEditorTest = FParse::Param(FCommandLine::Get(), TEXT("EyeEditorTest"));
+	if (bEditorTest)
+	{
+		static int32 EStep = 0;
+		AEyeTerraBase* EB = AEyeTerraBase::Get(this);
+		AEyeSurvivor* EP = GetPlayer();
+		if (EB && EP && EStep == 0 && Time > 22.f)
+		{
+			EP->Teleport(EB->GetShipCenter() + FVector(0.f, -1500.f, 600.f));
+			EStep = 1;
+		}
+		else if (EB && EP && EStep == 1 && Time > 23.f)
+		{
+			EB->ToggleEditor(EP);
+			EB->DebugEditorFill();
+			const FEyeShipStats St = EB->GetShipStats();
+			UE_LOG(LogTemp, Display, TEXT("EyeEditorTest: editor %d, blocchi %d, corazza %d+%d, cannoni %d, laser %d, propulsori %d (+%.0f%%)"), EB->IsEditing() ? 1 : 0, St.Blocks, St.Armor, St.HeavyArmor, St.Cannons, St.Lasers, St.Thrusters, St.SpeedBonus * 100.f);
+			EStep = 2;
+		}
+		else if (EStep == 2 && Time > 26.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); EStep = 3; }
+		else if (EStep == 3 && Time > 28.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	Alpha = SpaceAlpha(this);
 	UpdateStars(Cam, Alpha);
 	UpdatePlanets(Cam, Alpha, Dt);
@@ -626,6 +664,8 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			const FVector S = B.Pos + Step * (float(k) / N);
 			if (B.bFromPlayer)
 			{
+				// i meteoriti e i caccia delle pattuglie (Space/EyeSpaceHazards)
+				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; break; }
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))

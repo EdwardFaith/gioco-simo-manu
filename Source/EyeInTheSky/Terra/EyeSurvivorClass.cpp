@@ -285,7 +285,7 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 			if (B && !B->IsFlying() && !B->IsEditing())
 			{
 				B->ToggleEditor(this);
-				ShowMessage(TEXT("EDITOR DELLA NAVE: SISTEMALA COME VUOI. N PER USCIRE"), 5.f, true);
+				ShowMessage(TEXT("CANTIERE: SISTEMA LA NAVE COME VUOI (N PER USCIRE)"), 4.f);
 			}
 		}
 	}

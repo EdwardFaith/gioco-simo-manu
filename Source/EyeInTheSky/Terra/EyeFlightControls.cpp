@@ -55,3 +55,68 @@ namespace EyeFlight
 		Pilot->SetView(HelmYaw, HelmPitch);
 	}
 }
+
+#include "Terra/EyeTerraGen.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Space/EyeTerraSpace.h"
+
+namespace EyeFlight
+{
+	float SweepGround(const UObject* Ctx, const FVector& From, FVector& InOutVel, float Dt, float Clearance, bool bBlocks)
+	{
+		const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+		if (!W || Dt <= 0.f) { return 0.f; }
+		const FVector Move = InOutVel * Dt;
+		const float Len = Move.Size();
+		if (Len < 1.f) { return 0.f; }
+		FVector FreeC;
+		double FreeR = 0.0;
+		const bool bFree = AEyeTerraSpace::GetFreeOrbit(Ctx, FreeC, FreeR);
+		// quanto e' sopra il "pavimento" un punto, e verso dove e' "su"
+		auto Above = [&](const FVector& P, FVector& Up) -> float
+		{
+			if (bFree)
+			{
+				const FVector3d D = FVector3d(P) - FVector3d(FreeC);
+				Up = FVector(D.GetSafeNormal());
+				return (float)(D.Size() - FreeR);
+			}
+			Up = FVector::UpVector;
+			const EyeTerra::FColumnSample S = W->GetGen().Sample(FMath::FloorToInt(P.X / EyeTerra::VoxelSize), FMath::FloorToInt(P.Y / EyeTerra::VoxelSize));
+			return P.Z - FMath::Max(S.Height, EyeTerra::WaterLevel) * EyeTerra::VoxelSize;
+		};
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt(Len / 250.f), 1, 96);
+		FVector Up = FVector::UpVector;
+		float Hit = -1.f;
+		for (int32 i = 1; i <= Steps; ++i)
+		{
+			const FVector P = From + Move * (i / (float)Steps);
+			if (Above(P, Up) < Clearance) { Hit = (i - 1) / (float)Steps; break; }
+		}
+		// i palazzi e le rocce gia' caricati: un raggio lungo il tratto
+		if (bBlocks && !bFree)
+		{
+			FIntVector V; FVector HitP, N; float D = 0.f;
+			const FVector Dir = Move / Len;
+			if (W->Raycast(From, Dir, Len + Clearance, V, HitP, N, D))
+			{
+				const float F = FMath::Max(0.f, (D - Clearance) / Len);
+				if (Hit < 0.f || F < Hit) { Hit = F; Up = N.IsNearlyZero() ? -Dir : N; }
+			}
+		}
+		if (Hit < 0.f)
+		{
+			return 0.f;
+		}
+		// l'urto: la parte di velocita' contro il suolo si annulla, il resto scivola (frenato)
+		const float Into = -FVector::DotProduct(InOutVel, Up);
+		if (Into <= 0.f) { return 0.f; }   // si sta gia' allontanando
+		FVector Slide = InOutVel + Up * Into;
+		Slide *= Into > 2500.f ? 0.35f : 0.85f;
+		// la nave resta dov'e' (fuori): niente piu' velocita' verso il suolo; se e' gia' troppo vicina, la spinge fuori
+		FVector UpHere;
+		const float Now = Above(From, UpHere);
+		InOutVel = Slide + (Now < Clearance ? UpHere * FMath::Min((Clearance - Now) / Dt, 3000.f) : FVector::ZeroVector);
+		return Into;
+	}
+}

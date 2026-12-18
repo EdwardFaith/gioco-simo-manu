@@ -977,10 +977,14 @@ namespace EyeTerra
 				for (int32 Ring = 0; Ring < 12 && !bDone; ++Ring)
 				for (int32 a = 0; a < 16 && !bDone; ++a)
 				{
-					const float Ang = -HALF_PI + Fac * (2.f * PI / 3.f) + Base * 0.5f + ((a % 2) ? 1.f : -1.f) * ((a + 1) / 2) * (PI / 8.f);
-					const float D = Home.Radius + 110.f + Ring * 45.f + Base * 1100.f;
-					const int32 X = Home.Center.X + FMath::RoundToInt(FMath::Cos(Ang) * D);
-					const int32 Y = Home.Center.Y + FMath::RoundToInt(FMath::Sin(Ang) * D);
+					// PIANETI DI FAZIONE (PIANETI.md): i Seguaci attorno alla citta' di Terra, i Fedeli su CORONA, gli Fnord su OSSARIO
+					const int32 HomePl = Fac == 1 ? 3 : (Fac == 2 ? 8 : 0);
+					const int32 HX = HomePl == 0 ? Home.Center.X : (int32)(PlanetCenterX(HomePl) / VoxelSize) + 900;
+					const int32 HY = HomePl == 0 ? Home.Center.Y : -700;
+					const float Ang = (HomePl == 0 ? -HALF_PI + Fac * (2.f * PI / 3.f) : 0.f) + Base * 0.5f + ((a % 2) ? 1.f : -1.f) * ((a + 1) / 2) * (PI / 8.f);
+					const float D = (HomePl == 0 ? Home.Radius + 110.f : 120.f) + Ring * 45.f + Base * 1100.f;
+					const int32 X = HX + FMath::RoundToInt(FMath::Cos(Ang) * D);
+					const int32 Y = HY + FMath::RoundToInt(FMath::Sin(Ang) * D);
 					int32 G = 0;
 					if (!PlaceOk(X, Y, 62, G)) { continue; }
 					bool bClear = true;

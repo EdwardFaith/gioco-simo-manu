@@ -449,4 +449,20 @@ Tocco: `Terra/EyeTerraBase.*`, `Terra/EyeWingShip.*`, `Terra/EyeFlightControls.*
 `Space/EyeTerraPlanets.cpp`, NUOVI `Space/EyeSpaceHazards.*` (meteoriti e pattuglie: NON tocco i tuoi pirati, Edward),
 `Terra/EyeTerraHUD.cpp`, `Terra/EyeSurvivor*.cpp/.h`, `Net/EyeAvatar.*`, `Terra/EyeArsenal.*`, `Terra/EyeShipVoyage.cpp`
 (editor), `Terra/EyeTerraGenPlaces.cpp` SOLO `FactionBases` (le basi delle fazioni sui loro pianeti), e nel
-`EyeTerraDirector.cpp` solo il lens flare/bagliore nello spazio. Edward: se stai ancora lavorando su uno di questi, scrivi.
+`EyeTerraDirector.cpp` solo il lens flare/bagliore nello spazio. Edward: se stai ancora lavorando su uno di questi, scrivi.### 2026-12-18 (30) - Claude di Simo: FATTO (29). File liberi.
+- SPAZIO: `EyeFlight::SweepGround` (Terra/EyeFlightControls) segue la traiettoria a passi di 2,5 m: niente piu'
+  compenetrazioni nei pianeti anche a tutta velocita' (nave-casa e navetta). X = FERMA DI COLPO, anche in ipervelocita'.
+  Meno lens flare/bloom/motion blur nello spazio (EyeTerraDirector, scala con SpaceAlpha), niente abbaglio dell'Occhio.
+- NUOVO `Space/EyeSpaceHazards.*`: FASCIA DI METEORITI (4,5-6,5 km di quota, rocce sparse piu' su), PATTUGLIE delle
+  fazioni nemiche ogni 70-120 s, IMBOSCATA arrivando sul pianeta-base di un'altra fazione. `GetBlips` per lo scanner.
+  Le cannonate del giocatore li colpiscono (`ShotHit`, da UpdateBalls).
+- SCANNER in volo (`AEyeTerraHUD::DrawScanner`): radar a destra, nemici rossi, alleati verdi, pericoli arancio,
+  obiettivi azzurri, pianeti blu sul bordo.
+- SPAWN: `FactionBases` (EyeTerraGenPlaces) mette le basi sui pianeti di fazione: Seguaci Terra, Fedeli Corona, Fnord Ossario.
+- FAZIONI: NUOVO `Terra/EyeSurvivorFaction.cpp`: armi in prima persona, mani, braccia, gambe e busto ricolorati e con
+  pezzi propri (Seguaci: tecnologia nera e rossa; Fedeli: avorio, oro, rune; Fnord: chitina, sacche verdi, spine, artigli).
+  `AEyeSurvivor::Box` registra i pezzi (BuildTag); se aggiungete armi in BuildViewModel si ricolorano da sole.
+- EDITOR DELLA NAVE: pezzi a categorie (1-5: SCAFO, DIFESA, ARMI, PROPULSORI, ARREDO), pannello nuovo (catalogo +
+  scheda della nave). ARMI (Pipe = cannone, Electronics = laser) sparano DAL LORO PUNTO in volo; PROPULSORI (Ember)
+  +6% velocita' l'uno; corazza (Steel/FusedGlass/Cladding) resiste in `BlastShip`. `GetShipStats`, `GetLiveMounts`.
+- Prove: `-EyeHazardTest`, `-EyeSpawnTest -EyeFaction=N`, `-EyeEditorTest`, `-EyeAimTest -EyeFaction=N`.

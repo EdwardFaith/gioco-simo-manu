@@ -21,6 +21,9 @@
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeTerraSpace.h"
+#include "Space/EyeSpaceHazards.h"
+#include "Space/EyeSpacePirates.h"
+#include "Terra/EyeWingShip.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -311,6 +314,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	if (!bMenu && !bScoped) { DrawScanner(P); }
 	// Segnalini a schermo: l'obiettivo del ragno e la cassa che sente
 	FVector Wp;
 	FString WpLabel;
@@ -693,14 +697,89 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			Text(FString::Printf(TEXT("LA NAVE  %d m"), FMath::RoundToInt(FVector::Dist(CB->GetShipCenter(), P->GetActorLocation()) / 100.f)), Sc.X, Sc.Y, FLinearColor(1.f, 0.8f, 0.35f), 0.6f * U, true);
 		}
 	}
-	// l'editor della nave
+	// L'EDITOR DELLA NAVE: catalogo per categorie a sinistra, la scheda della nave a destra, i tasti in basso
 	if (const AEyeTerraBase* EB = AEyeTerraBase::Get(this); EB && EB->IsEditing())
 	{
-		const float Y = 80.f * U;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), SW * 0.5f - 330.f * U, Y, 660.f * U, 78.f * U);
-		Text(FString::Printf(TEXT("EDITOR DELLA NAVE - PEZZO: %s"), *EB->GetEditBlockName()), SW * 0.5f, Y + 6.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.75f * U, true);
-		Text(TEXT("WASD/SPAZIO/CTRL vola   SHIFT veloce   LMB metti   RMB togli   rotella o Q/E pezzo   N esci"), SW * 0.5f, Y + 44.f * U, CBone, 0.5f * U, true);
-		DrawRect(FLinearColor(0.4f, 1.f, 0.5f, 0.9f), SW * 0.5f - 2.f * U, SH * 0.5f - 2.f * U, 4.f * U, 4.f * U);
+		const FLinearColor CatCol[] = { FLinearColor(0.3f, 1.f, 0.4f), FLinearColor(0.35f, 0.6f, 1.f), FLinearColor(1.f, 0.35f, 0.2f), FLinearColor(1.f, 0.65f, 0.1f), FLinearColor(0.9f, 0.5f, 1.f) };
+		const FLinearColor CPanelE(0.015f, 0.02f, 0.03f, 0.86f), CLine(0.35f, 0.5f, 0.6f, 0.6f);
+		const int32 Cat = EB->GetEditCategory();
+		const FLinearColor Acc = CatCol[FMath::Clamp(Cat, 0, 4)];
+		// --- il titolo ---
+		DrawRect(CPanelE, SW * 0.5f - 300.f * U, 20.f * U, 600.f * U, 58.f * U);
+		DrawRect(Acc, SW * 0.5f - 300.f * U, 68.f * U, 600.f * U, 2.f * U);
+		Text(TEXT("CANTIERE  -  EDITOR DELLA NAVE"), SW * 0.5f, 26.f * U, CBone, 0.8f * U, true);
+		// --- il catalogo ---
+		const float PX = 30.f * U, PW = 470.f * U;
+		float Y = SH * 0.2f;
+		const int32 NC = AEyeTerraBase::NumEditCategories();
+		TArray<FString> Names, Desc;
+		TArray<uint8> Blocks;
+		EB->GetEditPieces(Cat, Names, Desc, Blocks);
+		const float PH = (112.f + Names.Num() * 64.f + 70.f) * U;
+		DrawRect(CPanelE, PX, Y, PW, PH);
+		DrawRect(Acc, PX, Y, 4.f * U, PH);
+		Text(TEXT("CATALOGO"), PX + 18.f * U, Y + 10.f * U, CDim, 0.5f * U);
+		// le schede delle categorie (1-5)
+		const float TW = (PW - 24.f * U) / NC;
+		for (int32 c = 0; c < NC; ++c)
+		{
+			const float TX = PX + 12.f * U + c * TW;
+			const bool bOn = c == Cat;
+			DrawRect(bOn ? CatCol[c] * FLinearColor(1, 1, 1, 0.3f) : FLinearColor(1.f, 1.f, 1.f, 0.05f), TX + 2.f * U, Y + 40.f * U, TW - 4.f * U, 52.f * U);
+			if (bOn) { DrawRect(CatCol[c], TX + 2.f * U, Y + 90.f * U, TW - 4.f * U, 3.f * U); }
+			Text(FString::Printf(TEXT("%d"), c + 1), TX + TW * 0.5f, Y + 43.f * U, bOn ? CatCol[c] : CDim, 0.5f * U, true);
+			FString N = AEyeTerraBase::EditCategoryName(c);
+			if (N.Len() > 7) { N = N.Left(6) + TEXT("."); }
+			Text(N, TX + TW * 0.5f, Y + 66.f * U, bOn ? CBone : CDim, 0.5f * U, true);
+		}
+		// i pezzi: il colore del blocco, il nome, a cosa serve
+		float RY = Y + 108.f * U;
+		for (int32 i = 0; i < Names.Num(); ++i)
+		{
+			const bool bSel = i == EB->GetEditPickInCat();
+			if (bSel)
+			{
+				DrawRect(Acc * FLinearColor(1, 1, 1, 0.18f), PX + 10.f * U, RY, PW - 20.f * U, 58.f * U);
+				DrawRect(Acc, PX + 10.f * U, RY, 3.f * U, 58.f * U);
+			}
+			FLinearColor BC = EyeTerra::Block(Blocks[i]).Color;
+			BC.A = 1.f;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), PX + 22.f * U, RY + 8.f * U, 34.f * U, 34.f * U);
+			DrawRect(BC.GetClamped() * 1.6f + FLinearColor(0.05f, 0.05f, 0.05f, 0.f), PX + 25.f * U, RY + 11.f * U, 28.f * U, 28.f * U);
+			Text(Names[i], PX + 70.f * U, RY + 4.f * U, bSel ? CBone : CBone * FLinearColor(1, 1, 1, 0.7f), 0.66f * U);
+			Text(Desc[i], PX + 70.f * U, RY + 32.f * U, bSel ? Acc : CDim, 0.5f * U);
+			RY += 64.f * U;
+		}
+		Text(TEXT("1-5 categoria   ROTELLA / Q-E pezzo"), PX + PW * 0.5f, RY + 18.f * U, CDim, 0.5f * U, true);
+		// --- la scheda della nave ---
+		const FEyeShipStats St = EB->GetShipStats();
+		const float SX = SW - 30.f * U - 400.f * U, SWd = 400.f * U;
+		const float SY = SH * 0.2f;
+		DrawRect(CPanelE, SX, SY, SWd, 425.f * U);
+		DrawRect(CLine, SX, SY, SWd, 2.f * U);
+		Text(TEXT("LA TUA NAVE"), SX + 18.f * U, SY + 10.f * U, CDim, 0.5f * U);
+		auto Row = [&](int32 R, const TCHAR* Label, const FString& Val, const FLinearColor& C, float Bar)
+		{
+			const float RY2 = SY + (52.f + R * 54.f) * U;
+			Text(Label, SX + 18.f * U, RY2, CBone, 0.56f * U);
+			Text(Val, SX + SWd - 18.f * U - TextWidth(Val, 0.56f * U), RY2, C, 0.56f * U);
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.07f), SX + 18.f * U, RY2 + 28.f * U, SWd - 36.f * U, 5.f * U);
+			DrawRect(C, SX + 18.f * U, RY2 + 28.f * U, (SWd - 36.f * U) * FMath::Clamp(Bar, 0.f, 1.f), 5.f * U);
+		};
+		Row(0, TEXT("BLOCCHI AGGIUNTI"), FString::FromInt(St.Blocks), CatCol[0], St.Blocks / 300.f);
+		Row(1, TEXT("CORAZZA"), FString::Printf(TEXT("%d + %d pesante"), St.Armor, St.HeavyArmor), CatCol[1], (St.Armor + St.HeavyArmor * 2.f) / 120.f);
+		Row(2, TEXT("CANNONI"), FString::FromInt(St.Cannons), CatCol[2], St.Cannons / 6.f);
+		Row(3, TEXT("TORRETTE LASER"), FString::FromInt(St.Lasers), CatCol[2], St.Lasers / 4.f);
+		Row(4, TEXT("PROPULSORI"), FString::FromInt(St.Thrusters), CatCol[3], St.Thrusters / 10.f);
+		Row(5, TEXT("VELOCITA'"), FString::Printf(TEXT("+%d%%"), FMath::RoundToInt(St.SpeedBonus * 100.f)), CatCol[3], St.SpeedBonus / 0.6f);
+		Text(St.Cannons + St.Lasers > 0 ? TEXT("In plancia LMB: sparano le TUE armi") : TEXT("Senza armi: sparano i cannoni di prua"), SX + SWd * 0.5f, SY + 388.f * U, CDim, 0.46f * U, true);
+		// --- i tasti ---
+		const float BY = SH - 70.f * U;
+		DrawRect(CPanelE, SW * 0.5f - 420.f * U, BY, 840.f * U, 44.f * U);
+		Text(TEXT("WASD + SPAZIO/CTRL vola    SHIFT veloce    LMB metti    RMB togli    N esci"), SW * 0.5f, BY + 10.f * U, CBone, 0.56f * U, true);
+		// il mirino del cantiere
+		DrawRect(Acc, SW * 0.5f - 10.f * U, SH * 0.5f - 1.f * U, 20.f * U, 2.f * U);
+		DrawRect(Acc, SW * 0.5f - 1.f * U, SH * 0.5f - 10.f * U, 2.f * U, 20.f * U);
 	}
 	// la classe: l'abilita' (V) e il jetpack
 	{
@@ -1282,5 +1361,122 @@ void AEyeTerraHUD::DrawPhone(AEyeSurvivor* P)
 	if (P->GetPhoneKind() != 0 && Button(X0 + 16.f * U, Y0 + H - 70.f * U, W - 32.f * U, 50.f * U, TEXT("NESSUNA META"), true, CDim))
 	{
 		P->SetPhoneTarget(0, -1);
+	}
+}
+
+// ======================================================================
+// LO SCANNER DELLA NAVE (in volo): un radar visto dall'alto, girato come la prua, e i segni a schermo dei nemici
+// ROSSO nemici (caccia, pirati, giocatori di altre fazioni)  VERDE alleati  ARANCIO pericoli (meteoriti)
+// AZZURRO obiettivi  BLU pianeti (sul bordo, nella loro direzione)
+// ======================================================================
+void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
+{
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	AEyeWingShip* Wing = AEyeWingShip::PilotedBy(P);
+	const bool bHome = Base && Base->IsFlying() && Base->GetPilot() == P;
+	if (!Wing && !bHome) { return; }
+	const FVector Ship = Wing ? Wing->GetPos() : Base->GetShipCenter();
+	const float Yaw = P->GetView().Yaw;
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	const float R = 112.f * U;
+	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;
+	const float Range = 150000.f;   // 1,5 km
+	const FLinearColor CEnemy(1.f, 0.22f, 0.15f), CAlly(0.3f, 1.f, 0.45f), CHaz(1.f, 0.6f, 0.15f), CObj(0.3f, 1.f, 0.9f), CPlan(0.45f, 0.65f, 1.f);
+	const FLinearColor Frame(0.6f, 0.85f, 1.f, 0.55f);
+	// il disco
+	DrawRect(FLinearColor(0.02f, 0.05f, 0.08f, 0.55f), CX - R, CY - R, R * 2.f, R * 2.f);
+	for (int32 Ring = 1; Ring <= 2; ++Ring)
+	{
+		const float RR = R * Ring / 2.f;
+		for (int32 i = 0; i < 48; ++i)
+		{
+			const float A0 = i * 2.f * PI / 48.f, A1 = (i + 1) * 2.f * PI / 48.f;
+			DrawLine(CX + FMath::Cos(A0) * RR, CY + FMath::Sin(A0) * RR, CX + FMath::Cos(A1) * RR, CY + FMath::Sin(A1) * RR, Frame, Ring == 2 ? 2.f : 1.f);
+		}
+	}
+	DrawLine(CX - R, CY, CX + R, CY, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
+	DrawLine(CX, CY - R, CX, CY + R, Frame * FLinearColor(1, 1, 1, 0.4f), 1.f);
+	// il fascio che gira
+	const float Sweep = GetWorld()->GetTimeSeconds() * 2.2f;
+	DrawLine(CX, CY, CX + FMath::Cos(Sweep) * R, CY + FMath::Sin(Sweep) * R, FLinearColor(0.5f, 1.f, 0.8f, 0.5f), 2.f);
+	// la tua nave: una freccia in mezzo, sempre verso l'alto (il radar gira con la prua)
+	DrawLine(CX, CY - 9.f * U, CX - 6.f * U, CY + 6.f * U, FLinearColor::White, 2.f);
+	DrawLine(CX, CY - 9.f * U, CX + 6.f * U, CY + 6.f * U, FLinearColor::White, 2.f);
+	Text(TEXT("SCANNER"), CX, CY - R - 22.f * U, Frame, 0.55f * U, true);
+	Text(TEXT("1,5 km"), CX + R - 26.f * U, CY + R - 16.f * U, Frame, 0.4f * U, true);
+
+	int32 NEnemy = 0, NAlly = 0, NHaz = 0, NObj = 0;
+	auto Blip = [&](const FVector& At, const FLinearColor& C, float Size, bool bEdgeArrow)
+	{
+		const FVector D = At - Ship;
+		const FVector L = FRotator(0.f, -Yaw, 0.f).RotateVector(FVector(D.X, D.Y, 0.f));   // avanti = in su
+		FVector2D S(L.Y / Range * R, -L.X / Range * R);
+		const bool bOut = S.Size() > R * 0.94f;
+		if (bOut)
+		{
+			if (!bEdgeArrow) { return; }
+			S = S.GetSafeNormal() * R * 0.94f;
+		}
+		const float Z = FMath::Clamp(D.Z / Range, -1.f, 1.f);   // sopra (grande) o sotto (piccolo)
+		const float Sz = Size * U * (1.f + Z * 0.4f);
+		DrawRect(C, CX + S.X - Sz, CY + S.Y - Sz, Sz * 2.f, Sz * 2.f);
+		if (FMath::Abs(Z) > 0.15f) { DrawLine(CX + S.X, CY + S.Y, CX + S.X, CY + S.Y + Z * 14.f * U, C, 1.f); }   // la stanghetta: quanto sopra/sotto
+	};
+	const int32 Mine = P->GetFaction();
+	TArray<TPair<FVector, FString>> Brackets;
+	if (const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this))
+	{
+		TArray<AEyeSpaceHazards::FBlip> Bl;
+		Hz->GetBlips(Bl);
+		for (const AEyeSpaceHazards::FBlip& B : Bl)
+		{
+			if (B.Kind == 0) { Blip(B.Pos, CEnemy, 4.f, true); ++NEnemy; Brackets.Add({ B.Pos, B.Label }); }
+			else { Blip(B.Pos, CHaz, 2.5f, false); ++NHaz; }
+		}
+	}
+	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+	{
+		if (It->IsSinking()) { continue; }
+		Blip(It->GetCenter(), CEnemy, 5.f, true);
+		++NEnemy;
+		Brackets.Add({ It->GetCenter(), TEXT("PIRATI") });
+	}
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (*It == P || !It->IsRemoteCopy() || It->IsDead()) { continue; }
+		const bool bAlly = It->GetFaction() == Mine;
+		Blip(It->GetActorLocation(), bAlly ? CAlly : CEnemy, 3.5f, bAlly);
+		bAlly ? ++NAlly : ++NEnemy;
+	}
+	// gli obiettivi: la meta del telefono e quella del ragno
+	EyePhone::FDest Goal;
+	if (EyePhone::Resolve(P, (EyePhone::EKind)P->GetPhoneKind(), P->GetPhoneId(), Goal) && Goal.bWhere) { Blip(Goal.Where, CObj, 4.f, true); ++NObj; }
+	FVector Wp;
+	FString WpL;
+	if (const AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this); Bot && Bot->GetWaypoint(Wp, WpL)) { Blip(Wp, CObj, 4.f, true); ++NObj; }
+	// i pianeti: sul bordo, nella loro direzione, col nome
+	TArray<FString> PlanetLines;
+	if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
+	{
+		for (const AEyeTerraSpace::FPlanetMark& Mk : Sp->GetPlanetMarks())
+		{
+			const FVector L = FRotator(0.f, -Yaw, 0.f).RotateVector(FVector(Mk.Dir.X, Mk.Dir.Y, 0.f));
+			const FVector2D S = FVector2D(L.Y, -L.X).GetSafeNormal() * (R + 10.f * U);
+			DrawRect(CPlan, CX + S.X - 4.f * U, CY + S.Y - 4.f * U, 8.f * U, 8.f * U);
+			const FString& Name = EyeTerra::Planet(Mk.Index).Name;
+			Text(Name.Left(3), CX + S.X, CY + S.Y + 5.f * U, CPlan, 0.4f * U, true);
+			if (PlanetLines.Num() < 3) { PlanetLines.Add(FString::Printf(TEXT("%s  %.0f km"), *Name, Mk.Distance / 100000.0)); }
+		}
+	}
+	// la legenda
+	float Y = CY + R + 18.f * U;
+	auto Line = [&](const FString& S, const FLinearColor& C) { Text(S, CX, Y, C, 0.5f * U, true); Y += 17.f * U; };
+	Line(FString::Printf(TEXT("NEMICI %d   ALLEATI %d"), NEnemy, NAlly), NEnemy > 0 ? CEnemy : CAlly);
+	Line(FString::Printf(TEXT("PERICOLI %d   OBIETTIVI %d"), NHaz, NObj), NHaz > 0 ? CHaz : CObj);
+	for (const FString& S : PlanetLines) { Line(S, CPlan); }
+	// a schermo: i nemici vicini con la loro distanza
+	for (int32 i = 0; i < Brackets.Num() && i < 6; ++i)
+	{
+		if (FVector::Dist(Brackets[i].Key, Ship) < 300000.f) { DrawMarker(P, Brackets[i].Key, Brackets[i].Value, CEnemy); }
 	}
 }

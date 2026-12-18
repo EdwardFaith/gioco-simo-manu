@@ -31,3 +31,12 @@ namespace EyeFlight
 	 *  tenuta li' (tranne con lo sguardo libero). bFreeWas: stato interno, uno per nave. */
 	EYEINTHESKY_API void SteerWithMouse(AEyeSurvivor* Pilot, bool bFreeLook, float& HelmYaw, float& HelmPitch, float MaxPitch, bool& bFreeWas);
 }
+
+namespace EyeFlight
+{
+	/** LE NAVI NON ENTRANO NEI PIANETI: controlla tutto il tratto che la nave fara' in questo fotogramma (anche a 3 km/s,
+	 *  anche dove il mondo a blocchi non e' ancora caricato: usa il rilievo del generatore, o la sfera nello spazio libero,
+	 *  e i blocchi gia' caricati per palazzi e rocce). Se il tratto tocca, la velocita' viene tagliata per fermarsi
+	 *  fuori (a Clearance dal suolo) e scivolare lungo il terreno. Ritorna la velocita' dell'urto (0 = nessun urto). */
+	EYEINTHESKY_API float SweepGround(const UObject* Ctx, const FVector& From, FVector& InOutVel, float Dt, float Clearance, bool bBlocks);
+}

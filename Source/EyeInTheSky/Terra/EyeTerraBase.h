@@ -59,6 +59,13 @@ struct FEyeBaseObject
 	float FallCheck = 0.f;
 };
 
+/** EDITOR DELLA NAVE: cosa ha la nave (per il pannello dell editor e per il volo). */
+struct FEyeShipStats
+{
+	int32 Blocks = 0, Armor = 0, HeavyArmor = 0, Cannons = 0, Lasers = 0, Thrusters = 0;
+	float SpeedBonus = 0.f;   // 0,3 = +30%
+};
+
 UCLASS()
 class EYEINTHESKY_API AEyeTerraBase : public AActor
 {
@@ -116,6 +123,10 @@ public:
 	bool IsWrecking() const { return bFlying && bWrecking; }
 	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */
 	void DamageShip(float Amount, const FVector& At);
+	/** SPAZIO (Space/EyeSpaceHazards): l'urto con un meteorite, la nave rimbalza via lungo Normal. */
+	void SpaceImpact(const FVector& Normal, float Push);
+	/** Quanto e' grande la nave (raggio in uu, per gli urti nello spazio). */
+	float GetShipRadius() const;
 	/** FASE D: i motori (la poppa, sala macchine e ugelli): 1 interi, 0 distrutti. Pochi motori = lenta e perde quota. */
 	float GetEngineHealth() const { return EngineBase > 0 ? FMath::Clamp((float)EngineNow / (float)EngineBase, 0.f, 1.f) : 1.f; }
 	/** Le prove: una cannonata sul fianco, poi il ragno ripara. */
@@ -188,6 +199,15 @@ public:
 	int32 GetEditBlock() const;
 	FString GetEditBlockName() const;
 	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
+	/** EDITOR: le categorie (SCAFO, DIFESA, ARMI, PROPULSORI, ARREDO) e i pezzi della categoria scelta. */
+	int32 GetEditCategory() const { return EditCat; }
+	static int32 NumEditCategories();
+	static const TCHAR* EditCategoryName(int32 Cat);
+	void GetEditPieces(int32 Cat, TArray<FString>& OutNames, TArray<FString>& OutDesc, TArray<uint8>& OutBlocks) const;
+	int32 GetEditPickInCat() const { return EditPickInCat; }
+	FEyeShipStats GetShipStats() const;
+	/** Per le prove (-EyeEditorTest): mette sul ponte cannoni, laser, propulsori e corazza, e sceglie ARMI. */
+	void DebugEditorFill();
 	/** Per le prove: il salto verso un pianeta, senza J ne' energia. */
 	void DebugWarp(int32 Target) { if (bFlying) { WarpTime = 0.f; WarpTarget = Target; WarpLength = VoyageLength(Target); bWarpJumped = false; } }
 	int32 GetSailCount() const { return Sails.Num(); }
@@ -249,6 +269,11 @@ private:
 	float EditCloseTime = -10.f;   // lo stesso N che chiude non deve riaprire (il giocatore legge i tasti dopo la nave)
 	TWeakObjectPtr<AEyeSurvivor> Editor;
 	int32 EditPick = 0;
+	int32 EditCat = 0, EditPickInCat = 0;
+	float ThrusterFx = 0.f;
+	/** EDITOR: le armi messe con l editor (in coordinate della nave), vive nel volo. */
+	void GetLiveMounts(TArray<FIntVector>& OutCannons, TArray<FIntVector>& OutLasers, TArray<FIntVector>* OutThrusters = nullptr) const;
+	void UpdateThrusterFx(float Dt, bool bBoost);
 	FVector EditGhostPos = FVector::ZeroVector;
 	bool bEditGhost = false;
 	bool bEditRemove = false;

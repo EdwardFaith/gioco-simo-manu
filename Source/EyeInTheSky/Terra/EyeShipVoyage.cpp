@@ -38,14 +38,45 @@ namespace
 	const int32 MastX[] = { 16, 31, 44 };
 	int32 MastTop(int32 Mx) { return Mx == 31 ? 40 : 36; }
 
-	struct FEditPiece { uint8 Block; const TCHAR* Name; };
+	// EDITOR: i pezzi per categoria. ARMI: sparano dal punto dove le metti (LMB in plancia). PROPULSORI: piu' veloce.
+	// DIFESA: i colpi li staccano di rado (BlastShip).
+	struct FEditPiece { uint8 Cat; uint8 Block; const TCHAR* Name; const TCHAR* Desc; };
 	const FEditPiece Pieces[] = {
-		{ Plank, TEXT("TAVOLE") }, { Bark, TEXT("TRAVE") }, { Hull, TEXT("LAMIERA") }, { Steel, TEXT("ACCIAIO") },
-		{ GlassDark, TEXT("VETRO") }, { HaloGold, TEXT("ORO") }, { Cloth, TEXT("STOFFA") }, { Lamp, TEXT("LANTERNA") },
-		{ NeonRed, TEXT("NEON ROSSO") }, { NeonGreen, TEXT("NEON VERDE") }, { Crystal, TEXT("CRISTALLO") }, { Sofa, TEXT("DIVANO") },
-		{ Crate, TEXT("CASSA") }, { 0, TEXT("ALBERO CON PENNONE") },
+		{ 0, Plank, TEXT("TAVOLE"), TEXT("Leggere, si staccano facilmente") },
+		{ 0, Bark, TEXT("TRAVE"), TEXT("Legno robusto per l'ossatura") },
+		{ 0, Hull, TEXT("LAMIERA"), TEXT("Lo scafo classico della nave") },
+		{ 0, GlassDark, TEXT("VETRO"), TEXT("Oblo' e cupole") },
+		{ 0, Cloth, TEXT("STOFFA"), TEXT("Vele e tende") },
+		{ 0, 0, TEXT("ALBERO CON PENNONE"), TEXT("Un albero intero di 22 blocchi") },
+		{ 1, Steel, TEXT("ACCIAIO RINFORZATO"), TEXT("Corazza: regge 1 colpo su 2") },
+		{ 1, Cladding, TEXT("CORAZZA PESANTE"), TEXT("Regge 4 colpi su 5") },
+		{ 1, FusedGlass, TEXT("SCUDO DI VETRO FUSO"), TEXT("Corazza trasparente: 1 colpo su 2") },
+		{ 2, Pipe, TEXT("CANNONE"), TEXT("Palla pesante, spara da qui verso il mirino") },
+		{ 2, Electronics, TEXT("TORRETTA LASER"), TEXT("Colpi rapidi e veloci, spara da qui") },
+		{ 3, Ember, TEXT("PROPULSORE"), TEXT("+6% di velocita' ciascuno (massimo +60%)") },
+		{ 4, Lamp, TEXT("LANTERNA"), TEXT("Luce calda") },
+		{ 4, NeonRed, TEXT("NEON ROSSO"), TEXT("Luce dei Seguaci") },
+		{ 4, NeonGreen, TEXT("NEON VERDE"), TEXT("Luce degli Fnord") },
+		{ 4, HaloGold, TEXT("ORO"), TEXT("Oro dei Fedeli") },
+		{ 4, Crystal, TEXT("CRISTALLO"), TEXT("Brilla, non si rompe") },
+		{ 4, Sofa, TEXT("DIVANO"), TEXT("Per l'equipaggio") },
+		{ 4, Crate, TEXT("CASSA"), TEXT("Stiva") },
 	};
 	constexpr int32 NumPieces = UE_ARRAY_COUNT(Pieces);
+	const TCHAR* CatNames[] = { TEXT("SCAFO"), TEXT("DIFESA"), TEXT("ARMI"), TEXT("PROPULSORI"), TEXT("ARREDO") };
+	constexpr int32 NumCats = UE_ARRAY_COUNT(CatNames);
+	int32 PieceIndex(int32 Cat, int32 Pick)
+	{
+		int32 n = 0, Last = 0;
+		for (int32 i = 0; i < NumPieces; ++i)
+		{
+			if (Pieces[i].Cat != Cat) { continue; }
+			Last = i;
+			if (n++ == Pick) { return i; }
+		}
+		return Last;
+	}
+	int32 PiecesInCat(int32 Cat) { int32 n = 0; for (const FEditPiece& P : Pieces) { n += P.Cat == Cat ? 1 : 0; } return n; }
 	bool InEditBox(const FIntVector& L) { return L.X >= -12 && L.X <= VLen + 14 && L.Y >= -14 && L.Y <= VW + 13 && L.Z >= 0 && L.Z <= 44; }
 }
 
@@ -351,6 +382,38 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 		float D = 0.f;
 		if (W->Raycast(Eye + Look * 3000.f, Look, 60000.f, V, Hit, N, D)) { Target = Hit; }
 	}
+	// EDITOR: le armi messe dal giocatore sparano DAL LORO PUNTO verso il mirino (i cannoni di prua solo se non ce ne sono)
+	{
+		TArray<FIntVector> Cannons, Lasers;
+		GetLiveMounts(Cannons, Lasers);
+		if (bFlying && Cannons.Num() + Lasers.Num() > 0)   // a terra le armi montate tacciono (la nave e' fatta di voxel veri)
+		{
+			AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+			UEyeSfx* S = UEyeSfx::Get(this);
+			// i laser: veloci e rapidi; i cannoni: una bordata ogni 3 colpi dei laser
+			++HelmGunSide;
+			HelmGunReady = Lasers.Num() > 0 ? 0.14f : 0.45f;
+			auto FireFrom = [&](const FIntVector& L, bool bLaser)
+			{
+				const FVector From = FlyPoint(ShipLocal(FVector(L) + FVector(0.5f)));
+				const FVector Dir = (Target - From).GetSafeNormal();
+				const FVector Vel = Dir * (bLaser ? 34000.f : 16000.f) + ShipVel;
+				Sp->FireCannonball(From + Dir * 120.f, Vel, true);
+				if (FX) { FX->Flash(From + Dir * 60.f, bLaser ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(1.f, 0.6f, 0.25f), bLaser ? 6.f : 12.f, bLaser ? 900.f : 1600.f, 0.08f); }
+				if (FX && !bLaser) { FX->Smoke(From + Dir * 80.f, 2, 120.f, FLinearColor(0.35f, 0.33f, 0.31f), 2.f, 20.f); }
+				if (S) { S->Play(bLaser ? TEXT("shot_laser") : TEXT("naval_gun"), From, bLaser ? 0.5f : 0.9f, FMath::FRandRange(1.0f, 1.2f), 12000.f); }
+				if (EyeNet::IsNet(this)) { Me->SendCannonShot(From + Dir * 120.f, Vel); }
+			};
+			// ogni colpo: fino a 4 laser a turno; i cannoni tutti insieme ogni 3 turni
+			for (int32 i = 0; i < FMath::Min(4, Lasers.Num()); ++i) { FireFrom(Lasers[(HelmGunSide * 4 + i) % Lasers.Num()], true); }
+			if (Cannons.Num() > 0 && (Lasers.Num() == 0 || HelmGunSide % 3 == 0))
+			{
+				for (int32 i = 0; i < FMath::Min(6, Cannons.Num()); ++i) { FireFrom(Cannons[(HelmGunSide + i) % Cannons.Num()], false); }
+				AEyeSurvivor::Shake(this, Eye, 0.18f, 3000.f);
+			}
+			return;
+		}
+	}
 	HelmGunSide = 1 - HelmGunSide;
 	const FVector From = FlyPoint(ShipLocal(FVector(VLen + 0.5f, HelmGunSide ? 4.f : 15.f, 7.f)));
 	const FVector Dir = (Target - From).GetSafeNormal();
@@ -400,6 +463,9 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 		{
 			// il nucleo e il pavimento della plancia reggono (la nave non si spezza in due)
 			if (*T == Crystal) { continue; }
+			// EDITOR, DIFESA: la corazza regge (la pesante quasi sempre)
+			if ((*T == Steel || *T == FusedGlass) && FMath::FRand() < 0.5f) { continue; }
+			if (*T == Cladding && FMath::FRand() < 0.8f) { continue; }
 			if (FX && Lost < 6)
 			{
 				FX->Smoke(FlyPoint(FVector(V) * VoxelSize + FVector(25.f)), 1, 60.f, FLinearColor(0.25f, 0.22f, 0.2f), 1.5f, 30.f);
@@ -571,7 +637,7 @@ void AEyeTerraBase::ToggleEditor(AEyeSurvivor* By)
 	By->SetShipEditing(true);
 	By->Teleport(ShipLocal(FVector(VLen * 0.5f, -22.f, 24.f)));
 	By->SetView(ShipDirX > 0 ? 90.f : -90.f, -25.f);
-	By->ShowMessage(TEXT("EDITOR: WASD + SPAZIO/CTRL VOLI, LMB METTI, RMB TOGLI, ROTELLA O Q/E IL PEZZO, N ESCI"), 6.f, true);
+	By->ShowMessage(TEXT("CANTIERE APERTO"), 1.5f);
 }
 
 void AEyeTerraBase::UpdateEditor(float Dt)
@@ -599,8 +665,16 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		ToggleEditor(E);
 		return;
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::E)) { EditPick = (EditPick + 1) % NumPieces; }
-	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) || PC->WasInputKeyJustPressed(EKeys::Q)) { EditPick = (EditPick + NumPieces - 1) % NumPieces; }
+	{
+		// EDITOR: 1-5 la categoria, rotella / Q-E il pezzo della categoria
+		const FKey CatKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
+		for (int32 c = 0; c < NumCats; ++c) { if (PC->WasInputKeyJustPressed(CatKeys[c])) { EditCat = c; EditPickInCat = 0; } }
+		const int32 InCat = FMath::Max(1, PiecesInCat(EditCat));
+		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::E)) { EditPickInCat = (EditPickInCat + 1) % InCat; }
+		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) || PC->WasInputKeyJustPressed(EKeys::Q)) { EditPickInCat = (EditPickInCat + InCat - 1) % InCat; }
+		EditPickInCat = FMath::Clamp(EditPickInCat, 0, InCat - 1);
+		EditPick = PieceIndex(EditCat, EditPickInCat);
+	}
 
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : E->GetActorLocation();
 	const FVector Look = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector() : FVector::ForwardVector;
@@ -623,7 +697,8 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 	EditGhostMesh->SetVisibility(bEditGhost);
 	EditGhostMesh->SetWorldLocation(EditGhostPos);
 	const bool bInside = InEditBox(ToLocal(GV));
-	const FLinearColor GC = !bInside ? FLinearColor(0.4f, 0.4f, 0.4f) : (bEditRemove ? FLinearColor(1.f, 0.2f, 0.1f) : FLinearColor(0.3f, 1.f, 0.4f));
+	const FLinearColor CatCol[] = { FLinearColor(0.3f, 1.f, 0.4f), FLinearColor(0.35f, 0.6f, 1.f), FLinearColor(1.f, 0.35f, 0.2f), FLinearColor(1.f, 0.65f, 0.1f), FLinearColor(0.9f, 0.5f, 1.f) };
+	const FLinearColor GC = !bInside ? FLinearColor(0.4f, 0.4f, 0.4f) : (bEditRemove ? FLinearColor(1.f, 0.2f, 0.1f) : CatCol[FMath::Clamp(EditCat, 0, 4)]);
 	EditGhostMesh->SetCustomPrimitiveDataVector4(0, FVector4(GC.R, GC.G, GC.B, 4.f));
 	if (!bEditGhost)
 	{
@@ -676,5 +751,104 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		if (FX) { FX->Sparks(W->VoxelCenter(Place), N, 8, FLinearColor(0.4f, 1.f, 0.5f), 500.f); }
 		if (S) { S->Play2D(TEXT("build"), 0.5f, 1.3f); }
 	}
+	RebuildShipExpected();
+}
+
+// ----------------------------------------------------------------------
+// EDITOR: categorie, statistiche, armi e propulsori messi dal giocatore
+// ----------------------------------------------------------------------
+int32 AEyeTerraBase::NumEditCategories() { return NumCats; }
+
+const TCHAR* AEyeTerraBase::EditCategoryName(int32 Cat) { return CatNames[FMath::Clamp(Cat, 0, NumCats - 1)]; }
+
+void AEyeTerraBase::GetEditPieces(int32 Cat, TArray<FString>& OutNames, TArray<FString>& OutDesc, TArray<uint8>& OutBlocks) const
+{
+	for (const FEditPiece& P : Pieces)
+	{
+		if (P.Cat != Cat) { continue; }
+		OutNames.Add(P.Name);
+		OutDesc.Add(P.Desc);
+		OutBlocks.Add(P.Block ? P.Block : (uint8)Bark);
+	}
+}
+
+FEyeShipStats AEyeTerraBase::GetShipStats() const
+{
+	FEyeShipStats S;
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		if (!C.Value) { continue; }
+		// in volo contano solo i pezzi ancora attaccati
+		if (bFlying && !ShipCells.Contains(ShipToWorld(C.Key.X, C.Key.Y, C.Key.Z))) { continue; }
+		++S.Blocks;
+		switch (C.Value)
+		{
+		case Steel: case FusedGlass: ++S.Armor; break;
+		case Cladding: ++S.HeavyArmor; break;
+		case Pipe: ++S.Cannons; break;
+		case Electronics: ++S.Lasers; break;
+		case Ember: ++S.Thrusters; break;
+		default: break;
+		}
+	}
+	S.SpeedBonus = FMath::Min(0.6f, S.Thrusters * 0.06f);
+	return S;
+}
+
+void AEyeTerraBase::GetLiveMounts(TArray<FIntVector>& OutCannons, TArray<FIntVector>& OutLasers, TArray<FIntVector>* OutThrusters) const
+{
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		if (C.Value != Pipe && C.Value != Electronics && C.Value != Ember) { continue; }
+		if (bFlying && !ShipCells.Contains(ShipToWorld(C.Key.X, C.Key.Y, C.Key.Z))) { continue; }
+		if (C.Value == Pipe) { OutCannons.Add(C.Key); }
+		else if (C.Value == Electronics) { OutLasers.Add(C.Key); }
+		else if (OutThrusters) { OutThrusters->Add(C.Key); }
+	}
+}
+
+void AEyeTerraBase::UpdateThrusterFx(float Dt, bool bBoost)
+{
+	// i propulsori messi con l'editor: fiamme dietro, a ogni spinta
+	ThrusterFx -= Dt;
+	if (ThrusterFx > 0.f) { return; }
+	ThrusterFx = bBoost ? 0.05f : 0.1f;
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (!FX) { return; }
+	TArray<FIntVector> C, L, T;
+	GetLiveMounts(C, L, &T);
+	const FVector Back = -GetShipForward();
+	for (int32 i = 0; i < FMath::Min(8, T.Num()); ++i)
+	{
+		const FVector P = FlyPoint(ShipLocal(FVector(T[i]) + FVector(0.5f))) + Back * 40.f;
+		FX->Flash(P, bBoost ? FLinearColor(0.5f, 0.75f, 1.f) : FLinearColor(1.f, 0.55f, 0.15f), bBoost ? 8.f : 5.f, 700.f, 0.1f);
+		FX->Smoke(P + Back * 60.f, 1, 60.f, FLinearColor(1.f, 0.5f, 0.15f), 0.4f, 0.f);
+	}
+}
+
+void AEyeTerraBase::DebugEditorFill()
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	// sopra il blocco piu' alto della colonna (x, y) della nave
+	auto Top = [&](int32 X, int32 Y, uint8 T)
+	{
+		for (int32 Z = 43; Z >= 0; --Z)
+		{
+			if (W->IsSolid(ShipToWorld(X, Y, Z)))
+			{
+				const FIntVector L(X, Y, Z + 1);
+				W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
+				ShipCustom.Add(L, T);
+				return;
+			}
+		}
+	};
+	for (int32 y : { 5, VW - 6 }) { Top(VLen - 10, y, Pipe); Top(VLen - 14, y, Pipe); Top(VLen - 18, y, Electronics); }
+	for (int32 y = 4; y < VW - 4; y += 3) { Top(1, y, Ember); }
+	for (int32 x = 20; x < 40; x += 2) { Top(x, 0, Cladding); Top(x, VW - 1, Steel); }
+	EditCat = 2;
+	EditPickInCat = 0;
+	EditPick = PieceIndex(2, 0);
 	RebuildShipExpected();
 }

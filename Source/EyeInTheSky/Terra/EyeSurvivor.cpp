@@ -486,6 +486,7 @@ UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& 
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
 	M->RegisterComponent();
+	if (BuildTag > 0) { SkinRecs.Add({ M, Color, Emissive, Rough, Metal, BuildTag }); }   // FAZIONI: si ricolora per fazione
 	// i pezzi del vestito: l'armadio del ragno li ricolora
 	if (Color == Glove) { GloveParts.Add(M); }
 	else if (Color == Sleeve || Color == Sleeve * 0.8f) { SleeveParts.Add(M); }
@@ -514,6 +515,8 @@ FVector AEyeSurvivor::GunToView(const FVector& WorldPos) const
 
 void AEyeSurvivor::BuildHands(USceneComponent* Gun, const FVector& Grip, const FVector& Fore, float ForeR)
 {
+	const uint8 OldTag = BuildTag;
+	BuildTag = 2;
 	const FLinearColor Knuckle = Glove * 1.6f;
 	// --- Mano destra: stretta sull'impugnatura, indice sul grilletto, pollice sopra ---
 	USceneComponent* R = Part(Gun, Grip, FRotator(-15, 0, 0));
@@ -548,10 +551,16 @@ void AEyeSurvivor::BuildHands(USceneComponent* Gun, const FVector& Grip, const F
 	Cyl(LA, FVector(-1.5f, 0.f, 0.f), 3.6f, 5.8f, Glove, 0.85f);
 	Cyl(LA, FVector(-13.f, 0.f, 0.f), 22.f, 7.2f, Sleeve, 0.95f);
 	Cyl(LA, FVector(-3.4f, 0.f, 0.f), 1.6f, 7.8f, Sleeve * 0.8f, 0.95f);
+	HandBones.Add({ R, 0 });
+	HandBones.Add({ RA, 1 });
+	HandBones.Add({ L, 2 });
+	HandBones.Add({ LA, 3 });
+	BuildTag = OldTag;
 }
 
 void AEyeSurvivor::BuildViewModel()
 {
+	BuildTag = 1;   // FAZIONI: i pezzi delle armi (Terra/EyeSurvivorFaction.cpp)
 	// colori: acciaio brunito, acciaio fosfatato, legno, polimero, ottone, il buio della canna
 	const FLinearColor Blued(0.055f, 0.058f, 0.066f);
 	const FLinearColor Park(0.075f, 0.072f, 0.066f);
@@ -2364,6 +2373,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateGrenades(Dt);
 		UpdateCamera(Dt);
 		UpdateViewModel(Dt);
+		UpdateFactionLook();   // FAZIONI: armi, braccia e corpo della propria fazione
 		UpdateLife(Dt);
 		UpdateBuild(Dt);
 		UpdatePowers(Dt);
@@ -2436,6 +2446,7 @@ void AEyeSurvivor::RefreshViewModel()
 // ----------------------------------------------------------------------
 void AEyeSurvivor::BuildBody()
 {
+	BuildTag = 3;   // FAZIONI: i pezzi del corpo
 	const FLinearColor Pants(0.085f, 0.08f, 0.062f);
 	const FLinearColor PantsDark(0.05f, 0.047f, 0.038f);
 	const FLinearColor BootC(0.06f, 0.042f, 0.028f);
@@ -2529,6 +2540,7 @@ void AEyeSurvivor::BuildBody()
 			}
 		}
 	}
+	BuildTag = 0;
 	ApplyOutfit();
 }
 

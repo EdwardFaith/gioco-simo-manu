@@ -437,7 +437,9 @@ void SEyeMenu::AddControls()
 	};
 	static const FKeyRow Edit[] = {
 		{ TEXT("W A S D  SPAZIO  CTRL"), TEXT("vola") }, { TEXT("MOUSE SINISTRO"), TEXT("metti un pezzo") }, { TEXT("MOUSE DESTRO"), TEXT("togli") },
-		{ TEXT("ROTELLA  /  Q E"), TEXT("cambia pezzo") }, { TEXT("N"), TEXT("esci dall'editor") },
+		{ TEXT("1 - 5"), TEXT("categoria: SCAFO, DIFESA, ARMI, PROPULSORI, ARREDO") }, { TEXT("ROTELLA  /  Q E"), TEXT("cambia pezzo") },
+		{ TEXT("ARMI"), TEXT("sparano dal punto dove le metti (LMB in plancia, in volo)") }, { TEXT("PROPULSORI"), TEXT("+6% di velocita' ciascuno, fino a +60%") },
+		{ TEXT("DIFESA"), TEXT("corazza: i colpi la staccano di rado") }, { TEXT("N"), TEXT("esci dall'editor") },
 	};
 
 	// le schede

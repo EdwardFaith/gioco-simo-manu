@@ -2431,6 +2431,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
 		if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
 		MaxSpeed *= 1.f + 0.15f * GetDockedCount();   // MEGAZORD: ogni nave agganciata spinge
+		const FEyeShipStats ShipSt = GetShipStats();
+		if (!bHyper) { MaxSpeed *= 1.f + ShipSt.SpeedBonus; }   // EDITOR: i propulsori messi dal giocatore
+		if (ShipSt.Thrusters > 0 && Down(EKeys::W)) { UpdateThrusterFx(Dt, bBoost); }
 		// FASE D: con i motori rotti va piano (e l'ipervelocita' non parte)
 		const float Eng = GetEngineHealth();
 		MaxSpeed *= 0.3f + 0.7f * Eng;
@@ -2440,10 +2443,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			if (R) { R->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE IPERVELOCITA'"), 2.f, true); }
 		}
 		// la spinta (PlanetSide 2): W avanti, S frena e poi va indietro, senza tasti resta SOSPESA (o tiene la velocita')
-		if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
+		if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; ShipVel = FVector::ZeroVector; if (Hit(EKeys::X)) { AEyeSurvivor::Shake(this, GetShipCenter(), 0.6f, 6000.f); R->ShowMessage(TEXT("FERMA!"), 0.8f, true); } }   // X: FERMA DI COLPO, anche in ipervelocita'
+		else if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
 		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
 		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
-		else if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; }   // X: FRENO, ferma quasi subito
+		else if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; ShipVel = FVector::ZeroVector; if (Hit(EKeys::X)) { AEyeSurvivor::Shake(this, GetShipCenter(), 0.6f, 6000.f); } }   // X: FERMA DI COLPO, a qualsiasi velocita'
 		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, -1500.f * SpaceScale, Dt, FlySpeed > 0.f ? 30000.f : 2500.f); bHelmBrake = FlySpeed > 0.f; }
 		else if (FS.bHover) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, FlySpeed > 6000.f ? 9000.f : 2600.f); }
 		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Max(FlySpeed, 0.f), Dt, 1800.f); }
@@ -2537,6 +2541,26 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			R->ShowMessage(TEXT("PIU' SU NON SALE: SERVE IL NUCLEO CELESTE (AL TERMINALE DEL CANTIERE)"), 4.f, true);
 		}
 	}
+	// NON SI ENTRA NEL PIANETA: anche a 3 km/s il tratto di questo fotogramma si controlla tutto (Terra/EyeFlightControls)
+	if (LaunchTime > 2.5f && !bLanding && !bWrecking && WarpTime < 0.f)
+	{
+		const float Impact = EyeFlight::SweepGround(this, LaunchStart + ShipOffset, ShipVel, Dt, MinAlt * 0.5f, false);
+		if (Impact > 0.f)
+		{
+			FlySpeed = FMath::Min(FlySpeed, ShipVel.Size());
+			if (bHyper) { bHyper = false; if (R) { R->ShowMessage(TEXT("SUOLO! IPERVELOCITA' SPENTA"), 1.5f, true); } }
+			if (Impact > 2500.f && CrashCooldown <= 0.f)
+			{
+				CrashCooldown = 0.6f;
+				const FVector At = GetShipCenter() - FVector(0.f, 0.f, MinAlt * 0.5f);
+				AEyeSurvivor::Shake(this, At, FMath::Min(2.5f, Impact / 3000.f), 9000.f);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.6f, 20000.f); }
+				if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this)) { WW->DetonateFX(At, 600.f); }
+				DamageShip(FMath::Min(40.f, (Impact - 2500.f) / 300.f), At);
+				if (R && bSeated) { R->ShowMessage(FString::Printf(TEXT("SCHIANTO! SCAFO %d%%"), FMath::RoundToInt(ShipHull)), 2.f, true); }
+			}
+		}
+	}
 	ShipOffset += ShipVel * Dt;
 	// la prua gira (a mano: imbardata fino a 100 gradi al secondo, beccheggio 80), e in virata si piega
 	const float YawMax = bManual ? 100.f : 60.f;
@@ -2615,7 +2639,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				AEyeSurvivor::Shake(this, At, FMath::Min(2.5f, Speed / 3000.f), 9000.f);
 				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.6f, 20000.f); }
 				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, -Dir, 40, FLinearColor(1.f, 0.6f, 0.2f), 2500.f); }
-				const bool bPlow = Speed > 4500.f && Hits > 0;   // forte: passa attraverso
+				const bool bPlow = false;   // niente piu' "passa attraverso": ad alta velocita' finiva dentro il pianeta
 				if (bPlow)
 				{
 					ShipVel *= 0.6f;
@@ -2833,4 +2857,19 @@ void AEyeTerraBase::OrbitShift(const FVector& Pivot, const FVector& NewPivot, co
 		if (bHelmMouse) { P->SetView(HelmYaw, HelmPitch); }   // la vista del pilota e' la prua
 		P->Teleport(NewPivot + Rot.RotateVector(P->GetActorLocation() - Pivot));
 	}
+}
+
+void AEyeTerraBase::SpaceImpact(const FVector& Normal, float Push)
+{
+	// rimbalza: la parte di velocita' contro il sasso si gira e si smorza, poi una spinta via
+	const float Into = FVector::DotProduct(ShipVel, Normal);
+	if (Into < 0.f) { ShipVel -= Normal * Into * 1.5f; }
+	ShipVel += Normal * Push;
+	FlySpeed = 0.f;
+	bHyper = false;
+}
+
+float AEyeTerraBase::GetShipRadius() const
+{
+	return FMath::Max3(ShipMax.X - ShipMin.X, ShipMax.Y - ShipMin.Y, ShipMax.Z - ShipMin.Z) * VoxelSize * 0.45f;
 }

@@ -47,6 +47,9 @@ public:
 	int32 GetOwnerId() const { return OwnerId; }
 	bool IsPiloted() const { return bPiloted; }
 	FVector GetVelocity() const { return Vel; }
+	FVector GetPos() const { return Pos; }
+	/** SPAZIO (Space/EyeSpaceHazards): l'urto con un meteorite, la nave rimbalza via lungo Normal. */
+	void SpaceImpact(const FVector& Normal, float Push);
 
 	// le prove (EyeSpaceTest)
 	static AEyeWingShip* DebugCall(AEyeSurvivor* By, const FVector& At);
@@ -58,6 +61,8 @@ public:
 	static void UpdateBaseTest(AEyeTerraBase* Base);
 	/** -EyeHelmTest: il timone col mouse (stile PlanetSide 2) e la pagina COMANDI, con le foto. */
 	static void UpdateHelmTest(AEyeTerraBase* Base);
+	/** -EyeHazardTest: nella fascia di meteoriti con una pattuglia (foto dello scanner), poi uno schianto a 300 m/s. */
+	static void UpdateHazardTest(AEyeTerraBase* Base);
 	/** BASI DELLE FAZIONI: la tua nave nasce posata su una piazzola libera della base di casa (mai una dentro l'altra). */
 	static AEyeWingShip* ParkAtHomeBase(AEyeSurvivor* By);
 	/** Un posto libero (centro della nave, sul suolo) vicino a Want: una piazzola della base se sei li', se no accanto. */

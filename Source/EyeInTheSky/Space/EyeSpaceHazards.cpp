@@ -1,0 +1,417 @@
+#include "Space/EyeSpaceHazards.h"
+#include "Space/EyeTerraSpace.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWingShip.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraGen.h"
+#include "Terra/EyeSpiderBot.h"
+#include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
+#include "Core/EyeAssets.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Engine/DamageEvents.h"
+
+namespace
+{
+	constexpr float Cell = 50000.f;          // 500 m: i sassi nascono a celle
+	constexpr int32 Reach = 3;               // celle attorno alla camera (3,5 km)
+	constexpr float BeltLow = 450000.f, BeltHigh = 650000.f;   // la FASCIA (4,5 - 6,5 km di quota)
+	constexpr float FieldLow = 700000.f;     // sopra: campi sparsi
+	constexpr float SpaceFrom = 280000.f;    // sotto i 2,8 km niente (e' ancora cielo)
+	constexpr float BoltSpeed = 32000.f;
+
+	uint32 CellHash(const FIntVector& C)
+	{
+		uint32 H = (uint32)C.X * 73856093u ^ (uint32)C.Y * 19349663u ^ (uint32)C.Z * 83492791u;
+		H ^= H >> 13; H *= 0x5bd1e995u; H ^= H >> 15;
+		return H;
+	}
+
+	// i pezzi dei caccia di ogni fazione: offset (avanti X, lato Y, su Z), misura, se brilla
+	struct FPart { FVector Off; FVector Size; bool bGlow; };
+	const TArray<FPart>& Parts(int32 Faction)
+	{
+		static const TArray<FPart> Eye = {      // SEGUACI: cuneo tecnologico, ali larghe, occhio rosso in punta
+			{ FVector(0, 0, 0), FVector(620, 260, 120), false }, { FVector(-120, 0, 0), FVector(240, 980, 40), false },
+			{ FVector(-160, 0, 90), FVector(160, 60, 220), false }, { FVector(320, 0, 40), FVector(110, 110, 70), true },
+			{ FVector(-330, 200, 0), FVector(60, 90, 90), true }, { FVector(-330, -200, 0), FVector(60, 90, 90), true } };
+		static const TArray<FPart> Faithful = { // FEDELI: croce d'oro, alta, con l'aureola
+			{ FVector(0, 0, 0), FVector(720, 170, 170), false }, { FVector(120, 0, 0), FVector(170, 1080, 70), false },
+			{ FVector(-220, 0, 200), FVector(170, 60, 520), false }, { FVector(380, 0, 0), FVector(90, 300, 300), true },
+			{ FVector(-380, 0, 0), FVector(60, 120, 120), true } };
+		static const TArray<FPart> Fnord = {    // FNORD: insetto, addome grosso, ali sottili, occhi verdi
+			{ FVector(-220, 0, 0), FVector(520, 380, 320), false }, { FVector(140, 0, 20), FVector(300, 300, 260), false },
+			{ FVector(0, 380, 120), FVector(420, 700, 20), false }, { FVector(0, -380, 120), FVector(420, 700, 20), false },
+			{ FVector(310, 90, 60), FVector(80, 80, 80), true }, { FVector(310, -90, 60), FVector(80, 80, 80), true },
+			{ FVector(-480, 0, -40), FVector(120, 120, 120), true } };
+		return Faction == EyeFaction::Faithful ? Faithful : (Faction == EyeFaction::Fnord ? Fnord : Eye);
+	}
+	FLinearColor HullColor(int32 F)
+	{
+		return F == EyeFaction::Faithful ? FLinearColor(0.55f, 0.42f, 0.15f) : (F == EyeFaction::Fnord ? FLinearColor(0.12f, 0.22f, 0.1f) : FLinearColor(0.16f, 0.16f, 0.18f));
+	}
+	int32 HomeOwner(int32 Planet)
+	{
+		return Planet == 0 ? (int32)EyeFaction::Eye : (Planet == 3 ? (int32)EyeFaction::Faithful : (Planet == 8 ? (int32)EyeFaction::Fnord : -1));
+	}
+}
+
+AEyeSpaceHazards::AEyeSpaceHazards()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+AEyeSpaceHazards* AEyeSpaceHazards::Get(const UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return nullptr; }
+	static TWeakObjectPtr<AEyeSpaceHazards> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == World) { return Cached.Get(); }
+	for (TActorIterator<AEyeSpaceHazards> It(World); It; ++It) { Cached = *It; return *It; }
+	return nullptr;
+}
+
+void AEyeSpaceHazards::Ensure(UWorld* World)
+{
+	if (World && !Get(World))
+	{
+		World->SpawnActor<AEyeSpaceHazards>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+}
+
+bool AEyeSpaceHazards::PlayerShip(FVector& OutPos, float& OutR, FVector& OutVel) const
+{
+	AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+	if (!P || P->IsDead()) { return false; }
+	if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P))
+	{
+		OutPos = W->GetPos();
+		OutR = 550.f;
+		OutVel = W->GetVelocity();
+		return true;
+	}
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	{
+		FVector Off;
+		if (B->IsFlying() && (B->GetPilot() == P || B->IsAboard(P->GetActorLocation(), Off)))
+		{
+			OutPos = B->GetShipCenter();
+			OutR = B->GetShipRadius();
+			OutVel = B->GetShipVelocity();
+			return true;
+		}
+	}
+	return false;
+}
+
+void AEyeSpaceHazards::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Time += Dt;
+	HitCooldown -= Dt;
+	if (!RockISM)
+	{
+		auto Make = [this](const TCHAR* Shape) -> UInstancedStaticMeshComponent*
+		{
+			UInstancedStaticMeshComponent* I = NewObject<UInstancedStaticMeshComponent>(this);
+			I->SetupAttachment(RootComponent);
+			I->SetAbsolute(true, true, true);
+			I->SetStaticMesh(EyeAssets::Shape(Shape));
+			I->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			I->SetCastShadow(false);
+			I->bNeverDistanceCull = true;
+			I->RegisterComponent();
+			return I;
+		};
+		RockISM = Make(TEXT("Cube"));
+		EyeAssets::ApplySurface(RockISM, FLinearColor(0.07f, 0.06f, 0.055f), 0.95f, 0.f);   // roccia scura (al sole i chiari sembravano cartone)
+		BoltISM = Make(TEXT("Cube"));
+		EyeAssets::ApplyNeon(BoltISM, FLinearColor(1.f, 0.25f, 0.1f), 30.f);
+		for (int32 f = 0; f < EyeFaction::Count; ++f)
+		{
+			UInstancedStaticMeshComponent* Hull = Make(TEXT("Cube"));
+			EyeAssets::ApplySurface(Hull, HullColor(f), 0.45f, 0.6f);
+			UInstancedStaticMeshComponent* Glow = Make(TEXT("Cube"));
+			EyeAssets::ApplyNeon(Glow, EyeFaction::Color(f), 25.f);
+			ShipISM.Add(Hull);
+			ShipISM.Add(Glow);
+		}
+	}
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	const bool bSpace = AEyeTerraSpace::AltitudeOf(this, Cam) > SpaceFrom;
+	if (!bSpace)
+	{
+		if (Rocks.Num() > 0) { Rocks.Reset(); RockISM->ClearInstances(); LastCell = FIntVector(INT32_MAX); }
+		if (Fighters.Num() > 0 || Bolts.Num() > 0) { Fighters.Reset(); Bolts.Reset(); DrawFighters(); BoltISM->ClearInstances(); }
+		LastPlanet = -1;
+		return;
+	}
+	UpdateRocks(Cam);
+	CollideRocks(Dt);
+	UpdatePatrols(Dt, Cam);
+	UpdateBolts(Dt);
+	DrawFighters();
+}
+
+void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
+{
+	const FIntVector C(FMath::FloorToInt(Cam.X / Cell), FMath::FloorToInt(Cam.Y / Cell), FMath::FloorToInt(Cam.Z / Cell));
+	if (C == LastCell && !bRocksDirty) { return; }
+	LastCell = C;
+	bRocksDirty = false;
+	Rocks.Reset();
+	TArray<FTransform> X;
+	for (int32 dz = -Reach; dz <= Reach; ++dz)
+	for (int32 dy = -Reach; dy <= Reach; ++dy)
+	for (int32 dx = -Reach; dx <= Reach; ++dx)
+	{
+		const FIntVector K = C + FIntVector(dx, dy, dz);
+		const FVector Mid = (FVector(K) + FVector(0.5f)) * Cell;
+		const float Alt = AEyeTerraSpace::AltitudeOf(this, Mid);
+		const bool bBelt = Alt > BeltLow && Alt < BeltHigh;
+		if (!bBelt && Alt < FieldLow) { continue; }
+		const uint32 H = CellHash(K);
+		FRandomStream R((int32)(H & 0x7FFFFFFF));
+		if (R.FRand() > (bBelt ? 0.85f : 0.1f)) { continue; }
+		const int32 N = bBelt ? R.RandRange(4, 9) : R.RandRange(3, 7);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const uint64 Key = ((uint64)H << 8) | (uint64)i;
+			const FVector P = FVector(K) * Cell + FVector(R.FRand(), R.FRand(), R.FRand()) * Cell;
+			const float Pick = R.FRand();
+			const float Rad = Pick > 0.93f ? R.FRandRange(2500.f, 4500.f) : FMath::Lerp(180.f, 1500.f, Pick * Pick);
+			const FRotator Rot(R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f));
+			const FVector Sc = FVector(R.FRandRange(0.8f, 1.2f), R.FRandRange(0.7f, 1.1f), R.FRandRange(0.6f, 1.f)) * (Rad / 50.f);
+			if (Broken.Contains(Key)) { continue; }
+			Rocks.Add({ P, Rad, Key });
+			X.Add(FTransform(Rot, P, Sc));
+		}
+	}
+	RockISM->ClearInstances();
+	if (X.Num() > 0) { RockISM->AddInstances(X, false, false, false); }
+}
+
+void AEyeSpaceHazards::Burst(const FVector& P, float Size)
+{
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(P, Size);
+		FX->Sparks(P, FVector::UpVector, 30, FLinearColor(1.f, 0.55f, 0.2f), 2500.f);
+		FX->Smoke(P, 4, Size * 0.6f, FLinearColor(0.2f, 0.19f, 0.18f), 2.5f, 0.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), P, 1.f, FMath::FRandRange(0.8f, 1.1f), 30000.f); }
+}
+
+void AEyeSpaceHazards::CollideRocks(float Dt)
+{
+	FVector Pos, Vel;
+	float R = 0.f;
+	if (!PlayerShip(Pos, R, Vel) || HitCooldown > 0.f) { return; }
+	const FVector Prev = Pos - Vel * Dt;
+	for (int32 i = 0; i < Rocks.Num(); ++i)
+	{
+		const FRock& K = Rocks[i];
+		// a tutta velocita' si controlla il tratto, non solo il punto (niente sassi attraversati)
+		if (FMath::PointDistToSegment(K.Pos, Prev, Pos) > K.R + R) { continue; }
+		const FVector N = (Pos - K.Pos).GetSafeNormal();
+		const float Speed = FMath::Max(800.f, -FVector::DotProduct(Vel, N));
+		const FVector At = K.Pos + N * K.R;
+		AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+		if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P))
+		{
+			W->SpaceImpact(N, 1800.f);
+			P->TakeDamage(FMath::Clamp(Speed / 900.f, 2.f, 20.f), FDamageEvent(), nullptr, nullptr);
+		}
+		else if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+		{
+			B->SpaceImpact(N, 1800.f);
+			B->DamageShip(FMath::Clamp(Speed / 500.f, 2.f, 25.f), At);
+		}
+		AEyeSurvivor::Shake(this, At, FMath::Min(2.f, Speed / 3000.f), 9000.f);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.7f, 20000.f); }
+		if (P) { P->ShowMessage(TEXT("METEORITE! SCHIVALI (GUARDA LO SCANNER)"), 1.5f, true); }
+		if (K.R < 1600.f) { Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true; }
+		HitCooldown = 0.6f;
+		return;
+	}
+}
+
+void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
+{
+	FVector Pos, Vel;
+	float R = 0.f;
+	if (!PlayerShip(Pos, R, Vel)) { return; }
+	const FVector Fw = Vel.SizeSquared() > 10000.f ? Vel.GetSafeNormal() : FVector::ForwardVector;
+	const FVector Side = FVector::CrossProduct(Fw, FVector::UpVector).GetSafeNormal();
+	const int32 N = bAmbush ? 5 : 3 + FMath::RandRange(0, 1);
+	const FVector From = Pos + Fw * 60000.f + Side * FMath::FRandRange(-25000.f, 25000.f) + FVector(0, 0, FMath::FRandRange(-6000.f, 8000.f));
+	for (int32 i = 0; i < N; ++i)
+	{
+		FFighter F;
+		F.Pos = From + Side * (i - N / 2) * 2500.f - Fw * FMath::Abs(i - N / 2) * 1800.f;   // a cuneo
+		F.Vel = -Fw * 8000.f;
+		F.HP = 4.f;
+		F.FireT = 2.f + i * 0.4f;
+		F.Faction = (uint8)Faction;
+		F.Phase = i * 1.3f;
+		Fighters.Add(F);
+	}
+	if (AEyeSurvivor* P = EyeNet::LocalSurvivor(this))
+	{
+		P->ShowMessage(bAmbush ? FString::Printf(TEXT("IMBOSCATA DEI %s! SOPRAVVIVI PER SBARCARE"), EyeFaction::Name(Faction))
+			: FString::Printf(TEXT("PATTUGLIA DEI %s IN ARRIVO! (SCANNER)"), EyeFaction::Name(Faction)), 3.5f, true);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.8f, 0.7f); }
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(bAmbush ? TEXT("Ci aspettavano. Abbatti i caccia o non si scende.") : TEXT("Caccia nemici in avvicinamento. Muovi la nave e spara!")); }
+	}
+}
+
+void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
+{
+	FVector Ship, ShipVel;
+	float ShipR = 0.f;
+	const bool bShip = PlayerShip(Ship, ShipR, ShipVel);
+	const UEyeSessions* Ses = UEyeSessions::Get(this);
+	const int32 Mine = Ses ? Ses->GetFaction() : 0;
+	// i pianeti di casa delle fazioni: chi non e' dei loro trova l'IMBOSCATA appena arriva in orbita
+	const int32 Here = EyeTerra::PlanetAtWorld(Cam.X);
+	if (bShip && Here != LastPlanet)
+	{
+		LastPlanet = Here;
+		const int32 HomeF = HomeOwner(Here);
+		if (HomeF >= 0 && HomeF != Mine && Fighters.Num() == 0) { SpawnPatrol(HomeF, true); }
+	}
+	if (bShip && Fighters.Num() == 0)
+	{
+		PatrolTimer -= Dt;
+		if (PatrolTimer <= 0.f)
+		{
+			PatrolTimer = FMath::FRandRange(70.f, 120.f);
+			SpawnPatrol((Mine + FMath::RandRange(1, 2)) % EyeFaction::Count, false);
+		}
+	}
+	for (int32 i = Fighters.Num() - 1; i >= 0; --i)
+	{
+		FFighter& F = Fighters[i];
+		if (!bShip || FVector::Dist(F.Pos, Ship) > 1500000.f)
+		{
+			Fighters.RemoveAt(i);   // persi di vista: tornano a casa
+			continue;
+		}
+		// girano attorno alla nave a 250-400 m e la tagliano in passate
+		const float A = Time * 0.5f + F.Phase;
+		const FVector Off = FVector(FMath::Cos(A), FMath::Sin(A), 0.35f * FMath::Sin(A * 1.7f)) * (25000.f + 15000.f * FMath::Sin(A * 0.3f + F.Phase));
+		const FVector To = Ship + Off - F.Pos;
+		const float Speed = FMath::Clamp(To.Size() * 0.6f, 5000.f, ShipVel.Size() + 12000.f);
+		F.Vel = FMath::VInterpTo(F.Vel, To.GetSafeNormal() * Speed, Dt, 1.4f);
+		F.Pos += F.Vel * Dt;
+		F.FireT -= Dt;
+		const float D = FVector::Dist(F.Pos, Ship);
+		if (F.FireT <= 0.f && D < 70000.f)
+		{
+			F.FireT = FMath::FRandRange(1.3f, 2.3f);
+			const FVector Lead = Ship + ShipVel * (D / BoltSpeed) + FMath::VRand() * 300.f;
+			Bolts.Add({ F.Pos, (Lead - F.Pos).GetSafeNormal() * BoltSpeed + F.Vel * 0.3f, 0.f });
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("laser"), F.Pos, 0.7f, F.Faction == EyeFaction::Fnord ? 0.6f : 1.2f, 25000.f); }
+		}
+	}
+}
+
+void AEyeSpaceHazards::UpdateBolts(float Dt)
+{
+	FVector Ship, ShipVel;
+	float ShipR = 0.f;
+	const bool bShip = PlayerShip(Ship, ShipR, ShipVel);
+	TArray<FTransform> X;
+	for (int32 i = Bolts.Num() - 1; i >= 0; --i)
+	{
+		FBolt& B = Bolts[i];
+		const FVector Prev = B.Pos;
+		B.Pos += B.Vel * Dt;
+		B.Life += Dt;
+		if (bShip && FMath::PointDistToSegment(Ship, Prev, B.Pos) < ShipR)
+		{
+			AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+			if (AEyeWingShip::PilotedBy(P)) { P->TakeDamage(4.f, FDamageEvent(), nullptr, nullptr); }
+			else if (AEyeTerraBase* Base = AEyeTerraBase::Get(this)) { Base->DamageShip(2.5f, B.Pos); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(B.Pos, -B.Vel.GetSafeNormal(), 16, FLinearColor(1.f, 0.4f, 0.1f), 1500.f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_hit"), B.Pos, 1.f, 1.f, 9000.f); }
+			AEyeSurvivor::Shake(this, B.Pos, 0.4f, 5000.f);
+			Bolts.RemoveAt(i);
+			continue;
+		}
+		if (B.Life > 4.f) { Bolts.RemoveAt(i); continue; }
+		X.Add(FTransform(B.Vel.Rotation(), B.Pos, FVector(4.f, 0.35f, 0.35f)));
+	}
+	BoltISM->ClearInstances();
+	if (X.Num() > 0) { BoltISM->AddInstances(X, false, false, false); }
+}
+
+void AEyeSpaceHazards::DrawFighters()
+{
+	TArray<FTransform> X[6];
+	for (const FFighter& F : Fighters)
+	{
+		const FQuat Q = FRotator(F.Vel.Rotation().Pitch, F.Vel.Rotation().Yaw, FMath::Sin(Time * 2.f + F.Phase) * 30.f).Quaternion();
+		for (const FPart& Pt : Parts(F.Faction))
+		{
+			X[F.Faction * 2 + (Pt.bGlow ? 1 : 0)].Add(FTransform(Q, F.Pos + Q.RotateVector(Pt.Off), Pt.Size / 100.f));
+		}
+	}
+	for (int32 k = 0; k < ShipISM.Num() && k < 6; ++k)
+	{
+		ShipISM[k]->ClearInstances();
+		if (X[k].Num() > 0) { ShipISM[k]->AddInstances(X[k], false, false, false); }
+	}
+}
+
+bool AEyeSpaceHazards::ShotHit(const FVector& P)
+{
+	for (int32 i = 0; i < Fighters.Num(); ++i)
+	{
+		FFighter& F = Fighters[i];
+		if (FVector::DistSquared(F.Pos, P) > FMath::Square(650.f)) { continue; }
+		F.HP -= 1.f;
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
+		if (F.HP <= 0.f)
+		{
+			Burst(F.Pos, 900.f);
+			Fighters.RemoveAt(i);
+			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
+			{
+				Me->ShowMessage(Fighters.Num() == 0 ? TEXT("PATTUGLIA DISTRUTTA!") : TEXT("CACCIA ABBATTUTO!"), 2.f, true);
+			}
+		}
+		return true;
+	}
+	for (int32 i = 0; i < Rocks.Num(); ++i)
+	{
+		const FRock& K = Rocks[i];
+		if (FVector::DistSquared(K.Pos, P) > FMath::Square(K.R)) { continue; }
+		if (K.R < 1600.f) { Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true; }
+		else if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, (P - K.Pos).GetSafeNormal(), 20, FLinearColor(0.8f, 0.7f, 0.6f), 1800.f); }
+		return true;
+	}
+	return false;
+}
+
+void AEyeSpaceHazards::GetBlips(TArray<FBlip>& Out) const
+{
+	for (const FFighter& F : Fighters)
+	{
+		Out.Add({ F.Pos, 0, FString::Printf(TEXT("CACCIA %s"), EyeFaction::Name(F.Faction)) });
+	}
+	// i sassi piu' vicini (lo scanner ne mostra un po', non tutta la fascia)
+	FVector Ship, V;
+	float R = 0.f;
+	if (!PlayerShip(Ship, R, V)) { return; }
+	TArray<const FRock*> Near;
+	for (const FRock& K : Rocks) { if (FVector::DistSquared(K.Pos, Ship) < FMath::Square(60000.f)) { Near.Add(&K); } }
+	Near.Sort([&Ship](const FRock& A, const FRock& B) { return FVector::DistSquared(A.Pos, Ship) < FVector::DistSquared(B.Pos, Ship); });
+	for (int32 i = 0; i < Near.Num() && i < 14; ++i) { Out.Add({ Near[i]->Pos, 2, TEXT("METEORITE") }); }
+}

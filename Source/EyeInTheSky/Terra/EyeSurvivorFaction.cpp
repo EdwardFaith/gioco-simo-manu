@@ -1,0 +1,228 @@
+// EYE IN THE SKY - L'ASPETTO DELLA PROPRIA FAZIONE, anche per se stessi (armi in mano, braccia, gambe, corpo).
+//
+// SEGUACI DELL'OCCHIO: tecnologia. Polimero nero e canna di metallo azzurrato, strisce rosse che brillano, bracciali
+//   con l'occhio rosso, ginocchiere corazzate.
+// FEDELI: occulto. Avorio e bronzo dorato, fasce d'oro sulle canne, rune che brillano, rosari, tonaca chiara.
+// FNORD: bio-insetto. Chitina verde, sacche che brillano di verde, spine e mandibole sulle armi, artigli sulle mani,
+//   placche e aculei sulle gambe, antenne.
+//
+// Ogni pezzo del modello si registra mentre si costruisce (AEyeSurvivor::Box con BuildTag): qui si ricolora secondo la
+// fazione, e si aggiungono i pezzi propri della fazione (tolti e rifatti se la fazione cambia nel menu).
+#include "Terra/EyeSurvivor.h"
+#include "Net/EyeNetTypes.h"
+#include "Camera/CameraComponent.h"
+
+namespace
+{
+	enum EKind : uint8 { KWood, KMetal, KBrass, KPoly, KOther };
+
+	EKind Classify(const FLinearColor& C, float Em, float Metal)
+	{
+		if (Em > 0.f) { return KOther; }
+		if (C.R > 0.4f && C.G > 0.25f && C.B < 0.2f) { return KBrass; }
+		if (C.R > 0.08f && C.R > C.G * 1.6f && C.B < C.G) { return KWood; }
+		const float Mx = FMath::Max3(C.R, C.G, C.B);
+		if (Mx < 0.2f && Metal > 0.5f) { return KMetal; }
+		if (Mx < 0.05f) { return KPoly; }
+		return KOther;
+	}
+	float Lum(const FLinearColor& C) { return C.R * 0.3f + C.G * 0.59f + C.B * 0.11f; }
+}
+
+void AEyeSurvivor::UpdateFactionLook()
+{
+	if (bRemote) { return; }
+	if (Faction != LookFaction) { ApplyFactionLook(Faction); }
+}
+
+void AEyeSurvivor::ApplyFactionLook(int32 F)
+{
+	LookFaction = F;
+	for (const TWeakObjectPtr<USceneComponent>& X : FactionExtras) { if (X.IsValid()) { X->DestroyComponent(); } }
+	FactionExtras.Reset();
+	const bool bTech = F == EyeFaction::Eye, bHoly = F == EyeFaction::Faithful, bBug = F == EyeFaction::Fnord;
+	const FLinearColor Glow = EyeFaction::Color(F);
+
+	// --- I colori ---
+	auto Set = [](UStaticMeshComponent* M, const FLinearColor& C, float Em, float Rough, float Metal)
+	{
+		M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+		M->SetCustomPrimitiveDataFloat(4, Rough);
+		M->SetCustomPrimitiveDataFloat(5, Metal);
+	};
+	for (const FEyeSkinRec& R : SkinRecs)
+	{
+		UStaticMeshComponent* M = R.C.Get();
+		if (!M) { continue; }
+		if (R.Tag == 1)
+		{
+			switch (Classify(R.Color, R.Em, R.Metal))
+			{
+			case KWood:
+				if (bTech) { Set(M, FLinearColor(0.02f, 0.022f, 0.027f), 0.f, 0.5f, 0.2f); }
+				else if (bHoly) { Set(M, FLinearColor(0.56f, 0.5f, 0.38f), 0.f, 0.55f, 0.f); }   // avorio
+				else { Set(M, FLinearColor(0.03f, 0.055f, 0.018f), 0.f, 0.22f, 0.1f); }           // chitina
+				break;
+			case KMetal:
+				if (bTech) { Set(M, FLinearColor(0.085f, 0.095f, 0.115f), 0.f, 0.22f, 1.f); }
+				else if (bHoly) { Set(M, FLinearColor(0.3f, 0.2f, 0.06f), 0.f, 0.3f, 1.f); }      // bronzo dorato
+				else { Set(M, FLinearColor(0.022f, 0.038f, 0.018f), 0.f, 0.2f, 0.3f); }           // carapace
+				break;
+			case KBrass:
+				if (bTech) { Set(M, FLinearColor(1.f, 0.12f, 0.06f), 3.f, 0.4f, 0.f); }
+				else if (bHoly) { Set(M, FLinearColor(1.f, 0.78f, 0.3f), 2.f, 0.3f, 1.f); }
+				else { Set(M, FLinearColor(0.3f, 1.f, 0.35f), 3.f, 0.3f, 0.f); }
+				break;
+			case KPoly:
+				if (bTech) { Set(M, FLinearColor(0.015f, 0.015f, 0.02f), 0.f, 0.6f, 0.1f); }
+				else if (bHoly) { Set(M, FLinearColor(0.03f, 0.014f, 0.01f), 0.f, 0.7f, 0.f); }   // cuoio nero
+				else { Set(M, FLinearColor(0.22f, 0.07f, 0.06f), 0.f, 0.35f, 0.f); }              // carne
+				break;
+			default:
+				Set(M, R.Color, R.Em, R.Rough, R.Metal);
+				break;
+			}
+		}
+		else
+		{
+			// mani e corpo: la tinta della fazione (chiara e calda per i Fedeli, chitina per gli Fnord, nero-acciaio per i Seguaci)
+			if (R.Em > 0.f) { Set(M, R.Color, R.Em, R.Rough, R.Metal); continue; }
+			const float L = Lum(R.Color);
+			const FLinearColor Tint = bHoly ? FLinearColor(1.7f, 1.45f, 1.0f) * 3.2f : (bBug ? FLinearColor(0.75f, 1.2f, 0.45f) * 1.6f : FLinearColor(0.75f, 0.78f, 0.9f) * 1.1f);
+			const FLinearColor C = FMath::Lerp(R.Color, Tint * L, bTech ? 0.6f : 0.85f);
+			Set(M, C, 0.f, bBug ? 0.25f : R.Rough, bBug ? 0.15f : (bTech ? FMath::Max(R.Metal, 0.3f) : R.Metal));
+		}
+	}
+
+	// --- I pezzi della fazione ---
+	auto Add = [this](USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot, const TCHAR* Shape) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* M = Box(Parent, Loc, Size, C, Rough, Metal, Em, Rot, Shape);
+		FactionExtras.Add(M);
+		return M;
+	};
+	const FLinearColor Dark(0.07f, 0.075f, 0.09f), Gold(0.55f, 0.38f, 0.1f), Ivory(0.6f, 0.55f, 0.42f), Chitin(0.06f, 0.1f, 0.03f), BugGlow(0.3f, 1.f, 0.35f), Red(1.f, 0.1f, 0.05f), GoldGlow(1.f, 0.75f, 0.3f);
+	// le armi: lungo i fianchi e sotto la canna (mai sopra: la linea di mira resta libera)
+	for (int32 i = 0; i < NumGuns; ++i)
+	{
+		FEyeGun& G = Guns[i];
+		if (!G.Model || !G.Muzzle) { continue; }
+		const FVector Mz = G.Muzzle->GetRelativeLocation();
+		const float MX = FMath::Max(Mz.X, 10.f), MZ = Mz.Z;
+		if (bTech)
+		{
+			for (int32 s : { -1, 1 }) { Add(G.Model, FVector(MX * 0.45f, s * 2.7f, MZ - 0.8f), FVector(MX * 0.55f, 0.2f, 0.35f), Red, 0.4f, 0.f, 2.f, FRotator::ZeroRotator, TEXT("Cube")); }
+			Add(G.Model, FVector(MX * 0.7f, 0.f, MZ - 3.4f), FVector(4.f, 2.4f, 1.6f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));       // l'emettitore
+			Add(G.Model, FVector(MX * 0.7f + 2.1f, 0.f, MZ - 3.4f), FVector(0.3f, 1.4f, 1.f), Red, 0.4f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Cube"));
+			Add(G.Model, FVector(-1.f, 2.6f, MZ - 1.5f), FVector(2.2f, 0.6f, 2.2f), Red, 0.3f, 0.f, 5.f, FRotator::ZeroRotator, TEXT("Sphere"));        // l'occhio sul fianco
+		}
+		else if (bHoly)
+		{
+			for (float K : { 0.55f, 0.8f }) { Add(G.Model, FVector(MX * K, 0.f, MZ), FVector(3.6f, 3.6f, 0.9f), Gold, 0.25f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder")); }   // le fasce d'oro
+			for (int32 s : { -1, 1 })
+			{
+				for (int32 k = 0; k < 3; ++k) { Add(G.Model, FVector(MX * 0.25f + k * 2.2f, s * 2.4f, MZ - 1.2f + (k % 2) * 0.7f), FVector(1.2f, 0.2f, 0.9f), GoldGlow, 0.3f, 0.f, 2.5f, FRotator(0.f, 0.f, k * 25.f), TEXT("Cube")); }   // le rune
+			}
+			Add(G.Model, FVector(-4.f, 0.f, -9.f), FVector(0.4f, 0.4f, 5.f), Gold, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));          // la catenella
+			Add(G.Model, FVector(-4.f, 0.f, -12.f), FVector(2.2f, 2.f, 2.4f), Ivory, 0.5f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));          // il teschietto
+			Add(G.Model, FVector(-3.2f, 0.f, -11.8f), FVector(0.6f, 1.4f, 0.5f), GoldGlow, 0.3f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Cube"));
+		}
+		else
+		{
+			for (int32 k = 0; k < 3; ++k) { Add(G.Model, FVector(MX * (0.3f + 0.17f * k), 0.f, MZ - 3.6f), FVector(4.5f, 0.9f, 0.9f), Chitin, 0.2f, 0.2f, 0.f, FRotator(35.f, 0.f, 0.f), TEXT("Cube")); }   // le spine sotto
+			for (int32 s : { -1, 1 })
+			{
+				Add(G.Model, FVector(MX * 0.38f, s * 2.6f, MZ - 1.6f), FVector(4.f, 2.6f, 2.8f), BugGlow, 0.3f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Sphere"));        // le sacche
+				Add(G.Model, FVector(MX + 1.4f, s * 1.5f, MZ), FVector(4.f, 0.8f, 0.9f), Chitin, 0.2f, 0.2f, 0.f, FRotator(0.f, s * 22.f, 0.f), TEXT("Cube"));         // le mandibole
+			}
+		}
+	}
+	// le braccia e le mani
+	for (const TPair<TWeakObjectPtr<USceneComponent>, uint8>& HB : HandBones)
+	{
+		USceneComponent* B = HB.Key.Get();
+		if (!B) { continue; }
+		const bool bForearm = HB.Value == 1 || HB.Value == 3;
+		if (bForearm)
+		{
+			if (bTech)
+			{
+				Add(B, FVector(-9.f, 0.f, 0.f), FVector(8.4f, 8.6f, 9.f), Dark, 0.3f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder"));    // il bracciale
+				Add(B, FVector(-9.f, 0.f, 4.5f), FVector(6.f, 0.5f, 0.9f), Red, 0.4f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cube"));
+				Add(B, FVector(-13.f, 0.f, 4.4f), FVector(2.f, 2.f, 1.f), Red, 0.3f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			}
+			else if (bHoly)
+			{
+				for (float X : { -6.f, -12.f }) { Add(B, FVector(X, 0.f, 0.f), FVector(8.6f, 8.6f, 1.2f), Gold, 0.25f, 1.f, 0.f, FRotator(90.f, 0.f, 0.f), TEXT("Cylinder")); }
+				Add(B, FVector(-9.f, 0.f, 4.4f), FVector(4.f, 0.3f, 1.4f), GoldGlow, 0.3f, 0.f, 2.5f, FRotator::ZeroRotator, TEXT("Cube"));
+				for (int32 k = 0; k < 4; ++k) { Add(B, FVector(-3.5f - k * 1.6f, 0.f, -4.5f - (k % 2) * 0.6f), FVector(1.3f, 1.3f, 1.3f), Ivory, 0.4f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); }   // il rosario
+			}
+			else
+			{
+				for (int32 k = 0; k < 3; ++k) { Add(B, FVector(-6.f - k * 6.f, 0.f, 3.3f), FVector(5.5f, 7.f, 2.6f), Chitin, 0.2f, 0.2f, 0.f, FRotator(-8.f, 0.f, 0.f), TEXT("Sphere")); }   // le placche
+				for (float X : { -10.f, -16.f }) { Add(B, FVector(X, 0.f, 5.f), FVector(5.f, 0.8f, 0.8f), Chitin * 0.6f, 0.2f, 0.2f, 0.f, FRotator(-40.f, 0.f, 0.f), TEXT("Cube")); }   // gli aculei
+				Add(B, FVector(-14.f, 0.f, -4.f), FVector(3.f, 3.f, 3.f), BugGlow, 0.3f, 0.f, 3.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			}
+		}
+		else if (bBug)
+		{
+			// gli artigli sul dorso della mano
+			for (int32 k = 0; k < 3; ++k) { Add(B, FVector(3.f, HB.Value == 0 ? 3.2f : 0.f, (HB.Value == 0 ? 1.f : 2.f) - k * 2.f), FVector(4.f, 0.7f, 0.7f), Chitin * 0.5f, 0.2f, 0.2f, 0.f, FRotator(-15.f, 0.f, 0.f), TEXT("Cube")); }
+		}
+		else if (bTech)
+		{
+			Add(B, FVector(-0.6f, HB.Value == 0 ? 3.4f : 0.f, 1.5f), FVector(3.f, 0.5f, 2.f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube"));   // la piastra del guanto
+		}
+	}
+	// le gambe (si vedono guardando in basso) e il busto (in terza persona)
+	TArray<UStaticMeshComponent*> Upper;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		if (BodyKnee[s])
+		{
+			if (bTech) { Add(BodyKnee[s], FVector(8.f, 0.f, 0.f), FVector(6.f, 12.f, 12.f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); Add(BodyKnee[s], FVector(11.f, 0.f, 0.f), FVector(1.f, 4.f, 1.f), Red, 0.3f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cube")); }
+			else if (bHoly) { Add(BodyKnee[s], FVector(7.f, 0.f, -18.f), FVector(3.f, 13.f, 30.f), Gold, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube")); }   // gli schinieri d'oro
+			else
+			{
+				Add(BodyKnee[s], FVector(8.f, 0.f, 2.f), FVector(10.f, 3.f, 3.f), Chitin * 0.6f, 0.2f, 0.2f, 0.f, FRotator(-30.f, 0.f, 0.f), TEXT("Cube"));   // lo sperone del ginocchio
+				Add(BodyKnee[s], FVector(4.f, 0.f, -16.f), FVector(8.f, 14.f, 26.f), Chitin, 0.2f, 0.2f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			}
+		}
+		if (BodyHip[s] && bHoly)
+		{
+			Upper.Add(Add(BodyHip[s], FVector(4.f, 0.f, -26.f), FVector(4.f, 18.f, 44.f), Ivory, 0.8f, 0.f, 0.f, FRotator(-6.f, 0.f, 0.f), TEXT("Cube")));   // la tonaca
+		}
+	}
+	if (BodyTorso)
+	{
+		if (bBug)
+		{
+			for (int32 s : { -1, 1 })
+			{
+				Upper.Add(Add(BodyTorso, FVector(6.f, s * 5.f, 88.f), FVector(1.f, 1.f, 22.f), Chitin, 0.2f, 0.2f, 0.f, FRotator(25.f, 0.f, s * 20.f), TEXT("Cylinder")));   // le antenne
+				Upper.Add(Add(BodyTorso, FVector(12.f, s * 4.f, 64.f), FVector(8.f, 2.f, 2.f), Chitin * 0.5f, 0.2f, 0.2f, 0.f, FRotator(-20.f, s * 25.f, 0.f), TEXT("Cube")));   // le mandibole
+				Upper.Add(Add(BodyTorso, FVector(-24.f, s * 14.f, 30.f), FVector(4.f, 26.f, 50.f), Chitin, 0.15f, 0.3f, 0.f, FRotator(10.f, 0.f, s * -25.f), TEXT("Sphere")));   // le elitre
+				Upper.Add(Add(BodyTorso, FVector(9.f, s * 5.f, 73.f), FVector(4.f, 4.f, 4.f), BugGlow, 0.3f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Sphere")));   // gli occhi
+			}
+		}
+		else if (bHoly)
+		{
+			Upper.Add(Add(BodyTorso, FVector(0.f, 0.f, 95.f), FVector(26.f, 26.f, 1.5f), GoldGlow, 0.3f, 0.f, 2.f, FRotator::ZeroRotator, TEXT("Cylinder")));   // l'aureola
+			Upper.Add(Add(BodyTorso, FVector(14.f, 0.f, 30.f), FVector(1.f, 4.f, 16.f), Gold, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube")));    // la croce sul petto
+			Upper.Add(Add(BodyTorso, FVector(14.f, 0.f, 34.f), FVector(1.f, 12.f, 3.f), Gold, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube")));
+		}
+		else
+		{
+			Upper.Add(Add(BodyTorso, FVector(10.f, 0.f, 73.f), FVector(6.f, 18.f, 6.f), Dark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Cube")));     // il visore
+			Upper.Add(Add(BodyTorso, FVector(13.f, 0.f, 73.f), FVector(1.f, 14.f, 2.f), Red, 0.3f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Cube")));
+			Upper.Add(Add(BodyTorso, FVector(16.f, 0.f, 30.f), FVector(2.f, 6.f, 6.f), Red, 0.3f, 0.f, 5.f, FRotator::ZeroRotator, TEXT("Sphere")));    // l'occhio sul petto
+		}
+	}
+	for (UStaticMeshComponent* M : Upper)
+	{
+		M->SetOwnerNoSee(true);   // chi lo indossa non vede il proprio busto (solo l'ombra)
+		M->bCastHiddenShadow = true;
+		M->SetCastShadow(true);
+	}
+	RefreshViewModel();   // i pezzi nuovi sulle armi: disegnati in prima persona come il resto
+}

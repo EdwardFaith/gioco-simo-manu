@@ -281,7 +281,7 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 	Look.SunIntensity *= FMath::Lerp(0.12f, 1.f, BlinkMul);
 	Look.SkyLight *= FMath::Lerp(0.4f, 1.f, BlinkMul);
 	// fissarlo fa male
-	if (Player && Stare > 0.85f && !Player->IsDead())
+	if (Player && Stare > 0.85f && !Player->IsDead() && AEyeTerraSpace::SpaceAlpha(this) < 0.3f)   // nello spazio fissarlo non acceca (era un lampo bianco fastidioso)
 	{
 		Player->Glare(Dt);
 	}

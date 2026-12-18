@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraPlaces.h"
+#include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
@@ -922,7 +923,7 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 		const float D = FVector2D::Distance(FVector2D(Me), FVector2D(P.Center) * VoxelSize);
 		const float R = (P.Type == EPlace::Supermarket ? FMath::Max(P.Radius, P.Floor) : P.Radius) * VoxelSize;
 		// scoperto
-		if (D < R + 2500.f && !Visited.Contains(P.Id))
+		if (D < R + 2500.f && !Visited.Contains(P.Id) && AEyeTerraSpace::AltitudeOf(this, Me) < 150000.f)   // dallo spazio non si "scopre" niente (Simo)
 		{
 			Visited.Add(P.Id);
 			Known.Add(P.Id, P);

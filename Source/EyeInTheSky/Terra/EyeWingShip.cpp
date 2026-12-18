@@ -2,6 +2,7 @@
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeFlightControls.h"
+#include "Space/EyeSpaceHazards.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraGen.h"
@@ -155,6 +156,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 	if (bBaseTest) { UpdateBaseTest(Base); }
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest) { UpdateHelmTest(Base); }
+	static const bool bHazTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHazardTest"));
+	if (bHazTest) { UpdateHazardTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
@@ -496,10 +499,11 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	const bool bBoost = !bMenu && Down(EKeys::LeftShift);
 	float MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;
 	if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
-	if (bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 400000.f); }
+	if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; Vel = FVector::ZeroVector; }   // X: FERMA DI COLPO, anche in ipervelocita'
+	else if (bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 400000.f); }
 	else if (bHyper) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }
 	else if (!bMenu && Down(EKeys::W)) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
-	else if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; }   // X: FRENO
+	else if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; Vel = FVector::ZeroVector; }   // X: FERMA DI COLPO, a qualsiasi velocita'
 	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, -1500.f * SpaceScale, Dt, Throttle > 0.f ? 30000.f : 2500.f); }   // frena, poi indietro
 	else if (EyeFlight::Get().bHover) { Throttle = FMath::FInterpConstantTo(Throttle, 0.f, Dt, Throttle > 6000.f ? 9000.f : 2600.f); }   // PlanetSide 2: resta sospesa
 	else { Throttle = FMath::FInterpConstantTo(Throttle, FMath::Max(Throttle, 0.f), Dt, 1800.f); }
@@ -527,6 +531,18 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	const FVector Want = Rot.Vector() * Throttle + FVector(0.f, 0.f, Vert * 3000.f * SpaceScale) + Right * Side * 2000.f * SpaceScale;
 	const bool bBrake = !bMenu && (Down(EKeys::X) || (Down(EKeys::S) && Throttle > 0.f));
 	Vel = FMath::VInterpTo(Vel, Want, Dt, bHyper ? 1.2f : (bBrake ? (Down(EKeys::X) ? 14.f : 7.f) : 2.f));   // in frenata si ferma in un attimo
+	// NON SI ENTRA NEL PIANETA (prima la navetta attraversava tutto): il tratto del fotogramma si controlla tutto
+	if (const float Impact = EyeFlight::SweepGround(this, Pos, Vel, Dt, 450.f, true); Impact > 0.f)
+	{
+		Throttle = FMath::Min(Throttle, Vel.Size());
+		if (bHyper) { bHyper = false; Me->ShowMessage(TEXT("SUOLO! IPERVELOCITA' SPENTA"), 1.5f, true); }
+		if (Impact > 2500.f)
+		{
+			AEyeSurvivor::Shake(this, Pos, FMath::Min(2.f, Impact / 3000.f), 6000.f);
+			Sfx(this, TEXT("metal_break"), Pos, 1.f, 0.7f);
+			Me->ShowMessage(TEXT("SCHIANTO!"), 1.2f, true);
+		}
+	}
 	Pos += Vel * Dt;
 	if (!bMenu && Down(EKeys::LeftMouseButton)) { FireGuns(Me); }
 	if (Engine) { Engine->SetIntensity(FMath::Clamp(Throttle / 4500.f, 0.05f, 2.f) * 50000.f); }
@@ -1482,6 +1498,78 @@ void AEyeWingShip::UpdateHelmTest(AEyeTerraBase* Base)
 	else if (Step == 6 && T > 34.f)
 	{
 		UE_LOG(LogTemp, Display, TEXT("EyeHelmTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+	}
+}
+
+void AEyeWingShip::SpaceImpact(const FVector& Normal, float Push)
+{
+	const float Into = FVector::DotProduct(Vel, Normal);
+	if (Into < 0.f) { Vel -= Normal * Into * 1.5f; }
+	Vel += Normal * Push;
+	Throttle = 0.f;
+	bHyper = false;
+}
+
+void AEyeWingShip::UpdateHazardTest(AEyeTerraBase* Base)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	UWorld* World = Base->GetWorld();
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
+	if (!World || !Me) { return; }
+	const float Dt = World->GetDeltaSeconds();
+	T += Dt;
+	AEyeWingShip* W = Mine(Base);
+	if (Step == 0 && T > 20.f)
+	{
+		W = DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 560000.f));
+		if (W) { W->SitDown(Me); }
+		Step = 1;
+	}
+	else if (Step == 1 && T > 25.f && W)
+	{
+		if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(Base)) { Hz->SpawnPatrol((Me->GetFaction() + 1) % EyeFaction::Count, false); }
+		Step = 2;
+	}
+	else if (Step == 2 && W)
+	{
+		W->Throttle = 2500.f;   // avanti piano, nella fascia
+		if (T > 31.f)
+		{
+			const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(Base);
+			UE_LOG(LogTemp, Display, TEXT("EyeHazardTest: quota %.0f m, caccia %d, vita %.0f"), AEyeTerraSpace::AltitudeOf(Base, W->Pos) / 100.f, Hz ? Hz->NumFighters() : -1, Me->GetHealth());
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeHazard"), true, false);
+			Step = 3;
+		}
+	}
+	else if (Step == 3 && T > 33.f && W)
+	{
+		// lo schianto: giu' a 300 m/s verso il suolo da 150 m
+		W->Pos = Me->GetActorLocation();
+		W->Pos.Z = (W->GetWorld() ? 0.f : 0.f);
+		const float Ground = W->Pos.Z;
+		(void)Ground;
+		W->Pos = FVector(W->Pos.X, W->Pos.Y, 0.f);
+		const float AltNow = AEyeTerraSpace::AltitudeOf(Base, W->Pos);
+		W->Pos.Z += 15000.f - AltNow;
+		W->Vel = FVector(8000.f, 0.f, -30000.f);
+		W->Throttle = 0.f;
+		W->ApplyTransform();
+		Step = 4;
+	}
+	else if (Step == 4 && W)
+	{
+		W->Vel.Z = FMath::Min(W->Vel.Z, -30000.f);   // continua a spingere giu' come un pazzo
+		if (T > 36.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeHazardTest: dopo lo schianto quota %.1f m (deve restare sopra 0), vita %.0f"), AEyeTerraSpace::AltitudeOf(Base, W->Pos) / 100.f, Me->GetHealth());
+			Step = 5;
+		}
+	}
+	else if (Step == 5 && T > 37.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeHazardTest: fine"));
 		FGenericPlatformMisc::RequestExit(false);
 	}
 }

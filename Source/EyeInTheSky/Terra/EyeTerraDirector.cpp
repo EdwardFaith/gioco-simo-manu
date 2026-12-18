@@ -368,6 +368,13 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	}
 	// Sott'acqua: tutto verde e cieco
 	FPostProcessSettings& PS = Post->Settings;
+	// NELLO SPAZIO niente riflessi di lente, poco bloom e niente mosso (davano un riflesso fastidioso sul nero) - Claude di Simo
+	{
+		const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
+		PS.LensFlareIntensity = 0.35f * (1.f - SpaceK);
+		PS.BloomIntensity = FMath::Lerp(0.9f, 0.25f, SpaceK);
+		PS.MotionBlurAmount = FMath::Lerp(0.3f, 0.f, SpaceK);
+	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;
 	PS.SceneColorTint = bUnder ? FLinearColor(0.35f, 0.7f, 0.3f) : FLinearColor::White;

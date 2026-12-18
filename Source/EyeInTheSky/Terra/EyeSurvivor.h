@@ -128,6 +128,15 @@ struct FEyeSurvivorInput
 	int32 Scroll = 0;
 };
 
+/** FAZIONI (Terra/EyeSurvivorFaction.cpp): un pezzo del modello col suo colore di base, per ricolorarlo per fazione. */
+struct FEyeSkinRec
+{
+	TWeakObjectPtr<UStaticMeshComponent> C;
+	FLinearColor Color;
+	float Em = 0.f, Rough = 0.5f, Metal = 0.f;
+	uint8 Tag = 0;   // 1 arma, 2 mani e braccia, 3 corpo
+};
+
 UCLASS()
 class EYEINTHESKY_API AEyeSurvivor : public APawn
 {
@@ -369,6 +378,14 @@ private:
 	USceneComponent* Part(USceneComponent* Parent, const FVector& Loc, const FRotator& Rot = FRotator::ZeroRotator);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Rough = 0.6f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
 	void BuildHands(USceneComponent* Gun, const FVector& Grip, const FVector& Fore, float ForeR);
+	// FAZIONI: armi, braccia e corpo diversi per Seguaci (tecnologia), Fedeli (occulto), Fnord (bio-insetto)
+	uint8 BuildTag = 0;
+	TArray<FEyeSkinRec> SkinRecs;
+	TArray<TPair<TWeakObjectPtr<USceneComponent>, uint8>> HandBones;   // 0 mano destra, 1 avambraccio destro, 2 mano sinistra, 3 avambraccio sinistro
+	TArray<TWeakObjectPtr<USceneComponent>> FactionExtras;
+	int32 LookFaction = -1;
+	void ApplyFactionLook(int32 F);
+	void UpdateFactionLook();
 	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Rough = 0.5f, float Metal = 0.f, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 	/** Dove appare sullo schermo un punto dell'arma (disegnata col suo campo visivo), al campo visivo della camera. */
 	FVector GunToView(const FVector& WorldPos) const;
