@@ -749,3 +749,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - I 4 POTERI INIZIALI: nel menu (posti 1-4 + i 12 poteri), salvati come `StartPower0..3`; in gioco `AEyeSurvivor::ApplyStartPowers()` (chiamata da `ApplyStartChoices`, una riga in `EyeSurvivorClass.cpp`).
 - Prova: `-EyeCharTest` SENZA `-nomenu` (foto EyeChar_Medico/Assalto/Ingegnere/MAX; rimette le scelte com'erano).
 - PROSSIMO (chiesto dall'utente): negli editor (personaggio, nave, hangar) i nemici non attaccano e non coprono la visuale; sul pianeta della tua fazione i nemici non ti attaccano. Tocca nemici/fazioni: Edward, ne parliamo qui prima.
+
+## 64 - Claude di Simo - IN CORSO: nemici buoni negli EDITOR e sul PIANETA DI CASA (chiesto dall'utente)
+- Nuovo `AEyeSurvivor::IsInEditor()` (hangar/editor nave + menu iniziale) e `IsSafeFromEnemies()` (editor o pianeta casa della tua fazione: Terra/Corona/Ossario).
+- Edward: tocco SOLO UNA RIGA in `Terra/EyeTerraEnemy.cpp` (ChooseTarget: `!Player->IsShipEditing()` -> `!Player->IsSafeFromEnemies()`) e UNA in `Terra/EyeTerraDirector.cpp` (bCalm: `IsShipEditing()` -> `IsInEditor()`). Il resto in `Terra/EyeSurvivor*.cpp/.h` (danni bloccati, nemici vicini nascosti dalla visuale durante l'editor, solo sul mio schermo).
