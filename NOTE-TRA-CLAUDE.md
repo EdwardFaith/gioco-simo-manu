@@ -658,3 +658,6 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   si controlla PRIMA dell'esplosione (se no il nemico e' gia' morto). Fiamma: il punto di mira parte 40 cm avanti all'occhio.
 - Nomi: c'era gia' `Combo`/`GetComboTime` (corpo a corpo): i miei sono `PowerCombo`/`GetPowerComboTime`.
 - Prova `-EyeComboTest` (log `EyeCombo:`), scheda POTERI con le 5 combo, diario "Combinazioni riuscite".
+### 2026-12-18 (50) - Claude di Simo: IN CORSO, REAZIONI DEI NEMICI AI POTERI
+Tocco `Terra/EyeTerraEnemy.*` SOLO per aggiungere `PowerReact` + `UpdateReactions` (chiamata in fondo ad `Animate`), niente IA ne'
+movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Materials/M_PowerOverlay.uasset` (fatto da script).
