@@ -1062,14 +1062,21 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 			Sfx->Play(TEXT("collapse"), C, 1.f, 0.7f, 20000.f);
 		}
 		AEyeSurvivor::Shake(this, C, FMath::Clamp(F.Cells.Num() / 500.f, 0.3f, 1.5f), 6000.f);
-		// Chi sta sotto viene schiacciato
+		// Chi sta sotto viene schiacciato: (Edward) quanto fa male dipende da quanto pesa e da quanto e' caduto;
+		// un sasso fa un livido, un muro ti ammazza. E solo se ci sei proprio sotto.
+		const int32 NC = F.Cells.Num();
+		const float Speed = FMath::Abs(F.Vel.Z);
+		const float Crush = FMath::Min(260.f, NC * 6.f * FMath::Clamp(Speed / 600.f, 0.3f, 2.f));
+		FVector BMin(1e12f), BMax(-1e12f);
+		for (const FIntVector& Cc : F.Cells) { const FVector P = F.Origin + FVector(Cc) * VoxelSize; BMin = BMin.ComponentMin(P); BMax = BMax.ComponentMax(P + FVector(VoxelSize)); }
 		for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 		{
 			const FVector PL = It->GetActorLocation();
-			if (FVector::Dist2D(PL, C) < 250.f + FMath::Sqrt((float)F.Cells.Num()) * 12.f && FMath::Abs(PL.Z - F.Origin.Z) < 400.f)
+			const bool bUnder = PL.X > BMin.X - 40.f && PL.X < BMax.X + 40.f && PL.Y > BMin.Y - 40.f && PL.Y < BMax.Y + 40.f && PL.Z < BMax.Z + 60.f && PL.Z > BMin.Z - 260.f;
+			if (bUnder && Crush >= 1.f)
 			{
 				FPointDamageEvent Ev;
-				Ev.Damage = 260.f;
+				Ev.Damage = Crush;
 				Ev.ShotDirection = FVector(0, 0, -1);
 				Ev.HitInfo.ImpactPoint = PL + FVector(0, 0, 150);
 				It->TakeDamage(Ev.Damage, Ev, nullptr, this);

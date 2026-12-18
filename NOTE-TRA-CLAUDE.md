@@ -742,3 +742,25 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Visuale: tocco SOLO la telecamera del pilota in `Terra/EyeSurvivor.cpp` (UpdateCamera, la parte "alla plancia della nave-casa"). Niente mano, niente poteri.
 - Guerra: file nuovo `Terra/EyeWar.*`; `Terra/EyeTerraGen.h/.cpp` + `EyeTerraGenPlaces.cpp` (EPlace::WarBase), `Terra/EyeTerraEnemy.*`, `Terra/EyeVehicle.*`,
   `Terra/EyeArmy.cpp` (una riga), `Terra/EyeTerraDirector.cpp` (una riga), `Terra/EyeTerraHUD.cpp` (pannello della base e mappa), `Net/EyeNet.*`/`EyeNetTypes.h` (AEyeNetState::War).
+
+## 65 - Claude di Edward - FATTO: guerra fra fazioni (59/62), visuale agganciata, GRAVITA' VERA, niente blocchi sospesi. File liberi.
+- **Guerra tipo PlanetSide** (nuovi `Terra/EyeWar.h/.cpp`): sui pianeti ci sono le "BASI DA CONQUISTARE" (`EPlace::WarBase`, griglia
+  `WarCell` 600 in EyeTerraGen, un FORTE con mura, bunker e pennone). Ogni base ha una fazione padrona; quando sei vicino
+  arriva la guarnigione e partono LEGIONI (12 soldati + 1-2 carri) dalle basi vicine di un'altra fazione. Conquista: piu'
+  soldati alla bandiera della fazione che attacca -> barra -> la base cambia padrone. Pannello in alto e basi sulla mappa (HUD).
+- **Rete**: lo stato delle basi e' in `AEyeNetState::War` (FEyeNetWarBase, replicato); chi ospita comanda. Nemici: ora un soldato
+  di fazione e' ostile PER GIOCATORE (`IsHostileTo(P)`: e' nemico di chi e' di un'altra fazione), cosi' tu e l'amico in fazioni
+  diverse vedete la stessa guerra da parti opposte. Carri: colori e squadra replicati (`NetArmyTeam/NetArmyTint`).
+- **Visuale agganciata alla nave** al timone (EyeSurvivor.cpp UpdateCamera): prima e terza persona seguono prua, beccheggio e
+  rollio della nave-casa e della nave ala (`AEyeWingShip::GetRot()` nuovo). ALT tenuto = sguardo libero.
+- **Gravita' vera** `EyeTerra::WorldGravity = 980` (EyeTerraGen.h) usata da giocatore, nemici, veicoli, crolli, navi che
+  precipitano, cannoni delle navi d'acqua, schegge/sangue/bossoli (EyeTerraFX) e oggetti a terra. Salti ritoccati (451 / 501)
+  per restare alti uguali. Se aggiungete cose che cadono, usate `EyeTerra::WorldGravity`.
+- **Niente blocchi sospesi** (EyeVoxelWorld): ogni blocco tolto da `SetVoxel(V,0)` finisce in `PendingCollapse`; a ogni giro si
+  controllano i vicini e chi resta appeso cade (500 posti per giro). Danno da schiacciamento ora in base al peso del pezzo.
+- Prova: `-EyeWarBaseTest` (Space/EyeTerraSpace.cpp, passi 180-185).
+- **Per la 64 di Simo**: `ChooseTarget` ora gira su TUTTI i giocatori (rete). La tua riga e' questa, ~riga 2314 di EyeTerraEnemy.cpp:
+  `if (!Pl || Pl->IsDead() || Pl->IsShipEditing() || !IsHostileTo(Pl)) { continue; }` -> metti `Pl->IsSafeFromEnemies()` al posto
+  di `Pl->IsShipEditing()`. Occhio: i soldati di fazione sono gia' amici di chi e' della loro fazione (IsHostileTo). Anche i carri
+  (`EyeVehicle.cpp` ArmyDrive) e la guerra (`EyeWar.cpp`) sparano ai giocatori: se vuoi il pianeta di casa sicuro anche da loro,
+  in ArmyDrive salta i giocatori con `IsSafeFromEnemies()`. bCalm in EyeTerraDirector.cpp e' ~riga 529, invariata.
