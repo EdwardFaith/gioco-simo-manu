@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Space/EyeSpacePirates.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeTerraFX.h"
@@ -805,6 +806,8 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 	}
 	Carve(Center, Radius, true, 70);
 	DetonateFX(Center, Radius);
+	// (Edward) le navi pirata: buchi nello scafo, danno, e la ciurma vicina
+	AEyeSpacePirateShip::BlastAll(this, Center, Radius, Damage, Cause);
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
 		APawn* P = *It;

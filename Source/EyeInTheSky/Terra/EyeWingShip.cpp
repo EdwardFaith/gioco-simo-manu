@@ -605,6 +605,27 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 void AEyeWingShip::StandUp(AEyeSurvivor* By)
 {
 	if (!By) { return; }
+	// (Edward) accanto a una nave pirata: F = arpione e arrembaggio; la navetta resta li' ad aspettare
+	if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
+	{
+		const FVector Keep = Pos;
+		bPiloted = false;
+		bHyper = false;
+		Throttle = 0.f;
+		Pilot.Reset();
+		By->SetRiding(false);
+		if (Sp->BoardFromWing(By, this))
+		{
+			Vel = FVector::ZeroVector;
+			SendNet(0.f, true);
+			return;
+		}
+		// niente pirati vicini: come prima
+		bPiloted = true;
+		Pilot = By;
+		By->SetRiding(true);
+		Pos = Keep;
+	}
 	// si scende solo vicino a terra, o sulla nave-casa vicina
 	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
 	const float Above = Pos.Z - GroundZ(this, Pos);

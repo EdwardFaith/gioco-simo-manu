@@ -193,7 +193,13 @@ private:
 	float ReadyLeft = 0.f;
 	float ReadyRight = 0.f;
 	float SpaceTime = 0.f;
-	float NextPirate = 8.f;
+	float NextPirate = 60.f;
+	/** (Edward) l'arrembaggio partito dalla navetta: la ritirata riporta li'. */
+	TWeakObjectPtr<class AEyeWingShip> BoardedFromWing;
+public:
+	/** (Edward) Dalla navetta vicino a una nave pirata: arpione sul ponte (la navetta resta ferma ad aspettare). */
+	bool BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing);
+private:
 	float HintTimer = 0.f;
 	FString LastHint;
 	float Alpha = 0.f;

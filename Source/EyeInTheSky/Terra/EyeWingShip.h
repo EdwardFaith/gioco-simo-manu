@@ -38,6 +38,9 @@ public:
 	static AEyeWingShip* Mine(const UObject* Ctx);
 	/** La nave personale che guida questo giocatore (per la camera da fuori). */
 	static AEyeWingShip* PilotedBy(const AEyeSurvivor* S);
+	bool IsHyper() const { return bHyper; }
+	/** Il pilota si siede (anche dall'arrembaggio: Edward). */
+	void SitDownPublic(AEyeSurvivor* By) { SitDown(By); }
 	/** Ogni giorno (dalla nave-casa): i tasti U/F della tua nave e le navi degli altri arrivate dalla rete. */
 	static void UpdateAll(AEyeTerraBase* Base);
 

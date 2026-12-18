@@ -152,11 +152,34 @@ void AEyeSpaceHazards::Tick(float Dt)
 		LastPlanet = -1;
 		return;
 	}
+	// IPERSPAZIO = FUGA: chi ti inseguiva resta indietro (e per un po' nessuno ti ritrova)
+	const bool bEscape = IsEscaping();
+	if (bEscape)
+	{
+		if (Fighters.Num() > 0)
+		{
+			if (AEyeSurvivor* EP = EyeNet::LocalSurvivor(this)) { EP->ShowMessage(TEXT("SEMINATI! I CACCIA RESTANO INDIETRO"), 2.5f, true); }
+		}
+		Fighters.Reset();
+		Bolts.Reset();
+		BoltISM->ClearInstances();
+		DrawFighters();
+		PatrolTimer = FMath::Max(PatrolTimer, 120.f);
+	}
+	bWasEscaping = bEscape;
 	UpdateRocks(Cam);
-	CollideRocks(Dt);
+	if (!bEscape) { CollideRocks(Dt); }
 	UpdatePatrols(Dt, Cam);
 	UpdateBolts(Dt);
 	DrawFighters();
+}
+
+bool AEyeSpaceHazards::IsEscaping() const
+{
+	AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+	if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P)) { return W->IsHyper(); }
+	if (const AEyeTerraBase* B = AEyeTerraBase::Get(this)) { return B->IsHyper() || B->IsWarping(); }
+	return false;
 }
 
 void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
@@ -178,14 +201,15 @@ void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
 		if (!bBelt && Alt < FieldLow) { continue; }
 		const uint32 H = CellHash(K);
 		FRandomStream R((int32)(H & 0x7FFFFFFF));
-		if (R.FRand() > (bBelt ? 0.85f : 0.1f)) { continue; }
-		const int32 N = bBelt ? R.RandRange(4, 9) : R.RandRange(3, 7);
+		// (Edward) piu' rada: l'utente si incagliava scendendo sugli altri pianeti
+		if (R.FRand() > (bBelt ? 0.35f : 0.05f)) { continue; }
+		const int32 N = bBelt ? R.RandRange(2, 5) : R.RandRange(2, 4);
 		for (int32 i = 0; i < N; ++i)
 		{
 			const uint64 Key = ((uint64)H << 8) | (uint64)i;
 			const FVector P = FVector(K) * Cell + FVector(R.FRand(), R.FRand(), R.FRand()) * Cell;
 			const float Pick = R.FRand();
-			const float Rad = Pick > 0.93f ? R.FRandRange(2500.f, 4500.f) : FMath::Lerp(180.f, 1500.f, Pick * Pick);
+			const float Rad = Pick > 0.97f ? R.FRandRange(1500.f, 2400.f) : FMath::Lerp(180.f, 1200.f, Pick * Pick);
 			const FRotator Rot(R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f));
 			const FVector Sc = FVector(R.FRandRange(0.8f, 1.2f), R.FRandRange(0.7f, 1.1f), R.FRandRange(0.6f, 1.f)) * (Rad / 50.f);
 			if (Broken.Contains(Key)) { continue; }
@@ -251,8 +275,11 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 		AEyeSurvivor::Shake(this, At, FMath::Min(2.f, Speed / 3000.f), 9000.f);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.7f, 20000.f); }
 		if (P) { P->ShowMessage(TEXT("METEORITE! SCHIVALI (GUARDA LO SCANNER)"), 1.5f, true); }
-		if (K.R < 1600.f) { Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true; }
-		HitCooldown = 0.6f;
+		// il sasso si spacca sempre al primo urto: non ci si incaglia dentro
+		Broken.Add(K.Key);
+		Burst(K.Pos, K.R * 1.2f);
+		bRocksDirty = true;
+		HitCooldown = 1.2f;
 		return;
 	}
 }
@@ -264,7 +291,7 @@ void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 	if (!PlayerShip(Pos, R, Vel)) { return; }
 	const FVector Fw = Vel.SizeSquared() > 10000.f ? Vel.GetSafeNormal() : FVector::ForwardVector;
 	const FVector Side = FVector::CrossProduct(Fw, FVector::UpVector).GetSafeNormal();
-	const int32 N = bAmbush ? 5 : 3 + FMath::RandRange(0, 1);
+	const int32 N = bAmbush ? 3 : 2 + FMath::RandRange(0, 1);
 	const FVector From = Pos + Fw * 60000.f + Side * FMath::FRandRange(-25000.f, 25000.f) + FVector(0, 0, FMath::FRandRange(-6000.f, 8000.f));
 	for (int32 i = 0; i < N; ++i)
 	{
@@ -299,14 +326,14 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
 	{
 		LastPlanet = Here;
 		const int32 HomeF = HomeOwner(Here);
-		if (HomeF >= 0 && HomeF != Mine && Fighters.Num() == 0) { SpawnPatrol(HomeF, true); }
+		if (HomeF >= 0 && HomeF != Mine && Fighters.Num() == 0 && !IsEscaping()) { SpawnPatrol(HomeF, true); }
 	}
 	if (bShip && Fighters.Num() == 0)
 	{
 		PatrolTimer -= Dt;
 		if (PatrolTimer <= 0.f)
 		{
-			PatrolTimer = FMath::FRandRange(70.f, 120.f);
+			PatrolTimer = FMath::FRandRange(150.f, 240.f);   // (Edward) meno pattuglie
 			SpawnPatrol((Mine + FMath::RandRange(1, 2)) % EyeFaction::Count, false);
 		}
 	}

@@ -1129,7 +1129,11 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	case EEyeEnemyKind::Bandit:
 	case EEyeEnemyKind::Civilian:
 	{
-		if (!bSee || DistLast > 3000.f) { WishDir = Fwd; WishSpeed = 520.f; }
+		if (bArmed && (Kind == EEyeEnemyKind::Bandit || GetSoldierFaction() >= 0 || IsSkull()))
+		{
+			ThinkSoldier(Dt, Me, T, bSee, DistLast, Fwd, Side);
+		}
+		else if (!bSee || DistLast > 3000.f) { WishDir = Fwd; WishSpeed = 520.f; }
 		else if (DistLast < 1100.f) { WishDir = (-Fwd + Side).GetSafeNormal(); WishSpeed = 420.f; }
 		else { WishDir = Side; WishSpeed = 330.f; }
 		// i difensori non escono dal recinto
@@ -1213,6 +1217,92 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 		break;
 	}
 	if (bPost && IsHuman()) { ThinkPost(Dt, Me, T, bSee); }
+}
+
+bool AEyeTerraEnemy::FindCover(const FVector& From, const FVector& Threat, FVector& Out) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	const FVector Away = (From - Threat).GetSafeNormal2D();
+	float BestScore = -1e9f;
+	bool bFound = false;
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const float A = (i / 12.f) * 2.f * PI + FMath::FRandRange(-0.2f, 0.2f);
+		const float R = FMath::FRandRange(250.f, 900.f);
+		FVector C = From + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R;
+		if (!W->IsGeneratedAt(C)) { continue; }
+		const float G = W->GroundZ(C);
+		if (FMath::Abs(G - From.Z) > 160.f) { continue; }   // niente salti o buche
+		C.Z = G + 2.f;
+		const FVector CEye = C + FVector(0, 0, 120.f);   // accucciato
+		if (W->IsSolid(AEyeVoxelWorld::ToVoxel(CEye)) || W->IsSolid(AEyeVoxelWorld::ToVoxel(C + FVector(0, 0, 60.f)))) { continue; }
+		// un riparo vero: da li' (giu') il nemico non si vede, ma un muro e' vicino verso di lui
+		if (W->LineOfSight(CEye, Threat + FVector(0, 0, 120.f))) { continue; }
+		const float DT = FVector::Dist2D(C, Threat);
+		if (DT < 700.f) { continue; }
+		// meglio vicino, non troppo indietro e ne' troppo avanti
+		const float Score = -R * 0.6f - FMath::Abs(DT - 1500.f) * 0.4f + FVector::DotProduct((C - From).GetSafeNormal2D(), Away) * 150.f;
+		if (Score > BestScore) { BestScore = Score; Out = C; bFound = true; }
+	}
+	return bFound;
+}
+
+void AEyeTerraEnemy::ThinkSoldier(float Dt, const FVector& Me, AActor* T, bool bSee, float DistLast, const FVector& Fwd, const FVector& Side)
+{
+	if (StartHealth <= 0.f) { StartHealth = FMath::Max(Health, 1.f); }
+	const bool bHurt = Health < StartHealth * 0.35f;
+	CoverTimer -= Dt;
+	// il riparo si cerca quando si vede il nemico (o da feriti), e si cambia ogni tanto
+	if (T && (bSee || bHurt) && CoverTimer <= 0.f)
+	{
+		CoverTimer = FMath::FRandRange(3.f, 6.f);
+		FVector C;
+		bCover = FindCover(Me + (bHurt ? -Fwd * 500.f : FVector::ZeroVector), LastSeen, C);
+		if (bCover) { CoverPoint = C; }
+	}
+	if (bCover && FVector::Dist2D(CoverPoint, LastSeen) < 600.f) { bCover = false; }   // il nemico e' arrivato li'
+	if (bCover)
+	{
+		const float DC = FVector::Dist2D(Me, CoverPoint);
+		if (DC > 90.f)
+		{
+			// corre al riparo, a zig zag
+			WishDir = ((CoverPoint - Me).GetSafeNormal2D() + Side * 0.25f).GetSafeNormal();
+			WishSpeed = 560.f;
+		}
+		else
+		{
+			// al riparo: ogni tanto si sporge di lato per sparare, poi torna giu'
+			const bool bPeek = !bHurt && FMath::Fmod(StateTime + (float)(GetUniqueID() % 7), 4.f) > 2.4f;
+			WishDir = bPeek ? Side : FVector::ZeroVector;
+			WishSpeed = bPeek ? 220.f : 0.f;
+			Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Fwd.Rotation().Yaw - Yaw), Dt, 6.f);
+		}
+	}
+	else if (bHurt)
+	{
+		// ferito e senza riparo: si ritira sparando
+		WishDir = (-Fwd + Side * 0.5f).GetSafeNormal();
+		WishSpeed = 450.f;
+	}
+	else if (!bSee || DistLast > 2800.f)
+	{
+		// avanza a sbalzi: corre, si ferma, corre (non tutti insieme)
+		const bool bDash = FMath::Fmod(StateTime + (float)(GetUniqueID() % 5), 3.f) < 2.1f;
+		WishDir = (Fwd + Side * 0.3f).GetSafeNormal();
+		WishSpeed = bDash ? 540.f : 0.f;
+	}
+	else if (DistLast < 900.f)
+	{
+		WishDir = (-Fwd + Side).GetSafeNormal();
+		WishSpeed = 420.f;
+	}
+	else
+	{
+		WishDir = Side;
+		WishSpeed = 300.f;
+	}
 }
 
 void AEyeTerraEnemy::ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee)

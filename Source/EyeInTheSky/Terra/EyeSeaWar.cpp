@@ -1,4 +1,5 @@
 #include "Terra/EyeSeaWar.h"
+#include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
@@ -500,11 +501,13 @@ void AEyeSeaWar::Tick(float DeltaSeconds)
 	if (CheckTimer <= 0.f)
 	{
 		CheckTimer = 3.f;
-		if (bActive && FVector::Dist2D(Me, SeaCenter) > 70000.f)
+		// in alto (sopra 1 km) o nello spazio le corazzate non ci sono: si vedrebbero navi da mare tra le stelle
+		const bool bHigh = AEyeTerraSpace::AltitudeOf(this, Me) > 100000.f;
+		if (bActive && (bHigh || FVector::Dist2D(Me, SeaCenter) > 70000.f))
 		{
 			Deactivate();
 		}
-		if (!bActive)
+		if (!bActive && !bHigh)
 		{
 			FVector Sea;
 			if (FindSea(Me, Sea)) { Activate(Sea); }

@@ -69,6 +69,15 @@ public:
 	bool HitsHull(const FVector& P) const;
 	/** Colpita da una palla di cannone: buco nello scafo, danno. */
 	void TakeCannonball(const FVector& P);
+	/** (Edward) Qualsiasi colpo: pallottole (Radius 0: un blocco), razzi, granate e poteri (Radius in cm).
+	 *  Toglie blocchi, danno allo scafo e alla ciurma vicina. Damage come quello dell'arma. */
+	void TakeHit(const FVector& P, float Damage, float Radius, AActor* By);
+	/** Il raggio della nave (per vedere in fretta se un colpo puo' toccarla). */
+	float GetBoundRadius() const { return Len * 0.5f * 50.f + 300.f; }
+	/** Tutte le navi pirata: il primo blocco dello scafo lungo un raggio (per i fucili). */
+	static AEyeSpacePirateShip* RayHull(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit);
+	/** Tutte le navi pirata: un'esplosione (razzi, granate, poteri, cannoni dei carri). */
+	static void BlastAll(const UObject* Ctx, const FVector& At, float Radius, float Damage, AActor* By);
 	float GetHealth01() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
 	bool IsDisabled() const { return bDisabled; }
 	bool IsSinking() const { return bSinking; }
@@ -94,6 +103,10 @@ public:
 
 	float Health = 100.f;
 	float MaxHealth = 100.f;
+	// (Edward) la velocita' VERA della nave-casa, misurata dallo spostamento (quella dichiarata non torna col nuovo volo)
+	FVector LastHC = FVector::ZeroVector;
+	FVector HomeVel = FVector::ZeroVector;
+	bool bHaveHC = false;
 
 private:
 	void Build(int32 Seed);

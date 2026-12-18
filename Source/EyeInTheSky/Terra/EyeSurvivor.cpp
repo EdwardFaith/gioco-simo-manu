@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Space/EyeSpacePirates.h"
 #include "GameFramework/WorldSettings.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyePhone.h"
@@ -1680,7 +1681,15 @@ void AEyeSurvivor::Fire()
 		// gli schermi giganti si rompono a colpi (se non c'e' niente davanti)
 		float ScreenDist = 0.f;
 		AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
-		if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
+		FVector PirateHit;
+		AEyeSpacePirateShip* PirateShip = AEyeSpacePirateShip::RayHull(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), PirateHit);   // (Edward) lo scafo pirata
+		if (PirateShip)
+		{
+			End = PirateHit;
+			if (G.Explode <= 0.f) { PirateShip->TakeHit(PirateHit, G.Damage, 0.f, this); }   // i razzi: li prende Detonate qui sotto
+			bAnyHit = true;
+		}
+		else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
 		{
 			End = Eye + Dir * ScreenDist;
 			bAnyHit = true;

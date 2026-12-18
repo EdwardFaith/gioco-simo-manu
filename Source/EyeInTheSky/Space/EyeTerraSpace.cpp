@@ -617,6 +617,18 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		FVector Dir = Out * FMath::Cos(FMath::DegreesToRadians(Pitch)) + FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(Pitch));
 		Dir = FMath::VRandCone(Dir, FMath::DegreesToRadians(1.2f));
 		const FVector Muzzle = At + Out * 190.f;
+		// (Edward) i cannonieri puntano la nave pirata che sta da quel lato (prima le bordate passavano sopra o sotto)
+		for (AEyeSpacePirateShip* Pi : Pirates)
+		{
+			if (!IsValid(Pi) || Pi->IsSinking() || Pi->IsDockedToHome()) { continue; }
+			const FVector To = Pi->GetCenter() - FVector(0, 0, 120.f) - Muzzle;
+			// i cannoni girano: basta che non sia dall'altra parte dello scafo (con la guida col mouse il pirata finisce spesso davanti)
+			if (To.Size() > 14000.f || FVector::DotProduct(To.GetSafeNormal(), Out) < -0.15f) { continue; }
+			const FVector Aim = Pi->GetCenter() - FVector(0, 0, 120.f) + Pi->GetVel() * (To.Size() / BallSpeed)
+				+ FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 80.f));
+			Dir = (Aim - Muzzle - Base->GetShipVelocity() * (To.Size() / BallSpeed)).GetSafeNormal();
+			break;
+		}
 		FireCannonball(Muzzle, Dir * BallSpeed + Base->GetShipVelocity(), true);
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 		{
@@ -753,6 +765,8 @@ void AEyeTerraSpace::FireHomeBroadside(int32 SideSign)
 // Le palle di cannone
 // ---------------------------------------------------------------------------
 
+static int32 GBallWhy[4] = { 0, 0, 0, 0 };   // prove: perche' spariscono le palle (caccia, pirata, terreno, tempo)
+
 void AEyeTerraSpace::FireCannonball(const FVector& From, const FVector& Velocity, bool bFromPlayer)
 {
 	FEyeCannonball B;
@@ -793,12 +807,13 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			if (B.bFromPlayer)
 			{
 				// i meteoriti e i caccia delle pattuglie (Space/EyeSpaceHazards)
-				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; if (P) { P->MarkHit(false); } break; }
+				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; ++GBallWhy[0]; if (P) { P->MarkHit(false); } break; }
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
 					{
 						Pi->TakeCannonball(S);
+						++GBallWhy[1];
 						// COLPI CHE SI SENTONO: il segno sul mirino; se affonda, un attimo al rallentatore e la camera trema
 						if (P) { P->MarkHit(Pi->IsSinking()); }
 						if (Pi->IsSinking())
@@ -813,6 +828,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				// TUTTO DISTRUTTIBILE: la palla che arriva a terra (o in un nemico) fa un cratere nei voxel
 				if (!bHit && W && B.Life > 0.15f && !HitsHome(S) && W->IsSolid(AEyeVoxelWorld::ToVoxel(S)))
 				{
+					++GBallWhy[2];
 					W->Detonate(S, 420.f, 160.f, P);
 					bHit = true;
 				}
@@ -860,6 +876,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 		}
 		if (bHit || B.Life > 5.f)
 		{
+			if (!bHit && B.bFromPlayer) { ++GBallWhy[3]; }
 			if (B.Mesh)
 			{
 				B.Mesh->SetVisibility(false);
@@ -943,7 +960,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	{
 		SpaceTime = 0.f;
 		bWasInSpace = false;
-		NextPirate = 25.f;   // nel cielo il primo arriva dopo un po' di volo
+		NextPirate = 60.f;   // nel cielo il primo arriva dopo un po' di volo (Edward: erano troppi)
 	}
 
 	// se ti posi (o ti allontani troppo) i pirati spariscono oltre le nuvole
@@ -960,10 +977,24 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		}
 	}
 
-	if (!bTest && bHigh && SpaceTime > NextPirate && !FindPirate(false))
+	// IPERSPAZIO = FUGA (Edward): in ipervelocita' o nel salto i pirati restano indietro, e per un po' non ti trovano
+	const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this);
+	if (Hz && Hz->IsEscaping())
+	{
+		bool bLeft = false;
+		for (AEyeSpacePirateShip* Pi : Pirates)
+		{
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling()) { continue; }
+			Pi->Destroy();
+			bLeft = true;
+		}
+		if (bLeft && P) { P->ShowMessage(TEXT("SEMINATI! I PIRATI RESTANO INDIETRO"), 2.5f, true); }
+		NextPirate = FMath::Max(NextPirate, SpaceTime + 120.f);
+	}
+	else if (!bTest && bHigh && SpaceTime > NextPirate && !FindPirate(false))
 	{
 		SpawnPirate(false);
-		NextPirate = SpaceTime + (A > 0.85f ? 45.f : 70.f);
+		NextPirate = SpaceTime + (A > 0.85f ? 110.f : 150.f);
 	}
 }
 
@@ -1015,8 +1046,48 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 	HintTimer = Time + 2.5f;
 }
 
+bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
+{
+	if (!P || !Wing) { return false; }
+	AEyeSpacePirateShip* Best = nullptr;
+	float BestD = 7000.f;
+	for (AEyeSpacePirateShip* Pi : Pirates)
+	{
+		if (!IsValid(Pi) || Pi->IsSinking() || Pi->IsDockedToHome() || Pi->IsGrappling()) { continue; }
+		const float D = FVector::Dist(Pi->GetCenter(), Wing->GetPos());
+		if (D < BestD) { BestD = D; Best = Pi; }
+	}
+	if (!Best) { return false; }
+	const float Y = Best->SideFacing(Wing->GetPos());
+	const FVector Feet = Best->DeckPoint(31.f, Y) + FVector(0, 0, 5.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(Wing->GetPos(), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.2f); }
+	P->Teleport(Feet);
+	P->SetView(YawTo(Feet, Best->GetCenter()), 0.f);
+	P->ShowMessage(TEXT("ALL'ARREMBAGGIO! UCCIDI LA CIURMA (F: TORNA ALLA NAVETTA)"), 3.f, true);
+	Best->OnBoarded();
+	Boarded = Best;
+	BoardedFromWing = Wing;
+	HintTimer = Time + 3.f;
+	return true;
+}
+
 void AEyeTerraSpace::ReturnHome(AEyeSurvivor* P)
 {
+	// (Edward) partiti dalla navetta: si torna al suo posto di guida
+	if (AEyeWingShip* Wing = BoardedFromWing.Get(); Wing && P)
+	{
+		BoardedFromWing.Reset();
+		const AEyeSpacePirateShip* B = Boarded.Get();
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Wing->GetPos(), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f); }
+		Wing->SitDownPublic(P);
+		P->ShowMessage(B && B->IsCaptured() ? TEXT("DI NUOVO IN NAVETTA, COL BOTTINO. LA NAVE PIRATA SALTA IN ARIA") : TEXT("RITIRATA! DI NUOVO IN NAVETTA"), 3.f, true);
+		Boarded.Reset();
+		return;
+	}
 	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	FVector Pos;
 	FRotator Look;
@@ -1067,6 +1138,20 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		if (bF)
 		{
 			ReturnHome(P);
+		}
+		return;
+	}
+
+	// (Edward) in navetta accanto a una nave pirata: si puo' saltare a bordo
+	if (AEyeWingShip* Wing = AEyeWingShip::PilotedBy(P))
+	{
+		for (AEyeSpacePirateShip* Pi : Pirates)
+		{
+			if (IsValid(Pi) && !Pi->IsSinking() && FVector::Dist(Pi->GetCenter(), Wing->GetPos()) < 7000.f)
+			{
+				Hint(P, Pi->IsDisabled() ? TEXT("NAVE PIRATA IN AVARIA: F ARREMBAGGIO!") : TEXT("NAVE PIRATA VICINA: F ARREMBAGGIO (O ABBATTILA COI CANNONI)"), 3.f);
+				break;
+			}
 		}
 		return;
 	}
@@ -1242,7 +1327,23 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		}
 		if (TestTime > 27.f)
 		{
-			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: vita pirata dopo le bordate %.0f"), Pi ? Pi->Health : -1.f);
+			UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: vita pirata dopo le bordate %.0f (palle: caccia %d, pirata %d, terreno %d, tempo %d)"), Pi ? Pi->Health : -1.f, GBallWhy[0], GBallWhy[1], GBallWhy[2], GBallWhy[3]);
+			if (Pi && P)
+			{
+				// (Edward) fucilate e un razzo sullo scafo: devono fare danno
+				const float H0 = Pi->Health;
+				int32 Hits = 0;
+				for (int32 k = 0; k < 5; ++k)
+				{
+					const FVector Eye = P->GetActorLocation() + FVector(0, 0, 160.f);
+					const FVector Dir = (Pi->GetCenter() - FVector(0, 0, 60.f) - Eye).GetSafeNormal();
+					FVector HitP;
+					if (AEyeSpacePirateShip* S2 = AEyeSpacePirateShip::RayHull(this, Eye, Dir, 30000.f, HitP)) { S2->TakeHit(HitP, 35.f, 0.f, P); ++Hits; }
+				}
+				const float H1 = Pi->Health;
+				if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(Pi->GetCenter() - FVector(0, 0, 60.f), 150.f, 40.f, P); }
+				UE_LOG(LogTemp, Display, TEXT("EyeSpaceTest: fucilate a segno %d/5, vita %.0f -> %.0f, dopo il razzo %.0f"), Hits, H0, H1, Pi->Health);
+			}
 			if (Pi && !Pi->IsDisabled()) { Pi->DebugDisable(); }
 			TestStep = 5;
 		}

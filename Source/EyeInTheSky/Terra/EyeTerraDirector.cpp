@@ -502,21 +502,34 @@ AEyeTerraEnemy* AEyeTerraDirector::SpawnEnemy(EEyeEnemyKind Kind, const FVector&
 	return E;
 }
 
+static bool Kind_IsArmedHuman(EEyeEnemyKind K) { return K == EEyeEnemyKind::Bandit || K == EEyeEnemyKind::Brute; }
+
 void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 {
 	if (!bSpawning || !Player || Player->IsDead() || !Player->IsReady())
 	{
 		return;
 	}
+	static const bool bWarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWarTest"));
+	static bool bWarOut = false;
+	if (bWarTest && !bWarOut)
+	{
+		// la prova: fuori dalla zona sicura, in superficie
+		bWarOut = true;
+		FVector At = Player->GetActorLocation() + FVector(14000.f, 6000.f, 0.f);
+		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { if (W->IsGeneratedAt(At)) { At.Z = W->GroundZ(At) + 4.f; } else { bWarOut = false; return; } }
+		Player->Teleport(At);
+		return;
+	}
 	const FVector P = Player->GetActorLocation();
 	// a casa (e nei primi minuti) si respira: nessun ostile nuovo, e chi gira nella zona sicura senza
 	// che tu lo veda se ne va
 	const bool bHome = IsSafeZone(P);
-	const bool bCalm = bHome || IsGrace();
+	const bool bCalm = bHome || (IsGrace() && !bWarTest);
 	// IL PIANETA-BASE DELLA TUA FAZIONE (Terra Seguaci, Corona Fedeli, Ossario Fnord) e' un posto sicuro: pochissimi
 	// ostili, niente ondate, bande o guerra. I pericoli veri sono nascosti (Terra/EyeHiddenLairs). Claude di Simo.
 	const int32 MyFac = Player->GetFaction();
-	const bool bHomePlanet = EyeTerra::PlanetAtWorld(P.X) == (MyFac == 1 ? 3 : (MyFac == 2 ? 8 : 0));
+	const bool bHomePlanet = EyeTerra::PlanetAtWorld(P.X) == (MyFac == 1 ? 3 : (MyFac == 2 ? 8 : 0)) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWarTest"));
 	EyeLairs::Update(this, Player, Dt, bHomePlanet);
 	CleanTimer -= Dt;
 	if (bHome && CleanTimer <= 0.f)
@@ -597,9 +610,12 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 			{
 				// i ragni vengono in tre
 				const int32 N = Fauna != 0 ? Swarm : ((K == EEyeEnemyKind::Spider) ? FMath::RandRange(1, 3) : 1);
+				const int32 Fac = FMath::RandRange(0, 2);
 				for (int32 i = 0; i < N; ++i)
 				{
-					SpawnEnemy(K, Spot + FVector(i * 140.f, i * 90.f, 0.f));
+					AEyeTerraEnemy* E = SpawnEnemy(K, Spot + FVector(i * 140.f, i * 90.f, 0.f));
+					// (Edward) gli uomini armati sono soldati di una fazione (la tua: non ti attaccano)
+					if (E && E->IsHuman() && Kind_IsArmedHuman(K)) { E->MakeSoldier(Fac, Fac == Player->GetFaction()); }
 				}
 			}
 		}
@@ -614,21 +630,11 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		FVector Spot;
 		if (FindSpawnSpot(P, 4500.f, 6000.f, Spot))
 		{
-			const int32 N = FMath::RandRange(4, 6);
-			for (int32 i = 0; i < N; ++i)
-			{
-				FVector S2 = Spot + FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), 0.f);
-				if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
-				{
-					if (!W->IsGeneratedAt(S2)) { continue; }
-					S2.Z = W->GroundZ(S2) + 2.f;
-				}
-				if (AEyeTerraEnemy* E = SpawnEnemy(i % 3 == 0 ? EEyeEnemyKind::Cutter : EEyeEnemyKind::Raider, S2))
-				{
-					E->Alert(P);
-				}
-			}
-			Player->ShowMessage(TEXT("ARRIVANO"), 2.f, false);
+			// (Edward) l'ondata e' una squadra di una fazione NEMICA (le altre due, mai la tua)
+			const int32 Mine = Player->GetFaction();
+			const int32 Foe = (Mine + FMath::RandRange(1, 2)) % 3;
+			SpawnSquad(Foe, Spot, P, false, FMath::RandRange(3, 5));
+			Player->ShowMessage(FString::Printf(TEXT("ARRIVANO I %s"), *FString(EyeFaction::Name(Foe)).ToUpper()), 2.5f, false);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("raider_shout"), Spot, 1.f, 0.8f, 20000.f); }
 		}
 	}
@@ -642,6 +648,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		if (CurrentBiome != EBiome::Fungal && FindSpawnSpot(P, 5000.f, 7000.f, Spot))
 		{
 			const int32 N = FMath::RandRange(3, 5);
+			const int32 GangFaction = FMath::RandRange(0, 2);
 			for (int32 i = 0; i < N; ++i)
 			{
 				FVector S2 = Spot + FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), 0.f);
@@ -652,11 +659,37 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 				}
 				if (AEyeTerraEnemy* E = SpawnEnemy((i == 0 && FMath::FRand() < 0.6f) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S2))
 				{
+					// (Edward) anche le bande hanno una fazione: se e' la tua, non ti attaccano
+					E->MakeSoldier(GangFaction, GangFaction == Player->GetFaction());
 					E->SetHome(Spot, 2500.f);
 				}
 			}
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("bandit_shout"), Spot, 1.f, 0.9f, 20000.f); }
 		}
+	}
+
+	// PROVA (Edward): -EyeWarTest fa partire subito guerra, banda e ondata, e scrive com'e' andata
+	static float GWarTest = -1.f;
+	if (GWarTest < 0.f && FParse::Param(FCommandLine::Get(), TEXT("EyeWarTest"))) { GWarTest = 0.f; WarTimer = 3.f; GangTimer = 6.f; WaveTimer = 9.f; }
+	if (GWarTest >= 0.f)
+	{
+		const float Was = GWarTest;
+		GWarTest += Dt;
+		if (FMath::FloorToInt(Was / 10.f) != FMath::FloorToInt(GWarTest / 10.f))
+		{
+			int32 ByF[3] = { 0, 0, 0 }, Friendly = 0, Hostile = 0, InCover = 0, Dead = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead()) { ++Dead; continue; }
+				const int32 F = It->GetSoldierFaction();
+				if (F >= 0 && F < 3) { ++ByF[F]; }
+				if (F >= 0) { It->IsHostile() ? ++Hostile : ++Friendly; }
+				InCover += It->IsInCover() ? 1 : 0;
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeWarTest: %.0f s: soldati Seguaci %d Fedeli %d Fnord %d (tuoi %d, nemici %d), al riparo %d, morti %d, vita giocatore %.0f"),
+				GWarTest, ByF[0], ByF[1], ByF[2], Friendly, Hostile, InCover, Dead, Player->GetHealth());
+		}
+		if (GWarTest > 95.f) { UE_LOG(LogTemp, Display, TEXT("EyeWarTest: fine")); FPlatformMisc::RequestExit(false); GWarTest = -2.f; }
 	}
 
 	// la guerra delle fazioni (sui pianeti che una fazione tiene)
@@ -724,17 +757,15 @@ void AEyeTerraDirector::UpdateWar(float Dt, AEyeSurvivor* Player)
 {
 	const FVector P = Player->GetActorLocation();
 	const int32 Pl = EyeTerra::PlanetAtWorld(P.X);
-	const uint8 Holder = EyeTerra::Planet(Pl).Owner;
-	if (Holder > 2)
-	{
-		return;
-	}
+	// (Edward) la guerra c'e' su TUTTI i pianeti: dove nessuno comanda, se lo contendono due fazioni a caso
+	const uint8 PlOwner = EyeTerra::Planet(Pl).Owner;
+	const int32 Holder = PlOwner <= 2 ? (int32)PlOwner : FMath::RandRange(0, 2);
 	WarTimer -= Dt;
 	if (WarTimer > 0.f)
 	{
 		return;
 	}
-	WarTimer = FMath::FRandRange(70.f, 110.f);
+	WarTimer = FMath::FRandRange(60.f, 95.f);
 	int32 Soldiers = 0;
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{

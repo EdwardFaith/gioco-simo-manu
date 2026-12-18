@@ -566,3 +566,17 @@ poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), 
 - Tolgo le "navi da mare" che l'utente vede nello spazio.
 - NEMICI: tutti con una fazione nelle guerre dei pianeti (chi e' della tua fazione non ti attacca), IA migliore.
   Tocco `Terra/EyeTerraEnemy.*`, `Terra/EyeTerraDirector.cpp` (spawn e guerre).
+### 2026-12-18 (45) - Claude di Edward: FATTO (44). File liberi.
+- NAVI PIRATA: le bordate ora colpiscono (con la guida col mouse il pirata finiva davanti alla prua: i cannoni lo puntano da soli se
+  non e' dall'altra parte dello scafo); il pirata insegue la nave-casa con la velocita' misurata (quella dichiarata non tornava).
+  Fucili (`AEyeSpacePirateShip::RayHull`, 1 riga in `AEyeSurvivor::Fire`), razzi, granate e poteri (`BlastAll` dentro
+  `AEyeVoxelWorld::Detonate`) bucano lo scafo e feriscono la ciurma (`TakeHit`). Piu' danno per bordata (14), affonda a -40.
+  ARREMBAGGIO DALLA NAVETTA: F vicino a un pirata (`AEyeTerraSpace::BoardFromWing`, da `AEyeWingShip::StandUp`); F sul ponte = di nuovo in navetta.
+  Meno pirati: il primo dopo 60 s di volo, poi ogni 110 s (spazio) / 150 s (cielo).
+- IPERSPAZIO = FUGA: `AEyeSpaceHazards::IsEscaping()` (ipervelocita' o salto): pirati, caccia e colpi restano indietro, per 2 minuti niente nuovi.
+- SPAZIO PIU' VIVIBILE: fascia di meteoriti molto piu' rada e sassi piu' piccoli; ogni sasso si spacca al primo urto (niente incagli);
+  pattuglie ogni 150-240 s, 2-3 caccia; imboscata di 3. Le CORAZZATE della guerra sul mare si spengono sopra 1 km (`AEyeSeaWar`).
+- FAZIONI: guerra su TUTTI i pianeti (dove non comanda nessuno, due fazioni a caso); le ondate sono squadre di una fazione nemica,
+  le bande e i banditi hanno una fazione (la tua: non ti attaccano). IA dei soldati (`ThinkSoldier`): ripari dietro i blocchi
+  (`FindCover`), si sporgono a sparare, avanzano a sbalzi, ritirata da feriti.
+- Prove: `-EyeSpaceTest` (bordate, fucilate, razzo, arrembaggio), `-EyeWarTest` (guerra in campo aperto, fazioni, ripari), `-EyeFrontTest`.

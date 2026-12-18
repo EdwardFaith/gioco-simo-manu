@@ -69,7 +69,12 @@ private:
 	bool bRocksDirty = true;
 	TArray<FFighter> Fighters;
 	TArray<FBolt> Bolts;
-	float PatrolTimer = 50.f;
+	float PatrolTimer = 90.f;
+	bool bWasEscaping = false;
+public:
+	/** IPERSPAZIO = FUGA (Edward): la nave del giocatore e' in ipervelocita' o nel salto verso un altro pianeta. */
+	bool IsEscaping() const;
+private:
 	float Time = 0.f;
 	float HitCooldown = 0.f;
 	int32 LastPlanet = -1;

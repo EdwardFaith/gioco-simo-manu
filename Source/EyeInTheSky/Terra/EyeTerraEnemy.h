@@ -116,6 +116,7 @@ public:
 	bool IsDown() const { return !bDead && DownTime > 0.f; }
 	/** Ostile al giocatore (adesso). */
 	bool IsHostile() const { return bHostileToPlayer && !bDead; }
+	bool IsInCover() const { return bCover && !bDead; }
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
 	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
 	bool IsDaisy() const { return Kind == EEyeEnemyKind::Mourner || Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter; }
@@ -289,6 +290,13 @@ private:
 	float AttackTimer = 0.f;
 	float LeapTime = 0.f;
 	float SideTimer = 0.f;
+	// (Edward) IA nuova dei soldati: riparo dietro i blocchi, sporgersi a sparare, ritirata da feriti
+	FVector CoverPoint = FVector::ZeroVector;
+	bool bCover = false;
+	float CoverTimer = 0.f;
+	float StartHealth = 0.f;
+	bool FindCover(const FVector& From, const FVector& Threat, FVector& Out) const;
+	void ThinkSoldier(float Dt, const FVector& Me, AActor* T, bool bSee, float DistLast, const FVector& Fwd, const FVector& Side);
 	float SideSign = 1.f;
 	float VoiceTimer = 0.f;
 	float SeenTimer = 0.f;

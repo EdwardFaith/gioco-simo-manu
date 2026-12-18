@@ -1,4 +1,5 @@
 #include "Space/EyeSpacePirates.h"
+#include "EngineUtils.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
@@ -598,7 +599,7 @@ void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 		}
 	}
 	bDirty = true;
-	Health -= 9.f;
+	Health -= 14.f;   // (Edward) prima ci volevano troppe bordate
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Fireball(P, 220.f);
@@ -615,9 +616,122 @@ void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 	{
 		Disable();
 	}
-	else if (Health < -60.f && !bSinking)
+	else if (Health < -40.f && !bSinking)
 	{
 		Sink(true);
+	}
+}
+
+void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, AActor* By)
+{
+	if (bSinking) { return; }
+	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
+	const uint8* T = Cells.Find(Hit);
+	const FLinearColor Col = T ? BlockColor(*T) : FLinearColor(0.2f, 0.1f, 0.05f);
+	int32 Removed = 0;
+	const int32 R = FMath::Clamp(FMath::CeilToInt(Radius / 50.f), 0, 5);
+	for (int32 X = -R; X <= R; ++X)
+	for (int32 Y = -R; Y <= R; ++Y)
+	for (int32 Z = -R; Z <= R; ++Z)
+	{
+		if (FVector(X, Y, Z).Size() > R + 0.3f) { continue; }
+		// una pallottola stacca un blocco ogni tanto (lo scafo e' di legno e lamiera)
+		if (R == 0 && FMath::FRand() > 0.35f) { continue; }
+		if (Cells.Remove(Hit + FIntVector(X, Y, Z)) > 0) { ++Removed; }
+	}
+	if (Removed > 0) { bDirty = true; }
+	// i colpi piccoli fanno poco allo scafo, le esplosioni molto
+	Health -= (R == 0) ? Damage * 0.04f : Damage * 0.12f + R * 2.f;
+	// la ciurma vicina all'esplosione
+	if (Radius > 0.f)
+	{
+		for (AEyeSpacePirate* C : Crew)
+		{
+			if (!IsValid(C) || C->IsDead()) { continue; }
+			const float D = FVector::Dist(C->GetActorLocation(), P);
+			if (D < Radius * 1.3f)
+			{
+				FPointDamageEvent Ev;
+				Ev.Damage = Damage * (1.f - D / (Radius * 1.3f));
+				Ev.ShotDirection = (C->GetActorLocation() - P).GetSafeNormal();
+				C->TakeDamage(Ev.Damage, Ev, nullptr, By);
+			}
+		}
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Debris(P, Col, 3 + Removed, Vel, R == 0 ? 300.f : 700.f, R == 0 ? 6.f : 14.f);
+		FX->Sparks(P, (P - GetCenter()).GetSafeNormal(), R == 0 ? 6 : 16, FLinearColor(1.f, 0.55f, 0.15f), 900.f);
+	}
+	if (Health <= 0.f && !bDisabled)
+	{
+		Disable();
+	}
+	else if (Health < -40.f && !bSinking)
+	{
+		Sink(true);
+	}
+}
+
+AEyeSpacePirateShip* AEyeSpacePirateShip::RayHull(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W) { return nullptr; }
+	AEyeSpacePirateShip* Best = nullptr;
+	float BestT = MaxDist;
+	for (TActorIterator<AEyeSpacePirateShip> It(W); It; ++It)
+	{
+		AEyeSpacePirateShip* S = *It;
+		if (S->IsSinking()) { continue; }
+		// prima il conto veloce: il raggio passa vicino alla nave?
+		const FVector C = S->GetCenter();
+		const float TC = FVector::DotProduct(C - Start, Dir);
+		const float BR = S->GetBoundRadius();
+		if (TC < -BR || TC > BestT + BR) { continue; }
+		if (FVector::Dist(Start + Dir * FMath::Clamp(TC, 0.f, BestT), C) > BR) { continue; }
+		// poi a passi di 20 cm dentro la sfera
+		const float T0 = FMath::Max(0.f, TC - BR), T1 = FMath::Min(BestT, TC + BR);
+		for (float T = T0; T <= T1; T += 20.f)
+		{
+			const FVector P = Start + Dir * T;
+			if (S->HitsHull(P))
+			{
+				BestT = T;
+				Best = S;
+				OutHit = P;
+				break;
+			}
+		}
+	}
+	return Best;
+}
+
+void AEyeSpacePirateShip::BlastAll(const UObject* Ctx, const FVector& At, float Radius, float Damage, AActor* By)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W) { return; }
+	for (TActorIterator<AEyeSpacePirateShip> It(W); It; ++It)
+	{
+		AEyeSpacePirateShip* S = *It;
+		if (S->IsSinking() || FVector::Dist(S->GetCenter(), At) > S->GetBoundRadius() + Radius) { continue; }
+		// il punto dello scafo piu' vicino all'esplosione (o l'esplosione stessa, se e' dentro)
+		FVector P = At;
+		if (!S->HitsHull(P))
+		{
+			const FVector D = (S->GetCenter() - At).GetSafeNormal();
+			bool bTouch = false;
+			for (float T = 0.f; T <= Radius; T += 25.f)
+			{
+				if (S->HitsHull(At + D * T)) { P = At + D * T; bTouch = true; break; }
+			}
+			if (!bTouch)
+			{
+				// solo la ciurma (ad es. una granata sul ponte)
+				S->TakeHit(At, Damage, Radius, By);
+				continue;
+			}
+		}
+		S->TakeHit(P, Damage, FMath::Max(Radius, 60.f), By);
 	}
 }
 
@@ -697,16 +811,20 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 		// si affianca, un po' avanti e indietro, e insegue la nave-casa
 		const FVector Target = HC + HR * Side * 3800.f + HF * FMath::Sin(Time * 0.21f) * 1500.f + FVector(0, 0, FMath::Sin(Time * 0.37f) * 300.f);
 		const FVector Err = Target - GetCenter();
-		Want = Err * 0.6f;
-		const float Max = 2600.f;
+		Want = Err * 1.2f;
+		const float Max = 3200.f;
 		if (Want.Size() > Max) { Want = Want.GetSafeNormal() * Max; }
-		// la stessa velocita' della nave-casa, piu' l'inseguimento
-		if (const AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+		// la stessa velocita' della nave-casa (misurata), piu' l'inseguimento
+		if (bHaveHC && Dt > 0.f)
 		{
-			Want += Base->GetShipVelocity();
+			const FVector Now = (HC - LastHC) / Dt;
+			// un salto (OrbitShift, passaggio dal bordo) non e' velocita'
+			if (Now.Size() < 60000.f) { HomeVel = FMath::Lerp(HomeVel, Now, FMath::Clamp(Dt * 6.f, 0.f, 1.f)); }
 		}
+		Want += HomeVel;
 	}
-	const float Acc = bDisabled ? 0.6f : 2.5f;
+	if (bHome) { LastHC = HC; bHaveHC = true; } else { bHaveHC = false; }
+	const float Acc = bDisabled ? 0.6f : 4.f;
 	Vel = FMath::Lerp(Vel, Want, FMath::Clamp(Acc * Dt, 0.f, 1.f));
 	if (bSinking)
 	{
