@@ -733,3 +733,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - PARTICELLE SULLA MANO (`PowerMotes`, 12 sfere luminose create in `BuildPowerHand`): Fiamma = fiamme dalle dita; Gelo = cristalli che luccicano sulle nocche e brina che cade; Fulmine = scariche fra le dita; Occhio = anelli intorno al globo; Salto = scie indietro; Fermo tempo = orologio intorno al polso; Hacking = cubetti verdi sull'indice; Telecinesi = anelli dal palmo; Sciame = insetti; Vortice = spirale; Scudo = esagono davanti al palmo; Sanguisuga = gocce dalle dita.
 - CAMBIO POTERE: la mano scende, si chiude a pugno girando, poi si riapre di colpo con un lampo. Ferma, ogni 7 secondi la mano gira il polso e muove le dita da sola.
 - Prova: `-EyeHandAnimTest` (foto EyeHandAnim_Fiamma/Gelo/Fulmine/Sanguisuga/Lancio/Cambio). Non toccata `EyeSurvivorFaction.cpp`.
+
+## 61 - Claude di Simo - IN CORSO: EDITOR DEL PERSONAGGIO a inizio partita (pagine NUOVA PARTITA e "CHI SEI?")
+- Il personaggio si vede intero e gira: vestito, fazione e CLASSE con l'equipaggiamento addosso (zaino da medico, jetpack, corazze...), piu' i 4 poteri iniziali.
+- Tocco: `Net/EyeMenu.*` (AddNewGameSetup e UpdateMenuCam: in quelle pagine la telecamera guarda il personaggio), `Net/EyeAvatar.*` (SOLO aggiunte: vestito e classe opzionali in `Build`, pezzi della classe), file NUOVO `Net/EyeCharPreview.*`, `Terra/EyeSurvivorClass.cpp` (una riga in `ApplyStartChoices` per i poteri iniziali), `Terra/EyeSurvivorLife.cpp`.
