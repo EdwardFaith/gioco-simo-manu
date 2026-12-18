@@ -643,7 +643,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("7  TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("8  SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
 		{ TEXT("9  GELO"), TEXT("un soffio di ghiaccio a cono: chi prende resta quasi fermo") }, { TEXT("0  VORTICE"), TEXT("un buco viola che risucchia i nemici e poi esplode") },
 		{ TEXT("SCUDO"), TEXT("una bolla che ferma quasi tutti i colpi per qualche secondo") }, { TEXT("SANGUISUGA"), TEXT("un filo rosso: la vita del nemico passa a te") },
-		{ TEXT("LA MANO"), TEXT("brilla quando il potere e' pronto, si spegne mentre si ricarica (barre a destra)") },
+		{ TEXT("ENERGIA"), TEXT("una barra sola per tutti i poteri: ognuno ne consuma un po', risale da sola e con ogni uccisione") }, { TEXT("LA MANO"), TEXT("brilla quando hai energia per il potere in mano, si spegne quando non basta") },
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },

@@ -638,3 +638,11 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   con la vita a zero o al 70% dei cubetti. Fucile/cannoni del giocatore: `RayHit/TakeShot` (EyeSurvivor::Fire, EyeTerraSpace palle).
 - Soldati, mech, veicoli e giganti robot erano gia' a blocchi e distruttibili; i colossi lontani sono spenti da prima.
 - Prove: `-EyeBlockShipsTest` (con `-EyeBlockSkyOnly` solo il cielo), `-EyeHazardTest` ora spara anche a un caccia.
+### 2026-12-18 (47) - Claude di Simo: FATTO, ENERGIA DEI POTERI, POTERI IN RETE, AIUTO ALLA MIRA. File liberi.
+- ENERGIA (come l'EVE): una barra sola 0..100 (`AEyeSurvivor::PowerEnergy`, `EyeItems::PowerCost`), risale da sola dopo 1,2 s
+  e +10 per uccisione (`AddPowerEnergy`). `PowerCD` ora e' solo mezzo secondo fra un lancio e l'altro. HUD: barra + costi.
+- RETE: ogni potere parte come colpo `SendShot(AEyeSurvivor::PowerNetBase (210) + potere, mano, {dove arriva})`;
+  `Multicast_Shot` -> `PlayRemotePower`: effetti e suono per tutti, chi ospita applica rallentamenti/spinta/hacking/vortice
+  (i danni passavano gia' da `EyeNet::ForwardHit`). I giocatori lontani ora chiamano `UpdateSwarm` (vortice, scudo).
+  Prova: chi ospita `"/Game/Maps/Terra?listen"`, chi entra `127.0.0.1 -EyeNetPowerTest` (log `EyeRemotePower`).
+- AIUTO ALLA MIRA: `PowerTarget` riprova con un cono piu' largo (0.8) e 25% piu' lontano.

@@ -529,17 +529,17 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetPowerWheelPick() == Pw;
 			const FLinearColor PC = EyeItems::PowerColor(Pw);
-			const float Cd = P->GetPowerCooldownOf(Pw);
 			const float W = 232.f * U, H = 62.f * U;
 			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
 			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
 			Text(Pw < 10 ? FString::Printf(TEXT("%d  %s"), (Pw + 1) % 10, EyeItems::PowerName(Pw)) : FString(EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
 			Text(EyeItems::PowerDesc(Pw), X, Y - 2.f * U, FLinearColor(0.8f, 0.8f, 0.85f), 0.4f * U, true);
-			Text(Cd > 0.f ? FString::Printf(TEXT("RICARICA %.0f S"), Cd) : FString(TEXT("PRONTO")), X, Y + 16.f * U, Cd > 0.f ? CDim : CGold, 0.4f * U, true);
+			Text(FString::Printf(TEXT("ENERGIA %.0f"), EyeItems::PowerCost(Pw)), X, Y + 16.f * U, P->CanAffordPower(Pw) ? CGold : FLinearColor(1.f, 0.35f, 0.3f), 0.4f * U, true);
 		}
-		Text(TEXT("POTERI: MUOVI IL MOUSE E LASCIA Q"), CX, CY - 10.f * U, CBone, 0.5f * U, true);
-		Text(TEXT("POI TASTO DESTRO PER LANCIARLO"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
+		Text(TEXT("POTERI: MUOVI IL MOUSE E LASCIA Q"), CX, CY - 22.f * U, CBone, 0.5f * U, true);
+		Text(FString::Printf(TEXT("ENERGIA %.0f / 100"), P->GetPowerEnergy()), CX, CY + 2.f * U, CBone, 0.45f * U, true);
+		Text(TEXT("POI TASTO DESTRO PER LANCIARLO"), CX, CY + 26.f * U, CGold, 0.45f * U, true);
 	}
 
 	// Bussola in alto
@@ -695,17 +695,27 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const FLinearColor CC = EyeItems::PowerColor(Cur);
 			const float YTop = Y - (64.f + 22.f * EyeItems::P_Num) * U;
 			Text(FString::Printf(TEXT("%s %s"), bHand ? TEXT("IN MANO:") : TEXT("[Q] POTERE:"), EyeItems::PowerName(Cur)), X, YTop - 30.f * U, bHand ? CC : CDim, (bHand ? 0.6f : 0.5f) * U);
+			// ENERGIA: la barra unica (lampeggia rossa quando non basta)
+			{
+				const float En = P->GetPowerEnergy(), Fl = P->GetEnergyFlash();
+				const float BW = 210.f * U, BY = YTop - 46.f * U;
+				DrawRect(FLinearColor(0, 0, 0, 0.55f), X, BY, BW, 8.f * U);
+				DrawRect(FMath::Lerp(FLinearColor(CC.R, CC.G, CC.B, 0.95f), FLinearColor(1.f, 0.1f, 0.1f, 1.f), Fl), X, BY, BW * En / 100.f, 8.f * U);
+				const float CostX = X + BW * FMath::Clamp(EyeItems::PowerCost(Cur) / 100.f, 0.f, 1.f);
+				DrawRect(FLinearColor(1, 1, 1, 0.8f), CostX - 1.f, BY - 2.f * U, 2.f, 12.f * U);   // quanto costa il potere in mano
+				Text(FString::Printf(TEXT("ENERGIA %.0f"), En), X + BW + 8.f * U, BY - 4.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : CBone, 0.42f * U);
+			}
 			for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
 			{
 				if (!P->OwnsPower(Pw)) { continue; }
-				const float Cd = P->GetPowerCooldownOf(Pw);
-				const float Max = EyeItems::PowerCooldown(Pw, P->GetPowerLevel()) * 0.5f;
+				const bool bCan = P->CanAffordPower(Pw);
+				const float Cost = EyeItems::PowerCost(Pw);
 				const float Y2 = YTop + 22.f * Pw * U;
 				const bool bSel = Pw == Cur;
 				const FLinearColor PC = EyeItems::PowerColor(Pw);
-				Text(FString::Printf(TEXT("%d %s"), Pw + 1, EyeItems::PowerName(Pw)), X, Y2, Cd > 0.f ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
+				Text(FString::Printf(TEXT("%s %s"), Pw < 10 ? *FString::FromInt((Pw + 1) % 10) : TEXT("-"), EyeItems::PowerName(Pw)), X, Y2, !bCan ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
 				DrawRect(FLinearColor(0, 0, 0, 0.5f), X + 150.f * U, Y2 + 7.f * U, 60.f * U, 4.f * U);
-				DrawRect(PC, X + 150.f * U, Y2 + 7.f * U, 60.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 4.f * U);
+				DrawRect(bCan ? PC : FLinearColor(PC.R * 0.4f, PC.G * 0.4f, PC.B * 0.4f, 0.8f), X + 150.f * U, Y2 + 7.f * U, 60.f * U * Cost / 45.f, 4.f * U);   // quanto costa
 			}
 		}
 	}

@@ -79,6 +79,8 @@ namespace EyeItems
 	EYEINTHESKY_API const TCHAR* PowerDesc(int32 P);
 	EYEINTHESKY_API const TCHAR* PowerName(int32 P);
 	EYEINTHESKY_API float PowerCooldown(int32 P, int32 Level);
+	/** ENERGIA (come l'EVE): quanto della barra unica consuma il potere. */
+	EYEINTHESKY_API float PowerCost(int32 P);
 
 	// ------------------------------------------------------------------
 	// Progetti da costruire (B)

@@ -348,6 +348,11 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		}
 		return;
 	}
+	if (Shot.Gun >= PowerNetBase && Shot.Gun < PowerNetBase + EyeItems::P_Num)
+	{
+		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
+		return;
+	}
 	if (Shot.Gun == 3 || Shot.Gun == 200)
 	{
 		Avatar.Swing();
@@ -1812,7 +1817,7 @@ void AEyeSurvivor::Fire()
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
 		if (Sfx) { Sfx->Play2D(TEXT("hitmarker"), 0.35f, bAnyKill ? 0.7f : 1.f); }
-		if (bAnyKill) { HitStop(0.045f); DiaryAdd(TEXT("Diario.Uccisioni")); }   // un attimo fermo sull'uccisione
+		if (bAnyKill) { HitStop(0.045f); DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(10.f); }   // un attimo fermo sull'uccisione
 	}
 
 	// Vampata, luce, fumo, bossolo
@@ -2448,6 +2453,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 	if (bRemote)
 	{
+		UpdateSwarm(Dt);   // RETE: vortice e scudo lanciati da questo giocatore
 		TickRemote(Dt);
 		return;
 	}
@@ -2725,7 +2731,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	}
 	// il colore e la luce: pronto = brilla e pulsa, in ricarica = fioco
 	const FLinearColor PC = EyeItems::PowerColor(CurrentPower);
-	const bool bReady = PowerCD[FMath::Clamp(CurrentPower, 0, 11)] <= 0.f;
+	const bool bReady = CanAffordPower(CurrentPower);
 	const float Pulse = 0.75f + 0.25f * FMath::Sin(T * 6.f);
 	const float Em = (bReady ? 1.4f : 0.25f) * Pulse + C * 6.f;
 	for (UStaticMeshComponent* G : PowerGlow)

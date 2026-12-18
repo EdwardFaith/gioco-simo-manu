@@ -660,6 +660,87 @@ void AEyeSurvivor::EyeNotice()
 }
 
 // ----------------------------------------------------------------------
+// RETE: un potere lanciato da un altro giocatore. Tutti vedono il lampo, il raggio e sentono il suono;
+// chi ospita (i nemici sono suoi) applica rallentamenti, spinte, hacking e il risucchio del vortice.
+// I danni no: quelli arrivano gia' da soli (EyeNet::ForwardHit).
+// ----------------------------------------------------------------------
+void AEyeSurvivor::PlayRemotePower(int32 Pw, const FVector& From, const FVector& At)
+{
+	if (Pw < 0 || Pw >= P_Num) { return; }
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	const FLinearColor PC = PowerColor(Pw);
+	const bool bHost = GetWorld()->GetNetMode() != NM_Client;
+	const FVector Dir = (At - From).GetSafeNormal();
+	// la mano dell'altro si accende
+	if (FX) { FX->Flash(From, PC, 6.f, 500.f, 0.25f); FX->LightShards(From, 10, PC, 300.f); }
+	static const TCHAR* Snd[P_Num] = { TEXT("power_eye"), TEXT("power_blink"), TEXT("power_stop"), TEXT("power_hack"), TEXT("bolt"), TEXT("explosion_far"),
+		TEXT("kick_hit"), TEXT("spider_chitter"), TEXT("glass_hit"), TEXT("celestial_charge"), TEXT("celestial_choir"), TEXT("heartbeat") };
+	if (S) { S->Play(Snd[Pw], From, 0.9f, 1.f, 6000.f); }
+	// i nemici vicini a dove e' arrivato
+	int32 NearN = 0;
+	auto Near = [&](const FVector& C, float R, TFunctionRef<void(AEyeTerraEnemy*)> Fn)
+	{
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && !It->IsAlly() && FVector::Dist(It->GetCenter(), C) < R) { Fn(*It); ++NearN; }
+		}
+	};
+	switch (Pw)
+	{
+	case P_Blink:
+		if (FX) { FX->LightShards(At, 30, PC, 600.f); }
+		break;
+	case P_Stop:
+		if (FX) { FX->LightShards(From, 40, PC, 900.f); }
+		if (bHost) { Near(From, 6000.f, [](AEyeTerraEnemy* E) { E->SetSlowed(4.f); }); }
+		break;
+	case P_Hack:
+		if (FX) { FX->Beam(From, At, PC, 6.f, 0.4f); FX->LightShards(At, 16, PC, 400.f); }
+		if (bHost)
+		{
+			AEyeTerraEnemy* Best = nullptr;
+			float BD = 400.f;
+			Near(At, 400.f, [&](AEyeTerraEnemy* E) { const float D = FVector::Dist(E->GetCenter(), At); if (D < BD && E->GetKind() != EEyeEnemyKind::Mourner) { BD = D; Best = E; } });
+			if (Best) { Best->Hack(10.f); }
+		}
+		break;
+	case P_Bolt:
+		if (FX) { FX->Beam(From, At, PC, 7.f, 0.22f); FX->Sparks(At, FVector(0, 0, 1), 26, PC, 1100.f); }
+		if (bHost) { Near(At, 500.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		break;
+	case P_Fire:
+		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
+		break;
+	case P_Push:
+		if (FX) { FX->LightShards(From + Dir * 300.f, 30, PC, 1200.f); }
+		if (bHost) { Near(At, 800.f, [&](AEyeTerraEnemy* E) { E->Kicked(Dir, this); }); }
+		break;
+	case P_Swarm: case P_Drain:
+		if (FX) { FX->Beam(From, At, PC, 3.f, 0.5f); FX->LightShards(At, 20, PC, 300.f); }
+		if (bHost) { Near(At, 300.f, [](AEyeTerraEnemy* E) { E->SetSlowed(2.5f); }); }
+		break;
+	case P_Frost:
+		if (FX) { for (int32 k = 1; k <= 6; ++k) { FX->Smoke(From + Dir * (k * 160.f), 1, 40.f + k * 12.f, FLinearColor(0.8f, 0.93f, 1.f, 0.5f), 0.9f, 0.f); } }
+		if (bHost) { Near(At, 900.f, [](AEyeTerraEnemy* E) { E->SetSlowed(5.f); }); }
+		break;
+	case P_Vortex:
+		if (FX) { FX->Tracer(From, At, PC, 9000.f, 10.f); }
+		VortexPos = At;
+		VortexTime = 2.5f;   // UpdateSwarm (anche per chi e' lontano) tira i nemici; l'esplosione la fa chi l'ha lanciato
+		break;
+	case P_Shield:
+		ShieldTime = 6.f;
+		if (FX) { FX->LightShards(GetActorLocation() + FVector(0, 0, 100.f), 40, PC, 600.f); }
+		break;
+	default:
+		if (FX) { FX->LightShards(From, 20, PC, 500.f); }
+		break;
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeRemotePower: %s da un altro giocatore, chi ospita %d, nemici toccati %d"), PowerName(Pw), bHost ? 1 : 0, NearN);
+}
+
+// ----------------------------------------------------------------------
 // LOCK ON: alla guida (nave-casa o navetta) il tasto destro aggancia la nave nemica piu' vicina al mirino;
 // un altro tocco la sgancia. Agganciata: i cannoni mirano dove SARA' e la nave la segue piano.
 // ----------------------------------------------------------------------
@@ -856,7 +937,7 @@ void AEyeSurvivor::ShowPlanetTitle()
 }
 
 // i nemici davanti: il piu' vicino al centro del mirino, entro un cono
-static AEyeTerraEnemy* PowerTarget(UWorld* World, const FVector& Eye, const FVector& Fwd, float Range, float MinDot, const TArray<AEyeTerraEnemy*>* Skip = nullptr)
+static AEyeTerraEnemy* PowerTargetIn(UWorld* World, const FVector& Eye, const FVector& Fwd, float Range, float MinDot, const TArray<AEyeTerraEnemy*>* Skip)
 {
 	AEyeTerraEnemy* Best = nullptr;
 	float BestScore = -1.f;
@@ -872,6 +953,13 @@ static AEyeTerraEnemy* PowerTarget(UWorld* World, const FVector& Eye, const FVec
 		if (Score > BestScore) { BestScore = Score; Best = *It; }
 	}
 	return Best;
+}
+
+// AIUTO ALLA MIRA: se nel mirino stretto non c'e' nessuno, si prova piu' largo (e un po' piu' lontano)
+static AEyeTerraEnemy* PowerTarget(UWorld* World, const FVector& Eye, const FVector& Fwd, float Range, float MinDot, const TArray<AEyeTerraEnemy*>* Skip = nullptr)
+{
+	if (AEyeTerraEnemy* T = PowerTargetIn(World, Eye, Fwd, Range, MinDot, Skip)) { return T; }
+	return PowerTargetIn(World, Eye, Fwd, Range * 1.25f, FMath::Min(MinDot, 0.8f), Skip);
 }
 
 static AEyeTerraEnemy* NearestEnemy(UWorld* World, const FVector& From, float Range, const TArray<AEyeTerraEnemy*>& Skip)
@@ -890,10 +978,34 @@ static AEyeTerraEnemy* NearestEnemy(UWorld* World, const FVector& From, float Ra
 void AEyeSurvivor::UpdatePowers(float Dt)
 {
 	for (float& Cd : PowerCD) { Cd = FMath::Max(0.f, Cd - Dt); }
+	// ENERGIA: dopo un attimo risale da sola (piu' in fretta col livello dei poteri)
+	if (EnergyWait > 0.f) { EnergyWait -= Dt; }
+	else if (PowerEnergy < 100.f) { PowerEnergy = FMath::Min(100.f, PowerEnergy + (9.f + 2.f * PowerLevel) * Dt); }
 	EyeVision = FMath::Max(0.f, EyeVision - Dt);
 	CastAnim = FMath::Max(0.f, CastAnim - Dt);
 	if (TitleTime >= 0.f) { TitleTime += Dt; if (TitleTime > 6.f) { TitleTime = -1.f; } }
 	UpdateSwarm(Dt);
+	// -EyeNetPowerTest: chi ENTRA lancia quattro poteri; chi ospita scrive cosa riceve (EyeRemotePower)
+	static const bool bNetPowTest = FParse::Param(FCommandLine::Get(), TEXT("EyeNetPowerTest"));
+	if (bNetPowTest && !bRemote && GetWorld()->GetNetMode() == NM_Client)
+	{
+		static int32 NS = 0;
+		static float NNext = 35.f;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		static const int32 Seq[4] = { P_Stop, P_Push, P_Frost, P_Vortex };
+		if (NS < 4 && Tm > NNext)
+		{
+			CurrentPower = Seq[NS];
+			PowerCD[CurrentPower] = 0.f;
+			PowerEnergy = 100.f;
+			SetPowerHand(true);
+			UsePower();
+			UE_LOG(LogTemp, Display, TEXT("EyeNetPowerTest: lanciato %s"), PowerName(CurrentPower));
+			++NS;
+			NNext = Tm + 1.5f;
+		}
+		else if (NS == 4 && Tm > NNext + 4.f) { FGenericPlatformMisc::RequestExit(false); NS = 5; }
+	}
 	// -EyePowerTest: mano del potere, ruota dei poteri, gli otto poteri lanciati uno dopo l'altro (con le foto)
 	static const bool bPowerTest = FParse::Param(FCommandLine::Get(), TEXT("EyePowerTest"));
 	if (bPowerTest && !bRemote)
@@ -930,11 +1042,12 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 				const int32 Pw = (St - 5 + 8) % P_Num;   // prima i nuovi
 				CurrentPower = Pw;
 				PowerCD[Pw] = 0.f;
+				PowerEnergy = 100.f;
 				SetPowerHand(true);
 				UsePower();
 				int32 NE = 0;
 				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead()) { ++NE; } }
-				UE_LOG(LogTemp, Display, TEXT("EyePowerTest: %s lanciato, ricarica %.1f, mano %d, nemici vivi %d, colpito %d"), PowerName(Pw), PowerCD[Pw], bPowerHand ? 1 : 0, NE, HitMarker > 0.f ? 1 : 0);
+				UE_LOG(LogTemp, Display, TEXT("EyePowerTest: %s lanciato, energia %.0f, mano %d, nemici vivi %d, colpito %d"), PowerName(Pw), PowerEnergy, bPowerHand ? 1 : 0, NE, HitMarker > 0.f ? 1 : 0);
 				Next = Tm + (Pw == P_Fire ? 0.25f : Pw == P_Vortex ? 1.2f : Pw == P_Drain ? 1.f : 0.9f);
 				if (Pw == P_Fire || Pw == P_Vortex || Pw == P_Drain) { PhotoPw = Pw; ResumeSt = St; St = 100; return; }
 			}
@@ -981,6 +1094,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 	// SCUDO: il tempo scorre; GELO/VORTICE/SANGUISUGA lavorano per qualche secondo
 	ShieldTime = FMath::Max(0.f, ShieldTime - Dt);
 	CastFlash = FMath::Max(0.f, CastFlash - Dt * 2.5f);
+	EnergyFlash = FMath::Max(0.f, EnergyFlash - Dt * 2.f);
 	if (ShieldTime > 0.f && FX && FMath::FRand() < Dt * 6.f)
 	{
 		FX->LightShards(GetActorLocation() + FVector(0, 0, 90.f) + FMath::VRand() * 80.f, 2, PowerColor(P_Shield), 120.f);
@@ -1011,7 +1125,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 			}
 			if (FMath::FRand() < Dt * 8.f) { FX->Smoke(VortexPos, 1, 70.f, FLinearColor(0.1f, 0.02f, 0.2f, 0.7f), 0.8f, 0.f); }
 		}
-		if (VortexTime <= 0.f)
+		if (VortexTime <= 0.f && !bRemote)   // l'esplosione: solo chi l'ha lanciato (arriva agli altri da sola)
 		{
 			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(VortexPos, 260.f + Lv * 30.f, 160.f + Lv * 40.f, this); }
 			if (FX) { FX->Flash(VortexPos, PowerColor(P_Vortex), 14.f, 2200.f, 0.5f); FX->LightShards(VortexPos, 60, PowerColor(P_Vortex), 1800.f); }
@@ -1110,9 +1224,11 @@ void AEyeSurvivor::UsePower()
 		ShowMessage(TEXT("NESSUN POTERE"), 2.f);
 		return;
 	}
-	if (PowerCD[CurrentPower] > 0.f)
+	if (PowerCD[CurrentPower] > 0.f) { return; }   // mezzo secondo fra un lancio e l'altro
+	if (PowerEnergy < PowerCost(CurrentPower))
 	{
-		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), PowerName(CurrentPower), PowerCD[CurrentPower]), 1.f);
+		ShowMessage(FString::Printf(TEXT("ENERGIA SCARSA: %s ne vuole %.0f"), PowerName(CurrentPower), PowerCost(CurrentPower)), 1.f);
+		EnergyFlash = 1.f;
 		Sfx2D(this, TEXT("weapon_switch"), 0.3f, 0.6f);
 		return;
 	}
@@ -1136,6 +1252,7 @@ void AEyeSurvivor::UsePower()
 		if (W && W->Raycast(Eye, Fwd, Range, V, HP, HN, HD)) { return HP; }
 		return Eye + Fwd * Range;
 	};
+	FVector NetAt = AimPoint(3000.f);   // RETE: dove gli altri vedono arrivare il potere
 	switch (CurrentPower)
 	{
 	case P_Eye:
@@ -1191,6 +1308,7 @@ void AEyeSurvivor::UsePower()
 			return;
 		}
 		Best->Hack(8.f + Lv * 6.f);
+		NetAt = Best->GetCenter();
 		if (FX) { FX->Beam(Hand, Best->GetHeadLocation(), PC, 6.f, 0.4f); FX->LightShards(Best->GetHeadLocation(), 16, PC, 400.f); }
 		ShowMessage(TEXT("E' TUO, PER UN PO'"), 1.5f);
 		if (S) { S->Play2D(TEXT("power_hack"), 0.9f); }
@@ -1218,6 +1336,7 @@ void AEyeSurvivor::UsePower()
 			T->TakeDamage(k == 0 ? Dmg : Dmg * 0.7f, Ev, GetController(), this);
 			T->SetSlowed(2.f + Lv * 0.5f);
 			Hit.Add(T);
+			if (k == 0) { NetAt = C; }
 			From = C;
 			T = NearestEnemy(GetWorld(), C, 1100.f, Hit);
 		}
@@ -1278,6 +1397,7 @@ void AEyeSurvivor::UsePower()
 			return;
 		}
 		SwarmTarget = T;
+		NetAt = T->GetCenter();
 		SwarmTime = 6.f + Lv * 2.f;
 		if (FX)
 		{
@@ -1321,6 +1441,7 @@ void AEyeSurvivor::UsePower()
 		// VORTICE: un buco nero dove guardi; risucchia per 2,5 secondi e poi esplode
 		VortexPos = AimPoint(3500.f) - Fwd * 100.f;
 		VortexTime = 2.5f;
+		NetAt = VortexPos;
 		if (FX) { FX->Tracer(Hand, VortexPos, PC, 9000.f, 10.f); FX->Flash(VortexPos, PC, 10.f, 800.f, 0.4f); }
 		if (S) { S->Play2D(TEXT("celestial_charge"), 0.9f, 0.7f); }
 		break;
@@ -1344,6 +1465,7 @@ void AEyeSurvivor::UsePower()
 			return;
 		}
 		DrainTarget = T;
+		NetAt = T->GetCenter();
 		DrainTime = 2.5f + Lv * 0.5f;
 		if (S) { S->Play2D(TEXT("heartbeat"), 1.f, 1.2f); }
 		break;
@@ -1351,9 +1473,17 @@ void AEyeSurvivor::UsePower()
 	default:
 		break;
 	}
-	PowerCD[CurrentPower] = EyeItems::PowerCooldown(CurrentPower, PowerLevel) * 0.5f;   // pronti di nuovo in fretta
+	PowerCD[CurrentPower] = 0.5f;
+	PowerEnergy = FMath::Max(0.f, PowerEnergy - PowerCost(CurrentPower));
+	EnergyWait = 1.2f;
 	CastAnim = 0.35f;
 	CastFlash = 1.f;
+	if (CurrentPower == P_Push || CurrentPower == P_Frost) { NetAt = Eye + Fwd * 900.f; }
+	{
+		TArray<FVector> NE;
+		NE.Add(NetAt);
+		SendShot((uint8)(PowerNetBase + CurrentPower), Hand, NE);   // RETE: gli altri vedono il potere (e chi ospita lo applica)
+	}
 	DiaryAdd(TEXT("Diario.Poteri"));
 	Trauma = FMath::Min(1.f, Trauma + 0.2f);
 }

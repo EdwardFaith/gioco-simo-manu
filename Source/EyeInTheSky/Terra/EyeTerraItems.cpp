@@ -116,6 +116,12 @@ namespace EyeItems
 		}
 	}
 
+	float PowerCost(int32 P)
+	{
+		static const float Cost[P_Num] = { 15.f, 12.f, 45.f, 40.f, 18.f, 20.f, 15.f, 25.f, 20.f, 35.f, 35.f, 25.f };
+		return Cost[FMath::Clamp(P, 0, P_Num - 1)];
+	}
+
 	float PowerCooldown(int32 P, int32 Level)
 	{
 		static const float Base[P_Num] = { 14.f, 6.f, 30.f, 40.f, 5.f, 4.f, 6.f, 12.f, 8.f, 14.f, 24.f, 10.f };

@@ -180,6 +180,10 @@ public:
 	static void DiaryAdd(const TCHAR* Key, int32 Add = 1);
 	/** L'OCCHIO TI GUARDA: si spalanca dopo le imprese grosse. */
 	void EyeNotice();
+	/** RETE: i poteri viaggiano come "colpi" con questo numero + il potere (vedi Multicast_Shot). */
+	static constexpr uint8 PowerNetBase = 210;
+	/** Un potere lanciato da un altro giocatore: effetti per tutti, e chi ospita lo applica ai nemici. */
+	void PlayRemotePower(int32 Pw, const FVector& From, const FVector& At);
 	/** LOCK ON (tasto destro alla guida): la nave nemica agganciata. */
 	bool IsLockedOn() const { return bLockOn; }
 	bool GetLockTarget(FVector& OutPos, FVector& OutVel) const { OutPos = LockPos; OutVel = LockVel; return bLockOn; }
@@ -225,6 +229,11 @@ public:
 	int32 GetPowerLevel() const { return PowerLevel; }
 	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 11)]; }
 	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 11)]; }
+	/** ENERGIA dei poteri: una barra sola (0..100) che si ricarica da sola e con le uccisioni. */
+	float GetPowerEnergy() const { return PowerEnergy; }
+	float GetEnergyFlash() const { return EnergyFlash; }
+	bool CanAffordPower(int32 Pw) const { return PowerEnergy >= EyeItems::PowerCost(Pw) && PowerCD[FMath::Clamp(Pw, 0, 11)] <= 0.f; }
+	void AddPowerEnergy(float E) { PowerEnergy = FMath::Clamp(PowerEnergy + E, 0.f, 100.f); }
 	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
 	bool IsPowerHand() const { return bPowerHand; }
 	bool IsPowerWheelOpen() const { return bPowerWheelOpen; }
@@ -582,6 +591,9 @@ private:
 	float DrainTime = 0.f;
 	float CastFlash = 0.f;   // il bordo dello schermo del colore del potere, appena lanciato
 	float HandSwap = 0.f;     // la mano che gira cambiando potere
+	float PowerEnergy = 100.f;
+	float EnergyWait = 0.f;   // dopo un lancio la barra aspetta un attimo prima di risalire
+	float EnergyFlash = 0.f;   // la barra lampeggia rossa quando non basta
 	FString TitleName, TitleSub;
 	float TitleTime = -1.f;
 	float LastTitle = -100.f;
