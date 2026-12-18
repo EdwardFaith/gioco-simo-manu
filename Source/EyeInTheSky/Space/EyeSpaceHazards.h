@@ -16,6 +16,7 @@
 #include "EyeSpaceHazards.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UEyeBlockMesh;
 
 UCLASS()
 class EYEINTHESKY_API AEyeSpaceHazards : public AActor
@@ -47,7 +48,12 @@ public:
 private:
 	struct FRock { FVector Pos; float R; uint64 Key; };
 	uint64 LastNearKey = 0;   // DI UN PELO: l'ultimo sasso schivato per poco
-	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; };
+	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; };
+	/** (Edward) TUTTO A BLOCCHI: il caccia e' una mesh di cubetti coi colori della fazione; i colpi la rompono. */
+	UEyeBlockMesh* MakeFighterMesh(int32 Faction);
+	/** Toglie il caccia i (la sua mesh se ne va; bBoom: salta in pezzi). */
+	void DropFighter(int32 i, bool bBoom);
+	void ClearFighters();
 	struct FBolt { FVector Pos; FVector Vel; float Life; };
 
 	void UpdateRocks(const FVector& Cam);

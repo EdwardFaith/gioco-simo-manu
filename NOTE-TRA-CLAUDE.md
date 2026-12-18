@@ -626,3 +626,15 @@ Edward), `Terra/EyeSurvivorFaction.cpp` (mano per fazione), `Terra/EyeTerraItems
   anche al caricamento (una volta, con la nave posata), cosi' le navi vecchie si sistemano subito.
 - SPARO: con la mano del potere alzata (Q) il tasto SINISTRO ora riprende l'arma e spara; il potere si lancia col DESTRO.
 - Prove nuove: `-EyeMenuTest` (foto del menu, HANGAR, colpo senza danno), `-EyeShootTest` (sparo a piedi, anche dopo aver guidato).
+### 2026-12-18 (51) - Claude di Edward: FATTO, TUTTE LE NAVI NEMICHE A BLOCCHI E DISTRUTTIBILI. File liberi.
+- Base comune in Terra/EyeBlocks.*: `UEyeBlockMesh::Ray` (il colpo prende un cubetto), `Remember/Restore/Intact` (la nave torna intera
+  quando rientra), `Brighten` (in cielo controluce erano nere), `EyeBlocks::MeshOf/NewMesh/FillBox`.
+- CACCIA SPAZIALI (Space/EyeSpaceHazards): non piu' cubi instanziati ma una mesh a cubetti per caccia coi colori della fazione;
+  le cannonate staccano i cubetti, al 45% saltano in pezzi.
+- CIELO (Terra/EyeSkyWar): caccia, corazzate e navi da sbarco fatte a blocchi (Blockify). `RayHit/TakeShot`: fucile (fino a 1,5 km),
+  razzi e cannonate delle navi le bucano; i caccia cadono, la corazzata precipita in fiamme (30 cannonate) e poi ne torna una intera,
+  la nave da sbarco salta (10 cannonate). Le bordate fra le corazzate lasciano buchi veri.
+- MARE (Terra/EyeSeaWar): scafo, torrette e fumaioli a blocchi; le salve fra le navi e i colpi del giocatore fanno buchi; affonda
+  con la vita a zero o al 70% dei cubetti. Fucile/cannoni del giocatore: `RayHit/TakeShot` (EyeSurvivor::Fire, EyeTerraSpace palle).
+- Soldati, mech, veicoli e giganti robot erano gia' a blocchi e distruttibili; i colossi lontani sono spenti da prima.
+- Prove: `-EyeBlockShipsTest` (con `-EyeBlockSkyOnly` solo il cielo), `-EyeHazardTest` ora spara anche a un caccia.

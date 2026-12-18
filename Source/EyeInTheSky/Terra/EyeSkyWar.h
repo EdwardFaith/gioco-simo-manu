@@ -31,6 +31,7 @@ struct FEyeFighter
 	float Respawn = 0.f;     // > 0: morto, rientra fra un po'
 	bool bLow = false;       // passaggio radente
 	float SmokeTimer = 0.f;
+	float HP = 5.f;          // (Edward) colpi che regge prima di cadere
 };
 
 struct FEyeShell
@@ -49,6 +50,9 @@ struct FEyeCapital
 	float Yaw = 0.f;
 	float FireTimer = 2.f;
 	TArray<FVector> Guns;                   // le torrette (locali)
+	bool bSinking = false;                  // (Edward) colpita a morte: precipita in fiamme
+	float HP = 30.f;                        // cannonate/razzi (1 l'una) o tante fucilate (0,05 l'una)
+	float SinkT = 0.f;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -65,6 +69,7 @@ struct FEyeLander
 	int32 Dropped = 0;
 	float DropTimer = 0.f;
 	float DustTimer = 0.f;
+	float HP = 10.f;        // (Edward) cannonate/razzi (1 l'una) o fucilate (0,1 l'una)
 };
 
 UCLASS()
@@ -81,6 +86,15 @@ public:
 	void CallArtillery(const FVector& Near, float MinDist, float MaxDist, float Delay);
 	/** Per il test: una nave da sbarco gia' ferma sopra Ground, che sbarca. */
 	void ForceLander(const FVector& Ground, int32 Side);
+
+	static AEyeSkyWar* Get(const UObject* Ctx);
+	/** (Edward) TUTTO A BLOCCHI E DISTRUTTIBILE: il colpo (raggio dal mondo) prende un caccia, una corazzata o
+	 *  una nave da sbarco? OutHit: dove. */
+	bool RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const;
+	/** Un colpo in At (gia' trovato con RayHit): stacca i cubetti, abbatte, fa precipitare. bBig: razzo o cannonata. */
+	void TakeShot(const FVector& At, bool bBig);
+	/** Le prove: abbatte con colpi veri (RayHit + TakeShot) il caccia i / la corazzata. Ritorna quanti colpi a segno. */
+	int32 DebugShoot(int32 Kind, int32 Shots);
 
 	bool bArtillery = true;
 

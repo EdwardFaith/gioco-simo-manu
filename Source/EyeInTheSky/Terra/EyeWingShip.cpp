@@ -1563,6 +1563,22 @@ void AEyeWingShip::UpdateHazardTest(AEyeTerraBase* Base)
 			const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(Base);
 			UE_LOG(LogTemp, Display, TEXT("EyeHazardTest: quota %.0f m, caccia %d, vita %.0f"), AEyeTerraSpace::AltitudeOf(Base, W->Pos) / 100.f, Hz ? Hz->NumFighters() : -1, Me->GetHealth());
 			FScreenshotRequest::RequestScreenshot(TEXT("EyeHazard"), true, false);
+			// (Edward) i caccia a blocchi: colpi veri finche' uno salta
+			if (AEyeSpaceHazards* Hz2 = AEyeSpaceHazards::Get(Base))
+			{
+				TArray<TPair<FVector, FVector>> FM;
+				Hz2->GetFighterMotion(FM);
+				const int32 Before = FM.Num();
+				int32 Shots = 0;
+				for (int32 k = 0; k < 10 && FM.Num() == Before && Before > 0; ++k)
+				{
+					Hz2->ShotHit(FM[0].Key + FMath::VRand() * 150.f);
+					++Shots;
+					FM.Reset();
+					Hz2->GetFighterMotion(FM);
+				}
+				UE_LOG(LogTemp, Display, TEXT("EyeHazardTest: caccia a blocchi colpito %d volte, caccia %d -> %d"), Shots, Before, FM.Num());
+			}
 			Step = 3;
 		}
 	}

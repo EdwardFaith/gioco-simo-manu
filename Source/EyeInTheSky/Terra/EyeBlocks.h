@@ -28,6 +28,20 @@ public:
 	/** Tutti i colori un po' piu' scuri e bruciati (il relitto). */
 	void Scorch(float Amount);
 	int32 NumCells() const { return Cells.Num(); }
+	/** (Edward) Quanti cubetti c'erano appena fatta (per sapere quanto e' rotta: NumCells / StartCells). */
+	int32 StartCells = 0;
+	/** I cubetti di quando era intera: Restore() la rimette a nuovo (la nave che rientra in battaglia). */
+	TMap<FIntVector, FCell> Original;
+	void Remember() { Original = Cells; StartCells = Cells.Num(); }
+	void Restore() { if (Original.Num()) { Cells = Original; Rebuild(); } }
+	/** Schiarisce i colori (Color * Mul, almeno Floor): le navi scure in cielo, viste da sotto, erano sagome nere. */
+	void Brighten(float Mul, float Floor, float GlowFloor = 0.f);
+	/** Quanto ne resta, 0..1. */
+	float Intact() const { return StartCells > 0 ? float(Cells.Num()) / StartCells : 1.f; }
+	/** Un raggio (spazio del mondo) colpisce un cubetto? OutDist: a che distanza da Start. */
+	bool Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const;
+private:
+	FIntVector Lo = FIntVector(0), Hi = FIntVector(-1);   // l'ingombro dei cubetti (Rebuild)
 };
 
 namespace EyeBlocks
@@ -40,4 +54,10 @@ namespace EyeBlocks
 	EYEINTHESKY_API int32 BlastActor(AActor* Actor, const FVector& WorldPoint, float Radius, bool bFx = true);
 	/** Scurisce tutte le mesh a blocchi dell'attore (relitto, cadavere bruciato). */
 	EYEINTHESKY_API void ScorchActor(AActor* Actor, float Amount);
+	/** La mesh a blocchi figlia diretta di Root (quella fatta da Blockify), o nessuna. */
+	EYEINTHESKY_API UEyeBlockMesh* MeshOf(const USceneComponent* Root);
+	/** Una mesh a blocchi vuota, sotto Parent (bAbsolute: si muove da sola nel mondo). */
+	EYEINTHESKY_API UEyeBlockMesh* NewMesh(AActor* Owner, USceneComponent* Parent, float Res, bool bAbsolute);
+	/** Riempie di cubetti la scatola Center +- Size/2 (spazio della mesh, cm); almeno uno strato anche se sottile. */
+	EYEINTHESKY_API void FillBox(UEyeBlockMesh* M, const FVector& Center, const FVector& Size, const FLinearColor& Color, float Emissive = 0.f, uint8 Pattern = 0);
 }

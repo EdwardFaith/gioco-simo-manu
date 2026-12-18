@@ -1,6 +1,8 @@
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyeSkyWar.h"
+#include "Terra/EyeSeaWar.h"
 #include "Space/EyeSpacePirates.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -810,6 +812,13 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			{
 				// i meteoriti e i caccia delle pattuglie (Space/EyeSpaceHazards)
 				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; ++GBallWhy[0]; if (P) { P->MarkHit(false); } break; }
+				// (Edward) le navi del cielo a blocchi: la cannonata le buca (una prova per tutto il tratto, al primo passo)
+				FVector SkyHit;
+				if (k == 1 && B.Life > 0.05f)
+				{
+					if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this); Sw && Sw->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sw->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
+					if (AEyeSeaWar* Sea = AEyeSeaWar::Get(this); Sea && Sea->IsActive() && Sea->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sea->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
+				}
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))

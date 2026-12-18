@@ -62,6 +62,14 @@ public:
 	int32 CountShips() const;
 	/** Le prove: la flotta subito, attorno a questo punto di mare. */
 	void DebugStartAt(const FVector& Sea);
+	/** (Edward) A BLOCCHI E DISTRUTTIBILI: il colpo (raggio dal mondo) prende una nave? OutHit: dove. */
+	bool RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const;
+	/** Un colpo in At (trovato con RayHit): stacca i cubetti e toglie vita; bBig: razzo o cannonata. */
+	void TakeShot(const FVector& At, bool bBig);
+	/** Le prove: Shots colpi veri (RayHit + TakeShot) sulla prima nave a galla. Ritorna i colpi a segno. */
+	int32 DebugShoot(int32 Shots, float& OutIntact, bool& bOutSinking);
+	/** Le prove: dove sta la prima nave (per la foto). */
+	bool DebugShipPos(FVector& Out) const { for (const FEyeWarship& S : Ships) { if (S.Root) { Out = S.Pos; return true; } } return false; }
 
 private:
 	bool FindSea(const FVector& Around, FVector& Out) const;
@@ -70,6 +78,11 @@ private:
 	void Deactivate();
 	void SpawnShip(FEyeWarship& S, int32 Side, const FVector& Near);
 	USceneComponent* BuildShip(FEyeWarship& S);
+	/** Colpita a morte: comincia ad affondare. */
+	void StartSinking(FEyeWarship& S);
+	/** Stacca cubetti da scafo, torrette e fumaioli della nave attorno ad At. */
+	static int32 BlastShip(FEyeWarship& S, const FVector& At, float Radius, bool bFx);
+	static float ShipIntact(const FEyeWarship& S);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"), float Metal = 0.5f);
 	void UpdateShips(float Dt, const FVector& PlayerPos);
 	void UpdateShells(float Dt, const FVector& PlayerPos);

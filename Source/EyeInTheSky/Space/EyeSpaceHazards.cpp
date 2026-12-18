@@ -10,6 +10,7 @@
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeBlocks.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -148,7 +149,7 @@ void AEyeSpaceHazards::Tick(float Dt)
 	if (!bSpace)
 	{
 		if (Rocks.Num() > 0) { Rocks.Reset(); RockISM->ClearInstances(); LastCell = FIntVector(INT32_MAX); }
-		if (Fighters.Num() > 0 || Bolts.Num() > 0) { Fighters.Reset(); Bolts.Reset(); DrawFighters(); BoltISM->ClearInstances(); }
+		if (Fighters.Num() > 0 || Bolts.Num() > 0) { ClearFighters(); Bolts.Reset(); DrawFighters(); BoltISM->ClearInstances(); }
 		LastPlanet = -1;
 		return;
 	}
@@ -160,7 +161,7 @@ void AEyeSpaceHazards::Tick(float Dt)
 		{
 			if (AEyeSurvivor* EP = EyeNet::LocalSurvivor(this)) { EP->ShowMessage(TEXT("SEMINATI! I CACCIA RESTANO INDIETRO"), 2.5f, true); }
 		}
-		Fighters.Reset();
+		ClearFighters();
 		Bolts.Reset();
 		BoltISM->ClearInstances();
 		DrawFighters();
@@ -302,6 +303,7 @@ void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 		F.FireT = 2.f + i * 0.4f;
 		F.Faction = (uint8)Faction;
 		F.Phase = i * 1.3f;
+		F.Mesh = MakeFighterMesh(Faction);
 		Fighters.Add(F);
 	}
 	if (AEyeSurvivor* P = EyeNet::LocalSurvivor(this))
@@ -342,7 +344,7 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
 		FFighter& F = Fighters[i];
 		if (!bShip || FVector::Dist(F.Pos, Ship) > 1500000.f)
 		{
-			Fighters.RemoveAt(i);   // persi di vista: tornano a casa
+			DropFighter(i, false);   // persi di vista: tornano a casa
 			continue;
 		}
 		// girano attorno alla nave a 250-400 m e la tagliano in passate
@@ -394,21 +396,53 @@ void AEyeSpaceHazards::UpdateBolts(float Dt)
 	if (X.Num() > 0) { BoltISM->AddInstances(X, false, false, false); }
 }
 
+UEyeBlockMesh* AEyeSpaceHazards::MakeFighterMesh(int32 Faction)
+{
+	// cubetti da 40 cm: un caccia di 10 m ha la sua forma ma si legge "a blocchi" come la nave del giocatore
+	UEyeBlockMesh* M = EyeBlocks::NewMesh(this, RootComponent, 40.f, true);
+	const FLinearColor Hull = HullColor(Faction);
+	const FLinearColor Glow = EyeFaction::Color(Faction);
+	int32 k = 0;
+	for (const FPart& Pt : Parts(Faction))
+	{
+		// lo scafo a strisce (un pezzo piu' chiaro e uno piu' scuro): si vede che e' costruito, non stampato
+		const FLinearColor C = Pt.bGlow ? Glow : (k % 2 ? Hull * 0.65f : Hull);
+		EyeBlocks::FillBox(M, Pt.Off, Pt.Size, C, Pt.bGlow ? 1.f : 0.f, Pt.bGlow ? 0 : 3);
+		++k;
+	}
+	M->Remember();
+	M->Brighten(1.8f, 0.06f);
+	static bool bSaid = false;
+	if (!bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("EyeSpaceHazards: caccia a blocchi, %d cubetti"), M->NumCells()); }
+	return M;
+}
+
+void AEyeSpaceHazards::DropFighter(int32 i, bool bBoom)
+{
+	if (!Fighters.IsValidIndex(i))
+	{
+		return;
+	}
+	if (UEyeBlockMesh* M = Fighters[i].Mesh)
+	{
+		if (bBoom) { M->Blast(Fighters[i].Pos, 900.f, true); }   // i cubetti volano via
+		M->DestroyComponent();
+	}
+	Fighters.RemoveAt(i);
+}
+
+void AEyeSpaceHazards::ClearFighters()
+{
+	for (int32 i = Fighters.Num() - 1; i >= 0; --i) { DropFighter(i, false); }
+}
+
 void AEyeSpaceHazards::DrawFighters()
 {
-	TArray<FTransform> X[6];
 	for (const FFighter& F : Fighters)
 	{
-		const FQuat Q = FRotator(F.Vel.Rotation().Pitch, F.Vel.Rotation().Yaw, FMath::Sin(Time * 2.f + F.Phase) * 30.f).Quaternion();
-		for (const FPart& Pt : Parts(F.Faction))
-		{
-			X[F.Faction * 2 + (Pt.bGlow ? 1 : 0)].Add(FTransform(Q, F.Pos + Q.RotateVector(Pt.Off), Pt.Size / 100.f));
-		}
-	}
-	for (int32 k = 0; k < ShipISM.Num() && k < 6; ++k)
-	{
-		ShipISM[k]->ClearInstances();
-		if (X[k].Num() > 0) { ShipISM[k]->AddInstances(X[k], false, false, false); }
+		if (!F.Mesh) { continue; }
+		const FRotator R(F.Vel.Rotation().Pitch, F.Vel.Rotation().Yaw, FMath::Sin(Time * 2.f + F.Phase) * 30.f);
+		F.Mesh->SetWorldLocationAndRotation(F.Pos, R);
 	}
 }
 
@@ -417,13 +451,14 @@ bool AEyeSpaceHazards::ShotHit(const FVector& P)
 	for (int32 i = 0; i < Fighters.Num(); ++i)
 	{
 		FFighter& F = Fighters[i];
-		if (FVector::DistSquared(F.Pos, P) > FMath::Square(650.f)) { continue; }
+		if (FVector::DistSquared(F.Pos, P) > FMath::Square(700.f)) { continue; }
 		F.HP -= 1.f;
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
-		if (F.HP <= 0.f)
+		if (F.Mesh) { F.Mesh->Blast(P, 200.f, true); }   // un buco vero nello scafo: i cubetti saltano via
+		if (F.HP <= 0.f || (F.Mesh && F.Mesh->Intact() < 0.45f))
 		{
 			Burst(F.Pos, 900.f);
-			Fighters.RemoveAt(i);
+			DropFighter(i, true);
 			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
 			{
 				Me->ShowMessage(Fighters.Num() == 0 ? TEXT("PATTUGLIA DISTRUTTA!") : TEXT("CACCIA ABBATTUTO!"), 2.f, true);

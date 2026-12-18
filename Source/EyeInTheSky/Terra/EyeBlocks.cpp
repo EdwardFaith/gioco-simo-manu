@@ -45,9 +45,13 @@ void UEyeBlockMesh::Rebuild()
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
 	Verts.Reserve(Cells.Num() * 8);
+	Lo = FIntVector(INT32_MAX);
+	Hi = FIntVector(INT32_MIN);
 	for (const TPair<FIntVector, FCell>& It : Cells)
 	{
 		const FIntVector C = It.Key;
+		Lo = FIntVector(FMath::Min(Lo.X, C.X), FMath::Min(Lo.Y, C.Y), FMath::Min(Lo.Z, C.Z));
+		Hi = FIntVector(FMath::Max(Hi.X, C.X), FMath::Max(Hi.Y, C.Y), FMath::Max(Hi.Z, C.Z));
 		const FCell& Cell = It.Value;
 		for (const FIntVector& D : GDirs)
 		{
@@ -116,6 +120,65 @@ int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
 	}
 	Rebuild();
 	return Gone.Num();
+}
+
+bool UEyeBlockMesh::Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const
+{
+	if (Cells.IsEmpty() || Hi.X < Lo.X || !IsVisible())
+	{
+		return false;
+	}
+	// nello spazio della mesh, in cubetti
+	const FTransform& Xf = GetComponentTransform();
+	const FVector S = Xf.InverseTransformPosition(Start) / Res;
+	const FVector E = Xf.InverseTransformPosition(Start + Dir * MaxDist) / Res;
+	const FVector D = E - S;
+	const float Len = D.Size();
+	if (Len < KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	// prima: tocca l'ingombro?
+	float T0 = 0.f, T1 = 1.f;
+	for (int32 a = 0; a < 3; ++a)
+	{
+		const float L = Lo[a] - 0.5f, H = Hi[a] + 1.5f;
+		if (FMath::Abs(D[a]) < 1e-6f) { if (S[a] < L || S[a] > H) { return false; } continue; }
+		float Ta = (L - S[a]) / D[a], Tb = (H - S[a]) / D[a];
+		if (Ta > Tb) { Swap(Ta, Tb); }
+		T0 = FMath::Max(T0, Ta);
+		T1 = FMath::Min(T1, Tb);
+		if (T0 > T1) { return false; }
+	}
+	// poi a passetti di mezzo cubetto (al massimo 600)
+	const float Step = FMath::Max(0.45f / Len, (T1 - T0) / 600.f);
+	for (float T = T0; T <= T1; T += Step)
+	{
+		const FVector Q = S + D * T;
+		if (Cells.Contains(FIntVector(FMath::FloorToInt(Q.X), FMath::FloorToInt(Q.Y), FMath::FloorToInt(Q.Z))))
+		{
+			OutDist = T * MaxDist;
+			return true;
+		}
+	}
+	return false;
+}
+
+void UEyeBlockMesh::Brighten(float Mul, float Floor, float GlowFloor)
+{
+	// GlowFloor: un filo di luce propria (in cielo, controluce, il materiale dei voxel le lasciava nere)
+	auto Fix = [Mul, Floor, GlowFloor](TMap<FIntVector, FCell>& M)
+	{
+		for (TPair<FIntVector, FCell>& It : M)
+		{
+			FLinearColor& C = It.Value.Color;
+			It.Value.Emissive = FMath::Max(It.Value.Emissive, GlowFloor);
+			C = FLinearColor(FMath::Clamp(FMath::Max(C.R * Mul, Floor), 0.f, 1.f), FMath::Clamp(FMath::Max(C.G * Mul, Floor), 0.f, 1.f), FMath::Clamp(FMath::Max(C.B * Mul, Floor), 0.f, 1.f));
+		}
+	};
+	Fix(Cells);
+	Fix(Original);
+	Rebuild();
 }
 
 void UEyeBlockMesh::Scorch(float Amount)
@@ -203,10 +266,58 @@ namespace EyeBlocks
 		PM->RegisterComponent();
 		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
 		PM->SetCustomPrimitiveDataFloat(9, 1.f);   // niente curva del pianeta
+		PM->bNeverDistanceCull = true;             // le navi in cielo si vedono anche da lontano
 		PM->Res = Res;
 		PM->Cells = MoveTemp(Cells);
+		PM->Remember();
 		PM->Rebuild();
 		return PM;
+	}
+
+	UEyeBlockMesh* MeshOf(const USceneComponent* Root)
+	{
+		if (!Root) { return nullptr; }
+		for (USceneComponent* Ch : Root->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { return B; } }
+		return nullptr;
+	}
+
+	UEyeBlockMesh* NewMesh(AActor* Owner, USceneComponent* Parent, float Res, bool bAbsolute)
+	{
+		UEyeBlockMesh* PM = NewObject<UEyeBlockMesh>(Owner);
+		PM->SetupAttachment(Parent);
+		if (bAbsolute) { PM->SetAbsolute(true, true, true); }
+		PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PM->SetCastShadow(true);
+		PM->bUseAsyncCooking = true;
+		PM->bNeverDistanceCull = true;
+		PM->RegisterComponent();
+		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+		PM->SetCustomPrimitiveDataFloat(9, 1.f);
+		PM->Res = Res;
+		return PM;
+	}
+
+	void FillBox(UEyeBlockMesh* M, const FVector& Center, const FVector& Size, const FLinearColor& Color, float Emissive, uint8 Pattern)
+	{
+		if (!M) { return; }
+		const float R = M->Res;
+		UEyeBlockMesh::FCell Cell;
+		Cell.Color = Color;
+		Cell.Emissive = Emissive;
+		Cell.Pattern = Pattern;
+		FIntVector A, B;
+		for (int32 a = 0; a < 3; ++a)
+		{
+			const float L = (Center[a] - Size[a] * 0.5f) / R, H = (Center[a] + Size[a] * 0.5f) / R;
+			A[a] = FMath::RoundToInt(L);
+			B[a] = FMath::Max(A[a], FMath::RoundToInt(H) - 1);   // sottile: uno strato
+		}
+		for (int32 z = A.Z; z <= B.Z; ++z)
+		for (int32 y = A.Y; y <= B.Y; ++y)
+		for (int32 x = A.X; x <= B.X; ++x)
+		{
+			M->Cells.Add(FIntVector(x, y, z), Cell);
+		}
 	}
 
 	int32 BlockifyActor(AActor* Actor, float Res, bool bKeepBoxes)

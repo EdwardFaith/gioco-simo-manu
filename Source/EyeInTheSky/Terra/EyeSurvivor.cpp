@@ -1,5 +1,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Space/EyeSpacePirates.h"
+#include "Terra/EyeSkyWar.h"
+#include "Terra/EyeSeaWar.h"
 #include "GameFramework/WorldSettings.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyePhone.h"
@@ -1742,10 +1744,30 @@ void AEyeSurvivor::Fire()
 		AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
 		FVector PirateHit;
 		AEyeSpacePirateShip* PirateShip = AEyeSpacePirateShip::RayHull(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), PirateHit);   // (Edward) lo scafo pirata
+		// (Edward) le navi del cielo (caccia, corazzate, navi da sbarco) a blocchi: il colpo arriva fino a 1,5 km se
+		// davanti non c'e' niente
+		FVector SkyHit;
+		AEyeSkyWar* Sky = PirateShip ? nullptr : AEyeSkyWar::Get(this);
+		const bool bSkyHit = Sky && Sky->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : 150000.f), SkyHit);
+		FVector SeaHit;
+		AEyeSeaWar* Sea = (PirateShip || bSkyHit) ? nullptr : AEyeSeaWar::Get(this);
+		const bool bSeaHit = Sea && Sea->IsActive() && Sea->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), SeaHit);
 		if (PirateShip)
 		{
 			End = PirateHit;
 			if (G.Explode <= 0.f) { PirateShip->TakeHit(PirateHit, G.Damage, 0.f, this); }   // i razzi: li prende Detonate qui sotto
+			bAnyHit = true;
+		}
+		else if (bSkyHit)
+		{
+			End = SkyHit;
+			Sky->TakeShot(SkyHit, G.Explode > 0.f);
+			bAnyHit = true;
+		}
+		else if (bSeaHit)
+		{
+			End = SeaHit;
+			Sea->TakeShot(SeaHit, G.Explode > 0.f);
 			bAnyHit = true;
 		}
 		else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))

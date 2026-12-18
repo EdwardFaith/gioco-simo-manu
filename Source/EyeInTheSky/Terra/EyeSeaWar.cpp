@@ -7,6 +7,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeBlocks.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -228,6 +229,88 @@ void AEyeSeaWar::SpawnShip(FEyeWarship& S, int32 Side, const FVector& Near)
 	S.Yaw = FMath::FRandRange(0.f, 360.f);
 	S.Root = BuildShip(S);
 	S.Root->SetWorldLocationAndRotation(S.Pos, FRotator(0.f, S.Yaw, 0.f));
+	// (Edward) TUTTO A BLOCCHI: scafo, torrette e fumaioli (ognuno si muove per conto suo)
+	const float Res = 45.f * S.Size;
+	EyeBlocks::Blockify(S.Root, Res, false);
+	for (USceneComponent* Tu : S.Turrets) { EyeBlocks::Blockify(Tu, Res, false); }
+	for (USceneComponent* Fn : S.Funnels) { EyeBlocks::Blockify(Fn, Res, false); }
+}
+
+int32 AEyeSeaWar::BlastShip(FEyeWarship& S, const FVector& At, float Radius, bool bFx)
+{
+	int32 N = 0;
+	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(S.Root)) { N += M->Blast(At, Radius, bFx); }
+	for (USceneComponent* C : S.Turrets) { if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C)) { N += M->Blast(At, Radius, bFx); } }
+	for (USceneComponent* C : S.Funnels) { if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C)) { N += M->Blast(At, Radius, bFx); } }
+	return N;
+}
+
+float AEyeSeaWar::ShipIntact(const FEyeWarship& S)
+{
+	const UEyeBlockMesh* M = EyeBlocks::MeshOf(S.Root);
+	return M ? M->Intact() : 1.f;
+}
+
+bool AEyeSeaWar::RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const
+{
+	float Best = MaxDist;
+	bool bAny = false;
+	for (const FEyeWarship& S : Ships)
+	{
+		if (!S.Root || FMath::PointDistToLine(S.Pos, Dir, Start) > 4500.f * S.Size) { continue; }
+		auto Try = [&](const USceneComponent* C) { float D = 0.f; const UEyeBlockMesh* M = EyeBlocks::MeshOf(C); if (M && M->Ray(Start, Dir, Best, D) && D < Best) { Best = D; bAny = true; } };
+		Try(S.Root);
+		for (const USceneComponent* C : S.Turrets) { Try(C); }
+		for (const USceneComponent* C : S.Funnels) { Try(C); }
+	}
+	if (bAny) { OutHit = Start + Dir * Best; }
+	return bAny;
+}
+
+void AEyeSeaWar::TakeShot(const FVector& At, bool bBig)
+{
+	for (FEyeWarship& S : Ships)
+	{
+		if (!S.Root || FVector::Dist(S.Pos, At) > 4500.f * S.Size) { continue; }
+		BlastShip(S, At, (bBig ? 380.f : 140.f) * S.Size, true);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, FVector::UpVector, bBig ? 30 : 10, FLinearColor(1.f, 0.6f, 0.2f), 2000.f); if (bBig) { FX->Fireball(At, 250.f); } }
+		if (S.bSinking) { return; }
+		S.HP -= bBig ? 12.f : 1.5f;
+		if (S.HP <= 0.f || ShipIntact(S) < 0.7f) { StartSinking(S); }
+		return;
+	}
+}
+
+int32 AEyeSeaWar::DebugShoot(int32 Shots, float& OutIntact, bool& bOutSinking)
+{
+	FEyeWarship* T = nullptr;
+	for (FEyeWarship& S : Ships) { if (S.Root && !S.bSinking) { T = &S; break; } }
+	if (!T) { OutIntact = -1.f; bOutSinking = false; return 0; }
+	int32 Hits = 0;
+	for (int32 k = 0; k < Shots && !T->bSinking; ++k)
+	{
+		const FVector Aim = T->Pos + FVector(FMath::FRandRange(-2000.f, 2000.f) * T->Size, 0.f, 300.f * T->Size);
+		const FVector From = Aim + FVector(0.f, 6000.f, 1500.f);
+		FVector Hit;
+		if (RayHit(From, (Aim - From).GetSafeNormal(), 20000.f, Hit)) { TakeShot(Hit, true); ++Hits; }
+	}
+	OutIntact = ShipIntact(*T);
+	bOutSinking = T->bSinking;
+	return Hits;
+}
+
+void AEyeSeaWar::StartSinking(FEyeWarship& S)
+{
+	if (S.bSinking) { return; }
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	S.bSinking = true;
+	S.SinkTime = 0.f;
+	if (FX) { for (int32 k = 0; k < 6; ++k) { FX->Fireball(S.Pos + FMath::VRand() * 1800.f * S.Size + FVector(0, 0, 500.f), 600.f * S.Size); } }
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_near"), S.Pos, 1.f, 0.6f, 120000.f); }
+	if (AEyeSurvivor* P = ThePlayer(this))
+	{
+		if (FVector::Dist2D(P->GetActorLocation(), S.Pos) < 40000.f) { P->ShowMessage(S.Side == 0 ? TEXT("AFFONDA UNA NAVE DELLA EDWARD") : TEXT("AFFONDA UNA NAVE DELLE OSSA"), 2.f, false); }
+	}
 }
 
 void AEyeSeaWar::Activate(const FVector& Center)
@@ -443,6 +526,7 @@ void AEyeSeaWar::UpdateShells(float Dt, const FVector& PlayerPos)
 			{
 				bEnd = true;
 				S.HP -= Sh.Damage;
+				BlastShip(S, Sh.Pos, 160.f * S.Size, FVector::Dist(Sh.Pos, PlayerPos) < 30000.f);   // (Edward) un buco vero nello scafo
 				if (FX)
 				{
 					FX->Fireball(Sh.Pos, 300.f);
@@ -451,17 +535,7 @@ void AEyeSeaWar::UpdateShells(float Dt, const FVector& PlayerPos)
 					FX->Flash(Sh.Pos, FLinearColor(1.f, 0.5f, 0.2f), 120000.f, 9000.f, 0.25f);
 				}
 				if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), Sh.Pos, 1.f, FMath::FRandRange(0.8f, 1.1f), 90000.f); }
-				if (S.HP <= 0.f)
-				{
-					S.bSinking = true;
-					S.SinkTime = 0.f;
-					if (FX) { for (int32 k = 0; k < 6; ++k) { FX->Fireball(S.Pos + FMath::VRand() * 1800.f * S.Size + FVector(0, 0, 500.f), 600.f * S.Size); } }
-					if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_near"), S.Pos, 1.f, 0.6f, 120000.f); }
-					if (AEyeSurvivor* P = ThePlayer(this))
-					{
-						if (FVector::Dist2D(P->GetActorLocation(), S.Pos) < 40000.f) { P->ShowMessage(S.Side == 0 ? TEXT("AFFONDA UNA NAVE DELLA EDWARD") : TEXT("AFFONDA UNA NAVE DELLE OSSA"), 2.f, false); }
-					}
-				}
+				if (S.HP <= 0.f) { StartSinking(S); }
 			}
 		}
 		// l'acqua, o la terra
