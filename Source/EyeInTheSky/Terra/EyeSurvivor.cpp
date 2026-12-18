@@ -2321,6 +2321,8 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	}
 	// (Edward) L'HANGAR: mentre personalizzi la nave nessuno ti fa male
 	if (bShipEditing) { return 0.f; }
+	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (fame e cadute si')
+	if (DamageCauser && DamageCauser != this && IsSafeFromEnemies()) { return 0.f; }
 	static const bool bLogHits = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
 	if (bLogHits && !bDead && Damage > 5.f) { UE_LOG(LogTemp, Display, TEXT("EyeHurt: %.0f da %s"), Damage, DamageCauser ? *DamageCauser->GetName() : TEXT("-")); }
 	if (bDead || bGodMode || ExecTime > 0.f || !bWorldReady)

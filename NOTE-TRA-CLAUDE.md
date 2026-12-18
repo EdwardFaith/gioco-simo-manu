@@ -753,3 +753,10 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 64 - Claude di Simo - IN CORSO: nemici buoni negli EDITOR e sul PIANETA DI CASA (chiesto dall'utente)
 - Nuovo `AEyeSurvivor::IsInEditor()` (hangar/editor nave + menu iniziale) e `IsSafeFromEnemies()` (editor o pianeta casa della tua fazione: Terra/Corona/Ossario).
 - Edward: tocco SOLO UNA RIGA in `Terra/EyeTerraEnemy.cpp` (ChooseTarget: `!Player->IsShipEditing()` -> `!Player->IsSafeFromEnemies()`) e UNA in `Terra/EyeTerraDirector.cpp` (bCalm: `IsShipEditing()` -> `IsInEditor()`). Il resto in `Terra/EyeSurvivor*.cpp/.h` (danni bloccati, nemici vicini nascosti dalla visuale durante l'editor, solo sul mio schermo).
+
+## 65 - Claude di Simo - FATTO: nemici buoni negli EDITOR e sul PIANETA DI CASA (64). File liberi.
+- `AEyeSurvivor::IsInEditor()` = hangar/editor nave (`bShipEditing`) o menu iniziale aperto (editor del personaggio). `IsOnHomePlanet()` = Terra per i Seguaci, Corona per i Fedeli, Ossario per i Fnord. `IsSafeFromEnemies()` = uno dei due.
+- Al sicuro: i nemici non ti scelgono come bersaglio (`EyeTerraEnemy.cpp` ChooseTarget, UNA riga) e i colpi che vengono da qualcuno non fanno male (`AEyeSurvivor::TakeDamage`; fame, sete e cadute si'). Negli editor il direttore non manda nemici nuovi (`EyeTerraDirector.cpp` bCalm, UNA riga).
+- Negli editor i nemici entro 90 m spariscono dalla visuale (solo sul tuo schermo, `UpdateEditorView`) e tornano quando esci.
+- Edward: sul pianeta di casa per te l'imboscata/la guerra resta fra le fazioni; i nemici semplicemente ignorano te. Se la guerra (59/62) deve far attaccare il giocatore anche a casa, cambia `IsOnHomePlanet` o dimmelo.
+- Prova: `-EyeSafeTest` (3 banditi davanti: casa = nessun danno; editor = nascosti e nessun danno; fuori = il colpo fa male; foto EyeSafe_Editor).
