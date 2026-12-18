@@ -39,11 +39,14 @@ public:
 
 	/** Quanti caccia nemici ci sono (le prove). */
 	int32 NumFighters() const { return Fighters.Num(); }
+	/** I caccia vivi: posizione e velocita' (il segno di mira dell'HUD). */
+	void GetFighterMotion(TArray<TPair<FVector, FVector>>& Out) const { for (const FFighter& F : Fighters) { Out.Add(TPair<FVector, FVector>(F.Pos, F.Vel)); } }
 	/** -EyeHazardTest: fa partire subito una pattuglia. */
 	void SpawnPatrol(int32 Faction, bool bAmbush);
 
 private:
 	struct FRock { FVector Pos; float R; uint64 Key; };
+	uint64 LastNearKey = 0;   // DI UN PELO: l'ultimo sasso schivato per poco
 	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; };
 	struct FBolt { FVector Pos; FVector Vel; float Life; };
 

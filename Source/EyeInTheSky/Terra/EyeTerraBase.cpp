@@ -1860,7 +1860,7 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 	}
 	else
 	{
-		if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); }
+		if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); R->ShowPlanetTitle(); }
 		AEyeSurvivor::Shake(this, At, 0.6f, 6000.f);
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 14, 120.f, FLinearColor(0.32f, 0.29f, 0.26f), 3.f, 400.f); }
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); }
@@ -2417,6 +2417,36 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		{
 			ShipHull = FMath::Min(100.f, ShipHull + 6.f * Dt);   // un punto ogni sesto di secondo
 			if (ShipHull >= 100.f) { HullFixDelay = -1.f; }
+			// IL RAGNO SI VEDE: corre sullo scafo e salda, con le scintille
+			static float WeldT = 0.f;
+			WeldT -= Dt;
+			if (WeldT <= 0.f)
+			{
+				WeldT = 0.45f;
+				const FVector Spot = GetShipCenter() + FMath::VRand() * FMath::Min(GetShipRadius() * 0.35f, 900.f) + FVector(0.f, 0.f, 250.f);
+				if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Weld(Spot, Spot); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(Spot, FVector::UpVector, 12, FLinearColor(1.f, 0.85f, 0.4f), 700.f); }
+			}
+		}
+		// DANNI VISIBILI: sotto il 60% lo scafo fuma, sotto il 30% prende anche fuoco
+		if (ShipHull < 60.f && !bInside)
+		{
+			static float SmokeT = 0.f;
+			SmokeT -= Dt;
+			if (SmokeT <= 0.f)
+			{
+				SmokeT = ShipHull < 30.f ? 0.08f : 0.18f;
+				const FVector Spot = GetShipCenter() + FMath::VRand() * FMath::Min(GetShipRadius() * 0.3f, 800.f);
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+				{
+					FX->Smoke(Spot, 1, 160.f + (60.f - ShipHull) * 4.f, FLinearColor(0.12f, 0.11f, 0.1f), 2.5f, 60.f);
+					if (ShipHull < 30.f)
+					{
+						FX->Sparks(Spot, FVector::UpVector, 6, FLinearColor(1.f, 0.5f, 0.15f), 900.f);
+						if (FMath::FRand() < 0.3f) { FX->Flash(Spot, FLinearColor(1.f, 0.45f, 0.1f), 5.f, 900.f, 0.15f); }
+					}
+				}
+			}
 		}
 	}
 	if (LaunchTime < 2.5f)

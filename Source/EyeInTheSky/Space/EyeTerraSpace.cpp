@@ -317,6 +317,24 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (WStep == 8 && Time > 62.f) { Log(TEXT("dopo 17 s")); FScreenshotRequest::RequestScreenshot(TEXT("EyeRespawnHome"), true, false); WStep = 9; }
 		else if (WStep == 9 && Time > 64.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
+	// -EyeAtmoTest: la nave sale nell'aria; foto fra i veli (a 1 km) e sopra (a 2 km, guardando giu')
+	static const bool bAtmoTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAtmoTest"));
+	if (bAtmoTest)
+	{
+		static int32 AStep = 0;
+		AEyeSurvivor* AP = GetPlayer();
+		AEyeTerraBase* AB = AEyeTerraBase::Get(this);
+		if (AP && AB && AStep == 0 && Time > 22.f) { AB->DebugLaunch(AP); AStep = 1; }
+		else if (AB && AStep == 1 && Time > 25.f) { AB->DebugSetShipOffset(FVector(0.f, 0.f, 95000.f)); AStep = 2; }
+		else if (AP && AStep == 2 && Time > 28.f) { AP->SetView(30.f, -12.f); AStep = 3; }
+		else if (AStep == 3 && Time > 29.f) { UE_LOG(LogTemp, Display, TEXT("EyeAtmoTest: veli %d, primo visibile %d"), AtmoLayers.Num(), AtmoLayers.Num() && AtmoLayers[0]->IsVisible() ? 1 : 0); FScreenshotRequest::RequestScreenshot(TEXT("EyeAtmoLow"), true, false); AStep = 4; }
+		else if (AB && AStep == 4 && Time > 30.f) { AB->DebugSetShipOffset(FVector(0.f, 0.f, 120000.f)); AStep = 5; }
+		else if (AP && AStep == 5 && Time > 33.f) { AP->SetView(30.f, -35.f); AStep = 6; }
+		else if (AStep == 6 && Time > 34.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeAtmoHigh"), true, false); AStep = 7; }
+		else if (AP && AStep == 7 && Time > 35.f) { AP->ShowPlanetTitle(); AStep = 8; }
+		else if (AStep == 8 && Time > 37.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeLandTitle"), true, false); AStep = 9; }
+		else if (AStep == 9 && Time > 38.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	// -EyeCrashTest: schianto nello spazio (non si muore, il ragno ripara), nave dentro il pianeta (la tira fuori), scafo che risale
 	static const bool bCrashTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCrashTest"));
 	if (bCrashTest)
@@ -775,12 +793,19 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			if (B.bFromPlayer)
 			{
 				// i meteoriti e i caccia delle pattuglie (Space/EyeSpaceHazards)
-				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; break; }
+				if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this); Hz && B.Life > 0.05f && Hz->ShotHit(S)) { bHit = true; if (P) { P->MarkHit(false); } break; }
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
 					{
 						Pi->TakeCannonball(S);
+						// COLPI CHE SI SENTONO: il segno sul mirino; se affonda, un attimo al rallentatore e la camera trema
+						if (P) { P->MarkHit(Pi->IsSinking()); }
+						if (Pi->IsSinking())
+						{
+							if (P) { P->HitStop(0.12f); P->EyeNotice(); AEyeSurvivor::DiaryAdd(TEXT("Diario.Navi")); }
+							AEyeSurvivor::Shake(this, S, 1.f, 1e9f);
+						}
 						bHit = true;
 						break;
 					}

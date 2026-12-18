@@ -124,7 +124,8 @@ struct FEyeSurvivorInput
 	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
 	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bMenuPhone = false, bEscape = false;
 	int32 SelectWeapon = -1;
-	int32 PowerKey = -1;     // tastierino numerico 1..4: quel potere, subito
+	int32 PowerKey = -1;     // tastierino numerico 1..8: quel potere in mano
+	bool bCastPower = false; // POTERI: con la mano alzata, tasto destro (o sinistro) lancia il potere
 	int32 Scroll = 0;
 };
 
@@ -171,6 +172,14 @@ public:
 	FVector GetVelocity() const override { return Vel; }
 	float GetHitMarker() const { return HitMarker; }
 	bool GetHitMarkerKill() const { return bHitMarkerKill; }
+	/** I colpi della nave (cannoni, bordate) mettono il segno sul mirino come le armi. */
+	void MarkHit(bool bKill) { HitMarker = bKill ? 0.45f : 0.25f; bHitMarkerKill = bKill; }
+	/** GAME FEEL: un istante quasi fermo sui colpi grossi (solo in partita da soli: in rete il tempo e' di tutti). */
+	void HitStop(float Seconds);
+	/** DIARIO DI BORDO: i conti che restano fra una partita e l'altra (Net/EyeMenu: pagina DIARIO). */
+	static void DiaryAdd(const TCHAR* Key, int32 Add = 1);
+	/** L'OCCHIO TI GUARDA: si spalanca dopo le imprese grosse. */
+	void EyeNotice();
 	float GetDamageFlash() const { return DamageFlash; }
 	FVector GetDamageFrom() const { return DamageFrom; }
 	bool IsUnderwater() const;
@@ -208,8 +217,18 @@ public:
 	bool OwnsPower(int32 Power) const { return (PowersOwned & (1u << Power)) != 0; }
 	int32 GetPower() const { return CurrentPower; }
 	int32 GetPowerLevel() const { return PowerLevel; }
-	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 3)]; }
-	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 3)]; }
+	float GetPowerCooldown() const { return PowerCD[FMath::Clamp(CurrentPower, 0, 7)]; }
+	float GetPowerCooldownOf(int32 Pw) const { return PowerCD[FMath::Clamp(Pw, 0, 7)]; }
+	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
+	bool IsPowerHand() const { return bPowerHand; }
+	bool IsPowerWheelOpen() const { return bPowerWheelOpen; }
+	int32 GetPowerWheelPick() const { return PowerWheelPick; }
+	void SetPowerHand(bool bOn);
+	/** ATTERRAGGIO: il nome del pianeta in grande, per qualche secondo (solo i pianeti, niente nomi delle zone). */
+	void ShowPlanetTitle();
+	float GetTitleAlpha() const { return TitleTime < 0.f ? 0.f : (TitleTime < 1.f ? TitleTime : (TitleTime > 4.5f ? FMath::Max(0.f, (6.f - TitleTime) / 1.5f) : 1.f)); }
+	const FString& GetTitleName() const { return TitleName; }
+	const FString& GetTitleSub() const { return TitleSub; }
 	float GetEyeVision() const { return EyeVision; }
 	bool IsTorchOn() const { return bTorchOn; }
 	/** Si puo' fabbricare? Ritorna "" se si', altrimenti perche' no. */
@@ -531,10 +550,34 @@ private:
 	float Hunger = 100.f, Thirst = 100.f;
 	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
-	uint32 PowersOwned = 0xFu;   // TUTTI SBLOCCATI (chiesto): occhio, lampo, ferma-tempo, hackeraggio
+	uint32 PowersOwned = 0xFFu;   // TUTTI SBLOCCATI (chiesto): gli otto poteri
 	int32 CurrentPower = 0;
 	int32 PowerLevel = 1;
-	float PowerCD[4] = { 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo: sono tutti pronti insieme
+	float PowerCD[8] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };   // ogni potere il suo tempo
+	// la mano dei poteri
+	bool bPowerHand = false;
+	bool bPowerWheelOpen = false;
+	FVector2D PowerWheelAim = FVector2D::ZeroVector;
+	int32 PowerWheelPick = -1;
+	float QHeld = -1.f;
+	float CastAnim = 0.f;
+	float HandRaise = 0.f;
+	int32 HandShownPower = -1;
+	TWeakObjectPtr<class AEyeTerraEnemy> SwarmTarget;
+	float SwarmTime = 0.f;
+	TArray<FVector4> FireBalls;   // FIAMMA: dove esplode (xyz) e fra quanto (w)
+	FString TitleName, TitleSub;
+	float TitleTime = -1.f;
+	float LastTitle = -100.f;
+	float CamPrevYaw = 0.f, CamPrevSpd = 0.f, CamBank = 0.f;   // GAME FEEL: la camera della nave
+	double HitStopUntil = 0.0;
+	UPROPERTY() TObjectPtr<USceneComponent> PowerHand;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PowerGlow;
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> PowerFingers;
+	UPROPERTY() TObjectPtr<USceneComponent> PowerOrb;
+	void BuildPowerHand();
+	void UpdatePowerHand(float Dt);
+	void UpdateSwarm(float Dt);
 	float EyeVision = 0.f;
 	bool bTorchOn = false;
 	UPROPERTY() TObjectPtr<USpotLightComponent> Torch;

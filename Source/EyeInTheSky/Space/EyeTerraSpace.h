@@ -150,6 +150,8 @@ private:
 	// --- L'ATMOSFERA (Space/EyeTerraAtmo.cpp): nuvole, fuoco del rientro, ingresso e uscita ---
 	void UpdateAtmosphere(const FVector& Cam, float Dt);
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Clouds;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AtmoLayers;   // lo strato continuo dell'aria, al posto dei cumuli
+	float StreakAcc = 0.f;   // GAME FEEL: le strisce di velocita' intorno alla nave
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Plasma;
 	FIntPoint CloudCell = FIntPoint(INT_MAX, INT_MAX);
 	bool bWasOrbit = false;

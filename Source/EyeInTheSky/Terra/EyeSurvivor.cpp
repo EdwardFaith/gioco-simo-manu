@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "GameFramework/WorldSettings.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
@@ -907,6 +908,7 @@ void AEyeSurvivor::BuildViewModel()
 	Cyl(LeftArm, FVector(-14, -3, -6), 24.f, 7.2f, Sleeve, 0.95f, 0.f, 0.f, FRotator(15, 20, 0));
 	Boot->SetVisibility(false, true);
 	LeftArm->SetVisibility(false, true);
+	BuildPowerHand();
 	RefreshViewModel();
 	ApplyOutfit();
 }
@@ -1094,7 +1096,20 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bEat = Press(EKeys::Z);
 	In.bDrink = Press(EKeys::X);
 	In.bMedkit = Press(EKeys::H);
-	In.bPower = Press(EKeys::Q);
+	// POTERI: un tocco di Q = su la mano del potere (o giu', torna l'arma); tieni Q = la ruota dei poteri
+	In.bPower = false;
+	if (Down(EKeys::Q) && !AEyeTerraSpace::OwnsHelmKeys(this) && !bRiding)
+	{
+		if (QHeld < 0.f) { QHeld = 0.f; }
+		QHeld += GetWorld()->GetDeltaSeconds();
+		if (QHeld > 0.22f && !bPowerWheelOpen) { bPowerWheelOpen = true; PowerWheelAim = FVector2D::ZeroVector; PowerWheelPick = -1; }
+	}
+	else if (QHeld >= 0.f)
+	{
+		if (bPowerWheelOpen) { bPowerWheelOpen = false; if (PowerWheelPick >= 0) { In.PowerKey = PowerWheelPick; } }
+		else if (!AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = true; }
+		QHeld = -1.f;
+	}
 	In.bNextPower = Press(EKeys::T);
 	In.bTorch = Press(EKeys::L);
 	In.bBuild = Press(EKeys::B);
@@ -1120,6 +1135,10 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::NumPadTwo)) { In.PowerKey = 1; }
 	if (Press(EKeys::NumPadThree)) { In.PowerKey = 2; }
 	if (Press(EKeys::NumPadFour)) { In.PowerKey = 3; }
+	if (Press(EKeys::NumPadFive)) { In.PowerKey = 4; }
+	if (Press(EKeys::NumPadSix)) { In.PowerKey = 5; }
+	if (Press(EKeys::NumPadSeven)) { In.PowerKey = 6; }
+	if (Press(EKeys::NumPadEight)) { In.PowerKey = 7; }
 	if (Press(EKeys::One)) { In.SelectWeapon = 0; }
 	if (Press(EKeys::Two)) { In.SelectWeapon = 1; }
 	if (Press(EKeys::Three)) { In.SelectWeapon = 2; }
@@ -1157,7 +1176,32 @@ void AEyeSurvivor::ReadInput(float Dt)
 	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
-	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; }
+	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; if (bPowerHand) { SetPowerHand(false); } }
+	// la ruota dei poteri (tieni Q): come quella delle armi, otto spicchi
+	if (bPowerWheelOpen)
+	{
+		PowerWheelAim += FVector2D(DX, DY) * 0.08f;
+		if (PowerWheelAim.Size() > 1.f) { PowerWheelAim.Normalize(); }
+		if (PowerWheelAim.Size() > 0.35f)
+		{
+			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(PowerWheelAim.X, PowerWheelAim.Y));
+			PowerWheelPick = (FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / 45.f)) % EyeItems::P_Num;
+		}
+		In.Look = FVector2D::ZeroVector;
+		In.bFire = In.bFirePressed = In.bAim = false;
+	}
+	// LA MANO DEL POTERE: al posto dell'arma; tasto destro (o sinistro) lancia, la rotella cambia potere, 1-8 riprendono l'arma
+	if (bPowerHand && !bWheelOpen && !bPowerWheelOpen)
+	{
+		if (In.SelectWeapon >= 0) { SetPowerHand(false); }
+		else
+		{
+			In.bCastPower = Press(EKeys::RightMouseButton) || Press(EKeys::LeftMouseButton);
+			if (In.Scroll != 0) { In.PowerKey = (CurrentPower + (In.Scroll > 0 ? 1 : EyeItems::P_Num - 1)) % EyeItems::P_Num; In.Scroll = 0; }
+			In.bFire = In.bFirePressed = In.bAim = false;
+		}
+	}
+	else if (bPowerHand && bWheelOpen) { In.bFire = In.bFirePressed = In.bAim = false; }
 	In.bCallShip = Press(EKeys::K) && !bRiding;
 	In.bShipEditor = Press(EKeys::N) && !bRiding && !bShipEditing;
 	// l'editor della nave: il mouse mette e toglie blocchi, la rotella sceglie il pezzo
@@ -1502,12 +1546,26 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		{
 			const FVector Center = WingB ? WingB->GetActorLocation() : ShipB->GetShipCenter();
 			const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
-			const FVector Want = Center - Dir * 5600.f + FVector(0.f, 0.f, 1500.f);
+			// GAME FEEL: piu' vai forte piu' la camera resta indietro; in virata si inclina; frenando di colpo trema
+			const float ShipSpd = WingB ? WingB->GetVelocity().Size() : ShipB->GetShipVelocity().Size();
+			const float Back = FMath::Clamp(ShipSpd * 0.05f, 0.f, 2600.f);
+			const FVector Want = Center - Dir * (5600.f + Back) + FVector(0.f, 0.f, 1500.f);
 			ShipCam = bShipCamOn ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
 			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
+			if (!bShipCamOn) { CamPrevYaw = Yaw; CamPrevSpd = ShipSpd; CamBank = 0.f; }
 			bShipCamOn = true;
+			const float YawRate = Dt > 0.f ? FRotator::NormalizeAxis(Yaw - CamPrevYaw) / Dt : 0.f;
+			CamPrevYaw = Yaw;
+			CamBank = FMath::FInterpTo(CamBank, FMath::Clamp(-YawRate * 0.06f, -14.f, 14.f), Dt, 4.f);
+			const float Accel = Dt > 0.f ? (ShipSpd - CamPrevSpd) / Dt : 0.f;
+			CamPrevSpd = ShipSpd;
+			if (Accel < -9000.f) { Trauma = FMath::Max(Trauma, FMath::Min(0.55f, -Accel / 60000.f)); }
 			Camera->SetWorldLocation(ShipCam);
-			Camera->SetWorldRotation((Center + Dir * 3000.f - ShipCam).Rotation());
+			FRotator CamRot = (Center + Dir * 3000.f - ShipCam).Rotation();
+			CamRot.Roll = CamBank + SR;
+			CamRot.Pitch += SP;
+			CamRot.Yaw += SY;   // la scossa vale anche da fuori
+			Camera->SetWorldRotation(CamRot);
 		}
 		else if (bShipCamOn)
 		{
@@ -1664,6 +1722,7 @@ void AEyeSurvivor::Fire()
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
 		if (Sfx) { Sfx->Play2D(TEXT("hitmarker"), 0.35f, bAnyKill ? 0.7f : 1.f); }
+		if (bAnyKill) { HitStop(0.045f); DiaryAdd(TEXT("Diario.Uccisioni")); }   // un attimo fermo sull'uccisione
 	}
 
 	// Vampata, luce, fumo, bossolo
@@ -2036,7 +2095,8 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	const FEyeGun& G = Guns[Current];
 	FVector Off = FMath::Lerp(G.Hip, G.Ads, AimAlpha);
 	// col cannocchiale si guarda DENTRO la lente: il fucile (e le mani) non si disegnano, c'e' solo la vista ingrandita
-	if (G.Model && ViewRoot && ViewRoot->IsVisible())
+	UpdatePowerHand(Dt);
+	if (G.Model && ViewRoot && ViewRoot->IsVisible() && !bPowerHand)
 	{
 		const bool bInScope = G.bScope && AimAlpha > 0.85f;
 		if (G.Model->IsVisible() == bInScope) { G.Model->SetVisibility(!bInScope, true); }
@@ -2253,6 +2313,8 @@ void AEyeSurvivor::Die(const FVector& From)
 	CloseMenu();
 	bBuildMode = false;
 	if (Ghost) { Ghost->SetVisibility(false); }
+	// LA MORTE: mezzo secondo al rallentatore, e il diario la conta
+	if (!bRemote) { DiaryAdd(TEXT("Diario.Morti")); HitStop(0.5f); }
 	// FASE C: lo zaino resta qui (si riprende passandoci accanto; il telefono lo ritrova)
 	if (!bRemote && !bSpaceDeath) { AEyeGrave::Drop(this); }   // nello spazio lo zaino resta con te
 	// RETE: tutti leggono chi ti ha ucciso
@@ -2269,6 +2331,8 @@ void AEyeSurvivor::Die(const FVector& From)
 void AEyeSurvivor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// la pausa dei colpi grossi finisce in tempo VERO (anche da morti, anche nei menu)
+	if (HitStopUntil > 0.0 && FPlatformTime::Seconds() > HitStopUntil) { HitStopUntil = 0.0; if (AWorldSettings* WS = GetWorldSettings()) { WS->SetTimeDilation(1.f); } }
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -2425,6 +2489,133 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 // ----------------------------------------------------------------------
 // Armi in mano: una sola alla volta, renderizzata "in prima persona"
 // ----------------------------------------------------------------------
+// ----------------------------------------------------------------------
+// LA MANO DEL POTERE (stile BioShock): guanto, dita, vene che brillano e un globo sul palmo, del colore del potere
+// ----------------------------------------------------------------------
+static FVector PowerHandRest()
+{
+	const float TanH = FMath::Tan(FMath::DegreesToRadians(70.f * 0.5f));
+	const float Dist = 34.f;
+	return FVector(Dist, 0.46f * Dist * TanH, -0.66f * Dist * TanH / 1.7778f);
+}
+
+void AEyeSurvivor::BuildPowerHand()
+{
+	const FLinearColor Bracer(0.09f, 0.085f, 0.08f);
+	const FLinearColor Vein(1.f, 1.f, 1.f);
+	PowerHand = Part(ViewRoot, PowerHandRest());
+	BuildTag = 2;   // FAZIONI: mani e braccia
+	// l'avambraccio e il polsino
+	Cyl(PowerHand, FVector(-15.f, 0.f, -2.5f), 22.f, 7.4f, Sleeve, 0.95f, 0.f, 0.f, FRotator(6.f, 0.f, 0.f));
+	BuildTag = 0;
+	Cyl(PowerHand, FVector(-4.5f, 0.f, -0.6f), 4.5f, 7.8f, Bracer, 0.35f, 0.9f);
+	// il palmo e il dorso
+	BuildTag = 2;
+	Box(PowerHand, FVector(1.5f, 0.f, 0.f), FVector(8.5f, 7.6f, 3.2f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(PowerHand, FVector(0.5f, 0.f, -0.6f), FVector(7.f, 7.f, 2.4f), Glove, 0.85f);
+	// le dita: quattro, due falangi ciascuna, piegabili
+	PowerFingers.Reset();
+	for (int32 f = 0; f < 4; ++f)
+	{
+		const float Y = -2.85f + f * 1.9f;
+		const float L = (f == 0 || f == 3) ? 0.85f : 1.f;
+		USceneComponent* Fi = Part(PowerHand, FVector(5.2f, Y, 0.3f));
+		Box(Fi, FVector(2.2f * L, 0.f, 0.f), FVector(4.6f * L, 1.65f, 1.7f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		USceneComponent* Tip = Part(Fi, FVector(4.4f * L, 0.f, 0.f));
+		Box(Tip, FVector(1.8f * L, 0.f, 0.f), FVector(3.8f * L, 1.5f, 1.5f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		PowerFingers.Add(Fi);
+		PowerFingers.Add(Tip);
+	}
+	// il pollice
+	USceneComponent* Th = Part(PowerHand, FVector(1.5f, -4.f, 0.2f), FRotator(0.f, -45.f, 0.f));
+	Box(Th, FVector(2.4f, 0.f, 0.f), FVector(5.f, 1.9f, 1.9f), Glove, 0.8f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	PowerFingers.Add(Th);
+	BuildTag = 0;
+	// le vene che brillano sul dorso e sull'avambraccio
+	PowerGlow.Reset();
+	PowerGlow.Add(Box(PowerHand, FVector(-9.f, 0.f, 1.3f), FVector(13.f, 0.6f, 0.5f), Vein, 0.5f, 0.f, 4.f));
+	PowerGlow.Add(Box(PowerHand, FVector(-8.f, 1.6f, 1.0f), FVector(9.f, 0.45f, 0.4f), Vein, 0.5f, 0.f, 4.f, FRotator(0.f, 8.f, 0.f)));
+	PowerGlow.Add(Box(PowerHand, FVector(-8.f, -1.6f, 1.0f), FVector(9.f, 0.45f, 0.4f), Vein, 0.5f, 0.f, 4.f, FRotator(0.f, -8.f, 0.f)));
+	PowerGlow.Add(Box(PowerHand, FVector(1.f, 0.f, 1.55f), FVector(6.f, 0.5f, 0.3f), Vein, 0.5f, 0.f, 4.f));
+	PowerGlow.Add(Cyl(PowerHand, FVector(-4.5f, 0.f, -0.6f), 1.2f, 8.1f, Vein, 0.5f, 0.f, 4.f));   // l'anello del polsino
+	// il globo sul palmo, con tre scintille che gli girano intorno
+	PowerOrb = Part(PowerHand, FVector(4.5f, 0.f, 5.5f));
+	PowerGlow.Add(Box(PowerOrb, FVector::ZeroVector, FVector(4.2f, 4.2f, 4.2f), Vein, 0.5f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere")));
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const float A = k * 2.094f;
+		PowerGlow.Add(Box(PowerOrb, FVector(FMath::Cos(A) * 3.6f, FMath::Sin(A) * 3.6f, (k - 1) * 1.2f), FVector(0.8f, 0.8f, 0.8f), Vein, 0.5f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere")));
+	}
+	PowerHand->SetRelativeScale3D(FVector(0.6f));   // una mano, non un tronco
+	PowerHand->SetVisibility(false, true);
+	HandShownPower = -1;
+}
+
+void AEyeSurvivor::UpdatePowerHand(float Dt)
+{
+	if (!PowerHand || !bPowerHand) { return; }
+	const float T = GetWorld()->GetTimeSeconds();
+	HandRaise = FMath::FInterpTo(HandRaise, 1.f, Dt, 9.f);
+	FVector Off = PowerHandRest();
+	FRotator Rot(10.f, -14.f, -28.f);
+	Off.Z -= (1.f - HandRaise) * 24.f;
+	Rot.Pitch -= (1.f - HandRaise) * 40.f;
+	// il passo e lo sguardo: come le armi
+	Off.Z += FMath::Sin(BobPhase * 2.f) * 0.8f * BobAmount;
+	Off.Y += FMath::Sin(BobPhase) * 1.f * BobAmount + SwayLag.X * 0.9f;
+	Off.Z += SwayLag.Y * 0.9f;
+	Rot.Yaw += SwayLag.X * 1.4f;
+	Rot.Pitch += SwayLag.Y * 1.4f;
+	Off.Z -= LandDip * 0.08f;
+	// il lancio: la mano si spinge avanti e si apre
+	const float C = CastAnim > 0.f ? FMath::Sin((1.f - CastAnim / 0.35f) * PI) : 0.f;
+	Off.X += C * 10.f;
+	Off.Y -= C * 3.f;
+	Off.Z += C * 3.f;
+	Rot.Pitch += C * 14.f;
+	Rot.Roll += C * 18.f;
+	PowerHand->SetRelativeLocationAndRotation(Off, Rot);
+	// le dita: ogni potere la sua posa
+	float Curl = 20.f, Index = -1.f;
+	switch (CurrentPower)
+	{
+	case EyeItems::P_Eye: Curl = 25.f; break;
+	case EyeItems::P_Blink: Curl = 8.f; break;
+	case EyeItems::P_Stop: Curl = 35.f; break;
+	case EyeItems::P_Hack: Curl = 80.f; Index = 0.f; break;   // l'indice punta
+	case EyeItems::P_Bolt: Curl = 45.f + FMath::Sin(T * 40.f) * 4.f; break;   // artiglio che trema
+	case EyeItems::P_Fire: Curl = 30.f; break;
+	case EyeItems::P_Push: Curl = -5.f; break;   // palmo aperto
+	case EyeItems::P_Swarm: Curl = 35.f; break;
+	default: break;
+	}
+	Curl *= (1.f - C * 0.8f);
+	for (int32 i = 0; i + 1 < PowerFingers.Num() - 1; i += 2)
+	{
+		const int32 Finger = i / 2;
+		float A = (Finger == 0 && Index >= 0.f) ? Index : Curl;
+		if (CurrentPower == EyeItems::P_Swarm) { A += FMath::Sin(T * 9.f + Finger * 1.3f) * 12.f; }
+		if (PowerFingers[i]) { PowerFingers[i]->SetRelativeRotation(FRotator(A, 0.f, 0.f)); }
+		if (PowerFingers[i + 1]) { PowerFingers[i + 1]->SetRelativeRotation(FRotator(A * 0.9f, 0.f, 0.f)); }
+	}
+	// il colore e la luce: pronto = brilla e pulsa, in ricarica = fioco
+	const FLinearColor PC = EyeItems::PowerColor(CurrentPower);
+	const bool bReady = PowerCD[FMath::Clamp(CurrentPower, 0, 7)] <= 0.f;
+	const float Pulse = 0.75f + 0.25f * FMath::Sin(T * 6.f);
+	const float Em = (bReady ? 1.4f : 0.25f) * Pulse + C * 6.f;
+	for (UStaticMeshComponent* G : PowerGlow)
+	{
+		if (G) { G->SetCustomPrimitiveDataVector4(0, FVector4(PC.R, PC.G, PC.B, Em)); }
+	}
+	if (PowerOrb)
+	{
+		const float S = (bReady ? 1.f : 0.45f) * (0.9f + 0.12f * FMath::Sin(T * 9.f)) + C * 0.9f;
+		PowerOrb->SetRelativeScale3D(FVector(S));
+		PowerOrb->SetRelativeRotation(FRotator(0.f, T * 260.f, T * 90.f));
+	}
+	HandShownPower = CurrentPower;
+}
+
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
@@ -2432,9 +2623,10 @@ void AEyeSurvivor::RefreshViewModel()
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
-		if (Guns[i].Model) { Guns[i].Model->SetVisibility(bShow && i == Current, true); }
+		if (Guns[i].Model) { Guns[i].Model->SetVisibility(bShow && i == Current && !bPowerHand, true); }
 	}
 	if (MuzzleLight) { MuzzleLight->SetVisibility(bShow); }
+	if (PowerHand) { PowerHand->SetVisibility(bShow && bPowerHand, true); }   // la mano del potere al posto dell'arma
 	// tutto cio' che pende dalla camera (armi, mani, scarpone, braccio delle granate) si disegna in
 	// prima persona: campo visivo suo e profondita' schiacciata verso l'occhio, cosi' non entra mai nei muri
 	TArray<USceneComponent*> Kids;

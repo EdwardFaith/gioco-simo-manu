@@ -72,7 +72,11 @@ namespace EyeItems
 	// ------------------------------------------------------------------
 	// Poteri (Q usa, T cambia): li costruisce il ragno coi cristalli
 	// ------------------------------------------------------------------
-	enum EPower : uint8 { P_Eye, P_Blink, P_Stop, P_Hack, P_Num };
+	enum EPower : uint8 { P_Eye, P_Blink, P_Stop, P_Hack, P_Bolt, P_Fire, P_Push, P_Swarm, P_Num };
+	/** Il colore del potere (la mano, la ruota, la scia). */
+	EYEINTHESKY_API FLinearColor PowerColor(int32 P);
+	/** Cosa fa, in una riga (ruota dei poteri). */
+	EYEINTHESKY_API const TCHAR* PowerDesc(int32 P);
 	EYEINTHESKY_API const TCHAR* PowerName(int32 P);
 	EYEINTHESKY_API float PowerCooldown(int32 P, int32 Level);
 

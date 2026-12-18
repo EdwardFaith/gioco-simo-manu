@@ -1,6 +1,6 @@
 // EYE IN THE SKY - L'ATMOSFERA (stessa classe di EyeTerraSpace.cpp).
 //
-// Salendo: a 750 m il cielo si scurisce, fra 1,6 e 1,9 km si passa uno STRATO DI NUVOLE, sopra 2,5 km
+// Salendo: a 750 m il cielo si scurisce, fra 0,7 e 2 km si passano i VELI DELL'ARIA (colore del pianeta), sopra 2,5 km
 // sei in ORBITA: il mondo a blocchi sotto si spegne e il pianeta e' una sfera (le nuvole coprono il cambio).
 // Andando veloci dentro l'aria (fra 0,6 e 3 km) la nave prende FUOCO DAVANTI (il rientro): un guscio di
 // plasma arancione, scintille, la camera trema, il vento urla. Passando la soglia: "USCITA DALL'ATMOSFERA"
@@ -42,51 +42,51 @@ namespace
 
 void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 {
-	// --- LE NUVOLE: una griglia di cumuli schiacciati che segue la camera a scatti di cella (non scivolano) ---
-	if (!Clouds)
+	// --- L'ARIA: non piu' cumuli a quadrati ma STRATI CONTINUI e semitrasparenti del colore dell'atmosfera del
+	// pianeta. Quattro veli uno sopra l'altro: salendo con la nave li attraversi e il mondo sotto si tinge piano.
+	// Ogni velo segue la camera e sfuma ai bordi, vicino alla camera e dove tocca il terreno (M_AtmoLayer). ---
+	static const float LayerZ[] = { 70000.f, 115000.f, 160000.f, 205000.f };
+	static const float LayerA[] = { 0.08f, 0.10f, 0.12f, 0.10f };
+	constexpr int32 NumLayers = UE_ARRAY_COUNT(LayerZ);
+	constexpr float LayerR = 700000.f;   // 7 km: oltre si sfuma
+	if (AtmoLayers.Num() == 0)
 	{
-		Clouds = NewObject<UInstancedStaticMeshComponent>(this);
-		Clouds->SetupAttachment(RootComponent);
-		Clouds->SetAbsolute(true, true, true);
-		Clouds->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
-		Clouds->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-		Clouds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Clouds->SetCastShadow(false);
-		Clouds->bNeverDistanceCull = true;
-		Clouds->SetCustomPrimitiveDataFloat(8, 1.f);   // FASE B: le nuvole si curvano col pianeta
-		Clouds->SetCustomPrimitiveDataFloat(4, 0.95f);   // ruvide, senza riflessi
-		Clouds->SetCustomPrimitiveDataFloat(5, 0.f);
-		Clouds->RegisterComponent();
-		Clouds->SetVisibility(false);
-		const int32 N = (2 * CloudCells + 1) * (2 * CloudCells + 1) * 2;
-		for (int32 i = 0; i < N; ++i) { Clouds->AddInstance(FTransform::Identity, false); }
-	}
-	// in ORBITA niente nuvole: viste dallo spazio erano chiazze di luce bianca sul nero (Claude di Simo)
-	const bool bCloudsOn = Cam.Z > CloudShowFrom && Cam.Z < CloudShowTo && !bVoyage && !InOrbit(this);   // SISTEMA: in viaggio il pianeta di sotto si allontana
-	if (Clouds->IsVisible() != bCloudsOn) { Clouds->SetVisibility(bCloudsOn); }
-	if (bCloudsOn)
-	{
-		// il colore dell'aria del pianeta, appena accennato
-		const FLinearColor A = Planet(PlanetAtWorld(Cam.X)).Atmo;
-		const FLinearColor C = FMath::Lerp(FLinearColor(0.82f, 0.82f, 0.85f), A, 0.3f);
-		Clouds->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 0.06f));
-		const FIntPoint Cell(FMath::FloorToInt(Cam.X / CloudCellSize), FMath::FloorToInt(Cam.Y / CloudCellSize));
-		if (Cell != CloudCell)
+		UMaterialInterface* Mat = EyeAssets::Material(TEXT("M_AtmoLayer"));
+		for (int32 i = 0; i < NumLayers; ++i)
 		{
-			CloudCell = Cell;
-			int32 i = 0;
-			for (int32 y = -CloudCells; y <= CloudCells; ++y)
-			for (int32 x = -CloudCells; x <= CloudCells; ++x)
-			for (int32 k = 0; k < 2; ++k)
-			{
-				const int32 CX = Cell.X + x, CY = Cell.Y + y;
-				const uint32 H = CellHash(CX, CY, k);
-				const FVector P((CX + Rand01(H)) * CloudCellSize, (CY + Rand01(H >> 7)) * CloudCellSize, CloudZ + Rand01(H >> 11) * 25000.f);
-				const float S = 5000.f + Rand01(H >> 3) * 6000.f;
-				Clouds->UpdateInstanceTransform(i++, FTransform(FRotator(0.f, Rand01(H >> 5) * 360.f, 0.f), P, FVector(S / 100.f, S * (0.6f + Rand01(H >> 9) * 0.5f) / 100.f, S * 0.18f / 100.f)), true, false, true);
-			}
-			Clouds->MarkRenderStateDirty();
+			UStaticMeshComponent* L = NewObject<UStaticMeshComponent>(this);
+			L->SetupAttachment(RootComponent);
+			L->SetAbsolute(true, true, true);
+			L->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
+			L->SetMaterial(0, Mat ? Mat : EyeAssets::Material(TEXT("M_TerraGlowParticle")));
+			L->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			L->SetCastShadow(false);
+			L->bNeverDistanceCull = true;
+			L->SetWorldScale3D(FVector(LayerR * 2.f / 100.f, LayerR * 2.f / 100.f, 0.02f));
+			L->SetCustomPrimitiveDataFloat(4, LayerR);
+			L->SetTranslucentSortPriority(-1);
+			L->RegisterComponent();
+			L->SetVisibility(false);
+			AtmoLayers.Add(L);
 		}
+	}
+	if (Clouds) { Clouds->SetVisibility(false); }
+	// dal suolo non si vedono (resta il cielo dell'Occhio); in orbita e in viaggio nemmeno
+	const float Show = Smooth(45000.f, 90000.f, Cam.Z) * (bVoyage || InOrbit(this) ? 0.f : 1.f);
+	const FLinearColor A = Planet(PlanetAtWorld(Cam.X)).Atmo;
+	for (int32 i = 0; i < AtmoLayers.Num(); ++i)
+	{
+		UStaticMeshComponent* L = AtmoLayers[i];
+		if (!L) { continue; }
+		const bool bOn = Show > 0.01f;
+		if (L->IsVisible() != bOn) { L->SetVisibility(bOn); }
+		if (!bOn) { continue; }
+		// segue la camera in pianta (e' uniforme: non si vede scivolare)
+		L->SetWorldLocation(FVector(Cam.X, Cam.Y, LayerZ[i]));
+		// piu' in alto il velo e' piu' chiaro e piu' colorato
+		const float K = (float)i / (float)FMath::Max(1, NumLayers - 1);
+		const FLinearColor C = FMath::Lerp(A * 0.9f, FMath::Lerp(A, FLinearColor::White, 0.25f) * 1.2f, K);
+		L->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, LayerA[i] * Show));
 	}
 
 	// --- IL FUOCO DEL RIENTRO: chi vola veloce nell'aria ---
@@ -149,6 +149,28 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 			}
 		}
 	}
+	// --- LE STRISCE DI VELOCITA': polvere e puntini che scorrono intorno alla nave (si capisce quanto vai forte
+	// anche nello spazio vuoto); nel SALTO oltre la luce diventano le stelle allungate in strisce azzurre ---
+	if (bShip)
+	{
+		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
+		const bool bWarpNow = HB && HB->IsWarping() && !AEyeWingShip::PilotedBy(P);
+		const float Spd = ShipV.Size();
+		const float Rate = bWarpNow ? 110.f : FMath::Clamp((Spd - 2500.f) / 15000.f, 0.f, 1.f) * 40.f;
+		const FVector Dir = bWarpNow ? HB->GetShipForward() : ShipV.GetSafeNormal();
+		StreakAcc = FMath::Min(StreakAcc + Rate * Dt, 12.f);
+		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+		while (FX && StreakAcc >= 1.f && !Dir.IsNearlyZero())
+		{
+			StreakAcc -= 1.f;
+			const FVector Side = FVector::CrossProduct(Dir, FMath::VRand()).GetSafeNormal();
+			const FVector From = Cam + Dir * FMath::FRandRange(3000.f, 14000.f) + Side * FMath::FRandRange(1500.f, 6000.f);
+			const float Len = bWarpNow ? 12000.f : 500.f + Spd * 0.06f;
+			const FLinearColor SC = bWarpNow ? FLinearColor(0.6f, 0.8f, 1.f) : (InOrbit(this) ? FLinearColor(0.8f, 0.85f, 1.f) : FMath::Lerp(FLinearColor(0.85f, 0.85f, 0.85f), Planet(PlanetAtWorld(Cam.X)).Atmo, 0.4f));
+			FX->Tracer(From, From - Dir * Len, SC, bWarpNow ? 150000.f : Spd * 2.5f + 20000.f, bWarpNow ? 7.f : 2.5f);
+		}
+	}
+	else { StreakAcc = 0.f; }
 	AtmoSfxTimer -= Dt;
 	if (Heat > 0.15f && AtmoSfxTimer <= 0.f)
 	{

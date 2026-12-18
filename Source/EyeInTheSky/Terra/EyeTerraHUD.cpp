@@ -367,15 +367,15 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// La ruota delle armi (tenendo la rotella del mouse o Y): otto spicchi intorno al mirino
 	if (P->IsWheelOpen() && !bMenu)
 	{
-		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 230.f * U;
+		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 230.f * U, RX = 340.f * U;   // un ovale: gli spicchi non si toccano
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 		for (int32 g = 0; g < AEyeSurvivor::NumGuns; ++g)
 		{
 			const float A = FMath::DegreesToRadians(g * 45.f);
-			const float X = CX + FMath::Sin(A) * R, Y = CY - FMath::Cos(A) * R;
+			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetWheelPick() == g;
 			const bool bOwned = P->GetGunAt(g).bOwned;
-			const float W = 250.f * U, H = 64.f * U;
+			const float W = 240.f * U, H = 62.f * U;
 			DrawRect(bPick ? FLinearColor(0.45f, 0.06f, 0.04f, 0.92f) : FLinearColor(0.06f, 0.05f, 0.045f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			if (g == P->GetGunIndex()) { DrawRect(FLinearColor(0.9f, 0.75f, 0.4f, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
 			Text(FString::Printf(TEXT("%d  %s"), g + 1, *P->GetGunAt(g).Name), X, Y - 22.f * U, bOwned ? (bPick ? FLinearColor::White : CBone) : CDim, 0.55f * U, true);
@@ -387,6 +387,100 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		Text(TEXT("MUOVI IL MOUSE E LASCIA"), CX, CY - 10.f * U, CDim, 0.5f * U, true);
 		Text(TEXT("CLIC SINISTRO / DESTRO: CAMBIA MODELLO DELLA FAMIGLIA"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
+	}
+
+	// ATTERRAGGIO: il nome del pianeta in grande, fra due righe sottili, che appare e svanisce
+	if (const float TA = P->GetTitleAlpha(); TA > 0.f && !bMenu)
+	{
+		const float TY = SH * 0.2f;
+		const float LW = 420.f * U * FMath::Min(1.f, TA * 1.4f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f * TA), SW * 0.5f - 460.f * U, TY - 34.f * U, 920.f * U, 128.f * U);
+		DrawRect(FLinearColor(1.f, 0.85f, 0.5f, 0.8f * TA), SW * 0.5f - LW, TY - 30.f * U, LW * 2.f, 2.f * U);
+		DrawRect(FLinearColor(1.f, 0.85f, 0.5f, 0.8f * TA), SW * 0.5f - LW, TY + 88.f * U, LW * 2.f, 2.f * U);
+		Text(TEXT("ATTERRATO SU"), SW * 0.5f, TY - 20.f * U, FLinearColor(0.85f, 0.8f, 0.7f, TA), 0.55f * U, true);
+		Text(P->GetTitleName(), SW * 0.5f, TY + 2.f * U, FLinearColor(1.f, 0.95f, 0.85f, TA), 2.2f * U, true);
+		Text(P->GetTitleSub(), SW * 0.5f, TY + 62.f * U, FLinearColor(0.85f, 0.8f, 0.7f, TA), 0.55f * U, true);
+	}
+
+	// AGGANCIO DEI BERSAGLI IN VOLO: davanti a ogni nave nemica un rombo dice DOVE MIRARE perche' la cannonata
+	// (7 km/s, piu' la tua velocita') la prenda mentre si muove; quella piu' vicina al mirino e' AGGANCIATA
+	{
+		const AEyeTerraBase* LB = AEyeTerraBase::Get(this);
+		const AEyeWingShip* LW = AEyeWingShip::PilotedBy(P);
+		const bool bHelm = LW || (LB && LB->IsFlying() && LB->GetPilot() == P);
+		if (bHelm && !bMenu)
+		{
+			const FVector From = LW ? LW->GetActorLocation() : LB->GetShipCenter();
+			const FVector MyVel = LW ? LW->GetVelocity() : LB->GetShipVelocity();
+			TArray<TPair<FVector, FVector>> Tg;
+			for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It) { if (!It->IsSinking()) { Tg.Add(TPair<FVector, FVector>(It->GetCenter(), It->GetVel())); } }
+			if (const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->GetFighterMotion(Tg); }
+			int32 Best = -1;
+			float BestD = 1e9f;
+			TArray<FVector2D> Scr;
+			TArray<float> Dist;
+			for (int32 i = 0; i < Tg.Num(); ++i)
+			{
+				const float TD = FVector::Dist(Tg[i].Key, From);
+				FVector Lead = Tg[i].Key;
+				if (TD < 60000.f)
+				{
+					const float Fly = TD / 7000.f;
+					Lead = Tg[i].Key + (Tg[i].Value - MyVel) * Fly;
+				}
+				const FVector Sp = Project(Lead);
+				Scr.Add(FVector2D(Sp.X, Sp.Y));
+				Dist.Add(TD);
+				if (Sp.Z <= 0.f || TD > 80000.f) { continue; }
+				const float CD = FVector2D::Distance(FVector2D(Sp.X, Sp.Y), FVector2D(SW * 0.5f, SH * 0.5f));
+				if (CD < BestD) { BestD = CD; Best = i; }
+			}
+			for (int32 i = 0; i < Tg.Num(); ++i)
+			{
+				if (Dist[i] > 80000.f) { continue; }
+				const FVector Sp = Project(Tg[i].Key);
+				if (Sp.Z <= 0.f) { continue; }
+				const bool bLock = i == Best && BestD < 260.f * U;
+				const FLinearColor LC = bLock ? FLinearColor(1.f, 0.3f, 0.2f, 0.95f) : FLinearColor(1.f, 0.5f, 0.3f, 0.6f);
+				const float R = (bLock ? 13.f : 9.f) * U;
+				FVector2D L = Scr[i];
+				// il rombo non scappa lontano dal bersaglio (vicinissimi e veloci la proiezione impazzisce)
+				const FVector2D ToL = L - FVector2D(Sp.X, Sp.Y);
+				if (ToL.Size() > 220.f * U || L.ContainsNaN()) { L = FVector2D(Sp.X, Sp.Y) + (L.ContainsNaN() ? FVector2D::ZeroVector : ToL.GetSafeNormal() * 220.f * U); }
+				// il rombo dove mirare, e una linea sottile dalla nave al rombo
+				DrawLine(L.X - R, L.Y, L.X, L.Y - R, LC, 2.f); DrawLine(L.X, L.Y - R, L.X + R, L.Y, LC, 2.f);
+				DrawLine(L.X + R, L.Y, L.X, L.Y + R, LC, 2.f); DrawLine(L.X, L.Y + R, L.X - R, L.Y, LC, 2.f);
+				DrawLine(Sp.X, Sp.Y, L.X, L.Y, FLinearColor(LC.R, LC.G, LC.B, 0.3f), 1.f);
+				if (bLock)
+				{
+					Text(FString::Printf(TEXT("AGGANCIATO  %.1f KM"), Dist[i] / 100000.f), L.X, L.Y + 16.f * U, LC, 0.45f * U, true);
+				}
+			}
+		}
+	}
+
+	// La ruota dei POTERI (tenendo Q): otto spicchi del colore del potere
+	if (P->IsPowerWheelOpen() && !bMenu)
+	{
+		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 230.f * U, RX = 340.f * U;   // un ovale: gli spicchi non si toccano
+		DrawRect(FLinearColor(0.f, 0.f, 0.03f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+		for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+		{
+			const float A = FMath::DegreesToRadians(Pw * 45.f);
+			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
+			const bool bPick = P->GetPowerWheelPick() == Pw;
+			const FLinearColor PC = EyeItems::PowerColor(Pw);
+			const float Cd = P->GetPowerCooldownOf(Pw);
+			const float W = 250.f * U, H = 66.f * U;
+			DrawRect(bPick ? FLinearColor(PC.R * 0.35f, PC.G * 0.35f, PC.B * 0.35f, 0.95f) : FLinearColor(0.04f, 0.04f, 0.06f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
+			DrawRect(FLinearColor(PC.R, PC.G, PC.B, bPick ? 1.f : 0.6f), X - W * 0.5f, Y - H * 0.5f, 5.f * U, H);
+			if (Pw == P->GetPower()) { DrawRect(FLinearColor(PC.R, PC.G, PC.B, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
+			Text(FString::Printf(TEXT("%d  %s"), Pw + 1, EyeItems::PowerName(Pw)), X, Y - 26.f * U, bPick ? FLinearColor::White : PC, 0.55f * U, true);
+			Text(EyeItems::PowerDesc(Pw), X, Y - 2.f * U, FLinearColor(0.8f, 0.8f, 0.85f), 0.4f * U, true);
+			Text(Cd > 0.f ? FString::Printf(TEXT("RICARICA %.0f S"), Cd) : FString(TEXT("PRONTO")), X, Y + 16.f * U, Cd > 0.f ? CDim : CGold, 0.4f * U, true);
+		}
+		Text(TEXT("POTERI: MUOVI IL MOUSE E LASCIA Q"), CX, CY - 10.f * U, CBone, 0.5f * U, true);
+		Text(TEXT("POI TASTO DESTRO PER LANCIARLO"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
 	}
 
 	// Bussola in alto
@@ -507,7 +601,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const EyeItems::FInventory& Inv = P->GetInv();
 		Bar(Y + 28.f * U, P->GetHunger(), CFood, TEXT("FAME  Z"), Inv.Get(EyeItems::Food));
 		Bar(Y + 46.f * U, P->GetThirst(), CWater, TEXT("SETE  X"), Inv.Get(EyeItems::Water));
-		if (D && AEyeTerraSpace::AltitudeOf(this, P->GetActorLocation()) < 150000.f) { Text(BiomeName(D->GetBiome()), X, Y + 64.f * U, CDim, 0.55f * U); }   // fuori dall'atmosfera niente nomi
+		// niente nome della zona qui sotto (chiesto): il nome del pianeta compare in grande quando atterri
 		Text(FString::Printf(TEXT("SIRINGHE %d [H]    DENTI %d    ZAINO %d/%d kg"), Inv.Get(EyeItems::Medkit), Inv.Get(EyeItems::Teeth), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity)), X, Y - 64.f * U, CDim, 0.5f * U);
 	}
 
@@ -534,17 +628,26 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			Text(TEXT("[R] RICARICA"), SW * 0.5f, SH * 0.58f, CBlood, 0.8f * U, true);
 		}
-		// I POTERI: tutti e quattro, ognuno col suo tasto del tastierino numerico e la sua ricarica
-		for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+		// I POTERI: otto, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano piu' grande
+		if (!P->IsRiding() && !P->GetDriving())   // al timone no: li' ci sono i pianeti
 		{
-			if (!P->OwnsPower(Pw)) { continue; }
-			const float Cd = P->GetPowerCooldownOf(Pw);
-			const float Max = EyeItems::PowerCooldown(Pw, P->GetPowerLevel()) * 0.5f;
-			const float Y2 = Y - (56.f + 34.f * (EyeItems::P_Num - 1 - Pw)) * U;
-			const bool bSel = Pw == P->GetPower();
-			Text(FString::Printf(TEXT("[NUM %d] %s%s"), Pw + 1, EyeItems::PowerName(Pw), bSel ? TEXT("  <") : TEXT("")), X, Y2, Cd > 0.f ? CDim : FLinearColor(0.7f, 0.85f, 1.f), 0.5f * U);
-			DrawRect(FLinearColor(0, 0, 0, 0.5f), X, Y2 + 20.f * U, 200.f * U, 4.f * U);
-			DrawRect(FLinearColor(0.6f, 0.8f, 1.f), X, Y2 + 20.f * U, 200.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 4.f * U);
+			const bool bHand = P->IsPowerHand();
+			const int32 Cur = P->GetPower();
+			const FLinearColor CC = EyeItems::PowerColor(Cur);
+			const float YTop = Y - (64.f + 22.f * EyeItems::P_Num) * U;
+			Text(FString::Printf(TEXT("%s %s"), bHand ? TEXT("IN MANO:") : TEXT("[Q] POTERE:"), EyeItems::PowerName(Cur)), X, YTop - 30.f * U, bHand ? CC : CDim, (bHand ? 0.6f : 0.5f) * U);
+			for (int32 Pw = 0; Pw < EyeItems::P_Num; ++Pw)
+			{
+				if (!P->OwnsPower(Pw)) { continue; }
+				const float Cd = P->GetPowerCooldownOf(Pw);
+				const float Max = EyeItems::PowerCooldown(Pw, P->GetPowerLevel()) * 0.5f;
+				const float Y2 = YTop + 22.f * Pw * U;
+				const bool bSel = Pw == Cur;
+				const FLinearColor PC = EyeItems::PowerColor(Pw);
+				Text(FString::Printf(TEXT("%d %s"), Pw + 1, EyeItems::PowerName(Pw)), X, Y2, Cd > 0.f ? CDim : (bSel ? PC : FLinearColor(0.75f, 0.8f, 0.9f)), 0.42f * U);
+				DrawRect(FLinearColor(0, 0, 0, 0.5f), X + 150.f * U, Y2 + 7.f * U, 60.f * U, 4.f * U);
+				DrawRect(PC, X + 150.f * U, Y2 + 7.f * U, 60.f * U * (1.f - FMath::Clamp(Cd / FMath::Max(Max, 0.1f), 0.f, 1.f)), 4.f * U);
+			}
 		}
 	}
 

@@ -72,6 +72,8 @@ public:
 	float GetHealth01() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
 	bool IsDisabled() const { return bDisabled; }
 	bool IsSinking() const { return bSinking; }
+	/** Dove va (per il segno di mira davanti ai bersagli, nell'HUD). */
+	FVector GetVel() const { return Vel; }
 	bool IsCaptured() const { return bCaptured; }
 	int32 CrewAlive() const;
 	void OnCrewDied(AEyeSpacePirate* Who, AActor* Killer);

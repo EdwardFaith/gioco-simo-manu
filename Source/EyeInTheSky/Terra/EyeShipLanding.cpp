@@ -100,6 +100,14 @@ namespace EyeLanding
 			}
 		}
 		AEyeSurvivor::Shake(Ctx, At, 1.6f, 9000.f);
+		// il nome del pianeta in grande, per chi e' a bordo (o li' vicino)
+		if (UWorld* Wd = Ctx ? Ctx->GetWorld() : nullptr)
+		{
+			if (APlayerController* PC = Wd->GetFirstPlayerController())
+			{
+				if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn()); Me && FVector::Dist(Me->GetActorLocation(), At) < Size * 3.f + 4000.f) { Me->ShowPlanetTitle(); }
+			}
+		}
 		if (UEyeSfx* S = UEyeSfx::Get(Ctx))
 		{
 			S->Play(TEXT("metal_break"), At, 1.f, 0.55f, 20000.f);

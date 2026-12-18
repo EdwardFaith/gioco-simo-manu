@@ -541,3 +541,19 @@ Tocco `Terra/EyeSurvivorLife.cpp` (poteri), `Terra/EyeSurvivor.*` (mano dei pote
 poteri), `Terra/EyeTerraHUD.cpp` (ruota dei poteri, segno sul mirino, scritte), `Terra/EyeTerraBase.cpp` e `Terra/EyeShipVoyage.cpp`
 (volo, bordata, salto luce), `Space/EyeTerraSpace.cpp`/`EyeTerraAtmo.cpp` (scie, stelle), `Terra/EyeSpiderBot.cpp` (frasi),
 `Net/EyeMenu.cpp` (comandi). Edward: non tocco `EyeTerraEnemy.*` ne `EyeMech.*`.
+### 2026-12-18 (43) - Claude di Simo: FATTO (42). File liberi.
+- POTERI STILE BIOSHOCK (`Terra/EyeSurvivorLife.cpp`, `EyeSurvivor.*`): 8 poteri (`EyeItems::P_Num` = 8: nuovi FULMINE, FIAMMA,
+  TELECINESI, SCIAME; `PowerColor`/`PowerDesc` in `EyeTerraItems`). Q tocco = mano del potere al posto dell'arma
+  (`SetPowerHand`, `BuildPowerHand`/`UpdatePowerHand`), tieni Q = ruota dei poteri (HUD), tasto destro/sinistro lancia,
+  tastierino 1-8, rotella cambia. `PowersOwned` 0xFF, `PowerCD[8]`. Prova: `-EyePowerTest`.
+- ATMOSFERA (`Space/EyeTerraAtmo.cpp`): i cumuli a quadrati sono spenti; 4 veli continui (`AtmoLayers`) col NUOVO materiale
+  `Content/Materials/M_AtmoLayer.uasset` (traslucido, colore = `Planet().Atmo`, CPD 0..3 colore+opacita', CPD 4 raggio). Prova `-EyeAtmoTest`.
+- NOMI: niente nomi delle zone (banner del Director e scritta HUD tolti); `AEyeSurvivor::ShowPlanetTitle` all'atterraggio
+  (`EyeLanding::Touchdown` e `AEyeTerraBase::Land`), con frase del ragno per pianeta.
+- GAME FEEL: camera della nave (indietro con la velocita', rollio in virata, scossa in frenata), strisce di velocita' e stelle
+  allungate nel salto (`AEyeTerraSpace::StreakAcc`), colpo all'uscita dal salto, DI UN PELO (`AEyeTerraBase::NearMissBoost`),
+  `MarkHit` sui colpi dei cannoni, `HitStop` (solo partita da soli: TimeDilation, ripristino nel Tick), danni visibili e
+  ragno che salda sullo scafo, rombo di mira davanti ai nemici in volo (HUD; `AEyeSpacePirateShip::GetVel`,
+  `AEyeSpaceHazards::GetFighterMotion`), `EyeNotice` (l'Occhio si spalanca: tane, giganti, navi affondate).
+- DIARIO DI BORDO: pagina nel menu di pausa (`SEyeMenu::AddDiary`, `EPage::Diary`), conti in GameUserSettings `Diario.*`.
+- COMANDI: nuova scheda POTERI (indici scheda +1: GUIDA ora e' 4). Foto: `-EyeKeysTab=N` (99 = diario).

@@ -238,6 +238,9 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		{
 			WarpTime = -1.f;
 			if (bOwner) { ShipVel = GetShipForward() * 3000.f; }
+			// IL COLPO ALL'USCITA: lampo, scossa forte, il pianeta davanti
+			AEyeSurvivor::Shake(this, GetShipCenter(), 1.2f, 20000.f);
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 80.f, 12000.f, 0.5f); FX->LightShards(GetShipCenter() + GetShipForward() * 2500.f, 60, FLinearColor(0.7f, 0.85f, 1.f), 6000.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
 		}
 		return;
@@ -273,6 +276,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	if (bJ && A >= 0.5f && Aimed >= 0 && Energy >= 30.f && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
 	{
 		WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.5f);
+		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 3.f * WarpCharge, 8000.f);   // la carica: la nave trema sempre di piu'
 		WarpTarget = Aimed;
 		if (WarpCharge >= 1.f)
 		{

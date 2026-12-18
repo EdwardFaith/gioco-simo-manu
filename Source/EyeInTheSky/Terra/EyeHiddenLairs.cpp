@@ -162,6 +162,9 @@ namespace EyeLairs
 				P->GiveItem(EyeItems::Scrap, 15);
 				P->AddKill(I == Giant ? 1500 : 500, FString::Printf(TEXT("TANA VINTA: %s"), LairName[I]));
 				P->ShowMessage(FString::Printf(TEXT("TANA VINTA! +%d DENTI, +15 ROTTAMI"), Teeth), 4.f, true);
+				P->HitStop(0.25f);
+				P->EyeNotice();
+				AEyeSurvivor::DiaryAdd(TEXT("Diario.Tane"));
 			}
 		}
 	}

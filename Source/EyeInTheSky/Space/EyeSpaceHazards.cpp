@@ -218,7 +218,21 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 	{
 		const FRock& K = Rocks[i];
 		// a tutta velocita' si controlla il tratto, non solo il punto (niente sassi attraversati)
-		if (FMath::PointDistToSegment(K.Pos, Prev, Pos) > K.R + R) { continue; }
+		const float DSeg = FMath::PointDistToSegment(K.Pos, Prev, Pos);
+		if (DSeg > K.R + R)
+		{
+			// DI UN PELO: schivato per poco ad alta velocita' = un premio (spinta ed energia stellare)
+			if (DSeg < K.R + R + 900.f && Vel.Size() > 2500.f && K.Key != LastNearKey)
+			{
+				LastNearKey = K.Key;
+				AEyeSurvivor* NP = EyeNet::LocalSurvivor(this);
+				if (AEyeTerraBase* NB = AEyeTerraBase::Get(this); NB && !AEyeWingShip::PilotedBy(NP)) { NB->NearMissBoost(); }
+				if (NP) { NP->ShowMessage(TEXT("DI UN PELO!  +SPINTA  +ENERGIA"), 1.2f, true); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("jet_pass"), 0.9f, 1.2f); }
+				AEyeSurvivor::Shake(this, Pos, 0.35f, 1e9f);
+			}
+			continue;
+		}
 		const FVector N = (Pos - K.Pos).GetSafeNormal();
 		const float Speed = FMath::Max(800.f, -FVector::DotProduct(Vel, N));
 		const FVector At = K.Pos + N * K.R;

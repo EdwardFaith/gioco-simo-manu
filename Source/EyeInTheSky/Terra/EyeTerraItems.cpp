@@ -64,13 +64,49 @@ namespace EyeItems
 		case P_Blink: return TEXT("SALTO DI LUCE");
 		case P_Stop: return TEXT("FERMO TEMPO");
 		case P_Hack: return TEXT("HACKING MENTALE");
+		case P_Bolt: return TEXT("FULMINE");
+		case P_Fire: return TEXT("FIAMMA");
+		case P_Push: return TEXT("TELECINESI");
+		case P_Swarm: return TEXT("SCIAME");
 		default: return TEXT("");
+		}
+	}
+
+	const TCHAR* PowerDesc(int32 P)
+	{
+		switch (P)
+		{
+		case P_Eye: return TEXT("vedi i vivi attraverso i muri");
+		case P_Blink: return TEXT("ti lanci dove guardi");
+		case P_Stop: return TEXT("i nemici rallentano, tu no");
+		case P_Hack: return TEXT("chi colpisci combatte per te");
+		case P_Bolt: return TEXT("salta da un nemico all'altro, stordisce");
+		case P_Fire: return TEXT("palla di fuoco che esplode");
+		case P_Push: return TEXT("scagli via chi hai davanti");
+		case P_Swarm: return TEXT("insetti che divorano i nemici");
+		default: return TEXT("");
+		}
+	}
+
+	FLinearColor PowerColor(int32 P)
+	{
+		switch (P)
+		{
+		case P_Eye: return FLinearColor(1.f, 0.85f, 0.25f);
+		case P_Blink: return FLinearColor(0.55f, 0.85f, 1.f);
+		case P_Stop: return FLinearColor(0.75f, 0.55f, 1.f);
+		case P_Hack: return FLinearColor(0.25f, 1.f, 0.45f);
+		case P_Bolt: return FLinearColor(0.45f, 0.75f, 1.f);
+		case P_Fire: return FLinearColor(1.f, 0.42f, 0.08f);
+		case P_Push: return FLinearColor(0.9f, 0.9f, 1.f);
+		case P_Swarm: return FLinearColor(0.75f, 1.f, 0.15f);
+		default: return FLinearColor::White;
 		}
 	}
 
 	float PowerCooldown(int32 P, int32 Level)
 	{
-		static const float Base[P_Num] = { 14.f, 6.f, 30.f, 40.f };
+		static const float Base[P_Num] = { 14.f, 6.f, 30.f, 40.f, 5.f, 4.f, 6.f, 12.f };
 		return Base[FMath::Clamp(P, 0, P_Num - 1)] * FMath::Pow(0.8f, (float)FMath::Max(0, Level - 1));
 	}
 

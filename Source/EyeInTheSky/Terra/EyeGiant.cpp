@@ -233,6 +233,9 @@ void AEyeGiant::Collapse(AActor* By)
 		P->GiveItem(EyeItems::Teeth, 80);
 		P->GiveItem(EyeItems::Scrap, 20);
 		P->ShowMessage(TEXT("IL GIGANTE CROLLA! +80 DENTI, +20 ROTTAMI"), 4.f, true);
+		P->HitStop(0.25f);
+		P->EyeNotice();
+		AEyeSurvivor::DiaryAdd(TEXT("Diario.Giganti"));
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{

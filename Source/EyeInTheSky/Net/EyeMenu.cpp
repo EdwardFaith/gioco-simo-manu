@@ -1,6 +1,7 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeTerraGen.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
@@ -98,13 +99,13 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 	{
 		const AEyeSurvivor* Me = Cast<AEyeSurvivor>(C->GetPawn());
 		const AEyeTerraBase* B = AEyeTerraBase::Get(C);
-		if (Me && (Me->IsRiding() || AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 3; }
+		if (Me && (Me->IsRiding() || AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 4; }   // la GUIDA
 	}
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
-	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { ControlsTab = KeysTab; ShowPage(EPage::Controls); }
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { if (KeysTab == 99) { ShowPage(EPage::Diary); } else { ControlsTab = KeysTab; ShowPage(EPage::Controls); } }   // 99 = il diario
 }
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
@@ -160,6 +161,11 @@ void SEyeMenu::ShowPage(EPage P)
 	case EPage::Controls:
 		AddControls();
 		Add(Button(LOCTEXT("BackK", "INDIETRO"), [this]() { ShowPage(bPause ? EPage::Pause : EPage::Main); }, false));
+		break;
+
+	case EPage::Diary:
+		AddDiary();
+		Add(Button(LOCTEXT("BackD", "INDIETRO"), [this]() { ShowPage(EPage::Pause); }, false));
 		break;
 
 	case EPage::JoinSetup:
@@ -222,6 +228,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Heading(LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
+		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
 		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;
 		if (Mode == NM_ListenServer)
@@ -237,6 +244,48 @@ void SEyeMenu::ShowPage(EPage P)
 		break;
 	}
 	}
+}
+
+void SEyeMenu::AddDiary()
+{
+	// il libro di bordo: carta vecchia, inchiostro scuro, una riga per impresa
+	const FLinearColor Paper(0.78f, 0.7f, 0.55f, 0.95f);
+	const FLinearColor Ink2(0.16f, 0.1f, 0.06f);
+	const FLinearColor InkRed(0.45f, 0.08f, 0.05f);
+	TSharedRef<SVerticalBox> Book = SNew(SVerticalBox);
+	auto Line = [&](const FString& S, bool bTitle = false)
+	{
+		Book->AddSlot().AutoHeight().Padding(0, bTitle ? 10 : 3, 0, bTitle ? 4 : 3)
+		[
+			SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(S)).Font(Font(bTitle ? 17 : 14, bTitle)).ColorAndOpacity(bTitle ? InkRed : Ink2)
+		];
+	};
+	const int32 Seen = GetSetting(TEXT("Diario.Pianeti"), 0);
+	TArray<FString> Worlds;
+	for (int32 i = 0; i < 30; ++i)
+	{
+		if (Seen & (1 << i)) { Worlds.Add(EyeTerra::Planet(i).Name); }
+	}
+	auto N = [](const TCHAR* K) { return GetSetting(K, 0); };
+	Line(TEXT("LIBRO DI BORDO DELLA NAVE"), true);
+	Line(Worlds.Num() == 0 ? FString(TEXT("Nessun mondo toccato, ancora. La nave aspetta nel cantiere."))
+		: FString::Printf(TEXT("Mondi su cui ho posato la nave (%d di 10): %s."), Worlds.Num(), *FString::Join(Worlds, TEXT(", "))));
+	Line(FString::Printf(TEXT("Atterraggi: %d."), N(TEXT("Diario.Atterraggi"))));
+	Line(TEXT("IMPRESE"), true);
+	Line(FString::Printf(TEXT("Navi nemiche mandate a fondo: %d."), N(TEXT("Diario.Navi"))));
+	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti"))));
+	Line(FString::Printf(TEXT("Nemici caduti sotto i miei colpi: %d."), N(TEXT("Diario.Uccisioni"))));
+	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d."), N(TEXT("Diario.Poteri"))));
+	Line(TEXT("PERDITE"), true);
+	const int32 Deaths = N(TEXT("Diario.Morti"));
+	Line(Deaths == 0 ? FString(TEXT("Non sono mai morto. Il ragno dice che e' fortuna.")) : FString::Printf(TEXT("Sono morto %d volte. Il ragno mi ha sempre ripescato."), Deaths));
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Paper).Padding(FMargin(28.f, 18.f))
+		[
+			Book
+		]
+	];
 }
 
 void SEyeMenu::RebuildFound()
@@ -400,11 +449,12 @@ void SEyeMenu::AddControls()
 {
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
-	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("IMPOSTAZIONI") };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("IMPOSTAZIONI") };
 	// una riga sotto le schede: a cosa serve la scheda
 	static const TCHAR* Intros[] = {
 		TEXT("Esplori, sopravvivi e costruisci. Fame e sete scendono piano: mangia (Z) e bevi (X) quando le barre si accorciano."),
 		TEXT("Ogni fazione ha armi sue. Il mirino e' pulito: le armi sono fatte per non coprire la vista."),
+		TEXT("COME IN BIOSHOCK: la mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
 		TEXT("La nave-casa si gira tutta a piedi: plancia, ponte, cannoni, cassero, cucina e stiva."),
 		TEXT("COME IN PLANETSIDE 2: si mira con la nave. Vale per la nave-casa e per la tua navetta."),
 		TEXT("Sopra i 2,5 km sei in orbita: il pianeta diventa una sfera e ci puoi volare intorno. Guarda lo SCANNER 3D in alto a destra."),
@@ -413,6 +463,7 @@ void SEyeMenu::AddControls()
 		TEXT("Le regole del mondo, in breve: cosa succede nelle situazioni importanti."),
 		TEXT("Come risponde la nave in volo. Le scelte restano salvate."),
 	};
+	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
 		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
@@ -426,9 +477,21 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
 		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: un'arma per famiglia, scegli quale portare") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("TASTIERINO 1 - 4"), TEXT("i poteri: tutti sbloccati e pronti") },
-		{ TEXT("Q  /  T"), TEXT("usa potere  /  cambia potere") }, { TEXT("V"), TEXT("abilita' della classe") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
+		{ TEXT("V"), TEXT("abilita' della classe") },
 		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
+	};
+	static const FKeyRow Pow[] = {
+		{ TEXT("Q (un tocco)"), TEXT("alzi la mano del potere al posto dell'arma; un altro tocco e torna l'arma") },
+		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: muovi il mouse sul potere e lascia Q") },
+		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (anche il sinistro, con la mano alzata)") },
+		{ TEXT("ROTELLA  /  T"), TEXT("con la mano alzata: il potere dopo") },
+		{ TEXT("TASTIERINO 1 - 8"), TEXT("quel potere subito in mano") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
+		{ TEXT("1  L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("2  SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
+		{ TEXT("3  FERMO TEMPO"), TEXT("i nemici rallentano, tu no") }, { TEXT("4  HACKING MENTALE"), TEXT("chi guardi combatte per te") },
+		{ TEXT("5  FULMINE"), TEXT("una scarica che salta fino a 3 nemici e li stordisce") }, { TEXT("6  FIAMMA"), TEXT("una palla di fuoco: esplode e rompe i blocchi") },
+		{ TEXT("7  TELECINESI"), TEXT("un'onda che scaglia via chi hai davanti") }, { TEXT("8  SCIAME"), TEXT("insetti che divorano un nemico e passano al prossimo") },
+		{ TEXT("LA MANO"), TEXT("brilla quando il potere e' pronto, si spegne mentre si ricarica (barre a destra)") },
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
@@ -445,7 +508,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("SPAZIO  /  CTRL"), TEXT("sali  /  scendi") }, { TEXT("SHIFT"), TEXT("postbruciatore (consuma l'energia stellare)") },
 		{ TEXT("X"), TEXT("freno d'emergenza: si ferma di colpo a qualsiasi velocita'") }, { TEXT("nessun tasto"), TEXT("la nave resta sospesa in aria (cambiabile)") },
 		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J guardando un pianeta: salto istantaneo") },
-		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua, o le armi che hai montato nell'editor") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
+		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua, o le armi montate nell'editor: mira il ROMBO rosso davanti al nemico (AGGANCIATO)") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
 		{ TEXT("P  /  L  /  V"), TEXT("pilota automatico  /  atterra  /  terza o prima persona") },
 	};
 	static const FKeyRow Space[] = {
@@ -469,6 +532,8 @@ void SEyeMenu::AddControls()
 		{ TEXT("DIFESA"), TEXT("corazza: acciaio e vetro fuso reggono meta' dei colpi, il rivestimento l'80%") }, { TEXT("N"), TEXT("esci dall'editor") },
 	};
 	static const FKeyRow What[] = {
+		{ TEXT("ATTERRI"), TEXT("il nome del pianeta compare in grande e il DIARIO DI BORDO (menu di pausa) lo segna") },
+		{ TEXT("SCHIVI DI UN PELO"), TEXT("un meteorite sfiorato a tutta velocita' da' spinta ed energia stellare") },
 		{ TEXT("MUORI A PIEDI"), TEXT("ti svegli nel tuo letto (o dove sei nato); lo zaino resta dove sei caduto: il telefono (O) lo ritrova") },
 		{ TEXT("LA NAVE ESPLODE NELLO SPAZIO"), TEXT("se te la distruggono in battaglia in orbita muori e rinasci nella base della tua fazione; lo zaino resta con te e la nave torna da sola") },
 		{ TEXT("TI SCHIANTI"), TEXT("lo scafo si ammacca e il ragno lo rattoppa piano piano; se finisci dentro il pianeta il ragno tira fuori la nave") },
@@ -556,12 +621,13 @@ void SEyeMenu::AddControls()
 	{
 	case 0: Rows(Foot, UE_ARRAY_COUNT(Foot)); break;
 	case 1: Rows(Fight, UE_ARRAY_COUNT(Fight)); break;
-	case 2: Rows(Ship, UE_ARRAY_COUNT(Ship)); break;
-	case 3: Rows(Fly, UE_ARRAY_COUNT(Fly)); break;
-	case 4: Rows(Space, UE_ARRAY_COUNT(Space)); break;
-	case 5: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
-	case 6: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
-	case 7: Rows(What, UE_ARRAY_COUNT(What)); break;
+	case 2: Rows(Pow, UE_ARRAY_COUNT(Pow)); break;
+	case 3: Rows(Ship, UE_ARRAY_COUNT(Ship)); break;
+	case 4: Rows(Fly, UE_ARRAY_COUNT(Fly)); break;
+	case 5: Rows(Space, UE_ARRAY_COUNT(Space)); break;
+	case 6: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
+	case 7: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
+	case 8: Rows(What, UE_ARRAY_COUNT(What)); break;
 	default:
 	{
 		const EyeFlight::FSettings& FS = EyeFlight::Get();

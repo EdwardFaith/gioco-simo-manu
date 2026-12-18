@@ -298,7 +298,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			CurrentBiome = B;
 			BiomeTimer = 0.f;
 			// i nomi dei luoghi solo dentro l'atmosfera (sotto 1,5 km): da lassu' non servono
-			if (AEyeTerraSpace::AltitudeOf(this, P) < 150000.f) { Player->ShowMessage(BiomeName(B), 3.5f, true); }
+			// niente nomi delle zone (chiesto): solo il nome del pianeta quando atterri (AEyeSurvivor::ShowPlanetTitle)
 		}
 	}
 	else

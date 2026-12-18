@@ -191,6 +191,8 @@ public:
 	bool IsVoyage() const { return WarpTime >= 0.f && WarpLength > 3.f; }
 	/** Quanto si allarga la vista (velocita', salto): per la camera. */
 	float GetFovKick() const { return FovKick; }
+	/** DI UN PELO: un meteorite schivato per poco, a tutta velocita' (Space/EyeSpaceHazards). */
+	void NearMissBoost() { Energy = FMath::Min(100.f, Energy + 5.f); ShipVel += GetShipForward() * 2500.f; }
 	/** K a piedi: la nave vola da te col pilota automatico e si posa accanto. */
 	void CallShip(AEyeSurvivor* By);
 	bool IsComing() const { return bSummoned; }
