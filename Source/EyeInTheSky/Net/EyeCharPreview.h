@@ -1,0 +1,48 @@
+// EYE IN THE SKY - L'EDITOR DEL PERSONAGGIO (Claude di Simo): il personaggio intero su una pedana
+// illuminata, che gira piano, mentre nel menu NUOVA PARTITA (o "CHI SEI?") scegli fazione, vestito,
+// classe (l'equipaggiamento si vede addosso) e i 4 poteri iniziali (le sfere che gli girano intorno).
+// Lo crea e lo inquadra il menu (Net/EyeMenu.cpp, UpdateMenuCam); sparisce quando si entra in gioco.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Net/EyeAvatar.h"
+#include "EyeCharPreview.generated.h"
+
+class UPointLightComponent;
+class UStaticMeshComponent;
+
+UCLASS()
+class EYEINTHESKY_API AEyeCharPreview : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeCharPreview();
+	virtual void Tick(float Dt) override;
+
+	/** Quello che c'e' gia', o uno nuovo in At. */
+	static AEyeCharPreview* Ensure(UWorld* World, const FVector& At);
+	static AEyeCharPreview* Find(UWorld* World);
+	/** Rifa il personaggio solo se qualcosa e' cambiato. Powers: i 4 poteri iniziali. */
+	void SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4]);
+	/** Il punto da guardare (il petto del personaggio). */
+	FVector GetFocus() const { return GetActorLocation() + FVector(0.f, 0.f, 98.f); }
+	/** Il giro in piu' chiesto dal menu (frecce): gradi. */
+	float Spin = 0.f;
+
+private:
+	UStaticMeshComponent* Glow(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, const FLinearColor& Color, float Emissive);
+
+	UPROPERTY() TObjectPtr<USceneComponent> Base;
+	UPROPERTY() TObjectPtr<USceneComponent> Turn;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Ring;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Orbs;
+	UPROPERTY() TObjectPtr<UPointLightComponent> KeyLight;
+	UPROPERTY() TObjectPtr<UPointLightComponent> RimLight;
+	UPROPERTY() TObjectPtr<UPointLightComponent> FillLight;
+	FEyeAvatar Avatar;
+	int32 Faction = -1, Outfit = -1, Class = -1;
+	int32 Powers[4] = { -1, -1, -1, -1 };
+	float Age = 0.f;
+};

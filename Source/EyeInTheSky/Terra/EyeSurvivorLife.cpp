@@ -513,6 +513,24 @@ void AEyeSurvivor::SelectPower(int32 P)
 	}
 }
 
+void AEyeSurvivor::ApplyStartPowers()
+{
+	// stessi controlli del menu (SEyeMenu::GetStartPowers): validi e diversi fra loro, altrimenti restano quelli di base
+	if (!GConfig || bRemote) { return; }
+	int32 P[NumEquip];
+	uint32 Used = 0;
+	for (int32 k = 0; k < NumEquip; ++k)
+	{
+		P[k] = Equipped[k];
+		GConfig->GetInt(TEXT("EyeInTheSky"), *FString::Printf(TEXT("StartPower%d"), k), P[k], GGameUserSettingsIni);
+		if (P[k] < 0 || P[k] >= P_Num || (Used & (1u << P[k]))) { return; }
+		Used |= 1u << P[k];
+	}
+	for (int32 k = 0; k < NumEquip; ++k) { Equipped[k] = P[k]; }
+	CurrentPower = Equipped[0];
+	UE_LOG(LogTemp, Display, TEXT("EyeStartPowers: %s | %s | %s | %s"), PowerName(Equipped[0]), PowerName(Equipped[1]), PowerName(Equipped[2]), PowerName(Equipped[3]));
+}
+
 int32 AEyeSurvivor::EquipSlotOf(int32 Pw) const
 {
 	for (int32 S = 0; S < NumEquip; ++S)

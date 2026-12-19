@@ -141,6 +141,7 @@ void AEyeSurvivor::ApplyStartChoices()
 	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
 	OutfitsOwned |= 1u << O;   // nell'editor del personaggio i vestiti sono tutti tuoi
 	if (O != Outfit) { WearOutfit(O); }
+	ApplyStartPowers();   // (Claude di Simo) i 4 poteri iniziali dell'editor del personaggio
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
 }

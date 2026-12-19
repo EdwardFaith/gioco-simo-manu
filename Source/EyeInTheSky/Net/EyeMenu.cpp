@@ -1,5 +1,7 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Net/EyeCharPreview.h"
+#include "Terra/EyeTerraItems.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraGen.h"
 #include "Net/EyeNetTypes.h"
@@ -166,6 +168,7 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 
 SEyeMenu::~SEyeMenu()
 {
+	if (AEyeTerraController* DPC = Owner.Get()) { if (AEyeCharPreview* CP = AEyeCharPreview::Find(DPC->GetWorld())) { CP->Destroy(); } }
 	// la telecamera del menu se ne va: si torna a guardare con gli occhi del personaggio
 	if (ACameraActor* C = MenuCam.Get())
 	{
@@ -201,6 +204,29 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 	}
 	MenuOrbit += Dt * 4.f;   // gradi al secondo: lenta, solenne
 	const FVector Center = bShip ? B->GetShipCenter() : Me->GetActorLocation();
+	// EDITOR DEL PERSONAGGIO (Claude di Simo): nelle pagine NUOVA PARTITA e "CHI SEI?" la telecamera guarda
+	// il personaggio intero su una pedana alta nel cielo (fazione, vestito, classe e i 4 poteri scelti qui a sinistra)
+	if (Page == EPage::NewGame || Page == EPage::JoinSetup)
+	{
+		if (AEyeCharPreview* CP = AEyeCharPreview::Ensure(PC->GetWorld(), Center + FVector(0.f, 0.f, 9000.f)))
+		{
+			int32 Pw[4];
+			GetStartPowers(Pw);
+			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw);
+			const FVector F = CP->GetFocus();
+			const FVector CamPos = F + FVector(540.f, 0.f, 45.f);
+			const FVector Fwd = (F - CamPos).GetSafeNormal();
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
+			// il personaggio sta a destra dello schermo: a sinistra c'e' il menu
+			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * 125.f - CamPos).Rotation());
+			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
+			return;
+		}
+	}
+	else if (AEyeCharPreview* Old = AEyeCharPreview::Find(PC->GetWorld()))
+	{
+		Old->Destroy();
+	}
 	// con la nave: le gira intorno da fuori; senza (partita nuova, si nasce nel bunker): alta sul paesaggio
 	const float Dist = bShip ? 6500.f : 14000.f;
 	const FVector Off = FRotator(0.f, MenuOrbit + 200.f, 0.f).Vector() * Dist + FVector(0.f, 0.f, bShip ? 2600.f : 7000.f);
@@ -242,6 +268,7 @@ void SEyeMenu::OpenHangar(AEyeTerraController* PC)
 
 void SEyeMenu::Resume()
 {
+	if (AEyeTerraController* RPC = Owner.Get()) { if (AEyeCharPreview* CP = AEyeCharPreview::Find(RPC->GetWorld())) { CP->Destroy(); } }   // via la pedana del personaggio
 	if (ACameraActor* C = MenuCam.Get())
 	{
 		if (AEyeTerraController* MPC = Owner.Get()) { if (MPC->GetPawn()) { MPC->SetViewTarget(MPC->GetPawn()); } }
@@ -444,6 +471,46 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	UpdateMenuCam(Dt);
+	// PROVA (Claude di Simo) -EyeCharTest: l'editor del personaggio, una foto per 4 classi; alla fine rimette le scelte di prima
+	static const bool bCharTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCharTest"));
+	if (bCharTest && !bPause)
+	{
+		static float CT = 0.f;
+		static int32 Step = 0;
+		static int32 SavedClass = 1, SavedOutfit = 0, SavedP[4] = { 1, 4, 5, 8 };
+		CT += Dt;
+		static const int32 Classes[4] = { EyeClass::Medic, EyeClass::LightAssault, EyeClass::Engineer, EyeClass::Max };
+		static const int32 Outfits[4] = { 0, 1, 2, 4 };
+		static const TCHAR* Names[4] = { TEXT("Medico"), TEXT("Assalto"), TEXT("Ingegnere"), TEXT("MAX") };
+		if (Step == 0 && CT > 12.f)
+		{
+			SavedClass = GetSetting(TEXT("Class"), 1);
+			SavedOutfit = GetSetting(TEXT("Outfit"), 0);
+			GetStartPowers(SavedP);
+			SetSetting(TEXT("StartPower0"), EyeItems::P_Fire); SetSetting(TEXT("StartPower1"), EyeItems::P_Frost);
+			SetSetting(TEXT("StartPower2"), EyeItems::P_Bolt); SetSetting(TEXT("StartPower3"), EyeItems::P_Swarm);
+			ShowPage(EPage::NewGame);
+			Step = 1;
+			CT = 0.f;
+		}
+		else if (Step >= 1 && Step <= 8 && CT > 1.6f)
+		{
+			const int32 I = (Step - 1) / 2;
+			if (Step % 2 == 1) { SetSetting(TEXT("Class"), Classes[I]); SetSetting(TEXT("Outfit"), Outfits[I]); }
+			else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeChar_%s"), Names[I]), true, false); UE_LOG(LogTemp, Display, TEXT("EyeCharTest: foto %s"), Names[I]); }
+			++Step;
+			CT = Step % 2 == 0 ? 0.f : 1.2f;   // dopo il cambio aspetta, dopo la foto passa subito al prossimo
+		}
+		else if (Step == 9 && CT > 1.f)
+		{
+			SetSetting(TEXT("Class"), SavedClass);
+			SetSetting(TEXT("Outfit"), SavedOutfit);
+			for (int32 k = 0; k < 4; ++k) { SetSetting(*FString::Printf(TEXT("StartPower%d"), k), SavedP[k]); }
+			UE_LOG(LogTemp, Display, TEXT("EyeCharTest: fine, scelte rimesse com'erano"));
+			FGenericPlatformMisc::RequestExit(false);
+			Step = 10;
+		}
+	}
 	// PROVA (Edward) -EyeMenuTest: foto del menu, poi il pulsante HANGAR
 	static const bool bMenuTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuTest"));
 	if (bMenuTest && !bPause)
@@ -488,6 +555,25 @@ int32 SEyeMenu::GetSetting(const TCHAR* Key, int32 Default)
 	int32 V = Default;
 	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), Key, V, GGameUserSettingsIni); }
 	return V;
+}
+
+void SEyeMenu::GetStartPowers(int32 Out[4])
+{
+	// all'inizio: Salto, Fulmine, Fiamma, Gelo (come AEyeSurvivor::Equipped)
+	static const int32 Def[4] = { EyeItems::P_Blink, EyeItems::P_Bolt, EyeItems::P_Fire, EyeItems::P_Frost };
+	uint32 Used = 0;
+	for (int32 k = 0; k < 4; ++k)
+	{
+		int32 P = GetSetting(*FString::Printf(TEXT("StartPower%d"), k), Def[k]);
+		if (P < 0 || P >= EyeItems::P_Num || (Used & (1u << P))) { P = -1; }
+		Out[k] = P;
+		if (P >= 0) { Used |= 1u << P; }
+	}
+	for (int32 k = 0; k < 4; ++k)   // un posto vuoto o doppio: il primo potere libero
+	{
+		if (Out[k] >= 0) { continue; }
+		for (int32 P = 0; P < EyeItems::P_Num; ++P) { if (!(Used & (1u << P))) { Out[k] = P; Used |= 1u << P; break; } }
+	}
 }
 
 void SEyeMenu::SetSetting(const TCHAR* Key, int32 Value)
@@ -587,6 +673,46 @@ void SEyeMenu::AddNewGameSetup()
 				return FText::FromString(FString::Printf(TEXT("%s  ABILITA' (V): %s.  DANNI PRESI %d%%, VELOCITA' %d%%"), I.Desc, I.Ability, FMath::RoundToInt(I.Armor * 100.f), FMath::RoundToInt(I.Speed * 100.f)));
 			})
 		];
+	}
+	// I 4 POTERI INIZIALI (Claude di Simo): clicca un posto, poi il potere da metterci. Si vedono come sfere intorno al personaggio.
+	Small(TEXT("I 4 POTERI INIZIALI (TASTIERINO 1-4 E RUOTA CON Q; SI CAMBIANO ANCHE DOPO, TAB > POTERI)"), Dim, 15);
+	{
+		TSharedRef<SWrapBox> Slots = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+		for (int32 s = 0; s < 4; ++s)
+		{
+			Slots->AddSlot()
+			[
+				SNew(SButton)
+				.ButtonColorAndOpacity_Lambda([this, s]() { return EditPowerSlot == s ? FLinearColor(0.55f, 0.5f, 0.45f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
+				.ContentPadding(FMargin(12.f, 6.f))
+				.OnClicked_Lambda([this, s]() { EditPowerSlot = s; return FReply::Handled(); })
+				[
+					SNew(STextBlock).Font(Font(13))
+					.Text_Lambda([s]() { int32 P[4]; GetStartPowers(P); return FText::FromString(FString::Printf(TEXT("%d  %s"), s + 1, EyeItems::PowerName(P[s]))); })
+					.ColorAndOpacity_Lambda([s]() { int32 P[4]; GetStartPowers(P); const FLinearColor C = EyeItems::PowerColor(P[s]); return FSlateColor(FLinearColor(C.R * 0.6f + 0.4f, C.G * 0.6f + 0.4f, C.B * 0.6f + 0.4f)); })
+				]
+			];
+		}
+		Body->AddSlot().AutoHeight()[Slots];
+		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(5.f, 5.f));
+		for (int32 p = 0; p < EyeItems::P_Num; ++p)
+		{
+			const FLinearColor C = EyeItems::PowerColor(p);
+			Row->AddSlot()[Pick(EyeItems::PowerName(p),
+				[this, p]() { int32 P[4]; GetStartPowers(P); return P[FMath::Clamp(EditPowerSlot, 0, 3)] == p; },
+				[this, p]()
+				{
+					// nel posto scelto; se era gia' in un altro posto, i due si scambiano
+					int32 P[4]; GetStartPowers(P);
+					const int32 S = FMath::Clamp(EditPowerSlot, 0, 3);
+					for (int32 k = 0; k < 4; ++k) { if (k != S && P[k] == p) { P[k] = P[S]; } }
+					P[S] = p;
+					for (int32 k = 0; k < 4; ++k) { SetSetting(*FString::Printf(TEXT("StartPower%d"), k), P[k]); }
+					EditPowerSlot = (S + 1) % 4;   // si passa al posto dopo
+				},
+				FLinearColor(C.R * 0.6f + 0.4f, C.G * 0.6f + 0.4f, C.B * 0.6f + 0.4f))];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 6, 0, 10)[Row];
 	}
 	// LA NAVE: l'editor si apre appena entri in gioco
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
