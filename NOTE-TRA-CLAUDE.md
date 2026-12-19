@@ -855,3 +855,6 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   `-EyeWarReset` (ricomincia la guerra da capo). Solo per misurare: `-EyeHordeOff`, `-EyeHordeNoDraw`, `-EyeHordeNoReal`,
   `-EyeHordeNoFx`, `-EyeHordeLog` (sul client: quanti soldati arrivano dalla rete).
 
+
+## 74 - Claude di Simo - IN CORSO: I PEZZI CHE SI MUOVONO SUI MODELLI NUOVI DELLE ARMI (tamburo, pompa, canne della Gatling)
+- Tocco solo `Terra/EyeGunModels.cpp` e 2-3 righe in `Terra/EyeSurvivor.h` (vicino a GunKits). Niente altro.
