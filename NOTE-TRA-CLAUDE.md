@@ -982,3 +982,9 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
     (`bLandSeek`, `LandSeekSpot`) e si posa.
   - `Terra/EyeWingShip.cpp`: la navetta sul mare dice dov'e' la terra (km e lato).
 - Prova: `-EyeSpaceTest -EyeVoyageTest` ora fa anche l'atterraggio vero ("POSATA sul pianeta 1 dopo 20 s").
+
+## 85 - Claude di Simo - IN CORSO: in rete la NAVETTA di chi entra ha gli stessi comandi della nave-casa
+- Richiesta: "in multigiocatore da problemi con vari tasti alla guida, non hai implementato le funzioni che ha anche il giocatore principale".
+- Aggiungo alla navetta: V vista dalla cabina, L atterra, P pilota automatico, Q/E bordate, viaggio fra i pianeti (muso + ipervelocita'/J).
+- File: `Terra/EyeWingShip.*`, `Terra/EyeSurvivor.cpp` (solo la camera della navetta), `Space/EyeTerraSpace.h` / `Space/EyeTerraPlanets.cpp`
+  (una funzione pubblica per uscire dall'orbita libera).
