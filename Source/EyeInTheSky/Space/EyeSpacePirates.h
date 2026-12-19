@@ -15,6 +15,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Terra/EyeShipLanding.h"
+#include "Terra/EyeCockpit.h"
 #include "EyeSpacePirates.generated.h"
 
 class UProceduralMeshComponent;
@@ -55,6 +56,10 @@ public:
 	/** Dove si scende nell'hangar (e il punto del reattore, per le prove). */
 	FVector GetHangarPoint() const;
 	FVector GetReactorPoint() const;
+	/** (Claude di Simo) la poltrona del comandante (plancia della corazzata) e lo spostamento dell'interno con lo scafo guidato. */
+	FVector GetCaptainSeat() const;
+	void ShiftCapital(const FVector& Delta);
+	FEyeCockpit CapCockpit;   // (Claude di Simo) la cabina di guida standard sulla plancia della corazzata
 
 	// --- La cornice per camminarci sopra ---
 	const TMap<FIntVector, uint8>& GetCells() const { return Cells; }

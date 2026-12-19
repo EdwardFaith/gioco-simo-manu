@@ -54,6 +54,11 @@ struct FEyeWarHud
 	float NextIn = 0.f;
 	int32 NextTroops = 0;
 	bool bBattle = false;
+	// (Claude di Simo) la battaglia a tempo della citta' intera
+	bool bRound = false;
+	float RoundLeft = 0.f;
+	int32 Score[4] = { 0, 0, 0, 0 };
+	int32 RoundWinner = 3;
 };
 
 namespace EyeGeneral
@@ -146,6 +151,8 @@ private:
 	void Arrivals(FEyeNetConquest& S);
 	void AbstractBattle(FEyeNetConquest& S, int32 City);
 	void LiveCapture(FEyeNetConquest& S, int32 City, float Dt);
+	// (Claude di Simo) la citta' intera e' la zona: la battaglia a tempo (al posto di LiveCapture)
+	void LiveRound(FEyeNetConquest& S, int32 City, float Dt);
 	void SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side);
 	FEyeNetFront* FrontFor(FEyeNetConquest& S, int32 Point, bool bCreate);
 	bool Launch(FEyeNetConquest& S, int32 Faction, int32 City, int32 Troops, bool bOrdered);

@@ -23,7 +23,9 @@ using namespace EyeTerra;
 
 namespace
 {
-	constexpr float GiantBlock = 100.f;   // un blocco del gigante: un metro (due blocchi del mondo)
+	constexpr float GiantBlock = 100.f;
+	bool GGiantTestWalk = false;   // prova -EyeGiantPilotTest
+	bool GGiantTestFire = false;
 
 	AEyeSurvivor* LocalPlayer(const UObject* Ctx)
 	{
@@ -266,6 +268,14 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	{
 		if (Parts[p].bDirty) { Rebuild(p); }
 	}
+	// (Claude di Simo) LA CABINA DI GUIDA nella testa (come la nave-casa): si vede che si guida
+	if (!Cockpit.IsBuilt() && Parts[Head].Pivot) { Cockpit.Build(this, Parts[Head].Pivot, FEyeCockpit::Wing, FLinearColor(1.f, 0.6f, 0.2f)); }
+	if (Cockpit.IsBuilt() && Parts[Head].Pivot)
+	{
+		Cockpit.SetVisible(!bDead);
+		Cockpit.Place(Parts[Head].Pivot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 120.f)), Parts[Head].Pivot->GetComponentQuat());
+		Cockpit.Tick(Dt, FVector2D::ZeroVector, Pilot.IsValid() ? 1.f : 0.f, Pilot.IsValid());
+	}
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (bDead)
 	{
@@ -273,6 +283,22 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		DeadTime += Dt;
 		const float Fall = FMath::Min(85.f, DeadTime * DeadTime * 14.f);
 		SetActorRotation(FRotator(-Fall, Heading, 0.f));
+		// (Claude di Simo) IL PESO: quando tocca terra schiaccia i palazzi lungo tutto il corpo e ferisce chi c'e' vicino
+		if (!bSlammed && Fall >= 84.f)
+		{
+			bSlammed = true;
+			if (AEyeVoxelWorld* SW = AEyeVoxelWorld::Get(this))
+			{
+				const FVector Fw = FRotator(0.f, Heading, 0.f).Vector();
+				for (float D = 600.f; D <= 4600.f; D += 1000.f)
+				{
+					const FVector At = GetActorLocation() + Fw * D;
+					SW->Detonate(FVector(At.X, At.Y, SW->GroundZ(At) + 300.f), 700.f, 260.f, this);
+				}
+			}
+			AEyeSurvivor::Shake(this, GetActorLocation(), 1.f, 25000.f);
+			UE_LOG(LogTemp, Display, TEXT("EyeGiant: e' caduto a terra (5 esplosioni lungo il corpo)"));
+		}
 		if (DeadTime > 6.f) { AddActorWorldOffset(FVector(0, 0, -150.f * Dt)); }
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && FMath::FRand() < Dt * 3.f)
 		{
@@ -480,7 +506,7 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	if (!P || P->IsDead() || !PC || !W) { LeavePilot(false); return; }
 	if (PC->WasInputKeyJustPressed(EKeys::F) && !P->IsInMenu()) { LeavePilot(false); return; }
 	const bool bMenu = P->IsInMenu();
-	const float Fwd = bTestWalk ? 1.f : bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 0.6f : 0.f);
+	const float Fwd = GGiantTestWalk ? 1.f : bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 0.6f : 0.f);
 	const float Turn = bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
 	Heading += Turn * 35.f * Dt;
 	FVector Loc = GetActorLocation();
@@ -500,11 +526,13 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	// il pilota sta nella testa: la vista e' quella del gigante
 	if (Parts[Head].Pivot)
 	{
-		P->Teleport(Parts[Head].Pivot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 250.f)));
+		P->Teleport(Parts[Head].Pivot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 125.f)));
+		if (Cockpit.IsBuilt()) { Cockpit.Place(Parts[Head].Pivot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 120.f)), Parts[Head].Pivot->GetComponentQuat()); }
+		if (Cockpit.IsBuilt()) { P->SetSeatCam(true, Cockpit.GetEye()); }   // gli occhi del pilota seduto in cabina
 	}
 	// CLIC: il raggio dell'occhio, dove guardi (fino a 120 m)
 	BeamCool -= Dt;
-	if (!bMenu && BeamCool <= 0.f && (PC->IsInputKeyDown(EKeys::LeftMouseButton) || bTestFire))
+	if (!bMenu && BeamCool <= 0.f && (PC->IsInputKeyDown(EKeys::LeftMouseButton) || GGiantTestFire))
 	{
 		BeamCool = 1.2f;
 		const FVector Eye = P->GetEye();
@@ -525,6 +553,7 @@ void AEyeGiant::LeavePilot(bool bThrown)
 	Pilot.Reset();
 	if (!P) { return; }
 	P->SetRiding(false);
+	P->SetSeatCam(false);
 	FVector Dest = GetActorLocation() + FRotator(0.f, Heading + 90.f, 0.f).Vector() * 1800.f;
 	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { Dest.Z = W->GroundZ(Dest) + 5.f; }
 	P->Teleport(Dest);
@@ -564,8 +593,6 @@ bool AEyeGiant::PushOut(const UObject* Ctx, FVector& Feet, float Radius)
 }
 
 // PROVA (Claude di Simo) -EyeGiantPilotTest: occhi spenti -> si ferma; si guida (cammina, raggio); gamba rotta -> cade
-bool AEyeGiant::bTestWalk = false;
-bool AEyeGiant::bTestFire = false;
 void AEyeGiant::UpdatePilotTest(UObject* Ctx, float Dt)
 {
 	static float T = 0.f;
@@ -610,7 +637,7 @@ void AEyeGiant::UpdatePilotTest(UObject* Ctx, float Dt)
 		G->Pilot = P;
 		P->SetRiding(true);
 		Start = G->GetActorLocation();
-		bTestWalk = true;
+		GGiantTestWalk = true;
 		Ph = 3;
 	}
 	else if (Ph == 3 && T > 22.f && G.IsValid())
@@ -618,13 +645,13 @@ void AEyeGiant::UpdatePilotTest(UObject* Ctx, float Dt)
 		P->SetView(G->Heading, -20.f);
 		FScreenshotRequest::RequestScreenshot(TEXT("GiantPilot_Head"), true, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: guidato, ha camminato %.0f m"), FVector::Dist2D(Start, G->GetActorLocation()) / 100.f);
-		bTestWalk = false;
-		bTestFire = true;
+		GGiantTestWalk = false;
+		GGiantTestFire = true;
 		Ph = 4;
 	}
 	else if (Ph == 4 && T > 22.3f)
 	{
-		bTestFire = false;
+		GGiantTestFire = false;
 		FScreenshotRequest::RequestScreenshot(TEXT("GiantPilot_Beam"), true, false);
 		Ph = 5;
 	}

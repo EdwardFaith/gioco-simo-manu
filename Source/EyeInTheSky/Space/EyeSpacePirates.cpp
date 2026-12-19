@@ -1785,6 +1785,14 @@ FVector AEyeSpacePirateShip::GetReactorPoint() const { return ToWorld(FVector(Ca
 void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 {
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	// (Claude di Simo) LA CABINA DI GUIDA sulla plancia (come quella della nave-casa): qui ci si siede e si guida
+	{
+		const AEyeSkyWar* CSW = AEyeSkyWar::Get(this);
+		const bool bCmd = CSW && P && CSW->IsCommanding(P);
+		if (!CapCockpit.IsBuilt() && RootComponent) { CapCockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, Faction == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.45f, 0.8f, 1.f)); }
+		CapCockpit.Place(DeckPoint(107.5f, 15.f), FQuat::Identity);
+		CapCockpit.Tick(Dt, FVector2D::ZeroVector, bCmd ? 1.f : 0.f, bCmd);
+	}
 	if (Lantern) { Lantern->SetWorldLocation(GetReactorPoint() + FVector(0, 0, 150.f)); }
 	// la corazzata del cielo e' precipitata da sola (cannonate dell'altra flotta): l'interno se ne va con lei
 	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
@@ -1807,4 +1815,14 @@ void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 		if (SW) { SW->BlowCapital(CapIndex); }
 		Sink(true);
 	}
+}
+
+// (Claude di Simo) LA CORAZZATA GUIDATA: la poltrona del comandante, e l'interno che segue lo scafo (senza rifare la mesh)
+FVector AEyeSpacePirateShip::GetCaptainSeat() const { return DeckPoint(107.5f, 15.f) + FVector(0.f, 0.f, 5.f); }
+
+void AEyeSpacePirateShip::ShiftCapital(const FVector& Delta)
+{
+	if (Delta.IsNearlyZero()) { return; }
+	Offset += Delta;
+	if (Mesh) { Mesh->AddWorldOffset(Delta); }
 }

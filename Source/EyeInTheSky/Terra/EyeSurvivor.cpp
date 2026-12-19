@@ -2033,6 +2033,20 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		}
 	}
 
+	// (Claude di Simo) LA CABINA del gigante (nella testa) o della corazzata (vista da fuori): niente arma davanti
+	if (bSeatCam)
+	{
+		if (bSeatCamExternal) { Camera->SetWorldLocationAndRotation(SeatCamAt, SeatCamRot); }
+		else { Camera->SetWorldLocation(SeatCamAt); }
+		if (!bSeatCamHid && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
+		bSeatCamHid = true;
+	}
+	else if (bSeatCamHid)
+	{
+		bSeatCamHid = false;
+		if (ViewRoot && !bShipCamOn && !bCockpitCam) { ViewRoot->SetHiddenInGame(false, true); }
+	}
+
 	float TargetFov = 95.f;
 	if (bSprinting) { TargetFov = 103.f; }
 	if (bSliding) { TargetFov = 108.f; }

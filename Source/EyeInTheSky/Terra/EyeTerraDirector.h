@@ -322,6 +322,8 @@ private:
 	float MapPressX = 0.f, MapPressY = 0.f, MapPressTime = -10.f;
 	void SetPin(const FVector& World, const FString& Name);
 	void DrawPin(class AEyeSurvivor* P);
+	/** (Claude di Simo) la lista amici (F10): chi segni si vede sempre. */
+	void DrawFriendList(class AEyeSurvivor* P);
 	float Fade = 1.f;
 	float U = 1.f;
 	float MouseX = 0.f, MouseY = 0.f;

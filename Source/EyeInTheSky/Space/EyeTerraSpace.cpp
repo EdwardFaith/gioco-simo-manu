@@ -1309,6 +1309,8 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		bOnStation = false;
 	}
 
+	// (Claude di Simo) al comando di una corazzata: F lo gestisce la corazzata (Terra/EyeSkyWar::UpdateCommand)
+	if (const AEyeSkyWar* CmdSW = AEyeSkyWar::Get(this); CmdSW && CmdSW->IsCommanding(P)) { return; }
 	// sul ponte di una nave pirata
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
@@ -1323,7 +1325,14 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 			// (Claude di Simo) dentro la corazzata
 			if (Pi->IsBreached()) { /* il conto alla rovescia lo scrive la nave */ }
 			else if (Left > 0) { Hint(P, FString::Printf(TEXT("CORAZZATA: EQUIPAGGIO %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLA SALTARE. ARMERIA COL BOTTINO A NORD. F: ESCI"), Left), 9.f); }
-			else { Hint(P, TEXT("CORAZZATA CONQUISTATA! SPARA AL REATTORE (A META' NAVE) PER FARLA SALTARE. F: ESCI"), 8.f); }
+			else if (FVector::Dist(Feet, Pi->GetCaptainSeat()) < 500.f)
+			{
+				// (Claude di Simo) la poltrona del comandante: la corazzata e' tua, la guidi
+				Hint(P, TEXT("POLTRONA DEL COMANDANTE: F PER GUIDARE LA CORAZZATA"), 3.f);
+				if (bF) { if (AEyeSkyWar* CSW = AEyeSkyWar::Get(this)) { CSW->TakeCommand(Pi->GetCapitalIndex(), P); } }
+				return;
+			}
+			else { Hint(P, TEXT("CORAZZATA CONQUISTATA! IN PLANCIA (A PRUA) LA POLTRONA: F PER GUIDARLA. O SPARA AL REATTORE PER FARLA SALTARE. F: ESCI"), 8.f); }
 		}
 		else if (Pi->IsCruiser() && Pi->IsFriendly())
 		{
@@ -3036,6 +3045,39 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 	{
 		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_3"), true, false);
 		Step = 9;
+	}
+	else if (Step == 9 && T > 46.f && In && FParse::Param(FCommandLine::Get(), TEXT("EyeCommandTest")))
+	{
+		// (Claude di Simo) -EyeCommandTest: dalla poltrona si guida la corazzata, bordata, poi si lascia il comando
+		Me->Teleport(In->GetCaptainSeat());
+		SW->TakeCommand(Cap, Me);
+		C0Seen = SW->GetCapitalCenter(Cap);
+		SW->DebugCommandInput(1.f, 1.f, false);
+		Step = 50;
+	}
+	else if (Step == 50 && T > 58.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCommandTest: al comando %d, la corazzata ha fatto %.0f m"), SW->IsCommanding(Me) ? 1 : 0, FVector::Dist(SW->GetCapitalCenter(Cap), C0Seen) / 100.f);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCommand_1"), true, false);
+		SW->DebugCommandInput(0.f, 0.f, true);
+		Step = 51;
+	}
+	else if (Step == 51 && T > 58.6f)
+	{
+		SW->DebugCommandInput(0.f, 0.f, false);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCommand_2"), true, false);
+		Step = 52;
+	}
+	else if (Step == 52 && T > 61.f && In)
+	{
+		SW->LeaveCommand();
+		UE_LOG(LogTemp, Display, TEXT("EyeCommandTest: lasciato il comando, a bordo %d, dalla poltrona %.0f cm, interno-scafo %.0f m"), In->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, FVector::Dist(Me->GetActorLocation(), In->GetCaptainSeat()), FVector::Dist(In->GetCenter(), SW->GetCapitalCenter(Cap)) / 100.f);
+		Step = 53;
+	}
+	else if (Step == 53 && T > 64.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCommand_3"), true, false);
+		Step = 13;
 	}
 	else if (Step == 9 && T > 46.f && In)
 	{

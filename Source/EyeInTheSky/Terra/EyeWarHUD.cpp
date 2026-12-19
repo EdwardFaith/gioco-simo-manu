@@ -28,7 +28,7 @@ namespace
 	int32 GWarPlanet = -1;
 	float GResetAsk = -100.f;
 
-	const TCHAR* KindTag(EPointKind K)
+	[[maybe_unused]] const TCHAR* KindTag(EPointKind K)
 	{
 		switch (K)
 		{
@@ -53,16 +53,15 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	AEyeWar* War = AEyeWar::Get(this);
 	if (!War || !P || P->IsInMenu() || !EyeConquest::IsRunning(this)) { return; }
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
-	const float T = GetWorld()->GetTimeSeconds();
+	[[maybe_unused]] const float T = GetWorld()->GetTimeSeconds();
 	const int32 Mine = P->GetFaction();
 	FEyeWarHud H;
 	const bool bCity = War->GetHud(P->GetActorLocation(), H);
 	if (bCity)
 	{
 		// --- il pannello della citta' (in alto, al centro) ---
-		const int32 NP = H.Points.Num();
-		const float BoxW = 44.f * U, Gap = 6.f * U;
-		const float PW = FMath::Max(520.f * U, NP * (BoxW + Gap) + 40.f * U);
+		const float BoxW = 44.f * U;
+		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
 		const float CX = SW * 0.5f, Y0 = 52.f * U;
 		const float PH = (H.NextFaction >= 0 ? 160.f : 136.f) * U;
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
@@ -71,25 +70,33 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const FString Who = H.Owner >= 0 ? FString::Printf(TEXT("DEI %s%s"), SideName(H.Owner), H.Owner == Mine ? TEXT(" (VOSTRA)") : TEXT("")) : FString(TEXT("CONTESA"));
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
 		Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
-		// i punti
-		const float BX0 = CX - (NP * (BoxW + Gap) - Gap) * 0.5f;
+		// (Claude di Simo) TUTTA LA CITTA' E' LA ZONA: niente piu' punti A, B, C... La BATTAGLIA A TEMPO (10 min): punti per chi
+		// sta in citta' con le truppe, per le uccisioni e per chi la difende; a fine tempo chi ha piu' punti prende la citta'
 		const float BY = Y0 + 40.f * U;
-		for (int32 i = 0; i < NP; ++i)
+		if (H.bRound && H.RoundLeft > 0.f)
 		{
-			const FEyeWarHudPoint& Pt = H.Points[i];
-			const float X = BX0 + i * (BoxW + Gap);
-			const FLinearColor C = SideColor(Pt.Owner);
-			const bool bHot = Pt.Capper >= 0;
-			const float Blink = bHot ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(T * 4.f)) : 1.f;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X - 2.f * U, BY - 2.f * U, BoxW + 4.f * U, BoxW + 4.f * U);
-			DrawRect(C * Blink * FLinearColor(1, 1, 1, 0.85f), X, BY, BoxW, BoxW);
-			Text(FString(1, &Pt.Letter), X + BoxW * 0.5f, BY + 6.f * U, Pt.Owner == 1 ? FLinearColor(0.1f, 0.08f, 0.05f) : FLinearColor::White, 0.7f * U, true);
-			if (Pt.Kind == EPointKind::Government) { DrawRect(WGold, X + 4.f * U, BY + 3.f * U, BoxW - 8.f * U, 3.f * U); }
-			if (bHot)
+			const int32 Sec = FMath::CeilToInt(H.RoundLeft);
+			Text(FString::Printf(TEXT("BATTAGLIA PER LA CITTA'   %d:%02d"), Sec / 60, Sec % 60), CX, BY - 2.f * U, WGold, 0.62f * U, true);
+			int32 Top = 1;
+			for (int32 s = 0; s < Sides; ++s) { Top = FMath::Max(Top, H.Score[s]); }
+			float SX = CX - PW * 0.5f + 20.f * U;
+			const float SBW = (PW - 40.f * U) / Sides - 8.f * U;
+			for (int32 s = 0; s < Sides; ++s)
 			{
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X, BY + BoxW + 3.f * U, BoxW, 5.f * U);
-				DrawRect(SideColor(Pt.Capper), X, BY + BoxW + 3.f * U, BoxW * FMath::Clamp(Pt.Progress, 0.f, 1.f), 5.f * U);
+				const FLinearColor C = SideColor(s);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), SX, BY + 22.f * U, SBW, 8.f * U);
+				DrawRect(C, SX, BY + 22.f * U, SBW * H.Score[s] / float(Top), 8.f * U);
+				Text(FString::Printf(TEXT("%s %d"), SideName(s), H.Score[s]), SX, BY + 32.f * U, s == Mine ? FLinearColor::White : C, 0.48f * U);
+				SX += SBW + 8.f * U;
 			}
+		}
+		else if (H.bRound)
+		{
+			Text(FString::Printf(TEXT("BATTAGLIA FINITA: HANNO VINTO I %s"), SideName(H.RoundWinner)), CX, BY + 6.f * U, SideColor(H.RoundWinner), 0.6f * U, true);
+		}
+		else
+		{
+			Text(TEXT("TUTTA LA CITTA' E' LA ZONA: ENTRA CON LE TUE TRUPPE E LA BATTAGLIA (10 MIN) COMINCIA"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
 		}
 		// le truppe
 		FString Tr;
@@ -102,60 +109,6 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		if (H.NextFaction >= 0)
 		{
 			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 34.f * U, SideColor(H.NextFaction), 0.56f * U, true);
-		}
-		// --- le bandiere dei punti sullo schermo (solo davanti, solo in questa citta') ---
-		const FVector Eye = P->GetEye();
-		const FVector Fwd = P->GetView().Vector();
-		const FEyeWarHudPoint* Here = nullptr;
-		for (const FEyeWarHudPoint& Pt : H.Points)
-		{
-			const FVector To = Pt.Top - Eye;
-			if (Pt.Dist < 1500.f * 1.2f && !Here) { Here = &Pt; }
-			if (FVector::DotProduct(To, Fwd) < 100.f) { continue; }
-			const FVector S = Project(Pt.Top + FVector(0.f, 0.f, 300.f));
-			if (S.X < 0.f || S.X > SW || S.Y < 0.f || S.Y > SH) { continue; }
-			const FLinearColor C = SideColor(Pt.Owner);
-			const float Sz = 13.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), S.X - Sz - 2.f * U, S.Y - Sz - 2.f * U, 2.f * Sz + 4.f * U, 2.f * Sz + 4.f * U);
-			DrawRect(C * FLinearColor(1, 1, 1, 0.85f), S.X - Sz, S.Y - Sz, 2.f * Sz, 2.f * Sz);
-			Text(FString(1, &Pt.Letter), S.X, S.Y - Sz + 2.f * U, Pt.Owner == 1 ? FLinearColor(0.1f, 0.08f, 0.05f) : FLinearColor::White, 0.55f * U, true);
-			Text(FString::Printf(TEXT("%d m"), FMath::RoundToInt(Pt.Dist / 100.f)), S.X, S.Y + Sz + 2.f * U, C, 0.50f * U, true);
-			if (Pt.Capper >= 0)
-			{
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), S.X - Sz, S.Y + Sz + 18.f * U, 2.f * Sz, 4.f * U);
-				DrawRect(SideColor(Pt.Capper), S.X - Sz, S.Y + Sz + 18.f * U, 2.f * Sz * Pt.Progress, 4.f * U);
-			}
-		}
-		// --- sei su un punto: la grande barra ---
-		for (const FEyeWarHudPoint& Pt : H.Points)
-		{
-			const float ZR = Pt.Kind == EPointKind::Government ? 1700.f : (Pt.Kind == EPointKind::Fort ? 1300.f : 1400.f);
-			if (Pt.Dist > ZR) { continue; }
-			const float BW = 380.f * U, BX = SW * 0.5f - BW * 0.5f, BY2 = SH * 0.68f;
-			FString Msg;
-			FLinearColor C = SideColor(Pt.Owner);
-			if (Pt.Capper >= 0)
-			{
-				C = SideColor(Pt.Capper);
-				Msg = Pt.Capper == Mine ? FString::Printf(TEXT("STATE CONQUISTANDO %c - %s"), Pt.Letter, *Pt.Name)
-					: FString::Printf(TEXT("I %s PRENDONO %c - DIFENDILO!"), SideName(Pt.Capper), Pt.Letter);
-			}
-			else if (Pt.Owner == Mine) { Msg = FString::Printf(TEXT("%c - %s: E' VOSTRO"), Pt.Letter, *Pt.Name); }
-			else
-			{
-				bool bLocked = false;
-				if (Pt.Kind == EPointKind::Government) { for (const FEyeWarHudPoint& Q : H.Points) { bLocked |= &Q != &Pt && Q.Owner != Mine; } }
-				Msg = bLocked ? FString::Printf(TEXT("%c - %s: PRIMA PRENDETE TUTTI GLI ALTRI PUNTI"), Pt.Letter, *Pt.Name)
-					: FString::Printf(TEXT("%c - %s (%s): RESTA QUI CON LE TUE TRUPPE PER PRENDERLO"), Pt.Letter, *Pt.Name, KindTag(Pt.Kind));
-			}
-			DrawRect(WPanel, BX - 10.f * U, BY2 - 26.f * U, BW + 20.f * U, 52.f * U);
-			Text(Msg, SW * 0.5f, BY2 - 22.f * U, C, 0.58f * U, true);
-			DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), BX, BY2 + 4.f * U, BW, 10.f * U);
-			if (Pt.Capper >= 0) { DrawRect(C, BX, BY2 + 4.f * U, BW * Pt.Progress, 10.f * U); }
-			FString Cnt;
-			for (int32 s = 0; s < Sides; ++s) { if (Pt.Count[s] > 0) { Cnt += FString::Printf(TEXT("%s%s %d"), Cnt.IsEmpty() ? TEXT("") : TEXT("  "), SideName(s), Pt.Count[s]); } }
-			if (!Cnt.IsEmpty()) { Text(Cnt, SW * 0.5f, BY2 + 16.f * U, WDim, 0.47f * U, true); }
-			break;
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---

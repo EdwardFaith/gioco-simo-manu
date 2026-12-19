@@ -155,7 +155,10 @@ void AEyeWar::ServerTick(float Dt)
 	if (CapTimer <= 0.f)
 	{
 		CapTimer = 1.f;
-		for (int32 C : Live) { LiveCapture(S, C, 1.f); }
+		for (int32 C : Live) { LiveRound(S, C, 1.f); }   // (Claude di Simo) prima LiveCapture (punto per punto)
+		// le pause dopo le battaglie finiscono anche dove non c'e' piu' nessuno
+		for (FEyeNetCityRound& R : S.Rounds) { if (R.Left < 0.f && !Live.Contains(R.City)) { R.Left -= 1.f; } }
+		S.Rounds.RemoveAll([](const FEyeNetCityRound& R) { return R.Left < -60.f; });
 	}
 	StratTimer -= Dt;
 	if (StratTimer <= 0.f)
@@ -544,6 +547,14 @@ void AEyeWar::OnUnitLost(int32 City, int32 Side, int32 Count)
 	if (!S || City < 0 || !S->Garrison.IsValidIndex(City * Sides + Side)) { return; }
 	uint16& G = S->Garrison[City * Sides + Side];
 	G = (uint16)FMath::Max(0, (int32)G - Count);
+	// (Claude di Simo) LA BATTAGLIA A TEMPO: ogni caduto da' punti alle altre parti in citta'
+	for (FEyeNetCityRound& R : S->Rounds)
+	{
+		if (R.City != City || R.Left <= 0.f) { continue; }
+		int32 Others = 0;
+		for (int32 s = 0; s < Sides; ++s) { if (s != Side && S->Garrison.IsValidIndex(City * Sides + s) && S->Garrison[City * Sides + s] > 0) { ++Others; } }
+		for (int32 s = 0; s < Sides; ++s) { if (s != Side && S->Garrison.IsValidIndex(City * Sides + s) && S->Garrison[City * Sides + s] > 0) { R.Score(s) += 15 * Count / FMath::Max(1, Others); } }
+	}
 }
 
 int32 AEyeWar::TroopsIn(int32 City, int32 Side) const
@@ -675,6 +686,18 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 		Out.Points.Add(HP);
 	}
 	Out.bBattle = Present >= 2 || Out.Owner < 0;
+	// (Claude di Simo) la battaglia a tempo della citta' intera
+	if (const AEyeNetState* RNS = AEyeNetState::Get(this))
+	{
+		for (const FEyeNetCityRound& R : RNS->Conquest.Rounds)
+		{
+			if (R.City != C) { continue; }
+			Out.bRound = true;
+			Out.RoundLeft = R.Left;
+			for (int32 s = 0; s < Sides; ++s) { Out.Score[s] = R.GetScore(s); }
+			Out.RoundWinner = R.Winner < Sides ? R.Winner : 3;
+		}
+	}
 	if (const AEyeNetState* NS = AEyeNetState::Get(this))
 	{
 		float Soonest = 1e9f;
@@ -910,4 +933,59 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		Me->ShowMessage(FString::Printf(TEXT("IL PIANETA %s E' DEI %s!"), *Planet(p).Name, SideName(Now)), 6.f, true);
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("ship_horn"), At, 1.f, 0.6f, 100000.f); }
 	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) LA CITTA' INTERA E' LA ZONA DA CONQUISTARE: la battaglia a tempo
+//  - parte quando in citta' ci sono due parti (o una che non la tiene);
+//  - ogni secondo: punti per chi c'e' (soldati in citta', i giocatori contano tre), punti di difesa a chi la governa;
+//    ogni caduto da' punti alle altre parti (OnUnitLost);
+//  - dopo 10 minuti chi ha piu' punti prende TUTTI i punti della citta'; poi un minuto di pausa.
+// ----------------------------------------------------------------------
+void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	AEyeHorde* H = AEyeHorde::Get(this);
+	if (!L || !H || !L->Cities.IsValidIndex(City)) { return; }
+	const FCityInfo& CI = L->Cities[City];
+	int32 C[Sides] = { 0, 0, 0, 0 };
+	H->CountAt(CI.Center(), CI.Radius(), C);
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	for (const AEyeSurvivor* P : All)
+	{
+		if (!P || P->IsDead()) { continue; }
+		if (FVector::Dist2D(P->GetActorLocation(), CI.Center()) < CI.Radius()) { C[FMath::Clamp((int32)P->GetFaction(), 0, 2)] += 3; }
+	}
+	const int32 Gov = CityGovernor(this, City);
+	int32 Present = 0, Lone = -1;
+	for (int32 s = 0; s < Sides; ++s) { if (C[s] > 0) { ++Present; Lone = s; } }
+	FEyeNetCityRound* R = S.Rounds.FindByPredicate([City](const FEyeNetCityRound& X) { return X.City == City; });
+	if (!R)
+	{
+		if (Present >= 2 || (Present == 1 && Lone != Gov))
+		{
+			R = &S.Rounds.AddDefaulted_GetRef();
+			R->City = (int16)City;
+			R->Left = FParse::Param(FCommandLine::Get(), TEXT("EyeRoundTest")) ? 25.f : 600.f;   // prova: 25 s
+			Announce(FString::Printf(TEXT("COMINCIA LA BATTAGLIA PER %s: 10 MINUTI, CHI FA PIU' PUNTI SI PRENDE LA CITTA'"), *CI.Name), CI.Center(), CI.BattleRadius() + 100000.f);
+		}
+		return;
+	}
+	if (R->Left <= 0.f)
+	{
+		R->Left -= Dt;   // la pausa dopo la battaglia
+		return;
+	}
+	R->Left -= Dt;
+	for (int32 s = 0; s < Sides; ++s) { R->Score(s) += FMath::Min(C[s], 60); }
+	if (Gov >= 0 && Gov < Sides && C[Gov] > 0) { R->Score(Gov) += 10; }   // chi la tiene e la difende
+	if (R->Left > 0.f) { return; }
+	int32 Best = Gov >= 0 && Gov < Sides ? Gov : 0;
+	for (int32 s = 0; s < Sides; ++s) { if (R->GetScore(s) > R->GetScore(Best)) { Best = s; } }
+	R->Winner = (uint8)Best;
+	R->Left = -0.01f;
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (S.Owners[p] != Best) { SetPointOwner(S, p, Best); } }
+	Announce(FString::Printf(TEXT("FINE DELLA BATTAGLIA: %s E' DEI %s (%d PUNTI)"), *CI.Name, SideName(Best), R->GetScore(Best)), CI.Center(), CI.BattleRadius() + 200000.f);
+	UE_LOG(LogTemp, Display, TEXT("EyeWar: battaglia a tempo finita a %s, vincono i %s (%d / %d / %d / %d)"), *CI.Name, SideName(Best), R->Score0, R->Score1, R->Score2, R->Score3);
 }

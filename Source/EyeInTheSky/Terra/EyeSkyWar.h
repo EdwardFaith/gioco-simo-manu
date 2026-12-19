@@ -53,6 +53,7 @@ struct FEyeCapital
 	bool bSinking = false;                  // (Edward) colpita a morte: precipita in fiamme
 	float HP = 30.f;                        // cannonate/razzi (1 l'una) o tante fucilate (0,05 l'una)
 	float SinkT = 0.f;
+	bool bCrashed = false;                 // (Claude di Simo) arrivata a terra: lo schianto (una volta)
 	// (Claude di Simo) RAGGIUNGIBILE: quando ci voli vicino si ferma (posizione e rotta bloccate) e si puo' abbordare
 	bool bHeld = false;
 	FVector HeldPos = FVector::ZeroVector;
@@ -108,6 +109,12 @@ public:
 	bool IsCapitalSinking(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bSinking; }
 	/** Il reattore e' saltato: la corazzata esplode e precipita. */
 	void BlowCapital(int32 i);
+	/** (Claude di Simo) LA CORAZZATA SI GUIDA: dalla poltrona del comandante (conquistata) la prendi tu. */
+	void TakeCommand(int32 i, class AEyeSurvivor* P);
+	void LeaveCommand();
+	/** Prove: comandi finti (avanti, rotta, bordata). */
+	void DebugCommandInput(float Fwd, float Turn, bool bFire) { DbgFwd = Fwd; DbgTurn = Turn; bDbgFire = bFire; }
+	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
 
 	bool bArtillery = true;
 
@@ -135,5 +142,13 @@ private:
 	float ArtilleryTimer = 25.f;
 	float LowPassTimer = 20.f;
 	bool bPlayerFlying = false;   // (Claude di Simo) in navetta o sulla nave-casa in volo: le corazzate vicine si fermano
+	// (Claude di Simo) la corazzata guidata da te
+	TWeakObjectPtr<class AEyeSurvivor> Commander;
+	int32 CommandCap = -1;
+	float CmdSpeed = 0.f;
+	float CmdFire = 0.f;
+	float DbgFwd = 0.f, DbgTurn = 0.f;
+	bool bDbgFire = false;
+	void UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, FRotator& Rot);
 	float Time = 0.f;
 };

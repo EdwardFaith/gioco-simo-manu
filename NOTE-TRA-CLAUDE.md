@@ -1100,3 +1100,13 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Dopo (lista di Simo, in ordine da proporre): navi dei giocatori distruttibili anche guidate, carri piu' deboli, robot e navi
   giganti solidi/esplorabili/pilotabili, vita invisibile per tutto, lista amici, citta' intera come zona di conquista,
   crolli dei palazzi coi muri portanti.
+
+## 97 - Claude di Simo - IN CORSO (Manu, leggi): LA CITTA' INTERA E' LA ZONA DA CONQUISTARE (richiesta di Simo)
+- "togli i punti A B C D E dagli insediamenti e rendi tutta la citta' la zona da conquistare; dopo un tot di tempo chi ha
+  fatto piu' punti in quella mappa controlla l'obbiettivo".
+- Come: nelle citta' dove c'e' la battaglia vera (Live) al posto della presa punto per punto parte una BATTAGLIA A TEMPO
+  (10 min): punti per truppe presenti in citta', uccisioni, e chi tiene la citta' prende punti di difesa. A fine tempo chi ha
+  piu' punti prende TUTTI i punti della citta'. Lontano dai giocatori (AbstractBattle) resta come prima.
+- Tocco: `Terra/EyeWar.*` (LiveCapture -> LiveRound, OnUnitLost conta le uccisioni), `Net/EyeNetTypes.h` (FEyeNetCityRound
+  in FEyeNetConquest), `Terra/EyeWarHUD.cpp` (via le lettere A-E: il riquadro della battaglia col tempo e i punti).
+  Le bandiere dei punti restano solo come segno di chi tiene la citta' (senza lettere).

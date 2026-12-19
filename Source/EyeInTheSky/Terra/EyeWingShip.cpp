@@ -2168,7 +2168,7 @@ void AEyeWingShip::UpdateFall(float Dt)
 	}
 	if (bGround || FallTime > 30.f)
 	{
-		if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(Pos, 500.f, 120.f, this); }
+		if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(Pos, 750.f, 220.f, this); VW->Detonate(Pos + Vel.GetSafeNormal2D() * 900.f, 600.f, 160.f, this); }   // il peso: sfonda i palazzi
 		Explode();
 	}
 }

@@ -15,6 +15,8 @@
 #include "Camera/CameraActor.h"
 #include "Terra/EyeSeaWar.h"
 #include "Terra/EyeWingShip.h"
+#include "Space/EyeSpacePirates.h"
+#include "InputCoreTypes.h"
 #include "Terra/EyeTerraBase.h"
 
 #include "Components/StaticMeshComponent.h"
@@ -402,6 +404,9 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		const FVector Drift(FMath::Sin(Time * 0.01f + i) * 15000.f, FMath::Cos(Time * 0.013f + i) * 15000.f, FMath::Sin(Time * 0.05f + i) * 1500.f);
 		FVector Pos = FVector(Center.X, Center.Y, PlayerPos.Z) + C.Offset + Drift;
 		FRotator Rot(FMath::Sin(Time * 0.07f + i) * 1.5f, C.Yaw, FMath::Sin(Time * 0.05f + i * 2.f) * 2.f);
+		// (Claude di Simo) GUIDATA DA TE: la rotta la decidi tu (resta "ferma" nel senso che non deriva piu')
+		if (CommandCap == i && !C.bSinking) { UpdateCommand(Dt, C, i, Pos, Rot); C.Root->SetWorldLocationAndRotation(Pos, Rot); continue; }
+		if (CommandCap == i && C.bSinking) { LeaveCommand(); }
 		// (Claude di Simo) RAGGIUNGIBILI: se ci voli vicino (navetta o nave-casa) la corazzata si ferma dov'e' e ti aspetta;
 		// riparte solo quando sei lontano (4 km)
 		{
@@ -418,6 +423,25 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			Pos.Z -= K * K * 120.f;
 			Rot.Pitch -= FMath::Min(K * 0.8f, 25.f);
 			Rot.Roll += FMath::Min(K * 0.5f, 15.f) * (C.Side ? -1.f : 1.f);
+			// (Claude di Simo) IL PESO: 600 m di ferro che arrivano a terra sfondano i palazzi lungo tutto lo scafo ed esplodono
+			if (AEyeVoxelWorld* CW = AEyeVoxelWorld::Get(this))
+			{
+				const float G = CW->GroundZ(Pos);
+				if (C.bCrashed) { Pos.Z = FMath::Max(Pos.Z, G - 1500.f); }
+				else if (Pos.Z < G + 2500.f)
+				{
+					C.bCrashed = true;
+					const FVector Fw = FRotator(0.f, Rot.Yaw, 0.f).Vector();
+					for (int32 k = -3; k <= 3; ++k)
+					{
+						const FVector At = Pos + Fw * (k * 8000.f);
+						CW->Detonate(FVector(At.X, At.Y, CW->GroundZ(At) + 400.f), 1300.f, 400.f, nullptr);
+					}
+					if (FX) { for (int32 k = 0; k < 8; ++k) { FX->Fireball(Pos + Fw * FMath::FRandRange(-28000.f, 28000.f), 4000.f); } }
+					AEyeSurvivor::Shake(this, Pos, 1.f, 120000.f);
+					UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: la corazzata %d si e' schiantata a terra"), i);
+				}
+			}
 			if (FX && FMath::FRand() < Dt * 6.f)
 			{
 				const FVector Fire = C.Root->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(-25000.f, 25000.f), FMath::FRandRange(-3000.f, 3000.f), 2000.f));
@@ -428,6 +452,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			{
 				C.bHeld = false;
 				C.bSinking = false;
+				C.bCrashed = false;
 				C.SinkT = 0.f;
 				C.HP = 30.f;
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
@@ -1065,4 +1090,126 @@ void AEyeSkyWar::BlowCapital(int32 i)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.35f, 800000.f); }
 	AEyeSurvivor::Shake(this, At, 1.f, 120000.f);
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(C.Side ? TEXT("IL REATTORE E' SALTATO: LA NAVE CELESTE PRECIPITA!") : TEXT("IL REATTORE E' SALTATO: LA CORAZZATA PRECIPITA!"), 5.f, true); }
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) LA CORAZZATA SI GUIDA: dalla poltrona del comandante (corazzata conquistata, F).
+// W/S velocita', A/D rotta, SPAZIO/CTRL quota, mouse gira la vista, CLIC bordata dove guardi, F lasci il comando.
+// L'interno (dove sei seduto) segue lo scafo; la vista e' da fuori, dietro la nave.
+// ---------------------------------------------------------------------------
+namespace
+{
+	AEyeSpacePirateShip* CapitalInside(const UObject* Ctx, int32 Cap)
+	{
+		for (TActorIterator<AEyeSpacePirateShip> It(Ctx->GetWorld()); It; ++It)
+		{
+			if (!It->IsSinking() && It->IsCapital() && It->GetCapitalIndex() == Cap) { return *It; }
+		}
+		return nullptr;
+	}
+	float GCmdAge = 0.f;
+}
+
+void AEyeSkyWar::TakeCommand(int32 i, AEyeSurvivor* P)
+{
+	if (!P || !Capitals.IsValidIndex(i) || Capitals[i].bSinking || CommandCap >= 0) { return; }
+	FEyeCapital& C = Capitals[i];
+	if (!C.bHeld) { C.bHeld = true; C.HeldPos = C.Root->GetComponentLocation(); C.HeldRot = C.Root->GetComponentRotation(); }
+	CommandCap = i;
+	Commander = P;
+	CmdSpeed = 0.f;
+	CmdFire = 0.5f;
+	GCmdAge = 0.f;
+	P->SetRiding(true);
+	P->SetView(C.HeldRot.Yaw, -10.f);
+	P->ShowMessage(TEXT("LA CORAZZATA E' TUA! W/S VELOCITA', A/D ROTTA, SPAZIO/CTRL QUOTA, MOUSE GUARDA, CLIC BORDATA, F LASCI IL COMANDO"), 7.f, true);
+	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: corazzata %d guidata dal giocatore"), i);
+}
+
+void AEyeSkyWar::LeaveCommand()
+{
+	AEyeSurvivor* P = Commander.Get();
+	const int32 Cap = CommandCap;
+	CommandCap = -1;
+	Commander.Reset();
+	CmdSpeed = 0.f;
+	if (!P) { return; }
+	P->SetRiding(false);
+	P->SetSeatCam(false);
+	if (AEyeSpacePirateShip* In = CapitalInside(this, Cap)) { P->Teleport(In->GetCaptainSeat() + FVector(-150.f, 0.f, 0.f)); }
+	P->ShowMessage(TEXT("HAI LASCIATO IL COMANDO: LA CORAZZATA TI ASPETTA QUI (POLTRONA: F PER RIPRENDERLO)"), 3.f, true);
+}
+
+void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, FRotator& Rot)
+{
+	AEyeSurvivor* P = Commander.Get();
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	GCmdAge += Dt;
+	if (!P || P->IsDead() || !PC) { Pos = C.HeldPos; Rot = C.HeldRot; LeaveCommand(); return; }
+	const bool bMenu = P->IsInMenu();
+	if (!bMenu && GCmdAge > 0.5f && PC->WasInputKeyJustPressed(EKeys::F)) { Pos = C.HeldPos; Rot = C.HeldRot; LeaveCommand(); return; }
+	auto Key = [&](const FKey& K) { return !bMenu && PC->IsInputKeyDown(K); };
+	// la rotta: si gira piano (600 m di ferro), la velocita' sale e scende piano
+	const float Want = (Key(EKeys::W) || DbgFwd > 0.f) ? 6000.f : (Key(EKeys::S) ? -1500.f : CmdSpeed);
+	CmdSpeed = FMath::FInterpConstantTo(CmdSpeed, Want, Dt, 900.f);
+	C.HeldRot.Yaw += ((Key(EKeys::D) ? 1.f : 0.f) - (Key(EKeys::A) ? 1.f : 0.f) + DbgTurn) * 7.f * Dt;
+	C.HeldRot.Pitch = FMath::FInterpTo(C.HeldRot.Pitch, 0.f, Dt, 1.f);
+	C.HeldRot.Roll = FMath::FInterpTo(C.HeldRot.Roll, ((Key(EKeys::A) ? 1.f : 0.f) - (Key(EKeys::D) ? 1.f : 0.f)) * 3.f, Dt, 1.f);
+	const FVector Old = C.HeldPos;
+	C.HeldPos += FRotator(0.f, C.HeldRot.Yaw, 0.f).Vector() * CmdSpeed * Dt;
+	C.HeldPos.Z += ((Key(EKeys::SpaceBar) ? 1.f : 0.f) - (Key(EKeys::LeftControl) ? 1.f : 0.f)) * 1800.f * Dt;
+	if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { C.HeldPos.Z = FMath::Max(C.HeldPos.Z, VW->GroundZ(C.HeldPos) + 20000.f); }   // non sotto i 200 m
+	Pos = C.HeldPos;
+	Rot = C.HeldRot;
+	// tu sei nella plancia: l'interno viene con lo scafo
+	if (AEyeSpacePirateShip* In = CapitalInside(this, i))
+	{
+		In->ShiftCapital(C.HeldPos - Old);
+		P->Teleport(In->GetCaptainSeat());
+	}
+	// la vista: da fuori, dietro e sopra, gira col mouse
+	const FVector CamDir = P->GetView().Vector();
+	const FVector CamPos = Pos - CamDir * 110000.f + FVector(0.f, 0.f, 22000.f);
+	P->SetSeatCam(true, CamPos, true, CamDir.Rotation());
+	// CLIC: la bordata dove guardi (fino a 3 km): tutte le torrette insieme
+	CmdFire -= Dt;
+	if (CmdFire <= 0.f && (Key(EKeys::LeftMouseButton) || bDbgFire))
+	{
+		CmdFire = 1.6f;
+		const FVector From = Pos + CamDir * 10000.f;
+		FVector At = CamPos + CamDir * 300000.f;
+		bool bGround = false;
+		if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this))
+		{
+			FIntVector V; FVector Hit, N; float D = 0.f;
+			if (VW->Raycast(CamPos + CamDir * 110000.f, CamDir, 300000.f, V, Hit, N, D)) { At = Hit; bGround = true; }
+		}
+		// l'altra corazzata sulla traiettoria
+		bool bShip = false;
+		if (Capitals.IsValidIndex(1 - i) && Capitals[1 - i].Root && !Capitals[1 - i].bSinking)
+		{
+			FEyeCapital& O = Capitals[1 - i];
+			const FVector OC = O.Root->GetComponentLocation();
+			const float T = FVector::DotProduct(OC - CamPos, CamDir);
+			if (T > 0.f && FVector::Dist(CamPos + CamDir * T, OC) < 30000.f && (!bGround || T < FVector::Dist(CamPos, At)))
+			{
+				At = CamPos + CamDir * T;
+				bShip = true;
+				if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root)) { OM->Blast(At, 1400.f, false); }
+				O.HP -= 3.f;
+				if (O.HP <= 0.f) { BlowCapital(1 - i); P->ShowMessage(TEXT("CORAZZATA NEMICA ABBATTUTA!"), 4.f, true); }
+			}
+		}
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			const FTransform Me = C.Root->GetComponentTransform();
+			for (int32 k = 0; k < FMath::Min(6, C.Guns.Num()); ++k)
+			{
+				FX->Tracer(Me.TransformPosition(C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)]), At + FMath::VRand() * 800.f, FLinearColor(1.f, 0.6f, 0.2f), 90000.f, 600.f);
+			}
+			FX->Fireball(At, 1500.f);
+		}
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("naval_gun"), 0.9f, 0.6f); }
+		if (bGround && !bShip) { if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(At, 900.f, 400.f, P); } }
+	}
 }

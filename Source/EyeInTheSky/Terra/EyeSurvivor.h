@@ -368,6 +368,13 @@ public:
 	void UpdateShipShotTest();
 	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
 	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */
+	/** (Claude di Simo) la cabina di un gigante o di una corazzata: gli occhi li' (o da fuori, bExternal), senza arma in mano. */
+	void SetSeatCam(bool bOn, const FVector& At = FVector::ZeroVector, bool bExternal = false, const FRotator& Rot = FRotator::ZeroRotator) { bSeatCam = bOn; SeatCamAt = At; bSeatCamExternal = bExternal; SeatCamRot = Rot; }
+	bool bSeatCam = false;
+	bool bSeatCamExternal = false;
+	bool bSeatCamHid = false;
+	FVector SeatCamAt = FVector::ZeroVector;
+	FRotator SeatCamRot = FRotator::ZeroRotator;
 	void DebugCamera(bool bOn, const FVector& At = FVector::ZeroVector, const FRotator& Look = FRotator::ZeroRotator) { bDebugCam = bOn; DebugCamAt = At; DebugCamLook = Look; }
 	bool bDebugCam = false;
 	FVector DebugCamAt = FVector::ZeroVector;

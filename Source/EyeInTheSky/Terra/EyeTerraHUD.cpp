@@ -18,6 +18,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeFriend.h"
+#include "Terra/EyeFriendList.h"
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeTerraSpace.h"
@@ -665,9 +666,19 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
 			// solo gli alleati della tua fazione hanno il segno (gli altri li riconosci dal corpo)
-			if (*It == P || !It->IsRemoteCopy() || It->GetFaction() != P->GetFaction()) { continue; }
-			DrawMarker(P, It->GetNameAnchor(), EyeNet::NameOf(*It), It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : EyeFaction::Color(P->GetFaction()));
+			// (Claude di Simo) LISTA AMICI: chi hai segnato (F10) si vede sempre, anche se e' di un'altra fazione
+			if (*It == P || !It->IsRemoteCopy()) { continue; }
+			const FString FName = EyeNet::NameOf(*It);
+			const bool bMarked = EyeFriendList::IsMarked(FName);
+			if (It->GetFaction() != P->GetFaction() && !bMarked) { continue; }
+			const FLinearColor FC = It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : (bMarked ? FLinearColor(1.f, 0.85f, 0.25f) : EyeFaction::Color(P->GetFaction()));
+			DrawMarker(P, It->GetNameAnchor(), bMarked ? FString::Printf(TEXT("AMICO: %s (%s)"), *FName, EyeFaction::Name(It->GetFaction())) : FName, FC);
 		}
+		for (TActorIterator<AEyeFriend> It(GetWorld()); It; ++It)
+		{
+			if (It->IsHere() && EyeFriendList::IsMarked(TEXT("L'AMICO"))) { DrawMarker(P, It->GetActorLocation() + FVector(0, 0, 200.f), TEXT("AMICO: L'AMICO"), FLinearColor(1.f, 0.85f, 0.25f)); }
+		}
+		DrawFriendList(P);
 	}
 
 	// La ruota delle armi (tenendo la rotella del mouse o Y): otto spicchi intorno al mirino
@@ -2292,5 +2303,59 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	for (int32 i = 0; i < Brackets.Num() && i < 6; ++i)
 	{
 		if (FVector::Dist(Brackets[i].Key, Ship) < 300000.f) { DrawMarker(P, Brackets[i].Key, Brackets[i].Value, Brackets[i].Value.StartsWith(TEXT("BASE SPAZIALE")) ? FLinearColor(0.3f, 1.f, 0.45f) : CEnemy); }
+	}
+}
+
+// ======================================================================
+// (Claude di Simo) LA LISTA AMICI (F10): i giocatori in partita; INVIO accende il segno sempre visibile
+// ======================================================================
+void AEyeTerraHUD::DrawFriendList(AEyeSurvivor* P)
+{
+	APlayerController* PC = PlayerOwner;
+	if (!P || !PC) { return; }
+	if (PC->WasInputKeyJustPressed(EKeys::F10)) { EyeFriendList::SetOpen(!EyeFriendList::IsOpen()); }
+	if (!EyeFriendList::IsOpen()) { return; }
+	struct FRow { FString Name; FString Info; FLinearColor C; };
+	TArray<FRow> Rows;
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (*It == P || !It->IsRemoteCopy()) { continue; }
+		const float D = FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) / 100.f;
+		Rows.Add({ EyeNet::NameOf(*It), FString::Printf(TEXT("%s   %s%s"), EyeFaction::Name(It->GetFaction()), D > 1000.f ? *FString::Printf(TEXT("%.1f km"), D / 1000.f) : *FString::Printf(TEXT("%d m"), FMath::RoundToInt(D)), It->IsDead() ? TEXT("   (MORTO)") : TEXT("")), EyeFaction::Color(It->GetFaction()) });
+	}
+	for (TActorIterator<AEyeFriend> It(GetWorld()); It; ++It)
+	{
+		if (It->IsHere()) { Rows.Add({ TEXT("L'AMICO"), FString::Printf(TEXT("DA AMICO.TXT   %d m"), FMath::RoundToInt(FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) / 100.f)), FLinearColor(0.8f, 0.8f, 0.8f) }); }
+	}
+	int32& Sel = EyeFriendList::Selected();
+	if (Rows.Num() > 0)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Down)) { Sel = (Sel + 1) % Rows.Num(); }
+		if (PC->WasInputKeyJustPressed(EKeys::Up)) { Sel = (Sel + Rows.Num() - 1) % Rows.Num(); }
+		Sel = FMath::Clamp(Sel, 0, Rows.Num() - 1);
+		if (PC->WasInputKeyJustPressed(EKeys::Enter)) { EyeFriendList::Toggle(Rows[Sel].Name); }
+	}
+	const float W = 640.f * U, RowH = 44.f * U;
+	const float H = 120.f * U + FMath::Max(1, Rows.Num()) * RowH;
+	const float X = 40.f * U, Y = Canvas->ClipY * 0.5f - H * 0.5f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X, Y, W, H);
+	DrawRect(FLinearColor(1.f, 0.85f, 0.25f, 0.9f), X, Y, W, 3.f * U);
+	Text(TEXT("AMICI"), X + 20.f * U, Y + 14.f * U, FLinearColor(1.f, 0.85f, 0.25f), 0.9f * U);
+	Text(TEXT("SU/GIU' SCEGLI   INVIO SEGNO SEMPRE VISIBILE   F10 CHIUDI"), X + 20.f * U, Y + 56.f * U, CBone, 0.5f * U);
+	float RY = Y + 96.f * U;
+	if (Rows.Num() == 0)
+	{
+		Text(TEXT("NESSUN ALTRO GIOCATORE IN PARTITA"), X + 20.f * U, RY, FLinearColor(0.7f, 0.7f, 0.7f), 0.6f * U);
+		return;
+	}
+	for (int32 i = 0; i < Rows.Num(); ++i)
+	{
+		const bool bOn = EyeFriendList::IsMarked(Rows[i].Name);
+		if (i == Sel) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X + 8.f * U, RY - 4.f * U, W - 16.f * U, RowH - 4.f * U); }
+		DrawRect(Rows[i].C, X + 20.f * U, RY + 6.f * U, 8.f * U, 22.f * U);
+		Text(Rows[i].Name, X + 40.f * U, RY, FLinearColor::White, 0.65f * U);
+		Text(Rows[i].Info, X + 260.f * U, RY + 6.f * U, CBone, 0.5f * U);
+		Text(bOn ? TEXT("SEGNO: SI") : TEXT("SEGNO: NO"), X + W - 150.f * U, RY + 4.f * U, bOn ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.55f, 0.55f), 0.55f * U);
+		RY += RowH;
 	}
 }

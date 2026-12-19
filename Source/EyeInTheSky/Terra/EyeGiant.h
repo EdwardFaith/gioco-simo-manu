@@ -10,6 +10,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Terra/EyeCockpit.h"
 #include "EyeGiant.generated.h"
 
 class UProceduralMeshComponent;
@@ -71,11 +72,13 @@ private:
 	AActor* ChoosePrey(class AEyeSurvivor* P, bool bFriendly) const;
 	float Flash = 0.f;
 	float DeadTime = 0.f;
+	bool bSlammed = false;   // (Claude di Simo) il colpo a terra del crollo (una volta)
 	float LastSin = 0.f;
 	bool bDead = false;
 	bool bSeen = false;
 	// (Claude di Simo) a pezzi: gamba spezzata = cade; occhi spenti = si ferma e si guida
 	bool bOff = false;
+	FEyeCockpit Cockpit;   // la cabina di guida standard, nella testa
 	int32 LegStart[2] = { 0, 0 };
 	TWeakObjectPtr<class AEyeSurvivor> Pilot;
 	float BeamCool = 0.f;
@@ -85,5 +88,4 @@ private:
 	void UpdatePilot(float Dt, class AEyeSurvivor* P, class APlayerController* PC);
 	void LeavePilot(bool bThrown);
 	static void UpdatePilotTest(UObject* Ctx, float Dt);   // prova -EyeGiantPilotTest
-	static bool bTestWalk, bTestFire;
 };

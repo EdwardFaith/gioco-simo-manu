@@ -217,6 +217,26 @@ struct FEyeNetFront
 	UPROPERTY() uint8 Count3 = 0;
 };
 
+/** (Claude di Simo) LA BATTAGLIA A TEMPO di una citta' intera: chi fa piu' punti entro la fine prende la citta'. */
+USTRUCT()
+struct FEyeNetCityRound
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int16 City = -1;
+	/** Secondi alla fine (sotto zero: la pausa dopo la battaglia, poi si toglie). */
+	UPROPERTY() float Left = 0.f;
+	UPROPERTY() int32 Score0 = 0;
+	UPROPERTY() int32 Score1 = 0;
+	UPROPERTY() int32 Score2 = 0;
+	UPROPERTY() int32 Score3 = 0;
+	/** Chi ha vinto l'ultima (255 nessuno ancora). */
+	UPROPERTY() uint8 Winner = 255;
+
+	int32& Score(int32 S) { return S == 0 ? Score0 : (S == 1 ? Score1 : (S == 2 ? Score2 : Score3)); }
+	int32 GetScore(int32 S) const { return S == 0 ? Score0 : (S == 1 ? Score1 : (S == 2 ? Score2 : Score3)); }
+};
+
 /** (Manu) Un'OFFENSIVA in viaggio: una fazione manda truppe e carri contro una citta' (arrivano a Arrive, orologio della guerra). */
 USTRUCT()
 struct FEyeNetOffensive
@@ -253,4 +273,6 @@ struct FEyeNetConquest
 	UPROPERTY() float Clock = 0.f;
 	/** Chi ha conquistato tutta la galassia (255 nessuno). */
 	UPROPERTY() uint8 Winner = 255;
+	/** (Claude di Simo) le battaglie a tempo delle citta' dove si combatte davvero. */
+	UPROPERTY() TArray<FEyeNetCityRound> Rounds;
 };
