@@ -1235,3 +1235,14 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   rimette e FreeUnit toglie solo il proprio. Se la rete si ferma qualche secondo i soldati restano (prima sparivano tutti dopo 8 s).
 - `Terra/EyeSurvivor.cpp`: la prova -EyeDuoTest scrive "EyeDuoHorde" (soldati attorno a chi entra, visti da tutti e due).
   Risultato: 342 e 342, 180 e 180 vicino a chi entra.
+
+## 111 - Claude di Simo - FATTO: I SOLDATI DELLE BATTAGLIE NON SI FERMANO PIU' PER CHI ENTRA. File liberi.
+Chi entra restava 5-35 s senza notizie dei soldati. Due cause, misurate con `-EyeHordeNet` (righe "EyeHordeSec"):
+- La folla partiva con un multicast non affidabile sullo stato della partita: Unreal ne lascia passare al massimo 2 per
+  aggiornamento di quell'oggetto (net.MaxRPCPerNetUpdate) e nessuno a connessione piena. Ora parte con
+  `AEyeTerraController::Client_Horde` (Terra/EyeTerraDirector.h, fatto in Terra/EyeHorde.cpp), solo a chi e' vicino.
+- I blocchi distrutti (`Net/EyeNet.cpp` FlushVoxels e la storia per chi entra) partivano a pacchi affidabili da 16 KB anche
+  a connessione piena (30-60 KB/s nelle battaglie) e la riempivano per secondi. Ora pacchi da 400 blocchi, solo quando
+  c'e' spazio (se la coda passa 30000 partono lo stesso).
+- `Config/DefaultEngine.ini`: velocita' della rete da 200000 a 400000 B/s.
+Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un buco di pochi secondi appena si entra.

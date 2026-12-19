@@ -20,6 +20,8 @@
 #include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "Engine/NetDriver.h"
+#include "Engine/NetConnection.h"
 
 using namespace EyeTerra;
 using namespace EyeConquest;
@@ -215,6 +217,7 @@ void AEyeHorde::InitMeshes()
 void AEyeHorde::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (DeltaSeconds > 0.5f && FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"))) { UE_LOG(LogTemp, Display, TEXT("EyeHordeSec: %s t=%.0f il gioco si e' fermato %.1f s"), EyeNet::IsClient(this) ? TEXT("chi entra") : TEXT("ospite"), Time, DeltaSeconds); }
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	Time += Dt;
 	++Frame;
@@ -1618,6 +1621,14 @@ void AEyeHorde::UpdateSupports(float Dt)
 // ----------------------------------------------------------------------
 void AEyeHorde::SendNet(float Dt)
 {
+	static const bool bDbgSec = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
+	if (bDbgSec && Time - DbgSecAt >= 1.f)
+	{
+		int32 Speed = 0, OutBps = 0;
+		if (const UNetDriver* ND0 = GetWorld()->GetNetDriver()) { for (const UNetConnection* C0 : ND0->ClientConnections) { if (C0) { Speed = C0->CurrentNetSpeed; OutBps = C0->OutBytesPerSecond; } } }
+		if (DbgSent < 20 || DbgNotReady > 0) { UE_LOG(LogTemp, Display, TEXT("EyeHordeSec: ospite t=%.0f mandati %d, connessione piena %d, senza giocatori %d, velocita' %d B/s, uscita %d B/s"), Time, DbgSent, DbgNotReady, DbgNoOrigin, Speed, OutBps); }
+		DbgSecAt = Time; DbgSent = DbgNotReady = DbgNoOrigin = 0;
+	}
 	AEyeNetState* NS = AEyeNetState::Get(this);
 	if (!NS) { return; }
 	NetTimer -= Dt;
@@ -1627,15 +1638,17 @@ void AEyeHorde::SendNet(float Dt)
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
 	TArray<FVector, TInlineAllocator<8>> Origins;
-	for (const AEyeSurvivor* S : All)
+	TArray<AEyeSurvivor*, TInlineAllocator<8>> Remotes;
+	for (AEyeSurvivor* S : All)
 	{
 		if (!S || !S->IsRemoteCopy()) { continue; }
+		Remotes.Add(S);
 		const FVector At = S->GetActorLocation();
 		bool bNear = false;
 		for (const FVector& Q : Origins) { bNear |= FVector::DistSquared(Q, At) < FMath::Square(80000.0); }
 		if (!bNear) { Origins.Add(At); }
 	}
-	if (Origins.IsEmpty()) { NetTimer = 0.2f; return; }
+	if (Origins.IsEmpty()) { NetTimer = 0.2f; ++DbgNoOrigin; return; }
 	NetTimer = 1.f / (30.f * FMath::Min(Origins.Num(), 2));
 	constexpr int32 PerPacket = 60;
 	const int32 Group = (int32)(++NetTurn % (uint32)Origins.Num());
@@ -1683,13 +1696,27 @@ void AEyeHorde::SendNet(float Dt)
 	}
 	Data[CountAt] = N & 0xFF;
 	Data[CountAt + 1] = (N >> 8) & 0xFF;
-	if (N > 0) { NS->Multicast_Horde(Data); }
+	// (Claude di Simo) dritto a chi e' vicino a questo gruppo (prima: un multicast, e Unreal ne lascia passare solo 2 per aggiornamento
+	// dello stato della partita, ~10 al secondo, e nessuno quando la connessione e' occupata: buchi di molti secondi per chi entra)
+	if (N > 0)
+	{
+		for (AEyeSurvivor* S : Remotes)
+		{
+			if (FVector::DistSquared(S->GetActorLocation(), Origins[Group]) > FMath::Square(80000.0)) { continue; }
+			if (AEyeTerraController* PC = Cast<AEyeTerraController>(S->GetController())) { PC->Client_Horde(Data); ++DbgSent; }
+		}
+	}
+	if (bDbgSec)
+	{
+		if (const UNetDriver* ND = GetWorld()->GetNetDriver()) { for (UNetConnection* C : ND->ClientConnections) { if (C && !C->IsNetReady(false)) { ++DbgNotReady; } } }
+	}
 	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));   // (prove: cosa parte e cosa arriva)
 	if (bDbg && NetTurn % 150 == 0) { UE_LOG(LogTemp, Display, TEXT("EyeHordeNet: gruppi %d, centro %s, mandati %d, citta' vive %d, soldati %d"), Origins.Num(), *O.ToCompactString(), N, LiveCities.Num(), AliveCount); }
 }
 
 void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 {
+	static const bool bDbgGap = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
 	if (!EyeNet::IsClient(this) || Data.Num() < 15 || Data[0] != 0xB7) { return; }
 	InitMeshes();
 	int32 At = 1;
@@ -1704,6 +1731,7 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 	const FVector O(OX, OY, OZ);
 	const int32 N = RU16();
 	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
+	if (bDbgGap && Time - LastPacket > 1.f && LastPacket > 0.f) { UE_LOG(LogTemp, Display, TEXT("EyeHordeSec: chi entra t=%.0f buco di %.1f s senza pacchetti"), Time, Time - LastPacket); }
 	LastPacket = Time;
 	static int32 Got = 0;
 	if (bDbg && ++Got % 150 == 1) { const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); UE_LOG(LogTemp, Display, TEXT("EyeHordeNet: arrivati %d pacchetti, centro %s, io %s, soldati %d"), Got, *O.ToCompactString(), Me ? *Me->GetActorLocation().ToCompactString() : TEXT("-"), N); }
@@ -2047,6 +2075,11 @@ void AEyeHorde::Render(float Dt)
 void AEyeNetState::Multicast_Horde_Implementation(const TArray<uint8>& Data)
 {
 	if (HasAuthority()) { return; }
+	if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->ReceivePacket(Data); }
+}
+
+void AEyeTerraController::Client_Horde_Implementation(const TArray<uint8>& Data)
+{
 	if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->ReceivePacket(Data); }
 }
 

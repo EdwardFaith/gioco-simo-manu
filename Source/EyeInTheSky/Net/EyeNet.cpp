@@ -1,5 +1,7 @@
 // EYE IN THE SKY - RETE: vedi EyeNet.h
 #include "Net/EyeNet.h"
+#include "Engine/NetDriver.h"
+#include "Engine/NetConnection.h"
 #include "Net/EyeMenu.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -481,16 +483,36 @@ void AEyeNetState::SendHistoryTo(AEyeTerraController* PC)
 	UE_LOG(LogEyeNet, Log, TEXT("Spedisco %d blocchi cambiati a chi e' appena entrato"), S.V.Num());
 }
 
+namespace EyeNetDbg { int32 VoxBytes = 0, HistBytes = 0, VoxPackets = 0; double At = 0.0; }
+
+namespace
+{
+	// (Claude di Simo) i blocchi distrutti partono a pacchi piccoli e solo se la connessione ha spazio: prima andavano a pacchi da
+	// 16 KB anche a connessione piena (affidabili: Unreal li manda comunque) e intanto i soldati delle battaglie restavano senza
+	// pacchetti per 5-15 s. Se la coda si allunga troppo partono lo stesso.
+	constexpr int32 FlushPerPacket = 400;
+	bool NetHasRoom(const UWorld* W)
+	{
+		UNetDriver* ND = W ? W->GetNetDriver() : nullptr;
+		if (!ND) { return true; }
+		if (ND->ServerConnection) { return ND->ServerConnection->IsNetReady(false) != 0; }
+		for (UNetConnection* C : ND->ClientConnections) { if (C && !C->IsNetReady(false)) { return false; } }
+		return true;
+	}
+}
+
 void AEyeNetState::FlushVoxels()
 {
 	if (OutV.Num() == 0) { return; }
-	const int32 N = FMath::Min(OutV.Num(), VoxelsPerPacket);
+	if (OutV.Num() < 30000 && !NetHasRoom(GetWorld())) { return; }
+	const int32 N = FMath::Min(OutV.Num(), FlushPerPacket);
 	TArray<uint8> Data;
 	EyeNet::PackVoxels(OutV, OutT, 0, N, Data);
 	OutV.RemoveAt(0, N, EAllowShrinking::No);
 	OutT.RemoveAt(0, N, EAllowShrinking::No);
 	if (HasAuthority())
 	{
+		EyeNetDbg::VoxBytes += Data.Num(); ++EyeNetDbg::VoxPackets;
 		Multicast_Voxels(Data, LocalOrigin(this));
 	}
 	else if (AEyeTerraController* PC = EyeNet::LocalController(this))
@@ -540,11 +562,20 @@ void AEyeNetState::Tick(float DeltaSeconds)
 				HistorySends.RemoveAt(i);
 				continue;
 			}
+			if (UNetConnection* HC = PC->GetNetConnection(); HC && !HC->IsNetReady(false)) { continue; }   // (Claude di Simo) solo se c'e' spazio
 			const int32 N = FMath::Min(VoxelsPerPacket, S.V.Num() - S.Next);
 			TArray<uint8> Data;
 			EyeNet::PackVoxels(S.V, S.T, S.Next, N, Data);
 			S.Next += N;
+			EyeNetDbg::HistBytes += Data.Num();
 			PC->Client_Voxels(Data);
+		}
+		static const bool bDbgV = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
+		const double NowV = FPlatformTime::Seconds();
+		if (bDbgV && NowV - EyeNetDbg::At >= 1.0)
+		{
+			if (EyeNetDbg::VoxBytes + EyeNetDbg::HistBytes > 2000) { UE_LOG(LogTemp, Display, TEXT("EyeHordeSec: blocchi in rete: %d B in %d pacchetti, storia %d B (in coda %d)"), EyeNetDbg::VoxBytes, EyeNetDbg::VoxPackets, EyeNetDbg::HistBytes, OutV.Num()); }
+			EyeNetDbg::At = NowV; EyeNetDbg::VoxBytes = EyeNetDbg::HistBytes = EyeNetDbg::VoxPackets = 0;
 		}
 	}
 	else if (Sky && DayTime >= 0.f)

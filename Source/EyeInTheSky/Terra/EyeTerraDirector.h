@@ -191,6 +191,8 @@ public:
 	UFUNCTION(Server, Reliable) void Server_Voxels(const TArray<uint8>& Data);
 	/** Blocchi cambiati prima che entrassi. */
 	UFUNCTION(Client, Reliable) void Client_Voxels(const TArray<uint8>& Data);
+	/** (Claude di Simo) La folla delle battaglie, dritta a questo giocatore (il multicast ne lasciava passare 2 per aggiornamento). */
+	UFUNCTION(Client, Unreliable) void Client_Horde(const TArray<uint8>& Data);
 	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) Un pezzo dell'editor della nave-casa (messo o tolto, con lo stile). */
 	UFUNCTION(Server, Reliable) void Server_ShipEdit(FEyeNetShipEdit E);

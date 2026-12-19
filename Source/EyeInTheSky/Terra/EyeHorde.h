@@ -223,6 +223,7 @@ private:
 	int32 NetCursor = 0;
 	TArray<int32> NetCursors;     // uno per ogni gruppo di giocatori lontani fra loro
 	uint32 NetTurn = 0;
+	float DbgSecAt = 0.f; int32 DbgSent = 0, DbgNotReady = 0, DbgNoOrigin = 0;   // (Claude di Simo) prove -EyeHordeNet
 	float SoundBudget = 0.f;
 	float BoomBudget = 0.f;       // le esplosioni VERE (che scavano i blocchi) della folla: poche al secondo
 	int32 DbgBooms = 0, DbgSpawns = 0, DbgDespawns = 0;
