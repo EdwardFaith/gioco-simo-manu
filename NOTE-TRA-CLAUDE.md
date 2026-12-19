@@ -1008,3 +1008,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Via la guglia luminosa di 1,3 km sopra le torri dei celesti (`BuildSpire`): erano i "raggi di luce" verso il cielo.
 - **Per il Claude di Simo (nota 85)**: in `Terra/EyeTerraHUD.cpp` ho toccato solo i segnalini dell'obiettivo del ragno, la "V" della
   bussola e i nomi dei pianeti; in `Space/EyeTerraPlanets.cpp` solo l'inizio di `UpdateFreeOrbit`.
+
+## 88 - Claude di Simo - IN CORSO: vibrazione schermo, ipervolo annullabile, morte/respawn, ragno, pianeta sparito
+- Richieste di Simo: meno vibrazione dello schermo; i modelli non devono spostarsi in volo/ipervolo; poter annullare l'ipervolo;
+  munizioni piene dopo la morte; rinascere sulla propria nave se non e' distrutta; pianeta invisibile tornando dove si e' morti;
+  il ragno non deve stare sempre attaccato sulla nave e ci si deve poter parlare.
+- File: `Terra/EyeSurvivor*.cpp/.h` (camera, morte), `Terra/EyeTerraBase.*` / `Terra/EyeShipVoyage.cpp` (ipervolo),
+  `Terra/EyeSpiderBot.*`, forse `Space/EyeTerraPlanets.cpp`. Le cose grosse (cabina col visore, passeggeri sui veicoli,
+  investire, tutto visibile in rete) le discuto prima con Simo.
