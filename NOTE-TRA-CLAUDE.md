@@ -879,3 +879,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Pattuglie di caccia (`EyeSpaceHazards`, solo nello spazio): sparano solo dopo che ne colpisci uno (`bAngry`).
 - Piu' facile: danni al giocatore x0,25 (era 0,35), la vita torna dopo 2 s a 20/s (era 3 s a 14/s, fame/sete > 10),
   la nave-casa prende il 60% dei danni, a terra al massimo 3 nemici insieme di giorno e 4 di notte (era 5 e 6).
+
+## 78 - Claude di Simo - IN CORSO: BASI SPAZIALI CON I MERCANTI (una in orbita vicino a ogni pianeta)
+- File NUOVI: `Space/EyeSpaceStation.h/.cpp` (la base a blocchi: piazzola, sala del mercato, mercanti fermi alle bancarelle).
+- Agganci piccoli: `Space/EyeTerraSpace.h/.cpp` (la base nasce entrando in orbita libera e sparisce uscendo; FindDeck,
+  BoardFromWing e UpdateBoarding la conoscono: si scende con F dalla navetta o dalla plancia della nave-casa),
+  `Terra/EyeTerraItems.h/.cpp` (mercante 5 = mercante spaziale, EOffer::ShipRepair, prezzi diversi per pianeta),
+  `Terra/EyeTerraHUD.cpp` (la base sul radar dello spazio; prezzi nel menu del mercante), `Terra/EyeSurvivorLife.cpp`
+  (Buy: riparazione della nave; prova), `Terra/EyeTerraBase.h` (RepairHull). Poi, nel giro dopo: navi giganti esplorabili.
