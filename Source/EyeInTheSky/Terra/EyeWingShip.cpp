@@ -161,6 +161,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 	if (bHazTest) { UpdateHazardTest(Base); }
 	static const bool bKeysTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWingKeysTest"));
 	if (bKeysTest) { UpdateKeysTest(Base); }
+	static const bool bCockpitTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCockpitTest"));
+	if (bCockpitTest) { UpdateCockpitTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
@@ -285,6 +287,31 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 		Mesh->SetVisibility(!bHide, true);
 		if (Engine) { Engine->SetVisibility(!bHide); }
 	}
+	// (Claude di Simo) LA CABINA DI GUIDA standard al posto del pilota (anche posata: e' il sedile, non blocchi)
+	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f)); }   // stessa cabina della nave-casa, luci azzurre
+	const bool bDockedHidden = Dock >= 0 && B && B->IsDocked(Dock);
+	Cockpit.SetVisible(!bDockedHidden);
+	{
+		FVector Floor; FQuat Q;
+		GetSeat(Floor, Q);
+		Cockpit.Place(Floor, Q);
+		const float Spd = Vel.Size();
+		Cockpit.Tick(Dt, FVector2D(FMath::Clamp(Rot.Pitch / 30.f, -1.f, 1.f), FMath::Clamp(Rot.Roll / 30.f, -1.f, 1.f)), bHyper ? 1.f : FMath::Clamp(Spd / 12000.f, 0.f, 1.f), bPiloted);
+	}
+}
+
+void AEyeWingShip::GetSeat(FVector& OutFloor, FQuat& OutRot) const
+{
+	OutFloor = LocalToWorld(HelmLocal() - FVector(0.f, 0.f, 0.05f));
+	OutRot = Rot.Quaternion();
+}
+
+FVector AEyeWingShip::GetCockpitEye() const
+{
+	if (Cockpit.IsBuilt()) { return Cockpit.GetEye(); }
+	FVector F; FQuat Q;
+	GetSeat(F, Q);
+	return F + Q.RotateVector(FEyeCockpit::EyeLocal());
 }
 
 void AEyeWingShip::TickRemote(float Dt)
@@ -403,7 +430,7 @@ void AEyeWingShip::TickLocal(float Dt)
 	{
 		// posata: e' blocchi nel mondo. F vicino: al timone (e si riparte)
 		if (Engine) { Engine->SetIntensity(0.f); }
-		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f)
+		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
 		{
 			SitDown(Me);
 		}
@@ -451,7 +478,7 @@ void AEyeWingShip::TickLocal(float Dt)
 		Rot.Pitch = FMath::FInterpTo(Rot.Pitch, 0.f, Dt, 1.5f);
 		if (Engine) { Engine->SetIntensity(FMath::FInterpTo(Engine->Intensity, bComing ? 50000.f : 4000.f, Dt, 3.f)); }
 		// F vicino: al timone
-		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f)
+		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
 		{
 			SitDown(Me);
 		}
@@ -546,7 +573,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	// libero, A/D rollio e virata (o di lato), frecce su/giu' la prua
 	const EyeFlight::FSettings& FS = EyeFlight::Get();
 	if (!bHelmInit) { HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bHelmFree = false; Me->SetView(HelmYaw, HelmPitch); }
-	const bool bFreeLook = !bMenu && (Down(EKeys::LeftAlt) || Down(EKeys::RightAlt));
+	const bool bFreeLook = !bMenu && EyeFlight::FreeLook(PC);   // (Claude di Simo) ALT tenuto o K
 	if (!bMenu) { EyeFlight::SteerWithMouse(Me, bFreeLook, HelmYaw, HelmPitch, 60.f, bHelmFree); }
 	const float AD = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 	const float NoseKey = bMenu ? 0.f : (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
@@ -1891,5 +1918,93 @@ void AEyeWingShip::UpdateKeysTest(AEyeTerraBase* Base)
 		UE_LOG(LogTemp, Display, TEXT("EyeWingKeysTest: fine"));
 		FPlatformMisc::RequestExit(false);
 		Step = 12;
+	}
+}
+
+// (Claude di Simo) -EyeCockpitTest: LA CABINA STANDARD. Nave-casa: in volo, prima persona (cruscotto, cloche), poi da
+// fuori col pilota seduto e il visore (foto ravvicinata). Navetta: la stessa cabina, prima persona e il pilota da vicino.
+void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	UWorld* World = Base->GetWorld();
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
+	if (!World || !Me) { return; }
+	T += World->GetDeltaSeconds();
+	AEyeWingShip* W = Mine(Base);
+	auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(Name, true, false); UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: foto %s"), Name); };
+	// la telecamera di prova davanti al sedile, che guarda il pilota in faccia (un po' dall'alto, di tre quarti)
+	auto FacePilot = [Me](const FVector& Floor, const FQuat& Q)
+	{
+		const FVector Eye = Floor + Q.RotateVector(FVector(0.f, 0.f, 105.f));
+		const FVector Cam = Floor + Q.RotateVector(FVector(150.f, 70.f, 175.f));
+		Me->DebugCamera(true, Cam, (Eye - Cam).Rotation());
+	};
+	if (Step == 0 && T > 18.f)
+	{
+		Base->DebugLaunch(Me);
+		Base->DebugSetThirdPerson(false);   // prima la vista dalla cabina
+		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: decollo, visore %d (%s)"), Me->GetVisor(), EyeVisors::Get(Me->GetVisor()).Name);
+		Step = 1;
+	}
+	else if (Step == 1 && T > 27.f)
+	{
+		FVector Eye, F; FQuat Q;
+		Base->GetPilotEye(Eye);
+		Base->GetSeat(F, Q);
+		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: nave-casa in volo %d, seduto %d, occhi a %.0f cm sopra il sedile"), Base->IsFlying() ? 1 : 0, Base->GetPilot() == Me ? 1 : 0, FVector::DotProduct(Eye - F, Q.GetUpVector()));
+		Shot(TEXT("Ck_Home1P"));
+		Step = 2;
+	}
+	else if (Step == 2 && T > 29.f)
+	{
+		Base->DebugSetThirdPerson(true);
+		Step = 3;
+	}
+	else if (Step == 3 && T > 31.f) { Shot(TEXT("Ck_HomeOut")); Step = 4; }
+	else if (Step == 4)
+	{
+		FVector F; FQuat Q;
+		if (Base->GetSeat(F, Q)) { FacePilot(F, Q); }
+		if (T > 33.f) { Shot(TEXT("Ck_HomePilot")); Step = 5; }
+	}
+	else if (Step == 5 && T > 34.5f)
+	{
+		Me->DebugCamera(false);
+		Base->DebugSetThirdPerson(false);
+		Base->DebugStandUp(Me);
+		W = DebugCall(Me, Me->GetActorLocation() + FVector(3000.f, 0.f, 1500.f));
+		if (W) { W->SitDown(Me); W->DebugKey(TEXT('V'), Me); }
+		Step = 6;
+	}
+	else if (Step == 6 && T > 39.f && W)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: navetta, vista dalla cabina %d"), W->IsCockpitView() ? 1 : 0);
+		Shot(TEXT("Ck_Wing1P"));
+		Step = 70;
+	}
+	else if (Step == 70 && T > 40.f && W)
+	{
+		W->DebugKey(TEXT('V'), Me);
+		Step = 7;
+	}
+	else if (Step == 7 && W)
+	{
+		FVector F; FQuat Q;
+		W->GetSeat(F, Q);
+		FacePilot(F, Q);
+		if (T > 42.f) { Shot(TEXT("Ck_WingPilot")); Step = 8; }
+	}
+	else if (Step == 8 && T > 43.f)
+	{
+		Me->DebugCamera(false);
+		Shot(TEXT("Ck_WingOut"));
+		Step = 9;
+	}
+	else if (Step == 9 && T > 44.5f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+		Step = 10;
 	}
 }

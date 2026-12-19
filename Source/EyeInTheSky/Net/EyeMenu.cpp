@@ -214,7 +214,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 		{
 			int32 Pw[4];
 			GetStartPowers(Pw);
-			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw);
+			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1));
 			const FVector F = CP->GetFocus();
 			const FVector CamPos = F + FVector(540.f, 0.f, 45.f);
 			const FVector Fwd = (F - CamPos).GetSafeNormal();
@@ -693,6 +693,24 @@ void SEyeMenu::AddNewGameSetup()
 		[
 			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
 			.Text_Lambda([]() { return FText::FromString(EyeOutfits::Get(GetSetting(TEXT("Outfit"), 0)).Desc); })
+		];
+	}
+	// (Claude di Simo) IL VISORE DA PILOTA: senza non si guidano le navi; gli altri lo vedono sulla tua faccia
+	Small(TEXT("IL VISORE DA PILOTA (SERVE PER GUIDARE LE NAVI)"), Dim, 15);
+	{
+		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+		for (int32 v = 0; v < EyeVisors::Num; ++v)
+		{
+			const EyeVisors::FVisor& Vz = EyeVisors::Get(v);
+			const FLinearColor Col = v == 0 ? FLinearColor(0.6f, 0.55f, 0.5f) : FLinearColor(Vz.Glass.R * 0.6f + 0.4f, Vz.Glass.G * 0.6f + 0.4f, Vz.Glass.B * 0.6f + 0.4f);
+			Row->AddSlot()[Pick(Vz.Name, [v]() { return GetSetting(TEXT("Visor"), 2) == v; }, [v]() { SetSetting(TEXT("Visor"), v); }, Col)];
+		}
+		Body->AddSlot().AutoHeight()[Row];
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 10)
+		[
+			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false))
+			.ColorAndOpacity_Lambda([]() { return FSlateColor(GetSetting(TEXT("Visor"), 2) == 0 ? FLinearColor(1.f, 0.45f, 0.3f) : FLinearColor(0.7f, 0.66f, 0.6f)); })
+			.Text_Lambda([]() { const int32 V = GetSetting(TEXT("Visor"), 2); return FText::FromString(V == 0 ? TEXT("ATTENZIONE: SENZA VISORE NON POTRAI GUIDARE NESSUNA NAVE (LO METTI ANCHE DOPO: TAB > ARMADIO).") : EyeVisors::Get(V).Desc); })
 		];
 	}
 	// LA CLASSE (come in PlanetSide 2): si cambia anche dopo, sulla nave

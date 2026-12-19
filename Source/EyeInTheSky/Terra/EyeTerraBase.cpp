@@ -673,7 +673,8 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 		{
 			if (!IsInside(x, y, F)) { continue; }
 			Put(x, y, F, Electronics);
-			if (x == 57 && IsInside(x, y, F + 1)) { Put(x, y, F + 1, (y % 3 == 0) ? ConsoleLit : Electronics); }
+			// (Claude di Simo) davanti al sedile (y 5..14) la fila alta non c'e' piu': il cruscotto e' quello della cabina standard
+			if (x == 57 && IsInside(x, y, F + 1) && (y < 5 || y > 14)) { Put(x, y, F + 1, (y % 3 == 0) ? ConsoleLit : Electronics); }
 		}
 		// (Edward) il corridoio (y 6..13) resta LIBERO fino al cruscotto: si passa dalla camera alla plancia senza
 		// inciampare. Ai lati: le consolle e i sedili di chi viaggia; il pilota sta in piedi al timone in mezzo
@@ -682,9 +683,8 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 		// LA SEDIA DEL PILOTA: il pilota si siede nel punto di GetShipCabin (x 54, y 10, sul pavimento, fra i voxel 53/54 e 9/10).
 		// Seduta alta un blocco (50 cm, dove stanno i fianchi del corpo seduto), schienale dietro (x 52), braccioli ai lati.
 		// Il corpo del pilota segue l'inclinazione della nave (EyeSurvivor::TickRemote), quindi non si stacca dalla sedia in volo.
-		for (int32 x = 53; x <= 54; ++x) for (int32 y = 9; y <= 10; ++y) { if (IsInside(x, y, F)) { Put(x, y, F, Sofa); } }
-		for (int32 y = 9; y <= 10; ++y) for (int32 z = F; z <= F + 2; ++z) { if (IsInside(52, y, z)) { Put(52, y, z, Sofa); } }
-		for (int32 y : { 8, 11 }) for (int32 x = 53; x <= 54; ++x) { if (IsInside(x, y, F)) { Put(x, y, F, Steel); Put(x, y, F + 1, x == 54 ? ConsoleLit : Steel); } }
+		// (Claude di Simo) la sedia a blocchi e i suoi braccioli non ci sono piu': al loro posto la CABINA DI GUIDA
+		// standard (Terra/EyeCockpit, UpdateCockpit), con sedile, cloche, manetta e cruscotto, uguale per tutte le navi
 		break;
 	}
 	case 3:   // MOTORI: la sala macchine, gli ugelli, le ali, la deriva
@@ -1104,7 +1104,40 @@ bool AEyeTerraBase::GetPilotEye(FVector& OutPos) const
 	}
 	// seduto: la testa a 1,5 m dal pavimento della plancia, "in su" come la nave (anche in virata)
 	OutPos = FlyPoint(Cab) + ShipQuat.GetUpVector() * 150.f;
+	// (Claude di Simo) con la cabina standard: gli occhi del pilota seduto sul suo sedile
+	if (Cockpit.IsBuilt()) { OutPos = Cockpit.GetEye(); }
 	return true;
+}
+
+bool AEyeTerraBase::GetSeat(FVector& OutFloor, FQuat& OutRot) const
+{
+	FVector Cab;
+	FRotator Look;
+	if (Shipyard == INDEX_NONE || !GetShipCabin(Cab, Look)) { return false; }
+	// il sedile guarda verso la prua: nel sistema del decollo e' +X o -X, in volo lo gira la nave
+	const FQuat Face = FRotator(0.f, ShipDirX > 0 ? 0.f : 180.f, 0.f).Quaternion();
+	OutFloor = FlyPoint(Cab);
+	OutRot = bFlying ? ShipQuat * Face : Face;
+	return true;
+}
+
+void AEyeTerraBase::UpdateCockpit(float Dt)
+{
+	FVector Cab;
+	FRotator Look;
+	const bool bHas = Shipyard != INDEX_NONE && ShipStage >= 3 && GetShipCabin(Cab, Look);
+	if (!bHas)
+	{
+		Cockpit.SetVisible(false);
+		return;
+	}
+	if (!Cockpit.IsBuilt()) { Cockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, FLinearColor(1.f, 0.42f, 0.1f)); }
+	Cockpit.SetVisible(true);
+	FVector Floor; FQuat Q;
+	GetSeat(Floor, Q);
+	Cockpit.Place(Floor, Q);
+	const float Thr = FMath::Clamp(FlySpeed / 9000.f, 0.f, 1.f);
+	Cockpit.Tick(Dt, FVector2D(FMath::Clamp(ShipPitch / 30.f, -1.f, 1.f), FMath::Clamp(ShipRoll / 30.f, -1.f, 1.f)), bHyper ? 1.f : Thr, bSeated && bFlying);
 }
 
 void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stages)
@@ -1302,7 +1335,7 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 		{
 			FVector Cab;
 			FRotator Look;
-			if (ShipStage >= ShipFlyStage && GetShipCabin(Cab, Look) && FVector::Dist(FlyPoint(Cab) + FVector(0, 0, 100), By->GetEye()) < 260.f)
+			if (ShipStage >= ShipFlyStage && GetShipCabin(Cab, Look) && FVector::Dist(FlyPoint(Cab) + FVector(0, 0, 100), By->GetEye()) < 260.f && By->CheckPilotVisor())
 			{
 				Launch(By);
 				break;
@@ -2367,6 +2400,10 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			{
 				Me->ShowMessage(TEXT("IN PLANCIA C'E' GIA' UN PILOTA: FAI DA EQUIPAGGIO (F AI CANNONI)"), 2.5f);
 			}
+			else if (!Me->CheckPilotVisor())
+			{
+				// (Claude di Simo) senza visore non si guida: l'avviso lo spiega
+			}
 			else
 			{
 				// la prendi tu: da qui in poi la muove questo computer
@@ -2603,7 +2640,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		// di prua sparano li'. ALT tenuto: sguardo libero. A/D rollio e virata (o di lato, nelle impostazioni).
 		const EyeFlight::FSettings& FS = EyeFlight::Get();
 		if (!bHelmInit) { HelmYaw = ShipYaw; HelmPitch = ShipPitch; bHelmInit = true; bHelmFree = false; R->SetView(HelmYaw, HelmPitch); }
-		const bool bFreeLook = Down(EKeys::LeftAlt) || Down(EKeys::RightAlt);
+		const bool bFreeLook = EyeFlight::FreeLook(PC);   // (Claude di Simo) ALT tenuto o K
 		EyeFlight::SteerWithMouse(R, bFreeLook, HelmYaw, HelmPitch, MaxPitch, bHelmFree);
 		const float AD = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 		const float Nose = (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
@@ -3067,6 +3104,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	CheckRefit();
 	UpdateEditor(Dt);
 	UpdateLaunch(Dt);
+	UpdateCockpit(Dt);
 	if (!bFlying)
 	{
 		// posata: l'energia si ricarica piano col sole del giorno

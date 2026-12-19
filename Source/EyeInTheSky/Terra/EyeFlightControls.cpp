@@ -1,6 +1,7 @@
 #include "Terra/EyeFlightControls.h"
 #include "Terra/EyeSurvivor.h"
 #include "Misc/ConfigCacheIni.h"
+#include "GameFramework/PlayerController.h"
 
 namespace EyeFlight
 {
@@ -28,6 +29,24 @@ namespace EyeFlight
 		if (!bLoaded) { Reload(); }
 		return GSettings;
 	}
+
+	static bool bFreeToggle = false;
+	static uint64 FreeToggleFrame = 0;
+
+	bool FreeLook(const APlayerController* PC)
+	{
+		if (!PC) { return bFreeToggle; }
+		// K: acceso/spento (una volta sola per fotogramma: lo chiedono la nave, la navetta e la telecamera)
+		if (PC->WasInputKeyJustPressed(EKeys::K) && FreeToggleFrame != GFrameCounter)
+		{
+			FreeToggleFrame = GFrameCounter;
+			bFreeToggle = !bFreeToggle;
+		}
+		return bFreeToggle || PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
+	}
+
+	bool IsFreeLookToggled() { return bFreeToggle; }
+	void ResetFreeLook() { bFreeToggle = false; }
 
 	void SteerWithMouse(AEyeSurvivor* Pilot, bool bFreeLook, float& HelmYaw, float& HelmPitch, float MaxPitch, bool& bFreeWas)
 	{

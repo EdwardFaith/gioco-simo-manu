@@ -30,6 +30,10 @@ namespace EyeFlight
 	/** Il timone col mouse. HelmYaw/HelmPitch sono la direzione voluta della prua; la vista del pilota viene
 	 *  tenuta li' (tranne con lo sguardo libero). bFreeWas: stato interno, uno per nave. */
 	EYEINTHESKY_API void SteerWithMouse(AEyeSurvivor* Pilot, bool bFreeLook, float& HelmYaw, float& HelmPitch, float MaxPitch, bool& bFreeWas);
+	/** (Claude di Simo) SGUARDO LIBERO alla guida: ALT tenuto, oppure K (acceso/spento). Vale per tutte le navi. */
+	EYEINTHESKY_API bool FreeLook(const class APlayerController* PC);
+	EYEINTHESKY_API bool IsFreeLookToggled();
+	EYEINTHESKY_API void ResetFreeLook();
 }
 
 namespace EyeFlight

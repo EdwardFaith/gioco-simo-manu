@@ -144,6 +144,11 @@ void AEyeSurvivor::ApplyStartChoices()
 	OutfitsOwned |= 1u << O;   // nell'editor del personaggio i vestiti sono tutti tuoi
 	if (O != Outfit) { WearOutfit(O); }
 	ApplyStartPowers();   // (Claude di Simo) i 4 poteri iniziali dell'editor del personaggio
+	// (Claude di Simo) il visore da pilota; nelle prove (-nomenu) c'e' sempre, per poter guidare
+	int32 Vz = 2;   // mai scelto: il casco da volo (come mostra l'editor)
+	GConfig->GetInt(Section, TEXT("Visor"), Vz, GGameUserSettingsIni);
+	if (Vz <= 0 && FParse::Param(FCommandLine::Get(), TEXT("nomenu")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNoVisor"))) { Vz = 2; }
+	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
 }
@@ -171,6 +176,26 @@ bool AEyeSurvivor::SetClass(int32 InClass)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.7f, 1.2f); }
 	SaveLoadout();
 	return true;
+}
+
+void AEyeSurvivor::SetVisor(int32 V)
+{
+	Visor = FMath::Clamp(V, 0, EyeVisors::Num - 1);
+	if (GConfig && !bRemote)
+	{
+		GConfig->SetInt(Section, TEXT("Visor"), Visor, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	if (Visor > 0) { ShowMessage(FString::Printf(TEXT("VISORE: %s. ORA PUOI GUIDARE LE NAVI"), EyeVisors::Get(Visor).Name), 2.5f, true); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.6f, 1.4f); }
+}
+
+bool AEyeSurvivor::CheckPilotVisor()
+{
+	if (Visor > 0 || bRemote) { return true; }
+	ShowMessage(TEXT("SENZA VISORE NON SI GUIDA: TAB > ARMADIO > VISORE DA PILOTA (O NELL'EDITOR DEL PERSONAGGIO A INIZIO PARTITA)"), 5.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("empty"), 0.9f, 0.7f); }
+	return false;
 }
 
 void AEyeSurvivor::SaveLoadout() const

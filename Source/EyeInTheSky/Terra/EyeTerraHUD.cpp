@@ -1515,6 +1515,22 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				P->WearOutfit(o);
 			}
 		}
+		// (Claude di Simo) IL VISORE DA PILOTA: obbligatorio per guidare le navi; gli altri lo vedono sulla tua faccia
+		{
+			const float VY = CY + EyeOutfits::Num * 104.f * U + 6.f * U;
+			Text(P->GetVisor() == 0 ? TEXT("VISORE DA PILOTA: NESSUNO - SENZA NON PUOI GUIDARE LE NAVI") : *FString::Printf(TEXT("VISORE DA PILOTA: %s"), EyeVisors::Get(P->GetVisor()).Name),
+				CX, VY, P->GetVisor() == 0 ? FLinearColor(1.f, 0.4f, 0.3f) : CBone, 0.56f * U);
+			const float BW = (PW - 60.f * U - 4.f * 10.f * U) / EyeVisors::Num;
+			for (int32 v = 0; v < EyeVisors::Num; ++v)
+			{
+				const EyeVisors::FVisor& Vz = EyeVisors::Get(v);
+				const FLinearColor Col = v == 0 ? CDim : FLinearColor(Vz.Glass.R * 0.7f, Vz.Glass.G * 0.7f, Vz.Glass.B * 0.7f, 1.f);
+				if (Button(CX + v * (BW + 10.f * U), VY + 34.f * U, BW, 40.f * U, P->GetVisor() == v ? FString(TEXT("> ")) + Vz.Name : FString(Vz.Name), P->GetVisor() != v, Col))
+				{
+					P->SetVisor(v);
+				}
+			}
+		}
 		break;
 	}
 	case EyeTab::Class:

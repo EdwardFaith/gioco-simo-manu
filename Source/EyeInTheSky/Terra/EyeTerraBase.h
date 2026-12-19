@@ -19,6 +19,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeCockpit.h"
 #include "EyeTerraBase.generated.h"
 
 class AEyeSurvivor;
@@ -118,6 +119,8 @@ public:
 	bool GetPilotEye(FVector& OutPos) const;
 	/** (Claude di Simo) Dove si rinasce: in plancia, un passo dietro la consolle, se la nave e' costruita e non distrutta. */
 	bool GetRespawnSpot(FVector& OutPos, float& OutYaw) const;
+	/** (Claude di Simo) il sedile della cabina di guida: il pavimento sotto e l'orientamento (la prua). */
+	bool GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
 	/** Dove stare in una stanza della nave (0 macchine, 1 officina, 2 soggiorno, 3 cucina, 4 camera, 5 plancia, 6 fuori). */
@@ -331,6 +334,9 @@ private:
 	float NetRetry = 0.f;
 	FIntVector LastLandOff = FIntVector::ZeroValue;
 	void UpdateShipVisual(float Dt);
+	/** (Claude di Simo) la cabina di guida standard al posto del pilota (EyeCockpit). */
+	void UpdateCockpit(float Dt);
+	FEyeCockpit Cockpit;
 	/** Porta con la nave chi ci cammina dentro (il giocatore di questo computer). */
 	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, float OldYaw);
 	void LaunchCells();

@@ -50,6 +50,10 @@ struct FEyeNetPose
 	UPROPERTY() uint8 Extra = 0;
 	/** La fazione (EyeFaction): 0 Seguaci dell'Occhio, 1 Fedeli, 2 Fnord. */
 	UPROPERTY() uint8 Faction = 0;
+	/** (Claude di Simo) come sei vestito: il vestito (EyeOutfits), la classe (EyeClass) e il visore (EyeVisors). 255 = non ancora. */
+	UPROPERTY() uint8 Outfit = 255;
+	UPROPERTY() uint8 Class = 255;
+	UPROPERTY() uint8 Visor = 0;
 	/** Il veicolo che guida (nessuno: a piedi). */
 	UPROPERTY() TObjectPtr<AActor> Vehicle = nullptr;
 };

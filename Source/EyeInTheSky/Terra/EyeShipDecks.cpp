@@ -147,7 +147,7 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 			if (bSeated) { By->ShowMessage(TEXT("C'E' GIA' QUALCUNO ALLA GUIDA"), 2.f); break; }
 			WheelRequest = By;   // la prossima volta che la nave si muove, ti siedi in plancia
 		}
-		else if (ShipStage >= ShipFlyStage && !bShipWork && !bLaunching)
+		else if (ShipStage >= ShipFlyStage && !bShipWork && !bLaunching && By->CheckPilotVisor())
 		{
 			Launch(By);
 		}

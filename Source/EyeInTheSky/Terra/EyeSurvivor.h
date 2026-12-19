@@ -40,6 +40,30 @@ enum class EEyeMenu : uint8 { None, Spider, Trade, Map, Phone };
 /** Le schede del menu del ragno. */
 namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Class, Arsenal, Num }; }
 
+/** (Claude di Simo) IL VISORE DA PILOTA: si sceglie nell'editor del personaggio (o nell'armadio, TAB) ed e' obbligatorio
+ *  per guidare le navi. Gli altri giocatori lo vedono sulla tua faccia. 0 = nessuno. */
+namespace EyeVisors
+{
+	struct FVisor
+	{
+		const TCHAR* Name;
+		const TCHAR* Desc;
+		FLinearColor Glass;   // il colore del vetro (acceso)
+	};
+	constexpr int32 Num = 5;
+	inline const FVisor& Get(int32 i)
+	{
+		static const FVisor All[Num] = {
+			{ TEXT("NESSUNO"), TEXT("Senza visore non si guida nessuna nave."), FLinearColor::Black },
+			{ TEXT("VISORE AMBRA"), TEXT("Una fascia a specchio sugli occhi, luce ambra: quello dei piloti di linea."), FLinearColor(1.f, 0.55f, 0.08f) },
+			{ TEXT("CASCO DA VOLO"), TEXT("Casco chiuso con la visiera azzurra e le cuffie."), FLinearColor(0.2f, 0.75f, 1.f) },
+			{ TEXT("OCCHIALONI"), TEXT("Cuoio e lenti verdi, da aviatore di una volta."), FLinearColor(0.25f, 1.f, 0.35f) },
+			{ TEXT("MONOCOLO TATTICO"), TEXT("Visore rosso su un occhio solo, con l'antenna."), FLinearColor(1.f, 0.12f, 0.08f) },
+		};
+		return All[FMath::Clamp(i, 0, Num - 1)];
+	}
+}
+
 /** L'armadio del ragno: i vestiti (colore di maniche e guanti, piccoli vantaggi). */
 namespace EyeOutfits
 {
@@ -317,6 +341,13 @@ public:
 	bool WearOutfit(int32 O);
 	int32 GetOutfit() const { return Outfit; }
 	bool OwnsOutfit(int32 O) const { return (OutfitsOwned & (1u << O)) != 0; }
+	/** (Claude di Simo) il visore da pilota (EyeVisors): 0 nessuno. Si salva nelle impostazioni ("Visor"). */
+	int32 GetVisor() const { return Visor; }
+	void SetVisor(int32 V);
+	/** Si puo' guidare una nave? Senza visore: avviso grande e false. */
+	bool CheckPilotVisor();
+	/** La classe scelta (per il corpo visto dagli altri). */
+	int32 GetClassId() const { return Class; }
 	bool GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const;
 	// cosa c'e' davanti
 	const FString& GetUsePrompt() const { return UsePrompt; }
@@ -331,6 +362,11 @@ public:
 	void DieInSpace(const FVector& From) { bSpaceDeath = true; Die(From); }
 	/** (Claude di Simo) prove: morire qui (come un colpo mortale). */
 	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
+	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */
+	void DebugCamera(bool bOn, const FVector& At = FVector::ZeroVector, const FRotator& Look = FRotator::ZeroRotator) { bDebugCam = bOn; DebugCamAt = At; DebugCamLook = Look; }
+	bool bDebugCam = false;
+	FVector DebugCamAt = FVector::ZeroVector;
+	FRotator DebugCamLook = FRotator::ZeroRotator;
 	/** Apre una cassa (blocco): il bottino nello zaino, il resto per terra. */
 	void LootCrate(const FIntVector& V, uint8 Type, bool bBroken);
 	/** Il bottino trovato finora (per le prove e il ragno). */
@@ -527,6 +563,13 @@ private:
 	int32 Outfit = 0;
 	uint32 OutfitsOwned = 1;
 	void ApplyOutfit();
+	int32 Visor = 0;
+	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
+	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
+	bool bSelfBodyBuilt = false;
+	bool bFreeLookShown = false;
+	int32 SelfBodyLook = -1;   // vestito/classe/visore con cui e' stato fatto (se cambiano si rifa')
+	void UpdateSelfBody(float Dt);
 
 	FEyeSurvivorInput In;
 	FEyeGun Guns[NumGuns];

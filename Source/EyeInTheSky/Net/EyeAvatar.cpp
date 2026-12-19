@@ -150,10 +150,11 @@ UProceduralMeshComponent* FEyeAvatar::FnordPart(USceneComponent* Parent, const T
 	return C;
 }
 
-void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InClass)
+void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InClass, int32 InVisor)
 {
 	Outfit = InOutfit;
 	Class = InClass;
+	Visor = InVisor;
 	Owner = InOwner;
 	if (!Owner || !Parent || Root)
 	{
@@ -191,6 +192,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	}
 	BuildGuns();
 	if (Class >= 0) { BuildGear(); }
+	if (Visor > 0) { BuildVisor(); }
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -209,9 +211,9 @@ void FEyeAvatar::BuildGear()
 	{
 	case EyeClass::Infiltrator:
 	{
-		constexpr uint32 Dark = 0x14171b, Visor = 0x30e0ff;
+		constexpr uint32 Dark = 0x14171b, VisorHex = 0x30e0ff;
 		Part(Neck, Ball, FVector(-3, 0, 19), FVector(27, 26, 29), Dark, 0.7f);              // il cappuccio
-		Part(Neck, Cube, FVector(10.5f, 0, 17), FVector(3, 19, 4.5f), Visor, 0.1f, 0.6f);   // il visore
+		Part(Neck, Cube, FVector(10.5f, 0, 17), FVector(3, 19, 4.5f), VisorHex, 0.1f, 0.6f);   // il visore
 		Part(Root, Cube, FVector(-17, 0, 112), FVector(2.5f, 40, 78), Dark, 0.8f, 0.f, FRotator(-6, 0, 0));   // il mantello
 		if (Hip[1]) { Part(Hip[1], Cube, FVector(7, 8, -14), FVector(3, 2, 20), Steel, 0.3f, 0.9f); }   // il coltello sulla coscia
 		break;
@@ -289,6 +291,48 @@ void FEyeAvatar::BuildGear()
 		}
 		break;
 	}
+	default:
+		break;
+	}
+}
+
+// (Claude di Simo) IL VISORE DA PILOTA: la testa e' una palla al collo (0,0,15) larga 22 cm, la faccia guarda verso +X.
+// Il vetro e' acceso (neon): si vede anche dal buio della cabina.
+void FEyeAvatar::BuildVisor()
+{
+	if (!Neck) { return; }
+	const FLinearColor Glass = EyeVisors::Get(Visor).Glass;
+	auto Lit = [&](UStaticMeshComponent* C, float Power) { if (C) { EyeAssets::ApplyNeon(C, Glass, Power); } };
+	constexpr uint32 Strap = 0x15120f, Frame = 0x2a2c30, Shell = 0xd8dad8, Brass2 = 0x8a6a2a;
+	switch (Visor)
+	{
+	case 1:   // VISORE AMBRA: fascia a specchio
+		Part(Neck, Cube, FVector(0, 0, 17), FVector(22.6f, 22.6f, 3.2f), Strap, 0.6f);
+		Part(Neck, Cube, FVector(10.2f, 0, 17), FVector(3.5f, 22.f, 6.5f), Frame, 0.25f, 0.7f);
+		Lit(Part(Neck, Cube, FVector(11.8f, 0, 17), FVector(1.2f, 20.f, 4.6f), Frame), 2.5f);
+		break;
+	case 2:   // CASCO DA VOLO: chiuso, visiera azzurra, cuffie
+		Part(Neck, Ball, FVector(-1, 0, 18), FVector(27, 26, 29), Shell, 0.35f, 0.2f);
+		Part(Neck, Cube, FVector(-2, 0, 30), FVector(18, 3, 4), 0xb01818, 0.4f);   // la striscia rossa
+		Lit(Part(Neck, Ball, FVector(8.5f, 0, 21.f), FVector(11, 22, 12), Frame), 1.6f);   // la visiera, sugli occhi
+		for (const float Side : { -1.f, 1.f }) { Part(Neck, Cyl, FVector(0, Side * 12.5f, 14), FVector(10, 10, 4), Frame, 0.4f, 0.4f, FRotator(0, 0, 90)); }
+		Part(Neck, Cyl, FVector(9, -9, 6), FVector(1.2f, 1.2f, 10), Frame, 0.4f, 0.6f, FRotator(0, 0, 60));   // il microfono
+		break;
+	case 3:   // OCCHIALONI: cuoio e lenti verdi
+		Part(Neck, Cube, FVector(1.5f, 0, 18), FVector(21, 23.4f, 3), Strap, 0.8f);
+		for (const float Side : { -1.f, 1.f })
+		{
+			Part(Neck, Cyl, FVector(10.5f, Side * 4.8f, 18), FVector(8, 8, 4), Brass2, 0.35f, 0.8f, FRotator(90, 0, 0));
+			Lit(Part(Neck, Cyl, FVector(12.6f, Side * 4.8f, 18), FVector(6.4f, 6.4f, 0.8f), Frame, 0.1f, 0.f, FRotator(90, 0, 0)), 1.2f);
+		}
+		break;
+	case 4:   // MONOCOLO TATTICO: un occhio, rosso, con l'antenna
+		Part(Neck, Cube, FVector(1, 0, 19), FVector(22, 23.2f, 2.2f), Strap, 0.6f);
+		Part(Neck, Cyl, FVector(12, 4.6f, 17), FVector(8, 8, 6), Frame, 0.3f, 0.7f, FRotator(90, 0, 0));
+		Lit(Part(Neck, Cyl, FVector(15.2f, 4.6f, 17), FVector(6, 6, 0.8f), Frame, 0.1f, 0.f, FRotator(90, 0, 0)), 3.f);
+		Part(Neck, Cyl, FVector(0, 11.8f, 28), FVector(1.2f, 1.2f, 20), Frame, 0.3f, 0.8f);
+		Lit(Part(Neck, Ball, FVector(0, 11.8f, 38.5f), FVector(2.4f), Frame), 4.f);
+		break;
 	default:
 		break;
 	}
@@ -623,6 +667,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		float P = bHolding ? (s == 1 ? 80.f : 70.f) : -Free;
 		float Y = bHolding ? (s == 1 ? 0.f : 28.f) : 0.f;
 		if (In.bDriving) { P = 60.f; Y = s == 0 ? 15.f : -15.f; }
+		if (In.bPilot) { P = 42.f; Y = s == 0 ? -10.f : 10.f; }   // (Claude di Simo) mani sulla manetta e sulla cloche della cabina
 		if (ShownGun == 3) { P += Pick * 70.f; }
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);

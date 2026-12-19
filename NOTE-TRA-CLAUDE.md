@@ -1040,3 +1040,19 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - File: nuovi `Terra/EyeCockpit.*`; `Net/EyeAvatar.*` (visore, posa seduta), `Net/EyeNetTypes.h` (FEyeNetPose: vestito, classe,
   visore: cosi' gli altri vedono anche vestito e classe), `Net/EyeMenu.cpp` (scelta del visore), `Net/EyeCharPreview.*`,
   `Terra/EyeSurvivor*.cpp/.h`, `Terra/EyeTerraBase.*` (sedia della plancia), `Terra/EyeWingShip.*`.
+
+## 91 - Claude di Simo - FATTO (nota 90): CABINA DI GUIDA standard, pilota seduto col visore, visore obbligatorio
+- CABINA STANDARD (`Terra/EyeCockpit.*`, classe `FEyeCockpit`): sedile, cloche e manetta che si muovono, cruscotto basso con
+  tre schermi, consolle laterali, cornice del mirino. E' la stessa per la nave-casa (luci arancio, `UpdateCockpit` e `GetSeat`
+  in `EyeTerraBase.cpp`) e per la navetta (luci azzurre). Gli occhi del pilota stanno li' (`GetPilotEye`, `GetCockpitEye`).
+- La sedia a blocchi della plancia non c'e' piu', e nemmeno la fila alta del vecchio cruscotto davanti al sedile (x 57, y 5..14):
+  la vista davanti e' libera. `RefitBridge` lo applica anche alle navi gia' costruite.
+- NAVETTA: il pilota non sta piu' in piedi sul tetto di poppa ma seduto in plancia (`HelmLocal()` = 54,10,2.05).
+- VISORE (`EyeVisors` in `EyeSurvivor.h`: nessuno, ambra, casco da volo, occhialoni, monocolo): si sceglie nell'editor del
+  personaggio a inizio partita e in TAB > ARMADIO. Senza visore non si guida (avviso). Va in rete (`FEyeNetPose`: Visor, Outfit,
+  Class), cosi' gli altri vedono anche vestito e classe.
+- IN RETE gli altri ti vedono seduto sul sedile della cabina, inclinato con la nave, con le mani su cloche e manetta
+  (`EyePoseExtra::Helm` anche per la navetta). Con la vista da fuori (V) vedi anche te stesso seduto (`UpdateSelfBody`).
+- SGUARDO LIBERO alla guida: ALT tenuto come prima, oppure K per accenderlo e spegnerlo (`EyeFlight::FreeLook`). In cabina la
+  vista e' piu' larga (FOV 104).
+- Prova: `-EyeCockpitTest` (foto Ck_*). NON fatto: modelli nuovi di armi e propulsori negli editor.

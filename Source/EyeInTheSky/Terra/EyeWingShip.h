@@ -17,6 +17,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeCockpit.h"
 #include "EyeWingShip.generated.h"
 
 class AEyeSurvivor;
@@ -58,6 +59,9 @@ public:
 	/** (Claude di Simo) V: vista dalla cabina (come la plancia della nave-casa) invece che da fuori. */
 	/** (Claude di Simo) posata a terra (per la rinascita accanto alla nave). */
 	bool IsLanded() const { return bLanded; }
+	/** (Claude di Simo) la cabina di guida standard: gli occhi del pilota seduto e il sedile (pavimento, orientamento). */
+	FVector GetCockpitEye() const;
+	void GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	bool IsCockpitView() const { return bCockpitView && bPiloted; }
 	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
 	bool IsJumping() const { return JumpTime >= 0.f; }
@@ -81,6 +85,8 @@ public:
 	static void UpdateHazardTest(AEyeTerraBase* Base);
 	/** (Claude di Simo) -EyeWingKeysTest: i comandi della navetta come la nave-casa (V, P, Q/E, viaggio, L). */
 	static void UpdateKeysTest(AEyeTerraBase* Base);
+	/** (Claude di Simo) -EyeCockpitTest: la cabina standard (nave-casa e navetta), il pilota seduto col visore, con le foto. */
+	static void UpdateCockpitTest(AEyeTerraBase* Base);
 	/** BASI DELLE FAZIONI: la tua nave nasce posata su una piazzola libera della base di casa (mai una dentro l'altra). */
 	static AEyeWingShip* ParkAtHomeBase(AEyeSurvivor* By);
 	/** Un posto libero (centro della nave, sul suolo) vicino a Want: una piazzola della base se sei li', se no accanto. */
@@ -88,7 +94,7 @@ public:
 
 	/** I voxel della nave: il centro (dove sta l'attore) e il timone, in voxel della nave. */
 	static FVector CenterLocal();
-	static FVector HelmLocal() { return FVector(7.5f, 9.5f, 21.05f); }
+	static FVector HelmLocal() { return FVector(54.f, 10.f, 2.05f); }   // (Claude di Simo) in plancia, sul sedile della cabina standard (prima: in piedi sul tetto di poppa)
 
 private:
 	static AEyeWingShip* Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner);
@@ -142,6 +148,7 @@ private:
 	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
 	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
 	bool bCockpitView = false; // (Claude di Simo) V
+	FEyeCockpit Cockpit;
 	bool bAutopilot = false;   // (Claude di Simo) P: tiene rotta e velocita'
 	float BroadsideReady = 0.f;
 	float JumpTime = -1.f;     // il viaggio verso un altro pianeta (-1 fermo)

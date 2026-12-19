@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFlightControls.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeWar.h"
 #include "Space/EyeSpacePirates.h"
@@ -230,6 +231,9 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
 	P.Vehicle = Driving.Get();
 	P.Faction = Faction;
+	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
+	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
+	P.Visor = (uint8)FMath::Clamp(Visor, 0, 254);
 	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
@@ -241,6 +245,15 @@ void AEyeSurvivor::SendPose(float Dt)
 			P.Extra |= EyePoseExtra::OnShip;
 			if (bRiding) { P.Extra |= EyePoseExtra::Helm; }
 		}
+	}
+	// (Claude di Simo) alla guida della navetta: seduto (Helm), il corpo guarda dove guarda la nave
+	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this); WS && !(P.Extra & EyePoseExtra::OnShip))
+	{
+		P.Extra |= EyePoseExtra::Helm;
+		P.Yaw = WS->GetRot().Yaw;
+		FVector SeatF; FQuat SeatQ;
+		WS->GetSeat(SeatF, SeatQ);
+		P.Pos = SeatF;
 	}
 	if (AEyeTerraSpace::IsManning(this)) { P.Extra |= EyePoseExtra::Cannon; }
 	if (HasAuthority())
@@ -259,12 +272,15 @@ void AEyeSurvivor::TickRemote(float Dt)
 	bDead = (Pose.Flags & EyePoseFlags::Dead) != 0;
 	Health = Pose.Health;
 	LostLimbs = Pose.Lost;
-	if (Pose.Faction != Faction)
+	// (Claude di Simo) anche vestito, classe e visore: se cambiano (o arrivano dopo) il corpo si rifa'
+	const int32 Look = Pose.Faction | (Pose.Outfit << 8) | (Pose.Class << 16) | (Pose.Visor << 24);
+	if (Pose.Faction != Faction || Look != SelfBodyLook)
 	{
 		// ha scelto un'altra fazione (o la posa e' arrivata dopo): il corpo si rifa'
 		Faction = Pose.Faction;
+		SelfBodyLook = Look;
 		Avatar.Destroy();
-		Avatar.Build(this, RootComponent, Faction);
+		Avatar.Build(this, RootComponent, Faction, Pose.Outfit == 255 ? -1 : (int32)Pose.Outfit, Pose.Class == 255 ? -1 : (int32)Pose.Class, Pose.Visor);
 	}
 	Yaw = Pose.Yaw;
 	Pitch = Pose.Pitch;
@@ -297,7 +313,33 @@ void AEyeSurvivor::TickRemote(float Dt)
 	const bool bPilotSeat = ShipB && ShipB->IsFlying() && (Pose.Extra & EyePoseExtra::Helm);
 	const FQuat RemoteTilt = (ShipB && ShipB->IsFlying()) ? ShipB->GetShipTilt() : FQuat::Identity;
 	const FQuat BodyYaw = FRotator(0.f, bPilotSeat ? ShipB->GetShipYaw() : PoseYaw, 0.f).Quaternion();
-	const FRotator Rot = FMath::RInterpTo(GetActorRotation(), (RemoteTilt * BodyYaw).Rotator(), Dt, 14.f);
+	FRotator Rot = FMath::RInterpTo(GetActorRotation(), (RemoteTilt * BodyYaw).Rotator(), Dt, 14.f);
+	// (Claude di Simo) al timone della nave-casa: esattamente sul sedile della cabina standard, girato con la nave
+	if (bPilotSeat)
+	{
+		FVector F; FQuat Q;
+		if (ShipB->GetSeat(F, Q)) { New = F; Rot = Q.Rotator(); }
+	}
+	// (Claude di Simo) alla guida della sua navetta: seduto sul sedile della cabina standard, inclinato con la nave
+	if ((Pose.Extra & EyePoseExtra::Helm) && !ShipB)
+	{
+		AEyeWingShip* Best = nullptr;
+		float BestD = 1200.f;
+		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
+		{
+			FVector F; FQuat Q;
+			It->GetSeat(F, Q);
+			const float D = FVector::Dist(F, Target);
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		if (Best)
+		{
+			FVector F; FQuat Q;
+			Best->GetSeat(F, Q);
+			New = F;
+			Rot = Q.Rotator();
+		}
+	}
 	SetActorLocationAndRotation(New, Rot);
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
@@ -308,6 +350,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost;
 	A.bDriving = Pose.Vehicle != nullptr || (Pose.Extra & EyePoseExtra::Helm);
+	A.bPilot = (Pose.Extra & EyePoseExtra::Helm) != 0;
 	A.bHidden = false;
 	RemoteLastPos = Target;
 	Avatar.Tick(Dt, A);
@@ -1607,7 +1650,10 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		// rollio nelle virate); il mouse dice dove deve andare, la vista arriva con lei. ALT tenuto: sguardo libero.
 		const bool bHelmShip = ShipB && ShipB->IsFlying() && ShipB->GetPilot() == this;
 		bool bFreeLook = false;
-		if (const APlayerController* LPC = Cast<APlayerController>(GetController())) { bFreeLook = LPC->IsInputKeyDown(EKeys::LeftAlt) || LPC->IsInputKeyDown(EKeys::RightAlt); }
+		if (const APlayerController* LPC = Cast<APlayerController>(GetController())) { bFreeLook = bRiding ? EyeFlight::FreeLook(LPC) : (LPC->IsInputKeyDown(EKeys::LeftAlt) || LPC->IsInputKeyDown(EKeys::RightAlt)); }
+		// (Claude di Simo) K alla guida: lo sguardo libero resta acceso finche' non lo rispegni (o ti alzi)
+		if (!bRiding) { EyeFlight::ResetFreeLook(); }
+		if (EyeFlight::IsFreeLookToggled() != bFreeLookShown) { bFreeLookShown = EyeFlight::IsFreeLookToggled(); if (bRiding) ShowMessage(bFreeLookShown ? TEXT("SGUARDO LIBERO: GUARDATI INTORNO COL MOUSE (K PER TORNARE A GUIDARE)") : TEXT("GUIDA COL MOUSE"), 2.f); }
 		bool bAnchor = false;
 		FRotator ShipRot = FRotator::ZeroRotator;
 		if (!bFreeLook && WingB) { ShipRot = WingB->GetRot(); bAnchor = true; }
@@ -1628,6 +1674,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			static const bool bCamLog = FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageTest"));
 			if (bCamLog) { static float CL = 0.f; CL += Dt; if (CL > 2.f) { CL = 0.f; FVector Cab; FRotator Lk; ShipB->GetShipCabin(Cab, Lk); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: occhi in plancia a %.0f cm dal sedile, corpo girato %.0f gradi dalla prua"), FVector::Dist(Camera->GetComponentLocation(), ShipB->FlyPoint(Cab)), FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw - ShipB->GetShipForward().Rotation().Yaw))); } }
 		}
+		// (Claude di Simo) LA CABINA STANDARD della navetta: gli occhi del pilota seduto sul sedile (non in piedi sul dorso)
+		if (bWingCab) { Camera->SetWorldLocation(WingB->GetCockpitEye()); }
 		// (Claude di Simo) qui prima si toglieva il "prima la nave, poi io": alzandosi dal timone il giocatore tornava a
 		// muoversi PRIMA della nave e in volo/ipervolo nave, ragno e altri sembravano spostarsi di un fotogramma. Resta.
 		if ((WingB && !bWingCab) || (bHelmShip && ShipB->IsThirdPerson()))
@@ -1687,6 +1735,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		// (Edward) solo chi guida: chi cammina dentro vede la nave ferma intorno a se', senza deformazioni
 		if (bRiding) { TargetFov = HB->IsHyper() ? FMath::Max(106.f, TargetFov + HB->GetFovKick() * 0.5f) : TargetFov + HB->GetFovKick() * 0.5f; }
 	}
+	// (Claude di Simo) in cabina la vista e' piu' larga: si vede il cruscotto e tutto il cielo davanti
+	if (bCockpitCam) { TargetFov = FMath::Max(TargetFov, 104.f); }
 	// il cannocchiale del cassero: zoom forte
 	TargetFov = FMath::Lerp(TargetFov, 14.f, Spyglass);
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
@@ -1698,6 +1748,53 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	{
 		PC->SetControlRotation(FRotator(Pitch, Yaw, 0.f));
 	}
+	if (bDebugCam) { Camera->SetWorldLocationAndRotation(DebugCamAt, DebugCamLook); }
+	UpdateSelfBody(Dt);
+}
+
+void AEyeSurvivor::UpdateSelfBody(float Dt)
+{
+	// (Claude di Simo) IL TUO CORPO DA FUORI: con la vista da dietro la nave si vede il pilota seduto nella cabina,
+	// col vestito, la classe e il visore (come lo vedono gli altri giocatori). In prima persona non c'e'.
+	if (bRemote) { return; }
+	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
+	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
+	const bool bShow = bShipCamOn && (bHelm || WS) && !bDead;
+	if (!bShow)
+	{
+		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
+		return;
+	}
+	if (!SelfBodyRoot)
+	{
+		SelfBodyRoot = NewObject<USceneComponent>(this);
+		SelfBodyRoot->SetupAttachment(RootComponent);
+		SelfBodyRoot->SetUsingAbsoluteLocation(true);
+		SelfBodyRoot->SetUsingAbsoluteRotation(true);
+		SelfBodyRoot->RegisterComponent();
+		AddInstanceComponent(SelfBodyRoot);
+	}
+	const int32 Look = Faction | (Outfit << 8) | (Class << 16) | (Visor << 24);
+	if (!bSelfBodyBuilt || Look != SelfBodyLook)
+	{
+		Avatar.Destroy();
+		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, Visor);
+		bSelfBodyBuilt = true;
+		SelfBodyLook = Look;
+	}
+	if (!SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(true, true); }
+	FVector F = GetActorLocation();
+	FQuat Q = GetActorQuat();
+	if (WS) { WS->GetSeat(F, Q); }
+	else { B->GetSeat(F, Q); }
+	SelfBodyRoot->SetWorldLocationAndRotation(F, Q);
+	FEyeAvatarIn A;
+	A.Pitch = 0.f;
+	A.Gun = Current;
+	A.bDriving = true;
+	A.bPilot = true;
+	Avatar.Tick(Dt, A);
 }
 
 // ----------------------------------------------------------------------
