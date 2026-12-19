@@ -2372,6 +2372,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		{
 			bLanding = !bLanding;
 			bAutopilot = false;
+			bLandSeek = false;
 			Me->ShowMessage(bLanding ? TEXT("ATTERRAGGIO: LA CASA SI RADDRIZZA, SCENDE DRITTA E SI POSA") : TEXT("ATTERRAGGIO ANNULLATO"), 2.5f, true);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.6f, bLanding ? 0.7f : 1.1f); }
 		}
@@ -2553,6 +2554,22 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		const bool bStraight = FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f && FMath::Abs(ShipPitch) < 0.5f && FMath::Abs(ShipRoll) < 0.5f;
 		Want = FVector(0.f, 0.f, !bStraight ? 0.f : (Alt > 60000.f ? -12000.f : (Alt > 2500.f ? -2200.f : -260.f)));
 		MaxSpeed = 12000.f;
+		if (bLandSeek)
+		{
+			// (Claude di Simo) verso la terra piu' vicina, dritta e a quota sicura; arrivata sopra, scende
+			const FVector To = LandSeekSpot - (LaunchStart + ShipOffset);
+			const double D2 = FVector(To.X, To.Y, 0.0).Size();
+			if (D2 > 600.0)
+			{
+				Want = FVector(To.X, To.Y, 0.0).GetSafeNormal() * FMath::Min(9000.0, 400.0 + D2 * 0.8);
+				Want.Z = Alt < 6000.f ? 1500.f : (Alt > 40000.f ? -4000.f : 0.f);
+			}
+			else
+			{
+				bLandSeek = false;
+				ShipVel.X = ShipVel.Y = 0.f;
+			}
+		}
 	}
 	else if (bAutopilot)
 	{
@@ -2842,14 +2859,44 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	// chi cammina dentro viaggia con la nave, e si inclina con lei (non scivola piu' fuori)
 	CarryAboard(OldOff, OldQ, OldYaw);
 	// si posa: appena un blocco della pancia tocca qualcosa, la nave torna blocchi nel mondo
-	if (bLanding && ShipVel.Z < 0.f && ShipYaw == 0.f && ShipPitch == 0.f && ShipRoll == 0.f)
+	if (bLanding && !bLandSeek && ShipVel.Z < 0.f && ShipYaw == 0.f && ShipPitch == 0.f && ShipRoll == 0.f)
 	{
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 		const FVector P = LaunchStart + ShipOffset;
 		if (W && W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height <= WaterLevel + 1)
 		{
-			bLanding = false;
-			if (R) { R->ShowMessage(TEXT("NON SUL MARE: CERCA TERRA"), 2.5f, true); }
+			// (Claude di Simo) sotto c'e' il mare (dopo un viaggio si arriva spesso sul mare ai bordi del pianeta):
+			// invece di annullare, la nave cerca la terra piu' vicina, ci vola sopra da sola e poi si posa
+			bool bFound = false;
+			const int32 MyPlanet = EyeTerra::PlanetAtWorld(P.X);
+			for (int32 Ring = 1; Ring <= 200 && !bFound; ++Ring)
+			{
+				const double Rad = Ring * 40.0 * VoxelSize;
+				for (int32 a = 0; a < 32; ++a)
+				{
+					const double Ang = (a + (Ring % 2) * 0.5) * (2.0 * PI / 32.0);
+					const FVector Q = P + FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.0);
+					if (EyeTerra::PlanetAtWorld(Q.X) != MyPlanet) { continue; }
+					if (W->GetGen().Sample(FMath::FloorToInt(Q.X / VoxelSize), FMath::FloorToInt(Q.Y / VoxelSize)).Height > WaterLevel + 5)
+					{
+						// un po' piu' dentro la terra, cosi' tutta la pancia sta sul solido
+						LandSeekSpot = Q + (Q - P).GetSafeNormal2D() * 1500.f;
+						bFound = true;
+						break;
+					}
+				}
+			}
+			if (bFound)
+			{
+				bLandSeek = true;
+				if (R) { R->ShowMessage(FString::Printf(TEXT("SOTTO C'E' IL MARE: LA NAVE VOLA DA SOLA ALLA TERRA PIU' VICINA (%.1f KM) E SI POSA"), FVector::Dist2D(P, LandSeekSpot) / 100000.f), 3.f, true); }
+				UE_LOG(LogTemp, Display, TEXT("EyeShip: mare sotto la nave, si va alla terra a %.0f m"), FVector::Dist2D(P, LandSeekSpot) / 100.f);
+			}
+			else
+			{
+				bLanding = false;
+				if (R) { R->ShowMessage(TEXT("NON SUL MARE: CERCA TERRA"), 2.5f, true); }
+			}
 		}
 		else
 		{

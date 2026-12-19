@@ -53,6 +53,10 @@ struct FEyeCapital
 	bool bSinking = false;                  // (Edward) colpita a morte: precipita in fiamme
 	float HP = 30.f;                        // cannonate/razzi (1 l'una) o tante fucilate (0,05 l'una)
 	float SinkT = 0.f;
+	// (Claude di Simo) RAGGIUNGIBILE: quando ci voli vicino si ferma (posizione e rotta bloccate) e si puo' abbordare
+	bool bHeld = false;
+	FVector HeldPos = FVector::ZeroVector;
+	FRotator HeldRot = FRotator::ZeroRotator;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -96,6 +100,15 @@ public:
 	/** Le prove: abbatte con colpi veri (RayHit + TakeShot) il caccia i / la corazzata. Ritorna quanti colpi a segno. */
 	int32 DebugShoot(int32 Kind, int32 Shots);
 
+	// (Claude di Simo) LE CORAZZATE ESPLORABILI (l'interno e' Space/EyeSpacePirates, modo corazzata)
+	/** La corazzata (non in caduta) piu' vicina a P, se il suo scafo e' entro MaxDist: l'indice, se no -1. */
+	int32 FindCapitalNear(const FVector& P, float MaxDist) const;
+	FVector GetCapitalCenter(int32 i) const;
+	int32 GetCapitalSide(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Side : 0; }
+	bool IsCapitalSinking(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bSinking; }
+	/** Il reattore e' saltato: la corazzata esplode e precipita. */
+	void BlowCapital(int32 i);
+
 	bool bArtillery = true;
 
 private:
@@ -121,5 +134,6 @@ private:
 	float FlakTimer = 1.f;
 	float ArtilleryTimer = 25.f;
 	float LowPassTimer = 20.f;
+	bool bPlayerFlying = false;   // (Claude di Simo) in navetta o sulla nave-casa in volo: le corazzate vicine si fermano
 	float Time = 0.f;
 };

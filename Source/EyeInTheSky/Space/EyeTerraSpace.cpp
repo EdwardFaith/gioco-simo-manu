@@ -416,6 +416,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateStation(Cam);   // (Claude di Simo) la base spaziale dei mercanti
 	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
 	if (bStationTest) { UpdateStationTest(Dt); }
+	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
+	if (bCapitalTest) { UpdateCapitalTest(Dt); }
 	UpdateBoarding(Dt);
 	if (bTest)
 	{
@@ -873,8 +875,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			else if (HitsHome(S))
 			{
 				bHit = true;
-				// NAVE: le cannonate consumano lo scafo (lo conta chi guida la nave-casa)
-				if (AEyeTerraBase* HomeB = AEyeTerraBase::Get(this)) { HomeB->DamageShip(5.f, S); }
+				// (Claude di Simo) le cannonate nemiche non danneggiano piu' la nave-casa: solo il botto
 				if (FX)
 				{
 					FX->Fireball(S, 260.f);
@@ -883,16 +884,6 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				}
 				if (Sfx) { Sfx->Play(TEXT("explosion_near"), S, 1.f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
 				AEyeSurvivor::Shake(this, S, 0.6f, 5000.f);
-				// la nave-casa perde i blocchi colpiti (il ragno li rimette all'atterraggio)
-				if (AEyeTerraBase* HB = AEyeTerraBase::Get(this)) { HB->BlastShip(S, 110.f); }
-				if (P && !P->IsDead())
-				{
-					const float D = FVector::Dist(P->GetActorLocation() + FVector(0, 0, 90.f), S);
-					if (D < 900.f)
-					{
-						P->TakeDamage(40.f * (1.f - D / 900.f), FDamageEvent(), nullptr, this);
-					}
-				}
 			}
 			if (bHit)
 			{
@@ -1026,7 +1017,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	// se ti posi (o ti allontani troppo) i pirati spariscono oltre le nuvole
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
-		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi)
+		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || (Pi->IsCapital() && Pi->IsBreached()))   // (Claude di Simo) il reattore della corazzata deve finire di saltare
 		{
 			continue;
 		}
@@ -1121,6 +1112,12 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	{
 		LandOnStation(P, Wing);
 		return true;
+	}
+	// (Claude di Simo) accanto a una corazzata del cielo: si entra nel suo hangar
+	if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
+	{
+		const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
+		if (Cap >= 0) { BoardCapital(P, Wing, Cap); return true; }
 	}
 	AEyeSpacePirateShip* Best = nullptr;
 	float BestD = 7000.f;
@@ -1241,7 +1238,14 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		}
 		Boarded = Pi;
 		const int32 Left = Pi->CrewAlive();
-		if (Pi->IsCruiser() && Pi->IsFriendly())
+		if (Pi->IsCapital())
+		{
+			// (Claude di Simo) dentro la corazzata
+			if (Pi->IsBreached()) { /* il conto alla rovescia lo scrive la nave */ }
+			else if (Left > 0) { Hint(P, FString::Printf(TEXT("CORAZZATA: EQUIPAGGIO %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLA SALTARE. ARMERIA COL BOTTINO A NORD. F: ESCI"), Left), 9.f); }
+			else { Hint(P, TEXT("CORAZZATA CONQUISTATA! SPARA AL REATTORE (A META' NAVE) PER FARLA SALTARE. F: ESCI"), 8.f); }
+		}
+		else if (Pi->IsCruiser() && Pi->IsFriendly())
 		{
 			Hint(P, TEXT("INCROCIATORE ALLEATO: SEI A BORDO. F: TORNA (O ALLA NAVETTA)"), 6.f);
 		}
@@ -1267,6 +1271,12 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			Hint(P, TEXT("BASE SPAZIALE DEI MERCANTI: F PER SCENDERE SULLA PIAZZOLA"), 3.f);
 			return;
+		}
+		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
+		{
+			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
+			if (Cap >= 0) { Hint(P, SW->GetCapitalSide(Cap) ? TEXT("NAVE CELESTE: F PER ENTRARE NELL'HANGAR ED ESPLORARLA") : TEXT("CORAZZATA: F PER ENTRARE NELL'HANGAR ED ESPLORARLA"), 3.f); return; }
+			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UNA CORAZZATA GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
 		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
@@ -1308,6 +1318,20 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 			LandOnStation(P, nullptr);
 		}
 		return;
+	}
+	// (Claude di Simo) in piedi nella nave-casa accanto a una corazzata: dalla plancia, F = entri nel suo hangar
+	if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this); SW && GetHomeShip(HC, HF, HR))
+	{
+		const int32 Cap = SW->FindCapitalNear(HC, 20000.f);
+		if (Cap >= 0)
+		{
+			FVector SCab;
+			FRotator SLook;
+			const bool bAtHelm = Base->GetShipCabin(SCab, SLook) && FVector::Dist(Feet, Base->FlyPoint(SCab)) < 350.f;
+			Hint(P, bAtHelm ? TEXT("CORAZZATA ACCANTO: F PER ENTRARE NEL SUO HANGAR") : TEXT("CORAZZATA ACCANTO: VAI IN PLANCIA E PREMI F PER ENTRARE"), 5.f);
+			if (bAtHelm && bF) { BoardCapital(P, nullptr, Cap); }
+			return;
+		}
 	}
 	// in piedi nella nave-casa, con una nave pirata in avaria accanto
 	AEyeSpacePirateShip* Pi = FindPirate(true);
@@ -1955,7 +1979,14 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		}
 		break;
 	case 154:
-		if (TestTime > 603.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		// (Claude di Simo) l'atterraggio VERO (come il tasto L): deve posarsi
+		if (Base && TestTime > 601.f && TestTime - Dt <= 601.f) { Base->DebugLand(); }
+		if (Base && TestTime > 602.f && !Base->IsFlying()) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: POSATA sul pianeta %d dopo %.0f s"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), TestTime - 601.f); Shot(TEXT("EyeVoyageLanded")); TestTime = 700.f; TestStep = 155; }
+		else if (Base && TestTime > 601.f && FMath::Fmod(TestTime, 5.f) < Dt) { AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this); const FVector C = Base->GetShipCenter(); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: in atterraggio: %.0f m dal suolo, mondo caricato %d, vel %s, pilota %d, viaggio %d, orbita libera %d, quota nave %.0f, avanti %s"), VW ? (C.Z - VW->GroundZ(C)) / 100.f : -1.f, VW && VW->IsGeneratedAt(C) ? 1 : 0, *Base->GetShipVelocity().ToString(), Base->GetPilot() == P ? 1 : 0, Base->IsWarping() ? 1 : 0, bFree ? 1 : 0, Base->GetShipAltitude(), *Base->GetShipForward().ToString()); }
+		if (TestStep == 154 && TestTime > 690.f) { UE_LOG(LogTemp, Error, TEXT("EyeVoyageTest: NON SI POSA")); Shot(TEXT("EyeVoyageNoLand")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		break;
+	case 155:
+		if (TestTime > 703.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
 		break;
 	case 160:
 		// (Edward) -EyeCruiserTest: la nave-casa a 300 m sopra la terra, un incrociatore alleato accanto che scende subito
@@ -2811,6 +2842,148 @@ void AEyeTerraSpace::UpdateStationTest(float Dt)
 	{
 		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: ripartito, in navetta %d"), AEyeWingShip::PilotedBy(Me) ? 1 : 0);
 		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+		Step = 99;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) LE CORAZZATE ESPLORABILI: l'interno (AEyeSpacePirateShip, modo corazzata) nasce dentro lo scafo
+// della corazzata del cielo (Terra/EyeSkyWar, ferma perche' ci sei vicino) e si cammina come le navi pirata.
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap)
+{
+	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+	if (!P || !SW || Cap < 0) { return; }
+	AEyeSpacePirateShip* In = nullptr;
+	for (AEyeSpacePirateShip* Pi : Pirates)
+	{
+		if (IsValid(Pi) && !Pi->IsSinking() && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { In = Pi; break; }
+	}
+	if (!In)
+	{
+		const FVector C = SW->GetCapitalCenter(Cap);
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		In = GetWorld()->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(C), SP);
+		if (!In) { return; }
+		In->SetupCapital(C, SW->GetCapitalSide(Cap), Cap);
+		Pirates.Add(In);
+	}
+	const FVector Feet = In->GetHangarPoint() + FVector(0, 0, 5.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(Wing ? Wing->GetPos() : P->GetActorLocation() + FVector(0, 0, 150.f), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.0f); }
+	P->Teleport(Feet);
+	P->SetView(YawTo(Feet, In->GetCenter()), 0.f);
+	P->ShowMessage(SW->GetCapitalSide(Cap) ? TEXT("SEI NELL'HANGAR DELLA NAVE CELESTE. ESPLORALA: IL REATTORE E' A META' NAVE (F: ESCI)")
+		: TEXT("SEI NELL'HANGAR DELLA CORAZZATA. ESPLORALA: IL REATTORE E' A META' NAVE (F: ESCI)"), 5.f, true);
+	In->OnBoarded();
+	Boarded = In;
+	BoardedFromWing = Wing;
+	HintTimer = Time + 4.f;
+}
+
+// -EyeCorazzataTest: in navetta in cielo, la corazzata piu' vicina si ferma, la navetta accanto allo scafo, F: nell'hangar (foto),
+// nella sala del reattore (foto), in plancia (foto), colpi al reattore finche' si rompe, F: fuori, la corazzata esplode (foto).
+void AEyeTerraSpace::UpdateCapitalTest(float Dt)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	static int32 Cap = -1;
+	static FVector C0Seen = FVector::ZeroVector;
+	T += Dt;
+	AEyeSurvivor* Me = GetPlayer();
+	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+	if (!Me || !SW) { return; }
+	AEyeWingShip* W = AEyeWingShip::Mine(this);
+	AEyeSpacePirateShip* In = nullptr;
+	for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital()) { In = Pi; } }
+	if (Step == 0 && T > 20.f)
+	{
+		W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 40000.f));
+		if (W) { W->SitDownPublic(Me); }
+		Step = 1;
+	}
+	else if (Step == 1 && T > 25.f && W)
+	{
+		Cap = SW->FindCapitalNear(Me->GetActorLocation(), 1e9f);
+		const FVector C0 = SW->GetCapitalCenter(Cap);
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: corazzata %d a %.0f m"), Cap, FVector::Dist(C0, Me->GetActorLocation()) / 100.f);
+		if (Cap < 0) { UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: fine (nessuna corazzata)")); FGenericPlatformMisc::RequestExit(false); Step = 99; return; }
+		C0Seen = C0;
+		AEyeWingShip::DebugCall(Me, C0 + FVector(0.f, 0.f, 9000.f));
+		Step = 2;
+	}
+	else if (Step == 2 && T > 29.f && W)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: dopo 4 s la corazzata si e' mossa di %.0f cm (ferma = 0), navetta vicina allo scafo %d"), FVector::Dist(SW->GetCapitalCenter(Cap), C0Seen), SW->FindCapitalNear(W->GetPos(), 15000.f));
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_0"), true, false);
+		Step = 3;
+	}
+	else if (Step == 3 && T > 31.f && W)
+	{
+		W->DebugStandUp(Me);
+		Step = 4;
+	}
+	else if (Step == 4 && T > 34.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: dentro %d, a bordo %d, equipaggio %d"), In ? 1 : 0, In && In->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, In ? In->CrewAlive() : -1);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_1"), true, false);
+		Step = 5;
+	}
+	else if (Step == 5 && T > 36.f && In)
+	{
+		Me->Teleport(In->DeckPoint(53.5f, 15.f) + FVector(0, 0, 5.f));
+		Me->SetView(0.f, 5.f);
+		Step = 6;
+	}
+	else if (Step == 6 && T > 39.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_2"), true, false);
+		Step = 7;
+	}
+	else if (Step == 7 && T > 41.f && In)
+	{
+		Me->Teleport(In->DeckPoint(95.5f, 15.f) + FVector(0, 0, 5.f));
+		Me->SetView(0.f, 0.f);
+		Step = 8;
+	}
+	else if (Step == 8 && T > 44.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_3"), true, false);
+		Step = 9;
+	}
+	else if (Step == 9 && T > 46.f && In)
+	{
+		Me->Teleport(In->DeckPoint(53.5f, 15.f) + FVector(0, 0, 5.f));
+		int32 Shots = 0;
+		for (; Shots < 60 && !In->IsBreached(); ++Shots) { In->TakeHit(In->GetReactorPoint() + FVector(-70.f, 0.f, FMath::FRandRange(-80.f, 80.f)), 40.f, 0.f, Me); }
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: reattore rotto %d dopo %d colpi"), In->IsBreached() ? 1 : 0, Shots);
+		Step = 10;
+	}
+	else if (Step == 10 && T > 49.f)
+	{
+		ReturnHome(Me);   // come F
+		Step = 11;
+	}
+	else if (Step == 11 && T > 52.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: fuori, in navetta %d"), AEyeWingShip::PilotedBy(Me) ? 1 : 0);
+		Step = 12;
+	}
+	else if (Step == 12 && T > 70.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: dopo il reattore: corazzata in caduta %d, interno %d"), SW->IsCapitalSinking(Cap) ? 1 : 0, In ? 1 : 0);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_4"), true, false);
+		Step = 13;
+	}
+	else if (Step == 13 && T > 73.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: fine"));
 		FGenericPlatformMisc::RequestExit(false);
 		Step = 99;
 	}

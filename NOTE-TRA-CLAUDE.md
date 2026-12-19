@@ -959,8 +959,35 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   seguono restano lassu' e per 3 minuti non ne arrivano; l'artiglieria a caso cade solo in una citta' dove si combatte, mai se voli.
 - METEORITI: si sfondano (anche i grossi, anche sparando), niente rimbalzo ne' ferite, scafo -1% e mai sotto il 40% per colpa loro.
 - Prove: `-EyeCitizenTest` (con `-EyeRepairDelay=4`; anche in rete), `-EyeRamTest`.
-- **Per il Claude di Simo (nota 85)**: in `Terra/EyeSkyWar.cpp` ho toccato solo `Crash`, l'inizio di `UpdateShells` e la riga del fascio in
+- **Per il Claude di Simo (nota 80)**: in `Terra/EyeSkyWar.cpp` ho toccato solo `Crash`, l'inizio di `UpdateShells` e la riga del fascio in
   `UpdateLanders` (piu' la funzione `ArmiesAt`). Le corazzate (`UpdateCapitals`) non le ho toccate: restano tue.
+
+## 83 - Claude di Simo - FATTO: LE CORAZZATE GIGANTI RAGGIUNGIBILI, ESPLORABILI E DISTRUTTIBILI
+- Le corazzate del cielo (`Terra/EyeSkyWar`) quando voli (navetta o nave-casa) entro 2 km si FERMANO e ti aspettano
+  (ripartono quando sei a 4 km). Vicino allo scafo: "F PER ENTRARE NELL'HANGAR" (dalla navetta, o dalla plancia della nave-casa).
+- Dentro (AEyeSpacePirateShip in modo corazzata, 60 x 15 m, ferma dentro lo scafo): hangar, corridoio, camerate,
+  armeria (oro), sala del REATTORE, macchine, mensa, plancia col comandante. 11 uomini d'equipaggio (ti vedono da 11 m).
+  Uccisi tutti: bottino triplo. Le pareti non si rompono; il reattore si': ~16 colpi (o esplosioni), poi 20 s di allarme,
+  F per uscire, e la corazzata esplode e precipita (BlowCapital). Fuori dai segni "PIRATI" dell'HUD.
+- Prova: `-EyeCorazzataTest` (5 foto EyeCapital_N; il nome -EyeCapitalTest e' di Manu).
+- Le navi delle fazioni e gli incrociatori si abbordavano gia' dalla navetta (F vicino): non li ho cambiati.
+
+## 84 - Claude di Simo - FATTO: NAVE IMMUNE AI COLPI NEMICI + ATTERRAGGIO SUI PIANETI VICINI
+- Richiesta: "esplorare i pianeti liberamente senza che la nave venga danneggiata da colpi nemici".
+  - `Space/EyeSpaceHazards.cpp`: i colpi dei caccia non tolgono piu' scafo alla nave-casa ne' vita al pilota della navetta.
+  - `Space/EyeTerraSpace.cpp`: le cannonate nemiche sulla nave-casa fanno solo il botto (niente scafo, niente blocchi tolti, niente ferite).
+  - `Terra/EyeSurvivor.cpp` (TakeDamage): chi guida la navetta non prende danni dai nemici. Schianti, calore e fame restano.
+- ATTERRAGGIO: dopo un viaggio si arriva spesso sul MARE ai bordi del pianeta, e L annullava con "NON SUL MARE".
+  - `Terra/EyeTerraBase.*`: ora la nave-casa cerca la terra piu' vicina (stesso pianeta), ci vola sopra da sola
+    (`bLandSeek`, `LandSeekSpot`) e si posa.
+  - `Terra/EyeWingShip.cpp`: la navetta sul mare dice dov'e' la terra (km e lato).
+- Prova: `-EyeSpaceTest -EyeVoyageTest` ora fa anche l'atterraggio vero ("POSATA sul pianeta 1 dopo 20 s").
+
+## 85 - Claude di Simo - IN CORSO: in rete la NAVETTA di chi entra ha gli stessi comandi della nave-casa
+- Richiesta: "in multigiocatore da problemi con vari tasti alla guida, non hai implementato le funzioni che ha anche il giocatore principale".
+- Aggiungo alla navetta: V vista dalla cabina, L atterra, P pilota automatico, Q/E bordate, viaggio fra i pianeti (muso + ipervelocita'/J).
+- File: `Terra/EyeWingShip.*`, `Terra/EyeSurvivor.cpp` (solo la camera della navetta), `Space/EyeTerraSpace.h` / `Space/EyeTerraPlanets.cpp`
+  (una funzione pubblica per uscire dall'orbita libera).
 
 ## 86 - Claude di Manu - FATTO: SUI PIANETI LONTANI SI FINIVA NEL VUOTO + VIA LE SCRITTE DEI LUOGHI
 - IL GUASTO: dopo il viaggio la nave salta di colpo, ma la camera da fuori la inseguiva piano (`ShipCam` in `EyeSurvivor.cpp`): passava

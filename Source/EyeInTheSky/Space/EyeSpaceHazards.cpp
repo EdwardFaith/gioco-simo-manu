@@ -477,8 +477,8 @@ void AEyeSpaceHazards::UpdateBolts(float Dt)
 		if (bShip && FMath::PointDistToSegment(Ship, Prev, B.Pos) < ShipR)
 		{
 			AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
-			if (AEyeWingShip::PilotedBy(P)) { P->TakeDamage(4.f, FDamageEvent(), nullptr, nullptr); }
-			else if (AEyeTerraBase* Base = AEyeTerraBase::Get(this)) { Base->DamageShip(2.5f, B.Pos); }
+			// (Claude di Simo) i colpi nemici non fanno danni alla nave (ne' alla navetta): si esplorano i pianeti in pace
+			(void)P;
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(B.Pos, -B.Vel.GetSafeNormal(), 16, FLinearColor(1.f, 0.4f, 0.1f), 1500.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_hit"), B.Pos, 1.f, 1.f, 9000.f); }
 			AEyeSurvivor::Shake(this, B.Pos, 0.4f, 5000.f);

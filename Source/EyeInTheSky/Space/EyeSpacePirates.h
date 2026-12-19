@@ -45,6 +45,16 @@ public:
 	 *  bInCruiser: INCROCIATORE, una nave grande con ponte piano e piazzole dove si atterra, torre di comando e interni. */
 	void Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed, bool bInCruiser = false);
 	bool IsCruiser() const { return bCruiser; }
+	/** (Claude di Simo) L'INTERNO DI UNA CORAZZATA del cielo (Terra/EyeSkyWar, indice InCap): sta ferma dentro lo scafo, hangar,
+	 *  corridoio, armeria, camerate, sala del REATTORE, mensa, macchine e plancia. Distruggi il reattore: 20 s e salta tutto. */
+	void SetupCapital(const FVector& Center, int32 InSide, int32 InCap);
+	bool IsCapital() const { return bCapital; }
+	int32 GetCapitalIndex() const { return CapIndex; }
+	bool IsBreached() const { return bBreach; }
+	float GetBreachLeft() const { return BreachLeft; }
+	/** Dove si scende nell'hangar (e il punto del reattore, per le prove). */
+	FVector GetHangarPoint() const;
+	FVector GetReactorPoint() const;
 
 	// --- La cornice per camminarci sopra ---
 	const TMap<FIntVector, uint8>& GetCells() const { return Cells; }
@@ -136,6 +146,14 @@ private:
 	void Disable();
 	void SpawnCrew();
 	void GiveLoot(AEyeSurvivor* To);
+	void BuildCapital();
+	void UpdateCapital(float Dt, AEyeSurvivor* P);
+	bool bCapital = false;
+	int32 CapIndex = -1;
+	float ReactorHP = 450.f;
+	bool bBreach = false;
+	float BreachLeft = 0.f;
+	float AlarmT = 0.f;
 
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
 	UPROPERTY() TObjectPtr<UTextRenderComponent> Label;

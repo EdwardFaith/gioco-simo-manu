@@ -177,6 +177,9 @@ private:
 	void UpdateStation(const FVector& Cam);
 	void LandOnStation(AEyeSurvivor* P, class AEyeWingShip* Wing);
 	void UpdateStationTest(float Dt);   // -EyeStationTest
+	/** (Claude di Simo) LE CORAZZATE ESPLORABILI: entri nell'hangar della corazzata Cap di Terra/EyeSkyWar (l'interno nasce qui). */
+	void BoardCapital(AEyeSurvivor* P, class AEyeWingShip* Wing, int32 Cap);
+	void UpdateCapitalTest(float Dt);   // -EyeCapitalTest
 	UPROPERTY() TObjectPtr<class AEyeSpaceStation> Station;
 	int32 StationPlanet = -1;
 	bool bOnStation = false;
