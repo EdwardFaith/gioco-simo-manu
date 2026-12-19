@@ -1,5 +1,6 @@
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeCitizens.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -850,6 +851,17 @@ void AEyeVehicle::RunOver(float Dt)
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(It->GetCenter(), Fwd, 10, FLinearColor(0.6f, 0.04f, 0.03f), 600.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_flesh"), It->GetCenter(), 0.9f, 0.8f, 3000.f); }
 			if (Kind != EEyeVehicleKind::Tank) { Speed *= 0.85f; }
+		}
+	}
+	// (Claude di Simo) INVESTIRE LA GENTE: anche i civili per strada vengono travolti
+	if (AEyeCitizens* Cit = AEyeCitizens::Get(this))
+	{
+		const int32 N = Cit->RunOver(GetActorTransform(), HalfLen, HalfWid, Fwd * FMath::Sign(Speed));
+		if (N > 0)
+		{
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_flesh"), GetActorLocation() + Fwd * HalfLen, 0.9f, 0.8f, 3000.f); }
+			AEyeSurvivor::Shake(this, GetActorLocation(), 0.15f, 1200.f);
+			if (Kind != EEyeVehicleKind::Tank) { Speed *= 0.92f; }
 		}
 	}
 }

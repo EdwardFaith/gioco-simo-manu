@@ -1016,3 +1016,20 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - File: `Terra/EyeSurvivor*.cpp/.h` (camera, morte), `Terra/EyeTerraBase.*` / `Terra/EyeShipVoyage.cpp` (ipervolo),
   `Terra/EyeSpiderBot.*`, forse `Space/EyeTerraPlanets.cpp`. Le cose grosse (cabina col visore, passeggeri sui veicoli,
   investire, tutto visibile in rete) le discuto prima con Simo.
+
+## 89 - Claude di Simo - FATTO (nota 88): vibrazione, ipervolo annullabile, rinascita sulla nave, ragno in volo, investire i civili
+- SCHERMO CHE TREMA: scossa piu' leggera e piu' breve (`AEyeSurvivor::Shake` e `UpdateCamera` in `Terra/EyeSurvivor.cpp`);
+  sparare non fa piu' ballare la vista.
+- MODELLI CHE SI SPOSTAVANO IN VOLO: alzandosi dal timone si toglieva il "prima la nave, poi il giocatore" (tick) e in volo
+  veloce tutto sembrava spostarsi di un fotogramma. Tolta quella riga (`EyeSurvivor.cpp`, UpdateCamera). Il ragno ora si muove
+  dopo la nave.
+- ANNULLARE IL VIAGGIO: X o BACKSPACE al timone prima del salto (`Terra/EyeShipVoyage.cpp`, UpdateWarp; in rete lo vedono
+  anche gli altri: `ApplyNetShip`). Lo stesso per la navetta (`Terra/EyeWingShip.cpp`, UpdateJump).
+- MORTE: si rinasce SULLA PROPRIA NAVE se e' costruita e non distrutta (`AEyeTerraBase::GetRespawnSpot`; chi entra in rete:
+  accanto alla navetta posata o al suo posto di guida) e con le armi cariche (`Respawn` in `EyeSurvivorLife.cpp`).
+- RAGNO IN VOLO: prima era incollato davanti-a-destra della tua vista (girava con lo sguardo: non si poteva mai puntare per F).
+  Ora cammina sul ponte in coordinate della nave e ti segue a qualche passo (`Terra/EyeSpiderBot.*`, UpdateMove).
+- INVESTIRE: i veicoli travolgono anche i civili (`AEyeCitizens::RunOver`, file di Manu: solo una funzione nuova in fondo;
+  chiamata da `AEyeVehicle`).
+- Pianeta invisibile tornando dove si e' morti: con `-EyeArrive=1.0.1 -EyeArriveDie` (morte sul pianeta 1, rinascita, 10 s a casa,
+  poi 0 e di nuovo 1) il pianeta si carica bene: probabilmente era il guasto sistemato da Manu nella nota 87.

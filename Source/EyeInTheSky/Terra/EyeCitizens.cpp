@@ -785,6 +785,25 @@ void AEyeCitizens::Hit(int32 Id, const FVector& Point, bool bBlast)
 	}
 }
 
+int32 AEyeCitizens::RunOver(const FTransform& Vehicle, float HalfLen, float HalfWid, const FVector& Dir)
+{
+	int32 N = 0;
+	const FVector Ctr = Vehicle.GetLocation();
+	for (int32 i = 0; i < People.Num(); ++i)
+	{
+		const FCit& C = People[i];
+		if (!C.bUsed || !C.bAlive || FVector::DistSquared2D(C.Pos, Ctr) > FMath::Square(HalfLen + HalfWid + 300.f)) { continue; }
+		const FVector L = Vehicle.InverseTransformPosition(C.Pos);
+		if (FMath::Abs(L.X) < HalfLen + 40.f && FMath::Abs(L.Y) < HalfWid + 30.f && L.Z > -120.f && L.Z < 220.f)
+		{
+			// il colpo arriva dal muso, all'altezza delle gambe: cade all'indietro e perde qualche pezzo
+			Hit(FirstId + i, C.Pos + FVector(0, 0, 60.f) - Dir * 60.f, false);
+			++N;
+		}
+	}
+	return N;
+}
+
 void AEyeCitizens::Blast(const FVector& Center, float Radius)
 {
 	for (int32 i = 0; i < People.Num(); ++i)

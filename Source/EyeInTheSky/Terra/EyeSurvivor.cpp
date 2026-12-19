@@ -1024,7 +1024,7 @@ void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength,
 		const float D = FVector::Dist(It->GetActorLocation(), Pos);
 		if (D < InRadius)
 		{
-			It->Trauma = FMath::Min(1.2f, It->Trauma + Strength * (1.f - D / InRadius));
+			It->Trauma = FMath::Min(0.8f, It->Trauma + Strength * 0.6f * (1.f - D / InRadius));   // (Simo) scossa piu' leggera: si deve capire cosa succede
 		}
 	}
 }
@@ -1586,12 +1586,12 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	Camera->SetRelativeLocation(FVector(0.f, BobY * (1.f - AimAlpha), EyeHeight + StepSmooth + BobZ * (1.f - AimAlpha * 0.7f) + LandDip));
 
 	// Scossa (trauma^2, rumore morbido)
-	Trauma = FMath::Max(0.f, Trauma - Dt * 1.4f);
+	Trauma = FMath::Max(0.f, Trauma - Dt * 2.4f);   // (Simo) si spegne prima
 	ShakeTime += Dt;
 	const float T2 = Trauma * Trauma;
-	const float SP = FMath::PerlinNoise1D(ShakeTime * 18.f) * 6.f * T2;
-	const float SY = FMath::PerlinNoise1D(ShakeTime * 18.f + 50.f) * 6.f * T2;
-	const float SR = FMath::PerlinNoise1D(ShakeTime * 18.f + 100.f) * 8.f * T2;
+	const float SP = FMath::PerlinNoise1D(ShakeTime * 11.f) * 2.2f * T2;
+	const float SY = FMath::PerlinNoise1D(ShakeTime * 11.f + 50.f) * 2.2f * T2;
+	const float SR = FMath::PerlinNoise1D(ShakeTime * 11.f + 100.f) * 1.8f * T2;
 
 	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, 7.f);
 	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
@@ -1628,11 +1628,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			static const bool bCamLog = FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageTest"));
 			if (bCamLog) { static float CL = 0.f; CL += Dt; if (CL > 2.f) { CL = 0.f; FVector Cab; FRotator Lk; ShipB->GetShipCabin(Cab, Lk); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: occhi in plancia a %.0f cm dal sedile, corpo girato %.0f gradi dalla prua"), FVector::Dist(Camera->GetComponentLocation(), ShipB->FlyPoint(Cab)), FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw - ShipB->GetShipForward().Rotation().Yaw))); } }
 		}
-		else if (bTickAfterShip && ShipB == nullptr)
-		{
-			if (AEyeTerraBase* OldB = AEyeTerraBase::Get(this)) { RemoveTickPrerequisiteActor(OldB); }
-			bTickAfterShip = false;
-		}
+		// (Claude di Simo) qui prima si toglieva il "prima la nave, poi io": alzandosi dal timone il giocatore tornava a
+		// muoversi PRIMA della nave e in volo/ipervolo nave, ragno e altri sembravano spostarsi di un fotogramma. Resta.
 		if ((WingB && !bWingCab) || (bHelmShip && ShipB->IsThirdPerson()))
 		{
 			const FVector Center = WingB ? WingB->GetActorLocation() : ShipB->GetShipCenter();
@@ -1902,7 +1899,7 @@ void AEyeSurvivor::Fire()
 	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
 	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
 	CurrentSpread = FMath::Min(CurrentSpread + (G.bAuto ? 0.35f : 0.6f), 3.f);
-	Trauma = FMath::Min(1.f, Trauma + 0.06f + 0.34f * Weight);
+	Trauma = FMath::Min(0.35f, Trauma + 0.02f + 0.12f * Weight);   // (Simo) sparare non fa ballare lo schermo
 	// i colpi pesanti a terra ti spingono un poco indietro
 	if (Weight > 0.6f && !Driving.IsValid() && !bRiding)
 	{

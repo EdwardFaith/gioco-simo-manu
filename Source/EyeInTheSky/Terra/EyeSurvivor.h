@@ -329,6 +329,8 @@ public:
 	FVector GetBirthPoint() const { return BirthPoint; }
 	/** La nave e' esplosa nello spazio: si muore (lo zaino non resta nel vuoto) e si rinasce nella base della fazione. */
 	void DieInSpace(const FVector& From) { bSpaceDeath = true; Die(From); }
+	/** (Claude di Simo) prove: morire qui (come un colpo mortale). */
+	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
 	/** Apre una cassa (blocco): il bottino nello zaino, il resto per terra. */
 	void LootCrate(const FIntVector& V, uint8 Type, bool bBroken);
 	/** Il bottino trovato finora (per le prove e il ragno). */

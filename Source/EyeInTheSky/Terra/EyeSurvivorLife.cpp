@@ -2524,19 +2524,56 @@ void AEyeSurvivor::Respawn()
 	FVector At = BirthPoint;
 	float NewYaw = BirthYaw;
 	bool bBed = false;
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	// (Claude di Simo) SI RINASCE SULLA PROPRIA NAVE, se c'e' e non e' distrutta: chi ospita sulla nave-casa,
+	// chi entra in rete sulla sua navetta (posata: accanto; in volo: al posto di guida)
+	bool bOnShip = false;
+	AEyeWingShip* WingSpawn = nullptr;
+	if (!bSpaceDeath)
+	{
+		AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this);
+		FVector Spot; float SpotYaw = 0.f;
+		if (HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }   // morto al timone: prima ci si alza
+		if (HB && HB->GetRespawnSpot(Spot, SpotYaw)) { At = Spot; NewYaw = SpotYaw; bOnShip = true; }
+		else if (AEyeWingShip* WS = AEyeWingShip::Mine(this); WS && WS->GetDock() < 0)
+		{
+			const FVector C = WS->GetActorLocation();
+			if (WS->IsLanded())
+			{
+				const FVector Side = FRotator(0.f, WS->GetRot().Yaw + 90.f, 0.f).Vector();
+				At = C + Side * 900.f;
+				At.Z = W ? W->GroundZ(At) + 4.f : C.Z;
+				NewYaw = WS->GetRot().Yaw - 90.f;
+			}
+			else
+			{
+				At = C;
+				WingSpawn = WS;   // in volo: ci si siede subito al posto di guida
+				NewYaw = WS->GetRot().Yaw;
+			}
+			bOnShip = true;
+		}
+	}
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && !bOnShip)
 	{
 		FVector Bed;
 		if (!bSpaceDeath && B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
 		// (Manu) il letto del bunker sta sotto il porto spaziale: ci si risveglia fuori, nella capitale. Un letto tuo altrove vale sempre
 		if (bBed && BirthPoint.Z > 0.f && FVector::Dist2D(Bed, BirthPoint) < 110.f * VoxelSize && Bed.Z < BirthPoint.Z) { At = BirthPoint; bBed = false; }
 	}
-	if (W && !bBed && At.Z <= 0.f)
+	if (W && !bBed && !bOnShip && At.Z <= 0.f)
 	{
 		At.Z = W->GroundZ(At) + 4.f;
 	}
 	Teleport(At);
 	Yaw = NewYaw;
+	// (Claude di Simo) dopo la morte le armi sono di nuovo cariche, con la riserva piena
+	for (int32 g = 0; g < NumGuns; ++g)
+	{
+		if (Guns[g].bMelee) { continue; }
+		Guns[g].Ammo = Guns[g].Mag;
+		Guns[g].Reserve = FMath::Max(Guns[g].Reserve, Guns[g].MaxReserve);
+	}
+	ReloadTimer = 0.f;
 	Pitch = 0.f;
 	bDead = false;
 	Health = 100.f;
@@ -2558,6 +2595,14 @@ void AEyeSurvivor::Respawn()
 		if (AEyeTerraBase* Ship = AEyeTerraBase::Get(this)) { Ship->CallShip(this); }   // la nave torna da te
 		ShowMessage(TEXT("LA NAVE E' ESPLOSA NELLO SPAZIO. TI SVEGLI NELLA BASE DELLA TUA FAZIONE: LA NAVE TORNA QUI DA SOLA, IL RAGNO LA STA RIPARANDO."), 6.f, true);
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ti ho ripescato. La nave arriva: l'ho rattoppata io.")); }
+		return;
+	}
+	if (WingSpawn && !AEyeWingShip::PilotedBy(this)) { WingSpawn->SitDownPublic(this); }
+	UE_LOG(LogTemp, Display, TEXT("EyeRespawn: rinato %s a %s, munizioni piene"), bOnShip ? (WingSpawn ? TEXT("al posto di guida della navetta") : TEXT("sulla nave")) : (bBed ? TEXT("nel letto") : TEXT("alla base")), *At.ToCompactString());
+	if (bOnShip)
+	{
+		ShowMessage(FString(TEXT("TI SVEGLI SULLA TUA NAVE. ARMI CARICHE. ")) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 		return;
 	}
 	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : (BirthPoint.Z > 0.f ? TEXT("TI SVEGLI NELLA TUA CAPITALE. ") : TEXT("TI SVEGLI DOVE SEI NATO. "))) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);

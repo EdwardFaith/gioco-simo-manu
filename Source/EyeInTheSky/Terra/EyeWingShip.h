@@ -56,6 +56,8 @@ public:
 	/** Dove punta il muso (beccheggio, imbardata, rollio): la visuale del pilota ci resta agganciata. */
 	FRotator GetRot() const { return Rot; }
 	/** (Claude di Simo) V: vista dalla cabina (come la plancia della nave-casa) invece che da fuori. */
+	/** (Claude di Simo) posata a terra (per la rinascita accanto alla nave). */
+	bool IsLanded() const { return bLanded; }
 	bool IsCockpitView() const { return bCockpitView && bPiloted; }
 	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
 	bool IsJumping() const { return JumpTime >= 0.f; }

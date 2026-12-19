@@ -44,6 +44,8 @@ public:
 	/** Sta rimettendo a posto i blocchi: togliere una maceria non fa partire il controllo dei crolli. */
 	static bool IsRestoring();
 	void Blast(const FVector& Center, float Radius);
+	/** (Claude di Simo) un veicolo li investe: chi sta nella sagoma (coordinate del veicolo) viene travolto. Quanti. */
+	int32 RunOver(const FTransform& Vehicle, float HalfLen, float HalfWid, const FVector& Dir);
 
 	/** Per le prove. */
 	int32 NumAlive() const;

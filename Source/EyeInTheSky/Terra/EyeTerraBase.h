@@ -110,11 +110,14 @@ public:
 	/** (Edward) al timone in prima persona (V): guidi dalla plancia vera, quella di blocchi nella prua. */
 	bool IsCockpitView() const { return bFlying && bSeated && !bThirdPerson && !bWrecking; }
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
+	void DebugSitDown(AEyeSurvivor* By) { SitDown(By); }
 	void DebugSetShipYaw(float Y) { ShipYaw = Y; MakeShipQuat(); }
 	void DebugSetShipPitch(float P) { ShipPitch = P; MakeShipQuat(); }
 	bool GetShipCabin(FVector& OutPos, FRotator& OutLook) const;
 	/** (Edward) Gli occhi del pilota seduto, adesso, in volo (si muovono con la nave: la vista in plancia ci resta attaccata). */
 	bool GetPilotEye(FVector& OutPos) const;
+	/** (Claude di Simo) Dove si rinasce: in plancia, un passo dietro la consolle, se la nave e' costruita e non distrutta. */
+	bool GetRespawnSpot(FVector& OutPos, float& OutYaw) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
 	/** Dove stare in una stanza della nave (0 macchine, 1 officina, 2 soggiorno, 3 cucina, 4 camera, 5 plancia, 6 fuori). */

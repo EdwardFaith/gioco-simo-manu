@@ -95,6 +95,10 @@ private:
 	TArray<FLeg> Legs;
 
 	FVector Feet = FVector::ZeroVector;
+	/** (Claude di Simo) in volo: dove sta sulla nave, in coordinate della nave (cammina sul ponte, non si incolla alla tua vista). */
+	FVector ShipFeet = FVector::ZeroVector;
+	bool bShipFeet = false;
+	bool bAfterShipTick = false;
 	FVector Vel = FVector::ZeroVector;
 	float Yaw = 0.f;
 	float Walk = 0.f;

@@ -202,6 +202,24 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 	if (WarpTime >= 0.f)
 	{
 		WarpTime += Dt;
+		// (Claude di Simo) ANNULLARE IL VIAGGIO: X o BACKSPACE al timone, prima del salto. La nave resta dov'e'
+		{
+			const bool bHelmNow = Me && bSeated && Rider.Get() == Me && bOwner && !Me->IsInMenu();
+			if (bHelmNow && !bWarpJumped && WarpTarget != EyeBody && Me && FMath::Fmod(WarpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("X O BACKSPACE: ANNULLA IL VIAGGIO"), 1.6f, false); }
+			if (bHelmNow && (!bWarpJumped || WarpTarget == EyeBody) && PC && (PC->WasInputKeyJustPressed(EKeys::X) || PC->WasInputKeyJustPressed(EKeys::BackSpace)))
+			{
+				WarpTime = -1.f;
+				WarpCharge = 0.f;
+				bWarpJumped = true;
+				ShipVel = GetShipForward() * 2000.f;
+				FovKick = 0.f;
+				SendNetShip(0.f, true);
+				Me->ShowMessage(TEXT("VIAGGIO ANNULLATO"), 2.f, true);
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 2500.f, FLinearColor(0.7f, 0.85f, 1.f), 30.f, 6000.f, 0.3f); }
+				UE_LOG(LogTemp, Display, TEXT("EyeShip: viaggio annullato"));
+				return;
+			}
+		}
 		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.25f, 8000.f);   // (Edward) un fremito, non un terremoto
 		const bool bLong = WarpLength > 3.f;
 		// VERSO L'OCCHIO: a meta' viaggio si e' vicinissimi, la nave brucia; poi l'Occhio la respinge

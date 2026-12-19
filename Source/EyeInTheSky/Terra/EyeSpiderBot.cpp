@@ -252,7 +252,12 @@ void AEyeSpiderBot::OnRespawn()
 {
 	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	FVector Bed;
-	if (Base && Base->GetBed(Bed))
+	FVector Spot; float SpotYaw = 0.f;
+	if (Base && Base->GetRespawnSpot(Spot, SpotYaw))
+	{
+		Say(TEXT("Sei tornato. Ti ho riportato a bordo, armi cariche. Lo zaino e' rimasto la' fuori."));   // (Claude di Simo) si rinasce sulla nave
+	}
+	else if (Base && Base->GetBed(Bed))
 	{
 		Say(TEXT("Sei tornato. Al letto, come sempre. Meta' della roba e' rimasta la' fuori."));
 	}
@@ -636,15 +641,43 @@ void AEyeSpiderBot::UpdateMove(float Dt, AEyeSurvivor* P)
 	}
 	if (bStay) { Want = Feet; }
 	// in volo sulla nave-casa: ti sta accanto e basta (sotto i suoi piedi c'e' la nave, non il mondo)
-	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
+	// (Claude di Simo) prima era incollato davanti-a-destra della TUA VISTA: girando la testa girava con te e non
+	// si riusciva mai a puntarlo (F). Ora cammina sul ponte, in coordinate della nave: ti segue a qualche passo
+	// e resta fermo dov'e' se ti giri. Al timone sta accanto al sedile.
+	FVector AboardOff;
+	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying() && (SB->GetPilot() == P || SB->IsAboard(PF, AboardOff)))
 	{
-		Feet = PF + Right * 140.f + Fwd * 120.f;
+		const FVector LP = SB->FlyLocal(PF);
+		const FVector LFwd = FRotator(0.f, P->GetView().Yaw - SB->GetShipYaw(), 0.f).Vector();
+		const FVector LRight = FRotator(0.f, P->GetView().Yaw - SB->GetShipYaw() + 90.f, 0.f).Vector();
+		if (!bShipFeet || FVector::Dist(ShipFeet, LP) > 1800.f)
+		{
+			ShipFeet = LP + LRight * 160.f - LFwd * 60.f;   // appena salito (o rimasto indietro): accanto a te
+			bShipFeet = true;
+		}
+		const float LGap = FVector::Dist2D(ShipFeet, LP);
+		FVector LWant = ShipFeet;
+		if (LGap > 320.f) { LWant = LP + (ShipFeet - LP).GetSafeNormal2D() * 200.f; }
+		else if (LGap < 100.f) { LWant = LP + ((ShipFeet - LP).GetSafeNormal2D().IsNearlyZero() ? LRight : (ShipFeet - LP).GetSafeNormal2D()) * 170.f; }
+		FVector LD = LWant - ShipFeet;
+		LD.Z = 0.f;
+		const float LDist = LD.Size();
+		const float LStep = FMath::Min(LDist, 520.f * Dt);
+		const FVector Prev = ShipFeet;
+		if (LDist > 2.f) { ShipFeet += LD / LDist * LStep; }
+		ShipFeet.Z = FMath::FInterpTo(ShipFeet.Z, LP.Z, Dt, 10.f);   // sullo stesso ponte su cui stai tu
+		Speed = Dt > 0.f ? FVector::Dist2D(Prev, ShipFeet) / Dt : 0.f;
+		Walk += Dt * (Speed / 55.f);
 		Vel = FVector::ZeroVector;
-		Speed = 0.f;
-		SetActorLocationAndRotation(Feet, FRotator(0.f, Yaw, 0.f));
-		Body->SetRelativeLocation(FVector(0, 0, 62.f + FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f) * 1.5f));
+		Feet = SB->FlyPoint(ShipFeet);
+		const FVector LLook = Speed > 40.f ? (ShipFeet - Prev) : (LP - ShipFeet);
+		if (!LLook.IsNearlyZero()) { Yaw = FMath::FixedTurn(Yaw, LLook.Rotation().Yaw + SB->GetShipYaw(), 360.f * Dt); }
+		SetActorLocationAndRotation(Feet, SB->GetShipTilt() * FRotator(0.f, Yaw, 0.f).Quaternion());
+		const float Bob = FMath::Sin(Walk * 2.f) * FMath::Min(1.f, Speed / 300.f) * 4.f;
+		Body->SetRelativeLocation(FVector(0, 0, 62.f + Bob + FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f) * 1.5f));
 		return;
 	}
+	bShipFeet = false;
 	FVector Delta = Want - Feet;
 	Delta.Z = 0.f;
 	const float Dist = Delta.Size();
@@ -739,6 +772,7 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	if (!bAfterShipTick) { if (AEyeTerraBase* SB = AEyeTerraBase::Get(this)) { AddTickPrerequisiteActor(SB); bAfterShipTick = true; } }   // (Claude di Simo) prima la nave, poi il ragno: in volo non trema
 	UpdateMove(DeltaSeconds, P);
 	UpdateLegs(DeltaSeconds);
 	UpdateLaser(DeltaSeconds, P);

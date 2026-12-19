@@ -209,6 +209,35 @@ void AEyeSpaceHazards::Tick(float Dt)
 					T = 0.f; ++Q; Step = Q >= UE_ARRAY_COUNT(Alts) ? 5 : 4;
 				}
 			}
+			// (Claude di Simo) -EyeArriveDie: sul primo pianeta si muore, si rinasce (sulla nave), si passa 10 s a casa
+			// (come chi rinasceva alla base) e si torna a bordo: poi il giro continua e si vede se quel pianeta si carica
+			else if (Step == 5 && T > 0.7f && At == 0 && FParse::Param(FCommandLine::Get(), TEXT("EyeArriveDie")) && !Me->IsDead() && Q < 100)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeArriveDie: muoio sul pianeta %d"), EyeTerra::PlanetAtWorld(Me->GetActorLocation().X));
+				Me->DebugDie(); Q = 100; Step = 20; T = 0.f;
+			}
+			else if (Step == 20 && T > 5.f)
+			{
+				Me->Respawn();
+				FVector Off;
+				UE_LOG(LogTemp, Display, TEXT("EyeArriveDie: rinato a %.0f m dal centro della nave, a bordo %d, pianeta %d"), FVector::Dist(Me->GetActorLocation(), B->GetShipCenter()) / 100.f, B->IsAboard(Me->GetActorLocation(), Off) ? 1 : 0, EyeTerra::PlanetAtWorld(Me->GetActorLocation().X));
+				FScreenshotRequest::RequestScreenshot(TEXT("Arr_Respawn"), true, false);
+				Step = 21; T = 0.f;
+			}
+			else if (Step == 21 && T > 3.f)
+			{
+				FVector Home = Me->GetBirthPoint();
+				if (Home.Z <= 0.f) { Home = Base0; }
+				Home.Z = W->GroundZ(Home) + 4.f;
+				Me->Teleport(Home);
+				Step = 22; T = 0.f;
+			}
+			else if (Step == 22 && T > 10.f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeArriveDie: a casa (pianeta %d): %s"), EyeTerra::PlanetAtWorld(Me->GetActorLocation().X), *W->DebugLoad());
+				B->DebugSitDown(Me);
+				Step = 5; T = 0.f;
+			}
 			else if (Step == 5 && T > 0.7f) { ++At; if (At >= List.Num()) { UE_LOG(LogTemp, Display, TEXT("EyeArrive: fine")); FGenericPlatformMisc::RequestExit(false); Step = 9; } else { Step = 1; T = 3.f; } }
 		}
 	}

@@ -697,6 +697,24 @@ void AEyeWingShip::StartJump(int32 Target, AEyeSurvivor* By)
 void AEyeWingShip::UpdateJump(float Dt, AEyeSurvivor* Me)
 {
 	JumpTime += Dt;
+	// (Claude di Simo) X o BACKSPACE prima del salto: viaggio annullato, si rallenta e si resta qui
+	if (!bJumped)
+	{
+		const APlayerController* JPC = Me ? Cast<APlayerController>(Me->GetController()) : nullptr;
+		if (JPC && (JPC->WasInputKeyJustPressed(EKeys::X) || JPC->WasInputKeyJustPressed(EKeys::BackSpace)))
+		{
+			JumpTime = -1.f;
+			bJumped = false;
+			Vel = Rot.Vector() * 2000.f;
+			Throttle = 2000.f;
+			JumpHold = 0.f;
+			if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->SetWingTrip(false); }
+			if (Me) { Me->ShowMessage(TEXT("VIAGGIO ANNULLATO"), 2.f, true); }
+			UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: annullato"));
+			return;
+		}
+		if (Me && FMath::Fmod(JumpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("X O BACKSPACE: ANNULLA IL VIAGGIO"), 1.2f, false); }
+	}
 	// OLTRE LA LUCE: dritta, veloce, con un fremito (il salto vero lo si fa a meta')
 	Vel = Rot.Vector() * 60000.f;
 	Pos += Vel * Dt;

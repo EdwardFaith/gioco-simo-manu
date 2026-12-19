@@ -1083,6 +1083,17 @@ bool AEyeTerraBase::GetShipCabin(FVector& OutPos, FRotator& OutLook) const
 	return true;
 }
 
+bool AEyeTerraBase::GetRespawnSpot(FVector& OutPos, float& OutYaw) const
+{
+	FVector Cab;
+	FRotator Look;
+	if (ShipStage < ShipStages || bWrecking || bLastLandWreck || ShipHull <= 0.f || !GetShipCabin(Cab, Look)) { return false; }
+	// come alzarsi dal timone: un passo verso poppa, dentro la nave (in volo la nave ti porta con se')
+	OutPos = FlyPoint(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f));
+	OutYaw = Look.Yaw + (bFlying ? ShipYaw : 0.f);
+	return true;
+}
+
 bool AEyeTerraBase::GetPilotEye(FVector& OutPos) const
 {
 	FVector Cab;
@@ -2092,6 +2103,10 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 			WarpLength = S.WarpLen;
 			WarpTime = S.WarpT;
 			bWarpJumped = true;
+		}
+		else if (S.Warp < 0 && WarpTime >= 0.f && WarpLength > 3.f)
+		{
+			WarpTime = -1.f;   // (Claude di Simo) il pilota ha annullato il viaggio (o e' finito): qui si smette di correre
 		}
 		if (S.bWreck && !bWrecking)
 		{
