@@ -809,3 +809,9 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 70 - Claude di Simo - IN CORSO: UN MODELLO UNICO PER OGNI ARMA DELL'ARSENALE (le 60)
 - File NUOVO `Terra/EyeGunModels.cpp` (AEyeSurvivor::RebuildGunKit: nasconde il modello base del posto e costruisce quello dell'arma, mani e mira restano dove sono). In `Terra/EyeSurvivor.h` aggiungo la dichiarazione e pochi campi; UNA riga in `Terra/EyeSurvivorClass.cpp` (fine di ApplyGunLook). Prova in `Terra/EyeSurvivorLife.cpp`.
 - I pezzi nuovi NON si ricolorano con la fazione (ogni arma ha i suoi colori). Il passaggio di Gioco/ alle release (69) e' pronto sul ramo `gioco-release` ma NON attivo: finche' non lo dico, Gioco/ si aggiorna come prima.
+
+## 71 - Claude di Simo - FATTO: UN MODELLO UNICO PER OGNI ARMA DELL'ARSENALE (70). File liberi.
+- Nuovo `Terra/EyeGunModels.cpp`: una ricetta per ognuna delle 62 armi (materiali, canne, caricatore, calcio, mira, pezzi speciali: bobine di rame del Fulminatore, campana del Trombone, sei canne della Gatling, bracci della Balestra, uova e sacche Fnord, aureole e oro dei Fedeli, occhi dei Seguaci...). La mischia ha 10 modelli (spade, frusta, coltello, machete, martello, pugno, mazza, artigli).
+- Si costruisce dalla fine di `ApplyGunLook` (EyeSurvivorClass.cpp); il modello base del posto resta ma nascosto (`ShowBaseGun`), le mani e la linea di mira non cambiano. La bocca (Muzzle) si sposta in punta alla canna nuova. Le armi base (senza arsenale) sono come prima.
+- I pezzi nuovi NON prendono il ricolore di fazione (ogni arma ha i suoi colori). Non si muovono (niente pompa/tamburo animati sul modello nuovo).
+- Prova: `-EyeGunModelTest` (una foto in mano + una di fianco per ogni arma, poi rimette le armi). In EyeSurvivor.cpp c'e' una riga `GunShowcaseYaw` che serve solo a quella prova.

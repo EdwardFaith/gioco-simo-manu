@@ -2310,6 +2310,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		const float Angle = (6 - G.Ammo) * 60.f + Kick * 30.f;
 		G.Moving->SetRelativeRotation(FRotator(0.f, 0.f, Angle));
 	}
+	if (GunShowcaseYaw != 0.f) { Off = FVector(62.f, -16.f, -3.f); Rot = FRotator(0.f, GunShowcaseYaw, 0.f); }   // (Claude di Simo) solo per la prova delle armi: di fianco
 	G.Model->SetRelativeLocationAndRotation(Off, Rot);
 
 	// Lo scarpone: calcio in avanti, oppure i pestoni dell'esecuzione

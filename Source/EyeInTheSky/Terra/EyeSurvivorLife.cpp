@@ -1230,6 +1230,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 {
 	for (float& Cd : PowerCD) { Cd = FMath::Max(0.f, Cd - Dt); }
 	UpdateEditorView(Dt);   // (Claude di Simo) negli editor i nemici vicini non coprono la visuale
+	UpdateGunKits(Dt);   // (Claude di Simo) il modello base resta nascosto sotto quello dell arma
 	// ENERGIA: dopo un attimo risale da sola (piu' in fretta col livello dei poteri)
 	if (EnergyWait > 0.f) { EnergyWait -= Dt; }
 	else if (PowerEnergy < 100.f) { PowerEnergy = FMath::Min(100.f, PowerEnergy + (9.f + 2.f * PowerLevel) * Dt); }
@@ -1385,6 +1386,59 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 				FGenericPlatformMisc::RequestExit(false);
 			}
 			++FS;
+		}
+	}
+	// -EyeGunModelTest: tutte le armi dell'arsenale in mano una dopo l'altra (Terra/EyeGunModels), una foto ciascuna.
+	// Alla fine le armi tornano quelle di prima.
+	static const bool bGunModelTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGunModelTest"));
+	if (bGunModelTest && !bRemote)
+	{
+		static int32 MS = -1;
+		static float MNext = 20.f;
+		static int32 MOrig[NumGuns];
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > MNext)
+		{
+			if (MS < 0)
+			{
+				for (int32 s = 0; s < NumGuns; ++s) { MOrig[s] = Guns[s].Arsenal; }
+				MS = 0;
+				MNext = Tm + 0.5f;
+				UE_LOG(LogTemp, Display, TEXT("EyeGunModelTest: %d armi"), EyeArsenal::Num());
+			}
+			else if (MS < EyeArsenal::Num() * 4)
+			{
+				const int32 Wi = MS / 4;
+				const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(Wi);
+				if (MS % 4 == 0)
+				{
+					GunShowcaseYaw = 0.f;
+					EquipArsenal(Wi, Wd.Slot);
+					SwitchTo(Wd.Slot);
+					Pitch = 4.f;
+					MNext = Tm + 1.1f;
+				}
+				else if (MS % 4 == 2) { GunShowcaseYaw = 90.f; MNext = Tm + 0.4f; }
+				else if (MS % 4 == 3) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeSide_%02d"), Wi), true, false); MNext = Tm + 0.3f; }
+				else
+				{
+					int32 Parts = 0;
+					if (GunKits.IsValidIndex(Wd.Slot) && GunKits[Wd.Slot]) { TArray<USceneComponent*> K; GunKits[Wd.Slot]->GetChildrenComponents(true, K); Parts = K.Num(); }
+					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeGun_%02d"), Wi), true, false);
+					UE_LOG(LogTemp, Display, TEXT("EyeGunModelTest: %02d %s (posto %d, in mano %d) pezzi %d, base nascosti %d"), Wi, Wd.Name, (int32)Wd.Slot, Current, Parts, KitHidden.IsValidIndex(Wd.Slot) ? KitHidden[Wd.Slot].Num() : -1);
+					MNext = Tm + 0.35f;
+				}
+			}
+			else
+			{
+				GunShowcaseYaw = 0.f;
+				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(MOrig[s] >= 0 ? MOrig[s] : -1, s); }
+				int32 Left = 0;
+				for (int32 s = 0; s < GunKits.Num(); ++s) { if (GunKits[s] && Guns[s].Arsenal < 0) { ++Left; } }
+				UE_LOG(LogTemp, Display, TEXT("EyeGunModelTest: fine, armi rimesse com'erano, modelli rimasti su armi base %d"), Left);
+				FGenericPlatformMisc::RequestExit(false);
+			}
+			++MS;
 		}
 	}
 	// -EyeHandAnimTest: le animazioni della mano (particelle di Fiamma, Gelo, Fulmine, Sanguisuga; Fiamma a meta' lancio; il cambio potere)

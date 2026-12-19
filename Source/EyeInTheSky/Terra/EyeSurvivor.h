@@ -470,6 +470,16 @@ private:
 	TArray<TPair<TWeakObjectPtr<USceneComponent>, uint8>> HandBones;   // 0 mano destra, 1 avambraccio destro, 2 mano sinistra, 3 avambraccio sinistro
 	TArray<TWeakObjectPtr<USceneComponent>> FactionExtras;
 	int32 LookFaction = -1;
+	// (Claude di Simo) I MODELLI UNICI DELLE ARMI DELL'ARSENALE (Terra/EyeGunModels.cpp): il modello base del posto
+	// si nasconde e al suo posto c'e' quello dell'arma (mani e linea di mira restano dove sono)
+	void RebuildGunKit(int32 Slot);
+	void ShowBaseGun(int32 Slot, bool bShow);
+	void UpdateGunKits(float Dt);
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> GunKits;
+	TArray<TArray<TWeakObjectPtr<UPrimitiveComponent>>> KitHidden;
+	TArray<FVector> BaseMuzzle;
+	float KitCheck = 0.f;
+	float GunShowcaseYaw = 0.f;   // la prova -EyeGunModelTest mostra l arma di fianco
 	int32 PowerExtrasStart = 0;   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();

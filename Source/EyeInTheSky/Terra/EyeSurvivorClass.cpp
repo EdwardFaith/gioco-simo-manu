@@ -62,6 +62,7 @@ void AEyeSurvivor::ApplyGunLook(int32 Slot)
 			if (H) { H->SetHiddenInGame(bBlade); }
 		}
 	}
+	RebuildGunKit(Slot);   // (Claude di Simo) il modello unico dell arma: Terra/EyeGunModels.cpp
 }
 
 bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
