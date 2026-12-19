@@ -582,13 +582,10 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	if (!bMenu && !bScoped) { DrawScanner(P); }
-	// Segnalini a schermo: l'obiettivo del ragno e la cassa che sente
-	FVector Wp;
-	FString WpLabel;
-	const bool bWp = Bot && Bot->GetWaypoint(Wp, WpLabel);
+	// Segnalini a schermo. (Manu) Niente piu' scritte dei luoghi (SUPERMERCATO, METRO, CASSA...): restano solo quelli
+	// che scegli tu (la meta del telefono, il puntino della mappa) e gli alleati. L'obiettivo del ragno e' sulla mappa (M)
 	if (!bMenu && !bScoped)
 	{
-		if (bWp) { DrawMarker(P, Wp, WpLabel, CGold); }
 		// FASE C: la meta del telefono (per un pianeta: il segno nel cielo, dove lo vedi)
 		EyePhone::FDest Goal;
 		if (EyePhone::Resolve(P, (EyePhone::EKind)P->GetPhoneKind(), P->GetPhoneId(), Goal))
@@ -616,11 +613,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			// solo gli alleati della tua fazione hanno il segno (gli altri li riconosci dal corpo)
 			if (*It == P || !It->IsRemoteCopy() || It->GetFaction() != P->GetFaction()) { continue; }
 			DrawMarker(P, It->GetNameAnchor(), EyeNet::NameOf(*It), It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : EyeFaction::Color(P->GetFaction()));
-		}
-		FVector Crate;
-		if (Bot && Bot->GetCrateHint(Crate) && (!bWp || FVector::Dist(Crate, Wp) > 300.f) && FVector::Dist(Crate, P->GetActorLocation()) < 2500.f)
-		{
-			DrawMarker(P, Crate, TEXT("CASSA"), FLinearColor(0.8f, 0.55f, 0.3f, 0.85f));
 		}
 	}
 
@@ -880,7 +872,9 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		FVector Bed, Yard;
 		if (Base && Base->GetBed(Bed)) { Pin(Bed, TEXT("L"), CBone); }
 		if (Base && Base->GetObjectLocation(EyeItems::B_Shipyard, Yard)) { Pin(Yard, TEXT("N"), FLinearColor(0.4f, 1.f, 0.5f)); }
-		if (bWp) { Pin(Wp, TEXT("V"), CGold); }
+		FVector Wp;
+		FString WpLabel;
+		if (Bot && Bot->GetWaypoint(Wp, WpLabel)) { Pin(Wp, TEXT("V"), CGold); }   // l'obiettivo: solo il segno, senza scritta
 	}
 
 	// L'ora e il bioma (in alto a destra della bussola)
@@ -1142,7 +1136,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				const bool bAim = Sp->GetAimedPlanet() == M.Index;
 				const FLinearColor C = bAim ? FLinearColor(0.7f, 0.9f, 1.f) : FLinearColor(PI2.Atmo.R, PI2.Atmo.G, PI2.Atmo.B, 0.7f);
 				const FString Eta = FString::Printf(TEXT("  VIAGGIO %d s"), FMath::RoundToInt(Sp->VoyageSeconds(EyeTerra::PlanetAtWorld(Cam.X), M.Index)));
-					Text(FString::Printf(TEXT("%s  %.0f km%s"), *PI2.Name, (float)(M.Distance / 100000.0), *Eta), S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
+				if (!bAim) { continue; }   // (Manu) il nome solo del pianeta che guardi, non di tutti
+				Text(FString::Printf(TEXT("%s  %.0f km%s"), *PI2.Name, (float)(M.Distance / 100000.0), *Eta), S.X, S.Y - 30.f * U, C, (bAim ? 0.8f : 0.55f) * U, true);
 				if (bAim)
 				{
 					Text(PI2.Desc, S.X, S.Y + 4.f * U, CBone, 0.5f * U, true);

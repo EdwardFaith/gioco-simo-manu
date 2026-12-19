@@ -397,6 +397,22 @@ float AEyeVoxelWorld::GroundNear(const FVector& P, float Up) const
 	return (V.Z + 1) * VoxelSize;
 }
 
+FString AEyeVoxelWorld::DebugLoad() const
+{
+	int32 Gen1 = 0, Mesh1 = 0;
+	const FIntPoint Ce(FloorDiv(FMath::FloorToInt(Focus.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(Focus.Y / VoxelSize), ChunkSize));
+	int32 NearGen = 0, NearMesh = 0;
+	for (const TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		const bool bG = It.Value->bGenerated, bM = It.Value->MeshedMask == 0xFF;
+		Gen1 += bG; Mesh1 += bM;
+		if ((It.Key - Ce).SizeSquared() <= 16) { NearGen += bG; NearMesh += bM; }
+	}
+	return FString::Printf(TEXT("colonne %d fatte %d disegnate %d; vicine (49) fatte %d disegnate %d; in lavoro %d e %d; spento %d; lontano acceso %d pezzi %d/%d visto %d, in lavoro %d/%d; fuoco %s"),
+		Columns.Num(), Gen1, Mesh1, NearGen, NearMesh, GenInFlight, MeshInFlight, bSuspended ? 1 : 0, bFarShown ? 1 : 0,
+		FarNear->GetNumSections(), FarFar->GetNumSections(), FarFar->IsVisible() ? 1 : 0, bFarNearPending ? 1 : 0, bFarFarPending ? 1 : 0, *Focus.ToCompactString());
+}
+
 bool AEyeVoxelWorld::IsShownAt(const FVector& P) const
 {
 	return bHasFocus && FVector::Dist2D(P, Focus) < (LoadRadius - 0.5) * ChunkSize * VoxelSize && IsGeneratedAt(P);

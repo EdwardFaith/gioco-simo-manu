@@ -1640,7 +1640,9 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			const float ShipSpd = WingB ? WingB->GetVelocity().Size() : ShipB->GetShipVelocity().Size();
 			const float Back = FMath::Clamp(ShipSpd * 0.05f, 0.f, 2600.f);
 			const FVector Want = Center - Dir * (5600.f + Back) + FVector(0.f, 0.f, 1500.f);
-			ShipCam = bShipCamOn ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
+			// (Manu) un salto (viaggio fra i pianeti, giro del bordo) non si insegue: la camera va subito con la nave. Prima
+			// restava indietro di decine di km e il gioco credeva di stare su un altro pianeta: si scendeva nel vuoto
+			ShipCam = bShipCamOn && FVector::DistSquared(ShipCam, Want) < FMath::Square(150000.0) ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
 			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
 			if (!bShipCamOn) { CamPrevYaw = Yaw; CamPrevSpd = ShipSpd; CamBank = 0.f; }
 			bShipCamOn = true;

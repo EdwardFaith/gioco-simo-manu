@@ -246,35 +246,9 @@ UStaticMeshComponent* AEyeTerraPlaces::Box(USceneComponent* Parent, const FVecto
 
 void AEyeTerraPlaces::BuildSpire(const FPlace& P)
 {
-	// La guglia: dalla cima della torre di blocchi (al tetto del mondo) sale
-	// ancora per chilometri, sempre piu' sottile, con anelli d'oro; in cima
-	// un'aureola enorme.
+	// (Manu) la guglia luminosa di 1,3 km con l'aureola non c'e' piu': chiesto, niente raggi di luce verso il cielo.
+	// Resta la torre di blocchi dei celesti
 	Spires.Add(P.Id);
-	const FVector Base(P.Center.X * VoxelSize + 25.f, P.Center.Y * VoxelSize + 25.f, (WorldHeight - 2) * VoxelSize);
-	USceneComponent* R = NewRoot(Base);
-	const FLinearColor White(0.85f, 0.84f, 0.8f), Gold(1.f, 0.72f, 0.25f);
-	float Z = 0.f;
-	float Rad = 700.f;
-	for (int32 s = 0; s < 8; ++s)
-	{
-		const float H = 16000.f;
-		UStaticMeshComponent* M = Box(R, FVector(0, 0, Z + H * 0.5f), FVector(Rad * 2.f, Rad * 2.f, H), White, 0.4f, 0.f, 0.6f + s * 0.15f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		M->bNeverDistanceCull = true;
-		M->SetCastShadow(false);
-		UStaticMeshComponent* Ring = Box(R, FVector(0, 0, Z + H), FVector(Rad * 3.2f, Rad * 3.2f, 300.f), Gold, 0.3f, 1.f, 5.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		Ring->bNeverDistanceCull = true;
-		Ring->SetCastShadow(false);
-		Z += H;
-		Rad *= 0.82f;
-	}
-	// l'aureola in cima
-	for (int32 i = 0; i < 28; ++i)
-	{
-		const float A = i * 2.f * PI / 28.f;
-		UStaticMeshComponent* M = Box(R, FVector(FMath::Cos(A) * 9000.f, FMath::Sin(A) * 9000.f, Z + 2000.f), FVector(2200, 600, 600), Gold, 0.3f, 0.f, 12.f, FRotator(0.f, A * 57.2958f + 90.f, 0.f));
-		M->bNeverDistanceCull = true;
-		M->SetCastShadow(false);
-	}
 }
 
 void AEyeTerraPlaces::BuildWonder(const FPlace& P)
@@ -468,17 +442,6 @@ void AEyeTerraPlaces::Activate(FActive& A)
 	}
 	case EPlace::Supermarket:
 	{
-		// l'insegna
-		USceneComponent* Root = NewRoot(FVector(CX * VoxelSize, (P.Center.Y - P.Floor - 0.6f) * VoxelSize, (G + 12.f) * VoxelSize), FRotator(0.f, -90.f, 0.f));
-		A.Roots.Add(Root);
-		UTextRenderComponent* T = NewObject<UTextRenderComponent>(this);
-		T->SetupAttachment(Root);
-		T->SetText(FText::FromString(TEXT("SUPERMERCATO")));
-		T->SetWorldSize(260.f);
-		T->SetHorizontalAlignment(EHTA_Center);
-		T->SetVerticalAlignment(EVRTA_TextCenter);
-		T->SetTextRenderColor(FColor(255, 40, 30));
-		T->RegisterComponent();
 		// lo schermo gigante sopra il tetto
 		AddScreen(A, FVector(CX * VoxelSize, (P.Center.Y - P.Floor + 1.f) * VoxelSize, (G + 10.f) * VoxelSize + 520.f), FRotator(0.f, -90.f, 0.f), FVector2D(1600.f, 900.f), true);
 		if (Rn.FRand() < 0.5f)
@@ -942,7 +905,6 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 		{
 			Visited.Add(P.Id);
 			Known.Add(P.Id, P);
-			Player->ShowMessage(FString(PlaceName(P.Type)).ToUpper(), 3.5f, true);
 			if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnPlaceFound(P); }
 		}
 		// vivo

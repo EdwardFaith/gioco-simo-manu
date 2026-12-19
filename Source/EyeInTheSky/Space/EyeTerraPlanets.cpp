@@ -525,7 +525,12 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 	{
 		const int32 Here = PlanetAtWorld(Cam.X);
 		if (bTrip || !InSystem(Here) || Cam.Z < OrbitIn + 20000.f) { return; }
-		if (const AEyeSurvivor* FP = GetPlayer(); FP && FP->GetActorLocation().Z < OrbitIn) { return; }   // appena rinato a terra: la camera e' ancora su
+		if (const AEyeSurvivor* FP = GetPlayer())
+		{
+			if (FP->GetActorLocation().Z < OrbitIn) { return; }   // appena rinato a terra: la camera e' ancora su
+			// (Manu) appena saltati su un altro pianeta: finche' la camera non e' arrivata anche lei non si sceglie la sfera
+			if (FVector::DistSquared(FP->GetActorLocation(), Cam) > FMath::Square(300000.0)) { return; }
+		}
 		FreeHere = Here;
 		FreeR = PlanetRadius(Here);
 		FreeCenter = FVector(Cam.X, Cam.Y, -FreeR);

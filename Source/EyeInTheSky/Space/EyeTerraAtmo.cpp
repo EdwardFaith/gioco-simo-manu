@@ -186,8 +186,6 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 		if (P && Time - AtmoMsgTime > 3.f)
 		{
 			AtmoMsgTime = Time;
-			const FString Name = Planet(PlanetAtWorld(Cam.X)).Name;
-			P->ShowMessage(bOrbitNow ? FString::Printf(TEXT("FUORI DALL'ATMOSFERA: %s E' SOTTO DI TE"), *Name) : FString::Printf(TEXT("INGRESSO NELL'ATMOSFERA DI %s"), *Name), 3.5f, true);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(bOrbitNow ? TEXT("power_blink") : TEXT("jet_pass"), 0.9f, bOrbitNow ? 0.6f : 0.8f); }
 			AEyeSurvivor::Shake(this, Cam, 0.4f, 1e9f);
 		}

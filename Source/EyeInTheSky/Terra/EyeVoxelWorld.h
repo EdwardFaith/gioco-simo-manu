@@ -185,6 +185,8 @@ public:
 
 	// --- Stato ---
 	int32 GetColumnCount() const { return Columns.Num(); }
+	/** Per le prove: cosa c'e' di caricato attorno a chi guarda (colonne, mesh, suolo lontano). */
+	FString DebugLoad() const;
 	int32 GetPendingCount() const { return GenInFlight + MeshInFlight; }
 	int32 GetFallingCount() const { return Falling.Num(); }
 	FVector GetFocus() const { return Focus; }

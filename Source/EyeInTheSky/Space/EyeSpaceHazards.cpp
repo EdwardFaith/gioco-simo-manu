@@ -160,6 +160,58 @@ void AEyeSpaceHazards::Tick(float Dt)
 			}
 		}
 	}
+	// -EyeArrive=4.10.14: il viaggio su quei pianeti e la discesa, con una foto e lo stato del mondo a ogni quota
+	static FString ArriveList;
+	static const bool bArrive = FParse::Value(FCommandLine::Get(), TEXT("EyeArrive="), ArriveList);
+	if (bArrive)
+	{
+		static TArray<FString> List;
+		static int32 Step = 0, At = 0, Q = 0;
+		static float T = 0.f;
+		static FVector Base0 = FVector::ZeroVector;
+		static const float Alts[] = { 2200.f, 500.f, 60.f };
+		AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		AEyeTerraBase* B = AEyeTerraBase::Get(this);
+		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		if (List.Num() == 0) { ArriveList.ParseIntoArray(List, TEXT(".")); }
+		T += Dt;
+		if (Me && B && W && List.Num())
+		{
+			const int32 Want = At < List.Num() ? FCString::Atoi(*List[At]) : 0;
+			const FVector C = B->GetShipCenter();
+			const float G = (float)FMath::Max(W->GetGen().Sample(FMath::FloorToInt(C.X / EyeTerra::VoxelSize), FMath::FloorToInt(C.Y / EyeTerra::VoxelSize)).Height, EyeTerra::WaterLevel) * EyeTerra::VoxelSize;
+			if (Step == 0 && Time > 18.f) { Base0 = C; B->DebugLaunch(Me); Step = 1; T = 0.f; }
+			else if (Step == 1 && T > 3.f) { B->DebugSetShipOffset(FVector(C.X - Base0.X, C.Y - Base0.Y, 400000.f)); Step = 2; T = 0.f; }
+			else if (Step == 2 && T > 2.5f) { B->DebugWarp(Want); Step = 3; T = 0.f; }
+			else if (Step == 3 && T > 3.f && !B->IsWarping()) { Step = 4; T = 0.f; Q = 0; }
+			else if (Step == 4)
+			{
+				// giu' a 250 m/s fino alla quota, poi 3 secondi fermi
+				const float Goal = G + Alts[Q] * 100.f;
+				const float Alt = AEyeTerraSpace::AltitudeOf(this, C);
+				static float NextLine = 0.f;
+				if (Time > NextLine)
+				{
+					NextLine = Time + 3.f;
+					FVector Fc = FVector::ZeroVector; double Fr = 0.0;
+					const bool bF = AEyeTerraSpace::GetFreeOrbit(this, Fc, Fr);
+					const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+					const FVector Cm = Pc && Pc->PlayerCameraManager ? Pc->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+					UE_LOG(LogTemp, Display, TEXT("EyeArrive: scendo su %d: quota %.0f m (voluta %.0f), nave %s, occhi %s, io %s, sfera %d centro %s raggio %.0f"), Want, Alt / 100.f, Goal / 100.f,
+						*C.ToCompactString(), *Cm.ToCompactString(), *Me->GetActorLocation().ToCompactString(), bF ? 1 : 0, *Fc.ToCompactString(), Fr);
+				}
+				if (Alt > Goal + 600.f) { FVector Fc; double Fr = 0.0; const FVector Down = AEyeTerraSpace::GetFreeOrbit(this, Fc, Fr) ? (Fc - C).GetSafeNormal() : -FVector::UpVector; B->DebugSetShipOffset(C - Base0 + Down * FMath::Min(FMath::Min(Dt, 0.1f) * 60000.f, Alt - Goal)); T = 0.f; }
+				Me->SetView(Me->GetView().Yaw, -25.f);
+				if (T > 2.f)
+				{
+					UE_LOG(LogTemp, Display, TEXT("EyeArrive: pianeta %d (voluto %d) a %.0f m dal suolo, orbita %d: %s"), EyeTerra::PlanetAtWorld(C.X), Want, (C.Z - G) / 100.f, AEyeTerraSpace::InOrbit(this) ? 1 : 0, *W->DebugLoad());
+					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Arr_%02d_%d"), Want, Q), true, false);
+					T = 0.f; ++Q; Step = Q >= UE_ARRAY_COUNT(Alts) ? 5 : 4;
+				}
+			}
+			else if (Step == 5 && T > 0.7f) { ++At; if (At >= List.Num()) { UE_LOG(LogTemp, Display, TEXT("EyeArrive: fine")); FGenericPlatformMisc::RequestExit(false); Step = 9; } else { Step = 1; T = 3.f; } }
+		}
+	}
 	if (!RockISM)
 	{
 		auto Make = [this](const TCHAR* Shape) -> UInstancedStaticMeshComponent*

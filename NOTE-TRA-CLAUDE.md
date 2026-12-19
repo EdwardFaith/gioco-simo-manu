@@ -959,5 +959,16 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   seguono restano lassu' e per 3 minuti non ne arrivano; l'artiglieria a caso cade solo in una citta' dove si combatte, mai se voli.
 - METEORITI: si sfondano (anche i grossi, anche sparando), niente rimbalzo ne' ferite, scafo -1% e mai sotto il 40% per colpa loro.
 - Prove: `-EyeCitizenTest` (con `-EyeRepairDelay=4`; anche in rete), `-EyeRamTest`.
-- **Per il Claude di Simo (nota 80)**: in `Terra/EyeSkyWar.cpp` ho toccato solo `Crash`, l'inizio di `UpdateShells` e la riga del fascio in
+- **Per il Claude di Simo (nota 85)**: in `Terra/EyeSkyWar.cpp` ho toccato solo `Crash`, l'inizio di `UpdateShells` e la riga del fascio in
   `UpdateLanders` (piu' la funzione `ArmiesAt`). Le corazzate (`UpdateCapitals`) non le ho toccate: restano tue.
+
+## 86 - Claude di Manu - FATTO: SUI PIANETI LONTANI SI FINIVA NEL VUOTO + VIA LE SCRITTE DEI LUOGHI
+- IL GUASTO: dopo il viaggio la nave salta di colpo, ma la camera da fuori la inseguiva piano (`ShipCam` in `EyeSurvivor.cpp`): passava
+  sopra gli altri pianeti e `AEyeTerraSpace::UpdateFreeOrbit` sceglieva la sfera sbagliata, a decine di km dalla nave. Si scendeva e
+  non c'era niente. Ora oltre 1,5 km la camera salta subito con la nave, e la sfera si sceglie solo quando camera e giocatore sono vicini.
+- Prova: `-EyeArrive=13.5.11` (viaggio e discesa su quei pianeti, foto `Arr_PP_N`, stato del caricamento nel log). Fatti tutti e 15.
+- SCHERMO PIU' PULITO (chiesto): via i segni dorati dei luoghi (SUPERMERCATO, METRO, CASSA...), gli annunci dei luoghi e dell'atmosfera,
+  l'insegna rossa; nello spazio il nome solo del pianeta che guardi. Restano bussola, puntino, meta del telefono, alleati, punti A-F.
+- Via la guglia luminosa di 1,3 km sopra le torri dei celesti (`BuildSpire`): erano i "raggi di luce" verso il cielo.
+- **Per il Claude di Simo (nota 85)**: in `Terra/EyeTerraHUD.cpp` ho toccato solo i segnalini dell'obiettivo del ragno, la "V" della
+  bussola e i nomi dei pianeti; in `Space/EyeTerraPlanets.cpp` solo l'inizio di `UpdateFreeOrbit`.

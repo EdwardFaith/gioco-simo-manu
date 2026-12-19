@@ -333,13 +333,13 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 		bDone = Inv.Get(Scrap) >= 10 && Inv.Get(Wood) >= 5;
 		break;
 	case 1:
-		Intro = TEXT("Le casse: F per aprirle, o spaccale. Te ne segno una.");
+		Intro = TEXT("Le casse: F per aprirle, o spaccale. Ce ne sono in giro.");
 		Objective = TEXT("APRI UNA CASSA");
 		if (bCrate) { Waypoint = CratePos; WaypointLabel = TEXT("CASSA"); bWaypoint = true; }
 		bDone = P->CratesOpened > 0;
 		break;
 	case 2:
-		Intro = TEXT("Senza cibo e acqua non duri. Fame Z, sete X. C'e' un supermercato: ti ci porto.");
+		Intro = TEXT("Senza cibo e acqua non duri. Fame Z, sete X. C'e' un supermercato: e' il segno dorato sulla mappa (M).");
 		Objective = FString::Printf(TEXT("SCATOLETTE %d/2   ACQUA %d/2"), FMath::Min(2, Inv.Get(Food)), FMath::Min(2, Inv.Get(Water)));
 		PointTo(EPlace::Supermarket, TEXT("SUPERMERCATO"));
 		bDone = Inv.Get(Food) >= 2 && Inv.Get(Water) >= 2;
