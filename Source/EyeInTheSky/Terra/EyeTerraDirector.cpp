@@ -967,6 +967,15 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 				}
 			}
 		}
+		// (Claude di Simo) i pezzi della base (torrette, fari, cancello, filo, fuoco): le pallottole nemiche li rovinano
+		if (!bDone && !B.bFriendly && !B.bCosmetic)
+		{
+			if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
+			{
+				FVector BHit;
+				if (Base->ShotObjects(A, End, B.Damage, BHit)) { bDone = true; End = BHit; if (FX) { FX->Sparks(BHit, -Dir, 6, FLinearColor(1.f, 0.7f, 0.3f), 600.f); } if (S) { S->Play(TEXT("impact_metal"), BHit, 0.6f, FMath::FRandRange(0.9f, 1.2f), 2500.f); } }
+			}
+		}
 		// I blocchi
 		if (!bDone && W)
 		{

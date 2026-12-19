@@ -311,6 +311,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		static int32 SStep = 0;
 		static TWeakObjectPtr<AEyeGiant> SG;
 		static float Top = 0.f, Ground = 0.f;
+		static FVector RideG0, RideP0;
 		AEyeSurvivor* SP = GetPlayer();
 		if (SP && SStep == 0 && Time > 22.f)
 		{
@@ -340,9 +341,16 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: lasciato cadere sulla testa: ora a %.0f m da terra (la cima e' a %.0f m)"), (SP->GetActorLocation().Z - Ground) / 100.f, (Top - Ground) / 100.f);
 			FScreenshotRequest::RequestScreenshot(TEXT("EyeSolid_Testa"), true, false);
+			RideG0 = SG->GetActorLocation(); RideP0 = SP->GetActorLocation();
+			SStep = 30;
+		}
+		else if (SStep == 30 && Time <= 32.f && SG.IsValid()) { SG->AddActorWorldOffset(FVector(250.f, 0.f, 0.f) * GetWorld()->GetDeltaSeconds()); SG->AddActorWorldRotation(FRotator(0.f, 6.f * GetWorld()->GetDeltaSeconds(), 0.f)); }   // il gigante cammina e gira (2,5 m/s)
+		else if (SP && SStep == 30 && Time > 32.f && SG.IsValid())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: in 4 s il gigante si e' spostato di %.1f m, il giocatore sopra di %.1f m (ora a %.0f m da terra)"), FVector::Dist2D(SG->GetActorLocation(), RideG0) / 100.f, FVector::Dist2D(SP->GetActorLocation(), RideP0) / 100.f, (SP->GetActorLocation().Z - Ground) / 100.f);
 			SStep = 3;
 		}
-		else if (SP && SStep == 3 && Time > 29.f && SG.IsValid())
+		else if (SP && SStep == 3 && Time > 33.f && SG.IsValid())
 		{
 			// dentro una gamba, all'altezza del ginocchio
 			const FBox B = SG->GetComponentsBoundingBox(true);
@@ -352,14 +360,14 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			SStep = 4;
 			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: messo dentro una gamba a %s"), *In.ToCompactString());
 		}
-		else if (SP && SStep == 4 && Time > 30.5f && SG.IsValid())
+		else if (SP && SStep == 4 && Time > 34.5f && SG.IsValid())
 		{
 			FVector C = SP->GetActorLocation() + FVector(0.f, 0.f, 90.f);
 			const bool bStill = EyeSolid::PushOut(this, C, 20.f);
 			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: dopo 1,5 s il giocatore e' ancora dentro il gigante? %d"), bStill ? 1 : 0);
 			SStep = 5;
 		}
-		else if (SStep == 5 && Time > 31.5f) { FGenericPlatformMisc::RequestExit(false); SStep = 6; }
+		else if (SStep == 5 && Time > 35.5f) { FGenericPlatformMisc::RequestExit(false); SStep = 6; }
 	}
 	// (Claude di Simo) -EyeNaveFill: mette armi e motori con l'editor (salvati in EyeNave.sav), poi esce: la partita dopo li deve ritrovare
 	static const bool bNaveFill = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFill"));
@@ -1010,7 +1018,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 					if (IsValid(ActorWho))
 					{
 						FPointDamageEvent Ev;
-						Ev.Damage = Cast<AEyeVehicle>(ActorWho) ? 900.f : 600.f;
+						Ev.Damage = Cast<AEyeVehicle>(ActorWho) ? 2000.f : 600.f;   // (Claude di Simo) un veicolo preso in pieno salta (anche il carro, 1600)
 						Ev.ShotDirection = B.Vel.GetSafeNormal();
 						Ev.HitInfo.ImpactPoint = ActorAt;
 						Ev.HitInfo.Location = ActorAt;

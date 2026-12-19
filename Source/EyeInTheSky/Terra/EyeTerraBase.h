@@ -239,6 +239,12 @@ public:
 	void BlastShip(const FVector& WorldPos, float Radius);
 	/** (Claude di Simo) un'esplosione vicino ai pezzi della base (torrette, fari, cancelli...): consuma la loro vita. */
 	void BlastObjects(const FVector& Center, float Radius, float Damage);
+	/** (Claude di Simo) Una pallottola nemica da A a B: prende un pezzo della base? (lo rovina; OutHit dove) */
+	bool ShotObjects(const FVector& A, const FVector& B, float Damage, FVector& OutHit);
+	/** (Claude di Simo) I pezzi rotti restano rotti: Saved/EyeBaseRotti.sav (tipo e posizione), rimessi quando la base rinasce. */
+	void SaveBrokenObjects() const;
+	void LoadBrokenObjects();
+	float BrokenLoadTimer = 4.f;   // si caricano poco dopo l'inizio (quando la base c'e')
 	static float ObjectMaxHP(uint8 Type);
 	void BreakObject(FEyeBaseObject& O);
 	void RepairObject(FEyeBaseObject& O);

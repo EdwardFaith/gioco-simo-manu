@@ -52,7 +52,7 @@ bool EyeSolid::PushFromShape(const UStaticMeshComponent* M, FVector& Center, flo
 	return true;
 }
 
-bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const AActor* Ignore, FVector* OutNormal)
+bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const AActor* Ignore, FVector* OutNormal, AActor** OutWho)
 {
 	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
 	if (!World) { return false; }
@@ -64,7 +64,7 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 		for (TActorIterator<AEyeGiant> It(World); It; ++It)
 		{
 			if (*It == Ignore || It->IsPilotedBy(Ctx)) { continue; }   // il gigante che guidi non ti spinge
-			bPass |= It->PushBody(Center, Radius);
+			if (It->PushBody(Center, Radius)) { bPass = true; if (OutWho) { *OutWho = *It; } }   // chi ti ha spinto (sopra un gigante: ti porta)
 		}
 		if (AEyeSkyWar* SW = AEyeSkyWar::Get(Ctx))
 		{

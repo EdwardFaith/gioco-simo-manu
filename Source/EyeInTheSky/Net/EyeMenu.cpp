@@ -1105,6 +1105,7 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeNave.sav")), false, false, true);   // (Claude di Simo) anche la nave dell'editor
+	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeBaseRotti.sav")), false, false, true);   // (Claude di Simo) e i pezzi rotti della base
 	if (PC) { if (AEyeWar* W = AEyeWar::Get(PC)) { if (PC->HasAuthority()) { W->ResetWar(); } } }
 	UE_LOG(LogTemp, Display, TEXT("EyeMenu: nuova partita, progressi azzerati"));
 }

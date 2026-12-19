@@ -1217,3 +1217,13 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Corretto: chi entra in rete lontano dalla nave non montava i modelli e non riprovava piu' (la zona non caricata sembrava
   piena). Ora i pezzi in zone non caricate si riprovano ogni 2 s.
 - Prova `-EyeDuoTest` con `-EyeFaction=0` (chi ospita) e `-EyeFaction=2` (chi entra): tutti e due stile 1 (Seguaci), 72 pezzi.
+
+## 109 - Claude di Simo - FATTO: COSE PICCOLE (carro, pezzi della base, gigante che ti porta). File liberi.
+- `Space/EyeTerraSpace.cpp`: un veicolo preso in pieno dalla palla di cannone riceve 2000 (il carro, 1600, salta al primo colpo).
+- `Terra/EyeTerraBase.*` + `Terra/EyeTerraDirector.cpp`: le pallottole nemiche (non amiche, non solo-da-vedere) rovinano i
+  pezzi della base (`ShotObjects`, un cilindro di 1x2 m attorno al pezzo); i pezzi rotti si salvano in
+  `Saved/EyeBaseRotti.sav` (tipo e posizione) e tornano rotti quando la base rinasce (`LoadBrokenObjects`, 4 s dopo che la
+  base c'e'). NUOVA PARTITA lo cancella.
+- `Terra/EyeSurvivor.*` + `Terra/EyeSolid.*`: in piedi sopra un gigante, lui cammina e gira e ti porta (`RideOn`).
+- Prove: `-EyeShipShotTest` (carro distrutto in un colpo), `-EyeBaseShotTest` poi `-EyeBaseShotCheck` (torretta rotta dopo
+  25 pallottole, ancora rotta al riavvio), `-EyeSolidTest` (gigante spostato 11 m, il giocatore sopra 10,7 m).

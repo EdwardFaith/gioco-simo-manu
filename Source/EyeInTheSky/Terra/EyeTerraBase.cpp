@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSolid.h"
+#include "Misc/FileHelper.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeFlightControls.h"
@@ -3066,7 +3067,36 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			FPlatformMisc::RequestExit(false);
 		}
 	}
+	// (Claude di Simo) prova -EyeBaseShotTest: pallottole nemiche contro una torretta finche' si rompe (poi resta rotta: -EyeBaseShotCheck)
+	static const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseShotTest"));
+	static const bool bShotCheck = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseShotCheck"));
+	if ((bShotTest || bShotCheck) && GW)
+	{
+		static float ST = 0.f; static int32 SS = 0;
+		ST += Dt;
+		if (bShotTest && SS == 0 && ST > 22.f)
+		{
+			SS = 1;
+			for (FEyeBaseObject& O : Objects)
+			{
+				if (O.Type != B_Turret) { continue; }
+				int32 Shots = 0; FVector H;
+				const FVector To = O.Pos + FVector(0.f, 0.f, 100.f), From = To + FVector(1500.f, 300.f, 40.f);
+				while (!O.bBroken && Shots < 200) { ShotObjects(From, To + (To - From).GetSafeNormal() * 200.f, 12.f, H); ++Shots; }
+				UE_LOG(LogTemp, Display, TEXT("EyeBaseShotTest: torretta rotta %d dopo %d pallottole"), O.bBroken ? 1 : 0, Shots);
+				break;
+			}
+		}
+		if (SS < 2 && ST > (bShotTest ? 24.f : 26.f))
+		{
+			SS = 2;
+			int32 Br = 0; for (const FEyeBaseObject& O : Objects) { Br += O.bBroken ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseShotTest: pezzi rotti ora %d"), Br);
+			FPlatformMisc::RequestExit(false);
+		}
+	}
 	UpdateMountModels(Dt);   // (Claude di Simo) i modelli veri di cannoni, laser e propulsori
+	if (BrokenLoadTimer > 0.f && Objects.Num() > 0 && (BrokenLoadTimer -= Dt) <= 0.f) { LoadBrokenObjects(); }   // (Claude di Simo) i pezzi rotti della partita prima
 	for (FEyeBaseObject& O : Objects)
 	{
 		// la gravita': senza nulla sotto, l'oggetto cade fino al primo appoggio (il cantiere e i blocchi
@@ -3289,7 +3319,7 @@ void AEyeTerraBase::BlastObjects(const FVector& Center, float Radius, float Dama
 		if (D > Reach) { continue; }
 		if (O.HP < 0.f) { O.HP = Max; }
 		O.HP -= Damage * FMath::Lerp(1.f, 0.3f, D / Reach) * 1.5f;
-		if (O.HP <= 0.f) { BreakObject(O); }
+		if (O.HP <= 0.f) { BreakObject(O); SaveBrokenObjects(); }
 	}
 }
 
@@ -3334,4 +3364,72 @@ void AEyeTerraBase::RepairObject(FEyeBaseObject& O)
 	O.Timer = 0.f;
 	if (O.Type == B_Campfire) { for (UStaticMeshComponent* F : O.Flames) { if (F) { F->SetVisibility(true); } } }
 	if ((O.Type == B_Turret || O.Type == B_HeavyTurret) && O.Head) { O.Head->SetRelativeRotation(FRotator::ZeroRotator); }
+	SaveBrokenObjects();
+}
+
+// (Claude di Simo) LE PALLOTTOLE NEMICHE rovinano i pezzi della base: un cilindro attorno a ogni pezzo (largo 1 m, alto 2 m)
+bool AEyeTerraBase::ShotObjects(const FVector& A, const FVector& B, float Damage, FVector& OutHit)
+{
+	if (bFlying || bLaunching || Damage <= 0.f) { return false; }
+	float Best = 2.f;
+	FEyeBaseObject* Hit = nullptr;
+	for (FEyeBaseObject& O : Objects)
+	{
+		const float Max = ObjectMaxHP(O.Type);
+		if (Max <= 0.f || O.bBroken || !O.Root) { continue; }
+		const FVector C = O.Pos + FVector(0.f, 0.f, 100.f);
+		const FVector P = FMath::ClosestPointOnSegment(C, A, B);
+		if (FVector::Dist2D(P, C) > 70.f || FMath::Abs(P.Z - C.Z) > 110.f) { continue; }
+		const float T = (B - A).SizeSquared() > 1.f ? FVector::DotProduct(P - A, B - A) / (B - A).SizeSquared() : 0.f;
+		if (T < Best) { Best = T; Hit = &O; OutHit = P; }
+	}
+	if (!Hit) { return false; }
+	if (Hit->HP < 0.f) { Hit->HP = ObjectMaxHP(Hit->Type); }
+	Hit->HP -= Damage;
+	if (Hit->HP <= 0.f) { BreakObject(*Hit); SaveBrokenObjects(); }
+	return true;
+}
+
+namespace
+{
+	FString BrokenPath() { return FPaths::ProjectSavedDir() / TEXT("EyeBaseRotti.sav"); }
+	bool BrokenSaveOn(const UObject* Ctx)
+	{
+		const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		return W && W->GetNetMode() != NM_Client && !FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));
+	}
+}
+
+void AEyeTerraBase::SaveBrokenObjects() const
+{
+	if (!BrokenSaveOn(this) || BrokenLoadTimer > 0.f) { return; }   // prima del caricamento non si scrive (si perderebbe il file)
+	FString S;
+	for (const FEyeBaseObject& O : Objects)
+	{
+		if (O.bBroken) { S += FString::Printf(TEXT("%d %d %d %d\n"), (int32)O.Type, FMath::RoundToInt(O.Pos.X), FMath::RoundToInt(O.Pos.Y), FMath::RoundToInt(O.Pos.Z)); }
+	}
+	FFileHelper::SaveStringToFile(S, *BrokenPath());
+}
+
+void AEyeTerraBase::LoadBrokenObjects()
+{
+	if (!BrokenSaveOn(this)) { return; }
+	FString S;
+	if (!FFileHelper::LoadFileToString(S, *BrokenPath())) { return; }
+	TArray<FString> Lines;
+	S.ParseIntoArrayLines(Lines);
+	int32 N = 0;
+	for (const FString& Ln : Lines)
+	{
+		TArray<FString> P;
+		Ln.ParseIntoArrayWS(P);
+		if (P.Num() < 4) { continue; }
+		const uint8 T = (uint8)FCString::Atoi(*P[0]);
+		const FVector At(FCString::Atof(*P[1]), FCString::Atof(*P[2]), FCString::Atof(*P[3]));
+		for (FEyeBaseObject& O : Objects)
+		{
+			if (O.Type == T && !O.bBroken && FVector::Dist(O.Pos, At) < 120.f) { BreakObject(O); ++N; break; }
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeBaseHP: %d pezzi della base ancora rotti dalla partita prima"), N);
 }

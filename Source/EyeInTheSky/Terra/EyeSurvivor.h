@@ -651,6 +651,9 @@ private:
 	float CurrentSpread = 1.f;
 	float AimAlpha = 0.f;
 	float RecoilPitch = 0.f;
+	// (Claude di Simo) in piedi sopra un gigante: lui cammina e ti porta (dove eri, visto dal gigante)
+	TWeakObjectPtr<AActor> RideOn;
+	FVector RideLocal = FVector::ZeroVector, RideFeet = FVector::ZeroVector;
 	float FlashTime = 0.f;
 	FVector2D SwayLag = FVector2D::ZeroVector;
 	float KickTime = 0.f;

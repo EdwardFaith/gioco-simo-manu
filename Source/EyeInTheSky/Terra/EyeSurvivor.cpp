@@ -1647,6 +1647,12 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 	FVector Feet = GetActorLocation();
 	const bool bLocked = ExecTime > 0.f || bDead;
+	// (Claude di Simo) sopra un gigante che cammina: ti porta con se'
+	if (const AActor* Ri = RideOn.Get())
+	{
+		if (FVector::Dist(Feet, RideFeet) < 60.f) { Feet += Ri->GetActorTransform().TransformPosition(RideLocal) - RideFeet; }
+		else { RideOn = nullptr; }
+	}
 
 	// Guardare
 	if (!bLocked)
@@ -1842,11 +1848,14 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		FVector Pushed = Feet;
 		// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI: tutto il corpo (tre sfere: piedi, pancia, testa); sopra ci si sta in piedi
 		bool bBig = false;
+		AActor* Under = nullptr;
 		for (const float Hz : { Radius, Height, 2.f * Height - Radius })
 		{
 			FVector C = Pushed + FVector(0.f, 0.f, Hz);
-			if (EyeSolid::PushOut(this, C, Radius + 5.f)) { Pushed = C - FVector(0.f, 0.f, Hz); bBig = true; }
+			AActor* Who = nullptr;
+			if (EyeSolid::PushOut(this, C, Radius + 5.f, nullptr, nullptr, &Who)) { if (Hz == Radius && C.Z > Pushed.Z + Hz + 0.01f) { Under = Who; } Pushed = C - FVector(0.f, 0.f, Hz); bBig = true; }
 		}
+		RideOn = Under;   // sotto i piedi c'e' un gigante: ti porta
 		if ((AEyeVehicle::PushOut(this, Pushed, Radius) || bBig) && !W->BoxBlocked(Pushed, Half))
 		{
 			const FVector D = Pushed - Feet;
@@ -1856,6 +1865,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 			if (Into < 0.f) { Vel -= N * Into; }
 			if (N.Z > 0.6f) { R.bGround = true; Vel.Z = FMath::Max(Vel.Z, 0.f); }   // in piedi sopra
 		}
+		else if (bBig) { RideOn = nullptr; }
+		if (const AActor* Ri = RideOn.Get()) { RideFeet = Feet; RideLocal = Ri->GetActorTransform().InverseTransformPosition(Feet); }
 	}
 	// Atterraggio
 	if (R.bGround && !bGround)
