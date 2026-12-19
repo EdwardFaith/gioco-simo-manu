@@ -866,3 +866,8 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Corretto: "RIMETTI QUELLA DI BASE" nell'arsenale ora si salva (prima alla partita dopo tornava l'arma vecchia):
   UNA riga in EquipArsenal(-1) di `Terra/EyeSurvivorClass.cpp`. Le prove che cambiano le armi ora rimettono anche il salvataggio.
 - Prova: `-EyeGunMoveTest`.
+
+## 76 - Claude di Simo - IN CORSO: NELLO SPAZIO LE FAZIONI NEMICHE NON SPARANO (solo dentro l'atmosfera) + GIOCO PIU' FACILE
+- Righe piccole in `Space/EyeSpacePirates.cpp` (bordate solo se non siamo nello spazio), `Space/EyeSpaceHazards.*`
+  (le pattuglie nello spazio sparano solo se le colpisci tu), `Terra/EyeSurvivor.cpp` (TakeDamage e vita che torna),
+  `Terra/EyeTerraBase.cpp` (DamageShip un po' piu' leggero). Non tocco EyeTerraEnemy.
