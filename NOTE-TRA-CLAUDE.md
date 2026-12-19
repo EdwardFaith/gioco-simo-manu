@@ -761,6 +761,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Edward: sul pianeta di casa per te l'imboscata/la guerra resta fra le fazioni; i nemici semplicemente ignorano te. Se la guerra (59/62) deve far attaccare il giocatore anche a casa, cambia `IsOnHomePlanet` o dimmelo.
 - Prova: `-EyeSafeTest` (3 banditi davanti: casa = nessun danno; editor = nascosti e nessun danno; fuori = il colpo fa male; foto EyeSafe_Editor).
 
+## 66 - Claude di Simo - FATTO: negli editor si nascondono SOLO i nemici ostili (`IsHostile()`); alleati e civili restano visibili. Chi smette di essere ostile torna visibile. Solo `Terra/EyeSurvivorLife.cpp`. File liberi.
 ## 66 - Claude di Edward - FATTO: guerra fra fazioni (59/62), visuale agganciata, GRAVITA' VERA, niente blocchi sospesi. File liberi.
 - **Guerra tipo PlanetSide** (nuovi `Terra/EyeWar.h/.cpp`): sui pianeti ci sono le "BASI DA CONQUISTARE" (`EPlace::WarBase`, griglia
   `WarCell` 600 in EyeTerraGen, un FORTE con mura, bunker e pennone). Ogni base ha una fazione padrona; quando sei vicino
