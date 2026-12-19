@@ -1,0 +1,103 @@
+// EYE IN THE SKY - LA GUERRA GALATTICA (Claude di Manu): LA MAPPA DELLA CONQUISTA.
+//
+// La galassia sono i 15 pianeti del sistema dell'Occhio (EyeTerra::SystemCount). Ogni pianeta ha le sue CITTA' ENORMI
+// (FGenerator::WarCities, quante dipende dal pianeta). Ogni citta' ha i suoi PUNTI:
+//  - il PALAZZO DEL GOVERNO, nella piazza in mezzo: chi lo tiene governa la citta';
+//  - i QUARTIERI, agli incroci delle strade attorno al centro;
+//  - i FORTI DI CINTURA, fuori dalle case (le vecchie basi tipo PlanetSide, EPlace::WarBase).
+// Prendi TUTTI i punti di una citta' = la citta' e' tua; tutte le citta' di un pianeta = il pianeta e' tuo.
+// All'inizio ogni fazione tiene tutto il suo pianeta-casa (Terra i Seguaci, Corona i Fedeli, Ossario gli Fnord);
+// le citta' degli altri 12 pianeti sono dei PREDONI (parte 3) e vanno colonizzate.
+//
+// Qui c'e' solo la FORMA della guerra (uguale su tutti i computer, dal seme del mondo) e le domande sullo stato
+// (chi tiene cosa: AEyeNetState::Conquest, deciso da chi ospita in Terra/EyeWar).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Terra/EyeTerraGen.h"
+
+struct FEyeNetFront;
+
+namespace EyeConquest
+{
+	/** Le parti della guerra: 0..2 le fazioni (EyeFaction), 3 i predoni (chi tiene le citta' non colonizzate). */
+	constexpr int32 Neutral = 3;
+	constexpr int32 Sides = 4;
+
+	enum class EPointKind : uint8 { Government, District, Fort };
+
+	struct FPoint
+	{
+		int32 City = 0;
+		EPointKind Kind = EPointKind::District;
+		FIntPoint Center = FIntPoint::ZeroValue;   // voxel
+		int32 Ground = 0;                          // voxel
+		FString Name;
+		TCHAR Letter = TEXT('A');
+		/** Il piede della bandiera (mondo). */
+		FVector Feet() const;
+		/** La cima dell'asta (mondo). */
+		FVector FlagTop() const;
+		/** Quanto e' larga la zona della bandiera (uu): chi c'e' dentro conta per la conquista. */
+		float ZoneRadius() const { return Kind == EPointKind::Government ? 1700.f : (Kind == EPointKind::Fort ? 1300.f : 1400.f); }
+	};
+
+	struct FCityInfo
+	{
+		int32 Planet = 0;
+		EyeTerra::FCity City;
+		FString Name;
+		int32 FirstPoint = 0;
+		int32 NumPoints = 0;
+		/** Di chi e' all'inizio della guerra. */
+		int32 StartOwner = Neutral;
+		/** Il centro (mondo, al livello delle strade). */
+		FVector Center() const;
+		/** Il raggio delle case (uu). */
+		float Radius() const { return City.Radius * EyeTerra::VoxelSize; }
+		/** Fin dove arriva la battaglia (uu): case, forti, campi attorno. */
+		float BattleRadius() const { return (City.Radius + 420.f) * EyeTerra::VoxelSize; }
+	};
+
+	struct FLayout
+	{
+		TArray<FCityInfo> Cities;
+		TArray<FPoint> Points;
+		/** Le citta' di ogni pianeta: PlanetCities[p] = indici in Cities. */
+		TArray<TArray<int32>> PlanetCities;
+	};
+
+	/** La forma della guerra (calcolata una volta per seme, sul primo che la chiede). */
+	EYEINTHESKY_API const FLayout& Layout(const EyeTerra::FGenerator& Gen);
+	/** Quella del mondo in gioco (nullptr se il mondo non c'e' ancora). */
+	EYEINTHESKY_API const FLayout* Get(const UObject* Ctx);
+
+	// --- lo stato (AEyeNetState::Conquest): valgono su tutti i computer ---
+	/** La guerra e' partita (c'e' lo stato)? */
+	EYEINTHESKY_API bool IsRunning(const UObject* Ctx);
+	EYEINTHESKY_API int32 PointOwner(const UObject* Ctx, int32 Point);
+	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
+	EYEINTHESKY_API int32 CityOwner(const UObject* Ctx, int32 City);
+	/** Chi governa (chi tiene il palazzo del governo; se non c'e', chi ha piu' punti). */
+	EYEINTHESKY_API int32 CityGovernor(const UObject* Ctx, int32 City);
+	/** Quanti punti della citta' tiene ogni parte. */
+	EYEINTHESKY_API void CityShares(const UObject* Ctx, int32 City, int32 Out[Sides]);
+	/** Chi tiene il pianeta: la parte che ha tutte le citta'; -1 se e' conteso. */
+	EYEINTHESKY_API int32 PlanetOwner(const UObject* Ctx, int32 Planet);
+	/** Quanti punti di ogni parte su un pianeta (Planet -1 = tutta la galassia). */
+	EYEINTHESKY_API void PlanetShares(const UObject* Ctx, int32 Planet, int32 Out[Sides]);
+	/** Le truppe di una parte in una citta'. */
+	EYEINTHESKY_API int32 Garrison(const UObject* Ctx, int32 City, int32 Side);
+	/** La citta' la cui battaglia comprende questo punto (mondo); -1 nessuna. */
+	EYEINTHESKY_API int32 CityAt(const UObject* Ctx, const FVector& At, float Extra = 0.f);
+	/** Il punto conteso (se lo e'): nullptr se tranquillo. */
+	EYEINTHESKY_API const ::FEyeNetFront* Front(const UObject* Ctx, int32 Point);
+
+	/** Il nome e il colore di una parte. */
+	EYEINTHESKY_API const TCHAR* SideName(int32 Side);
+	EYEINTHESKY_API FLinearColor SideColor(int32 Side);
+	/** Il pianeta-casa di una fazione (Terra, Corona, Ossario). */
+	inline int32 HomePlanet(int32 Faction) { return Faction == 1 ? 3 : (Faction == 2 ? 8 : 0); }
+	/** La distanza fra due pianeti nel sistema (per le rotte delle offensive): differenza delle orbite, in unita' di 1e8 uu. */
+	EYEINTHESKY_API float OrbitGap(int32 A, int32 B);
+}

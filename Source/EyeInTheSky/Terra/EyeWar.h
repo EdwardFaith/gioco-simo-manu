@@ -1,42 +1,82 @@
-// EYE IN THE SKY - TERRA: LA GUERRA DELLE FAZIONI, TIPO PLANETSIDE 2 (Claude di Edward).
+// EYE IN THE SKY - LA GUERRA GALATTICA (prima Claude di Edward: le basi tipo PlanetSide; rifatta da Claude di Manu).
 //
-// Su ogni pianeta ci sono le BASI DA CONQUISTARE (EyeTerra::EPlace::WarBase, una per cella della griglia da
-// WarCell voxel, collegate alle vicine): mura, bunker, pennone. Ogni pianeta e' diviso fra le tre fazioni.
-// Vicino ai giocatori la guerra e' viva:
-//  - ogni base ha la sua GUARNIGIONE della fazione che la tiene;
-//  - dalle basi vicine di un'altra fazione partono le LEGIONI: colonne di soldati con i carri armati, che
-//    marciano verso la bandiera;
-//  - CONQUISTA: vicino alla bandiera conta chi ha piu' gente (soldati e giocatori); se sono di piu' gli
-//    attaccanti la barra si riempie e la base passa a loro. La bandiera scende mentre la conquistano.
-// GUERRA CONDIVISA: decide chi ospita; lo stato delle basi cambiate viaggia in AEyeNetState::War, cosi' i due
-// giocatori vedono le stesse bandiere, gli stessi soldati e la stessa base che cambia di mano. Ognuno ha il suo
-// AEyeWar (non replicato): sul server comanda, su tutti fa le bandiere, i messaggi e lo schermo.
-// Il mondo a blocchi esiste solo attorno a chi gioca (circa 190 m): li' la guerra e' simulata, piu' in la' no
-// (le legioni partono dal bordo del mondo caricato, sulla strada verso la base).
+// Tre fazioni si contendono i 15 pianeti del sistema dell'Occhio, CITTA' PER CITTA' (Terra/EyeConquest: le citta',
+// i loro punti). Questo attore e' IL COMANDO SUPREMO della guerra:
+//  - chi ospita (o chi gioca da solo) fa andare la guerra di tutta la galassia: le RISERVE di ogni fazione crescono
+//    coi punti che tiene (piu' basi = piu' truppe), le fazioni lanciano OFFENSIVE contro le citta' (prima vicino a
+//    casa, poi colonizzano gli altri pianeti), le truppe arrivano nelle citta' e combattono. Dove non c'e' nessun
+//    giocatore la battaglia e' calcolata; dove c'e' un giocatore diventa VERA (Terra/EyeHorde: la folla).
+//  - CONQUISTA: attorno alla bandiera di un punto conta chi c'e' (soldati, carri, giocatori). Prendi tutti i punti
+//    = la citta' e' tua (il governo e le tue armate restano li'); tutte le citta' = il pianeta e' tuo.
+//  - su tutti i computer: le bandiere dei punti, le notizie ("FORTEZZA CORVI CADE"), i PUNTI COMANDO del generale e
+//    gli ordini (Terra/EyeGeneral.cpp), quello che lo schermo mostra (Terra/EyeWarHUD.cpp).
+// Lo stato e' in AEyeNetState::Conquest (replicato). Chi ospita lo salva in Saved/EyeGuerra.sav.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeConquest.h"
 #include "EyeWar.generated.h"
 
-class AEyeTerraEnemy;
 class AEyeTerraDirector;
 class AEyeSurvivor;
-class AEyeVehicle;
 class UStaticMeshComponent;
-struct FEyeNetWarBase;
+struct FEyeNetConquest;
+struct FEyeNetFront;
 
-/** Quello che lo schermo mostra della base vicina. */
-struct FEyeWarHud
+/** Quello che lo schermo mostra della citta' dove sei. */
+struct FEyeWarHudPoint
 {
+	TCHAR Letter = TEXT('A');
 	FString Name;
-	int32 Owner = 0;
+	int32 Owner = 3;
 	int32 Capper = -1;
 	float Progress = 0.f;
-	int32 Count[3] = { 0, 0, 0 };
 	float Dist = 0.f;
+	EyeConquest::EPointKind Kind = EyeConquest::EPointKind::District;
+	FVector Top = FVector::ZeroVector;
+	int32 Count[4] = { 0, 0, 0, 0 };
 };
+
+struct FEyeWarHud
+{
+	int32 City = -1;
+	FString Name;
+	FString Planet;
+	int32 Owner = -1;        // -1 contesa
+	int32 Governor = 3;
+	int32 Troops[4] = { 0, 0, 0, 0 };     // le truppe nella citta' (tutte)
+	int32 Alive[4] = { 0, 0, 0, 0 };      // quelle in campo adesso (la folla)
+	TArray<FEyeWarHudPoint> Points;
+	/** La prossima offensiva in arrivo: chi e fra quanti secondi (-1 nessuna). */
+	int32 NextFaction = -1;
+	float NextIn = 0.f;
+	int32 NextTroops = 0;
+	bool bBattle = false;
+};
+
+namespace EyeGeneral
+{
+	/** Gli ordini del generale (F1-F4 e la ruota, BLOC MAIUSC) e le chiamate di supporto. */
+	enum EOrder : uint8
+	{
+		Follow = 0,      // F1: le squadre vicine ti seguono
+		Attack,          // F2: attaccano dove guardi
+		Hold,            // F3: tengono la posizione qui
+		Free,            // F4: tornano a combattere da sole
+		Reinforce,       // rinforzi: due squadre arrivano dal cielo vicino a te
+		Tanks,           // due carri armati
+		Barrage,         // bombardamento orbitale dove guardi
+		Gunship,         // la cannoniera mitraglia la linea dove guardi
+		Assault,         // ordina l'ASSALTO alla citta' dove sei (offensiva della tua fazione)
+		Offensive,       // dalla mappa: offensiva su una citta' (Arg)
+		Num
+	};
+	/** Quanto costa in punti comando. */
+	EYEINTHESKY_API float Cost(uint8 Order);
+	EYEINTHESKY_API const TCHAR* Name(uint8 Order);
+}
 
 UCLASS()
 class EYEINTHESKY_API AEyeWar : public AActor
@@ -46,64 +86,117 @@ class EYEINTHESKY_API AEyeWar : public AActor
 public:
 	AEyeWar();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
-	/** Dal regista, su tutti i computer: crea la guerra la prima volta e la fa andare. */
+	/** Dal regista, su tutti i computer: crea la guerra la prima volta. */
 	static void UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* LocalPlayer, float Dt);
 	static AEyeWar* Get(const UObject* Ctx);
 
-	/** Chi tiene la base adesso (lo stato condiviso, se c'e'; se no quello di partenza). */
-	int32 OwnerOf(const EyeTerra::FPlace& B) const;
-	/** La base piu' vicina a questo punto entro MaxDist (uu); falso se non ce n'e'. */
-	bool NearestBase(const FVector& At, float MaxDist, EyeTerra::FPlace& Out) const;
-	/** Per lo schermo: la base vicina al giocatore (entro 6000 uu). */
+	// --- per lo schermo ---
+	/** La citta' dove sei (o vicina, entro la battaglia): falso se non sei in nessuna. */
 	bool GetHud(const FVector& At, FEyeWarHud& Out) const;
-	/** Le basi entro Radius uu (per la mappa). */
-	void BasesNear(const FVector& At, float Radius, TArray<EyeTerra::FPlace>& Out) const;
-	/** Il punto (mondo) in cima al pennone. */
-	static FVector FlagTop(const EyeTerra::FPlace& B);
-	/** Il centro della base, al livello del piazzale (mondo). */
-	static FVector BaseFeet(const EyeTerra::FPlace& B);
+	/** I punti comando del generale di questo computer (0..MaxCP). */
+	float GetCP() const { return CP; }
+	float GetMaxCP() const;
+	/** Quanto ricarica al secondo (piu' punti tiene la tua fazione, piu' veloce). */
+	float GetCPRate() const;
+	bool IsWheelOpen() const { return bWheel; }
+	int32 GetWheelPick() const { return WheelPick; }
+	/** Le tue squadre (quelle che seguono i tuoi ordini) e l'ultimo ordine. */
+	int32 GetMySquads() const { return MySquads; }
+	int32 GetMySoldiers() const { return MySoldiers; }
+	uint8 GetLastOrder() const { return LastOrder; }
+	/** La ruota e' aperta su questo computer (il giocatore non gira la testa ne' spara): EyeSurvivor. */
+	static bool IsGeneralWheelOpen(const UObject* Ctx);
+	/** Un ordine dato da questo computer (dai tasti, dalla ruota, dalla mappa). Vero se partito. */
+	bool IssueOrder(uint8 Order, int32 Arg = -1);
+	/** Sul server: esegue l'ordine di un generale (anche arrivato dalla rete). */
+	void ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, const FVector& From, int32 Arg, int32 Faction);
 
-	// --- per le prove (-EyeWarBaseTest) ---
-	/** Sul server: fa partire subito una legione contro la base piu' vicina. Ritorna i soldati messi. */
+	// --- per i soldati della folla (Terra/EyeHorde) ---
+	/** Sul server: un soldato della parte Side e' morto nella citta' City (le truppe calano). */
+	void OnUnitLost(int32 City, int32 Side, int32 Count = 1);
+	/** Sul server: le truppe che la folla puo' ancora mettere in campo in quella citta'. */
+	int32 TroopsIn(int32 City, int32 Side) const;
+	/** Le citta' dove la battaglia e' vera adesso (sul server). */
+	const TArray<int32>& GetLiveCities() const { return Live; }
+	/** Da dove arrivano le truppe della parte Side nella citta' (la direzione della loro citta' piu' vicina). */
+	FVector ArrivalDir(int32 City, int32 Side) const;
+	/** Le truppe arrivate con un'offensiva e non ancora scese in campo (le ONDATE della folla): le prende e azzera. */
+	int32 TakeWave(int32 City, int32 Side);
+	/** Sul server: la guerra ricomincia da capo (ogni fazione solo sul suo pianeta). */
+	void ResetWar();
+	/** Per le notizie: un messaggio a tutti i giocatori (vicini a Where, se non e' zero). */
+	void Announce(const FString& Msg, const FVector& Where = FVector::ZeroVector, float MaxDist = 0.f);
+
+	// --- compatibilita' con le prove di prima (EyeTerraSpace -EyeWarBaseTest) ---
+	int32 OwnerOf(const EyeTerra::FPlace& B) const;
+	bool NearestBase(const FVector& At, float MaxDist, EyeTerra::FPlace& Out) const;
+	void BasesNear(const FVector& At, float Radius, TArray<EyeTerra::FPlace>& Out) const;
+	static FVector FlagTop(const EyeTerra::FPlace& B);
+	static FVector BaseFeet(const EyeTerra::FPlace& B);
 	int32 DebugLaunchLegion(const FVector& Near);
-	int32 DebugActiveBases() const { return Runs.Num(); }
+	int32 DebugActiveBases() const { return Live.Num(); }
 
 private:
-	struct FBaseRun
-	{
-		EyeTerra::FPlace Base;
-		TArray<TWeakObjectPtr<AEyeTerraEnemy>> Garrison;
-		TArray<TWeakObjectPtr<AEyeTerraEnemy>> Legion;
-		TArray<TWeakObjectPtr<AEyeVehicle>> Tanks;
-		int32 LegionFaction = -1;
-		float NextLegion = 0.f;
-		float NextGarrison = 0.f;
-		float CapTimer = 0.f;
-		float Idle = 0.f;
-	};
-
 	// --- server ---
 	void ServerTick(float Dt);
-	void FindActive(TArray<EyeTerra::FPlace>& Out) const;
-	void SpawnGarrison(FBaseRun& R, int32 Count);
-	int32 LaunchLegion(FBaseRun& R, bool bForce);
-	void UpdateCapture(FBaseRun& R);
-	FEyeNetWarBase* StateFor(const EyeTerra::FPlace& B, bool bCreate);
-	const FEyeNetWarBase* FindState(const FIntPoint& Cell) const;
-	int32 CountAlive(const TArray<TWeakObjectPtr<AEyeTerraEnemy>>& L) const;
-	int32 WarSoldiers() const;
+	void InitState(FEyeNetConquest& S);
+	void Strategy(FEyeNetConquest& S);
+	void Arrivals(FEyeNetConquest& S);
+	void AbstractBattle(FEyeNetConquest& S, int32 City);
+	void LiveCapture(FEyeNetConquest& S, int32 City, float Dt);
+	void SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side);
+	FEyeNetFront* FrontFor(FEyeNetConquest& S, int32 Point, bool bCreate);
+	bool Launch(FEyeNetConquest& S, int32 Faction, int32 City, int32 Troops, bool bOrdered);
+	int32 PickTarget(const FEyeNetConquest& S, int32 Faction) const;
+	int32 PointsOf(const FEyeNetConquest& S, int32 Side) const;
+	void Save() const;
+	bool Load(FEyeNetConquest& S) const;
+	void CheckVictory(FEyeNetConquest& S);
 
 	// --- tutti ---
 	void UpdateFlags(float Dt, AEyeSurvivor* Me);
 	void UpdateNews(AEyeSurvivor* Me);
+	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
+	void UpdateTest(float Dt, AEyeSurvivor* Me);
 
-	TMap<FIntPoint, FBaseRun> Runs;
-	TMap<FIntPoint, UStaticMeshComponent*> Flags;
-	TMap<FIntPoint, int32> LastOwner;
-	float Time = 0.f;
-	float ScanTimer = 0.f;
+	struct FFlag
+	{
+		UStaticMeshComponent* Pole = nullptr;
+		UStaticMeshComponent* Cloth = nullptr;
+		UStaticMeshComponent* Base = nullptr;
+		UStaticMeshComponent* Beam = nullptr;
+	};
+	TMap<int32, FFlag> Flags;
+	TArray<uint8> LastOwners;
+	TArray<int32> LastCityOwner;
+	TArray<int32> LastPlanetOwner;
+	TArray<int32> Live;
+	float StratTimer = 0.f;
+	float LiveTimer = 0.f;
+	float SaveTimer = 30.f;
 	float FlagTimer = 0.f;
-	float NewsTimer = 0.f;
+	float CapTimer = 0.f;
+	float Time = 0.f;
 	bool bNewsPrimed = false;
+	/** Le offensive arrivate e non ancora scese in campo: (citta' * 4 + parte) -> truppe (le ondate della folla). */
+	TMap<int32, int32> Waves;
+
+	// --- il generale di questo computer ---
+	float CP = 40.f;
+	bool bWheel = false;
+	FVector2D WheelAim = FVector2D::ZeroVector;
+	int32 WheelPick = -1;
+	int32 MySquads = 0;
+	int32 MySoldiers = 0;
+	uint8 LastOrder = 255;
+	float OrderFlash = 0.f;
+public:
+	/** La prova -EyeGalaxyTest sceglie la pagina della mappa della guerra (-1: decide chi gioca). */
+	static int32 TestMapPage;
+private:
+	// --- prova -EyeGalaxyTest ---
+	int32 TestStep = 0;
+	float TestTime = 0.f;
 };

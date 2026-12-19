@@ -317,12 +317,56 @@ namespace EyeTerra
 				P.Color = FLinearColor(0.1f, 0.25f, 0.55f); P.Atmo = FLinearColor(0.4f, 0.6f, 1.f); P.bRing = true;
 				P.Desc = TEXT("UN MARE QUASI SENZA FINE, ISOLE DI CORALLO E MACCHINE SOMMERSE");
 				break;
+			// --- (Manu) I CINQUE NUOVI DELLA GUERRA GALATTICA (10-14): mondi da colonizzare ---
+			case 10:
+				Set(EPlanetLook::Rust, 0.13f, 7.8e7, 10.f, 4.4f, 18.f, 2);
+				P.Name = TEXT("FORGIA");
+				P.BiomeMask = Base | Bio(EBiome::Ashlands) | Bio(EBiome::Crater);   // fabbriche, scorie, crateri
+				P.Grass = Ash; P.Leaf = Ember; P.Wood = RustMetal; P.Fauna = 3; P.Hills = 0.9f;
+				P.Color = FLinearColor(0.45f, 0.35f, 0.3f); P.Atmo = FLinearColor(1.f, 0.6f, 0.4f); P.bRing = false;
+				P.Desc = TEXT("UN MONDO-FABBRICA. CIMINIERE, SCORIE, MACCHINE");
+				break;
+			case 11:
+				Set(EPlanetLook::Moon, 0.09f, 1.3e8, 22.f, 1.6f, 6.f, 0);
+				P.Name = TEXT("MIRAGGIO");
+				P.BiomeMask = Base | Bio(EBiome::GlassDesert) | Bio(EBiome::Crater);   // deserti di vetro
+				P.Grass = Sand; P.Leaf = Crystal; P.Wood = FusedGlass; P.Fauna = 3; P.Hills = 0.7f;
+				P.Color = FLinearColor(0.85f, 0.7f, 0.5f); P.Atmo = FLinearColor(1.f, 0.85f, 0.6f); P.bRing = false;
+				P.Desc = TEXT("DESERTI DI VETRO E CITTA' SEPOLTE DALLA SABBIA");
+				break;
+			case 12:
+				Set(EPlanetLook::Bands, 0.35f, 1.8e8, 38.f, 5.9f, 15.f, 3);
+				P.Name = TEXT("TEMPESTA");
+				P.BiomeMask = Base | Bio(EBiome::Mountains) | Bio(EBiome::GlassDesert);   // altipiani sferzati dai fulmini
+				P.Grass = AshSnow; P.Leaf = NeonGreen; P.Wood = Steel; P.Fauna = 4; P.Hills = 1.5f;
+				P.Color = FLinearColor(0.35f, 0.4f, 0.6f); P.Atmo = FLinearColor(0.6f, 0.7f, 1.f); P.bRing = false;
+				P.Desc = TEXT("UN GIGANTE DI FULMINI. ALTIPIANI E TORRI DI METALLO");
+				break;
+			case 13:
+				Set(EPlanetLook::MoonSulfur, 0.08f, 3.3e8, 90.f, 3.7f, 30.f, 1);
+				P.Name = TEXT("CINERARIA");
+				P.BiomeMask = Base | Bio(EBiome::Ashlands) | Bio(EBiome::Fungal);   // cenere e funghi
+				P.Grass = AshGrass; P.Leaf = FungusGlow; P.Wood = DarkRock; P.Fauna = 1; P.Hills = 1.2f;
+				P.Color = FLinearColor(0.5f, 0.45f, 0.25f); P.Atmo = FLinearColor(0.9f, 0.85f, 0.45f); P.bRing = false;
+				P.Desc = TEXT("CENERE GIALLA E FUNGHI CHE BRILLANO. SCIAMI");
+				break;
+			case 14:
+				Set(EPlanetLook::Ringed, 0.2f, 4.2e8, 130.f, 0.9f, 50.f, 2);
+				P.Name = TEXT("AURORA");
+				P.BiomeMask = Base | Bio(EBiome::Winter) | Bio(EBiome::EyeForest);   // foreste gelate sotto le aurore
+				P.Grass = Ice; P.Leaf = Iris; P.Wood = Bone; P.Fauna = 2; P.Hills = 1.f;
+				P.Color = FLinearColor(0.5f, 0.6f, 0.85f); P.Atmo = FLinearColor(0.6f, 1.f, 0.85f); P.bRing = true;
+				P.Desc = TEXT("L'ULTIMO PIANETA: GHIACCI E AURORE SENZA FINE");
+				break;
 			default: break;
 			}
+			// (Manu) LA GUERRA GALATTICA: all'inizio ogni fazione tiene solo il suo pianeta-casa; gli altri si colonizzano
+			// (chi tiene cosa durante la partita: EyeConquest::PlanetOwner)
+			P.Owner = I == 0 ? 0 : (I == 3 ? 1 : (I == 8 ? 2 : 255));
 			if (I != 0)
 			{
 				static const TCHAR* Owners[] = { TEXT("SEGUACI DELL'OCCHIO"), TEXT("FEDELI"), TEXT("FNORD") };
-				P.Desc += P.Owner == 255 ? FString(TEXT(". NESSUNA FAZIONE")) : FString::Printf(TEXT(". GUERRA: LO TENGONO I %s"), Owners[P.Owner % 3]);
+				P.Desc += P.Owner == 255 ? FString(TEXT(". DA COLONIZZARE")) : FString::Printf(TEXT(". CASA DEI %s"), Owners[P.Owner % 3]);
 			}
 			return P;
 		}
@@ -465,44 +509,115 @@ namespace EyeTerra
 	bool FGenerator::CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const
 	{
 		const uint32 H = Hash(CellX, CellY, Seed ^ 0xC17C17u);
-		const bool bHome = (CellX == 0 && CellY == 0);
-		// gli altri pianeti: citta' solo dove una fazione ha le sue basi (piu' rade)
-		const int32 Pl = PlanetAt(CellX * CityCell + CityCell / 2);
-		if (Pl != 0 && (Planet(Pl).Owner == 255 || Hash01(H ^ 0x9A7u) > 0.5f))
+		if (CellX == 0 && CellY == 0)
 		{
-			return false;
-		}
-		if (!bHome && Hash01(H) > 0.42f)
-		{
-			return false;
-		}
-		Out.Seed = H;
-		if (bHome)
-		{
+			// la citta' di casa (Terra): qui si comincia, sempre uguale
+			Out.Seed = H;
 			Out.Center = FIntPoint(0, 0);
 			Out.Radius = 330.f;
+			float CH, CM;
+			RawHeight(0, 0, CH, CM);
+			Out.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
+			Out.Kind = 0;
+			return true;
 		}
-		else
+		// (Manu) LA GUERRA GALATTICA: le citta' sono solo quelle da conquistare del pianeta (grandi e poche)
+		const int32 Pl = PlanetAt(CellX * CityCell + CityCell / 2);
+		for (const FCity& C : WarCities(Pl))
 		{
-			Out.Center = FIntPoint(CellX * CityCell + 300 + (int32)(Hash01(H * 7u + 1u) * 680.f),
-				CellY * CityCell + 300 + (int32)(Hash01(H * 13u + 5u) * 680.f));
-			Out.Radius = 200.f + Hash01(H * 3u + 9u) * 200.f;
+			if (FloorDiv(C.Center.X, CityCell) == CellX && FloorDiv(C.Center.Y, CityCell) == CellY && C.Center != FIntPoint(0, 0))
+			{
+				Out = C;
+				return true;
+			}
 		}
-		float CH, CM;
-		RawHeight(Out.Center.X, Out.Center.Y, CH, CM);
-		if (!bHome && (CM > 0.35f || CH < WaterLevel + 3))
+		return false;
+	}
+
+	// (Manu) LE CITTA' DA CONQUISTARE: scelte una volta per pianeta (fra le celle della griglia delle citta'), lontane fra loro
+	// e dalle basi-casa delle fazioni. Cache condivisa fra i thread (le chiede ogni colonna generata).
+	static FRWLock GWarCityLock;
+	static TMap<uint64, TUniquePtr<TArray<FCity>>> GWarCities;   // puntatori: l'array non si sposta quando la mappa cresce
+
+	const TArray<FCity>& FGenerator::WarCities(int32 Pl) const
+	{
+		const uint64 Key = ((uint64)(uint32)Pl << 32) | (uint64)Seed;
 		{
-			return false;
+			FReadScopeLock R(GWarCityLock);
+			if (const TUniquePtr<TArray<FCity>>* Hit = GWarCities.Find(Key)) { return **Hit; }
 		}
-		Out.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
-		// una citta' su tre e' un distretto della Edward Industries
-		Out.Kind = (!bHome && Hash01(H * 41u + 3u) < 0.34f) ? 1 : 0;
-		// PIANETI FINITI: niente citta' sul mare del bordo (ne' oltre: quelle sono copie)
-		if (!bHome && EdgeDistance(Out.Center.X, Out.Center.Y) < (int32)Out.Radius + EdgeSea + 200)
+		TArray<FCity> Out;
+		const int32 PCX = Pl * PlanetSpacing;
+		if (Pl == 0)
 		{
-			return false;
+			// la citta' di casa e' la prima citta' di Terra
+			FCity Home;
+			Home.Seed = Hash(0, 0, Seed ^ 0xC17C17u);
+			Home.Center = FIntPoint(0, 0);
+			Home.Radius = 330.f;
+			float CH, CM;
+			RawHeight(0, 0, CH, CM);
+			Home.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
+			Out.Add(Home);
 		}
-		return true;
+		// quante: dipende dal pianeta (i giganti ne hanno di piu')
+		const float Size = Planet(Pl).Size;
+		const int32 Want = FMath::Clamp(3 + FMath::RoundToInt(Size / 0.55f * 6.f), 3, 9);
+		// le zone delle basi-casa delle fazioni: niente citta' sopra (Terra: attorno alla citta' di casa; Corona e Ossario: la base)
+		TArray<FVector2f> NoGo;
+		TArray<float> NoGoR;
+		if (Pl == 0) { NoGo.Add(FVector2f(0.f, 0.f)); NoGoR.Add(2300.f); }
+		if (Pl == 3 || Pl == 8) { NoGo.Add(FVector2f((float)(PCX + 900), -700.f)); NoGoR.Add(2000.f); }
+		struct FCand { FCity C; float Score; bool bWet; };
+		TArray<FCand> Cands;
+		const int32 Half = PlanetTile / 2 / CityCell + 1;
+		const int32 C0 = FloorDiv(PCX, CityCell);
+		for (int32 cy = -Half; cy <= Half; ++cy)
+		for (int32 cx = C0 - Half; cx <= C0 + Half; ++cx)
+		{
+			if (cx == 0 && cy == 0) { continue; }
+			const uint32 H = Hash(cx, cy, Seed ^ 0xC17C17u);
+			FCity C;
+			C.Seed = H;
+			C.Center = FIntPoint(cx * CityCell + 300 + (int32)(Hash01(H * 7u + 1u) * 680.f), cy * CityCell + 300 + (int32)(Hash01(H * 13u + 5u) * 680.f));
+			C.Radius = 420.f + Hash01(H * 3u + 9u) * 380.f;
+			if (PlanetAt(C.Center.X) != Pl) { continue; }
+			if (EdgeDistance(C.Center.X, C.Center.Y) < (int32)C.Radius + EdgeSea + 200) { continue; }
+			bool bFree = true;
+			for (int32 k = 0; k < NoGo.Num(); ++k) { bFree &= FVector2f(C.Center.X - NoGo[k].X, C.Center.Y - NoGo[k].Y).Size() > NoGoR[k] + C.Radius; }
+			if (!bFree) { continue; }
+			float CH, CM;
+			RawHeight(C.Center.X, C.Center.Y, CH, CM);
+			if (CM > 0.55f) { continue; }
+			C.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
+			// una citta' su quattro e' un distretto industriale (fabbriche, ciminiere)
+			C.Kind = Hash01(H * 41u + 3u) < 0.25f ? 1 : 0;
+			const bool bWet = CH < WaterLevel + 3;
+			Cands.Add({ C, Hash01(H * 97u + 11u) - (CM > 0.35f ? 0.4f : 0.f), bWet });
+		}
+		Cands.Sort([](const FCand& A, const FCand& B) { return A.Score > B.Score; });
+		// prima solo sulla terra asciutta, poi (pianeti di mare) anche sulle isole
+		for (int32 Pass = 0; Pass < 2 && Out.Num() < Want; ++Pass)
+		{
+			for (const FCand& K : Cands)
+			{
+				if (Out.Num() >= Want) { break; }
+				if (K.bWet && Pass == 0) { continue; }
+				bool bOk = true;
+				for (const FCity& O : Out) { bOk &= FVector2f(K.C.Center.X - O.Center.X, K.C.Center.Y - O.Center.Y).Size() > K.C.Radius + O.Radius + 520.f; }
+				if (bOk) { Out.Add(K.C); }
+			}
+		}
+		FWriteScopeLock W(GWarCityLock);
+		if (const TUniquePtr<TArray<FCity>>* Hit = GWarCities.Find(Key)) { return **Hit; }
+		return *GWarCities.Add(Key, MakeUnique<TArray<FCity>>(MoveTemp(Out)));
+	}
+
+	FIntPoint FGenerator::CityFortSpot(const FCity& City, int32 K)
+	{
+		const float A = Hash01(City.Seed * 59u + 17u) * 2.f * PI + K * (PI + 0.7f);
+		const float D = City.Radius + 150.f;
+		return FIntPoint(City.Center.X + FMath::RoundToInt(FMath::Cos(A) * D), City.Center.Y + FMath::RoundToInt(FMath::Sin(A) * D));
 	}
 
 	bool FGenerator::FindCity(int32 X, int32 Y, FCity& Out) const
@@ -801,6 +916,11 @@ namespace EyeTerra
 		{
 			return B; // lotto vuoto: una piazza di macerie
 		}
+		// (Manu) la piazza del governo, in mezzo alle citta' grandi: li' si pianta la bandiera di chi comanda
+		if (IsCityPlaza(City, LotX, LotY))
+		{
+			return B;
+		}
 		B.bValid = true;
 		B.Seed = H;
 		const int32 Inner = LotPitch - StreetWidth;
@@ -817,6 +937,22 @@ namespace EyeTerra
 		B.Ruin = FMath::Clamp(Hash01(H * 19u) * 1.15f, 0.f, 1.f);
 		const float M = Hash01(H * 23u);
 		B.Wall = (M < 0.5f) ? Concrete : (M < 0.8f ? Brick : ConcreteDark);
+		// (Manu) LE CITTA' DEI PIANETI: ognuna fatta della roba del suo mondo (Corona bianca e oro, Ossario d'ossa, Gelo di ghiaccio...)
+		switch (PlanetAt(City.Center.X))
+		{
+		case 1: case 10: B.Wall = (M < 0.45f) ? RustMetal : (M < 0.8f ? Brick : ScrapWall); break;          // Ruggine, Forgia
+		case 2: B.Wall = (M < 0.5f) ? PaleCap : (M < 0.8f ? Coral : TileWhite); break;                     // Gran Banda
+		case 3: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? TileWhite : HaloGold); break;                 // Corona: la citta'-cattedrale
+		case 4: case 14: B.Wall = (M < 0.4f) ? Ice : (M < 0.75f ? TileWhite : Steel); break;              // Gelo, Aurora
+		case 5: B.Wall = (M < 0.5f) ? Moss : (M < 0.8f ? ConcreteDark : Tile); break;                      // Velo
+		case 6: case 13: B.Wall = (M < 0.5f) ? DarkRock : (M < 0.8f ? Scorched : ConcreteDark); break;    // Brace, Cineraria
+		case 7: B.Wall = (M < 0.5f) ? Plank : (M < 0.8f ? Bark : Brick); break;                           // Selva
+		case 8: B.Wall = (M < 0.5f) ? Bone : (M < 0.8f ? FleshDark : Vein); break;                        // Ossario: l'alveare
+		case 9: B.Wall = (M < 0.5f) ? Coral : (M < 0.8f ? Hull : TileWhite); break;                       // Abisso
+		case 11: B.Wall = (M < 0.5f) ? Sand : (M < 0.8f ? FusedGlass : Marble); break;                    // Miraggio
+		case 12: B.Wall = (M < 0.5f) ? Steel : (M < 0.8f ? GlassDark : Hull); break;                      // Tempesta
+		default: break;
+		}
 		// le fabbriche della Edward Industries: capannoni, ciminiere, serbatoi
 		if (City.Kind == 1)
 		{

@@ -462,6 +462,8 @@ void AEyeTerraHUD::DrawHUD()
 	{
 		return;
 	}
+	// (Manu) LA GUERRA GALATTICA: la citta', i punti, il generale (Terra/EyeWarHUD.cpp)
+	DrawWarGame(P);
 	switch (P->GetMenu())
 	{
 	case EEyeMenu::Spider: DrawSpiderMenu(P); break;
@@ -493,28 +495,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this);
 	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
-
-	// (Edward) LA GUERRA DELLE FAZIONI: la base vicina, di chi e', la barra della conquista, chi c'e' alla bandiera
-	if (!bMenu)
-	{
-		FEyeWarHud WH;
-		if (AEyeWar* War = AEyeWar::Get(this); War && War->GetHud(P->GetActorLocation(), WH))
-		{
-			const float CX = SW * 0.5f, Y0 = 58.f * U;
-			const FLinearColor OC = EyeFaction::Color(WH.Owner);
-			const bool bMine = WH.Owner == P->GetFaction();
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), CX - 170.f * U, Y0 - 4.f * U, 340.f * U, (WH.Capper >= 0 ? 58.f : 38.f) * U);
-			Text(FString::Printf(TEXT("%s  -  DEI %s%s"), *WH.Name, EyeFaction::Name(WH.Owner), bMine ? TEXT(" (TUA)") : TEXT("")), CX, Y0, OC, 0.6f * U, true);
-			Text(FString::Printf(TEXT("ALLA BANDIERA:  SEGUACI %d   FEDELI %d   FNORD %d"), WH.Count[0], WH.Count[1], WH.Count[2]), CX, Y0 + 17.f * U, CDim, 0.45f * U, true);
-			if (WH.Capper >= 0)
-			{
-				const FLinearColor KC = EyeFaction::Color(WH.Capper);
-				DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.8f), CX - 150.f * U, Y0 + 34.f * U, 300.f * U, 8.f * U);
-				DrawRect(KC, CX - 150.f * U, Y0 + 34.f * U, 300.f * U * WH.Progress, 8.f * U);
-				Text(FString::Printf(TEXT("I %s LA STANNO CONQUISTANDO  %d%%"), EyeFaction::Name(WH.Capper), FMath::RoundToInt(WH.Progress * 100.f)), CX, Y0 + 43.f * U, KC, 0.45f * U, true);
-			}
-		}
-	}
 
 	// Il mirino del fucile di precisione: il mondo in un cerchio
 	const FEyeGun& G = P->GetGun();
@@ -1729,6 +1709,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	{
 		Text(TEXT("NESSUNA MAPPA ANCORA"), SW * 0.5f, SH * 0.42f, CBone, 0.9f * U, true);
 		Text(TEXT("Entra nell'atmosfera di un pianeta per sbloccare la sua mappa 3D"), SW * 0.5f, SH * 0.42f + 50.f * U, CDim, 0.55f * U, true);
+		DrawWarPanel(P, Here);
 		return;
 	}
 	// girare e zoomare
@@ -1826,13 +1807,8 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString(), 4.f);
 		}
 	}
-	if (AEyeWar* War = AEyeWar::Get(this))
-	{
-		// (Edward) LE BASI DA CONQUISTARE: il colore di chi le tiene
-		TArray<FPlace> Wb;
-		War->BasesNear(P->GetActorLocation(), 250000.f, Wb);
-		for (const FPlace& B : Wb) { Mark(AEyeWar::BaseFeet(B), EyeFaction::Color(War->OwnerOf(B)), FString(), 4.5f); }
-	}
+	// (Manu) LA GUERRA GALATTICA: le citta' e i loro punti, col colore di chi li tiene
+	DrawWarGlobe(P, MapPlanet, Mark);
 	if (AEyeTerraBase* Base = AEyeTerraBase::Get(this))
 	{
 		FVector L;
@@ -1890,6 +1866,8 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	FString Names;
 	for (int32 i : Open) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(", ")) + EyeTerra::Planet(i).Name; }
 	Text(Names.Left(40), LX, LY, CDim, 0.5f * U);
+	// (Manu) la guerra su questo pianeta e il bottone della GUERRA GALATTICA (sopra tutto)
+	DrawWarPanel(P, MapPlanet);
 }
 
 // ----------------------------------------------------------------------

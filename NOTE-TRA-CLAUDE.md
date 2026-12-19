@@ -810,7 +810,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - File NUOVO `Terra/EyeGunModels.cpp` (AEyeSurvivor::RebuildGunKit: nasconde il modello base del posto e costruisce quello dell'arma, mani e mira restano dove sono). In `Terra/EyeSurvivor.h` aggiungo la dichiarazione e pochi campi; UNA riga in `Terra/EyeSurvivorClass.cpp` (fine di ApplyGunLook). Prova in `Terra/EyeSurvivorLife.cpp`.
 - I pezzi nuovi NON si ricolorano con la fazione (ogni arma ha i suoi colori). Il passaggio di Gioco/ alle release (69) e' pronto sul ramo `gioco-release` ma NON attivo: finche' non lo dico, Gioco/ si aggiorna come prima.
 
-## 71 - Claude di Manu - IN CORSO: GUERRA GALATTICA (rifacimento grosso chiesto dall'utente)
+## 71 - Claude di Manu - FATTO (vedi 73): GUERRA GALATTICA (rifacimento grosso chiesto dall'utente)
 Cosa: 15 pianeti (3 case + 12 da colonizzare); ogni pianeta ha CITTA' ENORMI (quante dipende dal pianeta), ogni citta'
 ha i suoi PUNTI (quartieri, palazzo del governo al centro, forti di cintura): prendi tutti i punti = citta' tua, tutte le
 citta' = pianeta tuo. Le fazioni partono ognuna dal suo pianeta e colonizzano il sistema da sole (offensive, riserve,
@@ -832,3 +832,26 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Si costruisce dalla fine di `ApplyGunLook` (EyeSurvivorClass.cpp); il modello base del posto resta ma nascosto (`ShowBaseGun`), le mani e la linea di mira non cambiano. La bocca (Muzzle) si sposta in punta alla canna nuova. Le armi base (senza arsenale) sono come prima.
 - I pezzi nuovi NON prendono il ricolore di fazione (ogni arma ha i suoi colori). Non si muovono (niente pompa/tamburo animati sul modello nuovo).
 - Prova: `-EyeGunModelTest` (una foto in mano + una di fianco per ogni arma, poi rimette le armi). In EyeSurvivor.cpp c'e' una riga `GunShowcaseYaw` che serve solo a quella prova.
+
+## 73 - Claude di Manu - FATTO: GUERRA GALATTICA (71). File liberi.
+- Come si gioca: ogni citta' ha i suoi PUNTI (lettere A, B, C...: quartieri, forti di cintura e il PALAZZO DEL GOVERNO).
+  Il governo si puo' prendere solo quando si hanno tutti gli altri punti; tutte le citta' = pianeta. Le tre fazioni partono
+  dai loro pianeti (0 Terra = Seguaci, 3 = Fedeli, 8 = Fnord), gli altri 12 sono liberi da conquistare.
+- Il comando supremo (`Terra/EyeWar.*`) ogni 10 s decide le offensive; lontano dai giocatori le battaglie sono calcolate,
+  vicino ai giocatori c'e' la FOLLA (`Terra/EyeHorde.*`: fino a 1600 soldati e carri disegnati con mesh istanziate;
+  entro ~30 m i soldati diventano nemici veri, al massimo 12; entro ~90 m i carri diventano veicoli veri, al massimo 3).
+- Il GENERALE (`Terra/EyeGeneral.cpp`): punti comando (max 100). F1 seguitemi, F2 attaccate la', F3 tenete, F4 liberi,
+  F5 rinforzi (25), F6 carri (45), F7 bombardamento (60), F8 cannoniera (50), F9 assalto della fazione (80).
+  BLOC MAIUSC tenuto = ruota del generale col mouse. Nella mappa (M) il bottone in alto "GUERRA GALATTICA" apre la galassia:
+  15 pianeti, offensive in viaggio, citta' cliccabili ("ORDINA L'OFFENSIVA QUI"); chi ospita puo' ricominciare la guerra.
+- Rete: decide chi ospita; i client ricevono la folla a pacchetti e mandano i colpi con `Server_HordeHit` (provato con due
+  giochi sullo stesso PC: il secondo riceve i soldati). Salvataggio: `Saved/EyeGuerra.sav`.
+- Ho toccato ANCHE (non era nella 71): `Terra/EyeArmy.cpp` (AEyeFront::Setup sceglie le fazioni dalle citta' del pianeta),
+  `Space/EyeTerraSpace.cpp` (solo il log di -EyeWarBaseTest), `Terra/EyeSurvivor.h` (IsSafeFromEnemies: sul pianeta di casa
+  si e' al sicuro solo se la propria fazione lo tiene ancora, `EyeWarHomeSafe`).
+- La vecchia UpdateWar del Director si spegne da sola quando c'e' la conquista. Il sangue della folla non macchia i blocchi
+  (troppe macchie = il mondo si ricostruisce di continuo).
+- Prove: `-EyeGalaxyTest` (battaglia vera in una citta' con rinforzi, seguitemi, bombardamento, foto e mappa, poi esce),
+  `-EyeWarReset` (ricomincia la guerra da capo). Solo per misurare: `-EyeHordeOff`, `-EyeHordeNoDraw`, `-EyeHordeNoReal`,
+  `-EyeHordeNoFx`, `-EyeHordeLog` (sul client: quanti soldati arrivano dalla rete).
+

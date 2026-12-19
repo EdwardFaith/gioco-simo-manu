@@ -2105,7 +2105,9 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 			War->GetHud(GFeet, H);
 			int32 Tanks = 0;
 			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { Tanks += (It->IsArmy() && !It->IsWrecked()) ? 1 : 0; }
-			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: %.0f s: dei %s, conquista %d (%.0f%%), alla bandiera S%d F%d N%d, carri %d"), TestTime, EyeFaction::Name(H.Owner), H.Capper, H.Progress * 100.f, H.Count[0], H.Count[1], H.Count[2], Tanks);
+			const FEyeWarHudPoint* HP = H.Points.Num() ? &H.Points[0] : nullptr;
+			for (const FEyeWarHudPoint& Q : H.Points) { if (!HP || Q.Dist < HP->Dist) { HP = &Q; } }
+			UE_LOG(LogTemp, Display, TEXT("EyeWarBaseTest: %.0f s: dei %s, conquista %d (%.0f%%), alla bandiera S%d F%d N%d, carri %d"), TestTime, EyeFaction::Name(H.Owner), HP ? HP->Capper : -1, HP ? HP->Progress * 100.f : 0.f, HP ? HP->Count[0] : 0, HP ? HP->Count[1] : 0, HP ? HP->Count[2] : 0, Tanks);
 		}
 		if (TestStep == 183 && TestTime > 12.f) { Shot(TEXT("EyeWarBase1")); TestStep = 184; }
 		if (TestStep == 184 && TestTime > 30.f) { Shot(TEXT("EyeWarBase2")); TestStep = 185; }

@@ -113,8 +113,12 @@ public:
 	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
 	/** La fazione di chi ospita (-1: non ancora): chi entra sa dove sta la nave-casa (base 0 di quella fazione). */
 	UPROPERTY(Replicated) int8 HostFaction = -1;
-	/** (Edward) GUERRA CONDIVISA: le basi cambiate o contese (le decide chi ospita, vedi Terra/EyeWar). */
-	UPROPERTY(Replicated) TArray<FEyeNetWarBase> War;
+	/** (Manu) LA GUERRA GALATTICA: chi tiene i punti, le truppe, le offensive (le decide chi ospita, vedi Terra/EyeWar). */
+	UPROPERTY(Replicated) FEyeNetConquest Conquest;
+	/** (Manu) LA FOLLA DELLE BATTAGLIE: un pezzo dei soldati (chi ospita lo manda di continuo, vedi Terra/EyeHorde). */
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Horde(const TArray<uint8>& Data);
+	/** (Manu) Un supporto chiamato da un generale (bombardamento, cannoniera...): tutti lo vedono. */
+	UFUNCTION(NetMulticast, Reliable) void Multicast_Support(uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To, uint8 Faction);
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

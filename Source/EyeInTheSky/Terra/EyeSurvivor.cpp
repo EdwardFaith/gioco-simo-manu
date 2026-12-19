@@ -1,4 +1,6 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeHorde.h"
+#include "Terra/EyeWar.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSeaWar.h"
@@ -1215,6 +1217,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 		}
 	}
 	else if (bPowerHand && bWheelOpen) { In.bFire = In.bFirePressed = In.bAim = false; }
+	// (Manu) LA RUOTA DEL GENERALE (Bloc Maiusc, Terra/EyeGeneral.cpp): il mouse sceglie l'ordine
+	if (AEyeWar::IsGeneralWheelOpen(this)) { In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; }
 	In.bCallShip = Press(EKeys::K) && !bRiding;
 	In.bShipEditor = Press(EKeys::N) && !bRiding && !bShipEditing;
 	// l'editor della nave: il mouse mette e toglie blocchi, la rotella sceglie il pezzo
@@ -1790,6 +1794,10 @@ void AEyeSurvivor::Fire()
 		FVector SeaHit;
 		AEyeSeaWar* Sea = (PirateShip || bSkyHit) ? nullptr : AEyeSeaWar::Get(this);
 		const bool bSeaHit = Sea && Sea->IsActive() && Sea->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), SeaHit);
+		// (Manu) LA GUERRA GALATTICA: i soldati della folla (i tuoi non li colpisci)
+		FVector HordeHit = FVector::ZeroVector;
+		int32 HordeId = -1;
+		const bool bHordeHit = !PirateShip && !bSkyHit && !bSeaHit && AEyeHorde::RayHit(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), HordeHit, HordeId, GetFaction());
 		if (PirateShip)
 		{
 			End = PirateHit;
@@ -1806,6 +1814,12 @@ void AEyeSurvivor::Fire()
 		{
 			End = SeaHit;
 			Sea->TakeShot(SeaHit, G.Explode > 0.f);
+			bAnyHit = true;
+		}
+		else if (bHordeHit)
+		{
+			End = HordeHit;
+			if (G.Explode <= 0.f) { AEyeHorde::HitUnit(this, HordeId, G.Damage, HordeHit, this); }   // i razzi: li prende Detonate qui sotto
 			bAnyHit = true;
 		}
 		else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))

@@ -1,0 +1,1977 @@
+#include "Terra/EyeHorde.h"
+#include "Terra/EyeWar.h"
+#include "Terra/EyeConquest.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeSfx.h"
+#include "Core/EyeAssets.h"
+#include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+
+using namespace EyeTerra;
+using namespace EyeConquest;
+
+namespace
+{
+	TWeakObjectPtr<AEyeHorde> GHorde;
+
+	constexpr int32 SquadSize = 12;
+	constexpr int32 CapPerCity = 1100;     // soldati in campo per citta' (i carri contano 5)
+	constexpr int32 MaxRealSoldiers = 12;   // (ognuno ha tutta la sua IA: costano, ne bastano pochi attorno a te)  // quanti diventano nemici veri attorno ai giocatori
+	constexpr int32 MaxRealTanks = 3;
+	constexpr float RealDist = 3000.f;     // entro questo da un giocatore: nemico vero
+	constexpr float UnrealDist = 5000.f;   // oltre: torna folla
+	constexpr float RealTankDist = 9000.f;
+	constexpr float UnrealTankDist = 14000.f;
+	constexpr float GridCell = 2500.f;
+	constexpr float CorpseTime = 32.f;
+
+	// --- le armi di ogni tipo di soldato ---
+	struct FKindStats { float HP, Range, Rate, Damage, Acc, Splash, Speed; };
+	const FKindStats& Stats(uint8 K)
+	{
+		static const FKindStats S[EyeHordeKind::Num] = {
+			//  HP     Range    Rate  Dmg   Acc   Splash Speed
+			{ 100.f, 7000.f,  1.4f, 18.f, 0.34f,   0.f, 1.f },    // Rifle
+			{ 180.f, 6500.f,  0.3f,  9.f, 0.22f,   0.f, 0.8f },   // Heavy (mitragliatrice)
+			{ 100.f, 9000.f,  5.5f, 95.f, 0.45f, 420.f, 0.9f },   // Rocket
+			{  90.f, 18000.f, 4.0f, 75.f, 0.65f,   0.f, 0.95f },  // Sniper
+			{ 140.f, 6000.f,  1.2f, 20.f, 0.36f,   0.f, 1.f },    // Officer
+			{ 120.f, 5000.f,  1.6f, 14.f, 0.3f,    0.f, 1.f },    // Banner
+			{ 1800.f, 15000.f, 3.8f, 230.f, 0.5f, 620.f, 0.75f }, // Tank
+		};
+		return S[FMath::Min<int32>(K, EyeHordeKind::Num - 1)];
+	}
+
+	// --- l'aspetto delle fazioni ---
+	struct FLook { FLinearColor Armor, Accent, Under, Visor, Gun, Skin; float Metal; };
+	FLook Look(int32 Side)
+	{
+		FLook L;
+		switch (Side)
+		{
+		case 0:   // Seguaci: corazza nera, spalline rosse, visiera rossa (l'occhio)
+			L = { FLinearColor(0.035f, 0.032f, 0.035f), FLinearColor(0.75f, 0.07f, 0.05f), FLinearColor(0.08f, 0.07f, 0.07f), FLinearColor(1.f, 0.12f, 0.06f), FLinearColor(0.05f, 0.05f, 0.06f), FLinearColor(0.1f, 0.09f, 0.09f), 0.6f };
+			break;
+		case 1:   // Fedeli: avorio e oro, visiera d'oro, cresta
+			L = { FLinearColor(0.72f, 0.68f, 0.56f), FLinearColor(0.95f, 0.72f, 0.2f), FLinearColor(0.35f, 0.3f, 0.24f), FLinearColor(1.f, 0.8f, 0.3f), FLinearColor(0.6f, 0.5f, 0.3f), FLinearColor(0.75f, 0.7f, 0.6f), 0.7f };
+			break;
+		case 2:   // Fnord: chitina verde scuro, occhi verdi, antenne
+			L = { FLinearColor(0.045f, 0.085f, 0.035f), FLinearColor(0.25f, 0.75f, 0.2f), FLinearColor(0.08f, 0.12f, 0.05f), FLinearColor(0.35f, 1.f, 0.3f), FLinearColor(0.12f, 0.2f, 0.08f), FLinearColor(0.1f, 0.16f, 0.07f), 0.2f };
+			break;
+		default:  // predoni: stracci, pelle, fazzoletto rosso
+			L = { FLinearColor(0.22f, 0.16f, 0.1f), FLinearColor(0.5f, 0.08f, 0.06f), FLinearColor(0.15f, 0.12f, 0.09f), FLinearColor(0.9f, 0.45f, 0.15f), FLinearColor(0.14f, 0.12f, 0.1f), FLinearColor(0.55f, 0.4f, 0.3f), 0.1f };
+			break;
+		}
+		return L;
+	}
+
+	FLinearColor ShotColor(int32 Side)
+	{
+		switch (Side)
+		{
+		case 0: return FLinearColor(1.f, 0.1f, 0.06f);    // laser rosso
+		case 1: return FLinearColor(1.f, 0.8f, 0.25f);    // plasma d'oro
+		case 2: return FLinearColor(0.35f, 1.f, 0.15f);   // acido
+		default: return FLinearColor(1.f, 0.6f, 0.25f);   // piombo
+		}
+	}
+
+	const FTransform Hidden(FQuat::Identity, FVector(0.f, 0.f, -200000.f), FVector::ZeroVector);
+
+	/** Gli schizzi di chi cade nella folla: come il sangue, ma non macchiano i blocchi (con decine di morti al secondo
+	 *  le macchie farebbero ricostruire il mondo di continuo). */
+	void HordeBlood(AEyeTerraFX* FX, const FVector& Pos, const FVector& Dir, int32 Count, const FLinearColor& Color)
+	{
+		for (int32 k = 0; k < Count; ++k)
+		{
+			FEyeParticle P;
+			P.Pos = Pos + FMath::VRand() * 12.f;
+			P.Vel = (Dir.GetSafeNormal() * 0.6f + FMath::VRand() * 0.6f + FVector(0, 0, 0.5f)) * FMath::FRandRange(250.f, 480.f);
+			P.Size = FVector(FMath::FRandRange(5.f, 10.f));
+			P.Life = FMath::FRandRange(0.5f, 0.9f);
+			P.Gravity = 980.f;
+			P.Color = Color * FMath::FRandRange(0.7f, 1.1f);
+			P.Flags = EyeFX::Shrink;
+			FX->Spawn(P, false);
+		}
+	}
+
+	/** Un pezzo del corpo: Size in cm, Loc dal piede (avanti X, destra Y, su Z), ruotato. */
+	FTransform Piece(const FTransform& Root, const FVector& Loc, const FVector& Size, const FRotator& Rot = FRotator::ZeroRotator)
+	{
+		const FTransform Local(Rot.Quaternion(), Loc, Size / 100.f);
+		return Local * Root;
+	}
+}
+
+AEyeHorde::AEyeHorde()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	bReplicates = false;
+	auto MakeISM = [this](const TCHAR* Name, bool bShadow)
+	{
+		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		C->SetupAttachment(RootComponent);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(bShadow);
+		C->NumCustomDataFloats = 4;
+		C->bUseDefaultCollision = false;
+		C->SetCanEverAffectNavigation(false);
+		return C;
+	};
+	CubeISM = MakeISM(TEXT("HordeCubes"), true);
+	SphereISM = MakeISM(TEXT("HordeSpheres"), true);
+	CylISM = MakeISM(TEXT("HordeCyls"), true);
+	GlowISM = MakeISM(TEXT("HordeGlow"), false);
+}
+
+AEyeHorde* AEyeHorde::Get(const UObject* Ctx, bool bCreate)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return nullptr; }
+	if (GHorde.IsValid() && GHorde->GetWorld() == World) { return GHorde.Get(); }
+	for (TActorIterator<AEyeHorde> It(World); It; ++It) { GHorde = *It; return *It; }
+	if (!bCreate) { return nullptr; }
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	GHorde = World->SpawnActor<AEyeHorde>(AEyeHorde::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+	return GHorde.Get();
+}
+
+void AEyeHorde::EndPlay(const EEndPlayReason::Type Reason)
+{
+	for (FUnit& U : Units)
+	{
+		if (U.Real.IsValid() && !U.Real->IsDead()) { U.Real->Destroy(); }
+		if (U.RealTank.IsValid() && !U.RealTank->IsWrecked()) { U.RealTank->Destroy(); }
+	}
+	Super::EndPlay(Reason);
+}
+
+void AEyeHorde::InitMeshes()
+{
+	if (bMeshes) { return; }
+	bMeshes = true;
+	CubeISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+	CubeISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+	SphereISM->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
+	SphereISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+	CylISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
+	CylISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+	GlowISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+	GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
+	auto Init = [](UInstancedStaticMeshComponent* C, TArray<FTransform>& Xf, int32 N)
+	{
+		Xf.Init(Hidden, N);
+		C->AddInstances(Xf, false, false, false);
+		const float Zero[4] = { 0.f, 0.f, 0.f, 0.f };
+		for (int32 i = 0; i < N; ++i) { C->SetCustomData(i, MakeArrayView(Zero, 4), false); }
+	};
+	Init(CubeISM, CubeXf, MaxUnits * CubesPer);
+	Init(SphereISM, SphereXf, MaxUnits * SpheresPer);
+	Init(CylISM, CylXf, MaxUnits * CylsPer);
+	Init(GlowISM, GlowXf, MaxUnits * GlowsPer);
+	Units.SetNum(MaxUnits);
+	FreeUnits.Reset();
+	for (int32 i = MaxUnits - 1; i >= 0; --i) { FreeUnits.Add(i); }
+}
+
+// ----------------------------------------------------------------------
+// Il giro
+// ----------------------------------------------------------------------
+void AEyeHorde::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	Time += Dt;
+	++Frame;
+	InitMeshes();
+	// l'origine delle istanze segue chi gioca (i numeri restano piccoli: niente tremolio lontano dallo zero)
+	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
+	{
+		const FVector At = Me->GetActorLocation();
+		if (FVector::Dist2D(GetActorLocation(), At) > 120000.f) { SetActorLocation(FVector(FMath::RoundToDouble(At.X / 1000.0) * 1000.0, FMath::RoundToDouble(At.Y / 1000.0) * 1000.0, 0.0)); }
+	}
+	GridTimer -= Dt;
+	if (GridTimer <= 0.f) { GridTimer = 0.25f; BuildGrid(); }
+	const double T0 = FPlatformTime::Seconds();
+	if (EyeNet::IsClient(this)) { ClientTick(Dt); }
+	else { ServerTick(Dt); }
+	UpdateSupports(Dt);
+	const double T1 = FPlatformTime::Seconds();
+	Render(Dt);
+	DbgServerMs += (T1 - T0) * 1000.0;
+	DbgRenderMs += (FPlatformTime::Seconds() - T1) * 1000.0;
+	++DbgFrames;
+}
+
+void AEyeHorde::BuildGrid()
+{
+	Grid.Reset();
+	AliveCount = 0;
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		const FUnit& U = Units[i];
+		if (!U.bUsed || !U.bAlive) { continue; }
+		++AliveCount;
+		Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(U.Pos.X / GridCell), FMath::FloorToInt(U.Pos.Y / GridCell))).Add(i);
+	}
+}
+
+float AEyeHorde::Ground(const FVector& P) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return P.Z; }
+	if (W->IsGeneratedAt(P)) { return W->GroundZ(P); }
+	const FIntVector V(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize), 0);
+	return W->GetGen().Sample(V.X, V.Y).Height * VoxelSize;
+}
+
+// ----------------------------------------------------------------------
+// Chi ospita: le battaglie
+// ----------------------------------------------------------------------
+void AEyeHorde::SetLive(const TArray<int32>& Cities)
+{
+	// le citta' che non sono piu' vive: la folla se ne va (le truppe restano nei numeri della guerra)
+	for (int32 C : LiveCities)
+	{
+		if (Cities.Contains(C)) { continue; }
+		for (int32 i = 0; i < Units.Num(); ++i)
+		{
+			FUnit& U = Units[i];
+			if (!U.bUsed || U.City != C) { continue; }
+			if (U.Real.IsValid() && !U.Real->IsDead()) { U.Real->Destroy(); }
+			if (U.RealTank.IsValid() && !U.RealTank->IsWrecked()) { U.RealTank->Destroy(); }
+			FreeUnit(i);
+		}
+		for (FSquad& Q : Squads) { if (Q.bUsed && Q.City == C && !Q.Leader.IsValid()) { Q.bUsed = false; } }
+		for (int32 s = 0; s < Sides; ++s) { CityTimers.Remove(C * Sides + s); }
+	}
+	LiveCities = Cities;
+}
+
+void AEyeHorde::AliveIn(int32 City, int32 Out[4]) const
+{
+	for (int32 s = 0; s < 4; ++s) { Out[s] = 0; }
+	for (const FUnit& U : Units)
+	{
+		if (U.bUsed && U.bAlive && U.City == City) { Out[FMath::Min<int32>(U.Side, 3)] += U.Kind == EyeHordeKind::Tank ? 5 : 1; }
+	}
+}
+
+void AEyeHorde::CountAt(const FVector& P, float R, int32 Out[4]) const
+{
+	const int32 CR = FMath::CeilToInt(R / GridCell);
+	const FIntPoint C(FMath::FloorToInt(P.X / GridCell), FMath::FloorToInt(P.Y / GridCell));
+	for (int32 dy = -CR; dy <= CR; ++dy)
+	for (int32 dx = -CR; dx <= CR; ++dx)
+	{
+		const TArray<int32>* Cell = Grid.Find(C + FIntPoint(dx, dy));
+		if (!Cell) { continue; }
+		for (int32 i : *Cell)
+		{
+			const FUnit& U = Units[i];
+			if (!U.bAlive || FVector::Dist2D(U.Pos, P) > R || FMath::Abs(U.Pos.Z - P.Z) > 1500.f) { continue; }
+			Out[FMath::Min<int32>(U.Side, 3)] += U.Kind == EyeHordeKind::Tank ? 3 : 1;
+		}
+	}
+}
+
+int32 AEyeHorde::NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad, int32 City)
+{
+	if (FreeUnits.Num() == 0) { return -1; }
+	const int32 I = FreeUnits.Pop(EAllowShrinking::No);
+	FUnit& U = Units[I];
+	U = FUnit();
+	U.bUsed = true;
+	U.bAlive = true;
+	U.Side = Side;
+	U.Kind = Kind;
+	U.Squad = Squad;
+	U.City = City;
+	U.Pos = At;
+	U.Want = At;
+	U.GroundZ = Ground(At);
+	U.Pos.Z = U.GroundZ;
+	U.MaxHP = U.HP = Stats(Kind).HP;
+	U.FireCD = FMath::FRandRange(0.5f, 3.f);
+	U.ThinkCD = FMath::FRandRange(0.f, 0.5f);
+	U.Anim = FMath::FRandRange(0.f, 6.f);
+	U.Id = NextId++;
+	if (NextId == 0) { NextId = 1; }
+	U.bDirty = true;
+	ById.Add(U.Id, I);
+	return I;
+}
+
+void AEyeHorde::FreeUnit(int32 I)
+{
+	FUnit& U = Units[I];
+	if (!U.bUsed) { return; }
+	ById.Remove(U.Id);
+	U.bUsed = false;
+	U.bAlive = false;
+	U.Real.Reset();
+	U.RealTank.Reset();
+	// i pezzi spariscono
+	for (int32 k = 0; k < CubesPer; ++k) { CubeXf[I * CubesPer + k] = Hidden; }
+	for (int32 k = 0; k < SpheresPer; ++k) { SphereXf[I * SpheresPer + k] = Hidden; }
+	for (int32 k = 0; k < CylsPer; ++k) { CylXf[I * CylsPer + k] = Hidden; }
+	for (int32 k = 0; k < GlowsPer; ++k) { GlowXf[I * GlowsPer + k] = Hidden; }
+	FreeUnits.Add(I);
+}
+
+int32 AEyeHorde::SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop)
+{
+	int32 Q = -1;
+	for (int32 i = 0; i < Squads.Num(); ++i) { if (!Squads[i].bUsed) { Q = i; break; } }
+	if (Q < 0) { Q = Squads.AddDefaulted(); }
+	FSquad& S = Squads[Q];
+	S = FSquad();
+	S.bUsed = true;
+	S.City = City;
+	S.Side = Side;
+	S.bTanks = bTanks;
+	S.Anchor = At;
+	S.Goal = At;
+	S.Heading = (Toward - At).GetSafeNormal2D();
+	if (S.Heading.IsNearlyZero()) { S.Heading = FVector::ForwardVector; }
+	S.Mode = Attack;
+	const FVector Side2(-S.Heading.Y, S.Heading.X, 0.f);
+	int32 Made = 0;
+	for (int32 k = 0; k < Count; ++k)
+	{
+		uint8 Kind = EyeHordeKind::Rifle;
+		if (bTanks) { Kind = EyeHordeKind::Tank; }
+		else if (k == 0) { Kind = (Side != Neutral && FMath::FRand() < 0.5f) ? EyeHordeKind::Banner : EyeHordeKind::Officer; }
+		else if (k == 3) { Kind = EyeHordeKind::Heavy; }
+		else if (k == 6 && Side != Neutral) { Kind = EyeHordeKind::Rocket; }
+		else if (k == 9 && FMath::FRand() < 0.5f) { Kind = EyeHordeKind::Sniper; }
+		const float Lat = bTanks ? (k % 2 ? 1.f : -1.f) * 550.f : ((k % 2) ? 1.f : -1.f) * 120.f;
+		const float Back = bTanks ? -(k / 2) * 1000.f : -(k / 2) * 200.f;
+		FVector P = At + Side2 * Lat + S.Heading * Back + (bDrop ? FVector(FMath::FRandRange(-250.f, 250.f), FMath::FRandRange(-250.f, 250.f), 0.f) : FVector::ZeroVector);
+		const int32 I = NewUnit(Side, Kind, P, Q, City);
+		if (I < 0) { break; }
+		Units[I].Slot = (uint8)k;
+		Units[I].Yaw = S.Heading.Rotation().Yaw;
+		++Made;
+	}
+	S.Members = Made;
+	if (Made == 0) { S.bUsed = false; return -1; }
+	return Q;
+}
+
+void AEyeHorde::ServerTick(float Dt)
+{
+	AEyeWar* War = AEyeWar::Get(this);
+	// i comandanti delle citta' vive: ogni 3 secondi (a turno)
+	for (int32 k = 0; k < LiveCities.Num(); ++k)
+	{
+		float& T = CityTimers.FindOrAdd(-1 - LiveCities[k]);
+		T -= Dt;
+		if (T <= 0.f) { T = 3.f; Commander(LiveCities[k], 3.f); }
+	}
+	// le squadre
+	for (int32 q = 0; q < Squads.Num(); ++q) { if (Squads[q].bUsed) { ThinkSquad(q, Dt); } }
+	// i soldati
+	RealCount = 0;
+	RealTanks = 0;
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		FUnit& U = Units[i];
+		if (!U.bUsed) { continue; }
+		if (!U.bAlive)
+		{
+			U.DeadTime += Dt;
+			if (U.DeadTime > (U.Kind == EyeHordeKind::Tank ? 50.f : CorpseTime)) { FreeUnit(i); }
+			continue;
+		}
+		if (U.Real.IsValid()) { ++RealCount; }
+		if (U.RealTank.IsValid()) { ++RealTanks; }
+		U.ThinkCD -= Dt;
+		if (U.ThinkCD <= 0.f) { U.ThinkCD = FMath::FRandRange(0.35f, 0.6f); ThinkUnit(i, Dt); }
+		MoveUnit(U, Dt, true);
+		U.FireCD -= Dt;
+		U.Flash = FMath::Max(0.f, U.Flash - Dt);
+		U.Recoil = FMath::Max(0.f, U.Recoil - Dt * 6.f);
+		if (U.FireCD <= 0.f && (U.Target >= 0 || U.TargetActor.IsValid()) && !U.Real.IsValid() && !U.RealTank.IsValid())
+		{
+			Fire(i);
+			const FKindStats& St = Stats(U.Kind);
+			U.FireCD = St.Rate * FMath::FRandRange(0.75f, 1.35f);
+		}
+	}
+	PromoteTimer -= Dt;
+	if (PromoteTimer <= 0.f) { PromoteTimer = 0.4f; Promote(0.4f); }
+	SoundBudget = FMath::Min(SoundBudget + Dt * 7.f, 7.f);
+	BoomBudget = FMath::Min(BoomBudget + Dt * 1.5f, 3.f);
+	if (EyeNet::IsNet(this)) { SendNet(Dt); }
+	(void)War;
+}
+
+// ----------------------------------------------------------------------
+// Il comandante di una citta': chi scende in campo, a ondate
+// ----------------------------------------------------------------------
+void AEyeHorde::Commander(int32 City, float Dt)
+{
+	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeOff"));   // (prove: nessun soldato in campo)
+	if (bOff) { return; }
+	AEyeWar* War = AEyeWar::Get(this);
+	const FLayout* L = EyeConquest::Get(this);
+	if (!War || !L || !L->Cities.IsValidIndex(City)) { return; }
+	const FCityInfo& CI = L->Cities[City];
+	int32 G[Sides], Alive[Sides], Tanks[Sides], Owned[Sides];
+	int32 Sum = 0;
+	for (int32 s = 0; s < Sides; ++s) { G[s] = War->TroopsIn(City, s); Sum += G[s]; Alive[s] = 0; Tanks[s] = 0; }
+	CityShares(this, City, Owned);
+	for (const FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || U.City != City) { continue; }
+		Alive[U.Side] += U.Kind == EyeHordeKind::Tank ? 5 : 1;
+		Tanks[U.Side] += U.Kind == EyeHordeKind::Tank ? 1 : 0;
+	}
+	int32 Present = 0;
+	for (int32 s = 0; s < Sides; ++s) { Present += G[s] > 0 ? 1 : 0; }
+	const FVector Center = CI.Center();
+	for (int32 s = 0; s < Sides; ++s)
+	{
+		if (G[s] <= 0) { continue; }
+		// la sua parte della folla: proporzionale alle truppe (in una citta' in pace la guarnigione e' piu' piccola)
+		const float Share = Sum > 0 ? (float)G[s] / Sum : 1.f;
+		// (due citta' vive insieme: si dividono i soldati disegnabili)
+		const int32 CapCity = FMath::Min(CapPerCity, (MaxUnits - 100) / FMath::Max(1, LiveCities.Num()));
+		const int32 Cap = Present >= 2 ? CapCity : CapCity / 3;
+		const int32 Want = FMath::Min(G[s], FMath::Max(48, FMath::RoundToInt(Cap * Share)));
+		const int32 Deficit = Want - Alive[s];
+		if (Deficit < SquadSize / 2) { continue; }
+		float& Next = CityTimers.FindOrAdd(City * Sides + s);
+		if (Time < Next) { continue; }
+		const bool bFoothold = Owned[s] > 0;
+		const bool bFirst = Alive[s] == 0;
+		// i carri: uno ogni 60 truppe, fino a 10 per parte (non i predoni)
+		const int32 WantTanks = s == Neutral ? 0 : FMath::Min(10, G[s] / 60);
+		int32 Squ = FMath::Clamp(Deficit / SquadSize, 1, bFirst ? 14 : 8);
+		const int32 WaveTroops = War->TakeWave(City, s);
+		if (bFoothold)
+		{
+			// la guarnigione: nasce attorno ai punti che tiene (in citta' sono gia' li')
+			TArray<int32> Mine;
+			for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == s) { Mine.Add(p); } }
+			for (int32 k = 0; k < Squ && Mine.Num() > 0; ++k)
+			{
+				const FPoint& Pt = L->Points[Mine[k % Mine.Num()]];
+				const float A = FMath::FRandRange(0.f, 2.f * PI);
+				const FVector At = Pt.Feet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(600.f, 2200.f);
+				const int32 Q = SpawnSquad(City, (uint8)s, SquadSize, At, Pt.Feet(), false, false);
+				if (Q >= 0) { Squads[Q].Mode = (k % 3 == 2 && Present >= 2) ? Attack : Defend; Squads[Q].GoalPoint = Mine[k % Mine.Num()]; Squads[Q].Goal = Pt.Feet(); }
+			}
+			if (Tanks[s] < WantTanks && Mine.Num() > 0)
+			{
+				const FPoint& Pt = L->Points[Mine[0]];
+				const int32 Q = SpawnSquad(City, (uint8)s, 2, Pt.Feet() + FVector(1500.f, 1500.f, 0.f), Center, true, false);
+				if (Q >= 0) { Squads[Q].Mode = Present >= 2 ? Attack : Defend; Squads[Q].GoalPoint = Mine[0]; }
+			}
+			Next = Time + (bFirst ? 2.f : 22.f);
+		}
+		else
+		{
+			// L'ONDATA: dal bordo della battaglia, dalla parte della loro citta' piu' vicina; chi arriva dallo spazio scende in capsula
+			const FVector Dir = War->ArrivalDir(City, s);
+			const FVector Side2(-Dir.Y, Dir.X, 0.f);
+			bool bOnPlanet = false;
+			for (int32 c : L->PlanetCities[CI.Planet]) { if (c != City) { int32 N[Sides]; CityShares(this, c, N); bOnPlanet |= N[s] > 0; } }
+			const bool bDrop = !bOnPlanet || WaveTroops > 0 && FMath::FRand() < 0.35f;
+			const float Edge = CI.Radius() + (bDrop ? 6000.f : 16000.f);
+			for (int32 k = 0; k < Squ; ++k)
+			{
+				const float Lat = (k - (Squ - 1) * 0.5f) * (bDrop ? 1800.f : 1100.f);
+				FVector At = Center + Dir * (Edge + FMath::FRandRange(0.f, 2500.f)) + Side2 * Lat;
+				if (bDrop)
+				{
+					// la capsula scende dal cielo: la squadra nasce quando tocca terra (PlaySupport, tipo 3)
+					At.Z = Ground(At);
+					FSupport P;
+					P.Kind = 3;
+					P.From = At + FVector(FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-3000.f, 3000.f), 60000.f);
+					P.To = At;
+					P.Len = 1.6f + k * 0.25f;
+					P.Faction = s | ((City + 1) << 4);
+					Supports.Add(P);
+					if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(3, P.From, P.To, (uint8)s); }
+				}
+				else
+				{
+					SpawnSquad(City, (uint8)s, SquadSize, At, Center, false, false);
+				}
+			}
+			if (Tanks[s] < WantTanks)
+			{
+				const int32 N = FMath::Min(2, WantTanks - Tanks[s]);
+				SpawnSquad(City, (uint8)s, N, Center + Dir * (Edge + 4000.f), Center, true, false);
+			}
+			Next = Time + (bFirst ? 2.f : FMath::FRandRange(26.f, 38.f));
+			if (!bFirst || Present >= 2)
+			{
+				if (AEyeWar* W = AEyeWar::Get(this)) { W->Announce(FString::Printf(TEXT("ONDATA DEI %s SU %s: %d SOLDATI%s"), SideName(s), *CI.Name, Squ * SquadSize, bDrop ? TEXT(" DAL CIELO") : TEXT("")), Center, CI.BattleRadius() + 40000.f); }
+			}
+		}
+	}
+	(void)Dt;
+}
+
+// ----------------------------------------------------------------------
+// Le squadre: dove vanno
+// ----------------------------------------------------------------------
+int32 AEyeHorde::ChoosePoint(const FSquad& Q) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Cities.IsValidIndex(Q.City)) { return -1; }
+	const FCityInfo& CI = L->Cities[Q.City];
+	int32 Best = -1;
+	float BestS = -1e9f;
+	int32 NotMine = 0;
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { NotMine += PointOwner(this, p) != Q.Side ? 1 : 0; }
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		const FPoint& Pt = L->Points[p];
+		const int32 O = PointOwner(this, p);
+		const FEyeNetFront* F = EyeConquest::Front(this, p);
+		float S = -FVector::Dist2D(Q.Anchor, Pt.Feet()) / 4000.f + FMath::FRandRange(0.f, 1.2f);
+		if (Q.Mode == Defend)
+		{
+			if (O != Q.Side) { continue; }
+			if (F) { S += (F->Count0 + F->Count1 + F->Count2 + F->Count3) / 6.f + (F->Capper >= 0 ? 3.f : 0.f); }
+			if (Pt.Kind == EPointKind::Government) { S += 1.5f; }
+		}
+		else
+		{
+			if (O == Q.Side) { continue; }
+			if (Pt.Kind == EPointKind::Fort) { S += 1.f; }
+			if (Pt.Kind == EPointKind::Government && NotMine > 1) { S -= 1.5f; }   // il governo per ultimo
+			if (F && F->Capper == Q.Side) { S += 1.5f; }
+		}
+		if (S > BestS) { BestS = S; Best = p; }
+	}
+	return Best;
+}
+
+void AEyeHorde::PlanPath(FSquad& Q, const FVector& To)
+{
+	// PER LE STRADE: da incrocio a incrocio della griglia della citta' (i palazzi stanno dentro i lotti)
+	Q.Path.Reset();
+	Q.PathI = 0;
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Cities.IsValidIndex(Q.City) || Q.bTanks && false)
+	{
+		Q.Path.Add(To);
+		return;
+	}
+	const FCityInfo& CI = L->Cities[Q.City];
+	const FCity& C = CI.City;
+	const float VS = VoxelSize;
+	const float Pitch = FGenerator::LotPitch * VS;
+	const FVector O((C.Center.X + FGenerator::StreetWidth * 0.5f) * VS, (C.Center.Y + FGenerator::StreetWidth * 0.5f) * VS, 0.f);
+	const float Inner = CI.Radius() - 25.f * VS;
+	auto Node = [&](const FVector& P) { return FIntPoint(FMath::RoundToInt((P.X - O.X) / Pitch), FMath::RoundToInt((P.Y - O.Y) / Pitch)); };
+	auto NodePos = [&](const FIntPoint& N) { return FVector(O.X + N.X * Pitch, O.Y + N.Y * Pitch, 0.f); };
+	FVector From = Q.Anchor;
+	// fuori dalle case: dritto fino al bordo della citta', verso il punto
+	if (FVector::Dist2D(From, CI.Center()) > Inner)
+	{
+		const FVector Dir = (CI.Center() - From).GetSafeNormal2D();
+		const float Dist = FVector::Dist2D(From, CI.Center()) - Inner + 200.f;
+		if (FVector::Dist2D(To, CI.Center()) > Inner) { Q.Path.Add(To); return; }   // tutto fuori (i forti)
+		From = From + Dir * Dist;
+		Q.Path.Add(From);
+	}
+	if (FVector::Dist2D(To, CI.Center()) > Inner)
+	{
+		// dalle case verso fuori: all'incrocio piu' vicino, poi dritto
+		Q.Path.Add(NodePos(Node(From)));
+		Q.Path.Add(To);
+		return;
+	}
+	FIntPoint A = Node(From), B = Node(To);
+	const bool bXFirst = (Hash(A.X + B.Y, A.Y + B.X, (uint32)Q.Side * 7u) & 1) != 0;
+	Q.Path.Add(NodePos(A));
+	FIntPoint N = A;
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		const bool bX = (Pass == 0) == bXFirst;
+		while ((bX ? N.X != B.X : N.Y != B.Y) && Q.Path.Num() < 64)
+		{
+			if (bX) { N.X += B.X > N.X ? 1 : -1; } else { N.Y += B.Y > N.Y ? 1 : -1; }
+			Q.Path.Add(NodePos(N));
+		}
+	}
+	Q.Path.Add(To);
+}
+
+void AEyeHorde::ThinkSquad(int32 SI, float Dt)
+{
+	FSquad& Q = Squads[SI];
+	// chi c'e' ancora
+	int32 Members = 0, Fighting = 0;
+	FVector Sum = FVector::ZeroVector;
+	for (const FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || U.Squad != SI) { continue; }
+		++Members;
+		Sum += U.Pos;
+		Fighting += (U.Target >= 0 || U.TargetActor.IsValid()) ? 1 : 0;
+	}
+	Q.Members = Members;
+	if (Members == 0) { Q.bUsed = false; return; }
+	Q.Contact = Fighting > 0 ? 2.f : FMath::Max(0.f, Q.Contact - Dt);
+	// i comandati da un generale
+	AEyeSurvivor* Lead = Q.Leader.Get();
+	if (Q.Leader.IsValid() && (!Lead || Lead->IsDead())) { Q.Leader.Reset(); Lead = nullptr; Q.Mode = Attack; Q.Repath = 0.f; }
+	// la citta' dove sono (chi segue un generale passa da una battaglia all'altra)
+	if (((SI + Frame) % 60) == 0 || Q.City < 0)
+	{
+		const int32 Here = EyeConquest::CityAt(this, Q.Anchor, 8000.f);
+		if (Here >= 0 && Here != Q.City && LiveCities.Contains(Here))
+		{
+			Q.City = Here;
+			for (FUnit& U : Units) { if (U.bUsed && U.Squad == SI) { U.City = Here; } }
+		}
+		else if (Q.City < 0 && !Lead)
+		{
+			// senza citta' e senza generale: tornano a casa (escono dal campo)
+			for (int32 i = 0; i < Units.Num(); ++i) { if (Units[i].bUsed && Units[i].Squad == SI) { FreeUnit(i); } }
+			Q.bUsed = false;
+			return;
+		}
+	}
+	if (Q.Mode == Follow && Lead)
+	{
+		const FVector Fwd = Lead->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Want = Lead->GetActorLocation() - Fwd * (Q.bTanks ? 1400.f : 650.f) + FVector(-Fwd.Y, Fwd.X, 0.f) * ((SI % 3) - 1) * 500.f;
+		const FVector D = Want - Q.Anchor;
+		const float Step = FMath::Min(D.Size2D(), 620.f * Dt);
+		if (D.Size2D() > 50.f) { Q.Anchor += D.GetSafeNormal2D() * Step; }
+		if (D.Size2D() > 400.f) { Q.Heading = FMath::Lerp(Q.Heading, D.GetSafeNormal2D(), FMath::Min(1.f, Dt * 2.f)).GetSafeNormal2D(); }
+		else { Q.Heading = Fwd; }
+		Q.Goal = Want;
+		return;
+	}
+	// scegliere dove andare
+	Q.Repath -= Dt;
+	if ((Q.Mode == Attack || Q.Mode == Defend) && Q.Repath <= 0.f)
+	{
+		Q.Repath = FMath::FRandRange(6.f, 10.f);
+		const bool bStale = Q.GoalPoint < 0 || (Q.Mode == Attack && PointOwner(this, Q.GoalPoint) == Q.Side) || (Q.Mode == Defend && PointOwner(this, Q.GoalPoint) != Q.Side);
+		if (bStale || FMath::FRand() < 0.15f)
+		{
+			int32 P = ChoosePoint(Q);
+			if (P < 0)
+			{
+				Q.Mode = Q.Mode == Attack ? Defend : Attack;
+				P = ChoosePoint(Q);
+			}
+			if (P >= 0 && P != Q.GoalPoint)
+			{
+				Q.GoalPoint = P;
+				const FLayout* L = EyeConquest::Get(this);
+				Q.Goal = L->Points[P].Feet();
+				PlanPath(Q, Q.Goal);
+			}
+		}
+	}
+	if (Q.Mode == Retreat && Q.Path.Num() == 0) { Q.Path.Add(Q.Anchor); }
+	// lungo la strada: in marcia, poi a sbalzi sotto il fuoco (l'ONDATA d'assalto corre avanti, poi si ferma a sparare)
+	if (Q.Path.IsValidIndex(Q.PathI))
+	{
+		const FVector Next = Q.Path[Q.PathI];
+		const FVector D = Next - Q.Anchor;
+		const float Dist = D.Size2D();
+		float Speed = (Q.bTanks ? 420.f : 400.f);
+		if (Q.Contact > 0.f && Q.Mode != Retreat && Q.Mode != MoveTo)
+		{
+			Q.Rush -= Dt;
+			if (Q.Rush < -4.5f) { Q.Rush = FMath::FRandRange(2.5f, 4.f); }
+			Speed *= Q.Rush > 0.f ? 1.35f : 0.12f;
+		}
+		const float Step = FMath::Min(Dist, Speed * Dt);
+		if (Dist > 1.f) { Q.Anchor += D / Dist * Step; Q.Heading = FMath::Lerp(Q.Heading, D / Dist, FMath::Min(1.f, Dt * 3.f)).GetSafeNormal2D(); }
+		if (Dist < 120.f) { ++Q.PathI; }
+	}
+	(void)Dt;
+}
+
+void AEyeHorde::OnPointCaptured(int32 Point, int32 Side)
+{
+	int32 n = 0;
+	for (FSquad& Q : Squads)
+	{
+		if (!Q.bUsed || Q.Leader.IsValid()) { continue; }
+		if (Q.GoalPoint != Point) { continue; }
+		if (Q.Side == Side)
+		{
+			// una squadra su tre resta a tenerlo, le altre vanno avanti
+			if ((n++ % 3) == 0) { Q.Mode = Defend; }
+			else { Q.Mode = Attack; Q.Repath = FMath::FRandRange(0.5f, 3.f); }
+		}
+		else
+		{
+			// chi lo difendeva: contrattacco
+			Q.Mode = Attack;
+			Q.Repath = FMath::FRandRange(2.f, 5.f);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// I soldati: bersagli, movimento, fuoco
+// ----------------------------------------------------------------------
+const AEyeHorde::FLot* AEyeHorde::LotAt(int32 City, const FVector& P) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!L || !W || !L->Cities.IsValidIndex(City)) { return nullptr; }
+	const FCity& C = L->Cities[City].City;
+	const int32 X = FMath::FloorToInt(P.X / VoxelSize), Y = FMath::FloorToInt(P.Y / VoxelSize);
+	const int32 LX = FloorDiv(X - C.Center.X, FGenerator::LotPitch), LY = FloorDiv(Y - C.Center.Y, FGenerator::LotPitch);
+	const uint64 Key = ((uint64)(uint32)City << 40) ^ ((uint64)(uint32)(LX + 4096) << 20) ^ (uint64)(uint32)(LY + 4096);
+	if (const FLot* Found = LotCache.Find(Key)) { return Found; }
+	if (LotCache.Num() > 20000) { LotCache.Reset(); }
+	FLot Lot;
+	const FBuilding Bd = W->GetGen().BuildingAt(C, LX, LY);
+	if (Bd.bValid)
+	{
+		Lot.bValid = true;
+		Lot.Min = Bd.Min;
+		Lot.Max = Bd.Max;
+		Lot.Top = (Bd.Ground + Bd.Height * (1.f - Bd.Ruin * 0.6f)) * VoxelSize;
+	}
+	return &LotCache.Add(Key, Lot);
+}
+
+bool AEyeHorde::LineBlocked(int32 City, const FVector& A, const FVector& B) const
+{
+	for (int32 k = 1; k <= 4; ++k)
+	{
+		const FVector P = FMath::Lerp(A, B, k / 5.f);
+		const FLot* Lot = LotAt(City, P);
+		if (!Lot || !Lot->bValid) { continue; }
+		const int32 X = FMath::FloorToInt(P.X / VoxelSize), Y = FMath::FloorToInt(P.Y / VoxelSize);
+		if (X >= Lot->Min.X && X <= Lot->Max.X && Y >= Lot->Min.Y && Y <= Lot->Max.Y && P.Z < Lot->Top) { return true; }
+	}
+	return false;
+}
+
+FVector AEyeHorde::StreetSnap(int32 City, const FVector& P) const
+{
+	const FLot* Lot = LotAt(City, P);
+	if (!Lot || !Lot->bValid) { return P; }
+	const float X = P.X / VoxelSize, Y = P.Y / VoxelSize;
+	if (X < Lot->Min.X - 1 || X > Lot->Max.X + 2 || Y < Lot->Min.Y - 1 || Y > Lot->Max.Y + 2) { return P; }
+	// fuori dal palazzo, dal lato piu' vicino (2 voxel di margine)
+	const float DL = X - (Lot->Min.X - 2), DR = (Lot->Max.X + 3) - X, DD = Y - (Lot->Min.Y - 2), DU = (Lot->Max.Y + 3) - Y;
+	const float M = FMath::Min(FMath::Min(DL, DR), FMath::Min(DD, DU));
+	FVector Out = P;
+	if (M == DL) { Out.X = (Lot->Min.X - 2) * VoxelSize; }
+	else if (M == DR) { Out.X = (Lot->Max.X + 3) * VoxelSize; }
+	else if (M == DD) { Out.Y = (Lot->Min.Y - 2) * VoxelSize; }
+	else { Out.Y = (Lot->Max.Y + 3) * VoxelSize; }
+	return Out;
+}
+
+int32 AEyeHorde::FindTarget(const FUnit& U, float Range, AActor*& OutActor) const
+{
+	OutActor = nullptr;
+	int32 Best = -1;
+	float BestD = Range * Range;
+	const int32 CR = FMath::CeilToInt(Range / GridCell);
+	const FIntPoint C(FMath::FloorToInt(U.Pos.X / GridCell), FMath::FloorToInt(U.Pos.Y / GridCell));
+	int32 Checks = 0;
+	// prima vicino, poi piu' lontano (anelli di celle)
+	for (int32 Ring = 0; Ring <= CR && Checks < 8; ++Ring)
+	{
+		for (int32 dy = -Ring; dy <= Ring; ++dy)
+		for (int32 dx = -Ring; dx <= Ring; ++dx)
+		{
+			if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != Ring) { continue; }
+			const TArray<int32>* Cell = Grid.Find(C + FIntPoint(dx, dy));
+			if (!Cell) { continue; }
+			for (int32 i : *Cell)
+			{
+				const FUnit& T = Units[i];
+				if (!T.bAlive || !IsHostile(U.Side, T.Side)) { continue; }
+				const float D = FVector::DistSquared(U.Pos, T.Pos);
+				if (D >= BestD) { continue; }
+				if (++Checks > 8) { break; }
+				if (U.City >= 0 && LineBlocked(U.City, U.Pos + FVector(0, 0, 140), T.Pos + FVector(0, 0, 120))) { continue; }
+				BestD = D;
+				Best = i;
+			}
+		}
+		if (Best >= 0 && Ring >= 1) { break; }
+	}
+	// i giocatori nemici attirano il fuoco
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	for (AEyeSurvivor* P : All)
+	{
+		if (!P || P->IsDead() || P->GetFaction() == U.Side || P->IsInEditor()) { continue; }
+		if (P->IsOnHomePlanet() && P->IsSafeFromEnemies()) { continue; }
+		const float D = FVector::DistSquared(U.Pos, P->GetActorLocation()) * 1.4f;
+		if (D < BestD && !(U.City >= 0 && LineBlocked(U.City, U.Pos + FVector(0, 0, 140), P->GetActorLocation() + FVector(0, 0, 100))))
+		{
+			BestD = D;
+			Best = -1;
+			OutActor = P;
+		}
+	}
+	return OutActor ? -1 : Best;
+}
+
+void AEyeHorde::ThinkUnit(int32 I, float Dt)
+{
+	FUnit& U = Units[I];
+	const FKindStats& St = Stats(U.Kind);
+	// il bersaglio
+	bool bKeep = false;
+	if (U.Target >= 0 && Units.IsValidIndex(U.Target) && Units[U.Target].bAlive && FVector::Dist(U.Pos, Units[U.Target].Pos) < St.Range * 1.1f) { bKeep = FMath::FRand() < 0.7f; }
+	if (AActor* A = U.TargetActor.Get())
+	{
+		const AEyeSurvivor* P = Cast<AEyeSurvivor>(A);
+		bKeep = P && !P->IsDead() && FVector::Dist(U.Pos, A->GetActorLocation()) < St.Range * 1.1f && FMath::FRand() < 0.8f;
+		if (!bKeep) { U.TargetActor.Reset(); }
+	}
+	if (!bKeep)
+	{
+		AActor* Act = nullptr;
+		U.Target = FindTarget(U, St.Range, Act);
+		U.TargetActor = Act;
+	}
+	// il suo posto: in formazione dietro la guida della squadra, o attorno al punto quando ci e' arrivata
+	if (!Squads.IsValidIndex(U.Squad) || !Squads[U.Squad].bUsed) { U.Want = U.Pos; return; }
+	const FSquad& Q = Squads[U.Squad];
+	const FVector Side2(-Q.Heading.Y, Q.Heading.X, 0.f);
+	const bool bAtGoal = (Q.Mode == Attack || Q.Mode == Defend || Q.Mode == HoldPos || Q.Mode == MoveTo) && FVector::Dist2D(Q.Anchor, Q.Goal) < 1400.f;
+	if (bAtGoal)
+	{
+		// sparsi attorno alla bandiera, al riparo dietro gli angoli
+		const float A = (U.Slot / 12.f) * 2.f * PI + (U.Squad % 7) * 0.7f;
+		const float R = (Q.bTanks ? 1600.f : 350.f) + (U.Slot % 4) * 180.f + (U.Squad % 5) * 140.f;
+		U.Want = Q.Goal + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R;
+		if (Q.City >= 0) { U.Want = StreetSnap(Q.City, U.Want); }
+	}
+	else
+	{
+		const bool bOpen = Q.City < 0 || (EyeConquest::Get(this) && FVector::Dist2D(Q.Anchor, EyeConquest::Get(this)->Cities[Q.City].Center()) > EyeConquest::Get(this)->Cities[Q.City].Radius());
+		const float Lat = Q.bTanks ? ((U.Slot % 2) ? 1.f : -1.f) * 600.f : ((U.Slot % 2) ? 1.f : -1.f) * (bOpen ? 160.f + (U.Slot / 2) * 110.f : 110.f);
+		const float Back = Q.bTanks ? -(U.Slot / 2) * 1100.f : -(U.Slot / 2) * (bOpen ? 170.f : 210.f);
+		U.Want = Q.Anchor + Side2 * Lat + Q.Heading * Back;
+		if (Q.City >= 0 && !bOpen) { U.Want = StreetSnap(Q.City, U.Want); }
+	}
+	(void)Dt;
+}
+
+void AEyeHorde::MoveUnit(FUnit& U, float Dt, bool bAuthority)
+{
+	// un nemico vero: e' lui che si muove; la folla ne copia la posizione
+	if (U.Real.IsValid())
+	{
+		U.Pos = U.Real->GetActorLocation() - FVector(0.f, 0.f, U.Real->GetSimpleCollisionHalfHeight());
+		U.Yaw = U.Real->GetActorRotation().Yaw;
+		return;
+	}
+	if (U.RealTank.IsValid())
+	{
+		U.Pos = U.RealTank->GetActorLocation();
+		U.Yaw = U.RealTank->GetActorRotation().Yaw;
+		return;
+	}
+	const FKindStats& St = Stats(U.Kind);
+	const FVector D = U.Want - U.Pos;
+	const float Dist = D.Size2D();
+	const bool bFighting = U.Target >= 0 || U.TargetActor.IsValid();
+	float Speed = (U.Kind == EyeHordeKind::Tank ? 480.f : 430.f) * St.Speed;
+	if (Dist > 2500.f) { Speed *= 1.35f; }   // in ritardo: corre
+	if (bFighting && Dist < 600.f) { Speed *= 0.35f; }
+	FVector WantVel = Dist > 40.f ? D / Dist * FMath::Min(Speed, Dist * 3.f) : FVector::ZeroVector;
+	WantVel.Z = 0.f;
+	U.Vel = FMath::Lerp(U.Vel, WantVel, FMath::Min(1.f, Dt * (U.Kind == EyeHordeKind::Tank ? 1.5f : 5.f)));
+	U.Pos += U.Vel * Dt;
+	// il suolo (ogni tanto; in mezzo si scivola)
+	U.GroundTimer -= Dt;
+	if (U.GroundTimer <= 0.f)
+	{
+		U.GroundTimer = FMath::FRandRange(0.25f, 0.45f);
+		U.GroundZ = Ground(U.Pos);
+	}
+	U.Pos.Z = FMath::Lerp(U.Pos.Z, U.GroundZ, FMath::Min(1.f, Dt * 10.f));
+	// guarda il bersaglio, se no dove va
+	FVector Look = U.Vel;
+	if (U.Target >= 0 && Units.IsValidIndex(U.Target)) { Look = Units[U.Target].Pos - U.Pos; }
+	else if (AActor* A = U.TargetActor.Get()) { Look = A->GetActorLocation() - U.Pos; }
+	if (Look.SizeSquared2D() > 100.f)
+	{
+		const float WantYaw = Look.Rotation().Yaw;
+		U.Yaw = FMath::FixedTurn(U.Yaw, WantYaw, (U.Kind == EyeHordeKind::Tank ? 45.f : 360.f) * Dt);
+		U.AimPitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Look.Z, Look.Size2D())), -30.f, 30.f);
+	}
+	// si accuccia per sparare quando e' fermo
+	const float WantCrouch = (bFighting && U.Vel.Size2D() < 120.f && U.Kind != EyeHordeKind::Tank && (U.Slot % 3) != 0) ? 1.f : 0.f;
+	U.Crouch = FMath::FInterpTo(U.Crouch, WantCrouch, Dt, 5.f);
+	U.Anim += U.Vel.Size2D() * Dt * 0.018f;
+	(void)bAuthority;
+}
+
+void AEyeHorde::Fire(int32 I)
+{
+	FUnit& U = Units[I];
+	const FKindStats& St = Stats(U.Kind);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FVector TP;
+	FUnit* T = nullptr;
+	AActor* TA = U.TargetActor.Get();
+	if (U.Target >= 0 && Units.IsValidIndex(U.Target) && Units[U.Target].bAlive)
+	{
+		T = &Units[U.Target];
+		TP = T->Pos + FVector(0, 0, T->Kind == EyeHordeKind::Tank ? 160.f : 110.f - T->Crouch * 40.f);
+	}
+	else if (TA) { TP = TA->GetActorLocation() + FVector(0, 0, 40.f); }
+	else { U.Target = -1; return; }
+	const FRotator R(0.f, U.Yaw, 0.f);
+	const FVector Muzzle = U.Kind == EyeHordeKind::Tank ? U.Pos + R.RotateVector(FVector(560.f, 0.f, 240.f)) : U.Pos + R.RotateVector(FVector(70.f, 12.f, 132.f - U.Crouch * 40.f));
+	const float Dist = FVector::Dist(Muzzle, TP);
+	if (Dist > St.Range * 1.15f) { U.Target = -1; U.TargetActor.Reset(); return; }
+	U.Recoil = 1.f;
+	U.Flash = 0.08f;
+	U.bFiring = true;
+	++DbgShots[U.Side & 3];
+	if (TA) { ++DbgAtPlayer[U.Side & 3]; }
+	U.NetAge = 0.f;
+	// vicino ai giocatori, contro un giocatore o un nemico vero: proiettili VERI (si schivano, fanno male davvero)
+	float NearPlayer = 1e12f;
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	for (const AEyeSurvivor* P : All) { if (P && !P->IsDead()) { NearPlayer = FMath::Min(NearPlayer, FVector::DistSquared(P->GetActorLocation(), Muzzle)); } }
+	const bool bRealTarget = TA != nullptr || (T && (T->Real.IsValid() || T->RealTank.IsValid()));
+	const bool bSplash = St.Splash > 0.f;
+	if (D && bRealTarget && NearPlayer < FMath::Square(16000.f))
+	{
+		const FVector Dir = FMath::VRandCone((TP - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(1.6f + Dist / 3000.f));
+		const float Spd = bSplash ? 5200.f : (U.Side == 0 ? 9500.f : (U.Side == 1 ? 5200.f : 6200.f));
+		D->FireBullet(Muzzle, Dir * Spd, St.Damage * (bSplash ? 0.6f : 0.75f), this, ShotColor(U.Side), bSplash ? St.Splash * 0.6f : 0.f, U.Side < 3 ? U.Side : -1);
+	}
+	else
+	{
+		// fra la folla: si tira a sorte (colpito o no), il tracciante si vede lo stesso
+		// (fra la folla le battaglie durano minuti, non secondi)
+		float Acc = St.Acc * 0.6f * FMath::Clamp(1.2f - Dist / St.Range * 0.7f, 0.2f, 1.f);
+		if (T && T->Crouch > 0.5f) { Acc *= 0.65f; }
+		if (U.Vel.Size2D() > 200.f) { Acc *= 0.6f; }
+		const bool bHit = FMath::FRand() < Acc;
+		FVector Hit = TP;
+		if (!bHit) { Hit += FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-0.5f, 0.3f)) * (120.f + Dist * 0.03f); }
+		if (bSplash)
+		{
+			// razzi e cannonate: vicino ai giocatori sono esplosioni vere (buchi nei muri), lontano solo il danno
+			if (W && NearPlayer < FMath::Square(9000.f) && BoomBudget >= 1.f && W->IsGeneratedAt(Hit))
+			{
+				BoomBudget -= 1.f;
+				++DbgBooms;
+				W->Detonate(Hit, St.Splash * 0.55f, St.Damage * 0.7f, this);
+			}
+			else
+			{
+				Blast(this, Hit, St.Splash / 2.4f, St.Damage, this);
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && FVector::DistSquared(Hit, GetActorLocation()) < FMath::Square(250000.f)) { FX->Fireball(Hit, St.Splash * 0.45f); }
+			}
+		}
+		else if (bHit && T)
+		{
+			++DbgHits[U.Side & 3];
+			HitUnit(this, T->Id, St.Damage, Hit, this);
+		}
+		Tracer(Muzzle, Hit, U.Side, U.Kind);
+	}
+	// il rumore della battaglia: i colpi vicini a chi ascolta (pochi al secondo)
+	if (UEyeSfx* S = UEyeSfx::Get(this); S && SoundBudget >= 1.f)
+	{
+		const float LD = FVector::Dist(S->GetListener(), Muzzle);
+		if (LD < 9000.f || (bSplash && LD < 40000.f))
+		{
+			SoundBudget -= 1.f;
+			if (U.Kind == EyeHordeKind::Tank) { S->PlayFar(TEXT("naval_gun"), Muzzle, 0.9f, FMath::FRandRange(0.8f, 1.f), 60000.f); }
+			else if (U.Kind == EyeHordeKind::Rocket) { S->Play(TEXT("grenade_bounce"), Muzzle, 0.6f, 0.6f, 9000.f); }
+			else if (U.Kind == EyeHordeKind::Heavy) { S->Play(TEXT("air_guns"), Muzzle, 0.7f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
+			else { S->Play(U.Side == Neutral ? TEXT("shot_rifle") : TEXT("shot_enemy"), Muzzle, 0.55f, FMath::FRandRange(0.85f, 1.15f), 9000.f); }
+		}
+	}
+}
+
+void AEyeHorde::Tracer(const FVector& From, const FVector& To, int32 Side, uint8 Kind)
+{
+	static const bool bNoFx = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNoFx"));
+	AEyeTerraFX* FX = bNoFx ? nullptr : AEyeTerraFX::Get(this);
+	if (!FX) { return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const FVector Cam = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
+	const float CD = FMath::Min(FVector::Dist(Cam, From), FVector::Dist(Cam, To));
+	if (CD > 45000.f) { return; }
+	const FVector Dir = (To - From).GetSafeNormal();
+	const float Len = FVector::Dist(From, To);
+	const FLinearColor C = ShotColor(Side);
+	FEyeParticle P;
+	const float Streak = FMath::Min(Len, Kind == EyeHordeKind::Tank || Kind == EyeHordeKind::Rocket ? 600.f : 380.f);
+	P.Pos = To - Dir * Streak * 0.5f - Dir * FMath::FRandRange(0.f, FMath::Max(0.f, Len - Streak));
+	P.Vel = Dir * 9000.f;
+	const float Thick = (Kind == EyeHordeKind::Tank ? 26.f : (Kind == EyeHordeKind::Rocket ? 18.f : 5.f)) * (1.f + CD / 20000.f);
+	P.Size = FVector(Streak, Thick, Thick);
+	P.Rot = Dir.ToOrientationQuat();
+	P.Life = 0.07f;
+	P.Gravity = 0.f;
+	P.Color = C;
+	P.Emissive = 50.f;
+	FX->Spawn(P, true);
+	// la vampata
+	if (CD < 20000.f)
+	{
+		FEyeParticle M;
+		M.Pos = From;
+		M.Size = FVector(Kind == EyeHordeKind::Tank ? 90.f : 16.f);
+		M.Life = 0.05f;
+		M.Gravity = 0.f;
+		M.Color = FLinearColor(1.f, 0.6f, 0.25f);
+		M.Emissive = 40.f;
+		M.Flags = EyeFX::Shrink;
+		FX->Spawn(M, true);
+	}
+}
+
+void AEyeHorde::KillUnit(int32 I, const FVector& Dir, bool bCount)
+{
+	FUnit& U = Units[I];
+	if (!U.bAlive) { return; }
+	U.bAlive = false;
+	U.DeadTime = 0.f;
+	++DbgDead[U.Side & 3];
+	U.FallDir = Dir.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : Dir.GetSafeNormal2D();
+	U.Vel = FVector::ZeroVector;
+	U.NetAge = 99.f;
+	if (bCount && !EyeNet::IsClient(this))
+	{
+		if (AEyeWar* War = AEyeWar::Get(this)) { War->OnUnitLost(U.City, U.Side, U.Kind == EyeHordeKind::Tank ? 5 : 1); }
+	}
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const FVector Cam = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
+	const float CD = FVector::Dist(Cam, U.Pos);
+	if (FX && CD < 30000.f)
+	{
+		if (U.Kind == EyeHordeKind::Tank)
+		{
+			FX->Fireball(U.Pos + FVector(0, 0, 200), 420.f);
+			FX->Smoke(U.Pos + FVector(0, 0, 250), 8, 260.f, FLinearColor(0.08f, 0.08f, 0.08f), 8.f, 120.f);
+		}
+		else if (U.Side == 2) { HordeBlood(FX, U.Pos + FVector(0, 0, 110), Dir, CD < 8000.f ? 6 : 3, FLinearColor(0.2f, 0.35f, 0.05f)); }
+		else { HordeBlood(FX, U.Pos + FVector(0, 0, 110), Dir, CD < 8000.f ? 6 : 3, FLinearColor(0.45f, 0.02f, 0.02f)); }
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this); S && CD < 6000.f && FMath::FRand() < 0.5f)
+	{
+		S->Play(U.Kind == EyeHordeKind::Tank ? TEXT("explosion_near") : (U.Side == 2 ? TEXT("spider_death") : TEXT("human_death")), U.Pos, 0.6f, FMath::FRandRange(0.85f, 1.15f), 6000.f);
+	}
+	U.bDirty = true;   // i caduti diventano piu' scuri
+}
+
+// ----------------------------------------------------------------------
+// I colpi
+// ----------------------------------------------------------------------
+bool AEyeHorde::RayHit(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit, int32& OutId, int32 IgnoreSide)
+{
+	const AEyeHorde* H = Get(Ctx);
+	if (!H) { return false; }
+	float Best = MaxDist;
+	bool bAny = false;
+	for (const FUnit& U : H->Units)
+	{
+		if (!U.bUsed || !U.bAlive || U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid() || U.Side == IgnoreSide) { continue; }
+		const bool bTank = U.Kind == EyeHordeKind::Tank;
+		const FVector C = U.Pos + FVector(0, 0, bTank ? 150.f : 105.f - U.Crouch * 35.f);
+		const float Rad = bTank ? 330.f : 42.f;
+		const FVector To = C - Start;
+		const float Along = FVector::DotProduct(To, Dir);
+		if (Along < 0.f || Along > Best) { continue; }
+		const float Off = (To - Dir * Along).Size();
+		// il corpo: un po' piu' alto che largo (anche la testa)
+		const float Up = FMath::Abs(FVector::DotProduct(To - Dir * Along, FVector::UpVector));
+		if (Off < Rad || (!bTank && Up < 85.f && Off < 52.f))
+		{
+			Best = Along;
+			OutHit = Start + Dir * Along;
+			OutId = U.Id;
+			bAny = true;
+		}
+	}
+	return bAny;
+}
+
+void AEyeHorde::HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVector& Point, AActor* By)
+{
+	AEyeHorde* H = Get(Ctx);
+	if (!H) { return; }
+	if (EyeNet::IsClient(Ctx))
+	{
+		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(Id, Damage, Point, false, 0.f); }
+		// subito il sangue (il resto lo decide chi ospita)
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx)) { HordeBlood(FX, Point, FVector::UpVector, 4, FLinearColor(0.45f, 0.02f, 0.02f)); }
+		return;
+	}
+	H->ServerHit(Id, Damage, Point, false, 0.f);
+	(void)By;
+}
+
+void AEyeHorde::Blast(const UObject* Ctx, const FVector& Center, float Radius, float Damage, AActor* By)
+{
+	AEyeHorde* H = Get(Ctx);
+	if (!H || Damage <= 0.f) { return; }
+	if (EyeNet::IsClient(Ctx))
+	{
+		// le esplosioni di chi e' entrato: la folla la comanda chi ospita
+		if (!EyeNet::IsApplying())
+		{
+			if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1, Damage, Center, true, Radius); }
+		}
+		return;
+	}
+	H->ServerHit(-1, Damage, Center, true, Radius);
+	(void)By;
+}
+
+void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius)
+{
+	if (bBlast)
+	{
+		const float Reach = Radius * 2.4f;
+		const int32 CR = FMath::CeilToInt(Reach / GridCell);
+		const FIntPoint C(FMath::FloorToInt(Point.X / GridCell), FMath::FloorToInt(Point.Y / GridCell));
+		TArray<int32> Hit;
+		for (int32 dy = -CR; dy <= CR; ++dy)
+		for (int32 dx = -CR; dx <= CR; ++dx)
+		{
+			if (const TArray<int32>* Cell = Grid.Find(C + FIntPoint(dx, dy))) { Hit.Append(*Cell); }
+		}
+		for (int32 i : Hit)
+		{
+			FUnit& U = Units[i];
+			if (!U.bAlive || U.Real.IsValid() || U.RealTank.IsValid()) { continue; }
+			const float D = FVector::Dist(U.Pos + FVector(0, 0, 80), Point);
+			if (D > Reach) { continue; }
+			const float F = FMath::Clamp(1.f - D / Reach, 0.f, 1.f);
+			U.HP -= Damage * F * F * (U.Kind == EyeHordeKind::Tank ? 1.5f : 2.f);
+			U.Crouch = 1.f;
+			if (U.HP <= 0.f) { KillUnit(i, U.Pos - Point, true); }
+		}
+		return;
+	}
+	const int32* I = ById.Find((uint16)Id);
+	if (!I) { return; }
+	FUnit& U = Units[*I];
+	if (!U.bAlive) { return; }
+	if (U.Real.IsValid())
+	{
+		FPointDamageEvent Ev;
+		Ev.Damage = Damage;
+		Ev.HitInfo.ImpactPoint = Point;
+		U.Real->TakeDamage(Damage, Ev, nullptr, this);
+		return;
+	}
+	U.HP -= Damage;
+	U.Crouch = FMath::Max(U.Crouch, 0.6f);
+	if (U.HP <= 0.f) { KillUnit(*I, U.Pos - Point + FVector(0, 0, 1), true); }
+}
+
+// ----------------------------------------------------------------------
+// Vicino ai giocatori: nemici veri
+// ----------------------------------------------------------------------
+void AEyeHorde::Promote(float Dt)
+{
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	if (!D) { return; }
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	TArray<FVector> Pl;
+	for (const AEyeSurvivor* P : All) { if (P && !P->IsDead()) { Pl.Add(P->GetActorLocation()); } }
+	auto NearestSq = [&Pl](const FVector& At)
+	{
+		float B = 1e18f;
+		for (const FVector& P : Pl) { B = FMath::Min(B, FVector::DistSquared(P, At)); }
+		return B;
+	};
+	int32 Real = 0, RealT = 0;
+	for (const FUnit& U : Units) { Real += (U.bAlive && U.Real.IsValid()) ? 1 : 0; RealT += (U.bAlive && U.RealTank.IsValid()) ? 1 : 0; }
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		FUnit& U = Units[i];
+		if (!U.bUsed || !U.bAlive) { continue; }
+		const bool bTank = U.Kind == EyeHordeKind::Tank;
+		const float DSq = NearestSq(U.Pos);
+		// gia' vero: e' morto? e' lontano?
+		if (U.bRealFlag)
+		{
+			if (bTank)
+			{
+				AEyeVehicle* V = U.RealTank.Get();
+				if (!V) { U.bRealFlag = false; continue; }
+				if (V->IsWrecked()) { KillUnit(i, FVector::UpVector, true); U.RealTank.Reset(); U.bRealFlag = false; continue; }
+				U.HP = U.MaxHP * V->GetHealth01();
+				if (Squads.IsValidIndex(U.Squad)) { V->SetArmyGoal(U.Want); }
+				if (DSq > FMath::Square(UnrealTankDist)) { V->Destroy(); U.RealTank.Reset(); U.bRealFlag = false; --RealT; }
+			}
+			else
+			{
+				AEyeTerraEnemy* E = U.Real.Get();
+				if (!E) { U.bRealFlag = false; continue; }   // il regista l'ha tolto: torna folla
+				if (E->IsDead()) { KillUnit(i, FVector::UpVector, true); U.Real.Reset(); U.bRealFlag = false; U.DeadTime = CorpseTime; continue; }   // il corpo vero resta, quello della folla sparisce
+				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Want, U.Yaw, false); }
+				if (DSq > FMath::Square(UnrealDist)) { E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
+			}
+			continue;
+		}
+		if (bTank)
+		{
+			if (DSq < FMath::Square(RealTankDist) && RealT < MaxRealTanks)
+			{
+				if (AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, U.Pos + FVector(0, 0, 4.f), U.Yaw))
+				{
+					const uint8 Team = (uint8)(U.Side < 3 ? EyeTeam::FactionFirst + U.Side : EyeTeam::FactionFirst);
+					V->MakeArmy(Team, true, U.Want, SideColor(U.Side));
+					U.RealTank = V;
+					U.bRealFlag = true;
+					++RealT;
+				}
+			}
+			continue;
+		}
+		static const bool bNoReal = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNoReal"));
+		if (!bNoReal && DSq < FMath::Square(RealDist) && Real < MaxRealSoldiers)
+		{
+			const bool bHeavy = U.Kind == EyeHordeKind::Heavy || U.Kind == EyeHordeKind::Officer;
+			AEyeTerraEnemy* E = D->SpawnEnemy(bHeavy ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, U.Pos + FVector(0, 0, 4.f));
+			if (!E) { continue; }
+			++DbgSpawns;
+			if (U.Side < 3) { E->MakeSoldier(U.Side, false); }
+			E->SetPost(U.Want, U.Yaw, false);
+			E->SetActorRotation(FRotator(0.f, U.Yaw, 0.f));
+			// le ferite della folla restano
+			if (U.HP < U.MaxHP)
+			{
+				FDamageEvent Ev;
+				E->TakeDamage((1.f - U.HP / U.MaxHP) * 60.f, Ev, nullptr, nullptr);
+			}
+			U.Real = E;
+			U.bRealFlag = true;
+			++Real;
+		}
+	}
+	RealCount = Real;
+	RealTanks = RealT;
+	(void)Dt;
+}
+
+// ----------------------------------------------------------------------
+// Gli ordini del generale e i rinforzi
+// ----------------------------------------------------------------------
+int32 AEyeHorde::Command(AEyeSurvivor* By, int32 Faction, uint8 Order, const FVector& At)
+{
+	if (!By) { return 0; }
+	const FVector Me = By->GetActorLocation();
+	int32 N = 0;
+	if (Order == EyeGeneral::Follow)
+	{
+		// le 3 squadre piu' vicine (entro 120 m) che non sono gia' di un altro generale, piu' quelle gia' tue
+		TArray<TPair<float, int32>> Near;
+		for (int32 q = 0; q < Squads.Num(); ++q)
+		{
+			const FSquad& Q = Squads[q];
+			if (!Q.bUsed || Q.Side != Faction || Q.Members == 0) { continue; }
+			if (Q.Leader.IsValid() && Q.Leader.Get() != By) { continue; }
+			const float D = FVector::Dist2D(Q.Anchor, Me);
+			if (D < 12000.f || Q.Leader.Get() == By) { Near.Add({ Q.Leader.Get() == By ? -1.f : D, q }); }
+		}
+		Near.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+		for (int32 k = 0; k < Near.Num() && k < 4; ++k)
+		{
+			FSquad& Q = Squads[Near[k].Value];
+			Q.Leader = By;
+			Q.Mode = Follow;
+			Q.Path.Reset();
+			++N;
+		}
+		return N;
+	}
+	for (FSquad& Q : Squads)
+	{
+		if (!Q.bUsed || Q.Side != Faction || Q.Leader.Get() != By) { continue; }
+		++N;
+		switch (Order)
+		{
+		case EyeGeneral::Attack:
+			Q.Mode = MoveTo;
+			Q.Goal = At + FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), 0.f);
+			PlanPath(Q, Q.Goal);
+			break;
+		case EyeGeneral::Hold:
+			Q.Mode = HoldPos;
+			Q.Goal = Me + FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), 0.f);
+			PlanPath(Q, Q.Goal);
+			break;
+		case EyeGeneral::Free:
+			Q.Leader.Reset();
+			Q.Mode = Q.City >= 0 ? Attack : Retreat;
+			Q.Repath = 0.f;
+			Q.GoalPoint = -1;
+			break;
+		default: break;
+		}
+	}
+	return N;
+}
+
+void AEyeHorde::LedBy(const AEyeSurvivor* P, int32& OutSquads, int32& OutSoldiers) const
+{
+	OutSquads = 0;
+	OutSoldiers = 0;
+	if (!P) { return; }
+	if (EyeNet::IsClient(this))
+	{
+		// chi e' entrato: lo dice il pacchetto (chi guida ogni soldato)
+		const APlayerState* PS = P->GetPlayerState();
+		const uint8 Me = PS ? (uint8)((PS->GetPlayerId() & 0x7F) + 1) : 0;
+		TSet<int32> Sq;
+		for (const FUnit& U : Units) { if (U.bUsed && U.bAlive && Me && U.Squad == -1000 - Me) { ++OutSoldiers; } }
+		OutSquads = (OutSoldiers + SquadSize - 1) / SquadSize;
+		return;
+	}
+	for (int32 q = 0; q < Squads.Num(); ++q)
+	{
+		if (!Squads[q].bUsed || Squads[q].Leader.Get() != P) { continue; }
+		++OutSquads;
+		OutSoldiers += Squads[q].Members;
+	}
+}
+
+void AEyeHorde::DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const FVector& At, AEyeSurvivor* Leader)
+{
+	// le capsule: una per squadra, sparse attorno al punto
+	const int32 Squ = Count > 0 ? FMath::Max(1, (Count + SquadSize - 1) / SquadSize) : 0;
+	for (int32 k = 0; k < Squ; ++k)
+	{
+		const float A = k * 2.f * PI / Squ + FMath::FRandRange(-0.3f, 0.3f);
+		FVector To = At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(900.f, 1800.f);
+		To.Z = Ground(To);
+		FSupport P;
+		P.Kind = 3;
+		P.From = To + FVector(FMath::FRandRange(-4000.f, 4000.f), FMath::FRandRange(-4000.f, 4000.f), 60000.f);
+		P.To = To;
+		P.Len = 1.4f + k * 0.3f;
+		P.Faction = Side | ((City + 1) << 4);
+		P.Done = Leader ? 1 : 0;
+		Supports.Add(P);
+		if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(3, P.From, P.To, (uint8)Side); }
+		// chi le ha chiamate: le guida lui
+		if (Leader) { PendingLeaders.Add(TWeakObjectPtr<AEyeSurvivor>(Leader)); }
+	}
+	if (Tanks > 0)
+	{
+		const FVector Fwd = Leader ? Leader->GetActorForwardVector().GetSafeNormal2D() : FVector::ForwardVector;
+		FVector Back = At - Fwd * 7000.f;
+		Back.Z = Ground(Back);
+		const int32 Q = SpawnSquad(City, (uint8)Side, Tanks, Back, At, true, false);
+		if (Q >= 0 && Leader) { Squads[Q].Leader = Leader; Squads[Q].Mode = Follow; }
+	}
+}
+
+// ----------------------------------------------------------------------
+// I supporti in volo: capsule, bombardamento, cannoniera
+// ----------------------------------------------------------------------
+void AEyeHorde::PlaySupport(uint8 Kind, const FVector& From, const FVector& To, int32 Faction, bool bVisual)
+{
+	FSupport S;
+	S.Kind = Kind;
+	S.From = From;
+	S.To = To;
+	S.Faction = Faction;
+	S.Len = Kind == 1 ? 6.f : (Kind == 2 ? 7.f : 1.5f);
+	S.bVisual = bVisual;   // solo da vedere (chi ospita ha gia' il suo)
+	Supports.Add(S);
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this))
+	{
+		if (Kind == 1) { Sfx->PlayFar(TEXT("whistle"), To, 1.f, 0.7f, 60000.f); }
+		if (Kind == 2) { Sfx->PlayFar(TEXT("jet_pass"), To, 1.f, 0.8f, 80000.f); }
+	}
+}
+
+void AEyeHorde::UpdateSupports(float Dt)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	const bool bAuth = !EyeNet::IsClient(this);
+	for (int32 i = Supports.Num() - 1; i >= 0; --i)
+	{
+		FSupport& S = Supports[i];
+		const bool bVisualOnly = S.bVisual;
+		S.T += Dt;
+		const float K = FMath::Clamp(S.T / S.Len, 0.f, 1.f);
+		if (S.Kind == 3)
+		{
+			// LA CAPSULA: una scia di fuoco dal cielo, poi l'impatto e la squadra esce
+			const FVector P = FMath::Lerp(S.From, S.To, K * K);
+			if (FX)
+			{
+				FEyeParticle G;
+				G.Pos = P;
+				G.Size = FVector(140.f, 140.f, 900.f);
+				G.Rot = (S.To - S.From).GetSafeNormal().ToOrientationQuat() * FQuat(FVector::RightVector, HALF_PI);
+				G.Life = 0.06f;
+				G.Gravity = 0.f;
+				G.Color = FLinearColor(1.f, 0.55f, 0.2f);
+				G.Emissive = 30.f;
+				FX->Spawn(G, true);
+			}
+			if (K >= 1.f)
+			{
+				if (FX) { FX->Fireball(S.To + FVector(0, 0, 80), 260.f); FX->Smoke(S.To, 6, 240.f, FLinearColor(0.35f, 0.32f, 0.3f), 3.f, 80.f); }
+				if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), S.To, 0.8f, 1.2f, 40000.f); }
+				if (bAuth && !bVisualOnly)
+				{
+					const int32 Side = S.Faction & 15;
+					const int32 City = (S.Faction >> 4) - 1;
+					const FLayout* L = EyeConquest::Get(this);
+					const FVector Toward = (L && L->Cities.IsValidIndex(City)) ? L->Cities[City].Center() : S.To + FVector(1000.f, 0.f, 0.f);
+					const int32 Q = SpawnSquad(City, (uint8)Side, SquadSize, S.To, Toward, false, true);
+					if (Q >= 0 && PendingLeaders.Num() > 0 && S.Done == 1)
+					{
+						if (AEyeSurvivor* Lead = PendingLeaders[0].Get()) { Squads[Q].Leader = Lead; Squads[Q].Mode = Follow; }
+						PendingLeaders.RemoveAt(0);
+					}
+				}
+				Supports.RemoveAt(i);
+			}
+			continue;
+		}
+		if (S.Kind == 1)
+		{
+			// IL BOMBARDAMENTO ORBITALE: 10 colpi dal cielo in 6 secondi attorno al punto
+			S.Next -= Dt;
+			if (S.Next <= 0.f && S.Count < 10 && S.T > 1.2f)
+			{
+				S.Next = 0.5f;
+				const FVector Hit = S.To + FVector(FMath::FRandRange(-1800.f, 1800.f), FMath::FRandRange(-1800.f, 1800.f), 0.f);
+				FVector G = Hit;
+				G.Z = Ground(Hit);
+				if (FX)
+				{
+					FEyeParticle B;
+					B.Pos = G + FVector(0, 0, 6000.f);
+					B.Size = FVector(12000.f, 160.f, 160.f);
+					B.Rot = FQuat(FVector::RightVector, HALF_PI);
+					B.Life = 0.25f;
+					B.Gravity = 0.f;
+					B.Color = SideColor(S.Faction & 3);
+					B.Emissive = 60.f;
+					FX->Spawn(B, true);
+				}
+				if (bAuth && !bVisualOnly && W) { W->Detonate(G + FVector(0, 0, 60), 420.f, 260.f, this); }
+				else if (FX) { FX->Fireball(G, 380.f); }
+				++S.Count;
+			}
+			if (S.T > S.Len) { Supports.RemoveAt(i); }
+			continue;
+		}
+		if (S.Kind == 2)
+		{
+			// LA CANNONIERA: passa bassa sulla linea e mitraglia (raffiche rosse dal cielo)
+			const FVector Dir = (S.To - S.From).GetSafeNormal2D();
+			const FVector Start = S.From - Dir * 30000.f + FVector(0, 0, 9000.f);
+			const FVector End = S.To + Dir * 30000.f + FVector(0, 0, 9000.f);
+			const FVector P = FMath::Lerp(Start, End, K);
+			if (Gunship.Num() == 0)
+			{
+				auto Make = [this](const FVector& Size, const FVector& Off, const FLinearColor& C, float Em)
+				{
+					UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+					M->SetupAttachment(RootComponent);
+					M->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+					M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
+					M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					M->SetAbsolute(true, true, true);
+					M->RegisterComponent();
+					M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
+					M->ComponentTags.Add(FName(*FString::Printf(TEXT("%f,%f,%f,%f,%f,%f"), Size.X, Size.Y, Size.Z, Off.X, Off.Y, Off.Z)));
+					Gunship.Add(M);
+				};
+				const FLinearColor Body(0.08f, 0.08f, 0.09f);
+				Make(FVector(1400, 260, 220), FVector(0, 0, 0), Body, 0.f);          // fusoliera
+				Make(FVector(300, 1800, 60), FVector(-100, 0, 40), Body, 0.f);       // ali
+				Make(FVector(260, 600, 50), FVector(-620, 0, 160), Body, 0.f);       // coda
+				Make(FVector(500, 120, 120), FVector(200, 0, -160), Body * 1.5f, 0.f);  // cannoni
+				Make(FVector(60, 1700, 30), FVector(-200, 0, 70), FLinearColor(1.f, 0.5f, 0.2f), 6.f);   // luci
+				Make(FVector(200, 200, 200), FVector(-760, 0, 40), FLinearColor(1.f, 0.6f, 0.3f), 20.f);  // il motore
+			}
+			const FRotator R = Dir.Rotation();
+			for (UStaticMeshComponent* M : Gunship)
+			{
+				TArray<FString> V;
+				M->ComponentTags[0].ToString().ParseIntoArray(V, TEXT(","));
+				const FVector Size(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2]));
+				const FVector Off(FCString::Atof(*V[3]), FCString::Atof(*V[4]), FCString::Atof(*V[5]));
+				M->SetVisibility(true);
+				M->SetWorldLocationAndRotation(P + R.RotateVector(Off), R + FRotator(-4.f, 0.f, FMath::Sin(S.T * 2.f) * 8.f));
+				M->SetWorldScale3D(Size / 100.f);
+			}
+			// sopra la linea dell'attacco: le raffiche
+			const float Along = FVector::DotProduct(P - S.From, Dir);
+			const float LineLen = FVector::Dist2D(S.From, S.To);
+			S.Next -= Dt;
+			if (Along > -2000.f && Along < LineLen + 2000.f && S.Next <= 0.f)
+			{
+				S.Next = 0.07f;
+				FVector G = FVector(P.X, P.Y, 0.f) + Dir * 1500.f + FVector(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), 0.f);
+				G.Z = Ground(G);
+				Tracer(P + FVector(0, 0, -200.f), G, S.Faction & 3, EyeHordeKind::Heavy);
+				if (FX && FMath::FRand() < 0.3f) { FX->Sparks(G, FVector::UpVector, 4, FLinearColor(1.f, 0.6f, 0.2f), 700.f); }
+				if (bAuth && !bVisualOnly)
+				{
+					ServerHit(-1, 70.f, G, true, 170.f);
+					if (D && FMath::FRand() < 0.25f) { D->FireBullet(P + FVector(0, 0, -300.f), (G - P).GetSafeNormal() * 12000.f, 30.f, this, SideColor(S.Faction & 3), 0.f, S.Faction & 3); }
+				}
+			}
+			if (K >= 1.f)
+			{
+				for (UStaticMeshComponent* M : Gunship) { M->SetVisibility(false); }
+				Supports.RemoveAt(i);
+			}
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// Rete: chi ospita manda la folla a pezzi; chi e' entrato la ricostruisce
+// ----------------------------------------------------------------------
+void AEyeHorde::SendNet(float Dt)
+{
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	NetTimer -= Dt;
+	if (NetTimer > 0.f) { return; }
+	NetTimer = 1.f / 30.f;
+	constexpr int32 PerPacket = 60;
+	const FVector O = GetActorLocation();
+	TArray<uint8> Data;
+	Data.Reserve(16 + PerPacket * 15);
+	auto W8 = [&Data](uint8 V) { Data.Add(V); };
+	auto W16 = [&Data](int32 V) { const uint16 U = (uint16)(int16)FMath::Clamp(V, -32767, 32767); Data.Add(U & 0xFF); Data.Add(U >> 8); };
+	auto WU16 = [&Data](uint16 V) { Data.Add(V & 0xFF); Data.Add(V >> 8); };
+	auto WF = [&Data](float V) { const uint8* B = (const uint8*)&V; for (int32 k = 0; k < 4; ++k) { Data.Add(B[k]); } };
+	W8(0xB7);
+	WF((float)O.X); WF((float)O.Y); WF((float)O.Z);
+	const int32 CountAt = Data.Num();
+	WU16(0);
+	int32 N = 0;
+	const int32 Total = Units.Num();
+	for (int32 Step = 0; Step < Total && N < PerPacket; ++Step)
+	{
+		NetCursor = (NetCursor + 1) % Total;
+		FUnit& U = Units[NetCursor];
+		if (!U.bUsed) { continue; }
+		if (!U.bAlive && U.NetAge > 3.f && U.DeadTime > 2.f) { continue; }   // i morti: detto un paio di volte, basta
+		const FVector L = U.Pos - O;
+		if (FMath::Abs(L.X) > 260000.f || FMath::Abs(L.Y) > 260000.f || FMath::Abs(L.Z) > 260000.f) { continue; }
+		WU16(U.Id);
+		W16(FMath::RoundToInt(L.X / 8.f)); W16(FMath::RoundToInt(L.Y / 8.f)); W16(FMath::RoundToInt(L.Z / 8.f));
+		W8((uint8)(int8)FMath::Clamp(FMath::RoundToInt(U.Vel.X / 8.f), -127, 127));
+		W8((uint8)(int8)FMath::Clamp(FMath::RoundToInt(U.Vel.Y / 8.f), -127, 127));
+		W8((uint8)FMath::RoundToInt(FRotator::NormalizeAxis(U.Yaw) / 360.f * 255.f + 128.f));
+		W8((uint8)FMath::Clamp(FMath::RoundToInt(U.HP / FMath::Max(1.f, U.MaxHP) * 255.f), 0, 255));
+		const uint8 Bits = (U.Side & 3) | (U.bAlive ? 0 : 4) | (U.bRealFlag ? 8 : 0) | (U.bFiring ? 16 : 0) | (U.Crouch > 0.5f ? 32 : 0);
+		W8(Bits);
+		uint8 Lead = 0;
+		if (Squads.IsValidIndex(U.Squad) && Squads[U.Squad].Leader.IsValid())
+		{
+			if (const APlayerState* PS = Squads[U.Squad].Leader->GetPlayerState()) { Lead = (uint8)((PS->GetPlayerId() & 0x7F) + 1); }
+		}
+		W8((uint8)(U.Kind | (Lead << 3)) );
+		W8(Lead);
+		U.bFiring = false;
+		U.NetAge = U.bAlive ? 0.f : U.NetAge + 1.f;
+		++N;
+	}
+	Data[CountAt] = N & 0xFF;
+	Data[CountAt + 1] = (N >> 8) & 0xFF;
+	if (N > 0) { NS->Multicast_Horde(Data); }
+}
+
+void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
+{
+	if (!EyeNet::IsClient(this) || Data.Num() < 15 || Data[0] != 0xB7) { return; }
+	InitMeshes();
+	int32 At = 1;
+	auto R8 = [&Data, &At]() { return Data.IsValidIndex(At) ? Data[At++] : (uint8)0; };
+	auto RU16 = [&]() { const uint16 Lo = R8(); const uint16 Hi = R8(); return (uint16)(Lo | (Hi << 8)); };
+	auto R16 = [&]() { return (int32)(int16)RU16(); };
+	auto RF = [&]() { float V; uint8 B[4] = { R8(), R8(), R8(), R8() }; FMemory::Memcpy(&V, B, 4); return V; };
+	const FVector O(RF(), RF(), RF());
+	const int32 N = RU16();
+	for (int32 k = 0; k < N && At + 15 <= Data.Num(); ++k)
+	{
+		const uint16 Id = RU16();
+		const FVector P = O + FVector(R16() * 8.f, R16() * 8.f, R16() * 8.f);
+		const float VX = (int8)R8() * 8.f, VY = (int8)R8() * 8.f;
+		const float Yaw = (R8() - 128.f) / 255.f * 360.f;
+		const float HP01 = R8() / 255.f;
+		const uint8 Bits = R8();
+		const uint8 KindLead = R8();
+		const uint8 Lead = R8();
+		const uint8 Kind = KindLead & 7;
+		const uint8 Side = Bits & 3;
+		int32* Found = ById.Find(Id);
+		int32 I;
+		if (!Found)
+		{
+			if (Bits & 4) { continue; }   // un morto mai visto: niente
+			I = NewUnit(Side, Kind, P, -1, -1);
+			if (I < 0) { continue; }
+			ById.Remove(Units[I].Id);
+			Units[I].Id = Id;
+			ById.Add(Id, I);
+			Units[I].Pos = P;
+		}
+		else { I = *Found; }
+		FUnit& U = Units[I];
+		U.NetAge = 0.f;
+		U.Want = P;                   // dove deve essere adesso
+		U.Vel = FVector(VX, VY, 0.f);
+		U.Yaw = Yaw;
+		U.HP = HP01 * U.MaxHP;
+		U.bRealFlag = (Bits & 8) != 0;
+		U.Crouch = (Bits & 32) ? 1.f : U.Crouch * 0.8f;
+		U.Squad = Lead ? -1000 - Lead : -1;
+		if (Bits & 16) { U.bFiring = true; U.FireCD = FMath::Min(U.FireCD, FMath::FRandRange(0.f, 0.3f)); }
+		if ((Bits & 4) && U.bAlive) { KillUnit(I, FRotator(0.f, Yaw + 180.f, 0.f).Vector(), false); }
+		if (U.Kind != Kind || U.Side != Side) { U.Kind = Kind; U.Side = Side; U.bDirty = true; }
+	}
+}
+
+void AEyeHorde::ClientTick(float Dt)
+{
+	// -EyeHordeLog: chi e' entrato scrive quanti soldati gli arrivano dalla rete
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeLog"));
+	static float LogT = 0.f;
+	if (bLog && (LogT += Dt) > 10.f)
+	{
+		LogT = 0.f;
+		int32 N = 0, Dead = 0;
+		for (const FUnit& U : Units) { N += U.bUsed && U.bAlive ? 1 : 0; Dead += U.bUsed && !U.bAlive ? 1 : 0; }
+		UE_LOG(LogTemp, Display, TEXT("EyeHordeLog (rete): soldati vivi %d, caduti %d, supporti %d"), N, Dead, Supports.Num());
+	}
+	// i soldati arrivati dalla rete: scivolano verso dove sono davvero, sparano per finta (i danni li fa chi ospita)
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		FUnit& U = Units[i];
+		if (!U.bUsed) { continue; }
+		U.NetAge += Dt;
+		if (!U.bAlive)
+		{
+			U.DeadTime += Dt;
+			if (U.DeadTime > (U.Kind == EyeHordeKind::Tank ? 50.f : CorpseTime)) { FreeUnit(i); }
+			continue;
+		}
+		if (U.NetAge > 8.f) { FreeUnit(i); continue; }
+		U.Want += U.Vel * Dt;
+		const FVector Old = U.Pos;
+		U.Pos = FMath::Lerp(U.Pos, U.Want, FMath::Min(1.f, Dt * 6.f));
+		U.Anim += (U.Pos - Old).Size2D() * 0.018f;
+		U.Recoil = FMath::Max(0.f, U.Recoil - Dt * 6.f);
+		if (U.bFiring)
+		{
+			U.FireCD -= Dt;
+			if (U.FireCD <= 0.f)
+			{
+				U.FireCD = Stats(U.Kind).Rate * FMath::FRandRange(0.8f, 1.4f);
+				U.Recoil = 1.f;
+				// il bersaglio: il nemico piu' vicino che si vede (per il tracciante)
+				AActor* Dummy = nullptr;
+				const int32 T = FindTarget(U, Stats(U.Kind).Range, Dummy);
+				const FRotator R(0.f, U.Yaw, 0.f);
+				const FVector Muzzle = U.Kind == EyeHordeKind::Tank ? U.Pos + R.RotateVector(FVector(560.f, 0.f, 240.f)) : U.Pos + R.RotateVector(FVector(70.f, 12.f, 132.f - U.Crouch * 40.f));
+				const FVector To = T >= 0 ? Units[T].Pos + FVector(0, 0, 100.f) : (Dummy ? Dummy->GetActorLocation() : Muzzle + R.Vector() * 3000.f);
+				Tracer(Muzzle, To + FVector(FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-60.f, 60.f)), U.Side, U.Kind);
+				if (UEyeSfx* S = UEyeSfx::Get(this); S && SoundBudget >= 1.f && FVector::Dist(S->GetListener(), Muzzle) < 8000.f)
+				{
+					SoundBudget -= 1.f;
+					S->Play(U.Kind == EyeHordeKind::Tank ? TEXT("naval_gun") : TEXT("shot_enemy"), Muzzle, 0.5f, FMath::FRandRange(0.85f, 1.15f), 9000.f);
+				}
+				if (FMath::FRand() < 0.3f) { U.bFiring = false; }
+			}
+		}
+		U.GroundTimer -= Dt;
+		if (U.GroundTimer <= 0.f) { U.GroundTimer = 0.4f; U.GroundZ = Ground(U.Pos); }
+		U.Pos.Z = FMath::Lerp(U.Pos.Z, FMath::Max(U.GroundZ, U.Want.Z - 300.f), FMath::Min(1.f, Dt * 8.f));
+	}
+	SoundBudget = FMath::Min(SoundBudget + Dt * 6.f, 6.f);
+}
+
+FString AEyeHorde::DebugStats() const
+{
+	FString S = FString::Printf(TEXT(" [tempo: ragionare %.2f ms, disegnare %.2f ms a fotogramma, posti %d, esplosioni vere %d, nemici veri creati %d tolti %d]"), DbgServerMs / FMath::Max(1, DbgFrames), DbgRenderMs / FMath::Max(1, DbgFrames), UploadUnits, DbgBooms, DbgSpawns, DbgDespawns);
+	const_cast<AEyeHorde*>(this)->DbgServerMs = 0.0;
+	const_cast<AEyeHorde*>(this)->DbgRenderMs = 0.0;
+	const_cast<AEyeHorde*>(this)->DbgFrames = 0;
+	for (int32 s = 0; s < 4; ++s) { S += FString::Printf(TEXT(" [%d: spari %d (ai giocatori %d), a segno %d, caduti %d]"), s, DbgShots[s], DbgAtPlayer[s], DbgHits[s], DbgDead[s]); }
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		if (!Units[i].bUsed || !Units[i].bAlive || Units[i].bRealFlag) { continue; }
+		FTransform W;
+		CubeISM->GetInstanceTransform(i * CubesPer + 2, W, true);
+		S += FString::Printf(TEXT(" | soldato %d a %s, busto %s (scala %s), attore %s, istanze %d, visibile %d, limiti %s r%.0f, mesh %s mat %s"), i, *Units[i].Pos.ToCompactString(), *W.GetLocation().ToCompactString(), *W.GetScale3D().ToCompactString(),
+			*GetActorLocation().ToCompactString(), CubeISM->GetInstanceCount(), CubeISM->IsVisible() ? 1 : 0, *CubeISM->Bounds.Origin.ToCompactString(), CubeISM->Bounds.SphereRadius,
+			CubeISM->GetStaticMesh() ? *CubeISM->GetStaticMesh()->GetName() : TEXT("-"), CubeISM->GetMaterial(0) ? *CubeISM->GetMaterial(0)->GetName() : TEXT("-"));
+		break;
+	}
+	return S;
+}
+
+bool AEyeHorde::NearestUnit(const FVector& P, int32 Side, FVector& Out) const
+{
+	float Best = 1e18f;
+	bool bAny = false;
+	for (const FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || (Side >= 0 && U.Side != Side)) { continue; }
+		const float D = FVector::DistSquared(U.Pos, P);
+		if (D < Best) { Best = D; Out = U.Pos; bAny = true; }
+	}
+	return bAny;
+}
+
+// ----------------------------------------------------------------------
+// Il disegno: ogni soldato e' fatto di pochi pezzi (gambe, busto, spalline, braccia, arma, zaino, elmo, visiera)
+// ----------------------------------------------------------------------
+void AEyeHorde::PaintUnit(int32 I)
+{
+	FUnit& U = Units[I];
+	U.bDirty = false;
+	const FLook L = Look(U.Side);
+	const float Dead = U.bAlive ? 1.f : 0.45f;
+	auto Set = [this](UInstancedStaticMeshComponent* C, int32 Idx, const FLinearColor& Col, float Em)
+	{
+		const float D[4] = { Col.R, Col.G, Col.B, Em };
+		C->SetCustomData(Idx, MakeArrayView(D, 4), false);
+	};
+	const int32 C0 = I * CubesPer, S0 = I * SpheresPer, Y0 = I * CylsPer, G0 = I * GlowsPer;
+	if (U.Kind == EyeHordeKind::Tank)
+	{
+		const FLinearColor Hull = (U.Side == 1 ? FLinearColor(0.7f, 0.65f, 0.52f) : (U.Side == 2 ? FLinearColor(0.05f, 0.11f, 0.04f) : FLinearColor(0.06f, 0.06f, 0.07f))) * Dead;
+		Set(CubeISM, C0 + 0, Hull, 0.f);
+		Set(CubeISM, C0 + 1, FLinearColor(0.03f, 0.03f, 0.03f), 0.f);
+		Set(CubeISM, C0 + 2, FLinearColor(0.03f, 0.03f, 0.03f), 0.f);
+		Set(CubeISM, C0 + 3, Hull * 0.9f, 0.f);
+		Set(CubeISM, C0 + 4, L.Gun * Dead, 0.f);
+		Set(CubeISM, C0 + 5, L.Accent * Dead, U.bAlive ? 0.4f : 0.f);
+		Set(CubeISM, C0 + 6, Hull * 0.7f, 0.f);
+		Set(CubeISM, C0 + 7, L.Accent * Dead, U.bAlive ? 0.6f : 0.f);
+		Set(CubeISM, C0 + 8, L.Accent * Dead, U.bAlive ? 0.6f : 0.f);
+		Set(SphereISM, S0, (U.Side == 1 ? L.Accent : Hull) * Dead, 0.f);
+		Set(CylISM, Y0 + 0, FLinearColor(0.05f, 0.05f, 0.05f), 0.f);
+		Set(CylISM, Y0 + 1, L.Accent * Dead, 0.f);
+		Set(GlowISM, G0, U.bAlive ? L.Visor : FLinearColor::Black, U.bAlive ? 8.f : 0.f);
+	}
+	else
+	{
+		const FLinearColor Armor = L.Armor * Dead;
+		Set(CubeISM, C0 + 0, L.Under * Dead, 0.f);   // gamba sx
+		Set(CubeISM, C0 + 1, L.Under * Dead, 0.f);   // gamba dx
+		Set(CubeISM, C0 + 2, Armor, 0.f);             // busto
+		Set(CubeISM, C0 + 3, L.Accent * Dead, U.bAlive ? 0.35f : 0.f);   // spalline
+		Set(CubeISM, C0 + 4, L.Accent * Dead, U.bAlive ? 0.35f : 0.f);
+		Set(CubeISM, C0 + 5, Armor * 0.9f, 0.f);      // braccia
+		Set(CubeISM, C0 + 6, Armor * 0.9f, 0.f);
+		Set(CubeISM, C0 + 7, L.Gun, 0.f);             // arma
+		// la schiena: zaino; mantello per gli ufficiali; la bandiera per i portabandiera
+		const bool bCloth = U.Kind == EyeHordeKind::Officer || U.Kind == EyeHordeKind::Banner;
+		Set(CubeISM, C0 + 8, bCloth ? L.Accent * Dead : L.Under * 0.8f * Dead, bCloth && U.bAlive ? 0.25f : 0.f);
+		Set(SphereISM, S0, (U.Side == 3 ? L.Skin : Armor * 1.15f), 0.f);   // elmo (i predoni: la testa)
+		Set(CylISM, Y0 + 0, (U.Side == 1 ? L.Accent : L.Under) * Dead, U.Side == 1 && U.bAlive ? 0.5f : 0.f);
+		Set(CylISM, Y0 + 1, (U.Kind == EyeHordeKind::Banner ? FLinearColor(0.2f, 0.18f, 0.15f) : L.Under) * Dead, 0.f);
+		Set(GlowISM, G0, U.bAlive ? L.Visor : FLinearColor::Black, U.bAlive ? 10.f : 0.f);
+	}
+	bColorsDirty = true;
+}
+
+void AEyeHorde::Render(float Dt)
+{
+	if (!bMeshes) { return; }
+	static const bool bNoDraw = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNoDraw"));
+	if (bNoDraw) { CubeISM->SetVisibility(false); SphereISM->SetVisibility(false); CylISM->SetVisibility(false); GlowISM->SetVisibility(false); return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const FVector Cam = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
+	const FVector O = GetActorLocation();
+	bool bAny = false;
+	int32 High = 0;
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		FUnit& U = Units[i];
+		if (!U.bUsed) { continue; }
+		bAny = true;
+		High = i + 1;
+		if (U.bDirty) { PaintUnit(i); }
+		const int32 C0 = i * CubesPer, S0 = i * SpheresPer, Y0 = i * CylsPer, G0 = i * GlowsPer;
+		// chi e' diventato un nemico vero (o un carro vero) si disegna da se'
+		if (U.bAlive && (U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid()))
+		{
+			for (int32 k = 0; k < CubesPer; ++k) { CubeXf[C0 + k] = Hidden; }
+			SphereXf[S0] = Hidden; CylXf[Y0] = Hidden; CylXf[Y0 + 1] = Hidden; GlowXf[G0] = Hidden;
+			continue;
+		}
+		const float CD = FVector::Dist(Cam, U.Pos);
+		// lontano: si aggiorna meno spesso (i numeri restano quelli di prima)
+		if (U.bAlive && CD > 30000.f && ((i + Frame) % 4) != 0) { continue; }
+		if (!U.bAlive && U.DeadTime > 1.f && ((i + Frame) % 8) != 0) { continue; }
+		// la radice: il piede, girato; i caduti si piegano a terra
+		FVector Feet = U.Pos - O;
+		FQuat Q = FRotator(0.f, U.Yaw, 0.f).Quaternion();
+		if (!U.bAlive)
+		{
+			const float Fall = FMath::Min(U.DeadTime / 0.45f, 1.f);
+			const FVector Axis = FVector::CrossProduct(FVector::UpVector, U.FallDir).GetSafeNormal();
+			Q = FQuat(Axis, Fall * HALF_PI * (U.Kind == EyeHordeKind::Tank ? 0.12f : 1.f)) * Q;
+			if (U.DeadTime > CorpseTime - 4.f && U.Kind != EyeHordeKind::Tank) { Feet.Z -= (U.DeadTime - (CorpseTime - 4.f)) * 30.f; }
+		}
+		const FTransform Root(Q, Feet);
+		if (U.Kind == EyeHordeKind::Tank)
+		{
+			const FRotator TurretR(0.f, 0.f, 0.f);
+			const float Kick = U.Recoil * 60.f;
+			const bool bBug = U.Side == 2;
+			CubeXf[C0 + 0] = bBug ? Hidden : Piece(Root, FVector(0, 0, 115), FVector(700, 360, 130));
+			const float Tread = FMath::Sin(U.Anim * 2.f) * (bBug ? 25.f : 0.f);
+			CubeXf[C0 + 1] = Piece(Root, FVector(0, -175, 60 + Tread), FVector(bBug ? 620 : 730, 95, bBug ? 70 : 115));
+			CubeXf[C0 + 2] = Piece(Root, FVector(0, 175, 60 - Tread), FVector(bBug ? 620 : 730, 95, bBug ? 70 : 115));
+			CubeXf[C0 + 3] = Piece(Root, FVector(-30, 0, U.Side == 1 ? 250 : 225), FVector(U.Side == 1 ? 260 : 310, 240, U.Side == 1 ? 130 : 95));
+			CubeXf[C0 + 4] = Piece(Root, FVector(300 - Kick, 0, 240), FVector(440, 28, 28), FRotator(U.AimPitch * 0.5f, 0, 0));
+			CubeXf[C0 + 5] = Piece(Root, FVector(365, 0, 110), FVector(50, 340, 80), FRotator(-35, 0, 0));
+			CubeXf[C0 + 6] = Piece(Root, FVector(-330, 0, 160), FVector(110, 300, 80));
+			CubeXf[C0 + 7] = Piece(Root, FVector(0, -182, 128), FVector(720, 14, 14));
+			CubeXf[C0 + 8] = Piece(Root, FVector(0, 182, 128), FVector(720, 14, 14));
+			SphereXf[S0] = bBug ? Piece(Root, FVector(0, 0, 160), FVector(760, 430, 250)) : (U.Side == 1 ? Piece(Root, FVector(-30, 0, 320), FVector(200, 200, 140)) : Piece(Root, FVector(-80, 60, 285), FVector(70, 70, 50)));
+			CylXf[Y0 + 0] = Piece(Root, FVector(-150, -90, 380), FVector(4, 4, 260));
+			CylXf[Y0 + 1] = U.Side == 0 ? Piece(Root, FVector(-150, -90, 520), FVector(30, 30, 6)) : Hidden;
+			GlowXf[G0] = Piece(Root, FVector(372, 0, 160), FVector(10, 300, 14));
+			continue;
+		}
+		// --- un soldato ---
+		const bool bFnord = U.Side == 2, bRag = U.Side == 3;
+		const float Walk = FMath::Sin(U.Anim) * FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
+		const float Cr = U.bAlive ? U.Crouch : 0.f;
+		const float Hip = 92.f - Cr * 38.f;
+		const float Big = U.Kind == EyeHordeKind::Heavy ? 1.18f : (U.Kind == EyeHordeKind::Officer ? 1.06f : 1.f);
+		const float Bob = FMath::Abs(Walk) * 4.f;
+		const float Lean = bFnord ? 22.f : Cr * 10.f;
+		// le gambe: oscillano camminando; accucciato una in ginocchio
+		CubeXf[C0 + 0] = Piece(Root, FVector(Walk * 18.f, -10.f * Big, Hip - 44.f + Cr * 10.f), FVector(14, 14, (bFnord ? 92.f : 86.f)) * FVector(Big, Big, 1.f), FRotator(Walk * 32.f - Cr * 55.f, 0, 0));
+		CubeXf[C0 + 1] = Piece(Root, FVector(-Walk * 18.f + Cr * 8.f, 10.f * Big, Hip - 44.f), FVector(14, 14, (bFnord ? 92.f : 86.f)) * FVector(Big, Big, 1.f), FRotator(-Walk * 32.f + Cr * 20.f, 0, 0));
+		// il busto
+		const FTransform Torso = FTransform(FRotator(-Lean, 0.f, 0.f).Quaternion(), FVector(0.f, 0.f, Hip + Bob)) * Root;
+		CubeXf[C0 + 2] = Piece(Torso, FVector(0, 0, 30), FVector(bFnord ? 34.f : 26.f, 40.f, bFnord ? 50.f : 58.f) * Big);
+		const float Pad = bRag ? 0.4f : 1.f;
+		CubeXf[C0 + 3] = Piece(Torso, FVector(0, -23.f * Big, 55), FVector(24, 15, 10) * Big * Pad, FRotator(0, 0, -14));
+		CubeXf[C0 + 4] = Piece(Torso, FVector(0, 23.f * Big, 55), FVector(24, 15, 10) * Big * Pad, FRotator(0, 0, 14));
+		// le braccia tengono l'arma puntata (rinculo all'indietro)
+		const float Aim = U.AimPitch;
+		const float Kick = U.Recoil * 7.f;
+		CubeXf[C0 + 5] = Piece(Torso, FVector(14 - Kick, -18.f * Big, 40), FVector(11, 11, 48) * Big, FRotator(-70 + Aim, 18, 0));
+		CubeXf[C0 + 6] = Piece(Torso, FVector(20 - Kick, 14.f * Big, 38), FVector(11, 11, 44) * Big, FRotator(-80 + Aim, -10, 0));
+		// l'arma
+		FVector GunSize(62, 7, 11);
+		if (U.Kind == EyeHordeKind::Heavy) { GunSize = FVector(80, 14, 16); }
+		else if (U.Kind == EyeHordeKind::Sniper) { GunSize = FVector(105, 6, 9); }
+		else if (U.Kind == EyeHordeKind::Rocket) { GunSize = FVector(40, 7, 10); }
+		else if (U.Kind == EyeHordeKind::Officer) { GunSize = FVector(34, 6, 10); }
+		CubeXf[C0 + 7] = Piece(Torso, FVector(38 - Kick, 6, 32), GunSize, FRotator(Aim, 0, 0));
+		// la schiena
+		if (U.Kind == EyeHordeKind::Banner)
+		{
+			const float Wave = FMath::Sin(Time * 4.f + i) * 8.f;
+			CubeXf[C0 + 8] = Piece(Torso, FVector(-22, -45, 175), FVector(4, 80, 52), FRotator(0, Wave, 0));
+		}
+		else if (U.Kind == EyeHordeKind::Officer)
+		{
+			CubeXf[C0 + 8] = Piece(Torso, FVector(-17, 0, 8), FVector(5, 40, 74), FRotator(-8 - FMath::Abs(Walk) * 10.f, 0, 0));
+		}
+		else { CubeXf[C0 + 8] = Piece(Torso, FVector(-18, 0, 34), FVector(14, 30, bRag ? 22.f : 34.f) * Big); }
+		// la testa: elmo (Fnord: il capo allungato da insetto; predoni: la testa nuda)
+		const FTransform Head = FTransform(FRotator(Aim * 0.4f, 0.f, 0.f).Quaternion(), FVector(bFnord ? 10.f : 0.f, 0.f, 76.f * Big)) * Torso;
+		SphereXf[S0] = bFnord ? Piece(Head, FVector(8, 0, 0), FVector(36, 22, 22)) : Piece(Head, FVector(0, 0, 0), FVector(26, 24, 27) * (U.Side == 1 ? 1.05f : 1.f));
+		GlowXf[G0] = bFnord ? Piece(Head, FVector(18, 0, 3), FVector(6, 20, 5)) : Piece(Head, FVector(11, 0, 1), FVector(4, 17, 5));
+		// i cilindri: cresta dei Fedeli, antenne degli Fnord, tubo del lanciarazzi, asta della bandiera
+		if (U.Kind == EyeHordeKind::Rocket) { CylXf[Y0 + 0] = Piece(Torso, FVector(10, 26, 62), FVector(14, 14, 95), FRotator(-90 + Aim, 0, 0)); }
+		else if (U.Side == 1) { CylXf[Y0 + 0] = Piece(Head, FVector(-3, 0, 16), FVector(5, 5, 16), FRotator(0, 0, 0)); }
+		else if (bFnord) { CylXf[Y0 + 0] = Piece(Head, FVector(4, -6, 16), FVector(2.5f, 2.5f, 26), FRotator(25, 0, -20)); }
+		else if (U.Kind == EyeHordeKind::Officer) { CylXf[Y0 + 0] = Piece(Torso, FVector(-22, 10, 80), FVector(2, 2, 70)); }
+		else { CylXf[Y0 + 0] = Hidden; }
+		if (U.Kind == EyeHordeKind::Banner) { CylXf[Y0 + 1] = Piece(Torso, FVector(-22, 0, 100), FVector(4, 4, 250)); }
+		else if (bFnord) { CylXf[Y0 + 1] = Piece(Head, FVector(4, 6, 16), FVector(2.5f, 2.5f, 26), FRotator(25, 0, 20)); }
+		else { CylXf[Y0 + 1] = Hidden; }
+	}
+	// solo i posti usati (i soldati prendono i posti dall'inizio); quelli appena liberati una volta ancora, nascosti
+	const int32 N = FMath::Max(High, UploadUnits);
+	UploadUnits = High;
+	if (N == 0 && !bColorsDirty) { return; }
+	CubeISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CubeXf.GetData(), N * CubesPer), false, true, true);
+	SphereISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(SphereXf.GetData(), N * SpheresPer), false, true, true);
+	CylISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CylXf.GetData(), N * CylsPer), false, true, true);
+	GlowISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(GlowXf.GetData(), N * GlowsPer), false, true, true);
+	if (bColorsDirty)
+	{
+		bColorsDirty = false;
+		CubeISM->MarkRenderStateDirty();
+		SphereISM->MarkRenderStateDirty();
+		CylISM->MarkRenderStateDirty();
+		GlowISM->MarkRenderStateDirty();
+	}
+	(void)Dt;
+}
+
+// ----------------------------------------------------------------------
+// RPC (rete)
+// ----------------------------------------------------------------------
+void AEyeNetState::Multicast_Horde_Implementation(const TArray<uint8>& Data)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->ReceivePacket(Data); }
+}
+
+void AEyeNetState::Multicast_Support_Implementation(uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To, uint8 Faction)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->PlaySupport(Kind, From, To, Faction); }
+}
+
+void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius)
+{
+	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->ServerHit(Id, FMath::Min(Damage, 2000.f), Point, bBlast, FMath::Min(Radius, 2000.f)); }
+}

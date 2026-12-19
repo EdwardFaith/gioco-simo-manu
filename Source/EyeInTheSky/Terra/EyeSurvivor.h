@@ -145,6 +145,9 @@ struct FEyePowerMark
 	float T[3] = { 0.f, 0.f, 0.f };
 };
 
+/** (Manu) La guerra galattica: il pianeta di casa e' sicuro finche' nessun'altra parte ci combatte (Terra/EyeWar.cpp). */
+EYEINTHESKY_API bool EyeWarHomeSafe(const class AEyeSurvivor* P);
+
 UCLASS()
 class EYEINTHESKY_API AEyeSurvivor : public APawn
 {
@@ -400,7 +403,8 @@ public:
 	/** Sul PIANETA DI CASA della tua fazione (Terra = Seguaci, Corona = Fedeli, Ossario = Fnord). */
 	bool IsOnHomePlanet() const;
 	/** Al sicuro dai nemici: negli editor o sul pianeta di casa. I nemici non ti scelgono come bersaglio e i loro colpi non fanno male. */
-	bool IsSafeFromEnemies() const { return IsInEditor() || IsOnHomePlanet(); }
+	// (Manu) la guerra galattica: casa non e' piu' sicura se il nemico ci e' sbarcato (Terra/EyeWar.cpp)
+	bool IsSafeFromEnemies() const { return IsInEditor() || (IsOnHomePlanet() && EyeWarHomeSafe(this)); }
 
 private:
 	// rete

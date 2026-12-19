@@ -1,0 +1,233 @@
+// EYE IN THE SKY - LA GUERRA GALATTICA (Claude di Manu): LA FOLLA DELLE BATTAGLIE.
+//
+// Dove c'e' un giocatore, la battaglia per una citta' (Terra/EyeWar) diventa VERA: le truppe di ogni parte scendono in
+// campo come una FOLLA di soldati e carri armati (anche 1000 e piu'), disegnati con poche mesh istanziate (cubi, sfere,
+// cilindri colorati uno per uno: ogni fazione col suo aspetto). Ogni soldato e' in una SQUADRA (10-12, un ufficiale o un
+// portabandiera, un pesante, un lanciarazzi); le squadre marciano in formazione per le strade della citta' (gli incroci
+// della griglia dei palazzi), vanno ai punti da conquistare o li difendono, sparano, si riparano accucciandosi, cadono.
+// Arrivano a ONDATE (dal bordo della battaglia, dalla parte della loro citta' piu' vicina, o dal cielo con le capsule).
+//  - VICINO a un giocatore (40 m) un soldato della folla diventa un NEMICO VERO (AEyeTerraEnemy, con tutta la sua IA,
+//    i pezzi che si staccano...) e torna folla quando ti allontani; lo stesso per i carri (AEyeVehicle) entro 80 m.
+//  - I colpi dei giocatori colpiscono la folla (RayHit, da AEyeSurvivor::Fire), le esplosioni pure (Blast, da Detonate).
+//  - I soldati che sparano ai giocatori o ai nemici veri usano i proiettili veri del regista (si schivano, fanno male).
+// RETE: la folla la comanda chi ospita; agli altri arriva a pezzi (Multicast_Horde, 14 byte a soldato) e la muovono da
+// soli fra un pacchetto e l'altro. I colpi di chi e' entrato vanno a chi ospita (Server_HordeHit).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "EyeHorde.generated.h"
+
+class AEyeSurvivor;
+class AEyeTerraEnemy;
+class AEyeVehicle;
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+
+namespace EyeHordeKind
+{
+	enum : uint8 { Rifle = 0, Heavy, Rocket, Sniper, Officer, Banner, Tank, Num };
+}
+
+UCLASS()
+class EYEINTHESKY_API AEyeHorde : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEyeHorde();
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	static AEyeHorde* Get(const UObject* Ctx, bool bCreate = false);
+
+	// --- server ---
+	/** Le citta' dove la battaglia e' vera (dal comando supremo, ogni secondo). */
+	void SetLive(const TArray<int32>& Cities);
+	/** Quanti soldati per parte entro R da P (vivi, anche quelli diventati veri; i carri contano 3). */
+	void CountAt(const FVector& P, float R, int32 Out[4]) const;
+	/** Quanti soldati per parte sono in campo in una citta'. */
+	void AliveIn(int32 City, int32 Out[4]) const;
+	/** Un punto e' cambiato di mano: le squadre scelgono il prossimo. */
+	void OnPointCaptured(int32 Point, int32 Side);
+	/** Un ordine del generale alle squadre della sua fazione. Ritorna quante squadre hanno obbedito. */
+	int32 Command(AEyeSurvivor* By, int32 Faction, uint8 Order, const FVector& At);
+	/** Rinforzi dal cielo (capsule) vicino a At: Count soldati (Tanks carri) della parte, nella citta' City (-1: liberi, ti seguono). */
+	void DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const FVector& At, AEyeSurvivor* Leader);
+	/** Le tue squadre: quante e quanti soldati (sul server; agli altri lo dice il numero nel pacchetto). */
+	void LedBy(const AEyeSurvivor* P, int32& OutSquads, int32& OutSoldiers) const;
+
+	// --- i supporti (tutti i computer vedono; i danni li fa chi ospita) ---
+	void PlaySupport(uint8 Kind, const FVector& From, const FVector& To, int32 Faction, bool bVisual = true);
+
+	// --- i colpi ---
+	/** Un colpo del giocatore di questo computer: colpisce un soldato della folla? (OutHit dove, OutId chi). */
+	static bool RayHit(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit, int32& OutId, int32 IgnoreSide = -1);
+	/** Danno a un soldato della folla (Id). Su chi e' entrato lo spedisce a chi ospita. */
+	static void HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVector& Point, AActor* By);
+	/** Un'esplosione: i soldati della folla attorno prendono danno (chiamata da AEyeVoxelWorld::Detonate). */
+	static void Blast(const UObject* Ctx, const FVector& Center, float Radius, float Damage, AActor* By);
+	/** Sul server: applica (anche quelli arrivati dalla rete). */
+	void ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius);
+
+	// --- rete ---
+	void ReceivePacket(const TArray<uint8>& Data);
+
+	/** Per lo schermo e le prove. */
+	int32 NumAlive() const { return AliveCount; }
+	int32 NumReal() const { return RealCount; }
+	/** Il soldato della folla piu' vicino a P di una parte (per le prove): falso se nessuno. */
+	bool NearestUnit(const FVector& P, int32 Side, FVector& Out) const;
+	/** Per le prove: colpi sparati, a segno e caduti per parte. */
+	FString DebugStats() const;
+
+private:
+	struct FUnit
+	{
+		FVector Pos = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		FVector Want = FVector::ZeroVector;   // dove vuole andare (il suo posto nella formazione)
+		FVector FallDir = FVector::ForwardVector;
+		float Yaw = 0.f;
+		float AimPitch = 0.f;
+		float GroundZ = 0.f;
+		float GroundTimer = 0.f;
+		float HP = 100.f;
+		float MaxHP = 100.f;
+		float FireCD = 0.f;
+		float ThinkCD = 0.f;
+		float Anim = 0.f;
+		float Crouch = 0.f;
+		float Recoil = 0.f;
+		float DeadTime = 0.f;
+		float NetAge = 0.f;
+		float Flash = 0.f;
+		int32 Squad = -1;
+		int32 City = -1;
+		int32 Target = -1;                  // un altro soldato della folla
+		TWeakObjectPtr<AActor> TargetActor; // un giocatore o un nemico vero
+		TWeakObjectPtr<AEyeTerraEnemy> Real;
+		TWeakObjectPtr<AEyeVehicle> RealTank;
+		uint16 Id = 0;
+		uint8 Side = 0;
+		uint8 Kind = 0;
+		uint8 Slot = 0;                     // il posto nella squadra
+		bool bAlive = false;
+		bool bUsed = false;
+		bool bFiring = false;
+		bool bRealFlag = false;             // (chi e' entrato) e' diventato un nemico vero: non lo si disegna
+		bool bDirty = true;                 // i colori vanno rimessi
+	};
+	struct FSquad
+	{
+		int32 City = -1;
+		uint8 Side = 0;
+		uint8 Mode = 0;                     // ESquadMode
+		int32 GoalPoint = -1;
+		FVector Goal = FVector::ZeroVector;
+		FVector Anchor = FVector::ZeroVector;
+		FVector Heading = FVector::ForwardVector;
+		TArray<FVector> Path;
+		int32 PathI = 0;
+		float Repath = 0.f;
+		float Contact = 0.f;                // da quanto vede il nemico (si ferma a sparare)
+		float Rush = 0.f;                   // ondata d'assalto: corre avanti sotto il fuoco
+		int32 Members = 0;
+		int32 Start = 0;
+		TWeakObjectPtr<AEyeSurvivor> Leader;
+		bool bUsed = false;
+		bool bTanks = false;
+	};
+	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat };
+
+	// --- server ---
+	void ServerTick(float Dt);
+	void Commander(int32 City, float Dt);
+	int32 SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop);
+	int32 NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad, int32 City);
+	void KillUnit(int32 I, const FVector& Dir, bool bCount);
+	void FreeUnit(int32 I);
+	void ThinkSquad(int32 S, float Dt);
+	void ThinkUnit(int32 I, float Dt);
+	void MoveUnit(FUnit& U, float Dt, bool bAuthority);
+	void Fire(int32 I);
+	void Promote(float Dt);
+	void SendNet(float Dt);
+	void PlanPath(FSquad& Q, const FVector& To);
+	int32 ChoosePoint(const FSquad& Q) const;
+	bool LineBlocked(int32 City, const FVector& A, const FVector& B) const;
+	float Ground(const FVector& P) const;
+	void BuildGrid();
+	int32 FindTarget(const FUnit& U, float Range, AActor*& OutActor) const;
+	bool IsHostile(int32 SideA, int32 SideB) const { return SideA != SideB; }
+
+	// --- tutti ---
+	void Render(float Dt);
+	void InitMeshes();
+	void PaintUnit(int32 I);
+	void UpdateSupports(float Dt);
+	void ClientTick(float Dt);
+	void Tracer(const FVector& From, const FVector& To, int32 Side, uint8 Kind);
+
+	TArray<FUnit> Units;
+	TArray<FSquad> Squads;
+	TArray<int32> FreeUnits;
+	int32 DbgShots[4] = { 0, 0, 0, 0 }, DbgHits[4] = { 0, 0, 0, 0 }, DbgDead[4] = { 0, 0, 0, 0 }, DbgAtPlayer[4] = { 0, 0, 0, 0 };
+	TMap<uint16, int32> ById;
+	uint16 NextId = 1;
+	TArray<int32> LiveCities;
+	TMap<int32, float> CityTimers;      // le ondate di ogni citta' (citta' * 4 + parte)
+	TMap<FIntPoint, TArray<int32>> Grid;
+	struct FLot { FIntPoint Min = FIntPoint::ZeroValue, Max = FIntPoint::ZeroValue; float Top = 0.f; bool bValid = false; };
+	mutable TMap<uint64, FLot> LotCache;
+	/** Il palazzo del lotto dove cade P (nella citta' City), se c'e'. */
+	const FLot* LotAt(int32 City, const FVector& P) const;
+	/** Se P e' dentro un palazzo, lo sposta sulla strada piu' vicina. */
+	FVector StreetSnap(int32 City, const FVector& P) const;
+	int32 AliveCount = 0;
+	int32 RealCount = 0;
+	int32 RealTanks = 0;
+	float GridTimer = 0.f;
+	float PromoteTimer = 0.f;
+	float NetTimer = 0.f;
+	int32 NetCursor = 0;
+	float SoundBudget = 0.f;
+	float BoomBudget = 0.f;       // le esplosioni VERE (che scavano i blocchi) della folla: poche al secondo
+	int32 DbgBooms = 0, DbgSpawns = 0, DbgDespawns = 0;
+	float Time = 0.f;
+	int32 Frame = 0;
+
+	// i supporti in volo (bombardamento, cannoniera, capsule)
+	struct FSupport
+	{
+		uint8 Kind = 0;
+		FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
+		float T = 0.f;
+		float Len = 1.f;
+		int32 Faction = 0;
+		int32 Done = 0;     // capsule: 1 se la squadra seguira' chi l'ha chiamata
+		int32 Count = 0;    // i colpi gia' sparati
+		float Next = 0.f;
+		bool bVisual = false;   // solo da vedere (chi ospita ha gia' il suo)
+	};
+	TArray<FSupport> Supports;
+	TArray<TWeakObjectPtr<AEyeSurvivor>> PendingLeaders;   // chi aspetta le sue capsule (le squadre lo seguiranno)
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Gunship;
+
+	// --- il disegno: un pezzo per soldato in ogni mesh istanziata ---
+	static constexpr int32 MaxUnits = 1600;
+	static constexpr int32 CubesPer = 9;
+	static constexpr int32 SpheresPer = 1;
+	static constexpr int32 CylsPer = 2;
+	static constexpr int32 GlowsPer = 1;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CubeISM;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SphereISM;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CylISM;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;
+	TArray<FTransform> CubeXf, SphereXf, CylXf, GlowXf;
+	bool bMeshes = false;
+	int32 UploadUnits = 0;        // quanti posti (dall'inizio) mandare alla scheda video
+	double DbgServerMs = 0.0, DbgRenderMs = 0.0;
+	int32 DbgFrames = 0;
+	bool bColorsDirty = false;
+};

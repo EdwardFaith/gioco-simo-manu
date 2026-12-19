@@ -277,13 +277,32 @@ namespace EyeTerra
 		{
 			const uint32 H = Hash(CellX, CellY, Seed ^ 0xBA5Eu);
 			const int32 Radius = WarBaseRadius;
+			// (Manu) LA GUERRA GALATTICA: i forti sono i FORTI DI CINTURA delle citta' da conquistare (FortsPerCity per citta'),
+			// fuori dalle case, sulla strada; fanno parte dei punti della citta' (Terra/EyeConquest)
+			FIntPoint Spot(0, 0);
+			bool bSpot = false;
+			{
+				const int32 Pl0 = PlanetAt(CellX * WarCell + WarCell / 2);
+				for (const FCity& C : WarCities(Pl0))
+				{
+					if (C.Center == FIntPoint(0, 0)) { continue; }   // la citta' di casa non ha forti (la' c'e' il bunker)
+					for (int32 k = 0; k < FortsPerCity && !bSpot; ++k)
+					{
+						const FIntPoint F = CityFortSpot(C, k);
+						if (WarCellOf(F.X, F.Y) == FIntPoint(CellX, CellY)) { Spot = F; bSpot = true; }
+					}
+				}
+			}
+			if (!bSpot) { return false; }
 			TArray<FPlace> Homes;
 			FactionBases(Homes);
-			for (int32 Try = 0; Try < 6; ++Try)
+			for (int32 Try = 0; Try < 10; ++Try)
 			{
 				const uint32 H2 = H * (Try * 13u + 7u) + 1291u;
-				const int32 X = CellX * WarCell + 90 + (int32)(Hash01(H2 * 3u) * (WarCell - 180));
-				const int32 Y = CellY * WarCell + 90 + (int32)(Hash01(H2 * 5u) * (WarCell - 180));
+				// vicino al posto del forte (al primo tentativo proprio li'), sempre dentro la sua cella
+				const int32 Jit = Try * 14;
+				const int32 X = FMath::Clamp(Spot.X + (int32)((Hash01(H2 * 3u) - 0.5f) * 2.f * Jit), CellX * WarCell + 40, CellX * WarCell + WarCell - 40);
+				const int32 Y = FMath::Clamp(Spot.Y + (int32)((Hash01(H2 * 5u) - 0.5f) * 2.f * Jit), CellY * WarCell + 40, CellY * WarCell + WarCell - 40);
 				int32 Ground = 0;
 				if (!PlaceOk(X, Y, Radius + 4, Ground)) { continue; }
 				// lontano dalle basi-casa delle fazioni (li' si e' al sicuro) e dagli altri luoghi
@@ -312,22 +331,11 @@ namespace EyeTerra
 					if (CelestialInCell(FloorDiv(X, CelestialCell), FloorDiv(Y, CelestialCell), O) && FVector2f(O.Center.X - X, O.Center.Y - Y).Size() < O.Radius + Radius + 30.f) { bClear = false; }
 				}
 				if (!bClear) { continue; }
-				// DI CHI E' ALL'INIZIO: ogni pianeta ha tre "capitali", una per fazione; la base va alla piu' vicina.
-				// Sul pianeta-casa di una fazione la sua capitale e' la sua base-casa: il territorio attorno e' suo.
+				// DI CHI E' ALL'INIZIO: della fazione di casa del pianeta, se no di nessuno (3: i predoni del posto).
+				// Durante la partita chi la tiene lo dice EyeConquest.
 				const int32 Pl = PlanetAt(X);
-				const int32 PCX = Pl * PlanetSpacing;
-				int32 Owner = 0;
-				float BestD = TNumericLimits<float>::Max();
-				for (int32 f = 0; f < 3; ++f)
-				{
-					FVector2f Cap((float)(PCX + (int32)((Hash01(Hash(Pl, f, Seed ^ 0xCA9u)) - 0.5f) * 9000.f)), (float)((int32)((Hash01(Hash(Pl, f + 7, Seed ^ 0xCA9u)) - 0.5f) * 9000.f)));
-					for (const FPlace& Home : Homes)
-					{
-						if (Home.Faction == f && Home.BaseIndex == 0 && PlanetAt(Home.Center.X) == Pl) { Cap = FVector2f(Home.Center.X, Home.Center.Y); }
-					}
-					const float D = FVector2f(Cap.X - X, Cap.Y - Y).Size() * (0.85f + 0.3f * Hash01(Hash(X, Y + f, Seed ^ 0x0A1u)));
-					if (D < BestD) { BestD = D; Owner = f; }
-				}
+				const uint8 Home = Planet(Pl).Owner;
+				const int32 Owner = Home <= 2 ? (int32)Home : 3;
 				P.Type = EPlace::WarBase;
 				P.Center = FIntPoint(X, Y);
 				P.Ground = Ground;

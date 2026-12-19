@@ -40,6 +40,7 @@ struct FEyeBullet
 	float Explode = 0.f;   // raggio dell'esplosione all'impatto (0 = niente)
 	bool bFriendly = false; // sparato da un tuo alleato: non ti colpisce
 	bool bCosmetic = false; // in rete, da chi entra: solo da vedere (il colpo vero lo calcola chi ospita)
+	int8 Faction = -1;      // (Manu) sparato da un soldato della folla di questa fazione: non colpisce i suoi (giocatori e soldati)
 };
 
 struct FEyePickup
@@ -71,7 +72,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void FireBullet(const FVector& Start, const FVector& Vel, float Damage, AActor* Shooter, const FLinearColor& Color = FLinearColor(1.f, 0.45f, 0.12f), float Explode = 0.f);
+	void FireBullet(const FVector& Start, const FVector& Vel, float Damage, AActor* Shooter, const FLinearColor& Color = FLinearColor(1.f, 0.45f, 0.12f), float Explode = 0.f, int32 Faction = -1);
 	void SpawnPickup(const FVector& Pos, int32 Type);
 	/** Una risorsa per terra (EyeItems::EItem). */
 	void SpawnItem(const FVector& Pos, int32 Item, int32 Count);
@@ -204,6 +205,10 @@ public:
 	UFUNCTION(Server, Reliable) void Server_Ship(const FEyeNetShip& S);
 	/** La nave personale (una per giocatore): stato e aggancio al megazord. */
 	UFUNCTION(Server, Unreliable) void Server_Wing(const FEyeNetWing& W);
+	/** (Manu) GUERRA GALATTICA: un colpo a un soldato della folla (Terra/EyeHorde) da chi e' entrato. */
+	UFUNCTION(Server, Unreliable) void Server_HordeHit(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius);
+	/** (Manu) Un ordine del generale (Terra/EyeGeneral: EyeGeneral::EOrder) dove guarda; Arg: la citta' per le offensive. */
+	UFUNCTION(Server, Reliable) void Server_General(uint8 Order, FVector_NetQuantize At, FVector_NetQuantize From, int32 Arg, uint8 Faction);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();
@@ -277,6 +282,15 @@ private:
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);
+	// --- (Manu) LA GUERRA GALATTICA (Terra/EyeWarHUD.cpp) ---
+	/** In gioco: la citta' contesa, i suoi punti, l'ondata, i punti comando, la ruota del generale. */
+	void DrawWarGame(class AEyeSurvivor* P);
+	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
+	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);
+	/** Nella mappa: il pannello della GUERRA GALATTICA (pianeti, citta', offensive, ordini). Vero = occupa lo schermo. */
+	bool DrawWarPanel(class AEyeSurvivor* P, int32 Planet);
+	int32 WarMapPage = 0;      // 0 il globo, 1 la galassia
+	int32 WarMapCity = -1;     // la citta' scelta sulla mappa della guerra
 	// la mappa 3D (Terra/EyePlanetMap)
 	int32 MapPlanet = -1;
 	float MapYaw = 0.f, MapPitch = 0.f, MapZoom = 1.f, MapLastTime = -10.f;

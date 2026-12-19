@@ -188,22 +188,60 @@ struct FEyeNetVehicle
 	UPROPERTY() uint8 Shots = 0;
 };
 
-/** (Edward) GUERRA CONDIVISA: una base da conquistare che non e' piu' com'era all'inizio (o che si sta conquistando). */
+/**
+ * (Manu) LA GUERRA GALATTICA (Terra/EyeConquest, Terra/EyeWar): un PUNTO conteso, che si sta conquistando o dove si combatte.
+ * Point = l'indice del punto nella lista di tutti i punti della galassia (EyeConquest::Layout).
+ */
 USTRUCT()
-struct FEyeNetWarBase
+struct FEyeNetFront
 {
 	GENERATED_BODY()
 
-	/** La cella della griglia delle basi (EyeTerra::FGenerator::WarCellOf). */
-	UPROPERTY() int32 CX = 0;
-	UPROPERTY() int32 CY = 0;
-	/** Chi la tiene (EyeFaction). */
-	UPROPERTY() int8 Owner = 0;
-	/** Chi la sta conquistando (-1 nessuno) e quanto (0..100). */
+	UPROPERTY() uint16 Point = 0;
+	/** Chi lo sta conquistando (-1 nessuno; 0..2 fazioni, 3 predoni) e quanto (0..100). */
 	UPROPERTY() int8 Capper = -1;
 	UPROPERTY() uint8 Progress = 0;
-	/** Quanti soldati per fazione ci sono vicino alla bandiera (per lo schermo). */
+	/** Quanti ci sono attorno alla bandiera, per parte (lo schermo). */
 	UPROPERTY() uint8 Count0 = 0;
 	UPROPERTY() uint8 Count1 = 0;
 	UPROPERTY() uint8 Count2 = 0;
+	UPROPERTY() uint8 Count3 = 0;
+};
+
+/** (Manu) Un'OFFENSIVA in viaggio: una fazione manda truppe e carri contro una citta' (arrivano a Arrive, orologio della guerra). */
+USTRUCT()
+struct FEyeNetOffensive
+{
+	GENERATED_BODY()
+
+	UPROPERTY() uint8 Faction = 0;
+	UPROPERTY() uint16 City = 0;
+	UPROPERTY() uint16 Troops = 0;
+	UPROPERTY() float Arrive = 0.f;
+	/** L'hanno ordinata i generali (i giocatori) dalla mappa della guerra. */
+	UPROPERTY() bool bOrdered = false;
+};
+
+/** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
+USTRUCT()
+struct FEyeNetConquest
+{
+	GENERATED_BODY()
+
+	/** Chi tiene ogni punto della galassia (0..2 fazioni, 3 predoni/nessuno). Vuoto: la guerra non e' ancora partita. */
+	UPROPERTY() TArray<uint8> Owners;
+	/** Le truppe di ogni parte in ogni citta' (citta' * 4 + parte). */
+	UPROPERTY() TArray<uint16> Garrison;
+	/** I punti contesi adesso. */
+	UPROPERTY() TArray<FEyeNetFront> Fronts;
+	/** Le offensive in viaggio. */
+	UPROPERTY() TArray<FEyeNetOffensive> Offensives;
+	/** Le truppe di riserva di ogni fazione (3): da qui partono offensive e rinforzi. */
+	UPROPERTY() TArray<int32> Reserve;
+	/** La citta' che i generali di ogni fazione hanno ordinato di attaccare (-1 nessuna). */
+	UPROPERTY() TArray<int16> Order;
+	/** L'orologio della guerra (secondi). */
+	UPROPERTY() float Clock = 0.f;
+	/** Chi ha conquistato tutta la galassia (255 nessuno). */
+	UPROPERTY() uint8 Winner = 255;
 };

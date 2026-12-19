@@ -99,7 +99,7 @@ namespace EyeTerra
 	// scendendo su un pianeta entra nella sua fascia (vedi Space/EyeTerraPlanets.cpp).
 	// ------------------------------------------------------------------
 	enum class EPlanetLook : uint8 { Terra, Rust, Bands, Ringed, Ice, Toxic, Lava, Moon, MoonSulfur, MoonIce };
-	constexpr int32 SystemCount = 10;   // 10 pianeti, ognuno una mappa finita che si avvolge
+	constexpr int32 SystemCount = 15;   // (Manu) 15 pianeti: 3 case delle fazioni + 12 da colonizzare (la guerra galattica, Terra/EyeConquest)
 	inline bool InSystem(int32 Index) { return Index >= 0 && Index < SystemCount; }
 	/** "Il pianeta" numero EyeBody e' l'Occhio stesso (si puo' puntare, ma avvicinarsi brucia). */
 	constexpr int32 EyeBody = 100;
@@ -283,6 +283,16 @@ namespace EyeTerra
 		static int32 GetHomeFaction();
 		/** Tutti i luoghi entro Radius voxel da (X, Y). */
 		void PlacesNear(int32 X, int32 Y, int32 Radius, TArray<FPlace>& Out) const;
+		/**
+		 * (Manu) LA GUERRA GALATTICA: le CITTA' DA CONQUISTARE del pianeta, enormi (raggio 400-800 voxel), quante dipende dal
+		 * pianeta (3-9). Sono le uniche citta' del pianeta (piu' la citta' di casa su Terra, la prima). Uguali su tutti i computer.
+		 */
+		const TArray<FCity>& WarCities(int32 Planet) const;
+		/** Il forte di cintura numero K (0..FortsPerCity-1) della citta': il punto (voxel) dove sorge, fuori dalle case. */
+		static FIntPoint CityFortSpot(const FCity& City, int32 K);
+		static constexpr int32 FortsPerCity = 2;
+		/** La piazza del governo: i lotti attorno al centro della citta' sono vuoti (ci si combatte). */
+		static bool IsCityPlaza(const FCity& City, int32 LotX, int32 LotY) { return LotX >= -1 && LotX <= 0 && LotY >= -1 && LotY <= 0 && City.Radius > 380.f; }
 
 		static constexpr int32 PlaceCell = 288;
 		static constexpr int32 CelestialCell = 1600;

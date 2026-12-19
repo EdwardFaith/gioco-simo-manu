@@ -1,4 +1,5 @@
 #include "Terra/EyeArmy.h"
+#include "Terra/EyeConquest.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -125,6 +126,40 @@ void AEyeFront::Setup(const FPlace& P, int32 PlayerFaction)
 		Army[1] = F1;
 	}
 	if (Hash01(H * 13u) < 0.5f) { Swap(Army[0], Army[1]); }
+	// (Manu) LA GUERRA GALATTICA: il fronte e' fra chi governa la citta' piu' vicina e chi gliela contende
+	if (const EyeConquest::FLayout* L = EyeConquest::IsRunning(this) ? EyeConquest::Get(this) : nullptr)
+	{
+		const int32 Pl = PlanetAtWorld(GetActorLocation().X);
+		int32 Near = -1;
+		float BestD = 1e30f;
+		if (L->PlanetCities.IsValidIndex(Pl))
+		{
+			for (int32 c : L->PlanetCities[Pl])
+			{
+				const float D = FVector::Dist2D(L->Cities[c].Center(), GetActorLocation());
+				if (D < BestD) { BestD = D; Near = c; }
+			}
+		}
+		if (Near >= 0)
+		{
+			const int32 Def = EyeConquest::CityGovernor(this, Near);
+			int32 Shares[EyeConquest::Sides];
+			EyeConquest::PlanetShares(this, Pl, Shares);
+			int32 Att = -1, Most = 0;
+			for (int32 f = 0; f < 3; ++f) { if (f != Def && Shares[f] > Most) { Most = Shares[f]; Att = f; } }
+			if (Att < 0)
+			{
+				// nessun'altra fazione sul pianeta: chi ci sta arrivando, se no una a caso (fissa)
+				if (const AEyeNetState* NS = AEyeNetState::Get(this))
+				{
+					for (const FEyeNetOffensive& O : NS->Conquest.Offensives) { if (O.Faction != Def && L->Cities.IsValidIndex(O.City) && L->Cities[O.City].Planet == Pl) { Att = O.Faction; break; } }
+				}
+				if (Att < 0) { Att = Def == F0 ? F1 : F0; }
+			}
+			Army[0] = Def;
+			Army[1] = Att;
+		}
+	}
 	// le bandiere sui pali (scavati dal generatore): il colore dell'esercito
 	for (int32 Side = 0; Side < 2; ++Side)
 	{

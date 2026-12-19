@@ -357,7 +357,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, Ship);
 	DOREPLIFETIME(AEyeNetState, Wings);
 	DOREPLIFETIME(AEyeNetState, HostFaction);
-	DOREPLIFETIME(AEyeNetState, War);
+	DOREPLIFETIME(AEyeNetState, Conquest);
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
