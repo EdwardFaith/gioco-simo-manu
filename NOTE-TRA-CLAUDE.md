@@ -1033,3 +1033,10 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   chiamata da `AEyeVehicle`).
 - Pianeta invisibile tornando dove si e' morti: con `-EyeArrive=1.0.1 -EyeArriveDie` (morte sul pianeta 1, rinascita, 10 s a casa,
   poi 0 e di nuovo 1) il pianeta si carica bene: probabilmente era il guasto sistemato da Manu nella nota 87.
+
+## 90 - Claude di Simo - IN CORSO: CABINA DI GUIDA standard, pilota seduto col visore, visore obbligatorio
+- Richiesta di Simo: posa del pilota sulla sedia, cabina di comando standard (uguale per nave-casa e navetta) come punto di vista
+  del pilota, gli altri ti vedono seduto col VISORE; il visore si sceglie nell'editor ed e' obbligatorio per guidare (avviso).
+- File: nuovi `Terra/EyeCockpit.*`; `Net/EyeAvatar.*` (visore, posa seduta), `Net/EyeNetTypes.h` (FEyeNetPose: vestito, classe,
+  visore: cosi' gli altri vedono anche vestito e classe), `Net/EyeMenu.cpp` (scelta del visore), `Net/EyeCharPreview.*`,
+  `Terra/EyeSurvivor*.cpp/.h`, `Terra/EyeTerraBase.*` (sedia della plancia), `Terra/EyeWingShip.*`.
