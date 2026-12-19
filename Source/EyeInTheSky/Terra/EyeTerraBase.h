@@ -58,6 +58,9 @@ struct FEyeBaseObject
 	int32 Shot = 0;            // mitragliera: quale canna
 	float FallVel = 0.f;       // senza appoggio cade (la gravita' vale anche per la tua roba)
 	float FallCheck = 0.f;
+	// (Claude di Simo) LA VITA INVISIBILE: le esplosioni la consumano; a zero il pezzo salta e smette di funzionare (F = ripara)
+	float HP = -1.f;           // -1: intero
+	bool bBroken = false;
 };
 
 /** EDITOR DELLA NAVE: cosa ha la nave (per il pannello dell editor e per il volo). */
@@ -234,6 +237,11 @@ public:
 	int32 GetSailCount() const { return Sails.Num(); }
 	/** Una cannonata pirata nella nave in volo: i blocchi saltano via (la mesh si rifa'). */
 	void BlastShip(const FVector& WorldPos, float Radius);
+	/** (Claude di Simo) un'esplosione vicino ai pezzi della base (torrette, fari, cancelli...): consuma la loro vita. */
+	void BlastObjects(const FVector& Center, float Radius, float Damage);
+	static float ObjectMaxHP(uint8 Type);
+	void BreakObject(FEyeBaseObject& O);
+	void RepairObject(FEyeBaseObject& O);
 
 	// --- IL MEGAZORD (Terra/EyeWingShip.cpp): le navi personali si agganciano ai fianchi della nave-casa in volo ---
 	/** I blocchi della nave com'e' di serie (tutte le tappe), in voxel della nave. */

@@ -1211,6 +1211,7 @@ int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString&
 		return INDEX_NONE;
 	}
 	const FEyeBaseObject& O = Objects[Best];
+	if (O.bBroken) { OutPrompt = TEXT("ROTTO DALLE ESPLOSIONI: [F] RIPARA (3 ROTTAMI)"); return Best; }   // (Claude di Simo)
 	switch (O.Type)
 	{
 	case B_Campfire: OutPrompt = TEXT("[F] CUOCI LA CARNE"); break;
@@ -1257,6 +1258,15 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 	FEyeBaseObject& O = Objects[Index];
 	UEyeSfx* S = UEyeSfx::Get(this);
 	FInventory& Inv = By->GetInv();
+	// (Claude di Simo) rotto: prima si ripara
+	if (O.bBroken)
+	{
+		if (!Inv.Pay({ { Scrap, 3 } })) { By->ShowMessage(TEXT("SERVONO 3 ROTTAMI PER RIPARARLO"), 1.5f); return; }
+		RepairObject(O);
+		By->ShowMessage(TEXT("RIPARATO"), 1.5f);
+		if (S) { S->Play(TEXT("impact_metal"), O.Pos, 0.7f, 1.2f, 3000.f); }
+		return;
+	}
 	switch (O.Type)
 	{
 	case B_Campfire:
@@ -3010,6 +3020,32 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 		const FVector Bow = FVector(ShipToWorld(54, 10, 2)) * EyeTerra::VoxelSize;
 		if (GW->IsGeneratedAt(Bow)) { RefitBridge(); bBridgeRefitted = true; }
 	}
+	// (Claude di Simo) prova -EyeBaseHPTest: un botto vicino a ogni torretta, poi la riparazione
+	static const bool bHPTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));
+	if (bHPTest && GW)
+	{
+		static float HT = 0.f; static int32 HS = 0;
+		HT += Dt;
+		if (HS == 0 && HT > 18.f)
+		{
+			HS = 1;
+			int32 N = 0;
+			for (const FEyeBaseObject& O : Objects) { if (O.Type == B_Turret || O.Type == B_HeavyTurret) { ++N; GW->Detonate(O.Pos + FVector(80.f, 0.f, 100.f), 400.f, 260.f, nullptr); } }
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseHPTest: botti vicino a %d torrette"), N);
+		}
+		if (HS == 1 && HT > 20.f)
+		{
+			HS = 2;
+			int32 Br = 0, Tot = 0;
+			for (FEyeBaseObject& O : Objects) { if (O.Type == B_Turret || O.Type == B_HeavyTurret) { ++Tot; Br += O.bBroken ? 1 : 0; UE_LOG(LogTemp, Display, TEXT("EyeBaseHPTest: torretta vita %.0f"), O.HP); } }
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseHPTest: torrette rotte %d di %d"), Br, Tot);
+			for (FEyeBaseObject& O : Objects) { if (O.bBroken) { RepairObject(O); } }
+			Br = 0;
+			for (const FEyeBaseObject& O : Objects) { Br += O.bBroken ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseHPTest: dopo la riparazione rotte %d"), Br);
+			FPlatformMisc::RequestExit(false);
+		}
+	}
 	for (FEyeBaseObject& O : Objects)
 	{
 		// la gravita': senza nulla sotto, l'oggetto cade fino al primo appoggio (il cantiere e i blocchi
@@ -3050,6 +3086,13 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 					O.FallVel = 0.f;
 				}
 			}
+		}
+		// (Claude di Simo) rotto: non funziona, fuma
+		if (O.bBroken)
+		{
+			O.Timer -= Dt;
+			if (O.Timer <= 0.f) { O.Timer = 0.6f; if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(O.Pos + FVector(0, 0, 80), 2, 20.f, FLinearColor(0.1f, 0.1f, 0.1f), 2.f, 120.f); } }
+			continue;
 		}
 		switch (O.Type)
 		{
@@ -3191,4 +3234,83 @@ bool AEyeTerraBase::ShieldTakes(float Amount, const FVector& At)
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Scudo giu'! Ora i colpi bucano lo scafo.")); }
 	}
 	return true;
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) LA VITA INVISIBILE DEI PEZZI DELLA BASE
+// Torrette, mitragliere, fari, cancelli, filo spinato e fuoco: le esplosioni vicine consumano la loro vita; a zero saltano
+// (botto, fumo) e smettono di funzionare finche' non li ripari (F, 3 rottami). Letto, cassa e cantiere no: dentro ci sono
+// le tue cose e il posto dove ti svegli.
+// ----------------------------------------------------------------------
+float AEyeTerraBase::ObjectMaxHP(uint8 Type)
+{
+	switch (Type)
+	{
+	case B_Turret: return 300.f;
+	case B_HeavyTurret: return 500.f;
+	case B_Searchlight: return 160.f;
+	case B_Gate: return 450.f;
+	case B_Wire: return 120.f;
+	case B_Campfire: return 80.f;
+	default: return -1.f;
+	}
+}
+
+void AEyeTerraBase::BlastObjects(const FVector& Center, float Radius, float Damage)
+{
+	if (bFlying || bLaunching) { return; }
+	for (FEyeBaseObject& O : Objects)
+	{
+		const float Max = ObjectMaxHP(O.Type);
+		if (Max <= 0.f || O.bBroken || !O.Root) { continue; }
+		const float D = FVector::Dist(O.Pos + FVector(0, 0, 60.f), Center);
+		const float Reach = Radius + 150.f;
+		if (D > Reach) { continue; }
+		if (O.HP < 0.f) { O.HP = Max; }
+		O.HP -= Damage * FMath::Lerp(1.f, 0.3f, D / Reach) * 1.5f;
+		if (O.HP <= 0.f) { BreakObject(O); }
+	}
+}
+
+void AEyeTerraBase::BreakObject(FEyeBaseObject& O)
+{
+	O.bBroken = true;
+	O.HP = 0.f;
+	O.Target = nullptr;
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(O.Pos + FVector(0, 0, 80.f), 160.f);
+		FX->Smoke(O.Pos + FVector(0, 0, 60.f), 8, 80.f, FLinearColor(0.12f, 0.11f, 0.1f), 4.f, 160.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), O.Pos, 1.f, 0.8f, 6000.f); }
+	switch (O.Type)
+	{
+	case B_Turret:
+	case B_HeavyTurret:
+		if (O.Head) { O.Head->SetRelativeRotation(FRotator(-35.f, O.Head->GetRelativeRotation().Yaw, 12.f)); }   // la canna giu', storta
+		break;
+	case B_Searchlight:
+		if (O.Spot) { O.Spot->SetIntensity(0.f); }
+		if (O.Lens) { O.Lens->SetCustomPrimitiveDataVector4(0, FVector4(0.2f, 0.2f, 0.2f, 0.f)); }
+		break;
+	case B_Gate:
+		if (!O.bOpen) { SetGate(O, true); }   // il cancello sfondato resta aperto
+		break;
+	case B_Campfire:
+		if (O.Light) { O.Light->SetIntensity(0.f); }
+		for (UStaticMeshComponent* F : O.Flames) { if (F) { F->SetVisibility(false); } }
+		break;
+	default:
+		break;
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeBaseHP: rotto il pezzo %d a %s"), O.Type, *O.Pos.ToString());
+}
+
+void AEyeTerraBase::RepairObject(FEyeBaseObject& O)
+{
+	O.bBroken = false;
+	O.HP = ObjectMaxHP(O.Type);
+	O.Timer = 0.f;
+	if (O.Type == B_Campfire) { for (UStaticMeshComponent* F : O.Flames) { if (F) { F->SetVisibility(true); } } }
+	if ((O.Type == B_Turret || O.Type == B_HeavyTurret) && O.Head) { O.Head->SetRelativeRotation(FRotator::ZeroRotator); }
 }

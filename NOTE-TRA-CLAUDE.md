@@ -1150,3 +1150,10 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   e lampade la palla li sfonda e va avanti; un muro sottile (dietro c'e' aria) esplode, si buca e la palla prosegue piu'
   lenta (fino a due muri); terreno e muri spessi la fermano.
 - Prova `-EyeShipShotTest`: se nessun nemico si vede ne fa arrivare uno; colpito in pieno a 43 m -> morto.
+
+## 101 - Claude di Simo - FATTO: LA VITA INVISIBILE DEI PEZZI DELLA BASE. File liberi.
+- `Terra/EyeTerraBase.*`: `FEyeBaseObject::HP/bBroken`, `BlastObjects` (chiamata da `AEyeVoxelWorld::Detonate`, una riga),
+  `BreakObject`, `RepairObject`. Torretta 300, mitragliera 500, faro 160, cancello 450, filo spinato 120, fuoco 80: a zero
+  saltano (botto, fumo) e non funzionano piu' (torretta con la canna giu', faro spento, cancello sfondato aperto, fuoco
+  spento); F = ripara con 3 rottami. Letto, cassa, cantiere restano indistruttibili. Lo stato rotto non si salva.
+- Prova `-EyeBaseHPTest`: botto sulle due torrette del bunker -> rotte 2 di 2, riparate.
