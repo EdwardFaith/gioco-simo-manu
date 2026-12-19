@@ -12,6 +12,8 @@
 #include "UnrealClient.h"
 #include "Camera/CameraActor.h"
 #include "Terra/EyeSeaWar.h"
+#include "Terra/EyeWingShip.h"
+#include "Terra/EyeTerraBase.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -394,10 +396,18 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		FEyeCapital& C = Capitals[i];
 		if (!C.Root) { continue; }
 		// derivano piano, si girano attorno
-		C.Yaw += Dt * 0.6f * (C.Side ? -1.f : 1.f);
+		if (!C.bHeld) { C.Yaw += Dt * 0.6f * (C.Side ? -1.f : 1.f); }
 		const FVector Drift(FMath::Sin(Time * 0.01f + i) * 15000.f, FMath::Cos(Time * 0.013f + i) * 15000.f, FMath::Sin(Time * 0.05f + i) * 1500.f);
 		FVector Pos = FVector(Center.X, Center.Y, PlayerPos.Z) + C.Offset + Drift;
 		FRotator Rot(FMath::Sin(Time * 0.07f + i) * 1.5f, C.Yaw, FMath::Sin(Time * 0.05f + i * 2.f) * 2.f);
+		// (Claude di Simo) RAGGIUNGIBILI: se ci voli vicino (navetta o nave-casa) la corazzata si ferma dov'e' e ti aspetta;
+		// riparte solo quando sei lontano (4 km)
+		{
+			const float D = FVector::Dist(PlayerPos, C.bHeld ? C.HeldPos : Pos);
+			if (!C.bHeld && !C.bSinking && bPlayerFlying && D < 200000.f) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }
+			else if (C.bHeld && !C.bSinking && D > 400000.f) { C.bHeld = false; }
+			if (C.bHeld) { Pos = C.HeldPos; Rot = C.HeldRot; }
+		}
 		if (C.bSinking)
 		{
 			// (Edward) colpita a morte: si inclina e precipita fumando, poi un'altra prende il suo posto
@@ -414,6 +424,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			}
 			if (K > 45.f)
 			{
+				C.bHeld = false;
 				C.bSinking = false;
 				C.SinkT = 0.f;
 				C.HP = 30.f;
@@ -891,6 +902,10 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	BattleCenter = BattleCenter.IsZero() ? Want : FMath::VInterpTo(BattleCenter, Want, Dt, 0.05f);
 	UpdateFighters(Dt, BattleCenter, PlayerPos);
 	UpdateFlak(Dt, PlayerPos);
+	{
+		const AEyeTerraBase* FlyB = AEyeTerraBase::Get(this);
+		bPlayerFlying = Player && (AEyeWingShip::PilotedBy(Player) || (FlyB && FlyB->IsFlying()));   // (Claude di Simo)
+	}
 	UpdateCapitals(Dt, BattleCenter, PlayerPos);
 	if (Player && Player->IsReady())
 	{
@@ -985,4 +1000,49 @@ void AEyeSkyWar::ForceLander(const FVector& Ground, int32 Side)
 		L.Root->SetWorldLocationAndRotation(L.Pos, FRotator(0.f, L.Yaw, 0.f));
 		return;
 	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) LE CORAZZATE ESPLORABILI: l'interno a blocchi e' in Space/EyeSpacePirates (modo corazzata)
+// ---------------------------------------------------------------------------
+
+int32 AEyeSkyWar::FindCapitalNear(const FVector& P, float MaxDist) const
+{
+	int32 Best = -1;
+	float BestD = MaxDist;
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		const FEyeCapital& C = Capitals[i];
+		if (!C.Root || C.bSinking) { continue; }
+		// la distanza dallo scafo (una scatola di 670 x 72 x 190 m intorno al centro, girata come la nave)
+		const FVector L = C.Root->GetComponentTransform().InverseTransformPosition(P);
+		const FVector Q(FMath::Clamp(L.X, -31000.f, 36000.f), FMath::Clamp(L.Y, -3600.f, 3600.f), FMath::Clamp(L.Z, -3700.f, 15000.f));
+		const float D = FVector::Dist(L, Q);
+		if (D < BestD) { BestD = D; Best = i; }
+	}
+	return Best;
+}
+
+FVector AEyeSkyWar::GetCapitalCenter(int32 i) const
+{
+	return Capitals.IsValidIndex(i) && Capitals[i].Root ? Capitals[i].Root->GetComponentLocation() : FVector::ZeroVector;
+}
+
+void AEyeSkyWar::BlowCapital(int32 i)
+{
+	if (!Capitals.IsValidIndex(i) || Capitals[i].bSinking) { return; }
+	FEyeCapital& C = Capitals[i];
+	C.HP = 0.f;
+	C.bSinking = true;
+	C.SinkT = 0.f;
+	const FVector At = GetCapitalCenter(i);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		for (int32 k = 0; k < 8; ++k) { FX->Fireball(At + FVector(FMath::FRandRange(-25000.f, 25000.f), FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-2000.f, 4000.f)), 4000.f); }
+		FX->Flash(At, FLinearColor(1.f, 0.6f, 0.25f), 80.f, 300000.f, 1.f);
+	}
+	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Blast(At, 6000.f, true); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.35f, 800000.f); }
+	AEyeSurvivor::Shake(this, At, 1.f, 120000.f);
+	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(C.Side ? TEXT("IL REATTORE E' SALTATO: LA NAVE CELESTE PRECIPITA!") : TEXT("IL REATTORE E' SALTATO: LA CORAZZATA PRECIPITA!"), 5.f, true); }
 }

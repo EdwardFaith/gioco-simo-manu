@@ -13,6 +13,7 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeSkyWar.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
@@ -557,6 +558,12 @@ void AEyeSpacePirateShip::SpawnCrew()
 		Spots = { FVector2D(30.5f, MidF - 9.f), FVector2D(30.5f, MidF + 9.f), FVector2D(50.5f, MidF - 12.f), FVector2D(50.5f, MidF + 12.f), FVector2D(66.5f, MidF - 8.f), FVector2D(66.5f, MidF + 8.f),
 			FVector2D(80.5f, MidF - 12.f), FVector2D(80.5f, MidF + 12.f), FVector2D(98.5f, MidF - 6.f), FVector2D(98.5f, MidF + 6.f), FVector2D(14.5f, MidF) };
 	}
+	if (bCapital)
+	{
+		// (Claude di Simo) la corazzata: guardie nel corridoio, nelle stanze e in sala macchine; il comandante in plancia (l'ultimo)
+		Spots = { FVector2D(36.5f, 14.5f), FVector2D(44.5f, 6.5f), FVector2D(44.5f, 23.5f), FVector2D(56.5f, 6.5f), FVector2D(64.5f, 23.5f), FVector2D(74.5f, 14.5f),
+			FVector2D(84.5f, 7.5f), FVector2D(80.5f, 20.5f), FVector2D(97.5f, 8.5f), FVector2D(97.5f, 21.5f), FVector2D(108.5f, 15.f) };
+	}
 	const int32 NCrew = Spots.Num();
 	for (int32 i = 0; i < NCrew; ++i)
 	{
@@ -604,17 +611,18 @@ void AEyeSpacePirateShip::OnCrewDied(AEyeSpacePirate* Who, AActor* Killer)
 void AEyeSpacePirateShip::GiveLoot(AEyeSurvivor* To)
 {
 	FRandomStream R(GetUniqueID() * 31 + int32(Time * 10.f));
-	const int32 Teeth = R.RandRange(30, 60);
-	const int32 Pow = R.RandRange(3, 7);
-	const int32 Cry = R.RandRange(1, 3);
-	const int32 Scr = R.RandRange(6, 12);
-	const int32 Gld = R.RandRange(1, 3);
+	const int32 K = bCapital ? 3 : 1;   // (Claude di Simo) la corazzata ha la stiva piena
+	const int32 Teeth = R.RandRange(30, 60) * K;
+	const int32 Pow = R.RandRange(3, 7) * K;
+	const int32 Cry = R.RandRange(1, 3) * K;
+	const int32 Scr = R.RandRange(6, 12) * K;
+	const int32 Gld = R.RandRange(1, 3) * K;
 	To->GiveItem(EyeItems::Teeth, Teeth);
 	To->GiveItem(EyeItems::Powder, Pow);
 	To->GiveItem(EyeItems::Crystals, Cry);
 	To->GiveItem(EyeItems::Scrap, Scr);
 	To->GiveItem(EyeItems::Gold, Gld);
-	To->ShowMessage(FString::Printf(TEXT("NAVE CONQUISTATA! BOTTINO: %d DENTI D'ORO, %d ORO, %d POLVERE, %d CRISTALLI, %d ROTTAMI"), Teeth, Gld, Pow, Cry, Scr), 6.f, true);
+	To->ShowMessage(FString(bCapital ? TEXT("CORAZZATA CONQUISTATA! ") : TEXT("NAVE CONQUISTATA! ")) + FString::Printf(TEXT("BOTTINO: %d DENTI D'ORO, %d ORO, %d POLVERE, %d CRISTALLI, %d ROTTAMI"), Teeth, Gld, Pow, Cry, Scr) + (bCapital ? TEXT(". ORA FAI SALTARE IL REATTORE") : TEXT("")), 6.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("coins"), 1.f); }
 	// l'oro della cabina sparisce: e' nello zaino
 	TArray<FIntVector> Gold2;
@@ -737,6 +745,7 @@ void AEyeSpacePirateShip::UndockFromHome()
 
 void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 {
+	if (bCapital) { TakeHit(P, 60.f, 150.f, nullptr); return; }   // (Claude di Simo) la corazzata: conta solo il reattore
 	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
 	const uint8* T = Cells.Find(Hit);
 	const FLinearColor Col = T ? BlockColor(*T) : FLinearColor(0.2f, 0.1f, 0.05f);
@@ -785,19 +794,49 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 	const uint8* T = Cells.Find(Hit);
 	const FLinearColor Col = T ? BlockColor(*T) : FLinearColor(0.2f, 0.1f, 0.05f);
 	int32 Removed = 0;
+	bool bCore = false;   // (Claude di Simo) ha preso il reattore della corazzata
 	const int32 R = FMath::Clamp(FMath::CeilToInt(Radius / 50.f), 0, 5);
 	for (int32 X = -R; X <= R; ++X)
 	for (int32 Y = -R; Y <= R; ++Y)
 	for (int32 Z = -R; Z <= R; ++Z)
 	{
 		if (FVector(X, Y, Z).Size() > R + 0.3f) { continue; }
+		if (bCapital)   // la corazzata: si rompe solo il reattore (pareti e pavimento reggono, se no si cade nel vuoto)
+		{
+			const uint8* V = Cells.Find(Hit + FIntVector(X, Y, Z));
+			if (!V || (*V & 0x7F) != JellyGlow) { continue; }
+			bCore = true;
+			if (R == 0) { continue; }   // le pallottole lo incrinano (danno), le esplosioni lo sbriciolano
+		}
 		// una pallottola stacca un blocco ogni tanto (lo scafo e' di legno e lamiera)
 		if (R == 0 && FMath::FRand() > 0.35f) { continue; }
 		if (Cells.Remove(Hit + FIntVector(X, Y, Z)) > 0) { ++Removed; }
 	}
 	if (Removed > 0) { bDirty = true; }
+	// (Claude di Simo) la corazzata: lo scafo regge tutto, conta solo il REATTORE
+	if (bCapital)
+	{
+		if (bCore && !bBreach)
+		{
+			ReactorHP -= (R == 0) ? Damage : Damage * 3.f + R * 20.f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, (P - GetReactorPoint()).GetSafeNormal(), 20, FLinearColor(0.4f, 1.f, 0.9f), 1400.f); }
+			if (ReactorHP <= 0.f)
+			{
+				bBreach = true;
+				BreachLeft = 20.f;
+				AlarmT = 0.f;
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(GetReactorPoint(), 400.f); FX->Flash(GetReactorPoint(), FLinearColor(1.f, 0.3f, 0.1f), 60.f, 8000.f, 0.6f); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), GetReactorPoint(), 1.f, 0.7f, 20000.f); }
+			}
+			else if (AEyeSurvivor* Sv = Cast<AEyeSurvivor>(By))
+			{
+				Sv->ShowMessage(FString::Printf(TEXT("REATTORE: %d%%"), FMath::Max(1, FMath::RoundToInt(ReactorHP / 4.5f))), 0.8f, false);
+			}
+		}
+		Health = MaxHealth;
+	}
 	// i colpi piccoli fanno poco allo scafo, le esplosioni molto
-	Health -= (R == 0) ? Damage * 0.04f : Damage * 0.12f + R * 2.f;
+	Health -= bCapital ? 0.f : ((R == 0) ? Damage * 0.04f : Damage * 0.12f + R * 2.f);
 	// la ciurma vicina all'esplosione
 	if (Radius > 0.f)
 	{
@@ -950,7 +989,7 @@ AEyeSpacePirateShip* AEyeSpacePirateShip::FindFoe(float Range) const
 	float BestD = Range;
 	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
 	{
-		if (*It == this || It->IsSinking() || It->GetFaction() == Faction || It->IsDockedToHome()) { continue; }
+		if (*It == this || It->IsSinking() || It->GetFaction() == Faction || It->IsDockedToHome() || It->IsCapital()) { continue; }
 		const float D = FVector::Dist(It->GetCenter(), GetCenter());
 		if (D < BestD) { BestD = D; Best = *It; }
 	}
@@ -1237,14 +1276,15 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
 		if (!HB || !HB->CanDock()) { Sink(false); }
 	}
-	else { UpdateSail(Dt); }
+	else if (!bCapital) { UpdateSail(Dt); }
 
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
 	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (bCapital) { UpdateCapital(Dt, P); }   // (Claude di Simo) l'interno della corazzata
 
 	// le bordate
-	if (!bDisabled && !bSinking && Space)
+	if (!bDisabled && !bSinking && Space && !bCapital)
 	{
 		FVector HC, HF, HR;
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
@@ -1294,7 +1334,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	}
 
 	// conquistata e lasciata: salta in aria
-	if (bCaptured && !bSinking)
+	if (bCaptured && !bSinking && !bCapital)
 	{
 		const bool bOn = P && ContainsFeet(P->GetActorLocation());
 		LeftTime = bOn ? 0.f : LeftTime + Dt;
@@ -1324,8 +1364,8 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	{
 		Mesh->SetWorldLocation(Offset);
 	}
-	if (Lantern) { Lantern->SetWorldLocation(ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ + 8.f))); }
-	if (Label && !bSinking)
+	if (Lantern && !bCapital) { Lantern->SetWorldLocation(ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ + 8.f))); }
+	if (Label && !bSinking && !bCapital)
 	{
 		Label->SetWorldLocation(ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ + 30.f)));
 		if (P)
@@ -1465,7 +1505,7 @@ void AEyeSpacePirate::Tick(float DeltaSeconds)
 	}
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
 	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
-	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation());
+	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation()) && (!S->IsCapital() || FVector::Dist(P->GetActorLocation(), GetActorLocation()) < 1100.f);   // (Claude di Simo) nella corazzata: solo da vicino
 
 	// camminare: verso il giocatore se e' a bordo, se no qua e la' sul ponte
 	FVector2D Goal = WanderTo;
@@ -1566,5 +1606,205 @@ void AEyeSpacePirate::DebugKill(AActor* By)
 	if (AEyeSpacePirateShip* S = Ship.Get())
 	{
 		S->OnCrewDied(this, By);
+	}
+}
+
+// ===========================================================================
+// (Claude di Simo) L'INTERNO DI UNA CORAZZATA DEL CIELO (Terra/EyeSkyWar)
+// 120 x 30 celle (60 x 15 m), ferma dentro lo scafo gigante. Da poppa a prua:
+//   HANGAR (x 1-28: la piazzola dove scendi dalla navetta) | CORRIDOIO centrale con, ai lati, CAMERATE e ARMERIA
+//   (casse e l'oro del bottino) | la SALA DEL REATTORE (x 50-69, tutta la larghezza: il nucleo acceso al centro)
+//   | MACCHINE e MENSA | la PLANCIA (x 91-118: consolle, la poltrona del comandante, il vetro di prua).
+// ===========================================================================
+
+namespace
+{
+	constexpr int32 CapRoof = 8;   // il soffitto: DeckZ + 8 (otto celle d'aria, 4 m)
+	constexpr int32 CapReactorX = 60, CapReactorY = 15;
+}
+
+void AEyeSpacePirateShip::SetupCapital(const FVector& Center, int32 InSide, int32 InCap)
+{
+	bCapital = true;
+	CapIndex = InCap;
+	Dir = 1;
+	Side = 1;
+	Faction = InSide;
+	Len = 120; Wid = 30; DeckZ = 10;
+	Health = MaxHealth = 1000.f;
+	GunXs.Reset();
+	Offset = Center - FVector(Origin.X, Origin.Y, Origin.Z + DeckZ) * VS;
+	BuildCapital();
+
+	Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh->SetupAttachment(RootComponent);
+	Mesh->SetAbsolute(true, true, true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->bNeverDistanceCull = true;
+	Mesh->RegisterComponent();
+	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));
+	Mesh->SetCustomPrimitiveDataFloat(9, 1.f);
+	Remesh();
+
+	Label = NewObject<UTextRenderComponent>(this);   // dentro lo scafo non si vede: resta vuota
+	Label->SetupAttachment(RootComponent);
+	Label->SetAbsolute(true, true, true);
+	Label->RegisterComponent();
+
+	// la luce calda del reattore (le lampade del soffitto fanno il resto)
+	Lantern = NewObject<UPointLightComponent>(this);
+	Lantern->SetupAttachment(RootComponent);
+	Lantern->SetAbsolute(true, true, true);
+	Lantern->SetIntensity(120000.f);
+	Lantern->SetAttenuationRadius(2600.f);
+	Lantern->SetLightColor(InSide == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.45f, 0.8f, 1.f));
+	Lantern->SetCastShadows(false);
+	Lantern->RegisterComponent();
+	// e due luci bianche: hangar e plancia
+	for (int32 k = 0; k < 2; ++k)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+		L->SetupAttachment(RootComponent);
+		L->SetAbsolute(true, true, true);
+		L->SetIntensity(70000.f);
+		L->SetAttenuationRadius(2400.f);
+		L->SetLightColor(FLinearColor(0.9f, 0.92f, 1.f));
+		L->SetCastShadows(false);
+		L->SetWorldLocation(ToWorld(FVector(k == 0 ? 14.5f : 104.5f, Wid * 0.5f, DeckZ + 6.f)));
+		L->RegisterComponent();
+	}
+	SpawnCrew();
+}
+
+void AEyeSpacePirateShip::BuildCapital()
+{
+	Cells.Reset();
+	const bool bRed = Faction == 0;
+	const uint8 Wall = bRed ? RustMetal : TileWhite;
+	const uint8 Trim = bRed ? NeonRed : ConsoleLit;
+	const uint8 Floor = Steel;
+	const int32 Top = DeckZ + CapRoof;
+	auto Fill = [this](int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Z0, int32 Z1, uint8 B)
+	{
+		for (int32 X = X0; X <= X1; ++X) for (int32 Y = Y0; Y <= Y1; ++Y) for (int32 Z = Z0; Z <= Z1; ++Z) { Put(X, Y, Z, B); }
+	};
+	// --- il guscio: pavimento, soffitto con le lampade, pareti esterne con la fascia luminosa ---
+	for (int32 X = 0; X < Len; ++X)
+	{
+		for (int32 Y = 0; Y < Wid; ++Y)
+		{
+			Put(X, Y, DeckZ - 1, (X % 10 == 0 || Y % 10 == 0) ? Hull : Floor);
+			Put(X, Y, Top, (X % 6 == 3 && Y % 6 == 3) ? Lamp : Hull);
+			const bool bOuter = X == 0 || X == Len - 1 || Y == 0 || Y == Wid - 1;
+			if (!bOuter) { continue; }
+			for (int32 Z = DeckZ; Z < Top; ++Z) { Put(X, Y, Z, Z == DeckZ + 6 ? Trim : Wall); }
+		}
+	}
+	// --- le pareti interne (con le porte) ---
+	auto WallX = [&](int32 X, int32 Y0, int32 Y1, int32 DoorY0, int32 DoorY1)
+	{
+		for (int32 Y = Y0; Y <= Y1; ++Y) for (int32 Z = DeckZ; Z < Top; ++Z) { Put(X, Y, Z, (Y >= DoorY0 && Y <= DoorY1 && Z <= DeckZ + 4) ? Air : Wall); }
+	};
+	auto WallY = [&](int32 Y, int32 X0, int32 X1, int32 DoorX0, int32 DoorX1)
+	{
+		for (int32 X = X0; X <= X1; ++X) for (int32 Z = DeckZ; Z < Top; ++Z) { Put(X, Y, Z, (X >= DoorX0 && X <= DoorX1 && Z <= DeckZ + 4) ? Air : Wall); }
+	};
+	WallX(29, 1, Wid - 2, 12, 17);    // hangar | corridoio
+	WallX(50, 1, Wid - 2, 12, 17);    // corridoio | reattore
+	WallX(70, 1, Wid - 2, 12, 17);    // reattore | macchine
+	WallX(90, 1, Wid - 2, 12, 17);    // macchine | plancia
+	WallY(11, 30, 49, 38, 41);        // camerate (sud) | corridoio
+	WallY(18, 30, 49, 38, 41);        // armeria (nord) | corridoio
+	WallY(11, 71, 89, 78, 81);        // macchine (sud)
+	WallY(18, 71, 89, 78, 81);        // mensa (nord)
+	// le cornici accese sulle porte
+	for (int32 X : { 29, 50, 70, 90 }) { for (int32 Z = DeckZ; Z <= DeckZ + 5; ++Z) { Put(X, 11, Z, Trim); Put(X, 18, Z, Trim); } }
+
+	// --- HANGAR: la piazzola, il portellone (vetro scuro, a poppa), le casse ---
+	for (int32 X = 6; X <= 23; ++X)
+	{
+		for (int32 Y = 7; Y <= 22; ++Y)
+		{
+			const bool bRim = X == 6 || X == 23 || Y == 7 || Y == 22;
+			const bool bMark = (X == 14 || X == 15) && Y >= 11 && Y <= 18;
+			Put(X, Y, DeckZ - 1, bRim ? Hazard : (bMark ? ConsoleLit : Steel));
+		}
+	}
+	for (int32 Y = 4; Y <= Wid - 5; ++Y) { for (int32 Z = DeckZ; Z <= DeckZ + 6; ++Z) { Put(0, Y, Z, Z == DeckZ + 6 ? Hazard : GlassDark); } }
+	Fill(2, 3, 2, 3, DeckZ, DeckZ + 1, CrateMil); Fill(2, 2, 4, 4, DeckZ, DeckZ, CrateMil);
+	Fill(25, 27, 25, 27, DeckZ, DeckZ + 1, Crate); Fill(2, 4, 25, 27, DeckZ, DeckZ, CrateMil);
+
+	// --- CAMERATE (sud): le brande a castello ---
+	for (int32 X = 32; X <= 47; X += 3)
+	{
+		Fill(X, X + 1, 2, 5, DeckZ, DeckZ, Cloth); Fill(X, X + 1, 2, 5, DeckZ + 2, DeckZ + 2, Cloth);
+		Put(X, 2, DeckZ + 1, Steel); Put(X, 5, DeckZ + 1, Steel);
+	}
+	// --- ARMERIA (nord): rastrelliere, casse militari e l'ORO del bottino ---
+	for (int32 X = 32; X <= 48; X += 2) { Fill(X, X, Wid - 3, Wid - 2, DeckZ, DeckZ + 3, Steel); Put(X, Wid - 3, DeckZ + 2, Electronics); }
+	Fill(33, 35, 20, 21, DeckZ, DeckZ + 1, CrateMil); Fill(44, 46, 20, 21, DeckZ, DeckZ + 1, CrateMil);
+	Fill(39, 41, 23, 24, DeckZ, DeckZ, Gold); Put(40, 23, DeckZ + 1, Gold);
+
+	// --- IL REATTORE: il nucleo acceso al centro, la ringhiera intorno, i tubi fino al soffitto ---
+	for (int32 X = CapReactorX - 6; X <= CapReactorX + 6; ++X)
+	{
+		for (int32 Y = CapReactorY - 6; Y <= CapReactorY + 6; ++Y)
+		{
+			const float D = FVector2D(X - CapReactorX + 0.5f, Y - CapReactorY + 0.5f).Size();
+			if (D < 2.2f) { for (int32 Z = DeckZ; Z < Top; ++Z) { Put(X, Y, Z, (Z == DeckZ || Z == Top - 1) ? Hull : JellyGlow); } }
+			else if (D < 3.2f) { Put(X, Y, DeckZ, Hazard); }
+			else if (D >= 5.f && D < 5.9f) { Put(X, Y, DeckZ, Rail); }
+		}
+	}
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const int32 PX = CapReactorX + (k % 2 ? 4 : -4), PY = CapReactorY + (k / 2 ? 4 : -4);
+		for (int32 Z = DeckZ; Z < Top; ++Z) { Put(PX, PY, Z, Pipe); }
+	}
+	// le consolle di controllo contro le pareti della sala
+	for (int32 X = 54; X <= 66; X += 4) { Put(X, 1, DeckZ, ConsoleLit); Put(X, 1, DeckZ + 1, Electronics); Put(X, Wid - 2, DeckZ, ConsoleLit); Put(X, Wid - 2, DeckZ + 1, Electronics); }
+
+	// --- MACCHINE (sud): tubi e motori; MENSA (nord): i tavoloni ---
+	for (int32 X = 72; X <= 88; X += 4) { Fill(X, X + 1, 2, 4, DeckZ, DeckZ + 3, Pipe); Put(X, 3, DeckZ + 4, Electronics); }
+	for (int32 X = 73; X <= 86; X += 6) { Fill(X, X + 3, 22, 23, DeckZ, DeckZ, Plank); Fill(X, X + 3, 21, 21, DeckZ, DeckZ, Sofa); Fill(X, X + 3, 24, 24, DeckZ, DeckZ, Sofa); }
+
+	// --- LA PLANCIA: il vetro di prua, le consolle, il tavolo della mappa, la poltrona del comandante ---
+	for (int32 Y = 2; Y <= Wid - 3; ++Y) { for (int32 Z = DeckZ + 1; Z <= DeckZ + 6; ++Z) { Put(Len - 1, Y, Z, GlassDark); } }
+	for (int32 Y = 3; Y <= Wid - 4; ++Y) { Put(Len - 3, Y, DeckZ, (Y % 2) ? ConsoleLit : Electronics); }
+	for (int32 X = 93; X <= 112; ++X) { Put(X, 1, DeckZ, Electronics); Put(X, Wid - 2, DeckZ, Electronics); if (X % 3 == 0) { Put(X, 1, DeckZ + 1, ConsoleLit); Put(X, Wid - 2, DeckZ + 1, ConsoleLit); } }
+	Fill(100, 104, 13, 16, DeckZ, DeckZ, ConsoleLit);   // il tavolo della mappa
+	Put(110, 14, DeckZ, Sofa); Put(110, 15, DeckZ, Sofa); Put(111, 14, DeckZ + 1, Sofa); Put(111, 15, DeckZ + 1, Sofa);   // la poltrona
+	// la bandiera della flotta sopra la porta della plancia
+	for (int32 Y = 12; Y <= 17; ++Y) { Put(91, Y, DeckZ + 6, Trim); Put(91, Y, DeckZ + 7, Trim); }
+	bDirty = true;
+}
+
+FVector AEyeSpacePirateShip::GetHangarPoint() const { return DeckPoint(12.5f, 15.f); }
+FVector AEyeSpacePirateShip::GetReactorPoint() const { return ToWorld(FVector(CapReactorX + 0.5f, CapReactorY + 0.5f, DeckZ + 2.f)); }
+
+void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (Lantern) { Lantern->SetWorldLocation(GetReactorPoint() + FVector(0, 0, 150.f)); }
+	// la corazzata del cielo e' precipitata da sola (cannonate dell'altra flotta): l'interno se ne va con lei
+	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+	if (!bSinking && !bBreach && SW && SW->IsCapitalSinking(CapIndex)) { Sink(true); return; }
+	if (!bBreach) { return; }
+	BreachLeft -= Dt;
+	AlarmT -= Dt;
+	const bool bOn = P && ContainsFeet(P->GetActorLocation());
+	if (Lantern) { Lantern->SetIntensity(FMath::Frac(Time * 1.5f) < 0.5f ? 400000.f : 40000.f); Lantern->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f)); }
+	if (AlarmT <= 0.f)
+	{
+		AlarmT = 1.f;
+		if (bOn) { P->ShowMessage(FString::Printf(TEXT("REATTORE IN AVARIA! ESCI SUBITO: PREMI F (TORNI ALLA NAVETTA)   %d"), FMath::Max(0, FMath::CeilToInt(BreachLeft))), 1.1f, true); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), GetReactorPoint(), 1.f, 0.6f, 9000.f); }
+		if (FX) { FX->Fireball(GetReactorPoint() + FMath::VRand() * 300.f, 160.f); }
+		AEyeSurvivor::Shake(this, GetReactorPoint(), 0.35f, 6000.f);
+	}
+	if (BreachLeft <= 0.f)
+	{
+		if (SW) { SW->BlowCapital(CapIndex); }
+		Sink(true);
 	}
 }

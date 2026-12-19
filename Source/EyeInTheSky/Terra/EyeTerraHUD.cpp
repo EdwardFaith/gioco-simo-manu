@@ -671,7 +671,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const FVector From = LW ? LW->GetActorLocation() : LB->GetShipCenter();
 			const FVector MyVel = LW ? LW->GetVelocity() : LB->GetShipVelocity();
 			TArray<TPair<FVector, FVector>> Tg;
-			for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It) { if (!It->IsSinking()) { Tg.Add(TPair<FVector, FVector>(It->GetCenter(), It->GetVel())); } }
+			for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It) { if (!It->IsSinking() && !It->IsCapital()) { Tg.Add(TPair<FVector, FVector>(It->GetCenter(), It->GetVel())); } }
 			if (const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->GetFighterMotion(Tg); }
 			int32 Best = -1;
 			float BestD = 1e9f;
@@ -2028,7 +2028,7 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	}
 	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
 	{
-		if (It->IsSinking()) { continue; }
+		if (It->IsSinking() || It->IsCapital()) { continue; }   // (Claude di Simo) l'interno delle corazzate non e' un pirata
 		Blip(It->GetCenter(), CEnemy, 5.f, true);
 		++NEnemy;
 		Brackets.Add({ It->GetCenter(), TEXT("PIRATI") });

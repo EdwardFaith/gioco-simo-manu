@@ -913,3 +913,13 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   col bottino, camerate, sala del REATTORE, mensa, macchine, plancia col comandante). Colpisci il reattore: 20 s e salta tutto.
 - `Space/EyeTerraSpace.h/.cpp`: F dalla navetta (o dalla plancia della nave-casa) vicino alla corazzata = entri nell'hangar.
 - `Terra/EyeTerraHUD.cpp`: le corazzate fuori dai segni "PIRATI".
+
+## 81 - Claude di Simo - FATTO: LE CORAZZATE GIGANTI RAGGIUNGIBILI, ESPLORABILI E DISTRUTTIBILI
+- Le corazzate del cielo (`Terra/EyeSkyWar`) quando voli (navetta o nave-casa) entro 2 km si FERMANO e ti aspettano
+  (ripartono quando sei a 4 km). Vicino allo scafo: "F PER ENTRARE NELL'HANGAR" (dalla navetta, o dalla plancia della nave-casa).
+- Dentro (AEyeSpacePirateShip in modo corazzata, 60 x 15 m, ferma dentro lo scafo): hangar, corridoio, camerate,
+  armeria (oro), sala del REATTORE, macchine, mensa, plancia col comandante. 11 uomini d'equipaggio (ti vedono da 11 m).
+  Uccisi tutti: bottino triplo. Le pareti non si rompono; il reattore si': ~16 colpi (o esplosioni), poi 20 s di allarme,
+  F per uscire, e la corazzata esplode e precipita (BlowCapital). Fuori dai segni "PIRATI" dell'HUD.
+- Prova: `-EyeCapitalTest` (5 foto EyeCapital_N).
+- Le navi delle fazioni e gli incrociatori si abbordavano gia' dalla navetta (F vicino): non li ho cambiati.
