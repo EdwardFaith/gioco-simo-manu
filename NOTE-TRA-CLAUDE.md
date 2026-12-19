@@ -1189,3 +1189,12 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - STILI (tasto R nell'editor): 0 della tua fazione, 1 Seguaci, 2 Fedeli, 3 Fnord, 4 Pesante, 5 Rottami (`MountStyle`).
 - Limite: lo stile non e' salvato (come `ShipCustom`), e l'altro giocatore in rete vede i blocchi, non i modelli.
 - Prova `-EyeEditorTest`: foto ravvicinate `EyeMounts_A/B`.
+
+## 106 - Claude di Simo - FATTO: L'EDITOR DELLA NAVE SALVATO E UGUALE IN RETE. File liberi.
+- Prima i pezzi messi con l'editor si perdevano chiudendo il gioco. Ora ogni pezzo passa da `AEyeTerraBase::ApplyShipEdit`
+  (`Terra/EyeShipVoyage.cpp`): chi ospita (o chi gioca da solo) scrive `Saved/EyeNave.sav` (x y z tipo stile per riga) e
+  alla partita dopo `LoadShipDesign` (in `BuildStartShip`) rimette blocchi e stili. NUOVA PARTITA cancella anche EyeNave.sav.
+- In rete: `AEyeNetState::ShipEdits` (replicato, `FEyeNetShipEdit` in `Net/EyeNetTypes.h`), chi entra manda i suoi pezzi con
+  `AEyeTerraController::Server_ShipEdit`; `SyncShipEdits` tiene uguali ShipCustom e stili su tutti i computer.
+- Prove: `-EyeNaveFill` poi `-EyeNaveCheck` (30 pezzi rimessi, 72 pezzi di modello); `-EyeDuoTest` (chi entra mette i pezzi,
+  chi ospita vede 72 pezzi di modello e salva).

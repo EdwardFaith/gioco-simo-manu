@@ -14,6 +14,8 @@
 //  - DANNI VOXEL: le cannonate pirata staccano i blocchi della nave in volo.
 #include "Terra/EyeTerraBase.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Misc/FileHelper.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -772,8 +774,7 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		if (!InEditBox(L)) { return; }
 		if (T && W->IsSolid(WV)) { return; }
 		W->SetVoxel(WV, T);
-		ShipCustom.Add(L, T);
-		if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, (uint8)EditStyle); } else { MountStyle.Remove(L); }
+		ApplyShipEdit(L, T, (uint8)EditStyle, true);   // (Claude di Simo) segnato, salvato e mandato agli altri
 	};
 	if (bRemove && !bPlace)
 	{
@@ -879,6 +880,7 @@ void AEyeTerraBase::UpdateThrusterFx(float Dt, bool bBoost)
 
 void AEyeTerraBase::DebugEditorFill()
 {
+	int32 DebugK = 0;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return; }
 	// sopra il blocco piu' alto della colonna (x, y) della nave
@@ -890,7 +892,7 @@ void AEyeTerraBase::DebugEditorFill()
 			{
 				const FIntVector L(X, Y, Z + 1);
 				W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
-				ShipCustom.Add(L, T);
+				ApplyShipEdit(L, T, (uint8)(DebugK++ % NumMountStyles), true);   // (Claude di Simo) come un pezzo vero: tutti gli stili, salvato e in rete
 				return;
 			}
 		}
@@ -898,7 +900,6 @@ void AEyeTerraBase::DebugEditorFill()
 	for (int32 y : { 5, VW - 6 }) { Top(VLen - 10, y, Pipe); Top(VLen - 14, y, Pipe); Top(VLen - 18, y, Electronics); }
 	for (int32 y = 4; y < VW - 4; y += 3) { Top(1, y, Ember); }
 	for (int32 x = 20; x < 40; x += 2) { Top(x, 0, Cladding); Top(x, VW - 1, Steel); }
-	{ int32 k = 0; for (const TPair<FIntVector, uint8>& C : ShipCustom) { if (C.Value == Pipe || C.Value == Electronics || C.Value == Ember) { MountStyle.Add(C.Key, (uint8)(k++ % NumMountStyles)); } } }   // (Claude di Simo) tutti gli stili
 	EditCat = 2;
 	EditPickInCat = 0;
 	EditPick = PieceIndex(2, 0);
@@ -944,6 +945,7 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 	MountTimer -= Dt;
 	if (MountTimer > 0.f) { return; }
 	MountTimer = 0.4f;
+	SyncShipEdits();   // (Claude di Simo) in rete: i pezzi dell'editor uguali per tutti
 	// lo stile "della tua fazione"
 	int32 MyStyle = 1;
 	if (const APlayerController* PC0 = GetWorld()->GetFirstPlayerController())
@@ -1183,4 +1185,118 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		}
 	}
 	UE_LOG(LogTemp, Log, TEXT("EyeMounts: %d pezzi montati per %d armi e motori"), MountParts.Num(), Mounts.Num());
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) L'EDITOR SALVATO E IN RETE
+// Ogni pezzo messo o tolto passa da ApplyShipEdit: va in ShipCustom (e lo stile in MountStyle), chi ospita (o chi gioca da
+// solo) lo scrive in Saved/EyeNave.sav e lo rimette alla partita dopo (LoadShipDesign, quando la nave nasce); in rete chi
+// ospita tiene la lista in AEyeNetState::ShipEdits e chi e' entrato la copia, cosi' tutti vedono gli stessi modelli.
+// ----------------------------------------------------------------------
+namespace
+{
+	FString ShipDesignPath() { return FPaths::ProjectSavedDir() / TEXT("EyeNave.sav"); }
+}
+
+void AEyeTerraBase::ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, bool bSend)
+{
+	ShipCustom.Add(L, T);
+	if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, Style); }
+	else { MountStyle.Remove(L); }
+	++ShipEditVer;
+	MountTimer = 0.f;   // i modelli subito
+	const UWorld* Wd = GetWorld();
+	if (Wd && Wd->GetNetMode() == NM_Client)
+	{
+		if (bSend)
+		{
+			if (AEyeTerraController* PC = EyeNet::LocalController(this))
+			{
+				FEyeNetShipEdit E;
+				E.X = (int16)L.X; E.Y = (int16)L.Y; E.Z = (int16)L.Z; E.T = T; E.Style = Style;
+				PC->Server_ShipEdit(E);
+			}
+		}
+		return;
+	}
+	if (!bSend) { RebuildShipExpected(); }   // arrivato da chi e' entrato: anche il ragno deve saperlo
+	SaveShipDesign();
+}
+
+void AEyeTerraBase::SaveShipDesign() const
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("EyeEditorTest"))) { return; }   // le prove non toccano la nave vera
+	FString S;
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		const uint8* St = MountStyle.Find(C.Key);
+		S += FString::Printf(TEXT("%d %d %d %d %d\n"), C.Key.X, C.Key.Y, C.Key.Z, (int32)C.Value, St ? (int32)*St : 0);
+	}
+	FFileHelper::SaveStringToFile(S, *ShipDesignPath());
+}
+
+void AEyeTerraBase::LoadShipDesign()
+{
+	const UWorld* Wd = GetWorld();
+	if (!Wd || Wd->GetNetMode() == NM_Client) { return; }
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FString S;
+	if (!W || !FFileHelper::LoadFileToString(S, *ShipDesignPath())) { return; }
+	TArray<FString> Lines;
+	S.ParseIntoArrayLines(Lines);
+	int32 N = 0;
+	for (const FString& Ln : Lines)
+	{
+		TArray<FString> P;
+		Ln.ParseIntoArrayWS(P);
+		if (P.Num() < 5) { continue; }
+		const FIntVector L(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
+		const uint8 T = (uint8)FCString::Atoi(*P[3]);
+		if (!InEditBox(L)) { continue; }
+		W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
+		ShipCustom.Add(L, T);
+		if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, (uint8)FMath::Clamp(FCString::Atoi(*P[4]), 0, NumMountStyles - 1)); }
+		++N;
+	}
+	++ShipEditVer;
+	RebuildShipExpected();
+	UE_LOG(LogTemp, Display, TEXT("EyeNave: rimessi %d pezzi dell'editor salvati"), N);
+}
+
+void AEyeTerraBase::SyncShipEdits()
+{
+	const UWorld* Wd = GetWorld();
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!Wd || !NS || Wd->GetNetMode() == NM_Standalone) { return; }
+	if (Wd->GetNetMode() != NM_Client)
+	{
+		// chi ospita: la lista per tutti
+		if (ShipEditSent == ShipEditVer) { return; }
+		ShipEditSent = ShipEditVer;
+		NS->ShipEdits.Reset();
+		for (const TPair<FIntVector, uint8>& C : ShipCustom)
+		{
+			if (NS->ShipEdits.Num() >= 6000) { break; }
+			const uint8* St = MountStyle.Find(C.Key);
+			FEyeNetShipEdit E;
+			E.X = (int16)C.Key.X; E.Y = (int16)C.Key.Y; E.Z = (int16)C.Key.Z; E.T = C.Value; E.Style = St ? *St : 0;
+			NS->ShipEdits.Add(E);
+		}
+		NS->ForceNetUpdate();
+		return;
+	}
+	// chi e' entrato: copia la lista di chi ospita
+	uint32 Sig = NS->ShipEdits.Num();
+	for (const FEyeNetShipEdit& E : NS->ShipEdits) { Sig = HashCombine(Sig, (uint32)(E.X * 73856093) ^ (uint32)(E.Y * 19349663) ^ (uint32)(E.Z * 83492791) ^ (E.T << 8) ^ E.Style); }
+	if (Sig == NetEditSig) { return; }
+	NetEditSig = Sig;
+	ShipCustom.Reset();
+	MountStyle.Reset();
+	for (const FEyeNetShipEdit& E : NS->ShipEdits)
+	{
+		const FIntVector L(E.X, E.Y, E.Z);
+		ShipCustom.Add(L, E.T);
+		if (E.T == Pipe || E.T == Electronics || E.T == Ember) { MountStyle.Add(L, E.Style); }
+	}
+	RebuildShipExpected();
 }

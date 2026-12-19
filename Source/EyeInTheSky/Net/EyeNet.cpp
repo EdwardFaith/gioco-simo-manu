@@ -358,6 +358,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, DayTime);
 	DOREPLIFETIME(AEyeNetState, Ship);
 	DOREPLIFETIME(AEyeNetState, Wings);
+	DOREPLIFETIME(AEyeNetState, ShipEdits);
 	DOREPLIFETIME(AEyeNetState, HostFaction);
 	DOREPLIFETIME(AEyeNetState, Conquest);
 }
@@ -1055,4 +1056,16 @@ void AEyeTerraController::Server_WingHit_Implementation(int32 WingOwner, float A
 void AEyeTerraController::Client_WingHit_Implementation(float Amount, FVector_NetQuantize At)
 {
 	if (AEyeWingShip* W = AEyeWingShip::Mine(this)) { W->ApplyHit(Amount, At); }
+}
+
+// (Claude di Simo) L'EDITOR DELLA NAVE-CASA in rete: chi entra manda il pezzo a chi ospita, che lo segna nella sua nave
+// (e quindi in ShipEdits, che vedono tutti)
+void AEyeTerraController::Server_ShipEdit_Implementation(FEyeNetShipEdit E)
+{
+	if (AEyeNetState* S = AEyeNetState::Get(this)) { S->ServerShipEdit(E); }
+}
+
+void AEyeNetState::ServerShipEdit(const FEyeNetShipEdit& E)
+{
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->ApplyShipEdit(FIntVector(E.X, E.Y, E.Z), E.T, E.Style, false); }
 }

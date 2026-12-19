@@ -309,12 +309,19 @@ private:
 	float MountTimer = 0.f;
 	float ThrustGlow = 0.f;
 	TMap<FIntVector, uint8> MountStyle;   // lo stile scelto per ogni arma o motore (0: della tua fazione)
+	int32 ShipEditVer = 0, ShipEditSent = -1;   // (Claude di Simo) l'editor cambiato: va salvato e mandato
+	uint32 NetEditSig = 0;
+	void SyncShipEdits();
+	void SaveShipDesign() const;
+	void LoadShipDesign();
 	int32 EditStyle = 0;
 	void UpdateMountModels(float Dt);
 public:
 	int32 GetMountPartCount() const { return MountParts.Num(); }
 	FVector DebugMountSpot(int32 i) const { return MountParts.IsValidIndex(i) && MountParts[i] ? MountParts[i]->GetComponentLocation() : FVector::ZeroVector; }
 	static constexpr int32 NumMountStyles = 6;
+	/** (Claude di Simo) Un pezzo dell'editor messo (T) o tolto (0), con lo stile: lo segna, lo salva (chi ospita) e lo manda in rete (bSend: chi e' entrato lo manda a chi ospita). */
+	void ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, bool bSend);
 	static FString MountStyleName(int32 S);
 	int32 GetEditStyle() const { return EditStyle; }
 private:

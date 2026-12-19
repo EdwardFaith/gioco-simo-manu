@@ -192,6 +192,8 @@ public:
 	/** Blocchi cambiati prima che entrassi. */
 	UFUNCTION(Client, Reliable) void Client_Voxels(const TArray<uint8>& Data);
 	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);
+	/** (Claude di Simo) Un pezzo dell'editor della nave-casa (messo o tolto, con lo stile). */
+	UFUNCTION(Server, Reliable) void Server_ShipEdit(FEyeNetShipEdit E);
 	/** Un'uccisione fatta da te (calcolata da chi comanda i nemici). */
 	UFUNCTION(Client, Reliable) void Client_AddKill(int32 Points, const FString& How, bool bInnocent);
 	/** Sei morto (Killer: chi ti ha ucciso, se e' un giocatore). */

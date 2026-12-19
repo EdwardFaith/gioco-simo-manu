@@ -3653,8 +3653,8 @@ void AEyeSurvivor::UpdateDuoTest()
 		int32 Wings = 0;
 		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { ++Wings; }
 		AEyeWingShip* MyW = AEyeWingShip::Mine(this);
-		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d"),
-			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d; modelli nave %d"),
+			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetMountPartCount() : -1);
 	}
 	if (bHost)
 	{
@@ -3685,6 +3685,8 @@ void AEyeSurvivor::UpdateDuoTest()
 	}
 	else
 	{
+		static bool bEdited = false;
+		if (!bEdited && DT > 20.f) { bEdited = true; if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->DebugEditorFill(); UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: OSPITE-NO ho messo armi e motori sulla nave-casa")); } }   // (Claude di Simo) l'editor in rete
 		if (Ph == 0 && DT > 30.f)
 		{
 			// vicino a chi ospita (cosi' vede il crollo), poi la navetta

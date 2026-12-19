@@ -303,6 +303,23 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (EStep == 23 && Time > 28.5f) { if (EP) { EP->DebugCamera(false); } FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeEditorTest: pezzi dei modelli %d"), EB ? EB->GetMountPartCount() : -1); EStep = 3; }
 		else if (EStep == 3 && Time > 30.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
+	// (Claude di Simo) -EyeNaveFill: mette armi e motori con l'editor (salvati in EyeNave.sav), poi esce: la partita dopo li deve ritrovare
+	static const bool bNaveFill = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFill"));
+	if (bNaveFill)
+	{
+		static int32 NStep = 0;
+		AEyeTerraBase* NB = AEyeTerraBase::Get(this);
+		if (NB && NStep == 0 && Time > 23.f) { NB->DebugEditorFill(); UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: messi, modelli fra poco")); NStep = 1; }
+		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); NStep = 2; }
+		else if (NStep == 2 && Time > 26.f) { FGenericPlatformMisc::RequestExit(false); NStep = 3; }
+	}
+	static const bool bNaveCheck = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveCheck"));
+	if (bNaveCheck)
+	{
+		static int32 CStep = 0;
+		AEyeTerraBase* NB = AEyeTerraBase::Get(this);
+		if (NB && CStep == 0 && Time > 24.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveCheck: pezzi dei modelli %d"), NB->GetMountPartCount()); CStep = 1; FGenericPlatformMisc::RequestExit(false); }
+	}
 	// -EyeBoomTest: esplosioni accanto al giocatore, poi conta quante colonne del mondo si vedono e fa una foto
 	static const bool bBoomTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBoomTest"));
 	if (bBoomTest)

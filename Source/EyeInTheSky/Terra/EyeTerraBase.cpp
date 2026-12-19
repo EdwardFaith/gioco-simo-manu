@@ -1155,6 +1155,7 @@ void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stage
 		for (const FEyeShipVox& V : L) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); }
 		++ShipStage;
 	}
+	LoadShipDesign();   // (Claude di Simo) i pezzi messi con l'editor nelle partite prima
 	RebuildShipExpected();
 	MakeShipTV();
 	UE_LOG(LogTemp, Display, TEXT("EyeTerraBase: nave a %s, tappe %d, pavimento pieno %d"), *(FVector(ShipOrigin) * VoxelSize).ToString(), ShipStage, (W && W->IsSolid(ShipOrigin - FIntVector(0, 0, 1))) ? 1 : 0);

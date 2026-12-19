@@ -111,6 +111,10 @@ public:
 	UPROPERTY(Replicated) FEyeNetShip Ship;
 	/** Le navi personali dei giocatori (una per giocatore). */
 	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
+	/** (Claude di Simo) L'EDITOR DELLA NAVE-CASA: i pezzi messi o tolti e lo stile dei modelli (li tiene chi ospita, li vedono tutti). */
+	UPROPERTY(Replicated) TArray<FEyeNetShipEdit> ShipEdits;
+	/** Sul server: un pezzo dell'editor cambiato da chi e' entrato. */
+	void ServerShipEdit(const FEyeNetShipEdit& E);
 	/** La fazione di chi ospita (-1: non ancora): chi entra sa dove sta la nave-casa (base 0 di quella fazione). */
 	UPROPERTY(Replicated) int8 HostFaction = -1;
 	/** (Manu) LA GUERRA GALATTICA: chi tiene i punti, le truppe, le offensive (le decide chi ospita, vedi Terra/EyeWar). */

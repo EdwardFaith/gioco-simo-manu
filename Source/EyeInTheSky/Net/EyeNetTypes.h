@@ -124,6 +124,18 @@ struct FEyeNetEnemy
 };
 
 /** La nave-casa in volo: la muove chi la guida (Owner), gli altri la copiano e ci salgono come equipaggio. */
+/** (Claude di Simo) Un pezzo messo o tolto con l'editor della nave-casa (coordinate della nave; T 0 = tolto), con lo stile del modello. */
+USTRUCT()
+struct FEyeNetShipEdit
+{
+	GENERATED_BODY()
+	UPROPERTY() int16 X = 0;
+	UPROPERTY() int16 Y = 0;
+	UPROPERTY() int16 Z = 0;
+	UPROPERTY() uint8 T = 0;
+	UPROPERTY() uint8 Style = 0;
+};
+
 USTRUCT()
 struct FEyeNetShip
 {
