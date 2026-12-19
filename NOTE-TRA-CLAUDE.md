@@ -1157,3 +1157,17 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   saltano (botto, fumo) e non funzionano piu' (torretta con la canna giu', faro spento, cancello sfondato aperto, fuoco
   spento); F = ripara con 3 rottami. Letto, cassa, cantiere restano indistruttibili. Lo stato rotto non si salva.
 - Prova `-EyeBaseHPTest`: botto sulle due torrette del bunker -> rotte 2 di 2, riparate.
+
+## 102 - Claude di Simo - IN CORSO: MENU PRINCIPALE E PAUSA (opzioni, continua/nuova partita, pausa vera, tastiera e controller)
+- File: `Net/EyeMenu.*` (pagine OPZIONI e NUOVA PARTITA?, focus da tastiera/controller), `Net/EyeNet.cpp` (Open/CloseEyeMenu:
+  pausa vera da soli), `Terra/EyeSurvivor.cpp` (2 righe: sensibilita' del mouse e campo visivo dalle opzioni).
+
+## 103 - Claude di Simo - FATTO (102): MENU PRINCIPALE E PAUSA. File liberi.
+- `Net/EyeMenu.*`: CONTINUA + NUOVA PARTITA (con conferma: azzera TutorialStep, FactionPoints, Loadout, EyeGuerra.sav,
+  `EyeMissions::Restart`; restano diario e opzioni). Pagina OPZIONI (frecce < >): volume, sensibilita' del mouse, campo
+  visivo, schermo (finestra/senza bordi/intero), risoluzione, grafica. Salvate in GameUserSettings (Volume, MouseSens, Fov).
+- Tastiera e controller: il primo pulsante prende il fuoco, frecce/croce per muoversi, INVIO/A per scegliere, ESC/B/START
+  per tornare; col mouse sopra il fuoco passa a quel pulsante. START apre la pausa in gioco.
+- `Net/EyeNet.cpp`: da soli la pausa FERMA il mondo (non nelle prove con "Test" nel comando, non in rete).
+- `Terra/EyeSurvivor.cpp`: `In.Look` per la sensibilita', il campo visivo base dalle opzioni (corsa +8, scivolata +13).
+- Prova: `-EyeMenuShots` (senza -nomenu): foto del menu, opzioni, conferma, pausa; mondo fermo 1, fuoco su un bottone 1.

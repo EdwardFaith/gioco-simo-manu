@@ -24,7 +24,15 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew };
+	/** (Claude di Simo) OPZIONI: volume, mouse, campo visivo, schermo, risoluzione, grafica. */
+	void AddOptions();
+	/** (Claude di Simo) NUOVA PARTITA: azzera i progressi salvati (missioni, punti, armi, guerra). */
+	static void ResetProgress(AEyeTerraController* PC);
+	static bool HasProgress();
+	/** (Claude di Simo) tastiera e controller: il primo pulsante della pagina prende il fuoco */
+	TArray<TWeakPtr<class SButton>> PageButtons;
+	bool bWantFocus = false;
 	/** (Edward) IL MENU DA GIOCO VERO: dietro, una telecamera gira lenta intorno alla nave-casa. */
 	TWeakObjectPtr<class ACameraActor> MenuCam;
 	float MenuOrbit = 0.f;
@@ -44,6 +52,11 @@ private:
 public:
 	static int32 GetGraphics();
 	static void ApplyGraphics(int32 Level);
+	/** (Claude di Simo) le OPZIONI salvate: volume (0..1), sensibilita' del mouse (x), campo visivo (gradi). Apply le mette in funzione. */
+	static float GetVolume();
+	static float GetMouseSens();
+	static float GetFov();
+	static void ApplyOptions();
 private:
 	static void SetSetting(const TCHAR* Key, int32 Value);
 	void ShowPage(EPage P);

@@ -732,6 +732,8 @@ void AEyeTerraController::OpenEyeMenu(bool bPause)
 	SetInputMode(Mode);
 	bShowMouseCursor = true;
 	FlushPressedKeys();
+	// (Claude di Simo) PAUSA VERA: da soli il mondo si ferma (in rete no: gli altri continuano a giocare)
+	if (bPause && !FString(FCommandLine::Get()).Contains(TEXT("Test")) && GetWorld() && GetWorld()->GetNetMode() == NM_Standalone) { UGameplayStatics::SetGamePaused(this, true); }
 }
 
 void AEyeTerraController::CloseEyeMenu()
@@ -741,6 +743,7 @@ void AEyeTerraController::CloseEyeMenu()
 		GEngine->GameViewport->RemoveViewportWidgetContent(MenuOverlay.ToSharedRef());
 	}
 	const bool bWasOpen = EyeMenu.IsValid();
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_Standalone && UGameplayStatics::IsGamePaused(this)) { UGameplayStatics::SetGamePaused(this, false); }   // (Claude di Simo)
 	MenuOverlay.Reset();
 	EyeMenu.Reset();
 	if (bWasOpen)

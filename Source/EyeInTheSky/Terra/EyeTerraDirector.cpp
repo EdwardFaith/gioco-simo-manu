@@ -1289,7 +1289,7 @@ AEyeTerraController::AEyeTerraController()
 void AEyeTerraController::BeginPlay()
 {
 	Super::BeginPlay();
-	if (IsLocalController()) { SEyeMenu::ApplyGraphics(SEyeMenu::GetGraphics()); }   // la grafica scelta nel menu
+	if (IsLocalController()) { SEyeMenu::ApplyGraphics(SEyeMenu::GetGraphics()); SEyeMenu::ApplyOptions(); }   // la grafica scelta nel menu
 	SetInputMode(FInputModeGameOnly());
 	// il menu all'avvio (solo la prima volta, da soli: in rete si e' gia' scelto)
 	if (IsLocalController() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu")))

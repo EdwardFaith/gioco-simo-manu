@@ -20,6 +20,7 @@
 #include "Core/EyeAssets.h"
 #include "Space/EyeTerraSpace.h"   // SPAZIO
 #include "Terra/EyeTerraDirector.h"
+#include "Net/EyeMenu.h"
 #include "Terra/EyeArsenal.h"
 #include "Net/EyeNet.h"
 #include "EyeInTheSky.h"
@@ -1460,7 +1461,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bMenuSpider = Press(EKeys::Tab) || Press(EKeys::I);
 	In.bMenuMap = Press(EKeys::M);
 	In.bMenuPhone = Press(EKeys::O);   // FASE C: il telefono
-	In.bEscape = Press(EKeys::Escape);
+	In.bEscape = Press(EKeys::Escape) || Press(EKeys::Gamepad_Special_Right);   // (Claude di Simo) anche START del controller
 	if (Menu != EEyeMenu::None)
 	{
 		// nei menu: il mouse e' per i bottoni (li gestisce l'HUD), niente movimento
@@ -1491,7 +1492,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.Move.Y = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 	float DX = 0.f, DY = 0.f;
 	PC->GetInputMouseDelta(DX, DY);
-	In.Look = FVector2D(DX, DY);
+	In.Look = FVector2D(DX, DY) * SEyeMenu::GetMouseSens();   // (Claude di Simo) la sensibilita' delle OPZIONI
 	In.bJump = Down(EKeys::SpaceBar);
 	In.bJumpPressed = Press(EKeys::SpaceBar);
 	In.bSprint = Down(EKeys::LeftShift);
@@ -2057,9 +2058,10 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		if (ViewRoot && !bShipCamOn && !bCockpitCam) { ViewRoot->SetHiddenInGame(false, true); }
 	}
 
-	float TargetFov = 95.f;
-	if (bSprinting) { TargetFov = 103.f; }
-	if (bSliding) { TargetFov = 108.f; }
+	const float BaseFov = SEyeMenu::GetFov();   // (Claude di Simo) il campo visivo delle OPZIONI (prima 95)
+	float TargetFov = BaseFov;
+	if (bSprinting) { TargetFov = BaseFov + 8.f; }
+	if (bSliding) { TargetFov = BaseFov + 13.f; }
 	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : 72.f, AimAlpha);
 	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce;
 	// IPERVELOCITA': ancora di piu' (pilota e chi e' a bordo)

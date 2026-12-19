@@ -20,6 +20,12 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
+#include "AudioDevice.h"
+#include "Kismet/GameplayStatics.h"
+#include "Terra/EyeMissions.h"
+#include "Terra/EyeWar.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
@@ -156,15 +162,18 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 		];
 	TWeakPtr<SButton> WB = Btn;
+	// (Claude di Simo) col mouse sopra il fuoco passa a lui: si accende un pulsante solo (mouse o tastiera/controller)
+	Btn->SetOnHovered(FSimpleDelegate::CreateLambda([WB]() { if (TSharedPtr<SButton> B = WB.Pin()) { FSlateApplication::Get().SetAllUserFocus(B, EFocusCause::Mouse); } }));
 	Btn->SetContent(
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FSlateColor(bH ? FLinearColor(0.55f, 0.05f, 0.03f, 0.85f) : FLinearColor(0.f, 0.f, 0.f, 0.f)); })
-		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FMargin(bH ? 30.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
+		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(0.55f, 0.05f, 0.03f, 0.85f) : FLinearColor(0.f, 0.f, 0.f, 0.f)); })
+		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FMargin(bH ? 30.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
 		[
 			SNew(STextBlock).Text(Label).Font(Font(bBig ? 26 : 17))
-			.ColorAndOpacity_Lambda([WB]() { const bool bH = WB.IsValid() && WB.Pin()->IsHovered(); return FSlateColor(bH ? FLinearColor(1.f, 0.95f, 0.85f) : Ink); })
+			.ColorAndOpacity_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(1.f, 0.95f, 0.85f) : Ink); })
 		]);
+	PageButtons.Add(Btn);   // (Claude di Simo) tastiera e controller
 	return W;
 }
 
@@ -291,6 +300,8 @@ void SEyeMenu::Resume()
 void SEyeMenu::ShowPage(EPage P)
 {
 	Page = P;
+	PageButtons.Reset();
+	bWantFocus = true;
 	Body->ClearChildren();
 	FoundList.Reset();
 	ShownFound = -1;
@@ -310,11 +321,20 @@ void SEyeMenu::ShowPage(EPage P)
 	switch (P)
 	{
 	case EPage::Main:
-		Add(Button(LOCTEXT("New", "GIOCA"), [this]() { ShowPage(EPage::NewGame); }));
+		// (Claude di Simo) CONTINUA (il tuo personaggio e i progressi salvati) e NUOVA PARTITA (da capo)
+		if (HasProgress())
+		{
+			Add(Button(LOCTEXT("Cont", "CONTINUA"), [this]() { Resume(); }));
+			Add(Button(LOCTEXT("New", "NUOVA PARTITA"), [this]() { ShowPage(EPage::ConfirmNew); }));
+		}
+		else
+		{
+			Add(Button(LOCTEXT("New0", "NUOVA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
+		}
 		Add(Button(LOCTEXT("HangarM", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("MultiM", "MULTIGIOCATORE"), [this]() { ShowPage(EPage::Multi); }));
 		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
-		AddGraphics();
+		Add(Button(LOCTEXT("OptM", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
 		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
 		break;
 
@@ -391,14 +411,29 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("Back2", "INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
 		break;
 
+	case EPage::Options:
+		Heading(LOCTEXT("OptH", "OPZIONI"));
+		AddOptions();
+		AddGraphics();
+		Add(Button(LOCTEXT("BackO", "INDIETRO"), [this]() { ShowPage(bPause ? EPage::Pause : EPage::Main); }, false));
+		break;
+
+	case EPage::ConfirmNew:
+		Heading(LOCTEXT("ConfH", "NUOVA PARTITA: SI RICOMINCIA DA CAPO"));
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[SNew(STextBlock).AutoWrapText(true).Font(Font(16, false)).ColorAndOpacity(Ink)
+			.Text(LOCTEXT("ConfT", "Si cancellano le missioni fatte, i punti della fazione, le armi scelte e la guerra galattica. Il diario di bordo e le opzioni restano. Poi scegli di nuovo il personaggio."))];
+		Add(Button(LOCTEXT("ConfY", "SI', RICOMINCIA"), [this, PC]() { ResetProgress(PC.Get()); ShowPage(EPage::NewGame); }));
+		Add(Button(LOCTEXT("ConfN", "NO, TORNA INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
+		break;
+
 	case EPage::Pause:
 	{
-		Heading(LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
+		Heading((Owner.IsValid() && Owner->GetWorld() && Owner->GetWorld()->GetNetMode() == NM_Standalone) ? LOCTEXT("PauseH1", "PAUSA: IL MONDO E' FERMO") : LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
 		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
-		AddGraphics();
+		Add(Button(LOCTEXT("OptP", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
 		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;
 		if (Mode == NM_ListenServer)
@@ -482,6 +517,30 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	UpdateMenuCam(Dt);
+	// (Claude di Simo) TASTIERA E CONTROLLER: il primo pulsante della pagina prende il fuoco (frecce/croce per muoversi, INVIO/A per scegliere)
+	if (bWantFocus)
+	{
+		for (const TWeakPtr<SButton>& B : PageButtons)
+		{
+			if (TSharedPtr<SButton> Bp = B.Pin()) { FSlateApplication::Get().SetAllUserFocus(Bp, EFocusCause::Navigation); bWantFocus = false; break; }
+		}
+	}
+	// PROVA (Claude di Simo) -EyeMenuShots: foto del menu principale, delle opzioni, della conferma e della pausa (ferma)
+	static const bool bMenuShots = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuShots"));
+	if (bMenuShots)
+	{
+		static float MT = 0.f; static int32 MS = 0;
+		MT += Dt;
+		auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(N, true, false); UE_LOG(LogTemp, Display, TEXT("EyeMenuShots: foto %s"), N); };
+		if (MS == 0 && MT > 14.f) { MS = 1; UE_LOG(LogTemp, Display, TEXT("EyeMenuShots: progressi salvati %d, bottoni %d"), HasProgress() ? 1 : 0, PageButtons.Num()); Shot(TEXT("Menu_Main")); }
+		else if (MS == 1 && MT > 15.f) { MS = 2; ShowPage(EPage::Options); }
+		else if (MS == 2 && MT > 16.f) { MS = 3; Shot(TEXT("Menu_Options")); }
+		else if (MS == 3 && MT > 17.f) { MS = 4; ShowPage(EPage::ConfirmNew); }
+		else if (MS == 4 && MT > 18.f) { MS = 5; Shot(TEXT("Menu_Confirm")); }
+		else if (MS == 5 && MT > 19.f && Owner.IsValid()) { MS = 6; bPause = true; ShowPage(EPage::Pause); UGameplayStatics::SetGamePaused(Owner.Get(), true); }
+		else if (MS == 6 && MT > 20.5f && Owner.IsValid()) { MS = 7; Shot(TEXT("Menu_Pause")); const TSharedPtr<SWidget> F = FSlateApplication::Get().GetUserFocusedWidget(0); UE_LOG(LogTemp, Display, TEXT("EyeMenuShots: mondo fermo %d, fuoco su un bottone %d"), UGameplayStatics::IsGamePaused(Owner.Get()) ? 1 : 0, (F.IsValid() && F->GetType() == FName(TEXT("SButton"))) ? 1 : 0); }
+		else if (MS == 7 && MT > 22.f) { MS = 8; FPlatformMisc::RequestExit(false); }
+	}
 	// PROVA (Claude di Simo) -EyeCharTest: l'editor del personaggio, una foto per 4 classi; alla fine rimette le scelte di prima
 	static const bool bCharTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCharTest"));
 	if (bCharTest && !bPause)
@@ -548,7 +607,7 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 
 FReply SEyeMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key)
 {
-	if (Key.GetKey() == EKeys::Escape)
+	if (Key.GetKey() == EKeys::Escape || Key.GetKey() == EKeys::Gamepad_FaceButton_Right || Key.GetKey() == EKeys::Gamepad_Special_Right)
 	{
 		if (Page == EPage::Pause) { Resume(); }
 		else if (bPause) { ShowPage(EPage::Pause); }
@@ -988,6 +1047,124 @@ void SEyeMenu::AddControls()
 	[
 		SNew(SBox).MaxDesiredHeight(520.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
 	];
+}
+
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) LE OPZIONI e la NUOVA PARTITA
+// ----------------------------------------------------------------------
+namespace
+{
+	// letti una volta e tenuti qui (il mouse li chiede a ogni fotogramma)
+	bool GOptLoaded = false;
+	int32 GOptVolume = 100, GOptSens = 100, GOptFov = 95;
+	void LoadOpts()
+	{
+		if (GOptLoaded || !GConfig) { return; }
+		GOptLoaded = true;
+		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Volume"), GOptVolume, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("MouseSens"), GOptSens, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Fov"), GOptFov, GGameUserSettingsIni);
+		GOptVolume = FMath::Clamp(GOptVolume, 0, 100);
+		GOptSens = FMath::Clamp(GOptSens, 20, 300);
+		GOptFov = FMath::Clamp(GOptFov, 70, 120);
+	}
+}
+
+float SEyeMenu::GetVolume() { LoadOpts(); return GOptVolume / 100.f; }
+float SEyeMenu::GetMouseSens() { LoadOpts(); return GOptSens / 100.f; }
+float SEyeMenu::GetFov() { LoadOpts(); return (float)GOptFov; }
+
+void SEyeMenu::ApplyOptions()
+{
+	LoadOpts();
+	if (GEngine)
+	{
+		if (FAudioDeviceHandle AD = GEngine->GetMainAudioDevice()) { AD->SetTransientPrimaryVolume(GOptVolume / 100.f); }
+	}
+}
+
+bool SEyeMenu::HasProgress()
+{
+	if (!GConfig) { return false; }
+	int32 V = -1;
+	if (GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("TutorialStep"), V, GGameUserSettingsIni) && V > 0) { return true; }
+	if (GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("FactionPoints"), V, GGameUserSettingsIni) && V > 0) { return true; }
+	FString L;
+	return GConfig->GetString(TEXT("EyeInTheSky"), TEXT("Loadout"), L, GGameUserSettingsIni) && !L.IsEmpty();
+}
+
+void SEyeMenu::ResetProgress(AEyeTerraController* PC)
+{
+	if (GConfig)
+	{
+		for (const TCHAR* K : { TEXT("TutorialStep"), TEXT("FactionPoints"), TEXT("Loadout") }) { GConfig->RemoveKey(TEXT("EyeInTheSky"), K, GGameUserSettingsIni); }
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	EyeMissions::Restart();
+	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
+	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);
+	if (PC) { if (AEyeWar* W = AEyeWar::Get(PC)) { if (PC->HasAuthority()) { W->ResetWar(); } } }
+	UE_LOG(LogTemp, Display, TEXT("EyeMenu: nuova partita, progressi azzerati"));
+}
+
+void SEyeMenu::AddOptions()
+{
+	LoadOpts();
+	// una riga: il nome, < il valore >
+	auto Row = [this](const FText& Name, TFunction<FString()> Value, TFunction<void(int32)> Step)
+	{
+		Body->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(260.f)[SNew(STextBlock).Text(Name).Font(Font(17)).ColorAndOpacity(Dim)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(FText::FromString(TEXT("<")), [Step]() { Step(-1); }, false)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(230.f).HAlign(HAlign_Center)[SNew(STextBlock).Text_Lambda([Value]() { return FText::FromString(Value()); }).Font(Font(18)).ColorAndOpacity(Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(FText::FromString(TEXT(">")), [Step]() { Step(1); }, false)]
+		];
+	};
+	Row(LOCTEXT("OVol", "VOLUME"), []() { return FString::Printf(TEXT("%d%%"), GOptVolume); },
+		[](int32 D) { GOptVolume = FMath::Clamp(GOptVolume + D * 10, 0, 100); SetSetting(TEXT("Volume"), GOptVolume); ApplyOptions(); });
+	Row(LOCTEXT("OSens", "SENSIBILITA' MOUSE"), []() { return FString::Printf(TEXT("%.1f"), GOptSens / 100.f); },
+		[](int32 D) { GOptSens = FMath::Clamp(GOptSens + D * 10, 20, 300); SetSetting(TEXT("MouseSens"), GOptSens); });
+	Row(LOCTEXT("OFov", "CAMPO VISIVO"), []() { return FString::Printf(TEXT("%d GRADI"), GOptFov); },
+		[](int32 D) { GOptFov = FMath::Clamp(GOptFov + D * 5, 70, 120); SetSetting(TEXT("Fov"), GOptFov); });
+	Row(LOCTEXT("OWin", "SCHERMO"), []()
+		{
+			const UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			const EWindowMode::Type M = GS ? GS->GetFullscreenMode() : EWindowMode::Windowed;
+			return FString(M == EWindowMode::Fullscreen ? TEXT("SCHERMO INTERO") : (M == EWindowMode::WindowedFullscreen ? TEXT("SENZA BORDI") : TEXT("FINESTRA")));
+		},
+		[](int32 D)
+		{
+			UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			if (!GS) { return; }
+			static const EWindowMode::Type Modes[3] = { EWindowMode::Windowed, EWindowMode::WindowedFullscreen, EWindowMode::Fullscreen };
+			int32 i = 0;
+			for (int32 k = 0; k < 3; ++k) { if (Modes[k] == GS->GetFullscreenMode()) { i = k; } }
+			GS->SetFullscreenMode(Modes[(i + D + 3) % 3]);
+			GS->ApplySettings(false);
+		});
+	Row(LOCTEXT("ORes", "RISOLUZIONE"), []()
+		{
+			const UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			const FIntPoint R = GS ? GS->GetScreenResolution() : FIntPoint(1920, 1080);
+			return FString::Printf(TEXT("%d x %d"), R.X, R.Y);
+		},
+		[](int32 D)
+		{
+			UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			if (!GS) { return; }
+			TArray<FIntPoint> All;
+			UKismetSystemLibrary::GetSupportedFullscreenResolutions(All);
+			All.RemoveAll([](const FIntPoint& R) { return R.X < 1024 || R.Y < 600; });
+			if (All.Num() == 0) { return; }
+			All.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * A.Y < B.X * B.Y; });
+			int32 i = All.IndexOfByKey(GS->GetScreenResolution());
+			i = i == INDEX_NONE ? (D > 0 ? 0 : All.Num() - 1) : FMath::Clamp(i + D, 0, All.Num() - 1);
+			GS->SetScreenResolution(All[i]);
+			GS->ApplySettings(false);
+		});
 }
 
 #undef LOCTEXT_NAMESPACE
