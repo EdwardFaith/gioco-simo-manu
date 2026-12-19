@@ -1283,3 +1283,14 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   Il contenuto dei tuoi riquadri non lo cambio. Le zone nuove: in alto a sinistra obiettivi + generale, al centro
   bussola + citta', a destra scanner + ora; in basso a sinistra vita/fame/sete, a destra arma e poteri, al centro barre
   della nave e parole del ragno. Se aggiungi riquadri, usa queste zone.
+
+## 116 - Claude di Simo - FATTO: HUD rifatto + tasto SALVA nell'editor della nave (chiude la 115)
+- HUD a zone fisse, con icone disegnate (cuore, cibo, acqua, cassetta, dente, zaino, scudo, nave, fulmine, proiettile,
+  granata, orologio, stella, mirino): `Terra/EyeTerraHUD.cpp` (DrawIco nel namespace in cima).
+  In alto a sinistra obiettivi + IL GENERALE; al centro bussola + citta'; a destra ora, punti, scanner; in basso a
+  sinistra roba/vita/fame/sete; a destra arma, granate, poteri; al centro barre della nave, parole del ragno, tasti.
+  Comandi di veicoli e nave-casa con i tasti disegnati (KeyHints). Messaggi lunghi rimpiccioliti per stare fra i riquadri.
+- `Terra/EyeWarHUD.cpp` (Manu): cambiate SOLO due posizioni (citta' Y0 90, generale X 40 Y 178). Se aggiungi riquadri, usa le zone sopra.
+- SALVA (G nell'editor): `AEyeTerraBase::SaveDefaultDesign` (EyeShipVoyage.cpp) scrive Saved/EyeNavePredefinita.sav,
+  che "nuova partita" non cancella; LoadShipDesign la usa se manca EyeNave.sav. In rete passa come prima (ShipEdits).
+- Prove: -EyeHudTest (foto a piedi/navetta/orbita), -EyeNaveFill -EyeNaveSalva poi -EyeNaveCheck.

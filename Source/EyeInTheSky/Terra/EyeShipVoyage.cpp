@@ -725,6 +725,7 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		EditPickInCat = FMath::Clamp(EditPickInCat, 0, InCat - 1);
 		EditPick = PieceIndex(EditCat, EditPickInCat);
 		if (PC->WasInputKeyJustPressed(EKeys::R)) { EditStyle = (EditStyle + 1) % NumMountStyles; }   // (Claude di Simo) R: lo stile di armi e motori
+		if (PC->WasInputKeyJustPressed(EKeys::G)) { SaveDefaultDesign(E); }   // (Claude di Simo) G: SALVA come nave predefinita
 	}
 
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : E->GetActorLocation();
@@ -1203,6 +1204,7 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 namespace
 {
 	FString ShipDesignPath() { return FPaths::ProjectSavedDir() / TEXT("EyeNave.sav"); }
+	FString DefaultDesignPath() { return FPaths::ProjectSavedDir() / TEXT("EyeNavePredefinita.sav"); }   // (Claude di Simo) la nave SALVATA
 }
 
 void AEyeTerraBase::ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, bool bSend)
@@ -1242,13 +1244,36 @@ void AEyeTerraBase::SaveShipDesign() const
 	FFileHelper::SaveStringToFile(S, *ShipDesignPath());
 }
 
+// (Claude di Simo) SALVA: i pezzi messi con l'editor (gli stessi di EyeNave.sav) vanno anche in EyeNavePredefinita.sav, che
+// "nuova partita" non cancella. Funziona uguale per chi ospita e per chi e' entrato: ognuno la salva sul suo computer
+// (chi e' entrato ha la copia dei pezzi di chi ospita) e la ritrova quando gioca da solo o ospita.
+void AEyeTerraBase::SaveDefaultDesign(AEyeSurvivor* By)
+{
+	FString S;
+	for (const TPair<FIntVector, uint8>& C : ShipCustom)
+	{
+		const uint8* St = MountStyle.Find(C.Key);
+		S += FString::Printf(TEXT("%d %d %d %d %d\n"), C.Key.X, C.Key.Y, C.Key.Z, (int32)C.Value, St ? (int32)*St : 0);
+	}
+	const bool bOk = FFileHelper::SaveStringToFile(S, *DefaultDesignPath());
+	DefaultSavedAt = Time;
+	UE_LOG(LogTemp, Display, TEXT("EyeNave: SALVATA come predefinita, %d pezzi (%s)"), ShipCustom.Num(), bOk ? TEXT("ok") : TEXT("ERRORE"));
+	if (By && !bOk)   // se va bene lo dice l'HUD dell'editor
+	{
+		By->ShowMessage(bOk ? FString::Printf(TEXT("NAVE SALVATA: E' LA TUA NAVE PREDEFINITA (%d PEZZI)"), ShipCustom.Num()) : FString(TEXT("NON SONO RIUSCITO A SALVARE LA NAVE")), 3.f, false);
+	}
+}
+
 void AEyeTerraBase::LoadShipDesign()
 {
 	const UWorld* Wd = GetWorld();
 	if (!Wd || Wd->GetNetMode() == NM_Client) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	FString S;
-	if (!W || !FFileHelper::LoadFileToString(S, *ShipDesignPath())) { return; }
+	// (Claude di Simo) la nave di questa partita; se non c'e' (partita nuova) quella SALVATA come predefinita
+	const bool bThis = FFileHelper::LoadFileToString(S, *ShipDesignPath());
+	if (!W || (!bThis && !FFileHelper::LoadFileToString(S, *DefaultDesignPath()))) { return; }
+	if (!bThis) { UE_LOG(LogTemp, Display, TEXT("EyeNave: partita nuova, uso la nave predefinita salvata")); }
 	TArray<FString> Lines;
 	S.ParseIntoArrayLines(Lines);
 	int32 N = 0;

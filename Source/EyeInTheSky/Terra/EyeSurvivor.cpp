@@ -1403,6 +1403,21 @@ void AEyeSurvivor::UpdateShipShotTest()
 void AEyeSurvivor::UpdateUiTest()
 {
 	// PROVA (Claude di Simo) -EyeUiTest: foto del gioco, della scritta [F] davanti al ragno e di ogni scheda del suo menu
+	// (Claude di Simo) -EyeHudTest: foto dell'HUD in tutte le situazioni (a piedi coi messaggi, navetta, orbita, nave-casa in volo)
+	static const bool bHudTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHudTest"));
+	if (bHudTest && IsReady() && !bDead)
+	{
+		static float HT = 0.f; static int32 HS = 0;
+		HT += GetWorld()->GetDeltaSeconds();
+		auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString(Name), true, false); UE_LOG(LogTemp, Display, TEXT("EyeHudTest: foto %s"), Name); };
+		if (HS == 0 && HT > 16.f) { ShowMessage(TEXT("UN MESSAGGIO DI PROVA PIUTTOSTO LUNGO PER VEDERE DOVE CADE E SE COPRE QUALCOSA"), 6.f, true); Health = 30.f; HS = 1; }
+		else if (HS == 1 && HT > 17.f) { Shot(TEXT("Hud_APiedi")); HS = 2; }
+		else if (HS == 2 && HT > 18.f) { if (AEyeWingShip* W = AEyeWingShip::DebugCall(this, GetActorLocation() + FVector(0.f, 0.f, 3000.f))) { W->SitDownPublic(this); } HS = 3; }
+		else if (HS == 3 && HT > 21.f) { Shot(TEXT("Hud_Navetta")); HS = 4; }
+		else if (HS == 4 && HT > 22.f) { if (AEyeWingShip* W = AEyeWingShip::DebugCall(this, GetActorLocation() + FVector(0.f, 0.f, 560000.f))) { W->SitDownPublic(this); } HS = 5; }
+		else if (HS == 5 && HT > 29.f) { Shot(TEXT("Hud_Orbita")); HS = 6; }
+		else if (HS == 6 && HT > 30.f) { FPlatformMisc::RequestExit(false); HS = 7; }
+	}
 	static const bool bUiTest = FParse::Param(FCommandLine::Get(), TEXT("EyeUiTest"));
 	if (bUiTest && IsReady() && !bDead)
 	{

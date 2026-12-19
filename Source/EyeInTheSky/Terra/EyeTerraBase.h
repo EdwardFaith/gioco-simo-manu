@@ -220,6 +220,11 @@ public:
 	/** L'editor della nave (N, nave posata): voli intorno, metti e togli blocchi. */
 	bool IsEditing() const { return bEditing; }
 	void ToggleEditor(AEyeSurvivor* By);
+	/** (Claude di Simo) SALVA (G nell'editor): la nave com'e' ora diventa quella predefinita, su questo computer
+	 *  (Saved/EyeNavePredefinita.sav): torna anche dopo "nuova partita". */
+	void SaveDefaultDesign(AEyeSurvivor* By);
+	/** Da quanti secondi e' stata salvata (per la scritta nell'editor). */
+	float GetDefaultSavedAgo() const { return Time - DefaultSavedAt; }
 	int32 GetEditBlock() const;
 	FString GetEditBlockName() const;
 	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
@@ -300,6 +305,7 @@ private:
 	TWeakObjectPtr<AEyeSurvivor> Summoner;
 	FVector SummonSpot = FVector::ZeroVector;
 	bool bEditing = false;
+	float DefaultSavedAt = -100.f;   // (Claude di Simo) quando e' stato premuto SALVA
 	float EditOpenTime = -10.f;
 	float EditCloseTime = -10.f;   // lo stesso N che chiude non deve riaprire (il giocatore legge i tasti dopo la nave)
 	TWeakObjectPtr<AEyeSurvivor> Editor;

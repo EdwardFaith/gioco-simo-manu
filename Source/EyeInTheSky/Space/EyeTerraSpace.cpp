@@ -376,7 +376,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		static int32 NStep = 0;
 		AEyeTerraBase* NB = AEyeTerraBase::Get(this);
 		if (NB && NStep == 0 && Time > 23.f) { NB->DebugEditorFill(); UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: messi, modelli fra poco")); NStep = 1; }
-		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); NStep = 2; }
+		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); if (FParse::Param(FCommandLine::Get(), TEXT("EyeNaveSalva"))) { NB->SaveDefaultDesign(nullptr); } NStep = 2; }
 		else if (NStep == 2 && Time > 26.f) { FGenericPlatformMisc::RequestExit(false); NStep = 3; }
 	}
 	static const bool bNaveCheck = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveCheck"));
