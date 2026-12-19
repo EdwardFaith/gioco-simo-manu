@@ -1083,6 +1083,19 @@ bool AEyeTerraBase::GetShipCabin(FVector& OutPos, FRotator& OutLook) const
 	return true;
 }
 
+bool AEyeTerraBase::GetPilotEye(FVector& OutPos) const
+{
+	FVector Cab;
+	FRotator Look;
+	if (!bFlying || !GetShipCabin(Cab, Look))
+	{
+		return false;
+	}
+	// seduto: la testa a 1,5 m dal pavimento della plancia, "in su" come la nave (anche in virata)
+	OutPos = FlyPoint(Cab) + ShipQuat.GetUpVector() * 150.f;
+	return true;
+}
+
 void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stages)
 {
 	if (Shipyard == INDEX_NONE)

@@ -1295,7 +1295,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		// a bordo: si guarda, non si cammina
 		Vel = FVector::ZeroVector;
 		MoveState.bGround = true;
-		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		// (Edward) al timone della nave-casa il corpo resta seduto dritto verso la prua: il mouse guida la nave, non gira il corpo
+		const AEyeTerraBase* RB = AEyeTerraBase::Get(this);
+		if (RB && RB->IsFlying() && RB->GetPilot() == this) { SetActorRotation(FRotator(0.f, RB->GetShipForward().Rotation().Yaw, 0.f)); }
+		else { SetActorRotation(FRotator(0.f, Yaw, 0.f)); }
 		W->Focus = Feet;
 		return;
 	}
@@ -1608,6 +1611,19 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		{
 			// in plancia, prima persona: la testa e' attaccata alla nave
 			Camera->SetWorldRotation(FRotator(ShipRot.Pitch + SP, ShipRot.Yaw + SY, ShipRot.Roll + SR));
+		}
+		if (bHelmShip && !ShipB->IsThirdPerson())
+		{
+			// (Edward) VISUALE AGGANCIATA: gli occhi stanno al posto di guida della nave, questo fotogramma (non dove
+			// stava il corpo prima che la nave si muovesse); con ALT si guarda in giro ma da qui
+			if (!bTickAfterShip) { AddTickPrerequisiteActor(ShipB); bTickAfterShip = true; }
+			FVector PilotEye;
+			if (ShipB->GetPilotEye(PilotEye)) { Camera->SetWorldLocation(PilotEye); }
+		}
+		else if (bTickAfterShip && ShipB == nullptr)
+		{
+			if (AEyeTerraBase* OldB = AEyeTerraBase::Get(this)) { RemoveTickPrerequisiteActor(OldB); }
+			bTickAfterShip = false;
 		}
 		if (WingB || (bHelmShip && ShipB->IsThirdPerson()))
 		{

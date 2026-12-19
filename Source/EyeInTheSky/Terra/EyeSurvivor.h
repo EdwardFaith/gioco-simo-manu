@@ -543,6 +543,8 @@ private:
 	bool bCrouched = false, bSliding = false, bSprinting = false, bInWater = false;
 	float CoyoteTime = 0.f, JumpBuffer = 0.f;
 	float EyeHeight = 160.f;
+	/** (Edward) al timone il personaggio si aggiorna DOPO la nave: la vista in plancia non resta indietro. */
+	bool bTickAfterShip = false;
 	float StepSmooth = 0.f;
 	float LandDip = 0.f, LandDipVel = 0.f;
 	float BobPhase = 0.f, BobAmount = 0.f;
