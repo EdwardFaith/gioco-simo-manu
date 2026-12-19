@@ -202,6 +202,8 @@ public:
 	float GetSpread() const { return CurrentSpread; }
 	FVector GetEye() const;
 	FRotator GetView() const { return FRotator(Pitch, Yaw, 0.f); }
+	/** (Claude di Simo) dove guarda davvero: il mio sguardo, o quello che arriva dalla rete per gli altri giocatori. */
+	FRotator GetAnyView() const { return bRemote ? FRotator(Pose.Pitch, Pose.Yaw, 0.f) : GetView(); }
 	FVector GetFeet() const { return GetActorLocation(); }
 	FVector GetVelocity() const override { return Vel; }
 	float GetHitMarker() const { return HitMarker; }
@@ -362,6 +364,7 @@ public:
 	void DieInSpace(const FVector& From) { bSpaceDeath = true; Die(From); }
 	/** (Claude di Simo) prove: morire qui (come un colpo mortale). */
 	void UpdateUiTest();
+	void UpdateRideTest();
 	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
 	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */
 	void DebugCamera(bool bOn, const FVector& At = FVector::ZeroVector, const FRotator& Look = FRotator::ZeroRotator) { bDebugCam = bOn; DebugCamAt = At; DebugCamLook = Look; }
@@ -386,6 +389,12 @@ public:
 	/** Al volante (jeep, auto, carro): ti porta il veicolo, le armi in tasca. */
 	void SetDriving(class AEyeVehicle* V);
 	class AEyeVehicle* GetDriving() const { return Driving.Get(); }
+	/** (Claude di Simo) PASSEGGERO: seduto al posto Seat (1..) di un veicolo guidato da un altro (null: scendi). */
+	void SetPassenger(class AEyeVehicle* V, int32 Seat);
+	class AEyeVehicle* GetPassengerOf() const { return PassengerOf.Get(); }
+	int32 GetPassengerSeat() const { return PassengerSeat; }
+	/** Sul carro, al posto del cannoniere: torretta e cannone sono suoi. */
+	bool IsTankGunner() const;
 
 	// --- RETE (Net/EyeNet): ogni computer comanda il suo giocatore; gli altri sono "copie" ---
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -475,6 +484,11 @@ private:
 	void ApplyLimbsToInput();
 
 	TWeakObjectPtr<class AEyeVehicle> Driving;
+	TWeakObjectPtr<class AEyeVehicle> PassengerOf;
+	int32 PassengerSeat = 0;
+	float PassengerTime = 0.f;
+	float PassengerEyeH = 160.f;
+	void UpdatePassenger(float Dt);
 	void ReadInput(float Dt);
 	void UpdateMovement(float Dt);
 	void UpdateCamera(float Dt);

@@ -317,10 +317,18 @@ float AEyeVehicle::GroundAt(const FVector& XY, float FromZ, bool& bHit) const
 
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
-	if (!P || Driver.IsValid() || bWrecked) { return; }
+	if (!P || bWrecked) { return; }
+	// (Claude di Simo) c'e' gia' chi guida: si sale come PASSEGGERO (jeep e auto: si spara dal finestrino; carro: cannoniere)
+	if ((Driver.IsValid() && Driver.Get() != P) || (NetDriverPawn && NetDriverPawn != P))
+	{
+		const int32 S = FreePassengerSeat();
+		if (S <= 0) { P->ShowMessage(TEXT("NON C'E' PIU' POSTO"), 2.f); return; }
+		P->SetPassenger(this, S);
+		return;
+	}
+	if (Driver.IsValid()) { return; }
 	if (EyeNet::IsNet(this))
 	{
-		if (NetDriverPawn && NetDriverPawn != P) { P->ShowMessage(TEXT("C'E' GIA' QUALCUNO ALLA GUIDA"), 2.f); return; }
 		if (HasAuthority()) { NetDriverPawn = P; }
 		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_Drive(this, true); }
 	}
@@ -371,6 +379,52 @@ void AEyeVehicle::Exit()
 	P->Teleport(Out);
 	P->SetView(Yaw - 90.f, 0.f);
 	SetActorTickInterval(0.1f);
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) I PASSEGGERI
+// ----------------------------------------------------------------------
+int32 AEyeVehicle::FreePassengerSeat() const
+{
+	for (int32 s = 1; s <= GetPassengerSeats(); ++s)
+	{
+		const AEyeSurvivor* O = GetPassenger(s);
+		if (!O || O->IsDead()) { return s; }
+	}
+	return 0;
+}
+
+FVector AEyeVehicle::GetPassengerEye(int32 S, bool bLean) const
+{
+	if (Kind == EEyeVehicleKind::Tank)
+	{
+		// il cannoniere: dal secondo portello della torretta, accanto al capocarro
+		const USceneComponent* Frame = Turret ? Turret.Get() : Body.Get();
+		return Frame ? Frame->GetComponentTransform().TransformPosition(FVector(-10.f, 62.f, 120.f)) : GetActorLocation();
+	}
+	// jeep e auto: chi guida sta a sinistra davanti (Seat). 1 = davanti a destra, 2 = dietro a sinistra, 3 = dietro a destra
+	const float DY = FMath::Abs(Seat.Y);
+	FVector L(S == 1 ? Seat.X : Seat.X - 105.f, S == 2 ? -DY : DY, Seat.Z + (S == 1 ? 0.f : 6.f));
+	if (bLean)
+	{
+		// sporto dal finestrino del suo lato
+		L.Y += FMath::Sign(L.Y) * (HalfWid - DY + 30.f);
+		L.Z += 12.f;
+	}
+	return Body ? Body->GetComponentTransform().TransformPosition(L) : GetActorTransform().TransformPosition(L);
+}
+
+void AEyeVehicle::ServerSetPassenger(AEyeSurvivor* S, int32 InSeat, bool bOn)
+{
+	if (!S) { return; }
+	if (NetPassengers.Num() < GetPassengerSeats()) { NetPassengers.SetNum(GetPassengerSeats()); }
+	// chi si alza (o cambia posto) lascia libero il suo
+	for (TObjectPtr<AEyeSurvivor>& O : NetPassengers) { if (O == S) { O = nullptr; } }
+	if (!bOn || bWrecked || !NetPassengers.IsValidIndex(InSeat - 1)) { return; }
+	AEyeSurvivor* Was = NetPassengers[InSeat - 1];
+	if (Was && Was != S && !Was->IsDead()) { return; }   // occupato: chi arriva dopo restera' in piedi (lo vede da se')
+	NetPassengers[InSeat - 1] = S;
+	SetActorTickInterval(0.f);
 }
 
 void AEyeVehicle::Tick(float DeltaSeconds)
@@ -439,7 +493,7 @@ void AEyeVehicle::Drive(float Dt)
 		bHand = Down(EKeys::SpaceBar);
 		bBoost = Down(EKeys::LeftShift);
 		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F)) { Exit(); return; }
-		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { FireCannon(); }
+		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { if (GetPassenger(1)) { P->ShowMessage(TEXT("IL CANNONE LO USA IL CANNONIERE"), 1.5f); } else { FireCannon(); } }
 	}
 	if (bScriptDrive && P) { Thr = ScriptThrottle; St = ScriptSteer; }
 	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); }
@@ -656,7 +710,9 @@ void AEyeVehicle::Drive(float Dt)
 	// la torretta segue lo sguardo; la canna si alza e si abbassa
 	if (Turret)
 	{
-		const float WantYaw = P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
+		// (Claude di Simo) col cannoniere a bordo la torretta segue lui, non chi guida
+		const AEyeSurvivor* Gunner = GetPassenger(1);
+		const float WantYaw = Gunner ? FRotator::NormalizeAxis(Gunner->GetAnyView().Yaw - Yaw) : P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
 		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, 45.f * Dt);
 		Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f));
 		TArray<USceneComponent*> Kids;
@@ -801,7 +857,7 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeSurvivor* P = Driver.Get();
 	if (!W) { return; }
-	Reload = P ? 2.2f : 4.5f;
+	Reload = (P || Cast<AEyeSurvivor>(Who)) ? 2.2f : 4.5f;
 	++Net.Shots;
 	SeenShots = Net.Shots;
 	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
@@ -1019,6 +1075,7 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AEyeVehicle, Kind);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
+	DOREPLIFETIME(AEyeVehicle, NetPassengers);
 	DOREPLIFETIME(AEyeVehicle, Health);
 	DOREPLIFETIME(AEyeVehicle, bWrecked);
 	DOREPLIFETIME(AEyeVehicle, NetArmyTeam);

@@ -198,6 +198,11 @@ public:
 	UFUNCTION(Server, Reliable) void Server_Died(AActor* Killer);
 	/** Sali / scendi da un veicolo. */
 	UFUNCTION(Server, Reliable) void Server_Drive(AActor* Vehicle, bool bEnter);
+	/** (Claude di Simo) PASSEGGERI: mi siedo (o mi alzo) al posto Seat del veicolo. */
+	UFUNCTION(Server, Reliable) void Server_Ride(AActor* Vehicle, int32 Seat, bool bOn);
+	/** (Claude di Simo) il cannoniere del carro spara: il server lo gira a chi muove il carro. */
+	UFUNCTION(Server, Reliable) void Server_GunnerFire(AActor* Vehicle, FVector_NetQuantizeNormal Dir);
+	UFUNCTION(Client, Reliable) void Client_GunnerFire(AActor* Vehicle, FVector_NetQuantizeNormal Dir, AActor* Gunner);
 	/** Il veicolo che guidi: dove sta. */
 	UFUNCTION(Server, Unreliable) void Server_VehicleState(AActor* Vehicle, const FEyeNetVehicle& State);
 	/** Hai sparato: gli altri vedono e sentono. */

@@ -88,7 +88,7 @@ namespace EyeFaction
 }
 namespace EyePoseExtra
 {
-	enum : uint8 { OnShip = 1, Helm = 2, Cannon = 4 };
+	enum : uint8 { OnShip = 1, Helm = 2, Cannon = 4, Passenger = 8, SeatShift = 4, SeatMask = 48 };   // (Claude di Simo) Passenger: seduto su un veicolo (Pose.Vehicle), il posto in (Extra & SeatMask) >> SeatShift
 }
 
 namespace EyeLimb

@@ -1081,3 +1081,13 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   cannoniere) o sporgendosi dal finestrino con le loro.
 - File: `Terra/EyeVehicle.*`, `Terra/EyeSurvivor*.cpp/.h`, `Net/EyeNet.cpp` + `Terra/EyeTerraDirector.h` (due RPC nuove),
   `Net/EyeNetTypes.h` (EyePoseExtra::Passenger), `Net/EyeAvatar.*` (seduto con l'arma in mano).
+
+## 95 - Claude di Simo - FATTO (nota 94): PIU' PASSEGGERI SUI VEICOLI
+- Jeep e auto: 3 passeggeri oltre a chi guida; carro: 1 (il CANNONIERE: la torretta segue il suo sguardo, clic spara il
+  cannone; lo spara chi muove il carro, via `Server_GunnerFire`/`Client_GunnerFire`). Si sale con F su un veicolo che ha gia'
+  chi guida ("SALI COME PASSEGGERO"). I passeggeri sparano con le loro armi; mirando o sparando si sporgono dal finestrino.
+- Posti tenuti dal server: `AEyeVehicle::NetPassengers` (replicato), `ServerSetPassenger`, RPC `Server_Ride`.
+  Lato giocatore: `AEyeSurvivor::SetPassenger/UpdatePassenger`; in rete `EyePoseExtra::Passenger` + posto nei bit 16/32;
+  gli altri lo vedono seduto al suo posto con l'arma in mano (`FEyeAvatarIn::bSeated`).
+- Prova in rete: chi ospita `"/Game/Maps/Terra?listen" -nosteam -EyeRideTest`, chi entra `127.0.0.1 -nosteam -EyeRideTest`
+  (senza -nosteam chi ospita usa Steam e l'altro non entra). Esito: il server da' il posto 1, 0 cm dal sedile, si scende.

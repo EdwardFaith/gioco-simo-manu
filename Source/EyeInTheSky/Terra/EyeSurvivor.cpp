@@ -231,6 +231,11 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Lost = LostLimbs;
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
 	P.Vehicle = Driving.Get();
+	if (AEyeVehicle* PV = PassengerOf.Get())   // (Claude di Simo) passeggero: su quale veicolo e a che posto
+	{
+		P.Vehicle = PV;
+		P.Extra |= EyePoseExtra::Passenger | (uint8)((FMath::Clamp(PassengerSeat, 0, 3) << EyePoseExtra::SeatShift) & EyePoseExtra::SeatMask);
+	}
 	P.Faction = Faction;
 	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
 	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
@@ -341,6 +346,15 @@ void AEyeSurvivor::TickRemote(float Dt)
 			Rot = Q.Rotator();
 		}
 	}
+	// (Claude di Simo) PASSEGGERO: seduto al suo posto sulla copia del veicolo di questo computer (niente ritardi)
+	const AEyeVehicle* RideV = (Pose.Extra & EyePoseExtra::Passenger) ? Cast<AEyeVehicle>(Pose.Vehicle) : nullptr;
+	if (RideV)
+	{
+		const int32 RS = (Pose.Extra & EyePoseExtra::SeatMask) >> EyePoseExtra::SeatShift;
+		const bool bLean = RideV->GetKind() != EEyeVehicleKind::Tank && (Pose.Flags & EyePoseFlags::Aim);
+		New = RideV->GetPassengerEye(FMath::Max(1, RS), bLean) - FVector(0.f, 0.f, 160.f);
+		Rot = FRotator(0.f, Pose.Yaw, 0.f);
+	}
 	SetActorLocationAndRotation(New, Rot);
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
@@ -350,7 +364,8 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Gun = Pose.Gun;
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost;
-	A.bDriving = Pose.Vehicle != nullptr || (Pose.Extra & EyePoseExtra::Helm);
+	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->GetKind() == EEyeVehicleKind::Tank)) || (Pose.Extra & EyePoseExtra::Helm);
+	A.bSeated = RideV != nullptr;   // passeggero: seduto, ma con l'arma in mano
 	A.bPilot = (Pose.Extra & EyePoseExtra::Helm) != 0;
 	A.bHidden = false;
 	RemoteLastPos = Target;
@@ -1045,6 +1060,97 @@ void AEyeSurvivor::SetDriving(AEyeVehicle* V)
 	RefreshViewModel();
 }
 
+// (Claude di Simo) PASSEGGERI: seduto su un veicolo guidato da un altro. Il corpo resta attaccato al suo posto
+// (lo muove chi guida), si guarda in giro e si spara con le proprie armi sporgendosi dal finestrino;
+// sul carro il secondo posto e' il cannoniere (la torretta segue il suo sguardo, clic spara il cannone). F scende.
+void AEyeSurvivor::SetPassenger(AEyeVehicle* V, int32 Seat)
+{
+	AEyeVehicle* Old = PassengerOf.Get();
+	if (Old == V && Seat == PassengerSeat) { return; }
+	if (Old)
+	{
+		RemoveTickPrerequisiteActor(Old);
+		if (EyeNet::IsNet(this))
+		{
+			if (HasAuthority()) { Old->ServerSetPassenger(this, PassengerSeat, false); }
+			else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_Ride(Old, PassengerSeat, false); }
+		}
+		else { Old->ServerSetPassenger(this, PassengerSeat, false); }
+	}
+	PassengerOf = V;
+	PassengerSeat = V ? Seat : 0;
+	PassengerTime = 0.f;
+	if (V)
+	{
+		if (EyeNet::IsNet(this) && !HasAuthority())
+		{
+			if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_Ride(V, Seat, true); }
+		}
+		else { V->ServerSetPassenger(this, Seat, true); }
+		PassengerEyeH = FMath::Max(80.f, GetEye().Z - GetActorLocation().Z);
+		AddTickPrerequisiteActor(V);   // prima si muove il veicolo, poi io
+		bBuildMode = false;
+		const bool bGunner = V->GetKind() == EEyeVehicleKind::Tank;
+		ShowMessage(bGunner ? FString(TEXT("CANNONIERE: GUARDA PER GIRARE LA TORRETTA, CLIC SPARA IL CANNONE, F SCENDI"))
+			: FString(TEXT("PASSEGGERO: MIRA O SPARA E TI SPORGI DAL FINESTRINO, F SCENDI")), 5.f, true);
+		if (UEyeSfx* Snd = UEyeSfx::Get(this)) { Snd->Play2D(TEXT("impact_metal"), 0.4f, 1.f); }
+	}
+	else if (Old)
+	{
+		// giu' dalla portiera del proprio lato (o sul tetto se c'e' un muro: ci pensa il movimento a spingerti fuori)
+		const FVector Side = Old->GetActorRightVector() * ((Old->GetActorTransform().InverseTransformPosition(GetActorLocation()).Y >= 0.f) ? 1.f : -1.f);
+		Teleport(Old->GetActorLocation() + Side * 260.f + FVector(0.f, 0.f, 60.f));
+	}
+	RefreshViewModel();
+}
+
+bool AEyeSurvivor::IsTankGunner() const
+{
+	const AEyeVehicle* V = PassengerOf.Get();
+	return V && V->GetKind() == EEyeVehicleKind::Tank;
+}
+
+void AEyeSurvivor::UpdatePassenger(float Dt)
+{
+	AEyeVehicle* V = PassengerOf.Get();
+	if (!V) { return; }
+	PassengerTime += Dt;
+	// il veicolo esplode: si vola fuori
+	if (V->IsWrecked() || bDead)
+	{
+		SetPassenger(nullptr, 0);
+		return;
+	}
+	// il server dice che il posto e' di un altro (siamo saliti in due insieme): si scende
+	if (PassengerTime > 1.5f && EyeNet::IsNet(this) && V->GetPassenger(PassengerSeat) != this)
+	{
+		const int32 Other = V->FreePassengerSeat();
+		if (Other > 0 && Other != PassengerSeat) { SetPassenger(V, Other); }
+		else { ShowMessage(TEXT("NON C'E' PIU' POSTO"), 2.f); SetPassenger(nullptr, 0); }
+		return;
+	}
+	if (In.bUse && PassengerTime > 0.4f)
+	{
+		SetPassenger(nullptr, 0);
+		return;
+	}
+	const bool bLean = !IsTankGunner() && (In.bAim || In.bFire);
+	Teleport(V->GetPassengerEye(PassengerSeat, bLean) - FVector(0.f, 0.f, PassengerEyeH));
+	// il cannoniere: clic = il cannone (lo spara chi muove il carro)
+	if (IsTankGunner() && In.bFirePressed && !IsInMenu())
+	{
+		const FVector Dir = GetView().Vector();
+		if (!EyeNet::IsNet(this) || HasAuthority())
+		{
+			AEyeSurvivor* Drv = V->GetNetDriver();
+			AEyeTerraController* DrvPC = Drv ? Cast<AEyeTerraController>(Drv->GetController()) : nullptr;
+			if (DrvPC && !DrvPC->IsLocalController()) { DrvPC->Client_GunnerFire(V, Dir, this); }
+			else { V->GunnerFire(Dir, this); }
+		}
+		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_GunnerFire(V, Dir); }
+	}
+}
+
 FVector AEyeSurvivor::GetEye() const
 {
 	return Camera->GetComponentLocation();
@@ -1121,6 +1227,78 @@ void AEyeSurvivor::GiveAmmo(int32 Gun, int32 Amount)
 }
 
 // ----------------------------------------------------------------------
+// PROVA (Claude di Simo) -EyeRideTest: in rete. Chi ospita prende una jeep e gira in tondo; chi entra sale come
+// passeggero; tutti e due scrivono chi siede dove e fanno una foto.
+void AEyeSurvivor::UpdateRideTest()
+{
+	static const bool bRideTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRideTest"));
+	if (!bRideTest || bRemote || !IsReady() || bDead) { return; }
+	static float RT = 0.f;
+	static int32 Ph = 0;
+	static float LogT = 0.f;
+	RT += GetWorld()->GetDeltaSeconds();
+	const bool bHost = HasAuthority();
+	auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(Name, true, false); UE_LOG(LogTemp, Display, TEXT("EyeRideTest: foto %s"), Name); };
+	AEyeVehicle* Jeep = nullptr;
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->GetKind() == EEyeVehicleKind::Jeep && It->GetNetDriver()) { Jeep = *It; break; } }
+	LogT += GetWorld()->GetDeltaSeconds();
+	if (LogT > 3.f)
+	{
+		LogT = 0.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeRideTest: %s t=%.0f guida %d passeggero %d posto %d; jeep: guida %s, posti %s / %s / %s"), bHost ? TEXT("OSPITE") : TEXT("OSPITE-NO"), RT,
+			Driving.IsValid() ? 1 : 0, PassengerOf.IsValid() ? 1 : 0, PassengerSeat,
+			Jeep && Jeep->GetNetDriver() ? *Jeep->GetNetDriver()->GetName() : TEXT("-"),
+			Jeep && Jeep->GetPassenger(1) ? *Jeep->GetPassenger(1)->GetName() : TEXT("-"),
+			Jeep && Jeep->GetPassenger(2) ? *Jeep->GetPassenger(2)->GetName() : TEXT("-"),
+			Jeep && Jeep->GetPassenger(3) ? *Jeep->GetPassenger(3)->GetName() : TEXT("-"));
+	}
+	if (bHost)
+	{
+		if (Ph == 0 && RT > 20.f)
+		{
+			const FVector At = GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 600.f;
+			if (AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At, Yaw)) { V->Enter(this); UE_LOG(LogTemp, Display, TEXT("EyeRideTest: ospite alla guida")); }
+			Ph = 1;
+		}
+		else if (Ph == 1 && RT > 24.f && Driving.IsValid()) { Driving->SetScripted(0.35f, 0.25f); Ph = 2; }
+		else if (Ph == 2 && RT > 125.f && Driving.IsValid() && Driving->GetPassenger(1)) { SetView(Yaw + 75.f, -5.f); Ph = 3; }
+		else if (Ph == 3) { Shot(TEXT("Ride_Host")); Ph = 4; }
+		else if (Ph >= 2 && RT > 170.f) { FPlatformMisc::RequestExit(false); Ph = 9; }
+	}
+	else
+	{
+		if (Ph == 0 && RT > 30.f && Jeep)
+		{
+			Teleport(Jeep->GetActorLocation() + Jeep->GetActorRightVector() * 260.f + FVector(0, 0, 60.f));
+			Jeep->Enter(this);
+			UE_LOG(LogTemp, Display, TEXT("EyeRideTest: salgo, passeggero %d posto %d"), PassengerOf.IsValid() ? 1 : 0, PassengerSeat);
+			Ph = 1;
+		}
+		else if (Ph == 1 && RT > 40.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeRideTest: dopo 10 s passeggero %d, il server mi da' il posto %d, distanza dal posto %.0f cm"), PassengerOf.IsValid() ? 1 : 0,
+				PassengerOf.IsValid() && PassengerOf->GetPassenger(PassengerSeat) == this ? 1 : 0,
+				PassengerOf.IsValid() ? FVector::Dist(GetEye(), PassengerOf->GetPassengerEye(PassengerSeat, false)) : -1.f);
+			Shot(TEXT("Ride_Client"));
+			Ph = 2;
+		}
+		else if (Ph == 2 && RT > 50.f && PassengerOf.IsValid())
+		{
+			// girato verso chi guida (a sinistra)
+			SetView(Yaw - 80.f, -5.f);
+			Ph = 3;
+		}
+		else if (Ph == 3 && RT > 51.f) { Shot(TEXT("Ride_ClientDriver")); Ph = 4; }
+		else if (Ph == 4 && RT > 56.f)
+		{
+			SetPassenger(nullptr, 0);
+			UE_LOG(LogTemp, Display, TEXT("EyeRideTest: sceso, passeggero %d"), PassengerOf.IsValid() ? 1 : 0);
+			Ph = 5;
+		}
+		else if (Ph == 5 && RT > 70.f) { FPlatformMisc::RequestExit(false); Ph = 6; }
+	}
+}
+
 void AEyeSurvivor::UpdateUiTest()
 {
 	// PROVA (Claude di Simo) -EyeUiTest: foto del gioco, della scritta [F] davanti al ragno e di ogni scheda del suo menu
@@ -2668,6 +2846,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 
 	ReadInput(Dt);
 	UpdateUiTest();   // prova -EyeUiTest (anche coi menu aperti)
+	UpdateRideTest();   // prova -EyeRideTest (passeggeri in rete)
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)
@@ -2716,6 +2895,21 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateCamera(Dt);
 		UpdateLife(Dt);
 		UsePrompt.Reset();
+	}
+	else if (PassengerOf.IsValid())
+	{
+		// (Claude di Simo) PASSEGGERO: niente passi (il posto lo muove chi guida), ma si guarda, si spara, si vive
+		UpdateMenus(Dt);
+		UpdatePassenger(Dt);
+		if (PassengerOf.IsValid())
+		{
+			if (!IsTankGunner()) { UpdateWeapon(Dt); }
+			UpdateGrenades(Dt);
+			UpdateCamera(Dt);
+			UpdateViewModel(Dt);
+			UpdateLife(Dt);
+			UsePrompt = IsTankGunner() ? TEXT("[CLIC] CANNONE     [F] SCENDI") : TEXT("[F] SCENDI");
+		}
 	}
 	else
 	{
@@ -3111,7 +3305,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing;   // senza braccio destro l'arma e' caduta
+	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing;   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{

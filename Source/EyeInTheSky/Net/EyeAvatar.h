@@ -24,6 +24,8 @@ struct FEyeAvatarIn
 	bool bDriving = false;
 	/** (Claude di Simo) al posto di guida di una nave: mani su cloche (destra) e manetta (sinistra). */
 	bool bPilot = false;
+	/** (Claude di Simo) seduto da passeggero: gambe piegate, ma braccia e arma libere. */
+	bool bSeated = false;
 	bool bHidden = false;   // dentro il carro armato
 };
 

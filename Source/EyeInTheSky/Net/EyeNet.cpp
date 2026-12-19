@@ -621,6 +621,31 @@ void AEyeTerraController::Server_Drive_Implementation(AActor* Vehicle, bool bEnt
 	}
 }
 
+void AEyeTerraController::Server_Ride_Implementation(AActor* Vehicle, int32 Seat, bool bOn)
+{
+	if (AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle))
+	{
+		V->ServerSetPassenger(Cast<AEyeSurvivor>(GetPawn()), Seat, bOn);
+	}
+}
+
+void AEyeTerraController::Server_GunnerFire_Implementation(AActor* Vehicle, FVector_NetQuantizeNormal Dir)
+{
+	AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle);
+	AEyeSurvivor* Me = Cast<AEyeSurvivor>(GetPawn());
+	if (!V || !Me || V->GetPassenger(1) != Me) { return; }
+	// spara chi muove il carro: se lo guida un altro giocatore che entra, glielo si manda; se no lo fa chi ospita
+	AEyeSurvivor* Drv = V->GetNetDriver();
+	AEyeTerraController* DrvPC = Drv ? Cast<AEyeTerraController>(Drv->GetController()) : nullptr;
+	if (DrvPC && !DrvPC->IsLocalController()) { DrvPC->Client_GunnerFire(V, Dir, Me); }
+	else { V->GunnerFire(Dir, Me); }
+}
+
+void AEyeTerraController::Client_GunnerFire_Implementation(AActor* Vehicle, FVector_NetQuantizeNormal Dir, AActor* Gunner)
+{
+	if (AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle)) { V->GunnerFire(Dir, Gunner); }
+}
+
 void AEyeTerraController::Server_VehicleState_Implementation(AActor* Vehicle, const FEyeNetVehicle& State)
 {
 	AEyeVehicle* V = Cast<AEyeVehicle>(Vehicle);

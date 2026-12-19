@@ -610,7 +610,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	DeadAlpha = FMath::FInterpTo(DeadAlpha, bDead ? 1.f : 0.f, Dt, bDead ? 5.f : 10.f);
 	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
 	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
-	SitAlpha = FMath::FInterpTo(SitAlpha, In.bDriving ? 1.f : 0.f, Dt, 8.f);
+	SitAlpha = FMath::FInterpTo(SitAlpha, (In.bDriving || In.bSeated) ? 1.f : 0.f, Dt, 8.f);
 	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 14.f);
 	SwingT = FMath::Max(0.f, SwingT - Dt);
 	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)

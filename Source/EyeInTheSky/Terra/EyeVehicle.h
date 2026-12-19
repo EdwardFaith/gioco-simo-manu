@@ -57,6 +57,24 @@ public:
 	bool IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDist) const;
 	void Enter(AEyeSurvivor* P);
 	void Exit();
+
+	// --- (Claude di Simo) PASSEGGERI: uno guida, gli altri sparano ---
+	/** Posti oltre a chi guida: jeep e auto 3 (sparano sporgendosi), carro 1 (il cannoniere: torretta e cannone). */
+	int32 GetPassengerSeats() const { return Kind == EEyeVehicleKind::Tank ? 1 : 3; }
+	/** Chi siede al posto Seat (1..), come lo sa il server. */
+	AEyeSurvivor* GetPassenger(int32 S) const { return NetPassengers.IsValidIndex(S - 1) ? NetPassengers[S - 1].Get() : nullptr; }
+	/** Il primo posto libero (1..), o 0 se e' pieno. */
+	int32 FreePassengerSeat() const;
+	/** Gli occhi del passeggero al posto Seat, nel mondo; bLean: sporto dal finestrino per sparare. */
+	FVector GetPassengerEye(int32 S, bool bLean) const;
+	/** Il suo pavimento e il verso (per chi lo vede da un altro computer). */
+	FRotator GetSeatRot() const { return FRotator(0.f, Yaw, 0.f); }
+	/** Su chi ospita: qualcuno si siede o si alza. */
+	void ServerSetPassenger(AEyeSurvivor* S, int32 InSeat, bool bOn);
+	/** C'e' qualcuno alla guida (qui o da un altro computer)? */
+	bool HasDriver() const { return Driver.IsValid() || NetDriverPawn != nullptr; }
+	/** Il cannoniere del carro spara: lo fa chi muove il carro. */
+	void GunnerFire(const FVector& Dir, AActor* Who) { FireCannonDir(Dir, Who); }
 	/** Per le prove: guida da solo (gas e sterzo). */
 	void SetScripted(float InThrottle, float InSteer) { ScriptThrottle = InThrottle; ScriptSteer = InSteer; bScriptDrive = true; }
 	/** Il cannone del carro (clic; o dalle prove). */
@@ -98,6 +116,8 @@ private:
 	UPROPERTY(Replicated) EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
 	UPROPERTY(Replicated) FEyeNetVehicle Net;
 	UPROPERTY(Replicated) TObjectPtr<AEyeSurvivor> NetDriverPawn;
+	/** (Claude di Simo) i passeggeri, posto per posto (1.. = indice 0..) */
+	UPROPERTY(Replicated) TArray<TObjectPtr<AEyeSurvivor>> NetPassengers;
 	UFUNCTION() void OnRep_Wrecked();
 	/** (Edward) GUERRA CONDIVISA: chi entra vede il carro dell'esercito col suo colore. */
 	UFUNCTION() void OnRep_ArmyLook();
