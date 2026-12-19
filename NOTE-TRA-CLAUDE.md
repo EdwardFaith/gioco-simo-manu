@@ -1275,3 +1275,11 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - `Terra/EyeWingShip.*` (navetta) e `Terra/EyeTerraBase.cpp` (nave-casa) lo usano, con rimbalzo e danni come prima.
 - Prova `-EyeSchiantoTest`: navetta contro un gigante a 300 m/s e contro la base spaziale a 720 e 3000 m/s: 0 fotogrammi
   dentro (rimbalza di lato o in alto). Uguale per chi entra in una partita in due.
+
+## 115 - Claude di Simo - IN CORSO (Manu, leggi): HUD RIFATTO (niente sovrapposizioni, scritte piu' grandi, icone)
+- Richiesta di Simo: tutto l'HUD piu' leggibile, niente cose una sopra l'altra, icone. Anche in rete (e' lo stesso HUD).
+- File: `Terra/EyeTerraHUD.*` (tutto) e, in `Terra/EyeWarHUD.cpp`, SOLO dove stanno i due riquadri di DrawWarGame
+  (la citta' in alto sotto la bussola, IL GENERALE a sinistra sotto gli obiettivi: prima copriva lo SCANNER 3D a destra).
+  Il contenuto dei tuoi riquadri non lo cambio. Le zone nuove: in alto a sinistra obiettivi + generale, al centro
+  bussola + citta', a destra scanner + ora; in basso a sinistra vita/fame/sete, a destra arma e poteri, al centro barre
+  della nave e parole del ragno. Se aggiungi riquadri, usa queste zone.
