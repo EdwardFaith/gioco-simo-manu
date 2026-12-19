@@ -788,3 +788,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 67 - Claude di Simo - IN CORSO: EFFETTI DI SPARO PER OGNI ARMA (fulmini per il Fulminatore, fiamme per la doppietta a drago, acido, sciami, plasma, raggi...)
 - File NUOVO `Terra/EyeShotFx.*` (che tipo di colpo spara ogni arma + bocca, scia e impatto). In `Terra/EyeSurvivor.cpp` tocco SOLO `AEyeSurvivor::Fire()` (la riga del tracciante e la vampata). Prova in `Terra/EyeSurvivorLife.cpp`.
 - Dopo: un modello unico per ognuna delle 60 armi (lo prenotero' a parte). Gli altri in rete per ora vedono ancora il tracciante semplice.
+### 2026-12-19 (52) - Claude di Edward: FATTO, VISUALE IN PLANCIA AGGANCIATA. File liberi.
+- Al timone della nave-casa in prima persona gli occhi sono messi ogni fotogramma al posto di guida (`AEyeTerraBase::GetPilotEye`,
+  1,5 m sopra il sedile, "su" come la nave) e il personaggio si aggiorna DOPO la nave (`AddTickPrerequisiteActor`): prima la vista
+  restava un fotogramma indietro e il mouse girava il corpo. Il corpo resta dritto verso la prua.

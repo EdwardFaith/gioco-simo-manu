@@ -1619,6 +1619,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			if (!bTickAfterShip) { AddTickPrerequisiteActor(ShipB); bTickAfterShip = true; }
 			FVector PilotEye;
 			if (ShipB->GetPilotEye(PilotEye)) { Camera->SetWorldLocation(PilotEye); }
+			static const bool bCamLog = FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageTest"));
+			if (bCamLog) { static float CL = 0.f; CL += Dt; if (CL > 2.f) { CL = 0.f; FVector Cab; FRotator Lk; ShipB->GetShipCabin(Cab, Lk); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: occhi in plancia a %.0f cm dal sedile, corpo girato %.0f gradi dalla prua"), FVector::Dist(Camera->GetComponentLocation(), ShipB->FlyPoint(Cab)), FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw - ShipB->GetShipForward().Rotation().Yaw))); } }
 		}
 		else if (bTickAfterShip && ShipB == nullptr)
 		{
