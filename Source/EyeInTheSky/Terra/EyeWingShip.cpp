@@ -609,14 +609,15 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 			Me->ShowMessage(TEXT("SCHIANTO!"), 1.2f, true);
 		}
 	}
-	Pos += Vel * Dt;
-	// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI: ci si sbatte contro, non si passa
+	// (Claude di Simo) GIGANTI, CORAZZATE E BASE SPAZIALE SONO SOLIDI: ci si sbatte contro, non si passa (tutto il tratto del
+	// fotogramma, a passi corti: col turbo in orbita sono piu' di 10 m a fotogramma e si passava attraverso)
 	{
 		FVector N;
 		FVector C = Pos;
-		if (EyeSolid::PushOut(this, C, 450.f, nullptr, &N))
+		const bool bHit = EyeSolid::Sweep(this, C, Vel * Dt, 450.f, &N);
+		Pos = C;
+		if (bHit)
 		{
-			Pos = C;
 			const float Into = -FVector::DotProduct(Vel, N);
 			if (Into > 0.f)
 			{

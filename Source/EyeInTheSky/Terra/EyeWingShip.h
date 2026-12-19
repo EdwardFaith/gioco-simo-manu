@@ -86,6 +86,10 @@ public:
 	static AEyeWingShip* DebugCall(AEyeSurvivor* By, const FVector& At);
 	void DebugDock();
 	void DebugUndock();
+	/** (Claude di Simo) Per le prove: lanciata a questa velocita' (prua nella stessa direzione). */
+	FVector GetVelPublic() const { return Vel; }
+	bool IsFallingPublic() const { return bFalling; }
+	void DebugFly(const FVector& V) { Vel = V; Throttle = V.Size(); Rot = V.Rotation(); HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bAutopilot = true; ApplyTransform(); }
 	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
 	static void UpdateLandTest(AEyeTerraBase* Base);
 	/** -EyeBaseTest: le basi delle fazioni, due navi su piazzole diverse, si cammina sulla nave posata. */

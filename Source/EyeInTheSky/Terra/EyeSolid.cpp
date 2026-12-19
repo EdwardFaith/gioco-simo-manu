@@ -126,3 +126,48 @@ bool EyeSolid::PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Rad
 	if (bPushed) { Center = T.TransformPositionNoScale(L); }
 	return bPushed;
 }
+
+bool EyeSolid::Sweep(const UObject* Ctx, FVector& Pos, const FVector& Move, float Radius, FVector* OutNormal)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	const FVector A = Pos, B = Pos + Move;
+	const float Len = Move.Size();
+	// c'e' qualcosa di solido vicino al tratto? (se no, un controllo solo alla fine)
+	bool bNear = false;
+	if (World && Len > Radius * 0.5f)
+	{
+		for (TActorIterator<AEyeGiant> It(World); It && !bNear; ++It)
+		{
+			bNear = FMath::PointDistToSegment(It->GetActorLocation(), A, B) < 9000.f + Radius;
+		}
+		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(Ctx); SW && !bNear)
+		{
+			const int32 Cap = SW->FindCapitalNear((A + B) * 0.5f, Len * 0.5f + 45000.f + Radius);
+			bNear = Cap >= 0 && FMath::PointDistToSegment(SW->GetCapitalCenter(Cap), A, B) < 45000.f + Radius;
+		}
+		if (!bNear)
+		{
+			if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(Ctx); Sp && Sp->GetStation())
+			{
+				bNear = FMath::PointDistToSegment(Sp->GetStation()->GetCenter(), A, B) < 6000.f + Radius;
+			}
+		}
+	}
+	const int32 Steps = bNear ? FMath::Clamp(FMath::CeilToInt(Len / (Radius * 0.5f)), 1, 300) : 1;
+	static const bool bDbgS = FParse::Param(FCommandLine::Get(), TEXT("EyeSchiantoTest"));
+	if (bDbgS && Len > 500.f) { UE_LOG(LogTemp, Display, TEXT("EyeSchianto: tratto %.0f cm, vicino %d, passi %d, raggio %.0f, da %s"), Len, bNear ? 1 : 0, Steps, Radius, *A.ToCompactString()); }
+	for (int32 s = 1; s <= Steps; ++s)
+	{
+		FVector C = A + Move * (float(s) / Steps);
+		FVector N;
+		if (PushOut(Ctx, C, Radius, nullptr, &N))
+		{
+			if (bDbgS) { UE_LOG(LogTemp, Display, TEXT("EyeSchianto: COLPITO al passo %d/%d in %s, spinta %s"), s, Steps, *C.ToCompactString(), *N.ToCompactString()); }
+			Pos = C;
+			if (OutNormal) { *OutNormal = N; }
+			return true;
+		}
+	}
+	Pos = B;
+	return false;
+}

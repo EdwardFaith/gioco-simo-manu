@@ -1253,3 +1253,11 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   dopo il pavimento di bordo e ti cacciava dentro lo scafo salendo e scendendo.
 - `Space/EyeSpaceStation.*` (`PushSphere`) + `Terra/EyeSolid.cpp`: la base spaziale e' solida per navetta e nave-casa.
 - Prova `-EyeStationSolidTest`: navetta messa dentro la base, spinta fuori di 30 m; giu' sulla piazzola (ferma), su di nuovo.
+
+## 113 - Claude di Simo - FATTO: SCHIANTI IN VOLO (non si attraversa piu' niente anche andando forte). File liberi.
+- `Terra/EyeSolid.*`: `EyeSolid::Sweep` controlla tutto il tratto del fotogramma a passi corti (solo se c'e' un gigante,
+  una corazzata o la base spaziale vicino al tratto). Col turbo in orbita la navetta fa piu' di 10 m a fotogramma (in
+  ipervelocita' 100 m e oltre) e prima si controllava solo l'arrivo.
+- `Terra/EyeWingShip.*` (navetta) e `Terra/EyeTerraBase.cpp` (nave-casa) lo usano, con rimbalzo e danni come prima.
+- Prova `-EyeSchiantoTest`: navetta contro un gigante a 300 m/s e contro la base spaziale a 720 e 3000 m/s: 0 fotogrammi
+  dentro (rimbalza di lato o in alto). Uguale per chi entra in una partita in due.
