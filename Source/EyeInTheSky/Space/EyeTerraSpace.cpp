@@ -825,7 +825,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
 					{
-						Pi->TakeCannonball(S);
+						Pi->TakeCannonball(S); Pi->Provoke();
 						++GBallWhy[1];
 						// COLPI CHE SI SENTONO: il segno sul mirino; se affonda, un attimo al rallentatore e la camera trema
 						if (P) { P->MarkHit(Pi->IsSinking()); }

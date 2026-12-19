@@ -780,6 +780,7 @@ void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, AActor* By)
 {
 	if (bSinking) { return; }
+	if (By && By->IsA(AEyeSurvivor::StaticClass())) { bProvoked = true; }   // (Claude di Simo) l ha colpita un giocatore
 	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
 	const uint8* T = Cells.Find(Hit);
 	const FLinearColor Col = T ? BlockColor(*T) : FLinearColor(0.2f, 0.1f, 0.05f);
@@ -1249,7 +1250,8 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
 		bool bAim = false;
 		FVector AimAt = FVector::ZeroVector;
-		if (!bFriendly && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
+		const bool bHoldFire = !bFriendly && !bProvoked && AEyeTerraSpace::SpaceAlpha(this) > 0.5f;   // (Claude di Simo) nello spazio le fazioni nemiche non sparano per prime: solo dentro l atmosfera
+		if (!bFriendly && !bHoldFire && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
 		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); }
 		if (bAim && Time > NextBroadside)
 		{

@@ -356,7 +356,7 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
 		F.Pos += F.Vel * Dt;
 		F.FireT -= Dt;
 		const float D = FVector::Dist(F.Pos, Ship);
-		if (F.FireT <= 0.f && D < 70000.f)
+		if (F.FireT <= 0.f && D < 70000.f && F.bAngry)   // (Claude di Simo) nello spazio le fazioni non attaccano per prime
 		{
 			F.FireT = FMath::FRandRange(1.3f, 2.3f);
 			const FVector Lead = Ship + ShipVel * (D / BoltSpeed) + FMath::VRand() * 300.f;
@@ -453,6 +453,7 @@ bool AEyeSpaceHazards::ShotHit(const FVector& P)
 		FFighter& F = Fighters[i];
 		if (FVector::DistSquared(F.Pos, P) > FMath::Square(700.f)) { continue; }
 		F.HP -= 1.f;
+		for (FFighter& Other : Fighters) { if (Other.Faction == F.Faction) { Other.bAngry = true; } }   // colpito: ora la pattuglia risponde
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
 		if (F.Mesh) { F.Mesh->Blast(P, 200.f, true); }   // un buco vero nello scafo: i cubetti saltano via
 		if (F.HP <= 0.f || (F.Mesh && F.Mesh->Intact() < 0.45f))

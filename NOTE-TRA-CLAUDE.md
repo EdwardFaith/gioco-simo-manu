@@ -871,3 +871,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Righe piccole in `Space/EyeSpacePirates.cpp` (bordate solo se non siamo nello spazio), `Space/EyeSpaceHazards.*`
   (le pattuglie nello spazio sparano solo se le colpisci tu), `Terra/EyeSurvivor.cpp` (TakeDamage e vita che torna),
   `Terra/EyeTerraBase.cpp` (DamageShip un po' piu' leggero). Non tocco EyeTerraEnemy.
+
+## 77 - Claude di Simo - FATTO: NELLO SPAZIO LE FAZIONI NEMICHE NON SPARANO PER PRIME + GIOCO PIU' FACILE (76). File liberi.
+- Navi pirata/incrociatori nemici: nello spazio (SpaceAlpha > 0,5) non sparano alla nave-casa; dentro l'atmosfera si'.
+  Se un giocatore le colpisce (cannoni o TakeHit da AEyeSurvivor) diventano `bProvoked` e sparano anche nello spazio.
+  Fra pirati di fazioni diverse si sparano come prima.
+- Pattuglie di caccia (`EyeSpaceHazards`, solo nello spazio): sparano solo dopo che ne colpisci uno (`bAngry`).
+- Piu' facile: danni al giocatore x0,25 (era 0,35), la vita torna dopo 2 s a 20/s (era 3 s a 14/s, fame/sete > 10),
+  la nave-casa prende il 60% dei danni, a terra al massimo 3 nemici insieme di giorno e 4 di notte (era 5 e 6).

@@ -575,7 +575,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 				SpawnEnemy(EEyeEnemyKind::Mourner, Spot);
 			}
 		}
-		else if (Hostile < (bHomePlanet ? 1 : (bNightSpawn ? 6 : 5)))
+		else if (Hostile < (bHomePlanet ? 1 : (bNightSpawn ? 4 : 3)))   // (Claude di Simo) FACILE: meno nemici insieme (era 6 e 5)
 		{
 			float R = FMath::FRand();
 			EEyeEnemyKind K = EEyeEnemyKind::Raider;

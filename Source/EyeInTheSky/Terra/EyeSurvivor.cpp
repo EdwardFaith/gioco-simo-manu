@@ -2378,7 +2378,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
-	Damage *= 0.35f;   // FACILE (per provare): un terzo dei danni
+	Damage *= 0.25f;   // FACILE: un quarto dei danni (Claude di Simo: era 0,35)
 	if (ShieldTime > 0.f) { GainPowerXP(EyeItems::P_Shield, Damage * 0.1f); Damage *= GetPowerRank(EyeItems::P_Shield) >= MaxPowerRank ? 0.f : 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
 	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
 	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
@@ -2597,9 +2597,9 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	SendPose(Dt);
 
 	// Vita che torna se nessuno ti colpisce per un po' (e se non hai fame ne' sete)
-	if (!bDead && Time - LastHurt > 3.f && Health < 100.f && Hunger > 15.f && Thirst > 15.f)   // FACILE: si guarisce prima
+	if (!bDead && Time - LastHurt > 2.f && Health < 100.f && Hunger > 10.f && Thirst > 10.f)   // FACILE: si guarisce prima (Claude di Simo: dopo 2 s, 20 al secondo)
 	{
-		Health = FMath::Min(100.f, Health + 14.f * Dt);
+		Health = FMath::Min(100.f, Health + 20.f * Dt);
 	}
 	DamageFlash = FMath::Max(0.f, DamageFlash - Dt * 1.2f);
 	GlareAmount = FMath::Max(0.f, GlareAmount - Dt * 0.5f);
