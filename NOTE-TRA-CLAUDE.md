@@ -809,3 +809,21 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 ## 70 - Claude di Simo - IN CORSO: UN MODELLO UNICO PER OGNI ARMA DELL'ARSENALE (le 60)
 - File NUOVO `Terra/EyeGunModels.cpp` (AEyeSurvivor::RebuildGunKit: nasconde il modello base del posto e costruisce quello dell'arma, mani e mira restano dove sono). In `Terra/EyeSurvivor.h` aggiungo la dichiarazione e pochi campi; UNA riga in `Terra/EyeSurvivorClass.cpp` (fine di ApplyGunLook). Prova in `Terra/EyeSurvivorLife.cpp`.
 - I pezzi nuovi NON si ricolorano con la fazione (ogni arma ha i suoi colori). Il passaggio di Gioco/ alle release (69) e' pronto sul ramo `gioco-release` ma NON attivo: finche' non lo dico, Gioco/ si aggiorna come prima.
+
+## 71 - Claude di Manu - IN CORSO: GUERRA GALATTICA (rifacimento grosso chiesto dall'utente)
+Cosa: 15 pianeti (3 case + 12 da colonizzare); ogni pianeta ha CITTA' ENORMI (quante dipende dal pianeta), ogni citta'
+ha i suoi PUNTI (quartieri, palazzo del governo al centro, forti di cintura): prendi tutti i punti = citta' tua, tutte le
+citta' = pianeta tuo. Le fazioni partono ognuna dal suo pianeta e colonizzano il sistema da sole (offensive, riserve,
+piu' punti = piu' rinforzi); la guerra va avanti anche dove non c'e' nessuno (simulata). Vicino ai giocatori la battaglia
+e' vera: FOLLA di 1000+ soldati e carri (mesh istanziate, i vicini diventano nemici veri), ondate, IA di squadra.
+Il giocatore e' il GENERALE: ordini F1-F4 + ruota del generale (BLOC MAIUSC), punti comando, rinforzi, carri,
+bombardamento, cannoniera; mappa della guerra galattica nella mappa (M). Tutto in rete (decide chi ospita).
+File NUOVI: `Terra/EyeConquest.*` (citta', punti, stato, simulazione), `Terra/EyeHorde.*` (la folla delle battaglie),
+`Terra/EyeGeneral.cpp` (ordini e supporti), `Terra/EyeWarHUD.cpp` (schermo e mappa della guerra).
+RIFACCIO: `Terra/EyeWar.*` (le basi PlanetSide diventano i forti delle citta').
+TOCCO POCO: `Terra/EyeTerraGen.h/.cpp` + `EyeTerraGenPlaces.cpp` (15 pianeti, citta' grandi scelte per pianeta, forti
+vicino alle citta', palazzi coi materiali del pianeta), `Net/EyeNet.*` + `Net/EyeNetTypes.h` (stato della conquista,
+pacchetti della folla), `Terra/EyeTerraDirector.h` (2 RPC sul controller, dichiarazioni dell'HUD; proiettili con la fazione),
+`Terra/EyeTerraDirector.cpp` (UpdateWar vecchia spenta, proiettili), `Terra/EyeTerraHUD.cpp` (2-3 righe che chiamano i miei
+disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpiscono la folla), `Terra/EyeSurvivor.cpp`
+(Simo: SOLO poche righe in Fire() per colpire la folla, come le navi del cielo, e UNA nell'input per la ruota del generale).
