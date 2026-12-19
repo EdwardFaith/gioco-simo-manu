@@ -19,6 +19,7 @@
 #include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "ProceduralMeshComponent.h"
 
 using namespace EyeTerra;
@@ -669,6 +670,9 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	// (Edward) un blocco tolto qui: dopo si guarda se quello che ci poggiava resta appeso (chi arriva dalla rete
 	// no: il crollo lo fa il computer dove e' successo, e manda i blocchi caduti)
 	if (Type == 0 && !EyeNet::IsApplying() && !AEyeCitizens::IsRestoring() && PendingCollapse.Num() < 60000) { PendingCollapse.Add(V); }
+	// (Claude di Simo) i muri portanti: cosa e' stato rotto (non i pezzi che cadono: quelli non reggevano niente sotto)
+	if (Type == 0 && !bLoadFalling && !EyeNet::IsApplying() && !AEyeCitizens::IsRestoring() && Broken.Num() < 300000) { Broken.Add(V); }
+	else if (Type != 0) { Broken.Remove(V); }
 	// in rete: gli altri devono saperlo (a meno che non arrivi proprio da loro)
 	if (!EyeNet::IsApplying() && bNetSync)
 	{
@@ -955,6 +959,8 @@ void AEyeVoxelWorld::UpdatePendingCollapse()
 		}
 	}
 	CheckCollapse(Seeds);
+	// (Claude di Simo) poi i muri portanti dei palazzi colpiti (pochi per volta)
+	for (const FIntVector& S : Seeds) { if (LoadSeeds.Num() < 48) { LoadSeeds.Add(S); } }
 }
 
 void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
@@ -1618,6 +1624,25 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 	UpdateColumns(Now);
 	FinishMeshes(48);
 	UpdatePendingCollapse();
+	// (Claude di Simo) prova dei muri portanti
+	static const bool bLoadTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLoadTest"));
+	if (bLoadTest)
+	{
+		static float LT = 0.f; static int32 LStep = 0;
+		LT += DeltaSeconds;
+		APawn* LP = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
+		if (LStep == 0 && LT > 25.f && LP) { LStep = DebugBlowGroundFloor(LP->GetActorLocation()) > 0 ? 1 : 0; if (!LStep) { LT = 15.f; } else { LT = 0.f; } }
+		if (LStep == 1 && LT > 2.f && LP) { LStep = 2; FVector At = LP->GetActorLocation(); if (Falling.Num()) { At = Falling[0].Origin; } if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->ConsoleCommand(TEXT("HighResShot 1")); } }
+		if (LStep == 2 && LT > 12.f) { LStep = 3; UE_LOG(LogTemp, Display, TEXT("EyeLoadTest: palazzi crollati %d, pezzi che cadono ancora %d"), LoadCollapses, Falling.Num()); FPlatformMisc::RequestExit(false); }
+	}
+	// (Claude di Simo) i muri portanti: un palazzo ogni 0,2 s
+	LoadTimer -= DeltaSeconds;
+	if (LoadSeeds.Num() && LoadTimer <= 0.f && !Frame)
+	{
+		LoadTimer = 0.2f;
+		const FIntVector S = LoadSeeds.Pop(EAllowShrinking::No);
+		CheckLoad(S);
+	}
 	UpdateFalling(FMath::Min(DeltaSeconds, 0.05f));
 	if (!bSuspended)
 	{
@@ -1792,4 +1817,173 @@ void AEyeVoxelWorld::ApplyRemoteVoxel(const FIntVector& V, uint8 Type)
 		return;
 	}
 	SetVoxel(V, Type);
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) I MURI PORTANTI
+// Un palazzo e' l'insieme dei blocchi costruiti attaccati fra loro sopra il terreno (strade e terreno esclusi). Piano per
+// piano si confronta quanti blocchi ci sono adesso con quanti ce n'erano (adesso + quelli rotti, `Broken`): se a un piano
+// resta meno del 45% e sopra c'e' abbastanza peso, quel piano cede e tutto quello che sta sopra crolla a lastre.
+// ----------------------------------------------------------------------
+int32 AEyeVoxelWorld::TopAt(int32 X, int32 Y) const
+{
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(X, ChunkSize), FloorDiv(Y, ChunkSize)));
+	if (!C || !C->bGenerated || C->TopZ.Num() != ChunkSize * ChunkSize) { return WorldHeight; }
+	return C->TopZ[Mod(X, ChunkSize) + Mod(Y, ChunkSize) * ChunkSize];
+}
+
+namespace
+{
+	/** Fa parte di un palazzo? (no terreno, piante, carne, macerie) */
+	bool IsLoadBlock(uint8 T)
+	{
+		T &= 0x7F;
+		switch (T)
+		{
+		case Air: case Bedrock: case Dirt: case AshGrass: case RedGrass: case Rock: case DarkRock: case Ash: case AshSnow:
+		case Bark: case LeafDark: case FungusCap: case FungusGlow: case PaleCap: case EyeWhite: case Iris: case Pupil: case IrisGold:
+		case ToxicGoo: case Flesh: case FleshDark: case Vein: case Bone: case Coral: case JellyGlow: case Moss: case Sand:
+		case Ice: case Crystal: case Seaweed: case Pebbles: case Oil: case Rubble: case Ember:
+			return false;
+		default:
+			return true;
+		}
+	}
+}
+
+void AEyeVoxelWorld::CheckLoad(const FIntVector& Start)
+{
+	constexpr int32 Limit = 60000;
+	const uint8 T0 = GetVoxel(Start);
+	if (T0 == 0 || T0 == 255 || !IsLoadBlock(T0) || Start.Z <= TopAt(Start.X, Start.Y)) { return; }
+	// il palazzo
+	TArray<FIntVector> Stack;
+	TSet<FIntVector> Seen;
+	Stack.Add(Start);
+	Seen.Add(Start);
+	static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
+	while (Stack.Num())
+	{
+		const FIntVector V = Stack.Pop(EAllowShrinking::No);
+		for (const FIntVector& O : Order)
+		{
+			const FIntVector N = V + O;
+			if (Seen.Contains(N)) { continue; }
+			const uint8 T = GetVoxel(N);
+			if (T == 255) { return; }   // il palazzo finisce dove il mondo non c'e': meglio non toccarlo
+			if (T == 0 || !IsLoadBlock(T) || N.Z <= TopAt(N.X, N.Y)) { continue; }
+			Seen.Add(N);
+			Stack.Add(N);
+		}
+		if (Seen.Num() > Limit) { return; }
+	}
+	if (Seen.Num() < 300) { return; }
+	// piano per piano: quanti blocchi ci sono, quanti ce n'erano
+	FIntVector Min(INT32_MAX), Max(INT32_MIN);
+	for (const FIntVector& V : Seen) { Min = Min.ComponentMin(V); Max = Max.ComponentMax(V); }
+	if (Max.Z - Min.Z < 6) { return; }
+	TArray<int32> Now, Was;
+	Now.Init(0, Max.Z - Min.Z + 1);
+	Was.Init(0, Max.Z - Min.Z + 1);
+	for (const FIntVector& V : Seen) { ++Now[V.Z - Min.Z]; }
+	for (const FIntVector& B : Broken)
+	{
+		if (B.X < Min.X || B.X > Max.X || B.Y < Min.Y || B.Y > Max.Y || B.Z < Min.Z || B.Z > Max.Z) { continue; }
+		if (B.Z <= TopAt(B.X, B.Y)) { continue; }
+		++Was[B.Z - Min.Z];
+	}
+	// i blocchi tolti dai seed di altri palazzi vicini: li togliamo dalla coda (questo e' gia' controllato)
+	LoadSeeds.RemoveAll([&](const FIntVector& S) { return S.X >= Min.X - 1 && S.X <= Max.X + 1 && S.Y >= Min.Y - 1 && S.Y <= Max.Y + 1 && S.Z >= Min.Z - 1 && S.Z <= Max.Z + 1; });
+	int32 Above = Seen.Num();
+	int32 Cut = -1;
+	for (int32 z = 0; z < Now.Num(); ++z)
+	{
+		Above -= Now[z];
+		const int32 Orig = Now[z] + Was[z];
+		if (Orig >= 12 && Was[z] >= 6 && Now[z] < Orig * 0.45f && Above >= 150) { Cut = z; break; }
+	}
+	if (Cut < 0 && FParse::Param(FCommandLine::Get(), TEXT("EyeLoadTest")) && Seen.Num() > 1000)
+	{
+		FString Lv; for (int32 z = 0; z < FMath::Min(6, Now.Num()); ++z) { Lv += FString::Printf(TEXT(" %d/%d"), Now[z], Now[z] + Was[z]); }
+		UE_LOG(LogTemp, Display, TEXT("EyeLoad: regge (%d blocchi, piani:%s)"), Seen.Num(), *Lv);
+	}
+	if (Cut < 0) { return; }
+	// crolla tutto da li' in su: a lastre di 8 piani, prima quelle in basso
+	const int32 ZC = Min.Z + Cut;
+	TMap<int32, TArray<FIntVector>> Bands;
+	for (const FIntVector& V : Seen) { if (V.Z >= ZC) { Bands.FindOrAdd((V.Z - ZC) / 8).Add(V); } }
+	TArray<int32> Keys;
+	Bands.GetKeys(Keys);
+	Keys.Sort();
+	int32 Total = 0;
+	{
+		TGuardValue<bool> Guard(bLoadFalling, true);
+		for (int32 k : Keys) { Total += Bands[k].Num(); SpawnFalling(Bands[k]); }
+	}
+	// i rotti di questo palazzo non servono piu'
+	for (auto It = Broken.CreateIterator(); It; ++It)
+	{
+		const FIntVector& B = *It;
+		if (B.X >= Min.X && B.X <= Max.X && B.Y >= Min.Y && B.Y <= Max.Y && B.Z >= ZC) { It.RemoveCurrent(); }
+	}
+	++LoadCollapses;
+	const FVector Mid = (FVector(Min + Max) * 0.5f + FVector(0.5f)) * VoxelSize;
+	AEyeSurvivor::Shake(this, Mid, 1.2f, 15000.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		// il piano che cede: uno sbuffo di polvere e calcinacci tutto attorno
+		const float ZW = (ZC + 0.5f) * VoxelSize;
+		for (int32 k = 0; k < 10; ++k)
+		{
+			const FVector P(FMath::FRandRange(float(Min.X), float(Max.X + 1)) * VoxelSize, FMath::FRandRange(float(Min.Y), float(Max.Y + 1)) * VoxelSize, ZW);
+			FX->Smoke(P, 6, 260.f, FLinearColor(0.32f, 0.3f, 0.27f), 7.f, 220.f);
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeLoad: il piano %d ha ceduto (%d di %d blocchi rimasti): crollano %d blocchi in %d lastre"), ZC, Now[Cut], Now[Cut] + Was[Cut], Total, Keys.Num());
+}
+
+// -EyeLoadTest: trova un palazzo vicino, gli toglie i muri del piano terra e guarda se crolla
+int32 AEyeVoxelWorld::DebugBlowGroundFloor(const FVector& Near)
+{
+	const FIntVector C0 = ToVoxel(Near);
+	TSet<FIntVector> Tried;
+	for (int32 R = 4; R < 700; R += 3)
+	{
+		for (int32 a = 0; a < 32; ++a)
+		{
+			const float Ang = a * PI / 16.f;
+			const int32 X = C0.X + FMath::RoundToInt(FMath::Cos(Ang) * R), Y = C0.Y + FMath::RoundToInt(FMath::Sin(Ang) * R);
+			const int32 Top = TopAt(X, Y);
+			if (Top >= WorldHeight - 30) { continue; }
+			const FIntVector S(X, Y, Top + 12);
+			if (Tried.Contains(S)) { continue; }
+			if (!IsLoadBlock(GetVoxel(S)) || !IsLoadBlock(GetVoxel(FIntVector(X, Y, Top + 1)))) { continue; }
+			// il palazzo
+			TArray<FIntVector> Stack; TSet<FIntVector> Seen;
+			Stack.Add(S); Seen.Add(S);
+			static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
+			while (Stack.Num() && Seen.Num() < 60000)
+			{
+				const FIntVector V = Stack.Pop(EAllowShrinking::No);
+				for (const FIntVector& O : Order)
+				{
+					const FIntVector N = V + O;
+					if (Seen.Contains(N)) { continue; }
+					const uint8 T = GetVoxel(N);
+					if (T == 0 || T == 255 || !IsLoadBlock(T) || N.Z <= TopAt(N.X, N.Y)) { continue; }
+					Seen.Add(N); Stack.Add(N);
+				}
+			}
+			Tried.Append(Seen);
+			int32 MaxZ = 0; for (const FIntVector& V : Seen) { MaxZ = FMath::Max(MaxZ, V.Z); }
+			if (Seen.Num() < 3000 || Seen.Num() >= 60000 || MaxZ - Top < 25) { continue; }
+			int32 MinZ = INT32_MAX;
+			for (const FIntVector& V : Seen) { MinZ = FMath::Min(MinZ, V.Z); }
+			int32 Gone = 0;
+			for (const FIntVector& V : Seen) { if (V.Z <= MinZ + 2 && FMath::FRand() < 0.8f) { SetVoxel(V, 0); ++Gone; } }
+			UE_LOG(LogTemp, Display, TEXT("EyeLoadTest: palazzo di %d blocchi a %s, tolti %d blocchi del piano terra"), Seen.Num(), *(FVector(S) * VoxelSize).ToString(), Gone);
+			return Seen.Num();
+		}
+	}
+	return 0;
 }

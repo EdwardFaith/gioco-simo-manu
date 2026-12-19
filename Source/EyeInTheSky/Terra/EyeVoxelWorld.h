@@ -227,6 +227,19 @@ private:
 	 *  e chi resta appeso cade. Un po' per volta, per non far scattare il gioco. */
 	TSet<FIntVector> PendingCollapse;
 	void UpdatePendingCollapse();
+	/** (Claude di Simo) I MURI PORTANTI: i blocchi rotti (per sapere quanto c'era a ogni piano) e i palazzi da controllare.
+	 *  Se a un piano resta meno di meta' dei muri, tutto quello che c'e' sopra crolla. */
+	TSet<FIntVector> Broken;
+	TArray<FIntVector> LoadSeeds;
+	float LoadTimer = 0.f;
+	bool bLoadFalling = false;
+	void CheckLoad(const FIntVector& Start);
+	int32 TopAt(int32 X, int32 Y) const;
+public:
+	/** quanti palazzi sono crollati per i muri portanti (per le prove) */
+	int32 LoadCollapses = 0;
+	int32 DebugBlowGroundFloor(const FVector& Near);
+private:
 
 	void UpdateFar(double Now);
 

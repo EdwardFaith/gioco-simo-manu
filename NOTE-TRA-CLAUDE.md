@@ -1110,3 +1110,36 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Tocco: `Terra/EyeWar.*` (LiveCapture -> LiveRound, OnUnitLost conta le uccisioni), `Net/EyeNetTypes.h` (FEyeNetCityRound
   in FEyeNetConquest), `Terra/EyeWarHUD.cpp` (via le lettere A-E: il riquadro della battaglia col tempo e i punti).
   Le bandiere dei punti restano solo come segno di chi tiene la citta' (senza lettere).
+
+## 98 - Claude di Simo - IN CORSO (Edward, leggi): CROLLI DEI PALAZZI COI MURI PORTANTI
+- Oltre al "niente blocchi sospesi" di Edward (CheckCollapse, resta com'e'): ogni piano di un palazzo regge quello che ha sopra
+  solo se gli restano abbastanza muri. Se a un piano manca piu' di meta' di quello che c'era (rotto da spari/esplosioni), tutto
+  quello che sta sopra crolla a lastre, piano dopo piano, con polvere e botti.
+- Tocco `Terra/EyeVoxelWorld.*` (di Edward): un insieme dei blocchi rotti (`Broken`), `CheckLoad` chiamata da
+  UpdatePendingCollapse a piccole dosi, e piu' polvere quando cade un pezzo grosso. Il resto del file non lo cambio.
+- Gia' fatto (locale, arriva col push finale): giganti e corazzate che cadono sfondano i palazzi ed esplodono a terra.
+
+## 99 - Claude di Simo - FATTO (96, 97, 98): NAVI, SCUDI, CARRI, GIGANTI, CORAZZATE, AMICI, CITTA' A TEMPO, MURI PORTANTI. File liberi.
+- COLPI DELLE NAVI (`Space/EyeTerraSpace.cpp` UpdateBalls): esplodono su nemici, veicoli, persone, navette degli altri e blocchi
+  (il cratere subito). Texture ferme sulle cose che si muovono: `M_VoxelShip` in `Terra/EyeBlocks.cpp` (Edward: solo il nome
+  del materiale), `Terra/EyeGiant.cpp`, i pezzi che cadono in `Terra/EyeVoxelWorld.cpp`.
+- NAVI DEI GIOCATORI DISTRUTTIBILI: nave-casa con SCUDO (barra blu sopra lo scafo; finche' c'e' non si rompe niente; torna dopo
+  4 s) - `Terra/EyeTerraBase.*`, `Terra/EyeShipVoyage.cpp`. Navetta (`Terra/EyeWingShip.*`): scudo + scafo, a zero precipita
+  (motori abbattuti) e si schianta; in rete i colpi passano da `Server_WingHit/Client_WingHit` (EyeTerraDirector.h, Net/EyeNet.cpp).
+  I caccia nemici (`Space/EyeSpaceHazards.cpp`) e le palle nemiche danneggiano di nuovo le navi. CHIAVI: la nave-casa la guida
+  solo chi ospita, ognuno guida la sua navetta.
+- CARRI piu' deboli (1600 / 500 vita, colpo 160/70) e colpibili dai proiettili (`AEyeVehicle::RayHit`, `Terra/EyeVehicle.*`,
+  `Terra/EyeSurvivor.cpp` Fire).
+- GIGANTI (`Terra/EyeGiant.*`): solidi (non ci si passa dentro), gamba rotta = crolla, occhi rotti = si spegne e ci si sale (F),
+  si guida da una CABINA nella testa (raggio dagli occhi col sinistro). Quando cade a terra sfonda i palazzi con 5 esplosioni.
+- CORAZZATE (`Terra/EyeSkyWar.*`, `Space/EyeSpacePirates.*`): conquistata la nave, la POLTRONA DEL COMANDANTE (F) la fa guidare
+  (W/S, A/D, spazio/ctrl, bordata col sinistro), cabina sul ponte. Quando cade si schianta e sfonda la citta' sotto.
+- `AEyeSurvivor::SetSeatCam` (camera della cabina, nasconde l'arma). LISTA AMICI: F10 (`Terra/EyeFriendList.*`, segno sempre
+  visibile anche se di altre fazioni, salvato in `Saved/amici-segnati.txt`).
+- CITTA' INTERA COME ZONA (Manu): niente piu' lettere A-E nel pannello; dove si combatte davvero parte la BATTAGLIA A TEMPO
+  (10 min: punti per truppe in citta', uccisioni, difesa), chi vince prende tutta la citta' (`AEyeWar::LiveRound`,
+  `FEyeNetCityRound` in `FEyeNetConquest::Rounds`, `Terra/EyeWarHUD.cpp`). Lontano dai giocatori resta la guerra calcolata.
+- MURI PORTANTI (Edward): `AEyeVoxelWorld::CheckLoad` - se a un piano di un palazzo resta meno del 45% dei blocchi che c'erano,
+  tutto sopra crolla a lastre di 8 piani (polvere, scossa, chi sta sotto viene schiacciato come prima).
+- Prove: `-EyeShipShotTest`, `-EyeGiantPilotTest`, `-EyeCorazzataTest -EyeCommandTest`, `-EyeGalaxyTest -EyeRoundTest`
+  (battaglia di 25 s), `-EyeLoadTest` (toglie il piano terra a un palazzo vicino: crollati 20751 blocchi in 11 lastre).
