@@ -18,4 +18,6 @@ namespace EyePlanetMap
 	EYEINTHESKY_API const TArray<FLinearColor>& Colors(const EyeTerra::FGenerator& Gen, int32 Planet, int32& OutN);
 	/** Punto del mondo -> longitudine/latitudine (radianti) sul globo del suo pianeta. */
 	EYEINTHESKY_API void ToLonLat(const FVector& World, int32 Planet, float& OutLon, float& OutLat);
+	/** (Manu) Il contrario: da lon/lat al punto del mondo (Z = 0). Per il puntino messo sulla mappa. */
+	EYEINTHESKY_API FVector FromLonLat(int32 Planet, float Lon, float Lat);
 }

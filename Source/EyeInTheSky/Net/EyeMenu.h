@@ -40,6 +40,11 @@ private:
 	/** DIARIO DI BORDO: i mondi toccati e le imprese, scritti come un vecchio libro di bordo. */
 	void AddDiary();
 	static int32 GetSetting(const TCHAR* Key, int32 Default);
+	/** (Manu) LA GRAFICA: 0 bassa, 1 media, 2 alta (salvata). Apply la mette in funzione; -EyeGrafica=N per le prove. */
+public:
+	static int32 GetGraphics();
+	static void ApplyGraphics(int32 Level);
+private:
 	static void SetSetting(const TCHAR* Key, int32 Value);
 	void ShowPage(EPage P);
 	void RebuildFound();

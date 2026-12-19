@@ -285,7 +285,6 @@ namespace EyeTerra
 				const int32 Pl0 = PlanetAt(CellX * WarCell + WarCell / 2);
 				for (const FCity& C : WarCities(Pl0))
 				{
-					if (C.Center == FIntPoint(0, 0)) { continue; }   // la citta' di casa non ha forti (la' c'e' il bunker)
 					for (int32 k = 0; k < FortsPerCity && !bSpot; ++k)
 					{
 						const FIntPoint F = CityFortSpot(C, k);
@@ -307,7 +306,7 @@ namespace EyeTerra
 				if (!PlaceOk(X, Y, Radius + 4, Ground)) { continue; }
 				// lontano dalle basi-casa delle fazioni (li' si e' al sicuro) e dagli altri luoghi
 				bool bClear = true;
-				for (const FPlace& Home : Homes) { bClear &= FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() > Home.Radius + Radius + 420.f; }
+				for (const FPlace& Home : Homes) { bClear &= FVector2f(Home.Center.X - X, Home.Center.Y - Y).Size() > Home.Radius + Radius + (Home.BaseIndex == 0 ? 60.f : 420.f); }
 				for (int32 cy = FloorDiv(Y, PlaceCell) - 1; cy <= FloorDiv(Y, PlaceCell) + 1 && bClear; ++cy)
 				for (int32 cx = FloorDiv(X, PlaceCell) - 1; cx <= FloorDiv(X, PlaceCell) + 1 && bClear; ++cx)
 				{
@@ -368,6 +367,7 @@ namespace EyeTerra
 			return false;   // troppo vicino al mare: la sala sarebbe allagata
 		}
 		const uint32 H = Hash(LotX, LotY, City.Seed ^ 0x3E7u);
+		if (City.Capital < 3 && LotX >= -4 && LotX <= 4 && LotY >= 0 && LotY <= 6) { return false; }   // niente scavi sotto il porto spaziale
 		const bool bHome = (City.Center == FIntPoint(0, 0) && LotX == 0 && LotY == -2);
 		if (!bHome && Hash01(H) > 0.13f)
 		{
@@ -399,7 +399,7 @@ namespace EyeTerra
 			TArray<FPlace> Bases;
 			FactionBases(Bases);
 			// (piu' largo: la radura attorno alle basi tiene lontani gli alberi delle colonne vicine)
-			for (const FPlace& B : Bases) { if (FVector2f(B.Center.X - X, B.Center.Y - Y).Size() < Radius + B.Radius + 60) { Out.Add(B); } }
+			for (const FPlace& B : Bases) { if (FVector2f(B.Center.X - X, B.Center.Y - Y).Size() < Radius + B.Radius + 90) { Out.Add(B); } }
 		}
 		{
 			const int32 C0x = FloorDiv(X - Radius, PlaceCell), C1x = FloorDiv(X + Radius, PlaceCell);
@@ -818,6 +818,201 @@ namespace EyeTerra
 	namespace
 	{
 		/**
+		 * (Manu) IL PORTO SPAZIALE DELLA CAPITALE, attorno al bunker della base principale (BaseIndex 0). Coordinate relative al
+		 * centro della base, G = primo voxel d'aria:
+		 *   - a nord le 9 piazzole (Bunker, FGenerator::BasePad); ai lati 6 HANGAR (3 a ovest, 3 a est) aperti verso le piazzole,
+		 *     ognuno col suo caccia, gli attrezzi e le luci; in fondo la TORRE DI CONTROLLO
+		 *   - a sud-ovest l'OSPEDALE e le CASERME, a sud-est il MERCATO e il DEPOSITO dei carri
+		 *   - a sud il viale verso la piazza del governo, coi monumenti della fazione
+		 */
+		void CapitalPort(FStamp& St, const FPlace& P)
+		{
+			const int32 CX = P.Center.X, CY = P.Center.Y, G = P.Ground, F = P.Faction;
+			if (CX + 190 < St.X0 || CX - 190 >= St.X0 + ChunkSize || CY + 150 < St.Y0 || CY - 110 >= St.Y0 + ChunkSize) { return; }
+			auto B = [&](int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 Ty) { Fill(St, CX + FMath::Min(X0, X1), CY + FMath::Min(Y0, Y1), Z0, CX + FMath::Max(X0, X1), CY + FMath::Max(Y0, Y1), Z1, Ty); };
+			auto Pt = [&](int32 X, int32 Y, int32 Z, uint8 Ty) { St.Put(CX + X, CY + Y, Z, Ty, true); };
+			const uint8 Acc = F == 1 ? HaloGold : (F == 2 ? NeonGreen : NeonRed);
+			const uint8 WA = F == 1 ? Marble : (F == 2 ? Bone : Cladding);          // i muri
+			const uint8 WB = F == 1 ? TileWhite : (F == 2 ? FleshDark : Steel);     // le costole e i tetti
+			const uint8 Fl = F == 1 ? Tile : (F == 2 ? Bone : ConcreteDark);        // i pavimenti
+
+			// --- GLI HANGAR: S = -1 ovest, +1 est; si aprono verso le piazzole (|x| = 110) ---
+			for (const int32 S : { -1, 1 })
+			for (int32 h = 0; h < 3; ++h)
+			{
+				const int32 Yc = 49 + h * 28, Near = 110, Far = 180;
+				for (int32 dy = -13; dy <= 13; ++dy)
+				{
+					// il tetto ad arco
+					const int32 Top = 12 + FMath::RoundToInt(8.f * FMath::Cos(dy / 13.f * HALF_PI * 0.95f));
+					B(S * Near, Yc + dy, G - 1, S * Far, Yc + dy, G - 1, Fl);
+					for (int32 x = Near; x <= Far; ++x)
+					{
+						const bool bRib = (x - Near) % 10 == 0;
+						const bool bEdge = FMath::Abs(dy) == 13;
+						if (bEdge) { B(S * x, Yc + dy, G, S * x, Yc + dy, G + Top, bRib ? WB : WA); }
+						else
+						{
+							Pt(S * x, Yc + dy, G + Top, bRib ? WB : ((FMath::Abs(dy) == 6 && (x % 10) > 2 && (x % 10) < 8) ? GlassDark : WA));
+							if (bRib) { Pt(S * x, Yc + dy, G + Top - 1, WB); }
+						}
+						if (dy == 0 && (x - Near) % 10 == 5) { Pt(S * x, Yc, G + Top - 1, Lamp); }
+						if (FMath::Abs(dy) == 12 && (x - Near) % 10 == 5) { Pt(S * x, Yc + dy, G + 9, Lamp); }
+					}
+					// la parete di fondo e l'arco della porta, col colore della fazione
+					B(S * Far, Yc + dy, G, S * Far, Yc + dy, G + Top, WA);
+					Pt(S * Near, Yc + dy, G + Top, Acc);
+					Pt(S * (Near - 1), Yc + dy, G - 1, Hazard);
+				}
+				B(S * Near, Yc - 13, G, S * Near, Yc - 13, G + 12, Acc);
+				B(S * Near, Yc + 13, G, S * Near, Yc + 13, G + 12, Acc);
+				// il numero dell'hangar sulla soglia: 1, 2, 3 strisce
+				for (int32 k = 0; k <= h; ++k) { B(S * (Near + 3 + k * 3), Yc - 8, G - 1, S * (Near + 3 + k * 3), Yc + 8, G - 1, Acc); }
+				// il caccia parcheggiato, il muso verso l'uscita (X cresce verso il fondo)
+				auto Fx = [&](int32 a, int32 y0, int32 z0, int32 b, int32 y1, int32 z1, uint8 Ty) { B(S * (126 + a), Yc + y0, G + z0, S * (126 + b), Yc + y1, G + z1, Ty); };
+				for (int32 i = 0; i <= 30; ++i)
+				{
+					const int32 R = i < 5 ? 0 : (i < 11 ? 1 : 2);
+					Fx(i, -R, 3 - (R > 1 ? 1 : 0), i, R, 4 + (R > 0 ? 1 : 0), WA);
+					if (i >= 12 && i <= 26) { const int32 Span = FMath::Min(10, 2 + (i - 11)); Fx(i, -Span, 3, i, Span, 3, (i >= 25) ? Acc : WB); }   // le ali a delta
+				}
+				Fx(9, -1, 6, 15, 1, 6, GlassDark);                                         // la cabina
+				Fx(10, 0, 7, 14, 0, 7, GlassDark);
+				for (const int32 T : { -5, 5 }) { Fx(24, T, 4, 30, T, 5, WB); Fx(27, T, 6, 30, T, 8, WB); Pt(S * (126 + 30), Yc + T, G + 8, Acc); }   // le derive
+				for (const int32 T : { -1, 1 }) { Fx(31, T, 3, 31, T, 4, Ember); }           // gli ugelli
+				for (const int32 T : { -4, 4 }) { Fx(22, T, 0, 22, T, 2, Steel); }           // il carrello
+				Fx(7, 0, 0, 7, 0, 2, Steel);
+				// il banco degli attrezzi, i bidoni, le casse e il carrello delle bombe
+				B(S * 178, Yc - 9, G, S * 179, Yc + 9, G + 1, Plank);
+				for (int32 k = -8; k <= 8; k += 2) { Pt(S * 179, Yc + k, G + 2, (k % 4) ? Electronics : ConsoleLit); }
+				for (int32 k = 0; k < 4; ++k) { B(S * (166 + k * 2), Yc + 11, G, S * (166 + k * 2), Yc + 11, G + 1, (k % 2) ? Hazard : RustMetal); }
+				B(S * 164, Yc - 12, G, S * 170, Yc - 11, G + 1, (h % 2) ? CrateMil : Crate);
+				B(S * 116, Yc + 10, G, S * 122, Yc + 11, G, Steel);
+				B(S * 116, Yc + 10, G + 1, S * 121, Yc + 11, G + 1, Hull);
+			}
+
+			// --- LA TORRE DI CONTROLLO, in fondo al piazzale ---
+			B(-5, 127, G - 3, 5, 137, G + 40, WA);
+			for (const int32 X : { -5, 5 }) for (const int32 Y : { 127, 137 }) { B(X, Y, G, X, Y, G + 40, Acc); }
+			for (int32 z = G + 8; z < G + 38; z += 8) { B(-5, 127, z, 5, 137, z, WB); B(-3, 127, z + 3, 3, 127, z + 4, WindowLit); }
+			B(-9, 123, G + 41, 9, 141, G + 41, WB);
+			B(-9, 123, G + 42, 9, 141, G + 46, GlassDark);
+			B(-8, 124, G + 42, 8, 140, G + 46, Air);
+			for (int32 X = -7; X <= 7; X += 2) { Pt(X, 124, G + 42, ConsoleLit); }
+			B(-3, 130, G + 46, 3, 134, G + 46, Lamp);
+			B(-10, 122, G + 47, 10, 142, G + 47, Acc);
+			B(-9, 123, G + 48, 9, 141, G + 48, WB);
+			B(0, 132, G + 49, 0, 132, G + 62, Steel);
+			B(-3, 132, G + 55, 3, 132, G + 55, Steel);
+			Pt(0, 132, G + 63, Lamp);
+
+			// una casa lunga: muri, finestre accese, tetto piatto, porta verso Sy (il lato y0 o y1)
+			auto Hall = [&](int32 X0, int32 Y0, int32 X1, int32 Y1, int32 H, uint8 Wall, uint8 Trim, uint8 Floor, bool bDoorNorth)
+			{
+				B(X0, Y0, G - 1, X1, Y1, G - 1, Floor);
+				B(X0, Y0, G, X1, Y1, G + H, Wall);
+				B(X0 + 1, Y0 + 1, G, X1 - 1, Y1 - 1, G + H - 1, Air);
+				B(X0, Y0, G + H, X1, Y1, G + H, WB);
+				for (int32 x = X0; x <= X1; ++x) { Pt(x, Y0, G + H, Trim); Pt(x, Y1, G + H, Trim); if ((x - X0) % 6 > 2) { for (const int32 y : { Y0, Y1 }) { B(x, y, G + 3, x, y, G + 5, WindowLit); } } }
+				for (int32 y = Y0; y <= Y1; ++y) { Pt(X0, y, G + H, Trim); Pt(X1, y, G + H, Trim); if ((y - Y0) % 6 > 2) { for (const int32 x : { X0, X1 }) { B(x, y, G + 3, x, y, G + 5, GlassDark); } } }
+				const int32 Dx = (X0 + X1) / 2, Dy = bDoorNorth ? Y1 : Y0;
+				B(Dx - 3, Dy, G, Dx + 3, Dy, G + 6, Air);
+				B(Dx - 4, Dy, G, Dx - 4, Dy, G + 7, Trim);
+				B(Dx + 4, Dy, G, Dx + 4, Dy, G + 7, Trim);
+				B(Dx - 4, Dy, G + 7, Dx + 4, Dy, G + 7, Trim);
+				for (int32 x = X0 + 5; x < X1 - 2; x += 8) for (int32 y = Y0 + 5; y < Y1 - 2; y += 8) { Pt(x, y, G + H - 1, Lamp); }
+			};
+			// --- L'OSPEDALE: bianco, la croce rossa sul tetto e sulla porta, due file di letti ---
+			Hall(-118, -34, -66, 4, 11, TileWhite, Acc, Tile, true);
+			B(-94, -17, G + 12, -90, -13, G + 12, NeonRed);
+			B(-100, -17, G + 12, -84, -13, G + 12, NeonRed);
+			B(-94, -23, G + 12, -90, -7, G + 12, NeonRed);
+			B(-93, 5, G + 8, -91, 5, G + 12, NeonRed);
+			B(-94, 5, G + 9, -90, 5, G + 11, NeonRed);
+			for (int32 x = -114; x <= -70; x += 6) { B(x, -32, G, x + 2, -28, G, TileWhite); B(x, -32, G + 1, x + 2, -28, G + 1, Cloth); Pt(x + 4, -32, G, Electronics); Pt(x + 4, -32, G + 1, ConsoleLit); }
+			// --- LE CASERME: due camerate coi letti a castello ---
+			for (const int32 X0 : { -180, -152 })
+			{
+				Hall(X0, -84, X0 + 23, 18, 9, WA, Acc, Fl, true);
+				for (int32 y = -80; y <= 8; y += 5)
+				{
+					for (const int32 X : { X0 + 2, X0 + 18 }) { B(X, y, G, X + 3, y + 1, G, Plank); B(X, y, G + 1, X + 3, y + 1, G + 1, Cloth); B(X, y, G + 3, X + 3, y + 1, G + 3, Cloth); }
+				}
+			}
+			// --- IL MERCATO: le bancarelle sotto le tende, la merce e le lampade ---
+			B(62, -40, G - 1, 120, 10, G - 1, Tile);
+			for (int32 r = 0; r < 3; ++r)
+			for (int32 c = 0; c < 4; ++c)
+			{
+				const int32 X = 66 + c * 14, Y = -34 + r * 16;
+				const uint8 Good = (uint8)(GoodsRed + (r * 4 + c) % 3);
+				B(X, Y, G, X + 8, Y, G, Plank);
+				for (int32 k = 0; k <= 8; k += 2) { Pt(X + k, Y, G + 1, (k % 4) ? Good : Crate); }
+				for (const int32 Px : { X, X + 8 }) for (const int32 Py : { Y - 2, Y + 4 }) { B(Px, Py, G, Px, Py, G + 5, Plank); }
+				for (int32 k = 0; k <= 8; ++k) { B(X + k, Y - 2, G + 6, X + k, Y + 4, G + 6, (k / 2) % 2 ? Cloth : Acc); }
+				Pt(X + 4, Y + 1, G + 5, Lamp);
+			}
+			// --- IL DEPOSITO: la tettoia e i posti dei carri (i mezzi veri li mette MakeStartCamp) ---
+			B(126, -84, G - 1, 180, 18, G - 1, ConcreteDark);
+			for (int32 y = -84; y <= 18; y += 17)
+			{
+				B(128, y, G - 1, 178, y, G - 1, Hazard);
+				for (const int32 X : { 128, 153, 178 }) { B(X, y, G, X, y, G + 9, Steel); Pt(X, y, G + 4, Acc); }
+			}
+			B(127, -85, G + 10, 179, 19, G + 10, WB);
+			for (int32 y = -76; y <= 12; y += 17) for (const int32 X : { 140, 166 }) { B(X - 2, y, G + 9, X + 2, y, G + 9, Lamp); }
+			// --- IL VIALE verso la piazza del governo: le aste con le bandiere e i due monumenti ---
+			for (int32 y = -98; y <= -62; ++y) { B(-14, y, G - 1, 14, y, G - 1, (y % 4) ? Fl : WA); Pt(-15, y, G - 1, Acc); Pt(15, y, G - 1, Acc); }
+			for (int32 y = -96; y <= -64; y += 8)
+			for (const int32 S : { -1, 1 })
+			{
+				B(S * 18, y, G, S * 18, y, G + 14, Steel);
+				B(S * 19, y, G + 9, S * 22, y, G + 14, WB);
+				B(S * 19, y, G + 11, S * 22, y, G + 12, Acc);   // la fascia del colore della fazione
+			}
+			for (const int32 S : { -1, 1 })
+			{
+				const int32 X = S * 40, Y = -80;
+				B(X - 7, Y - 7, G, X + 7, Y + 7, G + 1, WB);
+				B(X - 5, Y - 5, G + 2, X + 5, Y + 5, G + 3, WA);
+				const FVector C(CX + X + 0.5f, CY + Y + 0.5f, G + 24.f);
+				if (F == 0)
+				{
+					// l'Occhio sul pilastro, che guarda la piazza
+					B(X - 2, Y - 2, G + 4, X + 2, Y + 2, G + 16, Steel);
+					St.Sphere(C, 8.f, [](const FVector& D, float L) -> uint8
+					{
+						const float Dot = L > 0.1f ? -D.Y / L : 0.f;
+						if (L < 5.f) { return 0; }
+						return Dot > 0.93f ? Pupil : (Dot > 0.72f ? NeonRed : EyeWhite);
+					}, true);
+				}
+				else if (F == 1)
+				{
+					// la croce d'oro con l'aureola
+					B(X - 1, Y - 1, G + 4, X + 1, Y + 1, G + 32, Gold);
+					B(X - 8, Y - 1, G + 22, X + 8, Y + 1, G + 24, Gold);
+					for (int32 i = 0; i < 48; ++i) { const float A = i * 2.f * PI / 48.f; Pt(X + FMath::RoundToInt(FMath::Cos(A) * 7.f), Y, G + 24 + FMath::RoundToInt(FMath::Sin(A) * 7.f), HaloGold); }
+				}
+				else
+				{
+					// l'uovo della regina, stretto fra gli artigli d'osso
+					St.Sphere(C - FVector(0, 0, 8.f), 7.f, [](const FVector& D, float L) -> uint8 { return L < 5.f ? 0 : ((FMath::Abs(FMath::RoundToInt(D.Z)) % 4 == 0) ? NeonGreen : Flesh); }, true);
+					for (int32 a = 0; a < 6; ++a)
+					{
+						const float A = a * PI / 3.f;
+						const FVector Dr(FMath::Cos(A), FMath::Sin(A), 0.f), Bs(CX + X + 0.5f, CY + Y + 0.5f, (float)G + 2.f);
+						St.Line(Bs + Dr * 5.f, Bs + Dr * 10.f + FVector(0, 0, 14.f), 1.2f, Bone, true);
+						St.Line(Bs + Dr * 10.f + FVector(0, 0, 14.f), Bs + Dr * 4.f + FVector(0, 0, 26.f), 0.9f, Bone, true);
+					}
+				}
+			}
+		}
+	}
+
+	namespace
+	{
+		/**
 		 * IL TUO BUNKER: cemento armato sepolto, grande (circa 45 x 30 m), il tetto a filo del suolo
 		 * (sopra ci sta la nave). Stanze alte 5 m, porte di 3 m: ci si cammina comodi.
 		 *   - al centro la SALA COMANDO (tavolo-mappa, consolle, schermo, divani)
@@ -1089,10 +1284,14 @@ namespace EyeTerra
 				Pt(TX, TY, G + 13, Acc);
 				Pt(TX, TY, G + 14, Lamp);
 			}
-			B(-4, 124, G - 3, 4, 127, G + 30, Cladding);
-			B(-3, 125, G + 24, 3, 126, G + 28, Acc);
-			B(-4, 124, G + 31, 4, 127, G + 31, Acc);
-			Pt(0, 125, G + 32, Lamp);
+			if (P.BaseIndex == 0) { CapitalPort(St, P); }   // (Manu) la base principale sta nella capitale: hangar, torre, ospedale, mercato
+			else
+			{
+				B(-4, 124, G - 3, 4, 127, G + 30, Cladding);
+				B(-3, 125, G + 24, 3, 126, G + 28, Acc);
+				B(-4, 124, G + 31, 4, 127, G + 31, Acc);
+				Pt(0, 125, G + 32, Lamp);
+			}
 		}
 	}
 
@@ -1130,8 +1329,25 @@ namespace EyeTerra
 		if (CityInCell(0, 0, Home))
 		{
 			const FIntPoint S = ShipSite(0);
-			// ogni fazione dalla sua parte della citta' (sud, nord-est, nord-ovest); la seconda base molto piu' lontano
-			for (int32 Base = 0; Base < 2; ++Base)
+			// (Manu) LA BASE PRINCIPALE STA NELLA CAPITALE della fazione, accanto alla piazza del governo
+			for (int32 Fac = 0; Fac < 3; ++Fac)
+			{
+				const FCity& Cap = WarCities(Fac == 1 ? 3 : (Fac == 2 ? 8 : 0))[0];
+				FPlace P;
+				P.Type = EPlace::Bunker;
+				P.Center = CapitalBaseCenter(Cap);
+				P.Ground = Cap.Ground;
+				P.Floor = P.Ground - 13;
+				P.Radius = 150;
+				P.Seed = Hash(P.Center.X, P.Center.Y, Seed ^ 0xB0Bu);
+				P.Id = PlaceId(EPlace::Bunker, P.Center);
+				P.bStart = true;
+				P.Faction = (uint8)Fac;
+				P.BaseIndex = 0;
+				Found.Add(P);
+			}
+			// la seconda base molto piu' lontano
+			for (int32 Base = 1; Base < 2; ++Base)
 			for (int32 Fac = 0; Fac < 3; ++Fac)
 			{
 				bool bDone = false;

@@ -307,7 +307,7 @@ void AEyeSpiderBot::OnPlaceFound(const FPlace& P)
 	case EPlace::CelestialBase: Say(TEXT("Una torre dei celesti. Cristalli, reliquie... e guardiani. Non da solo.")); break;
 	case EPlace::Supermarket: Say(TEXT("Un supermercato. Scatolette e acqua sugli scaffali: rompi, apri, prendi.")); break;
 	case EPlace::Metro: Say(TEXT("La metro. Giu' ci sono i mercanti: armi, pezzi, progetti. Paga in denti.")); break;
-	case EPlace::Bunker: Say(TEXT("Casa. Nessuno sa che c'e'. La nave e' sul tetto: la scala esce sotto il muschio.")); break;
+	case EPlace::Bunker: Say(TEXT("Casa. La nave e' sul tetto del bunker: si scende dalla rampa a sud o dallo scalone a nord.")); break;
 	default: break;
 	}
 }

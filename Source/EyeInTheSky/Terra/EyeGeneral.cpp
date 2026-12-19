@@ -27,7 +27,15 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "UnrealClient.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Terra/EyeCitizens.h"
+#include "Terra/EyeVehicle.h"
+#include "UObject/UObjectIterator.h"
+#include "Components/PrimitiveComponent.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Components/StaticMeshComponent.h"
 
 using namespace EyeTerra;
 using namespace EyeConquest;
@@ -318,8 +326,267 @@ void AEyeTerraController::Server_General_Implementation(uint8 Order, FVector_Net
 // ----------------------------------------------------------------------
 // -EyeGalaxyTest: una battaglia vera vicino a casa, gli ordini, le foto
 // ----------------------------------------------------------------------
+// -EyeCapitalTest: il giro della capitale con le foto (Cap_*), poi il puntino messo davvero col mouse sulla mappa
+void AEyeWar::CapitalTest(float Dt, AEyeSurvivor* Me)
+{
+	TestTime += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	APlayerController* PC = Cast<APlayerController>(Me->GetController());
+	FPlace B;
+	if (!W || !PC || !W->GetGen().HomeBunker(B)) { return; }
+	static float Wait = 0.f;
+	static int32 Frames = 0, TotF = 0;
+	static float FrT = 0.f;
+	++Frames; FrT += Dt;
+	struct FShot { const TCHAR* Name; float X, Y, Z, LX, LY, LZ; };
+	static const FShot Shots[] = {
+		{ TEXT("Cap_0nascita"), 0, 0, -1, 0, 0, 0 },
+		{ TEXT("Cap_1porto"), 0, -175, 120, 0, 60, 0 },
+		{ TEXT("Cap_2hangar"), -96, 72, 1, -150, 79, 6 },
+		{ TEXT("Cap_3mercato"), 54, -52, 1, 100, -10, 4 },
+		{ TEXT("Cap_4viale"), 0, -66, 1, 0, -176, 14 },
+		{ TEXT("Cap_5strada"), 0, -246, 1, 0, -420, 18 },
+		{ TEXT("Cap_6citta"), -230, -380, 150, 0, -100, 0 },
+		{ TEXT("Cap_7ovest"), -50, -70, 1, -120, -20, 6 },
+		{ TEXT("Cap_7soldati"), 0, 0, -2, 0, 0, 0 },   // Z = -2: a 12 m dal soldato piu' vicino
+	};
+	const int32 NShots = UE_ARRAY_COUNT(Shots);
+	auto V = [&B](float X, float Y, float Z) { return FVector((B.Center.X + X) * VoxelSize, (B.Center.Y + Y) * VoxelSize, (B.Ground + Z) * VoxelSize); };
+	if (TestTime < 14.f) { return; }
+	static bool bFrom = false;   // -EyeCapFrom=N: si comincia dalla foto N
+	if (!bFrom) { bFrom = true; FParse::Value(FCommandLine::Get(), TEXT("EyeCapFrom="), TestStep); }
+	if (TestStep < NShots)
+	{
+		const FShot& S = Shots[TestStep];
+		if (S.Z >= 0.f)
+		{
+			Me->Teleport(V(S.X, S.Y, S.Z));
+			const FRotator R = (V(S.LX, S.LY, S.LZ) - Me->GetEye()).Rotation();
+			Me->SetView(R.Yaw, R.Pitch);
+		}
+		else if (S.Z < -1.f)
+		{
+			static bool bAny = false;
+			static FVector At = FVector::ZeroVector, Unit = FVector::ZeroVector;
+			const AEyeHorde* H = AEyeHorde::Get(this);
+			if (!bAny && H && H->NearestUnit(V(0, -176, 0), -1, Unit))
+			{
+				bAny = true;
+				At = Unit + (V(0, -176, 0) - Unit).GetSafeNormal2D() * 1200.f;
+				At.Z = FMath::Max(W->GroundZ(At), Unit.Z) + 60.f;
+			}
+			if (bAny)
+			{
+				Me->Teleport(At);
+				const FRotator R = (Unit + FVector(0, 0, 90.f) - Me->GetEye()).Rotation();
+				Me->SetView(R.Yaw, R.Pitch);
+			}
+		}
+		Wait += Dt;
+		if (Wait > 2.2f && (W->GetPendingCount() == 0 || Wait > 9.f))
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("F%d_%s"), (int32)Me->GetFaction(), S.Name), true, false);
+			UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: %s a %s, fotogrammi %.0f al secondo, attesa %.1f s, soldati %d"), S.Name, *Me->GetActorLocation().ToCompactString(), Frames / FMath::Max(FrT, 0.01f), Wait, AEyeHorde::Get(this) ? AEyeHorde::Get(this)->NumAlive() : -1);
+			// cosa c'e' di sospeso in aria qui attorno (cose che non toccano il suolo)
+			TSet<FString> Seen;
+			for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+			{
+				const AActor* O = It->GetOwner();
+				if (It->GetWorld() != GetWorld() || !O || !It->IsVisible() || It->bHiddenInGame || O->IsA<AEyeVoxelWorld>() || O->IsA<AEyeHorde>()) { continue; }
+				const FVector C = It->Bounds.Origin;
+				const float R = It->Bounds.SphereRadius;
+				const float Up = C.Z - It->Bounds.BoxExtent.Z - W->GroundZ(C);
+				if (R < 100.f || R > 2500.f || Up < 150.f || Up > 9000.f || FVector::Dist2D(C, Me->GetActorLocation()) > 20000.f) { continue; }
+				const FString Key = O->GetClass()->GetName() + (It->GetAttachParent() ? It->GetAttachParent()->GetName() : FString());
+				if (Seen.Contains(Key) || Seen.Num() > 25) { continue; }
+				Seen.Add(Key);
+				UE_LOG(LogTemp, Display, TEXT("EyeSospesi: %s %s a %.0f m, alto %.0f m, raggio %.1f m"), *O->GetClass()->GetName(), *It->GetName(), FVector::Dist2D(C, Me->GetActorLocation()) / 100.f, Up / 100.f, R / 100.f);
+			}
+			if (const AEyeHorde* H = AEyeHorde::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeSospesi: folla %s"), *H->DebugFloating()); }
+			Frames = 0; FrT = 0.f; Wait = -0.4f;
+			++TestStep;
+		}
+		return;
+	}
+	(void)TotF;
+	// il puntino: si apre la mappa, si muove il mouse e si clicca (come farebbe una persona)
+	Wait += Dt;
+	int32 SX = 0, SY = 0;
+	PC->GetViewportSize(SX, SY);
+	auto Click = [PC](const FKey& K, EInputEvent E) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(K, E, E == IE_Pressed ? 1.f : 0.f)); };
+	const int32 K = TestStep - NShots;
+	FVector Pin;
+	AEyeTerraHUD* Hud = Cast<AEyeTerraHUD>(PC->GetHUD());
+	if (K == 0) { Me->Teleport(V(-62, 24, 1)); Me->OpenMenu(EEyeMenu::Map); ++TestStep; Wait = 0.f; }
+	else if (K == 1 && Wait > 1.f) { PC->SetMouseLocation(FMath::RoundToInt(SX * 0.5f), FMath::RoundToInt(SY * 0.42f)); ++TestStep; Wait = 0.f; }
+	else if (K == 2 && Wait > 0.4f) { Click(EKeys::LeftMouseButton, IE_Pressed); ++TestStep; Wait = 0.f; }
+	else if (K == 3 && Wait > 0.1f) { Click(EKeys::LeftMouseButton, IE_Released); ++TestStep; Wait = 0.f; }
+	else if (K == 4 && Wait > 0.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("F%d_Cap_8mappa"), (int32)Me->GetFaction()), true, false); ++TestStep; Wait = 0.f; }
+	else if (K == 5 && Wait > 0.5f)
+	{
+		const bool bOk = Hud && Hud->GetPin(Pin);
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: puntino messo %d, a %s, distanza %.0f m"), bOk ? 1 : 0, *Pin.ToCompactString(), FVector::Dist2D(Pin, Me->GetActorLocation()) / 100.f);
+		Me->CloseMenu();
+		if (bOk) { const FRotator R = (Pin - Me->GetEye()).Rotation(); Me->SetView(R.Yaw + 8.f, 4.f); }
+		++TestStep; Wait = 0.f;
+	}
+	else if (K == 6 && Wait > 0.8f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("F%d_Cap_9puntino"), (int32)Me->GetFaction()), true, false); ++TestStep; Wait = 0.f; }
+	else if (K == 7 && Wait > 0.6f)
+	{
+		// si arriva: il puntino sparisce da solo
+		if (Hud && Hud->GetPin(Pin)) { Me->Teleport(Pin + FVector(0.f, 0.f, 300.f)); }
+		++TestStep; Wait = 0.f;
+	}
+	else if (K == 8 && Wait > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: arrivato, puntino ancora li' %d"), Hud && Hud->GetPin(Pin) ? 1 : 0); ++TestStep; Wait = 0.f; }
+	else if (K == 9)
+	{
+		// la morte: ci si risveglia nella capitale
+		Me->Respawn();
+		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: rinascita a %s (base %s, %.0f m)"), *Me->GetActorLocation().ToCompactString(), *V(0, 0, 0).ToCompactString(), FVector::Dist(Me->GetActorLocation(), V(0, 0, 0)) / 100.f);
+		FGenericPlatformMisc::RequestExit(false);
+		++TestStep;
+	}
+}
+
+// -EyeCitizenTest (con -EyeRepairDelay=4): gli abitanti nella propria capitale, un palazzo fatto saltare, la riparazione, e alla
+// fine il confronto blocco per blocco con com'era prima. In rete, su chi entra, guarda soltanto (le bombe le mette chi ospita)
+void AEyeWar::CitizenTest(float Dt, AEyeSurvivor* Me)
+{
+	TestTime += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const AEyeCitizens* Cz = AEyeCitizens::Get(this);
+	FPlace B;
+	if (!W || !Cz || TestTime < 13.f || !W->GetGen().HomeBunker(B)) { return; }
+	static TMap<FIntVector, uint8> Before;
+	static FVector Wall = FVector::ZeroVector, Stand = FVector::ZeroVector, Who = FVector::ZeroVector;
+	static FIntPoint Plaza(0, 0);
+	static float T0 = 0.f, LogT = 0.f;
+	static int32 Frames = 0, Peak = 0;
+	static float FrT = 0.f;
+	++Frames; FrT += Dt;
+	const int32 F = (int32)Me->GetFaction();
+	auto Shot = [F](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("F%d_Cit_%s"), F, N), true, false); };
+	auto Look = [Me](const FVector& At) { const FRotator R = (At - Me->GetEye()).Rotation(); Me->SetView(R.Yaw, R.Pitch); };
+	if (TestStep == 0)
+	{
+		Plaza = B.Center - FIntPoint(7, 176);
+		Me->Teleport(FVector((Plaza.X + 7) * VoxelSize, (Plaza.Y + 70) * VoxelSize, (B.Ground + 1) * VoxelSize));
+		Look(FVector((Plaza.X + 7) * VoxelSize, (Plaza.Y - 60) * VoxelSize, (B.Ground + 5) * VoxelSize));
+		T0 = TestTime; ++TestStep;
+	}
+	else if (TestStep == 1 && TestTime - T0 > 6.f && W->GetPendingCount() == 0)
+	{
+		Shot(TEXT("0piazza"));
+		UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: abitanti %d, fotogrammi %.0f al secondo"), Cz->NumAlive(), Frames / FMath::Max(FrT, 0.01f));
+		T0 = TestTime; ++TestStep;
+	}
+	else if (TestStep == 2 && TestTime - T0 > 0.5f)
+	{
+		if (Cz->Nearest(Me->GetActorLocation(), Who)) { const FVector D = (Me->GetActorLocation() - Who).GetSafeNormal2D(); Me->Teleport(Who + D * 330.f + FVector(0, 0, 20.f)); Look(Who + FVector(0, 0, 100.f)); }
+		if (TestTime - T0 > 1.3f)
+		{
+			Shot(TEXT("1gente"));
+			// i colpi: alla testa, al braccio, alla gamba, e il corpo a terra
+			int32 Took = 0;
+			for (const float Hz : { 158.f, 110.f, 40.f })
+			{
+				FVector V;
+				if (!Cz->Nearest(Me->GetActorLocation() + FMath::VRand() * 900.f, V)) { break; }
+				const FVector From = V + FVector(300.f, 0.f, Hz), Dir(-1.f, 0.f, 0.f);
+				FVector At; int32 Id = -1;
+				if (AEyeHorde::RayHit(this, From, Dir, 600.f, At, Id, F) && Id >= AEyeCitizens::FirstId) { AEyeHorde::HitUnit(this, Id, 50.f, At, Me); ++Took; }
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: colpiti %d abitanti su 3, vivi %d"), Took, Cz->NumAlive());
+			T0 = TestTime; ++TestStep;
+		}
+	}
+	else if (TestStep == 3 && TestTime - T0 < 0.5f) { if (TestTime - T0 > 0.25f && Peak == 0) { Peak = -1; Shot(TEXT("1pezzi")); } }
+	else if (TestStep == 3 && TestTime - T0 > 0.8f)
+	{
+		// il palazzo piu' vicino alla piazza: la facciata che guarda la strada
+		const FLayout* L = EyeConquest::Get(this);
+		const int32 City = EyeConquest::CityAt(this, Me->GetActorLocation());
+		if (!L || City < 0) { return; }
+		const FCity& C = L->Cities[City].City;
+		float Best = 1e9f;
+		for (int32 y = -4; y <= 0; ++y)
+		for (int32 x = -4; x <= 4; ++x)
+		{
+			const FBuilding Bd = W->GetGen().BuildingAt(C, x, y);
+			if (!Bd.bValid || Bd.Kind != 0 || Bd.Ruin > 0.3f) { continue; }
+			const FVector Q((Bd.Min.X + Bd.Max.X) * 0.5f * VoxelSize, Bd.Min.Y * VoxelSize, (Bd.Ground + 4) * VoxelSize);
+			const float D = FVector::Dist2D(Q, Me->GetActorLocation());
+			if (D < Best) { Best = D; Wall = Q; }
+		}
+		Stand = Wall + FVector(1500.f, -480.f, 0.f);   // in strada
+		Stand.Z = W->GroundNear(FVector(Stand.X, Stand.Y, C.Ground * VoxelSize), 100.f) + 10.f;
+		Me->Teleport(Stand);
+		Look(Wall + FVector(0, 0, 350.f));
+		T0 = TestTime; ++TestStep;
+	}
+	else if (TestStep == 4 && TestTime - T0 > 2.f && W->GetPendingCount() == 0)
+	{
+		const FIntVector V0 = AEyeVoxelWorld::ToVoxel(Wall);
+		for (int32 z = -8; z <= 90; ++z) for (int32 y = -30; y <= 55; ++y) for (int32 x = -50; x <= 50; ++x)
+		{
+			const FIntVector V = V0 + FIntVector(x, y, z);
+			if (V.Z < EyeTerra::WorldHeight) { Before.Add(V, W->GetVoxel(V) & 0x7F); }
+		}
+		Shot(TEXT("2prima"));
+		T0 = TestTime; ++TestStep;
+	}
+	else if (TestStep == 5 && TestTime - T0 > 0.6f)
+	{
+		if (!EyeNet::IsClient(this)) { for (int32 k = -1; k <= 1; ++k) { W->Detonate(Wall + FVector(k * 520.f, 60.f, 200.f + FMath::Abs(k) * 300.f), 420.f, 100.f, nullptr); } }
+		T0 = TestTime; ++TestStep;
+	}
+	else if (TestStep == 6 && TestTime - T0 > 3.5f)
+	{
+		Shot(TEXT("3rotto"));
+		UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: danni %d blocchi"), Cz->NumBroken());
+		T0 = TestTime; LogT = 0.f; ++TestStep;
+	}
+	else if (TestStep >= 7 && TestStep < 10)
+	{
+		Me->Heal(100.f);
+		Peak = FMath::Max(Peak, Cz->NumBuilders());
+		LogT -= Dt;
+		if (LogT <= 0.f) { LogT = 4.f; UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: a %.0f s, mancano %d blocchi, operai %d, abitanti %d"), TestTime - T0, Cz->NumBroken(), Cz->NumBuilders(), Cz->NumAlive()); }
+		if (TestStep == 7 && Cz->NumBuilders() > 4 && TestTime - T0 > 12.f) { Shot(TEXT("4operai")); ++TestStep; }
+		if (TestStep == 8 && TestTime - T0 > 18.f) { if (Cz->Nearest(Wall - FVector(0, 300.f, 0), Who)) { Me->Teleport(Who + FVector(250.f, -380.f, 20.f)); Look(Who + FVector(0, 0, 120.f)); } if (TestTime - T0 > 18.7f) { Shot(TEXT("5vicino")); Me->Teleport(Stand); Look(Wall + FVector(0, 0, 350.f)); ++TestStep; } }
+		if (TestTime - T0 > 8.f && (Cz->NumBroken() == 0 || TestTime - T0 > 70.f))
+		{
+			int32 Missing = 0, Extra = 0, Other = 0;
+			for (const TPair<FIntVector, uint8>& C : Before)
+			{
+				const uint8 N = W->GetVoxel(C.Key) & 0x7F;
+				if (N == C.Value) { continue; }
+				if (N == 0) { ++Missing; } else if (C.Value == 0) { ++Extra; } else { ++Other; }
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: FINE dopo %.0f s: restano %d; confronto su %d blocchi: mancanti %d, in piu' %d, diversi %d; operai al massimo %d"), TestTime - T0, Cz->NumBroken(), Before.Num(), Missing, Extra, Other, Peak);
+			Shot(TEXT("6riparato"));
+			T0 = TestTime; TestStep = 10;
+		}
+	}
+	else if (TestStep == 10 && TestTime - T0 > 1.f)
+	{
+		for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+		{
+			const FVector P = It->GetActorLocation();
+			UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: veicolo %s a %.0f m, alto %.1f m, caricato %d, nascosto %d"), It->GetKindName(), FVector::Dist2D(P, Me->GetActorLocation()) / 100.f, (P.Z - W->GroundNear(P, 60.f)) / 100.f, W->IsGeneratedAt(P) ? 1 : 0, It->IsHidden() ? 1 : 0);
+		}
+		if (const AEyeHorde* H = AEyeHorde::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeCitizenTest: folla %s"), *H->DebugFloating()); }
+		FGenericPlatformMisc::RequestExit(false);
+		++TestStep;
+	}
+}
+
 void AEyeWar::UpdateTest(float Dt, AEyeSurvivor* Me)
 {
+	static const bool bCapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCapitalTest"));
+	if (bCapTest && Me) { CapitalTest(Dt, Me); return; }
+	static const bool bCitTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCitizenTest"));
+	if (bCitTest && Me) { CitizenTest(Dt, Me); return; }
 	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGalaxyTest"));
 	if (!bTest || !Me) { return; }
 	TestTime += Dt;
@@ -327,6 +594,18 @@ void AEyeWar::UpdateTest(float Dt, AEyeSurvivor* Me)
 	FEyeNetConquest* S = ConquestOf(this);
 	AEyeHorde* H = AEyeHorde::Get(this);
 	if (!L || !S || S->Owners.Num() == 0) { return; }
+	// -EyeCsv: le misure dettagliate (processore e scheda video) in Saved/Profiling/CSV
+	static const bool bCsv = FParse::Param(FCommandLine::Get(), TEXT("EyeCsv"));
+	static int32 CsvStep = 0;
+	static float CsvT = 0.f;
+	CsvT += Dt;
+	if (bCsv && GEngine)
+	{
+		if (CsvStep == 0 && CsvT > 20.f) { CsvStep = 1; GEngine->Exec(GetWorld(), TEXT("r.GPUCsvStatsEnabled 1")); GEngine->Exec(GetWorld(), TEXT("csvprofile start")); }
+		static bool bDumped = false;
+		if (!bDumped && CsvT > 48.f) { bDumped = true; GEngine->Exec(GetWorld(), TEXT("stat dumpave -num=60 -ms=0.15 -depth=14")); }
+		if (CsvStep == 1 && CsvT > 58.f) { CsvStep = 2; GEngine->Exec(GetWorld(), TEXT("csvprofile stop")); }
+	}
 	static int32 City = -1;
 	static int32 Frames = 0;
 	static float FrameTime = 0.f, Worst = 0.f;
@@ -357,6 +636,31 @@ void AEyeWar::UpdateTest(float Dt, AEyeSurvivor* Me)
 			S->Reserve.IsValidIndex(2) ? S->Reserve[0] : 0, S->Reserve.IsValidIndex(2) ? S->Reserve[1] : 0, S->Reserve.IsValidIndex(2) ? S->Reserve[2] : 0,
 			CP, MySquads, MySoldiers, S->Offensives.Num(), *Pts, Me->IsDead() ? 1 : 0);
 		if (H) { UE_LOG(LogTemp, Display, TEXT("EyeGalaxyTest   battaglia:%s"), *H->DebugStats()); }
+		// i soldati veri prendono ancora i colpi? una riga di tiro da 4 m a testa, busto e gambe di ognuno
+		int32 NumE = 0, HitT = 0, HitH = 0, HitL = 0, Boxes = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || !It->IsHuman() || FVector::Dist(It->GetActorLocation(), Me->GetActorLocation()) > 13000.f) { continue; }   // (oltre i 160 m i colpi sono spenti apposta)
+			++NumE;
+			TArray<UStaticMeshComponent*> Ms;
+			It->GetComponents<UStaticMeshComponent>(Ms);
+			Boxes += Ms.Num();
+			auto Ray = [&](const FVector& At)
+			{
+				int32 Ok = 0;
+				for (int32 a = 0; a < 4 && !Ok; ++a)
+				{
+					FHitResult Hit;
+					const FVector From = At + FRotator(0.f, a * 90.f, 0.f).Vector() * 400.f;
+					Ok = GetWorld()->LineTraceSingleByChannel(Hit, From, At, ECC_Visibility, FCollisionQueryParams(FName(TEXT("EyeProva")), false)) && Hit.GetActor() == *It ? 1 : 0;
+				}
+				return Ok;
+			};
+			HitT += Ray(It->GetCenter());
+			HitH += Ray(It->GetHeadLocation());
+			HitL += Ray(It->GetActorLocation() + It->GetActorRightVector() * 10.f + FVector(0, 0, 45.f)) | Ray(It->GetActorLocation() - It->GetActorRightVector() * 10.f + FVector(0, 0, 45.f));
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeGalaxyTest   soldati veri %d, scatole %d a testa, colpiti: busto %d, testa %d, gambe %d"), NumE, Boxes / FMath::Max(1, NumE), HitT, HitH, HitL);
 	};
 	auto LookAt = [&](const FVector& P)
 	{

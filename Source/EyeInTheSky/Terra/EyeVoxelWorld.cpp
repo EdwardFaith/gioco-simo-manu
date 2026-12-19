@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeCitizens.h"
 #include "Terra/EyeHorde.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeTerraBase.h"
@@ -265,12 +266,6 @@ AEyeVoxelWorld::AEyeVoxelWorld()
 		F->SetAbsolute(true, true, true);
 	}
 
-	Impostors = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Impostors"));
-	Impostors->SetupAttachment(RootComponent);
-	Impostors->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Impostors->NumCustomDataFloats = 4;
-	Impostors->SetCastShadow(true);
-	Impostors->SetMobility(EComponentMobility::Movable);
 
 	Water = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Water"));
 	Water->SetupAttachment(RootComponent);
@@ -306,8 +301,6 @@ void AEyeVoxelWorld::BeginPlay()
 	VoxelMaterial = EyeAssets::Material(TEXT("M_Voxel"));
 	FarNear->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
 	FarFar->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
-	Impostors->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
-	Impostors->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
 	Water->SetStaticMesh(EyeAssets::Shape(TEXT("Plane")));
 	Water->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	Water->SetCustomPrimitiveDataVector4(0, FVector4(0.012f, 0.03f, 0.012f, 0.06f));
@@ -388,6 +381,25 @@ float AEyeVoxelWorld::GroundZ(const FVector& P) const
 		}
 	}
 	return 0.f;
+}
+
+float AEyeVoxelWorld::GroundNear(const FVector& P, float Up) const
+{
+	if (!IsGeneratedAt(P)) { return P.Z; }
+	FIntVector V = ToVoxel(P + FVector(0, 0, Up));
+	if (IsSolid(V))
+	{
+		// dentro qualcosa: su, fino al primo vuoto (pochi blocchi)
+		for (int32 k = 0; k < 8 && IsSolid(V); ++k) { ++V.Z; }
+		return IsSolid(V) ? P.Z : V.Z * VoxelSize;
+	}
+	while (V.Z > 0 && !IsSolid(V)) { --V.Z; }
+	return (V.Z + 1) * VoxelSize;
+}
+
+bool AEyeVoxelWorld::IsShownAt(const FVector& P) const
+{
+	return bHasFocus && FVector::Dist2D(P, Focus) < (LoadRadius - 0.5) * ChunkSize * VoxelSize && IsGeneratedAt(P);
 }
 
 FColumnSample AEyeVoxelWorld::SampleAt(const FVector& P) const
@@ -633,12 +645,14 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	{
 		return;
 	}
+	const uint8 Old = S.Data[I];
 	S.Data[I] = Type;
 	C->bModified = true;
+	AEyeCitizens::OnVoxel(this, V, Old, Type, bSettling);   // gli abitanti si segnano cosa c'era (e poi lo rimettono)
 	MarkDirty(V);
 	// (Edward) un blocco tolto qui: dopo si guarda se quello che ci poggiava resta appeso (chi arriva dalla rete
 	// no: il crollo lo fa il computer dove e' successo, e manda i blocchi caduti)
-	if (Type == 0 && !EyeNet::IsApplying() && PendingCollapse.Num() < 60000) { PendingCollapse.Add(V); }
+	if (Type == 0 && !EyeNet::IsApplying() && !AEyeCitizens::IsRestoring() && PendingCollapse.Num() < 60000) { PendingCollapse.Add(V); }
 	// in rete: gli altri devono saperlo (a meno che non arrivi proprio da loro)
 	if (!EyeNet::IsApplying() && bNetSync)
 	{
@@ -1046,6 +1060,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 			{
 				// cade giu' finche' trova appoggio
 				while (T.Z > 1 && !IsSolid(T - FIntVector(0, 0, 1)) && GetVoxel(T - FIntVector(0, 0, 1)) != 255) { T.Z -= 1; }
+				TGuardValue<bool> Guard(bSettling, true);
 				SetVoxel(T, (FMath::FRand() < 0.5f) ? Type : (uint8)Rubble);
 			}
 			else if (FX && Debris < 140)
@@ -1503,8 +1518,9 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	{
 		TSharedPtr<FEyeVoxMeshData> R = FarNearTask.GetResult();
 		bFarNearPending = false;
-		if (R.IsValid())
+		if (R.IsValid() && FarNearCenter.X < 1e11)   // (appena azzerato: era il suolo di prima)
 		{
+			if (FarNear->GetNumSections() == 0) { UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: suolo lontano (1,2 km) pronto a %.2f s"), Now); }
 			FarNear->SetWorldLocation(FVector(FarNearCenter.X, FarNearCenter.Y, 0.0));
 			FarNear->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
 		}
@@ -1513,14 +1529,29 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	{
 		TSharedPtr<FEyeVoxMeshData> R = FarFarTask.GetResult();
 		bFarFarPending = false;
-		if (R.IsValid())
+		if (R.IsValid() && FarFarCenter.X < 1e11)
 		{
+			if (FarFar->GetNumSections() == 0) { UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: suolo lontano (7 km) pronto a %.2f s"), Now); }
 			FarFar->SetWorldLocation(FVector(FarFarCenter.X, FarFarCenter.Y, 0.0));
 			FarFar->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
 		}
 	}
+	// IL PAESAGGIO LONTANO NON C'E' PIU' (chiesto: le sagome dei palazzi e le colline finte spuntavano male). Da terra il
+	// mondo finisce dove finiscono i blocchi, dentro la nebbia (AEyeTerraDirector). Solo in volo, in alto, resta il suolo
+	// nudo sotto la nave: senza, si atterrerebbe nel vuoto
 	const FGenerator G = Gen;
-	if (!bFarNearPending && Moved > 3200.0)
+	{
+		const float Up = Focus.Z - Gen.Sample(FMath::FloorToInt(Focus.X / VoxelSize), FMath::FloorToInt(Focus.Y / VoxelSize)).Height * VoxelSize;
+		const bool bWant = Up > (bFarShown ? 12000.f : 16000.f);
+		if (bWant != bFarShown)
+		{
+			bFarShown = bWant;
+			FarNear->SetVisibility(bWant);
+			FarFar->SetVisibility(bWant);
+			if (bWant) { FarNearCenter = FarFarCenter = FVector(1e12); }
+		}
+	}
+	if (bFarShown && !bFarNearPending && Moved > 3200.0)
 	{
 		FarNearCenter = FVector(FMath::GridSnap(Focus.X, 800.0), FMath::GridSnap(Focus.Y, 800.0), 0.0);
 		const FVector C = FarNearCenter;
@@ -1528,7 +1559,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		bFarNearPending = true;
 		FarNearTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C, Hole]() { return BuildFar(G, C, 120000.0, 800.0, Hole, 150.0); });
 	}
-	if (!bFarFarPending && FVector::Dist2D(Focus, FarFarCenter) > 30000.0)
+	if (bFarShown && !bFarFarPending && FVector::Dist2D(Focus, FarFarCenter) > 30000.0)
 	{
 		FarFarCenter = FVector(FMath::GridSnap(Focus.X, 4800.0), FMath::GridSnap(Focus.Y, 4800.0), 0.0);
 		const FVector C = FarFarCenter;
@@ -1544,80 +1575,6 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		const bool bDryPit = Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.Sample(FV.X, FV.Y).Height > WaterLevel;
 		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
 	}
-}
-
-void AEyeVoxelWorld::UpdateImpostors()
-{
-	if (FVector::Dist2D(Focus, ImpostorCenter) < 6400.0)
-	{
-		return;
-	}
-	ImpostorCenter = Focus;
-	Impostors->ClearInstances();
-	const double Near = (LoadRadius - 1) * ChunkSize * VoxelSize;
-	const int32 VX = FMath::FloorToInt(Focus.X / VoxelSize), VY = FMath::FloorToInt(Focus.Y / VoxelSize);
-	const int32 CX = FloorDiv(VX, FGenerator::CityCell), CY = FloorDiv(VY, FGenerator::CityCell);
-	TArray<FTransform> Xf;
-	TArray<FLinearColor> Cols;
-	for (int32 dy = -8; dy <= 8; ++dy)
-	{
-		for (int32 dx = -8; dx <= 8; ++dx)
-		{
-			FCity City;
-			if (!Gen.CityInCell(CX + dx, CY + dy, City))
-			{
-				continue;
-			}
-			const int32 L = FMath::CeilToInt(City.Radius / FGenerator::LotPitch) + 1;
-			for (int32 ly = -L; ly <= L; ++ly)
-			{
-				for (int32 lx = -L; lx <= L; ++lx)
-				{
-					const FBuilding B = Gen.BuildingAt(City, lx, ly);
-					if (!B.bValid)
-					{
-						continue;
-					}
-					const FVector Min = FVector(B.Min.X, B.Min.Y, B.Ground) * VoxelSize;
-					const FVector Max = FVector(B.Max.X + 1, B.Max.Y + 1, B.Ground) * VoxelSize;
-					const FVector C = (Min + Max) * 0.5;
-					if (FVector::Dist2D(C, Focus) < Near || FVector::Dist2D(C, Focus) > 600000.0)
-					{
-						continue;
-					}
-					const bool bCollapsed = B.Ruin > 0.86f;
-					const double H = (bCollapsed ? B.Height * 0.15 : B.Height * (1.0 - B.Ruin * 0.4)) * VoxelSize;
-					const FVector Size(Max.X - Min.X, Max.Y - Min.Y, H);
-					Xf.Add(FTransform(FQuat::Identity, FVector(C.X, C.Y, Min.Z + H * 0.5), Size / 100.0));
-					Cols.Add(Block(B.Wall).Color * 0.7f);
-				}
-			}
-		}
-	}
-	// i grattacieli soli nelle radure: sagome che spuntano dalla nebbia, fino a 3,5 km
-	{
-		const int32 WX = FloorDiv(VX, FGenerator::WonderCell), WY = FloorDiv(VY, FGenerator::WonderCell);
-		for (int32 dy = -14; dy <= 14; ++dy)
-		for (int32 dx = -14; dx <= 14; ++dx)
-		{
-			FPlace P;
-			if (!Gen.WonderInCell(WX + dx, WY + dy, P) || P.Type != EPlace::Skyscraper) { continue; }
-			const int32 Wd = 18 + (int32)(P.Seed % 3u) * 2;
-			const FVector C((P.Center.X + 0.f) * VoxelSize, (P.Center.Y + 0.f) * VoxelSize, P.Ground * VoxelSize);
-			const double D2 = FVector::Dist2D(C, Focus);
-			if (D2 < Near || D2 > 350000.0) { continue; }
-			const double H = FMath::Max(3, P.Floor / 8) * 8 * VoxelSize;
-			Xf.Add(FTransform(FQuat::Identity, FVector(C.X, C.Y, C.Z + H * 0.5), FVector(Wd * VoxelSize, Wd * VoxelSize, H) / 100.0));
-			Cols.Add(Block(((P.Seed >> 4) % 3u == 0) ? ConcreteDark : Concrete).Color * 0.6f);
-		}
-	}
-	Impostors->AddInstances(Xf, false, false, false);
-	for (int32 i = 0; i < Cols.Num(); ++i)
-	{
-		const float Data[4] = { Cols[i].R, Cols[i].G, Cols[i].B, 0.f };
-		Impostors->SetCustomData(i, MakeArrayView(Data, 4), false);
-	}
-	Impostors->MarkRenderStateDirty();
 }
 
 void AEyeVoxelWorld::Tick(float DeltaSeconds)
@@ -1637,10 +1594,10 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 		bSuspended = bOrbit;
 		if (FarNear) { FarNear->ClearAllMeshSections(); }
 		if (FarFar) { FarFar->ClearAllMeshSections(); }
-		if (Impostors) { Impostors->ClearInstances(); }
 		if (Water) { Water->SetVisibility(!bOrbit); }
-		FarNearCenter = FarFarCenter = ImpostorCenter = FVector(1e12);
-		UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %s"), bOrbit ? TEXT("in orbita, mondo spento") : TEXT("giu' dall'orbita, mondo acceso"));
+		FarNearCenter = FarFarCenter = FVector(1e12);
+		bFarShown = false;
+		UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %s a %.2f s"), bOrbit ? TEXT("in orbita, mondo spento") : TEXT("giu' dall'orbita, mondo acceso"), Now);
 	}
 	UpdateColumns(Now);
 	FinishMeshes(48);
@@ -1649,7 +1606,6 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 	if (!bSuspended)
 	{
 		UpdateFar(Now);
-		UpdateImpostors();
 	}
 	else if (MeshPool.Num())
 	{
@@ -1678,9 +1634,12 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 	{
 		World.Add(V, GetVoxel(V));
 	}
-	for (const FIntVector& V : Cells)
 	{
-		SetVoxel(V, 0);
+		const AEyeCitizens::FMute Mute;   // una nave che parte non e' un danno alla citta'
+		for (const FIntVector& V : Cells)
+		{
+			SetVoxel(V, 0);
+		}
 	}
 	OutOrigin = FVector(Min) * VoxelSize;
 	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);

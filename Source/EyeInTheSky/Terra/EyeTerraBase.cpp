@@ -2219,6 +2219,7 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 		return;
 	}
 	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
+	Amount *= 0.6f;   // (Claude di Simo) FACILE: la nave regge di piu
 	const float Was = ShipHull;
 	ShipHull = FMath::Max(0.f, ShipHull - Amount);
 	// a ogni urto il ragno si mette a rattoppare (UpdateFlight: lo scafo risale piano, se la nave non e' dentro il pianeta)

@@ -149,7 +149,7 @@ namespace EyeItems
 	// ------------------------------------------------------------------
 	// I mercanti
 	// ------------------------------------------------------------------
-	enum class EOffer : uint8 { Item, Sniper, Grenades, PistolAmmo, Shells, RifleAmmo, SniperAmmo, Armor, Blueprint };
+	enum class EOffer : uint8 { Item, Sniper, Grenades, PistolAmmo, Shells, RifleAmmo, SniperAmmo, Armor, Blueprint, ShipRepair };
 	struct FOffer
 	{
 		const TCHAR* Name;
@@ -158,8 +158,8 @@ namespace EyeItems
 		int32 Count;
 		int32 Price;    // denti
 	};
-	/** 0 banditi, 1 sopravvissuti, 2 armaiolo, 3 elettricista, 4 bottegaio */
-	EYEINTHESKY_API void TraderOffers(uint8 TraderKind, TArray<FOffer>& Out);
+	/** 0 banditi, 1 sopravvissuti, 2 armaiolo, 3 elettricista, 4 bottegaio, 5 mercante spaziale (le basi in orbita). Scale: i prezzi del pianeta */
+	EYEINTHESKY_API void TraderOffers(uint8 TraderKind, TArray<FOffer>& Out, float Scale = 1.f);
 	EYEINTHESKY_API const TCHAR* TraderTitle(uint8 TraderKind);
 	/** Quanto ti danno per una cosa (la meta' del prezzo, almeno 1). */
 	EYEINTHESKY_API int32 SellPrice(int32 Item);

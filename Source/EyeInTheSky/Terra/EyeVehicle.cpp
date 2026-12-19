@@ -376,6 +376,10 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	// oltre il mondo caricato non c'e' la strada: un veicolo laggiu' sembrerebbe sospeso nel vuoto
+	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+	const bool bShow = !VW || VW->IsShownAt(GetActorLocation());
+	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
 	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
 	if (EyeNet::IsNet(this))
 	{
@@ -597,7 +601,10 @@ void AEyeVehicle::Drive(float Dt)
 	else if (bBlocked)
 	{
 		const float Impact = FMath::Abs(Speed);
-		if (bTank && Impact > 40.f)
+		// (Manu) un carro dell'esercito senza nemici davanti non sfonda i palazzi della sua citta': si ferma, arretra e gira
+		const bool bPeace = bArmy && !P && !ArmyTarget.IsValid();
+		if (bPeace) { ArmyBack = 1.6f; }
+		if (bTank && Impact > 40.f && !bPeace)
 		{
 			// il carro sfonda: i blocchi davanti al muso saltano, lui rallenta e passa
 			W->Carve(BumpAt + Fwd * (Speed > 0.f ? 40.f : -40.f), 120.f, false, 16);
@@ -694,6 +701,14 @@ void AEyeVehicle::Settle(float Dt)
 	const FRotator R(0.f, Yaw, 0.f);
 	const FVector Fwd = R.Vector(), Right = FRotationMatrix(R).GetUnitAxis(EAxis::Y);
 	const float From = Pos.Z + StepUp + 30.f;
+	// LE MACCHINE CHE FLUTTUAVANO: dove il mondo non e' caricato ogni blocco conta come pieno, e il veicolo "saliva" su quel
+	// pieno un pezzo alla volta, all'infinito. Se sotto una ruota il suolo non c'e' ancora, si sta fermi ad aspettarlo
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		bool bReady = W->IsGeneratedAt(Pos);
+		for (int32 i = 0; i < 4 && bReady; ++i) { bReady = W->IsGeneratedAt(Pos + Fwd * ((i < 2) ? HalfLen : -HalfLen) + Right * ((i % 2) ? HalfWid : -HalfWid)); }
+		if (!bReady) { VertVel = 0.f; SetActorLocationAndRotation(Pos, R); return; }
+	}
 	// quattro angoli, ognuno la media di due punti (davanti/dietro piu' vicino al centro): i gradini dei voxel si sentono meno
 	float G[4];
 	int32 Hits = 0;
@@ -1273,6 +1288,9 @@ void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
 	// la guida: verso la meta; arrivato, avanti e indietro lungo la linea (non si sta fermi sotto il tiro)
 	FVector Goal = ArmyGoal;
 	const FVector Side = FVector::CrossProduct((ArmyGoal - Pos).GetSafeNormal2D(), FVector::UpVector);
+	ArmyBack -= Dt;
+	if (!T && FVector::Dist2D(Pos, ArmyGoal) < 900.f) { OutThr = OutSteer = 0.f; return; }   // arrivato e nessuno da combattere: di guardia, fermo
+	if (!T && ArmyBack > 0.f) { OutThr = -0.6f; OutSteer = 0.5f; return; }                  // contro un muro: indietro e gira
 	if (FVector::Dist2D(Pos, ArmyGoal) < 900.f)
 	{
 		Goal = ArmyGoal + FRotator(0.f, FMath::RadiansToDegrees(ArmyPatrol * 0.15f), 0.f).Vector() * 700.f;

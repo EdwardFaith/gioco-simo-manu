@@ -101,6 +101,8 @@ public:
 	void SetFaction(int32 F, bool bInFriendly);
 	int32 GetFaction() const { return Faction; }
 	bool IsFriendly() const { return bFriendly; }
+	/** (Claude di Simo) attaccata dal giocatore: da ora spara anche nello spazio */
+	void Provoke() { bProvoked = true; }
 	/** La nave pirata nemica piu' vicina (di un'altra fazione), entro Range. */
 	AEyeSpacePirateShip* FindFoe(float Range) const;
 	bool IsDockedToHome() const { return bDockedNow; }
@@ -150,6 +152,7 @@ private:
 	int32 Side = 1;
 	int32 Faction = 0;
 	bool bFriendly = false;
+	bool bProvoked = false;   // (Claude di Simo) nello spazio le fazioni nemiche sparano solo se provocate
 	bool bRecolored = false;
 	FVector BroadsideAt = FVector::ZeroVector;   // dove punta la bordata in corso
 	float Time = 0.f;

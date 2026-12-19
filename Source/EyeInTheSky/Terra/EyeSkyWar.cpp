@@ -1,5 +1,7 @@
 #include "Terra/EyeSkyWar.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeConquest.h"
+#include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -525,7 +527,7 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 			L.Pos = Hover + FVector(0, 0, FMath::Sin(L.T * 0.8f) * 120.f);
 			if (L.Beam)
 			{
-				L.Beam->SetVisibility(true, true);
+				L.Beam->SetVisibility(false, true);   // (chiesto: niente raggi di luce fra cielo e terra)
 				L.Beam->SetRelativeLocation(FVector(0, 0, -1800.f));
 				L.Beam->SetRelativeScale3D(FVector(1.f, 1.f, FMath::Max(1.f, (HoverH - 1800.f) / 100.f)));
 			}
@@ -588,6 +590,15 @@ void AEyeSkyWar::SpawnFighterAt(FEyeFighter& F, const FVector& Center)
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root); M && M->Intact() < 0.999f) { M->Restore(); }   // rientra intero
 }
 
+/** Quanti eserciti ci sono nella citta' di quel punto (0 = nessuna citta', 2 o piu' = si combatte). */
+static int32 ArmiesAt(const UObject* Ctx, const FVector& P)
+{
+	const int32 City = EyeConquest::CityAt(Ctx, P);
+	int32 N = 0;
+	for (int32 s = 0; s < EyeConquest::Sides && City >= 0; ++s) { N += EyeConquest::Garrison(Ctx, City, s) > 0 ? 1 : 0; }
+	return N;
+}
+
 void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -596,7 +607,8 @@ void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 	const float D = FVector::Dist(F.Pos, PlayerPos);
 	if (W && D < 9000.f && W->IsGeneratedAt(F.Pos))
 	{
-		if (EyeNet::IsClient(this)) { W->DetonateFX(F.Pos, 520.f); } else { W->Detonate(F.Pos, 520.f, 300.f, nullptr); }   // in rete le bombe vere sono di chi ospita
+		// (Manu) in una citta' in pace il relitto brucia e basta: non apre crateri nelle case
+		if (EyeNet::IsClient(this) || (EyeConquest::CityAt(this, F.Pos, 1500.f) >= 0 && ArmiesAt(this, F.Pos) < 2)) { W->DetonateFX(F.Pos, 520.f); } else { W->Detonate(F.Pos, 520.f, 300.f, nullptr); }   // in rete le bombe vere sono di chi ospita
 		if (FX)
 		{
 			FX->Fireball(F.Pos, 700.f);
@@ -837,6 +849,14 @@ void AEyeSkyWar::UpdateShells(float Dt, const FVector& PlayerPos)
 		// a casa e nei primi minuti l'artiglieria cade lontano (si sente, non ti cerca)
 		const AEyeTerraDirector* Dir = AEyeTerraDirector::Get(this);
 		if (Dir && (Dir->IsGrace() || Dir->IsSafeZone(PlayerPos, 4000.f))) { ArtilleryTimer = FMath::Max(ArtilleryTimer, 20.f); }
+		// (Manu) I PIANETI NON TI BOMBARDANO PIU' QUANDO ENTRI: i colpi cadono solo dentro una citta' dove si combatte davvero, mai
+		// mentre voli, e mai nel primo minuto dopo che sei arrivato li'
+		const int32 Armies = ArmiesAt(this, PlayerPos);
+		AEyeSurvivor* Near0 = EyeNet::LocalSurvivor(this);
+		const AEyeTerraBase* Ship = AEyeTerraBase::Get(this);
+		FVector Off;
+		const bool bFlying = Near0 && (Near0->IsRiding() || (Ship && Ship->IsFlying() && Ship->IsAboard(PlayerPos, Off)));
+		if (Armies < 2 || bFlying) { ArtilleryTimer = FMath::Max(ArtilleryTimer, 60.f); }
 		if (ArtilleryTimer <= 0.f)
 		{
 			ArtilleryTimer = FMath::FRandRange(25.f, 55.f);

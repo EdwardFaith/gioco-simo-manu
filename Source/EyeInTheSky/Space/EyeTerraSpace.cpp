@@ -4,6 +4,7 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSeaWar.h"
 #include "Space/EyeSpacePirates.h"
+#include "Space/EyeSpaceStation.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "ImageUtils.h"
@@ -13,6 +14,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraItems.h"
 #include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -191,6 +193,13 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 			OutCells = &P->GetCells();
 			return true;
 		}
+	}
+	// (Claude di Simo) la base spaziale dei mercanti
+	if (S->Station && S->Station->ContainsFeet(Feet))
+	{
+		OutOffset = S->Station->GetFrameOffset();
+		OutCells = &S->Station->GetCells();
+		return true;
 	}
 	return false;
 }
@@ -404,6 +413,9 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateCannons(Dt);
 	UpdateBalls(Dt);
 	UpdatePirates(Dt, Alpha);
+	UpdateStation(Cam);   // (Claude di Simo) la base spaziale dei mercanti
+	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
+	if (bStationTest) { UpdateStationTest(Dt); }
 	UpdateBoarding(Dt);
 	if (bTest)
 	{
@@ -825,7 +837,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
 					{
-						Pi->TakeCannonball(S);
+						Pi->TakeCannonball(S); Pi->Provoke();
 						++GBallWhy[1];
 						// COLPI CHE SI SENTONO: il segno sul mirino; se affonda, un attimo al rallentatore e la camera trema
 						if (P) { P->MarkHit(Pi->IsSinking()); }
@@ -992,6 +1004,18 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 			if (P) { P->ShowMessage(TEXT("LO SPAZIO. QUASSU' GIRANO I PIRATI: IN PLANCIA Q ED E SPARANO LE BORDATE"), 6.f, true); }
 		}
 	}
+	// (Manu) SI ENTRA IN PACE: scendendo nell'aria di un pianeta i pirati che ti inseguono restano lassu', e per 3 minuti
+	// non ne arrivano altri (quelli abbordati o agganciati alla nave restano)
+	if (bFly && bWasInSpace && A < 0.5f && !bTest)
+	{
+		bWasInSpace = false;
+		for (AEyeSpacePirateShip* Pi : Pirates)
+		{
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0)) { continue; }
+			Pi->Destroy();
+		}
+		NextPirate = FMath::Max(NextPirate, SpaceTime + 180.f);
+	}
 	if (!bFly)
 	{
 		SpaceTime = 0.f;
@@ -1092,6 +1116,12 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 {
 	if (!P || !Wing) { return false; }
+	// (Claude di Simo) vicino alla base spaziale: si scende sulla sua piazzola
+	if (Station && FVector::Dist(Station->GetCenter(), Wing->GetPos()) < 9000.f)
+	{
+		LandOnStation(P, Wing);
+		return true;
+	}
 	AEyeSpacePirateShip* Best = nullptr;
 	float BestD = 7000.f;
 	for (AEyeSpacePirateShip* Pi : Pirates)
@@ -1163,6 +1193,45 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	const bool bF = PC->WasInputKeyJustPressed(EKeys::F);
 	const FVector Feet = P->GetActorLocation();
 
+	// (Claude di Simo) LA BASE SPAZIALE: sopra si gira tranquilli; sulla piazzola F riporta alla navetta (o alla nave-casa)
+	if (Station && !P->IsRiding())
+	{
+		if (Station->ContainsFeet(Feet))
+		{
+			bOnStation = true;
+			if (FVector::Dist(Feet, Station->GetPad()) < 600.f)
+			{
+				Hint(P, BoardedFromWing.IsValid() ? TEXT("PIAZZOLA: F PER TORNARE ALLA NAVETTA") : TEXT("PIAZZOLA: F PER TORNARE ALLA NAVE-CASA"), 4.f);
+				if (bF)
+				{
+					const bool bWing = BoardedFromWing.IsValid();
+					ReturnHome(P);
+					P->ShowMessage(bWing ? TEXT("DI NUOVO IN NAVETTA. BUON VIAGGIO!") : TEXT("DI NUOVO SULLA NAVE-CASA. BUON VIAGGIO!"), 3.f, true);
+				}
+			}
+			else
+			{
+				Hint(P, TEXT("BASE SPAZIALE: I MERCANTI SONO NELLA SALA (F DAVANTI AL BANCO). QUI NESSUNO SPARA"), 8.f);
+			}
+			return;
+		}
+		if (bOnStation)
+		{
+			// caduto giu' dalla base: la cima di sicurezza
+			bOnStation = false;
+			if (AltitudeOf(this, Feet) > 100000.f)
+			{
+				ReturnHome(P);
+				P->ShowMessage(TEXT("CADUTO DALLA BASE: LA CIMA DI SICUREZZA TI HA RIPORTATO INDIETRO"), 4.f, true);
+				return;
+			}
+		}
+	}
+	else if (!Station)
+	{
+		bOnStation = false;
+	}
+
 	// sul ponte di una nave pirata
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
@@ -1194,6 +1263,11 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	// (Edward) in navetta accanto a una nave pirata: si puo' saltare a bordo
 	if (AEyeWingShip* Wing = AEyeWingShip::PilotedBy(P))
 	{
+		if (Station && FVector::Dist(Station->GetCenter(), Wing->GetPos()) < 9000.f)
+		{
+			Hint(P, TEXT("BASE SPAZIALE DEI MERCANTI: F PER SCENDERE SULLA PIAZZOLA"), 3.f);
+			return;
+		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
 			if (IsValid(Pi) && !Pi->IsSinking() && FVector::Dist(Pi->GetCenter(), Wing->GetPos()) < 7000.f)
@@ -1219,6 +1293,19 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			ReturnHome(P);
 			P->ShowMessage(TEXT("CADUTO NEL VUOTO: LA CIMA DI SICUREZZA TI HA RIPORTATO A BORDO"), 4.f, true);
+		}
+		return;
+	}
+	// (Claude di Simo) in piedi nella nave-casa vicino alla base spaziale: dalla plancia, F = scendi sulla piazzola
+	if (Station && GetHomeShip(HC, HF, HR) && FVector::Dist(HC, Station->GetCenter()) < 15000.f)
+	{
+		FVector SCab;
+		FRotator SLook;
+		const bool bAtHelm = Base->GetShipCabin(SCab, SLook) && FVector::Dist(Feet, Base->FlyPoint(SCab)) < 350.f;
+		Hint(P, bAtHelm ? TEXT("BASE SPAZIALE DEI MERCANTI: F PER SCENDERE") : TEXT("BASE SPAZIALE VICINA: VAI IN PLANCIA E PREMI F PER SCENDERE"), 5.f);
+		if (bAtHelm && bF)
+		{
+			LandOnStation(P, nullptr);
 		}
 		return;
 	}
@@ -2571,5 +2658,160 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	}
 	default:
 		break;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) LA BASE SPAZIALE DEI MERCANTI: una per pianeta. Entrando in orbita libera compare davanti a te,
+// a 3,3 km di quota e ~1,5 km di distanza; scendendo dall'orbita sparisce (le coordinate dell'orbita cambiano).
+// ---------------------------------------------------------------------------
+
+void AEyeTerraSpace::UpdateStation(const FVector& Cam)
+{
+	if (!bFree || FreeHere < 0 || !EyeTerra::InSystem(FreeHere))
+	{
+		if (Station)
+		{
+			Station->Destroy();
+			Station = nullptr;
+		}
+		StationPlanet = -1;
+		bOnStation = false;
+		return;
+	}
+	if (Station && StationPlanet == FreeHere)
+	{
+		return;
+	}
+	if (Station) { Station->Destroy(); Station = nullptr; }
+	// davanti alla camera (in orizzontale), sopra la superficie: il ponte resta piano, come la nave-casa
+	const FVector Up = (Cam - FreeCenter).GetSafeNormal();
+	FVector Fwd = FVector::ForwardVector;
+	if (const APlayerController* PC = LocalPC(this); PC && PC->PlayerCameraManager) { Fwd = PC->PlayerCameraManager->GetCameraRotation().Vector(); }
+	Fwd = (Fwd - Up * FVector::DotProduct(Fwd, Up)).GetSafeNormal();
+	if (Fwd.IsNearlyZero()) { Fwd = FVector::ForwardVector; }
+	const double Ang = 150000.0 / FMath::Max(FreeR, 1.0);
+	const FVector Dir = (Up * (float)FMath::Cos(Ang) + Fwd * (float)FMath::Sin(Ang)).GetSafeNormal();
+	const FVector At = FreeCenter + Dir * (float)(FreeR + 330000.0);
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Station = GetWorld()->SpawnActor<AEyeSpaceStation>(AEyeSpaceStation::StaticClass(), FTransform(At), SP);
+	if (Station)
+	{
+		Station->Setup(FreeHere, At);
+		StationPlanet = FreeHere;
+	}
+}
+
+void AEyeTerraSpace::LandOnStation(AEyeSurvivor* P, AEyeWingShip* Wing)
+{
+	if (!P || !Station) { return; }
+	const FVector Feet = Station->GetPad() + FVector(0, 0, 5.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(Wing ? Wing->GetPos() : P->GetActorLocation() + FVector(0, 0, 150.f), Feet + FVector(0, 0, 40.f), FLinearColor(0.3f, 1.f, 0.45f), 9000.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.2f); }
+	P->Teleport(Feet);
+	P->SetView(YawTo(Feet, Station->GetHallDoor()), 0.f);
+	const float Pr = AEyeSpaceStation::PriceScale(Station->GetPlanet());
+	P->ShowMessage(FString::Printf(TEXT("BENVENUTO ALLA BASE SPAZIALE DI %s. PREZZI %s. (F SULLA PIAZZOLA: RIPARTI)"), *EyeTerra::BodyName(Station->GetPlanet()),
+		Pr < 0.95f ? TEXT("BASSI") : (Pr > 1.1f ? TEXT("ALTI") : TEXT("NELLA MEDIA"))), 5.f, true);
+	Boarded.Reset();
+	BoardedFromWing = Wing;
+	bOnStation = true;
+	HintTimer = Time + 3.f;
+}
+
+// -EyeStationTest: in navetta a 5,6 km (si entra in orbita libera, nasce la base), la navetta accanto alla base, F: si scende
+// sulla piazzola (foto), nella sala davanti al mercante spaziale (foto), il suo menu (foto), una riparazione comprata, si riparte.
+void AEyeTerraSpace::UpdateStationTest(float Dt)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	T += Dt;
+	AEyeSurvivor* Me = GetPlayer();
+	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (!Me || !Base) { return; }
+	AEyeWingShip* W = AEyeWingShip::Mine(this);
+	if (Step == 0 && T > 20.f)
+	{
+		W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 560000.f));
+		if (W) { W->SitDownPublic(Me); }
+		Step = 1;
+	}
+	else if (Step == 1 && T > 27.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: orbita libera %d, base %s (pianeta %d, mercanti %d)"), bFree ? 1 : 0, Station ? TEXT("SI") : TEXT("NO"),
+			Station ? Station->GetPlanet() : -1, Station ? Station->NumTraders() : 0);
+		if (!Station || !W) { UE_LOG(LogTemp, Display, TEXT("EyeStationTest: fine (niente base)")); FGenericPlatformMisc::RequestExit(false); Step = 99; return; }
+		AEyeWingShip::DebugCall(Me, Station->GetCenter() + FVector(-2500.f, 0.f, 1500.f));
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeStation_0"), true, false);
+		Step = 2;
+	}
+	else if (Step == 2 && T > 29.f && W)
+	{
+		W->DebugStandUp(Me);
+		Step = 3;
+	}
+	else if (Step == 3 && T > 31.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: sceso, sulla base %d, a %.0f cm dalla piazzola"), Station && Station->ContainsFeet(Me->GetActorLocation()) ? 1 : 0,
+			Station ? FVector::Dist(Me->GetActorLocation(), Station->GetPad()) : -1.f);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeStation_1"), true, false);
+		Step = 4;
+	}
+	else if (Step == 4 && T > 33.f && Station)
+	{
+		float Yaw = 0.f;
+		Me->Teleport(Station->GetShopSpot(3, Yaw) + FVector(0, 0, 5.f));
+		Me->SetView(Yaw, -8.f);
+		Step = 5;
+	}
+	else if (Step == 5 && T > 36.f && Station)
+	{
+		AEyeTerraEnemy* Tr = Station->GetTrader(3);
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: nella sala, mercante a %.0f cm, piedi a quota base %.0f cm"), Tr ? FVector::Dist(Tr->GetActorLocation(), Me->GetActorLocation()) : -1.f,
+			Me->GetActorLocation().Z - Station->GetCenter().Z);
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeStation_2"), true, false);
+		Step = 6;
+	}
+	else if (Step == 6 && T > 38.f && Station)
+	{
+		AEyeTerraEnemy* Tr = Station->GetTrader(3);
+		Base->DamageShip(30.f, Base->GetShipCenter());
+		const float Before = Base->GetShipHull();
+		Me->GetInv().Add(EyeItems::Teeth, 200);
+		TArray<EyeItems::FOffer> Offers;
+		EyeItems::TraderOffers(5, Offers, AEyeSpaceStation::TraderPriceScale(Tr));
+		const int32 Money = Me->GetInv().Get(EyeItems::Teeth);
+		const bool bOk = Offers.Num() > 0 && Me->Buy(Offers[0]);
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: prezzi x%.2f, riparazione %s: scafo %.0f -> %.0f, denti %d -> %d"), AEyeSpaceStation::TraderPriceScale(Tr), bOk ? TEXT("OK") : TEXT("NO"),
+			Before, Base->GetShipHull(), Money, Me->GetInv().Get(EyeItems::Teeth));
+		if (Tr) { Me->OpenMenu(EEyeMenu::Trade, Tr); }
+		Step = 7;
+	}
+	else if (Step == 7 && T > 40.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeStation_3"), true, false);
+		Step = 8;
+	}
+	else if (Step == 8 && T > 42.f && Station)
+	{
+		Me->CloseMenu();
+		Me->Teleport(Station->GetPad() + FVector(0, 0, 5.f));
+		Step = 9;
+	}
+	else if (Step == 9 && T > 43.f)
+	{
+		ReturnHome(Me);
+		Step = 10;
+	}
+	else if (Step == 10 && T > 46.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: ripartito, in navetta %d"), AEyeWingShip::PilotedBy(Me) ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("EyeStationTest: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+		Step = 99;
 	}
 }

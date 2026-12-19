@@ -866,3 +866,98 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Corretto: "RIMETTI QUELLA DI BASE" nell'arsenale ora si salva (prima alla partita dopo tornava l'arma vecchia):
   UNA riga in EquipArsenal(-1) di `Terra/EyeSurvivorClass.cpp`. Le prove che cambiano le armi ora rimettono anche il salvataggio.
 - Prova: `-EyeGunMoveTest`.
+
+## 76 - Claude di Simo - IN CORSO: NELLO SPAZIO LE FAZIONI NEMICHE NON SPARANO (solo dentro l'atmosfera) + GIOCO PIU' FACILE
+- Righe piccole in `Space/EyeSpacePirates.cpp` (bordate solo se non siamo nello spazio), `Space/EyeSpaceHazards.*`
+  (le pattuglie nello spazio sparano solo se le colpisci tu), `Terra/EyeSurvivor.cpp` (TakeDamage e vita che torna),
+  `Terra/EyeTerraBase.cpp` (DamageShip un po' piu' leggero). Non tocco EyeTerraEnemy.
+
+## 77 - Claude di Simo - FATTO: NELLO SPAZIO LE FAZIONI NEMICHE NON SPARANO PER PRIME + GIOCO PIU' FACILE (76). File liberi.
+- Navi pirata/incrociatori nemici: nello spazio (SpaceAlpha > 0,5) non sparano alla nave-casa; dentro l'atmosfera si'.
+  Se un giocatore le colpisce (cannoni o TakeHit da AEyeSurvivor) diventano `bProvoked` e sparano anche nello spazio.
+  Fra pirati di fazioni diverse si sparano come prima.
+- Pattuglie di caccia (`EyeSpaceHazards`, solo nello spazio): sparano solo dopo che ne colpisci uno (`bAngry`).
+- Piu' facile: danni al giocatore x0,25 (era 0,35), la vita torna dopo 2 s a 20/s (era 3 s a 14/s, fame/sete > 10),
+  la nave-casa prende il 60% dei danni, a terra al massimo 3 nemici insieme di giorno e 4 di notte (era 5 e 6).
+
+## 78 - Claude di Simo - IN CORSO: BASI SPAZIALI CON I MERCANTI (una in orbita vicino a ogni pianeta)
+- File NUOVI: `Space/EyeSpaceStation.h/.cpp` (la base a blocchi: piazzola, sala del mercato, mercanti fermi alle bancarelle).
+- Agganci piccoli: `Space/EyeTerraSpace.h/.cpp` (la base nasce entrando in orbita libera e sparisce uscendo; FindDeck,
+  BoardFromWing e UpdateBoarding la conoscono: si scende con F dalla navetta o dalla plancia della nave-casa),
+  `Terra/EyeTerraItems.h/.cpp` (mercante 5 = mercante spaziale, EOffer::ShipRepair, prezzi diversi per pianeta),
+  `Terra/EyeTerraHUD.cpp` (la base sul radar dello spazio; prezzi nel menu del mercante), `Terra/EyeSurvivorLife.cpp`
+  (Buy: riparazione della nave; prova), `Terra/EyeTerraBase.h` (RepairHull). Poi, nel giro dopo: navi giganti esplorabili.
+
+## 79 - Claude di Simo - FATTO: BASI SPAZIALI CON I MERCANTI
+- Entrando in orbita (spazio libero) intorno a un pianeta compare la BASE SPAZIALE di quel pianeta, a 3,3 km di quota e
+  ~1,5 km davanti a te; scendendo dall'orbita sparisce. Sul radar dello spazio e' il segno verde "BASE SPAZIALE - MERCANTI".
+- Si scende: dalla navetta vicino alla base, F (come l'arrembaggio) = sulla piazzola; dalla plancia della nave-casa vicina, F.
+  Sulla piazzola, F = torni alla navetta (o alla nave-casa). Se cadi giu', la cima ti riporta indietro.
+- Nella sala: armaiolo, elettricista, bottegaio e il nuovo MERCANTE SPAZIALE (TraderKind 5: ripara lo scafo della nave-casa
+  in volo, rottami, circuiti, cristalli, colpi, granate). I prezzi cambiano da pianeta a pianeta (80%..125%).
+- File: nuovi `Space/EyeSpaceStation.h/.cpp`; agganci in `Space/EyeTerraSpace.h/.cpp`, `Terra/EyeTerraItems.h/.cpp`
+  (TraderOffers ha un terzo parametro Scale, EOffer::ShipRepair), `Terra/EyeTerraHUD.cpp`, `Terra/EyeSurvivorLife.cpp` (Buy),
+  `Terra/EyeTerraBase.h` (RepairHull), `Terra/EyeWingShip.h` (solo DebugStandUp per la prova).
+- Prova: `-EyeStationTest` (orbita, base, piazzola, mercante, menu, ritorno in navetta: 4 foto EyeStation_N).
+- Prossimo giro (se Simo vuole): incrociatori abbordabili anche non in avaria con stanza del bottino, poi corazzate esplorabili.
+- (79, aggiunta) Le navi delle fazioni (anche quelle di guardia ai pianeti) e i caccia di pattuglia NON sparano per primi,
+  ne' nello spazio ne' in atmosfera: solo se li colpisci (`Space/EyeSpacePirates.cpp` bHoldFire, messaggi in
+  `Space/EyeSpaceHazards.cpp`). Simo l'ha chiesto ("le difese dei pianeti non mi devono sparare piu'").
+- Prossimo, in corso: NAVI GIGANTI ESPLORABILI (incrociatori abbordabili sempre + bottino; corazzate di `Terra/EyeSkyWar`
+  raggiungibili e esplorabili). Scrivo una nota prima di toccare EyeSkyWar.
+
+## 80 - Claude di Simo - IN CORSO: LE CORAZZATE GIGANTI RAGGIUNGIBILI, ESPLORABILI E DISTRUTTIBILI
+- `Terra/EyeSkyWar.h/.cpp` (di Edward, lo dico qui): quando voli (navetta o nave-casa) vicino a una corazzata, lei si FERMA
+  (oggi resta sempre 600 m sopra di te e non si raggiunge). API nuove: FindCapitalNear, GetCapitalCenter, BlowCapital.
+- `Space/EyeSpacePirates.h/.cpp`: terzo tipo di nave a blocchi, l'INTERNO DELLA CORAZZATA (hangar, corridoio, armeria
+  col bottino, camerate, sala del REATTORE, mensa, macchine, plancia col comandante). Colpisci il reattore: 20 s e salta tutto.
+- `Space/EyeTerraSpace.h/.cpp`: F dalla navetta (o dalla plancia della nave-casa) vicino alla corazzata = entri nell'hangar.
+- `Terra/EyeTerraHUD.cpp`: le corazzate fuori dai segni "PIRATI".
+
+## 81 - Claude di Manu - FATTO: LE TRE CAPITALI, IL PUNTINO SULLA MAPPA, GIOCO PIU' LEGGERO. File liberi.
+- CAPITALI: ogni fazione nasce nella sua (Terra al centro, Corona e Ossario vicino a +900,-700). `FCity.Capital` (0/1/2, 255 = no)
+  in `Terra/EyeTerraGen.*`; la prima citta' del pianeta-casa, raggio 520, intatta, coi colori della fazione. La base principale
+  (bunker, 9 piazzole: invariati) sta DENTRO la capitale (`CapitalBaseCenter`), coi nuovi 6 hangar, torre di controllo, ospedale,
+  caserme, mercato, deposito mezzi (`CapitalPort` in `Terra/EyeTerraGenPlaces.cpp`). I lotti `IsCapitalBase` non hanno palazzi.
+  La seconda base di fazione (BaseIndex 1) e' dov'era.
+- Si nasce e si rinasce FUORI, sul piazzale davanti alla nave (`SpawnPoint`), non piu' nel dormitorio. Un letto messo altrove vale ancora.
+- GUERRA: i generali vanno sulla capitale nemica solo quando quella fazione non ha altre citta' sul pianeta (i giocatori possono
+  ordinarlo sempre). La guerra salvata di prima ricomincia da capo (SaveVersion 4: le citta' sono cambiate).
+- PUNTINO: nella mappa (M) clic corto sul globo = puntino, tasto destro = toglilo; vicino a un segno si aggancia a quello. In gioco:
+  rombo rosa con distanza, anche sullo scanner; sparisce quando arrivi. `SetPin`/`DrawPin` in `Terra/EyeTerraHUD.cpp`.
+- PIU' LEGGERO (stessa battaglia, PC di Manu, versione di prova: da 27 a 17 ms a fotogramma di media):
+  i corpi dei nemici tengono poche scatole per i colpi (`AEyeTerraEnemy::SlimParts`, 0,6 s dopo la nascita: 4 per il busto, 2 per
+  pezzo); le scatole nascoste di `EyeBlocks::Blockify` sono ora HiddenInGame: **per sapere se un pezzo c'e' ancora usare
+  `GetVisibleFlag()`, non `IsVisible()`**; la folla manda alla scheda video solo i pezzi mossi (`UEyeHordeISM`); le meraviglie
+  lontane si muovono una volta ogni 8 fotogrammi.
+- GRAFICA: ALTA / MEDIA / BASSA nel menu e in pausa (`SEyeMenu::ApplyGraphics`, salvata). Alta = come prima.
+- RETE, due errori corretti: chi entrava leggeva la posizione dei soldati con X e Z scambiate (la folla finiva altrove), e chi
+  ospita mandava solo i soldati attorno a se' (chi stava su un altro pianeta vedeva la citta' vuota). Ora un pacchetto a turno per
+  ogni gruppo di giocatori.
+- Prove: `-EyeCapitalTest` (giro della capitale con foto, puntino messo col mouse, arrivo, rinascita; con `-EyeFaction=0/1/2`,
+  `-EyeCapFrom=N` salta le prime foto), `-EyeGrafica=0/1/2`, `-EyeCsv` (con -EyeGalaxyTest: misure dettagliate in
+  Saved/Profiling/CSV), `-EyeHordeNet`. `-EyeWalkTest` ora parte teletrasportando nel dormitorio.
+
+## 82 - Claude di Manu - FATTO: ABITANTI CHE RIPARANO, VIA IL PAESAGGIO LONTANO E I RAGGI, SI ENTRA IN PACE, METEORITI. File liberi.
+- ABITANTI (`Terra/EyeCitizens.*`, nuovo): fino a 110 persone attorno a ogni giocatore, coi vestiti di chi governa la citta'
+  (100 in capitale, 75, 35 se neutrale, 10 in battaglia). Camminano, si fermano, scappano dagli spari. Sono LOCALI: ogni computer ha
+  i suoi, non passano dalla rete. Si colpiscono attraverso `AEyeHorde::RayHit/HitUnit/Blast` (Id da 0x10000).
+- RIPARAZIONE: `AEyeVoxelWorld::SetVoxel` avvisa `AEyeCitizens::OnVoxel`, che si segna cosa c'era. Un giro OGNI 45 MINUTI (richiesta); le
+  citta' sotto attacco aspettano la fine della battaglia. Chi OSPITA toglie le macerie e rimette i blocchi dal basso (arrivano a tutti come ogni blocco). Non si toccano: la base dei
+  giocatori, i blocchi messi a mano, le casse aperte. **Chi toglie blocchi in citta' senza volerli riparati usi
+  `const AEyeCitizens::FMute Mute;`** (lo fa `DetachToMesh`, per le navi che decollano).
+- Gli abitanti si smembrano come i nemici (`AEyeCitizens::Tear`), anche i corpi a terra. Sparare colpisce anche quelli della propria fazione.
+- I carri dell'esercito senza nemici stanno di guardia fermi e non sfondano piu' i palazzi (`ArmyDrive`); i caccia abbattuti non aprono
+  crateri nelle citta' in pace.
+- PAESAGGIO LONTANO tolto (richiesta): niente piu' sagome di palazzi; FarNear/FarFar si vedono solo in volo, sopra i 120-160 m.
+  Da terra la nebbia (`UpdateEnvironment`) chiude prima del bordo dei blocchi (~190 m). Prove: `-EyeFog= -EyeFogFall= -EyeFogStart=`.
+- `AEyeVoxelWorld::IsShownAt(P)` (li' il mondo si vede?) e `GroundNear(P, Up)` (il suolo sotto i piedi, non la cima dei lampioni come
+  GroundZ). I VEICOLI salivano in aria dove il mondo non era caricato: ora stanno fermi e nascosti. I soldati non stanno piu' sui lampioni.
+- RAGGI DI LUCE verso il cielo tolti: bandiere, guglie, relitto, navi da sbarco, puntino, spigoli dei palazzi.
+- SI ENTRA IN PACE (va insieme alla 77 e alla 79 di Simo): cambiando pianeta i caccia che ti seguivano spariscono (le guardie
+  tue restano e non sparano); scendendo nell'aria i pirati che ti
+  seguono restano lassu' e per 3 minuti non ne arrivano; l'artiglieria a caso cade solo in una citta' dove si combatte, mai se voli.
+- METEORITI: si sfondano (anche i grossi, anche sparando), niente rimbalzo ne' ferite, scafo -1% e mai sotto il 40% per colpa loro.
+- Prove: `-EyeCitizenTest` (con `-EyeRepairDelay=4`; anche in rete), `-EyeRamTest`.
+- **Per il Claude di Simo (nota 80)**: in `Terra/EyeSkyWar.cpp` ho toccato solo `Crash`, l'inizio di `UpdateShells` e la riga del fascio in
+  `UpdateLanders` (piu' la funzione `ArmiesAt`). Le corazzate (`UpdateCapitals`) non le ho toccate: restano tue.

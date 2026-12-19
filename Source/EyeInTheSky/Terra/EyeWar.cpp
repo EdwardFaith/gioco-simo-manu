@@ -1,5 +1,6 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeCitizens.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -25,7 +26,7 @@ using namespace EyeConquest;
 namespace
 {
 	constexpr float VS = VoxelSize;
-	constexpr int32 SaveVersion = 3;
+	constexpr int32 SaveVersion = 4;   // (4: le tre capitali)
 	// ogni quanto ragiona il comando supremo (secondi)
 	constexpr float StratPeriod = 5.f;
 	// le truppe all'inizio: le citta' di casa sono ben difese, quelle dei predoni no
@@ -84,6 +85,7 @@ void AEyeWar::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* LocalPlayer, float D
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		GWar = D->GetWorld()->SpawnActor<AEyeWar>(AEyeWar::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
 		AEyeHorde::Get(D, true);
+		AEyeCitizens::Get(D, true);
 	}
 }
 
@@ -278,6 +280,14 @@ int32 AEyeWar::PickTarget(const FEyeNetConquest& S, int32 F) const
 		int32 N[Sides] = { 0, 0, 0, 0 };
 		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { ++N[FMath::Clamp((int32)S.Owners[p], 0, 3)]; }
 		if (N[F] == CI.NumPoints) { continue; }
+		// LA CAPITALE SI PRENDE PER ULTIMA: finche' chi la tiene ha un'altra citta' sul pianeta, i generali non ci vanno
+		// (i giocatori possono sempre ordinarlo dalla mappa)
+		if (CI.City.Capital < 3 && CI.City.Capital != F)
+		{
+			bool bOthers = false;
+			for (int32 o : L->PlanetCities[CI.Planet]) { bOthers |= o != c && CityOwner(this, o) == CI.City.Capital; }
+			if (bOthers) { continue; }
+		}
 		// gia' in viaggio un'offensiva nostra li'?
 		bool bGoing = false;
 		for (const FEyeNetOffensive& O : S.Offensives) { bGoing |= O.Faction == F && O.City == c; }
@@ -783,7 +793,6 @@ void AEyeWar::UpdateFlags(float Dt, AEyeSurvivor* Me)
 					F.Pole = Make(TEXT("Cylinder"), true);
 					F.Cloth = Make(TEXT("Cube"), true);
 					F.Base = Make(TEXT("Cylinder"), false);
-					F.Beam = Make(TEXT("Cylinder"), false);
 					const FPoint& Pt = L->Points[p];
 					const FVector Feet = Pt.Feet(), Top = Pt.FlagTop();
 					const float H = Top.Z - Feet.Z;
@@ -802,11 +811,11 @@ void AEyeWar::UpdateFlags(float Dt, AEyeSurvivor* Me)
 		for (auto It = Flags.CreateIterator(); It; ++It)
 		{
 			if (Keep.Contains(It.Key())) { continue; }
-			for (UStaticMeshComponent* M : { It.Value().Pole, It.Value().Cloth, It.Value().Base, It.Value().Beam }) { if (M) { M->DestroyComponent(); } }
+			for (UStaticMeshComponent* M : { It.Value().Pole, It.Value().Cloth, It.Value().Base }) { if (M) { M->DestroyComponent(); } }
 			It.RemoveCurrent();
 		}
 	}
-	// i colori di chi tiene; la bandiera scende mentre la conquistano; il FARO dei punti contesi si vede da lontano
+	// i colori di chi tiene; la bandiera scende mentre la conquistano; il disco a terra dei punti contesi lampeggia
 	float ViewYaw = 0.f;
 	FVector View = Me->GetActorLocation();
 	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
@@ -835,18 +844,6 @@ void AEyeWar::UpdateFlags(float Dt, AEyeSurvivor* Me)
 		F.Cloth->SetCustomPrimitiveDataFloat(4, 0.9f);
 		const FLinearColor BC = bContest ? FMath::Lerp(C, SideColor(Fr->Capper), Down) : C;
 		F.Base->SetCustomPrimitiveDataVector4(0, FVector4(BC.R, BC.G, BC.B, bContest ? 1.5f + FMath::Sin(Time * 6.f) : 0.6f));
-		// il faro: alto 300 m, piu' sottile da vicino; acceso sempre per il governo e per i punti contesi
-		const float D = FVector::Dist(View, Top);
-		const bool bBeam = bContest || Pt.Kind == EPointKind::Government || D > 25000.f;
-		F.Beam->SetVisibility(bBeam);
-		if (bBeam)
-		{
-			const float Width = FMath::Clamp(D / 25000.f, 0.25f, 6.f) * (bContest ? 1.4f : 0.8f);
-			F.Beam->SetWorldLocation(Top + FVector(0.f, 0.f, 15000.f));
-			F.Beam->SetWorldScale3D(FVector(Width, Width, 300.f));
-			const FLinearColor KC = bContest ? SideColor(Fr->Capper) : C;
-			F.Beam->SetCustomPrimitiveDataVector4(0, FVector4(KC.R, KC.G, KC.B, bContest ? 6.f : 2.5f));
-		}
 	}
 }
 

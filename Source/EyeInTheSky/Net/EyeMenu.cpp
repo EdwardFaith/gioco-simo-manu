@@ -27,6 +27,8 @@
 #include "Engine/World.h"
 #include "Camera/CameraActor.h"
 #include "UnrealClient.h"
+#include "Scalability.h"
+#include "HAL/IConsoleManager.h"
 #include "Camera/CameraComponent.h"
 
 #define LOCTEXT_NAMESPACE "EyeMenu"
@@ -138,7 +140,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
-	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { if (KeysTab == 99) { ShowPage(EPage::Diary); } else { ControlsTab = KeysTab; ShowPage(EPage::Controls); } }   // 99 = il diario
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { if (KeysTab == 98) { ShowPage(EPage::Pause); } else if (KeysTab == 99) { ShowPage(EPage::Diary); } else { ControlsTab = KeysTab; ShowPage(EPage::Controls); } }   // 99 = il diario, 98 = la pausa
 }
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
@@ -298,6 +300,13 @@ void SEyeMenu::ShowPage(EPage P)
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(STextBlock).Text(T).Font(Font(20)).ColorAndOpacity(Dim)];
 	};
 	TWeakObjectPtr<AEyeTerraController> PC = Owner;
+	// (Manu) la grafica: ogni clic passa alla prossima (alta, media, bassa)
+	auto AddGraphics = [this, &Add, P]()
+	{
+		const int32 G = GetGraphics();
+		Add(Button(G == 2 ? LOCTEXT("Gr2", "GRAFICA: ALTA") : (G == 1 ? LOCTEXT("Gr1", "GRAFICA: MEDIA") : LOCTEXT("Gr0", "GRAFICA: BASSA (PIU' VELOCE)")),
+			[this, G, P]() { const int32 N = (G + 2) % 3; SetSetting(TEXT("Grafica"), N); ApplyGraphics(N); ShowPage(P); }));
+	};
 	switch (P)
 	{
 	case EPage::Main:
@@ -305,6 +314,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("HangarM", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("MultiM", "MULTIGIOCATORE"), [this]() { ShowPage(EPage::Multi); }));
 		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
+		AddGraphics();
 		Add(Button(LOCTEXT("Quit", "ESCI"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
 		break;
 
@@ -388,6 +398,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
+		AddGraphics();
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
 		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;
 		if (Mode == NM_ListenServer)
@@ -555,6 +566,36 @@ int32 SEyeMenu::GetSetting(const TCHAR* Key, int32 Default)
 	int32 V = Default;
 	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), Key, V, GGameUserSettingsIni); }
 	return V;
+}
+
+int32 SEyeMenu::GetGraphics()
+{
+	int32 Test = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeGrafica="), Test)) { return FMath::Clamp(Test, 0, 2); }
+	return FMath::Clamp(GetSetting(TEXT("Grafica"), 2), 0, 2);
+}
+
+void SEyeMenu::ApplyGraphics(int32 Level)
+{
+	// alta = com'era sempre stato. Media e bassa tolgono ombre, luce riflessa, fumo e risoluzione interna (la scheda video);
+	// il mondo, i soldati e quanto si vede lontano restano uguali
+	static int32 Applied = 2;
+	Level = FMath::Clamp(Level, 0, 2);
+	if (Level == Applied) { return; }
+	Applied = Level;
+	Scalability::FQualityLevels Q;
+	Q.SetFromSingleQualityLevel(Level + 1);
+	Q.SetViewDistanceQuality(3);
+	Q.SetTextureQuality(Level == 0 ? 2 : 3);
+	Q.ResolutionQuality = 100.f;   // la risoluzione la governa DynamicRes, qui sotto
+	Scalability::SetQualityLevels(Q, true);
+	auto Set = [](const TCHAR* Name, float V) { if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name)) { C->Set(V, ECVF_SetByCode); } };
+	static const float MinP[3] = { 50.f, 66.f, 85.f }, MaxP[3] = { 67.f, 83.f, 100.f }, FogZ[3] = { 48.f, 64.f, 96.f }, ShadowBias[3] = { 1.f, 0.f, -1.f };
+	Set(TEXT("r.DynamicRes.MinScreenPercentage"), MinP[Level]);
+	Set(TEXT("r.DynamicRes.MaxScreenPercentage"), MaxP[Level]);
+	Set(TEXT("r.VolumetricFog.GridSizeZ"), FogZ[Level]);
+	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), ShadowBias[Level]);
+	UE_LOG(LogTemp, Display, TEXT("EyeGrafica: livello %d"), Level);
 }
 
 void SEyeMenu::GetStartPowers(int32 Out[4])
@@ -796,7 +837,7 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Space[] = {
 		{ TEXT("SCANNER 3D"), TEXT("in alto a destra: l'ellisse e' il piano della nave, ogni punto sta dove si trova davvero; l'asta dice se e' sopra o sotto di te") },
 		{ TEXT("COLORI"), TEXT("rosso nemici, verde alleati, arancio pericoli, turchese obiettivi, blu i pianeti (sul bordo, con la distanza sotto)") },
-		{ TEXT("METEORITI"), TEXT("graffiano appena lo scafo, non lo distruggono: schivali guardando lo scanner") },
+		{ TEXT("METEORITI"), TEXT("si spaccano quando ci vai contro o gli spari: lo scafo si graffia appena") },
 		{ TEXT("PATTUGLIE"), TEXT("le navi delle fazioni nemiche ti cacciano: Q / E le bordate, mouse sinistro i cannoni di prua") },
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};

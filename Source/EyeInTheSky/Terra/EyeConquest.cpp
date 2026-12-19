@@ -15,7 +15,7 @@ namespace EyeConquest
 		FString CityName(int32 Planet, const FCity& C, int32 Slot, int32 Try = 0)
 		{
 			// le capitali delle fazioni hanno il loro nome
-			if (Planet == 0 && C.Center == FIntPoint(0, 0)) { return TEXT("LA CITTA' MORTA"); }
+			if (Planet == 0 && C.Center == FIntPoint(0, 0)) { return TEXT("OCULUS, LA CAPITALE"); }
 			if (Planet == 3 && Slot == 0) { return TEXT("CATTEDRALE D'ORO"); }
 			if (Planet == 8 && Slot == 0) { return TEXT("IL GRANDE ALVEARE"); }
 			static const TCHAR* Pre[] = { TEXT("PORTO"), TEXT("FORTEZZA"), TEXT("NUOVA"), TEXT("ALTA"), TEXT("VALLE"), TEXT("CAPO"), TEXT("TORRI DI"),
@@ -134,7 +134,6 @@ namespace EyeConquest
 					L->Points.Add(P);
 				}
 				// i forti di cintura (le basi del generatore, se ci sono riuscite a nascere)
-				if (C.Center != FIntPoint(0, 0))
 				{
 					for (int32 k = 0; k < FGenerator::FortsPerCity; ++k)
 					{

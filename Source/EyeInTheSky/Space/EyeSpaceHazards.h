@@ -48,7 +48,7 @@ public:
 private:
 	struct FRock { FVector Pos; float R; uint64 Key; };
 	uint64 LastNearKey = 0;   // DI UN PELO: l'ultimo sasso schivato per poco
-	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; };
+	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; bool bAngry = false; };   // bAngry: (Claude di Simo) nello spazio sparano solo se li colpisci
 	/** (Edward) TUTTO A BLOCCHI: il caccia e' una mesh di cubetti coi colori della fazione; i colpi la rompono. */
 	UEyeBlockMesh* MakeFighterMesh(int32 Faction);
 	/** Toglie il caccia i (la sua mesh se ne va; bBoom: salta in pezzi). */

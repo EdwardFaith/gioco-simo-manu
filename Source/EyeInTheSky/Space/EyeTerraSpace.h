@@ -173,6 +173,16 @@ private:
 	void UpdateBalls(float Dt);
 	void UpdatePirates(float Dt, float Alpha);
 	void UpdateBoarding(float Dt);
+	// (Claude di Simo) LA BASE SPAZIALE DEI MERCANTI (Space/EyeSpaceStation): nasce entrando in orbita, sparisce scendendo
+	void UpdateStation(const FVector& Cam);
+	void LandOnStation(AEyeSurvivor* P, class AEyeWingShip* Wing);
+	void UpdateStationTest(float Dt);   // -EyeStationTest
+	UPROPERTY() TObjectPtr<class AEyeSpaceStation> Station;
+	int32 StationPlanet = -1;
+	bool bOnStation = false;
+public:
+	class AEyeSpaceStation* GetStation() const { return Station; }
+private:
 	void FireHomeBroadside(int32 SideSign);
 	void Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate);
 	AEyeSpacePirateShip* SpawnPirate(bool bAlongside, int32 Faction = -1, bool bCruiser = false);
