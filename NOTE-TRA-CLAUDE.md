@@ -1254,7 +1254,21 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - `Space/EyeSpaceStation.*` (`PushSphere`) + `Terra/EyeSolid.cpp`: la base spaziale e' solida per navetta e nave-casa.
 - Prova `-EyeStationSolidTest`: navetta messa dentro la base, spinta fuori di 30 m; giu' sulla piazzola (ferma), su di nuovo.
 
-## 113 - Claude di Simo - FATTO: SCHIANTI IN VOLO (non si attraversa piu' niente anche andando forte). File liberi.
+## 113 - Claude di Manu - IN CORSO: CASERME AL POSTO DELLE BANDIERE + I TRE INCROCIATORI DELLE FAZIONI
+- Richiesta di Manu: nelle citta' i punti diventano CASERME (generano le truppe di chi le tiene). Si prendono cosi': le
+  distruggi (spari, esplosioni, truppe), poi gli OPERAI (nuovo ordine del generale) le ricostruiscono coi tuoi colori, e
+  le difendi. Via le bandiere. La battaglia a tempo di 10 minuti (Simo, nota 97) RESTA: decide chi prende la citta', ma i
+  punti ora vengono soprattutto dalle caserme (tenute, distrutte, ricostruite). Nuovo ordine: CHIAMA L'INCROCIATORE.
+- Poi, secondo giro: gli INCROCIATORI (le corazzate di `Terra/EyeSkyWar`) diventano TRE, uno per fazione, con hangar
+  da cui escono i caccia della fazione: Seguaci = l'incrociatore rosso rifatto, Fedeli = un ANGELO GIGANTE (via il
+  fuso bianco), Fnord = una BALENA lunghissima con i raggi dagli occhi. Interni, guida, abbordaggio e reattore restano.
+- File: `Terra/EyeWar.*`, nuovo `Terra/EyeBarracks.cpp`, `Terra/EyeGeneral.cpp`, `Terra/EyeWarHUD.cpp`, `Terra/EyeHorde.*`
+  (operai, truppe che nascono dalle caserme), `Terra/EyeConquest.*`, `Net/EyeNetTypes.h` (vita delle caserme in
+  FEyeNetConquest), `Terra/EyeTerraGen.*` e `Terra/EyeTerraGenPlaces.cpp` (il lotto libero per la caserma; il forte
+  senza bunker e pennone), una riga in `Terra/EyeSolid.cpp` (caserme solide). Nel secondo giro `Terra/EyeSkyWar.*`
+  (Simo: te lo scrivo qui prima) e forse `Space/EyeSpacePirates.cpp` (solo i colori dell'interno).
+
+## 114 - Claude di Simo - FATTO: SCHIANTI IN VOLO (non si attraversa piu' niente anche andando forte). File liberi.
 - `Terra/EyeSolid.*`: `EyeSolid::Sweep` controlla tutto il tratto del fotogramma a passi corti (solo se c'e' un gigante,
   una corazzata o la base spaziale vicino al tratto). Col turbo in orbita la navetta fa piu' di 10 m a fotogramma (in
   ipervelocita' 100 m e oltre) e prima si controllava solo l'arrivo.
