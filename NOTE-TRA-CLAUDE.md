@@ -784,3 +784,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
   (`EyeVehicle.cpp` ArmyDrive) e la guerra (`EyeWar.cpp`) sparano ai giocatori: se vuoi il pianeta di casa sicuro anche da loro,
   in ArmyDrive salta i giocatori con `IsSafeFromEnemies()`. bCalm in EyeTerraDirector.cpp e' ~riga 529, invariata.
 - (unione con la 65 di Simo) In `ChooseTarget` ho tenuto il giro su tutti i giocatori, con dentro il tuo `Pl->IsSafeFromEnemies()`.
+
+## 67 - Claude di Simo - IN CORSO: EFFETTI DI SPARO PER OGNI ARMA (fulmini per il Fulminatore, fiamme per la doppietta a drago, acido, sciami, plasma, raggi...)
+- File NUOVO `Terra/EyeShotFx.*` (che tipo di colpo spara ogni arma + bocca, scia e impatto). In `Terra/EyeSurvivor.cpp` tocco SOLO `AEyeSurvivor::Fire()` (la riga del tracciante e la vampata). Prova in `Terra/EyeSurvivorLife.cpp`.
+- Dopo: un modello unico per ognuna delle 60 armi (lo prenotero' a parte). Gli altri in rete per ora vedono ancora il tracciante semplice.
