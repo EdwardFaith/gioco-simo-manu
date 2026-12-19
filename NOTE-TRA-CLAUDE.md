@@ -1091,3 +1091,12 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   gli altri lo vedono seduto al suo posto con l'arma in mano (`FEyeAvatarIn::bSeated`).
 - Prova in rete: chi ospita `"/Game/Maps/Terra?listen" -nosteam -EyeRideTest`, chi entra `127.0.0.1 -nosteam -EyeRideTest`
   (senza -nosteam chi ospita usa Steam e l'altro non entra). Esito: il server da' il posto 1, 0 cm dal sedile, si scende.
+
+## 96 - Claude di Simo - IN CORSO: COLPI DELLA NAVE CHE COLPISCONO TUTTO, TEXTURE FERME
+- I cannoni delle navi (nave-casa e navetta) attraversavano nemici, veicoli e persone, e per 0,15 s anche i blocchi: ora
+  esplodono su tutto. File: `Space/EyeTerraSpace.cpp` (UpdateBalls).
+- Texture che scorrono su cio' che si muove: `M_Voxel` (fermo nel mondo) -> `M_VoxelShip` (locale) in `Terra/EyeBlocks.cpp`
+  (di Edward: cambio solo il nome del materiale), `Terra/EyeGiant.cpp`, i pezzi che cadono in `Terra/EyeVoxelWorld.cpp`.
+- Dopo (lista di Simo, in ordine da proporre): navi dei giocatori distruttibili anche guidate, carri piu' deboli, robot e navi
+  giganti solidi/esplorabili/pilotabili, vita invisibile per tutto, lista amici, citta' intera come zona di conquista,
+  crolli dei palazzi coi muri portanti.
