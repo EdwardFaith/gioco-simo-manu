@@ -365,6 +365,7 @@ public:
 	/** (Claude di Simo) prove: morire qui (come un colpo mortale). */
 	void UpdateUiTest();
 	void UpdateRideTest();
+	void UpdateDuoTest();   // (Claude di Simo) -EyeDuoTest: le novita' in due
 	void UpdateShipShotTest();
 	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
 	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */

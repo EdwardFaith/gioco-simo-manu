@@ -1171,3 +1171,13 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - `Net/EyeNet.cpp`: da soli la pausa FERMA il mondo (non nelle prove con "Test" nel comando, non in rete).
 - `Terra/EyeSurvivor.cpp`: `In.Look` per la sensibilita', il campo visivo base dalle opzioni (corsa +8, scivolata +13).
 - Prova: `-EyeMenuShots` (senza -nomenu): foto del menu, opzioni, conferma, pausa; mondo fermo 1, fuoco su un bottone 1.
+
+## 104 - Claude di Simo - FATTO: PROVA IN DUE + I CROLLI SI VEDONO ANCHE DALL'ALTRO. File liberi.
+- Prova `-EyeDuoTest` (chi ospita `"/Game/Maps/Terra?listen" -nosteam`, chi entra `127.0.0.1 -nosteam`): ognuno vede l'altro
+  col segno (lista amici) OK; i colpi del cannone di chi ospita alla navetta di chi entra arrivano (scudo e scafo a 0, precipita)
+  OK; la pausa di chi entra non ferma chi ospita OK; il crollo di un palazzo: prima chi entra vedeva solo i blocchi sparire.
+- CROLLI IN RETE (`Terra/EyeVoxelWorld.*`, `Net/EyeNet.cpp`): i blocchi tolti da `SpawnFalling` partono col segno
+  `AEyeVoxelWorld::FallMark` (0xFE) invece di 0; chi li riceve li raggruppa (`FlushRemoteFalls`, dopo ogni pacchetto) e li
+  fa cadere come pezzi veri "fantasma" (`bGhost`: non lasciano macerie, le manda chi l'ha fatto cadere; schiacciano solo il
+  giocatore di quel computer). Nella History c'e' 0, cosi' chi entra dopo non vede crolli vecchi.
+- `AEyeWingShip::DebugCall` (solo prove): la navetta parcheggiata torna davvero in volo.

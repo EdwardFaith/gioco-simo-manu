@@ -676,7 +676,7 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	// in rete: gli altri devono saperlo (a meno che non arrivi proprio da loro)
 	if (!EyeNet::IsApplying() && bNetSync)
 	{
-		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalVoxel(V, Type); }
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalVoxel(V, (bSendFall && Type == 0) ? FallMark : Type); }   // (Claude di Simo) i pezzi che cadono: gli altri li vedono cadere
 	}
 }
 
@@ -985,10 +985,14 @@ void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
 		F.Types.Add(GetVoxel(V));
 		Set.Add(V - Min);
 	}
-	for (const FIntVector& V : Cells)
 	{
-		SetVoxel(V, 0);
+		TGuardValue<bool> SendGuard(bSendFall, true);
+		for (const FIntVector& V : Cells)
+		{
+			SetVoxel(V, 0);
+		}
 	}
+	F.bGhost = bGhostSpawn;
 	// Mesh semplice: le facce verso il vuoto
 	FEyeVoxMeshData M;
 	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
@@ -1080,6 +1084,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 			while (IsSolid(T) && T.Z < WorldHeight - 1) { T.Z += 1; }
 			const float R = FMath::FRand();
 			const uint8 Type = F.Types[c];
+			if (R < 0.6f && F.bGhost) { continue; }   // (Claude di Simo) le macerie le manda chi l'ha fatto cadere
 			if (R < 0.6f)
 			{
 				// cade giu' finche' trova appoggio
@@ -1114,7 +1119,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 		{
 			const FVector PL = It->GetActorLocation();
 			const bool bUnder = PL.X > BMin.X - 40.f && PL.X < BMax.X + 40.f && PL.Y > BMin.Y - 40.f && PL.Y < BMax.Y + 40.f && PL.Z < BMax.Z + 60.f && PL.Z > BMin.Z - 260.f;
-			if (bUnder && Crush >= 1.f)
+			if (bUnder && Crush >= 1.f && (!F.bGhost || It->IsLocallyControlled()))   // (Claude di Simo) il pezzo arrivato dalla rete schiaccia solo me
 			{
 				FPointDamageEvent Ev;
 				Ev.Damage = Crush;
@@ -1806,6 +1811,13 @@ void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const F
 
 void AEyeVoxelWorld::ApplyRemoteVoxel(const FIntVector& V, uint8 Type)
 {
+	// (Claude di Simo) un blocco caduto su un altro computer: qui cade davvero (dopo il pacchetto, FlushRemoteFalls)
+	if (Type == FallMark)
+	{
+		const uint8 Now = GetVoxel(V);
+		if (Now != 0 && Now != 255 && RemoteFall.Num() < 40000) { RemoteFall.Add(V); return; }
+		Type = 0;
+	}
 	if (V.Z < 1 || V.Z >= WorldHeight)
 	{
 		return;
@@ -1988,4 +2000,33 @@ int32 AEyeVoxelWorld::DebugBlowGroundFloor(const FVector& Near)
 		}
 	}
 	return 0;
+}
+
+// (Claude di Simo) IN RETE: i blocchi arrivati come FallMark (un pezzo che si e' staccato su un altro computer) qui cadono
+// davvero: si raggruppano i pezzi attaccati fra loro e ognuno cade come un pezzo vero (forma, colori, polvere). Le macerie a
+// terra no: quelle le manda il computer dove e' successo, cosi' i due mondi restano uguali.
+void AEyeVoxelWorld::FlushRemoteFalls()
+{
+	if (RemoteFall.Num() == 0) { return; }
+	TSet<FIntVector> Left(RemoteFall);
+	RemoteFall.Reset();
+	TGuardValue<bool> Ghost(bGhostSpawn, true);
+	static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
+	int32 Pieces = 0;
+	while (Left.Num() > 0)
+	{
+		const FIntVector S = *Left.CreateConstIterator();
+		Left.Remove(S);
+		TArray<FIntVector> Piece, Stack;
+		Stack.Add(S);
+		while (Stack.Num())
+		{
+			const FIntVector V = Stack.Pop(EAllowShrinking::No);
+			Piece.Add(V);
+			for (const FIntVector& O : Order) { if (Left.Remove(V + O) > 0) { Stack.Add(V + O); } }
+		}
+		SpawnFalling(Piece);
+		++Pieces;
+	}
+	UE_LOG(LogTemp, Log, TEXT("EyeNetFall: dalla rete %d pezzi che cadono"), Pieces);
 }

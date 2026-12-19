@@ -333,6 +333,7 @@ namespace EyeNet
 			FMemory::Memcpy(&Z, &Data[o + 8], 2);
 			W->ApplyRemoteVoxel(FIntVector(X, Y, Z), Data[o + 10]);
 		}
+		W->FlushRemoteFalls();   // (Claude di Simo) i pezzi caduti altrove qui cadono davvero
 	}
 }
 
@@ -388,7 +389,7 @@ void AEyeNetState::OnLocalVoxel(const FIntVector& V, uint8 Type)
 {
 	OutV.Add(V);
 	OutT.Add(Type);
-	if (HasAuthority()) { History.Add(V, Type); }
+	if (HasAuthority()) { History.Add(V, Type == AEyeVoxelWorld::FallMark ? 0 : Type); }   // chi entra dopo trova solo il buco
 }
 
 void AEyeNetState::OnLocalBoom(const FVector& Center, float Radius)
@@ -433,7 +434,7 @@ void AEyeNetState::ServerVoxels(const TArray<uint8>& Data, int32 Origin)
 		FMemory::Memcpy(&X, &Data[o], 4);
 		FMemory::Memcpy(&Y, &Data[o + 4], 4);
 		FMemory::Memcpy(&Z, &Data[o + 8], 2);
-		History.Add(FIntVector(X, Y, Z), Data[o + 10]);
+		History.Add(FIntVector(X, Y, Z), Data[o + 10] == AEyeVoxelWorld::FallMark ? 0 : Data[o + 10]);
 	}
 	Multicast_Voxels(Data, Origin);
 }

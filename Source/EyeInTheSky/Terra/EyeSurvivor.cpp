@@ -23,6 +23,8 @@
 #include "Net/EyeMenu.h"
 #include "Terra/EyeArsenal.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeFriendList.h"
+#include "Kismet/GameplayStatics.h"
 #include "EyeInTheSky.h"
 
 #include "Components/CapsuleComponent.h"
@@ -2979,6 +2981,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	ReadInput(Dt);
 	UpdateUiTest();   // prova -EyeUiTest (anche coi menu aperti)
 	UpdateRideTest();   // prova -EyeRideTest (passeggeri in rete)
+	UpdateDuoTest();    // prova -EyeDuoTest (navette, crolli, citta', pausa in rete)
 	UpdateShipShotTest();   // prova -EyeShipShotTest
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
@@ -3620,5 +3623,86 @@ void AEyeSurvivor::UpdateBody(float Dt)
 		BodyKnee[s]->SetRelativeRotation(FRotator(FMath::Min(KneeP, 0.f), 0.f, 0.f));
 		// il piede resta parallelo al suolo
 		BodyAnkle[s]->SetRelativeRotation(FRotator(-(HipP + FMath::Min(KneeP, 0.f)) * 0.8f, 0.f, 0.f));
+	}
+}
+
+// PROVA (Claude di Simo) -EyeDuoTest: le novita' in due (chi ospita "/Game/Maps/Terra?listen" -nosteam, chi entra 127.0.0.1 -nosteam).
+// Chi entra chiama la navetta; chi ospita le spara col cannone (lo scudo di chi entra deve calare); chi ospita fa crollare un
+// palazzo (chi entra conta i pezzi che vede cadere); chi entra apre la pausa (il mondo di chi ospita NON deve fermarsi);
+// tutti e due scrivono chi vedono (lista amici) e la battaglia della citta'.
+void AEyeSurvivor::UpdateDuoTest()
+{
+	static const bool bDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeDuoTest"));
+	if (!bDuo || bRemote || !IsReady() || bDead) { return; }
+	static float DT = 0.f, LogT = 0.f;
+	static int32 Ph = 0, MaxFalling = 0;
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	DT += Dt;
+	LogT += Dt;
+	const bool bHost = HasAuthority();
+	const TCHAR* Who = bHost ? TEXT("OSPITE") : TEXT("OSPITE-NO");
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+	if (VW) { MaxFalling = FMath::Max(MaxFalling, VW->GetFallingCount()); }
+	auto Shot = [Who](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Duo_%s_%s"), Name, Who), true, false); };
+	if (LogT > 5.f)
+	{
+		LogT = 0.f;
+		int32 Others = 0, Marker = 0;
+		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It) { if (*It != this && It->IsRemoteCopy()) { ++Others; Marker += (It->GetFaction() == GetFaction() || EyeFriendList::IsMarked(EyeNet::NameOf(*It))) ? 1 : 0; } }
+		const AEyeNetState* NS = AEyeNetState::Get(this);
+		int32 Wings = 0;
+		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { ++Wings; }
+		AEyeWingShip* MyW = AEyeWingShip::Mine(this);
+		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d"),
+			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0);
+	}
+	if (bHost)
+	{
+		// i colpi alla navetta dell'altro
+		if (Ph == 0 && DT > 45.f)
+		{
+			static float Next = 0.f;
+			AEyeWingShip* Mine = AEyeWingShip::Mine(this);
+			AEyeWingShip* Other = nullptr;
+			for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { if (*It != Mine) { Other = *It; } }
+			if (Other && DT > Next)
+			{
+				Next = DT + 0.6f;
+				const FVector To = Other->GetPos();
+				const FVector From = To + FVector(2500.f, 1200.f, 300.f);
+				if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->FireCannonball(From, (To - From).GetSafeNormal() * 9000.f, true); }
+			}
+			if (DT > 52.f) { Ph = 1; UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: OSPITE ho sparato alla navetta dell'altro: %s"), Other ? TEXT("trovata") : TEXT("NON trovata")); }
+		}
+		else if (Ph == 1 && DT > 58.f && VW)
+		{
+			const int32 N = VW->DebugBlowGroundFloor(GetActorLocation());
+			UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: OSPITE palazzo di %d blocchi senza piano terra"), N);
+			Ph = 2;
+		}
+		else if (Ph == 2 && DT > 64.f) { Shot(TEXT("Crollo")); Ph = 3; }
+		else if (Ph == 3 && DT > 100.f) { FPlatformMisc::RequestExit(false); Ph = 9; }
+	}
+	else
+	{
+		if (Ph == 0 && DT > 30.f)
+		{
+			// vicino a chi ospita (cosi' vede il crollo), poi la navetta
+			for (TActorIterator<AEyeSurvivor> S(GetWorld()); S; ++S) { if (*S != this && S->IsRemoteCopy()) { Teleport(S->GetActorLocation() + FVector(800.f, 0.f, 100.f)); break; } }
+			AEyeWingShip::DebugCall(this, GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 5000.f + FVector(0, 0, 6000.f));
+			Ph = 1;
+		}
+		else if (Ph == 1 && DT > 70.f)
+		{
+			if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController())) { PC->OpenEyeMenu(true); }
+			Ph = 2;
+		}
+		else if (Ph == 2 && DT > 72.f) { Shot(TEXT("Pausa")); Ph = 3; }
+		else if (Ph == 3 && DT > 78.f)
+		{
+			if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController())) { PC->CloseEyeMenu(); }
+			Ph = 4;
+		}
+		else if (Ph == 4 && DT > 90.f) { FPlatformMisc::RequestExit(false); Ph = 9; }
 	}
 }

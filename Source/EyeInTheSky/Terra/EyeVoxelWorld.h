@@ -80,6 +80,7 @@ struct FEyeFallingCluster
 	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
 	TArray<FIntVector> Bottom; // celle con il vuoto sotto
 	float Age = 0.f;
+	bool bGhost = false;       // (Claude di Simo) solo da vedere: e' caduto su un altro computer
 };
 
 struct FEyeMoveResult
@@ -233,12 +234,18 @@ private:
 	TArray<FIntVector> LoadSeeds;
 	float LoadTimer = 0.f;
 	bool bLoadFalling = false;
+	bool bSendFall = false;            // (Claude di Simo) si sta staccando un pezzo: in rete i blocchi vanno come FallMark
+	bool bGhostSpawn = false;          // il pezzo che cade arriva da un altro computer (non lascia macerie: le manda lui)
+	TArray<FIntVector> RemoteFall;
 	void CheckLoad(const FIntVector& Start);
 	int32 TopAt(int32 X, int32 Y) const;
 public:
 	/** quanti palazzi sono crollati per i muri portanti (per le prove) */
 	int32 LoadCollapses = 0;
 	int32 DebugBlowGroundFloor(const FVector& Near);
+	/** (Claude di Simo) IN RETE: i blocchi che sono caduti da un altro computer (segnati FallMark) qui cadono davvero, solo da vedere. */
+	static constexpr uint8 FallMark = 0xFE;
+	void FlushRemoteFalls();
 private:
 
 	void UpdateFar(double Now);

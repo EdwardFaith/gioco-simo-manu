@@ -1179,7 +1179,7 @@ AEyeWingShip* AEyeWingShip::DebugCall(AEyeSurvivor* By, const FVector& At)
 	if (!By) { return nullptr; }
 	AEyeWingShip* W = Mine(By);
 	if (!W) { W = Spawn(By->GetWorld(), At, 0.f, true, EyeNet::LocalPlayerId(By)); }
-	if (W) { W->Pos = At; W->bComing = false; W->ApplyTransform(); }
+	if (W) { if (W->Dock >= 0) { W->Undock(nullptr); } W->bLanded = false; W->Pos = At; W->bComing = false; W->ApplyTransform(); }   // (Claude di Simo) in volo davvero: non piu' parcheggiata
 	return W;
 }
 
