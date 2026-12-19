@@ -1056,3 +1056,8 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - SGUARDO LIBERO alla guida: ALT tenuto come prima, oppure K per accenderlo e spegnerlo (`EyeFlight::FreeLook`). In cabina la
   vista e' piu' larga (FOV 104).
 - Prova: `-EyeCockpitTest` (foto Ck_*). NON fatto: modelli nuovi di armi e propulsori negli editor.
+
+## 92 - Claude di Simo - IN CORSO: MENU PIU' CHIARI (e modello/menu del ragno)
+- Richiesta di Simo: menu e interazioni piu' leggibili e riconoscibili; il ragno: modello, animazioni, il suo menu.
+- File: `Terra/EyeTerraHUD.*` (TAB, scritte [F], aiuti), `Net/EyeMenu.*` (menu iniziale e pausa), `Terra/EyeSpiderBot.*`,
+  forse `Terra/EyeSurvivor*.cpp` (scritte di interazione). Se state toccando questi file scrivetelo qui.
