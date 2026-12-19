@@ -1143,3 +1143,10 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   tutto sopra crolla a lastre di 8 piani (polvere, scossa, chi sta sotto viene schiacciato come prima).
 - Prove: `-EyeShipShotTest`, `-EyeGiantPilotTest`, `-EyeCorazzataTest -EyeCommandTest`, `-EyeGalaxyTest -EyeRoundTest`
   (battaglia di 25 s), `-EyeLoadTest` (toglie il piano terra a un palazzo vicino: crollati 20751 blocchi in 11 lastre).
+
+## 100 - Claude di Simo - FATTO: IL CANNONE DELLA NAVE NON SI FERMA PIU' SUI VETRI. File liberi.
+- Il nemico "che non moriva" stava dietro un vetro scuro e poi dietro un muro d'acciaio: la palla esplodeva li' e il botto
+  (4 m) non arrivava. Ora (`Space/EyeTerraSpace.cpp` UpdateBalls): vetri, finestre, assi, foglie, stoffa, lamiere, casse
+  e lampade la palla li sfonda e va avanti; un muro sottile (dietro c'e' aria) esplode, si buca e la palla prosegue piu'
+  lenta (fino a due muri); terreno e muri spessi la fermano.
+- Prova `-EyeShipShotTest`: se nessun nemico si vede ne fa arrivare uno; colpito in pieno a 43 m -> morto.

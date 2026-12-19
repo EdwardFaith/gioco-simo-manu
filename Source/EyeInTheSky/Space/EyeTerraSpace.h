@@ -37,6 +37,7 @@ struct FEyeCannonball
 	FVector Vel = FVector::ZeroVector;
 	float Life = 0.f;
 	bool bFromPlayer = false;
+	int32 Pierced = 0;   // (Claude di Simo) vetri, assi, foglie sfondati (la palla passa e va avanti)
 	TWeakObjectPtr<class AEyeSpacePirateShip> FromPirate;   // (Edward) le palle dei pirati colpiscono anche i pirati delle altre fazioni
 	UStaticMeshComponent* Mesh = nullptr;
 };

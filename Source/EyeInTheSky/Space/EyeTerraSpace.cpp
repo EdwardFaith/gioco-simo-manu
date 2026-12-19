@@ -926,10 +926,37 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				}
 				// TUTTO DISTRUTTIBILE: la palla che arriva a terra (o in un nemico) fa un cratere nei voxel
 				// (Claude di Simo) gia' dopo 0,03 s (prima 0,15: i primi 24 m li attraversava)
+				// (Claude di Simo) vetri, finestre, assi, foglie, stoffa: la palla li sfonda e va avanti (prima si fermava sul primo vetro
+				// e il nemico dietro restava vivo)
+				if (!bHit && W && B.Life > 0.03f && B.Pierced < 10 && !HitsHome(S))
+				{
+					const uint8 VT = W->GetVoxel(AEyeVoxelWorld::ToVoxel(S)) & 0x7F;
+					using namespace EyeTerra;
+					if (VT == GlassDark || VT == WindowLit || VT == FusedGlass || VT == Plank || VT == LeafDark || VT == Cloth || VT == ScrapWall || VT == Crate || VT == Sofa || VT == LampShade || VT == Lamp)
+					{
+						W->Carve(S, 110.f, false, 6);
+						++B.Pierced;
+						continue;
+					}
+				}
 				if (!bHit && W && B.Life > 0.03f && !HitsHome(S) && W->IsSolid(AEyeVoxelWorld::ToVoxel(S)))
 				{
 					++GBallWhy[2];
+					static const bool bShotLog = FParse::Param(FCommandLine::Get(), TEXT("EyeShipShotTest"));
+					if (bShotLog) { UE_LOG(LogTemp, Display, TEXT("EyeBall: botto nei blocchi (tipo %d) dopo %.2f s a %s"), W->GetVoxel(AEyeVoxelWorld::ToVoxel(S)), B.Life, *S.ToString()); }
 					W->Detonate(S, 420.f, 160.f, P);
+					// (Claude di Simo) COLPO PERFORANTE: un muro sottile (dietro c'e' aria) la palla lo sfonda e va avanti piu' lenta,
+					// fino a due muri; il terreno e i muri spessi la fermano
+					const FVector Dir = B.Vel.GetSafeNormal();
+					bool bThin = B.Pierced < 10 && B.Vel.Size() > 5000.f;
+					for (int32 q = 2; q <= 6 && bThin; ++q) { bThin = !W->IsSolid(AEyeVoxelWorld::ToVoxel(S + Dir * (q * 100.f))); }
+					if (bThin)
+					{
+						B.Pierced += 5;
+						B.Vel *= 0.75f;
+						if (bShotLog) { UE_LOG(LogTemp, Display, TEXT("EyeBall: muro sfondato, va avanti")); }
+						continue;
+					}
 					bHit = true;
 				}
 			}

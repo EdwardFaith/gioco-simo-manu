@@ -1337,13 +1337,23 @@ void AEyeSurvivor::UpdateShipShotTest()
 		{
 			if (It->IsDead()) { continue; }
 			const float D = FVector::Dist(It->GetCenter(), Eye);
+			if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this); VW && !VW->LineOfSight(Eye, It->GetCenter())) { continue; }   // uno che si vede
 			if (D > 1500.f && D < Best) { Best = D; Foe = *It; }
+		}
+		// nessuno in vista: ne arriva uno davanti, di lato al carro
+		if (!Foe.IsValid())
+		{
+			const FRotator YR(0.f, Yaw, 0.f);
+			FVector Feet = GetActorLocation() + YR.Vector() * 4000.f + FRotationMatrix(YR).GetUnitAxis(EAxis::Y) * 1500.f;
+			if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { Feet.Z = VW->GroundZ(Feet); }
+			if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this)) { Foe = D->SpawnEnemy(EEyeEnemyKind::Raider, Feet); }
+			if (Foe.IsValid()) { Best = FVector::Dist(Foe->GetCenter(), Eye); }
 		}
 		if (Foe.IsValid())
 		{
 			const FVector To = Foe->GetCenter();
 			const FVector From = Eye + (To - Eye).GetSafeNormal() * 300.f;
-			UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: nemico %s a %.0f m"), *Foe->GetName(), Best / 100.f);
+			UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: nemico %s a %.0f m, centro %s, io %s"), *Foe->GetName(), Best / 100.f, *To.ToString(), *From.ToString());
 			Sp->FireCannonball(From, (To - From).GetSafeNormal() * 16000.f, true);
 		}
 		Ph = 4;
