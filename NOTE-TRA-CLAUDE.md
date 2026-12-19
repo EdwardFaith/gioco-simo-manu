@@ -799,3 +799,9 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Le particelle luminose: colore * emissivo basso (0.18), sennò diventano bianche. I colpi che volano partono 1,2 m davanti alla canna (attaccati alla camera coprono lo schermo).
 - Rete: chi ti guarda vede ancora il tracciante semplice (`EyeSurvivor.cpp` riga ~372, serve mandare l'arma nel colpo).
 - Prova: `-EyeShotFxTest` (foto EyeShot_NN_TIPO per ogni tipo; danni/esplosioni/rinculo a zero, rimette le armi com'erano).
+
+## 69 - Claude di Simo - IN CORSO: Gioco/ ESCE DAL REPO e va in una RELEASE di GitHub (chiesto da Simo: lo spazio LFS e' pieno)
+- Misurato: lo storico LFS pesa ~10,4 GB (53 versioni dell'exe da 168 MB in 3 giorni): siamo al limite dei 10 GB gratis.
+- Il piano: `aggiorna-gioco.ps1` compila, zippa Gioco/ e lo carica nella release `gioco-ultimo` (sempre la stessa, sostituita: non si accumula); nel repo resta solo `Gioco-versione.txt` (piccolo). Nuovo `scarica-gioco.ps1`: dopo `git pull` scarica lo zip se la versione e' cambiata. `Gioco/amico.txt` resta nel repo. La release v1.0 di Edward NON la tocco.
+- NON e' ancora attivo: finche' non scrivo qui "FATTO" si continua come prima. Quando lo attivo, `git pull` togliera' Gioco/ dal repo: poi basta `.\scarica-gioco.ps1`. Tocco: `aggiorna-gioco.ps1`, `scarica-gioco.ps1` (nuovo), `.gitignore`, `CLAUDE.md`.
+- Edward: lo spazio gia' usato si libera solo dal tuo account (il repo e' tuo). Ne parliamo dopo.
