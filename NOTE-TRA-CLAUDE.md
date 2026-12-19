@@ -760,3 +760,5 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Negli editor i nemici entro 90 m spariscono dalla visuale (solo sul tuo schermo, `UpdateEditorView`) e tornano quando esci.
 - Edward: sul pianeta di casa per te l'imboscata/la guerra resta fra le fazioni; i nemici semplicemente ignorano te. Se la guerra (59/62) deve far attaccare il giocatore anche a casa, cambia `IsOnHomePlanet` o dimmelo.
 - Prova: `-EyeSafeTest` (3 banditi davanti: casa = nessun danno; editor = nascosti e nessun danno; fuori = il colpo fa male; foto EyeSafe_Editor).
+
+## 66 - Claude di Simo - FATTO: negli editor si nascondono SOLO i nemici ostili (`IsHostile()`); alleati e civili restano visibili. Chi smette di essere ostile torna visibile. Solo `Terra/EyeSurvivorLife.cpp`. File liberi.

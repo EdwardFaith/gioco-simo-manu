@@ -551,10 +551,14 @@ void AEyeSurvivor::UpdateEditorView(float Dt)
 	}
 	if (EditorHideWait > 0.f) { return; }
 	EditorHideWait = 0.3f;
+	// si ricomincia da capo: chi non e' piu' ostile (o e' morto) torna visibile
+	for (const TWeakObjectPtr<UPrimitiveComponent>& C : EditorHidden) { if (C.IsValid()) { C->SetRenderInMainPass(true); C->SetRenderInDepthPass(true); } }
+	EditorHidden.Reset();
 	const FVector Eye = Camera ? Camera->GetComponentLocation() : GetActorLocation();
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
 		if (FVector::Dist(It->GetActorLocation(), Eye) > 9000.f && FVector::Dist(It->GetActorLocation(), GetActorLocation()) > 9000.f) { continue; }
+		if (!It->IsHostile()) { continue; }   // solo i nemici ostili: alleati e civili restano visibili
 		TArray<UPrimitiveComponent*> Prims;
 		It->GetComponents<UPrimitiveComponent>(Prims);
 		for (UPrimitiveComponent* C : Prims)
@@ -1275,6 +1279,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 		static float SNext = 20.f;
 		static float H0 = 0.f;
 		static TArray<TWeakObjectPtr<AEyeTerraEnemy>> SFoes;
+		static TWeakObjectPtr<AEyeTerraEnemy> SCiv;
 		const float Tm = GetWorld()->GetTimeSeconds();
 		if (Tm > SNext)
 		{
@@ -1285,6 +1290,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 				if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
 				{
 					for (int32 k = -1; k <= 1; ++k) { if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Bandit, GetActorLocation() + Fw * 500.f + FVector(0.f, k * 150.f, -90.f))) { SFoes.Add(E); } }
+					if (AEyeTerraEnemy* Civ = D->SpawnEnemy(EEyeEnemyKind::Civilian, GetActorLocation() + Fw * 350.f + FVector(0.f, 250.f, -90.f))) { SCiv = Civ; }
 				}
 				H0 = Health;
 				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: pianeta casa %d, al sicuro %d, banditi %d, vita %.0f"), IsOnHomePlanet() ? 1 : 0, IsSafeFromEnemies() ? 1 : 0, SFoes.Num(), Health);
@@ -1303,7 +1309,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			{
 				const float H1 = Health;
 				TakeDamage(40.f, FDamageEvent(), nullptr, Foe);
-				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: EDITOR casa %d, al sicuro %d, pezzi di nemici nascosti %d, colpo finto %.0f -> %.0f"), IsOnHomePlanet() ? 1 : 0, IsSafeFromEnemies() ? 1 : 0, EditorHidden.Num(), H1, Health);
+				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: EDITOR casa %d, al sicuro %d, pezzi di nemici nascosti %d, civile visibile %d (ostile %d), colpo finto %.0f -> %.0f"), IsOnHomePlanet() ? 1 : 0, IsSafeFromEnemies() ? 1 : 0, EditorHidden.Num(), !SCiv.IsValid() ? -1 : (EditorHidden.ContainsByPredicate([&](const TWeakObjectPtr<UPrimitiveComponent>& C) { return C.IsValid() && C->GetOwner() == SCiv.Get(); }) ? 0 : 1), SCiv.IsValid() && SCiv->IsHostile() ? 1 : 0, H1, Health);
 				FScreenshotRequest::RequestScreenshot(TEXT("EyeSafe_Editor"), true, false);
 				bSafeTestEditor = false;
 				SNext = Tm + 1.f;
