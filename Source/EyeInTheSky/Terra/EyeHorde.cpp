@@ -353,7 +353,7 @@ void AEyeHorde::FreeUnit(int32 I)
 {
 	FUnit& U = Units[I];
 	if (!U.bUsed) { return; }
-	ById.Remove(U.Id);
+	if (const int32* Was = ById.Find(U.Id); Was && *Was == I) { ById.Remove(U.Id); }   // (Claude di Simo) solo se il numero e' davvero suo
 	U.bUsed = false;
 	U.bAlive = false;
 	U.Real.Reset();
@@ -1704,6 +1704,7 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 	const FVector O(OX, OY, OZ);
 	const int32 N = RU16();
 	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
+	LastPacket = Time;
 	static int32 Got = 0;
 	if (bDbg && ++Got % 150 == 1) { const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); UE_LOG(LogTemp, Display, TEXT("EyeHordeNet: arrivati %d pacchetti, centro %s, io %s, soldati %d"), Got, *O.ToCompactString(), Me ? *Me->GetActorLocation().ToCompactString() : TEXT("-"), N); }
 	// i soldati attorno a un altro giocatore, lontano da me: non mi servono
@@ -1728,9 +1729,15 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 		if (!Found)
 		{
 			if (Bits & 4) { continue; }   // un morto mai visto: niente
+			// (Claude di Simo) NewUnit gli da' un numero nostro: se e' lo stesso di un soldato arrivato prima, gli rubava il posto
+			// (quello restava orfano, mai piu' aggiornato, e arrivava un doppione: eserciti doppi per chi entra). Ora si rimette.
+			const auto LocalId = NextId;
+			const int32* PrevP = ById.Find(LocalId);
+			const int32 Prev = PrevP ? *PrevP : INDEX_NONE;
 			I = NewUnit(Side, Kind, P, -1, EyeConquest::CityAt(this, P, 20000.f));   // la citta': per il conto "in campo"
 			if (I < 0) { continue; }
 			ById.Remove(Units[I].Id);
+			if (Prev != INDEX_NONE && Prev != I && Units[Prev].bUsed && Units[Prev].Id == LocalId) { ById.Add(LocalId, Prev); }
 			Units[I].Id = Id;
 			ById.Add(Id, I);
 			Units[I].Pos = P;
@@ -1775,7 +1782,8 @@ void AEyeHorde::ClientTick(float Dt)
 			if (U.DeadTime > (U.Kind == EyeHordeKind::Tank ? 50.f : CorpseTime)) { FreeUnit(i); }
 			continue;
 		}
-		if (U.NetAge > 8.f) { FreeUnit(i); continue; }
+		if (U.NetAge > 8.f && Time - LastPacket < 2.f) { FreeUnit(i); continue; }   // (Claude di Simo) via solo se la rete va e lui non arriva piu' (se la rete si ferma un attimo, restano)
+		if (Time - LastPacket > 30.f) { FreeUnit(i); continue; }   // niente da 30 s: la battaglia e' finita o sei lontano
 		U.Want += U.Vel * Dt;
 		const FVector Old = U.Pos;
 		U.Pos = FMath::Lerp(U.Pos, U.Want, FMath::Min(1.f, Dt * 6.f));

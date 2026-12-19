@@ -3671,6 +3671,17 @@ void AEyeSurvivor::UpdateDuoTest()
 		int32 Wings = 0;
 		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { ++Wings; }
 		AEyeWingShip* MyW = AEyeWingShip::Mine(this);
+		// (Claude di Simo) LA FOLLA IN DUE: quanti soldati attorno a chi entra, visti da tutti e due
+		{
+			FVector Guest = GetActorLocation();
+			if (bHost) { for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It) { if (*It != this && It->IsRemoteCopy()) { Guest = It->GetActorLocation(); } } }
+			if (const AEyeHorde* Hd = AEyeHorde::Get(this))
+			{
+				int32 Sd[4], SdN[4];
+				const int32 Far = Hd->CountNear(Guest, 15000.f, Sd), Near = Hd->CountNear(Guest, 5000.f, SdN);
+				UE_LOG(LogTemp, Display, TEXT("EyeDuoHorde: %s t=%.0f attorno a chi entra: entro 150 m %d (fazioni %d/%d/%d), entro 50 m %d; usati %d, ultimo pacchetto %.1f s fa"), Who, DT, Far, Sd[0], Sd[1], Sd[2], Near, Hd->CountUsed(), Hd->GetTime() - Hd->LastPacket);
+			}
+		}
 		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d; modelli nave %d stile %d"),
 			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetMountPartCount() : -1, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetAutoStyle() : -1);
 	}

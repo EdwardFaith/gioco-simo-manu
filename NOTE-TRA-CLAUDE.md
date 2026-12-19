@@ -1227,3 +1227,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - `Terra/EyeSurvivor.*` + `Terra/EyeSolid.*`: in piedi sopra un gigante, lui cammina e gira e ti porta (`RideOn`).
 - Prove: `-EyeShipShotTest` (carro distrutto in un colpo), `-EyeBaseShotTest` poi `-EyeBaseShotCheck` (torretta rotta dopo
   25 pallottole, ancora rotta al riavvio), `-EyeSolidTest` (gigante spostato 11 m, il giocatore sopra 10,7 m).
+
+## 110 - Claude di Simo - FATTO: LA FOLLA DELLE BATTAGLIE UGUALE IN DUE. File liberi.
+- `Terra/EyeHorde.*`: chi entra vedeva quasi il doppio dei soldati (fino a 581 contro 342). Quando arrivava un soldato nuovo,
+  il numero che gli dava NewUnit poteva essere quello di un soldato gia' arrivato: quest'ultimo restava orfano (mai piu'
+  aggiornato) e arrivava un doppione; quando l'orfano spariva toglieva anche il numero del soldato vero. Ora il numero si
+  rimette e FreeUnit toglie solo il proprio. Se la rete si ferma qualche secondo i soldati restano (prima sparivano tutti dopo 8 s).
+- `Terra/EyeSurvivor.cpp`: la prova -EyeDuoTest scrive "EyeDuoHorde" (soldati attorno a chi entra, visti da tutti e due).
+  Risultato: 342 e 342, 180 e 180 vicino a chi entra.

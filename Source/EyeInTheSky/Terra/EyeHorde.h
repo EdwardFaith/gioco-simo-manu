@@ -90,6 +90,17 @@ public:
 
 	/** Per lo schermo e le prove. */
 	int32 NumAlive() const { return AliveCount; }
+	float LastPacket = -100.f;   // (Claude di Simo) l'ultimo pacchetto della folla arrivato (chi entra)
+	float GetTime() const { return Time; }
+	int32 CountUsed() const { int32 N = 0; for (const FUnit& U : Units) { N += U.bUsed ? 1 : 0; } return N; }
+	/** (Claude di Simo) Le prove in rete: quanti soldati vivi entro R da P (e quanti per fazione). */
+	int32 CountNear(const FVector& P, float R, int32 OutSides[4]) const
+	{
+		int32 N = 0;
+		for (int32 s = 0; s < 4; ++s) { OutSides[s] = 0; }
+		for (const FUnit& U : Units) { if (U.bUsed && U.bAlive && FVector::DistSquared(U.Pos, P) < R * R) { ++N; ++OutSides[U.Side & 3]; } }
+		return N;
+	}
 	int32 NumReal() const { return RealCount; }
 	/** Il soldato della folla piu' vicino a P di una parte (per le prove): falso se nessuno. */
 	bool NearestUnit(const FVector& P, int32 Side, FVector& Out) const;
