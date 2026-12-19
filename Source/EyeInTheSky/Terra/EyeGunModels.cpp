@@ -220,6 +220,33 @@ void AEyeSurvivor::ShowBaseGun(int32 Slot, bool bShow)
 void AEyeSurvivor::UpdateGunKits(float Dt)
 {
 	// i pezzi di fazione rifatti, la camera della plancia che riaccende tutto: ogni mezzo secondo si rinasconde il modello base
+	// i pezzi che si muovono, sull'arma in mano
+	if (KitSpin.IsValidIndex(Current) && Current >= 0 && Current < NumGuns)
+	{
+		const FEyeGun& G = Guns[Current];
+		if (USceneComponent* Sp = KitSpin[Current].Get())
+		{
+			if (Current == EyeArsenal::SRifle)
+			{
+				// le canne della Gatling: prendono velocita' mentre spari, poi rallentano
+				const float Want = Kick > 0.02f ? 1500.f : 0.f;
+				KitSpinSpeed = FMath::FInterpTo(KitSpinSpeed, Want, Dt, Want > 0.f ? 6.f : 1.5f);
+				KitSpinAngle = FMath::Fmod(KitSpinAngle + KitSpinSpeed * Dt, 360.f);
+				Sp->SetRelativeRotation(FRotator(0.f, 0.f, KitSpinAngle));
+			}
+			else
+			{
+				// il tamburo (della rivoltella o delle granate) scatta di un sesto a ogni colpo
+				Sp->SetRelativeRotation(FRotator(0.f, 0.f, (G.Mag - G.Ammo) * 60.f + Kick * 30.f));
+			}
+		}
+		if (USceneComponent* Sl = KitSlide[Current].Get())
+		{
+			float P = 0.f;
+			if (PumpTimer > 0.f && PumpTimer < 0.5f) { P = FMath::Sin((0.5f - PumpTimer) / 0.5f * PI); }
+			Sl->SetRelativeLocation(KitSlideAt[Current] - FVector(P * 9.f, 0.f, 0.f));
+		}
+	}
 	KitCheck -= Dt;
 	if (KitCheck > 0.f) { return; }
 	KitCheck = 0.5f;
@@ -249,6 +276,9 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		GunKits[Slot]->DestroyComponent();
 		GunKits[Slot] = nullptr;
 	}
+	if (KitSpin.Num() < NumGuns) { KitSpin.SetNum(NumGuns); KitSlide.SetNum(NumGuns); KitSlideAt.SetNum(NumGuns); }
+	KitSpin[Slot] = nullptr;
+	KitSlide[Slot] = nullptr;
 	G.Muzzle->SetRelativeLocation(BaseMuzzle[Slot]);
 	ShowBaseGun(Slot, true);
 	if (G.Arsenal < 0 || G.Arsenal >= EyeArsenal::Num()) { return; }
@@ -263,29 +293,31 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 	GunKits[Slot] = Kit;
 	const FLinearColor Tint = W.Color;
 	const FLinearColor Bore(0.004f, 0.004f, 0.004f);
-	auto MkBox = [this, Kit](const FVector& L, const FVector& S, uint8 M, float Em = 0.f, const FRotator& R = FRotator::ZeroRotator, const TCHAR* Sh = TEXT("Cube"))
+	USceneComponent* Par = Kit;   // dove si attaccano i pezzi: il modello, o un gruppo che si muove (tamburo, pompa, canne)
+	FVector ParAt = FVector::ZeroVector;
+	auto MkBox = [this, &Par, &ParAt](const FVector& L, const FVector& S, uint8 M, float Em = 0.f, const FRotator& R = FRotator::ZeroRotator, const TCHAR* Sh = TEXT("Cube"))
 	{
 		const FMatDef& Md = Mat(M);
-		return Box(Kit, L, S, Md.C, Md.Rough, Md.Metal, Em, R, Sh);
+		return Box(Par, L - ParAt, S, Md.C, Md.Rough, Md.Metal, Em, R, Sh);
 	};
-	auto MkCol = [this, Kit](const FVector& L, const FVector& S, const FLinearColor& Col, float Em, float Rough = 0.4f, float Metal = 0.f, const FRotator& R = FRotator::ZeroRotator, const TCHAR* Sh = TEXT("Cube"))
+	auto MkCol = [this, &Par, &ParAt](const FVector& L, const FVector& S, const FLinearColor& Col, float Em, float Rough = 0.4f, float Metal = 0.f, const FRotator& R = FRotator::ZeroRotator, const TCHAR* Sh = TEXT("Cube"))
 	{
 		if (FCString::Strcmp(Sh, TEXT("Cylinder")) == 0)
 		{
 			// un disco o un anello steso lungo X (S.X = spessore), come fa Cyl
 			const FRotator Rc = (R.Quaternion() * FRotator(90.f, 0.f, 0.f).Quaternion()).Rotator();
-			return Box(Kit, L, FVector(S.Z, S.Y, S.X), Col, Rough, Metal, Em, Rc, Sh);
+			return Box(Par, L - ParAt, FVector(S.Z, S.Y, S.X), Col, Rough, Metal, Em, Rc, Sh);
 		}
-		return Box(Kit, L, S, Col, Rough, Metal, Em, R, Sh);
+		return Box(Par, L - ParAt, S, Col, Rough, Metal, Em, R, Sh);
 	};
-	auto MkCyl = [this, Kit](const FVector& L, float Len, float Dia, uint8 M, float Em = 0.f, const FRotator& R = FRotator::ZeroRotator)
+	auto MkCyl = [this, &Par, &ParAt](const FVector& L, float Len, float Dia, uint8 M, float Em = 0.f, const FRotator& R = FRotator::ZeroRotator)
 	{
 		const FMatDef& Md = Mat(M);
-		return Cyl(Kit, L, Len, Dia, Md.C, Md.Rough, Md.Metal, Em, R);
+		return Cyl(Par, L - ParAt, Len, Dia, Md.C, Md.Rough, Md.Metal, Em, R);
 	};
-	auto MkGlowCyl = [this, Kit](const FVector& L, float Len, float Dia, const FLinearColor& Col, float Em, const FRotator& R = FRotator::ZeroRotator)
+	auto MkGlowCyl = [this, &Par, &ParAt](const FVector& L, float Len, float Dia, const FLinearColor& Col, float Em, const FRotator& R = FRotator::ZeroRotator)
 	{
-		return Cyl(Kit, L, Len, Dia, Col, 0.3f, 0.f, Em, R);
+		return Cyl(Par, L - ParAt, Len, Dia, Col, 0.3f, 0.f, Em, R);
 	};
 
 	if (MD)
@@ -439,6 +471,9 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		if (D->Fx & XHammer) { MkBox(FVector(RecvRear - 0.6f, 0, RecvTop - 0.6f), FVector(2.2f, 1.2f, 2.4f), Chrome, 0.f, FRotator(-30, 0, 0)); }   // il cane
 
 		// --- IL PARAMANO (sotto la mano sinistra) ---
+		// la pompa: il paramano scorre (solo sulle pompe)
+		const bool bPumpKit = Slot == EyeArsenal::SShotgun && G.bPump && !bOrg;
+		if (bPumpKit) { USceneComponent* Grp = Part(Kit, FVector(ForeP.X, 0, ForeP.Z)); KitSlide[Slot] = Grp; KitSlideAt[Slot] = Grp->GetRelativeLocation(); Par = Grp; ParAt = FVector(ForeP.X, 0, ForeP.Z); }
 		if (!bPistol && !bLauncher)
 		{
 			const float HgLen = 15.f;
@@ -451,6 +486,8 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 				MkCyl(FVector(ForeP.X + 1.5f, 0, ForeP.Z), HgLen, ForeR * 2.f, D->Style == BVent || D->Style == BFins ? D->M2 : D->M1);
 				if (D->Style == BVent) { for (int32 i = 0; i < 5; ++i) { for (int32 s : { -1, 1 }) { MkCol(FVector(ForeP.X - 4.f + i * 2.8f, s * (ForeR - 0.05f), ForeP.Z + 0.6f), FVector(1.4f, 0.12f, 0.9f), Bore, 0.f, 1.f); } } }
 			}
+			if (bPumpKit) { for (int32 i = 0; i < 6; ++i) { MkCyl(FVector(ForeP.X - 4.5f + i * 2.f, 0, ForeP.Z), 0.6f, ForeR * 2.15f, Poly); } }   // le scanalature della pompa
+			Par = Kit; ParAt = FVector::ZeroVector;
 			// il pezzo che unisce paramano e castello
 			MkBox(FVector((RecvFront + ForeP.X - 6.f) * 0.5f, 0, (ForeP.Z + BodyZ) * 0.5f), FVector(FMath::Max(2.f, ForeP.X - 6.f - RecvFront + 4.f), Wd * 0.9f, FMath::Max(2.f, BodyZ - ForeP.Z + ForeR)), D->M1);
 		}
@@ -474,6 +511,7 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		for (const FVector2D& O : Offs) { AxisZ = FMath::Min(AxisZ, SightZ - BDia * 0.55f - O.Y - 0.6f); }
 		const float BarDia = (D->Style == BTube) ? BDia : (D->Barrels > 1 ? BDia * 0.92f : BDia);
 		const float Mid = BStart + BLen * 0.5f;
+		if (D->Style == BRotary) { USceneComponent* Grp = Part(Kit, FVector(Mid, 0, AxisZ)); KitSpin[Slot] = Grp; Par = Grp; ParAt = FVector(Mid, 0, AxisZ); }
 		if (D->Style == BRotary)
 		{
 			MkCyl(FVector(BStart + 1.f, 0, AxisZ), 2.f, Sp * 3.6f, D->M2);
@@ -523,6 +561,7 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 				MkCyl(FVector(BStart + 1.5f, O.X, AxisZ + O.Y), 3.f, BarDia * 1.12f, D->M2); // e dietro
 			}
 		}
+		Par = Kit; ParAt = FVector::ZeroVector;
 		// lo stile della canna (attorno all'asse)
 		const float AxisDia = D->Barrels > 1 ? Sp * 2.f + BarDia : BarDia;
 		switch (D->Style)
@@ -616,6 +655,7 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 			MkBox(FVector(BodyX, -Wd * 0.5f - 0.4f, BodyZ), FVector(5.f, 0.8f, 2.f), D->M2);
 			break;
 		case MCylinder:
+			{ const FVector Cc(BodyX + BodyL * 0.15f, 0, BodyZ + 0.3f); USceneComponent* Grp = Part(Kit, Cc); KitSpin[Slot] = Grp; Par = Grp; ParAt = Cc; }
 			MkCyl(FVector(BodyX + BodyL * 0.15f, 0, BodyZ + 0.3f), 6.4f, 6.2f, D->M1 == Chrome ? Gunmetal : D->M1);
 			for (int32 i = 0; i < 6; ++i)
 			{
@@ -624,6 +664,7 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 			}
 			break;
 		case MGrenDrum:
+			{ const FVector Cc(BodyX + 2.f, 0, BodyZ - 2.f); USceneComponent* Grp = Part(Kit, Cc); KitSpin[Slot] = Grp; Par = Grp; ParAt = Cc; }
 			MkCyl(FVector(BodyX + 2.f, 0, BodyZ - 2.f), 10.f, 11.f, D->M2);
 			for (int32 i = 0; i < 6; ++i)
 			{
@@ -634,6 +675,7 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		default: break;
 		}
 
+		Par = Kit; ParAt = FVector::ZeroVector;
 		// --- IL CALCIO ---
 		const float SX = RecvRear;
 		const float StockZ = BodyZ - 1.f;

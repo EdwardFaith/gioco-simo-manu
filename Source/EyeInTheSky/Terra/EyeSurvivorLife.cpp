@@ -1381,7 +1381,8 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			}
 			else
 			{
-				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(Orig[s] >= 0 ? Orig[s] : -1, s); }
+				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(Orig[s] >= 0 ? Orig[s] : -1, s); } 
+				SaveLoadout();   // anche i posti tornati all'arma base
 				UE_LOG(LogTemp, Display, TEXT("EyeShotFxTest: fine, armi rimesse com'erano"));
 				FGenericPlatformMisc::RequestExit(false);
 			}
@@ -1432,13 +1433,71 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			else
 			{
 				GunShowcaseYaw = 0.f;
-				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(MOrig[s] >= 0 ? MOrig[s] : -1, s); }
+				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(MOrig[s] >= 0 ? MOrig[s] : -1, s); } 
+				SaveLoadout();   // anche i posti tornati all'arma base
 				int32 Left = 0;
 				for (int32 s = 0; s < GunKits.Num(); ++s) { if (GunKits[s] && Guns[s].Arsenal < 0) { ++Left; } }
 				UE_LOG(LogTemp, Display, TEXT("EyeGunModelTest: fine, armi rimesse com'erano, modelli rimasti su armi base %d"), Left);
 				FGenericPlatformMisc::RequestExit(false);
 			}
 			++MS;
+		}
+	}
+	// -EyeGunMoveTest: i pezzi che si muovono sui modelli nuovi (tamburo, canne della Gatling, tamburo delle granate, pompa)
+	static const bool bGunMoveTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGunMoveTest"));
+	if (bGunMoveTest && !bRemote)
+	{
+		static int32 VS = -1;
+		static int32 VClass = -1;
+		static float VNext = 20.f;
+		static int32 VOrig[NumGuns];
+		static TArray<int32> VPicks;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > VNext)
+		{
+			if (VS < 0)
+			{
+				for (int32 s = 0; s < NumGuns; ++s) { VOrig[s] = Guns[s].Arsenal; }
+				for (int32 i = 0; i < EyeArsenal::Num(); ++i)
+				{
+					const FString N(EyeArsenal::Get(i).Name);
+					if (N.Contains(TEXT("MAGNUM")) || N.Contains(TEXT("GATLING")) || N == TEXT("LANCIAGRANATE") || N.Contains(TEXT("CANNONE A PALLETTONI"))) { VPicks.Add(i); }
+				}
+				VS = 0;
+				VNext = Tm + 4.f;
+			}
+			else if (VS < VPicks.Num() * 10)
+			{
+				const int32 Wi = VPicks[VS / 10];
+				const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(Wi);
+				const int32 St = VS % 10;
+				FEyeGun& G = Guns[Wd.Slot];
+				if (St == 0) { if (VClass < 0) { VClass = Class; } for (int32 c = 0; c < 6 && !EyeArsenal::CanUse(Wd, Class, Faction); ++c) { Class = c; } GunShowcaseYaw = 0.f; EquipArsenal(Wi, Wd.Slot); SwitchTo(Wd.Slot); Pitch = 4.f; VNext = Tm + 1.2f; }
+				else if (St < 9)
+				{
+					if (Current != Wd.Slot || G.Arsenal != Wi) { if (G.Arsenal != Wi) { EquipArsenal(Wi, Wd.Slot); } SwitchTo(Wd.Slot); VNext = Tm + 1.f; return; }
+					G.Damage = 0.f; G.Explode = 0.f; G.BlockDamage = 0; G.Recoil = 0.f; if (G.Ammo < 2) { G.Ammo = G.Mag; }
+					FireCooldown = 0.f; PumpTimer = (St == 5 && KitSlide.IsValidIndex(Wd.Slot) && KitSlide[Wd.Slot].IsValid()) ? 0.3f : PumpTimer;
+					if (St != 5) { Fire(); }
+					GunShowcaseYaw = 90.f;
+					USceneComponent* Sp = KitSpin.IsValidIndex(Wd.Slot) ? KitSpin[Wd.Slot].Get() : nullptr;
+					USceneComponent* Sl = KitSlide.IsValidIndex(Wd.Slot) ? KitSlide[Wd.Slot].Get() : nullptr;
+					UE_LOG(LogTemp, Display, TEXT("EyeGunMoveTest: %s passo %d arsenale %d kit %d munizioni %d giro %.0f pompa %.1f"), Wd.Name, St, G.Arsenal, GunKits.IsValidIndex(Wd.Slot) && GunKits[Wd.Slot] ? 1 : 0, G.Ammo, Sp ? Sp->GetRelativeRotation().Roll : -999.f, Sl ? Sl->GetRelativeLocation().X - KitSlideAt[Wd.Slot].X : -999.f);
+					if (St == 5) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeMove_%02d"), Wi), true, false); }
+					VNext = Tm + 0.12f;
+				}
+				else { VNext = Tm + 0.2f; }
+			}
+			else
+			{
+				if (VClass >= 0) { Class = VClass; }   // la classe di prima
+				GunShowcaseYaw = 0.f;
+				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(VOrig[s] >= 0 ? VOrig[s] : -1, s); } 
+				SaveLoadout();   // anche i posti tornati all'arma base
+				UE_LOG(LogTemp, Display, TEXT("EyeGunMoveTest: fine"));
+				FGenericPlatformMisc::RequestExit(false);
+			}
+			++VS;
 		}
 	}
 	// -EyeHandAnimTest: le animazioni della mano (particelle di Fiamma, Gelo, Fulmine, Sanguisuga; Fiamma a meta' lancio; il cambio potere)

@@ -483,6 +483,9 @@ private:
 	TArray<TArray<TWeakObjectPtr<UPrimitiveComponent>>> KitHidden;
 	TArray<FVector> BaseMuzzle;
 	float KitCheck = 0.f;
+	TArray<TWeakObjectPtr<USceneComponent>> KitSpin, KitSlide;   // i pezzi che si muovono: il tamburo o le canne che girano, la pompa che scorre
+	TArray<FVector> KitSlideAt;
+	float KitSpinSpeed = 0.f, KitSpinAngle = 0.f;
 	float GunShowcaseYaw = 0.f;   // la prova -EyeGunModelTest mostra l arma di fianco
 	int32 PowerExtrasStart = 0;   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);

@@ -858,3 +858,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 
 ## 74 - Claude di Simo - IN CORSO: I PEZZI CHE SI MUOVONO SUI MODELLI NUOVI DELLE ARMI (tamburo, pompa, canne della Gatling)
 - Tocco solo `Terra/EyeGunModels.cpp` e 2-3 righe in `Terra/EyeSurvivor.h` (vicino a GunKits). Niente altro.
+
+## 75 - Claude di Simo - FATTO: I PEZZI CHE SI MUOVONO SUI MODELLI NUOVI DELLE ARMI (74). File liberi.
+- Il tamburo della Magnum e quello del Lanciagranate scattano di un sesto a ogni colpo, le sei canne della Gatling prendono
+  velocita' mentre spari e poi rallentano, il paramano delle pompe scorre come la pompa base. Tutto in `Terra/EyeGunModels.cpp`
+  (UpdateGunKits), campi nuovi KitSpin/KitSlide in `Terra/EyeSurvivor.h`.
+- Corretto: "RIMETTI QUELLA DI BASE" nell'arsenale ora si salva (prima alla partita dopo tornava l'arma vecchia):
+  UNA riga in EquipArsenal(-1) di `Terra/EyeSurvivorClass.cpp`. Le prove che cambiano le armi ora rimettono anche il salvataggio.
+- Prova: `-EyeGunMoveTest`.

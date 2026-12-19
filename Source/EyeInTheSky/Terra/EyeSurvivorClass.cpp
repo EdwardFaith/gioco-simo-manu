@@ -81,6 +81,7 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 		G.bOwned = B.bOwned || bWasOwned;
 		G.Arsenal = -1; G.bGlow = false; G.bSilent = false;
 		ApplyGunLook(Slot);
+		SaveLoadout();   // (Claude di Simo) anche "rimetti quella di base" resta alla partita dopo
 		return true;
 	}
 	if (Weapon >= EyeArsenal::Num())
