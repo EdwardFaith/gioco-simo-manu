@@ -395,6 +395,12 @@ public:
 	void ToggleSpyglass() { bSpyglass = !bSpyglass; }
 	bool IsSpyglass() const { return bSpyglass; }
 	bool IsShipEditing() const { return bShipEditing; }
+	/** (Claude di Simo) Negli EDITOR (hangar/editor della nave, menu iniziale col personaggio): i nemici non ti attaccano e non ti coprono la visuale. */
+	bool IsInEditor() const;
+	/** Sul PIANETA DI CASA della tua fazione (Terra = Seguaci, Corona = Fedeli, Ossario = Fnord). */
+	bool IsOnHomePlanet() const;
+	/** Al sicuro dai nemici: negli editor o sul pianeta di casa. I nemici non ti scelgono come bersaglio e i loro colpi non fanno male. */
+	bool IsSafeFromEnemies() const { return IsInEditor() || IsOnHomePlanet(); }
 
 private:
 	// rete
@@ -642,6 +648,12 @@ private:
 	float HandSwap = 0.f;     // la mano che gira cambiando potere
 	float CastLen = 0.35f;    // quanto dura il gesto del lancio (ogni potere il suo)
 	float HandIdle = 0.f;     // ogni tanto la mano fa un gesto da sola
+	// EDITOR: i nemici vicini spariscono dalla visuale (solo su questo schermo) finche' sei nell'editor
+	TArray<TWeakObjectPtr<class UPrimitiveComponent>> EditorHidden;
+	float EditorHideWait = 0.f;
+	bool bSafeTestEditor = false;   // solo la prova -EyeSafeTest: fa finta di essere nell'editor
+	bool bSafeTestAway = false;     // solo la prova -EyeSafeTest: fa finta di essere lontano da casa
+	void UpdateEditorView(float Dt);
 	float PowerEnergy = 100.f;
 	float EnergyWait = 0.f;   // dopo un lancio la barra aspetta un attimo prima di risalire
 	float EnergyFlash = 0.f;   // la barra lampeggia rossa quando non basta

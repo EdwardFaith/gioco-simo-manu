@@ -526,7 +526,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	// a casa (e nei primi minuti) si respira: nessun ostile nuovo, e chi gira nella zona sicura senza
 	// che tu lo veda se ne va
 	const bool bHome = IsSafeZone(P);
-	const bool bCalm = bHome || (IsGrace() && !bWarTest) || Player->IsShipEditing();   // (Edward) l'hangar: niente nemici nuovi
+	const bool bCalm = bHome || (IsGrace() && !bWarTest) || Player->IsInEditor();   // (Edward) l'hangar: niente nemici nuovi; (Simo) e negli altri editor
 	// IL PIANETA-BASE DELLA TUA FAZIONE (Terra Seguaci, Corona Fedeli, Ossario Fnord) e' un posto sicuro: pochissimi
 	// ostili, niente ondate, bande o guerra. I pericoli veri sono nascosti (Terra/EyeHiddenLairs). Claude di Simo.
 	const int32 MyFac = Player->GetFaction();

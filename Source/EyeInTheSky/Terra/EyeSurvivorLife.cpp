@@ -513,6 +513,57 @@ void AEyeSurvivor::SelectPower(int32 P)
 	}
 }
 
+// ----------------------------------------------------------------------
+// AL SICURO DAI NEMICI (Claude di Simo): negli editor e sul pianeta di casa della tua fazione
+// ----------------------------------------------------------------------
+bool AEyeSurvivor::IsInEditor() const
+{
+	if (bShipEditing) { return true; }   // l'hangar e l'editor della nave
+	if (bRemote) { return false; }        // la copia di un altro giocatore: il suo menu non lo vediamo
+	// il menu iniziale (dove c'e' l'editor del personaggio): il gioco non e' ancora cominciato
+	const UEyeSessions* Ses = UEyeSessions::Get(this);
+	static const bool bNoMenu = FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSafeTest"));
+	return (Ses && !Ses->bMenuDone && !bNoMenu) || (bTest && bSafeTestEditor);
+}
+
+bool AEyeSurvivor::IsOnHomePlanet() const
+{
+	// le CASE delle fazioni (PIANETI.md): Terra (0) = Seguaci, Corona (3) = Fedeli, Ossario (8) = Fnord
+	static const int32 Home[3] = { 0, 3, 8 };
+	if (bSafeTestAway) { return false; }
+	return EyeTerra::PlanetAtWorld(GetActorLocation().X) == Home[FMath::Clamp((int32)Faction, 0, 2)];
+}
+
+void AEyeSurvivor::UpdateEditorView(float Dt)
+{
+	// negli editor i nemici vicini non coprono la visuale: spariscono (solo su questo schermo), poi tornano
+	const bool bEditor = IsInEditor();
+	EditorHideWait -= Dt;
+	if (!bEditor)
+	{
+		if (EditorHidden.Num() > 0)
+		{
+			for (const TWeakObjectPtr<UPrimitiveComponent>& C : EditorHidden) { if (C.IsValid()) { C->SetRenderInMainPass(true); C->SetRenderInDepthPass(true); } }
+			EditorHidden.Reset();
+		}
+		return;
+	}
+	if (EditorHideWait > 0.f) { return; }
+	EditorHideWait = 0.3f;
+	const FVector Eye = Camera ? Camera->GetComponentLocation() : GetActorLocation();
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist(It->GetActorLocation(), Eye) > 9000.f && FVector::Dist(It->GetActorLocation(), GetActorLocation()) > 9000.f) { continue; }
+		TArray<UPrimitiveComponent*> Prims;
+		It->GetComponents<UPrimitiveComponent>(Prims);
+		for (UPrimitiveComponent* C : Prims)
+		{
+			if (C && C->bRenderInMainPass) { C->SetRenderInMainPass(false); C->SetRenderInDepthPass(false); EditorHidden.Add(C); }
+		}
+	}
+}
+
 void AEyeSurvivor::ApplyStartPowers()
 {
 	// stessi controlli del menu (SEyeMenu::GetStartPowers): validi e diversi fra loro, altrimenti restano quelli di base
@@ -1172,6 +1223,7 @@ static AEyeTerraEnemy* NearestEnemy(UWorld* World, const FVector& From, float Ra
 void AEyeSurvivor::UpdatePowers(float Dt)
 {
 	for (float& Cd : PowerCD) { Cd = FMath::Max(0.f, Cd - Dt); }
+	UpdateEditorView(Dt);   // (Claude di Simo) negli editor i nemici vicini non coprono la visuale
 	// ENERGIA: dopo un attimo risale da sola (piu' in fretta col livello dei poteri)
 	if (EnergyWait > 0.f) { EnergyWait -= Dt; }
 	else if (PowerEnergy < 100.f) { PowerEnergy = FMath::Min(100.f, PowerEnergy + (9.f + 2.f * PowerLevel) * Dt); }
@@ -1213,6 +1265,60 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			else if (HS < 6) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d"), HS / 2), true, false); HNext = Tm + 0.6f; }
 			else { FGenericPlatformMisc::RequestExit(false); }
 			++HS;
+		}
+	}
+	// -EyeSafeTest: al sicuro dai nemici sul pianeta di casa e negli editor (banditi vicini, colpi finti, nemici nascosti)
+	static const bool bSafeTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSafeTest"));
+	if (bSafeTest && !bRemote)
+	{
+		static int32 SS = 0;
+		static float SNext = 20.f;
+		static float H0 = 0.f;
+		static TArray<TWeakObjectPtr<AEyeTerraEnemy>> SFoes;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > SNext)
+		{
+			AEyeTerraEnemy* Foe = SFoes.Num() > 0 && SFoes[0].IsValid() ? SFoes[0].Get() : nullptr;
+			if (SS == 0)
+			{
+				const FVector Fw = FRotator(0.f, Camera->GetComponentRotation().Yaw, 0.f).Vector();
+				if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+				{
+					for (int32 k = -1; k <= 1; ++k) { if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Bandit, GetActorLocation() + Fw * 500.f + FVector(0.f, k * 150.f, -90.f))) { SFoes.Add(E); } }
+				}
+				H0 = Health;
+				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: pianeta casa %d, al sicuro %d, banditi %d, vita %.0f"), IsOnHomePlanet() ? 1 : 0, IsSafeFromEnemies() ? 1 : 0, SFoes.Num(), Health);
+				SNext = Tm + 8.f;
+			}
+			else if (SS == 1)
+			{
+				const float H1 = Health;
+				TakeDamage(40.f, FDamageEvent(), nullptr, Foe);
+				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: CASA dopo 8 s coi banditi vita %.0f -> %.0f; colpo finto -> %.0f (deve restare uguale)"), H0, H1, Health);
+				bSafeTestAway = true;   // come se fossi su un pianeta non tuo
+				bSafeTestEditor = true;
+				SNext = Tm + 1.f;
+			}
+			else if (SS == 2)
+			{
+				const float H1 = Health;
+				TakeDamage(40.f, FDamageEvent(), nullptr, Foe);
+				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: EDITOR casa %d, al sicuro %d, pezzi di nemici nascosti %d, colpo finto %.0f -> %.0f"), IsOnHomePlanet() ? 1 : 0, IsSafeFromEnemies() ? 1 : 0, EditorHidden.Num(), H1, Health);
+				FScreenshotRequest::RequestScreenshot(TEXT("EyeSafe_Editor"), true, false);
+				bSafeTestEditor = false;
+				SNext = Tm + 1.f;
+			}
+			else if (SS == 3)
+			{
+				const float H1 = Health;
+				TakeDamage(40.f, FDamageEvent(), nullptr, Foe);
+				UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: FUORI (non casa, niente editor) al sicuro %d, pezzi nascosti %d, colpo finto %.0f -> %.0f (deve scendere)"), IsSafeFromEnemies() ? 1 : 0, EditorHidden.Num(), H1, Health);
+				bSafeTestAway = false;
+				Health = 100.f;
+				SNext = Tm + 0.5f;
+			}
+			else { UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: fine")); FGenericPlatformMisc::RequestExit(false); }
+			++SS;
 		}
 	}
 	// -EyeHandAnimTest: le animazioni della mano (particelle di Fiamma, Gelo, Fulmine, Sanguisuga; Fiamma a meta' lancio; il cambio potere)

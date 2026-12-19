@@ -2311,7 +2311,7 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	else if (Player) { Players.Add(Player); }
 	for (AEyeSurvivor* Pl : Players)
 	{
-		if (!Pl || Pl->IsDead() || Pl->IsShipEditing() || !IsHostileTo(Pl)) { continue; }   // (Edward) nell'hangar non ti vedono
+		if (!Pl || Pl->IsDead() || Pl->IsSafeFromEnemies() || !IsHostileTo(Pl)) { continue; }   // (Edward) nell'hangar non ti vedono; (Simo) neanche negli altri editor e sul pianeta di casa
 		const float D = FVector::Dist(Me, Pl->GetActorLocation()) * 0.75f;
 		if (D < BestD) { BestD = D; Best = Pl; }
 	}
