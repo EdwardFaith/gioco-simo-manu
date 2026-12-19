@@ -1075,3 +1075,9 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   ventaglio su ogni lato (`EyeSpiderBot.cpp`, Build).
 - Prova: `-EyeUiTest` (foto Ui_*: gioco, scritta F, le 7 schede, la mappa).
 - NON toccati: il menu iniziale/pausa (`Net/EyeMenu.cpp`, Slate).
+
+## 94 - Claude di Simo - IN CORSO: PIU' PASSEGGERI SUI VEICOLI
+- Richiesta di Simo: piu' persone sullo stesso veicolo; uno guida, gli altri sparano con le armi del veicolo (carro: il
+  cannoniere) o sporgendosi dal finestrino con le loro.
+- File: `Terra/EyeVehicle.*`, `Terra/EyeSurvivor*.cpp/.h`, `Net/EyeNet.cpp` + `Terra/EyeTerraDirector.h` (due RPC nuove),
+  `Net/EyeNetTypes.h` (EyePoseExtra::Passenger), `Net/EyeAvatar.*` (seduto con l'arma in mano).
