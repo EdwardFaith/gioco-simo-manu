@@ -29,6 +29,8 @@
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
 #include "UnrealClient.h"
+#include "Terra/EyeShotFx.h"
+#include "Terra/EyeArsenal.h"
 #include "GameFramework/PlayerController.h"
 
 using namespace EyeTerra;
@@ -1325,6 +1327,64 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			}
 			else { UE_LOG(LogTemp, Display, TEXT("EyeSafeTest: fine")); FGenericPlatformMisc::RequestExit(false); }
 			++SS;
+		}
+	}
+	// -EyeShotFxTest: un'arma per ogni TIPO di colpo (Terra/EyeShotFx), spara e fa la foto mentre il colpo vola.
+	// Danni, esplosioni e danni ai blocchi a zero; alla fine le armi tornano quelle di prima.
+	static const bool bShotFxTest = FParse::Param(FCommandLine::Get(), TEXT("EyeShotFxTest"));
+	if (bShotFxTest && !bRemote)
+	{
+		static int32 FS = -1;
+		static float FNext = 20.f;
+		static int32 Orig[NumGuns];
+		static TArray<int32> Picks;   // arsenale (o -1-posto per le armi base), uno per tipo
+		const float Tm = GetWorld()->GetTimeSeconds();
+		if (Tm > FNext)
+		{
+			if (FS < 0)
+			{
+				for (int32 s = 0; s < NumGuns; ++s) { Orig[s] = Guns[s].Arsenal; }
+				for (int32 K = 0; K < EyeShotFx::Num; ++K)
+				{
+					int32 Found = INDEX_NONE;
+					for (int32 i = 0; i < EyeArsenal::Num() && Found == INDEX_NONE; ++i) { if (EyeArsenal::Get(i).Slot != EyeArsenal::SMelee && EyeShotFx::KindFor(i, 0) == K) { Found = i; } }
+					if (Found != INDEX_NONE) { Picks.Add(Found); }
+				}
+				UE_LOG(LogTemp, Display, TEXT("EyeShotFxTest: %d tipi di colpo da provare"), Picks.Num());
+				FS = 0;
+				FNext = Tm + 0.5f;
+			}
+			else if (FS < Picks.Num() * 2)
+			{
+				const int32 Wi = Picks[FS / 2];
+				const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(Wi);
+				if (FS % 2 == 0)
+				{
+					EquipArsenal(Wi, Wd.Slot);
+					SwitchTo(Wd.Slot);
+					Pitch = 4.f;   // sopra il ragno, verso il muro in fondo
+					FNext = Tm + 1.2f;
+				}
+				else
+				{
+					FEyeGun& G = Guns[Wd.Slot];
+					G.Damage = 0.f; G.Explode = 0.f; G.BlockDamage = 0; G.Ammo = G.Mag; G.Recoil = 0.f;   // niente rinculo: la foto non viene mossa
+					Fire();
+					const uint8 K = EyeShotFx::KindFor(Wi, Wd.Slot);
+					FString Nm = EyeShotFx::KindName(K);
+					Nm.ReplaceInline(TEXT(" "), TEXT("_"));
+					FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeShot_%02d_%s"), (int32)K, *Nm), true, false);
+					UE_LOG(LogTemp, Display, TEXT("EyeShotFxTest: %s spara %s (posto %d, in mano %d)"), Wd.Name, EyeShotFx::KindName(K), (int32)Wd.Slot, Current);
+					FNext = Tm + 0.7f;
+				}
+			}
+			else
+			{
+				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(Orig[s] >= 0 ? Orig[s] : -1, s); }
+				UE_LOG(LogTemp, Display, TEXT("EyeShotFxTest: fine, armi rimesse com'erano"));
+				FGenericPlatformMisc::RequestExit(false);
+			}
+			++FS;
 		}
 	}
 	// -EyeHandAnimTest: le animazioni della mano (particelle di Fiamma, Gelo, Fulmine, Sanguisuga; Fiamma a meta' lancio; il cambio potere)

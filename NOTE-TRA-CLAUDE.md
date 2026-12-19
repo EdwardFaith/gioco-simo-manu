@@ -792,3 +792,10 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Al timone della nave-casa in prima persona gli occhi sono messi ogni fotogramma al posto di guida (`AEyeTerraBase::GetPilotEye`,
   1,5 m sopra il sedile, "su" come la nave) e il personaggio si aggiorna DOPO la nave (`AddTickPrerequisiteActor`): prima la vista
   restava un fotogramma indietro e il mouse girava il corpo. Il corpo resta dritto verso la prua.
+
+## 68 - Claude di Simo - FATTO: EFFETTI DI SPARO PER OGNI ARMA (67). File liberi.
+- File NUOVO `Terra/EyeShotFx.*`: 20 tipi di colpo (proiettile, silenziato, freccette, impulsi, raggio continuo, raggio di precisione, plasma, FULMINI, FIAMME, acido, spine, sciame, spore, ioni, anelli di luce, razzo, granata, uovo, dardo, antimateria). `KindFor(Arsenal, Slot)` sceglie il tipo dal nome dell'arma (armi base: posto 5 impulsi, posto 6 razzo, le altre proiettili).
+- In `AEyeSurvivor::Fire()` il vecchio tracciante e la vampata sono sostituiti da `EyeShotFx::Muzzle/Trail/Impact`; la luce della bocca prende il colore del colpo; niente bossoli per le armi a energia/organiche. Danni, gittata e suoni NON cambiati.
+- Le particelle luminose: colore * emissivo basso (0.18), sennò diventano bianche. I colpi che volano partono 1,2 m davanti alla canna (attaccati alla camera coprono lo schermo).
+- Rete: chi ti guarda vede ancora il tracciante semplice (`EyeSurvivor.cpp` riga ~372, serve mandare l'arma nel colpo).
+- Prova: `-EyeShotFxTest` (foto EyeShot_NN_TIPO per ogni tipo; danni/esplosioni/rinculo a zero, rimette le armi com'erano).

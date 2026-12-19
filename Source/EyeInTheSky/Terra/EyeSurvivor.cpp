@@ -30,6 +30,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Terra/EyeShotFx.h"
 
 using namespace EyeTerra;
 
@@ -1759,6 +1760,7 @@ void AEyeSurvivor::Fire()
 	const FVector Fwd = Camera->GetForwardVector();
 	const FVector Muzzle = GunToView(G.Muzzle->GetComponentLocation());
 	const bool bMoving = FVector(Vel.X, Vel.Y, 0).Size() > 200.f || !MoveState.bGround;
+	const uint8 ShotKind = EyeShotFx::KindFor(G.Arsenal, Current);   // (Claude di Simo) che colpo spara
 	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha));
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
@@ -1831,11 +1833,13 @@ void AEyeSurvivor::Fire()
 				LootCrate(V, Before, true);   // cassa sfondata a colpi: la roba cade per terra
 			}
 		}
-		if (FX && (p % 2 == 0 || G.Pellets == 1))
+		// (Claude di Simo) il colpo di QUESTA arma: fulmini, fiamme, plasma, acido... (Terra/EyeShotFx)
+		if (FX)
 		{
-			FX->Tracer(Muzzle, End, G.Tracer, G.Explode > 0.f ? 9000.f : 32000.f, G.Pellets > 1 ? 1.6f : (G.Explode > 0.f ? 6.f : 2.4f));
-			NetEnds.Add(End);
+			EyeShotFx::Trail(FX, ShotKind, Muzzle, End, G.Tracer, p, G.Pellets, 1.f / FMath::Max(G.Rate, 0.1f));
+			if (!End.Equals(Eye + Dir * Range, 1.f)) { EyeShotFx::Impact(FX, ShotKind, End, -Dir, G.Tracer, p, G.Pellets); }
 		}
+		if (p % 2 == 0 || G.Pellets == 1) { NetEnds.Add(End); }
 		// il razzo: esplode dove arriva (blocchi, nemici, tutto intorno)
 		if (G.Explode > 0.f && W)
 		{
@@ -1854,29 +1858,16 @@ void AEyeSurvivor::Fire()
 	// Vampata, luce, fumo, bossolo
 	if (FX)
 	{
-		for (int32 i = 0; i < 6; ++i)
-		{
-			FEyeParticle P;
-			P.Pos = Muzzle + Fwd * (4.f + i * 3.f);
-			P.Vel = (Fwd + FMath::VRand() * 0.35f) * FMath::FRandRange(300.f, 1200.f);
-			P.Size = FVector(FMath::FRandRange(3.f, 9.f) * (G.Pellets > 1 ? 1.6f : 1.f));
-			P.Rot = FMath::VRand().ToOrientationQuat();
-			P.Life = FMath::FRandRange(0.03f, 0.08f);
-			P.Gravity = 0.f;
-			P.Color = G.bGlow ? G.Tracer : FLinearColor(1.f, 0.55f, 0.15f);
-			P.Emissive = 40.f;
-			P.Flags = EyeFX::Shrink;
-			FX->Spawn(P, true);
-		}
-		FX->Smoke(Muzzle + Fwd * 15.f, G.Pellets > 1 ? 4 : 2, 8.f, FLinearColor(0.25f, 0.24f, 0.22f), 0.9f, 50.f);
-		if (!G.bPump && !G.bShellByShell)
+		EyeShotFx::Muzzle(FX, ShotKind, Muzzle, Fwd, G.Tracer, FMath::Clamp(G.Damage * FMath::Max(G.Pellets, 1) / 160.f, 0.05f, 1.f), G.Pellets);
+		if (!G.bPump && !G.bShellByShell && EyeShotFx::HasCasing(ShotKind))
 		{
 			const FVector R = Camera->GetRightVector();
 			FX->Casing(Muzzle - Fwd * 30.f + R * 3.f, R * FMath::FRandRange(220.f, 320.f) + FVector(0, 0, 250.f) + Vel, false);
 		}
 	}
 	MuzzleLight->SetWorldLocation(Muzzle + Fwd * 20.f);
-	MuzzleLight->SetIntensity(G.Pellets > 1 ? 120000.f : 70000.f);
+	MuzzleLight->SetLightColor(EyeShotFx::LightColor(ShotKind, G.Tracer));
+	MuzzleLight->SetIntensity(ShotKind == EyeShotFx::Bolt || ShotKind == EyeShotFx::Silenced ? 0.f : (G.Pellets > 1 ? 120000.f : 70000.f));
 	FlashTime = 0.06f;
 
 	// SENSAZIONE DELLE ARMI: quanto "pesa" il colpo (danno totale): le armi grosse scuotono, rimbombano e
