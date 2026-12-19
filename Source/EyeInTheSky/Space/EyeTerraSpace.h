@@ -106,6 +106,9 @@ public:
 	const TArray<FPlanetMark>& GetPlanetMarks() const { return Marks; }
 	/** Il pianeta che guardi (-1 nessuno, EyeTerra::EyeBody l'Occhio). */
 	int32 GetAimedPlanet() const { return AimedPlanet; }
+	/** (Claude di Simo) la navetta e' in viaggio verso un altro pianeta: niente orbita libera intanto (come il viaggio della nave-casa). */
+	void SetWingTrip(bool b) { bWingTrip = b; }
+	bool bWingTrip = false;
 	static constexpr float PlanetDistance = 1400000.f;
 	/** Le cose piu' lontane dell'Occhio si disegnano dietro di lui (l'Occhio sta a 24 km). */
 	static constexpr float BehindEyeDistance = 3000000.f;

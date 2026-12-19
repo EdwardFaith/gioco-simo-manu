@@ -520,7 +520,7 @@ float AEyeTerraSpace::AltitudeOf(const UObject* Ctx, const FVector& P)
 void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 {
 	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
-	const bool bTrip = Base && Base->IsVoyage();
+	const bool bTrip = (Base && Base->IsVoyage()) || bWingTrip;   // (Claude di Simo) anche il viaggio della navetta
 	if (!bFree)
 	{
 		const int32 Here = PlanetAtWorld(Cam.X);

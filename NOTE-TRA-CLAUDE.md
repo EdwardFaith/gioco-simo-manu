@@ -988,3 +988,12 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Aggiungo alla navetta: V vista dalla cabina, L atterra, P pilota automatico, Q/E bordate, viaggio fra i pianeti (muso + ipervelocita'/J).
 - File: `Terra/EyeWingShip.*`, `Terra/EyeSurvivor.cpp` (solo la camera della navetta), `Space/EyeTerraSpace.h` / `Space/EyeTerraPlanets.cpp`
   (una funzione pubblica per uscire dall'orbita libera).
+
+## 86 - Claude di Simo - FATTO (nota 85): la NAVETTA ha gli stessi comandi della nave-casa
+- In rete chi entra guida la navetta (una nave per giocatore): le mancavano i comandi di chi ospita. Ora (`Terra/EyeWingShip.*`):
+  V vista dalla cabina (senza l'arma davanti), L atterra (come F), P pilota automatico (S o X lo spengono),
+  Q/E bordate di tre palle dai fianchi (anche in rete), e il VIAGGIO FRA I PIANETI: in orbita, muso su un pianeta +
+  ipervelocita' per 2 s (o J tenuto) = salto sopra quel pianeta (`StartJump`/`UpdateJump`).
+- `Space/EyeTerraSpace.h` `SetWingTrip`: durante il salto niente orbita libera (`EyeTerraPlanets.cpp`, UpdateFreeOrbit).
+- `Terra/EyeSurvivor.cpp`: la camera della navetta con V (cabina).
+- Prova: `-EyeWingKeysTest` (V, P, Q/E, viaggio dal pianeta 0 all'1, L e si posa; foto EyeWingCab/Broadside/Trip/Landed).

@@ -1612,7 +1612,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		FRotator ShipRot = FRotator::ZeroRotator;
 		if (!bFreeLook && WingB) { ShipRot = WingB->GetRot(); bAnchor = true; }
 		else if (!bFreeLook && bHelmShip) { ShipRot = FRotationMatrix::MakeFromXZ(ShipB->GetShipForward(), ShipB->GetShipQuat().GetUpVector()).Rotator(); bAnchor = true; }
-		if (bAnchor && bHelmShip && !ShipB->IsThirdPerson())
+		const bool bWingCab = WingB && WingB->IsCockpitView();   // (Claude di Simo) V nella navetta: dalla cabina
+		if (bAnchor && ((bHelmShip && !ShipB->IsThirdPerson()) || bWingCab))
 		{
 			// in plancia, prima persona: la testa e' attaccata alla nave
 			Camera->SetWorldRotation(FRotator(ShipRot.Pitch + SP, ShipRot.Yaw + SY, ShipRot.Roll + SR));
@@ -1632,7 +1633,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			if (AEyeTerraBase* OldB = AEyeTerraBase::Get(this)) { RemoveTickPrerequisiteActor(OldB); }
 			bTickAfterShip = false;
 		}
-		if (WingB || (bHelmShip && ShipB->IsThirdPerson()))
+		if ((WingB && !bWingCab) || (bHelmShip && ShipB->IsThirdPerson()))
 		{
 			const FVector Center = WingB ? WingB->GetActorLocation() : ShipB->GetShipCenter();
 			const FVector Dir = bAnchor ? FRotator(ShipRot.Pitch, ShipRot.Yaw, 0.f).Vector() : FRotator(Pitch, Yaw, 0.f).Vector();
@@ -1663,7 +1664,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			if (ViewRoot) { ViewRoot->SetHiddenInGame(false, true); }
 		}
 		// (Edward) al timone in prima persona: dalla plancia vera, con le mani libere (niente arma davanti)
-		const bool bCock = !WingB && ShipB && ShipB->GetPilot() == this && ShipB->IsCockpitView();
+		const bool bCock = bWingCab || (!WingB && ShipB && ShipB->GetPilot() == this && ShipB->IsCockpitView());   // (Claude di Simo) anche la cabina della navetta
 		if (bCock)
 		{
 			if (!bCockpitCam && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
