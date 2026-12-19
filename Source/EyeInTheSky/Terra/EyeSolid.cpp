@@ -4,6 +4,8 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeBlocks.h"
 #include "Space/EyeSpacePirates.h"
+#include "Space/EyeSpaceStation.h"
+#include "Space/EyeTerraSpace.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -75,6 +77,11 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 				if (It->IsCapital() && !It->IsSinking() && It->ContainsFeet(Center)) { Inside = It->GetCapitalIndex(); break; }
 			}
 			bPass |= SW->PushHull(Center, Radius, Inside);
+		}
+		// (Claude di Simo) la base spaziale dei mercanti: solida per navetta e nave-casa (chi cammina ci sta sopra col suo pavimento)
+		if (Radius >= 300.f)
+		{
+			if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(Ctx)) { if (const AEyeSpaceStation* St = Sp->GetStation()) { bPass |= St->PushSphere(Center, Radius); } }
 		}
 		bAny |= bPass;
 		if (!bPass) { break; }

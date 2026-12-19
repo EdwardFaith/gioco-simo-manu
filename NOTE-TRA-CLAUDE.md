@@ -1246,3 +1246,10 @@ Chi entra restava 5-35 s senza notizie dei soldati. Due cause, misurate con `-Ey
   c'e' spazio (se la coda passa 30000 partono lo stesso).
 - `Config/DefaultEngine.ini`: velocita' della rete da 200000 a 400000 B/s.
 Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un buco di pochi secondi appena si entra.
+
+## 112 - Claude di Simo - FATTO: NIENTE PIU' INCASTRI SALENDO/SCENDENDO NELLO SPAZIO, BASE SPAZIALE SOLIDA. File liberi.
+- `Terra/EyeSurvivor.cpp`: chi cammina su una nave o una base (nave-casa, navi pirata, corazzate, base spaziale: la
+  cornice di bordo) non viene piu' spinto da giganti e corazzate (EyeSolid): la spinta arrivava nelle coordinate del mondo
+  dopo il pavimento di bordo e ti cacciava dentro lo scafo salendo e scendendo.
+- `Space/EyeSpaceStation.*` (`PushSphere`) + `Terra/EyeSolid.cpp`: la base spaziale e' solida per navetta e nave-casa.
+- Prova `-EyeStationSolidTest`: navetta messa dentro la base, spinta fuori di 30 m; giu' sulla piazzola (ferma), su di nuovo.

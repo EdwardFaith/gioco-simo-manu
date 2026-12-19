@@ -108,6 +108,7 @@ void AEyeSpaceStation::Setup(int32 InPlanet, const FVector& Center)
 
 void AEyeSpaceStation::Put(int32 X, int32 Y, int32 Z, uint8 B)
 {
+	Coarse.Reset();
 	if (B == Air) { Cells.Remove(FIntVector(X, Y, Z)); }
 	else { Cells.Add(FIntVector(X, Y, Z), B); }
 }
@@ -364,4 +365,53 @@ FVector AEyeSpaceStation::GetShopSpot(int32 i, float& OutYaw) const
 	const FStStall& S = StStalls[FMath::Clamp(i, 0, 3)];
 	OutYaw = S.SideN ? 90.f : -90.f;
 	return DeckPoint(S.X + 0.5f, S.SideN ? StCounterY(S) - 2.5f : StCounterY(S) + 3.5f);
+}
+
+bool AEyeSpaceStation::PushSphere(FVector& Center, float Radius) const
+{
+	if (Cells.Num() == 0) { return false; }
+	constexpr float Res = 50.f;
+	constexpr int32 CB = 8;   // celle per blocco grosso
+	if (Coarse.Num() == 0)
+	{
+		for (const TPair<FIntVector, uint8>& C : Cells)
+		{
+			Coarse.Add(FIntVector(FMath::FloorToInt(C.Key.X / (float)CB), FMath::FloorToInt(C.Key.Y / (float)CB), FMath::FloorToInt(C.Key.Z / (float)CB)));
+		}
+	}
+	FVector L = Center - Offset;
+	const FIntVector A(FMath::FloorToInt((L.X - Radius) / Res), FMath::FloorToInt((L.Y - Radius) / Res), FMath::FloorToInt((L.Z - Radius) / Res));
+	const FIntVector B(FMath::FloorToInt((L.X + Radius) / Res), FMath::FloorToInt((L.Y + Radius) / Res), FMath::FloorToInt((L.Z + Radius) / Res));
+	bool bPushed = false;
+	for (int32 bx = FMath::FloorToInt(A.X / (float)CB); bx <= FMath::FloorToInt(B.X / (float)CB); ++bx)
+	for (int32 by = FMath::FloorToInt(A.Y / (float)CB); by <= FMath::FloorToInt(B.Y / (float)CB); ++by)
+	for (int32 bz = FMath::FloorToInt(A.Z / (float)CB); bz <= FMath::FloorToInt(B.Z / (float)CB); ++bz)
+	{
+		if (!Coarse.Contains(FIntVector(bx, by, bz))) { continue; }
+		for (int32 x = FMath::Max(A.X, bx * CB); x <= FMath::Min(B.X, bx * CB + CB - 1); ++x)
+		for (int32 y = FMath::Max(A.Y, by * CB); y <= FMath::Min(B.Y, by * CB + CB - 1); ++y)
+		for (int32 z = FMath::Max(A.Z, bz * CB); z <= FMath::Min(B.Z, bz * CB + CB - 1); ++z)
+		{
+			if (!Cells.Contains(FIntVector(x, y, z))) { continue; }
+			const FVector Lo = FVector(x, y, z) * Res, Hi = Lo + FVector(Res);
+			const FVector Cl(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
+			const FVector D = L - Cl;
+			const float Dist = D.Size();
+			if (Dist >= Radius) { continue; }
+			if (Dist < KINDA_SMALL_NUMBER)
+			{
+				// il centro dentro un cubetto: fuori dalla parte da cui si e' piu' vicini all'esterno della base
+				const FVector Mid = FVector(StN * 0.5f, StN * 0.5f, StDZ) * Res;
+				const FVector Dir = (L - Mid).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+				L = Cl + Dir * Radius;
+			}
+			else
+			{
+				L = Cl + D / Dist * Radius;
+			}
+			bPushed = true;
+		}
+	}
+	if (bPushed) { Center = Offset + L; }
+	return bPushed;
 }

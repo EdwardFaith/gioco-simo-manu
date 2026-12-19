@@ -520,6 +520,44 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateBalls(Dt);
 	UpdatePirates(Dt, Alpha);
 	UpdateStation(Cam);   // (Claude di Simo) la base spaziale dei mercanti
+	// (Claude di Simo) -EyeStationSolidTest: la navetta guidata dentro la base spaziale (deve uscire), poi giu' sulla piazzola e su di nuovo
+	static const bool bSolidSt = FParse::Param(FCommandLine::Get(), TEXT("EyeStationSolidTest"));
+	if (bSolidSt)
+	{
+		static float ST = 0.f; static int32 SS = 0; static FVector Start;
+		ST += Dt;
+		AEyeSurvivor* Me = GetPlayer();
+		AEyeWingShip* W = AEyeWingShip::Mine(this);
+		if (Me && SS == 0 && ST > 20.f) { W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 560000.f)); if (W) { W->SitDownPublic(Me); } SS = 1; }
+		else if (Me && W && SS == 1 && ST > 27.f && Station)
+		{
+			W = AEyeWingShip::DebugCall(Me, Station->GetCenter() + FVector(0.f, 0.f, -400.f)); if (W) { W->SitDownPublic(Me); }
+			Start = W->GetPos();
+			UE_LOG(LogTemp, Display, TEXT("EyeStationSolid: navetta messa dentro la base (a %.0f m dal centro)"), FVector::Dist(Start, Station->GetCenter()) / 100.f);
+			SS = 2;
+		}
+		else if (Me && W && SS == 2 && ST > 29.f && Station)
+		{
+			FVector C = W->GetPos();
+			const bool bStill = Station->PushSphere(C, 450.f);
+			UE_LOG(LogTemp, Display, TEXT("EyeStationSolid: dopo 2 s spinta fuori di %.0f m, ancora dentro %d"), FVector::Dist(W->GetPos(), Start) / 100.f, bStill ? 1 : 0);
+			W->DebugStandUp(Me);
+			Start = Me->GetActorLocation();
+			SS = 3;
+		}
+		else if (Me && SS == 3 && ST > 32.f && Station)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeStationSolid: sceso sulla piazzola: sulla base %d, mosso da solo di %.0f cm in 3 s, a %.0f cm dalla piazzola"), Station->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, FVector::Dist(Me->GetActorLocation(), Start), FVector::Dist(Me->GetActorLocation(), Station->GetPad()));
+			ReturnHome(Me);
+			SS = 4;
+		}
+		else if (Me && W && SS == 4 && ST > 34.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeStationSolid: di nuovo in navetta %d (a %.0f cm dal posto di guida)"), Me->IsRiding() ? 1 : 0, FVector::Dist(Me->GetActorLocation(), W->GetPos()));
+			FGenericPlatformMisc::RequestExit(false);
+			SS = 5;
+		}
+	}
 	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
 	if (bStationTest) { UpdateStationTest(Dt); }
 	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));

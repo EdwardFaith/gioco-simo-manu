@@ -51,6 +51,8 @@ public:
 
 	/** La base i cui piedi ci stanno sopra (nullptr se nessuna). */
 	static AEyeSpaceStation* FindAt(const UObject* Ctx, const FVector& Feet);
+	/** (Claude di Simo) La base e' solida: spinge fuori una sfera (navetta, nave-casa). true se l'ha spinta. */
+	bool PushSphere(FVector& Center, float Radius) const;
 	/** Quanto costa la roba su questo pianeta (0,8 .. 1,25). */
 	static float PriceScale(int32 Planet);
 	/** I prezzi di un mercante: quelli del suo pianeta se sta in una base spaziale, se no 1. */
@@ -75,6 +77,7 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> PadLight;
 	TArray<TWeakObjectPtr<AEyeTerraEnemy>> Traders;
 	TMap<FIntVector, uint8> Cells;
+	mutable TSet<FIntVector> Coarse;   // (Claude di Simo) blocchi da 8 celle occupati (per la spinta fuori, veloce)
 	FVector Offset = FVector::ZeroVector;
 	int32 Planet = 0;
 	float Time = 0.f;

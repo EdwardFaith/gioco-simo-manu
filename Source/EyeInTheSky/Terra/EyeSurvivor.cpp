@@ -1832,6 +1832,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	R.bGround = bGround;
 	if (bShipFrame) { Vel = ShipQ.UnrotateVector(Vel); }
 	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R);
+	const bool bWasOnDeck = bShipFrame;   // (Claude di Simo) su una nave o una base: la collisione e' gia' la sua
 	if (bShipFrame)
 	{
 		W->EndShipFrame();
@@ -1849,8 +1850,11 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI: tutto il corpo (tre sfere: piedi, pancia, testa); sopra ci si sta in piedi
 		bool bBig = false;
 		AActor* Under = nullptr;
+		// (Claude di Simo) ma non se cammini su una nave o una base (sali, scendi, sei a bordo): li' conta il suo pavimento, e la
+		// spinta nel mondo ti cacciava dentro lo scafo
 		for (const float Hz : { Radius, Height, 2.f * Height - Radius })
 		{
+			if (bWasOnDeck) { break; }
 			FVector C = Pushed + FVector(0.f, 0.f, Hz);
 			AActor* Who = nullptr;
 			if (EyeSolid::PushOut(this, C, Radius + 5.f, nullptr, nullptr, &Who)) { if (Hz == Radius && C.Z > Pushed.Z + Hz + 0.01f) { Under = Who; } Pushed = C - FVector(0.f, 0.f, Hz); bBig = true; }
