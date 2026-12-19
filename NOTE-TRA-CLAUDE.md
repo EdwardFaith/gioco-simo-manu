@@ -1181,3 +1181,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   fa cadere come pezzi veri "fantasma" (`bGhost`: non lasciano macerie, le manda chi l'ha fatto cadere; schiacciano solo il
   giocatore di quel computer). Nella History c'e' 0, cosi' chi entra dopo non vede crolli vecchi.
 - `AEyeWingShip::DebugCall` (solo prove): la navetta parcheggiata torna davvero in volo.
+
+## 105 - Claude di Simo - FATTO: MODELLI VERI DI CANNONI, LASER E PROPULSORI (editor della nave). File liberi.
+- `Terra/EyeShipVoyage.cpp` (`UpdateMountModels`, `MountStyleName`), `Terra/EyeTerraBase.*`, `Terra/EyeTerraHUD.cpp`:
+  sopra ogni blocco Pipe/Electronics/Ember messo con l'editor c'e' un modello (forme base del motore, M_TerraBody), sulla
+  faccia che guarda fuori, che segue la nave in volo (`MountRoot`). L'ugello si accende quando si spinge.
+- STILI (tasto R nell'editor): 0 della tua fazione, 1 Seguaci, 2 Fedeli, 3 Fnord, 4 Pesante, 5 Rottami (`MountStyle`).
+- Limite: lo stile non e' salvato (come `ShipCustom`), e l'altro giocatore in rete vede i blocchi, non i modelli.
+- Prova `-EyeEditorTest`: foto ravvicinate `EyeMounts_A/B`.

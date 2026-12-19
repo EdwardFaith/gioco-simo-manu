@@ -300,6 +300,24 @@ private:
 	int32 EditPick = 0;
 	int32 EditCat = 0, EditPickInCat = 0;
 	float ThrusterFx = 0.f;
+	// (Claude di Simo) I MODELLI VERI di cannoni, laser e propulsori: pezzi montati sui loro blocchi, rivolti fuori dalla nave
+	UPROPERTY() TObjectPtr<USceneComponent> MountRoot;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MountParts;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MountGlows;   // le luci dentro gli ugelli
+	uint32 MountSig = 0;
+	int32 MountN = -1;
+	float MountTimer = 0.f;
+	float ThrustGlow = 0.f;
+	TMap<FIntVector, uint8> MountStyle;   // lo stile scelto per ogni arma o motore (0: della tua fazione)
+	int32 EditStyle = 0;
+	void UpdateMountModels(float Dt);
+public:
+	int32 GetMountPartCount() const { return MountParts.Num(); }
+	FVector DebugMountSpot(int32 i) const { return MountParts.IsValidIndex(i) && MountParts[i] ? MountParts[i]->GetComponentLocation() : FVector::ZeroVector; }
+	static constexpr int32 NumMountStyles = 6;
+	static FString MountStyleName(int32 S);
+	int32 GetEditStyle() const { return EditStyle; }
+private:
 	/** EDITOR: le armi messe con l editor (in coordinate della nave), vive nel volo. */
 	void GetLiveMounts(TArray<FIntVector>& OutCannons, TArray<FIntVector>& OutLasers, TArray<FIntVector>* OutThrusters = nullptr) const;
 	void UpdateThrusterFx(float Dt, bool bBoost);

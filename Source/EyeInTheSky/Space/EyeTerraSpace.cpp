@@ -277,8 +277,31 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			UE_LOG(LogTemp, Display, TEXT("EyeEditorTest: editor %d, blocchi %d, corazza %d+%d, cannoni %d, laser %d, propulsori %d (+%.0f%%)"), EB->IsEditing() ? 1 : 0, St.Blocks, St.Armor, St.HeavyArmor, St.Cannons, St.Lasers, St.Thrusters, St.SpeedBonus * 100.f);
 			EStep = 2;
 		}
-		else if (EStep == 2 && Time > 26.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); EStep = 3; }
-		else if (EStep == 3 && Time > 28.f) { FGenericPlatformMisc::RequestExit(false); }
+		else if (EStep == 2 && Time > 24.5f && EB && EP && EB->GetMountPartCount() > 0)
+		{
+			// (Claude di Simo) da vicino: in mezzo alle armi sul fianco
+			FVector Sum = FVector::ZeroVector;
+			for (int32 i = 0; i < EB->GetMountPartCount(); ++i) { Sum += EB->DebugMountSpot(i); }
+			const FVector Mid = Sum / EB->GetMountPartCount();
+			const FVector At = EB->DebugMountSpot(0);
+			const FVector CamAt = At + (At - Mid).GetSafeNormal2D() * 260.f + FVector(0.f, 0.f, 150.f);
+			EP->DebugCamera(true, CamAt, (At - CamAt).Rotation());
+			EStep = 20;
+		}
+		else if (EStep == 20 && Time > 25.5f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMounts_A"), true, false); EStep = 21; }
+		else if (EStep == 21 && Time > 26.5f && EB && EP)
+		{
+			FVector Sum = FVector::ZeroVector;
+			for (int32 i = 0; i < EB->GetMountPartCount(); ++i) { Sum += EB->DebugMountSpot(i); }
+			const FVector Mid = Sum / EB->GetMountPartCount();
+			const FVector At = EB->DebugMountSpot(EB->GetMountPartCount() - 1);
+			const FVector CamAt = At + (At - Mid).GetSafeNormal2D() * 260.f + FVector(0.f, 0.f, 150.f);
+			EP->DebugCamera(true, CamAt, (At - CamAt).Rotation());
+			EStep = 22;
+		}
+		else if (EStep == 22 && Time > 27.5f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMounts_B"), true, false); EStep = 23; }
+		else if (EStep == 23 && Time > 28.5f) { if (EP) { EP->DebugCamera(false); } FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeEditorTest: pezzi dei modelli %d"), EB ? EB->GetMountPartCount() : -1); EStep = 3; }
+		else if (EStep == 3 && Time > 30.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
 	// -EyeBoomTest: esplosioni accanto al giocatore, poi conta quante colonne del mondo si vedono e fa una foto
 	static const bool bBoomTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBoomTest"));

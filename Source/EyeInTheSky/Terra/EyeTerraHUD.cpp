@@ -1332,6 +1332,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			RY += 64.f * U;
 		}
 		Text(TEXT("1-5 categoria   ROTELLA / Q-E pezzo"), PX + PW * 0.5f, RY + 18.f * U, CDim, 0.5f * U, true);
+		// (Claude di Simo) lo stile di cannoni, laser e propulsori
+		Text(FString::Printf(TEXT("[R] STILE DI ARMI E MOTORI:  %s"), *AEyeTerraBase::MountStyleName(EB->GetEditStyle())), PX + PW * 0.5f, RY + 44.f * U, Acc, 0.55f * U, true);
 		// --- la scheda della nave ---
 		const FEyeShipStats St = EB->GetShipStats();
 		const float SX = SW - 30.f * U - 400.f * U, SWd = 400.f * U;

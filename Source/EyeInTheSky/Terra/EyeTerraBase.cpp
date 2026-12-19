@@ -3046,6 +3046,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			FPlatformMisc::RequestExit(false);
 		}
 	}
+	UpdateMountModels(Dt);   // (Claude di Simo) i modelli veri di cannoni, laser e propulsori
 	for (FEyeBaseObject& O : Objects)
 	{
 		// la gravita': senza nulla sotto, l'oggetto cade fino al primo appoggio (il cantiere e i blocchi
