@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeFlightControls.h"
@@ -2832,6 +2833,24 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 	}
 	ShipOffset += ShipVel * Dt;
+	// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI anche per la nave-casa: tre sfere dalla poppa alla prua
+	if (bFlying)
+	{
+		const FVector Fw = GetShipForward();
+		for (const float Along : { -900.f, 0.f, 900.f })
+		{
+			const FVector C0 = GetShipCenter() + Fw * Along;
+			FVector C = C0, N;
+			if (!EyeSolid::PushOut(this, C, 800.f, nullptr, &N)) { continue; }
+			ShipOffset += C - C0;
+			const float Into = -FVector::DotProduct(ShipVel, N);
+			if (Into > 0.f)
+			{
+				ShipVel += N * Into * 1.2f;
+				if (Into > 2500.f) { AEyeSurvivor::Shake(this, C0, FMath::Min(2.5f, Into / 3000.f), 9000.f); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), C0, 1.f, 0.6f, 20000.f); } DamageShip(FMath::Min(25.f, (Into - 2500.f) / 400.f), C0, true); }
+			}
+		}
+	}
 	// la prua gira (a mano: imbardata fino a 100 gradi al secondo, beccheggio 80), e in virata si piega
 	const float YawMax = bManual ? 100.f : 60.f;
 	const float PitchMax = bManual ? 80.f : 45.f;

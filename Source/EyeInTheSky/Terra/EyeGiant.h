@@ -39,8 +39,11 @@ public:
 	/** (Claude di Simo) spento (gli occhi distrutti, le gambe intere): sta fermo e ci si sale (F ai piedi). */
 	bool IsOff() const { return bOff; }
 	bool IsPiloted() const { return Pilot.IsValid(); }
+	bool IsPilotedBy(const UObject* O) const { return O && (const UObject*)Pilot.Get() == O; }
 	/** (Claude di Simo) i giganti sono SOLIDI: chi cammina non passa nelle gambe (come AEyeVehicle::PushOut). */
 	static bool PushOut(const UObject* Ctx, FVector& Feet, float Radius);
+	/** (Claude di Simo) TUTTO IL CORPO e' solido: spinge fuori una sfera dai blocchi (gambe, busto, braccia, testa). */
+	bool PushBody(FVector& Center, float Radius) const;
 
 private:
 	struct FPart

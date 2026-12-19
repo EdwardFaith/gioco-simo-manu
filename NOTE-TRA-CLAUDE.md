@@ -1198,3 +1198,14 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   `AEyeTerraController::Server_ShipEdit`; `SyncShipEdits` tiene uguali ShipCustom e stili su tutti i computer.
 - Prove: `-EyeNaveFill` poi `-EyeNaveCheck` (30 pezzi rimessi, 72 pezzi di modello); `-EyeDuoTest` (chi entra mette i pezzi,
   chi ospita vede 72 pezzi di modello e salva).
+
+## 107 - Claude di Simo - FATTO: GIGANTI E CORAZZATE SOLIDI (a piedi, in navetta, con la nave-casa). File liberi.
+- Nuovo `Terra/EyeSolid.*`: `EyeSolid::PushOut(Ctx, Center, Radius)` spinge fuori una sfera da:
+  - il corpo intero dei giganti (`AEyeGiant::PushBody`, blocco per blocco su tutte le parti, non solo le gambe);
+  - i cubetti delle corazzate e delle navi da sbarco (`AEyeSkyWar::PushHull`, `EyeSolid::PushFromBlocks`: dove le hai
+    bucate si passa). Dentro l'interno di una corazzata (AEyeSpacePirateShip capitale, `ContainsFeet`) il suo scafo non spinge.
+- Usato da: `AEyeSurvivor` (tre sfere piedi/pancia/testa, sopra ci si sta in piedi), `AEyeWingShip::FlyPiloted` (rimbalzo,
+  "SCHIANTO!" se veloce), nave-casa in volo in `EyeTerraBase.cpp` (tre sfere poppa-prua, danno se veloce). Il gigante che
+  guidi non spinge te.
+- Prova `-EyeSolidTest`: sopra la testa del gigante resti a 42 m, dentro una gamba vieni spinto fuori, il fianco della
+  corazzata spinge fuori; `-EyeCorazzataTest` (abbordaggio e interno) ancora OK.

@@ -25,6 +25,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeSolid.h"
 #include "Terra/EyeArmy.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeVehicle.h"
@@ -302,6 +303,63 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (EStep == 22 && Time > 27.5f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMounts_B"), true, false); EStep = 23; }
 		else if (EStep == 23 && Time > 28.5f) { if (EP) { EP->DebugCamera(false); } FScreenshotRequest::RequestScreenshot(TEXT("EyeEditorUI"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeEditorTest: pezzi dei modelli %d"), EB ? EB->GetMountPartCount() : -1); EStep = 3; }
 		else if (EStep == 3 && Time > 30.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// (Claude di Simo) -EyeSolidTest: giganti e corazzate sono solidi? (sfere dentro spinte fuori, il giocatore sopra la testa del gigante e dentro una gamba)
+	static const bool bSolidTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSolidTest"));
+	if (bSolidTest)
+	{
+		static int32 SStep = 0;
+		static TWeakObjectPtr<AEyeGiant> SG;
+		static float Top = 0.f, Ground = 0.f;
+		AEyeSurvivor* SP = GetPlayer();
+		if (SP && SStep == 0 && Time > 22.f)
+		{
+			Ground = SP->GetActorLocation().Z;
+			SG = AEyeGiant::SpawnAt(GetWorld(), SP->GetActorLocation() + FVector(3000.f, 0.f, 0.f), 180.f);
+			SStep = 1;
+		}
+		else if (SP && SStep == 1 && Time > 24.f && SG.IsValid())
+		{
+			AEyeGiant* G = SG.Get();
+			const FBox B = G->GetComponentsBoundingBox(true);
+			Top = B.Max.Z;
+			int32 In = 0, Out = 0;
+			for (int32 k = 0; k < 20; ++k)
+			{
+				const FVector P0 = FMath::Lerp(B.Min, B.Max, FVector(0.5f, 0.5f, (k + 0.5f) / 20.f));
+				FVector P = P0;
+				if (EyeSolid::PushOut(this, P, 40.f)) { ++Out; } else { ++In; }
+			}
+			int32 Cap = -1; float CapMove = 0.f;
+			if (AEyeSkyWar* SW = AEyeSkyWar::Get(this)) { Cap = SW->FindCapitalNear(SP->GetActorLocation(), 1e9f); if (Cap >= 0) { const FTransform CT = SW->GetCapitalTransform(Cap); for (int32 x = -5; x <= 5; ++x) { FVector C = CT.TransformPositionNoScale(FVector(x * 5000.f, 3300.f, 0.f)); const FVector C0 = C; FVector CD = C; const bool bDirect = SW->PushHull(CD, 450.f, -1); if (EyeSolid::PushOut(this, C, 450.f)) { CapMove += 1.f; } if (x == 0) { int32 Ins = 0; for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It) { if (It->IsCapital()) { ++Ins; } } UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: diretto %d, interni di corazzata %d, scala %s, a %.0f m dal giocatore"), bDirect ? 1 : 0, Ins, *CT.GetScale3D().ToCompactString(), FVector::Dist(CT.GetLocation(), SP->GetActorLocation()) / 100.f); } UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: fianco della corazzata x=%d: spinto di %.0f m"), x * 50, FVector::Dist(C, C0) / 100.f); } CapMove *= 100.f; } }
+			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: gigante alto %.0f m: lungo l'asse %d punti spinti fuori, %d liberi; corazzata %d: il centro spinto fuori di %.0f m"), (Top - Ground) / 100.f, Out, In, Cap, CapMove / 100.f);
+			SP->Teleport(FVector(G->GetActorLocation().X, G->GetActorLocation().Y, Top + 400.f));
+			SStep = 2;
+		}
+		else if (SP && SStep == 2 && Time > 28.f && SG.IsValid())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: lasciato cadere sulla testa: ora a %.0f m da terra (la cima e' a %.0f m)"), (SP->GetActorLocation().Z - Ground) / 100.f, (Top - Ground) / 100.f);
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeSolid_Testa"), true, false);
+			SStep = 3;
+		}
+		else if (SP && SStep == 3 && Time > 29.f && SG.IsValid())
+		{
+			// dentro una gamba, all'altezza del ginocchio
+			const FBox B = SG->GetComponentsBoundingBox(true);
+			FVector In = FVector(SG->GetActorLocation().X, SG->GetActorLocation().Y, Ground + 50.f);
+			for (int32 k = -40; k <= 40; ++k) { FVector Q = SG->GetActorLocation() + SG->GetActorRightVector() * (k * 50.f); Q.Z = Ground + 800.f; FVector Q2 = Q; if (EyeSolid::PushOut(this, Q2, 10.f)) { In = FVector(Q.X, Q.Y, Ground + 50.f); break; } }
+			SP->Teleport(In);
+			SStep = 4;
+			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: messo dentro una gamba a %s"), *In.ToCompactString());
+		}
+		else if (SP && SStep == 4 && Time > 30.5f && SG.IsValid())
+		{
+			FVector C = SP->GetActorLocation() + FVector(0.f, 0.f, 90.f);
+			const bool bStill = EyeSolid::PushOut(this, C, 20.f);
+			UE_LOG(LogTemp, Display, TEXT("EyeSolidTest: dopo 1,5 s il giocatore e' ancora dentro il gigante? %d"), bStill ? 1 : 0);
+			SStep = 5;
+		}
+		else if (SStep == 5 && Time > 31.5f) { FGenericPlatformMisc::RequestExit(false); SStep = 6; }
 	}
 	// (Claude di Simo) -EyeNaveFill: mette armi e motori con l'editor (salvati in EyeNave.sav), poi esce: la partita dopo li deve ritrovare
 	static const bool bNaveFill = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFill"));

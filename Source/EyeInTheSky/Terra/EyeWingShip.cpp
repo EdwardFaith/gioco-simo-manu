@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeSolid.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeFlightControls.h"
@@ -609,6 +610,23 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 		}
 	}
 	Pos += Vel * Dt;
+	// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI: ci si sbatte contro, non si passa
+	{
+		FVector N;
+		FVector C = Pos;
+		if (EyeSolid::PushOut(this, C, 450.f, nullptr, &N))
+		{
+			Pos = C;
+			const float Into = -FVector::DotProduct(Vel, N);
+			if (Into > 0.f)
+			{
+				Vel += N * Into * 1.3f;   // un piccolo rimbalzo
+				Throttle = FMath::Min(Throttle, Vel.Size());
+				if (bHyper) { bHyper = false; }
+				if (Into > 2500.f) { AEyeSurvivor::Shake(this, Pos, FMath::Min(2.f, Into / 3000.f), 6000.f); Sfx(this, TEXT("metal_break"), Pos, 1.f, 0.7f); Me->ShowMessage(TEXT("SCHIANTO!"), 1.2f, true); }
+			}
+		}
+	}
 	if (!bMenu && Down(EKeys::LeftMouseButton)) { FireGuns(Me); }
 	if (Engine) { Engine->SetIntensity(FMath::Clamp(Throttle / 4500.f, 0.05f, 2.f) * 50000.f); }
 	// vicino alla nave-casa in volo: si puo' fare il megazord

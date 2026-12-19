@@ -11,6 +11,7 @@
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeSolid.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraPlaces.h"
@@ -1839,15 +1840,21 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	// i veicoli sono solidi: non ci si passa attraverso (se lo spostamento non entra in un muro)
 	{
 		FVector Pushed = Feet;
-		// (Claude di Simo) anche le gambe dei giganti
-		const bool bGiantPush = AEyeGiant::PushOut(this, Pushed, Radius);
-		if ((AEyeVehicle::PushOut(this, Pushed, Radius) || bGiantPush) && !W->BoxBlocked(Pushed, Half))
+		// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI: tutto il corpo (tre sfere: piedi, pancia, testa); sopra ci si sta in piedi
+		bool bBig = false;
+		for (const float Hz : { Radius, Height, 2.f * Height - Radius })
+		{
+			FVector C = Pushed + FVector(0.f, 0.f, Hz);
+			if (EyeSolid::PushOut(this, C, Radius + 5.f)) { Pushed = C - FVector(0.f, 0.f, Hz); bBig = true; }
+		}
+		if ((AEyeVehicle::PushOut(this, Pushed, Radius) || bBig) && !W->BoxBlocked(Pushed, Half))
 		{
 			const FVector D = Pushed - Feet;
 			Feet = Pushed;
-			const FVector N = D.GetSafeNormal2D();
-			const float Into = FVector::DotProduct(FVector(Vel.X, Vel.Y, 0.f), N);
+			const FVector N = D.GetSafeNormal();
+			const float Into = FVector::DotProduct(Vel, N);
 			if (Into < 0.f) { Vel -= N * Into; }
+			if (N.Z > 0.6f) { R.bGround = true; Vel.Z = FMath::Max(Vel.Z, 0.f); }   // in piedi sopra
 		}
 	}
 	// Atterraggio

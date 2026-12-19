@@ -105,6 +105,7 @@ public:
 	/** La corazzata (non in caduta) piu' vicina a P, se il suo scafo e' entro MaxDist: l'indice, se no -1. */
 	int32 FindCapitalNear(const FVector& P, float MaxDist) const;
 	FVector GetCapitalCenter(int32 i) const;
+	FTransform GetCapitalTransform(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].Root ? Capitals[i].Root->GetComponentTransform() : FTransform::Identity; }
 	int32 GetCapitalSide(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Side : 0; }
 	bool IsCapitalSinking(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bSinking; }
 	/** Il reattore e' saltato: la corazzata esplode e precipita. */
@@ -115,6 +116,8 @@ public:
 	/** Prove: comandi finti (avanti, rotta, bordata). */
 	void DebugCommandInput(float Fwd, float Turn, bool bFire) { DbgFwd = Fwd; DbgTurn = Turn; bDbgFire = bFire; }
 	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
+	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
+	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
 
 	bool bArtillery = true;
 

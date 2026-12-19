@@ -675,3 +675,52 @@ void AEyeGiant::UpdatePilotTest(UObject* Ctx, float Dt)
 		Ph = 8;
 	}
 }
+
+// (Claude di Simo) IL GIGANTE E' SOLIDO: ogni blocco da 1 m di ogni parte (anche quelle che si muovono) spinge fuori la sfera.
+// Il blocco C di una parte occupa, attorno al perno, da C*100 a C*100+100.
+bool AEyeGiant::PushBody(FVector& Center, float Radius) const
+{
+	if (bDead || FVector::DistSquared(GetActorLocation(), Center) > FMath::Square(6000.f + Radius)) { return false; }
+	bool bPushed = false;
+	for (int32 p = 0; p < NumParts; ++p)
+	{
+		const FPart& Pt = Parts[p];
+		if (!Pt.Pivot || Pt.Cells.Num() == 0) { continue; }
+		const FTransform T = Pt.Pivot->GetComponentTransform();
+		FVector L = T.InverseTransformPositionNoScale(Center);
+		const FIntVector A(FMath::FloorToInt((L.X - Radius) / GiantBlock), FMath::FloorToInt((L.Y - Radius) / GiantBlock), FMath::FloorToInt((L.Z - Radius) / GiantBlock));
+		const FIntVector B(FMath::FloorToInt((L.X + Radius) / GiantBlock), FMath::FloorToInt((L.Y + Radius) / GiantBlock), FMath::FloorToInt((L.Z + Radius) / GiantBlock));
+		if ((B.X - A.X + 1) * (B.Y - A.Y + 1) * (B.Z - A.Z + 1) > 4000) { continue; }   // sfera enorme: niente
+		bool bPart = false;
+		for (int32 x = A.X; x <= B.X; ++x) for (int32 y = A.Y; y <= B.Y; ++y) for (int32 z = A.Z; z <= B.Z; ++z)
+		{
+			if (!Pt.Cells.Contains(FIntVector(x, y, z))) { continue; }
+			const FVector Lo = FVector(x, y, z) * GiantBlock, Hi = Lo + FVector(GiantBlock);
+			const FVector Cl(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
+			FVector D = L - Cl;
+			const float Dist = D.Size();
+			if (Dist >= Radius) { continue; }
+			if (Dist < KINDA_SMALL_NUMBER)
+			{
+				// dentro il blocco: fuori dalla faccia piu' vicina
+				const FVector In(FMath::Min(L.X - Lo.X, Hi.X - L.X), FMath::Min(L.Y - Lo.Y, Hi.Y - L.Y), FMath::Min(L.Z - Lo.Z, Hi.Z - L.Z));
+				const FVector Mid = (Lo + Hi) * 0.5f;
+				if (In.Z <= In.X && In.Z <= In.Y) { D = FVector(0, 0, L.Z >= Mid.Z ? 1.f : -1.f); L.Z = (L.Z >= Mid.Z ? Hi.Z : Lo.Z); }
+				else if (In.X <= In.Y) { D = FVector(L.X >= Mid.X ? 1.f : -1.f, 0, 0); L.X = (L.X >= Mid.X ? Hi.X : Lo.X); }
+				else { D = FVector(0, L.Y >= Mid.Y ? 1.f : -1.f, 0); L.Y = (L.Y >= Mid.Y ? Hi.Y : Lo.Y); }
+				L += D * Radius;
+			}
+			else
+			{
+				L = Cl + D / Dist * Radius;
+			}
+			bPart = true;
+		}
+		if (bPart)
+		{
+			Center = T.TransformPositionNoScale(L);
+			bPushed = true;
+		}
+	}
+	return bPushed;
+}

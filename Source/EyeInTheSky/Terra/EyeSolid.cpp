@@ -1,0 +1,121 @@
+// (Claude di Simo) Vedi EyeSolid.h
+#include "Terra/EyeSolid.h"
+#include "Terra/EyeGiant.h"
+#include "Terra/EyeSkyWar.h"
+#include "Terra/EyeBlocks.h"
+#include "Space/EyeSpacePirates.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+
+bool EyeSolid::PushFromShape(const UStaticMeshComponent* M, FVector& Center, float Radius)
+{
+	if (!M || !M->GetStaticMesh() || !M->IsVisible()) { return false; }
+	const FTransform T = M->GetComponentTransform();
+	const FVector E = T.GetScale3D().GetAbs() * 50.f;   // le forme base sono grandi 100
+	const FQuat Q = T.GetRotation();
+	FVector L = Q.UnrotateVector(Center - T.GetLocation());
+	const float R = Radius;
+	// via subito se e' lontano
+	if (FMath::Abs(L.X) > E.X + R || FMath::Abs(L.Y) > E.Y + R || FMath::Abs(L.Z) > E.Z + R) { return false; }
+	const FName Name = M->GetStaticMesh()->GetFName();
+	FVector Out = L;
+	if (Name == TEXT("Sphere"))
+	{
+		const FVector N(L.X / (E.X + R), L.Y / (E.Y + R), L.Z / (E.Z + R));
+		const float K = N.Size();
+		if (K >= 1.f) { return false; }
+		Out = K < KINDA_SMALL_NUMBER ? FVector(0, 0, E.Z + R) : L / K;
+	}
+	else if (Name == TEXT("Cylinder") || Name == TEXT("Cone"))
+	{
+		// asse lungo Z; il cono ha la punta in alto (+Z) e la base in basso
+		const float F = Name == TEXT("Cone") ? FMath::Clamp((E.Z - L.Z) / (2.f * E.Z), 0.f, 1.f) : 1.f;
+		const float Rx = E.X * F + R, Ry = E.Y * F + R;
+		const float K = FMath::Sqrt(FMath::Square(L.X / Rx) + FMath::Square(L.Y / Ry));
+		if (K >= 1.f) { return false; }
+		const float Axial = E.Z + R - FMath::Abs(L.Z);
+		const float Radial = (1.f - K) * 0.5f * (Rx + Ry);
+		if (Axial < Radial) { Out.Z = (L.Z >= 0.f ? 1.f : -1.f) * (E.Z + R); }
+		else if (K < KINDA_SMALL_NUMBER) { Out.X = Rx; }
+		else { Out.X = L.X / K; Out.Y = L.Y / K; }
+	}
+	else
+	{
+		// scatola: fuori dalla faccia piu' vicina
+		const FVector P(E.X + R - FMath::Abs(L.X), E.Y + R - FMath::Abs(L.Y), E.Z + R - FMath::Abs(L.Z));
+		if (P.X <= P.Y && P.X <= P.Z) { Out.X = (L.X >= 0.f ? 1.f : -1.f) * (E.X + R); }
+		else if (P.Y <= P.Z) { Out.Y = (L.Y >= 0.f ? 1.f : -1.f) * (E.Y + R); }
+		else { Out.Z = (L.Z >= 0.f ? 1.f : -1.f) * (E.Z + R); }
+	}
+	Center = T.GetLocation() + Q.RotateVector(Out);
+	return true;
+}
+
+bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const AActor* Ignore, FVector* OutNormal)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return false; }
+	const FVector Start = Center;
+	bool bAny = false;
+	for (int32 Pass = 0; Pass < 2; ++Pass)   // due giri: fra due pezzi vicini non si resta incastrati
+	{
+		bool bPass = false;
+		for (TActorIterator<AEyeGiant> It(World); It; ++It)
+		{
+			if (*It == Ignore || It->IsPilotedBy(Ctx)) { continue; }   // il gigante che guidi non ti spinge
+			bPass |= It->PushBody(Center, Radius);
+		}
+		if (AEyeSkyWar* SW = AEyeSkyWar::Get(Ctx))
+		{
+			// dentro una corazzata (l'interno): il suo scafo non spinge
+			int32 Inside = -1;
+			for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It)
+			{
+				if (It->IsCapital() && !It->IsSinking() && It->ContainsFeet(Center)) { Inside = It->GetCapitalIndex(); break; }
+			}
+			bPass |= SW->PushHull(Center, Radius, Inside);
+		}
+		bAny |= bPass;
+		if (!bPass) { break; }
+	}
+	if (OutNormal) { *OutNormal = (Center - Start).GetSafeNormal(); }
+	return bAny;
+}
+
+bool EyeSolid::PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Radius)
+{
+	if (!M || !M->IsVisible() || M->Cells.Num() == 0) { return false; }
+	const float Res = M->Res;
+	const FTransform T = M->GetComponentTransform();
+	FVector L = T.InverseTransformPositionNoScale(Center);
+	const FIntVector A(FMath::FloorToInt((L.X - Radius) / Res), FMath::FloorToInt((L.Y - Radius) / Res), FMath::FloorToInt((L.Z - Radius) / Res));
+	const FIntVector B(FMath::FloorToInt((L.X + Radius) / Res), FMath::FloorToInt((L.Y + Radius) / Res), FMath::FloorToInt((L.Z + Radius) / Res));
+	if ((B.X - A.X + 1) * (B.Y - A.Y + 1) * (B.Z - A.Z + 1) > 4000) { return false; }
+	bool bPushed = false;
+	for (int32 x = A.X; x <= B.X; ++x) for (int32 y = A.Y; y <= B.Y; ++y) for (int32 z = A.Z; z <= B.Z; ++z)
+	{
+		if (!M->Cells.Contains(FIntVector(x, y, z))) { continue; }
+		const FVector Lo = FVector(x, y, z) * Res, Hi = Lo + FVector(Res);
+		const FVector Cl(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
+		const FVector D = L - Cl;
+		const float Dist = D.Size();
+		if (Dist >= Radius) { continue; }
+		if (Dist < KINDA_SMALL_NUMBER)
+		{
+			// dentro il cubetto: fuori dalla faccia piu' vicina
+			const FVector In(FMath::Min(L.X - Lo.X, Hi.X - L.X), FMath::Min(L.Y - Lo.Y, Hi.Y - L.Y), FMath::Min(L.Z - Lo.Z, Hi.Z - L.Z));
+			const FVector Mid = (Lo + Hi) * 0.5f;
+			if (In.Z <= In.X && In.Z <= In.Y) { L.Z = (L.Z >= Mid.Z ? Hi.Z + Radius : Lo.Z - Radius); }
+			else if (In.X <= In.Y) { L.X = (L.X >= Mid.X ? Hi.X + Radius : Lo.X - Radius); }
+			else { L.Y = (L.Y >= Mid.Y ? Hi.Y + Radius : Lo.Y - Radius); }
+		}
+		else
+		{
+			L = Cl + D / Dist * Radius;
+		}
+		bPushed = true;
+	}
+	if (bPushed) { Center = T.TransformPositionNoScale(L); }
+	return bPushed;
+}

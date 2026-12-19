@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeSolid.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeTerraBase.h"
@@ -1212,4 +1213,23 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("naval_gun"), 0.9f, 0.6f); }
 		if (bGround && !bShip) { if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(At, 900.f, 400.f, P); } }
 	}
+}
+
+// (Claude di Simo) LE CORAZZATE SONO SOLIDE: ogni pezzo dello scafo (scatole, cilindri, coni, sfere) spinge fuori la sfera
+bool AEyeSkyWar::PushHull(FVector& Center, float Radius, int32 Skip) const
+{
+	bool bPushed = false;
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		const FEyeCapital& C = Capitals[i];
+		if (i == Skip || !C.Root || !C.Root->IsVisible()) { continue; }
+		if (FVector::DistSquared(C.Root->GetComponentLocation(), Center) > FMath::Square(45000.f + Radius)) { continue; }
+		bPushed |= EyeSolid::PushFromBlocks(EyeBlocks::MeshOf(C.Root), Center, Radius);   // i cubetti: dove l'hai bucata si passa
+	}
+	for (const FEyeLander& Ld : Landers)
+	{
+		if (Ld.State == 0 || !Ld.Root || FVector::DistSquared(Ld.Root->GetComponentLocation(), Center) > FMath::Square(12000.f + Radius)) { continue; }
+		bPushed |= EyeSolid::PushFromBlocks(EyeBlocks::MeshOf(Ld.Root), Center, Radius);   // anche le navi da sbarco
+	}
+	return bPushed;
 }
