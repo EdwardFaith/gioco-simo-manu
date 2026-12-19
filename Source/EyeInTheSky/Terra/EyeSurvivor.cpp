@@ -1,5 +1,6 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFlightControls.h"
+#include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeWar.h"
 #include "Space/EyeSpacePirates.h"
@@ -1120,6 +1121,47 @@ void AEyeSurvivor::GiveAmmo(int32 Gun, int32 Amount)
 }
 
 // ----------------------------------------------------------------------
+void AEyeSurvivor::UpdateUiTest()
+{
+	// PROVA (Claude di Simo) -EyeUiTest: foto del gioco, della scritta [F] davanti al ragno e di ogni scheda del suo menu
+	static const bool bUiTest = FParse::Param(FCommandLine::Get(), TEXT("EyeUiTest"));
+	if (bUiTest && IsReady() && !bDead)
+	{
+		static float UT = 0.f;
+		static int32 Ph = 0;
+		UT += GetWorld()->GetDeltaSeconds();
+		auto Shot = [](const FString& Name) { FScreenshotRequest::RequestScreenshot(Name, true, false); UE_LOG(LogTemp, Display, TEXT("EyeUiTest: foto %s"), *Name); };
+		if (Ph == 0 && UT > 16.f) { Shot(TEXT("Ui_Game")); Ph = 1; }
+		else if (Ph == 1 && UT > 17.f)
+		{
+			if (AEyeSpiderBot* Sp = AEyeSpiderBot::Get(this))
+			{
+				const FVector At = Sp->GetActorLocation();
+				const FVector From = At + FVector(-220.f, 0.f, 0.f);
+				Teleport(From);
+				SetView((At - (From + FVector(0, 0, 60.f))).Rotation().Yaw, -15.f);
+			}
+			Ph = 2;
+		}
+		else if (Ph == 2 && UT > 19.f) { Shot(TEXT("Ui_Prompt")); Ph = 3; }
+		else if (Ph >= 3 && Ph < 3 + 2 * EyeTab::Num && UT > 19.f + (Ph - 2) * 0.8f)
+		{
+			const int32 Tab = (Ph - 3) / 2;
+			if ((Ph - 3) % 2 == 0) { OpenMenu(EEyeMenu::Spider); MenuTab = Tab; }
+			else { Shot(FString::Printf(TEXT("Ui_Tab%d"), Tab)); }
+			++Ph;
+		}
+		else if (Ph == 3 + 2 * EyeTab::Num && UT > 19.f + (Ph - 2) * 0.8f)
+		{
+			CloseMenu();
+			OpenMenu(EEyeMenu::Map);
+			++Ph;
+		}
+		else if (Ph == 4 + 2 * EyeTab::Num && UT > 19.f + (Ph - 2) * 0.8f) { Shot(TEXT("Ui_Map")); ++Ph; }
+		else if (Ph == 5 + 2 * EyeTab::Num && UT > 19.f + (Ph - 2) * 0.8f) { FPlatformMisc::RequestExit(false); ++Ph; }
+	}
+}
+
 void AEyeSurvivor::ReadInput(float Dt)
 {
 	const FEyeSurvivorInput Prev = In;
@@ -2625,6 +2667,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 
 	ReadInput(Dt);
+	UpdateUiTest();   // prova -EyeUiTest (anche coi menu aperti)
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)

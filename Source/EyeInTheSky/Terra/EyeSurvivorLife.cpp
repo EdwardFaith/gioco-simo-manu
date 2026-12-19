@@ -336,7 +336,7 @@ FString AEyeSurvivor::CraftProblem(int32 R) const
 		const AEyeTerraBase* B = AEyeTerraBase::Get(this);
 		if (!B || !B->IsNear(B_Campfire, GetActorLocation(), 700.f)) { return TEXT("SERVE UN FALO' VICINO"); }
 	}
-	if (!Inv.Has(Rc.Cost)) { return TEXT("MANCA ROBA"); }
+	if (!Inv.Has(Rc.Cost)) { return Inv.Missing(Rc.Cost); }   // (Claude di Simo) detto chiaro cosa manca
 	return FString();
 }
 

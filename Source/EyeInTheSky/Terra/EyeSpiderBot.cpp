@@ -137,7 +137,7 @@ void AEyeSpiderBot::Build()
 		L.Hip = NewObject<USceneComponent>(this);
 		L.Hip->SetupAttachment(Body);
 		L.Hip->SetRelativeLocation(FVector(22.f - k * 16.f, Side * 18.f, -2.f));
-		L.Hip->SetRelativeRotation(FRotator(0.f, Side * (60.f - k * 38.f) + (Side > 0 ? 0.f : 180.f), 0.f));
+		L.Hip->SetRelativeRotation(FRotator(0.f, Side * (35.f + k * 37.f), 0.f));   // (Claude di Simo) a ventaglio sul suo lato (prima le zampe di sinistra erano girate di 180 gradi e attraversavano il corpo)
 		L.Hip->RegisterComponent();
 		// segmento alto: verso fuori (+X locale) e in su
 		Box(L.Hip, FVector(32, 0, 14), FVector(70, 8, 8), CRed, 0.35f, 0.7f, 0.f, FRotator(22.f, 0.f, 0.f));

@@ -56,7 +56,7 @@ namespace
 	const FLinearColor CDim(0.55f, 0.5f, 0.42f, 0.8f);
 	const FLinearColor CGold(1.f, 0.78f, 0.25f);
 	const FLinearColor CSpiderRed(1.f, 0.3f, 0.2f);
-	const FLinearColor CPanel(0.03f, 0.025f, 0.02f, 0.88f);
+	const FLinearColor CPanel(0.03f, 0.025f, 0.02f, 0.96f);   // (Claude di Simo) quasi pieno: il gioco sotto non disturba la lettura
 	const FLinearColor CWater(0.3f, 0.65f, 1.f);
 	const FLinearColor CFood(0.95f, 0.6f, 0.2f);
 
@@ -125,7 +125,7 @@ namespace
 void AEyeTerraHUD::Text(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter)
 {
 	UFont* Font = GEngine->GetLargeFont();
-	Scale *= 1.6f;
+	Scale *= 1.75f;   // (Claude di Simo) prima 1.6: scritte un po' piu' grandi in tutti i menu
 	float W = 0.f, H = 0.f;
 	if (bCenter)
 	{
@@ -139,18 +139,72 @@ void AEyeTerraHUD::Text(const FString& S, float X, float Y, const FLinearColor& 
 float AEyeTerraHUD::TextWidth(const FString& S, float Scale)
 {
 	float W = 0.f, H = 0.f;
-	GetTextSize(S, W, H, GEngine->GetLargeFont(), Scale * 1.6f);
+	GetTextSize(S, W, H, GEngine->GetLargeFont(), Scale * 1.75f);
 	return W;
 }
 
 bool AEyeTerraHUD::Button(float X, float Y, float W, float H, const FString& Label, bool bEnabled, const FLinearColor& Accent)
 {
+	// (Claude di Simo) PULSANTI CHIARI: quelli che si possono premere sono PIENI del loro colore (col bordo), sotto il
+	// mouse si accendono; quelli spenti sono scuri, senza bordo, con la scritta del perche' (es. "MANCANO 3 ROTTAMI")
 	const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y && MouseY <= Y + H;
-	const FLinearColor Bg = !bEnabled ? FLinearColor(0.08f, 0.07f, 0.06f, 0.9f) : (bHover ? Accent * FLinearColor(0.55f, 0.55f, 0.55f, 1.f) : FLinearColor(0.14f, 0.11f, 0.09f, 0.95f));
-	DrawRect(Bg, X, Y, W, H);
-	DrawRect(bEnabled ? Accent : CDim * FLinearColor(1, 1, 1, 0.4f), X, Y + H - 2.f * U, W, 2.f * U);
-	Text(Label, X + W * 0.5f, Y + H * 0.5f - 11.f * U, bEnabled ? (bHover ? FLinearColor::White : CBone) : CDim, 0.62f * U, true);
+	if (bEnabled)
+	{
+		const FLinearColor Fill = Accent * FLinearColor(bHover ? 0.75f : 0.42f, bHover ? 0.75f : 0.42f, bHover ? 0.75f : 0.42f, 1.f);
+		DrawRect(Accent, X - 1.5f * U, Y - 1.5f * U, W + 3.f * U, H + 3.f * U);
+		DrawRect(Fill, X, Y, W, H);
+		Text(Label, X + W * 0.5f, Y + H * 0.5f - 12.f * U, FLinearColor::White, 0.62f * U, true);
+	}
+	else
+	{
+		DrawRect(FLinearColor(0.05f, 0.045f, 0.04f, 0.95f), X, Y, W, H);
+		Text(Label, X + W * 0.5f, Y + H * 0.5f - 10.f * U, FLinearColor(0.62f, 0.56f, 0.48f, 0.9f), 0.5f * U, true);
+	}
 	return bEnabled && bHover && bClick;
+}
+
+float AEyeTerraHUD::CostLine(const EyeItems::FInventory& Inv, const TArray<EyeItems::FStack>& Cost, float X, float Y, float Scale)
+{
+	const float X0 = X;
+	for (const EyeItems::FStack& S : Cost)
+	{
+		const int32 Have = Inv.Get(S.Item);
+		const bool bOk = Have >= S.Count;
+		const FString Name = EyeItems::Info(S.Item).Name;
+		const FString Num = FString::Printf(TEXT(" %d/%d"), FMath::Min(Have, 999), S.Count);
+		DrawRect(EyeItems::Info(S.Item).Color, X, Y + 5.f * Scale, 12.f * Scale, 12.f * Scale);   // il quadratino del colore della roba
+		X += 18.f * Scale;
+		Text(Name, X, Y, bOk ? CBone : FLinearColor(1.f, 0.45f, 0.38f), Scale);
+		X += TextWidth(Name, Scale);
+		Text(Num, X, Y, bOk ? FLinearColor(0.45f, 1.f, 0.5f) : FLinearColor(1.f, 0.35f, 0.3f), Scale);
+		X += TextWidth(Num, Scale) + 22.f * Scale;
+	}
+	return X - X0;
+}
+
+float AEyeTerraHUD::KeyCap(const FString& Key, float X, float Y, float Scale)
+{
+	const float TW = TextWidth(Key, Scale);
+	const float W = FMath::Max(TW + 20.f * Scale, 40.f * Scale), H = 38.f * Scale;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X + 2.f * Scale, Y + 3.f * Scale, W, H);
+	DrawRect(FLinearColor(0.92f, 0.88f, 0.8f, 1.f), X, Y, W, H);
+	DrawRect(FLinearColor(0.7f, 0.66f, 0.58f, 1.f), X, Y + H - 4.f * Scale, W, 4.f * Scale);
+	UFont* Font = GEngine->GetLargeFont();
+	DrawText(Key, FLinearColor(0.08f, 0.06f, 0.05f), X + (W - TW) * 0.5f, Y + 3.f * Scale, Font, Scale * 1.8f);
+	return W;
+}
+
+void AEyeTerraHUD::KeyHints(const TArray<TPair<FString, FString>>& Hints, float CX, float Y, float Scale)
+{
+	float Total = 0.f;
+	for (const TPair<FString, FString>& H : Hints) { Total += FMath::Max(TextWidth(H.Key, Scale) + 20.f * Scale, 40.f * Scale) + 8.f * Scale + TextWidth(H.Value, Scale) + 30.f * Scale; }
+	float X = CX - Total * 0.5f;
+	for (const TPair<FString, FString>& H : Hints)
+	{
+		X += KeyCap(H.Key, X, Y, Scale) + 8.f * Scale;
+		Text(H.Value, X, Y + 5.f * Scale, CBone, Scale);
+		X += TextWidth(H.Value, Scale) + 30.f * Scale;
+	}
 }
 
 // GRAFICHE DEI POTERI (Claude di Simo): ogni potere ha il suo riquadro disegnato e animato.
@@ -1086,11 +1140,31 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		if (P->GetExecuteTarget() && !P->IsExecuting())
 		{
-			Text(TEXT("[F] GIUSTIZIA"), CX, CY + 40.f * U, CBlood, 0.9f * U, true);
+			Text(TEXT("[F] GIUSTIZIA"), CX, CY + 90.f * U, CBlood, 0.9f * U, true);
 		}
 		else if (!P->GetUsePrompt().IsEmpty())
 		{
-			Text(P->GetUsePrompt(), CX, CY + 40.f * U, CBone, 0.75f * U, true);
+			// (Claude di Simo) "[F] RAGNO: ZAINO..." diventa un tasto F disegnato e la frase su una striscia scura,
+			// piu' sotto il mirino (non copre quello che guardi) e piu' grande
+			FString Key, Rest = P->GetUsePrompt();
+			if (Rest.StartsWith(TEXT("[")))
+			{
+				int32 Close = INDEX_NONE;
+				if (Rest.FindChar(TEXT(']'), Close) && Close > 1 && Close < 12)
+				{
+					Key = Rest.Mid(1, Close - 1);
+					Rest = Rest.Mid(Close + 1).TrimStart();
+				}
+			}
+			const float S = 0.62f * U;
+			const float KW = Key.IsEmpty() ? 0.f : FMath::Max(TextWidth(Key, S) + 20.f * S, 40.f * S) + 12.f * S;
+			const float TW = TextWidth(Rest, S);
+			const float W = KW + TW + 36.f * S, H = 54.f * S;
+			const float X = CX - W * 0.5f, Y = CY + 90.f * U;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.68f), X, Y, W, H);
+			DrawRect(CSpiderRed * FLinearColor(1, 1, 1, 0.9f), X, Y, 3.f * U, H);
+			if (!Key.IsEmpty()) { KeyCap(Key, X + 18.f * S, Y + 8.f * S, S); }
+			Text(Rest, X + 18.f * S + KW, Y + 13.f * S, FLinearColor::White, S);
 		}
 	}
 
@@ -1316,8 +1390,8 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 {
 	using namespace EyeItems;
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0, 0, SW, SH);
-	const float PW = 1240.f * U, PH = 820.f * U;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), 0, 0, SW, SH);
+	const float PW = 1240.f * U, PH = 880.f * U;
 	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
 	DrawRect(CPanel, PX, PY, PW, PH);
 	DrawRect(CSpiderRed, PX, PY, PW, 4.f * U);
@@ -1334,7 +1408,26 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		if (Button(BX, PY + 80.f * U, 160.f * U, 44.f * U, Tabs[i], true, bSel ? CSpiderRed : CDim)) { P->MenuTab = i; }
 		if (bSel) { DrawRect(CSpiderRed, BX, PY + 80.f * U, 160.f * U, 3.f * U); }
 	}
-	const float CX = PX + 30.f * U, CY = PY + 150.f * U;
+	// (Claude di Simo) Q / E (o le frecce) cambiano scheda; sotto le schede una riga dice a cosa serve quella aperta
+	if (PlayerOwner)
+	{
+		const int32 Step = (PlayerOwner->WasInputKeyJustPressed(EKeys::E) || PlayerOwner->WasInputKeyJustPressed(EKeys::Right)) ? 1
+			: (PlayerOwner->WasInputKeyJustPressed(EKeys::Q) || PlayerOwner->WasInputKeyJustPressed(EKeys::Left)) ? -1 : 0;
+		if (Step != 0) { P->MenuTab = (P->MenuTab + Step + EyeTab::Num) % EyeTab::Num; }
+	}
+	static const TCHAR* TabHelp[] = {
+		TEXT("Quello che porti. La roba si trova rompendo blocchi, aprendo casse e dai nemici."),
+		TEXT("Trasforma la roba in munizioni, cure e potenziamenti. Costi: VERDE ce l'hai, ROSSO ti manca."),
+		TEXT("Compra i poteri e scegli i 4 che porti con te (Q usa il potere, T o la rotella lo cambia)."),
+		TEXT("Scegli un progetto: poi clic per piazzarlo, rotella per cambiarlo, B per uscire. Striscia gialla = difese."),
+		TEXT("Vestiti e VISORE DA PILOTA: senza visore non si guidano le navi."),
+		TEXT("Il tuo modo di combattere: resistenza, velocita' e abilita' V. Si cambia sulla tua nave."),
+		TEXT("Le tue armi: guardale da vicino e scegli quali portare."),
+	};
+	static_assert(UE_ARRAY_COUNT(TabHelp) == EyeTab::Num, "una riga di aiuto per ogni EyeTab");
+	Text(TabHelp[FMath::Clamp(P->MenuTab, 0, EyeTab::Num - 1)], PX + 30.f * U, PY + 136.f * U, FLinearColor(1.f, 0.8f, 0.55f), 0.52f * U);
+	DrawRect(FLinearColor(1.f, 0.3f, 0.2f, 0.35f), PX + 30.f * U, PY + 168.f * U, PW - 60.f * U, 1.5f * U);
+	const float CX = PX + 30.f * U, CY = PY + 182.f * U;
 	Tooltip.Reset();
 
 	switch (P->MenuTab)
@@ -1389,7 +1482,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			const bool bHover = MouseY >= Y && MouseY < Y + RowH - 4.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
 			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, RowH - 4.f * U);
 			Text(Rc.Name, CX + 14.f * U, Y + 6.f * U, Why.IsEmpty() ? CBone : CDim, 0.6f * U);
-			Text(Describe(Rc.Cost), CX + 330.f * U, Y + 8.f * U, Why.IsEmpty() ? CGold : CDim, 0.5f * U);
+			CostLine(Inv, Rc.Cost, CX + 360.f * U, Y + 7.f * U, 0.58f * U);
 			if (P->MenuTab == EyeTab::Powers)
 			{
 				Text(Rc.Desc, CX + 14.f * U, Y + 40.f * U, CDim, 0.48f * U);
@@ -1398,8 +1491,8 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			{
 				Tooltip = Rc.Desc;
 			}
-			const float BX = PX + PW - 30.f * U - 180.f * U;
-			if (Button(BX, Y + 4.f * U, 170.f * U, 36.f * U, Why.IsEmpty() ? FString(TEXT("FABBRICA")) : Why, Why.IsEmpty(), CSpiderRed))
+			const float BX = PX + PW - 30.f * U - 250.f * U;
+			if (Button(BX, Y + 4.f * U, 240.f * U, 36.f * U, Why.IsEmpty() ? FString(TEXT("FABBRICA")) : Why, Why.IsEmpty(), CSpiderRed))
 			{
 				P->Craft(r);
 			}
@@ -1464,9 +1557,9 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), X, Y, ColW, 52.f * U);
 			if (b >= B_ConcreteBlock) { DrawRect(FLinearColor(0.78f, 0.56f, 0.04f, 0.8f), X, Y, 4.f * U, 52.f * U); }   // le difese: la striscia gialla
 			Text(BP.Name, X + 14.f * U, Y + 5.f * U, bHave ? CBone : CDim, 0.52f * U);
-			Text(Describe(BP.Cost), X + 14.f * U, Y + 29.f * U, bHave ? CGold : CDim, 0.4f * U);
+			CostLine(Inv, BP.Cost, X + 14.f * U, Y + 27.f * U, 0.48f * U);
 			if (bHover) { Tooltip = BP.Desc; }
-			if (Button(X + ColW - 150.f * U, Y + 8.f * U, 140.f * U, 36.f * U, bHave ? TEXT("COSTRUISCI") : TEXT("MANCA ROBA"), bHave, FLinearColor(0.4f, 1.f, 0.5f)))
+			if (Button(X + ColW - 150.f * U, Y + 8.f * U, 140.f * U, 36.f * U, bHave ? FString(TEXT("COSTRUISCI")) : FString(TEXT("MANCA ROBA")), bHave, FLinearColor(0.4f, 1.f, 0.5f)))
 			{
 				P->StartBuilding(b);
 				return;
@@ -1607,12 +1700,13 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	}
 	if (!Tooltip.IsEmpty())
 	{
-		const float W = TextWidth(Tooltip, 0.5f * U) + 24.f * U;
+		const float W = TextWidth(Tooltip, 0.6f * U) + 28.f * U;   // (Claude di Simo) piu' grande e col bordo
 		const float X = FMath::Min(MouseX + 18.f * U, SW - W - 10.f * U);
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X, MouseY + 18.f * U, W, 34.f * U);
-		Text(Tooltip, X + 12.f * U, MouseY + 24.f * U, CBone, 0.5f * U);
+		DrawRect(CSpiderRed, X - 2.f * U, MouseY + 16.f * U, W + 4.f * U, 46.f * U);
+		DrawRect(FLinearColor(0.02f, 0.015f, 0.01f, 1.f), X, MouseY + 18.f * U, W, 42.f * U);
+		Text(Tooltip, X + 14.f * U, MouseY + 24.f * U, FLinearColor::White, 0.6f * U);
 	}
-	Text(TEXT("TAB / ESC chiude"), PX + PW - 30.f * U - TextWidth(TEXT("TAB / ESC chiude"), 0.45f * U), PY + PH - 34.f * U, CDim, 0.45f * U);
+	KeyHints({ { TEXT("Q  E"), TEXT("cambia scheda") }, { TEXT("CLIC"), TEXT("scegli") }, { TEXT("TAB"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW * 0.5f, PY + PH + 14.f * U, 0.55f * U);
 }
 
 // ======================================================================
@@ -1677,7 +1771,7 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 		if (Button(RX + 270.f * U, Y + 5.f * U, 140.f * U, 36.f * U, FString::Printf(TEXT("1 = %d"), SellPrice(i)), N > 0, CGold)) { P->Sell(i, 1); }
 		if (Button(RX + 420.f * U, Y + 5.f * U, 140.f * U, 36.f * U, TEXT("TUTTI"), N > 1, CGold)) { P->Sell(i, N); }
 	}
-	Text(TEXT("F / ESC chiude"), PX + PW - 30.f * U - TextWidth(TEXT("F / ESC chiude"), 0.45f * U), PY + PH - 34.f * U, CDim, 0.45f * U);
+	KeyHints({ { TEXT("CLIC"), TEXT("compra / vendi") }, { TEXT("F"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW * 0.5f, PY + PH + 14.f * U, 0.55f * U);
 }
 
 // ======================================================================
@@ -1770,7 +1864,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::Q)) { MapPlanet = Open[(Idx + Open.Num() - 1) % Open.Num()]; }
 	}
 	Text(TEXT("MAPPA 3D"), 60.f * U, 50.f * U, CBone, 1.f * U);
-	Text(TEXT("M / ESC chiude"), SW - 60.f * U - TextWidth(TEXT("M / ESC chiude"), 0.45f * U), 64.f * U, CDim, 0.45f * U);
+	KeyHints({ { TEXT("M"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW - 200.f * U, 56.f * U, 0.55f * U);
 	if (MapPlanet < 0)
 	{
 		Text(TEXT("NESSUNA MAPPA ANCORA"), SW * 0.5f, SH * 0.42f, CBone, 0.9f * U, true);
@@ -1988,7 +2082,7 @@ void AEyeTerraHUD::DrawPhone(AEyeSurvivor* P)
 	DrawRect(FLinearColor(0.02f, 0.05f, 0.06f, 0.98f), X0, Y0, W, H);
 	DrawRect(FLinearColor(0.08f, 0.08f, 0.09f, 1.f), X0 + W * 0.35f, Y0, W * 0.3f, 16.f * U);
 	Text(TEXT("TELEFONO"), X0 + 24.f * U, Y0 + 30.f * U, FLinearColor(0.3f, 1.f, 0.9f), 0.8f * U);
-	Text(TEXT("O / ESC chiude"), X0 + W - 24.f * U - TextWidth(TEXT("O / ESC chiude"), 0.4f * U), Y0 + 42.f * U, CDim, 0.4f * U);
+	KeyHints({ { TEXT("O"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, X0 + W - 150.f * U, Y0 + 36.f * U, 0.45f * U);
 	TArray<EyePhone::FDest> Dests;
 	EyePhone::List(P, Dests);
 	float Y = Y0 + 90.f * U;

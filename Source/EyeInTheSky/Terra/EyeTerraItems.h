@@ -140,6 +140,8 @@ namespace EyeItems
 		/** Aggiunge quanto ci sta: ritorna quanti ne ha presi. */
 		int32 Add(int32 Item, int32 N);
 		bool Has(const TArray<FStack>& Cost) const;
+		/** (Claude di Simo) cosa manca, detto chiaro: "MANCANO 3 ROTTAMI" (o "" se c'e' tutto). */
+		FString Missing(const TArray<FStack>& Cost) const;
 		bool Pay(const TArray<FStack>& Cost);
 		bool Take(int32 Item, int32 N);
 		/** Alla morte: perdi meta' di tutto (i denti restano a meta'). */

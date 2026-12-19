@@ -16,6 +16,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeNetTypes.h"
+namespace EyeItems { struct FInventory; struct FStack; }
 #include "EyeTerraDirector.generated.h"
 
 class UDirectionalLightComponent;
@@ -269,6 +270,12 @@ private:
 	float TextWidth(const FString& S, float Scale);
 	/** Un bottone: ritorna true se cliccato questo fotogramma. */
 	bool Button(float X, float Y, float W, float H, const FString& Label, bool bEnabled, const FLinearColor& Accent);
+	/** (Claude di Simo) i costi pezzo per pezzo: "ROTTAMI 2/3" verde se li hai, rosso se mancano. Ritorna la larghezza. */
+	float CostLine(const EyeItems::FInventory& Inv, const TArray<EyeItems::FStack>& Cost, float X, float Y, float Scale);
+	/** (Claude di Simo) un tasto disegnato come un tasto vero (riquadro chiaro, lettera scura). Ritorna la larghezza. */
+	float KeyCap(const FString& Key, float X, float Y, float Scale);
+	/** (Claude di Simo) una riga di aiuti "TASTO cosa  TASTO cosa", centrata in X. */
+	void KeyHints(const TArray<TPair<FString, FString>>& Hints, float CX, float Y, float Scale);
 	/** GRAFICHE DEI POTERI (Claude di Simo): il riquadro animato di ogni potere (Fiamma in fiamme, Gelo congelato...). bHot = scelto / sotto il mouse. */
 	void PowerFrame(int32 Pw, float X, float Y, float W, float H, bool bHot, float Alpha = 1.f);
 	/** Un bottone col riquadro del potere: true se cliccato. */

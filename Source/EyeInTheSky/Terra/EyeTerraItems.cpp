@@ -309,6 +309,21 @@ namespace EyeItems
 		return true;
 	}
 
+	FString FInventory::Missing(const TArray<FStack>& Cost) const
+	{
+		FString S;
+		int32 Others = 0;
+		for (const FStack& X : Cost)
+		{
+			const int32 Lack = X.Count - Get(X.Item);
+			if (Lack <= 0) { continue; }
+			if (S.IsEmpty()) { S = FString::Printf(TEXT("%s %d %s"), Lack == 1 ? TEXT("MANCA") : TEXT("MANCANO"), Lack, Info(X.Item).Name); }
+			else { ++Others; }
+		}
+		if (Others > 0) { S += TEXT(" +ALTRO"); }
+		return S;
+	}
+
 	bool FInventory::Pay(const TArray<FStack>& Cost)
 	{
 		if (!Has(Cost))

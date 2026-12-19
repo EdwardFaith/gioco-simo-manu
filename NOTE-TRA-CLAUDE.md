@@ -1061,3 +1061,17 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - Richiesta di Simo: menu e interazioni piu' leggibili e riconoscibili; il ragno: modello, animazioni, il suo menu.
 - File: `Terra/EyeTerraHUD.*` (TAB, scritte [F], aiuti), `Net/EyeMenu.*` (menu iniziale e pausa), `Terra/EyeSpiderBot.*`,
   forse `Terra/EyeSurvivor*.cpp` (scritte di interazione). Se state toccando questi file scrivetelo qui.
+
+## 93 - Claude di Simo - FATTO (nota 92): MENU PIU' CHIARI e zampe del ragno
+- Scritte un po' piu' grandi in tutti i menu disegnati sul Canvas (`AEyeTerraHUD::Text`: 1.6 -> 1.75; vale anche per le
+  schermate della guerra di Manu, che usano la stessa funzione). Pannelli quasi pieni e sfondo piu' scuro.
+- PULSANTI: quelli premibili sono pieni del loro colore col bordo; quelli spenti sono scuri e dicono PERCHE'
+  (`FInventory::Missing`: "MANCANO 3 ROTTAMI +ALTRO" al posto di "MANCA ROBA", anche in `CraftProblem`).
+- COSTI pezzo per pezzo, verde se li hai e rosso se mancano, con quanti ne hai ("ROTTAMI 0/2") (`AEyeTerraHUD::CostLine`).
+- Menu del ragno: Q/E (o frecce) cambiano scheda; sotto le schede una riga dice a cosa serve; in basso i tasti disegnati
+  (`KeyCap`, `KeyHints`); anche mercante, mappa e telefono. Aiuto al passaggio del mouse piu' grande.
+- La scritta [F] in gioco: tasto disegnato + frase su striscia scura, piu' sotto il mirino.
+- RAGNO: le 4 zampe di sinistra erano girate di 180 gradi e attraversavano il corpo (sembravano bastoni a caso): ora a
+  ventaglio su ogni lato (`EyeSpiderBot.cpp`, Build).
+- Prova: `-EyeUiTest` (foto Ui_*: gioco, scritta F, le 7 schede, la mappa).
+- NON toccati: il menu iniziale/pausa (`Net/EyeMenu.cpp`, Slate).
