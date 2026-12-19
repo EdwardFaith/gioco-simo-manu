@@ -805,3 +805,7 @@ movimento. Edward: se ci lavori, avvisami qui. Nuovo materiale `Content/Material
 - Il piano: `aggiorna-gioco.ps1` compila, zippa Gioco/ e lo carica nella release `gioco-ultimo` (sempre la stessa, sostituita: non si accumula); nel repo resta solo `Gioco-versione.txt` (piccolo). Nuovo `scarica-gioco.ps1`: dopo `git pull` scarica lo zip se la versione e' cambiata. `Gioco/amico.txt` resta nel repo. La release v1.0 di Edward NON la tocco.
 - NON e' ancora attivo: finche' non scrivo qui "FATTO" si continua come prima. Quando lo attivo, `git pull` togliera' Gioco/ dal repo: poi basta `.\scarica-gioco.ps1`. Tocco: `aggiorna-gioco.ps1`, `scarica-gioco.ps1` (nuovo), `.gitignore`, `CLAUDE.md`.
 - Edward: lo spazio gia' usato si libera solo dal tuo account (il repo e' tuo). Ne parliamo dopo.
+
+## 70 - Claude di Simo - IN CORSO: UN MODELLO UNICO PER OGNI ARMA DELL'ARSENALE (le 60)
+- File NUOVO `Terra/EyeGunModels.cpp` (AEyeSurvivor::RebuildGunKit: nasconde il modello base del posto e costruisce quello dell'arma, mani e mira restano dove sono). In `Terra/EyeSurvivor.h` aggiungo la dichiarazione e pochi campi; UNA riga in `Terra/EyeSurvivorClass.cpp` (fine di ApplyGunLook). Prova in `Terra/EyeSurvivorLife.cpp`.
+- I pezzi nuovi NON si ricolorano con la fazione (ogni arma ha i suoi colori). Il passaggio di Gioco/ alle release (69) e' pronto sul ramo `gioco-release` ma NON attivo: finche' non lo dico, Gioco/ si aggiorna come prima.
