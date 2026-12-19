@@ -125,6 +125,8 @@ public:
 	int32 GetShipDamage() const { return ShipDamage; }
 	/** Lo scafo della nave in volo (0..100): schianti e cannonate lo consumano; a 0 la nave precipita. */
 	float GetShipHull() const { return ShipHull; }
+	/** (Claude di Simo) Il mercante spaziale ripara lo scafo (in volo; non se sta gia' precipitando). Torna quanto ha riparato. */
+	float RepairHull(float Amount) { if (bWrecking) { return 0.f; } const float W = ShipHull; ShipHull = FMath::Min(100.f, ShipHull + Amount); return ShipHull - W; }
 	/** La nave e' distrutta e sta precipitando. */
 	bool IsWrecking() const { return bFlying && bWrecking; }
 	/** Un colpo alla nave in volo (lo conta solo il computer che la guida). */

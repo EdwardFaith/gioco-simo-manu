@@ -343,6 +343,7 @@ namespace EyeItems
 		case 1: return TEXT("SOPRAVVISSUTO");
 		case 2: return TEXT("ARMAIOLO");
 		case 3: return TEXT("ELETTRICISTA");
+		case 5: return TEXT("MERCANTE SPAZIALE");
 		default: return TEXT("BOTTEGAIO");
 		}
 	}
@@ -352,7 +353,7 @@ namespace EyeItems
 		return FMath::Max(1, Info(Item).Price / 2);
 	}
 
-	void TraderOffers(uint8 K, TArray<FOffer>& Out)
+	void TraderOffers(uint8 K, TArray<FOffer>& Out, float Scale)
 	{
 		Out.Reset();
 		auto It = [&Out](int32 Item, int32 N, int32 Price) { Out.Add({ Info(Item).Name, EOffer::Item, Item, N, Price }); };
@@ -390,6 +391,15 @@ namespace EyeItems
 			It(Gold, 2, 30);
 			It(Scrap, 10, 15);
 			break;
+		case 5:   // (Claude di Simo) il mercante spaziale delle basi in orbita: ripara la nave-casa, pezzi per la nave
+			Sp(TEXT("RIPARA LO SCAFO (+40)"), EOffer::ShipRepair, 40, 35);
+			Sp(TEXT("SCAFO COME NUOVO (+100)"), EOffer::ShipRepair, 100, 75);
+			It(Scrap, 15, 18);
+			It(Circuits, 3, 40);
+			It(Crystals, 2, 80);
+			Sp(TEXT("30 COLPI MITRA"), EOffer::RifleAmmo, 30, 16);
+			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 22);
+			break;
 		default:  // il bottegaio
 			It(Food, 2, 12);
 			It(Water, 2, 10);
@@ -398,6 +408,10 @@ namespace EyeItems
 			It(Stone, 10, 10);
 			It(Powder, 2, 12);
 			break;
+		}
+		if (Scale != 1.f)
+		{
+			for (FOffer& O : Out) { O.Price = FMath::Max(1, FMath::RoundToInt(O.Price * Scale)); }
 		}
 	}
 }

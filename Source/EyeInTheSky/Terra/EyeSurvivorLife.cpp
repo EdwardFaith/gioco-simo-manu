@@ -399,6 +399,14 @@ bool AEyeSurvivor::Buy(const FOffer& O)
 		if (HasUpgrade(R_Armor)) { ShowMessage(TEXT("CE L'HAI GIA'"), 1.5f); return false; }
 		Upgrades |= 1u << R_Armor;
 		break;
+	case EOffer::ShipRepair:   // (Claude di Simo) il mercante spaziale ripara la nave-casa
+	{
+		AEyeTerraBase* B = AEyeTerraBase::Get(this);
+		if (!B || !B->IsFlying()) { ShowMessage(TEXT("LA NAVE-CASA NON E' IN VOLO"), 1.5f); return false; }
+		if (B->GetShipHull() >= 99.5f) { ShowMessage(TEXT("LO SCAFO E' GIA' INTEGRO"), 1.5f); return false; }
+		if (B->RepairHull((float)O.Count) <= 0.f) { ShowMessage(TEXT("TROPPO TARDI: LA NAVE STA PRECIPITANDO"), 1.5f); return false; }
+		break;
+	}
 	default: break;
 	}
 	Inv.Take(Teeth, O.Price);

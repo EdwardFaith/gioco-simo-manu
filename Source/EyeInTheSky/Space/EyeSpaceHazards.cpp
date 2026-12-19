@@ -308,10 +308,10 @@ void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 	}
 	if (AEyeSurvivor* P = EyeNet::LocalSurvivor(this))
 	{
-		P->ShowMessage(bAmbush ? FString::Printf(TEXT("IMBOSCATA DEI %s! SOPRAVVIVI PER SBARCARE"), EyeFaction::Name(Faction))
-			: FString::Printf(TEXT("PATTUGLIA DEI %s IN ARRIVO! (SCANNER)"), EyeFaction::Name(Faction)), 3.5f, true);
+		P->ShowMessage(bAmbush ? FString::Printf(TEXT("CACCIA DEI %s DI GUARDIA AL PIANETA (NON SPARANO SE NON LI ATTACCHI)"), EyeFaction::Name(Faction))
+			: FString::Printf(TEXT("PATTUGLIA DEI %s IN ARRIVO (SCANNER): SPARANO SOLO SE LI ATTACCHI"), EyeFaction::Name(Faction)), 3.5f, true);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.8f, 0.7f); }
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(bAmbush ? TEXT("Ci aspettavano. Abbatti i caccia o non si scende.") : TEXT("Caccia nemici in avvicinamento. Muovi la nave e spara!")); }
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(bAmbush ? TEXT("Caccia di guardia al pianeta. Se non li tocchiamo, non ci toccano.") : TEXT("Caccia nemici in avvicinamento. Tranquillo: sparano solo se li provochi.")); }
 	}
 }
 

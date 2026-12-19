@@ -1250,7 +1250,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
 		bool bAim = false;
 		FVector AimAt = FVector::ZeroVector;
-		const bool bHoldFire = !bFriendly && !bProvoked && AEyeTerraSpace::SpaceAlpha(this) > 0.5f;   // (Claude di Simo) nello spazio le fazioni nemiche non sparano per prime: solo dentro l atmosfera
+		const bool bHoldFire = !bFriendly && !bProvoked;   // (Claude di Simo) le navi delle fazioni (anche quelle di guardia ai pianeti) non sparano per prime, ne' nello spazio ne' in atmosfera
 		if (!bFriendly && !bHoldFire && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
 		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); }
 		if (bAim && Time > NextBroadside)

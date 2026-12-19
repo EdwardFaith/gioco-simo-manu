@@ -39,6 +39,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeTerraGen.h"
+#include "Space/EyeSpaceStation.h"
 
 using namespace EyeTerra;
 
@@ -1627,14 +1628,21 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 	const float LX = PX + 30.f * U, Y0 = PY + 90.f * U;
 	Text(TEXT("COMPRA"), LX, Y0, CBone, 0.7f * U);
 	TArray<FOffer> Offers;
-	TraderOffers(Tr->TraderKind, Offers);
+	// (Claude di Simo) i mercanti delle basi spaziali: i prezzi cambiano da pianeta a pianeta
+	const float PriceK = AEyeSpaceStation::TraderPriceScale(Tr);
+	if (PriceK != 1.f)
+	{
+		const FString PL = FString::Printf(TEXT("PREZZI DI QUESTO PIANETA: %d%%"), FMath::RoundToInt(PriceK * 100.f));
+		Text(PL, LX + 200.f * U, Y0 + 6.f * U, PriceK < 1.f ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 0.5f, 0.4f), 0.5f * U);
+	}
+	TraderOffers(Tr->TraderKind, Offers, PriceK);
 	for (int32 i = 0; i < Offers.Num(); ++i)
 	{
 		const FOffer& O = Offers[i];
 		const float Y = Y0 + 44.f * U + i * 50.f * U;
 		const bool bCan = Inv.Get(Teeth) >= O.Price;
 		DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), LX, Y, 580.f * U, 46.f * U);
-		Text(O.Count > 1 ? FString::Printf(TEXT("%s x%d"), O.Name, O.Count) : FString(O.Name), LX + 12.f * U, Y + 9.f * U, bCan ? CBone : CDim, 0.58f * U);
+		Text(O.Count > 1 && O.Kind != EOffer::ShipRepair ? FString::Printf(TEXT("%s x%d"), O.Name, O.Count) : FString(O.Name), LX + 12.f * U, Y + 9.f * U, bCan ? CBone : CDim, 0.58f * U);
 		if (Button(LX + 400.f * U, Y + 5.f * U, 170.f * U, 36.f * U, FString::Printf(TEXT("%d DENTI"), O.Price), bCan, CGold))
 		{
 			P->Buy(O);
@@ -2025,6 +2033,12 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 		++NEnemy;
 		Brackets.Add({ It->GetCenter(), TEXT("PIRATI") });
 	}
+	// (Claude di Simo) la base spaziale dei mercanti
+	for (TActorIterator<AEyeSpaceStation> It(GetWorld()); It; ++It)
+	{
+		Blip(It->GetCenter(), FLinearColor(0.3f, 1.f, 0.45f), 6.f, true);
+		Brackets.Add({ It->GetCenter(), TEXT("BASE SPAZIALE - MERCANTI") });
+	}
 	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 	{
 		if (*It == P || !It->IsRemoteCopy() || It->IsDead()) { continue; }
@@ -2064,6 +2078,6 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	// a schermo: i nemici vicini con la loro distanza
 	for (int32 i = 0; i < Brackets.Num() && i < 6; ++i)
 	{
-		if (FVector::Dist(Brackets[i].Key, Ship) < 300000.f) { DrawMarker(P, Brackets[i].Key, Brackets[i].Value, CEnemy); }
+		if (FVector::Dist(Brackets[i].Key, Ship) < 300000.f) { DrawMarker(P, Brackets[i].Key, Brackets[i].Value, Brackets[i].Value.StartsWith(TEXT("BASE SPAZIALE")) ? FLinearColor(0.3f, 1.f, 0.45f) : CEnemy); }
 	}
 }

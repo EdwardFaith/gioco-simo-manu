@@ -41,6 +41,8 @@ public:
 	bool IsHyper() const { return bHyper; }
 	/** Il pilota si siede (anche dall'arrembaggio: Edward). */
 	void SitDownPublic(AEyeSurvivor* By) { SitDown(By); }
+	/** (Claude di Simo) per la prova -EyeStationTest: il pilota si alza (come col tasto F). */
+	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
 	/** Ogni giorno (dalla nave-casa): i tasti U/F della tua nave e le navi degli altri arrivate dalla rete. */
 	static void UpdateAll(AEyeTerraBase* Base);
 

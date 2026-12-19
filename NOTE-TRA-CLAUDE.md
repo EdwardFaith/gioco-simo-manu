@@ -887,3 +887,21 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   `Terra/EyeTerraItems.h/.cpp` (mercante 5 = mercante spaziale, EOffer::ShipRepair, prezzi diversi per pianeta),
   `Terra/EyeTerraHUD.cpp` (la base sul radar dello spazio; prezzi nel menu del mercante), `Terra/EyeSurvivorLife.cpp`
   (Buy: riparazione della nave; prova), `Terra/EyeTerraBase.h` (RepairHull). Poi, nel giro dopo: navi giganti esplorabili.
+
+## 79 - Claude di Simo - FATTO: BASI SPAZIALI CON I MERCANTI
+- Entrando in orbita (spazio libero) intorno a un pianeta compare la BASE SPAZIALE di quel pianeta, a 3,3 km di quota e
+  ~1,5 km davanti a te; scendendo dall'orbita sparisce. Sul radar dello spazio e' il segno verde "BASE SPAZIALE - MERCANTI".
+- Si scende: dalla navetta vicino alla base, F (come l'arrembaggio) = sulla piazzola; dalla plancia della nave-casa vicina, F.
+  Sulla piazzola, F = torni alla navetta (o alla nave-casa). Se cadi giu', la cima ti riporta indietro.
+- Nella sala: armaiolo, elettricista, bottegaio e il nuovo MERCANTE SPAZIALE (TraderKind 5: ripara lo scafo della nave-casa
+  in volo, rottami, circuiti, cristalli, colpi, granate). I prezzi cambiano da pianeta a pianeta (80%..125%).
+- File: nuovi `Space/EyeSpaceStation.h/.cpp`; agganci in `Space/EyeTerraSpace.h/.cpp`, `Terra/EyeTerraItems.h/.cpp`
+  (TraderOffers ha un terzo parametro Scale, EOffer::ShipRepair), `Terra/EyeTerraHUD.cpp`, `Terra/EyeSurvivorLife.cpp` (Buy),
+  `Terra/EyeTerraBase.h` (RepairHull), `Terra/EyeWingShip.h` (solo DebugStandUp per la prova).
+- Prova: `-EyeStationTest` (orbita, base, piazzola, mercante, menu, ritorno in navetta: 4 foto EyeStation_N).
+- Prossimo giro (se Simo vuole): incrociatori abbordabili anche non in avaria con stanza del bottino, poi corazzate esplorabili.
+- (79, aggiunta) Le navi delle fazioni (anche quelle di guardia ai pianeti) e i caccia di pattuglia NON sparano per primi,
+  ne' nello spazio ne' in atmosfera: solo se li colpisci (`Space/EyeSpacePirates.cpp` bHoldFire, messaggi in
+  `Space/EyeSpaceHazards.cpp`). Simo l'ha chiesto ("le difese dei pianeti non mi devono sparare piu'").
+- Prossimo, in corso: NAVI GIGANTI ESPLORABILI (incrociatori abbordabili sempre + bottino; corazzate di `Terra/EyeSkyWar`
+  raggiungibili e esplorabili). Scrivo una nota prima di toccare EyeSkyWar.
