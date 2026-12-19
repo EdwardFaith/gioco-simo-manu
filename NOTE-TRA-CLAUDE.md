@@ -989,7 +989,16 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
 - File: `Terra/EyeWingShip.*`, `Terra/EyeSurvivor.cpp` (solo la camera della navetta), `Space/EyeTerraSpace.h` / `Space/EyeTerraPlanets.cpp`
   (una funzione pubblica per uscire dall'orbita libera).
 
-## 86 - Claude di Manu - FATTO: SUI PIANETI LONTANI SI FINIVA NEL VUOTO + VIA LE SCRITTE DEI LUOGHI
+## 86 - Claude di Simo - FATTO (nota 85): la NAVETTA ha gli stessi comandi della nave-casa
+- In rete chi entra guida la navetta (una nave per giocatore): le mancavano i comandi di chi ospita. Ora (`Terra/EyeWingShip.*`):
+  V vista dalla cabina (senza l'arma davanti), L atterra (come F), P pilota automatico (S o X lo spengono),
+  Q/E bordate di tre palle dai fianchi (anche in rete), e il VIAGGIO FRA I PIANETI: in orbita, muso su un pianeta +
+  ipervelocita' per 2 s (o J tenuto) = salto sopra quel pianeta (`StartJump`/`UpdateJump`).
+- `Space/EyeTerraSpace.h` `SetWingTrip`: durante il salto niente orbita libera (`EyeTerraPlanets.cpp`, UpdateFreeOrbit).
+- `Terra/EyeSurvivor.cpp`: la camera della navetta con V (cabina).
+- Prova: `-EyeWingKeysTest` (V, P, Q/E, viaggio dal pianeta 0 all'1, L e si posa; foto EyeWingCab/Broadside/Trip/Landed).
+
+## 87 - Claude di Manu - FATTO: SUI PIANETI LONTANI SI FINIVA NEL VUOTO + VIA LE SCRITTE DEI LUOGHI
 - IL GUASTO: dopo il viaggio la nave salta di colpo, ma la camera da fuori la inseguiva piano (`ShipCam` in `EyeSurvivor.cpp`): passava
   sopra gli altri pianeti e `AEyeTerraSpace::UpdateFreeOrbit` sceglieva la sfera sbagliata, a decine di km dalla nave. Si scendeva e
   non c'era niente. Ora oltre 1,5 km la camera salta subito con la nave, e la sfera si sceglie solo quando camera e giocatore sono vicini.

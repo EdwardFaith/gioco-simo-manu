@@ -55,6 +55,13 @@ public:
 	FVector GetPos() const { return Pos; }
 	/** Dove punta il muso (beccheggio, imbardata, rollio): la visuale del pilota ci resta agganciata. */
 	FRotator GetRot() const { return Rot; }
+	/** (Claude di Simo) V: vista dalla cabina (come la plancia della nave-casa) invece che da fuori. */
+	bool IsCockpitView() const { return bCockpitView && bPiloted; }
+	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
+	bool IsJumping() const { return JumpTime >= 0.f; }
+	/** (Claude di Simo) prove: comandi come i tasti (V, P, Q/E, viaggio verso un pianeta). */
+	void DebugKey(TCHAR Key, AEyeSurvivor* By);
+	void DebugJump(int32 Target, AEyeSurvivor* By) { StartJump(Target, By); }
 	/** SPAZIO (Space/EyeSpaceHazards): l'urto con un meteorite, la nave rimbalza via lungo Normal. */
 	void SpaceImpact(const FVector& Normal, float Push);
 
@@ -70,6 +77,8 @@ public:
 	static void UpdateHelmTest(AEyeTerraBase* Base);
 	/** -EyeHazardTest: nella fascia di meteoriti con una pattuglia (foto dello scanner), poi uno schianto a 300 m/s. */
 	static void UpdateHazardTest(AEyeTerraBase* Base);
+	/** (Claude di Simo) -EyeWingKeysTest: i comandi della navetta come la nave-casa (V, P, Q/E, viaggio, L). */
+	static void UpdateKeysTest(AEyeTerraBase* Base);
 	/** BASI DELLE FAZIONI: la tua nave nasce posata su una piazzola libera della base di casa (mai una dentro l'altra). */
 	static AEyeWingShip* ParkAtHomeBase(AEyeSurvivor* By);
 	/** Un posto libero (centro della nave, sul suolo) vicino a Want: una piazzola della base se sei li', se no accanto. */
@@ -90,6 +99,10 @@ private:
 	void StartDocking(AEyeSurvivor* By);
 	void Undock(AEyeSurvivor* By);
 	void FireGuns(AEyeSurvivor* Me);
+	// (Claude di Simo) gli stessi comandi della nave-casa: bordate, pilota automatico, viaggio fra i pianeti
+	void FireBroadside(int32 Side, AEyeSurvivor* Me);
+	void StartJump(int32 Target, AEyeSurvivor* By);
+	void UpdateJump(float Dt, AEyeSurvivor* Me);
 	// ATTERRAGGIO VERO
 	void StartLanding(AEyeSurvivor* By);
 	void UpdateLanding(float Dt, AEyeSurvivor* Me);
@@ -126,6 +139,14 @@ private:
 	bool bHelmInit = false;
 	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
 	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
+	bool bCockpitView = false; // (Claude di Simo) V
+	bool bAutopilot = false;   // (Claude di Simo) P: tiene rotta e velocita'
+	float BroadsideReady = 0.f;
+	float JumpTime = -1.f;     // il viaggio verso un altro pianeta (-1 fermo)
+	int32 JumpTarget = -1;
+	bool bJumped = false;
+	float JumpHold = 0.f;      // muso sul pianeta in ipervelocita' (2 s = si parte)
+	int32 JumpHint = -1;
 	float Time = 0.f;
 	float PilotTime = 0.f;
 	float GunReady = 0.f;
