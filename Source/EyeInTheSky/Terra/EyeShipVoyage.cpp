@@ -921,7 +921,7 @@ void AEyeTerraBase::DebugEditorFill()
 // ----------------------------------------------------------------------
 FString AEyeTerraBase::MountStyleName(int32 S)
 {
-	static const TCHAR* N[NumMountStyles] = { TEXT("DELLA TUA FAZIONE"), TEXT("SEGUACI"), TEXT("FEDELI"), TEXT("FNORD"), TEXT("PESANTE"), TEXT("ROTTAMI") };
+	static const TCHAR* N[NumMountStyles] = { TEXT("DELLA FAZIONE DELLA NAVE"), TEXT("SEGUACI"), TEXT("FEDELI"), TEXT("FNORD"), TEXT("PESANTE"), TEXT("ROTTAMI") };
 	return N[FMath::Clamp(S, 0, NumMountStyles - 1)];
 }
 
@@ -952,6 +952,9 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 	{
 		if (const AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC0->GetPawn())) { MyStyle = 1 + FMath::Clamp((int32)Me->GetFaction(), 0, 2); }
 	}
+	// (Claude di Simo) in rete conta la fazione di chi possiede la nave-casa (chi ospita): tutti la vedono uguale
+	if (const AEyeNetState* NSf = AEyeNetState::Get(this); NSf && NSf->HostFaction >= 0 && GetWorld()->GetNetMode() != NM_Standalone) { MyStyle = 1 + FMath::Clamp((int32)NSf->HostFaction, 0, 2); }
+	LastAutoStyle = MyStyle;
 	// cosa c'e' da montare (in volo solo i pezzi ancora attaccati)
 	TArray<TPair<FIntVector, uint8>> Mounts;
 	uint32 Sig = (uint32)MyStyle * 977u;
@@ -963,7 +966,10 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		const uint8* St = MountStyle.Find(C.Key);
 		Sig = HashCombine(Sig, GetTypeHash(C.Key) ^ (C.Value * 2654435761u) ^ ((St ? *St : 0) * 40503u));
 	}
-	if (Sig == MountSig && Mounts.Num() == MountN) { return; }
+	// (Claude di Simo) se qualche pezzo non si poteva ancora montare (la zona non era caricata) si riprova ogni 2 s
+	if (Sig == MountSig && Mounts.Num() == MountN && (MountSkipped == 0 || (MountRetry -= 0.4f) > 0.f)) { return; }
+	MountRetry = 2.f;
+	MountSkipped = 0;
 	MountSig = Sig;
 	MountN = Mounts.Num();
 	for (UStaticMeshComponent* M : MountParts) { if (M) { M->DestroyComponent(); } }
@@ -1015,6 +1021,7 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		const FVector C0 = ShipLocal(FVector(L) + FVector(0.5f));
 		auto WorldDir = [&](const FIntVector& D) { return (ShipLocal(FVector(L) + FVector(0.5f) + FVector(D)) - C0).GetSafeNormal(); };
 		const FVector Fwd = WorldDir(FIntVector(1, 0, 0));
+		if (!bFlying && !W->IsGeneratedAt(W->VoxelCenter(ShipToWorld(L.X, L.Y, L.Z)))) { ++MountSkipped; continue; }   // la zona non c'e' ancora: si riprova
 		// la faccia che guarda fuori (i propulsori preferiscono dietro, le armi sopra e di lato)
 		int32 Face = -1;
 		if (Mo.Value == Ember && !Solid(L + FIntVector(-1, 0, 0))) { Face = 4; }
@@ -1184,7 +1191,7 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 			}
 		}
 	}
-	UE_LOG(LogTemp, Log, TEXT("EyeMounts: %d pezzi montati per %d armi e motori"), MountParts.Num(), Mounts.Num());
+	UE_LOG(LogTemp, Log, TEXT("EyeMounts: %d pezzi montati per %d armi e motori (%d in zone non caricate)"), MountParts.Num(), Mounts.Num(), MountSkipped);
 }
 
 // ----------------------------------------------------------------------
@@ -1282,6 +1289,7 @@ void AEyeTerraBase::SyncShipEdits()
 			E.X = (int16)C.Key.X; E.Y = (int16)C.Key.Y; E.Z = (int16)C.Key.Z; E.T = C.Value; E.Style = St ? *St : 0;
 			NS->ShipEdits.Add(E);
 		}
+		UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: chi ospita manda %d pezzi dell'editor"), NS->ShipEdits.Num());
 		NS->ForceNetUpdate();
 		return;
 	}
@@ -1290,6 +1298,9 @@ void AEyeTerraBase::SyncShipEdits()
 	for (const FEyeNetShipEdit& E : NS->ShipEdits) { Sig = HashCombine(Sig, (uint32)(E.X * 73856093) ^ (uint32)(E.Y * 19349663) ^ (uint32)(E.Z * 83492791) ^ (E.T << 8) ^ E.Style); }
 	if (Sig == NetEditSig) { return; }
 	NetEditSig = Sig;
+	int32 NMounts = 0;
+	for (const FEyeNetShipEdit& E : NS->ShipEdits) { NMounts += (E.T == Pipe || E.T == Electronics || E.T == Ember) ? 1 : 0; }
+	UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: chi entra riceve %d pezzi dell'editor (%d armi e motori)"), NS->ShipEdits.Num(), NMounts);
 	ShipCustom.Reset();
 	MountStyle.Reset();
 	for (const FEyeNetShipEdit& E : NS->ShipEdits)

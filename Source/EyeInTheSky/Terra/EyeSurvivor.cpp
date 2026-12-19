@@ -3660,8 +3660,8 @@ void AEyeSurvivor::UpdateDuoTest()
 		int32 Wings = 0;
 		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It) { ++Wings; }
 		AEyeWingShip* MyW = AEyeWingShip::Mine(this);
-		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d; modelli nave %d"),
-			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetMountPartCount() : -1);
+		UE_LOG(LogTemp, Display, TEXT("EyeDuoTest: %s t=%.0f altri %d (col segno %d) navette %d, la mia scudo %.0f scafo %.0f; battaglie citta' %d; pezzi che cadono (max) %d; pausa %d; modelli nave %d stile %d"),
+			Who, DT, Others, Marker, Wings, MyW ? MyW->GetShield() : -1.f, MyW ? MyW->GetHull() : -1.f, NS ? NS->Conquest.Rounds.Num() : -1, MaxFalling, UGameplayStatics::IsGamePaused(this) ? 1 : 0, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetMountPartCount() : -1, AEyeTerraBase::Get(this) ? AEyeTerraBase::Get(this)->GetAutoStyle() : -1);
 	}
 	if (bHost)
 	{

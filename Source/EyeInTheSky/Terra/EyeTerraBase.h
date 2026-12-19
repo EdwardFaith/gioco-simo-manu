@@ -315,6 +315,9 @@ private:
 	void SaveShipDesign() const;
 	void LoadShipDesign();
 	int32 EditStyle = 0;
+	int32 LastAutoStyle = 1;   // (Claude di Simo) lo stile "della fazione della nave" deciso per ultimo (1 Seguaci, 2 Fedeli, 3 Fnord)
+	int32 MountSkipped = 0;
+	float MountRetry = 0.f;
 	void UpdateMountModels(float Dt);
 public:
 	int32 GetMountPartCount() const { return MountParts.Num(); }
@@ -324,6 +327,7 @@ public:
 	void ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, bool bSend);
 	static FString MountStyleName(int32 S);
 	int32 GetEditStyle() const { return EditStyle; }
+	int32 GetAutoStyle() const { return LastAutoStyle; }
 private:
 	/** EDITOR: le armi messe con l editor (in coordinate della nave), vive nel volo. */
 	void GetLiveMounts(TArray<FIntVector>& OutCannons, TArray<FIntVector>& OutLasers, TArray<FIntVector>* OutThrusters = nullptr) const;

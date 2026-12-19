@@ -1209,3 +1209,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   guidi non spinge te.
 - Prova `-EyeSolidTest`: sopra la testa del gigante resti a 42 m, dentro una gamba vieni spinto fuori, il fianco della
   corazzata spinge fuori; `-EyeCorazzataTest` (abbordaggio e interno) ancora OK.
+
+## 108 - Claude di Simo - FATTO: STILE "DELLA FAZIONE DELLA NAVE" UGUALE PER TUTTI. File liberi.
+- `Terra/EyeShipVoyage.cpp` (`UpdateMountModels`): lo stile 0 dei modelli di armi e motori in rete usa
+  `AEyeNetState::HostFaction` (la fazione di chi possiede la nave-casa), da solo la tua. Nell'editor si legge
+  "DELLA NAVE (SEGUACI/FEDELI/FNORD)".
+- Corretto: chi entra in rete lontano dalla nave non montava i modelli e non riprovava piu' (la zona non caricata sembrava
+  piena). Ora i pezzi in zone non caricate si riprovano ogni 2 s.
+- Prova `-EyeDuoTest` con `-EyeFaction=0` (chi ospita) e `-EyeFaction=2` (chi entra): tutti e due stile 1 (Seguaci), 72 pezzi.
