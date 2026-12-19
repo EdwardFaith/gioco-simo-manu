@@ -59,6 +59,17 @@ public:
 	/** (Claude di Simo) V: vista dalla cabina (come la plancia della nave-casa) invece che da fuori. */
 	/** (Claude di Simo) posata a terra (per la rinascita accanto alla nave). */
 	bool IsLanded() const { return bLanded; }
+	/** (Claude di Simo) SCUDO e SCAFO (0..100): lo scudo prende i colpi finche' regge, poi lo scafo; a zero esplode. */
+	float GetHull() const { return bLocal ? Hull : (float)NetLast.Hull; }
+	float GetShield() const { return bLocal ? Shield : (float)NetLast.Shield; }
+	/** Si puo' colpire (non agganciata alla nave-casa, non posata: li' i blocchi sono nel mondo). */
+	bool CanBeHit() const;
+	/** Il punto (mondo) e' dentro i suoi blocchi? */
+	bool HitsHull(const FVector& At) const;
+	/** Un colpo: se e' di un altro giocatore lo manda al suo computer (rete). */
+	void TakeHit(float Amount, const FVector& At);
+	/** Il colpo sulla nave di questo computer. */
+	void ApplyHit(float Amount, const FVector& At);
 	/** (Claude di Simo) la cabina di guida standard: gli occhi del pilota seduto e il sedile (pavimento, orientamento). */
 	FVector GetCockpitEye() const;
 	void GetSeat(FVector& OutFloor, FQuat& OutRot) const;
@@ -163,6 +174,14 @@ private:
 	float NetClock = 0.f;
 	float NetAge = 0.f;
 	FEyeNetWing NetLast;
+	float Hull = 100.f;
+	float Shield = 100.f;
+	float ShieldDelay = 0.f;
+	bool bGone = false;   // esplosa: si manda "non c'e' piu'" e si toglie
+	void Explode();
+	bool bFalling = false;   // motori abbattuti: precipita e scoppia a terra
+	float FallTime = 0.f;
+	void UpdateFall(float Dt);
 	bool bMeshHidden = false;
 	// ATTERRAGGIO VERO
 	TMap<FIntVector, uint8> Cells;      // i blocchi della nave (voxel della nave)

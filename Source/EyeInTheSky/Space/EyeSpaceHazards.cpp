@@ -506,8 +506,9 @@ void AEyeSpaceHazards::UpdateBolts(float Dt)
 		if (bShip && FMath::PointDistToSegment(Ship, Prev, B.Pos) < ShipR)
 		{
 			AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
-			// (Claude di Simo) i colpi nemici non fanno danni alla nave (ne' alla navetta): si esplorano i pianeti in pace
-			(void)P;
+			// (Claude di Simo) i colpi dei caccia tornano a fare danni: prima lo scudo, poi lo scafo (navetta o nave-casa)
+			if (AEyeWingShip* PW = P ? AEyeWingShip::PilotedBy(P) : nullptr) { PW->ApplyHit(6.f, B.Pos); }
+			else if (AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying()) { HB->DamageShip(3.f, B.Pos); }
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(B.Pos, -B.Vel.GetSafeNormal(), 16, FLinearColor(1.f, 0.4f, 0.1f), 1500.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_hit"), B.Pos, 1.f, 1.f, 9000.f); }
 			AEyeSurvivor::Shake(this, B.Pos, 0.4f, 5000.f);

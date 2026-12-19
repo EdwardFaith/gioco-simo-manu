@@ -203,6 +203,9 @@ public:
 	/** (Claude di Simo) il cannoniere del carro spara: il server lo gira a chi muove il carro. */
 	UFUNCTION(Server, Reliable) void Server_GunnerFire(AActor* Vehicle, FVector_NetQuantizeNormal Dir);
 	UFUNCTION(Client, Reliable) void Client_GunnerFire(AActor* Vehicle, FVector_NetQuantizeNormal Dir, AActor* Gunner);
+	/** (Claude di Simo) un colpo sulla navetta di un altro giocatore: il server lo passa al suo padrone. */
+	UFUNCTION(Server, Reliable) void Server_WingHit(int32 WingOwner, float Amount, FVector_NetQuantize At);
+	UFUNCTION(Client, Reliable) void Client_WingHit(float Amount, FVector_NetQuantize At);
 	/** Il veicolo che guidi: dove sta. */
 	UFUNCTION(Server, Unreliable) void Server_VehicleState(AActor* Vehicle, const FEyeNetVehicle& State);
 	/** Hai sparato: gli altri vedono e sentono. */

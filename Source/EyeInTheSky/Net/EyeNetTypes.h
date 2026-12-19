@@ -146,6 +146,8 @@ struct FEyeNetShip
 	UPROPERTY() FIntVector LandOff = FIntVector::ZeroValue;
 	/** Lo scafo (0..100) e se la nave e' un relitto che precipita (o si e' appena schiantata). */
 	UPROPERTY() uint8 Hull = 100;
+	/** (Claude di Simo) lo scudo (0..100): finche' c'e', i colpi non toccano scafo e blocchi. */
+	UPROPERTY() uint8 Shield = 100;
 	UPROPERTY() bool bWreck = false;
 	/** SISTEMA: il viaggio fra i pianeti (-1 nessuno; 100 l'Occhio), a che punto e quanto dura. */
 	UPROPERTY() int16 Warp = -1;
@@ -173,6 +175,9 @@ struct FEyeNetWing
 	UPROPERTY() int8 Dock = -1;
 	/** Posata a terra: i suoi blocchi sono nel mondo (la mesh si nasconde). */
 	UPROPERTY() bool bLanded = false;
+	/** (Claude di Simo) scafo e scudo della navetta (0..100). */
+	UPROPERTY() uint8 Hull = 100;
+	UPROPERTY() uint8 Shield = 100;
 };
 
 /** Lo stato di un veicolo, come lo vede chi non lo guida. */

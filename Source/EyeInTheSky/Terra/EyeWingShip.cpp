@@ -22,6 +22,7 @@
 #include "Misc/CommandLine.h"
 #include "HAL/PlatformMisc.h"
 #include "UnrealClient.h"
+#include "Engine/DamageEvents.h"
 
 using namespace EyeTerra;
 
@@ -344,6 +345,9 @@ void AEyeWingShip::TickLocal(float Dt)
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	GunReady -= Dt;
+	// (Claude di Simo) lo scudo si ricarica 4 s dopo l'ultimo colpo
+	if (ShieldDelay > 0.f) { ShieldDelay -= Dt; } else if (Shield < 100.f) { Shield = FMath::Min(100.f, Shield + 10.f * Dt); }
+	if (bFalling) { UpdateFall(Dt); return; }
 	FVector C; FQuat Q;
 	if (Dock >= 0)
 	{
@@ -935,7 +939,7 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 	NetClock = 0.f;
 	FEyeNetWing W;
 	W.Owner = EyeNet::LocalPlayerId(this);
-	W.bOut = true;
+	W.bOut = !bGone;   // (Claude di Simo) esplosa: sparisce anche dagli altri
 	W.Pos = Pos;
 	W.Yaw = Rot.Yaw;
 	W.Pitch = Rot.Pitch;
@@ -944,6 +948,8 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 	W.bPiloted = bPiloted;
 	W.Dock = (int8)Dock;
 	W.bLanded = bLanded;
+	W.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(Hull), 0, 100);
+	W.Shield = (uint8)FMath::Clamp(FMath::RoundToInt(Shield), 0, 100);
 	if (!EyeNet::IsClient(this))
 	{
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->SetWing(W); }
@@ -2006,5 +2012,163 @@ void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
 		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: fine"));
 		FGenericPlatformMisc::RequestExit(false);
 		Step = 10;
+	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) SCUDO, SCAFO, ESPLOSIONE: le navi dei giocatori si distruggono, anche guidate
+// ----------------------------------------------------------------------
+bool AEyeWingShip::CanBeHit() const
+{
+	if (bGone || IsActorBeingDestroyed()) { return false; }
+	return bLocal ? (Dock < 0 && !bLanded) : (NetLast.Dock < 0 && !NetLast.bLanded);
+}
+
+bool AEyeWingShip::HitsHull(const FVector& At) const
+{
+	if (!CanBeHit() || FVector::DistSquared(At, Pos) > FMath::Square(WingLen * VoxelSize)) { return false; }
+	const FVector L = Rot.UnrotateVector(At - Pos) / VoxelSize + CenterLocal();
+	const FIntVector C(FMath::FloorToInt(L.X), FMath::FloorToInt(L.Y), FMath::FloorToInt(L.Z));
+	for (int32 x = -1; x <= 1; ++x) for (int32 y = -1; y <= 1; ++y) for (int32 z = -1; z <= 1; ++z)
+	{
+		if (Cells.Contains(C + FIntVector(x, y, z))) { return true; }
+	}
+	return false;
+}
+
+void AEyeWingShip::TakeHit(float Amount, const FVector& At)
+{
+	if (!CanBeHit() || Amount <= 0.f) { return; }
+	if (bLocal) { ApplyHit(Amount, At); return; }
+	// la nave di un altro: qui solo il lampo (scudo) o il fumo; il danno lo conta il suo computer
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		if (NetLast.Shield > 0) { FX->Flash(At, FLinearColor(0.3f, 0.7f, 1.f), 14.f, 2200.f, 0.25f); }
+		else { FX->Fireball(At, 220.f); }
+	}
+	if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_WingHit(OwnerId, Amount, At); }
+}
+
+void AEyeWingShip::ApplyHit(float Amount, const FVector& At)
+{
+	if (!bLocal || !CanBeHit() || bFalling) { return; }
+	ShieldDelay = 4.f;
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	if (Shield > 0.f)
+	{
+		Shield = FMath::Max(0.f, Shield - Amount * 1.5f);
+		if (FX)
+		{
+			FX->Flash(At, FLinearColor(0.3f, 0.7f, 1.f), 14.f, 2200.f, 0.25f);
+			FX->Sparks(At, (At - Pos).GetSafeNormal(), 14, FLinearColor(0.4f, 0.8f, 1.f), 1000.f);
+		}
+		if (Shield <= 0.f && Me && Pilot.Get() == Me) { Me->ShowMessage(TEXT("SCUDO GIU'! ORA I COLPI BUCANO LO SCAFO"), 2.5f, true); }
+	}
+	else
+	{
+		Hull = FMath::Max(0.f, Hull - Amount);
+		if (FX)
+		{
+			FX->Fireball(At, 220.f);
+			FX->Smoke(At, 3, 120.f, FLinearColor(0.2f, 0.19f, 0.18f), 2.5f, 30.f);
+		}
+		AEyeSurvivor::Shake(this, At, 0.4f, 6000.f);
+		if (Hull <= 0.f)
+		{
+			// MOTORI ABBATTUTI: nello spazio scoppia subito, in cielo precipita e scoppia a terra
+			if (AEyeTerraSpace::InOrbit(this)) { Explode(); return; }
+			bFalling = true;
+			FallTime = 0.f;
+			bHyper = false;
+			bAutopilot = false;
+			Throttle = 0.f;
+			if (Engine) { Engine->SetIntensity(0.f); }
+			if (Me && Pilot.Get() == Me) { Me->ShowMessage(TEXT("MOTORI ABBATTUTI! LA NAVE PRECIPITA"), 3.f, true); }
+			UE_LOG(LogTemp, Display, TEXT("EyeWing: motori abbattuti, precipita"));
+		}
+	}
+	SendNet(0.f, true);
+}
+
+void AEyeWingShip::Explode()
+{
+	if (bGone) { return; }
+	bGone = true;
+	UE_LOG(LogTemp, Display, TEXT("EyeWing: la navetta di %d e' esplosa"), OwnerId);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		for (int32 i = 0; i < 5; ++i) { FX->Fireball(Pos + FMath::VRand() * 500.f, 600.f); }
+		FX->Smoke(Pos, 8, 400.f, FLinearColor(0.15f, 0.14f, 0.13f), 5.f, 60.f);
+		FX->Flash(Pos, FLinearColor(1.f, 0.5f, 0.15f), 40.f, 20000.f, 0.6f);
+	}
+	Sfx(this, TEXT("explosion_near"), Pos, 1.f, 0.7f);
+	AEyeSurvivor::Shake(this, Pos, 1.f, 20000.f);
+	// il pilota salta fuori: sulla nave-casa se vola, se no a terra; nello spazio senza nave-casa non si salva
+	if (AEyeSurvivor* P = Pilot.Get())
+	{
+		bPiloted = false;
+		Pilot.Reset();
+		P->SetRiding(false);
+		const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+		FPointDamageEvent Ev;
+		Ev.ShotDirection = FVector::UpVector;
+		if (B && B->IsFlying())
+		{
+			P->Teleport(B->FlyPoint(B->ShipPoint(FVector(30.f, 10.f, 15.05f))));
+			Ev.Damage = 30.f;
+		}
+		else if (!AEyeTerraSpace::InOrbit(this))
+		{
+			FVector Dest = Pos;
+			Dest.Z = GroundZ(this, Pos) + 5.f;
+			P->Teleport(Dest);
+			Ev.Damage = 40.f;
+		}
+		else
+		{
+			Ev.Damage = 10000.f;
+		}
+		P->TakeDamage(Ev.Damage, Ev, nullptr, this);
+		P->ShowMessage(TEXT("LA TUA NAVE E' ESPLOSA! U PER CHIAMARNE UN'ALTRA"), 4.f, true);
+	}
+	SendNet(0.f, true);
+	Destroy();
+}
+
+// (Claude di Simo) la navetta coi motori abbattuti: cade avvitandosi col fumo, e scoppia quando tocca terra
+void AEyeWingShip::UpdateFall(float Dt)
+{
+	FallTime += Dt;
+	Vel.Z -= 1800.f * Dt;
+	Vel.X *= FMath::Max(0.f, 1.f - 0.3f * Dt);
+	Vel.Y *= FMath::Max(0.f, 1.f - 0.3f * Dt);
+	Pos += Vel * Dt;
+	Rot.Roll += 120.f * Dt;
+	Rot.Pitch = FMath::FInterpTo(Rot.Pitch, -45.f, Dt, 0.8f);
+	ApplyTransform();
+	static float SmokeT = 0.f;
+	SmokeT -= Dt;
+	if (SmokeT <= 0.f)
+	{
+		SmokeT = 0.08f;
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			const FVector Tail = LocalToWorld(FVector(-4.f, WingW * 0.5f, 6.f));
+			FX->Smoke(Tail, 2, 220.f, FLinearColor(0.1f, 0.1f, 0.1f), 4.f, 40.f);
+			if (FMath::FRand() < 0.3f) { FX->Fireball(Tail, 160.f); }
+		}
+	}
+	SendNet(Dt, false);
+	const float Above = Pos.Z - GroundZ(this, Pos);
+	bool bGround = Above < 250.f;
+	if (!bGround)
+	{
+		if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { bGround = VW->IsSolid(AEyeVoxelWorld::ToVoxel(Pos - FVector(0.f, 0.f, 200.f))); }
+	}
+	if (bGround || FallTime > 30.f)
+	{
+		if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(Pos, 500.f, 120.f, this); }
+		Explode();
 	}
 }

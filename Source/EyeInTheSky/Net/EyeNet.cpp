@@ -20,6 +20,7 @@
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerState.h"
+#include "Terra/EyeWingShip.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "OnlineSubsystem.h"
@@ -1025,4 +1026,29 @@ void UEyeSessions::InviteFriends()
 	{
 		Status = TEXT("GLI INVITI FUNZIONANO SOLO CON STEAM APERTO E LA PARTITA OSPITATA.");
 	}
+}
+
+// (Claude di Simo) COLPI FRA GIOCATORI: chi colpisce la navetta di un altro manda il colpo al suo padrone
+void AEyeTerraController::Server_WingHit_Implementation(int32 WingOwner, float Amount, FVector_NetQuantize At)
+{
+	Amount = FMath::Clamp(Amount, 0.f, 200.f);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AEyeTerraController* C = Cast<AEyeTerraController>(It->Get());
+		if (!C || !C->PlayerState || C->PlayerState->GetPlayerId() != WingOwner) { continue; }
+		if (C->IsLocalController())
+		{
+			if (AEyeWingShip* W = AEyeWingShip::Mine(this)) { W->ApplyHit(Amount, At); }
+		}
+		else
+		{
+			C->Client_WingHit(Amount, At);
+		}
+		return;
+	}
+}
+
+void AEyeTerraController::Client_WingHit_Implementation(float Amount, FVector_NetQuantize At)
+{
+	if (AEyeWingShip* W = AEyeWingShip::Mine(this)) { W->ApplyHit(Amount, At); }
 }

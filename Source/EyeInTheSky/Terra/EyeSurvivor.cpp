@@ -10,6 +10,7 @@
 #include "Terra/EyeMissions.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeGiant.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraPlaces.h"
@@ -1299,6 +1300,92 @@ void AEyeSurvivor::UpdateRideTest()
 	}
 }
 
+// PROVA (Claude di Simo) -EyeShipShotTest: la cannonata della nave colpisce un carro e un nemico (prima li attraversava)
+void AEyeSurvivor::UpdateShipShotTest()
+{
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeShipShotTest"));
+	if (!bOn || bRemote || !IsReady() || bDead) { return; }
+	static float T = 0.f;
+	static int32 Ph = 0;
+	static TWeakObjectPtr<AEyeVehicle> Tank;
+	static TWeakObjectPtr<AEyeTerraEnemy> Foe;
+	T += GetWorld()->GetDeltaSeconds();
+	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	if (!Sp) { return; }
+	const FVector Eye = GetEye();
+	if (Ph == 0 && T > 16.f)
+	{
+		const FVector Fw = FRotator(0.f, Yaw, 0.f).Vector();
+		Tank = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, GetActorLocation() + Fw * 3000.f, Yaw);
+		SetView(Yaw, -3.f);
+		Ph = 1;
+	}
+	else if (Ph == 1 && T > 18.f && Tank.IsValid())
+	{
+		const FVector To = Tank->GetActorLocation() + FVector(0, 0, 110.f);
+		const FVector From = Eye + (To - Eye).GetSafeNormal() * 300.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: carro a %.0f m, vita %.2f"), FVector::Dist(From, To) / 100.f, Tank->GetHealth01());
+		Sp->FireCannonball(From, (To - From).GetSafeNormal() * 16000.f, true);
+		Ph = 2;
+	}
+	else if (Ph == 2 && T > 18.25f) { FScreenshotRequest::RequestScreenshot(TEXT("ShipShot_Tank"), true, false); Ph = 3; }
+	else if (Ph == 3 && T > 19.5f && Tank.IsValid())
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: carro dopo il colpo, vita %.2f, distrutto %d"), Tank->GetHealth01(), Tank->IsWrecked() ? 1 : 0);
+		float Best = 1e9f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead()) { continue; }
+			const float D = FVector::Dist(It->GetCenter(), Eye);
+			if (D > 1500.f && D < Best) { Best = D; Foe = *It; }
+		}
+		if (Foe.IsValid())
+		{
+			const FVector To = Foe->GetCenter();
+			const FVector From = Eye + (To - Eye).GetSafeNormal() * 300.f;
+			UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: nemico %s a %.0f m"), *Foe->GetName(), Best / 100.f);
+			Sp->FireCannonball(From, (To - From).GetSafeNormal() * 16000.f, true);
+		}
+		Ph = 4;
+	}
+	else if (Ph == 4 && T > 21.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: nemico colpito -> morto %d"), Foe.IsValid() ? (Foe->IsDead() ? 1 : 0) : 1);
+		// la navetta: i nemici la colpiscono, prima lo scudo poi lo scafo, poi esplode
+		AEyeWingShip::DebugCall(this, GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 5000.f + FVector(0, 0, 6000.f));
+		Ph = 5;
+	}
+	else if (Ph == 5 && T > 22.f)
+	{
+		static float NextShot = 0.f;
+		static bool bPhoto = false;
+		AEyeWingShip* W = AEyeWingShip::Mine(this);
+		if (!W)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: navetta esplosa a %.1f s"), T);
+			FScreenshotRequest::RequestScreenshot(TEXT("ShipShot_WingBoom"), true, false);
+			Ph = 6;
+		}
+		else if (T > NextShot)
+		{
+			NextShot = T + 0.5f;
+			const FVector To = W->GetPos();
+			const FVector From = To + FVector(2500.f, 1200.f, 300.f);
+			Sp->FireCannonball(From, (To - From).GetSafeNormal() * 9000.f, false);
+			UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: navetta scudo %.0f scafo %.0f"), W->GetShield(), W->GetHull());
+			if (!bPhoto && W->GetShield() < 60.f && W->GetShield() > 0.f) { bPhoto = true; FScreenshotRequest::RequestScreenshot(TEXT("ShipShot_WingShield"), true, false); }
+			static bool bFallPhoto = false;
+			if (!bFallPhoto && W->GetHull() <= 0.f) { bFallPhoto = true; SetView(Yaw, 25.f); FScreenshotRequest::RequestScreenshot(TEXT("ShipShot_WingFall"), true, false); }
+		}
+		if (T > 70.f) { UE_LOG(LogTemp, Display, TEXT("EyeShipShotTest: navetta ancora intera (scafo %.0f)"), W ? W->GetHull() : -1.f); Ph = 6; }
+	}
+	else if (Ph == 6 && T > 74.f)
+	{
+		FPlatformMisc::RequestExit(false);
+		Ph = 7;
+	}
+}
+
 void AEyeSurvivor::UpdateUiTest()
 {
 	// PROVA (Claude di Simo) -EyeUiTest: foto del gioco, della scritta [F] davanti al ragno e di ogni scheda del suo menu
@@ -1739,7 +1826,9 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	// i veicoli sono solidi: non ci si passa attraverso (se lo spostamento non entra in un muro)
 	{
 		FVector Pushed = Feet;
-		if (AEyeVehicle::PushOut(this, Pushed, Radius) && !W->BoxBlocked(Pushed, Half))
+		// (Claude di Simo) anche le gambe dei giganti
+		const bool bGiantPush = AEyeGiant::PushOut(this, Pushed, Radius);
+		if ((AEyeVehicle::PushOut(this, Pushed, Radius) || bGiantPush) && !W->BoxBlocked(Pushed, Half))
 		{
 			const FVector D = Pushed - Feet;
 			Feet = Pushed;
@@ -2115,6 +2204,10 @@ void AEyeSurvivor::Fire()
 		FVector HordeHit = FVector::ZeroVector;
 		int32 HordeId = -1;
 		const bool bHordeHit = !PirateShip && !bSkyHit && !bSeaHit && AEyeHorde::RayHit(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), HordeHit, HordeId, GetFaction());
+		// (Claude di Simo) i veicoli (carri, jeep, auto): prima i colpi li attraversavano
+		float VehDist = 0.f;
+		const AActor* MyRide = PassengerOf.IsValid() ? (const AActor*)PassengerOf.Get() : (const AActor*)GetDriving();
+		AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bSeaHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), VehDist, MyRide);
 		if (PirateShip)
 		{
 			End = PirateHit;
@@ -2137,6 +2230,19 @@ void AEyeSurvivor::Fire()
 		{
 			End = HordeHit;
 			if (G.Explode <= 0.f) { AEyeHorde::HitUnit(this, HordeId, G.Damage, HordeHit, this); }   // i razzi: li prende Detonate qui sotto
+			bAnyHit = true;
+		}
+		else if (HitVeh)
+		{
+			End = Eye + Dir * VehDist;
+			if (G.Explode <= 0.f)
+			{
+				FHitResult VH;
+				VH.ImpactPoint = End;
+				VH.Location = End;
+				FPointDamageEvent VEv(G.Damage, VH, Dir, nullptr);
+				HitVeh->TakeDamage(G.Damage, VEv, GetController(), this);
+			}
 			bAnyHit = true;
 		}
 		else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
@@ -2847,6 +2953,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	ReadInput(Dt);
 	UpdateUiTest();   // prova -EyeUiTest (anche coi menu aperti)
 	UpdateRideTest();   // prova -EyeRideTest (passeggeri in rete)
+	UpdateShipShotTest();   // prova -EyeShipShotTest
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)

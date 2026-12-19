@@ -35,6 +35,11 @@ public:
 	float GetHealth() const;
 	FString GetGiantName() const { return TEXT("GIGANTE"); }
 	int32 GetCellCount() const { return CellsNow; }
+	/** (Claude di Simo) spento (gli occhi distrutti, le gambe intere): sta fermo e ci si sale (F ai piedi). */
+	bool IsOff() const { return bOff; }
+	bool IsPiloted() const { return Pilot.IsValid(); }
+	/** (Claude di Simo) i giganti sono SOLIDI: chi cammina non passa nelle gambe (come AEyeVehicle::PushOut). */
+	static bool PushOut(const UObject* Ctx, FVector& Feet, float Radius);
 
 private:
 	struct FPart
@@ -69,4 +74,16 @@ private:
 	float LastSin = 0.f;
 	bool bDead = false;
 	bool bSeen = false;
+	// (Claude di Simo) a pezzi: gamba spezzata = cade; occhi spenti = si ferma e si guida
+	bool bOff = false;
+	int32 LegStart[2] = { 0, 0 };
+	TWeakObjectPtr<class AEyeSurvivor> Pilot;
+	float BeamCool = 0.f;
+	float PromptCool = 0.f;
+	void CheckParts(AActor* By);
+	void Pose(float S, float HeadPitch);
+	void UpdatePilot(float Dt, class AEyeSurvivor* P, class APlayerController* PC);
+	void LeavePilot(bool bThrown);
+	static void UpdatePilotTest(UObject* Ctx, float Dt);   // prova -EyeGiantPilotTest
+	static bool bTestWalk, bTestFire;
 };

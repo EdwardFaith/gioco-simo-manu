@@ -1562,6 +1562,12 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	{
 		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { if (NS->Ship.bFlying) { return; } }
 	}
+	// (Claude di Simo) LE CHIAVI: solo chi ospita fa decollare la nave-casa
+	if (By && EyeNet::IsClient(this))
+	{
+		By->ShowMessage(TEXT("NON E' LA TUA NAVE: LA NAVE-CASA LA GUIDA CHI OSPITA (LA TUA E' LA NAVETTA, TASTO U)"), 3.f, true);
+		return;
+	}
 	RefitBridge();
 	LaunchCells();
 	if (!bFlying)
@@ -1780,7 +1786,7 @@ void AEyeTerraBase::LaunchCells()
 			SkinPts = MoveTemp(Few);
 		}
 	}
-	ShipHull = 100.f;
+	ShipHull = 100.f; ShipShield = 100.f;
 	bWrecking = false;
 	bLastLandWreck = false;
 	FlySpeed = 0.f;
@@ -2062,6 +2068,7 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.bSeated = bSeated;
 	S.LandOff = LastLandOff;
 	S.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(ShipHull), 0, 100);
+	S.Shield = (uint8)FMath::Clamp(FMath::RoundToInt(ShipShield), 0, 100);
 	S.bWreck = bWrecking || bLastLandWreck;
 	// SISTEMA: il viaggio fra i pianeti (chi e' a bordo vede lo stesso sistema che corre)
 	S.Warp = WarpTime >= 0.f && WarpLength > 3.f ? (int16)WarpTarget : (int16)-1;
@@ -2129,6 +2136,7 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		ShipVel = S.Vel;
 		bHyper = S.bHyper;
 		ShipHull = S.Hull;
+		ShipShield = S.Shield;
 		// SISTEMA: il viaggio lo fa il pilota; qui si segue il suo orologio
 		if (S.Warp >= 0 && S.WarpT < S.WarpLen - 0.3f && (WarpTime < 0.f || WarpTarget != S.Warp || FMath::Abs(WarpTime - S.WarpT) > 1.f))
 		{
@@ -2266,6 +2274,8 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 	{
 		return;
 	}
+	// (Claude di Simo) LO SCUDO: finche' regge, i colpi (non gli urti) non toccano lo scafo
+	if (!bCollision && ShieldTakes(Amount, At)) { SendNetShip(0.f, true); return; }
 	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
 	Amount *= 0.6f;   // (Claude di Simo) FACILE: la nave regge di piu
 	const float Was = ShipHull;
@@ -2400,6 +2410,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			{
 				Me->ShowMessage(TEXT("IN PLANCIA C'E' GIA' UN PILOTA: FAI DA EQUIPAGGIO (F AI CANNONI)"), 2.5f);
 			}
+			else if (EyeNet::IsClient(this))
+			{
+				// (Claude di Simo) LE CHIAVI: la nave-casa e' di chi ospita, solo lui la guida
+				Me->ShowMessage(TEXT("NON E' LA TUA NAVE: LA NAVE-CASA LA GUIDA CHI OSPITA (LA TUA E' LA NAVETTA, TASTO U)"), 3.f, true);
+			}
 			else if (!Me->CheckPilotVisor())
 			{
 				// (Claude di Simo) senza visore non si guida: l'avviso lo spiega
@@ -2509,6 +2524,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			UE_LOG(LogTemp, Display, TEXT("EyeShip: fuori dal pianeta (era a quota %.0f)"), Alt);
 			SendNetShip(0.f, true);
 		}
+		// (Claude di Simo) lo scudo si ricarica 4 s dopo l'ultimo colpo (in 10 s e' pieno)
+		if (ShieldDelay > 0.f) { ShieldDelay -= Dt; }
+		else if (ShipShield < 100.f && !bWrecking) { ShipShield = FMath::Min(100.f, ShipShield + 10.f * Dt); }
 		if (HullFixDelay > 0.f && !bInside)
 		{
 			HullFixDelay -= Dt;
@@ -3150,4 +3168,27 @@ void AEyeTerraBase::SpaceImpact(const FVector& Normal, float Push)
 float AEyeTerraBase::GetShipRadius() const
 {
 	return FMath::Max3(ShipMax.X - ShipMin.X, ShipMax.Y - ShipMin.Y, ShipMax.Z - ShipMin.Z) * VoxelSize * 0.45f;
+}
+
+// (Claude di Simo) LO SCUDO della nave-casa: prende il colpo al posto dello scafo, con un lampo azzurro
+bool AEyeTerraBase::ShieldTakes(float Amount, const FVector& At)
+{
+	ShieldDelay = 4.f;
+	if (ShipShield <= 0.f)
+	{
+		return false;
+	}
+	const bool bWasUp = ShipShield > 0.f;
+	ShipShield = FMath::Max(0.f, ShipShield - Amount * 1.5f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(At, FLinearColor(0.3f, 0.7f, 1.f), 14.f, 2600.f, 0.25f);
+		FX->Sparks(At, (At - GetShipCenter()).GetSafeNormal(), 18, FLinearColor(0.4f, 0.8f, 1.f), 1200.f);
+	}
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("explosion_near"), At, 0.5f, 1.5f, 9000.f); }
+	if (bWasUp && ShipShield <= 0.f)
+	{
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Scudo giu'! Ora i colpi bucano lo scafo.")); }
+	}
+	return true;
 }

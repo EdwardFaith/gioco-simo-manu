@@ -489,6 +489,12 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 	{
 		return;
 	}
+	// (Claude di Simo) LO SCUDO: finche' regge, nessun blocco salta (il colpo lo prende lui)
+	if (ShipShield > 0.f)
+	{
+		if (IsShipOwner()) { DamageShip(Radius / 25.f, WorldPos); } else { ShieldTakes(0.f, WorldPos); }
+		return;
+	}
 	const FVector L = FlyLocal(WorldPos);
 	const int32 R = FMath::CeilToInt(Radius / VoxelSize);
 	const FIntVector C = AEyeVoxelWorld::ToVoxel(L);

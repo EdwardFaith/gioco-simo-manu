@@ -1168,6 +1168,28 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	// (Claude di Simo) SCUDO e SCAFO della nave che guidi (la navetta, o la nave-casa in volo): due barre in basso
+	{
+		const AEyeSurvivor* BarMe = Cast<AEyeSurvivor>(GetOwningPawn());
+		const AEyeWingShip* BarW = AEyeWingShip::Mine(this);
+		const AEyeTerraBase* BarB = AEyeTerraBase::Get(this);
+		float Sh = -1.f, Hu = -1.f;
+		if (BarW && BarMe && AEyeWingShip::PilotedBy(BarMe) == BarW) { Sh = BarW->GetShield(); Hu = BarW->GetHull(); }
+		else if (BarB && BarB->IsFlying() && !BarB->IsWrecking()) { Sh = BarB->GetShipShield(); Hu = BarB->GetShipHull(); }
+		if (Hu >= 0.f)
+		{
+			const float BW = 360.f * U, BX = SW * 0.5f - BW * 0.5f;
+			const float Y1 = SH - 232.f * U, Y2 = SH - 212.f * U;
+			const FLinearColor ShC(0.3f, 0.7f, 1.f), HuC = Hu < 25.f ? FLinearColor(1.f, 0.15f, 0.1f) : FLinearColor(0.9f, 0.85f, 0.8f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), BX, Y1, BW, 12.f * U);
+			DrawRect(ShC, BX, Y1, BW * FMath::Clamp(Sh / 100.f, 0.f, 1.f), 12.f * U);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), BX, Y2, BW, 12.f * U);
+			DrawRect(HuC, BX, Y2, BW * FMath::Clamp(Hu / 100.f, 0.f, 1.f), 12.f * U);
+			const float LW = TextWidth(TEXT("SCUDO 100"), 0.5f * U) + 12.f * U;
+			Text(FString::Printf(TEXT("SCUDO %d"), FMath::RoundToInt(Sh)), BX - LW, Y1 - 4.f * U, ShC, 0.5f * U);
+			Text(FString::Printf(TEXT("SCAFO %d"), FMath::RoundToInt(Hu)), BX - LW, Y2 - 4.f * U, HuC, 0.5f * U);
+		}
+	}
 	// La nave-casa in volo: quota, velocita', autopilota
 	if (const AEyeTerraBase* SB = AEyeTerraBase::Get(this); SB && SB->IsFlying())
 	{

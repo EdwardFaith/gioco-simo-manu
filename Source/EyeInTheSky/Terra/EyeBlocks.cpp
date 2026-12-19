@@ -265,7 +265,7 @@ namespace EyeBlocks
 		PM->SetCastShadow(true);
 		PM->bUseAsyncCooking = true;
 		PM->RegisterComponent();
-		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // (Claude di Simo) disegno locale: non scorre quando si muove
 		PM->SetCustomPrimitiveDataFloat(9, 1.f);   // niente curva del pianeta
 		PM->bNeverDistanceCull = true;             // le navi in cielo si vedono anche da lontano
 		PM->Res = Res;
@@ -292,7 +292,7 @@ namespace EyeBlocks
 		PM->bUseAsyncCooking = true;
 		PM->bNeverDistanceCull = true;
 		PM->RegisterComponent();
-		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_Voxel")));
+		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // (Claude di Simo) disegno locale: non scorre quando si muove
 		PM->SetCustomPrimitiveDataFloat(9, 1.f);
 		PM->Res = Res;
 		return PM;

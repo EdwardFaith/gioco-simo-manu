@@ -1,5 +1,6 @@
 // EYE IN THE SKY - FASE E: il gigante a blocchi. Vedi EyeGiant.h.
 #include "Terra/EyeGiant.h"
+#include "Core/EyeAssets.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -13,6 +14,10 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
+#include "UnrealClient.h"
+#include "InputCoreTypes.h"
+#include "Misc/CommandLine.h"
+#include "HAL/PlatformMisc.h"
 
 using namespace EyeTerra;
 
@@ -44,8 +49,8 @@ float AEyeGiant::GetHealth() const
 {
 	if (CellsStart <= 0 || bDead) { return 0.f; }
 	const float Body = FMath::Clamp((float(CellsNow) / CellsStart - 0.5f) / 0.5f, 0.f, 1.f);
-	const float Eyes = EyeStart > 0 ? FMath::Clamp((float(EyeNow) / EyeStart - 0.35f) / 0.65f, 0.f, 1.f) : 1.f;
-	return FMath::Min(Body, Eyes);
+	// (Claude di Simo) gli occhi non lo abbattono piu': lo SPENGONO (CheckParts); crolla per il corpo o una gamba
+	return Body;
 }
 
 void AEyeGiant::Fill(int32 Part, const FIntVector& A, const FIntVector& B, uint8 Type)
@@ -80,7 +85,7 @@ void AEyeGiant::Build()
 		M->SetCollisionResponseToAllChannels(ECR_Ignore);
 		M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);   // i proiettili lo colpiscono (AEyeSurvivor::Fire)
 		M->RegisterComponent();
-		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { M->SetMaterial(0, W->GetVoxelMaterial()); }
+		if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { M->SetMaterial(0, SM); M->SetCustomPrimitiveDataFloat(9, 1.f); } else if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { M->SetMaterial(0, W->GetVoxelMaterial()); }   // (Claude di Simo) disegno locale: non scorre camminando
 		Parts[p].Pivot = Pv;
 		Parts[p].Mesh = M;
 	}
@@ -126,6 +131,8 @@ void AEyeGiant::Build()
 	}
 	CellsNow = CellsStart;
 	EyeNow = EyeStart;
+	LegStart[0] = Parts[LegL].Cells.Num();
+	LegStart[1] = Parts[LegR].Cells.Num();
 }
 
 void AEyeGiant::Rebuild(int32 Part)
@@ -205,7 +212,7 @@ float AEyeGiant::TakeDamage(float Damage, const FDamageEvent& Event, AController
 	if (Event.IsOfType(FPointDamageEvent::ClassID)) { At = static_cast<const FPointDamageEvent&>(Event).HitInfo.ImpactPoint; }
 	else if (Event.IsOfType(FRadialDamageEvent::ClassID)) { At = static_cast<const FRadialDamageEvent&>(Event).Origin; }
 	Blast(At, FMath::Clamp(60.f + Damage * 3.f, 70.f, 400.f));
-	if (GetHealth() <= 0.f) { Collapse(DamageCauser); }
+	CheckParts(DamageCauser);
 	return Damage;
 }
 
@@ -216,13 +223,14 @@ void AEyeGiant::OnExplosion(const UObject* Ctx, const FVector& Center, float Rad
 	for (TActorIterator<AEyeGiant> It(W); It; ++It)
 	{
 		if (It->bDead || FVector::Dist(It->GetActorLocation(), Center) > Radius + 5000.f) { continue; }
-		if (It->Blast(Center, Radius * 0.8f) > 0 && It->GetHealth() <= 0.f) { It->Collapse(LocalPlayer(Ctx)); }
+		if (It->Blast(Center, Radius * 0.8f) > 0) { It->CheckParts(LocalPlayer(Ctx)); }
 	}
 }
 
 void AEyeGiant::Collapse(AActor* By)
 {
 	if (bDead) { return; }
+	LeavePilot(true);   // (Claude di Simo) chi lo guidava salta giu'
 	bDead = true;
 	DeadTime = 0.f;
 	UE_LOG(LogTemp, Display, TEXT("EyeGiant: crollato (blocchi %d di %d, occhi %d di %d)"), CellsNow, CellsStart, EyeNow, EyeStart);
@@ -278,6 +286,36 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	// (Claude di Simo) GUIDATO: lo muovi tu dalla testa
+	APlayerController* MyPC = GetWorld()->GetFirstPlayerController();
+	if (Pilot.IsValid())
+	{
+		UpdatePilot(Dt, Pilot.Get(), MyPC);
+		return;
+	}
+	// (Claude di Simo) SPENTO (o dei Fnord e tu sei Fnord): F ai piedi per salire in testa e guidarlo
+	const bool bMine = P->GetFaction() == 2;
+	if (bOff || bMine)
+	{
+		const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 2600.f;
+		PromptCool -= Dt;
+		if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL GIGANTE E GUIDALO"), 0.6f); }
+		if (bNear && MyPC && MyPC->WasInputKeyJustPressed(EKeys::F))
+		{
+			Pilot = P;
+			P->CloseMenu();
+			P->SetRiding(true);
+			P->ShowMessage(TEXT("GUIDI IL GIGANTE: W/S AVANTI-INDIETRO, A/D GIRA, CLIC RAGGIO DELL'OCCHIO, F SCENDI"), 6.f, true);
+			UE_LOG(LogTemp, Display, TEXT("EyeGiant: guidato dal giocatore"));
+			return;
+		}
+	}
+	if (bOff)
+	{
+		// fermo, un poco chinato, la testa giu'
+		Pose(0.f, -25.f);
+		return;
+	}
 	FVector Loc = GetActorLocation();
 	const bool bFriendly = P->GetFaction() == 2;   // Fnord
 	PreyTimer -= Dt;
@@ -297,17 +335,9 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	// il passo: gambe e braccia avanti e indietro, la testa ti guarda
 	const float S = FMath::Sin(2.f * PI * Phase);
-	if (Parts[LegL].Pivot) { Parts[LegL].Pivot->SetRelativeRotation(FRotator(S * 24.f, 0.f, 0.f)); }
-	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeRotation(FRotator(-S * 24.f, 0.f, 0.f)); }
-	if (Parts[ArmL].Pivot) { Parts[ArmL].Pivot->SetRelativeRotation(FRotator(-S * 20.f, 0.f, -6.f)); }
-	if (Parts[ArmR].Pivot) { Parts[ArmR].Pivot->SetRelativeRotation(FRotator(S * 20.f, 0.f, 6.f)); }
-	if (Parts[Torso].Pivot) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 2200.f + FMath::Abs(S) * 60.f)); }
-	if (Parts[Head].Pivot)
 	{
-		const FVector Eye = Parts[Head].Pivot->GetComponentLocation();
-		const float Pitch = FMath::Clamp((Tgt->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f);
-		Parts[Head].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 4000.f + FMath::Abs(S) * 60.f));
-		Parts[Head].Pivot->SetRelativeRotation(FRotator(Pitch, 0.f, 0.f));
+		const FVector Eye = Parts[Head].Pivot ? Parts[Head].Pivot->GetComponentLocation() : Loc;
+		Pose(S, FMath::Clamp((Tgt->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f));
 	}
 	if (bWalk && FMath::Sign(S) != FMath::Sign(LastSin))
 	{
@@ -366,6 +396,8 @@ AEyeGiant* AEyeGiant::SpawnAt(UWorld* World, const FVector& Feet, float Yaw)
 
 void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 {
+	static const bool bPilotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantPilotTest"));
+	if (bPilotTest) { UpdatePilotTest(Ctx, Dt); return; }
 	static float Next = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) ? 3.f : 180.f;
 	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
 	AEyeSurvivor* P = LocalPlayer(Ctx);
@@ -393,4 +425,226 @@ void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 	At.Z = W->GroundZ(At);
 	SpawnAt(World, At, (P->GetActorLocation() - At).Rotation().Yaw);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(Ctx)) { Bot->Say(TEXT("Senti la terra che trema? Un gigante. E' sulla mappa (M).")); }
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) A PEZZI, SOLIDO, GUIDABILE
+// ---------------------------------------------------------------------------
+void AEyeGiant::CheckParts(AActor* By)
+{
+	if (bDead) { return; }
+	// una gamba spezzata (meta' dei blocchi persi): cade a terra
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const int32 Now = Parts[i == 0 ? LegL : LegR].Cells.Num();
+		if (LegStart[i] > 0 && Now < LegStart[i] * 0.55f)
+		{
+			if (AEyeSurvivor* P = LocalPlayer(this)) { P->ShowMessage(TEXT("GAMBA SPEZZATA: IL GIGANTE CADE!"), 3.f, true); }
+			Collapse(By);
+			return;
+		}
+	}
+	// il corpo a pezzi: crolla
+	if (GetHealth() <= 0.f) { Collapse(By); return; }
+	// gli occhi spenti (testa e petto): si ferma, e ci si sale
+	if (!bOff && EyeStart > 0 && EyeNow < EyeStart * 0.35f)
+	{
+		bOff = true;
+		UE_LOG(LogTemp, Display, TEXT("EyeGiant: spento (occhi %d di %d)"), EyeNow, EyeStart);
+		if (AEyeSurvivor* P = LocalPlayer(this))
+		{
+			P->ShowMessage(TEXT("IL GIGANTE SI E' SPENTO! VAI AI SUOI PIEDI E PREMI F: E' TUO"), 4.f, true);
+			P->AddKill(500, TEXT("GIGANTE SPENTO"));
+		}
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(GetActorLocation() + FVector(0, 0, 4200.f), 6, 300.f, FLinearColor(0.12f, 0.12f, 0.12f), 6.f, 60.f); }
+	}
+}
+
+void AEyeGiant::Pose(float S, float HeadPitch)
+{
+	if (Parts[LegL].Pivot) { Parts[LegL].Pivot->SetRelativeRotation(FRotator(S * 24.f, 0.f, 0.f)); }
+	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeRotation(FRotator(-S * 24.f, 0.f, 0.f)); }
+	if (Parts[ArmL].Pivot) { Parts[ArmL].Pivot->SetRelativeRotation(FRotator(-S * 20.f, 0.f, -6.f)); }
+	if (Parts[ArmR].Pivot) { Parts[ArmR].Pivot->SetRelativeRotation(FRotator(S * 20.f, 0.f, 6.f)); }
+	if (Parts[Torso].Pivot) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 2200.f + FMath::Abs(S) * 60.f)); }
+	if (Parts[Head].Pivot)
+	{
+		Parts[Head].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 4000.f + FMath::Abs(S) * 60.f));
+		Parts[Head].Pivot->SetRelativeRotation(FRotator(HeadPitch, 0.f, 0.f));
+	}
+}
+
+void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!P || P->IsDead() || !PC || !W) { LeavePilot(false); return; }
+	if (PC->WasInputKeyJustPressed(EKeys::F) && !P->IsInMenu()) { LeavePilot(false); return; }
+	const bool bMenu = P->IsInMenu();
+	const float Fwd = bTestWalk ? 1.f : bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 0.6f : 0.f);
+	const float Turn = bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+	Heading += Turn * 35.f * Dt;
+	FVector Loc = GetActorLocation();
+	const bool bWalk = FMath::Abs(Fwd) > 0.f;
+	Phase += Dt * (bWalk ? 0.3f * FMath::Sign(Fwd) : 0.f);
+	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 600.f * Fwd * Dt; }
+	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
+	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
+	const float S = FMath::Sin(2.f * PI * Phase);
+	Pose(S, FMath::Clamp(P->GetView().Pitch, -35.f, 10.f));
+	if (bWalk && FMath::Sign(S) != FMath::Sign(LastSin))
+	{
+		AEyeSurvivor::Shake(this, Loc, 0.35f, 9000.f);
+		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), Loc, 0.5f, 0.45f, 40000.f); }
+	}
+	LastSin = S;
+	// il pilota sta nella testa: la vista e' quella del gigante
+	if (Parts[Head].Pivot)
+	{
+		P->Teleport(Parts[Head].Pivot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 250.f)));
+	}
+	// CLIC: il raggio dell'occhio, dove guardi (fino a 120 m)
+	BeamCool -= Dt;
+	if (!bMenu && BeamCool <= 0.f && (PC->IsInputKeyDown(EKeys::LeftMouseButton) || bTestFire))
+	{
+		BeamCool = 1.2f;
+		const FVector Eye = P->GetEye();
+		const FVector Dir = P->GetView().Vector();
+		FIntVector V; FVector Hit, N; float D = 0.f;
+		const FVector At = W->Raycast(Eye + Dir * 600.f, Dir, 12000.f, V, Hit, N, D) ? Hit : Eye + Dir * 12000.f;
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			for (int32 i = 1; i <= 8; ++i) { FX->Flash(FMath::Lerp(Eye + Dir * 600.f, At, i / 8.f), FLinearColor(1.f, 0.75f, 0.2f), 10.f, 1200.f, 0.15f); }
+		}
+		W->Detonate(At, 400.f, 220.f, P);
+	}
+}
+
+void AEyeGiant::LeavePilot(bool bThrown)
+{
+	AEyeSurvivor* P = Pilot.Get();
+	Pilot.Reset();
+	if (!P) { return; }
+	P->SetRiding(false);
+	FVector Dest = GetActorLocation() + FRotator(0.f, Heading + 90.f, 0.f).Vector() * 1800.f;
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { Dest.Z = W->GroundZ(Dest) + 5.f; }
+	P->Teleport(Dest);
+	P->ShowMessage(bThrown ? TEXT("IL GIGANTE CROLLA: SALTI GIU'!") : TEXT("SEI SCESO DAL GIGANTE (F AI PIEDI PER RISALIRE)"), 3.f, true);
+}
+
+bool AEyeGiant::PushOut(const UObject* Ctx, FVector& Feet, float Radius)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return false; }
+	bool bPushed = false;
+	for (TActorIterator<AEyeGiant> It(World); It; ++It)
+	{
+		const AEyeGiant* G = *It;
+		if (G->bDead || G->Pilot.Get() == Ctx || FVector::DistSquared2D(G->GetActorLocation(), Feet) > FMath::Square(3000.f)) { continue; }
+		// le gambe: due colonne (larghe 2,5 m) dal piede all'anca
+		for (int32 p : { (int32)LegL, (int32)LegR })
+		{
+			const USceneComponent* Hip = G->Parts[p].Pivot;
+			if (!Hip || G->Parts[p].Cells.Num() == 0) { continue; }
+			const FVector H = Hip->GetComponentLocation();
+			const FVector Foot = Hip->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, -2200.f));
+			if (Feet.Z > FMath::Max(H.Z, Foot.Z) || Feet.Z < FMath::Min(H.Z, Foot.Z) - 200.f) { continue; }
+			const float T = FMath::Clamp((Feet.Z - Foot.Z) / FMath::Max(1.f, H.Z - Foot.Z), 0.f, 1.f);
+			const FVector C = FMath::Lerp(Foot, H, T);
+			FVector2D D(Feet.X - C.X, Feet.Y - C.Y);
+			const float Min = 260.f + Radius;
+			if (D.SizeSquared() >= Min * Min) { continue; }
+			if (D.IsNearlyZero()) { D = FVector2D(1.f, 0.f); }
+			D = D.GetSafeNormal() * (Min + 1.f);
+			Feet.X = C.X + D.X;
+			Feet.Y = C.Y + D.Y;
+			bPushed = true;
+		}
+	}
+	return bPushed;
+}
+
+// PROVA (Claude di Simo) -EyeGiantPilotTest: occhi spenti -> si ferma; si guida (cammina, raggio); gamba rotta -> cade
+bool AEyeGiant::bTestWalk = false;
+bool AEyeGiant::bTestFire = false;
+void AEyeGiant::UpdatePilotTest(UObject* Ctx, float Dt)
+{
+	static float T = 0.f;
+	static int32 Ph = 0;
+	static TWeakObjectPtr<AEyeGiant> G;
+	static FVector Start;
+	AEyeSurvivor* P = LocalPlayer(Ctx);
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!P || !World || !P->IsReady()) { return; }
+	T += Dt;
+	auto Hit = [&](AEyeGiant* Gi, int32 Part, const FVector& LocalCm)
+	{
+		FPointDamageEvent Ev;
+		Ev.Damage = 120.f;
+		Ev.HitInfo.ImpactPoint = Gi->Parts[Part].Pivot->GetComponentTransform().TransformPosition(LocalCm);
+		Gi->TakeDamage(Ev.Damage, Ev, nullptr, P);
+	};
+	if (Ph == 0 && T > 12.f)
+	{
+		const FVector Fw = FRotator(0.f, P->GetView().Yaw, 0.f).Vector();
+		FVector At = P->GetActorLocation() + Fw * 6000.f;
+		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx)) { At.Z = W->GroundZ(At); }
+		G = SpawnAt(World, At, P->GetView().Yaw + 180.f);
+		Ph = 1;
+	}
+	else if (Ph == 1 && T > 15.f && G.IsValid())
+	{
+		for (int32 i = 0; i < 12 && !G->bOff; ++i)
+		{
+			Hit(G.Get(), Head, FVector(300.f, -50.f, 350.f) + FMath::VRand() * 150.f);
+			Hit(G.Get(), Torso, FVector(300.f, -50.f, 1000.f) + FMath::VRand() * 150.f);
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: spento %d, vita %.2f, crollato %d"), G->bOff ? 1 : 0, G->GetHealth(), G->bDead ? 1 : 0);
+		Ph = 2;
+	}
+	else if (Ph == 2 && T > 17.f && G.IsValid())
+	{
+		P->Teleport(G->GetActorLocation() + FRotator(0.f, G->Heading + 90.f, 0.f).Vector() * 1500.f);
+		FVector Feet = G->Parts[LegL].Pivot->GetComponentLocation() - FVector(0, 0, 2000.f);
+		const bool bPush = PushOut(Ctx, Feet, 40.f);
+		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: dentro la gamba -> spinto fuori %d"), bPush ? 1 : 0);
+		G->Pilot = P;
+		P->SetRiding(true);
+		Start = G->GetActorLocation();
+		bTestWalk = true;
+		Ph = 3;
+	}
+	else if (Ph == 3 && T > 22.f && G.IsValid())
+	{
+		P->SetView(G->Heading, -20.f);
+		FScreenshotRequest::RequestScreenshot(TEXT("GiantPilot_Head"), true, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: guidato, ha camminato %.0f m"), FVector::Dist2D(Start, G->GetActorLocation()) / 100.f);
+		bTestWalk = false;
+		bTestFire = true;
+		Ph = 4;
+	}
+	else if (Ph == 4 && T > 22.3f)
+	{
+		bTestFire = false;
+		FScreenshotRequest::RequestScreenshot(TEXT("GiantPilot_Beam"), true, false);
+		Ph = 5;
+	}
+	else if (Ph == 5 && T > 25.f && G.IsValid())
+	{
+		G->LeavePilot(false);
+		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: sceso, a cavallo %d"), P->IsRiding() ? 1 : 0);
+		for (int32 i = 0; i < 40 && !G->bDead; ++i) { Hit(G.Get(), LegR, FVector(0.f, 0.f, -1000.f) + FVector(FMath::FRandRange(-250.f, 250.f), FMath::FRandRange(-250.f, 250.f), FMath::FRandRange(-900.f, 900.f))); }
+		UE_LOG(LogTemp, Display, TEXT("EyeGiantPilotTest: gamba colpita -> crollato %d"), G->bDead ? 1 : 0);
+		P->SetView((G->GetActorLocation() - P->GetActorLocation()).Rotation().Yaw, 10.f);
+		Ph = 6;
+	}
+	else if (Ph == 6 && T > 29.f)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("GiantPilot_Fall"), true, false);
+		Ph = 7;
+	}
+	else if (Ph == 7 && T > 31.f)
+	{
+		FPlatformMisc::RequestExit(false);
+		Ph = 8;
+	}
 }

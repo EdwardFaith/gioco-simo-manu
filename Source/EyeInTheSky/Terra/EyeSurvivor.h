@@ -365,6 +365,7 @@ public:
 	/** (Claude di Simo) prove: morire qui (come un colpo mortale). */
 	void UpdateUiTest();
 	void UpdateRideTest();
+	void UpdateShipShotTest();
 	void DebugDie() { Die(GetActorLocation() + FVector(200.f, 0.f, 0.f)); }
 	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */
 	void DebugCamera(bool bOn, const FVector& At = FVector::ZeroVector, const FRotator& Look = FRotator::ZeroRotator) { bDebugCam = bOn; DebugCamAt = At; DebugCamLook = Look; }

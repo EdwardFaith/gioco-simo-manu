@@ -230,7 +230,7 @@ void AEyeVehicle::Build()
 	}
 	case EEyeVehicleKind::Tank:
 	{
-		HalfLen = 340.f; HalfWid = 165.f; MaxSpeed = 950.f; Accel = 500.f; StepUp = 110.f; WheelBase = 400.f; MaxHealth = Health = 4000.f;
+		HalfLen = 340.f; HalfWid = 165.f; MaxSpeed = 950.f; Accel = 500.f; StepUp = 110.f; WheelBase = 400.f; MaxHealth = Health = 1600.f;   // (Claude di Simo) meno forte (era 4000)
 		Seat = FVector(-40.f, 0.f, 150.f);   // (sulla torretta: il capocarro fuori dal portello)
 		DoorLocal = FVector(0.f, -175.f, 120.f);
 		const FLinearColor Green(0.12f, 0.14f, 0.08f), Green2(0.095f, 0.11f, 0.06f), Mud(0.12f, 0.09f, 0.06f);
@@ -857,7 +857,7 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeSurvivor* P = Driver.Get();
 	if (!W) { return; }
-	Reload = (P || Cast<AEyeSurvivor>(Who)) ? 2.2f : 4.5f;
+	Reload = (P || Cast<AEyeSurvivor>(Who)) ? 2.2f : 6.f;
 	++Net.Shots;
 	SeenShots = Net.Shots;
 	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
@@ -874,7 +874,7 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 		const float T = FVector::DotProduct(C - Muzzle, Dir);
 		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
 	}
-	W->Detonate(Impact, 320.f, P ? 180.f : 120.f, Who ? Who : this);
+	W->Detonate(Impact, 320.f, P ? 160.f : 70.f, Who ? Who : this);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
@@ -980,6 +980,7 @@ void AEyeVehicle::Wreck()
 	WreckLook();
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(Pos + FVector(0, 0, 100.f), Kind == EEyeVehicleKind::Tank ? 260.f : 200.f, 35.f, this); }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 120.f), FLinearColor(0.05f, 0.04f, 0.035f), 30, FVector(0, 0, 500.f), 900.f, 25.f); }
+	if (Kind == EEyeVehicleKind::Tank) { if (AEyeTerraFX* FX2 = AEyeTerraFX::Get(this)) { for (int32 i = 0; i < 3; ++i) { FX2->Fireball(Pos + FVector(0, 0, 150.f) + FMath::VRand() * 150.f, 420.f); } } }   // (Claude di Simo) il carro salta in aria
 	SmokeTimer = 0.f;
 	SetActorTickInterval(0.f);
 }
@@ -1241,7 +1242,7 @@ void AEyeVehicle::MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal,
 	ArmyGoal = InGoal;
 	ArmyAimYaw = Yaw;
 	ArmyPatrol = FMath::FRandRange(0.f, 10.f);
-	MaxHealth = Health = (Kind == EEyeVehicleKind::Tank) ? 900.f : 300.f;
+	MaxHealth = Health = (Kind == EEyeVehicleKind::Tank) ? 500.f : 300.f;   // (Claude di Simo) il carro degli eserciti: meno forte (era 900)
 	NetArmyTeam = InTeam;
 	NetArmyTint = Tint;
 	PaintArmy(Tint);
@@ -1370,4 +1371,36 @@ void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
 	OutSteer = FMath::Clamp(Err / 30.f, -1.f, 1.f);
 	OutThr = D > 250.f ? (FMath::Abs(Err) > 70.f ? 0.f : 0.55f) : 0.f;
 	(void)Side;
+}
+
+// (Claude di Simo) I PROIETTILI COLPISCONO I VEICOLI: una scatola attorno a ognuno (la mesh non ha collisione)
+AEyeVehicle* AEyeVehicle::RayHit(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist, const AActor* Ignore)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return nullptr; }
+	AEyeVehicle* Best = nullptr;
+	OutDist = MaxDist;
+	for (TActorIterator<AEyeVehicle> It(World); It; ++It)
+	{
+		AEyeVehicle* V = *It;
+		if (V == Ignore || V->bWrecked) { continue; }
+		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
+		const FVector O = T.InverseTransformPosition(Start);
+		const FVector D = T.InverseTransformVector(Dir);
+		const float H = V->Kind == EEyeVehicleKind::Tank ? 260.f : 180.f;
+		const FVector Lo(-V->HalfLen, -V->HalfWid, 0.f), Hi(V->HalfLen, V->HalfWid, H);
+		float TMin = 0.f, TMax = OutDist;
+		bool bMiss = false;
+		for (int32 a = 0; a < 3 && !bMiss; ++a)
+		{
+			if (FMath::Abs(D[a]) < 1e-6f) { if (O[a] < Lo[a] || O[a] > Hi[a]) { bMiss = true; } continue; }
+			float T1 = (Lo[a] - O[a]) / D[a], T2 = (Hi[a] - O[a]) / D[a];
+			if (T1 > T2) { Swap(T1, T2); }
+			TMin = FMath::Max(TMin, T1);
+			TMax = FMath::Min(TMax, T2);
+			if (TMin > TMax) { bMiss = true; }
+		}
+		if (!bMiss && TMin < OutDist) { OutDist = TMin; Best = V; }
+	}
+	return Best;
 }

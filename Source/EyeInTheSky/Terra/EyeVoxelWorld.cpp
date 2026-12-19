@@ -1020,7 +1020,7 @@ void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
 	PM->RegisterComponent();
 	PM->SetWorldLocation(F.Origin);
 	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
-	PM->SetMaterial(0, VoxelMaterial);
+	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { PM->SetMaterial(0, SM); } else { PM->SetMaterial(0, VoxelMaterial); }   // (Claude di Simo) il pezzo che cade: disegno locale
 	PM->SetCustomPrimitiveDataFloat(9, 1.f);
 	F.Mesh = PM;
 	F.TiltRate = FRotator(FMath::FRandRange(-6.f, 6.f), 0.f, FMath::FRandRange(-6.f, 6.f));

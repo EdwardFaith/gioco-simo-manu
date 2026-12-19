@@ -131,6 +131,10 @@ public:
 	int32 GetShipDamage() const { return ShipDamage; }
 	/** Lo scafo della nave in volo (0..100): schianti e cannonate lo consumano; a 0 la nave precipita. */
 	float GetShipHull() const { return ShipHull; }
+	/** (Claude di Simo) lo SCUDO: sopra lo scafo; finche' regge i colpi non fanno danni (si ricarica dopo 4 s senza colpi). */
+	float GetShipShield() const { return ShipShield; }
+	/** Il colpo lo prende lo scudo? (lampo azzurro; true = scafo e blocchi salvi). */
+	bool ShieldTakes(float Amount, const FVector& At);
 	/** (Claude di Simo) Il mercante spaziale ripara lo scafo (in volo; non se sta gia' precipitando). Torna quanto ha riparato. */
 	float RepairHull(float Amount) { if (bWrecking) { return 0.f; } const float W = ShipHull; ShipHull = FMath::Min(100.f, ShipHull + Amount); return ShipHull - W; }
 	/** La nave e' distrutta e sta precipitando. */
@@ -418,6 +422,8 @@ private:
 
 	// schianti e scafo
 	float ShipHull = 100.f;
+	float ShipShield = 100.f;
+	float ShieldDelay = 0.f;   // dopo un colpo: fra quanto si ricarica
 	/** FASE D: i blocchi dei motori al decollo (in coordinate del mondo, come ShipCells) e quanti ne restano. */
 	TSet<FIntVector> EngineKeys;
 	int32 EngineNow = 0;

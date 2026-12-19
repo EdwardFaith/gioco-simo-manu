@@ -821,6 +821,45 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 		const FVector Step = B.Vel * Dt;
 		const int32 N = FMath::Clamp(FMath::CeilToInt(Step.Size() / 40.f), 1, 64);
 		bool bHit = false;
+		// (Claude di Simo) LA CANNONATA COLPISCE TUTTO: prima passava attraverso nemici, veicoli, persone e giganti
+		// (si fermava solo sui blocchi). Qui il primo che sta sulla traiettoria di questo fotogramma (0..1 del tratto).
+		float ActorT = 2.f;
+		FVector ActorAt = FVector::ZeroVector;
+		AActor* ActorWho = nullptr;
+		if (B.bFromPlayer && B.Life > 0.02f)
+		{
+			const float Len = Step.Size();
+			const FVector Dir = Len > 1.f ? Step / Len : FVector::ForwardVector;
+			auto Consider = [&](AActor* Who, const FVector& C, float Radius)
+			{
+				const float T = FMath::Clamp(FVector::DotProduct(C - B.Pos, Dir), 0.f, Len);
+				const FVector Near = B.Pos + Dir * T;
+				if (FVector::DistSquared(Near, C) < Radius * Radius && Len > 1.f && T / Len < ActorT) { ActorT = T / Len; ActorAt = Near; ActorWho = Who; }
+			};
+			const FVector Mid = B.Pos + Step * 0.5f;
+			const float Reach2 = FMath::Square(Len * 0.5f + 800.f);
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || FVector::DistSquared(It->GetActorLocation(), Mid) > Reach2) { continue; }
+				Consider(*It, It->GetCenter(), 140.f);
+			}
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+			{
+				if (It->IsWrecked() || It->GetNetDriver() == P || FVector::DistSquared(It->GetActorLocation(), Mid) > Reach2) { continue; }
+				Consider(*It, It->GetActorLocation() + FVector(0, 0, 110.f), It->GetKind() == EEyeVehicleKind::Tank ? 330.f : 230.f);
+			}
+			// tutto cio' che ha una forma da colpire (giganti, persone, altri giocatori...): una riga sul tratto
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(EyeBall), false);
+			if (P) { Q.AddIgnoredActor(P); }
+			if (AEyeTerraBase* HB = AEyeTerraBase::Get(this)) { Q.AddIgnoredActor(HB); }
+			if (AEyeWingShip* MyWing = AEyeWingShip::Mine(this)) { Q.AddIgnoredActor(MyWing); }
+			FHitResult Hr;
+			if (Len > 1.f && GetWorld()->LineTraceSingleByChannel(Hr, B.Pos, B.Pos + Step, ECC_Visibility, Q) && Hr.GetActor() && !Cast<AEyeVoxelWorld>(Hr.GetActor()))
+			{
+				const float T = Hr.Distance / Len;
+				if (T < ActorT) { ActorT = T; ActorAt = Hr.ImpactPoint; ActorWho = Hr.GetActor(); }
+			}
+		}
 		for (int32 k = 1; k <= N && !bHit; ++k)
 		{
 			const FVector S = B.Pos + Step * (float(k) / N);
@@ -852,8 +891,42 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 						break;
 					}
 				}
+				// (Claude di Simo) LE NAVETTE DEGLI ALTRI GIOCATORI (anche guidate): il colpo va al loro computer
+				if (!bHit && B.Life > 0.03f)
+				{
+					AEyeWingShip* MyWing = AEyeWingShip::Mine(this);
+					for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
+					{
+						if (*It == MyWing || !It->HitsHull(S)) { continue; }
+						It->TakeHit(25.f, S);
+						if (P) { P->MarkHit(false); }
+						bHit = true;
+						break;
+					}
+					if (bHit) { break; }
+				}
+				// (Claude di Simo) un nemico, un veicolo, un gigante sulla traiettoria: botto li' (ferisce e scava)
+				if (!bHit && W && ActorT <= float(k) / N)
+				{
+					// preso in pieno: il colpo intero (un soldato muore, un veicolo salta in pochi colpi), poi il botto attorno
+					if (IsValid(ActorWho))
+					{
+						FPointDamageEvent Ev;
+						Ev.Damage = Cast<AEyeVehicle>(ActorWho) ? 900.f : 600.f;
+						Ev.ShotDirection = B.Vel.GetSafeNormal();
+						Ev.HitInfo.ImpactPoint = ActorAt;
+						Ev.HitInfo.Location = ActorAt;
+						ActorWho->TakeDamage(Ev.Damage, Ev, P ? P->GetController() : nullptr, P);
+						UE_LOG(LogTemp, Display, TEXT("EyeBall: preso in pieno %s"), *ActorWho->GetName());
+					}
+					W->Detonate(ActorAt, 360.f, 240.f, P);
+					if (P) { P->MarkHit(false); }
+					bHit = true;
+					break;
+				}
 				// TUTTO DISTRUTTIBILE: la palla che arriva a terra (o in un nemico) fa un cratere nei voxel
-				if (!bHit && W && B.Life > 0.15f && !HitsHome(S) && W->IsSolid(AEyeVoxelWorld::ToVoxel(S)))
+				// (Claude di Simo) gia' dopo 0,03 s (prima 0,15: i primi 24 m li attraversava)
+				if (!bHit && W && B.Life > 0.03f && !HitsHome(S) && W->IsSolid(AEyeVoxelWorld::ToVoxel(S)))
 				{
 					++GBallWhy[2];
 					W->Detonate(S, 420.f, 160.f, P);
@@ -872,10 +945,17 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			{
 				bHit = true;
 			}
+			else if (AEyeWingShip* MineW = AEyeWingShip::Mine(this); MineW && B.Life > 0.1f && MineW->HitsHull(S))
+			{
+				// (Claude di Simo) i nemici colpiscono anche la tua navetta: prima lo scudo, poi lo scafo
+				MineW->ApplyHit(20.f, S);
+				bHit = true;
+			}
 			else if (HitsHome(S))
 			{
 				bHit = true;
-				// (Claude di Simo) le cannonate nemiche non danneggiano piu' la nave-casa: solo il botto
+				// (Claude di Simo) le cannonate nemiche danneggiano di nuovo la nave-casa: prima lo scudo, poi scafo e blocchi
+				if (AEyeTerraBase* HB = AEyeTerraBase::Get(this)) { HB->BlastShip(S, 220.f); }
 				if (FX)
 				{
 					FX->Fireball(S, 260.f);
