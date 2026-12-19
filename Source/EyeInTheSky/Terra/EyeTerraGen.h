@@ -178,6 +178,7 @@ namespace EyeTerra
 		int32 Ground;
 		uint32 Seed;
 		uint8 Kind = 0;   // 0 citta' morta, 1 le fabbriche della Edward Industries
+		uint8 Capital = 255;   // (Manu) LA CAPITALE di una fazione (0 Seguaci, 1 Fedeli, 2 Fnord): intatta, illuminata, col porto spaziale
 	};
 
 	/** Un palazzo (per i lotti di una citta'): usato anche per le sagome lontane. */
@@ -293,6 +294,15 @@ namespace EyeTerra
 		static constexpr int32 FortsPerCity = 2;
 		/** La piazza del governo: i lotti attorno al centro della citta' sono vuoti (ci si combatte). */
 		static bool IsCityPlaza(const FCity& City, int32 LotX, int32 LotY) { return LotX >= -1 && LotX <= 0 && LotY >= -1 && LotY <= 0 && City.Radius > 380.f; }
+
+		/**
+		 * (Manu) IL PORTO SPAZIALE DELLA CAPITALE: i 6 x 4 lotti a nord della piazza del governo non hanno palazzi, li' c'e' la base
+		 * della fazione (bunker, piazzole, hangar, torre di controllo, ospedale, mercato): qui nascono i giocatori.
+		 */
+		static bool IsCapitalBase(const FCity& City, int32 LotX, int32 LotY) { return City.Capital < 3 && LotX >= -3 && LotX <= 2 && LotY >= 1 && LotY <= 4; }
+		/** Il centro (voxel) della base della fazione dentro la capitale. */
+		static FIntPoint CapitalBaseCenter(const FCity& City) { return City.Center + FIntPoint(StreetWidth / 2, 176); }
+		static constexpr float CapitalRadius = 520.f;
 
 		static constexpr int32 PlaceCell = 288;
 		static constexpr int32 CelestialCell = 1600;

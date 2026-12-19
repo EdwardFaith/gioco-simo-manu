@@ -416,7 +416,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateStation(Cam);   // (Claude di Simo) la base spaziale dei mercanti
 	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
 	if (bStationTest) { UpdateStationTest(Dt); }
-	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCapitalTest"));
+	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
 	if (bCapitalTest) { UpdateCapitalTest(Dt); }
 	UpdateBoarding(Dt);
 	if (bTest)
@@ -875,8 +875,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			else if (HitsHome(S))
 			{
 				bHit = true;
-				// NAVE: le cannonate consumano lo scafo (lo conta chi guida la nave-casa)
-				if (AEyeTerraBase* HomeB = AEyeTerraBase::Get(this)) { HomeB->DamageShip(5.f, S); }
+				// (Claude di Simo) le cannonate nemiche non danneggiano piu' la nave-casa: solo il botto
 				if (FX)
 				{
 					FX->Fireball(S, 260.f);
@@ -885,16 +884,6 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				}
 				if (Sfx) { Sfx->Play(TEXT("explosion_near"), S, 1.f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
 				AEyeSurvivor::Shake(this, S, 0.6f, 5000.f);
-				// la nave-casa perde i blocchi colpiti (il ragno li rimette all'atterraggio)
-				if (AEyeTerraBase* HB = AEyeTerraBase::Get(this)) { HB->BlastShip(S, 110.f); }
-				if (P && !P->IsDead())
-				{
-					const float D = FVector::Dist(P->GetActorLocation() + FVector(0, 0, 90.f), S);
-					if (D < 900.f)
-					{
-						P->TakeDamage(40.f * (1.f - D / 900.f), FDamageEvent(), nullptr, this);
-					}
-				}
 			}
 			if (bHit)
 			{
@@ -1005,6 +994,18 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 			bWasInSpace = true;
 			if (P) { P->ShowMessage(TEXT("LO SPAZIO. QUASSU' GIRANO I PIRATI: IN PLANCIA Q ED E SPARANO LE BORDATE"), 6.f, true); }
 		}
+	}
+	// (Manu) SI ENTRA IN PACE: scendendo nell'aria di un pianeta i pirati che ti inseguono restano lassu', e per 3 minuti
+	// non ne arrivano altri (quelli abbordati o agganciati alla nave restano)
+	if (bFly && bWasInSpace && A < 0.5f && !bTest)
+	{
+		bWasInSpace = false;
+		for (AEyeSpacePirateShip* Pi : Pirates)
+		{
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0)) { continue; }
+			Pi->Destroy();
+		}
+		NextPirate = FMath::Max(NextPirate, SpaceTime + 180.f);
 	}
 	if (!bFly)
 	{
@@ -1978,7 +1979,14 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		}
 		break;
 	case 154:
-		if (TestTime > 603.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		// (Claude di Simo) l'atterraggio VERO (come il tasto L): deve posarsi
+		if (Base && TestTime > 601.f && TestTime - Dt <= 601.f) { Base->DebugLand(); }
+		if (Base && TestTime > 602.f && !Base->IsFlying()) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: POSATA sul pianeta %d dopo %.0f s"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), TestTime - 601.f); Shot(TEXT("EyeVoyageLanded")); TestTime = 700.f; TestStep = 155; }
+		else if (Base && TestTime > 601.f && FMath::Fmod(TestTime, 5.f) < Dt) { AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this); const FVector C = Base->GetShipCenter(); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: in atterraggio: %.0f m dal suolo, mondo caricato %d, vel %s, pilota %d, viaggio %d, orbita libera %d, quota nave %.0f, avanti %s"), VW ? (C.Z - VW->GroundZ(C)) / 100.f : -1.f, VW && VW->IsGeneratedAt(C) ? 1 : 0, *Base->GetShipVelocity().ToString(), Base->GetPilot() == P ? 1 : 0, Base->IsWarping() ? 1 : 0, bFree ? 1 : 0, Base->GetShipAltitude(), *Base->GetShipForward().ToString()); }
+		if (TestStep == 154 && TestTime > 690.f) { UE_LOG(LogTemp, Error, TEXT("EyeVoyageTest: NON SI POSA")); Shot(TEXT("EyeVoyageNoLand")); FPlatformMisc::RequestExit(false); TestStep = 99; }
+		break;
+	case 155:
+		if (TestTime > 703.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: fine")); FPlatformMisc::RequestExit(false); TestStep = 99; }
 		break;
 	case 160:
 		// (Edward) -EyeCruiserTest: la nave-casa a 300 m sopra la terra, un incrociatore alleato accanto che scende subito
@@ -2879,7 +2887,7 @@ void AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	HintTimer = Time + 4.f;
 }
 
-// -EyeCapitalTest: in navetta in cielo, la corazzata piu' vicina si ferma, la navetta accanto allo scafo, F: nell'hangar (foto),
+// -EyeCorazzataTest: in navetta in cielo, la corazzata piu' vicina si ferma, la navetta accanto allo scafo, F: nell'hangar (foto),
 // nella sala del reattore (foto), in plancia (foto), colpi al reattore finche' si rompe, F: fuori, la corazzata esplode (foto).
 void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 {

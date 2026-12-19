@@ -141,6 +141,10 @@ public:
 	bool IsAreaReady(const FVector& P, int32 RadiusColumns) const;
 	/** Quota (uu) del primo vuoto sopra il terreno in quel punto, cercando dall'alto. */
 	float GroundZ(const FVector& P) const;
+	/** Il suolo sotto i piedi di chi sta a P: cerca in giu' da Up sopra P (non sale sui lampioni e sui tetti come GroundZ). */
+	float GroundNear(const FVector& P, float Up) const;
+	/** Quel punto e' dentro il mondo che si vede (blocchi caricati e disegnati attorno a questo giocatore)? */
+	bool IsShownAt(const FVector& P) const;
 	EyeTerra::EBiome BiomeAt(const FVector& P) const;
 	EyeTerra::FColumnSample SampleAt(const FVector& P) const;
 
@@ -223,7 +227,6 @@ private:
 	void UpdatePendingCollapse();
 
 	void UpdateFar(double Now);
-	void UpdateImpostors();
 
 	EyeTerra::FGenerator Gen;
 	const TMap<FIntVector, uint8>* Frame = nullptr;
@@ -241,10 +244,11 @@ private:
 	// Lontano
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarNear;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarFar;
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Impostors;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Water;
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>> FarNearTask, FarFarTask;
 	bool bFarNearPending = false, bFarFarPending = false;
-	FVector FarNearCenter = FVector(1e12), FarFarCenter = FVector(1e12), ImpostorCenter = FVector(1e12);
+	FVector FarNearCenter = FVector(1e12), FarFarCenter = FVector(1e12);
+	bool bFarShown = false;    // il suolo lontano: solo in volo, in alto
+	bool bSettling = false;    // si stanno posando le macerie di un crollo
 	double LastFarCheck = 0.0;
 };

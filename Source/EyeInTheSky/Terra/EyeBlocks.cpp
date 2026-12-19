@@ -250,6 +250,7 @@ namespace EyeBlocks
 				M->SetRenderInDepthPass(false);
 				M->SetCastShadow(false);
 				M->SetVisibleInRayTracing(false);
+				M->SetHiddenInGame(true);   // (Manu) fuori dalla scena del tutto: prima il motore ne aggiornava centinaia a vuoto a ogni passo
 				M->ComponentTags.AddUnique(TEXT("EyeBoxed"));
 			}
 			else

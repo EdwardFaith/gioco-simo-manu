@@ -2,6 +2,7 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeCitizens.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -66,6 +67,7 @@ void AEyeSurvivor::LootCrate(const FIntVector& V, uint8 Type, bool bBroken)
 	const FVector At = AEyeVoxelWorld::VoxelCenter(V);
 	if (!bBroken)
 	{
+		const AEyeCitizens::FMute Mute;   // saccheggiata: gli abitanti non la riempiono di nuovo
 		W->SetVoxel(V, 0);
 	}
 	ELoot Table = ELoot::City;
@@ -2526,6 +2528,8 @@ void AEyeSurvivor::Respawn()
 	{
 		FVector Bed;
 		if (!bSpaceDeath && B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
+		// (Manu) il letto del bunker sta sotto il porto spaziale: ci si risveglia fuori, nella capitale. Un letto tuo altrove vale sempre
+		if (bBed && BirthPoint.Z > 0.f && FVector::Dist2D(Bed, BirthPoint) < 110.f * VoxelSize && Bed.Z < BirthPoint.Z) { At = BirthPoint; bBed = false; }
 	}
 	if (W && !bBed && At.Z <= 0.f)
 	{
@@ -2556,7 +2560,7 @@ void AEyeSurvivor::Respawn()
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ti ho ripescato. La nave arriva: l'ho rattoppata io.")); }
 		return;
 	}
-	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : TEXT("TI SVEGLI DOVE SEI NATO. ")) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
+	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : (BirthPoint.Z > 0.f ? TEXT("TI SVEGLI NELLA TUA CAPITALE. ") : TEXT("TI SVEGLI DOVE SEI NATO. "))) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 }
 
@@ -2594,8 +2598,14 @@ void AEyeSurvivor::MakeStartCamp()
 	// nel garage: la jeep e il carro armato, il muso verso il portone e la rampa
 	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At(-5.5f, -22.f, B.Floor), -90.f);
 	AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(5.5f, -22.5f, B.Floor), -90.f);
-	ShowMessage(FString::Printf(TEXT("BASE DEI %s. %s IL PIAZZALE DELLE NAVI E' A NORD."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO:") : TEXT("LA NAVE E' SUL TETTO.")), 5.f, false);
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Buongiorno. A sud il garage con la jeep e il carro, a est il poligono per provare armi e poteri, a nord lo scalone per la nave. Qui non viene nessuno.")); }
+	// (Manu) il deposito della capitale, sotto la tettoia a sud-est: altri mezzi pronti
+	if (!bClient)
+	{
+		AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At(140.f, -58.5f, B.Ground), 180.f);
+		AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(140.f, -41.5f, B.Ground), 180.f);
+	}
+	ShowMessage(FString::Printf(TEXT("LA CAPITALE DEI %s. %s GLI HANGAR SONO IN FONDO AL PIAZZALE."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO.") : TEXT("LA TUA NAVE E' DAVANTI A TE.")), 6.f, false);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Benvenuto nella capitale. A nord gli hangar e la torre, a ovest ospedale e caserme, a est mercato e mezzi, a sud la piazza del governo. Sotto la nave c'e' il tuo bunker: armi, poligono e letto.")); }
 }
 
 // ----------------------------------------------------------------------

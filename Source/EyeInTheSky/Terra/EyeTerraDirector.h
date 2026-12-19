@@ -283,6 +283,10 @@ private:
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);
 	// --- (Manu) LA GUERRA GALATTICA (Terra/EyeWarHUD.cpp) ---
+public:
+	/** Il puntino messo sulla mappa (falso = non c'e'). */
+	bool GetPin(FVector& Out) const { Out = PinPos; return bPin; }
+private:
 	/** In gioco: la citta' contesa, i suoi punti, l'ondata, i punti comando, la ruota del generale. */
 	void DrawWarGame(class AEyeSurvivor* P);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
@@ -296,6 +300,13 @@ private:
 	float MapYaw = 0.f, MapPitch = 0.f, MapZoom = 1.f, MapLastTime = -10.f;
 	bool bMapDrag = false;
 	float MapDragX = 0.f, MapDragY = 0.f;
+	// (Manu) IL PUNTINO: un clic sul globo lo mette, il tasto destro lo toglie; in gioco e' un segno con la distanza
+	bool bPin = false;
+	FVector PinPos = FVector::ZeroVector;
+	FString PinName;
+	float MapPressX = 0.f, MapPressY = 0.f, MapPressTime = -10.f;
+	void SetPin(const FVector& World, const FString& Name);
+	void DrawPin(class AEyeSurvivor* P);
 	float Fade = 1.f;
 	float U = 1.f;
 	float MouseX = 0.f, MouseY = 0.f;

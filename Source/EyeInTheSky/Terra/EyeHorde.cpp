@@ -1,6 +1,7 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeCitizens.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
@@ -125,7 +126,7 @@ AEyeHorde::AEyeHorde()
 	bReplicates = false;
 	auto MakeISM = [this](const TCHAR* Name, bool bShadow)
 	{
-		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		UEyeHordeISM* C = CreateDefaultSubobject<UEyeHordeISM>(Name);
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -139,6 +140,22 @@ AEyeHorde::AEyeHorde()
 	SphereISM = MakeISM(TEXT("HordeSpheres"), true);
 	CylISM = MakeISM(TEXT("HordeCyls"), true);
 	GlowISM = MakeISM(TEXT("HordeGlow"), false);
+}
+
+FString AEyeHorde::DebugFloating() const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	int32 N[2] = { 0, 0 }, Up[2] = { 0, 0 };
+	float Max = 0.f;
+	for (const FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || !L || !L->Cities.IsValidIndex(U.City)) { continue; }
+		const int32 T = U.Kind == EyeHordeKind::Tank ? 1 : 0;
+		const float H = U.Pos.Z - L->Cities[U.City].Center().Z;
+		++N[T];
+		if (H > 150.f) { ++Up[T]; Max = FMath::Max(Max, H); }
+	}
+	return FString::Printf(TEXT("soldati %d (in alto %d), carri %d (in alto %d), il piu' alto %.0f m"), N[0], Up[0], N[1], Up[1], Max / 100.f);
 }
 
 AEyeHorde* AEyeHorde::Get(const UObject* Ctx, bool bCreate)
@@ -234,6 +251,12 @@ void AEyeHorde::BuildGrid()
 	}
 }
 
+float AEyeHorde::Below(const FVector& P) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	return W && W->IsGeneratedAt(P) ? W->GroundNear(P, 160.f) : Ground(P);
+}
+
 float AEyeHorde::Ground(const FVector& P) const
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -308,6 +331,12 @@ int32 AEyeHorde::NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad,
 	U.Pos = At;
 	U.Want = At;
 	U.GroundZ = Ground(At);
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this); W && W->IsGeneratedAt(At))
+	{
+		// dentro le case il suolo e' quello della strada (non la cima di un lampione)
+		const FLayout* L = EyeConquest::Get(this);
+		if (L && L->Cities.IsValidIndex(City) && FVector::Dist2D(L->Cities[City].Center(), At) < L->Cities[City].Radius()) { U.GroundZ = W->GroundNear(FVector(At.X, At.Y, L->Cities[City].Center().Z), 130.f); }
+	}
 	U.Pos.Z = U.GroundZ;
 	U.MaxHP = U.HP = Stats(Kind).HP;
 	U.FireCD = FMath::FRandRange(0.5f, 3.f);
@@ -760,6 +789,14 @@ const AEyeHorde::FLot* AEyeHorde::LotAt(int32 City, const FVector& P) const
 		Lot.Max = Bd.Max;
 		Lot.Top = (Bd.Ground + Bd.Height * (1.f - Bd.Ruin * 0.6f)) * VoxelSize;
 	}
+	else if (FGenerator::IsCapitalBase(C, LX, LY))
+	{
+		// il porto spaziale della capitale (hangar, caserme, piazzole): la folla ci gira attorno, non ci passa attraverso
+		Lot.bValid = true;
+		Lot.Min = C.Center + FIntPoint(-3 * FGenerator::LotPitch + FGenerator::StreetWidth, FGenerator::LotPitch + FGenerator::StreetWidth);
+		Lot.Max = C.Center + FIntPoint(3 * FGenerator::LotPitch - 1, 5 * FGenerator::LotPitch - 1);
+		Lot.Top = (C.Ground + 15) * VoxelSize;
+	}
 	return &LotCache.Add(Key, Lot);
 }
 
@@ -916,7 +953,7 @@ void AEyeHorde::MoveUnit(FUnit& U, float Dt, bool bAuthority)
 	if (U.GroundTimer <= 0.f)
 	{
 		U.GroundTimer = FMath::FRandRange(0.25f, 0.45f);
-		U.GroundZ = Ground(U.Pos);
+		U.GroundZ = Below(U.Pos);
 	}
 	U.Pos.Z = FMath::Lerp(U.Pos.Z, U.GroundZ, FMath::Min(1.f, Dt * 10.f));
 	// guarda il bersaglio, se no dove va
@@ -1125,11 +1162,17 @@ bool AEyeHorde::RayHit(const UObject* Ctx, const FVector& Start, const FVector& 
 			bAny = true;
 		}
 	}
+	if (const AEyeCitizens* Cz = AEyeCitizens::Get(Ctx)) { bAny |= Cz->RayHit(Start, Dir, Best, OutHit, OutId); }   // gli abitanti
 	return bAny;
 }
 
 void AEyeHorde::HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVector& Point, AActor* By)
 {
+	if (Id >= AEyeCitizens::FirstId)
+	{
+		if (AEyeCitizens* Cz = AEyeCitizens::Get(Ctx)) { Cz->Hit(Id, Point); }
+		return;
+	}
 	AEyeHorde* H = Get(Ctx);
 	if (!H) { return; }
 	if (EyeNet::IsClient(Ctx))
@@ -1145,6 +1188,7 @@ void AEyeHorde::HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVecto
 
 void AEyeHorde::Blast(const UObject* Ctx, const FVector& Center, float Radius, float Damage, AActor* By)
 {
+	if (AEyeCitizens* Cz = AEyeCitizens::Get(Ctx)) { Cz->Blast(Center, Radius); }
 	AEyeHorde* H = Get(Ctx);
 	if (!H || Damage <= 0.f) { return; }
 	if (EyeNet::IsClient(Ctx))
@@ -1578,9 +1622,26 @@ void AEyeHorde::SendNet(float Dt)
 	if (!NS) { return; }
 	NetTimer -= Dt;
 	if (NetTimer > 0.f) { return; }
-	NetTimer = 1.f / 30.f;
+	// Le fazioni nascono su pianeti diversi: ogni pacchetto e' per UN gruppo di giocatori (a turno), coi soldati attorno a lui.
+	// Prima partivano solo quelli attorno a chi ospita, e gli altri vedevano la loro citta' vuota
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	TArray<FVector, TInlineAllocator<8>> Origins;
+	for (const AEyeSurvivor* S : All)
+	{
+		if (!S || !S->IsRemoteCopy()) { continue; }
+		const FVector At = S->GetActorLocation();
+		bool bNear = false;
+		for (const FVector& Q : Origins) { bNear |= FVector::DistSquared(Q, At) < FMath::Square(80000.0); }
+		if (!bNear) { Origins.Add(At); }
+	}
+	if (Origins.IsEmpty()) { NetTimer = 0.2f; return; }
+	NetTimer = 1.f / (30.f * FMath::Min(Origins.Num(), 2));
 	constexpr int32 PerPacket = 60;
-	const FVector O = GetActorLocation();
+	const int32 Group = (int32)(++NetTurn % (uint32)Origins.Num());
+	if (NetCursors.Num() < Origins.Num()) { NetCursors.SetNumZeroed(Origins.Num()); }
+	int32& Cursor = NetCursors[Group];
+	const FVector O(FMath::RoundToDouble(Origins[Group].X / 1024.0) * 1024.0, FMath::RoundToDouble(Origins[Group].Y / 1024.0) * 1024.0, FMath::RoundToDouble(Origins[Group].Z / 1024.0) * 1024.0);
 	TArray<uint8> Data;
 	Data.Reserve(16 + PerPacket * 15);
 	auto W8 = [&Data](uint8 V) { Data.Add(V); };
@@ -1595,8 +1656,8 @@ void AEyeHorde::SendNet(float Dt)
 	const int32 Total = Units.Num();
 	for (int32 Step = 0; Step < Total && N < PerPacket; ++Step)
 	{
-		NetCursor = (NetCursor + 1) % Total;
-		FUnit& U = Units[NetCursor];
+		Cursor = (Cursor + 1) % Total;
+		FUnit& U = Units[Cursor];
 		if (!U.bUsed) { continue; }
 		if (!U.bAlive && U.NetAge > 3.f && U.DeadTime > 2.f) { continue; }   // i morti: detto un paio di volte, basta
 		const FVector L = U.Pos - O;
@@ -1623,6 +1684,8 @@ void AEyeHorde::SendNet(float Dt)
 	Data[CountAt] = N & 0xFF;
 	Data[CountAt + 1] = (N >> 8) & 0xFF;
 	if (N > 0) { NS->Multicast_Horde(Data); }
+	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));   // (prove: cosa parte e cosa arriva)
+	if (bDbg && NetTurn % 150 == 0) { UE_LOG(LogTemp, Display, TEXT("EyeHordeNet: gruppi %d, centro %s, mandati %d, citta' vive %d, soldati %d"), Origins.Num(), *O.ToCompactString(), N, LiveCities.Num(), AliveCount); }
 }
 
 void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
@@ -1634,12 +1697,24 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 	auto RU16 = [&]() { const uint16 Lo = R8(); const uint16 Hi = R8(); return (uint16)(Lo | (Hi << 8)); };
 	auto R16 = [&]() { return (int32)(int16)RU16(); };
 	auto RF = [&]() { float V; uint8 B[4] = { R8(), R8(), R8(), R8() }; FMemory::Memcpy(&V, B, 4); return V; };
-	const FVector O(RF(), RF(), RF());
+	// (una lettura per riga: dentro una sola chiamata il C++ non garantisce l'ordine, e X e Z arrivavano scambiate)
+	const float OX = RF();
+	const float OY = RF();
+	const float OZ = RF();
+	const FVector O(OX, OY, OZ);
 	const int32 N = RU16();
+	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
+	static int32 Got = 0;
+	if (bDbg && ++Got % 150 == 1) { const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); UE_LOG(LogTemp, Display, TEXT("EyeHordeNet: arrivati %d pacchetti, centro %s, io %s, soldati %d"), Got, *O.ToCompactString(), Me ? *Me->GetActorLocation().ToCompactString() : TEXT("-"), N); }
+	// i soldati attorno a un altro giocatore, lontano da me: non mi servono
+	if (const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { if (FVector::DistSquared(O, Me->GetActorLocation()) > FMath::Square(400000.0)) { return; } }
 	for (int32 k = 0; k < N && At + 15 <= Data.Num(); ++k)
 	{
 		const uint16 Id = RU16();
-		const FVector P = O + FVector(R16() * 8.f, R16() * 8.f, R16() * 8.f);
+		const float PX = R16() * 8.f;
+		const float PY = R16() * 8.f;
+		const float PZ = R16() * 8.f;
+		const FVector P = O + FVector(PX, PY, PZ);
 		const float VX = (int8)R8() * 8.f, VY = (int8)R8() * 8.f;
 		const float Yaw = (R8() - 128.f) / 255.f * 360.f;
 		const float HP01 = R8() / 255.f;
@@ -1653,7 +1728,7 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 		if (!Found)
 		{
 			if (Bits & 4) { continue; }   // un morto mai visto: niente
-			I = NewUnit(Side, Kind, P, -1, -1);
+			I = NewUnit(Side, Kind, P, -1, EyeConquest::CityAt(this, P, 20000.f));   // la citta': per il conto "in campo"
 			if (I < 0) { continue; }
 			ById.Remove(Units[I].Id);
 			Units[I].Id = Id;
@@ -1729,7 +1804,7 @@ void AEyeHorde::ClientTick(float Dt)
 			}
 		}
 		U.GroundTimer -= Dt;
-		if (U.GroundTimer <= 0.f) { U.GroundTimer = 0.4f; U.GroundZ = Ground(U.Pos); }
+		if (U.GroundTimer <= 0.f) { U.GroundTimer = 0.4f; U.GroundZ = Below(U.Pos); }
 		U.Pos.Z = FMath::Lerp(U.Pos.Z, FMath::Max(U.GroundZ, U.Want.Z - 300.f), FMath::Min(1.f, Dt * 8.f));
 	}
 	SoundBudget = FMath::Min(SoundBudget + Dt * 6.f, 6.f);
@@ -1830,6 +1905,7 @@ void AEyeHorde::Render(float Dt)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const FVector Cam = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
 	const FVector O = GetActorLocation();
+	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
 	bool bAny = false;
 	int32 High = 0;
 	for (int32 i = 0; i < Units.Num(); ++i)
@@ -1840,8 +1916,9 @@ void AEyeHorde::Render(float Dt)
 		High = i + 1;
 		if (U.bDirty) { PaintUnit(i); }
 		const int32 C0 = i * CubesPer, S0 = i * SpheresPer, Y0 = i * CylsPer, G0 = i * GlowsPer;
-		// chi e' diventato un nemico vero (o un carro vero) si disegna da se'
-		if (U.bAlive && (U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid()))
+		// chi e' diventato un nemico vero (o un carro vero) si disegna da se'; oltre il mondo caricato non si disegna nessuno
+		const bool bVoid = VW && !VW->IsShownAt(U.Pos);
+		if (bVoid || (U.bAlive && (U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid())))
 		{
 			for (int32 k = 0; k < CubesPer; ++k) { CubeXf[C0 + k] = Hidden; }
 			SphereXf[S0] = Hidden; CylXf[Y0] = Hidden; CylXf[Y0 + 1] = Hidden; GlowXf[G0] = Hidden;
@@ -1941,18 +2018,18 @@ void AEyeHorde::Render(float Dt)
 	const int32 N = FMath::Max(High, UploadUnits);
 	UploadUnits = High;
 	if (N == 0 && !bColorsDirty) { return; }
-	CubeISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CubeXf.GetData(), N * CubesPer), false, true, true);
-	SphereISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(SphereXf.GetData(), N * SpheresPer), false, true, true);
-	CylISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CylXf.GetData(), N * CylsPer), false, true, true);
-	GlowISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(GlowXf.GetData(), N * GlowsPer), false, true, true);
-	if (bColorsDirty)
-	{
-		bColorsDirty = false;
-		CubeISM->MarkRenderStateDirty();
-		SphereISM->MarkRenderStateDirty();
-		CylISM->MarkRenderStateDirty();
-		GlowISM->MarkRenderStateDirty();
-	}
+	// i confini della folla: dai soldati, con un margine per carri e bandiere
+	FBox Box(ForceInit);
+	const FVector Origin = GetActorLocation();
+	for (int32 i = 0; i < High; ++i) { if (Units[i].bUsed) { Box += Units[i].Pos - Origin; } }
+	if (Box.IsValid) { Box = Box.ExpandBy(1500.f); }
+	for (UEyeHordeISM* C : { CubeISM.Get(), SphereISM.Get(), CylISM.Get(), GlowISM.Get() }) { C->LocalBox = Box; }
+	// senza "MarkRenderStateDirty": alla scheda video vanno solo i pezzi mossi (prima il disegno si rifaceva da capo ogni volta)
+	CubeISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CubeXf.GetData(), N * CubesPer), false, false, true);
+	SphereISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(SphereXf.GetData(), N * SpheresPer), false, false, true);
+	CylISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CylXf.GetData(), N * CylsPer), false, false, true);
+	GlowISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(GlowXf.GetData(), N * GlowsPer), false, false, true);
+	bColorsDirty = false;
 	(void)Dt;
 }
 

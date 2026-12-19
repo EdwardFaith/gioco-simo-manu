@@ -14,6 +14,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "UnrealClient.h"
 #include "Engine/DamageEvents.h"
 
 namespace
@@ -54,10 +55,6 @@ namespace
 	FLinearColor HullColor(int32 F)
 	{
 		return F == EyeFaction::Faithful ? FLinearColor(0.55f, 0.42f, 0.15f) : (F == EyeFaction::Fnord ? FLinearColor(0.12f, 0.22f, 0.1f) : FLinearColor(0.16f, 0.16f, 0.18f));
-	}
-	int32 HomeOwner(int32 Planet)
-	{
-		return Planet == 0 ? (int32)EyeFaction::Eye : (Planet == 3 ? (int32)EyeFaction::Faithful : (Planet == 8 ? (int32)EyeFaction::Fnord : -1));
 	}
 }
 
@@ -115,6 +112,54 @@ void AEyeSpaceHazards::Tick(float Dt)
 	Super::Tick(Dt);
 	Time += Dt;
 	HitCooldown -= Dt;
+	// -EyeRamTest: una foto del suolo da 400 m, poi nella fascia dei meteoriti la nave ne sfonda 12 di fila (scafo prima e dopo)
+	static const bool bRamTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRamTest"));
+	if (bRamTest)
+	{
+		static int32 Step = 0, Hits = 0;
+		static float T = 0.f;
+		static FVector Base0 = FVector::ZeroVector;
+		AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		AEyeTerraBase* B = AEyeTerraBase::Get(this);
+		const FVector Cam0 = Me ? Me->GetActorLocation() : FVector::ZeroVector;
+		T += Dt;
+		if (Me && B)
+		{
+			if (Step == 0 && Time > 18.f) { Base0 = B->GetShipCenter(); B->DebugLaunch(Me); Step = 1; T = 0.f; }
+			else if (Step == 1 && T > 3.f) { B->DebugSetShipOffset(FVector(0.f, 0.f, 40000.f)); Me->SetView(Me->GetView().Yaw, -30.f); if (T > 8.f) { FScreenshotRequest::RequestScreenshot(TEXT("Ram_alto400"), true, false); Step = 2; T = 0.f; } }
+			else if (Step == 2 && T > 0.7f) { B->DebugSetShipOffset(FVector(0.f, 0.f, (BeltLow + BeltHigh) * 0.5f)); if (T > 4.f) { UE_LOG(LogTemp, Display, TEXT("EyeRamTest: meteoriti vicini %d, scafo %.0f, vita %.0f"), Rocks.Num(), B->GetShipHull(), Me->GetHealth()); Step = 3; T = 0.f; } }
+			else if (Step == 3 && T > 0.35f && Rocks.Num())
+			{
+				T = 0.f;
+				const int32 Was = Broken.Num();
+				const FRock K = Rocks[Rocks.Num() / 2];
+				B->DebugSetShipOffset(K.Pos - Base0);
+				CollideRocks(Dt);
+				UE_LOG(LogTemp, Display, TEXT("EyeRamTest: sasso di raggio %.0f m, rotti %d -> %d, scafo %.1f, vita %.0f, in volo %d"), K.R / 100.f, Was, Broken.Num(), B->GetShipHull(), Me->GetHealth(), B->IsFlying() ? 1 : 0);
+				if (++Hits == 6) { FScreenshotRequest::RequestScreenshot(TEXT("Ram_urto"), true, false); }
+				if (Hits >= 12) { Step = 4; }
+			}
+			// poi in viaggio fino al pianeta di casa dei Fedeli, e giu' a 1 km: nessuno deve sparare
+			else if (Step == 4 && T > 1.f) { B->DebugWarp(3); Step = 5; T = 0.f; }
+			else if (Step == 5 && T > 3.f && !B->IsWarping())
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeRamTest: arrivato sul pianeta %d, caccia %d, colpi %d, scafo %.1f, vita %.0f"), EyeTerra::PlanetAtWorld(Cam0.X), Fighters.Num(), Bolts.Num(), B->GetShipHull(), Me->GetHealth());
+				Step = 6; T = 0.f;
+			}
+			else if (Step == 6 && T > 12.f)
+			{
+				const FVector C = B->GetShipCenter();
+				UE_LOG(LogTemp, Display, TEXT("EyeRamTest: dopo 12 s in orbita: caccia %d, colpi %d, scafo %.1f, vita %.0f"), Fighters.Num(), Bolts.Num(), B->GetShipHull(), Me->GetHealth());
+				B->DebugSetShipOffset(FVector(C.X - Base0.X, C.Y - Base0.Y, 100000.f));
+				Step = 7; T = 0.f;
+			}
+			else if (Step == 7 && T > 15.f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeRamTest: dopo 15 s nell'aria del pianeta: caccia %d, scafo %.1f, vita %.0f"), Fighters.Num(), B->GetShipHull(), Me->GetHealth());
+				FGenericPlatformMisc::RequestExit(false); Step = 8;
+			}
+		}
+	}
 	if (!RockISM)
 	{
 		auto Make = [this](const TCHAR* Shape) -> UInstancedStaticMeshComponent*
@@ -237,7 +282,7 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 {
 	FVector Pos, Vel;
 	float R = 0.f;
-	if (!PlayerShip(Pos, R, Vel) || HitCooldown > 0.f) { return; }
+	if (!PlayerShip(Pos, R, Vel)) { return; }
 	const FVector Prev = Pos - Vel * Dt;
 	for (int32 i = 0; i < Rocks.Num(); ++i)
 	{
@@ -258,30 +303,24 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 			}
 			continue;
 		}
-		const FVector N = (Pos - K.Pos).GetSafeNormal();
-		const float Speed = FMath::Max(800.f, -FVector::DotProduct(Vel, N));
-		const FVector At = K.Pos + N * K.R;
+		// (Manu) SFONDATO: il sasso va in pezzi e la nave tira dritto. Niente rimbalzo, niente ferite a chi guida; lo scafo
+		// perde un graffio (1%) e mai sotto il 40%: un meteorite non distrugge piu' la nave
+		const FVector At = K.Pos + (Pos - K.Pos).GetSafeNormal() * K.R;
 		AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
-		if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P))
+		if (!AEyeWingShip::PilotedBy(P) && HitCooldown <= 0.f)
 		{
-			W->SpaceImpact(N, 1800.f);
-			P->TakeDamage(FMath::Clamp(Speed / 2000.f, 1.f, 5.f), FDamageEvent(), nullptr, nullptr);   // poco danno
+			if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->DamageShip(FMath::Clamp(B->GetShipHull() - 40.f, 0.f, 1.f), At, true); }
 		}
-		else if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+		if (HitCooldown <= 0.f)
 		{
-			B->SpaceImpact(N, 1800.f);
-			// un meteorite graffia: poco danno, e non distrugge mai la nave (il ragno poi rattoppa)
-			B->DamageShip(FMath::Min(FMath::Clamp(Speed / 1500.f, 1.f, 5.f), FMath::Max(0.f, B->GetShipHull() - 10.f)), At, true);
+			AEyeSurvivor::Shake(this, At, 0.6f, 9000.f);
+			if (P) { P->ShowMessage(TEXT("METEORITE SFONDATO!"), 1.2f, true); }
+			HitCooldown = 0.8f;
 		}
-		AEyeSurvivor::Shake(this, At, FMath::Min(2.f, Speed / 3000.f), 9000.f);
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 1.f, 0.7f, 20000.f); }
-		if (P) { P->ShowMessage(TEXT("METEORITE! SCHIVALI (GUARDA LO SCANNER)"), 1.5f, true); }
-		// il sasso si spacca sempre al primo urto: non ci si incaglia dentro
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 0.8f, 0.7f, 20000.f); }
 		Broken.Add(K.Key);
 		Burst(K.Pos, K.R * 1.2f);
 		bRocksDirty = true;
-		HitCooldown = 1.2f;
-		return;
 	}
 }
 
@@ -322,13 +361,18 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
 	const bool bShip = PlayerShip(Ship, ShipR, ShipVel);
 	const UEyeSessions* Ses = UEyeSessions::Get(this);
 	const int32 Mine = Ses ? Ses->GetFaction() : 0;
-	// i pianeti di casa delle fazioni: chi non e' dei loro trova l'IMBOSCATA appena arriva in orbita
+	// (Manu) SI ENTRA IN PACE: cambiando pianeta chi ti seguiva resta indietro, e per un po' non arrivano pattuglie. I pianeti
+	// di casa delle altre fazioni hanno i loro caccia di guardia, che non sparano se non li attacchi (Claude di Simo)
 	const int32 Here = EyeTerra::PlanetAtWorld(Cam.X);
 	if (bShip && Here != LastPlanet)
 	{
 		LastPlanet = Here;
-		const int32 HomeF = HomeOwner(Here);
-		if (HomeF >= 0 && HomeF != Mine && Fighters.Num() == 0 && !IsEscaping()) { SpawnPatrol(HomeF, true); }
+		ClearFighters();
+		Bolts.Reset();
+		BoltISM->ClearInstances();
+		PatrolTimer = FMath::Max(PatrolTimer, 150.f);
+		const int32 HomeF = Here == 0 ? (int32)EyeFaction::Eye : (Here == 3 ? (int32)EyeFaction::Faithful : (Here == 8 ? (int32)EyeFaction::Fnord : -1));
+		if (HomeF >= 0 && HomeF != Mine && !IsEscaping()) { SpawnPatrol(HomeF, true); }
 	}
 	if (bShip && Fighters.Num() == 0)
 	{
@@ -381,8 +425,8 @@ void AEyeSpaceHazards::UpdateBolts(float Dt)
 		if (bShip && FMath::PointDistToSegment(Ship, Prev, B.Pos) < ShipR)
 		{
 			AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
-			if (AEyeWingShip::PilotedBy(P)) { P->TakeDamage(4.f, FDamageEvent(), nullptr, nullptr); }
-			else if (AEyeTerraBase* Base = AEyeTerraBase::Get(this)) { Base->DamageShip(2.5f, B.Pos); }
+			// (Claude di Simo) i colpi nemici non fanno danni alla nave (ne' alla navetta): si esplorano i pianeti in pace
+			(void)P;
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(B.Pos, -B.Vel.GetSafeNormal(), 16, FLinearColor(1.f, 0.4f, 0.1f), 1500.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_hit"), B.Pos, 1.f, 1.f, 9000.f); }
 			AEyeSurvivor::Shake(this, B.Pos, 0.4f, 5000.f);
@@ -471,8 +515,7 @@ bool AEyeSpaceHazards::ShotHit(const FVector& P)
 	{
 		const FRock& K = Rocks[i];
 		if (FVector::DistSquared(K.Pos, P) > FMath::Square(K.R)) { continue; }
-		if (K.R < 1600.f) { Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true; }
-		else if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, (P - K.Pos).GetSafeNormal(), 20, FLinearColor(0.8f, 0.7f, 0.6f), 1800.f); }
+		Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true;   // (anche i piu' grossi)
 		return true;
 	}
 	return false;

@@ -73,6 +73,13 @@ namespace EyePlanetMap
 		OutLat = (float)((Fy - 0.5) * PI);
 	}
 
+	FVector FromLonLat(int32 Planet, float Lon, float Lat)
+	{
+		const double Lx = (Lon / (2.0 * PI)) * PlanetTile + (double)Planet * PlanetSpacing;
+		const double Ly = (Lat / PI) * PlanetTile;
+		return FVector(Lx * VoxelSize, Ly * VoxelSize, 0.0);
+	}
+
 	const TArray<FLinearColor>& Colors(const FGenerator& Gen, int32 Planet, int32& OutN)
 	{
 		OutN = GridN;

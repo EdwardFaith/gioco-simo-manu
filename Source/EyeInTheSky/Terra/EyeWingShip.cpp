@@ -793,7 +793,29 @@ void AEyeWingShip::StartLanding(AEyeSurvivor* By)
 	{
 		if (W->GetGen().Sample(FMath::FloorToInt(Pos.X / VoxelSize), FMath::FloorToInt(Pos.Y / VoxelSize)).Height <= WaterLevel + 1)
 		{
-			if (By) { By->ShowMessage(TEXT("SOTTO C'E' IL MARE: CERCA TERRA PER ATTERRARE"), 2.5f, true); }
+			// (Claude di Simo) dice anche dov'e' la terra piu' vicina (dopo un viaggio si arriva spesso sul mare)
+			FString Where;
+			for (int32 Ring = 1; Ring <= 200 && Where.IsEmpty(); ++Ring)
+			{
+				const double Rad = Ring * 40.0 * VoxelSize;
+				for (int32 a = 0; a < 32; ++a)
+				{
+					const double Ang = (a + (Ring % 2) * 0.5) * (2.0 * PI / 32.0);
+					const FVector Q = Pos + FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.0);
+					if (EyeTerra::PlanetAtWorld(Q.X) != EyeTerra::PlanetAtWorld(Pos.X)) { continue; }
+					if (W->GetGen().Sample(FMath::FloorToInt(Q.X / VoxelSize), FMath::FloorToInt(Q.Y / VoxelSize)).Height > WaterLevel + 5)
+					{
+						const FVector Fw = By ? By->GetView().Vector().GetSafeNormal2D() : FVector::ForwardVector;
+						const FVector Dir = (Q - Pos).GetSafeNormal2D();
+						const float Fd = FVector::DotProduct(Fw, Dir);
+						const float Rt = FVector::CrossProduct(Fw, Dir).Z;
+						const TCHAR* Side = Fd > 0.7f ? TEXT("DAVANTI") : (Fd < -0.7f ? TEXT("DIETRO") : (Rt > 0.f ? TEXT("A DESTRA") : TEXT("A SINISTRA")));
+						Where = FString::Printf(TEXT(": TERRA A %.1f KM, "), Rad / 100000.0) + Side;
+						break;
+					}
+				}
+			}
+			if (By) { By->ShowMessage(FString(TEXT("SOTTO C'E' IL MARE")) + (Where.IsEmpty() ? FString(TEXT(": CERCA TERRA PER ATTERRARE")) : Where), 3.f, true); }
 			return;
 		}
 	}

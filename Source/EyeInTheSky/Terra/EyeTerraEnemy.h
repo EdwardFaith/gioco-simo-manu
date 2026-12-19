@@ -296,6 +296,12 @@ private:
 	int32 AnimFrame = 0;
 	bool bFarAway = false;
 	void SetPartsCollision(bool bOn);
+	/**
+	 * (Manu) I CORPI LEGGERI: fatta la mesh a cubetti, le scatole nascoste servono solo per i colpi. Un soldato ne aveva piu' di
+	 * cento, e spostarle tutte a ogni passo costava un terzo del fotogramma: restano le piu' grosse (4 per il busto, 2 per gli altri pezzi).
+	 */
+	void SlimParts();
+	float SlimTimer = 0.6f;   // un attimo dopo la nascita: prima arriva la divisa (MakeSoldier, MakeSkull)
 	float Health = 100.f;
 
 	bool bDead = false;

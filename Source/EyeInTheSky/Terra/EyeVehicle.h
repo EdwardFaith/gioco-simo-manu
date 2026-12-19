@@ -147,6 +147,7 @@ private:
 	bool bArmyPainted = false;
 	void PaintArmy(const FLinearColor& Tint);
 	bool bArmyHostile = false;
+	float ArmyBack = 0.f;   // in retromarcia dopo aver toccato un muro
 	FVector ArmyGoal = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> ArmyTarget;
 	float ArmyThink = 0.f;

@@ -721,7 +721,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 		}
 		for (UStaticMeshComponent* M : Q.Meshes)
 		{
-			if (!M->IsVisible())
+			if (!M->GetVisibleFlag())
 			{
 				continue;
 			}
@@ -1759,13 +1759,49 @@ void AEyeTerraEnemy::SetPartsCollision(bool bOn)
 		if (P.bDetached) { continue; }
 		for (UStaticMeshComponent* M : P.Meshes)
 		{
-			if (M && M->IsVisible()) { M->SetCollisionEnabled(bOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision); }
+			if (M && M->GetVisibleFlag()) { M->SetCollisionEnabled(bOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision); }
 		}
+	}
+}
+
+void AEyeTerraEnemy::SlimParts()
+{
+	for (FEyeBodyPart& P : Parts)
+	{
+		if (P.bDetached || !EyeBlocks::MeshOf(P.Pivot)) { continue; }
+		auto Vol = [](const UStaticMeshComponent& M) { const FVector S = M.GetRelativeScale3D().GetAbs(); return S.X * S.Y * S.Z; };
+		P.Meshes.RemoveAll([](const UStaticMeshComponent* M) { return !IsValid(M); });
+		P.Meshes.Sort([&Vol](const UStaticMeshComponent& A, const UStaticMeshComponent& B) { return Vol(A) > Vol(B); });
+		TArray<UStaticMeshComponent*> Keep;
+		const int32 MaxBoxes = (&P == &Parts[FMath::Max(0, Torso)]) ? 4 : 2;
+		for (UStaticMeshComponent* M : P.Meshes)
+		{
+			bool bKeep = Keep.Num() < MaxBoxes && (Keep.IsEmpty() || M->GetRelativeScale3D().GetAbsMax() > 0.07f);
+			for (const UStaticMeshComponent* K : Keep)
+			{
+				// gia' dentro una piu' grossa: non serve
+				if (!bKeep) { break; }
+				const FVector C = K->GetRelativeTransform().InverseTransformPosition(M->GetRelativeLocation());
+				bKeep = C.GetAbsMax() > 42.f;
+			}
+			if (bKeep)
+			{
+				M->SetHiddenInGame(true);   // fuori dalla scena: resta solo per i colpi
+				Keep.Add(M);
+			}
+			else
+			{
+				PartOfMesh.Remove(M);
+				M->DestroyComponent();
+			}
+		}
+		P.Meshes = MoveTemp(Keep);
 	}
 }
 
 void AEyeTerraEnemy::Tick(float DeltaSeconds)
 {
+	if (SlimTimer > 0.f && (SlimTimer -= DeltaSeconds) <= 0.f && ReactSaved.IsEmpty()) { SlimParts(); }
 	if (SlowTime > 0.f)
 	{
 		// il tempo dell'orologio vero, non quello rallentato

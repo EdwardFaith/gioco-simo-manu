@@ -394,6 +394,8 @@ private:
 	bool bAutopilot = false;
 	bool bSeated = false;
 	bool bLanding = false;
+	bool bLandSeek = false;        // (Claude di Simo) sotto c'era il mare: la nave va da sola alla terra piu' vicina
+	FVector LandSeekSpot = FVector::ZeroVector;
 	bool bCeilingSaid = false;
 	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
 	bool TouchesGround(const FIntVector& Off) const;

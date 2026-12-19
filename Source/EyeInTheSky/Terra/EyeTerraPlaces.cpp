@@ -248,7 +248,7 @@ void AEyeTerraPlaces::BuildSpire(const FPlace& P)
 {
 	// La guglia: dalla cima della torre di blocchi (al tetto del mondo) sale
 	// ancora per chilometri, sempre piu' sottile, con anelli d'oro; in cima
-	// un'aureola enorme e un raggio di luce che non finisce.
+	// un'aureola enorme.
 	Spires.Add(P.Id);
 	const FVector Base(P.Center.X * VoxelSize + 25.f, P.Center.Y * VoxelSize + 25.f, (WorldHeight - 2) * VoxelSize);
 	USceneComponent* R = NewRoot(Base);
@@ -275,9 +275,6 @@ void AEyeTerraPlaces::BuildSpire(const FPlace& P)
 		M->bNeverDistanceCull = true;
 		M->SetCastShadow(false);
 	}
-	UStaticMeshComponent* Beam = Box(R, FVector(0, 0, Z + 150000.f), FVector(160, 160, 300000.f), FLinearColor(0.9f, 0.95f, 1.f), 0.2f, 0.f, 20.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-	Beam->bNeverDistanceCull = true;
-	Beam->SetCastShadow(false);
 }
 
 void AEyeTerraPlaces::BuildWonder(const FPlace& P)
@@ -354,17 +351,31 @@ void AEyeTerraPlaces::BuildWonder(const FPlace& P)
 void AEyeTerraPlaces::UpdateWonders(float Dt)
 {
 	WonderTime += Dt;
+	// (Manu) piu' leggero: solo le meraviglie di questo pianeta, quelle vicine sempre e le lontane una volta ogni 8 (a turno)
+	static uint32 Turn = 0;
+	++Turn;
+	const AEyeSurvivor* Viewer = ThePlayer(this);
+	const FVector Me = Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector;
+	uint32 Idx = 0;
 	for (FWonderShape& S : WonderShapes)
 	{
+		++Idx;
 		if (!S.Root) { continue; }
+		const double D = FVector::Dist2D(S.Base, Me);
+		if (Viewer && D > 2000000.0) { continue; }
+		const bool bBlink = S.Spin.IsZero() && S.Bob == 0.f;
+		const bool bSlow = Viewer && !bBlink && D > 30000.0;
+		if (bSlow && ((Idx + Turn) % 8) != 0) { continue; }
+		const float Step = bSlow ? Dt * 8.f : Dt;
 		if (S.Spin.IsZero() && S.Bob == 0.f)
 		{
 			// le luci delle antenne: un lampo ogni due secondi
-			S.Root->SetVisibility(FMath::Fmod(WonderTime + S.Phase, 2.f) < 0.25f, true);
+			const bool bOn = FMath::Fmod(WonderTime + S.Phase, 2.f) < 0.25f;
+			if (S.Root->GetVisibleFlag() != bOn) { S.Root->SetVisibility(bOn, true); }
 			continue;
 		}
 		S.Root->SetWorldLocation(S.Base + FVector(0, 0, FMath::Sin(WonderTime * 0.35f + S.Phase) * S.Bob));
-		S.Root->AddLocalRotation(S.Spin * Dt);
+		S.Root->AddLocalRotation(S.Spin * Step);
 	}
 }
 

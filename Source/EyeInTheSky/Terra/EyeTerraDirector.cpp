@@ -20,6 +20,7 @@
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeTerraGrass.h"
 #include "Net/EyeNet.h"
+#include "Net/EyeMenu.h"
 #include "Core/EyeAssets.h"
 
 #include "Components/AudioComponent.h"
@@ -336,7 +337,21 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	}
 	FogDensityTarget = FMath::Lerp(FogDensityTarget, L.Density, FMath::Min(1.f, Dt * 0.5f));
 	// la nebbia OVATTA la distanza: vicino si vede bene, oltre i 150-250 m il mondo sparisce nel fumo
-	const float Density = FogDensityTarget * 1.9f + 0.012f;
+	// (Manu) il paesaggio lontano non c'e' piu': da terra la nebbia si chiude prima del bordo del mondo caricato (circa
+	// 190 m); salendo con la nave torna quella leggera, perche' sotto si vede il suolo
+	const float HighUp = FMath::Clamp((P.Z - W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize - 5000.f) / 9000.f, 0.f, 1.f);
+	static const float EdgeFog = [] { float V = 0.26f; FParse::Value(FCommandLine::Get(), TEXT("EyeFog="), V); return V; }();
+	static const float EdgeFall = [] { float V = 0.3f; FParse::Value(FCommandLine::Get(), TEXT("EyeFogFall="), V); return V; }();
+	static const float EdgeStart = [] { float V = 4500.f; FParse::Value(FCommandLine::Get(), TEXT("EyeFogStart="), V); return V; }();
+	const float LightFog = FogDensityTarget * 1.9f + 0.012f;
+	const float Density = FMath::Lerp(FMath::Max(LightFog, EdgeFog), LightFog, HighUp);
+	Fog->SetStartDistance(FMath::Lerp(EdgeStart, 300.f, HighUp));
+	Fog->SetFogHeightFalloff(FMath::Lerp(EdgeFall, 0.22f, HighUp));
+	{
+		// lo strato parte dal suolo dove sei (a passi: non a ogni fotogramma)
+		const float FogZ = FMath::Lerp((float)W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize, (float)WaterLevel * VoxelSize, HighUp);
+		if (FMath::Abs(Fog->GetComponentLocation().Z - FogZ) > 250.f) { Fog->SetWorldLocation(FVector(0.f, 0.f, FogZ)); }
+	}
 	Fog->SetFogInscatteringColor(FogColor * FogTint);
 	Fog->SetFogDensity(Density);
 	Fog->SetVolumetricFogEmissive(FogColor * FogTint * 0.003f);
@@ -359,7 +374,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		}
 		const float GroundHere = FMath::Min(Surface, P.Z);
 		// sottoterra niente fumo fitto all'altezza degli occhi: resta solo la foschia
-		Fog->SetSecondFogDensity(bUnderground ? Density * 0.3f : Density * (1.6f + 0.5f * FMath::Sin(SmokeTimer * 0.07f)));
+		Fog->SetSecondFogDensity(bUnderground ? LightFog * 0.3f : LightFog * (1.6f + 0.5f * FMath::Sin(SmokeTimer * 0.07f)));
 		Fog->SetSecondFogHeightFalloff(1.4f);
 		Fog->SetSecondFogHeightOffset(GroundHere - Fog->GetComponentLocation().Z + 250.f);
 	}
@@ -1145,21 +1160,6 @@ void AEyeTerraDirector::BuildShip()
 		Box(FVector(-760, s * 180.f, 0), FVector(120, 160, 160), FLinearColor(0.3f, 0.8f, 1.f), 0.2f, 0.f, 8.f, FRotator(90, 0, 0), TEXT("Cylinder"));
 	}
 	Box(FVector(-700, 0, 230), FVector(300, 30, 320), Rust, 0.8f, 0.5f, 0.f, FRotator(-30, 0, 0));
-	// La colonna di luce, dritta: si vede da lontano, se sai dove guardare
-	{
-		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-		M->SetupAttachment(RootComponent);
-		M->SetAbsolute(true, true, true);
-		M->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
-		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		M->SetWorldLocation(ShipLocation + FVector(0, 0, 40300));
-		M->SetWorldScale3D(FVector(0.5f, 0.5f, 800.f));
-		M->SetCustomPrimitiveDataVector4(0, FVector4(0.4f, 0.8f, 1.f, 3.f));
-		M->SetCastShadow(false);
-		M->bNeverDistanceCull = true;
-		M->RegisterComponent();
-	}
 
 	ShipBeacon = NewObject<UPointLightComponent>(this);
 	ShipBeacon->SetupAttachment(Ship);
@@ -1289,6 +1289,7 @@ AEyeTerraController::AEyeTerraController()
 void AEyeTerraController::BeginPlay()
 {
 	Super::BeginPlay();
+	if (IsLocalController()) { SEyeMenu::ApplyGraphics(SEyeMenu::GetGraphics()); }   // la grafica scelta nel menu
 	SetInputMode(FInputModeGameOnly());
 	// il menu all'avvio (solo la prima volta, da soli: in rete si e' gia' scelto)
 	if (IsLocalController() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu")))
@@ -2170,6 +2171,8 @@ void AEyeTerraController::RunWalk(float Dt)
 		{
 			WalkIdx = 0;
 			WalkTime = 0.f;
+			// si nasce nella capitale: la passeggiata di prova parte dal dormitorio, sotto
+			P->Teleport(FVector((Bk.Center.X - 35 + 0.5f) * VoxelSize, (Bk.Center.Y + 14 + 0.5f) * VoxelSize, Bk.Floor * VoxelSize + 4.f));
 			WalkLast = P->GetActorLocation();
 			// la prima cosa: guardarsi i piedi
 			P->SetView(P->GetView().Yaw, -72.f);

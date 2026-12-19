@@ -159,6 +159,8 @@ private:
 	void UpdateFlags(float Dt, AEyeSurvivor* Me);
 	void UpdateNews(AEyeSurvivor* Me);
 	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
+	void CapitalTest(float Dt, class AEyeSurvivor* Me);
+	void CitizenTest(float Dt, AEyeSurvivor* Me);
 	void UpdateTest(float Dt, AEyeSurvivor* Me);
 
 	struct FFlag
@@ -166,7 +168,6 @@ private:
 		UStaticMeshComponent* Pole = nullptr;
 		UStaticMeshComponent* Cloth = nullptr;
 		UStaticMeshComponent* Base = nullptr;
-		UStaticMeshComponent* Beam = nullptr;
 	};
 	TMap<int32, FFlag> Flags;
 	TArray<uint8> LastOwners;

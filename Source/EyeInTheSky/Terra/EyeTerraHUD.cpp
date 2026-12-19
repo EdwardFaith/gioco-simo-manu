@@ -38,6 +38,7 @@
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeSpaceStation.h"
 
@@ -608,6 +609,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				}
 			}
 		}
+		DrawPin(P);
 		// RETE: il nome sopra gli altri giocatori (rosso se morti)
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
@@ -1674,6 +1676,51 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 // LA MAPPA 3D (M): il pianeta come un globo (Terra/EyePlanetMap). Si sblocca entrando nella sua atmosfera.
 // Trascina col mouse (o frecce / A D) per girarlo, rotella per lo zoom, Q / E per gli altri pianeti sbloccati.
 // ----------------------------------------------------------------------
+// (Manu) IL PUNTINO DELLA MAPPA: il posto scelto sul globo, visto in gioco come un segno con la distanza
+void AEyeTerraHUD::SetPin(const FVector& World, const FString& Name)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	PinPos = World;
+	PinName = Name.Left(28);
+	// l'altezza: il terreno li' (o il mare)
+	const int32 X = FMath::FloorToInt(World.X / VoxelSize), Y = FMath::FloorToInt(World.Y / VoxelSize);
+	const float Gz = FMath::Max(W->GetGen().Sample(X, Y).Height, EyeTerra::WaterLevel) * VoxelSize;
+	PinPos.Z = FMath::Max((float)World.Z, Gz);
+	bPin = true;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("weapon_switch"), 0.7f, 1.2f); }
+	UE_LOG(LogTemp, Display, TEXT("EyePin: puntino a %s (pianeta %d) %s"), *PinPos.ToCompactString(), EyeTerra::PlanetAtWorld(PinPos.X), *PinName);
+}
+
+void AEyeTerraHUD::DrawPin(AEyeSurvivor* P)
+{
+	if (!bPin) { return; }
+	const FLinearColor C(1.f, 0.35f, 0.9f);
+	const FString Label = PinName.IsEmpty() ? FString(TEXT("PUNTINO")) : PinName;
+	const int32 Pl = EyeTerra::PlanetAtWorld(PinPos.X);
+	if (Pl == EyeTerra::PlanetAtWorld(P->GetActorLocation().X))
+	{
+		DrawMarker(P, PinPos + FVector(0, 0, 200.f), Label, C);
+		// arrivato: il puntino ha finito
+		if (FVector::Dist2D(PinPos, P->GetActorLocation()) < 1200.f && FMath::Abs(PinPos.Z - P->GetActorLocation().Z) < 6000.f)
+		{
+			bPin = false;
+			P->ShowMessage(TEXT("SEI ARRIVATO AL PUNTINO"), 3.f);
+		}
+	}
+	else if (const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
+	{
+		// su un altro pianeta: il segno sta sul pianeta, in cielo
+		for (const AEyeTerraSpace::FPlanetMark& Mk : Sp->GetPlanetMarks())
+		{
+			if (Mk.Index == Pl && PlayerOwner && PlayerOwner->PlayerCameraManager)
+			{
+				DrawMarker(P, PlayerOwner->PlayerCameraManager->GetCameraLocation() + Mk.Dir * 200000.f, FString::Printf(TEXT("%s SU %s"), *Label, *EyeTerra::Planet(Pl).Name), C);
+			}
+		}
+	}
+}
+
 void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 {
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
@@ -1792,7 +1839,10 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 			DrawRect(C, X - Sx * 0.5f, Y - Sy * 0.5f, Sx, Sy);
 		}
 	}
-	// i segni sul globo
+	// i segni sul globo (il piu' vicino al mouse: se ci clicchi vicino il puntino va li')
+	FVector SnapPos = FVector::ZeroVector;
+	FString SnapName;
+	float SnapD = 13.f * U;
 	auto Mark = [&](const FVector& Wp, const FLinearColor& C, const FString& Label, float Size)
 	{
 		if (EyeTerra::PlanetAtWorld(Wp.X) != MapPlanet) { return; }
@@ -1801,6 +1851,8 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		Proj(Lon, Lat, X, Y, D);
 		if (D < -0.05f) { return; }   // dietro il pianeta
 		const float S = Size * U;
+		const float MD = FMath::Sqrt(FMath::Square(X - MouseX) + FMath::Square(Y - MouseY));
+		if (D > 0.f && MD < SnapD) { SnapD = MD; SnapPos = Wp; SnapName = Label; }
 		DrawRect(FLinearColor::Black, X - S - 2.f * U, Y - S - 2.f * U, 2.f * S + 4.f * U, 2.f * S + 4.f * U);
 		DrawRect(C, X - S, Y - S, 2.f * S, 2.f * S);
 		if (!Label.IsEmpty()) { Text(Label, X + S + 5.f * U, Y - 9.f * U, C, 0.42f * U); }
@@ -1845,6 +1897,37 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		if (!It->IsDead() && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 40000.f) {   // i boss si scoprono andandoci vicino
 			 Mark(It->GetActorLocation(), FLinearColor(1.f, 0.15f, 0.08f), It->GetGiantName(), 6.f); }
 	}
+	// IL PUNTINO: clic corto (senza trascinare) sul globo = mettilo li'; tasto destro = toglilo
+	if (PlayerOwner && WarMapPage == 0)
+	{
+		const bool bOnGlobe = FMath::Square(MouseX - CX) + FMath::Square(MouseY - CY) < R * R * 0.98f
+			&& MouseX > 430.f * U && MouseX < SW - 495.f * U && MouseY > 56.f * U;
+		if (bClick) { MapPressX = MouseX; MapPressY = MouseY; MapPressTime = bOnGlobe ? Now : -10.f; }
+		if (PlayerOwner->WasInputKeyJustReleased(EKeys::LeftMouseButton) && bOnGlobe && Now - MapPressTime < 0.45f
+			&& FMath::Abs(MouseX - MapPressX) + FMath::Abs(MouseY - MapPressY) < 8.f * U)
+		{
+			if (SnapD < 13.f * U) { SetPin(SnapPos, SnapName); }
+			else
+			{
+				// dallo schermo alla sfera, e all'indietro le due rotazioni di Proj
+				const float Vy = (MouseX - CX) / R, Vz = (CY - MouseY) / R;
+				const FVector V(FMath::Sqrt(FMath::Max(0.f, 1.f - Vy * Vy - Vz * Vz)), Vy, Vz);
+				const FVector A(V.X * CP - V.Z * SP, V.Y, V.X * SP + V.Z * CP);
+				const FVector B(A.X * CY0 + A.Y * SY0, -A.X * SY0 + A.Y * CY0, A.Z);
+				SetPin(EyePlanetMap::FromLonLat(MapPlanet, FMath::Atan2(B.Y, B.X), FMath::Asin(FMath::Clamp(B.Z, -1.0, 1.0))), FString());
+			}
+		}
+		if (bPin && PlayerOwner->WasInputKeyJustPressed(EKeys::RightMouseButton))
+		{
+			bPin = false;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("weapon_switch"), 0.5f, 0.8f); }
+		}
+	}
+	if (bPin)
+	{
+		const float Dist = FVector::Dist2D(PinPos, P->GetActorLocation()) / 100.f;
+		Mark(PinPos, FLinearColor(1.f, 0.35f, 0.9f), EyeTerra::PlanetAtWorld(PinPos.X) != Here ? FString(TEXT("PUNTINO")) : (Dist > 1000.f ? FString::Printf(TEXT("PUNTINO %.1f km"), Dist / 1000.f) : FString::Printf(TEXT("PUNTINO %.0f m"), Dist)), 6.f + 1.5f * FMath::Sin(Now * 5.f));
+	}
 	// tu: un punto che pulsa
 	if (Here == MapPlanet)
 	{
@@ -1864,6 +1947,8 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	Text(Here == MapPlanet ? TEXT("SEI QUI") : TEXT("PIANETA VISITATO"), LX, LY, Here == MapPlanet ? FLinearColor::White : CDim, 0.62f * U);
 	LY += 40.f * U;
 	auto Key = [&](const TCHAR* K, const TCHAR* What) { Text(K, LX, LY, CGold, 0.56f * U); Text(What, LX + 150.f * U, LY, CBone, 0.56f * U); LY += 34.f * U; };
+	Key(TEXT("CLIC"), TEXT("metti il puntino (lo vedi in gioco)"));
+	Key(TEXT("TASTO DESTRO"), TEXT("togli il puntino"));
 	Key(TEXT("TRASCINA"), TEXT("gira il pianeta"));
 	Key(TEXT("A D W S"), TEXT("gira anche coi tasti"));
 	Key(TEXT("ROTELLA"), TEXT("zoom"));
@@ -2049,6 +2134,7 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	// gli obiettivi: la meta del telefono e quella del ragno
 	EyePhone::FDest Goal;
 	if (EyePhone::Resolve(P, (EyePhone::EKind)P->GetPhoneKind(), P->GetPhoneId(), Goal) && Goal.bWhere) { Blip(Goal.Where, CObj, 4.f, true); ++NObj; }
+	if (bPin) { Blip(PinPos, FLinearColor(1.f, 0.35f, 0.9f), 4.f, true); ++NObj; }
 	FVector Wp;
 	FString WpL;
 	if (const AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this); Bot && Bot->GetWaypoint(Wp, WpL)) { Blip(Wp, CObj, 4.f, true); ++NObj; }

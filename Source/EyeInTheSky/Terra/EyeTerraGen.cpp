@@ -508,17 +508,10 @@ namespace EyeTerra
 
 	bool FGenerator::CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const
 	{
-		const uint32 H = Hash(CellX, CellY, Seed ^ 0xC17C17u);
 		if (CellX == 0 && CellY == 0)
 		{
-			// la citta' di casa (Terra): qui si comincia, sempre uguale
-			Out.Seed = H;
-			Out.Center = FIntPoint(0, 0);
-			Out.Radius = 330.f;
-			float CH, CM;
-			RawHeight(0, 0, CH, CM);
-			Out.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
-			Out.Kind = 0;
+			// la capitale dei Seguaci (Terra), sempre uguale
+			Out = WarCities(0)[0];
 			return true;
 		}
 		// (Manu) LA GUERRA GALATTICA: le citta' sono solo quelle da conquistare del pianeta (grandi e poche)
@@ -548,16 +541,36 @@ namespace EyeTerra
 		}
 		TArray<FCity> Out;
 		const int32 PCX = Pl * PlanetSpacing;
-		if (Pl == 0)
+		const int32 CapFac = Pl == 0 ? 0 : (Pl == 3 ? 1 : (Pl == 8 ? 2 : -1));
+		if (CapFac >= 0)
 		{
-			// la citta' di casa e' la prima citta' di Terra
+			// LA CAPITALE della fazione: la prima citta' del suo pianeta, dove nascono i giocatori. Terra: al centro del mondo;
+			// Corona e Ossario: vicino al centro, dove la terra e' piu' piana e asciutta
 			FCity Home;
-			Home.Seed = Hash(0, 0, Seed ^ 0xC17C17u);
-			Home.Center = FIntPoint(0, 0);
-			Home.Radius = 330.f;
+			Home.Seed = Hash(CapFac, 0, Seed ^ 0xC17C17u);
+			Home.Center = FIntPoint(PCX, 0);
+			Home.Radius = CapitalRadius;
+			Home.Capital = (uint8)CapFac;
 			float CH, CM;
-			RawHeight(0, 0, CH, CM);
-			Home.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 5, 82);
+			if (Pl != 0)
+			{
+				int32 BestBad = 999;
+				for (int32 Ring = 0; Ring < 8 && BestBad > 0; ++Ring)
+				for (int32 a = 0; a < (Ring ? 12 : 1) && BestBad > 0; ++a)
+				{
+					const FIntPoint C(PCX + 900 + FMath::RoundToInt(FMath::Cos(a * PI / 6.f) * Ring * 260.f), -700 + FMath::RoundToInt(FMath::Sin(a * PI / 6.f) * Ring * 260.f));
+					int32 Bad = 0;
+					for (int32 k = 0; k < 24; ++k)
+					{
+						const float R = k < 12 ? CapitalRadius : CapitalRadius * 0.5f;
+						RawHeight(C.X + FMath::RoundToInt(FMath::Cos(k * PI / 6.f) * R), C.Y + FMath::RoundToInt(FMath::Sin(k * PI / 6.f) * R), CH, CM);
+						Bad += (CH < WaterLevel + 4 || CH > 95.f || CM > 0.35f) ? 1 : 0;
+					}
+					if (Bad < BestBad) { BestBad = Bad; Home.Center = C; }
+				}
+			}
+			RawHeight(Home.Center.X, Home.Center.Y, CH, CM);
+			Home.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 16, 82);   // (sotto c'e' il bunker: sopra il mare)
 			Out.Add(Home);
 		}
 		// quante: dipende dal pianeta (i giganti ne hanno di piu')
@@ -566,8 +579,7 @@ namespace EyeTerra
 		// le zone delle basi-casa delle fazioni: niente citta' sopra (Terra: attorno alla citta' di casa; Corona e Ossario: la base)
 		TArray<FVector2f> NoGo;
 		TArray<float> NoGoR;
-		if (Pl == 0) { NoGo.Add(FVector2f(0.f, 0.f)); NoGoR.Add(2300.f); }
-		if (Pl == 3 || Pl == 8) { NoGo.Add(FVector2f((float)(PCX + 900), -700.f)); NoGoR.Add(2000.f); }
+		if (CapFac >= 0) { NoGo.Add(FVector2f(Out[0].Center.X, Out[0].Center.Y)); NoGoR.Add(CapitalRadius + 560.f); }
 		struct FCand { FCity C; float Score; bool bWet; };
 		TArray<FCand> Cands;
 		const int32 Half = PlanetTile / 2 / CityCell + 1;
@@ -916,8 +928,8 @@ namespace EyeTerra
 		{
 			return B; // lotto vuoto: una piazza di macerie
 		}
-		// (Manu) la piazza del governo, in mezzo alle citta' grandi: li' si pianta la bandiera di chi comanda
-		if (IsCityPlaza(City, LotX, LotY))
+		// (Manu) la piazza del governo, in mezzo alle citta' grandi: li' si pianta la bandiera di chi comanda; e il porto spaziale
+		if (IsCityPlaza(City, LotX, LotY) || IsCapitalBase(City, LotX, LotY))
 		{
 			return B;
 		}
@@ -952,6 +964,17 @@ namespace EyeTerra
 		case 11: B.Wall = (M < 0.5f) ? Sand : (M < 0.8f ? FusedGlass : Marble); break;                    // Miraggio
 		case 12: B.Wall = (M < 0.5f) ? Steel : (M < 0.8f ? GlassDark : Hull); break;                      // Tempesta
 		default: break;
+		}
+		// LE CAPITALI: intatte, coi materiali della fazione (i Seguaci cemento e acciaio, i Fedeli marmo, gli Fnord ossa e carne)
+		if (City.Capital < 3)
+		{
+			B.Ruin = 0.f;
+			switch (City.Capital)
+			{
+			case 0: B.Wall = (M < 0.4f) ? Cladding : (M < 0.75f ? Concrete : Hull); break;
+			case 1: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? TileWhite : Sand); break;
+			default: B.Wall = (M < 0.5f) ? Bone : (M < 0.8f ? FleshDark : ConcreteDark); break;
+			}
 		}
 		// le fabbriche della Edward Industries: capannoni, ciminiere, serbatoi
 		if (City.Kind == 1)
@@ -1001,13 +1024,14 @@ namespace EyeTerra
 	{
 		FCity Home;
 		CityInCell(0, 0, Home);
-		// Si comincia SOTTOTERRA, nel tuo bunker segreto: nel dormitorio, accanto al letto, verso la sala
+		// (Manu) Si comincia NELLA CAPITALE della tua fazione, al porto spaziale: in piedi sul piazzale, davanti la nave sul tetto
+		// del bunker, dietro di lei le piazzole, gli hangar e la torre di controllo
 		{
 			FPlace B;
 			if (HomeBunker(B))
 			{
-				OutYaw = 0.f;
-				return FVector((B.Center.X - 35) * VoxelSize + VoxelSize * 0.5, (B.Center.Y + 14) * VoxelSize + VoxelSize * 0.5, B.Floor * VoxelSize + 4.0);
+				OutYaw = 50.f;
+				return FVector((B.Center.X - 59) * VoxelSize + VoxelSize * 0.5, (B.Center.Y - 50) * VoxelSize + VoxelSize * 0.5, B.Ground * VoxelSize + 4.0);
 			}
 		}
 		// Su una strada, ai margini sud della citta', con i palazzi davanti
@@ -1551,10 +1575,12 @@ namespace EyeTerra
 			City.Ground = Best->CityGround;
 			{
 				FCity Found;
-				if (FindCity(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, Found)) { City.Seed = Found.Seed; City.Center = Found.Center; City.Radius = Found.Radius; City.Ground = Found.Ground; City.Kind = Found.Kind; }
+				if (FindCity(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, Found)) { City = Found; }
 				else { City.Seed = Hash(City.Center.X, City.Center.Y, Seed); }
 			}
 			const int32 G = City.Ground;
+			const bool bCapital = City.Capital < 3;
+			const uint8 CapAcc = City.Capital == 1 ? HaloGold : (City.Capital == 2 ? NeonGreen : NeonRed);
 
 			TMap<FIntPoint, FBuilding> Lots;
 			auto LotOf = [&](int32 LX, int32 LY) -> const FBuilding&
@@ -1581,19 +1607,35 @@ namespace EyeTerra
 					// Pavimento della citta'
 					for (int32 z = S.Height; z < G; ++z) { Col[z * ChunkSize * ChunkSize] = Dirt; }
 					for (int32 z = G; z < WorldHeight && z < S.Height + 2; ++z) { Col[z * ChunkSize * ChunkSize] = 0; }
-					uint8 Floor = bStreet ? Asphalt : (bWalk ? Tile : Rubble);
+					uint8 Floor = bStreet ? Asphalt : (bWalk ? Tile : (bCapital ? Concrete : Rubble));
+					if (IsCapitalBase(City, LX, LY) && (LX > -3 || !(U < StreetWidth)) && (LY > 1 || !(V < StreetWidth)))
+					{
+						// il porto spaziale: lastre di cemento pulite (hangar, piazzole e il resto li mette Bunker)
+						Col[(G - 1) * ChunkSize * ChunkSize] = (Mod(X, 12) == 0 || Mod(Y, 12) == 0) ? ConcreteDark : Concrete;
+						continue;
+					}
 					if (City.Kind == 1)
 					{
 						Floor = bStreet ? Asphalt : Concrete;
 						if (bStreet && (U == 3 || U == 5) && V >= StreetWidth) { Floor = Rail; }   // i binari dei carrelli
 						if (!bStreet && P2(X / 7.f, Y / 7.f) > 0.45f) { Floor = Oil; }
 					}
-					if (bStreet && Hash01(CH) < 0.05f) { Floor = (Hash01(CH * 3u) < 0.5f) ? Rubble : AshGrass; }
+					if (bStreet && !bCapital && Hash01(CH) < 0.05f) { Floor = (Hash01(CH * 3u) < 0.5f) ? Rubble : AshGrass; }
 					if (bStreet && (U == StreetWidth / 2 || V == StreetWidth / 2) && Mod(U + V, 6) < 3) { Floor = Concrete; } // la riga di mezzeria
 					Col[(G - 1) * ChunkSize * ChunkSize] = Floor;
 
 					// Macerie in strada
-					const float M = P2(X / 9.f + 0.7f, Y / 9.f - 0.3f);
+					const float M = bCapital ? 0.f : P2(X / 9.f + 0.7f, Y / 9.f - 0.3f);
+					if (bCapital)
+					{
+						// la capitale e' viva: i lampioni lungo i marciapiedi (niente macerie ne' carcasse)
+						if ((U == StreetWidth && V > StreetWidth && Mod(V, 16) == 8) || (V == StreetWidth && U > StreetWidth && Mod(U, 16) == 8))
+						{
+							for (int32 z = G; z < G + 7; ++z) { Col[z * ChunkSize * ChunkSize] = Steel; }
+							Col[(G + 7) * ChunkSize * ChunkSize] = Lamp;
+							Col[(G + 8) * ChunkSize * ChunkSize] = CapAcc;
+						}
+					}
 					if (M > 0.42f)
 					{
 						const int32 MH = FMath::RoundToInt((M - 0.42f) * 16.f);
@@ -1601,7 +1643,7 @@ namespace EyeTerra
 					}
 
 					// Le carcasse delle auto lungo la strada
-					if (bStreet)
+					if (bStreet && !bCapital)
 					{
 						const uint32 LH = Hash(LX, LY, City.Seed ^ 0xCA2u);
 						for (int32 c = 0; c < 2; ++c)
@@ -1677,15 +1719,17 @@ namespace EyeTerra
 							{
 								const float R = Hash01(Hash3(X, Y, z, B.Seed));
 								T = (R < 0.012f) ? WindowLit : (R < 0.08f ? GlassDark : 0);
+								if (bCapital && zr > 4) { T = (Hash01(Hash3(X / 5, Y / 5, zr / 7, B.Seed)) < 0.3f) ? WindowLit : GlassDark; }   // intere finestre accese, vetri sani
 							}
 							else
 							{
 								T = (K == 0) ? ConcreteDark : B.Wall;
+								if (bCapital && zr == Top - 1) { T = CapAcc; }   // il tetto bordato del colore della fazione (gli spigoli accesi sembravano raggi di luce)
 							}
 						}
 						else if (K == 0 && zr > 0)
 						{
-							T = (P3(X / 6.f, Y / 6.f, z / 4.f) > 0.3f) ? 0 : Concrete;   // solai con buchi
+							T = (!bCapital && P3(X / 6.f, Y / 6.f, z / 4.f) > 0.3f) ? 0 : Concrete;   // solai con buchi
 						}
 						else if (bPillar)
 						{
@@ -1740,6 +1784,7 @@ namespace EyeTerra
 					const uint32 Hc = Hash(cx, cy, Seed ^ Salt);
 					const FVector2f C(cx * Cell + Cell * 0.25f + Hash01(Hc * 3u) * Cell * 0.5f, cy * Cell + Cell * 0.25f + Hash01(Hc * 5u) * Cell * 0.5f);
 					if (EdgeDistance((int32)C.X, (int32)C.Y) < EdgeSea + Reach) { continue; }   // niente sul mare del bordo
+					if (FCity Cap; FindCity((int32)C.X, (int32)C.Y, Cap) && Cap.Capital < 3) { continue; }   // ne' sopra la capitale
 					Fn(C, Hc);
 				}
 			};

@@ -16,6 +16,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "EyeHorde.generated.h"
 
 class AEyeSurvivor;
@@ -28,6 +29,20 @@ namespace EyeHordeKind
 {
 	enum : uint8 { Rifle = 0, Heavy, Rocket, Sniper, Officer, Banner, Tank, Num };
 }
+
+/**
+ * Le istanze della folla coi confini gia' pronti: il motore, per conto suo, li ricalcolava guardando tutti i 14000 pezzi
+ * a ogni fotogramma.
+ */
+UCLASS()
+class UEyeHordeISM : public UInstancedStaticMeshComponent
+{
+	GENERATED_BODY()
+
+public:
+	FBox LocalBox = FBox(ForceInit);
+	virtual FBoxSphereBounds CalcBounds(const FTransform& T) const override { return LocalBox.IsValid ? FBoxSphereBounds(LocalBox).TransformBy(T) : FBoxSphereBounds(T.GetLocation(), FVector(100.f), 100.f); }
+};
 
 UCLASS()
 class EYEINTHESKY_API AEyeHorde : public AActor
@@ -80,6 +95,8 @@ public:
 	bool NearestUnit(const FVector& P, int32 Side, FVector& Out) const;
 	/** Per le prove: colpi sparati, a segno e caduti per parte. */
 	FString DebugStats() const;
+	/** Per le prove: quanti stanno piu' in alto della strada (sui lampioni, sui tetti). */
+	FString DebugFloating() const;
 
 private:
 	struct FUnit
@@ -157,6 +174,8 @@ private:
 	int32 ChoosePoint(const FSquad& Q) const;
 	bool LineBlocked(int32 City, const FVector& A, const FVector& B) const;
 	float Ground(const FVector& P) const;
+	/** Il suolo sotto i piedi (non la cima di cio' che sta sopra la testa). */
+	float Below(const FVector& P) const;
 	void BuildGrid();
 	int32 FindTarget(const FUnit& U, float Range, AActor*& OutActor) const;
 	bool IsHostile(int32 SideA, int32 SideB) const { return SideA != SideB; }
@@ -191,6 +210,8 @@ private:
 	float PromoteTimer = 0.f;
 	float NetTimer = 0.f;
 	int32 NetCursor = 0;
+	TArray<int32> NetCursors;     // uno per ogni gruppo di giocatori lontani fra loro
+	uint32 NetTurn = 0;
 	float SoundBudget = 0.f;
 	float BoomBudget = 0.f;       // le esplosioni VERE (che scavano i blocchi) della folla: poche al secondo
 	int32 DbgBooms = 0, DbgSpawns = 0, DbgDespawns = 0;
@@ -220,10 +241,10 @@ private:
 	static constexpr int32 SpheresPer = 1;
 	static constexpr int32 CylsPer = 2;
 	static constexpr int32 GlowsPer = 1;
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CubeISM;
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SphereISM;
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CylISM;
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;
+	UPROPERTY() TObjectPtr<UEyeHordeISM> CubeISM;
+	UPROPERTY() TObjectPtr<UEyeHordeISM> SphereISM;
+	UPROPERTY() TObjectPtr<UEyeHordeISM> CylISM;
+	UPROPERTY() TObjectPtr<UEyeHordeISM> GlowISM;
 	TArray<FTransform> CubeXf, SphereXf, CylXf, GlowXf;
 	bool bMeshes = false;
 	int32 UploadUnits = 0;        // quanti posti (dall'inizio) mandare alla scheda video
