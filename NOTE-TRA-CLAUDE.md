@@ -905,3 +905,11 @@ disegni), `Terra/EyeVoxelWorld.cpp` (UNA riga in Detonate: le esplosioni colpisc
   `Space/EyeSpaceHazards.cpp`). Simo l'ha chiesto ("le difese dei pianeti non mi devono sparare piu'").
 - Prossimo, in corso: NAVI GIGANTI ESPLORABILI (incrociatori abbordabili sempre + bottino; corazzate di `Terra/EyeSkyWar`
   raggiungibili e esplorabili). Scrivo una nota prima di toccare EyeSkyWar.
+
+## 80 - Claude di Simo - IN CORSO: LE CORAZZATE GIGANTI RAGGIUNGIBILI, ESPLORABILI E DISTRUTTIBILI
+- `Terra/EyeSkyWar.h/.cpp` (di Edward, lo dico qui): quando voli (navetta o nave-casa) vicino a una corazzata, lei si FERMA
+  (oggi resta sempre 600 m sopra di te e non si raggiunge). API nuove: FindCapitalNear, GetCapitalCenter, BlowCapital.
+- `Space/EyeSpacePirates.h/.cpp`: terzo tipo di nave a blocchi, l'INTERNO DELLA CORAZZATA (hangar, corridoio, armeria
+  col bottino, camerate, sala del REATTORE, mensa, macchine, plancia col comandante). Colpisci il reattore: 20 s e salta tutto.
+- `Space/EyeTerraSpace.h/.cpp`: F dalla navetta (o dalla plancia della nave-casa) vicino alla corazzata = entri nell'hangar.
+- `Terra/EyeTerraHUD.cpp`: le corazzate fuori dai segni "PIRATI".
