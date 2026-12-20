@@ -22,6 +22,8 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "ProceduralMeshComponent.h"
+#include "Net/EyeNet.h"
+#include "Terra/EyeTerraDirector.h"
 
 using namespace EyeTerra;
 
@@ -29,6 +31,22 @@ namespace
 {
 	constexpr float VS = EyeTerra::VoxelSize;
 	constexpr float PirateBallSpeed = 6000.f;
+
+	// (Claude di Simo) in rete
+	namespace PirateNet
+	{
+		/** Il colpo e' mio (il mio giocatore, o una cosa sua)? */
+		bool IsLocalCause(const AActor* By)
+		{
+			if (!By) { return false; }
+			const APawn* Pw = Cast<APawn>(By);
+			if (!Pw) { Pw = Cast<APawn>(By->GetOwner()); }
+			if (!Pw) { Pw = By->GetInstigator(); }
+			if (Pw && !Pw->IsLocallyControlled() && Cast<APawn>(Pw->GetOwner())) { Pw = Cast<APawn>(Pw->GetOwner()); }
+			return Pw && Pw->IsLocallyControlled();
+		}
+		int32 NextNetId = 0;
+	}
 }
 
 // ===========================================================================
@@ -163,6 +181,7 @@ void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center
 	Dir = InDir >= 0 ? 1 : -1;
 	Side = InSide >= 0 ? 1 : -1;
 	bCruiser = bInCruiser;
+	NetSeed = Seed;   // (Claude di Simo) in rete: chi entra costruisce la stessa nave
 	if (bCruiser)
 	{
 		// l'INCROCIATORE: 64 m di scafo, 18 di larghezza, con piazzole sul ponte dove si atterra
@@ -605,7 +624,15 @@ void AEyeSpacePirateShip::OnCrewDied(AEyeSpacePirate* Who, AActor* Killer)
 	}
 	bCaptured = true;
 	bDisabled = true;
-	GiveLoot(P);
+	if (P->IsLocallyControlled()) { GiveLoot(P); }
+	else
+	{
+		// (Claude di Simo) in rete l'ha presa chi e' entrato: il bottino lo prende lui sul suo (ClientSync); qui sparisce l'oro
+		TArray<FIntVector> Gold2;
+		for (const TPair<FIntVector, uint8>& C : Cells) { if ((C.Value & 0x7F) == EyeTerra::Gold) { Gold2.Add(C.Key); } }
+		for (const FIntVector& C : Gold2) { RemoveCell(C); }
+		bDirty = true;
+	}
 }
 
 void AEyeSpacePirateShip::GiveLoot(AEyeSurvivor* To)
@@ -627,7 +654,7 @@ void AEyeSpacePirateShip::GiveLoot(AEyeSurvivor* To)
 	// l'oro della cabina sparisce: e' nello zaino
 	TArray<FIntVector> Gold2;
 	for (const TPair<FIntVector, uint8>& C : Cells) { if ((C.Value & 0x7F) == EyeTerra::Gold) { Gold2.Add(C.Key); } }
-	for (const FIntVector& C : Gold2) { Cells.Remove(C); }
+	for (const FIntVector& C : Gold2) { RemoveCell(C); }
 	bDirty = true;
 }
 
@@ -743,8 +770,15 @@ void AEyeSpacePirateShip::UndockFromHome()
 // Combattimento
 // ---------------------------------------------------------------------------
 
-void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
+void AEyeSpacePirateShip::TakeCannonball(const FVector& P, bool bByPlayer)
 {
+	if (bPuppet)
+	{
+		// (Claude di Simo) in rete: il buco lo fa chi ospita (e lo manda a tutti); qui solo il botto
+		if (bByPlayer) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_PirateHit(NetId, 0, P - Offset, 0.f, 0.f); } }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(P, 220.f); }
+		return;
+	}
 	if (bCapital) { TakeHit(P, 60.f, 150.f, nullptr); return; }   // (Claude di Simo) la corazzata: conta solo il reattore
 	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
 	const uint8* T = Cells.Find(Hit);
@@ -758,7 +792,7 @@ void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 			{
 				const FIntVector D(X, Y, Z);
 				if (FVector(D).Size() > 1.7f + FMath::FRand() * 0.6f) { continue; }
-				if (Cells.Remove(Hit + D) > 0) { ++Removed; }
+				if (RemoveCell(Hit + D)) { ++Removed; }
 			}
 		}
 	}
@@ -789,6 +823,13 @@ void AEyeSpacePirateShip::TakeCannonball(const FVector& P)
 void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, AActor* By)
 {
 	if (bSinking) { return; }
+	if (bPuppet)
+	{
+		// (Claude di Simo) in rete: i colpi miei li manda chi e' entrato a chi ospita; gli altri li fa gia' chi ospita
+		if (PirateNet::IsLocalCause(By)) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_PirateHit(NetId, 1, P - Offset, Damage, Radius); } }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, (P - GetCenter()).GetSafeNormal(), Radius > 0.f ? 16 : 6, FLinearColor(1.f, 0.55f, 0.15f), 900.f); }
+		return;
+	}
 	if (By && By->IsA(AEyeSurvivor::StaticClass())) { bProvoked = true; }   // (Claude di Simo) l ha colpita un giocatore
 	const FIntVector Hit = AEyeVoxelWorld::ToVoxel(P - Offset);
 	const uint8* T = Cells.Find(Hit);
@@ -810,7 +851,7 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 		}
 		// una pallottola stacca un blocco ogni tanto (lo scafo e' di legno e lamiera)
 		if (R == 0 && FMath::FRand() > 0.35f) { continue; }
-		if (Cells.Remove(Hit + FIntVector(X, Y, Z)) > 0) { ++Removed; }
+		if (RemoveCell(Hit + FIntVector(X, Y, Z))) { ++Removed; }
 	}
 	if (Removed > 0) { bDirty = true; }
 	// (Claude di Simo) la corazzata: lo scafo regge tutto, conta solo il REATTORE
@@ -1269,7 +1310,8 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
-	if (bGrapple) { UpdateGrapple(Dt); }
+	if (bPuppet) { TickPuppet(Dt); }   // (Claude di Simo) in rete: la muove chi ospita
+	else if (bGrapple) { UpdateGrapple(Dt); }
 	else if (bDockedNow)
 	{
 		// agganciata: ferma nel posto del megazord; se la nave-casa si posa o precipita, si stacca e salta in aria
@@ -1284,7 +1326,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	if (bCapital) { UpdateCapital(Dt, P); }   // (Claude di Simo) l'interno della corazzata
 
 	// le bordate
-	if (!bDisabled && !bSinking && Space && !bCapital)
+	if (!bDisabled && !bSinking && Space && !bCapital && !bPuppet)   // (Claude di Simo) i pupazzi: le bordate le manda chi ospita
 	{
 		FVector HC, HF, HR;
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
@@ -1313,6 +1355,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 				const FVector Aim = BroadsideAt + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
 				const FVector D = (Aim - Muzzle).GetSafeNormal();
 				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false, this);
+				if (NetId != 0 && EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_PirateFire(NetId, Muzzle, D * PirateBallSpeed + Vel); } }   // (Claude di Simo)
 				if (FX)
 				{
 					FX->Flash(Muzzle, FLinearColor(1.f, 0.4f, 0.15f), 12.f, 1600.f, 0.15f);
@@ -1334,7 +1377,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	}
 
 	// conquistata e lasciata: salta in aria
-	if (bCaptured && !bSinking && !bCapital)
+	if (bCaptured && !bSinking && !bCapital && !bPuppet)
 	{
 		const bool bOn = P && ContainsFeet(P->GetActorLocation());
 		LeftTime = bOn ? 0.f : LeftTime + Dt;
@@ -1355,6 +1398,12 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		}
 	}
 
+	// (Claude di Simo) in rete: i blocchi tolti qui li vedono tutti
+	if (PendingCells.Num() > 0)
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(this); NS && NetId != 0) { NS->Multicast_PirateCells(NetId, PendingCells); }
+		PendingCells.Reset();
+	}
 	RemeshTimer -= Dt;
 	if (bDirty && RemeshTimer <= 0.f)
 	{
@@ -1503,8 +1552,31 @@ void AEyeSpacePirate::Tick(float DeltaSeconds)
 		if (DeadTime > 12.f) { Destroy(); }
 		return;
 	}
+	if (bNetPose)
+	{
+		// (Claude di Simo) pupazzo: cammina dove dice chi ospita
+		const FVector2D Old = Pos;
+		Pos = FMath::Vector2DInterpTo(Pos, NetPos, Dt, 8.f);
+		Yaw = FMath::FixedTurn(Yaw, NetYaw, 540.f * Dt);
+		SetActorLocationAndRotation(S->DeckPoint(Pos.X, Pos.Y) + FVector(0, 0, 90.f * (bCaptain ? 1.15f : 1.f)), FRotator(0.f, Yaw, 0.f));
+		Visual->SetRelativeLocation(FVector(0, 0, -90.f * (bCaptain ? 1.15f : 1.f) + FMath::Abs(FMath::Sin(Time * 9.f)) * (FVector2D::Distance(Old, Pos) > 0.001f ? 5.f : 0.f)));
+		return;
+	}
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
 	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
+	// (Claude di Simo) in rete chi ospita guarda tutti i giocatori: il piu' vicino a bordo
+	if (EyeNet::IsNet(this))
+	{
+		TArray<AEyeSurvivor*> All;
+		EyeNet::Survivors(this, All);
+		float BestD = 1e12f;
+		for (AEyeSurvivor* O : All)
+		{
+			if (!O || O->IsDead() || !S->ContainsFeet(O->GetActorLocation())) { continue; }
+			const float D = FVector::DistSquared(O->GetActorLocation(), GetActorLocation());
+			if (D < BestD) { BestD = D; P = O; }
+		}
+	}
 	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation()) && (!S->IsCapital() || FVector::Dist(P->GetActorLocation(), GetActorLocation()) < 1100.f);   // (Claude di Simo) nella corazzata: solo da vicino
 
 	// camminare: verso il giocatore se e' a bordo, se no qua e la' sul ponte
@@ -1566,6 +1638,14 @@ float AEyeSpacePirate::TakeDamage(float Damage, const FDamageEvent& Event, ACont
 	if (bDead || Damage <= 0.f)
 	{
 		return 0.f;
+	}
+	if (AEyeSpacePirateShip* NS = Ship.Get(); NS && NS->IsPuppet())
+	{
+		// (Claude di Simo) in rete: il colpo lo conta chi ospita
+		AActor* Cause = (EventInstigator && EventInstigator->GetPawn()) ? EventInstigator->GetPawn() : DamageCauser;
+		if (PirateNet::IsLocalCause(Cause)) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_PirateCrewHit(NS->GetNetId(), NS->CrewIndexOf(this), Damage); } }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(GetActorLocation() + FVector(0, 0, 40.f), FVector::UpVector, 10, 350.f); }
+		return Damage;
 	}
 	Health -= Damage;
 	FVector HitPoint = GetActorLocation() + FVector(0, 0, 40.f);
@@ -1826,4 +1906,194 @@ void AEyeSpacePirateShip::ShiftCapital(const FVector& Delta)
 	if (Delta.IsNearlyZero()) { return; }
 	Offset += Delta;
 	if (Mesh) { Mesh->AddWorldOffset(Delta); }
+}
+
+// ===========================================================================
+// (Claude di Simo) LE NAVI PIRATA IN RETE (vedi Terra/EyeGiantNet.h)
+// ===========================================================================
+
+bool AEyeSpacePirateShip::RemoveCell(const FIntVector& C)
+{
+	if (Cells.Remove(C) == 0) { return false; }
+	if (NetId != 0 && !bPuppet && EyeNet::IsNet(this) && PendingCells.Num() < 6000)
+	{
+		PendingCells.Add((int16)C.X); PendingCells.Add((int16)C.Y); PendingCells.Add((int16)C.Z);
+	}
+	return true;
+}
+
+void AEyeSpacePirateShip::ApplyNetCells(const TArray<int16>& In)
+{
+	int32 Removed = 0;
+	for (int32 i = 0; i + 2 < In.Num(); i += 3)
+	{
+		if (Cells.Remove(FIntVector(In[i], In[i + 1], In[i + 2])) > 0) { ++Removed; }
+	}
+	if (Removed > 0) { bDirty = true; }
+}
+
+void AEyeSpacePirateShip::PuppetFire(const FVector& From, const FVector& InVel)
+{
+	if (AEyeTerraSpace* Space = AEyeTerraSpace::Get(this)) { Space->FireCannonball(From, InVel, false, this); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(From, FLinearColor(1.f, 0.4f, 0.15f), 12.f, 1600.f, 0.15f);
+		FX->Smoke(From, 3, 130.f, FLinearColor(0.3f, 0.28f, 0.26f), 2.5f, 20.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), From, 1.f, FMath::FRandRange(0.8f, 0.95f), 14000.f); }
+}
+
+void AEyeSpacePirateShip::TickPuppet(float Dt)
+{
+	if (bGrapple) { UpdateGrapple(Dt); return; }
+	if (bDockedNow) { return; }
+	// chi e' sul ponte (guardato PRIMA di muovere la nave) viaggia con lei
+	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
+	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
+	const bool bOn = P && !bSinking && ContainsFeet(P->GetActorLocation());
+	const FVector Old = Offset;
+	const bool bJump = FVector::Dist(Offset, NetOffset) > 20000.f;
+	Offset = bJump ? NetOffset : FMath::VInterpTo(Offset, NetOffset, Dt, 6.f);
+	Vel = Dt > 0.f ? (Offset - Old) / Dt : FVector::ZeroVector;
+	if (bOn) { P->SetActorLocation(P->GetActorLocation() + (Offset - Old)); }
+}
+
+AEyeSpacePirateShip* AEyeSpacePirateShip::FindByNetId(const UObject* Ctx, int32 Id)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W || Id == 0) { return nullptr; }
+	for (TActorIterator<AEyeSpacePirateShip> It(W); It; ++It) { if (It->NetId == Id) { return *It; } }
+	return nullptr;
+}
+
+void AEyeSpacePirateShip::PublishNet(UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	AEyeNetState* NS = AEyeNetState::Get(Ctx);
+	if (!World || !NS) { return; }
+	TArray<FEyeNetPirate> L;
+	for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It)
+	{
+		AEyeSpacePirateShip* S = *It;
+		if (S->bCapital || S->bPuppet) { continue; }   // gli interni delle corazzate li fa ognuno (Terra/EyeSkyWar)
+		if (S->NetId == 0) { S->NetId = ++PirateNet::NextNetId; }
+		FEyeNetPirate E;
+		E.Id = S->NetId;
+		E.Seed = S->NetSeed;
+		E.Dir = (int8)S->Dir;
+		E.Side = (int8)S->Side;
+		E.bCruiser = S->bCruiser;
+		E.Faction = (int8)S->Faction;
+		E.Offset = S->Offset;
+		E.Flags = (S->bDisabled ? 1 : 0) | (S->bSinking ? 2 : 0) | (S->bCaptured ? 4 : 0) | (S->bGrapple ? 8 : 0) | (S->bDockedNow ? 16 : 0) | (S->bProvoked ? 32 : 0);
+		E.DockSlot = (int8)S->DockSlot;
+		E.Health = (uint8)FMath::Clamp(FMath::RoundToInt(S->GetHealth01() * 255.f), 0, 255);
+		for (const AEyeSpacePirate* C : S->Crew)
+		{
+			if (!IsValid(C) || C->IsDead()) { E.Crew.Add(-32768); E.Crew.Add(0); E.Crew.Add(0); continue; }
+			E.Crew.Add((int16)FMath::Clamp(FMath::RoundToInt(C->GetDeckPos().X * 20.f), -32000, 32000));
+			E.Crew.Add((int16)FMath::Clamp(FMath::RoundToInt(C->GetDeckPos().Y * 20.f), -32000, 32000));
+			E.Crew.Add((int16)FMath::RoundToInt(FRotator::NormalizeAxis(C->GetYaw())));
+		}
+		L.Add(MoveTemp(E));
+	}
+	NS->Pirates = MoveTemp(L);
+}
+
+void AEyeSpacePirateShip::ClientSync(UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	const AEyeNetState* NS = AEyeNetState::Get(Ctx);
+	AEyeTerraSpace* Space = AEyeTerraSpace::Get(Ctx);
+	if (!World || !NS || !Space) { return; }
+	AEyeSurvivor* Me = Space->GetPlayer();
+	TSet<int32> Seen;
+	for (const FEyeNetPirate& E : NS->Pirates)
+	{
+		Seen.Add(E.Id);
+		AEyeSpacePirateShip* S = FindByNetId(Ctx, E.Id);
+		if (!S)
+		{
+			if (E.Flags & 2) { continue; }   // affonda gia': non la si fa nascere adesso
+			FActorSpawnParameters SP;
+			SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			S = World->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(FVector(E.Offset)), SP);
+			if (!S) { continue; }
+			S->NetId = E.Id;
+			S->bPuppet = true;
+			S->Setup(E.Dir, E.Side, FVector(E.Offset), E.Seed, E.bCruiser);
+			S->Offset = E.Offset;
+			S->SetFaction(E.Faction, Me && Me->GetFaction() == E.Faction);
+			Space->AddNetPirate(S);
+			UE_LOG(LogTemp, Display, TEXT("EyePirateNet: arriva la nave pirata %d (seme %d, celle %d)"), E.Id, E.Seed, S->Cells.Num());
+		}
+		S->NetOffset = E.Offset;
+		S->Health = E.Health / 255.f * S->MaxHealth;
+		if (E.Flags & 32) { S->bProvoked = true; }
+		if ((E.Flags & 8) && !S->bGrapple && !S->bDockedNow && E.DockSlot >= 0) { S->StartGrapple(E.DockSlot); }
+		if ((E.Flags & 1) && !S->bDisabled) { S->Disable(); }
+		if ((E.Flags & 4) && !S->bCaptured)
+		{
+			S->bCaptured = true;
+			S->bDisabled = true;
+			if (Me && S->ContainsFeet(Me->GetActorLocation())) { S->GiveLoot(Me); }   // l'hai presa tu: il bottino e' tuo
+		}
+		if ((E.Flags & 2) && !S->bSinking) { S->Sink(true); }
+		for (int32 i = 0; i * 3 + 2 < E.Crew.Num(); ++i)
+		{
+			AEyeSpacePirate* C = S->GetCrewAt(i);
+			if (!IsValid(C) || C->IsDead()) { continue; }
+			if (E.Crew[i * 3] == -32768) { C->DebugKill(nullptr); continue; }
+			C->SetNetPose(FVector2D(E.Crew[i * 3] / 20.f, E.Crew[i * 3 + 1] / 20.f), (float)E.Crew[i * 3 + 2]);
+		}
+	}
+	for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It)
+	{
+		if (It->bPuppet && !It->bSinking && !Seen.Contains(It->NetId))
+		{
+			// chi ospita l'ha lasciata indietro: se ci sono sopra torno a casa
+			if (Me && It->ContainsFeet(Me->GetActorLocation())) { Space->ReturnHome(Me); }
+			It->Destroy();
+		}
+	}
+}
+
+void AEyeSpacePirate::NetDamage(float Damage, AActor* By)
+{
+	FPointDamageEvent Ev;
+	Ev.Damage = FMath::Min(Damage, 300.f);
+	Ev.ShotDirection = FVector::UpVector;
+	TakeDamage(Ev.Damage, Ev, nullptr, By);
+}
+
+void AEyeNetState::Multicast_PirateCells_Implementation(int32 Id, const TArray<int16>& InCells)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeSpacePirateShip* S = AEyeSpacePirateShip::FindByNetId(this, Id)) { S->ApplyNetCells(InCells); }
+}
+
+void AEyeNetState::Multicast_PirateFire_Implementation(int32 Id, FVector_NetQuantize From, FVector_NetQuantize InVel)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeSpacePirateShip* S = AEyeSpacePirateShip::FindByNetId(this, Id)) { S->PuppetFire(From, InVel); }
+}
+
+void AEyeTerraController::Server_PirateHit_Implementation(int32 Id, uint8 Kind, FVector_NetQuantize10 Local, float Damage, float Radius)
+{
+	AEyeSpacePirateShip* S = AEyeSpacePirateShip::FindByNetId(this, Id);
+	if (!S || S->IsSinking()) { return; }
+	const FVector At = FVector(Local) + S->GetFrameOffset();
+	if (Kind == 0) { S->TakeCannonball(At, false); S->Provoke(); }
+	else { S->TakeHit(At, FMath::Min(Damage, 500.f), FMath::Min(Radius, 600.f), GetPawn()); }
+}
+
+void AEyeTerraController::Server_PirateCrewHit_Implementation(int32 Id, int32 Index, float Damage)
+{
+	AEyeSpacePirateShip* S = AEyeSpacePirateShip::FindByNetId(this, Id);
+	if (AEyeSpacePirate* C = S ? S->GetCrewAt(Index) : nullptr) { C->NetDamage(Damage, GetPawn()); }
+}
+
+void AEyeTerraController::Server_PirateGrapple_Implementation(int32 Id, int32 Slot)
+{
+	if (AEyeSpacePirateShip* S = AEyeSpacePirateShip::FindByNetId(this, Id)) { S->StartGrapple(Slot); S->OnBoarded(); }
 }

@@ -222,6 +222,15 @@ public:
 	UFUNCTION(Server, Unreliable) void Server_HordeHit(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius);
 	/** (Manu) Un ordine del generale (Terra/EyeGeneral: EyeGeneral::EOrder) dove guarda; Arg: la citta' per le offensive. */
 	UFUNCTION(Server, Reliable) void Server_General(uint8 Order, FVector_NetQuantize At, FVector_NetQuantize From, int32 Arg, uint8 Faction);
+	/** (Claude di Simo) I GIGANTI IN RETE (Terra/EyeGiant.cpp): un colpo, salire/scendere dalla testa, dove lo porti. */
+	UFUNCTION(Server, Reliable) void Server_GiantHit(int32 Id, FVector_NetQuantize At, float Radius);
+	UFUNCTION(Server, Reliable) void Server_GiantPilot(int32 Id, bool bOn);
+	UFUNCTION(Server, Unreliable) void Server_GiantMove(int32 Id, FVector_NetQuantize10 Pos, float Heading, float Phase, int8 HeadPitch);
+	/** (Claude di Simo) LE NAVI PIRATA IN RETE (Space/EyeSpacePirates.cpp): un colpo (Kind 0 palla di cannone, 1 colpo/esplosione),
+	 *  un pirata della ciurma colpito, l'arrembaggio coi rampini. Pos e' nella nave (mondo - Offset). */
+	UFUNCTION(Server, Reliable) void Server_PirateHit(int32 Id, uint8 Kind, FVector_NetQuantize10 Local, float Damage, float Radius);
+	UFUNCTION(Server, Reliable) void Server_PirateCrewHit(int32 Id, int32 Index, float Damage);
+	UFUNCTION(Server, Reliable) void Server_PirateGrapple(int32 Id, int32 Slot);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

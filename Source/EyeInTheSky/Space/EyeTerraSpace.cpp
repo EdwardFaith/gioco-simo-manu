@@ -723,6 +723,46 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			if (OT > 50.f) { FGenericPlatformMisc::RequestExit(false); OS = 2; }
 		}
 	}
+	// (Claude di Simo) -EyePirateDuoTest (su tutti e due): chi ospita decolla e chiama una nave pirata; chi e' entrato le spara
+	// e uccide un pirata della ciurma; tutti e due scrivono ogni 3 s le navi che vedono (blocchi, ciurma, vita): devono essere uguali
+	static const bool bPirateDuo = FParse::Param(FCommandLine::Get(), TEXT("EyePirateDuoTest"));
+	if (bPirateDuo)
+	{
+		static float PT = 0.f, PLog = 0.f, PHit = 0.f; static int32 PS = 0;
+		PT += Dt;
+		AEyeSurvivor* Me = GetPlayer();
+		AEyeTerraBase* PBase = AEyeTerraBase::Get(this);
+		const bool bCl = EyeNet::IsClient(this);
+		FVector PCab; FRotator PLook;
+		if (!bCl && Me && PBase && PS == 0 && PT > 22.f && PBase->GetShipCabin(PCab, PLook)) { Me->Teleport(PCab); PBase->DebugLaunch(Me); PS = 1; }
+		if (!bCl && PS == 1 && PT > 30.f) { AEyeSpacePirateShip* Np = SpawnPirate(true, Me ? (Me->GetFaction() + 1) % 3 : 1, false); UE_LOG(LogTemp, Display, TEXT("EyePirateDuo: nave chiamata %d"), Np ? 1 : 0); PS = 2; }
+		if (bCl && Me && PT > 42.f && PT < 47.f && PT > PHit)
+		{
+			PHit = PT + 0.5f;
+			for (AEyeSpacePirateShip* Pq : Pirates)
+			{
+				if (!IsValid(Pq) || Pq->IsSinking()) { continue; }
+				Pq->TakeCannonball(Pq->ToWorld(FVector(Pq->Len * 0.5f, 0.5f, Pq->DeckZ - 2.f)), true);
+				if (PS == 0)
+				{
+					PS = 3;
+					for (int32 ci = 0; ci < 8; ++ci)
+					{
+						if (AEyeSpacePirate* Cm = Pq->GetCrewAt(ci); Cm && !Cm->IsDead()) { FPointDamageEvent Ev; Ev.Damage = 500.f; Cm->TakeDamage(500.f, Ev, nullptr, Me); UE_LOG(LogTemp, Display, TEXT("EyePirateDuo: colpito il pirata %d"), ci); break; }
+					}
+				}
+				break;
+			}
+		}
+		if (PT > 26.f && PT > PLog)
+		{
+			PLog = PT + 3.f;
+			FString Out;
+			for (AEyeSpacePirateShip* Pq : Pirates) { if (IsValid(Pq)) { Out += FString::Printf(TEXT(" [id %d a %s blocchi %d ciurma %d vita %.0f%s%s]"), Pq->GetNetId(), *Pq->GetCenter().ToCompactString(), Pq->GetCells().Num(), Pq->CrewAlive(), Pq->GetHealth01() * 100.f, Pq->IsSinking() ? TEXT(" affonda") : TEXT(""), Pq->IsPuppet() ? TEXT(" pupazzo") : TEXT("")); } }
+			UE_LOG(LogTemp, Display, TEXT("EyePirateDuo: %s %.0f s:%s"), bCl ? TEXT("OSPITE") : TEXT("HOST"), PT, Out.IsEmpty() ? TEXT(" nessuna") : *Out);
+		}
+		if (PT > 62.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
 	if (bStationTest) { UpdateStationTest(Dt); }
 	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
@@ -1187,7 +1227,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				{
 					if (IsValid(Pi) && !Pi->IsSinking() && Pi->HitsHull(S))
 					{
-						Pi->TakeCannonball(S); Pi->Provoke();
+						Pi->TakeCannonball(S, true); Pi->Provoke();
 						++GBallWhy[1];
 						// COLPI CHE SI SENTONO: il segno sul mirino; se affonda, un attimo al rallentatore e la camera trema
 						if (P) { P->MarkHit(Pi->IsSinking()); }
@@ -1337,6 +1377,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 
 AEyeSpacePirateShip* AEyeTerraSpace::SpawnPirate(bool bAlongside, int32 Faction, bool bCruiser)
 {
+	if (EyeNet::IsClient(this)) { return nullptr; }   // (Claude di Simo) in rete le fa nascere chi ospita
 	FVector HC, HF, HR;
 	if (!GetHomeShip(HC, HF, HR))
 	{
@@ -1389,6 +1430,9 @@ AEyeSpacePirateShip* AEyeTerraSpace::FindPirate(bool bDisabledOnly) const
 void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 {
 	Pirates.RemoveAll([](const TObjectPtr<AEyeSpacePirateShip>& P) { return !IsValid(P); });
+	// (Claude di Simo) in rete: le navi pirata le fa nascere e muove chi ospita; chi e' entrato le copia
+	if (EyeNet::IsClient(this)) { AEyeSpacePirateShip::ClientSync(this); return; }
+	if (EyeNet::IsNet(this)) { AEyeSpacePirateShip::PublishNet(this); }
 	AEyeSurvivor* P = GetPlayer();
 	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	const bool bFly = Base && Base->IsFlying();
@@ -1493,6 +1537,7 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 		if (Want >= 0)
 		{
 			Pirate->StartGrapple(Want);
+			if (Pirate->IsPuppet()) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_PirateGrapple(Pirate->GetNetId(), Want); } }   // (Claude di Simo) in rete
 			Pirate->OnBoarded();
 			Boarded = Pirate;
 			P->ShowMessage(TEXT("RAMPINI! LA NAVE PIRATA VIENE TIRATA AL FIANCO..."), 2.5f, true);
