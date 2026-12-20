@@ -1411,3 +1411,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   Server_CapBlow; chi entra puo' guidare un incrociatore (Server_CapCommand/CapMove, chi ospita lo segue). Prova: -EyeSkyDuoTest.
 - FRONTI (`Terra/EyeArmy.cpp`): chi ospita li accende vicino a OGNI giocatore che sta nel suo mondo caricato (prima solo a lui).
   Le bandiere dei fronti le vede solo chi ospita (i soldati sono gia' in rete).
+
+## 126 - Claude di Simo - IN CORSO: GIRO DI PROVA DI TUTTO IL GIOCO E RIPASSO DELLE RICHIESTE DI SIMO
+- Gioco in due e da solo con le prove automatiche e sistemo solo bug piccoli. I file toccati li scrivo nella nota FATTO.
+  Se tocco file di altri (EyeTerraEnemy, file di Manu) lo scrivo qui prima.
