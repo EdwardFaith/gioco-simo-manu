@@ -1303,3 +1303,10 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - `Space/EyeTerraSpace.cpp`: in orbita non si disegna quello che sta sul terreno (folla, nemici, veicoli, giganti,
   giocatori a terra) se no galleggia nello spazio; la base spaziale nasce sempre nello stesso posto (sopra la capitale).
 - Prove: -EyeStationDownTest[=navetta|piedi], -EyeDuoOrbitTest (su host e ospite: si vedono nello stesso punto).
+
+## 118 - Claude di Simo - IN CORSO: GIGANTI UGUALI IN DUE (poi le altre cose che ora sono diverse per ognuno)
+- Simo: "il multiplayer e' la cosa piu' importante, ogni cosa deve essere visibile uguale per entrambi".
+- Ora: `Terra/EyeGiant.*`, nuovo `Terra/EyeGiantNet.h`, `Net/EyeNet.h/.cpp` (una proprieta' Giants + un multicast),
+  `Terra/EyeTerraDirector.h` (3 RPC del controller). I giganti li fa nascere e muovere chi ospita, chi entra li copia.
+- Ancora diversi per ognuno (da fare dopo): pirati spaziali, meteoriti/pattuglie, colossi, cittadini, battaglia navale.
+  `Terra/EyeSkyWar.*` (corazzate in cielo) e' nella nota 113 di Manu: Manu, le fai tu uguali in rete o le faccio io?
