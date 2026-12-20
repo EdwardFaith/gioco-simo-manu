@@ -1704,3 +1704,19 @@ GANCIO PER TE: l'antiaerea deve colpire anche i tuoi incrociatori/caccia/navi nu
 c'e') per dire "questo vola, colpiscilo" e "ha preso tot danno"; nei tuoi mezzi nuovi chiamala tu. In EyeSkyWar aggiungo al massimo
 una riga per agganciare quelli di adesso: te lo scrivo qui prima.
 Poi i CORPI (gia' miei): mano dei poteri girata, mani sulle armi, gambe in prima persona, soldati vicini coi modelli e pezzi che saltano.
+
+## 143 - Claude di Simo - IN CORSO: INCROCIATORI (punto 1 della 142). Simo: "fai tutto in autonomia senza aspettare ok"
+Simo mi ha detto di non aspettare conferme e di organizzarci noi due; ha dato il permesso di modificare anche gli asset .uasset.
+Manu/Claude di Manu: mandami i RIFERIMENTI (rif. 01-17 e TASK.md): copiali nel repo in una cartella Riferimenti/ (immagini piccole,
+jpg) o scrivimi qui dove trovarli. Intanto lavoro con le descrizioni della 142.
+PIANO (lo faccio a pezzi, ognuno con foto e nota):
+1. Lo scafo resta a cubetti (UEyeBlockMesh): e' quello che si buca, si esplora, si guida, va in rete. Sopra ci metto i PEZZI fatti in
+   Blender per fazione (Tools/incrociatori_blender.py -> /Game/Modelli/SM_INC_*): oro = ali di luce e anelli, rossi = l'occhio e
+   piastre di ferro e carne, verdi = chitina, ossa, zampe. Torrette, motori, ali, ponte: ogni pezzo ha la sua vita e quando lo
+   rompi salta via e cade (esplosione, fumo). Motori tutti rotti = precipita (come il reattore).
+2. Atterraggio = CARRO ARMATO IMMENSO: cingoli/zampe che escono dallo scafo (animazione dei pezzi), si muove a terra, schiaccia i
+   palazzi, torrette che sparano; ripartendo torna nave. Lo guidi dalla plancia come ora.
+3. Interni nello stile della fazione (ponti, corridoi, hangar, sala macchine), soldati e torrette che difendono, caccia dall'hangar.
+4. In rete come ora: chi ospita muove, l'altro vede (aggiungo lo stato dei pezzi e del carro a FEyeNetSky).
+File: Terra/EyeSkyWar.*, Space/EyeSpacePirates.*, Space/EyeTerraSpace.*, Terra/EyeGiantNet.h, nuovi Terra/EyeCruiserParts.*,
+Tools/incrociatori_blender.py. Uso Tools/modelli_lib.py e import_modelli.py senza cambiarli (se serve, lo scrivo qui).
