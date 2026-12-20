@@ -422,6 +422,27 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); if (FParse::Param(FCommandLine::Get(), TEXT("EyeNaveSalva"))) { NB->SaveDefaultDesign(nullptr); } NStep = 2; }
 		else if (NStep == 2 && Time > 26.f) { FGenericPlatformMisc::RequestExit(false); NStep = 3; }
 	}
+	// (Claude di Simo) -EyeModelliTest: i MODELLI della nave. Chi ospita (o da solo) mette i pezzi e salva nel modello 1;
+	// poi (da solo: lui, in due: chi e' entrato) monta il modello 2 (vuoto: la nave di base) e di nuovo l'1. Tutti scrivono i pezzi.
+	static const bool bModelli = FParse::Param(FCommandLine::Get(), TEXT("EyeModelliTest"));
+	if (bModelli)
+	{
+		static int32 MS = 0; static float MLog = 0.f;
+		AEyeTerraBase* NB = AEyeTerraBase::Get(this);
+		const bool bCl = EyeNet::IsClient(this);
+		const bool bSwitcher = EyeNet::IsNet(this) ? bCl : true;
+		const float T0 = EyeNet::IsNet(this) ? 12.f : 0.f;   // in due: un po' dopo (chi entra arriva tardi)
+		if (NB && !bCl && MS == 0 && Time > 23.f) { NB->DebugEditorFill(); MS = 1; }
+		if (NB && !bCl && MS == 1 && Time > 25.f) { NB->SaveDefaultDesign(nullptr); MS = 2; }
+		if (NB && bSwitcher && MS < 3 && Time > 28.f + T0) { NB->SwitchShipSlot(1, nullptr); MS = 3; UE_LOG(LogTemp, Display, TEXT("EyeModelli: monto il modello 2")); }
+		if (NB && bSwitcher && MS == 3 && Time > 33.f + T0) { NB->SwitchShipSlot(0, nullptr); MS = 4; UE_LOG(LogTemp, Display, TEXT("EyeModelli: monto il modello 1")); }
+		if (NB && Time > 24.f && Time > MLog)
+		{
+			MLog = Time + 2.5f;
+			UE_LOG(LogTemp, Display, TEXT("EyeModelli: %s %.0f s: pezzi dell'editor %d, modelli %d, modello scelto %d"), bCl ? TEXT("OSPITE") : TEXT("HOST"), Time, NB->GetShipCustomNum(), NB->GetMountPartCount(), NB->GetShipSlot() + 1);
+		}
+		if (Time > 38.f + T0 + (EyeNet::IsNet(this) && !bCl ? 14.f : 0.f)) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	static const bool bNaveCheck = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveCheck"));
 	if (bNaveCheck)
 	{

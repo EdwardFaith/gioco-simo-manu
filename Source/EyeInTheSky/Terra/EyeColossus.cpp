@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+#include "Net/EyeNet.h"
 
 using namespace EyeTerra;
 
@@ -306,10 +307,27 @@ void AEyeColossi::Tick(float DeltaSeconds)
 	const APawn* Player = PC ? PC->GetPawn() : nullptr;
 	const FVector PP = Player ? Player->GetActorLocation() : FVector::ZeroVector;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	// (Claude di Simo) in rete i colossi li muove chi ospita: chi e' entrato li mette dove dice la rete
+	AEyeNetState* NetS = EyeNet::IsNet(this) ? AEyeNetState::Get(this) : nullptr;
+	const bool bNetClient = NetS && EyeNet::IsClient(this) && NetS->Colossi.Num() == Colossi.Num() * 4;
+	if (NetS && !EyeNet::IsClient(this)) { NetS->Colossi.SetNum(Colossi.Num() * 4); }
+	int32 Ci = 0;
 	for (FEyeColossus& C : Colossi)
 	{
-		// Sempre all'orizzonte: se si avvicina troppo, gira; se si allontana, torna
-		const FVector To = FVector(PP.X - C.Pos.X, PP.Y - C.Pos.Y, 0.f);
+		const int32 Ni = (Ci++) * 4;
+		if (bNetClient)
+		{
+			const FVector NetPos(NetS->Colossi[Ni], NetS->Colossi[Ni + 1], 0.f);
+			C.Pos = FVector::Dist2D(C.Pos, NetPos) > 20000.f ? NetPos : FMath::VInterpTo(C.Pos, NetPos, Dt, 3.f);
+			C.Heading = NetS->Colossi[Ni + 2];
+			C.Phase = NetS->Colossi[Ni + 3];
+		}
+		else
+		{
+		// Sempre all'orizzonte: se si avvicina troppo, gira; se si allontana, torna (in rete: dal giocatore piu' vicino)
+		FVector PNear = PP;
+		if (NetS) { float Nd = 0.f; if (const AEyeSurvivor* Ns = EyeNet::NearestSurvivor(this, C.Pos, &Nd)) { PNear = Ns->GetActorLocation(); } }
+		const FVector To = FVector(PNear.X - C.Pos.X, PNear.Y - C.Pos.Y, 0.f);
 		const float D = To.Size();
 		float WantHeading = C.Heading;
 		if (D < MinDist) { WantHeading = (-To).Rotation().Yaw; }
@@ -318,9 +336,15 @@ void AEyeColossi::Tick(float DeltaSeconds)
 		C.Heading += FMath::Clamp(FRotator::NormalizeAxis(WantHeading - C.Heading), -1.f, 1.f) * Dt * 1.5f;
 		const FVector Fwd = FRotator(0.f, C.Heading, 0.f).Vector();
 		C.Pos += Fwd * C.Speed * Dt;
+		C.Phase += C.StepRate * Dt * 2.f * PI;
+		if (NetS)
+		{
+			NetS->Colossi[Ni] = C.Pos.X; NetS->Colossi[Ni + 1] = C.Pos.Y;
+			NetS->Colossi[Ni + 2] = C.Heading; NetS->Colossi[Ni + 3] = FMath::Fmod(C.Phase, 2000.f * PI);
+		}
+		}
 		const float G = TerrainAt(W, C.Pos);
 		C.GroundZ = (C.GroundZ == 0.f) ? G : FMath::FInterpTo(C.GroundZ, G, Dt, 0.2f);
-		C.Phase += C.StepRate * Dt * 2.f * PI;
 
 		const float Bob = FMath::Abs(FMath::Sin(C.Phase)) * C.HipHeight * 0.025f;
 		C.Root->SetWorldLocationAndRotation(FVector(C.Pos.X, C.Pos.Y, C.GroundZ - C.HipHeight * 0.05f * C.Scale), FRotator(0.f, C.Heading, 0.f));

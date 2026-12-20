@@ -24,6 +24,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
+#include "HAL/FileManager.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
@@ -726,6 +727,10 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 		EditPick = PieceIndex(EditCat, EditPickInCat);
 		if (PC->WasInputKeyJustPressed(EKeys::R)) { EditStyle = (EditStyle + 1) % NumMountStyles; }   // (Claude di Simo) R: lo stile di armi e motori
 		if (PC->WasInputKeyJustPressed(EKeys::G)) { SaveDefaultDesign(E); }   // (Claude di Simo) G: SALVA come nave predefinita
+		// (Claude di Simo) 6-7-8: monta il modello 1-2-3 salvato (e diventa la nave predefinita)
+		if (PC->WasInputKeyJustPressed(EKeys::Six)) { SwitchShipSlot(0, E); }
+		if (PC->WasInputKeyJustPressed(EKeys::Seven)) { SwitchShipSlot(1, E); }
+		if (PC->WasInputKeyJustPressed(EKeys::Eight)) { SwitchShipSlot(2, E); }
 	}
 
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : E->GetActorLocation();
@@ -1205,6 +1210,24 @@ namespace
 {
 	FString ShipDesignPath() { return FPaths::ProjectSavedDir() / TEXT("EyeNave.sav"); }
 	FString DefaultDesignPath() { return FPaths::ProjectSavedDir() / TEXT("EyeNavePredefinita.sav"); }   // (Claude di Simo) la nave SALVATA
+	FString SlotPath(int32 Slot) { return FPaths::ProjectSavedDir() / FString::Printf(TEXT("EyeNaveModello%d.sav"), Slot + 1); }   // (Claude di Simo) i modelli
+	FString SlotChoicePath() { return FPaths::ProjectSavedDir() / TEXT("EyeNaveModelloScelto.txt"); }
+	bool ReadLayout(const FString& Text, TArray<FEyeNetShipEdit>& Out)
+	{
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		for (const FString& Ln : Lines)
+		{
+			TArray<FString> P;
+			Ln.ParseIntoArrayWS(P);
+			if (P.Num() < 5 || Out.Num() >= 3000) { continue; }
+			FEyeNetShipEdit E;
+			E.X = (int16)FCString::Atoi(*P[0]); E.Y = (int16)FCString::Atoi(*P[1]); E.Z = (int16)FCString::Atoi(*P[2]);
+			E.T = (uint8)FCString::Atoi(*P[3]); E.Style = (uint8)FCString::Atoi(*P[4]);
+			Out.Add(E);
+		}
+		return Out.Num() > 0;
+	}
 }
 
 void AEyeTerraBase::ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, bool bSend)
@@ -1256,6 +1279,9 @@ void AEyeTerraBase::SaveDefaultDesign(AEyeSurvivor* By)
 		S += FString::Printf(TEXT("%d %d %d %d %d\n"), C.Key.X, C.Key.Y, C.Key.Z, (int32)C.Value, St ? (int32)*St : 0);
 	}
 	const bool bOk = FFileHelper::SaveStringToFile(S, *DefaultDesignPath());
+	if (!bShipSlotRead) { FString Ch; if (FFileHelper::LoadFileToString(Ch, *SlotChoicePath())) { ShipSlot = FMath::Clamp(FCString::Atoi(*Ch), 0, 2); } bShipSlotRead = true; }
+	FFileHelper::SaveStringToFile(S, *SlotPath(ShipSlot));   // (Claude di Simo) e nel modello scelto
+	FFileHelper::SaveStringToFile(FString::FromInt(ShipSlot), *SlotChoicePath());
 	DefaultSavedAt = Time;
 	UE_LOG(LogTemp, Display, TEXT("EyeNave: SALVATA come predefinita, %d pezzi (%s)"), ShipCustom.Num(), bOk ? TEXT("ok") : TEXT("ERRORE"));
 	if (By && !bOk)   // se va bene lo dice l'HUD dell'editor
@@ -1335,4 +1361,90 @@ void AEyeTerraBase::SyncShipEdits()
 		if (E.T == Pipe || E.T == Electronics || E.T == Ember) { MountStyle.Add(L, E.Style); }
 	}
 	RebuildShipExpected();
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) I MODELLI DELLA NAVE: tre modelli salvati, si passa dall'uno all'altro nell'editor (6-7-8).
+// Il modello montato diventa la nave predefinita (EyeNavePredefinita.sav): le partite nuove partono da li'.
+// In rete chi e' entrato manda il modello a chi ospita (Server_ShipLayout), che lo monta per tutti.
+// ----------------------------------------------------------------------
+bool AEyeTerraBase::IsShipSlotUsed(int32 Slot) const
+{
+	return IFileManager::Get().FileSize(*SlotPath(Slot)) > 0;
+}
+
+void AEyeTerraBase::SwitchShipSlot(int32 Slot, AEyeSurvivor* By)
+{
+	Slot = FMath::Clamp(Slot, 0, 2);
+	FString S;
+	TArray<FEyeNetShipEdit> L;
+	const bool bHave = FFileHelper::LoadFileToString(S, *SlotPath(Slot)) && ReadLayout(S, L);
+	ShipSlot = Slot;
+	bShipSlotRead = true;
+	SlotChangedAt = Time;
+	bSlotWasEmpty = !bHave;
+	FFileHelper::SaveStringToFile(FString::FromInt(ShipSlot), *SlotChoicePath());
+	if (bHave) { FFileHelper::SaveStringToFile(S, *DefaultDesignPath()); }   // e' la nave predefinita, da ora
+	UE_LOG(LogTemp, Display, TEXT("EyeNave: modello %d (%d pezzi%s)"), Slot + 1, L.Num(), bHave ? TEXT("") : TEXT(", vuoto: la nave di base"));
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("build"), 0.7f, 0.9f); }
+	const UWorld* Wd = GetWorld();
+	if (Wd && Wd->GetNetMode() == NM_Client)
+	{
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_ShipLayout(L); }
+		return;
+	}
+	ApplyShipLayout(L);
+}
+
+void AEyeTerraBase::ApplyShipLayout(const TArray<FEyeNetShipEdit>& InPieces)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	// la nave di base (senza l'editor), per rimettere a posto i pezzi del modello di prima
+	TMap<FIntVector, uint8> Base;
+	TArray<FEyeShipVox> Stage;
+	for (int32 s = 0; s < ShipStage; ++s)
+	{
+		Stage.Reset();
+		ShipStageBlocks(s, Stage);
+		for (const FEyeShipVox& V : Stage) { if (V.T) { Base.Add(V.L, V.T); } else { Base.Remove(V.L); } }
+	}
+	TMap<FIntVector, const FEyeNetShipEdit*> New;
+	for (const FEyeNetShipEdit& E : InPieces)
+	{
+		const FIntVector L(E.X, E.Y, E.Z);
+		if (InEditBox(L)) { New.Add(L, &E); }
+	}
+	int32 Back = 0, Put = 0;
+	TArray<FIntVector> Old;
+	ShipCustom.GetKeys(Old);
+	for (const FIntVector& L : Old)
+	{
+		if (New.Contains(L)) { continue; }
+		const uint8* B = Base.Find(L);
+		W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), B ? *B : 0);
+		ShipCustom.Remove(L);
+		MountStyle.Remove(L);
+		++Back;
+	}
+	for (const TPair<FIntVector, const FEyeNetShipEdit*>& It : New)
+	{
+		const FIntVector L = It.Key;
+		const uint8 T = It.Value->T;
+		W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
+		ShipCustom.Add(L, T);
+		if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, (uint8)FMath::Clamp((int32)It.Value->Style, 0, NumMountStyles - 1)); }
+		else { MountStyle.Remove(L); }
+		++Put;
+	}
+	++ShipEditVer;
+	MountTimer = 0.f;
+	RebuildShipExpected();
+	SaveShipDesign();
+	UE_LOG(LogTemp, Display, TEXT("EyeNave: montato un modello, %d pezzi messi, %d rimessi come la nave di base"), Put, Back);
+}
+
+void AEyeTerraController::Server_ShipLayout_Implementation(const TArray<FEyeNetShipEdit>& InPieces)
+{
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->ApplyShipLayout(InPieces); }
 }

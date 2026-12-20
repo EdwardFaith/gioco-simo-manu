@@ -225,6 +225,15 @@ public:
 	void SaveDefaultDesign(AEyeSurvivor* By);
 	/** Da quanti secondi e' stata salvata (per la scritta nell'editor). */
 	float GetDefaultSavedAgo() const { return Time - DefaultSavedAt; }
+	/** (Claude di Simo) I MODELLI DELLA NAVE: tre modelli salvati (Saved/EyeNaveModello1..3.sav). 6-7-8 nell'editor montano il
+	 *  modello sulla nave (e lo fanno diventare la nave predefinita: le partite nuove partono da li'); G salva nel modello scelto. */
+	void SwitchShipSlot(int32 Slot, AEyeSurvivor* By);
+	void ApplyShipLayout(const TArray<FEyeNetShipEdit>& InPieces);
+	int32 GetShipSlot() const { return ShipSlot; }
+	int32 GetShipCustomNum() const { return ShipCustom.Num(); }
+	bool IsShipSlotUsed(int32 Slot) const;
+	float GetSlotChangedAgo() const { return Time - SlotChangedAt; }
+	bool WasSlotEmpty() const { return bSlotWasEmpty; }
 	int32 GetEditBlock() const;
 	FString GetEditBlockName() const;
 	bool GetEditGhost(FVector& OutPos, bool& bOutRemove) const;
@@ -306,6 +315,10 @@ private:
 	FVector SummonSpot = FVector::ZeroVector;
 	bool bEditing = false;
 	float DefaultSavedAt = -100.f;   // (Claude di Simo) quando e' stato premuto SALVA
+	int32 ShipSlot = 0;              // (Claude di Simo) il modello della nave scelto (0..2)
+	bool bShipSlotRead = false;
+	float SlotChangedAt = -100.f;
+	bool bSlotWasEmpty = false;
 	float EditOpenTime = -10.f;
 	float EditCloseTime = -10.f;   // lo stesso N che chiude non deve riaprire (il giocatore legge i tasti dopo la nave)
 	TWeakObjectPtr<AEyeSurvivor> Editor;

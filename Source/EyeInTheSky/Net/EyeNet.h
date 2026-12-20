@@ -132,6 +132,8 @@ public:
 	UPROPERTY(Replicated) TArray<FEyeNetPirate> Pirates;
 	UFUNCTION(NetMulticast, Reliable) void Multicast_PirateCells(int32 Id, const TArray<int16>& Cells);
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_PirateFire(int32 Id, FVector_NetQuantize From, FVector_NetQuantize Vel);
+	/** (Claude di Simo) I COLOSSI all'orizzonte (Terra/EyeColossus.cpp): x, y, direzione, passo di ognuno, li muove chi ospita. */
+	UPROPERTY(Replicated) TArray<float> Colossi;
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

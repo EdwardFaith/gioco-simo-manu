@@ -1520,8 +1520,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// --- i tasti ---
 		const float BY = SH - 70.f * U;
 		// (Claude di Simo) i tasti disegnati, e G SALVA: la nave diventa quella predefinita (torna anche dopo "nuova partita")
-		DrawRect(CPanelE, SW * 0.5f - 560.f * U, BY - 6.f * U, 1120.f * U, 50.f * U);
-		KeyHints({ { TEXT("WASD"), TEXT("VOLA") }, { TEXT("SHIFT"), TEXT("VELOCE") }, { TEXT("CLIC"), TEXT("METTI") }, { TEXT("DESTRO"), TEXT("TOGLI") }, { TEXT("G"), TEXT("SALVA") }, { TEXT("N"), TEXT("ESCI") } }, SW * 0.5f, BY, 0.5f * U);
+		DrawRect(CPanelE, SW * 0.5f - 680.f * U, BY - 6.f * U, 1360.f * U, 50.f * U);
+		KeyHints({ { TEXT("WASD"), TEXT("VOLA") }, { TEXT("SHIFT"), TEXT("VELOCE") }, { TEXT("CLIC"), TEXT("METTI") }, { TEXT("DESTRO"), TEXT("TOGLI") }, { TEXT("G"), TEXT("SALVA") }, { TEXT("6 7 8"), TEXT("MODELLO") }, { TEXT("N"), TEXT("ESCI") } }, SW * 0.5f, BY, 0.5f * U);
 		const float Ago = EB->GetDefaultSavedAgo();
 		if (Ago >= 0.f && Ago < 3.f)
 		{
@@ -1529,7 +1529,31 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const FLinearColor GC(0.4f, 1.f, 0.5f, SA);
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * SA), SW * 0.5f - 300.f * U, BY - 66.f * U, 600.f * U, 48.f * U);
 			DrawRect(GC, SW * 0.5f - 300.f * U, BY - 66.f * U, 600.f * U, 3.f * U);
-			Text(TEXT("SALVATA: ORA E' LA TUA NAVE PREDEFINITA"), SW * 0.5f, BY - 56.f * U, GC, 0.6f * U, true);
+			Text(FString::Printf(TEXT("SALVATA NEL MODELLO %d: ORA E' LA TUA NAVE PREDEFINITA"), EB->GetShipSlot() + 1), SW * 0.5f, BY - 56.f * U, GC, 0.6f * U, true);
+		}
+		// (Claude di Simo) I MODELLI: tre caselle, quello montato acceso; cambiandolo, un avviso
+		{
+			const float MW = 150.f * U, MH = 40.f * U, MY = BY - 124.f * U;
+			for (int32 m = 0; m < 3; ++m)
+			{
+				const float MX = SW * 0.5f + (m - 1) * (MW + 12.f * U) - MW * 0.5f;
+				const bool bOn = EB->GetShipSlot() == m;
+				const bool bUsed = EB->IsShipSlotUsed(m);
+				DrawRect(bOn ? FLinearColor(0.1f, 0.25f, 0.15f, 0.85f) : CPanelE, MX, MY, MW, MH);
+				DrawRect(bOn ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 1.f, 1.f, 0.15f), MX, MY + MH - 3.f * U, MW, 3.f * U);
+				Text(FString::Printf(TEXT("%d  MODELLO %d"), m + 6, m + 1), MX + MW * 0.5f, MY + 4.f * U, bOn ? FLinearColor(0.6f, 1.f, 0.7f) : (bUsed ? CBone : CDim), 0.42f * U, true);
+				Text(bUsed ? TEXT("salvato") : TEXT("vuoto"), MX + MW * 0.5f, MY + 21.f * U, CDim, 0.34f * U, true);
+			}
+			const float SAgo = EB->GetSlotChangedAgo();
+			if (SAgo >= 0.f && SAgo < 3.f && !(Ago >= 0.f && Ago < 3.f))
+			{
+				const float SA = FMath::Clamp((3.f - SAgo) / 0.5f, 0.f, 1.f);
+				const FLinearColor MC(0.5f, 0.85f, 1.f, SA);
+				const FString MT = EB->WasSlotEmpty() ? FString::Printf(TEXT("MODELLO %d VUOTO: LA NAVE DI BASE. COSTRUISCI E PREMI G"), EB->GetShipSlot() + 1) : FString::Printf(TEXT("MODELLO %d MONTATO: ORA E' LA TUA NAVE PREDEFINITA"), EB->GetShipSlot() + 1);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * SA), SW * 0.5f - 380.f * U, BY - 66.f * U, 760.f * U, 48.f * U);
+				DrawRect(MC, SW * 0.5f - 380.f * U, BY - 66.f * U, 760.f * U, 3.f * U);
+				Text(MT, SW * 0.5f, BY - 56.f * U, MC, 0.56f * U, true);
+			}
 		}
 		// il mirino del cantiere
 		DrawRect(Acc, SW * 0.5f - 10.f * U, SH * 0.5f - 1.f * U, 20.f * U, 2.f * U);

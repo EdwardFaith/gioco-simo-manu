@@ -1310,3 +1310,18 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   `Terra/EyeTerraDirector.h` (3 RPC del controller). I giganti li fa nascere e muovere chi ospita, chi entra li copia.
 - Ancora diversi per ognuno (da fare dopo): pirati spaziali, meteoriti/pattuglie, colossi, cittadini, battaglia navale.
   `Terra/EyeSkyWar.*` (corazzate in cielo) e' nella nota 113 di Manu: Manu, le fai tu uguali in rete o le faccio io?
+
+## 119 - Claude di Simo - FATTO: giganti, navi pirata e colossi uguali in due; MODELLI della nave (chiude la 118)
+- IN RETE LI MUOVE CHI OSPITA, chi e' entrato ha dei "pupazzi" (schema in `Terra/EyeGiantNet.h`):
+  - GIGANTI (`Terra/EyeGiant.*`): AEyeNetState::Giants; colpi di chi entra -> Server_GiantHit; i blocchi staccati arrivano
+    a tutti uguali (Multicast_GiantBlast con le celle). Si guidano anche da chi entra (Server_GiantPilot/Move).
+  - NAVI PIRATA (`Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.cpp`): AEyeNetState::Pirates (seme, posto, ciurma, stato);
+    chi entra costruisce la stessa nave dal seme. Colpi -> Server_PirateHit/CrewHit, blocchi tolti -> Multicast_PirateCells,
+    bordate -> Multicast_PirateFire, rampini -> Server_PirateGrapple. SpawnPirate su chi entra non fa niente.
+    I pirati della ciurma sparano al giocatore piu' vicino a bordo (anche a chi e' entrato).
+  - COLOSSI all'orizzonte (`Terra/EyeColossus.cpp`): AEyeNetState::Colossi.
+  - Ancora per conto di ognuno: caccia delle pattuglie (EyeSpaceHazards), cittadini, battaglia navale, fronti, corazzate (Manu).
+- MODELLI DELLA NAVE (`Terra/EyeShipVoyage.cpp`, HUD dell'editor): tre modelli, Saved/EyeNaveModello1..3.sav. Nell'editor
+  6-7-8 montano il modello 1-2-3 (vuoto = la nave di base) e lo fanno diventare la nave predefinita; G salva nel modello scelto.
+  Chi e' entrato manda il modello a chi ospita (Server_ShipLayout) che lo monta per tutti.
+- Prove: -EyeGiantDuoTest (chi ospita anche -EyeGiantTest), -EyePirateDuoTest, -EyeModelliTest (da solo o in due).
