@@ -309,6 +309,17 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		BiomeTimer = 0.f;
 	}
 	FBiomeLook L = LookOf(CurrentBiome);
+	if (CurrentBiome == EBiome::City)
+	{
+		// (Claude di Manu) LA CITTA' INFINITA: l'aria della civilta' che l'ha costruita (pioggia grigia, polvere d'oro, miasma verde)
+		const int32 CityPl = PlanetAt(FMath::FloorToInt(P.X / VoxelSize));
+		switch (CityStyle(CityPl))
+		{
+		case 1: L.Fog = (CityPl == 4 || CityPl == 14) ? FLinearColor(0.33f, 0.38f, 0.50f) : (CityPl == 9 ? FLinearColor(0.2f, 0.32f, 0.38f) : FLinearColor(0.50f, 0.35f, 0.13f)); break;   // Gelo e Aurora fredde, Abisso di mare
+		case 2: L.Fog = FLinearColor(0.17f, 0.29f, 0.09f); break;
+		default: L.Fog = FLinearColor(0.23f, 0.25f, 0.28f); break;
+		}
+	}
 	// CLIMI DEI PIANETI (Claude di Simo, Terra/EyeClimate): nebbia, particelle del meteo e pericoli
 	EyeClimate::Adjust(this, Player, Dt, L.Density, L.Ash, L.AshColor);
 	// la tinta della nebbia un po' meno carica: l'aria sporca, non un filtro colorato
@@ -477,7 +488,7 @@ bool AEyeTerraDirector::FindSpawnSpot(const FVector& Around, float MinDist, floa
 	{
 		return false;
 	}
-	for (int32 Try = 0; Try < 16; ++Try)
+	for (int32 Try = 0; Try < 40; ++Try)
 	{
 		const float A = FMath::FRandRange(0.f, 2.f * PI);
 		const float D = FMath::FRandRange(MinDist, MaxDist);
@@ -490,6 +501,11 @@ bool AEyeTerraDirector::FindSpawnSpot(const FVector& Around, float MinDist, floa
 		if (Z < (WaterLevel + 1) * VoxelSize)
 		{
 			continue; // mare tossico
+		}
+		// (Claude di Manu) la citta' e' dappertutto: in strada, non sui tetti ne' sui cavalcavia
+		if (Z > W->SampleAt(P).Height * VoxelSize + 500.f)
+		{
+			continue;
 		}
 		P.Z = Z + 2.f;
 		if (W->BoxBlocked(P, FVector(30.f, 30.f, 180.f)))
@@ -672,7 +688,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 				if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
 				{
 					if (!W->IsGeneratedAt(S2)) { continue; }
-					S2.Z = W->GroundZ(S2) + 2.f;
+					S2.Z = W->GroundNear(S2, 130.f) + 2.f;
 				}
 				if (AEyeTerraEnemy* E = SpawnEnemy((i == 0 && FMath::FRand() < 0.6f) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S2))
 				{
@@ -772,7 +788,7 @@ void AEyeTerraDirector::SpawnSquad(int32 Faction, const FVector& At, const FVect
 		if (W)
 		{
 			if (!W->IsGeneratedAt(S2)) { continue; }
-			S2.Z = W->GroundZ(S2) + 2.f;
+			S2.Z = W->GroundNear(S2, 130.f) + 2.f;   // alla quota della strada (GroundZ darebbe il tetto)
 		}
 		// i Fedeli hanno piu' corazzati, i Fnord sono tanti e leggeri
 		const bool bHeavy = (Faction == 1 && i % 3 == 0) || (Faction == 0 && i == 0);

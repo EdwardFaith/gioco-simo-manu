@@ -27,7 +27,7 @@ namespace EyeTerra
 		/* Bark         */ { FLinearColor(0.03f, 0.025f, 0.025f), 0.f, 3, ESurface::Wood },
 		/* LeafDark     */ { FLinearColor(0.035f, 0.06f, 0.025f), 0.f, 1, ESurface::Soft },
 		/* FungusCap    */ { FLinearColor(0.30f, 0.07f, 0.34f), 0.f, 1, ESurface::Flesh },
-		/* FungusGlow   */ { FLinearColor(0.55f, 1.0f, 0.35f), 1.f, 1, ESurface::Flesh },
+		/* FungusGlow   */ { FLinearColor(0.55f, 1.0f, 0.35f), 0.3f, 1, ESurface::Flesh },
 		/* EyeWhite     */ { FLinearColor(0.75f, 0.72f, 0.62f), 0.f, 1, ESurface::Flesh },
 		/* Iris         */ { FLinearColor(0.22f, 0.05f, 0.5f), 0.25f, 1, ESurface::Flesh },
 		/* Pupil        */ { FLinearColor(0.005f, 0.005f, 0.005f), 0.f, 1, ESurface::Flesh },
@@ -37,10 +37,10 @@ namespace EyeTerra
 		/* Bone         */ { FLinearColor(0.68f, 0.62f, 0.5f), 0.f, 2, ESurface::Stone },
 		/* Flesh        */ { FLinearColor(0.35f, 0.05f, 0.05f), 0.f, 1, ESurface::Flesh },
 		/* Steel        */ { FLinearColor(0.16f, 0.17f, 0.19f), 0.f, 14, ESurface::Metal },
-		/* WindowLit    */ { FLinearColor(1.0f, 0.62f, 0.25f), 1.f, 1, ESurface::Glass },
+		/* WindowLit    */ { FLinearColor(1.0f, 0.55f, 0.18f), 0.3f, 1, ESurface::Glass },
 		/* Ember        */ { FLinearColor(1.0f, 0.25f, 0.03f), 1.f, 3, ESurface::Stone },
 		/* Coral        */ { FLinearColor(0.55f, 0.12f, 0.06f), 0.f, 2, ESurface::Stone },
-		/* JellyGlow    */ { FLinearColor(0.25f, 0.75f, 1.0f), 1.f, 1, ESurface::Flesh },
+		/* JellyGlow    */ { FLinearColor(0.25f, 0.75f, 1.0f), 0.3f, 1, ESurface::Flesh },
 		/* Moss         */ { FLinearColor(0.07f, 0.12f, 0.035f), 0.f, 2, ESurface::Soft },
 		/* Rubble       */ { FLinearColor(0.23f, 0.22f, 0.2f), 0.f, 3, ESurface::Stone },
 		/* GlassDark    */ { FLinearColor(0.03f, 0.045f, 0.05f), 0.f, 1, ESurface::Glass },
@@ -50,7 +50,7 @@ namespace EyeTerra
 		/* IrisGold     */ { FLinearColor(0.8f, 0.5f, 0.05f), 0.35f, 1, ESurface::Flesh },
 		/* Plank        */ { FLinearColor(0.2f, 0.11f, 0.05f), 0.f, 3, ESurface::Wood },
 		/* Marble       */ { FLinearColor(0.78f, 0.77f, 0.74f), 0.f, 12, ESurface::Stone },
-		/* HaloGold     */ { FLinearColor(1.0f, 0.72f, 0.25f), 0.9f, 14, ESurface::Metal },
+		/* HaloGold     */ { FLinearColor(1.0f, 0.62f, 0.14f), 0.22f, 14, ESurface::Metal },
 		/* Crystal      */ { FLinearColor(0.55f, 0.85f, 1.0f), 1.f, 4, ESurface::Glass },
 		/* Ice          */ { FLinearColor(0.45f, 0.58f, 0.66f), 0.f, 2, ESurface::Glass },
 		/* FleshDark    */ { FLinearColor(0.16f, 0.02f, 0.025f), 0.f, 1, ESurface::Flesh },
@@ -85,6 +85,17 @@ namespace EyeTerra
 		/* Sofa         */ { FLinearColor(0.09f, 0.2f, 0.19f), 0.f, 1, ESurface::Soft },
 		/* LampShade    */ { FLinearColor(0.9f, 0.62f, 0.34f), 0.07f, 1, ESurface::Glass },
 		/* Hob          */ { FLinearColor(0.7f, 0.1f, 0.03f), 0.07f, 4, ESurface::Metal },
+		/* NeonPink     */ { FLinearColor(1.0f, 0.04f, 0.4f), 0.28f, 1, ESurface::Glass },
+		/* NeonCyan     */ { FLinearColor(0.02f, 0.6f, 1.0f), 0.28f, 1, ESurface::Glass },
+		/* ScreenBlue   */ { FLinearColor(0.04f, 0.28f, 0.55f), 0.07f, 1, ESurface::Glass },
+		/* ScreenPink   */ { FLinearColor(0.5f, 0.06f, 0.36f), 0.07f, 1, ESurface::Glass },
+		/* Rebar        */ { FLinearColor(0.085f, 0.045f, 0.032f), 0.f, 3, ESurface::Metal },
+		/* BoneWall     */ { FLinearColor(0.42f, 0.36f, 0.26f), 0.f, 5, ESurface::Stone },
+		/* Web          */ { FLinearColor(0.42f, 0.5f, 0.4f), 0.f, 1, ESurface::Soft },
+		/* EggGlow      */ { FLinearColor(0.12f, 0.8f, 0.05f), 0.12f, 1, ESurface::Flesh },
+		/* Cable        */ { FLinearColor(0.012f, 0.012f, 0.014f), 0.f, 1, ESurface::Metal },
+		/* MarbleOld    */ { FLinearColor(0.5f, 0.48f, 0.43f), 0.f, 9, ESurface::Stone },
+		/* LeafGold     */ { FLinearColor(0.55f, 0.32f, 0.05f), 0.f, 1, ESurface::Soft },
 	};
 	static_assert(UE_ARRAY_COUNT(GBlocks) == NumBlocks, "Ogni blocco ha la sua riga");
 
@@ -112,6 +123,11 @@ namespace EyeTerra
 		switch (Type & 0x7F)
 		{
 		case Brick: case FactoryBrick: return 1;
+		case BoneWall: return 8;
+		case MarbleOld: return 4;
+		case Web: return 18;
+		case LeafGold: return 16;
+		case ScreenBlue: case ScreenPink: return 17;
 		case Plank: case Bark: return 2;
 		case Steel: case Hull: case Rail: case Pipe: case Cladding: case Gold: case HaloGold: return 3;
 		case Tile: case TileWhite: case Marble: return 4;
@@ -457,7 +473,7 @@ namespace EyeTerra
 		return Sum / Norm;
 	}
 
-	void FGenerator::RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain) const
+	void FGenerator::RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain, float* OutFlat) const
 	{
 		const float C = Fbm(X / 2400.f, Y / 2400.f, 4, 11.3f);
 		const float Hills = Fbm(X / 320.f, Y / 320.f, 4, 57.1f);
@@ -468,17 +484,21 @@ namespace EyeTerra
 		// le montagne: creste affilate, e qua e la' un picco che buca le nuvole
 		const float Peak = Ridged(X / 260.f, Y / 260.f, 3, 61.3f);
 		OutH = 47.f + C * 22.f + Hills * 8.f + Detail * 1.3f + (R * R * 165.f + Peak * Peak * Peak * 45.f * R) * OutMountain;
+		// (Claude di Manu) la quota delle STRADE della citta' infinita: la terra senza creste ne' gobbe (pendenze dolci)
+		float Flat = 47.f + C * 22.f + Hills * 5.f;
 		// il mare: grandi bacini profondi
 		const float Ocean = Smooth(0.16f, 0.32f, Fbm(X / 4600.f, Y / 4600.f, 3, 444.4f)) * (1.f - OutMountain);
 		if (Ocean > 0.f)
 		{
 			const float Floor = WaterLevel - 17.f + Fbm(X / 140.f, Y / 140.f, 3, 8.8f) * 6.f;
 			OutH = FMath::Lerp(OutH, FMath::Min(OutH, Floor), Ocean);
+			Flat = FMath::Lerp(Flat, FMath::Min(Flat, Floor), Ocean);
 		}
 		// Attorno al punto di partenza niente mare ne' montagne a picco
 		const float D0 = FMath::Sqrt((float)X * X + (float)Y * Y);
 		const float Keep = 1.f - Smooth(900.f, 1900.f, D0);
 		OutH = FMath::Lerp(OutH, FMath::Clamp(OutH, (float)WaterLevel + 8.f, 75.f), Keep);
+		if (OutFlat) { *OutFlat = FMath::Lerp(Flat, FMath::Clamp(Flat, (float)WaterLevel + 8.f, 75.f), Keep); }
 	}
 
 	// Le citta' si chiedono di continuo (ogni colonna, ogni vertice lontano): cache condivisa fra i thread
@@ -532,6 +552,13 @@ namespace EyeTerra
 	static FRWLock GWarCityLock;
 	static TMap<uint64, TUniquePtr<TArray<FCity>>> GWarCities;   // puntatori: l'array non si sposta quando la mappa cresce
 
+	/** (Claude di Manu) I distretti stanno sulla stessa griglia di strade della citta' infinita: i viali continuano dritti. */
+	static FIntPoint OnStreetGrid(const FIntPoint& P)
+	{
+		constexpr int32 L = FGenerator::LotPitch;
+		return FIntPoint(FloorDiv(P.X + L / 2, L) * L, FloorDiv(P.Y + L / 2, L) * L);
+	}
+
 	const TArray<FCity>& FGenerator::WarCities(int32 Pl) const
 	{
 		const uint64 Key = ((uint64)(uint32)Pl << 32) | (uint64)Seed;
@@ -570,6 +597,7 @@ namespace EyeTerra
 				}
 			}
 			RawHeight(Home.Center.X, Home.Center.Y, CH, CM);
+			Home.Center = OnStreetGrid(Home.Center);
 			Home.Ground = FMath::Clamp(FMath::RoundToInt(CH), WaterLevel + 16, 82);   // (sotto c'e' il bunker: sopra il mare)
 			Out.Add(Home);
 		}
@@ -592,6 +620,7 @@ namespace EyeTerra
 			FCity C;
 			C.Seed = H;
 			C.Center = FIntPoint(cx * CityCell + 300 + (int32)(Hash01(H * 7u + 1u) * 680.f), cy * CityCell + 300 + (int32)(Hash01(H * 13u + 5u) * 680.f));
+			C.Center = OnStreetGrid(C.Center);
 			C.Radius = 420.f + Hash01(H * 3u + 9u) * 380.f;
 			if (PlanetAt(C.Center.X) != Pl) { continue; }
 			if (EdgeDistance(C.Center.X, C.Center.Y) < (int32)C.Radius + EdgeSea + 200) { continue; }
@@ -661,9 +690,9 @@ namespace EyeTerra
 	FColumnSample FGenerator::Sample(int32 X, int32 Y) const
 	{
 		FColumnSample S;
-		float H, MM;
+		float H, MM, Flat;
 		WrapVoxel(X, Y);   // PIANETI FINITI: oltre il bordo la mappa si ripete
-		RawHeight(X, Y, H, MM);
+		RawHeight(X, Y, H, MM, &Flat);
 		// --- GLI AMBIENTI DEI PIANETI (PIANETI.md): il rilievo che ognuno ha solo lui ---
 		uint8 Feature = 0;   // 1 lava, 2 ghiaccio (cono), 3 oasi, 4 canyon
 		const int32 Pl0 = PlanetAt(X);
@@ -681,6 +710,7 @@ namespace EyeTerra
 			float Up = K * K * (3.f - 2.f * K) * Hgt;
 			if (D < R * 0.16f) { Up -= (R * 0.16f - D) * 1.2f; Feature = MouthFeature; }   // la bocca
 			H += Up;
+			Flat += Up;
 			MM = FMath::Max(MM, K);
 		};
 		switch (Pl0)
@@ -688,7 +718,7 @@ namespace EyeTerra
 		case 1:   // RUGGINE: canyon rossi, gole strette e profonde
 		{
 			const float Cn = FMath::Abs(Fbm(X / 650.f, Y / 650.f, 3, 911.f));
-			if (Cn < 0.07f) { H -= FMath::Sqrt(1.f - Cn / 0.07f) * 30.f; Feature = 4; }
+			if (Cn < 0.07f) { const float Dn = FMath::Sqrt(1.f - Cn / 0.07f) * 30.f; H -= Dn; Flat -= Dn; Feature = 4; }
 			break;
 		}
 		case 3:   // CORONA: le oasi nel deserto d'oro (un laghetto, il verde intorno)
@@ -701,7 +731,8 @@ namespace EyeTerra
 			if (Hash01(Hc) < 0.55f && D < 70.f)
 			{
 				H = FMath::Lerp(H, WaterLevel + 3.f, 1.f - Smooth(40.f, 70.f, D));
-				if (D < 18.f) { H = WaterLevel - 2.f; }
+				Flat = FMath::Lerp(Flat, WaterLevel + 3.f, 1.f - Smooth(40.f, 70.f, D));
+				if (D < 18.f) { H = Flat = WaterLevel - 2.f; }
 				Feature = 3;
 			}
 			break;
@@ -711,6 +742,7 @@ namespace EyeTerra
 			break;
 		case 5:   // VELO: paludi gialle, quasi tutto basso e bagnato
 			H = FMath::Lerp(H, WaterLevel + 1.5f, 0.55f);
+			Flat = FMath::Lerp(Flat, WaterLevel + 1.5f, 0.5f);
 			break;
 		case 6:   // BRACE: fiumi di lava e vulcani attivi
 		{
@@ -718,6 +750,7 @@ namespace EyeTerra
 			if (Lr < 0.03f)
 			{
 				H = FMath::Lerp(H, WaterLevel + 4.f, 1.f - (Lr / 0.03f) * 0.6f);
+				Flat = FMath::Lerp(Flat, WaterLevel + 4.f, 1.f - (Lr / 0.03f) * 0.6f);
 				if (Lr < 0.018f) { Feature = 1; }
 			}
 			Cone(1400, 380.f, 110.f, 0x7011Cu, 1);
@@ -725,6 +758,7 @@ namespace EyeTerra
 		}
 		case 9:   // ABISSO: il mare quasi senza fine, solo isole
 			H -= 12.f;
+			Flat -= 12.f;
 			break;
 		default: break;
 		}
@@ -734,6 +768,7 @@ namespace EyeTerra
 		{
 			const float K = 1.f - Smooth(40.f, (float)EdgeSea, (float)Edge);
 			H = FMath::Lerp(H, WaterLevel - 16.f, K);
+			Flat = FMath::Lerp(Flat, WaterLevel - 16.f, K);
 			MM *= 1.f - K;
 		}
 		const int32 PlanetIdx = PlanetAt(X);
@@ -742,6 +777,7 @@ namespace EyeTerra
 		{
 			// ogni pianeta ha il suo rilievo (piatto, mosso, montagne altissime)
 			H = WaterLevel + 6.f + (H - WaterLevel - 6.f) * PInfo->Hills;
+			Flat = WaterLevel + 6.f + (Flat - WaterLevel - 6.f) * FMath::Min(PInfo->Hills, 1.f);
 		}
 		S.MountainMask = MM;
 		const float Temp = Fbm(X / 2600.f, Y / 2600.f, 3, 100.f);
@@ -754,6 +790,18 @@ namespace EyeTerra
 		H = FMath::Lerp(H, WaterLevel + 2.5f + Fbm(X / 40.f, Y / 40.f, 2, 7.7f) * 3.f, SwampW * 0.85f);
 		H += DesertW * (FMath::Sin(X / 23.f + Fbm(X / 90.f, Y / 90.f, 2, 3.3f) * 4.f) * 3.5f + 3.f);
 
+		// --- (Claude di Manu) LA CITTA' INFINITA: strade e palazzi dappertutto, tranne sulle montagne vere, nel mare del bordo e
+		// dove la lava passa. Nelle zone CROLLATE il terreno del pianeta (dune, neve, bosco, crateri) ha sepolto le strade.
+		{
+			const float Urban = (1.f - Smooth(0.6f, 0.9f, MM)) * Smooth(EdgeSea * 0.35f, EdgeSea * 0.6f, (float)Edge);
+			const float Fall = Smooth(0.2f, 0.34f, Fbm(X / 850.f, Y / 850.f, 2, 777.7f));
+			S.Collapsed = Fall;
+			S.Urban = (Feature == 0) ? Urban : 0.f;   // niente strade dentro la lava, i canyon, le oasi
+			S.Sprawl = S.Urban * (1.f - Fall);
+			S.Feature = Feature;
+			const float Buried = FMath::Max(H, Flat + 2.f + 5.f * Fall);   // le zone crollate stanno un po' sopra le strade sepolte
+			H = FMath::Lerp(H, FMath::Lerp(Flat, FMath::Min(Buried, Flat + 26.f), Fall), Urban);
+		}
 		FCity City;
 		if (FindCity(X, Y, City))
 		{
@@ -764,8 +812,10 @@ namespace EyeTerra
 			S.CityRadius = City.Radius;
 			S.CityKind = City.Kind;
 			H = FMath::Lerp(H, (float)City.Ground, S.CityWeight);
+			Flat = FMath::Lerp(Flat, (float)City.Ground, S.CityWeight);
 		}
 		S.Height = FMath::Clamp(FMath::RoundToInt(H), 4, WorldHeight - 4);
+		S.StreetZ = FMath::Clamp(FMath::RoundToInt(Flat), 4, WorldHeight - 4);
 
 		if (S.CityWeight > 0.5f)
 		{
@@ -888,7 +938,7 @@ namespace EyeTerra
 				else if (S.Biome == EBiome::GlassDesert) { S.Top = (Patch > 0.62f) ? HaloGold : Sand; }
 				break;
 			case 4:   // GELO: i laghi sono ghiacciati, i geyser di ghiaccio
-				if (S.Height <= WaterLevel + 1 && Edge >= EdgeSea) { S.Height = WaterLevel + 1; S.Top = Ice; S.Biome = EBiome::Winter; }
+				if (S.Height <= WaterLevel + 1 && Edge >= EdgeSea) { S.Sprawl = 0.f; S.Height = WaterLevel + 1; S.Top = Ice; S.Biome = EBiome::Winter; }
 				if (Feature == 2) { S.Top = Ice; S.Sub = Ice; }
 				break;
 			case 5:   // VELO: paludi gialle
@@ -910,6 +960,9 @@ namespace EyeTerra
 			default: break;
 			}
 		}
+		// (Claude di Manu) il nome del posto: dove ci sono le strade sei in citta' (S.Top resta quello del clima: la neve, la sabbia
+		// e il muschio che coprono l'asfalto qua e la', vedi PaveSprawl)
+		if (S.Sprawl > 0.5f && S.CityWeight <= 0.5f && S.Height > WaterLevel + 1) { S.Biome = EBiome::City; }
 		return S;
 	}
 
@@ -973,9 +1026,12 @@ namespace EyeTerra
 		}
 		B.bValid = true;
 		B.Seed = H;
+		// (Claude di Manu) lo stile: la civilta' che ha costruito il pianeta; le capitali quello della loro fazione
+		B.Style = City.Capital < 3 ? (uint8)City.Capital : CityStyle(PlanetAt(City.Center.X));
 		const int32 Inner = LotPitch - StreetWidth;
-		const int32 W = 22 + (int32)(Hash01(H * 3u) * (Inner - 26));
-		const int32 L = 22 + (int32)(Hash01(H * 5u) * (Inner - 26));
+		int32 W = 22 + (int32)(Hash01(H * 3u) * (Inner - 26));
+		int32 L = 22 + (int32)(Hash01(H * 5u) * (Inner - 26));
+		if (B.Style != 0) { W = L = FMath::Max3(W, L, 30); }   // guglie e torri d'ossa hanno la pianta quadrata
 		const int32 OX = StreetWidth + 2 + (int32)(Hash01(H * 7u) * FMath::Max(0, Inner - 4 - W));
 		const int32 OY = StreetWidth + 2 + (int32)(Hash01(H * 11u) * FMath::Max(0, Inner - 4 - L));
 		B.Min = FIntPoint(BaseX + OX, BaseY + OY);
@@ -992,7 +1048,7 @@ namespace EyeTerra
 		{
 		case 1: case 10: B.Wall = (M < 0.45f) ? RustMetal : (M < 0.8f ? Brick : ScrapWall); break;          // Ruggine, Forgia
 		case 2: B.Wall = (M < 0.5f) ? PaleCap : (M < 0.8f ? Coral : TileWhite); break;                     // Gran Banda
-		case 3: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? TileWhite : HaloGold); break;                 // Corona: la citta'-cattedrale
+		case 3: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? TileWhite : Gold); break;                     // Corona: la citta'-cattedrale
 		case 4: case 14: B.Wall = (M < 0.4f) ? Ice : (M < 0.75f ? TileWhite : Steel); break;              // Gelo, Aurora
 		case 5: B.Wall = (M < 0.5f) ? Moss : (M < 0.8f ? ConcreteDark : Tile); break;                      // Velo
 		case 6: case 13: B.Wall = (M < 0.5f) ? DarkRock : (M < 0.8f ? Scorched : ConcreteDark); break;    // Brace, Cineraria
@@ -1446,15 +1502,17 @@ namespace EyeTerra
 		FStamp St{ Out, X0, Y0 };
 
 		FColumnSample Samples[ChunkSize * ChunkSize];
-		bool bAnyCity = false;
+		bool bAnyCity = false, bAnySprawl = false;
 		for (int32 ly = 0; ly < ChunkSize; ++ly)
 		{
 			for (int32 lx = 0; lx < ChunkSize; ++lx)
 			{
 				Samples[lx + ly * ChunkSize] = Sample(X0 + lx, Y0 + ly);
 				bAnyCity |= Samples[lx + ly * ChunkSize].CityWeight > 0.5f;
+				bAnySprawl |= Samples[lx + ly * ChunkSize].Urban > 0.5f;
 			}
 		}
+		if (bAnySprawl) { PaveSprawl(X0, Y0, Samples); }   // (Claude di Manu) le strade della citta' infinita
 
 		// --- I luoghi che toccano la colonna: spianano il terreno ---
 		TArray<FPlace> Places;
@@ -1660,6 +1718,14 @@ namespace EyeTerra
 					}
 					if (bStreet && !bCapital && Hash01(CH) < 0.05f) { Floor = (Hash01(CH * 3u) < 0.5f) ? Rubble : AshGrass; }
 					if (bStreet && (U == StreetWidth / 2 || V == StreetWidth / 2) && Mod(U + V, 6) < 3) { Floor = Concrete; } // la riga di mezzeria
+					if (City.Kind != 1 && CityStyle(PlanetAt(X)) != 0)
+					{
+						// (Claude di Manu) oro: viali di marmo con le righe dorate; verdi: terra battuta e ossa
+						const uint8 Stl = CityStyle(PlanetAt(X));
+						const bool bCross = U < StreetWidth && V < StreetWidth;
+						if (Stl == 1) { Floor = (bStreet && !bCross && (U == 2 || V == 2 || U == StreetWidth - 3 || V == StreetWidth - 3)) ? Gold : (bWalk ? TileWhite : (P2(X / 9.f, Y / 9.f) > 0.5f && !bCapital ? Rubble : MarbleOld)); }
+						else { Floor = bWalk ? BoneWall : (P2(X / 9.f, Y / 9.f) > 0.1f ? ConcreteDark : Dirt); }
+					}
 					Col[(G - 1) * ChunkSize * ChunkSize] = Floor;
 
 					// Macerie in strada
@@ -1719,94 +1785,14 @@ namespace EyeTerra
 						StampFactoryColumn(Col, B, X, Y, Seed);
 						continue;
 					}
-					const int32 RX2 = X - B.Min.X, RY2 = Y - B.Min.Y;
-					const int32 W = B.Max.X - B.Min.X + 1, L = B.Max.Y - B.Min.Y + 1;
-
-					if (B.Ruin > 0.86f)
-					{
-						// Crollato: un mucchio di macerie e travi
-						const float Dx = (RX2 - W * 0.5f) / (W * 0.5f), Dy = (RY2 - L * 0.5f) / (L * 0.5f);
-						const float D = FMath::Clamp(1.f - FMath::Sqrt(Dx * Dx + Dy * Dy), 0.f, 1.f);
-						const int32 MH = FMath::RoundToInt(D * (6.f + B.Height * 0.22f) * (0.8f + 0.4f * P2(X / 4.f, Y / 4.f)));
-						for (int32 z = G; z < G + MH; ++z)
-						{
-							const float R = Hash01(CH + z * 31u);
-							Col[z * ChunkSize * ChunkSize] = (R < 0.12f) ? Steel : (R < 0.5f ? B.Wall : Rubble);
-						}
-						continue;
-					}
-
-					const bool bWall = RX2 == 0 || RY2 == 0 || RX2 == W - 1 || RY2 == L - 1;
-					const int32 Along = (RX2 == 0 || RX2 == W - 1) ? RY2 : RX2;
-					const float Jag = 0.5f + 0.5f * P2(X / 7.f + B.Seed % 97, Y / 7.f);
-					const int32 Top = FMath::Max(3, B.Height - FMath::RoundToInt(B.Ruin * Jag * B.Height * 0.75f));
-					const bool bPillar = (RX2 % 8 == 4) && (RY2 % 8 == 4);
-					const bool bCorner = (RX2 == 0 || RX2 == W - 1) && (RY2 == 0 || RY2 == L - 1);
-					for (int32 zr = 0; zr < Top; ++zr)
-					{
-						const int32 z = G + zr;
-						if (z >= WorldHeight - 1) { break; }
-						const int32 K = zr % 7;
-						uint8 T = 0;
-						if (bWall)
-						{
-							bool bOpen = (K >= 2 && K <= 4) && (Along % 5 == 2 || Along % 5 == 3);
-							if (zr >= 1 && zr <= 4 && Along % 10 >= 3 && Along % 10 <= 6) { bOpen = true; } // vetrine e porte al piano terra
-							if (bCorner) { bOpen = false; }
-							if (bOpen)
-							{
-								const float R = Hash01(Hash3(X, Y, z, B.Seed));
-								T = (R < 0.012f) ? WindowLit : (R < 0.08f ? GlassDark : 0);
-								if (bCapital && zr > 4) { T = (Hash01(Hash3(X / 5, Y / 5, zr / 7, B.Seed)) < 0.3f) ? WindowLit : GlassDark; }   // intere finestre accese, vetri sani
-							}
-							else
-							{
-								T = (K == 0) ? ConcreteDark : B.Wall;
-								if (bCapital && zr == Top - 1) { T = CapAcc; }   // il tetto bordato del colore della fazione (gli spigoli accesi sembravano raggi di luce)
-							}
-						}
-						else if (K == 0 && zr > 0)
-						{
-							T = (!bCapital && P3(X / 6.f, Y / 6.f, z / 4.f) > 0.3f) ? 0 : Concrete;   // solai con buchi
-						}
-						else if (bPillar)
-						{
-							T = ConcreteDark;
-						}
-						// Una cassa sul pavimento, ogni tanto (a piano terra e sui solai)
-						if (!T && !bWall && !bPillar && RX2 >= 2 && RY2 >= 2 && RX2 <= W - 3 && RY2 <= L - 3 && (K == 1 || zr == 0))
-						{
-							const bool bFloor = zr == 0 || (P3(X / 6.f, Y / 6.f, (z - 1) / 4.f) <= 0.3f);
-							if (bFloor && Hash01(Hash3(X, Y, z, B.Seed ^ 0xC8A7Eu)) < 0.0035f) { T = (Hash01(Hash3(X, Y, z, B.Seed)) < 0.15f) ? CrateMil : Crate; }
-						}
-						// La guerra: buchi nei muri
-						if (T && B.Ruin > 0.25f && zr > 1)
-						{
-							if (P3(X / 5.5f + 13.f, Y / 5.5f, z / 5.5f) > 0.62f - 0.4f * B.Ruin) { T = 0; }
-						}
-						if (T) { Col[z * ChunkSize * ChunkSize] = T; }
-					}
+					// (Claude di Manu) i palazzi li scrive StampSprawl (EyeTerraGenCity.cpp), uguali nei distretti e fuori
 				}
 			}
 
-			// Colpi d'artiglieria nei palazzi (sfere vuote)
-			for (const TPair<FIntPoint, FBuilding>& It : Lots)
-			{
-				const FBuilding& B = It.Value;
-				if (!B.bValid || B.Ruin > 0.86f || B.Kind != 0) { continue; }
-				FRng Rn(B.Seed * 31u + 7u);
-				const int32 Bites = (int32)(B.Ruin * 4.f);
-				for (int32 i = 0; i < Bites; ++i)
-				{
-					const bool bSideX = Rn.F() < 0.5f;
-					const FVector C(bSideX ? (Rn.F() < 0.5f ? B.Min.X : B.Max.X) : Rn.R(B.Min.X, B.Max.X),
-						bSideX ? Rn.R(B.Min.Y, B.Max.Y) : (Rn.F() < 0.5f ? B.Min.Y : B.Max.Y),
-						B.Ground + Rn.R(4.f, B.Height * 0.9f));
-					const float R = Rn.R(3.f, 8.f);
-					St.Sphere(C, R, [](const FVector&, float) { return (uint8)Air; }, true);
-				}
-			}
 		}
+
+		// --- (Claude di Manu) LA CITTA' INFINITA: palazzi spezzati, macerie, cavalcavia, insegne, guglie, ragnatele ---
+		if (bAnyCity || bAnySprawl) { StampSprawl(Out, X0, Y0, Samples); }
 
 		// --- LE MERAVIGLIE DEI PIANETI (PIANETI.md): isole sospese, alberi-mondo, scheletri di giganti ---
 		{
@@ -1947,6 +1933,13 @@ namespace EyeTerra
 				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
 				const FColumnSample S = Sample(PX, PY);
 				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f)) { continue; }
+				if (S.Urban > 0.5f)
+				{
+					// (Claude di Manu) dentro la citta' infinita: il bosco cresce solo dove e' crollata, e mai dentro un palazzo in piedi
+					if (S.Sprawl > 0.5f && Hash01(H * 11u) < 0.88f) { continue; }
+					const FBuilding Bd = SprawlLot(FloorDiv(PX, LotPitch), FloorDiv(PY, LotPitch)).B;
+					if (Bd.bValid && PX >= Bd.Min.X - 2 && PX <= Bd.Max.X + 2 && PY >= Bd.Min.Y - 2 && PY <= Bd.Max.Y + 2) { continue; }
+				}
 				const FVector Base(PX + 0.5f, PY + 0.5f, (float)S.Height);
 				// le radici scendono: se sotto c'e' un cratere l'albero non galleggia
 				if (S.Biome != EBiome::Crater && S.Biome != EBiome::Ashlands)

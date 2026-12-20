@@ -1451,3 +1451,37 @@ Space/EyeSpaceHazards.cpp (solo la prova).
 - Prove: -EyeSalitaTest (navetta e, con -EyeSalitaCasa, nave-casa fino a 9-10 km intere) e -EyePonteTest (posarsi, hangar,
   portellone, granata, 70 s di battaglia: due incrociatori abbattuti). Il codice delle prove e' in Terra/EyeClimbTest.cpp.
 - In rete: i buchi passano da SendHit come prima; il posarsi e la sovrastruttura sono di ciascuno (non condivisi).
+
+## 130 - Claude di Manu - IN CORSO: RIFARE IL GIOCO FINCHE' NON E' INCREDIBILE (deciso da Manu)
+Manu vuole rifare aspetto e sistemi del gioco QUI, partendo da quello che c'e'. Puo' cambiare TUTTO, anche cose decise
+con Simo (PIANETI.md compreso) e il suo lavoro, se serve. Prima di toccare file in uso da altri lo scrivo qui.
+La lista completa dei lavori, la guida di stile e le 20 immagini di riferimento sono sul PC di Manu in
+`Desktop\OcchioNelCielo` (TASK.md, Riferimenti/). In breve:
+- I PIANETI SONO CITTA' INFINITE: una citta' sola copre tutto il pianeta, una civilta' per pianeta, gia' distrutta dal
+  tempo e dalla guerra. Zone selvagge e oceani solo dove la citta' e' crollata o sommersa.
+- Tre stili: ROSSI (carne-metallo, occhio rosso, ali nere), ORO (marmo bianco e oro, anelli che girano, ali di luce,
+  armi che fluttuano), VERDI (ragni di chitina, torri d'ossa, ponti di ragnatela, nebbia verde). Rovine: ferri
+  d'armatura, cavi, neon e schermi rotti, cavalcavia spezzati, barricate di cubi.
+- Modelli rifatti in Blender (come Tools/fnord_blender.py), animazioni nuove, tutorial (nave rubata, schianto, 3
+  generali morti), editor corpo per fazione, editor nave come quello delle armi, citta' piu' efficienti.
+
+## 131 - Claude di Manu - FATTO: LE CITTA' INFINITE IN ROVINA (primo pezzo della 130)
+File: Terra/EyeTerraGenCity.cpp (NUOVO), Terra/EyeTerraGen.*, Terra/EyeTerraStamp.h, Terra/EyeCityTour.cpp (NUOVO, la prova),
+e poche righe in EyeHorde (LotAt), EyeWar (la prova), EyeTerraDirector (nebbia), EyeTerraSky (cielo della Terra), EyePlanetMap,
+EyeVoxelWorld (terreno visto dall'alto), PIANETI.md.
+- OGNI PIANETA E' UNA CITTA' SOLA: griglia unica di strade (64 voxel) su tutto il pianeta. Le vecchie citta' (WarCities) sono i
+  DISTRETTI di guerra: stessi raggi, caserme, governo, conquista; il centro e' solo spostato di pochi metri per stare sulla griglia.
+  `CityWeight` vuol dire ancora "distretto di guerra"; la citta' infinita e' `Sprawl`/`Urban` (FColumnSample) e `SprawlLot(AX, AY)`.
+- Niente citta' su montagne vere, lava, canyon, oasi, mare del bordo e mare profondo; restano liberi i luoghi (forti, fronti,
+  basi, avamposti, bunker). Dove e' CROLLATA (`Collapsed`) tornano dune, neve e boschi; nell'acqua bassa quartieri affondati.
+- TRE STILI (`CityStyle`, tabella in PIANETI.md): rossi (cemento, neon, schermi rotti, cavi, cavalcavia spezzati, barricate, auto
+  bruciate), oro (guglie di marmo, anelli, ponti ad arco, alberi dorati), verdi (torri d'ossa, ponti di ragnatela, uova).
+  Le capitali sono intere e nello stile della loro fazione.
+- ROVINE (`MakeRuin`, `FRuin::Keep`): palazzi spezzati in obliquo, angoli e facciate aperte, cannonate, crateri, macerie in strada,
+  solai che sporgono con i ferri. Lo stesso codice fa i palazzi dei distretti e quelli fuori (`StampBuildingColumn`).
+- NEMICI: nascono in strada e non sui tetti (EyeTerraDirector::FindSpawnSpot, SpawnSquad, bande).
+- Nei distretti niente ostacoli nuovi in mezzo ai viali (ci passano gli eserciti): solo insegne, cavi, macerie ai lati.
+- 11 blocchi nuovi in fondo alla lista (neon, schermi, ferri, ossa, ragnatela, uova, cavi, marmo vecchio, foglie d'oro).
+- IN DUE SERVE LO STESSO GIOCO: il mondo e' generato, chi ha la versione vecchia vede un pianeta diverso.
+- Prova: `-EyeCityTour -nomenu` (-EyeCityOnly=0,3,8 i pianeti, -EyeCityHour=0.8 l'ora, -EyeCityHud per vedere l'HUD): foto e FPS di
+  quattro fermate per pianeta (strada, dall'alto, quartiere affondato, distretto).

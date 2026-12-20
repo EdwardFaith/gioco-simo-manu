@@ -873,6 +873,14 @@ const AEyeHorde::FLot* AEyeHorde::LotAt(int32 City, const FVector& P) const
 		Lot.Max = Bd.Max;
 		Lot.Top = (Bd.Ground + Bd.Height * (1.f - Bd.Ruin * 0.6f)) * VoxelSize;
 	}
+	else if (const FBuilding Sp = W->GetGen().SprawlLot(FloorDiv(X, FGenerator::LotPitch), FloorDiv(Y, FGenerator::LotPitch)).B; Sp.bValid)
+	{
+		// (Claude di Manu) fuori dal distretto continua la citta' infinita: anche li' ci sono palazzi da aggirare
+		Lot.bValid = true;
+		Lot.Min = Sp.Min;
+		Lot.Max = Sp.Max;
+		Lot.Top = (Sp.Ground + Sp.Height * (1.f - Sp.Ruin * 0.6f)) * VoxelSize;
+	}
 	else if (FGenerator::IsCapitalBase(C, LX, LY))
 	{
 		// il porto spaziale della capitale (hangar, caserme, piazzole): la folla ci gira attorno, non ci passa attraverso

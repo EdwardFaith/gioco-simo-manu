@@ -210,6 +210,7 @@ namespace
 				const FColumnSample S = Gen.Sample(FMath::FloorToInt(X / VoxelSize), FMath::FloorToInt(Y / VoxelSize));
 				H[i + j * N] = S.Height * VoxelSize - Drop;
 				FLinearColor C = Block(S.Biome == EBiome::City ? (uint8)ConcreteDark : S.Top).Color;
+				if (S.Biome == EBiome::City && S.CityWeight <= 0.5f) { C = FMath::Lerp(C, Block(S.Top).Color, 0.5f); }   // (Claude di Manu) il clima sopra la citta' infinita
 				if (S.Biome == EBiome::EyeForest) { C = FMath::Lerp(C, Block(Bark).Color, 0.35f); }
 				if (S.Biome == EBiome::Fungal) { C = FMath::Lerp(C, Block(FungusCap).Color, 0.3f); }
 				Col[i + j * N] = C;

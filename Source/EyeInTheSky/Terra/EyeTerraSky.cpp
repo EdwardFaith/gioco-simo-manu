@@ -273,6 +273,15 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		if (Pl == 2) { Look.SkyTint *= 0.6f; Look.SkyLight *= 0.7f; Look.SunIntensity *= 0.75f; }   // GRAN BANDA: sotto le nubi, meno luce (bruciava)
 		Look.FogTint = FMath::Lerp(Look.FogTint, FLinearColor(A.R, A.G, A.B) * (Look.FogTint.R + Look.FogTint.G + Look.FogTint.B) * 0.5f, 0.75f);
 	}
+	else
+	{
+		// (Claude di Manu) TERRA: la citta' dei rossi sotto un cielo grigio e pesante (il colore dell'ora resta, ma sotto la cappa)
+		auto Grey = [](const FLinearColor& C, float K) { const float G = (C.R + C.G + C.B) / 3.f; return FMath::Lerp(C, FLinearColor(G * 0.97f, G, G * 1.06f), K); };
+		Look.Rayleigh = Grey(Look.Rayleigh, 0.6f);
+		Look.SkyTint = Grey(Look.SkyTint, 0.7f);
+		Look.FogTint = Grey(Look.FogTint, 0.7f);
+		Look.SunColor = Grey(Look.SunColor, 0.35f);
+	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
 	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)
 	{

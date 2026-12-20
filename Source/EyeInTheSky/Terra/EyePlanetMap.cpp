@@ -95,6 +95,8 @@ namespace EyePlanetMap
 				const int32 Y = FMath::RoundToInt(((j + 0.5f) / NLat - 0.5f) * PlanetTile);
 				const FColumnSample S = Gen.Sample(X, Y);
 				FLinearColor C = BiomeTint(S.Biome);
+				// (Claude di Manu) la citta' copre tutto il pianeta: si vede il clima sotto, se no i pianeti sarebbero tutti grigi
+				if (S.Biome == EBiome::City && S.CityWeight <= 0.5f) { C = FMath::Lerp(C, Block(S.Top).Color, 0.6f); }
 				if (S.Height <= WaterLevel) { C = FLinearColor(0.06f, 0.12f, 0.2f) * (0.7f + 0.3f * FMath::Clamp((S.Height - 10) / 24.f, 0.f, 1.f)); }
 				else { C *= FMath::Clamp(0.65f + (S.Height - 40) / 140.f, 0.5f, 1.4f); }
 				if (S.CityWeight > 0.5f) { C = FMath::Lerp(C, FLinearColor(0.5f, 0.48f, 0.44f), 0.6f); }

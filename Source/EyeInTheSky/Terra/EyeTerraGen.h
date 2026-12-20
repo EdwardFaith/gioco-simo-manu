@@ -132,6 +132,8 @@ namespace EyeTerra
 		Hazard, Pipe, Cladding, FactoryBrick, Oil, Seaweed, Pebbles,
 		// --- la casa nella nave ---
 		Carpet, Wallpaper, Sofa, LampShade, Hob,
+		// --- (Claude di Manu) LE CITTA' INFINITE: neon, schermi rotti, ferri d'armatura, ossa dei palazzi, ragnatele ---
+		NeonPink, NeonCyan, ScreenBlue, ScreenPink, Rebar, BoneWall, Web, EggGlow, Cable, MarbleOld, LeafGold,
 		NumBlocks
 	};
 
@@ -168,6 +170,12 @@ namespace EyeTerra
 		FIntPoint CityCenter = FIntPoint::ZeroValue;
 		float CityRadius = 0.f;
 		float MountainMask = 0.f;
+		// --- (Claude di Manu) LA CITTA' INFINITA: copre tutto il pianeta fra un distretto e l'altro ---
+		float Urban = 0.f;         // 0..1, oltre 0.5 qui c'era la citta' (0 sui monti e nel mare del bordo)
+		float Sprawl = 0.f;        // 0..1, oltre 0.5 le strade si vedono ancora (0 anche dove la citta' e' crollata)
+		float Collapsed = 0.f;     // 0..1, quanto qui la citta' e' crollata: sabbia, neve, bosco, crateri sopra le strade
+		int32 StreetZ = 0;         // la quota della strada (anche quando e' sepolta o sott'acqua)
+		uint8 Feature = 0;         // il segno del pianeta in questo punto (1 lava, 2 geyser, 3 oasi, 4 canyon)
 	};
 
 	/** Una citta' in rovina (centro e raggio in voxel). */
@@ -192,6 +200,27 @@ namespace EyeTerra
 		uint8 Wall = Concrete;
 		uint32 Seed = 0;
 		uint8 Kind = 0;            // 0 palazzo, 1 supermercato, 2 capannone, 3 ciminiera, 4 serbatoi
+		uint8 Style = 0;           // la civilta' che l'ha costruito (CityStyle)
+	};
+
+	/**
+	 * (Claude di Manu) LE TRE CIVILTA': chi ha costruito la citta' infinita del pianeta (PIANETI.md). Non cambia con la guerra.
+	 * 0 = ROSSI (Seguaci: cemento, neon, cavi), 1 = ORO (Fedeli: marmo e anelli), 2 = VERDI (Fnord: torri d'ossa e ragnatele).
+	 */
+	EYEINTHESKY_API uint8 CityStyle(int32 Planet);
+
+	/** (Claude di Manu) Un lotto della citta' infinita (la griglia delle strade e' una sola per tutto il pianeta, passo LotPitch). */
+	struct FSprawlLot
+	{
+		bool bStreets = false;     // qui c'e' la citta' infinita (se no: monti, mare aperto, un luogo, un distretto di guerra)
+		bool bDistrict = false;    // lo riempie un distretto di guerra (BuildingAt)
+		float Collapsed = 0.f;
+		int32 Ground = 0;
+		uint32 Seed = 0;
+		FVector2f Crater = FVector2f::ZeroVector;   // il cratere di una bomba (raggio 0: niente)
+		float CraterR = 0.f;
+		uint8 Capital = 255;       // la capitale di una fazione: palazzi sani (0 rossi, 1 oro, 2 verdi)
+		FBuilding B;               // il palazzo (nei distretti e' quello di BuildingAt)
 	};
 
 	/** I luoghi: dove si commercia, si saccheggia, si muore. */
@@ -239,6 +268,8 @@ namespace EyeTerra
 		bool FindCity(int32 X, int32 Y, FCity& Out) const;
 		/** Il palazzo del lotto che contiene (X,Y), se c'e'. */
 		FBuilding BuildingAt(const FCity& City, int32 LotX, int32 LotY) const;
+		/** (Claude di Manu) Il lotto della citta' infinita: X = AX * LotPitch .. + LotPitch - 1 (la strada e' nei primi StreetWidth). */
+		FSprawlLot SprawlLot(int32 AX, int32 AY) const;
 		/** Riempie una colonna intera (ColumnVolume byte, indice x + 32*(y + 32*z)). */
 		void GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples = nullptr) const;
 		/** La citta' di una cella della griglia delle citta' (se c'e'). */
@@ -327,7 +358,10 @@ namespace EyeTerra
 	private:
 		float Fbm(float X, float Y, int32 Oct, float Off) const;
 		float Ridged(float X, float Y, int32 Oct, float Off) const;
-		void RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain) const;
+		void RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain, float* OutFlat = nullptr) const;
+		/** (Claude di Manu) La citta' infinita dentro una colonna (Terra/EyeTerraGenCity.cpp). */
+		void PaveSprawl(int32 X0, int32 Y0, FColumnSample* Samples) const;
+		void StampSprawl(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const;
 		bool CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const;
 		bool PlaceOk(int32 X, int32 Y, int32 Radius, int32& OutGround) const;
 	};

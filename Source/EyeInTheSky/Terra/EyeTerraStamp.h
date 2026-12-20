@@ -89,4 +89,23 @@ namespace EyeTerra
 	void StampMarketColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed);
 	/** Le fabbriche della Edward Industries: capannone, ciminiera, serbatoi. */
 	void StampFactoryColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed);
+
+	// ------------------------------------------------------------------
+	// (Claude di Manu) LE ROVINE (Terra/EyeTerraGenCity.cpp): che cosa la guerra ha tolto a un palazzo
+	// ------------------------------------------------------------------
+	struct FRuin
+	{
+		/** Un morso: piano inclinato (spezzato a meta'), scatola (angolo o facciata aperti), sfera (cannonata, cratere). */
+		struct FBite { uint8 Type = 0; FVector3f C = FVector3f::ZeroVector; FVector3f E = FVector3f::ZeroVector; };
+		FBite Bites[8];
+		int32 Num = 0;
+		/** I mucchi di macerie ai piedi (x, y, raggio, altezza). */
+		FVector4f Mounds[4];
+		int32 NumMounds = 0;
+		/** Quanto quel punto e' lontano dal taglio: sopra 0 e' ancora in piedi, sotto e' crollato (voxel). */
+		float Keep(float X, float Y, float Z) const;
+	};
+	FRuin MakeRuin(const FBuilding& B);
+	/** Una colonna del palazzo, nello stile della sua civilta'. bAlive: intatto, finestre accese, bordo del tetto Accent. */
+	void StampBuildingColumn(uint8* Col, const FBuilding& B, const FRuin& R, int32 X, int32 Y, uint32 Seed, bool bAlive, uint8 Accent);
 }

@@ -1,4 +1,37 @@
-# I 10 pianeti di Eye in the Sky (decisi con Simo)
+# I 15 pianeti di Eye in the Sky
+
+## LE CITTA' INFINITE (deciso da Manu il 2026-12-20: vale piu' di quello che c'e' scritto sotto)
+- **Ogni pianeta e' UNA citta' sola** che lo copre tutto, costruita da una civilta' e gia' distrutta dalla guerra eterna.
+- Il clima, i nemici e gli obiettivi decisi con Simo (sotto) restano: si vedono dove la citta' e' **crollata** (dune, neve,
+  boschi, crateri sopra le strade), sulle montagne e nei mari, che coprono quartieri affondati.
+- Le vecchie citta' (3-9 per pianeta) sono i **DISTRETTI di guerra** della citta' infinita: caserme, governo, conquista e
+  mappa della guerra funzionano come prima.
+- **Chi ha costruito** la citta' non cambia mai; **chi la comanda** cambia con la guerra. Le capitali sono intere e nello stile
+  della fazione che ci vive.
+
+| N | Pianeta | Chi l'ha costruita | Che cosa l'ha distrutta, e come si presenta |
+|---|---|---|---|
+| 0 | TERRA | Rossi (CASA) | Le bombe: cemento sotto la cenere, funghi e boschi nei quartieri crollati |
+| 1 | RUGGINE | Rossi | Le tempeste di sabbia: lamiera e mattoni arrugginiti, canyon che tagliano i viali |
+| 2 | GRAN BANDA | Verdi | La giungla luminosa: torri d'ossa e funghi, sotto le isole sospese |
+| 3 | CORONA | Oro (CASA) | Il deserto d'oro: guglie spezzate, anelli caduti, oasi |
+| 4 | GELO | Oro | Il ghiaccio: guglie di marmo e ghiaccio sotto la neve, geyser |
+| 5 | VELO | Verdi | La palude tossica: quartieri mezzi affondati nel fango giallo |
+| 6 | BRACE | Rossi | I vulcani: cemento annerito, fiumi di lava fra i palazzi |
+| 7 | SELVA | Verdi | La foresta: torri d'ossa e di corteccia, alberi-mondo che bucano le strade |
+| 8 | OSSARIO | Verdi (CASA) | La fame: l'alveare di ossa e carne, scheletri di giganti sopra i tetti |
+| 9 | ABISSO | Oro | Il mare: quasi tutta affondata, le guglie spuntano dall'acqua |
+| 10 | FORGIA | Rossi | Le sue stesse fabbriche: lamiera, mattoni, crateri |
+| 11 | MIRAGGIO | Oro | Il deserto di vetro: guglie fuse dal calore |
+| 12 | TEMPESTA | Rossi | La pioggia senza fine: lamiere e cemento scuro |
+| 13 | CINERARIA | Verdi | La cenere: torri d'ossa in mezzo alle ceneri |
+| 14 | AURORA | Oro | Il gelo: marmo e ghiaccio sotto le aurore |
+
+Nel codice: `CityStyle` (chi l'ha costruita), `SprawlLot` (i lotti), `Terra/EyeTerraGenCity.cpp` (palazzi, rovine, strade).
+
+---
+
+# Le scelte pianeta per pianeta (decise con Simo)
 
 Ogni pianeta e' una mappa finita di 8x8 km che si avvolge (si fa il giro come su una palla), col mare al bordo.
 Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECISO" si puo' implementare.
