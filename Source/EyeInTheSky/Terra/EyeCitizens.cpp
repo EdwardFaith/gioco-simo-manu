@@ -9,6 +9,8 @@
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeTerraDirector.h"
+#include "GameFramework/PlayerState.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -334,81 +336,111 @@ void AEyeCitizens::NextCorner(FCit& C, const FZone& Z) const
 	if (FVector2D::DistSquared(FVector2D(X, Y), Z.Center) > Z.R2 * 0.95) { C.Dir = -C.Dir; }
 }
 
+void AEyeCitizens::Dress(FCit& C) const
+{
+	// (Claude di Simo) altezza e colori dal numero Seed: chi ospita e chi e' entrato vedono la stessa persona
+	C.Scale = 0.86f + 0.2f * (C.Seed / 255.f);
+	C.Cloth = ClothOf(C.Side, C.Style) * (0.6f + 0.65f * (((C.Seed * 37u) & 255u) / 255.f));
+	C.bDirty = true;
+}
+
 void AEyeCitizens::Populate(AEyeVoxelWorld& W, const AEyeSurvivor& Me, float Dt)
 {
-	const FVector MyPos = Me.GetActorLocation();
-	const int32 OldZone = HereZone;
-	HereZone = -1;
-	const FVector2D MyV(MyPos.X / VoxelSize, MyPos.Y / VoxelSize);
-	for (int32 i = 0; i < Zones.Num(); ++i)
+	// (Claude di Simo) IN RETE chi ospita popola la citta' attorno a ogni giocatore che sta nel suo mondo caricato
+	struct FWho { FVector Pos = FVector::ZeroVector; int32 Zone = -1, City = -1, Side = -1, Want = 0, N = 0, Pid = -1; bool bHigh = false, bBattle = false; };
+	TArray<FWho> Who;
+	TArray<AEyeSurvivor*> All;
+	if (EyeNet::IsNet(this)) { EyeNet::Survivors(this, All); }
+	All.Remove(const_cast<AEyeSurvivor*>(&Me));
+	All.Insert(const_cast<AEyeSurvivor*>(&Me), 0);   // io per primo
+	for (const AEyeSurvivor* S : All)
 	{
-		if (FVector2D::Distance(Zones[i].Center, MyV) < FMath::Sqrt(Zones[i].R2) + 120.0) { HereZone = i; break; }
+		if (!S || (S != &Me && (S->IsDead() || !W.IsShownAt(S->GetActorLocation())))) { continue; }
+		FWho X;
+		X.Pos = S->GetActorLocation();
+		X.Pid = S == &Me ? -1 : (S->GetPlayerState() ? S->GetPlayerState()->GetPlayerId() : -2);
+		const FVector2D V(X.Pos.X / VoxelSize, X.Pos.Y / VoxelSize);
+		for (int32 i = 0; i < Zones.Num(); ++i)
+		{
+			if (FVector2D::Distance(Zones[i].Center, V) < FMath::Sqrt(Zones[i].R2) + 120.0) { X.Zone = i; break; }
+		}
+		FHere& H = Heres.FindOrAdd(X.Pid);
+		if (H.Zone != X.Zone) { H.T = 0.f; H.Zone = X.Zone; }
+		H.T += Dt;
+		if (S == &Me) { HereZone = X.Zone; HereT = H.T; }
+		X.City = X.Zone >= 0 ? Zones[X.Zone].City : -1;
+		X.bHigh = X.Zone >= 0 && X.Pos.Z > Zones[X.Zone].Ground * VoxelSize + 15000.f;
+		X.bBattle = X.City >= 0 && InBattle(X.City);
+		X.Side = X.City >= 0 ? EyeConquest::CityGovernor(this, X.City) : -1;
+		if (X.City >= 0 && !X.bHigh) { X.Want = X.bBattle ? 10 : (Zones[X.Zone].bCapital ? 100 : (X.Side == EyeConquest::Neutral ? 35 : 75)); }
+		Who.Add(X);
 	}
-	if (HereZone != OldZone) { HereT = 0.f; }
-	HereT += Dt;
-	const int32 City = HereZone >= 0 ? Zones[HereZone].City : -1;
-	const bool bHigh = HereZone >= 0 && MyPos.Z > Zones[HereZone].Ground * VoxelSize + 15000.f;
-	const bool bBattle = City >= 0 && InBattle(City);
-	const int32 Side = City >= 0 ? EyeConquest::CityGovernor(this, City) : -1;
-	int32 Want = 0;
-	if (City >= 0 && !bHigh) { Want = bBattle ? 10 : (Zones[HereZone].bCapital ? 100 : (Side == EyeConquest::Neutral ? 35 : 75)); }
-	int32 N = 0;
+	if (Who.Num() > 1) { for (FWho& X : Who) { X.Want = X.Want * 2 / 3; } }   // in due: c'e' posto per tutti
 	for (FCit& C : People)
 	{
 		if (!C.bUsed) { continue; }
-		const float D = FVector::Dist2D(C.Pos, MyPos);
+		int32 Bi = 0;
+		float D = FLT_MAX;
+		for (int32 k = 0; k < Who.Num(); ++k) { const float Dk = FVector::Dist2D(C.Pos, Who[k].Pos); if (Dk < D) { D = Dk; Bi = k; } }
+		FWho& X = Who[Bi];
 		if (!C.bAlive)
 		{
 			if (C.Dead > BodyTime || D > 20000.f) { C.bUsed = false; }
 			continue;
 		}
-		if (D > 17500.f || City < 0 || bHigh || !W.IsShownAt(C.Pos)) { C.bUsed = false; continue; }
+		if (D > 17500.f || X.City < 0 || X.bHigh || !W.IsShownAt(C.Pos)) { C.bUsed = false; continue; }
 		// la battaglia, o la citta' ha cambiato padrone: via, al riparo
-		if (C.Task != ETask::Flee && (bBattle || (Side >= 0 && C.Side != Side)))
+		if (C.Task != ETask::Flee && (X.bBattle || (X.Side >= 0 && C.Side != X.Side)))
 		{
 			C.Task = ETask::Flee;
 			C.Wait = FMath::FRandRange(4.f, 14.f);
-			C.Away = (C.Pos - MyPos).GetSafeNormal2D();
+			C.Away = (C.Pos - X.Pos).GetSafeNormal2D();
 		}
-		++N;
+		++X.N;
 	}
-	SpawnT -= Dt;
-	if (Want <= N || SpawnT > 0.f) { return; }
-	const bool bFirst = HereT < 4.f;   // appena arrivato: la citta' e' gia' piena; dopo, la gente arriva da lontano
-	SpawnT = bFirst ? 0.f : 0.12f;
-	const FZone& Z = Zones[HereZone];
-	for (int32 Try = 0; Try < (bFirst ? 14 : 5) && N < Want; ++Try)
+	for (FWho& X : Who)
 	{
-		FCit* Free = People.FindByPredicate([](const FCit& C) { return !C.bUsed; });
-		if (!Free) { return; }
-		FCit C;
-		C.Axis = FMath::RandBool() ? 0 : 1;
-		C.Dir = FMath::RandBool() ? 1 : -1;
-		static const float Lanes[] = { 1.5f, 12.5f, 15.f };
-		C.Lane = Lanes[FMath::RandRange(0, 2)];
-		const float Ang = FMath::FRandRange(0.f, 2.f * PI), Dist = FMath::FRandRange(bFirst ? 900.f : 11500.f, 15500.f);
-		FVector P = MyPos + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * Dist;
-		double& Cross = C.Axis == 0 ? P.Y : P.X;
-		const double CC = C.Axis == 0 ? Z.Center.Y : Z.Center.X;
-		Cross = (CC + FMath::RoundToDouble((Cross / VoxelSize - CC - C.Lane) / FGenerator::LotPitch) * FGenerator::LotPitch + C.Lane) * VoxelSize;
-		P.Z = Z.Ground * VoxelSize;
-		if (FVector2D::DistSquared(FVector2D(P.X, P.Y) / VoxelSize, Z.Center) > Z.R2 * 0.9 || FVector::Dist2D(P, MyPos) < (bFirst ? 700.f : 9000.f) || !W.IsShownAt(P)) { continue; }
-		P.Z = W.GroundNear(P, 60.f);
-		if (FMath::Abs(P.Z - Z.Ground * VoxelSize) > 120.f || W.IsSolid(AEyeVoxelWorld::ToVoxel(P + FVector(0, 0, 60.f)))) { continue; }
-		C.bUsed = C.bAlive = true;
-		C.Pos = P;
-		C.GroundZ = P.Z;
-		C.Side = (int8)FMath::Clamp(Side, 0, 3);
-		C.Style = (uint8)FMath::RandRange(0, 3);
-		C.Scale = FMath::FRandRange(0.86f, 1.06f);
-		C.MaxSpeed = FMath::FRandRange(115.f, 190.f);
-		C.Anim = FMath::FRandRange(0.f, 6.f);
-		C.Cloth = ClothOf(C.Side, C.Style) * FMath::FRandRange(0.6f, 1.25f);
-		NextCorner(C, Z);
-		C.Yaw = (C.Goal - C.Pos).Rotation().Yaw;
-		if (FMath::FRand() < 0.18f) { C.Task = ETask::Idle; C.Wait = FMath::FRandRange(4.f, 15.f); }
-		*Free = C;
-		++N;
+		FHere& H = Heres.FindOrAdd(X.Pid);
+		H.Spawn -= Dt;
+		if (X.Want <= X.N || H.Spawn > 0.f) { continue; }
+		const bool bFirst = H.T < 4.f;   // appena arrivato: la citta' e' gia' piena; dopo, la gente arriva da lontano
+		H.Spawn = bFirst ? 0.f : 0.12f;
+		const FZone& Z = Zones[X.Zone];
+		const FVector MyPos = X.Pos;
+		for (int32 Try = 0; Try < (bFirst ? 14 : 5) && X.N < X.Want; ++Try)
+		{
+			FCit* Free = People.FindByPredicate([](const FCit& C) { return !C.bUsed; });
+			if (!Free) { return; }
+			FCit C;
+			C.Axis = FMath::RandBool() ? 0 : 1;
+			C.Dir = FMath::RandBool() ? 1 : -1;
+			static const float Lanes[] = { 1.5f, 12.5f, 15.f };
+			C.Lane = Lanes[FMath::RandRange(0, 2)];
+			const float Ang = FMath::FRandRange(0.f, 2.f * PI), Dist = FMath::FRandRange(bFirst ? 900.f : 11500.f, 15500.f);
+			FVector P = MyPos + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * Dist;
+			double& Cross = C.Axis == 0 ? P.Y : P.X;
+			const double CC = C.Axis == 0 ? Z.Center.Y : Z.Center.X;
+			Cross = (CC + FMath::RoundToDouble((Cross / VoxelSize - CC - C.Lane) / FGenerator::LotPitch) * FGenerator::LotPitch + C.Lane) * VoxelSize;
+			P.Z = Z.Ground * VoxelSize;
+			if (FVector2D::DistSquared(FVector2D(P.X, P.Y) / VoxelSize, Z.Center) > Z.R2 * 0.9 || FVector::Dist2D(P, MyPos) < (bFirst ? 700.f : 9000.f) || !W.IsShownAt(P)) { continue; }
+			P.Z = W.GroundNear(P, 60.f);
+			if (FMath::Abs(P.Z - Z.Ground * VoxelSize) > 120.f || W.IsSolid(AEyeVoxelWorld::ToVoxel(P + FVector(0, 0, 60.f)))) { continue; }
+			C.bUsed = C.bAlive = true;
+			C.Pos = P;
+			C.GroundZ = P.Z;
+			C.Side = (int8)FMath::Clamp(X.Side, 0, 3);
+			C.Style = (uint8)FMath::RandRange(0, 3);
+			C.Seed = (uint8)FMath::RandRange(0, 255);
+			Dress(C);
+			C.Zone = (int16)X.Zone;
+			C.MaxSpeed = FMath::FRandRange(115.f, 190.f);
+			C.Anim = FMath::FRandRange(0.f, 6.f);
+			NextCorner(C, Z);
+			C.Yaw = (C.Goal - C.Pos).Rotation().Yaw;
+			if (FMath::FRand() < 0.18f) { C.Task = ETask::Idle; C.Wait = FMath::FRandRange(4.f, 15.f); }
+			*Free = C;
+			++X.N;
+		}
 	}
 }
 
@@ -497,6 +529,7 @@ void AEyeCitizens::AssignBuilders(AEyeVoxelWorld& W, const AEyeSurvivor& Me)
 void AEyeCitizens::Move(AEyeVoxelWorld& W, FCit& C, float Dt)
 {
 	if (!C.bAlive) { C.Dead += Dt; return; }
+	const int32 Zi = Zones.IsValidIndex(C.Zone) ? C.Zone : HereZone;   // (Claude di Simo) la sua citta'
 	float Want = 0.f;
 	switch (C.Task)
 	{
@@ -505,16 +538,16 @@ void AEyeCitizens::Move(AEyeVoxelWorld& W, FCit& C, float Dt)
 		if (C.Wait <= 0.f)
 		{
 			C.Task = ETask::Walk;
-			if (HereZone >= 0) { NextCorner(C, Zones[HereZone]); }
+			if (Zi >= 0) { NextCorner(C, Zones[Zi]); }
 		}
 		break;
 	case ETask::Walk:
 		Want = C.MaxSpeed;
-		if (HereZone >= 0 && FVector::Dist2D(C.Pos, C.Goal) < 70.f)
+		if (Zi >= 0 && FVector::Dist2D(C.Pos, C.Goal) < 70.f)
 		{
 			if (FMath::FRand() < 0.4f) { C.Axis = 1 - C.Axis; C.Dir = FMath::RandBool() ? 1 : -1; }
 			if (FMath::FRand() < 0.08f) { C.Task = ETask::Idle; C.Wait = FMath::FRandRange(3.f, 12.f); }
-			NextCorner(C, Zones[HereZone]);
+			NextCorner(C, Zones[Zi]);
 		}
 		break;
 	case ETask::Flee:
@@ -563,11 +596,11 @@ void AEyeCitizens::Move(AEyeVoxelWorld& W, FCit& C, float Dt)
 				C.Away = D;
 				if (!bFree) { C.Wait = FMath::Min(C.Wait, 0.4f); }
 			}
-			else if (C.Task == ETask::Walk && HereZone >= 0 && (!bFree || C.Stuck > 3.f))
+			else if (C.Task == ETask::Walk && Zi >= 0 && (!bFree || C.Stuck > 3.f))
 			{
 				C.Dir = -C.Dir;
 				C.Stuck = 0.f;
-				NextCorner(C, Zones[HereZone]);
+				NextCorner(C, Zones[Zi]);
 			}
 			if (!bFree) { D = FVector::ZeroVector; }
 		}
@@ -623,6 +656,29 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 	const EyeConquest::FLayout* L = EyeConquest::Get(this);
 	if (!W || !L) { return; }
 	InitMeshes();
+	// (Claude di Simo) -EyeCitizenDuoTest (su tutti e due): ognuno scrive ogni 3 s le persone che vede; chi e' entrato a 40 s
+	// colpisce la persona piu' vicina: da tutti e due deve risultare a terra
+	static const bool bCitDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeCitizenDuoTest"));
+	if (bCitDuo)
+	{
+		static double NextLog = 0.0; static bool bShot = false;
+		const double Tn = GetWorld()->GetTimeSeconds();
+		if (Tn > 30.0 && Tn > NextLog)
+		{
+			NextLog = Tn + 3.0;
+			FString Lq; int32 Shown = 0;
+			for (int32 i = 0; i < People.Num() && Shown < 4; ++i) { if (People[i].bUsed) { Lq += FString::Printf(TEXT(" [%d viva%d seme%d %s]"), i, People[i].bAlive ? 1 : 0, People[i].Seed, *People[i].Pos.ToCompactString()); ++Shown; } }
+			int32 Used = 0; for (const FCit& Cq : People) { Used += Cq.bUsed ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo t=%.0f %s: persone %d (vive %d), copia di chi ospita %d:%s"), Tn, EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), Used, NumAlive(), bCovered ? 1 : 0, *Lq);
+		}
+		if (EyeNet::IsClient(this) && bCovered && !bShot && Tn > 40.0)
+		{
+			const AEyeSurvivor* Mq = EyeNet::LocalSurvivor(this);
+			int32 Bi = -1; float Bd = 1e9f;
+			for (int32 i = 0; i < People.Num(); ++i) { if (People[i].bUsed && People[i].bAlive && Mq) { const float Dq = FVector::Dist(People[i].Pos, Mq->GetActorLocation()); if (Dq < Bd) { Bd = Dq; Bi = i; } } }
+			if (Bi >= 0) { bShot = true; UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo: colpisco la persona %d a %.0f m"), Bi, Bd / 100.f); Hit(FirstId + Bi, People[Bi].Pos + FVector(0, 0, 100.f), false); }
+		}
+	}
 	if (Zones.Num() == 0)
 	{
 		for (int32 c = 0; c < L->Cities.Num(); ++c)
@@ -646,6 +702,9 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 	{
 		SetActorLocation(FVector(FMath::RoundToDouble(At.X / 1000.0) * 1000.0, FMath::RoundToDouble(At.Y / 1000.0) * 1000.0, 0.0));
 	}
+	// (Claude di Simo) in rete, vicino a chi ospita: le persone sono le sue (arrivano col pacchetto)
+	if (bCovered && EyeNet::IsClient(this) && GetWorld()->GetTimeSeconds() - LastPacket > 3.0) { bCovered = false; for (FCit& C : People) { C.bUsed = false; } }
+	if (bCovered && EyeNet::IsClient(this)) { PuppetTick(Dt); ThrowBlocks(*Me); Render(); return; }
 	Populate(*W, *Me, Dt);
 	AssignT -= Dt;
 	if (AssignT <= 0.f) { AssignT = 1.f; AssignBuilders(*W, *Me); }
@@ -660,6 +719,7 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 	}
 	ThrowBlocks(*Me);
 	Render();
+	SendNet(Dt);
 }
 
 // ----------------------------------------------------------------------
@@ -729,13 +789,24 @@ void AEyeCitizens::Tear(int32 I, uint8 Bits, const FVector& Dir, float Force)
 		if (FX) { FX->Blood(At, Dir + FVector(0, 0, 0.5f), 45, 900.f, 0.9f); FX->Debris(At, Flesh, 10, Dir * 300.f, 600.f, 9.f); }
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("gib"), C.Pos, (Bits & PBody) ? 1.f : 0.6f, FMath::FRandRange(0.9f, 1.15f), 6000.f); }
-	if (C.Lost == PAll) { C.bUsed = false; }
+	if (C.Lost == PAll)
+	{
+		C.bUsed = false;
+		if (EyeNet::IsNet(this) && !EyeNet::IsClient(this)) { GoneOut.Add((uint8)I); GoneOut.Add((uint8)PAll); GoneOut.Add((uint8)FMath::RoundToInt(Dir.Rotation().Yaw / 360.f * 256.f)); }   // (Claude di Simo) lo vedono anche gli altri
+	}
 }
 
 void AEyeCitizens::Hit(int32 Id, const FVector& Point, bool bBlast)
 {
 	const int32 I = Id - FirstId;
 	if (!People.IsValidIndex(I) || !People[I].bUsed) { return; }
+	if (bCovered && EyeNet::IsClient(this))
+	{
+		// (Claude di Simo) in rete questa persona e' di chi ospita: il colpo va a lui, il resto arriva col prossimo pacchetto
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(Point, (People[I].Pos - Point).GetSafeNormal2D(), 6, 300.f); }
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CitizenHit(Id, Point, bBlast); }
+		return;
+	}
 	FCit& C = People[I];
 	const bool bWasAlive = C.bAlive;
 	FVector Away = (C.Pos - Point).GetSafeNormal2D();
@@ -806,6 +877,12 @@ int32 AEyeCitizens::RunOver(const FTransform& Vehicle, float HalfLen, float Half
 
 void AEyeCitizens::Blast(const FVector& Center, float Radius)
 {
+	if (bCovered && EyeNet::IsClient(this))
+	{
+		// (Claude di Simo) le esplosioni di chi e' entrato le fa anche chi ospita (quelle arrivate da lui le ha gia' fatte)
+		if (!EyeNet::IsApplying()) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CitizenBlast(Center, Radius); } }
+		return;
+	}
 	for (int32 i = 0; i < People.Num(); ++i)
 	{
 		FCit& C = People[i];
@@ -973,4 +1050,188 @@ void AEyeCitizens::Render()
 	Spheres->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(SphereXf), false, false, true);
 	Cyls->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CylXf), false, false, true);
 	Glows->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(GlowXf), false, false, true);
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) IN RETE: chi ospita manda a chi gli sta vicino le persone che vede lui
+// Pacchetto: [quanti giocatori coperti][i loro PlayerId, 4 byte] [quante persone] e per ognuna 18 byte:
+// indice, bit (viva, compito, fazione, stile, arrivato), pezzi persi, direzione, direzione della caduta, seme, x y z (cm);
+// infine [quanti spariti] e per ognuno indice, pezzi, direzione.
+// ----------------------------------------------------------------------
+namespace CitNet
+{
+	void Put32(TArray<uint8>& D, int32 V) { D.Add((uint8)(V & 255)); D.Add((uint8)((V >> 8) & 255)); D.Add((uint8)((V >> 16) & 255)); D.Add((uint8)((V >> 24) & 255)); }
+	int32 Get32(const TArray<uint8>& D, int32& At)
+	{
+		if (At + 4 > D.Num()) { At = D.Num(); return 0; }
+		const int32 V = (int32)((uint32)D[At] | ((uint32)D[At + 1] << 8) | ((uint32)D[At + 2] << 16) | ((uint32)D[At + 3] << 24));
+		At += 4;
+		return V;
+	}
+	uint8 Ang(float Yaw) { return (uint8)(FMath::RoundToInt(FRotator::NormalizeAxis(Yaw) / 360.f * 256.f) & 255); }
+	float Yaw(uint8 A) { return A * 360.f / 256.f; }
+}
+
+void AEyeCitizens::SendNet(float Dt)
+{
+	if (!EyeNet::IsNet(this) || EyeNet::IsClient(this)) { GoneOut.Reset(); return; }
+	SendT -= Dt;
+	if (SendT > 0.f) { return; }
+	SendT = 0.2f;
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!NS || !W) { return; }
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	TArray<FVector> Near;
+	TArray<int32> Pids;
+	for (const AEyeSurvivor* S : All)
+	{
+		if (!S || S == Me || !S->GetPlayerState() || !W->IsShownAt(S->GetActorLocation())) { continue; }
+		Pids.Add(S->GetPlayerState()->GetPlayerId());
+		Near.Add(S->GetActorLocation());
+	}
+	TArray<uint8> D;
+	D.Add((uint8)Pids.Num());
+	for (const int32 P : Pids) { CitNet::Put32(D, P); }
+	const int32 CountAt = D.Num();
+	D.Add(0);
+	int32 N = 0;
+	for (int32 i = 0; i < People.Num() && i < 255 && Near.Num(); ++i)
+	{
+		const FCit& C = People[i];
+		if (!C.bUsed) { continue; }
+		bool bClose = false;
+		for (const FVector& P : Near) { if (FVector::DistSquared2D(C.Pos, P) < FMath::Square(21000.f)) { bClose = true; break; } }
+		if (!bClose) { continue; }
+		D.Add((uint8)i);
+		D.Add((uint8)((C.bAlive ? 1 : 0) | (((uint8)C.Task & 3) << 1) | ((C.Side & 3) << 3) | ((C.Style & 3) << 5) | (C.bArrived ? 128 : 0)));
+		D.Add(C.Lost);
+		D.Add(CitNet::Ang(C.Yaw));
+		D.Add(CitNet::Ang(C.FallDir.Rotation().Yaw));
+		D.Add(C.Seed);
+		CitNet::Put32(D, FMath::RoundToInt(C.Pos.X));
+		CitNet::Put32(D, FMath::RoundToInt(C.Pos.Y));
+		CitNet::Put32(D, FMath::RoundToInt(C.Pos.Z));
+		++N;
+	}
+	D[CountAt] = (uint8)N;
+	const int32 NGone = FMath::Min(GoneOut.Num() / 3, 80);
+	D.Add((uint8)NGone);
+	D.Append(GoneOut.GetData(), NGone * 3);
+	GoneOut.Reset();
+	NS->Multicast_Citizens(D);
+}
+
+void AEyeCitizens::NetPacket(const TArray<uint8>& D)
+{
+	if (!EyeNet::IsClient(this) || D.Num() < 2) { return; }
+	InitMeshes();
+	const int32 MyId = EyeNet::LocalPlayerId(this);
+	int32 At = 0;
+	const int32 NP = D[At++];
+	bool bMine = false;
+	for (int32 k = 0; k < NP; ++k) { bMine |= CitNet::Get32(D, At) == MyId; }
+	if (bMine != bCovered)
+	{
+		// si cambia: via quelli che c'erano (i miei o quelli di chi ospita)
+		bCovered = bMine;
+		for (FCit& C : People) { C.bUsed = false; }
+	}
+	if (!bCovered || At >= D.Num()) { return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Gap = FMath::Clamp((float)(Now - LastPacket), 0.05f, 1.f);
+	LastPacket = Now;
+	const int32 NC = D[At++];
+	TBitArray<> Seen(false, People.Num());
+	for (int32 k = 0; k < NC && At + 18 <= D.Num(); ++k)
+	{
+		const int32 I = D[At];
+		const uint8 Fl = D[At + 1], Lost = D[At + 2], Yaw = D[At + 3], Fall = D[At + 4], Seed = D[At + 5];
+		At += 6;
+		FVector P;
+		P.X = CitNet::Get32(D, At); P.Y = CitNet::Get32(D, At); P.Z = CitNet::Get32(D, At);
+		if (!People.IsValidIndex(I)) { continue; }
+		Seen[I] = true;
+		FCit& C = People[I];
+		const bool bAlive = (Fl & 1) != 0;
+		const int8 Side = (int8)((Fl >> 3) & 3);
+		const uint8 Style = (uint8)((Fl >> 5) & 3);
+		if (!C.bUsed || C.Seed != Seed || C.Side != Side || C.Style != Style)
+		{
+			C = FCit();
+			C.bUsed = true;
+			C.bAlive = bAlive;
+			C.Dead = bAlive ? 0.f : 1.f;   // gia' a terra
+			C.Pos = C.NetPos = P;
+			C.Yaw = C.NetYaw = CitNet::Yaw(Yaw);
+			C.FallDir = FRotator(0.f, CitNet::Yaw(Fall), 0.f).Vector();
+			C.Seed = Seed; C.Side = Side; C.Style = Style; C.Lost = Lost;
+			C.Anim = I * 0.7f;
+			Dress(C);
+		}
+		else
+		{
+			C.NetVel = (P - C.NetPos) / Gap;
+			if (C.NetVel.SizeSquared2D() > FMath::Square(900.f)) { C.NetVel = FVector::ZeroVector; C.Pos = P; }   // salto: niente scivolata
+			C.NetPos = P;
+			C.NetYaw = CitNet::Yaw(Yaw);
+			if (C.bAlive && !bAlive)
+			{
+				C.bAlive = false; C.Dead = 0.f; C.bDirty = true;
+				C.FallDir = FRotator(0.f, CitNet::Yaw(Fall), 0.f).Vector();
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("civil_scream"), C.Pos, 0.7f, FMath::FRandRange(0.9f, 1.2f), 4000.f); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(C.Pos + FVector(0, 0, 90.f), C.FallDir, 10, 350.f); }
+			}
+			if (Lost & ~C.Lost) { Tear(I, Lost, C.FallDir, 300.f); }
+			if (!C.bUsed) { continue; }
+		}
+		const ETask Task = (ETask)((Fl >> 1) & 3);
+		if (Task != C.Task) { C.Task = Task; C.bDirty = true; }
+		C.bArrived = (Fl & 128) != 0;
+	}
+	for (int32 i = 0; i < People.Num(); ++i) { if (People[i].bUsed && !Seen[i]) { People[i].bUsed = false; } }
+	// chi e' andato in mille pezzi (da chi ospita e' gia' sparito)
+	if (At < D.Num())
+	{
+		const int32 NG = D[At++];
+		for (int32 k = 0; k < NG && At + 3 <= D.Num(); ++k, At += 3)
+		{
+			const int32 I = D[At];
+			if (People.IsValidIndex(I) && People[I].bUsed) { Tear(I, D[At + 1], FRotator(0.f, CitNet::Yaw(D[At + 2]), 0.f).Vector(), 600.f); People[I].bUsed = false; }
+		}
+	}
+}
+
+void AEyeCitizens::PuppetTick(float Dt)
+{
+	const float Age = FMath::Clamp((float)(GetWorld()->GetTimeSeconds() - LastPacket), 0.f, 0.3f);
+	for (FCit& C : People)
+	{
+		if (!C.bUsed) { continue; }
+		if (!C.bAlive) { C.Dead += Dt; C.Pos = FMath::VInterpTo(C.Pos, C.NetPos, Dt, 6.f); continue; }
+		const FVector Goal = C.NetPos + C.NetVel * Age;
+		C.Pos = FMath::VInterpTo(C.Pos, Goal, Dt, 8.f);
+		C.Speed = FMath::FInterpTo(C.Speed, C.NetVel.Size2D(), Dt, 6.f);
+		C.Anim += C.Speed * Dt * 0.022f;
+		C.Yaw = FMath::FixedTurn(C.Yaw, C.NetYaw, 400.f * Dt);
+		if (C.Task == ETask::Build && C.bArrived) { C.Tool += Dt * 7.f; }
+		if (C.Task == ETask::Idle) { C.Wait += Dt; }
+	}
+}
+
+void AEyeNetState::Multicast_Citizens_Implementation(const TArray<uint8>& Data)
+{
+	if (AEyeCitizens* Cz = AEyeCitizens::Get(this, true)) { Cz->NetPacket(Data); }
+}
+
+void AEyeTerraController::Server_CitizenHit_Implementation(int32 Id, FVector_NetQuantize Point, bool bBlast)
+{
+	if (AEyeCitizens* Cz = AEyeCitizens::Get(this)) { Cz->NetHit(Id, Point, bBlast); }
+}
+
+void AEyeTerraController::Server_CitizenBlast_Implementation(FVector_NetQuantize Center, float Radius)
+{
+	if (AEyeCitizens* Cz = AEyeCitizens::Get(this)) { Cz->NetBlast(Center, FMath::Min(Radius, 3000.f)); }
 }

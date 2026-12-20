@@ -366,6 +366,8 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, Giants);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Pirates);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Colossi);   // (Claude di Simo)
+	DOREPLIFETIME(AEyeNetState, Fighters);   // (Claude di Simo)
+	DOREPLIFETIME(AEyeNetState, Sea);   // (Claude di Simo)
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()

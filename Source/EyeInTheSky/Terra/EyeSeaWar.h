@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Engine/NetSerialization.h"
 #include "EyeSeaWar.generated.h"
 
 class UStaticMeshComponent;
@@ -35,6 +36,11 @@ struct FEyeWarship
 	float SmokeTimer = 0.f;
 	float Burning = 0.f;
 	float Phase = 0.f;
+	// (Claude di Simo) in rete
+	uint8 Gen = 0;
+	FVector NetPos = FVector::ZeroVector;
+	FVector NetRecv = FVector::ZeroVector;
+	float NetYaw = 0.f;
 };
 
 struct FEyeNavalShell
@@ -62,6 +68,10 @@ public:
 	int32 CountShips() const;
 	/** Le prove: la flotta subito, attorno a questo punto di mare. */
 	void DebugStartAt(const FVector& Sea);
+	/** (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetSea): le salve e i buchi arrivati da chi ospita. */
+	void NetSalvo(int32 Ship, const TArray<FVector_NetQuantize10>& Shots);
+	void NetHit(int32 Ship, const FVector& Local, float Radius);
+	bool IsNetCopy() const { return bNetCopy; }
 	/** (Edward) A BLOCCHI E DISTRUTTIBILI: il colpo (raggio dal mondo) prende una nave? OutHit: dove. */
 	bool RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const;
 	/** Un colpo in At (trovato con RayHit): stacca i cubetti e toglie vita; bBig: razzo o cannonata. */
@@ -97,4 +107,11 @@ private:
 	float CheckTimer = 0.f;
 	float HornTimer = 20.f;
 	float Time = 0.f;
+	// (Claude di Simo) in rete
+	bool bNetCopy = false;
+	void ClientSync();
+	void PublishNet();
+	void SendHit(const FEyeWarship& S, const FVector& At, float Radius);
+	FVector NearestPlayer(const FVector& P, float& OutDist) const;
+	void LaunchShells(const FEyeWarship& S, const TArray<FVector_NetQuantize10>& Shots);
 };

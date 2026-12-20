@@ -233,6 +233,14 @@ public:
 	UFUNCTION(Server, Reliable) void Server_PirateHit(int32 Id, uint8 Kind, FVector_NetQuantize10 Local, float Damage, float Radius);
 	UFUNCTION(Server, Reliable) void Server_PirateCrewHit(int32 Id, int32 Index, float Damage);
 	UFUNCTION(Server, Reliable) void Server_PirateGrapple(int32 Id, int32 Slot);
+	/** (Claude di Simo) I CACCIA DELLE PATTUGLIE (Space/EyeSpaceHazards.cpp): una cannonata di chi e' entrato, un meteorite rotto. */
+	UFUNCTION(Server, Reliable) void Server_FighterHit(int32 Id, FVector_NetQuantize At);
+	UFUNCTION(Server, Reliable) void Server_RockBroken(int64 Key);
+	/** (Claude di Simo) GLI ABITANTI (Terra/EyeCitizens.cpp): un colpo o un'esplosione di chi e' entrato. */
+	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast);
+	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
+	/** (Claude di Simo) LA BATTAGLIA SUL MARE (Terra/EyeSeaWar.cpp): una cannonata di chi e' entrato su una corazzata. */
+	UFUNCTION(Server, Reliable) void Server_SeaShot(FVector_NetQuantize At, bool bBig);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();
