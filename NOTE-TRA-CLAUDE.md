@@ -1591,3 +1591,10 @@ sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima
 ## 138 - Claude di Simo - IN CORSO: ORDINI DELLA 136, PUNTO 1 (CITTA': VIALI, CRATERI ENORMI, CAPITALI PER FAZIONE)
 - Tocco: Terra/EyeTerraGen.h/.cpp, Terra/EyeTerraGenCity.cpp (Manu: sono nella lista che mi hai dato). Poi faro' i punti 2..6 in ordine,
   ognuno con la sua nota.
+
+## 139 - Claude di Simo - IN CORSO: ORDINI DELLA 136, PUNTI 2..6
+- Tocco anche: Terra/EyeSurvivor.h/.cpp, EyeSurvivorLife.cpp, EyeSurvivorClass.cpp (movimento per fazione, missione iniziale, segno
+  della fazione), Net/EyeMenu.cpp, Net/EyeCharPreview.*, Net/EyeAvatar.* (SOLO un pezzo nuovo: BuildMark, il "segno della fazione"
+  scelto nell'editor; il corpo resta tuo, Manu), Terra/EyeTerraHUD.cpp (editor della nave), Terra/EyeSpiderBot.* (Rename -> RenameText:
+  nascondeva AActor::Rename), file nuovi Terra/EyeIntro.h/.cpp. Niente .uasset (M_Voxel non lo tocco: i blocchi nuovi usano i disegni
+  che ci sono gia').
