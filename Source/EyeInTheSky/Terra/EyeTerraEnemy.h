@@ -182,6 +182,8 @@ public:
 	void Execute(AActor* By);
 	/** Allerta (sentito uno sparo, colpito un compagno...). */
 	void Alert(const FVector& Where);
+	/** (Claude di Manu) i soldati lanciano una granata dove hanno visto il nemico l'ultima volta. */
+	void ThrowGrenade(const FVector& At);
 
 	float GetCorpseAge() const { return bDead ? DeadTime : 0.f; }
 
@@ -328,6 +330,11 @@ private:
 	float SideSign = 1.f;
 	float VoiceTimer = 0.f;
 	float SeenTimer = 0.f;
+	// (Claude di Manu) L'AI DEI SOLDATI: da quanto non vedono il bersaglio, le granate, chi aggira
+	float UnseenTime = 0.f;
+	float GrenadeTimer = 6.f;
+	/** Mentre un soldato chiama i compagni (per non chiamarsi a catena). */
+	static bool bCallingMates;
 	float FallAngle = 0.f;
 	FVector FallDir = FVector::ForwardVector;
 	FVector Home = FVector::ZeroVector;

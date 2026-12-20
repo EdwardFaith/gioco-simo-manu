@@ -877,7 +877,7 @@ void SEyeMenu::AddControls()
 {
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
-	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("IMPOSTAZIONI") };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI") };
 	// una riga sotto le schede: a cosa serve la scheda
 	static const TCHAR* Intros[] = {
 		TEXT("Esplori, sopravvivi e costruisci. Fame e sete scendono piano: mangia (Z) e bevi (X) quando le barre si accorciano."),
@@ -889,6 +889,7 @@ void SEyeMenu::AddControls()
 		TEXT("In due o piu' giocatori le navi si agganciano e diventano una sola, piu' grande e forte."),
 		TEXT("Si apre vicino alla nave posata (N). Metti blocchi, corazza, armi e propulsori dove vuoi."),
 		TEXT("Le regole del mondo, in breve: cosa succede nelle situazioni importanti."),
+		TEXT("La guerra fra le tre fazioni: citta', caserme con gli scudi, generali con le navi, gundam. Il tuo posto e' fra i soldati della tua fazione."),
 		TEXT("Come risponde la nave in volo. Le scelte restano salvate."),
 	};
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
@@ -974,6 +975,22 @@ void SEyeMenu::AddControls()
 		{ TEXT("I COMANDI NON RISPONDONO"), TEXT("scafo a zero: la nave precipita ma il ragno ripara i comandi in 3 secondi. Se tocchi terra prima, e' uno schianto") },
 		{ TEXT("IL TUO PIANETA-BASE"), TEXT("e' sicuro: pochi nemici, niente ondate ne' guerra. Ma ha 4 TANE NASCOSTE con un boss: il ragno ti avvisa quando sei vicino") },
 		{ TEXT("GLI ALTRI PIANETI"), TEXT("sono campi di battaglia fra le tre fazioni: roccaforti da conquistare, trincee, eserciti e carri armati") },
+	};
+
+	// (Claude di Manu) LA GUERRA: tutto quello che serve per capire una battaglia
+	static const FKeyRow War[] = {
+		{ TEXT("COME SI VINCE UNA CITTA'"), TEXT("1) spegni lo SCUDO delle caserme rompendo il GENERATORE accanto  2) distruggi le caserme  3) prendi i punti") },
+		{ TEXT("SCUDO  /  GENERATORE"), TEXT("la bolla blu ferma i colpi alla caserma; il GENERATORE accanto (con la sua barra di vita) si rompe a colpi, granate e poteri") },
+		{ TEXT("RIPARATORI"), TEXT("gli operai riaccendono i generatori rotti: difendili nelle tue citta', fermali in quelle nemiche") },
+		{ TEXT("ANTIAEREA"), TEXT("le torrette accanto alle caserme sparano alle navi delle altre fazioni: scendi a terra o abbattile") },
+		{ TEXT("CARRI ARMATI"), TEXT("li fermi con razzi, granate, poteri, e dall'alto con i cannoni della tua nave") },
+		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
+		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
+		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): W/S cammina, clic cannone, SPAZIO salto") },
+		{ TEXT("F1 - F12"), TEXT("i comandi del generale (il riquadro a sinistra): squadre, rinforzi, carri, bombardamenti, assalto") },
+		{ TEXT("M"), TEXT("la mappa della guerra: chi tiene cosa, dove si combatte") },
+		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },
+		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },
 	};
 
 	// le schede
@@ -1062,6 +1079,7 @@ void SEyeMenu::AddControls()
 	case 6: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
 	case 7: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
 	case 8: Rows(What, UE_ARRAY_COUNT(What)); break;
+	case 9: Rows(War, UE_ARRAY_COUNT(War)); break;
 	default:
 	{
 		const EyeFlight::FSettings& FS = EyeFlight::Get();

@@ -656,6 +656,12 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		Health -= (PartIdx == Torso) ? D : D * 0.35f;
 	}
 	AActor* Player = LastHitBy.Get();   // il merito a chi ha colpito (in rete: anche a chi e' entrato)
+	// (Claude di Manu) colpito: si gira verso chi spara e cerca subito un riparo
+	if (Player && !bDead && Team != EyeTeam::Allies && IsHuman() && bArmed)
+	{
+		if (!bAlerted) { Alert(Player->GetActorLocation()); }
+		CoverTimer = FMath::Min(CoverTimer, 0.25f);
+	}
 	if (P.HP <= 0.f)
 	{
 		if (P.bDetachable)
@@ -948,7 +954,68 @@ void AEyeTerraEnemy::Alert(const FVector& Where)
 			const FName Snd = (Kind == EEyeEnemyKind::Spider) ? FName("spider_screech") : (IsCelestial() ? FName("celestial_choir") : (IsHuman() ? (Team == EyeTeam::Bandits ? FName("bandit_shout") : FName("civil_scream")) : FName("raider_shout")));
 			S->Play(Snd, GetHeadLocation(), 1.f, FMath::FRandRange(0.9f, 1.1f), IsCelestial() ? 30000.f : 7000.f);
 		}
+		// (Claude di Manu) CHIAMA I COMPAGNI: chi vede il nemico lo grida, e i suoi li' vicino si girano e vengono
+		if (!bCallingMates && (IsHuman() || IsSkull()) && bArmed && Team != EyeTeam::Civilians && Team != EyeTeam::Allies)
+		{
+			bCallingMates = true;
+			const FVector Me = GetActorLocation();
+			int32 Called = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It && Called < 8; ++It)
+			{
+				AEyeTerraEnemy* O = *It;
+				if (O == this || O->bDead || O->bAlerted || O->Team != Team || O->bRogue != bRogue) { continue; }
+				if (FVector::DistSquared(O->GetActorLocation(), Me) > 2800.f * 2800.f) { continue; }
+				O->Alert(Where);
+				++Called;
+			}
+			bCallingMates = false;
+		}
 	}
+}
+
+bool AEyeTerraEnemy::bCallingMates = false;
+
+// (Claude di Manu) LA GRANATA DEI SOLDATI: se ti nascondi dietro un muro, te la tirano dove ti hanno visto l'ultima volta.
+// Vola ad arco (si vede), si posa lampeggiando rossa e dopo un attimo scoppia: c'e' il tempo per scappare.
+void AEyeTerraEnemy::ThrowGrenade(const FVector& At)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || bDead) { return; }
+	const FVector From = GetHeadLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 40.f;
+	FVector To = At;
+	if (W->IsGeneratedAt(To)) { To.Z = W->GroundZ(To) + 15.f; }
+	const float Fly = FMath::Clamp(FVector::Dist2D(From, To) / 1000.f, 0.7f, 1.8f);
+	const FVector V = (To - From) / Fly + FVector(0.f, 0.f, 0.5f * 980.f * Fly);
+	UE_LOG(LogTemp, Display, TEXT("EyeAI: granata lanciata a %.0f m"), FVector::Dist2D(From, To) / 100.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FEyeParticle P;
+		P.Pos = From;
+		P.Vel = V;
+		P.Size = FVector(16.f);
+		P.Life = P.MaxLife = Fly;
+		P.Gravity = 980.f;
+		P.Color = FLinearColor(0.08f, 0.09f, 0.06f);
+		P.Emissive = 0.f;
+		P.Spin = FVector(6.f, 3.f, 0.f);
+		FX->Spawn(P, true);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), From, 0.8f, 1.3f, 2500.f); S->Play(TEXT("bandit_shout"), GetHeadLocation(), 0.8f, 1.25f, 5000.f); }
+	TWeakObjectPtr<AEyeTerraEnemy> WeakMe(this);
+	TWeakObjectPtr<AEyeVoxelWorld> WeakW(W);
+	FTimerHandle H1, H2;
+	// posata: lampeggia
+	GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateLambda([WeakMe, To]()
+	{
+		if (!WeakMe.IsValid()) { return; }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(WeakMe.Get())) { for (int32 k = 0; k < 3; ++k) { FX->Flash(To + FVector(0, 0, 10.f), FLinearColor(1.f, 0.05f, 0.02f), 6.f, 350.f, 0.15f); } }
+	}), Fly, false);
+	// e scoppia
+	GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateLambda([WeakMe, WeakW, To]()
+	{
+		if (!WeakW.IsValid()) { return; }
+		WeakW->Detonate(To + FVector(0, 0, 20.f), 240.f, 55.f, WeakMe.IsValid() ? (AActor*)WeakMe.Get() : nullptr);
+	}), Fly + 0.9f, false);
 }
 
 // ----------------------------------------------------------------------
@@ -1047,6 +1114,7 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 		const FVector TP = T->GetActorLocation();
 		const float D = FVector::Dist(Me, TP);
 		bSee = D < 6500.f && CanSee(T);
+		UnseenTime = bSee ? 0.f : UnseenTime + Dt;
 		if (bSee)
 		{
 			const FVector ToP = (TP - Me).GetSafeNormal2D();
@@ -1103,10 +1171,14 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 		// Gli alleati ti seguono (se non gli hai detto di aspettare)
 		if (Team == EyeTeam::Allies && Player && !Player->IsDead() && !bWaiting)
 		{
-			const FVector To = Player->GetActorLocation() - Me;
+			// (Claude di Manu) in formazione: ognuno il suo posto a ventaglio dietro di te, non tutti addosso
+			const FVector PFwd = Player->GetView().Vector().GetSafeNormal2D();
+			const float Slot = (float)((int32)(GetUniqueID() % 5) - 2);
+			const FVector Spot = Player->GetActorLocation() - PFwd * (320.f + FMath::Abs(Slot) * 90.f) + FVector(-PFwd.Y, PFwd.X, 0.f) * Slot * 230.f;
+			const FVector To = (FVector::Dist2D(Player->GetActorLocation(), Me) > 1400.f ? Player->GetActorLocation() : Spot) - Me;
 			const float D = To.Size2D();
 			WishDir = To.GetSafeNormal2D();
-			WishSpeed = D > 1400.f ? 560.f : (D > 450.f ? 330.f : 0.f);
+			WishSpeed = D > 1400.f ? 560.f : (D > 120.f ? 330.f : 0.f);
 			if (D > 6000.f)
 			{
 				// troppo lontano: ti raggiunge (ombra fra le rovine)
@@ -1290,6 +1362,18 @@ void AEyeTerraEnemy::ThinkSoldier(float Dt, const FVector& Me, AActor* T, bool b
 	if (StartHealth <= 0.f) { StartHealth = FMath::Max(Health, 1.f); }
 	const bool bHurt = Health < StartHealth * 0.35f;
 	CoverTimer -= Dt;
+	// (Claude di Manu) LA GRANATA: il bersaglio si e' nascosto da poco, a tiro di lancio, e nessun compagno e' li'
+	GrenadeTimer -= Dt;
+	if (T && !bSee && UnseenTime > 1.5f && UnseenTime < 8.f && DistLast > 500.f && DistLast < 2200.f && GrenadeTimer <= 0.f && DownTime <= 0.f && Team != EyeTeam::Allies)
+	{
+		GrenadeTimer = FMath::FRandRange(12.f, 20.f);
+		bool bMates = false;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (*It != this && !It->IsDead() && !IsEnemyOf(*It) && FVector::DistSquared(It->GetActorLocation(), LastSeen) < 450.f * 450.f) { bMates = true; break; }
+		}
+		if (!bMates) { ThrowGrenade(LastSeen); }
+	}
 	// il riparo si cerca quando si vede il nemico (o da feriti), e si cambia ogni tanto
 	if (T && (bSee || bHurt) && CoverTimer <= 0.f)
 	{
@@ -1322,6 +1406,16 @@ void AEyeTerraEnemy::ThinkSoldier(float Dt, const FVector& Me, AActor* T, bool b
 		// ferito e senza riparo: si ritira sparando
 		WishDir = (-Fwd + Side * 0.5f).GetSafeNormal();
 		WishSpeed = 450.f;
+	}
+	else if (T && !bSee && UnseenTime > 2.f && DistLast < 3000.f && DistLast > 500.f && (GetUniqueID() & 1))
+	{
+		// (Claude di Manu) AGGIRA: il nemico si e' nascosto vicino; uno su due gli gira intorno, gli altri restano di fronte
+		const FVector Perp(-Fwd.Y, Fwd.X, 0.f);
+		const float Sgn = (GetUniqueID() & 2) ? 1.f : -1.f;
+		const FVector Flank = LastSeen + Perp * Sgn * 1100.f - Fwd * 250.f;
+		const bool bThere = FVector::Dist2D(Me, Flank) < 250.f;
+		WishDir = bThere ? Fwd : (Flank - Me).GetSafeNormal2D();
+		WishSpeed = bThere ? 300.f : 520.f;
 	}
 	else if (!bSee || DistLast > 2800.f)
 	{
@@ -2348,14 +2442,14 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	for (AEyeSurvivor* Pl : Players)
 	{
 		if (!Pl || Pl->IsDead() || Pl->IsSafeFromEnemies() || !IsHostileTo(Pl)) { continue; }   // (Edward) nell'hangar non ti vedono; (Simo) neanche negli altri editor e sul pianeta di casa
-		const float D = FVector::Dist(Me, Pl->GetActorLocation()) * 0.75f;
+		const float D = FVector::Dist(Me, Pl->GetActorLocation()) * 0.75f * (Pl == Target.Get() ? 0.8f : 1.f);   // (Claude di Manu) non cambiano bersaglio a ogni passo
 		if (D < BestD) { BestD = D; Best = Pl; }
 	}
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
 		AEyeTerraEnemy* O = *It;
 		if (O == this || !IsEnemyOf(O)) { continue; }
-		const float D = FVector::Dist(Me, O->GetActorLocation());
+		const float D = FVector::Dist(Me, O->GetActorLocation()) * (O == Target.Get() ? 0.8f : 1.f);
 		if (D < BestD) { BestD = D; Best = O; }
 	}
 	// i carri degli eserciti nemici (un po' meno attraenti di un uomo: non si buca la corazza col fucile)

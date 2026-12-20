@@ -118,6 +118,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bGenTest && Me) { GeneralsTest(Dt, Me); }
 	static const bool bMechTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMechTest"));
 	if (bMechTest && Me) { MechTest(Dt, Me); }
+	static const bool bAITest = FParse::Param(FCommandLine::Get(), TEXT("EyeAITest"));
+	if (bAITest && Me) { AITest(Dt, Me); }
 	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice
 	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bTellContinued && Me && Time > 6.f)
 	{

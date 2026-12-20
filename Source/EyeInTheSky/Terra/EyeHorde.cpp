@@ -407,6 +407,7 @@ int32 AEyeHorde::SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& 
 		++Made;
 	}
 	S.Members = Made;
+	S.Start = Made;   // (Claude di Manu) per sapere quando la squadra e' decimata
 	if (Made == 0) { S.bUsed = false; return -1; }
 	return Q;
 }
@@ -703,6 +704,32 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 	Q.Members = Members;
 	if (Members == 0) { Q.bUsed = false; return; }
 	Q.Contact = Fighting > 0 ? 2.f : FMath::Max(0.f, Q.Contact - Dt);
+	// (Claude di Manu) L'AI DELL'ORDA: una squadra decimata all'attacco ripiega a difendere (si riorganizza);
+	// una squadra ferma senza nemici corre in aiuto di quella della sua fazione sotto il fuoco li' vicino
+	if (!Q.Leader.IsValid() && Q.Mode == Attack && Q.Contact > 0.f && Q.Start >= 6 && Members * 10 < Q.Start * 3)
+	{
+		Q.Mode = Defend;
+		Q.Repath = 0.f;
+		Q.GoalPoint = -1;
+	}
+	if (!Q.Leader.IsValid() && Q.Contact <= 0.f && (Q.Mode == Defend || Q.Mode == HoldPos) && !Q.bTanks && ((SI + Frame) % 45) == 0)
+	{
+		int32 Help = -1;
+		float BestD = 4500.f * 4500.f;
+		for (int32 o = 0; o < Squads.Num(); ++o)
+		{
+			const FSquad& O = Squads[o];
+			if (o == SI || !O.bUsed || O.Side != Q.Side || O.Contact <= 0.f || O.City != Q.City) { continue; }
+			const float D = FVector::DistSquared2D(O.Anchor, Q.Anchor);
+			if (D < BestD && D > 1200.f * 1200.f) { BestD = D; Help = o; }
+		}
+		if (Help >= 0)
+		{
+			Q.Goal = Squads[Help].Anchor;
+			PlanPath(Q, Q.Goal);
+			Q.Repath = 15.f;   // resta li' un po', poi torna ai suoi punti
+		}
+	}
 	// i comandati da un generale
 	AEyeSurvivor* Lead = Q.Leader.Get();
 	if (Q.Leader.IsValid() && (!Lead || Lead->IsDead())) { Q.Leader.Reset(); Lead = nullptr; Q.Mode = Attack; Q.Repath = 0.f; }
@@ -908,7 +935,7 @@ int32 AEyeHorde::FindTarget(const FUnit& U, float Range, AActor*& OutActor) cons
 			{
 				const FUnit& T = Units[i];
 				if (!T.bAlive || !IsHostile(U.Side, T.Side)) { continue; }
-				const float D = FVector::DistSquared(U.Pos, T.Pos);
+				const float D = FVector::DistSquared(U.Pos, T.Pos) * (0.6f + 0.4f * FMath::Clamp(T.HP / FMath::Max(1.f, T.MaxHP), 0.f, 1.f));   // (Claude di Manu) finiscono i feriti
 				if (D >= BestD) { continue; }
 				if (++Checks > 8) { break; }
 				if (U.City >= 0 && LineBlocked(U.City, U.Pos + FVector(0, 0, 140), T.Pos + FVector(0, 0, 120))) { continue; }
@@ -985,6 +1012,11 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		const float Back = Q.bTanks ? -(U.Slot / 2) * 1100.f : -(U.Slot / 2) * (bOpen ? 170.f : 210.f);
 		U.Want = Q.Anchor + Side2 * Lat + Q.Heading * Back;
 		if (Q.City >= 0 && !bOpen) { U.Want = StreetSnap(Q.City, U.Want); }
+	}
+	// (Claude di Manu) sotto il fuoco non stanno impalati: un passo a destra e a sinistra, ognuno col suo ritmo
+	if ((U.Target >= 0 || U.TargetActor.IsValid()) && U.Kind != EyeHordeKind::Tank && U.Kind != EyeHordeKind::Worker && !(bAtGoal && Q.Mode == Build))
+	{
+		U.Want += Side2 * FMath::Sin(Time * 0.9f + I * 1.7f) * 110.f;
 	}
 	(void)Dt;
 }

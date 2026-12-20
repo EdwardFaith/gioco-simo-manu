@@ -3156,6 +3156,14 @@ static FVector PowerHandRest()
 	const float Dist = 34.f;
 	return FVector(Dist, 0.46f * Dist * TanH, -0.66f * Dist * TanH / 1.7778f);
 }
+// (Claude di Manu) LA MANO GIUSTA: i poteri escono dalla mano SINISTRA (la destra e' quella delle armi), come nei giochi
+// dove una mano spara e l'altra fa le magie. La mano si costruisce destra e si specchia qui: posizione, giro e scala.
+static void MirrorPowerHand(FVector& Off, FRotator& Rot)
+{
+	Off.Y = -Off.Y;
+	Rot.Yaw = -Rot.Yaw;
+	Rot.Roll = -Rot.Roll;
+}
 
 void AEyeSurvivor::BuildPowerHand()
 {
@@ -3198,6 +3206,13 @@ void AEyeSurvivor::BuildPowerHand()
 	PowerGlow.Add(Box(PowerHand, FVector(-8.f, -1.6f, 1.0f), FVector(9.f, 0.45f, 0.4f), Vein, 0.5f, 0.f, 4.f, FRotator(0.f, -8.f, 0.f)));
 	PowerGlow.Add(Box(PowerHand, FVector(1.f, 0.f, 1.55f), FVector(6.f, 0.5f, 0.3f), Vein, 0.5f, 0.f, 4.f));
 	PowerGlow.Add(Cyl(PowerHand, FVector(-4.5f, 0.f, -0.6f), 1.2f, 8.1f, Vein, 0.5f, 0.f, 4.f));   // l'anello del polsino
+	// (Claude di Manu) il bracciale del potere: piastre di metallo sull'avambraccio, un secondo anello e le nocche che brillano
+	Box(PowerHand, FVector(-13.f, 0.f, 5.4f), FVector(12.f, 6.f, 1.6f), Bracer, 0.3f, 0.95f, 0.f, FRotator(6.f, 0.f, 0.f));
+	Box(PowerHand, FVector(-13.f, 4.6f, 3.6f), FVector(11.f, 1.4f, 4.f), Bracer, 0.3f, 0.95f, 0.f, FRotator(6.f, 0.f, 30.f));
+	Box(PowerHand, FVector(-13.f, -4.6f, 3.6f), FVector(11.f, 1.4f, 4.f), Bracer, 0.3f, 0.95f, 0.f, FRotator(6.f, 0.f, -30.f));
+	PowerGlow.Add(Box(PowerHand, FVector(-13.f, 0.f, 6.3f), FVector(10.f, 1.2f, 0.4f), Vein, 0.5f, 0.f, 5.f, FRotator(6.f, 0.f, 0.f)));
+	PowerGlow.Add(Cyl(PowerHand, FVector(-21.f, 0.f, -1.5f), 1.f, 7.9f, Vein, 0.5f, 0.f, 4.f, FRotator(6.f, 0.f, 0.f)));
+	for (int32 k = 0; k < 4; ++k) { PowerGlow.Add(Box(PowerHand, FVector(5.4f, -2.85f + k * 1.9f, 2.f), FVector(0.9f, 0.9f, 0.5f), Vein, 0.5f, 0.f, 6.f)); }
 	// il globo sul palmo, con tre scintille che gli girano intorno
 	PowerOrb = Part(PowerHand, FVector(4.5f, 0.f, 5.5f));
 	PowerGlow.Add(Box(PowerOrb, FVector::ZeroVector, FVector(4.2f, 4.2f, 4.2f), Vein, 0.5f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere")));
@@ -3213,7 +3228,7 @@ void AEyeSurvivor::BuildPowerHand()
 	{
 		PowerMotes.Add(Box(PowerHand, FVector(4.5f, 0.f, 5.5f), FVector(1.f, 1.f, 1.f), Vein, 0.5f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere")));
 	}
-	PowerHand->SetRelativeScale3D(FVector(0.6f));   // una mano, non un tronco
+	PowerHand->SetRelativeScale3D(FVector(0.6f, -0.6f, 0.6f));   // una mano, non un tronco; (Claude di Manu) specchiata: e' la sinistra
 	PowerHand->SetVisibility(false, true);
 	HandShownPower = -1;
 }
@@ -3298,6 +3313,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	if (DrainTime > 0.f) { Off.X -= 4.f; Off.Z += FMath::Sin(T * 50.f) * 0.5f; Rot.Pitch -= 10.f; }
 	// SCUDO alzato: la mano resta un po' su
 	if (ShieldTime > 0.f) { Off.Z += 2.f; Rot.Pitch -= 8.f; }
+	MirrorPowerHand(Off, Rot);
 	PowerHand->SetRelativeLocationAndRotation(Off, Rot);
 	// le dita: ogni potere la sua posa
 	float Curl = 20.f, Index = -1.f;

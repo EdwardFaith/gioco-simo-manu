@@ -1599,7 +1599,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
 	if (!Veh && !bHomePilot && !AEyeWingShip::PilotedBy(P) && !(HomeB && HomeB->IsFlying()))
 	{
-		KeyHints({ { TEXT("TAB"), TEXT("RAGNO") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);
+		KeyHints({ { TEXT("TAB"), TEXT("RAGNO") }, { TEXT("Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("TUTTI I COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
 	}
 
 	// Messaggi

@@ -236,6 +236,9 @@ private:
 	void MechTest(float Dt, AEyeSurvivor* Me);
 	float MechTestT = 0.f;
 	int32 MechTestStep = 0;
+	void AITest(float Dt, AEyeSurvivor* Me);
+	float AITestT = 0.f;
+	int32 AITestStep = 0;
 	float GenTestT = 0.f;
 	int32 GenTestStep = 0;
 	bool bStoryChecked = false;

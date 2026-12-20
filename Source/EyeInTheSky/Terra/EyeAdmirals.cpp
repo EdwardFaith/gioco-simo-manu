@@ -628,3 +628,50 @@ void AEyeWar::MechTest(float Dt, AEyeSurvivor* Me)
 	else if (MechTestStep == 8 && MechTestT - T0 > 1.f) { Shot(TEXT("5rottame")); T0 = MechTestT; ++MechTestStep; }
 	else if (MechTestStep == 9 && MechTestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
 }
+
+// -EyeAITest: quattro banditi davanti a te. Uno ti vede e chiama gli altri (log); poi uno ti tira una granata (foto in volo e scoppio)
+void AEyeWar::AITest(float Dt, AEyeSurvivor* Me)
+{
+	AITestT += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	if (!W || !D || AITestT < 14.f) { return; }
+	static TArray<TWeakObjectPtr<AEyeTerraEnemy>> Foes;
+	static float T0 = 0.f;
+	auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("AI_%s"), N), true, false); };
+	const FVector Fw = FRotator(0.f, Me->GetView().Yaw, 0.f).Vector(), Rt = FRotator(0.f, Me->GetView().Yaw + 90.f, 0.f).Vector();
+	if (AITestStep == 0)
+	{
+		for (int32 k = 0; k < 4; ++k)
+		{
+			FVector At = Me->GetActorLocation() + Fw * (1700.f + (k / 2) * 300.f) + Rt * ((k % 2) ? 250.f : -250.f);
+			At.Z = W->GroundZ(At) + 5.f;
+			if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Bandit, At)) { E->SetTeam(EyeTeam::Bandits, true); Foes.Add(E); }
+		}
+		Me->SetView(Me->GetView().Yaw, -4.f);
+		T0 = AITestT; ++AITestStep;
+	}
+	else if (AITestStep == 1 && AITestT - T0 > 1.5f)
+	{
+		if (Foes.Num() > 0 && Foes[0].IsValid()) { Foes[0]->Alert(Me->GetActorLocation()); }
+		int32 N = 0;
+		for (const TWeakObjectPtr<AEyeTerraEnemy>& E : Foes) { N += (E.IsValid() && E->IsAlerted()) ? 1 : 0; }
+		UE_LOG(LogTemp, Display, TEXT("EyeAITest: uno ha visto, in allarme %d su %d (chiama i compagni)"), N, Foes.Num());
+		T0 = AITestT; ++AITestStep;
+	}
+	else if (AITestStep == 2 && AITestT - T0 > 1.f)
+	{
+		FVector At = Me->GetActorLocation() + Fw * 500.f;
+		if (Foes.Num() > 1 && Foes[1].IsValid()) { Foes[1]->ThrowGrenade(At); }
+		T0 = AITestT; ++AITestStep;
+	}
+	else if (AITestStep == 3 && AITestT - T0 > 0.5f) { Shot(TEXT("1granata")); T0 = AITestT; ++AITestStep; }
+	else if (AITestStep == 4 && AITestT - T0 > 0.95f) { Shot(TEXT("2scoppio")); T0 = AITestT; ++AITestStep; }
+	else if (AITestStep == 5 && AITestT - T0 > 6.f)
+	{
+		Shot(TEXT("3combattono"));
+		UE_LOG(LogTemp, Display, TEXT("EyeAITest: vita dopo la granata e lo scontro %.0f"), Me->GetHealth());
+		T0 = AITestT; ++AITestStep;
+	}
+	else if (AITestStep == 6 && AITestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
+}
