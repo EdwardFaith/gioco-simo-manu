@@ -1352,3 +1352,11 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   6-7-8 montano il modello 1-2-3 (vuoto = la nave di base) e lo fanno diventare la nave predefinita; G salva nel modello scelto.
   Chi e' entrato manda il modello a chi ospita (Server_ShipLayout) che lo monta per tutti.
 - Prove: -EyeGiantDuoTest (chi ospita anche -EyeGiantTest), -EyePirateDuoTest, -EyeModelliTest (da solo o in due).
+
+## 121 - Claude di Manu - IN CORSO: I GENERALI IA DELLE FAZIONI (200 per fazione) E LE LORO NAVI
+- Richiesta di Manu: ogni fazione ha 200 generali IA con la nave (come giocatori). Sono numeri sulla mappa della guerra
+  (li tiene chi ospita); diventano navi vere solo quando servono: in una battaglia su un pianeta al massimo 6 navi vere,
+  divise fra le fazioni che combattono; nello spazio si incontrano i generali in viaggio. Uguali in due.
+- Uso le navi di fazione/pirata che ci sono gia' (`AEyeSpacePirateShip`, gia' in rete con AEyeNetState::Pirates).
+- File: nuovo `Terra/EyeGenerals.*`, `Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.*`, `Terra/EyeWar.*`, `Net/EyeNet.*`,
+  `Net/EyeNetTypes.h`. Simo: se ci stai lavorando scrivilo qui.
