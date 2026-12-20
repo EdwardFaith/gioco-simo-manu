@@ -1598,3 +1598,19 @@ sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima
   scelto nell'editor; il corpo resta tuo, Manu), Terra/EyeTerraHUD.cpp (editor della nave), Terra/EyeSpiderBot.* (Rename -> RenameText:
   nascondeva AActor::Rename), file nuovi Terra/EyeIntro.h/.cpp. Niente .uasset (M_Voxel non lo tocco: i blocchi nuovi usano i disegni
   che ci sono gia').
+
+## 140 - Claude di Manu - FATTO: CORPI VERI (BLENDER) PER FOLLA, GENTE E GIOCATORE; NAVE INTERA FUORI DALL'ATMOSFERA; PIANETA VERO DALL'ALTO (chiude la 136)
+- CORPI: Tools/soldati_blender.py (+ umani_blender.py, umani_base.py) fa i pezzi; "blender -b --python soldati_blender.py -- fbx <cartella> [prefissi]"
+  li esporta, Tools/import_modelli.py (UnrealEditor-Cmd -run=pythonscript, cartella in EYE_FBX) li mette in /Game/Modelli (SM_*, 4 LOD)
+  col materiale /Game/Materials/M_Corpo (colore dei punti, alfa = luce, UV0 ruvido/metallo, UV1.x quanto prende la tinta; dati per
+  istanza 0-2 tinta, 3 spento, 4 lampo). La base del corpo umano e' il corpo del plugin MetaHuman di Unreal (dell'engine, non un pacchetto
+  scaricato), rifatto a mano: muscoli, vestiti, caschi.
+- Terra/EyeBodies.* (nuovo): UEyeBodies, i pezzi come ISM con LOD scelto dalla distanza; EyeBody::Pelvis/Legs per il passo.
+  EyeHorde::BodyUnit: rossi = soldato vero (rif. 17), Fedeli = anelli d'occhi (rif. 15), Fnord = ragni, predoni umani.
+  EyeCitizens::BodyCit: gente vestita per fazione e mestiere (tonaca rossa, tuta rossa, anelli, ragni, civili, operai col gilet).
+  Net/EyeAvatar: il giocatore rosso e' il soldato vero, il Fedele e' ad anelli; il Fnord resta com'era.
+  Se /Game/Modelli manca, tutto torna ai cubi di prima.
+- NON ancora fatto: i nemici vicini (EyeTerraEnemy, quelli a cubetti che si rompono, es. le guardie della capitale) restano quelli di prima.
+- NAVE: in orbita libera CountShipHits non conta i colpi (sotto la sfera Z<0 sembrava roccia: si disintegrava). PIANETA dall'alto:
+  Space/EyeGroundMap.* (nuovo) mappa del suolo, citta' lontane (M_FarCity) in EyeVoxelWorld; -EyeSenzaLontano le spegne per misurare.
+- Prove: -EyeCorpiTest (soldati delle 4 fazioni, i 3 corpi del giocatore, foto), -EyeVoloTest=<pianeta> (nave da 90 m a 120 km).

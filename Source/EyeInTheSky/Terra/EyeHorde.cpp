@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeBodies.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeConquest.h"
@@ -144,6 +145,8 @@ AEyeHorde::AEyeHorde()
 	SphereISM = MakeISM(TEXT("HordeSpheres"), true);
 	CylISM = MakeISM(TEXT("HordeCyls"), true);
 	GlowISM = MakeISM(TEXT("HordeGlow"), false);
+	Bodies = CreateDefaultSubobject<UEyeBodies>(TEXT("HordeBodies"));
+	Bodies->SetupAttachment(RootComponent);
 }
 
 FString AEyeHorde::DebugFloating() const
@@ -2133,6 +2136,8 @@ void AEyeHorde::Render(float Dt)
 	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
 	bool bAny = false;
 	int32 High = 0;
+	const bool bBodies = Bodies && Bodies->Ready();
+	if (bBodies) { Bodies->Begin(Cam); }
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		FUnit& U = Units[i];
@@ -2151,8 +2156,8 @@ void AEyeHorde::Render(float Dt)
 		}
 		const float CD = FVector::Dist(Cam, U.Pos);
 		// lontano: si aggiorna meno spesso (i numeri restano quelli di prima)
-		if (U.bAlive && CD > 30000.f && ((i + Frame) % 4) != 0) { continue; }
-		if (!U.bAlive && U.DeadTime > 1.f && ((i + Frame) % 8) != 0) { continue; }
+		if (!bBodies && U.bAlive && CD > 30000.f && ((i + Frame) % 4) != 0) { continue; }
+		if (!bBodies && !U.bAlive && U.DeadTime > 1.f && ((i + Frame) % 8) != 0) { continue; }
 		// la radice: il piede, girato; i caduti si piegano a terra
 		FVector Feet = U.Pos - O;
 		FQuat Q = FRotator(0.f, U.Yaw, 0.f).Quaternion();
@@ -2193,6 +2198,16 @@ void AEyeHorde::Render(float Dt)
 		const float Big = U.Kind == EyeHordeKind::Heavy ? 1.18f : (U.Kind == EyeHordeKind::Officer ? 1.06f : 1.f);
 		const float Bob = FMath::Abs(Walk) * 4.f;
 		const float Lean = bFnord ? 22.f : Cr * 10.f;
+		if (bBodies)
+		{
+			// (Claude di Manu) i corpi veri; i blocchi di prima spariscono
+			for (int32 k = 0; k < CubesPer; ++k) { CubeXf[C0 + k] = Hidden; }
+			SphereXf[S0] = Hidden; CylXf[Y0] = Hidden; CylXf[Y0 + 1] = Hidden; GlowXf[G0] = Hidden;
+			const bool bWorkerB = U.Kind == EyeHordeKind::Worker;
+			const float AimB = bWorkerB ? (U.Vel.Size2D() < 80.f && U.bAlive ? -30.f + FMath::Sin(Time * 9.f + i * 1.7f) * 45.f : -35.f) : U.AimPitch;
+			BodyUnit(i, U, Root, Walk, Cr, bFnord ? 0.f : Cr * 10.f, Big, AimB, U.Recoil * 7.f);
+			continue;
+		}
 		// le gambe: oscillano camminando; accucciato una in ginocchio
 		CubeXf[C0 + 0] = Piece(Root, FVector(Walk * 18.f, -10.f * Big, Hip - 44.f + Cr * 10.f), FVector(14, 14, (bFnord ? 92.f : 86.f)) * FVector(Big, Big, 1.f), FRotator(Walk * 32.f - Cr * 55.f, 0, 0));
 		CubeXf[C0 + 1] = Piece(Root, FVector(-Walk * 18.f + Cr * 8.f, 10.f * Big, Hip - 44.f), FVector(14, 14, (bFnord ? 92.f : 86.f)) * FVector(Big, Big, 1.f), FRotator(-Walk * 32.f + Cr * 20.f, 0, 0));
@@ -2248,6 +2263,7 @@ void AEyeHorde::Render(float Dt)
 		else if (bFnord) { CylXf[Y0 + 1] = Piece(Head, FVector(4, 6, 16), FVector(2.5f, 2.5f, 26), FRotator(25, 0, 20)); }
 		else { CylXf[Y0 + 1] = Hidden; }
 	}
+	if (bBodies) { Bodies->End(); }
 	// solo i posti usati (i soldati prendono i posti dall'inizio); quelli appena liberati una volta ancora, nascosti
 	const int32 N = FMath::Max(High, UploadUnits);
 	UploadUnits = High;
@@ -2296,4 +2312,121 @@ void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage,
 		return;
 	}
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->ServerHit(Id, FMath::Min(Damage, 2000.f), Point, bBlast, FMath::Min(Radius, 2000.f)); }
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) Un soldato coi corpi fatti in Blender (Terra/EyeBodies): rossi e predoni umani veri,
+// Fedeli anelli d'occhi, Fnord ragni. Le pose come prima: passo, accucciato, mira, rinculo; i caduti si piegano gia' in Root.
+// ----------------------------------------------------------------------
+void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float Walk, float Cr, float Lean, float Big, float Aim, float Kick)
+{
+	UEyeBodies* B = Bodies;
+	if (!BI.bInit)
+	{
+		BI.bInit = true;
+		auto Load = [B](int32* Out, std::initializer_list<const TCHAR*> Names) { int32 k = 0; for (const TCHAR* N : Names) { Out[k++] = N ? B->Piece(N) : -1; } };
+		Load(BI.R, { TEXT("R_Busto"), TEXT("R_Testa"), TEXT("R_Coscia"), TEXT("R_CosciaS"), TEXT("R_Stinco"), TEXT("R_StincoS"), TEXT("R_Braccia"), TEXT("R_AlaD"), TEXT("R_AlaS") });
+		Load(BI.P, { TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Braccia"), TEXT("PC_Mano"), TEXT("PC_ManoS"), TEXT("PO_Busto"), TEXT("PO_Testa") });
+		Load(BI.RO, { TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS") });
+		Load(BI.Legs, { TEXT("P_Coscia"), TEXT("P_CosciaS"), TEXT("P_Stinco"), TEXT("P_StincoS") });
+		Load(BI.O, { TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("O_Armi"), TEXT("OO_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"), TEXT("OC_Armi") });
+		Load(BI.V, { TEXT("V_Corpo"), TEXT("V_Testa"), TEXT("V_Addome"), TEXT("V_Zampa"), TEXT("V_Braccia"), TEXT("V_Mano"), TEXT("VO_Corpo"), TEXT("VO_Testa"), nullptr });
+		const TCHAR* St[3] = { TEXT("AN_"), TEXT("AO_"), TEXT("AV_") };
+		const TCHAR* Gn[5] = { TEXT("Fucile"), TEXT("Mitra"), TEXT("Razzo"), TEXT("Cecchino"), TEXT("Pistola") };
+		for (int32 s = 0; s < 3; ++s) { for (int32 g = 0; g < 5; ++g) { BI.Gun[s][g] = B->Piece(*(FString(St[s]) + Gn[g])); } }
+		BI.Hammer = B->Piece(TEXT("Martello"));
+		BI.Banner = B->Piece(TEXT("Stendardo"));
+	}
+	FEyeBodyLook L;
+	L.Off = U.bAlive ? 0.f : 0.6f;
+	L.Flash = 0.f;   // U.Flash e' il lampo dello sparo, non un colpo preso
+	const bool bWorker = U.Kind == EyeHordeKind::Worker;
+	const int32 G = U.Kind == EyeHordeKind::Heavy ? 1 : U.Kind == EyeHordeKind::Rocket ? 2 : U.Kind == EyeHordeKind::Sniper ? 3 : U.Kind == EyeHordeKind::Officer ? 4 : 0;
+	const float Ph = Time + I * 0.37f;
+	if (U.Side == 1)
+	{
+		// i Fedeli: tre anelli d'occhi che girano attorno al nucleo di luce, le braccia d'energia col fucile, quattro ali
+		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
+		static const float QS[3] = { 1.f, 0.93f, 0.865f };
+		const float K = bWorker ? 0.9f : 1.f;
+		const FTransform Core = FTransform(FQuat::Identity, FVector(0.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
+			B->Put(BI.O[0], FTransform(Q[k] * FQuat(FVector::UpVector, Spin), FVector::ZeroVector, FVector(QS[k])) * Core, L);
+		}
+		B->Put(BI.O[1], Core, L);
+		B->Put(bWorker ? BI.O[3] : BI.O[2], FTransform(FRotator(Aim * 0.6f, 0.f, 0.f)) * Core, L);
+		const float Flap = FMath::Sin(Ph * 2.1f) * 6.f;
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			B->Put(s > 0 ? BI.O[4] : BI.O[5], FTransform(FRotator(Flap * 0.5f, s * (-10.f + Flap), 0.f), FVector(-20.f, s * 24.f, 20.f)) * Core, L);
+			B->Put(s > 0 ? BI.O[6] : BI.O[7], FTransform(FRotator(-Flap * 0.4f, s * (-14.f - Flap * 0.6f), 0.f), FVector(-20.f, s * 24.f, -8.f)) * Core, L);
+		}
+		return;
+	}
+	if (U.Side == 2)
+	{
+		// i Fnord: il ragno, sei zampe che camminano a tre a tre, le braccia col fucile verde
+		const float Amp = FMath::Clamp(U.Vel.Size2D() / 250.f, 0.f, 1.f);
+		const FTransform C = FTransform(FQuat::Identity, FVector(0.f, 0.f, 78.f * Big - Cr * 20.f + FMath::Abs(FMath::Sin(U.Anim)) * 3.f * Amp), FVector(Big)) * Root;
+		B->Put(bWorker ? BI.V[6] : BI.V[0], C, L);
+		B->Put(bWorker ? BI.V[7] : BI.V[1], FTransform(FRotator(-6.f + Aim * 0.4f, 0.f, 0.f), FVector(22.f, 0.f, 2.f)) * C, L);
+		B->Put(BI.V[2], FTransform(FRotator(FMath::Sin(Ph * 1.3f) * 3.f, 0.f, 0.f), FVector(-28.f, 0.f, 2.f)) * C, L);
+		static const float A[3] = { 50.f, 92.f, 138.f };
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float P = U.Anim + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
+				const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 10.f * Amp + Cr * 12.f;
+				const float Ar = FMath::DegreesToRadians(A[k]);
+				B->Put(BI.V[3], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
+			}
+		}
+		if (bWorker)
+		{
+			const float Hit = U.Vel.Size2D() < 80.f && U.bAlive ? FMath::Sin(Time * 9.f + I * 1.7f) * 30.f : 0.f;
+			for (int32 s = -1; s <= 1; s += 2) { B->Put(BI.V[5], FTransform(FRotator(25.f + (s > 0 ? Hit : 0.f), -s * 8.f, 0.f), FVector(20.f, s * 12.f, -6.f)) * C, L); }
+			B->Put(BI.Hammer, FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * C, L);
+		}
+		else
+		{
+			const FTransform Arms = FTransform(FRotator(Aim, 0.f, 0.f), FVector(-Kick, 0.f, -6.f)) * C;
+			B->Put(BI.V[4], Arms, L);
+			B->Put(BI.Gun[2][G], FTransform(FVector(36.f, 5.f, -16.f)) * Arms, L);
+		}
+		return;
+	}
+	// gli umani: i Seguaci (rossi) e i predoni
+	const bool bRed = U.Side == 0;
+	const FTransform Pel = EyeBody::Pelvis(Root, Walk, Cr, Lean, Big);
+	if (bWorker)
+	{
+		EyeBody::Legs(B, BI.Legs[0], BI.Legs[1], BI.Legs[2], BI.Legs[3], Pel, Walk, Cr, Lean, L);
+		B->Put(bRed ? BI.RO[0] : BI.P[5], Pel, L);
+		B->Put(bRed ? BI.RO[1] : BI.P[6], FTransform(FRotator(Aim * 0.3f, 0.f, 0.f), EyeBody::Collo) * Pel, L);
+		// la destra batte il martello, la sinistra pende e segue il passo
+		const float Arm = 70.f + Aim;
+		const FTransform Right = FTransform(FRotator(Arm, 0.f, 5.f), EyeBody::Spalla) * Pel;
+		B->Put(bRed ? BI.RO[2] : BI.P[3], Right, L);
+		B->Put(BI.Hammer, FTransform(FRotator(0.f, 0.f, 0.f), FVector(7.f, 0.f, -56.f)) * Right, L);
+		B->Put(bRed ? BI.RO[3] : BI.P[4], FTransform(FRotator(-Walk * 20.f, 0.f, -5.f), EyeBody::Spalla * FVector(1.f, -1.f, 1.f)) * Pel, L);
+		return;
+	}
+	if (bRed) { EyeBody::Legs(B, BI.R[2], BI.R[3], BI.R[4], BI.R[5], Pel, Walk, Cr, Lean, L); }
+	else { EyeBody::Legs(B, BI.Legs[0], BI.Legs[1], BI.Legs[2], BI.Legs[3], Pel, Walk, Cr, Lean, L); }
+	B->Put(bRed ? BI.R[0] : BI.P[0], Pel, L);
+	B->Put(bRed ? BI.R[1] : BI.P[1], FTransform(FRotator(Aim * 0.4f, 0.f, 0.f), EyeBody::Collo) * Pel, L);
+	// le braccia col fucile girano attorno alle spalle (la mira), il rinculo le spinge indietro
+	const FTransform Sh = FTransform(FRotator(Aim, 0.f, 0.f), FVector(0.f, 0.f, EyeBody::Spalla.Z)) * Pel;
+	B->Put(bRed ? BI.R[6] : BI.P[2], FTransform(FVector(-Kick, 0.f, 0.f)) * Sh, L);
+	B->Put(BI.Gun[0][G], FTransform(EyeBody::Arma - FVector(Kick, 0.f, EyeBody::Spalla.Z)) * Sh, L);
+	if (bRed)
+	{
+		const float Flap = FMath::Sin(Ph * 1.6f) * 4.f;
+		B->Put(BI.R[7], FTransform(FRotator(0.f, Flap, 0.f), FVector(-19.f, 9.f, 50.f)) * Pel, L);
+		B->Put(BI.R[8], FTransform(FRotator(0.f, -Flap, 0.f), FVector(-19.f, -9.f, 50.f)) * Pel, L);
+	}
+	if (U.Kind == EyeHordeKind::Banner) { B->Put(BI.Banner, FTransform(FVector(-24.f, -10.f, 20.f)) * Pel, L); }
 }

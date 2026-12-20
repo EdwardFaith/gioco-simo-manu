@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "ProceduralMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -182,17 +183,27 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 		Trousers = ((uint32)TC.R << 16) | ((uint32)TC.G << 8) | (uint32)TC.B;
 	}
 	Root = Joint(Parent, FVector::ZeroVector);
+	const bool bModels = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto")) != nullptr;
+	bMesh = false;
 	if (Faction == EyeFaction::Fnord)
 	{
 		BuildFnord();
+	}
+	else if (bModels && Faction == EyeFaction::Faithful)
+	{
+		BuildRings();
+	}
+	else if (bModels)
+	{
+		BuildRedBody();
 	}
 	else
 	{
 		BuildHuman();
 	}
 	BuildGuns();
-	if (Class >= 0) { BuildGear(); }
-	if (Visor > 0) { BuildVisor(); }
+	if (Class >= 0 && !Core) { BuildGear(); }
+	if (Visor > 0 && !Core) { BuildVisor(); }
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -345,7 +356,10 @@ void FEyeAvatar::Destroy()
 		if (AllComps[i] && IsValid(AllComps[i])) { AllComps[i]->DestroyComponent(); }
 	}
 	AllComps.Reset();
-	Root = Neck = AimRoot = nullptr;
+	Root = Neck = AimRoot = Core = nullptr;
+	Holding = nullptr; bMesh = false; ShownTwo = -1;
+	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
+	for (int32 k = 0; k < 4; ++k) { GoldWing[k] = nullptr; }
 	for (int32 s = 0; s < 2; ++s) { Shoulder[s] = Hip[s] = Knee[s] = Tail[s] = Wing[s] = nullptr; }
 	for (int32 g = 0; g < 5; ++g) { Gun[g] = Muzzle[g] = nullptr; }
 	ShownGun = -1;
@@ -470,10 +484,21 @@ void FEyeAvatar::BuildFnord()
 // Le armi a blocchi, in mano davanti al petto: 0 rivoltella, 1 pompa, 2 mitra, 3 piccone, 4 precisione.
 void FEyeAvatar::BuildGuns()
 {
-	const FVector Hand(34.f, 10.f, -22.f);
+	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
+	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (Core ? FVector(30.f, 16.f, -26.f) : FVector(14.f, 9.f, -28.f));
+	static const TCHAR* Models[5] = { TEXT("Pistola"), TEXT("Fucile"), TEXT("Mitra"), nullptr, TEXT("Cecchino") };
 	for (int32 g = 0; g < 5; ++g)
 	{
 		Gun[g] = Joint(AimRoot, Hand);
+		if (bMesh && Models[g])
+		{
+			if (UStaticMeshComponent* M = Model(Gun[g], *(FString(Core ? TEXT("AO_") : TEXT("AN_")) + Models[g])))
+			{
+				Muzzle[g] = Joint(Gun[g], FVector(M->GetStaticMesh()->GetBoundingBox().Max.X, 0.f, 2.f));
+				Gun[g]->SetVisibility(false, true);
+				continue;
+			}
+		}
 		float Len = 40.f;
 		switch (g)
 		{
@@ -569,6 +594,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		bShownHidden = In.bHidden;
 		Root->SetVisibility(!bShownHidden, true);
 		ShownGun = -1;   // rimette a posto braccia e arma qui sotto
+		ShownTwo = -1;
 		ShownLost = 0xFF;
 	}
 	if (bShownHidden)
@@ -590,6 +616,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		}
 		ShownLost = In.Lost;
 		ShownGun = -1;
+		ShownTwo = -1;
 	}
 
 	// l'arma in mano (niente arma senza braccio destro, o alla guida)
@@ -601,6 +628,36 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			if (Gun[g]) { Gun[g]->SetVisibility(g == WantGun, true); }
 		}
 		ShownGun = WantGun;
+		ShownTwo = -1;
+	}
+
+	// il soldato rosso: con l'arma in mano le due braccia che la tengono, senza (o senza un braccio) quelle che pendono
+	if (Holding)
+	{
+		const int8 Two = (ShownGun >= 0 && ShownGun != 3 && !In.bDriving && !In.bPilot && !(In.Lost & (EyeLimb::ArmL | EyeLimb::ArmR))) ? 1 : 0;
+		if (Two != ShownTwo)
+		{
+			ShownTwo = Two;
+			Holding->SetVisibility(Two == 1, false);
+			const uint8 ArmBit[2] = { EyeLimb::ArmL, EyeLimb::ArmR };
+			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !(In.Lost & ArmBit[s]), true); } }
+		}
+	}
+	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano
+	if (Core)
+	{
+		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
+		Core->SetRelativeLocation(FVector(0.f, 0.f, 118.f + FMath::Sin(Time * 1.7f) * 3.f));
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, Time * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f) * (1.f + SmoothSpeed / 500.f))); }
+		}
+		const float Flap = FMath::Sin(Time * 2.1f) * 6.f * (1.f + FMath::Min(SmoothSpeed, 900.f) / 300.f);
+		for (int32 w = 0; w < 4; ++w)
+		{
+			const float S = (w & 1) ? -1.f : 1.f;
+			if (GoldWing[w]) { GoldWing[w]->SetRelativeRotation(w < 2 ? FRotator(Flap * 0.5f, S * (-10.f + Flap), 0.f) : FRotator(-Flap * 0.4f, S * (-14.f - Flap * 0.6f), 0.f)); }
+		}
 	}
 
 	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
@@ -677,4 +734,73 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		Gun[3]->SetRelativeRotation(FRotator(Pick * 60.f, 0.f, 0.f));
 	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) I CORPI FATTI IN BLENDER (/Game/Modelli, Tools/soldati_blender.py)
+// ----------------------------------------------------------------------
+UStaticMeshComponent* FEyeAvatar::Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FRotator& Rot, const FVector& Scale)
+{
+	UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
+	if (!SM || !Owner)
+	{
+		return nullptr;
+	}
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Owner);
+	C->SetupAttachment(Parent);
+	C->SetStaticMesh(SM);
+	C->SetRelativeLocationAndRotation(At, Rot);
+	C->SetRelativeScale3D(Scale);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(true);
+	C->RegisterComponent();
+	Owner->AddInstanceComponent(C);
+	AllComps.Add(C);
+	return C;
+}
+
+// Il Seguace dell'Occhio: il soldato rosso (rif. 17), sulle stesse giunture di prima (anche, ginocchia, collo, spalle)
+void FEyeAvatar::BuildRedBody()
+{
+	bMesh = true;
+	Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f));
+	Model(Root, TEXT("R_AlaD"), FVector(-19.f, 9.f, 146.f));
+	Model(Root, TEXT("R_AlaS"), FVector(-19.f, -9.f, 146.f));
+	Neck = Joint(Root, FVector(-1.3f, 0.f, 154.8f));
+	Model(Neck, TEXT("R_Testa"));
+	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
+	Holding = Model(AimRoot, TEXT("R_Braccia"), FVector(0.f, 0.f, -1.9f));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Side = s == 0 ? -1.f : 1.f;
+		Shoulder[s] = Joint(AimRoot, FVector(-2.2f, Side * 20.3f, -1.9f));
+		Model(Shoulder[s], s == 0 ? TEXT("R_ManoS") : TEXT("R_Mano"));
+		Hip[s] = Joint(Root, FVector(2.7f, Side * 11.1f, 97.6f));
+		Model(Hip[s], s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia"));
+		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
+		Model(Knee[s], s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco"));
+	}
+}
+
+// Il Fedele (rif. 15): tre anelli d'occhi attorno al nucleo di luce, braccia di luce, quattro ali; l'arma d'oro fluttua davanti
+void FEyeAvatar::BuildRings()
+{
+	bMesh = true;
+	static const float QS[3] = { 1.f, 0.93f, 0.865f };
+	Core = Joint(Root, FVector(0.f, 0.f, 118.f));
+	for (int32 k = 0; k < 3; ++k)
+	{
+		Rings[k] = Joint(Core, FVector::ZeroVector);
+		Model(Rings[k], TEXT("O_Cerchio"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(QS[k]));
+	}
+	Model(Core, TEXT("O_Nucleo"));
+	for (int32 w = 0; w < 4; ++w)
+	{
+		const float S = (w & 1) ? -1.f : 1.f;
+		GoldWing[w] = Joint(Core, FVector(-20.f, S * 24.f, w < 2 ? 20.f : -8.f));
+		Model(GoldWing[w], w < 2 ? (S > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS")) : (S > 0 ? TEXT("O_AlaBassaD") : TEXT("O_AlaBassaS")));
+	}
+	Neck = Joint(Root, FVector(0.f, 0.f, 150.f));   // solo per il nome sopra la testa
+	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
+	Model(AimRoot, TEXT("OC_Armi"), FVector(0.f, 0.f, -30.f));
 }

@@ -313,7 +313,7 @@ void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinea
 	HorizonFar = FMath::FInterpTo(HorizonFar, HorizonGoal, Dt, HorizonGoal < HorizonFar ? 8.f : 1.2f);
 	// salendo con la nave c'e' il suolo lontano (da 160 m, 7 km): l'orizzonte si allarga
 	const float Up = Cam.Z - W->GetGen().Sample(FMath::FloorToInt(Cam.X / VoxelSize), FMath::FloorToInt(Cam.Y / VoxelSize)).Height * VoxelSize;
-	HorizonUp = FMath::FInterpTo(HorizonUp, W->IsFarReady() ? FMath::SmoothStep(14000.f, 28000.f, Up) : 0.f, Dt, 2.f);
+	HorizonUp = FMath::FInterpTo(HorizonUp, W->IsFarReady() ? FMath::SmoothStep(5000.f, 14000.f, Up) : 0.f, Dt, 2.f);
 	const float Far = HorizonFar * FMath::Pow(620000.f / 17600.f, HorizonUp);
 	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeNoHorizon"));   // per confrontare
 	HorizonMat->SetScalarParameterValue(TEXT("Near"), Far * 0.55f);

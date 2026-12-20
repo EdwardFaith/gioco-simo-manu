@@ -122,6 +122,10 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bAITest && Me) { AITest(Dt, Me); }
 	static const bool bClimbTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSalitaTest"));
 	if (bClimbTest && Me) { extern void EyeClimbTest(UObject*, AEyeSurvivor*, float); EyeClimbTest(this, Me, Dt); }
+	static const bool bFlyTest = FString(FCommandLine::Get()).Contains(TEXT("EyeVoloTest"));   // (Claude di Manu) la nave fuori dall'atmosfera
+	if (bFlyTest && Me) { extern void EyeFlyTest(UObject*, AEyeSurvivor*, float); EyeFlyTest(this, Me, Dt); }
+	static const bool bBodyTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorpiTest"));   // (Claude di Manu) i corpi nuovi da vicino
+	if (bBodyTest && Me) { extern void EyeBodiesTest(UObject*, AEyeSurvivor*, float); EyeBodiesTest(this, Me, Dt); }
 	static const bool bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("EyePonteTest"));
 	if (bDeckTest && Me) { extern void EyeDeckTest(UObject*, AEyeSurvivor*, float); EyeDeckTest(this, Me, Dt); }
 	static const bool bCityTour = FParse::Param(FCommandLine::Get(), TEXT("EyeCityTour"));

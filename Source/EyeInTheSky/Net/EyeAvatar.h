@@ -59,6 +59,10 @@ private:
 	void BuildVisor();
 	void BuildHuman();
 	void BuildFnord();
+	// (Claude di Manu) i corpi fatti in Blender (/Game/Modelli): il soldato rosso vero e il Fedele ad anelli d'occhi
+	UStaticMeshComponent* Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
+	void BuildRedBody();
+	void BuildRings();
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
 	class UProceduralMeshComponent* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void LoseFX(USceneComponent* Limb, bool bArm);
@@ -86,4 +90,10 @@ private:
 	float Kick = 0.f, SwingT = 0.f;
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;
 	float Time = 0.f;
+	bool bMesh = false;                        // corpo fatto coi modelli (non coi cubi)
+	UStaticMeshComponent* Holding = nullptr;   // le due braccia che tengono l'arma (il soldato rosso)
+	int8 ShownTwo = -1;
+	USceneComponent* Core = nullptr;           // il nucleo del Fedele
+	USceneComponent* Rings[3] = { nullptr, nullptr, nullptr };
+	USceneComponent* GoldWing[4] = { nullptr, nullptr, nullptr, nullptr };
 };

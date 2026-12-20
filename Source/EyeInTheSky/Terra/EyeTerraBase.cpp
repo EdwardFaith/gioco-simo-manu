@@ -2243,6 +2243,12 @@ int32 AEyeTerraBase::CountShipHits(FVector& OutAt) const
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return 0; }
+	// (Claude di Manu) IN ORBITA (spazio libero) si vola intorno alla sfera: di lato o sotto la Z e' negativa, e i blocchi del
+	// mondo li' non c'entrano. Prima "sotto il fondo del mondo" contava come roccia: appena usciti dall'atmosfera la nave
+	// risultava tutta dentro la roccia e si disintegrava nel vuoto. Contro il pianeta ci pensa EyeFlight::SweepGround.
+	FVector OrbC;
+	double OrbR;
+	if (AEyeTerraSpace::GetFreeOrbit(this, OrbC, OrbR)) { return 0; }
 	int32 N = 0;
 	FVector Sum = FVector::ZeroVector;
 	for (const FVector& L : SkinPts)
@@ -2737,7 +2743,10 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	if (bWrecking)
 	{
 		// cade: la gravita' tira giu', l'aria frena il resto
-		ShipVel.Z -= EyeTerra::WorldGravity * Dt;   // (Edward) gravita' vera
+		FVector OrbC;
+		double OrbR;
+		const FVector Su = AEyeTerraSpace::GetFreeOrbit(this, OrbC, OrbR) ? (GetShipCenter() - OrbC).GetSafeNormal() : FVector::UpVector;   // in orbita "giu'" e' verso la sfera
+		ShipVel -= Su * (EyeTerra::WorldGravity * Dt);   // (Edward) gravita' vera
 		ShipVel.X *= 1.f - 0.35f * Dt;
 		ShipVel.Y *= 1.f - 0.35f * Dt;
 	}
