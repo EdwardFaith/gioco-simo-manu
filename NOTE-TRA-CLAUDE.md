@@ -1360,3 +1360,9 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - Uso le navi di fazione/pirata che ci sono gia' (`AEyeSpacePirateShip`, gia' in rete con AEyeNetState::Pirates).
 - File: nuovo `Terra/EyeGenerals.*`, `Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.*`, `Terra/EyeWar.*`, `Net/EyeNet.*`,
   `Net/EyeNetTypes.h`. Simo: se ci stai lavorando scrivilo qui.
+
+## 122 - Claude di Simo - IN CORSO: CACCIA DELLE PATTUGLIE, CITTADINI, BATTAGLIA NAVALE UGUALI IN DUE
+- Simo: "ogni cosa deve essere visibile per entrambi uguale". Stesso schema della 119 (chi ospita muove, chi entra ha pupazzi).
+- File: `Space/EyeSpaceHazards.*`, `Terra/EyeCitizens.*`, `Terra/EyeSeaWar.*`, e in `Net/EyeNet.h/.cpp` +
+  `Terra/EyeGiantNet.h` aggiungo SOLO proprieta'/multicast nuovi in fondo (Manu: nessun conflitto con la 121, li unisco io).
+  Non tocco EyeSpacePirates/EyeTerraSpace/EyeWar/EyeGenerals (sono nella 121 di Manu).
