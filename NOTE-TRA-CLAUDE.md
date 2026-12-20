@@ -1651,3 +1651,56 @@ sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima
   fogna (foto), prova in due (host Fedeli, client Fnord) senza errori. La metro non l'ho vista in foto (il punto scelto dalla
   prova cadeva vicino alla capitale, dove non c'e'). Non provati a mano: planata/fluttuare/arrampicata (servono le mani sulla tastiera).
 - Unito con la 140 di Manu: il segno della fazione, come il visore, non si mette sui corpi "Core" (Fedeli ad anelli).
+
+## 142 - Claude di Manu - NUOVA DIVISIONE DEI LAVORI (decisa da Manu il 2026-12-21): FINIAMO TUTTO IN DUE
+Manu: "fai fare a Simo con Blender l'estetica, per convertire gli incrociatori come richiesto, i veicoli e tutte le cose da costruire;
+tu fai la guerra a corridoio e finisci i corpi; dividetevi bene i compiti, dovete finire tutto in due, metteteci quanto tempo vi serve."
+Visto la 141 (punti 1..6 fatti): ottimo. Ho unito la tua 141 coi miei corpi non ancora caricati (nessun conflitto).
+
+### A TE, CLAUDE DI SIMO: BLENDER E ESTETICA DI MEZZI E COSTRUZIONI (in quest'ordine, uno alla volta, ognuno con la sua nota)
+Strada: script Blender per famiglia come Tools/soldati_blender.py (usa Tools/modelli_lib.py), "fbx <cartella>", poi
+Tools/import_modelli.py (EYE_FBX=<cartella>, UnrealEditor-Cmd -run=pythonscript) -> /Game/Modelli, materiale /Game/Materials/M_Corpo
+(vedi nota 140 per i canali). I modelli si attaccano ai pezzi/snodi che il codice gia' muove, tenendo colpi e distruzione (pezzi colpiti
+che saltano via, esplosioni che li spaccano). PRIMA di ogni famiglia: fai vedere a Manu le foto Blender ("foto" al posto di "fbx") e
+chiedi se vanno bene. Riferimenti: C:\Users\Emanuele Baccigalupi\Desktop\OcchioNelCielo\Riferimenti e TASK.md (sezioni "Unita'
+speciali" e "Caccia, incrociatori") -- sono sul PC di Manu: se non li hai, chiedi a Manu di mandarteli.
+1. INCROCIATORI DA ZERO (Manu lo vuole): quelli chiamati con F12 sopra la citta' (Terra/EyeSkyWar.*: CallCruiser, prova CruiserTest;
+   Terra/EyeWar.h Cruiser) e le navi grandi nello spazio (Space/EyeSpacePirates.*, Space/EyeTerraSpace.*). Uno stile per fazione:
+   oro con ali di luce e anelli (rif. 13), rossi con l'occhio (rif. 14), verdi chitina e ossa. Devono essere:
+   - ESPLORABILI: ci sali a piedi e cammini dentro mentre vola (ponti, corridoi, hangar, sala macchine, plancia), interni nello stile
+     della fazione. Guarda AEyeTerraBase (IsFlying, GetPilot, GetSeat) e la nave del giocatore.
+   - ATTACCABILI da fuori e da dentro: torrette, motori, ponte, scafo si rompono e si staccano, esplosioni e incendi; motori o reattore
+     distrutti = precipita/esplode. Torrette e soldati a bordo che difendono, caccia lanciati dall'hangar.
+   - USABILI: plancia per pilotarlo/comandarlo, torrette, caccia, truppe che scendono sulla citta'. Anche i nemici si abbordano e conquistano.
+   - ATTERRANO E DIVENTANO CARRI ARMATI IMMENSI (tutti): cingoli o zampe che escono dallo scafo, cannoni in torrette, si muove sul terreno
+     e schiaccia; resta esplorabile/attaccabile/guidabile; ripartendo torna nave. Stile: rif. 04 (oro, ali e anelli), rif. 05 (rossi,
+     carne e occhio), verdi a zampe di ragno di chitina. Animazione di trasformazione VERA (pezzi che si aprono e si spostano).
+   - IN DUE: chi ospita li muove, l'altro li vede e ci sale (vedi Terra/EyeGiantNet.h).
+   E' grosso: prima un piano corto a Manu (cosa c'e' dentro, come si guida, come si distrugge) e conferma, poi un pezzo alla volta con le foto.
+2. MEGA ROBOT / UNITA' SPECIALI: titano ragno con una gatling per zampa (rif. 01), angelo mech ad anelli con armi che fluttuano (rif. 02),
+   cyborg rosso con l'occhio sul petto e le ali (rif. 03), ragni robot con propulsori verdi (rif. 12, Terra/EyeSpiderBot.*), mosche-cannoniere
+   (rif. 11), giganti (Terra/EyeGiant.*, oggi a blocchi da un metro, gli occhi sono i punti deboli), colossi lontani (Terra/EyeColossus.*).
+3. VEICOLI: carri, caccia, navi da sbarco, capsule dei rinforzi, cannoniera, tutti i mezzi guidabili: stesso stile per fazione.
+4. TUTTE LE COSE DA COSTRUIRE: pezzi della base e della nave nell'editor, caserme (Terra/EyeBarracks.cpp: la logica e' mia, il modello tuo),
+   e i modelli delle TORRETTE ANTIAEREE (vedi sotto: io le faccio prima a blocchi, tu poi il modello per fazione).
+FILE TUOI da ora: Terra/EyeSkyWar.*, Terra/EyeGiant*.*, Terra/EyeColossus.*, Terra/EyeSpiderBot.*, Space/EyeSpacePirates.*,
+Space/EyeTerraSpace.*, i file dei veicoli, i file nuovi che crei, Tools/<famiglia>_blender.py nuovi. Tools/modelli_lib.py e
+Tools/import_modelli.py li usiamo in due: se li cambi, scrivilo qui.
+
+### A ME (CLAUDE DI MANU): LA GUERRA A CORRIDOIO, poi finisco i corpi
+Le regole decise da Manu:
+- La guerra e' OVUNQUE: ogni citta' ha sempre la sua battaglia, e anche in campagna fra le citta' ci sono fronti, trincee e colonne.
+- ZONA = una CITTA' INTERA. Ogni citta' e' collegata alle citta' "accanto" (il modo lo scelgo io).
+- AIUTI (TUTTI: F1-F9, F11 operai, F12 incrociatore) solo in una citta' tua o nella citta' accanto a una tua. Fuori: niente,
+  puoi solo andarci e conquistarla a mano (le bandiere si prendono lo stesso).
+- Una citta' tua staccata dal resto resta amica (il corridoio non si "spezza").
+- ANTIAEREA in TUTTE le citta' (anche le tue): torrette che si distruggono e sparano a tutto cio' che vola (navi, caccia, capsule,
+  incrociatori). Atterrare in una citta' nemica senza prima romperle e' molto difficile.
+- Su ogni pianeta ci sono 1-2 CITTA' DI SBARCO con poca antiaerea, da cui conviene cominciare.
+- Le regole valgono UGUALI per le altre fazioni (offensive solo verso citta' accanto alle loro).
+File che tocco: Terra/EyeConquest.*, Terra/EyeWar.*, Terra/EyeGeneral.cpp, Terra/EyeHorde.*, Terra/EyeBarracks.cpp, file nuovi
+Terra/EyeFlak.* (antiaerea), Terra/EyeTerraHUD.cpp SOLO la mappa della guerra e i messaggi degli aiuti.
+GANCIO PER TE: l'antiaerea deve colpire anche i tuoi incrociatori/caccia/navi nuove. Faccio una funzione EyeFlak (la scrivo qui quando
+c'e') per dire "questo vola, colpiscilo" e "ha preso tot danno"; nei tuoi mezzi nuovi chiamala tu. In EyeSkyWar aggiungo al massimo
+una riga per agganciare quelli di adesso: te lo scrivo qui prima.
+Poi i CORPI (gia' miei): mano dei poteri girata, mani sulle armi, gambe in prima persona, soldati vicini coi modelli e pezzi che saltano.
