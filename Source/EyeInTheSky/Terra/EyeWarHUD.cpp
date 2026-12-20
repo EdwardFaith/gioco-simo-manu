@@ -63,7 +63,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float BoxW = 44.f * U;
 		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
 		const float CX = SW * 0.5f, Y0 = 90.f * U;   // (Claude di Simo) sotto la bussola e i suoi segni (prima li copriva)
-		const float PH = (H.NextFaction >= 0 ? 176.f : 152.f) * U;   // (Manu) +16: la riga delle caserme
+		const float PH = (H.NextFaction >= 0 ? 194.f : 170.f) * U;   // (Manu) +16: la riga delle caserme; (Claude di Manu) +18: i generali IA
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
 		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
@@ -96,7 +96,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		}
 		else
 		{
-			Text(TEXT("ENTRA CON LE TUE TRUPPE: DISTRUGGI LE CASERME NEMICHE, RICOSTRUISCILE COI TUOI OPERAI (F11)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
+			Text(TEXT("PRIMA I GENERATORI (SCUDO GIU'), POI LE CASERME NEMICHE. LE TUE LE RIPARANO I TUOI OPERAI (F11)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
 		}
 		// (Manu) LE CASERME della citta': di chi sono, quante in piedi, rovine e cantieri
 		{
@@ -111,7 +111,22 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			for (int32 s = 0; s < Sides; ++s) { if (Up[s] > 0) { Bt += FString::Printf(TEXT("  %s %d"), SideName(s), Up[s]); } }
 			if (Ruins > 0) { Bt += FString::Printf(TEXT("  ROVINE %d"), Ruins); }
 			if (Sites > 0) { Bt += FString::Printf(TEXT("  CANTIERI %d"), Sites); }
+			int32 Shields = 0;
+			for (const FEyeWarHudPoint& Pt : H.Points) { if (Pt.HP > 0 && Pt.Gen > 0) { ++Shields; } }
+			Bt += FString::Printf(TEXT("   SCUDI ACCESI %d"), Shields);
 			Text(Bt, CX, BY + BoxW + 28.f * U, WGold, 0.5f * U, true);
+			// (Claude di Manu) I GENERALI IA in citta' (e quelli in arrivo): le loro navi sono nel cielo della battaglia
+			FString Gt = TEXT("GENERALI IA QUI:");
+			bool bAnyG = false;
+			for (int32 s = 0; s < 3; ++s)
+			{
+				if (H.Generals[s] + H.GeneralsComing[s] == 0) { continue; }
+				bAnyG = true;
+				Gt += FString::Printf(TEXT("  %s %d"), SideName(s), H.Generals[s]);
+				if (H.GeneralsComing[s] > 0) { Gt += FString::Printf(TEXT(" (+%d IN ARRIVO)"), H.GeneralsComing[s]); }
+			}
+			if (!bAnyG) { Gt += TEXT("  NESSUNO"); }
+			Text(Gt, CX, BY + BoxW + 46.f * U, WBone, 0.48f * U, true);
 		}
 		// i segni sopra le caserme vicine: il nome, la vita (o le rovine, o il cantiere)
 		for (const FEyeWarHudPoint& Pt : H.Points)
@@ -127,6 +142,22 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				Text(Lab, Sc.X, Sc.Y - 16.f * U, Pt.Owner == Mine ? FLinearColor::White : C, 0.46f * U, true);
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Sc.X - BW2 * 0.5f, Sc.Y, BW2, 6.f * U);
 				DrawRect(C, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.HP / 100.f, 6.f * U);
+				// (Claude di Manu) lo scudo: acceso (col generatore) o giu'
+				const FLinearColor ShC(0.35f, 0.65f, 1.f);
+				if (Pt.Gen > 0) { Text(Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : TEXT("SCUDO ACCESO: COLPISCI IL GENERATORE"), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
+				else if (Pt.GenRepair > 0) { Text(FString::Printf(TEXT("SCUDO GIU' - OPERAI AL GENERATORE %d%%"), Pt.GenRepair), Sc.X, Sc.Y + 9.f * U, WGold, 0.4f * U, true); }
+				else { Text(Pt.Owner == Mine ? TEXT("SCUDO GIU': F11 MANDA GLI OPERAI") : TEXT("SCUDO GIU': ORA SI PUO' DISTRUGGERE"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
+				// il segno sul generatore (vicino)
+				if (Pt.Gen > 0 && Pt.Dist < 16000.f)
+				{
+					const FVector Gs = Canvas->Project(Pt.Generator + FVector(0.f, 0.f, 650.f));
+					if (Gs.Z > 0.f && Gs.X > 0.f && Gs.X < SW && Gs.Y > Y0 + PH + 20.f * U && Gs.Y < SH)
+					{
+						Text(TEXT("GENERATORE"), Gs.X, Gs.Y - 14.f * U, ShC, 0.4f * U, true);
+						DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Gs.X - 40.f * U, Gs.Y, 80.f * U, 5.f * U);
+						DrawRect(ShC, Gs.X - 40.f * U, Gs.Y, 80.f * U * Pt.Gen / 100.f, 5.f * U);
+					}
+				}
 			}
 			else if (Pt.Builder >= 0)
 			{
@@ -151,7 +182,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		Text(Tr, CX, BY + BoxW + 12.f * U, WBone, 0.53f * U, true);
 		if (H.NextFaction >= 0)
 		{
-			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 48.f * U, SideColor(H.NextFaction), 0.56f * U, true);
+			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 66.f * U, SideColor(H.NextFaction), 0.56f * U, true);
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---

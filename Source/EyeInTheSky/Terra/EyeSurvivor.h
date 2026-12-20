@@ -355,6 +355,9 @@ public:
 	const FString& GetUsePrompt() const { return UsePrompt; }
 	/** Risvegliarsi dopo la morte: al letto (se c'e'), con meta' dello zaino. */
 	void Respawn();
+	/** (Claude di Manu) CAMBIO DI FAZIONE a partita iniziata: la fazione nuova e' gia' scelta (UEyeSessions::SetFaction);
+	 *  si riparte da zero (punti, missioni, armi di base) nella capitale della fazione nuova. false: non ora (in navetta). */
+	bool RestartAsFaction();
 	/** All'inizio, nella metro: il fuoco, il letto nella tenda, il baule. */
 	void MakeStartCamp();
 	bool bCampMade = false;

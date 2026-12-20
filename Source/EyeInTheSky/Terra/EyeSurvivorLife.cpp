@@ -20,6 +20,7 @@
 #include "Space/EyeSpaceHazards.h"
 #include "Space/EyeSpacePirates.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeMissions.h"
 #include "Net/EyeMenu.h"
 #include "Core/EyeAssets.h"
 
@@ -2607,6 +2608,50 @@ void AEyeSurvivor::Respawn()
 	}
 	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : (BirthPoint.Z > 0.f ? TEXT("TI SVEGLI NELLA TUA CAPITALE. ") : TEXT("TI SVEGLI DOVE SEI NATO. "))) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
+}
+
+bool AEyeSurvivor::RestartAsFaction()
+{
+	// (Claude di Manu) CAMBIO DI FAZIONE: come nei giochi di guerra online, chi passa dall'altra parte riparte da recluta.
+	// Il mondo (la guerra, le citta', la nave-casa) resta com'e': e' di tutti.
+	if (bRemote) { return false; }
+	if (AEyeWingShip::PilotedBy(this))
+	{
+		ShowMessage(TEXT("PRIMA SCENDI DALLA NAVETTA, POI CAMBI FAZIONE"), 3.f, true);
+		return false;
+	}
+	if (AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this); HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
+	if (AEyeTerraSpace::SpaceAlpha(this) > 0.01f) { AEyeTerraSpace::ForgetFreeOrbit(this); }
+	// da zero: punti e missioni della fazione, armi di base in tutti i posti
+	EyeMissions::Restart();
+	for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(-1, s); }
+	if (GConfig)
+	{
+		for (const TCHAR* K : { TEXT("FactionPoints"), TEXT("Loadout") }) { GConfig->RemoveKey(TEXT("EyeInTheSky"), K, GGameUserSettingsIni); }
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	for (int32 g = 0; g < NumGuns; ++g)
+	{
+		if (Guns[g].bMelee) { continue; }
+		Guns[g].Ammo = Guns[g].Mag;
+		Guns[g].Reserve = FMath::Max(Guns[g].Reserve, Guns[g].MaxReserve);
+	}
+	// la capitale della fazione nuova: si aspetta che il posto sia pronto e si appoggiano i piedi (come alla nascita)
+	ChooseBirthPoint();
+	bCampMade = false;
+	bWorldReady = false;
+	ReadyWait = 0.f;
+	bDead = false;
+	Health = 100.f;
+	LastHitBy.Reset();
+	RestoreLimbs();
+	Hunger = FMath::Max(Hunger, 70.f);
+	Thirst = FMath::Max(Thirst, 70.f);
+	if (const UEyeSessions* Ses = UEyeSessions::Get(this)) { Faction = (uint8)Ses->GetFaction(); }
+	RefreshViewModel();
+	ShowMessage(FString::Printf(TEXT("ORA SEI DEI %s. SI RIPARTE DA RECLUTA NELLA TUA NUOVA CAPITALE."), EyeFaction::Name(Faction)), 6.f, true);
+	UE_LOG(LogTemp, Display, TEXT("EyeFactionChange: ora fazione %d, rinato a %s"), (int32)Faction, *GetActorLocation().ToCompactString());
+	return true;
 }
 
 void AEyeSurvivor::MakeStartCamp()

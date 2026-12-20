@@ -118,6 +118,11 @@ public:
 	bool IsFriendly() const { return bFriendly; }
 	/** (Claude di Simo) attaccata dal giocatore: da ora spara anche nello spazio */
 	void Provoke() { bProvoked = true; }
+	/** (Claude di Manu) LA NAVE DI UN GENERALE IA (Terra/EyeAdmirals.cpp): il suo nome sopra; Station non zero = di guardia
+	 *  sopra una battaglia (gira li', caccia le navi nemiche, e' gestita dalla guerra); bWar = in guerra, spara per prima. */
+	void SetGeneral(int32 Id, const FVector& Station, const FString& Name, bool bWar);
+	int32 GetGeneralId() const { return GeneralId; }
+	bool IsBattleGeneral() const { return GeneralId >= 0 && !GenStation.IsZero(); }
 	/** La nave pirata nemica piu' vicina (di un'altra fazione), entro Range. */
 	AEyeSpacePirateShip* FindFoe(float Range) const;
 	bool IsDockedToHome() const { return bDockedNow; }
@@ -188,6 +193,9 @@ private:
 	int32 Faction = 0;
 	bool bFriendly = false;
 	bool bProvoked = false;   // (Claude di Simo) nello spazio le fazioni nemiche sparano solo se provocate
+	int32 GeneralId = -1;     // (Claude di Manu) la nave di un generale IA
+	FVector GenStation = FVector::ZeroVector;
+	FString GenName;
 	bool bRecolored = false;
 	FVector BroadsideAt = FVector::ZeroVector;   // dove punta la bordata in corso
 	float Time = 0.f;

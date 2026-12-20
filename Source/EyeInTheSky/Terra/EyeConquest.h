@@ -89,6 +89,12 @@ namespace EyeConquest
 	EYEINTHESKY_API int32 PointOwner(const UObject* Ctx, int32 Point);
 	/** (Manu) La vita della caserma del punto, 0..100 (0 = distrutta: rovine o cantiere). */
 	EYEINTHESKY_API int32 BarracksHP(const UObject* Ctx, int32 Point);
+	/** (Claude di Manu) Il generatore dello scudo della caserma, 0..100 (0 = spento: la caserma si puo' rompere). */
+	EYEINTHESKY_API int32 GeneratorHP(const UObject* Ctx, int32 Point);
+	/** Il generatore spento che gli operai stanno riparando: quanto manca, 0..99 (0 = nessuno ci lavora). */
+	EYEINTHESKY_API int32 GeneratorRepair(const UObject* Ctx, int32 Point);
+	/** La caserma e' protetta dallo scudo (in piedi e col generatore acceso)? */
+	EYEINTHESKY_API bool IsShielded(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
 	EYEINTHESKY_API int32 CityOwner(const UObject* Ctx, int32 City);
 	/** Chi governa (chi tiene il palazzo del governo; se non c'e', chi ha piu' punti). */

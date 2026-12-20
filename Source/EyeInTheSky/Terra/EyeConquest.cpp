@@ -181,6 +181,26 @@ namespace EyeConquest
 		return (S && S->Barracks.IsValidIndex(Point)) ? (int32)S->Barracks[Point] : 100;
 	}
 
+	// (Claude di Manu) il valore del generatore: 1..100 acceso (la sua vita), 0 spento, 101..199 spento e in riparazione
+	int32 GeneratorHP(const UObject* Ctx, int32 Point)
+	{
+		const FEyeNetConquest* S = State(Ctx);
+		const int32 G = (S && S->Generators.IsValidIndex(Point)) ? (int32)S->Generators[Point] : 100;
+		return G <= 100 ? G : 0;
+	}
+
+	int32 GeneratorRepair(const UObject* Ctx, int32 Point)
+	{
+		const FEyeNetConquest* S = State(Ctx);
+		const int32 G = (S && S->Generators.IsValidIndex(Point)) ? (int32)S->Generators[Point] : 100;
+		return G > 100 ? G - 100 : 0;
+	}
+
+	bool IsShielded(const UObject* Ctx, int32 Point)
+	{
+		return BarracksHP(Ctx, Point) > 0 && GeneratorHP(Ctx, Point) > 0;
+	}
+
 	int32 PointOwner(const UObject* Ctx, int32 Point)
 	{
 		if (const FEyeNetConquest* S = State(Ctx); S && S->Owners.IsValidIndex(Point)) { return S->Owners[Point]; }

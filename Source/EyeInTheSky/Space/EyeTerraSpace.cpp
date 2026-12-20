@@ -1196,6 +1196,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 		float ActorT = 2.f;
 		FVector ActorAt = FVector::ZeroVector;
 		AActor* ActorWho = nullptr;
+		int32 HordeId = -1;   // (Claude di Manu) un carro o un soldato della folla delle battaglie preso in pieno
 		if (B.bFromPlayer && B.Life > 0.02f)
 		{
 			const float Len = Step.Size();
@@ -1228,6 +1229,15 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			{
 				const float T = Hr.Distance / Len;
 				if (T < ActorT) { ActorT = T; ActorAt = Hr.ImpactPoint; ActorWho = Hr.GetActor(); }
+			}
+			// (Claude di Manu) LA FOLLA DELLE BATTAGLIE (carri compresi): prima la palla ci passava attraverso e scoppiava
+			// a terra, e un carro da 1800 punti vita reggeva 10 cannonate. Ora il primo sulla traiettoria la ferma.
+			FVector HordeHit;
+			int32 HId = -1;
+			if (Len > 1.f && AEyeHorde::RayHit(this, B.Pos, Dir, Len, HordeHit, HId))
+			{
+				const float T = FVector::Dist(B.Pos, HordeHit) / Len;
+				if (T < ActorT) { ActorT = T; ActorAt = HordeHit; ActorWho = nullptr; HordeId = HId; }
 			}
 		}
 		for (int32 k = 1; k <= N && !bHit; ++k)
@@ -1288,6 +1298,13 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 						Ev.HitInfo.Location = ActorAt;
 						ActorWho->TakeDamage(Ev.Damage, Ev, P ? P->GetController() : nullptr, P);
 						UE_LOG(LogTemp, Display, TEXT("EyeBall: preso in pieno %s"), *ActorWho->GetName());
+					}
+					else if (HordeId >= 0)
+					{
+						// cannone: un carro salta con 2 colpi; laser (piu' veloce): 6 colpi
+						const bool bLaserBall = B.Vel.Size() > 25000.f;
+						AEyeHorde::HitUnit(this, HordeId, bLaserBall ? 320.f : 1000.f, ActorAt, P);
+						UE_LOG(LogTemp, Display, TEXT("EyeBall: preso in pieno il soldato/carro %d della folla"), HordeId);
 					}
 					W->Detonate(ActorAt, 360.f, 240.f, P);
 					if (P) { P->MarkHit(false); }
@@ -1483,7 +1500,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		bWasInSpace = false;
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
-			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0)) { continue; }
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0) || Pi->IsBattleGeneral()) { continue; }
 			Pi->Destroy();
 		}
 		NextPirate = FMath::Max(NextPirate, SpaceTime + 180.f);
@@ -1498,7 +1515,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	// se ti posi (o ti allontani troppo) i pirati spariscono oltre le nuvole
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
-		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || (Pi->IsCapital() && Pi->IsBreached()))   // (Claude di Simo) il reattore della corazzata deve finire di saltare
+		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || (Pi->IsCapital() && Pi->IsBreached()) || Pi->IsBattleGeneral())   // (Claude di Simo) il reattore della corazzata deve finire di saltare; (Claude di Manu) le navi dei generali le tiene la guerra
 		{
 			continue;
 		}
@@ -1516,7 +1533,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		bool bLeft = false;
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
-			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling()) { continue; }
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->IsBattleGeneral()) { continue; }
 			Pi->Destroy();
 			bLeft = true;
 		}
@@ -1529,8 +1546,15 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		const int32 Mine = P ? P->GetFaction() : 0;
 		const int32 F1 = FMath::RandRange(0, 2);
 		// (Edward) a volte la flotta ha un INCROCIATORE: una nave grande, con gli interni e il ponte dove si atterra (alleato) o si abborda (nemico)
-		SpawnPirate(false, F1, FMath::FRand() < 0.4f);
-		if (FMath::FRand() < 0.5f) { SpawnPirate(false, (F1 + FMath::RandRange(1, 2)) % 3); }
+		// (Claude di Manu) sono le flotte dei GENERALI IA in viaggio: il loro nome sopra; abbatterle sconfigge il generale
+		auto AsGeneral = [this](AEyeSpacePirateShip* Sh)
+		{
+			AEyeWar* W = AEyeWar::Get(this);
+			const int32 Id = (Sh && W) ? W->PickTravelingGeneral(Sh->GetFaction()) : -1;
+			if (Id >= 0) { Sh->SetGeneral(Id, FVector::ZeroVector, AEyeWar::AiGeneralName(Id), false); }
+		};
+		AsGeneral(SpawnPirate(false, F1, FMath::FRand() < 0.4f));
+		if (FMath::FRand() < 0.5f) { AsGeneral(SpawnPirate(false, (F1 + FMath::RandRange(1, 2)) % 3)); }
 		(void)Mine;
 		NextPirate = SpaceTime + (A > 0.85f ? 110.f : 150.f);
 	}

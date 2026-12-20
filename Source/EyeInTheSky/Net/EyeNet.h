@@ -200,6 +200,11 @@ public:
 	void SetFaction(int32 F);
 	/** Messaggio da mostrare nel menu (errori, stato). */
 	FString Status;
+	/** (Claude di Manu) LA MEMORIA IN DUE: chi ospitava e' uscito; chi resta riapre subito la partita da solo con la sua
+	 *  copia della storia (e l'altro rientra da lui). */
+	bool bContinueAsHost = false;
+	/** Da dire nel gioco appena riaperta la partita. */
+	bool bTellContinued = false;
 
 private:
 	void OnCreateDone(FName Name, bool bOk);

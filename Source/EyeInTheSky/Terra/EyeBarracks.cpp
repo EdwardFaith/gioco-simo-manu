@@ -20,6 +20,10 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeWingShip.h"
+#include "Space/EyeSpacePirates.h"
+#include "EngineUtils.h"
+#include "Terra/EyeTerraBase.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Engine/World.h"
@@ -345,6 +349,109 @@ namespace
 	{
 		return (Pt.Kind == EPointKind::Government && L.Cities[Pt.City].City.Radius > 380.f) ? 1.4f : 1.f;
 	}
+
+	// ------------------------------------------------------------------
+	// (Claude di Manu) LE DIFESE DELLA CASERMA. Spunto (solo l'idea) dalle basi di PlanetSide 2: lo SCUDO protegge l'edificio,
+	// lo alimenta un GENERATORE fuori dallo scudo; finche' il generatore e' acceso la caserma non si rompe. I RIPARATORI
+	// (gli operai di chi la tiene) riaccendono il generatore se nessuno li ferma. Accanto, la CONTRAEREA spara alle navi.
+	// Cosi' una citta' non si spiana in un minuto: prima i generatori (a terra), poi le caserme, e intanto tenere lontani
+	// gli operai nemici.
+	// ------------------------------------------------------------------
+	constexpr float GenSide = 1350.f;       // il generatore e la contraerea: ai due fianchi della caserma (cm, per la scala)
+	constexpr float FlakRange = 32000.f;    // la contraerea spara alle navi entro 320 m
+	constexpr float ShieldRX = 1150.f, ShieldRZ = 1950.f;
+
+	float GenMax(const FPoint& Pt) { return Pt.BarracksMaxHP() * 0.35f; }
+
+	FLinearColor FactionMetal(int32 Style)
+	{
+		return Style == 1 ? FLinearColor(0.82f, 0.78f, 0.7f) : (Style == 2 ? FLinearColor(0.07f, 0.14f, 0.05f) : (Style == 0 ? FLinearColor(0.07f, 0.065f, 0.07f) : FLinearColor(0.3f, 0.2f, 0.12f)));
+	}
+
+	/** Il generatore: base, quattro colonne con le bobine, il nucleo che brilla del colore della fazione. Rotto: nero, a pezzi. */
+	void PaintGenerator(UEyeBlockMesh* M, int32 Style, bool bBroken)
+	{
+		FPainter P;
+		P.M = M;
+		const FLinearColor Glow = SideColor(Style), Metal = FactionMetal(Style), Dark(0.03f, 0.03f, 0.035f);
+		const float GE = bBroken ? 0.f : 2.5f;
+		P.Box(0, 0, 40, 320, 320, 80, Dark, 0.f, 3);
+		P.Box(0, 0, 110, 230, 230, 60, Metal, 0.f, 3);
+		for (const float Sx : { -1.f, 1.f }) for (const float Sy : { -1.f, 1.f })
+		{
+			P.Box(Sx * 85, Sy * 85, 270, 50, 50, 260, Metal, 0.f, 3);
+			P.Box(Sx * 85, Sy * 85, 200, 75, 75, 30, Glow, GE, 0);
+			P.Box(Sx * 85, Sy * 85, 340, 75, 75, 30, Glow, GE, 0);
+		}
+		if (!bBroken) { P.Blob(0, 0, 290, 70, 70, 95, Glow, 7.f, 0, false, 0.f, false); }
+		P.Box(0, 0, 425, 250, 250, 40, Metal, 0.f, 3);
+		P.Box(0, 0, 475, 70, 70, 60, Glow, bBroken ? 0.f : 5.f, 0);
+		// le strisce di pericolo alla base (si vede da lontano che e' un bersaglio)
+		for (int32 k = -2; k <= 2; ++k) { P.Box(k * 60, -165, 40, 30, 12, 70, FLinearColor(1.f, 0.7f, 0.05f), 0.6f, 0); P.Box(k * 60, 165, 40, 30, 12, 70, FLinearColor(1.f, 0.7f, 0.05f), 0.6f, 0); }
+		if (bBroken)
+		{
+			TArray<FIntVector> Gone;
+			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { if (It.Key.Z > 6 && Rnd01(It.Key.X, It.Key.Y, It.Key.Z, 77u) > 0.25f) { Gone.Add(It.Key); } }
+			for (const FIntVector& K : Gone) { M->Cells.Remove(K); }
+			M->Scorch(0.6f);
+		}
+	}
+
+	/** La contraerea: la base fissa, la torretta coi due cannoni lunghi verso +X (la mesh intera gira verso il bersaglio). */
+	void PaintFlak(UEyeBlockMesh* M, int32 Style)
+	{
+		FPainter P;
+		P.M = M;
+		const FLinearColor Glow = SideColor(Style), Metal = FactionMetal(Style), Dark(0.035f, 0.035f, 0.04f);
+		P.Box(0, 0, 40, 380, 380, 80, Dark, 0.f, 3);
+		P.Box(0, 0, 150, 170, 170, 140, Metal, 0.f, 3);
+		P.Box(0, 0, 290, 280, 240, 150, Metal, 0.f, 3);
+		P.Box(0, 0, 370, 290, 250, 20, Glow, 1.5f, 0);
+		for (const float Sy : { -1.f, 1.f })
+		{
+			P.Box(260, Sy * 65, 300, 380, 45, 45, Dark, 0.f, 3);
+			P.Box(460, Sy * 65, 300, 40, 55, 55, Glow, 3.f, 0);
+		}
+		P.Box(-120, 0, 330, 60, 160, 90, Dark, 0.f, 3);   // il radar dietro
+	}
+
+	/** Lo scudo: una cupola di linee d'energia attorno alla caserma (cubetti da 1 m accesi, un reticolo). */
+	void PaintShield(UEyeBlockMesh* M, int32 Style, float Scale)
+	{
+		const float R = M->Res;
+		const float RX = ShieldRX * Scale, RZ = ShieldRZ * Scale;
+		const FLinearColor C = SideColor(Style) * 0.3f + FLinearColor(0.12f, 0.35f, 0.9f) * 0.7f;
+		UEyeBlockMesh::FCell Cell;
+		Cell.Color = C;
+		Cell.Emissive = 1.4f;
+		const int32 NX = FMath::CeilToInt(RX / R), NZ = FMath::CeilToInt(RZ / R);
+		for (int32 z = 0; z <= NZ; ++z) for (int32 y = -NX; y <= NX; ++y) for (int32 x = -NX; x <= NX; ++x)
+		{
+			const FVector Pc = (FVector(x, y, z) + 0.5f) * R;
+			const float D = FMath::Sqrt(FMath::Square(Pc.X / RX) + FMath::Square(Pc.Y / RX) + FMath::Square(Pc.Z / RZ));
+			if (FMath::Abs(D - 1.f) > R / RX * 0.5f) { continue; }
+			// un reticolo rado (linee sottili ogni 3 m): si vede che c'e', ma si vede attraverso
+			const int32 Lines = (((x % 6) + 6) % 6 == 0 ? 1 : 0) + (((y % 6) + 6) % 6 == 0 ? 1 : 0) + (((z % 6) + 6) % 6 == 0 ? 1 : 0);
+			if (Lines < 2) { continue; }
+			M->Cells.Add(FIntVector(x, y, z), Cell);
+		}
+	}
+}
+
+FVector AEyeWar::GeneratorFeet(int32 Point) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point)) { return FVector::ZeroVector; }
+	const FPoint& Pt = L->Points[Point];
+	return Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).RotateVector(FVector(-150.f, GenSide * ScaleOf(*L, Pt), 0.f));
+}
+
+FVector AEyeWar::FlakFeet(int32 Point) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point)) { return FVector::ZeroVector; }
+	const FPoint& Pt = L->Points[Point];
+	return Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).RotateVector(FVector(-150.f, -GenSide * ScaleOf(*L, Pt), 0.f));
 }
 
 // ----------------------------------------------------------------------
@@ -356,6 +463,8 @@ void AEyeWar::DamageBarracks(FEyeNetConquest& S, int32 Point, float Damage, int3
 	if (!L || !L->Points.IsValidIndex(Point) || !S.Barracks.IsValidIndex(Point) || S.Barracks[Point] == 0 || Damage <= 0.f) { return; }
 	const int32 Own = S.Owners[Point];
 	if (BySide == Own) { return; }   // le proprie non si rompono
+	// (Claude di Manu) LO SCUDO: col generatore acceso la caserma non si rompe
+	if (S.Generators.IsValidIndex(Point) && S.Generators[Point] > 0 && S.Generators[Point] <= 100) { return; }
 	const FPoint& Pt = L->Points[Point];
 	const float Max = Pt.BarracksMaxHP();
 	float& HP = BarracksHPF.FindOrAdd(Point, Max * S.Barracks[Point] / 100.f);
@@ -381,9 +490,49 @@ void AEyeWar::DamageBarracks(FEyeNetConquest& S, int32 Point, float Damage, int3
 	UE_LOG(LogTemp, Display, TEXT("EyeBarracks: distrutta la caserma %s (punto %d) dei %s, da %d"), *Pt.Name, Point, SideName(Own), BySide);
 }
 
+void AEyeWar::DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point) || !S.Generators.IsValidIndex(Point) || !S.Barracks.IsValidIndex(Point) || S.Barracks[Point] == 0 || Damage <= 0.f) { return; }
+	const int32 Own = S.Owners[Point];
+	if (BySide == Own) { return; }
+	uint8& G = S.Generators[Point];
+	if (G == 0) { return; }
+	const FPoint& Pt = L->Points[Point];
+	const float Max = GenMax(Pt);
+	if (G > 100)
+	{
+		// spento e in riparazione: i colpi rovinano il lavoro degli operai
+		float& Pr = GenHPF.FindOrAdd(Point, (float)(G - 100));
+		Pr -= Damage / Max * 100.f;
+		if (Pr <= 0.f) { G = 0; GenHPF.Remove(Point); }
+		else { G = (uint8)(101 + FMath::Min(98, FMath::FloorToInt(Pr))); }
+		return;
+	}
+	float& HP = GenHPF.FindOrAdd(Point, Max * G / 100.f);
+	HP -= Damage;
+	if (HP > 0.f)
+	{
+		G = (uint8)FMath::Clamp(FMath::CeilToInt(HP / Max * 100.f), 1, 100);
+		return;
+	}
+	// SPENTO: lo scudo cade, la caserma ora si puo' rompere
+	G = 0;
+	GenHPF.Remove(Point);
+	if (BySide >= 0 && BySide < Sides)
+	{
+		if (FEyeNetCityRound* R = S.Rounds.FindByPredicate([&Pt](const FEyeNetCityRound& X) { return X.City == Pt.City; }); R && R->Left > 0.f) { R->Score(BySide) += 100; }
+	}
+	Announce(FString::Printf(TEXT("SALTATO IL GENERATORE DELLA CASERMA %s DEI %s: LO SCUDO E' GIU'!"), *Pt.Name, SideName(Own)), Pt.BarracksFeet(), L->Cities[Pt.City].BattleRadius() + 30000.f);
+	UE_LOG(LogTemp, Display, TEXT("EyeBarracks: generatore spento alla caserma %s (punto %d), da %d"), *Pt.Name, Point, BySide);
+}
+
 void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 {
-	if (FEyeNetConquest* S = BarrState(this); S && S->Owners.Num()) { DamageBarracks(*S, Point, FMath::Min(Damage, 600.f), BySide); }
+	FEyeNetConquest* S = BarrState(this);
+	if (!S || !S->Owners.Num()) { return; }
+	if (Point & GenBit) { DamageGenerator(*S, Point & ~GenBit, FMath::Min(Damage, 600.f), BySide); return; }   // (Claude di Manu) il generatore
+	DamageBarracks(*S, Point, FMath::Min(Damage, 600.f), BySide);
 }
 
 void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Damage)
@@ -404,6 +553,14 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 		// le esplosioni sono la cosa che rompe di piu' le caserme (chi ha sparato non si sa: nessuno e' immune tranne nessuno)
 		const float F = 1.f - D / Reach;
 		DamageBarracks(*S, p, Damage * 3.f * F, -1);
+	}
+	// (Claude di Manu) e i generatori degli scudi (fuori dalla cupola: un bersaglio piccolo, da prendere vicino)
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		const float D = FMath::Max(0.f, FVector::Dist(Center, GeneratorFeet(p) + FVector(0.f, 0.f, 250.f)) - 200.f);
+		const float Reach = Radius * 2.f + 100.f;
+		if (D > Reach) { continue; }
+		DamageGenerator(*S, p, Damage * 2.f * (1.f - D / Reach), -1);
 	}
 }
 
@@ -426,7 +583,39 @@ void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
 			int32 Att = 0, Best = -1;
 			for (int32 s = 0; s < Sides; ++s) { if (s != Own) { Att += Fi[s]; if (Best < 0 || Fi[s] > Fi[Best]) { Best = s; } } }
 			const float Push = Att - Fi[Own] * 0.5f;
-			if (Att > 0 && Push > 0.f) { DamageBarracks(S, p, FMath::Min(Push, 40.f) * 5.f * Dt, Best); }
+			// (Claude di Manu) con lo scudo acceso i nemici se la prendono col generatore; spento, con la caserma
+			const bool bShield = S.Generators.IsValidIndex(p) && S.Generators[p] > 0 && S.Generators[p] <= 100;
+			if (Att > 0 && Push > 0.f)
+			{
+				if (bShield) { DamageGenerator(S, p, FMath::Min(Push, 40.f) * 4.f * Dt, Best); }
+				else { DamageBarracks(S, p, FMath::Min(Push, 40.f) * 5.f * Dt, Best); }
+			}
+			// I RIPARATORI: gli operai di chi la tiene, attorno, riparano il generatore (se i nemici non sono troppi)
+			if (S.Barracks[p] > 0 && S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && Wo[Own] > 0 && Att <= Fi[Own] + 2)
+			{
+				uint8& G = S.Generators[p];
+				const float Rate = 0.4f * FMath::Min(Wo[Own], 8) * Dt * (FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest")) ? 4.f : 1.f);   // % al secondo
+				if (G == 0 || G > 100)
+				{
+					float& Pr = GenHPF.FindOrAdd(p, G > 100 ? (float)(G - 100) : 0.f);
+					Pr += Rate;
+					if (Pr >= 100.f)
+					{
+						G = 100;
+						GenHPF.Remove(p);
+						Announce(FString::Printf(TEXT("GLI OPERAI DEI %s HANNO RIACCESO LO SCUDO DELLA CASERMA %s"), SideName(Own), *Pt.Name), Pt.BarracksFeet(), CI.BattleRadius() + 30000.f);
+					}
+					else { G = (uint8)(101 + FMath::Min(98, FMath::FloorToInt(Pr))); }
+				}
+				else
+				{
+					const float Max = GenMax(Pt);
+					float& HP = GenHPF.FindOrAdd(p, Max * G / 100.f);
+					HP = FMath::Min(Max, HP + Max * Rate * 2.f / 100.f);
+					G = (uint8)FMath::Clamp(FMath::CeilToInt(HP / Max * 100.f), 1, 100);
+					if (G >= 100) { GenHPF.Remove(p); }
+				}
+			}
 			continue;
 		}
 		// LE ROVINE: il cantiere di chi ha piu' operai qui (fermo se ci sono nemici armati attorno)
@@ -469,9 +658,14 @@ int32 AEyeWar::NearestRuin(int32 City, const FVector& At, int32 ForSide) const
 	float BestD = 1e18f;
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
-		if (BarracksHP(this, p) > 0) { continue; }
 		float D = FVector::DistSquared2D(L->Points[p].BarracksFeet(), At);
-		if (PointOwner(this, p) == ForSide) { D *= 0.6f; }   // prima le proprie
+		if (BarracksHP(this, p) > 0)
+		{
+			// (Claude di Manu) anche i generatori spenti o malridotti delle proprie caserme: prima di tutto (senza scudo la caserma cade)
+			if (PointOwner(this, p) != ForSide || EyeConquest::GeneratorHP(this, p) >= 60) { continue; }
+			D *= 0.4f;
+		}
+		else if (PointOwner(this, p) == ForSide) { D *= 0.6f; }   // prima le proprie
 		if (D < BestD) { BestD = D; Best = p; }
 	}
 	(void)ForSide;
@@ -492,6 +686,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 		if (PointOwner(this, It.Key) == IgnoreSide) { continue; }
 		float D = 0.f;
 		if (V.Mesh->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key; }
+		// (Claude di Manu) il generatore acceso: il punto col segno GenBit
+		if (V.Gen && V.GenMode == 0 && V.Gen->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | GenBit; }
 	}
 	if (OutPoint < 0) { return false; }
 	OutHit = Start + Dir * Best;
@@ -503,8 +699,29 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	AEyeWar* W = Get(Ctx);
 	if (!W) { return; }
 	// subito: le schegge e un buchetto nel muro (il danno vero lo decide chi ospita)
-	if (FBarracksVis* V = W->BarracksVis.Find(Point); V && V->Mesh) { V->Mesh->Blast(At, Damage > 60.f ? 70.f : 30.f, true); }
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx)) { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
+	const bool bGen = (Point & GenBit) != 0;
+	const int32 P = Point & ~GenBit;
+	const bool bShielded = !bGen && EyeConquest::IsShielded(Ctx, P);
+	if (FBarracksVis* V = W->BarracksVis.Find(P))
+	{
+		if (bGen) { if (V->Gen) { V->Gen->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
+		else if (!bShielded && V->Mesh) { V->Mesh->Blast(At, Damage > 60.f ? 70.f : 30.f, true); }
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx))
+	{
+		if (bShielded)
+		{
+			// (Claude di Manu) il colpo si spegne sullo scudo: lampo azzurro
+			FX->Sparks(At, FVector::UpVector, 8, FLinearColor(0.3f, 0.6f, 1.f), 900.f);
+			FX->Flash(At, FLinearColor(0.3f, 0.6f, 1.f), 6.f, 500.f, 0.12f);
+			if (W->Time - W->ShieldMsgT > 5.f)
+			{
+				W->ShieldMsgT = W->Time;
+				if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx)) { Me->ShowMessage(TEXT("SCUDO ATTIVO: PRIMA DISTRUGGI IL GENERATORE ACCANTO ALLA CASERMA (IL PILONE CHE BRILLA)"), 3.5f, true); }
+			}
+		}
+		else { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
+	}
 	if (EyeNet::IsClient(Ctx))
 	{
 		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f); }
@@ -520,8 +737,11 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius) const
 	{
 		const FBarracksVis& V = It.Value;
 		if (!V.Mesh) { continue; }
-		if (FVector::Dist2D(V.Mesh->GetComponentLocation(), Center) > 1400.f + Radius) { continue; }
+		if (FVector::Dist2D(V.Mesh->GetComponentLocation(), Center) > 2400.f + Radius) { continue; }
 		bAny |= EyeSolid::PushFromBlocks(V.Mesh, Center, Radius);
+		// (Claude di Manu) anche il generatore e la contraerea
+		if (V.Mode == 0 && V.Gen) { bAny |= EyeSolid::PushFromBlocks(V.Gen, Center, Radius); }
+		if (V.Mode == 0 && V.Flak) { bAny |= EyeSolid::PushFromBlocks(V.Flak, Center, Radius); }
 	}
 	return bAny;
 }
@@ -565,7 +785,7 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 		{
 			if (FVector::Dist2D(L->Points[It.Key()].BarracksFeet(), View) > HideDist)
 			{
-				if (It.Value().Mesh) { It.Value().Mesh->DestroyComponent(); }
+				for (UEyeBlockMesh* M : { It.Value().Mesh, It.Value().Gen, It.Value().Shield, It.Value().Flak }) { if (M) { M->DestroyComponent(); } }
 				It.RemoveCurrent();
 			}
 		}
@@ -620,6 +840,7 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 			V.Style = Style;
 			V.ShownBuild = Shown;
 		}
+		UpdateDefenses(V, p, Dt, Me);   // (Claude di Manu) generatore, scudo, contraerea
 		if (V.Mode != 0) { continue; }
 		// in piedi: si sbriciola man mano che perde vita (a colpi di cubetti che volano), poi fumo e fuoco
 		const float Want = 0.45f + 0.55f * HP / 100.f;
@@ -653,6 +874,152 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 			FX->Smoke(Pt.BarracksFeet() + FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), 700.f * Scale), 2, 300.f, FLinearColor(0.09f, 0.085f, 0.08f), 5.f, 140.f);
 			if (HP < 35) { FX->Fireball(Pt.BarracksFeet() + FVector(FMath::FRandRange(-450.f, 450.f), FMath::FRandRange(-450.f, 450.f), FMath::FRandRange(200.f, 650.f) * Scale), 120.f); }
 		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) LE DIFESE (tutti i computer): il generatore, lo scudo, la contraerea che spara alla nave di chi gioca qui
+// ----------------------------------------------------------------------
+void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(p)) { return; }
+	const FPoint& Pt = L->Points[p];
+	if (V.Mode != 0)
+	{
+		// rovine o cantiere: niente difese (si rifanno con la caserma)
+		for (UEyeBlockMesh* M : { V.Gen, V.Shield, V.Flak }) { if (M) { M->SetVisibility(false); } }
+		V.bShieldOn = false;
+		V.GenMode = -1;
+		V.GenStyle = -1;
+		return;
+	}
+	const int32 Own = PointOwner(this, p);
+	const int32 Style = (GStyleTest >= 0 && p == BarrTestPoint) ? GStyleTest : Own;
+	const int32 GHP = EyeConquest::GeneratorHP(this, p);
+	const int32 GMode = GHP > 0 ? 0 : 1;
+	const float Scale = ScaleOf(*L, Pt);
+	auto Make = [&](UEyeBlockMesh*& M, float Res, const FVector& At)
+	{
+		if (M) { return; }
+		M = EyeBlocks::NewMesh(this, GetRootComponent(), Res, true);
+		M->SetWorldLocationAndRotation(At, FRotator(0.f, Pt.BarracksYaw, 0.f));
+	};
+	Make(V.Gen, 25.f, GeneratorFeet(p));
+	Make(V.Flak, 25.f, FlakFeet(p));
+	Make(V.Shield, 50.f, Pt.BarracksFeet());
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	if (V.GenMode != GMode || V.GenStyle != Style)
+	{
+		const int32 Was = V.GenMode;
+		V.Gen->Cells.Reset();
+		PaintGenerator(V.Gen, Style, GMode == 1);
+		V.Gen->Remember();
+		V.Gen->Rebuild();
+		if (V.GenStyle != Style)
+		{
+			V.Flak->Cells.Reset();
+			PaintFlak(V.Flak, Style);
+			V.Flak->Rebuild();
+			V.FlakYaw = Pt.BarracksYaw;
+			V.Shield->Cells.Reset();
+			PaintShield(V.Shield, Style, Scale);
+			V.Shield->Rebuild();
+			V.Shield->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		const FVector GC = GeneratorFeet(p) + FVector(0.f, 0.f, 280.f);
+		if (Was == 0 && GMode == 1 && FX)
+		{
+			FX->Fireball(GC, 380.f);
+			FX->Sparks(GC, FVector::UpVector, 24, FLinearColor(0.3f, 0.6f, 1.f), 1200.f);
+			FX->Flash(Pt.BarracksFeet() + FVector(0.f, 0.f, 900.f * Scale), FLinearColor(0.3f, 0.6f, 1.f), 12.f, 2500.f, 0.4f);   // lo scudo si spegne
+			if (Sfx) { Sfx->Play(TEXT("explosion_near"), GC, 1.f, 1.2f, 9000.f); }
+		}
+		else if (Was == 1 && GMode == 0 && FX)
+		{
+			FX->Flash(GC, SideColor(Style), 20.f, 2500.f, 0.8f);
+			if (Sfx) { Sfx->Play(TEXT("build"), GC, 0.8f, 0.7f, 6000.f); }
+		}
+		V.GenMode = GMode;
+		V.GenStyle = Style;
+	}
+	V.Gen->SetVisibility(true);
+	V.Flak->SetVisibility(true);
+	// lo scudo: acceso col generatore; sfarfalla quando il generatore e' quasi rotto
+	bool bShow = GMode == 0;
+	if (bShow && GHP < 30) { bShow = FMath::FRand() > 0.3f; }
+	if (bShow != V.bShieldOn) { V.Shield->SetVisibility(bShow); V.bShieldOn = bShow; }
+
+	// LA CONTRAEREA: spara alla nave che guida il giocatore di questo computer, se e' di un'altra fazione
+	if (!V.Flak) { return; }
+	AEyeWingShip* WS = Me ? AEyeWingShip::PilotedBy(Me) : nullptr;
+	AEyeTerraBase* HB = AEyeTerraBase::Get(this);
+	FVector Tgt = FVector::ZeroVector;
+	bool bHas = false;
+	if (WS) { Tgt = WS->GetActorLocation(); bHas = true; }
+	else if (Me && HB && HB->IsFlying() && HB->GetPilot() == Me) { Tgt = HB->GetShipCenter(); bHas = true; }
+	const FVector Base = FlakFeet(p) + FVector(0.f, 0.f, 300.f);
+	bool bFoe = Me && !Me->IsDead() && Own != (int32)Me->GetFaction();
+	if (bHas && (!bFoe || (Tgt - Base).Size() > FlakRange || (Tgt - Base).Z < 800.f)) { bHas = false; }
+	// (Claude di Manu) chi ospita: se la nave del giocatore non c'e', spara alle navi dei generali (e ai pirati) delle altre fazioni
+	AEyeSpacePirateShip* ShipTgt = nullptr;
+	if (!bHas && !EyeNet::IsClient(this) && Own >= 0 && Own < 3)
+	{
+		float BestD = FlakRange;
+		for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+		{
+			if (It->IsSinking() || It->IsDisabled() || It->IsCapital() || It->IsDockedToHome() || It->GetFaction() == Own) { continue; }
+			const FVector D = It->GetCenter() - Base;
+			if (D.Z < 800.f || D.Size() > BestD) { continue; }
+			BestD = D.Size();
+			ShipTgt = *It;
+		}
+		if (ShipTgt) { Tgt = ShipTgt->GetCenter(); bHas = true; bFoe = true; }
+	}
+	const FVector To = Tgt - Base;
+	if (!bHas || !bFoe || To.Size() > FlakRange || To.Z < 800.f)
+	{
+		V.FlakYaw += Dt * 6.f;   // gira piano, cerca
+		V.Flak->SetWorldRotation(FRotator(0.f, V.FlakYaw, 0.f));
+		return;
+	}
+	V.FlakYaw = FMath::FixedTurn(V.FlakYaw, To.Rotation().Yaw, 140.f * Dt);
+	V.Flak->SetWorldRotation(FRotator(0.f, V.FlakYaw, 0.f));
+	V.FlakWarnT -= Dt;
+	if (V.FlakWarnT <= 0.f && !ShipTgt)
+	{
+		V.FlakWarnT = 15.f;
+		Me->ShowMessage(FString::Printf(TEXT("CONTRAEREA DEI %s! ALLONTANATI, O FAI CADERE LA CASERMA %s"), SideName(Own), *Pt.Name), 3.f, true);
+	}
+	V.FlakT -= Dt;
+	if (V.FlakT > 0.f) { return; }
+	V.FlakT = FMath::FRandRange(0.9f, 1.6f);
+	const FVector Muzzle = V.Flak->GetComponentTransform().TransformPosition(FVector(480.f, 0.f, 300.f));
+	// la granata scoppia vicino alla nave: piu' e' lontana, piu' sbaglia
+	const float D = To.Size();
+	const FVector Burst = Tgt + FMath::VRand() * FMath::FRandRange(0.f, 350.f + D * 0.035f);
+	if (FX)
+	{
+		FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), 10.f, 1200.f, 0.1f);
+		FX->Smoke(Muzzle, 1, 160.f, FLinearColor(0.2f, 0.2f, 0.2f), 1.5f, 40.f);
+		FEyeParticle Pc;
+		Pc.Pos = Burst;
+		Pc.Size = FVector(420.f);
+		Pc.Life = Pc.MaxLife = 0.16f;
+		Pc.Gravity = 0.f;
+		Pc.Color = FLinearColor(1.f, 0.75f, 0.35f);
+		Pc.Emissive = 60.f;
+		Pc.Flags = EyeFX::Grow | EyeFX::Fade;
+		FX->Spawn(Pc, true);
+		FX->Smoke(Burst, 2, 520.f, FLinearColor(0.04f, 0.04f, 0.04f), 5.f, 0.f);
+	}
+	if (Sfx) { Sfx->Play(TEXT("flak"), Burst, 0.8f, FMath::FRandRange(0.85f, 1.15f), 20000.f); }
+	if (FVector::Dist(Burst, Tgt) < 700.f)
+	{
+		if (ShipTgt) { ShipTgt->TakeHit(Burst, 30.f, 220.f, this); }
+		else if (WS) { WS->TakeHit(8.f, Burst); }
+		else if (HB && HB->IsShipOwner()) { HB->DamageShip(4.f, Burst); }
 	}
 }
 
@@ -702,22 +1069,38 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 		const bool bRay = RayBarracks(Eye, (Pt.BarracksFeet() + FVector(0, 0, 300.f) - Eye).GetSafeNormal(), 10000.f, Hit, Pp, Fac);
 		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: il raggio la trova %d (punto %d)"), bRay ? 1 : 0, Pp);
 		for (int32 k = 0; k < 30 && bRay; ++k) { HitBarracks(this, Pp, 60.f, Hit + FMath::VRand() * 200.f, Fac); }
+		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: con lo scudo acceso la vita resta %d"), BarracksHP(this, BarrTestPoint));
+		// (Claude di Manu) il generatore: a colpi (il raggio lo deve trovare), poi spento del tutto
+		FVector GHit; int32 Gp = -1;
+		const FVector GAt = GeneratorFeet(BarrTestPoint) + FVector(0, 0, 250.f);
+		const bool bGRay = RayBarracks(Eye, (GAt - Eye).GetSafeNormal(), 10000.f, GHit, Gp, Fac);
+		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: il raggio trova il generatore %d (punto %d, segno %d)"), bGRay ? 1 : 0, Gp & ~GenBit, (Gp & GenBit) ? 1 : 0);
+		for (int32 k = 0; k < 10 && bGRay; ++k) { HitBarracks(this, Gp, 60.f, GHit, Fac); }
+		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: generatore %d dopo 10 colpi"), EyeConquest::GeneratorHP(this, BarrTestPoint));
 		T0 = BarrTestT; ++BarrTestStep;
 	}
 	else if (BarrTestStep == 3 && BarrTestT - T0 > 1.f)
 	{
+		Shot(TEXT("0bscudo"));
+		if (FEyeNetConquest* GS = BarrState(this); GS && !EyeNet::IsClient(this)) { DamageGenerator(*GS, BarrTestPoint, 1e6f, -1); }
+		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: generatore spento (%d), scudo giu'"), EyeConquest::GeneratorHP(this, BarrTestPoint));
+		T0 = BarrTestT; ++BarrTestStep;
+	}
+	else if (BarrTestStep == 4 && BarrTestT - T0 > 2.f)
+	{
+		Shot(TEXT("0cgeneratore"));
 		if (!EyeNet::IsClient(this)) { ServerBarracksBlast(L->Points[BarrTestPoint].BarracksFeet() + FVector(500.f, 0.f, 300.f), 600.f, 300.f); }
 		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: vita %d dopo spari ed esplosione"), BarracksHP(this, BarrTestPoint));
 		T0 = BarrTestT; ++BarrTestStep;
 	}
-	else if (BarrTestStep == 4 && BarrTestT - T0 > 3.f) { Shot(TEXT("1ferita")); T0 = BarrTestT; ++BarrTestStep; }
-	else if (BarrTestStep == 5)
+	else if (BarrTestStep == 5 && BarrTestT - T0 > 3.f) { Shot(TEXT("1ferita")); T0 = BarrTestT; ++BarrTestStep; }
+	else if (BarrTestStep == 6)
 	{
 		if (!EyeNet::IsClient(this)) { ServerBarracksBlast(L->Points[BarrTestPoint].BarracksFeet() + FVector(0.f, 0.f, 300.f), 1200.f, 2000.f); }
 		if (BarracksHP(this, BarrTestPoint) <= 0) { UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: distrutta")); T0 = BarrTestT; ++BarrTestStep; }
 	}
-	else if (BarrTestStep == 6 && BarrTestT - T0 > 0.4f && BarrTestT - T0 < 0.6f) { Shot(TEXT("2crollo")); }
-	else if (BarrTestStep == 6 && BarrTestT - T0 > 6.f)
+	else if (BarrTestStep == 7 && BarrTestT - T0 > 0.4f && BarrTestT - T0 < 0.6f) { Shot(TEXT("2crollo")); }
+	else if (BarrTestStep == 7 && BarrTestT - T0 > 6.f)
 	{
 		Stand(BarrTestPoint, 2250.f, 45.f);
 		Shot(TEXT("3rovine"));
@@ -733,7 +1116,7 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 		}
 		T0 = BarrTestT; ++BarrTestStep;
 	}
-	else if (BarrTestStep == 7)
+	else if (BarrTestStep == 8)
 	{
 		// la prova: ogni 4 s una pulizia (esplosioni sui nemici attorno al cantiere, non sui miei)
 		static float ClearT = 0.f;
@@ -762,21 +1145,32 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 		else if (F && F->Progress >= 70) { Shot(TEXT("4cantiere")); T0 = BarrTestT; ++BarrTestStep; }
 		else if (BarrTestT - T0 > 90.f) { UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: il cantiere non va avanti")); Shot(TEXT("4fermo")); FGenericPlatformMisc::RequestExit(false); }
 	}
-	else if (BarrTestStep == 8 && BarracksHP(this, BarrTestPoint) > 0 && BarrTestT - T0 > 1.f)
+	else if (BarrTestStep == 9 && BarracksHP(this, BarrTestPoint) > 0 && BarrTestT - T0 > 1.f)
 	{
 		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: rifatta, ora e' dei %s"), SideName(PointOwner(this, BarrTestPoint)));
 		T0 = BarrTestT; ++BarrTestStep;
 	}
-	else if (BarrTestStep == 9 && BarrTestT - T0 > 2.f) { Stand(BarrTestPoint, 2250.f, 45.f); T0 = BarrTestT; ++BarrTestStep; }
-	else if (BarrTestStep == 10 && BarrTestT - T0 > 1.f) { Shot(TEXT("5nuova")); T0 = BarrTestT; ++BarrTestStep; }
-	else if (BarrTestStep >= 11 && BarrTestStep <= 14 && BarrTestT - T0 > 2.f)
+	else if (BarrTestStep == 10 && BarrTestT - T0 > 2.f) { Stand(BarrTestPoint, 2250.f, 45.f); T0 = BarrTestT; ++BarrTestStep; }
+	else if (BarrTestStep == 11 && BarrTestT - T0 > 1.f) { Shot(TEXT("5nuova")); T0 = BarrTestT; ++BarrTestStep; }
+	else if (BarrTestStep >= 12 && BarrTestStep <= 15 && BarrTestT - T0 > 2.f)
 	{
 		// gli stili delle quattro fazioni, sulla stessa caserma (da davanti, la porta)
-		const int32 Style = BarrTestStep - 11;
+		const int32 Style = BarrTestStep - 12;
 		if (GStyleTest != Style) { GStyleTest = Style; Stand(BarrTestPoint, 2250.f, 45.f); T0 = BarrTestT - 1.f; return; }
 		Shot(*FString::Printf(TEXT("6stile_%d"), Style));
 		T0 = BarrTestT;
 		++BarrTestStep;
 	}
-	else if (BarrTestStep == 15 && BarrTestT - T0 > 1.f) { GStyleTest = -1; FGenericPlatformMisc::RequestExit(false); }
+	else if (BarrTestStep == 16 && BarrTestT - T0 > 1.f)
+	{
+		// (Claude di Manu) le difese da vicino: il generatore (a destra) e la contraerea (a sinistra), la cupola dello scudo
+		GStyleTest = -1;
+		const FPoint& Pt = L->Points[BarrTestPoint];
+		const FVector Fw = FRotator(0.f, Pt.BarracksYaw, 0.f).Vector();
+		Me->Teleport(Pt.BarracksFeet() + Fw * 4200.f + FVector(0.f, 0.f, 60.f));
+		Look(Pt.BarracksFeet() + FVector(0.f, 0.f, 500.f));
+		T0 = BarrTestT; ++BarrTestStep;
+	}
+	else if (BarrTestStep == 17 && BarrTestT - T0 > 2.f) { Shot(TEXT("7difese")); T0 = BarrTestT; ++BarrTestStep; }
+	else if (BarrTestStep == 18 && BarrTestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
 }

@@ -43,6 +43,10 @@ struct FEyeWarHudPoint
 	int32 Builder = -1;
 	float Build = 0.f;
 	FVector Barracks = FVector::ZeroVector;
+	// (Claude di Manu) il generatore dello scudo: vita (0 = spento), la riparazione degli operai, dove sta
+	int32 Gen = 100;
+	int32 GenRepair = 0;
+	FVector Generator = FVector::ZeroVector;
 };
 
 struct FEyeWarHud
@@ -65,6 +69,9 @@ struct FEyeWarHud
 	float RoundLeft = 0.f;
 	int32 Score[4] = { 0, 0, 0, 0 };
 	int32 RoundWinner = 3;
+	// (Claude di Manu) i generali IA in citta' (e quelli in arrivo) di ogni fazione
+	int32 Generals[4] = { 0, 0, 0, 0 };
+	int32 GeneralsComing[4] = { 0, 0, 0, 0 };
 };
 
 namespace EyeGeneral
@@ -153,6 +160,11 @@ public:
 	/** Sul server: danno da un colpo (BySide: chi ha sparato) e da un'esplosione. */
 	void ServerBarracksHit(int32 Point, float Damage, int32 BySide);
 	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
+	/** (Claude di Manu) Dove stanno il generatore dello scudo e la contraerea della caserma del punto (piedi, mondo). */
+	FVector GeneratorFeet(int32 Point) const;
+	FVector FlakFeet(int32 Point) const;
+	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
+	static constexpr int32 GenBit = 1 << 20;
 	/** Le caserme sono solide: spinge fuori la sfera (Terra/EyeSolid). */
 	bool PushBarracks(FVector& Center, float Radius) const;
 	/** La caserma distrutta piu' vicina in una citta' (per gli operai di ForSide: non quelle che un altro sta gia' rifacendo). */
@@ -168,6 +180,22 @@ public:
 	static FVector BaseFeet(const EyeTerra::FPlace& B);
 	int32 DebugLaunchLegion(const FVector& Near);
 	int32 DebugActiveBases() const { return Live.Num(); }
+	// --- (Claude di Manu) I GENERALI IA (Terra/EyeAdmirals.cpp): 60 per fazione, ognuno con la sua flotta ---
+	static constexpr int32 GeneralsPerFaction = 60;
+	/** Al massimo tante navi vere dei generali in una battaglia (divise fra le fazioni che ci sono). */
+	static constexpr int32 MaxGeneralShips = 6;
+	/** Il nome del generale (sempre lo stesso per lo stesso numero, su tutti i computer). */
+	static FString AiGeneralName(int32 Id);
+	static int32 GeneralFaction(int32 Id) { return FMath::Clamp(Id / GeneralsPerFaction, 0, 2); }
+	/** La nave vera di un generale e' stata abbattuta (chi ospita). */
+	void OnGeneralShipSunk(int32 Id);
+	/** Per gli incontri nello spazio: un generale in viaggio di quella fazione (-1 nessuno). */
+	int32 PickTravelingGeneral(int32 Faction) const;
+	/** Quanti generali ha ogni fazione ancora con la flotta (per la mappa). */
+	void GeneralsAlive(int32 Out[3]) const;
+	// --- (Claude di Manu) LA MEMORIA IN DUE: chi entra tiene una copia della storia; se e' piu' recente di quella di chi ospita, vince ---
+	/** Chi ospita: la storia arrivata da chi e' entrato (i byte del suo salvataggio). */
+	void ServerOfferWar(const TArray<uint8>& Data);
 
 private:
 	// --- server ---
@@ -189,6 +217,22 @@ private:
 	int32 PointsOf(const FEyeNetConquest& S, int32 Side) const;
 	void Save() const;
 	bool Load(FEyeNetConquest& S) const;
+	bool LoadBytes(const TArray<uint8>& Data, FEyeNetConquest& S) const;
+	// (Claude di Manu) i generali IA
+	void InitGenerals(FEyeNetConquest& S) const;
+	void UpdateAiGenerals(FEyeNetConquest& S);
+	void LiveGeneralShips(FEyeNetConquest& S, float Dt);
+	int32 HomeCity(int32 Faction) const;
+	TMap<int32, TWeakObjectPtr<class AEyeSpacePirateShip>> GenShips;
+	float GenShipT = 0.f;
+	// (Claude di Manu) la memoria in due (chi e' entrato)
+	void ClientStory(float Dt);
+	void GeneralsTest(float Dt, AEyeSurvivor* Me);
+	float GenTestT = 0.f;
+	int32 GenTestStep = 0;
+	bool bStoryChecked = false;
+	bool bStoryBackup = false;
+	float StorySaveT = 20.f;
 	void CheckVictory(FEyeNetConquest& S);
 
 	// --- tutti ---
@@ -210,10 +254,25 @@ private:
 		int32 ShownBuild = -1;   // il cantiere: la percentuale disegnata
 		int32 Start = 1;         // i cubetti di quando era intera
 		float FxT = 0.f;
+		// (Claude di Manu) il generatore, lo scudo, la contraerea
+		UEyeBlockMesh* Gen = nullptr;
+		UEyeBlockMesh* Shield = nullptr;
+		UEyeBlockMesh* Flak = nullptr;
+		int32 GenMode = -1;      // 0 acceso, 1 spento (rotto)
+		int32 GenStyle = -1;
+		bool bShieldOn = false;
+		float FlakT = 0.f;
+		float FlakYaw = 0.f;
+		float FlakWarnT = 0.f;
 	};
+	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
+	float ShieldMsgT = 0.f;
 	TMap<int32, FBarracksVis> BarracksVis;
 	/** Sul server: la vita vera (in danno) delle caserme ferite; nello stato va in percentuale. */
 	TMap<int32, float> BarracksHPF;
+	/** (Claude di Manu) e quella dei generatori degli scudi. */
+	TMap<int32, float> GenHPF;
+	void DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	float BarrScanT = 0.f;
 	float BarrTestT = 0.f;
 	int32 BarrTestStep = 0;

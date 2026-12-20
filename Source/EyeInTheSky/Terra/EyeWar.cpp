@@ -7,6 +7,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
+#include "Space/EyeSpacePirates.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -26,7 +27,7 @@ using namespace EyeConquest;
 namespace
 {
 	constexpr float VS = VoxelSize;
-	constexpr int32 SaveVersion = 5;   // (4: le tre capitali; 5: le caserme)
+	constexpr int32 SaveVersion = 7;   // (4: le tre capitali; 5: le caserme; 6: i generatori degli scudi; 7: i generali IA e la data della storia)
 	// ogni quanto ragiona il comando supremo (secondi)
 	constexpr float StratPeriod = 5.f;
 	// le truppe all'inizio: le citta' di casa sono ben difese, quelle dei predoni no
@@ -91,7 +92,10 @@ void AEyeWar::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* LocalPlayer, float D
 
 void AEyeWar::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (!EyeNet::IsClient(this)) { Save(); }
+	// (Claude di Manu) anche chi e' entrato salva la sua copia della storia (se e' gia' partita la copia: vedi ClientStory)
+	if (!EyeNet::IsClient(this) || bStoryBackup) { Save(); }
+	for (TPair<int32, TWeakObjectPtr<AEyeSpacePirateShip>>& It : GenShips) { if (It.Value.IsValid()) { It.Value->Destroy(); } }
+	GenShips.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -105,10 +109,19 @@ void AEyeWar::Tick(float DeltaSeconds)
 	Time += Dt;
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	if (!EyeNet::IsClient(this)) { ServerTick(Dt); }
+	else { ClientStory(Dt); }   // (Claude di Manu) la memoria in due
 	UpdateBarracks(Dt, Me);
 	UpdateNews(Me);
 	UpdateGeneral(Dt, Me);
 	UpdateTest(Dt, Me);
+	static const bool bGenTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGeneralsTest"));
+	if (bGenTest && Me) { GeneralsTest(Dt, Me); }
+	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice
+	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bTellContinued && Me && Time > 6.f)
+	{
+		Ses->bTellContinued = false;
+		Me->ShowMessage(TEXT("CHI OSPITAVA E' USCITO: LA STORIA CONTINUA DA TE, ORA OSPITI TU. L'ALTRO RIENTRA CON 'ENTRA' DAL MENU."), 8.f, true);
+	}
 }
 
 void AEyeWar::ServerTick(float Dt)
@@ -123,7 +136,11 @@ void AEyeWar::ServerTick(float Dt)
 		if (bReset || !Load(S)) { InitState(S); }
 	}
 	if (S.Barracks.Num() != S.Owners.Num()) { S.Barracks.Init(100, S.Owners.Num()); }
+	if (S.Generators.Num() != S.Owners.Num()) { S.Generators.Init(100, S.Owners.Num()); }   // (Claude di Manu) gli scudi
+	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
+	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
+	LiveGeneralShips(S, Dt);
 
 	// dove la battaglia e' vera: attorno ai giocatori
 	LiveTimer -= Dt;
@@ -168,6 +185,7 @@ void AEyeWar::ServerTick(float Dt)
 		Arrivals(S);
 		Strategy(S);
 		for (int32 C = 0; C < L->Cities.Num(); ++C) { if (!Live.Contains(C)) { AbstractBattle(S, C); } }
+		UpdateAiGenerals(S);   // (Claude di Manu)
 		// i punti tranquilli non sono piu' contesi
 		S.Fronts.RemoveAll([&S](const FEyeNetFront& F) { return F.Capper < 0 && F.Progress == 0 && F.Count0 + F.Count1 + F.Count2 + F.Count3 == 0; });
 		CheckVictory(S);
@@ -176,6 +194,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (SaveTimer <= 0.f)
 	{
 		SaveTimer = 60.f;
+		S.Story = FDateTime::UtcNow().ToUnixTimestamp();
 		Save();
 	}
 }
@@ -187,6 +206,7 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	S = FEyeNetConquest();
 	S.Owners.SetNum(L->Points.Num());
 	S.Barracks.Init(100, L->Points.Num());
+	S.Generators.Init(100, L->Points.Num());
 	S.Garrison.SetNumZeroed(L->Cities.Num() * Sides);
 	for (int32 c = 0; c < L->Cities.Num(); ++c)
 	{
@@ -209,6 +229,8 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	S.Order = { -1, -1, -1 };
 	S.Clock = 0.f;
 	S.Winner = 255;
+	InitGenerals(S);
+	S.Story = FDateTime::UtcNow().ToUnixTimestamp();
 	Waves.Reset();
 	UE_LOG(LogTemp, Display, TEXT("EyeWar: GUERRA GALATTICA nuova: %d citta', %d punti"), L->Cities.Num(), L->Points.Num());
 }
@@ -416,6 +438,15 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		if (S.Barracks.IsValidIndex(p) && S.Barracks[p] == 0 && T[S.Owners[p]] > 0 && FMath::FRand() < 0.1f) { SetPointOwner(S, p, S.Owners[p]); }   // (in media 50 s)
+		// (Claude di Manu) e i loro operai riaccendono i generatori degli scudi
+		if (S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0)
+		{
+			uint8& G = S.Generators[p];
+			if (G == 0) { G = 101; }
+			else if (G > 100) { G = G + 10 >= 200 ? 100 : (uint8)(G + 10); }
+			else { G = (uint8)FMath::Min(100, G + 10); }
+			GenHPF.Remove(p);
+		}
 	}
 	if (Present == 0) { return; }
 	// le perdite: ognuno spara a tutti gli altri; chi tiene il governo si difende meglio
@@ -474,7 +505,9 @@ void AEyeWar::SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side)
 	S.Owners[Point] = (uint8)Side;
 	// (Manu) la caserma e' nuova, coi colori di chi la tiene adesso
 	if (S.Barracks.IsValidIndex(Point)) { S.Barracks[Point] = 100; }
+	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = 100; }   // (Claude di Manu) col generatore nuovo
 	BarracksHPF.Remove(Point);
+	GenHPF.Remove(Point);
 	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; F->Count0 = F->Count1 = F->Count2 = F->Count3 = 0; }
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->OnPointCaptured(Point, Side); }
 	const FLayout* L = EyeConquest::Get(this);
@@ -630,18 +663,31 @@ void AEyeWar::Save() const
 	Ar << NO;
 	for (FEyeNetOffensive& O : S.Offensives) { Ar << O.Faction << O.City << O.Troops << O.Arrive << O.bOrdered; }
 	Ar << S.Barracks;   // (5) le caserme
+	Ar << S.Generators;   // (6) i generatori degli scudi
+	// (7) i generali IA e quando e' stata salvata la storia
+	int32 NA = S.AiGenerals.Num();
+	Ar << NA;
+	for (FEyeNetGeneral& G : S.AiGenerals) { Ar << G.City << G.To << G.Travel << G.Fleet << G.Wins; }
+	int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
+	Ar << Now;
 	FFileHelper::SaveArrayToFile(Ar, *SavePath());
 }
 
 bool AEyeWar::Load(FEyeNetConquest& S) const
 {
-	const FLayout* L = EyeConquest::Get(this);
 	TArray<uint8> Data;
-	if (!L || !FFileHelper::LoadFileToArray(Data, *SavePath())) { return false; }
+	if (!FFileHelper::LoadFileToArray(Data, *SavePath())) { return false; }
+	return LoadBytes(Data, S);
+}
+
+bool AEyeWar::LoadBytes(const TArray<uint8>& Data, FEyeNetConquest& S) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || Data.Num() < 12) { return false; }
 	FMemoryReader Ar(Data);
 	int32 V = 0, NP = 0, NG = 0;
 	Ar << V << NP << NG;
-	if ((V != SaveVersion && V != 4) || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
+	if ((V != SaveVersion && V != 4 && V != 5 && V != 6) || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
 	FEyeNetConquest N;
 	Ar << N.Owners << N.Garrison << N.Reserve << N.Order << N.Clock << N.Winner;
 	int32 NO = 0;
@@ -654,6 +700,19 @@ bool AEyeWar::Load(FEyeNetConquest& S) const
 	}
 	if (V >= 5 && !Ar.IsError()) { Ar << N.Barracks; }
 	if (N.Barracks.Num() != NP) { N.Barracks.Init(100, NP); }
+	if (V >= 6 && !Ar.IsError()) { Ar << N.Generators; }
+	if (N.Generators.Num() != NP) { N.Generators.Init(100, NP); }
+	if (V >= 7 && !Ar.IsError())
+	{
+		int32 NA = 0;
+		Ar << NA;
+		if (NA < 0 || NA > 1000) { return false; }
+		N.AiGenerals.SetNum(NA);
+		for (FEyeNetGeneral& G : N.AiGenerals) { Ar << G.City << G.To << G.Travel << G.Fleet << G.Wins; }
+		Ar << N.Story;
+		for (FEyeNetGeneral& G : N.AiGenerals) { if (!L->Cities.IsValidIndex(G.City)) { G.City = -1; } if (!L->Cities.IsValidIndex(G.To)) { G.To = -1; } }
+	}
+	if (N.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(N); }
 	if (Ar.IsError() || N.Owners.Num() != NP || N.Reserve.Num() != 3 || N.Order.Num() != 3) { return false; }
 	S = N;
 	UE_LOG(LogTemp, Display, TEXT("EyeWar: guerra caricata (orologio %.0f s)"), S.Clock);
@@ -677,6 +736,17 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 	Out.Owner = CityOwner(this, C);
 	Out.Governor = CityGovernor(this, C);
 	for (int32 s = 0; s < Sides; ++s) { Out.Troops[s] = EyeConquest::Garrison(this, C, s); }
+	// (Claude di Manu) i generali IA qui e quelli in arrivo
+	if (const FEyeNetConquest* GS = StateOf(this))
+	{
+		for (int32 i = 0; i < GS->AiGenerals.Num(); ++i)
+		{
+			const FEyeNetGeneral& G = GS->AiGenerals[i];
+			if (G.Fleet == 0) { continue; }
+			if (G.To < 0 && G.City == C) { ++Out.Generals[GeneralFaction(i)]; }
+			else if (G.To == C) { ++Out.GeneralsComing[GeneralFaction(i)]; }
+		}
+	}
 	if (const AEyeHorde* H = AEyeHorde::Get(this)) { H->AliveIn(C, Out.Alive); }
 	int32 Present = 0;
 	for (int32 s = 0; s < Sides; ++s) { Present += Out.Troops[s] > 0 ? 1 : 0; }
@@ -697,6 +767,9 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 			HP.Count[0] = F->Count0; HP.Count[1] = F->Count1; HP.Count[2] = F->Count2; HP.Count[3] = F->Count3;
 		}
 		HP.HP = BarracksHP(this, p);
+		HP.Gen = EyeConquest::GeneratorHP(this, p);
+		HP.GenRepair = EyeConquest::GeneratorRepair(this, p);
+		HP.Generator = GeneratorFeet(p);
 		HP.Barracks = Pt.BarracksFeet();
 		if (HP.HP <= 0 && HP.Capper >= 0) { HP.Builder = HP.Capper; HP.Build = HP.Progress; }
 		HP.Dist = FVector::Dist(Pt.BarracksFeet(), At);

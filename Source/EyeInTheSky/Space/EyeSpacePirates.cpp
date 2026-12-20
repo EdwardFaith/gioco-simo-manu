@@ -14,6 +14,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeWar.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
@@ -1024,6 +1025,14 @@ void AEyeSpacePirateShip::SetFaction(int32 F, bool bInFriendly)
 	}
 }
 
+void AEyeSpacePirateShip::SetGeneral(int32 Id, const FVector& Station, const FString& Name, bool bWar)
+{
+	GeneralId = Id;
+	GenStation = Station;
+	GenName = Name;
+	if (bWar && !bFriendly) { bProvoked = true; }   // in battaglia e' guerra: spara per prima
+}
+
 AEyeSpacePirateShip* AEyeSpacePirateShip::FindFoe(float Range) const
 {
 	AEyeSpacePirateShip* Best = nullptr;
@@ -1066,6 +1075,8 @@ void AEyeSpacePirateShip::Sink(bool bLoud)
 	}
 	bSinking = true;
 	SinkTime = 0.f;
+	// (Claude di Manu) era la nave di un generale IA: il generale e' sconfitto (torna a casa a rifarsi la flotta)
+	if (GeneralId >= 0 && !bPuppet) { if (AEyeWar* W = AEyeWar::Get(this)) { W->OnGeneralShipSunk(GeneralId); } }
 	if (AEyeTerraSpace* S = AEyeTerraSpace::Get(this))
 	{
 		AEyeSurvivor* P = S->GetPlayer();
@@ -1108,8 +1119,19 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 	FVector HC, HF, HR;
 	const bool bHome = Space && Space->GetHomeShip(HC, HF, HR);
 	FVector Want = FVector::ZeroVector;
-	AEyeSpacePirateShip* SailFoe = (!bDisabled && (bFriendly || !bHome)) ? FindFoe(30000.f) : nullptr;
-	if (SailFoe)
+	// (Claude di Manu) LA NAVE DI UN GENERALE sopra una battaglia: caccia le navi nemiche, attacca la nave-casa nemica vicina,
+	// se no fa la guardia girando attorno al suo posto
+	const bool bBattleGen = IsBattleGeneral() && !bDisabled;
+	AEyeSpacePirateShip* SailFoe = (!bDisabled && (bFriendly || !bHome || bBattleGen)) ? FindFoe(bBattleGen ? 40000.f : 30000.f) : nullptr;
+	const bool bChaseHome = bBattleGen && !SailFoe && !bFriendly && bHome && FVector::Dist(HC, GenStation) < 35000.f;
+	if (bBattleGen && !SailFoe && !bChaseHome)
+	{
+		const float Ph = Time * 0.06f + GeneralId * 1.7f;
+		const FVector Target = GenStation + FVector(FMath::Cos(Ph) * 5000.f, FMath::Sin(Ph) * 5000.f, FMath::Sin(Time * 0.3f) * 400.f);
+		Want = (Target - GetCenter()) * 0.8f;
+		if (Want.Size() > 2600.f) { Want = Want.GetSafeNormal() * 2600.f; }
+	}
+	else if (SailFoe)
 	{
 		// (Edward) a caccia del pirata dell'altra fazione: gli si affianca e lo cannoneggia
 		const FVector Target = SailFoe->GetCenter() + FVector(0.f, (float)Side * 4200.f, 300.f);
@@ -1424,6 +1446,12 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		}
 		FString Text;
 		if (bCaptured) { Text = TEXT("CONQUISTATA"); }
+		else if (GeneralId >= 0 && !bDisabled)
+		{
+			// (Claude di Manu) il nome del generale e la sua fazione
+			const int32 Bars = FMath::CeilToInt(GetHealth01() * 10.f);
+			Text = FString::Printf(TEXT("%s - %s%s  "), *GenName, EyeFaction::Name(Faction), bFriendly ? TEXT(" (ALLEATO)") : TEXT("")) + FString::ChrN(Bars, TEXT('|')) + FString::ChrN(10 - Bars, TEXT('.'));
+		}
 		else if (bFriendly && !bDisabled) { Text = bCruiser ? FString::Printf(TEXT("INCROCIATORE %s - ALLEATO: SI ATTERRA SUL PONTE"), EyeFaction::Name(Faction)) : FString::Printf(TEXT("PIRATI %s (TUA FAZIONE)"), EyeFaction::Name(Faction)); }
 		else if (bDisabled) { Text = bCruiser ? FString::Printf(TEXT("INCROCIATORE IN AVARIA - F: ARREMBAGGIO  (EQUIPAGGIO %d)"), CrewAlive()) : FString::Printf(TEXT("IN AVARIA - F: ARREMBAGGIO  (PIRATI %d)"), CrewAlive()); }
 		else
@@ -1988,6 +2016,7 @@ void AEyeSpacePirateShip::PublishNet(UObject* Ctx)
 		E.Flags = (S->bDisabled ? 1 : 0) | (S->bSinking ? 2 : 0) | (S->bCaptured ? 4 : 0) | (S->bGrapple ? 8 : 0) | (S->bDockedNow ? 16 : 0) | (S->bProvoked ? 32 : 0);
 		E.DockSlot = (int8)S->DockSlot;
 		E.Health = (uint8)FMath::Clamp(FMath::RoundToInt(S->GetHealth01() * 255.f), 0, 255);
+		E.General = (int16)S->GeneralId;
 		for (const AEyeSpacePirate* C : S->Crew)
 		{
 			if (!IsValid(C) || C->IsDead()) { E.Crew.Add(-32768); E.Crew.Add(0); E.Crew.Add(0); continue; }
@@ -2029,6 +2058,7 @@ void AEyeSpacePirateShip::ClientSync(UObject* Ctx)
 		}
 		S->NetOffset = E.Offset;
 		S->Health = E.Health / 255.f * S->MaxHealth;
+		if (E.General >= 0 && S->GeneralId < 0) { S->SetGeneral(E.General, FVector::ZeroVector, AEyeWar::AiGeneralName(E.General), false); }   // (Claude di Manu)
 		if (E.Flags & 32) { S->bProvoked = true; }
 		if ((E.Flags & 8) && !S->bGrapple && !S->bDockedNow && E.DockSlot >= 0) { S->StartGrapple(E.DockSlot); }
 		if ((E.Flags & 1) && !S->bDisabled) { S->Disable(); }

@@ -47,6 +47,8 @@ struct FEyeNetPirate
 	UPROPERTY() int8 DockSlot = -1;
 	/** Vita 0..255 (di MaxHealth); sotto zero conta l'affondare. */
 	UPROPERTY() uint8 Health = 255;
+	/** (Claude di Manu) la nave di un generale IA (-1 no): chi entra ci scrive il nome sopra. */
+	UPROPERTY() int16 General = -1;
 	/** La ciurma: 3 numeri ognuno (x*20, y*20 sul ponte, yaw); x = -32768 morto. */
 	UPROPERTY() TArray<int16> Crew;
 };

@@ -233,6 +233,8 @@ public:
 	UFUNCTION(Server, Reliable) void Server_PirateHit(int32 Id, uint8 Kind, FVector_NetQuantize10 Local, float Damage, float Radius);
 	UFUNCTION(Server, Reliable) void Server_PirateCrewHit(int32 Id, int32 Index, float Damage);
 	UFUNCTION(Server, Reliable) void Server_PirateGrapple(int32 Id, int32 Slot);
+	/** (Claude di Manu) LA MEMORIA IN DUE (Terra/EyeAdmirals.cpp): chi entra manda la sua storia, se e' piu' recente vince. */
+	UFUNCTION(Server, Reliable) void Server_OfferWar(const TArray<uint8>& Data);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

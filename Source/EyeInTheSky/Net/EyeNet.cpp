@@ -860,6 +860,15 @@ void UEyeSessions::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkF
 	Status = (Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout)
 		? FString(TEXT("COLLEGAMENTO PERSO CON LA PARTITA."))
 		: FString::Printf(TEXT("ERRORE DI RETE: %s"), *Error);
+	// (Claude di Manu) ero entrato in una partita gia' iniziata e chi ospitava e' uscito: la storia continua da me
+	// (ne ho la copia in Saved/EyeGuerra.sav); riapro subito la partita, e l'altro rientra da me con ENTRA
+	const bool bWasPlayingAsClient = World && World->GetNetMode() == NM_Client && bMenuDone;
+	if (bWasPlayingAsClient && (Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout || Type == ENetworkFailure::FailureReceived))
+	{
+		bContinueAsHost = true;
+		Status = TEXT("CHI OSPITAVA E' USCITO: LA STORIA CONTINUA DA TE. ORA OSPITI TU (L'ALTRO RIENTRA CON 'ENTRA').");
+		UE_LOG(LogEyeNet, Display, TEXT("Rete: chi ospitava e' uscito, continuo io la storia"));
+	}
 	bMenuDone = false;
 	bBusy = false;
 }

@@ -1304,7 +1304,16 @@ void AEyeTerraController::BeginPlay()
 	if (IsLocalController() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu")))
 	{
 		UEyeSessions* S = UEyeSessions::Get(this);
-		if (S && !S->bMenuDone) { OpenEyeMenu(false); }
+		// (Claude di Manu) LA MEMORIA IN DUE: chi ospitava e' uscito, riapro la partita (da me) con la storia comune
+		if (S && S->bContinueAsHost)
+		{
+			S->bContinueAsHost = false;
+			S->bTellContinued = true;
+			const FString Keep = S->Status;
+			S->Host();
+			if (S->Status.IsEmpty()) { S->Status = Keep; }
+		}
+		else if (S && !S->bMenuDone) { OpenEyeMenu(false); }
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")))
 	{

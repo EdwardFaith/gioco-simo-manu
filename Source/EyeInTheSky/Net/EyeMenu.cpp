@@ -288,6 +288,8 @@ void SEyeMenu::Resume()
 	}
 	if (UEyeSessions* S = Sessions())
 	{
+		// (Claude di Manu) chiuso con ESC dalla pagina CAMBIA FAZIONE senza confermare: torna la fazione di prima
+		if (FactionBeforeChange >= 0) { S->SetFaction(FactionBeforeChange); FactionBeforeChange = -1; }
 		S->bMenuDone = true;
 		S->Status.Reset();
 	}
@@ -426,6 +428,37 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("ConfN", "NO, TORNA INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
 		break;
 
+	case EPage::ChangeFaction:
+	{
+		// (Claude di Manu) passare dall'altra parte a partita iniziata: si riparte da recluta, il mondo resta com'e'
+		Heading(LOCTEXT("ChFH", "CAMBIA FAZIONE: SI RIPARTE DA RECLUTA"));
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(STextBlock).AutoWrapText(true).Font(Font(15, false)).ColorAndOpacity(Ink)
+			.Text(LOCTEXT("ChFT", "Scegli la fazione nuova. Perdi i punti della fazione, le missioni fatte e le armi comprate; rinasci nella capitale della fazione nuova. La guerra, le citta' e la nave-casa restano come sono: sono di tutti."))];
+		AddFactionPicker();
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("ChFY", "CONFERMA E RIPARTI"), [this, PC]()
+			{
+				UEyeSessions* S = Sessions();
+				if (S && S->GetFaction() == FactionBeforeChange) { return; }   // e' la stessa: niente da fare
+				const TWeakObjectPtr<AEyeTerraController> P2 = PC;
+				const int32 Before = FactionBeforeChange;
+				FactionBeforeChange = -1;
+				Resume();   // da qui in poi niente "this": il menu si chiude
+				AEyeSurvivor* Me = P2.IsValid() ? Cast<AEyeSurvivor>(P2->GetPawn()) : nullptr;
+				if (Me && !Me->RestartAsFaction() && S && Before >= 0) { S->SetFaction(Before); }
+			})]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("ChFN", "INDIETRO"), [this]()
+			{
+				if (UEyeSessions* S = Sessions(); S && FactionBeforeChange >= 0) { S->SetFaction(FactionBeforeChange); }
+				FactionBeforeChange = -1;
+				ShowPage(EPage::Pause);
+			})]
+		];
+		break;
+	}
+
 	case EPage::Pause:
 	{
 		Heading((Owner.IsValid() && Owner->GetWorld() && Owner->GetWorld()->GetNetMode() == NM_Standalone) ? LOCTEXT("PauseH1", "PAUSA: IL MONDO E' FERMO") : LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
@@ -433,6 +466,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
+		Add(Button(LOCTEXT("FactP", "CAMBIA FAZIONE"), [this]() { UEyeSessions* S = Sessions(); FactionBeforeChange = S ? S->GetFaction() : -1; ShowPage(EPage::ChangeFaction); }));
 		Add(Button(LOCTEXT("OptP", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
 		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
 		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;

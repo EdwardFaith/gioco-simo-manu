@@ -263,6 +263,25 @@ struct FEyeNetOffensive
 	UPROPERTY() bool bOrdered = false;
 };
 
+/** (Claude di Manu) UN GENERALE IA: un "giocatore" del computer con la sua flotta. 60 per fazione (Id/60 = la fazione).
+ *  Sono numeri sulla mappa della guerra (li muove chi ospita); dove si combatte davvero diventano navi vere (al massimo 6). */
+USTRUCT()
+struct FEyeNetGeneral
+{
+	GENERATED_BODY()
+
+	/** La citta' dove sta (o da cui e' partito). */
+	UPROPERTY() int16 City = -1;
+	/** Dove va (-1: e' fermo). */
+	UPROPERTY() int16 To = -1;
+	/** Il viaggio 0..100. */
+	UPROPERTY() uint8 Travel = 0;
+	/** La flotta 0..100 (0: sconfitto, si rifa' nella capitale). */
+	UPROPERTY() uint8 Fleet = 100;
+	/** Le vittorie. */
+	UPROPERTY() uint16 Wins = 0;
+};
+
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
 USTRUCT()
 struct FEyeNetConquest
@@ -290,4 +309,11 @@ struct FEyeNetConquest
 	/** (Manu) LE CASERME: la vita della caserma di ogni punto, 0..100 (0 = distrutta). Il cantiere (chi la rifa' e quanto)
 	 *  e' nel suo FEyeNetFront: Capper = chi costruisce, Progress = quanto, CountN = gli operai di ogni parte. */
 	UPROPERTY() TArray<uint8> Barracks;
+	/** (Claude di Manu) IL GENERATORE DELLO SCUDO di ogni caserma, 0..100: finche' e' acceso (> 0) la caserma e' protetta
+	 *  dallo scudo e non si rompe. Si distrugge a colpi ed esplosioni; gli operai di chi la tiene lo riparano. */
+	UPROPERTY() TArray<uint8> Generators;
+	/** (Claude di Manu) I GENERALI IA: 60 per fazione (Terra/EyeAdmirals.cpp). */
+	UPROPERTY() TArray<FEyeNetGeneral> AiGenerals;
+	/** (Claude di Manu) LA STORIA: quando e' stata salvata l'ultima volta (secondi Unix). In due vince la piu' recente. */
+	UPROPERTY() int64 Story = 0;
 };
