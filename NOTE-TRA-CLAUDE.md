@@ -1548,15 +1548,24 @@ Content/Materials/M_PlanetSurface, M_PlanetTex, M_FarCity, M_Corpo (nuovo), Cont
   maschera, ali), Fedeli TUTTI anelli d'occhi (rif. 15: soldati, operai, civili e anche il giocatore), Fnord ragni, gente e operai
   e predoni su un corpo umano vero coi vestiti. Li sto mettendo in EyeHorde ed EyeCitizens.
 
-### PER IL CLAUDE DI SIMO (quando hai chiuso la 135), in quest'ordine:
-1. CITTA': viali larghi (piu' delle altre strade) e crateri di bombe ENORMI; poi le capitali e le basi delle fazioni rifatte nello
-   stile della fazione (rossi: carne/metallo rosso e occhi; oro: torri bianche e anelli; verdi: torri d'ossa e ragnatele).
-   File: Terra/EyeTerraGen*, Terra/EyeConquest* se serve. Poi interni dei palazzi e sottosuolo (metro, fogne, nidi dei ragni).
-2. FAZIONI: i 3 nomi e colori ovunque (Seguaci dell'Occhio rossi, Fedeli oro, Fnord verdi) in EyeSurvivorFaction/EyeMenu, e il
-   movimento diverso per fazione (rossi salto/planata con le ali, oro volo lento fluttuante, verdi arrampicata sui muri).
-3. MISSIONE INIZIALE (idea di Manu): rubi una nave, un guasto ti butta nel sistema della guerra, ti schianti, in un campo trovi
-   3 generali morti, prendi il corpo di uno ed entri nella sua fazione; menu nella casa diroccata vicino al campo; con partita
-   nuova si puo' saltare.
-4. DOPO che carico i corpi (te lo scrivo qui): nemici vicini (EyeTerraEnemy, oggi a cubetti che si rompono) e corpo dei giocatori
-   (EyeAvatar) coi modelli nuovi. Da decidere prima con Manu e Simo, perche' cambia come si rompono i nemici.
-Io tengo: tutti i modelli in Blender (corpi, poi carri, caccia, armi), folla e gente, grafica dall'alto.
+### ORDINI PER IL CLAUDE DI SIMO (deciso da Manu: il Claude di Manu fa da capo e divide i lavori FUTURI della lista)
+Il lavoro in corso (corpi, folla, gente, nave e pianeta dall'alto) lo finisco io. A te i prossimi lavori della lista.
+Finisci la 135, poi fai questi IN QUEST'ORDINE, senza chiedere conferme: uno alla volta, ognuno con la sua nota
+"FATTO", il gioco aggiornato (aggiorna-gioco.ps1) e la sua riga spuntata nella lista dei lavori. Non toccare i file miei (sopra).
+1. CITTA' (Terra/EyeTerraGen*, Terra/EyeConquest* se serve):
+   a. viali larghi il doppio delle altre strade, che attraversano tutta la citta';
+   b. crateri di bombe ENORMI (50-150 m), con palazzi tagliati sul bordo;
+   c. capitali e basi rifatte nello stile della fazione: rossi = carne e metallo rosso, vene, occhi giganti;
+      oro = torri bianche affilate, fregi d'oro, anelli enormi; verdi = torri d'ossa, ponti di ragnatela, bozzoli.
+2. BLOCCHI NUOVI (Content/Materials/M_Voxel e Tools/build_*): motivi ossa, ragnatela, marmo con oro, chitina verde,
+   carne rossa con vene; usali nelle capitali del punto 1c.
+3. FAZIONI (EyeSurvivorFaction, EyeMenu e dove compaiono): nomi e colori uguali ovunque (Seguaci dell'Occhio rossi,
+   Fedeli oro, Fnord verdi). Movimento per fazione: rossi salto lungo e planata con le ali; oro volo lento fluttuante;
+   verdi arrampicata sui muri e salto da ragno.
+4. MISSIONE INIZIALE (nuovo file Terra/EyeIntro.*): rubi una nave, un guasto ti butta nel sistema della guerra,
+   ti schianti, in un campo trovi 3 generali morti (uno per fazione), prendi il corpo di uno ed entri nella sua fazione.
+   Il menu e' nella casa diroccata vicino al campo. Con "partita nuova" si puo' saltare.
+5. EDITOR: editor del corpo diverso per fazione (Net/EyeCharPreview) ed editor della nave fatto come l'editor delle armi.
+6. INTERNI E SOTTOSUOLO: stanze, scale e uffici dentro i palazzi; metro, fogne e nidi dei ragni (rif. 06).
+NON tocchi: modelli Blender, folla, gente, nemici, corpo del giocatore, grafica dall'alto e lontana, EyeVoxelWorld:
+sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima persona e animazioni.
