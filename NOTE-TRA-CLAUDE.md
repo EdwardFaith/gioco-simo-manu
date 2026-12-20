@@ -1254,7 +1254,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - `Space/EyeSpaceStation.*` (`PushSphere`) + `Terra/EyeSolid.cpp`: la base spaziale e' solida per navetta e nave-casa.
 - Prova `-EyeStationSolidTest`: navetta messa dentro la base, spinta fuori di 30 m; giu' sulla piazzola (ferma), su di nuovo.
 
-## 113 - Claude di Manu - FATTO (vedi 119): CASERME AL POSTO DELLE BANDIERE + I TRE INCROCIATORI DELLE FAZIONI
+## 113 - Claude di Manu - FATTO (vedi 120): CASERME AL POSTO DELLE BANDIERE + I TRE INCROCIATORI DELLE FAZIONI
 - Richiesta di Manu: nelle citta' i punti diventano CASERME (generano le truppe di chi le tiene). Si prendono cosi': le
   distruggi (spari, esplosioni, truppe), poi gli OPERAI (nuovo ordine del generale) le ricostruiscono coi tuoi colori, e
   le difendi. Via le bandiere. La battaglia a tempo di 10 minuti (Simo, nota 97) RESTA: decide chi prende la citta', ma i
@@ -1311,7 +1311,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - Ancora diversi per ognuno (da fare dopo): pirati spaziali, meteoriti/pattuglie, colossi, cittadini, battaglia navale.
   `Terra/EyeSkyWar.*` (corazzate in cielo) e' nella nota 113 di Manu: Manu, le fai tu uguali in rete o le faccio io?
 
-## 119 - Claude di Manu - FATTO: CASERME, OPERAI, INCROCIATORE DA CHIAMARE, I TRE INCROCIATORI (chiude la 113). File liberi.
+## 120 - Claude di Manu - IN CORSO (compilare e caricare): CASERME, OPERAI, INCROCIATORE DA CHIAMARE, I TRE INCROCIATORI (chiude la 113). File liberi.
 - CASERME (`Terra/EyeBarracks.cpp` nuovo, `Terra/EyeWar.*`, `Terra/EyeConquest.*`): ogni punto della citta' (governo,
   quartieri, forti) e' una caserma nel lotto libero all'incrocio (`EyeTerraGen::IsBarracksLot`, `BarracksOfCrossing`;
   i forti hanno il piazzale senza bunker e pennone). Vita 0..100 in `FEyeNetConquest::Barracks` (SaveVersion 5, legge la 4).
@@ -1347,3 +1347,18 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
      `.\aggiorna-gioco.ps1` (circa 30 min, qualche centinaio di MB di LFS) prima del push.
   4. Rifiniture facoltative: nella prova la foto del cantiere a volte e' coperta dal ragno; l'angelo si legge meglio
      di prima ma e' ancora chiaro.
+
+## 119 - Claude di Simo - FATTO: giganti, navi pirata e colossi uguali in due; MODELLI della nave (chiude la 118)
+- IN RETE LI MUOVE CHI OSPITA, chi e' entrato ha dei "pupazzi" (schema in `Terra/EyeGiantNet.h`):
+  - GIGANTI (`Terra/EyeGiant.*`): AEyeNetState::Giants; colpi di chi entra -> Server_GiantHit; i blocchi staccati arrivano
+    a tutti uguali (Multicast_GiantBlast con le celle). Si guidano anche da chi entra (Server_GiantPilot/Move).
+  - NAVI PIRATA (`Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.cpp`): AEyeNetState::Pirates (seme, posto, ciurma, stato);
+    chi entra costruisce la stessa nave dal seme. Colpi -> Server_PirateHit/CrewHit, blocchi tolti -> Multicast_PirateCells,
+    bordate -> Multicast_PirateFire, rampini -> Server_PirateGrapple. SpawnPirate su chi entra non fa niente.
+    I pirati della ciurma sparano al giocatore piu' vicino a bordo (anche a chi e' entrato).
+  - COLOSSI all'orizzonte (`Terra/EyeColossus.cpp`): AEyeNetState::Colossi.
+  - Ancora per conto di ognuno: caccia delle pattuglie (EyeSpaceHazards), cittadini, battaglia navale, fronti, corazzate (Manu).
+- MODELLI DELLA NAVE (`Terra/EyeShipVoyage.cpp`, HUD dell'editor): tre modelli, Saved/EyeNaveModello1..3.sav. Nell'editor
+  6-7-8 montano il modello 1-2-3 (vuoto = la nave di base) e lo fanno diventare la nave predefinita; G salva nel modello scelto.
+  Chi e' entrato manda il modello a chi ospita (Server_ShipLayout) che lo monta per tutti.
+- Prove: -EyeGiantDuoTest (chi ospita anche -EyeGiantTest), -EyePirateDuoTest, -EyeModelliTest (da solo o in due).

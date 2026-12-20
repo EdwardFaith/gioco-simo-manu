@@ -196,6 +196,8 @@ public:
 	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) Un pezzo dell'editor della nave-casa (messo o tolto, con lo stile). */
 	UFUNCTION(Server, Reliable) void Server_ShipEdit(FEyeNetShipEdit E);
+	/** (Claude di Simo) I MODELLI DELLA NAVE: chi e'entrato ha scelto un modello salvato (6-7-8 nell'editor), chi ospita lo monta. */
+	UFUNCTION(Server, Reliable) void Server_ShipLayout(const TArray<FEyeNetShipEdit>& InPieces);
 	/** Un'uccisione fatta da te (calcolata da chi comanda i nemici). */
 	UFUNCTION(Client, Reliable) void Client_AddKill(int32 Points, const FString& How, bool bInnocent);
 	/** Sei morto (Killer: chi ti ha ucciso, se e' un giocatore). */
