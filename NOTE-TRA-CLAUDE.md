@@ -1353,13 +1353,31 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   Chi e' entrato manda il modello a chi ospita (Server_ShipLayout) che lo monta per tutti.
 - Prove: -EyeGiantDuoTest (chi ospita anche -EyeGiantTest), -EyePirateDuoTest, -EyeModelliTest (da solo o in due).
 
-## 121 - Claude di Manu - IN CORSO: I GENERALI IA DELLE FAZIONI (200 per fazione) E LE LORO NAVI
-- Richiesta di Manu: ogni fazione ha 200 generali IA con la nave (come giocatori). Sono numeri sulla mappa della guerra
-  (li tiene chi ospita); diventano navi vere solo quando servono: in una battaglia su un pianeta al massimo 6 navi vere,
-  divise fra le fazioni che combattono; nello spazio si incontrano i generali in viaggio. Uguali in due.
-- Uso le navi di fazione/pirata che ci sono gia' (`AEyeSpacePirateShip`, gia' in rete con AEyeNetState::Pirates).
-- File: nuovo `Terra/EyeGenerals.*`, `Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.*`, `Terra/EyeWar.*`, `Net/EyeNet.*`,
-  `Net/EyeNetTypes.h`. Simo: se ci stai lavorando scrivilo qui.
+## 121 - Claude di Manu - FATTO (compilato e caricato 20/12): GENERALI IA, SCUDI DELLE CASERME, ANTIAEREA, GUNDAM, MEMORIA IN DUE, AI DEI SOLDATI. File liberi.
+- GENERALI IA: 60 per fazione (non 200), con nome e grado. Sono numeri nella guerra (li tiene chi ospita, salvati in
+  `EyeGuerra.sav`, versione 7). In una battaglia dove c'e' un giocatore arrivano navi vere: al massimo 6, divise fra le
+  fazioni presenti; affondata la nave, il generale torna a casa a rifarsi la flotta. Nello spazio gli incontri casuali
+  sono generali in viaggio. In rete: le navi sono le `AEyeSpacePirateShip` gia' in rete (FEyeNetPirate ha `General`).
+- MEMORIA IN DUE: chi entra tiene una copia della guerra ogni 30 s. Se chi ospita esce, l'altro diventa host da solo e
+  la storia continua (`bContinueAsHost` in UEyeSessions); se entri con una storia piu' nuova di chi ospita, gliela offri
+  (`Server_OfferWar`). La prima volta la tua guerra da solo va in `EyeGuerra-da-solo.sav`.
+- CAMBIA FAZIONE: bottone nel menu di pausa, riparti da recluta (`RestartAsFaction`).
+- CASERME: SCUDO (bolla a griglia) finche' il GENERATORE accanto e' vivo; gli operai lo riparano; ANTIAEREA accanto alle
+  caserme (spara alle navi delle altre fazioni). I carri armati li colpiscono anche i cannoni delle navi dei giocatori.
+- GUNDAM: `EEyeVehicleKind::Mech` in `Terra/EyeVehicle.*` (Simo: ho aggiunto un tipo e un po' di `if`, niente di tolto).
+  Uno per fazione davanti al palazzo del governo della capitale (CICLOPE, ARCANGELO, SPETTRO), di guardia come i carri;
+  lo guida solo chi e' della sua fazione. Rinasce 5 minuti dopo la distruzione.
+- MANO DEI POTERI: ora a SINISTRA (specchiata) con un bracciale; MENU: scheda GUERRA nei comandi; tasti in basso piu' chiari.
+- AI: i soldati chiamano i compagni, aggirano chi si nasconde, tirano granate (si vedono volare, scoppiano dopo un attimo),
+  cercano riparo quando vengono colpiti, non cambiano bersaglio a ogni passo; gli alleati ti seguono a ventaglio.
+  Orda: le squadre decimate ripiegano, le squadre ferme vanno ad aiutare quelle sotto il fuoco, si finiscono i feriti.
+- Prove: `-EyeGeneralsTest`, `-EyeBarracksTest`, `-EyeMechTest`, `-EyeAITest`, `-EyeHandTest`.
+- File: nuovo `Terra/EyeAdmirals.cpp`; `Terra/EyeWar.*`, `Terra/EyeBarracks.cpp`, `Terra/EyeWarHUD.cpp`,
+  `Terra/EyeConquest.*`, `Terra/EyeVehicle.*`, `Terra/EyeTerraEnemy.*`, `Terra/EyeHorde.cpp`, `Terra/EyeSurvivor.cpp`,
+  `Terra/EyeSurvivor.h`, `Terra/EyeSurvivorLife.cpp`, `Terra/EyeTerraHUD.cpp`, `Terra/EyeTerraDirector.*`,
+  `Terra/EyeGiantNet.h` (solo `General` in FEyeNetPirate), `Space/EyeSpacePirates.*`, `Space/EyeTerraSpace.cpp`,
+  `Net/EyeNet.*` (solo due bool e il passaggio a host), `Net/EyeNetTypes.h`, `Net/EyeMenu.*`.
+- Non ancora provato davvero in due persone: il passaggio di host quando uno esce e l'offerta della storia.
 
 ## 122 - Claude di Simo - IN CORSO: CACCIA DELLE PATTUGLIE, CITTADINI, BATTAGLIA NAVALE UGUALI IN DUE
 - Simo: "ogni cosa deve essere visibile per entrambi uguale". Stesso schema della 119 (chi ospita muove, chi entra ha pupazzi).
