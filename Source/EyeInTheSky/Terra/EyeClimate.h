@@ -23,6 +23,10 @@ namespace EyeClimate
 	EYEINTHESKY_API float Storm(const UObject* Ctx, int32 Planet);
 	/** Il nome del tempo che fa (per l'HUD e i log): "PIOGGIA DI CENERE", "TEMPESTA DI SABBIA"... */
 	EYEINTHESKY_API FString WeatherName(int32 Planet, float StormK);
+	/** (Claude di Manu) PIOGGIA: quanta ne cade adesso (0..1), quanto e' bagnato il suolo anche quando smette, e se ci sono i lampi. */
+	EYEINTHESKY_API float Rain(const UObject* Ctx, int32 Planet);
+	EYEINTHESKY_API float Wetness(const UObject* Ctx, int32 Planet);
+	EYEINTHESKY_API bool Lightning(int32 Planet);
 	/** La luce del pianeta: quanto chiudere l'esposizione (negativo = piu' scuro) dove sta il giocatore.
 	 *  GRAN BANDA ha suolo e foglie che brillano: senza questo l'immagine brucia. */
 	EYEINTHESKY_API float ExposureBias(const UObject* Ctx, const FVector& At);

@@ -15,7 +15,6 @@
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSpiderBot.h"
-#include "Terra/EyeSeaWar.h"
 #include "Terra/EyeTerraGrass.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -139,7 +138,6 @@ namespace EyeNet
 		World->SpawnActor<AEyeTerraPlaces>(AEyeTerraPlaces::StaticClass(), FTransform::Identity, P);
 		World->SpawnActor<AEyeTerraBase>(AEyeTerraBase::StaticClass(), FTransform::Identity, P);
 		World->SpawnActor<AEyeSpiderBot>(AEyeSpiderBot::StaticClass(), FTransform::Identity, P);
-		World->SpawnActor<AEyeSeaWar>(AEyeSeaWar::StaticClass(), FTransform::Identity, P);
 		World->SpawnActor<AEyeTerraGrass>(AEyeTerraGrass::StaticClass(), FTransform::Identity, P);
 	}
 
@@ -367,7 +365,6 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, Pirates);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Colossi);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Fighters);   // (Claude di Simo)
-	DOREPLIFETIME(AEyeNetState, Sea);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Sky);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Trenches);   // (Claude di Simo)
 }

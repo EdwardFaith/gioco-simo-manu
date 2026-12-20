@@ -166,7 +166,7 @@ namespace EyeTerra
 		case EBiome::FleshSwamp: return TEXT("LA PALUDE DI CARNE");
 		case EBiome::GlassDesert: return TEXT("IL DESERTO DI VETRO");
 		case EBiome::Winter: return TEXT("L'INVERNO ATOMICO");
-		case EBiome::Sea: return TEXT("IL MARE DELLE CORAZZATE");
+		case EBiome::Sea: return TEXT("IL MARE");
 		case EBiome::Industrial: return TEXT("LE FABBRICHE DELLA EDWARD INDUSTRIES");
 		default: return TEXT("");
 		}

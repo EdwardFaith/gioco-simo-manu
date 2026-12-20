@@ -17,7 +17,6 @@
 #include "EngineUtils.h"
 #include "UnrealClient.h"
 #include "Camera/CameraActor.h"
-#include "Terra/EyeSeaWar.h"
 #include "Terra/EyeWingShip.h"
 #include "Space/EyeSpacePirates.h"
 #include "InputCoreTypes.h"
@@ -1272,25 +1271,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		}
 		if (BT >= 8.f && BT < 13.f && Capitals.Num()) { const FVector C = Capitals[0].Root->GetComponentLocation(); Cam(C + FVector(-30000.f, -80000.f, 15000.f), C); }
 		if (Was < 12.f && BT >= 12.f) { Shot(TEXT("EyeBlockCapitalHit")); }
-		if (BT >= 13.f && FParse::Param(FCommandLine::Get(), TEXT("EyeBlockSkyOnly"))) { FPlatformMisc::RequestExit(false); }
-		if (Was < 13.f && BT >= 13.f)
-		{
-			if (PC && TestCam.IsValid()) { PC->SetViewTarget(Me); }
-			if (AEyeTerraController* PCt = Cast<AEyeTerraController>(PC)) { PCt->EyeGoBiome(0); }
-		}
-		AEyeSeaWar* Sea = AEyeSeaWar::Get(this);
-		FVector ShipAt;
-		if (BT >= 30.f && BT < 40.f && Sea && Sea->IsActive() && Sea->DebugShipPos(ShipAt)) { Cam(ShipAt + FVector(-5000.f, -5000.f, 2500.f), ShipAt); }
-		if (Was < 33.f && BT >= 33.f) { Shot(TEXT("EyeBlockSea")); }
-		if (Was < 34.f && BT >= 34.f && Sea)
-		{
-			float In = 0.f;
-			bool bSink = false;
-			const int32 H = Sea->DebugShoot(40, In, bSink);
-			UE_LOG(LogTemp, Display, TEXT("EyeBlockShipsTest: mare attivo %d, navi %d, colpi %d, intera %.0f%%, affonda %d"), Sea->IsActive() ? 1 : 0, Sea->CountShips(), H, In * 100.f, bSink ? 1 : 0);
-		}
-		if (Was < 37.f && BT >= 37.f) { Shot(TEXT("EyeBlockSeaHit")); }
-		if (BT > 40.f) { FPlatformMisc::RequestExit(false); }
+		if (BT > 13.f) { FPlatformMisc::RequestExit(false); }
 	}
 }
 
@@ -2092,4 +2073,20 @@ void AEyeSkyWar::ApplyHoles(const TArray<FEyeNetHole>& In)
 		if (UEyeBlockMesh* M = EyeBlocks::MeshOf(Root)) { M->Blast(Root->GetComponentTransform().TransformPosition(H.Local), (float)H.Radius, false); ++N; }
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: rifatti %d buchi gia' fatti (di %d)"), N, In.Num());
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) I BUCHI GIA' FATTI negli incrociatori: chi entra li chiede a chi ospita e li rifa' uguali.
+// (Claude di Manu) stavano in EyeSeaWar.cpp: la battaglia navale e' stata tolta, qui resta la parte del cielo.
+// ---------------------------------------------------------------------------
+void AEyeTerraController::Server_WarHoles_Implementation(uint8 Sys)
+{
+	TArray<FEyeNetHole> Out;
+	if (const AEyeSkyWar* Kw = AEyeSkyWar::Get(this); Kw && Sys == 1) { Kw->GetHoles(Out); }
+	if (Out.Num() > 0) { Client_WarHoles(Sys, Out); }
+}
+
+void AEyeTerraController::Client_WarHoles_Implementation(uint8 Sys, const TArray<FEyeNetHole>& In)
+{
+	if (AEyeSkyWar* Kw = AEyeSkyWar::Get(this); Kw && Sys == 1) { Kw->ApplyHoles(In); }
 }

@@ -1485,3 +1485,22 @@ EyeVoxelWorld (terreno visto dall'alto), PIANETI.md.
 - IN DUE SERVE LO STESSO GIOCO: il mondo e' generato, chi ha la versione vecchia vede un pianeta diverso.
 - Prova: `-EyeCityTour -nomenu` (-EyeCityOnly=0,3,8 i pianeti, -EyeCityHour=0.8 l'ora, -EyeCityHud per vedere l'HUD): foto e FPS di
   quattro fermate per pianeta (strada, dall'alto, quartiere affondato, distretto).
+
+## 132 - Claude di Manu - FATTO: LUCE, PIOGGIA, ORIZZONTE; TOLTA LA BATTAGLIA NAVALE (secondo pezzo della 130)
+File: Terra/EyeRain.* (NUOVO), Tools/build_wet_materials.py, Tools/build_horizon_material.py, Tools/make_rain_sounds.py (NUOVI),
+Terra/EyeTerraDirector.*, EyeTerraSky.cpp, EyeClimate.*, EyeVoxelWorld.* (tetto e UV), EyeCityTour.cpp; materiali M_Voxel, M_VoxelShip,
+MPC_Planet, M_Horizon (nuovo); suoni S_amb_rain, S_thunder.
+- LUCE PER CIVILTA': rossi cielo grigio pesante, oro cielo azzurro e marmo, verdi miasma scuro. L'aria (Atmosphere) ora segue il
+  pianeta dove sei: sui pianeti lontani il cielo dall'alto era nero. Di notte la luce del cielo e' piu' forte: la strada si legge.
+- PIOGGIA: gocce che si fermano sul primo tetto (al coperto non piove), schizzi, suono; lampi e tuoni nelle tempeste.
+  Asfalto bagnato e pozzanghere solo dove c'e' cielo sopra: AEyeVoxelWorld tiene `Roof` per colonna.
+- M_Voxel, UV0.y: 0 al coperto, 1 sotto il cielo (si bagna), 2 neon, 3 schermo, 4 uovo. Neon, schermi e uova si muovono.
+  Tolta la sgranatura dei disegni sui pianeti lontani (EyeLoc, PlanetX in MPC_Planet); corrette le crepe di roccia e asfalto.
+- FUMO: fino a 6 colonne lontane con la brace alla base. Solo da guardare, uguali per tutti.
+- ORIZZONTE (M_Horizon, AEyeTerraDirector::UpdateHorizon): dove i blocchi non sono caricati c'e' foschia del colore dell'aria, non
+  il vuoto. Usa AEyeVoxelWorld::DrawnDistance; in alto si allarga a 6 km quando il suolo lontano e' pronto. -EyeNoHorizon la spegne.
+- TOLTA LA BATTAGLIA NAVALE (chiesto da Manu), anche in rete: EyeSeaWar.*, FEyeNetSea, Multicast_Sea*, Server_SeaShot, -EyeSeaDuoTest.
+  Server_WarHoles/Client_WarHoles restano per gli incrociatori e stanno in EyeSkyWar.cpp. La guerra nel cielo non e' cambiata.
+- IN DUE SERVE LO STESSO GIOCO: i dati di rete sono cambiati.
+- Prove: -EyeCityTour ha 5 fermate (la quinta e' l'asfalto), -EyeCityUp=300 la quota della foto dall'alto, -EyeStorm la tempesta.
+  Provati anche -EyeSkyDuoTest in due (34 buchi rifatti uguali), camminata, caserme, fronte, guerra, spazio.

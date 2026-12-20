@@ -71,39 +71,6 @@ struct FEyeNetFighter
 	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
 };
 
-// (Claude di Simo) LA BATTAGLIA SUL MARE IN RETE (Terra/EyeSeaWar.cpp): la muove chi ospita; chi e' entrato e sta vicino
-// allo stesso mare vede le stesse navi (le costruisce da fazione e misura), le salve (Multicast_SeaSalvo) e i buchi (Multicast_SeaHit).
-USTRUCT()
-struct FEyeNetWarship
-{
-	GENERATED_BODY()
-
-	/** Cambia quando al suo posto arriva una nave nuova. */
-	UPROPERTY() uint8 Gen = 0;
-	UPROPERTY() uint8 Side = 0;
-	/** Misura * 100. */
-	UPROPERTY() uint8 Size = 100;
-	/** 1 affonda, 2 non c'e' (ne arriva un'altra). */
-	UPROPERTY() uint8 Flags = 0;
-	UPROPERTY() int8 Target = -1;
-	/** Vita 0..255 (di MaxHP). */
-	UPROPERTY() uint8 HP = 255;
-	UPROPERTY() FVector_NetQuantize Pos = FVector::ZeroVector;
-	UPROPERTY() float Yaw = 0.f;
-	UPROPERTY() float Speed = 0.f;
-	UPROPERTY() float SinkTime = 0.f;
-};
-
-USTRUCT()
-struct FEyeNetSea
-{
-	GENERATED_BODY()
-
-	UPROPERTY() bool bActive = false;
-	UPROPERTY() FVector_NetQuantize Center = FVector::ZeroVector;
-	UPROPERTY() TArray<FEyeNetWarship> Ships;
-};
-
 // (Claude di Simo) LA GUERRA NEL CIELO IN RETE (Terra/EyeSkyWar.cpp): incrociatori, caccia e navi da sbarco li muove chi
 // ospita; chi e' entrato, entro 10 km dal centro della battaglia, li copia. I buchi arrivano con Multicast_SkyHit.
 USTRUCT()
@@ -164,8 +131,8 @@ struct FEyeNetTrench
 	UPROPERTY() int8 Assault = -1;
 };
 
-// (Claude di Simo) I BUCHI GIA' FATTI (battaglia sul mare e nel cielo): chi entra li chiede a chi ospita (Server_WarHoles)
-// e li riceve tutti insieme (Client_WarHoles). Sys 0 mare (Idx nave, Gen la sua generazione), 1 cielo (Idx incrociatore).
+// (Claude di Simo) I BUCHI GIA' FATTI (battaglia nel cielo): chi entra li chiede a chi ospita (Server_WarHoles)
+// e li riceve tutti insieme (Client_WarHoles). Sys 1 cielo (Idx incrociatore).
 USTRUCT()
 struct FEyeNetHole
 {

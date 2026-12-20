@@ -1,6 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) PROVA: IL GIRO DELLE CITTA' INFINITE.
-// -EyeCityTour: su ogni pianeta quattro fermate (una strada, la stessa dall'alto, i quartieri affondati, un distretto di
-// guerra). Aspetta che il mondo sia caricato, misura i fotogrammi per qualche secondo, fa la foto (Saved/Screenshots).
+// -EyeCityTour: su ogni pianeta cinque fermate (una strada, la stessa dall'alto, i quartieri affondati, un distretto di
+// guerra, l'asfalto da vicino). Aspetta che il mondo sia caricato, misura i fotogrammi per qualche secondo, fa la foto (Saved/Screenshots).
 // -EyeCityOnly=0,3,8: solo quei pianeti.   -EyeCityHour=0.4: a che ora del giorno.
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraGen.h"
@@ -28,8 +28,8 @@ void EyeCityTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	if (!Me || !W || T < 14.f) { return; }
 	const FGenerator& Gen = W->GetGen();
-	constexpr int32 PerPlanet = 4;
-	static const TCHAR* Names[PerPlanet] = { TEXT("strada"), TEXT("alto"), TEXT("mare"), TEXT("distretto") };
+	constexpr int32 PerPlanet = 5;
+	static const TCHAR* Names[PerPlanet] = { TEXT("strada"), TEXT("alto"), TEXT("mare"), TEXT("distretto"), TEXT("asfalto") };
 	if (Stop < 0)
 	{
 		FString Only;
@@ -83,8 +83,10 @@ void EyeCityTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 		if (!bOk) { return false; }
 		const int32 G = FMath::Max(Gen.Sample(Best.X, Best.Y).Height, WaterLevel);
-		Hold = FVector(Best.X * (double)VoxelSize, Best.Y * (double)VoxelSize, G * (double)VoxelSize + (Kind == 1 ? 5200.0 : (Kind == 2 ? 2200.0 : 300.0)));
-		Look = FRotator(Kind == 1 ? -14.f : (Kind == 2 ? -8.f : 11.f), Kind == 1 ? 30.f : (Kind == 0 ? 86.f : 4.f), 0.f);
+		Hold = FVector(Best.X * (double)VoxelSize, Best.Y * (double)VoxelSize, G * (double)VoxelSize + (Kind == 1 ? 5200.0 : (Kind == 2 ? 2200.0 : (Kind == 4 ? 60.0 : 300.0))));
+		float UpM = 0.f;   // -EyeCityUp=120: la foto dall'alto a quell'altezza (metri)
+		if (Kind == 1 && FParse::Value(FCommandLine::Get(), TEXT("EyeCityUp="), UpM)) { Hold.Z = (G * (double)VoxelSize) + UpM * 100.0; }
+		Look = FRotator(Kind == 1 ? -14.f : (Kind == 2 ? -8.f : (Kind == 4 ? -13.f : 11.f)), Kind == 1 ? 30.f : (Kind == 0 ? 86.f : (Kind == 4 ? -82.f : 4.f)), 0.f);
 		Me->Teleport(Hold);
 		return true;
 	};

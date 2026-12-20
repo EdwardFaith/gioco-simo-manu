@@ -39,7 +39,15 @@ namespace
 	FORCEINLINE bool IsSmoothBlock(uint8 Blk) { return Blk != 255 && (Blk == Hull || Blk == Rubble || Blk == Scorched || Blk == Ash || Blk == AshSnow || Blk == Sand || Blk == Flesh || Blk == FleshDark || Blk == Bone || IsNaturalPattern(BlockPattern(Blk))); }
 
 	/** La mesh "greedy" di una sezione 32^3 dai voxel con il bordo (34^3). */
-	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section)
+	/** (Claude di Manu) blocchi che non riparano dalla pioggia. */
+	FORCEINLINE bool IsThin(uint8 T) { T &= 0x7F; return T == 0 || T == Cable || T == Web || T == Rebar; }
+	/** Che faccia e', per M_Voxel (il secondo numero delle UV): 0 al coperto, 1 sotto il cielo, 2 neon, 3 schermo, 4 uovo. */
+	FORCEINLINE int32 GlowKind(uint8 T)
+	{
+		switch (T & 0x7F) { case NeonPink: case NeonCyan: return 2; case ScreenBlue: case ScreenPink: return 3; case EggGlow: return 4; default: return 0; }
+	}
+
+	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof)
 	{
 		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
 		FEyeVoxMeshData& M = *Out;
@@ -86,7 +94,9 @@ namespace
 									Ao[k] = (S1 && S2) ? 0 : 3 - (S1 + S2 + C);
 								}
 							}
-							K = (Blk + 1) | (Ao[0] << 9) | (Ao[1] << 11) | (Ao[2] << 13) | (Ao[3] << 15);
+							// l'aria davanti alla faccia e' sotto il cielo? allora li' ci piove
+							const int32 Kind = Block(Blk).Emissive > 0.f ? GlowKind(Blk) : (q[2] + Section * ChunkSize > Roof[(q[0] + 1) + PadN * (q[1] + 1)] ? 1 : 0);
+							K = (Blk + 1) | (Ao[0] << 9) | (Ao[1] << 11) | (Ao[2] << 13) | (Ao[3] << 15) | (Kind << 17);
 							bAny = true;
 						}
 					}
@@ -120,6 +130,7 @@ namespace
 
 							const uint8 Blk = (uint8)((K & 0x1FF) - 1);
 							const int32 Ao[4] = { (K >> 9) & 3, (K >> 11) & 3, (K >> 13) & 3, (K >> 15) & 3 };
+							const double Sky = (K >> 17) & 7;
 							const FBlockInfo& Info = Block(Blk);
 							const FLinearColor Base = BlockColor(Blk);
 							const bool bSoft = IsSmoothBlock(Blk);
@@ -170,7 +181,7 @@ namespace
 								FLinearColor C = Base * AOLevel[Ao[k]];
 								C.A = Info.Emissive;
 								M.Colors.Add(C);
-								M.UVs.Add(FVector2D(BlockPattern(Blk), 0.0));
+								M.UVs.Add(FVector2D(BlockPattern(Blk), Sky));
 							}
 							const bool bDiag13 = (Ao[0] + Ao[2]) < (Ao[1] + Ao[3]);
 							if (sgn > 0)
@@ -365,6 +376,31 @@ bool AEyeVoxelWorld::IsAreaReady(const FVector& P, int32 RadiusColumns) const
 		}
 	}
 	return true;
+}
+
+bool AEyeVoxelWorld::IsFarReady() const
+{
+	return bFarShown && FarNear && FarFar && FarNear->GetNumSections() > 0 && FarFar->GetNumSections() > 0;
+}
+
+float AEyeVoxelWorld::DrawnDistance(const FVector& P) const
+{
+	const FIntPoint K(FloorDiv(FMath::FloorToInt(P.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(P.Y / VoxelSize), ChunkSize));
+	const double Side = ChunkSize * VoxelSize;
+	double Best = (LoadRadius - 0.5) * Side;
+	for (int32 dy = -LoadRadius; dy <= LoadRadius; ++dy)
+	{
+		for (int32 dx = -LoadRadius; dx <= LoadRadius; ++dx)
+		{
+			// il punto piu' vicino della colonna
+			const double X0 = (K.X + dx) * Side, Y0 = (K.Y + dy) * Side;
+			const double D = FVector2D(P.X - FMath::Clamp(P.X, X0, X0 + Side), P.Y - FMath::Clamp(P.Y, Y0, Y0 + Side)).Size();
+			if (D >= Best) { continue; }
+			const FEyeVoxColumn* C = FindColumn(K + FIntPoint(dx, dy));
+			if (!C || !C->bGenerated || C->MeshedMask != 0xFF) { Best = D; }
+		}
+	}
+	return (float)Best;
 }
 
 float AEyeVoxelWorld::GroundZ(const FVector& P) const
@@ -667,6 +703,18 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	const uint8 Old = S.Data[I];
 	S.Data[I] = Type;
 	C->bModified = true;
+	if (C->Roof.Num())
+	{
+		// (Claude di Manu) il tetto cambia: da un buco nel soffitto ci piove dentro
+		uint8& Rf = C->Roof[Mod(V.X, ChunkSize) + ChunkSize * Mod(V.Y, ChunkSize)];
+		if (!IsThin(Type)) { Rf = FMath::Max(Rf, (uint8)V.Z); }
+		else if (V.Z == Rf)
+		{
+			int32 z = V.Z - 1;
+			while (z > 0 && IsThin(C->Sections[z >> 5].Get(Idx(Mod(V.X, ChunkSize), Mod(V.Y, ChunkSize), z & 31)))) { --z; }
+			Rf = (uint8)z;
+		}
+	}
 	AEyeCitizens::OnVoxel(this, V, Old, Type, bSettling);   // gli abitanti si segnano cosa c'era (e poi lo rimettono)
 	MarkDirty(V);
 	// (Edward) un blocco tolto qui: dopo si guarda se quello che ci poggiava resta appeso (chi arriva dalla rete
@@ -1221,6 +1269,11 @@ void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 				R->Sections[s].Data.Append(Src, SectionVolume);
 			}
 		}
+		R->Roof.SetNumZeroed(ChunkSize * ChunkSize);
+		for (int32 i = 0; i < ChunkSize * ChunkSize; ++i)
+		{
+			for (int32 z = WorldHeight - 1; z > 0; --z) { if (!IsThin(Raw[i + z * ChunkSize * ChunkSize])) { R->Roof[i] = (uint8)z; break; } }
+		}
 		return R;
 	});
 }
@@ -1238,6 +1291,7 @@ void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
 	{
 		C.Sections[s] = MoveTemp(R->Sections[s]);
 	}
+	C.Roof = MoveTemp(R->Roof);
 	C.TopZ.SetNum(ChunkSize * ChunkSize);
 	C.Biome.SetNum(ChunkSize * ChunkSize);
 	for (int32 i = 0; i < ChunkSize * ChunkSize; ++i)
@@ -1330,11 +1384,24 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, int32 Section)
 	}
 	TArray<uint8> Padded;
 	BuildPadded(C, Section, Padded);
+	// i tetti, col bordo di un blocco delle colonne vicine (dove non c'e' ancora niente: cielo aperto)
+	TArray<uint8> Roof;
+	Roof.Init(0, PadN * PadN);
+	for (int32 dy = -1; dy <= 1; ++dy)
+	for (int32 dx = -1; dx <= 1; ++dx)
+	{
+		const FEyeVoxColumn* N = (dx == 0 && dy == 0) ? &C : FindColumn(C.Key + FIntPoint(dx, dy));
+		if (!N || N->Roof.Num() == 0) { continue; }
+		const int32 X0 = dx < 0 ? -1 : (dx > 0 ? ChunkSize : 0), X1 = dx < 0 ? -1 : (dx > 0 ? ChunkSize : ChunkSize - 1);
+		const int32 Y0 = dy < 0 ? -1 : (dy > 0 ? ChunkSize : 0), Y1 = dy < 0 ? -1 : (dy > 0 ? ChunkSize : ChunkSize - 1);
+		for (int32 y = Y0; y <= Y1; ++y)
+		for (int32 x = X0; x <= X1; ++x) { Roof[(x + 1) + PadN * (y + 1)] = N->Roof[(x - dx * ChunkSize) + ChunkSize * (y - dy * ChunkSize)]; }
+	}
 	C.PendingMask |= Bit;
 	++MeshInFlight;
-	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section]()
+	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section, Roof = MoveTemp(Roof)]()
 	{
-		return MeshSection(P, Section);
+		return MeshSection(P, Section, Roof);
 	});
 }
 
@@ -1581,7 +1648,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 			bFarShown = bWant;
 			FarNear->SetVisibility(bWant);
 			FarFar->SetVisibility(bWant);
-			if (bWant) { FarNearCenter = FarFarCenter = FVector(1e12); }
+			if (bWant) { FarNearCenter = FarFarCenter = FVector(1e12); FarNear->ClearAllMeshSections(); FarFar->ClearAllMeshSections(); }   // via quello vecchio: era di un altro posto
 		}
 	}
 	if (bFarShown && !bFarNearPending && Moved > 3200.0)

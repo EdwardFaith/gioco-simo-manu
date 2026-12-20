@@ -282,6 +282,34 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		Look.FogTint = Grey(Look.FogTint, 0.7f);
 		Look.SunColor = Grey(Look.SunColor, 0.35f);
 	}
+	// (Claude di Manu) LA LUCE DELLE TRE CIVILTA' (Riferimenti/): rossi sotto un cielo grigio e piovoso, oro col cielo azzurro
+	// e la luce calda, verdi sotto nubi scure verde-petrolio. Il colore del pianeta resta, ma la cappa chiara che slavava
+	// tutto no. Di notte non si scurisce oltre.
+	{
+		const int32 Pl = EyeTerra::PlanetAtWorld(Cam.X);
+		struct FStyle { FLinearColor Sky, Fog; float Keep, SkyMul, FogMul, Sun, Amb; };
+		FStyle S;
+		switch (EyeTerra::CityStyle(Pl))
+		{
+		case 1: S = { FLinearColor(0.72f, 0.95f, 1.33f), FLinearColor(1.1f, 1.02f, 0.88f), 0.2f, 0.8f, 0.6f, 1.3f, 0.85f }; break;
+		case 2: S = { FLinearColor(0.7f, 1.25f, 0.95f), FLinearColor(0.72f, 1.25f, 0.9f), 0.35f, 0.38f, 0.55f, 0.8f, 0.7f }; break;
+		default: S = { FLinearColor(0.93f, 1.f, 1.09f), FLinearColor(0.95f, 1.f, 1.06f), 0.55f, 0.55f, 0.6f, 0.9f, 1.05f }; break;
+		}
+		if (Pl == 2) { S.SkyMul = 0.8f; S.FogMul = 1.f; S.Sun = 1.15f; S.Amb = 1.5f; }   // Gran Banda e' gia' scurita qui sopra
+		if (Pl == 0 || Pl == 12) { S.Keep = 0.2f; }                       // Terra e Tempesta: grigio pioggia
+		if (Pl == 4 || Pl == 14 || Pl == 9) { S.Fog = FLinearColor(0.82f, 1.f, 1.2f); S.Sun = 1.1f; }   // Gelo, Aurora, Abisso: fredde
+		const float DayK = Daylight;
+		auto Toward = [DayK](FLinearColor& C, const FLinearColor& T, float Keep, float Mul)
+		{
+			const float L = (C.R + C.G + C.B) / 3.f;
+			C = FMath::Lerp(FLinearColor(T.R * L, T.G * L, T.B * L), C, Keep) * FMath::Lerp(1.f, Mul, DayK);
+		};
+		Toward(Look.Rayleigh, S.Sky, S.Keep, 1.f);
+		Toward(Look.SkyTint, S.Sky, S.Keep, S.SkyMul);
+		Toward(Look.FogTint, S.Fog, S.Keep, S.FogMul);
+		Look.SunIntensity *= FMath::Lerp(1.f, S.Sun, DayK);
+		Look.SkyLight *= FMath::Lerp(4.5f, S.Amb, DayK);   // di notte il cielo e' quasi nero: senza spinta la strada non si legge
+	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
 	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)
 	{

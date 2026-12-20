@@ -113,6 +113,11 @@ private:
 	UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> SunDisc;
 	UPROPERTY() TObjectPtr<UAudioComponent> WindLoop;
+	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> PlanetMPC;
+	/** (Claude di Manu) L'ORIZZONTE (M_Horizon): dove i blocchi non sono caricati c'e' foschia, non il vuoto. */
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> HorizonMat;
+	float HorizonFar = 17600.f, HorizonGoal = 17600.f, HorizonTimer = 0.f, HorizonUp = 0.f;
+	void UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze);
 	UPROPERTY() TObjectPtr<UAudioComponent> DroneLoop;
 	UPROPERTY() TObjectPtr<UAudioComponent> WarLoop;
 	UPROPERTY() TObjectPtr<USceneComponent> Ship;
@@ -242,14 +247,12 @@ public:
 	/** (Claude di Simo) GLI ABITANTI (Terra/EyeCitizens.cpp): un colpo o un'esplosione di chi e' entrato. */
 	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast);
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
-	/** (Claude di Simo) LA BATTAGLIA SUL MARE (Terra/EyeSeaWar.cpp): una cannonata di chi e' entrato su una corazzata. */
-	UFUNCTION(Server, Reliable) void Server_SeaShot(FVector_NetQuantize At, bool bBig);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
 	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig);
 	UFUNCTION(Server, Reliable) void Server_CapBlow(int32 Idx);
 	UFUNCTION(Server, Reliable) void Server_CapCommand(int32 Idx, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_CapMove(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot);
-	/** (Claude di Simo) I BUCHI GIA' FATTI nelle navi del mare (Sys 0) e negli incrociatori del cielo (Sys 1), per chi entra. */
+	/** (Claude di Simo) I BUCHI GIA' FATTI negli incrociatori del cielo (Sys 1), per chi entra. */
 	UFUNCTION(Server, Reliable) void Server_WarHoles(uint8 Sys);
 	UFUNCTION(Client, Reliable) void Client_WarHoles(uint8 Sys, const TArray<FEyeNetHole>& Holes);
 
@@ -264,7 +267,7 @@ public:
 	UFUNCTION(Exec) void EyeGive(int32 Item, int32 Count);
 	/** Vai al luogo: 0 avamposto banditi, 1 covo, 2 sopravvissuti, 3 base celeste, 4 supermercato, 5 metro */
 	UFUNCTION(Exec) void EyeGo(int32 Place);
-	/** Vai al bioma: 0 il mare (e la battaglia navale), 1 le fabbriche della Edward, 2 le montagne */
+	/** Vai al bioma: 0 il mare, 1 le fabbriche della Edward, 2 le montagne */
 	UFUNCTION(Exec) void EyeGoBiome(int32 Kind);
 
 private:

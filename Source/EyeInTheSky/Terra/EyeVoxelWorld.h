@@ -47,6 +47,7 @@ struct FEyeVoxGenResult
 {
 	FEyeVoxSection Sections[EyeTerra::SectionsPerColumn];
 	TArray<EyeTerra::FColumnSample> Samples; // 32x32 (per biomi e altezza)
+	TArray<uint8> Roof;                      // 32x32 (vedi FEyeVoxColumn)
 };
 
 struct FEyeVoxColumn
@@ -55,6 +56,7 @@ struct FEyeVoxColumn
 	FEyeVoxSection Sections[EyeTerra::SectionsPerColumn];
 	TArray<uint8> TopZ;        // 32x32: primo voxel d'aria sopra il terreno generato
 	TArray<uint8> Biome;       // 32x32
+	TArray<uint8> Roof;        // (Claude di Manu) 32x32: la Z del blocco piu' alto che ripara dalla pioggia (cavi, ragnatele e ferri no)
 	bool bGenerated = false;
 	bool bGenPending = false;
 	bool bModified = false;
@@ -140,6 +142,10 @@ public:
 	}
 	bool IsGeneratedAt(const FVector& P) const;
 	bool IsAreaReady(const FVector& P, int32 RadiusColumns) const;
+	/** (Claude di Manu) fin dove (cm, in piano) il mondo attorno a P e' tutto disegnato: li' comincia la foschia dell'orizzonte. */
+	float DrawnDistance(const FVector& P) const;
+	/** Il suolo lontano (in volo, 7 km) e' acceso e pronto. */
+	bool IsFarReady() const;
 	/** Quota (uu) del primo vuoto sopra il terreno in quel punto, cercando dall'alto. */
 	float GroundZ(const FVector& P) const;
 	/** Il suolo sotto i piedi di chi sta a P: cerca in giu' da Up sopra P (non sale sui lampioni e sui tetti come GroundZ). */

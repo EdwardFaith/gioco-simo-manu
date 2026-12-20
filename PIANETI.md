@@ -49,7 +49,7 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - Ambienti: citta' in rovina (palazzi, fabbriche della Edward Industries), foreste e colline cupe fuori dalle citta'.
 - Nemici: banditi (covi e strade), droni dell'Occhio (sorveglianza volante che chiama rinforzi).
 - Obiettivo: costruire la nave (raccogliere pezzi e materiali per finirla e partire).
-- Clima: piogge di cenere (cielo grigio, cenere che cade, ogni tanto tempeste).
+- Clima: pioggia quasi sempre (cielo grigio pesante, asfalto bagnato e pozzanghere), ogni tanto temporali con lampi e tuoni.
 - Le citta' sono CITTA' RIBELLI dei Seguaci dell'Occhio. Le altre fazioni (dopo l'imboscata in orbita) vengono su
   Terra per PORRE FINE ALLA RIBELLIONE: assaltano le citta' ribelli.
 

@@ -2,6 +2,9 @@
 #include "Terra/EyeConquest.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyeRain.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Terra/EyeArmy.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHiddenLairs.h"
@@ -14,7 +17,6 @@
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeSpiderBot.h"
-#include "Terra/EyeSeaWar.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVehicle.h"
@@ -28,6 +30,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -200,6 +203,11 @@ void AEyeTerraDirector::SetupEnvironment()
 	Atmosphere->SetMultiScatteringFactor(1.f);
 	Atmosphere->SetGroundAlbedo(FColor(40, 30, 24));
 	Atmosphere->SetAerialPespectiveViewDistanceScale(0.32f);
+	// (Claude di Manu) l'aria sta attorno al pianeta dove sei (UpdateEnvironment la sposta): centrata su Terra, sui pianeti
+	// lontani si finiva sopra l'atmosfera e il cielo era nero
+	Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
+	Atmosphere->SetWorldLocation(FVector::ZeroVector);
+	Atmosphere->MarkRenderStateDirty();
 	// il cielo piu' chiaro del suolo: le sagome lontane (colossi, navi) si staccano
 	Atmosphere->SetSkyLuminanceFactor(FLinearColor(2.4f, 1.9f, 1.5f));
 
@@ -284,6 +292,36 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.BloomThreshold = 1.2f;
 }
 
+void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze)
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	if (!HorizonMat)
+	{
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Horizon.M_Horizon"));
+		if (!M) { return; }
+		HorizonMat = UMaterialInstanceDynamic::Create(M, this);
+		Post->Settings.AddBlendable(HorizonMat, 1.f);
+	}
+	HorizonTimer -= Dt;
+	if (HorizonTimer <= 0.f)
+	{
+		HorizonTimer = 0.2f;
+		HorizonGoal = FMath::Clamp(W->DrawnDistance(Cam) - 600.f, 5000.f, 17600.f);
+	}
+	// se manca un pezzo la foschia arriva subito, quando si carica si apre piano
+	HorizonFar = FMath::FInterpTo(HorizonFar, HorizonGoal, Dt, HorizonGoal < HorizonFar ? 8.f : 1.2f);
+	// salendo con la nave c'e' il suolo lontano (da 160 m, 7 km): l'orizzonte si allarga
+	const float Up = Cam.Z - W->GetGen().Sample(FMath::FloorToInt(Cam.X / VoxelSize), FMath::FloorToInt(Cam.Y / VoxelSize)).Height * VoxelSize;
+	HorizonUp = FMath::FInterpTo(HorizonUp, W->IsFarReady() ? FMath::SmoothStep(14000.f, 28000.f, Up) : 0.f, Dt, 2.f);
+	const float Far = HorizonFar * FMath::Pow(620000.f / 17600.f, HorizonUp);
+	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeNoHorizon"));   // per confrontare
+	HorizonMat->SetScalarParameterValue(TEXT("Near"), Far * 0.55f);
+	HorizonMat->SetScalarParameterValue(TEXT("Far"), Far);
+	HorizonMat->SetScalarParameterValue(TEXT("Amount"), bOff || AEyeTerraSpace::InOrbit(this) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SpaceAlpha(this) * 3.f, 0.f, 1.f));
+	HorizonMat->SetVectorParameterValue(TEXT("Haze"), Haze);
+}
+
 void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -309,19 +347,31 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		BiomeTimer = 0.f;
 	}
 	FBiomeLook L = LookOf(CurrentBiome);
-	if (CurrentBiome == EBiome::City)
+	if (CurrentBiome == EBiome::City || W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Urban > 0.5f)   // anche i quartieri allagati o sepolti
 	{
 		// (Claude di Manu) LA CITTA' INFINITA: l'aria della civilta' che l'ha costruita (pioggia grigia, polvere d'oro, miasma verde)
 		const int32 CityPl = PlanetAt(FMath::FloorToInt(P.X / VoxelSize));
 		switch (CityStyle(CityPl))
 		{
-		case 1: L.Fog = (CityPl == 4 || CityPl == 14) ? FLinearColor(0.33f, 0.38f, 0.50f) : (CityPl == 9 ? FLinearColor(0.2f, 0.32f, 0.38f) : FLinearColor(0.50f, 0.35f, 0.13f)); break;   // Gelo e Aurora fredde, Abisso di mare
-		case 2: L.Fog = FLinearColor(0.17f, 0.29f, 0.09f); break;
-		default: L.Fog = FLinearColor(0.23f, 0.25f, 0.28f); break;
+		case 1: L.Fog = (CityPl == 4 || CityPl == 14) ? FLinearColor(0.33f, 0.38f, 0.50f) : (CityPl == 9 ? FLinearColor(0.2f, 0.32f, 0.38f) : FLinearColor(0.29f, 0.36f, 0.47f)); break;   // Gelo e Aurora fredde, Abisso di mare
+		case 2: L.Fog = FLinearColor(0.14f, 0.27f, 0.17f); break;
+		default: L.Fog = (CityPl == 1 || CityPl == 6 || CityPl == 10) ? FLinearColor(0.34f, 0.22f, 0.15f) : FLinearColor(0.21f, 0.25f, 0.30f); break;   // Ruggine, Brace e Forgia: fumo color ruggine
 		}
 	}
 	// CLIMI DEI PIANETI (Claude di Simo, Terra/EyeClimate): nebbia, particelle del meteo e pericoli
 	EyeClimate::Adjust(this, Player, Dt, L.Density, L.Ash, L.AshColor);
+	// (Claude di Manu) pioggia, fumo lontano e lampi (Terra/EyeRain); al materiale dei blocchi: quanto e' bagnato e piove
+	const AEyeRain* RainFx = AEyeRain::Get(this);
+	{
+		if (!PlanetMPC) { PlanetMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Materials/MPC_Planet.MPC_Planet")); }
+		const int32 Pl = PlanetAtWorld(P.X);
+		if (UMaterialParameterCollectionInstance* MPI = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
+		{
+			MPI->SetScalarParameterValue(TEXT("PlanetX"), (float)((double)Pl * PlanetSpacing * VoxelSize));
+			MPI->SetScalarParameterValue(TEXT("Wet"), EyeClimate::Wetness(this, Pl));
+			MPI->SetScalarParameterValue(TEXT("Rain"), EyeClimate::Rain(this, Pl));
+		}
+	}
 	// la tinta della nebbia un po' meno carica: l'aria sporca, non un filtro colorato
 	const float FogLum = L.Fog.GetLuminance();
 	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), 0.25f);
@@ -332,9 +382,10 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	{
 		const FEyeSkyLook& SL = Sky->GetLook();
 		Sun->SetWorldRotation((-Sky->GetSunDir()).Rotation());
+		const float Fl = RainFx ? RainFx->GetFlash() : 0.f;   // il lampo
 		Sun->SetIntensity(SL.SunIntensity);
 		Sun->SetLightColor(SL.SunColor);
-		SkyLight->SetIntensity(SL.SkyLight);
+		SkyLight->SetIntensity(SL.SkyLight * (1.f + 4.f * Fl));
 		Fog->SetDirectionalInscatteringColor(SL.SunColor * 0.9f);
 		FogTint = SL.FogTint;
 		SkyRefresh -= Dt;
@@ -343,6 +394,20 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			// l'atmosfera si ricalcola: non a ogni fotogramma
 			SkyRefresh = 0.2f;
 			Atmosphere->SetRayleighScattering(SL.Rayleigh);
+			// (Claude di Manu) l'aria di ogni civilta': prima la polvere color ruggine era la stessa per tutti e faceva tutto beige
+			const int32 AirPl = PlanetAtWorld(P.X);
+			const uint8 AirSt = CityStyle(AirPl);
+			const FVector AirAt(PlanetCenterX(AirPl), 0.0, 0.0);
+			if (!Atmosphere->GetComponentLocation().Equals(AirAt, 1.0)) { Atmosphere->SetWorldLocation(AirAt); Atmosphere->MarkRenderStateDirty(); }
+			const bool bRusty = AirPl == 1 || AirPl == 6 || AirPl == 10;   // Ruggine, Brace, Forgia restano color fuoco
+			Atmosphere->SetMieScattering(AirSt == 1 ? FLinearColor(0.80f, 0.82f, 0.86f) : (AirSt == 2 ? FLinearColor(0.62f, 0.86f, 0.70f) : (bRusty ? FLinearColor(0.9f, 0.72f, 0.5f) : FLinearColor(0.74f, 0.80f, 0.88f))));
+			Atmosphere->SetMieAbsorption(AirSt == 1 ? FLinearColor(0.4f, 0.4f, 0.42f) : (bRusty ? FLinearColor(0.5f, 0.6f, 0.8f) : FLinearColor(0.5f, 0.5f, 0.5f)));
+			Atmosphere->SetMieScatteringScale(AirSt == 1 ? 0.006f : 0.012f);
+			Atmosphere->SetOtherAbsorption(bRusty ? FLinearColor(0.2f, 0.4f, 0.9f) : (AirSt == 2 ? FLinearColor(0.7f, 0.25f, 0.6f) : FLinearColor(0.35f, 0.35f, 0.3f)));
+			// e la pellicola: ombre e luci della civilta' (prima luci color brace dappertutto)
+			FPostProcessSettings& Film = Post->Settings;
+			Film.ColorGainHighlights = AirSt == 1 ? FVector4(1.07f, 1.01f, 0.9f, 1.f) : (AirSt == 2 ? FVector4(0.94f, 1.04f, 0.96f, 1.f) : (bRusty ? FVector4(1.06f, 0.99f, 0.9f, 1.f) : FVector4(0.98f, 1.f, 1.05f, 1.f)));
+			Film.ColorGain = bRusty || AirSt == 1 ? FVector4(1.03f, 1.f, 0.96f, 1.f) : FVector4(0.98f, 1.f, 1.02f, 1.f);
 			Atmosphere->SetSkyLuminanceFactor(SL.SkyTint);
 		}
 	}
@@ -357,13 +422,35 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const float LightFog = FogDensityTarget * 1.9f + 0.012f;
 	const float Density = FMath::Lerp(FMath::Max(LightFog, EdgeFog), LightFog, HighUp);
 	Fog->SetStartDistance(FMath::Lerp(EdgeStart, 300.f, HighUp));
-	Fog->SetFogHeightFalloff(FMath::Lerp(EdgeFall, 0.22f, HighUp));
+	// (Claude di Manu) sui pianeti d'oro la nebbia resta bassa: sopra i tetti si vede il cielo azzurro
+	const float StyleFall = CityStyle(PlanetAtWorld(P.X)) == 1 ? FMath::Max(EdgeFall, 0.8f) : EdgeFall;
+	Fog->SetFogHeightFalloff(FMath::Lerp(StyleFall, CityStyle(PlanetAtWorld(P.X)) == 1 ? 0.3f : 0.22f, HighUp));
 	{
 		// lo strato parte dal suolo dove sei (a passi: non a ogni fotogramma)
 		const float FogZ = FMath::Lerp((float)W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize, (float)WaterLevel * VoxelSize, HighUp);
 		if (FMath::Abs(Fog->GetComponentLocation().Z - FogZ) > 250.f) { Fog->SetWorldLocation(FVector(0.f, 0.f, FogZ)); }
 	}
 	Fog->SetFogInscatteringColor(FogColor * FogTint);
+	{
+		// la nebbia vera e' piu' chiara e piu' calda del suo colore, perche' ci si aggiunge il sole: la foschia fa lo stesso
+		const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+		const FLinearColor Sc = Sky ? Sky->GetLook().SunColor : FLinearColor::White;
+		const float Sl = FMath::Max(Sc.GetLuminance(), 0.01f);
+		auto Warm = [Sl](float C) { return 1.8f * FMath::Clamp(1.f + (C / Sl - 1.f) * 1.3f, 0.65f, 1.35f); };
+		FLinearColor Hz = FogColor * FogTint * FLinearColor(Warm(Sc.R), Warm(Sc.G), Warm(Sc.B));
+		const int32 HzPl = PlanetAtWorld(P.X);
+		if (CityStyle(HzPl) == 0 && HzPl != 1 && HzPl != 6 && HzPl != 10)   // Terra e Tempesta: grigio pioggia, non celeste
+		{
+			const float Hl = Hz.GetLuminance();
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 1.08f, Hl, Hl * 0.82f), 0.9f);
+		}
+		else if (CityStyle(HzPl) == 2)   // i verdi: miasma scuro, non fosforescente
+		{
+			const float Hl = Hz.GetLuminance();
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 1.05f, Hl, Hl * 0.6f), 0.45f) * 0.6f;
+		}
+		UpdateHorizon(Dt, Player->GetEye(), Hz);
+	}
 	Fog->SetFogDensity(Density);
 	Fog->SetVolumetricFogEmissive(FogColor * FogTint * 0.003f);
 	// il fumo basso che striscia fra le rovine: un secondo strato di nebbia, fitto, alto pochi metri,
@@ -1498,7 +1585,6 @@ bool AEyeTerraController::GoToBiome(int32 Kind, FRotator& OutLook)
 				P->Teleport(At);
 				const FVector Sea(V.X * VoxelSize, V.Y * VoxelSize, WaterLevel * VoxelSize);
 				OutLook = FRotator(2.f, (Sea - At).Rotation().Yaw, 0.f);
-				if (AEyeSeaWar* SW = AEyeSeaWar::Get(this)) { SW->DebugStartAt(Sea); }
 				return true;
 			}
 			const FColumnSample S = Gen.Sample(FMath::FloorToInt(V.X), FMath::FloorToInt(V.Y));
@@ -1998,9 +2084,9 @@ void AEyeTerraController::RunTest(float Dt)
 	}
 	case 26: case 27: case 28: case 29: case 30:
 	{
-		// i biomi nuovi: il mare con la battaglia (due foto), le fabbriche, l'insegna, le montagne
+		// i biomi nuovi: il mare (due foto), le fabbriche, l'insegna, le montagne
 		static const int32 Kinds[] = { 0, 0, 1, 1, 2 };
-		static const TCHAR* Names[] = { TEXT("26_mare"), TEXT("27_battaglia_navale"), TEXT("28_fabbriche"), TEXT("29_insegna_edward"), TEXT("30_montagne") };
+		static const TCHAR* Names[] = { TEXT("26_mare"), TEXT("27_mare_2"), TEXT("28_fabbriche"), TEXT("29_insegna_edward"), TEXT("30_montagne") };
 		const int32 k = TestStep - 26;
 		const bool bMove = (k == 0 || k == 2 || k == 4);
 		if (bEnter)
@@ -2034,7 +2120,6 @@ void AEyeTerraController::RunTest(float Dt)
 		if (TestTime > Wait && (W->IsAreaReady(P->GetActorLocation(), 2) || TestTime > 30.f) && Next(TestTime))
 		{
 			Shot(Names[k]);
-			if (AEyeSeaWar* SW = AEyeSeaWar::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeTerraTest: %s - navi %d, giocatore %s"), Names[k], SW->CountShips(), *P->GetActorLocation().ToString()); }
 		}
 		break;
 	}

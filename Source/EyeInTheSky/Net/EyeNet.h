@@ -141,10 +141,6 @@ public:
 	UFUNCTION(NetMulticast, Reliable) void Multicast_RockBroken(int64 Key);
 	/** (Claude di Simo) GLI ABITANTI DELLE CITTA' (Terra/EyeCitizens.cpp): chi ospita li manda a chi gli sta vicino. */
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Citizens(const TArray<uint8>& Data);
-	/** (Claude di Simo) LA BATTAGLIA SUL MARE (Terra/EyeSeaWar.cpp): lo stato, le salve (bocca e velocita' a coppie), i buchi (nella nave). */
-	UPROPERTY(Replicated) FEyeNetSea Sea;
-	UFUNCTION(NetMulticast, Unreliable) void Multicast_SeaSalvo(int32 ShipIdx, const TArray<FVector_NetQuantize10>& Shots);
-	UFUNCTION(NetMulticast, Reliable) void Multicast_SeaHit(int32 ShipIdx, FVector_NetQuantize10 Local, float Radius);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): lo stato e i buchi (Kind 0 caccia, 1 incrociatore, 2 nave da sbarco). */
 	UPROPERTY(Replicated) FEyeNetSky Sky;
 	/** (Claude di Simo) I FRONTI DI TRINCEA accesi da chi ospita (Terra/EyeArmy.cpp). */

@@ -29,8 +29,8 @@ namespace
 		FWeather W;
 		switch (Pl)
 		{
-		case 0:   // TERRA: pioggia di cenere (nelle tempeste fitta e storta dal vento)
-			W.Ash = 0.75f + 0.25f * S; W.Color = FLinearColor(0.42f, 0.4f, 0.38f); W.Fall = 1.4f + S; W.Wind = FVector(250.f, 120.f, 0.f) * S; W.Fog = 1.f + 0.6f * S;
+		case 0:   // TERRA: piove (Terra/EyeRain), con un po' di cenere; nelle tempeste storta dal vento
+			W.Ash = 0.18f + 0.1f * S; W.Color = FLinearColor(0.42f, 0.4f, 0.38f); W.Fall = 1.4f + S; W.Wind = FVector(250.f, 120.f, 0.f) * S; W.Fog = 1.f + 0.6f * S;
 			break;
 		case 1:   // RUGGINE: tempeste di sabbia (si vede poco, nient'altro)
 			W.Ash = 0.15f + 0.85f * S; W.Color = FLinearColor(0.75f, 0.38f, 0.18f); W.Fall = 0.15f; W.Size = 1.3f; W.Wind = FVector(1100.f, 350.f, 0.f) * (0.2f + S); W.Fog = 1.f + 5.f * S;
@@ -57,7 +57,22 @@ namespace
 			W.Ash = 0.5f; W.Color = FLinearColor(0.7f, 0.6f, 0.58f); W.Fall = 0.2f; W.Fog = 3.f;
 			break;
 		case 9:   // ABISSO: tempeste marine (pioggia di traverso)
-			W.Ash = 0.1f + 0.9f * S; W.Color = FLinearColor(0.6f, 0.7f, 0.82f); W.Fall = 4.f + 3.f * S; W.Size = 0.7f; W.Wind = FVector(700.f, 200.f, 0.f) * S; W.Fog = 1.f + 2.f * S;
+			W.Ash = 0.05f; W.Color = FLinearColor(0.6f, 0.7f, 0.82f); W.Fall = 4.f + 3.f * S; W.Size = 0.7f; W.Wind = FVector(700.f, 200.f, 0.f) * S; W.Fog = 1.f + 2.f * S;
+			break;
+		case 10:  // FORGIA: faville e fuliggine degli altiforni
+			W.Ash = 0.5f + 0.4f * S; W.Color = FLinearColor(1.f, 0.4f, 0.12f); W.Glow = 1.2f; W.Fall = 0.5f; W.Wind = FVector(260.f, 90.f, 0.f); W.Fog = 1.5f;
+			break;
+		case 11:  // MIRAGGIO: sabbia chiara portata dal vento
+			W.Ash = 0.3f + 0.6f * S; W.Color = FLinearColor(0.95f, 0.82f, 0.55f); W.Fall = 0.12f; W.Wind = FVector(650.f, 200.f, 0.f) * (0.3f + S); W.Fog = 0.9f + 2.f * S;
+			break;
+		case 12:  // TEMPESTA: piove sempre, coi lampi
+			W.Ash = 0.05f; W.Fog = 1.4f + S;
+			break;
+		case 13:  // CINERARIA: cenere che cade come neve
+			W.Ash = 0.95f; W.Color = FLinearColor(0.5f, 0.49f, 0.44f); W.Fall = 0.8f; W.Size = 1.15f; W.Fog = 1.6f;
+			break;
+		case 14:  // AURORA: cristalli di ghiaccio sospesi
+			W.Ash = 0.4f; W.Color = FLinearColor(0.7f, 1.f, 0.92f); W.Glow = 0.8f; W.Fall = 0.2f; W.Size = 0.7f; W.Fog = 0.8f;
 			break;
 		default:
 			W.Ash = 0.5f;
@@ -114,12 +129,33 @@ namespace EyeClimate
 		return bForce ? 1.f : FMath::SmoothStep(0.55f, 0.85f, Wave);
 	}
 
+	// (Claude di Manu) chi e' bagnato: quanto piove di solito, quanto in tempesta, quanto resta bagnato il suolo
+	static FVector3f Water(int32 Pl)
+	{
+		switch (Pl)
+		{
+		case 0: return FVector3f(0.5f, 1.f, 1.f);       // Terra
+		case 2: return FVector3f(0.f, 0.35f, 0.6f);     // Gran Banda: giungla umida
+		case 3: return FVector3f(0.f, 0.f, 0.35f);      // Corona: vasche d'acqua rimaste sul marmo
+		case 5: return FVector3f(0.f, 0.f, 0.3f);       // Velo
+		case 7: return FVector3f(0.25f, 0.6f, 0.8f);    // Selva
+		case 8: return FVector3f(0.f, 0.3f, 0.5f);      // Ossario
+		case 9: return FVector3f(0.35f, 1.f, 1.f);      // Abisso
+		case 10: return FVector3f(0.f, 0.f, 0.35f);     // Forgia: olio per terra
+		case 12: return FVector3f(0.75f, 1.f, 1.f);     // Tempesta
+		default: return FVector3f::ZeroVector;
+		}
+	}
+	float Rain(const UObject* Ctx, int32 Planet) { const FVector3f R = Water(Planet); return FMath::Lerp(R.X, R.Y, Storm(Ctx, Planet)); }
+	float Wetness(const UObject* Ctx, int32 Planet) { return Water(Planet).Z; }
+	bool Lightning(int32 Planet) { return Planet == 0 || Planet == 9 || Planet == 12; }
+
 	FString WeatherName(int32 Planet, float S)
 	{
 		const bool bStorm = S > 0.5f;
 		switch (Planet)
 		{
-		case 0: return bStorm ? TEXT("TEMPESTA DI CENERE") : TEXT("PIOGGIA DI CENERE");
+		case 0: return bStorm ? TEXT("TEMPORALE") : TEXT("PIOGGIA");
 		case 1: return bStorm ? TEXT("TEMPESTA DI SABBIA") : TEXT("VENTO ROSSO");
 		case 2: return TEXT("SPORE E NEBBIA");
 		case 3: return TEXT("SERENO, POLVERE D'ORO");
@@ -128,7 +164,12 @@ namespace EyeClimate
 		case 6: return bStorm ? TEXT("ERUZIONE") : TEXT("LAPILLI");
 		case 7: return TEXT("UMIDO");
 		case 8: return TEXT("ARIA PESANTE");
-		case 9: return bStorm ? TEXT("TEMPESTA MARINA") : TEXT("MARE CALMO");
+		case 9: return bStorm ? TEXT("TEMPESTA MARINA") : TEXT("PIOGGIA SUL MARE");
+		case 10: return TEXT("FAVILLE E FULIGGINE");
+		case 11: return bStorm ? TEXT("TEMPESTA DI SABBIA") : TEXT("VENTO CHIARO");
+		case 12: return bStorm ? TEXT("TEMPORALE") : TEXT("PIOGGIA SENZA FINE");
+		case 13: return TEXT("CENERE");
+		case 14: return TEXT("CRISTALLI NELL'ARIA");
 		default: return TEXT("");
 		}
 	}

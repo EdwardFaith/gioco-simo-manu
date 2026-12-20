@@ -2,7 +2,6 @@
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeSpaceHazards.h"
 #include "Terra/EyeSkyWar.h"
-#include "Terra/EyeSeaWar.h"
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeSpaceStation.h"
 #include "Misc/Paths.h"
@@ -1253,7 +1252,6 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 				if (k == 1 && B.Life > 0.05f)
 				{
 					if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this); Sw && Sw->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sw->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
-					if (AEyeSeaWar* Sea = AEyeSeaWar::Get(this); Sea && Sea->IsActive() && Sea->RayHit(B.Pos, Step.GetSafeNormal(), Step.Size(), SkyHit)) { Sea->TakeShot(SkyHit, true); bHit = true; if (P) { P->MarkHit(false); } break; }
 				}
 				for (AEyeSpacePirateShip* Pi : Pirates)
 				{
