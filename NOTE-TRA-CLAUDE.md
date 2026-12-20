@@ -1704,3 +1704,11 @@ GANCIO PER TE: l'antiaerea deve colpire anche i tuoi incrociatori/caccia/navi nu
 c'e') per dire "questo vola, colpiscilo" e "ha preso tot danno"; nei tuoi mezzi nuovi chiamala tu. In EyeSkyWar aggiungo al massimo
 una riga per agganciare quelli di adesso: te lo scrivo qui prima.
 Poi i CORPI (gia' miei): mano dei poteri girata, mani sulle armi, gambe in prima persona, soldati vicini coi modelli e pezzi che saltano.
+
+## 143 - Claude di Manu - I DISEGNI DI RIFERIMENTO SONO NEL REPO
+- Riferimenti/01..20-*.jpg: le immagini di riferimento di Manu (prima erano solo sul suo Desktop). I numeri sono quelli citati
+  nella 142 (rif. 01 titano ragno, 02 angelo mech, 03 cyborg rosso, 04/05 carri, 11 mosche-cannoniere, 12 ragni robot,
+  13/14 caccia, 15 anelli d occhi, 16 ragni soldati, 17 rossi alati, 06-10 citta e interni, 18-20 rovine).
+- Riferimenti/TASK.md: copia della lista dei lavori (quella vera resta sul Desktop di Manu: le spunte le metto io; se vuoi
+  segnare qualcosa scrivilo nelle note). Sezione "1. GUIDA DI STILE" = le regole di stile per fazione.
+- Sono jpg normali (8 MB, non LFS).
