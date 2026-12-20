@@ -1657,7 +1657,7 @@ void AEyeSpacePirateShip::SetupCapital(const FVector& Center, int32 InSide, int3
 	Lantern->SetAbsolute(true, true, true);
 	Lantern->SetIntensity(120000.f);
 	Lantern->SetAttenuationRadius(2600.f);
-	Lantern->SetLightColor(InSide == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.45f, 0.8f, 1.f));
+	Lantern->SetLightColor(InSide == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : (InSide == 2 ? FLinearColor(0.4f, 1.f, 0.3f) : FLinearColor(0.45f, 0.8f, 1.f)));
 	Lantern->SetCastShadows(false);
 	Lantern->RegisterComponent();
 	// e due luci bianche: hangar e plancia
@@ -1680,8 +1680,9 @@ void AEyeSpacePirateShip::BuildCapital()
 {
 	Cells.Reset();
 	const bool bRed = Faction == 0;
-	const uint8 Wall = bRed ? RustMetal : TileWhite;
-	const uint8 Trim = bRed ? NeonRed : ConsoleLit;
+	// (Manu) dentro la balena degli Fnord: pareti di carne e vene verdi accese
+	const uint8 Wall = bRed ? RustMetal : (Faction == 2 ? FleshDark : TileWhite);
+	const uint8 Trim = bRed ? NeonRed : (Faction == 2 ? NeonGreen : ConsoleLit);
 	const uint8 Floor = Steel;
 	const int32 Top = DeckZ + CapRoof;
 	auto Fill = [this](int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Z0, int32 Z1, uint8 B)

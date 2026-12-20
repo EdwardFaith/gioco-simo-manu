@@ -26,7 +26,7 @@ using namespace EyeConquest;
 namespace
 {
 	constexpr float VS = VoxelSize;
-	constexpr int32 SaveVersion = 4;   // (4: le tre capitali)
+	constexpr int32 SaveVersion = 5;   // (4: le tre capitali; 5: le caserme)
 	// ogni quanto ragiona il comando supremo (secondi)
 	constexpr float StratPeriod = 5.f;
 	// le truppe all'inizio: le citta' di casa sono ben difese, quelle dei predoni no
@@ -105,7 +105,7 @@ void AEyeWar::Tick(float DeltaSeconds)
 	Time += Dt;
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	if (!EyeNet::IsClient(this)) { ServerTick(Dt); }
-	UpdateFlags(Dt, Me);
+	UpdateBarracks(Dt, Me);
 	UpdateNews(Me);
 	UpdateGeneral(Dt, Me);
 	UpdateTest(Dt, Me);
@@ -122,6 +122,7 @@ void AEyeWar::ServerTick(float Dt)
 	{
 		if (bReset || !Load(S)) { InitState(S); }
 	}
+	if (S.Barracks.Num() != S.Owners.Num()) { S.Barracks.Init(100, S.Owners.Num()); }
 	S.Clock += Dt;
 
 	// dove la battaglia e' vera: attorno ai giocatori
@@ -155,7 +156,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (CapTimer <= 0.f)
 	{
 		CapTimer = 1.f;
-		for (int32 C : Live) { LiveRound(S, C, 1.f); }   // (Claude di Simo) prima LiveCapture (punto per punto)
+		for (int32 C : Live) { LiveBarracks(S, C, 1.f); LiveRound(S, C, 1.f); }   // (Claude di Simo) prima LiveCapture (punto per punto); (Manu) le caserme
 		// le pause dopo le battaglie finiscono anche dove non c'e' piu' nessuno
 		for (FEyeNetCityRound& R : S.Rounds) { if (R.Left < 0.f && !Live.Contains(R.City)) { R.Left -= 1.f; } }
 		S.Rounds.RemoveAll([](const FEyeNetCityRound& R) { return R.Left < -60.f; });
@@ -185,6 +186,7 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	if (!L) { return; }
 	S = FEyeNetConquest();
 	S.Owners.SetNum(L->Points.Num());
+	S.Barracks.Init(100, L->Points.Num());
 	S.Garrison.SetNumZeroed(L->Cities.Num() * Sides);
 	for (int32 c = 0; c < L->Cities.Num(); ++c)
 	{
@@ -410,6 +412,11 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 	for (int32 s = 0; s < Sides; ++s) { T[s] = S.Garrison[City * Sides + s]; Present += T[s] > 0 ? 1 : 0; }
 	int32 N[Sides] = { 0, 0, 0, 0 };
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { ++N[S.Owners[p]]; }
+	// (Manu) lontano dai giocatori le caserme distrutte le rifa' chi le tiene (se ha ancora truppe li')
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		if (S.Barracks.IsValidIndex(p) && S.Barracks[p] == 0 && T[S.Owners[p]] > 0 && FMath::FRand() < 0.1f) { SetPointOwner(S, p, S.Owners[p]); }   // (in media 50 s)
+	}
 	if (Present == 0) { return; }
 	// le perdite: ognuno spara a tutti gli altri; chi tiene il governo si difende meglio
 	if (Present >= 2)
@@ -465,7 +472,10 @@ void AEyeWar::SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side)
 {
 	if (!S.Owners.IsValidIndex(Point)) { return; }
 	S.Owners[Point] = (uint8)Side;
-	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; }
+	// (Manu) la caserma e' nuova, coi colori di chi la tiene adesso
+	if (S.Barracks.IsValidIndex(Point)) { S.Barracks[Point] = 100; }
+	BarracksHPF.Remove(Point);
+	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; F->Count0 = F->Count1 = F->Count2 = F->Count3 = 0; }
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->OnPointCaptured(Point, Side); }
 	const FLayout* L = EyeConquest::Get(this);
 	if (L) { UE_LOG(LogTemp, Display, TEXT("EyeWar: %s di %s passa ai %s"), *L->Points[Point].Name, *L->Cities[L->Points[Point].City].Name, SideName(Side)); }
@@ -619,6 +629,7 @@ void AEyeWar::Save() const
 	int32 NO = S.Offensives.Num();
 	Ar << NO;
 	for (FEyeNetOffensive& O : S.Offensives) { Ar << O.Faction << O.City << O.Troops << O.Arrive << O.bOrdered; }
+	Ar << S.Barracks;   // (5) le caserme
 	FFileHelper::SaveArrayToFile(Ar, *SavePath());
 }
 
@@ -630,7 +641,7 @@ bool AEyeWar::Load(FEyeNetConquest& S) const
 	FMemoryReader Ar(Data);
 	int32 V = 0, NP = 0, NG = 0;
 	Ar << V << NP << NG;
-	if (V != SaveVersion || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
+	if ((V != SaveVersion && V != 4) || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
 	FEyeNetConquest N;
 	Ar << N.Owners << N.Garrison << N.Reserve << N.Order << N.Clock << N.Winner;
 	int32 NO = 0;
@@ -641,6 +652,8 @@ bool AEyeWar::Load(FEyeNetConquest& S) const
 		Ar << O.Faction << O.City << O.Troops << O.Arrive << O.bOrdered;
 		N.Offensives.Add(O);
 	}
+	if (V >= 5 && !Ar.IsError()) { Ar << N.Barracks; }
+	if (N.Barracks.Num() != NP) { N.Barracks.Init(100, NP); }
 	if (Ar.IsError() || N.Owners.Num() != NP || N.Reserve.Num() != 3 || N.Order.Num() != 3) { return false; }
 	S = N;
 	UE_LOG(LogTemp, Display, TEXT("EyeWar: guerra caricata (orologio %.0f s)"), S.Clock);
@@ -683,6 +696,10 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 			HP.Progress = F->Progress / 100.f;
 			HP.Count[0] = F->Count0; HP.Count[1] = F->Count1; HP.Count[2] = F->Count2; HP.Count[3] = F->Count3;
 		}
+		HP.HP = BarracksHP(this, p);
+		HP.Barracks = Pt.BarracksFeet();
+		if (HP.HP <= 0 && HP.Capper >= 0) { HP.Builder = HP.Capper; HP.Build = HP.Progress; }
+		HP.Dist = FVector::Dist(Pt.BarracksFeet(), At);
 		Out.Points.Add(HP);
 	}
 	Out.bBattle = Present >= 2 || Out.Owner < 0;
@@ -776,99 +793,7 @@ int32 AEyeWar::DebugLaunchLegion(const FVector& Near)
 	return 240;
 }
 
-// ----------------------------------------------------------------------
-// Su tutti i computer: le bandiere dei punti
-// ----------------------------------------------------------------------
-void AEyeWar::UpdateFlags(float Dt, AEyeSurvivor* Me)
-{
-	const FLayout* L = EyeConquest::Get(this);
-	if (!L || !Me) { return; }
-	FlagTimer -= Dt;
-	if (FlagTimer <= 0.f)
-	{
-		FlagTimer = 1.f;
-		const FVector At = Me->GetActorLocation();
-		const int32 Pl = PlanetAtWorld(At.X);
-		TSet<int32> Keep;
-		if (L->PlanetCities.IsValidIndex(Pl))
-		{
-			for (int32 c : L->PlanetCities[Pl])
-			{
-				const FCityInfo& CI = L->Cities[c];
-				if (FVector::Dist2D(CI.Center(), At) > CI.BattleRadius() + 150000.f) { continue; }
-				for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
-				{
-					Keep.Add(p);
-					if (Flags.Contains(p)) { continue; }
-					auto Make = [this](const TCHAR* Shape, bool bShadow)
-					{
-						UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-						M->SetupAttachment(RootComponent);
-						M->SetStaticMesh(EyeAssets::Shape(Shape));
-						M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-						M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-						M->SetAbsolute(true, true, true);
-						M->SetCastShadow(bShadow);
-						M->RegisterComponent();
-						return M;
-					};
-					FFlag F;
-					F.Pole = Make(TEXT("Cylinder"), true);
-					F.Cloth = Make(TEXT("Cube"), true);
-					F.Base = Make(TEXT("Cylinder"), false);
-					const FPoint& Pt = L->Points[p];
-					const FVector Feet = Pt.Feet(), Top = Pt.FlagTop();
-					const float H = Top.Z - Feet.Z;
-					F.Pole->SetWorldLocation((Feet + Top) * 0.5f);
-					F.Pole->SetWorldScale3D(FVector(0.22f, 0.22f, H / 100.f));
-					F.Pole->SetCustomPrimitiveDataVector4(0, FVector4(0.2f, 0.2f, 0.22f, 0.f));
-					F.Pole->SetCustomPrimitiveDataFloat(5, 0.9f);
-					// la zona della bandiera: un disco basso sul suolo (in citta' le strade sono piatte)
-					const float ZR = Pt.ZoneRadius();
-					F.Base->SetWorldLocation(Feet + FVector(0.f, 0.f, 4.f));
-					F.Base->SetWorldScale3D(FVector(ZR / 50.f * 0.35f, ZR / 50.f * 0.35f, 0.06f));
-					Flags.Add(p, F);
-				}
-			}
-		}
-		for (auto It = Flags.CreateIterator(); It; ++It)
-		{
-			if (Keep.Contains(It.Key())) { continue; }
-			for (UStaticMeshComponent* M : { It.Value().Pole, It.Value().Cloth, It.Value().Base }) { if (M) { M->DestroyComponent(); } }
-			It.RemoveCurrent();
-		}
-	}
-	// i colori di chi tiene; la bandiera scende mentre la conquistano; il disco a terra dei punti contesi lampeggia
-	float ViewYaw = 0.f;
-	FVector View = Me->GetActorLocation();
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
-	{
-		ViewYaw = PC->PlayerCameraManager->GetCameraRotation().Yaw;
-		View = PC->PlayerCameraManager->GetCameraLocation();
-	}
-	for (TPair<int32, FFlag>& Pair : Flags)
-	{
-		const FPoint& Pt = L->Points[Pair.Key];
-		const FFlag& F = Pair.Value;
-		const int32 Holder = PointOwner(this, Pair.Key);
-		const FLinearColor C = SideColor(Holder);
-		const FEyeNetFront* Fr = EyeConquest::Front(this, Pair.Key);
-		const float Down = Fr ? Fr->Progress / 100.f : 0.f;
-		const bool bContest = Fr && Fr->Capper >= 0;
-		const FVector Top = Pt.FlagTop();
-		const float H = Top.Z - Pt.Feet().Z;
-		const float Big = Pt.Kind == EPointKind::Government ? 1.6f : 1.f;
-		const float Wave = FMath::Sin(Time * 3.f + Pt.Center.X) * 10.f;
-		const float Yaw = ViewYaw + 90.f + Wave;
-		const FVector At = Top - FVector(0.f, 0.f, 120.f * Big + Down * (H - 300.f));
-		F.Cloth->SetWorldLocationAndRotation(At + FRotator(0.f, Yaw, 0.f).Vector() * 190.f * Big, FRotator(0.f, Yaw, 0.f));
-		F.Cloth->SetWorldScale3D(FVector(3.6f * Big, 0.12f, 2.2f * Big));
-		F.Cloth->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 0.5f));
-		F.Cloth->SetCustomPrimitiveDataFloat(4, 0.9f);
-		const FLinearColor BC = bContest ? FMath::Lerp(C, SideColor(Fr->Capper), Down) : C;
-		F.Base->SetCustomPrimitiveDataVector4(0, FVector4(BC.R, BC.G, BC.B, bContest ? 1.5f + FMath::Sin(Time * 6.f) : 0.6f));
-	}
-}
+// (Manu) le bandiere dei punti non ci sono piu': al loro posto le CASERME (Terra/EyeBarracks.cpp)
 
 // ----------------------------------------------------------------------
 // Su tutti i computer: le notizie della guerra
@@ -901,9 +826,9 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		if (FVector::Dist2D(Pt.Feet(), At) < CI.BattleRadius() + 30000.f)
 		{
 			FString Msg;
-			if (O[p] == Mine) { Msg = FString::Printf(TEXT("%s (%c) CONQUISTATO!"), *Pt.Name, Pt.Letter); }
-			else if (LastOwners[p] == Mine) { Msg = FString::Printf(TEXT("%s (%c) PERSO: L'HANNO PRESO I %s"), *Pt.Name, Pt.Letter, SideName(O[p])); }
-			else { Msg = FString::Printf(TEXT("%s (%c) PASSA AI %s"), *Pt.Name, Pt.Letter, SideName(O[p])); }
+			if (O[p] == Mine) { Msg = FString::Printf(TEXT("LA CASERMA %s E' VOSTRA!"), *Pt.Name); }
+			else if (LastOwners[p] == Mine) { Msg = FString::Printf(TEXT("CASERMA %s PERSA: ORA E' DEI %s"), *Pt.Name, SideName(O[p])); }
+			else { Msg = FString::Printf(TEXT("LA CASERMA %s PASSA AI %s"), *Pt.Name, SideName(O[p])); }
 			Me->ShowMessage(Msg, 4.f, true);
 			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(O[p] == Mine ? TEXT("bell") : TEXT("ship_horn"), Pt.FlagTop(), 1.f, O[p] == Mine ? 1.1f : 0.8f, 30000.f); }
 		}
@@ -980,6 +905,12 @@ void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
 	R->Left -= Dt;
 	for (int32 s = 0; s < Sides; ++s) { R->Score(s) += FMath::Min(C[s], 60); }
 	if (Gov >= 0 && Gov < Sides && C[Gov] > 0) { R->Score(Gov) += 10; }   // chi la tiene e la difende
+	// (Manu) LE CASERME IN PIEDI danno punti a chi le tiene (il governo il doppio); distruggerle e rifarle ne da' tanti
+	// (DamageBarracks, LiveBarracks)
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		if (S.Barracks.IsValidIndex(p) && S.Barracks[p] > 0 && S.Owners[p] < Sides) { R->Score(S.Owners[p]) += L->Points[p].Kind == EPointKind::Government ? 16 : 8; }
+	}
 	if (R->Left > 0.f) { return; }
 	int32 Best = Gov >= 0 && Gov < Sides ? Gov : 0;
 	for (int32 s = 0; s < Sides; ++s) { if (R->GetScore(s) > R->GetScore(Best)) { Best = s; } }

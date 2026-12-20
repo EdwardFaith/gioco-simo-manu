@@ -1535,8 +1535,8 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
 		{
 			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
-			if (Cap >= 0) { Hint(P, SW->GetCapitalSide(Cap) ? TEXT("NAVE CELESTE: F PER ENTRARE NELL'HANGAR ED ESPLORARLA") : TEXT("CORAZZATA: F PER ENTRARE NELL'HANGAR ED ESPLORARLA"), 3.f); return; }
-			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UNA CORAZZATA GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
+			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: F PER ENTRARE NELL'HANGAR ED ESPLORARLO"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
+			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UN INCROCIATORE GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
 		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
@@ -3139,8 +3139,7 @@ void AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.0f); }
 	P->Teleport(Feet);
 	P->SetView(YawTo(Feet, In->GetCenter()), 0.f);
-	P->ShowMessage(SW->GetCapitalSide(Cap) ? TEXT("SEI NELL'HANGAR DELLA NAVE CELESTE. ESPLORALA: IL REATTORE E' A META' NAVE (F: ESCI)")
-		: TEXT("SEI NELL'HANGAR DELLA CORAZZATA. ESPLORALA: IL REATTORE E' A META' NAVE (F: ESCI)"), 5.f, true);
+	P->ShowMessage(FString::Printf(TEXT("SEI NELL'HANGAR DI %s. ESPLORALO: IL REATTORE E' A META' NAVE (F: ESCI)"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 5.f, true);
 	In->OnBoarded();
 	Boarded = In;
 	BoardedFromWing = Wing;

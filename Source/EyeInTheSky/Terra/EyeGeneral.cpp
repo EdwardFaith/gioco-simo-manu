@@ -11,6 +11,8 @@
 //  F7 BOMBARDAMENTO orbitale dove guardi (anche sui tuoi: attento)
 //  F8 CANNONIERA   passa bassa e mitraglia la linea da te a dove guardi
 //  F9 ASSALTO      la tua fazione lancia un'offensiva sulla citta' dove sei (arriva presto)
+//  F11 OPERAI      (Manu) una capsula di operai scende vicino alla caserma distrutta piu' vicina e la ricostruisce per te
+//  F12 INCROCIATORE (Manu) l'incrociatore della tua fazione (Terra/EyeSkyWar) viene sopra la citta' dove sei
 // e dalla mappa (M, la galassia): l'OFFENSIVA su una citta' qualsiasi.
 // BLOC MAIUSC (tenuto) apre la ruota del generale: muovi il mouse sull'ordine e lascia il tasto.
 // Chi e' entrato in una partita manda gli ordini a chi ospita (Server_General).
@@ -21,6 +23,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeSkyWar.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/PlayerCameraManager.h"
@@ -68,6 +71,8 @@ float EyeGeneral::Cost(uint8 Order)
 	case Barrage: return 60.f;
 	case Gunship: return 50.f;
 	case Assault: return 80.f;
+	case Workers: return 30.f;
+	case Cruiser: return 90.f;
 	default: return 0.f;
 	}
 }
@@ -85,6 +90,8 @@ const TCHAR* EyeGeneral::Name(uint8 Order)
 	case Barrage: return TEXT("BOMBARDAMENTO");
 	case Gunship: return TEXT("CANNONIERA");
 	case Assault: return TEXT("ASSALTO ALLA CITTA'");
+	case Workers: return TEXT("OPERAI");
+	case Cruiser: return TEXT("INCROCIATORE");
 	case Offensive: return TEXT("OFFENSIVA");
 	default: return TEXT("?");
 	}
@@ -136,12 +143,13 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		return;
 	}
 	// i tasti
-	static const FKey Keys[9] = { EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8, EKeys::F9 };
-	for (int32 k = 0; k < 9; ++k)
+	// (F10 e' la lista degli amici: F11 e F12 sono gli operai e l'incrociatore)
+	static const FKey Keys[EyeGeneral::WheelOrders] = { EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8, EKeys::F9, EKeys::F11, EKeys::F12 };
+	for (int32 k = 0; k < EyeGeneral::WheelOrders; ++k)
 	{
 		if (PC->WasInputKeyJustPressed(Keys[k])) { IssueOrder((uint8)k); }
 	}
-	// LA RUOTA (Bloc Maiusc tenuto): 9 ordini attorno, il mouse sceglie
+	// LA RUOTA (Bloc Maiusc tenuto): 11 ordini attorno, il mouse sceglie
 	if (PC->IsInputKeyDown(EKeys::CapsLock))
 	{
 		if (!bWheel) { bWheel = true; WheelAim = FVector2D::ZeroVector; WheelPick = -1; }
@@ -154,7 +162,7 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 			// 0 in alto, in senso orario (come la ruota sullo schermo)
 			float A = FMath::Atan2(WheelAim.X, -WheelAim.Y);
 			if (A < 0.f) { A += 2.f * PI; }
-			WheelPick = FMath::RoundToInt(A / (2.f * PI / 9.f)) % 9;
+			WheelPick = FMath::RoundToInt(A / (2.f * PI / EyeGeneral::WheelOrders)) % EyeGeneral::WheelOrders;
 		}
 		else { WheelPick = -1; }
 	}
@@ -214,6 +222,19 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	{
 		const FLayout* L = EyeConquest::Get(this);
 		if (!L || !L->Cities.IsValidIndex(Arg)) { return false; }
+	}
+	if (Order == EyeGeneral::Workers)
+	{
+		// (Manu) gli operai: serve una caserma distrutta nella citta' dove sei
+		Arg = CityAt(this, From, 25000.f);
+		if (Arg < 0) { Me->ShowMessage(TEXT("OPERAI: DEVI ESSERE IN UNA CITTA' (O VICINO)"), 3.f); return false; }
+		if (NearestRuin(Arg, From, F) < 0) { Me->ShowMessage(TEXT("NESSUNA CASERMA DISTRUTTA QUI: PRIMA BUTTALE GIU' (SPARI, RAZZI, BOMBARDAMENTO)"), 3.5f); return false; }
+		if (S->Reserve.IsValidIndex(F) && S->Reserve[F] < 8) { Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: NIENTE OPERAI"), 3.f); return false; }
+	}
+	if (Order == EyeGeneral::Cruiser)
+	{
+		Arg = CityAt(this, From, 40000.f);
+		if (Arg < 0) { Me->ShowMessage(TEXT("INCROCIATORE: DEVI ESSERE IN UNA CITTA' (O VICINO)"), 3.f); return false; }
 	}
 	if (AEyeTerraController* NetPC = EyeNet::IsClient(this) ? EyeNet::LocalController(this) : nullptr)
 	{
@@ -299,6 +320,35 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		}
 		S->Order[F] = Arg;
 		Announce(FString::Printf(TEXT("%s ORDINA L'ASSALTO A %s!"), *GeneralName(By), *L->Cities[Arg].Name));
+		break;
+	}
+	case EyeGeneral::Workers:
+	{
+		// (Manu) GLI OPERAI: otto dalla riserva, in capsula accanto alla caserma distrutta piu' vicina; la rifanno coi tuoi colori
+		const int32 City = CityAt(this, From, 25000.f);
+		const int32 Ruin = City >= 0 ? NearestRuin(City, From, F) : -1;
+		if (Ruin < 0) { Tell(TEXT("NESSUNA CASERMA DISTRUTTA QUI")); break; }
+		if (S->Reserve.IsValidIndex(F)) { S->Reserve[F] = FMath::Max(0, S->Reserve[F] - 8); }
+		const FPoint& Pt = L->Points[Ruin];
+		// scendono dalla parte di chi li ha chiamati (fra il generale e il cantiere)
+		const FVector Toward = (From - Pt.BarracksFeet()).GetSafeNormal2D();
+		H->SendWorkers(City, F, Ruin, 8, Pt.BarracksFeet() + (Toward.IsNearlyZero() ? FVector(1.f, 0.f, 0.f) : Toward) * 2200.f, true);
+		Announce(FString::Printf(TEXT("%s MANDA GLI OPERAI A RICOSTRUIRE %s: DIFENDETELI!"), *GeneralName(By), *Pt.Name), Pt.BarracksFeet(), 60000.f);
+		break;
+	}
+	case EyeGeneral::Cruiser:
+	{
+		// (Manu) L'INCROCIATORE della fazione viene sopra la citta' (Terra/EyeSkyWar): lancia i suoi caccia, spara bordate
+		const int32 City = CityAt(this, From, 40000.f);
+		AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+		if (City < 0 || !SW) { Tell(TEXT("L'INCROCIATORE NON PUO' VENIRE QUI")); break; }
+		if (!SW->CallCruiser(F, L->Cities[City].Center()))
+		{
+			Tell(FString::Printf(TEXT("%s E' ABBATTUTO: TORNA FRA POCO"), AEyeSkyWar::CapitalName(F)));
+			break;
+		}
+		if (bNet) { NS->Multicast_Support(5, From, L->Cities[City].Center(), (uint8)F); }   // chi e' entrato lo vede arrivare
+		Announce(FString::Printf(TEXT("%s CHIAMA %s DEI %s SU %s!"), *GeneralName(By), AEyeSkyWar::CapitalName(F), SideName(F), *L->Cities[City].Name), From, 200000.f);
 		break;
 	}
 	case EyeGeneral::Offensive:

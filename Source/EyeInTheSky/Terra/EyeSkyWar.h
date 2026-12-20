@@ -21,7 +21,7 @@ struct FEyeFighter
 	FVector Pos = FVector::ZeroVector;
 	FVector Dir = FVector::ForwardVector;
 	float Speed = 7000.f;
-	int32 Side = 0;         // 0 rossi, 1 ossa
+	int32 Side = 0;         // 0 rossi, 1 ossa, 2 (Manu) Fnord
 	int32 Target = INDEX_NONE;
 	float FireTimer = 0.f;
 	float Roll = 0.f;
@@ -58,6 +58,16 @@ struct FEyeCapital
 	bool bHeld = false;
 	FVector HeldPos = FVector::ZeroVector;
 	FRotator HeldRot = FRotator::ZeroRotator;
+	// (Manu) GLI INCROCIATORI DELLE FAZIONI: gli hangar (locali) da cui escono i caccia della fazione, e verso dove
+	TArray<FVector> Hangars;
+	FVector HangarDir = FVector::ForwardVector;
+	/** L'ingombro dello scafo (locale, dai cubetti): per abbordarlo. */
+	FBox Hull = FBox(FVector(-31000.f, -3600.f, -3700.f), FVector(36000.f, 3600.f, 15000.f));
+	// (Manu) chiamato dal generale (F12): viene sopra la citta', ci resta CallT secondi, poi torna alla sua flotta
+	FVector CallPos = FVector::ZeroVector;
+	float CallT = 0.f;
+	float CallBlend = 0.f;
+	float CallFire = 0.f;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -118,6 +128,14 @@ public:
 	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
 	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
 	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
+	/** (Manu) L'ordine del generale (F12): l'incrociatore della fazione viene sopra Over. Falso se e' abbattuto. */
+	bool CallCruiser(int32 Faction, const FVector& Over);
+	/** (Manu) Il nome dell'incrociatore di una fazione ("L'INCROCIATORE ROSSO", "L'ANGELO", "LA BALENA"). */
+	static const TCHAR* CapitalName(int32 Side);
+	/** (Manu) L'incrociatore (indice) di una fazione, -1 se non c'e'. */
+	int32 CapitalOf(int32 Side) const { for (int32 i = 0; i < Capitals.Num(); ++i) { if (Capitals[i].Side == Side) { return i; } } return -1; }
+	/** (Manu) Per le prove: dove guardare l'incrociatore i (centro e lunghezza). */
+	float GetCapitalLength(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Hull.GetSize().X : 0.f; }
 
 	bool bArtillery = true;
 
@@ -153,5 +171,12 @@ private:
 	float DbgFwd = 0.f, DbgTurn = 0.f;
 	bool bDbgFire = false;
 	void UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, FRotator& Rot);
+	/** (Manu) L'incrociatore nemico piu' vicino a quello i (-1 nessuno). */
+	int32 EnemyCapital(int32 i) const;
+	/** (Manu) Il colpo di un incrociatore: traccianti (rossi), lampi di luce (angelo), raggi dagli occhi (balena). */
+	void CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width);
+	void CruiserTest(float Dt, class AEyeSurvivor* Me);
+	float CruiserTestT = 0.f;
+	int32 CruiserTestStep = 0;
 	float Time = 0.f;
 };

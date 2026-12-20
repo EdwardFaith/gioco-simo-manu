@@ -2,6 +2,8 @@
 #include "Terra/EyeSolid.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeHorde.h"
+#include "Net/EyeNetTypes.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -28,9 +30,12 @@ using namespace EyeTerra;
 
 namespace
 {
-	const int32 NumFighters = 16;
+	const int32 NumFighters = 18;   // (Manu) sei per fazione
 	const FLinearColor RedHull(0.22f, 0.03f, 0.02f);
 	const FLinearColor BoneHull(0.55f, 0.52f, 0.45f);
+	const FLinearColor FnordHull(0.05f, 0.12f, 0.05f);
+	FLinearColor HullOf(int32 S) { return S == 0 ? RedHull : (S == 1 ? BoneHull : FnordHull); }
+	FLinearColor ShotOf(int32 S) { return S == 0 ? FLinearColor(1.f, 0.35f, 0.15f) : (S == 1 ? FLinearColor(0.75f, 0.92f, 1.f) : FLinearColor(0.4f, 1.f, 0.3f)); }
 
 	float TerrainZ(const AEyeVoxelWorld* W, const FVector& P)
 	{
@@ -83,7 +88,7 @@ USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
-	const FLinearColor C = Side == 0 ? RedHull : BoneHull;
+	const FLinearColor C = HullOf(Side);
 	const FLinearColor Dark = C * 0.35f;
 	const FLinearColor Trim = Side == 0 ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor(0.75f, 0.55f, 0.18f);
 	const FLinearColor Glow = Side == 0 ? FLinearColor(1.f, 0.4f, 0.12f) : FLinearColor(0.5f, 0.85f, 1.f);
@@ -109,7 +114,7 @@ USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
 		Box(R, FVector(-1100, 0, 420), FVector(520, 50, 560), Dark, 0.f, FRotator(-28, 0, 0));
 		Box(R, FVector(-100, 0, -230), FVector(900, 120, 120), Trim, 0.f);                                                     // la bomba sotto
 	}
-	else
+	else if (Side == 1)
 	{
 		// LE OSSA: intercettori celesti, a disco e lama, oro e bianco, senza giunture
 		Box(R, FVector(0, 0, 0), FVector(2200, 2200, 300), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.4f);                 // il disco
@@ -124,69 +129,189 @@ USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
 		}
 		Box(R, FVector(-1100, 0, 0), FVector(400, 400, 400), Glow, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
 	}
+	else
+	{
+		// (Manu) GLI FNORD: mante vive, piatte, verdi scure, le ali che si piegano, gli occhi e le macchie accese, la coda a frusta
+		const FLinearColor G(0.35f, 1.f, 0.25f), Belly(0.3f, 0.38f, 0.25f);
+		Box(R, FVector(0, 0, 0), FVector(2600, 1800, 420), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
+		Box(R, FVector(0, 0, -120), FVector(2200, 1400, 260), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(R, FVector(-200, s * 1500.f, 0), FVector(1500, 2200, 120), C, 0.f, FRotator(0, s * (Variant ? 20.f : 32.f), s * 10.f));   // l'ala
+			Box(R, FVector(-300, s * 2500.f, 150), FVector(500, 500, 500), G, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));                // la punta accesa
+			Box(R, FVector(1150, s * 380.f, 120), FVector(260, 260, 260), G, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));                 // gli occhi
+			Box(R, FVector(1300, s * 500.f, -60), FVector(900, 90, 90), C * 0.5f, 0.f, FRotator(0, s * -8.f, 0));                           // le corna-cannoni
+		}
+		Cyl(R, FVector(-2200, 0, 0), 2400.f, 160.f, C);                                                                                     // la coda
+		Box(R, FVector(-3500, 0, 0), FVector(400, 400, 400), G, 20.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	}
 	return R;
 }
 
 USceneComponent* AEyeSkyWar::MakeCapital(FEyeCapital& Cap)
 {
+	// (Manu) GLI INCROCIATORI DELLE FAZIONI: tre basi spaziali volanti, una per fazione, che fanno la stessa cosa (bordate,
+	// hangar che lanciano i caccia della fazione, interno da esplorare, la poltrona per guidarle, il reattore che le fa
+	// precipitare); cambia l'aspetto:
+	//  0 SEGUACI DELL'OCCHIO: l'incrociatore rosso, una punta di freccia di ferro rosso scuro coi due hangar ai fianchi,
+	//    la ziqqurat dei ponti e, in cima alla torre, l'OCCHIO che guarda;
+	//  1 FEDELI: L'ANGELO GIGANTE, 600 m di marmo e oro che volano a braccia tese con la lancia, le ali spiegate,
+	//    l'aureola; l'hangar e' la luce nel petto;
+	//  2 FNORD: LA BALENA INFINITA, piu' di un chilometro di carne verde scura che nuota nel cielo; dagli OCCHI escono i
+	//    raggi; i caccia escono dalla bocca sotto la pancia.
 	USceneComponent* R = NewObject<USceneComponent>(this);
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
-	const bool bRed = Cap.Side == 0;
-	const FLinearColor C = bRed ? FLinearColor(0.09f, 0.03f, 0.025f) : FLinearColor(0.5f, 0.48f, 0.42f);
-	const FLinearColor Dark = C * 0.45f;
-	const FLinearColor Win = bRed ? FLinearColor(1.f, 0.55f, 0.2f) : FLinearColor(0.7f, 0.9f, 1.f);
-	const FLinearColor Glow = bRed ? FLinearColor(1.f, 0.35f, 0.1f) : FLinearColor(0.55f, 0.85f, 1.f);
-	const float L = 60000.f;
-	if (bRed)
+	Cap.Guns.Reset();
+	Cap.Hangars.Reset();
+	if (Cap.Side == 0)
 	{
-		// la corazzata rossa: una cattedrale di ferro coricata, ponti a gradoni, una foresta di cannoni
-		Box(R, FVector(0, 0, 0), FVector(L, 7000, 5200), C);
-		Box(R, FVector(-4000, 0, 3800), FVector(L * 0.7f, 5200, 2600), C * 1.2f);
-		Box(R, FVector(-12000, 0, 6800), FVector(L * 0.35f, 3600, 3600), C);
-		Box(R, FVector(-14000, 0, 11000), FVector(4200, 2600, 5200), Dark);                                   // la torre di comando
-		Box(R, FVector(-14000, 0, 14500), FVector(800, 800, 4000), Dark);
-		Box(R, FVector(L * 0.5f + 5500, 0, -500), FVector(7000, 6000, 11000), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));   // la prua a sperone
-		Box(R, FVector(0, 0, -3600), FVector(L * 0.85f, 3000, 2200), Dark);                                   // la chiglia
+		const FLinearColor C(0.13f, 0.025f, 0.02f), Dark(0.05f, 0.012f, 0.01f), Iron(0.06f, 0.055f, 0.06f);
+		const FLinearColor Glow(1.f, 0.3f, 0.08f), Bone(0.9f, 0.85f, 0.78f), Red(1.f, 0.08f, 0.04f);
+		const float L = 64000.f;
+		// lo scafo a punta di freccia
+		Box(R, FVector(-2000, 0, 0), FVector(L * 0.8f, 9000, 5200), C);
+		Box(R, FVector(L * 0.4f + 5000, 0, -300), FVector(9000, 9000, 15000), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));
+		Box(R, FVector(-3000, 0, -3800), FVector(L * 0.7f, 4200, 2600), Dark);                                   // la chiglia
+		for (int32 k = 0; k < 6; ++k) { Box(R, FVector(-20000 + k * 7000.f, 0, -6200), FVector(1400, 1400, 3200), Iron, 0.f, FRotator(180, 0, 0), TEXT("Cone")); }   // le spine sotto
+		// i due HANGAR ai fianchi: lunghi, con la bocca accesa davanti (da li' escono i caccia rossi)
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			for (int32 i = 0; i < 9; ++i)
+			Box(R, FVector(-4000, s * 8200.f, -400), FVector(L * 0.55f, 5000, 3800), C * 1.15f);
+			Box(R, FVector(L * 0.275f - 4000 + 600.f, s * 8200.f, -400), FVector(1400, 5000, 3800), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));
+			Box(R, FVector(L * 0.275f - 4000 - 300.f, s * 8200.f, -700), FVector(400, 3800, 2500), Glow, 8.f);   // la bocca dell'hangar
+			Cap.Hangars.Add(FVector(L * 0.275f - 4000 + 2500.f, s * 8200.f, -700));
+			Box(R, FVector(-4000, s * 10720.f, -400), FVector(L * 0.5f, 60, 300), Glow, 6.f);                       // la fascia rossa
+			Box(R, FVector(-2000, s * 4520.f, 1200), FVector(L * 0.7f, 60, 260), Red, 5.f);
+			for (int32 i = 0; i < 7; ++i) { Box(R, FVector(-22000 + i * 6000.f, s * 4530.f, -1000), FVector(3000, 60, 200), Glow, 4.f); }   // gli oblo'
+		}
+		// la ziqqurat dei ponti, la torre, e l'OCCHIO in cima
+		Box(R, FVector(-6000, 0, 4000), FVector(30000, 7000, 3000), C * 1.25f);
+		Box(R, FVector(-9000, 0, 7000), FVector(19000, 5200, 3000), C);
+		Box(R, FVector(-12000, 0, 10500), FVector(6000, 3600, 4400), Iron);
+		Box(R, FVector(-12000, 0, 16500), FVector(1000, 1000, 7000), Iron, 0.f, FRotator::ZeroRotator, TEXT("Cone"));
+		Box(R, FVector(-8600, 0, 12600), FVector(4200, 4600, 4600), Bone, 0.4f, FRotator::ZeroRotator, TEXT("Sphere"));   // il bianco dell'occhio
+		Box(R, FVector(-6750, 0, 12600), FVector(900, 2700, 2700), Red, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));      // l'iride che brucia
+		Box(R, FVector(-6400, 0, 12600), FVector(500, 900, 1600), FLinearColor(0.01f, 0.01f, 0.01f), 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		// le torrette sul dorso e ai lati
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const float X = -22000.f + i * 6200.f;
+			const float Z = i < 3 || i > 6 ? 2900.f : 5600.f;
+			const float Y = (i % 2 ? 1.f : -1.f) * 2200.f;
+			Box(R, FVector(X, Y, Z + 300.f), FVector(2200, 2200, 900), Iron, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+			Cyl(R, FVector(X + 2000, Y - 350.f, Z + 500.f), 3000.f, 300.f, Iron);
+			Cyl(R, FVector(X + 2000, Y + 350.f, Z + 500.f), 3000.f, 300.f, Iron);
+			Cap.Guns.Add(FVector(X + 3600, Y, Z + 500.f));
+		}
+		// i motori
+		for (int32 e = 0; e < 3; ++e)
+		{
+			const float Y = (e - 1) * 3000.f;
+			Cyl(R, FVector(-L * 0.4f - 3200.f, Y, 0), 4000.f, 2600.f, Iron);
+			Cyl(R, FVector(-L * 0.4f - 5300.f, Y, 0), 300.f, 2300.f, Glow, 40.f);
+		}
+		Cap.HangarDir = FVector(1.f, 0.f, -0.05f);
+	}
+	else if (Cap.Side == 1)
+	{
+		// (colori veri: per l'angelo non si schiarisce, se no l'oro diventa bianco come il marmo)
+		const FLinearColor Marble(0.62f, 0.6f, 0.56f), Robe(0.8f, 0.78f, 0.72f), Gold(0.85f, 0.52f, 0.1f), Light(1.f, 0.9f, 0.55f), Sky(0.45f, 0.8f, 1.f);
+		// il corpo: il busto, la corazza d'oro, la veste che si allunga dietro
+		Box(R, FVector(0, 0, 0), FVector(17000, 9500, 6200), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
+		Box(R, FVector(2500, 0, -1200), FVector(11000, 8000, 4200), Gold, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);
+		Box(R, FVector(-15000, 0, -400), FVector(10000, 8600, 24000), Robe, 0.f, FRotator(90, 0, 0), TEXT("Cone"), 0.2f);
+		for (int32 k = 0; k < 4; ++k) { Box(R, FVector(-12000 - k * 4000.f, 0, -400), FVector(500, 8200 - k * 1500.f, 7200 - k * 1300.f), Gold, 0.6f, FRotator::ZeroRotator, TEXT("Cylinder")); }   // le fasce d'oro della veste
+		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(-27500, s * 1300.f, -700), FVector(3000, 1300, 900), Gold, 0.4f); }   // i piedi
+		// la testa, l'elmo d'oro, gli occhi di luce
+		Box(R, FVector(12800, 0, 1400), FVector(6200, 5200, 5800), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
+		Box(R, FVector(11800, 0, 3400), FVector(5400, 5600, 2800), Gold, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);
+		Box(R, FVector(10300, 0, 4800), FVector(4000, 600, 2600), Gold, 1.f, FRotator(-20, 0, 0));          // la cresta dell'elmo
+		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(15600, s * 1250.f, 1700), FVector(500, 1000, 500), Sky, 30.f, FRotator::ZeroRotator, TEXT("Sphere")); Cap.Guns.Add(FVector(16000, s * 1250.f, 1700)); }
+		// l'AUREOLA: un cerchio di luce attorno alla testa
+		for (int32 a = 0; a < 28; ++a)
+		{
+			const float A = a * 2.f * PI / 28.f;
+			Box(R, FVector(10500, FMath::Cos(A) * 6200.f, 1400 + FMath::Sin(A) * 6200.f), FVector(1100, 1100, 1100), Light, 18.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		}
+		// le braccia tese in avanti, le mani, la LANCIA (il cannone di luce)
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(R, FVector(4500, s * 4800.f, 600), FVector(4200, 4000, 3600), Gold, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);   // le spalline
+			Cyl(R, FVector(10500, s * 3700.f, -1800), 13000.f, 2200.f, Marble, 0.f, FRotator(-12, s * -10.f, 0), 0.3f);
+			Box(R, FVector(17000, s * 2400.f, -3200), FVector(2600, 2300, 2300), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
+		}
+		Cyl(R, FVector(8000, 0, -3400), 34000.f, 900.f, Gold, 1.5f, FRotator::ZeroRotator, 1.f);
+		Box(R, FVector(27000, 0, -3400), FVector(2400, 1000, 6000), Light, 25.f, FRotator(-90, 0, 0), TEXT("Cone"));   // la punta che brilla
+		Cap.Guns.Add(FVector(29500, 0, -3400));
+		// LE ALI: penne bianche a ventaglio, l'orlo d'oro, le punte accese
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			for (int32 k = 0; k < 7; ++k)
 			{
-				const float X = -24000.f + i * 5600.f;
-				Box(R, FVector(X, s * 3800.f, 1200), FVector(2400, 1200, 1300), Dark);                         // le casematte
-				Cyl(R, FVector(X + 2600, s * 3800.f, 1300), 3200.f, 320.f, Dark);
-				Cap.Guns.Add(FVector(X + 4200, s * 3800.f, 1300));
-				Box(R, FVector(X, s * 3540.f, -900), FVector(4200, 60, 220), Win, 6.f);                        // gli oblo' accesi
-				Box(R, FVector(X, s * 3540.f, -1600), FVector(4200, 60, 220), Win, 4.f);
+				const float Back = -2000.f - k * 2600.f;
+				const float Out = 12000.f + k * 1700.f;
+				const float Len = 27000.f - k * 1800.f;
+				const float Yaw = s * (14.f + k * 9.f);
+				const FVector At(Back - FMath::Sin(FMath::DegreesToRadians(FMath::Abs(Yaw))) * Len * 0.3f, s * Out, 3200.f + k * 500.f);
+				Box(R, At, FVector(4200.f - k * 250.f, Len, 600), Robe, 0.f, FRotator(0, -Yaw * 0.5f, s * (12.f + k * 3.f)), TEXT("Cube"), 0.2f);
+				Box(R, At + FVector(1900.f - k * 120.f, 0, 300), FVector(300, Len, 200), Gold, 1.f, FRotator(0, -Yaw * 0.5f, s * (12.f + k * 3.f)));
+				const FVector Tip = At + FRotator(0, -Yaw * 0.5f, 0).RotateVector(FVector(0, s * Len * 0.5f, 0)) + FVector(0, 0, Len * 0.5f * FMath::Sin(FMath::DegreesToRadians(12.f + k * 3.f)));
+				Box(R, Tip, FVector(1600, 1600, 1600), Light, 14.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				if (k % 2 == 0) { Cap.Guns.Add(Tip); }
 			}
 		}
-		for (int32 e = 0; e < 4; ++e)
-		{
-			const float Y = (e - 1.5f) * 1700.f;
-			Cyl(R, FVector(-L * 0.5f - 1200.f, Y, 0), 2400.f, 1500.f, Dark);
-			Cyl(R, FVector(-L * 0.5f - 2500.f, Y, 0), 200.f, 1300.f, Glow, 40.f);
-		}
+		// la luce dietro le spalle (i "motori")
+		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(-4000, s * 3000.f, 2600), FVector(3600, 3600, 3600), Light, 30.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+		// L'HANGAR: la luce nel petto, sotto la corazza (escono le ossa celesti)
+		Box(R, FVector(3000, 0, -3700), FVector(6000, 3600, 400), Light, 10.f);
+		Cap.Hangars.Add(FVector(4000, 0, -5200));
+		Cap.HangarDir = FVector(0.8f, 0.f, -0.6f);
 	}
 	else
 	{
-		// la nave celeste: un fuso bianco con anelli d'oro, senza cannoni visibili: spara luce dagli anelli
-		Cyl(R, FVector(0, 0, 0), L, 8000.f, C, 0.f, FRotator::ZeroRotator, 0.3f);
-		Box(R, FVector(L * 0.5f + 6000.f, 0, 0), FVector(8000, 8000, 12000), C, 0.f, FRotator(-90, 0, 0), TEXT("Cone"), 0.3f);
-		Box(R, FVector(-L * 0.5f - 3000.f, 0, 0), FVector(8000, 8000, 6000), C * 0.8f, 0.f, FRotator(90, 0, 0), TEXT("Cone"), 0.3f);
-		for (int32 i = 0; i < 7; ++i)
+		const FLinearColor Skin(0.035f, 0.085f, 0.05f), Belly(0.32f, 0.4f, 0.28f), Glow(0.35f, 1.f, 0.25f), Eye(0.9f, 0.95f, 0.5f), Black(0.01f, 0.015f, 0.01f);
+		// LA TESTA, enorme, con la bocca e i fanoni accesi
+		Box(R, FVector(44000, 0, 0), FVector(28000, 16000, 14500), Skin, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
+		Box(R, FVector(46000, 0, -3600), FVector(24000, 14500, 7000), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
+		Box(R, FVector(49000, 0, -1800), FVector(18000, 14800, 500), Black, 0.f, FRotator(4, 0, 0));      // la bocca
+		for (int32 k = 0; k < 9; ++k) { Box(R, FVector(42000 + k * 1700.f, 0, -2400), FVector(300, 14000 - k * 600.f, 1000), Glow, 4.f); }   // i fanoni
+		// GLI OCCHI: da qui partono i raggi
+		for (int32 s = -1; s <= 1; s += 2)
 		{
-			const float X = -24000.f + i * 8000.f;
-			Cyl(R, FVector(X, 0, 0), 900.f, 12000.f, FLinearColor(0.85f, 0.62f, 0.2f), 2.f, FRotator::ZeroRotator, 1.f);   // gli anelli
-			Cyl(R, FVector(X, 0, 0), 300.f, 12400.f, Win, 12.f);
-			for (int32 a = 0; a < 4; ++a)
-			{
-				const float Ang = a * HALF_PI + 0.5f;
-				Cap.Guns.Add(FVector(X, FMath::Cos(Ang) * 6000.f, FMath::Sin(Ang) * 6000.f));
-			}
+			Box(R, FVector(47500, s * 7300.f, 1600), FVector(3600, 2400, 3600), Eye, 2.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			Box(R, FVector(48300, s * 8300.f, 1600), FVector(1600, 1000, 1800), Glow, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			Cap.Guns.Add(FVector(49000, s * 8600.f, 1600));
 		}
-		Box(R, FVector(0, 0, 5200), FVector(L * 0.6f, 1200, 2400), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);   // la cresta
-		Box(R, FVector(-L * 0.5f - 6200.f, 0, 0), FVector(3000, 3000, 3000), Glow, 50.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		// IL CORPO INFINITO: segmenti che si stringono verso la coda, la pancia chiara, le macchie che brillano, le spine
+		const int32 Seg = 14;
+		for (int32 k = 0; k < Seg; ++k)
+		{
+			const float X = 30000.f - k * 6800.f;
+			const float D = 15500.f * (1.f - 0.055f * k);
+			Box(R, FVector(X, 0, 0), FVector(9500, D, D * 0.88f), Skin, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
+			Box(R, FVector(X, 0, -D * 0.28f), FVector(9000, D * 0.8f, D * 0.42f), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
+			for (int32 s = -1; s <= 1; s += 2)
+			{
+				Box(R, FVector(X + 1500.f, s * D * 0.47f, D * 0.08f), FVector(900, 900, 900), Glow, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
+				Box(R, FVector(X - 1800.f, s * D * 0.44f, -D * 0.06f), FVector(600, 600, 600), Glow, 9.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			}
+			if (k % 2 == 0 && k < Seg - 2) { Box(R, FVector(X, 0, D * 0.46f + 1200.f), FVector(1600, 1600, 3200), Black, 0.f, FRotator::ZeroRotator, TEXT("Cone")); Box(R, FVector(X, 0, D * 0.46f + 2900.f), FVector(600, 600, 600), Glow, 15.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+		}
+		// le pinne e la coda
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			Box(R, FVector(24000, s * 12500.f, -4500), FVector(12000, 15000, 700), Skin * 1.2f, 0.f, FRotator(0, s * -25.f, s * -20.f));
+			Box(R, FVector(24000, s * 12500.f, -4100), FVector(12500, 200, 300), Glow, 6.f, FRotator(0, s * -25.f, s * -20.f));
+			Box(R, FVector(-68000, s * 9000.f, 0), FVector(9000, 17000, 800), Skin, 0.f, FRotator(0, s * 28.f, 0));
+			Box(R, FVector(-71000, s * 12500.f, 0), FVector(1800, 1800, 1800), Glow, 14.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		}
+		Cyl(R, FVector(-63000, 0, 0), 8000.f, 4200.f, Skin);
+		// LA BOCCA DELL'HANGAR sotto la pancia
+		Box(R, FVector(20000, 0, -7600), FVector(9000, 4200, 500), Glow, 7.f);
+		Cap.Hangars.Add(FVector(20000, 0, -9000));
+		Cap.HangarDir = FVector(0.6f, 0.f, -0.8f);
 	}
 	return R;
 }
@@ -303,7 +428,7 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		{
 			C.bSinking = true;
 			C.SinkT = 0.f;
-			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(C.Side ? TEXT("LA NAVE CELESTE PRECIPITA!") : TEXT("LA CORAZZATA PRECIPITA!"), 4.f, true); }
+			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(FString::Printf(TEXT("%s PRECIPITA!"), CapitalName(C.Side)), 4.f, true); }
 			if (S) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.4f, 600000.f); }
 		}
 		return;
@@ -356,23 +481,34 @@ void AEyeSkyWar::BeginPlay()
 	for (int32 i = 0; i < NumFighters; ++i)
 	{
 		FEyeFighter& F = Fighters[i];
-		F.Side = i % 2;
-		F.Root = MakeFighter(F.Side, (i / 2) % 2);
+		F.Side = i % 3;
+		F.Root = MakeFighter(F.Side, (i / 3) % 2);
 		if (UEyeBlockMesh* BM = EyeBlocks::Blockify(F.Root, 60.f, false)) { BM->Brighten(2.4f, 0.16f, 0.15f); }   // (Edward) TUTTO A BLOCCHI
 		SpawnFighterAt(F, FVector(0, 0, 90000.f));
 		F.Pos += FMath::VRand() * 80000.f;
 		F.Pos.Z = FMath::Max(F.Pos.Z, 50000.f);
 	}
-	// le due corazzate, una per flotta, alte sopra la battaglia, di fianco l'una all'altra
-	for (int32 s = 0; s < 2; ++s)
+	// (Manu) i tre incrociatori, uno per fazione, alti sopra la battaglia, a triangolo
+	static const FVector Offs[3] = { FVector(-40000.f, -90000.f, 60000.f), FVector(30000.f, 90000.f, 70000.f), FVector(110000.f, -10000.f, 95000.f) };
+	static const float Yaws[3] = { 20.f, 200.f, 110.f };
+	for (int32 s = 0; s < 3; ++s)
 	{
 		FEyeCapital& C = Capitals.AddDefaulted_GetRef();
 		C.Side = s;
-		C.Offset = FVector(s ? 30000.f : -40000.f, s ? 90000.f : -90000.f, s ? 70000.f : 60000.f);
-		C.Yaw = s ? 200.f : 20.f;
+		C.Offset = Offs[s];
+		C.Yaw = Yaws[s];
 		C.FireTimer = FMath::FRandRange(1.f, 3.f);
 		C.Root = MakeCapital(C);
-		if (UEyeBlockMesh* BM = EyeBlocks::Blockify(C.Root, 400.f, false)) { BM->Brighten(2.6f, 0.16f, 0.15f); }
+		const float Res = s == 2 ? 500.f : 400.f;
+		if (UEyeBlockMesh* BM = EyeBlocks::Blockify(C.Root, Res, false))
+		{
+			if (s == 1) { BM->Brighten(1.f, 0.1f, 0.03f); } else { BM->Brighten(2.6f, 0.16f, 0.15f); }
+			// l'ingombro vero dello scafo (per abbordarlo e per le prove)
+			FBox B(ForceInit);
+			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : BM->Cells) { B += FVector(It.Key) * BM->Res; }
+			if (B.IsValid) { C.Hull = B.ExpandBy(BM->Res); }
+			UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
+		}
 	}
 	// le navi da sbarco: una per flotta, in orbita finche' non tocca a loro
 	for (int32 s = 0; s < 2; ++s)
@@ -401,10 +537,55 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		FEyeCapital& C = Capitals[i];
 		if (!C.Root) { continue; }
 		// derivano piano, si girano attorno
-		if (!C.bHeld) { C.Yaw += Dt * 0.6f * (C.Side ? -1.f : 1.f); }
+		if (!C.bHeld) { C.Yaw += Dt * 0.6f * (C.Side == 1 ? -1.f : 1.f); }
 		const FVector Drift(FMath::Sin(Time * 0.01f + i) * 15000.f, FMath::Cos(Time * 0.013f + i) * 15000.f, FMath::Sin(Time * 0.05f + i) * 1500.f);
 		FVector Pos = FVector(Center.X, Center.Y, PlayerPos.Z) + C.Offset + Drift;
 		FRotator Rot(FMath::Sin(Time * 0.07f + i) * 1.5f, C.Yaw, FMath::Sin(Time * 0.05f + i * 2.f) * 2.f);
+		// (Manu) CHIAMATO DAL GENERALE (F12): arriva sopra la citta' in 20 s, resta, poi torna alla flotta
+		if (C.CallT > 0.f && !C.bSinking)
+		{
+			C.CallT -= Dt;
+			C.CallBlend = FMath::Min(1.f, C.CallBlend + Dt / 20.f);
+		}
+		else { C.CallBlend = FMath::Max(0.f, C.CallBlend - Dt / 20.f); }
+		if (C.CallBlend > 0.f && CommandCap != i)
+		{
+			const float K = FMath::SmoothStep(0.f, 1.f, C.CallBlend);
+			const FVector Over = C.CallPos + FVector(FMath::Sin(Time * 0.02f + i) * 6000.f, FMath::Cos(Time * 0.02f + i) * 6000.f, 0.f);
+			Pos = FMath::Lerp(Pos, Over, K);
+			// sul server: le bordate sui nemici della citta' (bombardamenti veri sulle caserme e sulle truppe)
+			C.CallFire -= Dt;
+			if (C.CallT > 0.f && K > 0.95f && C.CallFire <= 0.f && !EyeNet::IsClient(this))
+			{
+				C.CallFire = 11.f;
+				const EyeConquest::FLayout* L = EyeConquest::Get(this);
+				const int32 City = EyeConquest::CityAt(this, C.CallPos, 30000.f);
+				FVector Target = FVector::ZeroVector;
+				bool bFound = false;
+				if (L && City >= 0)
+				{
+					const EyeConquest::FCityInfo& CI = L->Cities[City];
+					TArray<int32> Foes;
+					for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (EyeConquest::PointOwner(this, p) != C.Side && EyeConquest::BarracksHP(this, p) > 0) { Foes.Add(p); } }
+					if (Foes.Num() > 0 && FMath::FRand() < 0.6f) { Target = L->Points[Foes[FMath::RandRange(0, Foes.Num() - 1)]].BarracksFeet(); bFound = true; }
+					else if (const AEyeHorde* Hd = AEyeHorde::Get(this))
+					{
+						for (int32 s = 0; s < EyeConquest::Sides && !bFound; ++s)
+						{
+							const int32 Foe = (C.Side + 1 + s) % EyeConquest::Sides;
+							if (Foe != C.Side && Hd->NearestUnit(CI.Center(), Foe, Target) && FVector::Dist2D(Target, CI.Center()) < CI.Radius() + 5000.f) { bFound = true; }
+						}
+					}
+				}
+				if (bFound)
+				{
+					const FVector From = C.Root->GetComponentTransform().TransformPosition(C.Guns.Num() ? C.Guns[0] : FVector::ZeroVector);
+					if (AEyeHorde* Hd = AEyeHorde::Get(this, true)) { Hd->PlaySupport(1, From, Target, C.Side, false); }
+					if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(1, From, Target, (uint8)C.Side); }
+					for (int32 k = 0; k < 3; ++k) { CapitalShot(C, From, Target + FMath::VRand() * 1500.f, 900.f); }
+				}
+			}
+		}
 		// (Claude di Simo) GUIDATA DA TE: la rotta la decidi tu (resta "ferma" nel senso che non deriva piu')
 		if (CommandCap == i && !C.bSinking) { UpdateCommand(Dt, C, i, Pos, Rot); C.Root->SetWorldLocationAndRotation(Pos, Rot); continue; }
 		if (CommandCap == i && C.bSinking) { LeaveCommand(); }
@@ -461,23 +642,23 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		}
 		C.Root->SetWorldLocationAndRotation(Pos, Rot);
 		if (C.bSinking) { continue; }
-		// le bordate: una salva di traccianti verso l'altra, che si accende di colpi sullo scafo
+		// le bordate: una salva verso l'incrociatore nemico piu' vicino, che si accende di colpi sullo scafo
 		C.FireTimer -= Dt;
-		if (C.FireTimer > 0.f || !Capitals.IsValidIndex(1 - i) || !Capitals[1 - i].Root || C.Guns.Num() == 0) { continue; }
+		const int32 Foe = EnemyCapital(i);
+		if (C.FireTimer > 0.f || Foe < 0 || C.Guns.Num() == 0) { continue; }
 		C.FireTimer = FMath::FRandRange(1.2f, 3.5f);
-		const FEyeCapital& O = Capitals[1 - i];
+		const FEyeCapital& O = Capitals[Foe];
 		const FTransform Me = C.Root->GetComponentTransform();
 		const FTransform Them = O.Root->GetComponentTransform();
 		const int32 N = FMath::RandRange(3, 7);
-		const FLinearColor TC = C.Side ? FLinearColor(0.6f, 0.9f, 1.f) : FLinearColor(1.f, 0.5f, 0.15f);
 		const float W2 = FMath::Clamp(FVector::Dist(Me.GetLocation(), PlayerPos) * 0.004f, 120.f, 900.f);
 		for (int32 k = 0; k < N; ++k)
 		{
 			const FVector From = Me.TransformPosition(C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)]);
-			const FVector To = Them.TransformPosition(FVector(FMath::FRandRange(-26000.f, 26000.f), FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-2000.f, 3000.f)));
+			const FVector To = Them.TransformPosition(FVector(FMath::FRandRange(O.Hull.Min.X * 0.8f, O.Hull.Max.X * 0.8f), FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-2000.f, 3000.f)));
 			if (FX)
 			{
-				FX->Tracer(From, To, TC, 90000.f, W2 * (C.Side ? 1.6f : 1.f));
+				CapitalShot(C, From, To, W2);
 				if (FMath::FRand() < 0.6f)
 				{
 					FEyeParticle P;
@@ -495,7 +676,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				}
 			}
 		}
-		if (S) { S->PlayFar(C.Side ? TEXT("celestial_beam") : TEXT("naval_gun"), Me.GetLocation(), 0.8f, FMath::FRandRange(0.5f, 0.7f), 400000.f); }
+		if (S) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Me.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
 	}
 }
 
@@ -616,6 +797,15 @@ void AEyeSkyWar::SpawnFighterAt(FEyeFighter& F, const FVector& Center)
 	const FVector Dir = FRotator(FMath::FRandRange(-10.f, 10.f), FMath::FRandRange(0.f, 360.f), 0.f).Vector();
 	F.Pos = Center - Dir * FMath::FRandRange(90000.f, 140000.f) + FVector(0, 0, FMath::FRandRange(-10000.f, 30000.f));
 	F.Dir = Dir;
+	// (Manu) se l'incrociatore della sua fazione e' in cielo, il caccia esce dal suo HANGAR
+	const int32 Ci = CapitalOf(F.Side);
+	if (Capitals.IsValidIndex(Ci) && Capitals[Ci].Root && !Capitals[Ci].bSinking && Capitals[Ci].Hangars.Num() > 0 && Capitals[Ci].Root->IsVisible())
+	{
+		const FEyeCapital& Cp = Capitals[Ci];
+		const FTransform T = Cp.Root->GetComponentTransform();
+		F.Pos = T.TransformPosition(Cp.Hangars[FMath::RandRange(0, Cp.Hangars.Num() - 1)]);
+		F.Dir = FMath::VRandCone(T.TransformVectorNoScale(Cp.HangarDir).GetSafeNormal(), 0.12f);
+	}
 	F.Speed = FMath::FRandRange(6500.f, 9000.f);
 	F.bFalling = false;
 	F.Respawn = 0.f;
@@ -649,7 +839,7 @@ void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 		if (FX)
 		{
 			FX->Fireball(F.Pos, 700.f);
-			FX->Debris(F.Pos, F.Side ? BoneHull : RedHull, 30, F.FallVel * 0.2f, 1400.f, 40.f);
+			FX->Debris(F.Pos, HullOf(F.Side), 30, F.FallVel * 0.2f, 1400.f, 40.f);
 		}
 		if (S) { S->Play(TEXT("explosion_near"), F.Pos, 1.f, 0.7f, 20000.f); }
 	}
@@ -777,7 +967,7 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 					F.FireTimer = FMath::FRandRange(0.7f, 1.6f);
 					if (FX)
 					{
-						const FLinearColor TC = F.Side ? FLinearColor(0.5f, 1.f, 0.6f) : FLinearColor(1.f, 0.35f, 0.15f);
+						const FLinearColor TC = ShotOf(F.Side);
 						const float W2 = FMath::Clamp(FVector::Dist(F.Pos, PlayerPos) * 0.004f, 20.f, 160.f);
 						for (int32 k = 0; k < 4; ++k)
 						{
@@ -958,6 +1148,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		UpdateShells(Dt, PlayerPos);
 		UpdateLanders(Dt, PlayerPos);
 	}
+	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
+	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	// PROVA (Edward) -EyeBlockShipsTest: le navi del cielo e del mare a blocchi, colpite davvero (una telecamera
 	// va a fotografarle da vicino)
 	static const bool bBlockTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBlockShipsTest"));
@@ -1060,9 +1252,10 @@ int32 AEyeSkyWar::FindCapitalNear(const FVector& P, float MaxDist) const
 	{
 		const FEyeCapital& C = Capitals[i];
 		if (!C.Root || C.bSinking) { continue; }
-		// la distanza dallo scafo (una scatola di 670 x 72 x 190 m intorno al centro, girata come la nave)
+		// la distanza dallo scafo (la scatola dei suoi cubetti, un po' stretta: le ali e le pinne non contano tutte; girata come la nave)
 		const FVector L = C.Root->GetComponentTransform().InverseTransformPosition(P);
-		const FVector Q(FMath::Clamp(L.X, -31000.f, 36000.f), FMath::Clamp(L.Y, -3600.f, 3600.f), FMath::Clamp(L.Z, -3700.f, 15000.f));
+		const FVector Lo = C.Hull.Min * FVector(0.9f, 0.5f, 0.6f), Hi = C.Hull.Max * FVector(0.9f, 0.5f, 0.6f);
+		const FVector Q(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
 		const float D = FVector::Dist(L, Q);
 		if (D < BestD) { BestD = D; Best = i; }
 	}
@@ -1090,7 +1283,7 @@ void AEyeSkyWar::BlowCapital(int32 i)
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Blast(At, 6000.f, true); }
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.35f, 800000.f); }
 	AEyeSurvivor::Shake(this, At, 1.f, 120000.f);
-	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(C.Side ? TEXT("IL REATTORE E' SALTATO: LA NAVE CELESTE PRECIPITA!") : TEXT("IL REATTORE E' SALTATO: LA CORAZZATA PRECIPITA!"), 5.f, true); }
+	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(FString::Printf(TEXT("IL REATTORE E' SALTATO: %s PRECIPITA!"), CapitalName(C.Side)), 5.f, true); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,9 +1380,10 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 		}
 		// l'altra corazzata sulla traiettoria
 		bool bShip = false;
-		if (Capitals.IsValidIndex(1 - i) && Capitals[1 - i].Root && !Capitals[1 - i].bSinking)
+		const int32 Foe = EnemyCapital(i);
+		if (Foe >= 0)
 		{
-			FEyeCapital& O = Capitals[1 - i];
+			FEyeCapital& O = Capitals[Foe];
 			const FVector OC = O.Root->GetComponentLocation();
 			const float T = FVector::DotProduct(OC - CamPos, CamDir);
 			if (T > 0.f && FVector::Dist(CamPos + CamDir * T, OC) < 30000.f && (!bGround || T < FVector::Dist(CamPos, At)))
@@ -1198,7 +1392,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 				bShip = true;
 				if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root)) { OM->Blast(At, 1400.f, false); }
 				O.HP -= 3.f;
-				if (O.HP <= 0.f) { BlowCapital(1 - i); P->ShowMessage(TEXT("CORAZZATA NEMICA ABBATTUTA!"), 4.f, true); }
+				if (O.HP <= 0.f) { BlowCapital(Foe); P->ShowMessage(FString::Printf(TEXT("%s ABBATTUTO!"), CapitalName(O.Side)), 4.f, true); }
 			}
 		}
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
@@ -1206,7 +1400,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 			const FTransform Me = C.Root->GetComponentTransform();
 			for (int32 k = 0; k < FMath::Min(6, C.Guns.Num()); ++k)
 			{
-				FX->Tracer(Me.TransformPosition(C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)]), At + FMath::VRand() * 800.f, FLinearColor(1.f, 0.6f, 0.2f), 90000.f, 600.f);
+				CapitalShot(C, Me.TransformPosition(C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)]), At + FMath::VRand() * 800.f, 600.f);
 			}
 			FX->Fireball(At, 1500.f);
 		}
@@ -1232,4 +1426,147 @@ bool AEyeSkyWar::PushHull(FVector& Center, float Radius, int32 Skip) const
 		bPushed |= EyeSolid::PushFromBlocks(EyeBlocks::MeshOf(Ld.Root), Center, Radius);   // anche le navi da sbarco
 	}
 	return bPushed;
+}
+
+bool AEyeSkyWar::CallCruiser(int32 Faction, const FVector& Over)
+{
+	// (Manu) l'incrociatore della fazione viene sopra la citta': 400-500 m sopra i tetti, ci resta due minuti
+	const int32 i = CapitalOf(Faction);
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root || Capitals[i].bSinking) { return false; }
+	FEyeCapital& C = Capitals[i];
+	float G = Over.Z;
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { G = FMath::Max(G, TerrainZ(W, Over)); }
+	C.CallPos = FVector(Over.X, Over.Y, G + 42000.f + Faction * 4000.f);
+	C.CallT = 120.f;
+	C.CallFire = 4.f;
+	C.bHeld = false;
+	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && FVector::Dist2D(Me->GetActorLocation(), Over) < 120000.f)
+	{
+		Me->ShowMessage(FString::Printf(TEXT("%s DEI %s ARRIVA SOPRA LA CITTA'!"), CapitalName(Faction), EyeConquest::SideName(Faction)), 4.f, true);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(Faction == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), C.CallPos, 1.f, 0.3f, 600000.f); }
+	return true;
+}
+
+const TCHAR* AEyeSkyWar::CapitalName(int32 Side)
+{
+	switch (Side)
+	{
+	case 0: return TEXT("L'INCROCIATORE ROSSO");
+	case 1: return TEXT("L'ANGELO GIGANTE");
+	case 2: return TEXT("LA BALENA INFINITA");
+	default: return TEXT("L'INCROCIATORE");
+	}
+}
+
+int32 AEyeSkyWar::EnemyCapital(int32 i) const
+{
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root) { return -1; }
+	const FVector P = Capitals[i].Root->GetComponentLocation();
+	int32 Best = -1;
+	float BestD = 1e20f;
+	for (int32 j = 0; j < Capitals.Num(); ++j)
+	{
+		const FEyeCapital& O = Capitals[j];
+		if (j == i || !O.Root || O.bSinking || O.Side == Capitals[i].Side) { continue; }
+		const float D = FVector::DistSquared(O.Root->GetComponentLocation(), P);
+		if (D < BestD) { BestD = D; Best = j; }
+	}
+	return Best;
+}
+
+void AEyeSkyWar::CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (!FX) { return; }
+	if (C.Side == 0)
+	{
+		// i cannoni: traccianti rossi
+		FX->Tracer(From, To, FLinearColor(1.f, 0.5f, 0.15f), 90000.f, Width);
+	}
+	else if (C.Side == 1)
+	{
+		// l'angelo: lampi di luce bianca e oro dalle ali, dagli occhi e dalla lancia
+		FX->Beam(From, To, FLinearColor(1.f, 0.92f, 0.7f), Width * 1.4f, 0.35f);
+		FX->Flash(From, FLinearColor(1.f, 0.9f, 0.6f), 40.f, 6000.f, 0.25f);
+	}
+	else
+	{
+		// la balena: i RAGGI VERDI DAGLI OCCHI, larghi, che restano accesi un attimo
+		FX->Beam(From, To, FLinearColor(0.35f, 1.f, 0.25f), Width * 2.2f, 0.6f);
+		FX->Flash(From, FLinearColor(0.4f, 1.f, 0.3f), 60.f, 9000.f, 0.4f);
+	}
+}
+
+// -EyeIncrociatoriTest: i tre incrociatori visti da vicino (foto), i caccia che escono dagli hangar, la chiamata sopra la citta'
+void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
+{
+	CruiserTestT += Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	static TWeakObjectPtr<ACameraActor> TestCam;
+	auto Cam = [this, PC](const FVector& From, const FVector& At)
+	{
+		if (!TestCam.IsValid()) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; TestCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP); }
+		if (TestCam.IsValid() && PC) { TestCam->SetActorLocationAndRotation(From, (At - From).Rotation()); if (PC->GetViewTarget() != TestCam.Get()) { PC->SetViewTarget(TestCam.Get()); } }
+	};
+	auto Shot = [](const FString& N) { FScreenshotRequest::RequestScreenshot(N, true, false); };
+	if (CruiserTestT < 10.f) { return; }
+	if (CruiserTestStep == 0 && PC && PC->InputEnabled()) { PC->DisableInput(PC); }   // le prove: niente mouse e tastiera
+	const int32 Step = CruiserTestStep;
+	const float T = CruiserTestT - 10.f;
+	// 0..2: un incrociatore alla volta, di fianco e da tre quarti davanti
+	const int32 Ci = FMath::Clamp((int32)(T / 6.f), 0, 2);
+	if (T < 18.f && Capitals.IsValidIndex(Ci) && Capitals[Ci].Root)
+	{
+		const FEyeCapital& C = Capitals[Ci];
+		const FTransform X = C.Root->GetComponentTransform();
+		const float Len = C.Hull.GetSize().X;
+		const float Ph = FMath::Fmod(T, 6.f);
+		const FVector Ctr = X.TransformPosition(C.Hull.GetCenter());
+		const FVector Eye = Ph < 3.f ? X.TransformPosition(C.Hull.GetCenter() + FVector(Len * 0.15f, -Len * 0.95f, Len * 0.25f)) : X.TransformPosition(FVector(C.Hull.Max.X + Len * 0.45f, -Len * 0.55f, Len * 0.1f));
+		Cam(Eye, Ctr);
+		const int32 Want = Ci * 2 + (Ph < 3.f ? 0 : 1);
+		if (Step == Want && FMath::Fmod(Ph, 3.f) > 2.2f)
+		{
+			Shot(FString::Printf(TEXT("EyeCruiser_%d_%s"), Ci, Ph < 3.f ? TEXT("fianco") : TEXT("prua")));
+			UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: %s, cubetti %d, hangar %d, cannoni %d"), CapitalName(C.Side), EyeBlocks::MeshOf(C.Root) ? EyeBlocks::MeshOf(C.Root)->NumCells() : -1, C.Hangars.Num(), C.Guns.Num());
+			++CruiserTestStep;
+		}
+		return;
+	}
+	// 6: i caccia che escono dall'hangar della balena
+	if (Step == 6)
+	{
+		const int32 W = CapitalOf(2);
+		int32 Launched = 0;
+		for (FEyeFighter& F : Fighters) { if (F.Side == 2) { SpawnFighterAt(F, BattleCenter); ++Launched; } }
+		if (Capitals.IsValidIndex(W))
+		{
+			const FTransform X = Capitals[W].Root->GetComponentTransform();
+			const FVector H = X.TransformPosition(Capitals[W].Hangars[0]);
+			Cam(H + X.TransformVectorNoScale(FVector(-12000.f, -26000.f, -9000.f)), H + X.TransformVectorNoScale(FVector(8000.f, 0.f, -6000.f)));
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: caccia della balena lanciati %d"), Launched);
+		++CruiserTestStep;
+		CruiserTestT = 28.f;
+		return;
+	}
+	if (Step == 7 && T > 18.6f) { Shot(TEXT("EyeCruiser_hangar")); ++CruiserTestStep; return; }
+	// 8: la chiamata sopra di te (tutti e tre, uno dopo l'altro) e la vista da terra
+	if (Step == 8)
+	{
+		for (int32 f = 0; f < 3; ++f) { CallCruiser(f, Me->GetActorLocation() + FVector(f * 30000.f - 30000.f, 20000.f, 0.f)); }
+		for (FEyeCapital& C : Capitals) { C.CallBlend = 0.98f; }
+		if (PC) { PC->SetViewTarget(Me); }
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 9 && T > 22.f)
+	{
+		Me->SetView(90.f, 38.f);
+		Cam(Me->GetEye(), Me->GetEye() + FRotator(38.f, 90.f, 0.f).Vector() * 1000.f);
+		if (T > 23.f) { Shot(TEXT("EyeCruiser_chiamati")); ++CruiserTestStep; }
+		return;
+	}
+	if (Step == 10 && T > 26.f) { FPlatformMisc::RequestExit(false); }
 }

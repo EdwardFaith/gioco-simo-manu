@@ -58,6 +58,17 @@ namespace EyeConquest
 		return FVector((Center.X + 0.5f) * VS, (Center.Y + 0.5f) * VS, Ground * VS + 2.f);
 	}
 
+	FVector FPoint::BarracksFeet() const
+	{
+		return FVector(Barracks.X * VS, Barracks.Y * VS, Ground * VS);
+	}
+
+	FVector FPoint::BarracksDoor() const
+	{
+		const float A = FMath::DegreesToRadians(BarracksYaw);
+		return BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 900.f + FVector(0.f, 0.f, 2.f);
+	}
+
 	FVector FPoint::FlagTop() const
 	{
 		// i forti hanno il pennone alto (EyeTerraGenPlaces, la base da conquistare); in citta' l'asta la mette AEyeWar
@@ -93,37 +104,27 @@ namespace EyeConquest
 				CI.StartOwner = Home <= 2 ? (int32)Home : Neutral;
 				CI.FirstPoint = L->Points.Num();
 				const int32 CityIdx = L->Cities.Num();
-				auto Snap = [&C](float X, float Y)
-				{
-					// gli incroci delle strade: ogni LotPitch voxel dal centro, larghi StreetWidth
-					const int32 IX = FMath::RoundToInt((X - C.Center.X - FGenerator::StreetWidth * 0.5f) / FGenerator::LotPitch);
-					const int32 IY = FMath::RoundToInt((Y - C.Center.Y - FGenerator::StreetWidth * 0.5f) / FGenerator::LotPitch);
-					return FIntPoint(C.Center.X + IX * FGenerator::LotPitch + FGenerator::StreetWidth / 2, C.Center.Y + IY * FGenerator::LotPitch + FGenerator::StreetWidth / 2);
-				};
 				TCHAR Letter = TEXT('A');
-				// il palazzo del governo: in mezzo alla piazza
+				// gli incroci (gli stessi del generatore, che li' lascia il lotto libero per la caserma)
+				FIntPoint GovAt;
+				TArray<FIntPoint> Districts;
+				FGenerator::WarCrossings(C, GovAt, Districts);
+				// il palazzo del governo: in mezzo alla piazza (nelle citta' piccole: a un incrocio, la caserma nel lotto accanto)
 				{
 					FPoint P;
 					P.City = CityIdx;
 					P.Kind = EPointKind::Government;
-					P.Center = C.Radius > 380.f ? C.Center : Snap(C.Center.X, C.Center.Y);
+					P.Center = GovAt;
 					P.Ground = C.Ground;
 					P.Name = TEXT("PALAZZO DEL GOVERNO");
 					P.Letter = Letter++;
+					P.Barracks = C.Radius > 380.f ? GovAt : FGenerator::BarracksOfCrossing(GovAt);
+					P.BarracksYaw = C.Radius > 380.f ? 90.f : 180.f;
 					L->Points.Add(P);
 				}
-				// i quartieri: in cerchio, agli incroci
-				const int32 ND = FMath::Clamp(FMath::RoundToInt(C.Radius / 150.f), 2, 5);
-				const float A0 = Hash01(C.Seed * 71u + 3u) * 2.f * PI;
-				TArray<FIntPoint> Used;
-				Used.Add(L->Points.Last().Center);
-				for (int32 d = 0; d < ND; ++d)
+				// i quartieri: in cerchio, agli incroci; la caserma nel lotto, la porta verso la strada
+				for (const FIntPoint& At : Districts)
 				{
-					const float A = A0 + d * 2.f * PI / ND;
-					const float R = C.Radius * (0.55f + 0.12f * Hash01(C.Seed * 13u + d * 7u));
-					const FIntPoint At = Snap(C.Center.X + FMath::Cos(A) * R, C.Center.Y + FMath::Sin(A) * R);
-					if (Used.Contains(At)) { continue; }
-					Used.Add(At);
 					FPoint P;
 					P.City = CityIdx;
 					P.Kind = EPointKind::District;
@@ -131,6 +132,8 @@ namespace EyeConquest
 					P.Ground = C.Ground;
 					P.Name = FString::Printf(TEXT("QUARTIERE %s"), DistrictName(Hash(At.X, At.Y, 0xD15u)));
 					P.Letter = Letter++;
+					P.Barracks = FGenerator::BarracksOfCrossing(At);
+					P.BarracksYaw = 180.f;
 					L->Points.Add(P);
 				}
 				// i forti di cintura (le basi del generatore, se ci sono riuscite a nascere)
@@ -148,6 +151,8 @@ namespace EyeConquest
 						P.Ground = F.Ground;
 						P.Name = FortName(F.Center);
 						P.Letter = Letter++;
+						P.Barracks = F.Center;   // in mezzo al forte (il generatore non ci mette piu' il bunker)
+						P.BarracksYaw = 0.f;
 						L->Points.Add(P);
 					}
 				}
@@ -169,6 +174,12 @@ namespace EyeConquest
 	}
 
 	bool IsRunning(const UObject* Ctx) { return State(Ctx) != nullptr; }
+
+	int32 BarracksHP(const UObject* Ctx, int32 Point)
+	{
+		const FEyeNetConquest* S = State(Ctx);
+		return (S && S->Barracks.IsValidIndex(Point)) ? (int32)S->Barracks[Point] : 100;
+	}
 
 	int32 PointOwner(const UObject* Ctx, int32 Point)
 	{

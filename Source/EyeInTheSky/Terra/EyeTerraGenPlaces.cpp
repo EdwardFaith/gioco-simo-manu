@@ -1757,22 +1757,15 @@ namespace EyeTerra
 			for (int32 z = G - 1; z < G + 4; ++z) { St.Put(X, Y, z, (Hash01(HH + z) < 0.25f) ? ConcreteDark : Concrete, true); }
 			if ((i % 5) == 0) { St.Put(X, Y, G + 4, Concrete, true); }   // merli
 		}
-		// la zona di conquista: un anello a strisce attorno al bunker
-		for (int32 y = CY - 10; y <= CY + 10; ++y)
-		for (int32 x = CX - 10; x <= CX + 10; ++x)
+		// (Manu) in mezzo c'e' la CASERMA (Terra/EyeBarracks.cpp: si distrugge e si ricostruisce, non e' fatta di voxel):
+		// qui solo il suo piazzale di cemento, sgombro, con il bordo a strisce
+		for (int32 y = CY - 13; y <= CY + 13; ++y)
+		for (int32 x = CX - 15; x <= CX + 15; ++x)
 		{
-			const float D = FVector2f(x - CX, y - CY).Size();
-			if (D > 8.5f && D < 10.f) { St.Put(x, y, G - 1, ((x + y) & 1) ? Hazard : ConcreteDark, true); }
+			const bool bRim = x == CX - 15 || x == CX + 15 || y == CY - 13 || y == CY + 13;
+			St.Put(x, y, G - 1, bRim ? (((x + y) & 1) ? Hazard : ConcreteDark) : Concrete, true);
+			for (int32 z = G; z <= G + 18; ++z) { St.Put(x, y, z, Air, true); }
 		}
-		// il bunker: porte su tutti e quattro i lati, il tetto d'acciaio, il pennone sopra
-		Shack(St, CX - 5, CY - 5, G, 11, 11, 5, ConcreteDark, Steel, 0, P.Seed);
-		Fill(St, CX, CY + 5, G, CX + 1, CY + 5, G + 2, Air);
-		Fill(St, CX - 5, CY, G, CX - 5, CY + 1, G + 2, Air);
-		Fill(St, CX + 5, CY, G, CX + 5, CY + 1, G + 2, Air);
-		Fill(St, CX - 3, CY - 3, G, CX - 3, CY - 3, G, ConsoleLit);
-		St.Put(CX + 3, CY + 3, G, CrateMil, true);
-		St.Put(CX - 3, CY + 3, G, Lamp, true);
-		Fill(St, CX, CY, G + 6, CX, CY, G + 17, Steel);
 		// le torrette agli angoli e i ripari davanti ai cancelli
 		Tower(St, CX + 20, CY + 20, G, 7, Steel, Plank, Rail);
 		Tower(St, CX - 24, CY - 24, G, 7, Steel, Plank, Rail);

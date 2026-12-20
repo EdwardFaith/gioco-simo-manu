@@ -294,6 +294,15 @@ namespace EyeTerra
 		static constexpr int32 FortsPerCity = 2;
 		/** La piazza del governo: i lotti attorno al centro della citta' sono vuoti (ci si combatte). */
 		static bool IsCityPlaza(const FCity& City, int32 LotX, int32 LotY) { return LotX >= -1 && LotX <= 0 && LotY >= -1 && LotY <= 0 && City.Radius > 380.f; }
+		/**
+		 * (Manu) LE CASERME della guerra (Terra/EyeConquest): l'incrocio del governo e quelli dei quartieri (voxel, il centro
+		 * dell'incrocio). OutGov e' il centro della citta' nelle citta' grandi (la piazza). Uguale su tutti i computer.
+		 */
+		static void WarCrossings(const FCity& City, FIntPoint& OutGov, TArray<FIntPoint>& OutDistricts);
+		/** Il lotto (LotX, LotY) e' quello di una caserma (ha l'incrocio di un quartiere nell'angolo basso): niente palazzo. */
+		static bool IsBarracksLot(const FCity& City, int32 LotX, int32 LotY);
+		/** Il centro (voxel) della caserma che sta accanto all'incrocio Crossing: in mezzo al lotto. */
+		static FIntPoint BarracksOfCrossing(const FIntPoint& Crossing) { return Crossing + FIntPoint(32, 32); }
 
 		/**
 		 * (Manu) IL PORTO SPAZIALE DELLA CAPITALE: i 6 x 4 lotti a nord della piazza del governo non hanno palazzi, li' c'e' la base

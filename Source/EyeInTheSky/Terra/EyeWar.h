@@ -22,6 +22,7 @@
 class AEyeTerraDirector;
 class AEyeSurvivor;
 class UStaticMeshComponent;
+class UEyeBlockMesh;
 struct FEyeNetConquest;
 struct FEyeNetFront;
 
@@ -37,6 +38,11 @@ struct FEyeWarHudPoint
 	EyeConquest::EPointKind Kind = EyeConquest::EPointKind::District;
 	FVector Top = FVector::ZeroVector;
 	int32 Count[4] = { 0, 0, 0, 0 };
+	// (Manu) la caserma: vita (0 = distrutta), il cantiere (chi la rifa' e quanto), dove sta
+	int32 HP = 100;
+	int32 Builder = -1;
+	float Build = 0.f;
+	FVector Barracks = FVector::ZeroVector;
 };
 
 struct FEyeWarHud
@@ -75,9 +81,13 @@ namespace EyeGeneral
 		Barrage,         // bombardamento orbitale dove guardi
 		Gunship,         // la cannoniera mitraglia la linea dove guardi
 		Assault,         // ordina l'ASSALTO alla citta' dove sei (offensiva della tua fazione)
+		Workers,         // (Manu) F11: gli OPERAI scendono in capsula e ricostruiscono coi tuoi colori la caserma distrutta piu' vicina
+		Cruiser,         // (Manu) F12: chiama l'INCROCIATORE della tua fazione sopra la citta' dove sei
 		Offensive,       // dalla mappa: offensiva su una citta' (Arg)
 		Num
 	};
+	/** Gli ordini dei tasti e della ruota (tutti tranne l'offensiva dalla mappa). */
+	constexpr int32 WheelOrders = (int32)Offensive;
 	/** Quanto costa in punti comando. */
 	EYEINTHESKY_API float Cost(uint8 Order);
 	EYEINTHESKY_API const TCHAR* Name(uint8 Order);
@@ -134,6 +144,22 @@ public:
 	/** Per le notizie: un messaggio a tutti i giocatori (vicini a Where, se non e' zero). */
 	void Announce(const FString& Msg, const FVector& Where = FVector::ZeroVector, float MaxDist = 0.f);
 
+	// --- (Manu) LE CASERME (Terra/EyeBarracks.cpp): i punti delle citta' sono caserme che generano le truppe di chi le tiene;
+	//     si distruggono (spari, esplosioni, truppe nemiche attorno), poi gli operai le ricostruiscono per la loro parte ---
+	/** Un colpo prende una caserma in piedi (non quelle di IgnoreSide)? OutPoint: quale. */
+	bool RayBarracks(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit, int32& OutPoint, int32 IgnoreSide) const;
+	/** Un colpo del giocatore di questo computer su una caserma: subito i cubetti, il danno lo decide chi ospita. */
+	static void HitBarracks(const UObject* Ctx, int32 Point, float Damage, const FVector& At, int32 BySide);
+	/** Sul server: danno da un colpo (BySide: chi ha sparato) e da un'esplosione. */
+	void ServerBarracksHit(int32 Point, float Damage, int32 BySide);
+	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
+	/** Le caserme sono solide: spinge fuori la sfera (Terra/EyeSolid). */
+	bool PushBarracks(FVector& Center, float Radius) const;
+	/** La caserma distrutta piu' vicina in una citta' (per gli operai di ForSide: non quelle che un altro sta gia' rifacendo). */
+	int32 NearestRuin(int32 City, const FVector& At, int32 ForSide) const;
+	/** Le prove: la caserma (in piedi) piu' vicina a P e quante ce ne sono attorno. */
+	int32 DebugNearestBarracks(const FVector& P, bool bStanding) const;
+
 	// --- compatibilita' con le prove di prima (EyeTerraSpace -EyeWarBaseTest) ---
 	int32 OwnerOf(const EyeTerra::FPlace& B) const;
 	bool NearestBase(const FVector& At, float MaxDist, EyeTerra::FPlace& Out) const;
@@ -153,6 +179,9 @@ private:
 	void LiveCapture(FEyeNetConquest& S, int32 City, float Dt);
 	// (Claude di Simo) la citta' intera e' la zona: la battaglia a tempo (al posto di LiveCapture)
 	void LiveRound(FEyeNetConquest& S, int32 City, float Dt);
+	// (Manu) le caserme delle battaglie vere: danni dalle truppe, i cantieri degli operai
+	void LiveBarracks(FEyeNetConquest& S, int32 City, float Dt);
+	void DamageBarracks(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	void SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side);
 	FEyeNetFront* FrontFor(FEyeNetConquest& S, int32 Point, bool bCreate);
 	bool Launch(FEyeNetConquest& S, int32 Faction, int32 City, int32 Troops, bool bOrdered);
@@ -163,20 +192,32 @@ private:
 	void CheckVictory(FEyeNetConquest& S);
 
 	// --- tutti ---
-	void UpdateFlags(float Dt, AEyeSurvivor* Me);
+	void UpdateBarracks(float Dt, AEyeSurvivor* Me);
+	void BarracksTest(float Dt, AEyeSurvivor* Me);
 	void UpdateNews(AEyeSurvivor* Me);
 	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
 	void CapitalTest(float Dt, class AEyeSurvivor* Me);
 	void CitizenTest(float Dt, AEyeSurvivor* Me);
 	void UpdateTest(float Dt, AEyeSurvivor* Me);
 
-	struct FFlag
+	/** Una caserma disegnata (solo vicino al giocatore di questo computer): una mesh di cubetti. */
+	struct FBarracksVis
 	{
-		UStaticMeshComponent* Pole = nullptr;
-		UStaticMeshComponent* Cloth = nullptr;
-		UStaticMeshComponent* Base = nullptr;
+		USceneComponent* Root = nullptr;
+		UEyeBlockMesh* Mesh = nullptr;
+		int32 Style = -1;        // di quale parte e' l'edificio (0..3)
+		int32 Mode = -1;         // 0 in piedi, 1 rovine, 2 cantiere
+		int32 ShownBuild = -1;   // il cantiere: la percentuale disegnata
+		int32 Start = 1;         // i cubetti di quando era intera
+		float FxT = 0.f;
 	};
-	TMap<int32, FFlag> Flags;
+	TMap<int32, FBarracksVis> BarracksVis;
+	/** Sul server: la vita vera (in danno) delle caserme ferite; nello stato va in percentuale. */
+	TMap<int32, float> BarracksHPF;
+	float BarrScanT = 0.f;
+	float BarrTestT = 0.f;
+	int32 BarrTestStep = 0;
+	int32 BarrTestPoint = -1;
 	TArray<uint8> LastOwners;
 	TArray<int32> LastCityOwner;
 	TArray<int32> LastPlanetOwner;

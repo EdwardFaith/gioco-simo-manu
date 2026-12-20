@@ -40,6 +40,17 @@ namespace EyeConquest
 		FVector FlagTop() const;
 		/** Quanto e' larga la zona della bandiera (uu): chi c'e' dentro conta per la conquista. */
 		float ZoneRadius() const { return Kind == EPointKind::Government ? 1700.f : (Kind == EPointKind::Fort ? 1300.f : 1400.f); }
+		// (Manu) LA CASERMA del punto (Terra/EyeBarracks.cpp): genera le truppe di chi la tiene, si distrugge, gli operai la rifanno
+		/** Il centro della caserma (voxel: un angolo di voxel, la caserma e' larga un numero pari di blocchi). */
+		FIntPoint Barracks = FIntPoint::ZeroValue;
+		/** Dove guarda la porta (gradi): verso la strada. */
+		float BarracksYaw = 0.f;
+		/** Il centro della caserma al suolo (mondo). */
+		FVector BarracksFeet() const;
+		/** Davanti alla porta, dove escono le truppe (mondo). */
+		FVector BarracksDoor() const;
+		/** Quanto regge (danno: spari, esplosioni, truppe). */
+		float BarracksMaxHP() const { return Kind == EPointKind::Government ? 5200.f : (Kind == EPointKind::Fort ? 4200.f : 3200.f); }
 	};
 
 	struct FCityInfo
@@ -76,6 +87,8 @@ namespace EyeConquest
 	/** La guerra e' partita (c'e' lo stato)? */
 	EYEINTHESKY_API bool IsRunning(const UObject* Ctx);
 	EYEINTHESKY_API int32 PointOwner(const UObject* Ctx, int32 Point);
+	/** (Manu) La vita della caserma del punto, 0..100 (0 = distrutta: rovine o cantiere). */
+	EYEINTHESKY_API int32 BarracksHP(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
 	EYEINTHESKY_API int32 CityOwner(const UObject* Ctx, int32 City);
 	/** Chi governa (chi tiene il palazzo del governo; se non c'e', chi ha piu' punti). */

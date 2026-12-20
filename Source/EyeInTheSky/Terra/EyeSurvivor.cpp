@@ -2250,14 +2250,19 @@ void AEyeSurvivor::Fire()
 		FVector SeaHit;
 		AEyeSeaWar* Sea = (PirateShip || bSkyHit) ? nullptr : AEyeSeaWar::Get(this);
 		const bool bSeaHit = Sea && Sea->IsActive() && Sea->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), SeaHit);
+		// (Manu) LE CASERME della guerra: le tue non le colpisci (prima della folla: chi sta dietro il muro e' al riparo)
+		FVector BarrHit = FVector::ZeroVector;
+		int32 BarrPoint = -1;
+		AEyeWar* BarrWar = (PirateShip || bSkyHit || bSeaHit) ? nullptr : AEyeWar::Get(this);
+		const bool bBarrHit = BarrWar && BarrWar->RayBarracks(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), BarrHit, BarrPoint, (int32)GetFaction());
 		// (Manu) LA GUERRA GALATTICA: i soldati della folla (i tuoi non li colpisci)
 		FVector HordeHit = FVector::ZeroVector;
 		int32 HordeId = -1;
-		const bool bHordeHit = !PirateShip && !bSkyHit && !bSeaHit && AEyeHorde::RayHit(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), HordeHit, HordeId, GetFaction());
+		const bool bHordeHit = !PirateShip && !bSkyHit && !bSeaHit && AEyeHorde::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), HordeHit, HordeId, GetFaction());
 		// (Claude di Simo) i veicoli (carri, jeep, auto): prima i colpi li attraversavano
 		float VehDist = 0.f;
 		const AActor* MyRide = PassengerOf.IsValid() ? (const AActor*)PassengerOf.Get() : (const AActor*)GetDriving();
-		AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bSeaHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), VehDist, MyRide);
+		AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bSeaHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), VehDist, MyRide);
 		if (PirateShip)
 		{
 			End = PirateHit;
@@ -2280,6 +2285,12 @@ void AEyeSurvivor::Fire()
 		{
 			End = HordeHit;
 			if (G.Explode <= 0.f) { AEyeHorde::HitUnit(this, HordeId, G.Damage, HordeHit, this); }   // i razzi: li prende Detonate qui sotto
+			bAnyHit = true;
+		}
+		else if (HitVeh == nullptr && bBarrHit)
+		{
+			End = BarrHit;
+			if (G.Explode <= 0.f) { AEyeWar::HitBarracks(this, BarrPoint, G.Damage, BarrHit, (int32)GetFaction()); }   // i razzi: Detonate (AEyeHorde::Blast)
 			bAnyHit = true;
 		}
 		else if (HitVeh)

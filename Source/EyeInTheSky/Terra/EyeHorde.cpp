@@ -1,5 +1,6 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeTerraDirector.h"
@@ -54,6 +55,7 @@ namespace
 			{ 140.f, 6000.f,  1.2f, 20.f, 0.36f,   0.f, 1.f },    // Officer
 			{ 120.f, 5000.f,  1.6f, 14.f, 0.3f,    0.f, 1.f },    // Banner
 			{ 1800.f, 15000.f, 3.8f, 230.f, 0.5f, 620.f, 0.75f }, // Tank
+			{  70.f,    0.f, 99.f,   0.f, 0.f,     0.f, 1.05f },  // (Manu) Worker: non spara
 		};
 		return S[FMath::Min<int32>(K, EyeHordeKind::Num - 1)];
 	}
@@ -442,7 +444,7 @@ void AEyeHorde::ServerTick(float Dt)
 		U.FireCD -= Dt;
 		U.Flash = FMath::Max(0.f, U.Flash - Dt);
 		U.Recoil = FMath::Max(0.f, U.Recoil - Dt * 6.f);
-		if (U.FireCD <= 0.f && (U.Target >= 0 || U.TargetActor.IsValid()) && !U.Real.IsValid() && !U.RealTank.IsValid())
+		if (U.FireCD <= 0.f && (U.Target >= 0 || U.TargetActor.IsValid()) && !U.Real.IsValid() && !U.RealTank.IsValid() && U.Kind != EyeHordeKind::Worker)
 		{
 			Fire(i);
 			const FKindStats& St = Stats(U.Kind);
@@ -484,6 +486,34 @@ void AEyeHorde::Commander(int32 City, float Dt)
 	for (int32 s = 0; s < Sides; ++s)
 	{
 		if (G[s] <= 0) { continue; }
+		// (Manu) GLI OPERAI: chi ha soldati in campo manda una squadra di operai a ogni caserma distrutta (ogni 30 s)
+		{
+			float& WT = CityTimers.FindOrAdd(100000 + City * Sides + s);
+			if (Time >= WT && Alive[s] >= SquadSize)
+			{
+				WT = Time + 30.f;
+				const int32 Ruin = War->NearestRuin(City, Center, s);
+				if (Ruin >= 0 && !HasWorkersFor(Ruin, s))
+				{
+					// a piedi dalla caserma in piedi piu' vicina; se non ne ha, in capsula vicino al cantiere
+					const FVector RuinAt = L->Points[Ruin].BarracksFeet();
+					int32 From = -1;
+					float Best = 1e18f;
+					for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+					{
+						if (PointOwner(this, p) != s || BarracksHP(this, p) <= 0) { continue; }
+						const float D = FVector::DistSquared2D(L->Points[p].BarracksFeet(), RuinAt);
+						if (D < Best) { Best = D; From = p; }
+					}
+					if (From >= 0) { SendWorkers(City, s, Ruin, 6, L->Points[From].BarracksDoor(), false); }
+					else
+					{
+						const FVector Dir = War->ArrivalDir(City, s);
+						SendWorkers(City, s, Ruin, 6, RuinAt + Dir * 3500.f, true);
+					}
+				}
+			}
+		}
 		// la sua parte della folla: proporzionale alle truppe (in una citta' in pace la guarnigione e' piu' piccola)
 		const float Share = Sum > 0 ? (float)G[s] / Sum : 1.f;
 		// (due citta' vive insieme: si dividono i soldati disegnabili)
@@ -494,7 +524,11 @@ void AEyeHorde::Commander(int32 City, float Dt)
 		if (Deficit < SquadSize / 2) { continue; }
 		float& Next = CityTimers.FindOrAdd(City * Sides + s);
 		if (Time < Next) { continue; }
-		const bool bFoothold = Owned[s] > 0;
+		// (Manu) la guarnigione nasce solo dalle CASERME in piedi (chi ha solo rovine arriva a ondate)
+		TArray<int32> Mine;
+		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == s && BarracksHP(this, p) > 0) { Mine.Add(p); } }
+		const bool bFoothold = Mine.Num() > 0;
+		(void)Owned;
 		const bool bFirst = Alive[s] == 0;
 		// i carri: uno ogni 60 truppe, fino a 10 per parte (non i predoni)
 		const int32 WantTanks = s == Neutral ? 0 : FMath::Min(10, G[s] / 60);
@@ -502,21 +536,19 @@ void AEyeHorde::Commander(int32 City, float Dt)
 		const int32 WaveTroops = War->TakeWave(City, s);
 		if (bFoothold)
 		{
-			// la guarnigione: nasce attorno ai punti che tiene (in citta' sono gia' li')
-			TArray<int32> Mine;
-			for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == s) { Mine.Add(p); } }
+			// la guarnigione: esce dalla porta delle sue caserme
 			for (int32 k = 0; k < Squ && Mine.Num() > 0; ++k)
 			{
 				const FPoint& Pt = L->Points[Mine[k % Mine.Num()]];
 				const float A = FMath::FRandRange(0.f, 2.f * PI);
-				const FVector At = Pt.Feet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(600.f, 2200.f);
+				const FVector At = Pt.BarracksDoor() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(200.f, 900.f);
 				const int32 Q = SpawnSquad(City, (uint8)s, SquadSize, At, Pt.Feet(), false, false);
 				if (Q >= 0) { Squads[Q].Mode = (k % 3 == 2 && Present >= 2) ? Attack : Defend; Squads[Q].GoalPoint = Mine[k % Mine.Num()]; Squads[Q].Goal = Pt.Feet(); }
 			}
 			if (Tanks[s] < WantTanks && Mine.Num() > 0)
 			{
 				const FPoint& Pt = L->Points[Mine[0]];
-				const int32 Q = SpawnSquad(City, (uint8)s, 2, Pt.Feet() + FVector(1500.f, 1500.f, 0.f), Center, true, false);
+				const int32 Q = SpawnSquad(City, (uint8)s, 2, Pt.BarracksDoor() + (Pt.BarracksDoor() - Pt.BarracksFeet()).GetSafeNormal2D() * 1200.f, Center, true, false);
 				if (Q >= 0) { Squads[Q].Mode = Present >= 2 ? Attack : Defend; Squads[Q].GoalPoint = Mine[0]; }
 			}
 			Next = Time + (bFirst ? 2.f : 22.f);
@@ -702,6 +734,28 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 		else { Q.Heading = Fwd; }
 		Q.Goal = Want;
 		return;
+	}
+	// (Manu) gli operai: al cantiere; quando la caserma e' in piedi (o non c'e' piu' niente da rifare) restano a difenderla
+	if (Q.Mode == Build)
+	{
+		Q.Repath -= Dt;
+		if (Q.Repath <= 0.f)
+		{
+			Q.Repath = 3.f;
+			if (Q.GoalPoint < 0 || BarracksHP(this, Q.GoalPoint) > 0)
+			{
+				const AEyeWar* War = AEyeWar::Get(this);
+				const int32 P = War ? War->NearestRuin(Q.City, Q.Anchor, Q.Side) : -1;
+				const FLayout* L = EyeConquest::Get(this);
+				if (P >= 0 && L)
+				{
+					Q.GoalPoint = P;
+					Q.Goal = L->Points[P].BarracksFeet();
+					PlanPath(Q, Q.Goal);
+				}
+				else { Q.Mode = HoldPos; }
+			}
+		}
 	}
 	// scegliere dove andare
 	Q.Repath -= Dt;
@@ -895,6 +949,7 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		bKeep = P && !P->IsDead() && FVector::Dist(U.Pos, A->GetActorLocation()) < St.Range * 1.1f && FMath::FRand() < 0.8f;
 		if (!bKeep) { U.TargetActor.Reset(); }
 	}
+	if (U.Kind == EyeHordeKind::Worker) { U.Target = -1; U.TargetActor.Reset(); bKeep = true; }   // (Manu) gli operai non sparano
 	if (!bKeep)
 	{
 		AActor* Act = nullptr;
@@ -905,8 +960,17 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 	if (!Squads.IsValidIndex(U.Squad) || !Squads[U.Squad].bUsed) { U.Want = U.Pos; return; }
 	const FSquad& Q = Squads[U.Squad];
 	const FVector Side2(-Q.Heading.Y, Q.Heading.X, 0.f);
-	const bool bAtGoal = (Q.Mode == Attack || Q.Mode == Defend || Q.Mode == HoldPos || Q.Mode == MoveTo) && FVector::Dist2D(Q.Anchor, Q.Goal) < 1400.f;
-	if (bAtGoal)
+	const bool bAtGoal = (Q.Mode == Attack || Q.Mode == Defend || Q.Mode == HoldPos || Q.Mode == MoveTo || Q.Mode == Build) && FVector::Dist2D(Q.Anchor, Q.Goal) < 1400.f;
+	if (bAtGoal && Q.Mode == Build)
+	{
+		// (Manu) gli operai: in cerchio attorno al cantiere, col martello
+		const float A = (U.Slot / 6.f) * 2.f * PI + (U.Squad % 5) * 0.4f;
+		const FLayout* BL = EyeConquest::Get(this);
+		const bool bBig = BL && BL->Points.IsValidIndex(Q.GoalPoint) && BL->Points[Q.GoalPoint].Kind == EPointKind::Government && BL->Cities[Q.City].City.Radius > 380.f;
+		U.Want = Q.Goal + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * ((bBig ? 1300.f : 980.f) + (U.Slot % 3) * 90.f);
+		U.Yaw = (Q.Goal - U.Want).Rotation().Yaw;
+	}
+	else if (bAtGoal)
 	{
 		// sparsi attorno alla bandiera, al riparo dietro gli angoli
 		const float A = (U.Slot / 12.f) * 2.f * PI + (U.Squad % 7) * 0.7f;
@@ -1211,6 +1275,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 {
 	if (bBlast)
 	{
+		if (AEyeWar* W = AEyeWar::Get(this)) { W->ServerBarracksBlast(Point, Radius, Damage); }   // (Manu) le caserme
 		const float Reach = Radius * 2.4f;
 		const int32 CR = FMath::CeilToInt(Reach / GridCell);
 		const FIntPoint C(FMath::FloorToInt(Point.X / GridCell), FMath::FloorToInt(Point.Y / GridCell));
@@ -1272,7 +1337,7 @@ void AEyeHorde::Promote(float Dt)
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		FUnit& U = Units[i];
-		if (!U.bUsed || !U.bAlive) { continue; }
+		if (!U.bUsed || !U.bAlive || U.Kind == EyeHordeKind::Worker) { continue; }
 		const bool bTank = U.Kind == EyeHordeKind::Tank;
 		const float DSq = NearestSq(U.Pos);
 		// gia' vero: e' morto? e' lontano?
@@ -1420,6 +1485,67 @@ void AEyeHorde::LedBy(const AEyeSurvivor* P, int32& OutSquads, int32& OutSoldier
 	}
 }
 
+void AEyeHorde::SendWorkers(int32 City, int32 Side, int32 Point, int32 Count, const FVector& From, bool bDrop)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point) || Count <= 0) { return; }
+	if (!bDrop) { SpawnWorkerSquad(City, (uint8)Side, Point, Count, From); return; }
+	FVector To = From;
+	To.Z = Ground(To);
+	FSupport P;
+	P.Kind = 3;
+	P.From = To + FVector(FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-3000.f, 3000.f), 60000.f);
+	P.To = To;
+	P.Len = 1.6f;
+	P.Faction = Side | ((City + 1) << 4);
+	P.Build = Point;
+	P.Workers = Count;
+	Supports.Add(P);
+	if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(3, P.From, P.To, (uint8)Side); }
+}
+
+int32 AEyeHorde::SpawnWorkerSquad(int32 City, uint8 Side, int32 Point, int32 Count, const FVector& At)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point)) { return -1; }
+	const FVector Goal = L->Points[Point].BarracksFeet();
+	const int32 Q = SpawnSquad(City, Side, Count, At, Goal, false, true);
+	if (Q < 0) { return -1; }
+	for (FUnit& U : Units)
+	{
+		if (!U.bUsed || U.Squad != Q) { continue; }
+		U.Kind = EyeHordeKind::Worker;
+		U.MaxHP = U.HP = Stats(EyeHordeKind::Worker).HP;
+		U.bDirty = true;
+	}
+	FSquad& S = Squads[Q];
+	S.Mode = Build;
+	S.GoalPoint = Point;
+	S.Goal = Goal;
+	S.Repath = 3.f;
+	PlanPath(S, Goal);
+	return Q;
+}
+
+bool AEyeHorde::HasWorkersFor(int32 Point, int32 Side) const
+{
+	for (const FSquad& Q : Squads) { if (Q.bUsed && Q.Members > 0 && Q.Mode == Build && Q.GoalPoint == Point && Q.Side == Side) { return true; } }
+	for (const FSupport& S : Supports) { if (S.Kind == 3 && S.Build == Point && (S.Faction & 15) == Side) { return true; } }
+	return false;
+}
+
+void AEyeHorde::FightersAndWorkersAt(const FVector& P, float R, int32 OutFighters[4], int32 OutWorkers[4]) const
+{
+	for (int32 s = 0; s < 4; ++s) { OutFighters[s] = 0; OutWorkers[s] = 0; }
+	const float RSq = R * R;
+	for (const FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || FVector::DistSquared2D(U.Pos, P) > RSq) { continue; }
+		if (U.Kind == EyeHordeKind::Worker) { ++OutWorkers[U.Side & 3]; }
+		else { OutFighters[U.Side & 3] += U.Kind == EyeHordeKind::Tank ? 3 : 1; }
+	}
+}
+
 void AEyeHorde::DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const FVector& At, AEyeSurvivor* Leader)
 {
 	// le capsule: una per squadra, sparse attorno al punto
@@ -1456,6 +1582,12 @@ void AEyeHorde::DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const F
 // ----------------------------------------------------------------------
 void AEyeHorde::PlaySupport(uint8 Kind, const FVector& From, const FVector& To, int32 Faction, bool bVisual)
 {
+	// (Manu) 5: l'incrociatore della fazione chiamato sopra una citta' (F12): lo vedono arrivare tutti
+	if (Kind == 5)
+	{
+		if (AEyeSkyWar* SW = AEyeSkyWar::Get(this)) { SW->CallCruiser(Faction, To); }
+		return;
+	}
 	FSupport S;
 	S.Kind = Kind;
 	S.From = From;
@@ -1509,8 +1641,8 @@ void AEyeHorde::UpdateSupports(float Dt)
 					const int32 City = (S.Faction >> 4) - 1;
 					const FLayout* L = EyeConquest::Get(this);
 					const FVector Toward = (L && L->Cities.IsValidIndex(City)) ? L->Cities[City].Center() : S.To + FVector(1000.f, 0.f, 0.f);
-					const int32 Q = SpawnSquad(City, (uint8)Side, SquadSize, S.To, Toward, false, true);
-					if (Q >= 0 && PendingLeaders.Num() > 0 && S.Done == 1)
+					const int32 Q = S.Build >= 0 ? SpawnWorkerSquad(City, (uint8)Side, S.Build, S.Workers, S.To) : SpawnSquad(City, (uint8)Side, SquadSize, S.To, Toward, false, true);
+					if (Q >= 0 && S.Build < 0 && PendingLeaders.Num() > 0 && S.Done == 1)
 					{
 						if (AEyeSurvivor* Lead = PendingLeaders[0].Get()) { Squads[Q].Leader = Lead; Squads[Q].Mode = Follow; }
 						PendingLeaders.RemoveAt(0);
@@ -1929,6 +2061,23 @@ void AEyeHorde::PaintUnit(int32 I)
 		Set(CylISM, Y0 + 0, (U.Side == 1 ? L.Accent : L.Under) * Dead, U.Side == 1 && U.bAlive ? 0.5f : 0.f);
 		Set(CylISM, Y0 + 1, (U.Kind == EyeHordeKind::Banner ? FLinearColor(0.2f, 0.18f, 0.15f) : L.Under) * Dead, 0.f);
 		Set(GlowISM, G0, U.bAlive ? L.Visor : FLinearColor::Black, U.bAlive ? 10.f : 0.f);
+		if (U.Kind == EyeHordeKind::Worker)
+		{
+			// (Manu) l'operaio: tuta scura, gilet arancione a strisce, casco giallo, il martello; la cassetta degli attrezzi coi colori della parte
+			const FLinearColor Vest(1.f, 0.42f, 0.04f);
+			Set(CubeISM, C0 + 0, FLinearColor(0.08f, 0.1f, 0.16f) * Dead, 0.f);
+			Set(CubeISM, C0 + 1, FLinearColor(0.08f, 0.1f, 0.16f) * Dead, 0.f);
+			Set(CubeISM, C0 + 2, Vest * Dead, U.bAlive ? 0.15f : 0.f);
+			Set(CubeISM, C0 + 3, FLinearColor(0.9f, 0.9f, 0.85f) * Dead, U.bAlive ? 0.6f : 0.f);   // le strisce che brillano
+			Set(CubeISM, C0 + 4, FLinearColor(0.9f, 0.9f, 0.85f) * Dead, U.bAlive ? 0.6f : 0.f);
+			Set(CubeISM, C0 + 5, FLinearColor(0.08f, 0.1f, 0.16f) * Dead, 0.f);
+			Set(CubeISM, C0 + 6, FLinearColor(0.08f, 0.1f, 0.16f) * Dead, 0.f);
+			Set(CubeISM, C0 + 7, FLinearColor(0.35f, 0.22f, 0.1f), 0.f);    // il manico
+			Set(CubeISM, C0 + 8, L.Accent * Dead, U.bAlive ? 0.3f : 0.f);   // la cassetta
+			Set(SphereISM, S0, FLinearColor(1.f, 0.78f, 0.05f) * Dead, 0.f);
+			Set(CylISM, Y0 + 0, L.Accent * Dead, 0.f);
+			Set(CylISM, Y0 + 1, FLinearColor(0.25f, 0.25f, 0.27f), 0.f);    // la testa del martello
+		}
 	}
 	bColorsDirty = true;
 }
@@ -2013,8 +2162,9 @@ void AEyeHorde::Render(float Dt)
 		const float Pad = bRag ? 0.4f : 1.f;
 		CubeXf[C0 + 3] = Piece(Torso, FVector(0, -23.f * Big, 55), FVector(24, 15, 10) * Big * Pad, FRotator(0, 0, -14));
 		CubeXf[C0 + 4] = Piece(Torso, FVector(0, 23.f * Big, 55), FVector(24, 15, 10) * Big * Pad, FRotator(0, 0, 14));
-		// le braccia tengono l'arma puntata (rinculo all'indietro)
-		const float Aim = U.AimPitch;
+		// le braccia tengono l'arma puntata (rinculo all'indietro); (Manu) l'operaio fermo martella
+		const bool bWorker = U.Kind == EyeHordeKind::Worker;
+		const float Aim = bWorker ? (U.Vel.Size2D() < 80.f && U.bAlive ? -30.f + FMath::Sin(Time * 9.f + i * 1.7f) * 45.f : -35.f) : U.AimPitch;
 		const float Kick = U.Recoil * 7.f;
 		CubeXf[C0 + 5] = Piece(Torso, FVector(14 - Kick, -18.f * Big, 40), FVector(11, 11, 48) * Big, FRotator(-70 + Aim, 18, 0));
 		CubeXf[C0 + 6] = Piece(Torso, FVector(20 - Kick, 14.f * Big, 38), FVector(11, 11, 44) * Big, FRotator(-80 + Aim, -10, 0));
@@ -2024,6 +2174,7 @@ void AEyeHorde::Render(float Dt)
 		else if (U.Kind == EyeHordeKind::Sniper) { GunSize = FVector(105, 6, 9); }
 		else if (U.Kind == EyeHordeKind::Rocket) { GunSize = FVector(40, 7, 10); }
 		else if (U.Kind == EyeHordeKind::Officer) { GunSize = FVector(34, 6, 10); }
+		else if (bWorker) { GunSize = FVector(44, 6, 6); }
 		CubeXf[C0 + 7] = Piece(Torso, FVector(38 - Kick, 6, 32), GunSize, FRotator(Aim, 0, 0));
 		// la schiena
 		if (U.Kind == EyeHordeKind::Banner)
@@ -2047,6 +2198,13 @@ void AEyeHorde::Render(float Dt)
 		else if (U.Kind == EyeHordeKind::Officer) { CylXf[Y0 + 0] = Piece(Torso, FVector(-22, 10, 80), FVector(2, 2, 70)); }
 		else { CylXf[Y0 + 0] = Hidden; }
 		if (U.Kind == EyeHordeKind::Banner) { CylXf[Y0 + 1] = Piece(Torso, FVector(-22, 0, 100), FVector(4, 4, 250)); }
+		else if (bWorker)
+		{
+			// la testa del martello in cima al manico; la tesa del casco
+			const FTransform Hammer = FTransform(FRotator(Aim, 0.f, 0.f).Quaternion(), FVector(38 - Kick, 6, 32)) * Torso;
+			CylXf[Y0 + 1] = Piece(Hammer, FVector(24, 0, 0), FVector(9, 9, 22), FRotator(0, 0, 90));
+			CylXf[Y0 + 0] = Piece(Head, FVector(0, 0, 6), FVector(32, 32, 3));
+		}
 		else if (bFnord) { CylXf[Y0 + 1] = Piece(Head, FVector(4, 6, 16), FVector(2.5f, 2.5f, 26), FRotator(25, 0, 20)); }
 		else { CylXf[Y0 + 1] = Hidden; }
 	}
@@ -2091,5 +2249,11 @@ void AEyeNetState::Multicast_Support_Implementation(uint8 Kind, FVector_NetQuant
 
 void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius)
 {
+	// (Manu) Id <= -1000: un colpo a una caserma (-1000 - (punto * 4 + parte di chi spara))
+	if (!bBlast && Id <= -1000)
+	{
+		if (AEyeWar* W = AEyeWar::Get(this)) { const int32 K = -1000 - Id; W->ServerBarracksHit(K / 4, FMath::Min(Damage, 600.f), K % 4); }
+		return;
+	}
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->ServerHit(Id, FMath::Min(Damage, 2000.f), Point, bBlast, FMath::Min(Radius, 2000.f)); }
 }

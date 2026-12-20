@@ -287,4 +287,7 @@ struct FEyeNetConquest
 	UPROPERTY() uint8 Winner = 255;
 	/** (Claude di Simo) le battaglie a tempo delle citta' dove si combatte davvero. */
 	UPROPERTY() TArray<FEyeNetCityRound> Rounds;
+	/** (Manu) LE CASERME: la vita della caserma di ogni punto, 0..100 (0 = distrutta). Il cantiere (chi la rifa' e quanto)
+	 *  e' nel suo FEyeNetFront: Capper = chi costruisce, Progress = quanto, CountN = gli operai di ogni parte. */
+	UPROPERTY() TArray<uint8> Barracks;
 };

@@ -63,7 +63,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float BoxW = 44.f * U;
 		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
 		const float CX = SW * 0.5f, Y0 = 52.f * U;
-		const float PH = (H.NextFaction >= 0 ? 160.f : 136.f) * U;
+		const float PH = (H.NextFaction >= 0 ? 176.f : 152.f) * U;
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
 		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
@@ -96,7 +96,50 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		}
 		else
 		{
-			Text(TEXT("TUTTA LA CITTA' E' LA ZONA: ENTRA CON LE TUE TRUPPE E LA BATTAGLIA (10 MIN) COMINCIA"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
+			Text(TEXT("ENTRA CON LE TUE TRUPPE: DISTRUGGI LE CASERME NEMICHE, RICOSTRUISCILE COI TUOI OPERAI (F11)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
+		}
+		// (Manu) LE CASERME della citta': di chi sono, quante in piedi, rovine e cantieri
+		{
+			int32 Up[4] = { 0, 0, 0, 0 }, Ruins = 0, Sites = 0;
+			for (const FEyeWarHudPoint& Pt : H.Points)
+			{
+				if (Pt.HP > 0) { ++Up[FMath::Clamp(Pt.Owner, 0, 3)]; }
+				else if (Pt.Builder >= 0) { ++Sites; }
+				else { ++Ruins; }
+			}
+			FString Bt = TEXT("CASERME:");
+			for (int32 s = 0; s < Sides; ++s) { if (Up[s] > 0) { Bt += FString::Printf(TEXT("  %s %d"), SideName(s), Up[s]); } }
+			if (Ruins > 0) { Bt += FString::Printf(TEXT("  ROVINE %d"), Ruins); }
+			if (Sites > 0) { Bt += FString::Printf(TEXT("  CANTIERI %d"), Sites); }
+			Text(Bt, CX, BY + BoxW + 28.f * U, WGold, 0.5f * U, true);
+		}
+		// i segni sopra le caserme vicine: il nome, la vita (o le rovine, o il cantiere)
+		for (const FEyeWarHudPoint& Pt : H.Points)
+		{
+			if (Pt.Dist > 40000.f) { continue; }
+			const FVector Sc = Canvas->Project(Pt.Barracks + FVector(0.f, 0.f, Pt.Kind == EPointKind::Government ? 2300.f : 1800.f));
+			if (Sc.Z <= 0.f || Sc.X < 0.f || Sc.X > SW || Sc.Y < Y0 + PH + 20.f * U || Sc.Y > SH) { continue; }   // non sotto il pannello
+			const FLinearColor C = SideColor(FMath::Clamp(Pt.Owner, 0, 3));
+			const float BW2 = 110.f * U;
+			FString Lab = FString::Printf(TEXT("CASERMA %s  %dm"), *Pt.Name, FMath::RoundToInt(Pt.Dist / 100.f));
+			if (Pt.HP > 0)
+			{
+				Text(Lab, Sc.X, Sc.Y - 16.f * U, Pt.Owner == Mine ? FLinearColor::White : C, 0.46f * U, true);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Sc.X - BW2 * 0.5f, Sc.Y, BW2, 6.f * U);
+				DrawRect(C, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.HP / 100.f, 6.f * U);
+			}
+			else if (Pt.Builder >= 0)
+			{
+				const FLinearColor BC = SideColor(Pt.Builder);
+				Text(FString::Printf(TEXT("CANTIERE DEI %s  %d%%"), SideName(Pt.Builder), FMath::RoundToInt(Pt.Build * 100.f)), Sc.X, Sc.Y - 16.f * U, BC, 0.46f * U, true);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Sc.X - BW2 * 0.5f, Sc.Y, BW2, 6.f * U);
+				DrawRect(BC, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.Build, 6.f * U);
+			}
+			else
+			{
+				Text(FString::Printf(TEXT("ROVINE: %s"), *Pt.Name), Sc.X, Sc.Y - 16.f * U, WDim, 0.46f * U, true);
+				Text(TEXT("F11: MANDA GLI OPERAI"), Sc.X, Sc.Y, WGold, 0.42f * U, true);
+			}
 		}
 		// le truppe
 		FString Tr;
@@ -108,7 +151,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		Text(Tr, CX, BY + BoxW + 12.f * U, WBone, 0.53f * U, true);
 		if (H.NextFaction >= 0)
 		{
-			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 34.f * U, SideColor(H.NextFaction), 0.56f * U, true);
+			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 48.f * U, SideColor(H.NextFaction), 0.56f * U, true);
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
@@ -116,18 +159,18 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	{
 		const float X = SW - 360.f * U, Y = SH * 0.3f;
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();
-		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 262.f * U);
+		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 297.f * U);
 		Text(TEXT("IL GENERALE"), X, Y, SideColor(Mine), 0.5f * U);
 		Text(FString::Printf(TEXT("PUNTI COMANDO %d/%d  (+%.1f/s)"), FMath::FloorToInt(Cp), FMath::RoundToInt(Max), War->GetCPRate()), X, Y + 20.f * U, WBone, 0.50f * U);
 		DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), X, Y + 42.f * U, 330.f * U, 7.f * U);
 		DrawRect(WGold, X, Y + 42.f * U, 330.f * U * FMath::Clamp(Cp / Max, 0.f, 1.f), 7.f * U);
 		Text(FString::Printf(TEXT("LE TUE SQUADRE: %d  (%d SOLDATI)"), War->GetMySquads(), War->GetMySoldiers()), X, Y + 54.f * U, WBone, 0.50f * U);
 		float LY = Y + 80.f * U;
-		for (uint8 o = 0; o < 9; ++o)
+		for (uint8 o = 0; o < EyeGeneral::WheelOrders; ++o)
 		{
 			const float Cost = EyeGeneral::Cost(o);
 			const bool bOk = Cp >= Cost;
-			const FString K = FString::Printf(TEXT("F%d"), o + 1);
+			const FString K = FString::Printf(TEXT("F%d"), o < 9 ? o + 1 : o + 2);   // (F10 sono gli amici)
 			Text(K, X, LY, bOk ? WGold : WDim, 0.47f * U);
 			Text(Cost > 0.f ? FString::Printf(TEXT("%s  (%d)"), EyeGeneral::Name(o), FMath::RoundToInt(Cost)) : FString(EyeGeneral::Name(o)), X + 40.f * U, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
 			LY += 17.5f * U;
@@ -137,13 +180,13 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	// --- la ruota del generale ---
 	if (War->IsWheelOpen())
 	{
-		const float CX = SW * 0.5f, CY = SH * 0.5f, R = 190.f * U;
+		const float CX = SW * 0.5f, CY = SH * 0.5f, R = 215.f * U;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0, 0, SW, SH);
 		Text(TEXT("GLI ORDINI DEL GENERALE"), CX, CY - 12.f * U, SideColor(Mine), 0.6f * U, true);
 		Text(FString::Printf(TEXT("PUNTI COMANDO %d"), FMath::FloorToInt(War->GetCP())), CX, CY + 12.f * U, WGold, 0.56f * U, true);
-		for (int32 o = 0; o < 9; ++o)
+		for (int32 o = 0; o < EyeGeneral::WheelOrders; ++o)
 		{
-			const float A = o * 2.f * PI / 9.f;
+			const float A = o * 2.f * PI / EyeGeneral::WheelOrders;
 			const float X = CX + FMath::Sin(A) * R, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = War->GetWheelPick() == o;
 			const float Cost = EyeGeneral::Cost((uint8)o);

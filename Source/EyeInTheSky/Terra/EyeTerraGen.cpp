@@ -913,6 +913,43 @@ namespace EyeTerra
 		return S;
 	}
 
+	void FGenerator::WarCrossings(const FCity& C, FIntPoint& OutGov, TArray<FIntPoint>& OutDistricts)
+	{
+		// gli incroci delle strade: ogni LotPitch voxel dal centro, larghi StreetWidth (la stessa regola di EyeConquest::Layout)
+		auto Snap = [&C](float X, float Y)
+		{
+			const int32 IX = FMath::RoundToInt((X - C.Center.X - StreetWidth * 0.5f) / LotPitch);
+			const int32 IY = FMath::RoundToInt((Y - C.Center.Y - StreetWidth * 0.5f) / LotPitch);
+			return FIntPoint(C.Center.X + IX * LotPitch + StreetWidth / 2, C.Center.Y + IY * LotPitch + StreetWidth / 2);
+		};
+		OutGov = C.Radius > 380.f ? C.Center : Snap(C.Center.X, C.Center.Y);
+		OutDistricts.Reset();
+		const int32 ND = FMath::Clamp(FMath::RoundToInt(C.Radius / 150.f), 2, 5);
+		const float A0 = Hash01(C.Seed * 71u + 3u) * 2.f * PI;
+		for (int32 d = 0; d < ND; ++d)
+		{
+			const float A = A0 + d * 2.f * PI / ND;
+			const float R = C.Radius * (0.55f + 0.12f * Hash01(C.Seed * 13u + d * 7u));
+			const FIntPoint At = Snap(C.Center.X + FMath::Cos(A) * R, C.Center.Y + FMath::Sin(A) * R);
+			if (At == OutGov || OutDistricts.Contains(At)) { continue; }
+			OutDistricts.Add(At);
+		}
+	}
+
+	bool FGenerator::IsBarracksLot(const FCity& City, int32 LotX, int32 LotY)
+	{
+		FIntPoint Gov;
+		TArray<FIntPoint> D;
+		WarCrossings(City, Gov, D);
+		if (City.Radius <= 380.f) { D.Add(Gov); }
+		for (const FIntPoint& P : D)
+		{
+			// l'incrocio sta nell'angolo basso del suo lotto: (P - centro - meta' strada) e' un multiplo esatto del passo
+			if ((P.X - City.Center.X - StreetWidth / 2) / LotPitch == LotX && (P.Y - City.Center.Y - StreetWidth / 2) / LotPitch == LotY) { return true; }
+		}
+		return false;
+	}
+
 	FBuilding FGenerator::BuildingAt(const FCity& City, int32 LotX, int32 LotY) const
 	{
 		FBuilding B;
@@ -928,8 +965,9 @@ namespace EyeTerra
 		{
 			return B; // lotto vuoto: una piazza di macerie
 		}
-		// (Manu) la piazza del governo, in mezzo alle citta' grandi: li' si pianta la bandiera di chi comanda; e il porto spaziale
-		if (IsCityPlaza(City, LotX, LotY) || IsCapitalBase(City, LotX, LotY))
+		// (Manu) la piazza del governo, in mezzo alle citta' grandi: li' c'e' la caserma del governo; e il porto spaziale;
+		// e i lotti delle caserme dei quartieri (Terra/EyeWar, EyeBarracks.cpp)
+		if (IsCityPlaza(City, LotX, LotY) || IsCapitalBase(City, LotX, LotY) || IsBarracksLot(City, LotX, LotY))
 		{
 			return B;
 		}

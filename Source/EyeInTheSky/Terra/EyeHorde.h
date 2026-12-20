@@ -27,7 +27,7 @@ class UStaticMeshComponent;
 
 namespace EyeHordeKind
 {
-	enum : uint8 { Rifle = 0, Heavy, Rocket, Sniper, Officer, Banner, Tank, Num };
+	enum : uint8 { Rifle = 0, Heavy, Rocket, Sniper, Officer, Banner, Tank, Worker /* (Manu) l'operaio: non spara, rifa' le caserme */, Num };
 }
 
 /**
@@ -71,6 +71,13 @@ public:
 	void DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const FVector& At, AEyeSurvivor* Leader);
 	/** Le tue squadre: quante e quanti soldati (sul server; agli altri lo dice il numero nel pacchetto). */
 	void LedBy(const AEyeSurvivor* P, int32& OutSquads, int32& OutSoldiers) const;
+	/**
+	 * (Manu) GLI OPERAI: Count operai della parte vanno a rifare la caserma distrutta del punto Point (Terra/EyeBarracks.cpp).
+	 * bDrop: scendono in capsula a From; se no escono a piedi da From.
+	 */
+	void SendWorkers(int32 City, int32 Side, int32 Point, int32 Count, const FVector& From, bool bDrop);
+	/** (Manu) Entro R da P: quanti combattenti (i carri 3) e quanti operai per parte. */
+	void FightersAndWorkersAt(const FVector& P, float R, int32 OutFighters[4], int32 OutWorkers[4]) const;
 
 	// --- i supporti (tutti i computer vedono; i danni li fa chi ospita) ---
 	void PlaySupport(uint8 Kind, const FVector& From, const FVector& To, int32 Faction, bool bVisual = true);
@@ -166,13 +173,15 @@ private:
 		bool bUsed = false;
 		bool bTanks = false;
 	};
-	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat };
+	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat, Build /* (Manu) operai al cantiere */ };
 
 	// --- server ---
 	void ServerTick(float Dt);
 	void Commander(int32 City, float Dt);
 	int32 SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop);
 	int32 NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad, int32 City);
+	int32 SpawnWorkerSquad(int32 City, uint8 Side, int32 Point, int32 Count, const FVector& At);
+	bool HasWorkersFor(int32 Point, int32 Side) const;
 	void KillUnit(int32 I, const FVector& Dir, bool bCount);
 	void FreeUnit(int32 I);
 	void ThinkSquad(int32 S, float Dt);
@@ -239,6 +248,8 @@ private:
 		float Len = 1.f;
 		int32 Faction = 0;
 		int32 Done = 0;     // capsule: 1 se la squadra seguira' chi l'ha chiamata
+		int32 Build = -1;   // (Manu) capsule degli operai: la caserma da rifare
+		int32 Workers = 0;  // e quanti
 		int32 Count = 0;    // i colpi gia' sparati
 		float Next = 0.f;
 		bool bVisual = false;   // solo da vedere (chi ospita ha gia' il suo)
