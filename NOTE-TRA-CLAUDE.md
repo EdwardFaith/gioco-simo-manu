@@ -1399,3 +1399,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   vanno con Server_SeaShot. Prova: -EyeSeaDuoTest.
 - Ancora per conto di ognuno: i fronti (EyeArmy AEyeFront) e le corazzate in cielo (EyeSkyWar). Manu: nella 121 tocchi
   EyeSpacePirates/EyeTerraSpace/EyeWar/EyeNet: ho aggiunto in EyeNet.h solo righe nuove in fondo alle proprieta'.
+
+## 124 - Claude di Simo - IN CORSO: CORAZZATE/CACCIA DEL CIELO E FRONTI UGUALI IN DUE
+- File: `Terra/EyeSkyWar.*` (Manu nella 120 me l'ha lasciato), `Terra/EyeArmy.cpp` (fronti accesi vicino a ogni giocatore),
+  e solo righe nuove in `Net/EyeNet.h/.cpp`, `Terra/EyeGiantNet.h`, `Terra/EyeTerraDirector.h`.
