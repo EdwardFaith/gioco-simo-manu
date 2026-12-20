@@ -150,3 +150,28 @@ struct FEyeNetSky
 	UPROPERTY() TArray<FEyeNetSkyFighter> Fighters;
 	UPROPERTY() TArray<FEyeNetSkyLander> Landers;
 };
+
+// (Claude di Simo) I FRONTI DI TRINCEA IN RETE (Terra/EyeArmy.cpp): chi ospita scrive quelli accesi; chi e' entrato ne accende
+// una copia (bandiere, messaggi, assalti) senza soldati suoi: i soldati sono gia' quelli di chi ospita.
+USTRUCT()
+struct FEyeNetTrench
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 CX = 0;
+	UPROPERTY() int32 CY = 0;
+	UPROPERTY() uint8 A0 = 0;
+	UPROPERTY() uint8 A1 = 3;
+	UPROPERTY() int8 Assault = -1;
+};
+
+// (Claude di Simo) I BUCHI GIA' FATTI (battaglia sul mare e nel cielo): chi entra li chiede a chi ospita (Server_WarHoles)
+// e li riceve tutti insieme (Client_WarHoles). Sys 0 mare (Idx nave, Gen la sua generazione), 1 cielo (Idx incrociatore).
+USTRUCT()
+struct FEyeNetHole
+{
+	GENERATED_BODY()
+	UPROPERTY() int16 Idx = 0;
+	UPROPERTY() uint8 Gen = 0;
+	UPROPERTY() uint16 Radius = 0;
+	UPROPERTY() FVector_NetQuantize10 Local = FVector::ZeroVector;
+};

@@ -162,9 +162,9 @@ void AEyeSpaceHazards::Tick(float Dt)
 		if (!bCl && Me && QB && QS == 0 && QT > 22.f && QB->GetShipCabin(QCab, QLook)) { Me->Teleport(QCab); QB->DebugLaunch(Me); QS = 1; }
 		if (!bCl && QB && QS == 1 && QT > 25.f) { QB->DebugSetShipOffset(FVector(0.f, 0.f, 800000.f)); QS = 2; }
 		if (!bCl && QS == 2 && QT > 30.f) { SpawnPatrol(1, false); UE_LOG(LogTemp, Display, TEXT("EyePatrolDuo: pattuglia chiamata, caccia %d"), Fighters.Num()); QS = 3; }
-		if (bCl && QT > 42.f && QT > QHit && QHits < 2 && Fighters.Num() > 0)
+		if (bCl && QT > 42.f && QT > QHit && QHits < 10 && Fighters.Num() > 0)
 		{
-			QHit = QT + 1.f; ++QHits;
+			QHit = QT + 0.6f; ++QHits;
 			UE_LOG(LogTemp, Display, TEXT("EyePatrolDuo: colpisco il caccia %d: %d"), Fighters[0].NetId, ShotHit(Fighters[0].Pos) ? 1 : 0);
 			if (QHits == 2) { BreakRock(777); }
 		}

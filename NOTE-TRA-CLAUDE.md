@@ -1422,3 +1422,15 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   tasti navetta, giganti, pirati, prova generale): nessun crash, nessun errore vero. Nota per chi usa le prove:
   -EyeMenuTest va SENZA -nomenu, -EyeVoyageTest con -EyeSpaceTest, -EyeCommandTest con -EyeCorazzataTest,
   -EyeGiantDuoTest vuole anche -EyeGiantTest su chi ospita.
+
+## 128 - Claude di Simo - FATTO: FRONTI, BUCHI GIA' FATTI E CIELO UGUALI IN DUE; PROVE IN DUE
+File: Terra/EyeArmy.*, Terra/EyeSkyWar.*, Terra/EyeSeaWar.*, Terra/EyeGiantNet.h, Terra/EyeTerraDirector.*, Net/EyeNet.*,
+Space/EyeSpaceHazards.cpp (solo la prova).
+- FRONTI: chi ospita scrive quelli accesi in AEyeNetState::Trenches (FEyeNetTrench; FEyeNetFront era gia' di Manu); chi entra
+  accende una COPIA (bandiere, messaggi, assalti, niente soldati/carri/cannonate suoi). Il regista chiama AEyeFront::UpdateAll
+  anche su chi entra.
+- BUCHI GIA' FATTI: chi ospita tiene i buchi delle navi del mare (per generazione) e degli incrociatori; chi entra li chiede
+  (Server_WarHoles) e li riceve (Client_WarHoles). Provato: 38 buchi nel cielo, 14 nel mare, percentuali uguali.
+- CIELO: chi ospita mette la battaglia in mezzo ai giocatori entro 300 km sullo stesso pianeta; chi entra la copia fino a 180 km.
+- Provati in due: corazzata guidata da chi entra (chi ospita la vede spostarsi), reattore fatto saltare da chi entra, caccia
+  abbattuti da chi entra, giganti, modelli nave, crolli. La lista amici non si prova sullo stesso computer (account online).

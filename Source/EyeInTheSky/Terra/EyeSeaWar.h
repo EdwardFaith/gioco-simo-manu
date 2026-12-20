@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Engine/NetSerialization.h"
+#include "Terra/EyeGiantNet.h"
 #include "EyeSeaWar.generated.h"
 
 class UStaticMeshComponent;
@@ -71,6 +72,9 @@ public:
 	/** (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetSea): le salve e i buchi arrivati da chi ospita. */
 	void NetSalvo(int32 Ship, const TArray<FVector_NetQuantize10>& Shots);
 	void NetHit(int32 Ship, const FVector& Local, float Radius);
+	/** (Claude di Simo) i buchi gia' fatti, per chi entra (chi ospita li tiene, chi entra li riceve). */
+	void GetHoles(TArray<FEyeNetHole>& Out) const;
+	void ApplyHoles(const TArray<FEyeNetHole>& In);
 	bool IsNetCopy() const { return bNetCopy; }
 	/** (Edward) A BLOCCHI E DISTRUTTIBILI: il colpo (raggio dal mondo) prende una nave? OutHit: dove. */
 	bool RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const;
@@ -112,6 +116,9 @@ private:
 	void ClientSync();
 	void PublishNet();
 	void SendHit(const FEyeWarship& S, const FVector& At, float Radius);
+	TArray<FEyeNetHole> Holes;
+	float HoleAskT = 0.f;
+	bool bAskHoles = false;
 	FVector NearestPlayer(const FVector& P, float& OutDist) const;
 	void LaunchShells(const FEyeWarship& S, const TArray<FVector_NetQuantize10>& Shots);
 };

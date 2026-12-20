@@ -2,6 +2,7 @@
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -747,6 +748,13 @@ void AEyeSeaWar::ClientSync()
 {
 	const AEyeNetState* NS = AEyeNetState::Get(this);
 	if (!NS) { return; }
+	if (bAskHoles && GetWorld()->GetTimeSeconds() > HoleAskT)
+	{
+		// (Claude di Simo) navi nuove qui: i buchi che hanno gia' li chiedo a chi ospita
+		bAskHoles = false;
+		HoleAskT = GetWorld()->GetTimeSeconds() + 1.f;
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_WarHoles(0); }
+	}
 	const FEyeNetSea& N = NS->Sea;
 	if (!bActive)
 	{
@@ -791,6 +799,7 @@ void AEyeSeaWar::ClientSync()
 			EyeBlocks::Blockify(S.Root, Res, false);
 			for (USceneComponent* Tu : S.Turrets) { EyeBlocks::Blockify(Tu, Res, false); }
 			for (USceneComponent* Fn : S.Funnels) { EyeBlocks::Blockify(Fn, Res, false); }
+			bAskHoles = true;   // (Claude di Simo) i buchi che aveva gia'
 		}
 		if (!S.NetRecv.Equals(X.Pos, 1.f)) { S.NetRecv = X.Pos; S.NetPos = X.Pos; }
 		S.NetYaw = X.Yaw;
@@ -805,6 +814,13 @@ void AEyeSeaWar::SendHit(const FEyeWarship& S, const FVector& At, float Radius)
 {
 	if (!EyeNet::IsNet(this) || EyeNet::IsClient(this) || !S.Root) { return; }
 	if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_SeaHit((int32)(&S - Ships.GetData()), S.Root->GetComponentTransform().InverseTransformPosition(At), Radius); }
+	// (Claude di Simo) tenuto da parte per chi entra dopo
+	FEyeNetHole& H = Holes.AddDefaulted_GetRef();
+	H.Idx = (int16)(&S - Ships.GetData());
+	H.Gen = S.Gen;
+	H.Radius = (uint16)FMath::Clamp(FMath::RoundToInt(Radius), 1, 65535);
+	H.Local = S.Root->GetComponentTransform().InverseTransformPosition(At);
+	if (Holes.Num() > 600) { Holes.RemoveAt(0, 100); }
 }
 
 void AEyeSeaWar::NetSalvo(int32 Ship, const TArray<FVector_NetQuantize10>& Shots)
@@ -834,4 +850,44 @@ void AEyeNetState::Multicast_SeaHit_Implementation(int32 ShipIdx, FVector_NetQua
 void AEyeTerraController::Server_SeaShot_Implementation(FVector_NetQuantize At, bool bBig)
 {
 	if (AEyeSeaWar* Sw = AEyeSeaWar::Get(this); Sw && Sw->IsActive()) { Sw->TakeShot(At, bBig); }
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) I BUCHI GIA' FATTI: chi ospita tiene da parte i buchi delle navi ancora a galla (stessa generazione)
+// e degli incrociatori del cielo; chi entra li chiede e li rifa' uguali.
+// ---------------------------------------------------------------------------
+void AEyeSeaWar::GetHoles(TArray<FEyeNetHole>& Out) const
+{
+	for (const FEyeNetHole& H : Holes)
+	{
+		if (Ships.IsValidIndex(H.Idx) && Ships[H.Idx].Root && Ships[H.Idx].Gen == H.Gen) { Out.Add(H); }
+	}
+}
+
+void AEyeSeaWar::ApplyHoles(const TArray<FEyeNetHole>& In)
+{
+	if (!bNetCopy) { return; }
+	int32 N = 0;
+	for (const FEyeNetHole& H : In)
+	{
+		if (!Ships.IsValidIndex(H.Idx) || !Ships[H.Idx].Root || Ships[H.Idx].Gen != H.Gen) { continue; }
+		FEyeWarship& S = Ships[H.Idx];
+		BlastShip(S, S.Root->GetComponentTransform().TransformPosition(H.Local), (float)H.Radius, false);
+		++N;
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeSeaWar: rifatti %d buchi gia' fatti (di %d)"), N, In.Num());
+}
+
+void AEyeTerraController::Server_WarHoles_Implementation(uint8 Sys)
+{
+	TArray<FEyeNetHole> Out;
+	if (Sys == 0) { if (const AEyeSeaWar* Sw = AEyeSeaWar::Get(this)) { Sw->GetHoles(Out); } }
+	else if (const AEyeSkyWar* Kw = AEyeSkyWar::Get(this)) { Kw->GetHoles(Out); }
+	if (Out.Num() > 0) { Client_WarHoles(Sys, Out); }
+}
+
+void AEyeTerraController::Client_WarHoles_Implementation(uint8 Sys, const TArray<FEyeNetHole>& In)
+{
+	if (Sys == 0) { if (AEyeSeaWar* Sw = AEyeSeaWar::Get(this)) { Sw->ApplyHoles(In); } }
+	else if (AEyeSkyWar* Kw = AEyeSkyWar::Get(this)) { Kw->ApplyHoles(In); }
 }

@@ -1248,6 +1248,7 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 		}
 		UpdateSpawns(Dt, SpawnFor.IsValid() ? SpawnFor.Get() : Player);
 	}
+	else if (Player && Player->IsReady()) { AEyeFront::UpdateAll(this, Player, Dt); }   // (Claude di Simo) chi entra accende le copie dei fronti di chi ospita
 	SlowMo = FMath::Max(0.f, SlowMo - Dt);
 	UpdateBullets(Dt * (SlowMo > 0.f ? 0.15f : 1.f), Player);
 	UpdatePickups(Dt, Player);

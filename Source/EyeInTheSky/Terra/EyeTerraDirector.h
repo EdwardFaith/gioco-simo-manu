@@ -16,6 +16,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeGiantNet.h"
 namespace EyeItems { struct FInventory; struct FStack; }
 #include "EyeTerraDirector.generated.h"
 
@@ -248,6 +249,9 @@ public:
 	UFUNCTION(Server, Reliable) void Server_CapBlow(int32 Idx);
 	UFUNCTION(Server, Reliable) void Server_CapCommand(int32 Idx, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_CapMove(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot);
+	/** (Claude di Simo) I BUCHI GIA' FATTI nelle navi del mare (Sys 0) e negli incrociatori del cielo (Sys 1), per chi entra. */
+	UFUNCTION(Server, Reliable) void Server_WarHoles(uint8 Sys);
+	UFUNCTION(Client, Reliable) void Client_WarHoles(uint8 Sys, const TArray<FEyeNetHole>& Holes);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

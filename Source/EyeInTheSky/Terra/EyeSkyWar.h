@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Terra/EyeGiantNet.h"
 #include "EyeSkyWar.generated.h"
 
 class UStaticMeshComponent;
@@ -140,6 +141,8 @@ public:
 	bool bArtillery = true;
 	// (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetSky): li muove chi ospita, chi entra (vicino) li copia
 	void NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radius);
+	void GetHoles(TArray<FEyeNetHole>& Out) const;
+	void ApplyHoles(const TArray<FEyeNetHole>& In);
 	void NetCapCommand(int32 Idx, int32 Pid, bool bOn);
 	void NetCapMove(int32 Idx, const FVector& Pos, const FRotator& Rot);
 	bool IsNetCopy() const { return bNetCopy; }
@@ -187,6 +190,8 @@ private:
 	bool bNetCopy = false;
 	TArray<int32> RemoteCmd;
 	TArray<FTransform> RemoteXf;
+	TArray<FEyeNetHole> Holes;
+	bool bWasCopy = false;
 	TArray<uint8> PrevCap, PrevFighter;
 	float CmdSendT = 0.f;
 	void PublishNet();

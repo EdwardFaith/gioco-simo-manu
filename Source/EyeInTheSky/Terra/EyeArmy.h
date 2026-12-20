@@ -34,6 +34,9 @@ public:
 	static AEyeFront* Nearest(const UObject* Ctx, const FVector& From);
 
 	void Setup(const EyeTerra::FPlace& P, int32 PlayerFaction);
+	/** (Claude di Simo) IN RETE: chi e' entrato accende la copia del fronte di chi ospita (eserciti dati, nessun soldato suo). */
+	void SetupCopy(const EyeTerra::FPlace& P, int32 PlayerFaction, int32 A0, int32 A1);
+	bool IsNetCopy() const { return bNetCopy; }
 	const EyeTerra::FPlace& GetPlace() const { return Place; }
 	/** L'esercito del lato: 0..2 una fazione (EyeFaction), 3 gli uomini teschio. */
 	int32 GetArmy(int32 Side) const { return Army[Side]; }
@@ -54,6 +57,9 @@ public:
 	static constexpr int32 SlotsPerSide = 11;
 
 private:
+	static void ClientUpdate(AEyeTerraDirector* D, AEyeSurvivor* Player);
+	void MakeFlags();
+	bool bNetCopy = false;
 	void Spawn(int32 Side, int32 Count, bool bAtSlots);
 	void StartAssault(int32 Side);
 	void EndAssault();

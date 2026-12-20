@@ -654,6 +654,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.SinkT = 0.f;
 				C.HP = 30.f;
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
+				Holes.RemoveAll([i](const FEyeNetHole& H) { return H.Idx == i; });   // (Claude di Simo) torna intero: via i suoi buchi
 			}
 		}
 		C.Root->SetWorldLocationAndRotation(Pos, Rot);
@@ -1152,13 +1153,29 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	const AEyeSurvivor* Player = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
 	const FVector PlayerPos = Player ? Player->GetActorLocation() : FVector(0, 0, 3000.f);
 	// Il centro della battaglia segue il giocatore, pigro
-	const FVector Want = PlayerPos + FVector(FMath::Sin(Time * 0.03f) * 40000.f, FMath::Cos(Time * 0.023f) * 40000.f, 85000.f);
+	// (Claude di Simo) IN RETE: chi ospita la mette in mezzo ai giocatori vicini (entro 300 km, stesso pianeta): la vedono tutti uguale
+	FVector Mid = PlayerPos;
+	if (EyeNet::IsNet(this) && !EyeNet::IsClient(this))
+	{
+		TArray<AEyeSurvivor*> All;
+		EyeNet::Survivors(this, All);
+		FVector Sum = PlayerPos;
+		int32 Num = 1;
+		for (const AEyeSurvivor* S : All)
+		{
+			if (!S || S == Player || S->IsDead()) { continue; }
+			const FVector Q = S->GetActorLocation();
+			if (FVector::Dist2D(Q, PlayerPos) < 30000000.f && EyeTerra::PlanetAtWorld(Q.X) == EyeTerra::PlanetAtWorld(PlayerPos.X)) { Sum += Q; ++Num; }
+		}
+		Mid = Sum / (float)Num;
+	}
+	const FVector Want = Mid + FVector(FMath::Sin(Time * 0.03f) * 40000.f, FMath::Cos(Time * 0.023f) * 40000.f, 85000.f);
 	BattleCenter = BattleCenter.IsZero() ? Want : FMath::VInterpTo(BattleCenter, Want, Dt, 0.05f);
 	// (Claude di Simo) IN RETE: vicino alla battaglia di chi ospita, chi e' entrato vede la sua (stessi incrociatori, caccia, navi)
 	if (EyeNet::IsClient(this))
 	{
 		const AEyeNetState* NS = AEyeNetState::Get(this);
-		bNetCopy = NS && NS->Sky.bOn && FVector::Dist2D(PlayerPos, NS->Sky.Center) < 1000000.f;
+		bNetCopy = NS && NS->Sky.bOn && FVector::Dist2D(PlayerPos, NS->Sky.Center) < 18000000.f && EyeTerra::PlanetAtWorld(PlayerPos.X) == EyeTerra::PlanetAtWorld(NS->Sky.Center.X);
 	}
 	// (Claude di Simo) -EyeSkyDuoTest (su tutti e due): ognuno scrive ogni 3 s dove vede incrociatori e caccia; chi e' entrato
 	// a 40 s colpisce l'incrociatore 0 con 6 cannonate
@@ -1168,16 +1185,28 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		static float KT = 0.f, KLog = 0.f; static bool bKShot = false;
 		KT += Dt;
 		if (EyeNet::IsClient(this) && bNetCopy && !bKShot && KT > 30.f) { bKShot = true; UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo: sparo all'incrociatore, a segno %d"), DebugShoot(1, 6)); }
+		// poi chi e' entrato prende il comando dell'incrociatore 1 (avanti tutta per 15 s), lo lascia, e fa saltare il reattore del 2
+		static int32 KStep = 0;
+		if (EyeNet::IsClient(this) && bNetCopy)
+		{
+			AEyeSurvivor* KMe = EyeNet::LocalSurvivor(this);
+			if (KStep == 0 && KT > 34.f && KMe) { TakeCommand(1, KMe); UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo: prendo il comando dell'incrociatore 1: %d"), CommandCap); KStep = 1; }
+			if (KStep == 1) { CmdSpeed = 5000.f; }
+			if (KStep == 1 && KT > 46.f) { LeaveCommand(); KStep = 2; }
+			if (KStep == 2 && KT > 50.f) { BlowCapital(2); UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo: faccio saltare il reattore del 2")); KStep = 3; }
+		}
 		if (KT > 24.f && KT > KLog)
 		{
 			KLog = KT + 3.f;
 			FString L;
-			for (int32 i = 0; i < Capitals.Num(); ++i) { const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[i].Root); L += FString::Printf(TEXT(" [cap%d %s intera%.2f%%]"), i, Capitals[i].Root ? *Capitals[i].Root->GetComponentLocation().ToCompactString() : TEXT("-"), M ? M->Intact() * 100.f : -1.f); }
+			for (int32 i = 0; i < Capitals.Num(); ++i) { const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[i].Root); L += FString::Printf(TEXT(" [cap%d %s intera%.2f%% guida%d giu%d]"), i, Capitals[i].Root ? *Capitals[i].Root->GetComponentLocation().ToCompactString() : TEXT("-"), M ? M->Intact() * 100.f : -1.f, CommandCap == i ? 9 : (RemoteCmd.IsValidIndex(i) ? RemoteCmd[i] : -1), Capitals[i].bSinking ? 1 : 0); }
 			for (int32 i = 0; i < 2 && i < Fighters.Num(); ++i) { L += FString::Printf(TEXT(" [caccia%d %s c%d]"), i, *Fighters[i].Pos.ToCompactString(), Fighters[i].bFalling ? 1 : 0); }
 			UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo t=%.0f %s copia %d:%s"), KT, EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), bNetCopy ? 1 : 0, *L);
 		}
-		if (KT > 100.f) { FGenericPlatformMisc::RequestExit(false); }
+		if (KT > 140.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
+	if (bNetCopy && !bWasCopy) { if (AEyeTerraController* TC = EyeNet::LocalController(this)) { TC->Server_WarHoles(1); } }   // (Claude di Simo) i buchi gia' fatti
+	bWasCopy = bNetCopy;
 	if (bNetCopy)
 	{
 		ClientSync(Dt, PlayerPos);
@@ -1832,6 +1861,15 @@ void AEyeSkyWar::SendHit(uint8 Kind, int32 Idx, const USceneComponent* Root, con
 {
 	if (!Root || !EyeNet::IsNet(this) || EyeNet::IsClient(this)) { return; }
 	if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_SkyHit(Kind, Idx, Root->GetComponentTransform().InverseTransformPosition(At), Radius); }
+	if (Kind == 1)
+	{
+		// (Claude di Simo) tenuto da parte per chi entra dopo
+		FEyeNetHole& H = Holes.AddDefaulted_GetRef();
+		H.Idx = (int16)Idx;
+		H.Radius = (uint16)FMath::Clamp(FMath::RoundToInt(Radius), 1, 65535);
+		H.Local = Root->GetComponentTransform().InverseTransformPosition(At);
+		if (Holes.Num() > 600) { Holes.RemoveAt(0, 100); }
+	}
 }
 
 void AEyeSkyWar::NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radius)
@@ -1882,4 +1920,22 @@ void AEyeTerraController::Server_CapCommand_Implementation(int32 Idx, bool bOn)
 void AEyeTerraController::Server_CapMove_Implementation(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot)
 {
 	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->NetCapMove(Idx, Pos, Rot); }
+}
+
+void AEyeSkyWar::GetHoles(TArray<FEyeNetHole>& Out) const
+{
+	for (const FEyeNetHole& H : Holes) { if (Capitals.IsValidIndex(H.Idx) && !Capitals[H.Idx].bSinking) { Out.Add(H); } }
+}
+
+void AEyeSkyWar::ApplyHoles(const TArray<FEyeNetHole>& In)
+{
+	if (!bNetCopy) { return; }
+	int32 N = 0;
+	for (const FEyeNetHole& H : In)
+	{
+		if (!Capitals.IsValidIndex(H.Idx) || !Capitals[H.Idx].Root) { continue; }
+		const USceneComponent* Root = Capitals[H.Idx].Root;
+		if (UEyeBlockMesh* M = EyeBlocks::MeshOf(Root)) { M->Blast(Root->GetComponentTransform().TransformPosition(H.Local), (float)H.Radius, false); ++N; }
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: rifatti %d buchi gia' fatti (di %d)"), N, In.Num());
 }

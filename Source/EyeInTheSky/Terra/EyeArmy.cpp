@@ -36,6 +36,7 @@ AEyeFront::AEyeFront()
 // ----------------------------------------------------------------------
 void AEyeFront::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* Player, float Dt)
 {
+	if (D && Player && EyeNet::IsClient(D)) { ClientUpdate(D, Player); return; }   // (Claude di Simo) le copie dei fronti di chi ospita
 	if (!D || !Player || EyeNet::IsClient(D))
 	{
 		return;   // i soldati li comanda chi ospita
@@ -64,6 +65,25 @@ void AEyeFront::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* Player, float Dt)
 		if (NearD > OffDist)
 		{
 			It->Destroy();
+		}
+	}
+	// (Claude di Simo) IN RETE: i fronti accesi, per chi e' entrato
+	if (EyeNet::IsNet(D))
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(D))
+		{
+			TArray<FEyeNetTrench> Now;
+			for (TActorIterator<AEyeFront> It(World); It; ++It)
+			{
+				if (!IsValid(*It) || It->IsActorBeingDestroyed()) { continue; }
+				FEyeNetTrench& X = Now.AddDefaulted_GetRef();
+				X.CX = It->Place.Center.X; X.CY = It->Place.Center.Y;
+				X.A0 = (uint8)It->Army[0]; X.A1 = (uint8)It->Army[1];
+				X.Assault = (int8)It->Assaulting;
+			}
+			bool bSame = Now.Num() == NS->Trenches.Num();
+			for (int32 i = 0; bSame && i < Now.Num(); ++i) { const FEyeNetTrench& A = Now[i]; const FEyeNetTrench& B = NS->Trenches[i]; bSame = A.CX == B.CX && A.CY == B.CY && A.A0 == B.A0 && A.A1 == B.A1 && A.Assault == B.Assault; }
+			if (!bSame) { NS->Trenches = MoveTemp(Now); }
 		}
 	}
 	GFrontCheck -= Dt;
@@ -173,6 +193,15 @@ void AEyeFront::Setup(const FPlace& P, int32 PlayerFaction)
 			Army[1] = Att;
 		}
 	}
+	MakeFlags();
+	// i due eserciti al loro posto (meta' gia' nelle trincee, il resto arriva)
+	Spawn(0, 6, true);
+	Spawn(1, 6, true);
+	UE_LOG(LogTemp, Display, TEXT("EyeFront: acceso a (%d,%d): %s contro %s"), Place.Center.X, Place.Center.Y, *GetArmyName(0), *GetArmyName(1));
+}
+
+void AEyeFront::MakeFlags()
+{
 	// le bandiere sui pali (scavati dal generatore): il colore dell'esercito
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -196,10 +225,6 @@ void AEyeFront::Setup(const FPlace& P, int32 PlayerFaction)
 		M->SetWorldScale3D(FVector(1.6f, 0.1f, 1.1f));
 		Flags.Add(M);
 	}
-	// i due eserciti al loro posto (meta' gia' nelle trincee, il resto arriva)
-	Spawn(0, 6, true);
-	Spawn(1, 6, true);
-	UE_LOG(LogTemp, Display, TEXT("EyeFront: acceso a (%d,%d): %s contro %s"), Place.Center.X, Place.Center.Y, *GetArmyName(0), *GetArmyName(1));
 }
 
 FString AEyeFront::GetArmyName(int32 Side) const
@@ -480,7 +505,7 @@ void AEyeFront::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	Life += Dt;
-	UpdateTanks(Dt);
+	if (!bNetCopy) { UpdateTanks(Dt); }   // (Claude di Simo) i carri della copia sono quelli di chi ospita
 	AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
 	if (!bAnnounced && P && Life > 1.f)
 	{
@@ -488,6 +513,23 @@ void AEyeFront::Tick(float Dt)
 		const bool bMine0 = Army[0] == MyFaction, bMine1 = Army[1] == MyFaction;
 		P->ShowMessage(FString::Printf(TEXT("FRONTE DI TRINCEA: I %s CONTRO I %s%s"), *GetArmyName(0), *GetArmyName(1),
 			(bMine0 || bMine1) ? TEXT(". I TUOI SONO IN UNA DELLE TRINCEE: AIUTALI") : TEXT(". STAI GIU'")), 6.f, true);
+	}
+	if (bNetCopy)
+	{
+		// (Claude di Simo) la copia di chi e' entrato: i soldati, i carri e le cannonate sono di chi ospita; qui gli assalti
+		const AEyeNetState* NS = AEyeNetState::Get(this);
+		int32 Now = -1;
+		if (NS) { for (const FEyeNetTrench& X : NS->Trenches) { if (X.CX == Place.Center.X && X.CY == Place.Center.Y) { Now = X.Assault; break; } } }
+		if (Now != Assaulting)
+		{
+			Assaulting = Now;
+			if (Now >= 0 && Now < 2)
+			{
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("whistle"), LineCenter(Now) + FVector(0, 0, 200.f), 1.f, 1.6f, 30000.f); S->PlayFar(Army[Now] >= 3 ? TEXT("raider_shout") : TEXT("bandit_shout"), LineCenter(Now), 1.f, 0.8f, 30000.f); }
+				if (P && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 30000.f) { P->ShowMessage(FString::Printf(TEXT("ALL'ASSALTO! I %s ESCONO DALLA TRINCEA"), *GetArmyName(Now)), 3.f, true); }
+			}
+		}
+		return;
 	}
 	// i morti si contano (e si tolgono dalla lista)
 	for (int32 Side = 0; Side < 2; ++Side)
@@ -547,4 +589,51 @@ void AEyeFront::EndPlay(const EEndPlayReason::Type Reason)
 		Tanks[Side].Reset();
 	}
 	Super::EndPlay(Reason);
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) I FRONTI IN RETE: chi e' entrato accende le copie dei fronti che chi ospita ha acceso (AEyeNetState::Fronts)
+// dove il suo mondo e' caricato, e spegne quelle che chi ospita ha spento. Stessi eserciti, stesse bandiere, stessi assalti.
+// ---------------------------------------------------------------------------
+void AEyeFront::ClientUpdate(AEyeTerraDirector* D, AEyeSurvivor* Player)
+{
+	UWorld* World = D->GetWorld();
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(D);
+	const AEyeNetState* NS = AEyeNetState::Get(D);
+	if (!World || !W || !NS) { return; }
+	auto Listed = [NS](const FIntPoint& C) { for (const FEyeNetTrench& X : NS->Trenches) { if (X.CX == C.X && X.CY == C.Y) { return true; } } return false; };
+	for (TActorIterator<AEyeFront> It(World); It; ++It)
+	{
+		if (!It->IsActorBeingDestroyed() && !Listed(It->Place.Center)) { It->Destroy(); }
+	}
+	for (const FEyeNetTrench& X : NS->Trenches)
+	{
+		bool bOn = false;
+		for (TActorIterator<AEyeFront> It(World); It; ++It) { bOn |= !It->IsActorBeingDestroyed() && It->Place.Center == FIntPoint(X.CX, X.CY); }
+		if (bOn) { continue; }
+		const FVector C2(X.CX * VoxelSize, X.CY * VoxelSize, 0.f);
+		if (!W->IsShownAt(C2)) { continue; }
+		TArray<FPlace> Near;
+		W->GetGen().PlacesNear(X.CX, X.CY, 8, Near);
+		for (const FPlace& Pl : Near)
+		{
+			if (Pl.Type != EPlace::Front || Pl.Center != FIntPoint(X.CX, X.CY)) { continue; }
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			const FVector C(Pl.Center.X * VoxelSize, Pl.Center.Y * VoxelSize, Pl.Ground * VoxelSize);
+			if (AEyeFront* F = World->SpawnActor<AEyeFront>(AEyeFront::StaticClass(), FTransform(C), Params)) { F->SetupCopy(Pl, Player->GetFaction(), X.A0, X.A1); }
+			break;
+		}
+	}
+}
+
+void AEyeFront::SetupCopy(const FPlace& P, int32 PlayerFaction, int32 A0, int32 A1)
+{
+	Place = P;
+	MyFaction = PlayerFaction;
+	bNetCopy = true;
+	Army[0] = FMath::Clamp(A0, 0, 3);
+	Army[1] = FMath::Clamp(A1, 0, 3);
+	MakeFlags();
+	UE_LOG(LogTemp, Display, TEXT("EyeFront: copia di chi ospita a (%d,%d): %s contro %s"), Place.Center.X, Place.Center.Y, *GetArmyName(0), *GetArmyName(1));
 }
