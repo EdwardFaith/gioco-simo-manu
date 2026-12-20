@@ -35,6 +35,13 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** (Claude di Simo) IL COMPAGNO DELLA TUA FAZIONE: 0 il Veggente (Seguaci), 1 il Serafino (Fedeli), 2 il Ragno (Fnord). */
+	static int32 CurrentForm(const UObject* Ctx);
+	/** Il suo nome, in maiuscolo (VEGGENTE, SERAFINO, RAGNO). */
+	static const TCHAR* FormName(const UObject* Ctx);
+	/** Una scritta con "ragno" dentro, col nome giusto per la forma che ha. */
+	static FString Rename(const UObject* Ctx, const FString& S);
+
 	/** Parla (sottotitolo in basso, con la sua voce). */
 	void Say(const FString& Line, float Seconds = 0.f);
 
@@ -70,6 +77,12 @@ public:
 
 private:
 	void Build();
+	void BuildForm();
+	void ClearForm();
+	void BuildSpider();
+	void BuildSeer();
+	void BuildSeraph();
+	void UpdateForm(float Dt);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.4f, float Metal = 0.6f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
 	void UpdateMove(float Dt, AEyeSurvivor* P);
 	void UpdateLegs(float Dt);
@@ -93,6 +106,10 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Beam;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
 	TArray<FLeg> Legs;
+	/** Le ali del Veggente, gli anelli del Serafino: si animano in UpdateForm. */
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Spinners;
+	int32 Form = -1;
+	float BodyZ = 62.f;
 
 	FVector Feet = FVector::ZeroVector;
 	/** (Claude di Simo) in volo: dove sta sulla nave, in coordinate della nave (cammina sul ponte, non si incolla alla tua vista). */

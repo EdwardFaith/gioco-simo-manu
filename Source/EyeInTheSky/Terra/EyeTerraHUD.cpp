@@ -1062,16 +1062,17 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty())
 	{
 		const float A = Bot->GetLineAlpha();
-		const FString& L = Bot->GetLine();
+		const FString L = AEyeSpiderBot::Rename(P, Bot->GetLine());
 		// (Claude di Simo) piu' su quando ci sono le barre della nave (prima ci finiva sopra)
 		const AEyeWingShip* SubW = AEyeWingShip::PilotedBy(P);
 		const bool bBars = SubW || (Base && Base->IsFlying() && !Base->IsWrecking());
 		const float Y = SH - (bBars ? 262.f : 225.f) * U;
 		const float W = TextWidth(L, 0.75f * U) + 160.f * U;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), SW * 0.5f - W * 0.5f, Y - 8.f * U, W, 44.f * U);
-		const float NameW = TextWidth(TEXT("RAGNO:  "), 0.75f * U);
+		const FString BotName = FString(AEyeSpiderBot::FormName(P)) + TEXT(":");   // (Claude di Simo) il nome della forma che ha
+		const float NameW = TextWidth(BotName + TEXT("  "), 0.75f * U);
 		const float TotalW = NameW + TextWidth(L, 0.75f * U);
-		Text(TEXT("RAGNO:"), SW * 0.5f - TotalW * 0.5f, Y, CSpiderRed * FLinearColor(1, 1, 1, A), 0.75f * U);
+		Text(BotName, SW * 0.5f - TotalW * 0.5f, Y, CSpiderRed * FLinearColor(1, 1, 1, A), 0.75f * U);
 		Text(L, SW * 0.5f - TotalW * 0.5f + NameW, Y, CBone * FLinearColor(1, 1, 1, A), 0.75f * U);
 	}
 
@@ -1308,7 +1309,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			// (Claude di Simo) "[F] RAGNO: ZAINO..." diventa un tasto F disegnato e la frase su una striscia scura,
 			// piu' sotto il mirino (non copre quello che guardi) e piu' grande
-			FString Key, Rest = P->GetUsePrompt();
+			FString Key, Rest = AEyeSpiderBot::Rename(P, P->GetUsePrompt());
 			if (Rest.StartsWith(TEXT("[")))
 			{
 				int32 Close = INDEX_NONE;
@@ -1599,7 +1600,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
 	if (!Veh && !bHomePilot && !AEyeWingShip::PilotedBy(P) && !(HomeB && HomeB->IsFlying()))
 	{
-		KeyHints({ { TEXT("TAB"), TEXT("RAGNO") }, { TEXT("Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("TUTTI I COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
+		KeyHints({ { TEXT("TAB"), AEyeSpiderBot::FormName(P) }, { TEXT("Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("TUTTI I COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
 	}
 
 	// Messaggi
@@ -1634,7 +1635,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
 	DrawRect(CPanel, PX, PY, PW, PH);
 	DrawRect(CSpiderRed, PX, PY, PW, 4.f * U);
-	Text(TEXT("IL RAGNO"), PX + 30.f * U, PY + 18.f * U, CSpiderRed, 1.1f * U);
+	Text(FString(TEXT("IL ")) + AEyeSpiderBot::FormName(P), PX + 30.f * U, PY + 18.f * U, CSpiderRed, 1.1f * U);
 	FInventory& Inv = P->GetInv();
 	Text(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), PX + PW - 30.f * U - TextWidth(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), 0.6f * U), PY + 26.f * U, CBone, 0.6f * U);
 

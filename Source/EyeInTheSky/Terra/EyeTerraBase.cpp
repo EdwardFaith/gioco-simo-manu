@@ -10,6 +10,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSpiderBot.h"
+#include "UnrealClient.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -450,7 +451,9 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 // ----------------------------------------------------------------------
 FIntVector AEyeTerraBase::ShipToWorld(int32 X, int32 Y, int32 Z) const
 {
-	return ShipOrigin + FIntVector(X * ShipDirX, Y * ShipDirX, Z);
+	// (Claude di Simo) PIU' CORTA: il tratto x 25..34 del progetto non c'e' (da x 35 in poi tutto scala di 10)
+	const int32 MX = X > 34 ? X - 10 : (X >= 25 ? 24 : X);
+	return ShipOrigin + FIntVector(MX * ShipDirX, Y * ShipDirX, Z);
 }
 
 void AEyeTerraBase::StampPad(FEyeBaseObject& O)
@@ -504,7 +507,9 @@ FVector AEyeTerraBase::ShipLocal(const FVector& U) const
 {
 	// un punto continuo della nave (in voxel locali) -> mondo
 	const FVector O = FVector(ShipOrigin) * VoxelSize;
-	return O + FVector(ShipDirX > 0 ? U.X : 1.f - U.X, ShipDirX > 0 ? U.Y : 1.f - U.Y, U.Z) * VoxelSize;
+	FVector U2 = U;
+	if (U2.X >= 35.f) { U2.X -= 10.f; } else if (U2.X > 25.f) { U2.X = 25.f; }   // (Claude di Simo) la nave piu' corta
+	return O + FVector(ShipDirX > 0 ? U2.X : 1.f - U2.X, ShipDirX > 0 ? U2.Y : 1.f - U2.Y, U2.Z) * VoxelSize;
 }
 
 namespace
@@ -548,6 +553,18 @@ namespace
 }
 
 void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
+{
+	const int32 OutStart = Out.Num();
+	ShipStageBlocksRaw(Stage, Out);
+	const int32 Fac = GetShipFaction();
+	for (int32 i = Out.Num() - 1; i >= OutStart; --i)
+	{
+		if (ShipGap(Out[i].L.X)) { Out.RemoveAt(i, EAllowShrinking::No); continue; }
+		if (Stage != 2) { Out[i].T = ShipTint(Out[i].T, Fac); }
+	}
+}
+
+void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) const
 {
 	auto Put = [&Out](int32 X, int32 Y, int32 Z, uint8 T) { Out.Add({ FIntVector(X, Y, Z), T }); };
 	const int32 F = Deck + 1;   // il primo strato d'aria sopra il pavimento
@@ -722,49 +739,10 @@ void AEyeTerraBase::ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const
 				else if (D <= N.R + 0.8f) { Put(-1, y, z, Steel); Put(-2, y, z, Steel); Put(-3, y, z, Hull); }
 			}
 		}
-		// le ali a mezza altezza, sopra la porta, e le luci di posizione sulle punte
-		for (int32 x = 4; x <= 32; ++x)
-		{
-			const int32 Span = FMath::Min(10, (32 - x) / 2 + 1);
-			for (int32 k = 1; k <= Span; ++k)
-			{
-				const bool bTip = k == Span && x <= 9;
-				Put(x, -k, 9, bTip ? NeonRed : Hull);
-				Put(x, ShipW - 1 + k, 9, bTip ? NeonGreen : Hull);
-				if (k <= Span / 2 && x <= 26) { Put(x, -k, 8, Hull); Put(x, ShipW - 1 + k, 8, Hull); }
-			}
-		}
+		// (Claude di Simo) le ali e gli alberi sono quelli della fazione (ShipRigBlocks, dopo il ponte)
 		// IL PONTE DI COPERTA E IL CASSERO (al posto della deriva): tutto si cammina
 		ShipDeckBlocks(Out);
-		// IL VELIERO: tre alberi sul dorso con i pennoni (le vele di luce si aprono in volo), il bompresso a prua,
-		// le lanterne di poppa e le coffe con la lanterna in cima
-		for (int32 Mx : { 16, 31, 44 })
-		{
-			const int32 Top = Mx == 31 ? 40 : 36;
-			for (int32 z = 13; z <= Top; ++z)
-			{
-				for (int32 dx = 0; dx < 2; ++dx) for (int32 dy = 0; dy < 2; ++dy) { Put(Mx + dx, 9 + dy, z, Bark); }
-			}
-			Put(Mx, 9, Top + 1, Lamp); Put(Mx + 1, 10, Top + 1, Lamp);
-			// i pennoni: travi larghe quanto la nave e oltre
-			for (int32 Yz : { 22, Top - 6 })
-			{
-				const int32 Half = Yz == 22 ? 13 : 10;
-				for (int32 y = 10 - Half; y <= 9 + Half; ++y) { Put(Mx, y, Yz, Bark); Put(Mx + 1, y, Yz, Bark); }
-				Put(Mx, 10 - Half, Yz + 1, HaloGold); Put(Mx, 9 + Half, Yz + 1, HaloGold);
-			}
-			// la coffa
-			for (int32 dx = -1; dx <= 2; ++dx) for (int32 dy = -1; dy <= 2; ++dy) { if (dx < 0 || dx > 1 || dy < 0 || dy > 1) { Put(Mx + dx, 9 + dy, Top - 3, Plank); } }
-		}
-		// il bompresso: una trave che sale in avanti dalla prua
-		for (int32 k = 0; k <= 12; ++k)
-		{
-			Put(ShipLen - 2 + k, 9, 9 + k / 2, Bark);
-			Put(ShipLen - 2 + k, 10, 9 + k / 2, Bark);
-		}
-		Put(ShipLen + 10, 9, 16, HaloGold); Put(ShipLen + 10, 10, 16, HaloGold);
-		// le lanterne di poppa
-		for (int32 y : { 2, 17 }) { Put(-1, y, 12, Lamp); Put(-1, y, 13, HaloGold); }
+		ShipRigBlocks(Out, GetShipFaction());
 		break;
 	}
 	case 4:   // NUCLEO CELESTE: il cuore di cristallo, l'oro, il neon
@@ -1026,7 +1004,8 @@ void AEyeTerraBase::MakeShipTV()
 		ShipLights.Add(L);
 	}
 	// la TV del soggiorno: sul mobile, contro la parete lunga, guarda il divano
-	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))
+	if (false)   // (Claude di Simo) niente soggiorno nella nave piu' corta
+	if (AEyeTerraPlaces* Pl = nullptr; Pl)
 	{
 		const FVector At = ShipLocal(FVector(30.f, 17.9f, 4.2f));
 		ShipTV = Pl->AddFixedScreen(At, FRotator(0.f, ShipDirX > 0 ? -90.f : 90.f, 0.f), FVector2D(170.f, 96.f));
@@ -1692,10 +1671,11 @@ void AEyeTerraBase::LaunchCells()
 	EngineKeys.Reset();
 	ShipMin = FIntVector(INT_MAX);
 	ShipMax = FIntVector(INT_MIN);
-	for (int32 x = -12; x <= ShipLen + 14; ++x)
+	for (int32 x = -12; x <= ShipLen + 24; ++x)
 	for (int32 y = -14; y <= ShipW + 13; ++y)
 	for (int32 z = 0; z <= 44; ++z)
 	{
+		if (ShipGap(x)) { continue; }   // (Claude di Simo) il tratto tolto della nave piu' corta
 		const FIntVector V = ShipToWorld(x, y, z);
 		// solo la nave (e quello che ci hai messo dentro, e quello che hai aggiunto con l'editor): non la terra su cui e' posata
 		if (W->IsSolid(V) && (ShipExpected.Contains(FIntVector(x, y, z)) || InHull(x, y, z)))
@@ -3043,6 +3023,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
 	// le navi personali (la tua e quelle degli altri) e il megazord
+	NaveFotoTest();
 	AEyeWingShip::UpdateAll(this);
 	SyncDocks();
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
@@ -3443,4 +3424,218 @@ void AEyeTerraBase::LoadBrokenObjects()
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeBaseHP: %d pezzi della base ancora rotti dalla partita prima"), N);
+}
+
+// ======================================================================
+// (Claude di Simo) LE NAVI-CASA DELLE FAZIONI: sempre un veliero (due alberi, pennoni, vele di luce, cassero), ma:
+//  - SEGUACI DELL'OCCHIO: IL GALEONE NERO. Ferro bruciato e carne scura, ali da pipistrello con le dita d'osso,
+//    spine sulle murate, a prua un grande occhio rosso al posto della polena;
+//  - FEDELI: IL VELIERO D'AVORIO. Marmo bianco e oro, ali di piume dorate che salgono, un anello d'oro attorno a ogni
+//    albero, la prua che sale a mezzaluna;
+//  - FNORD: LA NAVE-RAGNO. Chitina scura e osso, sei zampe ai fianchi (ci si posa sopra), ragnatela fra gli alberi,
+//    due mandibole a prua, uova che brillano.
+// La nave e' piu' corta (25 m invece di 30): con l'editor la si allarga.
+// ======================================================================
+int32 AEyeTerraBase::GetShipFaction() const
+{
+	if (const AEyeNetState* NS = AEyeNetState::Get(this); NS && NS->HostFaction >= 0 && GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
+	{
+		return FMath::Clamp((int32)NS->HostFaction, 0, 2);
+	}
+	if (ShipFac >= 0) { return FMath::Clamp(ShipFac, 0, 2); }
+	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (const AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn())) { return FMath::Clamp((int32)Me->GetFaction(), 0, 2); }
+	}
+	return 0;
+}
+
+uint8 AEyeTerraBase::ShipTint(uint8 T, int32 Fac)
+{
+	switch (Fac)
+	{
+	case 0:
+		if (T == Plank) { return Scorched; }
+		if (T == Bark) { return FleshDark; }
+		if (T == HaloGold) { return NeonRed; }
+		if (T == Lamp) { return Ember; }
+		if (T == Hull) { return ConcreteDark; }
+		return T;
+	case 1:
+		if (T == Plank) { return Marble; }
+		if (T == Bark) { return MarbleOld; }
+		if (T == Hull) { return TileWhite; }
+		return T;
+	default:
+		if (T == Plank) { return BoneWall; }
+		if (T == Bark) { return Bone; }
+		if (T == Hull) { return DarkRock; }
+		if (T == HaloGold) { return NeonGreen; }
+		if (T == Lamp) { return EggGlow; }
+		return T;
+	}
+}
+
+void AEyeTerraBase::ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const
+{
+	auto Put = [&Out](int32 X, int32 Y, int32 Z, uint8 T) { Out.Add({ FIntVector(X, Y, Z), T }); };
+	constexpr int32 DeckZ = 14;
+	// GLI ALBERI (due), i pennoni (le vele di luce si aprono fra questi), la coffa con la lanterna
+	for (int32 Mx : { 16, 44 })
+	{
+		const int32 Top = Mx == 44 ? 38 : 34;
+		for (int32 z = 13; z <= Top; ++z) { for (int32 dx = 0; dx < 2; ++dx) for (int32 dy = 0; dy < 2; ++dy) { Put(Mx + dx, 9 + dy, z, Bark); } }
+		Put(Mx, 9, Top + 1, Lamp); Put(Mx + 1, 10, Top + 1, Lamp);
+		for (int32 Yz : { 22, Top - 6 })
+		{
+			const int32 Half = Yz == 22 ? 12 : 10;
+			for (int32 y = 10 - Half; y <= 9 + Half; ++y) { Put(Mx, y, Yz, Bark); Put(Mx + 1, y, Yz, Bark); }
+			Put(Mx, 10 - Half, Yz + 1, HaloGold); Put(Mx, 9 + Half, Yz + 1, HaloGold);
+		}
+		for (int32 dx = -1; dx <= 2; ++dx) for (int32 dy = -1; dy <= 2; ++dy) { if (dx < 0 || dx > 1 || dy < 0 || dy > 1) { Put(Mx + dx, 9 + dy, Top - 3, Plank); } }
+	}
+	// le lanterne di poppa
+	for (int32 y : { 2, 17 }) { Put(-1, y, 12, Lamp); Put(-1, y, 13, HaloGold); }
+	if (Fac == 0)
+	{
+		// IL GALEONE NERO: ali da pipistrello (membrana nera, dita d'osso, punte rosse), piu' lunghe verso poppa, a festoni
+		for (int32 x = 3; x <= 22; ++x)
+		{
+			int32 Span = FMath::Min(11, 3 + (22 - x));
+			if ((x + 1) % 5 == 0) { Span = FMath::Max(2, Span - 4); }
+			const bool bFinger = (x % 5 == 1);
+			for (int32 k = 1; k <= Span + (bFinger ? 2 : 0); ++k)
+			{
+				const uint8 T = (k > Span) ? NeonRed : (bFinger ? Bone : Scorched);
+				Put(x, -k, 9, T);
+				Put(x, ShipW - 1 + k, 9, T);
+			}
+		}
+		// le spine sulle murate
+		for (int32 x = 14; x <= 48; x += 4) { for (int32 y : { 0, ShipW - 1 }) { Put(x, y, DeckZ + 3, FleshDark); Put(x, y, DeckZ + 4, NeonRed); } }
+		// L'OCCHIO a prua: una sfera di carne scura, l'iride rossa e la pupilla che guardano avanti
+		const FVector C(ShipLen + 1.5f, 9.5f, 7.f);
+		for (int32 x = ShipLen - 2; x <= ShipLen + 5; ++x)
+		for (int32 y = 5; y <= 14; ++y)
+		for (int32 z = 3; z <= 11; ++z)
+		{
+			const FVector P(x + 0.5f, y + 0.5f, z + 0.5f);
+			const float D = FVector::Dist(P, C);
+			if (D > 3.6f) { continue; }
+			const float Front = P.X - C.X;
+			const float Off = FMath::Sqrt(FMath::Square(P.Y - C.Y) + FMath::Square(P.Z - C.Z));
+			Put(x, y, z, Front > 1.8f ? (Off < 1.1f ? Pupil : NeonRed) : (Front > 0.5f ? EyeWhite : FleshDark));
+		}
+		return;
+	}
+	if (Fac == 1)
+	{
+		// IL VELIERO D'AVORIO: ali di piume che salgono (marmo, bordo d'oro, punte di foglia d'oro)
+		for (int32 x = 4; x <= 22; ++x)
+		{
+			const int32 Span = FMath::Min(13, 4 + (22 - x) + ((x % 3 == 0) ? 2 : 0));
+			for (int32 k = 1; k <= Span; ++k)
+			{
+				const int32 Z = 9 + k / 3;
+				const uint8 T = (x == 22 || k == 1) ? HaloGold : (k > Span - 3 ? LeafGold : Marble);
+				Put(x, -k, Z, T);
+				Put(x, ShipW - 1 + k, Z, T);
+			}
+		}
+		// un anello d'oro attorno a ogni albero (in piedi, davanti all'albero)
+		for (int32 Mx : { 16, 44 })
+		{
+			for (int32 y = 0; y <= 19; ++y)
+			for (int32 z = 20; z <= 38; ++z)
+			{
+				const float D = FMath::Sqrt(FMath::Square(y + 0.5f - 10.f) + FMath::Square(z + 0.5f - 29.f));
+				if (FMath::Abs(D - 8.f) < 0.6f) { Put(Mx + 3, y, z, HaloGold); }
+			}
+		}
+		// la prua a mezzaluna: sale in avanti e in alto, d'oro
+		for (int32 k = 0; k <= 14; ++k)
+		{
+			const float A = k / 14.f;
+			const int32 X = ShipLen - 2 + FMath::RoundToInt(FMath::Sin(A * PI * 0.5f) * 8.f);
+			const int32 Z = 9 + FMath::RoundToInt((1.f - FMath::Cos(A * PI * 0.5f)) * 14.f);
+			Put(X, 9, Z, HaloGold); Put(X, 10, Z, HaloGold);
+		}
+		Put(ShipLen + 6, 9, 24, Lamp); Put(ShipLen + 6, 10, 24, Lamp);
+		return;
+	}
+	// LA NAVE-RAGNO: sei zampe d'osso ai fianchi (salgono, poi scendono fino a terra: ci si posa sopra)
+	for (int32 Lx : { 5, 19, 42 })
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const int32 Y0 = s == 0 ? -1 : ShipW;
+			const int32 Dy = s == 0 ? -1 : 1;
+			for (int32 k = 0; k <= 4; ++k) { for (int32 dx = 0; dx < 2; ++dx) { Put(Lx + dx, Y0 + Dy * k, 8 + k, Bone); } }
+			for (int32 dx = 0; dx < 2; ++dx) { Put(Lx + dx, Y0 + Dy * 4, 13, FleshDark); }   // il ginocchio
+			for (int32 k = 1; k <= 12; ++k) { for (int32 dx = 0; dx < 2; ++dx) { Put(Lx + dx, Y0 + Dy * (4 + k / 2), 12 - k, k == 12 ? FleshDark : Bone); } }
+		}
+	}
+	// la ragnatela fra i due alberi
+	for (int32 x = 18; x <= 43; ++x)
+	for (int32 z = 23; z <= 32; ++z)
+	{
+		if ((x + z) % 4 == 0 || (x - z + 100) % 4 == 0) { Put(x, 9, z, Web); }
+	}
+	// le mandibole a prua, che si chiudono in avanti, con le punte verdi
+	for (int32 s = 0; s < 2; ++s)
+	{
+		for (int32 k = 0; k <= 7; ++k)
+		{
+			const int32 Y = s == 0 ? 5 + k / 3 : 14 - k / 3;
+			Put(ShipLen - 1 + k, Y, 4, k == 7 ? NeonGreen : Bone);
+			Put(ShipLen - 1 + k, Y, 5, k == 7 ? NeonGreen : Bone);
+		}
+	}
+	// le uova che brillano sulle murate
+	for (int32 x = 14; x <= 48; x += 6) { for (int32 y : { 0, ShipW - 1 }) { Put(x, y, DeckZ + 3, EggGlow); } }
+}
+
+// (Claude di Simo) la prova -EyeNaveFoto (con -EyeFaction=N): la nave-casa da fianco, da prua, poi il compagno da vicino
+void AEyeTerraBase::NaveFotoTest()
+{
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFoto"));
+	if (!bOn || Shipyard == INDEX_NONE) { return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	if (!Me) { return; }
+	static int32 Ph = 0;
+	auto LookFrom = [&](const FVector& From, const FVector& At)
+	{
+		Me->Teleport(From);
+		const FRotator R = (At - From).Rotation();
+		Me->SetView(R.Yaw, R.Pitch);
+	};
+	const FVector Mid = ShipLocal(FVector(26.f, 10.f, 12.f));
+	const int32 F = GetShipFaction();
+	if (Ph == 0 && Time > 45.f) { LookFrom(ShipLocal(FVector(20.f, -62.f, 30.f)), Mid); ++Ph; }
+	else if (Ph == 1 && Time > 45.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_fianco"), F), true, false); ++Ph; }
+	else if (Ph == 2 && Time > 47.f) { LookFrom(ShipLocal(FVector(95.f, -40.f, 26.f)), ShipLocal(FVector(40.f, 10.f, 14.f))); ++Ph; }
+	else if (Ph == 3 && Time > 47.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_prua"), F), true, false); ++Ph; }
+	else if (Ph == 4 && Time > 49.f)
+	{
+		// il compagno: sul ponte, davanti a te
+		const FVector OnDeck = ShipLocal(FVector(40.f, 10.f, 15.f));
+		Me->Teleport(OnDeck + FVector(0, 0, 100.f));
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+		{
+			const FVector Dir = (ShipLocal(FVector(20.f, 10.f, 15.f)) - OnDeck).GetSafeNormal();
+			Bot->bStay = true;
+			Bot->PlaceAt(OnDeck + Dir * 350.f, (-Dir).Rotation().Yaw);
+			const FRotator R = (Dir * 350.f + FVector(0, 0, -40.f)).Rotation();
+			Me->SetView(R.Yaw, R.Pitch);
+		}
+		++Ph;
+	}
+	else if (Ph == 5 && Time > 53.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeNaveFoto: fazione %d, compagno %s"), F, AEyeSpiderBot::FormName(this));
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_compagno"), F), true, false);
+		++Ph;
+	}
+	else if (Ph == 6 && Time > 55.f) { FPlatformMisc::RequestExit(false); ++Ph; }
 }

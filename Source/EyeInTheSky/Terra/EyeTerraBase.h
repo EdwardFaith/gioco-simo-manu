@@ -418,8 +418,25 @@ private:
 	void StampPad(FEyeBaseObject& O);
 	/** I blocchi di una tappa (la nave-casa: macchine, officina, soggiorno, cucina, camera, plancia). */
 	void ShipStageBlocks(int32 Stage, TArray<FEyeShipVox>& Out) const;
+	void ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) const;
 	/** Il ponte di coperta sul dorso, la scala dall'officina, il cassero a poppa (cabina del capitano) e il casseretto sopra. */
 	void ShipDeckBlocks(TArray<FEyeShipVox>& Out) const;
+	/** (Claude di Simo) LE NAVI-CASA DELLE FAZIONI: la fazione di chi possiede la nave (in rete: chi ospita). */
+	int32 GetShipFaction() const;
+	int32 ShipFac = -1;
+public:
+	/** (Claude di Simo) la fazione della base su cui nasce la nave-casa (prima di costruirla). */
+	void SetShipFaction(int32 F) { ShipFac = F; }
+private:
+	void NaveFotoTest();
+	/** L'attrezzatura da veliero della fazione: alberi, pennoni, ali, polena. */
+	void ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const;
+public:
+	/** Il colore dei blocchi di fuori secondo la fazione (legno -> ferro nero, marmo, osso). */
+	static uint8 ShipTint(uint8 T, int32 Fac);
+	/** La nave e' piu' corta: il tratto x 25..34 del progetto (il vecchio soggiorno) non c'e'. */
+	static bool ShipGap(int32 X) { return X >= 25 && X <= 34; }
+private:
 public:
 	/** Le cose da usare sulla nave (F): carta stellare, armeria, branda, cucina, dispensa, campana, cannocchiale, timone. */
 	int32 FindShipSpot(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const;

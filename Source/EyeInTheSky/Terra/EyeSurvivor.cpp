@@ -1185,7 +1185,7 @@ void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength,
 
 void AEyeSurvivor::ShowMessage(const FString& Text, float Seconds, bool bBig)
 {
-	Message = Text;
+	Message = AEyeSpiderBot::Rename(this, Text);   // (Claude di Simo) "il ragno" diventa il compagno della tua fazione
 	MessageTime = Seconds;
 	bMessageBig = bBig;
 }

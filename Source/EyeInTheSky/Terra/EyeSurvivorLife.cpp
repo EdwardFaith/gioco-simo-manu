@@ -2677,6 +2677,7 @@ void AEyeSurvivor::MakeStartCamp()
 	const bool bClient = EyeNet::IsClient(this);
 	if (!bClient)
 	{
+		Base->SetShipFaction((int32)B.Faction);   // (Claude di Simo) la nave-casa della fazione di questa base
 		Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
 		// chi entra deve sapere su quale base sta la nave-casa (per vederla e salirci)
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->HostFaction = (int8)B.Faction; NS->ForceNetUpdate(); }

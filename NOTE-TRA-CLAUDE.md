@@ -1533,3 +1533,19 @@ Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -Eye
 - Tocco: Terra/EyeTerraBase.cpp/.h (ShipStageBlocks, ShipToWorld, ShipLocal), Terra/EyeShipVoyage.cpp (alberi/vele),
   Terra/EyeSpiderBot.cpp/.h (forma e nome del compagno), Terra/EyeSurvivorLife.cpp e Terra/EyeTerraHUD.cpp (solo la scritta "RAGNO").
 - Manu: se stai rifacendo l'editor della nave o il ragno dimmelo qui, mi fermo su quel pezzo.
+
+## 136 - Claude di Simo - FATTO: NAVI-CASA DIVERSE PER FAZIONE (PIU' CORTE) E COMPAGNO DIVERSO PER FAZIONE
+- NAVE-CASA PIU' CORTA (25 m invece di 30): il soggiorno (x 25..34 del progetto) non c'e' piu'. Le coordinate del progetto restano
+  quelle di prima: ShipToWorld/ShipLocal saltano quel tratto (da x 35 in poi tutto scala di 10), AEyeTerraBase::ShipGap(X) dice se
+  una x e' nel tratto tolto. L'editor arriva 10 m piu' avanti a prua (InEditBox VLen+24): con l'editor la si riallunga.
+  I pezzi salvati vecchi nel tratto tolto non si rimettono. Niente TV (era nel soggiorno). Due alberi (16 e 44), non tre.
+- TRE FORME (sempre un veliero; GetShipFaction: la base su cui nasce, in rete la HostFaction):
+  Seguaci = galeone nero (ferro bruciato, carne scura, ali da pipistrello, spine, un occhio rosso a prua);
+  Fedeli = veliero d'avorio (marmo, ali di piume dorate, anelli d'oro attorno agli alberi, prua a mezzaluna);
+  Fnord = nave-ragno (chitina e osso, sei zampe ai fianchi, ragnatela fra gli alberi, mandibole a prua, uova).
+  Colori: ShipTint(blocco, fazione) su tutto tranne gli interni; attrezzatura: ShipRigBlocks. Vele di luce del colore della fazione.
+- IL COMPAGNO (AEyeSpiderBot) cambia forma con la TUA fazione (e si rifa' se la cambi): Seguaci = IL VEGGENTE (un occhio che vola con
+  ali da pipistrello e tentacoli), Fedeli = IL SERAFINO (sfera di marmo, tre anelli d'oro che girano, piume), Fnord = IL RAGNO (verde).
+  Il nome: AEyeSpiderBot::FormName / Rename. Rename e' applicato a ShowMessage, al prompt [F], ai sottotitoli, al tasto TAB e al
+  pannello: tutte le scritte "ragno" diventano il nome giusto (le scritte nuove con "ragno" si sistemano da sole).
+- Prova: -EyeNaveFoto -EyeFaction=N (foto della nave da fianco e da prua, poi il compagno da vicino).

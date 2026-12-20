@@ -39,8 +39,8 @@ using namespace EyeTerra;
 namespace
 {
 	constexpr int32 VLen = 60, VW = 20;          // come ShipLen / ShipW in EyeTerraBase.cpp
-	const int32 MastX[] = { 16, 31, 44 };
-	int32 MastTop(int32 Mx) { return Mx == 31 ? 40 : 36; }
+	const int32 MastX[] = { 16, 44 };   // (Claude di Simo) la nave piu' corta: due alberi
+	int32 MastTop(int32 Mx) { return Mx == 44 ? 38 : 34; }
 
 	// EDITOR: i pezzi per categoria. ARMI: sparano dal punto dove le metti (LMB in plancia). PROPULSORI: piu' veloce.
 	// DIFESA: i colpi li staccano di rado (BlastShip).
@@ -81,7 +81,7 @@ namespace
 		return Last;
 	}
 	int32 PiecesInCat(int32 Cat) { int32 n = 0; for (const FEditPiece& P : Pieces) { n += P.Cat == Cat ? 1 : 0; } return n; }
-	bool InEditBox(const FIntVector& L) { return L.X >= -12 && L.X <= VLen + 14 && L.Y >= -14 && L.Y <= VW + 13 && L.Z >= 0 && L.Z <= 44; }
+	bool InEditBox(const FIntVector& L) { return L.X >= -12 && L.X <= VLen + 24 && L.Y >= -14 && L.Y <= VW + 13 && L.Z >= 0 && L.Z <= 44; }
 }
 
 // ----------------------------------------------------------------------
@@ -367,7 +367,7 @@ void AEyeTerraBase::BuildSails()
 			const float H = (S.Z1 - S.Z0) * VoxelSize;
 			const float Wd = S.Half * 2.f * VoxelSize;
 			const FVector Loc = ShipLocal(FVector(Mx + 2.4f, 10.f, (S.Z0 + S.Z1) * 0.5f)) - LaunchStart;
-			UStaticMeshComponent* M = Box(ShipMesh, Loc, FVector(120.f, Wd, H), FLinearColor(0.9f, 0.82f, 0.62f), 0.9f, 0.f, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"));
+			UStaticMeshComponent* M = Box(ShipMesh, Loc, FVector(120.f, Wd, H), (GetShipFaction() == 0 ? FLinearColor(0.12f, 0.03f, 0.03f) : (GetShipFaction() == 1 ? FLinearColor(0.95f, 0.9f, 0.75f) : FLinearColor(0.55f, 0.65f, 0.5f))), 0.9f, 0.f, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"));
 			M->SetCastShadow(false);
 			M->bNeverDistanceCull = true;
 			Sails.Add(M);
@@ -378,6 +378,7 @@ void AEyeTerraBase::BuildSails()
 
 void AEyeTerraBase::UpdateSails(float Dt)
 {
+	const int32 SailFac = GetShipFaction();
 	const float A = AEyeTerraSpace::SpaceAlpha(this);
 	const float Speed = ShipVel.Size();
 	for (int32 i = 0; i < Sails.Num(); ++i)
@@ -390,7 +391,9 @@ void AEyeTerraBase::UpdateSails(float Dt)
 		M->SetRelativeScale3D(FVector(1.2f * FMath::Max(0.1f, Belly), B.X / 100.f, B.Y / 100.f * FMath::Max(0.12f, SailOpen)));
 		// la luce: d'oro mentre raccolgono (piu' forte nello spazio), bianca nel salto
 		const float Glow = WarpTime >= 0.f ? 2.5f : (0.05f + 0.45f * A * SailOpen + WarpCharge * 1.5f);
-		const FLinearColor C = WarpTime >= 0.f ? FLinearColor(0.75f, 0.85f, 1.f) : FLinearColor(0.95f, 0.8f, 0.5f);
+		// (Claude di Simo) il colore della fazione: rosso sangue (Seguaci), oro (Fedeli), verde ragnatela (Fnord)
+		static const FLinearColor FacSail[3] = { FLinearColor(0.9f, 0.12f, 0.08f), FLinearColor(1.f, 0.82f, 0.4f), FLinearColor(0.35f, 1.f, 0.4f) };
+		const FLinearColor C = WarpTime >= 0.f ? FLinearColor(0.75f, 0.85f, 1.f) : FacSail[SailFac];
 		M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Glow));
 	}
 }
@@ -617,12 +620,12 @@ void AEyeTerraBase::CheckRefit()
 		return;
 	}
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!W || !W->IsGeneratedAt(ShipLocal(FVector(31.f, 9.f, 30.f))))
+	if (!W || !W->IsGeneratedAt(ShipLocal(FVector(16.f, 9.f, 30.f))))
 	{
 		return;
 	}
 	bRefitChecked = true;
-	if (W->GetVoxel(ShipToWorld(31, 9, 30)) != Bark && !ShipCustom.Contains(FIntVector(31, 9, 30)))
+	if (W->GetVoxel(ShipToWorld(16, 9, 30)) != ShipTint(Bark, GetShipFaction()) && !ShipCustom.Contains(FIntVector(16, 9, 30)))
 	{
 		StartShipWork(-1);
 		WorkStage = -2;
@@ -740,7 +743,7 @@ void AEyeTerraBase::UpdateEditor(float Dt)
 	float D = 0.f;
 	bEditGhost = W->Raycast(Eye, Look, 4000.f, V, Hit, N, D);
 	bEditRemove = PC->IsInputKeyDown(EKeys::RightMouseButton);
-	auto ToLocal = [this](const FIntVector& WV) { return FIntVector((WV.X - ShipOrigin.X) * ShipDirX, (WV.Y - ShipOrigin.Y) * ShipDirX, WV.Z - ShipOrigin.Z); };
+	auto ToLocal = [this](const FIntVector& WV) { const int32 LX = (WV.X - ShipOrigin.X) * ShipDirX; return FIntVector(LX >= 25 ? LX + 10 : LX, (WV.Y - ShipOrigin.Y) * ShipDirX, WV.Z - ShipOrigin.Z); };
 	const FIntVector Place = V + FIntVector(FMath::RoundToInt(N.X), FMath::RoundToInt(N.Y), FMath::RoundToInt(N.Z));
 	if (!EditGhostMesh)
 	{
@@ -1310,7 +1313,7 @@ void AEyeTerraBase::LoadShipDesign()
 		if (P.Num() < 5) { continue; }
 		const FIntVector L(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
 		const uint8 T = (uint8)FCString::Atoi(*P[3]);
-		if (!InEditBox(L)) { continue; }
+		if (!InEditBox(L) || ShipGap(L.X)) { continue; }   // (Claude di Simo) i pezzi nel tratto tolto (nave piu' corta) non si rimettono
 		W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
 		ShipCustom.Add(L, T);
 		if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, (uint8)FMath::Clamp(FCString::Atoi(*P[4]), 0, NumMountStyles - 1)); }
