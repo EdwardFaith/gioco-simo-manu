@@ -128,6 +128,10 @@ public:
 	UPROPERTY(Replicated) TArray<FEyeNetGiant> Giants;
 	/** (Claude di Simo) Chi ospita ha staccato blocchi a un gigante: tutti fanno lo stesso buco. */
 	UFUNCTION(NetMulticast, Reliable) void Multicast_GiantBlast(int32 Id, FVector_NetQuantize At, const TArray<uint8>& Cells);
+	/** (Claude di Simo) LE NAVI PIRATA (vedi Terra/EyeGiantNet.h): lo stato, i blocchi tolti, le bordate. */
+	UPROPERTY(Replicated) TArray<FEyeNetPirate> Pirates;
+	UFUNCTION(NetMulticast, Reliable) void Multicast_PirateCells(int32 Id, const TArray<int16>& Cells);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_PirateFire(int32 Id, FVector_NetQuantize From, FVector_NetQuantize Vel);
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

@@ -86,7 +86,7 @@ public:
 	/** Un punto del mondo e' dentro un blocco dello scafo? */
 	bool HitsHull(const FVector& P) const;
 	/** Colpita da una palla di cannone: buco nello scafo, danno. */
-	void TakeCannonball(const FVector& P);
+	void TakeCannonball(const FVector& P, bool bByPlayer = false);   // (Claude di Simo) bByPlayer: in rete, chi e'entrato la manda a chi ospita
 	/** (Edward) Qualsiasi colpo: pallottole (Radius 0: un blocco), razzi, granate e poteri (Radius in cm).
 	 *  Toglie blocchi, danno allo scafo e alla ciurma vicina. Damage come quello dell'arma. */
 	void TakeHit(const FVector& P, float Damage, float Radius, AActor* By);
@@ -133,6 +133,18 @@ public:
 	int32 DebugCrushed() const { return CrushedTotal; }
 	/** La quota del suolo dove si e' posato (voxel), per le prove. */
 	int32 DebugPad() const { return LandPad; }
+	// --- (Claude di Simo) IN RETE (Terra/EyeGiantNet.h): le muove chi ospita, chi entra ha dei "pupazzi" ---
+	int32 GetNetId() const { return NetId; }
+	bool IsPuppet() const { return bPuppet; }
+	static void PublishNet(UObject* Ctx);
+	static void ClientSync(UObject* Ctx);
+	static AEyeSpacePirateShip* FindByNetId(const UObject* Ctx, int32 Id);
+	/** Chi e' entrato: i blocchi tolti da chi ospita. */
+	void ApplyNetCells(const TArray<int16>& In);
+	/** Chi e' entrato: una palla della bordata di chi ospita (solo da vedere e da prendere). */
+	void PuppetFire(const FVector& From, const FVector& InVel);
+	AEyeSpacePirate* GetCrewAt(int32 Index) const { return Crew.IsValidIndex(Index) ? Crew[Index].Get() : nullptr; }
+	int32 CrewIndexOf(const AEyeSpacePirate* Who) const { return Crew.IndexOfByKey(Who); }
 
 	float Health = 100.f;
 	float MaxHealth = 100.f;
@@ -196,6 +208,14 @@ private:
 	int32 DockSlot = -1;
 	bool bGrapple = false;
 	bool bDockedNow = false;
+	// (Claude di Simo) in rete
+	int32 NetId = 0;
+	int32 NetSeed = 0;
+	bool bPuppet = false;
+	FVector NetOffset = FVector::ZeroVector;
+	TArray<int16> PendingCells;   // chi ospita: i blocchi tolti da mandare a tutti
+	bool RemoveCell(const FIntVector& C);
+	void TickPuppet(float Dt);
 	float GrappleT = 0.f;
 	float RopeFx = 0.f;
 	void UpdateGrapple(float Dt);
@@ -237,6 +257,12 @@ public:
 	bool IsDead() const { return bDead; }
 	/** Per le prove. */
 	void DebugKill(AActor* By);
+	// (Claude di Simo) in rete
+	FVector2D GetDeckPos() const { return Pos; }
+	float GetYaw() const { return Yaw; }
+	void SetNetPose(const FVector2D& P, float InYaw) { bNetPose = true; NetPos = P; NetYaw = InYaw; }
+	/** Chi ospita: il colpo che arriva da chi e' entrato. */
+	void NetDamage(float Damage, AActor* By);
 
 private:
 	UStaticMeshComponent* Part(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Em = 0.f);
@@ -257,4 +283,7 @@ private:
 	float SeenTime = 0.f;
 	bool bDead = false;
 	bool bCaptain = false;
+	bool bNetPose = false;   // (Claude di Simo) pupazzo: va dove dice chi ospita
+	FVector2D NetPos = FVector2D::ZeroVector;
+	float NetYaw = 0.f;
 };

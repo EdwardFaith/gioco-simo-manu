@@ -192,6 +192,8 @@ private:
 	bool bOnStation = false;
 public:
 	class AEyeSpaceStation* GetStation() const { return Station; }
+	/** (Claude di Simo) in rete: le navi pirata copiate da chi ospita entrano nella lista come le altre. */
+	void AddNetPirate(AEyeSpacePirateShip* S) { Pirates.AddUnique(S); }
 private:
 	void FireHomeBroadside(int32 SideSign);
 	void Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate);

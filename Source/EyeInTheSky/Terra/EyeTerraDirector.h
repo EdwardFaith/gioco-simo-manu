@@ -226,6 +226,11 @@ public:
 	UFUNCTION(Server, Reliable) void Server_GiantHit(int32 Id, FVector_NetQuantize At, float Radius);
 	UFUNCTION(Server, Reliable) void Server_GiantPilot(int32 Id, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_GiantMove(int32 Id, FVector_NetQuantize10 Pos, float Heading, float Phase, int8 HeadPitch);
+	/** (Claude di Simo) LE NAVI PIRATA IN RETE (Space/EyeSpacePirates.cpp): un colpo (Kind 0 palla di cannone, 1 colpo/esplosione),
+	 *  un pirata della ciurma colpito, l'arrembaggio coi rampini. Pos e' nella nave (mondo - Offset). */
+	UFUNCTION(Server, Reliable) void Server_PirateHit(int32 Id, uint8 Kind, FVector_NetQuantize10 Local, float Damage, float Radius);
+	UFUNCTION(Server, Reliable) void Server_PirateCrewHit(int32 Id, int32 Index, float Damage);
+	UFUNCTION(Server, Reliable) void Server_PirateGrapple(int32 Id, int32 Slot);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();
