@@ -141,6 +141,9 @@ private:
 	FVector FreeCenter = FVector::ZeroVector;
 	double FreeR = 1.0;
 	double FreeA = 0.0, FreeB = 0.0, FreeY0 = 0.0;
+	double EntryA = 0.0, EntryB = 0.0;   // (Claude di Simo) dove si e' saliti (la sfera e' uguale per tutti: FreeA = FreeB = 0)
+	/** (Claude di Simo) Sposta chi sale o scende (nave-casa, navetta o a piedi) nel nuovo spazio. */
+	void ShiftForOrbit(const FVector& Cam, const FVector& NewCam, const FQuat& Rot);
 	int32 FreeHere = 0;
 	/** La faccia di un corpo (pianeta o luna): la texture appena e' pronta. */
 	void ApplyFace(int32 Slot, EyeTerra::EPlanetLook Look, int32 Seed, bool bSmall, const FLinearColor& Avg, const FLinearColor& Atmo, float AtmoK, float Glow);

@@ -531,14 +531,25 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 			// (Manu) appena saltati su un altro pianeta: finche' la camera non e' arrivata anche lei non si sceglie la sfera
 			if (FVector::DistSquared(FP->GetActorLocation(), Cam) > FMath::Square(300000.0)) { return; }
 		}
+		// (Claude di Simo) LO SPAZIO LIBERO E' UGUALE PER TUTTI: la sfera sta sempre nello stesso posto (centro del pianeta
+		// in X, Y = 0, sotto di 1 raggio) con la faccia ferma, e chi sale viene portato nel punto della sfera sopra la sua
+		// zona della mappa (come quando si scende, all'incontrario). Prima la sfera nasceva sotto la camera di ognuno: in due
+		// ognuno aveva il suo spazio e l'altro (e la base spaziale) si vedeva nel posto sbagliato.
 		FreeHere = Here;
 		FreeR = PlanetRadius(Here);
-		FreeCenter = FVector(Cam.X, Cam.Y, -FreeR);
-		FreeA = -(Cam.X - PlanetCenterX(Here)) / PlanetWrapRadius();
-		FreeB = FMath::Fmod(Cam.Y / PlanetWrapRadius(), 2.0 * PI);
-		FreeY0 = Cam.Y;
+		const double Rw = PlanetWrapRadius();
+		EntryA = -(Cam.X - PlanetCenterX(Here)) / Rw;
+		EntryB = FMath::Fmod(Cam.Y / Rw, 2.0 * PI);
+		FreeA = 0.0;
+		FreeB = 0.0;
+		FreeY0 = 0.0;
+		FreeCenter = FVector(PlanetCenterX(Here), 0.f, (float)-FreeR);
+		const FQuat GI = (FQuat(FVector(0, 1, 0), (float)EntryA) * FQuat(FVector(1, 0, 0), (float)EntryB)).Inverse();
+		const FVector N = GI.RotateVector(FVector::UpVector);
+		const FVector NewCam = FreeCenter + N * (float)(FreeR + Cam.Z);
 		bFree = true;
-		UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: spazio libero intorno al pianeta %d (raggio %.0f km)"), Here, FreeR / 100000.0);
+		ShiftForOrbit(Cam, NewCam, GI);
+		UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: spazio libero intorno al pianeta %d (raggio %.0f km), salito da a %.2f b %.2f"), Here, FreeR / 100000.0, EntryA, EntryB);
 		return;
 	}
 	const double Alt = (FVector3d(Cam) - FVector3d(FreeCenter)).Size() - FreeR;
@@ -556,6 +567,9 @@ void AEyeTerraSpace::ForgetFreeOrbit(const UObject* Ctx)
 void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 {
 	bFree = false;
+	// (Claude di Simo) via la sfera = subito il mondo a blocchi: prima restava spento fino a 2,1 km e scendendo piano (a piedi
+	// dalla base spaziale, navetta lenta) il pianeta era invisibile per molti secondi, coi soldati a mezz'aria
+	bOrbit = false;
 	const FVector3d D = FVector3d(Cam) - FVector3d(FreeCenter);
 	const double Alt = D.Size() - FreeR;
 	const FVector N = FVector(D.GetSafeNormal());
@@ -574,7 +588,7 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 		auto Wd = [](double D) { return FMath::Abs(FMath::UnwindRadians(D)); };
 		const double A2 = A >= 0.0 ? PI - A : -PI - A;
 		const double B2 = FMath::UnwindRadians(B + PI);
-		if (Dot(A2, B2) > 0.999f && Wd(A2 - FreeA) + Wd(B2 - FreeB) < Wd(A - FreeA) + Wd(B - FreeB)) { A = A2; B = B2; }
+		if (Dot(A2, B2) > 0.999f && Wd(A2 - EntryA) + Wd(B2 - EntryB) < Wd(A - EntryA) + Wd(B - EntryB)) { A = A2; B = B2; }
 	}
 	// PIANETI FINITI: la sfera e' la mappa avvolta (a in -90..90 gradi = meta' mappa in X, b un giro = tutta in Y)
 	const double Rw = PlanetWrapRadius();
@@ -589,30 +603,30 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 	const float Err = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(G(A, B).Inverse().RotateVector(FVector::UpVector), M), -1.f, 1.f)));
 	UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: giu' nel mondo a blocchi a X %.1f km Y %.1f km quota %.1f km (errore %.2f gradi)"), Flat.X / 100000.f, Flat.Y / 100000.f, Flat.Z / 100000.f, Err);
 
+	ShiftForOrbit(Cam, Flat, Rot);
+}
+
+void AEyeTerraSpace::ShiftForOrbit(const FVector& Cam, const FVector& NewCam, const FQuat& Rot)
+{
 	AEyeSurvivor* P = GetPlayer();
 	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
-	bool bDone = false;
-	if (P && Base && Base->IsFlying())
+	if (!P) { return; }
+	if (Base && Base->IsFlying())
 	{
 		FVector Off;
 		if (Base->GetPilot() == P || Base->IsAboard(P->GetActorLocation(), Off))
 		{
-			Base->OrbitShift(Cam, Flat, Rot);
-			bDone = true;
+			// (Claude di Simo) la nave-casa la sposta chi la guida (senza pilota: chi ospita); chi ci sta sopra viene con lei
+			if (Base->GetPilot() == P || (!Base->GetPilot() && !EyeNet::IsClient(this))) { Base->OrbitShift(Cam, NewCam, Rot); }
+			return;
 		}
 	}
-	if (!bDone && P)
+	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(P))
 	{
-		if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(P))
-		{
-			WS->OrbitShift(Cam, Flat, Rot);
-			bDone = true;
-		}
+		WS->OrbitShift(Cam, NewCam, Rot);
+		return;
 	}
-	if (!bDone && P)
-	{
-		P->Teleport(Flat + Rot.RotateVector(P->GetActorLocation() - Cam));
-	}
+	P->Teleport(NewCam + Rot.RotateVector(P->GetActorLocation() - Cam));
 }
 
 // ----------------------------------------------------------------------
