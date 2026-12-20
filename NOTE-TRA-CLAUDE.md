@@ -1528,3 +1528,8 @@ Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -Eye
   -EyeSpaceTest -EyeVoyageTest -EyeIperBreve (ipervelocita' breve: la nave resta in volo e visibile).
 - NON RIPRODOTTO: Simo dopo un'ipervelocita' breve si e' trovato nello spazio a piedi in plancia con la nave-casa quasi invisibile
   (prompt "DECOLLA", quindi la nave risultava posata nello spazio). Per ora c'e' il richiamo per non restare bloccati.
+
+## 135 - Claude di Simo - IN CORSO: NAVI-CASA DIVERSE PER FAZIONE (PIU' CORTE) E COMPAGNO DIVERSO PER FAZIONE
+- Tocco: Terra/EyeTerraBase.cpp/.h (ShipStageBlocks, ShipToWorld, ShipLocal), Terra/EyeShipVoyage.cpp (alberi/vele),
+  Terra/EyeSpiderBot.cpp/.h (forma e nome del compagno), Terra/EyeSurvivorLife.cpp e Terra/EyeTerraHUD.cpp (solo la scritta "RAGNO").
+- Manu: se stai rifacendo l'editor della nave o il ragno dimmelo qui, mi fermo su quel pezzo.
