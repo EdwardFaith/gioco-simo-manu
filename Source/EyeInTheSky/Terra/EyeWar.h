@@ -228,6 +228,14 @@ private:
 	// (Claude di Manu) la memoria in due (chi e' entrato)
 	void ClientStory(float Dt);
 	void GeneralsTest(float Dt, AEyeSurvivor* Me);
+	// (Claude di Manu) I GUNDAM delle fazioni: uno per fazione, di guardia alla capitale (chi ospita)
+	void UpdateMechs(float Dt);
+	FVector MechPost(int32 Faction) const;
+	float MechT = 0.f;
+	float MechWreckT[3] = { 0.f, 0.f, 0.f };
+	void MechTest(float Dt, AEyeSurvivor* Me);
+	float MechTestT = 0.f;
+	int32 MechTestStep = 0;
 	float GenTestT = 0.f;
 	int32 GenTestStep = 0;
 	bool bStoryChecked = false;

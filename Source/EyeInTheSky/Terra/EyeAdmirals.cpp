@@ -17,6 +17,9 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeTerraSpace.h"
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Misc/FileHelper.h"
@@ -25,6 +28,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "UnrealClient.h"
+#include "Engine/DamageEvents.h"
 
 using namespace EyeConquest;
 
@@ -491,4 +495,136 @@ void AEyeWar::GeneralsTest(float Dt, AEyeSurvivor* Me)
 		T0 = GenTestT; ++GenTestStep;
 	}
 	else if (GenTestStep == 5 && GenTestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) I GUNDAM DELLE FAZIONI (Terra/EyeVehicle: il tipo Mech): uno per fazione, davanti al palazzo del governo
+// della sua capitale. Senza pilota fa la guardia e spara agli stranieri; lo guida chi e' della sua fazione. Distrutto,
+// dopo 5 minuti ne arriva un altro. Li fa nascere chi ospita (sono veicoli: arrivano a tutti).
+// ----------------------------------------------------------------------
+FVector AEyeWar::MechPost(int32 Faction) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	const int32 C = HomeCity(Faction);
+	if (!L || !L->Cities.IsValidIndex(C)) { return FVector::ZeroVector; }
+	const FCityInfo& CI = L->Cities[C];
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		const FPoint& Pt = L->Points[p];
+		if (Pt.Kind == EPointKind::Government) { return Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).Vector() * 2800.f + FRotator(0.f, Pt.BarracksYaw + 90.f, 0.f).Vector() * 900.f; }
+	}
+	return CI.Center();
+}
+
+void AEyeWar::UpdateMechs(float Dt)
+{
+	MechT -= Dt;
+	if (MechT > 0.f) { return; }
+	MechT = 3.f;
+	static const bool bNo = FParse::Param(FCommandLine::Get(), TEXT("EyeNoMechs"));
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (bNo || !W || !EyeConquest::Get(this)) { return; }
+	AEyeVehicle* Have[3] = { nullptr, nullptr, nullptr };
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsMech()) { Have[FMath::Clamp(It->GetMechFaction(), 0, 2)] = *It; } }
+	TArray<AEyeSurvivor*> Players;
+	EyeNet::Survivors(this, Players);
+	for (int32 F = 0; F < 3; ++F)
+	{
+		if (AEyeVehicle* V = Have[F])
+		{
+			if (!V->IsWrecked()) { MechWreckT[F] = 0.f; continue; }
+			MechWreckT[F] += 3.f;
+			if (MechWreckT[F] < 300.f) { continue; }
+			V->Destroy();   // il rottame se lo portano via: ne arriva un altro
+			MechWreckT[F] = 0.f;
+			continue;
+		}
+		const FVector Post = MechPost(F);
+		if (Post.IsZero()) { continue; }
+		// solo se qualcuno e' vicino (li' il mondo e' pronto, se no cadrebbe nel vuoto)
+		bool bNear = false;
+		for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), Post) < 25000.f) { bNear = true; } }
+		if (!bNear || !W->IsGeneratedAt(Post) || !W->IsAreaReady(Post, 1)) { continue; }
+		FVector Ground = Post;
+		Ground.Z = W->GroundZ(Post) + 5.f;
+		const float Yaw = (EyeConquest::Get(this)->Cities[HomeCity(F)].Center() - Post).Rotation().Yaw + 180.f;   // guarda fuori dalla citta'
+		if (AEyeVehicle* V = AEyeVehicle::SpawnMech(GetWorld(), F, Ground, Yaw))
+		{
+			V->MakeArmy(EyeTeam::FactionFirst + F, true, Ground, SideColor(F));
+			UE_LOG(LogTemp, Display, TEXT("EyeMech: il gundam dei %s e' di guardia alla capitale (%s)"), SideName(F), *Ground.ToCompactString());
+		}
+	}
+}
+
+// -EyeMechTest: i tre gundam in fila davanti a te (foto), poi sali sul tuo, cammini, salti e spari (foto, log)
+void AEyeWar::MechTest(float Dt, AEyeSurvivor* Me)
+{
+	MechTestT += Dt;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || MechTestT < 14.f) { return; }
+	static TWeakObjectPtr<AEyeVehicle> Mechs[3];
+	static FVector Start;
+	static float T0 = 0.f;
+	auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Mech_%s"), N), true, false); };
+	const int32 Mine = (int32)Me->GetFaction();
+	if (MechTestStep == 0)
+	{
+		const FVector Fw = FRotator(0.f, Me->GetView().Yaw, 0.f).Vector(), Rt = FRotator(0.f, Me->GetView().Yaw + 90.f, 0.f).Vector();
+		for (int32 F = 0; F < 3; ++F)
+		{
+			FVector At = Me->GetActorLocation() + Fw * 2600.f + Rt * (F - 1) * 600.f;
+			At.Z = W->GroundZ(At) + 5.f;
+			Mechs[F] = AEyeVehicle::SpawnMech(GetWorld(), F, At, Me->GetView().Yaw + 180.f);
+		}
+		Me->SetView(Me->GetView().Yaw, 8.f);
+		UE_LOG(LogTemp, Display, TEXT("EyeMechTest: tre gundam %d %d %d"), Mechs[0].IsValid() ? 1 : 0, Mechs[1].IsValid() ? 1 : 0, Mechs[2].IsValid() ? 1 : 0);
+		T0 = MechTestT; ++MechTestStep;
+	}
+	else if (MechTestStep == 1 && MechTestT - T0 > 3.f) { Shot(TEXT("1tre")); T0 = MechTestT; ++MechTestStep; }
+	else if (MechTestStep == 2 && MechTestT - T0 > 1.f)
+	{
+		// uno di un'altra fazione non ti fa salire; il tuo si'
+		AEyeVehicle* Other = Mechs[(Mine + 1) % 3].Get();
+		if (Other) { Other->Enter(Me); }
+		UE_LOG(LogTemp, Display, TEXT("EyeMechTest: sul gundam di un'altra fazione: salito %d (deve essere 0)"), Me->GetDriving() == Other ? 1 : 0);
+		if (AEyeVehicle* V = Mechs[Mine].Get()) { V->Enter(Me); Start = V->GetActorLocation(); }
+		UE_LOG(LogTemp, Display, TEXT("EyeMechTest: sul mio gundam: salito %d"), (Mechs[Mine].IsValid() && Me->GetDriving() == Mechs[Mine].Get()) ? 1 : 0);
+		if (AEyeVehicle* V = Mechs[Mine].Get()) { V->SetScripted(1.f, 0.2f); }
+		T0 = MechTestT; ++MechTestStep;
+	}
+	else if (MechTestStep == 3 && MechTestT - T0 > 4.f)
+	{
+		AEyeVehicle* V = Mechs[Mine].Get();
+		Shot(TEXT("2guida"));
+		if (V) { UE_LOG(LogTemp, Display, TEXT("EyeMechTest: ha camminato %.0f m"), FVector::Dist2D(Start, V->GetActorLocation()) / 100.f); V->SetScripted(0.f, 0.f); V->FireCannon(); }
+		T0 = MechTestT; ++MechTestStep;
+	}
+	else if (MechTestStep == 4 && MechTestT - T0 > 0.15f) { Shot(TEXT("3cannone")); T0 = MechTestT; ++MechTestStep; }
+	else if (MechTestStep == 5 && MechTestT - T0 > 2.f)
+	{
+		if (AEyeVehicle* V = Mechs[Mine].Get()) { V->Exit(); }
+		// li guardo da fuori, di lato
+		if (AEyeVehicle* V = Mechs[Mine].Get())
+		{
+			FVector At = V->GetActorLocation() + V->GetActorRightVector() * 1800.f + V->GetActorForwardVector() * 900.f;
+			At.Z = W->GroundZ(At) + 5.f;
+			Me->Teleport(At);
+			const FRotator R = (V->GetActorLocation() + FVector(0, 0, 450.f) - Me->GetEye()).Rotation();
+			Me->SetView(R.Yaw, R.Pitch);
+		}
+		T0 = MechTestT; ++MechTestStep;
+	}
+	else if (MechTestStep == 6 && MechTestT - T0 > 1.5f) { Shot(TEXT("4fianco")); T0 = MechTestT; ++MechTestStep; }
+	else if (MechTestStep == 7 && MechTestT - T0 > 1.f)
+	{
+		// un nemico lo prende a cannonate finche' crolla
+		if (AEyeVehicle* V = Mechs[(Mine + 1) % 3].Get())
+		{
+			for (int32 i = 0; i < 40 && !V->IsWrecked(); ++i) { FPointDamageEvent Ev; Ev.Damage = 120.f; Ev.HitInfo.ImpactPoint = V->GetActorLocation() + FVector(0, 0, 300.f + i * 10.f); V->TakeDamage(120.f, Ev, nullptr, Me); }
+			UE_LOG(LogTemp, Display, TEXT("EyeMechTest: il gundam nemico distrutto %d"), V->IsWrecked() ? 1 : 0);
+		}
+		T0 = MechTestT; ++MechTestStep;
+	}
+	else if (MechTestStep == 8 && MechTestT - T0 > 1.f) { Shot(TEXT("5rottame")); T0 = MechTestT; ++MechTestStep; }
+	else if (MechTestStep == 9 && MechTestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
 }

@@ -1239,7 +1239,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// (Claude di Simo) HUD RIFATTO: i comandi con i tasti disegnati, sotto; sopra velocita' e blindatura con lo scudo
 		const FString L1 = FString::Printf(TEXT("%s   %d km/h"), Veh->GetKindName(), FMath::RoundToInt(Veh->GetSpeedKmh()));
 		Text(L1, SW * 0.5f, SH - 100.f * U, CBone, 0.8f * U, true);
-		if (bTank) { KeyHints({ { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
+		if (Veh->IsMech()) { KeyHints({ { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("MOUSE"), TEXT("BUSTO E MIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }   // (Claude di Manu) il gundam
+		else if (bTank) { KeyHints({ { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
 		else { KeyHints({ { TEXT("W/S"), TEXT("GAS/FRENO") }, { TEXT("A/D"), TEXT("STERZA") }, { TEXT("SPAZIO"), TEXT("FRENO A MANO") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
 		{
 			// la vita del veicolo (blindatura): verde, gialla, rossa

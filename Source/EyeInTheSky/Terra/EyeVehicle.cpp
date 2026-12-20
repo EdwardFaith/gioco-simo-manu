@@ -11,6 +11,7 @@
 #include "Terra/EyeSfx.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeConquest.h"
 #include "Net/EyeNet.h"
 #include "Net/UnrealNetwork.h"
 
@@ -46,7 +47,27 @@ AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVe
 	V->Pos = Ground;
 	V->Yaw = InYaw;
 	V->Build();
-	EyeBlocks::BlockifyActor(V, 7.f, true);   // TUTTO A BLOCCHI: la carrozzeria diventa cubetti da 7 cm
+	EyeBlocks::BlockifyActor(V, V->BlockRes(), true);   // TUTTO A BLOCCHI: la carrozzeria diventa cubetti da 7 cm (il gundam da 16)
+	V->bBuilt = true;
+	V->Net.Pos = Ground;
+	V->Net.Yaw = InYaw;
+	return V;
+}
+
+AEyeVehicle* AEyeVehicle::SpawnMech(UWorld* World, int32 Faction, const FVector& Ground, float InYaw)
+{
+	if (!World || World->GetNetMode() == NM_Client) { return nullptr; }
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SP.bDeferConstruction = false;
+	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Ground, FRotator(0.f, InYaw, 0.f), SP);
+	if (!V) { return nullptr; }
+	V->Kind = EEyeVehicleKind::Mech;
+	V->MechFaction = (uint8)FMath::Clamp(Faction, 0, 2);
+	V->Pos = Ground;
+	V->Yaw = InYaw;
+	V->Build();
+	EyeBlocks::BlockifyActor(V, V->BlockRes(), true);
 	V->bBuilt = true;
 	V->Net.Pos = Ground;
 	V->Net.Yaw = InYaw;
@@ -59,6 +80,7 @@ const TCHAR* AEyeVehicle::GetKindName() const
 	{
 	case EEyeVehicleKind::Jeep: return TEXT("JEEP");
 	case EEyeVehicleKind::Sedan: return TEXT("AUTO");
+	case EEyeVehicleKind::Mech: return MechFaction == 1 ? TEXT("GUNDAM ARCANGELO") : (MechFaction == 2 ? TEXT("GUNDAM SPETTRO") : TEXT("GUNDAM CICLOPE"));
 	default: return TEXT("CARRO ARMATO");
 	}
 }
@@ -279,6 +301,9 @@ void AEyeVehicle::Build()
 		Box(Gun, FVector(415, 0, 0), FVector(26, 26, 22), Iron * 0.8f, 0.5f, 0.8f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));   // il freno di bocca
 		break;
 	}
+	case EEyeVehicleKind::Mech:
+		BuildMech();
+		break;
 	}
 	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
 	SetActorTickInterval(0.2f);
@@ -295,7 +320,7 @@ bool AEyeVehicle::IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDis
 	const FTransform T = GetActorTransform();
 	const FVector A = T.InverseTransformPosition(Eye);
 	const FVector B = T.InverseTransformPosition(Eye + Dir * MaxDist);
-	const FBox Hull(FVector(-HalfLen - 15.f, -HalfWid - 15.f, 0.f), FVector(HalfLen + 15.f, HalfWid + 15.f, Kind == EEyeVehicleKind::Tank ? 280.f : 190.f));
+	const FBox Hull(FVector(-HalfLen - 15.f, -HalfWid - 15.f, 0.f), FVector(HalfLen + 15.f, HalfWid + 15.f, BodyTop() + 20.f));
 	return FMath::LineBoxIntersection(Hull, A, B, B - A);
 }
 
@@ -318,6 +343,12 @@ float AEyeVehicle::GroundAt(const FVector& XY, float FromZ, bool& bHit) const
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
 	if (!P || bWrecked) { return; }
+	// (Claude di Manu) il gundam lo guida solo chi e' della sua fazione
+	if (Kind == EEyeVehicleKind::Mech && (int32)P->GetFaction() != (int32)MechFaction)
+	{
+		P->ShowMessage(FString::Printf(TEXT("E' IL GUNDAM DEI %s: LO GUIDA SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
+		return;
+	}
 	// (Claude di Simo) c'e' gia' chi guida: si sale come PASSEGGERO (jeep e auto: si spara dal finestrino; carro: cannoniere)
 	if ((Driver.IsValid() && Driver.Get() != P) || (NetDriverPawn && NetDriverPawn != P))
 	{
@@ -339,7 +370,9 @@ void AEyeVehicle::Enter(AEyeSurvivor* P)
 	SetActorTickInterval(0.f);
 	IdleTime = 0.f;
 	HitTimer = 0.4f;   // la F che ti ha fatto salire non ti fa scendere
-	P->ShowMessage(Kind == EEyeVehicleKind::Tank
+	P->ShowMessage(Kind == EEyeVehicleKind::Mech
+		? FString::Printf(TEXT("%s: W/S CAMMINA, A/D GIRA, IL BUSTO SEGUE LO SGUARDO, CLIC CANNONE, SPAZIO SALTO A REAZIONE, F SCENDI"), GetKindName())
+		: Kind == EEyeVehicleKind::Tank
 		? FString(TEXT("CARRO ARMATO: W/S AVANTI E INDIETRO, A/D GIRA, CLIC CANNONE, F SCENDI"))
 		: FString::Printf(TEXT("%s: W/S GAS E FRENO, A/D STERZA, SPAZIO FRENO A MANO, SHIFT SPINGE, F SCENDI"), GetKindName()), 5.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this))
@@ -494,11 +527,26 @@ void AEyeVehicle::Drive(float Dt)
 		bBoost = Down(EKeys::LeftShift);
 		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F)) { Exit(); return; }
 		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { if (GetPassenger(1)) { P->ShowMessage(TEXT("IL CANNONE LO USA IL CANNONIERE"), 1.5f); } else { FireCannon(); } }
+		// (Claude di Manu) il gundam: il cannone del braccio tenendo premuto, il salto a reazione
+		if (Kind == EEyeVehicleKind::Mech)
+		{
+			bHand = false;
+			if (PC->IsInputKeyDown(EKeys::LeftMouseButton)) { FireCannon(); }
+			if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) && bGrounded)
+			{
+				VertVel = 1500.f;
+				Pos.Z += 20.f;
+				bGrounded = false;
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(Pos + FVector(0, 0, 40.f), 260.f); FX->Smoke(Pos, 8, 160.f, FLinearColor(0.3f, 0.28f, 0.26f), 2.f, 60.f); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_far"), Pos, 0.7f, 1.4f, 6000.f); }
+			}
+		}
 	}
 	if (bScriptDrive && P) { Thr = ScriptThrottle; St = ScriptSteer; }
 	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); }
 
-	const bool bTank = Kind == EEyeVehicleKind::Tank;
+	const bool bMech = Kind == EEyeVehicleKind::Mech;
+	const bool bTank = Kind == EEyeVehicleKind::Tank || bMech;   // (Claude di Manu) il gundam gira su se stesso e sfonda come il carro
 	const float Max = MaxSpeed * (bBoost && !bTank ? 1.3f : 1.f);
 	if (bGrounded)
 	{
@@ -513,7 +561,7 @@ void AEyeVehicle::Drive(float Dt)
 	float YawRate = 0.f;
 	if (bTank)
 	{
-		YawRate = St * 42.f * (Speed < -10.f ? -1.f : 1.f);
+		YawRate = St * (bMech ? 70.f : 42.f) * (Speed < -10.f ? -1.f : 1.f);
 	}
 	else
 	{
@@ -522,7 +570,7 @@ void AEyeVehicle::Drive(float Dt)
 		YawRate = FMath::RadiansToDegrees(Speed / WheelBase * FMath::Tan(FMath::DegreesToRadians(Steer)));
 		if (bHand && FMath::Abs(Speed) > 600.f) { YawRate *= 1.7f; }   // il freno a mano: la coda scappa
 	}
-	if (!bGrounded) { YawRate *= 0.2f; }
+	if (!bGrounded) { YawRate *= bMech ? 0.7f : 0.2f; }
 	const float DYaw = YawRate * Dt;
 	Yaw += DYaw;
 	if (P)
@@ -712,8 +760,9 @@ void AEyeVehicle::Drive(float Dt)
 	{
 		// (Claude di Simo) col cannoniere a bordo la torretta segue lui, non chi guida
 		const AEyeSurvivor* Gunner = GetPassenger(1);
-		const float WantYaw = Gunner ? FRotator::NormalizeAxis(Gunner->GetAnyView().Yaw - Yaw) : P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
-		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, 45.f * Dt);
+		float WantYaw = Gunner ? FRotator::NormalizeAxis(Gunner->GetAnyView().Yaw - Yaw) : P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
+		if (bMech) { WantYaw = FMath::Clamp(WantYaw, -100.f, 100.f); }   // il busto del gundam gira, ma non tutto attorno
+		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, (bMech ? 120.f : 45.f) * Dt);
 		Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f));
 		TArray<USceneComponent*> Kids;
 		Turret->GetChildrenComponents(false, Kids);
@@ -721,13 +770,14 @@ void AEyeVehicle::Drive(float Dt)
 		{
 			if (K->ComponentHasTag(TEXT("Gun")))
 			{
-				const float WantPitch = P ? FMath::Clamp(P->GetView().Pitch, -8.f, 18.f) : 0.f;
+				const float WantPitch = P ? FMath::Clamp(P->GetView().Pitch, bMech ? -40.f : -8.f, bMech ? 40.f : 18.f) : 0.f;
 				const FRotator Cur = K->GetRelativeRotation();
 				K->SetRelativeRotation(FRotator(FMath::FInterpTo(Cur.Pitch, WantPitch, Dt, 4.f), 0.f, 0.f));
 			}
 		}
 	}
 
+	if (bMech) { AnimateMech(Dt); }
 	// i fari: di notte, o sottoterra
 	const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	const bool bLights = P && Sky && Sky->IsNight();
@@ -837,8 +887,9 @@ void AEyeVehicle::Settle(float Dt)
 	}
 	if (AEyeSurvivor* P = Driver.Get())
 	{
-		const USceneComponent* Frame = (Kind == EEyeVehicleKind::Tank && Turret) ? Turret.Get() : Body.Get();
-		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, 118.f) : Seat;
+		const bool bTurretSeat = (Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech) && Turret;
+		const USceneComponent* Frame = bTurretSeat ? Turret.Get() : Body.Get();
+		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, 118.f) : (Kind == EEyeVehicleKind::Mech ? FVector(-330.f, 0.f, 440.f) : Seat);   // (Claude di Manu) il gundam: la vista da dietro la testa
 		const FVector Eye = Frame->GetComponentTransform().TransformPosition(SeatLocal);
 		P->Teleport(Eye - FVector(0.f, 0.f, EyeHeight));
 	}
@@ -857,10 +908,11 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeSurvivor* P = Driver.Get();
 	if (!W) { return; }
-	Reload = (P || Cast<AEyeSurvivor>(Who)) ? 2.2f : 6.f;
+	const bool bMechGun = Kind == EEyeVehicleKind::Mech;
+	Reload = bMechGun ? ((P || Cast<AEyeSurvivor>(Who)) ? 1.2f : 3.f) : ((P || Cast<AEyeSurvivor>(Who)) ? 2.2f : 6.f);
 	++Net.Shots;
 	SeenShots = Net.Shots;
-	FVector Muzzle = Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f));
+	FVector Muzzle = GetMuzzle();
 	FIntVector V;
 	FVector HP, HN;
 	float HD = 0.f;
@@ -874,7 +926,12 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 		const float T = FVector::DotProduct(C - Muzzle, Dir);
 		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
 	}
-	W->Detonate(Impact, 320.f, P ? 160.f : 70.f, Who ? Who : this);
+	W->Detonate(Impact, bMechGun ? 380.f : 320.f, P ? (bMechGun ? 190.f : 160.f) : 70.f, Who ? Who : this);
+	if (bMechGun)
+	{
+		// il colpo del gundam: una scia di luce del colore della fazione fino al bersaglio
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { for (int32 i = 1; i <= 6; ++i) { FX->Flash(FMath::Lerp(Muzzle, Impact, i / 6.f), EyeConquest::SideColor(MechFaction), 8.f, 900.f, 0.12f); } }
+	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
@@ -974,13 +1031,19 @@ void AEyeVehicle::Wreck()
 	{
 		// sbalzato fuori: fa male, ma si sopravvive
 		bPassing = true;
-		P->TakeDamage(Kind == EEyeVehicleKind::Tank ? 15.f : 25.f, FDamageEvent(), nullptr, this);
+		P->TakeDamage(Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech ? 15.f : 25.f, FDamageEvent(), nullptr, this);
 		bPassing = false;
 	}
 	WreckLook();
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(Pos + FVector(0, 0, 100.f), Kind == EEyeVehicleKind::Tank ? 260.f : 200.f, 35.f, this); }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 120.f), FLinearColor(0.05f, 0.04f, 0.035f), 30, FVector(0, 0, 500.f), 900.f, 25.f); }
 	if (Kind == EEyeVehicleKind::Tank) { if (AEyeTerraFX* FX2 = AEyeTerraFX::Get(this)) { for (int32 i = 0; i < 3; ++i) { FX2->Fireball(Pos + FVector(0, 0, 150.f) + FMath::VRand() * 150.f, 420.f); } } }   // (Claude di Simo) il carro salta in aria
+	if (Kind == EEyeVehicleKind::Mech)
+	{
+		// (Claude di Manu) il gundam crolla: esplosioni su tutto il corpo
+		if (AEyeTerraFX* FX2 = AEyeTerraFX::Get(this)) { for (int32 i = 0; i < 6; ++i) { FX2->Fireball(Pos + FVector(0, 0, 150.f + i * 110.f) + FMath::VRand() * 120.f, 380.f); } }
+		AEyeSurvivor::Shake(this, Pos, 1.f, 9000.f);
+	}
 	SmokeTimer = 0.f;
 	SetActorTickInterval(0.f);
 }
@@ -1051,7 +1114,7 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 		if (FVector::DistSquared2D(V->Pos, Feet) > FMath::Square(V->HalfLen + Radius + 50.f)) { continue; }
 		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
 		FVector L = T.InverseTransformPosition(Feet);
-		const float Top = V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f;
+		const float Top = V->Kind == EEyeVehicleKind::Mech ? V->BodyTop() : (V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f);
 		if (L.Z < -100.f || L.Z > Top - 20.f) { continue; }   // sopra il tetto ci si puo' stare
 		const float EX = V->HalfLen + Radius, EY = V->HalfWid + Radius;
 		if (FMath::Abs(L.X) >= EX || FMath::Abs(L.Y) >= EY) { continue; }
@@ -1074,6 +1137,7 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
+	DOREPLIFETIME(AEyeVehicle, MechFaction);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
 	DOREPLIFETIME(AEyeVehicle, NetPassengers);
@@ -1092,7 +1156,7 @@ void AEyeVehicle::BeginPlay()
 		Pos = Net.Pos.IsZero() ? GetActorLocation() : FVector(Net.Pos);
 		Yaw = Net.Pos.IsZero() ? GetActorRotation().Yaw : Net.Yaw;
 		Build();
-		EyeBlocks::BlockifyActor(this, 7.f, true);
+		EyeBlocks::BlockifyActor(this, BlockRes(), true);
 		bBuilt = true;
 		SeenShots = Net.Shots;
 		if (NetArmyTeam != 0 && !bArmyPainted) { bArmy = true; ArmyTeam = NetArmyTeam; PaintArmy(NetArmyTint); }
@@ -1181,8 +1245,9 @@ void AEyeVehicle::FollowNet(float Dt)
 	if (Net.Shots != SeenShots)
 	{
 		SeenShots = Net.Shots;
-		if (Turret) { CannonFX(Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f))); }
+		if (Turret) { CannonFX(GetMuzzle()); }
 	}
+	if (Kind == EEyeVehicleKind::Mech) { AnimateMech(Dt); }
 	if (bWrecked && Health <= 0.f)
 	{
 		SmokeTimer -= Dt;
@@ -1242,7 +1307,7 @@ void AEyeVehicle::MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal,
 	ArmyGoal = InGoal;
 	ArmyAimYaw = Yaw;
 	ArmyPatrol = FMath::FRandRange(0.f, 10.f);
-	MaxHealth = Health = (Kind == EEyeVehicleKind::Tank) ? 500.f : 300.f;   // (Claude di Simo) il carro degli eserciti: meno forte (era 900)
+	MaxHealth = Health = (Kind == EEyeVehicleKind::Mech) ? 2600.f : ((Kind == EEyeVehicleKind::Tank) ? 500.f : 300.f);   // (Claude di Simo) il carro degli eserciti: meno forte (era 900); (Claude di Manu) il gundam
 	NetArmyTeam = InTeam;
 	NetArmyTint = Tint;
 	PaintArmy(Tint);
@@ -1260,6 +1325,7 @@ void AEyeVehicle::OnRep_ArmyLook()
 void AEyeVehicle::PaintArmy(const FLinearColor& Tint)
 {
 	bArmyPainted = true;
+	if (Kind == EEyeVehicleKind::Mech) { return; }   // (Claude di Manu) il gundam ha gia' i colori della sua fazione
 	// la vernice dell'esercito sulle lamiere (poi di nuovo a blocchi)
 	TArray<UStaticMeshComponent*> Ms;
 	GetComponents<UStaticMeshComponent>(Ms);
@@ -1273,7 +1339,7 @@ void AEyeVehicle::PaintArmy(const FLinearColor& Tint)
 		const FLinearColor N = FMath::Lerp(C, Tint * FMath::Max(0.25f, C.GetLuminance() * 2.2f), 0.55f);
 		M->SetCustomPrimitiveDataVector3(0, FVector(N.R, N.G, N.B));
 	}
-	EyeBlocks::BlockifyActor(this, 7.f, true);
+	EyeBlocks::BlockifyActor(this, BlockRes(), true);
 }
 
 bool AEyeVehicle::IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) const
@@ -1336,7 +1402,7 @@ void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
 	{
 		const FVector TP = T->GetActorLocation() + FVector(0, 0, 90.f);
 		ArmyAimYaw = (TP - Pos).Rotation().Yaw;
-		const FVector Muzzle = Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
+		const FVector Muzzle = Turret ? GetMuzzle() : Pos + FVector(0, 0, 220.f);
 		const float Aligned = FMath::Abs(FRotator::NormalizeAxis(Yaw + TurretYaw - ArmyAimYaw));
 		if (Reload <= 0.f && Aligned < 4.f && W)
 		{
@@ -1387,7 +1453,7 @@ AEyeVehicle* AEyeVehicle::RayHit(const UObject* Ctx, const FVector& Start, const
 		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
 		const FVector O = T.InverseTransformPosition(Start);
 		const FVector D = T.InverseTransformVector(Dir);
-		const float H = V->Kind == EEyeVehicleKind::Tank ? 260.f : 180.f;
+		const float H = V->BodyTop();
 		const FVector Lo(-V->HalfLen, -V->HalfWid, 0.f), Hi(V->HalfLen, V->HalfWid, H);
 		float TMin = 0.f, TMax = OutDist;
 		bool bMiss = false;
@@ -1403,4 +1469,164 @@ AEyeVehicle* AEyeVehicle::RayHit(const UObject* Ctx, const FVector& Start, const
 		if (!bMiss && TMin < OutDist) { OutDist = TMin; Best = V; }
 	}
 	return Best;
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) I GUNDAM DELLE FAZIONI: robot di blocchi alti 8 m, uno per fazione, ognuno col suo carattere
+// (spunto, solo l'idea, dai robot giganti dei cartoni e dei giochi di mech; forme e nomi nostri):
+//  - CICLOPE (Seguaci dell'Occhio): ferro scuro e ruggine, un solo occhio rosso, lo scudo con l'Occhio dipinto
+//  - ARCANGELO (Fedeli): marmo bianco e oro, le ali, l'aureola, la spada di luce
+//  - SPETTRO (Fnord): nero e verde acido, magro, gli artigli, le prese d'aria che brillano
+// ----------------------------------------------------------------------
+void AEyeVehicle::BuildMech()
+{
+	HalfLen = 170.f; HalfWid = 170.f; MaxSpeed = 750.f; Accel = 700.f; StepUp = 230.f; WheelBase = 300.f;
+	MaxHealth = Health = 2600.f;
+	Seat = FVector(-60.f, 0.f, 870.f);
+	DoorLocal = FVector(210.f, 0.f, 60.f);
+	const int32 F = MechFaction;
+	const FLinearColor Main = F == 1 ? FLinearColor(0.82f, 0.79f, 0.72f) : (F == 2 ? FLinearColor(0.05f, 0.065f, 0.05f) : FLinearColor(0.09f, 0.085f, 0.09f));
+	const FLinearColor Trim = F == 1 ? FLinearColor(0.85f, 0.6f, 0.18f) : (F == 2 ? FLinearColor(0.12f, 0.14f, 0.12f) : FLinearColor(0.32f, 0.16f, 0.08f));
+	const FLinearColor Glow = F == 1 ? FLinearColor(1.f, 0.78f, 0.3f) : (F == 2 ? FLinearColor(0.3f, 1.f, 0.2f) : FLinearColor(1.f, 0.12f, 0.06f));
+	const FLinearColor Dark(0.04f, 0.04f, 0.045f);
+	const float Metal = F == 1 ? 0.3f : 0.7f;
+	// il bacino
+	Box(Body, FVector(0, 0, 440), FVector(120, 210, 80), Main, 0.6f, Metal);
+	Box(Body, FVector(55, 0, 430), FVector(20, 120, 60), Trim, 0.5f, Metal);
+	// LE GAMBE: due perni all'anca (camminano)
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Y = s == 0 ? -95.f : 95.f;
+		USceneComponent* Hip = NewObject<USceneComponent>(this);
+		Hip->SetupAttachment(Body);
+		Hip->SetRelativeLocation(FVector(0.f, Y, 430.f));
+		Hip->RegisterComponent();
+		MechLeg[s] = Hip;
+		Box(Hip, FVector(0, 0, -100), FVector(90, 80, 190), Main, 0.6f, Metal);              // la coscia
+		Box(Hip, FVector(25, 0, -215), FVector(105, 100, 60), Trim, 0.5f, Metal);            // il ginocchio
+		Box(Hip, FVector(0, 0, -315), FVector(105, 95, 170), Main, 0.6f, Metal);             // lo stinco
+		Box(Hip, FVector(48, 0, -300), FVector(14, 70, 120), F == 2 ? Glow : Trim, 0.5f, Metal, F == 2 ? 3.f : 0.f);   // la piastra davanti
+		Box(Hip, FVector(30, 0, -410), FVector(190, 125, 40), Dark, 0.7f, 0.6f);            // il piede
+		Box(Hip, FVector(-60, 0, -395), FVector(50, 90, 40), Dark, 0.7f, 0.6f);             // il tallone (il razzo)
+		Box(Hip, FVector(-86, 0, -395), FVector(6, 50, 22), Glow, 0.3f, 0.f, 4.f);
+	}
+	// IL BUSTO (gira con lo sguardo: la "torretta")
+	Turret = NewObject<USceneComponent>(this);
+	Turret->SetupAttachment(Body);
+	Turret->SetRelativeLocation(FVector(0.f, 0.f, 480.f));
+	Turret->RegisterComponent();
+	Box(Turret, FVector(0, 0, 15), FVector(110, 160, 50), Dark, 0.7f, 0.6f);                  // la vita
+	Box(Turret, FVector(0, 0, 130), FVector(170, 250, 190), Main, 0.6f, Metal);              // il petto
+	Box(Turret, FVector(88, 0, 150), FVector(14, 190, 110), Trim, 0.5f, Metal);              // la corazza davanti
+	Box(Turret, FVector(96, 0, 150), FVector(6, 70, 40), Glow, 0.3f, 0.f, 5.f);              // il reattore nel petto
+	Box(Turret, FVector(-100, 0, 150), FVector(40, 160, 150), Dark, 0.7f, 0.6f);             // lo zaino dei razzi
+	for (const float Sy : { -1.f, 1.f })
+	{
+		Box(Turret, FVector(-125, Sy * 50.f, 90), FVector(20, 40, 30), Glow, 0.3f, 0.f, 4.f); // gli ugelli
+		Box(Turret, FVector(0, Sy * 165.f, 200), FVector(125, 95, 100), Main, 0.6f, Metal);   // le spalle
+		Box(Turret, FVector(0, Sy * 165.f, 255), FVector(125, 95, 14), Trim, 0.5f, Metal);
+	}
+	// LA TESTA
+	Box(Turret, FVector(10, 0, 265), FVector(80, 85, 75), Main, 0.6f, Metal);
+	Box(Turret, FVector(10, 0, 232), FVector(60, 60, 20), Dark, 0.7f, 0.6f);                 // il collo
+	if (F == 0)
+	{
+		Box(Turret, FVector(51, 0, 270), FVector(8, 30, 30), Glow, 0.3f, 0.f, 9.f);           // L'OCCHIO solo
+		for (const float Sy : { -1.f, 1.f }) { Box(Turret, FVector(0, Sy * 190.f, 285), FVector(30, 30, 90), Trim, 0.5f, Metal, 0.f, FRotator(0.f, 0.f, Sy * 20.f)); }   // le punte sulle spalle
+	}
+	else
+	{
+		Box(Turret, FVector(51, 0, 270), FVector(6, 62, 14), Glow, 0.3f, 0.f, 7.f);           // la visiera
+		Box(Turret, FVector(20, 0, 310), FVector(14, 70, 30), Trim, 0.5f, Metal, 0.f, FRotator(0.f, 0.f, 0.f));   // la cresta
+	}
+	if (F == 1)
+	{
+		Box(Turret, FVector(10, 0, 330), FVector(120, 120, 8), Glow, 0.3f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // L'AUREOLA
+		for (const float Sy : { -1.f, 1.f })
+		{
+			Box(Turret, FVector(-130, Sy * 120.f, 230), FVector(18, 220, 240), Main, 0.5f, 0.3f, 0.f, FRotator(0.f, 0.f, Sy * -28.f));   // le ali
+			Box(Turret, FVector(-138, Sy * 150.f, 270), FVector(8, 160, 30), Trim, 0.4f, 0.5f, 0.f, FRotator(0.f, 0.f, Sy * -28.f));
+		}
+	}
+	if (F == 2)
+	{
+		for (int32 k = 0; k < 3; ++k) { Box(Turret, FVector(-121, 0, 110 + k * 40.f), FVector(8, 120, 10), Glow, 0.3f, 0.f, 4.f); }   // le prese d'aria
+		Box(Turret, FVector(-40, 0, 320), FVector(20, 20, 110), Dark, 0.5f, 0.7f, 0.f, FRotator(-20.f, 0.f, 0.f));   // l'antenna
+	}
+	// IL BRACCIO DESTRO: il cannone (si alza e si abbassa con lo sguardo)
+	MechGun = NewObject<USceneComponent>(this);
+	MechGun->SetupAttachment(Turret);
+	MechGun->SetRelativeLocation(FVector(0.f, 180.f, 175.f));
+	MechGun->RegisterComponent();
+	MechGun->ComponentTags.Add(TEXT("Gun"));
+	Box(MechGun, FVector(0, 0, -60), FVector(70, 70, 140), Main, 0.6f, Metal);
+	Box(MechGun, FVector(120, 0, -120), FVector(250, 85, 85), Dark, 0.6f, 0.7f);
+	Box(MechGun, FVector(120, 0, -75), FVector(200, 60, 12), Trim, 0.5f, Metal);
+	Box(MechGun, FVector(290, 0, -120), FVector(44, 44, 130), Dark * 0.8f, 0.5f, 0.8f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+	Box(MechGun, FVector(357, 0, -120), FVector(34, 34, 8), Glow, 0.3f, 0.f, 6.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+	// IL BRACCIO SINISTRO: la sua arma (lo scudo, la spada, gli artigli)
+	USceneComponent* Arm = NewObject<USceneComponent>(this);
+	Arm->SetupAttachment(Turret);
+	Arm->SetRelativeLocation(FVector(0.f, -180.f, 175.f));
+	Arm->RegisterComponent();
+	Box(Arm, FVector(0, 0, -60), FVector(70, 70, 140), Main, 0.6f, Metal);
+	Box(Arm, FVector(20, 0, -175), FVector(85, 80, 110), Main, 0.6f, Metal);
+	if (F == 0)
+	{
+		Box(Arm, FVector(70, -25, -170), FVector(30, 170, 230), Dark, 0.7f, 0.7f);
+		Box(Arm, FVector(87, -25, -160), FVector(70, 70, 6), Glow, 0.3f, 0.f, 6.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));   // L'Occhio sullo scudo
+		Box(Arm, FVector(87, -25, -160), FVector(28, 28, 8), Dark, 0.5f, 0.f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));
+	}
+	else if (F == 1)
+	{
+		Box(Arm, FVector(70, 0, -235), FVector(40, 30, 30), Trim, 0.4f, 0.6f);                 // l'elsa
+		Box(Arm, FVector(240, 0, -235), FVector(320, 14, 36), Glow, 0.2f, 0.f, 5.f);           // LA SPADA DI LUCE
+	}
+	else
+	{
+		for (int32 k = -1; k <= 1; ++k) { Box(Arm, FVector(95, k * 26.f, -250), FVector(110, 14, 18), Glow, 0.3f, 0.f, 3.f, FRotator(-30.f, k * 12.f, 0.f)); }   // gli artigli
+	}
+	TurretYaw = 0.f;
+}
+
+void AEyeVehicle::AnimateMech(float Dt)
+{
+	const float Prev = MechStep;
+	if (bGrounded) { MechStep += Speed * Dt / 230.f; }
+	const float S = FMath::Sin(MechStep);
+	const float Swing = bGrounded ? FMath::Clamp(FMath::Abs(Speed) / 300.f, 0.f, 1.f) * 30.f : 0.f;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		if (!MechLeg[s]) { continue; }
+		const float WantP = bGrounded ? (s == 0 ? S : -S) * Swing : -18.f;   // in volo le gambe un po' indietro
+		const FRotator Cur = MechLeg[s]->GetRelativeRotation();
+		MechLeg[s]->SetRelativeRotation(FRotator(FMath::FInterpTo(Cur.Pitch, WantP, Dt, 10.f), 0.f, 0.f));
+	}
+	// i passi: il terreno trema
+	if (bGrounded && FMath::Abs(Speed) > 80.f && FMath::Sign(FMath::Sin(Prev)) != FMath::Sign(S))
+	{
+		AEyeSurvivor::Shake(this, Pos, 0.25f, 3500.f);
+		if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("land"), Pos, 0.8f, 0.45f, 5000.f); }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pos + GetActorRightVector() * (S > 0.f ? 95.f : -95.f), 2, 90.f, FLinearColor(0.3f, 0.27f, 0.23f), 1.2f, 30.f); }
+	}
+	// in volo: i razzi dei talloni e dello zaino
+	if (!bGrounded)
+	{
+		JetFx -= Dt;
+		if (JetFx <= 0.f)
+		{
+			JetFx = 0.05f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+			{
+				FX->Flash(Pos + FVector(0, 0, 20.f), EyeConquest::SideColor(MechFaction), 6.f, 600.f, 0.08f);
+				FX->Smoke(Pos, 1, 120.f, FLinearColor(0.25f, 0.24f, 0.22f), 1.5f, -40.f);
+			}
+		}
+	}
+}
+
+FVector AEyeVehicle::GetMuzzle() const
+{
+	if (Kind == EEyeVehicleKind::Mech && MechGun) { return MechGun->GetComponentTransform().TransformPosition(FVector(370.f, 0.f, -120.f)); }
+	return Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
 }

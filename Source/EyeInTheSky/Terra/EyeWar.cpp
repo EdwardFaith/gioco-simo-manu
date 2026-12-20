@@ -116,6 +116,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	UpdateTest(Dt, Me);
 	static const bool bGenTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGeneralsTest"));
 	if (bGenTest && Me) { GeneralsTest(Dt, Me); }
+	static const bool bMechTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMechTest"));
+	if (bMechTest && Me) { MechTest(Dt, Me); }
 	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice
 	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bTellContinued && Me && Time > 6.f)
 	{
@@ -141,6 +143,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
 	LiveGeneralShips(S, Dt);
+	UpdateMechs(Dt);   // (Claude di Manu) i gundam
 
 	// dove la battaglia e' vera: attorno ai giocatori
 	LiveTimer -= Dt;

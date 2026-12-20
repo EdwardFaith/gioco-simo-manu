@@ -22,7 +22,7 @@ class UStaticMeshComponent;
 class USpotLightComponent;
 
 UENUM()
-enum class EEyeVehicleKind : uint8 { Jeep, Sedan, Tank };
+enum class EEyeVehicleKind : uint8 { Jeep, Sedan, Tank, Mech };   // (Claude di Manu) Mech: il GUNDAM a blocchi di ogni fazione
 
 UCLASS()
 class EYEINTHESKY_API AEyeVehicle : public AActor
@@ -32,6 +32,12 @@ class EYEINTHESKY_API AEyeVehicle : public AActor
 public:
 	AEyeVehicle();
 	static AEyeVehicle* Spawn(UWorld* World, EEyeVehicleKind Kind, const FVector& Ground, float Yaw);
+	/** (Claude di Manu) IL GUNDAM DELLA FAZIONE: un robot di blocchi alto 8 m. Lo guida solo chi e' della sua fazione (W/S cammina,
+	 *  A/D gira, il busto segue lo sguardo, CLIC il cannone del braccio, SPAZIO il salto a reazione, F scendi). Senza pilota fa la
+	 *  guardia alla capitale e spara agli stranieri (come i carri degli eserciti). */
+	static AEyeVehicle* SpawnMech(UWorld* World, int32 Faction, const FVector& Ground, float Yaw);
+	bool IsMech() const { return Kind == EEyeVehicleKind::Mech; }
+	int32 GetMechFaction() const { return MechFaction; }
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -52,7 +58,7 @@ public:
 	bool IsDriven() const { return Driver.IsValid(); }
 	float GetSpeedKmh() const { return FMath::Abs(Speed) * 0.036f; }
 	/** Il cannone del carro: 1 appena sparato, 0 carico. */
-	float GetReload01() const { return FMath::Clamp(Reload / 2.2f, 0.f, 1.f); }
+	float GetReload01() const { return FMath::Clamp(Reload / (Kind == EEyeVehicleKind::Mech ? 1.2f : 2.2f), 0.f, 1.f); }
 	/** Lo sguardo (da Eye lungo Dir) tocca la carrozzeria entro MaxDist? */
 	bool IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDist) const;
 	void Enter(AEyeSurvivor* P);
@@ -60,7 +66,7 @@ public:
 
 	// --- (Claude di Simo) PASSEGGERI: uno guida, gli altri sparano ---
 	/** Posti oltre a chi guida: jeep e auto 3 (sparano sporgendosi), carro 1 (il cannoniere: torretta e cannone). */
-	int32 GetPassengerSeats() const { return Kind == EEyeVehicleKind::Tank ? 1 : 3; }
+	int32 GetPassengerSeats() const { return Kind == EEyeVehicleKind::Tank ? 1 : (Kind == EEyeVehicleKind::Mech ? 0 : 3); }
 	/** Chi siede al posto Seat (1..), come lo sa il server. */
 	AEyeSurvivor* GetPassenger(int32 S) const { return NetPassengers.IsValidIndex(S - 1) ? NetPassengers[S - 1].Get() : nullptr; }
 	/** Il primo posto libero (1..), o 0 se e' pieno. */
@@ -116,6 +122,19 @@ private:
 	static bool bPassing;
 
 	UPROPERTY(Replicated) EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
+	/** (Claude di Manu) il Gundam: di quale fazione (0..2), le gambe che camminano, il braccio col cannone. */
+	UPROPERTY(Replicated) uint8 MechFaction = 0;
+	USceneComponent* MechLeg[2] = { nullptr, nullptr };
+	USceneComponent* MechGun = nullptr;
+	float MechStep = 0.f;
+	float JetFx = 0.f;
+	void BuildMech();
+	void AnimateMech(float Dt);
+	/** Alto quanto (la scatola dei colpi e delle spinte). */
+	float BodyTop() const { return Kind == EEyeVehicleKind::Mech ? 830.f : (Kind == EEyeVehicleKind::Tank ? 260.f : 180.f); }
+	/** I cubetti della carrozzeria: il gundam e' grande, cubetti piu' grossi. */
+	float BlockRes() const { return Kind == EEyeVehicleKind::Mech ? 16.f : 7.f; }
+	FVector GetMuzzle() const;
 	UPROPERTY(Replicated) FEyeNetVehicle Net;
 	UPROPERTY(Replicated) TObjectPtr<AEyeSurvivor> NetDriverPawn;
 	/** (Claude di Simo) i passeggeri, posto per posto (1.. = indice 0..) */
