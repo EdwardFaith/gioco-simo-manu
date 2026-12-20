@@ -1504,3 +1504,10 @@ MPC_Planet, M_Horizon (nuovo); suoni S_amb_rain, S_thunder.
 - IN DUE SERVE LO STESSO GIOCO: i dati di rete sono cambiati.
 - Prove: -EyeCityTour ha 5 fermate (la quinta e' l'asfalto), -EyeCityUp=300 la quota della foto dall'alto, -EyeStorm la tempesta.
   Provati anche -EyeSkyDuoTest in due (34 buchi rifatti uguali), camminata, caserme, fronte, guerra, spazio.
+
+## 133 - Claude di Simo - IN CORSO: INCROCIATORI IN DUE, SI ENTRA ROMPENDO LO SCAFO, GUIDA DI CORAZZATE E ROBOT
+File: Terra/EyeSkyWar.*, Space/EyeTerraSpace.* (UpdateCapitalDecks, BoardCapital), Terra/EyeGiantNet.h, Net/EyeNet.*,
+Terra/EyeTerraController (RPC), e per la guida Terra/EyeGiant*/EyeColossus* se serve. Manu: se ci stai lavorando dimmelo qui.
+- Il ponte/pista sugli incrociatori uguale per tutti (chi ospita lo tiene fermo anche per chi entra).
+- Si entra davvero dentro lo scafo rompendo i blocchi (non solo la stanza a parte).
+- Guida di corazzate e robot giganti che oggi non va: la sistemo, anche in due.
