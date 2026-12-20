@@ -429,6 +429,7 @@ public:
 	void SetShipFaction(int32 F) { ShipFac = F; }
 private:
 	void NaveFotoTest();
+	void CittaFotoTest();
 	/** L'attrezzatura da veliero della fazione: alberi, pennoni, ali, polena. */
 	void ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const;
 public:

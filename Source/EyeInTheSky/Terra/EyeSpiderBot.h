@@ -40,7 +40,7 @@ public:
 	/** Il suo nome, in maiuscolo (VEGGENTE, SERAFINO, RAGNO). */
 	static const TCHAR* FormName(const UObject* Ctx);
 	/** Una scritta con "ragno" dentro, col nome giusto per la forma che ha. */
-	static FString Rename(const UObject* Ctx, const FString& S);
+	static FString RenameText(const UObject* Ctx, const FString& S);
 
 	/** Parla (sottotitolo in basso, con la sua voce). */
 	void Say(const FString& Line, float Seconds = 0.f);

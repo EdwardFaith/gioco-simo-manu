@@ -60,7 +60,7 @@ namespace
 		{ 3, Ember, TEXT("PROPULSORE"), TEXT("+6% di velocita' ciascuno (massimo +60%)") },
 		{ 4, Lamp, TEXT("LANTERNA"), TEXT("Luce calda") },
 		{ 4, NeonRed, TEXT("NEON ROSSO"), TEXT("Luce dei Seguaci") },
-		{ 4, NeonGreen, TEXT("NEON VERDE"), TEXT("Luce degli Fnord") },
+		{ 4, NeonGreen, TEXT("NEON VERDE"), TEXT("Luce dei Fnord") },
 		{ 4, HaloGold, TEXT("ORO"), TEXT("Oro dei Fedeli") },
 		{ 4, Crystal, TEXT("CRISTALLO"), TEXT("Brilla, non si rompe") },
 		{ 4, Sofa, TEXT("DIVANO"), TEXT("Per l'equipaggio") },

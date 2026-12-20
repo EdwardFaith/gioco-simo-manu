@@ -96,6 +96,7 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, co
 			Orbs[k]->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 2.2f));
 		}
 	}
+	BuildStage(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));   // (Claude di Simo) la scena della fazione
 	if (Ring)
 	{
 		const FLinearColor F = EyeFaction::Color(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));
@@ -139,5 +140,90 @@ void AEyeCharPreview::Tick(float Dt)
 		const float R = 62.f + 6.f * FMath::Sin(Age * 1.7f + k);
 		Orbs[k]->SetRelativeLocation(FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 70.f + k * 28.f + FMath::Sin(Age * 2.1f + k * 1.3f) * 8.f));
 		Orbs[k]->SetRelativeScale3D(FVector((10.f + 2.f * FMath::Sin(Age * 4.f + k)) / 100.f));
+	}
+}
+
+// (Claude di Simo) LA SCENA DELLA FAZIONE dietro al personaggio (la telecamera sta a +X e guarda verso -X).
+// Seguaci: un altare di carne con le vene e un occhio gigante. Fedeli: colonne di marmo bianco, fregi d'oro, un anello
+// enorme. Fnord: archi d'ossa, una ragnatela tesa e i bozzoli che brillano.
+void AEyeCharPreview::BuildStage(int32 Fac)
+{
+	if (StageFac == Fac && StageRoot) { return; }
+	StageFac = Fac;
+	if (StageRoot)
+	{
+		TArray<USceneComponent*> Kids;
+		StageRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids) { if (K) { K->DestroyComponent(); } }
+	}
+	else
+	{
+		StageRoot = NewObject<USceneComponent>(this);
+		StageRoot->SetupAttachment(Base);
+		StageRoot->RegisterComponent();
+		AddInstanceComponent(StageRoot);
+	}
+	USceneComponent* S = StageRoot;
+	switch (Fac)
+	{
+	case 1:   // FEDELI
+		for (const float Y : { -190.f, 190.f })
+		{
+			Glow(S, TEXT("Cylinder"), FVector(-200.f, Y, 150.f), FVector(48.f, 48.f, 300.f), FLinearColor(0.75f, 0.73f, 0.68f), 0.f);
+			for (const float Z : { 40.f, 150.f, 260.f }) { Glow(S, TEXT("Cylinder"), FVector(-200.f, Y, Z), FVector(54.f, 54.f, 6.f), FLinearColor(1.f, 0.75f, 0.3f), 1.5f); }
+			Glow(S, TEXT("Cone"), FVector(-200.f, Y, 330.f), FVector(50.f, 50.f, 60.f), FLinearColor(0.8f, 0.78f, 0.72f), 0.f);
+		}
+		for (int32 k = 0; k < 28; ++k)
+		{
+			const float A = k * 2.f * PI / 28.f;
+			Glow(S, TEXT("Sphere"), FVector(-260.f, FMath::Cos(A) * 150.f, 150.f + FMath::Sin(A) * 150.f), FVector(16.f), FLinearColor(1.f, 0.72f, 0.25f), 2.5f);
+		}
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.55f, 0.53f, 0.5f), 0.f);
+		break;
+	case 2:   // FNORD
+		for (const float Y : { -200.f, 200.f })
+		{
+			for (int32 k = 0; k < 5; ++k)
+			{
+				Glow(S, TEXT("Cylinder"), FVector(-210.f, Y * (1.f - k * 0.18f), 30.f + k * 62.f), FVector(16.f, 16.f, 80.f), FLinearColor(0.42f, 0.38f, 0.28f), 0.f);
+			}
+		}
+		for (int32 k = 0; k < 8; ++k)   // la ragnatela: fili dal centro
+		{
+			const float A = k * PI / 4.f;
+			UStaticMeshComponent* T = Glow(S, TEXT("Cylinder"), FVector(-250.f, FMath::Cos(A) * 110.f, 170.f + FMath::Sin(A) * 110.f), FVector(2.f, 2.f, 220.f), FLinearColor(0.7f, 0.8f, 0.65f), 0.4f);
+			T->SetRelativeRotation(FRotator(0.f, 0.f, -FMath::RadiansToDegrees(A) + 90.f));
+		}
+		for (int32 r = 1; r <= 3; ++r)
+		for (int32 k = 0; k < 16; ++k)
+		{
+			const float A = k * PI / 8.f;
+			Glow(S, TEXT("Sphere"), FVector(-250.f, FMath::Cos(A) * r * 70.f, 170.f + FMath::Sin(A) * r * 70.f), FVector(4.f), FLinearColor(0.7f, 0.8f, 0.65f), 0.4f);
+		}
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const FVector P(-170.f - (k % 2) * 40.f, (k - 2.5f) * 60.f, 20.f + (k % 3) * 8.f);
+			Glow(S, TEXT("Sphere"), P, FVector(34.f, 30.f, 46.f), FLinearColor(0.6f, 0.65f, 0.55f), 0.f);
+			Glow(S, TEXT("Sphere"), P + FVector(14.f, 0.f, 4.f), FVector(16.f, 16.f, 24.f), FLinearColor(0.3f, 1.f, 0.2f), 3.f);
+		}
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.02f, 0.06f, 0.02f), 0.f);
+		break;
+	default:  // SEGUACI
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.12f, 0.01f, 0.01f), 0.f);
+		for (int32 k = 0; k < 9; ++k)   // le vene sul muro di carne
+		{
+			UStaticMeshComponent* V = Glow(S, TEXT("Cylinder"), FVector(-272.f, -240.f + k * 60.f, 150.f), FVector(5.f, 5.f, 380.f), FLinearColor(0.8f, 0.02f, 0.01f), 1.2f);
+			V->SetRelativeRotation(FRotator(0.f, 0.f, (k % 2 ? 1.f : -1.f) * (8.f + k * 3.f)));
+		}
+		Glow(S, TEXT("Sphere"), FVector(-262.f, 0.f, 190.f), FVector(30.f, 230.f, 140.f), FLinearColor(0.2f, 0.02f, 0.02f), 0.f);   // la palpebra
+		Glow(S, TEXT("Sphere"), FVector(-250.f, 0.f, 190.f), FVector(30.f, 190.f, 110.f), FLinearColor(0.85f, 0.8f, 0.72f), 0.2f);  // il bianco
+		Glow(S, TEXT("Sphere"), FVector(-238.f, 0.f, 190.f), FVector(30.f, 90.f, 90.f), FLinearColor(1.f, 0.06f, 0.02f), 5.f);     // l'iride
+		Glow(S, TEXT("Sphere"), FVector(-228.f, 0.f, 190.f), FVector(24.f, 34.f, 60.f), FLinearColor(0.f, 0.f, 0.f), 0.f);         // la pupilla
+		for (const float Y : { -190.f, 190.f })
+		{
+			Glow(S, TEXT("Cube"), FVector(-200.f, Y, 130.f), FVector(40.f, 40.f, 260.f), FLinearColor(0.25f, 0.04f, 0.03f), 0.f);
+			Glow(S, TEXT("Cone"), FVector(-200.f, Y, 290.f), FVector(40.f, 40.f, 60.f), FLinearColor(0.05f, 0.04f, 0.04f), 0.f);
+		}
+		break;
 	}
 }

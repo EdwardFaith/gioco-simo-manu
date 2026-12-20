@@ -1598,3 +1598,39 @@ sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima
   scelto nell'editor; il corpo resta tuo, Manu), Terra/EyeTerraHUD.cpp (editor della nave), Terra/EyeSpiderBot.* (Rename -> RenameText:
   nascondeva AActor::Rename), file nuovi Terra/EyeIntro.h/.cpp. Niente .uasset (M_Voxel non lo tocco: i blocchi nuovi usano i disegni
   che ci sono gia').
+
+## 140 - Claude di Simo - FATTO: ORDINI DELLA 136, PUNTI 1..6 (UN SOLO AGGIORNAMENTO DEL GIOCO PER TUTTI, PER RISPARMIARE LFS)
+1. CITTA' (EyeTerraGen.h/.cpp, EyeTerraGenCity.cpp)
+   - Viali: FGenerator::StreetW(Linea) = una strada ogni 5 e' larga il doppio (28) e attraversa tutto; i palazzi si spostano dietro.
+   - Crateri enormi: FGenerator::BigCrater (celle da 640 voxel, 45%, raggio 50..150 voxel = 25..75 m) e CarveBigCraters: la conca
+     taglia anche i palazzi (restano a meta' sul bordo), fondo bruciato e braci, bordo di macerie. Lontani da capitali, luoghi, mare.
+   - Capitali: rossi = vene di carne sui muri e un occhio gigante su ogni facciata delle torri; oro = fregi d'oro ogni 12 piani e tre
+     anelli enormi attorno alle guglie; verdi = bozzoli di ragnatela con l'uovo acceso sulle torri d'ossa, ponti e ragnatele fitte.
+2. BLOCCHI NUOVI: BoneRib, WebDense, MarbleGold, Chitin, FleshRed (in fondo all'enum, dopo LeafGold). M_Voxel.uasset NON l'ho toccato
+   (regola: niente modifiche ai .uasset): usano i disegni che ci sono gia' (osso, ragnatela, marmo, metallo, carne). Usati nei muri
+   delle capitali, nei nidi dei ragni e nelle navi.
+3. FAZIONI: stessi nomi e colori nel menu (Seguaci dell'Occhio ROSSI, Fedeli ORO, Fnord VERDI) con la spiegazione dei poteri.
+   Movimento (AEyeSurvivor::UpdateMovement, locale, quindi vale anche in rete): rossi salto lungo in avanti + SPAZIO tenuto in caduta
+   = planata con le ali; oro SPAZIO tenuto in aria = si fluttua piano verso l'alto (4 s, si ricarica a terra); verdi salto altissimo +
+   camminando contro un muro si sale (Shift: piu' veloce). Il jetpack dell'assalto leggero ha la precedenza.
+4. MISSIONE INIZIALE (Terra/EyeIntro.h/.cpp, nuovi): solo da solo o chi ospita. Il campo si cerca a ~500 m dalla base; accanto la
+   casa diroccata, e il MENU INIZIALE guarda il campo da li'. NUOVA PARTITA ha il pulsante MISSIONE INIZIALE SI'/NO (impostazione
+   "Intro"; "IntroPending" la accende solo per la partita appena iniziata, CONTINUA non la rifa'). La nave rubata (14 s di volo),
+   il guasto (salto acceso da solo), lo schianto, i tre generali morti con la bandiera: F su uno = SetFaction + BeginAfterIntro
+   (rinasci nella sua capitale, li' il campo e la nave-casa come prima). Prova: -nomenu -EyeIntroTest (foto EyeIntro_*, esce da sola).
+5. EDITOR: nella pagina NUOVA PARTITA (e "CHI SEI?") la scena dietro al personaggio e' quella della fazione (AEyeCharPreview::
+   BuildStage: occhio di carne e vene / colonne di marmo e anello d'oro / ragnatela, ossa e bozzoli) e c'e' IL SEGNO DELLA FAZIONE,
+   tre per fazione (EyeMarks: ali di pipistrello, corna, occhio sul petto / aureola, ali di piume, anello d'occhi / zampe da ragno,
+   mandibole, bozzoli). Manu: nel corpo ho solo aggiunto FEyeAvatar::BuildMark; il segno viaggia nel byte del visore
+   (EyeMarks::Pack: Visor | Mark << 4), cosi' l'altro lo vede senza cambiare la posa di rete. L'editor della nave: il catalogo ha
+   le righe come l'ARSENALE (striscia del colore, nome, uso, "IN MANO" su quello scelto).
+6. INTERNI E SOTTOSUOLO (EyeTerraGenCity.cpp): nei palazzi normali una scala in un angolo che sale tutti i piani (rampe avanti e
+   indietro, buco nel solaio), stanze con le porte, uffici con scrivanie e schermi, magazzini con casse; nelle guglie d'oro e nelle
+   torri d'ossa una scala a chiocciola (SpiralStair). Sotto le strade le fogne (mattoni, rigagnolo tossico, una scala in strada
+   ogni 96 voxel), sotto i viali larghi la metro (piastrelle, binari, luci, scale delle stazioni ogni 192), e nidi di ragno (caverna di
+   ragnatela con le uova, nel 20% dei lotti). Niente nemici nei nidi: i nemici sono tuoi, Manu, se vuoi ci metti i ragni.
+   Prova: -nomenu -EyeCittaFoto (foto EyeCratere, EyeCapitale, EyeInterno, EyeFogna, EyeMetro).
+- Altro: AEyeSpiderBot::Rename ora si chiama RenameText (nascondeva AActor::Rename: avviso del compilatore).
+- Provato: compilato, foto di capitali oro e rossa, interni, missione iniziale completa, editor del corpo per le tre fazioni,
+  fogna (foto), prova in due (host Fedeli, client Fnord) senza errori. La metro non l'ho vista in foto (il punto scelto dalla
+  prova cadeva vicino alla capitale, dove non c'e'). Non provati a mano: planata/fluttuare/arrampicata (servono le mani sulla tastiera).

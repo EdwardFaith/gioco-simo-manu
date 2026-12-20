@@ -33,6 +33,10 @@ public:
 
 private:
 	UStaticMeshComponent* Glow(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, const FLinearColor& Color, float Emissive);
+	/** (Claude di Simo) L'EDITOR DEL CORPO PER FAZIONE: dietro al personaggio la scena della sua fazione. */
+	void BuildStage(int32 Fac);
+	UPROPERTY() TObjectPtr<USceneComponent> StageRoot;
+	int32 StageFac = -1;
 
 	UPROPERTY() TObjectPtr<USceneComponent> Base;
 	UPROPERTY() TObjectPtr<USceneComponent> Turn;

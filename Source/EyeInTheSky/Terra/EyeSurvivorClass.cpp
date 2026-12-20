@@ -149,6 +149,7 @@ void AEyeSurvivor::ApplyStartChoices()
 	GConfig->GetInt(Section, TEXT("Visor"), Vz, GGameUserSettingsIni);
 	if (Vz <= 0 && FParse::Param(FCommandLine::Get(), TEXT("nomenu")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNoVisor"))) { Vz = 2; }
 	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
+	{ int32 Mk = 0; GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni); Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1); }   // (Claude di Simo) il segno della fazione
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
 }

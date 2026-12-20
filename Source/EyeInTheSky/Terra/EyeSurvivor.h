@@ -401,6 +401,8 @@ public:
 	void Teleport(const FVector& Feet);
 	/** A bordo della nave che decolla: niente gravita', ti porta lei. */
 	void SetRiding(bool b) { bRiding = b; Vel = FVector::ZeroVector; }
+	/** (Claude di Simo) dopo la missione iniziale: la fazione scelta nel campo dei generali, si rinasce nella sua capitale. */
+	void BeginAfterIntro();
 	bool IsRiding() const { return bRiding; }
 	/** Al volante (jeep, auto, carro): ti porta il veicolo, le armi in tasca. */
 	void SetDriving(class AEyeVehicle* V);
@@ -595,6 +597,8 @@ private:
 	uint32 OutfitsOwned = 1;
 	void ApplyOutfit();
 	int32 Visor = 0;
+	/** (Claude di Simo) il segno della fazione (EyeMarks), dall'editor del corpo. */
+	int32 Mark = 0;
 	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
 	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
 	bool bSelfBodyBuilt = false;
@@ -618,6 +622,14 @@ private:
 	float AbilityCD = 0.f;
 	float AbilityTime = 0.f;
 	float JetFuel = 1.f;
+	/** (Claude di Simo) IL VOLO LENTO DEI FEDELI: quanto ne resta (0..1), si ricarica a terra. */
+	float FloatFuel = 1.f;
+public:
+	/** (Claude di Simo) il movimento della fazione in corso: 1 planata (Seguaci), 2 volo lento (Fedeli), 3 arrampicata (Fnord). */
+	uint8 GetFactionMove() const { return FactionMove; }
+	float GetFloatFuel() const { return FloatFuel; }
+private:
+	uint8 FactionMove = 0;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunAccents;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PickHead;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Blade;

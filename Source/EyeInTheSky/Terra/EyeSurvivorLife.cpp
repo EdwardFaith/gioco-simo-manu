@@ -2656,6 +2656,20 @@ bool AEyeSurvivor::RestartAsFaction()
 	return true;
 }
 
+void AEyeSurvivor::BeginAfterIntro()
+{
+	// (Claude di Simo) hai preso il corpo del generale: ora sei dei suoi. Si va nella sua capitale (li' il campo, la nave-casa).
+	SetRiding(false);
+	ChooseBirthPoint();
+	bCampMade = false;
+	bWorldReady = false;
+	ReadyWait = 0.f;
+	if (const UEyeSessions* Ses = UEyeSessions::Get(this)) { Faction = (uint8)Ses->GetFaction(); }
+	RefreshViewModel();
+	ShowMessage(FString::Printf(TEXT("IL CORPO DEL GENERALE E' IL TUO LASCIAPASSARE: ORA SEI DEI %s. TI PORTANO NELLA LORO CAPITALE."), EyeFaction::Name(Faction)), 7.f, true);
+	UE_LOG(LogTemp, Display, TEXT("EyeIntro: fazione %d, si rinasce nella capitale"), (int32)Faction);
+}
+
 void AEyeSurvivor::MakeStartCamp()
 {
 	// si comincia nel tuo bunker segreto (BirthPoint.Z > 0): letto, cassa, fuoco; la nave sul tetto, due torrette all'uscita

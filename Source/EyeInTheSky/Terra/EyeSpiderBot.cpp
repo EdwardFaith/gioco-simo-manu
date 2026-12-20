@@ -811,7 +811,7 @@ const TCHAR* AEyeSpiderBot::FormName(const UObject* Ctx)
 	}
 }
 
-FString AEyeSpiderBot::Rename(const UObject* Ctx, const FString& S)
+FString AEyeSpiderBot::RenameText(const UObject* Ctx, const FString& S)
 {
 	const int32 F = CurrentForm(Ctx);
 	if (F == 2 || !S.Contains(TEXT("agno"), ESearchCase::IgnoreCase))

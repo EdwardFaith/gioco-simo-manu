@@ -162,6 +162,19 @@ namespace EyeTerra
 	// ------------------------------------------------------------------
 	// I palazzi, una colonna per volta
 	// ------------------------------------------------------------------
+	// (Claude di Simo) LA SCALA A CHIOCCIOLA delle torri (Fl = altezza del piano): un giro per piano attorno alla colonna,
+	// il solaio aperto sopra la meta' alta del giro.
+	static void SpiralStair(uint8& T, bool& bSlab, float SDx, float SDy, int32 Zr, int32 Fl, uint8 Mat)
+	{
+		const float Rs = FMath::Sqrt(SDx * SDx + SDy * SDy);
+		if (Rs < 2.2f || Rs >= 4.6f || Zr < 0) { return; }
+		const float A = FMath::Atan2(SDy, SDx) / (2.f * PI) + 0.5f;
+		const int32 Kf = Zr % Fl;
+		if (Kf == 0) { if (Zr > 0 && A > 0.4f) { T = 0; bSlab = false; } return; }
+		const int32 S = FMath::Min((int32)(A * (Fl - 1)), Fl - 2);
+		if (Kf == S + 1) { T = Mat; }
+	}
+
 	void StampBuildingColumn(uint8* Col, const FBuilding& B, const FRuin& R, int32 X, int32 Y, uint32 Seed, bool bAlive, uint8 Accent)
 	{
 		const int32 RX = X - B.Min.X, RY = Y - B.Min.Y, W = B.Max.X - B.Min.X + 1, L = B.Max.Y - B.Min.Y + 1, H = B.Height;
@@ -176,7 +189,7 @@ namespace EyeTerra
 		const float Oct = FMath::Max3(Ax, Ay, (Ax + Ay) * 0.76f), Near = FMath::Min(Ax, Ay);
 		const float Rr = FMath::Sqrt(Dx * Dx + Dy * Dy);
 		const float Turn = (Style == 2) ? (FMath::Atan2(Dy, Dx) / (2.f * PI) + 0.5f) : 0.f;
-		const uint8 OwnWall = ((Bs >> 5) % 3u == 0u) ? B.Wall : (Style == 1 ? (uint8)(B.Ruin < 0.35f ? Marble : MarbleOld) : (uint8)BoneWall);
+		const uint8 OwnWall = (bAlive || (Bs >> 5) % 3u == 0u) ? B.Wall : (Style == 1 ? (uint8)(B.Ruin < 0.35f ? Marble : MarbleOld) : (uint8)BoneWall);
 		const uint8 Main = Style == 0 ? B.Wall : OwnWall;
 		const bool bLitHouse = bAlive || Hash01(Bs * 41u) < 0.3f;
 
@@ -239,13 +252,65 @@ namespace EyeTerra
 						{
 							T = Frame;
 							bBone = true;
+							if (bAlive && N3(X / 5.f + 2.f, Y / 5.f, Z / 13.f) > 0.3f) { T = Vein; }   // (Claude di Simo) la capitale rossa: carne con le vene
 							// muffa, fumo: grandi macchie scure
 							if (!bAlive && Frame != Steel && N3(X / 13.f + 5.f, Y / 13.f, Z / 17.f) > 0.28f) { T = ConcreteDark; }
 						}
 					}
 					else if (bInset && bWall) { T = (K == 1 && Zr > 7 && (Along % 2)) ? Rail : 0; }               // la ringhiera
 					else if (bPillar || bCore) { T = ConcreteDark; bBone = true; if (bCore && K >= 1 && K <= 4 && RX == W / 2) { T = 0; } }
+					// (Claude di Simo) GLI INTERNI (ordini di Manu, punto 6): una scala in un angolo che sale piano per piano
+					// (le rampe vanno avanti e indietro), le stanze con le porte, gli uffici con le scrivanie e gli schermi
+					if (Zr >= 0 && bIn && !bWall && !(bInset && bInWall) && W >= 18 && L >= 18 && Zr < H - 1 && !bPillar && !bCore)
+					{
+						const int32 Fi = Zr / 7, Sx = RX - 4, Sy = RY - 3;
+						const bool bStairRow = Sy >= 0 && Sy < 2;
+						if (bStairRow && Sx >= -1 && Sx <= 7)
+						{
+							if (K == 0)
+							{
+								// il buco nel solaio sopra la rampa del piano di sotto
+								const bool bHole = Fi >= 1 && ((Fi - 1) % 2 == 0 ? (Sx >= 0 && Sx <= 5) : (Sx >= 1 && Sx <= 6));
+								if (bHole) { T = 0; bSlab = false; }
+							}
+							else
+							{
+								const int32 Step = (Fi % 2 == 0) ? Sx + 1 : 6 - Sx;   // l'altezza del gradino in questa colonna
+								T = (Sx >= 0 && Sx <= 5 && Fi % 2 == 0 && K == Step) || (Sx >= 1 && Sx <= 6 && Fi % 2 == 1 && K == Step) ? Concrete : 0;
+							}
+						}
+						else if (K >= 1 && !(RY >= 2 && RY <= 5 && RX <= 12))
+						{
+							const int32 Ra = Mod(RX - 8, 12), Rb = Mod(RY - 8, 12);
+							const bool bPart = (Ra == 0 || Rb == 0) && RX > 3 && RY > 3 && RX < W - 4 && RY < L - 4;
+							const bool bDoor = K <= 4 && ((Ra == 0 && (Rb == 5 || Rb == 6)) || (Rb == 0 && (Ra == 5 || Ra == 6)));
+							if (bPart && !bDoor) { if (!T) { T = (Hash01(Hash3(X, Y, Fi, Bs ^ 0xD00Du)) < 0.12f) ? Brick : Concrete; } }
+							else if (!T && !bPart)
+							{
+								const uint32 Hr = Hash3(FloorDiv(RX - 8, 12), FloorDiv(RY - 8, 12), Fi, Bs ^ 0x0FF1u);
+								const bool bDeskA = (Ra == 3 || Ra == 4 || Ra == 8 || Ra == 9), bDeskB = (Rb >= 3 && Rb <= 4) || (Rb >= 8 && Rb <= 9);
+								if (Hash01(Hr) < 0.5f && bDeskA && bDeskB)
+								{
+									// UFFICIO: le scrivanie, sopra uno schermo (acceso se nel palazzo c'e' ancora corrente)
+									if (K == 1) { T = Plank; }
+									else if (K == 2 && (Ra == 3 || Ra == 8) && (Rb == 4 || Rb == 9)) { T = bLitHouse ? ScreenBlue : GlassDark; }
+								}
+								else if (Hash01(Hr) >= 0.5f && Hash01(Hr) < 0.68f && (Ra == 1 || Ra == 2) && Rb % 2 == 1 && K <= 2)
+								{
+									T = (Hash01(Hr * 7u + Rb) < 0.2f) ? CrateMil : Crate;   // MAGAZZINO: casse lungo il muro
+								}
+							}
+						}
+					}
 					if (bAlive && Zr == H - 1 && bWall) { T = Accent; }
+					// (Claude di Simo) LA CAPITALE ROSSA: un occhio gigante su ogni facciata, in alto (palpebra di carne, iride rossa accesa)
+					if (bAlive && bTall && bWall && !bCorner)
+					{
+						const float Face = (float)(bSideX ? L : W);
+						const float Re = FMath::Min(11.f, Face * 0.5f - 3.f);
+						const float Ed = FMath::Sqrt(FMath::Square(Along + 0.5f - Face * 0.5f) + FMath::Square((Zr - (H - 18.f)) * 1.7f));
+						if (Re > 4.f && Ed < Re) { T = Ed > Re - 1.3f ? FleshRed : (Ed < Re * 0.2f ? Pupil : (Ed < Re * 0.5f ? NeonRed : EyeWhite)); }
+					}
 				}
 			}
 			else if (Style == 1)
@@ -266,12 +331,13 @@ namespace EyeTerra
 						const float Arch = 5.f - FMath::Max(0, Zr - 4) * 0.9f;
 						if (Zr < 9 && Near < Arch) { T = 0; }                                                               // i portali ad arco
 						else if (Zr < 11 && Near < Arch + 1.6f) { T = Gold; }
-						else if (FMath::Abs(Ax - Ay) < 0.8f || Zr % 36 == 0) { T = Gold; }                                  // costole e cornici
+						else if (FMath::Abs(Ax - Ay) < 0.8f || Zr % 36 == 0 || (bAlive && (Zr % 12 == 0 || (Zr % 12 == 1 && Mod(X + Y, 3) == 0)))) { T = Gold; }   // (Claude di Simo) i fregi della capitale                                  // costole e cornici
 						else if (Near < 0.8f && K2 >= 3 && K2 <= 14) { T = bLitHouse ? ((Hash01(Hash(Zr / 18, 5, Bs)) < 0.5f) ? HaloGold : GlassDark) : (Hash01(ColH + Zr) < 0.5f ? GlassDark : 0); }
 						else if (Near > 3.f && Near < 4.4f && K >= 3 && K <= 6) { T = GlassDark; }
 					}
 					else if (K == 0 && Zr > 0) { T = MarbleOld; bSlab = true; }
 					else if (Ax < 1.6f && Ay < 1.6f && Tz < 0.6f) { T = MarbleOld; bBone = true; }
+					if (!bShell && Hs > 7.5f) { SpiralStair(T, bSlab, Dx, Dy, Zr, 9, MarbleOld); }   // (Claude di Simo) la scala a chiocciola
 				}
 				else
 				{
@@ -297,6 +363,19 @@ namespace EyeTerra
 					const float Rz = BoneRadius(Hb, Zr, H);
 					const float Spiral = FMath::Frac(Turn * 2.f + Zr / 41.f);
 					const bool bRib = Spiral < 0.09f && Zr > 8 && Zr < H - 12;
+					// (Claude di Simo) LA CAPITALE VERDE: bozzoli di ragnatela attaccati alle torri, con l'uovo acceso dentro
+					if (bAlive && Zr > 12 && Zr < H - 16)
+					{
+						const int32 Cc = FMath::FloorToInt(Turn * 7.f), Cb = Zr / 26;
+						if (Hash01(Hash(Cc, Cb, Bs ^ 0xC0C0u)) < 0.45f)
+						{
+							const float Zc = Cb * 26.f + 13.f;
+							const float Rc = FMath::Min(BoneRadius(Hb, Zc, H) + 1.5f, Hb - 3.f);
+							const float Arc = (Turn * 7.f - (Cc + 0.5f)) / 7.f * 2.f * PI * FMath::Max(Rr, 1.f);
+							const float Q = FMath::Square(Arc / 3.2f) + FMath::Square((Rr - Rc) / 2.6f) + FMath::Square((Zr - Zc) / 6.f);
+							if (Q < 1.f) { At(Col, Z) = Q < 0.3f ? EggGlow : WebDense; continue; }
+						}
+					}
 					if (Rr > Rz + (bRib ? 1.8f : 0.f) || Rr > Hb + 0.4f) { continue; }
 					const int32 K = Zr % 11;
 					const bool bShell = Rr > Rz - 2.f;
@@ -330,6 +409,7 @@ namespace EyeTerra
 					}
 					else if (K == 0 && Zr > 0) { T = BoneWall; bSlab = true; }
 					else if (Rr < 1.8f) { T = BoneWall; bBone = true; }
+					if (!bShell && Zr <= H - 14 && Rz > 7.f) { SpiralStair(T, bSlab, Dx, Dy, Zr, 11, BoneWall); }   // (Claude di Simo) la scala a chiocciola
 				}
 				else
 				{
@@ -464,8 +544,11 @@ namespace EyeTerra
 			B.Wall = PlanetWall(Pl, Hash01(H * 37u));
 			int32 W = 28 + (int32)(Hash01(H * 5u) * 19.f), D = 28 + (int32)(Hash01(H * 7u) * 19.f);
 			if (B.Style != 0) { W = D = FMath::Max(W, D); }
-			const int32 Free = LP - SW - 2;   // 48
-			const int32 OX = SW + 2 + (int32)(Hash01(H * 11u) * FMath::Max(0, Free - 1 - W)), OY = SW + 2 + (int32)(Hash01(H * 19u) * FMath::Max(0, Free - 1 - D));
+			// (Claude di Simo) sui viali (larghi il doppio) il palazzo sta piu' indietro
+			const int32 SWx = StreetW(AX), SWy = StreetW(AY);
+			if (B.Style != 0) { W = D = FMath::Min3(W, LP - SWx - 3, LP - SWy - 3); }
+			else { W = FMath::Min(W, LP - SWx - 3); D = FMath::Min(D, LP - SWy - 3); }
+			const int32 OX = SWx + 2 + (int32)(Hash01(H * 11u) * FMath::Max(0, LP - SWx - 3 - W)), OY = SWy + 2 + (int32)(Hash01(H * 19u) * FMath::Max(0, LP - SWy - 3 - D));
 			B.Min = FIntPoint(BX + OX, BY + OY);
 			B.Max = FIntPoint(B.Min.X + W - 1, B.Min.Y + D - 1);
 			// QUARTIERI: centri altissimi e periferie basse, a macchie di qualche centinaio di metri
@@ -498,21 +581,22 @@ namespace EyeTerra
 			const float Cover = N2(X / 23.f + 3.f, Y / 23.f) + 0.35f * N2(X / 6.f, Y / 6.f + 9.f) + S.Collapsed * 1.5f + (S.Height <= WaterLevel ? 0.3f : 0.f);
 			if (Cover > CoverFrom) { S.Sub = Dirt; continue; }
 			const int32 U = Mod(X, LP), V = Mod(Y, LP);
-			const bool bStreet = U < SW || V < SW;
-			const bool bCross = U < SW && V < SW;
-			const bool bWalk = !bStreet && (U < SW + 2 || V < SW + 2 || U >= LP - 1 || V >= LP - 1);
+			const int32 SWx = StreetW(FloorDiv(X, LP)), SWy = StreetW(FloorDiv(Y, LP));   // (Claude di Simo) i viali
+			const bool bStreet = U < SWx || V < SWy;
+			const bool bCross = U < SWx && V < SWy;
+			const bool bWalk = !bStreet && (U < SWx + 2 || V < SWy + 2 || U >= LP - 1 || V >= LP - 1);
 			const float Pt = N2(X / 9.f - 4.f, Y / 9.f + 2.f);
 			uint8 T;
 			if (Style == 0)
 			{
 				T = bStreet ? (Pt > 0.5f ? ConcreteDark : Asphalt) : (bWalk ? Tile : (Pt > 0.2f ? ConcreteDark : Concrete));
-				if (bStreet && !bCross && ((U == SW / 2 && Mod(V, 6) < 3) || (V == SW / 2 && Mod(U, 6) < 3))) { T = Concrete; }
-				if (bStreet && !bCross && ((U < SW && V >= SW && V < SW + 4 && (U & 1)) || (V < SW && U >= SW && U < SW + 4 && (V & 1)))) { T = Concrete; }   // le strisce
+				if (bStreet && !bCross && ((U == SWx / 2 && Mod(V, 6) < 3) || (V == SWy / 2 && Mod(U, 6) < 3))) { T = Concrete; }
+				if (bStreet && !bCross && ((U < SWx && V >= SWy && V < SWy + 4 && (U & 1)) || (V < SWy && U >= SWx && U < SWx + 4 && (V & 1)))) { T = Concrete; }   // le strisce
 			}
 			else if (Style == 1)
 			{
 				T = (!bStreet && bWalk) ? TileWhite : MarbleOld;
-				if (bStreet ? (!bCross && (U == 2 || V == 2 || U == SW - 3 || V == SW - 3)) : (Mod(U - SW, 12) == 5 || Mod(V - SW, 12) == 5)) { T = (Pt > 0.15f) ? MarbleOld : Gold; }
+				if (bStreet ? (!bCross && (U == 2 || V == 2 || U == SWx - 3 || V == SWy - 3)) : (Mod(U - SWx, 12) == 5 || Mod(V - SWy, 12) == 5)) { T = (Pt > 0.15f) ? MarbleOld : Gold; }
 				if (Pt > 0.5f) { T = ConcreteDark; }
 			}
 			else
@@ -755,6 +839,91 @@ namespace EyeTerra
 			// --- il palazzo ---
 			if (bInB) { StampBuildingColumn(Col, B, R[1][1], X, Y, Seed, Me.Capital < 3, Me.Capital == 1 ? HaloGold : (Me.Capital == 2 ? NeonGreen : NeonRed)); }
 
+			// (Claude di Simo) IL SOTTOSUOLO (ordini di Manu, punto 6): sotto le strade le FOGNE (tubo di mattoni, il rigagnolo
+			// tossico in mezzo, una scala che sale in strada ogni 96 voxel), sotto i viali larghi la METRO (galleria con i
+			// binari, le luci, le scale delle stazioni), e qua e la' i NIDI DI RAGNO (una caverna di ragnatela con le uova).
+			if (bPaved && !Me.bDistrict && !bInB)
+			{
+				const int32 Gs = S.CityWeight > 0.5f ? S.CityGround : S.Height;   // il piano della strada prima dei crateri
+				const int32 SWx = StreetW(AX), SWy = StreetW(AY);
+				if (Gs > WaterLevel + 4 && Gs > 30)
+				{
+					uint8 Put[48];
+					FMemory::Memzero(Put, sizeof(Put));
+					constexpr int32 UBase = 30;   // Put[k] = il blocco a Gs - Base + k (255 = aria scavata)
+					auto Set = [&](int32 Z, uint8 T, bool bOver) { const int32 k = Z - (Gs - UBase); if (k >= 0 && k < 48 && (bOver || Put[k] == 0)) { Put[k] = T; } };
+					for (int32 Way = 0; Way < 2; ++Way)
+					{
+						const int32 Cr = Way == 0 ? U : V, SWc = Way == 0 ? SWx : SWy, Al = Way == 0 ? Y : X;
+						if (Cr >= SWc) { continue; }
+						const int32 D = FMath::Abs(Cr - SWc / 2);
+						if (SWc > SW)
+						{
+							// LA METRO: galleria larga 9, alta 7, a 16..24 voxel sotto la strada
+							if (D > 5) { continue; }
+							const int32 F = Gs - 24;
+							for (int32 z = F; z <= F + 8; ++z)
+							{
+								if (D == 5 || z == F || z == F + 8) { Set(z, z == F ? Concrete : (Mod(Al, 12) == 0 ? ConcreteDark : TileWhite), false); }
+								else { Set(z, 255, true); }
+							}
+							if (D == 2) { Set(F, Rail, true); }
+							if (D == 0 && Mod(Al, 16) == 0) { Set(F + 8, WindowLit, true); }   // le luci
+							// la stazione: ogni 192 una scala larga 2 che sale fino in strada
+							const int32 Sa = Mod(Al, 192);
+							if ((Cr - SWc / 2 == 3 || Cr - SWc / 2 == 4) && Sa < 24)
+							{
+								for (int32 z = F + 1; z <= F + 1 + Sa; ++z) { Set(z, Tile, true); }
+								for (int32 z = F + 2 + Sa; z < Gs; ++z) { Set(z, 255, true); }
+							}
+						}
+						else
+						{
+							// LA FOGNA: tubo di mattoni largo 5, alto 6, a 6..13 voxel sotto la strada
+							if (D > 3) { continue; }
+							const int32 F = Gs - 13;
+							for (int32 z = F; z <= F + 7; ++z)
+							{
+								if (D == 3 || z == F || z == F + 7) { Set(z, (Hash01(Hash3(X, Y, z, Seed ^ 0x5E3u)) < 0.15f) ? Moss : Brick, false); }
+								else { Set(z, 255, true); }
+							}
+							if (D <= 1) { Set(F + 1, ToxicGoo, true); }   // il rigagnolo
+							// una scala che sale in strada (il tombino)
+							const int32 Sa = Mod(Al, 96);
+							if (Cr - SWc / 2 == 2 && Sa < 12)
+							{
+								for (int32 z = F + 1; z <= F + 1 + Sa; ++z) { Set(z, Concrete, true); }
+								for (int32 z = F + 2 + Sa; z < Gs; ++z) { Set(z, 255, true); }
+							}
+						}
+					}
+					// IL NIDO DI RAGNO: in qualche lotto, nella fogna lungo la strada, una caverna di ragnatela con le uova
+					if (Hash01(Hash(AX, AY, Seed ^ 0x9E57u)) < 0.2f)
+					{
+						const float Cx = BX + SWx / 2 + 0.5f, Cy = BY + SWy + 20.5f, Cz = Gs - 10.f;
+						const float Dx = (X + 0.5f - Cx) / 6.5f, Dy = (Y + 0.5f - Cy) / 6.5f;
+						const float Q2 = Dx * Dx + Dy * Dy;
+						if (Q2 < 1.f)
+						{
+							for (int32 z = Gs - 17; z <= Gs - 4; ++z)
+							{
+								const float Dz = (z + 0.5f - Cz) / 5.5f;
+								const float Q = Q2 + Dz * Dz;
+								if (Q >= 1.f) { continue; }
+								const uint32 Hn = Hash3(X, Y, z, Seed ^ 0x9E58u);
+								if (Q > 0.72f) { Set(z, Hash01(Hn) < 0.55f ? WebDense : (Hash01(Hn) < 0.8f ? Chitin : BoneRib), true); }
+								else if (Dz < -0.55f) { Set(z, Hash01(Hn) < 0.25f ? EggGlow : WebDense, true); }   // il fondo: le uova
+								else { Set(z, (Hash01(Hn) < 0.06f) ? Web : 255, true); }                            // fili tesi nel vuoto
+							}
+						}
+					}
+					for (int32 k = 0; k < 48; ++k)
+					{
+						if (Put[k]) { At(Col, Gs - UBase + k) = Put[k] == 255 ? (uint8)0 : Put[k]; }
+					}
+				}
+			}
+
 			// --- i cavalcavia ---
 			for (int32 Way = 0; Way < 2; ++Way)
 			{
@@ -824,6 +993,7 @@ namespace EyeTerra
 			const bool bOpenAir = Lo.bStreets && Lo.Collapsed < 0.4f;   // nei distretti niente ostacoli in strada
 			const bool bAlive = Lo.Capital < 3;
 			const uint8 LotStyle = B.bValid ? B.Style : Style;
+			const int32 SWx = StreetW(AX + i - 1), SWy = StreetW(AY + j - 1);   // (Claude di Simo) i viali
 			FRng Rn(Lo.Seed * 7919u + 13u);
 
 			// i lastroni sopra le macerie
@@ -949,7 +1119,7 @@ namespace EyeTerra
 				{
 					const bool bX = (k & 1) != 0;
 					const int32 Al = SW + 9 + (k / 2) * 24;
-					const FVector P(Lx + (bX ? Al : SW) + 0.5f, Ly + (bX ? SW : Al) + 0.5f, G);
+					const FVector P(Lx + (bX ? Al : SWx) + 0.5f, Ly + (bX ? SWy : Al) + 0.5f, G);
 					const FVector Arm = bX ? FVector(0, -1, 0) : FVector(-1, 0, 0);
 					const float Q = Rn.F();
 					const uint8 Bulb = Rn.F() < 0.3f ? Lamp : GlassDark;
@@ -982,7 +1152,7 @@ namespace EyeTerra
 						else { Box(St, X1, Y1, G, bX ? 1 : 4, bX ? 4 : 1, 2, Concrete); St.Put(X1, Y1, G + 2, Rebar); }
 					}
 				}
-				if (Rn.F() < 0.3f) { const int32 Tx = Rn.I(SW, SW + 1), Ty = Rn.I(SW + 4, 60); DryTree(St, FVector(Lx + Tx + 0.5f, Ly + Ty + 0.5f, G), Rn, Bark, 0); }
+				if (Rn.F() < 0.3f) { const int32 Tx = Rn.I(SWx, SWx + 1), Ty = Rn.I(SW + 4, 60); DryTree(St, FVector(Lx + Tx + 0.5f, Ly + Ty + 0.5f, G), Rn, Bark, 0); }
 				// l'insegna caduta in mezzo alla strada, ancora accesa a pezzi
 				if (Rn.F() < 0.16f)
 				{
@@ -994,10 +1164,10 @@ namespace EyeTerra
 			else if (LotStyle == 1)
 			{
 				// --- L'ANELLO attorno alla guglia (rotto), tenuto da due bracci ---
-				if (B.bValid && B.Height > 60 && Rn.F() < 0.4f)
+				for (int32 Rg = bAlive ? 3 : 1; Rg > 0; --Rg) if (B.bValid && B.Height > 60 && Rn.F() < (bAlive ? 0.95f : 0.4f))   // (Claude di Simo) la capitale d'oro: anelli enormi, uno sopra l'altro
 				{
 					const int32 Zr = (int32)(B.Height * Rn.R(0.35f, 0.6f));
-					const float Rad = HalfAt(B, Zr) + Rn.R(5.f, 9.f), Ti = Rn.R(-0.25f, 0.25f), G0 = Rn.R(0.05f, 0.5f), Gw = bAlive ? 0.02f : Rn.R(0.12f, 0.45f);
+					const float Rad = HalfAt(B, Zr) + Rn.R(5.f, 9.f) + (bAlive ? 6.f + Rg * 4.f : 0.f), Ti = Rn.R(-0.25f, 0.25f), G0 = Rn.R(0.05f, 0.5f), Gw = bAlive ? 0.02f : Rn.R(0.12f, 0.45f);
 					const FVector C((B.Min.X + B.Max.X + 1) * 0.5f, (B.Min.Y + B.Max.Y + 1) * 0.5f, B.Ground + Zr);
 					if (Ru.Keep(C.X, C.Y, C.Z) > 4.f)
 					{
@@ -1051,23 +1221,24 @@ namespace EyeTerra
 					const bool bX = Rn.F() < 0.5f;
 					const int32 Al = Rn.I(SW + 3, 60);
 					const uint8 Leaf = Rn.F() < 0.75f ? LeafGold : 0;
-					DryTree(St, FVector(Lx + (bX ? Al : SW) + 0.5f, Ly + (bX ? SW : Al) + 0.5f, G), Rn, Bark, Leaf);
+					DryTree(St, FVector(Lx + (bX ? Al : SWx) + 0.5f, Ly + (bX ? SWy : Al) + 0.5f, G), Rn, Bark, Leaf);
 				}
 				if (Rn.F() < 0.4f)
 				{
 					const int32 Hh = Rn.I(7, 13);
-					for (int32 z = 0; z < Hh; ++z) { const int32 Sz = z < Hh - 4 ? 3 : 1; Box(St, Lx + SW - (Sz / 2) + 1, Ly + SW - (Sz / 2) + 1, G + z, Sz, Sz, 1, z % 5 == 4 ? Gold : MarbleOld); }
-					St.Put(Lx + SW + 1, Ly + SW + 1, G + Hh, Rn.F() < 0.5f ? HaloGold : Gold);
+					for (int32 z = 0; z < Hh; ++z) { const int32 Sz = z < Hh - 4 ? 3 : 1; Box(St, Lx + SWx - (Sz / 2) + 1, Ly + SWy - (Sz / 2) + 1, G + z, Sz, Sz, 1, z % 5 == 4 ? Gold : MarbleOld); }
+					St.Put(Lx + SWx + 1, Ly + SWy + 1, G + Hh, Rn.F() < 0.5f ? HaloGold : Gold);
 				}
 			}
 			else
 			{
 				// --- FILI E PONTI DI RAGNATELA fra le torri, coi bozzoli appesi ---
+				const uint8 WebT = bAlive ? WebDense : Web;   // (Claude di Simo) nella capitale la ragnatela e' fitta
 				for (int32 Way = 0; Way < 4; ++Way)
 				{
 					const int32 i2 = i + (Way == 1 ? 0 : (Way == 3 ? -1 : 1)), j2 = j + (Way == 0 ? 0 : 1);   // anche in diagonale
 					const int32 Wires = Rn.I(1, 4);
-					const bool bBridge = Rn.F() < 0.45f && Way < 2;
+					const bool bBridge = Rn.F() < (bAlive ? 0.9f : 0.45f) && Way < 2;   // (Claude di Simo) la capitale verde: ponti di ragnatela dappertutto
 					FRng Rw((uint32)Rn.I(1, 1 << 20) * 31u + 5u);
 					if (i2 > 2 || i2 < 0 || j2 > 2 || !B.bValid || !L[j2][i2].B.bValid || L[j2][i2].B.Style != 2) { continue; }
 					const FBuilding& O = L[j2][i2].B;
@@ -1084,21 +1255,21 @@ namespace EyeTerra
 					{
 						const int32 Za = 10 + (int32)(Rw.F() * FMath::Max(1, B.Height - 16)), Zb = 10 + (int32)(Rw.F() * FMath::Max(1, O.Height - 16));
 						const float Sag = Rw.R(2.f, 9.f);
-						const bool bPod = Rw.F() < 0.35f;
+						const bool bPod = Rw.F() < (bAlive ? 0.75f : 0.35f);
 						const float PodT = Rw.R(0.3f, 0.7f), PodR = Rw.R(1.6f, 3.f), Drop = Rw.R(3.f, 8.f);
 						FVector A, C;
 						if (!Hook(j, i, B, Ca, Dir, Za, A) || !Hook(j2, i2, O, Cb, -Dir, Zb, C)) { continue; }
-						Hang(A, C, Sag, 0.f, 1.f, [&](const FVector& P, float) { PutAt(P, Web, false); });
+						Hang(A, C, Sag, 0.f, 1.f, [&](const FVector& P, float) { PutAt(P, WebT, false); });
 						// i fili che si aprono a ventaglio sull'attacco
-						for (int32 f = -1; f <= 1; f += 2) { const FVector Q = FMath::Lerp(A, C, 0.22f) - FVector(0, 0, Sag * 0.7f); St.Line(A + FVector(0, 0, f * 5.f), Q, 0.4f, Web); }
+						for (int32 f = -1; f <= 1; f += 2) { const FVector Q = FMath::Lerp(A, C, 0.22f) - FVector(0, 0, Sag * 0.7f); St.Line(A + FVector(0, 0, f * 5.f), Q, 0.4f, WebT); }
 						if (bPod)
 						{
 							FVector P = FMath::Lerp(A, C, PodT);
 							P.Z -= Sag * 4.f * PodT * (1.f - PodT);
 							const FVector Q = P - FVector(0, 0, Drop + PodR);
 							if (Q.Z - PodR < G + 4.f) { continue; }
-							St.Line(P, P - FVector(0, 0, Drop), 0.4f, Web);
-							St.Sphere(Q, PodR, [&](const FVector& D, float Ll) { return (uint8)(Ll < PodR - 1.f ? EggGlow : (Mod(FMath::FloorToInt(D.Z * 2.f) + FMath::FloorToInt(D.X * 2.f), 3) == 0 ? EggGlow : Web)); });
+							St.Line(P, P - FVector(0, 0, Drop), 0.4f, WebT);
+							St.Sphere(Q, PodR, [&](const FVector& D, float Ll) { return (uint8)(Ll < PodR - 1.f ? EggGlow : (Mod(FMath::FloorToInt(D.Z * 2.f) + FMath::FloorToInt(D.X * 2.f), 3) == 0 ? EggGlow : WebT)); });
 						}
 					}
 					if (bBridge)
@@ -1110,9 +1281,9 @@ namespace EyeTerra
 						const FVector T(-Dir.Y, Dir.X, 0.f);
 						Hang(A, C, 4.f, 0.f, bCut ? 0.42f : 1.f, [&](const FVector& P, float F)
 						{
-							for (float t = -2.f; t <= 2.01f; t += 0.5f) { PutAt(P + T * t, Web, false); }
+							for (float t = -2.f; t <= 2.01f; t += 0.5f) { PutAt(P + T * t, WebT, false); }
 							const bool bPost = ((int32)(F * 40.f)) % 5 == 0;
-							for (float s = -2.5f; s <= 2.6f; s += 5.f) { PutAt(P + T * s + FVector(0, 0, 2), Web, false); if (bPost) { PutAt(P + T * s + FVector(0, 0, 1), BoneWall, false); } }
+							for (float s = -2.5f; s <= 2.6f; s += 5.f) { PutAt(P + T * s + FVector(0, 0, 2), WebT, false); if (bPost) { PutAt(P + T * s + FVector(0, 0, 1), BoneWall, false); } }
 						});
 					}
 				}
@@ -1120,7 +1291,7 @@ namespace EyeTerra
 				// --- UOVA luminose ai piedi delle torri e negli angoli ---
 				for (int32 k = Rn.I(1, 3); k > 0; --k)
 				{
-					const float Qx = Rn.R(SW, SW + 3.f), Qy = Rn.R(SW + 2.f, 60.f);
+					const float Qx = Rn.R(SWx, SWx + 3.f), Qy = Rn.R(SW + 2.f, 60.f);
 					for (int32 e = Rn.I(2, 5); e > 0; --e)
 					{
 						const float Re = Rn.R(0.9f, 2.f), Ex = Rn.R(-3.f, 3.f), Ey = Rn.R(-3.f, 3.f);
@@ -1135,7 +1306,7 @@ namespace EyeTerra
 					for (int32 n = 0; n < 3; ++n)
 					{
 						const float Rad = 10.f + Rn.R(0.f, 2.f), Qc = Rn.F(), Cut = Qc < 0.4f ? 0.4f + Qc : 1.f;
-						const FVector C(bX ? Lx + Al + n * 7 : Lx + 7.f, bX ? Ly + 7.f : Ly + Al + n * 7, G - 2);
+						const FVector C(bX ? Lx + Al + n * 7 : Lx + SWx * 0.5f, bX ? Ly + SWy * 0.5f : Ly + Al + n * 7, G - 2);
 						const FVector S1 = bX ? FVector(0, 1, 0) : FVector(1, 0, 0);
 						FVector Prev = C + S1 * Rad;
 						for (int32 s = 1; s <= 12 && s / 12.f <= Cut; ++s)
@@ -1145,6 +1316,111 @@ namespace EyeTerra
 							St.Line(Prev, P, 1.f, BoneWall);
 							Prev = P;
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------
+	// (Claude di Simo) LE BOMBE ENORMI: conche di 50..150 m dove tutto e' stato spazzato via; i palazzi sul bordo
+	// restano tagliati di netto e bruciati, attorno un argine di macerie. Mai sui distretti di guerra, sulle capitali,
+	// sui luoghi (basi, forti, avamposti) e sull'acqua.
+	// ------------------------------------------------------------------
+	static FRWLock GBigLock;
+	static TMap<uint64, FGenerator::FBigCrater> GBig;
+
+	FGenerator::FBigCrater FGenerator::BigCrater(int32 MX, int32 MY) const
+	{
+		const uint64 Key = ((uint64)(uint32)(MX + 100000) << 40) ^ ((uint64)(uint32)(MY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
+		{
+			FReadScopeLock Rl(GBigLock);
+			if (const FBigCrater* Hit = GBig.Find(Key)) { return *Hit; }
+		}
+		FBigCrater K;
+		[&]()
+		{
+			const uint32 H = Hash(MX, MY, Seed ^ 0xB16Bu);
+			if (Hash01(H) > 0.45f) { return; }
+			const float R = 50.f + FMath::Pow(Hash01(H * 3u), 1.5f) * 100.f;
+			const int32 Cx = MX * BigCraterCell + (int32)(R + Hash01(H * 5u) * (BigCraterCell - 2.f * R));
+			const int32 Cy = MY * BigCraterCell + (int32)(R + Hash01(H * 7u) * (BigCraterCell - 2.f * R));
+			if (EdgeDistance(Cx, Cy) < EdgeSea + R + 60.f) { return; }
+			const FColumnSample S = Sample(Cx, Cy);
+			if (S.Sprawl < 0.5f || S.CityWeight > 0.f || S.StreetZ < WaterLevel + 2) { return; }
+			for (int32 k = 0; k < 8; ++k)
+			{
+				const float A = k * PI / 4.f;
+				const FColumnSample Q = Sample(Cx + (int32)(FMath::Cos(A) * R), Cy + (int32)(FMath::Sin(A) * R));
+				if (Q.CityWeight > 0.f || Q.Urban < 0.5f || FMath::Abs(Q.StreetZ - S.StreetZ) > 12) { return; }
+			}
+			if (FCity C; FindCity(Cx, Cy, C) && FVector2f(Cx - C.Center.X, Cy - C.Center.Y).Size() < C.Radius + R + 40.f) { return; }
+			TArray<FPlace> Places;
+			PlacesNear(Cx, Cy, (int32)R + 160, Places);
+			for (const FPlace& P : Places)
+			{
+				if (P.Type == EPlace::Metro || P.Type == EPlace::Supermarket) { continue; }
+				if (FVector2f(P.Center.X - Cx, P.Center.Y - Cy).Size() < R * 1.4f + P.Radius + 40.f) { return; }
+			}
+			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); if (FVector2f(Sh.X - Cx, Sh.Y - Cy).Size() < R + 120.f) { return; } }
+			K.C = FVector2f(Cx + 0.5f, Cy + 0.5f);
+			K.R = R;
+			K.Ground = S.StreetZ;
+		}();
+		FWriteScopeLock Wl(GBigLock);
+		if (GBig.Num() > 40000) { GBig.Reset(); }
+		return GBig.Add(Key, K);
+	}
+
+	void FGenerator::CarveBigCraters(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const
+	{
+		constexpr int32 Reach = 215;   // 150 * 1.4 e un po'
+		const int32 M0x = FloorDiv(X0 - Reach, BigCraterCell), M1x = FloorDiv(X0 + ChunkSize + Reach, BigCraterCell);
+		const int32 M0y = FloorDiv(Y0 - Reach, BigCraterCell), M1y = FloorDiv(Y0 + ChunkSize + Reach, BigCraterCell);
+		for (int32 my = M0y; my <= M1y; ++my)
+		for (int32 mx = M0x; mx <= M1x; ++mx)
+		{
+			const FBigCrater K = BigCrater(mx, my);
+			if (K.R <= 0.f) { continue; }
+			const float Out2 = K.R * 1.45f;
+			if (K.C.X + Out2 < X0 || K.C.X - Out2 > X0 + ChunkSize || K.C.Y + Out2 < Y0 || K.C.Y - Out2 > Y0 + ChunkSize) { continue; }
+			for (int32 ly = 0; ly < ChunkSize; ++ly)
+			for (int32 lx = 0; lx < ChunkSize; ++lx)
+			{
+				const int32 X = X0 + lx, Y = Y0 + ly;
+				const float D = FVector2f(X + 0.5f - K.C.X, Y + 0.5f - K.C.Y).Size() / K.R + N2(X / 11.f, Y / 11.f) * 0.05f;
+				if (D >= 1.45f) { continue; }
+				uint8* Col = Out + lx + ly * ChunkSize;
+				const uint32 CH = Hash(X, Y, Seed ^ 0xB0B0u);
+				if (D < 1.f)
+				{
+					// la conca: tutto quello che c'era sopra (strade, palazzi, macerie) non c'e' piu'
+					const int32 Floor = FMath::Max(4, K.Ground - FMath::RoundToInt((1.f - D * D) * K.R * 0.32f));
+					for (int32 z = Floor; z < WorldHeight - 1; ++z) { At(Col, z) = 0; }
+					At(Col, Floor - 1) = (D < 0.22f && Hash01(CH) < 0.3f) ? Ember : (D < 0.65f || Hash01(CH * 3u) < 0.5f ? Scorched : Rubble);
+					At(Col, Floor - 2) = Scorched;
+					// qualche lastrone piantato nella conca
+					if (D > 0.3f && D < 0.9f && Hash01(Hash(X / 5, Y / 5, Seed ^ 0xB0B1u)) < 0.06f && Mod(X, 5) < 3 && Mod(Y, 5) < 2)
+					{
+						const int32 Hs = 2 + (int32)(Hash01(Hash(X / 5, Y / 5, Seed ^ 0xB0B2u)) * 5.f);
+						for (int32 z = 0; z < Hs; ++z) { At(Col, Floor + z) = (z == Hs - 1 && Hash01(CH * 5u) < 0.4f) ? Rebar : ConcreteDark; }
+					}
+				}
+				else
+				{
+					// l'argine di macerie, e i muri del bordo bruciati
+					const float Up = FMath::Max(0.f, 1.f - FMath::Abs(D - 1.1f) / 0.3f) * K.R * 0.07f * (0.8f + 0.4f * N2(X / 4.f, Y / 4.f));
+					const int32 G = Samples[lx + ly * ChunkSize].CityWeight > 0.5f ? Samples[lx + ly * ChunkSize].CityGround : FMath::Max(Samples[lx + ly * ChunkSize].StreetZ, K.Ground);
+					for (int32 z = 0; z < FMath::RoundToInt(Up); ++z)
+					{
+						uint8& V = At(Col, G + z);
+						if (!V) { V = (Hash01(CH + z * 17u) < 0.6f) ? Rubble : Scorched; }
+					}
+					const float Burn = 1.f - (D - 1.f) / 0.45f;
+					for (int32 z = G; z < FMath::Min(G + 90, WorldHeight - 1); ++z)
+					{
+						uint8& V = At(Col, z);
+						if (V && V != Rubble && Hash01(CH * 7u + z * 131u) < Burn * 0.55f) { V = Scorched; }
 					}
 				}
 			}

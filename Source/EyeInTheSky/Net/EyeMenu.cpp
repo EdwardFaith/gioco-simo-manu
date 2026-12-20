@@ -1,5 +1,6 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyeIntro.h"
 #include "Net/EyeCharPreview.h"
 #include "Terra/EyeTerraItems.h"
 #include "Net/EyeNet.h"
@@ -223,7 +224,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 		{
 			int32 Pw[4];
 			GetStartPowers(Pw);
-			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1));
+			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)));
 			const FVector F = CP->GetFocus();
 			const FVector CamPos = F + FVector(540.f, 0.f, 45.f);
 			const FVector Fwd = (F - CamPos).GetSafeNormal();
@@ -237,6 +238,17 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 	else if (AEyeCharPreview* Old = AEyeCharPreview::Find(PC->GetWorld()))
 	{
 		Old->Destroy();
+	}
+	// (Claude di Simo) IL MENU NELLA CASA DIROCCATA accanto al campo dei generali (la missione iniziale)
+	{
+		FVector IP;
+		FRotator IR;
+		if (AEyeIntro::GetMenuView(PC, IP, IR))
+		{
+			MenuCam->SetActorLocationAndRotation(IP, IR);
+			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
+			return;
+		}
 	}
 	// con la nave: le gira intorno da fuori; senza (partita nuova, si nasce nel bunker): alta sul paesaggio
 	const float Dist = bShip ? 6500.f : 14000.f;
@@ -373,12 +385,16 @@ void SEyeMenu::ShowPage(EPage P)
 
 	case EPage::NewGame:
 		AddFactionPicker();
+		// (Claude di Simo) LA MISSIONE INIZIALE (nave rubata, schianto, i tre generali): si puo' saltare
+		Add(Button(GetSetting(TEXT("Intro"), 1) ? LOCTEXT("IntroOn", "MISSIONE INIZIALE: SI'") : LOCTEXT("IntroOff", "MISSIONE INIZIALE: NO"),
+			[this]() { SetSetting(TEXT("Intro"), GetSetting(TEXT("Intro"), 1) ? 0 : 1); ShowPage(EPage::NewGame); }));
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 8)[SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim).Text(GetSetting(TEXT("Intro"), 1) ? LOCTEXT("IntroOnD", "Rubi una nave, ti schianti nel campo dei tre generali morti e scegli li' la fazione (prendendo il corpo di uno).") : LOCTEXT("IntroOffD", "Si comincia subito nella capitale della fazione scelta qui sopra."))];
 		AddNewGameSetup();
 		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { Resume(); })]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Host", "OSPITA"), [this]() { if (UEyeSessions* S = Sessions()) { S->Host(); } })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); Resume(); })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
 			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })]
 		];
 		break;
@@ -582,6 +598,7 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		static float CT = 0.f;
 		static int32 Step = 0;
 		static int32 SavedClass = 1, SavedOutfit = 0, SavedP[4] = { 1, 4, 5, 8 };
+		static int32 SavedFac = 0, SavedMark = 0;
 		CT += Dt;
 		static const int32 Classes[4] = { EyeClass::Medic, EyeClass::LightAssault, EyeClass::Engineer, EyeClass::Max };
 		static const int32 Outfits[4] = { 0, 1, 2, 4 };
@@ -590,6 +607,8 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		{
 			SavedClass = GetSetting(TEXT("Class"), 1);
 			SavedOutfit = GetSetting(TEXT("Outfit"), 0);
+			SavedFac = GetSetting(TEXT("Faction"), 0);
+			SavedMark = GetSetting(TEXT("Mark"), 0);
 			GetStartPowers(SavedP);
 			SetSetting(TEXT("StartPower0"), EyeItems::P_Fire); SetSetting(TEXT("StartPower1"), EyeItems::P_Frost);
 			SetSetting(TEXT("StartPower2"), EyeItems::P_Bolt); SetSetting(TEXT("StartPower3"), EyeItems::P_Swarm);
@@ -600,7 +619,7 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		else if (Step >= 1 && Step <= 8 && CT > 1.6f)
 		{
 			const int32 I = (Step - 1) / 2;
-			if (Step % 2 == 1) { SetSetting(TEXT("Class"), Classes[I]); SetSetting(TEXT("Outfit"), Outfits[I]); }
+			if (Step % 2 == 1) { SetSetting(TEXT("Class"), Classes[I]); SetSetting(TEXT("Outfit"), Outfits[I]); SetSetting(TEXT("Mark"), 1 + I % 3); if (UEyeSessions* Se = Sessions()) { Se->SetFaction(I % 3); } ShowPage(EPage::NewGame); }   // (Claude di Simo) anche fazione e segno
 			else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeChar_%s"), Names[I]), true, false); UE_LOG(LogTemp, Display, TEXT("EyeCharTest: foto %s"), Names[I]); }
 			++Step;
 			CT = Step % 2 == 0 ? 0.f : 1.2f;   // dopo il cambio aspetta, dopo la foto passa subito al prossimo
@@ -609,6 +628,8 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		{
 			SetSetting(TEXT("Class"), SavedClass);
 			SetSetting(TEXT("Outfit"), SavedOutfit);
+			SetSetting(TEXT("Mark"), SavedMark);
+			if (UEyeSessions* Se = Sessions()) { Se->SetFaction(SavedFac); }
 			for (int32 k = 0; k < 4; ++k) { SetSetting(*FString::Printf(TEXT("StartPower%d"), k), SavedP[k]); }
 			UE_LOG(LogTemp, Display, TEXT("EyeCharTest: fine, scelte rimesse com'erano"));
 			FGenericPlatformMisc::RequestExit(false);
@@ -730,7 +751,7 @@ void SEyeMenu::AddFactionPicker()
 			SNew(SButton)
 			.ButtonColorAndOpacity_Lambda([this, f]() { UEyeSessions* S = Sessions(); return (S && S->GetFaction() == f) ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
 			.ContentPadding(FMargin(12.f, 6.f))
-			.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } return FReply::Handled(); })
+			.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } if (Page == EPage::NewGame || Page == EPage::JoinSetup) { ShowPage(Page); } return FReply::Handled(); })
 			[
 				SNew(STextBlock)
 				.Text(FText::FromString(EyeFaction::Name(f)))
@@ -748,8 +769,8 @@ void SEyeMenu::AddFactionPicker()
 		{
 			UEyeSessions* S = Sessions();
 			const int32 F = S ? S->GetFaction() : 0;
-			const TCHAR* Desc = F == EyeFaction::Fnord ? TEXT("I FNORD: INSETTI ALIENI. CHITINA, ALI, OCCHI ROSSI.")
-				: (F == EyeFaction::Faithful ? TEXT("I FEDELI: TONACHE CHIARE E ORO. CREDONO ANCORA.") : TEXT("I SEGUACI DELL'OCCHIO: NERO E ROSSO, L'OCCHIO SUL PETTO."));
+			const TCHAR* Desc = F == EyeFaction::Fnord ? TEXT("I FNORD (VERDI): RAGNI DI CHITINA, TORRI D'OSSA, RAGNATELE. SALTO ALTISSIMO; CAMMINA CONTRO UN MURO PER ARRAMPICARTI.")
+				: (F == EyeFaction::Faithful ? TEXT("I FEDELI (ORO): MARMO BIANCO E ORO, ANELLI D'OCCHI. TIENI SPAZIO IN ARIA PER FLUTTUARE, PIANO, VERSO L'ALTO.") : TEXT("I SEGUACI DELL'OCCHIO (ROSSI): CARNE E METALLO ROSSO, ALI NERE, L'OCCHIO SUL PETTO. SALTO LUNGO; TIENI SPAZIO IN ARIA PER PLANARE."));
 			return FText::FromString(Desc);
 		})
 		.Font(Font(12, false)).ColorAndOpacity(Dim)
@@ -787,6 +808,18 @@ void SEyeMenu::AddNewGameSetup()
 			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
 			.Text_Lambda([]() { return FText::FromString(EyeOutfits::Get(GetSetting(TEXT("Outfit"), 0)).Desc); })
 		];
+	}
+	// (Claude di Simo) L'EDITOR DEL CORPO E' DIVERSO PER OGNI FAZIONE: il segno (ali, aureola, zampe da ragno...)
+	{
+		const int32 Fac = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, (int32)EyeFaction::Count - 1);
+		static const TCHAR* Title[3] = { TEXT("IL SEGNO DEI SEGUACI DELL'OCCHIO (ROSSI): CARNE E ALI"), TEXT("IL SEGNO DEI FEDELI (ORO): LUCE E PIUME"), TEXT("IL SEGNO DEI FNORD (VERDI): CHITINA E ZAMPE") };
+		Small(Title[FMath::Clamp(Fac, 0, 2)], EyeFaction::Color(Fac) * 0.7f + FLinearColor(0.3f, 0.3f, 0.3f), 15);
+		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+		for (int32 m = 0; m < EyeMarks::Num; ++m)
+		{
+			Row->AddSlot()[Pick(EyeMarks::Name(Fac, m), [m]() { return GetSetting(TEXT("Mark"), 0) == m; }, [m]() { SetSetting(TEXT("Mark"), m); }, m == 0 ? FLinearColor(0.6f, 0.55f, 0.5f) : EyeFaction::Color(Fac) * 0.6f + FLinearColor(0.4f, 0.4f, 0.4f))];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Row];
 	}
 	// (Claude di Simo) IL VISORE DA PILOTA: senza non si guidano le navi; gli altri lo vedono sulla tua faccia
 	Small(TEXT("IL VISORE DA PILOTA (SERVE PER GUIDARE LE NAVI)"), Dim, 15);
@@ -894,9 +927,9 @@ void SEyeMenu::AddControls()
 	};
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
-		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
+		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
-		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del ragno: zaino, classe, arsenale...") },
+		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, classe, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti sbloccati") },

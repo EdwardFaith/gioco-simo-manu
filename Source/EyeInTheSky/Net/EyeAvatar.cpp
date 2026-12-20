@@ -154,7 +154,8 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 {
 	Outfit = InOutfit;
 	Class = InClass;
-	Visor = InVisor;
+	Visor = InVisor & 15;
+	Mark = (InVisor >> 4) & 15;   // (Claude di Simo) il segno della fazione (EyeMarks::Pack)
 	Owner = InOwner;
 	if (!Owner || !Parent || Root)
 	{
@@ -193,6 +194,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	BuildGuns();
 	if (Class >= 0) { BuildGear(); }
 	if (Visor > 0) { BuildVisor(); }
+	if (Mark > 0) { BuildMark(); }
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -676,5 +678,99 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	if (ShownGun == 3 && Gun[3])
 	{
 		Gun[3]->SetRelativeRotation(FRotator(Pick * 60.f, 0.f, 0.f));
+	}
+}
+
+// (Claude di Simo) IL SEGNO DELLA FAZIONE: l'editor del corpo e' diverso per ogni fazione (vedi EyeMenu, EyeCharPreview).
+const TCHAR* EyeMarks::Name(int32 Faction, int32 Mark)
+{
+	static const TCHAR* N[3][Num] = {
+		{ TEXT("NIENTE"), TEXT("ALI DI PIPISTRELLO"), TEXT("CORNA E VENE"), TEXT("L'OCCHIO SUL PETTO") },
+		{ TEXT("NIENTE"), TEXT("AUREOLA D'ORO"), TEXT("ALI DI PIUME"), TEXT("ANELLO D'OCCHI") },
+		{ TEXT("NIENTE"), TEXT("ZAMPE DA RAGNO"), TEXT("MANDIBOLE"), TEXT("BOZZOLI SULLA SCHIENA") } };
+	return N[FMath::Clamp(Faction, 0, 2)][FMath::Clamp(Mark, 0, Num - 1)];
+}
+
+// Le giunture: Root ai piedi (la faccia guarda +X), il collo a 155 cm, le spalle (AimRoot) a 148 cm.
+void FEyeAvatar::BuildMark()
+{
+	if (!Root || !Neck || !AimRoot) { return; }
+	auto Neon = [](UStaticMeshComponent* C, const FLinearColor& Col, float P) { if (C) { EyeAssets::ApplyNeon(C, Col, P); } };
+	switch (Faction * 10 + Mark)
+	{
+	case 1:   // SEGUACI: ali di pipistrello (membrana nera, dita d'osso rosse)
+		for (const float S : { -1.f, 1.f })
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float A = 20.f + k * 22.f;
+				Part(AimRoot, Cyl, FVector(-16, S * (20.f + k * 9.f), 8.f + k * 6.f), FVector(2.2f, 2.2f, 62.f - k * 10.f), 0x5a1010, 0.5f, 0.2f, FRotator(0, 0, S * (-A - 25.f)));
+			}
+			Part(AimRoot, Cube, FVector(-18, S * 40.f, 4.f), FVector(1.5f, 58.f, 46.f), 0x0c0a0a, 0.9f, 0.f, FRotator(0, S * -12.f, S * -18.f));
+		}
+		break;
+	case 2:   // SEGUACI: corna e vene rosse sul collo
+		for (const float S : { -1.f, 1.f })
+		{
+			Part(Neck, Cyl, FVector(2, S * 8.f, 30), FVector(3.5f, 3.5f, 14.f), 0x1a1210, 0.5f, 0.1f, FRotator(-20.f, 0, S * -25.f));
+			Part(Neck, Cyl, FVector(-2, S * 13.f, 40), FVector(2.2f, 2.2f, 12.f), 0x2a0606, 0.5f, 0.1f, FRotator(-45.f, 0, S * -40.f));
+			Neon(Part(Neck, Cube, FVector(4, S * 9.f, 0), FVector(1.f, 1.2f, 16.f), 0x600808, 0.6f, 0.f, FRotator(0, 0, S * 15.f)), FLinearColor(1.f, 0.05f, 0.02f), 0.8f);
+		}
+		break;
+	case 3:   // SEGUACI: il grande occhio sul petto, che si accende
+		Part(AimRoot, Ball, FVector(13, 0, -22), FVector(5, 20, 14), 0x2a0606, 0.5f);
+		Part(AimRoot, Ball, FVector(15, 0, -22), FVector(4, 15, 10), 0xe8e0d0, 0.3f);
+		Neon(Part(AimRoot, Ball, FVector(17, 0, -22), FVector(3, 7, 7), 0x800000), FLinearColor(1.f, 0.08f, 0.03f), 3.f);
+		break;
+	case 11:   // FEDELI: l'aureola d'oro sopra la testa
+		Neon(Part(Neck, Cyl, FVector(-4, 0, 42), FVector(30, 30, 1.6f), 0xd4a83a, 0.2f, 0.9f, FRotator(-12.f, 0, 0)), FLinearColor(1.f, 0.78f, 0.3f), 1.2f);
+		Part(Neck, Cyl, FVector(-4, 0, 42.5f), FVector(24, 24, 2.f), 0x101010, 0.5f, 0.f, FRotator(-12.f, 0, 0));
+		break;
+	case 12:   // FEDELI: ali di piume bianche
+		for (const float S : { -1.f, 1.f })
+		{
+			for (int32 k = 0; k < 5; ++k)
+			{
+				Part(AimRoot, Cube, FVector(-16.f - k, S * (22.f + k * 9.f), 14.f - k * 8.f), FVector(3.f, 9.f, 40.f - k * 4.f), k == 0 ? 0xd4a83a : 0xeae6da, 0.7f, k == 0 ? 0.8f : 0.f, FRotator(0, S * -10.f, S * (-20.f - k * 8.f)));
+			}
+		}
+		break;
+	case 13:   // FEDELI: l'anello d'occhi d'oro attorno alla testa
+		for (int32 k = 0; k < 8; ++k)
+		{
+			const float A = k * 2.f * PI / 8.f;
+			const FVector P(FMath::Cos(A) * 22.f, FMath::Sin(A) * 22.f, 22.f);
+			Part(Neck, Ball, P, FVector(6.f), 0xd4a83a, 0.2f, 0.9f);
+			Neon(Part(Neck, Ball, P + FVector(FMath::Cos(A) * 2.5f, FMath::Sin(A) * 2.5f, 0.f), FVector(2.6f), 0x302010), FLinearColor(1.f, 0.7f, 0.2f), 2.f);
+		}
+		break;
+	case 21:   // FNORD: quattro zampe da ragno che escono dalla schiena
+		for (const float S : { -1.f, 1.f })
+		{
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const float Z = 4.f - k * 18.f;
+				Part(AimRoot, Cyl, FVector(-18, S * 20.f, Z + 12.f), FVector(3.f, 3.f, 34.f), 0x10300e, 0.3f, 0.3f, FRotator(0, 0, S * (-60.f + k * 15.f)));
+				Part(AimRoot, Cyl, FVector(-20, S * 44.f, Z + 14.f), FVector(2.4f, 2.4f, 36.f), 0x8a7d5a, 0.5f, 0.1f, FRotator(0, 0, S * (35.f + k * 10.f)));
+			}
+		}
+		break;
+	case 22:   // FNORD: le mandibole davanti alla bocca
+		for (const float S : { -1.f, 1.f })
+		{
+			Part(Neck, Cyl, FVector(14, S * 5.f, 6), FVector(2.4f, 2.4f, 13.f), 0x8a7d5a, 0.4f, 0.2f, FRotator(-70.f, S * 20.f, 0));
+			Part(Neck, Ball, FVector(19, S * 2.5f, 2), FVector(3.f), 0x10300e, 0.3f, 0.3f);
+		}
+		break;
+	case 23:   // FNORD: i bozzoli (uova verdi che brillano) sulla schiena
+		for (int32 k = 0; k < 5; ++k)
+		{
+			const FVector P(-17.f - (k % 2) * 5.f, (k - 2) * 7.f, -8.f - (k % 3) * 9.f);
+			Part(AimRoot, Ball, P, FVector(10.f, 9.f, 13.f), 0xcfd8c0, 0.9f);
+			Neon(Part(AimRoot, Ball, P + FVector(-3.f, 0.f, 0.f), FVector(5.f, 5.f, 7.f), 0x204010), FLinearColor(0.3f, 1.f, 0.2f), 1.5f);
+		}
+		break;
+	default:
+		break;
 	}
 }

@@ -13,6 +13,7 @@
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeIntro.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSfx.h"
@@ -243,7 +244,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Faction = Faction;
 	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
 	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
-	P.Visor = (uint8)FMath::Clamp(Visor, 0, 254);
+	P.Visor = (uint8)EyeMarks::Pack(FMath::Clamp(Visor, 0, 15), Mark);
 	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
@@ -1185,7 +1186,7 @@ void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength,
 
 void AEyeSurvivor::ShowMessage(const FString& Text, float Seconds, bool bBig)
 {
-	Message = AEyeSpiderBot::Rename(this, Text);   // (Claude di Simo) "il ragno" diventa il compagno della tua fazione
+	Message = AEyeSpiderBot::RenameText(this, Text);   // (Claude di Simo) "il ragno" diventa il compagno della tua fazione
 	MessageTime = Seconds;
 	bMessageBig = bBig;
 }
@@ -1825,7 +1826,9 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	JumpBuffer = In.bJumpPressed ? 0.15f : JumpBuffer - Dt;
 	if (!bLocked && JumpBuffer > 0.f && CoyoteTime > 0.f && !bCrouched)
 	{
-		Vel.Z = bInWater ? 420.f : 610.f;
+		// (Claude di Simo) IL SALTO DELLA FAZIONE: i Seguaci saltano lungo, gli Fnord saltano alto come ragni
+		Vel.Z = bInWater ? 420.f : (Faction == 2 ? 860.f : 610.f);
+		if (Faction == 0 && !bInWater && In.Move.X > 0.1f) { Vel += Fwd * 520.f; }
 		JumpBuffer = 0.f;
 		CoyoteTime = 0.f;
 		bSliding = false;
@@ -1857,6 +1860,40 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	{
 		JetFuel = FMath::Min(1.f, JetFuel + Dt / 3.f);
 	}
+	// (Claude di Simo) IL MOVIMENTO DELLA FAZIONE (il jetpack dell'assalto leggero ha la precedenza finche' ha carburante)
+	FactionMove = 0;
+	const bool bJetOn = Class == EyeClass::LightAssault && JetFuel > 0.f;
+	if (!bLocked && !bInWater && !bJetOn)
+	{
+		if (Faction == 0 && !bGround && In.bJump && CoyoteTime <= 0.f && Vel.Z < -120.f)
+		{
+			// SEGUACI: le ali nere si aprono, si plana in avanti
+			Vel.Z = FMath::FInterpTo(Vel.Z, -230.f, Dt, 6.f);
+			FVector H(Vel.X, Vel.Y, 0.f);
+			H = FMath::VInterpTo(H, Fwd * FMath::Max(H.Size(), 820.f), Dt, 1.5f);
+			Vel.X = H.X; Vel.Y = H.Y;
+			FactionMove = 1;
+		}
+		else if (Faction == 1 && !bGround && In.bJump && CoyoteTime <= 0.f && FloatFuel > 0.f)
+		{
+			// FEDELI: gli anelli d'occhi sostengono il corpo, si sale piano e si fluttua
+			Vel.Z = FMath::FInterpTo(Vel.Z, 170.f, Dt, 3.5f);
+			FloatFuel = FMath::Max(0.f, FloatFuel - Dt / 4.f);
+			FactionMove = 2;
+			if (AEyeTerraFX* FFX = AEyeTerraFX::Get(this); FFX && FMath::FRand() < 0.25f) { FFX->Sparks(Feet + FVector(0, 0, 10.f), FVector(0, 0, -1), 2, FLinearColor(1.f, 0.8f, 0.35f), 160.f); }
+		}
+		else if (Faction == 2 && In.Move.X > 0.2f && !bCrouched)
+		{
+			// FNORD: contro un muro si sale come un ragno
+			const FVector Wall = Feet + Fwd * (Radius + 14.f) + FVector(0.f, 0.f, 30.f);   // sopra il pavimento: solo un muro vero
+			if (W->BoxBlocked(Wall, FVector(Radius * 0.6f, Radius * 0.6f, Height * 0.5f)))
+			{
+				Vel.Z = FMath::Max(Vel.Z, In.bSprint ? 520.f : 340.f);
+				FactionMove = 3;
+			}
+		}
+	}
+	if (bGround) { FloatFuel = FMath::Min(1.f, FloatFuel + Dt / 2.5f); }
 	Vel.Z = FMath::Max(Vel.Z, bInWater ? -500.f : -5000.f);
 	FallSpeed = Vel.Z;
 
@@ -2167,11 +2204,11 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		SelfBodyRoot->RegisterComponent();
 		AddInstanceComponent(SelfBodyRoot);
 	}
-	const int32 Look = Faction | (Outfit << 8) | (Class << 16) | (Visor << 24);
+	const int32 Look = Faction | (Outfit << 8) | (Class << 16) | (EyeMarks::Pack(Visor, Mark) << 24);
 	if (!bSelfBodyBuilt || Look != SelfBodyLook)
 	{
 		Avatar.Destroy();
-		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, Visor);
+		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, EyeMarks::Pack(Visor, Mark));
 		bSelfBodyBuilt = true;
 		SelfBodyLook = Look;
 	}
@@ -3010,6 +3047,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	{
 		// Aspetto che il mondo attorno sia pronto, poi appoggio i piedi a terra
 		ReadyWait += Dt;
+		AEyeIntro::Ensure(this);   // (Claude di Simo) la missione iniziale (solo da solo o chi ospita)
 		// il menu iniziale e' ancora aperto: si aspetta la scelta della fazione (se cambia, cambia la base)
 		{
 			const UEyeSessions* Ses = UEyeSessions::Get(this);
@@ -3020,6 +3058,13 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 				return;
 			}
 			if (Ses && Ses->GetFaction() != BirthFaction) { ChooseBirthPoint(); }
+		}
+		// (Claude di Simo) LA MISSIONE INIZIALE: prima la nave rubata e il campo dei generali, poi la base
+		if (AEyeIntro::HoldsCamp(this))
+		{
+			if (AEyeIntro::Running(this)) { bWorldReady = true; }
+			UpdateCamera(Dt);
+			return;
 		}
 		if (W && W->IsAreaReady(GetActorLocation(), 2))
 		{

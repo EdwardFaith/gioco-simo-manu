@@ -10,6 +10,15 @@ class AActor;
 class USceneComponent;
 class UStaticMeshComponent;
 
+/** (Claude di Simo) IL SEGNO DELLA FAZIONE (editor del corpo): tre per fazione, 0 = niente. Viaggia nel byte del visore
+ *  (Visor | Mark << 4), cosi' lo vedono tutti in rete senza cambiare la posa. */
+namespace EyeMarks
+{
+	constexpr int32 Num = 4;
+	EYEINTHESKY_API const TCHAR* Name(int32 Faction, int32 Mark);
+	inline int32 Pack(int32 Visor, int32 Mark) { return (Visor & 15) | ((Mark & 15) << 4); }
+}
+
 struct FEyeAvatarIn
 {
 	float Pitch = 0.f;
@@ -57,6 +66,8 @@ private:
 	void BuildGear();
 	/** (Claude di Simo) il visore da pilota (EyeVisors) sulla faccia. */
 	void BuildVisor();
+	/** (Claude di Simo) il segno della fazione (ali, aureola, zampe da ragno...). */
+	void BuildMark();
 	void BuildHuman();
 	void BuildFnord();
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
@@ -74,7 +85,7 @@ private:
 	USceneComponent* Wing[2] = { nullptr, nullptr };   // Fnord
 	TArray<USceneComponent*> AllComps;
 	int32 Faction = 0;
-	int32 Outfit = -1, Class = -1, Visor = 0;
+	int32 Outfit = -1, Class = -1, Visor = 0, Mark = 0;
 	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;
 	float SmoothSpeed = 0.f, SmoothPitch = 0.f, Breath = 0.f, Lean = 0.f;
 	USceneComponent* Gun[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };

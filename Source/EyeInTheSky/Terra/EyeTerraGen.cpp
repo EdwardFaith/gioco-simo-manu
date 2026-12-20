@@ -96,6 +96,11 @@ namespace EyeTerra
 		/* Cable        */ { FLinearColor(0.012f, 0.012f, 0.014f), 0.f, 1, ESurface::Metal },
 		/* MarbleOld    */ { FLinearColor(0.5f, 0.48f, 0.43f), 0.f, 9, ESurface::Stone },
 		/* LeafGold     */ { FLinearColor(0.55f, 0.32f, 0.05f), 0.f, 1, ESurface::Soft },
+		/* BoneRib      */ { FLinearColor(0.55f, 0.48f, 0.34f), 0.f, 6, ESurface::Stone },
+		/* WebDense     */ { FLinearColor(0.6f, 0.68f, 0.56f), 0.02f, 2, ESurface::Soft },
+		/* MarbleGold   */ { FLinearColor(0.72f, 0.62f, 0.38f), 0.02f, 9, ESurface::Stone },
+		/* Chitin       */ { FLinearColor(0.04f, 0.16f, 0.05f), 0.f, 7, ESurface::Metal },
+		/* FleshRed     */ { FLinearColor(0.32f, 0.025f, 0.02f), 0.f, 4, ESurface::Flesh },
 	};
 	static_assert(UE_ARRAY_COUNT(GBlocks) == NumBlocks, "Ogni blocco ha la sua riga");
 
@@ -148,6 +153,11 @@ namespace EyeTerra
 		case Wallpaper: return 19;
 		case Hob: return 3;
 		case LampShade: return 18;
+		case BoneRib: return 1;      // (Claude di Simo) le costole: file di ossa come mattoni
+		case WebDense: return 18;
+		case MarbleGold: return 4;
+		case Chitin: return 3;       // piastre lucide
+		case FleshRed: return 12;
 		default: return 0;
 		}
 	}
@@ -1065,9 +1075,9 @@ namespace EyeTerra
 			B.Ruin = 0.f;
 			switch (City.Capital)
 			{
-			case 0: B.Wall = (M < 0.4f) ? Cladding : (M < 0.75f ? Concrete : Hull); break;
-			case 1: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? TileWhite : Sand); break;
-			default: B.Wall = (M < 0.5f) ? Bone : (M < 0.8f ? FleshDark : ConcreteDark); break;
+			case 0: B.Wall = (M < 0.4f) ? FleshRed : (M < 0.75f ? RustMetal : Steel); break;   // (Claude di Simo) carne e metallo rosso
+			case 1: B.Wall = (M < 0.55f) ? Marble : (M < 0.85f ? MarbleGold : TileWhite); break;
+			default: B.Wall = (M < 0.45f) ? BoneRib : (M < 0.8f ? Chitin : Bone); break;   // (Claude di Simo) i blocchi nuovi
 			}
 		}
 		// le fabbriche della Edward Industries: capannoni, ciminiere, serbatoi
@@ -1793,6 +1803,7 @@ namespace EyeTerra
 
 		// --- (Claude di Manu) LA CITTA' INFINITA: palazzi spezzati, macerie, cavalcavia, insegne, guglie, ragnatele ---
 		if (bAnyCity || bAnySprawl) { StampSprawl(Out, X0, Y0, Samples); }
+		if (bAnySprawl) { CarveBigCraters(Out, X0, Y0, Samples); }   // (Claude di Simo) le bombe enormi
 
 		// --- LE MERAVIGLIE DEI PIANETI (PIANETI.md): isole sospese, alberi-mondo, scheletri di giganti ---
 		{

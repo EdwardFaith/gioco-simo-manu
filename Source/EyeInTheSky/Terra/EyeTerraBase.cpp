@@ -3598,6 +3598,7 @@ void AEyeTerraBase::ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const
 // (Claude di Simo) la prova -EyeNaveFoto (con -EyeFaction=N): la nave-casa da fianco, da prua, poi il compagno da vicino
 void AEyeTerraBase::NaveFotoTest()
 {
+	CittaFotoTest();
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFoto"));
 	if (!bOn || Shipyard == INDEX_NONE) { return; }
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -3638,4 +3639,119 @@ void AEyeTerraBase::NaveFotoTest()
 		++Ph;
 	}
 	else if (Ph == 6 && Time > 55.f) { FPlatformMisc::RequestExit(false); ++Ph; }
+}
+
+// (Claude di Simo) la prova -EyeCittaFoto: un cratere enorme visto dall'alto, poi la capitale della tua fazione dall'alto
+void AEyeTerraBase::CittaFotoTest()
+{
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeCittaFoto"));
+	if (!bOn) { return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Me || !W) { return; }
+	static int32 Ph = 0;
+	const float V = EyeTerra::VoxelSize;
+	static FVector Start = FVector::ZeroVector;
+	static FIntPoint Lot(0, 0);
+	if (Start.IsZero() && Time > 40.f) { Start = Me->GetActorLocation(); }
+	auto Look = [&](const FVector& From, const FVector& At)
+	{
+		Me->SetRiding(true);   // niente gravita': resta lassu' mentre il mondo si carica
+		Me->Teleport(From);
+		const FRotator R = (At - From).Rotation();
+		Me->SetView(R.Yaw, R.Pitch);
+	};
+	if (Ph == 0 && Time > 40.f)
+	{
+		const FVector P = Me->GetActorLocation() / V;
+		const int32 Cell = EyeTerra::FGenerator::BigCraterCell;
+		const int32 PX = EyeTerra::FloorDiv((int32)P.X, Cell), PY = EyeTerra::FloorDiv((int32)P.Y, Cell);
+		EyeTerra::FGenerator::FBigCrater Best;
+		float BestD = 1e9f;
+		int32 N = 0;
+		for (int32 y = PY - 8; y <= PY + 8; ++y)
+		for (int32 x = PX - 8; x <= PX + 8; ++x)
+		{
+			const EyeTerra::FGenerator::FBigCrater K = W->GetGen().BigCrater(x, y);
+			if (K.R <= 0.f) { continue; }
+			++N;
+			const float D = FVector2f(K.C.X - P.X, K.C.Y - P.Y).Size();
+			if (D < BestD) { BestD = D; Best = K; }
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: %d crateri enormi qui attorno; il piu' vicino a %.0f m, raggio %.0f m"), N, BestD * V / 100.f, Best.R * V / 100.f);
+		if (Best.R > 0.f)
+		{
+			const FVector C(Best.C.X * V, Best.C.Y * V, Best.Ground * V);
+			Look(C + FVector(-Best.R * 1.25f * V, -Best.R * 0.5f * V, Best.R * 0.9f * V), C);
+		}
+		++Ph;
+	}
+	else if (Ph == 1 && Time > 52.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeCratere"), true, false); ++Ph; }
+	else if (Ph == 2 && Time > 54.f)
+	{
+		EyeTerra::FCity Cap;
+		const FVector P = Me->GetActorLocation() / V;
+		const EyeTerra::FGenerator& G = W->GetGen();
+		TArray<EyeTerra::FPlace> Bases;
+		G.FactionBases(Bases);
+		for (const EyeTerra::FPlace& B : Bases)
+		{
+			if (B.Faction == Me->GetFaction() && B.BaseIndex == 0 && G.FindCity(B.Center.X, B.Center.Y, Cap)) { break; }
+		}
+		const FVector C(Cap.Center.X * V, Cap.Center.Y * V, Cap.Ground * V);
+		UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: la capitale (fazione %d) a %s"), (int32)Cap.Capital, *C.ToString());
+		Look(C + FVector(-Cap.Radius * 0.55f * V, -Cap.Radius * 0.55f * V, 170.f * V), C + FVector(0, 0, 40.f * V));
+		++Ph;
+	}
+	else if (Ph == 3 && Time > 66.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeCapitale"), true, false); ++Ph; }
+	else if (Ph == 4 && Time > 68.f)
+	{
+		// (Claude di Simo) GLI INTERNI E IL SOTTOSUOLO: un palazzo (scala e stanze), una fogna, la metro
+		const EyeTerra::FGenerator& G = W->GetGen();
+		const FIntPoint A0(EyeTerra::FloorDiv((int32)(Start.X / V), EyeTerra::FGenerator::LotPitch), EyeTerra::FloorDiv((int32)(Start.Y / V), EyeTerra::FGenerator::LotPitch));
+		bool bFound = false;
+		for (int32 r = 0; r < 30 && !bFound; ++r)
+		for (int32 dy = -r; dy <= r && !bFound; ++dy)
+		for (int32 dx = -r; dx <= r && !bFound; ++dx)
+		{
+			const EyeTerra::FSprawlLot L = G.SprawlLot(A0.X + dx, A0.Y + dy);
+			const EyeTerra::FBuilding& B = L.B;
+			if (!L.bStreets || L.bDistrict || !B.bValid || B.Height < 20 || B.Max.X - B.Min.X < 20 || B.Max.Y - B.Min.Y < 20 || L.Collapsed > 0.2f) { continue; }
+			Lot = FIntPoint(A0.X + dx, A0.Y + dy);
+			const FVector From((B.Min.X + 14.5f) * V, (B.Min.Y + 7.5f) * V, (B.Ground + 7 + 2) * V + 60.f);
+			Look(From, FVector((B.Min.X + 5.f) * V, (B.Min.Y + 3.5f) * V, (B.Ground + 7 + 2) * V));
+			UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: dentro un palazzo (lotto %d,%d, alto %d)"), Lot.X, Lot.Y, B.Height);
+			bFound = true;
+		}
+		Ph = bFound ? 5 : 6;
+		if (!bFound) { UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: nessun palazzo adatto qui attorno")); }
+	}
+	else if (Ph == 5 && Time > 80.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeInterno"), true, false); ++Ph; }
+	else if (Ph == 6 && Time > 82.f)
+	{
+		const EyeTerra::FGenerator& G = W->GetGen();
+		const int32 SWx = EyeTerra::FGenerator::StreetW(Lot.X);
+		const int32 X = Lot.X * EyeTerra::FGenerator::LotPitch + SWx / 2, Y = Lot.Y * EyeTerra::FGenerator::LotPitch + 40;
+		const EyeTerra::FColumnSample Cs = G.Sample(X, Y);
+		const int32 Gs = Cs.CityWeight > 0.5f ? Cs.CityGround : Cs.Height;
+		Look(FVector((X + 0.5f) * V, (Y + 0.5f) * V, (Gs - 12) * V + 60.f), FVector((X + 0.5f) * V, (Y + 30.5f) * V, (Gs - 11) * V));
+		UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: nella fogna a %d,%d (strada a %d)"), X, Y, Gs);
+		++Ph;
+	}
+	else if (Ph == 7 && Time > 94.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeFogna"), true, false); ++Ph; }
+	else if (Ph == 8 && Time > 96.f)
+	{
+		const EyeTerra::FGenerator& G = W->GetGen();
+		int32 AX = Lot.X;
+		while (EyeTerra::FGenerator::StreetW(AX) == EyeTerra::FGenerator::StreetWidth) { ++AX; }
+		const int32 X = AX * EyeTerra::FGenerator::LotPitch + EyeTerra::FGenerator::StreetW(AX) / 2 + 2, Y = Lot.Y * EyeTerra::FGenerator::LotPitch + 40;
+		const EyeTerra::FColumnSample Cs = G.Sample(X, Y);
+		const int32 Gs = Cs.CityWeight > 0.5f ? Cs.CityGround : Cs.Height;
+		Look(FVector((X + 0.5f) * V, (Y + 0.5f) * V, (Gs - 22) * V + 60.f), FVector((X - 1.5f) * V, (Y + 40.5f) * V, (Gs - 21) * V));
+		UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: nella metro a %d,%d (strada a %d)"), X, Y, Gs);
+		++Ph;
+	}
+	else if (Ph == 9 && Time > 108.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMetro"), true, false); ++Ph; }
+	else if (Ph == 10 && Time > 110.f) { FPlatformMisc::RequestExit(false); ++Ph; }
 }

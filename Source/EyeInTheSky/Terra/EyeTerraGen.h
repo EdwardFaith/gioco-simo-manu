@@ -134,6 +134,8 @@ namespace EyeTerra
 		Carpet, Wallpaper, Sofa, LampShade, Hob,
 		// --- (Claude di Manu) LE CITTA' INFINITE: neon, schermi rotti, ferri d'armatura, ossa dei palazzi, ragnatele ---
 		NeonPink, NeonCyan, ScreenBlue, ScreenPink, Rebar, BoneWall, Web, EggGlow, Cable, MarbleOld, LeafGold,
+		// --- (Claude di Simo) LE CAPITALI DELLE FAZIONI: osso a costole, ragnatela fitta, marmo con l'oro, chitina verde, carne rossa ---
+		BoneRib, WebDense, MarbleGold, Chitin, FleshRed,
 		NumBlocks
 	};
 
@@ -353,6 +355,13 @@ namespace EyeTerra
 
 		static constexpr int32 LotPitch = 64;
 		static constexpr int32 StreetWidth = 14;
+		/** (Claude di Simo) I VIALI: una strada ogni 5 (in tutte e due le direzioni) e' larga il doppio e attraversa tutta la citta'.
+		 *  Line e' il numero del lotto (AX o AY): la strada sta nei primi StreetW(Line) voxel del lotto. */
+		static int32 StreetW(int32 Line) { return (((Line % 5) + 5) % 5 == 0) ? StreetWidth * 2 : StreetWidth; }
+		/** (Claude di Simo) LE BOMBE ENORMI: al massimo una per cella da BigCraterCell voxel, raggio 50..150 voxel (25..75 m). */
+		struct FBigCrater { FVector2f C = FVector2f::ZeroVector; float R = 0.f; int32 Ground = 0; };
+		static constexpr int32 BigCraterCell = 640;
+		FBigCrater BigCrater(int32 MX, int32 MY) const;
 		static constexpr int32 CityCell = 1280;
 
 	private:
@@ -362,6 +371,8 @@ namespace EyeTerra
 		/** (Claude di Manu) La citta' infinita dentro una colonna (Terra/EyeTerraGenCity.cpp). */
 		void PaveSprawl(int32 X0, int32 Y0, FColumnSample* Samples) const;
 		void StampSprawl(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const;
+		/** (Claude di Simo) scava le bombe enormi: tutto quello che sta sopra la conca (palazzi compresi) se ne va. */
+		void CarveBigCraters(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const;
 		bool CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const;
 		bool PlaceOk(int32 X, int32 Y, int32 Radius, int32& OutGround) const;
 	};

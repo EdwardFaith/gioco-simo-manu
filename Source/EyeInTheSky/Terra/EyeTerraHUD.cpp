@@ -1062,7 +1062,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty())
 	{
 		const float A = Bot->GetLineAlpha();
-		const FString L = AEyeSpiderBot::Rename(P, Bot->GetLine());
+		const FString L = AEyeSpiderBot::RenameText(P, Bot->GetLine());
 		// (Claude di Simo) piu' su quando ci sono le barre della nave (prima ci finiva sopra)
 		const AEyeWingShip* SubW = AEyeWingShip::PilotedBy(P);
 		const bool bBars = SubW || (Base && Base->IsFlying() && !Base->IsWrecking());
@@ -1309,7 +1309,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			// (Claude di Simo) "[F] RAGNO: ZAINO..." diventa un tasto F disegnato e la frase su una striscia scura,
 			// piu' sotto il mirino (non copre quello che guardi) e piu' grande
-			FString Key, Rest = AEyeSpiderBot::Rename(P, P->GetUsePrompt());
+			FString Key, Rest = AEyeSpiderBot::RenameText(P, P->GetUsePrompt());
 			if (Rest.StartsWith(TEXT("[")))
 			{
 				int32 Close = INDEX_NONE;
@@ -1480,18 +1480,20 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		float RY = Y + 108.f * U;
 		for (int32 i = 0; i < Names.Num(); ++i)
 		{
+			// (Claude di Simo) come l'ARSENALE: una riga per pezzo, la striscia del colore, nome e uso, a destra "IN MANO"
 			const bool bSel = i == EB->GetEditPickInCat();
-			if (bSel)
-			{
-				DrawRect(Acc * FLinearColor(1, 1, 1, 0.18f), PX + 10.f * U, RY, PW - 20.f * U, 58.f * U);
-				DrawRect(Acc, PX + 10.f * U, RY, 3.f * U, 58.f * U);
-			}
 			FLinearColor BC = EyeTerra::Block(Blocks[i]).Color;
+			BC = BC.GetClamped() * 1.6f + FLinearColor(0.05f, 0.05f, 0.05f, 0.f);
 			BC.A = 1.f;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), PX + 22.f * U, RY + 8.f * U, 34.f * U, 34.f * U);
-			DrawRect(BC.GetClamped() * 1.6f + FLinearColor(0.05f, 0.05f, 0.05f, 0.f), PX + 25.f * U, RY + 11.f * U, 28.f * U, 28.f * U);
-			Text(Names[i], PX + 70.f * U, RY + 4.f * U, bSel ? CBone : CBone * FLinearColor(1, 1, 1, 0.7f), 0.66f * U);
-			Text(Desc[i], PX + 70.f * U, RY + 32.f * U, bSel ? Acc : CDim, 0.5f * U);
+			DrawRect(bSel ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), PX + 10.f * U, RY, PW - 20.f * U, 58.f * U);
+			DrawRect(BC, PX + 10.f * U, RY, 6.f * U, 58.f * U);
+			if (bSel) { DrawRect(Acc, PX + 10.f * U, RY + 56.f * U, PW - 20.f * U, 2.f * U); }
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), PX + 26.f * U, RY + 12.f * U, 34.f * U, 34.f * U);
+			DrawRect(BC, PX + 29.f * U, RY + 15.f * U, 28.f * U, 28.f * U);
+			Text(Names[i], PX + 74.f * U, RY + 4.f * U, bSel ? CGold : CBone, 0.6f * U);
+			Text(Desc[i], PX + 74.f * U, RY + 32.f * U, bSel ? Acc : CDim, 0.46f * U);
+			const FString Tag = bSel ? FString(TEXT("IN MANO")) : FString::Printf(TEXT("%d"), i + 1);
+			Text(Tag, PX + PW - 22.f * U - TextWidth(Tag, 0.5f * U), RY + 6.f * U, bSel ? CGold : CDim, 0.5f * U);
 			RY += 64.f * U;
 		}
 		Text(TEXT("1-5 categoria   ROTELLA / Q-E pezzo"), PX + PW * 0.5f, RY + 18.f * U, CDim, 0.5f * U, true);
