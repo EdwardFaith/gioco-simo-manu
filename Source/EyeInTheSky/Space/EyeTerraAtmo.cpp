@@ -46,7 +46,8 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 	// pianeta. Quattro veli uno sopra l'altro: salendo con la nave li attraversi e il mondo sotto si tinge piano.
 	// Ogni velo segue la camera e sfuma ai bordi, vicino alla camera e dove tocca il terreno (M_AtmoLayer). ---
 	static const float LayerZ[] = { 70000.f, 115000.f, 160000.f, 205000.f };
-	static const float LayerA[] = { 0.08f, 0.10f, 0.12f, 0.10f };
+	// (Claude di Manu) appena un filo: a 8-12% l'uno coprivano di beige la citta' e il pianeta da 1 km in su
+	static const float LayerA[] = { 0.004f, 0.005f, 0.006f, 0.005f };
 	constexpr int32 NumLayers = UE_ARRAY_COUNT(LayerZ);
 	constexpr float LayerR = 700000.f;   // 7 km: oltre si sfuma
 	if (AtmoLayers.Num() == 0)

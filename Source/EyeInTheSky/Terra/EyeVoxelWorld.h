@@ -273,6 +273,16 @@ private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarNear;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarFar;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Water;
+	// (Claude di Manu) volando si vedono i palazzi veri anche oltre i blocchi (Space/EyeGroundMap)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> CityBox;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> CityRound;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> FarMat;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CityMat;
+	UE::Tasks::TTask<TSharedPtr<struct FEyeFarCity>> CityTask;
+	bool bCityPending = false;
+	FVector CityCenter = FVector(1e12);
+	float FarHole = 0.f, FarHoleTimer = 0.f;
+	void UpdateFarLook(const FVector& Cam);
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>> FarNearTask, FarFarTask;
 	bool bFarNearPending = false, bFarFarPending = false;
 	FVector FarNearCenter = FVector(1e12), FarFarCenter = FVector(1e12);

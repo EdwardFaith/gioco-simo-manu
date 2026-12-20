@@ -16,6 +16,8 @@
 // la nave passa sulla fascia nuova (il mondo e' spento in orbita): nessuno stacco.
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyePlanetTex.h"
+#include "Space/EyeGroundMap.h"
+#include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWingShip.h"
@@ -393,6 +395,43 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			const FVector3d Lw = ToWorld((-Q).GetSafeNormal(), S, W);
 			BodyMids[k]->SetVectorParameterValue(TEXT("LightDir"), FLinearColor((float)Lw.X, (float)Lw.Y, (float)Lw.Z, 0.f));
 			BodyMids[k]->SetScalarParameterValue(TEXT("LightK"), 1.6f);
+			// (Claude di Manu) il pianeta si deve vedere anche dal lato in ombra (prima dallo spazio era una palla blu scura); e da
+			// vicino il bordo acceso dell'aria non deve tingere di blu tutto quello che c'e' sotto
+			const float Near = bTrue ? 1.f - 0.6f * FMath::SmoothStep(500000.f, 8000000.f, (float)CamAlt) : 0.f;
+			BodyMids[k]->SetScalarParameterValue(TEXT("Ambient"), FMath::Lerp(0.14f, 0.5f, Near));
+			BodyMids[k]->SetVectorParameterValue(TEXT("Atmo"), P.Atmo * FMath::Lerp(1.f, 0.22f, Near));
+			// (Claude di Manu) IL PIANETA VERO: sotto di te la sfera porta la mappa delle strade, dei tetti e del mare in grandezza
+			// naturale; allontanandosi si sfuma nella faccia del pianeta
+			float MapK = 0.f;
+			if (bTrue)
+			{
+				FLinearColor Avg = FLinearColor::Gray;
+				const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+				UTexture2D* Map = VW && CamAlt < 12000000.0 ? EyeGroundMap::Get(VW->GetGen(), j, Avg) : nullptr;
+				if (Map)
+				{
+					MapK = 1.f - 0.75f * FMath::SmoothStep(500000.f, 6000000.f, (float)CamAlt);
+					if (!bFree) { MapN = FVector::UpVector; MapX = FVector::ForwardVector; MapY = FVector::RightVector; MapAt = FVector2D(Cam.X, Cam.Y); }
+					else if (CamAlt > 6000000.0)
+					{
+						// lontano (la mappa non si legge piu'): la si riappoggia sotto di te, cosi' scendendo arrivi dove vedi
+						FVector Fl;
+						FQuat Ro;
+						FlatUnder(Cam, Fl, Ro);
+						MapN = FVector((FVector3d(Cam) - FVector3d(FreeCenter)).GetSafeNormal());
+						MapX = Ro.Inverse().RotateVector(FVector::ForwardVector);
+						MapY = Ro.Inverse().RotateVector(FVector::RightVector);
+						MapAt = FVector2D(Fl.X, Fl.Y);
+					}
+					const FVector2D Uv = EyeGroundMap::UV(j, MapAt.X, MapAt.Y);
+					BodyMids[k]->SetTextureParameterValue(TEXT("MapTex"), Map);
+					BodyMids[k]->SetVectorParameterValue(TEXT("MapAvg"), Avg);
+					BodyMids[k]->SetVectorParameterValue(TEXT("MapX"), FLinearColor(MapX.X, MapX.Y, MapX.Z, (float)FMath::Frac(Uv.X)));
+					BodyMids[k]->SetVectorParameterValue(TEXT("MapY"), FLinearColor(MapY.X, MapY.Y, MapY.Z, (float)FMath::Frac(Uv.Y)));
+					BodyMids[k]->SetVectorParameterValue(TEXT("MapN"), FLinearColor(MapN.X, MapN.Y, MapN.Z, (float)(R / ((double)PlanetTile * VoxelSize))));
+				}
+			}
+			BodyMids[k]->SetScalarParameterValue(TEXT("MapK"), MapK);
 			if (Halo)
 			{
 				const bool bAir = P.Look != (uint8)EPlanetLook::Moon;
@@ -548,6 +587,10 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 		const FVector N = GI.RotateVector(FVector::UpVector);
 		const FVector NewCam = FreeCenter + N * (float)(FreeR + Cam.Z);
 		bFree = true;
+		MapN = N;
+		MapX = GI.RotateVector(FVector::ForwardVector);
+		MapY = GI.RotateVector(FVector::RightVector);
+		MapAt = FVector2D(Cam.X, Cam.Y);
 		ShiftForOrbit(Cam, NewCam, GI);
 		UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: spazio libero intorno al pianeta %d (raggio %.0f km), salito da a %.2f b %.2f"), Here, FreeR / 100000.0, EntryA, EntryB);
 		return;
@@ -564,12 +607,8 @@ void AEyeTerraSpace::ForgetFreeOrbit(const UObject* Ctx)
 	if (AEyeTerraSpace* S = Get(Ctx)) { S->bFree = false; UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: lasciato (rinascita a terra)")); }
 }
 
-void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
+bool AEyeTerraSpace::FlatUnder(const FVector& Cam, FVector& OutFlat, FQuat& OutRot) const
 {
-	bFree = false;
-	// (Claude di Simo) via la sfera = subito il mondo a blocchi: prima restava spento fino a 2,1 km e scendendo piano (a piedi
-	// dalla base spaziale, navetta lenta) il pianeta era invisibile per molti secondi, coi soldati a mezz'aria
-	bOrbit = false;
 	const FVector3d D = FVector3d(Cam) - FVector3d(FreeCenter);
 	const double Alt = D.Size() - FreeR;
 	const FVector N = FVector(D.GetSafeNormal());
@@ -599,10 +638,41 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 
 	Flat.Y = (float)Y;
 	Flat.Z = (float)FMath::Max(Alt, 30000.0);
+	OutFlat = Flat;
 	const FQuat Rot = G(A, B) * GA.Inverse();
 	const float Err = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(G(A, B).Inverse().RotateVector(FVector::UpVector), M), -1.f, 1.f)));
-	UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: giu' nel mondo a blocchi a X %.1f km Y %.1f km quota %.1f km (errore %.2f gradi)"), Flat.X / 100000.f, Flat.Y / 100000.f, Flat.Z / 100000.f, Err);
 
+	OutRot = Rot;
+	return Err < 5.f;
+}
+
+void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
+{
+	FVector Flat;
+	FQuat Rot;
+	FlatUnder(Cam, Flat, Rot);
+	// (Claude di Manu) da soli si scende proprio sul punto che si vede sotto (la mappa vera appoggiata sulla sfera).
+	// In due resta il posto della sfera: cosi' chi scende insieme arriva insieme.
+	if (!EyeNet::IsNet(this))
+	{
+		const FVector N = FVector((FVector3d(Cam) - FVector3d(FreeCenter)).GetSafeNormal());
+		if (FVector::DotProduct(N, MapN) > 0.6f)
+		{
+			const FVector X = (MapX - N * FVector::DotProduct(MapX, N)).GetSafeNormal();
+			const FVector Y = FVector::CrossProduct(N, X);
+			Flat.X = (float)(MapAt.X + FVector::DotProduct(N, MapX) * FreeR);
+			Flat.Y = (float)(MapAt.Y + FVector::DotProduct(N, MapY) * FreeR);
+			const double C0 = PlanetCenterX(FreeHere);
+			Flat.X = (float)(C0 + (double)WrapAround(FMath::RoundToInt((Flat.X - C0) / VoxelSize), 0) * VoxelSize);
+			Flat.Y = (float)((double)WrapAround(FMath::RoundToInt(Flat.Y / VoxelSize), 0) * VoxelSize);
+			Rot = FMatrix(X, Y, N, FVector::ZeroVector).ToQuat().Inverse();
+		}
+	}
+	bFree = false;
+	// (Claude di Simo) via la sfera = subito il mondo a blocchi: prima restava spento fino a 2,1 km e scendendo piano (a piedi
+	// dalla base spaziale, navetta lenta) il pianeta era invisibile per molti secondi, coi soldati a mezz'aria
+	bOrbit = false;
+	UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: giu' nel mondo a blocchi a X %.1f km Y %.1f km quota %.1f km"), Flat.X / 100000.f, Flat.Y / 100000.f, Flat.Z / 100000.f);
 	ShiftForOrbit(Cam, Flat, Rot);
 }
 

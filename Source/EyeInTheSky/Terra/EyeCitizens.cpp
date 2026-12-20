@@ -1,4 +1,7 @@
 #include "Terra/EyeCitizens.h"
+#include "Terra/EyeBodies.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeSurvivor.h"
@@ -80,6 +83,8 @@ AEyeCitizens::AEyeCitizens()
 	Spheres = Make(TEXT("CitSpheres"), true);
 	Cyls = Make(TEXT("CitCyls"), true);
 	Glows = Make(TEXT("CitGlows"), false);
+	Bodies = CreateDefaultSubobject<UEyeBodies>(TEXT("CitBodies"));
+	Bodies->SetupAttachment(RootComponent);
 }
 
 AEyeCitizens* AEyeCitizens::Get(const UObject* Ctx, bool bCreate)
@@ -968,6 +973,12 @@ void AEyeCitizens::Render()
 {
 	const FVector O = GetActorLocation();
 	FBox Box(ForceInit);
+	const bool bBodies = Bodies && Bodies->Ready();
+	if (bBodies)
+	{
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		Bodies->Begin((PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : O);
+	}
 	for (int32 i = 0; i < People.Num(); ++i)
 	{
 		FCit& C = People[i];
@@ -999,6 +1010,13 @@ void AEyeCitizens::Render()
 		// la veste lunga (Fedeli, e chi porta la tunica); gli altri una giacca corta
 		CubeXf[B + 3] = (C.Side == 1 || C.Style == 0) ? Bit(T, FVector(0, 0, -22), FVector(27, 39, 60)) : Bit(T, FVector(0, 0, 2), FVector(25, 39, 20));
 		const float ArmL = bFlee ? 165.f : (bWork ? 40.f : Walk * 30.f), ArmR = bFlee ? 150.f : (bWork ? 75.f + FMath::Sin(C.Tool) * 45.f : -Walk * 30.f);
+		if (bBodies)
+		{
+			for (int32 k = 0; k < CubesOf; ++k) { CubeXf[B + k] = Gone; }
+			SphereXf[i] = GlowXf[i] = CylXf[Y] = CylXf[Y + 1] = Gone;
+			BodyCit(i, C, Root, Walk, ArmL, ArmR, -Lean, bTool);
+			continue;
+		}
 		auto Arm = [&T](float Side, float Deg)
 		{
 			const float R = FMath::DegreesToRadians(Deg);
@@ -1044,6 +1062,7 @@ void AEyeCitizens::Render()
 			if (C.Lost & PLegR) { CubeXf[B + 1] = Gone; }
 		}
 	}
+	if (bBodies) { Bodies->End(); }
 	if (Box.IsValid) { Box = Box.ExpandBy(400.f); }
 	for (UEyeHordeISM* M : { Cubes.Get(), Spheres.Get(), Cyls.Get(), Glows.Get() }) { M->LocalBox = Box; }
 	Cubes->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CubeXf), false, false, true);
@@ -1234,4 +1253,111 @@ void AEyeTerraController::Server_CitizenHit_Implementation(int32 Id, FVector_Net
 void AEyeTerraController::Server_CitizenBlast_Implementation(FVector_NetQuantize Center, float Radius)
 {
 	if (AEyeCitizens* Cz = AEyeCitizens::Get(this)) { Cz->NetBlast(Center, FMath::Min(Radius, 3000.f)); }
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) Una persona coi corpi fatti in Blender: Seguaci in tonaca col cappuccio (gli operai in tuta rossa),
+// Fedeli anelli d'occhi (piccoli i civili, medi gli operai), Fnord ragni, la gente qualunque in quattro modi (operai col gilet).
+// ----------------------------------------------------------------------
+namespace
+{
+	enum EBodyId
+	{
+		RC_Busto, RC_Testa, RC_Mano, RC_ManoS, RO_Busto, RO_Testa, RO_Mano, RO_ManoS,
+		P_Coscia, P_CosciaS, P_Stinco, P_StincoS, PC_Busto, PC_Busto2, PO_Busto, PC_TestaA, PC_TestaB, PC_TestaC, PO_Testa, PC_Mano, PC_ManoS,
+		P_Busto, P_Testa, P_Mano, P_ManoS, O_Cerchio, O_Nucleo, OO_Armi, OC_Armi, O_AlaD, O_AlaS, O_AlaBassaD, O_AlaBassaS,
+		VC_Corpo, VC_Testa, VC_Addome, VO_Corpo, VO_Testa, V_Addome, V_Zampa, V_Mano, Martello, NumBodyIds
+	};
+	const TCHAR* BodyNames[NumBodyIds] = {
+		TEXT("RC_Busto"), TEXT("RC_Testa"), TEXT("RC_Mano"), TEXT("RC_ManoS"), TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS"),
+		TEXT("P_Coscia"), TEXT("P_CosciaS"), TEXT("P_Stinco"), TEXT("P_StincoS"), TEXT("PC_Busto"), TEXT("PC_Busto2"), TEXT("PO_Busto"), TEXT("PC_TestaA"), TEXT("PC_TestaB"), TEXT("PC_TestaC"), TEXT("PO_Testa"), TEXT("PC_Mano"), TEXT("PC_ManoS"),
+		TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Mano"), TEXT("P_ManoS"), TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("OO_Armi"), TEXT("OC_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"),
+		TEXT("VC_Corpo"), TEXT("VC_Testa"), TEXT("VC_Addome"), TEXT("VO_Corpo"), TEXT("VO_Testa"), TEXT("V_Addome"), TEXT("V_Zampa"), TEXT("V_Mano"), TEXT("Martello") };
+}
+
+void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float Walk, float ArmL, float ArmR, float Lean, bool bTool)
+{
+	UEyeBodies* B = Bodies;
+	if (BodyIds.Num() != NumBodyIds)
+	{
+		BodyIds.SetNum(NumBodyIds);
+		for (int32 k = 0; k < NumBodyIds; ++k) { BodyIds[k] = B->Piece(BodyNames[k]); }
+	}
+	const int32* Id = BodyIds.GetData();
+	auto Has = [&C](uint8 Bit) { return !(C.Lost & Bit); };
+	if (!Has(PBody)) { return; }
+	FEyeBodyLook L;
+	L.Tint = C.Cloth * (C.bAlive ? 1.f : 0.45f);
+	L.Off = C.bAlive ? 0.f : 0.6f;
+	const bool bBuild = C.Task == ETask::Build;
+	const float Ph = GetWorld()->GetTimeSeconds() + I * 0.37f;
+	if (C.Side == 1)
+	{
+		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
+		static const float QS[3] = { 1.f, 0.93f, 0.865f };
+		const float K = bBuild ? 0.9f : 0.74f;
+		const FTransform Core = FTransform(FQuat::Identity, FVector(0.f, 0.f, 113.3f + FMath::Sin(Ph * 1.7f) * 2.5f), FVector(K)) * Root;
+		for (int32 k = 0; k < (bBuild ? 3 : 2); ++k)
+		{
+			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
+			B->Put(Id[O_Cerchio], FTransform(Q[k] * FQuat(FVector::UpVector, Spin), FVector::ZeroVector, FVector(QS[k])) * Core, L);
+		}
+		B->Put(Id[O_Nucleo], Core, L);
+		B->Put(bBuild ? Id[OO_Armi] : Id[OC_Armi], FTransform(FRotator(bTool ? FMath::Sin(C.Tool) * 20.f : 0.f, 0.f, 0.f)) * Core, L);
+		const float Flap = FMath::Sin(Ph * 2.1f) * 6.f;
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			B->Put(s > 0 ? Id[O_AlaD] : Id[O_AlaS], FTransform(FRotator(Flap * 0.5f, s * (-10.f + Flap), 0.f), FVector(-20.f, s * 24.f, 20.f)) * Core, L);
+			if (bBuild) { B->Put(s > 0 ? Id[O_AlaBassaD] : Id[O_AlaBassaS], FTransform(FRotator(-Flap * 0.4f, s * (-14.f - Flap * 0.6f), 0.f), FVector(-20.f, s * 24.f, -8.f)) * Core, L); }
+		}
+		return;
+	}
+	if (C.Side == 2)
+	{
+		const float Amp = FMath::Clamp(C.Speed / 200.f, 0.f, 1.f);
+		const FTransform Cc = FTransform(FVector(0.f, 0.f, 78.f + FMath::Abs(FMath::Sin(C.Anim)) * 3.f * Amp)) * Root;
+		B->Put(bBuild ? Id[VO_Corpo] : Id[VC_Corpo], Cc, L);
+		if (Has(PHead)) { B->Put(bBuild ? Id[VO_Testa] : Id[VC_Testa], FTransform(FRotator(-6.f, 0.f, 0.f), FVector(22.f, 0.f, 2.f)) * Cc, L); }
+		B->Put(bBuild ? Id[V_Addome] : Id[VC_Addome], FTransform(FVector(-28.f, 0.f, 2.f)) * Cc, L);
+		static const float A[3] = { 50.f, 92.f, 138.f };
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			if (!Has(s < 0 ? PLegL : PLegR)) { continue; }
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float P = C.Anim + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
+				const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 10.f * Amp;
+				const float Ar = FMath::DegreesToRadians(A[k]);
+				B->Put(Id[V_Zampa], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * Cc, L);
+			}
+		}
+		const float Hit = bTool ? FMath::Sin(C.Tool) * 30.f : 0.f;
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			if (Has(s < 0 ? PArmL : PArmR)) { B->Put(Id[V_Mano], FTransform(FRotator(25.f + (s > 0 ? Hit : 0.f), -s * 8.f, 0.f), FVector(20.f, s * 12.f, -6.f)) * Cc, L); }
+		}
+		if (bTool) { B->Put(Id[Martello], FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * Cc, L); }
+		return;
+	}
+	// gli umani
+	int32 Busto, Testa, Mano, ManoS;
+	if (C.Side == 0) { Busto = bBuild ? RO_Busto : RC_Busto; Testa = bBuild ? RO_Testa : RC_Testa; Mano = bBuild ? RO_Mano : RC_Mano; ManoS = bBuild ? RO_ManoS : RC_ManoS; }
+	else if (bBuild) { Busto = PO_Busto; Testa = PO_Testa; Mano = PC_Mano; ManoS = PC_ManoS; }
+	else
+	{
+		static const int32 Bs[4] = { PC_Busto, PC_Busto, PC_Busto2, P_Busto }, Ts[4] = { PC_TestaA, PC_TestaB, PC_TestaC, P_Testa };
+		Busto = Bs[C.Style & 3]; Testa = Ts[C.Style & 3]; Mano = (C.Style & 3) == 3 ? P_Mano : PC_Mano; ManoS = (C.Style & 3) == 3 ? P_ManoS : PC_ManoS;
+	}
+	const FTransform Pel = EyeBody::Pelvis(Root, Walk, 0.f, Lean, 1.f);
+	EyeBody::Legs(B, Has(PLegR) ? Id[P_Coscia] : -1, Has(PLegL) ? Id[P_CosciaS] : -1, Has(PLegR) ? Id[P_Stinco] : -1, Has(PLegL) ? Id[P_StincoS] : -1, Pel, Walk, 0.f, Lean, L);
+	B->Put(Id[Busto], Pel, L);
+	if (Has(PHead))
+	{
+		const float LookAround = (C.Task == ETask::Idle && C.bAlive) ? FMath::Sin(C.Wait * 1.3f + I) * 35.f : 0.f;
+		B->Put(Id[Testa], FTransform(FRotator(0.f, LookAround, 0.f), EyeBody::Collo) * Pel, L);
+	}
+	const FTransform Right = FTransform(FRotator(ArmR, 0.f, 5.f), EyeBody::Spalla) * Pel;
+	if (Has(PArmR)) { B->Put(Id[Mano], Right, L); }
+	if (Has(PArmL)) { B->Put(Id[ManoS], FTransform(FRotator(ArmL, 0.f, -5.f), EyeBody::Spalla * FVector(1.f, -1.f, 1.f)) * Pel, L); }
+	if (bTool && Has(PArmR)) { B->Put(Id[Martello], FTransform(FVector(7.f, 0.f, -56.f)) * Right, L); }
 }

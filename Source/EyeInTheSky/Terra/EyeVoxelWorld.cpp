@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Misc/CommandLine.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeHorde.h"
@@ -22,6 +23,11 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "ProceduralMeshComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Space/EyeGroundMap.h"
 
 using namespace EyeTerra;
 
@@ -208,6 +214,7 @@ namespace
 	{
 		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
 		FEyeVoxMeshData& M = *Out;
+		const int32 Pl = PlanetAtWorld(Center.X);
 		const int32 N = FMath::RoundToInt(2.0 * Extent / Step) + 1;
 		TArray<float> H;
 		H.SetNum(N * N);
@@ -240,6 +247,7 @@ namespace
 			const float hy = H[i + FMath::Min(j + 1, N - 1) * N] - H[i + FMath::Max(j - 1, 0) * N];
 			M.Normals.Add(FVector(-hx, -hy, 2.0 * Step).GetSafeNormal());
 			M.Colors.Add(Col[i + j * N]);
+			M.UVs.Add(EyeGroundMap::UV(Pl, Center.X + X, Center.Y + Y));   // (Claude di Manu) la mappa vera del pianeta
 			return Id;
 		};
 		const double Hole2 = Hole * Hole;
@@ -262,6 +270,13 @@ namespace
 		return Out;
 	}
 }
+
+/** (Claude di Manu) I palazzi lontani, pronti da mettere nella scena (fatti in un altro thread). */
+struct FEyeFarCity
+{
+	TArray<FTransform> Xf[2];      // scatole, cilindri
+	TArray<float> Data[2];
+};
 
 AEyeVoxelWorld::AEyeVoxelWorld()
 {
@@ -313,8 +328,26 @@ void AEyeVoxelWorld::BeginPlay()
 	Super::BeginPlay();
 	Gen.Seed = (uint32)Seed;
 	VoxelMaterial = EyeAssets::Material(TEXT("M_Voxel"));
-	FarNear->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
-	FarFar->SetMaterial(0, EyeAssets::Material(TEXT("M_PlanetSurface")));
+	FarMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_PlanetSurface")), this);
+	FarNear->SetMaterial(0, FarMat);
+	FarFar->SetMaterial(0, FarMat);
+	CityMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_FarCity")), this);
+	for (int32 k = 0; k < 2; ++k)
+	{
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+		C->SetupAttachment(RootComponent);
+		C->SetAbsolute(true, true, true);
+		C->SetStaticMesh(EyeAssets::Shape(k ? TEXT("Cylinder") : TEXT("Cube")));
+		C->SetMaterial(0, CityMat);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetNumCustomDataFloats(8);
+		C->bNeverDistanceCull = true;
+		C->SetBoundsScale(2.f);
+		C->SetVisibility(false);
+		C->RegisterComponent();
+		(k ? CityRound : CityBox) = C;
+	}
 	Water->SetStaticMesh(EyeAssets::Shape(TEXT("Plane")));
 	Water->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	Water->SetCustomPrimitiveDataVector4(0, FVector4(0.012f, 0.03f, 0.012f, 0.06f));
@@ -1642,20 +1675,24 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	const FGenerator G = Gen;
 	{
 		const float Up = Focus.Z - Gen.Sample(FMath::FloorToInt(Focus.X / VoxelSize), FMath::FloorToInt(Focus.Y / VoxelSize)).Height * VoxelSize;
-		const bool bWant = Up > (bFarShown ? 12000.f : 16000.f);
+		static const bool bNoFar = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaLontano"));   // per misurare quanto costa
+		const bool bWant = !bNoFar && Up > (bFarShown ? 5000.f : 7000.f);   // (Claude di Manu) prima da 160 m: in volo radente non si vedeva niente
+		if (Up > 2500.f && !bNoFar) { FLinearColor Avg; EyeGroundMap::Get(Gen, PlanetAtWorld(Focus.X), Avg); }   // la mappa si prepara appena ci si alza
 		if (bWant != bFarShown)
 		{
 			bFarShown = bWant;
 			FarNear->SetVisibility(bWant);
 			FarFar->SetVisibility(bWant);
-			if (bWant) { FarNearCenter = FarFarCenter = FVector(1e12); FarNear->ClearAllMeshSections(); FarFar->ClearAllMeshSections(); }   // via quello vecchio: era di un altro posto
+			CityBox->SetVisibility(bWant);
+			CityRound->SetVisibility(bWant);
+			if (bWant) { CityCenter = FarNearCenter = FarFarCenter = FVector(1e12); CityBox->ClearInstances(); CityRound->ClearInstances(); FarNear->ClearAllMeshSections(); FarFar->ClearAllMeshSections(); }   // via quello vecchio: era di un altro posto
 		}
 	}
-	if (bFarShown && !bFarNearPending && Moved > 3200.0)
+	if (bFarShown && !bFarNearPending && Moved > 20000.0)
 	{
 		FarNearCenter = FVector(FMath::GridSnap(Focus.X, 800.0), FMath::GridSnap(Focus.Y, 800.0), 0.0);
 		const FVector C = FarNearCenter;
-		const double Hole = (LoadRadius - 2) * ChunkSize * VoxelSize;
+		const double Hole = 0.0;   // (Claude di Manu) niente buco: dove ci sono i blocchi lo abbassa il materiale (parametro Hole), cosi' correndo non si vede il vuoto
 		bFarNearPending = true;
 		FarNearTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C, Hole]() { return BuildFar(G, C, 120000.0, 800.0, Hole, 150.0); });
 	}
@@ -1664,8 +1701,48 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		FarFarCenter = FVector(FMath::GridSnap(Focus.X, 4800.0), FMath::GridSnap(Focus.Y, 4800.0), 0.0);
 		const FVector C = FarFarCenter;
 		bFarFarPending = true;
-		FarFarTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C]() { return BuildFar(G, C, 700000.0, 4800.0, 85000.0, 450.0); });
+		FarFarTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C]() { return BuildFar(G, C, 700000.0, 4800.0, 60000.0, 450.0); });
 	}
+	// (Claude di Manu) I PALAZZI LONTANI (3 km attorno): stesse case, stesso posto e stessa altezza di quelle a blocchi
+	if (bCityPending && CityTask.IsCompleted())
+	{
+		const TSharedPtr<FEyeFarCity> R = CityTask.GetResult();
+		bCityPending = false;
+		if (R.IsValid() && CityCenter.X < 1e11 && bFarShown)
+		{
+			for (int32 k = 0; k < 2; ++k)
+			{
+				UInstancedStaticMeshComponent* C = k ? CityRound : CityBox;
+				C->ClearInstances();
+				C->SetWorldLocation(CityCenter);
+				if (R->Xf[k].Num() == 0) { continue; }
+				C->PreAllocateInstancesMemory(R->Xf[k].Num());
+				C->AddInstances(R->Xf[k], false, false, false);
+				C->SetCustomData(0, R->Xf[k].Num() - 1, R->Data[k], true);
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: palazzi lontani %d + %d"), R->Xf[0].Num(), R->Xf[1].Num());
+		}
+	}
+	if (bFarShown && !bCityPending && FVector::Dist2D(Focus, CityCenter) > 60000.0)
+	{
+		CityCenter = FVector(FMath::GridSnap(Focus.X, 3200.0), FMath::GridSnap(Focus.Y, 3200.0), 0.0);
+		const FVector C = CityCenter;
+		bCityPending = true;
+		CityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, C]()
+		{
+			TSharedPtr<FEyeFarCity> Out = MakeShared<FEyeFarCity>();
+			TArray<EyeGroundMap::FFarHouse> H;
+			EyeGroundMap::Houses(G, C, 320000.0, H);
+			for (const EyeGroundMap::FFarHouse& B : H)
+			{
+				const int32 k = B.bRound ? 1 : 0;
+				Out->Xf[k].Add(FTransform(FQuat::Identity, B.Pos + FVector(0, 0, B.Size.Z * 0.5), B.Size / 100.0));
+				Out->Data[k].Append({ B.Color.R, B.Color.G, B.Color.B, B.Lit, (float)B.Pos.X, (float)B.Pos.Y, (float)(FMath::Max(B.Size.X, B.Size.Y) / 100.0), (float)(B.Size.Z / 100.0) });
+			}
+			return Out;
+		}, UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+	UpdateFarLook(Focus);
 	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0));
 	// sotto il livello del mare ma sulla terraferma (una buca, una base scavata): il piano del mare visto da sotto
 	// copriva tutto il mondo. Lo si spegne finche' non si torna su (o nel mare vero).
@@ -1674,6 +1751,30 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		const FIntVector FV = ToVoxel(Focus);
 		const bool bDryPit = Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.Sample(FV.X, FV.Y).Height > WaterLevel;
 		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
+	}
+}
+
+void AEyeVoxelWorld::UpdateFarLook(const FVector& Focus0)
+{
+	// fin dove i blocchi sono pronti: li' il suolo e i palazzi lontani si nascondono (se correndo mancano, restano loro)
+	if (!bFarShown || !FarMat) { return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Focus0;
+	FarHoleTimer -= GetWorld()->GetDeltaSeconds();
+	if (FarHoleTimer <= 0.f)
+	{
+		FarHoleTimer = 0.1f;
+		FarHole = FMath::Max(0.f, DrawnDistance(Cam) - 1200.f);
+	}
+	FLinearColor Avg;
+	UTexture2D* Map = EyeGroundMap::Get(Gen, PlanetAtWorld(Cam.X), Avg);
+	FarMat->SetScalarParameterValue(TEXT("Hole"), FarHole);
+	FarMat->SetScalarParameterValue(TEXT("MapOn"), Map ? 1.f : 0.f);
+	if (Map) { FarMat->SetTextureParameterValue(TEXT("MapTex"), Map); }
+	if (CityMat)
+	{
+		CityMat->SetScalarParameterValue(TEXT("Hole"), FarHole - 1600.f);
+		CityMat->SetVectorParameterValue(TEXT("CamRel"), FLinearColor((float)(Cam.X - CityBox->GetComponentLocation().X), (float)(Cam.Y - CityBox->GetComponentLocation().Y), 0.f, 0.f));
 	}
 }
 
@@ -1695,7 +1796,8 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 		if (FarNear) { FarNear->ClearAllMeshSections(); }
 		if (FarFar) { FarFar->ClearAllMeshSections(); }
 		if (Water) { Water->SetVisibility(!bOrbit); }
-		FarNearCenter = FarFarCenter = FVector(1e12);
+		CityCenter = FarNearCenter = FarFarCenter = FVector(1e12);
+		if (CityBox) { CityBox->ClearInstances(); CityRound->ClearInstances(); CityBox->SetVisibility(false); CityRound->SetVisibility(false); }
 		bFarShown = false;
 		UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %s a %.2f s"), bOrbit ? TEXT("in orbita, mondo spento") : TEXT("giu' dall'orbita, mondo acceso"), Now);
 	}

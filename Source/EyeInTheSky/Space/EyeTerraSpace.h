@@ -141,6 +141,10 @@ private:
 	FVector FreeCenter = FVector::ZeroVector;
 	double FreeR = 1.0;
 	double FreeA = 0.0, FreeB = 0.0, FreeY0 = 0.0;
+	// (Claude di Manu) dove e come la mappa vera e' appoggiata sulla sfera: il punto (direzione dal centro), gli assi X e Y della mappa li'
+	FVector MapN = FVector::UpVector, MapX = FVector::ForwardVector, MapY = FVector::RightVector;
+	FVector2D MapAt = FVector2D::ZeroVector;   // le coordinate del mondo a blocchi in quel punto
+	bool FlatUnder(const FVector& Cam, FVector& OutFlat, FQuat& OutRot) const;
 	double EntryA = 0.0, EntryB = 0.0;   // (Claude di Simo) dove si e' saliti (la sfera e' uguale per tutti: FreeA = FreeB = 0)
 	/** (Claude di Simo) Sposta chi sale o scende (nave-casa, navetta o a piedi) nel nuovo spazio. */
 	void ShiftForOrbit(const FVector& Cam, const FVector& NewCam, const FQuat& Rot);

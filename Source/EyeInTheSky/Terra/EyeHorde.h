@@ -24,6 +24,7 @@ class AEyeTerraEnemy;
 class AEyeVehicle;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
+class UEyeBodies;
 
 namespace EyeHordeKind
 {
@@ -55,6 +56,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	static AEyeHorde* Get(const UObject* Ctx, bool bCreate = false);
+	/** (Claude di Manu) per le prove (-EyeCorpiTest): un soldato qui, senza squadra. */
+	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 
 	// --- server ---
 	/** Le citta' dove la battaglia e' vera (dal comando supremo, ogni secondo). */
@@ -274,4 +277,12 @@ private:
 	double DbgServerMs = 0.0, DbgRenderMs = 0.0;
 	int32 DbgFrames = 0;
 	bool bColorsDirty = false;
+	// (Claude di Manu) i corpi fatti in Blender (Terra/EyeBodies): se ci sono, i soldati si disegnano con quelli
+	UPROPERTY() TObjectPtr<UEyeBodies> Bodies;
+	struct FBodyIds
+	{
+		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Hammer = -1, Banner = -1;
+		bool bInit = false;
+	} BI;
+	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float Walk, float Cr, float Lean, float Big, float Aim, float Kick);
 };

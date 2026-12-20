@@ -16,6 +16,7 @@
 class AEyeVoxelWorld;
 class AEyeSurvivor;
 class UEyeHordeISM;
+class UEyeBodies;
 
 UCLASS()
 class EYEINTHESKY_API AEyeCitizens : public AActor
@@ -120,6 +121,10 @@ private:
 	UPROPERTY() TObjectPtr<UEyeHordeISM> Spheres;
 	UPROPERTY() TObjectPtr<UEyeHordeISM> Cyls;
 	UPROPERTY() TObjectPtr<UEyeHordeISM> Glows;
+	// (Claude di Manu) i corpi fatti in Blender (Terra/EyeBodies): se ci sono, la gente si disegna con quelli
+	UPROPERTY() TObjectPtr<UEyeBodies> Bodies;
+	TArray<int32> BodyIds;
+	void BodyCit(int32 I, const FCit& C, const FTransform& Root, float Walk, float ArmL, float ArmR, float Lean, bool bTool);
 	TArray<FTransform> CubeXf, SphereXf, CylXf, GlowXf;
 	TArray<FCit> People;
 	TArray<FZone> Zones;
