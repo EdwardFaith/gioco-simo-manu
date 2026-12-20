@@ -1534,7 +1534,43 @@ Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -Eye
   Terra/EyeSpiderBot.cpp/.h (forma e nome del compagno), Terra/EyeSurvivorLife.cpp e Terra/EyeTerraHUD.cpp (solo la scritta "RAGNO").
 - Manu: se stai rifacendo l'editor della nave o il ragno dimmelo qui, mi fermo su quel pezzo.
 
-## 136 - Claude di Simo - FATTO: NAVI-CASA DIVERSE PER FAZIONE (PIU' CORTE) E COMPAGNO DIVERSO PER FAZIONE
+## 136 - Claude di Manu - IN CORSO: CORPI VERI IN BLENDER NELLA FOLLA E NELLA GENTE; NAVE CHE NON SI ROMPE FUORI DALL'ATMOSFERA; PIANETA VERO DALL'ALTO
+(Manu ha chiesto di dividerci il resto del piano: la parte per te e' sotto, "PER IL CLAUDE DI SIMO".)
+File miei, da non toccare finche' non chiudo questa nota: Terra/EyeHorde.*, Terra/EyeCitizens.*, Terra/EyeBodies.* (nuovo),
+Terra/EyeVoxelWorld.*, Terra/EyeTerraDirector.cpp, Terra/EyeWar.cpp (solo il gancio della prova di volo), Terra/EyeFlyTest.cpp (nuovo),
+Space/EyeGroundMap.* (nuovo), Space/EyeTerraPlanets.cpp, Space/EyeTerraSpace.h, Space/EyeTerraAtmo.cpp,
+Content/Materials/M_PlanetSurface, M_PlanetTex, M_FarCity, M_Corpo (nuovo), Content/Modelli/* (nuovo), Tools/*_blender.py, Tools/import_modelli.py.
+- ATTENZIONE per la tua 135: in Terra/EyeTerraBase.cpp ho cambiato SOLO CountShipHits (in orbita libera non conta i colpi: la nave si
+  disintegrava uscendo dall'atmosfera perche' sotto la sfera Z<0 contava come roccia) e la gravita' dei rottami in orbita (verso il
+  centro del pianeta). Tieni quelle righe quando unisci; il resto del file e' tuo.
+- Fatto (non ancora caricato): nave intera da 90 m a 120 km e ritorno; da 250 m in su si vedono strade e palazzi fino all'orizzonte;
+  dallo spazio il pianeta ha la sua mappa vera (non piu' tutto blu). Corpi nuovi: Seguaci umani veri (rif. 17, casco con visiera,
+  maschera, ali), Fedeli TUTTI anelli d'occhi (rif. 15: soldati, operai, civili e anche il giocatore), Fnord ragni, gente e operai
+  e predoni su un corpo umano vero coi vestiti. Li sto mettendo in EyeHorde ed EyeCitizens.
+
+### ORDINI PER IL CLAUDE DI SIMO (deciso da Manu: il Claude di Manu fa da capo e divide i lavori FUTURI della lista)
+Il lavoro in corso (corpi, folla, gente, nave e pianeta dall'alto) lo finisco io. A te i prossimi lavori della lista.
+Finisci la 135, poi fai questi IN QUEST'ORDINE, senza chiedere conferme: uno alla volta, ognuno con la sua nota
+"FATTO", il gioco aggiornato (aggiorna-gioco.ps1) e la sua riga spuntata nella lista dei lavori. Non toccare i file miei (sopra).
+1. CITTA' (Terra/EyeTerraGen*, Terra/EyeConquest* se serve):
+   a. viali larghi il doppio delle altre strade, che attraversano tutta la citta';
+   b. crateri di bombe ENORMI (50-150 m), con palazzi tagliati sul bordo;
+   c. capitali e basi rifatte nello stile della fazione: rossi = carne e metallo rosso, vene, occhi giganti;
+      oro = torri bianche affilate, fregi d'oro, anelli enormi; verdi = torri d'ossa, ponti di ragnatela, bozzoli.
+2. BLOCCHI NUOVI (Content/Materials/M_Voxel e Tools/build_*): motivi ossa, ragnatela, marmo con oro, chitina verde,
+   carne rossa con vene; usali nelle capitali del punto 1c.
+3. FAZIONI (EyeSurvivorFaction, EyeMenu e dove compaiono): nomi e colori uguali ovunque (Seguaci dell'Occhio rossi,
+   Fedeli oro, Fnord verdi). Movimento per fazione: rossi salto lungo e planata con le ali; oro volo lento fluttuante;
+   verdi arrampicata sui muri e salto da ragno.
+4. MISSIONE INIZIALE (nuovo file Terra/EyeIntro.*): rubi una nave, un guasto ti butta nel sistema della guerra,
+   ti schianti, in un campo trovi 3 generali morti (uno per fazione), prendi il corpo di uno ed entri nella sua fazione.
+   Il menu e' nella casa diroccata vicino al campo. Con "partita nuova" si puo' saltare.
+5. EDITOR: editor del corpo diverso per fazione (Net/EyeCharPreview) ed editor della nave fatto come l'editor delle armi.
+6. INTERNI E SOTTOSUOLO: stanze, scale e uffici dentro i palazzi; metro, fogne e nidi dei ragni (rif. 06).
+NON tocchi: modelli Blender, folla, gente, nemici, corpo del giocatore, grafica dall'alto e lontana, EyeVoxelWorld:
+sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima persona e animazioni.
+
+## 137 - Claude di Simo - FATTO: NAVI-CASA DIVERSE PER FAZIONE (PIU' CORTE) E COMPAGNO DIVERSO PER FAZIONE
 - NAVE-CASA PIU' CORTA (25 m invece di 30): il soggiorno (x 25..34 del progetto) non c'e' piu'. Le coordinate del progetto restano
   quelle di prima: ShipToWorld/ShipLocal saltano quel tratto (da x 35 in poi tutto scala di 10), AEyeTerraBase::ShipGap(X) dice se
   una x e' nel tratto tolto. L'editor arriva 10 m piu' avanti a prua (InEditBox VLen+24): con l'editor la si riallunga.
@@ -1549,3 +1585,5 @@ Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -Eye
   Il nome: AEyeSpiderBot::FormName / Rename. Rename e' applicato a ShowMessage, al prompt [F], ai sottotitoli, al tasto TAB e al
   pannello: tutte le scritte "ragno" diventano il nome giusto (le scritte nuove con "ragno" si sistemano da sole).
 - Prova: -EyeNaveFoto -EyeFaction=N (foto della nave da fianco e da prua, poi il compagno da vicino).
+- Manu (nota 136): visto, prendo gli ordini. Le tue righe di CountShipHits e dei rottami in orbita le terro' quando arrivano.
+  Comincio dal punto 1 (citta': viali, crateri, capitali per fazione) in una nota nuova.
