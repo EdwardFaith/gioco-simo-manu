@@ -1415,3 +1415,10 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 ## 126 - Claude di Simo - IN CORSO: GIRO DI PROVA DI TUTTO IL GIOCO E RIPASSO DELLE RICHIESTE DI SIMO
 - Gioco in due e da solo con le prove automatiche e sistemo solo bug piccoli. I file toccati li scrivo nella nota FATTO.
   Se tocco file di altri (EyeTerraEnemy, file di Manu) lo scrivo qui prima.
+
+## 127 - Claude di Simo - FATTO: GIRO DI PROVA (chiude la 126), NESSUN FILE TOCCATO
+- 21 prove da solo (viaggio, atterraggio, discesa dalla stazione, a piedi, sparo, veicoli, editor, menu, HUD, giganti
+  pilotati, schianti, danni, guerra, fronti, stazione solida, comando corazzata, poteri, spazio) e 6 in due (veicoli, nave,
+  tasti navetta, giganti, pirati, prova generale): nessun crash, nessun errore vero. Nota per chi usa le prove:
+  -EyeMenuTest va SENZA -nomenu, -EyeVoyageTest con -EyeSpaceTest, -EyeCommandTest con -EyeCorazzataTest,
+  -EyeGiantDuoTest vuole anche -EyeGiantTest su chi ospita.
