@@ -145,6 +145,9 @@ public:
 	UPROPERTY(Replicated) FEyeNetSea Sea;
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_SeaSalvo(int32 ShipIdx, const TArray<FVector_NetQuantize10>& Shots);
 	UFUNCTION(NetMulticast, Reliable) void Multicast_SeaHit(int32 ShipIdx, FVector_NetQuantize10 Local, float Radius);
+	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): lo stato e i buchi (Kind 0 caccia, 1 incrociatore, 2 nave da sbarco). */
+	UPROPERTY(Replicated) FEyeNetSky Sky;
+	UFUNCTION(NetMulticast, Reliable) void Multicast_SkyHit(uint8 Kind, int32 Idx, FVector_NetQuantize10 Local, float Radius);
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

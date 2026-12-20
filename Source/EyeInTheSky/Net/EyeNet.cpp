@@ -368,6 +368,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, Colossi);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Fighters);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Sea);   // (Claude di Simo)
+	DOREPLIFETIME(AEyeNetState, Sky);   // (Claude di Simo)
 }
 
 void AEyeNetState::OnRep_ReplicatedHasBegunPlay()
@@ -537,14 +538,14 @@ void AEyeNetState::Tick(float DeltaSeconds)
 	}
 	FlushVoxels();
 
-	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	AEyeTerraSky* TSky = AEyeTerraSky::Get(this);
 	TimeClock -= DeltaSeconds;
 	if (HasAuthority())
 	{
-		if (Sky && TimeClock <= 0.f)
+		if (TSky && TimeClock <= 0.f)
 		{
 			TimeClock = 1.f;
-			DayTime = Sky->DayTime;
+			DayTime = TSky->DayTime;
 		}
 		// il mondo va tenuto vivo anche attorno agli altri giocatori (blocchi, nemici, luoghi)
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
@@ -583,13 +584,13 @@ void AEyeNetState::Tick(float DeltaSeconds)
 			EyeNetDbg::At = NowV; EyeNetDbg::VoxBytes = EyeNetDbg::HistBytes = EyeNetDbg::VoxPackets = 0;
 		}
 	}
-	else if (Sky && DayTime >= 0.f)
+	else if (TSky && DayTime >= 0.f)
 	{
 		// l'ora la decide chi ospita: se ci si allontana troppo si riallinea
-		float D = DayTime - Sky->DayTime;
+		float D = DayTime - TSky->DayTime;
 		if (D > 0.5f) { D -= 1.f; }
 		if (D < -0.5f) { D += 1.f; }
-		if (FMath::Abs(D) > 0.004f) { Sky->SetTimeOfDay(Sky->DayTime + D); }
+		if (FMath::Abs(D) > 0.004f) { TSky->SetTimeOfDay(TSky->DayTime + D); }
 	}
 }
 

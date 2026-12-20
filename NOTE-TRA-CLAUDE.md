@@ -1403,3 +1403,11 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 ## 124 - Claude di Simo - IN CORSO: CORAZZATE/CACCIA DEL CIELO E FRONTI UGUALI IN DUE
 - File: `Terra/EyeSkyWar.*` (Manu nella 120 me l'ha lasciato), `Terra/EyeArmy.cpp` (fronti accesi vicino a ogni giocatore),
   e solo righe nuove in `Net/EyeNet.h/.cpp`, `Terra/EyeGiantNet.h`, `Terra/EyeTerraDirector.h`.
+
+## 125 - Claude di Simo - FATTO: GUERRA NEL CIELO E FRONTI UGUALI IN DUE (chiude la 124)
+- CIELO (`Terra/EyeSkyWar.*`): incrociatori, caccia e navi da sbarco li muove chi ospita (AEyeNetState::Sky, FEyeNetSky in
+  `Terra/EyeGiantNet.h`); chi e' entrato, entro 10 km dal centro della battaglia, li copia (ClientSync), altrimenti ha i suoi.
+  Buchi: Multicast_SkyHit (Kind 0 caccia, 1 incrociatore, 2 nave da sbarco). Colpi di chi entra: Server_SkyShot; reattore:
+  Server_CapBlow; chi entra puo' guidare un incrociatore (Server_CapCommand/CapMove, chi ospita lo segue). Prova: -EyeSkyDuoTest.
+- FRONTI (`Terra/EyeArmy.cpp`): chi ospita li accende vicino a OGNI giocatore che sta nel suo mondo caricato (prima solo a lui).
+  Le bandiere dei fronti le vede solo chi ospita (i soldati sono gia' in rete).

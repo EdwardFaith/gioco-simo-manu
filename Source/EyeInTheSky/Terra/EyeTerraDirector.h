@@ -243,6 +243,11 @@ public:
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) LA BATTAGLIA SUL MARE (Terra/EyeSeaWar.cpp): una cannonata di chi e' entrato su una corazzata. */
 	UFUNCTION(Server, Reliable) void Server_SeaShot(FVector_NetQuantize At, bool bBig);
+	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
+	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig);
+	UFUNCTION(Server, Reliable) void Server_CapBlow(int32 Idx);
+	UFUNCTION(Server, Reliable) void Server_CapCommand(int32 Idx, bool bOn);
+	UFUNCTION(Server, Unreliable) void Server_CapMove(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot);
 
 	/** Prova automatica con foto: EyeTerraTest */
 	UFUNCTION(Exec) void EyeTerraTest();

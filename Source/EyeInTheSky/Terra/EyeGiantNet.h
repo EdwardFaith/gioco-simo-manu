@@ -103,3 +103,50 @@ struct FEyeNetSea
 	UPROPERTY() FVector_NetQuantize Center = FVector::ZeroVector;
 	UPROPERTY() TArray<FEyeNetWarship> Ships;
 };
+
+// (Claude di Simo) LA GUERRA NEL CIELO IN RETE (Terra/EyeSkyWar.cpp): incrociatori, caccia e navi da sbarco li muove chi
+// ospita; chi e' entrato, entro 10 km dal centro della battaglia, li copia. I buchi arrivano con Multicast_SkyHit.
+USTRUCT()
+struct FEyeNetSkyCap
+{
+	GENERATED_BODY()
+	UPROPERTY() FVector_NetQuantize10 Pos = FVector::ZeroVector;
+	UPROPERTY() FRotator Rot = FRotator::ZeroRotator;
+	/** 1 precipita, 2 schiantata. */
+	UPROPERTY() uint8 Flags = 0;
+	UPROPERTY() float SinkT = 0.f;
+	/** PlayerId di chi la guida (-1 nessuno). */
+	UPROPERTY() int32 Commander = -1;
+};
+
+USTRUCT()
+struct FEyeNetSkyFighter
+{
+	GENERATED_BODY()
+	UPROPERTY() FVector_NetQuantize Pos = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
+	/** 1 cade, 2 non c'e' (rientra fra un po'). */
+	UPROPERTY() uint8 Flags = 0;
+	UPROPERTY() int8 Roll = 0;
+};
+
+USTRUCT()
+struct FEyeNetSkyLander
+{
+	GENERATED_BODY()
+	UPROPERTY() uint8 State = 0;
+	UPROPERTY() FVector_NetQuantize Pos = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() float Tilt = 0.f;
+};
+
+USTRUCT()
+struct FEyeNetSky
+{
+	GENERATED_BODY()
+	UPROPERTY() bool bOn = false;
+	UPROPERTY() FVector_NetQuantize Center = FVector::ZeroVector;
+	UPROPERTY() TArray<FEyeNetSkyCap> Caps;
+	UPROPERTY() TArray<FEyeNetSkyFighter> Fighters;
+	UPROPERTY() TArray<FEyeNetSkyLander> Landers;
+};

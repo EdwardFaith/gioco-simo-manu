@@ -10,6 +10,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
+#include "GameFramework/PlayerState.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
@@ -398,12 +399,19 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* S = UEyeSfx::Get(this);
 	if (FX) { FX->Sparks(At, FVector::DownVector, bBig ? 30 : 12, FLinearColor(1.f, 0.6f, 0.2f), 2500.f); }
+	if (bNetCopy)
+	{
+		// (Claude di Simo) in rete il cielo e' di chi ospita: il colpo va a lui, il buco torna a tutti
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, bBig); }
+		return;
+	}
 	auto Near = [&At](const USceneComponent* Root, float R) { return Root && FVector::DistSquared(Root->GetComponentLocation(), At) < R * R; };
 	for (FEyeFighter& F : Fighters)
 	{
 		UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root);
 		if (F.Respawn > 0.f || !M || !Near(F.Root, 3200.f)) { continue; }
 		M->Blast(At, bBig ? 600.f : 220.f, true);
+		SendHit(0, (int32)(&F - Fighters.GetData()), F.Root, At, bBig ? 600.f : 220.f);
 		F.HP -= bBig ? 3.f : 1.f;
 		if (!F.bFalling && (F.HP <= 0.f || M->Intact() < 0.55f))
 		{
@@ -422,6 +430,7 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
 		if (!M || !Near(C.Root, 45000.f)) { continue; }
 		M->Blast(At, bBig ? 1600.f : 700.f, true);
+		SendHit(1, (int32)(&C - Capitals.GetData()), C.Root, At, bBig ? 1600.f : 700.f);
 		if (FX) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
 		C.HP -= bBig ? 1.f : 0.05f;
 		if (!C.bSinking && (C.HP <= 0.f || M->Intact() < 0.85f))
@@ -438,6 +447,7 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		UEyeBlockMesh* M = EyeBlocks::MeshOf(L.Root);
 		if (L.State == 0 || !M || !Near(L.Root, 9500.f)) { continue; }
 		M->Blast(At, bBig ? 900.f : 380.f, true);
+		SendHit(2, (int32)(&L - Landers.GetData()), L.Root, At, bBig ? 900.f : 380.f);
 		L.HP -= bBig ? 1.f : 0.1f;
 		if (L.HP <= 0.f || M->Intact() < 0.7f)
 		{
@@ -586,6 +596,12 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				}
 			}
 		}
+		// (Claude di Simo) IN RETE: la guida chi e' entrato (arriva con Server_CapMove)
+		if (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0)
+		{
+			if (C.bSinking) { RemoteCmd[i] = -1; }
+			else { C.bHeld = true; C.HeldPos = RemoteXf[i].GetLocation(); C.HeldRot = RemoteXf[i].Rotator(); C.Root->SetWorldLocationAndRotation(C.HeldPos, C.HeldRot); continue; }
+		}
 		// (Claude di Simo) GUIDATA DA TE: la rotta la decidi tu (resta "ferma" nel senso che non deriva piu')
 		if (CommandCap == i && !C.bSinking) { UpdateCommand(Dt, C, i, Pos, Rot); C.Root->SetWorldLocationAndRotation(Pos, Rot); continue; }
 		if (CommandCap == i && C.bSinking) { LeaveCommand(); }
@@ -672,7 +688,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 					FX->Spawn(P, true);
 					FX->Smoke(To, 1, 2400.f, FLinearColor(0.04f, 0.035f, 0.03f), 12.f, 200.f);
 					// (Edward) le bordate lasciano buchi veri nello scafo dell'altra (a blocchi)
-					if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root); OM && FMath::FRand() < 0.35f && OM->Intact() > 0.9f) { OM->Blast(To, 900.f, false); }
+					if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root); OM && FMath::FRand() < 0.35f && OM->Intact() > 0.9f) { OM->Blast(To, 900.f, false); SendHit(1, Foe, O.Root, To, 900.f); }
 				}
 			}
 		}
@@ -984,7 +1000,9 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 					{
 						FEyeFighter& Victim = Fighters[F.Target];
 						Victim.bFalling = true;
-						if (UEyeBlockMesh* VM = EyeBlocks::MeshOf(Victim.Root)) { VM->Blast(Victim.Pos + FMath::VRand() * 400.f, 500.f, FVector::Dist(Victim.Pos, PlayerPos) < 40000.f); }
+						const FVector VAt = Victim.Pos + FMath::VRand() * 400.f;
+						if (UEyeBlockMesh* VM = EyeBlocks::MeshOf(Victim.Root)) { VM->Blast(VAt, 500.f, FVector::Dist(Victim.Pos, PlayerPos) < 40000.f); }
+						SendHit(0, F.Target, Victim.Root, VAt, 500.f);
 						Victim.FallVel = Victim.Dir * Victim.Speed * 0.6f;
 						Victim.SmokeTimer = 0.f;
 						if (FX)
@@ -1136,6 +1154,37 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	// Il centro della battaglia segue il giocatore, pigro
 	const FVector Want = PlayerPos + FVector(FMath::Sin(Time * 0.03f) * 40000.f, FMath::Cos(Time * 0.023f) * 40000.f, 85000.f);
 	BattleCenter = BattleCenter.IsZero() ? Want : FMath::VInterpTo(BattleCenter, Want, Dt, 0.05f);
+	// (Claude di Simo) IN RETE: vicino alla battaglia di chi ospita, chi e' entrato vede la sua (stessi incrociatori, caccia, navi)
+	if (EyeNet::IsClient(this))
+	{
+		const AEyeNetState* NS = AEyeNetState::Get(this);
+		bNetCopy = NS && NS->Sky.bOn && FVector::Dist2D(PlayerPos, NS->Sky.Center) < 1000000.f;
+	}
+	// (Claude di Simo) -EyeSkyDuoTest (su tutti e due): ognuno scrive ogni 3 s dove vede incrociatori e caccia; chi e' entrato
+	// a 40 s colpisce l'incrociatore 0 con 6 cannonate
+	static const bool bSkyDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeSkyDuoTest"));
+	if (bSkyDuo && Player && Player->IsReady())
+	{
+		static float KT = 0.f, KLog = 0.f; static bool bKShot = false;
+		KT += Dt;
+		if (EyeNet::IsClient(this) && bNetCopy && !bKShot && KT > 30.f) { bKShot = true; UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo: sparo all'incrociatore, a segno %d"), DebugShoot(1, 6)); }
+		if (KT > 24.f && KT > KLog)
+		{
+			KLog = KT + 3.f;
+			FString L;
+			for (int32 i = 0; i < Capitals.Num(); ++i) { const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[i].Root); L += FString::Printf(TEXT(" [cap%d %s intera%.2f%%]"), i, Capitals[i].Root ? *Capitals[i].Root->GetComponentLocation().ToCompactString() : TEXT("-"), M ? M->Intact() * 100.f : -1.f); }
+			for (int32 i = 0; i < 2 && i < Fighters.Num(); ++i) { L += FString::Printf(TEXT(" [caccia%d %s c%d]"), i, *Fighters[i].Pos.ToCompactString(), Fighters[i].bFalling ? 1 : 0); }
+			UE_LOG(LogTemp, Display, TEXT("EyeSkyDuo t=%.0f %s copia %d:%s"), KT, EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), bNetCopy ? 1 : 0, *L);
+		}
+		if (KT > 100.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	if (bNetCopy)
+	{
+		ClientSync(Dt, PlayerPos);
+		UpdateFlak(Dt, PlayerPos);
+		if (Player && Player->IsReady()) { UpdateShells(Dt, PlayerPos); }
+		return;
+	}
 	UpdateFighters(Dt, BattleCenter, PlayerPos);
 	UpdateFlak(Dt, PlayerPos);
 	{
@@ -1148,6 +1197,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		UpdateShells(Dt, PlayerPos);
 		UpdateLanders(Dt, PlayerPos);
 	}
+	PublishNet();
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	// PROVA (Edward) -EyeBlockShipsTest: le navi del cielo e del mare a blocchi, colpite davvero (una telecamera
@@ -1270,6 +1320,7 @@ FVector AEyeSkyWar::GetCapitalCenter(int32 i) const
 void AEyeSkyWar::BlowCapital(int32 i)
 {
 	if (!Capitals.IsValidIndex(i) || Capitals[i].bSinking) { return; }
+	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapBlow(i); } }   // (Claude di Simo) lo fa anche chi ospita
 	FEyeCapital& C = Capitals[i];
 	C.HP = 0.f;
 	C.bSinking = true;
@@ -1281,6 +1332,7 @@ void AEyeSkyWar::BlowCapital(int32 i)
 		FX->Flash(At, FLinearColor(1.f, 0.6f, 0.25f), 80.f, 300000.f, 1.f);
 	}
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Blast(At, 6000.f, true); }
+	if (!bNetCopy) { SendHit(1, i, C.Root, At, 6000.f); }
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.35f, 800000.f); }
 	AEyeSurvivor::Shake(this, At, 1.f, 120000.f);
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(FString::Printf(TEXT("IL REATTORE E' SALTATO: %s PRECIPITA!"), CapitalName(C.Side)), 5.f, true); }
@@ -1318,6 +1370,7 @@ void AEyeSkyWar::TakeCommand(int32 i, AEyeSurvivor* P)
 	P->SetView(C.HeldRot.Yaw, -10.f);
 	P->ShowMessage(TEXT("LA CORAZZATA E' TUA! W/S VELOCITA', A/D ROTTA, SPAZIO/CTRL QUOTA, MOUSE GUARDA, CLIC BORDATA, F LASCI IL COMANDO"), 7.f, true);
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: corazzata %d guidata dal giocatore"), i);
+	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapCommand(i, true); } }   // (Claude di Simo) chi ospita non la muove piu'
 }
 
 void AEyeSkyWar::LeaveCommand()
@@ -1325,6 +1378,7 @@ void AEyeSkyWar::LeaveCommand()
 	AEyeSurvivor* P = Commander.Get();
 	const int32 Cap = CommandCap;
 	CommandCap = -1;
+	if (EyeNet::IsClient(this) && Cap >= 0) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapCommand(Cap, false); } }   // (Claude di Simo)
 	Commander.Reset();
 	CmdSpeed = 0.f;
 	if (!P) { return; }
@@ -1391,6 +1445,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 				At = CamPos + CamDir * T;
 				bShip = true;
 				if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root)) { OM->Blast(At, 1400.f, false); }
+				SendHit(1, Foe, O.Root, At, 1400.f);
 				O.HP -= 3.f;
 				if (O.HP <= 0.f) { BlowCapital(Foe); P->ShowMessage(FString::Printf(TEXT("%s ABBATTUTO!"), CapitalName(O.Side)), 4.f, true); }
 			}
@@ -1569,4 +1624,262 @@ void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
 		return;
 	}
 	if (Step == 10 && T > 26.f) { FPlatformMisc::RequestExit(false); }
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) LA GUERRA NEL CIELO IN RETE: chi ospita la muove e la pubblica (AEyeNetState::Sky); chi e' entrato,
+// vicino al centro della battaglia, mette incrociatori, caccia e navi da sbarco dove dice la rete. I buchi: Multicast_SkyHit.
+// ---------------------------------------------------------------------------
+void AEyeSkyWar::PublishNet()
+{
+	if (!EyeNet::IsNet(this) || EyeNet::IsClient(this)) { return; }
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	FEyeNetSky& N = NS->Sky;
+	N.bOn = true;
+	N.Center = BattleCenter;
+	const int32 MyId = EyeNet::LocalPlayerId(this);
+	N.Caps.SetNum(Capitals.Num());
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		const FEyeCapital& C = Capitals[i];
+		FEyeNetSkyCap& X = N.Caps[i];
+		if (C.Root) { X.Pos = C.Root->GetComponentLocation(); X.Rot = C.Root->GetComponentRotation(); }
+		X.Flags = (C.bSinking ? 1 : 0) | (C.bCrashed ? 2 : 0);
+		X.SinkT = C.SinkT;
+		X.Commander = (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0) ? RemoteCmd[i] : (CommandCap == i ? MyId : -1);
+	}
+	N.Fighters.SetNum(Fighters.Num());
+	for (int32 i = 0; i < Fighters.Num(); ++i)
+	{
+		const FEyeFighter& F = Fighters[i];
+		FEyeNetSkyFighter& X = N.Fighters[i];
+		X.Pos = F.Pos;
+		X.Vel = F.bFalling ? F.FallVel : F.Dir * F.Speed;
+		X.Flags = (F.bFalling ? 1 : 0) | (F.Respawn > 0.f ? 2 : 0);
+		X.Roll = (int8)FMath::Clamp(FMath::RoundToInt(F.Roll / 2.f), -127, 127);
+	}
+	N.Landers.SetNum(Landers.Num());
+	for (int32 i = 0; i < Landers.Num(); ++i)
+	{
+		const FEyeLander& L = Landers[i];
+		FEyeNetSkyLander& X = N.Landers[i];
+		X.State = (uint8)L.State;
+		X.Pos = L.Pos;
+		X.Yaw = L.Yaw;
+		X.Tilt = L.Root ? -L.Root->GetComponentRotation().Pitch : 0.f;
+	}
+}
+
+void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
+{
+	const AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	const FEyeNetSky& N = NS->Sky;
+	BattleCenter = N.Center;
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	PrevCap.SetNumZeroed(Capitals.Num());
+	PrevFighter.SetNumZeroed(Fighters.Num());
+	// gli incrociatori
+	for (int32 i = 0; i < Capitals.Num() && i < N.Caps.Num(); ++i)
+	{
+		FEyeCapital& C = Capitals[i];
+		const FEyeNetSkyCap& X = N.Caps[i];
+		if (!C.Root) { continue; }
+		if (CommandCap == i && !C.bSinking && !(X.Flags & 1))
+		{
+			// lo guido io: lo muovo qui e lo mando a chi ospita
+			FVector Pos = C.Root->GetComponentLocation();
+			FRotator Rot = C.Root->GetComponentRotation();
+			UpdateCommand(Dt, C, i, Pos, Rot);
+			C.Root->SetWorldLocationAndRotation(Pos, Rot);
+			CmdSendT -= Dt;
+			if (CmdSendT <= 0.f && CommandCap == i) { CmdSendT = 0.05f; if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapMove(i, Pos, Rot); } }
+			PrevCap[i] = X.Flags;
+			continue;
+		}
+		if (CommandCap == i && (X.Flags & 1)) { LeaveCommand(); }
+		const bool bSink = (X.Flags & 1) != 0;
+		if (bSink && !(PrevCap[i] & 1))
+		{
+			C.bSinking = true;
+			if (Me && FVector::Dist(Me->GetActorLocation(), C.Root->GetComponentLocation()) < 600000.f) { Me->ShowMessage(FString::Printf(TEXT("%s PRECIPITA!"), CapitalName(C.Side)), 4.f, true); }
+			if (S) { S->PlayFar(TEXT("explosion_far"), C.Root->GetComponentLocation(), 1.f, 0.4f, 600000.f); }
+		}
+		if (!bSink && (PrevCap[i] & 1))
+		{
+			C.bSinking = false; C.bCrashed = false; C.HP = 30.f;
+			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
+		}
+		if ((X.Flags & 2) && !(PrevCap[i] & 2))
+		{
+			C.bCrashed = true;
+			const FVector Fw = FRotator(0.f, X.Rot.Yaw, 0.f).Vector();
+			if (FX) { for (int32 k = 0; k < 8; ++k) { FX->Fireball(FVector(X.Pos) + Fw * FMath::FRandRange(-28000.f, 28000.f), 4000.f); } }
+			AEyeSurvivor::Shake(this, X.Pos, 1.f, 120000.f);
+		}
+		C.SinkT = X.SinkT;
+		PrevCap[i] = X.Flags;
+		const FVector P0 = C.Root->GetComponentLocation();
+		const bool bJump = FVector::Dist(P0, X.Pos) > 50000.f;
+		const FVector P = bJump ? FVector(X.Pos) : FMath::VInterpTo(P0, X.Pos, Dt, 3.f);
+		const FRotator R = bJump ? X.Rot : FMath::RInterpTo(C.Root->GetComponentRotation(), X.Rot, Dt, 3.f);
+		C.Root->SetWorldLocationAndRotation(P, R);
+		if (bSink)
+		{
+			if (FX && FMath::FRand() < Dt * 6.f)
+			{
+				const FVector Fire = C.Root->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(-25000.f, 25000.f), FMath::FRandRange(-3000.f, 3000.f), 2000.f));
+				FX->Fireball(Fire, 2500.f);
+				FX->Smoke(Fire, 3, 5000.f, FLinearColor(0.04f, 0.035f, 0.03f), 20.f, 400.f);
+			}
+			continue;
+		}
+		// le bordate (solo da vedere: i buchi veri li manda chi ospita)
+		C.FireTimer -= Dt;
+		const int32 Foe = EnemyCapital(i);
+		if (C.FireTimer > 0.f || Foe < 0 || C.Guns.Num() == 0 || !Capitals[Foe].Root) { continue; }
+		C.FireTimer = FMath::FRandRange(1.2f, 3.5f);
+		const FEyeCapital& O = Capitals[Foe];
+		const FTransform MeX = C.Root->GetComponentTransform();
+		const FTransform Them = O.Root->GetComponentTransform();
+		const float W2 = FMath::Clamp(FVector::Dist(MeX.GetLocation(), PlayerPos) * 0.004f, 120.f, 900.f);
+		for (int32 k = FMath::RandRange(3, 7); k > 0 && FX; --k)
+		{
+			const FVector From = MeX.TransformPosition(C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)]);
+			const FVector To = Them.TransformPosition(FVector(FMath::FRandRange(O.Hull.Min.X * 0.8f, O.Hull.Max.X * 0.8f), FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-2000.f, 3000.f)));
+			CapitalShot(C, From, To, W2);
+		}
+		if (S) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), MeX.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
+	}
+	// i caccia
+	for (int32 i = 0; i < Fighters.Num() && i < N.Fighters.Num(); ++i)
+	{
+		FEyeFighter& F = Fighters[i];
+		const FEyeNetSkyFighter& X = N.Fighters[i];
+		const uint8 Was = PrevFighter[i];
+		PrevFighter[i] = X.Flags;
+		if (!F.Root) { continue; }
+		if (X.Flags & 2)
+		{
+			if (!(Was & 2))
+			{
+				// schiantato (o rientrato alla base)
+				if ((Was & 1) && FX) { FX->Fireball(F.Pos, 1500.f); FX->Smoke(F.Pos + FVector(0, 0, 1500.f), 6, 4000.f, FLinearColor(0.05f, 0.04f, 0.04f), 14.f, 300.f); }
+				if ((Was & 1) && S) { S->PlayFar(TEXT("explosion_far"), F.Pos, 1.f, FMath::FRandRange(0.6f, 0.85f)); }
+				F.Root->SetVisibility(false, true);
+			}
+			F.Respawn = 1.f;
+			continue;
+		}
+		if (Was & 2)
+		{
+			F.Root->SetVisibility(true, true);
+			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root); M && M->Intact() < 0.999f) { M->Restore(); }
+			F.Pos = X.Pos;
+		}
+		F.Respawn = 0.f;
+		if ((X.Flags & 1) && !F.bFalling && FX) { FX->Fireball(F.Pos, 900.f); }
+		F.bFalling = (X.Flags & 1) != 0;
+		const FVector V = X.Vel;
+		F.Pos = FMath::VInterpTo(F.Pos + V * Dt, X.Pos, Dt, 4.f);
+		if (FVector::DistSquared(F.Pos, X.Pos) > FMath::Square(20000.f)) { F.Pos = X.Pos; }
+		if (!V.IsNearlyZero()) { F.Dir = V.GetSafeNormal(); }
+		F.Roll = X.Roll * 2.f;
+		if (F.bFalling)
+		{
+			F.FallSpin += Dt * 400.f;
+			F.SmokeTimer -= Dt;
+			if (FX && F.SmokeTimer <= 0.f)
+			{
+				F.SmokeTimer = 0.05f;
+				const float Sz = FMath::Clamp(FVector::Dist(F.Pos, PlayerPos) * 0.012f, 300.f, 1600.f);
+				FX->Smoke(F.Pos, 1, Sz, FLinearColor(0.04f, 0.035f, 0.03f), 9.f, 120.f);
+			}
+		}
+		F.Root->SetWorldLocationAndRotation(F.Pos, F.Dir.Rotation() + FRotator(0.f, 0.f, F.bFalling ? F.FallSpin : F.Roll));
+	}
+	// le navi da sbarco
+	for (int32 i = 0; i < Landers.Num() && i < N.Landers.Num(); ++i)
+	{
+		FEyeLander& L = Landers[i];
+		const FEyeNetSkyLander& X = N.Landers[i];
+		if (!L.Root) { continue; }
+		if (X.State == 0)
+		{
+			if (L.State != 0) { L.Root->SetVisibility(false, true); }
+			L.State = 0;
+			continue;
+		}
+		if (L.State == 0)
+		{
+			L.Root->SetVisibility(true, true);
+			if (L.Beam) { L.Beam->SetVisibility(false, true); }
+			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(L.Root); M && M->Intact() < 0.999f) { M->Restore(); }
+			L.Pos = X.Pos;
+			if (Me && FVector::Dist2D(Me->GetActorLocation(), X.Pos) < 40000.f) { Me->ShowMessage(L.Side ? TEXT("UNA NAVE CELESTE SCENDE DALL'ORBITA") : TEXT("UNA NAVE DA SBARCO SCENDE DALL'ORBITA"), 4.f, true); }
+		}
+		L.State = X.State;
+		L.Pos = FMath::VInterpTo(L.Pos, X.Pos, Dt, 5.f);
+		L.Yaw = X.Yaw;
+		L.Root->SetWorldLocationAndRotation(L.Pos, FRotator(-X.Tilt, X.Yaw, FMath::Sin(Time * 0.6f) * 1.2f));
+	}
+}
+
+void AEyeSkyWar::SendHit(uint8 Kind, int32 Idx, const USceneComponent* Root, const FVector& At, float Radius)
+{
+	if (!Root || !EyeNet::IsNet(this) || EyeNet::IsClient(this)) { return; }
+	if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_SkyHit(Kind, Idx, Root->GetComponentTransform().InverseTransformPosition(At), Radius); }
+}
+
+void AEyeSkyWar::NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radius)
+{
+	if (!bNetCopy) { return; }
+	const USceneComponent* Root = Kind == 0 ? (Fighters.IsValidIndex(Idx) ? Fighters[Idx].Root : nullptr)
+		: (Kind == 1 ? (Capitals.IsValidIndex(Idx) ? Capitals[Idx].Root : nullptr) : (Landers.IsValidIndex(Idx) ? Landers[Idx].Root : nullptr));
+	if (!Root) { return; }
+	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(Root)) { M->Blast(Root->GetComponentTransform().TransformPosition(Local), Radius, true); }
+}
+
+void AEyeSkyWar::NetCapCommand(int32 Idx, int32 Pid, bool bOn)
+{
+	if (!Capitals.IsValidIndex(Idx) || !Capitals[Idx].Root) { return; }
+	if (RemoteCmd.Num() != Capitals.Num()) { RemoteCmd.Init(-1, Capitals.Num()); RemoteXf.SetNum(Capitals.Num()); }
+	if (bOn && (CommandCap == Idx || Capitals[Idx].bSinking)) { return; }   // la guida gia' chi ospita
+	RemoteCmd[Idx] = bOn ? Pid : -1;
+	RemoteXf[Idx] = Capitals[Idx].Root->GetComponentTransform();
+	if (!bOn) { Capitals[Idx].bHeld = true; Capitals[Idx].HeldPos = RemoteXf[Idx].GetLocation(); Capitals[Idx].HeldRot = RemoteXf[Idx].Rotator(); }
+}
+
+void AEyeSkyWar::NetCapMove(int32 Idx, const FVector& Pos, const FRotator& Rot)
+{
+	if (!RemoteCmd.IsValidIndex(Idx) || RemoteCmd[Idx] < 0) { return; }
+	RemoteXf[Idx] = FTransform(Rot, Pos);
+}
+
+void AEyeNetState::Multicast_SkyHit_Implementation(uint8 Kind, int32 Idx, FVector_NetQuantize10 Local, float Radius)
+{
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->NetHit(Kind, Idx, Local, Radius); }
+}
+
+void AEyeTerraController::Server_SkyShot_Implementation(FVector_NetQuantize At, bool bBig)
+{
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->TakeShot(At, bBig); }
+}
+
+void AEyeTerraController::Server_CapBlow_Implementation(int32 Idx)
+{
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->BlowCapital(Idx); }
+}
+
+void AEyeTerraController::Server_CapCommand_Implementation(int32 Idx, bool bOn)
+{
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->NetCapCommand(Idx, PlayerState ? PlayerState->GetPlayerId() : -2, bOn); }
+}
+
+void AEyeTerraController::Server_CapMove_Implementation(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot)
+{
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->NetCapMove(Idx, Pos, Rot); }
 }

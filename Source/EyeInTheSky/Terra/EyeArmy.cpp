@@ -46,12 +46,22 @@ void AEyeFront::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* Player, float Dt)
 	{
 		return;
 	}
-	const FVector P = Player->GetActorLocation();
+	// (Claude di Simo) IN RETE i fronti si accendono vicino a OGNI giocatore (nel mondo caricato da chi ospita)
+	TArray<FVector> Who;
+	Who.Add(Player->GetActorLocation());
+	if (EyeNet::IsNet(D))
+	{
+		TArray<AEyeSurvivor*> All;
+		EyeNet::Survivors(D, All);
+		for (const AEyeSurvivor* S : All) { if (S && S != Player && !S->IsDead() && W->IsShownAt(S->GetActorLocation())) { Who.Add(S->GetActorLocation()); } }
+	}
 	// lontani: si spengono (i soldati se ne vanno con il fronte)
 	for (TActorIterator<AEyeFront> It(World); It; ++It)
 	{
 		const FPlace& Pl = It->GetPlace();
-		if (FVector2D::Distance(FVector2D(P), FVector2D(Pl.Center.X * VoxelSize, Pl.Center.Y * VoxelSize)) > OffDist)
+		float NearD = 1e12f;
+		for (const FVector& Q : Who) { NearD = FMath::Min(NearD, (float)FVector2D::Distance(FVector2D(Q), FVector2D(Pl.Center.X * VoxelSize, Pl.Center.Y * VoxelSize))); }
+		if (NearD > OffDist)
 		{
 			It->Destroy();
 		}
@@ -62,6 +72,8 @@ void AEyeFront::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* Player, float Dt)
 		return;
 	}
 	GFrontCheck = 2.f;
+	for (const FVector& P : Who)
+	{
 	TArray<FPlace> Near;
 	W->GetGen().PlacesNear(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize), (int32)(OnDist / VoxelSize), Near);
 	for (const FPlace& Pl : Near)
@@ -87,6 +99,7 @@ void AEyeFront::UpdateAll(AEyeTerraDirector* D, AEyeSurvivor* Player, float Dt)
 		{
 			F->Setup(Pl, Player->GetFaction());
 		}
+	}
 	}
 }
 
