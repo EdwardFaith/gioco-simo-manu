@@ -11,6 +11,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Interfaces/OnlineSessionInterface.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeGiantNet.h"   // (Claude di Simo) i giganti in rete
 #include "EyeNet.generated.h"
 
 class AEyeSurvivor;
@@ -123,6 +124,10 @@ public:
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Horde(const TArray<uint8>& Data);
 	/** (Manu) Un supporto chiamato da un generale (bombardamento, cannoniera...): tutti lo vedono. */
 	UFUNCTION(NetMulticast, Reliable) void Multicast_Support(uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To, uint8 Faction);
+	/** (Claude di Simo) I GIGANTI: lo stato di ognuno (li muove chi ospita, vedi Terra/EyeGiantNet.h). */
+	UPROPERTY(Replicated) TArray<FEyeNetGiant> Giants;
+	/** (Claude di Simo) Chi ospita ha staccato blocchi a un gigante: tutti fanno lo stesso buco. */
+	UFUNCTION(NetMulticast, Reliable) void Multicast_GiantBlast(int32 Id, FVector_NetQuantize At, const TArray<uint8>& Cells);
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

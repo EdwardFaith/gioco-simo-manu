@@ -4,7 +4,7 @@
 // grande occhio in faccia e uno piu' piccolo nel petto: sono i punti deboli. Ogni colpo gli stacca i
 // blocchi dove arriva (le esplosioni di piu'); se gli occhi sono quasi spenti o ha perso meta' del
 // corpo, crolla. Cammina verso di te, ogni passo fa tremare; da vicino pesta il suolo (cratere).
-// Sulla mappa (M) c'e' il suo segno. Ognuno ha i suoi giganti: non passano in rete.
+// Sulla mappa (M) c'e' il suo segno. (Claude di Simo) In rete li muove chi ospita: vedi Terra/EyeGiantNet.h.
 // Ne arriva uno ogni tanto (AEyeGiant::UpdateSpawner, chiamato da AEyeColossi::Tick).
 #pragma once
 
@@ -45,6 +45,23 @@ public:
 	/** (Claude di Simo) TUTTO IL CORPO e' solido: spinge fuori una sfera dai blocchi (gambe, busto, braccia, testa). */
 	bool PushBody(FVector& Center, float Radius) const;
 
+	// --- (Claude di Simo) IN RETE (Terra/EyeGiantNet.h): li muove chi ospita, chi entra ha dei "pupazzi" ---
+	int32 GetNetId() const { return NetId; }
+	/** Chi ospita: scrive lo stato di tutti i giganti in AEyeNetState::Giants. */
+	static void PublishNet(UObject* Ctx);
+	/** Chi e' entrato: fa nascere, muove e toglie i pupazzi come dice chi ospita. */
+	static void ClientSync(UObject* Ctx);
+	static AEyeGiant* FindByNetId(const UObject* Ctx, int32 Id);
+	/** Chi ospita: un colpo (anche da chi e' entrato) stacca i blocchi e lo dice a tutti. */
+	void NetHit(const FVector& At, float Radius, AActor* By);
+	/** Chi e' entrato: lo stesso buco fatto da chi ospita. */
+	void NetBlastFromHost(const FVector& At, const TArray<uint8>& Cells);
+	/** Chi ospita: chi e' entrato sale (PlayerId) o scende (bOn falso). */
+	bool SetRemotePilot(int32 PlayerId, bool bOn);
+	int32 GetRemotePilot() const { return RemotePilotId; }
+	void SetNetMove(const FVector& Pos, float H, float Ph, float Pitch) { NetPos = Pos; NetHeading = H; NetPhase = Ph; NetPitch = Pitch; }
+	static void DuoTest(UObject* Ctx);   // prova -EyeGiantDuoTest
+
 private:
 	struct FPart
 	{
@@ -59,7 +76,7 @@ private:
 	void Fill(int32 Part, const FIntVector& A, const FIntVector& B, uint8 Type);
 	void Rebuild(int32 Part);
 	/** Stacca i blocchi entro Radius (uu) da WorldPos: quanti ne ha tolti. */
-	int32 Blast(const FVector& WorldPos, float Radius);
+	int32 Blast(const FVector& WorldPos, float Radius, TArray<uint8>* OutCells = nullptr);   // (Claude di Simo) OutCells: i blocchi tolti (parte, x, y, z) per la rete
 	void Collapse(AActor* By);
 	static bool IsEye(uint8 T);
 
@@ -91,4 +108,11 @@ private:
 	void UpdatePilot(float Dt, class AEyeSurvivor* P, class APlayerController* PC);
 	void LeavePilot(bool bThrown);
 	static void UpdatePilotTest(UObject* Ctx, float Dt);   // prova -EyeGiantPilotTest
+	// (Claude di Simo) in rete
+	int32 NetId = 0;
+	bool bPuppet = false;          // chi e' entrato: lo muove chi ospita
+	int32 RemotePilotId = -1;      // lo guida un altro giocatore (PlayerId)
+	FVector NetPos = FVector::ZeroVector;
+	float NetHeading = 0.f, NetPhase = 0.f, NetPitch = 0.f, HeadPitchNow = 0.f;
+	void TickPuppet(float Dt, class AEyeSurvivor* P, class APlayerController* PC);
 };

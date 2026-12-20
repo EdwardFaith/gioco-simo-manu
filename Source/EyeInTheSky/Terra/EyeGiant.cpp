@@ -9,6 +9,9 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Net/EyeNet.h"
+#include "GameFramework/PlayerState.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
@@ -170,7 +173,7 @@ void AEyeGiant::Rebuild(int32 Part)
 	Pt.Mesh->SetRelativeLocation(FVector(Min) * GiantBlock);
 }
 
-int32 AEyeGiant::Blast(const FVector& WorldPos, float Radius)
+int32 AEyeGiant::Blast(const FVector& WorldPos, float Radius, TArray<uint8>* OutCells)
 {
 	if (bDead) { return 0; }
 	int32 Lost = 0;
@@ -190,6 +193,7 @@ int32 AEyeGiant::Blast(const FVector& WorldPos, float Radius)
 			const uint8* T = Pt.Cells.Find(V);
 			if (!T || FVector::Dist(FVector(V) + FVector(0.5f), L) > R + 0.5f) { continue; }
 			if (IsEye(*T)) { --EyeNow; }
+			if (OutCells && FMath::Abs(V.X) < 128 && FMath::Abs(V.Y) < 128 && FMath::Abs(V.Z) < 128) { OutCells->Add((uint8)p); OutCells->Add((uint8)(int8)V.X); OutCells->Add((uint8)(int8)V.Y); OutCells->Add((uint8)(int8)V.Z); }
 			Pt.Cells.Remove(V);
 			--CellsNow;
 			++Lost;
@@ -213,8 +217,14 @@ float AEyeGiant::TakeDamage(float Damage, const FDamageEvent& Event, AController
 	FVector At = GetActorLocation() + FVector(0, 0, 2500.f);
 	if (Event.IsOfType(FPointDamageEvent::ClassID)) { At = static_cast<const FPointDamageEvent&>(Event).HitInfo.ImpactPoint; }
 	else if (Event.IsOfType(FRadialDamageEvent::ClassID)) { At = static_cast<const FRadialDamageEvent&>(Event).Origin; }
-	Blast(At, FMath::Clamp(60.f + Damage * 3.f, 70.f, 400.f));
-	CheckParts(DamageCauser);
+	const float R = FMath::Clamp(60.f + Damage * 3.f, 70.f, 400.f);
+	if (bPuppet)
+	{
+		// (Claude di Simo) in rete: il colpo lo applica chi ospita, che poi lo dice a tutti
+		if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantHit(NetId, At, R); }
+		return Damage;
+	}
+	NetHit(At, R, DamageCauser);
 	return Damage;
 }
 
@@ -225,7 +235,8 @@ void AEyeGiant::OnExplosion(const UObject* Ctx, const FVector& Center, float Rad
 	for (TActorIterator<AEyeGiant> It(W); It; ++It)
 	{
 		if (It->bDead || FVector::Dist(It->GetActorLocation(), Center) > Radius + 5000.f) { continue; }
-		if (It->Blast(Center, Radius * 0.8f) > 0) { It->CheckParts(LocalPlayer(Ctx)); }
+		if (It->bPuppet) { continue; }   // (Claude di Simo) i pupazzi: i buchi li manda chi ospita
+		It->NetHit(Center, Radius * 0.8f, LocalPlayer(Ctx));
 	}
 }
 
@@ -293,7 +304,8 @@ void AEyeGiant::Tick(float DeltaSeconds)
 				for (float D = 600.f; D <= 4600.f; D += 1000.f)
 				{
 					const FVector At = GetActorLocation() + Fw * D;
-					SW->Detonate(FVector(At.X, At.Y, SW->GroundZ(At) + 300.f), 700.f, 260.f, this);
+					const FVector Bz(At.X, At.Y, SW->GroundZ(At) + 300.f);
+					if (bPuppet) { SW->DetonateFX(Bz, 700.f); } else { SW->Detonate(Bz, 700.f, 260.f, this); }   // (Claude di Simo) i danni li fa chi ospita
 				}
 			}
 			AEyeSurvivor::Shake(this, GetActorLocation(), 1.f, 25000.f);
@@ -317,6 +329,14 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	if (Pilot.IsValid())
 	{
 		UpdatePilot(Dt, Pilot.Get(), MyPC);
+		// (Claude di Simo) in rete: chi e' entrato e lo guida dice a chi ospita dove l'ha portato
+		if (bPuppet && Pilot.IsValid()) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantMove(NetId, GetActorLocation(), Heading, Phase, (int8)FMath::Clamp(FMath::RoundToInt(HeadPitchNow), -90, 90)); } }
+		return;
+	}
+	// (Claude di Simo) in rete: il pupazzo di chi e' entrato (o, per chi ospita, il gigante guidato da un altro) va dove dice la rete
+	if (bPuppet || RemotePilotId >= 0)
+	{
+		TickPuppet(Dt, P, MyPC);
 		return;
 	}
 	// (Claude di Simo) SPENTO (o dei Fnord e tu sei Fnord): F ai piedi per salire in testa e guidarlo
@@ -424,6 +444,11 @@ void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 {
 	static const bool bPilotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantPilotTest"));
 	if (bPilotTest) { UpdatePilotTest(Ctx, Dt); return; }
+	static const bool bGiantDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantDuoTest"));
+	if (bGiantDuo) { DuoTest(Ctx); }
+	// (Claude di Simo) in rete: chi e' entrato copia i giganti di chi ospita; chi ospita li scrive per tutti
+	if (EyeNet::IsClient(Ctx)) { ClientSync(Ctx); return; }
+	if (EyeNet::IsNet(Ctx)) { PublishNet(Ctx); }
 	static float Next = FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) ? 3.f : 180.f;
 	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
 	AEyeSurvivor* P = LocalPlayer(Ctx);
@@ -433,7 +458,7 @@ void AEyeGiant::UpdateSpawner(UObject* Ctx, float Dt)
 	for (TActorIterator<AEyeGiant> It(World); It; ++It)
 	{
 		if (It->IsDead()) { continue; }
-		if (FVector::Dist2D(It->GetActorLocation(), P->GetActorLocation()) > 500000.f) { It->Destroy(); continue; }   // lasciato indietro
+		{ float Nd = 0.f; if (!EyeNet::NearestSurvivor(Ctx, It->GetActorLocation(), &Nd) || Nd > 500000.f) { It->Destroy(); continue; } }   // (Claude di Simo) lontano da TUTTI i giocatori   // lasciato indietro
 		bAlive = true;
 	}
 	if (bAlive) { return; }
@@ -488,6 +513,7 @@ void AEyeGiant::CheckParts(AActor* By)
 
 void AEyeGiant::Pose(float S, float HeadPitch)
 {
+	HeadPitchNow = HeadPitch;
 	if (Parts[LegL].Pivot) { Parts[LegL].Pivot->SetRelativeRotation(FRotator(S * 24.f, 0.f, 0.f)); }
 	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeRotation(FRotator(-S * 24.f, 0.f, 0.f)); }
 	if (Parts[ArmL].Pivot) { Parts[ArmL].Pivot->SetRelativeRotation(FRotator(-S * 20.f, 0.f, -6.f)); }
@@ -550,6 +576,7 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 void AEyeGiant::LeavePilot(bool bThrown)
 {
 	AEyeSurvivor* P = Pilot.Get();
+	if (bPuppet && P) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantPilot(NetId, false); } }   // (Claude di Simo) in rete
 	Pilot.Reset();
 	if (!P) { return; }
 	P->SetRiding(false);
@@ -723,4 +750,222 @@ bool AEyeGiant::PushBody(FVector& Center, float Radius) const
 		}
 	}
 	return bPushed;
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) I GIGANTI IN RETE (vedi Terra/EyeGiantNet.h)
+// ---------------------------------------------------------------------------
+namespace
+{
+	int32 GGiantNextNetId = 0;
+	int32 PlayerIdOf(const AController* C) { return C && C->PlayerState ? C->PlayerState->GetPlayerId() : -1; }
+}
+
+AEyeGiant* AEyeGiant::FindByNetId(const UObject* Ctx, int32 Id)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W || Id == 0) { return nullptr; }
+	for (TActorIterator<AEyeGiant> It(W); It; ++It) { if (It->NetId == Id) { return *It; } }
+	return nullptr;
+}
+
+void AEyeGiant::PublishNet(UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	AEyeNetState* NS = AEyeNetState::Get(Ctx);
+	if (!World || !NS) { return; }
+	TArray<FEyeNetGiant> L;
+	for (TActorIterator<AEyeGiant> It(World); It; ++It)
+	{
+		AEyeGiant* G = *It;
+		if (G->NetId == 0) { G->NetId = ++GGiantNextNetId; }
+		FEyeNetGiant E;
+		E.Id = G->NetId;
+		E.Pos = G->GetActorLocation();
+		E.Heading = G->Heading;
+		E.Phase = G->Phase;
+		E.HeadPitch = (int8)FMath::Clamp(FMath::RoundToInt(G->HeadPitchNow), -90, 90);
+		const bool bDriven = G->Pilot.IsValid() || G->RemotePilotId >= 0;
+		E.Flags = (G->bDead ? 1 : 0) | (G->bOff ? 2 : 0) | (bDriven ? 4 : 0);
+		E.PilotId = G->RemotePilotId >= 0 ? G->RemotePilotId : (G->Pilot.IsValid() ? EyeNet::LocalPlayerId(Ctx) : -1);
+		L.Add(E);
+	}
+	NS->Giants = MoveTemp(L);
+}
+
+void AEyeGiant::ClientSync(UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	const AEyeNetState* NS = AEyeNetState::Get(Ctx);
+	if (!World || !NS) { return; }
+	TSet<int32> Seen;
+	for (const FEyeNetGiant& E : NS->Giants)
+	{
+		Seen.Add(E.Id);
+		AEyeGiant* G = FindByNetId(Ctx, E.Id);
+		if (!G)
+		{
+			if (E.Flags & 1) { continue; }   // gia' crollato: non lo si fa nascere adesso
+			G = SpawnAt(World, E.Pos, E.Heading);
+			if (!G) { continue; }
+			G->NetId = E.Id;
+			G->bPuppet = true;
+			G->Heading = E.Heading;
+			G->Phase = E.Phase;
+		}
+		G->NetPos = E.Pos;
+		G->NetHeading = E.Heading;
+		G->NetPhase = E.Phase;
+		G->NetPitch = E.HeadPitch;
+		// chi lo guida: se sono io lo tengo io (finche' chi ospita non lo sa ancora)
+		if (!G->Pilot.IsValid()) { G->RemotePilotId = (E.Flags & 4) ? E.PilotId : -1; }
+		if ((E.Flags & 2) && !G->bOff) { G->bOff = true; }
+		if ((E.Flags & 1) && !G->bDead) { G->Collapse(nullptr); }
+	}
+	for (TActorIterator<AEyeGiant> It(World); It; ++It)
+	{
+		if (It->bPuppet && !It->bDead && !Seen.Contains(It->NetId)) { It->Destroy(); }
+	}
+}
+
+void AEyeGiant::NetHit(const FVector& At, float Radius, AActor* By)
+{
+	if (bDead) { return; }
+	const bool bNet = NetId != 0 && EyeNet::IsNet(this);
+	TArray<uint8> Cells;
+	if (Blast(At, Radius, bNet ? &Cells : nullptr) <= 0) { return; }
+	if (bNet)
+	{
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_GiantBlast(NetId, At, Cells); }
+	}
+	CheckParts(By);
+}
+
+void AEyeGiant::NetBlastFromHost(const FVector& At, const TArray<uint8>& Cells)
+{
+	if (bDead) { return; }
+	// (Claude di Simo) gli stessi blocchi tolti da chi ospita (non si ricalcola: le gambe qui possono essere in un'altra posa)
+	int32 Lost = 0;
+	for (int32 i = 0; i + 3 < Cells.Num(); i += 4)
+	{
+		const int32 p = Cells[i];
+		if (p < 0 || p >= NumParts) { continue; }
+		const FIntVector V((int8)Cells[i + 1], (int8)Cells[i + 2], (int8)Cells[i + 3]);
+		FPart& Pt = Parts[p];
+		const uint8* T = Pt.Cells.Find(V);
+		if (!T) { continue; }
+		if (IsEye(*T)) { --EyeNow; }
+		Pt.Cells.Remove(V);
+		--CellsNow;
+		++Lost;
+		Pt.bDirty = true;
+	}
+	if (Lost > 0)
+	{
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+		{
+			FX->Debris(At, FLinearColor(0.3f, 0.25f, 0.22f), FMath::Min(Lost * 2, 30), FVector::ZeroVector, 900.f, 45.f);
+			FX->Sparks(At, FVector::UpVector, 10, FLinearColor(1.f, 0.6f, 0.3f), 900.f);
+		}
+		CheckParts(nullptr);
+	}
+}
+
+bool AEyeGiant::SetRemotePilot(int32 PlayerId, bool bOn)
+{
+	if (bOn)
+	{
+		if (bDead || Pilot.IsValid() || (RemotePilotId >= 0 && RemotePilotId != PlayerId)) { return false; }
+		RemotePilotId = PlayerId;
+		NetPos = GetActorLocation();
+		NetHeading = Heading;
+		NetPhase = Phase;
+		UE_LOG(LogTemp, Display, TEXT("EyeGiant: guidato da un altro giocatore (%d)"), PlayerId);
+		return true;
+	}
+	if (RemotePilotId == PlayerId) { RemotePilotId = -1; }
+	return true;
+}
+
+void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
+{
+	const FVector Old = GetActorLocation();
+	const FVector Loc = FMath::VInterpTo(Old, NetPos, Dt, 8.f);
+	Heading = FMath::RInterpTo(FRotator(0.f, Heading, 0.f), FRotator(0.f, NetHeading, 0.f), Dt, 8.f).Yaw;
+	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
+	const bool bStill = bOff && RemotePilotId < 0;
+	Phase = NetPhase;
+	const float S = bStill ? 0.f : FMath::Sin(2.f * PI * Phase);
+	Pose(S, bStill ? -25.f : NetPitch);
+	if (FVector::Dist2D(Old, Loc) > 1.f && FMath::Sign(S) != FMath::Sign(LastSin))
+	{
+		AEyeSurvivor::Shake(this, Loc, 0.4f, 9000.f);
+		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), Loc, 0.5f, 0.45f, 40000.f); }
+	}
+	LastSin = S;
+	// salire nella testa: spento (o dei Fnord e tu sei Fnord) e nessuno lo guida
+	if (!bPuppet || !P || !PC || RemotePilotId >= 0 || !(bOff || P->GetFaction() == 2)) { return; }
+	const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 2600.f;
+	PromptCool -= Dt;
+	if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL GIGANTE E GUIDALO"), 0.6f); }
+	if (bNear && PC->WasInputKeyJustPressed(EKeys::F))
+	{
+		Pilot = P;
+		P->CloseMenu();
+		P->SetRiding(true);
+		P->ShowMessage(TEXT("GUIDI IL GIGANTE: W/S AVANTI-INDIETRO, A/D GIRA, CLIC RAGGIO DELL'OCCHIO, F SCENDI"), 6.f, true);
+		if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantPilot(NetId, true); }
+	}
+}
+
+void AEyeNetState::Multicast_GiantBlast_Implementation(int32 Id, FVector_NetQuantize At, const TArray<uint8>& Cells)
+{
+	if (HasAuthority()) { return; }
+	if (AEyeGiant* G = AEyeGiant::FindByNetId(this, Id)) { G->NetBlastFromHost(At, Cells); }
+}
+
+void AEyeTerraController::Server_GiantHit_Implementation(int32 Id, FVector_NetQuantize At, float Radius)
+{
+	if (AEyeGiant* G = AEyeGiant::FindByNetId(this, Id)) { G->NetHit(At, FMath::Min(Radius, 600.f), GetPawn()); }
+}
+
+void AEyeTerraController::Server_GiantPilot_Implementation(int32 Id, bool bOn)
+{
+	if (AEyeGiant* G = AEyeGiant::FindByNetId(this, Id)) { G->SetRemotePilot(PlayerIdOf(this), bOn); }
+}
+
+void AEyeTerraController::Server_GiantMove_Implementation(int32 Id, FVector_NetQuantize10 Pos, float InHeading, float InPhase, int8 InPitch)
+{
+	AEyeGiant* G = AEyeGiant::FindByNetId(this, Id);
+	if (G && G->GetRemotePilot() == PlayerIdOf(this)) { G->SetNetMove(Pos, InHeading, InPhase, InPitch); }
+}
+
+// (Claude di Simo) -EyeGiantDuoTest (su tutti e due, chi ospita anche con -EyeGiantTest): ogni 3 s i giganti che vedo;
+// chi e' entrato dal secondo 45 al 49 colpisce il gigante in testa: alla fine i blocchi devono essere uguali per tutti e due
+void AEyeGiant::DuoTest(UObject* Ctx)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World) { return; }
+	const float T = World->GetTimeSeconds();
+	static float NextLog = 0.f, NextHit = 0.f;
+	const bool bClient = EyeNet::IsClient(Ctx);
+	if (bClient && T > 45.f && T < 49.f && T > NextHit)
+	{
+		NextHit = T + 0.5f;
+		for (TActorIterator<AEyeGiant> It(World); It; ++It)
+		{
+			if (It->bDead) { continue; }
+			FPointDamageEvent Ev; Ev.HitInfo.ImpactPoint = It->GetActorLocation() + FVector(0.f, 0.f, 2600.f);
+			It->TakeDamage(120.f, Ev, nullptr, nullptr);
+			break;
+		}
+	}
+	if (T < NextLog) { return; }
+	NextLog = T + 3.f;
+	FString S;
+	for (TActorIterator<AEyeGiant> It(World); It; ++It)
+	{
+		S += FString::Printf(TEXT(" [id %d a %s blocchi %d crollato %d pupazzo %d]"), It->NetId, *It->GetActorLocation().ToCompactString(), It->CellsNow, It->bDead ? 1 : 0, It->bPuppet ? 1 : 0);
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeGiantDuo: %s %.0f s:%s"), bClient ? TEXT("OSPITE") : TEXT("HOST"), T, S.IsEmpty() ? TEXT(" nessuno") : *S);
 }
