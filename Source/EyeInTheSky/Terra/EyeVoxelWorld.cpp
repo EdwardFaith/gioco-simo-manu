@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeHorde.h"
 #include "Space/EyeSpacePirates.h"
@@ -847,6 +848,8 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 	// (Edward) le navi pirata: buchi nello scafo, danno, e la ciurma vicina
 	AEyeSpacePirateShip::BlastAll(this, Center, Radius, Damage, Cause);
 	AEyeHorde::Blast(this, Center, Radius, Damage, Cause);   // (Manu) i soldati della guerra galattica
+	// (Claude di Manu) gli incrociatori del cielo: granate, razzi, colpi dei carri e del gundam li bucano (una volta sola, da chi l'ha fatta)
+	if (!EyeNet::IsApplying()) { if (AEyeSkyWar* Sky = AEyeSkyWar::Get(this)) { Sky->OnExplosion(Center, Radius); } }
 	// (Claude di Simo) la vita invisibile dei pezzi della base (torrette, fari, cancelli...)
 	if (AEyeTerraBase* OB = AEyeTerraBase::Get(this)) { OB->BlastObjects(Center, Radius, Damage); }
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)

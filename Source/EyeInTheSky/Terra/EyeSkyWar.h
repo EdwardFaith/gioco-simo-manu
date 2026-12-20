@@ -12,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Terra/EyeGiantNet.h"
+#include "Terra/EyeBlocks.h"
 #include "EyeSkyWar.generated.h"
 
 class UStaticMeshComponent;
@@ -69,6 +70,11 @@ struct FEyeCapital
 	float CallT = 0.f;
 	float CallBlend = 0.f;
 	float CallFire = 0.f;
+	// (Claude di Manu) IL PONTE: quando ci sei vicino l'incrociatore si raddrizza (prua lungo X) e la sua sovrastruttura
+	// (l'interno, Space/EyeSpacePirates) si posa sul dorso; i cubetti dello scafo che la toccano si tolgono (e tornano dopo)
+	bool bDeck = false;
+	FVector DeckCenter = FVector::ZeroVector;
+	TMap<FIntVector, UEyeBlockMesh::FCell> DeckCarved;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -136,6 +142,20 @@ public:
 	/** (Manu) L'incrociatore (indice) di una fazione, -1 se non c'e'. */
 	int32 CapitalOf(int32 Side) const { for (int32 i = 0; i < Capitals.Num(); ++i) { if (Capitals[i].Side == Side) { return i; } } return -1; }
 	/** (Manu) Per le prove: dove guardare l'incrociatore i (centro e lunghezza). */
+	/** (Claude di Manu) IL PONTE: l'incrociatore e' fermo e dritto (prua lungo X), pronto per la sovrastruttura. */
+	bool IsDeckReady(int32 i) const;
+	/** Posa la sovrastruttura (HalfX/HalfY/Height in cm, centrata sul dorso): il centro del pavimento in OutFloor. */
+	bool MakeDeck(int32 i, float HalfX, float HalfY, float Height, FVector& OutFloor);
+	/** Toglie la sovrastruttura: i cubetti dello scafo tornano. */
+	void ClearDeck(int32 i);
+	int32 NumCapitals() const { return Capitals.Num(); }
+	bool HasDeck(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bDeck; }
+	/** La vita dell'incrociatore, da 0 a 1 (la barra dell'HUD). */
+	float GetCapitalHealth01(int32 i) const { return Capitals.IsValidIndex(i) ? FMath::Clamp(Capitals[i].HP / 30.f, 0.f, 1.f) : 0.f; }
+	/** (Claude di Manu) Un'esplosione (granata, razzo, cannonata, carro, gundam) vicino a uno scafo del cielo: lo buca. */
+	void OnExplosion(const FVector& At, float Radius);
+	/** (Claude di Manu) Una nave (navetta o nave-casa) che ci sbatte contro a velocita' Into: stacca i pezzi dello scafo. */
+	void Ram(const FVector& At, float Into);
 	float GetCapitalLength(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Hull.GetSize().X : 0.f; }
 
 	bool bArtillery = true;
@@ -183,6 +203,11 @@ private:
 	int32 EnemyCapital(int32 i) const;
 	/** (Manu) Il colpo di un incrociatore: traccianti (rossi), lampi di luce (angelo), raggi dagli occhi (balena). */
 	void CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width);
+	/** (Claude di Manu) Un colpo che arriva allo scafo i: buco, vita, e se e' finita precipita. Solo chi ospita. */
+	void HurtCapital(int32 i, const FVector& At, float Radius, float Damage);
+	/** (Claude di Manu) Le bordate sulla citta' sotto (caserme e truppe nemiche). */
+	bool BombardBelow(FEyeCapital& C, const FVector& Over);
+	TArray<float> GroundFire;
 	void CruiserTest(float Dt, class AEyeSurvivor* Me);
 	float CruiserTestT = 0.f;
 	int32 CruiserTestStep = 0;

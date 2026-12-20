@@ -56,6 +56,8 @@ public:
 	/** Dove si scende nell'hangar (e il punto del reattore, per le prove). */
 	FVector GetHangarPoint() const;
 	FVector GetReactorPoint() const;
+	/** (Claude di Manu) Un punto sul TETTO dell'interno della corazzata (la pista della navetta): X 1-27 sopra l'hangar. */
+	FVector GetRoofPoint(float X, float Y) const;
 	/** (Claude di Simo) la poltrona del comandante (plancia della corazzata) e lo spostamento dell'interno con lo scafo guidato. */
 	FVector GetCaptainSeat() const;
 	void ShiftCapital(const FVector& Delta);

@@ -185,7 +185,10 @@ private:
 	void LandOnStation(AEyeSurvivor* P, class AEyeWingShip* Wing);
 	void UpdateStationTest(float Dt);   // -EyeStationTest
 	/** (Claude di Simo) LE CORAZZATE ESPLORABILI: entri nell'hangar della corazzata Cap di Terra/EyeSkyWar (l'interno nasce qui). */
-	void BoardCapital(AEyeSurvivor* P, class AEyeWingShip* Wing, int32 Cap);
+	bool BoardCapital(AEyeSurvivor* P, class AEyeWingShip* Wing, int32 Cap);
+	/** (Claude di Manu) La sovrastruttura sul dorso dell'incrociatore (nasce se lo scafo e' fermo e dritto). */
+	class AEyeSpacePirateShip* EnsureCapitalDeck(int32 Cap);
+	void UpdateCapitalDecks(float Dt);
 	void UpdateCapitalTest(float Dt);   // -EyeCapitalTest
 	UPROPERTY() TObjectPtr<class AEyeSpaceStation> Station;
 	int32 StationPlanet = -1;

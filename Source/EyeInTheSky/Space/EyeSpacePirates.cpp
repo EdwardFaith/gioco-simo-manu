@@ -1738,6 +1738,8 @@ void AEyeSpacePirateShip::SetupCapital(const FVector& Center, int32 InSide, int3
 	Dir = 1;
 	Side = 1;
 	Faction = InSide;
+	// (Claude di Manu) l'incrociatore della TUA fazione: la ciurma e' amica (non spara, la lasci stare)
+	if (const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { bFriendly = (int32)Me->GetFaction() == InSide; }
 	Len = 120; Wid = 30; DeckZ = 10;
 	Health = MaxHealth = 1000.f;
 	GunXs.Reset();
@@ -1839,8 +1841,24 @@ void AEyeSpacePirateShip::BuildCapital()
 			Put(X, Y, DeckZ - 1, bRim ? Hazard : (bMark ? ConsoleLit : Steel));
 		}
 	}
-	for (int32 Y = 4; Y <= Wid - 5; ++Y) { for (int32 Z = DeckZ; Z <= DeckZ + 6; ++Z) { Put(0, Y, Z, Z == DeckZ + 6 ? Hazard : GlassDark); } }
+	// (Claude di Manu) il portellone di poppa e' APERTO: si esce a piedi sullo scafo dell'incrociatore
+	for (int32 Y = 4; Y <= Wid - 5; ++Y) { for (int32 Z = DeckZ; Z <= DeckZ + 6; ++Z) { Put(0, Y, Z, (Z == DeckZ + 6 || Y == 4 || Y == Wid - 5) ? Hazard : Air); } }
 	Fill(2, 3, 2, 3, DeckZ, DeckZ + 1, CrateMil); Fill(2, 2, 4, 4, DeckZ, DeckZ, CrateMil);
+	// (Claude di Manu) LA PISTA SUL TETTO (sopra l'hangar): ci si posa con la navetta. Bordo a strisce, la H accesa, le luci
+	for (int32 X = 1; X <= 27; ++X)
+	{
+		for (int32 Y = 1; Y <= Wid - 2; ++Y)
+		{
+			const bool bRim = X == 1 || X == 27 || Y == 1 || Y == Wid - 2;
+			const bool bH = ((Y == 9 || Y == 10 || Y == 19 || Y == 20) && X >= 8 && X <= 20) || ((X == 14 || X == 15) && Y >= 9 && Y <= 20);
+			Put(X, Y, Top, bRim ? ((X + Y) % 2 ? Hazard : Lamp) : (bH ? Trim : Hull));
+		}
+	}
+	// la BOTOLA nell'angolo del tetto e la SCALA che scende nell'hangar (gradini da mezzo metro: si salgono camminando)
+	for (int32 X = 21; X <= 24; ++X) { for (int32 Y = 2; Y <= 5; ++Y) { Put(X, Y, Top, Air); } }
+	for (int32 k = 0; k <= 8; ++k) { Fill(17 + k, 17 + k, 2, 5, DeckZ, DeckZ + k, k == 8 ? Hull : Steel); }
+	for (int32 X = 20; X <= 25; ++X) { Put(X, 6, Top + 1, Rail); }   // la ringhiera attorno alla botola
+	for (int32 Y = 1; Y <= 6; ++Y) { Put(20, Y, Top + 1, Rail); }
 	Fill(25, 27, 25, 27, DeckZ, DeckZ + 1, Crate); Fill(2, 4, 25, 27, DeckZ, DeckZ, CrateMil);
 
 	// --- CAMERATE (sud): le brande a castello ---
@@ -1889,6 +1907,7 @@ void AEyeSpacePirateShip::BuildCapital()
 }
 
 FVector AEyeSpacePirateShip::GetHangarPoint() const { return DeckPoint(12.5f, 15.f); }
+FVector AEyeSpacePirateShip::GetRoofPoint(float X, float Y) const { return ToWorld(FVector(X, Y, DeckZ + CapRoof + 1)); }
 FVector AEyeSpacePirateShip::GetReactorPoint() const { return ToWorld(FVector(CapReactorX + 0.5f, CapReactorY + 0.5f, DeckZ + 2.f)); }
 
 void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)

@@ -120,6 +120,10 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bMechTest && Me) { MechTest(Dt, Me); }
 	static const bool bAITest = FParse::Param(FCommandLine::Get(), TEXT("EyeAITest"));
 	if (bAITest && Me) { AITest(Dt, Me); }
+	static const bool bClimbTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSalitaTest"));
+	if (bClimbTest && Me) { extern void EyeClimbTest(UObject*, AEyeSurvivor*, float); EyeClimbTest(this, Me, Dt); }
+	static const bool bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("EyePonteTest"));
+	if (bDeckTest && Me) { extern void EyeDeckTest(UObject*, AEyeSurvivor*, float); EyeDeckTest(this, Me, Dt); }
 	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice
 	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bTellContinued && Me && Time > 6.f)
 	{

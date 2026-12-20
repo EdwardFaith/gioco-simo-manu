@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeSolid.h"
+#include "Terra/EyeSkyWar.h"
 #include "Misc/FileHelper.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWingShip.h"
@@ -2287,6 +2288,7 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 	{
 		return;
 	}
+	UE_LOG(LogTemp, Display, TEXT("EyeShip: colpita (%.1f, urto %d) a quota %.0f m, scudo %.0f, scafo %.0f"), Amount, bCollision ? 1 : 0, AEyeTerraSpace::AltitudeOf(this, GetShipCenter()) / 100.f, ShipShield, ShipHull);   // (Claude di Manu) chi la rompe
 	// (Claude di Simo) LO SCUDO: finche' regge, i colpi (non gli urti) non toccano lo scafo
 	if (!bCollision && ShieldTakes(Amount, At)) { SendNetShip(0.f, true); return; }
 	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
@@ -2802,17 +2804,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			if (bHyper) { bHyper = false; if (R) { R->ShowMessage(TEXT("SUOLO! IPERVELOCITA' SPENTA"), 1.5f, true); } }
 		}
 	}
-	// senza il nucleo celeste non si esce dal cielo
-	if (ShipStage < ShipStages && LaunchStart.Z + ShipOffset.Z > 60000.f)
-	{
-		ShipVel.Z = FMath::Min(ShipVel.Z, -200.f);
-		bHyper = false;
-		if (!bCeilingSaid && R)
-		{
-			bCeilingSaid = true;
-			R->ShowMessage(TEXT("PIU' SU NON SALE: SERVE IL NUCLEO CELESTE (AL TERMINALE DEL CANTIERE)"), 4.f, true);
-		}
-	}
+	// (Claude di Manu, chiesto da Manu) niente piu' tetto a 600 m senza il nucleo celeste: la nave che vola esce sempre dal cielo
 	// NON SI ENTRA NEL PIANETA: anche a 3 km/s il tratto di questo fotogramma si controlla tutto (Terra/EyeFlightControls)
 	if (LaunchTime > 2.5f && !bLanding && !bWrecking && WarpTime < 0.f)
 	{
@@ -2850,6 +2842,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 				const float Into = -FVector::DotProduct(ShipVel, SN);
 				if (Into > 0.f)
 				{
+					if (AEyeSkyWar* RSW = AEyeSkyWar::Get(this)) { RSW->Ram(P - SN * 800.f, Into); }   // (Claude di Manu) l'urto stacca i pezzi dell'incrociatore
 					ShipVel += SN * Into * 1.2f;
 					if (Into > 2500.f) { AEyeSurvivor::Shake(this, P, FMath::Min(2.5f, Into / 3000.f), 9000.f); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), P, 1.f, 0.6f, 20000.f); } DamageShip(FMath::Min(25.f, (Into - 2500.f) / 400.f), P, true); }
 				}
@@ -2864,6 +2857,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			const float Into = -FVector::DotProduct(ShipVel, N);
 			if (Into > 0.f)
 			{
+				if (AEyeSkyWar* RSW = AEyeSkyWar::Get(this)) { RSW->Ram(C - N * 800.f, Into); }
 				ShipVel += N * Into * 1.2f;
 				if (Into > 2500.f) { AEyeSurvivor::Shake(this, C0, FMath::Min(2.5f, Into / 3000.f), 9000.f); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), C0, 1.f, 0.6f, 20000.f); } DamageShip(FMath::Min(25.f, (Into - 2500.f) / 400.f), C0, true); }
 			}

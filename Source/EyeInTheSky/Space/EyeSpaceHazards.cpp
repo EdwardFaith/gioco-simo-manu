@@ -547,7 +547,7 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt)
 			DropOf(T.Pid);
 			Timer = FMath::Max(Timer, 150.f);
 			const int32 HomeF = Here == 0 ? (int32)EyeFaction::Eye : (Here == 3 ? (int32)EyeFaction::Faithful : (Here == 8 ? (int32)EyeFaction::Fnord : -1));
-			if (HomeF >= 0 && HomeF != T.Faction) { SpawnPatrolAt(HomeF, true, T); }
+			(void)HomeF;   // (Claude di Manu) niente piu' guardie che sbarrano i pianeti casa delle altre fazioni: ci si entra liberi
 		}
 		bool bHas = false;
 		for (const FFighter& F : Fighters) { if (F.Target == T.Pid) { bHas = true; break; } }

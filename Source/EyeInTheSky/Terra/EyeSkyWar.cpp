@@ -425,22 +425,15 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		}
 		return;
 	}
-	for (FEyeCapital& C : Capitals)
+	// (Claude di Manu) l'incrociatore colpito: quello il cui scafo e' davvero li' (prima bastava passare a 450 m dal centro)
 	{
-		UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
-		if (!M || !Near(C.Root, 45000.f)) { continue; }
-		M->Blast(At, bBig ? 1600.f : 700.f, true);
-		SendHit(1, (int32)(&C - Capitals.GetData()), C.Root, At, bBig ? 1600.f : 700.f);
-		if (FX) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
-		C.HP -= bBig ? 1.f : 0.05f;
-		if (!C.bSinking && (C.HP <= 0.f || M->Intact() < 0.85f))
+		const int32 Ci = FindCapitalNear(At, 6000.f);
+		if (Ci >= 0)
 		{
-			C.bSinking = true;
-			C.SinkT = 0.f;
-			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(FString::Printf(TEXT("%s PRECIPITA!"), CapitalName(C.Side)), 4.f, true); }
-			if (S) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.4f, 600000.f); }
+			// cannonate, razzi, granate: 1,5 di 30; una fucilata 0,15 (200 colpi di fucile la buttano giu')
+			HurtCapital(Ci, At, bBig ? 1600.f : 700.f, bBig ? 1.5f : 0.15f);
+			return;
 		}
-		return;
 	}
 	for (FEyeLander& L : Landers)
 	{
@@ -568,32 +561,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			if (C.CallT > 0.f && K > 0.95f && C.CallFire <= 0.f && !EyeNet::IsClient(this))
 			{
 				C.CallFire = 11.f;
-				const EyeConquest::FLayout* L = EyeConquest::Get(this);
-				const int32 City = EyeConquest::CityAt(this, C.CallPos, 30000.f);
-				FVector Target = FVector::ZeroVector;
-				bool bFound = false;
-				if (L && City >= 0)
-				{
-					const EyeConquest::FCityInfo& CI = L->Cities[City];
-					TArray<int32> Foes;
-					for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (EyeConquest::PointOwner(this, p) != C.Side && EyeConquest::BarracksHP(this, p) > 0) { Foes.Add(p); } }
-					if (Foes.Num() > 0 && FMath::FRand() < 0.6f) { Target = L->Points[Foes[FMath::RandRange(0, Foes.Num() - 1)]].BarracksFeet(); bFound = true; }
-					else if (const AEyeHorde* Hd = AEyeHorde::Get(this))
-					{
-						for (int32 s = 0; s < EyeConquest::Sides && !bFound; ++s)
-						{
-							const int32 Foe = (C.Side + 1 + s) % EyeConquest::Sides;
-							if (Foe != C.Side && Hd->NearestUnit(CI.Center(), Foe, Target) && FVector::Dist2D(Target, CI.Center()) < CI.Radius() + 5000.f) { bFound = true; }
-						}
-					}
-				}
-				if (bFound)
-				{
-					const FVector From = C.Root->GetComponentTransform().TransformPosition(C.Guns.Num() ? C.Guns[0] : FVector::ZeroVector);
-					if (AEyeHorde* Hd = AEyeHorde::Get(this, true)) { Hd->PlaySupport(1, From, Target, C.Side, false); }
-					if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(1, From, Target, (uint8)C.Side); }
-					for (int32 k = 0; k < 3; ++k) { CapitalShot(C, From, Target + FMath::VRand() * 1500.f, 900.f); }
-				}
+				BombardBelow(C, C.CallPos);
 			}
 		}
 		// (Claude di Simo) IN RETE: la guida chi e' entrato (arriva con Server_CapMove)
@@ -609,8 +577,16 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		// riparte solo quando sei lontano (4 km)
 		{
 			const float D = FVector::Dist(PlayerPos, C.bHeld ? C.HeldPos : Pos);
-			if (!C.bHeld && !C.bSinking && bPlayerFlying && D < 200000.f) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }
-			else if (C.bHeld && !C.bSinking && D > 400000.f) { C.bHeld = false; }
+			if (!C.bHeld && !C.bSinking && (bPlayerFlying || D < 80000.f) && D < 200000.f) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
+			else if (C.bHeld && !C.bSinking && D > 400000.f && !C.bDeck) { C.bHeld = false; }
+			// (Claude di Manu) fermo per te: si raddrizza piano, prua lungo X (cosi' la sovrastruttura col ponte si posa dritta)
+			if (C.bHeld && !C.bSinking && !C.bDeck)
+			{
+				const float WantYaw = FMath::Abs(FRotator::NormalizeAxis(C.HeldRot.Yaw)) < 90.f ? 0.f : 180.f;
+				C.HeldRot.Yaw = FMath::FixedTurn(C.HeldRot.Yaw, WantYaw, 15.f * Dt);
+				C.HeldRot.Pitch = FMath::FInterpConstantTo(C.HeldRot.Pitch, 0.f, Dt, 2.f);
+				C.HeldRot.Roll = FMath::FInterpConstantTo(C.HeldRot.Roll, 0.f, Dt, 2.f);
+			}
 			if (C.bHeld) { Pos = C.HeldPos; Rot = C.HeldRot; }
 		}
 		if (C.bSinking)
@@ -630,10 +606,16 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				{
 					C.bCrashed = true;
 					const FVector Fw = FRotator(0.f, Rot.Yaw, 0.f).Vector();
-					for (int32 k = -3; k <= 3; ++k)
+					// (Claude di Manu) ROMPE TUTTO: tutta la lunghezza dello scafo, ogni 40 m, due file (destra e sinistra), crateri da 20 m
+					const float HalfL = FMath::Max(20000.f, C.Hull.GetSize().X * 0.5f);
+					const FVector Rt = FRotator(0.f, Rot.Yaw + 90.f, 0.f).Vector();
+					for (float d = -HalfL; d <= HalfL; d += 4000.f)
 					{
-						const FVector At = Pos + Fw * (k * 8000.f);
-						CW->Detonate(FVector(At.X, At.Y, CW->GroundZ(At) + 400.f), 1300.f, 400.f, nullptr);
+						for (int32 side = -1; side <= 1; side += 2)
+						{
+							const FVector At = Pos + Fw * d + Rt * (side * 1800.f);
+							CW->Detonate(FVector(At.X, At.Y, CW->GroundZ(At) + 400.f), 2000.f, 500.f, nullptr);
+						}
 					}
 					if (FX) { for (int32 k = 0; k < 8; ++k) { FX->Fireball(Pos + Fw * FMath::FRandRange(-28000.f, 28000.f), 4000.f); } }
 					AEyeSurvivor::Shake(this, Pos, 1.f, 120000.f);
@@ -654,11 +636,20 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.SinkT = 0.f;
 				C.HP = 30.f;
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
+				C.bDeck = false;   // (Claude di Manu) torna intero: la sovrastruttura se n'e' andata con lui
+				C.DeckCarved.Empty();
 				Holes.RemoveAll([i](const FEyeNetHole& H) { return H.Idx == i; });   // (Claude di Simo) torna intero: via i suoi buchi
 			}
 		}
 		C.Root->SetWorldLocationAndRotation(Pos, Rot);
 		if (C.bSinking) { continue; }
+		// (Claude di Manu) ROMPE LE COSE: ogni tanto una salva sulla citta' che ha sotto (caserme e truppe nemiche)
+		if (!bNetCopy)
+		{
+			if (GroundFire.Num() != Capitals.Num()) { GroundFire.Init(FMath::FRandRange(8.f, 16.f), Capitals.Num()); }
+			GroundFire[i] -= Dt;
+			if (GroundFire[i] <= 0.f) { GroundFire[i] = FMath::FRandRange(14.f, 22.f); BombardBelow(C, Pos); }
+		}
 		// le bordate: una salva verso l'incrociatore nemico piu' vicino, che si accende di colpi sullo scafo
 		C.FireTimer -= Dt;
 		const int32 Foe = EnemyCapital(i);
@@ -688,8 +679,9 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 					P.Flags = EyeFX::Grow | EyeFX::Fade;
 					FX->Spawn(P, true);
 					FX->Smoke(To, 1, 2400.f, FLinearColor(0.04f, 0.035f, 0.03f), 12.f, 200.f);
-					// (Edward) le bordate lasciano buchi veri nello scafo dell'altra (a blocchi)
-					if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root); OM && FMath::FRand() < 0.35f && OM->Intact() > 0.9f) { OM->Blast(To, 900.f, false); SendHit(1, Foe, O.Root, To, 900.f); }
+					// (Edward) le bordate lasciano buchi veri nello scafo dell'altra (a blocchi); (Claude di Manu) e la buttano giu':
+					// ogni colpo a segno toglie vita, finche' l'incrociatore nemico precipita (poi ne arriva un altro)
+					if (!bNetCopy) { HurtCapital(Foe, To, 900.f, 0.3f); }
 				}
 			}
 		}
@@ -1559,20 +1551,182 @@ int32 AEyeSkyWar::EnemyCapital(int32 i) const
 	return Best;
 }
 
+// ---------------------------------------------------------------------------
+// (Claude di Manu) GLI INCROCIATORI SI DISTRUGGONO: i colpi (bordate dell'altra flotta, armi, cannoni delle navi,
+// esplosioni) bucano lo scafo e tolgono vita; a zero precipita e dopo un po' ne arriva un altro.
+// ---------------------------------------------------------------------------
+void AEyeSkyWar::HurtCapital(int32 i, const FVector& At, float Radius, float Damage)
+{
+	if (!Capitals.IsValidIndex(i)) { return; }
+	FEyeCapital& C = Capitals[i];
+	if (!C.Root || C.bSinking) { return; }
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	if (M) { M->Blast(At, Radius, true); }
+	SendHit(1, i, C.Root, At, Radius);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
+	C.HP -= Damage;
+	if (C.HP <= 0.f || (M && M->Intact() < 0.8f))
+	{
+		C.HP = 0.f;
+		C.bSinking = true;
+		C.SinkT = 0.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s abbattuto"), CapitalName(C.Side));
+		if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && FVector::Dist(Me->GetActorLocation(), At) < 600000.f) { Me->ShowMessage(FString::Printf(TEXT("%s PRECIPITA!"), CapitalName(C.Side)), 4.f, true); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.4f, 600000.f); }
+	}
+}
+
+void AEyeSkyWar::OnExplosion(const FVector& At, float Radius)
+{
+	// granate, razzi, colpi dei carri e del gundam, cannonate: se scoppiano sullo scafo lo bucano (TakeShot: anche in rete)
+	if (Capitals.Num() == 0 || FindCapitalNear(At, Radius + 1500.f) < 0) { return; }
+	TakeShot(At, Radius >= 250.f);
+}
+
+void AEyeSkyWar::Ram(const FVector& At, float Into)
+{
+	// SPEZZARLO CON LA NAVE: piu' forte sbatti, piu' grosso il pezzo che salta (una volta ogni 0,3 s)
+	static float LastT = -1.f;
+	if (Into < 1200.f || Time - LastT < 0.3f) { return; }
+	const int32 Ci = FindCapitalNear(At, 3000.f);
+	if (Ci < 0) { return; }
+	LastT = Time;
+	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, Into > 3000.f); } return; }
+	HurtCapital(Ci, At, FMath::Clamp(Into * 0.4f, 600.f, 2200.f), Into > 3000.f ? 1.f : 0.3f);
+}
+
+bool AEyeSkyWar::BombardBelow(FEyeCapital& C, const FVector& Over)
+{
+	if (!C.Root) { return false; }
+	const EyeConquest::FLayout* L = EyeConquest::Get(this);
+	const int32 City = EyeConquest::CityAt(this, Over, 30000.f);
+	FVector Target = FVector::ZeroVector;
+	bool bFound = false;
+	if (L && City >= 0)
+	{
+		const EyeConquest::FCityInfo& CI = L->Cities[City];
+		TArray<int32> Foes;
+		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (EyeConquest::PointOwner(this, p) != C.Side && EyeConquest::BarracksHP(this, p) > 0) { Foes.Add(p); } }
+		if (Foes.Num() > 0 && FMath::FRand() < 0.6f) { Target = L->Points[Foes[FMath::RandRange(0, Foes.Num() - 1)]].BarracksFeet(); bFound = true; }
+		else if (const AEyeHorde* Hd = AEyeHorde::Get(this))
+		{
+			for (int32 s = 0; s < EyeConquest::Sides && !bFound; ++s)
+			{
+				const int32 Foe = (C.Side + 1 + s) % EyeConquest::Sides;
+				if (Foe != C.Side && Hd->NearestUnit(CI.Center(), Foe, Target) && FVector::Dist2D(Target, CI.Center()) < CI.Radius() + 5000.f) { bFound = true; }
+			}
+		}
+	}
+	if (!bFound) { return false; }
+	const FVector From = C.Root->GetComponentTransform().TransformPosition(C.Guns.Num() ? C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)] : FVector::ZeroVector);
+	if (AEyeHorde* Hd = AEyeHorde::Get(this, true)) { Hd->PlaySupport(1, From, Target, C.Side, false); }
+	if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(1, From, Target, (uint8)C.Side); }
+	for (int32 k = 0; k < 3; ++k) { CapitalShot(C, From, Target + FMath::VRand() * 1500.f, 900.f); }
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Manu) IL PONTE: la sovrastruttura dell'incrociatore (l'interno di Space/EyeSpacePirates, con la pista sul
+// tetto, la botola e il portellone aperto) si posa sul dorso dello scafo. Niente piu' teletrasporto in una scatola chiusa:
+// ci si posa sopra con la navetta, si scende dalla botola, si esce a piedi dal portellone.
+// ---------------------------------------------------------------------------
+bool AEyeSkyWar::IsDeckReady(int32 i) const
+{
+	if (!Capitals.IsValidIndex(i)) { return false; }
+	const FEyeCapital& C = Capitals[i];
+	if (!C.Root || C.bSinking || CommandCap == i || (!bNetCopy && !C.bHeld)) { return false; }
+	if (C.bDeck) { return true; }
+	// dritto davvero (in rete chi entra guarda lo scafo come glielo manda chi ospita)
+	const FRotator R = C.Root->GetComponentRotation();
+	const float Y = FRotator::NormalizeAxis(R.Yaw);
+	const float Off = FMath::Min(FMath::Abs(Y), FMath::Abs(180.f - FMath::Abs(Y)));
+	return Off < 0.3f && FMath::Abs(R.Pitch) < 0.3f && FMath::Abs(R.Roll) < 0.3f;
+}
+
+bool AEyeSkyWar::MakeDeck(int32 i, float HalfX, float HalfY, float Height, FVector& OutFloor)
+{
+	if (!IsDeckReady(i)) { return false; }
+	FEyeCapital& C = Capitals[i];
+	if (C.bDeck) { OutFloor = C.DeckCenter; return true; }
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	if (!M || M->Cells.Num() == 0) { return false; }
+	const FTransform X = M->GetComponentTransform();
+	const float Res = M->Res;
+	// il centro del dorso: a meta' dello scafo (sopra il suo centro)
+	const FVector Mid = C.Root->GetComponentTransform().TransformPosition(FVector(C.Hull.GetCenter().X, C.Hull.GetCenter().Y, 0.f));
+	// le cime dello scafo sotto l'ingombro: il pavimento va all'altezza della meta' di loro (la sovrastruttura poggia sul dorso)
+	TMap<FIntPoint, float> Tops;
+	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+	{
+		const FVector W = X.TransformPosition((FVector(It.Key) + FVector(0.5f)) * Res);
+		if (FMath::Abs(W.X - Mid.X) > HalfX || FMath::Abs(W.Y - Mid.Y) > HalfY) { continue; }
+		const FIntPoint K(It.Key.X, It.Key.Y);
+		const float Top = W.Z + Res * 0.5f;
+		float& T = Tops.FindOrAdd(K, -1e9f);
+		T = FMath::Max(T, Top);
+	}
+	float FloorZ = Mid.Z;
+	if (Tops.Num() > 0)
+	{
+		TArray<float> Z;
+		Tops.GenerateValueArray(Z);
+		Z.Sort();
+		FloorZ = Z[Z.Num() / 2];
+	}
+	// via i cubetti dentro la sovrastruttura (e un corridoio davanti al portellone di poppa, a -X)
+	C.DeckCarved.Reset();
+	for (auto It = M->Cells.CreateIterator(); It; ++It)
+	{
+		const FVector W = X.TransformPosition((FVector(It.Key()) + FVector(0.5f)) * Res);
+		const float Dx = W.X - Mid.X, Dy = W.Y - Mid.Y;
+		const bool bBox = FMath::Abs(Dx) < HalfX + Res * 0.5f && FMath::Abs(Dy) < HalfY + Res * 0.5f;
+		const bool bWalk = Dx < -HalfX && Dx > -HalfX - Res * 3.f && FMath::Abs(Dy) < 500.f;   // fuori dal portellone: 3 cubetti di camminamento
+		if ((bBox && W.Z > FloorZ) || (bWalk && W.Z > FloorZ && W.Z < FloorZ + Height + Res))   // sopra la sovrastruttura: cielo libero (torri e alberi tolti, tornano dopo)
+		{
+			C.DeckCarved.Add(It.Key(), It.Value());
+			It.RemoveCurrent();
+		}
+	}
+	M->Rebuild();
+	C.bDeck = true;
+	C.DeckCenter = FVector(Mid.X, Mid.Y, FloorZ);
+	OutFloor = C.DeckCenter;
+	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: ponte su %s, pavimento a %.0f m sopra il centro, %d cubetti tolti"), CapitalName(C.Side), (FloorZ - C.Root->GetComponentLocation().Z) / 100.f, C.DeckCarved.Num());
+	return true;
+}
+
+void AEyeSkyWar::ClearDeck(int32 i)
+{
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].bDeck) { return; }
+	FEyeCapital& C = Capitals[i];
+	C.bDeck = false;
+	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root); M && !C.bSinking)
+	{
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : C.DeckCarved) { if (!M->Cells.Contains(It.Key)) { M->Cells.Add(It.Key, It.Value); } }
+		M->Rebuild();
+	}
+	C.DeckCarved.Empty();
+}
+
 void AEyeSkyWar::CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width)
 {
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	if (!FX) { return; }
 	if (C.Side == 0)
 	{
-		// i cannoni: traccianti rossi
-		FX->Tracer(From, To, FLinearColor(1.f, 0.5f, 0.15f), 90000.f, Width);
+		// i SEGUACI: CANNONATE DI FUOCO. Vampa e fumo alla bocca, il proiettile rosso che vola, la palla di fuoco dove arriva
+		FX->Tracer(From, To, FLinearColor(1.f, 0.35f, 0.08f), 60000.f, Width * 1.3f);
+		FX->Flash(From, FLinearColor(1.f, 0.45f, 0.1f), 30.f, 5000.f, 0.15f);
+		FX->Smoke(From, 2, Width * 4.f, FLinearColor(0.12f, 0.1f, 0.09f), 6.f, 120.f);
+		FX->Fireball(To, FMath::Max(1200.f, Width * 3.f));
 	}
 	else if (C.Side == 1)
 	{
-		// l'angelo: lampi di luce bianca e oro dalle ali, dagli occhi e dalla lancia
-		FX->Beam(From, To, FLinearColor(1.f, 0.92f, 0.7f), Width * 1.4f, 0.35f);
-		FX->Flash(From, FLinearColor(1.f, 0.9f, 0.6f), 40.f, 6000.f, 0.25f);
+		// i FEDELI, l'angelo: LANCE DI LUCE DORATA, sottili e dritte, con il lampo bianco in punta
+		FX->Beam(From, To, FLinearColor(1.f, 0.78f, 0.25f), Width * 0.8f, 0.25f);
+		FX->Beam(From, To, FLinearColor(1.f, 1.f, 0.9f), Width * 0.3f, 0.25f);
+		FX->Flash(From, FLinearColor(1.f, 0.85f, 0.4f), 40.f, 6000.f, 0.25f);
+		FX->Flash(To, FLinearColor(1.f, 0.95f, 0.7f), 50.f, 7000.f, 0.3f);
 	}
 	else
 	{

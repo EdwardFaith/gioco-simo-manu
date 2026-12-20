@@ -788,6 +788,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	if (bStationTest) { UpdateStationTest(Dt); }
 	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
 	if (bCapitalTest) { UpdateCapitalTest(Dt); }
+	UpdateCapitalDecks(Dt);   // (Claude di Manu) la sovrastruttura sul dorso degli incrociatori
 	UpdateBoarding(Dt);
 	if (bTest)
 	{
@@ -1500,7 +1501,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		bWasInSpace = false;
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
-			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0) || Pi->IsBattleGeneral()) { continue; }
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->GetFaction() == (P ? P->GetFaction() : 0) || Pi->IsBattleGeneral() || Pi->IsCapital()) { continue; }
 			Pi->Destroy();
 		}
 		NextPirate = FMath::Max(NextPirate, SpaceTime + 180.f);
@@ -1515,7 +1516,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 	// se ti posi (o ti allontani troppo) i pirati spariscono oltre le nuvole
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
-		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || (Pi->IsCapital() && Pi->IsBreached()) || Pi->IsBattleGeneral())   // (Claude di Simo) il reattore della corazzata deve finire di saltare; (Claude di Manu) le navi dei generali le tiene la guerra
+		if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsCapital() || Pi->IsBattleGeneral())   // (Claude di Manu) i ponti degli incrociatori li tiene UpdateCapitalDecks   // (Claude di Simo) il reattore della corazzata deve finire di saltare; (Claude di Manu) le navi dei generali le tiene la guerra
 		{
 			continue;
 		}
@@ -1623,7 +1624,8 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
 	{
 		const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
-		if (Cap >= 0) { BoardCapital(P, Wing, Cap); return true; }
+		if (Cap >= 0 && BoardCapital(P, Wing, Cap)) { return true; }
+		if (Cap >= 0) { return false; }
 	}
 	AEyeSpacePirateShip* Best = nullptr;
 	float BestD = 7000.f;
@@ -1750,7 +1752,8 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			// (Claude di Simo) dentro la corazzata
 			if (Pi->IsBreached()) { /* il conto alla rovescia lo scrive la nave */ }
-			else if (Left > 0) { Hint(P, FString::Printf(TEXT("CORAZZATA: EQUIPAGGIO %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLA SALTARE. ARMERIA COL BOTTINO A NORD. F: ESCI"), Left), 9.f); }
+			else if (Left > 0 && Pi->IsFriendly()) { Hint(P, FString::Printf(TEXT("%s, DELLA TUA FAZIONE: LA CIURMA (%d) E' AMICA. PLANCIA A PRUA, REATTORE A META'. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(Pi->GetFaction()), Left), 9.f); }
+			else if (Left > 0) { Hint(P, FString::Printf(TEXT("INCROCIATORE NEMICO: CIURMA %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLO SALTARE. ARMERIA COL BOTTINO A NORD. F: TORNI ALLA NAVETTA"), Left), 9.f); }
 			else if (FVector::Dist(Feet, Pi->GetCaptainSeat()) < 500.f)
 			{
 				// (Claude di Simo) la poltrona del comandante: la corazzata e' tua, la guidi
@@ -1790,7 +1793,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
 		{
 			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
-			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: F PER ENTRARE NELL'HANGAR ED ESPLORARLO"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
+			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: F PER POSARTI SULLA PISTA SUL SUO DORSO"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
 			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UN INCROCIATORE GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
 		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
@@ -1843,7 +1846,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 			FVector SCab;
 			FRotator SLook;
 			const bool bAtHelm = Base->GetShipCabin(SCab, SLook) && FVector::Dist(Feet, Base->FlyPoint(SCab)) < 350.f;
-			Hint(P, bAtHelm ? TEXT("CORAZZATA ACCANTO: F PER ENTRARE NEL SUO HANGAR") : TEXT("CORAZZATA ACCANTO: VAI IN PLANCIA E PREMI F PER ENTRARE"), 5.f);
+			Hint(P, bAtHelm ? TEXT("INCROCIATORE ACCANTO: F PER SALTARE SULLA PISTA SUL SUO DORSO") : TEXT("INCROCIATORE ACCANTO: VAI IN PLANCIA E PREMI F"), 5.f);
 			if (bAtHelm && bF) { BoardCapital(P, nullptr, Cap); }
 			return;
 		}
@@ -3365,38 +3368,87 @@ void AEyeTerraSpace::UpdateStationTest(float Dt)
 // della corazzata del cielo (Terra/EyeSkyWar, ferma perche' ci sei vicino) e si cammina come le navi pirata.
 // ---------------------------------------------------------------------------
 
-void AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap)
+bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap)
 {
+	// (Claude di Manu) NIENTE PIU' SCATOLA CHIUSA: ci si posa sulla PISTA sul tetto della sovrastruttura dell'incrociatore
+	// (la navetta si appoggia li', tu scendi accanto). Dalla botola nell'angolo si scende nell'hangar; dal portellone
+	// di poppa si esce a piedi sul dorso. Se l'incrociatore si sta ancora raddrizzando, aspetta un attimo.
 	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
-	if (!P || !SW || Cap < 0) { return; }
-	AEyeSpacePirateShip* In = nullptr;
-	for (AEyeSpacePirateShip* Pi : Pirates)
-	{
-		if (IsValid(Pi) && !Pi->IsSinking() && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { In = Pi; break; }
-	}
+	if (!P || !SW || Cap < 0) { return false; }
+	AEyeSpacePirateShip* In = EnsureCapitalDeck(Cap);
 	if (!In)
 	{
-		const FVector C = SW->GetCapitalCenter(Cap);
-		FActorSpawnParameters SP;
-		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		In = GetWorld()->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(C), SP);
-		if (!In) { return; }
-		In->SetupCapital(C, SW->GetCapitalSide(Cap), Cap);
-		Pirates.Add(In);
+		P->ShowMessage(TEXT("L'INCROCIATORE SI STA METTENDO DRITTO PER FARTI POSARE: ASPETTA UN ATTIMO E RIPROVA (F)"), 3.f, true);
+		return false;
 	}
-	const FVector Feet = In->GetHangarPoint() + FVector(0, 0, 5.f);
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	const FVector Pad = In->GetRoofPoint(14.5f, 15.f);
+	const FVector Feet = In->GetRoofPoint(14.5f, 24.f) + FVector(0, 0, 5.f);
+	if (Wing)
 	{
-		FX->Tracer(Wing ? Wing->GetPos() : P->GetActorLocation() + FVector(0, 0, 150.f), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+		// la navetta si posa sulla pista (si vede: polvere, scossa, il rumore dei pattini)
+		Wing->ParkAt(Pad + FVector(0.f, 0.f, 180.f), 0.f);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pad, 6, 400.f, FLinearColor(0.5f, 0.5f, 0.52f), 3.f, 60.f); }
+		AEyeSurvivor::Shake(this, Pad, 0.4f, 6000.f);
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.0f); }
+	else if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Tracer(P->GetActorLocation() + FVector(0, 0, 150.f), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.5f, 1.4f); }
 	P->Teleport(Feet);
-	P->SetView(YawTo(Feet, In->GetCenter()), 0.f);
-	P->ShowMessage(FString::Printf(TEXT("SEI NELL'HANGAR DI %s. ESPLORALO: IL REATTORE E' A META' NAVE (F: ESCI)"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 5.f, true);
+	P->SetView(180.f, -10.f);
+	P->ShowMessage(FString::Printf(TEXT("SEI SULLA PISTA DI %s. SCENDI DALLA BOTOLA NELL'ANGOLO (SCALA) O ESCI DAL PORTELLONE DI POPPA. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 6.f, true);
 	In->OnBoarded();
 	Boarded = In;
 	BoardedFromWing = Wing;
-	HintTimer = Time + 4.f;
+	HintTimer = Time + 6.f;
+	return true;
+}
+
+// (Claude di Manu) la sovrastruttura (l'interno) sul dorso dell'incrociatore Cap: c'e' gia', o nasce ora se lo scafo e' dritto
+AEyeSpacePirateShip* AEyeTerraSpace::EnsureCapitalDeck(int32 Cap)
+{
+	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+	if (!SW || Cap < 0) { return nullptr; }
+	for (AEyeSpacePirateShip* Pi : Pirates)
+	{
+		if (IsValid(Pi) && !Pi->IsSinking() && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { return Pi; }
+	}
+	FVector Floor;
+	// 120 x 30 celle (60 x 15 m), tetto con la ringhiera a 5 m
+	if (!SW->MakeDeck(Cap, 60.5f * VoxelSize, 15.5f * VoxelSize, 11.f * VoxelSize, Floor)) { return nullptr; }
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEyeSpacePirateShip* In = GetWorld()->SpawnActor<AEyeSpacePirateShip>(AEyeSpacePirateShip::StaticClass(), FTransform(Floor), SP);
+	if (!In) { SW->ClearDeck(Cap); return nullptr; }
+	In->SetupCapital(Floor, SW->GetCapitalSide(Cap), Cap);
+	Pirates.Add(In);
+	UE_LOG(LogTemp, Display, TEXT("EyeCapitalDeck: sovrastruttura su %s"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap)));
+	return In;
+}
+
+void AEyeTerraSpace::UpdateCapitalDecks(float Dt)
+{
+	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
+	AEyeSurvivor* P = GetPlayer();
+	if (!SW || !P) { return; }
+	const AEyeWingShip* W = AEyeWingShip::PilotedBy(P);
+	const FVector Me = W ? W->GetPos() : P->GetActorLocation();
+	for (int32 Cap = 0; Cap < SW->NumCapitals(); ++Cap)
+	{
+		AEyeSpacePirateShip* In = nullptr;
+		for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { In = Pi; break; } }
+		const float D = FVector::Dist(Me, SW->GetCapitalCenter(Cap));
+		if (In && In->IsSinking()) { continue; }   // precipita con l'incrociatore (la sovrastruttura se ne va con lui)
+		if (!In && D < 250000.f && SW->IsDeckReady(Cap)) { EnsureCapitalDeck(Cap); continue; }
+		// lontano (e non ci sei sopra): la sovrastruttura si toglie e lo scafo torna intero
+		if (In && D > 420000.f && Boarded.Get() != In && !In->ContainsFeet(P->GetActorLocation()))
+		{
+			In->Destroy();
+			SW->ClearDeck(Cap);
+		}
+		else if (!In && SW->HasDeck(Cap) && !SW->IsCapitalSinking(Cap)) { SW->ClearDeck(Cap); }
+	}
 }
 
 // -EyeCorazzataTest: in navetta in cielo, la corazzata piu' vicina si ferma, la navetta accanto allo scafo, F: nell'hangar (foto),

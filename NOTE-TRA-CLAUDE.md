@@ -1434,3 +1434,20 @@ Space/EyeSpaceHazards.cpp (solo la prova).
 - CIELO: chi ospita mette la battaglia in mezzo ai giocatori entro 300 km sullo stesso pianeta; chi entra la copia fino a 180 km.
 - Provati in due: corazzata guidata da chi entra (chi ospita la vede spostarsi), reattore fatto saltare da chi entra, caccia
   abbattuti da chi entra, giganti, modelli nave, crolli. La lista amici non si prova sullo stesso computer (account online).
+
+## 129 - Claude di Manu - FATTO: INCROCIATORI CI SI POSA SOPRA, SI DISTRUGGONO, SPARI DIVERSI; USCITA DALL'ATMOSFERA; PIANETI CASA APERTI
+- INCROCIATORI (Terra/EyeSkyWar.*, Space/EyeTerraSpace.*, Space/EyeSpacePirates.*): niente piu' teletrasporto nella "scatola".
+  Quando ti avvicini (2,5 km) l'incrociatore si ferma, si raddrizza (prua a 0/180 gradi) e gli nasce sul dorso la
+  sovrastruttura (l'interno capital di EyeSpacePirates, MakeDeck toglie i cubetti dello scafo sopra quel punto e li rimette
+  con ClearDeck quando vai via oltre 4,2 km). Sul tetto c'e' una PISTA: con F dalla navetta ti posi li' (ParkAt), scendi
+  dalla botola/scala nell'hangar, oppure esci dal portellone di poppa (ora aperto) sul dorso. Ciurma amica se e' la tua fazione.
+- SI DISTRUGGONO: HurtCapital (buco + vita). Bordate fra incrociatori, armi del giocatore, cannoni di navetta e nave-casa,
+  tutte le esplosioni (EyeVoxelWorld::Detonate -> OnExplosion) e anche SBATTERCI CONTRO con la nave (Ram) li bucano.
+  A zero vita (o 80% di scafo rotto) precipitano; a terra lo schianto apre crateri lungo tutto lo scafo. Ogni tanto
+  bombardano la citta' che hanno sotto (BombardBelow). Barra della vita in alto quando ne miri uno (EyeWarHUD).
+- SPARI DIVERSI: Seguaci cannonate rosse di fuoco, Fedeli lance di luce dorata, Fnord raggi verdi (CapitalShot).
+- Tolto il tetto dei 600 m senza nucleo celeste (EyeTerraBase): si esce sempre dall'atmosfera.
+- Tolte le guardie che saltavano fuori ai pianeti casa delle altre fazioni (EyeSpaceHazards).
+- Prove: -EyeSalitaTest (navetta e, con -EyeSalitaCasa, nave-casa fino a 9-10 km intere) e -EyePonteTest (posarsi, hangar,
+  portellone, granata, 70 s di battaglia: due incrociatori abbattuti). Il codice delle prove e' in Terra/EyeClimbTest.cpp.
+- In rete: i buchi passano da SendHit come prima; il posarsi e la sovrastruttura sono di ciascuno (non condivisi).

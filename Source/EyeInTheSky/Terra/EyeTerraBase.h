@@ -109,6 +109,8 @@ public:
 	FVector GetShipOffset() const { return ShipOffset; }
 	FVector GetShipVelocity() const { return ShipVel; }
 	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
+	/** (Claude di Manu) -EyeSalitaTest: la nave sale di Dz (il resto del volo va avanti normale). */
+	void DebugClimb(float Dz) { ShipOffset.Z += Dz; if (ShipVel.Z < 0.f) { ShipVel.Z = 0.f; } }
 	void DebugSetHyper(bool b) { bHyper = b; }
 	void DebugSetThirdPerson(bool b) { bThirdPerson = b; }
 	/** (Edward) al timone in prima persona (V): guidi dalla plancia vera, quella di blocchi nella prua. */

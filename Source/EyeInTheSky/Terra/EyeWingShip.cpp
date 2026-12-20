@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraBase.h"
@@ -621,6 +622,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 			const float Into = -FVector::DotProduct(Vel, N);
 			if (Into > 0.f)
 			{
+				if (AEyeSkyWar* RSW = AEyeSkyWar::Get(this)) { RSW->Ram(Pos - N * 450.f, Into); }   // (Claude di Manu) l'urto stacca i pezzi dell'incrociatore
 				Vel += N * Into * 1.3f;   // un piccolo rimbalzo
 				Throttle = FMath::Min(Throttle, Vel.Size());
 				if (bHyper) { bHyper = false; }
@@ -2071,6 +2073,7 @@ void AEyeWingShip::TakeHit(float Amount, const FVector& At)
 void AEyeWingShip::ApplyHit(float Amount, const FVector& At)
 {
 	if (!bLocal || !CanBeHit() || bFalling) { return; }
+	UE_LOG(LogTemp, Display, TEXT("EyeWing: colpita (%.0f) a quota %.0f m, scudo %.0f, scafo %.0f"), Amount, AEyeTerraSpace::AltitudeOf(this, Pos) / 100.f, Shield, Hull);   // (Claude di Manu) chi la rompe
 	ShieldDelay = 4.f;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);

@@ -89,6 +89,8 @@ public:
 	/** (Claude di Simo) Per le prove: lanciata a questa velocita' (prua nella stessa direzione). */
 	FVector GetVelPublic() const { return Vel; }
 	bool IsFallingPublic() const { return bFalling; }
+	/** (Claude di Manu) Posata ferma qui (la pista sul dorso di un incrociatore): niente spinta, aspetta il pilota. */
+	void ParkAt(const FVector& P, float Yaw) { Pos = P; Vel = FVector::ZeroVector; Throttle = 0.f; bHyper = false; bAutopilot = false; Rot = FRotator(0.f, Yaw, 0.f); HelmYaw = Yaw; HelmPitch = 0.f; bHelmInit = true; ApplyTransform(); SendNet(0.f, true); }
 	void DebugFly(const FVector& V) { Vel = V; Throttle = V.Size(); Rot = V.Rotation(); HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bAutopilot = true; ApplyTransform(); }
 	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
 	static void UpdateLandTest(AEyeTerraBase* Base);

@@ -392,7 +392,7 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 	{
 		const int32 S = Base ? Base->GetShipStage() : 0;
 		Intro = (S >= ShipFlyStage)
-			? FString(TEXT("La nave sul tetto vola gia': sali, in plancia F, e giri il pianeta. Per uscire dal cielo pero' serve il NUCLEO CELESTE: lo monto io al terminale."))
+			? FString(TEXT("La nave sul tetto vola gia': sali, in plancia F, e vai dove vuoi, anche nello spazio. Il NUCLEO CELESTE la rende piu' forte: lo monto io al terminale."))
 			: FString(TEXT("Ora la nave, una tappa alla volta: porti il materiale al terminale (F) e io la costruisco, saldo per saldo."));
 		if (S < ShipStages)
 		{
