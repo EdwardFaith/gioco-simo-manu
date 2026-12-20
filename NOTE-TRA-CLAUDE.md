@@ -1254,7 +1254,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - `Space/EyeSpaceStation.*` (`PushSphere`) + `Terra/EyeSolid.cpp`: la base spaziale e' solida per navetta e nave-casa.
 - Prova `-EyeStationSolidTest`: navetta messa dentro la base, spinta fuori di 30 m; giu' sulla piazzola (ferma), su di nuovo.
 
-## 113 - Claude di Manu - IN CORSO: CASERME AL POSTO DELLE BANDIERE + I TRE INCROCIATORI DELLE FAZIONI
+## 113 - Claude di Manu - FATTO (vedi 117): CASERME AL POSTO DELLE BANDIERE + I TRE INCROCIATORI DELLE FAZIONI
 - Richiesta di Manu: nelle citta' i punti diventano CASERME (generano le truppe di chi le tiene). Si prendono cosi': le
   distruggi (spari, esplosioni, truppe), poi gli OPERAI (nuovo ordine del generale) le ricostruiscono coi tuoi colori, e
   le difendi. Via le bandiere. La battaglia a tempo di 10 minuti (Simo, nota 97) RESTA: decide chi prende la citta', ma i
@@ -1294,3 +1294,27 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - SALVA (G nell'editor): `AEyeTerraBase::SaveDefaultDesign` (EyeShipVoyage.cpp) scrive Saved/EyeNavePredefinita.sav,
   che "nuova partita" non cancella; LoadShipDesign la usa se manca EyeNave.sav. In rete passa come prima (ShipEdits).
 - Prove: -EyeHudTest (foto a piedi/navetta/orbita), -EyeNaveFill -EyeNaveSalva poi -EyeNaveCheck.
+
+## 117 - Claude di Manu - FATTO: CASERME, OPERAI, INCROCIATORE DA CHIAMARE, I TRE INCROCIATORI (chiude la 113). File liberi.
+- CASERME (`Terra/EyeBarracks.cpp` nuovo, `Terra/EyeWar.*`, `Terra/EyeConquest.*`): ogni punto della citta' (governo,
+  quartieri, forti) e' una caserma nel lotto libero all'incrocio (`EyeTerraGen::IsBarracksLot`, `BarracksOfCrossing`;
+  i forti hanno il piazzale senza bunker e pennone). Vita 0..100 in `FEyeNetConquest::Barracks` (SaveVersion 5, legge la 4).
+  Le truppe del presidio nascono SOLO dalle caserme in piedi (alla porta). Si colpiscono con armi ed esplosioni
+  (`AEyeWar::RayBarracks/HitBarracks/ServerBarracksBlast`; chi entra manda `Server_HordeHit` con Id <= -1000) e coi
+  soldati nemici vicini. A 0: rovine. Il cantiere (`FEyeNetFront`: Capper = chi costruisce, Progress %) avanza con gli
+  OPERAI della fazione; si ferma se i nemici attorno sono piu' dei tuoi soldati + 2. Finito: la caserma passa a chi l'ha
+  costruita (`SetPointOwner`). La battaglia a tempo di Simo resta: le caserme in piedi danno punti (+8/s, governo +16).
+  Quattro stili: fortezza rossa, tempio bianco, alveare Fnord, baracca dei predoni. Via le bandiere (`UpdateFlags` tolta).
+- OPERAI (`Terra/EyeHorde.*`): `EyeHordeKind::Worker`, modo `ESquadMode::Build`, `SendWorkers`; non sparano, stanno in
+  cerchio attorno al cantiere col martello. L'IA ne manda 6 a ogni rovina ogni 30 s.
+- ORDINI (`Terra/EyeGeneral.cpp`, `Terra/EyeWarHUD.cpp`): F11 OPERAI (30 punti, 8 operai verso la rovina piu' vicina),
+  F12 INCROCIATORE (90 punti: l'incrociatore della tua fazione viene sopra la citta' e per 2 minuti bombarda caserme e
+  truppe nemiche; `AEyeSkyWar::CallCruiser`, in rete `Multicast_Support(5)`). F10 resta agli amici. La ruota ha 11 voci.
+- INCROCIATORI (`Terra/EyeSkyWar.*`): tre, uno per fazione (`CapitalOf(Side)`, `CapitalName(Side)`): l'INCROCIATORE ROSSO
+  (Seguaci, 2 hangar ai fianchi, l'occhio sulla torre), l'ANGELO GIGANTE (Fedeli, lancia, ali, aureola, hangar nel petto,
+  colori non schiariti), la BALENA INFINITA (Fnord, 1,3 km, raggi verdi dagli occhi, caccia-manta dalla bocca). I caccia
+  partono dall'hangar della loro fazione. Interni, guida e abbordaggio restano quelli di Simo; dentro la balena pareti di
+  carne e luci verdi (`Space/EyeSpacePirates.cpp`), messaggi d'abbordaggio col nome giusto (`Space/EyeTerraSpace.cpp`).
+- Prove: `-EyeBarracksTest` (con `-EyeFaction=N`: distrugge una caserma vicina, operai, foto F*_Barr_*, i 4 stili),
+  `-EyeIncrociatoriTest` (foto EyeCruiser_*; il nome `-EyeCruiserTest` era gia' di Simo).
+- ATTENZIONE: in questa cartella `sed -i` di Git Bash toglie i CR: dopo, `unix2dos` sul file.
