@@ -52,3 +52,54 @@ struct FEyeNetPirate
 	/** La ciurma: 3 numeri ognuno (x*20, y*20 sul ponte, yaw); x = -32768 morto. */
 	UPROPERTY() TArray<int16> Crew;
 };
+
+// (Claude di Simo) I CACCIA DELLE PATTUGLIE IN RETE (Space/EyeSpaceHazards.cpp): li fa nascere e muovere chi ospita, e
+// inseguono la nave di chiunque sia nello spazio. Chi e' entrato li copia; i colpi li vedono tutti (Multicast_FighterFire)
+// e ognuno controlla se colpiscono la SUA nave. Le cannonate di chi e' entrato vanno a chi ospita (Server_FighterHit).
+USTRUCT()
+struct FEyeNetFighter
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Id = 0;
+	UPROPERTY() uint8 Faction = 0;
+	/** 1 arrabbiato (spara). */
+	UPROPERTY() uint8 Flags = 0;
+	/** PlayerId della nave che inseguono. */
+	UPROPERTY() int32 Target = -1;
+	UPROPERTY() FVector_NetQuantize Pos = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantize Vel = FVector::ZeroVector;
+};
+
+// (Claude di Simo) LA BATTAGLIA SUL MARE IN RETE (Terra/EyeSeaWar.cpp): la muove chi ospita; chi e' entrato e sta vicino
+// allo stesso mare vede le stesse navi (le costruisce da fazione e misura), le salve (Multicast_SeaSalvo) e i buchi (Multicast_SeaHit).
+USTRUCT()
+struct FEyeNetWarship
+{
+	GENERATED_BODY()
+
+	/** Cambia quando al suo posto arriva una nave nuova. */
+	UPROPERTY() uint8 Gen = 0;
+	UPROPERTY() uint8 Side = 0;
+	/** Misura * 100. */
+	UPROPERTY() uint8 Size = 100;
+	/** 1 affonda, 2 non c'e' (ne arriva un'altra). */
+	UPROPERTY() uint8 Flags = 0;
+	UPROPERTY() int8 Target = -1;
+	/** Vita 0..255 (di MaxHP). */
+	UPROPERTY() uint8 HP = 255;
+	UPROPERTY() FVector_NetQuantize Pos = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() float Speed = 0.f;
+	UPROPERTY() float SinkTime = 0.f;
+};
+
+USTRUCT()
+struct FEyeNetSea
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool bActive = false;
+	UPROPERTY() FVector_NetQuantize Center = FVector::ZeroVector;
+	UPROPERTY() TArray<FEyeNetWarship> Ships;
+};

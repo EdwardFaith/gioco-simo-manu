@@ -8,6 +8,8 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeTerraDirector.h"
+#include "GameFramework/PlayerState.h"
 #include "Net/EyeNetTypes.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
@@ -84,27 +86,61 @@ void AEyeSpaceHazards::Ensure(UWorld* World)
 
 bool AEyeSpaceHazards::PlayerShip(FVector& OutPos, float& OutR, FVector& OutVel) const
 {
-	AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+	FShipT T;
+	if (!ShipOf(EyeNet::LocalSurvivor(this), T)) { return false; }
+	OutPos = T.Pos; OutR = T.R; OutVel = T.Vel;
+	return true;
+}
+
+// (Claude di Simo) la nave di un giocatore qualunque (chi ospita fa inseguire anche quella di chi e' entrato)
+bool AEyeSpaceHazards::ShipOf(const AEyeSurvivor* P, FShipT& Out) const
+{
 	if (!P || P->IsDead()) { return false; }
+	const APlayerState* Ps = P->GetPlayerState();
+	Out.Pid = Ps ? Ps->GetPlayerId() : -1;
+	Out.Faction = P->GetFaction();
 	if (AEyeWingShip* W = AEyeWingShip::PilotedBy(P))
 	{
-		OutPos = W->GetPos();
-		OutR = 550.f;
-		OutVel = W->GetVelocity();
+		Out.Pos = W->GetPos(); Out.R = 550.f; Out.Vel = W->GetVelocity(); Out.bEsc = W->IsHyper();
 		return true;
+	}
+	if (!P->IsLocallyControlled())
+	{
+		// la navetta di un altro giocatore: chi ospita la conosce dalla rete (Wings)
+		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPiloted() && It->GetOwnerId() == Out.Pid && !It->IsActorBeingDestroyed())
+			{
+				Out.Pos = It->GetPos(); Out.R = 550.f; Out.Vel = It->GetVelocity(); Out.bEsc = It->IsHyper() || Out.Vel.Size() > 60000.f;
+				return true;
+			}
+		}
 	}
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
 		FVector Off;
 		if (B->IsFlying() && (B->GetPilot() == P || B->IsAboard(P->GetActorLocation(), Off)))
 		{
-			OutPos = B->GetShipCenter();
-			OutR = B->GetShipRadius();
-			OutVel = B->GetShipVelocity();
+			Out.Pos = B->GetShipCenter(); Out.R = B->GetShipRadius(); Out.Vel = B->GetShipVelocity(); Out.bEsc = B->IsHyper() || B->IsWarping();
 			return true;
 		}
 	}
 	return false;
+}
+
+void AEyeSpaceHazards::GatherShips(TArray<FShipT>& Out) const
+{
+	TArray<AEyeSurvivor*> All;
+	if (EyeNet::IsNet(this)) { EyeNet::Survivors(this, All); }
+	else if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { All.Add(Me); }
+	for (AEyeSurvivor* S : All)
+	{
+		FShipT T;
+		if (!ShipOf(S, T) || AEyeTerraSpace::AltitudeOf(this, T.Pos) <= SpaceFrom) { continue; }
+		bool bSame = false;   // due sulla stessa nave-casa: una sola pattuglia
+		for (const FShipT& O : Out) { if (FVector::DistSquared(O.Pos, T.Pos) < FMath::Square(1000.f)) { bSame = true; } }
+		if (!bSame) { Out.Add(T); }
+	}
 }
 
 void AEyeSpaceHazards::Tick(float Dt)
@@ -112,6 +148,35 @@ void AEyeSpaceHazards::Tick(float Dt)
 	Super::Tick(Dt);
 	Time += Dt;
 	HitCooldown -= Dt;
+	// (Claude di Simo) -EyePatrolDuoTest (su tutti e due): chi ospita decolla, sale a 8 km e chiama una pattuglia; chi e' entrato
+	// (a terra) colpisce due volte un caccia e rompe un meteorite; tutti e due scrivono ogni 3 s i caccia che vedono
+	static const bool bPatrolDuo = FParse::Param(FCommandLine::Get(), TEXT("EyePatrolDuoTest"));
+	if (bPatrolDuo)
+	{
+		static float QT = 0.f, QLog = 0.f, QHit = 0.f; static int32 QS = 0, QHits = 0;
+		QT += Dt;
+		AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+		AEyeTerraBase* QB = AEyeTerraBase::Get(this);
+		const bool bCl = EyeNet::IsClient(this);
+		FVector QCab; FRotator QLook;
+		if (!bCl && Me && QB && QS == 0 && QT > 22.f && QB->GetShipCabin(QCab, QLook)) { Me->Teleport(QCab); QB->DebugLaunch(Me); QS = 1; }
+		if (!bCl && QB && QS == 1 && QT > 25.f) { QB->DebugSetShipOffset(FVector(0.f, 0.f, 800000.f)); QS = 2; }
+		if (!bCl && QS == 2 && QT > 30.f) { SpawnPatrol(1, false); UE_LOG(LogTemp, Display, TEXT("EyePatrolDuo: pattuglia chiamata, caccia %d"), Fighters.Num()); QS = 3; }
+		if (bCl && QT > 42.f && QT > QHit && QHits < 2 && Fighters.Num() > 0)
+		{
+			QHit = QT + 1.f; ++QHits;
+			UE_LOG(LogTemp, Display, TEXT("EyePatrolDuo: colpisco il caccia %d: %d"), Fighters[0].NetId, ShotHit(Fighters[0].Pos) ? 1 : 0);
+			if (QHits == 2) { BreakRock(777); }
+		}
+		if (QT > 26.f && QT > QLog)
+		{
+			QLog = QT + 3.f;
+			FString L;
+			for (const FFighter& F : Fighters) { L += FString::Printf(TEXT(" [%d f%d %s arr%d bersaglio %d]"), F.NetId, F.Faction, *F.Pos.ToCompactString(), F.bAngry ? 1 : 0, F.Target); }
+			UE_LOG(LogTemp, Display, TEXT("EyePatrolDuo t=%.0f %s: caccia %d, meteorite 777 rotto %d, colpi in volo %d:%s"), QT, bCl ? TEXT("OSPITE") : TEXT("HOST"), Fighters.Num(), Broken.Contains(777) ? 1 : 0, Bolts.Num(), *L);
+		}
+		if (QT > 64.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	// -EyeRamTest: una foto del suolo da 400 m, poi nella fascia dei meteoriti la nave ne sfonda 12 di fila (scafo prima e dopo)
 	static const bool bRamTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRamTest"));
 	if (bRamTest)
@@ -272,31 +337,42 @@ void AEyeSpaceHazards::Tick(float Dt)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 	const bool bSpace = AEyeTerraSpace::AltitudeOf(this, Cam) > SpaceFrom;
+	// (Claude di Simo) IN RETE i caccia li muove chi ospita (anche quando lui e' a terra: inseguono la nave dell'altro)
+	const bool bClient = EyeNet::IsClient(this);
+	const bool bNet = EyeNet::IsNet(this);
+	auto RunFighters = [&]()
+	{
+		if (bClient) { SyncFighters(Dt); }
+		else { UpdatePatrols(Dt); if (bNet) { PublishFighters(); } }
+	};
 	if (!bSpace)
 	{
 		if (Rocks.Num() > 0) { Rocks.Reset(); RockISM->ClearInstances(); LastCell = FIntVector(INT32_MAX); }
-		if (Fighters.Num() > 0 || Bolts.Num() > 0) { ClearFighters(); Bolts.Reset(); DrawFighters(); BoltISM->ClearInstances(); }
+		if (Bolts.Num() > 0) { Bolts.Reset(); BoltISM->ClearInstances(); }
 		LastPlanet = -1;
+		if (bNet) { RunFighters(); }
+		else if (Fighters.Num() > 0) { ClearFighters(); PatrolTimers.Reset(); LastPlanets.Reset(); }
+		DrawFighters();
 		return;
 	}
-	// IPERSPAZIO = FUGA: chi ti inseguiva resta indietro (e per un po' nessuno ti ritrova)
+	// IPERSPAZIO = FUGA: chi ti inseguiva resta indietro (e per un po' nessuno ti ritrova; lo decide UpdatePatrols)
 	const bool bEscape = IsEscaping();
-	if (bEscape)
+	if (bEscape && !bWasEscaping)
 	{
-		if (Fighters.Num() > 0)
+		const int32 MyId = EyeNet::LocalPlayerId(this);
+		bool bMine = false;
+		for (const FFighter& F : Fighters) { if (F.Target == MyId || !bNet) { bMine = true; } }
+		if (bMine)
 		{
 			if (AEyeSurvivor* EP = EyeNet::LocalSurvivor(this)) { EP->ShowMessage(TEXT("SEMINATI! I CACCIA RESTANO INDIETRO"), 2.5f, true); }
 		}
-		ClearFighters();
 		Bolts.Reset();
 		BoltISM->ClearInstances();
-		DrawFighters();
-		PatrolTimer = FMath::Max(PatrolTimer, 120.f);
 	}
 	bWasEscaping = bEscape;
 	UpdateRocks(Cam);
 	if (!bEscape) { CollideRocks(Dt); }
-	UpdatePatrols(Dt, Cam);
+	RunFighters();
 	UpdateBolts(Dt);
 	DrawFighters();
 }
@@ -399,17 +475,21 @@ void AEyeSpaceHazards::CollideRocks(float Dt)
 			HitCooldown = 0.8f;
 		}
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), At, 0.8f, 0.7f, 20000.f); }
-		Broken.Add(K.Key);
-		Burst(K.Pos, K.R * 1.2f);
-		bRocksDirty = true;
+		BreakRock(K.Key);   // (Claude di Simo) rotto per tutti
 	}
 }
 
 void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 {
-	FVector Pos, Vel;
-	float R = 0.f;
-	if (!PlayerShip(Pos, R, Vel)) { return; }
+	if (EyeNet::IsClient(this)) { return; }   // (Claude di Simo) in rete le pattuglie le fa nascere chi ospita
+	FShipT T;
+	if (!ShipOf(EyeNet::LocalSurvivor(this), T)) { return; }
+	SpawnPatrolAt(Faction, bAmbush, T);
+}
+
+void AEyeSpaceHazards::SpawnPatrolAt(int32 Faction, bool bAmbush, const FShipT& T)
+{
+	const FVector Pos = T.Pos, Vel = T.Vel;
 	const FVector Fw = Vel.SizeSquared() > 10000.f ? Vel.GetSafeNormal() : FVector::ForwardVector;
 	const FVector Side = FVector::CrossProduct(Fw, FVector::UpVector).GetSafeNormal();
 	const int32 N = bAmbush ? 3 : 2 + FMath::RandRange(0, 1);
@@ -424,9 +504,13 @@ void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 		F.Faction = (uint8)Faction;
 		F.Phase = i * 1.3f;
 		F.Mesh = MakeFighterMesh(Faction);
+		F.NetId = NextNetId++;
+		F.Target = T.Pid;
 		Fighters.Add(F);
 	}
-	if (AEyeSurvivor* P = EyeNet::LocalSurvivor(this))
+	AEyeSurvivor* P = EyeNet::LocalSurvivor(this);
+	FShipT Mine;
+	if (P && ShipOf(P, Mine) && Mine.Pid == T.Pid)
 	{
 		P->ShowMessage(bAmbush ? FString::Printf(TEXT("CACCIA DEI %s DI GUARDIA AL PIANETA (NON SPARANO SE NON LI ATTACCHI)"), EyeFaction::Name(Faction))
 			: FString::Printf(TEXT("PATTUGLIA DEI %s IN ARRIVO (SCANNER): SPARANO SOLO SE LI ATTACCHI"), EyeFaction::Name(Faction)), 3.5f, true);
@@ -435,43 +519,60 @@ void AEyeSpaceHazards::SpawnPatrol(int32 Faction, bool bAmbush)
 	}
 }
 
-void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
+void AEyeSpaceHazards::UpdatePatrols(float Dt)
 {
-	FVector Ship, ShipVel;
-	float ShipR = 0.f;
-	const bool bShip = PlayerShip(Ship, ShipR, ShipVel);
-	const UEyeSessions* Ses = UEyeSessions::Get(this);
-	const int32 Mine = Ses ? Ses->GetFaction() : 0;
-	// (Manu) SI ENTRA IN PACE: cambiando pianeta chi ti seguiva resta indietro, e per un po' non arrivano pattuglie. I pianeti
-	// di casa delle altre fazioni hanno i loro caccia di guardia, che non sparano se non li attacchi (Claude di Simo)
-	const int32 Here = EyeTerra::PlanetAtWorld(Cam.X);
-	if (bShip && Here != LastPlanet)
+	// (Claude di Simo) ogni nave nello spazio (la tua e, in rete, quella di chi e' entrato) ha le sue pattuglie
+	TArray<FShipT> Ships;
+	GatherShips(Ships);
+	auto DropOf = [this](int32 Pid) { for (int32 i = Fighters.Num() - 1; i >= 0; --i) { if (Fighters[i].Target == Pid) { DropFighter(i, false); } } };
+	TSet<int32> Seen;
+	for (const FShipT& T : Ships)
 	{
-		LastPlanet = Here;
-		ClearFighters();
-		Bolts.Reset();
-		BoltISM->ClearInstances();
-		PatrolTimer = FMath::Max(PatrolTimer, 150.f);
-		const int32 HomeF = Here == 0 ? (int32)EyeFaction::Eye : (Here == 3 ? (int32)EyeFaction::Faithful : (Here == 8 ? (int32)EyeFaction::Fnord : -1));
-		if (HomeF >= 0 && HomeF != Mine && !IsEscaping()) { SpawnPatrol(HomeF, true); }
-	}
-	if (bShip && Fighters.Num() == 0)
-	{
-		PatrolTimer -= Dt;
-		if (PatrolTimer <= 0.f)
+		Seen.Add(T.Pid);
+		float& Timer = PatrolTimers.FindOrAdd(T.Pid, 90.f);
+		if (T.bEsc)
 		{
-			PatrolTimer = FMath::FRandRange(150.f, 240.f);   // (Edward) meno pattuglie
-			SpawnPatrol((Mine + FMath::RandRange(1, 2)) % EyeFaction::Count, false);
+			// IPERSPAZIO = FUGA: chi la inseguiva resta indietro
+			DropOf(T.Pid);
+			Timer = FMath::Max(Timer, 120.f);
+			continue;
+		}
+		// (Manu) SI ENTRA IN PACE: cambiando pianeta chi ti seguiva resta indietro, e per un po' non arrivano pattuglie. I pianeti
+		// di casa delle altre fazioni hanno i loro caccia di guardia, che non sparano se non li attacchi (Claude di Simo)
+		const int32 Here = EyeTerra::PlanetAtWorld(T.Pos.X);
+		int32& Last = LastPlanets.FindOrAdd(T.Pid, -1);
+		if (Here != Last)
+		{
+			Last = Here;
+			DropOf(T.Pid);
+			Timer = FMath::Max(Timer, 150.f);
+			const int32 HomeF = Here == 0 ? (int32)EyeFaction::Eye : (Here == 3 ? (int32)EyeFaction::Faithful : (Here == 8 ? (int32)EyeFaction::Fnord : -1));
+			if (HomeF >= 0 && HomeF != T.Faction) { SpawnPatrolAt(HomeF, true, T); }
+		}
+		bool bHas = false;
+		for (const FFighter& F : Fighters) { if (F.Target == T.Pid) { bHas = true; break; } }
+		if (!bHas)
+		{
+			Timer -= Dt;
+			if (Timer <= 0.f)
+			{
+				Timer = FMath::FRandRange(150.f, 240.f);   // (Edward) meno pattuglie
+				SpawnPatrolAt((T.Faction + FMath::RandRange(1, 2)) % EyeFaction::Count, false, T);
+			}
 		}
 	}
+	for (auto It = LastPlanets.CreateIterator(); It; ++It) { if (!Seen.Contains(It.Key())) { It.RemoveCurrent(); } }   // scesi dallo spazio
+	const bool bNet = EyeNet::IsNet(this);
 	for (int32 i = Fighters.Num() - 1; i >= 0; --i)
 	{
 		FFighter& F = Fighters[i];
-		if (!bShip || FVector::Dist(F.Pos, Ship) > 1500000.f)
+		const FShipT* T = Ships.FindByPredicate([&F](const FShipT& S) { return S.Pid == F.Target; });
+		if (!T || FVector::Dist(F.Pos, T->Pos) > 1500000.f)
 		{
 			DropFighter(i, false);   // persi di vista: tornano a casa
 			continue;
 		}
+		const FVector Ship = T->Pos, ShipVel = T->Vel;
 		// girano attorno alla nave a 250-400 m e la tagliano in passate
 		const float A = Time * 0.5f + F.Phase;
 		const FVector Off = FVector(FMath::Cos(A), FMath::Sin(A), 0.35f * FMath::Sin(A * 1.7f)) * (25000.f + 15000.f * FMath::Sin(A * 0.3f + F.Phase));
@@ -485,10 +586,162 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt, const FVector& Cam)
 		{
 			F.FireT = FMath::FRandRange(1.3f, 2.3f);
 			const FVector Lead = Ship + ShipVel * (D / BoltSpeed) + FMath::VRand() * 300.f;
-			Bolts.Add({ F.Pos, (Lead - F.Pos).GetSafeNormal() * BoltSpeed + F.Vel * 0.3f, 0.f });
+			const FVector BV = (Lead - F.Pos).GetSafeNormal() * BoltSpeed + F.Vel * 0.3f;
+			Bolts.Add({ F.Pos, BV, 0.f });
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("laser"), F.Pos, 0.7f, F.Faction == EyeFaction::Fnord ? 0.6f : 1.2f, 25000.f); }
+			if (bNet) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_FighterFire(F.Pos, BV, F.Faction); } }
 		}
 	}
+}
+
+void AEyeSpaceHazards::PublishFighters()
+{
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	NS->Fighters.SetNum(Fighters.Num());
+	for (int32 i = 0; i < Fighters.Num(); ++i)
+	{
+		const FFighter& F = Fighters[i];
+		FEyeNetFighter& N = NS->Fighters[i];
+		N.Id = F.NetId; N.Faction = F.Faction; N.Flags = F.bAngry ? 1 : 0; N.Target = F.Target; N.Pos = F.Pos; N.Vel = F.Vel;
+	}
+}
+
+void AEyeSpaceHazards::SyncFighters(float Dt)
+{
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	const int32 MyId = EyeNet::LocalPlayerId(this);
+	bool bHadMine = false;
+	for (const FFighter& F : Fighters) { if (F.Target == MyId) { bHadMine = true; } }
+	for (int32 i = Fighters.Num() - 1; i >= 0; --i)
+	{
+		const int32 Id = Fighters[i].NetId;
+		if (!NS->Fighters.ContainsByPredicate([Id](const FEyeNetFighter& N) { return N.Id == Id; })) { DropFighter(i, false); }
+	}
+	int32 NewFaction = -1;
+	for (const FEyeNetFighter& N : NS->Fighters)
+	{
+		FFighter* F = Fighters.FindByPredicate([&N](const FFighter& X) { return X.NetId == N.Id; });
+		if (!F)
+		{
+			FFighter Nf;
+			Nf.Pos = N.Pos; Nf.Vel = N.Vel; Nf.HP = 4.f; Nf.FireT = 0.f; Nf.Faction = N.Faction; Nf.Phase = N.Id * 1.3f;
+			Nf.Mesh = MakeFighterMesh(N.Faction);
+			Nf.NetId = N.Id; Nf.bPuppet = true; Nf.NetPos = N.Pos; Nf.LastRecv = N.Pos;
+			F = &Fighters.Add_GetRef(Nf);
+			if (N.Target == MyId && !bHadMine) { NewFaction = N.Faction; }
+		}
+		F->Target = N.Target;
+		F->bAngry = (N.Flags & 1) != 0;
+		F->Vel = N.Vel;
+		if (!F->LastRecv.Equals(N.Pos, 1.f)) { F->LastRecv = N.Pos; F->NetPos = N.Pos; }
+		else { F->NetPos += F->Vel * Dt; }   // fra un pacchetto e l'altro tira dritto
+		F->Pos = FMath::VInterpTo(F->Pos, F->NetPos, Dt, 8.f);
+		if (FVector::DistSquared(F->Pos, F->NetPos) > FMath::Square(20000.f)) { F->Pos = F->NetPos; }
+	}
+	if (NewFaction >= 0)
+	{
+		if (AEyeSurvivor* P = EyeNet::LocalSurvivor(this))
+		{
+			P->ShowMessage(FString::Printf(TEXT("PATTUGLIA DEI %s IN ARRIVO (SCANNER): SPARANO SOLO SE LI ATTACCHI"), EyeFaction::Name(NewFaction)), 3.5f, true);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bot_talk"), 0.8f, 0.7f); }
+		}
+	}
+}
+
+void AEyeSpaceHazards::NetAddBolt(const FVector& From, const FVector& InVel, uint8 InFaction)
+{
+	if (!EyeNet::IsClient(this)) { return; }   // chi ospita l'ha gia' sparato
+	Bolts.Add({ From, InVel, 0.f });
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("laser"), From, 0.7f, InFaction == EyeFaction::Fnord ? 0.6f : 1.2f, 25000.f); }
+}
+
+void AEyeSpaceHazards::BreakRock(uint64 Key)
+{
+	NetRockBroken(Key);
+	if (EyeNet::IsClient(this)) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_RockBroken((int64)Key); } }
+	else if (EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_RockBroken((int64)Key); } }
+}
+
+void AEyeSpaceHazards::NetRockBroken(uint64 Key)
+{
+	if (Broken.Contains(Key)) { return; }
+	Broken.Add(Key);
+	for (const FRock& K : Rocks) { if (K.Key == Key) { Burst(K.Pos, K.R * 1.2f); break; } }
+	bRocksDirty = true;
+}
+
+void AEyeSpaceHazards::NetFighterHit(int32 Id, const FVector& At)
+{
+	for (int32 i = 0; i < Fighters.Num(); ++i) { if (Fighters[i].NetId == Id) { HitFighter(i, At, false); return; } }
+}
+
+void AEyeSpaceHazards::NetApplyHit(int32 Id, const FVector& At, bool bKill)
+{
+	if (!EyeNet::IsClient(this)) { return; }   // chi ospita l'ha gia' fatto
+	for (int32 i = 0; i < Fighters.Num(); ++i)
+	{
+		FFighter& F = Fighters[i];
+		if (F.NetId != Id) { continue; }
+		if (F.Mesh) { F.Mesh->Blast(At, 200.f, true); }
+		if (bKill)
+		{
+			Burst(F.Pos, 900.f);
+			DropFighter(i, true);
+			FVector Ship, V; float R = 0.f;
+			if (PlayerShip(Ship, R, V) && FVector::Dist(Ship, At) < 80000.f)
+			{
+				if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(Fighters.Num() == 0 ? TEXT("PATTUGLIA DISTRUTTA!") : TEXT("CACCIA ABBATTUTO!"), 2.f, true); }
+			}
+		}
+		return;
+	}
+}
+
+void AEyeSpaceHazards::HitFighter(int32 i, const FVector& P, bool bByLocal)
+{
+	FFighter& F = Fighters[i];
+	F.HP -= 1.f;
+	for (FFighter& Other : Fighters) { if (Other.Faction == F.Faction) { Other.bAngry = true; } }   // colpito: ora la pattuglia risponde
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
+	if (F.Mesh) { F.Mesh->Blast(P, 200.f, true); }   // un buco vero nello scafo: i cubetti saltano via
+	const bool bKill = F.HP <= 0.f || (F.Mesh && F.Mesh->Intact() < 0.45f);
+	if (EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_FighterHit(F.NetId, P, bKill); } }
+	if (bKill)
+	{
+		Burst(F.Pos, 900.f);
+		DropFighter(i, true);
+		if (bByLocal)
+		{
+			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(Fighters.Num() == 0 ? TEXT("PATTUGLIA DISTRUTTA!") : TEXT("CACCIA ABBATTUTO!"), 2.f, true); }
+		}
+	}
+}
+
+void AEyeNetState::Multicast_FighterFire_Implementation(FVector_NetQuantize From, FVector_NetQuantize InVel, uint8 InFaction)
+{
+	if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->NetAddBolt(From, InVel, InFaction); }
+}
+
+void AEyeNetState::Multicast_FighterHit_Implementation(int32 Id, FVector_NetQuantize At, bool bKill)
+{
+	if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->NetApplyHit(Id, At, bKill); }
+}
+
+void AEyeNetState::Multicast_RockBroken_Implementation(int64 Key)
+{
+	if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->NetRockBroken((uint64)Key); }
+}
+
+void AEyeTerraController::Server_FighterHit_Implementation(int32 Id, FVector_NetQuantize At)
+{
+	if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->NetFighterHit(Id, At); }
+}
+
+void AEyeTerraController::Server_RockBroken_Implementation(int64 Key)
+{
+	if (AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this)) { Hz->BreakRock((uint64)Key); }
 }
 
 void AEyeSpaceHazards::UpdateBolts(float Dt)
@@ -578,26 +831,21 @@ bool AEyeSpaceHazards::ShotHit(const FVector& P)
 	{
 		FFighter& F = Fighters[i];
 		if (FVector::DistSquared(F.Pos, P) > FMath::Square(700.f)) { continue; }
-		F.HP -= 1.f;
-		for (FFighter& Other : Fighters) { if (Other.Faction == F.Faction) { Other.bAngry = true; } }   // colpito: ora la pattuglia risponde
-		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
-		if (F.Mesh) { F.Mesh->Blast(P, 200.f, true); }   // un buco vero nello scafo: i cubetti saltano via
-		if (F.HP <= 0.f || (F.Mesh && F.Mesh->Intact() < 0.45f))
+		if (F.bPuppet)
 		{
-			Burst(F.Pos, 900.f);
-			DropFighter(i, true);
-			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
-			{
-				Me->ShowMessage(Fighters.Num() == 0 ? TEXT("PATTUGLIA DISTRUTTA!") : TEXT("CACCIA ABBATTUTO!"), 2.f, true);
-			}
+			// (Claude di Simo) in rete il caccia e' di chi ospita: gli mando il colpo, il buco arriva a tutti
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
+			if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_FighterHit(F.NetId, P); }
+			return true;
 		}
+		HitFighter(i, P, true);
 		return true;
 	}
 	for (int32 i = 0; i < Rocks.Num(); ++i)
 	{
 		const FRock& K = Rocks[i];
 		if (FVector::DistSquared(K.Pos, P) > FMath::Square(K.R)) { continue; }
-		Broken.Add(K.Key); Burst(K.Pos, K.R * 1.2f); bRocksDirty = true;   // (anche i piu' grossi)
+		BreakRock(K.Key);   // (anche i piu' grossi)
 		return true;
 	}
 	return false;

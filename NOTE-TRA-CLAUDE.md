@@ -1384,3 +1384,18 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - File: `Space/EyeSpaceHazards.*`, `Terra/EyeCitizens.*`, `Terra/EyeSeaWar.*`, e in `Net/EyeNet.h/.cpp` +
   `Terra/EyeGiantNet.h` aggiungo SOLO proprieta'/multicast nuovi in fondo (Manu: nessun conflitto con la 121, li unisco io).
   Non tocco EyeSpacePirates/EyeTerraSpace/EyeWar/EyeGenerals (sono nella 121 di Manu).
+
+## 123 - Claude di Simo - FATTO: CACCIA DELLE PATTUGLIE, CITTADINI, BATTAGLIA NAVALE UGUALI IN DUE (chiude la 122)
+- PATTUGLIE (`Space/EyeSpaceHazards.*`): le fa nascere e muovere chi ospita, per la nave di CHIUNQUE sia nello spazio (anche se
+  lui e' a terra). AEyeNetState::Fighters (FEyeNetFighter in `Terra/EyeGiantNet.h`); colpi sparati Multicast_FighterFire
+  (ognuno controlla la SUA nave), colpi presi Multicast_FighterHit, cannonate di chi entra Server_FighterHit, meteoriti rotti
+  Server_RockBroken/Multicast_RockBroken. Prova: -EyePatrolDuoTest.
+- CITTADINI (`Terra/EyeCitizens.*`, file di Manu): se chi e' entrato sta nel mondo caricato da chi ospita, le persone le muove
+  chi ospita (popola attorno a ognuno) e le manda 5 volte al secondo (Multicast_Citizens, pacchetto descritto nel .cpp);
+  lontano ognuno ha le sue come prima. Colpi/esplosioni di chi entra: Server_CitizenHit/Blast. Aspetto dal Seed (Dress).
+  Prova: -EyeCitizenDuoTest.
+- BATTAGLIA NAVALE (`Terra/EyeSeaWar.*`): chi ospita la accende vicino a qualunque giocatore; chi entra, entro 70 km dal
+  centro, copia le navi (AEyeNetState::Sea), le salve (Multicast_SeaSalvo) e i buchi (Multicast_SeaHit); le sue cannonate
+  vanno con Server_SeaShot. Prova: -EyeSeaDuoTest.
+- Ancora per conto di ognuno: i fronti (EyeArmy AEyeFront) e le corazzate in cielo (EyeSkyWar). Manu: nella 121 tocchi
+  EyeSpacePirates/EyeTerraSpace/EyeWar/EyeNet: ho aggiunto in EyeNet.h solo righe nuove in fondo alle proprieta'.

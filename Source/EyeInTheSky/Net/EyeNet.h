@@ -134,6 +134,17 @@ public:
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_PirateFire(int32 Id, FVector_NetQuantize From, FVector_NetQuantize Vel);
 	/** (Claude di Simo) I COLOSSI all'orizzonte (Terra/EyeColossus.cpp): x, y, direzione, passo di ognuno, li muove chi ospita. */
 	UPROPERTY(Replicated) TArray<float> Colossi;
+	/** (Claude di Simo) I CACCIA DELLE PATTUGLIE (Space/EyeSpaceHazards.cpp): stato, colpi sparati, colpi presi, meteoriti rotti. */
+	UPROPERTY(Replicated) TArray<FEyeNetFighter> Fighters;
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_FighterFire(FVector_NetQuantize From, FVector_NetQuantize Vel, uint8 Faction);
+	UFUNCTION(NetMulticast, Reliable) void Multicast_FighterHit(int32 Id, FVector_NetQuantize At, bool bKill);
+	UFUNCTION(NetMulticast, Reliable) void Multicast_RockBroken(int64 Key);
+	/** (Claude di Simo) GLI ABITANTI DELLE CITTA' (Terra/EyeCitizens.cpp): chi ospita li manda a chi gli sta vicino. */
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Citizens(const TArray<uint8>& Data);
+	/** (Claude di Simo) LA BATTAGLIA SUL MARE (Terra/EyeSeaWar.cpp): lo stato, le salve (bocca e velocita' a coppie), i buchi (nella nave). */
+	UPROPERTY(Replicated) FEyeNetSea Sea;
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_SeaSalvo(int32 ShipIdx, const TArray<FVector_NetQuantize10>& Shots);
+	UFUNCTION(NetMulticast, Reliable) void Multicast_SeaHit(int32 ShipIdx, FVector_NetQuantize10 Local, float Radius);
 	/** Sul server: lo stato della nave personale di un giocatore. */
 	void SetWing(const FEyeNetWing& W);
 

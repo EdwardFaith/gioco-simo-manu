@@ -52,6 +52,12 @@ public:
 	int32 NumBuilders() const;
 	int32 NumBroken() const;
 	bool Nearest(const FVector& P, FVector& Out) const;
+	/** (Claude di Simo) IN RETE: quando chi e' entrato sta nel mondo caricato da chi ospita, gli abitanti li muove chi ospita
+	 *  (Multicast_Citizens, 5 volte al secondo) e chi e' entrato vede le stesse persone; lontano, ognuno ha i suoi. */
+	void NetPacket(const TArray<uint8>& Data);
+	void NetHit(int32 Id, const FVector& Point, bool bBlast) { Hit(Id, Point, bBlast); }
+	void NetBlast(const FVector& Center, float Radius) { Blast(Center, Radius); }
+	bool IsNetCopy() const { return bCovered; }
 
 private:
 	enum class ETask : uint8 { Walk, Idle, Flee, Build };
@@ -68,6 +74,10 @@ private:
 		uint8 Style = 0;
 		ETask Task = ETask::Walk, Painted = ETask::Walk;
 		bool bUsed = false, bAlive = false, bDirty = true, bArrived = false;
+		int16 Zone = -1;    // (Claude di Simo) la citta' dove cammina (in rete ognuno nella sua)
+		uint8 Seed = 0;     // altezza e colore dei vestiti (uguali per tutti)
+		FVector NetPos = FVector::ZeroVector, NetVel = FVector::ZeroVector;
+		float NetYaw = 0.f;
 	};
 	struct FSite
 	{
@@ -123,4 +133,14 @@ private:
 	float RepairT = 0.f, SpawnT = 0.f, AssignT = 0.f, HereT = 0.f;
 	double LastMsg = -1000.0;
 	bool bMeshes = false, bRestoring = false;
+	// (Claude di Simo) in rete
+	struct FHere { int32 Zone = -1; float T = 0.f, Spawn = 0.f; };
+	TMap<int32, FHere> Heres;
+	bool bCovered = false;
+	float SendT = 0.f;
+	double LastPacket = 0.0;
+	TArray<uint8> GoneOut;   // chi e' andato in mille pezzi (indice, pezzi, direzione)
+	void SendNet(float Dt);
+	void PuppetTick(float Dt);
+	void Dress(FCit& C) const;
 };

@@ -45,10 +45,34 @@ public:
 	/** -EyeHazardTest: fa partire subito una pattuglia. */
 	void SpawnPatrol(int32 Faction, bool bAmbush);
 
+	/** (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetFighter): chi ospita prende la cannonata di chi e' entrato;
+	 *  tutti ricevono i colpi presi, i colpi sparati e i meteoriti rotti. */
+	void NetFighterHit(int32 Id, const FVector& At);
+	void NetApplyHit(int32 Id, const FVector& At, bool bKill);
+	void NetAddBolt(const FVector& From, const FVector& InVel, uint8 Faction);
+	void NetRockBroken(uint64 Key);
+	/** Rompe un meteorite per tutti (chi e' entrato lo manda a chi ospita). */
+	void BreakRock(uint64 Key);
+
 private:
 	struct FRock { FVector Pos; float R; uint64 Key; };
 	uint64 LastNearKey = 0;   // DI UN PELO: l'ultimo sasso schivato per poco
-	struct FFighter { FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; bool bAngry = false; };   // bAngry: (Claude di Simo) nello spazio sparano solo se li colpisci
+	struct FFighter
+	{
+		FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; bool bAngry = false;   // bAngry: (Claude di Simo) nello spazio sparano solo se li colpisci
+		int32 NetId = 0; int32 Target = -1; bool bPuppet = false; FVector NetPos = FVector::ZeroVector; FVector LastRecv = FVector::ZeroVector;   // (Claude di Simo) in rete
+	};
+	/** (Claude di Simo) Una nave nello spazio che i caccia possono inseguire (di qualunque giocatore). */
+	struct FShipT { int32 Pid = -1; FVector Pos; float R = 0.f; FVector Vel; bool bEsc = false; int32 Faction = 0; };
+	bool ShipOf(const class AEyeSurvivor* S, FShipT& Out) const;
+	void GatherShips(TArray<FShipT>& Out) const;
+	void SpawnPatrolAt(int32 Faction, bool bAmbush, const FShipT& T);
+	void HitFighter(int32 i, const FVector& P, bool bByLocal);
+	void SyncFighters(float Dt);
+	void PublishFighters();
+	TMap<int32, float> PatrolTimers;
+	TMap<int32, int32> LastPlanets;
+	int32 NextNetId = 1;
 	/** (Edward) TUTTO A BLOCCHI: il caccia e' una mesh di cubetti coi colori della fazione; i colpi la rompono. */
 	UEyeBlockMesh* MakeFighterMesh(int32 Faction);
 	/** Toglie il caccia i (la sua mesh se ne va; bBoom: salta in pezzi). */
@@ -58,7 +82,7 @@ private:
 
 	void UpdateRocks(const FVector& Cam);
 	void CollideRocks(float Dt);
-	void UpdatePatrols(float Dt, const FVector& Cam);
+	void UpdatePatrols(float Dt);
 	void UpdateBolts(float Dt);
 	void DrawFighters();
 	void Burst(const FVector& P, float Size);
