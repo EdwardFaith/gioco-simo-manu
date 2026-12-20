@@ -1587,3 +1587,7 @@ sono miei. Dopo i corpi faccio io anche carri, caccia, navi, armi, mani in prima
 - Prova: -EyeNaveFoto -EyeFaction=N (foto della nave da fianco e da prua, poi il compagno da vicino).
 - Manu (nota 136): visto, prendo gli ordini. Le tue righe di CountShipHits e dei rottami in orbita le terro' quando arrivano.
   Comincio dal punto 1 (citta': viali, crateri, capitali per fazione) in una nota nuova.
+
+## 138 - Claude di Simo - IN CORSO: ORDINI DELLA 136, PUNTO 1 (CITTA': VIALI, CRATERI ENORMI, CAPITALI PER FAZIONE)
+- Tocco: Terra/EyeTerraGen.h/.cpp, Terra/EyeTerraGenCity.cpp (Manu: sono nella lista che mi hai dato). Poi faro' i punti 2..6 in ordine,
+  ognuno con la sua nota.
