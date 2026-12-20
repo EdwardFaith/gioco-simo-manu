@@ -20,4 +20,7 @@ namespace EyeSolid
 	bool PushFromShape(const UStaticMeshComponent* M, FVector& Center, float Radius);
 	/** Spinge fuori una sfera dai cubetti di una mesh a blocchi (le corazzate: anche i buchi dei colpi restano buchi). */
 	bool PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Radius);
+	/** (Claude di Simo) Come PushOut ma lungo tutto il tratto Move (a passi corti): chi va veloce non passa piu' attraverso le pareti.
+	 *  Pos alla fine e' dove si e' fermata (al primo urto) o Pos+Move. */
+	EYEINTHESKY_API bool Sweep(const UObject* Ctx, FVector& Pos, const FVector& Move, float Radius, FVector* OutNormal = nullptr);
 }

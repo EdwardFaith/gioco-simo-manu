@@ -2838,6 +2838,23 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	if (bFlying)
 	{
 		const FVector Fw = GetShipForward();
+		// (Claude di Simo) prima tutto il tratto del fotogramma (a passi corti), come la navetta: veloce non si passa attraverso
+		{
+			const FVector MoveS = ShipVel * Dt;
+			const FVector End = GetShipCenter();
+			FVector P = End - MoveS;
+			FVector SN;
+			if (EyeSolid::Sweep(this, P, MoveS, 800.f, &SN))
+			{
+				ShipOffset += P - End;
+				const float Into = -FVector::DotProduct(ShipVel, SN);
+				if (Into > 0.f)
+				{
+					ShipVel += SN * Into * 1.2f;
+					if (Into > 2500.f) { AEyeSurvivor::Shake(this, P, FMath::Min(2.5f, Into / 3000.f), 9000.f); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), P, 1.f, 0.6f, 20000.f); } DamageShip(FMath::Min(25.f, (Into - 2500.f) / 400.f), P, true); }
+				}
+			}
+		}
 		for (const float Along : { -900.f, 0.f, 900.f })
 		{
 			const FVector C0 = GetShipCenter() + Fw * Along;

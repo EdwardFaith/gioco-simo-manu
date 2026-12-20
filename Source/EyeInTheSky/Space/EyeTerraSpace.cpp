@@ -376,7 +376,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		static int32 NStep = 0;
 		AEyeTerraBase* NB = AEyeTerraBase::Get(this);
 		if (NB && NStep == 0 && Time > 23.f) { NB->DebugEditorFill(); UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: messi, modelli fra poco")); NStep = 1; }
-		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); NStep = 2; }
+		else if (NB && NStep == 1 && Time > 25.f) { UE_LOG(LogTemp, Display, TEXT("EyeNaveFill: pezzi dei modelli %d"), NB->GetMountPartCount()); if (FParse::Param(FCommandLine::Get(), TEXT("EyeNaveSalva"))) { NB->SaveDefaultDesign(nullptr); } NStep = 2; }
 		else if (NStep == 2 && Time > 26.f) { FGenericPlatformMisc::RequestExit(false); NStep = 3; }
 	}
 	static const bool bNaveCheck = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveCheck"));
@@ -520,6 +520,57 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	UpdateBalls(Dt);
 	UpdatePirates(Dt, Alpha);
 	UpdateStation(Cam);   // (Claude di Simo) la base spaziale dei mercanti
+	// (Claude di Simo) -EyeSchiantoTest: la navetta lanciata contro un gigante (sul pianeta) e contro la base spaziale (in orbita, a 720 e 3000 m/s)
+	static const bool bCrashT = FParse::Param(FCommandLine::Get(), TEXT("EyeSchiantoTest"));
+	if (bCrashT)
+	{
+		static float CT = 0.f; static int32 CS = 0; static TWeakObjectPtr<AEyeGiant> CG; static FVector Target; static int32 InFrames = 0, AllFrames = 0;
+		CT += Dt;
+		AEyeSurvivor* Me = GetPlayer();
+		AEyeWingShip* W = AEyeWingShip::Mine(this);
+		auto Launch = [&](const FVector& Tgt, float Speed, const TCHAR* What)
+		{
+			Target = Tgt;
+			W = AEyeWingShip::DebugCall(Me, Tgt - FVector(9000.f, 0.f, 0.f));
+			if (W) { if (!Me->IsRiding()) { W->SitDownPublic(Me); } W->DebugFly(FVector(Speed, 0.f, 0.f)); }
+			UE_LOG(LogTemp, Display, TEXT("EyeSchianto: navetta lanciata contro %s a %.0f m/s da 90 m"), What, Speed / 100.f);
+		};
+		auto Check = [&](const TCHAR* What)
+		{
+			if (!W) { return; }
+			if (Station && CS >= 4) { Target = Station->GetHallDoor() + FVector(CS >= 6 ? 2000.f : 0.f, 0.f, 250.f); }   // la base com'e' adesso
+			const float Dx = (W->GetPos().X - Target.X) / 100.f;
+			UE_LOG(LogTemp, Display, TEXT("EyeSchianto: %s: fotogrammi DENTRO %d su %d (a %.0f m dal bersaglio lungo il volo)"), What, InFrames, AllFrames, Dx);
+			InFrames = AllFrames = 0;
+		};
+		if (Me && CS == 0 && CT > 22.f) { CG = AEyeGiant::SpawnAt(GetWorld(), Me->GetActorLocation() + FVector(6000.f, 0.f, 0.f), 180.f); CS = 1; }
+		else if (Me && CS == 1 && CT > 24.f && CG.IsValid()) { const FBox B = CG->GetComponentsBoundingBox(true); Launch(FVector(CG->GetActorLocation().X, CG->GetActorLocation().Y, B.Min.Z + (B.Max.Z - B.Min.Z) * 0.55f), 30000.f, TEXT("il gigante")); CS = 2; }
+		if (W && (CS == 2 || CS == 4 || CS == 6)) { FVector Pr = W->GetPos(); ++AllFrames; if (EyeSolid::PushOut(this, Pr, 380.f)) { ++InFrames; } }   // dentro davvero? (sfera un po' piu' piccola)
+		if (Station && (CS == 4 || CS == 6)) { Target = Station->GetHallDoor() + FVector(CS >= 6 ? 2000.f : 0.f, 0.f, 250.f); }
+		if (W && (CS == 2 || CS == 4) && FMath::Fmod(CT, 0.2f) < Dt) { UE_LOG(LogTemp, Display, TEXT("EyeSchianto: t %.1f x %.0f vel %.0f guidata %d cade %d"), CT, (W->GetPos().X - Target.X) / 100.f, W->GetVelPublic().X, W->IsPiloted() ? 1 : 0, W->IsFallingPublic() ? 1 : 0); }
+		else if (CS == 2 && CT > 26.f) { Check(TEXT("gigante")); FScreenshotRequest::RequestScreenshot(TEXT("EyeCrash_Gigante"), true, false); W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 560000.f)); if (W) { W->DebugFly(FVector::ZeroVector); } CS = 3; }
+		else if (Me && CS == 3 && CT > 32.5f && Station && FMath::Fmod(CT, 100.f) < 32.5f + Dt)
+		{
+			for (const float Hz : { -300.f, 250.f })
+			{
+				const FVector Base0 = Station->GetHallDoor() + FVector(0.f, 0.f, Hz);
+				FString Row; FVector Sph;
+				for (int32 k = -60; k <= 60; ++k)
+				{
+					const FVector P = Base0 + FVector(k * 100.f, 0.f, 0.f);
+					const FVector Lc = (P - Station->GetFrameOffset()) / 50.f;
+					const bool bCell = Station->GetCells().Contains(FIntVector(FMath::FloorToInt(Lc.X), FMath::FloorToInt(Lc.Y), FMath::FloorToInt(Lc.Z)));
+					Sph = P; const bool bPush = Station->PushSphere(Sph, 450.f);
+					Row += bCell ? TEXT("#") : (bPush ? TEXT("o") : TEXT("."));
+				}
+				UE_LOG(LogTemp, Display, TEXT("EyeSchianto: fila a %.0f cm dalla porta (1 m a segno, # blocco, o sfera spinta): %s"), Hz, *Row);
+			}
+		}
+		else if (Me && CS == 3 && CT > 33.f && Station) { Launch(Station->GetHallDoor() + FVector(0.f, 0.f, 250.f), 72000.f, TEXT("la base spaziale")); CS = 4; }
+		else if (CS == 4 && CT > 35.f) { Check(TEXT("base a 720 m/s")); CS = 5; }
+		else if (Me && CS == 5 && CT > 36.f && Station) { Launch(Station->GetHallDoor() + FVector(2000.f, 0.f, 250.f), 300000.f, TEXT("la base spaziale")); CS = 6; }
+		else if (CS == 6 && CT > 38.f) { Check(TEXT("base a 3000 m/s")); FGenericPlatformMisc::RequestExit(false); CS = 7; }
+	}
 	// (Claude di Simo) -EyeStationSolidTest: la navetta guidata dentro la base spaziale (deve uscire), poi giu' sulla piazzola e su di nuovo
 	static const bool bSolidSt = FParse::Param(FCommandLine::Get(), TEXT("EyeStationSolidTest"));
 	if (bSolidSt)

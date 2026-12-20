@@ -1267,3 +1267,30 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
   FEyeNetConquest), `Terra/EyeTerraGen.*` e `Terra/EyeTerraGenPlaces.cpp` (il lotto libero per la caserma; il forte
   senza bunker e pennone), una riga in `Terra/EyeSolid.cpp` (caserme solide). Nel secondo giro `Terra/EyeSkyWar.*`
   (Simo: te lo scrivo qui prima) e forse `Space/EyeSpacePirates.cpp` (solo i colori dell'interno).
+
+## 114 - Claude di Simo - FATTO: SCHIANTI IN VOLO (non si attraversa piu' niente anche andando forte). File liberi.
+- `Terra/EyeSolid.*`: `EyeSolid::Sweep` controlla tutto il tratto del fotogramma a passi corti (solo se c'e' un gigante,
+  una corazzata o la base spaziale vicino al tratto). Col turbo in orbita la navetta fa piu' di 10 m a fotogramma (in
+  ipervelocita' 100 m e oltre) e prima si controllava solo l'arrivo.
+- `Terra/EyeWingShip.*` (navetta) e `Terra/EyeTerraBase.cpp` (nave-casa) lo usano, con rimbalzo e danni come prima.
+- Prova `-EyeSchiantoTest`: navetta contro un gigante a 300 m/s e contro la base spaziale a 720 e 3000 m/s: 0 fotogrammi
+  dentro (rimbalza di lato o in alto). Uguale per chi entra in una partita in due.
+
+## 115 - Claude di Simo - IN CORSO (Manu, leggi): HUD RIFATTO (niente sovrapposizioni, scritte piu' grandi, icone)
+- Richiesta di Simo: tutto l'HUD piu' leggibile, niente cose una sopra l'altra, icone. Anche in rete (e' lo stesso HUD).
+- File: `Terra/EyeTerraHUD.*` (tutto) e, in `Terra/EyeWarHUD.cpp`, SOLO dove stanno i due riquadri di DrawWarGame
+  (la citta' in alto sotto la bussola, IL GENERALE a sinistra sotto gli obiettivi: prima copriva lo SCANNER 3D a destra).
+  Il contenuto dei tuoi riquadri non lo cambio. Le zone nuove: in alto a sinistra obiettivi + generale, al centro
+  bussola + citta', a destra scanner + ora; in basso a sinistra vita/fame/sete, a destra arma e poteri, al centro barre
+  della nave e parole del ragno. Se aggiungi riquadri, usa queste zone.
+
+## 116 - Claude di Simo - FATTO: HUD rifatto + tasto SALVA nell'editor della nave (chiude la 115)
+- HUD a zone fisse, con icone disegnate (cuore, cibo, acqua, cassetta, dente, zaino, scudo, nave, fulmine, proiettile,
+  granata, orologio, stella, mirino): `Terra/EyeTerraHUD.cpp` (DrawIco nel namespace in cima).
+  In alto a sinistra obiettivi + IL GENERALE; al centro bussola + citta'; a destra ora, punti, scanner; in basso a
+  sinistra roba/vita/fame/sete; a destra arma, granate, poteri; al centro barre della nave, parole del ragno, tasti.
+  Comandi di veicoli e nave-casa con i tasti disegnati (KeyHints). Messaggi lunghi rimpiccioliti per stare fra i riquadri.
+- `Terra/EyeWarHUD.cpp` (Manu): cambiate SOLO due posizioni (citta' Y0 90, generale X 40 Y 178). Se aggiungi riquadri, usa le zone sopra.
+- SALVA (G nell'editor): `AEyeTerraBase::SaveDefaultDesign` (EyeShipVoyage.cpp) scrive Saved/EyeNavePredefinita.sav,
+  che "nuova partita" non cancella; LoadShipDesign la usa se manca EyeNave.sav. In rete passa come prima (ShipEdits).
+- Prove: -EyeHudTest (foto a piedi/navetta/orbita), -EyeNaveFill -EyeNaveSalva poi -EyeNaveCheck.

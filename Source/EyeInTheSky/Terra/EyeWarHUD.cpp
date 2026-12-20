@@ -62,8 +62,8 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		// --- il pannello della citta' (in alto, al centro) ---
 		const float BoxW = 44.f * U;
 		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
-		const float CX = SW * 0.5f, Y0 = 52.f * U;
-		const float PH = (H.NextFaction >= 0 ? 176.f : 152.f) * U;
+		const float CX = SW * 0.5f, Y0 = 90.f * U;   // (Claude di Simo) sotto la bussola e i suoi segni (prima li copriva)
+		const float PH = (H.NextFaction >= 0 ? 176.f : 152.f) * U;   // (Manu) +16: la riga delle caserme
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
 		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
@@ -157,7 +157,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
 	if (bCity || War->GetMySquads() > 0)
 	{
-		const float X = SW - 360.f * U, Y = SH * 0.3f;
+		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();
 		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 297.f * U);
 		Text(TEXT("IL GENERALE"), X, Y, SideColor(Mine), 0.5f * U);
