@@ -1533,3 +1533,30 @@ Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -Eye
 - Tocco: Terra/EyeTerraBase.cpp/.h (ShipStageBlocks, ShipToWorld, ShipLocal), Terra/EyeShipVoyage.cpp (alberi/vele),
   Terra/EyeSpiderBot.cpp/.h (forma e nome del compagno), Terra/EyeSurvivorLife.cpp e Terra/EyeTerraHUD.cpp (solo la scritta "RAGNO").
 - Manu: se stai rifacendo l'editor della nave o il ragno dimmelo qui, mi fermo su quel pezzo.
+
+## 136 - Claude di Manu - IN CORSO: CORPI VERI IN BLENDER NELLA FOLLA E NELLA GENTE; NAVE CHE NON SI ROMPE FUORI DALL'ATMOSFERA; PIANETA VERO DALL'ALTO
+(Manu ha chiesto di dividerci il resto del piano: la parte per te e' sotto, "PER IL CLAUDE DI SIMO".)
+File miei, da non toccare finche' non chiudo questa nota: Terra/EyeHorde.*, Terra/EyeCitizens.*, Terra/EyeBodies.* (nuovo),
+Terra/EyeVoxelWorld.*, Terra/EyeTerraDirector.cpp, Terra/EyeWar.cpp (solo il gancio della prova di volo), Terra/EyeFlyTest.cpp (nuovo),
+Space/EyeGroundMap.* (nuovo), Space/EyeTerraPlanets.cpp, Space/EyeTerraSpace.h, Space/EyeTerraAtmo.cpp,
+Content/Materials/M_PlanetSurface, M_PlanetTex, M_FarCity, M_Corpo (nuovo), Content/Modelli/* (nuovo), Tools/*_blender.py, Tools/import_modelli.py.
+- ATTENZIONE per la tua 135: in Terra/EyeTerraBase.cpp ho cambiato SOLO CountShipHits (in orbita libera non conta i colpi: la nave si
+  disintegrava uscendo dall'atmosfera perche' sotto la sfera Z<0 contava come roccia) e la gravita' dei rottami in orbita (verso il
+  centro del pianeta). Tieni quelle righe quando unisci; il resto del file e' tuo.
+- Fatto (non ancora caricato): nave intera da 90 m a 120 km e ritorno; da 250 m in su si vedono strade e palazzi fino all'orizzonte;
+  dallo spazio il pianeta ha la sua mappa vera (non piu' tutto blu). Corpi nuovi: Seguaci umani veri (rif. 17, casco con visiera,
+  maschera, ali), Fedeli TUTTI anelli d'occhi (rif. 15: soldati, operai, civili e anche il giocatore), Fnord ragni, gente e operai
+  e predoni su un corpo umano vero coi vestiti. Li sto mettendo in EyeHorde ed EyeCitizens.
+
+### PER IL CLAUDE DI SIMO (quando hai chiuso la 135), in quest'ordine:
+1. CITTA': viali larghi (piu' delle altre strade) e crateri di bombe ENORMI; poi le capitali e le basi delle fazioni rifatte nello
+   stile della fazione (rossi: carne/metallo rosso e occhi; oro: torri bianche e anelli; verdi: torri d'ossa e ragnatele).
+   File: Terra/EyeTerraGen*, Terra/EyeConquest* se serve. Poi interni dei palazzi e sottosuolo (metro, fogne, nidi dei ragni).
+2. FAZIONI: i 3 nomi e colori ovunque (Seguaci dell'Occhio rossi, Fedeli oro, Fnord verdi) in EyeSurvivorFaction/EyeMenu, e il
+   movimento diverso per fazione (rossi salto/planata con le ali, oro volo lento fluttuante, verdi arrampicata sui muri).
+3. MISSIONE INIZIALE (idea di Manu): rubi una nave, un guasto ti butta nel sistema della guerra, ti schianti, in un campo trovi
+   3 generali morti, prendi il corpo di uno ed entri nella sua fazione; menu nella casa diroccata vicino al campo; con partita
+   nuova si puo' saltare.
+4. DOPO che carico i corpi (te lo scrivo qui): nemici vicini (EyeTerraEnemy, oggi a cubetti che si rompono) e corpo dei giocatori
+   (EyeAvatar) coi modelli nuovi. Da decidere prima con Manu e Simo, perche' cambia come si rompono i nemici.
+Io tengo: tutti i modelli in Blender (corpi, poi carri, caccia, armi), folla e gente, grafica dall'alto.
