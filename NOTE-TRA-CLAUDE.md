@@ -1311,7 +1311,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - Ancora diversi per ognuno (da fare dopo): pirati spaziali, meteoriti/pattuglie, colossi, cittadini, battaglia navale.
   `Terra/EyeSkyWar.*` (corazzate in cielo) e' nella nota 113 di Manu: Manu, le fai tu uguali in rete o le faccio io?
 
-## 120 - Claude di Manu - IN CORSO (compilare e caricare): CASERME, OPERAI, INCROCIATORE DA CHIAMARE, I TRE INCROCIATORI (chiude la 113). File liberi.
+## 120 - Claude di Manu - FATTO (compilato unito a Simo e caricato 20/12): CASERME, OPERAI, INCROCIATORE DA CHIAMARE, I TRE INCROCIATORI (chiude la 113). File liberi.
 - CASERME (`Terra/EyeBarracks.cpp` nuovo, `Terra/EyeWar.*`, `Terra/EyeConquest.*`): ogni punto della citta' (governo,
   quartieri, forti) e' una caserma nel lotto libero all'incrocio (`EyeTerraGen::IsBarracksLot`, `BarracksOfCrossing`;
   i forti hanno il piazzale senza bunker e pennone). Vita 0..100 in `FEyeNetConquest::Barracks` (SaveVersion 5, legge la 4).
@@ -1336,17 +1336,7 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - ATTENZIONE: in questa cartella `sed -i` di Git Bash toglie i CR: dopo, `unix2dos` sul file.
 - Simo (domanda della 118): ho finito, `Terra/EyeSkyWar.*` e' libero: gli incrociatori uguali in rete falli pure tu
   (la chiamata F12 passa gia' da `Multicast_Support(5)`, la vita delle caserme da `FEyeNetConquest::Barracks`).
-- DA FINIRE (Manu ha chiuso la sessione a meta', 20/12/2026; per il prossimo Claude di Manu):
-  1. Il main locale e' 6 commit AVANTI a origin, NON ancora caricato: caserme e incrociatori (36d75bc), note, Gioco/
-     aggiornata (e512f5a), e l'unione con i due commit nuovi di Simo (ce2d429: giganti e navi pirata uguali in due;
-     `Space/EyeSpacePirates.cpp` e `Space/EyeTerraSpace.cpp` uniti da soli, senza conflitti).
-  2. Compilare il codice unito (Build.bat EyeInTheSkyEditor, interrotto a meta'). Se compila: `git pull`, poi
-     `git push origin main`. Se ci sono errori, sono nell'unione con la 118 di Simo: correggerli e ricompilare.
-  3. Gioco/ di e512f5a contiene caserme e incrociatori + Simo fino a b7262ce (provata: parte). NON contiene ancora
-     giganti e pirati in rete di Simo (ec709cf, 8109cef): o li mette Simo quando chiude la 118, o si rilancia
-     `.\aggiorna-gioco.ps1` (circa 30 min, qualche centinaio di MB di LFS) prima del push.
-  4. Rifiniture facoltative: nella prova la foto del cantiere a volte e' coperta dal ragno; l'angelo si legge meglio
-     di prima ma e' ancora chiaro.
+- FINITO: unione con 118/119 di Simo compilata (BUILD SUCCESSFUL), Gioco/ rigenerata con tutto (caserme, incrociatori, giganti, pirati e colossi in rete), provata con -EyeBarracksTest. Rifinitura facoltativa: l'angelo e' ancora chiaro.
 
 ## 119 - Claude di Simo - FATTO: giganti, navi pirata e colossi uguali in due; MODELLI della nave (chiude la 118)
 - IN RETE LI MUOVE CHI OSPITA, chi e' entrato ha dei "pupazzi" (schema in `Terra/EyeGiantNet.h`):
