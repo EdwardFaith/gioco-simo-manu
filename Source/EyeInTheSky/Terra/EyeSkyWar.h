@@ -75,6 +75,11 @@ struct FEyeCapital
 	bool bDeck = false;
 	FVector DeckCenter = FVector::ZeroVector;
 	TMap<FIntVector, UEyeBlockMesh::FCell> DeckCarved;
+	// (Claude di Simo) DENTRO LO SCAFO: lo scafo e' vuoto, a piani; si entra rompendo la parete. La poltrona (locale) in plancia, a prua
+	FVector SeatLocal = FVector::ZeroVector;
+	bool bHasSeat = false;
+	FIntVector SeatCell = FIntVector(0);   // il cubetto del pavimento sotto la poltrona (si ripara se lo bucano)
+	UEyeBlockMesh::FCell SeatFloor;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -221,6 +226,20 @@ private:
 	float CmdSendT = 0.f;
 	void PublishNet();
 	void ClientSync(float Dt, const FVector& PlayerPos);
+	// (Claude di Simo) lo scafo vuoto e la plancia dentro
+	void HollowCapital(FEyeCapital& C);
+	void UpdateSeats(float Dt, class AEyeSurvivor* P);
+	bool CapBusy(int32 i) const;
+	float SeatCool = 0.f;
+	float SeatHint = 0.f;
+	void ScafoTest(float Dt, class AEyeSurvivor* P);
+public:
+	FVector GetSeatWorld(int32 i) const;
+	/** Qualcuno (qualunque giocatore) e' dentro lo scafo o sul dorso? Allora non si gira. */
+	bool AnyoneAboard(int32 i) const;
+	/** Quanto e' vicino il giocatore piu' vicino (tutti, anche chi e' entrato). */
+	float NearestPlayer(const FVector& At) const;
+private:
 	void SendHit(uint8 Kind, int32 Idx, const USceneComponent* Root, const FVector& At, float Radius);
 	float Time = 0.f;
 };

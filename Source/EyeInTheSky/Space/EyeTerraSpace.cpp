@@ -2429,6 +2429,27 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		// (Edward) -EyeVoyageTest: muso su un pianeta + ipervelocita' = il viaggio parte da solo; poi si scende a terra
 		static int32 Want = -1;
 		if (Marks.Num() > 0 && P && Want < 0) { Want = Marks[0].Index; }
+		// (Claude di Simo) -EyeIperBreve: muso LONTANO dai pianeti, 6 s di ipervelocita', poi spenta: la nave deve restare in volo e visibile
+		static const bool bBreve = FParse::Param(FCommandLine::Get(), TEXT("EyeIperBreve"));
+		if (bBreve && Base && P)
+		{
+			if (Marks.Num() > 0) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) - Marks[0].Dir * 100000.f); }
+			if (TestStep == 150) { Base->DebugSetThirdPerson(false); if (Base->GetShipOffset().Z < 300000.f) { Base->DebugSetShipOffset(FVector(Base->GetShipOffset().X, Base->GetShipOffset().Y, 300000.f)); } }
+			if (TestStep == 150 && TestTime > 18.f) { Base->DebugSetHyper(true); TestStep = 151; UE_LOG(LogTemp, Display, TEXT("EyeIperBreve: via, spazio %.2f, orbita libera %d"), SpaceAlpha(this), InOrbit(this) ? 1 : 0); }
+			static int32 Ph = 0;
+			if (TestStep == 151 && Ph == 0 && TestTime > 24.f) { Base->DebugSetHyper(false); Ph = 1; }
+			static float LogT = 0.f;
+			LogT += Dt;
+			if (TestTime > 16.f && LogT > 2.f)
+			{
+				LogT = 0.f;
+				UE_LOG(LogTemp, Display, TEXT("EyeIperBreve t=%.0f: in volo %d, viaggio %d, quota %.0f m, nave %s, io %s, dalla nave %.0f m, spazio %.2f, orbita libera %d, pilota %d"), TestTime, Base->IsFlying() ? 1 : 0, Base->IsWarping() ? 1 : 0, Base->GetShipAltitude() / 100.f, *Base->GetShipCenter().ToCompactString(), *P->GetActorLocation().ToCompactString(), FVector::Dist(P->GetActorLocation(), Base->GetShipCenter()) / 100.f, SpaceAlpha(this), InOrbit(this) ? 1 : 0, Base->GetPilot() == P ? 1 : 0);
+			}
+			if (Ph == 1 && TestTime > 30.f) { Base->DebugSetThirdPerson(true); Shot(TEXT("EyeIperBreve_1")); Ph = 2; }
+			if (Ph == 2 && TestTime > 40.f) { Shot(TEXT("EyeIperBreve_2")); Ph = 3; }
+			if (Ph == 3 && TestTime > 44.f) { FPlatformMisc::RequestExit(false); TestStep = 99; }
+			break;
+		}
 		for (const FPlanetMark& Mk : Marks) { if (Mk.Index == Want && P) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) + Mk.Dir * 100000.f); } }
 		if (TestStep == 150 && Base) { Base->DebugSetThirdPerson(false); if (Base->GetShipOffset().Z < 300000.f) { Base->DebugSetShipOffset(FVector(Base->GetShipOffset().X, Base->GetShipOffset().Y, 300000.f)); } }
 		if (TestStep == 150 && TestTime > 17.5f && TestTime - Dt <= 17.5f) { Shot(TEXT("EyeCockpit")); }

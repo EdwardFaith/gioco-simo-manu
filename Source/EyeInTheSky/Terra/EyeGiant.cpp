@@ -340,14 +340,14 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		return;
 	}
 	// (Claude di Simo) SPENTO (o dei Fnord e tu sei Fnord): F ai piedi per salire in testa e guidarlo
-	const bool bMine = P->GetFaction() == 2;
-	if (bOff || bMine)
+	// (Claude di Simo) ORA SEMPRE: anche acceso e nemico, ci si arrampica fino alla testa (F ai piedi) e diventa tuo
 	{
 		const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 2600.f;
 		PromptCool -= Dt;
 		if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL GIGANTE E GUIDALO"), 0.6f); }
 		if (bNear && MyPC && MyPC->WasInputKeyJustPressed(EKeys::F))
 		{
+			bOff = true;   // e' tuo: quando scendi resta fermo ad aspettarti
 			Pilot = P;
 			P->CloseMenu();
 			P->SetRiding(true);
@@ -577,6 +577,7 @@ void AEyeGiant::LeavePilot(bool bThrown)
 {
 	AEyeSurvivor* P = Pilot.Get();
 	if (bPuppet && P) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantPilot(NetId, false); } }   // (Claude di Simo) in rete
+	bOff = true;   // (Claude di Simo) resta fermo dove l'hai lasciato
 	Pilot.Reset();
 	if (!P) { return; }
 	P->SetRiding(false);
@@ -883,7 +884,7 @@ bool AEyeGiant::SetRemotePilot(int32 PlayerId, bool bOn)
 		UE_LOG(LogTemp, Display, TEXT("EyeGiant: guidato da un altro giocatore (%d)"), PlayerId);
 		return true;
 	}
-	if (RemotePilotId == PlayerId) { RemotePilotId = -1; }
+	if (RemotePilotId == PlayerId) { RemotePilotId = -1; bOff = true; }   // (Claude di Simo) sceso: resta fermo
 	return true;
 }
 
@@ -904,7 +905,7 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	}
 	LastSin = S;
 	// salire nella testa: spento (o dei Fnord e tu sei Fnord) e nessuno lo guida
-	if (!bPuppet || !P || !PC || RemotePilotId >= 0 || !(bOff || P->GetFaction() == 2)) { return; }
+	if (!bPuppet || !P || !PC || RemotePilotId >= 0) { return; }   // (Claude di Simo) si sale sempre
 	const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 2600.f;
 	PromptCool -= Dt;
 	if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL GIGANTE E GUIDALO"), 0.6f); }
@@ -968,4 +969,14 @@ void AEyeGiant::DuoTest(UObject* Ctx)
 		S += FString::Printf(TEXT(" [id %d a %s blocchi %d crollato %d pupazzo %d]"), It->NetId, *It->GetActorLocation().ToCompactString(), It->CellsNow, It->bDead ? 1 : 0, It->bPuppet ? 1 : 0);
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeGiantDuo: %s %.0f s:%s"), bClient ? TEXT("OSPITE") : TEXT("HOST"), T, S.IsEmpty() ? TEXT(" nessuno") : *S);
+}
+
+void AEyeGiant::ReleasePilot(const UObject* Ctx, const AEyeSurvivor* P)
+{
+	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!World || !P) { return; }
+	for (TActorIterator<AEyeGiant> It(World); It; ++It)
+	{
+		if (It->Pilot.Get() == P) { It->LeavePilot(false); }
+	}
 }

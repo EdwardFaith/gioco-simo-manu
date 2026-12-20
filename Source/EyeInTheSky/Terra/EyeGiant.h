@@ -52,6 +52,8 @@ public:
 	/** Chi e' entrato: fa nascere, muove e toglie i pupazzi come dice chi ospita. */
 	static void ClientSync(UObject* Ctx);
 	static AEyeGiant* FindByNetId(const UObject* Ctx, int32 Id);
+	/** (Claude di Simo) il richiamo alla capitale: chi guida un gigante scende. */
+	static void ReleasePilot(const UObject* Ctx, const class AEyeSurvivor* P);
 	/** Chi ospita: un colpo (anche da chi e' entrato) stacca i blocchi e lo dice a tutti. */
 	void NetHit(const FVector& At, float Radius, AActor* By);
 	/** Chi e' entrato: lo stesso buco fatto da chi ospita. */

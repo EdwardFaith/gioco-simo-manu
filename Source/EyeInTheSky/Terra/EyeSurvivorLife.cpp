@@ -20,6 +20,8 @@
 #include "Space/EyeSpaceHazards.h"
 #include "Space/EyeSpacePirates.h"
 #include "Net/EyeNet.h"
+#include "Terra/EyeGiant.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeMissions.h"
 #include "Net/EyeMenu.h"
 #include "Core/EyeAssets.h"
@@ -2764,4 +2766,54 @@ void AEyeSurvivor::GainPowerXP(int32 Pw, float Amount)
 		DiaryAdd(TEXT("Diario.Ranghi"));
 		UE_LOG(LogTemp, Display, TEXT("EyeRank: %s rango %d (xp %.0f)"), PowerName(Pw), R, PowerXP[Pw]);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) IL RICHIAMO: ogni soldato della fazione porta un segnale nel colletto. Se resti bloccato (nello spazio,
+// dentro un relitto, su un pianeta sbagliato) tieni K tre secondi: il Ragno accende il faro di richiamo e il raggio di
+// recupero della tua capitale ti tira giu' dal cielo, sulla piazza. La nave non si perde: torna da sola (chi ospita la
+// nave-casa, chi e' entrato la sua navetta). Un minuto prima del prossimo richiamo: il faro si ricarica.
+// ---------------------------------------------------------------------------
+void AEyeSurvivor::RecallToCapital()
+{
+	if (bDead || bRemote) { return; }
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now < RecallReadyAt)
+	{
+		ShowMessage(FString::Printf(TEXT("IL FARO DI RICHIAMO SI STA RICARICANDO: ANCORA %.0f S"), RecallReadyAt - Now), 3.f, true);
+		return;
+	}
+	RecallReadyAt = Now + 60.0;
+	// prima giu' da tutto quello che stai guidando
+	if (AEyeSkyWar* SW = AEyeSkyWar::Get(this); SW && SW->IsCommanding(this)) { SW->LeaveCommand(); }
+	AEyeGiant::ReleasePilot(this, this);
+	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this)) { WS->StandUpPublic(this); }
+	AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this);
+	if (HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
+	SetRiding(false);
+	SetSeatCam(false);
+	if (IsInMenu()) { CloseMenu(); }
+	// fuori dallo spazio (come quando si muore lassu'), poi la piazza della capitale
+	if (AEyeTerraSpace::SpaceAlpha(this) > 0.01f) { AEyeTerraSpace::ForgetFreeOrbit(this); }
+	FVector At = BirthPoint;
+	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this); W && At.Z <= 0.f) { At.Z = W->GroundZ(At) + 4.f; }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FVector From = GetActorLocation();
+		for (int32 i = 0; i < 8; ++i) { FX->Flash(From + FVector(0.f, 0.f, i * 400.f), FLinearColor(0.5f, 0.85f, 1.f), 12.f, 1500.f, 0.4f); }
+	}
+	Teleport(At);
+	Yaw = BirthYaw;
+	Pitch = 0.f;
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		for (int32 i = 0; i < 10; ++i) { FX->Flash(At + FVector(0.f, 0.f, i * 600.f), FLinearColor(0.5f, 0.85f, 1.f), 14.f, 2000.f, 0.6f); }
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 0.7f, 1.6f); }
+	// la nave torna da sola
+	if (HB) { HB->CallShip(this); }
+	else if (EyeNet::IsClient(this)) { AEyeWingShip::ParkAtHomeBase(this); }
+	ShowMessage(TEXT("RICHIAMO! IL RAGGIO DI RECUPERO DELLA TUA FAZIONE TI HA RIPORTATO NELLA CAPITALE. LA NAVE TORNA DA SOLA. (FARO DI NUOVO PRONTO FRA 1 MINUTO)"), 6.f, true);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ho acceso il faro che hai nel colletto. Quelli della capitale ti hanno tirato giu' col raggio. Alla nave ci penso io: arriva.")); }
+	UE_LOG(LogTemp, Display, TEXT("EyeRecall: richiamato nella capitale a %s"), *At.ToCompactString());
 }

@@ -510,6 +510,7 @@ void AEyeSkyWar::BeginPlay()
 			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : BM->Cells) { B += FVector(It.Key) * BM->Res; }
 			if (B.IsValid) { C.Hull = B.ExpandBy(BM->Res); }
 			UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
+			HollowCapital(C);   // (Claude di Simo) vuoto dentro, a piani: ci si entra rompendo la parete
 		}
 	}
 	// le navi da sbarco: una per flotta, in orbita finche' non tocca a loro
@@ -576,10 +577,11 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		// riparte solo quando sei lontano (4 km)
 		{
 			const float D = FVector::Dist(PlayerPos, C.bHeld ? C.HeldPos : Pos);
-			if (!C.bHeld && !C.bSinking && (bPlayerFlying || D < 80000.f) && D < 200000.f) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
-			else if (C.bHeld && !C.bSinking && D > 400000.f && !C.bDeck) { C.bHeld = false; }
+			const float DAll = FMath::Min(D, NearestPlayer(C.bHeld ? C.HeldPos : Pos));   // (Claude di Simo) in rete: anche per chi e' entrato
+			if (!C.bHeld && !C.bSinking && (((bPlayerFlying || D < 80000.f) && D < 200000.f) || DAll < 120000.f)) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
+			else if (C.bHeld && !C.bSinking && DAll > 400000.f && !C.bDeck) { C.bHeld = false; }
 			// (Claude di Manu) fermo per te: si raddrizza piano, prua lungo X (cosi' la sovrastruttura col ponte si posa dritta)
-			if (C.bHeld && !C.bSinking && !C.bDeck)
+			if (C.bHeld && !C.bSinking && !C.bDeck && !AnyoneAboard(i))   // (Claude di Simo) non si gira con qualcuno dentro
 			{
 				const float WantYaw = FMath::Abs(FRotator::NormalizeAxis(C.HeldRot.Yaw)) < 90.f ? 0.f : 180.f;
 				C.HeldRot.Yaw = FMath::FixedTurn(C.HeldRot.Yaw, WantYaw, 15.f * Dt);
@@ -1198,6 +1200,9 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	}
 	if (bNetCopy && !bWasCopy) { if (AEyeTerraController* TC = EyeNet::LocalController(this)) { TC->Server_WarHoles(1); } }   // (Claude di Simo) i buchi gia' fatti
 	bWasCopy = bNetCopy;
+	UpdateSeats(Dt, const_cast<AEyeSurvivor*>(Player));   // (Claude di Simo) la poltrona in plancia, dentro lo scafo
+	static const bool bScafoTest = FParse::Param(FCommandLine::Get(), TEXT("EyeScafoTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeScafoGuarda"));
+	if (bScafoTest) { ScafoTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bNetCopy)
 	{
 		ClientSync(Dt, PlayerPos);
@@ -1363,6 +1368,8 @@ void AEyeSkyWar::TakeCommand(int32 i, AEyeSurvivor* P)
 	if (!P || !Capitals.IsValidIndex(i) || Capitals[i].bSinking || CommandCap >= 0) { return; }
 	FEyeCapital& C = Capitals[i];
 	if (!C.bHeld) { C.bHeld = true; C.HeldPos = C.Root->GetComponentLocation(); C.HeldRot = C.Root->GetComponentRotation(); }
+	// (Claude di Simo) la sovrastruttura (dritta, ferma) non segue lo scafo che gira: si toglie, torna quando lasci la guida
+	if (C.bDeck) { if (AEyeSpacePirateShip* Old = CapitalInside(this, i)) { Old->Destroy(); } ClearDeck(i); }
 	CommandCap = i;
 	Commander = P;
 	CmdSpeed = 0.f;
@@ -1386,7 +1393,9 @@ void AEyeSkyWar::LeaveCommand()
 	if (!P) { return; }
 	P->SetRiding(false);
 	P->SetSeatCam(false);
-	if (AEyeSpacePirateShip* In = CapitalInside(this, Cap)) { P->Teleport(In->GetCaptainSeat() + FVector(-150.f, 0.f, 0.f)); }
+	SeatCool = 1.f;
+	if (Capitals.IsValidIndex(Cap) && Capitals[Cap].bHasSeat) { P->Teleport(GetSeatWorld(Cap) - Capitals[Cap].Root->GetForwardVector() * 150.f); }   // (Claude di Simo) in plancia, dentro lo scafo
+	else 	if (AEyeSpacePirateShip* In = CapitalInside(this, Cap)) { P->Teleport(In->GetCaptainSeat() + FVector(-150.f, 0.f, 0.f)); }
 	P->ShowMessage(TEXT("HAI LASCIATO IL COMANDO: LA CORAZZATA TI ASPETTA QUI (POLTRONA: F PER RIPRENDERLO)"), 3.f, true);
 }
 
@@ -1411,7 +1420,8 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 	if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { C.HeldPos.Z = FMath::Max(C.HeldPos.Z, VW->GroundZ(C.HeldPos) + 20000.f); }   // non sotto i 200 m
 	Pos = C.HeldPos;
 	Rot = C.HeldRot;
-	// tu sei nella plancia: l'interno viene con lo scafo
+	if (C.bHasSeat) { C.Root->SetWorldLocationAndRotation(Pos, Rot); P->Teleport(GetSeatWorld(i) + FVector(0.f, 0.f, 90.f)); }   // (Claude di Simo) seduto in plancia, dentro lo scafo
+	else 	// tu sei nella plancia: l'interno viene con lo scafo
 	if (AEyeSpacePirateShip* In = CapitalInside(this, i))
 	{
 		In->ShiftCapital(C.HeldPos - Old);
@@ -2089,4 +2099,257 @@ void AEyeTerraController::Server_WarHoles_Implementation(uint8 Sys)
 void AEyeTerraController::Client_WarHoles_Implementation(uint8 Sys, const TArray<FEyeNetHole>& In)
 {
 	if (AEyeSkyWar* Kw = AEyeSkyWar::Get(this); Kw && Sys == 1) { Kw->ApplyHoles(In); }
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) DENTRO LO SCAFO: niente stanza a parte. Lo scafo a cubetti e' vuoto dentro (resta la parete, un cubetto),
+// con un pavimento ogni tre cubetti e le lampade a terra. Ci si entra rompendo la parete (o dai buchi delle cannonate).
+// A prua, all'ultimo piano utile, la poltrona del comandante: F e la corazzata e' tua (anche in due: la guida uno alla volta).
+// ---------------------------------------------------------------------------
+void AEyeSkyWar::HollowCapital(FEyeCapital& C)
+{
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	if (!M || M->Cells.Num() < 100) { return; }
+	int32 MinZ = MAX_int32;
+	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { MinZ = FMath::Min(MinZ, It.Key.Z); }
+	TSet<FIntVector> Air;
+	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+	{
+		const FIntVector K = It.Key;
+		if ((K.Z - MinZ) % 3 == 0) { continue; }   // il pavimento resta
+		bool bIn = true;
+		for (int32 dz = -1; dz <= 1 && bIn; ++dz)
+		for (int32 dy = -1; dy <= 1 && bIn; ++dy)
+		for (int32 dx = -1; dx <= 1 && bIn; ++dx)
+		{
+			if (!M->Cells.Contains(K + FIntVector(dx, dy, dz))) { bIn = false; }
+		}
+		if (bIn) { Air.Add(K); }
+	}
+	if (Air.Num() < 20) { return; }
+	for (const FIntVector& K : Air) { M->Cells.Remove(K); }
+	// i pavimenti di dentro: metallo scuro, una lampada ogni sei cubetti (si vede dove si cammina)
+	FIntVector Best(0);
+	float BestScore = -1e30f;
+	float SumY = 0.f;
+	for (const FIntVector& K : Air) { SumY += K.Y; }
+	const float MidY = SumY / Air.Num();
+	for (TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+	{
+		const FIntVector K = It.Key;
+		if (!Air.Contains(K + FIntVector(0, 0, 1))) { continue; }
+		const bool bLamp = (K.X % 6 == 0) && (FMath::Abs(K.Y - FMath::RoundToInt(MidY)) <= 1);
+		It.Value.Color = bLamp ? FLinearColor(1.f, 0.75f, 0.45f) : FLinearColor(0.22f, 0.22f, 0.24f);
+		It.Value.Emissive = bLamp ? 1.5f : 0.2f;
+		It.Value.Pattern = 0;
+		// la poltrona: piu' a prua possibile, in mezzo, su un piano con due cubetti d'aria sopra (ci si sta in piedi)
+		if (!Air.Contains(K + FIntVector(0, 0, 2))) { continue; }
+		const float Score = K.X * 10.f - FMath::Abs(K.Y - MidY) * 25.f;
+		if (Score > BestScore) { BestScore = Score; Best = K; }
+	}
+	if (BestScore > -1e29f)
+	{
+		C.bHasSeat = true;
+		C.SeatCell = Best;
+		C.SeatFloor = M->Cells[Best];
+		C.SeatLocal = (FVector(Best) + FVector(0.5f, 0.5f, 1.f)) * M->Res + FVector(0.f, 0.f, 5.f);
+		// la consolle della plancia: il pavimento sotto la poltrona e quello davanti si accendono di rosso
+		for (int32 dx = 0; dx <= 1; ++dx)
+		{
+			if (UEyeBlockMesh::FCell* Cl = M->Cells.Find(Best + FIntVector(dx, 0, 0))) { Cl->Color = FLinearColor(1.f, 0.15f, 0.1f); Cl->Emissive = 1.5f; }
+		}
+	}
+	M->Remember();
+	M->Rebuild();
+	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s vuoto dentro (%d cubetti d'aria), poltrona %d"), CapitalName(C.Side), Air.Num(), C.bHasSeat ? 1 : 0);
+}
+
+FVector AEyeSkyWar::GetSeatWorld(int32 i) const
+{
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root) { return FVector::ZeroVector; }
+	const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[i].Root);
+	return M ? M->GetComponentTransform().TransformPosition(Capitals[i].SeatLocal) : Capitals[i].Root->GetComponentLocation();
+}
+
+float AEyeSkyWar::NearestPlayer(const FVector& At) const
+{
+	float D = 1e12f;
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead()) { D = FMath::Min(D, (float)FVector::Dist(It->GetActorLocation(), At)); }
+	}
+	return D;
+}
+
+bool AEyeSkyWar::AnyoneAboard(int32 i) const
+{
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root) { return false; }
+	const FTransform X = Capitals[i].Root->GetComponentTransform();
+	const FBox B = Capitals[i].Hull.ExpandBy(1500.f);
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && B.IsInside(X.InverseTransformPositionNoScale(It->GetActorLocation()))) { return true; }
+	}
+	return false;
+}
+
+bool AEyeSkyWar::CapBusy(int32 i) const
+{
+	if (CommandCap >= 0) { return true; }
+	if (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0) { return true; }
+	if (bNetCopy)
+	{
+		if (const AEyeNetState* NS = AEyeNetState::Get(this); NS && NS->Sky.Caps.IsValidIndex(i) && NS->Sky.Caps[i].Commander >= 0) { return true; }
+	}
+	return false;
+}
+
+void AEyeSkyWar::UpdateSeats(float Dt, AEyeSurvivor* P)
+{
+	SeatCool -= Dt;
+	SeatHint -= Dt;
+	if (!P || P->IsDead() || P->IsRiding() || CommandCap >= 0) { return; }
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		const FEyeCapital& C = Capitals[i];
+		if (!C.bHasSeat || C.bSinking || !C.Root || !C.Root->IsVisible()) { continue; }
+		// la plancia si ripara: se le cannonate hanno bucato il pavimento sotto e attorno alla poltrona, torna (si sta in piedi)
+		if (FVector::DistSquared(P->GetActorLocation(), GetSeatWorld(i)) < FMath::Square(4000.f))
+		{
+			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root))
+			{
+				int32 Put = 0;
+				for (int32 dx = -2; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
+				{
+					const FIntVector K = C.SeatCell + FIntVector(dx, dy, 0);
+					if (!M->Cells.Contains(K)) { M->Cells.Add(K, C.SeatFloor); ++Put; }
+				}
+				if (Put > 0) { M->Rebuild(); }
+			}
+		}
+		if (FVector::DistSquared(P->GetActorLocation(), GetSeatWorld(i)) > FMath::Square(450.f)) { continue; }
+		if (CapBusy(i))
+		{
+			if (SeatHint <= 0.f) { SeatHint = 2.f; P->ShowMessage(TEXT("POLTRONA DEL COMANDANTE: LA STA GUIDANDO UN ALTRO GIOCATORE"), 2.f); }
+			return;
+		}
+		if (SeatHint <= 0.f) { SeatHint = 0.5f; P->ShowMessage(TEXT("[F] PLANCIA: GUIDI LA CORAZZATA"), 0.6f); }
+		if (SeatCool <= 0.f && PC && !P->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F)) { TakeCommand(i, P); }
+		return;
+	}
+}
+
+// (Claude di Simo) -EyeScafoTest: vicino all'incrociatore 0, si rompe la parete accanto alla plancia, si entra, si sta in piedi
+// sul pavimento di dentro, si prende la guida dalla poltrona, si guida 8 s, si lascia: si deve essere ancora in plancia.
+// In due (solo su chi e' entrato) chi ospita deve vedere l'incrociatore fermo per lui e poi spostarsi.
+void AEyeSkyWar::ScafoTest(float Dt, AEyeSurvivor* P)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	static FVector C0 = FVector::ZeroVector;
+	T += Dt;
+	const int32 i = 0;
+	if (!P || !P->IsReady() || !Capitals.IsValidIndex(i) || !Capitals[i].Root) { return; }
+	static const bool bWatch = FParse::Param(FCommandLine::Get(), TEXT("EyeScafoGuarda"));
+	if (bWatch)
+	{
+		static float LogT = 0.f;
+		LogT += Dt;
+		if (LogT > 4.f && Capitals[i].Root)
+		{
+			LogT = 0.f;
+			UE_LOG(LogTemp, Display, TEXT("EyeScafoGuarda t=%.0f: incrociatore 0 a %s, fermo %d, guidato da %d, qualcuno dentro %d"), T, *Capitals[i].Root->GetComponentLocation().ToCompactString(), Capitals[i].bHeld ? 1 : 0, RemoteCmd.IsValidIndex(i) ? RemoteCmd[i] : -1, AnyoneAboard(i) ? 1 : 0);
+		}
+		if (T > 130.f) { FGenericPlatformMisc::RequestExit(false); }
+		return;
+	}
+	FEyeCapital& C = Capitals[i];
+	const FTransform X = C.Root->GetComponentTransform();
+	auto Log = [&](const TCHAR* What)
+	{
+		const FVector L = X.InverseTransformPositionNoScale(P->GetActorLocation());
+		UE_LOG(LogTemp, Display, TEXT("EyeScafo t=%.0f %s: dentro %d, sopra la poltrona %.0f cm, dalla poltrona %.0f cm, ferma %d, guida %d, copia %d"), T, What,
+			C.Hull.IsInside(L) ? 1 : 0, P->GetActorLocation().Z - GetSeatWorld(i).Z, FVector::Dist(P->GetActorLocation(), GetSeatWorld(i)), C.bHeld ? 1 : 0, CommandCap, bNetCopy ? 1 : 0);
+		if (const UEyeBlockMesh* BM = EyeBlocks::MeshOf(C.Root))
+		{
+			const FVector ML = BM->GetComponentTransform().InverseTransformPosition(P->GetActorLocation()) / BM->Res;
+			const FIntVector K(FMath::FloorToInt(ML.X), FMath::FloorToInt(ML.Y), FMath::FloorToInt(ML.Z));
+			const FVector SL = C.SeatLocal / BM->Res;
+			FString Col;
+			for (int32 z = -2; z <= 4; ++z) { Col += BM->Cells.Contains(K + FIntVector(0, 0, z)) ? TEXT("#") : TEXT("."); }
+			UE_LOG(LogTemp, Display, TEXT("EyeScafo   cubetto %s (poltrona %s), colonna da -2 a +4: %s, scala %s, rot %s"), *K.ToString(), *SL.ToCompactString(), *Col, *BM->GetComponentScale().ToCompactString(), *BM->GetComponentRotation().ToCompactString());
+		}
+	};
+	if (Step == 0 && T > 25.f)
+	{
+		// davanti alla parete di destra, all'altezza della plancia
+		P->Teleport(GetSeatWorld(i) + X.GetUnitAxis(EAxis::Y) * (C.Hull.Max.Y + 600.f) - FVector(0.f, 0.f, 5.f));
+		Step = 1;
+	}
+	else if (Step == 1 && T > 28.f)
+	{
+		UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+		const int32 N0 = M ? M->NumCells() : 0;
+		// la parete vera: un raggio da fuori verso la plancia (le ali sporgono, la parete e' piu' dentro)
+		const FVector RayFrom = GetSeatWorld(i) + X.GetUnitAxis(EAxis::Y) * (C.Hull.Max.Y + 600.f) + FVector(0.f, 0.f, 250.f);
+		float WallD = 0.f;
+		const bool bWall = M && M->Ray(RayFrom, -X.GetUnitAxis(EAxis::Y), C.Hull.Max.Y * 2.f, WallD);
+		const FVector Wall = RayFrom - X.GetUnitAxis(EAxis::Y) * (WallD + 100.f);
+		UE_LOG(LogTemp, Display, TEXT("EyeScafo: parete trovata %d a %.0f m dal bordo"), bWall ? 1 : 0, WallD / 100.f);
+		for (int32 k = 0; k < 2; ++k) { TakeShot(Wall - X.GetUnitAxis(EAxis::Y) * (k * 300.f), true); }
+		UE_LOG(LogTemp, Display, TEXT("EyeScafo: parete colpita, cubetti %d -> %d"), N0, M ? M->NumCells() : 0);
+		{
+			int32 Close = 0;
+			if (M) { const FTransform MX = M->GetComponentTransform(); for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { if (FVector::Dist(MX.TransformPosition((FVector(It.Key) + 0.5f) * M->Res), Wall) < 1600.f) { ++Close; } } }
+			UE_LOG(LogTemp, Display, TEXT("EyeScafo: incrociatore trovato %d, cubetti entro 16 m dal colpo %d, seat locale %s, scafo %s"), FindCapitalNear(Wall, 6000.f), Close, *C.SeatLocal.ToCompactString(), *C.Hull.ToString());
+		}
+		Step = 2;
+	}
+	else if (Step == 2 && T > 31.f)
+	{
+		// dentro dal buco: tre metri oltre la parete, verso la plancia
+		P->Teleport(GetSeatWorld(i) + X.GetUnitAxis(EAxis::Y) * 300.f - X.GetUnitAxis(EAxis::X) * 800.f);
+		P->SetView(X.Rotator().Yaw, -5.f);
+		Step = 3;
+	}
+	else if (Step == 3 && T > 35.f)
+	{
+		Log(TEXT("entrato dal buco"));
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeScafo_1"), true, false);
+		P->Teleport(GetSeatWorld(i));
+		Step = 4;
+	}
+	else if (Step == 4 && T > 38.f)
+	{
+		Log(TEXT("alla poltrona"));
+		C0 = C.Root->GetComponentLocation();
+		TakeCommand(i, P);
+		DebugCommandInput(1.f, 1.f, false);
+		Step = 5;
+	}
+	else if (Step == 5 && T > 46.f)
+	{
+		DebugCommandInput(0.f, 0.f, false);
+		Log(TEXT("guidando"));
+		UE_LOG(LogTemp, Display, TEXT("EyeScafo: la corazzata ha fatto %.0f m"), FVector::Dist(C.Root->GetComponentLocation(), C0) / 100.f);
+		Step = 6;
+	}
+	else if (Step == 6 && T > 52.f)
+	{
+		LeaveCommand();
+		Step = 7;
+	}
+	else if (Step == 7 && T > 56.f)
+	{
+		Log(TEXT("lasciata la guida"));
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeScafo_2"), true, false);
+		Step = 8;
+	}
+	else if (Step == 8 && T > (EyeNet::IsNet(this) ? 75.f : 60.f))
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeScafo: fine"));
+		FGenericPlatformMisc::RequestExit(false);
+		Step = 99;
+	}
 }

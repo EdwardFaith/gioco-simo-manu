@@ -1511,3 +1511,20 @@ Terra/EyeTerraController (RPC), e per la guida Terra/EyeGiant*/EyeColossus* se s
 - Il ponte/pista sugli incrociatori uguale per tutti (chi ospita lo tiene fermo anche per chi entra).
 - Si entra davvero dentro lo scafo rompendo i blocchi (non solo la stanza a parte).
 - Guida di corazzate e robot giganti che oggi non va: la sistemo, anche in due.
+
+## 134 - Claude di Simo - FATTO: DENTRO GLI INCROCIATORI ROMPENDO LO SCAFO, PLANCIA, ROBOT SEMPRE GUIDABILI, RICHIAMO (K tenuto)
+File: Terra/EyeSkyWar.* (HollowCapital, UpdateSeats, plancia, prove), Terra/EyeGiant.*, Terra/EyeSurvivor.*, Terra/EyeSurvivorLife.cpp,
+Terra/EyeWingShip.h (StandUpPublic), Space/EyeTerraSpace.cpp (solo la prova -EyeIperBreve dentro il caso 150).
+- SCAFO VUOTO A PIANI: all'avvio gli incrociatori (cubetti) si svuotano dentro: parete di un cubetto, un pavimento ogni tre cubetti,
+  lampade a terra. Si entra rompendo la parete (armi, granate, cannoni) o dai buchi. La sovrastruttura di Manu (pista, hangar) resta.
+- PLANCIA: a prua, sull'ultimo piano utile, la poltrona (consolle rossa a terra): F = guidi l'incrociatore (TakeCommand, anche in due:
+  uno alla volta, CapBusy). Il pavimento della plancia si ripara se ti avvicini (le cannonate lo bucavano). Lasciando la guida resti
+  in plancia. Mentre la guidi la sovrastruttura si toglie (non girava con lo scafo) e torna quando e' di nuovo dritto e fermo.
+- IN DUE: chi ospita tiene fermo l'incrociatore anche per chi e' entrato (NearestPlayer) e non lo raddrizza con qualcuno dentro (AnyoneAboard).
+- ROBOT GIGANTI: F ai piedi sempre (prima solo "spenti" o dei Fnord); quando scendi resta fermo ad aspettarti. Anche in due.
+- RICHIAMO: K tenuto 3 s (premuto e lasciato resta "chiama la nave"): il faro della fazione ti riporta nella piazza della capitale da
+  ovunque (spazio, viaggio, timone, gigante, corazzata); la nave torna da sola. Ricarica 1 minuto. Funziona anche per chi e' entrato.
+- Prove: -EyeScafoTest (su chi entra, con -EyeScafoGuarda su chi ospita), -EyeRichiamoTest (anche con -EyeSpaceTest -EyeVoyageTest),
+  -EyeSpaceTest -EyeVoyageTest -EyeIperBreve (ipervelocita' breve: la nave resta in volo e visibile).
+- NON RIPRODOTTO: Simo dopo un'ipervelocita' breve si e' trovato nello spazio a piedi in plancia con la nave-casa quasi invisibile
+  (prompt "DECOLLA", quindi la nave risultava posata nello spazio). Per ora c'e' il richiamo per non restare bloccati.

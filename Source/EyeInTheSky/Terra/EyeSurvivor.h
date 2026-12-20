@@ -355,6 +355,10 @@ public:
 	const FString& GetUsePrompt() const { return UsePrompt; }
 	/** Risvegliarsi dopo la morte: al letto (se c'e'), con meta' dello zaino. */
 	void Respawn();
+	/** (Claude di Simo) IL RICHIAMO (K tenuto 3 s): il faro della fazione ti riporta nella capitale, la nave torna da sola. */
+	void RecallToCapital();
+	float RecallHold = 0.f;
+	double RecallReadyAt = 0.0;
 	/** (Claude di Manu) CAMBIO DI FAZIONE a partita iniziata: la fazione nuova e' gia' scelta (UEyeSessions::SetFaction);
 	 *  si riparte da zero (punti, missioni, armi di base) nella capitale della fazione nuova. false: non ora (in navetta). */
 	bool RestartAsFaction();

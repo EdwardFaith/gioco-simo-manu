@@ -1473,6 +1473,17 @@ void AEyeSurvivor::ReadInput(float Dt)
 	{
 		return;
 	}
+	// (Claude di Simo) -EyeRichiamoTest (anche con -EyeSpaceTest): a 60 s il richiamo, a 72 s dove sei
+	static const bool bRecallTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRichiamoTest"));
+	if (bRecallTest && !bRemote)
+	{
+		static float RT = 0.f;
+		const float RT0 = RT;
+		RT += Dt;
+		if (RT0 < 60.f && RT >= 60.f) { UE_LOG(LogTemp, Display, TEXT("EyeRecallTest: prima a %s, spazio %.2f, a cavallo %d"), *GetActorLocation().ToCompactString(), AEyeTerraSpace::SpaceAlpha(this), bRiding ? 1 : 0); RecallToCapital(); }
+		if (RT0 < 72.f && RT >= 72.f) { UE_LOG(LogTemp, Display, TEXT("EyeRecallTest: dopo a %s, dalla capitale %.0f m, spazio %.2f, a cavallo %d"), *GetActorLocation().ToCompactString(), FVector::Dist2D(GetActorLocation(), BirthPoint) / 100.f, AEyeTerraSpace::SpaceAlpha(this), bRiding ? 1 : 0); FScreenshotRequest::RequestScreenshot(TEXT("EyeRichiamo"), true, false); }
+		if (RT0 < 76.f && RT >= 76.f) { FGenericPlatformMisc::RequestExit(false); }
+	}
 	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
 	auto Press = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
 	In.bMenuSpider = Press(EKeys::Tab) || Press(EKeys::I);
@@ -1488,6 +1499,14 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bEat = Press(EKeys::Z);
 	In.bDrink = Press(EKeys::X);
 	In.bMedkit = Press(EKeys::H);
+	// (Claude di Simo) IL RICHIAMO: K tenuto 3 secondi (premuto e lasciato resta "chiama la nave")
+	if (Down(EKeys::K) && !bDead && RecallHold >= 0.f)
+	{
+		RecallHold += Dt;
+		if (RecallHold > 0.5f && RecallHold < 3.f) { ShowMessage(FString::Printf(TEXT("FARO DI RICHIAMO DELLA FAZIONE: TIENI K ANCORA %.0f S PER TORNARE ALLA CAPITALE"), FMath::CeilToFloat(3.f - RecallHold)), 0.3f); }
+		if (RecallHold >= 3.f) { RecallHold = -1.f; RecallToCapital(); }
+	}
+	else if (!Down(EKeys::K)) { RecallHold = 0.f; }
 	// POTERI: un tocco di Q = su la mano del potere (o giu', torna l'arma); tieni Q = la ruota dei poteri
 	In.bPower = false;
 	if (Down(EKeys::Q) && !AEyeTerraSpace::OwnsHelmKeys(this) && !bRiding)
