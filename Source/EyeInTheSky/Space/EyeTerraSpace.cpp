@@ -23,6 +23,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSolid.h"
@@ -231,6 +232,45 @@ void AEyeTerraSpace::BeginPlay()
 	Stars->SetVisibility(false);
 }
 
+namespace
+{
+	// (Claude di Simo) IN ORBITA il mondo a blocchi si spegne e il pianeta diventa una sfera: anche quello che sta sul
+	// terreno piatto (la folla delle battaglie, i nemici, i veicoli, i giganti, gli altri giocatori a terra) non si disegna,
+	// se no resta li' e galleggia nello spazio. Solo il disegno, su ogni computer per conto suo: la partita non cambia.
+	const FName GroundHidTag(TEXT("EyeOrbitHid"));
+	void HideOnGround(AActor* A, bool bHide)
+	{
+		if (!IsValid(A)) { return; }
+		const bool bMine = A->Tags.Contains(GroundHidTag);
+		if (bHide && !bMine && !A->IsHidden())
+		{
+			A->Tags.Add(GroundHidTag);
+			A->SetActorHiddenInGame(true);
+			TArray<AActor*> Att; A->GetAttachedActors(Att);
+			for (AActor* C : Att) { if (IsValid(C) && !C->IsHidden()) { C->Tags.Add(GroundHidTag); C->SetActorHiddenInGame(true); } }
+		}
+		else if (!bHide && bMine)
+		{
+			A->Tags.Remove(GroundHidTag);
+			A->SetActorHiddenInGame(false);
+			TArray<AActor*> Att; A->GetAttachedActors(Att);
+			for (AActor* C : Att) { if (IsValid(C) && C->Tags.Contains(GroundHidTag)) { C->Tags.Remove(GroundHidTag); C->SetActorHiddenInGame(false); } }
+		}
+	}
+	void UpdateGroundHide(UWorld* W, const APawn* Me)
+	{
+		const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(W);
+		const bool bOff = VW && VW->IsSuspended();
+		const float Ground = 200000.f;   // sotto i 2 km si sta sul terreno (la base spaziale e le corazzate stanno piu' su)
+		auto Low = [&](const AActor* A) { return A->GetActorLocation().Z < Ground; };
+		if (AEyeHorde* H = AEyeHorde::Get(W)) { HideOnGround(H, bOff); }
+		for (TActorIterator<AEyeTerraEnemy> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
+		for (TActorIterator<AEyeVehicle> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
+		for (TActorIterator<AEyeGiant> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
+		for (TActorIterator<AEyeSurvivor> It(W); It; ++It) { if (*It != Me) { HideOnGround(*It, bOff && Low(*It)); } }
+	}
+}
+
 void AEyeTerraSpace::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -239,6 +279,9 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	const APlayerController* PC = LocalPC(this);
 	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 	UpdateFreeOrbit(Cam);   // SPAZIO LIBERO: in orbita la sfera si ferma e ci si vola intorno
+	{
+		if ((GFrameCounter % 10) == 0) { UpdateGroundHide(GetWorld(), PC ? PC->GetPawn() : nullptr); }   // (Claude di Simo) via quello che sta sul terreno quando il mondo e' spento
+	}
 	UpdateWrap();
 	AEyeSpaceHazards::Ensure(GetWorld());   // meteoriti e pattuglie (Space/EyeSpaceHazards)
 	static const bool bWrapTest = FParse::Param(FCommandLine::Get(), TEXT("EyeWrapTest"));
@@ -607,6 +650,77 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			UE_LOG(LogTemp, Display, TEXT("EyeStationSolid: di nuovo in navetta %d (a %.0f cm dal posto di guida)"), Me->IsRiding() ? 1 : 0, FVector::Dist(Me->GetActorLocation(), W->GetPos()));
 			FGenericPlatformMisc::RequestExit(false);
 			SS = 5;
+		}
+	}
+	// (Claude di Simo) -EyeStationDownTest[=navetta]: in navetta alla base spaziale, giu' sulla piazzola, poi verso il pianeta
+	// (a piedi dal bordo, o con la navetta): ogni 2 s dove sei, se il mondo a blocchi e' acceso, i soldati vicini; con le foto
+	static FString DownMode;
+	static const bool bDownTest = FParse::Value(FCommandLine::Get(), TEXT("EyeStationDownTest="), DownMode) || FParse::Param(FCommandLine::Get(), TEXT("EyeStationDownTest"));
+	if (bDownTest)
+	{
+		static float DT = 0.f, NextLog = 0.f; static int32 DS = 0, Shots = 0; static float DownAt = 0.f;
+		DT += Dt;
+		AEyeSurvivor* Me = GetPlayer();
+		AEyeWingShip* W = AEyeWingShip::Mine(this);
+		const bool bShip = DownMode.Equals(TEXT("navetta"), ESearchCase::IgnoreCase);
+		if (Me && DS == 0 && DT > 20.f) { W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 560000.f)); if (W) { W->SitDownPublic(Me); } DS = 1; }
+		else if (Me && W && DS == 1 && DT > 27.f && Station)
+		{
+			W = AEyeWingShip::DebugCall(Me, Station->GetPad() + FVector(0.f, 3000.f, 400.f)); if (W) { W->SitDownPublic(Me); }
+			DS = 5;
+		}
+		else if (Me && W && DS == 5 && DT > 29.f) { LandOnStation(Me, bShip ? W : nullptr); if (!bShip) { W->DebugStandUp(Me); LandOnStation(Me, nullptr); } DS = 2; }   // come F dalla navetta
+		else if (Me && DS == 2 && DT > 32.f && Station)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeStationDown: in navetta %d, sulla piazzola %d, orbita %d"), Me->IsRiding() ? 1 : 0, Station->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, InOrbit(this) ? 1 : 0);
+			FScreenshotRequest::RequestScreenshot(TEXT("Down_0_base"), true, false);
+			if (bShip) { ReturnHome(Me); }
+			else { Me->Teleport(Station->GetCenter() + FVector(0.f, 4000.f, 200.f)); }   // fuori dal bordo: si cade
+			DownAt = DT; DS = 3;
+		}
+		else if (Me && DS == 3)
+		{
+			if (bShip && W && Me->IsRiding()) { W->DebugFly(FVector(0.f, 0.f, -20000.f)); }   // giu' a 200 m/s
+			if (DT > NextLog)
+			{
+				NextLog = DT + 2.f;
+				FVector FC; double FR = 0.0;
+				const bool bFreeNow = GetFreeOrbit(this, FC, FR);
+				const FVector At = bShip && W ? W->GetPos() : Me->GetActorLocation();
+				int32 Sides[4] = { 0, 0, 0, 0 };
+				const AEyeHorde* Hd = AEyeHorde::Get(this);
+				const int32 Near = Hd ? Hd->CountNear(At, 3000000.f, Sides) : -1;
+				AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+				UE_LOG(LogTemp, Display, TEXT("EyeStationDown: %.0f s: quota %.0f m (Z %.0f m), orbita %d, spazio libero %d, pianeta %d, morto %d, soldati entro 30 km %d (folla nascosta %d), mondo: %s"),
+					DT - DownAt, AltitudeOf(this, At) / 100.f, At.Z / 100.f, InOrbit(this) ? 1 : 0, bFreeNow ? 1 : 0, EyeTerra::PlanetAtWorld(At.X), Me->IsDead() ? 1 : 0, Near,
+					Hd && Hd->IsHidden() ? 1 : 0, VW ? *VW->DebugLoad() : TEXT("-"));
+			}
+			static const float ShotAt[] = { 4.f, 12.f, 24.f, 40.f };
+			if (Shots < 4 && DT - DownAt > ShotAt[Shots]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Down_%d"), Shots + 1), true, false); ++Shots; }
+			if (DT - DownAt > 46.f) { FGenericPlatformMisc::RequestExit(false); DS = 4; }
+		}
+	}
+	// (Claude di Simo) -EyeDuoOrbitTest (su tutti e due): in navetta in orbita, poi ogni 3 s dove sono io, dove vedo gli altri e la base
+	static const bool bDuoOrbit = FParse::Param(FCommandLine::Get(), TEXT("EyeDuoOrbitTest"));
+	if (bDuoOrbit)
+	{
+		static float OT = 0.f, OLog = 0.f; static int32 OS = 0;
+		OT += Dt;
+		AEyeSurvivor* Me = GetPlayer();
+		if (Me && OS == 0 && OT > 22.f)
+		{
+			const FVector Side = EyeNet::IsClient(this) ? FVector(0.f, 3000.f, 0.f) : FVector::ZeroVector;
+			if (AEyeWingShip* W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + Side + FVector(0.f, 0.f, 560000.f))) { W->SitDownPublic(Me); }
+			OS = 1;
+		}
+		else if (Me && OS == 1 && OT > 32.f && OT > OLog)
+		{
+			OLog = OT + 3.f;
+			FString Others;
+			for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It) { if (*It != Me) { Others += FString::Printf(TEXT(" [%s a %.0f m da me]"), *It->GetActorLocation().ToCompactString(), FVector::Dist(It->GetActorLocation(), Me->GetActorLocation()) / 100.f); } }
+			UE_LOG(LogTemp, Display, TEXT("EyeDuoOrbit: %s io %s, orbita %d, base %s, altri:%s"), EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), *Me->GetActorLocation().ToCompactString(), bFree ? 1 : 0,
+				Station ? *Station->GetCenter().ToCompactString() : TEXT("-"), *Others);
+			if (OT > 50.f) { FGenericPlatformMisc::RequestExit(false); OS = 2; }
 		}
 	}
 	static const bool bStationTest = FParse::Param(FCommandLine::Get(), TEXT("EyeStationTest"));
@@ -3026,12 +3140,10 @@ void AEyeTerraSpace::UpdateStation(const FVector& Cam)
 		return;
 	}
 	if (Station) { Station->Destroy(); Station = nullptr; }
-	// davanti alla camera (in orizzontale), sopra la superficie: il ponte resta piano, come la nave-casa
-	const FVector Up = (Cam - FreeCenter).GetSafeNormal();
-	FVector Fwd = FVector::ForwardVector;
-	if (const APlayerController* PC = LocalPC(this); PC && PC->PlayerCameraManager) { Fwd = PC->PlayerCameraManager->GetCameraRotation().Vector(); }
-	Fwd = (Fwd - Up * FVector::DotProduct(Fwd, Up)).GetSafeNormal();
-	if (Fwd.IsNearlyZero()) { Fwd = FVector::ForwardVector; }
+	// (Claude di Simo) SEMPRE NELLO STESSO POSTO per tutti (lo spazio libero e' uguale per tutti): sopra il centro della mappa
+	// (la capitale), spostata di 1,5 km verso est. Il ponte resta piano, come la nave-casa
+	const FVector Up = FVector::UpVector;
+	const FVector Fwd = FVector::ForwardVector;
 	const double Ang = 150000.0 / FMath::Max(FreeR, 1.0);
 	const FVector Dir = (Up * (float)FMath::Cos(Ang) + Fwd * (float)FMath::Sin(Ang)).GetSafeNormal();
 	const FVector At = FreeCenter + Dir * (float)(FreeR + 330000.0);

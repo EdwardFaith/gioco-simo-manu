@@ -1294,3 +1294,12 @@ Prova in due: durante la battaglia "ultimo pacchetto 0,0 s fa" sempre; resta un 
 - SALVA (G nell'editor): `AEyeTerraBase::SaveDefaultDesign` (EyeShipVoyage.cpp) scrive Saved/EyeNavePredefinita.sav,
   che "nuova partita" non cancella; LoadShipDesign la usa se manca EyeNave.sav. In rete passa come prima (ShipEdits).
 - Prove: -EyeHudTest (foto a piedi/navetta/orbita), -EyeNaveFill -EyeNaveSalva poi -EyeNaveCheck.
+
+## 117 - Claude di Simo - FATTO: pianeta invisibile, soldati nello spazio, orbita uguale in due
+- `Space/EyeTerraPlanets.cpp`: lasciando lo spazio libero il mondo a blocchi si accende SUBITO (prima restava spento fino
+  a 2,1 km: scendendo piano dalla base spaziale il pianeta era invisibile). LO SPAZIO LIBERO E' UGUALE PER TUTTI: la sfera
+  sta sempre in (centro del pianeta, 0, -raggio) con la faccia ferma; chi sale viene spostato sul punto giusto della
+  sfera (ShiftForOrbit, come all'uscita). La nave-casa la sposta chi la guida (senza pilota: chi ospita).
+- `Space/EyeTerraSpace.cpp`: in orbita non si disegna quello che sta sul terreno (folla, nemici, veicoli, giganti,
+  giocatori a terra) se no galleggia nello spazio; la base spaziale nasce sempre nello stesso posto (sopra la capitale).
+- Prove: -EyeStationDownTest[=navetta|piedi], -EyeDuoOrbitTest (su host e ospite: si vedono nello stesso punto).
