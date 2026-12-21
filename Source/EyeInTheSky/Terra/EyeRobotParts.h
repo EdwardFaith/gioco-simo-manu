@@ -14,6 +14,7 @@ class AEyeSurvivor;
 
 // la prova -EyeRobotTest (Terra/EyeRobotTest.cpp): amica del gundam e del gigante
 void EyeRobotTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
+void EyeCarTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
 
 namespace EyeRobot
 {

@@ -132,7 +132,10 @@ private:
 	UPROPERTY(Replicated) uint32 RobotGone = 0;   // (Claude di Simo) i pezzi dei disegni saltati (EyeRobotParts)
 	EyeRobot::FSet Robot;
 	friend void ::EyeRobotTest(UObject*, AEyeSurvivor*, float);
+	friend void ::EyeCarTest(UObject*, AEyeSurvivor*, float);
 	void BuildRobotParts();
+	void BuildFactionLook(int32 F);   // (Claude di Simo) carro e jeep della fazione (Tools/veicoli_blender.py)
+	void TickLook(float Dt);
 	USceneComponent* MechLeg[2] = { nullptr, nullptr };
 	USceneComponent* MechGun = nullptr;
 	float MechStep = 0.f;

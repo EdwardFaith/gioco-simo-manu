@@ -779,7 +779,7 @@ void AEyeVehicle::Drive(float Dt)
 		}
 	}
 
-	if (bMech) { AnimateMech(Dt); }
+	if (bMech) { AnimateMech(Dt); } else if (Robot.Parts.Num() > 0) { TickLook(Dt); }
 	// i fari: di notte, o sottoterra
 	const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	const bool bLights = P && Sky && Sky->IsNight();
@@ -1014,7 +1014,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
 	// i blocchi della carrozzeria saltano dove colpisci
 	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
-	if (Kind == EEyeVehicleKind::Mech) { EyeRobot::Hit(Robot, At, Event.IsOfType(FRadialDamageEvent::ClassID) ? 400.f : 120.f, Damage / 40.f); }   // (Claude di Simo) ali, anelli, zampe, armi
+	if (Robot.Parts.Num() > 0) { EyeRobot::Hit(Robot, At, Event.IsOfType(FRadialDamageEvent::ClassID) ? 400.f : 120.f, Damage / 40.f); }   // (Claude di Simo) ali, anelli, zampe, armi
 	if (Kind == EEyeVehicleKind::Mech)   // (Claude di Simo) col poco di vita gli saltano il braccio sinistro e poi la testa
 	{
 		const float Fr = Health / FMath::Max(1.f, MaxHealth);
@@ -1043,7 +1043,7 @@ void AEyeVehicle::Wreck()
 {
 	if (bWrecked) { return; }
 	bWrecked = true;
-	EyeRobot::BreakAll(Robot, true);   // (Claude di Simo) i pezzi dei disegni saltano tutti
+	for (int32 i = 0; i < Robot.Parts.Num(); ++i) { if (Kind == EEyeVehicleKind::Mech || Robot.Parts[i].MaxHP < 1e8f) { EyeRobot::Break(Robot, i, true); } }   // (Claude di Simo) i pezzi dei disegni saltano (il carro resta, bruciato)
 	Health = 0.f;
 	Speed = 0.f;
 	AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get();
@@ -1273,7 +1273,7 @@ void AEyeVehicle::FollowNet(float Dt)
 		SeenShots = Net.Shots;
 		if (Turret) { CannonFX(GetMuzzle()); }
 	}
-	if (Kind == EEyeVehicleKind::Mech) { AnimateMech(Dt); }
+	if (Kind == EEyeVehicleKind::Mech) { AnimateMech(Dt); } else if (Robot.Parts.Num() > 0) { TickLook(Dt); }
 	if (bWrecked && Health <= 0.f)
 	{
 		SmokeTimer -= Dt;
@@ -1366,6 +1366,7 @@ void AEyeVehicle::PaintArmy(const FLinearColor& Tint)
 		M->SetCustomPrimitiveDataVector3(0, FVector(N.R, N.G, N.B));
 	}
 	EyeBlocks::BlockifyActor(this, BlockRes(), true);
+	if (EyeTeam::IsFaction(ArmyTeam)) { BuildFactionLook((int32)ArmyTeam - (int32)EyeTeam::FactionFirst); }   // (Claude di Simo) il modello della fazione
 }
 
 bool AEyeVehicle::IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) const
@@ -1681,4 +1682,87 @@ void AEyeVehicle::BuildRobotParts()
 	{
 		EyeRobot::Add(Robot, this, MechGun, TEXT("AV_Mitra"), FVector(165.f, 0.f, -185.f), FRotator::ZeroRotator, 4.f, 4.f);   // la mitragliatrice rotante
 	}
+}
+
+// (Claude di Simo) I VEICOLI DELLE FAZIONI (Tools/veicoli_blender.py, rif. 04-05): il carro e la jeep di un esercito di fazione
+// nascondono la carrozzeria a cubi (resta per i colpi) e montano il modello della fazione; i pezzi in piu' si muovono e saltano
+// (in rete con RobotGone, come il gundam). Rossi: carne a scaglie, occhio, cannone doppio. Oro: marmo e oro, ALI DI LUCE,
+// ASTROLABIO di anelli con l'occhio, CANNONI SOSPESI. Verdi: chitina, otto occhi, ZAMPE DI RAGNO, mitragliatrice che gira.
+void AEyeVehicle::BuildFactionLook(int32 F)
+{
+	using EyeRobot::EAnim;
+	if (Robot.Parts.Num() > 0 || (Kind != EEyeVehicleKind::Tank && Kind != EEyeVehicleKind::Jeep) || !Body) { return; }
+	const TCHAR* FN = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : TEXT("R"));
+	USceneComponent* Gun = nullptr;
+	if (Turret)
+	{
+		TArray<USceneComponent*> Kids;
+		Turret->GetChildrenComponents(false, Kids);
+		for (USceneComponent* K : Kids) { if (K->ComponentHasTag(TEXT("Gun"))) { Gun = K; } }
+	}
+	// la carrozzeria a cubi sparisce (la jeep tiene le sue ruote e il volante)
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		USceneComponent* Par = P->GetAttachParent();
+		const bool bShell = Par == Body || Par == Turret || (Gun && Par == Gun);
+		if (Kind == EEyeVehicleKind::Jeep && !bShell) { continue; }
+		P->SetVisibility(false);
+		P->SetCastShadow(false);
+	}
+	auto Core = [this, FN](USceneComponent* Par, const TCHAR* N, float S, EAnim An = EAnim::None, float Sp = 1.f)
+	{
+		EyeRobot::Add(Robot, this, Par, *FString::Printf(TEXT("CAR_%s_%s"), FN, N), FVector::ZeroVector, FRotator::ZeroRotator, S, 1e9f, An, Sp);
+	};
+	if (Kind == EEyeVehicleKind::Jeep)
+	{
+		Core(Body, TEXT("Jeep"), 1.f);
+		if (F == 1) { for (int32 s = 0; s < 2; ++s) { EyeRobot::Add(Robot, this, Body, TEXT("INC_O_Ala"), FVector(-170.f, 60.f, 150.f), FRotator(0.f, -30.f, 0.f), 0.14f, 2.f, EAnim::Flap, 2.2f, 8.f, s == 0); } }
+		return;
+	}
+	Core(Body, TEXT("Scafo"), 1.f);
+	if (Turret) { Core(Turret, TEXT("Torretta"), 1.15f); }
+	if (Gun) { Core(Gun, TEXT("Cannone"), 1.f, F == 2 ? EAnim::Spin : EAnim::None, 3.f); }
+	if (F == 1)
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const bool bL = s == 0;
+			EyeRobot::Add(Robot, this, Body, TEXT("INC_O_Ala"), FVector(-80.f, 170.f, 150.f), FRotator(0.f, -40.f, 0.f), 0.4f, 3.f, EAnim::Flap, 1.4f, 7.f, bL);
+			if (Turret)
+			{
+				EyeRobot::Add(Robot, this, Turret, TEXT("AO_Razzo"), FVector(-20.f, 230.f, 150.f), FRotator(0.f, 0.f, 0.f), 5.f, 3.f, EAnim::Bob, 1.6f, 22.f, bL);
+				EyeRobot::Add(Robot, this, Turret, TEXT("AO_Mitra"), FVector(40.f, 170.f, 260.f), FRotator(-4.f, 0.f, 0.f), 4.5f, 3.f, EAnim::Bob, 1.2f, 28.f, bL);
+			}
+		}
+		if (Turret)
+		{
+			// L'ASTROLABIO: tre anelli che girano attorno all'occhio d'oro
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(90.f, 0.f, 0.f), 0.13f, 2.f, EAnim::Spin, 1.1f);
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(30.f, 0.f, 60.f), 0.12f, 2.f, EAnim::Spin, -1.5f);
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(-30.f, 0.f, -60.f), 0.11f, 2.f, EAnim::Spin, 1.9f);
+			const FLinearColor Gold(1.f, 0.78f, 0.3f);
+			UStaticMeshComponent* E = Box(Turret, FVector(-40.f, 0.f, 300.f), FVector(46.f, 46.f, 46.f), Gold, 0.3f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			E->ComponentTags.Add(TEXT("EyeNoBlock"));
+			UStaticMeshComponent* Pu = Box(Turret, FVector(-18.f, 0.f, 300.f), FVector(8.f, 18.f, 18.f), FLinearColor(0.02f, 0.015f, 0.01f), 0.3f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+			Pu->ComponentTags.Add(TEXT("EyeNoBlock"));
+		}
+	}
+	else if (F == 2)
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				EyeRobot::Add(Robot, this, Body, TEXT("INC_V_Zampa"), FVector(-200.f + k * 200.f, 175.f, 210.f), FRotator(0.f, (k - 1) * 25.f, 0.f), 0.22f, 3.f, EAnim::Wave, 2.f + k * 0.3f, 8.f, s == 0);
+			}
+		}
+	}
+}
+
+void AEyeVehicle::TickLook(float Dt)
+{
+	EyeRobot::Tick(Robot, Dt, this);
+	if (HasAuthority()) { RobotGone = EyeRobot::GoneMask(Robot); } else if (RobotGone != EyeRobot::GoneMask(Robot)) { EyeRobot::ApplyMask(Robot, RobotGone); }
 }
