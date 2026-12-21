@@ -1631,8 +1631,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			// (Claude di Simo) rimpicciolita se e' lunga: sta sempre fra i riquadri di sinistra e di destra
 			const float MaxW = SW - 2.f * 420.f * U;
-			const float MS = 2.f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 2.f * U)));
-			Text(P->GetMessage(), SW * 0.5f, SH * 0.4f, CBone * FLinearColor(1, 1, 1, A), MS, true);
+			const float MS = 0.84f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 0.84f * U)));
+			const float Width = TextWidth(P->GetMessage(),MS) + 32.f * U;
+			const float Top = SH * 0.285f;
+			DrawRect(FLinearColor(0.008f,0.015f,0.022f,A*0.8f),(SW-Width)*0.5f,Top,Width,42.f*U);
+			DrawRect(FLinearColor(1.f,0.24f,0.105f,A),(SW-Width)*0.5f,Top,3.f*U,42.f*U);
+			Text(P->GetMessage(), SW * 0.5f, Top + 6.f*U, CBone * FLinearColor(1, 1, 1, A), MS, true);
 		}
 		else
 		{

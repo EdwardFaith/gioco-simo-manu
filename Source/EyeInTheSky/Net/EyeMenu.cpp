@@ -240,7 +240,8 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 	const FVector Center = bShip ? B->GetShipCenter() : Me->GetActorLocation();
 	// EDITOR DEL PERSONAGGIO (Claude di Simo): nelle pagine NUOVA PARTITA e "CHI SEI?" la telecamera guarda
 	// il personaggio intero su una pedana alta nel cielo (fazione, vestito, classe e i 4 poteri scelti qui a sinistra)
-	if (Page == EPage::NewGame || Page == EPage::JoinSetup)
+	const bool bPortrait = Page == EPage::Main && !bShip;
+	if (bPortrait || Page == EPage::NewGame || Page == EPage::JoinSetup)
 	{
 		if (AEyeCharPreview* CP = AEyeCharPreview::Ensure(PC->GetWorld(), Center + FVector(0.f, 0.f, 9000.f)))
 		{
@@ -248,11 +249,12 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 			GetStartPowers(Pw);
 			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)));
 			const FVector F = CP->GetFocus();
-			const FVector CamPos = F + FVector(540.f, 0.f, 45.f);
+			const float Distance = bPortrait ? 465.f + 15.f*FMath::Sin(MenuOrbit*0.05f) : 540.f;
+			const FVector CamPos = F + FVector(Distance, 0.f, bPortrait ? 18.f : 45.f);
 			const FVector Fwd = (F - CamPos).GetSafeNormal();
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
 			// il personaggio sta a destra dello schermo: a sinistra c'e' il menu
-			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * 125.f - CamPos).Rotation());
+			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * (bPortrait ? Distance*0.20f : 125.f) - CamPos).Rotation());
 			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
 			return;
 		}

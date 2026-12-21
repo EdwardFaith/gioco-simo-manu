@@ -22,21 +22,24 @@ AEyeCharPreview::AEyeCharPreview()
 	KeyLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Key"));
 	KeyLight->SetupAttachment(Base);
 	KeyLight->SetRelativeLocation(FVector(260.f, -140.f, 260.f));
-	KeyLight->SetIntensity(60000.f);
+	KeyLight->SetIntensity(24000.f);
+	KeyLight->SetSourceRadius(34.f);
 	KeyLight->SetAttenuationRadius(900.f);
 	KeyLight->SetLightColor(FLinearColor(1.f, 0.88f, 0.75f));
 	KeyLight->SetCastShadows(false);
 	RimLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Rim"));
 	RimLight->SetupAttachment(Base);
 	RimLight->SetRelativeLocation(FVector(-220.f, 120.f, 230.f));
-	RimLight->SetIntensity(45000.f);
+	RimLight->SetIntensity(27000.f);
+	RimLight->SetSourceRadius(18.f);
 	RimLight->SetAttenuationRadius(800.f);
 	RimLight->SetLightColor(FLinearColor(0.55f, 0.7f, 1.f));
 	RimLight->SetCastShadows(false);
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Fill"));
 	FillLight->SetupAttachment(Base);
 	FillLight->SetRelativeLocation(FVector(140.f, 60.f, 20.f));
-	FillLight->SetIntensity(12000.f);
+	FillLight->SetIntensity(3200.f);
+	FillLight->SetSourceRadius(26.f);
 	FillLight->SetAttenuationRadius(600.f);
 	FillLight->SetCastShadows(false);
 }
