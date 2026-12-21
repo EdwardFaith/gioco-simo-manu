@@ -73,6 +73,8 @@ private:
 	TSharedPtr<SVerticalBox> Body;
 	TSharedPtr<class SScrollBox> MainScroll;   // (Claude di Manu) la colonna che scorre
 	TSharedPtr<SVerticalBox> FoundList;
+	float PageFade = 0.f;
+	int32 TabCount = 0;
 	int32 ControlsTab = 0;   // la scheda aperta nella pagina COMANDI
 	int32 EditPowerSlot = 0;   // EDITOR DEL PERSONAGGIO: il posto (1-4) dei poteri iniziali che stai cambiando
 	/** I 4 poteri iniziali salvati (StartPower0..3), sempre validi e diversi fra loro. */

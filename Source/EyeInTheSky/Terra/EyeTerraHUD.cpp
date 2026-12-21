@@ -253,10 +253,10 @@ float AEyeTerraHUD::KeyCap(const FString& Key, float X, float Y, float Scale)
 	const float TW = TextWidth(Key, Scale);
 	const float W = FMath::Max(TW + 20.f * Scale, 40.f * Scale), H = 38.f * Scale;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X + 2.f * Scale, Y + 3.f * Scale, W, H);
-	DrawRect(FLinearColor(0.92f, 0.88f, 0.8f, 1.f), X, Y, W, H);
-	DrawRect(FLinearColor(0.7f, 0.66f, 0.58f, 1.f), X, Y + H - 4.f * Scale, W, 4.f * Scale);
+	DrawRect(FLinearColor(0.15f, 0.93f, 0.83f, 1.f), X, Y, W, H);
+	DrawRect(FLinearColor(0.025f, 0.33f, 0.38f, 1.f), X, Y + H - 4.f * Scale, W, 4.f * Scale);
 	UFont* Font = GEngine->GetLargeFont();
-	DrawText(Key, FLinearColor(0.08f, 0.06f, 0.05f), X + (W - TW) * 0.5f, Y + 3.f * Scale, Font, Scale * 1.8f);
+	DrawText(Key, FLinearColor(0.08f, 0.06f, 0.05f), X + (W - TW) * 0.5f, Y + 3.f * Scale, Font, Scale * 1.75f);
 	return W;
 }
 
@@ -264,7 +264,11 @@ void AEyeTerraHUD::KeyHints(const TArray<TPair<FString, FString>>& Hints, float 
 {
 	float Total = 0.f;
 	for (const TPair<FString, FString>& H : Hints) { Total += FMath::Max(TextWidth(H.Key, Scale) + 20.f * Scale, 40.f * Scale) + 8.f * Scale + TextWidth(H.Value, Scale) + 30.f * Scale; }
-	float X = CX - Total * 0.5f;
+	const float Fit = FMath::Clamp((Canvas->ClipX - 36.f * U) / FMath::Max(1.f, Total), 0.f, 1.f);
+	Scale *= Fit;
+	Total *= Fit;
+	float X = FMath::Clamp(CX - Total * 0.5f, 12.f * U, FMath::Max(12.f * U, Canvas->ClipX - Total - 12.f * U));
+	DrawRect(FLinearColor(0.005f, 0.014f, 0.025f, 0.82f), X - 8.f * Scale, Y - 5.f * Scale, Total, 49.f * Scale);
 	for (const TPair<FString, FString>& H : Hints)
 	{
 		X += KeyCap(H.Key, X, Y, Scale) + 8.f * Scale;
@@ -608,10 +612,14 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// (Edward) nel menu principale dietro si vede la scena (la telecamera gira intorno alla nave): niente nero
 		if (const UEyeSessions* Ses = UEyeSessions::Get(this); Ses && !Ses->bMenuDone && !FParse::Param(FCommandLine::Get(), TEXT("nomenu"))) { return; }
 		DrawRect(FLinearColor::Black, 0, 0, SW, SH);
-		Text(TEXT("LA TERRA SI RICORDA DI TE..."), SW * 0.5f, SH * 0.45f, CBone, 1.4f * U, true);
+		Text(TEXT("EYE IN THE SKY"), SW * 0.5f, SH * 0.43f, CBone, 1.45f * U, true);
+		const float Rail = FMath::Min(SW * 0.65f, 420.f * U);
+		const float Scan = 0.5f - 0.5f * FMath::Cos(T * 3.f);
+		DrawRect(FLinearColor(0.03f,0.12f,0.16f), (SW - Rail) * 0.5f, SH * 0.5f, Rail, 4.f * U);
+		DrawRect(FLinearColor(0.13f,0.95f,0.84f), (SW - Rail) * 0.5f + Scan * Rail * 0.8f, SH * 0.5f, Rail * 0.2f, 4.f * U);
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
 		{
-			Text(FString::Printf(TEXT("%d colonne"), W->GetColumnCount()), SW * 0.5f, SH * 0.52f, CDim, 0.8f * U, true);
+			Text(FString::Printf(TEXT("GENERAZIONE TERRENO    /    %d COLONNE"), W->GetColumnCount()), SW * 0.5f, SH * 0.52f, CDim, 0.8f * U, true);
 		}
 		return;
 	}
@@ -1119,6 +1127,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float BY = SH - 118.f * U, BH = 11.f * U;
 			const FLinearColor Life = HP < 0.35f ? HC : FLinearColor(0.48f,0.94f,0.85f);
 			const float Cell = W/10.f;
+			DrawRect(Life, X - 14.f * U, HY, 3.f * U, 58.f * U);
+			if (HP < 0.35f && !P->IsDead())
+			{
+				DrawRect(HC, X, BY + BH + 2.f * U, W * (Beat - 1.f) / 0.12f, 2.f * U);
+			}
 			for (int32 j=0; j<10; ++j)
 			{
 				const float Full = FMath::Clamp(HP*10.f-j,0.f,1.f);
@@ -1173,13 +1186,16 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			Text(Gr, RX - GrW, SH - 64.f * U, P->GetGrenades() > 0 ? CBone : CDim, 0.6f * U);
 			DrawIco(this, EIco::Grenade, RX - GrW - 32.f * U, SH - 64.f * U, 26.f * U, FLinearColor(0.55f, 0.7f, 0.4f));
 		}
-		if (P->IsReloading())
+		if (P->IsReloading() && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
 		{
-			Text(TEXT("RICARICA"), SW * 0.5f, SH * 0.5f + 46.f * U, CBone, 0.7f * U, true);
+			const float BarX = SW * 0.5f - 90.f * U, BarY = SH * 0.5f + 73.f * U;
+			DrawRect(FLinearColor(0.005f,0.02f,0.032f,0.9f), BarX, BarY, 180.f * U, 5.f * U);
+			DrawRect(FLinearColor(0.14f,1.f,0.86f), BarX, BarY, 180.f * U * P->ReloadProgress(), 5.f * U);
+			Text(G.bShellByShell ? TEXT("CARTUCCIA") : TEXT("RICARICA"), SW * 0.5f, SH * 0.5f + 46.f * U, CBone, 0.6f * U, true);
 		}
-		else if (G.Ammo == 0 && !G.bMelee && !bMenu)
+		else if (G.Ammo == 0 && !G.bMelee && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
 		{
-			Text(TEXT("[R] RICARICA"), SW * 0.5f, SH * 0.5f + 46.f * U, CBlood, 0.7f * U, true);
+			Text(G.Reserve > 0 ? TEXT("[R] RICARICA") : TEXT("MUNIZIONI ESAURITE"), SW * 0.5f, SH * 0.5f + 46.f * U, CBlood, 0.7f * U, true);
 		}
 		// I POTERI: i 4 equipaggiati, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano evidenziato
 		if (!P->IsRiding())   // al timone no: li' ci sono i pianeti
@@ -1313,8 +1329,10 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const float CX = SW * 0.5f, CY = SH * 0.5f;
 		if (P->GetHitMarker() > 0.f)
 		{
-			const FLinearColor HC = P->GetHitMarkerKill() ? CBlood : FLinearColor::White;
-			const float S = 14.f * U;
+			const float Pulse = FMath::Clamp(P->GetHitMarker() / (P->GetHitMarkerKill() ? 0.45f : 0.25f), 0.f, 1.f);
+			FLinearColor HC = P->GetHitMarkerKill() ? FLinearColor(1.f,0.17f,0.07f) : FLinearColor::White;
+			HC.A = FMath::Min(1.f, Pulse * 3.f);
+			const float S = (11.f + 9.f * Pulse * Pulse) * U;
 			for (int32 i = 0; i < 4; ++i)
 			{
 				const float SX = (i % 2) ? 1.f : -1.f, SY = (i / 2) ? 1.f : -1.f;
@@ -1622,7 +1640,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
 	if (!Veh && !bHomePilot && !AEyeWingShip::PilotedBy(P) && !(HomeB && HomeB->IsFlying()))
 	{
-		KeyHints({ { TEXT("TAB"), AEyeSpiderBot::FormName(P) }, { TEXT("Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("TUTTI I COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
+		KeyHints({ { TEXT("TAB"), AEyeSpiderBot::FormName(P) }, { TEXT("TIENI Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("PAUSA / COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
 	}
 
 	// Messaggi

@@ -84,9 +84,9 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride(1.f)
+				SNew(SBox).WidthOverride(2.f)
 				[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				 .BorderBackgroundColor(FLinearColor(0.52f,0.68f,0.75f,0.28f))]
+				 .BorderBackgroundColor(FLinearColor(0.09f,0.88f,0.81f,0.6f))]
 			]
 		]
 		+ SOverlay::Slot()
@@ -94,7 +94,10 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Bottom)
 		.Padding(FMargin(0.f, 0.f, 40.f, 30.f))
 		[
-			SNew(STextBlock).Text(LOCTEXT("Ver", "SIMO   /   MANU")).Font(Font(12, false)).ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.45f))
+			SNew(STextBlock).Text_Lambda([this]() {
+				return Page == EPage::Controls ? LOCTEXT("HelpTabs", "Q / E    SCHEDA      ESC    INDIETRO") :
+					(bPause ? LOCTEXT("HelpPause", "ESC    RIPRENDI O TORNA INDIETRO") : LOCTEXT("Studio", "SIMO   /   MANU"));
+			}).Font(Font(12)).ColorAndOpacity(Ink)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
@@ -111,7 +114,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(54)).ColorAndOpacity(Ink)
+					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(50)).ColorAndOpacity(Ink)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 6)
 				[
@@ -177,7 +180,7 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 	Btn->SetContent(
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(0.15f, 0.052f, 0.032f, 0.95f) : FLinearColor(0.03f, 0.055f, 0.076f, 0.64f)); })
+		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(0.018f, 0.18f, 0.21f, 0.98f) : FLinearColor(0.012f, 0.038f, 0.065f, 0.87f)); })
 		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FMargin(bH ? 22.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
 		[
 			SNew(SHorizontalBox)
@@ -187,7 +190,7 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 				[SNew(SBorder).Padding(0).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 				.BorderBackgroundColor_Lambda([WB]() {
 					const auto B = WB.Pin();
-					return FSlateColor(B && (B->IsHovered() || B->HasAnyUserFocus().IsSet()) ? Blood : FLinearColor(0.21f,0.32f,0.4f,0.55f));
+					return FSlateColor(B && (B->IsHovered() || B->HasAnyUserFocus().IsSet()) ? FLinearColor(0.14f, 1.f, 0.86f) : FLinearColor(0.21f,0.32f,0.4f,0.55f));
 				})]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
@@ -337,6 +340,12 @@ void SEyeMenu::Resume()
 
 void SEyeMenu::ShowPage(EPage P)
 {
+	if (P != Page || P == EPage::Controls)
+	{
+		PageFade = 0.f;
+		Body->SetRenderOpacity(0.35f);
+		if (MainScroll.IsValid()) { MainScroll->ScrollToStart(); }
+	}
 	Page = P;
 	PageButtons.Reset();
 	bWantFocus = true;
@@ -590,6 +599,11 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	UpdateMenuCam(Dt);
+	if (PageFade < 1.f)
+	{
+		PageFade = FMath::Min(1.f, PageFade + Dt * 6.f);
+		Body->SetRenderOpacity(1.f - 0.65f * FMath::Square(1.f - PageFade));
+	}
 	// (Claude di Simo) TASTIERA E CONTROLLER: il primo pulsante della pagina prende il fuoco (frecce/croce per muoversi, INVIO/A per scegliere)
 	if (bWantFocus)
 	{
@@ -697,6 +711,17 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 
 FReply SEyeMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key)
 {
+	if (Page == EPage::Controls && TabCount > 0 && !Key.IsRepeat())
+	{
+		const FKey K = Key.GetKey();
+		const bool bNext = K == EKeys::E || K == EKeys::Gamepad_RightShoulder;
+		if (bNext || K == EKeys::Q || K == EKeys::Gamepad_LeftShoulder)
+		{
+			ControlsTab = (ControlsTab + (bNext ? 1 : TabCount - 1)) % TabCount;
+			ShowPage(EPage::Controls);
+			return FReply::Handled();
+		}
+	}
 	if (Key.GetKey() == EKeys::Escape || Key.GetKey() == EKeys::Gamepad_FaceButton_Right || Key.GetKey() == EKeys::Gamepad_Special_Right)
 	{
 		if (Page == EPage::Pause) { Resume(); }
@@ -875,7 +900,7 @@ void SEyeMenu::AddNewGameSetup()
 		];
 	}
 	// LA CLASSE (come in PlanetSide 2): si cambia anche dopo, sulla nave
-	Small(TEXT("LA CLASSE (SI CAMBIA ANCHE SULLA NAVE: ARMERIA DEL CASSERO O TAB)"), Dim, 15);
+	Small(TEXT("LA CLASSE (SI CAMBIA ANCHE SULLA NAVE: ARMERIA O TAB)"), Dim, 15);
 	{
 		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
 		for (int32 c = 0; c < EyeClass::Num; ++c)
@@ -946,13 +971,21 @@ void SEyeMenu::AddControls()
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
 	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI") };
+	TabCount = static_cast<int32>(UE_ARRAY_COUNT(Tabs));
+	ControlsTab = FMath::Clamp(ControlsTab, 0, TabCount - 1);
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+	[
+		SNew(STextBlock).Text(FText::FromString(FString::Printf(
+			TEXT("COMANDI    %02d / %02d      %s          Q / E   o   LB / RB    Cambia scheda"),
+			ControlsTab + 1, TabCount, Tabs[ControlsTab]))).AutoWrapText(true).Font(Font(14)).ColorAndOpacity(Ink)
+	];
 	// una riga sotto le schede: a cosa serve la scheda
 	static const TCHAR* Intros[] = {
 		TEXT("Esplori, sopravvivi e costruisci. Fame e sete scendono piano: mangia (Z) e bevi (X) quando le barre si accorciano."),
 		TEXT("Ogni fazione ha armi sue. Il mirino e' pulito: le armi sono fatte per non coprire la vista."),
-		TEXT("COME IN BIOSHOCK: la mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
-		TEXT("La nave-casa si gira tutta a piedi: plancia, ponte, cannoni, cassero, cucina e stiva."),
-		TEXT("COME IN PLANETSIDE 2: si mira con la nave. Vale per la nave-casa e per la tua navetta."),
+		TEXT("La mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
+		TEXT("Dall'hangar alla plancia, tutto su un piano. Avvicinati alle postazioni e premi F."),
+		TEXT("Si mira con la nave. Vale per la nave-casa e per la tua navetta."),
 		TEXT("Sopra i 2,5 km sei in orbita: il pianeta diventa una sfera e ci puoi volare intorno. Guarda lo SCANNER 3D in alto a destra."),
 		TEXT("In due o piu' giocatori le navi si agganciano e diventano una sola, piu' grande e forte."),
 		TEXT("Si apre vicino alla nave posata (N). Metti blocchi, corazza, armi e propulsori dove vuoi."),
@@ -998,9 +1031,10 @@ void SEyeMenu::AddControls()
 		{ TEXT("RANGHI"), TEXT("ogni potere cresce usandolo: piu' nemici colpisci, prima sale. Rango I, II, III: piu' forte e costa meno") }, { TEXT("RANGO III"), TEXT("un effetto in piu' per ogni potere: lo leggi nella ruota (tieni Q) sotto il potere scelto") },
 	};
 	static const FKeyRow Ship[] = {
-		{ TEXT("F in plancia"), TEXT("al timone (o al timone del casseretto)") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
-		{ TEXT("SCALA"), TEXT("dall'officina al ponte; scaletta al casseretto (campana, cannocchiale, timone)") },
-		{ TEXT("CASSERO"), TEXT("carta stellare, armeria (cambi classe), branda") }, { TEXT("CUCINA"), TEXT("fornello (cuoce la carne), dispensa") },
+		{ TEXT("F in plancia"), TEXT("prendi il timone o consulta la carta stellare") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
+		{ TEXT("F in hangar"), TEXT("parti con la navetta personale") }, { TEXT("U in navetta"), TEXT("avvia il rientro alla nave o sganciati se sei attraccato") },
+		{ TEXT("ARMERIA"), TEXT("a sinistra dopo l'hangar, cambia classe e armi") }, { TEXT("MENSA"), TEXT("a destra, cuoci la carne e compra cibo e acqua") },
+		{ TEXT("ALLOGGI"), TEXT("riposa sulla branda o cambia aspetto al guardaroba") },
 		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra (la nave si raddrizza e scende dritta)") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("F di nuovo"), TEXT("ti alzi dal timone: resti a bordo e la nave resta sospesa") },
 	};
@@ -1067,16 +1101,18 @@ void SEyeMenu::AddControls()
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Tabs); ++t)
 	{
 		const bool bOn = t == ControlsTab;
+		TSharedPtr<SButton> TabButton;
 		TabRow->AddSlot()
 		[
-			SNew(SButton)
-			.ButtonColorAndOpacity(bOn ? FLinearColor(0.45f, 0.07f, 0.04f, 1.f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f))
+			SAssignNew(TabButton, SButton)
+			.ButtonColorAndOpacity(bOn ? FLinearColor(0.02f, 0.28f, 0.30f, 1.f) : FLinearColor(0.02f, 0.05f, 0.08f, 0.95f))
 			.ContentPadding(FMargin(12.f, 6.f))
 			.OnClicked_Lambda([this, t]() { ControlsTab = t; ShowPage(EPage::Controls); return FReply::Handled(); })
 			[
 				SNew(STextBlock).Text(FText::FromString(Tabs[t])).Font(Font(13)).ColorAndOpacity(bOn ? FLinearColor::White : Ink)
 			]
 		];
+		if (bOn) { PageButtons.Insert(TWeakPtr<SButton>(TabButton), 0); }
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[TabRow];
 
@@ -1094,11 +1130,11 @@ void SEyeMenu::AddControls()
 					[
 						SNew(SBorder)
 						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-						.BorderBackgroundColor(FLinearColor(0.16f, 0.13f, 0.11f, 1.f))
+						.BorderBackgroundColor(FLinearColor(0.018f, 0.089f, 0.12f, 1.f))
 						.Padding(FMargin(10.f, 5.f))
 						.HAlign(HAlign_Center)
 						[
-							SNew(STextBlock).AutoWrapText(true).Justification(ETextJustify::Center).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))
+							SNew(STextBlock).AutoWrapText(true).Justification(ETextJustify::Center).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(0.38f, 1.f, 0.91f))
 						]
 					]
 				]
@@ -1135,7 +1171,6 @@ void SEyeMenu::AddControls()
 	};
 	auto Flip = [](const TCHAR* Key, int32 Def) { return [Key, Def]() { SetSetting(Key, GetSetting(Key, Def) != 0 ? 0 : 1); }; };
 
-	ControlsTab = FMath::Clamp(ControlsTab, 0, (int32)UE_ARRAY_COUNT(Tabs) - 1);
 	List->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(Intros[ControlsTab])).Font(Font(13, false)).ColorAndOpacity(Dim)];
 	switch (ControlsTab)
 	{

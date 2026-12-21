@@ -2392,6 +2392,7 @@ void AEyeSurvivor::StartReload()
 	}
 	ReloadTimer = G.bShellByShell ? 0.25f + G.ReloadTime : G.ReloadTime;
 	ShellTimer = G.bShellByShell ? 0.25f + G.ReloadTime : 0.f;
+	ReloadPhaseDuration = ReloadTimer;
 	if (!G.bShellByShell)
 	{
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("reload_mag"), 0.7f); }
@@ -2849,6 +2850,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 				if (G.Ammo < G.Mag && G.Reserve > 0)
 				{
 					ShellTimer = G.ReloadTime;
+					ReloadPhaseDuration = ShellTimer;
 					ReloadTimer = G.ReloadTime + 0.05f;
 				}
 				else
@@ -2953,8 +2955,13 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	Rot.Pitch += Kick * G.Recoil * 1.4f;
 	Off.Z -= LandDip * 0.08f;
 
-	static float SprintA = 0.f;
-	SprintA = FMath::FInterpTo(SprintA, bSprinting && FireCooldown < -0.15f ? 1.f : 0.f, Dt, 8.f);
+	// Solo il modello in prima persona. La traiettoria e la camera restano invariate.
+	const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * 1.65f) * Calm *
+		(1.f - FMath::Min(1.f, BobAmount)) * (1.f - AimAlpha);
+	Off.Z += 0.21f * Breath;
+	Rot.Roll += (1.45f * FMath::Sin(BobPhase) * BobAmount - SwayLag.X * 0.65f) * Calm;
+	Rot.Pitch += FMath::Clamp(LandDip * 0.32f, -4.f, 4.f) * Calm + 0.3f * Breath;
+	SprintA = FMath::FInterpTo(SprintA, bSprinting && !IsReloading() && AimAlpha < 0.1f && FireCooldown < -0.15f ? 1.f : 0.f, Dt, 8.f);
 	Rot.Yaw += 32.f * SprintA;
 	Rot.Pitch -= 14.f * SprintA;
 	Off.Z -= 4.f * SprintA;
@@ -2962,13 +2969,18 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 
 	if (ReloadTimer > 0.f)
 	{
-		const float S = FMath::Min(1.f, ReloadTimer * 6.f) * (G.bShellByShell ? 0.7f : 1.f);
+		const float Phase = ReloadProgress();
+		const float Raise = FMath::SmoothStep(0.f, 0.2f, Phase);
+		const float Settle = 1.f - FMath::SmoothStep(0.72f, 1.f, Phase);
+		const float S = G.bShellByShell ? FMath::Min(1.f, ReloadTimer * 6.f) * 0.7f : Raise * Settle;
+		Off.X -= 3.2f * S;
+		Rot.Yaw += 7.f * S * FMath::Sin(PI * Phase);
 		Off.Z -= 7.f * S;
 		Rot.Roll -= 30.f * S;
 		Rot.Pitch += 12.f * S;
 		if (G.bShellByShell)
 		{
-			Off.Z += FMath::Sin(ShellTimer / FMath::Max(0.05f, G.ReloadTime) * PI) * 1.5f;
+			Off.Z += FMath::Sin(Phase * PI) * 1.5f;
 		}
 		else if (Current == 2)
 		{

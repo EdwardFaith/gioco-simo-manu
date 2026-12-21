@@ -201,6 +201,11 @@ public:
 	int32 GetGunIndex() const { return Current; }
 	int32 GetGrenades() const { return Grenades; }
 	bool IsReloading() const { return ReloadTimer > 0.f; }
+	float ReloadProgress() const
+	{
+		const float Remaining = GetGun().bShellByShell ? ShellTimer : ReloadTimer;
+		return IsReloading() ? FMath::Clamp(1.f - Remaining / FMath::Max(0.01f, ReloadPhaseDuration), 0.f, 1.f) : 0.f;
+	}
 	float GetSpread() const { return CurrentSpread; }
 	FVector GetEye() const;
 	FRotator GetView() const { return FRotator(Pitch, Yaw, 0.f); }
@@ -689,6 +694,8 @@ private:
 	float FireCooldown = 0.f;
 	float PumpTimer = 0.f;
 	float ReloadTimer = 0.f;
+	float ReloadPhaseDuration = 0.f;
+	float SprintA = 0.f;
 	float ShellTimer = 0.f;
 	float SwitchTimer = 0.f;
 	float Kick = 0.f, KickVel = 0.f;

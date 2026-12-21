@@ -221,6 +221,39 @@ void AEyeTerraEnemy::BuildSpider()
 	const FLinearColor Ember(1.f, 0.12f, 0.03f);
 	const FLinearColor Chrome(0.55f, 0.55f, 0.57f);
 	Torso = AddPart(TEXT("body"), INDEX_NONE, FVector(0, 0, 75), 260.f, true, false);
+	// Quattro sagome da habitat: cristalli, falci, scudi e antenne meccaniche.
+	if (IsWildForm())
+	{
+		const FLinearColor Signal = WildForm == 1 ? FLinearColor(0.06f,1.f,0.78f) :
+			(WildForm == 2 ? FLinearColor(0.78f,0.14f,1.f) :
+			(WildForm == 3 ? FLinearColor(1.f,0.31f,0.04f) : FLinearColor(0.12f,0.55f,1.f)));
+		const FLinearColor Shell(0.045f,0.08f,0.115f);
+		for (int32 Side : {-1,1})
+		{
+			const int32 Plate = AddPart(Side < 0 ? TEXT("crestL") : TEXT("crestR"), Torso,
+				FVector(-35, Side * 24, 34), WildForm == 3 ? 85.f : 38.f, false, true);
+			Crest.Add(Plate);
+			if (WildForm == 3)
+			{
+				AddBox(Plate, FVector(-12,Side*17,8), FVector(79,20,43), Shell,0.35f,0.7f,0.f,FRotator(-12,0,Side*23));
+				AddBox(Plate, FVector(-12,Side*29,10), FVector(49,4,6), Signal,0.3f,0.f,5.f);
+			}
+			else if (WildForm == 4)
+			{
+				AddBox(Plate,FVector(-12,0,22),FVector(8,9,54),Shell,0.24f,1.f,0.f,FRotator(-28,0,0));
+				AddBox(Plate,FVector(-24,0,45),FVector(32,12,10),Signal,0.3f,0.f,4.f);
+			}
+			else
+			{
+				const bool bScythe = WildForm == 2;
+				for (int32 J = 0; J < (bScythe ? 1 : 3); ++J)
+				{
+					AddBox(Plate,FVector(-J*17,Side*8,17-J*3),FVector(bScythe?16:12,12,bScythe?76:44-J*7),
+						Signal,0.3f,0.f,2.f,FRotator(bScythe?52:-22,0,-Side*24),TEXT("Cone"));
+				}
+			}
+		}
+	}
 	// l'addome
 	AddBox(Torso, FVector(-52, 0, 16), FVector(86, 74, 58), GoldC, 0.25f, 1.f, 0.f, FRotator(-10, 0, 0), TEXT("Sphere"));
 	for (int32 k = 0; k < 4; ++k)
@@ -1212,6 +1245,36 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 			}
 			return;
 		}
+		// Rotte libere, con brevi soste. La normale IA riprende il controllo in battaglia.
+		if (IsWildForm() && Team != EyeTeam::Allies && !bHomeSet)
+		{
+			WildRest -= Dt;
+			if (WildRest > 0.f) { return; }
+			if (FVector::Dist2D(Me, WanderTarget) < 170.f || StateTime > 12.f)
+			{
+				StateTime = 0.f;
+				WanderTarget = Me;
+				AEyeVoxelWorld* WorldGrid = AEyeVoxelWorld::Get(this);
+				AEyeTerraDirector* Director = AEyeTerraDirector::Get(this);
+				for (int32 Try = 0; WorldGrid && Director && Try < 6; ++Try)
+				{
+					const float Angle = FMath::FRandRange(-180.f,180.f);
+					FVector Goal = Me + FRotator(0, Angle, 0).Vector() * FMath::FRandRange(1200.f,3400.f);
+					if (EyeTerra::PlanetAtWorld(Goal.X) != EyeTerra::PlanetAtWorld(Home.X) ||
+						!WorldGrid->IsGeneratedAt(Goal) || Director->IsSafeZone(Goal, 900.f)) { continue; }
+					Goal.Z = WorldGrid->GroundZ(Goal) + 2.f;
+					if (Goal.Z < (WaterLevel + 1) * VoxelSize || FMath::Abs(Goal.Z-Me.Z) > 720.f ||
+						WorldGrid->BoxBlocked(Goal, Half)) { continue; }
+					WanderTarget = Goal;
+					break;
+				}
+				WildRest = FMath::FRandRange(0.6f, 2.2f);
+				return;
+			}
+			WishDir = (WanderTarget - Me).GetSafeNormal2D();
+			WishSpeed = WildForm == 3 ? 185.f : (WildForm == 2 ? 365.f : 270.f);
+			return;
+		}
 		// Vagano attorno a casa
 		const float R = bHomeSet ? HomeRadius : 1500.f;
 		if (FVector::Dist2D(Me, WanderTarget) < 150.f || StateTime > 8.f)
@@ -1711,7 +1774,6 @@ void AEyeTerraEnemy::Animate(float Dt)
 		// un ciclo (due passi) lungo 1,4 m camminando, fino a 2,8 m correndo: la cadenza sale con la velocita'
 		WalkPhase += HS * Dt * 2.f * PI / (140.f + HS * 0.35f);
 	}
-	const float Move = FMath::Clamp(HS / 400.f, 0.f, 1.2f);
 	AnimMove = FMath::FInterpTo(AnimMove, FMath::Clamp(HS / 300.f, 0.f, 1.2f), Dt, 6.f);
 	if (!bDead && HS > 50.f && !IsCelestial())
 	{
@@ -1758,14 +1820,23 @@ void AEyeTerraEnemy::Animate(float Dt)
 	{
 	case EEyeEnemyKind::Spider:
 	{
+		for (int32 J = 0; J < Crest.Num(); ++J)
+		{
+			FEyeBodyPart& Fin = Parts[Crest[J]];
+			if (Fin.bDetached) { continue; }
+			const float Wave = FMath::Sin(T * 2.4f + J) * 4.f + AnimMove * FMath::Sin(WalkPhase) * 6.f;
+			const float Spread = bDead ? -28.f : (bAlerted ? 28.f : 8.f) + Wave;
+			const float Lunge = FMath::Sin(LeapTime * PI) * 22.f;
+			Fin.Pivot->SetRelativeRotation(FRotator(FlinchTime * 80.f - Lunge, 0.f, J ? Spread : -Spread));
+		}
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
 			const int32 L = Legs[i];
 			const int32 Side = (i < 4) ? -1 : 1;
 			const int32 k = i % 4;
 			const float Ph = WalkPhase + ((k + (Side > 0 ? 1 : 0)) % 2) * PI;
-			const float Swing = FMath::Sin(Ph) * 22.f * Move;
-			const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 25.f * Move;
+			const float Swing = FMath::Sin(Ph) * 22.f * AnimMove;
+			const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 25.f * AnimMove;
 			float Splay = bDead ? 35.f : 0.f;
 			const float BaseYaw = Side * (90.f - (k - 1.5f) * 22.f);
 			Parts[L].Pivot->SetRelativeRotation(FRotator(Lift + Splay + (DownTime > 0.f ? FMath::Sin(T * 30.f + i) * 15.f : 0.f), BaseYaw + Swing * Side, 0.f));
@@ -2825,6 +2896,7 @@ void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	// questi servono prima che nasca il corpo (arrivano insieme all'attore)
 	DOREPLIFETIME(AEyeTerraEnemy, Kind);
+	DOREPLIFETIME(AEyeTerraEnemy, WildForm);
 	DOREPLIFETIME(AEyeTerraEnemy, Team);
 	DOREPLIFETIME(AEyeTerraEnemy, bHostileToPlayer);
 	DOREPLIFETIME(AEyeTerraEnemy, bRogue);

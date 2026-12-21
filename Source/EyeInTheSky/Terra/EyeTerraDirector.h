@@ -80,7 +80,7 @@ public:
 	void SpawnItem(const FVector& Pos, int32 Item, int32 Count);
 	/** Il relitto (la nave caduta): si saccheggia una volta. */
 	bool IsWreckLooted() const { return bWreckLooted; }
-	AEyeTerraEnemy* SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet);
+	AEyeTerraEnemy* SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet, uint8 WildForm = 0);
 	/** In rete, da chi entra: un proiettile nemico sparato dal server, solo da vedere. */
 	void FireCosmetic(const FVector& Start, const FVector& Vel, const FLinearColor& Color, float Explode);
 
@@ -132,6 +132,7 @@ private:
 	FLinearColor FogTarget = FogColor;
 	float FogDensityTarget = 0.013f;
 	float SpawnTimer = 2.f;
+	float WildlifeTimer = 6.f;
 	float WaveTimer = 70.f;
 	float CelestialTimer = 90.f;
 	float BellTimer = 30.f;

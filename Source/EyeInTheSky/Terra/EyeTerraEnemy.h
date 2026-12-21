@@ -99,6 +99,9 @@ public:
 	AEyeTerraEnemy();
 
 	void Setup(EEyeEnemyKind InKind);
+	// Prima di FinishSpawning: l'ordine dei pezzi deve coincidere su server e client.
+	void SetWildForm(uint8 Form) { WildForm = Kind == EEyeEnemyKind::Spider && Form <= 4 ? Form : 0; }
+	bool IsWildForm() const { return WildForm != 0; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -248,6 +251,9 @@ private:
 	void Fly(float Dt, const FVector& To, float MaxSpeed, float Response);
 
 	UPROPERTY(Replicated) EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
+	UPROPERTY(Replicated) uint8 WildForm = 0;
+	float WildRest = 0.f;
+	TArray<int32> Crest;
 	UPROPERTY(Replicated) uint8 Team = EyeTeam::Monsters;
 	/** Per i soldati di una fazione vuol dire "ostile a chi NON e' della mia fazione" (vedi IsHostileTo). */
 	UPROPERTY(Replicated) bool bHostileToPlayer = true;

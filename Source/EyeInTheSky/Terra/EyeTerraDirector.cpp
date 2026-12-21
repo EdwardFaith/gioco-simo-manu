@@ -621,7 +621,7 @@ bool AEyeTerraDirector::FindSpawnSpot(const FVector& Around, float MinDist, floa
 	return false;
 }
 
-AEyeTerraEnemy* AEyeTerraDirector::SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet)
+AEyeTerraEnemy* AEyeTerraDirector::SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet, uint8 WildForm)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -633,6 +633,7 @@ AEyeTerraEnemy* AEyeTerraDirector::SpawnEnemy(EEyeEnemyKind Kind, const FVector&
 	if (E)
 	{
 		E->Setup(Kind);
+		E->SetWildForm(WildForm);
 		UGameplayStatics::FinishSpawningActor(E, Xf);
 	}
 	return E;
@@ -685,6 +686,44 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		WaveTimer = FMath::Max(WaveTimer, 45.f);
 		GangTimer = FMath::Max(GangTimer, 60.f);
 		CelestialTimer = FMath::Max(CelestialTimer, 50.f);
+	}
+	// Pattuglie indipendenti dalle ondate. Solo il server crea gli attori.
+	WildlifeTimer -= Dt;
+	if (WildlifeTimer <= 0.f && HasAuthority())
+	{
+		WildlifeTimer = FMath::FRandRange(10.f, 16.f);
+		const int32 WorldId = EyeTerra::PlanetAtWorld(P.X);
+		const uint8 Habitat = EyeTerra::Planet(WorldId).Fauna;
+		int32 Nearby = 0, Threats = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead()) { continue; }
+			const FVector At = It->GetActorLocation();
+			if (It->IsWildForm() && !It->IsAlly() && FVector::DistSquared(At, P) > FMath::Square(19000.f))
+			{
+				const AEyeSurvivor* Near = EyeNet::IsNet(this) ? EyeNet::NearestSurvivor(this, At) : Player;
+				if (Near && FVector::DistSquared(At, Near->GetActorLocation()) > FMath::Square(19000.f))
+				{
+					It->Destroy();
+					continue;
+				}
+			}
+			if (FVector::DistSquared(At, P) < FMath::Square(15000.f))
+			{
+				if (It->IsWildForm()) { ++Nearby; }
+				if (It->IsHostileTo(Player)) { ++Threats; }
+			}
+		}
+		if (!bCalm && !bWarTest && Habitat < 4 && Nearby < (bHomePlanet ? 1 : 2) && Threats < (bHomePlanet ? 1 : 3))
+		{
+			FVector Den;
+			AEyeVoxelWorld* Terrain = AEyeVoxelWorld::Get(this);
+			if (Terrain && FindSpawnSpot(P, 5400.f, 8300.f, Den) && FMath::Abs(P.Z - Den.Z) < 2800.f &&
+				EyeTerra::PlanetAtWorld(Den.X) == WorldId && !Terrain->BoxBlocked(Den, FVector(55,55,155)))
+			{
+				SpawnEnemy(EEyeEnemyKind::Spider, Den, Habitat + 1);
+			}
+		}
 	}
 	SpawnTimer -= Dt;
 	if (SpawnTimer <= 0.f && bCalm)
