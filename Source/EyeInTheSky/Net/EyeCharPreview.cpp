@@ -21,22 +21,25 @@ AEyeCharPreview::AEyeCharPreview()
 	// le luci: una calda davanti, una fredda di taglio dietro, una debole da sotto (la pedana)
 	KeyLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Key"));
 	KeyLight->SetupAttachment(Base);
-	KeyLight->SetRelativeLocation(FVector(260.f, -140.f, 260.f));
-	KeyLight->SetIntensity(60000.f);
+	KeyLight->SetRelativeLocation(FVector(185.f, -178.f, 270.f));
+	KeyLight->SetIntensity(14000.f);
+	KeyLight->SetSourceRadius(34.f);
 	KeyLight->SetAttenuationRadius(900.f);
-	KeyLight->SetLightColor(FLinearColor(1.f, 0.88f, 0.75f));
+	KeyLight->SetLightColor(FLinearColor(0.7f, 0.84f, 1.f));
 	KeyLight->SetCastShadows(false);
 	RimLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Rim"));
 	RimLight->SetupAttachment(Base);
-	RimLight->SetRelativeLocation(FVector(-220.f, 120.f, 230.f));
-	RimLight->SetIntensity(45000.f);
+	RimLight->SetRelativeLocation(FVector(-148.f, 148.f, 205.f));
+	RimLight->SetIntensity(22000.f);
+	RimLight->SetSourceRadius(18.f);
 	RimLight->SetAttenuationRadius(800.f);
 	RimLight->SetLightColor(FLinearColor(0.55f, 0.7f, 1.f));
 	RimLight->SetCastShadows(false);
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Fill"));
 	FillLight->SetupAttachment(Base);
 	FillLight->SetRelativeLocation(FVector(140.f, 60.f, 20.f));
-	FillLight->SetIntensity(12000.f);
+	FillLight->SetIntensity(1850.f);
+	FillLight->SetSourceRadius(26.f);
 	FillLight->SetAttenuationRadius(600.f);
 	FillLight->SetCastShadows(false);
 }
@@ -93,14 +96,14 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, co
 		if (Orbs.IsValidIndex(k) && Orbs[k])
 		{
 			const FLinearColor C = EyeItems::PowerColor(FMath::Clamp(Powers[k], 0, (int32)EyeItems::P_Num - 1));
-			Orbs[k]->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 2.2f));
+			Orbs[k]->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 0.85f));
 		}
 	}
 	BuildStage(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));   // (Claude di Simo) la scena della fazione
 	if (Ring)
 	{
 		const FLinearColor F = EyeFaction::Color(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));
-		Ring->SetCustomPrimitiveDataVector4(0, FVector4(F.R, F.G, F.B, 4.f));
+		Ring->SetCustomPrimitiveDataVector4(0, FVector4(F.R, F.G, F.B, 1.65f));
 	}
 	if (InFaction == Faction && InOutfit == Outfit && InClass == Class && InVisor == Visor && Avatar.IsBuilt())
 	{
@@ -119,9 +122,12 @@ void AEyeCharPreview::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	Age += Dt;
+	const float Pulse = FMath::Pow(FMath::Max(0.f,FMath::Sin(Age*2.7f)),6.f);
+	RimLight->SetIntensity(19200.f+4200.f*Pulse);
+	FillLight->SetIntensity(1450.f+480.f*Pulse);
 	if (Turn)
 	{
-		Turn->SetRelativeRotation(FRotator(0.f, Age * 22.f + Spin, 0.f));
+		Turn->SetRelativeRotation(FRotator(0.f, 22.f*FMath::Sin(Age*0.35f)+Spin, 0.f));
 	}
 	if (Avatar.IsBuilt())
 	{
@@ -136,10 +142,10 @@ void AEyeCharPreview::Tick(float Dt)
 	for (int32 k = 0; k < Orbs.Num(); ++k)
 	{
 		if (!Orbs[k]) { continue; }
-		const float A = Age * 0.9f + k * UE_HALF_PI;
-		const float R = 62.f + 6.f * FMath::Sin(Age * 1.7f + k);
-		Orbs[k]->SetRelativeLocation(FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 70.f + k * 28.f + FMath::Sin(Age * 2.1f + k * 1.3f) * 8.f));
-		Orbs[k]->SetRelativeScale3D(FVector((10.f + 2.f * FMath::Sin(Age * 4.f + k)) / 100.f));
+		const float A = Age * 0.56f + k * UE_HALF_PI;
+		const float R = 84.f + 6.f * FMath::Sin(Age * 1.7f + k);
+		Orbs[k]->SetRelativeLocation(FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 35.f + k * 14.f + FMath::Sin(Age * 2.1f + k * 1.3f) * 8.f));
+		Orbs[k]->SetRelativeScale3D(FVector((3.f + 0.8f * FMath::Sin(Age * 2.f + k)) / 100.f));
 	}
 }
 
@@ -164,12 +170,31 @@ void AEyeCharPreview::BuildStage(int32 Fac)
 		AddInstanceComponent(StageRoot);
 	}
 	USceneComponent* S = StageRoot;
+	const FLinearColor Signal = Fac==0 ? FLinearColor(1.f,0.023f,0.012f) :
+		(Fac==1 ? FLinearColor(1.f,0.57f,0.18f) : FLinearColor(0.26f,1.f,0.09f));
+	const FLinearColor Iron(0.018f,0.023f,0.035f);
+	RimLight->SetLightColor(Signal);
+	FillLight->SetLightColor(Fac==1 ? FLinearColor(0.3f,0.68f,1.f) : Signal);
+	// Camera di contenimento: armatura radiale, denti intarsiati, spie sul basamento.
+	for (int32 j=0;j<32;++j)
+	{
+		const float A = 2.f*PI*j/32.f;
+		const FVector Radial(0.f,FMath::Cos(A),FMath::Sin(A));
+		const FVector Hub(-205.f,0.f,150.f);
+		const FRotator Align = FRotationMatrix::MakeFromZ(Radial).Rotator();
+		const bool bMajor = j%4==0;
+		const FVector At = Hub+Radial*161.f;
+		Glow(S,TEXT("Cube"),At,FVector(25,30,bMajor?49:29),Iron,0.f)->SetRelativeRotation(Align);
+		Glow(S,TEXT("Cube"),At+FVector(13,0,0),FVector(2,bMajor?3:1.5,bMajor?36:12),Signal,bMajor?1.8f:0.36f)->SetRelativeRotation(Align);
+		const FVector FloorPos(86.f*FMath::Cos(A),86.f*FMath::Sin(A),0.2f);
+		Glow(S,TEXT("Cube"),FloorPos,FVector(bMajor?11:5,1.8,0.6),Signal,0.8f)->SetRelativeRotation(FRotator(0,j*11.25f,0));
+	}
 	switch (Fac)
 	{
 	case 1:   // FEDELI
 		for (const float Y : { -190.f, 190.f })
 		{
-			Glow(S, TEXT("Cylinder"), FVector(-200.f, Y, 150.f), FVector(48.f, 48.f, 300.f), FLinearColor(0.75f, 0.73f, 0.68f), 0.f);
+			Glow(S, TEXT("Cylinder"), FVector(-200.f, Y, 150.f), FVector(48.f, 48.f, 300.f), FLinearColor(0.22f, 0.20f, 0.15f), 0.f);
 			for (const float Z : { 40.f, 150.f, 260.f }) { Glow(S, TEXT("Cylinder"), FVector(-200.f, Y, Z), FVector(54.f, 54.f, 6.f), FLinearColor(1.f, 0.75f, 0.3f), 1.5f); }
 			Glow(S, TEXT("Cone"), FVector(-200.f, Y, 330.f), FVector(50.f, 50.f, 60.f), FLinearColor(0.8f, 0.78f, 0.72f), 0.f);
 		}
@@ -178,7 +203,7 @@ void AEyeCharPreview::BuildStage(int32 Fac)
 			const float A = k * 2.f * PI / 28.f;
 			Glow(S, TEXT("Sphere"), FVector(-260.f, FMath::Cos(A) * 150.f, 150.f + FMath::Sin(A) * 150.f), FVector(16.f), FLinearColor(1.f, 0.72f, 0.25f), 2.5f);
 		}
-		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.55f, 0.53f, 0.5f), 0.f);
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.035f, 0.048f, 0.083f), 0.f);
 		break;
 	case 2:   // FNORD
 		for (const float Y : { -200.f, 200.f })
@@ -209,15 +234,19 @@ void AEyeCharPreview::BuildStage(int32 Fac)
 		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.02f, 0.06f, 0.02f), 0.f);
 		break;
 	default:  // SEGUACI
-		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.12f, 0.01f, 0.01f), 0.f);
-		for (int32 k = 0; k < 9; ++k)   // le vene sul muro di carne
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.024f, 0.005f, 0.009f), 0.f);
+		for (int32 k=0;k<18;++k)
 		{
-			UStaticMeshComponent* V = Glow(S, TEXT("Cylinder"), FVector(-272.f, -240.f + k * 60.f, 150.f), FVector(5.f, 5.f, 380.f), FLinearColor(0.8f, 0.02f, 0.01f), 1.2f);
-			V->SetRelativeRotation(FRotator(0.f, 0.f, (k % 2 ? 1.f : -1.f) * (8.f + k * 3.f)));
+			const float A=2.f*PI*k/18.f;
+			const FVector Ray(0,FMath::Cos(A),FMath::Sin(A));
+			const FVector Center(-256,0,190);
+			const FRotator Axis=FRotationMatrix::MakeFromZ(Ray).Rotator();
+			Glow(S,TEXT("Cylinder"),Center+Ray*139.f,FVector(13,13,170),Iron,0.f)->SetRelativeRotation(Axis);
+			Glow(S,TEXT("Cylinder"),Center+Ray*139.f+FVector(6.5,0,0),FVector(1.7,1.7,119),Signal,0.45f)->SetRelativeRotation(Axis);
 		}
 		Glow(S, TEXT("Sphere"), FVector(-262.f, 0.f, 190.f), FVector(30.f, 230.f, 140.f), FLinearColor(0.2f, 0.02f, 0.02f), 0.f);   // la palpebra
-		Glow(S, TEXT("Sphere"), FVector(-250.f, 0.f, 190.f), FVector(30.f, 190.f, 110.f), FLinearColor(0.85f, 0.8f, 0.72f), 0.2f);  // il bianco
-		Glow(S, TEXT("Sphere"), FVector(-238.f, 0.f, 190.f), FVector(30.f, 90.f, 90.f), FLinearColor(1.f, 0.06f, 0.02f), 5.f);     // l'iride
+		Glow(S, TEXT("Sphere"), FVector(-250.f, 0.f, 190.f), FVector(30.f, 190.f, 110.f), FLinearColor(0.17f, 0.026f, 0.024f), 0.12f);  // il bianco
+		Glow(S, TEXT("Sphere"), FVector(-238.f, 0.f, 190.f), FVector(30.f, 90.f, 90.f), FLinearColor(1.f, 0.025f, 0.006f), 1.6f);     // l'iride
 		Glow(S, TEXT("Sphere"), FVector(-228.f, 0.f, 190.f), FVector(24.f, 34.f, 60.f), FLinearColor(0.f, 0.f, 0.f), 0.f);         // la pupilla
 		for (const float Y : { -190.f, 190.f })
 		{

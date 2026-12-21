@@ -30,7 +30,7 @@ using namespace EyeTerra;
 
 namespace
 {
-	constexpr int32 WingLen = 60;
+	constexpr int32 WingLen = 50;
 	constexpr int32 WingW = 20;
 	float Snap90(float Yaw) { return FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw / 90.f) * 90.f); }
 	float SnapVox(float V) { return FMath::RoundToFloat(V / VoxelSize) * VoxelSize; }
@@ -94,18 +94,14 @@ void AEyeWingShip::BuildMesh()
 	if (!VW || !B) { return; }
 	TMap<FIntVector, uint8> Blocks;
 	B->GetDefaultShipBlocks(Blocks);
-	// per l'atterraggio: i blocchi e, per ogni colonna, la pancia
-	Cells = Blocks;
-	TMap<FIntPoint, int32> Low;
-	CellTop = 0;
-	for (const TPair<FIntVector, uint8>& C : Blocks)
+	// La stessa compressione del cantiere. Non lasciare dieci celle vuote fra le due meta'.
+	Cells.Reset();
+	for (const auto& Entry : Blocks)
 	{
-		int32& Z = Low.FindOrAdd(FIntPoint(C.Key.X, C.Key.Y), INT_MAX);
-		Z = FMath::Min(Z, C.Key.Z);
-		CellTop = FMath::Max(CellTop, C.Key.Z);
+		FIntVector L=Entry.Key;
+		if (L.X>=35) { L.X-=10; }
+		Cells.Add(L,Entry.Value);
 	}
-	LocalCols.Reset();
-	for (const TPair<FIntPoint, int32>& L : Low) { LocalCols.Add(FIntVector(L.Key.X, L.Key.Y, L.Value)); }
 	Mesh = NewObject<UProceduralMeshComponent>(this);
 	Mesh->SetupAttachment(Root);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -113,7 +109,7 @@ void AEyeWingShip::BuildMesh()
 	Mesh->bNeverDistanceCull = true;
 	Mesh->RegisterComponent();
 	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { Mesh->SetMaterial(0, SM); } else { Mesh->SetMaterial(0, VW->GetVoxelMaterial()); }   // il disegno segue la nave
-	VW->BuildCellMesh(Blocks, FIntVector::ZeroValue, Mesh);
+	RefreshHull();
 	// la fiamma dei motori, a poppa
 	Engine = NewObject<UPointLightComponent>(this);
 	Engine->SetupAttachment(Root);
@@ -122,6 +118,25 @@ void AEyeWingShip::BuildMesh()
 	Engine->SetAttenuationRadius(6000.f);
 	Engine->SetIntensity(0.f);
 	Engine->RegisterComponent();
+}
+
+void AEyeWingShip::RefreshHull()
+{
+	TMap<FIntPoint, int32> Low;
+	CellTop = 0;
+	for (const TPair<FIntVector, uint8>& C : Cells)
+	{
+		int32& Z = Low.FindOrAdd(FIntPoint(C.Key.X, C.Key.Y), INT_MAX);
+		Z = FMath::Min(Z, C.Key.Z);
+		CellTop = FMath::Max(CellTop, C.Key.Z);
+	}
+	LocalCols.Reset();
+	for (const TPair<FIntPoint, int32>& L : Low) { LocalCols.Add(FIntVector(L.Key.X, L.Key.Y, L.Value)); }
+	if (AEyeVoxelWorld* VW=AEyeVoxelWorld::Get(this); VW && Mesh)
+	{
+		Mesh->ClearAllMeshSections();
+		if (Cells.Num()) { VW->BuildCellMesh(Cells, FIntVector::ZeroValue, Mesh); }
+	}
 }
 
 void AEyeWingShip::ApplyTransform()
@@ -1187,9 +1202,15 @@ void AEyeWingShip::TakeOff()
 		for (const TPair<FIntVector, uint8>& C : Placed)
 		{
 			if (W->GetVoxel(C.Key) == C.Value) { W->SetVoxel(C.Key, 0); }
+			else if (W->GetVoxel(C.Key) != 255)
+			{
+				const FVector Local=Rot.UnrotateVector(W->VoxelCenter(C.Key)-Pos)/VoxelSize+CenterLocal();
+				Cells.Remove(FIntVector(FMath::FloorToInt(Local.X),FMath::FloorToInt(Local.Y),FMath::FloorToInt(Local.Z)));
+			}
 		}
 	}
 	Placed.Reset();
+	RefreshHull();
 	bLanded = false;
 	SendNet(0.f, true);
 }
@@ -2090,6 +2111,16 @@ void AEyeWingShip::ApplyHit(float Amount, const FVector& At)
 	else
 	{
 		Hull = FMath::Max(0.f, Hull - Amount);
+		// Incidi la geometria esattamente nella zona del colpo, anche in volo.
+		const FVector HitLocal=Rot.UnrotateVector(At-Pos)/VoxelSize+CenterLocal();
+		const FIntVector Center(FMath::FloorToInt(HitLocal.X),FMath::FloorToInt(HitLocal.Y),FMath::FloorToInt(HitLocal.Z));
+		const int32 Radius=FMath::Clamp(FMath::CeilToInt(Amount/10.f),1,4);
+		int32 Removed=0;
+		for (int32 X=-Radius;X<=Radius;++X) for (int32 Y=-Radius;Y<=Radius;++Y) for (int32 Z=-Radius;Z<=Radius;++Z)
+		{
+			if (X*X+Y*Y+Z*Z<=Radius*Radius+2) { Removed+=Cells.Remove(Center+FIntVector(X,Y,Z)); }
+		}
+		if (Removed>0) { RefreshHull(); }
 		if (FX)
 		{
 			FX->Fireball(At, 220.f);

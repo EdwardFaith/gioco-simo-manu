@@ -14,6 +14,7 @@ namespace EyeAssets
 {
 	/** "Cube", "Sphere", "Cylinder", "Cone", "Plane" da /Engine/BasicShapes. */
 	EYEINTHESKY_API UStaticMesh* Shape(const TCHAR* Name);
+	UStaticMesh* CloseBody(const TCHAR* Name);
 
 	/** Materiale da /Game/Materials (es. "M_Neon"). */
 	EYEINTHESKY_API UMaterialInterface* Material(const TCHAR* Name);

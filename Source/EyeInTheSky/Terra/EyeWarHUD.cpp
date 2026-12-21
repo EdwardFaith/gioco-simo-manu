@@ -25,7 +25,7 @@ namespace
 	const FLinearColor WBone(0.86f, 0.82f, 0.72f);
 	const FLinearColor WDim(0.55f, 0.5f, 0.42f, 0.85f);
 	const FLinearColor WGold(1.f, 0.78f, 0.25f);
-	const FLinearColor WPanel(0.02f, 0.02f, 0.025f, 0.78f);
+	const FLinearColor WPanel(0.006f, 0.014f, 0.023f, 0.74f);
 	int32 GWarPlanet = -1;
 	float GResetAsk = -100.f;
 
@@ -85,12 +85,13 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	[[maybe_unused]] const float T = GetWorld()->GetTimeSeconds();
 	const int32 Mine = P->GetFaction();
 	FEyeWarHud H;
+	const bool bOrders = War->IsWheelOpen();
 	const bool bCity = War->GetHud(P->GetActorLocation(), H);
 	// (Claude di Manu) IL CORRIDOIO: in che zona sei e se puoi chiamare aiuti (in alto a destra, sempre)
 	{
 		const int32 Z = EyeConquest::ZoneAt(this, P->GetActorLocation());
 		const FLayout* ZL = EyeConquest::Get(this);
-		if (Z >= 0 && ZL)
+		if (Z >= 0 && ZL && (!bCity || bOrders || EyeConquest::FlakAgainst(this,Z,Mine)>0))
 		{
 			const bool bF = EyeConquest::IsFriendly(this, Z, Mine), bR = !bF && EyeConquest::IsFrontier(this, Z, Mine);
 			const FLinearColor ZC = bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.75f, 0.3f, 0.25f));
@@ -110,16 +111,16 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float BoxW = 44.f * U;
 		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
 		const float CX = SW * 0.5f, Y0 = 90.f * U;   // (Claude di Simo) sotto la bussola e i suoi segni (prima li copriva)
-		const float PH = (H.NextFaction >= 0 ? 194.f : 170.f) * U;   // (Manu) +16: la riga delle caserme; (Claude di Manu) +18: i generali IA
+		const float PH = (bOrders ? (H.NextFaction >= 0 ? 194.f : 170.f) : (H.NextFaction >= 0 ? 98.f : 78.f)) * U;   // (Manu) +16: la riga delle caserme; (Claude di Manu) +18: i generali IA
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
 		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
 		const FString Who = H.Owner >= 0 ? FString::Printf(TEXT("DEI %s%s"), SideName(H.Owner), H.Owner == Mine ? TEXT(" (VOSTRA)") : TEXT("")) : FString(TEXT("CONTESA"));
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
-		Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
+		if (bOrders) Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
 		// (Claude di Simo) TUTTA LA CITTA' E' LA ZONA: niente piu' punti A, B, C... La BATTAGLIA A TEMPO (10 min): punti per chi
 		// sta in citta' con le truppe, per le uccisioni e per chi la difende; a fine tempo chi ha piu' punti prende la citta'
-		const float BY = Y0 + 40.f * U;
+		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
 		if (H.bRound && H.RoundLeft > 0.f)
 		{
 			const int32 Sec = FMath::CeilToInt(H.RoundLeft);
@@ -146,6 +147,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			Text(TEXT("PRIMA I GENERATORI (SCUDO GIU'), POI LE CASERME NEMICHE. LE TUE LE RIPARANO I TUOI OPERAI (DALLA RUOTA)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
 		}
 		// (Manu) LE CASERME della citta': di chi sono, quante in piedi, rovine e cantieri
+		if (bOrders)
 		{
 			int32 Up[4] = { 0, 0, 0, 0 }, Ruins = 0, Sites = 0;
 			for (const FEyeWarHudPoint& Pt : H.Points)
@@ -226,10 +228,10 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			if (H.Troops[s] <= 0 && H.Alive[s] <= 0) { continue; }
 			Tr += FString::Printf(TEXT("%s%s %d (IN CAMPO %d)"), Tr.IsEmpty() ? TEXT("") : TEXT("    "), SideName(s), H.Troops[s], H.Alive[s]);
 		}
-		Text(Tr, CX, BY + BoxW + 12.f * U, WBone, 0.53f * U, true);
+		if (bOrders) Text(Tr, CX, BY + BoxW + 12.f * U, WBone, 0.53f * U, true);
 		if (H.NextFaction >= 0)
 		{
-			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + BoxW + 66.f * U, SideColor(H.NextFaction), 0.56f * U, true);
+			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + (bOrders ? BoxW + 66.f * U : 51.f*U), SideColor(H.NextFaction), 0.56f * U, true);
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
@@ -237,14 +239,14 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	{
 		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();
-		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 315.f * U);
-		Text(TEXT("IL GENERALE"), X, Y, SideColor(Mine), 0.5f * U);
+		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, (bOrders ? 324.f : 81.f) * U);
+		Text(TEXT("BLOC MAIUSC    /    ORDINI"), X, Y, WGold, 0.54f * U);
 		Text(FString::Printf(TEXT("PUNTI COMANDO %d/%d  (+%.1f/s)"), FMath::FloorToInt(Cp), FMath::RoundToInt(Max), War->GetCPRate()), X, Y + 20.f * U, WBone, 0.50f * U);
 		DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), X, Y + 42.f * U, 330.f * U, 7.f * U);
 		DrawRect(WGold, X, Y + 42.f * U, 330.f * U * FMath::Clamp(Cp / Max, 0.f, 1.f), 7.f * U);
 		Text(FString::Printf(TEXT("LE TUE SQUADRE: %d  (%d SOLDATI)"), War->GetMySquads(), War->GetMySoldiers()), X, Y + 54.f * U, WBone, 0.50f * U);
 		float LY = Y + 80.f * U;
-		for (uint8 o = 0; o < EyeGeneral::WheelOrders; ++o)
+		for (uint8 o = 0; bOrders && o < EyeGeneral::WheelOrders; ++o)
 		{
 			const float Cost = EyeGeneral::Cost(o);
 			const bool bOk = Cp >= Cost;
@@ -253,7 +255,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			Text(Cost > 0.f ? FString::Printf(TEXT("%s  (%d)"), Nm, FMath::RoundToInt(Cost)) : FString(Nm), X, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
 			LY += 17.5f * U;
 		}
-		Text(TEXT("BLOC MAIUSC (TIENI): LA RUOTA DEGLI ORDINI   M: LA GUERRA"), X, LY + 2.f * U, WGold, 0.43f * U);
+		if (bOrders) Text(TEXT("M    /    MAPPA DELLA GUERRA"), X, LY + 2.f * U, WGold, 0.43f * U);
 	}
 	// --- (Manu) SCEGLI DOVE: il segno sul punto dell'ordine ---
 	if (War->GetAimOrder() >= 0)
