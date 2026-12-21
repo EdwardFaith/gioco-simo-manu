@@ -68,7 +68,7 @@ namespace EyeAssets
 	UStaticMesh* CloseBody(const TCHAR* Name)
 	{
 		const FName Key(Name);
-		static const TSet<FName> Detailed = { TEXT("R_Testa"), TEXT("R_Busto"), TEXT("O_Nucleo"), TEXT("V_Testa") };
+		static const TSet<FName> Detailed = { TEXT("R_Testa"), TEXT("R_Busto"), TEXT("O_Nucleo"), TEXT("V_Testa"), TEXT("R_Braccia"), TEXT("R_Braccio"), TEXT("R_BraccioS"), TEXT("R_Avambraccio"), TEXT("R_AvambraccioS"), TEXT("R_Stinco"), TEXT("R_StincoS"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("V_Corpo"), TEXT("V_Addome") };
 		static TMap<FName,TWeakObjectPtr<UStaticMesh>> Cache;
 		if (const auto* Found=Cache.Find(Key)) { if (Found->IsValid()) { return Found->Get(); } }
 		UStaticMesh* Mesh = nullptr;

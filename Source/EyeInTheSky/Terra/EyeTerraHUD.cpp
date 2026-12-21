@@ -562,6 +562,8 @@ void AEyeTerraHUD::DrawMarker(AEyeSurvivor* P, const FVector& World, const FStri
 void AEyeTerraHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	static const bool bDesignTest = FParse::Param(FCommandLine::Get(),TEXT("EyeOrganics"));
+	if (bDesignTest) { return; }
 	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetOwningPawn());
 	if (!P || !Canvas)
 	{

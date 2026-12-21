@@ -3161,9 +3161,9 @@ void AEyeTerraEnemy::ApplyModelBody()
 
 void AEyeTerraEnemy::TickModelBody(float Dt)
 {
-	const float T = GetWorld()->GetTimeSeconds() + (GetUniqueID() % 97) * 0.37f;
-	const float Speed = GetVelocity().Size2D();
-	const float Run = FMath::Clamp(Speed / 350.f, 0.f, 1.f);
+	ModelSpeed = FMath::Lerp(ModelSpeed, float(Vel.Size2D()), 1.f-FMath::Exp(-9.f*Dt));
+	const float Run = FMath::Clamp(ModelSpeed / 350.f, 0.f, 1.f);
+	WingPhase = FMath::Fmod(WingPhase + Dt*(2.f+Run*5.f), 2.f*PI);
 	// gli anelli d'oro: girano piu' forte quando corre o spara
 	const float RingSpd = 0.6f + Run * 1.6f + (bAlerted ? 0.8f : 0.f);
 	for (int32 k = 0; k < ModelRings.Num(); ++k)
@@ -3174,21 +3174,22 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 	{
 		USceneComponent* W = ModelWings[k].Get();
 		if (!W) { continue; }
-		const float S = (k % 2 == 0) ? (k < 2 ? 1.f : 1.f) : 1.f;
-		const bool bRight = (k / 2) == 0;
-		const float Flap = FMath::Sin(T * (2.f + Run * 5.f) + (k % 2) * 0.6f) * (7.f + Run * 16.f) * S;
-		W->SetRelativeRotation(FRotator(Flap * 0.3f, bRight ? Flap : -Flap, 0.f));
+		const float Side = k<2 ? -1.f : 1.f;
+		const bool bLower = (k%2)!=0;
+		const float Phase = WingPhase + (GetUniqueID()%97)*0.37f - (bLower ? 0.65f : 0.f);
+		const float Flap = FMath::Sin(Phase)*(7.f+Run*16.f)*(bLower ? 0.68f : 1.f);
+		W->SetRelativeRotation(FRotator(Flap*0.3f, Side*Flap, Side*FMath::Cos(Phase)*4.f));
 	}
 	// le sei zampe del ragno: tre per lato a passo alterno
-	const float Amp = FMath::Clamp(Speed / 200.f, 0.f, 1.f);
+	const float Amp = FMath::Clamp(ModelSpeed / 200.f, 0.f, 1.f);
 	static const float A[3] = { 50.f, 92.f, 138.f };
 	for (int32 i = 0; i < ModelLegs.Num(); ++i)
 	{
 		USceneComponent* Z = ModelLegs[i].Get();
 		if (!Z) { continue; }
 		const int32 s = i < 3 ? -1 : 1, k = i % 3;
-		const float P = WalkPhase * 2.f + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
-		const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 10.f * Amp;
+		const float P = WalkPhase + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
+		const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * 15.f * Amp;
 		Z->SetRelativeRotation(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f));
 	}
 	// i pezzi staccati: volano, girano, cadono e restano a terra

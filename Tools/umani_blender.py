@@ -358,6 +358,9 @@ def rosso_soldato(M):
     # --- braccio: la spalla rossa con l'oblo' acceso
     def braccio(q):
         sp = c.giunti["spallaD"]
+        for j in range(3):
+            cupola(q, M["FERRO"] if j == 0 else M["ROSSO"], bvh_di(pelle), sp,
+                   (-68+j*5,68-j*5),(-36+j*15,-18+j*15),1.6+j*0.25,1.1,M["ACCIAIO"],0.2,12,4,R=rot(0,90))
         cupola(q, M["ROSSO"], bvh_di(pelle), sp, (-100, 100), (8, 82), 1.0, 1.4, M["FERRO"], 0.45, 14, 8, R=rot(0, 90), lo=lambda u: 10 * u * u)
         cyl(q, M["ACCIAIO"], sp + V(0, 6.4, -10), sp + V(0, 9.0, -10), 2.4, 2.1, 16); cyl(q, M["LUCE_R"], sp + V(0, 8.9, -10), sp + V(0, 9.4, -10), 1.2, 1.1, 12)
     locale(out["braccio"], "braccio", braccio)
@@ -366,6 +369,8 @@ def rosso_soldato(M):
         piastra(q, M["ROSSO"], b, (g[0], g[1] - 0.5), (60, 200), (98, 112), 0.8, 1.0, M["FERRO"], 0.35, 9, 7, raggio=4.5)
         piastra(q, M["ACCIAIO"], b, (g[0], g[1]), (-178, 178), (93.5, 97), 0.7, 0.9, None, 0.35, 24, 3, raggio=4)
         cyl(q, M["ACCIAIO"], (g[0], g[1] + 3.2, 116), (g[0], g[1] + 5.6, 116), 2.0, 1.8, 14); cyl(q, M["LUCE_R"], (g[0], g[1] + 5.5, 116), (g[0], g[1] + 5.9, 116), 1.0, 0.9, 10)
+        for j in range(3):
+            piastra(q,M["FERRO"], b,(g[0],g[1]),(66,145),(100+j*3,101.5+j*3),2.1,0.5,None,0.24,8,2,raggio=4.5)
         # le nocche d'acciaio sul guanto
         n = c.giunti["noccaD"]; box(q, M["ACCIAIO"], (n[0] + 1.2, n[1] + 0.8, n[2] - 2.5), (5.5, 3.0, 4.0), bev=0.3)
     locale(out["avambraccio"], "avambraccio", avambraccio)
@@ -380,6 +385,9 @@ def rosso_soldato(M):
         cupola(q, M["ACCIAIO"], b, k + V(-2, 0, 0), (-80, 80), (-50, 48), 1.2, 1.7, M["FERRO"], 0.55, 14, 12, lo=lambda u: 18 * u * u, hi=lambda u: -18 * u * u, puff=0.8)
         cupola(q, M["ROSSO"], b, k + V(-2, 0, 0), (-35, 35), (-20, 25), 3.1, 0.8, None, 0.35, 8, 6)
         piastra(q, M["ACCIAIO"], b, (k[0] - 1, k[1]), (-60, 60), (20, 39), 0.9, 1.2, M["FERRO"], 0.45, 12, 12, hi=lambda u: -5 * u * u, stringi=lambda w: 0.8 + 0.2 * w)
+        for j in range(3):
+            piastra(q,M["FERRO"] if j==0 else M["ROSSO"],b,(k[0]-1,k[1]),(-38,38),
+                    (22+j*4.6,26+j*4.6),2.3,0.8,M["NERO"],0.18,7,3,raggio=6)
         suola(q, c, M["GOMMA"], st)
     locale(out["stinco"], "stinco", stinco)
     return out

@@ -138,6 +138,13 @@ def ala(L0=118.0, su=True):
     else: osso = [V(0, 0, 0), V(-6, 20, 4), V(-9, 42, 8), V(-11, 66, 6), V(-12, 84, 0)]; an = (-82, -6)
     loft(p, PIUMA, spline(osso, 16), np.linspace(5.5, 2.0, 16), n0, 10)
     P = spline(osso, 40); sd = 100 if su else 400
+    if su:
+        tube(p, ORO, [v+V(4,0,2) for v in P],1.7,0.38,8)
+        for j in range(6):
+            o=P[4+j*5]+V(4.5,0,2)
+            ball(p, ORO_S, o,(1.8,3.8,3.2),seg=12,ring=7)
+            ball(p, IRIDE_L, o+V(1.6,0,0),(0.7,2.2,1.65),seg=10,ring=6)
+            ball(p, PUPILLA, o+V(2.2,0,0),(0.42,0.65,1.42),seg=8,ring=5)
     def fila(num, u0, u1, lun, w, da, a0, a1, xoff, gl, ro, n=9, m=5):
         for k in range(num):
             u = k / (num - 1); o = P[int((u0 + (u1 - u0) * u) * 39)]

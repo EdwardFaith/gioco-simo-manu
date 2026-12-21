@@ -311,6 +311,7 @@ private:
 	float DetourTime = 0.f;
 	FVector DetourDir = FVector::ZeroVector;
 	float WalkPhase = 0.f;
+	float WingPhase = 0.f, ModelSpeed = 0.f;
 	float AnimMove = 0.f;      // quanto cammina, smorzato (niente scatti fra fermo e corsa)
 	// lontano, nel fumo: l'animazione si aggiorna di rado, i pezzi non prendono colpi
 	float AnimSkipDt = 0.f;
