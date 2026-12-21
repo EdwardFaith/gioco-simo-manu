@@ -1,4 +1,5 @@
 #include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraDirector.h"
@@ -716,7 +717,7 @@ void AEyeSpiderBot::UpdateLegs(float Dt)
 {
 	// andatura a tetrapode: quattro zampe spingono a terra (lente, all'indietro), le altre quattro
 	// si alzano e tornano avanti (veloci). Da fermo le zampe si assestano una alla volta.
-	LegAmt = FMath::FInterpTo(LegAmt, FMath::Min(1.f, Speed / 250.f), Dt, 5.f);
+	LegAmt = FMath::Lerp(LegAmt,EyeMotion::Unit(Speed/250.f),EyeMotion::Blend(8.f,Dt));
 	const float Amt = LegAmt;
 	const float T = GetWorld()->GetTimeSeconds();
 	int32 Idx = 0;
@@ -726,7 +727,7 @@ void AEyeSpiderBot::UpdateLegs(float Dt)
 		// 0..0.6 appoggio (la zampa scorre indietro), 0.6..1 volo (si alza e torna avanti)
 		float Sweep, Lift;
 		if (Ph < 0.6f) { Sweep = FMath::Lerp(1.f, -1.f, Ph / 0.6f); Lift = 0.f; }
-		else { const float Q = (Ph - 0.6f) / 0.4f; Sweep = FMath::Lerp(-1.f, 1.f, FMath::SmoothStep(0.f, 1.f, Q)); Lift = FMath::Sin(Q * PI); }
+		else { const float Q = (Ph - 0.6f) / 0.4f; Sweep = FMath::Lerp(-1.f, 1.f, FMath::SmoothStep(0.f, 1.f, Q)); Lift = FMath::Square(FMath::Sin(Q * PI)); }
 		// da fermo: ogni tanto una zampa si solleva e si riappoggia
 		const float Fidget = (1.f - Amt) * FMath::Max(0.f, FMath::Sin(T * 0.9f + Idx * 2.3f) - 0.93f) * 14.f;
 		const FRotator Base = L.Hip->GetRelativeRotation();
@@ -739,7 +740,7 @@ void AEyeSpiderBot::UpdateLegs(float Dt)
 	if (Body)
 	{
 		const FRotator R = Body->GetRelativeRotation();
-		Body->SetRelativeRotation(FRotator(R.Pitch, 0.f, FMath::Sin(Walk) * 3.f * Amt));
+		Body->SetRelativeRotation(FRotator(R.Pitch, 0.f, FMath::Sin(Walk-0.32f)*2.6f*Amt + FMath::Sin(T*1.7f)*0.65f*(1.f-Amt)));
 	}
 }
 

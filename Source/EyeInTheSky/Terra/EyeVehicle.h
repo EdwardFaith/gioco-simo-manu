@@ -115,6 +115,10 @@ private:
 	void AddWheel(const FVector& At, float Radius, float Width, bool bFront, const FLinearColor& Tire);
 	float GroundAt(const FVector& XY, float FromZ, bool& bHit) const;
 	void Drive(float Dt);
+	void AnimateSuspension(float Dt);
+	float LastRoadSpeed = 0.f, LoadPitch = 0.f, LoadPitchRate = 0.f;
+	float LoadRoll = 0.f, LoadRollRate = 0.f;
+	float TrackTravel = 0.f;
 	void Settle(float Dt);
 	void RunOver(float Dt);
 	/** Al posto NextPos la carrozzeria urta qualcuno o qualcosa (nemici vivi, altri veicoli, gli oggetti della base)? */

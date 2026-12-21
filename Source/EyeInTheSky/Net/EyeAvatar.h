@@ -36,6 +36,9 @@ struct FEyeAvatarIn
 	/** (Claude di Simo) seduto da passeggero: gambe piegate, ma braccia e arma libere. */
 	bool bSeated = false;
 	bool bHidden = false;   // dentro il carro armato
+	FVector LocalVelocity = FVector::ZeroVector;
+	bool bSliding = false;
+	float KickPhase = 1.f, ThrowPhase = 1.f;
 };
 
 class EYEINTHESKY_API FEyeAvatar
@@ -101,6 +104,7 @@ private:
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float AirBlend = 0.f, Landing = 0.f;
+	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
 	float Kick = 0.f, SwingT = 0.f;
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;
 	float Time = 0.f;

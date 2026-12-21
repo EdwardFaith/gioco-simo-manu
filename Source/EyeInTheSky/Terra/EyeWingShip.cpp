@@ -292,6 +292,13 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 		Mesh->SetVisibility(!bHide, true);
 		if (Engine) { Engine->SetVisibility(!bHide); }
 	}
+	if (Engine && !bHide && !bFalling && (bLocal ? bPiloted : !NetLast.bLanded))
+	{
+		const float OutputRatio = FMath::Clamp(Engine->Intensity/100000.f,0.f,1.f);
+		const float Pulse = 0.045f*FMath::Sin(17.f*Time)+0.025f*FMath::Sin(31.f*Time);
+		Engine->SetLightColor(FMath::Lerp(FLinearColor(1.f,0.32f,0.08f),
+			FLinearColor(0.52f,0.85f,1.f), FMath::Clamp(OutputRatio+Pulse,0.f,1.f)));
+	}
 	// (Claude di Simo) LA CABINA DI GUIDA standard al posto del pilota (anche posata: e' il sedile, non blocchi)
 	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f)); }   // stessa cabina della nave-casa, luci azzurre
 	const bool bDockedHidden = Dock >= 0 && B && B->IsDocked(Dock);

@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeTerraGen.h"
@@ -177,7 +178,17 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		P.Vel.Z -= P.Gravity * Dt;
 		if (P.Drag > 0.f)
 		{
-			P.Vel *= FMath::Max(0.f, 1.f - P.Drag * Dt);
+			P.Vel *= FMath::Exp(-P.Drag*Dt);
+			if (P.Flags & EyeFX::Haze)
+			{
+				// Le volute condividono il vento e hanno vortici locali a scala diversa.
+				const float Age = 1.f-P.Life/P.MaxLife;
+				const float Swirl = Time*1.35f + i*2.39f;
+				const float Wind = FMath::Min(75.f,float(P.Size.X)*0.46f)*Age;
+				P.Vel.X += Dt*Wind*(FMath::Cos(Swirl)+0.55f);
+				P.Vel.Y += Dt*Wind*FMath::Sin(Swirl*0.77f);
+				P.Vel.Z += Dt*Wind*0.32f;
+			}
 		}
 		if (P.Flags & Flutter)
 		{
@@ -252,11 +263,32 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		FVector Scale = P.Size;
 		if (P.Flags & Shrink) { Scale *= T; }
 		if (P.Flags & Grow) { Scale *= (1.f + (1.f - T) * 2.2f) * FMath::Min(1.f, T * 4.f); }
-		if (P.Flags & Fade) { Scale *= FMath::Min(1.f, T * 2.f); }
+		if (P.Flags & Fade)
+		{
+			const float Energy = EyeMotion::Ease(T);
+			ISM->SetCustomDataValue(i,3,P.Emissive*Energy,false);
+			Pool.bCustomDirty = true;
+			// I raggi conservano gli estremi anche durante la dissolvenza.
+			if (P.Flags==Fade) { Scale.Y*=Energy; Scale.Z*=Energy; }
+			else { Scale*=EyeMotion::Ease(T*2.f); }
+		}
+		if (P.Flags & EyeFX::Incandescent)
+		{
+			const float Heat = EyeMotion::Ease((T-0.12f)/0.88f);
+			ISM->SetCustomDataValue(i,0,FMath::Lerp(0.58f,1.f,Heat),false);
+			ISM->SetCustomDataValue(i,1,FMath::Lerp(0.038f,0.64f+0.6f*P.Color.G,Heat*Heat),false);
+			ISM->SetCustomDataValue(i,2,0.012f+0.51f*Heat*Heat*Heat,false);
+			Pool.bCustomDirty = true;
+		}
+		if (P.Flags & EyeFX::Streak)
+		{
+			Scale.X *= FMath::Clamp(float(P.Vel.Size())/950.f,0.35f,2.4f);
+		}
 		if (P.Flags & EyeFX::Haze)
 		{
 			// il fumo sfuma: nasce in fretta, poi si dirada mentre si allarga
-			const float Op = P.Emissive * FMath::Min(1.f, (1.f - T) * 8.f + 0.2f) * FMath::Min(1.f, T * 1.6f);
+			const float Op = P.Emissive*EyeMotion::Ease((1.f-T)*6.f)*EyeMotion::Ease(T*1.55f);
+			Scale.Z *= 1.f+0.24f*(1.f-T);
 			ISM->SetCustomDataValue(i, 3, Op, false);
 			Pool.bCustomDirty = true;
 		}
@@ -479,7 +511,7 @@ void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, co
 		P.Gravity = EyeTerra::WorldGravity;
 		P.Color = Color;
 		P.Emissive = 30.f;
-		P.Flags = AlignVel | Shrink | Collide | Bounce;
+		P.Flags = AlignVel | Shrink | Collide | Bounce | Fade | EyeFX::Streak;
 		Spawn(P, true);
 	}
 }
@@ -557,7 +589,7 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 		P.Drag = 2.5f;
 		P.Color = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(1.f, 0.15f, 0.02f), FMath::FRand());
 		P.Emissive = 12.f;
-		P.Flags = Fade | Grow;
+		P.Flags = Fade | Grow | EyeFX::Incandescent;
 		Spawn(P, true);
 	}
 	Smoke(Pos + FVector(0, 0, Radius * 0.3f), 18, Radius * 0.45f, FLinearColor(0.03f, 0.028f, 0.025f), 6.f, Radius * 0.5f);
@@ -569,6 +601,24 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 		const float Z=W->GroundZ(Pos);
 		if (FMath::Abs(Pos.Z-Z)>Radius*1.4f || Z<EyeTerra::WaterLevel*EyeTerra::VoxelSize) { return; }
 		const FVector At(Pos.X,Pos.Y,Z+12.f);
+		// Onda radiale aderente al terreno, solo vicino all'osservatore.
+		for (int32 J=0; J<12; ++J)
+		{
+			const float Angle = J*2.f*PI/12.f;
+			const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),0.f);
+			FEyeParticle Dust;
+			Dust.Pos = At+Axis*Radius*0.38f;
+			Dust.Vel = Axis*FMath::Min(1450.f,Radius*3.8f)+FVector(0,0,45);
+			Dust.Size = FVector(0.6f,0.4f,0.13f)*FMath::Min(420.f,Radius);
+			Dust.Rot = Axis.ToOrientationQuat();
+			Dust.Life = 1.05f+0.1f*(J%3);
+			Dust.Drag = 2.8f;
+			Dust.Gravity = 0.f;
+			Dust.Color = FLinearColor(0.18f,0.148f,0.12f);
+			Dust.Emissive = 0.34f;
+			Dust.Flags = Grow | EyeFX::Haze;
+			Spawn(Dust,false);
+		}
 		const float Life=FMath::Clamp(Radius*0.087f,14.f,48.f);
 		for (FEmberBed& Bed : EmberBeds)
 		{

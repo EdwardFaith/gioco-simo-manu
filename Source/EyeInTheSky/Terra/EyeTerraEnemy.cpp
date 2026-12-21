@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeMotion.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeVehicle.h"
@@ -1771,8 +1772,9 @@ void AEyeTerraEnemy::Animate(float Dt)
 	}
 	else
 	{
-		// un ciclo (due passi) lungo 1,4 m camminando, fino a 2,8 m correndo: la cadenza sale con la velocita'
-		WalkPhase += HS * Dt * 2.f * PI / (140.f + HS * 0.35f);
+		// In appoggio il piede arretra di due semi-falcate in mezzo ciclo.
+		const float Span = FMath::Lerp(28.f,44.f,EyeMotion::Unit((HS-250.f)/350.f))*EyeMotion::Unit(HS/300.f);
+		WalkPhase += Dt*PI*FMath::Min(HS/FMath::Max(2.f*Span,1.f),8.f);
 	}
 	AnimMove = FMath::FInterpTo(AnimMove, FMath::Clamp(HS / 300.f, 0.f, 1.2f), Dt, 6.f);
 	if (!bDead && HS > 50.f && !IsCelestial())
@@ -1803,7 +1805,8 @@ void AEyeTerraEnemy::Animate(float Dt)
 	}
 	BodyPitch = -FallAngle;
 	if (bClimbing) { BodyPitch = 70.f; }
-	if (FlinchTime > 0.f) { BodyPitch += 8.f; }
+	const float Flinch = bDead ? 0.f : EyeMotion::Gesture(1.f-FlinchTime/0.18f,0.2f);
+	BodyPitch += Flinch*10.f;
 	if (IsCelestial())
 	{
 		Body->SetRelativeRotation(FRotator(bDead ? -FallAngle * 0.3f : FMath::Sin(WalkPhase * 0.3f) * 4.f, Yaw, 0.f));
@@ -1811,8 +1814,11 @@ void AEyeTerraEnemy::Animate(float Dt)
 	else
 	{
 		const float RelYaw = (bDead || DownTime > 0.f) ? FRotator::NormalizeAxis(FallDir.Rotation().Yaw - Yaw) : 0.f;
-		const float PivotZ = (Kind == EEyeEnemyKind::Spider) ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle)) * 20.f;
-		Body->SetRelativeLocationAndRotation(FVector(0, 0, PivotZ), FRotator(BodyPitch, RelYaw, 0.f));
+		const bool bSkitter = Kind==EEyeEnemyKind::Spider && !bDead && !bClimbing && DownTime<=0.f;
+		const float PivotZ = Kind==EEyeEnemyKind::Spider ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle))*20.f;
+		const float Bounce = bSkitter ? 2.4f*AnimMove*FMath::Cos(2.f*WalkPhase)-4.f*Flinch : 0.f;
+		const float Bank = bSkitter ? 3.2f*AnimMove*FMath::Sin(WalkPhase) : 0.f;
+		Body->SetRelativeLocationAndRotation(FVector(0,0,PivotZ+Bounce),FRotator(BodyPitch,RelYaw,Bank));
 	}
 
 	const float T = GetWorld()->GetTimeSeconds();
@@ -1835,8 +1841,11 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const int32 Side = (i < 4) ? -1 : 1;
 			const int32 k = i % 4;
 			const float Ph = WalkPhase + ((k + (Side > 0 ? 1 : 0)) % 2) * PI;
-			const float Swing = FMath::Sin(Ph) * 22.f * AnimMove;
-			const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 25.f * AnimMove;
+			if (Parts[L].bDetached) { continue; }
+			const EyeMotion::FStep Foot = EyeMotion::Step(Ph+0.12f*k);
+			const float Fold = bDead ? 0.f : EyeMotion::Gesture(1.f-LeapTime,0.32f);
+			const float Swing = Foot.Reach*22.f*AnimMove*(1.f-Fold);
+			const float Lift = Foot.Lift*25.f*AnimMove+Fold*(k<2 ? 31.f : 17.f);
 			float Splay = bDead ? 35.f : 0.f;
 			const float BaseYaw = Side * (90.f - (k - 1.5f) * 22.f);
 			Parts[L].Pivot->SetRelativeRotation(FRotator(Lift + Splay + (DownTime > 0.f ? FMath::Sin(T * 30.f + i) * 15.f : 0.f), BaseYaw + Swing * Side, 0.f));
@@ -1861,7 +1870,10 @@ void AEyeTerraEnemy::Animate(float Dt)
 		for (int32 i = 0; i < Wings.Num(); ++i)
 		{
 			const float S = (i % 2) ? 1.f : -1.f;
-			const float Flap = FMath::Sin(T * 5.f + (i / 2) * 1.3f) * (bDead ? 3.f : 22.f);
+			if (Parts[Wings[i]].bDetached) { continue; }
+			const float Beat = T*5.f-(i/2)*0.63f;
+			const float Flap = (FMath::Sin(Beat)+0.21f*FMath::Sin(2.f*Beat-0.65f))*
+				(bDead?3.f:19.f+FMath::Clamp(float(Vel.Z)/140.f,-5.f,9.f));
 			const float Base = ((i / 2) - 1) * 35.f;
 			Parts[Wings[i]].Pivot->SetRelativeRotation(FRotator(Base, 0.f, S * Flap));
 		}
@@ -1900,30 +1912,35 @@ void AEyeTerraEnemy::Animate(float Dt)
 		AimBlend = FMath::FInterpTo(AimBlend,bAim ? 1.f : 0.f,Dt,9.f);
 		RifleKick *= FMath::Exp(-12.f*Dt);
 		const float Lateral = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorRightVector()))/380.f,-1.f,1.f);
-		const float ForwardWeight = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorForwardVector()))/180.f,-1.f,1.f);
+		const float ForwardWeight = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorForwardVector()))/FMath::Max(1.f,HS),-1.f,1.f);
 		const float M = AnimMove;
 		const float Run = FMath::Clamp((HS - 250.f) / 350.f, 0.f, 1.f);
-		const float HipAmp = FMath::Lerp(24.f, 42.f, Run) * FMath::Min(M, 1.f);
+		const float LegReach = FMath::Lerp(28.f,44.f,Run)*EyeMotion::Unit(M);
+		const float Planted = LegReach*EyeMotion::Support(WalkPhase);
+		const float LegHeight = FMath::Sqrt(85.f*85.f-Planted*Planted);
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
 			const int32 UL = Legs[i];
 			const float Ph = WalkPhase + (i == 0 ? 0.f : PI);
-			float Hip = FMath::Sin(Ph) * HipAmp * ForwardWeight;
-			// flessione: picco all'inizio del volo (gamba dietro che torna avanti), piccola all'appoggio
-			const float Swing = FMath::Max(0.f, FMath::Cos(Ph + PI * 0.3f));
-			float Knee = (FMath::Pow(Swing, 1.5f) * FMath::Lerp(55.f, 95.f, Run) + FMath::Max(0.f, FMath::Sin(Ph)) * 8.f) * FMath::Min(M, 1.f);
+			if (Parts[UL].bDetached) { continue; }
+			const EyeMotion::FStep Foot = EyeMotion::Step(Ph);
+			const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight,
+				LegHeight-Foot.Lift*LegReach*0.52f,44.f,43.f);
+			float Hip = Leg.Hip;
+			float Knee = -Leg.Knee;
 			if (M < 0.05f && !bDead) { Knee = 4.f + FMath::Sin(T * 0.6f + i) * 2.f; Hip = (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 2.f; }   // il peso che passa da un piede all'altro
-			if (bKneel) { Hip = 85.f; Knee = -100.f; }
+			if (bKneel) { Hip = 85.f; Knee = 100.f; }
 			if (!MoveState.bGround && !bDead) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
-			Parts[UL].Pivot->SetRelativeRotation(FRotator(Hip, 0.f, -FMath::Sin(Ph)*Lateral*19.f));
+			Parts[UL].Pivot->SetRelativeRotation(FRotator(Hip, 0.f, -Foot.Reach*Lateral*19.f));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
-				if (Parts[c].Parent == UL) { Parts[c].Pivot->SetRelativeRotation(FRotator(-Knee, 0.f, 0.f)); }
+				if (Parts[c].Parent == UL && !Parts[c].bDetached) { Parts[c].Pivot->SetRelativeRotation(FRotator(-Knee, 0.f, 0.f)); }
 			}
 		}
 		for (int32 i = 0; i < Arms.Num(); ++i)
 		{
 			const int32 U = Arms[i];
+			if (Parts[U].bDetached) { continue; }
 			const float S = (i == 0) ? -1.f : 1.f;
 			// le braccia contro le gambe, piu' larghe e piegate in corsa; da fermi pendono e respirano
 			float Sh = -FMath::Sin(WalkPhase) * FMath::Lerp(22.f, 48.f, Run) * FMath::Min(M, 1.f) * S + Run * 12.f;
@@ -1931,7 +1948,12 @@ void AEyeTerraEnemy::Animate(float Dt)
 			if (M < 0.05f) { Sh = 3.f + FMath::Sin(T * 1.1f + i) * 1.5f; }
 			Sh = FMath::Lerp(Sh,75.f + FMath::Sin(T*1.7f)*1.2f + RifleKick*6.f,AimBlend);
 			Roll = FMath::Lerp(Roll,S * -15.f,AimBlend);
-			if (Kind == EEyeEnemyKind::Cutter && bAlerted && AttackTimer > 0.6f) { Sh = (i == 1) ? 150.f - (1.1f - AttackTimer) * 400.f : Sh; }
+			if (Kind == EEyeEnemyKind::Cutter && bAlerted && AttackTimer > 0.48f)
+			{
+				const float Slash = EyeMotion::Unit((1.1f-AttackTimer)/0.62f);
+				if (i==1) { Sh = FMath::Lerp(132.f,-34.f,EyeMotion::Ease(Slash/0.48f)); Sh = FMath::Lerp(Sh,12.f,EyeMotion::Ease((Slash-0.48f)/0.52f)); }
+				Roll += S*EyeMotion::Gesture(Slash,0.4f)*27.f;
+			}
 			if (bKneel) { Sh = 40.f + FMath::Sin(T * 1.3f + i) * 6.f; Roll = S * 20.f; }
 			if (bCrawling && !bDead) { Sh = 160.f + FMath::Sin(T * 4.f + i * PI) * 30.f; }
 			Parts[U].Pivot->SetRelativeRotation(FMath::RInterpTo(Parts[U].Pivot->GetRelativeRotation(), FRotator(Sh, 0.f, Roll), Dt, 18.f));
@@ -1941,7 +1963,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			float Bow = 0.f;
 			if (bKneel) { Bow = -35.f + FMath::Sin(T * 2.7f) * 4.f; } // singhiozzi
 			const float Mv = FMath::Min(M, 1.f);
-			const float Bob = -FMath::Abs(FMath::Sin(WalkPhase)) * FMath::Lerp(3.f, 7.f, Run) * Mv + FMath::Sin(T * 1.6f) * 0.6f * (1.f - Mv);   // giu' a gambe aperte; il respiro
+			const float Bob = (LegHeight-85.f)*Mv + FMath::Sin(T * 1.6f) * 0.6f * (1.f - Mv);   // giu' a gambe aperte; il respiro
 			const float Lean = FMath::Lerp(-Run*10.f*Mv*ForwardWeight,-4.f,AimBlend)+RifleKick*2.5f;                                  // in corsa ci si butta avanti
 			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*4.f;                                 // il peso da un lato all'altro
 			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv;        // le spalle contro le anche

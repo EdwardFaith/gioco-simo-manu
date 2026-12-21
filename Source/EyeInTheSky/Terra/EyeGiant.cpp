@@ -1,5 +1,6 @@
 // EYE IN THE SKY - FASE E: il gigante a blocchi. Vedi EyeGiant.h.
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeMotion.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -389,12 +390,13 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	const float D = To.Size();
 	Heading = FMath::FixedTurn(Heading, To.Rotation().Yaw, 18.f * Dt);
 	const bool bWalk = D > ((bFriendly && !bHunt) ? 6000.f : 2600.f);
-	Phase += Dt * (bWalk ? 0.14f : 0.03f);   // (Claude di Simo) la cadenza giusta per 420 cm/s: i piedi non scivolano
+	GaitWeight = FMath::Lerp(GaitWeight,bWalk?1.f:0.f,EyeMotion::Blend(3.2f,Dt));
+	if (bWalk) { Phase += Dt*0.14f; }   // (Claude di Simo) la cadenza giusta per 420 cm/s: i piedi non scivolano
 	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 420.f * Dt; }
 	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	// il passo: gambe e braccia avanti e indietro, la testa ti guarda
-	const float S = FMath::Sin(2.f * PI * Phase);
+	const float S = GaitWeight*FMath::Sin(2.f*PI*Phase);
 	{
 		const FVector Eye = Parts[Head].Pivot ? Parts[Head].Pivot->GetComponentLocation() : Loc;
 		Pose(S, FMath::Clamp((Tgt->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f));
@@ -532,7 +534,8 @@ void AEyeGiant::Pose(float S, float HeadPitch)
 	HeadPitchNow = HeadPitch;
 	const float A = S * 20.f;
 	const float Drop = 2300.f * (1.f - FMath::Cos(FMath::DegreesToRadians(A)));
-	const FQuat Upper(FRotator(-1.5f * FMath::Abs(S), -S * 6.f, S * 1.5f));
+	const float Load = FMath::Cos(2.f*PI*Phase)*GaitWeight;
+	const FQuat Upper(FRotator(-1.5f*FMath::Abs(S),-S*6.f+Load*1.4f,Load*1.8f));
 	const FVector Waist(0.f, 0.f, 2200.f);
 	auto PlaceUpper = [&](int32 p, const FVector& Base, const FRotator& Local)
 	{
@@ -543,8 +546,8 @@ void AEyeGiant::Pose(float S, float HeadPitch)
 	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeLocationAndRotation(FVector(0.f, 350.f, 2200.f - Drop), FRotator(-A, 0.f, 0.f)); }
 	PlaceUpper(Torso, Waist, FRotator::ZeroRotator);
 	PlaceUpper(Head, FVector(0.f, 0.f, 4000.f), FRotator(HeadPitch, S * 4.f, 0.f));
-	PlaceUpper(ArmL, FVector(0.f, -950.f, 3800.f), FRotator(-S * 22.f, 0.f, -6.f));
-	PlaceUpper(ArmR, FVector(0.f, 950.f, 3800.f), FRotator(S * 22.f, 0.f, 6.f));
+	PlaceUpper(ArmL, FVector(0.f, -950.f, 3800.f), FRotator(-S*22.f+Load*4.f,0.f,-6.f));
+	PlaceUpper(ArmR, FVector(0.f, 950.f, 3800.f), FRotator(S*22.f-Load*4.f,0.f,6.f));
 }
 
 void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
@@ -558,11 +561,12 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	Heading += Turn * 35.f * Dt;
 	FVector Loc = GetActorLocation();
 	const bool bWalk = FMath::Abs(Fwd) > 0.f;
+	GaitWeight = FMath::Lerp(GaitWeight,bWalk?1.f:0.f,EyeMotion::Blend(4.f,Dt));
 	Phase += Dt * (bWalk ? 0.19f * FMath::Sign(Fwd) : 0.f);
 	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 600.f * Fwd * Dt; }
 	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
-	const float S = FMath::Sin(2.f * PI * Phase);
+	const float S = GaitWeight*FMath::Sin(2.f*PI*Phase);
 	Pose(S, FMath::Clamp(P->GetView().Pitch, -35.f, 10.f));
 	if (bWalk && FMath::Sign(S) != FMath::Sign(LastSin))
 	{
@@ -919,7 +923,9 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	const bool bStill = bOff && RemotePilotId < 0;
 	Phase = NetPhase;
-	const float S = bStill ? 0.f : FMath::Sin(2.f * PI * Phase);
+	const bool bStepping = !bStill && FVector::Dist2D(Old,Loc)>Dt*65.f;
+	GaitWeight = FMath::Lerp(GaitWeight,bStepping?1.f:0.f,EyeMotion::Blend(4.f,Dt));
+	const float S = bStill ? 0.f : GaitWeight*FMath::Sin(2.f*PI*Phase);
 	Pose(S, bStill ? -25.f : NetPitch);
 	if (FVector::Dist2D(Old, Loc) > 1.f && FMath::Sign(S) != FMath::Sign(LastSin))
 	{

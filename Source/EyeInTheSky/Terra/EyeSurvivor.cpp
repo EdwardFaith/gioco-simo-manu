@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeFlightControls.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeHorde.h"
@@ -364,6 +365,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
 	FEyeAvatarIn A;
 	A.Pitch = Pose.Pitch;
+	A.LocalVelocity = FRotator(0.f,Rot.Yaw,0.f).UnrotateVector(Vel);
 	A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
 	A.bAir = FMath::Abs(Target.Z - RemoteLastPos.Z) > 30.f;
 	A.Gun = Pose.Gun;
@@ -2346,7 +2348,15 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
 		A.bAir = !MoveState.bGround;
 		A.Lost = LostLimbs;
+		A.LocalVelocity = Q.UnrotateVector(Vel);
 		A.Flags = AimAlpha > 0.5f ? EyePoseFlags::Aim : 0;
+		if (bCrouched || bSliding) { A.Flags |= EyePoseFlags::Crouch; }
+		if (ReloadTimer > 0.f) { A.Flags |= EyePoseFlags::Reload; }
+		if (bSprinting) { A.Flags |= EyePoseFlags::Sprint; }
+		if (bInWater) { A.Flags |= EyePoseFlags::Swim; }
+		A.bSliding = bSliding;
+		A.KickPhase = EyeMotion::Unit(1.f-KickTime/0.55f);
+		A.ThrowPhase = EyeMotion::Unit(1.f-GrenadeAnim/0.5f);
 	}
 	else
 	{
@@ -2407,6 +2417,7 @@ void AEyeSurvivor::Fire()
 	if (G.bMelee)
 	{
 		Swing();
+		if (bThirdShown && SwingTime > 0.f) { Avatar.Swing(); }
 		return;
 	}
 	if (G.Ammo <= 0)
@@ -2597,6 +2608,7 @@ void AEyeSurvivor::Fire()
 		Sfx->PlayFar(TEXT("echo"), Eye + Fwd * 8000.f, 0.15f + 0.25f * Weight, 1.f, 60000.f);
 	}
 
+	if (bThirdShown) { Avatar.Shot(Current); }
 	Kick = 0.6f + 0.6f * Weight;
 	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
 	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
@@ -2777,8 +2789,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	AimAlpha = FMath::FInterpTo(AimAlpha, (In.bAim && !bDualGuns && !bSprinting && ReloadTimer <= 0.f && !bDead) ? 1.f : 0.f, Dt, 14.f);
 	FlashTime -= Dt;
 	if (FlashTime <= 0.f) { MuzzleLight->SetIntensity(0.f); }
-	KickVel += (-Kick * 220.f - KickVel * 22.f) * Dt;
-	Kick += KickVel * Dt;
+	EyeMotion::Spring(Kick,KickVel,0.f,17.f,Dt);
 	Kick = FMath::Clamp(Kick, -0.5f, 1.2f);
 
 	if (bDead || ExecTime > 0.f)
@@ -2961,7 +2972,14 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	Off.Z += 0.21f * Breath;
 	Rot.Roll += (1.45f * FMath::Sin(BobPhase) * BobAmount - SwayLag.X * 0.65f) * Calm;
 	Rot.Pitch += FMath::Clamp(LandDip * 0.32f, -4.f, 4.f) * Calm + 0.3f * Breath;
-	SprintA = FMath::FInterpTo(SprintA, bSprinting && !IsReloading() && AimAlpha < 0.1f && FireCooldown < -0.15f ? 1.f : 0.f, Dt, 8.f);
+	const bool bRunPose = bSprinting && !IsReloading() && AimAlpha < 0.1f && FireCooldown < -0.15f;
+	EyeMotion::Spring(SprintA,SprintRate,bRunPose?1.f:0.f,bRunPose?15.f:27.f,Dt);
+	const float SideSpeed = float(FVector::DotProduct(Vel,FRotationMatrix(FRotator(0.f,Yaw,0.f)).GetUnitAxis(EAxis::Y)));
+	EyeMotion::Spring(StrafePose,StrafeRate,FMath::Clamp(SideSpeed/640.f,-1.f,1.f),13.f,Dt);
+	Off.Y -= 1.6f*StrafePose*Calm;
+	Rot.Roll -= 4.f*StrafePose*Calm;
+	Off.X -= 1.1f*SprintA*FMath::Square(FMath::Cos(BobPhase));
+	Rot.Roll += 4.f*SprintA*FMath::Sin(BobPhase-0.4f);
 	Rot.Yaw += 32.f * SprintA;
 	Rot.Pitch -= 14.f * SprintA;
 	Off.Z -= 4.f * SprintA;
@@ -3019,12 +3037,21 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	}
 	if (SwitchTimer > 0.f)
 	{
-		Off.Z -= 26.f * (SwitchTimer / 0.35f);
-		Rot.Pitch -= 30.f * (SwitchTimer / 0.35f);
+		const float DrawPhase = EyeMotion::Unit(1.f-SwitchTimer/0.35f);
+		const float Lower = 1.f-EyeMotion::Ease(DrawPhase/0.76f);
+		const float Catch = EyeMotion::Gesture((DrawPhase-0.58f)/0.42f,0.44f);
+		Off.Z += 1.1f*Catch-26.f*Lower;
+		Off.Y += 4.f*Lower;
+		Rot.Roll -= 21.f*Lower;
+		Rot.Pitch += 2.f*Catch-30.f*Lower;
 	}
-	if (bSliding) { Rot.Roll -= 14.f; Off.Y -= 2.f; }
-	if (KickTime > 0.f || ExecTime > 0.f) { Off.Y += 8.f; Off.Z -= 6.f; Rot.Roll += 18.f; }
-	if (GrenadeAnim > 0.f) { Off.Z -= 10.f; }
+	SlidePose = FMath::Lerp(SlidePose,bSliding?1.f:0.f,EyeMotion::Blend(14.f,Dt));
+	Rot.Roll -= 14.f*SlidePose;
+	Off.Y -= 2.f*SlidePose;
+	const float Brace = FMath::Max(EyeMotion::Gesture(1.f-KickTime/0.55f,0.29f),EyeMotion::Gesture(1.f-ExecTime/1.15f,0.37f));
+	Off.Y += 8.f*Brace;
+	Off.Z -= 6.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
+	Rot.Roll += 18.f*Brace;
 	if (bDead) { Off.Z -= 40.f; }
 
 	// La pompa va indietro e avanti
@@ -3576,7 +3603,8 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	Off.Z += Idle * 1.5f;
 	// il lancio: OGNI POTERE IL SUO GESTO (Ph 0..1; C = 0..1..0; W = la carica all'inizio, F = la spinta, K = il ritorno)
 	const float CL = FMath::Max(0.1f, CastLen);
-	const float Ph = CastAnim > 0.f ? 1.f - CastAnim / CL : 1.f;
+	const float RawCast = EyeMotion::Unit(1.f-CastAnim/CL);
+	const float Ph = 0.55f*RawCast+0.45f*EyeMotion::Ease(RawCast);
 	const float C = CastAnim > 0.f ? FMath::Sin(Ph * UE_PI) : 0.f;
 	const float W = CastAnim > 0.f ? FMath::Sin(FMath::Clamp(Ph / 0.3f, 0.f, 1.f) * UE_PI) : 0.f;
 	const float F = CastAnim > 0.f ? FMath::Sin(FMath::Clamp((Ph - 0.2f) / 0.6f, 0.f, 1.f) * UE_PI) : 0.f;
@@ -3976,30 +4004,33 @@ void AEyeSurvivor::UpdateBody(float Dt)
 	LegYaw = FMath::FInterpTo(LegYaw, TargetYaw, Dt, 8.f);
 	const float Dir = VF < -20.f ? -1.f : 1.f;
 	// la falcata segue la strada fatta (cosi' i piedi non pattinano)
-	const float Stride = bSprinting ? 190.f : (bCrouched ? 110.f : 150.f);
-	LegPhase += Spd * Dt / Stride * PI * Dir;
-	LegAmp = FMath::FInterpTo(LegAmp, FMath::Clamp(Spd / 600.f, 0.f, 1.35f), Dt, 10.f);
+	const float RunMix = EyeMotion::Ease((Spd-230.f)/530.f);
+	const float Travel = FMath::Lerp(30.f,49.f,RunMix)*FMath::Clamp(Spd/250.f,0.f,1.f);
+	if (Spd>1.f) { LegPhase += Dt*PI*FMath::Min(Spd/(2.f*FMath::Max(Travel*(1.f-0.62f*EyeMotion::Unit(BodyCrouch)),1.f)),8.f); }
+	LegAmp = FMath::Lerp(LegAmp, Travel/49.f,EyeMotion::Blend(15.f,Dt));
+	AirPose = FMath::Lerp(AirPose,MoveState.bGround?0.f:1.f,EyeMotion::Blend(17.f,Dt));
 	BodyCrouch = FMath::FInterpTo(BodyCrouch, bSliding ? 2.f : (bCrouched ? 1.f : 0.f), Dt, 10.f);
 
 	const float C = FMath::Min(BodyCrouch, 1.f), SL = FMath::Max(BodyCrouch - 1.f, 0.f);
-	const float Air = MoveState.bGround ? 0.f : 1.f;
-	const float PelvisZ = 96.f - 34.f * C - 34.f * SL - 6.f * Air + FMath::Abs(FMath::Sin(LegPhase)) * 3.f * LegAmp;
-	BodyPelvis->SetRelativeLocation(FVector(0.f, 0.f, PelvisZ));
-	BodyPelvis->SetRelativeRotation(FRotator(0.f, LegYaw, 0.f));
-	// il busto resta verso lo sguardo, piegato in avanti accovacciato e quando si corre
-	BodyTorso->SetRelativeRotation(FRotator(-(8.f * C + 6.f * (bSprinting ? 1.f : 0.f)), -LegYaw, 0.f));
-	for (int32 s = 0; s < 2; ++s)
+	const float Ground = (1.f-AirPose)*(1.f-SL);
+	const float Reach = 49.f*LegAmp*(1.f-0.62f*C)*Ground;
+	const float Planted = EyeMotion::Support(LegPhase)*Reach;
+	const float Height = FMath::Sqrt(84.f*84.f-Planted*Planted) - 31.f*C - 30.f*SL - 5.f*AirPose;
+	const float Shift = 2.8f*LegAmp*FMath::Cos(LegPhase)*Ground;
+	BodyPelvis->SetRelativeLocation(FVector(0.f,Shift,Height+13.75f));
+	BodyPelvis->SetRelativeRotation(FRotator(0.f,LegYaw,0.f));
+	BodyTorso->SetRelativeRotation(FRotator(-(8.f*C+6.f*RunMix),-LegYaw,-Shift*0.45f));
+	for (int32 s=0; s<2; ++s)
 	{
-		const float Ph = LegPhase + (s == 0 ? 0.f : PI);
-		const float Swing = FMath::Sin(Ph) * 34.f * LegAmp;
-		const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 55.f * LegAmp;
-		// accovacciato: coscia in avanti, ginocchio piegato; in scivolata: gambe avanti, distese
-		const float HipP = Swing + 70.f * C + 10.f * SL + 25.f * Air * (s == 0 ? 1.f : 0.4f);
-		const float KneeP = -(Lift + 110.f * C - 90.f * SL + 40.f * Air);
-		BodyHip[s]->SetRelativeRotation(FRotator(HipP, 0.f, 0.f));
-		BodyKnee[s]->SetRelativeRotation(FRotator(FMath::Min(KneeP, 0.f), 0.f, 0.f));
-		// il piede resta parallelo al suolo
-		BodyAnkle[s]->SetRelativeRotation(FRotator(-(HipP + FMath::Min(KneeP, 0.f)) * 0.8f, 0.f, 0.f));
+		const EyeMotion::FStep Foot = EyeMotion::Step(LegPhase+s*PI);
+		const float KickPose = s==1 ? EyeMotion::Gesture(1.f-KickTime/0.55f,0.28f) : 0.f;
+		const float Lift = Foot.Lift*LegAmp*Ground*(14.f+13.f*RunMix);
+		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*Dir+AirPose*(s?8.f:23.f),Height-Lift-AirPose*10.f,44.f,42.f);
+		const float Hip = FMath::Lerp(FMath::Lerp(Leg.Hip,79.f,SL),89.f,KickPose);
+		const float Knee = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SL),-9.f,KickPose);
+		BodyHip[s]->SetRelativeRotation(FRotator(Hip,0.f,0.f));
+		BodyKnee[s]->SetRelativeRotation(FRotator(Knee,0.f,0.f));
+		BodyAnkle[s]->SetRelativeRotation(FRotator(Leg.Ankle*Ground*(1.f-KickPose)-9.f*Foot.Lift*LegAmp,0.f,0.f));
 	}
 	// (Claude di Manu) il ragno Fnord in prima persona: sei zampe, tre per lato a passo alterno (come FEyeAvatar)
 	if (FpSpiderLegs.Num() == 6)

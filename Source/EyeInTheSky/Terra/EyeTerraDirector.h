@@ -141,6 +141,7 @@ private:
 	float SmokeRefresh = 0.f;
 	bool bUnderground = false;   // nella metro, nelle grotte: l'occhio non deve aprirsi troppo
 	float ExposureBias = 0.f;
+	float NightGrade = 0.f, WetGrade = 0.f, ShadeGrade = 0.f;
 	static constexpr float BaseSaturation = 0.86f;
 	float SkyRefresh = 0.f;
 	FVector ShipLocation = FVector::ZeroVector;

@@ -97,6 +97,7 @@ private:
 	float DeadTime = 0.f;
 	bool bSlammed = false;   // (Claude di Simo) il colpo a terra del crollo (una volta)
 	float LastSin = 0.f;
+	float GaitWeight = 0.f;
 	bool bDead = false;
 	bool bSeen = false;
 	// (Claude di Simo) a pezzi: gamba spezzata = cade; occhi spenti = si ferma e si guida

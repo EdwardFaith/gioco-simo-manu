@@ -1,4 +1,5 @@
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeMotion.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeTerraGen.h"
@@ -738,7 +739,12 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	Kick *= FMath::Exp(-12.f * Dt);
 	SwingT = FMath::Max(0.f, SwingT - Dt);
 	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)
-	SmoothSpeed = FMath::FInterpTo(SmoothSpeed, In.Speed, Dt, 6.f);
+	const float MoveBlend = EyeMotion::Blend(11.f,Dt);
+	SmoothSpeed = FMath::Lerp(SmoothSpeed,FMath::Min(950.f,In.Speed),MoveBlend);
+	const float Divisor = FMath::Max(1.f,In.Speed);
+	TravelFront = FMath::Lerp(TravelFront,In.LocalVelocity.IsNearlyZero()?1.f:FMath::Clamp(float(In.LocalVelocity.X)/Divisor,-1.f,1.f),MoveBlend);
+	TravelSide = FMath::Lerp(TravelSide,FMath::Clamp(float(In.LocalVelocity.Y)/Divisor,-1.f,1.f),MoveBlend);
+	SlideBlend = FMath::Lerp(SlideBlend,In.bSliding?1.f:0.f,MoveBlend);
 	SmoothPitch = FMath::FInterpTo(SmoothPitch, In.Pitch, Dt, 12.f);
 	Breath += Dt * (1.4f + FMath::Min(SmoothSpeed, 900.f) / 600.f);
 	Lean = FMath::FInterpTo(Lean, (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
@@ -752,25 +758,38 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,AirBlend);
 	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * (1.f - SitAlpha) * (1.f - DeadAlpha), Dt, 6.f);
 	const float RunBlend = FMath::Clamp((SmoothSpeed - 230.f)/420.f,0.f,1.f);
-	WalkPhase += FMath::Min(SmoothSpeed, 850.f)*2.f*PI*Dt / (145.f+RunBlend*160.f) * (In.bAir ? 0.2f : 1.f);
+	const float Travel = FMath::Lerp(30.f,49.f,RunBlend)*EyeMotion::Unit(SmoothSpeed/250.f);
+	const float Reach = Travel*Active*(1.f-AirBlend)*(1.f-SlideBlend)*(1.f-0.64f*CrouchAlpha);
+	WalkPhase += PI*Dt*FMath::Min(SmoothSpeed/(2.f*FMath::Max(Travel*(1.f-0.64f*CrouchAlpha),1.f)),8.f)*(1.f-AirBlend)*Active;
 	const int32 Legs = ((In.Lost & EyeLimb::LegL) ? 0 : 1) + ((In.Lost & EyeLimb::LegR) ? 0 : 1);
 
 	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro); su e giu' col passo
 	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f + Landing * 18.f;
 	if (Legs == 0) { Drop = FMath::Max(Drop, 88.f); }
-	const float Bob = FMath::Square(FMath::Cos(WalkPhase)) * (2.5f+RunBlend*1.8f) * WalkAmount + FMath::Sin(Breath) * 0.6f;
-	const float Sway = FMath::Sin(WalkPhase) * 2.5f * WalkAmount;
+	const float Contact = EyeMotion::Support(WalkPhase)*Reach;
+	const float Height = FMath::Sqrt(85.f*85.f-Contact*Contact);
+	const float Bob = Height-85.f + FMath::Sin(Breath)*0.55f*Active;
+	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
+	Drop += 26.f*SlideBlend;
 	Root->SetRelativeLocationAndRotation(FVector(0.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f),
 		FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha), 0.f, Sway * (1.f - DeadAlpha)));
 
 	for (int32 s = 0; s < 2; ++s)
 	{
 		const float F = WalkPhase + s * PI;
-		const float Swing = FMath::Sin(F) * 28.f * WalkAmount;
-		const float CrouchHip = CrouchAlpha * 55.f, CrouchKnee = -CrouchAlpha * 100.f;
-		const float SitHip = SitAlpha * 90.f, SitKnee = -SitAlpha * 90.f;
-		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(Swing + CrouchHip + SitHip + Lean + Landing*30.f + AirBlend*(s ? 22.f : 7.f), 0.f, 0.f)); }
-		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(-FMath::Square(FMath::Max(0.f,FMath::Cos(F+0.65f))) * (39.f+RunBlend*22.f) * WalkAmount + CrouchKnee + SitKnee - Landing*60.f - AirBlend*(s ? 36.f : 24.f), 0.f, 0.f)); }
+		const EyeMotion::FStep Foot = EyeMotion::Step(F);
+		const float Swing = Foot.Reach*28.f*WalkAmount;
+		const float Lift = Foot.Lift*Reach*0.52f;
+		const float SideStep = Foot.Reach*Reach*TravelSide;
+		const float Down = FMath::Max(22.f, Height-Drop-Lift-AirBlend*(s?19.f:10.f));
+		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*TravelFront+AirBlend*(s?22.f:7.f),
+			FMath::Sqrt(Down*Down+SideStep*SideStep),44.f,43.f);
+		const float KickPose = s==1 ? EyeMotion::Gesture(In.KickPhase,0.28f)*Active : 0.f;
+		const float HipPose = FMath::Lerp(FMath::Lerp(Leg.Hip,78.f,SlideBlend),89.f,KickPose);
+		const float KneePose = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SlideBlend),-9.f,KickPose);
+		const float Abduction = FMath::RadiansToDegrees(FMath::Atan2(-SideStep,Down));
+		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,90.f,SitAlpha)*(1.f-DeadAlpha),0.f,Abduction)); }
+		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(FMath::Lerp(KneePose,-90.f,SitAlpha)*(1.f-DeadAlpha),0.f,0.f)); }
 		if (Tail[s]) { Tail[s]->SetRelativeRotation(FRotator(Swing * 0.5f + SitAlpha * 70.f + FMath::Sin(Time * 2.f + s) * 2.f * WalkAmount, 0.f, 0.f)); }
 		// le ali del Fnord: chiuse da fermo, vibrano correndo o in aria
 		if (Wing[s] && bMesh && Holding)
@@ -811,12 +830,18 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	for (int32 s = 0; s < 2; ++s)
 	{
 		if (!Shoulder[s]) { continue; }
-		const float Free = FMath::Sin(WalkPhase + s * PI + PI) * 22.f * WalkAmount;
+		const float Free = FMath::Sin(WalkPhase + s * PI + PI) * 22.f * WalkAmount*TravelFront;
 		float P = bHolding ? (s == 1 ? 80.f : 70.f) : -Free;
 		float Y = bHolding ? (s == 1 ? 0.f : 28.f) : 0.f;
 		if (In.bDriving) { P = 60.f; Y = s == 0 ? 15.f : -15.f; }
 		if (In.bPilot) { P = 42.f; Y = s == 0 ? -10.f : 10.f; }   // (Claude di Simo) mani sulla manetta e sulla cloche della cabina
 		if (ShownGun == 3) { P += Pick * 70.f; }
+		if (!In.bDriving && !In.bPilot)
+		{
+			const float Throw = EyeMotion::Gesture(In.ThrowPhase,0.37f)*Active;
+			P += s==0 ? Throw*68.f-ReloadAlpha*24.f : -Throw*14.f+Kick*5.f;
+			Y += s==0 ? -Throw*19.f+Draw*17.f : -ReloadAlpha*5.f;
+		}
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
 		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, 16.f));

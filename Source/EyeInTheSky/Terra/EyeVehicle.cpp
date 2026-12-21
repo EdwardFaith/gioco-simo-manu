@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCitizens.h"
 #include "Net/EyeNet.h"
@@ -573,6 +574,7 @@ void AEyeVehicle::Drive(float Dt)
 	if (!bGrounded) { YawRate *= bMech ? 0.7f : 0.2f; }
 	const float DYaw = YawRate * Dt;
 	Yaw += DYaw;
+	if (bTank) { TrackTravel += FMath::DegreesToRadians(DYaw)*HalfWid; }
 	if (P)
 	{
 		// lo sguardo gira con il veicolo
@@ -744,7 +746,7 @@ void AEyeVehicle::Drive(float Dt)
 	for (FWheel& Wh : Wheels)
 	{
 		float S = Spin;
-		if (bTank) { S += (Wh.Pivot->GetRelativeLocation().Y > 0.f ? -1.f : 1.f) * FMath::DegreesToRadians(YawRate * Dt) * HalfWid; }
+		if (bTank) { S += (Wh.Pivot->GetRelativeLocation().Y > 0.f ? -1.f : 1.f) * TrackTravel; }
 		Wh.Spin->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(S / Wh.Radius), 0.f, 0.f));
 		if (Wh.bFront) { Wh.Pivot->SetRelativeRotation(FRotator(0.f, Steer, 0.f)); }
 	}
@@ -801,6 +803,20 @@ void AEyeVehicle::Drive(float Dt)
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("factory_hum"), 0.12f + 0.18f * F, (bTank ? 0.35f : 0.5f) + 0.6f * F); }
 		}
 	}
+}
+
+// La scocca risponde al trasferimento di peso. Il telaio fisico resta invariato.
+void AEyeVehicle::AnimateSuspension(float Dt)
+{
+	if (!Body) { return; }
+	const float GravityLoad = FMath::Clamp((Speed-LastRoadSpeed)/FMath::Max(0.001f,Dt)/1450.f,-1.f,1.f);
+	LastRoadSpeed = Speed;
+	const bool bCar = Kind==EEyeVehicleKind::Jeep || Kind==EEyeVehicleKind::Sedan;
+	const float Weight = bCar ? 1.f : (Kind==EEyeVehicleKind::Tank?0.35f:0.f);
+	const float Bend = FMath::Clamp(Steer/20.f,-1.f,1.f)*EyeMotion::Unit(FMath::Square(Speed/1250.f));
+	EyeMotion::Spring(LoadPitch,LoadPitchRate,GravityLoad*Weight*2.8f,12.f,Dt);
+	EyeMotion::Spring(LoadRoll,LoadRollRate,-4.2f*Bend*Weight,10.f,Dt);
+	Body->SetRelativeRotation(FRotator(Pitch+LoadPitch,0.f,Roll+LoadRoll));
 }
 
 void AEyeVehicle::Settle(float Dt)
@@ -880,11 +896,7 @@ void AEyeVehicle::Settle(float Dt)
 		Roll = FMath::FInterpTo(Roll, WantRoll, Dt, 9.f);
 	}
 	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
-	if (Body)
-	{
-		// il molleggio: la scocca si abbassa un poco in frenata e accelerando si siede dietro
-		Body->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
-	}
+	AnimateSuspension(Dt);
 	if (AEyeSurvivor* P = Driver.Get())
 	{
 		const bool bTurretSeat = (Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech) && Turret;
@@ -1232,6 +1244,7 @@ void AEyeVehicle::FollowNet(float Dt)
 {
 	if (NetDriverPawn && PrimaryActorTick.TickInterval > 0.f) { SetActorTickInterval(0.f); }
 	if (Net.Pos.IsZero()) { return; }
+	const float PrevYaw = Yaw;
 	const FVector Target = Net.Pos;
 	Pos = FVector::Dist(Pos, Target) > 1500.f ? Target : FMath::VInterpTo(Pos, Target, Dt, 12.f);
 	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Net.Yaw - Yaw), Dt, 12.f);
@@ -1241,14 +1254,16 @@ void AEyeVehicle::FollowNet(float Dt)
 	Steer = Net.Steer;
 	TurretYaw = FMath::FInterpTo(TurretYaw, TurretYaw + FRotator::NormalizeAxis(Net.TurretYaw - TurretYaw), Dt, 10.f);
 	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
-	if (Body) { Body->SetRelativeRotation(FRotator(Pitch, 0.f, Roll)); }
+	AnimateSuspension(Dt);
 	if (Turret) { Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f)); }
+	if (Kind==EEyeVehicleKind::Tank) { TrackTravel += FMath::DegreesToRadians(FRotator::NormalizeAxis(Yaw-PrevYaw))*HalfWid; }
 	// le ruote girano con la velocita'
 	Spin += Speed * Dt;
 	for (FWheel& Wh : Wheels)
 	{
 		if (!Wh.Spin) { continue; }
-		Wh.Spin->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(Spin / Wh.Radius), 0.f, 0.f));
+		const float Track = Kind==EEyeVehicleKind::Tank && Wh.Pivot ? (Wh.Pivot->GetRelativeLocation().Y>0.f ? -TrackTravel : TrackTravel) : 0.f;
+		Wh.Spin->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees((Spin+Track)/Wh.Radius),0.f,0.f));
 		if (Wh.bFront && Wh.Pivot) { Wh.Pivot->SetRelativeRotation(FRotator(0.f, Steer, 0.f)); }
 	}
 	// un colpo di cannone di chi guida
@@ -1544,10 +1559,10 @@ void AEyeVehicle::AnimateMech(float Dt)
 	const float Spd = FMath::Abs(Speed);
 	MechWalk = FMath::FInterpTo(MechWalk, bGrounded && Spd > 30.f ? 1.f : 0.f, Dt, 4.f);
 	const float Swing = FMath::Clamp(Spd / 280.f, 0.25f, 1.f) * 28.f * MechWalk;
-	const float Stride = 2.f * 430.f * FMath::Sin(FMath::DegreesToRadians(FMath::Max(Swing, 8.f)));
+	const float Stride = 2.f * 390.f * FMath::Sin(FMath::DegreesToRadians(FMath::Max(Swing, 8.f)));
 	const float Prev = MechStep;
 	if (bGrounded) { MechStep += Speed * Dt * PI / Stride; }
-	const float Ease = FMath::Min(1.f, Dt * 12.f);
+	const float Ease = EyeMotion::Blend(16.f,Dt);
 	auto Set = [Ease](USceneComponent* C, const FRotator& R) { if (C) { C->SetRelativeRotation(FMath::Lerp(C->GetRelativeRotation(), R, Ease)); } };
 	float HipL = 0.f;
 	for (int32 s = 0; s < 2; ++s)
@@ -1556,9 +1571,12 @@ void AEyeVehicle::AnimateMech(float Dt)
 		float Hip, Knee, Ankle;
 		if (bGrounded)
 		{
-			Hip = Swing * FMath::Sin(Ph);
-			Knee = -(5.f + 40.f * MechWalk * FMath::Max(0.f, FMath::Cos(Ph) * FMath::Sign(Speed == 0.f ? 1.f : Speed)));
-			Ankle = -(Hip + Knee) * 0.9f;
+			const EyeMotion::FStep Foot = EyeMotion::Step(Ph);
+			const float Extension = 390.f*FMath::Sin(FMath::DegreesToRadians(Swing));
+			const float Contact = Extension*EyeMotion::Support(MechStep);
+			const float Height = FMath::Sqrt(384.f*384.f-Contact*Contact);
+			const EyeMotion::FLeg Leg = EyeMotion::Solve(Extension*Foot.Reach,Height-Foot.Lift*64.f*MechWalk,210.f,180.f);
+			Hip = Leg.Hip; Knee = Leg.Knee; Ankle = Leg.Ankle;
 		}
 		else
 		{
@@ -1571,7 +1589,8 @@ void AEyeVehicle::AnimateMech(float Dt)
 	}
 	if (MechPelvis)
 	{
-		const float Bob = 6.f + 14.f * MechWalk * FMath::Abs(FMath::Sin(MechStep)) - (1.f - MechWalk) * 3.f * FMath::Sin(MechClock * 1.6f);
+		const float Contact = 390.f*FMath::Sin(FMath::DegreesToRadians(Swing))*EyeMotion::Support(MechStep);
+		const float Bob = 390.f-FMath::Sqrt(384.f*384.f-Contact*Contact)-(1.f-MechWalk)*3.f*FMath::Sin(MechClock*1.6f);
 		MechPelvis->SetRelativeLocation(FVector(0.f, 0.f, 440.f - Bob));
 		MechPelvis->SetRelativeRotation(FRotator(0.f, 0.f, 3.f * MechWalk * FMath::Sin(MechStep)));
 	}
@@ -1586,9 +1605,9 @@ void AEyeVehicle::AnimateMech(float Dt)
 	Set(MechElbow[0], FRotator(18.f + FMath::Max(0.f, ArmP) * 0.9f, 0.f, 0.f));
 	Set(MechHead, FRotator(2.5f * MechWalk * FMath::Sin(MechStep * 2.f), 0.f, 0.f));
 	// i passi: il terreno trema sotto il piede che appoggia
-	if (bGrounded && Spd > 60.f && FMath::Sign(FMath::Sin(Prev)) != FMath::Sign(FMath::Sin(MechStep)))
+	if (bGrounded && Spd > 60.f && FMath::Sign(FMath::Cos(Prev)) != FMath::Sign(FMath::Cos(MechStep)))
 	{
-		const float Side = FMath::Cos(MechStep) * FMath::Sign(Speed) > 0.f ? 95.f : -95.f;
+		const float Side = FMath::Sin(MechStep)*Speed>0.f ? -95.f : 95.f;
 		const FVector Foot = Pos + GetActorRightVector() * Side + GetActorForwardVector() * (Speed > 0.f ? 120.f : -120.f);
 		AEyeSurvivor::Shake(this, Foot, 0.25f, 3500.f);
 		if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("land"), Foot, 0.8f, 0.45f, 5000.f); }

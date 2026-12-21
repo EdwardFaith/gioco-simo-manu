@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeConquest.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
@@ -253,7 +254,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_ColorSaturationHighlights = true;
 	P.ColorSaturationHighlights = FVector4(0.9f, 0.9f, 0.9f, 1.f);
 	P.bOverride_FilmGrainIntensity = true;
-	P.FilmGrainIntensity = 0.025f;
+	P.FilmGrainIntensity = 0.012f;
 	P.bOverride_VignetteIntensity = true;
 	P.VignetteIntensity = 0.23f;
 	P.bOverride_SceneFringeIntensity = true;
@@ -393,6 +394,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const float Shower=EyeClimate::Rain(this,WeatherPlanet);
 		const float Squall=EyeClimate::Storm(this,WeatherPlanet);
 		const float Cover=FMath::Clamp(Shower*0.68f+Squall*0.25f,0.f,1.f);
+		const float Twilight = 1.f-EyeMotion::Ease((float(Sky->GetSunDir().Z)+0.14f)/0.4f);
+		NightGrade=FMath::Lerp(NightGrade,Twilight,EyeMotion::Blend(1.7f,Dt));
+		WetGrade=FMath::Lerp(WetGrade,Cover,EyeMotion::Blend(1.2f,Dt));
 		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f));
 		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
 		SkyLight->SetIntensity(SL.SkyLight * (1.f - Cover*0.16f + 2.8f * Fl));
@@ -520,9 +524,21 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// NELLO SPAZIO niente riflessi di lente, poco bloom e niente mosso (davano un riflesso fastidioso sul nero) - Claude di Simo
 	{
 		const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
-		PS.LensFlareIntensity = 0.08f * (1.f - SpaceK);
-		PS.BloomIntensity = FMath::Lerp(0.47f, 0.18f, SpaceK) * (1.f + 0.45f * EyeClimate::ExposureBias(this, Player->GetActorLocation()));   // meno bagliore dove il suolo brilla (Gran Banda)
-		PS.MotionBlurAmount = FMath::Lerp(0.12f, 0.f, SpaceK);
+		ShadeGrade=FMath::Lerp(ShadeGrade,bUnderground?1.f:0.f,EyeMotion::Blend(2.f,Dt));
+		const float Surface = (1.f-SpaceK)*(1.f-ShadeGrade);
+		const float Night = NightGrade*Surface;
+		const float Rain = WetGrade*Surface;
+		const float Sight = Player->GetAimAlpha();
+		PS.LensFlareIntensity = 0.045f*Surface*(1.f-Sight);
+		PS.BloomIntensity = FMath::Lerp(0.35f+0.09f*Night+0.035f*Rain,0.14f,SpaceK)*
+			FMath::Clamp(1.f+0.4f*EyeClimate::ExposureBias(this,P),0.4f,1.3f);
+		PS.BloomThreshold = 2.05f-0.47f*Night;
+		PS.MotionBlurAmount = 0.085f*(1.f-SpaceK)*(1.f-Sight);
+		PS.ColorContrastShadows = FVector4(1.f,1.f,1.f,1.f-0.07f*Night-0.05f*ShadeGrade);
+		PS.ColorGammaShadows = FVector4(1.f,1.f+0.023f*Night,1.f+0.042f*Night+0.019f*Rain,1.f);
+		PS.ColorOffsetShadows = FVector4(-0.001f*Surface,0.001f+0.002f*Rain,0.002f+0.004f*Night,0.f);
+		PS.LocalExposureHighlightContrastScale = 0.81f-0.1f*Night-0.05f*Rain;
+		PS.LocalExposureShadowContrastScale = 0.81f-0.1f*ShadeGrade-0.055f*Night;
 	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;
@@ -531,7 +547,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const float Hurt = 1.f - FMath::Clamp(Player->GetHealth() / 60.f, 0.f, 1.f);
 	const float Sat = BaseSaturation * (1.f - Hurt * 0.75f);
 	PS.ColorSaturation = FVector4(Sat + Hurt * 0.2f, Sat, Sat, 1.f);
-	PS.VignetteIntensity = 0.23f + Hurt * 0.7f;
+	PS.VignetteIntensity = 0.16f+Hurt*0.52f;
 	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'
 	ExposureBias = FMath::FInterpTo(ExposureBias, (bUnderground ? -1.3f : 0.f) + EyeClimate::ExposureBias(this, P), Dt, 1.5f);   // la luce del pianeta (Terra/EyeClimate, Claude di Simo)
 	PS.AutoExposureBias = ExposureBias;

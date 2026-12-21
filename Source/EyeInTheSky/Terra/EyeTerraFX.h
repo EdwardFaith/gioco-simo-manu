@@ -30,6 +30,8 @@ namespace EyeFX
 		Fade = 1 << 7,      // (luminosi) l'intensita' cala con la vita
 		Sleeping = 1 << 8,  // fermo a terra
 		Follow = 1 << 9,    // cenere: si ricicla attorno alla camera
+		Incandescent = 1 << 11,
+		Streak = 1 << 12,
 		Haze = 1 << 10,     // fumo SEMITRASPARENTE (M_TerraSmoke): Emissive = opacita' iniziale, sfuma con la vita
 	};
 }

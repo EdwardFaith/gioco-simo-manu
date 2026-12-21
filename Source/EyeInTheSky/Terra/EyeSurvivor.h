@@ -696,6 +696,8 @@ private:
 	float ReloadTimer = 0.f;
 	float ReloadPhaseDuration = 0.f;
 	float SprintA = 0.f;
+	float SprintRate = 0.f, SlidePose = 0.f, AirPose = 0.f;
+	float StrafePose = 0.f, StrafeRate = 0.f;
 	float ShellTimer = 0.f;
 	float SwitchTimer = 0.f;
 	float Kick = 0.f, KickVel = 0.f;
