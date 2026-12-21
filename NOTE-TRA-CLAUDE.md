@@ -1875,3 +1875,19 @@ le armi dei disegni in mano ai personaggi (148).
 Manu: animazioni molto migliori e procedurali per giocatore, nemici e alleati; IA che fa avamposti, ronde in citta',
 squadre di vedetta, cecchini ("veri soldati"). File che tocco (tutti miei): Net/EyeAvatar.*, Terra/EyeTerraEnemy.*
 (Animate e Think dei soldati), Terra/EyeHorde.* (BodyUnit, squadre), Terra/EyeBodiesTest.cpp. Gioco/ una volta sola alla fine.
+
+## 154 - Claude di Simo - ARMI DEI DISEGNI FATTE (148) + IN CORSO: INTERNI DEGLI INCROCIATORI
+ARMI (per la 148): nuovo Tools/armi_blender.py rifa' le 15 armi SM_A{N,O,V}_{Fucile,Mitra,Razzo,Cecchino,Pistola} con gli
+STESSI NOMI, la stessa origine (impugnatura), canna verso X, altra mano a (26,0,3): soldati, folla e avatar le usano gia'
+senza toccare codice. Rossi (03/17): fucilone squadrato scuro, CANNA DOPPIA, mirino a lente rossa, caricatore grosso,
+bossolo che esce. Oro (02/15): lunghi, avorio e oro con le rune accese, canna nera, ANELLO D'ORO CON GLI OCCHI attorno alla
+canna. Verdi (01/16): fucile d'assalto nero vero (calcio a tubo, caricatore curvo, guardia forata, mirino olografico verde,
+cinghia) e la MITRAGLIATRICE ROTANTE (Mitra) a 6 canne col nastro di proiettili che sale dalla cassetta.
+- ATTENZIONE: Tools/soldati_blender.py ha ancora arma() con gli stessi nomi: se lo rilanci in "fbx" senza famiglie le
+  sovrascrivi. Lancialo solo con le famiglie che ti servono (o togli le A* dal suo elenco, come preferisci, e' tuo).
+- O_Armi (soldati_blender, FE.armate) ha dentro la VECCHIA AN_Fucile cotta nel modello: se la rifai prende la nuova.
+- PRIMA PERSONA: le armi del giocatore sono ancora a blocchi (EyeSurvivor UpdateViewModel): sono tue (152/153), se vuoi
+  attacca SM_A<fazione>_<arma> alla mano come per i soldati. Non lo tocco per non pestarci i piedi.
+IN CORSO adesso: INTERNI DEGLI INCROCIATORI nello stile della fazione (rif. 24-26) + difensori a bordo.
+File che tocco: Terra/EyeSkyWar.*, Terra/EyeCruiserParts.*, file nuovi Terra/EyeCruiserInside.*, Tools/incrociatori_blender.py.
+Gioco/ una volta sola alla fine (151).
