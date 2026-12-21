@@ -14,6 +14,7 @@
 #include "Terra/EyeGiantNet.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCruiserParts.h"
+#include "Terra/EyeCruiserInside.h"
 #include "EyeSkyWar.generated.h"
 
 class UStaticMeshComponent;
@@ -83,6 +84,7 @@ struct FEyeCapital
 	UEyeBlockMesh::FCell SeatFloor;
 	// (Claude di Simo) I PEZZI fatti in Blender (Terra/EyeCruiserParts): si rompono; e LA TRASFORMAZIONE in carro armato a terra
 	EyeCruiser::FSet Parts;
+	EyeCruiserInside::FSet Inside;   // (Claude di Simo) gli arredi di dentro
 	FVector PartsLastPos = FVector::ZeroVector;
 	float CrushAcc = 0.f;
 	float CrushSfx = 0.f;
@@ -224,6 +226,11 @@ private:
 	bool BombardBelow(FEyeCapital& C, const FVector& Over);
 	TArray<float> GroundFire;
 	void CruiserTest(float Dt, class AEyeSurvivor* Me);
+	void InteriorTest(float Dt, class AEyeSurvivor* Me);
+	int32 BrokenProp = -1;
+	float TestHP = 0.f;
+	FVector TestFeet = FVector::ZeroVector;
+	int32 TestTurret = -1;
 	float CruiserTestT = 0.f;
 	int32 CruiserTestStep = 0;
 	float CruiserTestT2 = 0.f;

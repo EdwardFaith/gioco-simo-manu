@@ -1156,6 +1156,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	PublishNet();
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bInteriorTest = FParse::Param(FCommandLine::Get(), TEXT("EyeInterniTest"));
+	if (bInteriorTest && Player && Player->IsReady()) { InteriorTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	// PROVA (Edward) -EyeBlockShipsTest: le navi del cielo e del mare a blocchi, colpite davvero (una telecamera
 	// va a fotografarle da vicino)
 	static const bool bBlockTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBlockShipsTest"));
@@ -2179,6 +2181,8 @@ void AEyeSkyWar::HollowCapital(FEyeCapital& C)
 			if (UEyeBlockMesh::FCell* Cl = M->Cells.Find(Best + FIntVector(dx, 0, 0))) { Cl->Color = FLinearColor(1.f, 0.15f, 0.1f); Cl->Emissive = 1.5f; }
 		}
 	}
+	// gli interni nello stile della fazione (rif. 24-26) e gli arredi fatti in Blender: Terra/EyeCruiserInside.cpp
+	EyeCruiserInside::Build(this, M, C.Side, Air, C.bHasSeat ? C.SeatCell : FIntVector(100000), C.Inside);
 	M->Remember();
 	M->Rebuild();
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s vuoto dentro (%d cubetti d'aria), poltrona %d"), CapitalName(C.Side), Air.Num(), C.bHasSeat ? 1 : 0);
@@ -2432,6 +2436,8 @@ void AEyeSkyWar::UpdateParts(float Dt)
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		FEyeCapital& C = Capitals[i];
+		if (C.Root) { EyeCruiserInside::Tick(C.Inside, EyeBlocks::MeshOf(C.Root), this); }
+		if (C.Root && !C.bSinking) { EyeCruiserInside::Defend(C.Inside, EyeBlocks::MeshOf(C.Root), Dt, this, EyeNet::LocalSurvivor(this)); }   // le torrette di dentro
 		if (!C.Root || C.Parts.Parts.Num() == 0) { continue; }
 		const FVector Pos = C.Root->GetComponentLocation();
 		// LA TRASFORMAZIONE viene dalla quota (uguale per tutti, anche in rete): sotto i 250 m sopra la posa diventa carro
@@ -2467,5 +2473,127 @@ void AEyeSkyWar::OnPartsBroken(int32 i, const TArray<int32>& Broken)
 	{
 		if (bNear) { Me->ShowMessage(FString::Printf(TEXT("TUTTI I MOTORI DISTRUTTI: %s PRECIPITA!"), CapitalName(C.Side)), 5.f, true); }
 		BlowCapital(i);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) -EyeInterniTest: una foto dentro ogni incrociatore (accanto a un arredo), poi un arredo che salta.
+// ---------------------------------------------------------------------------
+void AEyeSkyWar::InteriorTest(float Dt, AEyeSurvivor* Me)
+{
+	CruiserTestT += Dt;
+	if (CruiserTestT < 12.f || !Me) { return; }
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	static TWeakObjectPtr<ACameraActor> TestCam;
+	if (!TestCam.IsValid()) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; TestCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP); }
+	if (PC && PC->InputEnabled()) { PC->DisableInput(PC); }
+	const float T = CruiserTestT - 12.f;
+	const int32 Step = CruiserTestStep;
+	auto PropWorld = [this](int32 Ci, int32 Pi, FVector& Loc, FVector& Fwd) -> bool
+	{
+		const UEyeBlockMesh* M = Capitals.IsValidIndex(Ci) ? EyeBlocks::MeshOf(Capitals[Ci].Root) : nullptr;
+		if (!M || !Capitals[Ci].Inside.Props.IsValidIndex(Pi)) { return false; }
+		const EyeCruiserInside::FProp& P = Capitals[Ci].Inside.Props[Pi];
+		Loc = M->GetComponentTransform().TransformPosition(P.Xf.GetLocation());
+		Fwd = M->GetComponentTransform().TransformVectorNoScale(P.Xf.GetRotation().GetForwardVector());
+		return true;
+	};
+	// 0..5: due foto per incrociatore (un arredo alla parete, uno appeso)
+	if (Step < 6)
+	{
+		const int32 Ci = Step / 2;
+		const FEyeCapital& C = Capitals[Ci];
+		int32 Pick = -1;
+		const int32 WantType = (Step % 2) == 0 ? 1 : 0;
+		int32 Seen = 0;
+		for (int32 p = 0; p < C.Inside.Props.Num(); ++p) { if (C.Inside.Props[p].Type == WantType && ++Seen == 3) { Pick = p; break; } }
+		for (int32 p = 0; p < C.Inside.Props.Num() && Pick < 0; ++p) { if (C.Inside.Props[p].Type == WantType) { Pick = p; } }
+		FVector L, F;
+		if (Pick < 0 || !PropWorld(Ci, Pick, L, F)) { UE_LOG(LogTemp, Display, TEXT("EyeInterniTest: incrociatore %d, nessun arredo di tipo %d"), Ci, WantType); ++CruiserTestStep; return; }
+		const bool bHang = WantType == 0;
+		const FVector Side = FVector::CrossProduct(F, FVector::UpVector).GetSafeNormal();
+		const FVector From = bHang ? L + FVector(0, 0, -620.f) + F * 900.f + Side * 300.f : L + F * 950.f + Side * 250.f + FVector(0, 0, 330.f);
+		const FVector At = bHang ? L + FVector(0, 0, -300.f) : L + FVector(0, 0, 330.f);
+		TestCam->SetActorLocationAndRotation(From, (At - From).Rotation());
+		if (PC && PC->GetViewTarget() != TestCam.Get()) { PC->SetViewTarget(TestCam.Get()); }
+		if (T > Step * 3.f + 2.4f)
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCruiser_dentro_%d_%s"), Ci, bHang ? TEXT("soffitto") : TEXT("parete")), true, false);
+			UE_LOG(LogTemp, Display, TEXT("EyeInterniTest: %s, %d arredi, foto %s"), CapitalName(C.Side), C.Inside.Props.Num(), bHang ? TEXT("soffitto") : TEXT("parete"));
+			++CruiserTestStep;
+		}
+		return;
+	}
+	// 6: un arredo dell'incrociatore rosso: si spara al suo cubetto (come una granata) e deve saltare
+	if (Step == 6)
+	{
+		FEyeCapital& C = Capitals[0];
+		const UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+		for (int32 p = 0; p < C.Inside.Props.Num() && M; ++p)
+		{
+			const EyeCruiserInside::FProp& P = C.Inside.Props[p];
+			if (P.Type != 1 || P.bGone) { continue; }
+			const FVector Cell = M->GetComponentTransform().TransformPosition((FVector(P.Anchor) + FVector(0.5f)) * M->Res);
+			FVector L, F;
+			PropWorld(0, p, L, F);
+			TestCam->SetActorLocationAndRotation(L + F * 1100.f + FVector(0, 0, 400.f), (L + FVector(0, 0, 200.f) - (L + F * 1100.f + FVector(0, 0, 400.f))).Rotation());
+			HurtCapital(0, Cell, M->Res * 0.7f, 0.1f);
+			CruiserTestT2 = T;
+			BrokenProp = p;
+			break;
+		}
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 7 && T > CruiserTestT2 + 1.5f)
+	{
+		const bool bGone = Capitals[0].Inside.Props.IsValidIndex(BrokenProp) && Capitals[0].Inside.Props[BrokenProp].bGone;
+		UE_LOG(LogTemp, Display, TEXT("EyeInterniTest: arredo %d colpito: %s (vivi %d di %d)"), BrokenProp, bGone ? TEXT("SALTATO") : TEXT("ancora li'"), EyeCruiserInside::Alive(Capitals[0].Inside), Capitals[0].Inside.Props.Num());
+		FScreenshotRequest::RequestScreenshot(TEXT("EyeCruiser_dentro_rotto"), true, false);
+		++CruiserTestStep;
+		return;
+	}
+	// 8: dentro l'angelo (non e' della tua fazione), sotto una torretta: deve spararti
+	if (Step == 8 && T > CruiserTestT2 + 3.f && CruiserTestT > 45.f)
+	{
+		const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[1].Root);
+		for (const EyeCruiserInside::FProp& P : Capitals[1].Inside.Props)
+		{
+			if (!P.bTurret || P.bGone || !M) { continue; }
+			const FVector Feet = M->GetComponentTransform().TransformPosition(P.Xf.GetLocation() + FVector(450.f, 0.f, -2.f * M->Res + 20.f));
+			TestFeet = Feet + FVector(0, 0, 120.f);
+			TestTurret = &P - Capitals[1].Inside.Props.GetData();
+			TestCam->SetActorLocationAndRotation(Feet + FVector(-900.f, 300.f, 500.f), (M->GetComponentTransform().TransformPosition(P.Xf.GetLocation()) - (Feet + FVector(-900.f, 300.f, 500.f))).Rotation());
+			break;
+		}
+		TestHP = Me->GetHealth();
+		CruiserTestT2 = T;
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 9 || Step == 10)
+	{
+		// il bersaglio finto sotto la torretta (segue l'incrociatore che si muove)
+		if (const UEyeBlockMesh* TM = EyeBlocks::MeshOf(Capitals[1].Root); TM && Capitals[1].Inside.Props.IsValidIndex(TestTurret))
+		{
+			TestFeet = TM->GetComponentTransform().TransformPosition(Capitals[1].Inside.Props[TestTurret].Xf.GetLocation() + FVector(450.f, 0.f, -2.f * TM->Res + 140.f));
+			EyeCruiserInside::Defend(Capitals[1].Inside, TM, Dt, this, Me, &TestFeet);
+		}
+		const FVector Eye = TestFeet;
+		const UEyeBlockMesh* M = EyeBlocks::MeshOf(Capitals[1].Root);
+		const FBox HB = Capitals[1].Hull;
+		const FVector L = M ? M->GetComponentTransform().InverseTransformPosition(TestFeet) : FVector::ZeroVector;
+		TestCam->SetActorLocationAndRotation(Eye + FVector(-700.f, -500.f, 150.f), (Eye + FVector(0, 0, 450.f) - (Eye + FVector(-700.f, -500.f, 150.f))).Rotation());
+		if (Step == 9 && T > CruiserTestT2 + 2.5f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeInterniTest: giocatore dentro lo scafo %d (locale %s), colpi delle torrette %d"), HB.IsInside(L) ? 1 : 0, *L.ToString(), Capitals[1].Inside.Shots);
+			FScreenshotRequest::RequestScreenshot(TEXT("EyeCruiser_dentro_torretta"), true, false); ++CruiserTestStep;
+		}
+		if (Step == 9) { return; }
+	}
+	if (Step == 10 && T > CruiserTestT2 + 5.f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeInterniTest: torrette dell'angelo %d, colpi %d, vita %.0f -> %.0f"), EyeCruiserInside::Turrets(Capitals[1].Inside), Capitals[1].Inside.Shots, TestHP, Me->GetHealth());
+		FPlatformMisc::RequestExit(false);
 	}
 }

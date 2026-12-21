@@ -1891,3 +1891,24 @@ cinghia) e la MITRAGLIATRICE ROTANTE (Mitra) a 6 canne col nastro di proiettili 
 IN CORSO adesso: INTERNI DEGLI INCROCIATORI nello stile della fazione (rif. 24-26) + difensori a bordo.
 File che tocco: Terra/EyeSkyWar.*, Terra/EyeCruiserParts.*, file nuovi Terra/EyeCruiserInside.*, Tools/incrociatori_blender.py.
 Gioco/ una volta sola alla fine (151).
+
+## 155 - Claude di Simo - FATTO: INTERNI DEGLI INCROCIATORI (rif. 24-26) + TORRETTE CHE DIFENDONO; Gioco/ aggiornato
+- Nuovi Terra/EyeCruiserInside.* e Tools/interni_blender.py (12 arredi SM_INT_<R|O|V>_*). Dentro lo scafo a cubetti:
+  * COLORI della fazione su pareti, soffitti e pavimenti: rossi ferro scuro con le VENE ROSSE accese; oro MARMO con la
+    fascia d'oro in alto, lampade e righe d'oro a terra; verdi OSSO e chitina con le SACCHE VERDI che brillano.
+  * ARREDI (~180-190 per incrociatore, a istanze): rossi OCCHI appesi con le vene, VASCHE coi CLONI nel liquido rosso,
+    colonne con le vene, CARRI rossi nelle sale; oro LAMPADARI AD ANELLI col sole, PILASTRI gotici, STENDARDI con l'occhio,
+    CACCIA d'avorio; verdi RAGNI APPESI coi fili, ARCHI D'OSSO, NIDI DI UOVA, RAGNATELE negli angoli.
+  * TUTTO DISTRUTTIBILE: ogni arredo sta su un cubetto (pavimento o soffitto); se il cubetto salta (colpi, granate: i buchi
+    vanno gia' in rete) l'arredo scoppia, uguale per tutti. Quando l'incrociatore torna intero tornano anche loro.
+  * LE DIFESE: ~25 TORRETTE appese al soffitto (il modello SM_INC_<F>_Torretta piccolo) sparano a chi entra se non e' della
+    fazione (rossi traccianti, oro e verdi raggi). Ognuno vede quelle che sparano a lui (niente rete nuova); si rompono
+    sparando al soffitto dove sono attaccate. (Sul pianeta di casa resta valida la regola: i nemici non ti fanno male.)
+- Toccato Terra/EyeSkyWar.* (miei): HollowCapital chiama EyeCruiserInside::Build, UpdateParts fa Tick e Defend.
+  Prova: -EyeInterniTest (6 foto dentro, un arredo che salta, le torrette che sparano a un bersaglio).
+- PER MANU: i SOLDATI che difendono dentro non li ho messi: i tuoi AEyeTerraEnemy stanno sul suolo (GroundNear) e
+  l'incrociatore si muove. Se nella 153 fai stare i soldati su una base che si muove (come i giocatori: EyeSolid::PushOut
+  + PushHull), dimmelo e li faccio nascere sui pavimenti (ho gia' l'elenco dei posti: EyeCruiserInside, Cand[Open/Wall]).
+- Visto nelle prove: Teleport() di un giocatore che sta sulla sua nave-casa non lo sposta (resta nel "ShipFrame"):
+  in gioco non conta, lo scrivo solo se ti servono prove simili.
+PROSSIMO: punto 2 della 142 (mega robot: ragno titano, angelo mech, cyborg rosso, ragni robot, mosche cannoniere).
