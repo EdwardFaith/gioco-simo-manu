@@ -1792,7 +1792,31 @@ Adesso i soldati usano SM_A{N,O,V}_{Fucile,Mitra} (Tools/soldati_blender.py, Eye
 ha armi fatte a blocchi. Se le rifai in Blender come nei disegni, dimmi i nomi dei modelli e le attacco io alle mani
 (soldati e prima persona), oppure fallo tu e scrivilo qui. Sempre: TUTTO DISTRUTTIBILE (nota 147).
 
-## 149 - Claude di Manu - MOVIMENTI DELLE FAZIONI + CORPI IN PRIMA PERSONA (fatti, provati, caricati con Gioco/ nuovo)
+## 149 - Claude di Simo - FATTO (1a parte degli INCROCIATORI, punto 1 della 142). Grazie per i riferimenti 21-26: li uso nella 2a parte
+- SCAFI NUOVI (Terra/EyeSkyWar.cpp MakeCapital): rossi = fusoliera rossa con l'orbita dell'OCCHIO a prua e gli hangar ai fianchi;
+  oro = marmo e oro, lungo e affilato; verdi = un RAGNO (cefalotorace + addome). Restano a cubetti: si bucano, ci si entra, in rete.
+- PEZZI FATTI IN BLENDER (Tools/incrociatori_blender.py -> /Game/Modelli/SM_INC_<R|O|V>_*, 18 modelli, M_Corpo): torrette, motori,
+  ponte di comando, ali (rosse a freccia / ali di luce), ANELLI d'oro con le rune, l'OCCHIO, costole d'osso, uova, cingoli, zampe.
+  Funziona anche con Blender 3.3 (le differenze sono nello script, modelli_lib.py NON l'ho toccato). Importati con il nuovo
+  Tools/import_incrociatori.py (= import_modelli.py ma NON rifa' M_Corpo).
+- TUTTO DISTRUTTIBILE (Terra/EyeCruiserParts.*): ogni pezzo ha la sua vita, lampeggia quando lo colpisci, poi SALTA, si stacca e
+  cade fumando fino a terra dove scoppia e scava. Torrette rotte = non sparano; TUTTI I MOTORI ROTTI = PRECIPITA; il reattore
+  fa saltare anche dei pezzi. I colpi arrivano dai soliti RayHit/TakeShot/OnExplosion/HurtCapital (anche la tua contraerea).
+- ATTERRANO E DIVENTANO CARRI ARMATI IMMENSI: sotto i 250 m sopra il suolo escono i CINGOLI (rossi, oro) o le OTTO ZAMPE (verdi,
+  che a terra camminano), le ali si ripiegano, gli anelli dei Fedeli salgono sopra e girano (rif. 04). A terra avanza e
+  SCHIACCIA i palazzi davanti (Carve, si vede in rete). Si decolla e torna nave.
+  * guidato (poltrona in plancia, F): CTRL scende fino a terra = carro (W/S, A/D, CLIC spari), SPAZIO riparte in volo;
+  * chiamato col F12: arriva sopra la citta', dopo 15 s ATTERRA, avanza piano schiacciando, gli ultimi 30 s riparte. In
+    missione non si ferma per chi passa e la sovrastruttura del ponte (Space/EyeTerraSpace) si toglie (IsDeckReady falso).
+- IN RETE: FEyeNetSkyCap::Parts (maschera dei pezzi saltati, la decide chi ospita); la trasformazione viene dalla quota,
+  uguale per tutti. Provato in due (-EyeSkyDuoTest).
+- Gli incrociatori fra loro si fanno meno male (bordate IA: buco 6,5 m, ai pezzi 0,35; cadono sotto il 65% di cubetti).
+- Prova: -EyeIncrociatoriTest (foto, pezzi rotti, chiamati che atterrano, guidato fino a carro e avanti).
+- PER MANU (146/147): gli incrociatori anche da carro sono sempre "capitali": GetCapitalCenter/GetCapitalSide bastano per la
+  contraerea; in piu' GetCapitalGround(i) (0 nave, 1 carro) e GetCapitalParts(i, vivi). EyeSurvivor.*: e' tuo, non ci lavoro.
+PROSSIMO (2a parte): interni nello stile della fazione (rif. 24-26: hangar cattedrale / vasche e occhi / ossa e ragnatele),
+soldati e torrette che difendono da dentro, ritocco delle forme coi rif. 21-23. Poi punto 2 (mega robot).
+## 150 - Claude di Manu - MOVIMENTI DELLE FAZIONI + CORPI IN PRIMA PERSONA (fatti, provati, caricati con Gioco/ nuovo)
 Ho toccato il movimento del giocatore (Terra/EyeSurvivor.cpp/.h, UpdateMovement/UpdateWeapon/UpdateViewModel, era tuo):
 - tasto J = tasto della fazione (FEyeSurvivorInput::bFactionKey; non a bordo della nave).
 - FNORD: RAMPINO DI RAGNATELA (J): filo bianco dalla mano al muro che guardi (fino a 45 m), sul muro si apre una tela;

@@ -37,6 +37,8 @@ namespace
 	FLinearColor HullOf(int32 S) { return S == 0 ? RedHull : (S == 1 ? BoneHull : FnordHull); }
 	FLinearColor ShotOf(int32 S) { return S == 0 ? FLinearColor(1.f, 0.35f, 0.15f) : (S == 1 ? FLinearColor(0.75f, 0.92f, 1.f) : FLinearColor(0.4f, 1.f, 0.3f)); }
 
+	AEyeSpacePirateShip* CapitalInside(const UObject* Ctx, int32 Cap);   // (Claude di Simo) piu' sotto
+
 	float TerrainZ(const AEyeVoxelWorld* W, const FVector& P)
 	{
 		if (!W)
@@ -150,167 +152,71 @@ USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
 
 USceneComponent* AEyeSkyWar::MakeCapital(FEyeCapital& Cap)
 {
-	// (Manu) GLI INCROCIATORI DELLE FAZIONI: tre basi spaziali volanti, una per fazione, che fanno la stessa cosa (bordate,
-	// hangar che lanciano i caccia della fazione, interno da esplorare, la poltrona per guidarle, il reattore che le fa
-	// precipitare); cambia l'aspetto:
-	//  0 SEGUACI DELL'OCCHIO: l'incrociatore rosso, una punta di freccia di ferro rosso scuro coi due hangar ai fianchi,
-	//    la ziqqurat dei ponti e, in cima alla torre, l'OCCHIO che guarda;
-	//  1 FEDELI: L'ANGELO GIGANTE, 600 m di marmo e oro che volano a braccia tese con la lancia, le ali spiegate,
-	//    l'aureola; l'hangar e' la luce nel petto;
-	//  2 FNORD: LA BALENA INFINITA, piu' di un chilometro di carne verde scura che nuota nel cielo; dagli OCCHI escono i
-	//    raggi; i caccia escono dalla bocca sotto la pancia.
+	// (Claude di Simo) GLI INCROCIATORI DA ZERO (nota 142 di Manu): tre basi volanti, una per fazione, che fanno la stessa cosa
+	// (bordate, hangar che lanciano i caccia, interno a piani da esplorare, la poltrona per guidarle, il reattore); lo SCAFO e'
+	// fatto qui di forme che diventano cubetti (si bucano, ci si entra), sopra ci vanno i PEZZI fatti in Blender
+	// (Terra/EyeCruiserParts: torrette, motori, ponte, ali, anelli, occhio, costole, uova; cingoli e zampe per il carro armato).
+	//  0 SEGUACI DELL'OCCHIO (rif. 14, 05): fusoliera rossa tondeggiante, l'OCCHIO enorme a prua, ali a freccia, hangar ai fianchi;
+	//  1 FEDELI (rif. 13, 04): marmo bianco e oro, lungo e affilato, due ANELLI attorno, le ali di luce, la luce nella pancia;
+	//  2 FNORD (rif. 06, 08, 12): un RAGNO di chitina (cefalotorace e addome), costole d'ossa, otto zampe, le uova sotto.
 	USceneComponent* R = NewObject<USceneComponent>(this);
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
 	Cap.Guns.Reset();
 	Cap.Hangars.Reset();
+	const FRotator Z = FRotator::ZeroRotator;
 	if (Cap.Side == 0)
 	{
-		const FLinearColor C(0.13f, 0.025f, 0.02f), Dark(0.05f, 0.012f, 0.01f), Iron(0.06f, 0.055f, 0.06f);
-		const FLinearColor Glow(1.f, 0.3f, 0.08f), Bone(0.9f, 0.85f, 0.78f), Red(1.f, 0.08f, 0.04f);
-		const float L = 64000.f;
-		// lo scafo a punta di freccia
-		Box(R, FVector(-2000, 0, 0), FVector(L * 0.8f, 9000, 5200), C);
-		Box(R, FVector(L * 0.4f + 5000, 0, -300), FVector(9000, 9000, 15000), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));
-		Box(R, FVector(-3000, 0, -3800), FVector(L * 0.7f, 4200, 2600), Dark);                                   // la chiglia
-		for (int32 k = 0; k < 6; ++k) { Box(R, FVector(-20000 + k * 7000.f, 0, -6200), FVector(1400, 1400, 3200), Iron, 0.f, FRotator(180, 0, 0), TEXT("Cone")); }   // le spine sotto
-		// i due HANGAR ai fianchi: lunghi, con la bocca accesa davanti (da li' escono i caccia rossi)
+		const FLinearColor C(0.13f, 0.025f, 0.02f), Dark(0.05f, 0.012f, 0.01f), Iron(0.06f, 0.055f, 0.06f), Glow(1.f, 0.3f, 0.08f);
+		Box(R, FVector(0, 0, 0), FVector(50000, 14000, 11000), C, 0.f, Z, TEXT("Sphere"));                    // la fusoliera
+		Box(R, FVector(-15000, 0, 0), FVector(24000, 12000, 9000), Dark, 0.f, Z, TEXT("Sphere"));             // la poppa
+		Box(R, FVector(21000, 0, 0), FVector(11500, 11500, 5000), Iron, 0.f, FRotator(90, 0, 0), TEXT("Cylinder"));   // l'orbita dell'occhio
+		Box(R, FVector(-4000, 0, 5200), FVector(30000, 3000, 2000), Dark);                                     // la cresta
+		Box(R, FVector(-2000, 0, -5000), FVector(36000, 4000, 2400), Dark);                                    // la chiglia
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			Box(R, FVector(-4000, s * 8200.f, -400), FVector(L * 0.55f, 5000, 3800), C * 1.15f);
-			Box(R, FVector(L * 0.275f - 4000 + 600.f, s * 8200.f, -400), FVector(1400, 5000, 3800), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));
-			Box(R, FVector(L * 0.275f - 4000 - 300.f, s * 8200.f, -700), FVector(400, 3800, 2500), Glow, 8.f);   // la bocca dell'hangar
-			Cap.Hangars.Add(FVector(L * 0.275f - 4000 + 2500.f, s * 8200.f, -700));
-			Box(R, FVector(-4000, s * 10720.f, -400), FVector(L * 0.5f, 60, 300), Glow, 6.f);                       // la fascia rossa
-			Box(R, FVector(-2000, s * 4520.f, 1200), FVector(L * 0.7f, 60, 260), Red, 5.f);
-			for (int32 i = 0; i < 7; ++i) { Box(R, FVector(-22000 + i * 6000.f, s * 4530.f, -1000), FVector(3000, 60, 200), Glow, 4.f); }   // gli oblo'
+			Box(R, FVector(-2000, s * 7600.f, -1500), FVector(26000, 4400, 4400), C * 1.15f);                 // gli HANGAR ai fianchi
+			Box(R, FVector(11200, s * 7600.f, -1500), FVector(400, 3400, 2600), Glow, 8.f);                    // la bocca accesa
+			Cap.Hangars.Add(FVector(13000, s * 7600.f, -1500));
+			Box(R, FVector(-2000, s * 9850.f, -1500), FVector(24000, 60, 300), Glow, 6.f);
+			for (int32 i = 0; i < 6; ++i) { Box(R, FVector(-14000 + i * 5000.f, s * 6950.f, 800), FVector(2400, 60, 200), Glow, 4.f); }   // gli oblo'
 		}
-		// la ziqqurat dei ponti, la torre, e l'OCCHIO in cima
-		Box(R, FVector(-6000, 0, 4000), FVector(30000, 7000, 3000), C * 1.25f);
-		Box(R, FVector(-9000, 0, 7000), FVector(19000, 5200, 3000), C);
-		Box(R, FVector(-12000, 0, 10500), FVector(6000, 3600, 4400), Iron);
-		Box(R, FVector(-12000, 0, 16500), FVector(1000, 1000, 7000), Iron, 0.f, FRotator::ZeroRotator, TEXT("Cone"));
-		Box(R, FVector(-8600, 0, 12600), FVector(4200, 4600, 4600), Bone, 0.4f, FRotator::ZeroRotator, TEXT("Sphere"));   // il bianco dell'occhio
-		Box(R, FVector(-6750, 0, 12600), FVector(900, 2700, 2700), Red, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));      // l'iride che brucia
-		Box(R, FVector(-6400, 0, 12600), FVector(500, 900, 1600), FLinearColor(0.01f, 0.01f, 0.01f), 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		// le torrette sul dorso e ai lati
-		for (int32 i = 0; i < 8; ++i)
-		{
-			const float X = -22000.f + i * 6200.f;
-			const float Z = i < 3 || i > 6 ? 2900.f : 5600.f;
-			const float Y = (i % 2 ? 1.f : -1.f) * 2200.f;
-			Box(R, FVector(X, Y, Z + 300.f), FVector(2200, 2200, 900), Iron, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			Cyl(R, FVector(X + 2000, Y - 350.f, Z + 500.f), 3000.f, 300.f, Iron);
-			Cyl(R, FVector(X + 2000, Y + 350.f, Z + 500.f), 3000.f, 300.f, Iron);
-			Cap.Guns.Add(FVector(X + 3600, Y, Z + 500.f));
-		}
-		// i motori
-		for (int32 e = 0; e < 3; ++e)
-		{
-			const float Y = (e - 1) * 3000.f;
-			Cyl(R, FVector(-L * 0.4f - 3200.f, Y, 0), 4000.f, 2600.f, Iron);
-			Cyl(R, FVector(-L * 0.4f - 5300.f, Y, 0), 300.f, 2300.f, Glow, 40.f);
-		}
+		Cap.Guns.Add(FVector(25000, 0, 0));
 		Cap.HangarDir = FVector(1.f, 0.f, -0.05f);
 	}
 	else if (Cap.Side == 1)
 	{
-		// (colori veri: per l'angelo non si schiarisce, se no l'oro diventa bianco come il marmo)
-		const FLinearColor Marble(0.62f, 0.6f, 0.56f), Robe(0.8f, 0.78f, 0.72f), Gold(0.85f, 0.52f, 0.1f), Light(1.f, 0.9f, 0.55f), Sky(0.45f, 0.8f, 1.f);
-		// il corpo: il busto, la corazza d'oro, la veste che si allunga dietro
-		Box(R, FVector(0, 0, 0), FVector(17000, 9500, 6200), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
-		Box(R, FVector(2500, 0, -1200), FVector(11000, 8000, 4200), Gold, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);
-		Box(R, FVector(-15000, 0, -400), FVector(10000, 8600, 24000), Robe, 0.f, FRotator(90, 0, 0), TEXT("Cone"), 0.2f);
-		for (int32 k = 0; k < 4; ++k) { Box(R, FVector(-12000 - k * 4000.f, 0, -400), FVector(500, 8200 - k * 1500.f, 7200 - k * 1300.f), Gold, 0.6f, FRotator::ZeroRotator, TEXT("Cylinder")); }   // le fasce d'oro della veste
-		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(-27500, s * 1300.f, -700), FVector(3000, 1300, 900), Gold, 0.4f); }   // i piedi
-		// la testa, l'elmo d'oro, gli occhi di luce
-		Box(R, FVector(12800, 0, 1400), FVector(6200, 5200, 5800), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
-		Box(R, FVector(11800, 0, 3400), FVector(5400, 5600, 2800), Gold, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);
-		Box(R, FVector(10300, 0, 4800), FVector(4000, 600, 2600), Gold, 1.f, FRotator(-20, 0, 0));          // la cresta dell'elmo
-		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(15600, s * 1250.f, 1700), FVector(500, 1000, 500), Sky, 30.f, FRotator::ZeroRotator, TEXT("Sphere")); Cap.Guns.Add(FVector(16000, s * 1250.f, 1700)); }
-		// l'AUREOLA: un cerchio di luce attorno alla testa
-		for (int32 a = 0; a < 28; ++a)
-		{
-			const float A = a * 2.f * PI / 28.f;
-			Box(R, FVector(10500, FMath::Cos(A) * 6200.f, 1400 + FMath::Sin(A) * 6200.f), FVector(1100, 1100, 1100), Light, 18.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		}
-		// le braccia tese in avanti, le mani, la LANCIA (il cannone di luce)
+		// (colori veri: per i Fedeli non si schiarisce, se no l'oro diventa bianco come il marmo)
+		const FLinearColor Marble(0.62f, 0.6f, 0.56f), Gold(0.85f, 0.52f, 0.1f), Light(1.f, 0.9f, 0.55f), Sky(0.45f, 0.8f, 1.f);
+		Box(R, FVector(0, 0, 0), FVector(52000, 11000, 8000), Marble, 0.f, Z, TEXT("Sphere"), 0.3f);
+		Box(R, FVector(27000, 0, 0), FVector(5000, 5000, 9000), Marble, 0.f, FRotator(-90, 0, 0), TEXT("Cone"), 0.3f);   // la prua affilata
+		Box(R, FVector(-19000, 0, 500), FVector(16000, 9000, 6500), Marble * 0.9f, 0.f, Z, TEXT("Sphere"), 0.3f);
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			Box(R, FVector(4500, s * 4800.f, 600), FVector(4200, 4000, 3600), Gold, 0.3f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);   // le spalline
-			Cyl(R, FVector(10500, s * 3700.f, -1800), 13000.f, 2200.f, Marble, 0.f, FRotator(-12, s * -10.f, 0), 0.3f);
-			Box(R, FVector(17000, s * 2400.f, -3200), FVector(2600, 2300, 2300), Marble, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.3f);
+			Box(R, FVector(0, s * 5300.f, 0), FVector(38000, 300, 500), Gold, 0.6f, Z, TEXT("Cube"), 0.9f);
+			for (int32 i = 0; i < 5; ++i) { Box(R, FVector(-12000 + i * 6000.f, s * 5150.f, 1300), FVector(2000, 60, 300), Sky, 6.f); }
 		}
-		Cyl(R, FVector(8000, 0, -3400), 34000.f, 900.f, Gold, 1.5f, FRotator::ZeroRotator, 1.f);
-		Box(R, FVector(27000, 0, -3400), FVector(2400, 1000, 6000), Light, 25.f, FRotator(-90, 0, 0), TEXT("Cone"));   // la punta che brilla
-		Cap.Guns.Add(FVector(29500, 0, -3400));
-		// LE ALI: penne bianche a ventaglio, l'orlo d'oro, le punte accese
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			for (int32 k = 0; k < 7; ++k)
-			{
-				const float Back = -2000.f - k * 2600.f;
-				const float Out = 12000.f + k * 1700.f;
-				const float Len = 27000.f - k * 1800.f;
-				const float Yaw = s * (14.f + k * 9.f);
-				const FVector At(Back - FMath::Sin(FMath::DegreesToRadians(FMath::Abs(Yaw))) * Len * 0.3f, s * Out, 3200.f + k * 500.f);
-				Box(R, At, FVector(4200.f - k * 250.f, Len, 600), Robe, 0.f, FRotator(0, -Yaw * 0.5f, s * (12.f + k * 3.f)), TEXT("Cube"), 0.2f);
-				Box(R, At + FVector(1900.f - k * 120.f, 0, 300), FVector(300, Len, 200), Gold, 1.f, FRotator(0, -Yaw * 0.5f, s * (12.f + k * 3.f)));
-				const FVector Tip = At + FRotator(0, -Yaw * 0.5f, 0).RotateVector(FVector(0, s * Len * 0.5f, 0)) + FVector(0, 0, Len * 0.5f * FMath::Sin(FMath::DegreesToRadians(12.f + k * 3.f)));
-				Box(R, Tip, FVector(1600, 1600, 1600), Light, 14.f, FRotator::ZeroRotator, TEXT("Sphere"));
-				if (k % 2 == 0) { Cap.Guns.Add(Tip); }
-			}
-		}
-		// la luce dietro le spalle (i "motori")
-		for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(-4000, s * 3000.f, 2600), FVector(3600, 3600, 3600), Light, 30.f, FRotator::ZeroRotator, TEXT("Sphere")); }
-		// L'HANGAR: la luce nel petto, sotto la corazza (escono le ossa celesti)
-		Box(R, FVector(3000, 0, -3700), FVector(6000, 3600, 400), Light, 10.f);
-		Cap.Hangars.Add(FVector(4000, 0, -5200));
+		Box(R, FVector(0, 0, 3900), FVector(30000, 1200, 300), Gold, 0.6f, Z, TEXT("Cube"), 0.9f);
+		Box(R, FVector(4000, 0, -3900), FVector(8000, 3600, 400), Light, 10.f);                                // L'HANGAR: la luce nella pancia
+		Cap.Hangars.Add(FVector(5000, 0, -5500));
+		Cap.Guns.Add(FVector(29000, 0, 0));
 		Cap.HangarDir = FVector(0.8f, 0.f, -0.6f);
 	}
 	else
 	{
-		const FLinearColor Skin(0.035f, 0.085f, 0.05f), Belly(0.32f, 0.4f, 0.28f), Glow(0.35f, 1.f, 0.25f), Eye(0.9f, 0.95f, 0.5f), Black(0.01f, 0.015f, 0.01f);
-		// LA TESTA, enorme, con la bocca e i fanoni accesi
-		Box(R, FVector(44000, 0, 0), FVector(28000, 16000, 14500), Skin, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
-		Box(R, FVector(46000, 0, -3600), FVector(24000, 14500, 7000), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
-		Box(R, FVector(49000, 0, -1800), FVector(18000, 14800, 500), Black, 0.f, FRotator(4, 0, 0));      // la bocca
-		for (int32 k = 0; k < 9; ++k) { Box(R, FVector(42000 + k * 1700.f, 0, -2400), FVector(300, 14000 - k * 600.f, 1000), Glow, 4.f); }   // i fanoni
-		// GLI OCCHI: da qui partono i raggi
-		for (int32 s = -1; s <= 1; s += 2)
+		const FLinearColor Skin(0.035f, 0.085f, 0.05f), Dark(0.02f, 0.05f, 0.028f), Glow(0.35f, 1.f, 0.25f);
+		Box(R, FVector(12000, 0, 0), FVector(24000, 15000, 9000), Skin, 0.f, Z, TEXT("Sphere"), 0.2f);        // il cefalotorace
+		Box(R, FVector(-13000, 0, 1000), FVector(30000, 22000, 16000), Dark, 0.f, Z, TEXT("Sphere"), 0.2f);   // l'addome
+		Box(R, FVector(1000, 0, 300), FVector(6000, 8000, 6000), Skin, 0.f, Z, TEXT("Sphere"), 0.2f);         // la vita
+		for (int32 k = 0; k < 6; ++k)
 		{
-			Box(R, FVector(47500, s * 7300.f, 1600), FVector(3600, 2400, 3600), Eye, 2.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			Box(R, FVector(48300, s * 8300.f, 1600), FVector(1600, 1000, 1800), Glow, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			Cap.Guns.Add(FVector(49000, s * 8600.f, 1600));
+			for (int32 s = -1; s <= 1; s += 2) { Box(R, FVector(-22000 + k * 3800.f, s * (7000.f - FMath::Abs(k - 2.5f) * 600.f), 4500), FVector(900, 900, 900), Glow, 12.f, Z, TEXT("Sphere")); }
 		}
-		// IL CORPO INFINITO: segmenti che si stringono verso la coda, la pancia chiara, le macchie che brillano, le spine
-		const int32 Seg = 14;
-		for (int32 k = 0; k < Seg; ++k)
-		{
-			const float X = 30000.f - k * 6800.f;
-			const float D = 15500.f * (1.f - 0.055f * k);
-			Box(R, FVector(X, 0, 0), FVector(9500, D, D * 0.88f), Skin, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
-			Box(R, FVector(X, 0, -D * 0.28f), FVector(9000, D * 0.8f, D * 0.42f), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
-			for (int32 s = -1; s <= 1; s += 2)
-			{
-				Box(R, FVector(X + 1500.f, s * D * 0.47f, D * 0.08f), FVector(900, 900, 900), Glow, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
-				Box(R, FVector(X - 1800.f, s * D * 0.44f, -D * 0.06f), FVector(600, 600, 600), Glow, 9.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			}
-			if (k % 2 == 0 && k < Seg - 2) { Box(R, FVector(X, 0, D * 0.46f + 1200.f), FVector(1600, 1600, 3200), Black, 0.f, FRotator::ZeroRotator, TEXT("Cone")); Box(R, FVector(X, 0, D * 0.46f + 2900.f), FVector(600, 600, 600), Glow, 15.f, FRotator::ZeroRotator, TEXT("Sphere")); }
-		}
-		// le pinne e la coda
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Box(R, FVector(24000, s * 12500.f, -4500), FVector(12000, 15000, 700), Skin * 1.2f, 0.f, FRotator(0, s * -25.f, s * -20.f));
-			Box(R, FVector(24000, s * 12500.f, -4100), FVector(12500, 200, 300), Glow, 6.f, FRotator(0, s * -25.f, s * -20.f));
-			Box(R, FVector(-68000, s * 9000.f, 0), FVector(9000, 17000, 800), Skin, 0.f, FRotator(0, s * 28.f, 0));
-			Box(R, FVector(-71000, s * 12500.f, 0), FVector(1800, 1800, 1800), Glow, 14.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		}
-		Cyl(R, FVector(-63000, 0, 0), 8000.f, 4200.f, Skin);
-		// LA BOCCA DELL'HANGAR sotto la pancia
-		Box(R, FVector(20000, 0, -7600), FVector(9000, 4200, 500), Glow, 7.f);
-		Cap.Hangars.Add(FVector(20000, 0, -9000));
+		Box(R, FVector(-13000, 0, 8900), FVector(20000, 800, 300), Glow, 6.f);
+		Box(R, FVector(-12000, 0, -6900), FVector(7000, 4000, 400), Glow, 7.f);                               // LA BOCCA DELL'HANGAR sotto
+		Cap.Hangars.Add(FVector(-12000, 0, -8800));
+		Cap.Guns.Add(FVector(25000, 0, 0));
 		Cap.HangarDir = FVector(0.6f, 0.f, -0.8f);
 	}
 	return R;
@@ -388,6 +294,7 @@ bool AEyeSkyWar::RayHit(const FVector& Start, const FVector& Dir, float MaxDist,
 	};
 	for (const FEyeFighter& F : Fighters) { if (F.Respawn <= 0.f && F.Root) { Try(F.Root, 3000.f); } }
 	for (const FEyeCapital& C : Capitals) { if (C.Root) { Try(C.Root, 40000.f); } }
+	for (const FEyeCapital& C : Capitals) { if (C.Root && !C.bSinking && EyeCruiser::Ray(C.Parts, Start, Dir, Best)) { bAny = true; } }   // (Claude di Simo) anche i pezzi
 	for (const FEyeLander& L : Landers) { if (L.State != 0 && L.Root) { Try(L.Root, 9000.f); } }
 	if (bAny) { OutHit = Start + Dir * Best; }
 	return bAny;
@@ -512,6 +419,8 @@ void AEyeSkyWar::BeginPlay()
 			UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
 			HollowCapital(C);   // (Claude di Simo) vuoto dentro, a piani: ci si entra rompendo la parete
 		}
+		// (Claude di Simo) i pezzi fatti in Blender sopra lo scafo (dopo i cubetti: loro non diventano cubetti)
+		if (EyeCruiser::Build(this, C.Root, s, C.Parts)) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 	}
 	// le navi da sbarco: una per flotta, in orbita finche' non tocca a loro
 	for (int32 s = 0; s < 2; ++s)
@@ -540,7 +449,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		FEyeCapital& C = Capitals[i];
 		if (!C.Root) { continue; }
 		// derivano piano, si girano attorno
-		if (!C.bHeld) { C.Yaw += Dt * 0.6f * (C.Side == 1 ? -1.f : 1.f); }
+		if (!C.bHeld && C.CallT <= 0.f) { C.Yaw += Dt * 0.6f * (C.Side == 1 ? -1.f : 1.f); }
 		const FVector Drift(FMath::Sin(Time * 0.01f + i) * 15000.f, FMath::Cos(Time * 0.013f + i) * 15000.f, FMath::Sin(Time * 0.05f + i) * 1500.f);
 		FVector Pos = FVector(Center.X, Center.Y, PlayerPos.Z) + C.Offset + Drift;
 		FRotator Rot(FMath::Sin(Time * 0.07f + i) * 1.5f, C.Yaw, FMath::Sin(Time * 0.05f + i * 2.f) * 2.f);
@@ -556,6 +465,18 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			const float K = FMath::SmoothStep(0.f, 1.f, C.CallBlend);
 			const FVector Over = C.CallPos + FVector(FMath::Sin(Time * 0.02f + i) * 6000.f, FMath::Cos(Time * 0.02f + i) * 6000.f, 0.f);
 			Pos = FMath::Lerp(Pos, Over, K);
+			// (Claude di Simo) ATTERRA E DIVENTA UN CARRO ARMATO IMMENSO: arrivato, scende in citta' (cingoli o zampe escono dallo
+			// scafo), avanza piano schiacciando i palazzi; gli ultimi 30 s riparte e torna nave
+			const float LandK = C.CallT > 0.f && C.Parts.Parts.Num() > 0 ? FMath::Clamp((105.f - C.CallT) / 15.f, 0.f, 1.f) * FMath::Clamp((C.CallT - 15.f) / 15.f, 0.f, 1.f) : 0.f;
+			if (LandK > 0.f && !C.bSinking)
+			{
+				const FVector Crawl = C.CallPos + FRotator(0.f, Rot.Yaw, 0.f).Vector() * FMath::Clamp(105.f - C.CallT, 0.f, 90.f) * 250.f;
+				const float L = FMath::SmoothStep(0.f, 1.f, LandK);
+				Pos = FMath::Lerp(Pos, FVector(Crawl.X, Crawl.Y, CapGround(C, Crawl, Rot.Yaw) + C.Parts.GroundOff), L);
+				Rot.Pitch *= 1.f - L;
+				Rot.Roll *= 1.f - L;
+				if (L > 0.99f && !bNetCopy) { CrushAhead(C, Pos, Rot, FVector::Dist2D(Pos, C.PartsLastPos), false); }
+			}
 			// sul server: le bordate sui nemici della citta' (bombardamenti veri sulle caserme e sulle truppe)
 			C.CallFire -= Dt;
 			if (C.CallT > 0.f && K > 0.95f && C.CallFire <= 0.f && !EyeNet::IsClient(this))
@@ -578,7 +499,11 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		{
 			const float D = FVector::Dist(PlayerPos, C.bHeld ? C.HeldPos : Pos);
 			const float DAll = FMath::Min(D, NearestPlayer(C.bHeld ? C.HeldPos : Pos));   // (Claude di Simo) in rete: anche per chi e' entrato
-			if (!C.bHeld && !C.bSinking && (((bPlayerFlying || D < 80000.f) && D < 200000.f) || DAll < 120000.f)) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
+			// (Claude di Simo) in missione la sovrastruttura (Space/EyeTerraSpace) si toglie, se non c'e' nessuno sopra
+			if (C.CallT > 0.f && C.bDeck && !C.bSinking && !bNetCopy && !AnyoneAboard(i)) { if (AEyeSpacePirateShip* Old = CapitalInside(this, i)) { Old->Destroy(); } ClearDeck(i); }
+			const bool bMission = C.CallT > 0.f && !C.bSinking && !C.bDeck && !AnyoneAboard(i);   // (Claude di Simo) chiamato dal generale: va, atterra, non aspetta
+			if (bMission) { C.bHeld = false; }
+			else if (!C.bHeld && !C.bSinking && (((bPlayerFlying || D < 80000.f) && D < 200000.f) || DAll < 120000.f)) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
 			else if (C.bHeld && !C.bSinking && DAll > 400000.f && !C.bDeck) { C.bHeld = false; }
 			// (Claude di Manu) fermo per te: si raddrizza piano, prua lungo X (cosi' la sovrastruttura col ponte si posa dritta)
 			if (C.bHeld && !C.bSinking && !C.bDeck && !AnyoneAboard(i))   // (Claude di Simo) non si gira con qualcuno dentro
@@ -590,6 +515,8 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			}
 			if (C.bHeld) { Pos = C.HeldPos; Rot = C.HeldRot; }
 		}
+		// (Claude di Simo) mai dentro il suolo: al minimo, posato sui cingoli / sulle zampe
+		if (!C.bSinking && C.Parts.Parts.Num() > 0) { Pos.Z = FMath::Max(Pos.Z, CapGround(C, Pos, Rot.Yaw) + C.Parts.GroundOff); }
 		if (C.bSinking)
 		{
 			// (Edward) colpita a morte: si inclina e precipita fumando, poi un'altra prende il suo posto
@@ -636,6 +563,8 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.bCrashed = false;
 				C.SinkT = 0.f;
 				C.HP = 30.f;
+				EyeCruiser::Restore(C.Parts, C.Root);   // (Claude di Simo) i pezzi tornano
+				if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
 				C.bDeck = false;   // (Claude di Manu) torna intero: la sovrastruttura se n'e' andata con lui
 				C.DeckCarved.Empty();
@@ -682,7 +611,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 					FX->Smoke(To, 1, 2400.f, FLinearColor(0.04f, 0.035f, 0.03f), 12.f, 200.f);
 					// (Edward) le bordate lasciano buchi veri nello scafo dell'altra (a blocchi); (Claude di Manu) e la buttano giu':
 					// ogni colpo a segno toglie vita, finche' l'incrociatore nemico precipita (poi ne arriva un altro)
-					if (!bNetCopy) { HurtCapital(Foe, To, 900.f, 0.3f); }
+					if (!bNetCopy) { bAIShot = true; HurtCapital(Foe, To, 650.f, 0.3f); bAIShot = false; }
 				}
 			}
 		}
@@ -1206,6 +1135,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	if (bNetCopy)
 	{
 		ClientSync(Dt, PlayerPos);
+		UpdateParts(Dt);
 		UpdateFlak(Dt, PlayerPos);
 		if (Player && Player->IsReady()) { UpdateShells(Dt, PlayerPos); }
 		return;
@@ -1217,6 +1147,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		bPlayerFlying = Player && (AEyeWingShip::PilotedBy(Player) || (FlyB && FlyB->IsFlying()));   // (Claude di Simo)
 	}
 	UpdateCapitals(Dt, BattleCenter, PlayerPos);
+	UpdateParts(Dt);
 	if (Player && Player->IsReady())
 	{
 		UpdateShells(Dt, PlayerPos);
@@ -1314,7 +1245,8 @@ int32 AEyeSkyWar::FindCapitalNear(const FVector& P, float MaxDist) const
 		const FVector Lo = C.Hull.Min * FVector(0.9f, 0.5f, 0.6f), Hi = C.Hull.Max * FVector(0.9f, 0.5f, 0.6f);
 		const FVector Q(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
 		const float D = FVector::Dist(L, Q);
-		if (D < BestD) { BestD = D; Best = i; }
+		const float DP = EyeCruiser::Dist(C.Parts, P);   // (Claude di Simo) anche i pezzi fuori dallo scafo
+		if (FMath::Min(D, DP) < BestD) { BestD = FMath::Min(D, DP); Best = i; }
 	}
 	return Best;
 }
@@ -1340,6 +1272,7 @@ void AEyeSkyWar::BlowCapital(int32 i)
 	}
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Blast(At, 6000.f, true); }
 	if (!bNetCopy) { SendHit(1, i, C.Root, At, 6000.f); }
+	if (!bNetCopy) { for (int32 k = 0; k < 3 && C.Parts.Parts.Num(); ++k) { EyeCruiser::Break(C.Parts, FMath::RandRange(0, C.Parts.Parts.Num() - 1), C.Root, true); } }   // (Claude di Simo)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), At, 1.f, 0.35f, 800000.f); }
 	AEyeSurvivor::Shake(this, At, 1.f, 120000.f);
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(FString::Printf(TEXT("IL REATTORE E' SALTATO: %s PRECIPITA!"), CapitalName(C.Side)), 5.f, true); }
@@ -1377,7 +1310,7 @@ void AEyeSkyWar::TakeCommand(int32 i, AEyeSurvivor* P)
 	GCmdAge = 0.f;
 	P->SetRiding(true);
 	P->SetView(C.HeldRot.Yaw, -10.f);
-	P->ShowMessage(TEXT("LA CORAZZATA E' TUA! W/S VELOCITA', A/D ROTTA, SPAZIO/CTRL QUOTA, MOUSE GUARDA, CLIC BORDATA, F LASCI IL COMANDO"), 7.f, true);
+	P->ShowMessage(TEXT("LA CORAZZATA E' TUA! W/S VELOCITA', A/D ROTTA, SPAZIO/CTRL QUOTA (CTRL FINO A TERRA: DIVENTA UN CARRO ARMATO), MOUSE GUARDA, CLIC BORDATA, F LASCI"), 7.f, true);
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: corazzata %d guidata dal giocatore"), i);
 	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapCommand(i, true); } }   // (Claude di Simo) chi ospita non la muove piu'
 }
@@ -1409,15 +1342,28 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 	if (!bMenu && GCmdAge > 0.5f && PC->WasInputKeyJustPressed(EKeys::F)) { Pos = C.HeldPos; Rot = C.HeldRot; LeaveCommand(); return; }
 	auto Key = [&](const FKey& K) { return !bMenu && PC->IsInputKeyDown(K); };
 	// la rotta: si gira piano (600 m di ferro), la velocita' sale e scende piano
-	const float Want = (Key(EKeys::W) || DbgFwd > 0.f) ? 6000.f : (Key(EKeys::S) ? -1500.f : CmdSpeed);
+	// (Claude di Simo) A TERRA E' UN CARRO ARMATO IMMENSO: piu' lento, gira di piu', segue il suolo e schiaccia i palazzi
+	const bool bTank = C.Parts.Parts.Num() > 0 && C.Parts.Ground > 0.97f;
+	if (bTank && !bCmdTank) { P->ShowMessage(TEXT("A TERRA: SEI UN CARRO ARMATO IMMENSO! W/S AVANTI E INDIETRO, A/D GIRI, CLIC SPARI, SPAZIO RIPARTI IN VOLO"), 6.f, true); }
+	if (!bTank && bCmdTank) { P->ShowMessage(TEXT("IN VOLO: TORNA NAVE"), 3.f, true); }
+	bCmdTank = bTank;
+	const float Want = (Key(EKeys::W) || DbgFwd > 0.f) ? (bTank ? 2500.f : 6000.f) : ((Key(EKeys::S) || DbgFwd < 0.f) ? (bTank ? -1000.f : -1500.f) : CmdSpeed);
 	CmdSpeed = FMath::FInterpConstantTo(CmdSpeed, Want, Dt, 900.f);
-	C.HeldRot.Yaw += ((Key(EKeys::D) ? 1.f : 0.f) - (Key(EKeys::A) ? 1.f : 0.f) + DbgTurn) * 7.f * Dt;
+	C.HeldRot.Yaw += ((Key(EKeys::D) ? 1.f : 0.f) - (Key(EKeys::A) ? 1.f : 0.f) + DbgTurn) * (bTank ? 10.f : 7.f) * Dt;
 	C.HeldRot.Pitch = FMath::FInterpTo(C.HeldRot.Pitch, 0.f, Dt, 1.f);
 	C.HeldRot.Roll = FMath::FInterpTo(C.HeldRot.Roll, ((Key(EKeys::A) ? 1.f : 0.f) - (Key(EKeys::D) ? 1.f : 0.f)) * 3.f, Dt, 1.f);
 	const FVector Old = C.HeldPos;
 	C.HeldPos += FRotator(0.f, C.HeldRot.Yaw, 0.f).Vector() * CmdSpeed * Dt;
-	C.HeldPos.Z += ((Key(EKeys::SpaceBar) ? 1.f : 0.f) - (Key(EKeys::LeftControl) ? 1.f : 0.f)) * 1800.f * Dt;
-	if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { C.HeldPos.Z = FMath::Max(C.HeldPos.Z, VW->GroundZ(C.HeldPos) + 20000.f); }   // non sotto i 200 m
+	const float Up = FMath::Clamp((Key(EKeys::SpaceBar) ? 1.f : 0.f) - (Key(EKeys::LeftControl) ? 1.f : 0.f) + DbgUp, -1.f, 1.f);
+	C.HeldPos.Z += Up * (Up > 0.f ? 2500.f : 4000.f) * Dt;
+	{
+		// (Claude di Simo) si scende fino al suolo: sotto i 250 m escono cingoli / zampe, posata e' un carro armato
+		float Slope = 0.f;
+		const float Rest = CapGround(C, C.HeldPos, C.HeldRot.Yaw, &Slope) + (C.Parts.Parts.Num() ? C.Parts.GroundOff : 20000.f);
+		C.HeldPos.Z = FMath::Max(C.HeldPos.Z, Rest);
+		if (bTank && Up <= 0.f) { C.HeldPos.Z = FMath::FInterpTo(C.HeldPos.Z, Rest, Dt, 3.f); C.HeldRot.Pitch = FMath::FInterpTo(C.HeldRot.Pitch, Slope, Dt, 2.f); C.HeldRot.Roll = 0.f; }
+		if (bTank) { CrushAhead(C, C.HeldPos, C.HeldRot, FVector::Dist2D(C.HeldPos, Old), CmdSpeed < 0.f); }
+	}
 	Pos = C.HeldPos;
 	Rot = C.HeldRot;
 	if (C.bHasSeat) { C.Root->SetWorldLocationAndRotation(Pos, Rot); P->Teleport(GetSeatWorld(i) + FVector(0.f, 0.f, 90.f)); }   // (Claude di Simo) seduto in plancia, dentro lo scafo
@@ -1555,8 +1501,10 @@ void AEyeSkyWar::HurtCapital(int32 i, const FVector& At, float Radius, float Dam
 	if (M) { M->Blast(At, Radius, true); }
 	SendHit(1, i, C.Root, At, Radius);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
+	// (Claude di Simo) i pezzi vicini al colpo (torrette, motori, ponte, ali...): finita la vita saltano e cadono
+	if (!bNetCopy) { const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, Radius, Damage * (bAIShot ? 0.35f : 2.f)); if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } } }
 	C.HP -= Damage;
-	if (C.HP <= 0.f || (M && M->Intact() < 0.8f))
+	if (C.HP <= 0.f || (M && M->Intact() < 0.65f))
 	{
 		C.HP = 0.f;
 		C.bSinking = true;
@@ -1625,7 +1573,7 @@ bool AEyeSkyWar::IsDeckReady(int32 i) const
 {
 	if (!Capitals.IsValidIndex(i)) { return false; }
 	const FEyeCapital& C = Capitals[i];
-	if (!C.Root || C.bSinking || CommandCap == i || (!bNetCopy && !C.bHeld)) { return false; }
+	if (!C.Root || C.bSinking || CommandCap == i || (!bNetCopy && !C.bHeld) || C.CallT > 0.f) { return false; }   // (Claude di Simo) in missione no
 	if (C.bDeck) { return true; }
 	// dritto davvero (in rete chi entra guarda lo scafo come glielo manda chi ospita)
 	const FRotator R = C.Root->GetComponentRotation();
@@ -1752,7 +1700,7 @@ void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
 		const float Len = C.Hull.GetSize().X;
 		const float Ph = FMath::Fmod(T, 6.f);
 		const FVector Ctr = X.TransformPosition(C.Hull.GetCenter());
-		const FVector Eye = Ph < 3.f ? X.TransformPosition(C.Hull.GetCenter() + FVector(Len * 0.15f, -Len * 0.95f, Len * 0.25f)) : X.TransformPosition(FVector(C.Hull.Max.X + Len * 0.45f, -Len * 0.55f, Len * 0.1f));
+		const FVector Eye = Ph < 3.f ? X.TransformPosition(C.Hull.GetCenter() + FVector(Len * 0.1f, -Len * 0.6f, Len * 0.15f)) : X.TransformPosition(FVector(C.Hull.Max.X + Len * 0.3f, -Len * 0.35f, Len * 0.08f));
 		Cam(Eye, Ctr);
 		const int32 Want = Ci * 2 + (Ph < 3.f ? 0 : 1);
 		if (Step == Want && FMath::Fmod(Ph, 3.f) > 2.2f)
@@ -1797,7 +1745,75 @@ void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
 		if (T > 23.f) { Shot(TEXT("EyeCruiser_chiamati")); ++CruiserTestStep; }
 		return;
 	}
-	if (Step == 10 && T > 26.f) { FPlatformMisc::RequestExit(false); }
+	// (Claude di Simo) 10: i pezzi saltano (due torrette e un'ala dell'incrociatore rosso) e cadono
+	if (Step == 10 && T > 26.f)
+	{
+		FEyeCapital& C = Capitals[0];
+		int32 Hits = 0;
+		for (int32 p = 0; p < C.Parts.Parts.Num() && Hits < 3; ++p)
+		{
+			const EyeCruiser::FPart& Pt = C.Parts.Parts[p];
+			if (Pt.bGone || !Pt.C || (Pt.Kind != EyeCruiser::EPart::Turret && Pt.Kind != EyeCruiser::EPart::Wing)) { continue; }
+			const FVector At = Pt.C->Bounds.Origin;
+			for (int32 k = 0; k < 8 && !Pt.bGone; ++k) { HurtCapital(0, At, 1600.f, 1.5f); }
+			++Hits;
+		}
+		C.HP = 30.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: colpiti %d pezzi, ne restano %d su %d, cannoni %d"), Hits, GetCapitalParts(0, true), GetCapitalParts(0, false), C.Guns.Num());
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 11 && T > 27.5f)
+	{
+		const FEyeCapital& C = Capitals[0];
+		const FTransform X = C.Root->GetComponentTransform();
+		Cam(X.TransformPosition(FVector(6000.f, -60000.f, 15000.f)), X.TransformPosition(FVector(-2000.f, 0.f, -6000.f)));
+		if (T > 29.f) { Shot(TEXT("EyeCruiser_rotto")); ++CruiserTestStep; }
+		return;
+	}
+	// 12..14: chiamati sopra di te, atterrano e diventano CARRI ARMATI: uno per uno da terra, di fianco
+	if (Step >= 12 && Step <= 14 && T > 52.f + (Step - 12) * 3.f)
+	{
+		const int32 Ci2 = Step - 12;
+		const FEyeCapital& C = Capitals[Ci2];
+		const FTransform X = C.Root->GetComponentTransform();
+		const float Len = C.Hull.GetSize().X;
+		Cam(X.TransformPosition(FVector(Len * 0.2f, -Len * 0.55f, -C.Parts.GroundOff + 3000.f)), X.TransformPosition(FVector(0.f, 0.f, -C.Parts.GroundOff * 0.5f)));
+		if (T > 53.5f + (Step - 12) * 3.f)
+		{
+			Shot(FString::Printf(TEXT("EyeCruiser_carro_%d"), Ci2));
+			UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: %s a terra %.2f, quota %.0f m sopra il suolo"), CapitalName(C.Side), C.Parts.Ground, (X.GetLocation().Z - CapGround(C, X.GetLocation(), X.Rotator().Yaw)) / 100.f);
+			++CruiserTestStep;
+		}
+		return;
+	}
+	// 15..17: (Claude di Simo) lo guidi tu: il primo incrociatore non abbattuto, giu' fino a terra, poi avanti da carro armato
+	if (Step == 15 && T > 62.f)
+	{
+		for (int32 c = 0; c < Capitals.Num(); ++c) { if (!Capitals[c].bSinking) { TakeCommand(c, Me); break; } }
+		DebugCommandUp(-1.f);
+		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: guido l'incrociatore %d"), CommandCap);
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 16 && (T > 90.f || (CommandCap >= 0 && Capitals[CommandCap].Parts.Ground > 0.97f)))
+	{
+		DebugCommandUp(0.f);
+		DebugCommandInput(1.f, 0.3f, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: a terra (%.2f) a %.0f s, avanti"), CommandCap >= 0 ? Capitals[CommandCap].Parts.Ground : -1.f, T);
+		CruiserTestT2 = T;
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 17 && T > CruiserTestT2 + 12.f)
+	{
+		if (PC) { PC->SetViewTarget(Me); }
+		Shot(TEXT("EyeCruiser_guida_carro"));
+		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: carro guidato, a terra %.2f, velocita' %.0f"), CommandCap >= 0 ? Capitals[CommandCap].Parts.Ground : -1.f, CmdSpeed);
+		++CruiserTestStep;
+		return;
+	}
+	if (Step == 18 && T > CruiserTestT2 + 14.f) { DebugCommandInput(0.f, 0.f, false); LeaveCommand(); FPlatformMisc::RequestExit(false); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1822,6 +1838,7 @@ void AEyeSkyWar::PublishNet()
 		X.Flags = (C.bSinking ? 1 : 0) | (C.bCrashed ? 2 : 0);
 		X.SinkT = C.SinkT;
 		X.Commander = (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0) ? RemoteCmd[i] : (CommandCap == i ? MyId : -1);
+		X.Parts = (int32)EyeCruiser::GoneMask(C.Parts);   // (Claude di Simo)
 	}
 	N.Fighters.SetNum(Fighters.Num());
 	for (int32 i = 0; i < Fighters.Num(); ++i)
@@ -1862,6 +1879,8 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		FEyeCapital& C = Capitals[i];
 		const FEyeNetSkyCap& X = N.Caps[i];
 		if (!C.Root) { continue; }
+		EyeCruiser::ApplyMask(C.Parts, (uint32)X.Parts, C.Root);   // (Claude di Simo) i pezzi saltati da chi ospita
+		if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 		if (CommandCap == i && !C.bSinking && !(X.Flags & 1))
 		{
 			// lo guido io: lo muovo qui e lo mando a chi ospita
@@ -2351,5 +2370,101 @@ void AEyeSkyWar::ScafoTest(float Dt, AEyeSurvivor* P)
 		UE_LOG(LogTemp, Display, TEXT("EyeScafo: fine"));
 		FGenericPlatformMisc::RequestExit(false);
 		Step = 99;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Simo) I PEZZI E IL CARRO ARMATO IMMENSO (Terra/EyeCruiserParts)
+// ---------------------------------------------------------------------------
+float AEyeSkyWar::CapGround(const FEyeCapital& C, const FVector& Pos, float Yaw, float* OutPitch) const
+{
+	// il suolo VERO sotto lo scafo (strade e terra, non i tetti: i palazzi si schiacciano), davanti, in mezzo e dietro
+	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+	auto True = [VW](const FVector& P)
+	{
+		if (!VW) { return (float)(WaterLevel * VoxelSize); }
+		const EyeTerra::FColumnSample S = VW->SampleAt(P);
+		return (float)(FMath::Max(S.CityWeight > 0.5f ? S.CityGround : S.Height, WaterLevel) * VoxelSize);
+	};
+	const FVector Fw = FRotator(0.f, Yaw, 0.f).Vector();
+	const float H = FMath::Max(10000.f, C.Hull.GetSize().X * 0.35f);
+	const float A = True(Pos + Fw * H), B = True(Pos), D = True(Pos - Fw * H);
+	if (OutPitch) { *OutPitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(A - D, 2.f * H)), -8.f, 8.f); }
+	return FMath::Max3(A, B, D);
+}
+
+void AEyeSkyWar::CrushAhead(FEyeCapital& C, const FVector& Pos, const FRotator& Rot, float Moved, bool bBack)
+{
+	// davanti (o dietro, in retromarcia) tutto quello che sta fra il suolo e la pancia salta: un passo ogni 12 m
+	if (Moved > 5000.f) { return; }   // un salto (rete, teletrasporto): non conta
+	C.CrushAcc += Moved;
+	if (C.CrushAcc < 1200.f) { return; }
+	C.CrushAcc = 0.f;
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+	if (!VW) { return; }
+	const FVector Fw = FRotator(0.f, Rot.Yaw, 0.f).Vector();
+	const FVector Rt = FRotator(0.f, Rot.Yaw + 90.f, 0.f).Vector();
+	const FVector F0 = Pos + Fw * (bBack ? C.Hull.Min.X - 600.f : C.Hull.Max.X + 600.f);
+	const float HalfW = FMath::Max(5000.f, C.Hull.GetExtent().Y * 0.85f);
+	const float G = Pos.Z - C.Parts.GroundOff;
+	int32 Removed = 0;
+	for (float Y = -HalfW; Y <= HalfW + 1.f; Y += 2800.f)
+	{
+		for (int32 h = 0; h < 3; ++h)
+		{
+			FVector At = F0 + Rt * Y;
+			At.Z = G + 1200.f + h * 2600.f;
+			Removed += VW->Carve(At, 1500.f, false, 2);
+		}
+	}
+	if (Removed > 0)
+	{
+		AEyeSurvivor::Shake(this, F0, 0.4f, 60000.f);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(F0 + FVector(0.f, 0.f, 1500.f), 4, 5000.f, FLinearColor(0.12f, 0.11f, 0.1f), 10.f, 200.f); }
+		C.CrushSfx -= 1.f;
+		if (C.CrushSfx <= 0.f) { C.CrushSfx = 3.f; if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), F0, 0.7f, 0.45f, 200000.f); } }
+	}
+}
+
+void AEyeSkyWar::UpdateParts(float Dt)
+{
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		FEyeCapital& C = Capitals[i];
+		if (!C.Root || C.Parts.Parts.Num() == 0) { continue; }
+		const FVector Pos = C.Root->GetComponentLocation();
+		// LA TRASFORMAZIONE viene dalla quota (uguale per tutti, anche in rete): sotto i 250 m sopra la posa diventa carro
+		float Ground = C.Parts.Ground;
+		if (!C.bSinking)
+		{
+			const float Rest = CapGround(C, Pos, C.Root->GetComponentRotation().Yaw) + C.Parts.GroundOff;
+			Ground = FMath::Clamp(1.f - (Pos.Z - Rest) / 25000.f, 0.f, 1.f);
+		}
+		const float Moved = FVector::Dist2D(Pos, C.PartsLastPos);
+		C.PartsLastPos = Pos;
+		EyeCruiser::Pose(C.Parts, Ground, Moved < 5000.f ? Moved : 0.f, Time);
+		EyeCruiser::Tick(C.Parts, Dt, this, !bNetCopy);
+	}
+}
+
+void AEyeSkyWar::OnPartsBroken(int32 i, const TArray<int32>& Broken)
+{
+	if (!Capitals.IsValidIndex(i)) { return; }
+	FEyeCapital& C = Capitals[i];
+	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	const bool bNear = Me && C.Root && FVector::Dist(Me->GetActorLocation(), C.Root->GetComponentLocation()) < 400000.f;
+	for (const int32 b : Broken)
+	{
+		if (bNear && C.Parts.Parts.IsValidIndex(b)) { Me->ShowMessage(FString::Printf(TEXT("%s: SALTA %s!"), CapitalName(C.Side), EyeCruiser::PartName(C.Parts.Parts[b].Kind)), 2.5f, true); }
+		C.HP -= 1.f;
+	}
+	C.Guns.Reset();
+	EyeCruiser::Guns(C.Parts, C.Guns);
+	UE_LOG(LogTemp, Display, TEXT("EyeCruiser: %s, saltati %d pezzi, ne restano %d, motori %d, cannoni %d"), CapitalName(C.Side), Broken.Num(), C.Parts.Parts.Num() - FMath::CountBits(EyeCruiser::GoneMask(C.Parts)), EyeCruiser::EnginesLeft(C.Parts), C.Guns.Num());
+	// tutti i motori rotti: non sta piu' su
+	if (EyeCruiser::Count(C.Parts, EyeCruiser::EPart::Engine, false) > 0 && EyeCruiser::EnginesLeft(C.Parts) == 0 && !C.bSinking)
+	{
+		if (bNear) { Me->ShowMessage(FString::Printf(TEXT("TUTTI I MOTORI DISTRUTTI: %s PRECIPITA!"), CapitalName(C.Side)), 5.f, true); }
+		BlowCapital(i);
 	}
 }
