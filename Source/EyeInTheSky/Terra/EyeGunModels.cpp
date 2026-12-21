@@ -8,6 +8,8 @@
 // I pezzi nuovi non si ricolorano con la fazione: ogni arma ha i suoi colori.
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeArsenal.h"
+#include "Terra/EyeClimate.h"
+#include "Terra/EyeTerraGen.h"
 #include "Components/StaticMeshComponent.h"
 
 namespace
@@ -250,6 +252,23 @@ void AEyeSurvivor::UpdateGunKits(float Dt)
 	KitCheck -= Dt;
 	if (KitCheck > 0.f) { return; }
 	KitCheck = 0.5f;
+	if (Current>=0 && Current<NumGuns && Guns[Current].Model)
+	{
+		const float Wet=EyeClimate::Wetness(this,EyeTerra::PlanetAtWorld(GetActorLocation().X));
+		TArray<USceneComponent*> Pieces;
+		Guns[Current].Model->GetChildrenComponents(true,Pieces);
+		for (auto* Piece : Pieces)
+		{
+			auto* Mesh=Cast<UStaticMeshComponent>(Piece);
+			if (!Mesh) { continue; }
+			const auto& Params=Mesh->GetCustomPrimitiveData().Data;
+			if (Params.Num()!=6 && Params.Num()!=8) { continue; }
+			const float Dry=Params.Num()==6 ? Params[4] : Params[7]-1.f;
+			if (Dry<0.f || Dry>1.f) { continue; }
+			if (Params.Num()==6) { Mesh->SetCustomPrimitiveDataFloat(7,Dry+1.f); }
+			Mesh->SetCustomPrimitiveDataFloat(4,FMath::Lerp(Dry,FMath::Min(0.14f,Dry),Wet));
+		}
+	}
 	for (int32 s = 0; s < GunKits.Num(); ++s)
 	{
 		if (GunKits[s]) { ShowBaseGun(s, false); }

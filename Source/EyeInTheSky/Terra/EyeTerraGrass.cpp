@@ -108,6 +108,24 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 		case Ash: case AshSnow: PPebble = 0.1f; Stone = FLinearColor(0.3f, 0.29f, 0.27f); break;
 		default: continue;
 		}
+		// Chiazze continue in coordinate mondo, anche ai confini dei chunk.
+		const float Patch=FMath::PerlinNoise2D(FVector2D(X,Y)*0.00092);
+		const int32 PlanetId=PlanetAtWorld(X);
+		if (PTuft>0.f)
+		{
+			PTuft=FMath::Clamp(PTuft+Patch*0.43f,0.04f,0.96f);
+			HMax*=1.f+Patch*0.44f;
+			Blade*=1.f+Patch*0.38f;
+			if (CityStyle(PlanetId)==2)
+			{
+				Petal=FLinearColor(0.12f,0.91f,0.62f);
+				Heart=FLinearColor(0.79f,1.f,0.16f);
+				PetalGlow=0.76f;
+				PFlower*=1.35f;
+			}
+			else if (PlanetId==4 || PlanetId==14) { Blade*=FLinearColor(0.58f,0.85f,1.35f); HMax*=0.74f; }
+		}
+		else if (PPebble>0.f) { Stone*=1.f+Patch*0.55f; PPebble*=1.f+Patch*0.68f; }
 		FSpot S;
 		S.Voxel = V;
 		S.Begin = Cell.Slots.Num();

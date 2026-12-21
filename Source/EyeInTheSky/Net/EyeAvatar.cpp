@@ -1,5 +1,8 @@
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeClimate.h"
+#include "Terra/EyeTerraGen.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"   // EyeOutfits (i vestiti)
@@ -127,6 +130,7 @@ UStaticMeshComponent* FEyeAvatar::Part(USceneComponent* Parent, const TCHAR* Sha
 	C->RegisterComponent();
 	Owner->AddInstanceComponent(C);
 	EyeAssets::ApplySurface(C, HexColor(Hex), Rough, Metal);
+	C->SetCustomPrimitiveDataFloat(7,1.f+Rough);
 	AllComps.Add(C);
 	return C;
 }
@@ -147,6 +151,7 @@ UProceduralMeshComponent* FEyeAvatar::FnordPart(USceneComponent* Parent, const T
 	C->RegisterComponent();
 	Owner->AddInstanceComponent(C);
 	EyeAssets::ApplySurface(C, HexColor(Hex), Rough, Metal);
+	C->SetCustomPrimitiveDataFloat(7,1.f+Rough);
 	AllComps.Add(C);
 	return C;
 }
@@ -242,6 +247,20 @@ void FEyeAvatar::BuildGear()
 	case EyeClass::LightAssault:
 	{
 		constexpr uint32 Pack = 0x3a3f45, Flame = 0xff7a1a;
+		if (bSpider)
+		{
+			for (float Side : {-1.f,1.f})
+			{
+				const FVector Pod(-58.f,Side*27.f,70.f);
+				const FRotator Axis(90.f,0.f,0.f);
+				Part(Root,Ball,Pod+FVector(3,-Side*5,4),FVector(36,16,19),0x143c30,0.32f,0.45f);
+				Part(Root,Cyl,Pod,FVector(13,13,31),GunMetal,0.32f,0.85f,Axis);
+				for (float X : {-13.f,-7.f,9.f}) { Part(Root,Cyl,Pod+FVector(X,0,0),FVector(15,15,2),Pack,0.4f,0.7f,Axis); }
+				Part(Root,Cyl,Pod+FVector(-16,0,0),FVector(10,10,2),0x69ff51,0.18f,0.f,Axis);
+				Part(Root,Cyl,Pod+FVector(-17,0,0),FVector(6,6,2),0x071215,0.45f,0.6f,Axis);
+			}
+			break;
+		}
 		Part(Back, Cube, FVector(-20, 0, 130), FVector(10, 24, 30), Pack, 0.4f, 0.6f);
 		for (const float Side : { -1.f, 1.f })
 		{
@@ -601,6 +620,22 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		return;
 	}
 	Time += Dt;
+	if (Owner && Root && FMath::FloorToInt(Time*2.f)!=FMath::FloorToInt((Time-Dt)*2.f))
+	{
+		const float Wet=EyeClimate::Wetness(Owner,EyeTerra::PlanetAtWorld(Root->GetComponentLocation().X));
+		for (USceneComponent* PartComp : AllComps)
+		{
+			UPrimitiveComponent* Surface=Cast<UPrimitiveComponent>(PartComp);
+			if (!Surface) { continue; }
+			const auto& Data=Surface->GetCustomPrimitiveData().Data;
+			if (Data.Num()!=8 || Data[7]<1.f) { continue; }
+			if (auto* Mat=Cast<UMaterialInstanceDynamic>(Surface->GetMaterial(0)))
+			{
+				const float Dry=Data[7]-1.f;
+				Mat->SetScalarParameterValue(TEXT("Roughness"),FMath::Lerp(Dry,FMath::Min(0.17f,Dry),Wet));
+			}
+		}
+	}
 
 	// dentro il carro armato non si vede
 	if (In.bHidden != bShownHidden)
@@ -766,7 +801,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Drift = FMath::Sin(WalkPhase-0.42f)*WalkAmount*Weight;
 	if (AimRoot)
 	{
-		AimRoot->SetRelativeLocationAndRotation(FVector(-Kick*5.f*Weight-Draw*3.f, Drift*1.4f, 148.f+FMath::Sin(Breath)*0.5f-Landing*3.f),
+		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f, Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Landing*3.f),
 			FRotator(AimPitch+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Landing*8.f, Twist+ReloadAlpha*9.f+Drift, ReloadAlpha*20.f+Draw*7.f-Sway*0.5f));
 	}
 	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f + Lean * 0.5f, FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
@@ -982,6 +1017,6 @@ void FEyeAvatar::BuildSpiderBody()
 		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
 		Model(SpiderLeg[i], TEXT("V_Zampa"));
 	}
-	AimRoot = Joint(Root, FVector(10.f, 0.f, 100.f));   // (Manu) le braccia escono dall'alto del corpo, non da sotto la pancia
+	AimRoot = Joint(Root, FVector(13.f, 0.f, 73.f));   // attacco ventrale
 	Model(AimRoot, TEXT("V_Braccia"));
 }

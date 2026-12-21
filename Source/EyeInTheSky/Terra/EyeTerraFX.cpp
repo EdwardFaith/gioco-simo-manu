@@ -1,5 +1,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeClimate.h"
+#include "Terra/EyeTerraGen.h"
 #include "Core/EyeAssets.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -354,6 +356,32 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	UpdatePool(HazePool, HazeISM, Dt, World, AliveHaze);
 	UpdateAsh(Dt);
 	UpdateLights(Dt);
+	// Tracce locali a costo limitato. La pioggia raffredda le braci e lascia vapore.
+	if (!World || EmberBeds.IsEmpty()) { return; }
+	for (int32 i=EmberBeds.Num()-1;i>=0;--i)
+	{
+		FEmberBed& Bed=EmberBeds[i];
+		Bed.Remaining-=DeltaSeconds;
+		if (Bed.Remaining<=0.f) { EmberBeds.RemoveAtSwap(i); continue; }
+		Bed.Delay-=DeltaSeconds;
+		if (Bed.Delay>0.f) { continue; }
+		Bed.Delay=0.36f+0.12f*(i%4);
+		if (FVector::DistSquared(Bed.At,AshCenter)>FMath::Square(16500.f)) { continue; }
+		const float Rain=EyeClimate::Rain(this,EyeTerra::PlanetAtWorld(Bed.At.X));
+		Bed.Remaining-=Rain*Bed.Delay*1.6f;
+		const float Heat=FMath::Clamp(Bed.Remaining/Bed.Duration,0.f,1.f);
+		const float Wind=FMath::Sin(Time*0.68f+i);
+		const FVector Tip=Bed.At+FVector(Wind*Bed.Size*0.24f,0,20);
+		Smoke(Tip,1,Bed.Size*(0.28f+0.34f*Heat),FMath::Lerp(FLinearColor(0.034f,0.026f,0.027f),FLinearColor(0.27f,0.31f,0.35f),Rain),3.6f,55.f+85.f*Heat);
+		if (Heat>0.38f && Rain<0.82f)
+		{
+			Sparks(Tip,FVector::UpVector,3,FLinearColor(1.f,0.19f,0.018f),170.f+Heat*130.f);
+			if (FVector::DistSquared(Tip,AshCenter)<FMath::Square(4200.f))
+			{
+				Flash(Tip+FVector(0,0,35),FLinearColor(1.f,0.18f,0.025f),4200.f*Heat*(1.f-Rain),Bed.Size*3.f,Bed.Delay*1.65f);
+			}
+		}
+	}
 }
 
 // ----------------------------------------------------------------------
@@ -534,7 +562,26 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 	}
 	Smoke(Pos + FVector(0, 0, Radius * 0.3f), 18, Radius * 0.45f, FLinearColor(0.03f, 0.028f, 0.025f), 6.f, Radius * 0.5f);
 	Sparks(Pos, FVector::UpVector, 30, FLinearColor(1.f, 0.6f, 0.2f), 2200.f);
-	Flash(Pos + FVector(0, 0, 100), FLinearColor(1.f, 0.5f, 0.15f), 400000.f, Radius * 8.f, 0.5f);
+	Flash(Pos+FVector(0,0,100),FLinearColor(1.f,0.42f,0.12f),FMath::Clamp(Radius*1500.f,85000.f,660000.f),Radius*8.f,0.56f);
+	if (Radius<145.f || FVector::DistSquared(Pos,AshCenter)>FMath::Square(16500.f)) { return; }
+	if (AEyeVoxelWorld* W=AEyeVoxelWorld::Get(this))
+	{
+		const float Z=W->GroundZ(Pos);
+		if (FMath::Abs(Pos.Z-Z)>Radius*1.4f || Z<EyeTerra::WaterLevel*EyeTerra::VoxelSize) { return; }
+		const FVector At(Pos.X,Pos.Y,Z+12.f);
+		const float Life=FMath::Clamp(Radius*0.087f,14.f,48.f);
+		for (FEmberBed& Bed : EmberBeds)
+		{
+			if (FVector::DistSquared(At,Bed.At)<FMath::Square(220.f))
+			{
+				Bed.Remaining=Bed.Duration=FMath::Max(Bed.Duration,Life);
+				Bed.At=At;
+				return;
+			}
+		}
+		if (EmberBeds.Num()>=12) { EmberBeds.RemoveAt(0); }
+		EmberBeds.Add(FEmberBed{At,Life,Life,FMath::Min(Radius,420.f),0.38f});
+	}
 }
 
 void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Intensity, float Radius, float Life)
@@ -562,6 +609,8 @@ void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Int
 	L->SetWorldLocation(Pos);
 	L->SetLightColor(Color);
 	L->SetAttenuationRadius(Radius);
+	L->SetSourceRadius(FMath::Clamp(Radius*0.034f,2.f,105.f));
+	L->SetVolumetricScatteringIntensity(Intensity>80000.f ? 0.32f : 0.08f);
 	L->SetIntensity(Intensity);
 	L->SetVisibility(true);
 	LightLife[i] = Life;

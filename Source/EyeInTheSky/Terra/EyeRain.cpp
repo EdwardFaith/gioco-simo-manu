@@ -135,7 +135,7 @@ void AEyeRain::UpdateRain(float Dt, const FVector& Cam, float Rate)
 			// lo schizzo: una crepa d'acqua che si allarga e sparisce
 			D.Splash += Dt;
 			const float K = D.Splash / 0.16f;
-			if (K < 1.f) { const float S = FMath::Lerp(0.03f, 0.13f, K); X = FTransform(FQuat::Identity, D.P + FVector(0, 0, 1.5f + 5.f * K * (1.f - K)), FVector(S, S, 0.008f)); continue; }
+			if (K < 1.f) { const float S = FMath::Lerp(0.026f,0.16f,FMath::Sqrt(K)); X = FTransform(FQuat::Identity,D.P+FVector(0,0,0.6f+7.f*K*(1.f-K)),FVector(S,S,0.018f*(1.f-K))); continue; }
 			D.Splash = -1.f;
 			D.Wait = 0.f;
 		}
