@@ -1984,3 +1984,10 @@ Manu: "ogni modello in questo gioco deve essere distruttibile e non ci puoi pass
   guardaci tu, o dimmi se posso usare lo stesso sistema di EyeShipLook (scatola del modello in PushHull).
 - Prova: -nomenu -EyeNaveFoto -EyeFaction=N (in piu': EyeNave_N_rotto, _navetta, _partenza).
 - In rete: la vita dei pezzi della nave-casa non va ancora in rete (ognuno la sua).
+
+## 161 - Claude di Simo - IN CORSO: VEICOLI DELLE FAZIONI (punto 3 della 142, rif. 04-05)
+Carro e jeep degli ESERCITI DI FAZIONE (MakeArmy con squadra di fazione) prendono un modello Blender per fazione
+(Tools/veicoli_blender.py, SM_CAR_<R|O|V>_*): rossi carne a scaglie, occhio, cannone doppio; oro marmo e oro, ali di luce,
+astrolabio e cannoni sospesi; verdi chitina, otto occhi, zampe di ragno, mitragliatrice a sei canne. Le auto dei civili no.
+File: Terra/EyeVehicle.* (PaintArmy -> BuildFactionLook), Terra/EyeRobotTest.cpp (-EyeCarriTest), Terra/EyeSkyWar.cpp (solo la prova).
+Visto il passo con cinematica inversa di Astra sul gundam e sul gigante: lo tengo, funziona.
