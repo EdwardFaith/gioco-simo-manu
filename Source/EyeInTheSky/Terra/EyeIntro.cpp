@@ -51,6 +51,8 @@ AEyeIntro* AEyeIntro::Get(const UObject* Ctx)
 bool AEyeIntro::IsWanted()
 {
 	if (IntroTest()) { return true; }
+	static const bool bTolta = true;   // (Manu) la missione iniziale e' tolta: resta solo per la prova -EyeIntroTest
+	if (bTolta) { return false; }
 	int32 On = 1;
 	if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Intro"), On, GGameUserSettingsIni); }
 	int32 Pending = 0;

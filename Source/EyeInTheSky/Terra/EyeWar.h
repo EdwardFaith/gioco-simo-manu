@@ -89,7 +89,8 @@ namespace EyeGeneral
 		Gunship,         // la cannoniera mitraglia la linea dove guardi
 		Assault,         // ordina l'ASSALTO alla citta' dove sei (offensiva della tua fazione)
 		Workers,         // (Manu) F11: gli OPERAI scendono in capsula e ricostruiscono coi tuoi colori la caserma distrutta piu' vicina
-		Cruiser,         // (Manu) F12: chiama l'INCROCIATORE della tua fazione sopra la citta' dove sei
+		Cruiser,         // (Manu) chiama l'INCROCIATORE della tua fazione sopra la citta' (uno ogni 20 minuti, se ne tieni piu' di meta')
+		Call,            // (Manu) LA CHIAMATA DELLA FAZIONE: Seguaci = sciame di ragni, Fedeli = angeli col laser, Fnord = i morti risorgono
 		Offensive,       // dalla mappa: offensiva su una citta' (Arg)
 		Num
 	};
@@ -98,6 +99,10 @@ namespace EyeGeneral
 	/** Quanto costa in punti comando. */
 	EYEINTHESKY_API float Cost(uint8 Order);
 	EYEINTHESKY_API const TCHAR* Name(uint8 Order);
+	/** (Manu) il nome della chiamata della fazione (per la ruota). */
+	EYEINTHESKY_API const TCHAR* CallName(int32 Faction);
+	/** (Manu) gli ordini che si danno su un punto scelto (clic sinistro dopo la ruota). */
+	inline bool NeedsPlace(uint8 O) { return O == Attack || O == Reinforce || O == Tanks || O == Barrage || O == Gunship || O == Assault || O == Cruiser || O == Call; }
 }
 
 UCLASS()
@@ -124,6 +129,14 @@ public:
 	float GetCPRate() const;
 	bool IsWheelOpen() const { return bWheel; }
 	int32 GetWheelPick() const { return WheelPick; }
+	/** (Manu) l'ordine che aspetta il punto (clic sinistro), -1 se nessuno, e dove cade adesso. */
+	int32 GetAimOrder() const { return AimOrder; }
+	FVector GetAimAt() const { return AimAt; }
+	/** (Manu) l'assalto aspetta la citta' sulla mappa. */
+	bool IsPickingAssault() const { return bPickAssault; }
+	void StopPickingAssault() { bPickAssault = false; }
+	/** Si sta scegliendo il punto di un ordine: EyeSurvivor non spara col clic. */
+	static bool IsGeneralAiming(const UObject* Ctx);
 	/** Le tue squadre (quelle che seguono i tuoi ordini) e l'ultimo ordine. */
 	int32 GetMySquads() const { return MySquads; }
 	int32 GetMySoldiers() const { return MySoldiers; }
@@ -299,6 +312,8 @@ private:
 	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */
 	TMap<int32, float> FlakHPF;
 	void DamageFlak(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
+	/** (Manu) la chiamata della fazione sul punto scelto (chi ospita): ragni, angeli col laser, morti che risorgono. */
+	void CallFaction(class AEyeSurvivor* By, int32 F, const FVector& At);
 	void InitFlaks(FEyeNetConquest& S) const;
 	float BarrScanT = 0.f;
 	float BarrTestT = 0.f;
@@ -323,6 +338,16 @@ private:
 	bool bWheel = false;
 	FVector2D WheelAim = FVector2D::ZeroVector;
 	int32 WheelPick = -1;
+	// (Manu) SCEGLI DOVE: dopo la ruota, gli ordini "dove guardi" aspettano il clic sinistro (destro annulla);
+	// l'ASSALTO apre la mappa e si sceglie la citta'
+	int32 AimOrder = -1;
+	FVector AimAt = FVector::ZeroVector;
+	float AimAge = 0.f;
+	float AimHold = 0.f;
+	bool bUseAimAt = false;
+	bool bPickAssault = false;
+	double CruiserCalledAt = -1e9;   // (Manu) l'incrociatore: uno ogni 20 minuti
+	float PickAge = 0.f;
 	int32 MySquads = 0;
 	int32 MySoldiers = 0;
 	uint8 LastOrder = 255;

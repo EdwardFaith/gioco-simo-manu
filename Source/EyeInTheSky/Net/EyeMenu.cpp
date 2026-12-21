@@ -391,16 +391,14 @@ void SEyeMenu::ShowPage(EPage P)
 
 	case EPage::NewGame:
 		AddFactionPicker();
-		// (Claude di Simo) LA MISSIONE INIZIALE (nave rubata, schianto, i tre generali): si puo' saltare
-		Add(Button(GetSetting(TEXT("Intro"), 1) ? LOCTEXT("IntroOn", "MISSIONE INIZIALE: SI'") : LOCTEXT("IntroOff", "MISSIONE INIZIALE: NO"),
-			[this]() { SetSetting(TEXT("Intro"), GetSetting(TEXT("Intro"), 1) ? 0 : 1); ShowPage(EPage::NewGame); }));
-		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 8)[SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim).Text(GetSetting(TEXT("Intro"), 1) ? LOCTEXT("IntroOnD", "Rubi una nave, ti schianti nel campo dei tre generali morti e scegli li' la fazione (prendendo il corpo di uno).") : LOCTEXT("IntroOffD", "Si comincia subito nella capitale della fazione scelta qui sopra."))];
+		// (Manu) LA MISSIONE INIZIALE e' tolta ("orribile, toglila"): si comincia sempre nella capitale della fazione scelta
+
 		AddNewGameSetup();
 		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); Resume(); })]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), 0); Resume(); })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), 0); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
 		];
 		// (Claude di Manu) INDIETRO sotto: in fila con gli altri due usciva dalla colonna
 		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })];
@@ -626,7 +624,7 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		else if (Step >= 1 && Step <= 8 && CT > 1.6f)
 		{
 			const int32 I = (Step - 1) / 2;
-			if (Step % 2 == 1) { SetSetting(TEXT("Class"), Classes[I]); SetSetting(TEXT("Outfit"), Outfits[I]); SetSetting(TEXT("Mark"), 1 + I % 3); if (UEyeSessions* Se = Sessions()) { Se->SetFaction(I % 3); } ShowPage(EPage::NewGame); }   // (Claude di Simo) anche fazione e segno
+			if (Step % 2 == 1) { SetSetting(TEXT("Class"), Classes[I]); SetSetting(TEXT("Outfit"), Outfits[I]); SetSetting(TEXT("Mark"), 1 + I % 3); static const int32 Facs[4] = { 0, 2, 1, 2 }; if (UEyeSessions* Se = Sessions()) { Se->SetFaction(Facs[I]); } ShowPage(EPage::NewGame); }   // (Claude di Simo) anche fazione e segno
 			else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeChar_%s"), Names[I]), true, false); UE_LOG(LogTemp, Display, TEXT("EyeCharTest: foto %s"), Names[I]); }
 			++Step;
 			CT = Step % 2 == 0 ? 0.f : 1.2f;   // dopo il cambio aspetta, dopo la foto passa subito al prossimo
@@ -874,7 +872,7 @@ void SEyeMenu::AddNewGameSetup()
 			.Text_Lambda([]()
 			{
 				const EyeClass::FInfo& I = EyeClass::Get(FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1));
-				return FText::FromString(FString::Printf(TEXT("%s  ABILITA' (V): %s.  DANNI PRESI %d%%, VELOCITA' %d%%"), I.Desc, I.Ability, FMath::RoundToInt(I.Armor * 100.f), FMath::RoundToInt(I.Speed * 100.f)));
+				return FText::FromString(FString::Printf(TEXT("%s  ABILITA' (P): %s.  DANNI PRESI %d%%, VELOCITA' %d%%"), I.Desc, I.Ability, FMath::RoundToInt(I.Armor * 100.f), FMath::RoundToInt(I.Speed * 100.f)));
 			})
 		];
 	}
@@ -959,7 +957,8 @@ void SEyeMenu::AddControls()
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
 		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: un'arma per famiglia, scegli quale portare") },
 		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
-		{ TEXT("V"), TEXT("abilita' della classe") },
+		{ TEXT("P"), TEXT("abilita' della classe") }, { TEXT("V"), TEXT("terza / prima persona") },
+		{ TEXT("J"), TEXT("tasto della fazione: rampino di ragnatela (Fnord), due armi senza mira (Fedeli)") }, { TEXT("CTRL in aria"), TEXT("picchiata col buco nel terreno (Seguaci)") },
 		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
 	};
 	static const FKeyRow Pow[] = {
@@ -1039,7 +1038,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
 		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
 		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): W/S cammina, clic cannone, SPAZIO salto") },
-		{ TEXT("F1 - F12"), TEXT("i comandi del generale (il riquadro a sinistra): squadre, rinforzi, carri, bombardamenti, assalto") },
+		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Assalto: scegli la citta' sulla mappa") },
 		{ TEXT("M"), TEXT("la mappa della guerra: chi tiene cosa, dove si combatte") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },
 		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },

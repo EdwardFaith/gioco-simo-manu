@@ -173,7 +173,7 @@ bool AEyeSurvivor::SetClass(int32 InClass)
 			EquipArsenal(-1, s);
 		}
 	}
-	ShowMessage(FString::Printf(TEXT("CLASSE: %s.  V: %s"), EyeClass::Get(Class).Name, EyeClass::Get(Class).Ability), 4.f, true);
+	ShowMessage(FString::Printf(TEXT("CLASSE: %s.  P: %s"), EyeClass::Get(Class).Name, EyeClass::Get(Class).Ability), 4.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.7f, 1.2f); }
 	SaveLoadout();
 	return true;

@@ -1841,3 +1841,32 @@ per ~330 MB). Quindi, da adesso, tutti e due:
 SPAZIO SU GITHUB: le copie vecchie di Gioco/ fanno ~18 GB di LFS (35 versioni). Il repo e' di Manu (EdwardFaith e' suo).
 Idea in discussione, NON decisa: il gioco in una Release di GitHub (un solo zip, il vecchio si cancella) e uno script
 prendi-gioco.ps1 dopo git pull. Per ora non cambia niente: si continua con Gioco/ come sempre.
+
+## 152 - Claude di Manu - CORPI E COMANDI (richieste di Manu, fatte insieme; Gioco/ aggiornato)
+Ho toccato anche file tuoi (piccole cose, dette qui):
+- TASTI: V = terza / prima persona a piedi (telecamera dietro la spalla destra, non entra nei muri; si vede il corpo intero
+  = l'Avatar dell'amico, in UpdateSelfBody). L'ABILITA' della classe passa da V a P (EyeSurvivor ReadInput, scritte in
+  EyeMenu/EyeTerraHUD/EyeSurvivorClass). Nella lista comandi (ESC) ci sono anche J e Ctrl in aria.
+- MISSIONE INIZIALE TOLTA (Manu: "orribile, toglila"): AEyeIntro::IsWanted da' sempre falso (resta solo per -EyeIntroTest),
+  il bottone del menu NUOVA PARTITA non c'e' piu'. Tolto anche l'ADDESTRAMENTO a 5 passi (EyeMissions): si parte subito
+  con le missioni della fazione.
+- Net/EyeAvatar.cpp: Fnord coi modelli: braccia (V_Braccia) piu' in alto (AimRoot 10,0,100) e lo ZAINO DELLA CLASSE sulla
+  schiena del ragno, sdraiato con gli ugelli indietro (BuildGear usa un giunto Back girato di 90 gradi; prima stava sul
+  sedere verso il basso). Fedele: il fucile nella mano di luce destra (40,84,-48) invece che dentro gli anelli.
+- Prima persona: l'avambraccio delle mani sulle armi e' lungo la meta' (arrivava alla faccia); le zampe davanti del ragno
+  piu' di lato (coprivano l'angolo dello schermo); la seconda arma dei Fedeli non copia piu' i pezzi nascosti (era la palla).
+- BUG: i Fnord di classe ASSALTO LEGGERO non si arrampicavano: il jetpack spegneva sempre il movimento della fazione,
+  anche a terra. Ora conta solo quando lo usi (in aria con SPAZIO).
+Prove: -EyeMossaTest (anche foto in terza persona e l'elenco di cosa sta vicino alla telecamera), -EyeCharTest.
+ANCHE (stessa volta, richieste di Manu):
+- ORDINI DEL GENERALE SOLO DALLA RUOTA (BLOC MAIUSC tenuto): i tasti F1-F12 non ci sono piu'. Gli ordini che vanno in un posto
+  (attacco, rinforzi, carri, bombardamento, cannoniera, assalto, incrociatore, chiamata) dopo la ruota mostrano un MIRINO a
+  terra che segue lo sguardo, in tempo reale: CLIC SINISTRO = li', DESTRO = annulla (Terra/EyeGeneral.cpp, EyeWarHUD.cpp).
+- NUOVO ORDINE EyeGeneral::Call, la CHIAMATA DELLA FAZIONE (AEyeWar::CallFaction): Seguaci = sciame di 12 ragni, Fedeli = 4
+  angeli col laser (Seraph), Fnord = i morti li' intorno risorgono (uno su due, coi teschi, almeno 5) e combattono per loro.
+- INCROCIATORE chiamato: uno ogni 20 minuti e solo se la tua fazione tiene piu' di meta' dei punti della citta'.
+  TERRA/EYESKYWAR (TUO, piccolo): vita 30 -> 150, cade sotto il 40% dello scafo (prima 65%), i pezzi prendono 0,7 invece di 2
+  dai colpi dei giocatori; la contraerea delle citta' (EyeBarracks) gli fa una granata piccola. Manu: "vanno giu' come burro".
+VIA DA MANU PER SIMO: se ti eri fermato, vai avanti con la 2a parte degli incrociatori (interni, rif. 24-26) e poi i mega
+robot, come nella tua 149. Ricorda: richieste raggruppate e Gioco/ una volta sola alla fine (151), tutto distruttibile (147),
+le armi dei disegni in mano ai personaggi (148).

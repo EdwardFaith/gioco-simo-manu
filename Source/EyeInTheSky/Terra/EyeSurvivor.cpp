@@ -1540,7 +1540,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
-	In.bAbility = Press(EKeys::V) && !bRiding;
+	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della classe e' passata da V a P
+	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
 	In.bFactionKey = Press(EKeys::J) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
@@ -1618,6 +1619,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	else if (bPowerHand && bWheelOpen) { In.bFire = In.bFirePressed = In.bAim = false; }
 	// (Manu) LA RUOTA DEL GENERALE (Bloc Maiusc, Terra/EyeGeneral.cpp): il mouse sceglie l'ordine
 	if (AEyeWar::IsGeneralWheelOpen(this)) { In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; }
+	if (AEyeWar::IsGeneralAiming(this)) { In.bFire = In.bFirePressed = In.bAim = false; }   // (Manu) il clic sceglie il punto dell'ordine
 	In.bCallShip = Press(EKeys::K) && !bRiding;
 	In.bShipEditor = Press(EKeys::N) && !bRiding && !bShipEditing;
 	// l'editor della nave: il mouse mette e toglie blocchi, la rotella sceglie il pezzo
@@ -1863,7 +1865,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 	// (Claude di Simo) IL MOVIMENTO DELLA FAZIONE (il jetpack dell'assalto leggero ha la precedenza finche' ha carburante)
 	FactionMove = 0;
-	const bool bJetOn = Class == EyeClass::LightAssault && JetFuel > 0.f;
+	// (Claude di Manu) solo mentre lo si usa davvero (in aria con SPAZIO): prima spegneva sempre l'arrampicata dei Fnord d'assalto
+	const bool bJetOn = Class == EyeClass::LightAssault && JetFuel > 0.f && !bGround && In.bJump && CoyoteTime <= 0.f;
 	if (!bLocked && !bInWater && !bJetOn)
 	{
 		if (Faction == 0 && !bGround && In.bJump && CoyoteTime <= 0.f && Vel.Z < -120.f)
@@ -2112,6 +2115,12 @@ void AEyeSurvivor::Footstep(float Volume)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::UpdateCamera(float Dt)
 {
+	// (Manu) V a piedi: terza / prima persona
+	if (In.bThirdKey && !bDead && !Driving.IsValid() && !PassengerOf.IsValid())
+	{
+		bThirdPerson = !bThirdPerson;
+		ShowMessage(bThirdPerson ? TEXT("TERZA PERSONA (V PER TORNARE IN PRIMA)") : TEXT("PRIMA PERSONA"), 2.f);
+	}
 	const float TargetEye = bDead ? 25.f : (bSliding ? 80.f : (bCrouched ? 100.f : 158.f));
 	EyeHeight = FMath::FInterpTo(EyeHeight, TargetEye, Dt, bDead ? 3.f : 12.f);
 	StepSmooth = FMath::FInterpTo(StepSmooth, 0.f, Dt, 14.f);
@@ -2233,6 +2242,33 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		if (ViewRoot && !bShipCamOn && !bCockpitCam) { ViewRoot->SetHiddenInGame(false, true); }
 	}
 
+	// (Manu) LA TERZA PERSONA: la telecamera dietro la spalla destra, non dentro i muri; l'arma in prima persona sparisce
+	// (rimpicciolita: cosi' non si toccano i pezzi nascosti delle mani) e si vede il corpo intero (UpdateSelfBody)
+	const bool bThird = bThirdPerson && !bRiding && !Driving.IsValid() && !PassengerOf.IsValid() && !bSeatCam && !bShipCamOn && !bCockpitCam && !bDead;
+	if (bThird)
+	{
+		const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, EyeHeight);
+		const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
+		const FVector Rt = FRotationMatrix(FRotator(0.f, Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+		const FVector Pivot = Eye + Rt * 45.f + FVector(0.f, 0.f, 15.f);
+		FVector Want = Pivot - Dir * 320.f;
+		if (AEyeVoxelWorld* CW = AEyeVoxelWorld::Get(this))
+		{
+			FIntVector Vx; FVector Hit, N; float D = 0.f;
+			const FVector To = Want - Pivot;
+			if (CW->Raycast(Pivot, To.GetSafeNormal(), To.Size(), Vx, Hit, N, D)) { Want = Pivot + To.GetSafeNormal() * FMath::Max(20.f, D - 25.f); }
+		}
+		ThirdCam = bThirdShown ? FMath::VInterpTo(ThirdCam, Want, Dt, 18.f) : Want;
+		Camera->SetWorldLocation(ThirdCam);
+		if (ViewRoot && !bThirdShown) { ViewRoot->SetRelativeScale3D(FVector(0.001f)); }
+		bThirdShown = true;
+	}
+	else if (bThirdShown)
+	{
+		bThirdShown = false;
+		if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
+	}
+
 	const float BaseFov = SEyeMenu::GetFov();   // (Claude di Simo) il campo visivo delle OPZIONI (prima 95)
 	float TargetFov = BaseFov;
 	if (bSprinting) { TargetFov = BaseFov + 8.f; }
@@ -2270,7 +2306,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	AEyeTerraBase* B = AEyeTerraBase::Get(this);
 	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
 	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
-	const bool bShow = bShipCamOn && (bHelm || WS) && !bDead;
+	const bool bShow = (bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown;
 	if (!bShow)
 	{
 		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
@@ -2296,14 +2332,27 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	if (!SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(true, true); }
 	FVector F = GetActorLocation();
 	FQuat Q = GetActorQuat();
-	if (WS) { WS->GetSeat(F, Q); }
-	else { B->GetSeat(F, Q); }
-	SelfBodyRoot->SetWorldLocationAndRotation(F, Q);
 	FEyeAvatarIn A;
-	A.Pitch = 0.f;
 	A.Gun = Current;
-	A.bDriving = true;
-	A.bPilot = true;
+	if (bThirdShown)
+	{
+		// (Manu) in terza persona: in piedi dove sei, girato dove guardi, cammina e mira come lo vede l'amico
+		Q = FRotator(0.f, Yaw, 0.f).Quaternion();
+		A.Pitch = Pitch;
+		A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
+		A.bAir = !MoveState.bGround;
+		A.Lost = LostLimbs;
+		A.Flags = AimAlpha > 0.5f ? EyePoseFlags::Aim : 0;
+	}
+	else
+	{
+		if (WS) { WS->GetSeat(F, Q); }
+		else if (B) { B->GetSeat(F, Q); }
+		A.Pitch = 0.f;
+		A.bDriving = true;
+		A.bPilot = true;
+	}
+	SelfBodyRoot->SetWorldLocationAndRotation(F, Q);
 	Avatar.Tick(Dt, A);
 }
 
@@ -3209,6 +3258,23 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		MT += Dt;
 		AEyeVoxelWorld* MW = AEyeVoxelWorld::Get(this);
 		auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(N, true, false); };
+		auto Probe = [this](const TCHAR* Who)
+		{
+			// chi copre l'angolo in basso a destra dello schermo, vicino alla telecamera?
+			TArray<UPrimitiveComponent*> Prims; GetComponents<UPrimitiveComponent>(Prims);
+			const FTransform CT = Camera->GetComponentTransform();
+			for (UPrimitiveComponent* Pc : Prims)
+			{
+				if (!Pc || !Pc->IsVisible() || Pc->bHiddenInGame || Pc->bOwnerNoSee) { continue; }
+				const FVector L = CT.InverseTransformPosition(Pc->Bounds.Origin);
+				const float R = Pc->Bounds.SphereRadius;
+				if (L.X - R < 45.f && L.X + R > 2.f && L.Y + R > 18.f && L.Z - R < -14.f && L.Size() < R + 70.f && R > 3.f)
+				{
+					const UStaticMeshComponent* Sm = Cast<UStaticMeshComponent>(Pc);
+					UE_LOG(LogTemp, Display, TEXT("EyeMossaVicino %s: %s mesh %s a %s raggio %.0f padre %s"), Who, *Pc->GetName(), (Sm && Sm->GetStaticMesh()) ? *Sm->GetStaticMesh()->GetName() : TEXT("-"), *L.ToCompactString(), R, Pc->GetAttachParent() ? *Pc->GetAttachParent()->GetName() : TEXT("-"));
+				}
+			}
+		};
 		auto Up = [&]() { return MW ? GetActorLocation().Z - MW->GroundNear(GetActorLocation(), 10.f) : 0.f; };
 		In.Move = FVector2D::ZeroVector; In.bJump = In.bJumpPressed = In.bCrouchPressed = In.bFactionKey = In.bFire = In.bFirePressed = false;
 		if (MS == 0 && MT > 20.f)
@@ -3224,17 +3290,22 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: fazione %d morto %d menu %d guida %d"), (int32)Faction, bDead ? 1 : 0, (int32)Menu, Driving.IsValid() ? 1 : 0);
 		}
 		else if (MS == 1 && MT > 21.f) { In.bFactionKey = true; MS = 2; UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: Fnord, rampino")); }
-		else if (MS == 2 && MT > 21.5f) { Shot(TEXT("EyeMossa_1_rampino")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: rampino %d, %.0f cm da terra"), bGrapple ? 1 : 0, Up()); MS = 3; }
+		else if (MS == 2 && MT > 21.5f)
+		{
+			Probe(TEXT("Fnord"));
+			Shot(TEXT("EyeMossa_1_rampino")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: rampino %d, %.0f cm da terra"), bGrapple ? 1 : 0, Up()); MS = 3; }
 		else if (MS == 3 && MT > 24.f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: dopo il rampino %.0f cm da terra"), Up()); bGrapple = false; ApplyFactionLook(1); Faction = 1; TF = 1; Pitch = -5.f; MS = 4; }
-		else if (MS == 4 && MT > 27.f) { MS = 5; }
+		else if (MS == 4 && MT > 27.f) { Probe(TEXT("Fedele")); MS = 5; }
 		else if (MS == 5) { In.bJump = true; In.bJumpPressed = MT < 27.1f; if (MT > 33.f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: Fedele in volo a %.0f cm da terra"), Up()); Shot(TEXT("EyeMossa_2_volo")); MS = 6; } }
 		else if (MS == 6) { In.bJump = true; if (MT > 33.3f) { In.bFactionKey = true; MS = 7; UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: J ai Fedeli, fazione %d"), (int32)Faction); } }
 		else if (MS == 7) { In.bJump = true; In.bFire = true; In.bFirePressed = true; In.bAim = true; if (MT > 34.3f) { Shot(TEXT("EyeMossa_3_due_armi")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: due armi %d, mira %.2f"), bDualGuns ? 1 : 0, AimAlpha); MS = 8; } }
 		else if (MS == 8 && MT > 37.f) { bDualGuns = false; ApplyFactionLook(0); Faction = 0; TF = 0; Pitch = -30.f; MS = 9; }
-		else if (MS == 9 && MT > 39.f) { In.bJump = In.bJumpPressed = true; GroundAt = GetActorLocation().Z; MS = 10; }
+		else if (MS == 9 && MT > 39.f) { Probe(TEXT("Seguace")); In.bJump = In.bJumpPressed = true; GroundAt = GetActorLocation().Z; MS = 10; }
 		else if (MS == 10 && MT > 39.55f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: salto del Seguace, %.0f cm su"), GetActorLocation().Z - GroundAt); In.bCrouchPressed = true; MS = 11; }
 		else if (MS == 11 && MoveState.bGround && MT > 39.8f) { Shot(TEXT("EyeMossa_4_cratere")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: atterrato, vita %.0f"), Health); MS = 12; }
-		else if (MS == 12 && MT > 42.f) { TF = -1; if (UEyeSessions* RS = const_cast<UEyeSessions*>(UEyeSessions::Get(this)); RS && OrigF >= 0) { RS->SetFaction(OrigF); } FGenericPlatformMisc::RequestExit(false); MS = 13; }
+		else if (MS == 12 && MT > 42.f) { TF = 2; ApplyFactionLook(2); bThirdPerson = true; Yaw += 150.f; Pitch = -12.f; MS = 13; }
+		else if (MS == 13 && MT > 45.f) { Shot(TEXT("EyeMossa_5_terza_persona")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: terza persona %d, corpo %d"), bThirdShown ? 1 : 0, (SelfBodyRoot && SelfBodyRoot->IsVisible()) ? 1 : 0); MS = 14; }
+		else if (MS == 14 && MT > 46.f) { bThirdPerson = false; TF = -1; if (UEyeSessions* RS = const_cast<UEyeSessions*>(UEyeSessions::Get(this)); RS && OrigF >= 0) { RS->SetFaction(OrigF); } FGenericPlatformMisc::RequestExit(false); MS = 15; }
 	}
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
@@ -3847,7 +3918,7 @@ void AEyeSurvivor::BuildBody()
 void AEyeSurvivor::UpdateBody(float Dt)
 {
 	if (!BodyRoot) { return; }
-	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady;
+	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady && !bThirdShown;   // in terza persona si vede il corpo intero
 	if (BodyRoot->IsVisible() != bShow)
 	{
 		BodyRoot->SetVisibility(bShow, true);
@@ -4028,7 +4099,7 @@ void AEyeSurvivor::BuildDualGun()
 	for (USceneComponent* K : Kids)
 	{
 		UStaticMeshComponent* M = Cast<UStaticMeshComponent>(K);
-		if (!M || !M->GetStaticMesh() || M->bHiddenInGame) { continue; }
+		if (!M || !M->GetStaticMesh() || M->bHiddenInGame || !M->IsVisible()) { continue; }   // niente pezzi nascosti (le vecchie mani a palla)
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetStaticMesh(M->GetStaticMesh());
 		C->SetupAttachment(DualRoot);

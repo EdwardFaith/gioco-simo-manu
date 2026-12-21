@@ -137,6 +137,8 @@ namespace EyeMissions
 			return;
 		}
 		if (!S.bInit) { Load(); }
+		// (Claude di Manu) l'ADDESTRAMENTO e' tolto (Manu: "orribile, toglila"): si parte subito con le missioni della fazione
+		if (S.Tut < T_Done) { S.Tut = T_Done; S.Goal = -1; }
 		S.Check -= Dt;
 		if (S.Check > 0.f) { return; }
 		S.Check = 0.25f;   // quattro controlli al secondo bastano

@@ -1130,7 +1130,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		FX->Smoke(Burst, 2, 520.f, FLinearColor(0.04f, 0.04f, 0.04f), 5.f, 0.f);
 	}
 	if (Sfx) { Sfx->Play(TEXT("flak"), Burst, 0.8f, FMath::FRandRange(0.85f, 1.15f), 20000.f); }
-	if (CapTgt >= 0 && SkyW) { SkyW->OnExplosion(Burst, 260.f); }   // (Claude di Manu) le granate sullo scafo dell'incrociatore lo bucano
+	if (CapTgt >= 0 && SkyW) { SkyW->OnExplosion(Burst, 200.f); }   // (Manu) granata piccola: l'incrociatore la regge   // (Claude di Manu) le granate sullo scafo dell'incrociatore lo bucano
 	else if (FVector::Dist(Burst, Tgt) < 700.f)
 	{
 		// (Claude di Manu) piu' forte di prima: atterrare in una citta' nemica senza prima rompere le contraeree e' difficile

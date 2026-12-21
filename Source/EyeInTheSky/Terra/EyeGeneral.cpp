@@ -15,6 +15,8 @@
 //  F12 INCROCIATORE (Manu) l'incrociatore della tua fazione (Terra/EyeSkyWar) viene sopra la citta' dove sei
 // e dalla mappa (M, la galassia): l'OFFENSIVA su una citta' qualsiasi.
 // BLOC MAIUSC (tenuto) apre la ruota del generale: muovi il mouse sull'ordine e lascia il tasto.
+// (Manu) I TASTI F1-F12 NON CI SONO PIU': tutto dalla ruota. Gli ordini "dove guardi" (attacco, bombardamento,
+// cannoniera) poi mostrano il punto: CLIC SINISTRO conferma, DESTRO annulla. L'ASSALTO apre la mappa: clicchi la citta'.
 // Chi e' entrato in una partita manda gli ordini a chi ospita (Server_General).
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHorde.h"
@@ -38,6 +40,8 @@
 #include "UObject/UObjectIterator.h"
 #include "Components/PrimitiveComponent.h"
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraFX.h"
+#include "Misc/CommandLine.h"
 #include "Components/StaticMeshComponent.h"
 
 using namespace EyeTerra;
@@ -73,8 +77,81 @@ float EyeGeneral::Cost(uint8 Order)
 	case Assault: return 80.f;
 	case Workers: return 30.f;
 	case Cruiser: return 90.f;
+	case Call: return 55.f;
 	default: return 0.f;
 	}
+}
+
+const TCHAR* EyeGeneral::CallName(int32 Faction)
+{
+	switch (Faction)
+	{
+	case 0: return TEXT("SCIAME DI RAGNI");
+	case 1: return TEXT("ANGELI COL LASER");
+	case 2: return TEXT("I MORTI RISORGONO");
+	default: return TEXT("CHIAMATA DELLA FAZIONE");
+	}
+}
+
+void AEyeWar::CallFaction(AEyeSurvivor* By, int32 F, const FVector& At)
+{
+	// (Manu) LA CHIAMATA DELLA FAZIONE, dove hai cliccato:
+	//  Seguaci = uno SCIAME DI RAGNI (i ragnacci che ti attaccano, ma dalla tua parte);
+	//  Fedeli = ANGELI VOLANTI che sparano il laser (i serafini);
+	//  Fnord = I MORTI RISORGONO dal terreno: una parte dei caduti li' intorno (non tutti), coi teschi, combattono per i Fnord.
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!D || !W || F < 0 || F > 2) { return; }
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const AEyeSurvivor* Local = EyeNet::LocalSurvivor(this);
+	const bool bHostile = !Local || (int32)Local->GetFaction() != F;   // per chi ospita: nemici solo se non sono dei suoi
+	const uint8 Team = (uint8)(EyeTeam::FactionFirst + F);
+	auto Ground = [W](FVector P) { if (W->IsGeneratedAt(P)) { P.Z = W->GroundZ(P) + 4.f; } return P; };
+	auto Ring = [&At](int32 i, int32 N, float R) { const float A = i * 2.f * PI / N + FMath::FRandRange(-0.3f, 0.3f); return At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R * FMath::FRandRange(0.6f, 1.f); };
+	int32 Made = 0;
+	if (F == 0)
+	{
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const FVector P = Ground(Ring(i, 12, 1400.f));
+			if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Spider, P)) { E->SetTeam(Team, bHostile); ++Made; }
+			if (FX) { FX->Smoke(P, 2, 500.f, FLinearColor(0.12f, 0.03f, 0.02f), 2.f, 40.f); }
+		}
+	}
+	else if (F == 1)
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FVector P = Ground(Ring(i, 4, 1200.f)) + FVector(0.f, 0.f, 900.f);
+			if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Seraph, P)) { E->SetTeam(Team, bHostile); ++Made; }
+			if (FX) { FX->Sparks(P, FVector::UpVector, 30, FLinearColor(1.f, 0.9f, 0.6f), 1400.f); }
+		}
+	}
+	else
+	{
+		// i caduti vicini: uno su due torna su (al massimo 10), poi altri dal terreno fino ad almeno 5
+		TArray<FVector> Graves;
+		int32 k = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() || !It->IsHuman() || FVector::Dist2D(It->GetActorLocation(), At) > 4000.f) { continue; }
+			if ((k++ & 1) == 0 && Graves.Num() < 10) { Graves.Add(It->GetActorLocation()); It->Destroy(); }
+		}
+		for (int32 i = Graves.Num(); i < 5; ++i) { Graves.Add(Ring(i, 5, 900.f)); }
+		for (const FVector& G : Graves)
+		{
+			const FVector P = Ground(G);
+			if (AEyeTerraEnemy* E = D->SpawnEnemy(FMath::FRand() < 0.2f ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, P))
+			{
+				E->MakeSkull();
+				E->SetTeam(Team, bHostile);
+				++Made;
+			}
+			if (FX) { FX->Smoke(P, 4, 450.f, FLinearColor(0.16f, 0.11f, 0.06f), 3.f, 120.f); FX->Sparks(P, FVector::UpVector, 16, FLinearColor(0.3f, 0.22f, 0.12f), 700.f); }
+		}
+	}
+	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(F == 1 ? TEXT("celestial_beam") : TEXT("explosion_far"), At, 0.8f, F == 2 ? 0.6f : 1.3f, 60000.f); }
+	UE_LOG(LogTemp, Display, TEXT("EyeWar: chiamata della fazione %d, %d nati"), F, Made);
 }
 
 const TCHAR* EyeGeneral::Name(uint8 Order)
@@ -92,6 +169,7 @@ const TCHAR* EyeGeneral::Name(uint8 Order)
 	case Assault: return TEXT("ASSALTO ALLA CITTA'");
 	case Workers: return TEXT("OPERAI");
 	case Cruiser: return TEXT("INCROCIATORE");
+	case Call: return TEXT("CHIAMATA DELLA FAZIONE");
 	case Offensive: return TEXT("OFFENSIVA");
 	default: return TEXT("?");
 	}
@@ -118,14 +196,40 @@ bool AEyeWar::IsGeneralWheelOpen(const UObject* Ctx)
 	return W && W->bWheel;
 }
 
+bool AEyeWar::IsGeneralAiming(const UObject* Ctx)
+{
+	const AEyeWar* W = Get(Ctx);
+	return W && (W->AimOrder >= 0 || W->AimHold > 0.f);
+}
+
 void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 {
 	OrderFlash = FMath::Max(0.f, OrderFlash - Dt);
+	AimHold = FMath::Max(0.f, AimHold - Dt);
+	PickAge += Dt;
 	if (!Me || Me->IsDead() || !EyeConquest::IsRunning(this))
 	{
 		bWheel = false;
 		WheelPick = -1;
+		AimOrder = -1;
+		bPickAssault = false;
 		return;
+	}
+	// la mappa dell'assalto chiusa senza scegliere: niente assalto
+	if (bPickAssault && PickAge > 0.5f && !Me->IsInMenu()) { bPickAssault = false; }
+	// (Manu) -EyeOrdiniTest: la ruota sceglie il bombardamento (foto del segno), lo conferma, poi l'assalto apre la mappa (foto)
+	static const bool bOT = FParse::Param(FCommandLine::Get(), TEXT("EyeOrdiniTest"));
+	if (bOT)
+	{
+		static float OT = 0.f; static int32 OS = 0;
+		OT += Dt;
+		CP = GetMaxCP();
+		if (OS == 0 && OT > 20.f) { AimOrder = EyeGeneral::Barrage; AimAge = 0.f; OS = 1; }
+		else if (OS == 1 && OT > 22.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeOrdini_1_bombardamento"), true, false); UE_LOG(LogTemp, Display, TEXT("EyeOrdiniTest: segno a %s"), *AimAt.ToCompactString()); OS = 2; }
+		else if (OS == 2 && OT > 23.f) { const uint8 O = (uint8)AimOrder; AimOrder = -1; bUseAimAt = true; const bool bOk = IssueOrder(O); bUseAimAt = false; UE_LOG(LogTemp, Display, TEXT("EyeOrdiniTest: bombardamento partito %d"), bOk ? 1 : 0); OS = 3; }
+		else if (OS == 3 && OT > 26.f) { AimOrder = -1; bUseAimAt = true; AimAt = Me->GetActorLocation() + Me->GetActorForwardVector() * 1500.f; bUseAimAt = false; const FVector Fw = Me->GetActorForwardVector().GetSafeNormal2D(), Rt = FVector::CrossProduct(FVector::UpVector, Fw); for (int32 f = 0; f < 3; ++f) { CallFaction(Me, f, Me->GetActorLocation() + Fw * 2200.f + Rt * (f - 1) * 1800.f); } OS = 4; }
+		else if (OS == 4 && OT > 29.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeOrdini_2_chiamata"), true, false); OS = 5; }
+		else if (OS == 5 && OT > 31.f) { FGenericPlatformMisc::RequestExit(false); OS = 6; }
 	}
 	CP = FMath::Min(GetMaxCP(), CP + GetCPRate() * Dt);
 	static float LedTimer = 0.f;
@@ -140,14 +244,36 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 	{
 		bWheel = false;
 		WheelPick = -1;
+		AimOrder = -1;
 		return;
 	}
-	// i tasti
-	// (F10 e' la lista degli amici: F11 e F12 sono gli operai e l'incrociatore)
-	static const FKey Keys[EyeGeneral::WheelOrders] = { EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4, EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8, EKeys::F9, EKeys::F11, EKeys::F12 };
-	for (int32 k = 0; k < EyeGeneral::WheelOrders; ++k)
+	// (Manu) SCEGLI DOVE: il punto segue lo sguardo; clic sinistro = li', destro = annulla
+	if (AimOrder >= 0)
 	{
-		if (PC->WasInputKeyJustPressed(Keys[k])) { IssueOrder((uint8)k); }
+		AimAge += Dt;
+		FVector Cam = Me->GetEye(), Dir = Me->GetActorForwardVector();
+		if (PC->PlayerCameraManager) { Cam = PC->PlayerCameraManager->GetCameraLocation(); Dir = PC->PlayerCameraManager->GetCameraRotation().Vector(); }
+		AimAt = Cam + Dir * 6000.f;
+		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+		{
+			FIntVector V; FVector Hit, N; float D;
+			if (W->Raycast(Cam, Dir, 60000.f, V, Hit, N, D)) { AimAt = Hit; }
+		}
+		if (AimAge > 0.15f && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			const uint8 O = (uint8)AimOrder;
+			AimOrder = -1;
+			AimHold = 0.3f;
+			bUseAimAt = true;
+			IssueOrder(O);
+			bUseAimAt = false;
+		}
+		else if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton) || PC->WasInputKeyJustPressed(EKeys::CapsLock))
+		{
+			AimOrder = -1;
+			AimHold = 0.3f;
+			Me->ShowMessage(TEXT("ORDINE ANNULLATO"), 1.5f);
+		}
 	}
 	// LA RUOTA (Bloc Maiusc tenuto): 11 ordini attorno, il mouse sceglie
 	if (PC->IsInputKeyDown(EKeys::CapsLock))
@@ -169,8 +295,21 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 	else if (bWheel)
 	{
 		bWheel = false;
-		if (WheelPick >= 0) { IssueOrder((uint8)WheelPick); }
+		const uint8 O = (uint8)WheelPick;
 		WheelPick = -1;
+		if (O == 255) { return; }
+		if (CP < EyeGeneral::Cost(O))
+		{
+			Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(O), FMath::RoundToInt(EyeGeneral::Cost(O)), FMath::FloorToInt(CP)), 2.5f);
+		}
+		else if (EyeGeneral::NeedsPlace(O))
+		{
+			// (Manu) SCEGLI DOVE, IN TEMPO REALE: il segno segue lo sguardo, clic sinistro conferma (destro annulla)
+			AimOrder = O;
+			AimAge = 0.f;
+			Me->ShowMessage(FString::Printf(TEXT("%s: GUARDA DOVE, CLIC SINISTRO PER CONFERMARE (DESTRO ANNULLA)"), O == EyeGeneral::Call ? EyeGeneral::CallName(Me->GetFaction()) : EyeGeneral::Name(O)), 4.f);
+		}
+		else { IssueOrder(O); }
 	}
 }
 
@@ -199,9 +338,12 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		FIntVector V; FVector Hit, N; float D;
 		if (W->Raycast(Cam, Dir, 60000.f, V, Hit, N, D)) { At = Hit; }
 	}
+	if (bUseAimAt) { At = AimAt; }   // (Manu) il punto scelto col clic
 	const FVector From = Me->GetActorLocation();
+	// (Manu) l'assalto su una citta' scelta sulla mappa vale come l'offensiva: conta il corridoio, non dove sei
+	const bool bFar = Order == EyeGeneral::Offensive || (Order == EyeGeneral::Assault && Arg >= 0);
 	// (Claude di Manu) LA GUERRA A CORRIDOIO: gli aiuti solo nelle zone amiche o accanto a una amica
-	if (Order != EyeGeneral::Offensive)
+	if (!bFar)
 	{
 		FString Why;
 		if (!EyeConquest::CanCallHelp(this, From, F, &Why))
@@ -233,8 +375,13 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	}
 	if (Order == EyeGeneral::Assault)
 	{
-		Arg = CityAt(this, From, 25000.f);
-		if (Arg < 0) { Me->ShowMessage(TEXT("ASSALTO: DEVI ESSERE IN UNA CITTA' (O VICINO)"), 3.f); return false; }
+		if (Arg < 0) { Arg = CityAt(this, bUseAimAt ? At : From, 25000.f); }
+		if (Arg < 0) { Me->ShowMessage(TEXT("ASSALTO: PUNTA UNA CITTA' (GUARDALA E CLICCA)"), 3.f); return false; }
+		if (Arg != CityAt(this, From, 25000.f) && !EyeConquest::InCorridor(this, Arg, F))
+		{
+			if (const FLayout* AL = EyeConquest::Get(this)) { Me->ShowMessage(FString::Printf(TEXT("%s E' FUORI DAL CORRIDOIO: SOLO LE CITTA' ACCANTO ALLE VOSTRE"), *AL->Cities[Arg].Name), 4.f); }
+			return false;
+		}
 		if (CityOwner(this, Arg) == F) { Me->ShowMessage(TEXT("QUESTA CITTA' E' GIA' VOSTRA"), 3.f); return false; }
 		if (S->Reserve.IsValidIndex(F) && S->Reserve[F] < 60) { Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' TROPPO PICCOLA PER UN ASSALTO"), 3.f); return false; }
 	}
@@ -253,8 +400,27 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	}
 	if (Order == EyeGeneral::Cruiser)
 	{
-		Arg = CityAt(this, From, 40000.f);
-		if (Arg < 0) { Me->ShowMessage(TEXT("INCROCIATORE: DEVI ESSERE IN UNA CITTA' (O VICINO)"), 3.f); return false; }
+		Arg = CityAt(this, bUseAimAt ? At : From, 40000.f);
+		if (Arg < 0) { Me->ShowMessage(TEXT("INCROCIATORE: PUNTA UNA CITTA' (GUARDALA E CLICCA)"), 3.f); return false; }
+		// (Manu) uno ogni 20 minuti, e solo se della citta' ne tenete piu' di meta'
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Now - CruiserCalledAt < 1200.0)
+		{
+			const int32 Left = FMath::CeilToInt((1200.0 - (Now - CruiserCalledAt)) / 60.0);
+			Me->ShowMessage(FString::Printf(TEXT("INCROCIATORE: SI PUO' CHIAMARE UNO OGNI 20 MINUTI (MANCANO %d MINUTI)"), Left), 3.5f);
+			return false;
+		}
+		if (const FLayout* CL = EyeConquest::Get(this))
+		{
+			const FCityInfo& CI = CL->Cities[Arg];
+			int32 Mine = 0;
+			for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { Mine += EyeConquest::PointOwner(this, p) == F ? 1 : 0; }
+			if (Mine * 2 <= CI.NumPoints)
+			{
+				Me->ShowMessage(FString::Printf(TEXT("INCROCIATORE: PRIMA CONQUISTA PIU' DI META' DI %s (%d PUNTI SU %d)"), *CI.Name, Mine, CI.NumPoints), 4.f);
+				return false;
+			}
+		}
 	}
 	if (AEyeTerraController* NetPC = EyeNet::IsClient(this) ? EyeNet::LocalController(this) : nullptr)
 	{
@@ -265,6 +431,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		ServerOrder(Me, Order, At, From, Arg, F);
 	}
 	CP -= Cost;
+	if (Order == EyeGeneral::Cruiser) { CruiserCalledAt = GetWorld()->GetTimeSeconds(); }
 	LastOrder = Order;
 	OrderFlash = 2.5f;
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(Order >= EyeGeneral::Reinforce ? TEXT("bell") : TEXT("whistle"), 0.35f, Order >= EyeGeneral::Reinforce ? 1.2f : 1.6f); }
@@ -285,13 +452,14 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		if (By && By->IsLocallyControlled()) { By->ShowMessage(Msg, 3.f); }
 	};
 	// (Claude di Manu) il corridoio: chi ospita lo ricontrolla (gli ordini arrivano anche dalla rete)
-	if (Order == EyeGeneral::Offensive ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : !EyeConquest::CanCallHelp(this, From, F)) { return; }
+	const bool bFar = Order == EyeGeneral::Offensive || (Order == EyeGeneral::Assault && L->Cities.IsValidIndex(Arg) && CityAt(this, From, 25000.f) != Arg);
+	if (bFar ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : !EyeConquest::CanCallHelp(this, From, F)) { return; }
 	switch (Order)
 	{
 	case EyeGeneral::Follow:
 	{
 		const int32 N = H->Command(By, F, Order, At);
-		Tell(N > 0 ? FString::Printf(TEXT("SEGUITEMI! %d SQUADRE AI TUOI ORDINI"), N) : FString(TEXT("NESSUNA SQUADRA VICINA: CHIAMA I RINFORZI (F5)")));
+		Tell(N > 0 ? FString::Printf(TEXT("SEGUITEMI! %d SQUADRE AI TUOI ORDINI"), N) : FString(TEXT("NESSUNA SQUADRA VICINA: CHIAMA I RINFORZI (BLOC MAIUSC, LA RUOTA)")));
 		break;
 	}
 	case EyeGeneral::Attack:
@@ -310,13 +478,15 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		if (!S->Reserve.IsValidIndex(F) || S->Reserve[F] < Troops) { Tell(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA")); break; }
 		S->Reserve[F] -= Troops;
 		// arrivano nella citta' dove sei: da adesso sono truppe di quella battaglia (restano anche quando te ne vai)
-		const int32 City = CityAt(this, From, 25000.f);
+		// (Manu) dove hai scelto col clic (fino a 600 m da te), se no davanti a te
+		const FVector Fwd = By ? By->GetActorForwardVector().GetSafeNormal2D() : FVector::ForwardVector;
+		const FVector Drop = FVector::Dist2D(At, From) < 60000.f ? At : From + Fwd * 1200.f;
+		const int32 City = CityAt(this, Drop, 25000.f);
 		if (City >= 0 && S->Garrison.IsValidIndex(City * Sides + F))
 		{
 			S->Garrison[City * Sides + F] = (uint16)FMath::Min(65000, (int32)S->Garrison[City * Sides + F] + Troops);
 		}
-		const FVector Fwd = By ? By->GetActorForwardVector().GetSafeNormal2D() : FVector::ForwardVector;
-		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? 2 : 0, From + Fwd * 1200.f, By);
+		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? 2 : 0, Drop, By);
 		if (City >= 0) { Announce(FString::Printf(TEXT("%s CHIAMA %s SU %s"), *GeneralName(By), bTanks ? TEXT("I CARRI ARMATI") : TEXT("I RINFORZI"), *L->Cities[City].Name), From, 60000.f); }
 		break;
 	}
@@ -361,7 +531,7 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	case EyeGeneral::Cruiser:
 	{
 		// (Manu) L'INCROCIATORE della fazione viene sopra la citta' (Terra/EyeSkyWar): lancia i suoi caccia, spara bordate
-		const int32 City = CityAt(this, From, 40000.f);
+		const int32 City = L->Cities.IsValidIndex(Arg) ? Arg : CityAt(this, From, 40000.f);
 		AEyeSkyWar* SW = AEyeSkyWar::Get(this);
 		if (City < 0 || !SW) { Tell(TEXT("L'INCROCIATORE NON PUO' VENIRE QUI")); break; }
 		if (!SW->CallCruiser(F, L->Cities[City].Center()))
@@ -371,6 +541,12 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		}
 		if (bNet) { NS->Multicast_Support(5, From, L->Cities[City].Center(), (uint8)F); }   // chi e' entrato lo vede arrivare
 		Announce(FString::Printf(TEXT("%s CHIAMA %s DEI %s SU %s!"), *GeneralName(By), AEyeSkyWar::CapitalName(F), SideName(F), *L->Cities[City].Name), From, 200000.f);
+		break;
+	}
+	case EyeGeneral::Call:
+	{
+		CallFaction(By, F, At);
+		Announce(FString::Printf(TEXT("%s: %s!"), *GeneralName(By), EyeGeneral::CallName(F)), At, 60000.f);
 		break;
 	}
 	case EyeGeneral::Offensive:

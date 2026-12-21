@@ -562,7 +562,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.bSinking = false;
 				C.bCrashed = false;
 				C.SinkT = 0.f;
-				C.HP = 30.f;
+				C.HP = 150.f;
 				EyeCruiser::Restore(C.Parts, C.Root);   // (Claude di Simo) i pezzi tornano
 				if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
@@ -1502,9 +1502,10 @@ void AEyeSkyWar::HurtCapital(int32 i, const FVector& At, float Radius, float Dam
 	SendHit(1, i, C.Root, At, Radius);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
 	// (Claude di Simo) i pezzi vicini al colpo (torrette, motori, ponte, ali...): finita la vita saltano e cadono
-	if (!bNetCopy) { const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, Radius, Damage * (bAIShot ? 0.35f : 2.f)); if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } } }
+	if (!bNetCopy) { const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, Radius, Damage * (bAIShot ? 0.35f : 0.7f)); if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } } }
 	C.HP -= Damage;
-	if (C.HP <= 0.f || (M && M->Intact() < 0.65f))
+	// (Manu) molto piu' resistenti: cadono a vita finita o quando resta meno del 40% dello scafo (prima 65%)
+	if (C.HP <= 0.f || (M && M->Intact() < 0.4f))
 	{
 		C.HP = 0.f;
 		C.bSinking = true;
@@ -1758,7 +1759,7 @@ void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
 			for (int32 k = 0; k < 8 && !Pt.bGone; ++k) { HurtCapital(0, At, 1600.f, 1.5f); }
 			++Hits;
 		}
-		C.HP = 30.f;
+		C.HP = 150.f;
 		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: colpiti %d pezzi, ne restano %d su %d, cannoni %d"), Hits, GetCapitalParts(0, true), GetCapitalParts(0, false), C.Guns.Num());
 		++CruiserTestStep;
 		return;
@@ -1903,7 +1904,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		}
 		if (!bSink && (PrevCap[i] & 1))
 		{
-			C.bSinking = false; C.bCrashed = false; C.HP = 30.f;
+			C.bSinking = false; C.bCrashed = false; C.HP = 150.f;
 			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
 		}
 		if ((X.Flags & 2) && !(PrevCap[i] & 2))

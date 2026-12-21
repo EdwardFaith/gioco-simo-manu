@@ -350,7 +350,7 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	};
 	USceneComponent* H = Mk(Parent, nullptr, At, Q.Rotator(), FVector(Scale, bMirror ? -Scale : Scale, Scale));
 	Mk(H, FpMesh(S, TEXT("Palmo")), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
-	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(1.f));
+	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(0.5f, 1.f, 1.f));   // (Manu) corto: intero arrivava fino alla faccia
 	for (int32 f = 0; f < 4; ++f)
 	{
 		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
@@ -469,14 +469,15 @@ void AEyeSurvivor::ApplyFpLegs(int32 F)
 	{
 		Put(BodyPelvis, Mesh(TEXT("V_Corpo")), FVector(0.f, 0.f, -18.f));
 		Put(BodyPelvis, Mesh(TEXT("V_Addome")), FVector(-28.f, 0.f, -16.f));
-		static const float A[3] = { 50.f, 92.f, 138.f };
+		// (Manu) le zampe davanti piu' di lato e tutto un po' piu' basso: prima la zampa davanti a destra copriva l'angolo dello schermo
+		static const float A[3] = { 78.f, 108.f, 142.f };
 		for (int32 i = 0; i < 6; ++i)
 		{
 			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
 			const float Ar = FMath::DegreesToRadians(A[k]);
 			USceneComponent* J = NewObject<USceneComponent>(this);
 			J->SetupAttachment(BodyPelvis);
-			J->SetRelativeLocationAndRotation(FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -23.f), FRotator(0.f, sd * A[k], 0.f));
+			J->SetRelativeLocationAndRotation(FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -38.f), FRotator(0.f, sd * A[k], 0.f));
 			J->RegisterComponent();
 			FactionExtras.Add(J);
 			Put(J, Mesh(TEXT("V_Zampa")), FVector::ZeroVector);

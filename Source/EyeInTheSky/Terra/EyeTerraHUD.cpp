@@ -1568,7 +1568,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const EyeClass::FInfo& CI = EyeClass::Get(P->GetClass());
 		const float X = 40.f * U, Y = SH - 245.f * U;
 		const float CD = P->GetAbilityCooldown();
-		Text(FString::Printf(TEXT("%s   V: %s"), CI.Name, CD > 0.f ? *FString::Printf(TEXT("%.0f s"), CD) : TEXT("PRONTA")), X, Y, CD > 0.f ? CDim : CI.Color, 0.5f * U);
+		Text(FString::Printf(TEXT("%s   P: %s"), CI.Name, CD > 0.f ? *FString::Printf(TEXT("%.0f s"), CD) : TEXT("PRONTA")), X, Y, CD > 0.f ? CDim : CI.Color, 0.5f * U);
 		if (P->GetClass() == EyeClass::LightAssault && P->GetJetFuel() < 0.999f)
 		{
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y + 24.f * U, 160.f * U, 6.f * U);
@@ -1881,7 +1881,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			DrawRect(FLinearColor(CI.Color.R, CI.Color.G, CI.Color.B, bOn ? 1.f : 0.45f), CX, Y, bOn ? 8.f * U : 4.f * U, 92.f * U);
 			Text(CI.Name, CX + 20.f * U, Y + 8.f * U, bOn ? CI.Color : CBone, 0.7f * U);
 			Text(CI.Desc, CX + 20.f * U, Y + 42.f * U, CDim, 0.46f * U);
-			Text(FString::Printf(TEXT("V: %s"), CI.Ability), CX + 20.f * U, Y + 66.f * U, CGold, 0.44f * U);
+			Text(FString::Printf(TEXT("P: %s"), CI.Ability), CX + 20.f * U, Y + 66.f * U, CGold, 0.44f * U);
 			Text(FString::Printf(TEXT("RESISTENZA %d%%   VELOCITA' %d%%"), FMath::RoundToInt(100.f / CI.Armor), FMath::RoundToInt(CI.Speed * 100.f)), CX + 560.f * U, Y + 12.f * U, CBone, 0.5f * U);
 			const FString Label = bOn ? FString(TEXT("IN USO")) : (bShip ? FString(TEXT("DIVENTA")) : FString(TEXT("SOLO SULLA NAVE")));
 			if (Button(PX + PW - 250.f * U, Y + 24.f * U, 210.f * U, 40.f * U, Label, !bOn && bShip, CI.Color))

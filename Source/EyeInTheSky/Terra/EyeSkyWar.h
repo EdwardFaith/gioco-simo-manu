@@ -54,7 +54,7 @@ struct FEyeCapital
 	float FireTimer = 2.f;
 	TArray<FVector> Guns;                   // le torrette (locali)
 	bool bSinking = false;                  // (Edward) colpita a morte: precipita in fiamme
-	float HP = 30.f;                        // cannonate/razzi (1 l'una) o tante fucilate (0,05 l'una)
+	float HP = 150.f;                       // (Manu: cinque volte piu' di prima, "vanno giu' come burro") cannonate/razzi 1,5 l'una
 	float SinkT = 0.f;
 	bool bCrashed = false;                 // (Claude di Simo) arrivata a terra: lo schianto (una volta)
 	// (Claude di Simo) RAGGIUNGIBILE: quando ci voli vicino si ferma (posizione e rotta bloccate) e si puo' abbordare
@@ -163,7 +163,7 @@ public:
 	int32 NumCapitals() const { return Capitals.Num(); }
 	bool HasDeck(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bDeck; }
 	/** La vita dell'incrociatore, da 0 a 1 (la barra dell'HUD). */
-	float GetCapitalHealth01(int32 i) const { return Capitals.IsValidIndex(i) ? FMath::Clamp(Capitals[i].HP / 30.f, 0.f, 1.f) : 0.f; }
+	float GetCapitalHealth01(int32 i) const { return Capitals.IsValidIndex(i) ? FMath::Clamp(Capitals[i].HP / 150.f, 0.f, 1.f) : 0.f; }
 	/** (Claude di Manu) Un'esplosione (granata, razzo, cannonata, carro, gundam) vicino a uno scafo del cielo: lo buca. */
 	void OnExplosion(const FVector& At, float Radius);
 	/** (Claude di Manu) Una nave (navetta o nave-casa) che ci sbatte contro a velocita' Into: stacca i pezzi dello scafo. */

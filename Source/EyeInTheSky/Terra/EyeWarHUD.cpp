@@ -143,7 +143,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		}
 		else
 		{
-			Text(TEXT("PRIMA I GENERATORI (SCUDO GIU'), POI LE CASERME NEMICHE. LE TUE LE RIPARANO I TUOI OPERAI (F11)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
+			Text(TEXT("PRIMA I GENERATORI (SCUDO GIU'), POI LE CASERME NEMICHE. LE TUE LE RIPARANO I TUOI OPERAI (DALLA RUOTA)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
 		}
 		// (Manu) LE CASERME della citta': di chi sono, quante in piedi, rovine e cantieri
 		{
@@ -237,7 +237,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	{
 		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();
-		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 297.f * U);
+		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, 315.f * U);
 		Text(TEXT("IL GENERALE"), X, Y, SideColor(Mine), 0.5f * U);
 		Text(FString::Printf(TEXT("PUNTI COMANDO %d/%d  (+%.1f/s)"), FMath::FloorToInt(Cp), FMath::RoundToInt(Max), War->GetCPRate()), X, Y + 20.f * U, WBone, 0.50f * U);
 		DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), X, Y + 42.f * U, 330.f * U, 7.f * U);
@@ -248,12 +248,33 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		{
 			const float Cost = EyeGeneral::Cost(o);
 			const bool bOk = Cp >= Cost;
-			const FString K = FString::Printf(TEXT("F%d"), o < 9 ? o + 1 : o + 2);   // (F10 sono gli amici)
-			Text(K, X, LY, bOk ? WGold : WDim, 0.47f * U);
-			Text(Cost > 0.f ? FString::Printf(TEXT("%s  (%d)"), EyeGeneral::Name(o), FMath::RoundToInt(Cost)) : FString(EyeGeneral::Name(o)), X + 40.f * U, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
+			// (Manu) niente piu' tasti F: si danno dalla ruota (BLOC MAIUSC)
+			const TCHAR* Nm = o == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name(o);
+			Text(Cost > 0.f ? FString::Printf(TEXT("%s  (%d)"), Nm, FMath::RoundToInt(Cost)) : FString(Nm), X, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
 			LY += 17.5f * U;
 		}
-		Text(TEXT("BLOC MAIUSC: LA RUOTA   M: LA GUERRA"), X, LY + 2.f * U, WDim, 0.43f * U);
+		Text(TEXT("BLOC MAIUSC (TIENI): LA RUOTA DEGLI ORDINI   M: LA GUERRA"), X, LY + 2.f * U, WGold, 0.43f * U);
+	}
+	// --- (Manu) SCEGLI DOVE: il segno sul punto dell'ordine ---
+	if (War->GetAimOrder() >= 0)
+	{
+		const FVector Sp = Canvas->Project(War->GetAimAt());
+		const FLinearColor C = War->GetAimOrder() == EyeGeneral::Attack ? SideColor(Mine) : FLinearColor(1.f, 0.25f, 0.1f);
+		if (Sp.Z > 0.f)
+		{
+			const float R = 26.f * U, Th = 3.f * U;
+			DrawRect(C, Sp.X - R, Sp.Y - Th * 0.5f, R * 0.7f, Th);
+			DrawRect(C, Sp.X + R * 0.3f, Sp.Y - Th * 0.5f, R * 0.7f, Th);
+			DrawRect(C, Sp.X - Th * 0.5f, Sp.Y - R, Th, R * 0.7f);
+			DrawRect(C, Sp.X - Th * 0.5f, Sp.Y + R * 0.3f, Th, R * 0.7f);
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const float A = k * 2.f * PI / 24.f;
+				DrawRect(C, Sp.X + FMath::Cos(A) * R - Th * 0.5f, Sp.Y + FMath::Sin(A) * R - Th * 0.5f, Th, Th);
+			}
+			Text(FString::Printf(TEXT("%s QUI  %.0f m"), War->GetAimOrder() == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name((uint8)War->GetAimOrder()), FVector::Dist(P->GetActorLocation(), War->GetAimAt()) / 100.f), Sp.X, Sp.Y + R + 8.f * U, C, 0.55f * U, true);
+		}
+		Text(TEXT("CLIC SINISTRO: ORDINA LI'    CLIC DESTRO: ANNULLA"), SW * 0.5f, SH * 0.78f, WGold, 0.6f * U, true);
 	}
 	// --- la ruota del generale ---
 	if (War->IsWheelOpen())
@@ -272,7 +293,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			const float BW = 150.f * U, BH = 44.f * U;
 			DrawRect(bPick ? SideColor(Mine) * FLinearColor(1, 1, 1, 0.9f) : FLinearColor(0.03f, 0.03f, 0.04f, 0.85f), X - BW * 0.5f, Y - BH * 0.5f, BW, BH);
 			const FLinearColor TC = bPick ? FLinearColor::Black : (bOk ? WBone : WDim);
-			Text(EyeGeneral::Name((uint8)o), X, Y - 16.f * U, TC, 0.53f * U, true);
+			Text(o == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name((uint8)o), X, Y - 16.f * U, TC, 0.53f * U, true);
 			Text(Cost > 0.f ? FString::Printf(TEXT("%d PUNTI"), FMath::RoundToInt(Cost)) : FString(TEXT("GRATIS")), X, Y + 2.f * U, bPick ? FLinearColor::Black : WGold, 0.45f * U, true);
 		}
 	}
@@ -327,6 +348,7 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
 	const int32 Mine = P->GetFaction();
 	if (AEyeWar::TestMapPage >= 0) { WarMapPage = AEyeWar::TestMapPage; }
+	if (War->IsPickingAssault()) { WarMapPage = 1; }   // (Manu) l'assalto: si sceglie la citta' sulla galassia
 	// il bottone in alto: globo <-> galassia
 	if (Button(SW * 0.5f - 130.f * U, 14.f * U, 260.f * U, 34.f * U, WarMapPage == 0 ? TEXT("GUERRA GALATTICA") : TEXT("TORNA AL GLOBO"), true, WGold))
 	{
@@ -477,12 +499,18 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 			const bool bOrdered = S->Order.IsValidIndex(Mine) && S->Order[Mine] == WarMapCity;
 			const bool bOut = !bOurs && !EyeConquest::InCorridor(this, WarMapCity, Mine);   // (Claude di Manu) il corridoio
 			Text(CI.Name, X, Y, WGold, 0.5f * U);
-			if (Button(X, Y + 26.f * U, 330.f * U, 36.f * U, bOurs ? TEXT("E' GIA' VOSTRA") : (bOut ? TEXT("FUORI DAL CORRIDOIO") : (bOrdered ? TEXT("OFFENSIVA GIA' ORDINATA") : TEXT("ORDINA L'OFFENSIVA QUI"))), !bOurs && !bOrdered && !bOut, SideColor(Mine)))
+			const bool bAss = War->IsPickingAssault();
+			if (Button(X, Y + 26.f * U, 330.f * U, 36.f * U, bOurs ? TEXT("E' GIA' VOSTRA") : (bOut ? TEXT("FUORI DAL CORRIDOIO") : (bOrdered ? TEXT("OFFENSIVA GIA' ORDINATA") : (bAss ? TEXT("LANCIA L'ASSALTO QUI") : TEXT("ORDINA L'OFFENSIVA QUI")))), !bOurs && !bOrdered && !bOut, SideColor(Mine)))
 			{
-				War->IssueOrder(EyeGeneral::Offensive, WarMapCity);
+				if (bAss)
+				{
+					// (Manu) l'assalto scelto dalla ruota: parte sulla citta' cliccata, poi si torna a giocare
+					if (War->IssueOrder(EyeGeneral::Assault, WarMapCity)) { War->StopPickingAssault(); P->CloseMenu(); }
+				}
+				else { War->IssueOrder(EyeGeneral::Offensive, WarMapCity); }
 			}
 		}
-		else { Text(TEXT("CLIC SU UNA CITTA' PER ORDINARE L'OFFENSIVA DELLA TUA FAZIONE"), X, Y, WDim, 0.52f * U); }
+		else { Text(War->IsPickingAssault() ? TEXT("ASSALTO: CLICCA LA CITTA' DA ATTACCARE (A DESTRA I PIANETI)") : TEXT("CLIC SU UNA CITTA' PER ORDINARE L'OFFENSIVA DELLA TUA FAZIONE"), X, Y, War->IsPickingAssault() ? WGold : WDim, 0.52f * U); }
 		if (S->Order.IsValidIndex(Mine) && L->Cities.IsValidIndex(S->Order[Mine]))
 		{
 			Text(FString::Printf(TEXT("ORDINE DEI %s: %s"), SideName(Mine), *L->Cities[S->Order[Mine]].Name), X, Y + 72.f * U, SideColor(Mine), 0.52f * U);

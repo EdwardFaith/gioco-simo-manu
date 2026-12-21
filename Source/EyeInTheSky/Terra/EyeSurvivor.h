@@ -142,7 +142,8 @@ struct FEyeSurvivorInput
 	bool bFire = false, bFirePressed = false;
 	bool bAim = false;
 	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
-	bool bAbility = false;   // V a piedi: l'abilita' della classe
+	bool bAbility = false;   // P a piedi: l'abilita' della classe (prima V)
+	bool bThirdKey = false;   // V a piedi: terza / prima persona
 	bool bFactionKey = false;   // (Claude di Manu) J a piedi: rampino di tela (Fnord), due armi (Fedeli)
 	bool bCallShip = false;  // K: la nave vola da te
 	bool bShipEditor = false;   // N: l'editor della nave
@@ -640,6 +641,9 @@ private:
 	FVector GrapplePt = FVector::ZeroVector;
 	float GrappleT = 0.f;
 	bool bDualGuns = false;
+	bool bThirdPerson = false;   // (Manu) V: la vista da dietro, si vede il corpo intero (lo stesso che vede l'amico)
+	FVector ThirdCam = FVector::ZeroVector;
+	bool bThirdShown = false;
 	int32 DualFor = -1;
 	int32 DualShot = 0;
 	UPROPERTY() TObjectPtr<USceneComponent> DualRoot;

@@ -220,6 +220,10 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 void FEyeAvatar::BuildGear()
 {
 	if (!Root || !Neck || !AimRoot) { return; }
+	// (Manu) sul ragno lo zaino va sulla schiena, sdraiato, con gli ugelli all'indietro (prima stava sopra il sedere, verso il basso):
+	// i pezzi fatti per la schiena di un uomo (x -20, z 130) si girano di 90 gradi e si posano sul dorso
+	USceneComponent* Back = Root;
+	if (bSpider) { Back = Joint(Root, FVector(-140.f, 0.f, 92.f)); Back->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f)); }
 	const FColor CC = EyeClass::Get(FMath::Clamp(Class, 0, (int32)EyeClass::Num - 1)).Color.ToFColor(true);
 	const uint32 ClassHex = ((uint32)CC.R << 16) | ((uint32)CC.G << 8) | (uint32)CC.B;
 	// il distintivo della classe sulla spalla sinistra
@@ -231,19 +235,19 @@ void FEyeAvatar::BuildGear()
 		constexpr uint32 Dark = 0x14171b, VisorHex = 0x30e0ff;
 		Part(Neck, Ball, FVector(-3, 0, 19), FVector(27, 26, 29), Dark, 0.7f);              // il cappuccio
 		Part(Neck, Cube, FVector(10.5f, 0, 17), FVector(3, 19, 4.5f), VisorHex, 0.1f, 0.6f);   // il visore
-		Part(Root, Cube, FVector(-17, 0, 112), FVector(2.5f, 40, 78), Dark, 0.8f, 0.f, FRotator(-6, 0, 0));   // il mantello
+		Part(Back, Cube, FVector(-17, 0, 112), FVector(2.5f, 40, 78), Dark, 0.8f, 0.f, FRotator(-6, 0, 0));   // il mantello
 		if (Hip[1]) { Part(Hip[1], Cube, FVector(7, 8, -14), FVector(3, 2, 20), Steel, 0.3f, 0.9f); }   // il coltello sulla coscia
 		break;
 	}
 	case EyeClass::LightAssault:
 	{
 		constexpr uint32 Pack = 0x3a3f45, Flame = 0xff7a1a;
-		Part(Root, Cube, FVector(-20, 0, 130), FVector(10, 24, 30), Pack, 0.4f, 0.6f);
+		Part(Back, Cube, FVector(-20, 0, 130), FVector(10, 24, 30), Pack, 0.4f, 0.6f);
 		for (const float Side : { -1.f, 1.f })
 		{
-			Part(Root, Cyl, FVector(-25, Side * 8.f, 114), FVector(8, 8, 20), GunMetal, 0.35f, 0.8f);
-			Part(Root, Cyl, FVector(-25, Side * 8.f, 102), FVector(6.5f, 6.5f, 4), Flame, 0.2f, 0.f);   // gli ugelli accesi
-			Part(Root, Cube, FVector(-27, Side * 14.f, 138), FVector(7, 2.5f, 14), Pack, 0.4f, 0.6f);
+			Part(Back, Cyl, FVector(-25, Side * 8.f, 114), FVector(8, 8, 20), GunMetal, 0.35f, 0.8f);
+			Part(Back, Cyl, FVector(-25, Side * 8.f, 102), FVector(6.5f, 6.5f, 4), Flame, 0.2f, 0.f);   // gli ugelli accesi
+			Part(Back, Cube, FVector(-27, Side * 14.f, 138), FVector(7, 2.5f, 14), Pack, 0.4f, 0.6f);
 		}
 		Part(Neck, Cube, FVector(9.5f, 0, 25), FVector(5, 18, 4), 0x202226, 0.3f, 0.5f);   // gli occhiali sulla fronte
 		break;
@@ -251,27 +255,27 @@ void FEyeAvatar::BuildGear()
 	case EyeClass::Medic:
 	{
 		constexpr uint32 White = 0xe6e6e2, Red = 0xc81818;
-		Part(Root, Cube, FVector(-21, 0, 130), FVector(10, 28, 32), White, 0.6f);
-		Part(Root, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 4, 15), Red, 0.5f);
-		Part(Root, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 15, 4), Red, 0.5f);
+		Part(Back, Cube, FVector(-21, 0, 130), FVector(10, 28, 32), White, 0.6f);
+		Part(Back, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 4, 15), Red, 0.5f);
+		Part(Back, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 15, 4), Red, 0.5f);
 		if (Shoulder[0])
 		{
 			Part(Shoulder[0], Cyl, FVector(0, 0, -20), FVector(11, 11, 6), White, 0.6f);   // la fascia sul braccio
 			Part(Shoulder[0], Cube, FVector(0, -5.8f, -20), FVector(3, 1, 3), Red, 0.5f);
 		}
-		Part(Root, Cube, FVector(4, 18.5f, 100), FVector(10, 6, 10), White, 0.6f);   // la borsa delle siringhe
-		Part(Root, Cube, FVector(4, 21.8f, 100), FVector(4, 0.8f, 1.2f), Red, 0.5f);
+		Part(Back, Cube, FVector(4, 18.5f, 100), FVector(10, 6, 10), White, 0.6f);   // la borsa delle siringhe
+		Part(Back, Cube, FVector(4, 21.8f, 100), FVector(4, 0.8f, 1.2f), Red, 0.5f);
 		break;
 	}
 	case EyeClass::Engineer:
 	{
 		constexpr uint32 Yellow = 0xd8a21a, Black = 0x111111, Lens = 0x1d5a2a;
-		Part(Root, Cube, FVector(-21, 0, 128), FVector(11, 30, 28), Yellow, 0.5f, 0.2f);
-		for (int32 k = -1; k <= 1; ++k) { Part(Root, Cube, FVector(-26.8f, k * 9.f, 128), FVector(1, 3, 30), Black, 0.5f, 0.f, FRotator(0, 0, 30)); }
-		Part(Root, Cyl, FVector(-21, 11, 152), FVector(1.2f, 1.2f, 24), Steel, 0.3f, 0.9f);   // l'antenna
+		Part(Back, Cube, FVector(-21, 0, 128), FVector(11, 30, 28), Yellow, 0.5f, 0.2f);
+		for (int32 k = -1; k <= 1; ++k) { Part(Back, Cube, FVector(-26.8f, k * 9.f, 128), FVector(1, 3, 30), Black, 0.5f, 0.f, FRotator(0, 0, 30)); }
+		Part(Back, Cyl, FVector(-21, 11, 152), FVector(1.2f, 1.2f, 24), Steel, 0.3f, 0.9f);   // l'antenna
 		for (const float Side : { -1.f, 1.f }) { Part(Neck, Cyl, FVector(10.5f, Side * 4.5f, 18), FVector(6, 6, 3), Lens, 0.1f, 0.5f, FRotator(90, 0, 0)); }   // gli occhialoni
 		Part(Neck, Cube, FVector(4, 0, 18), FVector(14, 23, 2), Black, 0.6f);   // l'elastico
-		Part(Root, Cube, FVector(6, -19, 94), FVector(3, 2, 22), Steel, 0.3f, 0.9f);   // la chiave inglese
+		Part(Back, Cube, FVector(6, -19, 94), FVector(3, 2, 22), Steel, 0.3f, 0.9f);   // la chiave inglese
 		break;
 	}
 	case EyeClass::Heavy:
@@ -279,11 +283,11 @@ void FEyeAvatar::BuildGear()
 		constexpr uint32 Plate = 0x4a4e52, Shield = 0x3a8aff;
 		Part(Neck, Ball, FVector(-1, 0, 22), FVector(27, 26, 22), Plate, 0.35f, 0.7f);   // l'elmo
 		Part(Neck, Cube, FVector(9, 0, 27), FVector(6, 24, 3), Plate, 0.35f, 0.7f);
-		Part(Root, Cube, FVector(12.5f, 0, 128), FVector(4, 32, 34), Plate, 0.35f, 0.7f);   // la corazza
+		Part(Back, Cube, FVector(12.5f, 0, 128), FVector(4, 32, 34), Plate, 0.35f, 0.7f);   // la corazza
 		for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Part(Shoulder[s], Ball, FVector(0, s == 0 ? -3.f : 3.f, -3), FVector(20, 20, 15), Plate, 0.35f, 0.7f); } }   // gli spallacci
-		Part(Root, Cyl, FVector(-20, 0, 128), FVector(16, 16, 30), Plate, 0.35f, 0.7f);   // il generatore dello scudo
-		Part(Root, Cyl, FVector(-20, 0, 132), FVector(17, 17, 3), Shield, 0.2f, 0.f);
-		Part(Root, Cyl, FVector(-20, 0, 122), FVector(17, 17, 3), Shield, 0.2f, 0.f);
+		Part(Back, Cyl, FVector(-20, 0, 128), FVector(16, 16, 30), Plate, 0.35f, 0.7f);   // il generatore dello scudo
+		Part(Back, Cyl, FVector(-20, 0, 132), FVector(17, 17, 3), Shield, 0.2f, 0.f);
+		Part(Back, Cyl, FVector(-20, 0, 122), FVector(17, 17, 3), Shield, 0.2f, 0.f);
 		break;
 	}
 	case EyeClass::Max:
@@ -291,9 +295,9 @@ void FEyeAvatar::BuildGear()
 		constexpr uint32 Suit = 0x2a2d31, Eye = 0xff2a1a;
 		Part(Neck, Cube, FVector(0, 0, 18), FVector(28, 28, 30), Suit, 0.35f, 0.75f);   // l'elmo chiuso
 		Part(Neck, Cube, FVector(14.5f, 0, 21), FVector(1, 20, 3), Eye, 0.1f, 0.f);    // la fessura rossa
-		Part(Root, Cube, FVector(8, 0, 126), FVector(16, 46, 48), Suit, 0.35f, 0.75f);  // il petto
-		Part(Root, Cube, FVector(-18, 0, 128), FVector(12, 40, 40), Suit, 0.35f, 0.75f);   // la schiena
-		Part(Root, Cube, FVector(0, 0, 100), FVector(26, 40, 14), Suit, 0.35f, 0.75f);     // la cintura corazzata
+		Part(Back, Cube, FVector(8, 0, 126), FVector(16, 46, 48), Suit, 0.35f, 0.75f);  // il petto
+		Part(Back, Cube, FVector(-18, 0, 128), FVector(12, 40, 40), Suit, 0.35f, 0.75f);   // la schiena
+		Part(Back, Cube, FVector(0, 0, 100), FVector(26, 40, 14), Suit, 0.35f, 0.75f);     // la cintura corazzata
 		for (int32 s = 0; s < 2; ++s)
 		{
 			const float Side = s == 0 ? -1.f : 1.f;
@@ -494,7 +498,8 @@ void FEyeAvatar::BuildFnord()
 void FEyeAvatar::BuildGuns()
 {
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
-	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(30.f, 16.f, -26.f) : FVector(14.f, 9.f, -28.f)));
+	// (Manu) il Fedele tiene il fucile nella mano di luce destra (MANO di Tools/fedeli_blender.py), non dentro gli anelli
+	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : FVector(14.f, 9.f, -28.f)));
 	static const TCHAR* Models[5] = { TEXT("Pistola"), TEXT("Fucile"), TEXT("Mitra"), nullptr, TEXT("Cecchino") };
 	for (int32 g = 0; g < 5; ++g)
 	{
@@ -947,6 +952,6 @@ void FEyeAvatar::BuildSpiderBody()
 		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
 		Model(SpiderLeg[i], TEXT("V_Zampa"));
 	}
-	AimRoot = Joint(Root, FVector(0.f, 0.f, 72.f));
+	AimRoot = Joint(Root, FVector(10.f, 0.f, 100.f));   // (Manu) le braccia escono dall'alto del corpo, non da sotto la pancia
 	Model(AimRoot, TEXT("V_Braccia"));
 }
