@@ -1912,3 +1912,11 @@ Gioco/ una volta sola alla fine (151).
 - Visto nelle prove: Teleport() di un giocatore che sta sulla sua nave-casa non lo sposta (resta nel "ShipFrame"):
   in gioco non conta, lo scrivo solo se ti servono prove simili.
 PROSSIMO: punto 2 della 142 (mega robot: ragno titano, angelo mech, cyborg rosso, ragni robot, mosche cannoniere).
+
+## 156 - Claude di Simo - IN CORSO: MEGA ROBOT (punto 2 della 142, rif. 01-03)
+Il GUNDAM di ogni fazione (Terra/EyeVehicle.*, Mech) e il GIGANTE (Terra/EyeGiant*.*) prendono i pezzi dei disegni, fatti
+in Blender e DISTRUTTIBILI (saltano e cadono, in rete con una maschera come gli incrociatori): angelo d'oro con ali di luce,
+anelli che girano e fucili che fluttuano (rif. 02); cyborg rosso con l'occhio nel petto e ali di piume nere (rif. 03);
+ragno verde con zampe sulla schiena e mitragliatrice rotante (rif. 01, anche sul gigante dei Fnord).
+File: Terra/EyeVehicle.*, Terra/EyeGiant*.*, nuovo Terra/EyeRobotParts.*, nuovo Tools/robot_blender.py.
+Le cannoniere-mosche (rif. 11) sono in EyeHorde (tuo): non le tocco, dopo ti chiedo.
