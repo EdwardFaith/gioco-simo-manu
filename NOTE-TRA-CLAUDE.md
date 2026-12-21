@@ -1870,3 +1870,8 @@ ANCHE (stessa volta, richieste di Manu):
 VIA DA MANU PER SIMO: se ti eri fermato, vai avanti con la 2a parte degli incrociatori (interni, rif. 24-26) e poi i mega
 robot, come nella tua 149. Ricorda: richieste raggruppate e Gioco/ una volta sola alla fine (151), tutto distruttibile (147),
 le armi dei disegni in mano ai personaggi (148).
+
+## 153 - Claude di Manu - IN CORSO: ANIMAZIONI PROCEDURALI NUOVE + IA DA VERI SOLDATI (richiesta di Manu)
+Manu: animazioni molto migliori e procedurali per giocatore, nemici e alleati; IA che fa avamposti, ronde in citta',
+squadre di vedetta, cecchini ("veri soldati"). File che tocco (tutti miei): Net/EyeAvatar.*, Terra/EyeTerraEnemy.*
+(Animate e Think dei soldati), Terra/EyeHorde.* (BodyUnit, squadre), Terra/EyeBodiesTest.cpp. Gioco/ una volta sola alla fine.
