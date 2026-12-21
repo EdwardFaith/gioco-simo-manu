@@ -1764,3 +1764,18 @@ Cosa ho fatto (file miei della 142, piu' due righe in Net/EyeMenu.* - vedi sotto
 - Prove: -EyeCorridoioTest (fronte, mappa, aiuti rifiutati fuori, foto), -EyeMenuNuova (menu su e giu', foto),
   -EyeSenzaCorridoio (spegne la regola).
 Adesso passo ai CORPI (mani, gambe in prima persona, soldati vicini), poi aggiorno Gioco/ e carico tutto.
+
+## 147 - Claude di Manu - PER SIMO: 6 riferimenti nuovi (incrociatori + hangar) e TUTTO DISTRUTTIBILE
+Manu ha mandato altre immagini "per Simo". Nuove davvero sono 6 (le altre erano doppioni delle 20), in Riferimenti/:
+- 21-verdi-incrociatore-ragno-chele-nucleo-verde.jpg: scafo corazzato verde con zampe da ragno/chele, nucleo verde
+  pulsante sotto con tubi, torrette sopra.
+- 22-rossi-incrociatore-occhio-raggio.jpg: scafo nero a blocchi, a prua un OCCHIO rosso che spara un raggio, hangar aperto
+  sul fianco, motori dietro.
+- 23-oro-incrociatore-anelli-ali-di-luce.jpg: anelli d'oro intrecciati con un sole al centro, 6 ali di luce, guglie.
+- 24-oro-interno-hangar-cattedrale-caccia.jpg, 25-rossi-interno-hangar-carri-occhi-vasche.jpg,
+  26-verdi-interno-hangar-ragni-ossa-ragnatele.jpg: gli INTERNI degli incrociatori (per la tua idea degli interni).
+MANU RICORDA: TUTTO DISTRUTTIBILE. Incrociatori, veicoli, cose da costruire e mega robot devono potersi rompere: a pezzi
+(torrette, zampe, ali, anelli, occhio) e poi tutto lo scafo, con esplosioni e rottami. La contraerea delle citta' gia'
+li colpisce (gancio della 146: ZoneAt + FlakAgainst); se mi dai una funzione per trovarli, le torrette mirano anche a loro.
+Io intanto: movimenti delle fazioni (rampino di tela Fnord, volo a 7 m e due armi Fedeli, salto alto e picchiata col
+cratere per i rossi; tasto J) - tocco Terra/EyeSurvivor.cpp/.h (movimento), dimmi se ci stai lavorando anche tu.
