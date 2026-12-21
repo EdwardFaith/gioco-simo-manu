@@ -136,6 +136,7 @@ public:
 	static int32 KindFaction(EEyeEnemyKind K);
 	/** GUERRA DELLE FAZIONI: diventa un soldato di una fazione (0 Seguaci, 1 Fedeli, 2 Fnord), con la
 	 *  divisa e l'arma della sua gente. bFriendly = della tua fazione (non ti spara, combatte con te). */
+	void SetMarksman(bool bValue) { bMarksman = bValue; }
 	void MakeSoldier(int32 InFaction, bool bFriendly);
 	/** La fazione del soldato (-1 se non e' un soldato). */
 	int32 GetSoldierFaction() const { return EyeTeam::IsFaction(Team) ? Team - EyeTeam::FactionFirst : -1; }
@@ -303,6 +304,12 @@ private:
 	FVector WishDir = FVector::ZeroVector;
 	float WishSpeed = 0.f;
 	float Yaw = 0.f;
+	bool bMarksman = false;
+	float ScopeTime = 0.f;
+	float AimBlend = 0.f;
+	float RifleKick = 0.f;
+	float DetourTime = 0.f;
+	FVector DetourDir = FVector::ZeroVector;
 	float WalkPhase = 0.f;
 	float AnimMove = 0.f;      // quanto cammina, smorzato (niente scatti fra fermo e corsa)
 	// lontano, nel fumo: l'animazione si aggiorna di rado, i pezzi non prendono colpi

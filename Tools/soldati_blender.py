@@ -595,6 +595,14 @@ def v_testa(operaio=False, civile=False):
 
     def dsp(u):
         return 1.0 + 0.05 * math.cos(u[1] * 12) * max(0, u[2]) - 0.05 * math.exp(-(u[1] * 9) ** 2) * max(0, u[2])
+    if not civile and not operaio:
+        for side in S:
+            for j in range(3):
+                base = V(12-5*j,side*10,8)
+                tip = V(4-6*j,side*(15+1.5*j),17-2*j)
+                tube(p, CHITINA, [base,base+V(0,side*4,4),tip],3.1,0.25,10,9,ridges=3)
+                tube(p, SPINA, [tip,tip+V(-4,side,2)],0.72,0.04,7)
+                ball(p, OCCHIO_V, base+V(0,side*3,1), (1.3,0.65,0.65),seg=8,ring=5)
     ball(p, CHITINA, (9, 0, 2), (15.5, 14.5, 12.0), None, 36, 20, dsp, 2.2)
     ball(p, GIUNTO, (0, 0, 0), (7, 8, 7), seg=14, ring=9)
     for s in S:

@@ -399,7 +399,7 @@ int32 AEyeHorde::SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& 
 		else if (k == 0) { Kind = (Side != Neutral && FMath::FRand() < 0.5f) ? EyeHordeKind::Banner : EyeHordeKind::Officer; }
 		else if (k == 3) { Kind = EyeHordeKind::Heavy; }
 		else if (k == 6 && Side != Neutral) { Kind = EyeHordeKind::Rocket; }
-		else if (k == 9 && FMath::FRand() < 0.5f) { Kind = EyeHordeKind::Sniper; }
+		else if (k == 9 && (City >= 0 || FMath::FRand() < 0.5f)) { Kind = EyeHordeKind::Sniper; }
 		const float Lat = bTanks ? (k % 2 ? 1.f : -1.f) * 550.f : ((k % 2) ? 1.f : -1.f) * 120.f;
 		const float Back = bTanks ? -(k / 2) * 1000.f : -(k / 2) * 200.f;
 		FVector P = At + Side2 * Lat + S.Heading * Back + (bDrop ? FVector(FMath::FRandRange(-250.f, 250.f), FMath::FRandRange(-250.f, 250.f), 0.f) : FVector::ZeroVector);
@@ -445,6 +445,11 @@ void AEyeHorde::ServerTick(float Dt)
 		U.ThinkCD -= Dt;
 		if (U.ThinkCD <= 0.f) { U.ThinkCD = FMath::FRandRange(0.35f, 0.6f); ThinkUnit(i, Dt); }
 		MoveUnit(U, Dt, true);
+		if (U.Kind == EyeHordeKind::Sniper)
+		{
+			U.SightTime = (U.Target >= 0 || U.TargetActor.IsValid()) && U.Vel.Size2D() < 100.f ? U.SightTime + Dt : 0.f;
+			if (U.SightTime < 0.85f) { U.FireCD = FMath::Max(U.FireCD, Dt + 0.01f); }
+		}
 		U.FireCD -= Dt;
 		U.Flash = FMath::Max(0.f, U.Flash - Dt);
 		U.Recoil = FMath::Max(0.f, U.Recoil - Dt * 6.f);
@@ -1025,7 +1030,8 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 {
 	FUnit& U = Units[I];
 	const FKindStats& St = Stats(U.Kind);
-	// il bersaglio
+	const int32 Previous = U.Target;
+	AActor* PreviousActor = U.TargetActor.Get();
 	bool bKeep = false;
 	if (U.Target >= 0 && Units.IsValidIndex(U.Target) && Units[U.Target].bAlive && FVector::Dist(U.Pos, Units[U.Target].Pos) < St.Range * 1.1f) { bKeep = FMath::FRand() < 0.7f; }
 	if (AActor* A = U.TargetActor.Get())
@@ -1041,6 +1047,7 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		U.Target = FindTarget(U, St.Range, Act);
 		U.TargetActor = Act;
 	}
+	if (Previous != U.Target || PreviousActor != U.TargetActor.Get()) { U.SightTime = 0.f; }
 	// il suo posto: in formazione dietro la guida della squadra, o attorno al punto quando ci e' arrivata
 	if (!Squads.IsValidIndex(U.Squad) || !Squads[U.Squad].bUsed) { U.Want = U.Pos; return; }
 	const FSquad& Q = Squads[U.Squad];
@@ -1071,10 +1078,36 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		U.Want = Q.Anchor + Side2 * Lat + Q.Heading * Back;
 		if (Q.City >= 0 && !bOpen) { U.Want = StreetSnap(Q.City, U.Want); }
 	}
-	// (Claude di Manu) sotto il fuoco non stanno impalati: un passo a destra e a sinistra, ognuno col suo ritmo
-	if ((U.Target >= 0 || U.TargetActor.IsValid()) && U.Kind != EyeHordeKind::Tank && U.Kind != EyeHordeKind::Worker && !(bAtGoal && Q.Mode == Build))
+	// Due coppie di ronda. Stesso percorso, ciascuna con un compagno arretrato.
+	const bool Contact = U.Target >= 0 || U.TargetActor.IsValid();
+	if (bAtGoal && Q.Mode == Defend && !Q.Leader.IsValid() && Q.City >= 0 && !Q.bTanks &&
+	    Q.Contact <= 0.f && !Contact && U.Kind == EyeHordeKind::Rifle && U.Slot >= 4 && U.Slot <= 8 && U.Slot != 6)
 	{
-		U.Want += Side2 * FMath::Sin(Time * 0.9f + I * 1.7f) * 110.f;
+		const float Phase = Time * 0.16f + U.Squad * 0.83f + (U.Slot >= 7 ? PI : 0.f);
+		const FVector Radial(FMath::Cos(Phase), FMath::Sin(Phase), 0.f);
+		const FVector Next = Q.Goal + Radial * 1550.f - FVector(-Radial.Y,Radial.X,0.f) * ((U.Slot == 5 || U.Slot == 8) ? 320.f : 0.f);
+		const FVector Road = StreetSnap(Q.City, Next);
+		if (!LineBlocked(Q.City, U.Pos + FVector(0,0,90), Road + FVector(0,0,90))) { U.Want = Road; }
+	}
+	if (Contact && !Q.bTanks && U.Kind != EyeHordeKind::Worker && Q.Mode != Build && Q.Mode != HoldPos && !Q.Leader.IsValid())
+	{
+		const FVector Threat = U.TargetActor.IsValid() ? U.TargetActor->GetActorLocation() : Units[U.Target].Pos;
+		const FVector Dir = (Threat-U.Pos).GetSafeNormal2D();
+		const FVector Flank(-Dir.Y,Dir.X,0.f);
+		const float Range = FVector::Dist2D(Threat,U.Pos);
+		if (U.Kind == EyeHordeKind::Sniper && Range > 1800.f && FVector::Dist2D(U.Pos,Q.Anchor)<3800.f)
+		{
+			U.Want = U.Pos;
+		}
+		else
+		{
+			const float SideSign = (U.Slot & 1) ? 1.f : -1.f;
+			const bool Wing = U.Slot % 3 == 1;
+			FVector Next = U.Want + Flank * SideSign * (Wing ? 780.f : 180.f);
+			if (Range < 850.f || U.Kind == EyeHordeKind::Sniper) { Next = U.Pos - Dir * 490.f + Flank * SideSign * 210.f; }
+			if (Q.City >= 0) { Next = StreetSnap(Q.City, Next); }
+			if (Q.City < 0 || !LineBlocked(Q.City,U.Pos+FVector(0,0,80),Next+FVector(0,0,80))) { U.Want = Next; }
+		}
 	}
 	(void)Dt;
 }
@@ -1126,7 +1159,8 @@ void AEyeHorde::MoveUnit(FUnit& U, float Dt, bool bAuthority)
 	// si accuccia per sparare quando e' fermo
 	const float WantCrouch = (bFighting && U.Vel.Size2D() < 120.f && U.Kind != EyeHordeKind::Tank && (U.Slot % 3) != 0) ? 1.f : 0.f;
 	U.Crouch = FMath::FInterpTo(U.Crouch, WantCrouch, Dt, 5.f);
-	U.Anim += U.Vel.Size2D() * Dt * 0.018f;
+	U.Anim += U.Vel.Size2D() * Dt * 2.f * PI / (145.f + U.Vel.Size2D()*0.32f);
+	U.FlightPhase += Dt * FMath::Clamp(U.Vel.Size2D()/300.f,0.f,1.f);
 	(void)bAuthority;
 }
 
@@ -1149,6 +1183,11 @@ void AEyeHorde::Fire(int32 I)
 	const FRotator R(0.f, U.Yaw, 0.f);
 	const FVector Muzzle = U.Kind == EyeHordeKind::Tank ? U.Pos + R.RotateVector(FVector(560.f, 0.f, 240.f)) : U.Pos + R.RotateVector(FVector(70.f, 12.f, 132.f - U.Crouch * 40.f));
 	const float Dist = FVector::Dist(Muzzle, TP);
+	const bool bMarksman = U.Kind == EyeHordeKind::Sniper;
+	if (W && W->IsGeneratedAt(Muzzle) && W->IsGeneratedAt(TP) && !W->LineOfSight(Muzzle,TP))
+	{
+		U.Target = -1; U.TargetActor.Reset(); U.SightTime = 0.f; return;
+	}
 	if (Dist > St.Range * 1.15f) { U.Target = -1; U.TargetActor.Reset(); return; }
 	U.Recoil = 1.f;
 	U.Flash = 0.08f;
@@ -1165,7 +1204,7 @@ void AEyeHorde::Fire(int32 I)
 	const bool bSplash = St.Splash > 0.f;
 	if (D && bRealTarget && NearPlayer < FMath::Square(16000.f))
 	{
-		const FVector Dir = FMath::VRandCone((TP - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(1.6f + Dist / 3000.f));
+		const FVector Dir = FMath::VRandCone((TP - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.32f : 1.6f + Dist / 3000.f));
 		const float Spd = bSplash ? 5200.f : (U.Side == 0 ? 9500.f : (U.Side == 1 ? 5200.f : 6200.f));
 		D->FireBullet(Muzzle, Dir * Spd, St.Damage * (bSplash ? 0.6f : 0.75f), this, ShotColor(U.Side), bSplash ? St.Splash * 0.6f : 0.f, U.Side < 3 ? U.Side : -1);
 	}
@@ -1474,6 +1513,7 @@ void AEyeHorde::Promote(float Dt)
 			AEyeTerraEnemy* E = D->SpawnEnemy(bHeavy ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, U.Pos + FVector(0, 0, 4.f));
 			if (!E) { continue; }
 			++DbgSpawns;
+			E->SetMarksman(U.Kind == EyeHordeKind::Sniper);
 			if (U.Side < 3) { E->MakeSoldier(U.Side, false); }
 			E->SetPost(U.Want, U.Yaw, false);
 			E->SetActorRotation(FRotator(0.f, U.Yaw, 0.f));
@@ -2092,7 +2132,8 @@ void AEyeHorde::ClientTick(float Dt)
 		U.Want += U.Vel * Dt;
 		const FVector Old = U.Pos;
 		U.Pos = FMath::Lerp(U.Pos, U.Want, FMath::Min(1.f, Dt * 6.f));
-		U.Anim += (U.Pos - Old).Size2D() * 0.018f;
+		U.Anim += (U.Pos-Old).Size2D()*2.f*PI/(145.f+U.Vel.Size2D()*0.32f);
+		U.FlightPhase += Dt * FMath::Clamp(U.Vel.Size2D()/300.f,0.f,1.f);
 		U.Recoil = FMath::Max(0.f, U.Recoil - Dt * 6.f);
 		if (U.bFiring)
 		{
@@ -2455,13 +2496,13 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		const FTransform Core = FTransform(FQuat::Identity, FVector(0.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
 		for (int32 k = 0; k < 3; ++k)
 		{
-			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f) * (1.f + FMath::Clamp(U.Vel.Size2D() / 200.f, 0.f, 2.f));
+			const float Spin = (Ph + U.FlightPhase * 1.5f) * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
 			B->Put(BI.O[0], FTransform(Q[k] * FQuat(FVector::UpVector, Spin), FVector::ZeroVector, FVector(QS[k])) * Core, L);
 		}
 		B->Put(BI.O[1], Core, L);
 		B->Put(bWorker ? BI.O[3] : BI.O[2], FTransform(FRotator(Aim * 0.6f, 0.f, 0.f)) * Core, L);
 		const float Run = FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
-		const float Flap = FMath::Sin(Ph * (2.1f + Run * 4.f)) * (6.f + Run * 12.f);
+		const float Flap = FMath::Sin(Ph * 2.1f + 4.f * U.FlightPhase) * (6.f + Run * 12.f);
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			B->Put(s > 0 ? BI.O[4] : BI.O[5], FTransform(FRotator(Flap * 0.5f, s * (-10.f + Flap), 0.f), FVector(-20.f, s * 24.f, 20.f)) * Core, L);

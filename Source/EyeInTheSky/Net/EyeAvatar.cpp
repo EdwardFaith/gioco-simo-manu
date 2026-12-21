@@ -678,7 +678,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		Core->SetRelativeLocation(FVector(0.f, 0.f, 118.f + FMath::Sin(Time * 1.7f) * 3.f));
 		for (int32 k = 0; k < 3; ++k)
 		{
-			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, Time * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f) * (1.f + SmoothSpeed / 500.f))); }
+			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, RingPhase * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f))); }
 		}
 		const float Flap = FMath::Sin(Time * 2.1f) * 6.f * (1.f + FMath::Min(SmoothSpeed, 900.f) / 300.f);
 		for (int32 w = 0; w < 4; ++w)
@@ -696,7 +696,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
 	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
 	SitAlpha = FMath::FInterpTo(SitAlpha, (In.bDriving || In.bSeated) ? 1.f : 0.f, Dt, 8.f);
-	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 14.f);
+	RingPhase += Dt * (1.f + SmoothSpeed / 500.f);
+	Kick *= FMath::Exp(-12.f * Dt);
 	SwingT = FMath::Max(0.f, SwingT - Dt);
 	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)
 	SmoothSpeed = FMath::FInterpTo(SmoothSpeed, In.Speed, Dt, 6.f);
@@ -707,13 +708,14 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	// camminare (senza gambe: si striscia, con una sola: saltelli)
 	const float Walk = In.bAir ? 0.25f : FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f);
 	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * (1.f - SitAlpha) * (1.f - DeadAlpha), Dt, 6.f);
-	WalkPhase += FMath::Min(SmoothSpeed, 1200.f) / 75.f * PI * Dt;
+	const float RunBlend = FMath::Clamp((SmoothSpeed - 230.f)/420.f,0.f,1.f);
+	WalkPhase += FMath::Min(SmoothSpeed, 850.f)*2.f*PI*Dt / (145.f+RunBlend*160.f) * (In.bAir ? 0.2f : 1.f);
 	const int32 Legs = ((In.Lost & EyeLimb::LegL) ? 0 : 1) + ((In.Lost & EyeLimb::LegR) ? 0 : 1);
 
 	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro); su e giu' col passo
 	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f;
 	if (Legs == 0) { Drop = FMath::Max(Drop, 88.f); }
-	const float Bob = FMath::Abs(FMath::Sin(WalkPhase)) * 3.5f * WalkAmount + FMath::Sin(Breath) * 0.6f;
+	const float Bob = FMath::Square(FMath::Cos(WalkPhase)) * (2.5f+RunBlend*1.8f) * WalkAmount + FMath::Sin(Breath) * 0.6f;
 	const float Sway = FMath::Sin(WalkPhase) * 2.5f * WalkAmount;
 	Root->SetRelativeLocationAndRotation(FVector(0.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f),
 		FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha), 0.f, Sway * (1.f - DeadAlpha)));
@@ -725,7 +727,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float CrouchHip = CrouchAlpha * 55.f, CrouchKnee = -CrouchAlpha * 100.f;
 		const float SitHip = SitAlpha * 90.f, SitKnee = -SitAlpha * 90.f;
 		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(Swing + CrouchHip + SitHip + Lean, 0.f, 0.f)); }
-		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(-FMath::Max(0.f, FMath::Cos(F)) * 50.f * WalkAmount + CrouchKnee + SitKnee, 0.f, 0.f)); }
+		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(-FMath::Square(FMath::Max(0.f,FMath::Cos(F+0.65f))) * (39.f+RunBlend*22.f) * WalkAmount + CrouchKnee + SitKnee, 0.f, 0.f)); }
 		if (Tail[s]) { Tail[s]->SetRelativeRotation(FRotator(Swing * 0.5f + SitAlpha * 70.f + FMath::Sin(Time * 2.f + s) * 2.f * WalkAmount, 0.f, 0.f)); }
 		// le ali del Fnord: chiuse da fermo, vibrano correndo o in aria
 		if (Wing[s])
@@ -744,7 +746,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f + Lean * 0.5f, FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
-	const float Pick = SwingT > 0.f ? FMath::Sin((1.f - SwingT / 0.45f) * PI) : 0.f;
+	const float Attack = FMath::Clamp(1.f-SwingT/0.45f,0.f,1.f);
+	const float Pick = FMath::SmoothStep(0.f,0.36f,Attack) - 1.22f*FMath::SmoothStep(0.36f,0.62f,Attack) + 0.22f*FMath::SmoothStep(0.62f,1.f,Attack);
 	for (int32 s = 0; s < 2; ++s)
 	{
 		if (!Shoulder[s]) { continue; }
@@ -864,7 +867,7 @@ void FEyeAvatar::BuildMark()
 // ----------------------------------------------------------------------
 UStaticMeshComponent* FEyeAvatar::Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FRotator& Rot, const FVector& Scale)
 {
-	UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
+	UStaticMesh* SM = EyeAssets::CloseBody(Name);
 	if (!SM || !Owner)
 	{
 		return nullptr;

@@ -79,6 +79,13 @@ def nucleo():
     p = Pezzo()
     ball(p, LUCE, (0, 0, 0), 13, None, 24, 14, lambda u: 1 + 0.10 * math.sin(u[0] * 9 + 2) * math.sin(u[1] * 8) * math.sin(u[2] * 7 + 1))
     tingi(p, np.tile(V(1.0, 0.74, 0.34), (len(p.v[-1]), 1)))
+    # Diaframma dorato attorno al nucleo.
+    for k in range(12):
+        a = k * math.pi / 6
+        d = V(0,math.cos(a),math.sin(a))
+        t = V(0,-math.sin(a),math.cos(a))
+        tube(p, ORO, [d*13+V(7,0,0),d*18+t*4,d*24+t*3],1.7,0.28,7,6)
+        ball(p, LUCE_B, d*18+t*4, 1.05, seg=8, ring=5)
     rng = np.random.RandomState(5)
     for k in range(9):          # i petali di luce che girano intorno
         R = rot(rng.uniform(-90, 90), rng.uniform(0, 360), rng.uniform(0, 360))

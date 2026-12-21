@@ -98,6 +98,7 @@ private:
 	int32 ShownGun = -1;
 	uint8 ShownLost = 0;
 	bool bShownHidden = false;
+	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float Kick = 0.f, SwingT = 0.f;
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;

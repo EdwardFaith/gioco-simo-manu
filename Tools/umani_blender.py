@@ -318,6 +318,13 @@ def rosso_soldato(M):
         for s_ in S:
             cyl(q, M["NERO"], (11.5, s_ * 6.4, 161.5), (14.5, s_ * 9.4, 160), 2.2, 1.9, 14); cyl(q, M["ACCIAIO"], (14.3, s_ * 9.2, 160.1), (14.9, s_ * 9.8, 159.8), 2.0, 1.8, 14)
             cyl(q, M["FERRO"], (0, s_ * 9.6, 170), (0, s_ * 11.6, 170), 3.4, 3.0, 18)
+            for j in range(3):
+                cupola(q, M["ROSSO"] if j!=1 else M["FERRO"], bh, hc,
+                       (s_*(40+30*j),s_*(66+30*j)), (20,56-5*j),3.1,0.7,M["ACCIAIO"],0.18,7,5)
+            tube(q, M["GOMMA"], [V(0,s_*10,170),V(-7,s_*10,163),V(-6,s_*6,155)],1.2,0.85,8,15,ridges=7)
+        cyl(q,M["FERRO"],(0,11,171),(7,11,171),2.3,2,14)
+        cyl(q,M["ACCIAIO"],(7,11,171),(8,11,171),2.1,2.1,14)
+        ball(q,M["VENA_R"],(8,11,171),(0.5,1.52,1.52),seg=12,ring=6)
         n = V(-1.3, 0, 152.0); K = 1.13
         q0.join(q, None, n * (1 - K) + V(0, 0, -3.0), K)
         for z in (146, 149, 152): cyl(q0, M["GOMMA"], (-1.6, 0, z - 1.6), (-1.0, 0, z + 1.6), 8.6, 8.6, 22)
@@ -325,6 +332,11 @@ def rosso_soldato(M):
     # --- busto: le clavicole d'acciaio a V, lo sterno, il bacino, la cintura, lo zaino delle ali
     def busto(q):
         for s_ in S:
+            # Lamelle aderenti ai pettorali, separate dall'occhio centrale.
+            for j in range(3):
+                piastra(q, M["ROSSO"] if j else M["FERRO"], b, (0,0),
+                        (s_*18, s_*(65-j*4)),(122+j*5,127.6+j*5),1.25+j*0.22,0.95,
+                        M["ACCIAIO"],0.22,9,4,lo=lambda u: 1.8*u*u)
             tube(q, M["ACCIAIO"], sulla(b, [V(-1, s_ * 19, 148.5), V(5, s_ * 12, 149), V(9.5, s_ * 5, 144), V(11, s_ * 1.5, 138)], 1.0), 1.5, 1.2, 8, 18)
             ball(q, M["FERRO"], sulla(b, [V(-1, s_ * 19, 148.5)], 1.0)[0], 2.6, seg=12, ring=8)
             piastra(q, M["ACCIAIO"], bv, (0, 0), (s_ * 66, s_ * 94), (100, 112), 0.6, 1.0, M["FERRO"], 0.35, 6, 8)

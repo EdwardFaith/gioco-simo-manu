@@ -42,9 +42,9 @@
 
 namespace
 {
-	const FLinearColor Ink(0.92f, 0.86f, 0.74f);
-	const FLinearColor Dim(0.55f, 0.5f, 0.42f);
-	const FLinearColor Blood(0.75f, 0.08f, 0.05f);
+	const FLinearColor Ink(0.91f, 0.95f, 0.97f);
+	const FLinearColor Dim(0.49f, 0.61f, 0.68f);
+	const FLinearColor Blood(1.f, 0.24f, 0.105f);
 	FSlateFontInfo Font(int32 Size, bool bBold = true)
 	{
 		return FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size);
@@ -73,30 +73,33 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		[
-			// il pannello a sinistra: nero che sfuma verso destra, con il filo rosso sul bordo
+			// Pannello opaco per mantenere il contrasto anche con il sole dietro.
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1350.f : 700.f); })
+				SNew(SBox).WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1300.f : 740.f); })
 				[
-					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.55f : 0.82f))
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.006f, 0.013f, 0.022f, bPause ? 0.82f : 0.91f))
 				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(60.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.3f : 0.5f))]]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(50.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.008f, 0.008f, bPause ? 0.12f : 0.22f))]]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(3.f)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.75f, 0.08f, 0.05f, 0.7f))]]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).WidthOverride(1.f)
+				[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				 .BorderBackgroundColor(FLinearColor(0.52f,0.68f,0.75f,0.28f))]
+			]
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Bottom)
 		.Padding(FMargin(0.f, 0.f, 40.f, 30.f))
 		[
-			SNew(STextBlock).Text(LOCTEXT("Ver", "SIMO & MANU  -  UNREAL ENGINE 5.8")).Font(Font(12, false)).ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.45f))
+			SNew(STextBlock).Text(LOCTEXT("Ver", "SIMO   /   MANU")).Font(Font(12, false)).ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.45f))
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(FMargin(110.f, 16.f, 0.f, 16.f))
+		.Padding(FMargin(72.f, 16.f, 0.f, 16.f))
 		[
 			SNew(SBox)
 			.WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1150.f : 620.f); })   // i COMANDI piu' larghi
@@ -108,11 +111,11 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(64)).ColorAndOpacity(Ink)
+					SNew(STextBlock).Text(LOCTEXT("Title", "EYE IN THE SKY")).Font(Font(54)).ColorAndOpacity(Ink)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 6)
 				[
-					SNew(STextBlock).Text(LOCTEXT("Sub", "LA GUERRA DELLE TRE FAZIONI")).Font(Font(18)).ColorAndOpacity(Blood)
+					SNew(STextBlock).Text(LOCTEXT("Sub", "L A   G U E R R A   D E L L E   T R E   F A Z I O N I")).Font(Font(12)).ColorAndOpacity(Blood)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 30)
 				[
@@ -121,7 +124,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 					{
 						UEyeSessions* S = Sessions();
 						const FString Name = S ? S->GetMyName() : FString();
-						const FString Steam = (S && S->HasSteam()) ? FString::Printf(TEXT("STEAM: %s"), *Name.ToUpper()) : FString(TEXT("STEAM NON COLLEGATO (SI ENTRA CON L'IP)"));
+						const FString Steam = (S && S->HasSteam()) ? FString::Printf(TEXT("STEAM: %s"), *Name.ToUpper()) : FString(TEXT("STEAM OFFLINE    /    ACCESSO VIA IP"));
 						return FText::FromString(Steam);
 					})
 					.Font(Font(13, false)).ColorAndOpacity(Dim)
@@ -165,7 +168,7 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 		[
 			SAssignNew(Btn, SButton)
 			.ButtonColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f))
-			.ContentPadding(FMargin(0.f, bBig ? 6.f : 3.f))
+			.ContentPadding(FMargin(0.f, bBig ? 2.f : 1.f))
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 		];
 	TWeakPtr<SButton> WB = Btn;
@@ -174,11 +177,24 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 	Btn->SetContent(
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(0.55f, 0.05f, 0.03f, 0.85f) : FLinearColor(0.f, 0.f, 0.f, 0.f)); })
-		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FMargin(bH ? 30.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
+		.BorderBackgroundColor_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(0.15f, 0.052f, 0.032f, 0.95f) : FLinearColor(0.03f, 0.055f, 0.076f, 0.64f)); })
+		.Padding_Lambda([WB, bBig]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FMargin(bH ? 22.f : 16.f, bBig ? 8.f : 5.f, 16.f, bBig ? 8.f : 5.f); })
 		[
-			SNew(STextBlock).Text(Label).Font(Font(bBig ? 26 : 17))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0,1,16,1)
+			[
+				SNew(SBox).WidthOverride(3.f)
+				[SNew(SBorder).Padding(0).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor_Lambda([WB]() {
+					const auto B = WB.Pin();
+					return FSlateColor(B && (B->IsHovered() || B->HasAnyUserFocus().IsSet()) ? Blood : FLinearColor(0.21f,0.32f,0.4f,0.55f));
+				})]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+			SNew(STextBlock).Text(Label).Font(Font(bBig ? 21 : 16))
 			.ColorAndOpacity_Lambda([WB]() { const bool bH = WB.IsValid() && (WB.Pin()->IsHovered() || WB.Pin()->HasAnyUserFocus().IsSet()); return FSlateColor(bH ? FLinearColor(1.f, 0.95f, 0.85f) : Ink); })
+			]
 		]);
 	PageButtons.Add(Btn);   // (Claude di Simo) tastiera e controller
 	return W;
@@ -710,7 +726,7 @@ void SEyeMenu::ApplyGraphics(int32 Level)
 {
 	// alta = com'era sempre stato. Media e bassa tolgono ombre, luce riflessa, fumo e risoluzione interna (la scheda video);
 	// il mondo, i soldati e quanto si vede lontano restano uguali
-	static int32 Applied = 2;
+	static int32 Applied = -1;
 	Level = FMath::Clamp(Level, 0, 2);
 	if (Level == Applied) { return; }
 	Applied = Level;
