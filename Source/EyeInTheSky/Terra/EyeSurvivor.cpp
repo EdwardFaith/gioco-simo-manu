@@ -1850,7 +1850,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		}
 	}
 
-	Vel.Z = bInWater ? Vel.Z - Gravity * Dt * 0.45f : EyeTerra::IntegrateAirFall(Vel.Z,Dt,5000.0);
+	const auto FallStep = EyeTerra::AirStep(Vel.Z,Dt,5000.0);
+	const double WaterDelta = (Vel.Z-0.225*Gravity*Dt)*Dt;
+	Vel.Z = bInWater ? Vel.Z - Gravity * Dt * 0.45f : FallStep.Speed;
+	const double FreeSpeed = Vel.Z;
 	// ASSALTO LEGGERO: il jetpack (tieni SPAZIO in aria)
 	if (Class == EyeClass::LightAssault && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
 	{
@@ -1978,7 +1981,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	FEyeMoveResult R;
 	R.bGround = bGround;
 	if (bShipFrame) { Vel = ShipQ.UnrotateVector(Vel); }
-	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R);
+	// Le abilita' e il riferimento ruotato della nave comandano direttamente la velocita'.
+	const double CorrectionZ = !bShipFrame && Vel.Z == FreeSpeed
+		? (bInWater ? WaterDelta : FallStep.DeltaZ)-FreeSpeed*Dt : 0.0;
+	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R, CorrectionZ);
 	const bool bWasOnDeck = bShipFrame;   // (Claude di Simo) su una nave o una base: la collisione e' gia' la sua
 	if (bShipFrame)
 	{
@@ -2697,10 +2703,14 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	{
 		FGrenade& G = Live[i];
 		G.Fuse -= Dt;
-		G.Vel.Z -= EyeTerra::WorldGravity * Dt;
-		const FVector Next = G.Pos + G.Vel * Dt;
-		if (W && W->IsSolid(AEyeVoxelWorld::ToVoxel(Next)))
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt((G.Vel.Size()+EyeTerra::WorldGravity*Dt)*Dt/20.0),1,64);
+		const double H = double(Dt)/Steps;
+		for (int32 Step=0; Step<Steps; ++Step)
 		{
+			FVector Next = G.Pos + G.Vel*H;
+			Next.Z -= 0.5*EyeTerra::WorldGravity*H*H;
+			G.Vel.Z -= EyeTerra::WorldGravity*H;
+			if (!W || !W->IsSolid(AEyeVoxelWorld::ToVoxel(Next))) { G.Pos = Next; continue; }
 			const FIntVector A = AEyeVoxelWorld::ToVoxel(G.Pos), B = AEyeVoxelWorld::ToVoxel(Next);
 			if (A.Z != B.Z) { G.Vel.Z *= -0.35f; G.Vel.X *= 0.6f; G.Vel.Y *= 0.6f; }
 			if (A.X != B.X) { G.Vel.X *= -0.4f; }
@@ -2709,10 +2719,7 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 			{
 				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("grenade_bounce"), G.Pos, 0.5f, FMath::FRandRange(0.9f, 1.2f), 2500.f); }
 			}
-		}
-		else
-		{
-			G.Pos = Next;
+			break;
 		}
 		G.Mesh->SetWorldLocation(G.Pos);
 		if (G.Fuse <= 0.f)

@@ -53,7 +53,35 @@ namespace
 		switch (T & 0x7F) { case NeonPink: case NeonCyan: return 2; case ScreenBlue: case ScreenPink: return 3; case EggGlow: return 4; default: return 0; }
 	}
 
-	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof)
+	// Rilievi nella stessa mesh del blocco. La faccia interna resta sepolta.
+	void AddChip(FEyeVoxMeshData& M, const FVector& Center, double Half, int32 Axis, int32 Sign,
+		const FLinearColor& Tint, const FVector2D& UV)
+	{
+		for (int32 Face=0; Face<3; ++Face)
+		for (int32 Side=-1; Side<=1; Side+=2)
+		{
+			if (Face==Axis && Side!=Sign) { continue; }
+			FVector N = FVector::ZeroVector;
+			N[Face] = Side;
+			const int32 Start = M.Verts.Num();
+			for (int32 Corner=0; Corner<4; ++Corner)
+			{
+				FVector Point = Center + N*Half;
+				Point[(Face+1)%3] += (Corner==1 || Corner==2) ? Half : -Half;
+				Point[(Face+2)%3] += Corner>=2 ? Half : -Half;
+				M.Verts.Add(Point);
+				M.Normals.Add(N);
+				FLinearColor Shade = Tint*(Face==Axis ? 1.f : 0.79f);
+				Shade.A = Tint.A;
+				M.Colors.Add(Shade);
+				M.UVs.Add(UV);
+			}
+			if (Side>0) { M.Tris.Append({Start,Start+3,Start+2,Start,Start+2,Start+1}); }
+			else { M.Tris.Append({Start,Start+2,Start+3,Start,Start+1,Start+2}); }
+		}
+	}
+
+	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key)
 	{
 		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
 		FEyeVoxMeshData& M = *Out;
@@ -69,6 +97,7 @@ namespace
 			{
 				FVector Normal = FVector::ZeroVector;
 				Normal[d] = sgn;
+				int32 ChipsLeft = bFine ? (d==2 ? (sgn>0 ? 240 : 0) : 48) : 0;
 				for (int32 i = 0; i < ChunkSize; ++i)
 				{
 					bool bAny = false;
@@ -199,6 +228,37 @@ namespace
 							{
 								if (bDiag13) { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
 								else { M.Tris.Append({ V0, V0 + 2, V0 + 3, V0, V0 + 1, V0 + 2 }); }
+							}
+							// Griglia da 12,5 cm. Coordinate globali, stesso disegno anche dopo uno scavo.
+							if (ChipsLeft && !IsThin(Blk) && Info.Emissive<=0.f && Info.Surface!=ESurface::Glass)
+							{
+								const FVector2D UV = M.UVs[V0];
+								for (int32 Y=0; Y<H && ChipsLeft; ++Y)
+								for (int32 X=0; X<W && ChipsLeft; ++X)
+								{
+									int32 Cell[3]; Cell[d]=i; Cell[u]=a+X; Cell[v]=b+Y;
+									uint32 Hash = (uint32(Key.X)*32u+uint32(Cell[0]))*73856093u
+										^ (uint32(Key.Y)*32u+uint32(Cell[1]))*19349663u
+										^ uint32(Section*ChunkSize+Cell[2])*83492791u ^ uint32(d*2+(sgn>0));
+									Hash ^= Hash>>16; Hash *= 0x7feb352du; Hash ^= Hash>>15;
+									if ((Hash&15u) >= (bSoft ? 4u : 2u)) { continue; }
+									const double U = (X+(double((Hash>>4)&3u)+0.5)*0.25)/W;
+									const double V = (Y+(double((Hash>>6)&3u)+0.5)*0.25)/H;
+									// Interpolazione sul triangolo effettivo, anche per i pendii smussati.
+									const FVector& A = M.Verts[V0];
+									const FVector& B = M.Verts[V0+1];
+									const FVector& C = M.Verts[V0+2];
+									const FVector& E = M.Verts[V0+3];
+									const FVector Anchor = bDiag13
+										? (U+V<=1.0 ? A+(B-A)*U+(E-A)*V : C+(E-C)*(1.0-U)+(B-C)*(1.0-V))
+										: (U>=V ? A+(B-A)*(U-V)+(C-A)*V : A+(E-A)*(V-U)+(C-A)*U);
+									const double Half = (bSoft && (Hash&256u)) ? VoxelSize/8.0 : VoxelSize/16.0;
+									FLinearColor Tint = Base*((Hash&512u) ? 1.14f : 0.82f);
+									Tint *= 0.25f*(AOLevel[Ao[0]]+AOLevel[Ao[1]]+AOLevel[Ao[2]]+AOLevel[Ao[3]]);
+									Tint.A = Info.Emissive;
+									AddChip(M,Anchor-Normal*(Half*0.28),Half,d,sgn,Tint,UV);
+									--ChipsLeft;
+								}
 							}
 							a += W;
 						}
@@ -595,7 +655,7 @@ bool AEyeVoxelWorld::BoxBlocked(const FVector& Feet, const FVector& Half) const
 	return false;
 }
 
-void AEyeVoxelWorld::MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out) const
+void AEyeVoxelWorld::MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out, double DeltaCorrectionZ) const
 {
 	const bool bWasGround = Out.bGround;
 	Out = FEyeMoveResult();
@@ -606,7 +666,7 @@ void AEyeVoxelWorld::MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, f
 	{
 		for (int32 a : { 0, 1, 2 })
 		{
-			const double Delta = Vel[a] * SDt;
+			const double Delta = Vel[a] * SDt + (a == 2 ? DeltaCorrectionZ / Steps : 0.0);
 			if (FMath::Abs(Delta) < 1e-4)
 			{
 				continue;
@@ -668,11 +728,19 @@ void AEyeVoxelWorld::MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, f
 			{
 				Feet = Prev;
 			}
+			if (a == 2) { DeltaCorrectionZ = 0.0; }
 			Vel[a] = 0.0;
 		}
 	}
 	if (Vel.Z <= 0.0 && BoxBlocked(Feet - FVector(0, 0, 3), Half))
 	{
+		// Appoggio stabile anche se il primo passo di caduta e' inferiore a 0,01 cm.
+		const double FloorZ = FMath::FloorToDouble(Feet.Z / VoxelSize)*VoxelSize + 0.01;
+		if (Feet.Z-FloorZ <= 3.0)
+		{
+			Feet.Z = FloorZ;
+			Vel.Z = 0.0;
+		}
 		Out.bGround = true;
 	}
 }
@@ -1138,19 +1206,25 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 	{
 		FEyeFallingCluster& F = Falling[i];
 		F.Age += Dt;
-		F.Vel.Z = EyeTerra::IntegrateAirFall(F.Vel.Z,Dt);   // (Edward) gravita' vera; 55 m/s = la velocita' massima di caduta nell'aria
-		const FVector Next = F.Origin + F.Vel * Dt;
+		const auto Fall = EyeTerra::AirStep(F.Vel.Z,Dt);
+		F.Vel.Z = Fall.Speed;
+		const FVector Next = F.Origin + FVector(F.Vel.X*Dt,F.Vel.Y*Dt,Fall.DeltaZ);
 		bool bHit = F.Age > 10.f;
-		if (!bHit)
+		// Non saltare un solaio di un solo voxel fra due fotogrammi.
+		const int32 Steps = FMath::Max(1,FMath::CeilToInt(FVector::Dist(Next,F.Origin)/(0.5*VoxelSize)));
+		const FVector Start = F.Origin;
+		for (int32 Step=1; Step<=Steps && !bHit; ++Step)
 		{
+			const FVector Probe = Start+(Next-Start)*(double(Step)/Steps);
 			for (const FIntVector& B : F.Bottom)
 			{
-				if (IsSolid(ToVoxel(Next + (FVector(B) + FVector(0.5f, 0.5f, 0.02f)) * VoxelSize)))
+				if (IsSolid(ToVoxel(Probe + (FVector(B) + FVector(0.5f, 0.5f, 0.02f)) * VoxelSize)))
 				{
 					bHit = true;
 					break;
 				}
 			}
+			if (!bHit) { F.Origin = Probe; }
 		}
 		if (!bHit)
 		{
@@ -1409,6 +1483,7 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, int32 Section)
 {
 	const uint8 Bit = 1 << Section;
 	C.DirtyMask &= ~Bit;
+	C.RefreshMask &= ~Bit;
 	const FEyeVoxSection& S = C.Sections[Section];
 	if (S.Data.Num() == 0 && S.Uniform == 0)
 	{
@@ -1434,9 +1509,9 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, int32 Section)
 	}
 	C.PendingMask |= Bit;
 	++MeshInFlight;
-	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section, Roof = MoveTemp(Roof)]()
+	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section, Roof = MoveTemp(Roof), bFine=C.bFine, Key=C.Key]()
 	{
-		return MeshSection(P, Section, Roof);
+		return MeshSection(P, Section, Roof, bFine, Key);
 	});
 }
 
@@ -1551,7 +1626,14 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 			continue;
 		}
 		const bool bMeshRange = O.SizeSquared() <= LoadRadius * LoadRadius + LoadRadius;
-		if (!bMeshRange || C->MeshedMask == 0xFF || MeshInFlight >= MaxMeshTasks || MeshLaunches >= 24)
+		// Isteresi: conserva la vecchia geometria finche' il nuovo dettaglio e' pronto.
+		const bool bWantFine = O.SizeSquared() <= (C->bFine ? 9 : 4);
+		if (bMeshRange && !C->PendingMask && C->bFine!=bWantFine)
+		{
+			C->bFine = bWantFine;
+			C->RefreshMask = C->MeshedMask;
+		}
+		if (!bMeshRange || (C->MeshedMask == 0xFF && !C->RefreshMask) || MeshInFlight >= MaxMeshTasks || MeshLaunches >= 24)
 		{
 			continue;
 		}
@@ -1562,12 +1644,13 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		for (int32 s = 0; s < SectionsPerColumn; ++s)
 		{
 			const uint8 Bit = 1 << s;
-			if ((C->MeshedMask & Bit) || (C->PendingMask & Bit))
+			if (((C->MeshedMask & Bit) && !(C->RefreshMask & Bit)) || (C->PendingMask & Bit))
 			{
 				continue;
 			}
 			LaunchMesh(*C, s);
 			++MeshLaunches;
+			if (MeshLaunches>=24 || MeshInFlight>=MaxMeshTasks) { break; }
 		}
 	}
 

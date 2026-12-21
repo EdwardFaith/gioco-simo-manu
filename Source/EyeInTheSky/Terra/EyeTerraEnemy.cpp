@@ -1727,19 +1727,22 @@ void AEyeTerraEnemy::Move(float Dt)
 		Vel.X = FMath::FInterpTo(Vel.X, 0.f, Dt, 4.f);
 		Vel.Y = FMath::FInterpTo(Vel.Y, 0.f, Dt, 4.f);
 	}
+	double CorrectionZ = 0.0;
 	if (bClimbing && !bDown)
 	{
 		Vel.Z = 450.f;
 	}
 	else
 	{
-		Vel.Z = EyeTerra::IntegrateAirFall(Vel.Z,Dt,5000.0);   // (Edward) gravita' vera
+		const auto Fall = EyeTerra::AirStep(Vel.Z,Dt,5000.0);
+		Vel.Z = Fall.Speed;
+		if (Vel.Z >= -5000.0) { CorrectionZ = Fall.DeltaZ-Vel.Z*Dt; }
 	}
 	Vel.Z = FMath::Max(Vel.Z, -5000.f);
 	FEyeMoveResult R;
 	R.bGround = bGround;
 	const FVector H = (bDead || bCrawling) ? FVector(Half.X, Half.Y, FMath::Min(Half.Z, 50.f)) : Half;
-	W->MoveBox(Feet, Vel, H, Dt, 52.f, R);
+	W->MoveBox(Feet, Vel, H, Dt, 52.f, R, CorrectionZ);
 	// Ostacolo: si salta (le margherite) o ci si arrampica (i ragni)
 	bClimbing = false;
 	if (R.bHitWall && !bDown && WishSpeed > 0.f)

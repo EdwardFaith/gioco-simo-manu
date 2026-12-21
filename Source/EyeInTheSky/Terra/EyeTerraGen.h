@@ -30,19 +30,30 @@ namespace EyeTerra
 	/** (Edward) LA GRAVITA' VERA: 9,8 m/s^2 (in cm/s^2). Tutto cade con questa: giocatori, nemici, veicoli, blocchi che
 	 *  crollano, granate, schegge, oggetti a terra, navi che precipitano. Prima ognuno aveva la sua (1500-2000). */
 	constexpr float WorldGravity = 980.665f;
-	// Resistenza quadratica in discesa. Soluzione esatta per g e densita' costanti,
-	// senza tagli bruschi alla velocita' limite. Un impulso verso l'alto resta balistico.
-	inline double IntegrateAirFall(double Vz, float Dt, double Terminal = 5500.0)
+	// Velocita' finale e spostamento esatto nello stesso intervallo (cm, s).
+	struct FVerticalStep { double Speed, DeltaZ; };
+	inline FVerticalStep AirStep(double Vz, double Dt, double Terminal = 5500.0)
 	{
-		if (Dt <= 0.f) { return Vz; }
+		if (Dt <= 0.0) { return {Vz,0.0}; }
+		const double G = WorldGravity;
+		double Rise = 0.0;
 		if (Vz > 0.0)
 		{
-			if (Vz >= WorldGravity * Dt) { return Vz - WorldGravity * Dt; }
-			Dt -= float(Vz / WorldGravity);
+			if (Vz >= G*Dt) { return {Vz-G*Dt, (Vz-0.5*G*Dt)*Dt}; }
+			Rise = 0.5*Vz*Vz/G;
+			Dt -= Vz/G;
 			Vz = 0.0;
 		}
-		const double T = std::tanh(WorldGravity * Dt / Terminal);
-		return (Vz - Terminal * T) / (1.0 - Vz * T / Terminal);
+		// Resistenza quadratica solo in caduta. log1p evita cancellazione vicino all'apice.
+		const double X = G*Dt/Terminal;
+		const double HalfSinh = std::sinh(0.5*X);
+		const double Drag = 2.0*HalfSinh*HalfSinh - (Vz/Terminal)*std::sinh(X);
+		const double T = std::tanh(X);
+		return {(Vz-Terminal*T)/(1.0-Vz*T/Terminal), Rise-Terminal*Terminal/G*std::log1p(Drag)};
+	}
+	inline double IntegrateAirFall(double Vz, float Dt, double Terminal = 5500.0)
+	{
+		return AirStep(Vz,Dt,Terminal).Speed;
 	}
 	constexpr int32 PlanetSpacing = 120000;    // voxel (60 km): in ipervelocita' dall'orbita meno di 30 secondi
 	/** Quanto e' grande il pianeta visto dall'orbita (raggio in uu): una sfera sotto la sua fascia di mondo. */

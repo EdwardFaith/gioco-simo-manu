@@ -62,6 +62,8 @@ struct FEyeVoxColumn
 	bool bModified = false;
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxGenResult>> GenTask;
 	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
+	bool bFine = false;
+	uint8 RefreshMask = 0;
 	uint8 DirtyMask = 0;       // sezioni da rifare
 	uint8 MeshedMask = 0;      // sezioni con mesh valida (o vuota)
 	uint8 PendingMask = 0;
@@ -162,7 +164,7 @@ public:
 	/** Una scatola (piedi al centro in basso, Half = mezza larghezza x/y, Z = altezza) e' dentro un blocco? */
 	bool BoxBlocked(const FVector& Feet, const FVector& Half) const;
 	/** Muove la scatola con la velocita', asse per asse, con lo scalino automatico (StepUp in uu). */
-	void MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out) const;
+	void MoveBox(FVector& Feet, FVector& Vel, const FVector& Half, float Dt, float StepUp, FEyeMoveResult& Out, double DeltaCorrectionZ = 0.0) const;
 
 	// --- Modifiche ---
 	void SetVoxel(const FIntVector& V, uint8 Type);

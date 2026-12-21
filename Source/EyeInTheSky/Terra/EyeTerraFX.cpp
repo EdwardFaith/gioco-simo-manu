@@ -197,6 +197,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 			P.Vel.Y += FMath::Cos(Ph * 0.8f) * 260.f * Dt;
 		}
 		FVector NewPos = P.Pos + P.Vel * Dt;
+		if (P.Drag<=0.f) { NewPos.Z += 0.5*P.Gravity*Dt*Dt; }
 
 		if ((P.Flags & Collide) && World)
 		{
@@ -426,16 +427,17 @@ static FVector RandCone(const FVector& Dir, float Spread)
 
 void AEyeTerraFX::Debris(const FVector& Pos, const FLinearColor& Color, int32 Count, const FVector& BaseVel, float Speed, float Size)
 {
-	for (int32 i = 0; i < Count; ++i)
+	const int32 Extra = FVector::DistSquared(Pos,AshCenter)<FMath::Square(2800.f) ? FMath::Clamp((Count+1)/2,0,12) : 0;
+	for (int32 i = 0; i < Count+Extra; ++i)
 	{
 		FEyeParticle P;
 		P.Pos = Pos + FMath::VRand() * Size;
 		P.Vel = BaseVel + FMath::VRand() * Speed * FMath::FRandRange(0.3f, 1.f) + FVector(0, 0, Speed * 0.4f);
-		const float S = Size * FMath::FRandRange(0.25f, 0.6f);
+		const float S = Size * (i<Count ? FMath::FRandRange(0.25f,0.6f) : FMath::FRandRange(0.11f,0.23f));
 		P.Size = FVector(S);
 		P.Rot = FMath::VRand().ToOrientationQuat();
 		P.Spin = FMath::VRand() * FMath::FRandRange(4.f, 14.f);
-		P.Life = FMath::FRandRange(4.f, 9.f);
+		P.Life = i<Count ? FMath::FRandRange(4.f,9.f) : FMath::FRandRange(0.8f,1.8f);
 		P.Gravity = EyeTerra::WorldGravity;
 		P.Color = Color * FMath::FRandRange(0.7f, 1.1f);
 		P.Flags = Collide | Bounce;
