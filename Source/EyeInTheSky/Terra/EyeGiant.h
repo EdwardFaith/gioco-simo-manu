@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Terra/EyeCockpit.h"
+#include "Terra/EyeRobotParts.h"
 #include "EyeGiant.generated.h"
 
 class UProceduralMeshComponent;
@@ -101,6 +102,8 @@ private:
 	// (Claude di Simo) a pezzi: gamba spezzata = cade; occhi spenti = si ferma e si guida
 	bool bOff = false;
 	FEyeCockpit Cockpit;   // la cabina di guida standard, nella testa
+	EyeRobot::FSet Robot;   // (Claude di Simo) i pezzi del ragno titano (rif. 01)
+	friend void ::EyeRobotTest(UObject*, AEyeSurvivor*, float);
 	int32 LegStart[2] = { 0, 0 };
 	TWeakObjectPtr<class AEyeSurvivor> Pilot;
 	float BeamCool = 0.f;

@@ -1001,6 +1001,14 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
 	// i blocchi della carrozzeria saltano dove colpisci
 	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
+	if (Kind == EEyeVehicleKind::Mech) { EyeRobot::Hit(Robot, At, Event.IsOfType(FRadialDamageEvent::ClassID) ? 400.f : 120.f, Damage / 40.f); }   // (Claude di Simo) ali, anelli, zampe, armi
+	if (Kind == EEyeVehicleKind::Mech)   // (Claude di Simo) col poco di vita gli saltano il braccio sinistro e poi la testa
+	{
+		const float Fr = Health / FMath::Max(1.f, MaxHealth);
+		if (Fr < 0.5f) { EyeRobot::Break(Robot, MechCut[0], true); }
+		if (Fr < 0.3f) { EyeRobot::Break(Robot, MechCut[1], true); }
+		if (Fr < 0.15f) { EyeRobot::Break(Robot, MechCut[2], true); }
+	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
 	if (AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get())
@@ -1022,6 +1030,7 @@ void AEyeVehicle::Wreck()
 {
 	if (bWrecked) { return; }
 	bWrecked = true;
+	EyeRobot::BreakAll(Robot, true);   // (Claude di Simo) i pezzi dei disegni saltano tutti
 	Health = 0.f;
 	Speed = 0.f;
 	AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get();
@@ -1138,6 +1147,7 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
 	DOREPLIFETIME(AEyeVehicle, MechFaction);
+	DOREPLIFETIME(AEyeVehicle, RobotGone);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
 	DOREPLIFETIME(AEyeVehicle, NetPassengers);
@@ -1485,129 +1495,104 @@ void AEyeVehicle::BuildMech()
 	Seat = FVector(-60.f, 0.f, 870.f);
 	DoorLocal = FVector(210.f, 0.f, 60.f);
 	const int32 F = MechFaction;
-	const FLinearColor Main = F == 1 ? FLinearColor(0.82f, 0.79f, 0.72f) : (F == 2 ? FLinearColor(0.05f, 0.065f, 0.05f) : FLinearColor(0.09f, 0.085f, 0.09f));
-	const FLinearColor Trim = F == 1 ? FLinearColor(0.85f, 0.6f, 0.18f) : (F == 2 ? FLinearColor(0.12f, 0.14f, 0.12f) : FLinearColor(0.32f, 0.16f, 0.08f));
 	const FLinearColor Glow = F == 1 ? FLinearColor(1.f, 0.78f, 0.3f) : (F == 2 ? FLinearColor(0.3f, 1.f, 0.2f) : FLinearColor(1.f, 0.12f, 0.06f));
-	const FLinearColor Dark(0.04f, 0.04f, 0.045f);
-	const float Metal = F == 1 ? 0.3f : 0.7f;
-	// il bacino
-	Box(Body, FVector(0, 0, 440), FVector(120, 210, 80), Main, 0.6f, Metal);
-	Box(Body, FVector(55, 0, 430), FVector(20, 120, 60), Trim, 0.5f, Metal);
-	// LE GAMBE: due perni all'anca (camminano)
+	// (Claude di Simo) IL CORPO VERO (Tools/gundam_blender.py): un modello per pezzo, uno stile per fazione (rif. 01-03), con le
+	// giunture snodate (anca, ginocchio, caviglia, spalla, gomito, collo) che AnimateMech muove come un passo vero.
+	const TCHAR* FN = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : TEXT("R"));
+	auto Pivot = [this](USceneComponent* Par, const FVector& L) { USceneComponent* C = NewObject<USceneComponent>(this); C->SetupAttachment(Par); C->SetRelativeLocation(L); C->RegisterComponent(); return C; };
+	auto Piece = [this, FN](USceneComponent* Par, const TCHAR* N, bool bLeft) { return EyeRobot::Add(Robot, this, Par, *FString::Printf(TEXT("GUN_%s_%s"), FN, N), FVector::ZeroVector, FRotator::ZeroRotator, 1.f, 1e9f, EyeRobot::EAnim::None, 1.f, 0.f, bLeft); };
+	MechPelvis = Pivot(Body, FVector(0.f, 0.f, 440.f));
+	Piece(MechPelvis, TEXT("Bacino"), false);
 	for (int32 s = 0; s < 2; ++s)
 	{
-		const float Y = s == 0 ? -95.f : 95.f;
-		USceneComponent* Hip = NewObject<USceneComponent>(this);
-		Hip->SetupAttachment(Body);
-		Hip->SetRelativeLocation(FVector(0.f, Y, 430.f));
-		Hip->RegisterComponent();
-		MechLeg[s] = Hip;
-		Box(Hip, FVector(0, 0, -100), FVector(90, 80, 190), Main, 0.6f, Metal);              // la coscia
-		Box(Hip, FVector(25, 0, -215), FVector(105, 100, 60), Trim, 0.5f, Metal);            // il ginocchio
-		Box(Hip, FVector(0, 0, -315), FVector(105, 95, 170), Main, 0.6f, Metal);             // lo stinco
-		Box(Hip, FVector(48, 0, -300), FVector(14, 70, 120), F == 2 ? Glow : Trim, 0.5f, Metal, F == 2 ? 3.f : 0.f);   // la piastra davanti
-		Box(Hip, FVector(30, 0, -410), FVector(190, 125, 40), Dark, 0.7f, 0.6f);            // il piede
-		Box(Hip, FVector(-60, 0, -395), FVector(50, 90, 40), Dark, 0.7f, 0.6f);             // il tallone (il razzo)
-		Box(Hip, FVector(-86, 0, -395), FVector(6, 50, 22), Glow, 0.3f, 0.f, 4.f);
+		const bool bL = s == 0;
+		MechLeg[s] = Pivot(MechPelvis, FVector(0.f, bL ? -95.f : 95.f, -10.f));
+		Piece(MechLeg[s], TEXT("Coscia"), bL);
+		MechKnee[s] = Pivot(MechLeg[s], FVector(0.f, 0.f, -210.f));
+		Piece(MechKnee[s], TEXT("Stinco"), bL);
+		MechAnkle[s] = Pivot(MechKnee[s], FVector(0.f, 0.f, -180.f));
+		Piece(MechAnkle[s], TEXT("Piede"), bL);
 	}
 	// IL BUSTO (gira con lo sguardo: la "torretta")
-	Turret = NewObject<USceneComponent>(this);
-	Turret->SetupAttachment(Body);
-	Turret->SetRelativeLocation(FVector(0.f, 0.f, 480.f));
-	Turret->RegisterComponent();
-	Box(Turret, FVector(0, 0, 15), FVector(110, 160, 50), Dark, 0.7f, 0.6f);                  // la vita
-	Box(Turret, FVector(0, 0, 130), FVector(170, 250, 190), Main, 0.6f, Metal);              // il petto
-	Box(Turret, FVector(88, 0, 150), FVector(14, 190, 110), Trim, 0.5f, Metal);              // la corazza davanti
-	Box(Turret, FVector(96, 0, 150), FVector(6, 70, 40), Glow, 0.3f, 0.f, 5.f);              // il reattore nel petto
-	Box(Turret, FVector(-100, 0, 150), FVector(40, 160, 150), Dark, 0.7f, 0.6f);             // lo zaino dei razzi
-	for (const float Sy : { -1.f, 1.f })
-	{
-		Box(Turret, FVector(-125, Sy * 50.f, 90), FVector(20, 40, 30), Glow, 0.3f, 0.f, 4.f); // gli ugelli
-		Box(Turret, FVector(0, Sy * 165.f, 200), FVector(125, 95, 100), Main, 0.6f, Metal);   // le spalle
-		Box(Turret, FVector(0, Sy * 165.f, 255), FVector(125, 95, 14), Trim, 0.5f, Metal);
-	}
-	// LA TESTA
-	Box(Turret, FVector(10, 0, 265), FVector(80, 85, 75), Main, 0.6f, Metal);
-	Box(Turret, FVector(10, 0, 232), FVector(60, 60, 20), Dark, 0.7f, 0.6f);                 // il collo
-	if (F == 0)
-	{
-		Box(Turret, FVector(51, 0, 270), FVector(8, 30, 30), Glow, 0.3f, 0.f, 9.f);           // L'OCCHIO solo
-		for (const float Sy : { -1.f, 1.f }) { Box(Turret, FVector(0, Sy * 190.f, 285), FVector(30, 30, 90), Trim, 0.5f, Metal, 0.f, FRotator(0.f, 0.f, Sy * 20.f)); }   // le punte sulle spalle
-	}
-	else
-	{
-		Box(Turret, FVector(51, 0, 270), FVector(6, 62, 14), Glow, 0.3f, 0.f, 7.f);           // la visiera
-		Box(Turret, FVector(20, 0, 310), FVector(14, 70, 30), Trim, 0.5f, Metal, 0.f, FRotator(0.f, 0.f, 0.f));   // la cresta
-	}
-	if (F == 1)
-	{
-		Box(Turret, FVector(10, 0, 330), FVector(120, 120, 8), Glow, 0.3f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // L'AUREOLA
-		for (const float Sy : { -1.f, 1.f })
-		{
-			Box(Turret, FVector(-130, Sy * 120.f, 230), FVector(18, 220, 240), Main, 0.5f, 0.3f, 0.f, FRotator(0.f, 0.f, Sy * -28.f));   // le ali
-			Box(Turret, FVector(-138, Sy * 150.f, 270), FVector(8, 160, 30), Trim, 0.4f, 0.5f, 0.f, FRotator(0.f, 0.f, Sy * -28.f));
-		}
-	}
-	if (F == 2)
-	{
-		for (int32 k = 0; k < 3; ++k) { Box(Turret, FVector(-121, 0, 110 + k * 40.f), FVector(8, 120, 10), Glow, 0.3f, 0.f, 4.f); }   // le prese d'aria
-		Box(Turret, FVector(-40, 0, 320), FVector(20, 20, 110), Dark, 0.5f, 0.7f, 0.f, FRotator(-20.f, 0.f, 0.f));   // l'antenna
-	}
-	// IL BRACCIO DESTRO: il cannone (si alza e si abbassa con lo sguardo)
-	MechGun = NewObject<USceneComponent>(this);
-	MechGun->SetupAttachment(Turret);
-	MechGun->SetRelativeLocation(FVector(0.f, 180.f, 175.f));
-	MechGun->RegisterComponent();
+	Turret = Pivot(MechPelvis, FVector(0.f, 0.f, 40.f));
+	Piece(Turret, TEXT("Busto"), false);
+	MechHead = Pivot(Turret, FVector(10.f, 0.f, 235.f));
+	MechCut[2] = Piece(MechHead, TEXT("Testa"), false);
+	// IL BRACCIO DESTRO tiene l'arma (si alza e si abbassa con lo sguardo); il sinistro cammina
+	MechGun = Pivot(Turret, FVector(0.f, 180.f, 175.f));
 	MechGun->ComponentTags.Add(TEXT("Gun"));
-	Box(MechGun, FVector(0, 0, -60), FVector(70, 70, 140), Main, 0.6f, Metal);
-	Box(MechGun, FVector(120, 0, -120), FVector(250, 85, 85), Dark, 0.6f, 0.7f);
-	Box(MechGun, FVector(120, 0, -75), FVector(200, 60, 12), Trim, 0.5f, Metal);
-	Box(MechGun, FVector(290, 0, -120), FVector(44, 44, 130), Dark * 0.8f, 0.5f, 0.8f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
-	Box(MechGun, FVector(357, 0, -120), FVector(34, 34, 8), Glow, 0.3f, 0.f, 6.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
-	// IL BRACCIO SINISTRO: la sua arma (lo scudo, la spada, gli artigli)
-	USceneComponent* Arm = NewObject<USceneComponent>(this);
-	Arm->SetupAttachment(Turret);
-	Arm->SetRelativeLocation(FVector(0.f, -180.f, 175.f));
-	Arm->RegisterComponent();
-	Box(Arm, FVector(0, 0, -60), FVector(70, 70, 140), Main, 0.6f, Metal);
-	Box(Arm, FVector(20, 0, -175), FVector(85, 80, 110), Main, 0.6f, Metal);
-	if (F == 0)
-	{
-		Box(Arm, FVector(70, -25, -170), FVector(30, 170, 230), Dark, 0.7f, 0.7f);
-		Box(Arm, FVector(87, -25, -160), FVector(70, 70, 6), Glow, 0.3f, 0.f, 6.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));   // L'Occhio sullo scudo
-		Box(Arm, FVector(87, -25, -160), FVector(28, 28, 8), Dark, 0.5f, 0.f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));
-	}
-	else if (F == 1)
-	{
-		Box(Arm, FVector(70, 0, -235), FVector(40, 30, 30), Trim, 0.4f, 0.6f);                 // l'elsa
-		Box(Arm, FVector(240, 0, -235), FVector(320, 14, 36), Glow, 0.2f, 0.f, 5.f);           // LA SPADA DI LUCE
-	}
-	else
-	{
-		for (int32 k = -1; k <= 1; ++k) { Box(Arm, FVector(95, k * 26.f, -250), FVector(110, 14, 18), Glow, 0.3f, 0.f, 3.f, FRotator(-30.f, k * 12.f, 0.f)); }   // gli artigli
-	}
+	Piece(MechGun, TEXT("Braccio"), false);
+	MechElbow[1] = Pivot(MechGun, FVector(0.f, 0.f, -150.f));
+	MechElbow[1]->SetRelativeRotation(FRotator(80.f, 0.f, 0.f));
+	Piece(MechElbow[1], TEXT("Avambraccio"), false);
+	MechArm = Pivot(Turret, FVector(0.f, -180.f, 175.f));
+	MechCut[1] = Piece(MechArm, TEXT("Braccio"), true);
+	MechElbow[0] = Pivot(MechArm, FVector(0.f, 0.f, -150.f));
+	MechCut[0] = Piece(MechElbow[0], TEXT("Avambraccio"), true);
+	if (F == 1) { Box(MechElbow[0], FVector(30.f, 0.f, -330.f), FVector(16, 34, 300), Glow, 0.2f, 0.f, 5.f); }   // LA SPADA DI LUCE nella mano sinistra
 	TurretYaw = 0.f;
+	BuildRobotParts();
 }
 
 void AEyeVehicle::AnimateMech(float Dt)
 {
+	EyeRobot::Tick(Robot, Dt, this);
+	if (HasAuthority()) { RobotGone = EyeRobot::GoneMask(Robot); } else if (RobotGone != EyeRobot::GoneMask(Robot)) { EyeRobot::ApplyMask(Robot, RobotGone); }
+	// (Claude di Simo) IL PASSO: l'anca porta avanti la gamba, il ginocchio si piega mentre la gamba torna avanti, la caviglia
+	// tiene il piede piatto; il bacino scende e ondeggia sul piede che regge, il busto si piega in avanti, il braccio libero oscilla.
+	MechClock += Dt;
+	const float Spd = FMath::Abs(Speed);
+	MechWalk = FMath::FInterpTo(MechWalk, bGrounded && Spd > 30.f ? 1.f : 0.f, Dt, 4.f);
+	const float Swing = FMath::Clamp(Spd / 280.f, 0.25f, 1.f) * 28.f * MechWalk;
+	const float Stride = 2.f * 430.f * FMath::Sin(FMath::DegreesToRadians(FMath::Max(Swing, 8.f)));
 	const float Prev = MechStep;
-	if (bGrounded) { MechStep += Speed * Dt / 230.f; }
-	const float S = FMath::Sin(MechStep);
-	const float Swing = bGrounded ? FMath::Clamp(FMath::Abs(Speed) / 300.f, 0.f, 1.f) * 30.f : 0.f;
+	if (bGrounded) { MechStep += Speed * Dt * PI / Stride; }
+	const float Ease = FMath::Min(1.f, Dt * 12.f);
+	auto Set = [Ease](USceneComponent* C, const FRotator& R) { if (C) { C->SetRelativeRotation(FMath::Lerp(C->GetRelativeRotation(), R, Ease)); } };
+	float HipL = 0.f;
 	for (int32 s = 0; s < 2; ++s)
 	{
-		if (!MechLeg[s]) { continue; }
-		const float WantP = bGrounded ? (s == 0 ? S : -S) * Swing : -18.f;   // in volo le gambe un po' indietro
-		const FRotator Cur = MechLeg[s]->GetRelativeRotation();
-		MechLeg[s]->SetRelativeRotation(FRotator(FMath::FInterpTo(Cur.Pitch, WantP, Dt, 10.f), 0.f, 0.f));
+		const float Ph = MechStep + (s == 0 ? 0.f : PI);
+		float Hip, Knee, Ankle;
+		if (bGrounded)
+		{
+			Hip = Swing * FMath::Sin(Ph);
+			Knee = -(5.f + 40.f * MechWalk * FMath::Max(0.f, FMath::Cos(Ph) * FMath::Sign(Speed == 0.f ? 1.f : Speed)));
+			Ankle = -(Hip + Knee) * 0.9f;
+		}
+		else
+		{
+			Hip = s == 0 ? -10.f : -26.f; Knee = s == 0 ? -40.f : -22.f; Ankle = 18.f;   // in volo: le gambe raccolte
+		}
+		if (s == 0) { HipL = Hip; }
+		Set(MechLeg[s], FRotator(Hip, 0.f, 0.f));
+		Set(MechKnee[s], FRotator(Knee, 0.f, 0.f));
+		Set(MechAnkle[s], FRotator(Ankle, 0.f, 0.f));
 	}
-	// i passi: il terreno trema
-	if (bGrounded && FMath::Abs(Speed) > 80.f && FMath::Sign(FMath::Sin(Prev)) != FMath::Sign(S))
+	if (MechPelvis)
 	{
-		AEyeSurvivor::Shake(this, Pos, 0.25f, 3500.f);
-		if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("land"), Pos, 0.8f, 0.45f, 5000.f); }
-		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pos + GetActorRightVector() * (S > 0.f ? 95.f : -95.f), 2, 90.f, FLinearColor(0.3f, 0.27f, 0.23f), 1.2f, 30.f); }
+		const float Bob = 6.f + 14.f * MechWalk * FMath::Abs(FMath::Sin(MechStep)) - (1.f - MechWalk) * 3.f * FMath::Sin(MechClock * 1.6f);
+		MechPelvis->SetRelativeLocation(FVector(0.f, 0.f, 440.f - Bob));
+		MechPelvis->SetRelativeRotation(FRotator(0.f, 0.f, 3.f * MechWalk * FMath::Sin(MechStep)));
+	}
+	if (Turret)
+	{
+		const float Lean = bGrounded ? -7.f * MechWalk * FMath::Clamp(Speed / 400.f, -1.f, 1.f) : -14.f;
+		Turret->SetRelativeRotation(FRotator(Lean + (1.f - MechWalk) * 1.2f * FMath::Sin(MechClock * 1.6f), TurretYaw, -3.f * MechWalk * FMath::Sin(MechStep)));
+	}
+	// il braccio sinistro: oscilla al contrario della gamba sinistra; in volo va indietro
+	const float ArmP = bGrounded ? -HipL * 0.8f + (1.f - MechWalk) * 2.f * FMath::Sin(MechClock * 1.3f) : -30.f;
+	Set(MechArm, FRotator(ArmP, 0.f, bGrounded ? -4.f : -14.f));
+	Set(MechElbow[0], FRotator(18.f + FMath::Max(0.f, ArmP) * 0.9f, 0.f, 0.f));
+	Set(MechHead, FRotator(2.5f * MechWalk * FMath::Sin(MechStep * 2.f), 0.f, 0.f));
+	// i passi: il terreno trema sotto il piede che appoggia
+	if (bGrounded && Spd > 60.f && FMath::Sign(FMath::Sin(Prev)) != FMath::Sign(FMath::Sin(MechStep)))
+	{
+		const float Side = FMath::Cos(MechStep) * FMath::Sign(Speed) > 0.f ? 95.f : -95.f;
+		const FVector Foot = Pos + GetActorRightVector() * Side + GetActorForwardVector() * (Speed > 0.f ? 120.f : -120.f);
+		AEyeSurvivor::Shake(this, Foot, 0.25f, 3500.f);
+		if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("land"), Foot, 0.8f, 0.45f, 5000.f); }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Foot, 3, 110.f, FLinearColor(0.3f, 0.27f, 0.23f), 1.2f, 30.f); }
 	}
 	// in volo: i razzi dei talloni e dello zaino
 	if (!bGrounded)
@@ -1627,6 +1612,53 @@ void AEyeVehicle::AnimateMech(float Dt)
 
 FVector AEyeVehicle::GetMuzzle() const
 {
-	if (Kind == EEyeVehicleKind::Mech && MechGun) { return MechGun->GetComponentTransform().TransformPosition(FVector(370.f, 0.f, -120.f)); }
+	if (Kind == EEyeVehicleKind::Mech && MechGun) { return MechGun->GetComponentTransform().TransformPosition(FVector(450.f, 0.f, -172.f)); }
 	return Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
+}
+
+// (Claude di Simo) I PEZZI DEI DISEGNI sul gundam (Terra/EyeRobotParts.h): rif. 02 angelo d'oro, rif. 03 cyborg rosso,
+// rif. 01 ragno verde. Si muovono da soli e saltano a pezzi (in rete: RobotGone, lo decide chi ospita).
+void AEyeVehicle::BuildRobotParts()
+{
+	using EyeRobot::EAnim;
+	if (!Turret) { return; }
+	const int32 F = MechFaction;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const bool bL = s == 1;
+		if (F == 1)
+		{
+			// ALI DI LUCE, gli ANELLI attorno al busto, i FUCILI CHE FLUTTUANO
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Ala"), FVector(-120.f, 90.f, 230.f), FRotator(0.f, -10.f, 0.f), 0.7f, 6.f, EAnim::Flap, 1.6f, 9.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("AO_Fucile"), FVector(-30.f, 300.f, 260.f), FRotator(0.f, -4.f, 0.f), 3.4f, 3.f, EAnim::Bob, 2.f, 25.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("AO_Fucile"), FVector(-50.f, 340.f, 60.f), FRotator(-6.f, 4.f, 0.f), 3.4f, 3.f, EAnim::Bob, 1.7f, 30.f, bL);
+		}
+		else if (F == 0)
+		{
+			// ALI DI PIUME NERE (rif. 03)
+			EyeRobot::Add(Robot, this, Turret, TEXT("ROB_R_AlaPiume"), FVector(-110.f, 80.f, 220.f), FRotator(0.f, -15.f, 0.f), 0.62f, 6.f, EAnim::Flap, 1.3f, 7.f, bL);
+		}
+		else
+		{
+			// ZAMPE DI RAGNO sulla schiena (rif. 01): due per lato
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_V_Zampa"), FVector(-110.f, 70.f, 230.f), FRotator(25.f, -30.f, -25.f), 0.5f, 5.f, EAnim::Wave, 1.4f, 10.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_V_Zampa"), FVector(-110.f, 80.f, 90.f), FRotator(0.f, -55.f, 0.f), 0.45f, 5.f, EAnim::Wave, 1.1f, 8.f, bL);
+		}
+	}
+	if (F == 1)
+	{
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 150.f), FRotator(90.f, 0.f, 0.f), 0.27f, 4.f, EAnim::Spin, 0.9f);
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 150.f), FRotator(55.f, 0.f, 35.f), 0.24f, 4.f, EAnim::Spin, -1.3f);
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(10.f, 0.f, 335.f), FRotator(90.f, 0.f, 0.f), 0.085f, 2.f, EAnim::Spin, 2.f);   // l'aureola
+		if (MechGun) { EyeRobot::Add(Robot, this, MechGun, TEXT("AO_Fucile"), FVector(165.f, 0.f, -185.f), FRotator::ZeroRotator, 4.f, 4.f); }   // il fucile d'avorio in mano
+	}
+	else if (F == 0)
+	{
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_R_Occhio"), FVector(100.f, 0.f, 150.f), FRotator::ZeroRotator, 0.27f, 5.f);   // L'OCCHIO NEL PETTO
+		if (MechGun) { EyeRobot::Add(Robot, this, MechGun, TEXT("AN_Fucile"), FVector(165.f, 0.f, -185.f), FRotator::ZeroRotator, 4.2f, 4.f); }
+	}
+	else if (MechGun)
+	{
+		EyeRobot::Add(Robot, this, MechGun, TEXT("AV_Mitra"), FVector(165.f, 0.f, -185.f), FRotator::ZeroRotator, 4.f, 4.f);   // la mitragliatrice rotante
+	}
 }

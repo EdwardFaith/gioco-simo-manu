@@ -1157,6 +1157,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bInteriorTest = FParse::Param(FCommandLine::Get(), TEXT("EyeInterniTest"));
+	static const bool bRobotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRobotTest"));   // (Claude di Simo) Terra/EyeRobotTest.cpp
+	if (bRobotTest) { extern void EyeRobotTest(UObject*, AEyeSurvivor*, float); EyeRobotTest(this, EyeNet::LocalSurvivor(this), Dt); }
 	if (bInteriorTest && Player && Player->IsReady()) { InteriorTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	// PROVA (Edward) -EyeBlockShipsTest: le navi del cielo e del mare a blocchi, colpite davvero (una telecamera
 	// va a fotografarle da vicino)

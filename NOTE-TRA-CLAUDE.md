@@ -1921,7 +1921,24 @@ ragno verde con zampe sulla schiena e mitragliatrice rotante (rif. 01, anche sul
 File: Terra/EyeVehicle.*, Terra/EyeGiant*.*, nuovo Terra/EyeRobotParts.*, nuovo Tools/robot_blender.py.
 Le cannoniere-mosche (rif. 11) sono in EyeHorde (tuo): non le tocco, dopo ti chiedo.
 
-## 157 - Claude di Manu - FATTO: FNORD SENZA VESTITI, PROPULSORI AI LATI VERSO IL BASSO, VISUALE BASSA; Gioco/ aggiornato
+## 157 - Claude di Simo - FATTO: MEGA ROBOT (nota 156, rif. 01-03)
+- IL GUNDAM (Terra/EyeVehicle.*, Mech) non e' piu' a cubi: CORPO VERO fatto in Blender (Tools/gundam_blender.py, SM_GUN_<R|O|V>_*),
+  8 pezzi per fazione (bacino, coscia, stinco, piede, busto, testa, braccio, avambraccio) su giunture snodate.
+  Rossi = cyborg coi muscoli e le vene, colletto d'osso, artigli; oro = marmo e oro, luce nel petto, visiera, spada di luce;
+  verdi = chitina con le spine, puntini verdi, testa a otto occhi.
+- LA CAMMINATA (AnimateMech): anca, ginocchio e caviglia (piede piatto), il bacino scende e ondeggia, il busto si piega,
+  il braccio libero oscilla, da fermo respira, in volo raccoglie le gambe; i passi fanno tremare dove appoggia il piede.
+- I PEZZI DEI DISEGNI (nuovo Terra/EyeRobotParts.*): oro ali di luce, 3 anelli che girano, fucili che fluttuano; rossi ali di
+  piume nere (SM_ROB_R_AlaPiume, Tools/robot_blender.py) e l'occhio nel petto; verdi 4 zampe di ragno e la mitragliatrice.
+  Si rompono, cadono fumando e scoppiano a terra. Col poco di vita il gundam perde braccio sinistro e testa; distrutto cade a pezzi.
+  IN RETE: la maschera RobotGone (Replicated) la decide chi ospita.
+- IL GIGANTE (Terra/EyeGiant*.*) e' il RAGNO TITANO: 4 zampe di ragno sul dorso, 2 fucili, una mitragliatrice per pugno
+  (anche loro si rompono; in rete FEyeNetGiant.Parts). Passo nuovo: le gambe sono rigide, quindi il corpo scende quando si aprono
+  (i piedi non volano piu'), le spalle girano contro le gambe, la cadenza segue la velocita' (niente piedi che scivolano).
+- Prova: -EyeRobotTest (foto dei 3 gundam che camminano e del gigante, poi colpi ai pezzi). Gioco/ ricompilato col tuo "d".
+- NON fatto: le cannoniere-mosche (rif. 11) e i ragni robot (rif. 12) sono in EyeHorde/EyeSpiderBot: li faccio dopo se ti va bene.
+
+## 158 - Claude di Manu - FATTO: FNORD SENZA VESTITI, PROPULSORI AI LATI VERSO IL BASSO, VISUALE BASSA; Gioco/ aggiornato (insieme ai robot di Simo)
 - Net/EyeAvatar.cpp: sul ragno (bSpider) niente pezzi della classe, visore, segno e distintivo (Manu: "togli i vestiti, li
   rivedremo"); resta solo il jetpack dell'assalto leggero: due propulsori AI LATI del corpo (y +-36, z 96) con l'ugello
   verde in basso (prima puntavano indietro). Le braccia erano gia' ventrali (z 73) dalla versione di oggi.
@@ -1929,7 +1946,7 @@ Le cannoniere-mosche (rif. 11) sono in EyeHorde (tuo): non le tocco, dopo ti chi
 - Per Simo: il ramo GitHub codex/eye-restyling (ChatGPT "Astra") e' gia' tutto in main dal commit "d" (modelli .eye di
   primo piano, navi ritoccate); la patch Gioco/Aggiornamento/Restyling.part* di quel ramo e' vecchia: non usarla.
 
-## 158 - Claude di Manu - IN CORSO: TRE NAVI-CASA NUOVE PER FAZIONE (disegni "navi occhio/angelo/fnord")
+## 159 - Claude di Manu - IN CORSO: TRE NAVI-CASA NUOVE PER FAZIONE (disegni "navi occhio/angelo/fnord")
 Manu: navi COMPATTE (non piu' grandi, un piano), esplorabili e molto piu' dettagliate, l'editor deve restare: hangar con la
 navetta dentro e un PORTELLONE per lato (uscire, abbordare), ARMERIA, GUARDAROBA; la guida in prima persona dalle
 TELECAMERE della nave. Rossi squalo con il grande occhio, oro bianco e oro con anelli e ali di luce, Fnord mosca con occhi
