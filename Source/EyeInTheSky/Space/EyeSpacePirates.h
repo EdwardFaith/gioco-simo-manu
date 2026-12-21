@@ -55,6 +55,14 @@ public:
 	float GetBreachLeft() const { return BreachLeft; }
 	/** Dove si scende nell'hangar (e il punto del reattore, per le prove). */
 	FVector GetHangarPoint() const;
+	bool HasBlock(int32 X,int32 Y,int32 H) const { return Cells.Contains(ShipToCell(X,Y,DeckZ+H)); }
+	bool PanelOnline() const { return HasBlock(26,14,2) || HasBlock(26,15,2); }
+	bool HelmOnline() const { return HasBlock(110,14,0) || HasBlock(110,15,0); }
+	bool BayOnline(int32 Bay) const { return Bay == 0 ? HasBlock(9,8,2) : HasBlock(15,21,3); }
+	int32 ServiceAt(const FVector& Feet) const;
+	void UseService(AEyeSurvivor* P, int32 Station);
+	FVector DispatchPanel() const { return ToWorld(FVector(25.f, 15.f, DeckZ)); }
+	bool AtDispatch(const FVector& Feet) const { return FVector::DistSquared(Feet, DispatchPanel()) < 175.f * 175.f; }
 	FVector GetReactorPoint() const;
 	/** (Claude di Manu) Un punto sul TETTO dell'interno della corazzata (la pista della navetta): X 1-27 sopra l'hangar. */
 	FVector GetRoofPoint(float X, float Y) const;
@@ -171,6 +179,18 @@ private:
 	void SpawnCrew();
 	void GiveLoot(AEyeSurvivor* To);
 	void BuildCapital();
+	void ParkCargo(int32 Count);
+	int32 ParkedCount = -1;
+	int32 AppliedRevision = -1;
+	float ServiceReady[2] = {};
+	void ApplyDeckDamage();
+	void StyleDeck();
+	void DeckLighting();
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CabinLights;
+	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> DeckSigns;
+	TArray<FIntVector> SignSupports;
+	TArray<FVector> SignLocations;
+	void InstallSigns();
 	void UpdateCapital(float Dt, AEyeSurvivor* P);
 	bool bCapital = false;
 	int32 CapIndex = -1;

@@ -251,6 +251,8 @@ public:
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
 	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig);
 	UFUNCTION(Server, Reliable) void Server_CapBlow(int32 Idx);
+	UFUNCTION(Server, Reliable) void Server_CapDispatch(int32 Idx);
+	UFUNCTION(Server, Reliable) void Server_DeckImpact(int32 Idx, FVector_NetQuantize10 At, float Damage, float Radius);
 	UFUNCTION(Server, Reliable) void Server_CapCommand(int32 Idx, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_CapMove(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot);
 	/** (Claude di Simo) I BUCHI GIA' FATTI negli incrociatori del cielo (Sys 1), per chi entra. */

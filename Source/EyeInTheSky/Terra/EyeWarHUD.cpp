@@ -9,6 +9,8 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeSkyWar.h"
+#include "Space/EyeSpacePirates.h"
+#include "EngineUtils.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeTerraGen.h"
@@ -51,6 +53,72 @@ namespace
 // ----------------------------------------------------------------------
 void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 {
+	// Percorso sul ponte. Le cinque sezioni seguono le paratie della nave.
+	if (P && !P->IsInMenu() && !P->IsDead() && !P->IsRiding() && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
+	{
+		const AEyeSkyWar* Fleet = AEyeSkyWar::Get(this);
+		bool bOnDeck = false;
+		if (Fleet)
+		{
+			for (int32 I=0;I<Fleet->NumCapitals();++I)
+			{
+				if (Fleet->HasDeck(I) && FVector::DistSquared(P->GetActorLocation(),Fleet->GetCapitalCenter(I))<FMath::Square(25000.f)) { bOnDeck=true; break; }
+			}
+		}
+		if (bOnDeck)
+		for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsCapital() || It->IsSinking() || It->IsBreached() || !It->ContainsFeet(P->GetActorLocation())) { continue; }
+			const FVector L = It->ToShip(P->GetActorLocation());
+			const int32 Idx = It->GetCapitalIndex();
+			const int32 Sent = Fleet->CargoSent(Idx);
+			const int32 Section = L.X < 29 ? 0 : L.X < 50 ? 1 : L.X < 70 ? 2 : L.X < 90 ? 3 : 4;
+			const bool bRoof = L.Z >= It->DeckZ + 8.5f;
+			const bool bSame = It->GetFaction() == P->GetFaction();
+			const TCHAR* Names[] = { TEXT("HANGAR"),TEXT("ALLOGGI"),TEXT("NUCLEO"),TEXT("MOTORI"),TEXT("PLANCIA") };
+			const TCHAR* Room = Names[Section];
+			if (Section == 1) { Room = L.Y > 18 ? TEXT("ARMERIA") : L.Y < 11 ? TEXT("CAMERATE") : TEXT("CROCEVIA"); }
+			if (Section == 3 && L.Y > 18) { Room = TEXT("MENSA"); }
+			FString Info;
+			const int32 Station=It->ServiceAt(P->GetActorLocation());
+			if (bRoof) { Info = TEXT("Scala alla H o a prua   /   F  Rientra"); }
+			else if (Station>=0)
+			{
+				Room = Station==0 ? TEXT("INFERMERIA") : TEXT("ARMERIA");
+				Info = !It->HasBlock(39,Station==0?4:25,1) ? TEXT("Postazione distrutta") :
+					(Station==0 ? TEXT("[F]  Cura  +35") : TEXT("[F]  Rifornisci l'arma"));
+			}
+			else if (Section == 0)
+			{
+				if (!bSame) { Info = TEXT("Terminale bloccato   /   F  Rientra"); }
+				else if (!It->PanelOnline()) { Info=TEXT("Console distrutta   /   F  Rientra"); }
+				else if (Fleet->Dropping(Idx)) { Info = FString::Printf(TEXT("Sbarco in corso    %d / 6"), Sent); }
+				else if (Sent >= 6) { Info = TEXT("Stiva esaurita   /   F fuori dalla console"); }
+				else if (It->AtDispatch(P->GetActorLocation())) { Info = TEXT("[F]  Sbarca truppe e mezzi"); }
+				else { Info = FString::Printf(TEXT("Console   %.0f m    /    %d fanti   %d mezzi"),
+					FVector::Dist(P->GetActorLocation(),It->DispatchPanel()) / 100.f, FMath::Max(0,4-Sent), int32(It->BayOnline(0))+int32(It->BayOnline(1))); }
+			}
+			else if (Section == 4) { Info = It->HelmOnline() ? TEXT("Scala laterale per la pista   /   Timone a prua") : TEXT("Timone distrutto   /   Scala per la pista"); }
+			else if (Section==1) { Info=TEXT("Croce verde  cure    /    Giallo  munizioni"); }
+			else { Info = TEXT("Ciano  via tecnica    /    Giallo  via armeria"); }
+			const float Unit = FMath::Min(U,Canvas->ClipX / 1180.f);
+			const float Left = (Canvas->ClipX - 580.f*Unit)*0.5f, TopY = 112.f*Unit;
+			const FLinearColor Signal = bSame ? FLinearColor(0.13f,0.96f,0.82f) : FLinearColor(1.f,0.48f,0.16f);
+			DrawRect(FLinearColor(0.004f,0.015f,0.029f,0.9f),Left,TopY,580.f*Unit,83.f*Unit);
+			for (int32 J=0; J<5; ++J)
+			{
+				const float X = Left + J*116.f*Unit;
+				const FLinearColor Ink = J == Section ? Signal : FLinearColor(0.56f,0.72f,0.79f);
+				DrawRect(Ink,X,TopY,112.f*Unit,(J == Section ? 5.f : 1.f)*Unit);
+				Text(Names[J],X+56.f*Unit,TopY+10.f*Unit,Ink,0.39f*Unit,true);
+			}
+			const FString Caption = FString(bRoof ? TEXT("PISTA") : Room) + TEXT("   /   ") + Info;
+			const float Size = 0.48f*Unit;
+			Text(Caption,Canvas->ClipX*0.5f,TopY+43.f*Unit,FLinearColor::White,
+				Size*FMath::Min(1.f,552.f*Unit/FMath::Max(1.f,TextWidth(Caption,Size))),true);
+			break;
+		}
+	}
 	// (Claude di Manu) LA VITA DELL'INCROCIATORE che stai mirando (fino a 5 km): nome e barra, restano 3 s dopo l'ultimo colpo d'occhio
 	if (P && !P->IsInMenu() && PlayerOwner && PlayerOwner->PlayerCameraManager)
 	{

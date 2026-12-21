@@ -1,5 +1,6 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
+#include "Terra/EyeVehicle.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
@@ -563,6 +564,12 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.bCrashed = false;
 				C.SinkT = 0.f;
 				C.HP = 150.f;
+				C.Sent = 0;
+				C.DeckDamage.Reset();
+				++C.DeckRevision;
+				C.CoreHP = 450.f;
+				C.bAutoSent = false;
+				C.CallT = 0.f;
 				EyeCruiser::Restore(C.Parts, C.Root);   // (Claude di Simo) i pezzi tornano
 				if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 				if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
@@ -616,6 +623,203 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			}
 		}
 		if (S) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Me.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
+	}
+}
+
+void AEyeTerraController::Server_DeckImpact_Implementation(int32 Idx, FVector_NetQuantize10 At, float Damage, float Radius)
+{
+	AEyeSurvivor* Shooter = Cast<AEyeSurvivor>(GetPawn());
+	AEyeSpacePirateShip* Ship = CapitalInside(this,Idx);
+	if (!Ship || !Shooter || Shooter->IsDead() || At.ContainsNaN() ||
+		!FMath::IsFinite(Damage) || !FMath::IsFinite(Radius) || Damage<=0.f ||
+		FVector::DistSquared(Shooter->GetActorLocation(),At)>FMath::Square(35000.f) ||
+		FVector::DistSquared(Ship->GetCenter(),At)>FMath::Square(4000.f)) { return; }
+	Ship->TakeHit(At,FMath::Min(500.f,Damage),FMath::Clamp(Radius,0.f,250.f),Shooter);
+}
+
+void AEyeSkyWar::RecordDeckHit(int32 Idx, int32 Cell)
+{
+	if (EyeNet::IsClient(this) || !Capitals.IsValidIndex(Idx) || Cell<0 || Cell>=120*30*11) { return; }
+	FEyeCapital& C = Capitals[Idx];
+	const int32 Word = Cell/64;
+	if (C.DeckDamage.Num()<=Word) { C.DeckDamage.AddZeroed(Word+1-C.DeckDamage.Num()); }
+	C.DeckDamage[Word] |= uint64(1) << (Cell%64);
+	++C.DeckRevision;
+}
+
+void AEyeSkyWar::RecordCore(int32 Idx, float HP)
+{
+	if (Capitals.IsValidIndex(Idx) && !EyeNet::IsClient(this)) { Capitals[Idx].CoreHP=FMath::Max(0.f,HP); }
+}
+
+void AEyeTerraController::Server_CapDispatch_Implementation(int32 Idx)
+{
+	if (AEyeSkyWar* Fleet = AEyeSkyWar::Get(this)) { Fleet->Dispatch(Idx, Cast<AEyeSurvivor>(GetPawn())); }
+}
+
+void AEyeSkyWar::Dispatch(int32 Idx, AEyeSurvivor* OperatorPawn)
+{
+	if (!Capitals.IsValidIndex(Idx) || !OperatorPawn || OperatorPawn->IsDead() || OperatorPawn->IsRiding()) { return; }
+	FEyeCapital& C = Capitals[Idx];
+	if (!C.Root || C.bSinking || OperatorPawn->GetFaction() != C.Side) { return; }
+	AEyeSpacePirateShip* Deck = CapitalInside(this, Idx);
+	if (!Deck || !Deck->PanelOnline() || Deck->IsBreached() || !Deck->AtDispatch(OperatorPawn->GetActorLocation())) { return; }
+	if (EyeNet::IsClient(this))
+	{
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapDispatch(Idx); }
+		return;
+	}
+	if (C.bSortie || C.Sent >= 6) { return; }
+	C.FailedPads = 0;
+	C.DropWait = 0.f;
+	C.bSortie = true;
+}
+
+void AEyeSkyWar::ShowCapsule(FEyeCapital& C, bool bOn, const FVector& At)
+{
+	if (!bOn) { if (C.Capsule) { C.Capsule->SetVisibility(false,true); } return; }
+	if (!C.Capsule)
+	{
+		USceneComponent* Pod = NewObject<USceneComponent>(this);
+		Pod->SetupAttachment(RootComponent);
+		Pod->SetAbsolute(true,true,true);
+		Pod->RegisterComponent();
+		C.Capsule = Pod;
+		Box(Pod,FVector(0,0,145),FVector(155,155,255),HullOf(C.Side),0.f,FRotator::ZeroRotator,TEXT("Cylinder"));
+		for (int32 H : {40,234}) { Box(Pod,FVector(0,0,H),FVector(166,166,19),ShotOf(C.Side),5.f,FRotator::ZeroRotator,TEXT("Cylinder")); }
+		for (int32 S : {-1,1}) { Box(Pod,FVector(0,S*74,112),FVector(62,20,216),HullOf(C.Side)); }
+	}
+	C.Capsule->SetWorldLocation(At, false);
+	C.Capsule->SetWorldScale3D(C.Sent < 4 ? FVector(1.f) : FVector(4.8f,4.8f,1.5f));
+	C.Capsule->SetVisibility(true,true);
+}
+
+void AEyeSkyWar::UpdateCargo(float Dt)
+{
+	if (EyeNet::IsClient(this)) { return; }
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraDirector* Dir = AEyeTerraDirector::Get(this);
+	for (int32 Idx = 0; Idx < Capitals.Num(); ++Idx)
+	{
+		FEyeCapital& C = Capitals[Idx];
+		if (!C.Root || C.bSinking)
+		{
+			C.bSortie = false;
+			C.DropDuration = 0.f;
+			ShowCapsule(C,false,FVector::ZeroVector);
+			continue;
+		}
+		if (!C.bAutoSent && C.CallT <= 88.f && C.CallT > 35.f && !C.bHeld && !C.bDeck && CommandCap != Idx)
+		{
+			C.bAutoSent = true;
+			if (!C.bSortie && C.Sent < 6) { C.bSortie = true; C.FailedPads = 0; C.DropWait = 0.f; }
+		}
+		if (!C.bSortie) { continue; }
+		auto Broken = [&C](int32 X,int32 Y,int32 H)
+		{
+			const int32 Cell=X+120*Y+3600*(H+1);
+			return C.DeckDamage.IsValidIndex(Cell/64) && (C.DeckDamage[Cell/64] & (uint64(1)<<(Cell%64))) != 0;
+		};
+		if (!W || !Dir || C.Sent >= 6 || C.CoreHP<=0.f || (Broken(26,14,2) && Broken(26,15,2)))
+		{
+			C.bSortie = false;
+			C.DropDuration = 0.f;
+			ShowCapsule(C,false,FVector::ZeroVector);
+			continue;
+		}
+		// Un mezzo colpito al propulsore non puo' essere sganciato.
+		if ((C.Sent==4 && Broken(9,8,2)) || (C.Sent==5 && Broken(15,21,3)))
+		{
+			ShowCapsule(C,false,FVector::ZeroVector);
+			C.DropDuration=0.f;
+			++C.Sent;
+			C.bSortie=C.Sent<6;
+			continue;
+		}
+		C.DropWait -= Dt;
+		if (C.DropWait > 0.f) { continue; }
+		const bool bVehicle = C.Sent >= 4;
+		const FVector Size = bVehicle ? FVector(390,390,330) : FVector(50,50,195);
+		// Ricontrollo al contatto: il terreno puo' essere stato scavato durante il volo.
+		auto Safe = [&](FVector& Target)
+		{
+			if (!W->IsGeneratedAt(Target) || Dir->IsSafeZone(Target,1500.f)) { return false; }
+			Target.Z = W->GroundZ(Target) + 4.f;
+			if (Target.Z < (WaterLevel+1)*VoxelSize || W->BoxBlocked(Target,Size)) { return false; }
+			if (bVehicle)
+			{
+				for (int32 A : {-1,1}) for (int32 B : {-1,1})
+				{
+					const FVector Edge = Target + FVector(290*A,290*B,0);
+					if (!W->IsGeneratedAt(Edge) || FMath::Abs(W->GroundZ(Edge)-Target.Z)>85.f) { return false; }
+				}
+			}
+			for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+				if (FVector::DistSquared(It->GetActorLocation(),Target)<FMath::Square(600.f)) { return false; }
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+				if (FVector::DistSquared(It->GetActorLocation(),Target)<FMath::Square(850.f)) { return false; }
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+				if (!It->IsDead() && FVector::DistSquared(It->GetActorLocation(),Target)<FMath::Square(bVehicle?510.f:125.f)) { return false; }
+			return true;
+		};
+		auto Retry = [&]()
+		{
+			C.DropDuration = 0.f;
+			C.DropWait = 1.f;
+			ShowCapsule(C,false,FVector::ZeroVector);
+			if (++C.FailedPads >= 5)
+			{
+				C.bSortie = false;
+				if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && Me->GetFaction() == C.Side)
+					Me->ShowMessage(TEXT("SBARCO SOSPESO  /  NESSUNA ZONA LIBERA. CARICO CONSERVATO"),3.f);
+			}
+		};
+		if (C.DropDuration <= 0.f)
+		{
+			const FTransform Frame = C.Root->GetComponentTransform();
+			const float Sign = C.Sent % 2 ? -1.f : 1.f;
+			C.Launch = Frame.TransformPosition(FVector(0,Sign*(C.Hull.GetExtent().Y+650.f),0));
+			bool bFound = false;
+			for (int32 Attempt=0; Attempt<16; ++Attempt)
+			{
+				FVector Target = C.Launch + Frame.TransformVectorNoScale(FVector(FMath::FRandRange(-4400.f,4400.f),Sign*FMath::FRandRange(800.f,3000.f),0));
+				if (!Safe(Target) || C.Launch.Z < Target.Z+300.f || C.Launch.Z > Target.Z+160000.f) { continue; }
+				C.Landing = Target;
+				bFound = true;
+				break;
+			}
+			if (!bFound) { Retry(); continue; }
+			C.DropDuration = FMath::Clamp(float(FVector::Dist(C.Launch,C.Landing))/16000.f,1.6f,7.f);
+			C.DropAge = 0.f;
+			if (UEyeSfx* Audio = UEyeSfx::Get(this)) { Audio->Play(TEXT("ship_launch"),C.Launch,0.7f,0.85f,30000.f); }
+		}
+		C.DropAge += Dt;
+		const float Phase = FMath::Clamp(C.DropAge/C.DropDuration,0.f,1.f);
+		ShowCapsule(C,true,FMath::Lerp(C.Launch,C.Landing,FMath::SmoothStep(0.f,1.f,Phase)));
+		if (Phase < 1.f) { continue; }
+		FVector At = C.Landing;
+		if (!Safe(At) || FMath::Abs(At.Z-C.Landing.Z)>110.f) { Retry(); continue; }
+		const FVector Goal = At + (C.Root->GetComponentLocation()-At).GetSafeNormal2D()*2800.f;
+		if (bVehicle)
+		{
+			AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), C.Sent == 4 ? EEyeVehicleKind::Jeep : EEyeVehicleKind::Tank,At,(Goal-At).Rotation().Yaw);
+			if (!V) { Retry(); continue; }
+			if (C.Sent == 5) { V->MakeArmy(EyeTeam::FactionFirst+C.Side,true,Goal,ShotOf(C.Side)); }
+		}
+		else
+		{
+			AEyeTerraEnemy* Trooper = Dir->SpawnEnemy(C.Sent == 0 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit,At);
+			if (!Trooper) { Retry(); continue; }
+			Trooper->MakeSoldier(C.Side,false);
+			Trooper->SetHome(Goal,2600.f);
+		}
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At,6,180.f,ShotOf(C.Side),1.5f,75.f); }
+		ShowCapsule(C,false,FVector::ZeroVector);
+		++C.Sent;
+		C.bSortie = C.Sent < 6;
+		C.DropDuration = 0.f;
+		C.FailedPads = 0;
+		C.DropWait = 0.85f;
 	}
 }
 
@@ -1153,6 +1357,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 		UpdateShells(Dt, PlayerPos);
 		UpdateLanders(Dt, PlayerPos);
 	}
+	UpdateCargo(Dt);
 	PublishNet();
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
@@ -1456,6 +1661,7 @@ bool AEyeSkyWar::CallCruiser(int32 Faction, const FVector& Over)
 	C.CallPos = FVector(Over.X, Over.Y, G + 42000.f + Faction * 4000.f);
 	C.CallT = 120.f;
 	C.CallFire = 4.f;
+	C.bAutoSent = false;
 	C.bHeld = false;
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && FVector::Dist2D(Me->GetActorLocation(), Over) < 120000.f)
 	{
@@ -1842,6 +2048,11 @@ void AEyeSkyWar::PublishNet()
 		if (C.Root) { X.Pos = C.Root->GetComponentLocation(); X.Rot = C.Root->GetComponentRotation(); }
 		X.Flags = (C.bSinking ? 1 : 0) | (C.bCrashed ? 2 : 0);
 		X.SinkT = C.SinkT;
+		X.CargoSent = C.Sent;
+		X.DeckDamage = C.DeckDamage;
+		X.CoreHP = C.CoreHP;
+		X.bDropping = C.bSortie;
+		X.Capsule = C.bSortie && C.DropDuration > 0.f && C.Capsule ? C.Capsule->GetComponentLocation() : FVector::ZeroVector;
 		X.Commander = (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0) ? RemoteCmd[i] : (CommandCap == i ? MyId : -1);
 		X.Parts = (int32)EyeCruiser::GoneMask(C.Parts);   // (Claude di Simo)
 	}
@@ -1884,6 +2095,11 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		FEyeCapital& C = Capitals[i];
 		const FEyeNetSkyCap& X = N.Caps[i];
 		if (!C.Root) { continue; }
+		C.Sent = X.CargoSent;
+		if (C.DeckDamage != X.DeckDamage) { C.DeckDamage = X.DeckDamage; ++C.DeckRevision; }
+		C.CoreHP = X.CoreHP;
+		C.bSortie = X.bDropping;
+		ShowCapsule(C, X.bDropping && !X.Capsule.IsZero(), X.Capsule);
 		EyeCruiser::ApplyMask(C.Parts, (uint32)X.Parts, C.Root);   // (Claude di Simo) i pezzi saltati da chi ospita
 		if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 		if (CommandCap == i && !C.bSinking && !(X.Flags & 1))
@@ -2240,20 +2456,9 @@ void AEyeSkyWar::UpdateSeats(float Dt, AEyeSurvivor* P)
 	{
 		const FEyeCapital& C = Capitals[i];
 		if (!C.bHasSeat || C.bSinking || !C.Root || !C.Root->IsVisible()) { continue; }
-		// la plancia si ripara: se le cannonate hanno bucato il pavimento sotto e attorno alla poltrona, torna (si sta in piedi)
-		if (FVector::DistSquared(P->GetActorLocation(), GetSeatWorld(i)) < FMath::Square(4000.f))
-		{
-			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root))
-			{
-				int32 Put = 0;
-				for (int32 dx = -2; dx <= 1; ++dx) for (int32 dy = -1; dy <= 1; ++dy)
-				{
-					const FIntVector K = C.SeatCell + FIntVector(dx, dy, 0);
-					if (!M->Cells.Contains(K)) { M->Cells.Add(K, C.SeatFloor); ++Put; }
-				}
-				if (Put > 0) { M->Rebuild(); }
-			}
-		}
+		// Senza la base della poltrona la postazione non funziona.
+		const UEyeBlockMesh* SeatMesh = EyeBlocks::MeshOf(C.Root);
+		if (!SeatMesh || !SeatMesh->Cells.Contains(C.SeatCell)) { continue; }
 		if (FVector::DistSquared(P->GetActorLocation(), GetSeatWorld(i)) > FMath::Square(450.f)) { continue; }
 		if (CapBusy(i))
 		{

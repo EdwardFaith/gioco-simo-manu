@@ -1750,9 +1750,22 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			// (Claude di Simo) dentro la corazzata
 			if (Pi->IsBreached()) { /* il conto alla rovescia lo scrive la nave */ }
+			else if (Pi->ServiceAt(Feet)>=0)
+			{
+				if (bF) { Pi->UseService(P,Pi->ServiceAt(Feet)); }
+				return;
+			}
+			else if (Pi->AtDispatch(Feet) && Pi->GetFaction() == P->GetFaction() && Pi->PanelOnline())
+			{
+				if (bF && !P->IsInMenu())
+				{
+					if (AEyeSkyWar* Fleet = AEyeSkyWar::Get(this)) { Fleet->Dispatch(Pi->GetCapitalIndex(), P); }
+				}
+				return;
+			}
 			else if (Left > 0 && Pi->IsFriendly()) { Hint(P, FString::Printf(TEXT("%s, DELLA TUA FAZIONE: LA CIURMA (%d) E' AMICA. PLANCIA A PRUA, REATTORE A META'. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(Pi->GetFaction()), Left), 9.f); }
 			else if (Left > 0) { Hint(P, FString::Printf(TEXT("INCROCIATORE NEMICO: CIURMA %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLO SALTARE. ARMERIA COL BOTTINO A NORD. F: TORNI ALLA NAVETTA"), Left), 9.f); }
-			else if (FVector::Dist(Feet, Pi->GetCaptainSeat()) < 500.f)
+			else if (Pi->HelmOnline() && FVector::Dist(Feet, Pi->GetCaptainSeat()) < 500.f)
 			{
 				// (Claude di Simo) la poltrona del comandante: la corazzata e' tua, la guidi
 				Hint(P, TEXT("POLTRONA DEL COMANDANTE: F PER GUIDARE LA CORAZZATA"), 3.f);
@@ -3416,7 +3429,7 @@ bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.5f, 1.4f); }
 	P->Teleport(Feet);
 	P->SetView(180.f, -10.f);
-	P->ShowMessage(FString::Printf(TEXT("SEI SULLA PISTA DI %s. SCENDI DALLA BOTOLA NELL'ANGOLO (SCALA) O ESCI DAL PORTELLONE DI POPPA. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 6.f, true);
+	P->ShowMessage(FString::Printf(TEXT("PISTA DI %s. SCALA NELL'ANGOLO DELLA H. SEGUI LE LUCI FINO ALLA SECONDA SCALA IN PLANCIA. F: RIENTRA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 6.f, true);
 	In->OnBoarded();
 	Boarded = In;
 	BoardedFromWing = Wing;

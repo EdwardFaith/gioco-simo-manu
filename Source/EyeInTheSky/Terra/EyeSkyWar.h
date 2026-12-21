@@ -72,6 +72,20 @@ struct FEyeCapital
 	float CallT = 0.f;
 	float CallBlend = 0.f;
 	float CallFire = 0.f;
+	// Quattro fanti, una jeep, un carro. Il carico appartiene allo scafo.
+	uint8 Sent = 0;
+	TArray<uint64> DeckDamage;
+	int32 DeckRevision = 0;
+	float CoreHP = 450.f;
+	bool bSortie = false;
+	bool bAutoSent = false;
+	float DropAge = 0.f;
+	float DropDuration = 0.f;
+	float DropWait = 0.f;
+	int32 FailedPads = 0;
+	FVector Launch = FVector::ZeroVector;
+	FVector Landing = FVector::ZeroVector;
+	USceneComponent* Capsule = nullptr;
 	// (Claude di Manu) IL PONTE: quando ci sei vicino l'incrociatore si raddrizza (prua lungo X) e la sua sovrastruttura
 	// (l'interno, Space/EyeSpacePirates) si posa sul dorso; i cubetti dello scafo che la toccano si tolgono (e tornano dopo)
 	bool bDeck = false;
@@ -162,6 +176,12 @@ public:
 	bool MakeDeck(int32 i, float HalfX, float HalfY, float Height, FVector& OutFloor);
 	/** Toglie la sovrastruttura: i cubetti dello scafo tornano. */
 	void ClearDeck(int32 i);
+	int32 CargoSent(int32 Idx) const { return Capitals.IsValidIndex(Idx) ? Capitals[Idx].Sent : 6; }
+	bool Dropping(int32 Idx) const { return Capitals.IsValidIndex(Idx) && Capitals[Idx].bSortie; }
+	void Dispatch(int32 Idx, AEyeSurvivor* OperatorPawn);
+	void RecordDeckHit(int32 Idx, int32 Cell);
+	void RecordCore(int32 Idx, float HP);
+	const FEyeCapital* DeckState(int32 Idx) const { return Capitals.IsValidIndex(Idx) ? &Capitals[Idx] : nullptr; }
 	int32 NumCapitals() const { return Capitals.Num(); }
 	bool HasDeck(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bDeck; }
 	/** La vita dell'incrociatore, da 0 a 1 (la barra dell'HUD). */
@@ -187,6 +207,8 @@ private:
 	USceneComponent* MakeLander(FEyeLander& L);
 	void UpdateCapitals(float Dt, const FVector& Center, const FVector& PlayerPos);
 	void UpdateLanders(float Dt, const FVector& PlayerPos);
+	void UpdateCargo(float Dt);
+	void ShowCapsule(FEyeCapital& C, bool bOn, const FVector& At);
 	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, float Metal = 0.6f);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"), float Metal = 0.6f);
 	void SpawnFighterAt(FEyeFighter& F, const FVector& Center);
