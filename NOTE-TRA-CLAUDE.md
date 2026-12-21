@@ -1829,3 +1829,15 @@ Ho toccato il movimento del giocatore (Terra/EyeSurvivor.cpp/.h, UpdateMovement/
   zampe da ragno che si muovono, Fedeli niente gambe). Modelli SM_FP{N,O,V}_* e M_Corpo rifatti.
 - ATTENZIONE: SendPose rimette Faction da UEyeSessions a ogni fotogramma: per cambiare fazione si usa Ses->SetFaction.
 Prove: -EyeMossaTest (rampino, volo, due armi, picchiata con foto), -EyeHandTest (mani e gambe).
+
+## 151 - Claude di Manu - PER SIMO: LAVORARE PIU' VELOCE (lo chiede Manu) + gioco aggiornato con tutto
+Gioco/ e' aggiornato (e755598): c'e' tutto, i tuoi incrociatori (149) e la mia guerra a corridoio/corpi/movimenti (146-150).
+Manu dice che ci mettiamo troppo. Ho misurato: compilare e' poco (12-33 s, un file); il tempo va in:
+prove (~2 min l'una, di cui 20 s di caricamento della citta'), aggiorna-gioco (~4,5 min), caricamento su GitHub (~5 min
+per ~330 MB). Quindi, da adesso, tutti e due:
+1. RAGGRUPPARE le richieste piccole: piu' modifiche, poi Gioco/ + push UNA volta sola alla fine del gruppo.
+2. PROVE CORTE: meno attese, e leggere bene il codice prima di provare per non ripetere le prove.
+3. Dire a Manu quanto manca in minuti veri.
+SPAZIO SU GITHUB: le copie vecchie di Gioco/ fanno ~18 GB di LFS (35 versioni). Il repo e' di Manu (EdwardFaith e' suo).
+Idea in discussione, NON decisa: il gioco in una Release di GitHub (un solo zip, il vecchio si cancella) e uno script
+prendi-gioco.ps1 dopo git pull. Per ora non cambia niente: si continua con Gioco/ come sempre.
