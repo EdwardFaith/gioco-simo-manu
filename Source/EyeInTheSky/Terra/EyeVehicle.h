@@ -132,6 +132,16 @@ private:
 	USceneComponent* MechLeg[2] = { nullptr, nullptr };
 	USceneComponent* MechGun = nullptr;
 	float MechStep = 0.f;
+	// (Claude di Simo) le giunture del corpo vero (BuildMech) e il passo (AnimateMech)
+	USceneComponent* MechPelvis = nullptr;
+	USceneComponent* MechKnee[2] = { nullptr, nullptr };
+	USceneComponent* MechAnkle[2] = { nullptr, nullptr };
+	USceneComponent* MechElbow[2] = { nullptr, nullptr };
+	USceneComponent* MechArm = nullptr;
+	USceneComponent* MechHead = nullptr;
+	int32 MechCut[3] = { -1, -1, -1 };   // avambraccio e braccio sinistri, testa: saltano quando la vita scende
+	float MechWalk = 0.f;
+	float MechClock = 0.f;
 	float JetFx = 0.f;
 	void BuildMech();
 	void AnimateMech(float Dt);

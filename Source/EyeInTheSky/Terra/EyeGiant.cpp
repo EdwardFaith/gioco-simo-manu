@@ -389,7 +389,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	const float D = To.Size();
 	Heading = FMath::FixedTurn(Heading, To.Rotation().Yaw, 18.f * Dt);
 	const bool bWalk = D > ((bFriendly && !bHunt) ? 6000.f : 2600.f);
-	Phase += Dt * (bWalk ? 0.3f : 0.06f);
+	Phase += Dt * (bWalk ? 0.14f : 0.03f);   // (Claude di Simo) la cadenza giusta per 420 cm/s: i piedi non scivolano
 	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 420.f * Dt; }
 	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
@@ -527,17 +527,24 @@ void AEyeGiant::CheckParts(AActor* By)
 
 void AEyeGiant::Pose(float S, float HeadPitch)
 {
+	// (Claude di Simo) IL PASSO DEL GIGANTE: le gambe sono di un pezzo, quindi quando si aprono il corpo scende (i piedi restano a
+	// terra invece di sollevarsi); le spalle girano al contrario delle gambe e le braccia oscillano; la testa segue lo sguardo.
 	HeadPitchNow = HeadPitch;
-	if (Parts[LegL].Pivot) { Parts[LegL].Pivot->SetRelativeRotation(FRotator(S * 24.f, 0.f, 0.f)); }
-	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeRotation(FRotator(-S * 24.f, 0.f, 0.f)); }
-	if (Parts[ArmL].Pivot) { Parts[ArmL].Pivot->SetRelativeRotation(FRotator(-S * 20.f, 0.f, -6.f)); }
-	if (Parts[ArmR].Pivot) { Parts[ArmR].Pivot->SetRelativeRotation(FRotator(S * 20.f, 0.f, 6.f)); }
-	if (Parts[Torso].Pivot) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 2200.f + FMath::Abs(S) * 60.f)); }
-	if (Parts[Head].Pivot)
+	const float A = S * 20.f;
+	const float Drop = 2300.f * (1.f - FMath::Cos(FMath::DegreesToRadians(A)));
+	const FQuat Upper(FRotator(-1.5f * FMath::Abs(S), -S * 6.f, S * 1.5f));
+	const FVector Waist(0.f, 0.f, 2200.f);
+	auto PlaceUpper = [&](int32 p, const FVector& Base, const FRotator& Local)
 	{
-		Parts[Head].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 4000.f + FMath::Abs(S) * 60.f));
-		Parts[Head].Pivot->SetRelativeRotation(FRotator(HeadPitch, 0.f, 0.f));
-	}
+		if (!Parts[p].Pivot) { return; }
+		Parts[p].Pivot->SetRelativeLocationAndRotation(Waist - FVector(0.f, 0.f, Drop) + Upper.RotateVector(Base - Waist), Upper * FQuat(Local));
+	};
+	if (Parts[LegL].Pivot) { Parts[LegL].Pivot->SetRelativeLocationAndRotation(FVector(0.f, -350.f, 2200.f - Drop), FRotator(A, 0.f, 0.f)); }
+	if (Parts[LegR].Pivot) { Parts[LegR].Pivot->SetRelativeLocationAndRotation(FVector(0.f, 350.f, 2200.f - Drop), FRotator(-A, 0.f, 0.f)); }
+	PlaceUpper(Torso, Waist, FRotator::ZeroRotator);
+	PlaceUpper(Head, FVector(0.f, 0.f, 4000.f), FRotator(HeadPitch, S * 4.f, 0.f));
+	PlaceUpper(ArmL, FVector(0.f, -950.f, 3800.f), FRotator(-S * 22.f, 0.f, -6.f));
+	PlaceUpper(ArmR, FVector(0.f, 950.f, 3800.f), FRotator(S * 22.f, 0.f, 6.f));
 }
 
 void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
@@ -551,7 +558,7 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	Heading += Turn * 35.f * Dt;
 	FVector Loc = GetActorLocation();
 	const bool bWalk = FMath::Abs(Fwd) > 0.f;
-	Phase += Dt * (bWalk ? 0.3f * FMath::Sign(Fwd) : 0.f);
+	Phase += Dt * (bWalk ? 0.19f * FMath::Sign(Fwd) : 0.f);
 	if (bWalk) { Loc += FRotator(0.f, Heading, 0.f).Vector() * 600.f * Fwd * Dt; }
 	Loc.Z = FMath::FInterpTo(Loc.Z, W->GroundZ(Loc), Dt, 2.f);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));

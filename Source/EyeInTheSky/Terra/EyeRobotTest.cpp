@@ -48,8 +48,9 @@ void EyeRobotTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	{
 		AEyeVehicle* V = Mech[Step - 1].Get();
 		if (!V) { ++Step; return; }
-		const FVector P = V->GetActorLocation() + FVector(0, 0, 600.f);
-		Look(P - Fwd * 1900.f + Right * 700.f + FVector(0, 0, 150.f), P);
+		V->Speed = 330.f;   // cammina verso il giocatore: la foto lo prende a meta' passo
+		const FVector P = V->GetActorLocation() + FVector(0, 0, 520.f);
+		Look(P - Fwd * 1500.f + Right * 1300.f + FVector(0, 0, 100.f), P);
 		static const TCHAR* N[3] = { TEXT("gundam_rossi"), TEXT("gundam_oro"), TEXT("gundam_verdi") };
 		Shot(N[Step - 1], 10.f + Step * 3.f);
 	}
