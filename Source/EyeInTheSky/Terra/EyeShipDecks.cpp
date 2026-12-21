@@ -1,12 +1,13 @@
 // EYE IN THE SKY - LA NAVE DA VIVERE (stessa classe di EyeTerraBase.cpp).
 //
-// Le cose da usare a bordo (F), anche in volo:
-//  - CABINA DEL CAPITANO (cassero, a poppa sul ponte): la CARTA STELLARE (i pianeti vicini, quanto
-//    distano, chi li tiene, che bestie ci sono), l'ARMERIA (classe e armi), la BRANDA (riposo);
-//  - CUCINA (sottocoperta): il fornello cuoce tutta la carne; la DISPENSA vende cibo e acqua per i denti;
-//  - CASSERETTO (sopra il cassero): la CAMPANA, il CANNOCCHIALE, il TIMONE (prendi il comando: in volo ti
-//    porta in plancia, posata la fa decollare).
-// I blocchi sono in EyeTerraBase.cpp (ShipDeckBlocks).
+// (Claude di Manu) LA NAVE COMPATTA, un piano solo. Le cose da usare a bordo (F), anche in volo:
+//  - ARMERIA (a sinistra, dopo l'hangar): classe e armi;  MENSA (a destra): il fornello cuoce tutta la carne,
+//    la DISPENSA vende cibo e acqua per i denti;
+//  - ALLOGGI: la BRANDA (riposo);  GUARDAROBA (l'armadio con lo specchio): vestito, visore, segno;
+//  - PLANCIA: la CARTA STELLARE (i pianeti vicini, quanto distano, chi li tiene, che bestie ci sono) e il TIMONE
+//    (prendi il comando: in volo ti siedi alla guida, posata la fa decollare).
+// La campana e il cannocchiale stavano sul casseretto, che non c'e' piu': restano nel codice ma non si trovano.
+// I blocchi sono in EyeTerraBase.cpp (ShipStageBlocksRaw), i modelli in EyeShipLook.cpp.
 #include "Terra/EyeTerraBase.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
@@ -22,17 +23,18 @@ using namespace EyeItems;
 
 namespace
 {
-	enum ESpot : int32 { SChart = 0, SArmory, SBunk, SStove, SPantry, SBell, SSpyglass, SWheel, NumSpots };
+	enum ESpot : int32 { SChart = 0, SArmory, SBunk, SStove, SPantry, SBell, SSpyglass, SWheel, SWardrobe, NumSpots };
 	struct FSpotDef { FVector U; };   // in voxel della nave (x poppa->prua, y, z)
 	const FSpotDef Spots[NumSpots] = {
-		{ FVector(6.5f, 10.f, 16.8f) },    // carta stellare, sul tavolo del cassero
-		{ FVector(2.f, 4.5f, 17.f) },      // armeria, contro la poppa
-		{ FVector(3.f, 17.f, 16.5f) },     // branda
-		{ FVector(38.5f, 17.5f, 3.f) },    // fornello della cucina
+		{ FVector(50.5f, 14.f, 3.6f) },    // carta stellare, lo schermo in plancia
+		{ FVector(39.5f, 3.5f, 3.5f) },    // armeria, il banco delle classi
+		{ FVector(46.f, 15.5f, 3.f) },     // branda
+		{ FVector(38.5f, 17.5f, 3.f) },    // fornello della mensa
 		{ FVector(42.5f, 16.5f, 4.f) },    // dispensa (il frigo)
-		{ FVector(10.5f, 3.5f, 23.5f) },   // campana, sul casseretto
-		{ FVector(1.5f, 9.5f, 22.5f) },    // cannocchiale, a poppa del casseretto
-		{ FVector(7.5f, 9.5f, 22.5f) },    // timone
+		{ FVector(-9999.f) },              // campana (non c'e' piu')
+		{ FVector(-9999.f) },              // cannocchiale (non c'e' piu')
+		{ FVector(56.5f, 10.f, 3.5f) },    // timone, il cruscotto davanti al posto di guida
+		{ FVector(46.f, 2.f, 4.f) },       // guardaroba, lo specchio
 	};
 	constexpr int32 PantryCost = 5;
 }
@@ -66,6 +68,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	case SBell: OutPrompt = TEXT("[F] SUONA LA CAMPANA (TUTTI A BORDO!)"); break;
 	case SSpyglass: OutPrompt = TEXT("[F] CANNOCCHIALE (MUOVITI PER LASCIARLO)"); break;
 	case SWheel: OutPrompt = bFlying ? TEXT("[F] TIMONE: PRENDI IL COMANDO") : TEXT("[F] TIMONE: SALPA (DECOLLA)"); break;
+	case SWardrobe: OutPrompt = TEXT("[F] GUARDAROBA: VESTITO, VISORE, SEGNO"); break;
 	default: break;
 	}
 	return Best;
@@ -107,6 +110,11 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		By->OpenMenu(EEyeMenu::Spider);
 		By->MenuTab = EyeTab::Class;
 		if (S) { S->Play2D(TEXT("weapon_switch"), 0.7f, 0.9f); }
+		break;
+	case SWardrobe:
+		By->OpenMenu(EEyeMenu::Spider);
+		By->MenuTab = EyeTab::Wardrobe;
+		if (S) { S->Play2D(TEXT("crate_open"), 0.5f, 1.3f); }
 		break;
 	case SBunk:
 		By->Heal(50.f);

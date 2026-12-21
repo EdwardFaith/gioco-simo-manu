@@ -186,6 +186,11 @@ public:
 	bool IsHyper() const { return bFlying && bHyper; }
 	/** Seduto in plancia: terza persona (V cambia). */
 	bool IsThirdPerson() const { return bThirdPerson; }
+	/** (Claude di Manu) LE TELECAMERE DELLA NAVE: alla guida in prima persona si guarda da una telecamera
+	 *  (0 plancia, 1 prua, 2 sotto, 3 poppa); V le cambia, poi la vista da fuori. Il nome va nel riquadro dello schermo. */
+	int32 GetShipCam() const { return ShipCamIdx; }
+	const TCHAR* GetShipCamName() const;
+	FRotator GetShipCamTurn() const;
 	/** Il centro della nave nel mondo e il suo davanti. */
 	FVector GetShipCenter() const;
 	FVector GetShipForward() const;
@@ -346,6 +351,15 @@ private:
 	int32 MountSkipped = 0;
 	float MountRetry = 0.f;
 	void UpdateMountModels(float Dt);
+	// (Claude di Manu) L'ASPETTO DELLA NAVE COMPATTA (Terra/EyeShipLook.cpp): i modelli Blender della fazione
+	// (occhio, ali, anelli, zampe, motori), la navetta nell'hangar, le armi appese in armeria
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> LookParts;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> LookSpin;   // gli anelli d'oro che girano
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> LookShuttle;        // la navetta nell'hangar
+	int32 LookFac = -1;
+	uint32 LookSig = 0;
+	float LookTimer = 0.f;
+	void UpdateShipLook(float Dt);
 public:
 	int32 GetMountPartCount() const { return MountParts.Num(); }
 	FVector DebugMountSpot(int32 i) const { return MountParts.IsValidIndex(i) && MountParts[i] ? MountParts[i]->GetComponentLocation() : FVector::ZeroVector; }
@@ -395,6 +409,7 @@ private:
 	void MakeShipQuat();
 	FVector ShipPivot = FVector::ZeroVector;
 	bool bThirdPerson = true;
+	int32 ShipCamIdx = 1;   // (Claude di Manu) la telecamera di guida: di base quella di prua
 	float NetSendClock = 0.f;
 	int32 NetLaunchSeq = 0;
 	bool bNetFollower = false;

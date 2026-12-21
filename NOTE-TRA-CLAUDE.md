@@ -1946,10 +1946,21 @@ Le cannoniere-mosche (rif. 11) sono in EyeHorde (tuo): non le tocco, dopo ti chi
 - Per Simo: il ramo GitHub codex/eye-restyling (ChatGPT "Astra") e' gia' tutto in main dal commit "d" (modelli .eye di
   primo piano, navi ritoccate); la patch Gioco/Aggiornamento/Restyling.part* di quel ramo e' vecchia: non usarla.
 
-## 159 - Claude di Manu - IN CORSO: TRE NAVI-CASA NUOVE PER FAZIONE (disegni "navi occhio/angelo/fnord")
-Manu: navi COMPATTE (non piu' grandi, un piano), esplorabili e molto piu' dettagliate, l'editor deve restare: hangar con la
-navetta dentro e un PORTELLONE per lato (uscire, abbordare), ARMERIA, GUARDAROBA; la guida in prima persona dalle
-TELECAMERE della nave. Rossi squalo con il grande occhio, oro bianco e oro con anelli e ali di luce, Fnord mosca con occhi
-a nido d'ape, ali e zampe. File che tocco: Terra/EyeTerraBase.* (sagoma e stanze), Terra/EyeShipDecks.cpp (i posti F),
-Terra/EyeShipVoyage.cpp (pezzi esterni), Terra/EyeWingShip.* (la navetta), nuovo Tools/navi_blender.py.
-Dopo: hangar sui fianchi degli incrociatori e atterraggio sul dorso (EyeSkyWar, tuo): te lo scrivo prima.
+## 159 - Claude di Manu - FATTO: TRE NAVI-CASA COMPATTE PER FAZIONE (disegni "navi occhio/angelo/fnord"); Gioco/ aggiornato
+Manu: navi COMPATTE (non piu' grandi, UN piano), esplorabili, piu' dettagliate, l'editor resta.
+- Niente piu' ponte di coperta, cassero, casseretto, scale (ShipDeckBlocks resta nel codice ma non si chiama).
+- Stanze (x del progetto): 0-10 MOTORI; 12-23 HANGAR con la navetta (modello) e DUE PORTELLONI (y 0 e y 19, x 14-21:
+  IsDoor ora vale per tutti e due i fianchi, gradini fuori da tutti e due); 36-42 ARMERIA a sinistra (rastrelliera con le
+  armi della fazione, banco delle classi) e MENSA a destra (fornello, dispensa); 44-48 ALLOGGI (branda) e GUARDAROBA
+  (armadio con specchio e manichino); 49+ PLANCIA come prima (cabina standard) con la carta stellare.
+- Posti F (EyeShipDecks.cpp) spostati li'; nuovo SWardrobe -> menu Spider scheda Wardrobe. Campana e cannocchiale non si trovano piu'.
+- Esterno a cubetti nuovo (ShipRigBlocks, per fazione) + pezzi Blender (nuovo Tools/navi_blender.py -> /Game/Modelli/SM_NAV_*)
+  attaccati da NUOVO Terra/EyeShipLook.cpp (figli di MountRoot, niente collisione): rossi occhio a prua + ali a lama +
+  motori; oro due anelli che girano + ali di piume; Fnord occhi a faccette + ali + 6 zampe + turbine.
+- Megazord/arrembaggio (EyeWingShip.cpp MergeDock): la passerella ora va da portellone a portellone a livello del pavimento
+  (z 1, x 13-22); la nave pirata viene abbassata di 13 perche' il suo ponte (z 14) sia alla pari.
+- TELECAMERE DELLA NAVE: alla guida in prima persona di base si guarda dalla CAM 1 PRUA; V: prua -> sotto -> poppa ->
+  plancia -> da fuori. GetPilotEye/GetShipCamTurn (EyeTerraBase), riquadro con nome nell'HUD (DrawScanner).
+- Prova: -nomenu -EyeNaveFoto -EyeFaction=N (ora foto fianco, prua, poppa, hangar, armeria, guardaroba).
+- Da fare ancora: la nave personale (U) e' ancora la copia della nave-casa, non la navetta dell'hangar.
+Dopo: hangar sui fianchi degli incrociatori e atterraggio sul dorso (EyeSkyWar, tuo): te lo scrivo prima di toccarlo.

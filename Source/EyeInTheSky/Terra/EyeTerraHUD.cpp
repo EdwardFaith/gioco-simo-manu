@@ -2399,6 +2399,21 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	if (!Wing && !bHome) { return; }
 	const FVector Ship = Wing ? Wing->GetPos() : Base->GetShipCenter();
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	// (Claude di Manu) LA TELECAMERA DELLA NAVE: gli angoli del riquadro, il nome, il punto rosso che lampeggia
+	if (bHome && !Base->IsThirdPerson() && Base->GetShipCam() > 0)
+	{
+		const FLinearColor CamC(0.75f, 1.f, 0.85f, 0.75f);
+		const float M = 40.f * U, Lg = 70.f * U, Th = 3.f * U;
+		for (int32 c = 0; c < 4; ++c)
+		{
+			const float X = (c % 2) ? SW - M : M, Y = (c / 2) ? SH - M : M;
+			const float DX = (c % 2) ? -Lg : 0.f, DY = (c / 2) ? -Th : 0.f;
+			DrawRect(CamC, X + DX, Y + DY, Lg, Th);
+			DrawRect(CamC, (c % 2) ? X - Th : X, (c / 2) ? Y - Lg : Y, Th, Lg);
+		}
+		if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 20.f * U, 14.f * U, 14.f * U); }
+		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), Base->GetShipCamName()), M + 42.f * U, M + 12.f * U, CamC, 0.8f * U, false);
+	}
 	const float R = 140.f * U;
 	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;
 	const float Range = 150000.f;   // 1,5 km

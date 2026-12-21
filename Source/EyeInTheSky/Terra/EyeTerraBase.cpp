@@ -45,7 +45,7 @@ namespace
 	constexpr int32 Deck = 1;              // il pavimento; si cammina da z 2 in su
 	constexpr int32 TaperFrom = ShipLen - 13;
 	constexpr int32 AisleLo = 6, AisleHi = 13;
-	constexpr int32 DoorX0 = 15, DoorX1 = 20;
+	constexpr int32 DoorX0 = 14, DoorX1 = 21;   // (Claude di Manu) i PORTELLONI dell'hangar, uno per fianco: 4 m di largo
 
 	/** La sagoma della nave: dentro lo scafo? Una sezione tonda (pancia stretta, fianchi dritti,
 	 *  dorso a cupola) che a prua si stringe, si abbassa e si alza: un muso a goccia. */
@@ -77,12 +77,14 @@ namespace
 		return InHull(X, Y, Z) && (!InHull(X + 1, Y, Z) || !InHull(X - 1, Y, Z) || !InHull(X, Y + 1, Z) || !InHull(X, Y - 1, Z) || !InHull(X, Y, Z + 1) || !InHull(X, Y, Z - 1));
 	}
 	bool IsInside(int32 X, int32 Y, int32 Z) { return InHull(X, Y, Z) && !IsShell(X, Y, Z); }
-	/** La porta sul fianco (y 0), nell'officina: sei blocchi di largo, sei di alto. */
-	bool IsDoor(int32 X, int32 Y, int32 Z) { return Y == 0 && X >= DoorX0 && X <= DoorX1 && Z > Deck && Z <= Deck + 6; }
+	/** (Claude di Manu) I due portelloni dell'hangar (y 0 e y 19): otto blocchi di largo, sei di alto. Per uscire e per abbordare. */
+	bool IsDoor(int32 X, int32 Y, int32 Z) { return (Y == 0 || Y == ShipW - 1) && X >= DoorX0 && X <= DoorX1 && Z > Deck && Z <= Deck + 6; }
 	/** Le pareti fra le stanze (x) con l'arco in mezzo. */
 	constexpr int32 Walls[] = { 11, 24, 35, 43, 49 };
 	bool IsWallDoor(int32 Y, int32 Z) { return Y >= AisleLo && Y <= AisleHi && Z > Deck && Z <= Deck + 7; }
-	/** Le stanze, da poppa a prua. */
+	/** Le stanze, da poppa a prua. (Claude di Manu) La nave compatta, un piano solo (niente ponte ne' cassero):
+	 *  Engine = SALA MOTORI, Workshop = HANGAR con la navetta e i portelloni, Kitchen = ARMERIA (sinistra) e MENSA (destra),
+	 *  Bedroom = ALLOGGI (branda) e GUARDAROBA, Cockpit = PLANCIA. Living (x 25..34) e' il tratto tolto (ShipGap). */
 	enum class ERoom : uint8 { Engine, Workshop, Living, Kitchen, Bedroom, Cockpit };
 	ERoom RoomAt(int32 X)
 	{
@@ -596,8 +598,12 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 			else if (IsInside(x, y, z) && z == Deck) { Put(x, y, z, FloorFor(RoomAt(x), x, y)); }
 		}
 		// davanti alla porta: due file di gradini larghi quanto la porta, e i corrimano ai lati
-		for (int32 x = DoorX0; x <= DoorX1; ++x) { Put(x, -1, 0, Steel); Put(x, -2, 0, Hazard); }
-		for (int32 y = -2; y <= -1; ++y) { Put(DoorX0 - 1, y, 0, Steel); Put(DoorX0 - 1, y, 1, Hazard); Put(DoorX1 + 1, y, 0, Steel); Put(DoorX1 + 1, y, 1, Hazard); }
+		for (const int32 Out : { -1, ShipW })   // (Claude di Manu) i gradini davanti a tutti e due i portelloni
+		{
+			const int32 S = Out < 0 ? -1 : 1;
+			for (int32 x = DoorX0; x <= DoorX1; ++x) { Put(x, Out, 0, Steel); Put(x, Out + S, 0, Hazard); }
+			for (const int32 y : { Out, Out + S }) { Put(DoorX0 - 1, y, 0, Steel); Put(DoorX0 - 1, y, 1, Hazard); Put(DoorX1 + 1, y, 0, Steel); Put(DoorX1 + 1, y, 1, Hazard); }
+		}
 		break;
 	}
 	case 1:   // SCAFO: le lamiere, gli oblo', il parabrezza, la cornice della porta
@@ -614,8 +620,9 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 				// la cupola della plancia: aperta, con solo la spina dorsale in alto e un arco sopra il posto di guida
 				T = RoomAt(x) == ERoom::Cockpit ? (((y == 9 || y == 10) && z >= 10) || (x == 54 && z >= 11) ? Steel : Air) : GlassDark;
 			}
-			if (y == 0 && (x == DoorX0 - 1 || x == DoorX1 + 1) && z > Deck && z <= Deck + 7) { T = Hazard; }
-			if (y == 0 && x >= DoorX0 && x <= DoorX1 && z == Deck + 7) { T = Hazard; }
+			const bool bDoorSide = (y == 0 || y == ShipW - 1);
+			if (bDoorSide && (x == DoorX0 - 1 || x == DoorX1 + 1) && z > Deck && z <= Deck + 7) { T = Hazard; }
+			if (bDoorSide && x >= DoorX0 && x <= DoorX1 && z == Deck + 7) { T = Hazard; }
 			// IL VELIERO: i fianchi sono fasciame di legno (tavole e travi scure a corsi), una cinta d'oro sotto il dorso
 			if (T == Hull && x >= 2)
 			{
@@ -647,7 +654,7 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 				continue;
 			}
 			// il rivestimento delle pareti lunghe (non davanti agli oblo' e alla porta)
-			const bool bLining = (y == 1 || y == ShipW - 2) && z <= Deck + 7 && !IsWindow(x, y == 1 ? 0 : ShipW - 1, z) && !IsDoor(x, 0, z);
+			const bool bLining = (y == 1 || y == ShipW - 2) && z <= Deck + 7 && !IsWindow(x, y == 1 ? 0 : ShipW - 1, z) && !IsDoor(x, y == 1 ? 0 : ShipW - 1, z);
 			if (bLining && R != ERoom::Cockpit) { Put(x, y, z, LiningFor(R, z)); continue; }
 			// le luci sul soffitto, lungo il corridoio
 			if (!IsInside(x, y, z + 1) && x % 4 == 2 && (y == 9 || y == 10) && R != ERoom::Cockpit) { Put(x, y, z, LampShade); }
@@ -662,44 +669,47 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 			if (x%5!=3) { continue; }
 			for(int32 y=2;y<=17;++y)
 			{
-				if (x>=12 && x<=24 && y>=13) { continue; }
 				const int32 H=8+FMath::Min(3,FMath::Min(y-2,17-y));
 				Put(x,y,H,(y==5 || y==14) ? Trace : (y==9 || y==10 ? Vault : Bark));
 				if (H<11) { Put(x,y,H+1,Bark); }
 			}
 		}
-		// OFFICINA (x 12..23; la porta e' a y 0, x 15..20: li' davanti resta vuoto)
-		for (int32 x = 13; x <= 18; ++x) { Put(x, 17, F, Steel); Put(x, 17, F + 1, Plank); Put(x, 17, F + 4, Plank); }   // il banco e la mensola
-		Put(14, 17, F + 2, Electronics); Put(16, 17, F + 2, RustMetal); Put(17, 17, F + 5, GoodsYellow); Put(13, 17, F + 5, GoodsRed);
-		for (int32 z = F; z <= F + 4; ++z) { Put(12, 2, z, Steel); Put(12, 4, z, Steel); Put(13, 2, z, Steel); Put(13, 4, z, Steel); }
-		for (int32 z = F; z <= F + 4; z += 2) { Put(12, 3, z, Plank); Put(13, 3, z, Plank); }
-		Put(12, 3, F + 1, GoodsRed); Put(13, 3, F + 3, GoodsBlue); Put(12, 3, F + 3, GoodsYellow);
-		Put(21, 16, F, Crate); Put(22, 16, F, CrateMil); Put(22, 17, F, Crate); Put(21, 17, F, CrateMil); Put(22, 17, F + 1, Crate);
-		for (int32 x = 21; x <= 23; ++x) for (int32 y = 2; y <= 4; ++y) { Put(x, y, Deck, Hazard); }   // la piazzola del ragno
-		// SOGGIORNO (x 25..34): tappeto, divano lungo, tavolino, mobile della TV, libreria, lampada, pianta
-		for (int32 x = 26; x <= 33; ++x) for (int32 y = 3; y <= 16; ++y) { Put(x, y, Deck, Carpet); }
-		for (int32 x = 26; x <= 32; ++x) { Put(x, 3, F, Sofa); Put(x, 2, F, Sofa); Put(x, 2, F + 1, Sofa); }
-		for (int32 x : { 25, 33 }) { Put(x, 2, F, Sofa); Put(x, 3, F, Sofa); Put(x, 2, F + 1, Sofa); Put(x, 3, F + 1, Sofa); }
-		for (int32 x = 28; x <= 30; ++x) { Put(x, 5, F, Plank); }
-		for (int32 x = 27; x <= 32; ++x) { Put(x, 17, F, (x == 29 || x == 30) ? Electronics : Plank); }
-		for (int32 y = 14; y <= 17; ++y)
-		for (int32 z = F; z <= F + 5; ++z)
+		// (Claude di Manu) L'HANGAR (x 12..23): un portellone per fianco (x 14..21), la piazzola della navetta in mezzo
+		// (la navetta e' il modello di Terra/EyeShipLook.cpp), le rastrelliere degli attrezzi contro la paratia di poppa,
+		// la gru sul soffitto, il ragno sulla sua piazzola. Il pavimento davanti ai portelloni resta libero.
+		for (int32 x = 13; x <= 23; ++x)
+		for (int32 y = 4; y <= 15; ++y)
 		{
-			static const uint8 Books[] = { GoodsRed, GoodsBlue, GoodsYellow, Cloth };
-			Put(34, y, z, (z % 2 == 0) ? Books[(y + z) % 4] : Plank);
+			const bool bEdge = x == 13 || x == 23 || y == 4 || y == 15;
+			if (bEdge) { Put(x, y, Deck, ((x + y) % 2) ? Hazard : Steel); }
+			else if ((x == 14 || x == 22) && (y == 5 || y == 14)) { Put(x, y, Deck, Trace); }
 		}
-		Put(34, 4, F, Steel); Put(34, 4, F + 1, Steel); Put(34, 4, F + 2, Steel); Put(34, 4, F + 3, LampShade);
-		Put(25, 17, F, Crate); Put(25, 17, F + 1, LeafDark); Put(25, 17, F + 2, LeafDark); Put(25, 16, F + 1, LeafDark);
-		// CUCINA (x 36..42): banconi col fornello e il lavello, pensili, frigo, tavolo con le sedie
+		for (int32 y : { 2, 3, 16, 17 })
+		{
+			for (int32 z = F; z <= F + 4; ++z) { Put(12, y, z, (y == 2 || y == 17 || z % 2 == 0) ? Steel : ((z + y) % 3 == 0 ? GoodsRed : (z % 3 == 0 ? GoodsBlue : CrateMil))); }
+		}
+		for (int32 x = 13; x <= 23; ++x) { for (int32 y : { 9, 10 }) { if (IsInside(x, y, 11) && !IsInside(x, y, 12)) { Put(x, y, 11, x % 3 == 0 ? Hazard : Pipe); } } }
+		for (int32 z = 9; z <= 10; ++z) { Put(18, 9, z, Steel); }
+		Put(18, 9, 8, Hazard);
+		for (int32 x = 22; x <= 23; ++x) for (int32 y = 1; y <= 2; ++y) { Put(x, y, Deck, Hazard); }   // la piazzola del ragno
+		for (int32 x = 22; x <= 23; ++x) { Put(x, 18, F, CrateMil); Put(x, 17, F, Crate); }
+		// L'ARMERIA (x 36..42, a sinistra): rastrelliere a muro (le armi vere le appende EyeShipLook), casse di munizioni,
+		// il banco delle classi; LA MENSA (a destra): fornello, lavello, pensili, la dispensa-frigo
+		for (int32 x = 36; x <= 42; ++x)
+		{
+			for (int32 z = F; z <= F + 5; ++z) { Put(x, 1, z, (x % 3 == 0) ? Steel : (z == F + 1 || z == F + 3 ? Rail : Electronics)); }
+			Put(x, 2, F, x % 2 ? CrateMil : Steel);
+		}
+		Put(39, 3, F, Steel); Put(39, 3, F + 1, ConsoleLit); Put(40, 3, F, Steel); Put(40, 3, F + 1, Electronics);   // il banco delle classi
 		for (int32 x = 36; x <= 41; ++x)
 		{
 			Put(x, 17, F, x == 38 ? Hob : (x == 39 ? TileWhite : Steel));
 			Put(x, 17, F + 4, Plank);
 		}
 		for (int32 y = 16; y <= 17; ++y) for (int32 z = F; z <= F + 4; ++z) { Put(42, y, z, z == F + 2 ? Steel : TileWhite); }
-		for (int32 x = 37; x <= 40; ++x) for (int32 y = 2; y <= 3; ++y) { Put(x, y, F, Plank); }
-		for (int32 x : { 37, 40 }) { Put(x, 4, F, Bark); }
-		// CAMERA (x 44..48): letto matrimoniale, cuscini, comodino con la lampada, armadio, tappeto
+		for (int32 x = 37; x <= 38; ++x) { Put(x, 14, F, Plank); Put(x, 15, F, Plank); }
+		// GLI ALLOGGI (x 44..48): la branda a destra; IL GUARDAROBA a sinistra: armadio a ante col colore della fazione,
+		// lo specchio in mezzo, il manichino con la corazza
 		for (int32 x = 44; x <= 47; ++x)
 		for (int32 y = 14; y <= 17; ++y)
 		{
@@ -708,8 +718,16 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 			else { Put(x, y, F + 1, x == 45 ? TileWhite : Cloth); }
 		}
 		Put(48, 17, F, Plank); Put(48, 17, F + 1, LampShade);
-		for (int32 x = 45; x <= 47; ++x) for (int32 z = F; z <= F + 4; ++z) { Put(x, 2, z, z == F + 4 ? Bark : Plank); }
+		for (int32 x = 44; x <= 48; ++x)
+		for (int32 z = F; z <= F + 5; ++z)
+		{
+			const bool bMirror = x == 46 && z >= F + 1 && z <= F + 4;
+			Put(x, 1, z, z == F + 5 ? Trace : (bMirror ? GlassDark : (x == 44 || x == 48 ? Bark : Cloth)));
+		}
+		Put(47, 3, F, Steel); Put(47, 3, F + 1, Steel); Put(47, 3, F + 2, Hull); Put(47, 3, F + 3, Hull); Put(47, 3, F + 4, Steel);   // il manichino
 		for (int32 x = 44; x <= 48; ++x) for (int32 y = AisleLo; y <= AisleHi; ++y) { Put(x, y, Deck, Carpet); }
+		// la CARTA STELLARE in plancia, a destra dietro i sedili
+		Put(50, 13, F, Steel); Put(50, 14, F, Steel); Put(50, 13, F + 1, ScreenBlue); Put(50, 14, F + 1, ConsoleLit);
 		// PLANCIA (x 50..58): le consolle sotto il parabrezza, i due sedili ai lati del corridoio, il pannello in alto
 		// (Edward) LA PLANCIA NUOVA: il cruscotto a due piani sotto la cupola, il posto di guida in mezzo,
 		// le consolle dei braccioli, due sedili per chi viaggia; davanti al pilota niente che copra la vista
@@ -754,7 +772,7 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 			}
 		}
 		// I motori e gli organi esterni sono generati insieme, una cella alla volta.
-		ShipDeckBlocks(Out);
+		// (Claude di Manu) la nave compatta non ha piu' il ponte di coperta ne' il cassero (ShipDeckBlocks resta, non usato)
 		ShipRigBlocks(Out, GetShipFaction());
 		break;
 	}
@@ -1099,7 +1117,29 @@ bool AEyeTerraBase::GetPilotEye(FVector& OutPos) const
 	OutPos = FlyPoint(Cab) + ShipQuat.GetUpVector() * 150.f;
 	// (Claude di Simo) con la cabina standard: gli occhi del pilota seduto sul suo sedile
 	if (Cockpit.IsBuilt()) { OutPos = Cockpit.GetEye(); }
+	// (Claude di Manu) le telecamere fuori dallo scafo (x fisica -> progetto: dalla 25 in su +10)
+	if (ShipCamIdx > 0)
+	{
+		static const FVector CamAt[4] = { FVector::ZeroVector, FVector(64.5f, 10.f, 7.8f), FVector(40.f, 10.f, -1.8f), FVector(-5.f, 10.f, 16.f) };
+		OutPos = FlyPoint(ShipLocal(CamAt[FMath::Clamp(ShipCamIdx, 1, 3)]));
+	}
 	return true;
+}
+
+const TCHAR* AEyeTerraBase::GetShipCamName() const
+{
+	static const TCHAR* Names[4] = { TEXT("PLANCIA"), TEXT("CAM 1 PRUA"), TEXT("CAM 2 SOTTO"), TEXT("CAM 3 POPPA") };
+	return Names[FMath::Clamp(ShipCamIdx, 0, 3)];
+}
+
+FRotator AEyeTerraBase::GetShipCamTurn() const
+{
+	switch (ShipCamIdx)
+	{
+	case 2: return FRotator(-35.f, 0.f, 0.f);    // sotto: davanti e in giu', per posarsi
+	case 3: return FRotator(-12.f, 180.f, 0.f);  // poppa: indietro, chi ti insegue
+	default: return FRotator::ZeroRotator;
+	}
 }
 
 bool AEyeTerraBase::GetSeat(FVector& OutFloor, FQuat& OutRot) const
@@ -2411,8 +2451,11 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 		if (bSeated && R == Me && Hit(EKeys::V))
 		{
-			bThirdPerson = !bThirdPerson;
-			Me->ShowMessage(bThirdPerson ? TEXT("VISTA DA FUORI") : TEXT("VISTA DALLA PLANCIA"), 1.2f);
+			// (Claude di Manu) V: CAM PRUA -> CAM SOTTO -> CAM POPPA -> PLANCIA -> DA FUORI -> CAM PRUA
+			if (bThirdPerson) { bThirdPerson = false; ShipCamIdx = 1; }
+			else if (ShipCamIdx == 0) { bThirdPerson = true; }
+			else { ShipCamIdx = ShipCamIdx == 3 ? 0 : ShipCamIdx + 1; }
+			Me->ShowMessage(bThirdPerson ? TEXT("VISTA DA FUORI") : FString::Printf(TEXT("%s (V CAMBIA)"), GetShipCamName()), 1.4f);
 		}
 		if (bSeated && R == Me && Hit(EKeys::L))
 		{
@@ -3069,6 +3112,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 		}
 	}
 	UpdateMountModels(Dt);   // (Claude di Simo) i modelli veri di cannoni, laser e propulsori
+	UpdateShipLook(Dt);      // (Claude di Manu) i modelli della nave compatta (occhio, ali, anelli, zampe, navetta)
 	if (BrokenLoadTimer > 0.f && Objects.Num() > 0 && (BrokenLoadTimer -= Dt) <= 0.f) { LoadBrokenObjects(); }   // (Claude di Simo) i pezzi rotti della partita prima
 	for (FEyeBaseObject& O : Objects)
 	{
@@ -3451,19 +3495,19 @@ uint8 AEyeTerraBase::ShipTint(uint8 T, int32 Fac)
 
 void AEyeTerraBase::ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const
 {
-	// Coordinate fisiche continue. Solo qui si torna alle coordinate del progetto salvato.
-	// La rete, i colpi e l'editor vedono le stesse celle, inclusi punte, occhi e nervature.
+	// (Claude di Manu) L'ESTERNO A CUBETTI della nave compatta, uno per fazione (disegni "navi occhio/angelo/fnord").
+	// Coordinate fisiche continue (x 0 poppa .. 49 prua, il tratto tolto non c'e'); solo qui si torna a quelle del progetto.
+	// Sono celle vere: la rete, i colpi e l'editor le vedono. I pezzi grandi e lisci (l'occhio, le ali, gli anelli, gli occhi
+	// a faccette, le zampe, i motori) sono modelli fatti in Blender (Tools/navi_blender.py) attaccati da Terra/EyeShipLook.cpp.
 	TMap<FIntVector, uint8> Tissue;
 	const uint8 Skin = Fac == 0 ? Scorched : (Fac == 1 ? Marble : Chitin);
 	const uint8 Rib = Fac == 0 ? FleshRed : (Fac == 1 ? HaloGold : BoneRib);
 	const uint8 Light = Fac == 0 ? NeonRed : (Fac == 1 ? Lamp : EggGlow);
 	auto Cell = [&](int32 X, int32 Y, int32 Z, uint8 T)
 	{
-		if (X < -7 || X > 68 || Y < -13 || Y > 32 || Z < 0 || Z > 42) { return; }
-		if (X>=14 && X<=21 && Y<=0 && Z<=8) { return; } // ingresso
-		if (X>=20 && X<=23 && Z>=15 && Z<=19 && (Y<=1 || Y>=18)) { return; } // passerelle
-		if (X>=39 && Y>=6 && Y<=13 && Z>=3 && Z<=10) { return; } // cono visivo
-		if (Z>=15 && Z<=20 && X>=12 && X<=24 && Y>=1 && Y<=17) { return; } // scale e varco della cabina
+		if (X < -9 || X > 56 || Y < -8 || Y > 27 || Z < 0 || Z > 30) { return; }
+		if (X>=13 && X<=22 && (Y<=0 || Y>=19) && Z<=8) { return; } // i portelloni restano liberi
+		if (X>=39 && Y>=6 && Y<=13 && Z>=3 && Z<=10) { return; } // cono visivo della plancia
 		Tissue.Add(FIntVector(X>=25 ? X+10 : X,Y,Z),T);
 	};
 	auto Orb = [&](FVector P, FVector Radii, uint8 T)
@@ -3486,149 +3530,119 @@ void AEyeTerraBase::ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const
 			Orb(P,FVector(FMath::Lerp(Wide,Tip,U)),T);
 		}
 	};
+	// le prese dei motori a poppa (i motori veri sono i modelli): due anelli col canale di luce
 	for (int32 Sign : {-1,1})
 	{
-		auto Y = [Sign](double Dist) { return 9.5+Sign*Dist; };
-		auto V = [&](double X,double D,double Z) { return FVector(X,Y(D),Z); };
-		// Due motori a lamelle concentriche, con un canale di luce al centro.
-		for (int32 X=-6; X<=0; ++X)
+		const int32 Cy = Sign<0 ? 5 : 14;
+		for (int32 X=-2; X<=0; ++X)
+		for (int32 j=-3;j<=3;++j) for (int32 k=-3;k<=3;++k)
 		{
-			const float Radius = X==-6 ? 3.8f : (X<-3 ? 3.3f : 4.15f);
-			for (int32 j=-4;j<=4;++j) for (int32 k=-4;k<=4;++k)
-			{
-				const float R=FMath::Sqrt(float(j*j+k*k));
-				if (R>Radius || (R<Radius-1.25f && X<-3)) { continue; }
-				Cell(X,(Sign<0 ? 5 : 14)+j,6+k,R<2.1f ? Light : (X==-6 || X==-2 ? Rib : Skin));
-			}
-		}
-		// Le costole laterali lasciano liberi gli oblo.
-		for (int32 X=0;X<41;++X)
-		{
-			const float U=X/40.f;
-			const float Bulge=FMath::Sin(PI*U);
-			const int32 Reach=1+FMath::RoundToInt((Fac==2 ? 3.f : 2.f)*Bulge);
-			for (int32 K=1;K<=Reach;++K)
-			{
-				const int32 Side=Sign<0 ? -K : 19+K;
-				const int32 Base=8+K/2+FMath::RoundToInt(1.5f*FMath::Sin(X*0.23f));
-				const int32 Top=14+FMath::RoundToInt(2.f*Bulge)-K;
-				for (int32 Z=Base; Z<=Top; ++Z)
-				{
-					const int32 Line=(X+Z/2+K)%7;
-					Cell(X,Side,Z,Line==0 ? Rib : (Line==1 && Z==Base+1 ? Light : Skin));
-				}
-				if (X<13 || X>22)
-				{
-					Cell(X,Side,2+K/2,K==Reach ? Rib : Skin);
-					if (K%2==0) { Cell(X,Side,1+K/2,Skin); }
-				}
-			}
-		}
-		// Le guance abbracciano la plancia; l'asse del pilota resta sgombro.
-		Strand(V(37,10,10),V(46,11,8),V(52,5,2),2.65f,1.15f,Skin);
-		Strand(V(38,11,11),V(46,13,9),V(52,5,2),1.2f,0.87f,Rib);
-		if (Fac==0)
-		{
-			Cell(25,Sign<0 ? 0 : 19,20,Rib); // giunto tra arco e fiancata
-			// RAZZA ABISSALE. Due membrane incurvate e cinque dita uncinate per lato.
-			for (int32 K=0;K<=13;++K)
-			{
-				const float U=K/13.f;
-				const int32 Lead=35-FMath::RoundToInt(29.f*U*U);
-				const int32 Tail=4-FMath::RoundToInt(9.f*U)+FMath::RoundToInt(3.f*FMath::Abs(FMath::Sin(K*0.77f)));
-				for (int32 X=Tail; X<=Lead; ++X)
-				{
-					const float S=float(X-Tail)/FMath::Max(1,Lead-Tail);
-					const int32 Z=11+FMath::RoundToInt(U*U*11+3*FMath::Sin(PI*S));
-					const int32 Ly=Sign<0 ? -K : 19+K;
-					Cell(X,Ly,Z,X==Lead || X==Tail ? Rib : Skin);
-					Cell(X,Ly,Z-1,Skin);
-				}
-			}
-			for (int32 J=0;J<5;++J)
-			{
-				Strand(V(33-J*5,10,13),V(20-J*4,20,16),V(6-J*3,22,23+J%2),1.6f,0.95f,Rib);
-				Strand(V(6-J*3,22,23+J%2),V(4-J*3,22,24),V(1-J*2,21,26),1.0f,0.9f,Light);
-			}
-			Strand(V(3,9,13),V(-4,14,22),V(-6,11,31),2.7f,0.95f,Skin);
-			Strand(V(44,8,7),V(55,12,4),V(62,5,1),2.1f,0.88f,Rib);
-			Orb(V(46,9,8),FVector(3.2,2.4,2.7),FleshDark);
-			Orb(V(47,10.5,8),FVector(2.3,1.6,1.8),NeonRed);
-			Orb(V(47,11.8,8),FVector(0.8,0.9,1.45),Pupil);
-		}
-		else if (Fac==1)
-		{
-			// SERAFINO. Remiganti a ventaglio con rachide in oro e punta luminosa.
-			for (int32 J=0;J<10;++J)
-			{
-				const FVector A=V(34-J*2,10,13), B=V(20-J*2.7,22-J*0.45,35-J*1.9);
-				const FVector C=V(34-J*2,20,22-J*0.65);
-				Strand(A,C,B,2.45f,0.95f,Marble);
-				Strand(A+FVector(1,Sign,0),C+FVector(0,Sign,0),B,1.05f,0.88f,LeafGold);
-				Orb(B,FVector(1.1),Lamp);
-			}
-			Strand(V(41,9,9),V(56,9,5),V(57,5,17),1.85f,0.98f,HaloGold);
-			Strand(V(41,9,10),V(53,8,9),V(55,6,14),1.35f,0.9f,Marble);
-		}
-		else
-		{
-			// TESSITRICE. Tre paia di zampe portanti, gangli e due cheliceri.
-			for (int32 J=0;J<3;++J)
-			{
-				const int32 X=6+J*15, Sweep=(J-1)*6;
-				const FVector Hip=V(X,11,10), Knee=V(X+Sweep,18,19-J*2), Foot=V(X+Sweep*2,21,1);
-				Strand(Hip,V(X,15,12),Knee,2.8f,1.9f,Chitin);
-				Strand(Knee,V(X+Sweep*2,23,11),Foot,2.3f,1.1f,BoneRib);
-				Strand(Knee,V(X+Sweep*2,21,12),Foot,1.6f,0.9f,Chitin);
-				Orb(Knee,FVector(2.9),Chitin);
-				Orb(Knee+FVector(0,Sign*2.5,0),FVector(1.5),EggGlow);
-				Orb(Foot,FVector(2.1,1.2,1.3),DarkRock);
-			}
-			Strand(V(42,9,7),V(55,14,4),V(61,5,2),2.65f,0.91f,BoneRib);
-			Strand(V(39,9,11),V(51,15,13),V(58,8,20),1.5f,0.9f,Chitin);
-			for (int32 J=0;J<4;++J)
-			{
-				Orb(V(40+J*2,11-J*0.6,10-J),FVector(1.55),NeonGreen);
-			}
+			const float R=FMath::Sqrt(float(j*j+k*k));
+			if (R>3.2f) { continue; }
+			Cell(X,Cy+j,6+k,R<1.6f ? Light : (X==-2 ? Rib : Skin));
 		}
 	}
-	if (Fac==1)
+	if (Fac==0)
 	{
-		// Due aureole trasversali con occhi incastonati; ogni arco si puo' aprire a colpi.
-		for (int32 X : {12,32})
+		// LO SQUALO DEI SEGUACI. La pinna dorsale alta e storta all'indietro, col bordo di carne e la punta accesa.
+		for (int32 X=12; X<=34; ++X)
 		{
-			const float R=X==12 ? 13.f : 10.f;
-			for (int32 i=0;i<144;++i)
+			const float U=(X-12)/22.f;
+			const int32 H=FMath::RoundToInt(10.f*FMath::Sin(PI*FMath::Pow(U,0.7f))*(1.f-0.35f*U));
+			for (int32 Z=13; Z<=13+H; ++Z)
 			{
-				const float A=2.f*PI*i/144.f;
-				FVector P(X+2.f*FMath::Sin(A),9.5f+R*FMath::Cos(A),25.f+R*FMath::Sin(A));
-				if(P.Z<19.5f && FMath::Abs(P.Y-9.5)<8.f) { continue; }
-				Orb(P,FVector(1.22),HaloGold);
-				if (i%12==0) { Orb(P+FVector(1,0,0),FVector(1.6),EyeWhite); Orb(P+FVector(2.2,0,0),FVector(0.97),Pupil); }
+				const bool bEdge = Z==13+H || X==34;
+				for (int32 Y : {9,10}) { Cell(X-(Z-13)/2,Y,Z,bEdge ? Rib : ((X+Z)%5==0 ? FleshDark : Skin)); }
 			}
-			for(int32 S : {-1,1}) { Strand(FVector(X,9.5+S*9,14),FVector(X,9.5+S*12,18),FVector(X,9.5+S*R,25),1.4f,1.1f,HaloGold); }
 		}
+		Orb(FVector(18,9.5,23),FVector(1.2f),Light);
+		// le BRANCHIE dietro l'occhio: cinque fessure di carne che brillano, per fianco
+		for (int32 Sign : {-1,1})
+		{
+			const int32 Y = Sign<0 ? -1 : 20;
+			for (int32 J=0;J<5;++J)
+			{
+				const int32 X=36-J*2;
+				for (int32 Z=3; Z<=8; ++Z) { Cell(X,Y,Z,(Z==3 || Z==8) ? Rib : (Z%2 ? Light : FleshRed)); }
+				Cell(X+1,Y,5,FleshDark); Cell(X+1,Y,6,FleshDark);
+			}
+			// gli OCCHI di guardia lungo i fianchi
+			for (int32 X : {8,26})
+			{
+				const FVector C(X,Sign<0 ? -0.6f : 19.6f,9);
+				Orb(C,FVector(1.5f,0.8f,1.5f),FleshDark);
+				Orb(C+FVector(0,Sign*0.7f,0),FVector(0.9f,0.5f,0.9f),Light);
+				Cell(FMath::RoundToInt(C.X),Sign<0 ? -2 : 21,9,Pupil);
+			}
+			// le placche corazzate sopra i fianchi, a squame
+			for (int32 X=2; X<=36; X+=4)
+			{
+				Strand(FVector(X,Sign<0 ? 1 : 18,11),FVector(X-1,Sign<0 ? -0.5f : 19.5f,10),FVector(X-2,Sign<0 ? -0.6f : 19.6f,8),0.8f,0.6f,(X/4)%2 ? FleshDark : Skin);
+			}
+			// la pinna pettorale bassa (sotto le ali)
+			Strand(FVector(30,Sign<0 ? 0 : 19,3),FVector(26,Sign<0 ? -4 : 23,2),FVector(20,Sign<0 ? -6 : 25,1),1.3f,0.6f,Skin);
+		}
+		// la coda: due lame verticali sopra e sotto i motori
+		Strand(FVector(4,9.5,13),FVector(-2,9.5,17),FVector(-7,9.5,22),1.4f,0.7f,Skin);
+		Orb(FVector(-7,9.5,22),FVector(0.9f),Light);
+	}
+	else if (Fac==1)
+	{
+		// L'ANGELO DEI FEDELI. Cresta d'oro sul dorso a piume, cornici d'oro sui fianchi, due guglie a poppa.
+		for (int32 X=4; X<=36; X+=3)
+		{
+			const float H=3.f+2.5f*FMath::Sin((X-4)/32.f*PI);
+			Strand(FVector(X,9.5,13),FVector(X-1.5f,9.5,13+H*0.6f),FVector(X-3,9.5,13+H),0.9f,0.55f,(X/3)%2 ? HaloGold : Marble);
+		}
+		for (int32 Sign : {-1,1})
+		{
+			const float Y = Sign<0 ? -0.5f : 19.5f;
+			for (int32 X=1; X<=38; ++X) { if (X<13 || X>22) { Cell(X,FMath::RoundToInt(Y),10,(X%4==0) ? Lamp : HaloGold); } }
+			Strand(FVector(1,Sign<0 ? 3 : 16,12),FVector(-1,Sign<0 ? 3 : 16,18),FVector(-3,Sign<0 ? 3 : 16,24),1.1f,0.5f,HaloGold);
+			Orb(FVector(-3,Sign<0 ? 3 : 16,24),FVector(1.1f),Lamp);
+			// le sei rune accese sotto la cornice
+			for (int32 X : {4,9,26,31,35,38}) { Cell(X,Sign<0 ? -1 : 20,7,Lamp); }
+		}
+		// l'aureola sopra la plancia
+		for (int32 i=0;i<40;++i)
+		{
+			const float A=2.f*PI*i/40.f;
+			Cell(FMath::RoundToInt(38+0.f),FMath::RoundToInt(9.5f+5.5f*FMath::Cos(A)),FMath::RoundToInt(17+2.2f*FMath::Sin(A)),i%5==0 ? Lamp : HaloGold);
+		}
+		for (int32 Z=13; Z<=15; ++Z) { Cell(38,9,Z,HaloGold); Cell(38,10,Z,HaloGold); }
 	}
 	else
 	{
-		// Vertebre dorsali. Lascia libero il camminamento e gli accessi alla cabina.
-		for (int32 X=14; X<=37; X+=5)
+		// LA MOSCA DEI FNORD. Corazza a piastre sul dorso, l'addome a segmenti dietro, le antenne e le mandibole a prua.
+		for (int32 X=2; X<=38; X+=4)
 		{
-			const float H=Fac==0 ? 7.f+0.35f*(37-X) : 6.f+7.f*FMath::Sin((X-10)*0.11f);
-			for (int32 S : {-1,1})
+			for (int32 Y=3; Y<=16; ++Y)
 			{
-				const FVector End(X-3,9.5+S*0.5,15+H);
-				Strand(FVector(X,9.5+S*9.5,14),FVector(X,9.5+S*10,14+H),End,1.35f,1.32f,Fac==0 ? FleshDark : Chitin);
-				if (Fac==2) { Orb(End,FVector(2.3,2.5,1.9),Chitin); }
+				const int32 D=FMath::Min(Y-3,16-Y);
+				const int32 Z=14+FMath::Min(2,D/2);
+				Cell(X,Y,Z,(Y==3 || Y==16) ? BoneRib : Chitin);
+				Cell(X+1,Y,Z,(Y==9 || Y==10) ? Light : Chitin);
+				if (D>=2) { Cell(X+2,Y,Z-1,Chitin); }
 			}
-			Strand(FVector(X-3,9.5,15+H),FVector(X-4,9.5,16+H),FVector(X-6,9.5,18+H),1.28f,0.9f,Rib);
-			Orb(FVector(X-4,9.5,16+H),FVector(1.18),Light);
 		}
-	}
-	// La cornice superiore del parabrezza segue la curvatura del tetto.
-	for (int32 Y : {9,10})
-	{
-		for (int32 X=40; X<=43; ++X) { Cell(X,Y,11,Skin); }
+		// l'addome a poppa, sopra i motori: tre anelli gonfi con le strisce che brillano
+		for (int32 J=0;J<3;++J)
+		{
+			const float X=-1.f-J*2.6f;
+			Orb(FVector(X,9.5f,12),FVector(1.6f,6.f-J*1.3f,4.5f-J*0.9f),Chitin);
+			for (int32 Y=5+J; Y<=14-J; Y+=2) { Cell(FMath::RoundToInt(X)-1,Y,16-J,Light); }
+		}
+		Orb(FVector(-9,9.5f,12),FVector(1.4f,2.f,1.8f),BoneRib);
+		// le antenne e le mandibole
+		for (int32 Sign : {-1,1})
+		{
+			const float Y = Sign<0 ? 7.f : 12.f;
+			Strand(FVector(44,Y,11),FVector(50,Y+Sign*3.f,17),FVector(55,Y+Sign*6.f,19),0.7f,0.5f,BoneRib);
+			Orb(FVector(55,Y+Sign*6.f,19),FVector(0.8f),Light);
+			Strand(FVector(47,Sign<0 ? 6.f : 13.f,2),FVector(52,Sign<0 ? 5.f : 14.f,1),FVector(55,Sign<0 ? 8.f : 11.f,1),1.1f,0.6f,BoneRib);
+			// le sacche verdi lungo i fianchi
+			for (int32 X : {6,28,34}) { Orb(FVector(X,Sign<0 ? -0.6f : 19.6f,9),FVector(1.4f,0.8f,1.2f),Light); }
+		}
 	}
 	for (const auto& Entry : Tissue) { Out.Add({Entry.Key,Entry.Value}); }
 }
@@ -3734,28 +3748,16 @@ void AEyeTerraBase::NaveFotoTest()
 	else if (Ph == 1 && Time > 45.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_fianco"), F), true, false); ++Ph; }
 	else if (Ph == 2 && Time > 47.f) { LookFrom(ShipLocal(FVector(95.f, -40.f, 26.f)), ShipLocal(FVector(40.f, 10.f, 14.f))); ++Ph; }
 	else if (Ph == 3 && Time > 47.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_prua"), F), true, false); ++Ph; }
-	else if (Ph == 4 && Time > 49.f)
-	{
-		// il compagno: sul ponte, davanti a te
-		const FVector OnDeck = ShipLocal(FVector(40.f, 10.f, 15.f));
-		Me->Teleport(OnDeck + FVector(0, 0, 100.f));
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
-		{
-			const FVector Dir = (ShipLocal(FVector(20.f, 10.f, 15.f)) - OnDeck).GetSafeNormal();
-			Bot->bStay = true;
-			Bot->PlaceAt(OnDeck + Dir * 350.f, (-Dir).Rotation().Yaw);
-			const FRotator R = (Dir * 350.f + FVector(0, 0, -40.f)).Rotation();
-			Me->SetView(R.Yaw, R.Pitch);
-		}
-		++Ph;
-	}
-	else if (Ph == 5 && Time > 53.f)
-	{
-		UE_LOG(LogTemp, Display, TEXT("EyeNaveFoto: fazione %d, compagno %s"), F, AEyeSpiderBot::FormName(this));
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_compagno"), F), true, false);
-		++Ph;
-	}
-	else if (Ph == 6 && Time > 55.f) { FPlatformMisc::RequestExit(false); ++Ph; }
+	// (Claude di Manu) la nave compatta: da poppa in alto, poi dentro (hangar con la navetta, armeria, plancia)
+	else if (Ph == 4 && Time > 49.f) { LookFrom(ShipLocal(FVector(-30.f, 45.f, 28.f)), ShipLocal(FVector(28.f, 10.f, 8.f))); ++Ph; }
+	else if (Ph == 5 && Time > 49.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_poppa"), F), true, false); ++Ph; }
+	else if (Ph == 6 && Time > 51.f) { LookFrom(ShipLocal(FVector(23.f, 2.5f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(16.f, 12.f, 3.5f))); ++Ph; }
+	else if (Ph == 7 && Time > 51.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_hangar"), F), true, false); ++Ph; }
+	else if (Ph == 8 && Time > 53.f) { LookFrom(ShipLocal(FVector(42.f, 12.f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(37.f, 1.5f, 4.5f))); ++Ph; }
+	else if (Ph == 9 && Time > 53.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_armeria"), F), true, false); ++Ph; }
+	else if (Ph == 10 && Time > 55.f) { LookFrom(ShipLocal(FVector(47.f, 4.f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(46.f, 1.f, 4.f))); ++Ph; }
+	else if (Ph == 11 && Time > 55.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_guardaroba"), F), true, false); ++Ph; }
+	else if (Ph == 12 && Time > 57.f) { FPlatformMisc::RequestExit(false); ++Ph; }
 }
 
 // (Claude di Simo) la prova -EyeCittaFoto: un cratere enorme visto dall'alto, poi la capitale della tua fazione dall'alto

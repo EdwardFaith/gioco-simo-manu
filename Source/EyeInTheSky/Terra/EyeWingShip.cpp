@@ -1449,7 +1449,11 @@ void AEyeTerraBase::MergeDock(int32 Slot, bool bOn)
 		const bool bEnemy = DockSource[Slot].Num() > 0;
 		if (bEnemy) { Blocks = DockSource[Slot]; }   // arrembaggio: i blocchi della nave pirata
 		else { GetDefaultShipBlocks(Blocks); }
-		// i bordi che la passerella attraversa: quello di questa nave e quello della nave piu' vicina al centro
+		// (Claude di Manu) LA NAVE COMPATTA: non c'e' piu' il ponte di coperta. La passerella va da portellone a portellone
+		// all'altezza del pavimento (z 1, si cammina da z 2), fra x 14 e 21: i portelloni sono gia' aperti su tutti e due i fianchi.
+		// La nave nemica (arrembaggio) ha il ponte a z 14: la si abbassa perche' il suo ponte sia alla pari del nostro pavimento.
+		constexpr int32 FloorZ = 1, BX0 = 13, BX1 = 22;
+		int32 EnemyDz = 0;
 		int32 MyEdge = Off + (Sign < 0 ? WingW - 1 : 0);
 		if (bEnemy)
 		{
@@ -1457,21 +1461,21 @@ void AEyeTerraBase::MergeDock(int32 Slot, bool bOn)
 			int32 Lo = INT_MAX, Hi = INT_MIN;
 			for (const TPair<FIntVector, uint8>& B : Blocks) { if (B.Key.Z == 14) { Lo = FMath::Min(Lo, B.Key.Y); Hi = FMath::Max(Hi, B.Key.Y); } }
 			if (Lo <= Hi) { MyEdge = Off + (Sign < 0 ? Hi : Lo); }
+			EnemyDz = FloorZ - 14;
 		}
 		const int32 NearOff = (Slot < 2) ? 0 : DockOffsetY(Slot - 2);
 		const int32 NearEdge = NearOff + (Sign < 0 ? 0 : WingW - 1);
-		constexpr int32 BX0 = 20, BX1 = 23, DeckZ = 14;
-		auto IsGap = [&](int32 X, int32 Z) { return X >= BX0 + 1 && X <= BX1 - 1 && Z >= DeckZ + 1 && Z <= DeckZ + 3; };
+		auto IsGap = [&](int32 X, int32 Z) { return X >= BX0 + 1 && X <= BX1 - 1 && Z >= FloorZ + 1 && Z <= FloorZ + 3; };
 		for (const TPair<FIntVector, uint8>& B : Blocks)
 		{
-			const FIntVector L = B.Key;
-			if (L.Y + Off == MyEdge && IsGap(L.X, L.Z)) { continue; }   // il varco nella murata
+			FIntVector L = B.Key;
+			L.Z += EnemyDz;
 			// arrembaggio: dal varco si entra sul ponte nemico (niente casse o sartiame proprio li')
 			if (bEnemy && IsGap(L.X, L.Z) && FMath::Abs(L.Y + Off - MyEdge) <= 3) { continue; }
 			const FIntVector V = ShipToWorld(L.X, L.Y + Off, L.Z);
 			if (!ShipCells.Contains(V)) { ShipCells.Add(V, B.Value); DockAdded[Slot].Add(V, B.Value); }
 		}
-		// la passerella fra i due ponti, con le ringhiere
+		// la passerella fra i due portelloni, con le ringhiere
 		const int32 Y0 = FMath::Min(MyEdge, NearEdge) + 1, Y1 = FMath::Max(MyEdge, NearEdge) - 1;
 		for (int32 y = Y0; y <= Y1; ++y)
 		for (int32 x = BX0; x <= BX1; ++x)
@@ -1482,15 +1486,18 @@ void AEyeTerraBase::MergeDock(int32 Slot, bool bOn)
 				const FIntVector V = ShipToWorld(x, y, Z);
 				if (!ShipCells.Contains(V)) { ShipCells.Add(V, T); DockAdded[Slot].Add(V, T); }
 			};
-			Add(DeckZ, bRail ? Bark : Plank);
-			if (bRail) { Add(DeckZ + 1, Bark); Add(DeckZ + 2, (y % 6 == 0) ? Lamp : Bark); }
+			Add(FloorZ, bRail ? Hazard : Steel);
+			if (bRail) { Add(FloorZ + 1, Steel); Add(FloorZ + 2, (y % 6 == 0) ? Lamp : Steel); }
 		}
-		// il varco nella murata della nave vicina
-		for (int32 x = BX0 + 1; x <= BX1 - 1; ++x)
-		for (int32 z = DeckZ + 1; z <= DeckZ + 3; ++z)
+		// arrembaggio: il varco nella murata della nave nemica, all'altezza del pavimento
+		if (bEnemy)
 		{
-			const FIntVector V = ShipToWorld(x, NearEdge, z);
-			if (const uint8* T = ShipCells.Find(V)) { DockRemoved[Slot].Add(V, *T); ShipCells.Remove(V); }
+			for (int32 x = BX0 + 1; x <= BX1 - 1; ++x)
+			for (int32 z = FloorZ + 1; z <= FloorZ + 3; ++z)
+			{
+				const FIntVector V = ShipToWorld(x, MyEdge, z);
+				if (const uint8* T = ShipCells.Find(V)) { DockRemoved[Slot].Add(V, *T); ShipCells.Remove(V); }
+			}
 		}
 		DockMask |= (uint8)(1 << Slot);
 	}
