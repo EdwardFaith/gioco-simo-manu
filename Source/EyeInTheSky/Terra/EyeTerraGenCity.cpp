@@ -289,7 +289,19 @@ namespace EyeTerra
 							{
 								const uint32 Hr = Hash3(FloorDiv(RX - 8, 12), FloorDiv(RY - 8, 12), Fi, Bs ^ 0x0FF1u);
 								const bool bDeskA = (Ra == 3 || Ra == 4 || Ra == 8 || Ra == 9), bDeskB = (Rb >= 3 && Rb <= 4) || (Rb >= 8 && Rb <= 9);
-								if (Hash01(Hr) < 0.5f && bDeskA && bDeskB)
+								// Laboratori e sale radio. Corridoi centrali e vani scala restano liberi.
+								if (K==6 && bLitHouse && (Ra==3 || Ra==9) && Rb>=4 && Rb<=7) { T=LampShade; }
+								else if (Hash01(Hr)>=0.68f && Hash01(Hr)<0.84f && (Ra==2 || Ra==9) && Rb>=2 && Rb<=4)
+								{
+									if (K==1) { T=Steel; }
+									else if (K==2) { T=Rb==2 ? Electronics : Sofa; }
+									else if (K==3 && Rb==2) { T=bLitHouse ? ScreenBlue : GlassDark; }
+								}
+								else if (Hash01(Hr)>=0.84f && Ra==1 && Rb>=7 && Rb<=10 && K<=5)
+								{
+									T=K==1 || K==5 ? Steel : (Rb==8 && K==3 && bLitHouse ? NeonRed : Electronics);
+								}
+								else if (Hash01(Hr) < 0.5f && bDeskA && bDeskB)
 								{
 									// UFFICIO: le scrivanie, sopra uno schermo (acceso se nel palazzo c'e' ancora corrente)
 									if (K == 1) { T = Plank; }

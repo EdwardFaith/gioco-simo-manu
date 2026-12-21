@@ -127,7 +127,8 @@ void AEyeCharPreview::Tick(float Dt)
 	FillLight->SetIntensity(1450.f+480.f*Pulse);
 	if (Turn)
 	{
-		Turn->SetRelativeRotation(FRotator(0.f, 22.f*FMath::Sin(Age*0.35f)+Spin, 0.f));
+		static const bool bProfileShot=FParse::Param(FCommandLine::Get(),TEXT("EyeProfileShot"));
+		Turn->SetRelativeRotation(FRotator(0.f,bProfileShot ? 82.f : 22.f*FMath::Sin(Age*0.35f)+Spin,0.f));
 	}
 	if (Avatar.IsBuilt())
 	{

@@ -389,9 +389,13 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const FEyeSkyLook& SL = Sky->GetLook();
 		Sun->SetWorldRotation((-Sky->GetSunDir()).Rotation());
 		const float Fl = RainFx ? RainFx->GetFlash() : 0.f;   // il lampo
-		Sun->SetIntensity(SL.SunIntensity);
-		Sun->SetLightColor(SL.SunColor);
-		SkyLight->SetIntensity(SL.SkyLight * (1.f + 4.f * Fl));
+		const int32 WeatherPlanet=PlanetAtWorld(P.X);
+		const float Shower=EyeClimate::Rain(this,WeatherPlanet);
+		const float Squall=EyeClimate::Storm(this,WeatherPlanet);
+		const float Cover=FMath::Clamp(Shower*0.68f+Squall*0.25f,0.f,1.f);
+		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f));
+		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
+		SkyLight->SetIntensity(SL.SkyLight * (1.f - Cover*0.16f + 2.8f * Fl));
 		Fog->SetDirectionalInscatteringColor(SL.SunColor * 0.9f);
 		FogTint = SL.FogTint;
 		SkyRefresh -= Dt;
@@ -399,6 +403,12 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		{
 			// l'atmosfera si ricalcola: non a ogni fotogramma
 			SkyRefresh = 0.2f;
+			const bool bIce=WeatherPlanet==4 || WeatherPlanet==9 || WeatherPlanet==14;
+			const bool bCinder=WeatherPlanet==1 || WeatherPlanet==6 || WeatherPlanet==10;
+			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(228,145,99) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(185,196,211))));
+			Fog->SetVolumetricFogExtinctionScale(1.05f+0.7f*Cover+(bCinder ? 0.18f : 0.f));
+			Fog->SetVolumetricFogScatteringDistribution(0.48f+0.17f*(1.f-Cover));
+			Sun->SetVolumetricScatteringIntensity(1.45f-0.45f*Cover);
 			Atmosphere->SetRayleighScattering(SL.Rayleigh);
 			// (Claude di Manu) l'aria di ogni civilta': prima la polvere color ruggine era la stessa per tutti e faceva tutto beige
 			const int32 AirPl = PlanetAtWorld(P.X);

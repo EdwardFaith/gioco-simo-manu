@@ -119,6 +119,8 @@ private:
 
 	FPool Solid, Glow, HazePool;
 	TArray<float> LightLife, LightMaxLife, LightPeak;
+	struct FEmberBed { FVector At; float Remaining, Duration, Size, Delay; };
+	TArray<FEmberBed> EmberBeds;
 	int32 LightCursor = 0;
 	TArray<FVector> AshPos;
 	TArray<FVector> AshVel;
