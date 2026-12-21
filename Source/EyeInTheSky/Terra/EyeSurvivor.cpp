@@ -2121,7 +2121,9 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		bThirdPerson = !bThirdPerson;
 		ShowMessage(bThirdPerson ? TEXT("TERZA PERSONA (V PER TORNARE IN PRIMA)") : TEXT("PRIMA PERSONA"), 2.f);
 	}
-	const float TargetEye = bDead ? 25.f : (bSliding ? 80.f : (bCrouched ? 100.f : 158.f));
+	// (Manu) il ragno Fnord e' basso: la visuale sta appena sopra la sua testa
+	const bool bLowSpider = GetFaction() == EyeFaction::Fnord;
+	const float TargetEye = bDead ? 25.f : (bSliding ? (bLowSpider ? 60.f : 80.f) : (bCrouched ? (bLowSpider ? 78.f : 100.f) : (bLowSpider ? 108.f : 158.f)));
 	EyeHeight = FMath::FInterpTo(EyeHeight, TargetEye, Dt, bDead ? 3.f : 12.f);
 	StepSmooth = FMath::FInterpTo(StepSmooth, 0.f, Dt, 14.f);
 	// molla dell'atterraggio

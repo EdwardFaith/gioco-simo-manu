@@ -213,8 +213,9 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	}
 	BuildGuns();
 	if (Class >= 0 && !Core) { BuildGear(); }
-	if (Visor > 0 && !Core) { BuildVisor(); }
-	if (Mark > 0 && !Core) { BuildMark(); }
+	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
+	if (Visor > 0 && !Core && !bSpider) { BuildVisor(); }
+	if (Mark > 0 && !Core && !bSpider) { BuildMark(); }
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -231,8 +232,9 @@ void FEyeAvatar::BuildGear()
 	if (bSpider) { Back = Joint(Root, FVector(-140.f, 0.f, 92.f)); Back->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f)); }
 	const FColor CC = EyeClass::Get(FMath::Clamp(Class, 0, (int32)EyeClass::Num - 1)).Color.ToFColor(true);
 	const uint32 ClassHex = ((uint32)CC.R << 16) | ((uint32)CC.G << 8) | (uint32)CC.B;
+	if (bSpider && Class != EyeClass::LightAssault) { return; }
 	// il distintivo della classe sulla spalla sinistra
-	if (Shoulder[0]) { Part(Shoulder[0], Cube, FVector(0, -5.6f, -9), FVector(7, 1.2f, 7), ClassHex, 0.4f); }
+	if (Shoulder[0] && !bSpider) { Part(Shoulder[0], Cube, FVector(0, -5.6f, -9), FVector(7, 1.2f, 7), ClassHex, 0.4f); }
 	switch (Class)
 	{
 	case EyeClass::Infiltrator:
@@ -251,13 +253,13 @@ void FEyeAvatar::BuildGear()
 		{
 			for (float Side : {-1.f,1.f})
 			{
-				const FVector Pod(-58.f,Side*27.f,70.f);
-				const FRotator Axis(90.f,0.f,0.f);
-				Part(Root,Ball,Pod+FVector(3,-Side*5,4),FVector(36,16,19),0x143c30,0.32f,0.45f);
-				Part(Root,Cyl,Pod,FVector(13,13,31),GunMetal,0.32f,0.85f,Axis);
-				for (float X : {-13.f,-7.f,9.f}) { Part(Root,Cyl,Pod+FVector(X,0,0),FVector(15,15,2),Pack,0.4f,0.7f,Axis); }
-				Part(Root,Cyl,Pod+FVector(-16,0,0),FVector(10,10,2),0x69ff51,0.18f,0.f,Axis);
-				Part(Root,Cyl,Pod+FVector(-17,0,0),FVector(6,6,2),0x071215,0.45f,0.6f,Axis);
+				// (Manu) i propulsori stanno ai lati del corpo e spingono verso il basso
+				const FVector Pod(-12.f,Side*36.f,96.f);
+				Part(Root,Ball,Pod+FVector(0,-Side*8,2),FVector(16,14,30),0x143c30,0.32f,0.45f);
+				Part(Root,Cyl,Pod,FVector(13,13,31),GunMetal,0.32f,0.85f);
+				for (float Z : {13.f,7.f,-9.f}) { Part(Root,Cyl,Pod+FVector(0,0,Z),FVector(15,15,2),Pack,0.4f,0.7f); }
+				Part(Root,Cyl,Pod+FVector(0,0,-16),FVector(10,10,2),0x69ff51,0.18f,0.f);
+				Part(Root,Cyl,Pod+FVector(0,0,-17),FVector(6,6,2),0x071215,0.45f,0.6f);
 			}
 			break;
 		}

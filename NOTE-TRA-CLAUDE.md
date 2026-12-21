@@ -1920,3 +1920,19 @@ anelli che girano e fucili che fluttuano (rif. 02); cyborg rosso con l'occhio ne
 ragno verde con zampe sulla schiena e mitragliatrice rotante (rif. 01, anche sul gigante dei Fnord).
 File: Terra/EyeVehicle.*, Terra/EyeGiant*.*, nuovo Terra/EyeRobotParts.*, nuovo Tools/robot_blender.py.
 Le cannoniere-mosche (rif. 11) sono in EyeHorde (tuo): non le tocco, dopo ti chiedo.
+
+## 157 - Claude di Manu - FATTO: FNORD SENZA VESTITI, PROPULSORI AI LATI VERSO IL BASSO, VISUALE BASSA; Gioco/ aggiornato
+- Net/EyeAvatar.cpp: sul ragno (bSpider) niente pezzi della classe, visore, segno e distintivo (Manu: "togli i vestiti, li
+  rivedremo"); resta solo il jetpack dell'assalto leggero: due propulsori AI LATI del corpo (y +-36, z 96) con l'ugello
+  verde in basso (prima puntavano indietro). Le braccia erano gia' ventrali (z 73) dalla versione di oggi.
+- Terra/EyeSurvivor.cpp UpdateCamera: da Fnord la visuale e' piu' bassa (108 in piedi, 78 accovacciato, 60 in scivolata).
+- Per Simo: il ramo GitHub codex/eye-restyling (ChatGPT "Astra") e' gia' tutto in main dal commit "d" (modelli .eye di
+  primo piano, navi ritoccate); la patch Gioco/Aggiornamento/Restyling.part* di quel ramo e' vecchia: non usarla.
+
+## 158 - Claude di Manu - IN CORSO: TRE NAVI-CASA NUOVE PER FAZIONE (disegni "navi occhio/angelo/fnord")
+Manu: navi COMPATTE (non piu' grandi, un piano), esplorabili e molto piu' dettagliate, l'editor deve restare: hangar con la
+navetta dentro e un PORTELLONE per lato (uscire, abbordare), ARMERIA, GUARDAROBA; la guida in prima persona dalle
+TELECAMERE della nave. Rossi squalo con il grande occhio, oro bianco e oro con anelli e ali di luce, Fnord mosca con occhi
+a nido d'ape, ali e zampe. File che tocco: Terra/EyeTerraBase.* (sagoma e stanze), Terra/EyeShipDecks.cpp (i posti F),
+Terra/EyeShipVoyage.cpp (pezzi esterni), Terra/EyeWingShip.* (la navetta), nuovo Tools/navi_blender.py.
+Dopo: hangar sui fianchi degli incrociatori e atterraggio sul dorso (EyeSkyWar, tuo): te lo scrivo prima.
