@@ -13,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "Terra/EyeGiantNet.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeCruiserParts.h"
 #include "EyeSkyWar.generated.h"
 
 class UStaticMeshComponent;
@@ -80,6 +81,11 @@ struct FEyeCapital
 	bool bHasSeat = false;
 	FIntVector SeatCell = FIntVector(0);   // il cubetto del pavimento sotto la poltrona (si ripara se lo bucano)
 	UEyeBlockMesh::FCell SeatFloor;
+	// (Claude di Simo) I PEZZI fatti in Blender (Terra/EyeCruiserParts): si rompono; e LA TRASFORMAZIONE in carro armato a terra
+	EyeCruiser::FSet Parts;
+	FVector PartsLastPos = FVector::ZeroVector;
+	float CrushAcc = 0.f;
+	float CrushSfx = 0.f;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -137,6 +143,7 @@ public:
 	void LeaveCommand();
 	/** Prove: comandi finti (avanti, rotta, bordata). */
 	void DebugCommandInput(float Fwd, float Turn, bool bFire) { DbgFwd = Fwd; DbgTurn = Turn; bDbgFire = bFire; }
+	void DebugCommandUp(float InUp) { DbgUp = InUp; }
 	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
 	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
 	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
@@ -203,6 +210,9 @@ private:
 	float CmdFire = 0.f;
 	float DbgFwd = 0.f, DbgTurn = 0.f;
 	bool bDbgFire = false;
+	float DbgUp = 0.f;
+	bool bAIShot = false;
+	bool bCmdTank = false;
 	void UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, FRotator& Rot);
 	/** (Manu) L'incrociatore nemico piu' vicino a quello i (-1 nessuno). */
 	int32 EnemyCapital(int32 i) const;
@@ -216,6 +226,7 @@ private:
 	void CruiserTest(float Dt, class AEyeSurvivor* Me);
 	float CruiserTestT = 0.f;
 	int32 CruiserTestStep = 0;
+	float CruiserTestT2 = 0.f;
 	// (Claude di Simo) in rete
 	bool bNetCopy = false;
 	TArray<int32> RemoteCmd;
@@ -241,5 +252,15 @@ public:
 	float NearestPlayer(const FVector& At) const;
 private:
 	void SendHit(uint8 Kind, int32 Idx, const USceneComponent* Root, const FVector& At, float Radius);
+	// (Claude di Simo) i pezzi e il carro armato
+	float CapGround(const FEyeCapital& C, const FVector& Pos, float Yaw, float* OutPitch = nullptr) const;
+	void CrushAhead(FEyeCapital& C, const FVector& Pos, const FRotator& Rot, float Moved, bool bBack);
+	void UpdateParts(float Dt);
+	void OnPartsBroken(int32 i, const TArray<int32>& Broken);
+public:
+	/** (Claude di Simo) 0 nave, 1 carro armato (la trasformazione quando scende vicino al suolo). */
+	float GetCapitalGround(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Parts.Ground : 0.f; }
+	int32 GetCapitalParts(int32 i, bool bAlive) const { return Capitals.IsValidIndex(i) ? (bAlive ? Capitals[i].Parts.Parts.Num() - FMath::CountBits(EyeCruiser::GoneMask(Capitals[i].Parts)) : Capitals[i].Parts.Parts.Num()) : 0; }
+private:
 	float Time = 0.f;
 };

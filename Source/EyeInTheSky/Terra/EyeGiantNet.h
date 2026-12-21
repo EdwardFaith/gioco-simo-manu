@@ -84,6 +84,8 @@ struct FEyeNetSkyCap
 	UPROPERTY() float SinkT = 0.f;
 	/** PlayerId di chi la guida (-1 nessuno). */
 	UPROPERTY() int32 Commander = -1;
+	/** (Claude di Simo) i pezzi saltati (bit i = pezzo i, Terra/EyeCruiserParts). */
+	UPROPERTY() int32 Parts = 0;
 };
 
 USTRUCT()
