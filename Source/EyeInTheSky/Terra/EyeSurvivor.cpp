@@ -3202,7 +3202,9 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		static float MT = 0.f;
 		static int32 MS = 0;
 		static float GroundAt = 0.f;
-		static int32 TF = -1;   // la fazione della prova: se il gioco la rimette (fine dell'intro, rinascita) si rimette
+		static int32 TF = -1;
+		static int32 OrigF = -1;   // la fazione scelta prima della prova: alla fine si rimette
+		if (OrigF < 0) { if (const UEyeSessions* OS = UEyeSessions::Get(this)) { OrigF = OS->GetFaction(); } }   // la fazione della prova: se il gioco la rimette (fine dell'intro, rinascita) si rimette
 		if (TF >= 0) { if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { if (TS->GetFaction() != TF) { TS->SetFaction(TF); } } }
 		MT += Dt;
 		AEyeVoxelWorld* MW = AEyeVoxelWorld::Get(this);
@@ -3232,7 +3234,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		else if (MS == 9 && MT > 39.f) { In.bJump = In.bJumpPressed = true; GroundAt = GetActorLocation().Z; MS = 10; }
 		else if (MS == 10 && MT > 39.55f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: salto del Seguace, %.0f cm su"), GetActorLocation().Z - GroundAt); In.bCrouchPressed = true; MS = 11; }
 		else if (MS == 11 && MoveState.bGround && MT > 39.8f) { Shot(TEXT("EyeMossa_4_cratere")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: atterrato, vita %.0f"), Health); MS = 12; }
-		else if (MS == 12 && MT > 42.f) { FGenericPlatformMisc::RequestExit(false); MS = 13; }
+		else if (MS == 12 && MT > 42.f) { TF = -1; if (UEyeSessions* RS = const_cast<UEyeSessions*>(UEyeSessions::Get(this)); RS && OrigF >= 0) { RS->SetFaction(OrigF); } FGenericPlatformMisc::RequestExit(false); MS = 13; }
 	}
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
