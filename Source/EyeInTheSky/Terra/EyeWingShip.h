@@ -112,11 +112,12 @@ public:
 
 	/** I voxel della nave: il centro (dove sta l'attore) e il timone, in voxel della nave. */
 	static FVector CenterLocal();
-	static FVector HelmLocal() { return FVector(54.f, 10.f, 2.05f); }   // (Claude di Simo) in plancia, sul sedile della cabina standard (prima: in piedi sul tetto di poppa)
+	static FVector HelmLocal() { return FVector(44.f, 10.f, 2.05f); }   // (Claude di Simo) in plancia, sul sedile della cabina standard (prima: in piedi sul tetto di poppa)
 
 private:
 	static AEyeWingShip* Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner);
 	void BuildMesh();
+	void RefreshHull();
 	void TickLocal(float Dt);
 	void TickRemote(float Dt);
 	void FlyPiloted(float Dt, AEyeSurvivor* Me);

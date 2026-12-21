@@ -135,6 +135,8 @@ private:
 		float FireCD = 0.f;
 		float ThinkCD = 0.f;
 		float Anim = 0.f;
+		float FlightPhase = 0.f;
+		float SightTime = 0.f;
 		float Crouch = 0.f;
 		float Recoil = 0.f;
 		float DeadTime = 0.f;

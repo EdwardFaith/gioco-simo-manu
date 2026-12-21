@@ -52,9 +52,9 @@ namespace
 }
 namespace
 {
-	const FLinearColor CBone(0.86f, 0.82f, 0.72f);
+	const FLinearColor CBone(0.9f, 0.945f, 0.96f);
 	const FLinearColor CBlood(0.75f, 0.05f, 0.03f);
-	const FLinearColor CDim(0.55f, 0.5f, 0.42f, 0.8f);
+	const FLinearColor CDim(0.54f, 0.67f, 0.72f, 0.94f);
 	const FLinearColor CGold(1.f, 0.78f, 0.25f);
 	const FLinearColor CSpiderRed(1.f, 0.3f, 0.2f);
 	const FLinearColor CPanel(0.03f, 0.025f, 0.02f, 0.96f);   // (Claude di Simo) quasi pieno: il gioco sotto non disturba la lettura
@@ -562,6 +562,8 @@ void AEyeTerraHUD::DrawMarker(AEyeSurvivor* P, const FVector& World, const FStri
 void AEyeTerraHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	static const bool bDesignTest = FParse::Param(FCommandLine::Get(),TEXT("EyeOrganics"));
+	if (bDesignTest) { return; }
 	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetOwningPawn());
 	if (!P || !Canvas)
 	{
@@ -1081,6 +1083,9 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// (Claude di Simo) HUD RIFATTO: ogni riga ha la sua icona (cuore, coscia, goccia, cassetta, dente, zaino),
 		// righe distanziate, niente scritte una sopra l'altra. Dall'alto: la roba, la vita, fame e sete.
 		const float X = 40.f * U, W = 300.f * U;
+		const FLinearColor Panel(0.006f,0.014f,0.023f,0.74f);
+		DrawRect(Panel,X-14.f*U,SH-216.f*U,357.f*U,192.f*U);
+		DrawRect(FLinearColor(0.41f,0.64f,0.78f,0.4f),X-14.f*U,SH-216.f*U,357.f*U,1.f*U);
 		const EyeItems::FInventory& Inv = P->GetInv();
 		// la roba: siringhe (H), denti, zaino
 		{
@@ -1111,9 +1116,15 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawIco(this, EIco::Shield, X + 130.f * U, HY + 8.f * U, 22.f * U, CDim);
 				Text(TEXT("CORAZZA"), X + 158.f * U, HY + 9.f * U, CDim, 0.45f * U);
 			}
-			const float BY = SH - 118.f * U, BH = 16.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X - 3.f, BY - 3.f, W + 6.f, BH + 6.f);
-			DrawRect(HP < 0.35f ? CBlood : CBone, X, BY, W * HP, BH);
+			const float BY = SH - 118.f * U, BH = 11.f * U;
+			const FLinearColor Life = HP < 0.35f ? HC : FLinearColor(0.48f,0.94f,0.85f);
+			const float Cell = W/10.f;
+			for (int32 j=0; j<10; ++j)
+			{
+				const float Full = FMath::Clamp(HP*10.f-j,0.f,1.f);
+				DrawRect(FLinearColor(0.1f,0.15f,0.18f,0.92f),X+j*Cell,BY,Cell-2.f*U,BH);
+				if (Full>0.f) { DrawRect(Life,X+j*Cell,BY,(Cell-2.f*U)*Full,BH); }
+			}
 		}
 		// fame e sete: icona, barra, il tasto per mangiare/bere e quante scorte hai
 		auto Bar = [&](float Yb, float V, const FLinearColor& C, EIco Ico, const TCHAR* Key, int32 Have)
@@ -1123,8 +1134,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float Blink = bLow ? 0.6f + 0.4f * FMath::Sin(T * 6.f) : 1.f;
 			DrawIco(this, Ico, X, Yb - 6.f * U, 22.f * U, bLow ? FLinearColor(1.f, 0.3f, 0.25f) : C);
 			const float BX = X + 30.f * U, BW = 200.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX - 2.f, Yb - 2.f, BW + 4.f, 10.f * U + 4.f);
-			DrawRect(C * FLinearColor(Blink, Blink, Blink, 1.f), BX, Yb, BW * F, 10.f * U);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, Yb + 2.f*U, BW, 6.f * U);
+			DrawRect(C * FLinearColor(Blink, Blink, Blink, 1.f), BX, Yb + 2.f*U, BW * F, 6.f * U);
 			const float KX = BX + BW + 10.f * U;
 			const float KW = KeyCap(Key, KX, Yb - 7.f * U, 0.42f * U);
 			Text(FString::Printf(TEXT("x%d"), Have), KX + KW + 6.f * U, Yb - 6.f * U, bLow ? FLinearColor(1.f, 0.35f, 0.3f) : CBone, 0.5f * U);
@@ -1282,7 +1293,16 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		else
 		{
 			const float Gap = (6.f + P->GetSpread() * 7.f) * U;
-			const float L = 9.f * U;
+			const float L = 7.f * U;
+			const FLinearColor Outline(0.f,0.f,0.f,0.75f);
+			DrawRect(Outline,CX-2.f,CY-2.f,4.f,4.f);
+			DrawRect(C,CX-1.f,CY-1.f,2.f,2.f);
+			for (float Sign : {-1.f,1.f})
+			{
+				const float Start = Sign > 0 ? Gap : -Gap-L;
+				DrawRect(Outline,CX-2.f,CY+Start-1.f,4.f,L+2.f);
+				DrawRect(Outline,CX+Start-1.f,CY-2.f,L+2.f,4.f);
+			}
 			DrawRect(C, CX - 1.f, CY - Gap - L, 2.f, L);
 			DrawRect(C, CX - 1.f, CY + Gap, 2.f, L);
 			DrawRect(C, CX - Gap - L, CY - 1.f, L, 2.f);
@@ -1613,8 +1633,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			// (Claude di Simo) rimpicciolita se e' lunga: sta sempre fra i riquadri di sinistra e di destra
 			const float MaxW = SW - 2.f * 420.f * U;
-			const float MS = 2.f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 2.f * U)));
-			Text(P->GetMessage(), SW * 0.5f, SH * 0.4f, CBone * FLinearColor(1, 1, 1, A), MS, true);
+			const float MS = 0.84f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 0.84f * U)));
+			const float Width = TextWidth(P->GetMessage(),MS) + 32.f * U;
+			const float Top = SH * 0.285f;
+			DrawRect(FLinearColor(0.008f,0.015f,0.022f,A*0.8f),(SW-Width)*0.5f,Top,Width,42.f*U);
+			DrawRect(FLinearColor(1.f,0.24f,0.105f,A),(SW-Width)*0.5f,Top,3.f*U,42.f*U);
+			Text(P->GetMessage(), SW * 0.5f, Top + 6.f*U, CBone * FLinearColor(1, 1, 1, A), MS, true);
 		}
 		else
 		{

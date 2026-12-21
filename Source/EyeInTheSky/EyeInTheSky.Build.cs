@@ -15,7 +15,7 @@ public class EyeInTheSky : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
 			"AIModule", "GameplayTasks", "NavigationSystem", "PhysicsCore",
-			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MediaAssets", "Media", "AudioMixer", "WebSockets",
+			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MeshDescription", "StaticMeshDescription", "MediaAssets", "Media", "AudioMixer", "WebSockets",
 			"NetCore", "OnlineSubsystem", "OnlineSubsystemUtils"
 		});
 

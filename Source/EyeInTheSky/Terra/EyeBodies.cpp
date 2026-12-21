@@ -43,7 +43,10 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 		C->bUseDefaultCollision = false;
 		C->SetCastShadow(l < ShadowLods);
 		C->NumCustomDataFloats = NumData;
-		C->SetStaticMesh(Mesh);
+		// Il dettaglio da vicino e' condiviso con avatar e nemici. I tre
+		// livelli a distanza usano sempre le mesh cotte a complessita' ridotta.
+		UStaticMesh* Close = l==0 ? EyeAssets::CloseBody(Name) : nullptr;
+		C->SetStaticMesh(Close ? Close : Mesh);
 		C->SetMaterial(0, Mat);
 		C->SetForcedLodModel(FMath::Min(l, Lods - 1) + 1);   // 1 = il primo dettaglio
 		C->SetVisibility(false);

@@ -449,6 +449,14 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		const float MzZ = FMath::Min(Mz0.Z, SightZ - 1.6f);
 		const float BDia = BarrelDia[Slot] * FMath::Sqrt(Bulk);
 
+		// Il lato rivolto al tiratore resta sotto la linea di mira.
+		const FVector Panel(RecvRear+BodyL*0.32f,-Wd*(bOrg ? 0.61f : 0.54f),BodyZ);
+		MkBox(Panel,FVector(BodyL*0.39f,0.48f,BodyH*0.54f),TechDark);
+		for (int32 i=0;i<4;++i)
+		{
+			const FVector Stripe=Panel+FVector((i-1.5f)*BodyL*0.075f,-0.27f,0);
+			MkCol(Stripe,FVector(BodyL*0.043f,0.086f,BodyH*(0.36f-i*0.047f)),Tint,1.35f,0.22f,0.22f,FRotator(-19.f,0,0));
+		}
 		// --- IL CASTELLO ---
 		if (bOrg)
 		{

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <cmath>
 
 namespace EyeTerra
 {
@@ -28,7 +29,21 @@ namespace EyeTerra
 	// piu' ne trovi. Ognuno ha nome, biomi, flora (il blocco dell'erba e delle foglie) e fauna sue.
 	/** (Edward) LA GRAVITA' VERA: 9,8 m/s^2 (in cm/s^2). Tutto cade con questa: giocatori, nemici, veicoli, blocchi che
 	 *  crollano, granate, schegge, oggetti a terra, navi che precipitano. Prima ognuno aveva la sua (1500-2000). */
-	constexpr float WorldGravity = 980.f;
+	constexpr float WorldGravity = 980.665f;
+	// Resistenza quadratica in discesa. Soluzione esatta per g e densita' costanti,
+	// senza tagli bruschi alla velocita' limite. Un impulso verso l'alto resta balistico.
+	inline double IntegrateAirFall(double Vz, float Dt, double Terminal = 5500.0)
+	{
+		if (Dt <= 0.f) { return Vz; }
+		if (Vz > 0.0)
+		{
+			if (Vz >= WorldGravity * Dt) { return Vz - WorldGravity * Dt; }
+			Dt -= float(Vz / WorldGravity);
+			Vz = 0.0;
+		}
+		const double T = std::tanh(WorldGravity * Dt / Terminal);
+		return (Vz - Terminal * T) / (1.0 - Vz * T / Terminal);
+	}
 	constexpr int32 PlanetSpacing = 120000;    // voxel (60 km): in ipervelocita' dall'orbita meno di 30 secondi
 	/** Quanto e' grande il pianeta visto dall'orbita (raggio in uu): una sfera sotto la sua fascia di mondo. */
 	inline double PlanetVisualRadius(float Size) { return (double)PlanetSpacing * VoxelSize * Size * 2.6; }

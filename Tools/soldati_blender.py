@@ -28,7 +28,7 @@ GOMMA = Mat((0.014, 0.013, 0.014), 0.75, 0.0, var=0.3)
 ACCIAIO = Mat((0.20, 0.19, 0.19), 0.34, 0.85, edge=(0.55, 0.52, 0.5))
 FERRO = Mat((0.065, 0.062, 0.064), 0.42, 0.8, edge=(0.34, 0.32, 0.3))
 CARNE = Mat((0.235, 0.017, 0.017), 0.38, 0.25, edge=(0.46, 0.07, 0.05), var=0.35, groove=0.75)
-ROSSO = Mat((0.30, 0.018, 0.016), 0.28, 0.55, edge=(0.58, 0.20, 0.15), var=0.3)
+ROSSO = Mat((0.25, 0.016, 0.013), 0.39, 0.58, edge=(0.58, 0.20, 0.15), var=0.3)
 LUCE_R = Mat((1.0, 0.10, 0.02), 0.3, 0, glow=1.0)
 VENA_R = Mat((1.0, 0.045, 0.015), 0.3, 0, glow=0.55)
 SCLERA = Mat((0.62, 0.40, 0.36), 0.22, 0, glow=0.04, var=0.35)
@@ -43,7 +43,7 @@ ALA_O = Mat((1.0, 0.80, 0.46), 0.5, 0, glow=0.42)
 IRIDE_O = Mat((1.0, 0.62, 0.16), 0.2, 0, glow=0.8)
 MECC = Mat((0.028, 0.026, 0.028), 0.4, 0.7, edge=(0.20, 0.17, 0.12))
 
-CHITINA = Mat((0.042, 0.165, 0.030), 0.20, 0.10, edge=(0.20, 0.40, 0.09), var=0.55)
+CHITINA = Mat((0.026, 0.132, 0.038), 0.32, 0.17, edge=(0.20, 0.40, 0.09), var=0.55)
 CHIT_S = Mat((0.020, 0.075, 0.016), 0.30, 0.08, edge=(0.12, 0.24, 0.06), var=0.5)
 GIUNTO = Mat((0.105, 0.045, 0.035), 0.45, 0.0, var=0.4)
 SPINA = Mat((0.36, 0.30, 0.12), 0.4, 0.0, edge=(0.55, 0.50, 0.28))
@@ -560,6 +560,13 @@ def v_corpo(civile=False, operaio=False):
         a = math.atan2(u[1], u[0])
         return 1.0 + 0.055 * math.cos(a * 8) * max(0, u[2]) * (1 - u[2]) * 2.2 + 0.04 * max(0, u[2]) * math.exp(-(u[1] * 6) ** 2) - 0.03 * math.exp(-((u[0] - 0.15) * 7) ** 2)
     ball(p, m, (1, 0, 1.5), (28, 21.5, 14.5), None, 44, 22, scudo, 2.25)
+    if not civile and not operaio:
+        for side in S:
+            for j in range(4):
+                x = 14-j*8.6
+                h = 1.0 - 0.0007*x*x
+                tube(p, CHIT_S, [V(x,side*3,15*h),V(x-2,side*14,13*h),V(x-6,side*20*h,5)],2.5,0.8,9,10)
+                ball(p, OCCHIO_V, (x-2,side*15,13*h), (0.9,1.2,0.75),seg=8,ring=5)
     # il bordo dello scudo, a lobi, e la cresta
     loft(p, CHIT_S, [V(1, 0, -3.5), V(1, 0, 0.5)], [(30, 23.5), (28.5, 22)], seg=44, disp=lambda u, th: 1 + 0.035 * np.cos(th * 8))
     for s in S:
@@ -595,6 +602,14 @@ def v_testa(operaio=False, civile=False):
 
     def dsp(u):
         return 1.0 + 0.05 * math.cos(u[1] * 12) * max(0, u[2]) - 0.05 * math.exp(-(u[1] * 9) ** 2) * max(0, u[2])
+    if not civile and not operaio:
+        for side in S:
+            for j in range(3):
+                base = V(12-5*j,side*10,8)
+                tip = V(4-6*j,side*(15+1.5*j),17-2*j)
+                tube(p, CHITINA, [base,base+V(0,side*4,4),tip],3.1,0.25,10,9,ridges=3)
+                tube(p, SPINA, [tip,tip+V(-4,side,2)],0.72,0.04,7)
+                ball(p, OCCHIO_V, base+V(0,side*3,1), (1.3,0.65,0.65),seg=8,ring=5)
     ball(p, CHITINA, (9, 0, 2), (15.5, 14.5, 12.0), None, 36, 20, dsp, 2.2)
     ball(p, GIUNTO, (0, 0, 0), (7, 8, 7), seg=14, ring=9)
     for s in S:
@@ -641,6 +656,14 @@ def v_addome(civile=False):
         g = max(g, math.exp(-((abs(u[1]) - 0.62) * 11) ** 2) * 0.7)
         return 1.0 - 0.045 * g
     ball(p, CHITINA, (-27, 0, 11), (33, 28, 27), R, 60, 36, dsp, 2.08)
+    if not civile:
+        for side in S:
+            for j in range(5):
+                x = 18-j*9
+                h = math.sqrt(1-(x/33)**2)
+                root=V(-27,0,11)+R@V(x,side*25.8*h,10*h)
+                ball(p,CHIT_S,root,(4.5,2.4,3.8),R,12,7)
+                ball(p,OCCHIO_V,root+V(0,side*1.9,0),(2.3,0.7,1.2),R,10,6)
     cyl(p, GIUNTO, (2, 0, 0), (-6, 0, 3), 6, 8, 16)
     ball(p, GIUNTO, (-57, 0, 1), (6, 6, 5), seg=14, ring=9)
     for s in S:
@@ -1257,9 +1280,12 @@ def oggetto(k):
     if k not in _obj:
         src = get(k)
         p = Pezzo().join(src); p.mats = list(src.mats)
+        from abisso import decorate
+        decorate(p,k)
         finish(p, 16 if len(p.f) > 25000 else 20)
         o = to_object(p, "SM_" + k)
-        n = decima(o, _cat[k][1])
+        bonus = 2000 if k in ("R_Testa","R_Busto","P_Testa","P_Busto","O_Cerchio","R_AlaD","R_AlaS","V_Testa","V_Corpo","V_Addome","O_Nucleo") or k.startswith(("AN_","AO_","AV_")) else 0
+        n = decima(o,min(23000, _cat[k][1]+bonus))
         print("MODELLO %-16s %6d -> %6d triangoli" % (k, n, sum(len(f.vertices) - 2 for f in o.data.polygons)), flush=True)
         o.data.materials.append(preview_material())
         _obj[k] = o

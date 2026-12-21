@@ -300,7 +300,7 @@ private:
 	void ClearSails();
 	void UpdateEditor(float Dt);
 	void UpdateHelmGuns(float Dt, AEyeSurvivor* Me);
-	void CheckRefit();
+	
 	/** Nello spazio guardi un pianeta: J tenuto e' il salto (non l'ipervelocita'). */
 	bool WarpAimed() const;
 	float Energy = 100.f;   // FACILE: si parte col pieno
@@ -364,7 +364,7 @@ private:
 	bool bEditRemove = false;
 	float HelmGunReady = 0.f;
 	int32 HelmGunSide = 0;
-	bool bRefitChecked = false;
+	
 	FVector NetLastOffset = FVector::ZeroVector;
 	float NetAge = 0.f;
 	float BlastRemesh = -1.f;
@@ -430,7 +430,7 @@ public:
 private:
 	void NaveFotoTest();
 	void CittaFotoTest();
-	/** L'attrezzatura da veliero della fazione: alberi, pennoni, ali, polena. */
+	/** Strutture organiche modificabili della fazione. */
 	void ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const;
 public:
 	/** Il colore dei blocchi di fuori secondo la fazione (legno -> ferro nero, marmo, osso). */
@@ -476,8 +476,8 @@ private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> ShipMesh;
 	UPROPERTY() TObjectPtr<UPointLightComponent> EngineLight;
 	/** (Edward) LA PLANCIA NUOVA anche sulle navi gia' costruite: riscrive i blocchi della prua prima del decollo. */
-	void RefitBridge();
-	bool bBridgeRefitted = false;
+	
+	
 	TWeakObjectPtr<AEyeSurvivor> Rider;
 	float Time = 0.f;
 

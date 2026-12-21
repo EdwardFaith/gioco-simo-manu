@@ -1136,7 +1136,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 	{
 		FEyeFallingCluster& F = Falling[i];
 		F.Age += Dt;
-		F.Vel.Z = FMath::Max(F.Vel.Z - EyeTerra::WorldGravity * Dt, -5500.f);   // (Edward) gravita' vera; 55 m/s = la velocita' massima di caduta nell'aria
+		F.Vel.Z = EyeTerra::IntegrateAirFall(F.Vel.Z,Dt);   // (Edward) gravita' vera; 55 m/s = la velocita' massima di caduta nell'aria
 		const FVector Next = F.Origin + F.Vel * Dt;
 		bool bHit = F.Age > 10.f;
 		if (!bHit)

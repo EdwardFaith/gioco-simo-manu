@@ -178,12 +178,12 @@ void AEyeTerraDirector::SetupEnvironment()
 	Sun->SetLightColor(FLinearColor(1.f, 0.62f, 0.38f));
 	Sun->SetAtmosphereSunLight(true);
 	Sun->SetForwardShadingPriority(1);
-	Sun->SetDynamicShadowDistanceMovableLight(12000.f);
+	Sun->SetDynamicShadowDistanceMovableLight(16500.f);
 	Sun->SetDynamicShadowCascades(4);
 	Sun->SetCastShadows(true);
 	// ombre morbide (il sole e' un occhio grande) e ombre di contatto sui dettagli piccoli
-	Sun->LightSourceAngle = 1.2f;
-	Sun->ContactShadowLength = 0.04f;
+	Sun->LightSourceAngle = 0.78f;
+	Sun->ContactShadowLength = 0.025f;
 	Sun->MarkRenderStateDirty();
 
 	SkyLight->SetIntensity(1.5f);
@@ -245,19 +245,19 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_ColorSaturation = true;
 	P.ColorSaturation = FVector4(BaseSaturation, BaseSaturation, BaseSaturation, 1.f);
 	P.bOverride_ColorContrast = true;
-	P.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	P.ColorContrast = FVector4(1.055f, 1.055f, 1.055f, 1.f);
 	P.bOverride_ColorGain = true;
 	P.ColorGain = FVector4(1.03f, 1.f, 0.96f, 1.f);
 	P.bOverride_ColorGammaShadows = true;
-	P.ColorGammaShadows = FVector4(0.94f, 0.99f, 1.05f, 1.f);
+	P.ColorGammaShadows = FVector4(0.99f, 1.f, 1.02f, 1.f);
 	P.bOverride_ColorSaturationHighlights = true;
 	P.ColorSaturationHighlights = FVector4(0.9f, 0.9f, 0.9f, 1.f);
 	P.bOverride_FilmGrainIntensity = true;
-	P.FilmGrainIntensity = 0.12f;
+	P.FilmGrainIntensity = 0.025f;
 	P.bOverride_VignetteIntensity = true;
-	P.VignetteIntensity = 0.45f;
+	P.VignetteIntensity = 0.23f;
 	P.bOverride_SceneFringeIntensity = true;
-	P.SceneFringeIntensity = 0.2f;
+	P.SceneFringeIntensity = 0.0f;
 	// il taglio "atomico": ombre verde-petrolio, luci color brace, mezzitoni piu' duri
 	P.bOverride_ColorGainHighlights = true;
 	P.ColorGainHighlights = FVector4(1.06f, 0.99f, 0.9f, 1.f);
@@ -268,28 +268,34 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_ColorSaturationMidtones = true;
 	P.ColorSaturationMidtones = FVector4(1.05f, 1.f, 0.95f, 1.f);
 	// Lumen un po' piu' fine (la luce rimbalza meglio nelle stanze e nella metro)
+	P.bOverride_LumenReflectionQuality = true;
+	P.LumenReflectionQuality = 1.35f;
+	P.bOverride_ScreenSpaceReflectionQuality = true;
+	P.ScreenSpaceReflectionQuality = 75.f;
+	P.bOverride_ScreenSpaceReflectionMaxRoughness = true;
+	P.ScreenSpaceReflectionMaxRoughness = 0.58f;
 	P.bOverride_LumenFinalGatherQuality = true;
 	P.LumenFinalGatherQuality = 1.5f;
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.25f;
 	P.bOverride_BloomIntensity = true;
-	P.BloomIntensity = 0.9f;
+	P.BloomIntensity = 0.47f;
 	P.bOverride_AutoExposureBias = true;
 	P.AutoExposureBias = 0.f;
 	// la resa: un filo di mosso sui movimenti veloci, riflessi di lente sulle luci forti,
 	// esposizione locale (le ombre non si chiudono nel nero, i neon non bruciano)
 	P.bOverride_MotionBlurAmount = true;
-	P.MotionBlurAmount = 0.3f;
+	P.MotionBlurAmount = 0.12f;
 	P.bOverride_MotionBlurMax = true;
 	P.MotionBlurMax = 3.f;
 	P.bOverride_LensFlareIntensity = true;
-	P.LensFlareIntensity = 0.35f;
+	P.LensFlareIntensity = 0.08f;
 	P.bOverride_LocalExposureHighlightContrastScale = true;
 	P.LocalExposureHighlightContrastScale = 0.8f;
 	P.bOverride_LocalExposureShadowContrastScale = true;
-	P.LocalExposureShadowContrastScale = 0.85f;
+	P.LocalExposureShadowContrastScale = 0.78f;
 	P.bOverride_BloomThreshold = true;
-	P.BloomThreshold = 1.2f;
+	P.BloomThreshold = 1.65f;
 }
 
 void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze)
@@ -504,9 +510,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// NELLO SPAZIO niente riflessi di lente, poco bloom e niente mosso (davano un riflesso fastidioso sul nero) - Claude di Simo
 	{
 		const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
-		PS.LensFlareIntensity = 0.35f * (1.f - SpaceK);
-		PS.BloomIntensity = FMath::Lerp(0.9f, 0.25f, SpaceK) * (1.f + 0.45f * EyeClimate::ExposureBias(this, Player->GetActorLocation()));   // meno bagliore dove il suolo brilla (Gran Banda)
-		PS.MotionBlurAmount = FMath::Lerp(0.3f, 0.f, SpaceK);
+		PS.LensFlareIntensity = 0.08f * (1.f - SpaceK);
+		PS.BloomIntensity = FMath::Lerp(0.47f, 0.18f, SpaceK) * (1.f + 0.45f * EyeClimate::ExposureBias(this, Player->GetActorLocation()));   // meno bagliore dove il suolo brilla (Gran Banda)
+		PS.MotionBlurAmount = FMath::Lerp(0.12f, 0.f, SpaceK);
 	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;
@@ -515,7 +521,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const float Hurt = 1.f - FMath::Clamp(Player->GetHealth() / 60.f, 0.f, 1.f);
 	const float Sat = BaseSaturation * (1.f - Hurt * 0.75f);
 	PS.ColorSaturation = FVector4(Sat + Hurt * 0.2f, Sat, Sat, 1.f);
-	PS.VignetteIntensity = 0.45f + Hurt * 0.7f;
+	PS.VignetteIntensity = 0.23f + Hurt * 0.7f;
 	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'
 	ExposureBias = FMath::FInterpTo(ExposureBias, (bUnderground ? -1.3f : 0.f) + EyeClimate::ExposureBias(this, P), Dt, 1.5f);   // la luce del pianeta (Terra/EyeClimate, Claude di Simo)
 	PS.AutoExposureBias = ExposureBias;
@@ -1174,7 +1180,7 @@ void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
 		if (W && !W->IsSolid(AEyeVoxelWorld::ToVoxel(P.Pos - FVector(0, 0, 20))) && W->IsGeneratedAt(P.Pos))
 		{
 			// (Edward) cade accelerando con la gravita' vera
-			P.FallVel = FMath::Min(P.FallVel + EyeTerra::WorldGravity * Dt, 5500.f);
+			P.FallVel = float(-EyeTerra::IntegrateAirFall(-P.FallVel,Dt));
 			P.Pos.Z -= FMath::Min(P.FallVel * Dt, 40.f);   // a passi corti: non attraversa i pavimenti sottili
 		}
 		else { P.FallVel = 0.f; }

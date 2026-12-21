@@ -1848,7 +1848,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		}
 	}
 
-	Vel.Z -= Gravity * Dt * (bInWater ? 0.45f : 1.f);
+	Vel.Z = bInWater ? Vel.Z - Gravity * Dt * 0.45f : EyeTerra::IntegrateAirFall(Vel.Z,Dt,5000.0);
 	// ASSALTO LEGGERO: il jetpack (tieni SPAZIO in aria)
 	if (Class == EyeClass::LightAssault && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
 	{

@@ -13,6 +13,7 @@
 //  - CANNONI DI PRUA: in plancia, LMB spara verso il mirino (anche in prima persona).
 //  - DANNI VOXEL: le cannonate pirata staccano i blocchi della nave in volo.
 #include "Terra/EyeTerraBase.h"
+#include "EyeHullDamage.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Misc/FileHelper.h"
@@ -46,6 +47,11 @@ namespace
 	// DIFESA: i colpi li staccano di rado (BlastShip).
 	struct FEditPiece { uint8 Cat; uint8 Block; const TCHAR* Name; const TCHAR* Desc; };
 	const FEditPiece Pieces[] = {
+		{ 0, Chitin, TEXT("CHITINA"), TEXT("Placche del carapace Fnord") },
+		{ 0, BoneRib, TEXT("COSTOLA"), TEXT("Ossa curve e nervature") },
+		{ 0, FleshRed, TEXT("TESSUTO ROSSO"), TEXT("Fasci muscolari dei Seguaci") },
+		{ 0, Scorched, TEXT("MEMBRANA NERA"), TEXT("Pelle scura delle ali") },
+		{ 0, Marble, TEXT("AVORIO"), TEXT("Piume dei Fedeli") },
 		{ 0, Plank, TEXT("TAVOLE"), TEXT("Leggere, si staccano facilmente") },
 		{ 0, Bark, TEXT("TRAVE"), TEXT("Legno robusto per l'ossatura") },
 		{ 0, Hull, TEXT("LAMIERA"), TEXT("Lo scafo classico della nave") },
@@ -62,7 +68,7 @@ namespace
 		{ 4, NeonRed, TEXT("NEON ROSSO"), TEXT("Luce dei Seguaci") },
 		{ 4, NeonGreen, TEXT("NEON VERDE"), TEXT("Luce dei Fnord") },
 		{ 4, HaloGold, TEXT("ORO"), TEXT("Oro dei Fedeli") },
-		{ 4, Crystal, TEXT("CRISTALLO"), TEXT("Brilla, non si rompe") },
+		{ 4, Crystal, TEXT("CRISTALLO"), TEXT("Nucleo luminoso") },
 		{ 4, Sofa, TEXT("DIVANO"), TEXT("Per l'equipaggio") },
 		{ 4, Crate, TEXT("CASSA"), TEXT("Stiva") },
 	};
@@ -166,7 +172,7 @@ void AEyeTerraBase::UpdateFlightRepair(float Dt)
 	{
 		return;
 	}
-	BlastRemesh = FMath::Max(BlastRemesh, 0.15f);
+	if (BlastRemesh < 0.f) { BlastRemesh = 0.15f; }
 	FlightFixFx -= Dt;
 	if (FlightFixFx <= 0.f)
 	{
@@ -513,26 +519,19 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 	{
 		const FIntVector V = C + FIntVector(x, y, z);
 		if (FVector(x, y, z).Size() * VoxelSize > Radius) { continue; }
-		if (const uint8* T = ShipCells.Find(V))
+		if (ShipCells.Contains(V) && EyeHullDamage::Detach(ShipCells,FlightLost,V,FMath::FRand()))
 		{
-			// il nucleo e il pavimento della plancia reggono (la nave non si spezza in due)
-			if (*T == Crystal) { continue; }
-			// EDITOR, DIFESA: la corazza regge (la pesante quasi sempre)
-			if ((*T == Steel || *T == FusedGlass) && FMath::FRand() < 0.5f) { continue; }
-			if (*T == Cladding && FMath::FRand() < 0.8f) { continue; }
 			if (FX && Lost < 6)
 			{
 				FX->Smoke(FlyPoint(FVector(V) * VoxelSize + FVector(25.f)), 1, 60.f, FLinearColor(0.25f, 0.22f, 0.2f), 1.5f, 30.f);
 			}
-			FlightLost.Add(V, *T);   // il ragno lo rimette
-			ShipCells.Remove(V);
 			if (EngineKeys.Contains(V)) { --EngineNow; }   // FASE D: un pezzo di motore
 			++Lost;
 		}
 	}
 	if (Lost > 0)
 	{
-		BlastRemesh = FMath::Max(BlastRemesh, 0.08f);
+		if (BlastRemesh < 0.f || BlastRemesh > 0.08f) { BlastRemesh = 0.08f; }
 		ShipDamage += Lost;
 		// FASE D: ogni blocco perso e' scafo perso, in proporzione alla nave (perdere 2/5 dei blocchi = distrutta);
 		// lo conta chi guida (DamageShip lo manda in rete)
@@ -613,26 +612,6 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 // ----------------------------------------------------------------------
 // Il ragno monta gli alberi e le vele sulle navi fatte prima del veliero
 // ----------------------------------------------------------------------
-void AEyeTerraBase::CheckRefit()
-{
-	if (bRefitChecked || bFlying || bShipWork || bLaunching || ShipStage < 4 || Time < 6.f)
-	{
-		return;
-	}
-	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!W || !W->IsGeneratedAt(ShipLocal(FVector(16.f, 9.f, 30.f))))
-	{
-		return;
-	}
-	bRefitChecked = true;
-	if (W->GetVoxel(ShipToWorld(16, 9, 30)) != ShipTint(Bark, GetShipFaction()) && !ShipCustom.Contains(FIntVector(16, 9, 30)))
-	{
-		StartShipWork(-1);
-		WorkStage = -2;
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Monto gli alberi e le vele di luce: diventa un veliero delle stelle.")); }
-	}
-}
-
 // ----------------------------------------------------------------------
 // L'EDITOR DELLA NAVE
 // ----------------------------------------------------------------------
@@ -1254,7 +1233,7 @@ void AEyeTerraBase::ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, boo
 		}
 		return;
 	}
-	if (!bSend) { RebuildShipExpected(); }   // arrivato da chi e' entrato: anche il ragno deve saperlo
+	if (T) { ShipExpected.Add(L,T); } else { ShipExpected.Remove(L); }   // arrivato da chi e' entrato: anche il ragno deve saperlo
 	SaveShipDesign();
 }
 
