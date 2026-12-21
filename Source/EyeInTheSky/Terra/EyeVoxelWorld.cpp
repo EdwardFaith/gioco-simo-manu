@@ -921,6 +921,8 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 
 void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
 {
+	// (Claude di Manu) i pezzi della nave-casa vicini all'esplosione perdono vita (si staccano e cadono)
+	if (AEyeTerraBase* LookB = AEyeTerraBase::Get(this)) { LookB->BlastLook(Center, Radius, Damage); }
 	if (EyeNet::IsNet(this) && !EyeNet::IsApplying())
 	{
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalBoom(Center, Radius); }

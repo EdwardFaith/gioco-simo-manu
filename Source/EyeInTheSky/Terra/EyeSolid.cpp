@@ -1,5 +1,8 @@
 // (Claude di Simo) Vedi EyeSolid.h
 #include "Terra/EyeSolid.h"
+#include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWingShip.h"
+#include "Terra/EyeSurvivor.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeWar.h"
@@ -78,6 +81,18 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 				if (It->IsCapital() && !It->IsSinking() && It->ContainsFeet(Center)) { Inside = It->GetCapitalIndex(); break; }
 			}
 			bPass |= SW->PushHull(Center, Radius, Inside);
+		}
+		// (Claude di Manu) i pezzi della nave-casa (occhio, ali, anelli, zampe, motori, la navetta nell'hangar): solidi
+		// per tutti tranne che per la nave-casa stessa (la sua sfera di volo li contiene)
+		if (const AEyeTerraBase* HB = AEyeTerraBase::Get(Ctx); HB && Ctx != HB) { bPass |= HB->PushLook(Center, Radius); }
+		// (Claude di Manu) le navette a cubetti in volo (non per la nave-casa, non per chi la guida, non per se stessa)
+		if (!Cast<AEyeTerraBase>(Ctx))
+		{
+			const AEyeSurvivor* Walker = Cast<AEyeSurvivor>(Ctx);
+			if (!Walker || !Walker->IsRiding())
+			{
+				for (TActorIterator<AEyeWingShip> It(World); It; ++It) { if (*It != Ctx) { bPass |= It->PushSolid(Center, Radius); } }
+			}
 		}
 		// (Manu) le caserme della guerra (Terra/EyeBarracks.cpp): ci si entra dalla porta, sopra ci si sta in piedi
 		if (const AEyeWar* War = AEyeWar::Get(Ctx)) { bPass |= War->PushBarracks(Center, Radius); }

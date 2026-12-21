@@ -9,6 +9,7 @@
 // La campana e il cannocchiale stavano sul casseretto, che non c'e' piu': restano nel codice ma non si trovano.
 // I blocchi sono in EyeTerraBase.cpp (ShipStageBlocksRaw), i modelli in EyeShipLook.cpp.
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWingShip.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSfx.h"
@@ -23,7 +24,7 @@ using namespace EyeItems;
 
 namespace
 {
-	enum ESpot : int32 { SChart = 0, SArmory, SBunk, SStove, SPantry, SBell, SSpyglass, SWheel, SWardrobe, NumSpots };
+	enum ESpot : int32 { SChart = 0, SArmory, SBunk, SStove, SPantry, SBell, SSpyglass, SWheel, SWardrobe, SShuttle, NumSpots };
 	struct FSpotDef { FVector U; };   // in voxel della nave (x poppa->prua, y, z)
 	const FSpotDef Spots[NumSpots] = {
 		{ FVector(50.5f, 14.f, 3.6f) },    // carta stellare, lo schermo in plancia
@@ -35,6 +36,7 @@ namespace
 		{ FVector(-9999.f) },              // cannocchiale (non c'e' piu')
 		{ FVector(56.5f, 10.f, 3.5f) },    // timone, il cruscotto davanti al posto di guida
 		{ FVector(46.f, 2.f, 4.f) },       // guardaroba, lo specchio
+		{ FVector(18.f, 4.5f, 3.5f) },     // la navetta nell'hangar (il muso di lato: davanti al fianco)
 	};
 	constexpr int32 PantryCost = 5;
 }
@@ -52,6 +54,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 		const FVector At = FlyPoint(ShipLocal(Spots[i].U));
 		const FVector To = At - Eye;
 		const float D = To.Size();
+		if (i == SShuttle && !IsShuttleHome()) { continue; }   // (Claude di Manu) la navetta e' fuori o rotta
 		if (D < BestD && FVector::DotProduct(To.GetSafeNormal(), Dir) > 0.55f)
 		{
 			BestD = D;
@@ -69,6 +72,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	case SSpyglass: OutPrompt = TEXT("[F] CANNOCCHIALE (MUOVITI PER LASCIARLO)"); break;
 	case SWheel: OutPrompt = bFlying ? TEXT("[F] TIMONE: PRENDI IL COMANDO") : TEXT("[F] TIMONE: SALPA (DECOLLA)"); break;
 	case SWardrobe: OutPrompt = TEXT("[F] GUARDAROBA: VESTITO, VISORE, SEGNO"); break;
+	case SShuttle: OutPrompt = TEXT("[F] NAVETTA: PARTI DAL PORTELLONE"); break;
 	default: break;
 	}
 	return Best;
@@ -110,6 +114,9 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		By->OpenMenu(EEyeMenu::Spider);
 		By->MenuTab = EyeTab::Class;
 		if (S) { S->Play2D(TEXT("weapon_switch"), 0.7f, 0.9f); }
+		break;
+	case SShuttle:
+		if (By->CheckPilotVisor()) { AEyeWingShip::LaunchFromHangar(By); }
 		break;
 	case SWardrobe:
 		By->OpenMenu(EEyeMenu::Spider);

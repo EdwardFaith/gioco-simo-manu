@@ -690,7 +690,6 @@ void AEyeTerraBase::ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) co
 		}
 		for (int32 x = 13; x <= 23; ++x) { for (int32 y : { 9, 10 }) { if (IsInside(x, y, 11) && !IsInside(x, y, 12)) { Put(x, y, 11, x % 3 == 0 ? Hazard : Pipe); } } }
 		for (int32 z = 9; z <= 10; ++z) { Put(18, 9, z, Steel); }
-		Put(18, 9, 8, Hazard);
 		for (int32 x = 22; x <= 23; ++x) for (int32 y = 1; y <= 2; ++y) { Put(x, y, Deck, Hazard); }   // la piazzola del ragno
 		for (int32 x = 22; x <= 23; ++x) { Put(x, 18, F, CrateMil); Put(x, 17, F, Crate); }
 		// L'ARMERIA (x 36..42, a sinistra): rastrelliere a muro (le armi vere le appende EyeShipLook), casse di munizioni,
@@ -2293,6 +2292,7 @@ void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 		return;
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeShip: colpita (%.1f, urto %d) a quota %.0f m, scudo %.0f, scafo %.0f"), Amount, bCollision ? 1 : 0, AEyeTerraSpace::AltitudeOf(this, GetShipCenter()) / 100.f, ShipShield, ShipHull);   // (Claude di Manu) chi la rompe
+	if (ShipShield <= 0.f || bCollision) { BlastLook(At, 400.f, Amount * 4.f); }   // (Claude di Manu) i pezzi vicini al colpo
 	// (Claude di Simo) LO SCUDO: finche' regge, i colpi (non gli urti) non toccano lo scafo
 	if (!bCollision && ShieldTakes(Amount, At)) { SendNetShip(0.f, true); return; }
 	Amount /= 1.f + 0.5f * GetDockedCount();   // MEGAZORD: lo scafo piu' grosso regge di piu'
@@ -3757,7 +3757,30 @@ void AEyeTerraBase::NaveFotoTest()
 	else if (Ph == 9 && Time > 53.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_armeria"), F), true, false); ++Ph; }
 	else if (Ph == 10 && Time > 55.f) { LookFrom(ShipLocal(FVector(47.f, 4.f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(46.f, 1.f, 4.f))); ++Ph; }
 	else if (Ph == 11 && Time > 55.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_guardaroba"), F), true, false); ++Ph; }
-	else if (Ph == 12 && Time > 57.f) { FPlatformMisc::RequestExit(false); ++Ph; }
+	else if (Ph == 12 && Time > 57.f)
+	{
+		// (Claude di Manu) i pezzi sono solidi? (una sfera messa dentro ogni scatola deve uscire) e si rompono? (salta il primo)
+		int32 Solid = 0, Boxes = 0;
+		for (const FLookPart& P : LookInfo)
+		{
+			const UPrimitiveComponent* C = LookParts.IsValidIndex(P.Comp) ? LookParts[P.Comp].Get() : nullptr;
+			if (!C || P.Shape != 0) { continue; }
+			++Boxes;
+			FVector X = C->Bounds.Origin;
+			if (PushLook(X, 40.f)) { ++Solid; }
+		}
+		LookFrom(ShipLocal(FVector(20.f, -62.f, 30.f)), Mid);
+		if (LookInfo.Num() > 0) { BlastLook(LookParts[LookInfo[0].Comp] ? LookParts[LookInfo[0].Comp]->Bounds.Origin : Mid, 200.f, 100000.f); }
+		Me->ShowMessage(FString::Printf(TEXT("PROVA PEZZI: %d SU %d SOLIDI, IL PRIMO SALTA"), Solid, Boxes), 6.f, true);
+		++Ph;
+	}
+	else if (Ph == 13 && Time > 58.2f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_rotto"), F), true, false); ++Ph; }
+	// (Claude di Manu) la navetta a cubetti: dall'hangar (foto), poi parte dal portellone (foto da dietro)
+	else if (Ph == 14 && Time > 60.f) { LookFrom(ShipLocal(FVector(23.f, 2.5f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(18.f, 10.f, 4.f))); ++Ph; }
+	else if (Ph == 15 && Time > 60.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_navetta"), F), true, false); ++Ph; }
+	else if (Ph == 16 && Time > 61.f) { Me->Teleport(ShipLocal(FVector(18.f, 2.5f, 2.05f))); AEyeWingShip::LaunchFromHangar(Me); ++Ph; }
+	else if (Ph == 17 && Time > 66.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_partenza"), F), true, false); ++Ph; }
+	else if (Ph == 18 && Time > 67.f) { FPlatformMisc::RequestExit(false); ++Ph; }
 }
 
 // (Claude di Simo) la prova -EyeCittaFoto: un cratere enorme visto dall'alto, poi la capitale della tua fazione dall'alto

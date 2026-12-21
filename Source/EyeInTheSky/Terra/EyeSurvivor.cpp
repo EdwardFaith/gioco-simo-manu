@@ -2471,7 +2471,22 @@ void AEyeSurvivor::Fire()
 		float VehDist = 0.f;
 		const AActor* MyRide = PassengerOf.IsValid() ? (const AActor*)PassengerOf.Get() : (const AActor*)GetDriving();
 		AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), VehDist, MyRide);
-		if (PirateShip)
+		// (Claude di Manu) I PEZZI DELLA NAVE-CASA (occhio, ali, anelli, zampe, motori, navetta): li prendi se sono piu' vicini
+		float LookD = bPawn ? Hit.Distance : (bVox ? VDist : Range);
+		if (PirateShip) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, PirateHit)); }
+		if (bSkyHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, SkyHit)); }
+		if (bHordeHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, HordeHit)); }
+		if (bBarrHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, BarrHit)); }
+		if (HitVeh) { LookD = FMath::Min(LookD, VehDist); }
+		AEyeTerraBase* LookB = AEyeTerraBase::Get(this);
+		const int32 LookIdx = LookB ? LookB->RayLook(Eye, Dir, LookD, LookD) : -1;
+		if (LookIdx >= 0)
+		{
+			End = Eye + Dir * LookD;
+			if (G.Explode <= 0.f) { LookB->HitLook(LookIdx, G.Damage, End); }   // i razzi: li prende Detonate qui sotto
+			bAnyHit = true;
+		}
+		else if (PirateShip)
 		{
 			End = PirateHit;
 			if (G.Explode <= 0.f) { PirateShip->TakeHit(PirateHit, G.Damage, 0.f, this); }   // i razzi: li prende Detonate qui sotto

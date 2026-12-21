@@ -2400,7 +2400,8 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 	const FVector Ship = Wing ? Wing->GetPos() : Base->GetShipCenter();
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
 	// (Claude di Manu) LA TELECAMERA DELLA NAVE: gli angoli del riquadro, il nome, il punto rosso che lampeggia
-	if (bHome && !Base->IsThirdPerson() && Base->GetShipCam() > 0)
+	const bool bWingCam = Wing && Wing->IsCockpitView();
+	if (bWingCam || (bHome && !Base->IsThirdPerson() && Base->GetShipCam() > 0))
 	{
 		const FLinearColor CamC(0.75f, 1.f, 0.85f, 0.75f);
 		const float M = 40.f * U, Lg = 70.f * U, Th = 3.f * U;
@@ -2412,7 +2413,7 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 			DrawRect(CamC, (c % 2) ? X - Th : X, (c / 2) ? Y - Lg : Y, Th, Lg);
 		}
 		if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 20.f * U, 14.f * U, 14.f * U); }
-		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), Base->GetShipCamName()), M + 42.f * U, M + 12.f * U, CamC, 0.8f * U, false);
+		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), bWingCam ? TEXT("CAM NAVETTA") : Base->GetShipCamName()), M + 42.f * U, M + 12.f * U, CamC, 0.8f * U, false);
 	}
 	const float R = 140.f * U;
 	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;

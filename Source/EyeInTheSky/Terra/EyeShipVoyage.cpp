@@ -502,6 +502,7 @@ void AEyeTerraBase::BlastShip(const FVector& WorldPos, float Radius)
 	{
 		return;
 	}
+	BlastLook(WorldPos, Radius, Radius * 0.5f);   // (Claude di Manu) anche i pezzi (occhio, ali, anelli...)
 	// (Claude di Simo) LO SCUDO: finche' regge, nessun blocco salta (il colpo lo prende lui)
 	if (ShipShield > 0.f)
 	{

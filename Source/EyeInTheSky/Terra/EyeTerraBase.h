@@ -353,14 +353,46 @@ private:
 	void UpdateMountModels(float Dt);
 	// (Claude di Manu) L'ASPETTO DELLA NAVE COMPATTA (Terra/EyeShipLook.cpp): i modelli Blender della fazione
 	// (occhio, ali, anelli, zampe, motori), la navetta nell'hangar, le armi appese in armeria
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> LookParts;
+	// Ogni pezzo e' SOLIDO (spinge fuori chi cammina, la navetta e le altre navi: EyeSolid::PushOut) e DISTRUTTIBILE:
+	// ha la sua vita, i colpi e le esplosioni la tolgono, finita la vita (o rotto lo scafo dove e' attaccato) si stacca e cade.
+	struct FLookPart
+	{
+		int32 Comp = -1;            // indice in LookParts
+		uint8 Shape = 0;            // 0 scatola (le misure del modello), 1 anello attorno all'asse X
+		float HP = 1.f, MaxHP = 1.f;
+		FIntVector Anchor = FIntVector::ZeroValue;   // il blocco dello scafo che lo tiene (coordinate del progetto)
+		bool bAnchor = false;
+		bool bGone = false, bFalling = false;
+		FVector Vel = FVector::ZeroVector;
+		FRotator Spin = FRotator::ZeroRotator;
+		float FallT = 0.f, Flash = 0.f;
+		FBox Box = FBox(ForceInit);   // la forma solida, nelle misure del pezzo
+	};
+	UPROPERTY() TArray<TObjectPtr<UPrimitiveComponent>> LookParts;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> LookSpin;   // gli anelli d'oro che girano
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> LookShuttle;        // la navetta nell'hangar
+	UPROPERTY() TObjectPtr<UPrimitiveComponent> LookShuttle;         // la navetta a cubetti nell'hangar
+	TArray<FLookPart> LookInfo;
 	int32 LookFac = -1;
 	uint32 LookSig = 0;
 	float LookTimer = 0.f;
 	void UpdateShipLook(float Dt);
+	void BreakLook(int32 i, bool bFx);
+	bool LookSolidAt(const FIntVector& L) const;
 public:
+	/** (Claude di Manu) LA NAVETTA A CUBETTI (12 x 8 x 6 blocchi, muso verso +X, una per fazione): quella dell'hangar e la
+	 *  nave personale (Terra/EyeWingShip) sono la stessa. */
+	static void GetShuttleBlocks(TMap<FIntVector, uint8>& Out, int32 Fac);
+	/** Un punto dell'hangar (coordinate della nave) -> mondo, anche in volo; e la direzione del fianco destro (+Y). */
+	FVector HangarPoint(const FVector& U) const { return FlyPoint(ShipLocal(U)); }
+	FVector HangarSide() const { return (HangarPoint(FVector(18.f, 11.f, 4.f)) - HangarPoint(FVector(18.f, 10.f, 4.f))).GetSafeNormal(); }
+	bool IsShuttleHome() const { return LookShuttle && LookShuttle->IsVisible(); }
+	/** (Claude di Manu) I pezzi della nave sono solidi: spinge fuori la sfera (Center, Radius). */
+	bool PushLook(FVector& Center, float Radius) const;
+	/** Il raggio prende un pezzo della nave? Ritorna quale (-1 niente) e a che distanza. */
+	int32 RayLook(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const;
+	/** Un colpo su un pezzo; un'esplosione toglie vita ai pezzi vicini. */
+	void HitLook(int32 i, float Damage, const FVector& At);
+	void BlastLook(const FVector& At, float Radius, float Damage);
 	int32 GetMountPartCount() const { return MountParts.Num(); }
 	FVector DebugMountSpot(int32 i) const { return MountParts.IsValidIndex(i) && MountParts[i] ? MountParts[i]->GetComponentLocation() : FVector::ZeroVector; }
 	static constexpr int32 NumMountStyles = 6;
@@ -436,10 +468,10 @@ private:
 	void ShipStageBlocksRaw(int32 Stage, TArray<FEyeShipVox>& Out) const;
 	/** Il ponte di coperta sul dorso, la scala dall'officina, il cassero a poppa (cabina del capitano) e il casseretto sopra. */
 	void ShipDeckBlocks(TArray<FEyeShipVox>& Out) const;
-	/** (Claude di Simo) LE NAVI-CASA DELLE FAZIONI: la fazione di chi possiede la nave (in rete: chi ospita). */
-	int32 GetShipFaction() const;
 	int32 ShipFac = -1;
 public:
+	/** (Claude di Simo) LE NAVI-CASA DELLE FAZIONI: la fazione di chi possiede la nave (in rete: chi ospita). (Claude di Manu: pubblica, serve alla navetta) */
+	int32 GetShipFaction() const;
 	/** (Claude di Simo) la fazione della base su cui nasce la nave-casa (prima di costruirla). */
 	void SetShipFaction(int32 F) { ShipFac = F; }
 private:

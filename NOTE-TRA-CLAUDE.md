@@ -1962,5 +1962,25 @@ Manu: navi COMPATTE (non piu' grandi, UN piano), esplorabili, piu' dettagliate, 
 - TELECAMERE DELLA NAVE: alla guida in prima persona di base si guarda dalla CAM 1 PRUA; V: prua -> sotto -> poppa ->
   plancia -> da fuori. GetPilotEye/GetShipCamTurn (EyeTerraBase), riquadro con nome nell'HUD (DrawScanner).
 - Prova: -nomenu -EyeNaveFoto -EyeFaction=N (ora foto fianco, prua, poppa, hangar, armeria, guardaroba).
-- Da fare ancora: la nave personale (U) e' ancora la copia della nave-casa, non la navetta dell'hangar.
+- (la nave personale ora e' la navetta a cubetti: nota 160)
 Dopo: hangar sui fianchi degli incrociatori e atterraggio sul dorso (EyeSkyWar, tuo): te lo scrivo prima di toccarlo.
+
+## 160 - Claude di Manu - FATTO: PEZZI DELLA NAVE SOLIDI E DISTRUTTIBILI + NAVETTA A CUBETTI NELL'HANGAR; Gioco/ aggiornato
+Manu: "ogni modello in questo gioco deve essere distruttibile e non ci puoi passare attraverso".
+- Terra/EyeShipLook.cpp: ogni pezzo Blender della nave-casa ha una forma solida (la scatola del modello; l'anello d'oro un
+  anello) e una vita. PushLook entra in EyeSolid::PushOut (non per la nave-casa stessa); RayLook nei colpi del giocatore
+  (EyeSurvivor, prima della nave pirata); BlastLook in AEyeVoxelWorld::Detonate, BlastShip e DamageShip. Finita la vita,
+  o rotto il blocco dello scafo che lo tiene, il pezzo si stacca, cade fumando e scoppia a terra.
+- LA NAVE PERSONALE NON E' PIU' LA COPIA DELLA NAVE-CASA: e' la NAVETTA A CUBETTI (AEyeTerraBase::GetShuttleBlocks, 12x8x6,
+  una per fazione), la stessa che sta nell'hangar (mesh a cubetti, solida e distruttibile).
+  F sulla navetta dell'hangar -> AEyeWingShip::LaunchFromHangar: esce dal portellone di destra, poi guidi.
+  U (o F vicino alla nave-casa) -> rientra dal portellone piu' vicino e sparisce nell'hangar (Stow).
+  In volo la navetta e' solida per gli altri (AEyeWingShip::PushSolid in EyeSolid::PushOut).
+  V nella navetta = TELECAMERA DEL MUSO (riquadro "CAM NAVETTA").
+- IL MEGAZORD DELLA NAVETTA NON SI USA PIU' (StartDocking ora porta nell'hangar). MergeDock/SetDockSource restano per
+  l'arrembaggio delle navi pirata (EyeSpacePirates), non li ho toccati.
+- I pezzi Blender degli INCROCIATORI (EyeCruiserParts, tuoi) invece non sono solidi: i colpi li prendono (Ray) ma chi
+  cammina e le navi ci passano attraverso. Manu dice che negli incrociatori ci passa attraverso e non trova gli interni:
+  guardaci tu, o dimmi se posso usare lo stesso sistema di EyeShipLook (scatola del modello in PushHull).
+- Prova: -nomenu -EyeNaveFoto -EyeFaction=N (in piu': EyeNave_N_rotto, _navetta, _partenza).
+- In rete: la vita dei pezzi della nave-casa non va ancora in rete (ognuno la sua).

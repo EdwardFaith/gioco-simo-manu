@@ -112,7 +112,11 @@ public:
 
 	/** I voxel della nave: il centro (dove sta l'attore) e il timone, in voxel della nave. */
 	static FVector CenterLocal();
-	static FVector HelmLocal() { return FVector(44.f, 10.f, 2.05f); }   // (Claude di Simo) in plancia, sul sedile della cabina standard (prima: in piedi sul tetto di poppa)
+	static FVector HelmLocal() { return FVector(7.f, 4.f, 1.05f); }   // (Claude di Manu) la navetta a cubetti: il sedile nella cabina col tetto di vetro
+	/** (Claude di Manu) F sulla navetta dell'hangar: nasce li', ti siedi e il pilota automatico la porta fuori dal portellone di destra. */
+	static void LaunchFromHangar(AEyeSurvivor* By);
+	/** La navetta in volo e' solida: spinge fuori la sfera (i suoi cubetti; posata i cubetti sono gia' nel mondo). */
+	bool PushSolid(FVector& Center, float Radius) const;
 
 private:
 	static AEyeWingShip* Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner);
@@ -203,4 +207,9 @@ private:
 	float CrushSfx = 0.f;
 	TMap<FIntVector, uint8> Placed;     // posata: i blocchi messi nel mondo
 	bool bAutoLand = false;             // chiamata: arrivata, atterra da sola (e ci si cammina)
+	// (Claude di Manu) L'HANGAR: 0 va davanti al portellone, 1 entra (poi si posa e sparisce), 2 esce; -1 niente
+	int32 HangarPhase = -1;
+	float HangarDir = 1.f;              // dal portellone di destra (+1) o di sinistra (-1)
+	void UpdateHangar(float Dt, AEyeSurvivor* Me);
+	void Stow(AEyeSurvivor* Me);
 };
