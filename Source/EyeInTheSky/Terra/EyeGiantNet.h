@@ -24,6 +24,8 @@ struct FEyeNetGiant
 	UPROPERTY() uint8 Flags = 0;
 	/** PlayerId di chi lo guida (-1 nessuno). */
 	UPROPERTY() int32 PilotId = -1;
+	/** (Claude di Simo) i pezzi saltati (EyeRobotParts: zampe, fucili, mitragliatrici). */
+	UPROPERTY() int32 Parts = 0;
 };
 
 // (Claude di Simo) LE NAVI PIRATA IN RETE (Space/EyeSpacePirates.cpp): come i giganti. Chi ospita le fa nascere e le muove;

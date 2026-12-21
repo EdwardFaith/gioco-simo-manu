@@ -138,6 +138,17 @@ void AEyeGiant::Build()
 	EyeNow = EyeStart;
 	LegStart[0] = Parts[LegL].Cells.Num();
 	LegStart[1] = Parts[LegR].Cells.Num();
+	// (Claude di Simo) IL RAGNO TITANO DEI FNORD (rif. 01): quattro zampe di ragno sulla schiena (le due alte tengono i fucili) e una
+	// mitragliatrice rotante per pugno. Pezzi fatti in Blender, si muovono e saltano a pezzi (Terra/EyeRobotParts.h).
+	using EyeRobot::EAnim;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const bool bL = s == 1;
+		const int32 Up = EyeRobot::Add(Robot, this, Parts[Torso].Pivot, TEXT("INC_V_Zampa"), FVector(-450.f, 420.f, 1500.f), FRotator(30.f, -35.f, -45.f), 2.8f, 14.f, EAnim::Wave, 0.8f, 7.f, bL);
+		EyeRobot::Add(Robot, this, Parts[Torso].Pivot, TEXT("INC_V_Zampa"), FVector(-450.f, 520.f, 800.f), FRotator(0.f, -50.f, 0.f), 2.6f, 14.f, EAnim::Wave, 0.6f, 6.f, bL);
+		if (Robot.Parts.IsValidIndex(Up)) { EyeRobot::Add(Robot, this, Robot.Parts[Up].C, TEXT("AV_Fucile"), FVector(0.f, 1040.f, -900.f), FRotator(60.f, 0.f, 0.f), 3.5f, 8.f); }
+		EyeRobot::Add(Robot, this, Parts[bL ? ArmL : ArmR].Pivot, TEXT("AV_Mitra"), FVector(150.f, 0.f, -1900.f), FRotator::ZeroRotator, 14.f, 10.f);
+	}
 }
 
 void AEyeGiant::Rebuild(int32 Part)
@@ -176,6 +187,7 @@ void AEyeGiant::Rebuild(int32 Part)
 int32 AEyeGiant::Blast(const FVector& WorldPos, float Radius, TArray<uint8>* OutCells)
 {
 	if (bDead) { return 0; }
+	if (!bPuppet) { EyeRobot::Hit(Robot, WorldPos, Radius, FMath::Max(2.f, Radius / 60.f)); }   // (Claude di Simo) zampe, fucili, mitragliatrici
 	int32 Lost = 0;
 	const float R = FMath::Max(Radius / GiantBlock, 0.9f);
 	for (int32 p = 0; p < NumParts; ++p)
@@ -243,6 +255,7 @@ void AEyeGiant::OnExplosion(const UObject* Ctx, const FVector& Center, float Rad
 void AEyeGiant::Collapse(AActor* By)
 {
 	if (bDead) { return; }
+	EyeRobot::BreakAll(Robot, true);   // (Claude di Simo) i pezzi saltano tutti
 	LeavePilot(true);   // (Claude di Simo) chi lo guidava salta giu'
 	bDead = true;
 	DeadTime = 0.f;
@@ -275,6 +288,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		Build();
 		Heading = GetActorRotation().Yaw;
 	}
+	EyeRobot::Tick(Robot, Dt, this);
 	for (int32 p = 0; p < NumParts; ++p)
 	{
 		if (Parts[p].bDirty) { Rebuild(p); }
@@ -789,6 +803,7 @@ void AEyeGiant::PublishNet(UObject* Ctx)
 		const bool bDriven = G->Pilot.IsValid() || G->RemotePilotId >= 0;
 		E.Flags = (G->bDead ? 1 : 0) | (G->bOff ? 2 : 0) | (bDriven ? 4 : 0);
 		E.PilotId = G->RemotePilotId >= 0 ? G->RemotePilotId : (G->Pilot.IsValid() ? EyeNet::LocalPlayerId(Ctx) : -1);
+		E.Parts = (int32)EyeRobot::GoneMask(G->Robot);
 		L.Add(E);
 	}
 	NS->Giants = MoveTemp(L);
@@ -821,6 +836,7 @@ void AEyeGiant::ClientSync(UObject* Ctx)
 		// chi lo guida: se sono io lo tengo io (finche' chi ospita non lo sa ancora)
 		if (!G->Pilot.IsValid()) { G->RemotePilotId = (E.Flags & 4) ? E.PilotId : -1; }
 		if ((E.Flags & 2) && !G->bOff) { G->bOff = true; }
+		if ((uint32)E.Parts != EyeRobot::GoneMask(G->Robot)) { EyeRobot::ApplyMask(G->Robot, (uint32)E.Parts); }   // (Claude di Simo) i pezzi saltati
 		if ((E.Flags & 1) && !G->bDead) { G->Collapse(nullptr); }
 	}
 	for (TActorIterator<AEyeGiant> It(World); It; ++It)

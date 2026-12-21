@@ -1001,6 +1001,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
 	// i blocchi della carrozzeria saltano dove colpisci
 	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
+	if (Kind == EEyeVehicleKind::Mech) { EyeRobot::Hit(Robot, At, Event.IsOfType(FRadialDamageEvent::ClassID) ? 400.f : 120.f, Damage / 40.f); }   // (Claude di Simo) ali, anelli, zampe, armi
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
 	if (AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get())
@@ -1022,6 +1023,7 @@ void AEyeVehicle::Wreck()
 {
 	if (bWrecked) { return; }
 	bWrecked = true;
+	EyeRobot::BreakAll(Robot, true);   // (Claude di Simo) i pezzi dei disegni saltano tutti
 	Health = 0.f;
 	Speed = 0.f;
 	AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get();
@@ -1138,6 +1140,7 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
 	DOREPLIFETIME(AEyeVehicle, MechFaction);
+	DOREPLIFETIME(AEyeVehicle, RobotGone);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
 	DOREPLIFETIME(AEyeVehicle, NetPassengers);
@@ -1587,10 +1590,13 @@ void AEyeVehicle::BuildMech()
 		for (int32 k = -1; k <= 1; ++k) { Box(Arm, FVector(95, k * 26.f, -250), FVector(110, 14, 18), Glow, 0.3f, 0.f, 3.f, FRotator(-30.f, k * 12.f, 0.f)); }   // gli artigli
 	}
 	TurretYaw = 0.f;
+	BuildRobotParts();
 }
 
 void AEyeVehicle::AnimateMech(float Dt)
 {
+	EyeRobot::Tick(Robot, Dt, this);
+	if (HasAuthority()) { RobotGone = EyeRobot::GoneMask(Robot); } else if (RobotGone != EyeRobot::GoneMask(Robot)) { EyeRobot::ApplyMask(Robot, RobotGone); }
 	const float Prev = MechStep;
 	if (bGrounded) { MechStep += Speed * Dt / 230.f; }
 	const float S = FMath::Sin(MechStep);
@@ -1629,4 +1635,50 @@ FVector AEyeVehicle::GetMuzzle() const
 {
 	if (Kind == EEyeVehicleKind::Mech && MechGun) { return MechGun->GetComponentTransform().TransformPosition(FVector(370.f, 0.f, -120.f)); }
 	return Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
+}
+
+// (Claude di Simo) I PEZZI DEI DISEGNI sul gundam (Terra/EyeRobotParts.h): rif. 02 angelo d'oro, rif. 03 cyborg rosso,
+// rif. 01 ragno verde. Si muovono da soli e saltano a pezzi (in rete: RobotGone, lo decide chi ospita).
+void AEyeVehicle::BuildRobotParts()
+{
+	using EyeRobot::EAnim;
+	if (!Turret) { return; }
+	const int32 F = MechFaction;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const bool bL = s == 1;
+		if (F == 1)
+		{
+			// ALI DI LUCE, gli ANELLI attorno al busto, i FUCILI CHE FLUTTUANO
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Ala"), FVector(-120.f, 90.f, 230.f), FRotator(0.f, -10.f, 0.f), 0.7f, 6.f, EAnim::Flap, 1.6f, 9.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("AO_Fucile"), FVector(-30.f, 300.f, 260.f), FRotator(0.f, -4.f, 0.f), 3.4f, 3.f, EAnim::Bob, 2.f, 25.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("AO_Fucile"), FVector(-50.f, 340.f, 60.f), FRotator(-6.f, 4.f, 0.f), 3.4f, 3.f, EAnim::Bob, 1.7f, 30.f, bL);
+		}
+		else if (F == 0)
+		{
+			// ALI DI PIUME NERE (rif. 03)
+			EyeRobot::Add(Robot, this, Turret, TEXT("ROB_R_AlaPiume"), FVector(-110.f, 80.f, 220.f), FRotator(0.f, -15.f, 0.f), 0.62f, 6.f, EAnim::Flap, 1.3f, 7.f, bL);
+		}
+		else
+		{
+			// ZAMPE DI RAGNO sulla schiena (rif. 01): due per lato
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_V_Zampa"), FVector(-110.f, 70.f, 230.f), FRotator(25.f, -30.f, -25.f), 0.5f, 5.f, EAnim::Wave, 1.4f, 10.f, bL);
+			EyeRobot::Add(Robot, this, Turret, TEXT("INC_V_Zampa"), FVector(-110.f, 80.f, 90.f), FRotator(0.f, -55.f, 0.f), 0.45f, 5.f, EAnim::Wave, 1.1f, 8.f, bL);
+		}
+	}
+	if (F == 1)
+	{
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 150.f), FRotator(90.f, 0.f, 0.f), 0.27f, 4.f, EAnim::Spin, 0.9f);
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 150.f), FRotator(55.f, 0.f, 35.f), 0.24f, 4.f, EAnim::Spin, -1.3f);
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(10.f, 0.f, 335.f), FRotator(90.f, 0.f, 0.f), 0.085f, 2.f, EAnim::Spin, 2.f);   // l'aureola
+	}
+	else if (F == 0)
+	{
+		EyeRobot::Add(Robot, this, Turret, TEXT("INC_R_Occhio"), FVector(100.f, 0.f, 150.f), FRotator::ZeroRotator, 0.27f, 5.f);   // L'OCCHIO NEL PETTO
+		if (MechGun) { EyeRobot::Add(Robot, this, MechGun, TEXT("AN_Fucile"), FVector(40.f, 0.f, -150.f), FRotator::ZeroRotator, 4.2f, 4.f); }
+	}
+	else if (MechGun)
+	{
+		EyeRobot::Add(Robot, this, MechGun, TEXT("AV_Mitra"), FVector(60.f, 0.f, -150.f), FRotator::ZeroRotator, 4.f, 4.f);   // la mitragliatrice rotante
+	}
 }

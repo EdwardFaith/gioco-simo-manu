@@ -1,0 +1,96 @@
+// EYE IN THE SKY - (Claude di Simo) -EyeRobotTest: i tre gundam (rossi, oro, verdi) e il gigante con i pezzi dei disegni
+// (Terra/EyeRobotParts.h): una foto per ognuno, poi si spara ai pezzi e devono saltare e cadere. Si chiude da solo.
+#include "Terra/EyeRobotParts.h"
+#include "Terra/EyeVehicle.h"
+#include "Terra/EyeGiant.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
+#include "UnrealClient.h"
+#include "Engine/World.h"
+
+void EyeRobotTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	static TWeakObjectPtr<AEyeVehicle> Mech[3];
+	static TWeakObjectPtr<AEyeGiant> Giant;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	static FVector Base, Fwd, Right;
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W || !Me) { return; }
+	T += Dt;
+	APlayerController* PC = W->GetFirstPlayerController();
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
+	auto Ground = [VW](FVector P) { if (VW) { P.Z = VW->GroundZ(P); } return P; };
+	if (Step == 0 && T > 8.f)
+	{
+		Fwd = Me->GetActorForwardVector().GetSafeNormal2D();
+		Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+		Base = Me->GetActorLocation() + Fwd * 3000.f;
+		const float Yaw = (-Fwd).Rotation().Yaw;
+		for (int32 f = 0; f < 3; ++f) { Mech[f] = AEyeVehicle::SpawnMech(W, f, Ground(Base + Right * (f - 1) * 2200.f), Yaw); }
+		Giant = AEyeGiant::SpawnAt(W, Ground(Base + Fwd * 9000.f), Yaw);
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		if (PC) { PC->DisableInput(PC); }
+		for (int32 f = 0; f < 3; ++f) { UE_LOG(LogTemp, Display, TEXT("EyeRobotTest: gundam %d pezzi %d"), f, Mech[f].IsValid() ? Mech[f]->Robot.Parts.Num() : -1); }
+		UE_LOG(LogTemp, Display, TEXT("EyeRobotTest: gigante pezzi %d"), Giant.IsValid() ? Giant->Robot.Parts.Num() : -1);
+		Step = 1;
+		return;
+	}
+	if (Step == 0 || !Cam.IsValid()) { return; }
+	auto Look = [&](const FVector& From, const FVector& At) { Cam->SetActorLocationAndRotation(From, (At - From).Rotation()); if (PC && PC->GetViewTarget() != Cam.Get()) { PC->SetViewTarget(Cam.Get()); } };
+	auto Shot = [&](const TCHAR* Name, float When) { if (T > When) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeRobot_%s"), Name), true, false); ++Step; } };
+	// 1..3: i gundam da davanti (un po' di lato); 4: il gigante; 5: si spara ai pezzi; 6: la foto dei pezzi che cadono
+	if (Step >= 1 && Step <= 3)
+	{
+		AEyeVehicle* V = Mech[Step - 1].Get();
+		if (!V) { ++Step; return; }
+		const FVector P = V->GetActorLocation() + FVector(0, 0, 600.f);
+		Look(P - Fwd * 1900.f + Right * 700.f + FVector(0, 0, 150.f), P);
+		static const TCHAR* N[3] = { TEXT("gundam_rossi"), TEXT("gundam_oro"), TEXT("gundam_verdi") };
+		Shot(N[Step - 1], 10.f + Step * 3.f);
+	}
+	else if (Step == 4)
+	{
+		AEyeGiant* G = Giant.Get();
+		if (!G) { ++Step; return; }
+		const FVector P = G->GetActorLocation() + FVector(0, 0, 2600.f);
+		Look(P - Fwd * 7500.f + Right * 3500.f + FVector(0, 0, 800.f), P);
+		Shot(TEXT("gigante"), 24.f);
+	}
+	else if (Step == 5 && T > 26.f)
+	{
+		for (int32 f = 0; f < 3; ++f)
+		{
+			AEyeVehicle* V = Mech[f].Get();
+			if (!V) { continue; }
+			const int32 Before = EyeRobot::Alive(V->Robot);
+			for (int32 i = 0; i < V->Robot.Parts.Num(); i += 2) { if (V->Robot.Parts[i].C) { EyeRobot::Hit(V->Robot, V->Robot.Parts[i].C->Bounds.Origin, 50.f, 100.f); } }
+			UE_LOG(LogTemp, Display, TEXT("EyeRobotTest: gundam %d pezzi vivi %d -> %d"), f, Before, EyeRobot::Alive(V->Robot));
+		}
+		if (AEyeGiant* G = Giant.Get())
+		{
+			const int32 Before = EyeRobot::Alive(G->Robot);
+			if (G->Robot.Parts.Num() > 0 && G->Robot.Parts[0].C) { G->Blast(G->Robot.Parts[0].C->Bounds.Origin, 900.f, nullptr); G->Blast(G->Robot.Parts[0].C->Bounds.Origin, 900.f, nullptr); }
+			UE_LOG(LogTemp, Display, TEXT("EyeRobotTest: gigante pezzi vivi %d -> %d"), Before, EyeRobot::Alive(G->Robot));
+		}
+		++Step;
+	}
+	else if (Step == 6)
+	{
+		if (AEyeVehicle* V = Mech[1].Get())
+		{
+			const FVector P = V->GetActorLocation() + FVector(0, 0, 400.f);
+			Look(P - Fwd * 2600.f + Right * 1200.f + FVector(0, 0, 300.f), P);
+		}
+		Shot(TEXT("gundam_oro_rotto"), 27.2f);
+	}
+	else if (Step == 7 && T > 31.f)
+	{
+		for (int32 f = 0; f < 3; ++f) { if (Mech[f].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeRobotTest: gundam %d maschera %u"), f, Mech[f]->RobotGone); } }
+		FPlatformMisc::RequestExit(false);
+	}
+}
