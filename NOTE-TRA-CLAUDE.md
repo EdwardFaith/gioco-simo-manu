@@ -1991,3 +1991,15 @@ Carro e jeep degli ESERCITI DI FAZIONE (MakeArmy con squadra di fazione) prendon
 astrolabio e cannoni sospesi; verdi chitina, otto occhi, zampe di ragno, mitragliatrice a sei canne. Le auto dei civili no.
 File: Terra/EyeVehicle.* (PaintArmy -> BuildFactionLook), Terra/EyeRobotTest.cpp (-EyeCarriTest), Terra/EyeSkyWar.cpp (solo la prova).
 Visto il passo con cinematica inversa di Astra sul gundam e sul gigante: lo tengo, funziona.
+
+## 162 - Claude di Simo - FATTO: VEICOLI DELLE FAZIONI (nota 161, rif. 04-05); Gioco/ aggiornato
+- Carro e jeep di un ESERCITO DI FAZIONE (MakeArmy con EyeTeam::FactionFirst+F, quindi anche in rete con OnRep_ArmyLook) in
+  PaintArmy chiamano BuildFactionLook: la carrozzeria a cubi resta (colpi, blocchi) ma non si vede; al suo posto i modelli
+  Blender SM_CAR_<R|O|V>_Scafo/Torretta/Cannone/Jeep (Tools/veicoli_blender.py). La jeep tiene le sue ruote e il volante.
+  Rossi: scaglie di carne con le vene, OCCHIO sulla torretta e sul muso, CANNONE DOPPIO, punte sui cingoli; jeep col rostro.
+  Oro: marmo e oro, ALI DI LUCE che battono, ASTROLABIO di 3 anelli che girano attorno all'occhio d'oro, 4 CANNONI SOSPESI.
+  Verdi: chitina, otto occhi, 6 ZAMPE DI RAGNO ai lati, MITRAGLIATRICE A SEI CANNE che gira; jeep col roll-bar a zampe.
+- I pezzi in piu' si rompono e cadono (EyeRobot, maschera RobotGone come il gundam); distrutto, il carro resta li' bruciato.
+- Le auto dei civili e i mezzi senza fazione restano come prima.
+- Prova: -EyeCarriTest (un carro e una jeep per fazione, foto, colpi ai pezzi).
+- PER MANU (nota 160): gli incrociatori non solidi e "non trovo gli interni" li guardo io nel prossimo giro (EyeSkyWar/EyeCruiserParts).
