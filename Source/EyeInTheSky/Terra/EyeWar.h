@@ -165,6 +165,11 @@ public:
 	FVector FlakFeet(int32 Point) const;
 	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
 	static constexpr int32 GenBit = 1 << 20;
+	/** (Claude di Manu) I FRONTI IN CAMPAGNA: quanto stanno le trincee dal punto del fronte (dietro chi tiene la citta', davanti l'altro). */
+	static constexpr float FrontBack = 2500.f;
+	static constexpr float FrontAhead = 3500.f;
+	/** (Claude di Manu) E quelli alla contraerea col punto | FlakBit. */
+	static constexpr int32 FlakBit = 1 << 21;
 	/** Le caserme sono solide: spinge fuori la sfera (Terra/EyeSolid). */
 	bool PushBarracks(FVector& Center, float Radius) const;
 	/** La caserma distrutta piu' vicina in una citta' (per gli operai di ForSide: non quelle che un altro sta gia' rifacendo). */
@@ -202,6 +207,7 @@ private:
 	void ServerTick(float Dt);
 	void InitState(FEyeNetConquest& S);
 	void Strategy(FEyeNetConquest& S);
+	void BorderWar(FEyeNetConquest& S);
 	void Arrivals(FEyeNetConquest& S);
 	void AbstractBattle(FEyeNetConquest& S, int32 City);
 	void LiveCapture(FEyeNetConquest& S, int32 City, float Dt);
@@ -248,6 +254,11 @@ private:
 
 	// --- tutti ---
 	void UpdateBarracks(float Dt, AEyeSurvivor* Me);
+	// (Claude di Manu) i fronti in campagna: le trincee disegnate vicino al giocatore (Terra/EyeFronts.cpp)
+	void UpdateFronts(float Dt, AEyeSurvivor* Me);
+	void CorridorTest(float Dt, AEyeSurvivor* Me);
+	TMap<int64, TArray<UEyeBlockMesh*>> FrontVis;
+	float FrontScanT = 0.f;
 	void BarracksTest(float Dt, AEyeSurvivor* Me);
 	void UpdateNews(AEyeSurvivor* Me);
 	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
@@ -270,6 +281,7 @@ private:
 		UEyeBlockMesh* Shield = nullptr;
 		UEyeBlockMesh* Flak = nullptr;
 		int32 GenMode = -1;      // 0 acceso, 1 spento (rotto)
+		int32 FlakMode = -1;     // (Claude di Manu) 0 la contraerea spara, 1 distrutta
 		int32 GenStyle = -1;
 		bool bShieldOn = false;
 		float FlakT = 0.f;
@@ -284,6 +296,10 @@ private:
 	/** (Claude di Manu) e quella dei generatori degli scudi. */
 	TMap<int32, float> GenHPF;
 	void DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
+	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */
+	TMap<int32, float> FlakHPF;
+	void DamageFlak(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
+	void InitFlaks(FEyeNetConquest& S) const;
 	float BarrScanT = 0.f;
 	float BarrTestT = 0.f;
 	int32 BarrTestStep = 0;

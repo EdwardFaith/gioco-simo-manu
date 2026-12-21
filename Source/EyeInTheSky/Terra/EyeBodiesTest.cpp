@@ -2,6 +2,8 @@
 // (rossi, Fedeli, Fnord, predoni: tutti i tipi), tre corpi del giocatore (rosso, oro, Fnord) e foto da vicino e da lontano.
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraActor.h"
@@ -19,6 +21,7 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	static TWeakObjectPtr<ACameraActor> Cam;
 	static FEyeAvatar Av[3];
 	static TWeakObjectPtr<AActor> AvActor[3];
+	static TWeakObjectPtr<AEyeTerraEnemy> Near[5];
 	T += Dt;
 	if (Step >= 99 || !Me) { return; }
 	UWorld* W = Ctx->GetWorld();
@@ -47,6 +50,21 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Av[a].Build(A, Root, a);
 			AvActor[a] = A;
 		}
+		// i soldati VICINI (quelli veri, che si possono fare a pezzi): rosso, Fedele, Fnord, rosso senza braccio, rosso grosso
+		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx))
+		{
+			for (int32 e = 0; e < 5; ++e)
+			{
+				const FVector At = P + F * 500.f + R * (220.f + e * 150.f) + FVector(0, 0, 4.f);
+				AEyeTerraEnemy* E = D->SpawnEnemy(e == 4 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, At);
+				if (!E) { continue; }
+				E->MakeSoldier(e < 3 ? e : 0, false);
+				E->SetPost(At, (F * -1.f).Rotation().Yaw, false);
+				E->SetActorRotation((F * -1.f).Rotation());
+				if (e == 3) { E->DebugTearArm(); }
+				Near[e] = E;
+			}
+		}
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: %d soldati, giocatore a %s"), N, *P.ToString());
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
@@ -63,7 +81,8 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	// le inquadrature: 0 tutti da lontano, 1-4 ogni fila da vicino, 5 i corpi del giocatore, 6 da 40 m, 7 da 90 m
 	struct FShot { FVector From, At; const TCHAR* Name; };
 	auto Row = [](int32 s) { return P + F * (900.f + s * 450.f); };
-	const FShot Shots[8] = {
+	const FShot Shots[9] = {
+		{ P + F * 60.f + R * 520.f + FVector(0, 0, 170.f), P + F * 500.f + R * 520.f + FVector(0, 0, 90.f), TEXT("vicini") },
 		{ P - F * 150.f + FVector(0, 0, 420.f), P + F * 1500.f, TEXT("tutti") },
 		{ Row(0) - F * 420.f + FVector(0, 0, 160.f), Row(0) + FVector(0, 0, 110.f), TEXT("rossi") },
 		{ Row(1) - F * 420.f + FVector(0, 0, 160.f), Row(1) + FVector(0, 0, 110.f), TEXT("fedeli") },
@@ -75,15 +94,16 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	ShotT += Dt; FpsT += Dt; ++Frames;
 	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid())
 	{
-		const FShot& S = Shots[FMath::Min(Step, 7)];
+		const FShot& S = Shots[FMath::Min(Step, 8)];
 		Cam->SetActorLocationAndRotation(S.From, (S.At - S.From).Rotation());
 		PC->SetViewTarget(Cam.Get());
 	}
 	if (ShotT > 2.5f)
 	{
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Corpi_%d_%s"), Step, Shots[FMath::Min(Step, 7)].Name), false, false);
-		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS"), Step, Shots[FMath::Min(Step, 7)].Name, Frames / FMath::Max(FpsT, 0.01f));
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Corpi_%d_%s"), Step, Shots[FMath::Min(Step, 8)].Name), false, false);
+		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f));
+		for (int32 e = 0; e < 5; ++e) { if (Near[e].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: vicino %d a %s, modelli %d"), e, *(Near[e]->GetActorLocation() - P).ToString(), Near[e]->DebugModels()); } }
 		ShotT = 0.f; FpsT = 0.f; Frames = 0;
-		if (++Step >= 8) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
+		if (++Step >= 9) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
 	}
 }

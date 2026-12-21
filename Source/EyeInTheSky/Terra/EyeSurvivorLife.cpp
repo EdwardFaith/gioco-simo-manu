@@ -1281,9 +1281,22 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 		const float Tm = GetWorld()->GetTimeSeconds();
 		if (Tm > HNext)
 		{
-			if (HS % 2 == 0 && HS < 6) { ApplyFactionLook(HS / 2); CurrentPower = (HS / 2 == 0) ? P_Bolt : (HS / 2 == 1 ? P_Fire : P_Swarm); SetPowerHand(true); Pitch = -10.f; HNext = Tm + 1.6f; }
-			else if (HS < 6) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d"), HS / 2), true, false); HNext = Tm + 0.6f; }
-			else { FGenericPlatformMisc::RequestExit(false); }
+			// (Claude di Manu) per fazione: la mano aperta, il pugno (Sanguisuga), poi l'arma in mano
+			const int32 Fz = HS / 6, Sub = HS % 6;
+			// (Claude di Manu) e poi le gambe: guardando in basso, una foto per fazione
+			if (HS >= 18 && HS < 24)
+			{
+				const int32 Gz = (HS - 18) / 2;
+				if ((HS - 18) % 2 == 0) { ApplyFactionLook(Gz); SetPowerHand(false); Pitch = -72.f; HNext = Tm + 1.6f; }
+				else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d_gambe"), Gz), true, false); HNext = Tm + 0.6f; }
+				++HS;
+				return;
+			}
+			if (HS >= 24) { FGenericPlatformMisc::RequestExit(false); }
+			else if (Sub == 0) { ApplyFactionLook(Fz); CurrentPower = (Fz == 0) ? P_Bolt : (Fz == 1 ? P_Fire : P_Swarm); SetPowerHand(true); Pitch = -10.f; HNext = Tm + 1.6f; }
+			else if (Sub == 2) { CurrentPower = P_Drain; HNext = Tm + 1.2f; }
+			else if (Sub == 4) { SetPowerHand(false); Pitch = -4.f; HNext = Tm + 1.6f; }
+			else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d_%s"), Fz, Sub == 1 ? TEXT("aperta") : (Sub == 3 ? TEXT("pugno") : TEXT("arma"))), true, false); HNext = Tm + 0.6f; }
 			++HS;
 		}
 	}

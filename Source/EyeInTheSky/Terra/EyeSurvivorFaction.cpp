@@ -11,6 +11,8 @@
 #include "Terra/EyeSurvivor.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 
 namespace
 {
@@ -296,5 +298,190 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 		M->bCastHiddenShadow = true;
 		M->SetCastShadow(true);
 	}
+	ApplyFpHands(F);
+	ApplyFpLegs(F);
 	RefreshViewModel();   // i pezzi nuovi sulle armi: disegnati in prima persona come il resto
 }
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) LE MANI IN PRIMA PERSONA FATTE IN BLENDER (Tools/mani_blender.py): guanto rosso e nero (Seguaci),
+// mani di luce con l'oro (Fedeli), chitina e artigli (Fnord). Le scatole di prima restano (nascoste) solo se mancano i modelli.
+// ----------------------------------------------------------------------
+namespace
+{
+	UStaticMesh* FpMesh(const TCHAR* S, const TCHAR* Piece)
+	{
+		const FString N = FString::Printf(TEXT("SM_FP%s_%s"), S, Piece);
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N));
+	}
+	void HideBoxes(USceneComponent* Root, const USceneComponent* Keep, const TArray<TObjectPtr<UStaticMeshComponent>>& KeepToo)
+	{
+		if (!Root) { return; }
+		TArray<USceneComponent*> All;
+		Root->GetChildrenComponents(true, All);
+		for (USceneComponent* C : All)
+		{
+			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(C);
+			if (!M || KeepToo.Contains(M)) { continue; }
+			if (Keep && (M == Keep || M->IsAttachedTo(Keep))) { continue; }
+			M->SetHiddenInGame(true);
+		}
+	}
+}
+
+USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw)
+{
+	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
+	auto Mk = [this](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
+	{
+		USceneComponent* C = nullptr;
+		if (SM)
+		{
+			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+			M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+			C = M;
+		}
+		else { C = NewObject<USceneComponent>(this); }
+		C->SetupAttachment(P); C->SetRelativeLocationAndRotation(L, R); C->SetRelativeScale3D(Sc);
+		C->RegisterComponent();
+		C->SetVisibility(P->IsVisible(), false);
+		FactionExtras.Add(C);
+		return C;
+	};
+	USceneComponent* H = Mk(Parent, nullptr, At, Q.Rotator(), FVector(Scale, bMirror ? -Scale : Scale, Scale));
+	Mk(H, FpMesh(S, TEXT("Palmo")), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
+	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(1.f));
+	for (int32 f = 0; f < 4; ++f)
+	{
+		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
+		USceneComponent* Fi = Mk(H, FpMesh(S, TEXT("Dito")), FVector(5.2f, -2.85f + f * 1.9f, 0.3f), FRotator(Curl[f], 0.f, 0.f), FVector(Lf));
+		Mk(Fi, FpMesh(S, TEXT("Punta")), FVector(4.4f, 0.f, 0.f), FRotator(Curl[f] * 0.95f, 0.f, 0.f), FVector(1.f));
+	}
+	Mk(H, FpMesh(S, TEXT("Pollice")), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
+	return H;
+}
+
+void AEyeSurvivor::ApplyFpHands(int32 F)
+{
+	const TCHAR* S = F == EyeFaction::Faithful ? TEXT("O") : (F == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
+	if (!FpMesh(S, TEXT("Palmo"))) { return; }   // niente modelli: restano le scatole
+	// --- la mano dei poteri: via le scatole (non il globo e le particelle), i pezzi veri sulle stesse giunture
+	if (PowerHand)
+	{
+		HideBoxes(PowerHand, PowerOrb, PowerMotes);
+		if (UStaticMeshComponent* PM = Cast<UStaticMeshComponent>(PowerHand.Get())) { PM->SetHiddenInGame(true, false); }
+		auto Put = [this](USceneComponent* P, UStaticMesh* SM, const FVector& Sc)
+		{
+			if (!P || !SM) { return; }
+			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+			M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+			M->SetupAttachment(P); M->SetRelativeScale3D(Sc); M->RegisterComponent();
+			M->SetVisibility(PowerHand->IsVisible(), false);
+			FactionExtras.Add(M);
+		};
+		Put(PowerHand, FpMesh(S, TEXT("Braccio")), FVector(1.f));
+		Put(PowerHand, FpMesh(S, TEXT("Palmo")), FVector(1.f));
+		const int32 NF = PowerFingers.Num() - 1;
+		for (int32 i = 0; i + 1 < NF; i += 2)
+		{
+			const int32 Fn = i / 2;
+			const float Lf = (Fn == 0 || Fn == 3) ? 0.85f : 1.f;
+			Put(PowerFingers[i], FpMesh(S, TEXT("Dito")), FVector(Lf));
+			Put(PowerFingers[i + 1], FpMesh(S, TEXT("Punta")), FVector(Lf));
+		}
+		if (NF >= 0 && PowerFingers.IsValidIndex(NF)) { Put(PowerFingers[NF], FpMesh(S, TEXT("Pollice")), FVector(1.f)); }
+	}
+	// --- le mani sulle armi: la destra stringe l'impugnatura (indice sul grilletto), la sinistra regge la canna da sotto
+	for (const TPair<TWeakObjectPtr<USceneComponent>, uint8>& HB : HandBones)
+	{
+		USceneComponent* B = HB.Key.Get();
+		if (!B) { continue; }
+		HideBoxes(B, nullptr, PowerMotes);
+		if (UStaticMeshComponent* BM = Cast<UStaticMeshComponent>(B)) { BM->SetHiddenInGame(true, false); }   // l'osso stesso e' una scatola
+		if (HB.Value == 0)
+		{
+			static const float Grip[4] = { 28.f, 78.f, 84.f, 88.f };
+			// dita in avanti, palmo verso sinistra (verso l'impugnatura), pollice in su: specchiata (la destra)
+			const FQuat Q(FVector::ForwardVector, HALF_PI);
+			FpHand(B, S, FVector(-2.6f, 2.7f, 0.4f), Q, 0.72f, true, Grip, 55.f, 12.f, 14.f);
+		}
+		else if (HB.Value == 2)
+		{
+			static const float Hold[4] = { 62.f, 66.f, 70.f, 74.f };
+			// palmo in su sotto la canna, dita verso destra che salgono sul fianco, pollice a sinistra in avanti
+			const FQuat Q(FVector::UpVector, FMath::DegreesToRadians(72.f));
+			FpHand(B, S, FVector(-1.f, -3.2f, -3.6f), Q, 0.72f, false, Hold, 20.f, 42.f, -25.f);
+		}
+	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) LE GAMBE IN PRIMA PERSONA: guardando in basso si vede il corpo della fazione, non le gambe a scatole.
+// Rossi: cosce e stinchi del modello sugli stessi snodi (anca e ginocchio); Fnord: il corpo di ragno con sei zampe che
+// camminano col passo; Fedeli: niente gambe (si fluttua). Le scatole restano nascoste (le altre fazioni le riaccendono).
+// ----------------------------------------------------------------------
+void AEyeSurvivor::ApplyFpLegs(int32 F)
+{
+	for (const TWeakObjectPtr<UStaticMeshComponent>& M : FpLegHidden) { if (M.IsValid()) { M->SetHiddenInGame(false); } }
+	FpLegHidden.Reset();
+	FpSpiderLegs.Reset();
+	if (!BodyPelvis || !BodyHip[0] || !BodyHip[1]) { return; }
+	auto Mesh = [](const TCHAR* N) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), N, N)); };
+	const bool bTech = F == EyeFaction::Eye, bHoly = F == EyeFaction::Faithful;
+	UStaticMesh* Probe = bTech ? Mesh(TEXT("R_Coscia")) : (bHoly ? Mesh(TEXT("O_Cerchio")) : Mesh(TEXT("V_Corpo")));
+	if (!Probe) { return; }   // niente modelli: restano le scatole
+	// via le scatole del bacino (solo quelle attaccate al bacino, non il busto) e delle gambe
+	auto Hide = [this](USceneComponent* Root, bool bDeep)
+	{
+		TArray<USceneComponent*> All;
+		Root->GetChildrenComponents(bDeep, All);
+		for (USceneComponent* C : All)
+		{
+			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(C);
+			if (!M || M->bHiddenInGame) { continue; }
+			M->SetHiddenInGame(true);
+			FpLegHidden.Add(M);
+		}
+	};
+	Hide(BodyPelvis, false);
+	Hide(BodyHip[0], true);
+	Hide(BodyHip[1], true);
+	auto Put = [this](USceneComponent* P, UStaticMesh* SM, const FVector& At, const FRotator& R = FRotator::ZeroRotator) -> USceneComponent*
+	{
+		if (!P || !SM) { return nullptr; }
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+		M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetupAttachment(P); M->SetRelativeLocationAndRotation(At, R); M->RegisterComponent();
+		M->SetCastShadow(true);
+		FactionExtras.Add(M);
+		return M;
+	};
+	if (bTech)
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const float S = s == 0 ? -1.f : 1.f;   // s = 0 e' la sinistra: i modelli "S"
+			Put(BodyHip[s], Mesh(s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia")), FVector(2.7f, S * 1.1f, 5.6f));
+			Put(BodyKnee[s], Mesh(s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco")), FVector(2.7f, S * 1.1f, 2.8f));
+		}
+	}
+	else if (!bHoly)
+	{
+		Put(BodyPelvis, Mesh(TEXT("V_Corpo")), FVector(0.f, 0.f, -18.f));
+		Put(BodyPelvis, Mesh(TEXT("V_Addome")), FVector(-28.f, 0.f, -16.f));
+		static const float A[3] = { 50.f, 92.f, 138.f };
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
+			const float Ar = FMath::DegreesToRadians(A[k]);
+			USceneComponent* J = NewObject<USceneComponent>(this);
+			J->SetupAttachment(BodyPelvis);
+			J->SetRelativeLocationAndRotation(FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -23.f), FRotator(0.f, sd * A[k], 0.f));
+			J->RegisterComponent();
+			FactionExtras.Add(J);
+			Put(J, Mesh(TEXT("V_Zampa")), FVector::ZeroVector);
+			FpSpiderLegs.Add(J);
+		}
+	}
+}
+

@@ -200,6 +200,26 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		if (W->Raycast(Cam, Dir, 60000.f, V, Hit, N, D)) { At = Hit; }
 	}
 	const FVector From = Me->GetActorLocation();
+	// (Claude di Manu) LA GUERRA A CORRIDOIO: gli aiuti solo nelle zone amiche o accanto a una amica
+	if (Order != EyeGeneral::Offensive)
+	{
+		FString Why;
+		if (!EyeConquest::CanCallHelp(this, From, F, &Why))
+		{
+			Me->ShowMessage(Why, 4.f);
+			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("empty"), 0.5f, 0.8f); }
+			return false;
+		}
+	}
+	else
+	{
+		const FLayout* L = EyeConquest::Get(this);
+		if (L && L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F))
+		{
+			Me->ShowMessage(FString::Printf(TEXT("%s E' FUORI DAL CORRIDOIO: LE OFFENSIVE VANNO SOLO NELLE CITTA' ACCANTO ALLE VOSTRE"), *L->Cities[Arg].Name), 4.f);
+			return false;
+		}
+	}
 	// controlli (anche chi ospita li rifa')
 	if (Order == EyeGeneral::Reinforce && S->Reserve.IsValidIndex(F) && S->Reserve[F] < ReinforceTroops)
 	{
@@ -264,6 +284,8 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	{
 		if (By && By->IsLocallyControlled()) { By->ShowMessage(Msg, 3.f); }
 	};
+	// (Claude di Manu) il corridoio: chi ospita lo ricontrolla (gli ordini arrivano anche dalla rete)
+	if (Order == EyeGeneral::Offensive ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : !EyeConquest::CanCallHelp(this, From, F)) { return; }
 	switch (Order)
 	{
 	case EyeGeneral::Follow:
@@ -637,6 +659,8 @@ void AEyeWar::UpdateTest(float Dt, AEyeSurvivor* Me)
 	if (bCapTest && Me) { CapitalTest(Dt, Me); return; }
 	static const bool bCitTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCitizenTest"));
 	if (bCitTest && Me) { CitizenTest(Dt, Me); return; }
+	static const bool bCorTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorridoioTest"));
+	if (bCorTest && Me) { CorridorTest(Dt, Me); return; }
 	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGalaxyTest"));
 	if (!bTest || !Me) { return; }
 	TestTime += Dt;

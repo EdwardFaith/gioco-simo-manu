@@ -256,6 +256,7 @@ private:
 		int32 Count = 0;    // i colpi gia' sparati
 		float Next = 0.f;
 		bool bVisual = false;   // solo da vedere (chi ospita ha gia' il suo)
+		float ShotAt = -1.f;    // (Claude di Manu) abbattuta dalla contraerea a questo punto del volo (0..1); -1 no
 	};
 	TArray<FSupport> Supports;
 	TArray<TWeakObjectPtr<AEyeSurvivor>> PendingLeaders;   // chi aspetta le sue capsule (le squadre lo seguiranno)
@@ -281,7 +282,7 @@ private:
 	UPROPERTY() TObjectPtr<UEyeBodies> Bodies;
 	struct FBodyIds
 	{
-		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Hammer = -1, Banner = -1;
+		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1;
 		bool bInit = false;
 	} BI;
 	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float Walk, float Cr, float Lean, float Big, float Aim, float Kick);

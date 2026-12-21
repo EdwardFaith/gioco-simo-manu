@@ -143,6 +143,7 @@ struct FEyeSurvivorInput
 	bool bAim = false;
 	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
 	bool bAbility = false;   // V a piedi: l'abilita' della classe
+	bool bFactionKey = false;   // (Claude di Manu) J a piedi: rampino di tela (Fnord), due armi (Fedeli)
 	bool bCallShip = false;  // K: la nave vola da te
 	bool bShipEditor = false;   // N: l'editor della nave
 	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
@@ -544,6 +545,10 @@ private:
 	TArray<FEyeSkinRec> SkinRecs;
 	TArray<TPair<TWeakObjectPtr<USceneComponent>, uint8>> HandBones;   // 0 mano destra, 1 avambraccio destro, 2 mano sinistra, 3 avambraccio sinistro
 	TArray<TWeakObjectPtr<USceneComponent>> FactionExtras;
+	// (Claude di Manu) LE GAMBE IN PRIMA PERSONA coi modelli: le zampe del ragno Fnord (animate in UpdateBody) e le scatole nascoste
+	TArray<TWeakObjectPtr<USceneComponent>> FpSpiderLegs;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> FpLegHidden;
+	void ApplyFpLegs(int32 F);
 	int32 LookFaction = -1;
 	// (Claude di Simo) I MODELLI UNICI DELLE ARMI DELL'ARSENALE (Terra/EyeGunModels.cpp): il modello base del posto
 	// si nasconde e al suo posto c'e' quello dell'arma (mani e linea di mira restano dove sono)
@@ -558,7 +563,10 @@ private:
 	TArray<FVector> KitSlideAt;
 	float KitSpinSpeed = 0.f, KitSpinAngle = 0.f;
 	float GunShowcaseYaw = 0.f;   // la prova -EyeGunModelTest mostra l arma di fianco
-	int32 PowerExtrasStart = 0;   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
+	int32 PowerExtrasStart = 0;
+	/** (Claude di Manu) le mani in prima persona fatte in Blender (/Game/Modelli/SM_FP<N|O|V>_*): al posto delle scatole. */
+	void ApplyFpHands(int32 F);
+	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
 	bool bSeaColumn = true;   // sotto i piedi c'e' il mare (non una buca sulla terraferma)
@@ -624,7 +632,20 @@ private:
 	float JetFuel = 1.f;
 	/** (Claude di Simo) IL VOLO LENTO DEI FEDELI: quanto ne resta (0..1), si ricarica a terra. */
 	float FloatFuel = 1.f;
+	// (Claude di Manu) I MOVIMENTI NUOVI DELLE FAZIONI: la picchiata dei Seguaci (Ctrl in aria: atterrando fa un cratere),
+	// il rampino di tela dei Fnord (J), le due armi dei Fedeli (J: piu' colpi, ma niente mira)
+	bool bDiving = false;
+	bool bPoundShield = false;
+	bool bGrapple = false;
+	FVector GrapplePt = FVector::ZeroVector;
+	float GrappleT = 0.f;
+	bool bDualGuns = false;
+	int32 DualFor = -1;
+	int32 DualShot = 0;
+	UPROPERTY() TObjectPtr<USceneComponent> DualRoot;
+	void BuildDualGun();
 public:
+	bool IsDualGuns() const { return bDualGuns; }
 	/** (Claude di Simo) il movimento della fazione in corso: 1 planata (Seguaci), 2 volo lento (Fedeli), 3 arrampicata (Fnord). */
 	uint8 GetFactionMove() const { return FactionMove; }
 	float GetFloatFuel() const { return FloatFuel; }

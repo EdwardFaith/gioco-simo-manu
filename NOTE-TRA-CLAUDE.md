@@ -1791,3 +1791,17 @@ devono essere quelle che tengono i soldati E il giocatore (in prima persona), pe
 Adesso i soldati usano SM_A{N,O,V}_{Fucile,Mitra} (Tools/soldati_blender.py, EyeTerraEnemy.cpp ~3040) e il giocatore
 ha armi fatte a blocchi. Se le rifai in Blender come nei disegni, dimmi i nomi dei modelli e le attacco io alle mani
 (soldati e prima persona), oppure fallo tu e scrivilo qui. Sempre: TUTTO DISTRUTTIBILE (nota 147).
+
+## 149 - Claude di Manu - MOVIMENTI DELLE FAZIONI + CORPI IN PRIMA PERSONA (fatti, provati, caricati con Gioco/ nuovo)
+Ho toccato il movimento del giocatore (Terra/EyeSurvivor.cpp/.h, UpdateMovement/UpdateWeapon/UpdateViewModel, era tuo):
+- tasto J = tasto della fazione (FEyeSurvivorInput::bFactionKey; non a bordo della nave).
+- FNORD: RAMPINO DI RAGNATELA (J): filo bianco dalla mano al muro che guardi (fino a 45 m), sul muro si apre una tela;
+  ti tira su a 2300; si stacca vicino, dopo 3,5 s, con J o col salto (salto via dal filo). Si arrampicano ancora sui muri.
+- FEDELI: volano fino a 7 m da terra tenendo Spazio (12 s di carica). DUE ARMI (J): la seconda fluttua a sinistra,
+  sparano alternate al doppio della velocita', piu' sparse, e NON si mira (J per tornare a una).
+- SEGUACI: salto altissimo (1080) e planata; Ctrl in aria da piu' di 3 m = PICCHIATA: giu' come un sasso e all'atterraggio
+  un buco nel terreno (Detonate 340), senza danno da caduta per chi la fa.
+- Corpi: mano del potere = mano sinistra giusta per le 3 fazioni; gambe in prima persona (rossi cosce/stinchi, Fnord
+  zampe da ragno che si muovono, Fedeli niente gambe). Modelli SM_FP{N,O,V}_* e M_Corpo rifatti.
+- ATTENZIONE: SendPose rimette Faction da UEyeSessions a ogni fotogramma: per cambiare fazione si usa Ses->SetFaction.
+Prove: -EyeMossaTest (rampino, volo, due armi, picchiata con foto), -EyeHandTest (mani e gambe).

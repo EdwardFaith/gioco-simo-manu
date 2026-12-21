@@ -1266,13 +1266,16 @@ namespace
 		RC_Busto, RC_Testa, RC_Mano, RC_ManoS, RO_Busto, RO_Testa, RO_Mano, RO_ManoS,
 		P_Coscia, P_CosciaS, P_Stinco, P_StincoS, PC_Busto, PC_Busto2, PO_Busto, PC_TestaA, PC_TestaB, PC_TestaC, PO_Testa, PC_Mano, PC_ManoS,
 		P_Busto, P_Testa, P_Mano, P_ManoS, O_Cerchio, O_Nucleo, OO_Armi, OC_Armi, O_AlaD, O_AlaS, O_AlaBassaD, O_AlaBassaS,
-		VC_Corpo, VC_Testa, VC_Addome, VO_Corpo, VO_Testa, V_Addome, V_Zampa, V_Mano, Martello, NumBodyIds
+		VC_Corpo, VC_Testa, VC_Addome, VO_Corpo, VO_Testa, V_Addome, V_Zampa, V_Mano, Martello,
+		RC_Br, RC_BrS, RC_Av, RC_AvS, RO_Br, RO_BrS, RO_Av, RO_AvS, PC_Br, PC_BrS, PC_Av, PC_AvS, P_Br, P_BrS, P_Av, P_AvS, NumBodyIds
 	};
 	const TCHAR* BodyNames[NumBodyIds] = {
 		TEXT("RC_Busto"), TEXT("RC_Testa"), TEXT("RC_Mano"), TEXT("RC_ManoS"), TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS"),
 		TEXT("P_Coscia"), TEXT("P_CosciaS"), TEXT("P_Stinco"), TEXT("P_StincoS"), TEXT("PC_Busto"), TEXT("PC_Busto2"), TEXT("PO_Busto"), TEXT("PC_TestaA"), TEXT("PC_TestaB"), TEXT("PC_TestaC"), TEXT("PO_Testa"), TEXT("PC_Mano"), TEXT("PC_ManoS"),
 		TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Mano"), TEXT("P_ManoS"), TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("OO_Armi"), TEXT("OC_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"),
-		TEXT("VC_Corpo"), TEXT("VC_Testa"), TEXT("VC_Addome"), TEXT("VO_Corpo"), TEXT("VO_Testa"), TEXT("V_Addome"), TEXT("V_Zampa"), TEXT("V_Mano"), TEXT("Martello") };
+		TEXT("VC_Corpo"), TEXT("VC_Testa"), TEXT("VC_Addome"), TEXT("VO_Corpo"), TEXT("VO_Testa"), TEXT("V_Addome"), TEXT("V_Zampa"), TEXT("V_Mano"), TEXT("Martello"),
+		TEXT("RC_Braccio"), TEXT("RC_BraccioS"), TEXT("RC_Avambraccio"), TEXT("RC_AvambraccioS"), TEXT("RO_Braccio"), TEXT("RO_BraccioS"), TEXT("RO_Avambraccio"), TEXT("RO_AvambraccioS"),
+		TEXT("PC_Braccio"), TEXT("PC_BraccioS"), TEXT("PC_Avambraccio"), TEXT("PC_AvambraccioS"), TEXT("P_Braccio"), TEXT("P_BraccioS"), TEXT("P_Avambraccio"), TEXT("P_AvambraccioS") };
 }
 
 void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float Walk, float ArmL, float ArmR, float Lean, bool bTool)
@@ -1339,25 +1342,29 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		if (bTool) { B->Put(Id[Martello], FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * Cc, L); }
 		return;
 	}
-	// gli umani
-	int32 Busto, Testa, Mano, ManoS;
-	if (C.Side == 0) { Busto = bBuild ? RO_Busto : RC_Busto; Testa = bBuild ? RO_Testa : RC_Testa; Mano = bBuild ? RO_Mano : RC_Mano; ManoS = bBuild ? RO_ManoS : RC_ManoS; }
-	else if (bBuild) { Busto = PO_Busto; Testa = PO_Testa; Mano = PC_Mano; ManoS = PC_ManoS; }
+	// gli umani: il busto ondeggia col passo, le braccia piegano il gomito
+	int32 Busto, Testa, Arms;
+	if (C.Side == 0) { Busto = bBuild ? RO_Busto : RC_Busto; Testa = bBuild ? RO_Testa : RC_Testa; Arms = bBuild ? RO_Br : RC_Br; }
+	else if (bBuild) { Busto = PO_Busto; Testa = PO_Testa; Arms = PC_Br; }
 	else
 	{
 		static const int32 Bs[4] = { PC_Busto, PC_Busto, PC_Busto2, P_Busto }, Ts[4] = { PC_TestaA, PC_TestaB, PC_TestaC, P_Testa };
-		Busto = Bs[C.Style & 3]; Testa = Ts[C.Style & 3]; Mano = (C.Style & 3) == 3 ? P_Mano : PC_Mano; ManoS = (C.Style & 3) == 3 ? P_ManoS : PC_ManoS;
+		Busto = Bs[C.Style & 3]; Testa = Ts[C.Style & 3]; Arms = (C.Style & 3) == 3 ? P_Br : PC_Br;
 	}
 	const FTransform Pel = EyeBody::Pelvis(Root, Walk, 0.f, Lean, 1.f);
 	EyeBody::Legs(B, Has(PLegR) ? Id[P_Coscia] : -1, Has(PLegL) ? Id[P_CosciaS] : -1, Has(PLegR) ? Id[P_Stinco] : -1, Has(PLegL) ? Id[P_StincoS] : -1, Pel, Walk, 0.f, Lean, L);
-	B->Put(Id[Busto], Pel, L);
+	const FTransform Ch = EyeBody::Chest(Pel, Walk);
+	B->Put(Id[Busto], Ch, L);
 	if (Has(PHead))
 	{
 		const float LookAround = (C.Task == ETask::Idle && C.bAlive) ? FMath::Sin(C.Wait * 1.3f + I) * 35.f : 0.f;
-		B->Put(Id[Testa], FTransform(FRotator(0.f, LookAround, 0.f), EyeBody::Collo) * Pel, L);
+		B->Put(Id[Testa], FTransform(FRotator(-FMath::Abs(Walk) * 1.5f, LookAround + Walk * 5.f, -Walk * 2.f), EyeBody::Collo) * Ch, L);
 	}
-	const FTransform Right = FTransform(FRotator(ArmR, 0.f, 5.f), EyeBody::Spalla) * Pel;
-	if (Has(PArmR)) { B->Put(Id[Mano], Right, L); }
-	if (Has(PArmL)) { B->Put(Id[ManoS], FTransform(FRotator(ArmL, 0.f, -5.f), EyeBody::Spalla * FVector(1.f, -1.f, 1.f)) * Pel, L); }
-	if (bTool && Has(PArmR)) { B->Put(Id[Martello], FTransform(FVector(7.f, 0.f, -56.f)) * Right, L); }
+	auto Elbow = [](float A, bool bHammer, float Tool) { return bHammer ? 35.f + FMath::Max(0.f, FMath::Sin(Tool)) * 45.f : (A > 120.f ? 30.f : 10.f + FMath::Max(0.f, A) * 0.45f); };
+	if (Has(PArmR))
+	{
+		const FTransform Hand = EyeBody::Arm(B, Id[Arms], Id[Arms + 2], Ch, false, ArmR, Elbow(ArmR, bTool, C.Tool), 7.f, L);
+		if (bTool) { B->Put(Id[Martello], FTransform(FVector(4.f, 0.f, -31.f)) * Hand, L); }
+	}
+	if (Has(PArmL)) { EyeBody::Arm(B, Id[Arms + 1], Id[Arms + 3], Ch, true, ArmL, Elbow(ArmL, false, 0.f), 7.f, L); }
 }

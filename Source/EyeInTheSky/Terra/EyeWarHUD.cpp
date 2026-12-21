@@ -86,6 +86,24 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	const int32 Mine = P->GetFaction();
 	FEyeWarHud H;
 	const bool bCity = War->GetHud(P->GetActorLocation(), H);
+	// (Claude di Manu) IL CORRIDOIO: in che zona sei e se puoi chiamare aiuti (in alto a destra, sempre)
+	{
+		const int32 Z = EyeConquest::ZoneAt(this, P->GetActorLocation());
+		const FLayout* ZL = EyeConquest::Get(this);
+		if (Z >= 0 && ZL)
+		{
+			const bool bF = EyeConquest::IsFriendly(this, Z, Mine), bR = !bF && EyeConquest::IsFrontier(this, Z, Mine);
+			const FLinearColor ZC = bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.75f, 0.3f, 0.25f));
+			const FString L1 = FString::Printf(TEXT("ZONA: %s%s"), *ZL->Cities[Z].Name, ZL->Cities[Z].bLanding ? TEXT(" (SBARCO)") : TEXT(""));
+			const FString L2 = bF ? TEXT("ZONA AMICA: AIUTI SI'") : (bR ? TEXT("FRONTE: AIUTI SI'") : TEXT("FUORI DAL CORRIDOIO: NIENTE AIUTI"));
+			const int32 NF = EyeConquest::FlakAgainst(this, Z, Mine);
+			const FString L3 = NF > 0 ? FString::Printf(TEXT("CONTRAEREA NEMICA: %d TORRETTE"), NF) : FString();
+			const float ZX = SW - 20.f * U;
+			Text(L1, ZX - TextWidth(L1, 0.5f * U), 230.f * U, ZC, 0.5f * U);
+			Text(L2, ZX - TextWidth(L2, 0.5f * U), 250.f * U, ZC, 0.5f * U);
+			if (!L3.IsEmpty()) { Text(L3, ZX - TextWidth(L3, 0.45f * U), 270.f * U, FLinearColor(1.f, 0.45f, 0.2f), 0.45f * U); }
+		}
+	}
 	if (bCity)
 	{
 		// --- il pannello della citta' (in alto, al centro) ---
@@ -267,6 +285,23 @@ void AEyeTerraHUD::DrawWarGlobe(AEyeSurvivor* P, int32 Planet, TFunctionRef<void
 {
 	const FLayout* L = EyeConquest::Get(this);
 	if (!L || !L->PlanetCities.IsValidIndex(Planet) || !EyeConquest::IsRunning(this)) { return; }
+	const int32 Mine = P ? (int32)P->GetFaction() : -1;
+	// (Claude di Manu) IL CORRIDOIO: le strade fra le citta' accanto, a puntini. Del tuo colore dentro il corridoio,
+	// gialle dove c'e' il fronte (una tua citta' e una da prendere), grigie fuori.
+	for (int32 c : L->PlanetCities[Planet])
+	{
+		const FCityInfo& CI = L->Cities[c];
+		for (int32 o : CI.Roads)
+		{
+			if (o < c) { continue; }
+			const bool bA = EyeConquest::IsFriendly(this, c, Mine), bB = EyeConquest::IsFriendly(this, o, Mine);
+			const FLinearColor C = (bA && bB) ? SideColor(Mine) * 0.8f : ((bA || bB) ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.3f, 0.3f, 0.32f));
+			const FVector A = CI.Center();
+			const FVector D = EyeConquest::WrapDelta(A, L->Cities[o].Center());
+			const int32 N = FMath::Clamp(FMath::RoundToInt(D.Size2D() / 9000.f), 6, 40);
+			for (int32 k = 1; k < N; ++k) { Mark(A + D * ((float)k / N), C, FString(), (bA || bB) ? 1.6f : 1.1f); }
+		}
+	}
 	for (int32 c : L->PlanetCities[Planet])
 	{
 		const FCityInfo& CI = L->Cities[c];
@@ -275,9 +310,9 @@ void AEyeTerraHUD::DrawWarGlobe(AEyeSurvivor* P, int32 Planet, TFunctionRef<void
 		{
 			Mark(L->Points[p].Feet(), SideColor(PointOwner(this, p)), FString(), 3.5f);
 		}
-		Mark(CI.Center(), O >= 0 ? SideColor(O) : WBone, CI.Name, 6.f);
+		const TCHAR* Tag = EyeConquest::IsFriendly(this, c, Mine) ? TEXT("") : (EyeConquest::IsFrontier(this, c, Mine) ? TEXT("  [FRONTE]") : TEXT("  [FUORI]"));
+		Mark(CI.Center(), O >= 0 ? SideColor(O) : WBone, FString::Printf(TEXT("%s%s%s"), *CI.Name, CI.bLanding ? TEXT("  (SBARCO)") : TEXT(""), Tag), 6.f);
 	}
-	(void)P;
 }
 
 // ----------------------------------------------------------------------
@@ -304,7 +339,7 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 		if (!L->PlanetCities.IsValidIndex(MapPl)) { return false; }
 		float LY = 150.f * U;
 		const float LX = 40.f * U;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), LX - 16.f * U, LY - 16.f * U, 400.f * U, (60.f + L->PlanetCities[MapPl].Num() * 30.f) * U);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), LX - 16.f * U, LY - 16.f * U, 450.f * U, (90.f + L->PlanetCities[MapPl].Num() * 30.f) * U);
 		Text(FString::Printf(TEXT("LA GUERRA SU %s"), *Planet(MapPl).Name), LX, LY, WGold, 0.6f * U);
 		LY += 36.f * U;
 		for (int32 c : L->PlanetCities[MapPl])
@@ -314,6 +349,9 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 			CityShares(this, c, N);
 			const int32 O = CityOwner(this, c);
 			Text(CI.Name.Left(26), LX, LY, O >= 0 ? SideColor(O) : WBone, 0.60f * U);
+			// (Claude di Manu) il corridoio: tua, fronte (aiuti si'), fuori (niente aiuti)
+			const bool bF = EyeConquest::IsFriendly(this, c, Mine), bR = !bF && EyeConquest::IsFrontier(this, c, Mine);
+			Text(bF ? TEXT("TUA") : (bR ? TEXT("FRONTE") : TEXT("FUORI")), LX + 372.f * U, LY + 2.f * U, bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : WDim), 0.44f * U);
 			float BX = LX + 250.f * U;
 			for (int32 s = 0; s < Sides; ++s)
 			{
@@ -323,6 +361,7 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 			}
 			LY += 30.f * U;
 		}
+		Text(TEXT("AIUTI SOLO NELLE CITTA' TUE E AL FRONTE"), LX, LY + 4.f * U, FLinearColor(1.f, 0.85f, 0.2f), 0.44f * U);
 		return false;
 	}
 	// --- LA GALASSIA ---
@@ -413,7 +452,12 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 				const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y - 2.f * U && MouseY <= Y + 46.f * U;
 				if (bSel || bHover) { DrawRect(FLinearColor(0.1f, 0.09f, 0.06f, 0.8f), X - 6.f * U, Y - 4.f * U, W + 12.f * U, 50.f * U); }
 				const int32 O = CityOwner(this, c);
-				Text(CI.Name, X, Y, O >= 0 ? SideColor(O) : WBone, 0.62f * U);
+				Text(FString::Printf(TEXT("%s%s"), *CI.Name, CI.bLanding ? TEXT("  (SBARCO)") : TEXT("")), X, Y, O >= 0 ? SideColor(O) : WBone, 0.62f * U);
+				{
+					const bool bF = EyeConquest::IsFriendly(this, c, Mine), bR = !bF && EyeConquest::IsFrontier(this, c, Mine);
+					const TCHAR* St = bF ? TEXT("TUA") : (bR ? TEXT("FRONTE") : TEXT("FUORI DAL CORRIDOIO"));
+					Text(St, X + W - TextWidth(St, 0.44f * U) - CI.NumPoints * 16.f * U - 12.f * U, Y + 4.f * U, bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : WDim), 0.44f * U);
+				}
 				FString Tr;
 				for (int32 s = 0; s < Sides; ++s) { const int32 G = Garrison(this, c, s); if (G > 0) { Tr += FString::Printf(TEXT("%s%s %d"), Tr.IsEmpty() ? TEXT("") : TEXT("  "), SideName(s), G); } }
 				Text(FString::Printf(TEXT("%s   %s"), O >= 0 ? *FString::Printf(TEXT("DEI %s"), SideName(O)) : TEXT("CONTESA"), *Tr), X, Y + 24.f * U, WDim, 0.47f * U);
@@ -431,8 +475,9 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 			const FCityInfo& CI = L->Cities[WarMapCity];
 			const bool bOurs = CityOwner(this, WarMapCity) == Mine;
 			const bool bOrdered = S->Order.IsValidIndex(Mine) && S->Order[Mine] == WarMapCity;
+			const bool bOut = !bOurs && !EyeConquest::InCorridor(this, WarMapCity, Mine);   // (Claude di Manu) il corridoio
 			Text(CI.Name, X, Y, WGold, 0.5f * U);
-			if (Button(X, Y + 26.f * U, 330.f * U, 36.f * U, bOurs ? TEXT("E' GIA' VOSTRA") : (bOrdered ? TEXT("OFFENSIVA GIA' ORDINATA") : TEXT("ORDINA L'OFFENSIVA QUI")), !bOurs && !bOrdered, SideColor(Mine)))
+			if (Button(X, Y + 26.f * U, 330.f * U, 36.f * U, bOurs ? TEXT("E' GIA' VOSTRA") : (bOut ? TEXT("FUORI DAL CORRIDOIO") : (bOrdered ? TEXT("OFFENSIVA GIA' ORDINATA") : TEXT("ORDINA L'OFFENSIVA QUI"))), !bOurs && !bOrdered && !bOut, SideColor(Mine)))
 			{
 				War->IssueOrder(EyeGeneral::Offensive, WarMapCity);
 			}

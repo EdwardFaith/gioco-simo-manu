@@ -368,6 +368,7 @@ void AEyeTerraEnemy::BeginPlay()
 	if (Team == EyeTeam::Skulls && IsHuman()) { ApplySkullLook(); }
 	// TUTTO A BLOCCHI: ogni pezzo del corpo diventa cubetti (le scatole restano solo per i colpi)
 	EyeBlocks::BlockifyActor(this, BlockRes(), true);
+	ApplyModelBody();
 	Home = GetActorLocation();
 	WanderTarget = Home;
 	Yaw = FMath::FRandRange(0.f, 360.f);
@@ -385,7 +386,7 @@ void AEyeTerraEnemy::MakeSoldier(int32 InFaction, bool bFriendly)
 	bHostileToPlayer = true;
 	bRogue = false;
 	bArmed = true;
-	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); ReBlock(); }
+	if (!Parts.IsEmpty() && IsHuman()) { ApplyFactionLook(); ReBlock(); ApplyModelBody(); }
 }
 
 float AEyeTerraEnemy::BlockRes() const
@@ -662,6 +663,8 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		if (!bAlerted) { Alert(Player->GetActorLocation()); }
 		CoverTimer = FMath::Min(CoverTimer, 0.25f);
 	}
+	// (Claude di Manu) il gioco e' violento: coi corpi veri un colpo di fucile su braccio, gamba o testa li fa saltare
+	if (bModelBody && P.bDetachable && PartIdx != Torso && D >= 18.f) { P.HP = 0.f; }
 	if (P.HP <= 0.f)
 	{
 		if (P.bDetachable)
@@ -720,6 +723,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 			continue;
 		}
 		Q.bDetached = true;
+		FlingModels(I, Dir, Force);
 		// i cubetti del pezzo spariscono (volano via come pezzi)
 		for (USceneComponent* Ch : Q.Pivot->GetAttachChildren())
 		{
@@ -1903,6 +1907,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
 	}
 	Super::Tick(DeltaSeconds);
+	if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 	if (!HasAuthority())
 	{
 		TickRemote(FMath::Min(DeltaSeconds, 0.1f));
@@ -2976,5 +2981,200 @@ void AEyeTerraEnemy::UpdateReactions(float Dt)
 	default:   // ghiaccio: fermo, un tremito di freddo
 		Body->AddRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(T * 60.f) * 0.6f));
 		break;
+	}
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) I CORPI VERI DEI SOLDATI VICINI: gli stessi modelli Blender della folla e del giocatore,
+// messi sui pezzi (busto, testa, braccia, gambe, fucile). Colpi, smembramento, sangue: tutto come prima.
+// ----------------------------------------------------------------------
+UStaticMeshComponent* AEyeTerraEnemy::ModelOn(int32 PartIdx, const TCHAR* Name, const FVector& At, const FRotator& Rot, float Scale)
+{
+	if (!Parts.IsValidIndex(PartIdx) || !Parts[PartIdx].Pivot) { return nullptr; }
+	UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
+	if (!SM) { return nullptr; }
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+	C->SetupAttachment(Parts[PartIdx].Pivot);
+	C->SetStaticMesh(SM);
+	C->SetRelativeLocationAndRotation(At, Rot);
+	C->SetRelativeScale3D(FVector(Scale));
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->ComponentTags.Add(TEXT("EyeNoBlock"));
+	C->ComponentTags.Add(TEXT("EyeModel"));
+	C->RegisterComponent();
+	return C;
+}
+
+void AEyeTerraEnemy::ApplyModelBody()
+{
+	if (!IsHuman() || !EyeTeam::IsFaction(Team) || Torso == INDEX_NONE) { return; }
+	static const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("EyeNoModelBody"));
+	if (bNoModels || !LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto"))) { return; }
+	// via quelli vecchi (MakeSoldier dopo BeginPlay rifa tutto)
+	for (const FEyeBodyPart& P : Parts)
+	{
+		if (!P.Pivot) { continue; }
+		TArray<USceneComponent*> Ch;
+		P.Pivot->GetChildrenComponents(false, Ch);
+		for (USceneComponent* C : Ch) { if (C && C->ComponentHasTag(TEXT("EyeModel"))) { C->DestroyComponent(); } }
+	}
+	ModelRings.Reset(); ModelWings.Reset(); ModelLegs.Reset();
+	bModelBody = true;
+	// i cubetti restano (nascosti) per i colpi e i buchi
+	for (const FEyeBodyPart& P : Parts)
+	{
+		if (!P.Pivot) { continue; }
+		for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); } }
+	}
+	const int32 F = GetSoldierFaction();
+	const bool bBig = Kind == EEyeEnemyKind::Brute;
+	int32 ArmIdx[2] = { INDEX_NONE, INDEX_NONE }, ForeIdx[2] = { INDEX_NONE, INDEX_NONE }, LegIdx[2] = { INDEX_NONE, INDEX_NONE }, ShinIdx[2] = { INDEX_NONE, INDEX_NONE };
+	for (int32 i = 0; i < Parts.Num(); ++i)
+	{
+		const FName N = Parts[i].Name;
+		if (N == TEXT("arm_l")) { ArmIdx[0] = i; } else if (N == TEXT("arm_r")) { ArmIdx[1] = i; }
+		else if (N == TEXT("forearm_l")) { ForeIdx[0] = i; } else if (N == TEXT("forearm_r")) { ForeIdx[1] = i; }
+		else if (N == TEXT("leg_l")) { LegIdx[0] = i; } else if (N == TEXT("leg_r")) { LegIdx[1] = i; }
+		else if (N == TEXT("shin_l")) { ShinIdx[0] = i; } else if (N == TEXT("shin_r")) { ShinIdx[1] = i; }
+	}
+	static const TCHAR* GunsN[3][2] = { { TEXT("AN_Fucile"), TEXT("AN_Mitra") }, { TEXT("AO_Fucile"), TEXT("AO_Mitra") }, { TEXT("AV_Fucile"), TEXT("AV_Mitra") } };
+	if (F == 1)
+	{
+		// I FEDELI: tre anelli d'oro attorno al nucleo-occhio, le ali, le braccia di luce. Niente gambe: fluttuano.
+		// la testa (il colpo alla testa) diventa il nucleo
+		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(FVector(0.f, 0.f, 22.f)); }
+		const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
+		const float QS[3] = { 1.f, 0.93f, 0.865f };
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (UStaticMeshComponent* R = ModelOn(Torso, TEXT("O_Cerchio"), FVector(0.f, 0.f, 22.f), Q[k].Rotator(), QS[k])) { ModelRings.Add(R); }
+		}
+		ModelOn(Head, TEXT("O_Nucleo"), FVector::ZeroVector);
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			if (UStaticMeshComponent* W = ModelOn(Torso, s > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS"), FVector(-20.f, s * 24.f, 42.f))) { ModelWings.Add(W); }
+			if (UStaticMeshComponent* W = ModelOn(Torso, s > 0 ? TEXT("O_AlaBassaD") : TEXT("O_AlaBassaS"), FVector(-20.f, s * 24.f, 14.f))) { ModelWings.Add(W); }
+		}
+		if (Weapon != INDEX_NONE)
+		{
+			ModelOn(Weapon, TEXT("O_Armi"), FVector(-22.f, -12.f, -8.f));
+			ModelOn(Weapon, GunsN[1][bBig ? 1 : 0], FVector(-6.f, -3.f, -4.f));
+		}
+		else { ModelOn(Torso, TEXT("O_Armi"), FVector(0.f, 0.f, 22.f)); }
+	}
+	else if (F == 2)
+	{
+		// I FNORD: il ragno. Corpo e addome bassi, sei zampe che camminano, la testa davanti, le braccia col fucile.
+		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(FVector(22.f, 0.f, -16.f)); }
+		ModelOn(Torso, TEXT("V_Corpo"), FVector(0.f, 0.f, -18.f));
+		ModelOn(Torso, TEXT("V_Addome"), FVector(-28.f, 0.f, -16.f));
+		ModelOn(Head, TEXT("V_Testa"), FVector::ZeroVector);
+		static const float A[3] = { 50.f, 92.f, 138.f };
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const float Ar = FMath::DegreesToRadians(A[k]);
+				if (UStaticMeshComponent* Z = ModelOn(Torso, TEXT("V_Zampa"), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -23.f), FRotator(0.f, s * A[k], 0.f))) { ModelLegs.Add(Z); }
+			}
+		}
+		if (Weapon != INDEX_NONE)
+		{
+			ModelOn(Weapon, TEXT("V_Braccia"), FVector(-22.f, -12.f, -24.f));
+			ModelOn(Weapon, GunsN[2][bBig ? 1 : 0], FVector(14.f, -7.f, -40.f));
+		}
+	}
+	else
+	{
+		// I SEGUACI: il soldato rosso, pezzo per pezzo sulle giunture (il gomito e il ginocchio si piegano davvero)
+		ModelOn(Torso, TEXT("R_Busto"), FVector::ZeroVector);
+		for (int32 s = -1; s <= 1; s += 2) { ModelOn(Torso, s > 0 ? TEXT("R_AlaD") : TEXT("R_AlaS"), FVector(-19.f, s * 9.f, 50.f)); }
+		if (Head != INDEX_NONE) { ModelOn(Head, TEXT("R_Testa"), FVector(-1.3f, 0.f, -1.2f)); }
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float S = i == 0 ? -1.f : 1.f;
+			const bool bL = i == 0;
+			ModelOn(ArmIdx[i], bL ? TEXT("R_BraccioS") : TEXT("R_Braccio"), FVector(-2.2f, -S * 1.7f, -3.9f), FRotator(0.f, 0.f, S * 7.f));
+			ModelOn(ForeIdx[i], bL ? TEXT("R_AvambraccioS") : TEXT("R_Avambraccio"), FVector(-2.2f, -S * 1.7f + S * 3.4f, -1.6f));
+			ModelOn(LegIdx[i], bL ? TEXT("R_CosciaS") : TEXT("R_Coscia"), FVector(2.7f, S * 1.1f, 5.6f));
+			ModelOn(ShinIdx[i], bL ? TEXT("R_StincoS") : TEXT("R_Stinco"), FVector(2.7f, S * 1.1f, 2.8f));
+		}
+		if (Weapon != INDEX_NONE) { ModelOn(Weapon, GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
+	}
+}
+
+void AEyeTerraEnemy::TickModelBody(float Dt)
+{
+	const float T = GetWorld()->GetTimeSeconds() + (GetUniqueID() % 97) * 0.37f;
+	const float Speed = GetVelocity().Size2D();
+	const float Run = FMath::Clamp(Speed / 350.f, 0.f, 1.f);
+	// gli anelli d'oro: girano piu' forte quando corre o spara
+	const float RingSpd = 0.6f + Run * 1.6f + (bAlerted ? 0.8f : 0.f);
+	for (int32 k = 0; k < ModelRings.Num(); ++k)
+	{
+		if (USceneComponent* R = ModelRings[k].Get()) { R->AddLocalRotation(FQuat(FVector::UpVector, Dt * RingSpd * (k == 1 ? -1.f : 1.f) * (1.f + 0.3f * k))); }
+	}
+	for (int32 k = 0; k < ModelWings.Num(); ++k)
+	{
+		USceneComponent* W = ModelWings[k].Get();
+		if (!W) { continue; }
+		const float S = (k % 2 == 0) ? (k < 2 ? 1.f : 1.f) : 1.f;
+		const bool bRight = (k / 2) == 0;
+		const float Flap = FMath::Sin(T * (2.f + Run * 5.f) + (k % 2) * 0.6f) * (7.f + Run * 16.f) * S;
+		W->SetRelativeRotation(FRotator(Flap * 0.3f, bRight ? Flap : -Flap, 0.f));
+	}
+	// le sei zampe del ragno: tre per lato a passo alterno
+	const float Amp = FMath::Clamp(Speed / 200.f, 0.f, 1.f);
+	static const float A[3] = { 50.f, 92.f, 138.f };
+	for (int32 i = 0; i < ModelLegs.Num(); ++i)
+	{
+		USceneComponent* Z = ModelLegs[i].Get();
+		if (!Z) { continue; }
+		const int32 s = i < 3 ? -1 : 1, k = i % 3;
+		const float P = WalkPhase * 2.f + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
+		const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 10.f * Amp;
+		Z->SetRelativeRotation(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f));
+	}
+	// i pezzi staccati: volano, girano, cadono e restano a terra
+	for (int32 i = FlyModels.Num() - 1; i >= 0; --i)
+	{
+		FFlyModel& M = FlyModels[i];
+		USceneComponent* C = M.C.Get();
+		if (!C) { FlyModels.RemoveAtSwap(i); continue; }
+		M.Time += Dt;
+		if (M.Time > 20.f) { C->DestroyComponent(); FlyModels.RemoveAtSwap(i); continue; }
+		if (M.Vel.IsNearlyZero()) { continue; }
+		M.Vel.Z -= 980.f * Dt;
+		const FVector From = C->GetComponentLocation(), To = From + M.Vel * Dt;
+		FHitResult H;
+		if (GetWorld()->LineTraceSingleByChannel(H, From, To - FVector(0, 0, 6.f), ECC_Visibility, FCollisionQueryParams(NAME_None, false, this)))
+		{
+			C->SetWorldLocation(H.ImpactPoint + FVector(0, 0, 4.f));
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(H.ImpactPoint, FVector(0, 0, 1), 8, 200.f, 0.5f); }
+			M.Vel = M.Vel.Size() > 300.f ? FVector(M.Vel.X * 0.3f, M.Vel.Y * 0.3f, -M.Vel.Z * 0.25f) : FVector::ZeroVector;
+			M.Spin *= 0.4f;
+			continue;
+		}
+		C->SetWorldLocation(To);
+		C->AddWorldRotation(M.Spin * Dt);
+	}
+}
+
+void AEyeTerraEnemy::FlingModels(int32 PartIdx, const FVector& Dir, float Force)
+{
+	if (!bModelBody || !Parts.IsValidIndex(PartIdx) || !Parts[PartIdx].Pivot) { return; }
+	TArray<USceneComponent*> Ch;
+	Parts[PartIdx].Pivot->GetChildrenComponents(false, Ch);
+	for (USceneComponent* C : Ch)
+	{
+		if (!C || !C->ComponentHasTag(TEXT("EyeModel")) || !C->IsVisible()) { continue; }
+		C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+		ModelRings.Remove(C); ModelWings.Remove(C); ModelLegs.Remove(C);
+		FFlyModel M;
+		M.C = C;
+		M.Vel = Dir.GetSafeNormal() * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
+		M.Spin = FRotator(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f));
+		FlyModels.Add(M);
 	}
 }

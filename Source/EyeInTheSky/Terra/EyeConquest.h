@@ -68,6 +68,13 @@ namespace EyeConquest
 		float Radius() const { return City.Radius * EyeTerra::VoxelSize; }
 		/** Fin dove arriva la battaglia (uu): case, forti, campi attorno. */
 		float BattleRadius() const { return (City.Radius + 420.f) * EyeTerra::VoxelSize; }
+		// (Claude di Manu) IL CORRIDOIO: le citta' "accanto"
+		/** Le STRADE: le citta' vicine dello stesso pianeta (grafo dei vicini relativi: nessuna citta' in mezzo). */
+		TArray<int32> Roads;
+		/** I PONTI ORBITALI (solo le citta' di sbarco): le citta' di sbarco dei pianeti vicini d'orbita. */
+		TArray<int32> Sky;
+		/** CITTA' DI SBARCO: poca contraerea, collegata ai pianeti vicini (1-2 per pianeta, le piu' piccole). */
+		bool bLanding = false;
 	};
 
 	struct FLayout
@@ -109,6 +116,38 @@ namespace EyeConquest
 	EYEINTHESKY_API int32 Garrison(const UObject* Ctx, int32 City, int32 Side);
 	/** La citta' la cui battaglia comprende questo punto (mondo); -1 nessuna. */
 	EYEINTHESKY_API int32 CityAt(const UObject* Ctx, const FVector& At, float Extra = 0.f);
+	// --- (Claude di Manu) LA GUERRA A CORRIDOIO (decisa da Manu, nota 142) ---
+	// Ogni zona del pianeta appartiene alla citta' piu' vicina. Una citta' e' AMICA se la tua parte ne tiene il palazzo
+	// del governo (o tutti i punti). Gli AIUTI (ordini, rinforzi, carri, bombardamenti, operai, incrociatore) si chiamano
+	// solo nelle zone amiche o in quelle ACCANTO a una amica (strada o ponte orbitale). Fuori: ci vai e conquisti a mano.
+	// Le fazioni IA seguono la stessa regola per le offensive.
+	/** La citta' e' amica della parte Side? */
+	EYEINTHESKY_API bool IsFriendly(const UObject* Ctx, int32 City, int32 Side);
+	/** Non amica, ma accanto a una amica (Side ci puo' mandare aiuti e offensive)? */
+	EYEINTHESKY_API bool IsFrontier(const UObject* Ctx, int32 City, int32 Side);
+	/** Amica o accanto: nel corridoio. */
+	inline bool InCorridor(const UObject* Ctx, int32 City, int32 Side) { return IsFriendly(Ctx, City, Side) || IsFrontier(Ctx, City, Side); }
+	/** Due citta' sono accanto (strada o ponte orbitale)? */
+	EYEINTHESKY_API bool AreLinked(const FLayout& L, int32 A, int32 B);
+	/** La zona (citta') di un punto del mondo: la citta' piu' vicina del pianeta; -1 nello spazio o senza citta'. */
+	EYEINTHESKY_API int32 ZoneAt(const UObject* Ctx, const FVector& At);
+	/** La distanza a terra fra due punti dello stesso pianeta (la mappa si avvolge). */
+	EYEINTHESKY_API float WrapDist2D(const FVector& A, const FVector& B);
+	/** Il passo (con l'avvolgimento) da A verso B sullo stesso pianeta: B' = A + WrapDelta(A, B). */
+	EYEINTHESKY_API FVector WrapDelta(const FVector& A, const FVector& B);
+	/** (Claude di Manu) IL FRONTE IN CAMPAGNA fra la citta' City e quella accanto Other (strada): dove sta (a terra Z = 0)
+	 *  e la direzione da City verso Other. Le trincee di chi tiene City stanno dietro (-Dir), quelle dell'altro davanti. */
+	EYEINTHESKY_API bool FrontAt(const FLayout& L, int32 City, int32 Other, FVector& OutAt, FVector& OutDir);
+	/** Si possono chiamare aiuti qui? Se no, Why dice perche' (da mostrare al giocatore). */
+	EYEINTHESKY_API bool CanCallHelp(const UObject* Ctx, const FVector& At, int32 Side, FString* Why = nullptr);
+
+	/** (Claude di Manu) LA CONTRAEREA del punto: c'e'? (Nelle citta' di sbarco solo al palazzo del governo.) */
+	EYEINTHESKY_API bool HasFlak(const FLayout& L, int32 Point);
+	/** La sua vita 0..100 (0: distrutta, o la caserma e' in rovina, o non c'e'). */
+	EYEINTHESKY_API int32 FlakHP(const UObject* Ctx, int32 Point);
+	/** Quante contraeree in piedi nella citta' sparano alla parte Side (quelle delle altre parti). */
+	EYEINTHESKY_API int32 FlakAgainst(const UObject* Ctx, int32 City, int32 Side);
+
 	/** Il punto conteso (se lo e'): nullptr se tranquillo. */
 	EYEINTHESKY_API const ::FEyeNetFront* Front(const UObject* Ctx, int32 Point);
 

@@ -600,6 +600,35 @@ void AEyeHorde::Commander(int32 City, float Dt)
 			}
 		}
 	}
+	// (Claude di Manu) I FRONTI IN CAMPAGNA: sulla strada verso ogni citta' accanto di un'altra parte, le due trincee
+	// (AEyeWar::UpdateFronts le disegna) e le squadre che le tengono e si sparano attraverso la terra di nessuno
+	float& FT = CityTimers.FindOrAdd(200000 + City);
+	if (Time >= FT)
+	{
+		FT = Time + 20.f;
+		const int32 Gov = CityGovernor(this, City);
+		for (int32 o : CI.Roads)
+		{
+			const int32 G2 = CityGovernor(this, o);
+			if (G2 == Gov) { continue; }
+			FVector Front, Dir;
+			if (!EyeConquest::FrontAt(*L, City, o, Front, Dir)) { continue; }
+			const FVector Perp(-Dir.Y, Dir.X, 0.f);
+			for (const int32 s : { Gov, G2 })
+			{
+				if (s < 0 || s >= Sides || War->TroopsIn(City, s) < SquadSize * 2) { continue; }
+				const float Off = s == Gov ? -AEyeWar::FrontBack : AEyeWar::FrontAhead;
+				const FVector Line = Front + Dir * Off;
+				int32 Near = 0;
+				for (const FUnit& U : Units) { if (U.bUsed && U.bAlive && U.Side == s && FVector::DistSquared2D(U.Pos, Line) < 4500.f * 4500.f) { ++Near; } }
+				if (Near >= SquadSize * 2) { continue; }
+				FVector At = Line + Perp * FMath::FRandRange(-1500.f, 1500.f) - Dir * (s == Gov ? 300.f : -300.f);
+				At.Z = Ground(At);
+				const int32 Q = SpawnSquad(City, (uint8)s, SquadSize, At, Front, false, false);
+				if (Q >= 0) { Squads[Q].Mode = HoldPos; Squads[Q].Goal = At; Squads[Q].GoalPoint = -1; }
+			}
+		}
+	}
 	(void)Dt;
 }
 
@@ -631,6 +660,10 @@ int32 AEyeHorde::ChoosePoint(const FSquad& Q) const
 		{
 			if (O == Q.Side) { continue; }
 			if (Pt.Kind == EPointKind::Fort) { S += 1.f; }
+			// (Claude di Manu) L'AI: le squadre si dividono i punti (due o tre per punto, non tutte sullo stesso)
+			int32 Already = 0;
+			for (const FSquad& O2 : Squads) { Already += (&O2 != &Q && O2.bUsed && O2.Side == Q.Side && O2.City == Q.City && O2.Mode == Attack && O2.GoalPoint == p) ? 1 : 0; }
+			if (Already >= 2) { S -= 0.9f * (Already - 1); }
 			if (Pt.Kind == EPointKind::Government && NotMine > 1) { S -= 1.5f; }   // il governo per ultimo
 			if (F && F->Capper == Q.Side) { S += 1.5f; }
 		}
@@ -807,6 +840,20 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 				const FLayout* L = EyeConquest::Get(this);
 				Q.Goal = L->Points[P].Feet();
 				PlanPath(Q, Q.Goal);
+				// (Claude di Manu) L'AI: L'AGGIRAMENTO. All'attacco una squadra su due non va dritta: arriva sul punto dal fianco,
+				// mentre l'altra lo tiene sotto il fuoco da davanti (a destra o a sinistra, secondo la squadra)
+				if (Q.Mode == Attack && !Q.bTanks && !Q.Leader.IsValid() && (SI % 2) == 1 && Q.Path.Num() >= 1)
+				{
+					const FVector Dir = (Q.Goal - Q.Anchor).GetSafeNormal2D();
+					if (FVector::Dist2D(Q.Goal, Q.Anchor) > 4000.f && !Dir.IsNearlyZero())
+					{
+						const float SideSign = ((SI / 2) % 2) ? 1.f : -1.f;
+						FVector Flank = Q.Goal - Dir * 1800.f + FVector(-Dir.Y, Dir.X, 0.f) * SideSign * 2600.f;
+						Flank = StreetSnap(Q.City, Flank);
+						Flank.Z = Q.Goal.Z;
+						Q.Path.Insert(Flank, FMath::Max(0, Q.Path.Num() - 1));
+					}
+				}
 			}
 		}
 	}
@@ -1658,6 +1705,61 @@ void AEyeHorde::UpdateSupports(float Dt)
 		const bool bVisualOnly = S.bVisual;
 		S.T += Dt;
 		const float K = FMath::Clamp(S.T / S.Len, 0.f, 1.f);
+		// (Claude di Manu) LA CONTRAEREA delle citta': capsule e cannoniere che scendono dove le contraeree sparano ai loro
+		// colori possono essere abbattute. Deciso una volta, uguale su tutti i computer (dal punto di partenza e dallo stato).
+		if ((S.Kind == 3 || S.Kind == 2) && S.Count == 0)
+		{
+			S.Count = 1;
+			const int32 Side = S.Kind == 3 ? (S.Faction & 15) : (S.Faction & 3);
+			const int32 City = EyeConquest::ZoneAt(this, S.To);
+			const int32 NF = City >= 0 ? EyeConquest::FlakAgainst(this, City, Side) : 0;
+			const float Chance = FMath::Min(S.Kind == 3 ? 0.75f : 0.85f, NF * (S.Kind == 3 ? 0.12f : 0.2f));
+			const uint32 H = EyeTerra::Hash(FMath::RoundToInt(S.From.X * 0.1f), FMath::RoundToInt(S.From.Y * 0.1f), 0xF1A4u + S.Kind);
+			if (NF > 0 && EyeTerra::Hash01(H) < Chance)
+			{
+				S.Count = 2;
+				S.ShotAt = S.Kind == 3 ? 0.35f + EyeTerra::Hash01(H * 7u + 1u) * 0.3f : 0.3f + EyeTerra::Hash01(H * 7u + 1u) * 0.25f;   // a che punto del volo
+			}
+		}
+		if ((S.Kind == 3 || S.Kind == 2) && S.Count == 2 && K >= S.ShotAt)
+		{
+			// ABBATTUTA: scoppia in aria, i pezzi cadono in fiamme
+			FVector P;
+			if (S.Kind == 3) { P = FMath::Lerp(S.From, S.To, K * K); }
+			else
+			{
+				const FVector Dir = (S.To - S.From).GetSafeNormal2D();
+				P = FMath::Lerp(S.From - Dir * 30000.f + FVector(0, 0, 9000.f), S.To + Dir * 30000.f + FVector(0, 0, 9000.f), K);
+				for (UStaticMeshComponent* M : Gunship) { M->SetVisibility(false); }
+			}
+			if (FX)
+			{
+				FX->Fireball(P, S.Kind == 2 ? 900.f : 420.f);
+				FX->Smoke(P, 10, S.Kind == 2 ? 900.f : 500.f, FLinearColor(0.05f, 0.05f, 0.05f), 9.f, 200.f);
+				FX->Sparks(P, FVector::DownVector, 30, FLinearColor(1.f, 0.55f, 0.2f), 2500.f);
+				FX->Flash(P, FLinearColor(1.f, 0.6f, 0.25f), 30.f, 20000.f, 0.4f);
+			}
+			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), P, 1.f, S.Kind == 2 ? 0.7f : 1.f, 60000.f); }
+			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && FVector::Dist2D(Me->GetActorLocation(), S.To) < 60000.f)
+			{
+				static float LastMsg = -100.f;
+				if (Time - LastMsg > 4.f)
+				{
+					LastMsg = Time;
+					Me->ShowMessage(S.Kind == 2 ? TEXT("LA CONTRAEREA HA ABBATTUTO LA CANNONIERA! DISTRUGGI LE TORRETTE DELLA CITTA'") : TEXT("LA CONTRAEREA ABBATTE LE CAPSULE! DISTRUGGI LE TORRETTE DELLA CITTA'"), 3.5f, true);
+				}
+			}
+			if (bAuth && !bVisualOnly && S.Kind == 3)
+			{
+				// la squadra dentro e' perduta (era gia' contata fra le truppe della citta')
+				const int32 Side = S.Faction & 15;
+				const int32 City = (S.Faction >> 4) - 1;
+				if (AEyeWar* War = AEyeWar::Get(this); War && City >= 0) { War->OnUnitLost(City, Side, S.Build >= 0 ? 0 : SquadSize); }
+				if (S.Done == 1 && PendingLeaders.Num() > 0) { PendingLeaders.RemoveAt(0); }
+			}
+			Supports.RemoveAt(i);
+			continue;
+		}
 		if (S.Kind == 3)
 		{
 			// LA CAPSULA: una scia di fuoco dal cielo, poi l'impatto e la squadra esce
@@ -2334,6 +2436,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		const TCHAR* St[3] = { TEXT("AN_"), TEXT("AO_"), TEXT("AV_") };
 		const TCHAR* Gn[5] = { TEXT("Fucile"), TEXT("Mitra"), TEXT("Razzo"), TEXT("Cecchino"), TEXT("Pistola") };
 		for (int32 s = 0; s < 3; ++s) { for (int32 g = 0; g < 5; ++g) { BI.Gun[s][g] = B->Piece(*(FString(St[s]) + Gn[g])); } }
+		Load(BI.Arm, { TEXT("RO_Braccio"), TEXT("RO_BraccioS"), TEXT("RO_Avambraccio"), TEXT("RO_AvambraccioS"), TEXT("PC_Braccio"), TEXT("PC_BraccioS"), TEXT("PC_Avambraccio"), TEXT("PC_AvambraccioS") });
 		BI.Hammer = B->Piece(TEXT("Martello"));
 		BI.Banner = B->Piece(TEXT("Stendardo"));
 	}
@@ -2352,12 +2455,13 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		const FTransform Core = FTransform(FQuat::Identity, FVector(0.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
 		for (int32 k = 0; k < 3; ++k)
 		{
-			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
+			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f) * (1.f + FMath::Clamp(U.Vel.Size2D() / 200.f, 0.f, 2.f));
 			B->Put(BI.O[0], FTransform(Q[k] * FQuat(FVector::UpVector, Spin), FVector::ZeroVector, FVector(QS[k])) * Core, L);
 		}
 		B->Put(BI.O[1], Core, L);
 		B->Put(bWorker ? BI.O[3] : BI.O[2], FTransform(FRotator(Aim * 0.6f, 0.f, 0.f)) * Core, L);
-		const float Flap = FMath::Sin(Ph * 2.1f) * 6.f;
+		const float Run = FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
+		const float Flap = FMath::Sin(Ph * (2.1f + Run * 4.f)) * (6.f + Run * 12.f);
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			B->Put(s > 0 ? BI.O[4] : BI.O[5], FTransform(FRotator(Flap * 0.5f, s * (-10.f + Flap), 0.f), FVector(-20.f, s * 24.f, 20.f)) * Core, L);
@@ -2404,29 +2508,35 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 	if (bWorker)
 	{
 		EyeBody::Legs(B, BI.Legs[0], BI.Legs[1], BI.Legs[2], BI.Legs[3], Pel, Walk, Cr, Lean, L);
-		B->Put(bRed ? BI.RO[0] : BI.P[5], Pel, L);
-		B->Put(bRed ? BI.RO[1] : BI.P[6], FTransform(FRotator(Aim * 0.3f, 0.f, 0.f), EyeBody::Collo) * Pel, L);
-		// la destra batte il martello, la sinistra pende e segue il passo
-		const float Arm = 70.f + Aim;
-		const FTransform Right = FTransform(FRotator(Arm, 0.f, 5.f), EyeBody::Spalla) * Pel;
-		B->Put(bRed ? BI.RO[2] : BI.P[3], Right, L);
-		B->Put(BI.Hammer, FTransform(FRotator(0.f, 0.f, 0.f), FVector(7.f, 0.f, -56.f)) * Right, L);
-		B->Put(bRed ? BI.RO[3] : BI.P[4], FTransform(FRotator(-Walk * 20.f, 0.f, -5.f), EyeBody::Spalla * FVector(1.f, -1.f, 1.f)) * Pel, L);
+		const FTransform Ch = EyeBody::Chest(Pel, Walk);
+		B->Put(bRed ? BI.RO[0] : BI.P[5], Ch, L);
+		B->Put(bRed ? BI.RO[1] : BI.P[6], FTransform(FRotator(Aim * 0.3f, Walk * 5.f, 0.f), EyeBody::Collo) * Ch, L);
+		// la destra alza il martello e batte piegando il gomito; la sinistra oscilla col passo
+		const int32 A0 = bRed ? 0 : 4;
+		const float Hit = FMath::Max(0.f, Aim);
+		const FTransform Hand = EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 40.f + Hit * 0.8f, 30.f + Hit * 0.6f, 8.f, L);
+		B->Put(BI.Hammer, FTransform(FVector(4.f, 0.f, -31.f)) * Hand, L);
+		EyeBody::Arm(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, -Walk * 28.f, 12.f + FMath::Max(0.f, -Walk) * 25.f, 7.f, L);
 		return;
 	}
 	if (bRed) { EyeBody::Legs(B, BI.R[2], BI.R[3], BI.R[4], BI.R[5], Pel, Walk, Cr, Lean, L); }
 	else { EyeBody::Legs(B, BI.Legs[0], BI.Legs[1], BI.Legs[2], BI.Legs[3], Pel, Walk, Cr, Lean, L); }
-	B->Put(bRed ? BI.R[0] : BI.P[0], Pel, L);
-	B->Put(bRed ? BI.R[1] : BI.P[1], FTransform(FRotator(Aim * 0.4f, 0.f, 0.f), EyeBody::Collo) * Pel, L);
-	// le braccia col fucile girano attorno alle spalle (la mira), il rinculo le spinge indietro
-	const FTransform Sh = FTransform(FRotator(Aim, 0.f, 0.f), FVector(0.f, 0.f, EyeBody::Spalla.Z)) * Pel;
+	// il busto ondeggia col passo, la testa resta dritta verso il bersaglio
+	const FTransform Ch = EyeBody::Chest(Pel, Walk);
+	B->Put(bRed ? BI.R[0] : BI.P[0], Ch, L);
+	B->Put(bRed ? BI.R[1] : BI.P[1], FTransform(FRotator(Aim * 0.4f - FMath::Abs(Walk) * 1.5f, Walk * 5.f, -Walk * 2.f), EyeBody::Collo) * Ch, L);
+	// le braccia col fucile girano attorno alle spalle (la mira); il fucile sobbalza col passo; il rinculo spinge indietro e alza la canna
+	const float Bob = FMath::Abs(Walk) * 2.f, Sway = Walk * 3.f;
+	const FTransform Sh = FTransform(FRotator(Aim + Kick * 0.9f + Bob, Walk * 5.f + Sway, 0.f), FVector(0.f, 0.f, EyeBody::Spalla.Z + Bob * 0.6f)) * Ch;
 	B->Put(bRed ? BI.R[6] : BI.P[2], FTransform(FVector(-Kick, 0.f, 0.f)) * Sh, L);
 	B->Put(BI.Gun[0][G], FTransform(EyeBody::Arma - FVector(Kick, 0.f, EyeBody::Spalla.Z)) * Sh, L);
 	if (bRed)
 	{
-		const float Flap = FMath::Sin(Ph * 1.6f) * 4.f;
-		B->Put(BI.R[7], FTransform(FRotator(0.f, Flap, 0.f), FVector(-19.f, 9.f, 50.f)) * Pel, L);
-		B->Put(BI.R[8], FTransform(FRotator(0.f, -Flap, 0.f), FVector(-19.f, -9.f, 50.f)) * Pel, L);
+		// le ali: respirano da fermi, si aprono e battono quando corre
+		const float Run = FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
+		const float Flap = FMath::Sin(Ph * (1.6f + Run * 5.f)) * (4.f + Run * 14.f);
+		B->Put(BI.R[7], FTransform(FRotator(Flap * 0.3f, Flap + Run * 10.f, 0.f), FVector(-19.f, 9.f, 50.f)) * Ch, L);
+		B->Put(BI.R[8], FTransform(FRotator(Flap * 0.3f, -Flap - Run * 10.f, 0.f), FVector(-19.f, -9.f, 50.f)) * Ch, L);
 	}
-	if (U.Kind == EyeHordeKind::Banner) { B->Put(BI.Banner, FTransform(FVector(-24.f, -10.f, 20.f)) * Pel, L); }
+	if (U.Kind == EyeHordeKind::Banner) { B->Put(BI.Banner, FTransform(FRotator(Walk * 4.f, 0.f, Walk * 3.f), FVector(-24.f, -10.f, 20.f)) * Ch, L); }
 }

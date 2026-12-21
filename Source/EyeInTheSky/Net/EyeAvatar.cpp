@@ -186,7 +186,11 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	Root = Joint(Parent, FVector::ZeroVector);
 	const bool bModels = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto")) != nullptr;
 	bMesh = false;
-	if (Faction == EyeFaction::Fnord)
+	if (Faction == EyeFaction::Fnord && bModels)
+	{
+		BuildSpiderBody();
+	}
+	else if (Faction == EyeFaction::Fnord)
 	{
 		BuildFnord();
 	}
@@ -362,6 +366,9 @@ void FEyeAvatar::Destroy()
 	Holding = nullptr; bMesh = false; ShownTwo = -1;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
 	for (int32 k = 0; k < 4; ++k) { GoldWing[k] = nullptr; }
+	Elbow[0] = Elbow[1] = nullptr;
+	for (int32 k = 0; k < 6; ++k) { SpiderLeg[k] = nullptr; }
+	bSpider = false;
 	for (int32 s = 0; s < 2; ++s) { Shoulder[s] = Hip[s] = Knee[s] = Tail[s] = Wing[s] = nullptr; }
 	for (int32 g = 0; g < 5; ++g) { Gun[g] = Muzzle[g] = nullptr; }
 	ShownGun = -1;
@@ -487,14 +494,14 @@ void FEyeAvatar::BuildFnord()
 void FEyeAvatar::BuildGuns()
 {
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
-	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (Core ? FVector(30.f, 16.f, -26.f) : FVector(14.f, 9.f, -28.f));
+	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(30.f, 16.f, -26.f) : FVector(14.f, 9.f, -28.f)));
 	static const TCHAR* Models[5] = { TEXT("Pistola"), TEXT("Fucile"), TEXT("Mitra"), nullptr, TEXT("Cecchino") };
 	for (int32 g = 0; g < 5; ++g)
 	{
 		Gun[g] = Joint(AimRoot, Hand);
 		if (bMesh && Models[g])
 		{
-			if (UStaticMeshComponent* M = Model(Gun[g], *(FString(Core ? TEXT("AO_") : TEXT("AN_")) + Models[g])))
+			if (UStaticMeshComponent* M = Model(Gun[g], *(FString(bSpider ? TEXT("AV_") : (Core ? TEXT("AO_") : TEXT("AN_"))) + Models[g])))
 			{
 				Muzzle[g] = Joint(Gun[g], FVector(M->GetStaticMesh()->GetBoundingBox().Max.X, 0.f, 2.f));
 				Gun[g]->SetVisibility(false, true);
@@ -645,6 +652,20 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !(In.Lost & ArmBit[s]), true); } }
 		}
 	}
+	// (Claude di Manu) il ragno Fnord: sei zampe, tre per lato a passo alterno, si alzano mentre vanno avanti
+	if (bSpider)
+	{
+		static const float A[3] = { 50.f, 92.f, 138.f };
+		const float Amp = FMath::Clamp(SmoothSpeed / 250.f, 0.f, 1.2f);
+		for (int32 i = 0; i < 6; ++i)
+		{
+			if (!SpiderLeg[i]) { continue; }
+			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
+			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI;
+			const float Sw = FMath::Sin(P) * 16.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 14.f * Amp + CrouchAlpha * 14.f + FMath::Sin(Breath + i) * 1.5f;
+			SpiderLeg[i]->SetRelativeRotation(FRotator(Up, sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
+		}
+	}
 	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano
 	if (Core)
 	{
@@ -731,6 +752,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
 		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, 16.f));
+		if (Elbow[s]) { Elbow[s]->SetRelativeRotation(FRotator(12.f + FMath::Max(0.f, P) * 0.5f + FMath::Sin(Breath + s) * 1.f, 0.f, 0.f)); }
 	}
 	if (ShownGun == 3 && Gun[3])
 	{
@@ -870,7 +892,12 @@ void FEyeAvatar::BuildRedBody()
 	{
 		const float Side = s == 0 ? -1.f : 1.f;
 		Shoulder[s] = Joint(AimRoot, FVector(-2.2f, Side * 20.3f, -1.9f));
-		Model(Shoulder[s], s == 0 ? TEXT("R_ManoS") : TEXT("R_Mano"));
+		// braccio e avambraccio col gomito (il braccio si apre un po' di lato come nel modello)
+		USceneComponent* Out = Joint(Shoulder[s], FVector::ZeroVector);
+		Out->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Side * 7.f)));
+		Model(Out, s == 0 ? TEXT("R_BraccioS") : TEXT("R_Braccio"));
+		Elbow[s] = Joint(Out, FVector(0.f, 0.f, -27.7f));
+		Model(Elbow[s], s == 0 ? TEXT("R_AvambraccioS") : TEXT("R_Avambraccio"));
 		Hip[s] = Joint(Root, FVector(2.7f, Side * 11.1f, 97.6f));
 		Model(Hip[s], s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia"));
 		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
@@ -899,4 +926,27 @@ void FEyeAvatar::BuildRings()
 	Neck = Joint(Root, FVector(0.f, 0.f, 150.f));   // solo per il nome sopra la testa
 	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
 	Model(AimRoot, TEXT("OC_Armi"), FVector(0.f, 0.f, -30.f));
+}
+
+// (Claude di Manu) Il Fnord coi modelli (Tools/soldati_blender.py): corpo e addome di ragno, testa davanti, sei zampe,
+// le braccia col fucile verde che girano con la mira. Lo vede cosi' anche l'amico (stesso corpo).
+void FEyeAvatar::BuildSpiderBody()
+{
+	bMesh = true;
+	bSpider = true;
+	Model(Root, TEXT("V_Corpo"), FVector(0.f, 0.f, 78.f));
+	Model(Root, TEXT("V_Addome"), FVector(-28.f, 0.f, 80.f));
+	Neck = Joint(Root, FVector(22.f, 0.f, 80.f));
+	Model(Neck, TEXT("V_Testa"));
+	static const float A[3] = { 50.f, 92.f, 138.f };
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const int32 sd = i < 3 ? -1 : 1, k = i % 3;
+		const float Ar = FMath::DegreesToRadians(A[k]);
+		SpiderLeg[i] = Joint(Root, FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), 73.f));
+		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
+		Model(SpiderLeg[i], TEXT("V_Zampa"));
+	}
+	AimRoot = Joint(Root, FVector(0.f, 0.f, 72.f));
+	Model(AimRoot, TEXT("V_Braccia"));
 }

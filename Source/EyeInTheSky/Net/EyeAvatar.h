@@ -74,6 +74,7 @@ private:
 	UStaticMeshComponent* Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void BuildRedBody();
 	void BuildRings();
+	void BuildSpiderBody();   // (Claude di Manu) il Fnord coi modelli: ragno con sei zampe
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
 	class UProceduralMeshComponent* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void LoseFX(USceneComponent* Limb, bool bArm);
@@ -107,4 +108,7 @@ private:
 	USceneComponent* Core = nullptr;           // il nucleo del Fedele
 	USceneComponent* Rings[3] = { nullptr, nullptr, nullptr };
 	USceneComponent* GoldWing[4] = { nullptr, nullptr, nullptr, nullptr };
+	USceneComponent* Elbow[2] = { nullptr, nullptr };   // il gomito del soldato rosso
+	USceneComponent* SpiderLeg[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+	bool bSpider = false;
 };

@@ -127,6 +127,23 @@ namespace EyeBody
 		return T * Root;
 	}
 
+	FTransform Chest(const FTransform& Pelvis, float Walk)
+	{
+		return FTransform(FRotator(FMath::Abs(Walk) * 1.5f, -Walk * 5.f, Walk * 2.f).Quaternion()) * Pelvis;
+	}
+
+	FTransform Arm(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, float Swing, float Elbow, float Out, const FEyeBodyLook& L)
+	{
+		const float S = bLeft ? -1.f : 1.f;
+		const FVector Sh(Spalla.X, Spalla.Y * S, Spalla.Z);
+		const FQuat QU = FRotator(Swing, 0.f, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(S * Out));
+		B->Put(Upper, FTransform(QU, Sh) * Chest, L);
+		const FTransform F(QU * FRotator(Elbow, 0.f, 0.f).Quaternion(), Sh + QU.RotateVector(FVector(0.f, 0.f, -L1)));
+		const FTransform FW = F * Chest;
+		B->Put(Fore, FW, L);
+		return FW;   // l'avambraccio: la mano e' a (0, 0, -31) qui
+	}
+
 	void Legs(UEyeBodies* B, int32 Coscia, int32 CosciaS, int32 Stinco, int32 StincoS, const FTransform& Pelvis, float Walk, float Cr, float Lean, const FEyeBodyLook& L)
 	{
 		// il bacino e' piegato in avanti di Lean: le gambe no (si aggiunge la piega al contrario)

@@ -142,6 +142,8 @@ public:
 	void SetHome(const FVector& InHome, float InRadius) { Home = InHome; HomeRadius = InRadius; bHomeSet = true; }
 	/** FRONTE DI TRINCEA: il suo posto. bHold = resta li' (al riparo, sul gradino) e spara; altrimenti ci corre
 	 *  sparando (l'assalto): arrivato, tiene la posizione. Yaw = dove guarda quando non ha nessuno da colpire. */
+	int32 DebugModels() const { TArray<USceneComponent*> All; if (GetRootComponent()) { GetRootComponent()->GetChildrenComponents(true, All); } int32 N = 0; for (USceneComponent* C : All) { N += (C && C->ComponentHasTag(TEXT("EyeModel")) && C->IsVisible()) ? 1 : 0; } return N; }
+	void DebugTearArm() { for (int32 i = 0; i < Parts.Num(); ++i) { if (Parts[i].Name == TEXT("arm_l")) { Detach(i, FVector(0, -1, 0.3f), 300.f); return; } } }
 	void SetPost(const FVector& InPost, float InYaw, bool bInHold) { Post = InPost; PostYaw = InYaw; bPost = true; bHoldPost = bInHold; bHomeSet = false; }
 	void ClearPost() { bPost = false; }
 	bool HasPost() const { return bPost; }
@@ -200,6 +202,16 @@ private:
 	/** La divisa della fazione sopra il corpo umano (elmo, corazza, emblema). */
 	void ApplyFactionLook();
 	bool bFactionLook = false;
+	/** (Claude di Manu) i corpi veri fatti in Blender sui pezzi del soldato (Seguaci rossi, Fedeli ad anelli, Fnord ragni):
+	 *  i cubetti restano nascosti per i colpi; un pezzo staccato vola via col suo modello e il sangue. */
+	void ApplyModelBody();
+	void TickModelBody(float Dt);
+	UStaticMeshComponent* ModelOn(int32 PartIdx, const TCHAR* Name, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator, float Scale = 1.f);
+	void FlingModels(int32 PartIdx, const FVector& Dir, float Force);
+	bool bModelBody = false;
+	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; };
+	TArray<FFlyModel> FlyModels;
+	TArray<TWeakObjectPtr<USceneComponent>> ModelRings, ModelWings, ModelLegs;
 	void ApplySkullLook();
 	/** La misura dei cubetti del corpo e il rifare a blocchi busto e testa (dopo la divisa). */
 	float BlockRes() const;

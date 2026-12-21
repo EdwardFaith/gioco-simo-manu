@@ -71,6 +71,7 @@ private:
 	bool bPause = false;
 	EPage Page = EPage::Main;
 	TSharedPtr<SVerticalBox> Body;
+	TSharedPtr<class SScrollBox> MainScroll;   // (Claude di Manu) la colonna che scorre
 	TSharedPtr<SVerticalBox> FoundList;
 	int32 ControlsTab = 0;   // la scheda aperta nella pagina COMANDI
 	int32 EditPowerSlot = 0;   // EDITOR DEL PERSONAGGIO: il posto (1-4) dei poteri iniziali che stai cambiando

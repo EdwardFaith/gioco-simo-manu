@@ -312,6 +312,9 @@ struct FEyeNetConquest
 	/** (Claude di Manu) IL GENERATORE DELLO SCUDO di ogni caserma, 0..100: finche' e' acceso (> 0) la caserma e' protetta
 	 *  dallo scudo e non si rompe. Si distrugge a colpi ed esplosioni; gli operai di chi la tiene lo riparano. */
 	UPROPERTY() TArray<uint8> Generators;
+	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
+	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
+	UPROPERTY() TArray<uint8> Flaks;
 	/** (Claude di Manu) I GENERALI IA: 60 per fazione (Terra/EyeAdmirals.cpp). */
 	UPROPERTY() TArray<FEyeNetGeneral> AiGenerals;
 	/** (Claude di Manu) LA STORIA: quando e' stata salvata l'ultima volta (secondi Unix). In due vince la piu' recente. */

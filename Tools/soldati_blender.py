@@ -1215,6 +1215,9 @@ def famiglie():
     for k in ("R", "P", "PC", "RC", "RO"):
         U(k + "_Mano", lambda k=k: braccio_u(get(k + "_Braccio"), get(k + "_Avambraccio")), 5000)
         U(k + "_ManoS", lambda k=k: mirror(get(k + "_Mano")), 5000)
+        # (Claude di Manu) braccio e avambraccio sinistri, per piegare il gomito nel gioco
+        U(k + "_BraccioS", lambda k=k: mirror(get(k + "_Braccio")), C[k + "_Braccio"][1] if (k + "_Braccio") in C else 2400)
+        U(k + "_AvambraccioS", lambda k=k: mirror(get(k + "_Avambraccio")), C[k + "_Avambraccio"][1] if (k + "_Avambraccio") in C else 4000)
     # armi
     for st, nm in (("n", "N"), ("o", "O"), ("v", "V")):
         for t in ("fucile", "mitra", "razzo", "cecchino", "pistola"):

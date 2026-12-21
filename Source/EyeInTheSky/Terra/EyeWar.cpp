@@ -27,7 +27,7 @@ using namespace EyeConquest;
 namespace
 {
 	constexpr float VS = VoxelSize;
-	constexpr int32 SaveVersion = 7;   // (4: le tre capitali; 5: le caserme; 6: i generatori degli scudi; 7: i generali IA e la data della storia)
+	constexpr int32 SaveVersion = 8;   // (4: le tre capitali; 5: le caserme; 6: i generatori degli scudi; 7: i generali IA e la data della storia; 8: la contraerea)
 	// ogni quanto ragiona il comando supremo (secondi)
 	constexpr float StratPeriod = 5.f;
 	// le truppe all'inizio: le citta' di casa sono ben difese, quelle dei predoni no
@@ -111,6 +111,7 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (!EyeNet::IsClient(this)) { ServerTick(Dt); }
 	else { ClientStory(Dt); }   // (Claude di Manu) la memoria in due
 	UpdateBarracks(Dt, Me);
+	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
 	UpdateNews(Me);
 	UpdateGeneral(Dt, Me);
 	UpdateTest(Dt, Me);
@@ -151,6 +152,7 @@ void AEyeWar::ServerTick(float Dt)
 	}
 	if (S.Barracks.Num() != S.Owners.Num()) { S.Barracks.Init(100, S.Owners.Num()); }
 	if (S.Generators.Num() != S.Owners.Num()) { S.Generators.Init(100, S.Owners.Num()); }   // (Claude di Manu) gli scudi
+	if (S.Flaks.Num() != S.Owners.Num()) { InitFlaks(S); }   // (Claude di Manu) la contraerea
 	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
@@ -222,6 +224,7 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	S.Owners.SetNum(L->Points.Num());
 	S.Barracks.Init(100, L->Points.Num());
 	S.Generators.Init(100, L->Points.Num());
+	InitFlaks(S);
 	S.Garrison.SetNumZeroed(L->Cities.Num() * Sides);
 	for (int32 c = 0; c < L->Cities.Num(); ++c)
 	{
@@ -322,6 +325,8 @@ int32 AEyeWar::PickTarget(const FEyeNetConquest& S, int32 F) const
 		int32 N[Sides] = { 0, 0, 0, 0 };
 		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { ++N[FMath::Clamp((int32)S.Owners[p], 0, 3)]; }
 		if (N[F] == CI.NumPoints) { continue; }
+		// (Claude di Manu) IL CORRIDOIO: le offensive solo sulle citta' accanto a quelle della fazione (strade e ponti orbitali)
+		if (!EyeConquest::IsFriendly(this, c, F) && !EyeConquest::IsFrontier(this, c, F)) { continue; }
 		// LA CAPITALE SI PRENDE PER ULTIMA: finche' chi la tiene ha un'altra citta' sul pianeta, i generali non ci vanno
 		// (i giocatori possono sempre ordinarlo dalla mappa)
 		if (CI.City.Capital < 3 && CI.City.Capital != F)
@@ -343,6 +348,17 @@ int32 AEyeWar::PickTarget(const FEyeNetConquest& S, int32 F) const
 		if (MineHere > 0 || N[F] > 0) { Score += 1.6f; }                              // si continua dove si combatte gia'
 		Score += 1.3f * N[Neutral] / FMath::Max(1, CI.NumPoints);                      // colonizzare: i predoni cedono prima
 		Score -= Foes / 350.f;
+		// (Claude di Manu) L'AI DELLE FAZIONI: dove si e' piu' forti dei difensori (la riserva conta), poche torrette
+		// (le capsule arrivano), le citta' nostre attaccate prima di tutto, e i NODI: la citta' che si prende e che
+		// tocca piu' citta' nostre (si stringe a tenaglia) o che apre la strada a piu' citta' nemiche (il corridoio avanza)
+		const int32 Strength = S.Reserve.IsValidIndex(F) ? S.Reserve[F] : 0;
+		Score += FMath::Clamp((Strength * 0.45f - Foes) / 400.f, -1.f, 1.f);
+		Score -= 0.18f * EyeConquest::FlakAgainst(this, c, F);
+		if (EyeConquest::IsFriendly(this, c, F) && Foes > MineHere) { Score += 2.2f; }   // la nostra citta' attaccata: si difende
+		int32 Ours = 0, Opens = 0;
+		for (int32 o : CI.Roads) { if (EyeConquest::IsFriendly(this, o, F)) { ++Ours; } else if (!EyeConquest::IsFrontier(this, o, F)) { ++Opens; } }
+		for (int32 o : CI.Sky) { if (!EyeConquest::IsFriendly(this, o, F)) { ++Opens; } }
+		Score += 0.35f * FMath::Max(0, Ours - 1) + 0.2f * Opens;
 		for (int32 g = 0; g < 3; ++g)
 		{
 			// i pianeti-casa delle altre fazioni: solo quando si e' forti
@@ -375,7 +391,7 @@ void AEyeWar::Strategy(FEyeNetConquest& S)
 		if (S.Order.IsValidIndex(F) && S.Order[F] >= 0)
 		{
 			const int32 C = S.Order[F];
-			if (CityOwner(this, C) == F) { S.Order[F] = -1; }
+			if (CityOwner(this, C) == F || !EyeConquest::InCorridor(this, C, F)) { S.Order[F] = -1; }   // (Claude di Manu) fuori dal corridoio: l'ordine decade
 			else
 			{
 				bool bGoing = false;
@@ -403,6 +419,55 @@ void AEyeWar::Strategy(FEyeNetConquest& S)
 			const int32 T = PickTarget(S, F);
 			if (T >= 0) { Launch(S, F, T, FMath::Clamp(S.Reserve[F] * 45 / 100, 100, 700), false); }
 		}
+	}
+	BorderWar(S);
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) LA GUERRA E' OVUNQUE: nelle citta' tranquille arrivano sempre scaramucce. Al confine (citta' accanto
+// di un'altra parte) i vicini mandano piccoli reparti lungo la strada; dentro il territorio si alzano i ribelli (predoni).
+// Piccoli: fanno combattere, non prendono le citta' da soli (per quello ci sono le offensive).
+// ----------------------------------------------------------------------
+void AEyeWar::BorderWar(FEyeNetConquest& S)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || S.Winner != 255 || S.Garrison.Num() != L->Cities.Num() * Sides) { return; }
+	int32 Raids[3] = { 0, 0, 0 };
+	for (int32 c = 0; c < L->Cities.Num(); ++c)
+	{
+		int32 Present = 0;
+		for (int32 s = 0; s < Sides; ++s) { Present += S.Garrison[c * Sides + s] > 0 ? 1 : 0; }
+		if (Present >= 2 || FMath::FRand() > 0.3f) { continue; }   // si combatte gia' (o non questa volta)
+		const int32 Gov = CityGovernor(this, c);
+		const FCityInfo& CI = L->Cities[c];
+		if (CI.City.Capital < 3) { continue; }   // le capitali no: si prendono per ultime, con le offensive vere
+		// i vicini di un'altra parte, lungo le strade
+		TArray<int32> Foes;
+		for (int32 o : CI.Roads) { const int32 G2 = CityGovernor(this, o); if (G2 != Gov) { Foes.AddUnique(G2); } }
+		int32 By = -1, Troops = 0;
+		if (Foes.Num() > 0)
+		{
+			By = Foes[FMath::RandRange(0, Foes.Num() - 1)];
+			if (By < 3)
+			{
+				if (Raids[By] >= 3 || !S.Reserve.IsValidIndex(By) || S.Reserve[By] < 80) { continue; }
+				Troops = FMath::RandRange(12, 22);
+				S.Reserve[By] -= Troops;
+				++Raids[By];
+			}
+			else { Troops = FMath::RandRange(10, 20); }   // i predoni vicini: dalle loro bande
+		}
+		else
+		{
+			// dentro il territorio: i ribelli (pochi, e non nelle capitali difese)
+			if (FMath::FRand() > 0.35f || Gov == Neutral) { continue; }
+			By = Neutral;
+			Troops = FMath::RandRange(8, 16);
+		}
+		const int32 K = c * Sides + By;
+		S.Garrison[K] = (uint16)FMath::Min(65000, (int32)S.Garrison[K] + Troops);
+		Waves.FindOrAdd(K) += Troops;
+		UE_LOG(LogTemp, Verbose, TEXT("EyeWar: scaramuccia dei %s a %s (%d)"), SideName(By), *CI.Name, Troops);
 	}
 }
 
@@ -461,6 +526,12 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 			else if (G > 100) { G = G + 10 >= 200 ? 100 : (uint8)(G + 10); }
 			else { G = (uint8)FMath::Min(100, G + 10); }
 			GenHPF.Remove(p);
+		}
+		// (Claude di Manu) e rimettono in piedi la contraerea
+		if (S.Flaks.IsValidIndex(p) && S.Flaks[p] < 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && EyeConquest::HasFlak(*L, p))
+		{
+			S.Flaks[p] = (uint8)FMath::Min(100, S.Flaks[p] + 8);
+			FlakHPF.Remove(p);
 		}
 	}
 	if (Present == 0) { return; }
@@ -521,8 +592,10 @@ void AEyeWar::SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side)
 	// (Manu) la caserma e' nuova, coi colori di chi la tiene adesso
 	if (S.Barracks.IsValidIndex(Point)) { S.Barracks[Point] = 100; }
 	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = 100; }   // (Claude di Manu) col generatore nuovo
+	if (S.Flaks.IsValidIndex(Point)) { const FLayout* FL = EyeConquest::Get(this); S.Flaks[Point] = (FL && EyeConquest::HasFlak(*FL, Point)) ? 100 : 0; }   // e la contraerea
 	BarracksHPF.Remove(Point);
 	GenHPF.Remove(Point);
+	FlakHPF.Remove(Point);
 	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; F->Count0 = F->Count1 = F->Count2 = F->Count3 = 0; }
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->OnPointCaptured(Point, Side); }
 	const FLayout* L = EyeConquest::Get(this);
@@ -634,8 +707,9 @@ FVector AEyeWar::ArrivalDir(int32 City, int32 Side) const
 		int32 N[Sides];
 		CityShares(this, c, N);
 		if (N[Side] == 0) { continue; }
-		const float D = FVector::Dist2D(L->Cities[c].Center(), CI.Center());
-		if (D < Best) { Best = D; Dir = (L->Cities[c].Center() - CI.Center()).GetSafeNormal2D(); }
+		// (Claude di Manu) il corridoio: arrivano lungo le strade (le citta' accanto contano come piu' vicine)
+		const float D = EyeConquest::WrapDist2D(L->Cities[c].Center(), CI.Center()) * (CI.Roads.Contains(c) ? 0.3f : 1.f);
+		if (D < Best) { Best = D; Dir = EyeConquest::WrapDelta(CI.Center(), L->Cities[c].Center()).GetSafeNormal2D(); }
 	}
 	if (Dir.IsNearlyZero())
 	{
@@ -685,6 +759,7 @@ void AEyeWar::Save() const
 	for (FEyeNetGeneral& G : S.AiGenerals) { Ar << G.City << G.To << G.Travel << G.Fleet << G.Wins; }
 	int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
 	Ar << Now;
+	Ar << S.Flaks;   // (8) la contraerea
 	FFileHelper::SaveArrayToFile(Ar, *SavePath());
 }
 
@@ -702,7 +777,7 @@ bool AEyeWar::LoadBytes(const TArray<uint8>& Data, FEyeNetConquest& S) const
 	FMemoryReader Ar(Data);
 	int32 V = 0, NP = 0, NG = 0;
 	Ar << V << NP << NG;
-	if ((V != SaveVersion && V != 4 && V != 5 && V != 6) || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
+	if ((V != SaveVersion && V != 4 && V != 5 && V != 6 && V != 7) || NP != L->Points.Num() || NG != L->Cities.Num() * Sides) { return false; }
 	FEyeNetConquest N;
 	Ar << N.Owners << N.Garrison << N.Reserve << N.Order << N.Clock << N.Winner;
 	int32 NO = 0;
@@ -727,6 +802,8 @@ bool AEyeWar::LoadBytes(const TArray<uint8>& Data, FEyeNetConquest& S) const
 		Ar << N.Story;
 		for (FEyeNetGeneral& G : N.AiGenerals) { if (!L->Cities.IsValidIndex(G.City)) { G.City = -1; } if (!L->Cities.IsValidIndex(G.To)) { G.To = -1; } }
 	}
+	if (V >= 8 && !Ar.IsError()) { Ar << N.Flaks; }
+	if (N.Flaks.Num() != NP) { InitFlaks(N); }
 	if (N.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(N); }
 	if (Ar.IsError() || N.Owners.Num() != NP || N.Reserve.Num() != 3 || N.Order.Num() != 3) { return false; }
 	S = N;

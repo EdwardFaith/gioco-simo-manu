@@ -96,11 +96,15 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(FMargin(110.f, 0.f, 0.f, 0.f))
+		.Padding(FMargin(110.f, 16.f, 0.f, 16.f))
 		[
 			SNew(SBox)
 			.WidthOverride_Lambda([this]() { return FOptionalSize(Page == EPage::Controls ? 1150.f : 620.f); })   // i COMANDI piu' larghi
 			[
+				// (Claude di Manu) la colonna scorre con la rotella quando non ci sta (NUOVA PARTITA su schermi bassi)
+				SAssignNew(MainScroll, SScrollBox)
+				+ SScrollBox::Slot()
+				[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
@@ -133,6 +137,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 					.Text_Lambda([this]() { UEyeSessions* S = Sessions(); return FText::FromString(S ? S->Status : FString()); })
 					.Font(Font(15)).ColorAndOpacity(Blood)
 				]
+				]
 			]
 		]
 	];
@@ -144,6 +149,7 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 		if (Me && (Me->IsRiding() || AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 4; }   // la GUIDA
 	}
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
+	if (!bPause && FParse::Param(FCommandLine::Get(), TEXT("EyeMenuNuova"))) { ShowPage(EPage::NewGame); }   // (Claude di Manu) prova: la pagina NUOVA PARTITA
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
@@ -394,9 +400,10 @@ void SEyeMenu::ShowPage(EPage P)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); Resume(); })]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), GetSetting(TEXT("Intro"), 1)); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
 		];
+		// (Claude di Manu) INDIETRO sotto: in fila con gli altri due usciva dalla colonna
+		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })];
 		break;
 
 	case EPage::Find:
@@ -635,6 +642,18 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 			FGenericPlatformMisc::RequestExit(false);
 			Step = 10;
 		}
+	}
+	// PROVA (Claude di Manu) -EyeMenuNuova: la pagina NUOVA PARTITA in cima e in fondo (scorre?), poi esce
+	static const bool bNewTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuNuova"));
+	if (bNewTest && !bPause)
+	{
+		static float NT = 0.f;
+		const float Was = NT;
+		NT += Dt;
+		if (Was < 20.f && NT >= 20.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMenuNuova_su"), true, false); }
+		if (Was < 21.f && NT >= 21.f && MainScroll.IsValid()) { MainScroll->ScrollToEnd(); UE_LOG(LogTemp, Display, TEXT("EyeMenuNuova: scorre fino a %.0f"), MainScroll->GetScrollOffsetOfEnd()); }
+		if (Was < 23.f && NT >= 23.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeMenuNuova_giu"), true, false); }
+		if (Was < 25.f && NT >= 25.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
 	// PROVA (Edward) -EyeMenuTest: foto del menu, poi il pulsante HANGAR
 	static const bool bMenuTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuTest"));

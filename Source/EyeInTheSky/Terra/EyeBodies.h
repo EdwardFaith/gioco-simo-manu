@@ -81,4 +81,8 @@ namespace EyeBody
 	EYEINTHESKY_API void Legs(UEyeBodies* B, int32 Coscia, int32 CosciaS, int32 Stinco, int32 StincoS, const FTransform& Pelvis, float Walk, float Cr, float Lean, const FEyeBodyLook& L);
 	/** Il bacino (origine dei pezzi del busto) di chi sta in piedi su Root, girato in avanti di Lean gradi. */
 	EYEINTHESKY_API FTransform Pelvis(const FTransform& Root, float Walk, float Cr, float Lean, float Big);
+	/** (Claude di Manu) il busto sopra il bacino: col passo ondeggia e gira un po' (le spalle al contrario delle anche). */
+	EYEINTHESKY_API FTransform Chest(const FTransform& Pelvis, float Walk);
+	/** Un braccio col gomito dalla spalla: Swing avanti/indietro (gradi), Elbow piega del gomito (in avanti), Out quanto si apre di lato. */
+	EYEINTHESKY_API FTransform Arm(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, float Swing, float Elbow, float Out, const FEyeBodyLook& L);
 }

@@ -138,7 +138,7 @@ Si allarga a tutto.
   - rossi: metallo e carne;
   - oro: bianco e oro, armi che fluttuano;
   - verdi: chitina e verde.
-- [ ] Mani e braccia in prima persona, diverse per fazione (zampe di ragno, guanti rossi, mani di luce).
+- [x] (2026-12-21) Mani e braccia in prima persona, diverse per fazione (zampe di ragno, guanti rossi, mani di luce); anche le gambe.
 - [ ] Oggetti di citta': auto bruciate, insegne, schermi, lampioni, barricate, bozzoli, anelli caduti.
 
 ## 5. ANIMAZIONI
@@ -157,12 +157,12 @@ Si allarga a tutto.
   salto del tutorial; menu nella casa diroccata (`EyeMissions`, `EyeMenu`, `EyeGeneral`).
 - [ ] Editor del corpo in gioco, diverso per fazione (`Net/EyeCharPreview`).
 - [ ] Editor della nave fatto come l'editor delle armi.
-- [ ] Movimento per fazione:
+- [x] (2026-12-21: piu' rampino di ragnatela, volo a 7 m e due armi senza mira, picchiata col buco; tasto J) Movimento per fazione:
   - agenti dell'Occhio che planano e saltano altissimo;
   - Fnord e ragni che si arrampicano sui muri;
   - angeli che fluttuano.
 - [ ] Combattimento: piu' pesante e spettacolare (immagini 01, 15: tante armi che sparano insieme).
-- [ ] Guerra per conquistare il sistema solare (`EyeWar`, `EyeConquest`, `EyeArmy`) dentro le citta' infinite.
+- [x] (2026-12-21: guerra a corridoio, contraerea, fronti con trincee, IA migliore) Guerra per conquistare il sistema solare (`EyeWar`, `EyeConquest`, `EyeArmy`) dentro le citta' infinite.
 - [~] (Claude di Manu, 2026-12-20: fatti EyeHorde ed EyeCitizens, manca EyeTerraEnemy) Nemici e unita' di ogni fazione coi modelli nuovi (`EyeTerraEnemy`, `EyeHorde`, `EyeCitizens`).
 
 ## 7. EFFICIENZA (citta' infinite = tanta roba)

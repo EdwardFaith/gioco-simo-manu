@@ -21,6 +21,7 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeSkyWar.h"
 #include "Space/EyeSpacePirates.h"
 #include "EngineUtils.h"
 #include "Terra/EyeTerraBase.h"
@@ -358,7 +359,9 @@ namespace
 	// gli operai nemici.
 	// ------------------------------------------------------------------
 	constexpr float GenSide = 1350.f;       // il generatore e la contraerea: ai due fianchi della caserma (cm, per la scala)
-	constexpr float FlakRange = 32000.f;    // la contraerea spara alle navi entro 320 m
+	constexpr float FlakRange = 45000.f;    // la contraerea spara alle navi entro 450 m (Claude di Manu: prima 320)
+	constexpr float FlakCapRange = 150000.f;   // e agli incrociatori (grandi, alti 400 m) entro 1,5 km dallo scafo
+	float FlakMax(const FPoint& Pt) { return Pt.BarracksMaxHP() * 0.25f; }
 	constexpr float ShieldRX = 1150.f, ShieldRZ = 1950.f;
 
 	float GenMax(const FPoint& Pt) { return Pt.BarracksMaxHP() * 0.35f; }
@@ -413,6 +416,16 @@ namespace
 			P.Box(460, Sy * 65, 300, 40, 55, 55, Glow, 3.f, 0);
 		}
 		P.Box(-120, 0, 330, 60, 160, 90, Dark, 0.f, 3);   // il radar dietro
+	}
+
+	/** (Claude di Manu) La contraerea distrutta: la torretta sventrata, i cannoni spezzati, nera di fumo. */
+	void BreakFlak(UEyeBlockMesh* M)
+	{
+		TArray<FIntVector> Gone;
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { if (It.Key.Z > 4 && Rnd01(It.Key.X, It.Key.Y, It.Key.Z, 91u) > (It.Key.X > 8 ? 0.1f : 0.35f)) { Gone.Add(It.Key); } }
+		for (const FIntVector& K : Gone) { M->Cells.Remove(K); }
+		for (TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { It.Value.Emissive = 0.f; }
+		M->Scorch(0.7f);
 	}
 
 	/** Lo scudo: una cupola di linee d'energia attorno alla caserma (cubetti da 1 m accesi, un reticolo). */
@@ -527,10 +540,46 @@ void AEyeWar::DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int
 	UE_LOG(LogTemp, Display, TEXT("EyeBarracks: generatore spento alla caserma %s (punto %d), da %d"), *Pt.Name, Point, BySide);
 }
 
+// (Claude di Manu) LA CONTRAEREA: si rompe da sola (colpi, razzi, esplosioni, i soldati attorno); la rifanno gli operai
+void AEyeWar::InitFlaks(FEyeNetConquest& S) const
+{
+	const FLayout* L = EyeConquest::Get(this);
+	S.Flaks.Init(100, S.Owners.Num());
+	if (!L || L->Points.Num() != S.Owners.Num()) { return; }
+	for (int32 p = 0; p < S.Flaks.Num(); ++p) { if (!EyeConquest::HasFlak(*L, p)) { S.Flaks[p] = 0; } }
+}
+
+void AEyeWar::DamageFlak(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Points.IsValidIndex(Point) || !S.Flaks.IsValidIndex(Point) || !S.Barracks.IsValidIndex(Point) || S.Barracks[Point] == 0 || Damage <= 0.f) { return; }
+	const int32 Own = S.Owners[Point];
+	if (BySide == Own || S.Flaks[Point] == 0) { return; }
+	const FPoint& Pt = L->Points[Point];
+	const float Max = FlakMax(Pt);
+	float& HP = FlakHPF.FindOrAdd(Point, Max * S.Flaks[Point] / 100.f);
+	HP -= Damage;
+	if (HP > 0.f)
+	{
+		S.Flaks[Point] = (uint8)FMath::Clamp(FMath::CeilToInt(HP / Max * 100.f), 1, 100);
+		return;
+	}
+	S.Flaks[Point] = 0;
+	FlakHPF.Remove(Point);
+	if (BySide >= 0 && BySide < Sides)
+	{
+		if (FEyeNetCityRound* R = S.Rounds.FindByPredicate([&Pt](const FEyeNetCityRound& X) { return X.City == Pt.City; }); R && R->Left > 0.f) { R->Score(BySide) += 120; }
+	}
+	const int32 Left = EyeConquest::FlakAgainst(this, Pt.City, BySide >= 0 && BySide < 3 ? BySide : (Own == 0 ? 1 : 0));
+	Announce(FString::Printf(TEXT("DISTRUTTA LA CONTRAEREA %s DEI %s! (NE RESTANO %d IN CITTA')"), *Pt.Name, SideName(Own), Left), Pt.BarracksFeet(), L->Cities[Pt.City].BattleRadius() + 30000.f);
+	UE_LOG(LogTemp, Display, TEXT("EyeBarracks: contraerea distrutta alla caserma %s (punto %d), da %d"), *Pt.Name, Point, BySide);
+}
+
 void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 {
 	FEyeNetConquest* S = BarrState(this);
 	if (!S || !S->Owners.Num()) { return; }
+	if (Point & FlakBit) { DamageFlak(*S, Point & ~FlakBit, FMath::Min(Damage, 600.f), BySide); return; }   // (Claude di Manu) la contraerea
 	if (Point & GenBit) { DamageGenerator(*S, Point & ~GenBit, FMath::Min(Damage, 600.f), BySide); return; }   // (Claude di Manu) il generatore
 	DamageBarracks(*S, Point, FMath::Min(Damage, 600.f), BySide);
 }
@@ -562,6 +611,14 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 		if (D > Reach) { continue; }
 		DamageGenerator(*S, p, Damage * 2.f * (1.f - D / Reach), -1);
 	}
+	// (Claude di Manu) e le contraeree (anche loro fuori dalla cupola)
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+	{
+		const float D = FMath::Max(0.f, FVector::Dist(Center, FlakFeet(p) + FVector(0.f, 0.f, 250.f)) - 250.f);
+		const float Reach = Radius * 2.f + 100.f;
+		if (D > Reach) { continue; }
+		DamageFlak(*S, p, Damage * 2.f * (1.f - D / Reach), -1);
+	}
 }
 
 void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
@@ -589,6 +646,18 @@ void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
 			{
 				if (bShield) { DamageGenerator(S, p, FMath::Min(Push, 40.f) * 4.f * Dt, Best); }
 				else { DamageBarracks(S, p, FMath::Min(Push, 40.f) * 5.f * Dt, Best); }
+				DamageFlak(S, p, FMath::Min(Push, 40.f) * 2.f * Dt, Best);   // (Claude di Manu) e la contraerea
+			}
+			// (Claude di Manu) gli operai rimettono in piedi anche la contraerea (dopo il generatore)
+			if (S.Flaks.IsValidIndex(p) && S.Flaks[p] < 100 && EyeConquest::HasFlak(*L, p) && Wo[Own] > 0 && Att <= Fi[Own] + 2 && S.Generators.IsValidIndex(p) && S.Generators[p] == 100)
+			{
+				const float Max = FlakMax(Pt);
+				float& HP = FlakHPF.FindOrAdd(p, Max * S.Flaks[p] / 100.f);
+				HP = FMath::Min(Max, HP + Max * 0.006f * FMath::Min(Wo[Own], 8) * Dt);
+				const uint8 Was = S.Flaks[p];
+				S.Flaks[p] = (uint8)FMath::Clamp(FMath::CeilToInt(HP / Max * 100.f), 1, 100);
+				if (S.Flaks[p] >= 100) { FlakHPF.Remove(p); }
+				if (Was == 0) { Announce(FString::Printf(TEXT("GLI OPERAI DEI %s RIMETTONO IN PIEDI LA CONTRAEREA %s"), SideName(Own), *Pt.Name), Pt.BarracksFeet(), CI.BattleRadius() + 30000.f); }
 			}
 			// I RIPARATORI: gli operai di chi la tiene, attorno, riparano il generatore (se i nemici non sono troppi)
 			if (S.Barracks[p] > 0 && S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && Wo[Own] > 0 && Att <= Fi[Own] + 2)
@@ -688,6 +757,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 		if (V.Mesh->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key; }
 		// (Claude di Manu) il generatore acceso: il punto col segno GenBit
 		if (V.Gen && V.GenMode == 0 && V.Gen->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | GenBit; }
+		// (Claude di Manu) la contraerea in piedi: col segno FlakBit
+		if (V.Flak && V.FlakMode == 0 && V.Flak->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | FlakBit; }
 	}
 	if (OutPoint < 0) { return false; }
 	OutHit = Start + Dir * Best;
@@ -700,11 +771,13 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	if (!W) { return; }
 	// subito: le schegge e un buchetto nel muro (il danno vero lo decide chi ospita)
 	const bool bGen = (Point & GenBit) != 0;
-	const int32 P = Point & ~GenBit;
-	const bool bShielded = !bGen && EyeConquest::IsShielded(Ctx, P);
+	const bool bFlak = (Point & FlakBit) != 0;
+	const int32 P = Point & ~(GenBit | FlakBit);
+	const bool bShielded = !bGen && !bFlak && EyeConquest::IsShielded(Ctx, P);
 	if (FBarracksVis* V = W->BarracksVis.Find(P))
 	{
-		if (bGen) { if (V->Gen) { V->Gen->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
+		if (bFlak) { if (V->Flak) { V->Flak->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
+		else if (bGen) { if (V->Gen) { V->Gen->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
 		else if (!bShielded && V->Mesh) { V->Mesh->Blast(At, Damage > 60.f ? 70.f : 30.f, true); }
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx))
@@ -919,10 +992,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		V.Gen->Rebuild();
 		if (V.GenStyle != Style)
 		{
-			V.Flak->Cells.Reset();
-			PaintFlak(V.Flak, Style);
-			V.Flak->Rebuild();
-			V.FlakYaw = Pt.BarracksYaw;
+			V.FlakMode = -1;   // (Claude di Manu) la contraerea si ridipinge sotto, col suo stato
 			V.Shield->Cells.Reset();
 			PaintShield(V.Shield, Style, Scale);
 			V.Shield->Rebuild();
@@ -945,14 +1015,34 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		V.GenStyle = Style;
 	}
 	V.Gen->SetVisibility(true);
-	V.Flak->SetVisibility(true);
+	// (Claude di Manu) LA CONTRAEREA: in piedi o distrutta (si rompe da sola)
+	const bool bFlakHere = EyeConquest::HasFlak(*L, p);
+	const int32 FMode = EyeConquest::FlakHP(this, p) > 0 ? 0 : 1;
+	if (bFlakHere && V.FlakMode != FMode)
+	{
+		const int32 WasF = V.FlakMode;
+		V.Flak->Cells.Reset();
+		PaintFlak(V.Flak, Style);
+		if (FMode == 1) { BreakFlak(V.Flak); }
+		V.Flak->Rebuild();
+		if (WasF < 0) { V.FlakYaw = Pt.BarracksYaw; }
+		const FVector FC = FlakFeet(p) + FVector(0.f, 0.f, 300.f);
+		if (WasF == 0 && FMode == 1 && FX)
+		{
+			FX->Fireball(FC, 420.f);
+			FX->Smoke(FC, 8, 500.f, FLinearColor(0.05f, 0.05f, 0.05f), 8.f, 120.f);
+			if (Sfx) { Sfx->Play(TEXT("explosion_near"), FC, 1.f, 0.9f, 12000.f); }
+		}
+		V.FlakMode = FMode;
+	}
+	V.Flak->SetVisibility(bFlakHere);
 	// lo scudo: acceso col generatore; sfarfalla quando il generatore e' quasi rotto
 	bool bShow = GMode == 0;
 	if (bShow && GHP < 30) { bShow = FMath::FRand() > 0.3f; }
 	if (bShow != V.bShieldOn) { V.Shield->SetVisibility(bShow); V.bShieldOn = bShow; }
 
 	// LA CONTRAEREA: spara alla nave che guida il giocatore di questo computer, se e' di un'altra fazione
-	if (!V.Flak) { return; }
+	if (!V.Flak || !bFlakHere || V.FlakMode != 0) { return; }
 	AEyeWingShip* WS = Me ? AEyeWingShip::PilotedBy(Me) : nullptr;
 	AEyeTerraBase* HB = AEyeTerraBase::Get(this);
 	FVector Tgt = FVector::ZeroVector;
@@ -977,8 +1067,33 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		}
 		if (ShipTgt) { Tgt = ShipTgt->GetCenter(); bHas = true; bFoe = true; }
 	}
+	// (Claude di Manu) e agli INCROCIATORI delle altre fazioni sopra la citta' (chi ospita: i buchi vanno in rete da soli)
+	int32 CapTgt = -1;
+	AEyeSkyWar* SkyW = (!bHas && !EyeNet::IsClient(this) && Own >= 0 && Own < 3) ? AEyeSkyWar::Get(this) : nullptr;
+	if (SkyW)
+	{
+		float BestD = FlakCapRange;
+		for (int32 i = 0; i < SkyW->NumCapitals(); ++i)
+		{
+			if (SkyW->GetCapitalSide(i) == Own || SkyW->IsCapitalSinking(i)) { continue; }
+			const FVector D = SkyW->GetCapitalCenter(i) - Base;
+			const float Dist = D.Size() - SkyW->GetCapitalLength(i) * 0.4f;
+			if (D.Z < 800.f || Dist > BestD) { continue; }
+			BestD = Dist;
+			CapTgt = i;
+		}
+		if (CapTgt >= 0)
+		{
+			// mira a un punto dello scafo (non sempre al centro: i colpi lo bucano dappertutto)
+			const FTransform X = SkyW->GetCapitalTransform(CapTgt);
+			const float HalfL = SkyW->GetCapitalLength(CapTgt) * 0.45f;
+			Tgt = SkyW->GetCapitalCenter(CapTgt) + X.GetUnitAxis(EAxis::X) * FMath::FRandRange(-HalfL, HalfL);
+			bHas = true;
+			bFoe = true;
+		}
+	}
 	const FVector To = Tgt - Base;
-	if (!bHas || !bFoe || To.Size() > FlakRange || To.Z < 800.f)
+	if (!bHas || !bFoe || To.Size() > (CapTgt >= 0 ? FlakCapRange + 40000.f : FlakRange) || To.Z < 800.f)
 	{
 		V.FlakYaw += Dt * 6.f;   // gira piano, cerca
 		V.Flak->SetWorldRotation(FRotator(0.f, V.FlakYaw, 0.f));
@@ -987,7 +1102,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	V.FlakYaw = FMath::FixedTurn(V.FlakYaw, To.Rotation().Yaw, 140.f * Dt);
 	V.Flak->SetWorldRotation(FRotator(0.f, V.FlakYaw, 0.f));
 	V.FlakWarnT -= Dt;
-	if (V.FlakWarnT <= 0.f && !ShipTgt)
+	if (V.FlakWarnT <= 0.f && !ShipTgt && CapTgt < 0)
 	{
 		V.FlakWarnT = 15.f;
 		Me->ShowMessage(FString::Printf(TEXT("CONTRAEREA DEI %s! ALLONTANATI, O FAI CADERE LA CASERMA %s"), SideName(Own), *Pt.Name), 3.f, true);
@@ -998,7 +1113,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	const FVector Muzzle = V.Flak->GetComponentTransform().TransformPosition(FVector(480.f, 0.f, 300.f));
 	// la granata scoppia vicino alla nave: piu' e' lontana, piu' sbaglia
 	const float D = To.Size();
-	const FVector Burst = Tgt + FMath::VRand() * FMath::FRandRange(0.f, 350.f + D * 0.035f);
+	const FVector Burst = Tgt + FMath::VRand() * FMath::FRandRange(0.f, CapTgt >= 0 ? 600.f : 350.f + D * 0.035f);
 	if (FX)
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), 10.f, 1200.f, 0.1f);
@@ -1015,11 +1130,13 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		FX->Smoke(Burst, 2, 520.f, FLinearColor(0.04f, 0.04f, 0.04f), 5.f, 0.f);
 	}
 	if (Sfx) { Sfx->Play(TEXT("flak"), Burst, 0.8f, FMath::FRandRange(0.85f, 1.15f), 20000.f); }
-	if (FVector::Dist(Burst, Tgt) < 700.f)
+	if (CapTgt >= 0 && SkyW) { SkyW->OnExplosion(Burst, 260.f); }   // (Claude di Manu) le granate sullo scafo dell'incrociatore lo bucano
+	else if (FVector::Dist(Burst, Tgt) < 700.f)
 	{
+		// (Claude di Manu) piu' forte di prima: atterrare in una citta' nemica senza prima rompere le contraeree e' difficile
 		if (ShipTgt) { ShipTgt->TakeHit(Burst, 30.f, 220.f, this); }
-		else if (WS) { WS->TakeHit(8.f, Burst); }
-		else if (HB && HB->IsShipOwner()) { HB->DamageShip(4.f, Burst); }
+		else if (WS) { WS->TakeHit(13.f, Burst); }
+		else if (HB && HB->IsShipOwner()) { HB->DamageShip(7.f, Burst); }
 	}
 }
 
