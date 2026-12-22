@@ -1,4 +1,5 @@
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyeSkyCraft.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWingShip.h"
@@ -504,6 +505,7 @@ void AEyeSpaceHazards::SpawnPatrolAt(int32 Faction, bool bAmbush, const FShipT& 
 		F.Faction = (uint8)Faction;
 		F.Phase = i * 1.3f;
 		F.Mesh = MakeFighterMesh(Faction);
+		Dress(F);
 		F.NetId = NextNetId++;
 		F.Target = T.Pid;
 		Fighters.Add(F);
@@ -628,6 +630,7 @@ void AEyeSpaceHazards::SyncFighters(float Dt)
 			FFighter Nf;
 			Nf.Pos = N.Pos; Nf.Vel = N.Vel; Nf.HP = 4.f; Nf.FireT = 0.f; Nf.Faction = N.Faction; Nf.Phase = N.Id * 1.3f;
 			Nf.Mesh = MakeFighterMesh(N.Faction);
+			Dress(Nf);
 			Nf.NetId = N.Id; Nf.bPuppet = true; Nf.NetPos = N.Pos; Nf.LastRecv = N.Pos;
 			F = &Fighters.Add_GetRef(Nf);
 			if (N.Target == MyId && !bHadMine) { NewFaction = N.Faction; }
@@ -685,6 +688,7 @@ void AEyeSpaceHazards::NetApplyHit(int32 Id, const FVector& At, bool bKill)
 		FFighter& F = Fighters[i];
 		if (F.NetId != Id) { continue; }
 		if (F.Mesh) { F.Mesh->Blast(At, 200.f, true); }
+		HitCraft(F, At);
 		if (bKill)
 		{
 			Burst(F.Pos, 900.f);
@@ -705,6 +709,7 @@ void AEyeSpaceHazards::HitFighter(int32 i, const FVector& P, bool bByLocal)
 	F.HP -= 1.f;
 	for (FFighter& Other : Fighters) { if (Other.Faction == F.Faction) { Other.bAngry = true; } }   // colpito: ora la pattuglia risponde
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 20, FLinearColor(1.f, 0.7f, 0.3f), 2000.f); }
+	HitCraft(F, P);
 	if (F.Mesh) { F.Mesh->Blast(P, 200.f, true); }   // un buco vero nello scafo: i cubetti saltano via
 	const bool bKill = F.HP <= 0.f || (F.Mesh && F.Mesh->Intact() < 0.45f);
 	if (EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_FighterHit(F.NetId, P, bKill); } }
@@ -796,12 +801,26 @@ UEyeBlockMesh* AEyeSpaceHazards::MakeFighterMesh(int32 Faction)
 	return M;
 }
 
+void AEyeSpaceHazards::Dress(FFighter& F)
+{
+	const int32 Side = F.Faction == EyeFaction::Faithful ? 1 : (F.Faction == EyeFaction::Fnord ? 2 : 0);
+	if (EyeSkyCraft::Fighter(this, F.Mesh, Side, 1.f, F.Craft)) { EyeSkyCraft::HideBlocks(F.Mesh); }
+}
+
+void AEyeSpaceHazards::HitCraft(FFighter& F, const FVector& At)
+{
+	EyeSkyCraft::Hit(F.Craft, nullptr, At, 200.f, F.Vel);
+	// nello spazio i pezzi staccati non cadono: scoppiano e basta
+	for (EyeRobot::FPart& P : F.Craft.Parts) { if (P.bFalling) { P.bFalling = false; if (P.C) { P.C->SetVisibility(false); } } }
+}
+
 void AEyeSpaceHazards::DropFighter(int32 i, bool bBoom)
 {
 	if (!Fighters.IsValidIndex(i))
 	{
 		return;
 	}
+	EyeSkyCraft::Destroy(Fighters[i].Craft);
 	if (UEyeBlockMesh* M = Fighters[i].Mesh)
 	{
 		if (bBoom) { M->Blast(Fighters[i].Pos, 900.f, true); }   // i cubetti volano via
@@ -817,9 +836,11 @@ void AEyeSpaceHazards::ClearFighters()
 
 void AEyeSpaceHazards::DrawFighters()
 {
-	for (const FFighter& F : Fighters)
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	for (FFighter& F : Fighters)
 	{
 		if (!F.Mesh) { continue; }
+		EyeRobot::Tick(F.Craft, Dt, this);
 		const FRotator R(F.Vel.Rotation().Pitch, F.Vel.Rotation().Yaw, FMath::Sin(Time * 2.f + F.Phase) * 30.f);
 		F.Mesh->SetWorldLocationAndRotation(F.Pos, R);
 	}

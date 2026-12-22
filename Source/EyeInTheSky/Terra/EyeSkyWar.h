@@ -14,6 +14,7 @@
 #include "Terra/EyeGiantNet.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCruiserParts.h"
+#include "Terra/EyeRobotParts.h"
 #include "Terra/EyeCruiserInside.h"
 #include "EyeSkyWar.generated.h"
 
@@ -36,6 +37,7 @@ struct FEyeFighter
 	bool bLow = false;       // passaggio radente
 	float SmokeTimer = 0.f;
 	float HP = 5.f;          // (Edward) colpi che regge prima di cadere
+	EyeRobot::FSet Craft;    // (Claude di Simo) il modello della fazione (Terra/EyeSkyCraft)
 };
 
 struct FEyeShell
@@ -88,6 +90,8 @@ struct FEyeCapital
 	FVector Launch = FVector::ZeroVector;
 	FVector Landing = FVector::ZeroVector;
 	USceneComponent* Capsule = nullptr;
+	UStaticMeshComponent* Pods[2] = { nullptr, nullptr };   // (Claude di Simo) la capsula del soldato, la cassa del mezzo
+	float PodHP = 3.f;
 	// (Claude di Manu) IL PONTE: quando ci sei vicino l'incrociatore si raddrizza (prua lungo X) e la sua sovrastruttura
 	// (l'interno, Space/EyeSpacePirates) si posa sul dorso; i cubetti dello scafo che la toccano si tolgono (e tornano dopo)
 	bool bDeck = false;
@@ -131,6 +135,7 @@ struct FEyeLander
 	float DropTimer = 0.f;
 	float DustTimer = 0.f;
 	float HP = 10.f;        // (Edward) cannonate/razzi (1 l'una) o fucilate (0,1 l'una)
+	EyeRobot::FSet Craft;   // (Claude di Simo) il modello della fazione (Terra/EyeSkyCraft)
 };
 
 UCLASS()
@@ -228,6 +233,9 @@ private:
 	void UpdateCapitals(float Dt, const FVector& Center, const FVector& PlayerPos);
 	void UpdateLanders(float Dt, const FVector& PlayerPos);
 	void UpdateCargo(float Dt);
+	void UpdateCraft(float Dt, const FVector& PlayerPos);
+	/** Il centro della capsula in volo; OutR 0 = non c'e'. */
+	FVector PodCenter(const FEyeCapital& C, float& OutR) const;
 	void ShowCapsule(FEyeCapital& C, bool bOn, const FVector& At);
 	UStaticMeshComponent* Cyl(USceneComponent* Parent, const FVector& Loc, float Len, float Dia, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, float Metal = 0.6f);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& Color, float Emissive = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"), float Metal = 0.6f);
@@ -297,6 +305,7 @@ private:
 	void UpdateLift(float Dt, class AEyeSurvivor* P);
 	float BestDeckX(const FEyeCapital& C, const UEyeBlockMesh* M, float HalfX, float HalfY, float Height) const;
 	void SolidTest(float Dt, class AEyeSurvivor* Me);
+	void CraftTest(float Dt, class AEyeSurvivor* Me);   // Terra/EyeSkyCraft.cpp
 	float LiftCool = 0.f;
 	float LiftHint = 0.f;
 	void UpdateSeats(float Dt, class AEyeSurvivor* P);

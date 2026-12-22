@@ -1,5 +1,6 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
+#include "Terra/EyeSkyCraft.h"
 #include "Terra/EyeVehicle.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeConquest.h"
@@ -91,62 +92,45 @@ USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
+	// (Claude di Simo) LA FORMA PER I COLPI: segue i modelli di Blender (Terra/EyeSkyCraft), che si vedono al suo posto
 	const FLinearColor C = HullOf(Side);
-	const FLinearColor Dark = C * 0.35f;
-	const FLinearColor Trim = Side == 0 ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor(0.75f, 0.55f, 0.18f);
-	const FLinearColor Glow = Side == 0 ? FLinearColor(1.f, 0.4f, 0.12f) : FLinearColor(0.5f, 0.85f, 1.f);
-	const FLinearColor Glass(0.05f, 0.08f, 0.1f);
-	if (Side == 0)
+	const FLinearColor Glow = ShotOf(Side);
+	auto Ball = [&](const FVector& L, const FVector& S, const FRotator& Rt = FRotator::ZeroRotator) { Box(R, L, S, C, 0.f, Rt, TEXT("Sphere")); };
+	if (Side == 1)
 	{
-		// I ROSSI: caccia da sfondamento, fusoliera tonda, ali a freccia rovescia, due motori enormi
-		Cyl(R, FVector(0, 0, 0), 2400.f, 360.f, C, 0.f, FRotator::ZeroRotator, 0.7f);
-		Box(R, FVector(1500, 0, 0), FVector(360, 360, 700), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));                  // il muso
-		Box(R, FVector(1980, 0, 0), FVector(30, 30, 500), Trim, 0.f, FRotator(-90, 0, 0), TEXT("Cylinder"));               // la sonda
-		Box(R, FVector(520, 0, 170), FVector(560, 220, 180), Glass, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);     // la cupola
-		Box(R, FVector(560, 0, 200), FVector(300, 120, 60), Glow, 3.f, FRotator::ZeroRotator, TEXT("Sphere"));             // il pilota acceso
+		Ball(FVector(300, 0, 0), FVector(4000, 900, 700));
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			Box(R, FVector(-250, s * 1050.f, -30), FVector(1000, 1800, 70), C, 0.f, FRotator(0, s * (Variant ? 18.f : 28.f), s * -3.f));   // l'ala
-			Box(R, FVector(-560, s * 1850.f, -60), FVector(500, 90, 90), Trim, 0.f);                                         // il cannone in punta
-			Cyl(R, FVector(-220, s * 1850.f, -60), 520.f, 40.f, Trim);
-			Box(R, FVector(-1150, s * 520.f, 120), FVector(420, 900, 50), Dark, 0.f, FRotator(0, s * -15.f, s * 12.f));    // l'impennaggio
-			Cyl(R, FVector(-800, s * 300.f, -40), 1500.f, 300.f, Dark, 0.f, FRotator::ZeroRotator, 0.8f);                  // il motore
-			Cyl(R, FVector(-1580, s * 300.f, -40), 80.f, 250.f, Glow, 30.f);                                                // l'ugello acceso
-			Box(R, FVector(-1800, s * 300.f, -40), FVector(240, 240, 600), Glow, 12.f, FRotator(90, 0, 0), TEXT("Cone"));   // la fiamma
+			Ball(FVector(-300, s * 460.f, 0), FVector(2200, 420, 420));
+			Box(R, FVector(-900, s * 1500.f, 300), FVector(1300, 2100, 260), C, 0.f, FRotator(0, s * 14.f, s * -8.f));     // l'ala di luce
+			Box(R, FVector(-1360, s * 460.f, 500), FVector(420, 90, 800), C, 0.f, FRotator(0, 0, s * 33.f));
+			Box(R, FVector(-1320, s * 420.f, -480), FVector(380, 90, 720), C, 0.f, FRotator(0, 0, s * -30.f));
 		}
-		Box(R, FVector(-1100, 0, 420), FVector(520, 50, 560), Dark, 0.f, FRotator(-28, 0, 0));
-		Box(R, FVector(-100, 0, -230), FVector(900, 120, 120), Trim, 0.f);                                                     // la bomba sotto
-	}
-	else if (Side == 1)
-	{
-		// LE OSSA: intercettori celesti, a disco e lama, oro e bianco, senza giunture
-		Box(R, FVector(0, 0, 0), FVector(2200, 2200, 300), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.4f);                 // il disco
-		Box(R, FVector(0, 0, 0), FVector(2300, 2300, 70), Trim, 2.f, FRotator::ZeroRotator, TEXT("Cylinder"), 1.f);              // l'anello d'oro
-		Box(R, FVector(300, 0, 150), FVector(700, 500, 300), Glass, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.9f);
-		Box(R, FVector(1500, 0, 0), FVector(1400, 160, 120), C, 0.f, FRotator(0, 0, 0));                                          // la lama
-		Box(R, FVector(2300, 0, 0), FVector(160, 160, 500), Trim, 1.f, FRotator(-90, 0, 0), TEXT("Cone"));
-		for (int32 s = -1; s <= 1; s += 2)
+		for (int32 k = 0; k < 20; ++k)                                                                                     // i due anelli
 		{
-			Box(R, FVector(-400, s * 1300.f, 0), FVector(1400, 220, 90), C, 0.f, FRotator(0, s * (Variant ? -30.f : -45.f), 0)); // le pinne
-			Box(R, FVector(-900, s * 600.f, 0), FVector(300, 300, 300), Glow, 15.f, FRotator::ZeroRotator, TEXT("Sphere"));      // i nuclei accesi
+			const float A = 2.f * PI * k / 20.f;
+			Box(R, FVector(-80, FMath::Cos(A) * 1180.f, FMath::Sin(A) * 1180.f), FVector(220, 400, 160), Glow, 1.f, FRotator(0, 0, 90.f - FMath::RadiansToDegrees(A)));
+			Box(R, FVector(-280, FMath::Cos(A) * 900.f, FMath::Sin(A) * 900.f), FVector(180, 310, 130), Glow, 1.f, FRotator(0, 0, 90.f - FMath::RadiansToDegrees(A)));
 		}
-		Box(R, FVector(-1100, 0, 0), FVector(400, 400, 400), Glow, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
 	}
 	else
 	{
-		// (Manu) GLI FNORD: mante vive, piatte, verdi scure, le ali che si piegano, gli occhi e le macchie accese, la coda a frusta
-		const FLinearColor G(0.35f, 1.f, 0.25f), Belly(0.3f, 0.38f, 0.25f);
-		Box(R, FVector(0, 0, 0), FVector(2600, 1800, 420), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.2f);
-		Box(R, FVector(0, 0, -120), FVector(2200, 1400, 260), Belly, 0.f, FRotator::ZeroRotator, TEXT("Sphere"), 0.1f);
+		Ball(FVector(Side ? -300 : -80, 0, Side ? 130 : 50), FVector(Side ? 3500 : 4000, 1050, 1080));
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			Box(R, FVector(-200, s * 1500.f, 0), FVector(1500, 2200, 120), C, 0.f, FRotator(0, s * (Variant ? 20.f : 32.f), s * 10.f));   // l'ala
-			Box(R, FVector(-300, s * 2500.f, 150), FVector(500, 500, 500), G, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));                // la punta accesa
-			Box(R, FVector(1150, s * 380.f, 120), FVector(260, 260, 260), G, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));                 // gli occhi
-			Box(R, FVector(1300, s * 500.f, -60), FVector(900, 90, 90), C * 0.5f, 0.f, FRotator(0, s * -8.f, 0));                           // le corna-cannoni
+			Cyl(R, FVector(-760, s * 840.f, -80), 1200.f, 540.f, C);                                                       // il motore
+			if (Side)
+			{
+				Ball(FVector(1080, s * 320.f, 110), FVector(720, 560, 740));                                               // gli occhi
+				Box(R, FVector(-560, s * 1600.f, 850), FVector(1300, 2400, 160), C, 0.f, FRotator(0, s * 20.f, s * -18.f));     // l'ala di libellula
+				Box(R, FVector(-950, s * 1500.f, -220), FVector(560, 1100, 220), C, 0.f, FRotator(0, s * 18.f, s * 6.f));
+			}
+			else
+			{
+				Box(R, FVector(-560, s * 1450.f, 60), FVector(900, 2300, 170), C, 0.f, FRotator(0, s * 26.f, s * (Variant ? 2.f : 0.f)));   // l'ala a freccia
+			}
 		}
-		Cyl(R, FVector(-2200, 0, 0), 2400.f, 160.f, C);                                                                                     // la coda
-		Box(R, FVector(-3500, 0, 0), FVector(400, 400, 400), G, 20.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		if (!Side) { Box(R, FVector(-1400, 0, 960), FVector(560, 110, 800), C, 0.f, FRotator(24, 0, 0)); Ball(FVector(1600, 0, 0), FVector(620, 640, 640)); }
 	}
 	return R;
 }
@@ -229,37 +213,26 @@ USceneComponent* AEyeSkyWar::MakeLander(FEyeLander& Ld)
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
-	const bool bRed = Ld.Side == 0;
-	const FLinearColor C = bRed ? FLinearColor(0.12f, 0.035f, 0.03f) : FLinearColor(0.58f, 0.55f, 0.48f);
-	const FLinearColor Dark = C * 0.4f;
-	const FLinearColor Glow = bRed ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.6f, 0.9f, 1.f);
-	const FLinearColor Hz(0.6f, 0.45f, 0.05f);
-	// 110 m di nave: scafo a gradoni, ponte in alto a prua, quattro gondole coi reattori puntati a terra,
-	// la stiva aperta sotto (il fascio da cui scendono)
-	Box(R, FVector(0, 0, 0), FVector(11000, 4800, 2600), C);
-	Box(R, FVector(-800, 0, 2000), FVector(8000, 3600, 1600), C * 1.15f);
-	Box(R, FVector(3600, 0, 3200), FVector(2400, 2400, 1400), Dark);                                         // il ponte
-	Box(R, FVector(4300, 0, 3300), FVector(900, 2200, 300), Glow, 6.f);                                      // i vetri del ponte
-	Box(R, FVector(6800, 0, -200), FVector(3200, 4200, 4400), Dark, 0.f, FRotator(-90, 0, 0), TEXT("Cone"));
-	Box(R, FVector(-6200, 0, 0), FVector(1600, 4000, 2200), Dark);
-	Box(R, FVector(0, 0, -1500), FVector(5600, 2600, 500), FLinearColor(0.02f, 0.02f, 0.02f));               // la stiva
-	Box(R, FVector(0, 0, -1780), FVector(5800, 2800, 80), Hz, 3.f);                                           // il bordo a strisce
+	// (Claude di Simo) LA FORMA PER I COLPI: 110 m di scafo coi quattro reattori, come i modelli (Terra/EyeSkyCraft)
+	const FLinearColor C = HullOf(Ld.Side);
+	const FLinearColor Glow = ShotOf(Ld.Side);
+	Box(R, FVector(-200, 0, 0), FVector(11000, 4500, 2700), C, 0.f, FRotator::ZeroRotator, Ld.Side ? TEXT("Sphere") : TEXT("Cube"));
+	Box(R, FVector(-300, 0, 0), FVector(8000, 4000, 2300), C);
+	Box(R, FVector(5400, 0, 0), FVector(2600, 2500, 1900), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	Box(R, FVector(0, 0, -1450), FVector(5900, 2900, 300), C);                                                                    // la stiva
+	if (Ld.Side != 2) { Box(R, FVector(Ld.Side ? -1500 : -2600, 0, 1800), FVector(Ld.Side ? 5600 : 2800, 1750, 1400), C); }      // il ponte, la navata
 	for (int32 s = -1; s <= 1; s += 2)
 	{
 		for (int32 k = -1; k <= 1; k += 2)
 		{
-			const FVector P(k * 3600.f, s * 3300.f, -300.f);
-			Box(R, P + FVector(0, -s * 700.f, 0), FVector(1600, 1400, 500), Dark);                             // il braccio
-			Box(R, P, FVector(1700, 1700, 2400), Dark, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));        // la gondola
-			Box(R, P - FVector(0, 0, 1300), FVector(1300, 1300, 200), Glow, 40.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			Box(R, P - FVector(0, 0, 2400), FVector(1100, 1100, 2000), Glow, 10.f, FRotator(180, 0, 0), TEXT("Cone"));   // la fiamma verso il basso
+			const FVector P(k * 3600.f, s * 3900.f, 0.f);
+			Box(R, P + FVector(0, -s * 900.f, 100.f), FVector(1000, 1600, 560), C);
+			Box(R, P, FVector(1650, 1650, 2700), C, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
 		}
-		for (int32 i = 0; i < 10; ++i) { Box(R, FVector(-4500 + i * 1000.f, s * 2420.f, 500), FVector(600, 60, 160), Glow, 5.f); }   // gli oblo'
-		Box(R, FVector(-5000, s * 2500.f, 1200), FVector(200, 200, 200), s > 0 ? FLinearColor(0.1f, 1.f, 0.2f) : FLinearColor(1.f, 0.1f, 0.05f), 40.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		if (Ld.Side == 1) { Box(R, FVector(-1300, s * 4000.f, 1500), FVector(1500, 4200, 260), C, 0.f, FRotator(0, s * 12.f, s * -9.f)); }   // l'ala di luce
 	}
-	Box(R, FVector(-2000, 1200, 4200), FVector(150, 150, 3000), Dark, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // le antenne
-	Box(R, FVector(-2600, -1200, 3800), FVector(150, 150, 2200), Dark, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
 	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(R, 200.f, false)) { BM->Brighten(2.6f, 0.16f, 0.15f); }   // (Edward) TUTTO A BLOCCHI (il fascio di luce qui sotto resta luce)
+	if (EyeSkyCraft::Lander(this, R, Ld.Side, Ld.Craft)) { EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(R)); }
 	// il fascio di luce della stiva: si accende quando sbarcano
 	Ld.Beam = NewObject<USceneComponent>(this);
 	Ld.Beam->SetupAttachment(R);
@@ -297,8 +270,39 @@ bool AEyeSkyWar::RayHit(const FVector& Start, const FVector& Dir, float MaxDist,
 	for (const FEyeCapital& C : Capitals) { if (C.Root) { Try(C.Root, 40000.f); } }
 	for (const FEyeCapital& C : Capitals) { if (C.Root && !C.bSinking && EyeCruiser::Ray(C.Parts, Start, Dir, Best)) { bAny = true; } }   // (Claude di Simo) anche i pezzi
 	for (const FEyeLander& L : Landers) { if (L.State != 0 && L.Root) { Try(L.Root, 9000.f); } }
+	for (const FEyeCapital& C : Capitals)
+	{
+		// (Claude di Simo) le capsule in volo si abbattono
+		float R = 0.f;
+		const FVector P = PodCenter(C, R);
+		if (R <= 0.f) { continue; }
+		const float Along = FVector::DotProduct(P - Start, Dir);
+		if (Along > 0.f && Along - R < Best && FMath::PointDistToLine(P, Dir, Start) < R) { Best = FMath::Max(0.f, Along - R); bAny = true; }
+	}
 	if (bAny) { OutHit = Start + Dir * Best; }
 	return bAny;
+}
+
+FVector AEyeSkyWar::PodCenter(const FEyeCapital& C, float& OutR) const
+{
+	OutR = 0.f;
+	if (!C.Capsule || !C.Pods[0] || !C.Capsule->IsVisible()) { return FVector::ZeroVector; }
+	const bool bBox = C.Pods[1]->IsVisible();
+	OutR = bBox ? 330.f : 130.f;
+	return C.Capsule->GetComponentLocation() + FVector(0.f, 0.f, bBox ? 190.f : 140.f);
+}
+
+void AEyeSkyWar::UpdateCraft(float Dt, const FVector& PlayerPos)
+{
+	// ali, anelli, pezzi che cadono: da lontano non si vede, si aggiorna solo se qualcosa sta cadendo
+	auto Go = [&](EyeRobot::FSet& S, const FVector& P, bool bShown)
+	{
+		bool bFall = false;
+		for (const EyeRobot::FPart& Q : S.Parts) { bFall |= Q.bFalling; }
+		if (bFall || (bShown && FVector::DistSquared(P, PlayerPos) < FMath::Square(90000.f))) { EyeRobot::Tick(S, Dt, this); }
+	};
+	for (FEyeFighter& F : Fighters) { Go(F.Craft, F.Pos, F.Respawn <= 0.f); }
+	for (FEyeLander& L : Landers) { Go(L.Craft, L.Pos, L.State != 0); }
 }
 
 void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
@@ -312,6 +316,24 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, bBig); }
 		return;
 	}
+	for (FEyeCapital& C : Capitals)
+	{
+		// (Claude di Simo) la capsula colpita scoppia col suo carico: quel soldato (o quel mezzo) non arriva
+		float R = 0.f;
+		const FVector P = PodCenter(C, R);
+		if (R <= 0.f || FVector::Dist(P, At) > R + (bBig ? 300.f : 60.f)) { continue; }
+		C.PodHP -= (bBig ? 6.f : 1.f) * (R > 200.f ? 0.25f : 1.f);
+		if (C.PodHP > 0.f) { return; }
+		if (FX) { FX->Fireball(P, R * 3.f); FX->Debris(P, HullOf(C.Side), 16, FVector(0.f, 0.f, -800.f), 1400.f, 18.f); FX->Smoke(P, 5, R * 2.f, FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 120.f); }
+		if (S) { S->Play(TEXT("explosion_near"), P, 1.f, 1.f, 25000.f); }
+		ShowCapsule(C, false, FVector::ZeroVector);
+		++C.Sent;
+		C.bSortie = C.Sent < 6;
+		C.DropDuration = 0.f;
+		C.DropWait = 0.85f;
+		if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(TEXT("CAPSULA ABBATTUTA!"), 2.f, true); }
+		return;
+	}
 	auto Near = [&At](const USceneComponent* Root, float R) { return Root && FVector::DistSquared(Root->GetComponentLocation(), At) < R * R; };
 	for (FEyeFighter& F : Fighters)
 	{
@@ -319,6 +341,7 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		if (F.Respawn > 0.f || !M || !Near(F.Root, 3200.f)) { continue; }
 		M->Blast(At, bBig ? 600.f : 220.f, true);
 		SendHit(0, (int32)(&F - Fighters.GetData()), F.Root, At, bBig ? 600.f : 220.f);
+		EyeSkyCraft::Hit(F.Craft, M, At, bBig ? 600.f : 220.f, F.Dir * F.Speed * 0.6f);
 		F.HP -= bBig ? 3.f : 1.f;
 		if (!F.bFalling && (F.HP <= 0.f || M->Intact() < 0.55f))
 		{
@@ -349,10 +372,13 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		M->Blast(At, bBig ? 900.f : 380.f, true);
 		SendHit(2, (int32)(&L - Landers.GetData()), L.Root, At, bBig ? 900.f : 380.f);
 		L.HP -= bBig ? 1.f : 0.1f;
+		if (bBig || FMath::FRand() < 0.1f) { L.HP -= EyeSkyCraft::Hit(L.Craft, M, At, 900.f, FVector::ZeroVector); }   // un reattore perso pesa
 		if (L.HP <= 0.f || M->Intact() < 0.7f)
 		{
 			// la nave da sbarco salta: i pezzi volano, poi torna in orbita (nascosta) intera per la prossima volta
 			M->Blast(L.Pos, 3000.f, true);
+			SendHit(2, (int32)(&L - Landers.GetData()), L.Root, L.Pos, 3000.f);
+			EyeRobot::BreakAll(L.Craft, true);   // (Claude di Simo) scafo e reattori cadono a pezzi
 			if (FX) { FX->Fireball(L.Pos, 5000.f); FX->Smoke(L.Pos, 12, 6000.f, FLinearColor(0.05f, 0.04f, 0.035f), 16.f, 300.f); }
 			if (S) { S->Play(TEXT("explosion_near"), L.Pos, 1.f, 0.5f, 80000.f); }
 			AEyeSurvivor::Shake(this, L.Pos, 1.f, 30000.f);
@@ -394,6 +420,7 @@ void AEyeSkyWar::BeginPlay()
 		F.Side = i % 3;
 		F.Root = MakeFighter(F.Side, (i / 3) % 2);
 		if (UEyeBlockMesh* BM = EyeBlocks::Blockify(F.Root, 60.f, false)) { BM->Brighten(2.4f, 0.16f, 0.15f); }   // (Edward) TUTTO A BLOCCHI
+		if (EyeSkyCraft::Fighter(this, F.Root, F.Side, 4.f, F.Craft)) { EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(F.Root)); }   // (Claude di Simo) si vede il modello
 		SpawnFighterAt(F, FVector(0, 0, 90000.f));
 		F.Pos += FMath::VRand() * 80000.f;
 		F.Pos.Z = FMath::Max(F.Pos.Z, 50000.f);
@@ -434,7 +461,7 @@ void AEyeSkyWar::BeginPlay()
 	}
 #endif
 	// le navi da sbarco: una per flotta, in orbita finche' non tocca a loro
-	for (int32 s = 0; s < 2; ++s)
+	for (int32 s = 0; s < 3; ++s)
 	{
 		FEyeLander& L = Landers.AddDefaulted_GetRef();
 		L.Side = s;
@@ -695,9 +722,24 @@ void AEyeSkyWar::ShowCapsule(FEyeCapital& C, bool bOn, const FVector& At)
 		Pod->SetAbsolute(true,true,true);
 		Pod->RegisterComponent();
 		C.Capsule = Pod;
+		if (!EyeSkyCraft::Pod(this, Pod, C.Side, C.Pods))
+		{
+		C.Pods[0] = C.Pods[1] = nullptr;
 		Box(Pod,FVector(0,0,145),FVector(155,155,255),HullOf(C.Side),0.f,FRotator::ZeroRotator,TEXT("Cylinder"));
 		for (int32 H : {40,234}) { Box(Pod,FVector(0,0,H),FVector(166,166,19),ShotOf(C.Side),5.f,FRotator::ZeroRotator,TEXT("Cylinder")); }
 		for (int32 S : {-1,1}) { Box(Pod,FVector(0,S*74,112),FVector(62,20,216),HullOf(C.Side)); }
+		}
+	}
+	if (C.Pods[0])
+	{
+		// (Claude di Simo) la capsula del soldato o la cassa del mezzo
+		const bool bBox = C.Sent >= 4;
+		if (!C.Capsule->IsVisible() || C.Pods[1]->IsVisible() != bBox) { C.PodHP = 3.f; }
+		C.Capsule->SetWorldLocation(At, false);
+		C.Capsule->SetVisibility(true, false);
+		C.Pods[0]->SetVisibility(!bBox);
+		C.Pods[1]->SetVisibility(bBox);
+		return;
 	}
 	C.Capsule->SetWorldLocation(At, false);
 	C.Capsule->SetWorldScale3D(C.Sent < 4 ? FVector(1.f) : FVector(4.8f,4.8f,1.5f));
@@ -850,7 +892,8 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 		LanderTimer = FMath::FRandRange(260.f, 420.f);
 		const bool bCalm = !Dir || Dir->IsGrace() || Dir->IsSafeZone(PlayerPos, 6000.f) || !Dir->bSpawning || !W || (Player && Player->IsRiding());
 		FEyeLander* Free = nullptr;
-		for (FEyeLander& L : Landers) { if (L.State == 0) { Free = &L; break; } }
+		const int32 Turn = FMath::RandRange(0, FMath::Max(0, Landers.Num() - 1));   // (Claude di Simo) a caso: prima scendevano quasi solo i rossi
+		for (int32 i = 0; i < Landers.Num() && !Free; ++i) { FEyeLander& L = Landers[(Turn + i) % Landers.Num()]; if (L.State == 0) { Free = &L; } }
 		if (!bCalm && Free)
 		{
 			for (int32 Try = 0; Try < 8; ++Try)
@@ -865,12 +908,13 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				Free->State = 1;
 				Free->HP = 10.f;
 				if (UEyeBlockMesh* FM = EyeBlocks::MeshOf(Free->Root); FM && FM->Intact() < 0.999f) { FM->Restore(); }   // (Edward) torna intera
+				EyeSkyCraft::Fix(Free->Craft);
 				Free->T = 0.f;
 				Free->Dropped = 0;
 				Free->DropTimer = 2.f;
 				Free->Root->SetVisibility(true, true);
 				if (Free->Beam) { Free->Beam->SetVisibility(false, true); }
-				if (Player) { Player->ShowMessage(Free->Side ? TEXT("UNA NAVE CELESTE SCENDE DALL'ORBITA") : TEXT("UNA NAVE DA SBARCO SCENDE DALL'ORBITA"), 4.f, true); }
+				if (Player) { Player->ShowMessage(Free->Side == 2 ? TEXT("UNA NAVE FNORD SCENDE DALL'ORBITA") : Free->Side ? TEXT("UNA NAVE CELESTE SCENDE DALL'ORBITA") : TEXT("UNA NAVE DA SBARCO SCENDE DALL'ORBITA"), 4.f, true); }
 				if (S) { S->PlayFar(TEXT("ship_horn"), G + FVector(0, 0, 60000.f), 1.f, 0.45f, 600000.f); }
 				break;
 			}
@@ -910,10 +954,11 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				if (W->IsGeneratedAt(At))
 				{
 					At.Z = W->GroundZ(At) + 2.f;
-					const EEyeEnemyKind K = L.Side ? ((L.Dropped % 3 == 2) ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial)
+					const EEyeEnemyKind K = L.Side == 1 ? ((L.Dropped % 3 == 2) ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial)
 						: ((L.Dropped == 0) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit);
 					if (AEyeTerraEnemy* E = Dir->SpawnEnemy(K, At))
 					{
+						if (L.Side == 2) { E->MakeSoldier(2, false); }   // (Claude di Simo) gli Fnord
 						E->SetHome(L.Ground, 3500.f);
 						if (FMath::FRand() < 0.6f) { E->Alert(PlayerPos); }
 					}
@@ -967,6 +1012,7 @@ void AEyeSkyWar::SpawnFighterAt(FEyeFighter& F, const FVector& Center)
 	F.bLow = false;
 	F.HP = 5.f;
 	F.Root->SetVisibility(true, true);
+	EyeSkyCraft::Fix(F.Craft);
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root); M && M->Intact() < 0.999f) { M->Restore(); }   // rientra intero
 }
 
@@ -1138,7 +1184,7 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 						FEyeFighter& Victim = Fighters[F.Target];
 						Victim.bFalling = true;
 						const FVector VAt = Victim.Pos + FMath::VRand() * 400.f;
-						if (UEyeBlockMesh* VM = EyeBlocks::MeshOf(Victim.Root)) { VM->Blast(VAt, 500.f, FVector::Dist(Victim.Pos, PlayerPos) < 40000.f); }
+						if (UEyeBlockMesh* VM = EyeBlocks::MeshOf(Victim.Root)) { VM->Blast(VAt, 500.f, FVector::Dist(Victim.Pos, PlayerPos) < 40000.f); EyeSkyCraft::Hit(Victim.Craft, VM, VAt, 500.f, Victim.Dir * Victim.Speed * 0.6f); }
 						SendHit(0, F.Target, Victim.Root, VAt, 500.f);
 						Victim.FallVel = Victim.Dir * Victim.Speed * 0.6f;
 						Victim.SmokeTimer = 0.f;
@@ -1349,6 +1395,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	static const bool bSolidTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSolidiTest"));
 	if (bSolidTest && Player && Player->IsReady()) { SolidTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bScafoTest) { ScafoTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	UpdateCraft(Dt, PlayerPos);
 	if (bNetCopy)
 	{
 		ClientSync(Dt, PlayerPos);
@@ -1374,6 +1421,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	PublishNet();
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bCraftTest = FParse::Param(FCommandLine::Get(), TEXT("EyeVelivoliTest"));
+	if (bCraftTest && Player && Player->IsReady()) { CraftTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bInteriorTest = FParse::Param(FCommandLine::Get(), TEXT("EyeInterniTest"));
 	static const bool bRobotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRobotTest"));   // (Claude di Simo) Terra/EyeRobotTest.cpp
 	if (bRobotTest) { extern void EyeRobotTest(UObject*, AEyeSurvivor*, float); EyeRobotTest(this, EyeNet::LocalSurvivor(this), Dt); }
@@ -1446,6 +1495,8 @@ void AEyeSkyWar::ForceLander(const FVector& Ground, int32 Side)
 		L.T = 0.f;
 		L.Dropped = 8;   // niente soldati veri nel test
 		L.Pos = Ground + FVector(0, 0, 4200.f);
+		L.HP = 10.f;
+		EyeSkyCraft::Fix(L.Craft);
 		L.Root->SetVisibility(true, true);
 		L.Root->SetWorldLocationAndRotation(L.Pos, FRotator(0.f, L.Yaw, 0.f));
 		return;
@@ -2210,6 +2261,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		if (Was & 2)
 		{
 			F.Root->SetVisibility(true, true);
+			EyeSkyCraft::Fix(F.Craft);
 			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root); M && M->Intact() < 0.999f) { M->Restore(); }
 			F.Pos = X.Pos;
 		}
@@ -2248,11 +2300,12 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		}
 		if (L.State == 0)
 		{
+			EyeSkyCraft::Fix(L.Craft);
 			L.Root->SetVisibility(true, true);
 			if (L.Beam) { L.Beam->SetVisibility(false, true); }
 			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(L.Root); M && M->Intact() < 0.999f) { M->Restore(); }
 			L.Pos = X.Pos;
-			if (Me && FVector::Dist2D(Me->GetActorLocation(), X.Pos) < 40000.f) { Me->ShowMessage(L.Side ? TEXT("UNA NAVE CELESTE SCENDE DALL'ORBITA") : TEXT("UNA NAVE DA SBARCO SCENDE DALL'ORBITA"), 4.f, true); }
+			if (Me && FVector::Dist2D(Me->GetActorLocation(), X.Pos) < 40000.f) { Me->ShowMessage(L.Side == 2 ? TEXT("UNA NAVE FNORD SCENDE DALL'ORBITA") : L.Side ? TEXT("UNA NAVE CELESTE SCENDE DALL'ORBITA") : TEXT("UNA NAVE DA SBARCO SCENDE DALL'ORBITA"), 4.f, true); }
 		}
 		L.State = X.State;
 		L.Pos = FMath::VInterpTo(L.Pos, X.Pos, Dt, 5.f);
@@ -2282,7 +2335,13 @@ void AEyeSkyWar::NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radiu
 	const USceneComponent* Root = Kind == 0 ? (Fighters.IsValidIndex(Idx) ? Fighters[Idx].Root : nullptr)
 		: (Kind == 1 ? (Capitals.IsValidIndex(Idx) ? Capitals[Idx].Root : nullptr) : (Landers.IsValidIndex(Idx) ? Landers[Idx].Root : nullptr));
 	if (!Root) { return; }
-	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(Root)) { M->Blast(Root->GetComponentTransform().TransformPosition(Local), Radius, true); }
+	const FVector At = Root->GetComponentTransform().TransformPosition(Local);
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(Root);
+	if (M) { M->Blast(At, Radius, true); }
+	// (Claude di Simo) gli stessi pezzi saltano anche qui
+	if (Kind == 0) { EyeSkyCraft::Hit(Fighters[Idx].Craft, M, At, Radius, Fighters[Idx].Dir * Fighters[Idx].Speed * 0.6f); }
+	else if (Kind == 2 && Radius >= 3000.f) { EyeRobot::BreakAll(Landers[Idx].Craft, true); }
+	else if (Kind == 2 && Radius >= 900.f) { EyeSkyCraft::Hit(Landers[Idx].Craft, M, At, Radius, FVector::ZeroVector); }
 }
 
 void AEyeSkyWar::NetCapCommand(int32 Idx, int32 Pid, bool bOn)

@@ -21,6 +21,8 @@ public:
 	/** I cubetti (coordinate in cubetti, nello spazio del componente padre). */
 	TMap<FIntVector, FCell> Cells;
 	float Res = 5.f;
+	/** (Claude di Simo) Non si disegna (sopra c'e' un modello di Blender) ma prende i colpi lo stesso. */
+	bool bGhost = false;
 	/** Rifa' la mesh dai cubetti. */
 	void Rebuild();
 	/** Stacca i cubetti entro Radius cm da WorldPoint (li fa volare se Fx). Ritorna quanti. */

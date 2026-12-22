@@ -13,6 +13,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Terra/EyeRobotParts.h"
 #include "EyeSpaceHazards.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -60,6 +61,7 @@ private:
 	struct FFighter
 	{
 		FVector Pos; FVector Vel; float HP; float FireT; uint8 Faction; float Phase; UEyeBlockMesh* Mesh = nullptr; bool bAngry = false;   // bAngry: (Claude di Simo) nello spazio sparano solo se li colpisci
+		EyeRobot::FSet Craft;   // (Claude di Simo) il modello della fazione (Terra/EyeSkyCraft)
 		int32 NetId = 0; int32 Target = -1; bool bPuppet = false; FVector NetPos = FVector::ZeroVector; FVector LastRecv = FVector::ZeroVector;   // (Claude di Simo) in rete
 	};
 	/** (Claude di Simo) Una nave nello spazio che i caccia possono inseguire (di qualunque giocatore). */
@@ -85,6 +87,9 @@ private:
 	void UpdatePatrols(float Dt);
 	void UpdateBolts(float Dt);
 	void DrawFighters();
+	/** Il modello sopra i cubetti; un colpo che ne stacca i pezzi. */
+	void Dress(FFighter& F);
+	void HitCraft(FFighter& F, const FVector& At);
 	void Burst(const FVector& P, float Size);
 	/** La nave che guida il giocatore (centro, raggio, velocita'); false se non guida niente. */
 	bool PlayerShip(FVector& OutPos, float& OutR, FVector& OutVel) const;

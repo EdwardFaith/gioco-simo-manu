@@ -110,7 +110,7 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 
 bool EyeSolid::PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Radius)
 {
-	if (!M || !M->IsVisible() || M->Cells.Num() == 0) { return false; }
+	if (!M || !(M->bGhost ? M->GetVisibleFlag() : M->IsVisible()) || M->Cells.Num() == 0) { return false; }
 	const float Res = M->Res;
 	const FTransform T = M->GetComponentTransform();
 	FVector L = T.InverseTransformPositionNoScale(Center);

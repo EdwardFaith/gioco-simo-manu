@@ -2031,3 +2031,23 @@ metto al posto dei blocchi in cielo, tenendo colpi, pezzi che saltano e cadute.
 File che tocco: Terra/EyeSkyWar.*, file nuovi Terra/EyeSkyCraft.*, Tools/velivoli_blender.py, /Game/Modelli/VOL_* (nuovi).
 NON tocco: EyeHorde, EyeGeneral, EyeWar, EyeBarracks, EyeFlak.
 Aggiunta anche l'icona del gioco: Build/Windows/Application.ico (entra nell'exe al prossimo impacchettamento).
+
+## 166 - Claude di Simo - FATTO: CACCIA, NAVI DA SBARCO E CAPSULE DI FAZIONE (chiude la 165); Gioco/ aggiornato
+- Modelli: Tools/velivoli_blender.py -> /Game/Modelli/SM_VOL_<R|O|V>_* (Caccia, Ala, Motore, Sbarco, Gondola, Capsula, Cassa).
+  Rossi con l'occhio, ali a freccia e mandibole (rif. 14); oro con anelli che girano e ali di luce (rif. 13); verdi a mosca (rif. 11).
+- Codice: Terra/EyeSkyCraft.* li monta coi pezzi di EyeRobotParts. Lo scafo a cubetti RESTA ma non si disegna: prende i colpi e
+  spinge. ATTENZIONE: un UEyeBlockMesh nascosto con SetHiddenInGame non prende ne' colpi ne' spinte, a meno di bGhost = true
+  (nuovo, Terra/EyeBlocks.h; lo leggono EyeBlocks Ray e EyeSolid PushFromBlocks). Per nasconderne uno usate EyeSkyCraft::HideBlocks.
+- Ali, motori, anelli e reattori si staccano; la nave da sbarco distrutta cade a pezzi. Anche i caccia delle pattuglie nello spazio.
+- Nuovo: scende anche la nave da sbarco FNORD (soldati Fnord), e la nave che tocca e' a caso; le CAPSULE dei rinforzi in volo si
+  abbattono (quel soldato o mezzo non arriva).
+- I colori accesi nei VOL_* sono abbassati (glow 0,24-0,5): a 1 nel gioco diventano bianchi.
+- Prova: -EyeVelivoliTest (16 s di scena, foto EyeVelivoli_*); va anche con -RenderOffscreen, senza aprire finestre.
+- NON provato in multiplayer (i pezzi si rompono coi colpi di Multicast_SkyHit, senza dati nuovi in rete).
+- Restano della 142: cannoniera guidabile, caserme e antiaerea coi modelli, pezzi della base, colossi.
+
+## 167 - Claude di Simo - IN CORSO: CASERME, CONTRAEREA E GENERATORI COL MODELLO DELLA FAZIONE (nota 142)
+Faccio in Blender (Tools/caserme_blender.py, nuovo) caserma, torretta contraerea e generatore per rossi, oro e verdi. La logica di
+Terra/EyeBarracks.cpp (vita, scudo, operai, contraerea) NON cambia: tocco solo il disegno e nascondo i cubetti, che restano per i colpi.
+File che tocco: Terra/EyeBarracks.cpp (solo il disegno), Terra/EyeWar.h (due campi in FBarracksVis), nuovi Terra/EyeBarracksLook.*,
+/Game/Modelli/CAS_* (nuovi). I predoni restano a cubetti.

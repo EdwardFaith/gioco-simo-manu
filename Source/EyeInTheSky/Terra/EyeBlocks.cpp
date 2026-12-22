@@ -124,7 +124,7 @@ int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
 
 bool UEyeBlockMesh::Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const
 {
-	if (Cells.IsEmpty() || Hi.X < Lo.X || !IsVisible())
+	if (Cells.IsEmpty() || Hi.X < Lo.X || !(bGhost ? GetVisibleFlag() : IsVisible()))
 	{
 		return false;
 	}
