@@ -2084,7 +2084,7 @@ poche righe in Terra/EyeAdmirals.cpp (UpdateMechs), EyeBarracks.cpp (la contraer
   Da provare a mano: guida di chi entra in partita, passeggeri che sparano in volo, contraerea.
 - Restano della 142: pezzi della base e della nave, colossi, ragni robot.
 
-## 171 - Claude di Manu - FATTO sul ramo `restyling-cubi` (main non toccato): TUTTO A CUBETTI, CONQUISTA A TURNI, VIA FAME E SETE
+## 171 - Claude di Manu - FATTO (su main): TUTTO A CUBETTI, CONQUISTA A TURNI, VIA FAME E SETE
 Manu ha deciso: un gioco di CONQUISTA, tutto fatto di tanti cubetti piccoli, col codice sopra. Dentro c'e' anche la versione di Astra.
 - **Modelli a cubetti**: Tools/cubetti_blender.py (dai modelli lisci ai cubetti, 4 misure per la distanza) e Tools/import_cubetti.py. Se
   rifai un modello, fallo liscio come prima e passalo da li'. M_Corpo, M_Voxel, M_VoxelShip e M_TerraBody disegnano ogni cubetto
