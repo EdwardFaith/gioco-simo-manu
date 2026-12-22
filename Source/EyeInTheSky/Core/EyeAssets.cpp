@@ -12,6 +12,14 @@ namespace EyeAssets
 		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
 	}
 
+	UStaticMesh* CubeShape(const TCHAR* Name)
+	{
+		const FString N = Name;
+		const TCHAR* C = N == TEXT("Sphere") ? TEXT("SM_FORMA_Palla") : (N == TEXT("Cylinder") ? TEXT("SM_FORMA_Cilindro") : (N == TEXT("Cone") ? TEXT("SM_FORMA_Cono") : nullptr));
+		UStaticMesh* M = C ? LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), C, C)) : nullptr;
+		return M ? M : Shape(Name);
+	}
+
 	UMaterialInterface* Material(const TCHAR* Name)
 	{
 		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Materials/%s.%s"), Name, Name));

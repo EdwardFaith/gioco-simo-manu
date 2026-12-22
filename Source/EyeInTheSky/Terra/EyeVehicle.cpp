@@ -96,7 +96,7 @@ UStaticMeshComponent* AEyeVehicle::Box(USceneComponent* Parent, const FVector& L
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetGenerateOverlapEvents(false);
@@ -1747,6 +1747,7 @@ void AEyeVehicle::BuildFactionLook(int32 F)
 		if (Kind == EEyeVehicleKind::Jeep && !bShell) { continue; }
 		P->SetVisibility(false);
 		P->SetCastShadow(false);
+		if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); }
 	}
 	auto Core = [this, FN](USceneComponent* Par, const TCHAR* N, float S, EAnim An = EAnim::None, float Sp = 1.f)
 	{

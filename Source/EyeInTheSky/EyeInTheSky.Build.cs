@@ -16,7 +16,7 @@ public class EyeInTheSky : ModuleRules
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
 			"AIModule", "GameplayTasks", "NavigationSystem", "PhysicsCore",
 			"UMG", "Slate", "SlateCore", "Niagara", "ProceduralMeshComponent", "MeshDescription", "StaticMeshDescription", "MediaAssets", "Media", "AudioMixer", "WebSockets",
-			"NetCore", "OnlineSubsystem", "OnlineSubsystemUtils"
+			"NetCore", "OnlineSubsystem", "OnlineSubsystemUtils", "RenderCore", "RHI"
 		});
 
 		// variabili con lo stesso nome in file diversi (si incontrano quando i file si compilano insieme): avviso, non errore

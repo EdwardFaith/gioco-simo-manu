@@ -287,7 +287,8 @@ bool AEyeTerraHUD::DrawWarMap(AEyeSurvivor* P, int32 MapPl)
 		for (int32 w = WallsOf(this, c); w > 0; --w) { const float E = (3.f + w * 5.f) * U; DrawRect(FLinearColor(0.02f, 0.02f, 0.02f), V.X - W * 0.5f - E, V.Y - H * 0.5f - E, W + 2.f * E, H + 2.f * E); DrawRect(Mul(MBone, 0.75f), V.X - W * 0.5f - E + 2.f * U, V.Y - H * 0.5f - E + 2.f * U, W + 2.f * E - 4.f * U, H + 2.f * E - 4.f * U); }
 		DrawRect(bSel ? FLinearColor::White : FLinearColor::Black, V.X - W * 0.5f - 3.f * U, V.Y - H * 0.5f - 3.f * U, W + 6.f * U, H + 6.f * U);
 		DrawRect(bCut ? Mul(C, 0.35f) : C, V.X - W * 0.5f, V.Y - H * 0.5f, W, H);
-		Text(FString::FromInt(Garrison(this, c, Gov)), V.X, V.Y - H * 0.36f, FLinearColor::Black, (H > 45.f * U ? 0.8f : 0.66f) * U, true);
+		DrawRect(Mul(C, 0.07f), V.X - W * 0.5f + 4.f * U, V.Y - H * 0.5f + 4.f * U, W - 8.f * U, H - 8.f * U);
+		Text(FString::FromInt(Garrison(this, c, Gov)), V.X, V.Y - H * 0.36f, FLinearColor::White, (H > 45.f * U ? 0.8f : 0.66f) * U, true);
 		float Ty = V.Y + H * 0.5f + 8.f * U + WallsOf(this, c) * 5.f * U;
 		auto Line = [&](const FString& T, const FLinearColor& Col, float Sc)
 		{
@@ -306,7 +307,9 @@ bool AEyeTerraHUD::DrawWarMap(AEyeSurvivor* P, int32 MapPl)
 	// tu
 	if (PlanetAtWorld(P->GetActorLocation().X) == GPlanet)
 	{
-		const FVector2D V = Scr(B.At(P->GetActorLocation()));
+		FVector2D V = Scr(B.At(P->GetActorLocation()));
+		// dentro una citta' il segno sta sopra il suo riquadro (se no copre il numero delle armate)
+		for (int32 c : Cs) { const FVector2D Q = Scr(B.At(L->Cities[c].Center())); if (FMath::Abs(Q.X - V.X) < 52.f * U && FMath::Abs(Q.Y - V.Y) < 44.f * U) { V = Q - FVector2D(14.f * U, 58.f * U); break; } }
 		const float E = (6.f + 4.f * Pulse) * U;
 		DrawRect(FLinearColor::Black, V.X - E - 3.f * U, V.Y - E - 3.f * U, 2.f * E + 6.f * U, 2.f * E + 6.f * U);
 		DrawRect(FLinearColor::White, V.X - E, V.Y - E, 2.f * E, 2.f * E);
@@ -378,11 +381,11 @@ bool AEyeTerraHUD::DrawWarMap(AEyeSurvivor* P, int32 MapPl)
 		Y += 42.f * U;
 		if (bFr && !bAss)
 		{
-			if (Button(X, Y, W, 42.f * U, bCut ? FString(TEXT("ACCERCHIATA: NON SI RINFORZA")) : FString::Printf(TEXT("METTI %d ARMATE"), FMath::Min(Men, AEyeWar::PlaceStep)), !bCut && Men > 0, SideColor(Mine))) { War->IssueOrder(EyeGeneral::PlaceMen, City); }
+			if (Button(X, Y, W, 42.f * U, bCut ? FString(TEXT("ACCERCHIATA: NON SI RINFORZA")) : FString::Printf(TEXT("METTI %d ARMATE"), FMath::Min(Men, AEyeWar::PlaceStep)), !bCut && Men > 0, Mul(SideColor(Mine), 0.55f))) { War->IssueOrder(EyeGeneral::PlaceMen, City); }
 			Y += 50.f * U;
-			if (Button(X, Y, W, 42.f * U, Wl >= 3 ? FString(TEXT("MURA AL MASSIMO")) : FString::Printf(TEXT("ALZA LE MURA A %d   (%d RISORSE)"), Wl + 1, AEyeWar::WallsPrice(Wl)), !bCut && Wl < 3 && Gd >= AEyeWar::WallsPrice(Wl), MGold)) { War->IssueOrder(EyeGeneral::Walls, City); }
+			if (Button(X, Y, W, 42.f * U, Wl >= 3 ? FString(TEXT("MURA AL MASSIMO")) : FString::Printf(TEXT("ALZA LE MURA A %d   (%d RISORSE)"), Wl + 1, AEyeWar::WallsPrice(Wl)), !bCut && Wl < 3 && Gd >= AEyeWar::WallsPrice(Wl), Mul(MGold, 0.5f))) { War->IssueOrder(EyeGeneral::Walls, City); }
 			Y += 50.f * U;
-			if (Button(X, Y, W, 42.f * U, FString::Printf(TEXT("RIPARA LE TORRETTE   (%d RISORSE)"), AEyeWar::GunsPrice), !bCut && Gd >= AEyeWar::GunsPrice, MGold)) { War->IssueOrder(EyeGeneral::Guns, City); }
+			if (Button(X, Y, W, 42.f * U, FString::Printf(TEXT("RIPARA LE TORRETTE   (%d RISORSE)"), AEyeWar::GunsPrice), !bCut && Gd >= AEyeWar::GunsPrice, Mul(MGold, 0.5f))) { War->IssueOrder(EyeGeneral::Guns, City); }
 			Y += 54.f * U;
 		}
 		else
@@ -391,7 +394,7 @@ bool AEyeTerraHUD::DrawWarMap(AEyeSurvivor* P, int32 MapPl)
 			const bool bDone = S.Attacks.IsValidIndex(Mine) && S.Attacks[Mine] >= War->MaxAttacks(Mine);
 			const int32 Go = War->CanMuster(S, Mine, City) + EyePosts::HelpFor(S, Mine, City);
 			const FString Lab = !bFront ? FString(TEXT("NON CONFINA CON VOI")) : (bOrdered ? FString(TEXT("SARA' IL PROSSIMO ATTACCO")) : (bDone ? FString(TEXT("ATTACCA AL PROSSIMO TURNO")) : FString::Printf(TEXT("ATTACCA CON %d UOMINI"), Go)));
-			if (Button(X, Y, W, 48.f * U, Lab, !bOrdered && bFront, SideColor(Mine)))
+			if (Button(X, Y, W, 48.f * U, Lab, !bOrdered && bFront, Mul(SideColor(Mine), 0.55f)))
 			{
 				if (bAss) { if (War->IssueOrder(EyeGeneral::Assault, City)) { War->StopPickingAssault(); P->CloseMenu(); } }
 				else { War->IssueOrder(EyeGeneral::Offensive, City); }

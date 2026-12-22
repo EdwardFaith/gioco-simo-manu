@@ -1,4 +1,6 @@
 #include "Terra/EyeBlocks.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Terra/EyeTerraFX.h"
 #include "Core/EyeAssets.h"
 #include "Components/StaticMeshComponent.h"
@@ -17,9 +19,9 @@ namespace
 		if (!SM) { return EShape::None; }
 		const FString N = SM->GetName();
 		if (N == TEXT("Cube")) { return EShape::Cube; }
-		if (N == TEXT("Sphere")) { return EShape::Sphere; }
-		if (N == TEXT("Cylinder")) { return EShape::Cylinder; }
-		if (N == TEXT("Cone")) { return EShape::Cone; }
+		if (N == TEXT("Sphere") || N == TEXT("SM_FORMA_Palla")) { return EShape::Sphere; }
+		if (N == TEXT("Cylinder") || N == TEXT("SM_FORMA_Cilindro")) { return EShape::Cylinder; }
+		if (N == TEXT("Cone") || N == TEXT("SM_FORMA_Cono")) { return EShape::Cone; }
 		return EShape::None;
 	}
 
@@ -141,12 +143,22 @@ void UEyeBlockMesh::OnVisibilityChanged()
 {
 	Super::OnVisibilityChanged();
 	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetVisibility(GetVisibleFlag()); } }
+	RestTiles();
+	if (GetVisibleFlag() && bLate) { bLate = false; Rebuild(); }
 }
 
 void UEyeBlockMesh::OnHiddenInGameChanged()
 {
 	Super::OnHiddenInGameChanged();
 	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetHiddenInGame(bHiddenInGame); } }
+	RestTiles();
+}
+
+void UEyeBlockMesh::RestTiles()
+{
+	// i tasselli di uno scafo nascosto (le navi coi modelli di Blender tengono i cubetti solo per i colpi) non seguono la nave
+	const bool bShown = GetVisibleFlag() && !bHiddenInGame;
+	for (UProceduralMeshComponent* T : Tiles) { if (T) { if (bShown) { EyeBlocks::Wake(T); } else { EyeBlocks::Sleep(T); } } }
 }
 
 void UEyeBlockMesh::SetMaterial(int32 Index, UMaterialInterface* Mat)
@@ -170,10 +182,8 @@ void UEyeBlockMesh::Touch(const FIntVector& C)
 	for (const FIntVector& D : GDirs) { Dirty.Add(TileOf(C + D)); }   // sul bordo cambia anche il vicino
 }
 
-void UEyeBlockMesh::Rebuild()
+void UEyeBlockMesh::Measure()
 {
-	bStale = false;
-	Dirty.Reset();
 	Lo = FIntVector(INT32_MAX);
 	Hi = FIntVector(INT32_MIN);
 	for (const TPair<FIntVector, FCell>& It : Cells)
@@ -186,6 +196,20 @@ void UEyeBlockMesh::Rebuild()
 	const float Shown = Fine > 1 ? PieceSize() : (Res <= 25.f ? Res : Res / FMath::RoundToFloat(Res / 12.5f));
 	SetCustomPrimitiveDataFloat(10, Shown);
 	bTiled = Cells.Num() >= TiledFrom || Tiles.Num() > 0;
+}
+
+void UEyeBlockMesh::BuildLater()
+{
+	Measure();
+	bAll = true;
+	RebuildSoon();
+}
+
+void UEyeBlockMesh::Rebuild()
+{
+	bStale = bAll = false;
+	Dirty.Reset();
+	Measure();
 	if (!bTiled)
 	{
 		FBuild B;
@@ -214,6 +238,7 @@ void UEyeBlockMesh::Rebuild()
 		Follow(Tiles[I]);
 		Fill(Tiles[I], It.Value);
 	}
+	RestTiles();
 }
 
 void UEyeBlockMesh::RebuildDirty()
@@ -243,7 +268,20 @@ void UEyeBlockMesh::RebuildSoon()
 	UWorld* W = GetWorld();
 	if (!W) { Rebuild(); return; }
 	bStale = true;
-	W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { if (bStale) { RebuildDirty(); } }));
+	// uno scafo lontano sotto i colpi: i buchi si rifanno tre volte al secondo, non a ogni colpo (da li' non si vede la differenza)
+	float Wait = 0.f;
+	if (const APlayerController* PC = W->GetFirstPlayerController(); bTiled && PC && PC->PlayerCameraManager && Hi.X >= Lo.X)
+	{
+		const FVector Eye = EyeBlocks::Where(this).InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation());
+		if (FBox(FVector(Lo) * Res, FVector(Hi + FIntVector(1)) * Res).ComputeSquaredDistanceToPoint(Eye) > FMath::Square(9000.f)) { Wait = 0.33f; }
+	}
+	auto Again = FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (!bStale) { return; }
+		if (!GetVisibleFlag() && !bGhost) { bStale = false; bLate = true; return; }   // nascosta: si rifa' quando torna
+		if (bAll) { Rebuild(); } else { RebuildDirty(); }
+	});
+	if (Wait > 0.f) { FTimerHandle H; W->GetTimerManager().SetTimer(H, Again, Wait, false); } else { W->GetTimerManager().SetTimerForNextTick(Again); }
 }
 
 void UEyeBlockMesh::Bevel()
@@ -301,7 +339,7 @@ bool UEyeBlockMesh::TakePiece(const FIntVector& F)
 
 int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
 {
-	const FTransform& Xf = GetComponentTransform();
+	const FTransform Xf = EyeBlocks::Where(this);
 	const float U = PieceSize();
 	const FVector L = Xf.InverseTransformPosition(WorldPoint) / U;   // in pezzi
 	const float Sc = FMath::Max(Xf.GetScale3D().GetMax(), 0.01f);
@@ -355,7 +393,7 @@ int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
 
 int32 UEyeBlockMesh::HitCell(const FVector& WorldPoint, float Damage, float Tough, bool bFx, FVector& OutCenter)
 {
-	const FTransform& Xf = GetComponentTransform();
+	const FTransform Xf = EyeBlocks::Where(this);
 	const float U = PieceSize();
 	const FVector L = Xf.InverseTransformPosition(WorldPoint) / U;
 	FIntVector K(FMath::FloorToInt(L.X), FMath::FloorToInt(L.Y), FMath::FloorToInt(L.Z));
@@ -407,7 +445,7 @@ bool UEyeBlockMesh::Ray(const FVector& Start, const FVector& Dir, float MaxDist,
 		return false;
 	}
 	// nello spazio della mesh, in cubetti
-	const FTransform& Xf = GetComponentTransform();
+	const FTransform Xf = EyeBlocks::Where(this);
 	const FVector S = Xf.InverseTransformPosition(Start) / Res;
 	const FVector D = Xf.InverseTransformPosition(Start + Dir * MaxDist) / Res - S;
 	if (D.SizeSquared() < KINDA_SMALL_NUMBER) { return false; }
@@ -517,12 +555,11 @@ namespace EyeBlocks
 			return nullptr;
 		}
 		TMap<FIntVector, UEyeBlockMesh::FCell> Cells;
-		const FTransform RootXf = Root->GetComponentTransform();
 		for (UStaticMeshComponent* M : Boxes)
 		{
 			const EShape S = ShapeOf(M);
 			// la scatola nello spazio di Root (le prime cose sono il corpo, i dettagli vengono dopo e vincono)
-			const FTransform T = M->GetComponentTransform().GetRelativeTransform(RootXf);
+			const FTransform T = M->GetRelativeTransform();   // figlia diretta: vale anche se dorme
 			FBox B(ForceInit);
 			for (int32 c = 0; c < 8; ++c) { B += T.TransformPosition(FVector((c & 1) ? 50.f : -50.f, (c & 2) ? 50.f : -50.f, (c & 4) ? 50.f : -50.f)); }
 			UEyeBlockMesh::FCell Cell;
@@ -555,6 +592,7 @@ namespace EyeBlocks
 				M->SetVisibleInRayTracing(false);
 				M->SetHiddenInGame(true);   // (Manu) fuori dalla scena del tutto: prima il motore ne aggiornava centinaia a vuoto a ogni passo
 				M->ComponentTags.AddUnique(TEXT("EyeBoxed"));
+				if (M->GetCollisionEnabled() == ECollisionEnabled::NoCollision) { Sleep(M); }
 			}
 			else
 			{
@@ -574,8 +612,32 @@ namespace EyeBlocks
 		PM->Res = Res;
 		PM->Cells = MoveTemp(Cells);
 		PM->Remember();
-		PM->Rebuild();
+		if (bKeepBoxes) { PM->BuildLater(); } else { PM->Rebuild(); }
 		return PM;
+	}
+
+	void Sleep(USceneComponent* C)
+	{
+		if (!C || !C->GetAttachParent() || C->ComponentHasTag(TEXT("EyeDorme"))) { return; }
+		C->ComponentTags.Add(TEXT("EyeDorme"));
+		C->SetUsingAbsoluteLocation(true);
+		C->SetUsingAbsoluteRotation(true);
+		C->SetUsingAbsoluteScale(true);
+	}
+
+	void Wake(USceneComponent* C)
+	{
+		if (!C || !C->ComponentTags.Remove(TEXT("EyeDorme"))) { return; }
+		C->SetUsingAbsoluteLocation(false);
+		C->SetUsingAbsoluteRotation(false);
+		C->SetUsingAbsoluteScale(false);
+		C->UpdateComponentToWorld();
+	}
+
+	FTransform Where(const USceneComponent* C)
+	{
+		if (!C->ComponentHasTag(TEXT("EyeDorme")) || !C->GetAttachParent()) { return C->GetComponentTransform(); }
+		return C->GetRelativeTransform() * C->GetAttachParent()->GetComponentTransform();
 	}
 
 	UEyeBlockMesh* MeshOf(const USceneComponent* Root)

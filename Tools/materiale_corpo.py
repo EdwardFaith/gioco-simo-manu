@@ -20,7 +20,7 @@ return float4(dot(t, 1) <= 0.0001 ? float3(1, 1, 1) : t, spento + 10.0 * min(lam
 
 # x: distanza dallo spigolo (0..1 = piatto), y: quanto si vedono i cubetti, z: il tono del cubetto, w: il codice
 CUBO = """
-float2 fw = abs(ddx(U)) + abs(ddy(U)); float w = max(fw.x, fw.y);
+float2 fw = abs(ddx(G)) + abs(ddy(G)); float w = max(fw.x, fw.y);
 if (w < 1e-7) { return float4(1, 0, 0.5, 0); }
 float k = 1.0 - smoothstep(0.16, 0.5, w);
 float2 id = floor(U), f = frac(U); float2 d = min(f, 1.0 - f);
@@ -48,7 +48,9 @@ float3 tx = (a * u1.x + b * u2.x) * s, ty = (a * u1.y + b * u2.y) * s;
 float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
 float2 f = frac(U); float r = 0.11;
 float2 v = (smoothstep(1.0 - r, 1.0, f) - smoothstep(1.0 - r, 1.0, 1.0 - f));
-return normalize(n + (tx * v.x + ty * v.y) * 0.75 * (1.0 - smoothstep(0.10, 0.34, w)));"""
+// ogni cubetto e' un filo storto: prende la luce a modo suo
+float2 id = floor(U); float2 st = float2(frac(sin(dot(id, float2(127.1, 311.7))) * 43758.5453), frac(sin(dot(id, float2(269.5, 183.3))) * 43758.5453)) - 0.5;
+return normalize(n + ((tx * v.x + ty * v.y) * 0.75 + (tx * st.x + ty * st.y) * 0.15) * (1.0 - smoothstep(0.10, 0.34, w)));"""
 
 BASE = """
 float3 c = VC.rgb * VC.rgb; float sp = saturate(D.w - floor(D.w / 10.0) * 10.0);
@@ -98,11 +100,11 @@ def materiale():
         ins["C%d" % i] = (n("ScalarParameter", parameter_name="D%d" % i, default_value=0.0, use_custom_primitive_data=True, primitive_data_index=i), "")
     d = (cus(DATI, 4, **ins), "")
     pos = n("WorldPosition"); pos.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
-    q = (cus(CUBO, 4, U=(uv[2], ""), T=(n("Time"), ""), RND=(n("PerInstanceRandom"), "")), "")
+    q = (cus(CUBO, 4, U=(uv[2], ""), G=(uv[2], ""), T=(n("Time"), ""), RND=(n("PerInstanceRandom"), "")), "")
     P = unreal.MaterialProperty
     base = cus(BASE, 3, VC=(vc, ""), D=d, TM=(uv[1], ""), Q=q)
     luce = cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TM=(uv[1], ""), Q=q, COD=(n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Codice"), ""))
-    for e, p in ((base, P.MP_BASE_COLOR), (luce, P.MP_EMISSIVE_COLOR), (cus("return saturate(U.x);", 1, U=(uv[0], "")), P.MP_ROUGHNESS),
+    for e, p in ((base, P.MP_BASE_COLOR), (luce, P.MP_EMISSIVE_COLOR), (cus("return saturate(U.x * lerp(1.0, lerp(0.66, 1.16, frac(Q.z * 7.31)), Q.y));", 1, U=(uv[0], ""), Q=q), P.MP_ROUGHNESS),
                  (cus("return saturate(1.0 - U.y);", 1, U=(uv[0], "")), P.MP_METALLIC),
                  (cus(NORMALE, 3, U=(uv[2], ""), P=(pos, ""), N=(n("VertexNormalWS"), "")), P.MP_NORMAL)):
         assert lib.connect_material_property(e, "", p)

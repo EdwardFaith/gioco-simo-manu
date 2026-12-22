@@ -1,8 +1,7 @@
 // EYE IN THE SKY - LA NAVE DA VIVERE (stessa classe di EyeTerraBase.cpp).
 //
 // (Claude di Manu) LA NAVE COMPATTA, un piano solo. Le cose da usare a bordo (F), anche in volo:
-//  - ARMERIA (a sinistra, dopo l'hangar): classe e armi;  MENSA (a destra): il fornello cuoce tutta la carne,
-//    la DISPENSA vende cibo e acqua per i denti;
+//  - ARMERIA (a sinistra, dopo l'hangar): classe e armi;  MENSA (a destra): il fornello fa un rancio caldo che cura,
 //  - ALLOGGI: la BRANDA (riposo);  GUARDAROBA (l'armadio con lo specchio): vestito, visore, segno;
 //  - PLANCIA: la CARTA STELLARE (i pianeti vicini, quanto distano, chi li tiene, che bestie ci sono) e il TIMONE
 //    (prendi il comando: in volo ti siedi alla guida, posata la fa decollare).

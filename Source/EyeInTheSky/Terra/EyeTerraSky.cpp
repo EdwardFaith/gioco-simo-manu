@@ -42,7 +42,7 @@ namespace
 		if (K.Num() == 0)
 		{
 			K.Add({ 0.00f, Make(TEXT("ALBA"),        FLinearColor(0.55f, 0.18f, 0.12f), FLinearColor(2.4f, 1.4f, 1.2f), FLinearColor(1.f, 0.42f, 0.26f), 4.5f, FLinearColor(1.25f, 0.7f, 0.6f), 1.1f, 0.8f) });
-			K.Add({ 0.12f, Make(TEXT("MATTINO"),     FLinearColor(0.42f, 0.32f, 0.12f), FLinearColor(2.4f, 2.0f, 1.3f), FLinearColor(1.f, 0.72f, 0.42f), 6.5f, FLinearColor(1.1f, 0.95f, 0.7f), 1.5f, 1.f) });
+			K.Add({ 0.12f, Make(TEXT("MATTINO"),     FLinearColor(0.17f, 0.36f, 0.66f), FLinearColor(1.7f, 2.0f, 2.5f), FLinearColor(1.f, 0.83f, 0.60f), 7.5f, FLinearColor(0.80f, 0.96f, 1.16f), 1.5f, 1.f) });
 			K.Add({ 0.33f, Make(TEXT("MEZZOGIORNO"), FLinearColor(0.16f, 0.46f, 0.30f), FLinearColor(1.7f, 2.4f, 1.6f), FLinearColor(0.92f, 1.f, 0.72f), 8.f, FLinearColor(0.8f, 1.12f, 0.8f), 1.8f, 1.25f) });
 			K.Add({ 0.52f, Make(TEXT("POMERIGGIO"),  FLinearColor(0.50f, 0.30f, 0.10f), FLinearColor(2.6f, 1.8f, 1.1f), FLinearColor(1.f, 0.6f, 0.3f), 7.f, FLinearColor(1.15f, 0.9f, 0.65f), 1.6f, 1.1f) });
 			K.Add({ 0.64f, Make(TEXT("TRAMONTO"),    FLinearColor(0.42f, 0.12f, 0.50f), FLinearColor(2.4f, 1.2f, 2.4f), FLinearColor(1.f, 0.3f, 0.42f), 4.5f, FLinearColor(1.0f, 0.6f, 1.1f), 1.1f, 0.9f) });

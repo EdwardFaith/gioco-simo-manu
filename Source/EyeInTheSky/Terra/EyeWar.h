@@ -281,6 +281,7 @@ private:
 	/** L'ultimo turno in cui un gigante ha fatto la guardia a ogni citta'. */
 	TMap<int32, int32> GuardTurn;
 	void RisikoTest(float Dt, AEyeSurvivor* Me);
+	void LuoghiTest(float Dt, AEyeSurvivor* Me);
 	/** L'assedio a fasi della citta' dove ci sono i giocatori. */
 	void LiveRound(FEyeNetConquest& S, int32 City, float Dt);
 	// (Manu) le caserme delle battaglie vere: danni dalle truppe, i cantieri degli operai

@@ -164,7 +164,7 @@ bool EyeConquest::IsGeneratorLocked(const UObject* Ctx, int32 Point)
 
 bool EyeConquest::IsShielded(const UObject* Ctx, int32 Point)
 {
-	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest"));
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCasermeTest"));
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point) || BarracksHP(Ctx, Point) <= 0) { return false; }
 	const int32 City = L->Points[Point].City;

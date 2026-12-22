@@ -214,10 +214,21 @@ bool AEyeTerraHUD::Button(float X, float Y, float W, float H, const FString& Lab
 	const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y && MouseY <= Y + H;
 	if (bEnabled)
 	{
-		const FLinearColor Fill = Accent * FLinearColor(bHover ? 0.75f : 0.42f, bHover ? 0.75f : 0.42f, bHover ? 0.75f : 0.42f, 1.f);
+		// (Claude di Manu) i colori chiari restano pieni: la scritta scura sopra si legge bene
+		const float Full = Accent.GetLuminance() * 0.42f > 0.17f ? (bHover ? 1.f : 0.74f) : (bHover ? 0.75f : 0.42f);
+		const FLinearColor Fill = Accent * FLinearColor(Full, Full, Full, 1.f);
 		DrawRect(Accent, X - 1.5f * U, Y - 1.5f * U, W + 3.f * U, H + 3.f * U);
 		DrawRect(Fill, X, Y, W, H);
-		Text(Label, X + W * 0.5f, Y + H * 0.5f - 12.f * U, FLinearColor::White, 0.62f * U, true);
+		// su un colore chiaro (oro, azzurro) la scritta e' scura e senza ombra: si legge
+		if (Fill.GetLuminance() > 0.17f)
+		{
+			float LW = 0.f, LH = 0.f;
+			UFont* Font = GEngine->GetLargeFont();
+			const float Sc = 0.62f * U * 1.75f;
+			GetTextSize(Label, LW, LH, Font, Sc);
+			DrawText(Label, FLinearColor(0.012f, 0.01f, 0.008f), X + (W - LW) * 0.5f, Y + H * 0.5f - 12.f * U, Font, Sc);
+		}
+		else { Text(Label, X + W * 0.5f, Y + H * 0.5f - 12.f * U, FLinearColor::White, 0.62f * U, true); }
 	}
 	else
 	{
@@ -1102,13 +1113,28 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const AEyeWingShip* SubW = AEyeWingShip::PilotedBy(P);
 		const bool bBars = SubW || (Base && Base->IsFlying() && !Base->IsWrecking());
 		const float Y = SH - (bBars ? 262.f : 225.f) * U;
-		const float W = TextWidth(L, 0.75f * U) + 160.f * U;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), SW * 0.5f - W * 0.5f, Y - 8.f * U, W, 44.f * U);
+		// (Claude di Manu) le frasi lunghe vanno a capo: prima finivano sopra i poteri
+		TArray<FString> Rows, Words;
+		L.ParseIntoArray(Words, TEXT(" "));
+		for (const FString& Word : Words)
+		{
+			const float Room = SW - 780.f * U - (Rows.Num() <= 1 ? 150.f * U : 0.f);
+			if (Rows.Num() == 0 || TextWidth(Rows.Last() + TEXT(" ") + Word, 0.75f * U) > Room) { Rows.Add(Word); }
+			else { Rows.Last() += TEXT(" ") + Word; }
+		}
+		if (Rows.Num() == 0) { Rows.Add(L); }
 		const FString BotName = FString(AEyeSpiderBot::FormName(P)) + TEXT(":");   // (Claude di Simo) il nome della forma che ha
 		const float NameW = TextWidth(BotName + TEXT("  "), 0.75f * U);
-		const float TotalW = NameW + TextWidth(L, 0.75f * U);
-		Text(BotName, SW * 0.5f - TotalW * 0.5f, Y, CSpiderRed * FLinearColor(1, 1, 1, A), 0.75f * U);
-		Text(L, SW * 0.5f - TotalW * 0.5f + NameW, Y, CBone * FLinearColor(1, 1, 1, A), 0.75f * U);
+		const float Top = Y - (Rows.Num() - 1) * 32.f * U;
+		float TotalW = NameW + TextWidth(Rows[0], 0.75f * U);
+		for (int32 r = 1; r < Rows.Num(); ++r) { TotalW = FMath::Max(TotalW, TextWidth(Rows[r], 0.75f * U)); }
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), SW * 0.5f - TotalW * 0.5f - 24.f * U, Top - 8.f * U, TotalW + 48.f * U, (44.f + (Rows.Num() - 1) * 32.f) * U);
+		for (int32 r = 0; r < Rows.Num(); ++r)
+		{
+			const float RowW = TextWidth(Rows[r], 0.75f * U) + (r == 0 ? NameW : 0.f), X = SW * 0.5f - RowW * 0.5f, RY = Top + r * 32.f * U;
+			if (r == 0) { Text(BotName, X, RY, CSpiderRed * FLinearColor(1, 1, 1, A), 0.75f * U); }
+			Text(Rows[r], X + (r == 0 ? NameW : 0.f), RY, CBone * FLinearColor(1, 1, 1, A), 0.75f * U);
+		}
 	}
 
 	// La vita (in basso a sinistra)
@@ -2241,7 +2267,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	const int32 Here = EyeTerra::PlanetAtWorld(P->GetActorLocation().X);
 	const bool bJustOpened = Now - MapLastTime > 0.5f;
 	MapLastTime = Now;
-	DrawRect(FLinearColor(0.f, 0.01f, 0.02f, 0.9f), 0, 0, SW, SH);
+	DrawRect(FLinearColor(0.f, 0.01f, 0.02f, WarMapPage == 0 ? 0.9f : 1.f), 0, 0, SW, SH);
 	// le stelle dietro
 	for (int32 i = 0; i < 140; ++i)
 	{
@@ -2269,8 +2295,8 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::E)) { MapPlanet = Open[(Idx + 1) % Open.Num()]; }
 		if (PlayerOwner->WasInputKeyJustPressed(EKeys::Q)) { MapPlanet = Open[(Idx + Open.Num() - 1) % Open.Num()]; }
 	}
-	Text(TEXT("MAPPA 3D"), 60.f * U, 50.f * U, CBone, 1.f * U);
-	KeyHints({ { TEXT("M"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW - 200.f * U, 56.f * U, 0.55f * U);
+	if (WarMapPage == 0) { Text(TEXT("MAPPA 3D"), 60.f * U, 50.f * U, CBone, 1.f * U); }   // sul tabellone della guerra stava dietro ai riquadri
+	KeyHints({ { TEXT("M"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW - 200.f * U, (WarMapPage == 0 ? 56.f : 22.f) * U, 0.55f * U);
 	if (MapPlanet < 0)
 	{
 		Text(TEXT("NESSUNA MAPPA ANCORA"), SW * 0.5f, SH * 0.42f, CBone, 0.9f * U, true);

@@ -61,6 +61,8 @@ public:
 	float Intact() const { return StartCells > 0 ? float(Cells.Num()) / StartCells : 1.f; }
 	/** Un raggio (spazio del mondo) colpisce un cubetto? OutDist: a che distanza da Start. */
 	bool Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const;
+	/** Rifa' la mesh al prossimo fotogramma, e solo se si vede (chi e' nascosto la rifa' quando torna visibile). */
+	void BuildLater();
 	virtual void OnVisibilityChanged() override;
 	virtual void OnHiddenInGameChanged() override;
 	virtual void DestroyComponent(bool bPromoteChildren = false) override;
@@ -68,6 +70,10 @@ public:
 private:
 	TMap<FIntVector, float> Worn;   // i danni gia' presi dai cubetti rovinati
 	bool bStale = false;
+	bool bAll = false;    // da rifare tutta, non solo i tasselli toccati
+	bool bLate = false;   // cambiata mentre era nascosta
+	void Measure();
+	void RestTiles();
 	// UNA MESH GRANDE A PEZZI: lo scafo (decine di migliaia di cubetti) e' diviso in tasselli di 16 cubetti, un componente
 	// ognuno. Quando si stacca un pezzo si rifa' solo il suo tassello, non la nave intera.
 	static constexpr int32 TileCells = 16;
@@ -99,6 +105,12 @@ namespace EyeBlocks
 	EYEINTHESKY_API int32 BlastActor(AActor* Actor, const FVector& WorldPoint, float Radius, bool bFx = true);
 	/** Scurisce tutte le mesh a blocchi dell'attore (relitto, cadavere bruciato). */
 	EYEINTHESKY_API void ScorchActor(AActor* Actor, float Amount);
+	/** (Claude di Manu) DORME: un pezzo nascosto che non prende colpi smette di seguire il corpo (il motore salta i figli in
+	 *  posizione assoluta: ce n'erano 6600 spostati a vuoto a ogni fotogramma). La sua posizione relativa resta. */
+	EYEINTHESKY_API void Sleep(USceneComponent* C);
+	EYEINTHESKY_API void Wake(USceneComponent* C);
+	/** Dov'e' davvero nel mondo, anche se dorme. */
+	EYEINTHESKY_API FTransform Where(const USceneComponent* C);
 	/** La mesh a blocchi figlia diretta di Root (quella fatta da Blockify), o nessuna. */
 	EYEINTHESKY_API UEyeBlockMesh* MeshOf(const USceneComponent* Root);
 	/** Una mesh a blocchi vuota, sotto Parent (bAbsolute: si muove da sola nel mondo). */

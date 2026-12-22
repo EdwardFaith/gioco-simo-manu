@@ -774,7 +774,8 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 			}
 			if (FX)
 			{
-				const FVector Size = M->GetComponentScale() * 100.f;
+				const FTransform At = EyeBlocks::Where(M);
+				const FVector Size = At.GetScale3D() * 100.f;
 				const FVector4 CPD(M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[0] : 0.f,
 					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[1] : 0.f,
 					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[2] : 0.f, 0.f);
@@ -782,11 +783,12 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 				const FVector V = Dir * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
 				if (Size.GetMax() < 60.f || !IsCelestial())
 				{
-					FX->Gib(M->GetComponentLocation(), V, Size, C, M->GetComponentQuat(), IsCelestial() ? 6.f : 40.f);
+					FX->Gib(At.GetLocation(), V, Size, C, At.GetRotation(), IsCelestial() ? 6.f : 40.f);
 				}
 			}
 			M->SetVisibility(false);
 			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			EyeBlocks::Sleep(M);
 		}
 		for (int32 c = 0; c < Parts.Num(); ++c)
 		{
@@ -2147,7 +2149,10 @@ void AEyeTerraEnemy::SetPartsCollision(bool bOn)
 		if (P.bDetached) { continue; }
 		for (UStaticMeshComponent* M : P.Meshes)
 		{
-			if (M && M->GetVisibleFlag()) { M->SetCollisionEnabled(bOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision); }
+			if (!M || !M->GetVisibleFlag()) { continue; }
+			if (bOn) { EyeBlocks::Wake(M); }
+			M->SetCollisionEnabled(bOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+			if (!bOn) { EyeBlocks::Sleep(M); }
 		}
 	}
 }
@@ -2182,6 +2187,17 @@ void AEyeTerraEnemy::SlimParts()
 				PartOfMesh.Remove(M);
 				M->DestroyComponent();
 			}
+		}
+		// (Claude di Manu) braccia, gambe, testa: un bersaglio solo, grande come i due che teneva
+		if (Keep.Num() == 2 && MaxBoxes == 2)
+		{
+			const FBox Unit(FVector(-50.f), FVector(50.f));
+			const FBox B = Unit.TransformBy(Keep[0]->GetRelativeTransform()) + Unit.TransformBy(Keep[1]->GetRelativeTransform());
+			PartOfMesh.Remove(Keep[1]);
+			Keep[1]->DestroyComponent();
+			Keep.SetNum(1);
+			Keep[0]->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+			Keep[0]->SetRelativeTransform(FTransform(FQuat::Identity, B.GetCenter(), B.GetSize() / 100.f));
 		}
 		P.Meshes = MoveTemp(Keep);
 	}
@@ -2366,7 +2382,11 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	{
 		// (le scatole non si disegnano: conta la mesh a blocchi del pezzo)
 		const UPrimitiveComponent* Vis = BP.Meshes.Num() ? BP.Meshes[0] : nullptr;
-		for (USceneComponent* Ch : BP.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { Vis = B; break; } }
+		// coi modelli di Blender i vecchi cubetti sono nascosti: conta il modello (prima braccia e gambe restavano ferme)
+		for (USceneComponent* Ch : BP.Pivot->GetAttachChildren())
+		{
+			if (bModelBody ? (Ch && Ch->ComponentHasTag(TEXT("EyeModel"))) : Ch && Ch->IsA<UEyeBlockMesh>()) { Vis = Cast<UPrimitiveComponent>(Ch); if (Vis) { break; } }
+		}
 		if (Vis) { bSeen = Vis->WasRecentlyRendered(0.25f); break; }
 	}
 	AnimSkipDt += Dt;
@@ -3412,7 +3432,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 	for (const FEyeBodyPart& P : Parts)
 	{
 		if (!P.Pivot) { continue; }
-		for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); } }
+		for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); EyeBlocks::Sleep(B); } }
 	}
 	const int32 F = GetSoldierFaction();
 	const bool bBig = Kind == EEyeEnemyKind::Brute;

@@ -49,6 +49,7 @@ struct FEyeParticle
 	float Drag = 0.f;
 	FLinearColor Color = FLinearColor::White;
 	float Emissive = 0.f;
+	float Heat = 0.f;                   // solo il fumo (Haze): 1 = nasce come fuoco e si raffredda
 	uint16 Flags = 0;
 	bool bAlive = false;
 };

@@ -187,7 +187,11 @@ void AEyeTerraDirector::SetupEnvironment()
 	Sun->SetCastShadows(true);
 	// ombre morbide (il sole e' un occhio grande) e ombre di contatto sui dettagli piccoli
 	Sun->LightSourceAngle = 0.78f;
-	Sun->ContactShadowLength = 0.025f;
+	Sun->ContactShadowLength = 0.03f;
+	Sun->bEnableLightShaftBloom = true;
+	Sun->BloomScale = 0.05f;
+	Sun->BloomThreshold = 0.f;
+	Sun->BloomMaxBrightness = 6.f;
 	Sun->MarkRenderStateDirty();
 
 	SkyLight->SetIntensity(1.5f);
@@ -221,14 +225,14 @@ void AEyeTerraDirector::SetupEnvironment()
 	Fog->SetFogHeightFalloff(0.22f);
 	Fog->SetFogInscatteringColor(FogColor);
 	Fog->SetDirectionalInscatteringColor(FLinearColor(0.9f, 0.45f, 0.18f));
-	Fog->SetDirectionalInscatteringExponent(6.f);
+	Fog->SetDirectionalInscatteringExponent(13.f);   // caldo solo verso il sole, dall'altra parte l'aria resta fredda
 	Fog->SetFogMaxOpacity(0.985f);   // il lontano si perde davvero
 	Fog->SetStartDistance(300.f);
 	Fog->SetVolumetricFog(true);
 	Fog->SetVolumetricFogScatteringDistribution(0.6f);
 	Fog->SetVolumetricFogExtinctionScale(1.6f);
 	Fog->SetVolumetricFogAlbedo(FColor(200, 180, 160));
-	Fog->SetVolumetricFogDistance(9000.f);
+	Fog->SetVolumetricFogDistance(13000.f);
 
 	// Nuvole: il cielo coperto di fumo
 	if (UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
@@ -467,9 +471,17 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		NightGrade=FMath::Lerp(NightGrade,Twilight,EyeMotion::Blend(1.7f,Dt));
 		WetGrade=FMath::Lerp(WetGrade,Cover,EyeMotion::Blend(1.2f,Dt));
 		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f));
+		// (Claude di Manu) il sole dentro i cubetti: M_Voxel e gli altri ci fanno le piccole ombre (Tools/build_cubetti_mondo.py)
+		if (UMaterialParameterCollectionInstance* MPS = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
+		{
+			const FVector SD = Sky->GetSunDir().GetSafeNormal();
+			const float Hard = FMath::Clamp(SL.SunIntensity / 3.f, 0.f, 1.f) * (1.f - 0.75f * Cover) * FMath::Clamp(float(SD.Z) * 12.f, 0.f, 1.f) * (1.f - ShadeGrade);
+			MPS->SetVectorParameterValue(TEXT("Sole"), FLinearColor((float)SD.X, (float)SD.Y, (float)SD.Z, Hard));
+		}
+		Sun->SetBloomScale(0.05f * (1.f - Cover) * (1.f - ShadeGrade));   // i raggi attorno al sole, quando non e' coperto
 		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
 		SkyLight->SetIntensity(SL.SkyLight * (1.f - Cover*0.16f + 2.8f * Fl));
-		Fog->SetDirectionalInscatteringColor(SL.SunColor * 0.9f);
+		Fog->SetDirectionalInscatteringColor(SL.SunColor * 1.35f);
 		FogTint = SL.FogTint;
 		SkyRefresh -= Dt;
 		if (SkyRefresh <= 0.f)
@@ -478,10 +490,10 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			SkyRefresh = 0.2f;
 			const bool bIce=WeatherPlanet==4 || WeatherPlanet==9 || WeatherPlanet==14;
 			const bool bCinder=WeatherPlanet==1 || WeatherPlanet==6 || WeatherPlanet==10;
-			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(228,145,99) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(185,196,211))));
+			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(228,145,99) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(172,196,230))));
 			Fog->SetVolumetricFogExtinctionScale(1.05f+0.7f*Cover+(bCinder ? 0.18f : 0.f));
-			Fog->SetVolumetricFogScatteringDistribution(0.48f+0.17f*(1.f-Cover));
-			Sun->SetVolumetricScatteringIntensity(1.45f-0.45f*Cover);
+			Fog->SetVolumetricFogScatteringDistribution(0.52f+0.24f*(1.f-Cover));
+			Sun->SetVolumetricScatteringIntensity((0.62f+0.45f*Twilight)*(1.f-0.3f*Cover));   // (Claude di Manu) di giorno l'aria resta limpida: prima il sole la riempiva tutta di beige
 			Atmosphere->SetRayleighScattering(SL.Rayleigh);
 			// (Claude di Manu) l'aria di ogni civilta': prima la polvere color ruggine era la stessa per tutti e faceva tutto beige
 			const int32 AirPl = PlanetAtWorld(P.X);
@@ -525,7 +537,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 		const FLinearColor Sc = Sky ? Sky->GetLook().SunColor : FLinearColor::White;
 		const float Sl = FMath::Max(Sc.GetLuminance(), 0.01f);
-		auto Warm = [Sl](float C) { return 1.8f * FMath::Clamp(1.f + (C / Sl - 1.f) * 1.3f, 0.65f, 1.35f); };
+		auto Warm = [Sl](float C) { return 1.8f * FMath::Clamp(1.f + (C / Sl - 1.f) * 0.6f, 0.75f, 1.25f); };
 		FLinearColor Hz = FogColor * FogTint * FLinearColor(Warm(Sc.R), Warm(Sc.G), Warm(Sc.B));
 		const int32 HzPl = PlanetAtWorld(P.X);
 		if (CityStyle(HzPl) == 0 && HzPl != 1 && HzPl != 6 && HzPl != 10)   // Terra e Tempesta: grigio pioggia, non celeste
@@ -608,7 +620,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		PS.ColorGammaShadows = FVector4(1.f,1.f+0.023f*Night,1.f+0.042f*Night+0.019f*Rain,1.f);
 		PS.ColorOffsetShadows = FVector4(-0.001f*Surface,0.001f+0.002f*Rain,0.002f+0.004f*Night,0.f);
 		PS.LocalExposureHighlightContrastScale = 0.81f-0.1f*Night-0.05f*Rain;
-		PS.LocalExposureShadowContrastScale = 0.81f-0.1f*ShadeGrade-0.055f*Night;
+		PS.LocalExposureShadowContrastScale = 0.88f-0.1f*ShadeGrade-0.055f*Night;
 	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;
@@ -1293,7 +1305,7 @@ void AEyeTerraDirector::SpawnPickup(const FVector& Pos, int32 Type)
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	const bool bItem = Type >= 10;
-	M->SetStaticMesh(EyeAssets::Shape(Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube"))));
+	M->SetStaticMesh(EyeAssets::CubeShape(Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube"))));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetAbsolute(true, true, true);
@@ -1405,7 +1417,7 @@ void AEyeTerraDirector::BuildShip()
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 		M->SetupAttachment(Ship);
-		M->SetStaticMesh(EyeAssets::Shape(Shape));
+		M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->SetRelativeLocationAndRotation(Loc, Rot);

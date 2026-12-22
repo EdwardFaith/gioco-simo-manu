@@ -16,7 +16,7 @@ par = list(mpc.get_editor_property("scalar_parameters")); vet = list(mpc.get_edi
 if "Codice" not in [str(p.get_editor_property("parameter_name")) for p in par]:
     p = unreal.CollectionScalarParameter(); p.set_editor_property("parameter_name", "Codice"); p.set_editor_property("default_value", 0.0)
     mpc.set_editor_property("scalar_parameters", par + [p]); nuovi = True
-for nome in ("NaveA", "NaveB"):
+for nome in ("NaveA", "NaveB", "Sole"):
     if nome not in [str(p.get_editor_property("parameter_name")) for p in vet]:
         p = unreal.CollectionVectorParameter(); p.set_editor_property("parameter_name", nome); p.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
         vet.append(p); mpc.set_editor_property("vector_parameters", vet); nuovi = True
@@ -40,7 +40,7 @@ DENTRO = "return A.w > 0.5 && all(P > A.xyz - 5.0) && all(P < B.xyz + 5.0) ? 1.0
 # il bianco puro al sole si bruciava e i cubetti sparivano: il piu' chiaro dei colori si ferma a 0,62 (resta bianco lo stesso)
 COLORE = """
 float forte = max(C.r, max(C.g, C.b));
-return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, (0.86 + 0.28 * Q.z) * lerp(0.50, 1.04, Q.x), Q.y);"""
+return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, (0.86 + 0.28 * Q.z) * lerp(0.50, 1.04, Q.x), Q.y) * R.w;"""
 # l'onda: ogni sei secondi una fascia di luce corre lungo la nave e accende gli spigoli dei cubetti che tocca
 ACCESO = """
 float3 v = B / max(max(B.r, max(B.g, B.b)), 1e-3);
@@ -51,27 +51,210 @@ float onda = K * saturate(COD) * fascia * fascia * Q.y * ((1.0 - Q.x) * 1.4 + st
 float forte = max(E.r, max(E.g, E.b));
 float3 lampada = E * (0.5 + 0.55 * Q.z) * lerp(0.12, 1.0, Q.x) / (1.0 + 0.4 * max(forte - 1.0, 0.0));
 return lerp(E, lampada, Q.y) + (v * 0.32 + B * 1.4) * Q.w * COD * (1.0 + 0.7 * K) + (v + 0.25) * onda;"""
-STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce")
+# IL RILIEVO: i cubetti non sono disegnati, sono scolpiti. Ognuno ha la sua altezza (quasi meta' a filo, gli altri piu' in dentro): lo sguardo ci entra (si segue il raggio di
+# casella in casella, al massimo sei), si vedono i fianchi, e il SOLE (MPC_Planet "Sole": xyz verso il sole, w quanto e' forte) ci
+# butta le ombre. Ogni cubetto e' un filo storto, cosi' prende la luce a modo suo. Da lontano torna liscio da solo.
+# esce: xyz la normale, w quanta luce arriva; "Dove" = il posto sulla faccia dopo essere entrati, z = 1 se e' un fianco
+RILIEVO = """
+float2 fw = abs(ddx(U)) + abs(ddy(U)); float w = max(fw.x, fw.y);
+// la grana finissima di sotto (crepe, graffi) resta appena accennata: comanda il cubetto
+float3 n = normalize(lerp(normalize(NG), normalize(N), 0.4)); Dove = float3(U, 0);
+float amp = AMP * (K > 0.5 ? 0.42 : 1.0);   // la nave e i pezzi piccoli sono piu' lisci e puliti
+if (w < 1e-7) { return float4(n, 1); }
+float3 p1 = ddx(P), p2 = ddy(P); float2 u1 = ddx(U), u2 = ddy(U);
+float3 a = cross(p2, n), b = cross(n, p1);
+float gs = dot(p1, a) < 0 ? -1.0 : 1.0;
+float3 tx = (a * u1.x + b * u2.x) * gs, ty = (a * u1.y + b * u2.y) * gs;
+float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
+#define HH(p) frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453)
+// cinque altezze: a filo, e poi 6, 18, 32, 50 centesimi di cubetto; per terra meno (ci si cammina)
+#define LIV(c) (ceil(saturate((HH((c) + 11.0) - 0.42) / 0.58) * 4.0) * 0.25)
+#define ALTO(c) (-D * LIV(c) * sqrt(LIV(c)))
+float vicino = 1.0 - smoothstep(0.06, 0.34, w);
+float D = lerp(0.5, 0.19, smoothstep(0.6, 0.8, n.z)) * vicino * amp;
+float2 pos = U, cas = floor(U), lato = 0; float z = 0;
+if (D > 0.004)
+{
+    float3 v = normalize(P); float3 d = float3(dot(v, tx), dot(v, ty), min(dot(v, n), -0.16));
+    float2 sg = float2(d.x < 0 ? -1.0 : 1.0, d.y < 0 ? -1.0 : 1.0), ad = max(abs(d.xy), 1e-4);
+    float h = ALTO(cas);
+    [loop] for (int i = 0; i < 6; ++i)
+    {
+        if (h >= z - 1e-4) { break; }
+        float2 tb = (sg > 0 ? cas + 1.0 - pos : pos - cas) / ad;
+        float t = min(tb.x, tb.y), tf = (z - h) / -d.z;
+        if (tf <= t) { pos += d.xy * tf; z = h; break; }
+        pos += d.xy * t; z += d.z * t;
+        float2 ax = tb.x < tb.y ? float2(1, 0) : float2(0, 1);
+        cas += ax * sg; h = ALTO(cas);
+        if (h > z) { lato = -ax * sg; break; }
+    }
+}
+float2 f = saturate(pos - cas); bool fianco = dot(abs(lato), 1) > 0.5;
+// l'ombra: dal punto verso il sole, tre caselle
+float om = 0; float3 L = float3(dot(SOLE.xyz, tx), dot(SOLE.xyz, ty), dot(SOLE.xyz, n));
+if (D > 0.004 && SOLE.w > 0.01 && L.z > 0.03)
+{
+    float2 sl = float2(L.x < 0 ? -1.0 : 1.0, L.y < 0 ? -1.0 : 1.0), al = max(abs(L.xy), 1e-4);
+    float2 c = fianco ? cas + lato : cas, q = clamp(pos, c + 0.001, c + 0.999); float zz = z;
+    [loop] for (int j = 0; j < 3; ++j)
+    {
+        if (zz >= 0) { break; }
+        float2 tb = (sl > 0 ? c + 1.0 - q : q - c) / al; float t = min(tb.x, tb.y);
+        q += L.xy * t; zz += L.z * t; c += (tb.x < tb.y ? float2(1, 0) : float2(0, 1)) * sl;
+        om = max(om, saturate((ALTO(c) - zz) * 9.0));
+    }
+}
+float2 bordo = min(f, 1.0 - f);
+// il buio negli angoli: quanto sono piu' alti i quattro vicini, e quanto si e' vicini a loro
+float buio = 0;
+if (D > 0.004)
+{
+    float2 cb = fianco ? cas + lato : cas;
+    float4 su = saturate((float4(ALTO(cb - float2(1, 0)), ALTO(cb + float2(1, 0)), ALTO(cb - float2(0, 1)), ALTO(cb + float2(0, 1))) - z) * 4.0);
+    float4 a4 = su * (1.0 - smoothstep(0.0, 0.62, float4(f.x, 1.0 - f.x, f.y, 1.0 - f.y)));
+    buio = 1.0 - (1.0 - a4.x) * (1.0 - a4.y) * (1.0 - a4.z) * (1.0 - a4.w);
+}
+// da vicino il solco nero lascia il posto allo spigolo vero (CUBO lo disegna, qui si schiarisce)
+float solco = smoothstep(0.0, 0.07 + w * 0.9, min(bordo.x, bordo.y));
+float forza = lerp(0.55, 1.0, saturate(amp));
+float luce = (1.0 - 0.58 * forza * om * SOLE.w) * (1.0 - 0.56 * forza * buio) * (fianco ? lerp(1.0, 0.68, vicino) : 1.0);
+luce *= 1.0 + 0.17 * vicino * amp;   // in media resta la stessa luce del muro liscio di lontano: niente stacco
+luce *= lerp(1.0, (fianco ? 1.0 : lerp(0.86, 1.04, solco)) / lerp(0.50, 1.04, solco), vicino);
+float vic = 1.0 - smoothstep(0.10, 0.34, w); float rr = 0.13;
+float2 sm = smoothstep(1.0 - rr, 1.0, f) - smoothstep(1.0 - rr, 1.0, 1.0 - f);
+float2 st = float2(HH(cas + 5.0), HH(cas + 23.0)) - 0.5;
+float3 nn = fianco ? normalize(lato.x * tx + lato.y * ty + 0.22 * n) : normalize(n + (tx * sm.x + ty * sm.y) * 0.8 * vic + (tx * st.x + ty * st.y) * 0.16 * vic);
+// lo spigolo che guarda in su prende la luce del cielo anche all'ombra
+if (!fianco) { luce *= 1.0 + 0.55 * vic * saturate(dot(tx * sm.x + ty * sm.y, float3(0, 0, 1))) + 0.10 * vic * smoothstep(0.7, 1.0, n.z) * max(abs(sm.x), abs(sm.y)); }
+Dove = float3(fianco ? pos - lato * 0.3 : pos, fianco ? 1 : 0);
+return float4(nn, luce);"""
+# I DISEGNI DEI BLOCCHI, rifatti a cubetti: ogni cubetto ha UN colore (prima mattonelle, crepe e grana erano piu' fini dei cubetti e
+# li sporcavano). D = in che cubetto siamo (dopo il rilievo), quattro cubetti per blocco; PAT = il disegno (EyeTerra::BlockPattern).
+# Da lontano, quando un cubetto e' meno di un punto, il disegno si spegne piano nel suo colore medio: niente formicolio.
+DISEGNO = """
+float3 c = pow(max(VC.rgb, 0.0001), 2.2); int pat = (int)round(PAT);
+float2 fw = abs(ddx(U)) + abs(ddy(U)); float w = max(fw.x, fw.y);
+bool su = N.z > 0.5, lato = abs(N.z) < 0.5;
+float2 cu = floor(D.xy), id = K > 0.5 ? floor(cu * 0.5) : cu, bl = floor(id / 4.0), ic = id - bl * 4.0;   // ic.y = 0 in alto
+#define HC(p, a, b) frac(sin(dot(p, float2(a, b))) * 43758.5453)
+float g = HC(cu, 127.1, 311.7), h = HC(bl, 12.9898, 78.233);
+float2 q = id * 0.27, qi = floor(q), qf = q - qi; qf = qf * qf * (3.0 - 2.0 * qf);
+float n1 = lerp(lerp(HC(qi, 27.1, 61.7), HC(qi + float2(1, 0), 27.1, 61.7), qf.x), lerp(HC(qi + float2(0, 1), 27.1, 61.7), HC(qi + float2(1, 1), 27.1, 61.7), qf.x), qf.y);
+q = id * 0.075; qi = floor(q); qf = q - qi; qf = qf * qf * (3.0 - 2.0 * qf);
+float nb = lerp(lerp(HC(qi, 53.1, 97.3), HC(qi + float2(1, 0), 53.1, 97.3), qf.x), lerp(HC(qi + float2(0, 1), 53.1, 97.3), HC(qi + float2(1, 1), 53.1, 97.3), qf.x), qf.y);
+float bordo = (ic.x < 0.5 || ic.x > 2.5 || ic.y < 0.5 || ic.y > 2.5) ? 1.0 : 0.0, ang = ((ic.x < 0.5 || ic.x > 2.5) && (ic.y < 0.5 || ic.y > 2.5)) ? 1.0 : 0.0;
+float t = 0.94 + h * 0.10 + (g - 0.5) * 0.10, med = 1.0; float3 col = c * t;
+if (pat == 1)
+{   // mattoni: file sfalsate, lunghi due cubetti, ognuno il suo rosso; ogni tanto uno bruciato
+    float riga = id.y, m = HC(float2(floor((id.x + (frac(riga * 0.5) > 0.25 ? 1.0 : 0.0)) * 0.5), riga), 41.3, 289.1);
+    col = c * (0.72 + m * 0.42 + (g - 0.5) * 0.08) * (m > 0.93 ? 0.62 : 1.0) * lerp(0.86, 1.06, nb); med = 0.92;
+}
+else if (pat == 2)
+{   // assi: una per fila, lunghe, con le venature e qualche nodo
+    float a = HC(float2(floor((id.x + HC(float2(id.y, 3.0), 9.1, 5.7) * 9.0) / 9.0), id.y), 91.7, 13.1);
+    col = c * (0.74 + a * 0.40) * (0.96 + 0.08 * sin(id.x * 0.9 + a * 20.0)) * (g > 0.97 ? 0.62 : 1.0); med = 0.94;
+}
+else if (pat == 3)
+{   // lamiera: piastre pulite col bordo piu' scuro e i rivetti che brillano agli angoli
+    col = c * (0.97 + h * 0.08 + (g - 0.5) * 0.05) * (bordo > 0.5 ? 0.86 : 1.03); col = ang > 0.5 ? c * 1.28 + 0.02 : col; med = 0.96;
+}
+else if (pat == 4)
+{   // piastrelle: due cubetti per lato, appena a scacchi
+    float2 p2 = floor(id * 0.5); float s = frac((p2.x + p2.y) * 0.5) > 0.25 ? 1.0 : 0.0, m = HC(p2, 17.3, 71.9);
+    col = c * (0.94 + s * 0.07 + (m - 0.5) * 0.08 + (g - 0.5) * 0.05); med = 0.97;
+}
+else if (pat == 5)
+{   // roccia: masse chiare e scure, strati sui fianchi, crepe fatte di cubetti
+    float st = lato ? 0.08 * sin(id.y * 0.8 + n1 * 5.0) : 0.0, cr = abs(n1 - 0.5) < 0.035 ? 0.62 : 1.0;
+    col = c * (0.44 + n1 * 0.26 + (g - 0.5) * 0.12 + st) * cr * (0.86 + nb * 0.3); med = 0.56;
+}
+else if (pat == 6)
+{   // erba: fili chiari e scuri, chiazze gialle; sui fianchi la zolla con la frangia che scende
+    float3 e = c * (0.70 + g * 0.46) * (0.84 + n1 * 0.3); e = lerp(e, e * float3(1.28, 1.14, 0.6), smoothstep(0.62, 0.9, nb) * 0.55 + (g > 0.95 ? 0.4 : 0.0));
+    float3 te = float3(0.17, 0.11, 0.065) * (0.76 + g * 0.42) * (0.84 + n1 * 0.3);
+    col = su ? e : (lato && ic.y < 0.5 + step(0.52, HC(float2(id.x, bl.y), 57.1, 3.7)) ? e : te); med = 0.92;
+    if (!su) { return lerp(col, te, smoothstep(0.6, 1.4, w)); }
+}
+else if (pat == 7) { col = c * (0.95 + (g - 0.5) * 0.12 + (su ? 0.07 * sin(id.x * 1.1 + id.y * 0.35 + n1 * 5.0) : 0.0)); med = 0.95; }   // sabbia increspata
+else if (pat == 8)
+{   // cemento: gettate larghe, colature a cubetti sui fianchi, qualche macchia
+    float co = HC(float2(id.x, floor(id.y / 13.0)), 12.7, 4.1), fino = HC(float2(id.x, floor(id.y / 13.0)), 3.3, 8.9) * 13.0;
+    float goc = lato && co > 0.80 && (id.y - floor(id.y / 13.0) * 13.0) < fino ? 0.86 : 1.0;
+    col = c * (0.93 + (g - 0.5) * 0.09 + h * 0.05) * goc * lerp(1.02, 0.80, smoothstep(0.55, 0.85, nb)); med = 0.94;
+}
+else if (pat == 9)
+{   // vetro: riflessi in diagonale, montanti sottili
+    float d = frac((id.x + id.y + h * 6.0) / 11.0); col = c * (d < 0.18 ? 1.5 : (d > 0.27 && d < 0.36 ? 1.25 : 0.95)); col *= ic.x < 0.5 ? 0.72 : 1.0; med = 1.02;
+}
+else if (pat == 10)
+{   // cassa: cornice e traversa piu' scure
+    col = c * (0.92 + HC(float2(id.y, bl.x), 7.7, 3.1) * 0.12) * (bordo > 0.5 ? 0.66 : (abs(ic.x - ic.y) < 0.5 ? 0.76 : 1.0)); med = 0.78;
+}
+else if (pat == 11)
+{   // strisce di pericolo, un poco consumate
+    float s = frac((id.x + id.y) / 4.0); col = s < 0.49 ? c * (0.94 + g * 0.1) : float3(0.022, 0.021, 0.02) * (0.8 + g * 0.5); if (g > 0.965) { col = float3(0.12, 0.11, 0.10); }
+    return lerp(col, c * 0.55, smoothstep(0.6, 1.4, w));
+}
+else if (pat == 12)
+{   // carne: vene di cubetti scuri, pori
+    float v = abs(sin(id.x * 0.9 + n1 * 7.0) * cos(id.y * 0.7 + nb * 6.0)); col = c * (0.84 + n1 * 0.34) * (g > 0.93 ? 0.7 : 1.0);
+    col = v < 0.10 ? lerp(col, float3(0.08, 0.005, 0.01), 0.75) : col + (n1 > 0.75 ? float3(0.05, 0.012, 0.012) : 0.0); med = 0.92;
+}
+else if (pat == 13)
+{   // ruggine: chiazze arancio sulla lamiera
+    float m = step(0.5, n1 * 0.75 + nb * 0.35 + (g - 0.5) * 0.28); float3 ru = float3(0.32, 0.105, 0.036) * (0.68 + g * 0.55);
+    col = lerp(c * (0.92 + (g - 0.5) * 0.1) * (bordo > 0.5 ? 0.86 : 1.0), ru, m); return lerp(col, lerp(c * 0.92, float3(0.30, 0.1, 0.034), 0.5), smoothstep(0.6, 1.4, w));
+}
+else if (pat == 14) { col = c * (0.95 + (g - 0.5) * 0.07) * (g > 0.965 ? 1.22 : 1.0); col = abs(n1 - 0.5) < 0.03 ? col * float3(0.74, 0.88, 1.0) : col; med = 0.95; }   // neve e ghiaccio
+else if (pat == 15)
+{   // asfalto: grana fitta, qualche sasso chiaro, crepe a cubetti, toppe
+    col = c * (0.55 + (g - 0.5) * 0.10) * (g > 0.94 ? 1.35 : 1.0) * (abs(n1 - 0.5) < 0.022 ? 0.66 : 1.0) * lerp(0.86, 1.1, nb); med = 0.54;
+}
+else if (pat == 16) { col = c * (0.62 + g * 0.62) * (0.86 + n1 * 0.28); if (g < 0.12) { col = c * 0.34; } med = 0.90; }   // foglie
+else if (pat == 17)
+{   // circuiti: piste di rame dritte, con le piazzole
+    float r1 = HC(float2(floor(id.y * 0.5), bl.x), 91.7, 13.3), r2 = HC(float2(floor(id.x * 0.5), bl.y), 17.9, 43.1);
+    float pi = (r1 > 0.62 && frac(id.y * 0.5) < 0.25) || (r2 > 0.72 && frac(id.x * 0.5) < 0.25) ? 1.0 : 0.0;
+    col = c * (0.84 + (g - 0.5) * 0.1); col = lerp(col, float3(0.50, 0.29, 0.075) * (0.85 + g * 0.4), pi * 0.85); med = 0.9;
+}
+else if (pat == 18) { col = c * (0.93 + (frac((cu.x + cu.y) * 0.5) > 0.25 ? 0.07 : -0.03) + (g - 0.5) * 0.06); med = 0.95; }   // tessuto: trama e ordito
+else if (pat == 19)
+{   // carta da parati: righe larghe e fiorellini
+    float s = frac(id.x * 0.25) < 0.49 ? 0.86 : 1.0; float2 fi = id - floor(id / 8.0) * 8.0; bool fio = abs(fi.x - 5.0) + abs(fi.y - (frac(floor(id.x / 8.0) * 0.5) > 0.25 ? 5.0 : 2.0)) < 1.5;
+    col = c * s * (0.95 + (g - 0.5) * 0.05); if (fio) { col = c * float3(1.35, 0.7, 0.55); } med = 0.93;
+}
+col = lerp(col, c * med, smoothstep(0.55, 1.5, w));
+return max(col * (su ? 1.05 : (N.z < -0.5 ? 0.82 : 1.0)), 0.0);"""
+SOLO_N = "return R.xyz;"
+# ogni cubetto lucido a modo suo: qualcuno specchia, qualcuno e' opaco
+RUVIDO = "return saturate(R * lerp(1.0, lerp(0.62, 1.18, frac(Q.z * 7.31)), Q.y));"
+STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido")
 
 
 def strato(nome, tipo):
     path = "/Game/Materials/" + nome
     m = eal.load_asset(path)
     codici = {"EyePosto": POSTO, "EyeFaccia": FACCIA_PEZZO if tipo == "pezzo" else FACCIA, "EyeCubo": MC.CUBO, "EyeCuboBase": COLORE,
-              "EyeCuboLuce": ACCESO, "EyeCuboNormale": MC.NORMALE, "EyeNaveDentro": DENTRO}
+              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": RILIEVO, "EyeCuboRuvido": RUVIDO,
+              "EyeDove": "return D.xy;", "VoxelColor": DISEGNO}
     desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
     nomi = lambda e: [str(i.get_editor_property("input_name")) for i in e.get_editor_property("inputs")]
-    fin = {p: lib.get_material_property_input_node(m, p) for p in (MP.MP_BASE_COLOR, MP.MP_NORMAL, MP.MP_EMISSIVE_COLOR)}
+    fin = {p: lib.get_material_property_input_node(m, p) for p in (MP.MP_BASE_COLOR, MP.MP_NORMAL, MP.MP_EMISSIVE_COLOR, MP.MP_ROUGHNESS)}
     # lo strato di prima: sotto c'e' il materiale vero (l'ingresso C, N, E); i suoi pezzi si buttano
     vecchi = set()
-    for p, k in ((MP.MP_BASE_COLOR, "C"), (MP.MP_NORMAL, "N"), (MP.MP_EMISSIVE_COLOR, "E")):
+    for p, k in ((MP.MP_BASE_COLOR, "C"), (MP.MP_NORMAL, "N"), (MP.MP_EMISSIVE_COLOR, "E"), (MP.MP_ROUGHNESS, "R")):
         e = fin[p]
         if desc(e) in STRATO:
             todo = [e]
             while todo:
                 x = todo.pop()
-                if desc(x) in codici and x not in vecchi: vecchi.add(x); todo += [i for i in lib.get_inputs_for_material_expression(m, x) if i]
+                if desc(x) in codici and desc(x) != "VoxelColor" and x not in vecchi: vecchi.add(x); todo += [i for i in lib.get_inputs_for_material_expression(m, x) if i]
+            # la normale di sotto entra nel rilievo
+            if desc(e) == "EyeCuboNormale" and k not in nomi(e): e = list(lib.get_inputs_for_material_expression(m, e))[nomi(e).index("R")]
             fin[p] = list(lib.get_inputs_for_material_expression(m, e))[nomi(e).index(k)]
+    faccia = [e for e in vecchi if desc(e) == "EyeFaccia"]
+    vera = lib.get_inputs_for_material_expression(m, faccia[0])[0] if faccia and tipo != "pezzo" else None
     if isinstance(fin[MP.MP_EMISSIVE_COLOR], unreal.MaterialExpressionConstant): fin[MP.MP_EMISSIVE_COLOR] = None
     todo, seen, wp = [e for e in fin.values() if e], set(), None
     while todo:
@@ -81,6 +264,7 @@ def strato(nome, tipo):
         ins = list(lib.get_inputs_for_material_expression(m, e))
         if wp is None and isinstance(e, unreal.MaterialExpressionCustom) and "WP" in nomi(e) and nomi(e).index("WP") < len(ins): wp = ins[nomi(e).index("WP")]
         todo += ins
+    wp = vera or wp
     if wp is None and tipo != "pezzo": unreal.log_error("CUBETTI: %s senza posizione" % nome); return
     y = [2000]
     def n(cls, **k):
@@ -114,17 +298,29 @@ def strato(nome, tipo):
             nave = cus("EyeNaveDentro", 1, P=wp, A=vettore(n, "NaveA"), B=vettore(n, "NaveB"))
         else: nave = dato("Nave", 11)
         u = cus("EyeFaccia", 2, P=wp, CP=cp, K=nave)
-    q = cus("EyeCubo", 4, U=u, T=tempo, RND=zero)
     pos = n("WorldPosition"); pos.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
     ts = m.get_editor_property("tangent_space_normal")
     nb = fin[MP.MP_NORMAL] if fin[MP.MP_NORMAL] and not ts else n("VertexNormalWS")
     if ts and fin[MP.MP_NORMAL]: unreal.log_warning("CUBETTI: %s aveva la normale in spazio tangente, sostituita" % nome)
     m.set_editor_property("tangent_space_normal", False)
+    ril = cus("EyeRilievo", 4, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0))
+    fuori = unreal.CustomOutput(); fuori.set_editor_property("output_name", "Dove"); fuori.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    ril.set_editor_property("additional_outputs", [fuori]); ril.set_editor_property("code", RILIEVO)
+    if tipo != "pezzo":
+        # il disegno dei blocchi: lo stesso nodo di sempre ("VoxelColor"), con dentro i disegni a cubetti
+        dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
+        L = []
+        for k in ("VC", "N", "PAT", "D", "U", "K"):
+            i = unreal.CustomInput(); i.set_editor_property("input_name", k); L.append(i)
+        dis.set_editor_property("inputs", L); dis.set_editor_property("code", DISEGNO)
+        for k, e, o in (("VC", ing["VC"], ""), ("N", ing["N"], ""), ("PAT", ing["PAT"], ""), ("D", ril, "Dove"), ("U", u, ""), ("K", nave, "")): assert lib.connect_material_expressions(e, o, dis, k), k
+    q = cus("EyeCubo", 4, U=cus("EyeDove", 2, D=(ril, "Dove")), G=u, T=tempo, RND=zero)
     cod = n("CollectionParameter", collection=mpc, parameter_name="Codice")
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
-    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q), "", MP.MP_BASE_COLOR)
-    lib.connect_material_property(cus("EyeCuboNormale", 3, U=u, P=pos, N=nb), "", MP.MP_NORMAL)
+    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril), "", MP.MP_BASE_COLOR)
+    lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
     lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, COD=cod, P=wp, K=nave, T=tempo), "", MP.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q), "", MP.MP_ROUGHNESS)
     for e in vecchi: lib.delete_material_expression(m, e)
     lib.recompile_material(m); eal.save_asset(path, False)
     unreal.log_warning("CUBETTI: %s pronto (tolti %d pezzi di prima)" % (nome, len(vecchi)))
@@ -138,4 +334,5 @@ def vettore(n, nome):
 for nome, tipo in (("M_Voxel", "mondo"), ("M_VoxelShip", "nave"), ("M_TerraBody", "pezzo")): strato(nome, tipo)
 if "EYE_SOLO_MONDO" not in os.environ:
     MC.materiale()
+    exec(compile(open(os.path.join(os.path.dirname(MC.__file__), "build_smoke_material.py"), encoding="utf-8").read(), "fumo", "exec"))
     exec(compile(open(os.path.join(os.path.dirname(MC.__file__), "build_filtro_material.py"), encoding="utf-8").read(), "filtro", "exec"))

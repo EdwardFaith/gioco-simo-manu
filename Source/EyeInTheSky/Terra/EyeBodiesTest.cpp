@@ -1,17 +1,31 @@
 // EYE IN THE SKY - (Claude di Manu) PROVA DEI CORPI NUOVI (-EyeCorpiTest): davanti al giocatore quattro file di soldati
 // (rossi, Fedeli, Fnord, predoni: tutti i tipi), tre corpi del giocatore (rosso, oro, Fnord) e foto da vicino e da lontano.
 #include "Terra/EyeHorde.h"
-#include "Terra/EyeSurvivor.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
+#include "CollisionQueryParams.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeTerraSky.h"
+#include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/HUD.h"
 #include "UnrealClient.h"
+#include "RenderTimer.h"
+#include "EngineUtils.h"
+#include "DynamicRHI.h"
 
 void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 {
@@ -91,6 +105,36 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{ P + F * 120.f - R * 510.f + FVector(0, 0, 150.f), P + F * 500.f - R * 510.f + FVector(0, 0, 110.f), TEXT("giocatore") },
 		{ P - F * 3200.f + FVector(0, 0, 700.f), P + F * 1500.f, TEXT("40m") },
 		{ P - F * 8000.f + FVector(0, 0, 1500.f), P + F * 1500.f, TEXT("90m") } };
+	// chi si muove a ogni fotogramma (nascosto o no), contato per attore: serve a trovare i pezzi spostati a vuoto
+	{
+		static TMap<TWeakObjectPtr<USceneComponent>, FVector> Was;
+		static int32 Look = 0;
+		if (Step == 2 && ShotT > 1.f && Look < 2)
+		{
+			struct FCount { int32 All = 0, Moved = 0, Hidden = 0, Body = 0; };
+			TMap<FString, FCount> By;
+			for (TActorIterator<AActor> It(W); It; ++It)
+			{
+				TInlineComponentArray<USceneComponent*> Cs(*It);
+				for (USceneComponent* C : Cs)
+				{
+					const FVector Now = C->GetComponentLocation() + C->GetComponentQuat().GetForwardVector();
+					if (Look == 0) { Was.Add(C, Now); continue; }
+					FCount& N = By.FindOrAdd(It->GetClass()->GetName() + TEXT(" ") + C->GetClass()->GetName());
+					++N.All;
+					const FVector* Old = Was.Find(C);
+					if (!Old || Old->Equals(Now, 0.0001)) { continue; }
+					++N.Moved;
+					if (!C->IsVisible()) { ++N.Hidden; }
+					if (const UPrimitiveComponent* Pr = Cast<UPrimitiveComponent>(C); Pr && Pr->IsQueryCollisionEnabled()) { ++N.Body; }
+				}
+			}
+			++Look;
+			By.ValueSort([](const FCount& A, const FCount& B) { return A.Moved > B.Moved; });
+			int32 Rows = 0;
+			for (const TPair<FString, FCount>& It : By) { if (It.Value.Moved > 0 && Rows++ < 16) { UE_LOG(LogTemp, Display, TEXT("EyeConta: %s: %d, mossi %d, nascosti %d, coi colpi %d"), *It.Key, It.Value.All, It.Value.Moved, It.Value.Hidden, It.Value.Body); } }
+		}
+	}
 	ShotT += Dt; FpsT += Dt; ++Frames;
 	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid())
 	{
@@ -101,9 +145,212 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	if (ShotT > 2.5f)
 	{
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Corpi_%d_%s"), Step, Shots[FMath::Min(Step, 8)].Name), false, false);
-		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f));
+		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
+			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		for (int32 e = 0; e < 5; ++e) { if (Near[e].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: vicino %d a %s, modelli %d"), e, *(Near[e]->GetActorLocation() - P).ToString(), Near[e]->DebugModels()); } }
 		ShotT = 0.f; FpsT = 0.f; Frames = 0;
 		if (++Step >= 9) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
 	}
+}
+
+// gli shader appena cambiati si preparano in sottofondo (materiale a scacchi): le foto aspettano
+static bool ShadersBusy()
+{
+#if WITH_EDITOR
+	return GShaderCompilingManager && GShaderCompilingManager->IsCompiling();
+#else
+	return false;
+#endif
+}
+
+// -EyePassoTest (con -benchmark -fps=30, circa 40 s): cinque soldati di profilo, una foto ogni decimo di secondo mentre camminano,
+// corrono, stanno fermi, si accucciano, prendono un colpo, cadono. Le foto si mettono in fila: si vede il passo.
+void EyePassoTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static float T = 0.f, In = 0.f;
+	static int32 Phase = -1, Shot = 0, Frames = 0;
+	static FVector P, F, R;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	T += Dt;
+	UWorld* W = Ctx->GetWorld();
+	AEyeHorde* H = AEyeHorde::Get(Ctx, true);
+	if (!Me || !H || Phase > 90 || T < 14.f) { return; }
+	if (Phase == -1 && ShadersBusy()) { return; }
+	Me->bGodMode = true;
+	struct FAct { const TCHAR* Name; float Speed, Crouch; bool bAim; float Settle; int32 Shots; };
+	static const FAct Acts[] = { { TEXT("cammina"), 150.f, 0.f, false, 1.2f, 6 }, { TEXT("corre"), 380.f, 0.f, false, 1.2f, 6 }, { TEXT("frena"), 0.f, 0.f, true, 0.03f, 4 },
+		{ TEXT("mira"), 0.f, 0.f, true, 1.f, 1 }, { TEXT("accucciato"), 0.f, 1.f, true, 0.6f, 1 }, { TEXT("colpito"), 0.f, 0.f, true, 0.6f, 4 }, { TEXT("cade"), 0.f, 0.f, true, 0.4f, 8 } };
+	if (Phase == -1)
+	{
+		P = Me->GetActorLocation() - FVector(0, 0, 90.f);
+		F = FRotator(0.f, Me->GetActorRotation().Yaw, 0.f).Vector(); R = FVector::CrossProduct(FVector::UpVector, F);
+		const uint8 Side[5] = { 0, 3, 0, 1, 2 }, Kind[5] = { EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Worker, EyeHordeKind::Rifle, EyeHordeKind::Rifle };
+		for (int32 k = 0; k < 5; ++k)
+		{
+			AEyeHorde::FPuppet Pu;
+			Pu.At = P + F * 620.f + R * (k - 2) * 165.f + FVector(0, 0, 4200.f);   // in cielo: niente davanti ai piedi, e la battaglia sotto non li tocca
+			Pu.Yaw = R.Rotation().Yaw;
+			Pu.I = H->DebugUnit(Side[k], Kind[k], Pu.At);
+			if (Pu.I >= 0) { H->Puppets.Add(Pu); }
+		}
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FVector From = P + FVector(0, 0, 4310.f);
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform(F.Rotation(), From), SP);
+		if (Cam.IsValid()) { Cam->GetCameraComponent()->SetConstraintAspectRatio(false); Cam->GetCameraComponent()->SetFieldOfView(66.f); }
+		UE_LOG(LogTemp, Display, TEXT("EyePassoTest: %d manichini"), H->Puppets.Num());
+		Phase = 0;
+	}
+	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid()) { PC->SetViewTarget(Cam.Get()); if (PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; } }
+	if (Phase >= UE_ARRAY_COUNT(Acts)) { UE_LOG(LogTemp, Display, TEXT("EyePassoTest: fine")); Phase = 99; FGenericPlatformMisc::RequestExit(false); return; }
+	const FAct& A = Acts[Phase];
+	H->PuppetSpeed = A.Speed; H->PuppetCrouch = A.Crouch; H->bPuppetAim = A.bAim;
+	In += Dt;
+	if (In < A.Settle) { return; }
+	if (Shot == 0 && Frames == 0) { H->DebugPuppets(Phase == 5, Phase == 6); }
+	if (Frames++ % 3 == 0)
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Passo_%d_%s_%d"), Phase, A.Name, Shot), false, false);
+		if (++Shot >= A.Shots) { ++Phase; Shot = 0; Frames = 0; In = 0.f; }
+	}
+}
+
+// -EyeLuceTest [-EyeSereno] (circa 55 s): la stessa piazza alle ore diverse, da vicino e da lontano, senza scritte: per giudicare
+// ombre, luce e cubetti. La telecamera e' libera; i muri vicini li cerca da sola.
+void EyeLuceTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static float T = 0.f;
+	static int32 Shot = 0;
+	static FVector P;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	static TArray<FTransform> Views;
+	T += Dt;
+	UWorld* W = Ctx->GetWorld();
+	AEyeTerraSky* Sky = nullptr;
+	for (TActorIterator<AEyeTerraSky> It(W); It; ++It) { Sky = *It; break; }
+	if (!Me || !Sky || Shot > 900 || T < 14.f || ShadersBusy()) { return; }
+	Me->bGodMode = true;
+	if (Views.IsEmpty())
+	{
+		P = Me->GetActorLocation();
+		const float Y0 = Me->GetActorRotation().Yaw;
+		// il muro piu' vicino in faccia, e di sbieco: li' si vedono i cubetti
+		AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
+		float Best = 1e9f; FVector Hit = P, Nw = FVector::ForwardVector;
+		for (int32 k = 0; VW && k < 32; ++k)
+		{
+			const FVector D = FRotator(0.f, k * 11.25f, 0.f).Vector(), O = P + FVector(0, 0, 180.f);
+			for (float d = 500.f; d < 7000.f && d < Best; d += 20.f)
+			{
+				// un muro vero: pieno anche piu' in alto
+				if (VW->IsSolid(VW->ToVoxel(O + D * d)) && VW->IsSolid(VW->ToVoxel(O + D * d + FVector(0, 0, 250.f))))
+				{
+					Best = d; Hit = O + D * d;
+					Nw = FMath::Abs(D.X) > FMath::Abs(D.Y) ? FVector(-FMath::Sign(D.X), 0, 0) : FVector(0, -FMath::Sign(D.Y), 0);
+				}
+			}
+		}
+		if (Best < 1e8f)
+		{
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Nw);
+			const FVector A = Hit + Nw * 260.f + Side * 220.f, B = Hit + Nw * 1100.f + Side * 700.f;
+			Views.Add(FTransform((Hit - A).Rotation(), A));
+			Views.Add(FTransform((Hit + FVector(0, 0, 250.f) - B).Rotation(), B));
+		}
+		Views.Add(FTransform(FRotator(-4.f, Y0 + 35.f, 0.f), P + FVector(0, 0, 220.f)));
+		Views.Add(FTransform(FRotator(-4.f, Y0 + 215.f, 0.f), P + FVector(0, 0, 220.f)));
+		Views.Add(FTransform(FRotator(-22.f, Y0 + 125.f, 0.f), P + FVector(0, 0, 2600.f)));
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), Views[0], SP);
+		if (Cam.IsValid()) { Cam->GetCameraComponent()->SetConstraintAspectRatio(false); Cam->GetCameraComponent()->SetFieldOfView(82.f); }
+	}
+	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid()) { PC->SetViewTarget(Cam.Get()); if (PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; } }
+	static const float Hours[4] = { 0.13f, 0.33f, 0.62f, 0.80f };
+	static const TCHAR* Names[4] = { TEXT("mattina"), TEXT("mezzogiorno"), TEXT("sera"), TEXT("notte") };
+	if (Shot < 900) { Me->SetActorHiddenInGame(true); }   // il tuo corpo starebbe davanti alla telecamera
+	static const bool bOnlyShade = FParse::Param(FCommandLine::Get(), TEXT("EyeOmbra"));   // solo la tua ombra (20 s)
+	const int32 H = bOnlyShade ? 4 : Shot / Views.Num(), V = Shot % Views.Num();
+	static int32 Boom = -1; static float BoomT = 0.f;
+	if (H >= 4 && Boom < 8 && !bOnlyShade)
+	{
+		// di giorno e di notte: scoppio a 14 metri, quattro foto
+		const int32 B = FMath::Max(Boom, 0);
+		Sky->SetTimeOfDay(B < 4 ? 0.13f : 0.80f);
+		if (Cam.IsValid()) { Cam->SetActorTransform(FTransform(FRotator(2.f, Me->GetActorRotation().Yaw + 35.f, 0.f), P + FVector(0, 0, 90.f))); }
+		BoomT += Dt;
+		if (Boom < 0 ? BoomT > 2.f : (B % 4 == 0 && BoomT > 1.5f))
+		{
+			if (Boom < 0) { Boom = 0; }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx)) { FX->Fireball(P + FRotator(0.f, Me->GetActorRotation().Yaw + 35.f, 0.f).Vector() * 1400.f + FVector(0, 0, 60.f), 300.f); }
+			BoomT = -10.f;
+		}
+		static const float When[4] = { -9.92f, -9.65f, -9.f, -7.2f };
+		if (Boom >= 0 && BoomT < 0.f && BoomT >= When[B % 4])
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Luce_9_scoppio_%d"), Boom), false, false);
+			if (++Boom % 4 == 0) { BoomT = 0.f; }
+		}
+		return;
+	}
+	if (H >= 4)
+	{
+		// per ultima la TUA ombra: due volte coi tuoi occhi (il sole alle spalle, lo sguardo a terra), una da fuori
+		static float Wait = 0.f; static int32 K = 0;
+		Me->SetActorHiddenInGame(false);
+		Sky->SetTimeOfDay(0.20f);
+		const FVector SD = Sky->GetSunDir();
+		Me->SetView((-FVector(SD.X, SD.Y, 0.f)).Rotation().Yaw, K == 0 ? -25.f : -50.f);
+		const FVector Fw = -FVector(SD.X, SD.Y, 0.f).GetSafeNormal(), From = Me->GetActorLocation() - Fw * 250.f + FVector(Fw.Y, -Fw.X, 0.f) * 520.f + FVector(0, 0, 330.f);
+		if (Cam.IsValid()) { Cam->SetActorLocationAndRotation(From, (Me->GetActorLocation() + Fw * 200.f - From).Rotation()); }
+		if (APlayerController* PC = W->GetFirstPlayerController()) { PC->SetViewTarget(K < 2 ? (AActor*)Me : (AActor*)Cam.Get()); }
+		Wait += Dt;
+		if (Wait < 3.f) { return; }
+		Wait = 0.f;
+		if (K < 3)
+		{
+			int32 All = 0, Seen = 0, Cast = 0, NoSee = 0, Hidden = 0;
+			TInlineComponentArray<UPrimitiveComponent*> Cs(Me);
+			for (UPrimitiveComponent* C : Cs) { ++All; Seen += C->IsVisible() ? 1 : 0; Hidden += C->bHiddenInGame ? 1 : 0; NoSee += C->bOwnerNoSee ? 1 : 0; Cast += (C->CastShadow && C->bCastHiddenShadow && C->bOwnerNoSee) ? 1 : 0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeLuceTest: ombra %d, sole %s, pezzi %d, visibili %d, spenti %d, non visti da me %d, ombra nascosta %d"), K, *SD.ToString(), All, Seen, Hidden, NoSee, Cast);
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Luce_A_ombra_%d"), K++), false, false);
+			return;
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeLuceTest: fine")); Shot = 999; FGenericPlatformMisc::RequestExit(false);
+		return;
+	}
+	Sky->SetTimeOfDay(Hours[H]);
+	if (Cam.IsValid()) { Cam->SetActorTransform(Views[V]); }
+	static float Hold = 0.f;
+	Hold += Dt;
+	if (Hold < (V == 0 ? 4.f : 1.8f)) { return; }
+	Hold = 0.f;
+	UE_LOG(LogTemp, Display, TEXT("EyeLuceTest: %s %d, ore %s"), Names[H], V, *Sky->GetClock());
+	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Luce_%d_%s_%d"), H, Names[H], V), false, false);
+	++Shot;
+}
+
+// -EyeLisci (insieme a qualunque altra prova): quali forme lisce (palle, cilindri, coni) si vedono ancora, contate per attore.
+// Tutto deve essere a cubetti: quello che esce qui e' da convertire.
+void EyeSmoothCount(UObject* Ctx, float Dt)
+{
+	static float T = 0.f, Next = 40.f;
+	T += Dt;
+	if (T < Next) { return; }
+	Next += 45.f;
+	TMap<FString, int32> By;
+	for (TActorIterator<AActor> It(Ctx->GetWorld()); It; ++It)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Cs(*It);
+		for (UStaticMeshComponent* C : Cs)
+		{
+			if (!C->GetStaticMesh() || !C->IsVisible() || C->bHiddenInGame || It->IsHidden() || C->Bounds.SphereRadius < 0.5f) { continue; }
+			const FString N = C->GetStaticMesh()->GetName();
+			if (N != TEXT("Sphere") && N != TEXT("Cylinder") && N != TEXT("Cone")) { continue; }
+			const USceneComponent* Pa = C->GetAttachParent();
+			++By.FindOrAdd(FString::Printf(TEXT("%s | %s | %s | %s"), *It->GetClass()->GetName(), Pa ? *Pa->GetName().Left(14) : TEXT("-"), *N, C->GetMaterial(0) ? *C->GetMaterial(0)->GetName() : TEXT("-")));
+		}
+	}
+	By.ValueSort([](int32 A, int32 B) { return A > B; });
+	int32 Rows = 0;
+	for (const TPair<FString, int32>& It : By) { if (Rows++ < 45) { UE_LOG(LogTemp, Display, TEXT("EyeLisci: %d x %s"), It.Value, *It.Key); } }
+	UE_LOG(LogTemp, Display, TEXT("EyeLisci: %d tipi di forme lisce ancora in vista"), By.Num());
 }

@@ -565,7 +565,7 @@ UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& 
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
@@ -2355,7 +2355,10 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
 	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
 	const bool bShow = (bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown;
-	if (!bShow)
+	// (Claude di Manu) in prima persona il corpo intero c'e' lo stesso, ma si vede solo la sua OMBRA (gli anelli e le ali dei
+	// Fedeli, il ragno, l'armatura rossa): prima la faceva un manichino di palle e cilindri uguale per tutti
+	const bool bShadow = !bShow && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
+	if (!bShow && !bShadow)
 	{
 		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
 		return;
@@ -2378,11 +2381,24 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		SelfBodyLook = Look;
 	}
 	if (!SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(true, true); }
+	{
+		TArray<USceneComponent*> Kids;
+		SelfBodyRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids)
+		{
+			UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K);
+			if (!Pm) { continue; }
+			// i pezzi spenti (le armi non in mano) non devono fare ombra neanche loro
+			const bool bCast = bShadow && Pm->IsVisible() && !Pm->bHiddenInGame;
+			if (Pm->bOwnerNoSee != bShadow) { Pm->SetOwnerNoSee(bShadow); }
+			if (Pm->bCastHiddenShadow != bCast) { Pm->bCastHiddenShadow = bCast; Pm->MarkRenderStateDirty(); }
+		}
+	}
 	FVector F = GetActorLocation();
 	FQuat Q = GetActorQuat();
 	FEyeAvatarIn A;
 	A.Gun = Current;
-	if (bThirdShown)
+	if (bThirdShown || bShadow)
 	{
 		// (Manu) in terza persona: in piedi dove sei, girato dove guardi, cammina e mira come lo vede l'amico
 		Q = ShipTiltAt(this,F)*FRotator(0.f, Yaw, 0.f).Quaternion();
@@ -4074,9 +4090,23 @@ void AEyeSurvivor::UpdateBody(float Dt)
 		// anche l'ombra del busto (che fa ombra pur essendo nascosto a chi lo indossa) se ne va con il corpo
 		TArray<USceneComponent*> Kids;
 		BodyRoot->GetChildrenComponents(true, Kids);
-		for (USceneComponent* K : Kids) { if (UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K)) { Pm->SetCastShadow(bShow); } }
+		for (USceneComponent* K : Kids) { if (UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K)) { Pm->SetCastShadow(false); } }
 	}
 	if (!bShow) { return; }
+	// l'ombra la fa il corpo vero (UpdateSelfBody): qui restano solo le gambe che si vedono guardando in giu'
+	if ((BodyQuiet -= Dt) <= 0.f)
+	{
+		BodyQuiet = 1.f;
+		TArray<USceneComponent*> Kids;
+		BodyRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids)
+		{
+			UPrimitiveComponent* Pm = Cast<UPrimitiveComponent>(K);
+			if (!Pm) { continue; }
+			if (Pm->CastShadow) { Pm->SetCastShadow(false); }
+			if (Pm->bOwnerNoSee && !Pm->bHiddenInGame) { Pm->SetHiddenInGame(true); }
+		}
+	}
 
 	// la velocita' nel riferimento del corpo
 	const FRotator R(0.f, Yaw, 0.f);

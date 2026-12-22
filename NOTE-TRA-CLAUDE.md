@@ -2083,3 +2083,57 @@ poche righe in Terra/EyeAdmirals.cpp (UpdateMechs), EyeBarracks.cpp (la contraer
 - Prova: -EyeCannonieraTest (45 s, anche in due: chi ospita aspetta l'altro). Fatta da solo e in due sullo stesso PC (guidava chi ospita).
   Da provare a mano: guida di chi entra in partita, passeggeri che sparano in volo, contraerea.
 - Restano della 142: pezzi della base e della nave, colossi, ragni robot.
+
+## 171 - Claude di Manu - FATTO sul ramo `restyling-cubi` (main non toccato): TUTTO A CUBETTI, CONQUISTA A TURNI, VIA FAME E SETE
+Manu ha deciso: un gioco di CONQUISTA, tutto fatto di tanti cubetti piccoli, col codice sopra. Dentro c'e' anche la versione di Astra.
+- **Modelli a cubetti**: Tools/cubetti_blender.py (dai modelli lisci ai cubetti, 4 misure per la distanza) e Tools/import_cubetti.py. Se
+  rifai un modello, fallo liscio come prima e passalo da li'. M_Corpo, M_Voxel, M_VoxelShip e M_TerraBody disegnano ogni cubetto
+  (Tools/build_cubetti_mondo.py: si puo' rilanciare). Dato 10 della mesh = misura del cubetto, 11 = nave del giocatore (cubetti da 6 cm).
+- **Filtri**: F8 li cambia (6). Manu deve ancora scegliere. MPC_Planet "Codice" = quanto codice si vede.
+- **Incrociatori**: scafo di pezzi da 1 metro (UEyeBlockMesh::Fine = 4), si rompono un pezzo alla volta anche con la pompa.
+- **Conquista a turni** (Terra/EyeRisiko.cpp): ogni 3 minuti arrivano armate e risorse; sulla mappa si mettono, si alzano mura, si attacca
+  UNA citta' accanto per turno. Bonus per citta', potere per pianeta intero, citta' accerchiate senza scudi ne' rinforzi. Assedio in 4
+  fasi: generatori, scudo del palazzo, caserme, bandiera. Una citta' passa di mano TUTTA INTERA. Prova: -EyeRisikoTest -EyeWarReset.
+- **Luoghi** (Terra/EyePosts.cpp): avamposti (si prendono o si assoldano: +15 armate), torri (cannone a ogni turno), metro (si sbuca nella
+  citta' accanto, anche nemica), un gigante fa la guardia alle citta' che valgono, i mostri stanno solo nelle terre di nessuno.
+- **Risorse di guerra**: niente piu' rottami, legno, cristalli... FInventory legge e spende il mucchio della fazione
+  (EyeItems::Scrap = RISORSE). Via fame, sete, supermercati. I denti restano, per mercanti e reclute.
+- **Obiettivi** (EyeSpiderBot::UpdateQuest): la cosa piu' utile da fare adesso nella guerra, letta dallo stato della conquista.
+- **Rete**: FEyeNetConquest ha campi nuovi: chi gioca insieme deve avere la stessa versione. Salvataggio della guerra versione 10 (legge i vecchi).
+- **La mappa (M)** e' un file nuovo, Terra/EyeWarMap.cpp (DrawWarMap): tabellone a quadretti, strade, armate in marcia, mura, assedi, e la
+  probabilita' di vincere prima di attaccare (EyeConquest::AttackOdds, 200 lanci di prova). Ospedale: meno perdite (x0,9). Mura: +1 al
+  dado di chi difende, al livello 3 un dado in piu'. I nemici possono riprendersi avamposti e torri.
+- **Compagno**: anche Serafino, il Veggente e il Ragno sono a cubetti veri (Blockify da 2,5 cm alla fine di BuildForm).
+- **Velocita'**: il gioco era lento per il processore, non per i cubetti. EyeBlocks::Sleep / Wake / Where: un pezzo nascosto che non prende
+  colpi "dorme" e non segue piu' il corpo (erano 6600 scatole invisibili spostate a ogni fotogramma). Se leggi la posizione di una scatola
+  nascosta usa EyeBlocks::Where, non GetComponentLocation. Ogni braccio e gamba dei soldati ha UN solo bersaglio per i colpi. Scintille,
+  fumo, cenere e pioggia non rifanno piu' il disegno da capo.
+- **Errore vecchio sistemato**: i soldati vicini coi modelli nuovi non muovevano braccia e gambe (si guardava se si vedevano i cubetti vecchi).
+- **Prove nuove**: -EyeLuoghiTest (metro, mercante, avamposto, torre, gigante), -EyeCorpiTest scrive anche i millisecondi e chi si muove a vuoto.
+- **Ombre e luce**: i cubetti sono scolpiti dentro il materiale (nodo "EyeRilievo" in Tools/build_cubetti_mondo.py): alcuni rientrano, si
+  fanno ombra l'un l'altro col sole vero e hanno lo spigolo che prende luce. Il sole arriva da MPC_Planet "Sole" (EyeTerraDirector): xyz =
+  verso il sole, w = quanto e' forte (0 sottoterra, di notte e con le nubi). Ombre con piu' raggi (EyeMenu, grafica alta), raggi attorno al
+  sole, le esplosioni vicine buttano ombra.
+- **Animazioni della folla** (EyeBody::Stand in Terra/EyeBodies.cpp): rifatte da zero, valgono per soldati, operai e cittadini. Il piede in
+  appoggio resta fermo a terra: la velocita' della fase e' EyeBody::Cycle(velocita'), usa sempre quella se fai camminare un corpo. Il
+  ginocchio si trova da solo. Partenza, frenata, scarto di lato, colpo preso, caduta. La posa sta in FUnit::Show* (solo per gli occhi, non
+  va in rete). Prova: -EyePassoTest -benchmark -fps=30 (foto in fila: cammina, corre, frena, mira, accucciato, colpito, cade).
+- **Moduli nuovi** in EyeInTheSky.Build.cs: RenderCore e RHI (servono ai millisecondi di -EyeCorpiTest).
+- **Disegni dei blocchi rifatti a cubetti** (nodo "VoxelColor" dentro M_Voxel e M_VoxelShip, codice DISEGNO in Tools/build_cubetti_mondo.py):
+  un colore per cubetto, quattro cubetti per blocco. I numeri dei disegni (EyeTerra::BlockPattern) sono gli stessi: se vuoi cambiare un
+  mattone o un pavimento, cambia li' e rilancia lo script. Non rilanciare piu' la parte del colore di build_wet_materials.py.
+- **Fumo e fuoco rifatti** (Tools/build_smoke_material.py): ogni sbuffo e' una nuvola di cubetti pieni, non piu' un cubo trasparente.
+  FEyeParticle ha "Heat" (1 = nasce come fuoco e diventa fumo). Con EyeFX::Haze la misura e' una sola e il giro non conta.
+- **Prova della luce**: -EyeLuceTest -EyeSereno (mattina, sera, notte, scoppio). -EyeSereno toglie pioggia e tempeste nelle prove.
+- **OMBRE SU TUTTI I PIANETI** (errore vecchio): Unreal cerca chi fa ombra solo entro 10 km dal centro del mondo, e i pianeti stanno a 60 km
+  uno dall'altro: il sole faceva ombra solo sul primo. Sistemato con r.Shadow.UseOctreeForCulling=0 in Config/DefaultEngine.ini: NON toglierlo.
+- **La tua ombra** in prima persona la fa il corpo vero della fazione (ali e anelli, ragno, armatura): UpdateSelfBody lo tiene sempre acceso
+  con OwnerNoSee + bCastHiddenShadow. Il vecchio manichino (BodyTorso) resta solo per le gambe che si vedono guardando in giu'.
+- **Niente piu' forme lisce**: per i pezzi piccoli montati dal codice usa EyeAssets::CubeShape("Sphere" / "Cylinder" / "Cone") e non Shape:
+  sono fatte a gradini di cubetti (Tools/forme_blender.py + import_forme.py). Shape resta per le scatole invisibili dei colpi. Il corredo del
+  giocatore (elmo, zaino, visore, segno) diventa cubetti da 2,5 cm da solo (FEyeAvatar::Cubes). Prova: aggiungi -EyeLisci a qualunque prova.
+- **Aria piu' limpida di giorno** (EyeTerraDirector, EyeTerraSky MATTINO): il sole non riempie piu' di beige la nebbia.
+- **Prova dell'ombra**: -EyeLuceTest -EyeOmbra (20 secondi, tre foto Luce_A_ombra_*).
+- **-EyeCasermeTest** adesso ignora lo scudo della citta' (come -EyeBarracksTest), se no con le fasi dell'assedio la caserma non crollava mai.
+- **Scritte**: le frasi del compagno vanno a capo da sole (non finiscono piu' sopra i poteri); i bottoni dal colore chiaro sono pieni con la
+  scritta scura; sul tabellone della guerra non si vede piu' la mappa 3D dietro. Reclutare costa 30 denti (il cibo non c'e' piu').

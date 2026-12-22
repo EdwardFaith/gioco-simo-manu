@@ -2351,7 +2351,7 @@ void AEyeSurvivor::UpdateUse(float Dt)
 	{
 	case EEyeUse::Spider: UsePrompt = TEXT("[F] RAGNO: ZAINO, ARMADIO, FABBRICA, COSTRUISCI"); break;
 	case EEyeUse::Trade: UsePrompt =FString::Printf(TEXT("[F] COMMERCIA CON %s (%s)"), *E->NpcName.ToUpper(), TraderTitle(E->TraderKind)); break;
-	case EEyeUse::Recruit: UsePrompt = FString::Printf(TEXT("[F] RECLUTA %s  (30 DENTI, 2 CIBO)"), *E->NpcName.ToUpper()); break;
+	case EEyeUse::Recruit: UsePrompt = FString::Printf(TEXT("[F] RECLUTA %s  (30 DENTI)"), *E->NpcName.ToUpper()); break;
 	case EEyeUse::Talk: UsePrompt = E->IsAlly() ? FString::Printf(TEXT("[F] %s: %s"), *E->NpcName.ToUpper(), E->IsHacked() ? TEXT("(IPNOTIZZATO)") : TEXT("ASPETTA QUI / SEGUIMI")) : FString::Printf(TEXT("[F] PARLA CON %s"), *E->NpcName.ToUpper()); break;
 	case EEyeUse::Crate: UsePrompt = TEXT("[F] APRI LA CASSA"); break;
 	case EEyeUse::Object:
@@ -2608,7 +2608,7 @@ void AEyeSurvivor::MakeStartCamp()
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->HostFaction = (int8)B.Faction; NS->ForceNetUpdate(); }
 	}
 	else { AEyeWingShip::ParkAtHomeBase(this); }
-	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per la dispensa della nave
+	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per i mercanti
 	GiveItem(Medkit, 4); GiveItem(Teeth, 60);
 	// le torrette in cima alla rampa del garage
 	Base->PlaceFree(EyeItems::B_Turret, At(-11.f, -60.f, B.Ground), -90.f);

@@ -48,7 +48,7 @@ UStaticMeshComponent* AEyeCharPreview::Glow(USceneComponent* Parent, const TCHAR
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetRelativeLocation(At);
 	M->SetRelativeScale3D(SizeCm / 100.f);

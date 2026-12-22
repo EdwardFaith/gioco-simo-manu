@@ -126,7 +126,8 @@ namespace EyeClimate
 		const double Ph = T / (150.0 + Planet * 23.0) + Planet * 1.7;
 		const float Wave = 0.5f + 0.5f * (float)FMath::Sin(2.0 * PI * Ph);
 		static const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("EyeStorm"));
-		return bForce ? 1.f : FMath::SmoothStep(0.55f, 0.85f, Wave);
+		static const bool bCalm = FParse::Param(FCommandLine::Get(), TEXT("EyeSereno"));   // le prove col sole
+		return bCalm ? 0.f : (bForce ? 1.f : FMath::SmoothStep(0.55f, 0.85f, Wave));
 	}
 
 	// (Claude di Manu) chi e' bagnato: quanto piove di solito, quanto in tempesta, quanto resta bagnato il suolo
@@ -146,7 +147,7 @@ namespace EyeClimate
 		default: return FVector3f::ZeroVector;
 		}
 	}
-	float Rain(const UObject* Ctx, int32 Planet) { const FVector3f R = Water(Planet); return FMath::Lerp(R.X, R.Y, Storm(Ctx, Planet)); }
+	float Rain(const UObject* Ctx, int32 Planet) { static const bool bCalm = FParse::Param(FCommandLine::Get(), TEXT("EyeSereno")); if (bCalm) { return 0.f; } const FVector3f R = Water(Planet); return FMath::Lerp(R.X, R.Y, Storm(Ctx, Planet)); }
 	float Wetness(const UObject* Ctx, int32 Planet) { return Water(Planet).Z; }
 	bool Lightning(int32 Planet) { return Planet == 0 || Planet == 9 || Planet == 12; }
 

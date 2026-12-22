@@ -14,6 +14,8 @@ namespace EyeAssets
 {
 	/** "Cube", "Sphere", "Cylinder", "Cone", "Plane" da /Engine/BasicShapes. */
 	EYEINTHESKY_API UStaticMesh* Shape(const TCHAR* Name);
+	/** Le stesse forme, ma fatte a gradini di cubetti (Tools/forme_blender.py): per tutto quello che si vede. Il cubo resta il cubo. */
+	EYEINTHESKY_API UStaticMesh* CubeShape(const TCHAR* Name);
 	UStaticMesh* CloseBody(const TCHAR* Name);
 
 	/** Materiale da /Game/Materials (es. "M_Neon"). */

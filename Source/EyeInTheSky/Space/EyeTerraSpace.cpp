@@ -878,7 +878,7 @@ UStaticMeshComponent* AEyeTerraSpace::Box(const FVector& Size, const FLinearColo
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	M->SetAbsolute(true, true, true);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetWorldScale3D(Size / 100.f);

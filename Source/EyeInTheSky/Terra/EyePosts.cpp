@@ -188,18 +188,34 @@ void AEyeWar::UpdateGuardian(const FEyeNetConquest& S)
 	{
 		if (!Me || Me->IsDead()) { continue; }
 		const FVector At = Me->GetActorLocation();
-		const int32 C = EyeConquest::ZoneAt(this, At);
-		if (!L->Cities.IsValidIndex(C) || EyeConquest::IsFriendly(this, C, Me->GetFaction()) || GuardTurn.FindRef(C) == S.Turn) { continue; }
+		// la citta' nemica che vale (capitale, cannone, hangar) a cui ci si sta avvicinando
+		int32 C = -1;
+		float D = 0.f;
+		const int32 Pl = EyeTerra::PlanetAtWorld(At.X);
+		if (!L->PlanetCities.IsValidIndex(Pl)) { continue; }
+		for (int32 K : L->PlanetCities[Pl])
+		{
+			const EyeConquest::FCityInfo& X = L->Cities[K];
+			if (X.Bonus != EyeConquest::EBonus::Capital && X.Bonus != EyeConquest::EBonus::Cannon && X.Bonus != EyeConquest::EBonus::Hangar) { continue; }
+			const float DK = EyeConquest::WrapDist2D(At, X.Center());
+			if (DK > X.BattleRadius() + 60000.f || DK < X.Radius() || At.Z - X.Center().Z > 40000.f) { continue; }
+			if (EyeConquest::IsFriendly(this, K, Me->GetFaction()) || GuardTurn.FindRef(K) == S.Turn) { continue; }
+			if (C < 0 || DK < D) { C = K; D = DK; }
+		}
+		if (C < 0) { continue; }
 		const EyeConquest::FCityInfo& CI = L->Cities[C];
-		const bool bWorth = CI.Bonus == EyeConquest::EBonus::Capital || CI.Bonus == EyeConquest::EBonus::Cannon || CI.Bonus == EyeConquest::EBonus::Hangar;
-		const float D = EyeConquest::WrapDist2D(At, CI.Center());
-		if (!bWorth || D > CI.BattleRadius() + 60000.f || D < CI.Radius()) { continue; }
 		bool bAlive = false;
 		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { bAlive |= !It->IsDead(); }
 		if (bAlive) { return; }
 		const FVector Dir = EyeConquest::WrapDelta(At, CI.Center()).GetSafeNormal2D();
-		FVector Spot = At + Dir * FMath::Clamp(D - CI.Radius(), 9000.f, 24000.f);
-		if (!W->IsGeneratedAt(Spot)) { continue; }
+		// davanti a chi arriva, dove il mondo c'e' gia': il piu' lontano possibile, fino a 60 m
+		FVector Spot = FVector::ZeroVector;
+		for (float Ahead = 24000.f; Ahead >= 6000.f && Spot.IsZero(); Ahead -= 3000.f)
+		{
+			const FVector Try = At + Dir * Ahead;
+			if (W->IsGeneratedAt(Try)) { Spot = Try; }
+		}
+		if (Spot.IsZero()) { continue; }
 		Spot.Z = W->GroundZ(Spot);
 		GuardTurn.Add(C, S.Turn);
 		AEyeGiant::SpawnAt(GetWorld(), Spot, (At - Spot).Rotation().Yaw);

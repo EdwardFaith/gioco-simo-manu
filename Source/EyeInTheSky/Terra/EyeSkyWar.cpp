@@ -67,7 +67,7 @@ UStaticMeshComponent* AEyeSkyWar::Box(USceneComponent* Parent, const FVector& Lo
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);

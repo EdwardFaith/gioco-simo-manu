@@ -42,7 +42,7 @@ namespace EyeShotFx
 			P.Drag = 0.8f;
 			P.Color = C;
 			P.Emissive = Opacity;
-			P.Flags = Grow | Haze;
+			P.Flags = Haze;
 			FX->Spawn(P, false);
 		}
 

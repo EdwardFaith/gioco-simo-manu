@@ -33,6 +33,10 @@ AEyeTerraFX::AEyeTerraFX()
 	GlowISM = MakeISM(TEXT("Glow"), false);
 	AshISM = MakeISM(TEXT("Ash"), false);
 	HazeISM = MakeISM(TEXT("Haze"), false);
+	// lo sbuffo e' una scatola con dentro una nuvola di cubetti: per la luce indiretta non deve sembrare una scatola piena
+	HazeISM->SetAffectDistanceFieldLighting(false);
+	HazeISM->SetAffectDynamicIndirectLighting(false);
+	HazeISM->SetVisibleInRayTracing(false);
 }
 
 AEyeTerraFX* AEyeTerraFX::Get(const UObject* WorldContext)
@@ -84,12 +88,16 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 		InitPool(Glow, GlowISM, MaxGlow);
 		HazeISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 		HazeISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraSmoke")));
-		HazeISM->SetTranslucentSortPriority(1);
 		InitPool(HazePool, HazeISM, MaxHaze);
 	}
 	if (P.Flags & EyeFX::Haze)
 	{
-		SpawnIn(HazePool, HazeISM, P);
+		// il materiale (Tools/build_smoke_material.py) vuole un cubo dritto
+		FEyeParticle Q = P;
+		Q.Rot = FQuat::Identity;
+		Q.Spin = FVector::ZeroVector;
+		Q.Size = FVector(FMath::Max(6.0, P.Size.GetMax()));
+		SpawnIn(HazePool, HazeISM, Q);
 	}
 	else if (bGlow)
 	{
@@ -263,7 +271,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		const float T = P.Life / P.MaxLife;
 		FVector Scale = P.Size;
 		if (P.Flags & Shrink) { Scale *= T; }
-		if (P.Flags & Grow) { Scale *= (1.f + (1.f - T) * 2.2f) * FMath::Min(1.f, T * 4.f); }
+		if ((P.Flags & Grow) && !(P.Flags & EyeFX::Haze)) { Scale *= (1.f + (1.f - T) * 2.2f) * FMath::Min(1.f, T * 4.f); }
 		if (P.Flags & Fade)
 		{
 			const float Energy = EyeMotion::Ease(T);
@@ -287,20 +295,19 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		}
 		if (P.Flags & EyeFX::Haze)
 		{
-			// il fumo sfuma: nasce in fretta, poi si dirada mentre si allarga
-			const float Op = P.Emissive*EyeMotion::Ease((1.f-T)*6.f)*EyeMotion::Ease(T*1.55f);
-			Scale.Z *= 1.f+0.24f*(1.f-T);
-			ISM->SetCustomDataValue(i, 3, Op, false);
+			// lo sbuffo si gonfia in fretta e poi piano; e' subito fitto e alla fine perde i cubetti a uno a uno; il fuoco si raffredda
+			const float Age = 1.f - T;
+			Scale = FVector(P.Size.X * (0.5f + 1.35f * FMath::Pow(Age, 0.42f)));
+			const float Op = FMath::Min(P.Emissive * EyeMotion::Ease(T * 1.7f), 0.98f);
+			const float Hot = P.Heat * EyeMotion::Ease(1.f - Age * P.MaxLife / 1.15f);
+			ISM->SetCustomDataValue(i, 3, FMath::FloorToFloat(FMath::Clamp(Hot, 0.f, 1.f) * 64.f) + Op, false);
 			Pool.bCustomDirty = true;
 		}
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
-	ISM->BatchUpdateInstancesTransforms(0, Pool.Xf, false, true, true);
-	if (Pool.bCustomDirty)
-	{
-		ISM->MarkRenderStateDirty();
-		Pool.bCustomDirty = false;
-	}
+	// alla scheda video vanno solo i pezzi cambiati (prima 7500 si rifacevano da capo a ogni fotogramma)
+	ISM->BatchUpdateInstancesTransforms(0, Pool.Xf, false, false, true);
+	Pool.bCustomDirty = false;
 }
 
 void AEyeTerraFX::UpdateAsh(float Dt)
@@ -354,7 +361,7 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) * AshSize : 0.f;
 		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
 	}
-	AshISM->BatchUpdateInstancesTransforms(0, X, false, true, true);
+	AshISM->BatchUpdateInstancesTransforms(0, X, false, false, true);
 }
 
 void AEyeTerraFX::UpdateLights(float Dt)
@@ -520,22 +527,19 @@ void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, co
 
 void AEyeTerraFX::Smoke(const FVector& Pos, int32 Count, float Size, const FLinearColor& Color, float Life, float Rise)
 {
-	// (Claude di Manu) IL FUMO A CUBI: cubi dritti come il mondo (non schegge storte), di piu' e piu' piccoli, su misure fisse
-	const int32 N = FMath::Min(Count * 2, Count + 24);
-	for (int32 i = 0; i < N; ++i)
+	// (Claude di Manu) ogni sbuffo e' una nuvola di cubetti pieni (Tools/build_smoke_material.py): ne bastano pochi, ben sparsi
+	for (int32 i = 0; i < Count; ++i)
 	{
 		FEyeParticle P;
-		P.Pos = Pos + FMath::VRand() * Size * 0.75f;
-		P.Vel = FMath::VRand() * Rise * 0.6f + FVector(0, 0, Rise);
-		const float S = FMath::Max(12.5f, FMath::RoundToFloat(Size * FMath::FRandRange(0.28f, 0.72f) / 12.5f) * 12.5f);
-		P.Size = FVector(S);
+		P.Pos = Pos + FMath::VRand() * Size * FMath::FRandRange(0.1f, 0.8f);
+		P.Vel = FMath::VRand() * Rise * 0.55f + FVector(0, 0, Rise * FMath::FRandRange(0.7f, 1.3f));
+		P.Size = FVector(Size * FMath::FRandRange(0.45f, 0.95f));
 		P.Life = Life * FMath::FRandRange(0.7f, 1.2f);
 		P.Gravity = 0.f;
 		P.Drag = 0.5f;
-		P.Color = Color * FMath::FRandRange(0.8f, 1.15f);
-		// semitrasparente: il fumo nero delle esplosioni un poco piu' denso, quello chiaro piu' leggero
-		P.Emissive = (Color.R + Color.G + Color.B) < 0.3f ? 0.55f : 0.4f;
-		P.Flags = Grow | EyeFX::Haze;
+		P.Color = Color * FMath::FRandRange(0.8f, 1.2f);
+		P.Emissive = (Color.R + Color.G + Color.B) < 0.3f ? 0.5f : 0.38f;
+		P.Flags = EyeFX::Haze;
 		Spawn(P, false);
 	}
 }
@@ -577,24 +581,42 @@ void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
 
 void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 {
-	for (int32 i = 0; i < 26; ++i)
+	// (Claude di Manu) LA PALLA DI FUOCO: sbuffi roventi che si gonfiano di scatto, salgono, si raffreddano e diventano fumo nero;
+	// attorno, cubetti accesi che schizzano via
+	for (int32 i = 0; i < 15; ++i)
 	{
 		FEyeParticle P;
-		P.Pos = Pos + FMath::VRand() * Radius * 0.3f;
-		P.Vel = FMath::VRand() * Radius * FMath::FRandRange(1.f, 3.f) + FVector(0, 0, Radius);
-		const float S = Radius * FMath::FRandRange(0.25f, 0.5f);
-		P.Size = FVector(S);
+		const FVector D = (FMath::VRand() + FVector(0, 0, 0.35f)).GetSafeNormal();
+		const float K = FMath::FRandRange(0.15f, 1.f);
+		P.Pos = Pos + D * Radius * 0.35f * K;
+		P.Vel = D * Radius * 2.6f * K + FVector(0, 0, Radius * 0.55f);
+		P.Size = FVector(Radius * FMath::FRandRange(0.42f, 0.72f));
+		P.Life = FMath::FRandRange(1.4f, 4.f);
+		P.Gravity = -Radius * 0.12f;
+		P.Drag = 2.3f;
+		P.Color = FLinearColor(0.52f, 0.485f, 0.45f) * FMath::FRandRange(0.45f, 1.25f);
+		P.Emissive = 0.55f;
+		P.Heat = FMath::FRandRange(0.8f, 1.f);
+		P.Flags = EyeFX::Haze;
+		Spawn(P, false);
+	}
+	for (int32 i = 0; i < 22; ++i)
+	{
+		FEyeParticle P;
+		const FVector D = (FMath::VRand() + FVector(0, 0, 0.5f)).GetSafeNormal();
+		P.Pos = Pos + D * Radius * 0.3f;
+		P.Vel = D * Radius * FMath::FRandRange(2.f, 6.f);
+		P.Size = FVector(FMath::Clamp(Radius * FMath::FRandRange(0.02f, 0.06f), 3.f, 40.f));
 		P.Rot = FMath::VRand().ToOrientationQuat();
-		P.Spin = FMath::VRand() * 2.f;
-		P.Life = FMath::FRandRange(0.35f, 0.8f);
-		P.Gravity = -200.f;
-		P.Drag = 2.5f;
-		P.Color = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(1.f, 0.15f, 0.02f), FMath::FRand());
-		P.Emissive = 12.f;
-		P.Flags = Fade | Grow | EyeFX::Incandescent;
+		P.Spin = FMath::VRand() * 9.f;
+		P.Life = FMath::FRandRange(0.5f, 1.4f);
+		P.Gravity = 700.f;
+		P.Drag = 0.9f;
+		P.Color = FLinearColor(1.f, 0.42f, 0.08f);
+		P.Emissive = 14.f;
+		P.Flags = Fade | EyeFX::Incandescent;
 		Spawn(P, true);
 	}
-	Smoke(Pos + FVector(0, 0, Radius * 0.3f), 18, Radius * 0.45f, FLinearColor(0.03f, 0.028f, 0.025f), 6.f, Radius * 0.5f);
 	Sparks(Pos, FVector::UpVector, 30, FLinearColor(1.f, 0.6f, 0.2f), 2200.f);
 	Flash(Pos+FVector(0,0,100),FLinearColor(1.f,0.42f,0.12f),FMath::Clamp(Radius*1500.f,85000.f,660000.f),Radius*8.f,0.56f);
 	if (Radius<145.f || FVector::DistSquared(Pos,AshCenter)>FMath::Square(16500.f)) { return; }
@@ -611,14 +633,13 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 			FEyeParticle Dust;
 			Dust.Pos = At+Axis*Radius*0.38f;
 			Dust.Vel = Axis*FMath::Min(1450.f,Radius*3.8f)+FVector(0,0,45);
-			Dust.Size = FVector(0.6f,0.4f,0.13f)*FMath::Min(420.f,Radius);
-			Dust.Rot = Axis.ToOrientationQuat();
-			Dust.Life = 1.05f+0.1f*(J%3);
+			Dust.Size = FVector(0.3f+0.05f*(J%4))*FMath::Min(420.f,Radius);
+			Dust.Life = 1.5f+0.2f*(J%3);
 			Dust.Drag = 2.8f;
 			Dust.Gravity = 0.f;
-			Dust.Color = FLinearColor(0.18f,0.148f,0.12f);
+			Dust.Color = FLinearColor(0.62f,0.55f,0.46f);
 			Dust.Emissive = 0.34f;
-			Dust.Flags = Grow | EyeFX::Haze;
+			Dust.Flags = EyeFX::Haze;
 			Spawn(Dust,false);
 		}
 		const float Life=FMath::Clamp(Radius*0.087f,14.f,48.f);
@@ -662,6 +683,9 @@ void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Int
 	L->SetLightColor(Color);
 	L->SetAttenuationRadius(Radius);
 	L->SetSourceRadius(FMath::Clamp(Radius*0.034f,2.f,105.f));
+	// (Claude di Manu) le esplosioni vicine buttano ombre vere (le scintille e gli spari piccoli no: sono troppi)
+	const bool bShade = Radius >= 1500.f && Life >= 0.12f && FVector::DistSquared(Pos, AshCenter) < FMath::Square(6500.f);
+	if (L->CastShadows != bShade) { L->SetCastShadows(bShade); }
 	L->SetVolumetricScatteringIntensity(Intensity>80000.f ? 0.32f : 0.08f);
 	L->SetIntensity(Intensity);
 	L->SetVisibility(true);

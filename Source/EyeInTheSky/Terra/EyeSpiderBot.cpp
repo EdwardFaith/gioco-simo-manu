@@ -13,6 +13,7 @@
 #include "Core/EyeAssets.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeBlocks.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 
@@ -69,7 +70,7 @@ UStaticMeshComponent* AEyeSpiderBot::Box(USceneComponent* Parent, const FVector&
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::Shape(Shape));
+	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
@@ -860,6 +861,10 @@ void AEyeSpiderBot::BuildForm()
 	if (Form == 0) { BuildSeer(); }
 	else if (Form == 1) { BuildSeraph(); }
 	else { BuildSpider(); }
+	// (Claude di Manu) A CUBETTI come tutto il resto: ogni gruppo di forme (corpo, anelli, ali, zampe) diventa cubetti veri da 2,5 cm.
+	// L'occhio che parla resta com'e' (la sua luce cambia mentre parla).
+	if (Eye) { Eye->ComponentTags.AddUnique(TEXT("EyeNoBlock")); }
+	EyeBlocks::BlockifyActor(this, 2.5f, true);
 	static const FLinearColor GlowC[3] = { FLinearColor(1.f, 0.25f, 0.15f), FLinearColor(1.f, 0.85f, 0.5f), FLinearColor(0.6f, 1.f, 0.4f) };
 	Glow = NewObject<UPointLightComponent>(this);
 	Glow->SetupAttachment(Body);

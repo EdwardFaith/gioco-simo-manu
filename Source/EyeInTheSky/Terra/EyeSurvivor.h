@@ -612,6 +612,7 @@ private:
 	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
 	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
 	bool bSelfBodyBuilt = false;
+	float BodyQuiet = 0.f;   // ogni tanto si controlla che il corpo in prima persona non faccia ombra (la fa quello vero)
 	bool bFreeLookShown = false;
 	int32 SelfBodyLook = -1;   // vestito/classe/visore con cui e' stato fatto (se cambiano si rifa')
 	void UpdateSelfBody(float Dt);

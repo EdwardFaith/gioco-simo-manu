@@ -7,6 +7,10 @@
 #include "Terra/EyePosts.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraItems.h"
+#include "Terra/EyeGiant.h"
+#include "EngineUtils.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -176,4 +180,117 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 		Next();
 	}
 	else if (Step == 12 && Wait > 1.f) { FGenericPlatformMisc::RequestExit(false); Next(); }
+}
+
+// -EyeLuoghiTest (circa 70 s): i luoghi della conquista come li vive il giocatore: la metro fino a una citta' nemica, il
+// mercante della banchina, un avamposto assoldato, una torre presa stando li', il gigante di guardia a una citta' che vale.
+void AEyeWar::LuoghiTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f, Wait = 0.f;
+	static int32 Step = 0;
+	static FPlace Place;
+	T += Dt;
+	Wait += Dt;
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	const FLayout* L = EyeConquest::Get(this);
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!NS || !L || !W || NS->Conquest.Turn < 1 || T < 12.f) { return; }
+	const int32 F = Me->GetFaction();
+	Me->bGodMode = true;
+	auto Next = [&]() { ++Step; Wait = 0.f; };
+	auto Shot = [&](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Luoghi_%s"), Name), true, false); };
+	auto Trader = [&](bool bMetro)
+	{
+		AEyeTerraEnemy* Best = nullptr;
+		float BestD = 9000.f;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->NpcName.IsEmpty() || (It->TraderKind >= 2) != bMetro) { continue; }
+			const float D = FVector::Dist(It->GetActorLocation(), Me->GetActorLocation());
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		return Best;
+	};
+	auto Find = [&](EyePosts::EKind Kind)
+	{
+		TArray<FPlace> Near;
+		const FVector At = Me->GetActorLocation();
+		W->GetGen().PlacesNear(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize), 6000, Near);
+		float BestD = 1e30f;
+		bool bOk = false;
+		for (const FPlace& P : Near)
+		{
+			const float D = FVector::Dist2D(AEyeTerraPlaces::PlaceLocation(P), At);
+			if (EyePosts::KindOf(P.Type) == Kind && D < BestD) { BestD = D; Place = P; bOk = true; }
+		}
+		return bOk;
+	};
+	auto GoPlace = [&]() { const FVector C = AEyeTerraPlaces::PlaceLocation(Place); FVector P = C + FVector(-Place.Radius * VoxelSize * 0.8f, 0.f, 300.f); if (W->IsGeneratedAt(P)) { P.Z = W->GroundZ(P) + 120.f; } Me->Teleport(P); Me->SetView((C - P).Rotation().Yaw, 5.f); };
+	auto Panel = [&]() { FString A, B; float Pr = 0.f; int32 O = -1; const bool b = EyePosts::GetPanel(Me, A, B, Pr, O); return b ? FString::Printf(TEXT("[%s | %s | %.2f | di %d]"), *A, *B, Pr, O) : FString(TEXT("[niente]")); };
+	if (Step == 0)
+	{
+		TArray<EyePosts::FLine> Lines;
+		EyePosts::MetroLines(Me, Lines);
+		const EyePosts::FLine* To = Lines.FindByPredicate([F](const EyePosts::FLine& X) { return X.Owner != F; });
+		if (!To && Lines.Num()) { To = &Lines[0]; }
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: %d linee della metro da qui"), Lines.Num());
+		if (To) { EyePosts::Ride(Me, *To); }
+		Next();
+	}
+	else if (Step == 1 && Wait > 9.f)
+	{
+		AEyeTerraEnemy* E = Trader(true);
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: banchina a %s, sottoterra di %.0f m, mercante %s"), *Me->GetActorLocation().ToString(), (W->GroundZ(Me->GetActorLocation()) - Me->GetActorLocation().Z) / 100.f, E ? *E->NpcName : TEXT("nessuno"));
+		Shot(TEXT("1_metro"));
+		Next();
+	}
+	else if (Step == 2 && Wait > 0.6f) { if (AEyeTerraEnemy* E = Trader(true)) { Me->OpenMenu(EEyeMenu::Trade, E); } Next(); }
+	else if (Step == 3 && Wait > 1.5f) { Shot(TEXT("2_mercante_metro")); Next(); }
+	else if (Step == 4 && Wait > 0.6f)
+	{
+		Me->CloseMenu();
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: avamposto trovato %d"), Find(EyePosts::Camp) ? 1 : 0);
+		GoPlace();
+		Next();
+	}
+	else if (Step == 5 && Wait > 9.f) { GoPlace(); UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: %s pannello %s"), PlaceName(Place.Type), *Panel()); Shot(TEXT("3_avamposto")); Next(); }
+	else if (Step == 6 && Wait > 0.6f) { AEyeTerraEnemy* E = Trader(false); UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: mercante dell'avamposto %s"), E ? *E->NpcName : TEXT("nessuno")); if (E) { Me->OpenMenu(EEyeMenu::Trade, E); } Next(); }
+	else if (Step == 7 && Wait > 1.5f) { Shot(TEXT("4_assolda")); Next(); }
+	else if (Step == 8 && Wait > 0.6f)
+	{
+		Me->CloseMenu();
+		Me->GetInv().Add(EyeItems::Teeth, EyePosts::HirePrice);
+		const int32 Had = Me->GetInv().Get(EyeItems::Teeth);
+		EyePosts::Hire(Me);
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: assoldato, ora e' di %d (deve essere %d), denti %d -> %d"), EyePosts::OwnerOf(this, Place.Id), F, Had, Me->GetInv().Get(EyeItems::Teeth));
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: torre trovata %d"), Find(EyePosts::Tower) ? 1 : 0);
+		GoPlace();
+		Next();
+	}
+	else if (Step == 9 && Wait > 8.f) { GoPlace(); UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: %s pannello %s"), PlaceName(Place.Type), *Panel()); Next(); }
+	else if (Step == 10)
+	{
+		// si levano gli ostili, poi si conta quanto ci mette a cambiare padrone
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && It->IsHostile() && FVector::Dist2D(It->GetActorLocation(), Me->GetActorLocation()) < 30000.f) { It->Destroy(); } }
+		static bool bShot = false;
+		if (Wait > 7.f && !bShot) { bShot = true; Shot(TEXT("5_torre")); }
+		if (EyePosts::OwnerOf(this, Place.Id) == F || Wait > 22.f) { UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: torre di %d dopo %.0f s (deve essere %d), pannello %s"), EyePosts::OwnerOf(this, Place.Id), Wait, F, *Panel()); Next(); }
+	}
+	else if (Step == 11)
+	{
+		int32 City = -1;
+		for (int32 c = 0; c < L->Cities.Num() && City < 0; ++c) { if (L->Cities[c].Bonus == EBonus::Capital && !IsFriendly(this, c, F) && CityGovernor(this, c) != Neutral) { City = c; } }
+		if (City >= 0) { const FCityInfo& CI = L->Cities[City]; Me->Teleport(CI.Center() + FVector(-(CI.BattleRadius() + 20000.f), 0.f, 3000.f)); Me->SetView(0.f, 0.f); }
+		Next();
+	}
+	else if (Step == 12 && Wait > 12.f)
+	{
+		int32 N = 0;
+		float D = -1.f;
+		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { if (!It->IsDead()) { ++N; D = FVector::Dist(It->GetActorLocation(), Me->GetActorLocation()); Me->SetView((It->GetActorLocation() - Me->GetActorLocation()).Rotation().Yaw, 5.f); } }
+		UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: giganti di guardia %d, a %.0f m"), N, D / 100.f);
+		Next();
+	}
+	else if (Step == 13 && Wait > 1.f) { Shot(TEXT("6_gigante")); Next(); }
+	else if (Step == 14 && Wait > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyeLuoghiTest: fine, %.0f s"), T); FGenericPlatformMisc::RequestExit(false); Next(); }
 }

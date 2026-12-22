@@ -105,7 +105,7 @@ void AEyeCitizens::InitMeshes()
 	bMeshes = true;
 	auto Init = [](UEyeHordeISM* C, TArray<FTransform>& Xf, int32 N, const TCHAR* Shape, const TCHAR* Mat)
 	{
-		C->SetStaticMesh(EyeAssets::Shape(Shape));
+		C->SetStaticMesh(EyeAssets::CubeShape(Shape));
 		C->SetMaterial(0, EyeAssets::Material(Mat));
 		Xf.Init(Gone, N);
 		C->AddInstances(Xf, false, false, false);
@@ -611,7 +611,7 @@ void AEyeCitizens::Move(AEyeVoxelWorld& W, FCit& C, float Dt)
 		}
 		C.Pos += D * C.Speed * Dt;
 		if (!D.IsNearlyZero()) { C.Yaw = FMath::FixedTurn(C.Yaw, D.Rotation().Yaw, 300.f * Dt); }
-		C.Anim += C.Speed * Dt * 0.022f;
+		C.Anim += C.Speed * Dt * 2.f * PI / (EyeBody::Cycle(C.Speed) * FMath::Max(C.Scale, 0.4f));
 	}
 	C.GroundT -= Dt;
 	if (C.GroundT <= 0.f) { C.GroundT = 0.15f; C.GroundZ = W.GroundNear(C.Pos, 70.f); }
@@ -1001,7 +1001,7 @@ void AEyeCitizens::Render()
 		}
 		const FTransform Root(Q, Feet, FVector(C.Scale));
 		const bool bTool = C.Task == ETask::Build && C.bAlive, bWork = bTool && C.bArrived, bFlee = C.Task == ETask::Flee && C.bAlive;
-		const float Walk = C.bAlive ? FMath::Sin(C.Anim) * FMath::Clamp(C.Speed / 140.f, 0.f, 1.3f) : 0.f;
+		const float Walk = C.bAlive ? FMath::Cos(C.Anim) * FMath::Clamp(C.Speed / 140.f, 0.f, 1.3f) : 0.f;
 		CubeXf[B + 0] = Bit(Root, FVector(Walk * 16.f, -9.f, 42.f), FVector(13, 13, 84), FRotator(Walk * 28.f, 0, 0));
 		CubeXf[B + 1] = Bit(Root, FVector(-Walk * 16.f, 9.f, 42.f), FVector(13, 13, 84), FRotator(-Walk * 28.f, 0, 0));
 		const float Lean = bFlee ? -14.f : (bWork ? -16.f + FMath::Sin(C.Tool) * 5.f : 0.f);
@@ -1009,7 +1009,7 @@ void AEyeCitizens::Render()
 		CubeXf[B + 2] = Bit(T, FVector(0, 0, 29), FVector(22, 36, 56));
 		// la veste lunga (Fedeli, e chi porta la tunica); gli altri una giacca corta
 		CubeXf[B + 3] = (C.Side == 1 || C.Style == 0) ? Bit(T, FVector(0, 0, -22), FVector(27, 39, 60)) : Bit(T, FVector(0, 0, 2), FVector(25, 39, 20));
-		const float ArmL = bFlee ? 165.f : (bWork ? 40.f : Walk * 30.f), ArmR = bFlee ? 150.f : (bWork ? 75.f + FMath::Sin(C.Tool) * 45.f : -Walk * 30.f);
+		const float ArmL = bFlee ? 165.f : (bWork ? 40.f : -Walk * 30.f), ArmR = bFlee ? 150.f : (bWork ? 75.f + FMath::Sin(C.Tool) * 45.f : Walk * 30.f);
 		if (bBodies)
 		{
 			for (int32 k = 0; k < CubesOf; ++k) { CubeXf[B + k] = Gone; }
@@ -1233,7 +1233,7 @@ void AEyeCitizens::PuppetTick(float Dt)
 		const FVector Goal = C.NetPos + C.NetVel * Age;
 		C.Pos = FMath::VInterpTo(C.Pos, Goal, Dt, 8.f);
 		C.Speed = FMath::FInterpTo(C.Speed, C.NetVel.Size2D(), Dt, 6.f);
-		C.Anim += C.Speed * Dt * 0.022f;
+		C.Anim += C.Speed * Dt * 2.f * PI / (EyeBody::Cycle(C.Speed) * FMath::Max(C.Scale, 0.4f));
 		C.Yaw = FMath::FixedTurn(C.Yaw, C.NetYaw, 400.f * Dt);
 		if (C.Task == ETask::Build && C.bArrived) { C.Tool += Dt * 7.f; }
 		if (C.Task == ETask::Idle) { C.Wait += Dt; }
@@ -1351,14 +1351,21 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		static const int32 Bs[4] = { PC_Busto, PC_Busto, PC_Busto2, P_Busto }, Ts[4] = { PC_TestaA, PC_TestaB, PC_TestaC, P_Testa };
 		Busto = Bs[C.Style & 3]; Testa = Ts[C.Style & 3]; Arms = (C.Style & 3) == 3 ? P_Br : PC_Br;
 	}
-	const FTransform Pel = EyeBody::Pelvis(Root, Walk, 0.f, Lean, 1.f);
-	EyeBody::Legs(B, Has(PLegR) ? Id[P_Coscia] : -1, Has(PLegL) ? Id[P_CosciaS] : -1, Has(PLegR) ? Id[P_Stinco] : -1, Has(PLegL) ? Id[P_StincoS] : -1, Pel, Walk, 0.f, Lean, L);
-	const FTransform Ch = EyeBody::Chest(Pel, Walk);
+	EyeBody::FStance St;
+	St.Phase = C.Anim;
+	St.Speed = C.bAlive ? C.Speed : 0.f;
+	St.Lean = Lean;
+	St.Clock = C.bAlive ? Ph * 1.1f + I : 0.f;
+	St.Limp = C.bAlive ? 0.f : 1.f;
+	EyeBody::FPose P;
+	EyeBody::Stand(Root, St, 1.f, P);
+	EyeBody::Legs(B, Has(PLegR) ? Id[P_Coscia] : -1, Has(PLegL) ? Id[P_CosciaS] : -1, Has(PLegR) ? Id[P_Stinco] : -1, Has(PLegL) ? Id[P_StincoS] : -1, P, L);
+	const FTransform& Ch = P.Chest;
 	B->Put(Id[Busto], Ch, L);
 	if (Has(PHead))
 	{
 		const float LookAround = (C.Task == ETask::Idle && C.bAlive) ? FMath::Sin(C.Wait * 1.3f + I) * 35.f : 0.f;
-		B->Put(Id[Testa], FTransform(FRotator(-FMath::Abs(Walk) * 1.5f, LookAround + Walk * 5.f, -Walk * 2.f), EyeBody::Collo) * Ch, L);
+		B->Put(Id[Testa], FTransform(FRotator(P.Lean * 0.8f, LookAround - P.Yaw, 0.f), EyeBody::Collo) * Ch, L);
 	}
 	auto Elbow = [](float A, bool bHammer, float Tool) { return bHammer ? 35.f + FMath::Max(0.f, FMath::Sin(Tool)) * 45.f : (A > 120.f ? 30.f : 10.f + FMath::Max(0.f, A) * 0.45f); };
 	if (Has(PArmR))

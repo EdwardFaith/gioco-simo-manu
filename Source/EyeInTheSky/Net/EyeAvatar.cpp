@@ -1,4 +1,5 @@
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeClimate.h"
@@ -217,6 +218,11 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
 	if (Visor > 0 && !Core && !bSpider) { BuildVisor(); }
 	if (Mark > 0 && !Core && !bSpider) { BuildMark(); }
+	{
+		// tutto a cubetti come il corpo: prima il corredo era fatto di palle e cilindri lisci sopra un soldato a cubi
+		const TArray<USceneComponent*> Joints = AllComps;
+		for (USceneComponent* J : Joints) { if (J && !Cast<UPrimitiveComponent>(J)) { Cubes(J); } }
+	}
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -520,6 +526,14 @@ void FEyeAvatar::BuildFnord()
 }
 
 // Le armi a blocchi, in mano davanti al petto: 0 rivoltella, 1 pompa, 2 mitra, 3 piccone, 4 precisione.
+void FEyeAvatar::Cubes(USceneComponent* J)
+{
+	UEyeBlockMesh* M = EyeBlocks::Blockify(J, 2.5f, false);
+	if (!M) { return; }
+	AllComps.RemoveAll([](const USceneComponent* C) { return !IsValid(C); });   // le forme lisce non ci sono piu'
+	AllComps.Add(M);
+}
+
 void FEyeAvatar::BuildGuns()
 {
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
@@ -572,6 +586,7 @@ void FEyeAvatar::BuildGuns()
 			break;
 		}
 		Muzzle[g] = Joint(Gun[g], FVector(Len, 0.f, 2.f));
+		Cubes(Gun[g]);   // finche' si vede: le forme spente non si contano
 		Gun[g]->SetVisibility(false, true);
 	}
 }

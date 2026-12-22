@@ -116,6 +116,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	UpdateGeneral(Dt, Me);
 	UpdateTest(Dt, Me);
 	static const bool bRisiko = FParse::Param(FCommandLine::Get(), TEXT("EyeRisikoTest"));
+	static const bool bLuoghi = FParse::Param(FCommandLine::Get(), TEXT("EyeLuoghiTest"));
+	if (bLuoghi && Me) { LuoghiTest(Dt, Me); }
 	if (bRisiko && Me) { RisikoTest(Dt, Me); }   // (Claude di Manu) la conquista a turni (Terra/EyeRisikoTest.cpp)
 	static const bool bGenTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGeneralsTest"));
 	if (bGenTest && Me) { GeneralsTest(Dt, Me); }
@@ -128,6 +130,12 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bFlyTest = FString(FCommandLine::Get()).Contains(TEXT("EyeVoloTest"));   // (Claude di Manu) la nave fuori dall'atmosfera
 	if (bFlyTest && Me) { extern void EyeFlyTest(UObject*, AEyeSurvivor*, float); EyeFlyTest(this, Me, Dt); }
 	static const bool bBodyTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorpiTest"));   // (Claude di Manu) i corpi nuovi da vicino
+	static const bool bLisci = FParse::Param(FCommandLine::Get(), TEXT("EyeLisci"));
+	if (bLisci) { extern void EyeSmoothCount(UObject*, float); EyeSmoothCount(this, Dt); }
+	static const bool bLuce = FParse::Param(FCommandLine::Get(), TEXT("EyeLuceTest"));
+	if (bLuce && Me) { extern void EyeLuceTest(UObject*, AEyeSurvivor*, float); EyeLuceTest(this, Me, Dt); }
+	static const bool bPasso = FParse::Param(FCommandLine::Get(), TEXT("EyePassoTest"));
+	if (bPasso && Me) { extern void EyePassoTest(UObject*, AEyeSurvivor*, float); EyePassoTest(this, Me, Dt); }
 	if (bBodyTest && Me) { extern void EyeBodiesTest(UObject*, AEyeSurvivor*, float); EyeBodiesTest(this, Me, Dt); }
 	static const bool bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("EyePonteTest"));
 	if (bDeckTest && Me) { extern void EyeDeckTest(UObject*, AEyeSurvivor*, float); EyeDeckTest(this, Me, Dt); }

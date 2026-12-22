@@ -51,7 +51,7 @@ public:
 	/** Oltre queste distanze (cm) si passa al dettaglio dopo. */
 	float LodDist[NumLod - 1] = { 1600.f, 4500.f, 11000.f };
 	/** Fino a quale dettaglio fanno ombra. */
-	int32 ShadowLods = 2;
+	int32 ShadowLods = 3;
 
 private:
 	struct FGroup
@@ -77,12 +77,29 @@ namespace EyeBody
 	const FVector Spalla(-2.2f, 20.3f, 50.1f);
 	const FVector Collo(-1.3f, 0.f, 58.8f);
 	const FVector Arma(14.f, 9.f, 24.f);     // l'impugnatura del fucile tenuto con due mani
-	/** Le due gambe dal bacino: Walk -1..1 (passo), Cr 0..1 (accucciato: la sinistra in ginocchio). */
-	EYEINTHESKY_API void Legs(UEyeBodies* B, int32 Coscia, int32 CosciaS, int32 Stinco, int32 StincoS, const FTransform& Pelvis, float Walk, float Cr, float Lean, const FEyeBodyLook& L);
-	/** Il bacino (origine dei pezzi del busto) di chi sta in piedi su Root, girato in avanti di Lean gradi. */
-	EYEINTHESKY_API FTransform Pelvis(const FTransform& Root, float Walk, float Cr, float Lean, float Big);
-	/** (Claude di Manu) il busto sopra il bacino: col passo ondeggia e gira un po' (le spalle al contrario delle anche). */
-	EYEINTHESKY_API FTransform Chest(const FTransform& Pelvis, float Walk);
+	/** (Claude di Manu) COME STA un corpo umano adesso: da qui escono tutte le ossa. Il piede in appoggio resta FERMO a terra
+	 *  (Cycle = quanti cm si fanno in un giro di Phase), il ginocchio lo trova da solo la gamba. */
+	struct FStance
+	{
+		float Phase = 0.f;                       // il passo (radianti): a 0 il piede sinistro tocca terra davanti
+		float Speed = 0.f;                       // cm al secondo
+		FVector2f Dir = FVector2f(1.f, 0.f);     // verso dove cammina, visto dal corpo (di lato, indietro)
+		float Cr = 0.f;                          // 0..1 accucciato (da fermo: il ginocchio sinistro a terra)
+		float Lean = 0.f, Side = 0.f;            // quanto si butta avanti e di lato (gradi)
+		float Flinch = 0.f;                      // 0..1 il colpo appena preso
+		float Clock = 0.f;                       // l'orologio del respiro e del peso che passa da un piede all'altro
+		float Limp = 0.f;                        // 0..1 caduto: le gambe si lasciano andare
+	};
+	struct FPose
+	{
+		FTransform Pelvis, Chest, Leg[2][2];     // le gambe: [0 sinistra, 1 destra][coscia, stinco]
+		float Swing = 0.f;                       // -1..1: la gamba sinistra e' avanti (le braccia vanno al contrario)
+		float Lean = 0.f, Yaw = 0.f, Run = 0.f;  // quanto il petto e' inclinato e girato: testa e fucile lo raddrizzano
+	};
+	/** Quanti cm si fanno in un giro di passo (due passi) a questa velocita'. */
+	inline float Cycle(float Speed) { return 110.f + Speed * 0.3f; }
+	EYEINTHESKY_API void Stand(const FTransform& Root, const FStance& S, float Big, FPose& Out);
+	EYEINTHESKY_API void Legs(UEyeBodies* B, int32 Coscia, int32 CosciaS, int32 Stinco, int32 StincoS, const FPose& P, const FEyeBodyLook& L);
 	/** Un braccio col gomito dalla spalla: Swing avanti/indietro (gradi), Elbow piega del gomito (in avanti), Out quanto si apre di lato. */
 	EYEINTHESKY_API FTransform Arm(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, float Swing, float Elbow, float Out, const FEyeBodyLook& L);
 }

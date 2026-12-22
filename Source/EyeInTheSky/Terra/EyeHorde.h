@@ -14,6 +14,7 @@
 // soli fra un pacchetto e l'altro. I colpi di chi e' entrato vanno a chi ospita (Server_HordeHit).
 #pragma once
 
+#include "Terra/EyeBodies.h"
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -59,6 +60,13 @@ public:
 	static AEyeHorde* Get(const UObject* Ctx, bool bCreate = false);
 	/** (Claude di Manu) per le prove (-EyeCorpiTest): un soldato qui, senza squadra. */
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
+	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
+	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };
+	TArray<FPuppet> Puppets;
+	float PuppetSpeed = 0.f, PuppetCrouch = 0.f;
+	bool bPuppetAim = false, bPuppetHurt = false;
+	bool IsPuppet(int32 I) const { return Puppets.ContainsByPredicate([I](const FPuppet& P) { return P.I == I; }); }
+	void DebugPuppets(bool bHit, bool bKill);
 
 	// --- server ---
 	/** Le citta' dove la battaglia e' vera (dal comando supremo, ogni secondo). */
@@ -145,6 +153,9 @@ private:
 		float DeadTime = 0.f;
 		float NetAge = 0.f;
 		float Flash = 0.f;
+		// (Claude di Manu) solo per gli occhi (Render): la posa insegue i numeri veri, cosi' niente scatta
+		FVector2f ShowVel = FVector2f::ZeroVector, Tilt = FVector2f::ZeroVector;   // velocita' vista dal corpo; quanto si butta (parte, frena, scarta)
+		float ShowYaw = 0.f, ShowAim = 0.f, ShowHP = -1.f, Flinch = 0.f, Rest = 0.f;   // Rest: 1 = fucile basso, nessuno da mirare
 		int32 Squad = -1;
 		int32 City = -1;
 		int32 Target = -1;                  // un altro soldato della folla
@@ -305,5 +316,7 @@ private:
 		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
 		bool bInit = false;
 	} BI;
-	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float Walk, float Cr, float Lean, float Big, float Aim, float Kick);
+	/** Per gli occhi: la posa di un soldato insegue i suoi numeri veri (giro, mira, slancio, colpo preso). */
+	void Pose(FUnit& U, float Dt);
+	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const EyeBody::FStance& St, float Big, float Aim, float Kick);
 };

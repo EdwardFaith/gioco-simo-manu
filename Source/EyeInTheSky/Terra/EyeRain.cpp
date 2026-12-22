@@ -167,7 +167,7 @@ void AEyeRain::UpdateRain(float Dt, const FVector& Cam, float Rate)
 		const float Th = DD < 90.f ? 0.f : 0.006f + 0.010f * FMath::Min(1.f, DD / 1200.f);
 		X = FTransform(Tilt, D.P, FVector(D.Len / 100.f, Th, Th));
 	}
-	RainISM->BatchUpdateInstancesTransforms(0, Xf, true, true, true);
+	RainISM->BatchUpdateInstancesTransforms(0, Xf, true, false, true);
 }
 
 void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
@@ -227,7 +227,7 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 			SmokeISM->SetCustomData(I, MakeArrayView(Data, 4), false);
 		}
 	}
-	SmokeISM->BatchUpdateInstancesTransforms(0, SmokeXf, true, true, true);
+	SmokeISM->BatchUpdateInstancesTransforms(0, SmokeXf, true, false, true);
 	// il fuoco alla base (solo le piu' vicine)
 	EmberTimer -= Dt;
 	if (EmberTimer <= 0.f)

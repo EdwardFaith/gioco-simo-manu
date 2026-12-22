@@ -772,6 +772,10 @@ void SEyeMenu::ApplyGraphics(int32 Level)
 	Set(TEXT("r.DynamicRes.MaxScreenPercentage"), MaxP[Level]);
 	Set(TEXT("r.VolumetricFog.GridSizeZ"), FogZ[Level]);
 	Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), ShadowBias[Level]);
+	// (Claude di Manu) l'ombra e' netta vicino a chi la fa e si sfuma lontano: piu' raggi, meno grana
+	static const float Rays[3] = { 4.f, 8.f, 12.f }, Steps[3] = { 4.f, 5.f, 7.f };
+	Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), Rays[Level]);
+	Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), Steps[Level]);
 	UE_LOG(LogTemp, Display, TEXT("EyeGrafica: livello %d"), Level);
 }
 
