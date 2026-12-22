@@ -250,6 +250,7 @@ namespace EyeConquest
 			}
 		}
 		BuildCorridors(*L);
+		AssignBonuses(*L);
 		UE_LOG(LogTemp, Display, TEXT("EyeConquest: %d pianeti, %d citta', %d punti"), SystemCount, L->Cities.Num(), L->Points.Num());
 		FWriteScopeLock W(GLayoutLock);
 		if (const TUniquePtr<FLayout>* Hit = GLayouts.Find(Gen.Seed)) { return **Hit; }
@@ -308,11 +309,6 @@ namespace EyeConquest
 		int32 N = 0;
 		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { N += (PointOwner(Ctx, p) != Side && FlakHP(Ctx, p) > 0) ? 1 : 0; }
 		return N;
-	}
-
-	bool IsShielded(const UObject* Ctx, int32 Point)
-	{
-		return BarracksHP(Ctx, Point) > 0 && GeneratorHP(Ctx, Point) > 0;
 	}
 
 	int32 PointOwner(const UObject* Ctx, int32 Point)
@@ -438,8 +434,9 @@ namespace EyeConquest
 		const FLayout* L = Get(Ctx);
 		if (!L || !L->Cities.IsValidIndex(City) || Side < 0 || Side > 2 || IsFriendly(Ctx, City, Side)) { return false; }
 		const FCityInfo& CI = L->Cities[City];
-		for (int32 o : CI.Roads) { if (IsFriendly(Ctx, o, Side)) { return true; } }
-		for (int32 o : CI.Sky) { if (IsFriendly(Ctx, o, Side)) { return true; } }
+		// (una citta' accerchiata non apre strade)
+		for (int32 o : CI.Roads) { if (IsFriendly(Ctx, o, Side) && !IsCut(Ctx, o)) { return true; } }
+		for (int32 o : CI.Sky) { if (IsFriendly(Ctx, o, Side) && !IsCut(Ctx, o)) { return true; } }
 		// una fazione senza piu' nessuna citta': la sua flotta puo' ancora sbarcare sul pianeta di casa
 		if (CI.bLanding && CI.Planet == HomePlanet(Side))
 		{
@@ -491,6 +488,11 @@ namespace EyeConquest
 		if (Z < 0)
 		{
 			if (Why) { *Why = TEXT("QUI NON SEI IN NESSUNA ZONA DELLA GUERRA: NON PUOI CHIAMARE NESSUNO"); }
+			return false;
+		}
+		if (IsCut(Ctx, Z) && IsFriendly(Ctx, Z, Side))
+		{
+			if (Why) { *Why = FString::Printf(TEXT("%s E' ACCERCHIATA: NIENTE AIUTI FINCHE' NON RIAPRITE LA STRADA VERSO LE VOSTRE CITTA'"), *L->Cities[Z].Name); }
 			return false;
 		}
 		if (InCorridor(Ctx, Z, Side)) { return true; }

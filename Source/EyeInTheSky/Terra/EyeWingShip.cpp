@@ -102,6 +102,7 @@ void AEyeWingShip::BuildMesh()
 	Mesh->SetRelativeLocation(-CenterLocal() * VoxelSize);
 	Mesh->bNeverDistanceCull = true;
 	Mesh->RegisterComponent();
+	Mesh->SetCustomPrimitiveDataFloat(11, 1.f);   // cubetti da 6 cm e l'onda di luce
 	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { Mesh->SetMaterial(0, SM); } else { Mesh->SetMaterial(0, VW->GetVoxelMaterial()); }   // il disegno segue la nave
 	RefreshHull();
 	// la fiamma dei motori, a poppa

@@ -520,15 +520,15 @@ void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, co
 
 void AEyeTerraFX::Smoke(const FVector& Pos, int32 Count, float Size, const FLinearColor& Color, float Life, float Rise)
 {
-	for (int32 i = 0; i < Count; ++i)
+	// (Claude di Manu) IL FUMO A CUBI: cubi dritti come il mondo (non schegge storte), di piu' e piu' piccoli, su misure fisse
+	const int32 N = FMath::Min(Count * 2, Count + 24);
+	for (int32 i = 0; i < N; ++i)
 	{
 		FEyeParticle P;
-		P.Pos = Pos + FMath::VRand() * Size * 0.6f;
+		P.Pos = Pos + FMath::VRand() * Size * 0.75f;
 		P.Vel = FMath::VRand() * Rise * 0.6f + FVector(0, 0, Rise);
-		const float S = Size * FMath::FRandRange(0.5f, 1.f);
+		const float S = FMath::Max(12.5f, FMath::RoundToFloat(Size * FMath::FRandRange(0.28f, 0.72f) / 12.5f) * 12.5f);
 		P.Size = FVector(S);
-		P.Rot = FMath::VRand().ToOrientationQuat();
-		P.Spin = FMath::VRand() * 0.4f;
 		P.Life = Life * FMath::FRandRange(0.7f, 1.2f);
 		P.Gravity = 0.f;
 		P.Drag = 0.5f;

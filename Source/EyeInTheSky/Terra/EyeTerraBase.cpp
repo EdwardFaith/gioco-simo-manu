@@ -1244,7 +1244,7 @@ int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString&
 		return INDEX_NONE;
 	}
 	const FEyeBaseObject& O = Objects[Best];
-	if (O.bBroken) { OutPrompt = TEXT("ROTTO DALLE ESPLOSIONI: [F] RIPARA (3 ROTTAMI)"); return Best; }   // (Claude di Simo)
+	if (O.bBroken) { OutPrompt = TEXT("ROTTO DALLE ESPLOSIONI: [F] RIPARA (3 RISORSE)"); return Best; }   // (Claude di Simo)
 	switch (O.Type)
 	{
 	case B_Campfire: OutPrompt = TEXT("[F] SCALDATI (+25 VITA)"); break;
@@ -1256,8 +1256,8 @@ int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString&
 		OutPrompt = N > 0 ? FString::Printf(TEXT("[F] RIPRENDI (%d COSE DENTRO)"), N) : FString(TEXT("[F] METTI DENTRO LE RISORSE"));
 		break;
 	}
-	case B_Turret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (2 POLVERE, 2 ROTTAMI)   COLPI %d"), O.Ammo); break;
-	case B_HeavyTurret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (3 POLVERE, 3 ROTTAMI)   COLPI %d"), O.Ammo); break;
+	case B_Turret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (4 RISORSE)   COLPI %d"), O.Ammo); break;
+	case B_HeavyTurret: OutPrompt = FString::Printf(TEXT("[F] RICARICA (6 RISORSE)   COLPI %d"), O.Ammo); break;
 	case B_Gate: OutPrompt = O.bOpen ? TEXT("[F] CHIUDI IL CANCELLO") : TEXT("[F] APRI IL CANCELLO"); break;
 	case B_Wire: OutPrompt = TEXT("FILO SPINATO: CHI CI PASSA SANGUINA"); break;
 	case B_Searchlight: OutPrompt = O.bOpen ? TEXT("[F] FARO: SOLO DI NOTTE") : TEXT("[F] FARO: SEMPRE ACCESO"); break;
@@ -1294,7 +1294,7 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 	// (Claude di Simo) rotto: prima si ripara
 	if (O.bBroken)
 	{
-		if (!Inv.Pay({ { Scrap, 3 } })) { By->ShowMessage(TEXT("SERVONO 3 ROTTAMI PER RIPARARLO"), 1.5f); return; }
+		if (!Inv.Pay({ { Scrap, 3 } })) { By->ShowMessage(TEXT("SERVONO 3 RISORSE PER RIPARARLO"), 1.5f); return; }
 		RepairObject(O);
 		By->ShowMessage(TEXT("RIPARATO"), 1.5f);
 		if (S) { S->Play(TEXT("impact_metal"), O.Pos, 0.7f, 1.2f, 3000.f); }
@@ -1328,34 +1328,23 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 	}
 	case B_Chest:
 	{
-		int32 Stored = 0;
-		for (int32 c : O.Store) { Stored += c; }
-		if (Stored > 0)
-		{
-			for (int32 i = 0; i < EyeItems::Num; ++i) { O.Store[i] -= By->GiveItem(i, O.Store[i]); }
-			By->ShowMessage(TEXT("RIPRESO QUELLO CHE CI STA NELLO ZAINO"), 2.f);
-		}
-		else
-		{
-			for (int32 i = 0; i < EyeItems::Num; ++i)
-			{
-				if (i == Medkit || i == Teeth) { continue; }
-				O.Store[i] += Inv.Get(i);
-				Inv.Take(i, Inv.Get(i));
-			}
-			By->ShowMessage(TEXT("RISORSE AL SICURO NELLA CASSA"), 2.f);
-		}
+		// un baule di prima, con dentro ancora qualcosa: si svuota (i materiali vanno alla fazione)
+		for (int32 i = 0; i < O.Store.Num(); ++i) { if (O.Store[i] > 0) { By->GiveItem(i, O.Store[i]); O.Store[i] = 0; } }
+		// (Claude di Manu) LA CASSA DELLE MUNIZIONI: si riempiono le armi, le paga la fazione
+		if (!Inv.Pay({ { Scrap, 10 } })) { By->ShowMessage(Inv.Missing({ { Scrap, 10 } }), 1.5f); break; }
+		By->RefillAmmo();
+		By->ShowMessage(TEXT("ARMI RIFORNITE (10 RISORSE)"), 2.f);
 		if (S) { S->Play2D(TEXT("crate_open"), 0.7f, 0.8f); }
 		break;
 	}
 	case B_Turret:
-		if (!Inv.Pay({ { Powder, 2 }, { Scrap, 2 } })) { By->ShowMessage(TEXT("SERVONO 2 POLVERE E 2 ROTTAMI"), 1.5f); break; }
+		if (!Inv.Pay({ { Scrap, 4 } })) { By->ShowMessage(TEXT("SERVONO 4 RISORSE"), 1.5f); break; }
 		O.Ammo += 60;
 		By->ShowMessage(TEXT("TORRETTA: +60 COLPI"), 1.5f);
 		if (S) { S->Play2D(TEXT("reload_mag"), 0.8f); }
 		break;
 	case B_HeavyTurret:
-		if (!Inv.Pay({ { Powder, 3 }, { Scrap, 3 } })) { By->ShowMessage(TEXT("SERVONO 3 POLVERE E 3 ROTTAMI"), 1.5f); break; }
+		if (!Inv.Pay({ { Scrap, 6 } })) { By->ShowMessage(TEXT("SERVONO 6 RISORSE"), 1.5f); break; }
 		O.Ammo += 80;
 		By->ShowMessage(TEXT("MITRAGLIERA: +80 COLPI"), 1.5f);
 		if (S) { S->Play2D(TEXT("reload_mag"), 0.9f, 0.8f); }
@@ -1737,7 +1726,7 @@ void AEyeTerraBase::LaunchCells()
 		ShipMesh = W->DetachToMesh(Cells, Origin);
 	}
 	// il disegno dei blocchi segue la nave (M_VoxelShip: coordinate locali), non scorre quando vola
-	if (ShipMesh) { if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { ShipMesh->SetMaterial(0, SM); } }
+	if (ShipMesh) { if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { ShipMesh->SetMaterial(0, SM); } ShipMesh->SetCustomPrimitiveDataFloat(11, 1.f); }   // (11: e' la nave del giocatore, cubetti da 6 cm e onda di luce)
 	if (!ShipMesh)
 	{
 		ShipCells.Reset();
@@ -1845,6 +1834,25 @@ FVector AEyeTerraBase::FlyLocal(const FVector& World) const
 		return World;
 	}
 	return ShipPivot + ShipQuat.UnrotateVector(World - ShipOffset - ShipPivot);
+}
+
+bool AEyeTerraBase::GetParkedBox(FVector& Min, FVector& Max) const
+{
+	if (bFlying || ShipExpected.Num() == 0) { return false; }
+	static FBox B(ForceInit);   // (si rifa' solo se la nave si sposta o cambia)
+	static FIntVector KeyAt = FIntVector::ZeroValue;
+	static int32 KeyN = -1;
+	const FIntVector At = ShipToWorld(0, 0, 0);
+	if (At != KeyAt || KeyN != ShipExpected.Num())
+	{
+		KeyAt = At;
+		KeyN = ShipExpected.Num();
+		B = FBox(ForceInit);
+		for (const TPair<FIntVector, uint8>& E : ShipExpected) { B += FVector(ShipToWorld(E.Key.X, E.Key.Y, E.Key.Z)) * VoxelSize; }
+	}
+	Min = B.Min;
+	Max = B.Max + FVector(VoxelSize);
+	return true;
 }
 
 FVector AEyeTerraBase::GetShipCenter() const

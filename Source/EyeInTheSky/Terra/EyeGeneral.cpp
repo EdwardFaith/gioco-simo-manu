@@ -82,6 +82,21 @@ float EyeGeneral::Cost(uint8 Order)
 	}
 }
 
+int32 EyeGeneral::GoodsCost(const UObject* Ctx, uint8 Order, int32 F)
+{
+	const bool bAir = EyeConquest::HasBonus(Ctx, F, EBonus::Hangar);
+	switch (Order)
+	{
+	case Tanks: return EyeConquest::HasBonus(Ctx, F, EBonus::Factory) ? 20 : 40;
+	case Gunship: return bAir ? 30 : 60;
+	case Cruiser: return bAir ? 75 : 150;
+	case Workers: return 30;
+	case Barrage: return 50;
+	case Guns: return AEyeWar::GunsPrice;
+	default: return 0;
+	}
+}
+
 const TCHAR* EyeGeneral::CallName(int32 Faction)
 {
 	switch (Faction)
@@ -171,6 +186,9 @@ const TCHAR* EyeGeneral::Name(uint8 Order)
 	case Cruiser: return TEXT("INCROCIATORE");
 	case Call: return TEXT("CHIAMATA DELLA FAZIONE");
 	case Offensive: return TEXT("OFFENSIVA");
+	case PlaceMen: return TEXT("ARMATE");
+	case Walls: return TEXT("MURA");
+	case Guns: return TEXT("TORRETTE");
 	default: return TEXT("?");
 	}
 }
@@ -327,6 +345,13 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(Order), FMath::RoundToInt(Cost), FMath::FloorToInt(CP)), 2.5f);
 		return false;
 	}
+	// (Claude di Manu) le risorse di guerra della fazione
+	const int32 Stuff = EyeGeneral::GoodsCost(this, Order, F);
+	if (EyeConquest::GoodsOf(this, F) < Stuff)
+	{
+		Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d RISORSE DI GUERRA (LA FAZIONE NE HA %d)"), EyeGeneral::Name(Order), Stuff, EyeConquest::GoodsOf(this, F)), 2.5f);
+		return false;
+	}
 	// dove guardi: il raggio dalla telecamera (fino a 600 m)
 	const APlayerController* PC = Cast<APlayerController>(Me->GetController());
 	FVector Cam = Me->GetEye();
@@ -341,7 +366,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	if (bUseAimAt) { At = AimAt; }   // (Manu) il punto scelto col clic
 	const FVector From = Me->GetActorLocation();
 	// (Manu) l'assalto su una citta' scelta sulla mappa vale come l'offensiva: conta il corridoio, non dove sei
-	const bool bFar = Order == EyeGeneral::Offensive || (Order == EyeGeneral::Assault && Arg >= 0);
+	const bool bFar = Order >= EyeGeneral::Offensive || (Order == EyeGeneral::Assault && Arg >= 0);
 	// (Claude di Manu) LA GUERRA A CORRIDOIO: gli aiuti solo nelle zone amiche o accanto a una amica
 	if (!bFar)
 	{
@@ -361,6 +386,14 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 			Me->ShowMessage(FString::Printf(TEXT("%s E' FUORI DAL CORRIDOIO: LE OFFENSIVE VANNO SOLO NELLE CITTA' ACCANTO ALLE VOSTRE"), *L->Cities[Arg].Name), 4.f);
 			return false;
 		}
+	}
+	if (Order == EyeGeneral::Barrage)
+	{
+		// (Claude di Manu) lo scudo della citta' ferma le bombe: prima le fasi 1 e 2 dell'assedio
+		const int32 Bc = CityAt(this, At, 0.f);
+		int32 Done = 0, Total = 0;
+		const int32 Ph = Bc >= 0 ? EyeConquest::Siege(this, Bc, F, Done, Total) : 0;
+		if (Ph == 1 || Ph == 2) { Me->ShowMessage(TEXT("LO SCUDO DELLA CITTA' FERMA LE BOMBE: PRIMA SPEGNETE I GENERATORI"), 3.5f); return false; }
 	}
 	// controlli (anche chi ospita li rifa')
 	if (Order == EyeGeneral::Reinforce && S->Reserve.IsValidIndex(F) && S->Reserve[F] < ReinforceTroops)
@@ -383,7 +416,9 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 			return false;
 		}
 		if (CityOwner(this, Arg) == F) { Me->ShowMessage(TEXT("QUESTA CITTA' E' GIA' VOSTRA"), 3.f); return false; }
-		if (S->Reserve.IsValidIndex(F) && S->Reserve[F] < 60) { Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' TROPPO PICCOLA PER UN ASSALTO"), 3.f); return false; }
+		// (Claude di Manu) un attacco per turno, con gli uomini delle citta' accanto
+		if (S->Attacks.IsValidIndex(F) && S->Attacks[F] >= MaxAttacks(F)) { Me->ShowMessage(FString::Printf(TEXT("L'ATTACCO DI QUESTO TURNO E' GIA' PARTITO: IL PROSSIMO FRA %d SECONDI"), FMath::Max(1, FMath::CeilToInt(S->TurnEnd - S->Clock))), 3.f); return false; }
+		if (S->Reserve.IsValidIndex(F) && CanMuster(*S, F, Arg) + S->Reserve[F] / 2 < 40) { Me->ShowMessage(TEXT("POCHI UOMINI: METTETE ARMATE NELLE CITTA' ACCANTO (MAPPA, M)"), 3.f); return false; }
 	}
 	if (Order == EyeGeneral::Offensive)
 	{
@@ -404,10 +439,11 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		if (Arg < 0) { Me->ShowMessage(TEXT("INCROCIATORE: PUNTA UNA CITTA' (GUARDALA E CLICCA)"), 3.f); return false; }
 		// (Manu) uno ogni 20 minuti, e solo se della citta' ne tenete piu' di meta'
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (Now - CruiserCalledAt < 1200.0)
+		const double Every = EyeConquest::HasBonus(this, F, EBonus::Hangar) ? 720.0 : 1200.0;   // (Claude di Manu) con un hangar torna prima
+		if (Now - CruiserCalledAt < Every)
 		{
-			const int32 Left = FMath::CeilToInt((1200.0 - (Now - CruiserCalledAt)) / 60.0);
-			Me->ShowMessage(FString::Printf(TEXT("INCROCIATORE: SI PUO' CHIAMARE UNO OGNI 20 MINUTI (MANCANO %d MINUTI)"), Left), 3.5f);
+			const int32 Left = FMath::CeilToInt((Every - (Now - CruiserCalledAt)) / 60.0);
+			Me->ShowMessage(FString::Printf(TEXT("INCROCIATORE: TORNA FRA %d MINUTI"), Left), 3.5f);
 			return false;
 		}
 		if (const FLayout* CL = EyeConquest::Get(this))
@@ -445,6 +481,12 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	AEyeHorde* H = AEyeHorde::Get(this, true);
 	const FLayout* L = EyeConquest::Get(this);
 	if (!S || !H || !L || S->Owners.Num() == 0) { return; }
+	if (Order == EyeGeneral::Stock)   // (Claude di Manu) bottino o spesa di chi e' entrato
+	{
+		if (S->Goods.IsValidIndex(F)) { S->Goods[F] = FMath::Clamp(S->Goods[F] + FMath::Clamp(Arg, -1000, 200), 0, 9999); }
+		return;
+	}
+	if (Order == EyeGeneral::Hire) { HirePost(*S, At, F); return; }
 	AEyeNetState* NS = AEyeNetState::Get(this);
 	const bool bNet = NS && EyeNet::IsNet(this);
 	auto Tell = [By](const FString& Msg)
@@ -452,8 +494,11 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		if (By && By->IsLocallyControlled()) { By->ShowMessage(Msg, 3.f); }
 	};
 	// (Claude di Manu) il corridoio: chi ospita lo ricontrolla (gli ordini arrivano anche dalla rete)
-	const bool bFar = Order == EyeGeneral::Offensive || (Order == EyeGeneral::Assault && L->Cities.IsValidIndex(Arg) && CityAt(this, From, 25000.f) != Arg);
+	const bool bFar = Order >= EyeGeneral::Offensive || (Order == EyeGeneral::Assault && L->Cities.IsValidIndex(Arg) && CityAt(this, From, 25000.f) != Arg);
 	if (bFar ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : !EyeConquest::CanCallHelp(this, From, F)) { return; }
+	const int32 Stuff = EyeGeneral::GoodsCost(this, Order, F);   // (Claude di Manu) le risorse di guerra
+	if (!S->Goods.IsValidIndex(F) || S->Goods[F] < Stuff) { Tell(TEXT("NON CI SONO ABBASTANZA RISORSE DI GUERRA")); return; }
+	if (Order != EyeGeneral::Guns) { S->Goods[F] -= Stuff; }   // (le torrette le paga BuildGuns)
 	switch (Order)
 	{
 	case EyeGeneral::Follow:
@@ -486,7 +531,7 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		{
 			S->Garrison[City * Sides + F] = (uint16)FMath::Min(65000, (int32)S->Garrison[City * Sides + F] + Troops);
 		}
-		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? 2 : 0, Drop, By);
+		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? (EyeConquest::HasBonus(this, F, EBonus::Factory) ? 3 : 2) : 0, Drop, By);
 		if (City >= 0) { Announce(FString::Printf(TEXT("%s CHIAMA %s SU %s"), *GeneralName(By), bTanks ? TEXT("I CARRI ARMATI") : TEXT("I RINFORZI"), *L->Cities[City].Name), From, 60000.f); }
 		break;
 	}
@@ -502,15 +547,9 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	case EyeGeneral::Assault:
 	{
 		if (!L->Cities.IsValidIndex(Arg) || CityOwner(this, Arg) == F) { break; }
-		bool bGoing = false;
-		for (const FEyeNetOffensive& O : S->Offensives) { bGoing |= O.Faction == F && O.City == Arg; }
-		if (!bGoing && S->Reserve[F] >= 60)
-		{
-			Launch(*S, F, Arg, FMath::Clamp(S->Reserve[F] * 6 / 10, 60, 700), true);
-			// l'assalto ordinato sul posto arriva subito (le navi sono gia' in orbita)
-			S->Offensives.Last().Arrive = S->Clock + 12.f;
-		}
-		S->Order[F] = Arg;
+		// (Claude di Manu) e' l'attacco del turno, con le truppe delle citta' accanto; ordinato sul posto arriva subito
+		if (!Attack(*S, F, Arg, true)) { Tell(TEXT("L'ATTACCO DI QUESTO TURNO E' GIA' PARTITO (O NON CI SONO UOMINI NELLE CITTA' ACCANTO)")); break; }
+		S->Offensives.Last().Arrive = S->Clock + 12.f;
 		Announce(FString::Printf(TEXT("%s ORDINA L'ASSALTO A %s!"), *GeneralName(By), *L->Cities[Arg].Name));
 		break;
 	}
@@ -553,8 +592,25 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	{
 		if (!L->Cities.IsValidIndex(Arg)) { break; }
 		if (CityOwner(this, Arg) == F) { Tell(TEXT("QUELLA CITTA' E' GIA' VOSTRA")); break; }
-		S->Order[F] = Arg;
+		if (Attack(*S, F, Arg, true)) { Tell(TEXT("ATTACCO PARTITO")); break; }   // (Claude di Manu) l'attacco del turno
+		S->Order[F] = Arg;   // gia' fatto: sara' il primo del prossimo turno
 		Announce(FString::Printf(TEXT("%s: LA PROSSIMA OFFENSIVA DEI %s SARA' SU %s (%s)"), *GeneralName(By), SideName(F), *L->Cities[Arg].Name, *Planet(L->Cities[Arg].Planet).Name));
+		break;
+	}
+	case EyeGeneral::PlaceMen:
+	{
+		const int32 N = Place(*S, F, Arg, PlaceStep);
+		Tell(N > 0 ? FString::Printf(TEXT("%d ARMATE A %s"), N, *L->Cities[Arg].Name) : FString(TEXT("QUI NON SI POSSONO METTERE ARMATE")));
+		break;
+	}
+	case EyeGeneral::Walls:
+	{
+		Tell(BuildWalls(*S, F, Arg) ? FString::Printf(TEXT("LE MURA DI %s CRESCONO (%d SU 3)"), *L->Cities[Arg].Name, (int32)S->Walls[Arg]) : FString(TEXT("NON SI PUO': SERVONO PIU' RISORSE, O LE MURA SONO GIA' AL MASSIMO")));
+		break;
+	}
+	case EyeGeneral::Guns:
+	{
+		Tell(BuildGuns(*S, F, Arg) ? FString::Printf(TEXT("TORRETTE E GENERATORI DI %s RIMESSI A NUOVO"), *L->Cities[Arg].Name) : FString(TEXT("NON SERVE, O MANCANO LE RISORSE")));
 		break;
 	}
 	default: break;

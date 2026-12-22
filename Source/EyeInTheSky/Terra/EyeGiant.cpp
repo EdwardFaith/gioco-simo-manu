@@ -267,8 +267,8 @@ void AEyeGiant::Collapse(AActor* By)
 	{
 		P->AddKill(1000, TEXT("GIGANTE ABBATTUTO"));
 		P->GiveItem(EyeItems::Teeth, 80);
-		P->GiveItem(EyeItems::Scrap, 20);
-		P->ShowMessage(TEXT("IL GIGANTE CROLLA! +80 DENTI, +20 ROTTAMI"), 4.f, true);
+		P->GiveItem(EyeItems::Scrap, 60);
+		P->ShowMessage(TEXT("IL GIGANTE CROLLA! +80 DENTI, +60 RISORSE ALLA FAZIONE"), 4.f, true);
 		P->HitStop(0.25f);
 		P->EyeNotice();
 		AEyeSurvivor::DiaryAdd(TEXT("Diario.Giganti"));

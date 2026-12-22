@@ -2,6 +2,7 @@
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeSfx.h"
@@ -15,7 +16,7 @@ namespace EyeMissions
 {
 	namespace
 	{
-		enum class EKind : uint8 { Tutorial, Kills, Crystals, Scrap, Pirate, Planet };
+		enum class EKind : uint8 { Tutorial, Kills, Siege, Crates, Pirate, Planet };
 
 		// l'inizio guidato: un passo alla volta
 		enum ETut : int32 { T_Ship = 0, T_Helm, T_Space, T_Pirate, T_Planet, T_Done };
@@ -101,8 +102,8 @@ namespace EyeMissions
 			switch (S.Kind)
 			{
 			case EKind::Kills:    S.Goal = FMath::RandRange(5, 10); S.Start = P->GetKills(); S.Reward = S.Goal * 8; break;
-			case EKind::Crystals: S.Goal = FMath::RandRange(2, 4);  S.Start = P->GetInv().Get(EyeItems::Crystals); S.Reward = S.Goal * 25; break;
-			case EKind::Scrap:    S.Goal = FMath::RandRange(8, 15); S.Start = P->GetInv().Get(EyeItems::Scrap); S.Reward = S.Goal * 5; break;
+			case EKind::Siege:    S.Goal = FMath::RandRange(2, 4);  S.Start = AEyeWar::MyBreaks; S.Reward = S.Goal * 30; break;
+			case EKind::Crates:   S.Goal = FMath::RandRange(2, 4);  S.Start = P->CratesOpened; S.Reward = S.Goal * 15; break;
 			case EKind::Pirate:   S.Goal = 1; S.bPirateSeen = false; S.Reward = 90; break;
 			case EKind::Planet:   S.Goal = 1; S.Planet = PlanetOf(P); S.Reward = 120; break;
 			default: break;
@@ -187,8 +188,8 @@ namespace EyeMissions
 		switch (S.Kind)
 		{
 		case EKind::Kills:    S.Have = P->GetKills() - S.Start; break;
-		case EKind::Crystals: S.Have = P->GetInv().Get(EyeItems::Crystals) - S.Start; break;
-		case EKind::Scrap:    S.Have = P->GetInv().Get(EyeItems::Scrap) - S.Start; break;
+		case EKind::Siege:    S.Have = AEyeWar::MyBreaks - S.Start; break;
+		case EKind::Crates:   S.Have = P->CratesOpened - S.Start; break;
 		case EKind::Pirate:   S.Have = AnyPirateBeaten(W) ? 1 : 0; break;
 		case EKind::Planet:   S.Have = PlanetOf(P) != S.Planet ? 1 : 0; break;
 		default: break;
@@ -226,8 +227,8 @@ namespace EyeMissions
 		switch (S.Kind)
 		{
 		case EKind::Kills:    OutLine = FString::Printf(TEXT("ELIMINA I NEMICI DELLA FAZIONE: %d / %d"), S.Have, S.Goal); break;
-		case EKind::Crystals: OutLine = FString::Printf(TEXT("PORTA CRISTALLI: %d / %d"), S.Have, S.Goal); break;
-		case EKind::Scrap:    OutLine = FString::Printf(TEXT("RACCOGLI ROTTAMI: %d / %d"), S.Have, S.Goal); break;
+		case EKind::Siege:    OutLine = FString::Printf(TEXT("SPEGNI GENERATORI O ABBATTI CASERME: %d / %d"), S.Have, S.Goal); break;
+		case EKind::Crates:   OutLine = FString::Printf(TEXT("PRENDI LE CASSE DEI NEMICI: %d / %d"), S.Have, S.Goal); break;
 		case EKind::Pirate:   OutLine = TEXT("METTI IN AVARIA O CONQUISTA UNA NAVE PIRATA NELLO SPAZIO"); break;
 		case EKind::Planet:   OutLine = TEXT("ESPLORA UN ALTRO PIANETA (IN PLANCIA: GUARDALO E TIENI J)"); break;
 		default: break;

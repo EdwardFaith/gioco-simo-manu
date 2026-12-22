@@ -413,6 +413,7 @@ void AEyeVoxelWorld::BeginPlay()
 	Water->SetCustomPrimitiveDataVector4(0, FVector4(0.012f, 0.03f, 0.012f, 0.06f));
 	Water->SetCustomPrimitiveDataFloat(4, 0.04f);
 	Water->SetCustomPrimitiveDataFloat(5, 0.f);
+	Water->SetCustomPrimitiveDataFloat(10, -1.f);   // l'acqua non e' a cubetti
 	Water->SetCustomPrimitiveDataFloat(8, 1.f);   // FASE B: il mare si curva col suolo (M_TerraBody, Tools/build_curve_materials.py)
 	Water->SetWorldScale3D(FVector(1400.f, 1400.f, 1.f));
 }

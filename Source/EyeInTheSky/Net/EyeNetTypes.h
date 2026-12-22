@@ -244,6 +244,10 @@ struct FEyeNetCityRound
 	UPROPERTY() int32 Score3 = 0;
 	/** Chi ha vinto l'ultima (255 nessuno ancora). */
 	UPROPERTY() uint8 Winner = 255;
+	/** (Claude di Manu) L'ASSEDIO A FASI (Terra/EyeRisiko.cpp): chi attacca, la fase (1 generatori, 2 scudo, 3 caserme, 4 bandiera), la bandiera 0..100. */
+	UPROPERTY() uint8 Attacker = 255;
+	UPROPERTY() uint8 Phase = 0;
+	UPROPERTY() uint8 Flag = 0;
 
 	int32& Score(int32 S) { return S == 0 ? Score0 : (S == 1 ? Score1 : (S == 2 ? Score2 : Score3)); }
 	int32 GetScore(int32 S) const { return S == 0 ? Score0 : (S == 1 ? Score1 : (S == 2 ? Score2 : Score3)); }
@@ -280,6 +284,33 @@ struct FEyeNetGeneral
 	UPROPERTY() uint8 Fleet = 100;
 	/** Le vittorie. */
 	UPROPERTY() uint16 Wins = 0;
+};
+
+/** (Claude di Manu) L'ultimo lancio di dadi di una battaglia calcolata (la mappa della guerra lo mostra). */
+USTRUCT()
+struct FEyeNetDice
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int16 City = -1;
+	UPROPERTY() uint8 Att = 0;
+	UPROPERTY() uint8 Def = 0;
+	UPROPERTY() TArray<uint8> A;
+	UPROPERTY() TArray<uint8> D;
+};
+
+/** (Claude di Manu) UN LUOGO DELLA CONQUISTA (Terra/EyePosts.cpp): avamposto (Kind 1) o torre (2), di chi e' (255 nessuno), chi lo sta prendendo. */
+USTRUCT()
+struct FEyeNetPost
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int64 Id = 0;
+	UPROPERTY() int16 City = -1;
+	UPROPERTY() uint8 Kind = 0;
+	UPROPERTY() uint8 Owner = 255;
+	UPROPERTY() uint8 Capper = 255;
+	UPROPERTY() uint8 Progress = 0;
 };
 
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
@@ -319,4 +350,19 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<FEyeNetGeneral> AiGenerals;
 	/** (Claude di Manu) LA STORIA: quando e' stata salvata l'ultima volta (secondi Unix). In due vince la piu' recente. */
 	UPROPERTY() int64 Story = 0;
+	// (Claude di Manu) LA CONQUISTA A TURNI (Terra/EyeRisiko.cpp)
+	/** Il turno e quando finisce (orologio della guerra). */
+	UPROPERTY() int32 Turn = 0;
+	UPROPERTY() float TurnEnd = 0.f;
+	/** Le risorse di guerra di ogni fazione (3) e gli attacchi gia' fatti in questo turno. */
+	UPROPERTY() TArray<int32> Goods;
+	UPROPERTY() TArray<uint8> Attacks;
+	/** I bonus (bit 0..15, EyeConquest::EBonus) e i poteri dei pianeti interi (dal bit 16) di ogni fazione. */
+	UPROPERTY() TArray<int32> Perks;
+	/** Ogni citta': accerchiata (1) e il livello delle mura (0..3). */
+	UPROPERTY() TArray<uint8> Cut;
+	UPROPERTY() TArray<uint8> Walls;
+	UPROPERTY() TArray<FEyeNetDice> Dice;
+	/** Gli avamposti e le torri conquistati o contesi (Terra/EyePosts.cpp). */
+	UPROPERTY() TArray<FEyeNetPost> Posts;
 };

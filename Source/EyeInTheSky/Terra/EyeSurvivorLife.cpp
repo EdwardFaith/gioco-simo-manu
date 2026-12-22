@@ -51,9 +51,15 @@ namespace
 // ----------------------------------------------------------------------
 // Lo zaino
 // ----------------------------------------------------------------------
+void AEyeSurvivor::RefillAmmo()
+{
+	for (int32 g = 0; g < NumGuns; ++g) { if (!Guns[g].bMelee) { Guns[g].Reserve = Guns[g].MaxReserve; } }
+}
+
 int32 AEyeSurvivor::GiveItem(int32 Item, int32 N)
 {
 	Inv.Capacity = 80.f + (HasUpgrade(R_Backpack) ? 60.f : 0.f);
+	Inv.Owner = this;   // (Claude di Manu) le risorse sono della sua fazione
 	return Inv.Add(Item, N);
 }
 
@@ -93,7 +99,7 @@ void AEyeSurvivor::LootCrate(const FIntVector& V, uint8 Type, bool bBroken)
 		}
 	}
 	++CratesOpened;
-	ShowMessage(FString(bBroken ? TEXT("CASSA SFONDATA: ") : TEXT("CASSA: ")) + Describe(Loot), 3.f);
+	ShowMessage(FString(bBroken ? TEXT("CASSA SFONDATA: ") : TEXT("CASSA: ")) + Describe(Loot) + (Loot.ContainsByPredicate([](const FStack& X) { return IsMaterial(X.Item); }) ? TEXT("   (LE RISORSE VANNO ALLA FAZIONE)") : TEXT("")), 3.f);
 	Sfx2D(this, TEXT("crate_open"), 0.9f, FMath::FRandRange(0.9f, 1.1f));
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
@@ -112,6 +118,7 @@ void AEyeSurvivor::UpdateLife(float Dt)
 		return;
 	}
 	Inv.Capacity = 80.f + (HasUpgrade(R_Backpack) ? 60.f : 0.f);
+	Inv.Owner = this;
 	if (In.bMedkit) { UseMedkit(); }
 	if (In.bTorch)
 	{
@@ -234,21 +241,6 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 		LootCrate(V, Before, false);
 		return;
 	}
-	FStack Y;
-	if (YieldOfBlock(Before, Y, (uint32)FMath::Rand()))
-	{
-		const int32 Got = GiveItem(Y.Item, Y.Count);
-		if (Got > 0)
-		{
-			ShowMessage(FString::Printf(TEXT("+%d %s"), Got, Info(Y.Item).Name), 0.9f);
-			if (S) { S->Play2D(TEXT("pickup"), 0.35f, 1.4f); }
-		}
-		else if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
-		{
-			D->SpawnItem(HP + HN * 20.f, Y.Item, Y.Count);
-			ShowMessage(TEXT("ZAINO PIENO"), 1.f);
-		}
-	}
 }
 
 // ----------------------------------------------------------------------
@@ -343,7 +335,7 @@ bool AEyeSurvivor::Buy(const FOffer& O)
 
 bool AEyeSurvivor::Sell(int32 Item, int32 N)
 {
-	if (Item == Teeth || !Inv.Take(Item, N))
+	if (Item == Teeth || IsMaterial(Item) || !Inv.Take(Item, N))
 	{
 		return false;
 	}

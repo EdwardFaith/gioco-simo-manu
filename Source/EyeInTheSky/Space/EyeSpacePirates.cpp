@@ -750,16 +750,10 @@ void AEyeSpacePirateShip::GiveLoot(AEyeSurvivor* To)
 	FRandomStream R(GetUniqueID() * 31 + int32(Time * 10.f));
 	const int32 K = bCapital ? 3 : 1;   // (Claude di Simo) la corazzata ha la stiva piena
 	const int32 Teeth = R.RandRange(30, 60) * K;
-	const int32 Pow = R.RandRange(3, 7) * K;
-	const int32 Cry = R.RandRange(1, 3) * K;
-	const int32 Scr = R.RandRange(6, 12) * K;
-	const int32 Gld = R.RandRange(1, 3) * K;
+	const int32 Res = R.RandRange(40, 90) * K;   // (Claude di Manu) la stiva: risorse di guerra per la fazione
 	To->GiveItem(EyeItems::Teeth, Teeth);
-	To->GiveItem(EyeItems::Powder, Pow);
-	To->GiveItem(EyeItems::Crystals, Cry);
-	To->GiveItem(EyeItems::Scrap, Scr);
-	To->GiveItem(EyeItems::Gold, Gld);
-	To->ShowMessage(FString(bCapital ? TEXT("CORAZZATA CONQUISTATA! ") : TEXT("NAVE CONQUISTATA! ")) + FString::Printf(TEXT("BOTTINO: %d DENTI D'ORO, %d ORO, %d POLVERE, %d CRISTALLI, %d ROTTAMI"), Teeth, Gld, Pow, Cry, Scr) + (bCapital ? TEXT(". ORA FAI SALTARE IL REATTORE") : TEXT("")), 6.f, true);
+	To->GiveItem(EyeItems::Scrap, Res);
+	To->ShowMessage(FString(bCapital ? TEXT("CORAZZATA CONQUISTATA! ") : TEXT("NAVE CONQUISTATA! ")) + FString::Printf(TEXT("BOTTINO: %d DENTI D'ORO, %d RISORSE ALLA FAZIONE"), Teeth, Res) + (bCapital ? TEXT(". ORA FAI SALTARE IL REATTORE") : TEXT("")), 6.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("coins"), 1.f); }
 	// l'oro della cabina sparisce: e' nello zaino
 	TArray<FIntVector> Gold2;

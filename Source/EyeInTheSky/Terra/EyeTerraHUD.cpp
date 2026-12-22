@@ -42,6 +42,7 @@
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyePosts.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeSpaceStation.h"
@@ -1074,6 +1075,24 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	// (Claude di Manu) il luogo della conquista dove sei: avamposto o torre (Terra/EyePosts.cpp)
+	if (!bMenu)
+	{
+		FString PT, PL;
+		float PProg = -1.f;
+		int32 POwn = -1;
+		if (EyePosts::GetPanel(P, PT, PL, PProg, POwn))
+		{
+			const float W = FMath::Max(TextWidth(PT, 0.6f * U), TextWidth(PL, 0.5f * U)) + 40.f * U, X = (SW - W) * 0.5f, Y = 176.f * U;
+			const FLinearColor PC = POwn >= 0 ? EyeConquest::SideColor(POwn) : CBone;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y, W, 56.f * U);
+			DrawRect(PC, X, Y, W, 3.f * U);
+			Text(PT, (SW - TextWidth(PT, 0.6f * U)) * 0.5f, Y + 6.f * U, PC, 0.6f * U);
+			Text(PL, (SW - TextWidth(PL, 0.5f * U)) * 0.5f, Y + 29.f * U, CBone, 0.5f * U);
+			if (PProg >= 0.f) { DrawRect(EyeConquest::SideColor(P->GetFaction()), X, Y + 51.f * U, W * PProg, 5.f * U); }
+		}
+	}
+
 	// Le parole del ragno (sottotitolo)
 	if (Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty())
 	{
@@ -1777,8 +1796,8 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		if (Step != 0) { P->MenuTab = (P->MenuTab + Step + EyeTab::Num) % EyeTab::Num; }
 	}
 	static const TCHAR* TabHelp[] = {
-		TEXT("Quello che porti. La roba si trova rompendo blocchi, aprendo casse e dai nemici."),
-		TEXT("Trasforma la roba in munizioni, cure e potenziamenti. Costi: VERDE ce l'hai, ROSSO ti manca."),
+		TEXT("Quello che hai. Le risorse di guerra sono di tutta la fazione: le danno le citta' a ogni turno, e il bottino."),
+		TEXT("Munizioni, cure e potenziamenti, pagati con le risorse della fazione. VERDE bastano, ROSSO no."),
 		TEXT("Compra i poteri e scegli i 4 che porti con te (Q usa il potere, T o la rotella lo cambia)."),
 		TEXT("Scegli un progetto: poi clic per piazzarlo, rotella per cambiarlo, B per uscire. Striscia gialla = difese."),
 		TEXT("Vestiti e VISORE DA PILOTA: senza visore non si guidano le navi."),
@@ -1795,19 +1814,22 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	{
 	case EyeTab::Pack:
 	{
-		for (int32 i = 0; i < Num; ++i)
+		// (Claude di Manu) quello che conta: le risorse della fazione, le siringhe, i denti
+		static const int32 Pack[] = { Scrap, Medkit, Teeth };
+		for (int32 k = 0; k < UE_ARRAY_COUNT(Pack); ++k)
 		{
+			const int32 i = Pack[k];
 			const EyeItems::FItemInfo& I = Info(i);
-			const int32 Col = i % 3, Row = i / 3;
+			const int32 Col = k % 3, Row = k / 3;
 			const float X = CX + Col * 395.f * U, Y = CY + Row * 76.f * U;
 			const int32 N = Inv.Get(i);
 			DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), X, Y, 380.f * U, 66.f * U);
 			DrawRect(I.Color * FLinearColor(1, 1, 1, N ? 1.f : 0.25f), X + 10.f * U, Y + 13.f * U, 40.f * U, 40.f * U);
-			Text(I.Name, X + 64.f * U, Y + 8.f * U, N ? CBone : CDim, 0.62f * U);
-			Text(FString::Printf(TEXT("x%d     %.1f kg"), N, N * I.Weight), X + 64.f * U, Y + 36.f * U, CDim, 0.5f * U);
+			Text(i == Scrap ? TEXT("RISORSE DELLA FAZIONE") : I.Name, X + 64.f * U, Y + 8.f * U, N ? CBone : CDim, 0.62f * U);
+			Text(FString::Printf(TEXT("x%d"), N), X + 64.f * U, Y + 36.f * U, CDim, 0.5f * U);
 		}
 		// le armi e i potenziamenti
-		float Y = CY + 5 * 76.f * U + 10.f * U;
+		float Y = CY + 1 * 76.f * U + 20.f * U;
 		FString Guns, Ups;
 		for (int32 g = 0; g < AEyeSurvivor::NumGuns; ++g)
 		{
@@ -2121,7 +2143,7 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 	int32 Row = 0;
 	for (int32 i = 0; i < Num; ++i)
 	{
-		if (i == Teeth) { continue; }
+		if (i == Teeth || IsMaterial(i)) { continue; }
 		const int32 N = Inv.Get(i);
 		const float Y = Y0 + 44.f * U + Row * 50.f * U;
 		++Row;
@@ -2130,6 +2152,30 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 		Text(FString::Printf(TEXT("%s x%d"), Info(i).Name, N), RX + 44.f * U, Y + 9.f * U, N ? CBone : CDim, 0.55f * U);
 		if (Button(RX + 270.f * U, Y + 5.f * U, 140.f * U, 36.f * U, FString::Printf(TEXT("1 = %d"), SellPrice(i)), N > 0, CGold)) { P->Sell(i, 1); }
 		if (Button(RX + 420.f * U, Y + 5.f * U, 140.f * U, 36.f * U, TEXT("TUTTI"), N > 1, CGold)) { P->Sell(i, N); }
+	}
+	// (Claude di Manu) LA CONQUISTA: gli avamposti si assoldano, dalla metro si va nella citta' accanto (Terra/EyePosts.cpp)
+	{
+		float Y = Y0 + 44.f * U + (Row + 1) * 50.f * U;
+		if (EyePosts::CanHire(P))
+		{
+			Text(TEXT("ASSOLDALI"), RX, Y, CBone, 0.7f * U);
+			Text(TEXT("L'avamposto passa alla tua fazione: armate a ogni turno, uomini quando attacchi qui vicino."), RX, Y + 34.f * U, CDim, 0.45f * U);
+			if (Button(RX, Y + 60.f * U, 570.f * U, 42.f * U, FString::Printf(TEXT("ASSOLDA TUTTI   %d DENTI"), EyePosts::HirePrice), Inv.Get(Teeth) >= EyePosts::HirePrice, CGold)) { EyePosts::Hire(P); P->CloseMenu(); }
+		}
+		else if (Tr->TraderKind >= 2 && Tr->TraderKind <= 4)
+		{
+			static TArray<EyePosts::FLine> Lines;   // (si rifa' ogni due secondi: cercare le stazioni costa)
+			static double Next = 0.0;
+			const double Now = FPlatformTime::Seconds();
+			if (Now > Next) { Next = Now + 2.0; EyePosts::MetroLines(P, Lines); }
+			if (Lines.Num()) { Text(TEXT("LA METRO: PASSAGGI SOTTERRANEI"), RX, Y, CBone, 0.7f * U); }
+			for (int32 i = 0; i < Lines.Num() && i < 6; ++i)
+			{
+				const bool bEnemy = Lines[i].Owner != P->GetFaction();
+				const FString Lb = FString::Printf(TEXT("%s   (%s)"), *Lines[i].Name, bEnemy ? *FString::Printf(TEXT("DIETRO LE LINEE DEI %s"), EyeConquest::SideName(Lines[i].Owner)) : TEXT("VOSTRA"));
+				if (Button(RX, Y + (40.f + i * 46.f) * U, 570.f * U, 40.f * U, Lb, true, EyeConquest::SideColor(Lines[i].Owner))) { const EyePosts::FLine To = Lines[i]; EyePosts::Ride(P, To); return; }
+			}
+		}
 	}
 	KeyHints({ { TEXT("CLIC"), TEXT("compra / vendi") }, { TEXT("F"), TEXT("chiudi") }, { TEXT("ESC"), TEXT("chiudi") } }, SW * 0.5f, PY + PH + 14.f * U, 0.55f * U);
 }
@@ -2328,8 +2374,10 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 		{
 			const FPlace& Pl = It.Value;
 			if (Pl.Type == EPlace::WarBase) { continue; }   // le basi da conquistare: col colore di chi le tiene (sotto)
-			const FLinearColor C = PlaceColor(Pl.Type) * (Places->IsAngry(Pl.Id) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor::White);
-			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString(), 4.f);
+			// (Claude di Manu) gli avamposti e le torri conquistati: col colore della fazione, e piu' grandi
+			const int32 Own = EyePosts::OwnerOf(this, Pl.Id);
+			const FLinearColor C = Own >= 0 ? EyeConquest::SideColor(Own) : PlaceColor(Pl.Type) * (Places->IsAngry(Pl.Id) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor::White);
+			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString(), Own >= 0 ? 6.f : 4.f);
 		}
 	}
 	// (Manu) LA GUERRA GALATTICA: le citta' e i loro punti, col colore di chi li tiene

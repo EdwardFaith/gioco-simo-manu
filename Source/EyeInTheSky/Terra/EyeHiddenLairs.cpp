@@ -159,9 +159,9 @@ namespace EyeLairs
 				St.bWon = true;
 				const int32 Teeth = I == Giant ? 150 : 60;
 				P->GiveItem(EyeItems::Teeth, Teeth);
-				P->GiveItem(EyeItems::Scrap, 15);
+				P->GiveItem(EyeItems::Scrap, 40);
 				P->AddKill(I == Giant ? 1500 : 500, FString::Printf(TEXT("TANA VINTA: %s"), LairName[I]));
-				P->ShowMessage(FString::Printf(TEXT("TANA VINTA! +%d DENTI, +15 ROTTAMI"), Teeth), 4.f, true);
+				P->ShowMessage(FString::Printf(TEXT("TANA VINTA! +%d DENTI, +40 RISORSE ALLA FAZIONE"), Teeth), 4.f, true);
 				P->HitStop(0.25f);
 				P->EyeNotice();
 				AEyeSurvivor::DiaryAdd(TEXT("Diario.Tane"));

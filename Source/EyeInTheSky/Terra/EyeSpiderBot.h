@@ -62,7 +62,6 @@ public:
 	const FString& GetObjective() const { return Objective; }
 	bool GetWaypoint(FVector& Out, FString& OutLabel) const;
 	bool GetCrateHint(FVector& Out) const { Out = CratePos; return bCrate; }
-	int32 GetStep() const { return Step; }
 	int32 GetRecruited() const { return Recruited; }
 
 	/** Il cantiere: va li' e salda col laser quel punto (chiamalo ogni frame finche' lavora). */
@@ -72,8 +71,6 @@ public:
 	/** Le prove: resta fermo dov'e'. */
 	bool bStay = false;
 	void PlaceAt(const FVector& InFeet, float InYaw) { Feet = InFeet; Yaw = InYaw; bPlaced = true; Vel = FVector::ZeroVector; }
-	/** Le prove: salta alla tappa. */
-	void DebugSetStep(int32 S) { Step = S; StepSaid = -1; }
 
 private:
 	void Build();
@@ -135,8 +132,8 @@ private:
 	float TalkCooldown = 0.f;
 	TArray<FString> Queue;
 
-	int32 Step = 0;
-	int32 StepSaid = -1;
+	/** (Claude di Manu) gli obiettivi della guerra gia' spiegati a voce (uno per bit) */
+	int32 AimSaid = 0;
 	FString Objective;
 	FVector Waypoint = FVector::ZeroVector;
 	FString WaypointLabel;

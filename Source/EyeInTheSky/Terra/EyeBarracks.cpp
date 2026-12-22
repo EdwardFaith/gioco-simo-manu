@@ -480,8 +480,8 @@ void AEyeWar::DamageBarracks(FEyeNetConquest& S, int32 Point, float Damage, int3
 	if (!L || !L->Points.IsValidIndex(Point) || !S.Barracks.IsValidIndex(Point) || S.Barracks[Point] == 0 || Damage <= 0.f) { return; }
 	const int32 Own = S.Owners[Point];
 	if (BySide == Own) { return; }   // le proprie non si rompono
-	// (Claude di Manu) LO SCUDO: col generatore acceso la caserma non si rompe
-	if (S.Generators.IsValidIndex(Point) && S.Generators[Point] > 0 && S.Generators[Point] <= 100) { return; }
+	// (Claude di Manu) LO SCUDO: il suo, o quello della citta' (Terra/EyeRisiko.cpp, le fasi dell'assedio)
+	if (EyeConquest::IsShielded(this, Point)) { return; }
 	const FPoint& Pt = L->Points[Point];
 	const float Max = Pt.BarracksMaxHP();
 	float& HP = BarracksHPF.FindOrAdd(Point, Max * S.Barracks[Point] / 100.f);
@@ -512,10 +512,11 @@ void AEyeWar::DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int
 	const FLayout* L = EyeConquest::Get(this);
 	if (!L || !L->Points.IsValidIndex(Point) || !S.Generators.IsValidIndex(Point) || !S.Barracks.IsValidIndex(Point) || S.Barracks[Point] == 0 || Damage <= 0.f) { return; }
 	const int32 Own = S.Owners[Point];
-	if (BySide == Own) { return; }
+	if (BySide == Own || EyeConquest::IsGeneratorLocked(this, Point)) { return; }
 	uint8& G = S.Generators[Point];
 	if (G == 0) { return; }
 	const FPoint& Pt = L->Points[Point];
+	Damage *= 1.f - 0.2f * EyeConquest::WallsOf(this, Pt.City);   // le mura
 	const float Max = GenMax(Pt);
 	if (G > 100)
 	{
@@ -678,7 +679,8 @@ void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
 				if (Was == 0) { Announce(FString::Printf(TEXT("GLI OPERAI DEI %s RIMETTONO IN PIEDI LA CONTRAEREA %s"), SideName(Own), *Pt.Name), Pt.BarracksFeet(), CI.BattleRadius() + 30000.f); }
 			}
 			// I RIPARATORI: gli operai di chi la tiene, attorno, riparano il generatore (se i nemici non sono troppi)
-			if (S.Barracks[p] > 0 && S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && Wo[Own] > 0 && Att <= Fi[Own] + 2)
+			// (sotto assedio, passata la prima fase, non si riaccendono piu')
+			if (S.Barracks[p] > 0 && S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && Wo[Own] > 0 && Att <= Fi[Own] + 2 && !(R && R->Winner == 255 && R->Phase >= 2))
 			{
 				uint8& G = S.Generators[p];
 				const float Rate = 0.4f * FMath::Min(Wo[Own], 8) * Dt * (FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest")) ? 4.f : 1.f);   // % al secondo
@@ -811,7 +813,8 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 			if (W->Time - W->ShieldMsgT > 5.f)
 			{
 				W->ShieldMsgT = W->Time;
-				if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx)) { Me->ShowMessage(TEXT("SCUDO ATTIVO: PRIMA DISTRUGGI IL GENERATORE ACCANTO ALLA CASERMA (IL PILONE CHE BRILLA)"), 3.5f, true); }
+				if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx)) { Me->ShowMessage(EyeConquest::GeneratorHP(Ctx, P) > 0 ? TEXT("SCUDO ATTIVO: PRIMA DISTRUGGI IL GENERATORE ACCANTO ALLA CASERMA (IL PILONE CHE BRILLA)")
+					: (EyeConquest::CityShield(Ctx, EyeConquest::Get(Ctx)->Points[P].City) ? TEXT("LO SCUDO DELLA CITTA' REGGE: SPEGNI TUTTI I GENERATORI, POI QUELLO DEL PALAZZO") : TEXT("IL PALAZZO NON SI BUTTA GIU': ENTRATE NELLA PIAZZA E ALZATE LA BANDIERA")), 3.5f, true); }
 			}
 		}
 		else { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
@@ -1077,8 +1080,9 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	}
 	V.Flak->SetVisibility(bFlakHere);
 	// lo scudo: acceso col generatore; sfarfalla quando il generatore e' quasi rotto
-	bool bShow = GMode == 0;
-	if (bShow && GHP < 30) { bShow = FMath::FRand() > 0.3f; }
+	// (Claude di Manu) o quello della citta' (il generatore del palazzo); accerchiata: spento
+	bool bShow = !EyeConquest::IsCut(this, Pt.City) && (GMode == 0 || (EyeConquest::CityShield(this, Pt.City) && Own == CityGovernor(this, Pt.City)));
+	if (bShow && GMode == 0 && GHP < 30) { bShow = FMath::FRand() > 0.3f; }
 	for (EyeRobot::FPart& Sp : V.Look->Set[FEyeBarracksLook::Shield].Parts) { if (Sp.C) { Sp.C->SetVisibility(bShow); } }
 	if (bShow != V.bShieldOn) { V.Shield->SetVisibility(bShow); V.bShieldOn = bShow; }
 
@@ -1216,7 +1220,7 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 		float Best = 1e18f;
 		for (int32 p = 0; p < L->Points.Num(); ++p)
 		{
-			if (PointOwner(this, p) == Fac || BarracksHP(this, p) <= 0) { continue; }
+			if (PointOwner(this, p) == Fac || BarracksHP(this, p) <= 0 || !EyeConquest::HasFlak(*L, p)) { continue; }   // (con la contraerea: si prova anche quella)
 			const float D = FVector::DistSquared2D(L->Points[p].BarracksFeet(), From);
 			if (D < Best) { Best = D; BarrTestPoint = p; }
 		}

@@ -69,6 +69,13 @@ struct FEyeWarHud
 	float RoundLeft = 0.f;
 	int32 Score[4] = { 0, 0, 0, 0 };
 	int32 RoundWinner = 3;
+	// (Claude di Manu) l'assedio a fasi e la citta'
+	int32 Attacker = -1;
+	int32 Phase = 0, PhaseDone = 0, PhaseTotal = 0;
+	int32 Flag = 0;
+	bool bCut = false;
+	int32 Walls = 0;
+	EyeConquest::EBonus Bonus = EyeConquest::EBonus::None;
 	// (Claude di Manu) i generali IA in citta' (e quelli in arrivo) di ogni fazione
 	int32 Generals[4] = { 0, 0, 0, 0 };
 	int32 GeneralsComing[4] = { 0, 0, 0, 0 };
@@ -92,12 +99,20 @@ namespace EyeGeneral
 		Cruiser,         // (Manu) chiama l'INCROCIATORE della tua fazione sopra la citta' (uno ogni 20 minuti, se ne tieni piu' di meta')
 		Call,            // (Manu) LA CHIAMATA DELLA FAZIONE: Seguaci = sciame di ragni, Fedeli = angeli col laser, Fnord = i morti risorgono
 		Offensive,       // dalla mappa: offensiva su una citta' (Arg)
+		// (Claude di Manu) il turno, dalla mappa (Arg = la citta', Terra/EyeRisiko.cpp)
+		PlaceMen,        // mette 50 armate della riserva in una citta' vostra
+		Walls,           // alza le mura
+		Guns,            // rimette a nuovo torrette e generatori
+		Stock,           // risorse: bottino o spesa (Arg)
+		Hire,            // assolda l'avamposto dove sei
 		Num
 	};
 	/** Gli ordini dei tasti e della ruota (tutti tranne l'offensiva dalla mappa). */
 	constexpr int32 WheelOrders = (int32)Offensive;
 	/** Quanto costa in punti comando. */
 	EYEINTHESKY_API float Cost(uint8 Order);
+	/** (Claude di Manu) E in risorse di guerra della fazione (coi bonus: fabbrica, hangar). */
+	EYEINTHESKY_API int32 GoodsCost(const UObject* Ctx, uint8 Order, int32 Faction);
 	EYEINTHESKY_API const TCHAR* Name(uint8 Order);
 	/** (Manu) il nome della chiamata della fazione (per la ruota). */
 	EYEINTHESKY_API const TCHAR* CallName(int32 Faction);
@@ -187,6 +202,25 @@ public:
 	static constexpr int32 FlakBit = 1 << 21;
 	/** Le caserme sono solide: spinge fuori la sfera (Terra/EyeSolid). */
 	bool PushBarracks(FVector& Center, float Radius) const;
+	// --- (Claude di Manu) LA CONQUISTA A TURNI (Terra/EyeRisiko.cpp) ---
+	static float TurnLength();
+	/** Le risorse di guerra della fazione di By: bottino (N > 0) o spesa (N < 0). Da qualsiasi computer. */
+	static void AddGoods(AEyeSurvivor* By, int32 N);
+	/** L'avamposto dove sta Me passa alla sua fazione (ha gia' pagato). */
+	void SendPostHire(AEyeSurvivor* Me);
+	/** I generatori e le caserme buttati giu' dalla fazione di questo computer vicino a lui (le missioni). */
+	static int32 MyBreaks;
+	int32 ArmiesPerTurn(const FEyeNetConquest& S, int32 F) const;
+	int32 GoodsPerTurn(const FEyeNetConquest& S, int32 F) const;
+	int32 MaxAttacks(int32 F) const;
+	/** Quanti uomini possono partire dalle citta' accanto per attaccare City. */
+	int32 CanMuster(const FEyeNetConquest& S, int32 F, int32 City) const;
+	/** Su 100 attacchi con Men uomini, quanti ne vincerebbero da soli (coi dadi veri, 200 prove). */
+	int32 AttackOdds(const FEyeNetConquest& S, int32 F, int32 City, int32 Men) const;
+	static int32 WallsPrice(int32 Level);
+	static constexpr int32 GunsPrice = 50;
+	/** Quante armate mette ogni clic sulla mappa. */
+	static constexpr int32 PlaceStep = 50;
 	/** La caserma distrutta piu' vicina in una citta' (per gli operai di ForSide: non quelle che un altro sta gia' rifacendo). */
 	int32 NearestRuin(int32 City, const FVector& At, int32 ForSide) const;
 	/** Le prove: la caserma (in piedi) piu' vicina a P e quante ce ne sono attorno. */
@@ -225,8 +259,29 @@ private:
 	void BorderWar(FEyeNetConquest& S);
 	void Arrivals(FEyeNetConquest& S);
 	void AbstractBattle(FEyeNetConquest& S, int32 City);
-	void LiveCapture(FEyeNetConquest& S, int32 City, float Dt);
-	// (Claude di Simo) la citta' intera e' la zona: la battaglia a tempo (al posto di LiveCapture)
+	void UpdateSupply(FEyeNetConquest& S);
+	void UpdateTurn(FEyeNetConquest& S);
+	void UpdateTurnAi(FEyeNetConquest& S);
+	void FireCannon(FEyeNetConquest& S, int32 City, int32 F);
+	int32 Threat(const FEyeNetConquest& S, int32 City, int32 F) const;
+	void PlaceArmies(FEyeNetConquest& S, int32 F);
+	int32 Place(FEyeNetConquest& S, int32 F, int32 City, int32 Men);
+	bool BuildWalls(FEyeNetConquest& S, int32 F, int32 City);
+	bool BuildGuns(FEyeNetConquest& S, int32 F, int32 City);
+	bool Attack(FEyeNetConquest& S, int32 F, int32 City, bool bOrdered);
+	void RollDice(FEyeNetConquest& S, int32 City, int32 T[4]);
+	/** La citta' intera passa alla parte Side (con il bottino). */
+	void TakeCity(FEyeNetConquest& S, int32 City, int32 Side);
+	// --- i luoghi della conquista (Terra/EyePosts.cpp) ---
+	void TakePost(FEyeNetConquest& S, const EyeTerra::FPlace& P, int32 Side, bool bHired);
+	void HirePost(FEyeNetConquest& S, const FVector& At, int32 Side);
+	void UpdatePosts(FEyeNetConquest& S, float Dt);
+	void FireTowers(FEyeNetConquest& S);
+	void UpdateGuardian(const FEyeNetConquest& S);
+	/** L'ultimo turno in cui un gigante ha fatto la guardia a ogni citta'. */
+	TMap<int32, int32> GuardTurn;
+	void RisikoTest(float Dt, AEyeSurvivor* Me);
+	/** L'assedio a fasi della citta' dove ci sono i giocatori. */
 	void LiveRound(FEyeNetConquest& S, int32 City, float Dt);
 	// (Manu) le caserme delle battaglie vere: danni dalle truppe, i cantieri degli operai
 	void LiveBarracks(FEyeNetConquest& S, int32 City, float Dt);

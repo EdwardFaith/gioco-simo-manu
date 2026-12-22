@@ -28,8 +28,6 @@ namespace
 	const FLinearColor WDim(0.55f, 0.5f, 0.42f, 0.85f);
 	const FLinearColor WGold(1.f, 0.78f, 0.25f);
 	const FLinearColor WPanel(0.006f, 0.014f, 0.023f, 0.74f);
-	int32 GWarPlanet = -1;
-	float GResetAsk = -100.f;
 
 	[[maybe_unused]] const TCHAR* KindTag(EPointKind K)
 	{
@@ -203,33 +201,42 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const FString Who = H.Owner >= 0 ? FString::Printf(TEXT("DEI %s%s"), SideName(H.Owner), H.Owner == Mine ? TEXT(" (VOSTRA)") : TEXT("")) : FString(TEXT("CONTESA"));
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
 		if (bOrders) Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
-		// (Claude di Simo) TUTTA LA CITTA' E' LA ZONA: niente piu' punti A, B, C... La BATTAGLIA A TEMPO (10 min): punti per chi
-		// sta in citta' con le truppe, per le uccisioni e per chi la difende; a fine tempo chi ha piu' punti prende la citta'
+		// (Claude di Manu) L'ASSEDIO A FASI (Terra/EyeRisiko.cpp): quattro caselle, quella di adesso accesa, e cosa fare
 		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
-		if (H.bRound && H.RoundLeft > 0.f)
+		if (H.bRound && H.RoundLeft > 0.f && H.Attacker >= 0 && H.Phase > 0)
 		{
 			const int32 Sec = FMath::CeilToInt(H.RoundLeft);
-			Text(FString::Printf(TEXT("BATTAGLIA PER LA CITTA'   %d:%02d"), Sec / 60, Sec % 60), CX, BY - 2.f * U, WGold, 0.62f * U, true);
-			int32 Top = 1;
-			for (int32 s = 0; s < Sides; ++s) { Top = FMath::Max(Top, H.Score[s]); }
-			float SX = CX - PW * 0.5f + 20.f * U;
-			const float SBW = (PW - 40.f * U) / Sides - 8.f * U;
-			for (int32 s = 0; s < Sides; ++s)
+			const FLinearColor AC = SideColor(H.Attacker);
+			const float GW = (PW - 40.f * U) / 4.f;
+			for (int32 k = 1; k <= 4; ++k)
 			{
-				const FLinearColor C = SideColor(s);
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), SX, BY + 22.f * U, SBW, 8.f * U);
-				DrawRect(C, SX, BY + 22.f * U, SBW * H.Score[s] / float(Top), 8.f * U);
-				Text(FString::Printf(TEXT("%s %d"), SideName(s), H.Score[s]), SX, BY + 32.f * U, s == Mine ? FLinearColor::White : C, 0.48f * U);
-				SX += SBW + 8.f * U;
+				const float SX = CX - PW * 0.5f + 20.f * U + (k - 1) * GW;
+				const float Full = k < H.Phase ? 1.f : (k > H.Phase ? 0.f : (k == 4 ? H.Flag / 100.f : H.PhaseDone / FMath::Max(1.f, (float)H.PhaseTotal)));
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), SX, BY, GW - 6.f * U, 9.f * U);
+				DrawRect(k == H.Phase ? AC : AC * 0.6f, SX, BY, (GW - 6.f * U) * FMath::Clamp(Full, 0.f, 1.f), 9.f * U);
+				Text(FString::Printf(TEXT("%d %s"), k, PhaseName(k)), SX, BY + 12.f * U, k == H.Phase ? FLinearColor::White : WDim, 0.44f * U);
 			}
+			const bool bAtt = H.Attacker == Mine;
+			FString Todo;
+			switch (H.Phase)
+			{
+			case 1: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("SPEGNETE I GENERATORI") : TEXT("DIFENDETE I GENERATORI, SPENTI"), H.PhaseDone, H.PhaseTotal); break;
+			case 2: Todo = bAtt ? TEXT("SPEGNETE IL GENERATORE DEL PALAZZO: CADE LO SCUDO DELLA CITTA'") : TEXT("DIFENDETE IL GENERATORE DEL PALAZZO"); break;
+			case 3: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("DISTRUGGETE LE CASERME") : TEXT("DIFENDETE LE CASERME, PERSE"), H.PhaseDone, H.PhaseTotal); break;
+			default: Todo = FString::Printf(TEXT("%s: %d%%"), bAtt ? TEXT("ALZATE LA BANDIERA NELLA PIAZZA DEL PALAZZO") : TEXT("TUTTI AL PALAZZO, LA LORO BANDIERA SALE"), H.Flag); break;
+			}
+			if (!bAtt && H.Governor != Mine) { Todo = FString::Printf(TEXT("I %s ASSEDIANO I %s"), SideName(H.Attacker), SideName(H.Governor)); }
+			Text(FString::Printf(TEXT("%d:%02d   %s"), Sec / 60, Sec % 60, *Todo), CX, BY + 31.f * U, WGold, 0.52f * U, true);
 		}
-		else if (H.bRound)
+		else if (H.bRound && H.RoundLeft <= 0.f && H.RoundLeft > -20.f)
 		{
-			Text(FString::Printf(TEXT("BATTAGLIA FINITA: HANNO VINTO I %s"), SideName(H.RoundWinner)), CX, BY + 6.f * U, SideColor(H.RoundWinner), 0.6f * U, true);
+			Text(FString::Printf(TEXT("ASSEDIO FINITO: LA CITTA' E' DEI %s"), SideName(H.RoundWinner)), CX, BY + 6.f * U, SideColor(H.RoundWinner), 0.6f * U, true);
 		}
 		else
 		{
-			Text(TEXT("PRIMA I GENERATORI (SCUDO GIU'), POI LE CASERME NEMICHE. LE TUE LE RIPARANO I TUOI OPERAI (DALLA RUOTA)"), CX, BY + 6.f * U, WDim, 0.5f * U, true);
+			FString Info = FString::Printf(TEXT("%s: %s"), BonusName(H.Bonus), BonusText(H.Bonus));
+			if (H.Walls > 0) { Info += FString::Printf(TEXT("   MURA %d"), H.Walls); }
+			Text(H.bCut ? TEXT("CITTA' ACCERCHIATA: NIENTE RINFORZI E SCUDI SPENTI") : *Info, CX, BY + 6.f * U, H.bCut ? FLinearColor(1.f, 0.4f, 0.2f) : WDim, 0.5f * U, true);
 		}
 		// (Manu) LE CASERME della citta': di chi sono, quante in piedi, rovine e cantieri
 		if (bOrders)
@@ -278,9 +285,13 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				DrawRect(C, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.HP / 100.f, 6.f * U);
 				// (Claude di Manu) lo scudo: acceso (col generatore) o giu'
 				const FLinearColor ShC(0.35f, 0.65f, 1.f);
-				if (Pt.Gen > 0) { Text(Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : TEXT("SCUDO ACCESO: COLPISCI IL GENERATORE"), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
+				const bool bCityUp = !H.bCut && H.Points.Num() > 0 && H.Points[0].Gen > 0 && H.Points[0].HP > 0;
+				if (Pt.Kind == EPointKind::Government && H.Phase == 4 && H.RoundLeft > 0.f) { Text(H.Attacker == Mine ? TEXT("ALZATE QUI LA BANDIERA") : TEXT("DIFENDETE LA PIAZZA"), Sc.X, Sc.Y + 9.f * U, WGold, 0.4f * U, true); }
+				else if (H.bCut) { Text(TEXT("ACCERCHIATA: SCUDO SPENTO"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
+				else if (Pt.Gen > 0) { Text(Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : (Pt.Kind == EPointKind::Government && H.Phase < 2 ? TEXT("PRIMA I GENERATORI DELLE ALTRE CASERME") : TEXT("SCUDO ACCESO: COLPISCI IL GENERATORE")), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
+				else if (bCityUp && Pt.Owner == H.Governor) { Text(TEXT("PROTETTA DALLO SCUDO DELLA CITTA'"), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
 				else if (Pt.GenRepair > 0) { Text(FString::Printf(TEXT("SCUDO GIU' - OPERAI AL GENERATORE %d%%"), Pt.GenRepair), Sc.X, Sc.Y + 9.f * U, WGold, 0.4f * U, true); }
-				else { Text(Pt.Owner == Mine ? TEXT("SCUDO GIU': F11 MANDA GLI OPERAI") : TEXT("SCUDO GIU': ORA SI PUO' DISTRUGGERE"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
+				else { Text(Pt.Owner == Mine ? TEXT("SCUDO GIU': MANDA GLI OPERAI (RUOTA)") : TEXT("SCUDO GIU': ORA SI PUO' DISTRUGGERE"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
 				// il segno sul generatore (vicino)
 				if (Pt.Gen > 0 && Pt.Dist < 16000.f)
 				{
@@ -303,7 +314,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			else
 			{
 				Text(FString::Printf(TEXT("ROVINE: %s"), *Pt.Name), Sc.X, Sc.Y - 16.f * U, WDim, 0.46f * U, true);
-				Text(TEXT("F11: MANDA GLI OPERAI"), Sc.X, Sc.Y, WGold, 0.42f * U, true);
+				Text(TEXT("MANDA GLI OPERAI (RUOTA)"), Sc.X, Sc.Y, WGold, 0.42f * U, true);
 			}
 		}
 		// le truppe
@@ -316,7 +327,9 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		if (bOrders) Text(Tr, CX, BY + BoxW + 12.f * U, WBone, 0.53f * U, true);
 		if (H.NextFaction >= 0)
 		{
-			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %d SOLDATI FRA %d s"), SideName(H.NextFaction), H.NextTroops, FMath::CeilToInt(H.NextIn)), CX, BY + (bOrders ? BoxW + 66.f * U : 51.f*U), SideColor(H.NextFaction), 0.56f * U, true);
+			// (Claude di Manu) quanti sono lo dice solo il radar
+			const FString Many = H.NextFaction == Mine || HasBonus(this, Mine, EBonus::Radar) ? FString::Printf(TEXT("%d SOLDATI"), H.NextTroops) : FString(TEXT("QUANTI NON SI SA (SERVE UN RADAR)"));
+			Text(FString::Printf(TEXT("IN ARRIVO: OFFENSIVA DEI %s, %s, FRA %d s"), SideName(H.NextFaction), *Many, FMath::CeilToInt(H.NextIn)), CX, BY + (bOrders ? BoxW + 66.f * U : 51.f*U), SideColor(H.NextFaction), 0.56f * U, true);
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
@@ -329,15 +342,17 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		Text(FString::Printf(TEXT("PUNTI COMANDO %d/%d  (+%.1f/s)"), FMath::FloorToInt(Cp), FMath::RoundToInt(Max), War->GetCPRate()), X, Y + 20.f * U, WBone, 0.50f * U);
 		DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), X, Y + 42.f * U, 330.f * U, 7.f * U);
 		DrawRect(WGold, X, Y + 42.f * U, 330.f * U * FMath::Clamp(Cp / Max, 0.f, 1.f), 7.f * U);
-		Text(FString::Printf(TEXT("LE TUE SQUADRE: %d  (%d SOLDATI)"), War->GetMySquads(), War->GetMySoldiers()), X, Y + 54.f * U, WBone, 0.50f * U);
+		const FEyeNetConquest* CS = WarState(this);
+		Text(FString::Printf(TEXT("SQUADRE %d (%d)    RISORSE %d    TURNO %d s"), War->GetMySquads(), War->GetMySoldiers(), GoodsOf(this, Mine), CS ? FMath::Max(0, FMath::CeilToInt(CS->TurnEnd - CS->Clock)) : 0), X, Y + 54.f * U, WBone, 0.50f * U);
 		float LY = Y + 80.f * U;
 		for (uint8 o = 0; bOrders && o < EyeGeneral::WheelOrders; ++o)
 		{
 			const float Cost = EyeGeneral::Cost(o);
-			const bool bOk = Cp >= Cost;
+			const int32 Stuff = EyeGeneral::GoodsCost(this, o, Mine);
+			const bool bOk = Cp >= Cost && GoodsOf(this, Mine) >= Stuff;
 			// (Manu) niente piu' tasti F: si danno dalla ruota (BLOC MAIUSC)
 			const TCHAR* Nm = o == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name(o);
-			Text(Cost > 0.f ? FString::Printf(TEXT("%s  (%d)"), Nm, FMath::RoundToInt(Cost)) : FString(Nm), X, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
+			Text(Cost > 0.f ? (Stuff > 0 ? FString::Printf(TEXT("%s  (%d, %d RISORSE)"), Nm, FMath::RoundToInt(Cost), Stuff) : FString::Printf(TEXT("%s  (%d)"), Nm, FMath::RoundToInt(Cost))) : FString(Nm), X, LY, bOk ? (War->GetLastOrder() == o ? FLinearColor::White : WBone) : WDim, 0.47f * U);
 			LY += 17.5f * U;
 		}
 		if (bOrders) Text(TEXT("M    /    MAPPA DELLA GUERRA"), X, LY + 2.f * U, WGold, 0.43f * U);
@@ -473,146 +488,5 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 		Text(TEXT("AIUTI SOLO NELLE CITTA' TUE E AL FRONTE"), LX, LY + 4.f * U, FLinearColor(1.f, 0.85f, 0.2f), 0.44f * U);
 		return false;
 	}
-	// --- LA GALASSIA ---
-	DrawRect(FLinearColor(0.f, 0.005f, 0.015f, 0.96f), 0, 60.f * U, SW, SH - 60.f * U);
-	if (GWarPlanet < 0) { GWarPlanet = FMath::Clamp(MapPl, 0, SystemCount - 1); }
-	// in alto: le tre fazioni
-	{
-		float X = 40.f * U;
-		const float Y = 70.f * U;
-		for (int32 F = 0; F < 3; ++F)
-		{
-			int32 Pts = 0, Cities = 0, Planets = 0, Troops = 0;
-			for (uint8 O : S->Owners) { Pts += O == F ? 1 : 0; }
-			for (int32 c = 0; c < L->Cities.Num(); ++c) { Cities += CityOwner(this, c) == F ? 1 : 0; Troops += Garrison(this, c, F); }
-			for (int32 pl = 0; pl < SystemCount; ++pl) { Planets += PlanetOwner(this, pl) == F ? 1 : 0; }
-			const FLinearColor C = SideColor(F);
-			DrawRect(FLinearColor(C.R * 0.15f, C.G * 0.15f, C.B * 0.15f, 0.9f), X, Y, 380.f * U, 64.f * U);
-			DrawRect(C, X, Y, 4.f * U, 64.f * U);
-			Text(FString::Printf(TEXT("%s%s"), SideName(F), F == Mine ? TEXT("  (LA TUA FAZIONE)") : TEXT("")), X + 14.f * U, Y + 6.f * U, C, 0.52f * U);
-			Text(FString::Printf(TEXT("PIANETI %d   CITTA' %d   PUNTI %d"), Planets, Cities, Pts), X + 14.f * U, Y + 28.f * U, WBone, 0.52f * U);
-			Text(FString::Printf(TEXT("SOLDATI IN CAMPO %d   RISERVA %d"), Troops, S->Reserve.IsValidIndex(F) ? S->Reserve[F] : 0), X + 14.f * U, Y + 44.f * U, WDim, 0.52f * U);
-			X += 400.f * U;
-		}
-		if (S->Winner != 255) { Text(FString::Printf(TEXT("LA GALASSIA E' DEI %s"), SideName(S->Winner)), SW - 40.f * U, Y + 20.f * U, SideColor(S->Winner), 0.7f * U); }
-	}
-	// a sinistra: i 15 pianeti (5 x 3), clic = scegli
-	const float GX = 40.f * U, GY = 150.f * U, CW = 150.f * U, CH = 92.f * U;
-	for (int32 pl = 0; pl < SystemCount; ++pl)
-	{
-		const float X = GX + (pl % 5) * (CW + 10.f * U), Y = GY + (pl / 5) * (CH + 10.f * U);
-		const bool bSel = pl == GWarPlanet;
-		const bool bHover = MouseX >= X && MouseX <= X + CW && MouseY >= Y && MouseY <= Y + CH;
-		const int32 O = PlanetOwner(this, pl);
-		DrawRect(bSel ? FLinearColor(0.12f, 0.1f, 0.06f, 0.95f) : (bHover ? FLinearColor(0.07f, 0.07f, 0.08f, 0.95f) : FLinearColor(0.03f, 0.03f, 0.04f, 0.9f)), X, Y, CW, CH);
-		DrawRect(O >= 0 ? SideColor(O) : WDim, X, Y, CW, 3.f * U);
-		Text(Planet(pl).Name, X + 8.f * U, Y + 8.f * U, Planet(pl).Atmo, 0.60f * U);
-		for (int32 F = 0; F < 3; ++F) { if (HomePlanet(F) == pl) { Text(TEXT("CASA"), X + CW - 8.f * U - TextWidth(TEXT("CASA"), 0.44f * U), Y + 10.f * U, SideColor(F), 0.44f * U); } }
-		int32 N[Sides];
-		PlanetShares(this, pl, N);
-		int32 Tot = 0;
-		for (int32 s = 0; s < Sides; ++s) { Tot += N[s]; }
-		float BX = X + 8.f * U;
-		for (int32 s = 0; s < Sides; ++s)
-		{
-			const float W = (CW - 16.f * U) * N[s] / FMath::Max(1, Tot);
-			DrawRect(SideColor(s), BX, Y + 36.f * U, W, 10.f * U);
-			BX += W;
-		}
-		Text(FString::Printf(TEXT("%d CITTA'  %d PUNTI"), L->PlanetCities.IsValidIndex(pl) ? L->PlanetCities[pl].Num() : 0, Tot), X + 8.f * U, Y + 52.f * U, WDim, 0.47f * U);
-		// le offensive in viaggio verso questo pianeta
-		int32 Inc[3] = { 0, 0, 0 };
-		for (const FEyeNetOffensive& Of : S->Offensives) { if (L->Cities.IsValidIndex(Of.City) && L->Cities[Of.City].Planet == pl && Of.Faction < 3) { ++Inc[Of.Faction]; } }
-		float IX = X + 8.f * U;
-		for (int32 F = 0; F < 3; ++F) { for (int32 k = 0; k < Inc[F]; ++k) { DrawRect(SideColor(F), IX, Y + 72.f * U, 8.f * U, 8.f * U); IX += 11.f * U; } }
-		if (bHover && bClick) { GWarPlanet = pl; WarMapCity = -1; bClick = false; }
-	}
-	// le offensive in viaggio (sotto i pianeti)
-	{
-		float Y = GY + 3.f * (CH + 10.f * U) + 10.f * U;
-		Text(TEXT("OFFENSIVE IN VIAGGIO"), GX, Y, WGold, 0.62f * U);
-		Y += 26.f * U;
-		int32 Shown = 0;
-		for (const FEyeNetOffensive& Of : S->Offensives)
-		{
-			if (!L->Cities.IsValidIndex(Of.City) || Shown >= 8) { continue; }
-			const FCityInfo& CI = L->Cities[Of.City];
-			Text(FString::Printf(TEXT("%s -> %s (%s): %d SOLDATI, FRA %d s%s"), SideName(Of.Faction), *CI.Name, *Planet(CI.Planet).Name, Of.Troops, FMath::Max(0, FMath::CeilToInt(Of.Arrive - S->Clock)), Of.bOrdered ? TEXT("  [ORDINE]") : TEXT("")),
-				GX, Y, SideColor(Of.Faction), 0.4f * U);
-			Y += 24.f * U;
-			++Shown;
-		}
-		if (Shown == 0) { Text(TEXT("NESSUNA"), GX, Y, WDim, 0.52f * U); }
-	}
-	// a destra: le citta' del pianeta scelto
-	{
-		const float X = GX + 5.f * (CW + 10.f * U) + 30.f * U;
-		float Y = GY;
-		const float W = SW - X - 40.f * U;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X - 14.f * U, Y - 14.f * U, W + 28.f * U, SH - Y - 30.f * U);
-		Text(FString::Printf(TEXT("%s: LE CITTA'"), *Planet(GWarPlanet).Name), X, Y, Planet(GWarPlanet).Atmo, 0.6f * U);
-		Y += 36.f * U;
-		if (L->PlanetCities.IsValidIndex(GWarPlanet))
-		{
-			for (int32 c : L->PlanetCities[GWarPlanet])
-			{
-				const FCityInfo& CI = L->Cities[c];
-				const bool bSel = c == WarMapCity;
-				const bool bHover = MouseX >= X && MouseX <= X + W && MouseY >= Y - 2.f * U && MouseY <= Y + 46.f * U;
-				if (bSel || bHover) { DrawRect(FLinearColor(0.1f, 0.09f, 0.06f, 0.8f), X - 6.f * U, Y - 4.f * U, W + 12.f * U, 50.f * U); }
-				const int32 O = CityOwner(this, c);
-				Text(FString::Printf(TEXT("%s%s"), *CI.Name, CI.bLanding ? TEXT("  (SBARCO)") : TEXT("")), X, Y, O >= 0 ? SideColor(O) : WBone, 0.62f * U);
-				{
-					const bool bF = EyeConquest::IsFriendly(this, c, Mine), bR = !bF && EyeConquest::IsFrontier(this, c, Mine);
-					const TCHAR* St = bF ? TEXT("TUA") : (bR ? TEXT("FRONTE") : TEXT("FUORI DAL CORRIDOIO"));
-					Text(St, X + W - TextWidth(St, 0.44f * U) - CI.NumPoints * 16.f * U - 12.f * U, Y + 4.f * U, bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : WDim), 0.44f * U);
-				}
-				FString Tr;
-				for (int32 s = 0; s < Sides; ++s) { const int32 G = Garrison(this, c, s); if (G > 0) { Tr += FString::Printf(TEXT("%s%s %d"), Tr.IsEmpty() ? TEXT("") : TEXT("  "), SideName(s), G); } }
-				Text(FString::Printf(TEXT("%s   %s"), O >= 0 ? *FString::Printf(TEXT("DEI %s"), SideName(O)) : TEXT("CONTESA"), *Tr), X, Y + 24.f * U, WDim, 0.47f * U);
-				// i punti: quadratini
-				float PX = X + W - CI.NumPoints * 16.f * U;
-				for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { DrawRect(SideColor(PointOwner(this, p)), PX, Y + 4.f * U, 12.f * U, 12.f * U); PX += 16.f * U; }
-				if (bHover && bClick) { WarMapCity = c; bClick = false; }
-				Y += 54.f * U;
-			}
-		}
-		// l'ordine
-		Y = FMath::Max(Y + 10.f * U, SH - 190.f * U);
-		if (L->Cities.IsValidIndex(WarMapCity))
-		{
-			const FCityInfo& CI = L->Cities[WarMapCity];
-			const bool bOurs = CityOwner(this, WarMapCity) == Mine;
-			const bool bOrdered = S->Order.IsValidIndex(Mine) && S->Order[Mine] == WarMapCity;
-			const bool bOut = !bOurs && !EyeConquest::InCorridor(this, WarMapCity, Mine);   // (Claude di Manu) il corridoio
-			Text(CI.Name, X, Y, WGold, 0.5f * U);
-			const bool bAss = War->IsPickingAssault();
-			if (Button(X, Y + 26.f * U, 330.f * U, 36.f * U, bOurs ? TEXT("E' GIA' VOSTRA") : (bOut ? TEXT("FUORI DAL CORRIDOIO") : (bOrdered ? TEXT("OFFENSIVA GIA' ORDINATA") : (bAss ? TEXT("LANCIA L'ASSALTO QUI") : TEXT("ORDINA L'OFFENSIVA QUI")))), !bOurs && !bOrdered && !bOut, SideColor(Mine)))
-			{
-				if (bAss)
-				{
-					// (Manu) l'assalto scelto dalla ruota: parte sulla citta' cliccata, poi si torna a giocare
-					if (War->IssueOrder(EyeGeneral::Assault, WarMapCity)) { War->StopPickingAssault(); P->CloseMenu(); }
-				}
-				else { War->IssueOrder(EyeGeneral::Offensive, WarMapCity); }
-			}
-		}
-		else { Text(War->IsPickingAssault() ? TEXT("ASSALTO: CLICCA LA CITTA' DA ATTACCARE (A DESTRA I PIANETI)") : TEXT("CLIC SU UNA CITTA' PER ORDINARE L'OFFENSIVA DELLA TUA FAZIONE"), X, Y, War->IsPickingAssault() ? WGold : WDim, 0.52f * U); }
-		if (S->Order.IsValidIndex(Mine) && L->Cities.IsValidIndex(S->Order[Mine]))
-		{
-			Text(FString::Printf(TEXT("ORDINE DEI %s: %s"), SideName(Mine), *L->Cities[S->Order[Mine]].Name), X, Y + 72.f * U, SideColor(Mine), 0.52f * U);
-		}
-		// chi ospita puo' ricominciare la guerra (due clic)
-		if (!EyeNet::IsClient(this))
-		{
-			const float Now = GetWorld()->GetRealTimeSeconds();
-			const bool bAsk = Now - GResetAsk < 3.f;
-			if (Button(X, SH - 80.f * U, 330.f * U, 34.f * U, bAsk ? TEXT("SICURO? CLICCA ANCORA") : TEXT("RICOMINCIA LA GUERRA"), true, FLinearColor(0.8f, 0.2f, 0.15f)))
-			{
-				if (bAsk) { War->ResetWar(); GResetAsk = -100.f; }
-				else { GResetAsk = Now; }
-			}
-		}
-	}
-	return true;
+	return DrawWarMap(P, MapPl);   // il tabellone della conquista (Terra/EyeWarMap.cpp)
 }

@@ -11,6 +11,10 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraFX.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeConquest.h"
+#include "Terra/EyeWar.h"
+#include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
 
 #include "Components/PointLightComponent.h"
 #include "Engine/DamageEvents.h"
@@ -216,7 +220,7 @@ void AEyeSpiderBot::OnCrafted(int32 Recipe)
 	case R_PowerStop: Say(TEXT("Il Fermo. Q e il mondo rallenta per tutti tranne te.")); break;
 	case R_PowerHack: Say(TEXT("La Voce. Guarda un nemico, Q, e combattera' per te. Per un po'.")); break;
 	case R_PowerLevel: Say(TEXT("I tuoi poteri sono piu' forti. Lo sento anch'io.")); break;
-	default: if (Step != 3) { Say(TEXT("Fatto. Lo metto nello zaino.")); } break;
+	default: Say(TEXT("Fatto. Lo metto nello zaino.")); break;
 	}
 }
 
@@ -238,11 +242,11 @@ void AEyeSpiderBot::OnRespawn()
 	}
 	else if (Base && Base->GetBed(Bed))
 	{
-		Say(TEXT("Sei tornato. Al letto, come sempre. Meta' della roba e' rimasta la' fuori."));
+		Say(TEXT("Sei tornato. Al letto, come sempre. Lo zaino e' rimasto la' fuori."));
 	}
 	else
 	{
-		Say(TEXT("Sei tornato. Senza un letto ti risvegli qui. Costruiscine uno (B). E hai perso meta' della roba."));
+		Say(TEXT("Sei tornato. Senza un letto ti risvegli qui. Costruiscine uno (B). Lo zaino e' rimasto la' fuori."));
 	}
 }
 
@@ -253,13 +257,13 @@ void AEyeSpiderBot::OnBuilt(int32 B)
 	{
 	case B_Campfire: Say(TEXT("Un fuoco. Ci si scalda, ci si cura e si fabbricano le cose difficili.")); break;
 	case B_Bed: Say(TEXT("Un letto. Se muori, ti risvegli qui. Di notte ci puoi dormire fino all'alba.")); break;
-	case B_Chest: Say(TEXT("Un baule. Quello che ci metti non lo perdi quando muori.")); break;
-	case B_Turret: Say(TEXT("Una torretta. Ricaricala con polvere e rottami (F).")); break;
-	case B_Shipyard: Say(TEXT("Il cantiere. Qui nasce la nave. Ogni tappa vuole il suo materiale: F per costruire.")); break;
+	case B_Chest: Say(TEXT("La cassa delle munizioni. F e le armi sono piene: paga la fazione.")); break;
+	case B_Turret: Say(TEXT("Una torretta. F per ricaricarla: paga la fazione.")); break;
+	case B_Shipyard: Say(TEXT("Il cantiere. Qui nasce la nave. Ogni tappa costa risorse alla fazione: F per costruire.")); break;
 	case B_Gate: Say(TEXT("Un cancello. F lo apre e lo chiude. Un muro tutto intorno e siamo un forte.")); break;
 	case B_Wire: Say(TEXT("Filo spinato. Chi ci passa si taglia. Mettilo davanti ai muri, non dietro.")); break;
 	case B_Searchlight: Say(TEXT("Un faro. Di notte spazza il buio e si incolla a chi arriva.")); break;
-	case B_HeavyTurret: Say(TEXT("La mitragliera. Tira lontano e fa male. Ricaricala con polvere e rottami.")); break;
+	case B_HeavyTurret: Say(TEXT("La mitragliera. Tira lontano e fa male. F per ricaricarla.")); break;
 	default: break;
 	}
 }
@@ -288,7 +292,7 @@ void AEyeSpiderBot::OnPlaceFound(const FPlace& P)
 	case EPlace::BanditOutpost: Say(TEXT("Banditi. Se non spari per primo, commerciano. Il capo e' quello col cappotto lungo.")); break;
 	case EPlace::BanditFort: Say(TEXT("Il covo. Qui sparano e basta. Ma il bunker e' pieno di casse.")); break;
 	case EPlace::CivilOutpost: Say(TEXT("Sopravvissuti. Gente come te. Con i denti li convinci a venire con noi.")); break;
-	case EPlace::CelestialBase: Say(TEXT("Una torre dei celesti. Cristalli, reliquie... e guardiani. Non da solo.")); break;
+	case EPlace::CelestialBase: Say(TEXT("Una torre dei celesti. Reliquie... e guardiani. Non da solo.")); break;
 	case EPlace::Metro: Say(TEXT("La metro. Giu' ci sono i mercanti: armi, pezzi, progetti. Paga in denti.")); break;
 	case EPlace::Bunker: Say(TEXT("Casa. La nave e' sul tetto del bunker: si scende dalla rampa a sud o dallo scalone a nord.")); break;
 	default: break;
@@ -296,128 +300,101 @@ void AEyeSpiderBot::OnPlaceFound(const FPlace& P)
 }
 
 // ----------------------------------------------------------------------
-// La catena degli obiettivi
+// (Claude di Manu) GLI OBIETTIVI DELLA GUERRA: sempre la cosa piu' utile da fare adesso, letta dallo stato della conquista.
+// Prima l'assedio dove sei, poi la battaglia vicina, poi le mosse del turno sulla mappa, poi la battaglia lontana.
 // ----------------------------------------------------------------------
 void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 {
-	using namespace EyeItems;
-	const FInventory& Inv = P->GetInv();
-	AEyeTerraBase* Base = AEyeTerraBase::Get(this);
-	AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
-	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
 	bWaypoint = false;
-	FString Intro;
-	bool bDone = false;
-	switch (Step)
+	Objective.Reset();
+	const AEyeNetState* NS = AEyeNetState::Get(this);
+	const EyeConquest::FLayout* L = EyeConquest::Get(this);
+	if (!NS || !L || !EyeConquest::IsRunning(this) || NS->Conquest.Turn < 1 || NS->Conquest.Winner != 255) { return; }
+	const FEyeNetConquest& S = NS->Conquest;
+	const int32 F = P->GetFaction();
+	const FVector At = P->GetActorLocation();
+	auto Mark = [&](const FVector& To, const FString& Label) { Waypoint = To + FVector(0, 0, 300); WaypointLabel = Label; bWaypoint = true; };
+	auto Aim = [&](int32 Kind, const FString& What, const TCHAR* Intro)
 	{
-	case 0:
-		Intro = TEXT("Sono il tuo ragno. Porto io lo zaino. Prendi 10 ROTTAMI e 5 LEGNO: col piccone (4) rompi lamiere, macchine, alberi.");
-		Objective = FString::Printf(TEXT("ROTTAMI %d/10   LEGNO %d/5"), FMath::Min(10, Inv.Get(Scrap)), FMath::Min(5, Inv.Get(Wood)));
-		bDone = Inv.Get(Scrap) >= 10 && Inv.Get(Wood) >= 5;
-		break;
-	case 1:
-		Intro = TEXT("Le casse: F per aprirle, o spaccale. Ce ne sono in giro.");
-		Objective = TEXT("APRI UNA CASSA");
-		if (bCrate) { Waypoint = CratePos; WaypointLabel = TEXT("CASSA"); bWaypoint = true; }
-		bDone = P->CratesOpened > 0;
-		break;
-	case 2:
-		Intro = TEXT("Adesso la guerra. Ogni soldato nemico in meno e' un pezzo di terra piu' vicino. Abbattine tre.");
-		Objective = FString::Printf(TEXT("SOLDATI NEMICI %d/3"), FMath::Min(3, P->GetKills()));
-		bDone = P->GetKills() >= 3;
-		break;
-	case 3:
-		Intro = TEXT("Apri il mio zaino (Tab), pagina FABBRICA: munizioni, siringhe, poteri. Fabbrica qualcosa.");
-		Objective = TEXT("FABBRICA QUALCOSA (TAB)");
-		bDone = P->Crafted > 0;
-		break;
-	case 4:
-		Intro = TEXT("Serve una casa. B per costruire: un FALO' e un LETTO. Se muori, ti svegli al letto.");
-		Objective = FString::Printf(TEXT("FALO' %s   LETTO %s  (B)"), Base && Base->Has(B_Campfire) ? TEXT("FATTO") : TEXT("-"), Base && Base->Has(B_Bed) ? TEXT("FATTO") : TEXT("-"));
-		bDone = Base && Base->Has(B_Campfire) && Base->Has(B_Bed);
-		break;
-	case 5:
-		Intro = TEXT("Non siamo soli. C'e' un avamposto di sopravvissuti: andiamo a vedere.");
-		Objective = TEXT("TROVA I SOPRAVVISSUTI");
-		PointTo(EPlace::CivilOutpost, TEXT("SOPRAVVISSUTI"));
-		bDone = Places && Places->CountVisited(EPlace::CivilOutpost) > 0;
-		break;
-	case 6:
-		Intro = TEXT("Parla con qualcuno (F). Con 30 denti viene con noi e combatte al tuo fianco.");
-		Objective = FString::Printf(TEXT("RECLUTA UN SOPRAVVISSUTO  (DENTI %d/30)"), Inv.Get(Teeth));
-		PointTo(EPlace::CivilOutpost, TEXT("SOPRAVVISSUTI"));
-		bDone = Recruited > 0;
-		break;
-	case 7:
-		Intro = TEXT("Sotto la citta' c'e' la metro. I mercanti vendono armi e progetti. Il fucile di precisione, per esempio.");
-		Objective = TEXT("SCENDI NELLA METRO");
-		PointTo(EPlace::Metro, TEXT("METRO"));
-		bDone = Places && Places->CountVisited(EPlace::Metro) > 0;
-		break;
-	case 8:
-		Intro = TEXT("La nave che e' caduta: e' un relitto, ma dentro ci sono cristalli e circuiti. Smontiamola.");
-		Objective = TEXT("SMONTA IL RELITTO");
-		if (D && !D->GetShipLocation().IsZero()) { Waypoint = D->GetShipLocation() + FVector(0, 0, 300); WaypointLabel = TEXT("RELITTO"); bWaypoint = true; }
-		bDone = D && D->IsWreckLooted();
-		break;
-	case 9:
-		Intro = TEXT("Da qui si va via solo con una nave nostra. Costruisci il CANTIERE (B), su un posto piatto e largo.");
-		Objective = TEXT("COSTRUISCI IL CANTIERE (B)");
-		bDone = Base && Base->Has(B_Shipyard);
-		break;
-	case 10:
+		Objective = What;
+		if ((AimSaid & (1 << Kind)) == 0) { AimSaid |= 1 << Kind; Say(Intro); }   // si spiega una volta sola
+	};
+
+	// 1) l'assedio dove sei
+	const int32 Here = EyeConquest::CityAt(this, At, 0.f);
+	const FEyeNetCityRound* R = S.Rounds.FindByPredicate([Here](const FEyeNetCityRound& X) { return X.City == Here && X.Winner == 255; });
+	if (Here >= 0 && R)
 	{
-		const int32 S = Base ? Base->GetShipStage() : 0;
-		Intro = (S >= ShipFlyStage)
-			? FString(TEXT("La nave sul tetto vola gia': sali, in plancia F, e vai dove vuoi, anche nello spazio. Il NUCLEO CELESTE la rende piu' forte: lo monto io al terminale."))
-			: FString(TEXT("Ora la nave, una tappa alla volta: porti il materiale al terminale (F) e io la costruisco, saldo per saldo."));
-		if (S < ShipStages)
+		const EyeConquest::FCityInfo& CI = L->Cities[Here];
+		if (R->Attacker == F)
 		{
-			const FString Problem = Base ? Base->ShipStageProblem(P) : FString();
-			Objective = FString::Printf(TEXT("NAVE %d/%d: %s%s%s"), S, ShipStages, ShipStageName(S), Problem.IsEmpty() ? TEXT("") : TEXT(" - "), *Problem);
-			// i cristalli li hanno i celesti
-			bool bNeedCrystals = false;
-			for (const FStack& C : ShipStageCost(S)) { bNeedCrystals |= C.Item == Crystals && Inv.Get(Crystals) < C.Count; }
-			FVector Yard;
-			if (bNeedCrystals && PointTo(EPlace::CelestialBase, TEXT("CRISTALLI")))
+			int32 Done = 0, Total = 0;
+			const int32 Ph = EyeConquest::Siege(this, Here, F, Done, Total);
+			int32 Best = -1;
+			float BestD = 1e18f;
+			for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 			{
-				if (AdviceLast.FindRef(TEXT("crystals")) <= 0.f) { Say(TEXT("Servono cristalli. Li hanno i celesti, nella loro torre. Portati gente.")); AdviceLast.Add(TEXT("crystals"), 120.f); }
+				if (!EyeConquest::IsSiegeTarget(this, Here, F, p)) { continue; }
+				const float D = FVector::DistSquared2D(At, L->Points[p].Feet());
+				if (D < BestD) { BestD = D; Best = p; }
 			}
-			else if (Problem.IsEmpty() && Base && Base->GetObjectLocation(B_Shipyard, Yard))
+			if (Best >= 0) { Mark(Ph == 4 ? L->Points[Best].Feet() : L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph)); }
+			switch (Ph)
 			{
-				Waypoint = Yard + FVector(0, 0, 300);
-				WaypointLabel = TEXT("CANTIERE");
-				bWaypoint = true;
+			case 1: Aim(0, FString::Printf(TEXT("SPEGNI I GENERATORI DELLE CASERME   %d/%d"), Done, Total), TEXT("Assedio, prima fase: ogni caserma ha un generatore. Spegneteli tutti, uno alla volta.")); break;
+			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Lo scudo della citta' vacilla. Lo tiene su il generatore del palazzo: e' quello che ci serve.")); break;
+			case 3: Aim(2, FString::Printf(TEXT("DISTRUGGI LE CASERME   %d/%d"), Done, Total), TEXT("Scudo giu'! Adesso le bombe passano. Buttate giu' le caserme: niente caserme, niente rinforzi.")); break;
+			case 4: Aim(3, FString::Printf(TEXT("ALZA LA BANDIERA AL PALAZZO   %d%%"), R->Flag), TEXT("Ultima fase: tutti al palazzo. Restiamo li' finche' la bandiera e' in cima.")); break;
+			default: break;
 			}
+			return;
 		}
-		bDone = S >= ShipStages;
-		break;
+		if (EyeConquest::CityGovernor(this, Here) == F)
+		{
+			Mark(L->Points[CI.FirstPoint].Feet(), TEXT("PALAZZO"));
+			Aim(4, FString::Printf(TEXT("DIFENDI %s DAI %s"), *CI.Name, EyeConquest::SideName(R->Attacker)), TEXT("Ci assediano. Difendete i generatori: finche' girano, le caserme non cadono."));
+			return;
+		}
 	}
-	case 11:
+
+	// 2) la battaglia dei nostri piu' vicina: su questo pianeta subito, su un altro dopo le mosse del turno
+	const int32 Pl = EyeTerra::PlanetAtWorld(At.X);
+	int32 Near = -1, Far = -1;
+	float NearD = 1e18f;
+	for (int32 k = 0; k < L->Cities.Num(); ++k)
 	{
-		Intro = TEXT("E' pronta. Sali dalla rampa, attraversa la casa fino alla plancia, F. Andiamo a vedere cosa c'e' sopra l'Occhio.");
-		Objective = TEXT("DECOLLA (F IN CABINA)");
-		FVector Cab;
-		FRotator Look;
-		if (Base && Base->GetShipCabin(Cab, Look)) { Waypoint = Cab; WaypointLabel = TEXT("CABINA"); bWaypoint = true; }
-		bDone = Base && Base->IsLaunching();
-		break;
+		const bool bOurs = EyeConquest::IsFriendly(this, k, F);
+		bool bFight = S.Offensives.ContainsByPredicate([k, F, bOurs](const FEyeNetOffensive& O) { return O.City == k && (bOurs ? O.Faction != F : O.Faction == F); });
+		if (bOurs) { for (int32 s = 0; s < EyeConquest::Sides; ++s) { bFight |= s != F && EyeConquest::Garrison(this, k, s) > 0; } }
+		else { bFight |= EyeConquest::Garrison(this, k, F) > 0; }
+		if (!bFight) { continue; }
+		if (L->Cities[k].Planet != Pl) { if (Far < 0) { Far = k; } continue; }
+		const float D = EyeConquest::WrapDist2D(At, L->Cities[k].Center());
+		if (D < NearD) { NearD = D; Near = k; }
 	}
-	default:
-		Objective = FString();
-		break;
-	}
-	if (Step != StepSaid && !Intro.IsEmpty())
+	auto March = [&](int32 k)
 	{
-		StepSaid = Step;
-		Say(Intro);
-	}
-	if (bDone && Step <= 11)
+		const EyeConquest::FCityInfo& CI = L->Cities[k];
+		const bool bOurs = EyeConquest::IsFriendly(this, k, F);
+		Mark(CI.Planet == Pl ? At + EyeConquest::WrapDelta(At, CI.Center()) : CI.Center(), CI.Name);
+		Aim(bOurs ? 5 : 6, FString::Printf(TEXT("%s %s%s"), bOurs ? TEXT("CORRI A DIFENDERE") : TEXT("RAGGIUNGI L'ATTACCO A"), *CI.Name, CI.Planet == Pl ? TEXT("") : *(TEXT(" (") + EyeTerra::Planet(CI.Planet).Name + TEXT(")"))),
+			bOurs ? TEXT("Attaccano una delle nostre citta'. Ti segno la strada.") : TEXT("I nostri attaccano. Con te la' in mezzo e' un'altra battaglia: ti segno la strada."));
+	};
+	if (Near >= 0) { March(Near); return; }
+
+	// 3) le mosse del turno, sulla mappa della guerra
+	if (S.Reserve.IsValidIndex(F) && S.Reserve[F] >= AEyeWar::PlaceStep)
 	{
-		++Step;
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("pickup"), 0.6f, 1.4f); }
-		P->ShowMessage(TEXT("OBIETTIVO COMPIUTO"), 2.f, false);
+		Aim(7, FString::Printf(TEXT("METTI LE ARMATE SULLA MAPPA (M)   %d PRONTE"), S.Reserve[F]), TEXT("A ogni turno arrivano armate nuove. Apri la mappa (M) e mettile nelle citta' di confine."));
+		return;
 	}
+	if (S.Attacks.IsValidIndex(F) && S.Attacks[F] < (EyeConquest::HasPower(this, F, EyeConquest::Fleet) ? 2 : 1))
+	{
+		Aim(8, TEXT("SCEGLI UNA CITTA' ACCANTO E ATTACCA (M)"), TEXT("Un attacco per turno. Sulla mappa scegli una citta' accanto alle nostre e premi ATTACCA. Guarda il bonus che ti da'."));
+		return;
+	}
+	if (Far >= 0) { March(Far); return; }
+	Aim(9, FString::Printf(TEXT("PROSSIMO TURNO FRA %d s"), FMath::Max(0, FMath::CeilToInt(S.TurnEnd - S.Clock))), TEXT("Mosse finite per questo turno. Intanto si puo' combattere al fronte."));
 }
 
 void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
@@ -440,13 +417,21 @@ void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
 	};
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Stai sanguinando. H per la siringa."), 30.f)) { return; }
-	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Spore e rottami: ti fabbrico una siringa (Tab)."), 60.f)) { return; }
-	if (Tip(TEXT("full"), Inv.Weight() > Inv.Capacity * 0.9f, TEXT("Sono pieno. Vendi qualcosa ai mercanti, o lascialo nel baule."), 120.f)) { return; }
+	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Al riparo guarisci da solo. O ti fabbrico una siringa (Tab)."), 60.f)) { return; }
 	if (Tip(TEXT("night"), Sky && Sky->IsNight(), TEXT("E' notte. Scendono i celesti. Stai vicino a un fuoco, o dormi (letto, F)."), 400.f)) { return; }
-	if (Tip(TEXT("ammo"), P->GetGun().Reserve + P->GetGun().Ammo < 6 && !P->GetGun().bMelee, TEXT("Sei a secco. Polvere e rottami: le munizioni le fabbrico io (Tab)."), 90.f)) { return; }
-	if (Tip(TEXT("teeth"), Inv.Get(Teeth) >= 60 && Step >= 7, TEXT("Hai un sacco di denti. In metro c'e' chi vende il fucile di precisione."), 300.f)) { return; }
-	if (Tip(TEXT("power"), Inv.Get(Crystals) >= 4 && !P->OwnsPower(P_Eye) && !P->OwnsPower(P_Blink), TEXT("Hai cristalli. Posso farti un potere: Tab, pagina POTERI."), 200.f)) { return; }
-	if (Tip(TEXT("crate"), bCrate && Step != 1, TEXT("Sento una cassa qui vicino. Te la segno."), 90.f)) { return; }
+	if (Tip(TEXT("ammo"), P->GetGun().Reserve + P->GetGun().Ammo < 6 && !P->GetGun().bMelee, TEXT("Sei a secco. Le munizioni le fabbrico io, le paga la fazione (Tab)."), 90.f)) { return; }
+	if (Tip(TEXT("teeth"), Inv.Get(Teeth) >= 200, TEXT("Hai un sacco di denti. In metro c'e' chi vende il fucile di precisione."), 300.f)) { return; }
+	if (Tip(TEXT("crate"), bCrate, TEXT("Una cassa qui vicino. Quello che c'e' dentro va alla fazione."), 120.f)) { return; }
+	// una nostra citta' accerchiata
+	if (const EyeConquest::FLayout* L = EyeConquest::Get(this))
+	{
+		for (int32 k = 0; k < L->Cities.Num(); ++k)
+		{
+			if (!EyeConquest::IsCut(this, k) || !EyeConquest::IsFriendly(this, k, P->GetFaction())) { continue; }
+			if (Tip(TEXT("cut"), true, FString::Printf(TEXT("%s e' accerchiata: niente scudi e niente rinforzi. Riapriamo la strada."), *L->Cities[k].Name), 240.f)) { return; }
+			break;
+		}
+	}
 }
 
 // ----------------------------------------------------------------------

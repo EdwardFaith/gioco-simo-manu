@@ -807,6 +807,15 @@ FString AEyeHorde::DebugDuties() const
 // ----------------------------------------------------------------------
 // Le squadre: dove vanno
 // ----------------------------------------------------------------------
+int32 AEyeHorde::SiegePhase(int32 City) const
+{
+	const AEyeNetState* NS = AEyeNetState::Get(this);
+	const FEyeNetCityRound* R = NS ? NS->Conquest.Rounds.FindByPredicate([City](const FEyeNetCityRound& X) { return X.City == City && X.Winner == 255; }) : nullptr;
+	return R ? R->Phase : 0;
+}
+
+bool AEyeHorde::IsSiegeTarget(const FSquad& Q, int32 Point) const { return EyeConquest::IsSiegeTarget(this, Q.City, Q.Side, Point); }
+
 int32 AEyeHorde::ChoosePoint(const FSquad& Q) const
 {
 	const FLayout* L = EyeConquest::Get(this);
@@ -826,7 +835,7 @@ int32 AEyeHorde::ChoosePoint(const FSquad& Q) const
 		{
 			if (O != Q.Side) { continue; }
 			if (F) { S += (F->Count0 + F->Count1 + F->Count2 + F->Count3) / 6.f + (F->Capper >= 0 ? 3.f : 0.f); }
-			if (Pt.Kind == EPointKind::Government) { S += 1.5f; }
+			if (Pt.Kind == EPointKind::Government) { S += SiegePhase(Q.City) == 4 ? 8.f : 1.5f; }   // all'ultima fase tutti al palazzo
 		}
 		else
 		{
@@ -838,6 +847,7 @@ int32 AEyeHorde::ChoosePoint(const FSquad& Q) const
 			if (Already >= 2) { S -= 0.9f * (Already - 1); }
 			if (Pt.Kind == EPointKind::Government && NotMine > 1) { S -= 1.5f; }   // il governo per ultimo
 			if (F && F->Capper == Q.Side) { S += 1.5f; }
+			if (IsSiegeTarget(Q, p)) { S += 6.f; }   // (Claude di Manu) la fase dell'assedio: tutti su quello che serve adesso
 		}
 		if (S > BestS) { BestS = S; Best = p; }
 	}
@@ -1000,7 +1010,7 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 	{
 		Q.Repath = FMath::FRandRange(6.f, 10.f);
 		const bool bStale = Q.GoalPoint < 0 || (Q.Mode == Attack && PointOwner(this, Q.GoalPoint) == Q.Side) || (Q.Mode == Defend && PointOwner(this, Q.GoalPoint) != Q.Side);
-		if (bStale || FMath::FRand() < 0.15f)
+		if (bStale || FMath::FRand() < 0.15f || (Q.Mode == Attack && !IsSiegeTarget(Q, Q.GoalPoint)))
 		{
 			int32 P = ChoosePoint(Q);
 			if (P < 0)

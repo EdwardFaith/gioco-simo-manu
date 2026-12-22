@@ -23,7 +23,18 @@ public:
 	float Res = 5.f;
 	/** (Claude di Simo) Non si disegna (sopra c'e' un modello di Blender) ma prende i colpi lo stesso. */
 	bool bGhost = false;
-	/** Rifa' la mesh dai cubetti. */
+	/** (Claude di Manu) LA GRANA FINE: con 4 ogni cubetto e' fatto di 4x4x4 pezzi che si staccano uno per uno (gli
+	 *  incrociatori: cubetti da 4 m, pezzi da 1 m). Cells resta la mappa grossa (piani, porte, urti); un cubetto sparisce da
+	 *  Cells quando ha perso tutti i pezzi. Left: i pezzi rimasti, solo dei cubetti gia' rotti (un bit ognuno, x + 4y + 16z). */
+	int32 Fine = 1;
+	TMap<FIntVector, uint64> Left;
+	/** Leva i pezzi sugli spigoli vivi: lo scafo da vicino non e' piu' a scatoloni. */
+	void Bevel();
+	/** Quanto e' grande quello che si stacca. */
+	float PieceSize() const { return Res / Fine; }
+	/** C'e' un pezzo in questo punto (spazio della mesh, cm)? */
+	bool SolidAt(const FVector& Local) const;
+	/** Rifa' tutta la mesh dai cubetti. */
 	void Rebuild();
 	/** Stacca i cubetti entro Radius cm da WorldPoint (li fa volare se Fx). Ritorna quanti. */
 	int32 Blast(const FVector& WorldPoint, float Radius, bool bFx = true);
@@ -31,7 +42,7 @@ public:
 	 *  danni si stacca. Ritorna -1 nessun cubetto li', 0 rovinato, 1 staccato. OutCenter: il centro del cubetto (mondo). */
 	int32 HitCell(const FVector& WorldPoint, float Damage, float Tough, bool bFx, FVector& OutCenter);
 	/** Quanti danni regge un cubetto, secondo la sua grandezza (4 m: 720; 1 m: 180; 60 cm: 108). */
-	float CellTough() const { return FMath::Max(40.f, Res * 1.8f); }
+	float CellTough() const { return FMath::Max(40.f, PieceSize() * 1.8f); }
 	/** Rifa' la mesh al prossimo giro (una rosa di pallini: una volta sola, non una per pallino). */
 	void RebuildSoon();
 	/** Tutti i colori un po' piu' scuri e bruciati (il relitto). */
@@ -41,17 +52,40 @@ public:
 	int32 StartCells = 0;
 	/** I cubetti di quando era intera: Restore() la rimette a nuovo (la nave che rientra in battaglia). */
 	TMap<FIntVector, FCell> Original;
-	void Remember() { Original = Cells; StartCells = Cells.Num(); }
-	void Restore() { if (Original.Num()) { Cells = Original; Worn.Reset(); Rebuild(); } }
+	TMap<FIntVector, uint64> OriginalLeft;
+	void Remember() { Original = Cells; OriginalLeft = Left; StartCells = Cells.Num(); }
+	void Restore() { if (Original.Num()) { Cells = Original; Left = OriginalLeft; Worn.Reset(); Rebuild(); } }
 	/** Schiarisce i colori (Color * Mul, almeno Floor): le navi scure in cielo, viste da sotto, erano sagome nere. */
 	void Brighten(float Mul, float Floor, float GlowFloor = 0.f);
 	/** Quanto ne resta, 0..1. */
 	float Intact() const { return StartCells > 0 ? float(Cells.Num()) / StartCells : 1.f; }
 	/** Un raggio (spazio del mondo) colpisce un cubetto? OutDist: a che distanza da Start. */
 	bool Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const;
+	virtual void OnVisibilityChanged() override;
+	virtual void OnHiddenInGameChanged() override;
+	virtual void DestroyComponent(bool bPromoteChildren = false) override;
+	virtual void SetMaterial(int32 Index, UMaterialInterface* Mat) override;
 private:
 	TMap<FIntVector, float> Worn;   // i danni gia' presi dai cubetti rovinati
 	bool bStale = false;
+	// UNA MESH GRANDE A PEZZI: lo scafo (decine di migliaia di cubetti) e' diviso in tasselli di 16 cubetti, un componente
+	// ognuno. Quando si stacca un pezzo si rifa' solo il suo tassello, non la nave intera.
+	static constexpr int32 TileCells = 16;
+	static constexpr int32 TiledFrom = 4000;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Tiles;
+	TMap<FIntVector, int32> TileAt;
+	TSet<FIntVector> Dirty;
+	bool bTiled = false;
+	static FIntVector TileOf(const FIntVector& C) { return FIntVector(C.X >> 4, C.Y >> 4, C.Z >> 4); }
+	void Touch(const FIntVector& C);
+	void RebuildDirty();
+	void Follow(UProceduralMeshComponent* T) const;
+	struct FBuild { TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; };
+	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const;
+	void Fill(UProceduralMeshComponent* M, const FBuild& B) const;
+	uint64 MaskOf(const FIntVector& C) const { const uint64* M = Left.Find(C); return M ? *M : ~0ull; }
+	/** Leva un pezzo (coordinate fini). false se non c'era. */
+	bool TakePiece(const FIntVector& F);
 	FIntVector Lo = FIntVector(0), Hi = FIntVector(-1);   // l'ingombro dei cubetti (Rebuild)
 };
 

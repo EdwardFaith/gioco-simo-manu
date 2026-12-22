@@ -272,6 +272,8 @@ public:
 
 	// --- Sopravvivenza (EyeSurvivorLife.cpp) ---
 	/** Mette nello zaino quanto ci sta; ritorna quanti ne ha presi. */
+	/** (Claude di Manu) Tutte le armi piene (cassa delle munizioni, geniere). */
+	void RefillAmmo();
 	int32 GiveItem(int32 Item, int32 N);
 	EyeItems::FInventory& GetInv() { return Inv; }
 	const EyeItems::FInventory& GetInv() const { return Inv; }

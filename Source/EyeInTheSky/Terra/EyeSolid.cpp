@@ -111,7 +111,8 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 bool EyeSolid::PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Radius)
 {
 	if (!M || !(M->bGhost ? M->GetVisibleFlag() : M->IsVisible()) || M->Cells.Num() == 0) { return false; }
-	const float Res = M->Res;
+	// (Claude di Manu) chi e' piccolo tocca i pezzi veri (passa da un buco di 2 m); una nave grande i cubetti grossi
+	const float Res = M->Fine > 1 && Radius > M->PieceSize() * 5.f ? M->Res : M->PieceSize();
 	const FTransform T = M->GetComponentTransform();
 	FVector L = T.InverseTransformPositionNoScale(Center);
 	const FIntVector A(FMath::FloorToInt((L.X - Radius) / Res), FMath::FloorToInt((L.Y - Radius) / Res), FMath::FloorToInt((L.Z - Radius) / Res));
@@ -120,7 +121,7 @@ bool EyeSolid::PushFromBlocks(const UEyeBlockMesh* M, FVector& Center, float Rad
 	bool bPushed = false;
 	for (int32 x = A.X; x <= B.X; ++x) for (int32 y = A.Y; y <= B.Y; ++y) for (int32 z = A.Z; z <= B.Z; ++z)
 	{
-		if (!M->Cells.Contains(FIntVector(x, y, z))) { continue; }
+		if (!(M->Fine > 1 && Res < M->Res ? M->SolidAt((FVector(x, y, z) + 0.5f) * Res) : M->Cells.Contains(FIntVector(x, y, z)))) { continue; }
 		const FVector Lo = FVector(x, y, z) * Res, Hi = Lo + FVector(Res);
 		const FVector Cl(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
 		const FVector D = L - Cl;

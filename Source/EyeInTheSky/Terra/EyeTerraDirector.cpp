@@ -42,7 +42,7 @@
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Camera/PlayerCameraManager.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -304,11 +304,12 @@ void AEyeTerraDirector::SetupEnvironment()
 
 // ----------------------------------------------------------------------
 // (Claude di Manu) IL FILTRO: una mano di colore uguale su tutto, per amalgamare modelli vecchi e nuovi. Si sceglie dalle
-// opzioni o con F8; -EyeFiltro=N per le prove
+// opzioni o con F8; -EyeFiltro=N per le prove. I cubetti ci sono sempre (li fanno i materiali): qui si decide quanto CODICE ci
+// scorre sopra (MPC_Planet "Codice", costa niente) e se passa anche M_Filtro sull'immagine
 // ----------------------------------------------------------------------
 const TCHAR* AEyeTerraDirector::FilterName(int32 I)
 {
-	static const TCHAR* N[NumFilters] = { TEXT("NESSUNO"), TEXT("CUBETTI"), TEXT("CUBETTI E CODICE"), TEXT("CODICE PIENO"), TEXT("FUMETTO"), TEXT("CINEMA") };
+	static const TCHAR* N[NumFilters] = { TEXT("PULITO"), TEXT("CODICE LEGGERO"), TEXT("CODICE PIENO"), TEXT("FUMETTO"), TEXT("CINEMA"), TEXT("CINEMA E CODICE") };
 	return N[FMath::Clamp(I, 0, NumFilters - 1)];
 }
 
@@ -318,7 +319,7 @@ int32 AEyeTerraDirector::GetFilter()
 {
 	if (GEyeFilter < 0)
 	{
-		GEyeFilter = 0;
+		GEyeFilter = 1;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("EyeFiltro="), GEyeFilter)) { if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Filtro"), GEyeFilter, GGameUserSettingsIni); } }
 		GEyeFilter = FMath::Clamp(GEyeFilter, 0, NumFilters - 1);
 	}
@@ -339,7 +340,10 @@ void AEyeTerraDirector::UpdateFilter(AEyeSurvivor* Player)
 		SetFilter(GetFilter() + 1, true);
 		Player->ShowMessage(FString::Printf(TEXT("FILTRO: %s"), FilterName(GetFilter())), 2.f);
 	}
-	const int32 Want = GetFilter();
+	static const float Code[NumFilters] = { 0.f, 1.f, 3.f, 0.f, 0.f, 1.f };
+	static const int32 Mode[NumFilters] = { 0, 0, 0, 1, 2, 2 };
+	if (PlanetMPC) { UKismetMaterialLibrary::SetScalarParameterValue(this, PlanetMPC, TEXT("Codice"), Code[GetFilter()]); }
+	const int32 Want = Mode[GetFilter()];
 	if (Want == 0 && !FilterMat) { return; }
 	if (!FilterMat)
 	{
@@ -355,13 +359,6 @@ void AEyeTerraDirector::UpdateFilter(AEyeSurvivor* Player)
 		FilterOn = Want;
 		FilterMat->SetScalarParameterValue(TEXT("Mode"), (float)Want);
 	}
-	if (FilterOn == 0) { return; }
-	int32 SX = 1920, SY = 1080;
-	float Fov = 90.f;
-	if (PC) { PC->GetViewportSize(SX, SY); if (PC->PlayerCameraManager) { Fov = PC->PlayerCameraManager->GetFOVAngle(); } }
-	FilterMat->SetScalarParameterValue(TEXT("PixelAngle"), 2.f * FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) / FMath::Max(640, SX));
-	const int32 F = Player ? (int32)Player->GetFaction() : 0;
-	FilterMat->SetVectorParameterValue(TEXT("Glow"), F == 0 ? FLinearColor(1.f, 0.22f, 0.10f) : (F == 1 ? FLinearColor(1.f, 0.74f, 0.22f) : FLinearColor(0.25f, 1.f, 0.42f)));
 }
 
 void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze)
@@ -441,6 +438,13 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		{
 			MPI->SetScalarParameterValue(TEXT("PlanetX"), (float)((double)Pl * PlanetSpacing * VoxelSize));
 			MPI->SetScalarParameterValue(TEXT("Wet"), EyeClimate::Wetness(this, Pl));
+			// (Claude di Manu) la nave posata: i suoi blocchi sono quelli del mondo, il materiale la riconosce dalla scatola
+			FVector NA = FVector::ZeroVector, NB = FVector::ZeroVector;
+			const AEyeTerraBase* Home = AEyeTerraBase::Get(this);
+			const bool bParked = Home && Home->GetParkedBox(NA, NB);
+			const double PX = (double)Pl * PlanetSpacing * VoxelSize;
+			MPI->SetVectorParameterValue(TEXT("NaveA"), FLinearColor((float)(NA.X - PX), (float)NA.Y, (float)NA.Z, bParked ? 1.f : 0.f));
+			MPI->SetVectorParameterValue(TEXT("NaveB"), FLinearColor((float)(NB.X - PX), (float)NB.Y, (float)NB.Z, 0.f));
 			MPI->SetScalarParameterValue(TEXT("Rain"), EyeClimate::Rain(this, Pl));
 		}
 	}
@@ -808,6 +812,14 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 			}
 		}
 	}
+	// (Claude di Manu) I MOSTRI STANNO NELLE TERRE DI NESSUNO: nei territori di una fazione (riforniti) l'esercito li tiene fuori
+	bool bHeldLand = false;
+	if (EyeConquest::IsRunning(this) && !bWarTest)
+	{
+		const int32 Zone = EyeConquest::ZoneAt(this, P);
+		bHeldLand = Zone >= 0 && EyeConquest::CityGovernor(this, Zone) != EyeConquest::Neutral && !EyeConquest::IsCut(this, Zone);
+		if (bHeldLand) { WaveTimer = FMath::Max(WaveTimer, 30.f); GangTimer = FMath::Max(GangTimer, 30.f); }
+	}
 	SpawnTimer -= Dt;
 	if (SpawnTimer <= 0.f && bCalm)
 	{
@@ -831,7 +843,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 				SpawnEnemy(EEyeEnemyKind::Mourner, Spot);
 			}
 		}
-		else if (Hostile < (bHomePlanet ? 1 : (bNightSpawn ? 4 : 3)))   // (Claude di Simo) FACILE: meno nemici insieme (era 6 e 5)
+		else if (Hostile < (bHeldLand ? 0 : (bHomePlanet ? 1 : (bNightSpawn ? 6 : 4))))   // (Claude di Simo) FACILE: meno nemici insieme (era 6 e 5)
 		{
 			float R = FMath::FRand();
 			EEyeEnemyKind K = EEyeEnemyKind::Raider;
@@ -1466,7 +1478,7 @@ void AEyeTerraDirector::UpdateShip(float Dt, AEyeSurvivor* Player)
 				const int32 Got = Player->GiveItem(L.Item, L.Count);
 				if (Got < L.Count) { SpawnItem(Player->GetActorLocation() + FMath::VRand() * 80.f + FVector(0, 0, 60), L.Item, L.Count - Got); }
 			}
-			Player->ShowMessage(TEXT("6 CRISTALLI, 8 CIRCUITI, 20 ROTTAMI, 4 ORO"), 4.f, false);
+			Player->ShowMessage(TEXT("IL BOTTINO DEL RELITTO VA ALLA FAZIONE"), 4.f, false);
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 1.f, 0.8f); }
 			if (ShipBeacon) { ShipBeacon->SetIntensity(0.f); }
 		}

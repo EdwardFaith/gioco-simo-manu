@@ -428,7 +428,9 @@ void AEyeSkyWar::PumpTest(float Dt, AEyeSurvivor* Me)
 	FEyeCapital& C = Capitals[i];
 	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
 	if (!M || !C.Root) { Step += 4; return; }
-	static FVector Wall, From;
+	static FVector WallL;   // la parete, nello spazio della nave (che intanto si muove)
+	const FTransform& Rx = C.Root->GetComponentTransform();
+	FVector Wall = Rx.TransformPosition(WallL), From = Wall;
 	static TWeakObjectPtr<ACameraActor> TestCam;
 	static int32 N0 = 0;
 	const FVector Side = C.Root->GetComponentTransform().GetUnitAxis(EAxis::Y);
@@ -439,6 +441,7 @@ void AEyeSkyWar::PumpTest(float Dt, AEyeSurvivor* Me)
 		TestCam->SetActorLocationAndRotation(At, (Wall - At).Rotation());
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->GetViewTarget() != TestCam.Get()) { PC->SetViewTarget(TestCam.Get()); }
 	};
+	auto Pieces = [](const UEyeBlockMesh* B) { int32 N = B->StartCells * 64; for (const TPair<FIntVector, uint64>& It : B->OriginalLeft) { N -= 64 - FMath::CountBits(It.Value); } for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : B->Cells) { const uint64* L = B->Left.Find(It.Key); N -= L ? FMath::CountBits(*L) : 64; } return N; };
 	auto Pump = [&]()
 	{
 		const FVector Dir = (Wall - From).GetSafeNormal();
@@ -455,12 +458,14 @@ void AEyeSkyWar::PumpTest(float Dt, AEyeSurvivor* Me)
 		From = C.Root->GetComponentLocation() + Side * 60000.f;
 		if (!M->Ray(From, -Side, 120000.f, D)) { UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, parete non trovata"), CapitalName(C.Side)); Step += 4; return; }
 		Wall = From - Side * D;
+		WallL = Rx.InverseTransformPosition(Wall);
 		From = Wall + Side * 4000.f;
+		const int32 Before = Pieces(M);   // quelli gia' persi nella battaglia in cielo
 		N0 = M->NumCells();
 		const float HP0 = C.HP;
 		FString S;
-		for (int32 k = 0; k < 10; ++k) { const int32 A = M->NumCells(); Pump(); S += FString::Printf(TEXT(" %d"), A - M->NumCells()); }
-		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, scafo %d cubi da %.1f m; cubi staccati a ogni fucilata:%s; vita %.2f -> %.2f"), CapitalName(C.Side), N0, M->Res / 100.f, *S, HP0, C.HP);
+		for (int32 k = 0; k < 10; ++k) { const int32 A = M->NumCells(); Pump(); S += FString::Printf(TEXT(" %d"), Pieces(M) - Before); (void)A; }
+		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, scafo %d cubetti da %.1f m; pezzi staccati in tutto dopo ogni fucilata (prima di sparare ne mancavano gia' %d):%s; vita %.2f -> %.2f"), CapitalName(C.Side), N0, M->PieceSize() / 100.f, Before, *S, HP0, C.HP);
 		++Step; T = 8.f;
 		Look(7000.f);
 	}
@@ -468,9 +473,9 @@ void AEyeSkyWar::PumpTest(float Dt, AEyeSurvivor* Me)
 	else if (Sub == 2)
 	{
 		Look(7000.f);
-		const int32 A = M->NumCells();
+		const int32 A = Pieces(M);
 		TakeShot(Wall, true, 520.f);
-		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, un razzo stacca %d cubi, vita %.2f"), CapitalName(C.Side), A - M->NumCells(), C.HP);
+		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, un razzo stacca %d pezzi, vita %.2f"), CapitalName(C.Side), Pieces(M) - A, C.HP);
 		++Step; T = 8.f;
 	}
 	else { Look(7000.f); if (T > 11.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyePompa_%d_razzo"), i), true, false); ++Step; T = 9.5f; } }
@@ -1912,9 +1917,9 @@ void AEyeSkyWar::ShootCapital(int32 i, const FVector& At, float Damage)
 	FVector Cell;
 	if (!M || M->HitCell(At, Damage, M->CellTough(), true, Cell) != 1) { return; }
 	// staccato: lo stesso cubo sparisce anche agli altri (il raggio piccolo prende solo lui)
-	SendHit(1, i, C.Root, Cell, M->Res * 0.4f);
+	SendHit(1, i, C.Root, Cell, M->PieceSize() * 0.4f);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), Cell, 0.8f, FMath::FRandRange(0.6f, 0.8f), 30000.f); }
-	C.HP -= 0.1f;
+	C.HP -= 0.02f;   // un pezzo da 1 m: a fucilate non lo butti giu' da solo
 	SinkIfDone(i, At);
 }
 
@@ -2623,6 +2628,9 @@ void AEyeSkyWar::HollowCapital(FEyeCapital& C)
 	EyeCruiserInside::Build(this, M, C.Side, Air, C.bHasSeat ? C.SeatCell : FIntVector(100000), C.Inside);
 	PaintLift(C, M);
 	C.Air = Air;
+	// (Claude di Manu) i cubetti da 4 m sono fatti di pezzi da 1 m: sono quelli che si staccano (Terra/EyeBlocks)
+	M->Fine = 4;
+	M->Bevel();
 	M->Remember();
 	M->Rebuild();
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s vuoto dentro (%d cubetti d'aria), poltrona %d"), CapitalName(C.Side), Air.Num(), C.bHasSeat ? 1 : 0);

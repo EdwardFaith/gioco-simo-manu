@@ -26,6 +26,12 @@ namespace EyeConquest
 
 	enum class EPointKind : uint8 { Government, District, Fort };
 
+	/** (Claude di Manu) Quello che una citta' da' a chi la tiene (Terra/EyeRisiko.cpp). */
+	enum class EBonus : uint8 { None, Capital, Factory, Hangar, Radar, Hospital, Mine, Cannon };
+	/** Il potere di un pianeta tenuto per intero. */
+	enum EPower : int32 { Levy = 0, Shields, Fleet, Treasure };
+	inline int32 PlanetPower(int32 Planet) { return Planet % 4; }
+
 	struct FPoint
 	{
 		int32 City = 0;
@@ -75,6 +81,8 @@ namespace EyeConquest
 		TArray<int32> Sky;
 		/** CITTA' DI SBARCO: poca contraerea, collegata ai pianeti vicini (1-2 per pianeta, le piu' piccole). */
 		bool bLanding = false;
+		/** (Claude di Manu) il bonus di questa citta'. */
+		EBonus Bonus = EBonus::None;
 	};
 
 	struct FLayout
@@ -100,7 +108,7 @@ namespace EyeConquest
 	EYEINTHESKY_API int32 GeneratorHP(const UObject* Ctx, int32 Point);
 	/** Il generatore spento che gli operai stanno riparando: quanto manca, 0..99 (0 = nessuno ci lavora). */
 	EYEINTHESKY_API int32 GeneratorRepair(const UObject* Ctx, int32 Point);
-	/** La caserma e' protetta dallo scudo (in piedi e col generatore acceso)? */
+	/** La caserma e' protetta (dal suo generatore o dallo scudo della citta')? Il palazzo sempre: ci si alza la bandiera. */
 	EYEINTHESKY_API bool IsShielded(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
 	EYEINTHESKY_API int32 CityOwner(const UObject* Ctx, int32 City);
@@ -150,6 +158,28 @@ namespace EyeConquest
 
 	/** Il punto conteso (se lo e'): nullptr se tranquillo. */
 	EYEINTHESKY_API const ::FEyeNetFront* Front(const UObject* Ctx, int32 Point);
+
+	// --- (Claude di Manu) LA CONQUISTA A TURNI (Terra/EyeRisiko.cpp) ---
+	EYEINTHESKY_API const TCHAR* BonusName(EBonus B);
+	EYEINTHESKY_API const TCHAR* BonusText(EBonus B);
+	EYEINTHESKY_API const TCHAR* PowerName(int32 Power);
+	void AssignBonuses(FLayout& L);
+	/** La fazione ha almeno una citta' (rifornita) con questo bonus / un pianeta intero con questo potere? */
+	EYEINTHESKY_API bool HasBonus(const UObject* Ctx, int32 Side, EBonus B);
+	EYEINTHESKY_API bool HasPower(const UObject* Ctx, int32 Side, int32 Power);
+	/** La citta' e' tagliata fuori dai suoi (niente rinforzi ne' scudi)? */
+	EYEINTHESKY_API bool IsCut(const UObject* Ctx, int32 City);
+	EYEINTHESKY_API int32 WallsOf(const UObject* Ctx, int32 City);
+	EYEINTHESKY_API int32 GoodsOf(const UObject* Ctx, int32 Side);
+	/** Lo scudo della citta' (il generatore del palazzo): finche' e' acceso le caserme non si rompono. */
+	EYEINTHESKY_API bool CityShield(const UObject* Ctx, int32 City);
+	/** Il generatore del palazzo non si tocca finche' ne resta acceso un altro. */
+	EYEINTHESKY_API bool IsGeneratorLocked(const UObject* Ctx, int32 Point);
+	/** A che fase dell'assedio e' la parte Side in questa citta' (1..4; 0: la citta' e' sua), e quanto manca. */
+	EYEINTHESKY_API int32 Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done, int32& Total);
+	EYEINTHESKY_API const TCHAR* PhaseName(int32 Phase);
+	/** Il punto e' quello che serve adesso a chi assedia (lo usano le squadre e il segnalino del giocatore)? */
+	EYEINTHESKY_API bool IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int32 Point);
 
 	/** Il nome e il colore di una parte. */
 	EYEINTHESKY_API const TCHAR* SideName(int32 Side);

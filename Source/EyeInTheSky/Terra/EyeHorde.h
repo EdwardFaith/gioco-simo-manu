@@ -211,6 +211,9 @@ private:
 	void SendNet(float Dt);
 	void PlanPath(FSquad& Q, const FVector& To);
 	int32 ChoosePoint(const FSquad& Q) const;
+	/** (Claude di Manu) L'assedio a fasi: la fase in corso (0 nessuna), e se quel punto e' il bersaglio della fase. */
+	int32 SiegePhase(int32 City) const;
+	bool IsSiegeTarget(const FSquad& Q, int32 Point) const;
 	bool LineBlocked(int32 City, const FVector& A, const FVector& B) const;
 	float Ground(const FVector& P) const;
 	/** Il suolo sotto i piedi (non la cima di cio' che sta sopra la testa). */

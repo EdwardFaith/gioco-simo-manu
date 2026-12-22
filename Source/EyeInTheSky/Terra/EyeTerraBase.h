@@ -193,6 +193,8 @@ public:
 	FRotator GetShipCamTurn() const;
 	/** Il centro della nave nel mondo e il suo davanti. */
 	FVector GetShipCenter() const;
+	/** (Claude di Manu) La scatola della nave posata (mondo): i suoi blocchi hanno i cubetti piu' piccoli e l'onda di luce (MPC_Planet NaveA/NaveB). */
+	bool GetParkedBox(FVector& Min, FVector& Max) const;
 	FVector GetShipForward() const;
 	/** Chi e' seduto in plancia (su questo computer). */
 	AEyeSurvivor* GetPilot() const { return bSeated ? Rider.Get() : nullptr; }

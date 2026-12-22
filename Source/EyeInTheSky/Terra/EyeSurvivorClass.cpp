@@ -272,7 +272,7 @@ void AEyeSurvivor::UseAbility()
 		if (S) { S->Play2D(TEXT("heal"), 0.9f, 1.f); }
 		break;
 	case EyeClass::Engineer:
-		for (int32 g = 0; g < NumGuns; ++g) { if (!Guns[g].bMelee) { Guns[g].Reserve = Guns[g].MaxReserve; } }
+		RefillAmmo();
 		GiveGrenades(2);
 		ShowMessage(TEXT("CASSA DI MUNIZIONI: TUTTO PIENO"), 1.5f);
 		if (S) { S->Play2D(TEXT("reload_mag"), 1.f, 0.8f); }

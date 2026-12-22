@@ -39,15 +39,141 @@ namespace
 	const FIntVector GDirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
 }
 
+// ----------------------------------------------------------------------
+// (Claude di Manu) LA MESH: rifatta da zero. Due grane (il cubetto e, se Fine = 4, i suoi 64 pezzi) e, per gli scafi grandi,
+// a tasselli. Le facce dei pezzi rotti vicine diventano rettangoli: un cubetto intero costa come prima.
+// ----------------------------------------------------------------------
+namespace
+{
+	FORCEINLINE uint64 PieceBit(int32 x, int32 y, int32 z) { return 1ull << (x + 4 * y + 16 * z); }
+	FORCEINLINE FIntVector CellOfPiece(const FIntVector& F) { return FIntVector(F.X >> 2, F.Y >> 2, F.Z >> 2); }
+	FORCEINLINE uint64 BitOfPiece(const FIntVector& F) { return PieceBit(F.X & 3, F.Y & 3, F.Z & 3); }
+
+	/** Lo strato i (0..3) lungo l'asse d, come 16 bit (u + 4v). */
+	uint32 Layer(uint64 M, int32 d, int32 i)
+	{
+		const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+		uint32 Out = 0;
+		int32 P[3];
+		P[d] = i;
+		for (P[v] = 0; P[v] < 4; ++P[v]) for (P[u] = 0; P[u] < 4; ++P[u]) { if (M & PieceBit(P[0], P[1], P[2])) { Out |= 1u << (P[u] + 4 * P[v]); } }
+		return Out;
+	}
+}
+
+void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const
+{
+	// un rettangolo di pezzi: da (u0,v0) grande (nu,nv), sul piano At (in pezzi) lungo d
+	auto Quad = [&](int32 d, int32 Sgn, float At, float u0, float v0, float nu, float nv, float Unit)
+	{
+		const int32 u = (d + 1) % 3, v = (d + 2) % 3;
+		const int32 V0 = B.V.Num();
+		FVector N = FVector::ZeroVector;
+		N[d] = Sgn;
+		// un filo di ombra sulle facce in basso: i cubetti si leggono meglio
+		FLinearColor VC = Cell.Color * (N.Z < 0.f ? 0.7f : (N.Z > 0.f ? 1.05f : 0.9f));
+		VC.A = Cell.Emissive;
+		for (int32 k = 0; k < 4; ++k)
+		{
+			FVector P;
+			P[d] = C[d] * Res + At * Unit;
+			P[u] = C[u] * Res + (u0 + ((k == 1 || k == 2) ? nu : 0.f)) * Unit;
+			P[v] = C[v] * Res + (v0 + (k >= 2 ? nv : 0.f)) * Unit;
+			B.V.Add(P);
+			B.N.Add(N);
+			B.C.Add(VC);
+			B.UV.Add(FVector2D(Cell.Pattern, 0.0));
+		}
+		if (Sgn > 0) { B.T.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+		else { B.T.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+	};
+	auto Rects = [&](int32 d, int32 Sgn, int32 At, uint32 M)
+	{
+		for (int32 v = 0; v < 4; ++v) for (int32 u = 0; u < 4; ++u)
+		{
+			if (!(M & (1u << (u + 4 * v)))) { continue; }
+			int32 nu = 1, nv = 1;
+			while (u + nu < 4 && (M & (1u << (u + nu + 4 * v)))) { ++nu; }
+			const uint32 Row = ((1u << nu) - 1) << u;
+			while (v + nv < 4 && ((M >> (4 * (v + nv))) & Row) == Row) { ++nv; }
+			for (int32 k = 0; k < nv; ++k) { M &= ~(Row << (4 * (v + k))); }
+			Quad(d, Sgn, At, u, v, nu, nv, Res * 0.25f);
+		}
+	};
+	const uint64 Mine = Fine > 1 ? MaskOf(C) : ~0ull;
+	for (const FIntVector& D : GDirs)
+	{
+		const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
+		const int32 Sgn = D.X + D.Y + D.Z;
+		const bool bNext = Cells.Contains(C + D);
+		const uint64 His = bNext ? (Fine > 1 ? MaskOf(C + D) : ~0ull) : 0ull;
+		if (Mine == ~0ull && His == ~0ull) { continue; }
+		if (Mine == ~0ull && His == 0ull) { Quad(d, Sgn, Sgn > 0 ? 1.f : 0.f, 0.f, 0.f, 1.f, 1.f, Res); continue; }
+		if (const uint32 M = Layer(Mine, d, Sgn > 0 ? 3 : 0) & ~Layer(His, d, Sgn > 0 ? 0 : 3)) { Rects(d, Sgn, Sgn > 0 ? 4 : 0, M); }
+	}
+	if (Mine == ~0ull) { return; }
+	// le facce dentro al cubetto rotto
+	for (int32 d = 0; d < 3; ++d) for (int32 i = 0; i < 3; ++i)
+	{
+		const uint32 A = Layer(Mine, d, i), Z = Layer(Mine, d, i + 1);
+		if (const uint32 M = A & ~Z) { Rects(d, 1, i + 1, M); }
+		if (const uint32 M = Z & ~A) { Rects(d, -1, i + 1, M); }
+	}
+}
+
+void UEyeBlockMesh::Fill(UProceduralMeshComponent* M, const FBuild& B) const
+{
+	M->ClearAllMeshSections();
+	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, TArray<FProcMeshTangent>(), false, false); }
+}
+
+void UEyeBlockMesh::Follow(UProceduralMeshComponent* T) const
+{
+	T->SetVisibility(GetVisibleFlag());
+	T->SetHiddenInGame(bHiddenInGame);
+	T->SetCastShadow(CastShadow);
+	T->SetMaterial(0, GetMaterial(0));
+	const TArray<float>& D = GetCustomPrimitiveData().Data;
+	for (int32 i = 0; i < D.Num(); ++i) { T->SetCustomPrimitiveDataFloat(i, D[i]); }
+}
+
+void UEyeBlockMesh::OnVisibilityChanged()
+{
+	Super::OnVisibilityChanged();
+	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetVisibility(GetVisibleFlag()); } }
+}
+
+void UEyeBlockMesh::OnHiddenInGameChanged()
+{
+	Super::OnHiddenInGameChanged();
+	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetHiddenInGame(bHiddenInGame); } }
+}
+
+void UEyeBlockMesh::SetMaterial(int32 Index, UMaterialInterface* Mat)
+{
+	Super::SetMaterial(Index, Mat);
+	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetMaterial(Index, Mat); } }
+}
+
+void UEyeBlockMesh::DestroyComponent(bool bPromoteChildren)
+{
+	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->DestroyComponent(); } }
+	Tiles.Reset();
+	TileAt.Reset();
+	Super::DestroyComponent(bPromoteChildren);
+}
+
+void UEyeBlockMesh::Touch(const FIntVector& C)
+{
+	if (!bTiled) { return; }
+	Dirty.Add(TileOf(C));
+	for (const FIntVector& D : GDirs) { Dirty.Add(TileOf(C + D)); }   // sul bordo cambia anche il vicino
+}
+
 void UEyeBlockMesh::Rebuild()
 {
 	bStale = false;
-	TArray<FVector> Verts;
-	TArray<int32> Tris;
-	TArray<FVector> Normals;
-	TArray<FVector2D> UVs;
-	TArray<FLinearColor> Colors;
-	Verts.Reserve(Cells.Num() * 8);
+	Dirty.Reset();
 	Lo = FIntVector(INT32_MAX);
 	Hi = FIntVector(INT32_MIN);
 	for (const TPair<FIntVector, FCell>& It : Cells)
@@ -55,75 +181,60 @@ void UEyeBlockMesh::Rebuild()
 		const FIntVector C = It.Key;
 		Lo = FIntVector(FMath::Min(Lo.X, C.X), FMath::Min(Lo.Y, C.Y), FMath::Min(Lo.Z, C.Z));
 		Hi = FIntVector(FMath::Max(Hi.X, C.X), FMath::Max(Hi.Y, C.Y), FMath::Max(Hi.Z, C.Z));
-		const FCell& Cell = It.Value;
-		for (const FIntVector& D : GDirs)
-		{
-			if (Cells.Contains(C + D)) { continue; }
-			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
-			const int32 u = (d + 1) % 3, v = (d + 2) % 3;
-			const int32 Sgn = D.X + D.Y + D.Z;
-			const int32 V0 = Verts.Num();
-			for (int32 k = 0; k < 4; ++k)
-			{
-				FVector P;
-				P[d] = C[d] + (Sgn > 0 ? 1 : 0);
-				P[u] = C[u] + ((k == 1 || k == 2) ? 1 : 0);
-				P[v] = C[v] + (k >= 2 ? 1 : 0);
-				Verts.Add(P * Res);
-				Normals.Add(FVector(D));
-				FLinearColor VC = Cell.Color;
-				// un filo di ombra sugli spigoli in basso: i cubetti si leggono meglio
-				VC *= (D.Z < 0) ? 0.7f : ((D.Z > 0) ? 1.05f : 0.9f);
-				VC.A = Cell.Emissive;
-				Colors.Add(VC);
-				UVs.Add(FVector2D(Cell.Pattern, 0.0));
-			}
-			if (Sgn > 0) { Tris.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
-			else { Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
-		}
+	}
+	// quanto e' grande il cubetto che si vede (M_VoxelShip, Tools/build_cubetti_mondo.py)
+	const float Shown = Fine > 1 ? PieceSize() : (Res <= 25.f ? Res : Res / FMath::RoundToFloat(Res / 12.5f));
+	SetCustomPrimitiveDataFloat(10, Shown);
+	bTiled = Cells.Num() >= TiledFrom || Tiles.Num() > 0;
+	if (!bTiled)
+	{
+		FBuild B;
+		B.V.Reserve(Cells.Num() * 8);
+		for (const TPair<FIntVector, FCell>& It : Cells) { Emit(It.Key, It.Value, B); }
+		Fill(this, B);
+		return;
 	}
 	ClearAllMeshSections();
-	if (Verts.Num())
+	TMap<FIntVector, FBuild> All;
+	for (const TPair<FIntVector, FCell>& It : Cells) { Emit(It.Key, It.Value, All.FindOrAdd(TileOf(It.Key))); }
+	for (const TPair<FIntVector, int32>& It : TileAt) { if (!All.Contains(It.Key) && Tiles[It.Value]) { Tiles[It.Value]->ClearAllMeshSections(); } }
+	for (const TPair<FIntVector, FBuild>& It : All)
 	{
-		CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false, false);
+		int32& I = TileAt.FindOrAdd(It.Key, -1);
+		if (I < 0)
+		{
+			UProceduralMeshComponent* T = NewObject<UProceduralMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+			T->SetupAttachment(this);
+			T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			T->bUseAsyncCooking = true;
+			T->bNeverDistanceCull = bNeverDistanceCull;
+			T->RegisterComponent();
+			I = Tiles.Add(T);
+		}
+		Follow(Tiles[I]);
+		Fill(Tiles[I], It.Value);
 	}
 }
 
-int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
+void UEyeBlockMesh::RebuildDirty()
 {
-	const FTransform& Xf = GetComponentTransform();
-	const FVector L = Xf.InverseTransformPosition(WorldPoint) / Res;
-	const float Sc = FMath::Max(Xf.GetScale3D().GetMax(), 0.01f);
-	const float R = FMath::Max(Radius / (Res * Sc), 0.8f);
-	TArray<FIntVector> Gone;
-	const int32 Ri = FMath::CeilToInt(R);
-	const FIntVector C(FMath::FloorToInt(L.X), FMath::FloorToInt(L.Y), FMath::FloorToInt(L.Z));
-	for (int32 z = -Ri; z <= Ri; ++z)
-	for (int32 y = -Ri; y <= Ri; ++y)
-	for (int32 x = -Ri; x <= Ri; ++x)
+	if (!bTiled) { Rebuild(); return; }
+	bStale = false;
+	const TSet<FIntVector> Now = MoveTemp(Dirty);
+	Dirty.Reset();
+	for (const FIntVector& K : Now)
 	{
-		const FIntVector K = C + FIntVector(x, y, z);
-		if (FVector(K.X + 0.5f - L.X, K.Y + 0.5f - L.Y, K.Z + 0.5f - L.Z).SizeSquared() <= R * R && Cells.Contains(K)) { Gone.Add(K); }
-	}
-	if (Gone.IsEmpty())
-	{
-		return 0;
-	}
-	AEyeTerraFX* FX = bFx ? AEyeTerraFX::Get(this) : nullptr;
-	int32 Shown = 0;
-	for (const FIntVector& K : Gone)
-	{
-		if (FX && Shown < 10 && (Shown == 0 || FMath::FRand() < 0.35f))
+		const int32* I = TileAt.Find(K);
+		if (!I || !Tiles[*I]) { continue; }
+		FBuild B;
+		const FIntVector O(K.X * TileCells, K.Y * TileCells, K.Z * TileCells);
+		for (int32 z = 0; z < TileCells; ++z) for (int32 y = 0; y < TileCells; ++y) for (int32 x = 0; x < TileCells; ++x)
 		{
-			++Shown;
-			const FVector W = Xf.TransformPosition((FVector(K) + 0.5f) * Res);
-			FX->Gib(W, (W - WorldPoint).GetSafeNormal() * FMath::FRandRange(250.f, 600.f) + FVector(0, 0, 300.f), FVector(Res * Sc * 1.5f), Cells[K].Color, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
+			const FIntVector C = O + FIntVector(x, y, z);
+			if (const FCell* Cell = Cells.Find(C)) { Emit(C, *Cell, B); }
 		}
-		Cells.Remove(K);
-		Worn.Remove(K);
+		Fill(Tiles[*I], B);
 	}
-	RebuildSoon();
-	return Gone.Num();
 }
 
 void UEyeBlockMesh::RebuildSoon()
@@ -132,15 +243,124 @@ void UEyeBlockMesh::RebuildSoon()
 	UWorld* W = GetWorld();
 	if (!W) { Rebuild(); return; }
 	bStale = true;
-	W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { if (bStale) { Rebuild(); } }));
+	W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { if (bStale) { RebuildDirty(); } }));
+}
+
+void UEyeBlockMesh::Bevel()
+{
+	if (Fine != 4) { return; }
+	for (const TPair<FIntVector, FCell>& It : Cells)
+	{
+		const FIntVector C = It.Key;
+		uint64 Off = 0;
+		for (int32 a = 0; a < 3; ++a)   // lo spigolo corre lungo a
+		{
+			const int32 b = (a + 1) % 3, c = (a + 2) % 3;
+			for (int32 sb = -1; sb <= 1; sb += 2) for (int32 sc = -1; sc <= 1; sc += 2)
+			{
+				FIntVector B(0), D(0);
+				B[b] = sb;
+				D[c] = sc;
+				if (Cells.Contains(C + B) || Cells.Contains(C + D) || Cells.Contains(C + B + D)) { continue; }
+				int32 P[3];
+				P[b] = sb > 0 ? 3 : 0;
+				P[c] = sc > 0 ? 3 : 0;
+				for (P[a] = 0; P[a] < 4; ++P[a]) { Off |= PieceBit(P[0], P[1], P[2]); }
+			}
+		}
+		if (Off) { Left.Add(C, MaskOf(C) & ~Off); }
+	}
+}
+
+bool UEyeBlockMesh::SolidAt(const FVector& L) const
+{
+	const float R = PieceSize();
+	const FIntVector F(FMath::FloorToInt(L.X / R), FMath::FloorToInt(L.Y / R), FMath::FloorToInt(L.Z / R));
+	if (Fine <= 1) { return Cells.Contains(F); }
+	const FIntVector C = CellOfPiece(F);
+	return Cells.Contains(C) && (MaskOf(C) & BitOfPiece(F)) != 0;
+}
+
+bool UEyeBlockMesh::TakePiece(const FIntVector& F)
+{
+	const FIntVector C = Fine > 1 ? CellOfPiece(F) : F;
+	if (!Cells.Contains(C)) { return false; }
+	if (Fine > 1)
+	{
+		uint64 M = MaskOf(C);
+		const uint64 Bit = BitOfPiece(F);
+		if (!(M & Bit)) { return false; }
+		M &= ~Bit;
+		if (M) { Left.Add(C, M); } else { Left.Remove(C); Cells.Remove(C); }
+	}
+	else { Cells.Remove(C); }
+	Worn.Remove(F);
+	Touch(C);
+	return true;
+}
+
+int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
+{
+	const FTransform& Xf = GetComponentTransform();
+	const float U = PieceSize();
+	const FVector L = Xf.InverseTransformPosition(WorldPoint) / U;   // in pezzi
+	const float Sc = FMath::Max(Xf.GetScale3D().GetMax(), 0.01f);
+	const float R = FMath::Max(Radius / (U * Sc), 0.8f), R2 = R * R;
+	const FIntVector A(FMath::FloorToInt((L.X - R) / Fine), FMath::FloorToInt((L.Y - R) / Fine), FMath::FloorToInt((L.Z - R) / Fine));
+	const FIntVector Z(FMath::FloorToInt((L.X + R) / Fine), FMath::FloorToInt((L.Y + R) / Fine), FMath::FloorToInt((L.Z + R) / Fine));
+	AEyeTerraFX* FX = bFx ? AEyeTerraFX::Get(this) : nullptr;
+	int32 Shown = 0, Gone = 0;
+	auto Fly = [&](const FVector& Piece, const FLinearColor& Col)
+	{
+		if (!FX || Shown >= 14 || (Shown > 0 && FMath::FRand() > 0.35f)) { return; }
+		++Shown;
+		const FVector W = Xf.TransformPosition((Piece + 0.5f) * U);
+		FX->Gib(W, (W - WorldPoint).GetSafeNormal() * FMath::FRandRange(250.f, 600.f) + FVector(0, 0, 300.f), FVector(U * Sc * (Fine > 1 ? 1.f : 1.5f)), Col, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
+	};
+	for (int32 z = A.Z; z <= Z.Z; ++z) for (int32 y = A.Y; y <= Z.Y; ++y) for (int32 x = A.X; x <= Z.X; ++x)
+	{
+		const FIntVector C(x, y, z);
+		const FCell* Cell = Cells.Find(C);
+		if (!Cell) { continue; }
+		const FLinearColor Col = Cell->Color;
+		if (Fine <= 1)
+		{
+			if ((FVector(C) + 0.5f - L).SizeSquared() > R2) { continue; }
+			Fly(FVector(C), Col);
+			Cells.Remove(C);
+			Worn.Remove(C);
+			Touch(C);
+			++Gone;
+			continue;
+		}
+		const uint64 Was = MaskOf(C);
+		uint64 M = Was;
+		for (int32 k = 0; k < 64; ++k)
+		{
+			if (!(Was & (1ull << k))) { continue; }
+			const FIntVector F(x * 4 + (k & 3), y * 4 + ((k >> 2) & 3), z * 4 + (k >> 4));
+			if ((FVector(F) + 0.5f - L).SizeSquared() > R2) { continue; }
+			M &= ~(1ull << k);
+			Worn.Remove(F);
+			++Gone;
+			Fly(FVector(F), Col);
+		}
+		if (M == Was) { continue; }
+		if (M) { Left.Add(C, M); } else { Left.Remove(C); Cells.Remove(C); }
+		Touch(C);
+	}
+	if (Gone) { RebuildSoon(); }
+	return Gone;
 }
 
 int32 UEyeBlockMesh::HitCell(const FVector& WorldPoint, float Damage, float Tough, bool bFx, FVector& OutCenter)
 {
 	const FTransform& Xf = GetComponentTransform();
-	const FVector L = Xf.InverseTransformPosition(WorldPoint) / Res;
+	const float U = PieceSize();
+	const FVector L = Xf.InverseTransformPosition(WorldPoint) / U;
 	FIntVector K(FMath::FloorToInt(L.X), FMath::FloorToInt(L.Y), FMath::FloorToInt(L.Z));
-	if (!Cells.Contains(K))
+	auto Has = [&](const FIntVector& F) { return SolidAt((FVector(F) + 0.5f) * U); };
+	if (!Has(K))
 	{
 		// il colpo e' sul bordo: il cubetto piu' vicino, se tocca quasi
 		const FIntVector C = K;
@@ -151,31 +371,30 @@ int32 UEyeBlockMesh::HitCell(const FVector& WorldPoint, float Damage, float Toug
 		for (int32 x = -1; x <= 1; ++x)
 		{
 			const FIntVector N = C + FIntVector(x, y, z);
-			if (!Cells.Contains(N)) { continue; }
+			if (!Has(N)) { continue; }
 			const float D = FMath::Max3(FMath::Abs(N.X + 0.5f - L.X), FMath::Abs(N.Y + 0.5f - L.Y), FMath::Abs(N.Z + 0.5f - L.Z));
 			if (D < Best) { Best = D; K = N; bFound = true; }
 		}
 		if (!bFound) { return -1; }
 	}
-	OutCenter = Xf.TransformPosition((FVector(K) + 0.5f) * Res);
+	OutCenter = Xf.TransformPosition((FVector(K) + 0.5f) * U);
 	const float Sc = FMath::Max(Xf.GetScale3D().GetMax(), 0.01f);
-	const FLinearColor Col = Cells[K].Color;
+	const FLinearColor Col = Cells[Fine > 1 ? CellOfPiece(K) : K].Color;
 	AEyeTerraFX* FX = bFx ? AEyeTerraFX::Get(this) : nullptr;
 	float& W = Worn.FindOrAdd(K);
 	W += Damage;
 	if (W < Tough)
 	{
 		// regge: schegge del suo colore, tante quanto e' rovinato
-		if (FX) { FX->Debris(WorldPoint, Col, 2 + FMath::RoundToInt(4.f * W / Tough), (WorldPoint - OutCenter).GetSafeNormal() * 400.f, 350.f, FMath::Clamp(Res * Sc * 0.05f, 4.f, 22.f)); }
+		if (FX) { FX->Debris(WorldPoint, Col, 2 + FMath::RoundToInt(4.f * W / Tough), (WorldPoint - OutCenter).GetSafeNormal() * 400.f, 350.f, FMath::Clamp(U * Sc * 0.05f, 4.f, 22.f)); }
 		return 0;
 	}
-	Worn.Remove(K);
-	Cells.Remove(K);
+	TakePiece(K);
 	if (FX)
 	{
 		// si stacca UN cubetto: cade intero, con le sue briciole
-		FX->Gib(OutCenter, (WorldPoint - OutCenter).GetSafeNormal() * FMath::FRandRange(250.f, 500.f) + FVector(0, 0, 200.f), FVector(Res * Sc * 0.9f), Col, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
-		FX->Debris(WorldPoint, Col, 8, FVector::ZeroVector, 700.f, FMath::Clamp(Res * Sc * 0.08f, 6.f, 34.f));
+		FX->Gib(OutCenter, (WorldPoint - OutCenter).GetSafeNormal() * FMath::FRandRange(250.f, 500.f) + FVector(0, 0, 200.f), FVector(U * Sc * 0.9f), Col, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
+		FX->Debris(WorldPoint, Col, 8, FVector::ZeroVector, 700.f, FMath::Clamp(U * Sc * 0.08f, 6.f, 34.f));
 	}
 	RebuildSoon();
 	return 1;
@@ -190,37 +409,62 @@ bool UEyeBlockMesh::Ray(const FVector& Start, const FVector& Dir, float MaxDist,
 	// nello spazio della mesh, in cubetti
 	const FTransform& Xf = GetComponentTransform();
 	const FVector S = Xf.InverseTransformPosition(Start) / Res;
-	const FVector E = Xf.InverseTransformPosition(Start + Dir * MaxDist) / Res;
-	const FVector D = E - S;
-	const float Len = D.Size();
-	if (Len < KINDA_SMALL_NUMBER)
-	{
-		return false;
-	}
+	const FVector D = Xf.InverseTransformPosition(Start + Dir * MaxDist) / Res - S;
+	if (D.SizeSquared() < KINDA_SMALL_NUMBER) { return false; }
 	// prima: tocca l'ingombro?
-	float T0 = 0.f, T1 = 1.f;
+	double T0 = 0.0, T1 = 1.0;
 	for (int32 a = 0; a < 3; ++a)
 	{
-		const float L = Lo[a] - 0.5f, H = Hi[a] + 1.5f;
-		if (FMath::Abs(D[a]) < 1e-6f) { if (S[a] < L || S[a] > H) { return false; } continue; }
-		float Ta = (L - S[a]) / D[a], Tb = (H - S[a]) / D[a];
+		const double L = Lo[a], H = Hi[a] + 1.0;
+		if (FMath::Abs(D[a]) < 1e-9) { if (S[a] < L || S[a] > H) { return false; } continue; }
+		double Ta = (L - S[a]) / D[a], Tb = (H - S[a]) / D[a];
 		if (Ta > Tb) { Swap(Ta, Tb); }
 		T0 = FMath::Max(T0, Ta);
 		T1 = FMath::Min(T1, Tb);
 		if (T0 > T1) { return false; }
 	}
-	// poi a passetti di mezzo cubetto (al massimo 600)
-	const float Step = FMath::Max(0.45f / Len, (T1 - T0) / 600.f);
-	for (float T = T0; T <= T1; T += Step)
+	// poi casella per casella, senza saltarne (la griglia e' G caselle per cubetto); ritorna il T del primo pieno
+	auto March = [&S, &D](double From, double To, int32 G, int32 MaxSteps, TFunctionRef<bool(const FIntVector&, double, double)> Hit)
 	{
-		const FVector Q = S + D * T;
-		if (Cells.Contains(FIntVector(FMath::FloorToInt(Q.X), FMath::FloorToInt(Q.Y), FMath::FloorToInt(Q.Z))))
+		const double Eps = 1e-9;
+		FIntVector C;
+		double Next[3], Inc[3];
+		int32 St[3];
+		for (int32 a = 0; a < 3; ++a)
 		{
-			OutDist = T * MaxDist;
-			return true;
+			const double P = (S[a] + D[a] * (From + Eps)) * G, V = D[a] * G;
+			C[a] = FMath::FloorToInt(P);
+			St[a] = V > 0.0 ? 1 : -1;
+			Inc[a] = FMath::Abs(V) < 1e-12 ? 1e30 : 1.0 / FMath::Abs(V);
+			Next[a] = FMath::Abs(V) < 1e-12 ? 1e30 : From + (V > 0.0 ? (C[a] + 1 - P) : (P - C[a])) * Inc[a];
 		}
-	}
-	return false;
+		double T = From;
+		for (int32 n = 0; n < MaxSteps && T <= To; ++n)
+		{
+			const int32 a = Next[0] < Next[1] ? (Next[0] < Next[2] ? 0 : 2) : (Next[1] < Next[2] ? 1 : 2);
+			if (Hit(C, T, Next[a])) { return true; }
+			T = Next[a];
+			Next[a] += Inc[a];
+			C[a] += St[a];
+		}
+		return false;
+	};
+	double Found = -1.0;
+	March(T0, T1, 1, 6000, [&](const FIntVector& C, double Ta, double Tb)
+	{
+		if (!Cells.Contains(C)) { return false; }
+		const uint64 M = Fine > 1 ? MaskOf(C) : ~0ull;
+		if (M == ~0ull) { Found = Ta; return true; }
+		return March(Ta, Tb, 4, 14, [&](const FIntVector& F, double Tp, double)
+		{
+			if (CellOfPiece(F) != C || !(M & BitOfPiece(F))) { return false; }
+			Found = Tp;
+			return true;
+		});
+	});
+	if (Found < 0.0) { return false; }
+	OutDist = Found * MaxDist;
+	return true;
 }
 
 void UEyeBlockMesh::Brighten(float Mul, float Floor, float GlowFloor)

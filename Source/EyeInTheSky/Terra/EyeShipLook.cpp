@@ -188,6 +188,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		M->RegisterComponent();
 		AddInstanceComponent(M);
 		if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { M->SetMaterial(0, SM); } else { M->SetMaterial(0, VW->GetVoxelMaterial()); }
+		M->SetCustomPrimitiveDataFloat(11, 1.f);   // cubetti da 6 cm, come la nave
 		VW->BuildCellMesh(Sh, FIntVector::ZeroValue, M);
 		FLookPart& I = LookInfo.AddDefaulted_GetRef();
 		I.Comp = LookParts.Add(M);

@@ -359,6 +359,8 @@ private:
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);
 	/** Nella mappa: il pannello della GUERRA GALATTICA (pianeti, citta', offensive, ordini). Vero = occupa lo schermo. */
 	bool DrawWarPanel(class AEyeSurvivor* P, int32 Planet);
+	/** (Claude di Manu) Il tabellone della conquista (Terra/EyeWarMap.cpp). */
+	bool DrawWarMap(class AEyeSurvivor* P, int32 Planet);
 	int32 WarMapPage = 0;      // 0 il globo, 1 la galassia
 	int32 WarMapCity = -1;     // la citta' scelta sulla mappa della guerra
 	// la mappa 3D (Terra/EyePlanetMap)

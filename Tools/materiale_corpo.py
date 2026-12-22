@@ -2,7 +2,7 @@
 #
 # Dati nei punti: colore = radice del colore, alfa = quanto brilla; UV0 = (ruvidezza, metallo); UV1.x = quanto prende la tinta;
 # UV2 = il posto sulla faccia contato in cubetti (Tools/cubetti_blender.py). Dalla UV2 il materiale disegna ogni cubetto:
-# lo spigolo smussato che prende la luce, un tono diverso ognuno, e IL CODICE che scende lungo le colonne (parametro Codice).
+# lo spigolo smussato che prende la luce, un tono diverso ognuno, e IL CODICE che scende lungo le colonne (quanto: MPC_Planet "Codice").
 # Dati per pezzo (tutti zero = com'e'): istanze (folla) PerInstanceCustomData 0..4, componenti normali CustomPrimitiveData 0..4:
 #   0-2 la tinta (0,0,0 = nessuna), 3 quanto e' spento (caduti: anche il codice si ferma), 4 il lampo del colpo.
 # Si curva col pianeta come gli altri (MPC_Planet "Curve").
@@ -61,8 +61,12 @@ float3 c = VC.rgb * VC.rgb; float sp = saturate(D.w - floor(D.w / 10.0) * 10.0);
 c *= lerp(float3(1, 1, 1), D.rgb, TM.x);
 float3 v = c / max(max(c.r, max(c.g, c.b)), 1e-3);
 float g = dot(v, 0.3333); v = saturate(lerp(g.xxx, v, 1.7));
-float3 cod = (v * 0.55 + c * 1.6) * Q.w * COD * (1.0 - sp);
-return c * VA * 14.0 * (1.0 - sp) * lerp(1.0, lerp(0.55, 1.05, Q.x), Q.y) + cod + float3(1.0, 0.35, 0.1) * la * 2.0;"""
+float3 cod = (v * 0.35 + c * 1.6) * Q.w * COD * (1.0 - sp);
+// le parti accese: ogni cubetto la sua luce, coi solchi bui; e una luce forte non diventa una macchia bianca (sopra 1 si comprime)
+float3 E = c * VA * 14.0 * (1.0 - sp);
+float forte = max(E.r, max(E.g, E.b));
+E *= (forte > 1.0 ? (1.0 + 1.6 * (1.0 - exp(-(forte - 1.0) * 0.45))) / forte : 1.0);
+return E * lerp(1.0, (0.62 + 0.45 * Q.z) * lerp(0.18, 1.05, Q.x), Q.y) + cod + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 
 
 def materiale():
@@ -97,7 +101,7 @@ def materiale():
     q = (cus(CUBO, 4, U=(uv[2], ""), T=(n("Time"), ""), RND=(n("PerInstanceRandom"), "")), "")
     P = unreal.MaterialProperty
     base = cus(BASE, 3, VC=(vc, ""), D=d, TM=(uv[1], ""), Q=q)
-    luce = cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TM=(uv[1], ""), Q=q, COD=(n("ScalarParameter", parameter_name="Codice", default_value=1.0), ""))
+    luce = cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TM=(uv[1], ""), Q=q, COD=(n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Codice"), ""))
     for e, p in ((base, P.MP_BASE_COLOR), (luce, P.MP_EMISSIVE_COLOR), (cus("return saturate(U.x);", 1, U=(uv[0], "")), P.MP_ROUGHNESS),
                  (cus("return saturate(1.0 - U.y);", 1, U=(uv[0], "")), P.MP_METALLIC),
                  (cus(NORMALE, 3, U=(uv[2], ""), P=(pos, ""), N=(n("VertexNormalWS"), "")), P.MP_NORMAL)):

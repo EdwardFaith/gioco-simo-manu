@@ -1,19 +1,23 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeConquest.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeWar.h"
 
 namespace EyeItems
 {
 	using namespace EyeTerra;
 
 	static const FItemInfo GItems[Num] = {
-		{ TEXT("ROTTAMI"),   FLinearColor(0.55f, 0.32f, 0.2f),  0.5f, 3 },
-		{ TEXT("LEGNO"),     FLinearColor(0.45f, 0.27f, 0.12f), 0.5f, 2 },
-		{ TEXT("PIETRA"),    FLinearColor(0.55f, 0.53f, 0.5f),  0.8f, 1 },
-		{ TEXT("ORO"),       FLinearColor(1.f, 0.75f, 0.2f),    0.5f, 18 },
-		{ TEXT("CIRCUITI"),  FLinearColor(0.3f, 0.9f, 0.5f),    0.2f, 14 },
-		{ TEXT("POLVERE"),   FLinearColor(0.4f, 0.4f, 0.42f),   0.2f, 5 },
-		{ TEXT("SPORE"),     FLinearColor(0.6f, 1.f, 0.4f),     0.1f, 4 },
-		{ TEXT("CRISTALLI"), FLinearColor(0.55f, 0.85f, 1.f),   0.2f, 40 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		// (gli altri materiali: solo come misura nei prezzi scritti sotto, si vedono sempre come RISORSE)
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
+		{ TEXT("RISORSE"),   FLinearColor(1.f, 0.72f, 0.25f),  0.f, 1 },
 		{ TEXT("SIRINGHE"),  FLinearColor(0.4f, 0.8f, 1.f),     0.3f, 30 },
 		{ TEXT("DENTI"),     FLinearColor(1.f, 0.9f, 0.6f),     0.f,  1 },
 	};
@@ -23,6 +27,25 @@ namespace EyeItems
 		return GItems[FMath::Clamp(Item, 0, Num - 1)];
 	}
 
+	int32 GoodsValue(int32 Item)
+	{
+		switch (Item)
+		{
+		case Gold: return 4;
+		case Circuits: return 3;
+		case Crystals: return 5;
+		default: return IsMaterial(Item) ? 1 : 0;
+		}
+	}
+
+	/** Tutti i materiali di un elenco diventano una voce sola: RISORSE. */
+	static void Collapse(TArray<FStack>& L)
+	{
+		int32 G = 0;
+		for (int32 i = L.Num() - 1; i >= 0; --i) { if (IsMaterial(L[i].Item)) { G += L[i].Count * GoodsValue(L[i].Item); L.RemoveAt(i); } }
+		if (G > 0) { L.Insert({ Scrap, G }, 0); }
+	}
+
 	// ------------------------------------------------------------------
 	const FRecipe& Recipe(int32 R)
 	{
@@ -30,7 +53,7 @@ namespace EyeItems
 		if (G.Num() == 0)
 		{
 			G.SetNum(R_Num);
-			auto Set = [](FRecipe& X, const TCHAR* N, const TCHAR* D, ERecipeKind K, TArray<FStack> C) { X.Name = N; X.Desc = D; X.Kind = K; X.Cost = MoveTemp(C); };
+			auto Set = [](FRecipe& X, const TCHAR* N, const TCHAR* D, ERecipeKind K, TArray<FStack> C) { X.Name = N; X.Desc = D; X.Kind = K; X.Cost = MoveTemp(C); Collapse(X.Cost); };
 			Set(G[R_PistolAmmo], TEXT("12 COLPI RIVOLTELLA"), TEXT("Bossoli rifatti a mano."), ERecipeKind::Ammo, { { Scrap, 2 }, { Powder, 1 } });
 			Set(G[R_Shells], TEXT("8 CARTUCCE"), TEXT("Pallettoni di chiodi."), ERecipeKind::Ammo, { { Scrap, 2 }, { Powder, 2 } });
 			Set(G[R_RifleAmmo], TEXT("30 COLPI MITRA"), TEXT("Un caricatore intero."), ERecipeKind::Ammo, { { Scrap, 3 }, { Powder, 2 } });
@@ -130,7 +153,7 @@ namespace EyeItems
 		if (G.Num() == 0)
 		{
 			G.SetNum(B_Num);
-			auto Set = [](FBlueprint& X, const TCHAR* N, const TCHAR* D, uint8 Bl, TArray<FStack> C) { X.Name = N; X.Desc = D; X.Block = Bl; X.Cost = MoveTemp(C); };
+			auto Set = [](FBlueprint& X, const TCHAR* N, const TCHAR* D, uint8 Bl, TArray<FStack> C) { X.Name = N; X.Desc = D; X.Block = Bl; X.Cost = MoveTemp(C); Collapse(X.Cost); };
 			Set(G[B_StoneBlock], TEXT("BLOCCO DI PIETRA"), TEXT("Muri che reggono."), Concrete, { { Stone, 1 } });
 			Set(G[B_PlankBlock], TEXT("ASSE DI LEGNO"), TEXT("Pavimenti, tetti, scale."), Plank, { { Wood, 1 } });
 			Set(G[B_MetalBlock], TEXT("LAMIERA"), TEXT("Dura da rompere."), ScrapWall, { { Scrap, 1 } });
@@ -138,7 +161,7 @@ namespace EyeItems
 			Set(G[B_GlassBlock], TEXT("VETRO"), TEXT("Finestre."), GlassDark, { { Stone, 2 } });
 			Set(G[B_Campfire], TEXT("FALO'"), TEXT("Scalda e cura [F]."), 0, { { Wood, 6 }, { Stone, 4 } });
 			Set(G[B_Bed], TEXT("LETTO"), TEXT("Rinasci qui. Dormi fino all'alba [F]."), 0, { { Wood, 10 }, { Scrap, 4 } });
-			Set(G[B_Chest], TEXT("BAULE"), TEXT("Lascia qui lo zaino [F]."), 0, { { Wood, 8 } });
+			Set(G[B_Chest], TEXT("CASSA DI MUNIZIONI"), TEXT("Riempie tutte le armi [F]."), 0, { { Wood, 8 } });
 			Set(G[B_Turret], TEXT("TORRETTA"), TEXT("Spara a chi si avvicina."), 0, { { Scrap, 25 }, { Circuits, 4 }, { Powder, 5 } });
 			Set(G[B_Shipyard], TEXT("CANTIERE DELLA NAVE"), TEXT("Qui costruirai la nave per andartene."), 0, { { Scrap, 40 }, { Stone, 30 }, { Wood, 20 } });
 			Set(G[B_ConcreteBlock], TEXT("CEMENTO ARMATO"), TEXT("Muri da bunker: reggono le granate."), ConcreteDark, { { Stone, 2 } });
@@ -168,46 +191,9 @@ namespace EyeItems
 			C.Add({ { Circuits, 14 }, { Wood, 25 }, { Scrap, 25 } });
 			C.Add({ { Gold, 18 }, { Crystals, 6 }, { Scrap, 35 } });
 			C.Add({ { Crystals, 20 } });
+			for (TArray<FStack>& L : C) { Collapse(L); }
 		}
 		return C[FMath::Clamp(S, 0, ShipStages - 1)];
-	}
-
-	// ------------------------------------------------------------------
-	bool YieldOfBlock(uint8 B, FStack& Out, uint32 Rand)
-	{
-		const float R = (Rand & 0xFFFF) / 65535.f;
-		switch (B & ~BloodFlag)
-		{
-		case Rock: case DarkRock: case Concrete: case ConcreteDark: case Brick: case Rubble: case Tile: case Asphalt:
-		case Marble: case TileWhite: case Bone:
-			Out = { Stone, 1 }; return true;
-		case RustMetal: case ScrapWall: case Rail:
-			Out = { Scrap, 1 }; return true;
-		case Steel: case Hull:
-			Out = { Scrap, 2 }; return true;
-		case Bark: case Plank:
-			Out = { Wood, 1 }; return true;
-		case EyeTerra::Gold: case IrisGold: case HaloGold:
-			Out = { Gold, 1 }; return true;
-		case FungusCap: case FungusGlow: case PaleCap: case JellyGlow: case Moss: case Coral:
-			Out = { Spores, 1 }; return R < 0.7f;
-		case EyeWhite: case Iris: case Pupil: case Flesh: case FleshDark: case Vein:
-			Out = { Spores, 1 }; return R < 0.3f;
-		case Ember: case Scorched:
-			Out = { Powder, 1 }; return R < 0.5f;
-		case Ash:
-			Out = { Powder, 1 }; return R < 0.08f;
-		case GoodsRed: case GoodsYellow: case GoodsBlue:   // casse di merce: rottami
-			Out = { Scrap, 1 }; return true;
-		case Electronics: case ConsoleLit: case WindowLit:
-			Out = { Circuits, 1 }; return R < 0.6f;
-		case Crystal:
-			Out = { Crystals, 1 }; return true;
-		case Cloth:
-			Out = { Wood, 1 }; return R < 0.3f;
-		default:
-			return false;
-		}
 	}
 
 	// ------------------------------------------------------------------
@@ -250,6 +236,7 @@ namespace EyeItems
 			if (Out.Num() == 0) { Add(Scrap, 2); }
 			break;
 		}
+		Collapse(Out);   // il bottino va alla fazione
 	}
 
 	FString Describe(const TArray<FStack>& Stacks)
@@ -271,8 +258,23 @@ namespace EyeItems
 		return W;
 	}
 
+	// LE RISORSE sono della fazione: qui si leggono, si spendono e ci si porta il bottino (senza guerra, le prove: quelle dello zaino)
+	static AEyeSurvivor* WithWar(const FInventory& I) { AEyeSurvivor* P = I.Owner.Get(); return P && EyeConquest::IsRunning(P) ? P : nullptr; }
+
+	int32 FInventory::Get(int32 Item) const
+	{
+		if (Item == Scrap) { if (const AEyeSurvivor* P = WithWar(*this)) { return EyeConquest::GoodsOf(P, P->GetFaction()); } }
+		return (Item >= 0 && Item < Num) ? Count[Item] : 0;
+	}
+
 	int32 FInventory::Add(int32 Item, int32 N)
 	{
+		if (IsMaterial(Item) && N > 0)
+		{
+			const int32 G = N * GoodsValue(Item);
+			if (AEyeSurvivor* P = WithWar(*this)) { AEyeWar::AddGoods(P, G); } else { Count[Scrap] += G; }
+			return N;
+		}
 		if (Item < 0 || Item >= Num || N <= 0)
 		{
 			return 0;
@@ -317,16 +319,17 @@ namespace EyeItems
 		{
 			return false;
 		}
-		for (const FStack& S : Cost) { Count[S.Item] -= S.Count; }
+		for (const FStack& S : Cost) { Take(S.Item, S.Count); }
 		return true;
 	}
 
 	bool FInventory::Take(int32 Item, int32 N)
 	{
-		if (Get(Item) < N)
+		if (N <= 0 || Get(Item) < N)
 		{
 			return false;
 		}
+		if (Item == Scrap) { if (AEyeSurvivor* P = WithWar(*this)) { AEyeWar::AddGoods(P, -N); return true; } }
 		Count[Item] -= N;
 		return true;
 	}
@@ -367,13 +370,10 @@ namespace EyeItems
 			Sp(TEXT("8 CARTUCCE"), EOffer::Shells, 8, 16);
 			Sp(TEXT("30 COLPI MITRA"), EOffer::RifleAmmo, 30, 22);
 			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 30);
-			It(Powder, 3, 18);
 			Sp(TEXT("FUCILE DI PRECISIONE"), EOffer::Sniper, 1, 260);
 			break;
 		case 1:   // sopravvissuti: medicine
 			It(Medkit, 1, 30);
-			It(Spores, 3, 12);
-			It(Wood, 5, 8);
 			break;
 		case 2:   // l'armaiolo della metro
 			Sp(TEXT("FUCILE DI PRECISIONE"), EOffer::Sniper, 1, 200);
@@ -384,26 +384,22 @@ namespace EyeItems
 			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 22);
 			Sp(TEXT("CORAZZA DI LAMIERA"), EOffer::Armor, 1, 150);
 			break;
-		case 3:   // l'elettricista: circuiti, cristalli
-			It(Circuits, 2, 30);
-			It(Crystals, 1, 45);
-			It(Gold, 2, 30);
-			It(Scrap, 10, 15);
+		case 3:   // l'elettricista
+			It(Medkit, 1, 28);
+			Sp(TEXT("30 COLPI MITRA"), EOffer::RifleAmmo, 30, 18);
+			Sp(TEXT("5 COLPI DI PRECISIONE"), EOffer::SniperAmmo, 5, 22);
+			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 24);
 			break;
 		case 5:   // (Claude di Simo) il mercante spaziale delle basi in orbita: ripara la nave-casa, pezzi per la nave
 			Sp(TEXT("RIPARA LO SCAFO (+40)"), EOffer::ShipRepair, 40, 35);
 			Sp(TEXT("SCAFO COME NUOVO (+100)"), EOffer::ShipRepair, 100, 75);
-			It(Scrap, 15, 18);
-			It(Circuits, 3, 40);
-			It(Crystals, 2, 80);
 			Sp(TEXT("30 COLPI MITRA"), EOffer::RifleAmmo, 30, 16);
 			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 22);
 			break;
 		default:  // il bottegaio
 			It(Medkit, 1, 26);
-			It(Wood, 10, 14);
-			It(Stone, 10, 10);
-			It(Powder, 2, 12);
+			Sp(TEXT("12 COLPI RIVOLTELLA"), EOffer::PistolAmmo, 12, 12);
+			Sp(TEXT("8 CARTUCCE"), EOffer::Shells, 8, 14);
 			break;
 		}
 		if (Scale != 1.f)

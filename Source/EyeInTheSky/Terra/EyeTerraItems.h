@@ -9,11 +9,13 @@
 
 #include "CoreMinimal.h"
 
+class AEyeSurvivor;
+
 namespace EyeItems
 {
 	enum EItem : uint8
 	{
-		Scrap,      // rottami (metallo)
+		Scrap,      // (Claude di Manu) LE RISORSE DI GUERRA della fazione: tutti i materiali valgono in queste (FInventory)
 		Wood,       // legno
 		Stone,      // pietra
 		Gold,       // oro
@@ -35,6 +37,10 @@ namespace EyeItems
 	};
 
 	EYEINTHESKY_API const FItemInfo& Info(int32 Item);
+	/** (Claude di Manu) I materiali di una volta (rottami, legno, cristalli...) non si raccolgono piu' a mano: ogni prezzo e ogni
+	 *  bottino e' in RISORSE DI GUERRA, il mucchio comune della fazione (Terra/EyeRisiko.cpp). Quante ne vale uno. */
+	inline bool IsMaterial(int32 Item) { return Item >= 0 && Item <= Crystals; }
+	EYEINTHESKY_API int32 GoodsValue(int32 Item);
 
 	/** Una quantita' di una cosa. */
 	struct FStack
@@ -111,11 +117,6 @@ namespace EyeItems
 	EYEINTHESKY_API const TArray<FStack>& ShipStageCost(int32 S);
 
 	// ------------------------------------------------------------------
-	// Cosa lascia un blocco rotto (col piccone o a colpi)
-	// ------------------------------------------------------------------
-	EYEINTHESKY_API bool YieldOfBlock(uint8 Block, FStack& Out, uint32 Rand);
-
-	// ------------------------------------------------------------------
 	// Le casse
 	// ------------------------------------------------------------------
 	enum class ELoot : uint8 { City, Bandit, Military, Celestial, Civil, Metro };
@@ -132,7 +133,9 @@ namespace EyeItems
 		int32 Count[Num] = {};
 		float Capacity = 80.f;   // kg
 
-		int32 Get(int32 Item) const { return (Item >= 0 && Item < Num) ? Count[Item] : 0; }
+		/** Di chi e' lo zaino: le risorse sono quelle della sua fazione. */
+		TWeakObjectPtr<AEyeSurvivor> Owner;
+		int32 Get(int32 Item) const;
 		float Weight() const;
 		/** Aggiunge quanto ci sta: ritorna quanti ne ha presi. */
 		int32 Add(int32 Item, int32 N);
