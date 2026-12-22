@@ -42,6 +42,8 @@
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "UnrealClient.h"
@@ -300,6 +302,68 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.BloomThreshold = 1.65f;
 }
 
+// ----------------------------------------------------------------------
+// (Claude di Manu) IL FILTRO: una mano di colore uguale su tutto, per amalgamare modelli vecchi e nuovi. Si sceglie dalle
+// opzioni o con F8; -EyeFiltro=N per le prove
+// ----------------------------------------------------------------------
+const TCHAR* AEyeTerraDirector::FilterName(int32 I)
+{
+	static const TCHAR* N[NumFilters] = { TEXT("NESSUNO"), TEXT("CUBETTI"), TEXT("CUBETTI E CODICE"), TEXT("CODICE PIENO"), TEXT("FUMETTO"), TEXT("CINEMA") };
+	return N[FMath::Clamp(I, 0, NumFilters - 1)];
+}
+
+static int32 GEyeFilter = -1;
+
+int32 AEyeTerraDirector::GetFilter()
+{
+	if (GEyeFilter < 0)
+	{
+		GEyeFilter = 0;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("EyeFiltro="), GEyeFilter)) { if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Filtro"), GEyeFilter, GGameUserSettingsIni); } }
+		GEyeFilter = FMath::Clamp(GEyeFilter, 0, NumFilters - 1);
+	}
+	return GEyeFilter;
+}
+
+void AEyeTerraDirector::SetFilter(int32 I, bool bSave)
+{
+	GEyeFilter = ((I % NumFilters) + NumFilters) % NumFilters;
+	if (bSave && GConfig) { GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("Filtro"), GEyeFilter, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
+}
+
+void AEyeTerraDirector::UpdateFilter(AEyeSurvivor* Player)
+{
+	APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (PC && PC->IsLocalController() && PC->WasInputKeyJustPressed(EKeys::F8))
+	{
+		SetFilter(GetFilter() + 1, true);
+		Player->ShowMessage(FString::Printf(TEXT("FILTRO: %s"), FilterName(GetFilter())), 2.f);
+	}
+	const int32 Want = GetFilter();
+	if (Want == 0 && !FilterMat) { return; }
+	if (!FilterMat)
+	{
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Filtro.M_Filtro"));
+		if (!M) { GEyeFilter = 0; return; }
+		FilterMat = UMaterialInstanceDynamic::Create(M, this);
+	}
+	if (Want != FilterOn)
+	{
+		// spento non costa niente: esce proprio dalla lista degli effetti
+		if (FilterOn == 0) { Post->Settings.AddBlendable(FilterMat, 1.f); }
+		if (Want == 0) { Post->Settings.RemoveBlendable(FilterMat); }
+		FilterOn = Want;
+		FilterMat->SetScalarParameterValue(TEXT("Mode"), (float)Want);
+	}
+	if (FilterOn == 0) { return; }
+	int32 SX = 1920, SY = 1080;
+	float Fov = 90.f;
+	if (PC) { PC->GetViewportSize(SX, SY); if (PC->PlayerCameraManager) { Fov = PC->PlayerCameraManager->GetFOVAngle(); } }
+	FilterMat->SetScalarParameterValue(TEXT("PixelAngle"), 2.f * FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) / FMath::Max(640, SX));
+	const int32 F = Player ? (int32)Player->GetFaction() : 0;
+	FilterMat->SetVectorParameterValue(TEXT("Glow"), F == 0 ? FLinearColor(1.f, 0.22f, 0.10f) : (F == 1 ? FLinearColor(1.f, 0.74f, 0.22f) : FLinearColor(0.25f, 1.f, 0.42f)));
+}
+
 void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze)
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -471,6 +535,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 1.05f, Hl, Hl * 0.6f), 0.45f) * 0.6f;
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
+		UpdateFilter(Player);
 	}
 	Fog->SetFogDensity(Density);
 	Fog->SetVolumetricFogEmissive(FogColor * FogTint * 0.003f);
@@ -1588,15 +1653,12 @@ void AEyeTerraController::GoToPlace(int32 Type, FRotator* OutLook)
 	// metro: sul marciapiede, davanti al banco di mezzo, guardando i binari e lo schermo
 	const float MetroY0 = (Best->Center.Y - 7) + (Best->Ground - Best->Floor - 1) + 1;
 	if (Best->Type == EPlace::Metro) { At = FVector((Best->Center.X - 7 + 3.5f) * VoxelSize, (MetroY0 + 1.5f) * VoxelSize, Best->Floor * VoxelSize + 20.f); }
-	// supermercato: in strada, davanti alla facciata (lo schermo sopra il tetto)
-	if (Best->Type == EPlace::Supermarket) { At = C + FVector(0.f, -(Best->Floor + 46) * VoxelSize, 0.f); }
 	if (Best->Type == EPlace::CelestialBase) { At = C + FVector(-90.f * VoxelSize, -40.f * VoxelSize, 0.f); }
 	At.Z = FMath::Max(At.Z, (float)(W->GetGen().Sample(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize)).Height * VoxelSize)) + 40.f;
 	if (Best->Type == EPlace::Metro) { At.Z = Best->Floor * VoxelSize + 20.f; }
 	P->Teleport(At);
 	if (OutLook) { *OutLook = (C + FVector(0, 0, Best->Type == EPlace::CelestialBase ? 4000.f : 200.f) - At).Rotation(); }
 	if (Best->Type == EPlace::Metro && OutLook) { *OutLook = FRotator(4.f, 90.f, 0.f); }
-	if (Best->Type == EPlace::Supermarket && OutLook) { *OutLook = (FVector(C.X, (Best->Center.Y - Best->Floor) * VoxelSize, (Best->Ground + 14) * VoxelSize) - At).Rotation(); }
 }
 
 bool AEyeTerraController::GoToBiome(int32 Kind, FRotator& OutLook)
@@ -2025,12 +2087,13 @@ void AEyeTerraController::RunTest(float Dt)
 		if (Next(2.5f)) { Shot(Names[k]); }
 		break;
 	}
-	case 15: case 16: case 17: case 18: case 19:
+	case 15: ++TestStep; TestTime = 0.f; break;   // (era il supermercato, tolto)
+	case 16: case 17: case 18: case 19:
 	{
-		// i luoghi: supermercato, metro, avamposto dei banditi, sopravvissuti, base celeste
-		static const int32 Types[] = { 4, 5, 0, 2, 3 };
-		static const TCHAR* Names[] = { TEXT("15_supermercato"), TEXT("16_metro"), TEXT("17_banditi"), TEXT("18_sopravvissuti"), TEXT("19_base_celeste") };
-		const int32 k = TestStep - 15;
+		// i luoghi: metro, avamposto dei banditi, sopravvissuti, base celeste
+		static const int32 Types[] = { (int32)EPlace::Metro, (int32)EPlace::BanditOutpost, (int32)EPlace::CivilOutpost, (int32)EPlace::CelestialBase };
+		static const TCHAR* Names[] = { TEXT("16_metro"), TEXT("17_banditi"), TEXT("18_sopravvissuti"), TEXT("19_base_celeste") };
+		const int32 k = TestStep - 16;
 		if (bEnter) { EyeTime(0.28f); EyeGo(Types[k]); TestSub = 0; }
 		AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this);
 		if (TestSub == 0 && TestTime > 9.f && W->IsAreaReady(P->GetActorLocation(), 2))

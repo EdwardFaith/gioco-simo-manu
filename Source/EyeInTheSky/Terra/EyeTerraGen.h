@@ -227,7 +227,7 @@ namespace EyeTerra
 		float Ruin = 0.f;          // 0 intatto .. 1 crollato
 		uint8 Wall = Concrete;
 		uint32 Seed = 0;
-		uint8 Kind = 0;            // 0 palazzo, 1 supermercato, 2 capannone, 3 ciminiera, 4 serbatoi
+		uint8 Kind = 0;            // 0 palazzo, 2 capannone, 3 ciminiera, 4 serbatoi
 		uint8 Style = 0;           // la civilta' che l'ha costruito (CityStyle)
 	};
 
@@ -258,7 +258,6 @@ namespace EyeTerra
 		BanditFort,      // il covo dei banditi: ostile, pieno di roba
 		CivilOutpost,    // sopravvissuti: commercio, reclute, un pozzo
 		CelestialBase,   // una torre bianca che sale oltre il cielo
-		Supermarket,     // in citta': scaffali di cibo e acqua
 		Metro,           // sotto la citta': i mercanti
 		Bunker,          // il TUO bunker segreto: qui si comincia, la nave e' sul tetto
 		Skyscraper,      // un grattacielo solo, in una radura: si sale fino in cima
@@ -277,7 +276,7 @@ namespace EyeTerra
 		int32 Radius = 0;                          // voxel
 		uint32 Seed = 0;
 		uint64 Id = 0;
-		/** Metro: il pavimento della sala (voxel). Supermercato: meta' profondita'. */
+		/** Metro: il pavimento della sala (voxel). */
 		int32 Floor = 0;
 		/** Il bunker di casa: qui si comincia. */
 		bool bStart = false;

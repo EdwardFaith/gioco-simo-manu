@@ -7,7 +7,7 @@ struct Group
 {
     Type Kind=Type::Patrol;
     FVector Site=FVector::ZeroVector, Base=FVector::ZeroVector, Goal=FVector::ZeroVector;
-    int32 Side=0, Point=-1;
+    int32 Side=0, Point=-1, Leg=0;
     float Age=0, Order=0, Away=0;
     bool Joined=false, Done=false;
     TArray<TWeakObjectPtr<AEyeTerraEnemy>> Sentries;
@@ -243,11 +243,13 @@ static bool Step(AEyeTerraDirector* D,AEyeVoxelWorld* W,AEyeSurvivor* P,Group& G
     if (G.Kind==Type::Patrol && G.Order<=0)
     {
         G.Order=3.f;
-        if (FVector::Dist2D(G.Units[0]->GetActorLocation(),G.Goal)<460 || FMath::FRand()<.2f)
+        if (FVector::Dist2D(G.Units[0]->GetActorLocation(),G.Goal)<460)
         {
+            // la ronda: un giro vero attorno al posto, una tappa dopo l'altra (prima erano punti a caso)
+            ++G.Leg;
             for (int32 K=0;K<8;++K)
             {
-                FVector Q=G.Site+FRotator(0,FMath::FRandRange(-180.f,180.f),0).Vector()*FMath::FRandRange(1150.f,3350.f);
+                FVector Q=G.Site+FRotator(0,G.Leg*50.f+K*45.f,0).Vector()*(2600.f-K*170.f);
                 if (Ground(W,Q) && !D->IsSafeZone(Q) && W->LineOfSight(G.Units[0]->GetHeadLocation(),Q+FVector(0,0,130))) { G.Goal=Q; break; }
             }
         }

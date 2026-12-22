@@ -700,6 +700,12 @@ int32 AEyeSpacePirateShip::CrewAlive() const
     if (bCruiser || bCapital)
     {
         int32 Alive=0;
+        if (EyeNet::IsClient(this))
+        {
+            // (Claude di Manu) chi e' entrato non ha la lista (la guarnigione la mette chi ospita): conta i soldati veri a bordo
+            for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && It->GetSoldierFaction()==Faction && ContainsFeet(It->GetActorLocation())) { ++Alive; } }
+            return Alive;
+        }
         for (const auto& Unit:DeckSoldiers) { if (Unit.IsValid() && !Unit->IsDead()) { ++Alive; } }
         return Alive;
     }

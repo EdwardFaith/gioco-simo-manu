@@ -364,6 +364,9 @@ void SEyeMenu::ShowPage(EPage P)
 		const int32 G = GetGraphics();
 		Add(Button(G == 2 ? LOCTEXT("Gr2", "GRAFICA: ALTA") : (G == 1 ? LOCTEXT("Gr1", "GRAFICA: MEDIA") : LOCTEXT("Gr0", "GRAFICA: BASSA (PIU' VELOCE)")),
 			[this, G, P]() { const int32 N = (G + 2) % 3; SetSetting(TEXT("Grafica"), N); ApplyGraphics(N); ShowPage(P); }));
+		// (Claude di Manu) il filtro su tutto il gioco: si prova con un clic (o F8 giocando)
+		Add(Button(FText::FromString(FString::Printf(TEXT("FILTRO: %s"), AEyeTerraDirector::FilterName(AEyeTerraDirector::GetFilter()))),
+			[this, P]() { AEyeTerraDirector::SetFilter(AEyeTerraDirector::GetFilter() + 1, true); ShowPage(P); }));
 	};
 	switch (P)
 	{
@@ -981,7 +984,7 @@ void SEyeMenu::AddControls()
 	];
 	// una riga sotto le schede: a cosa serve la scheda
 	static const TCHAR* Intros[] = {
-		TEXT("Esplori, sopravvivi e costruisci. Fame e sete scendono piano: mangia (Z) e bevi (X) quando le barre si accorciano."),
+		TEXT("Combatti, conquista e costruisci: ogni territorio preso rende piu' forte la tua fazione."),
 		TEXT("Ogni fazione ha armi sue. Il mirino e' pulito: le armi sono fatte per non coprire la vista."),
 		TEXT("La mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
 		TEXT("Dall'hangar alla plancia, tutto su un piano. Avvicinati alle postazioni e premi F."),
@@ -996,7 +999,7 @@ void SEyeMenu::AddControls()
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
 		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
-		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") }, { TEXT("Z"), TEXT("mangia") }, { TEXT("X"), TEXT("bevi") },
+		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, classe, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
@@ -1033,7 +1036,7 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("prendi il timone o consulta la carta stellare") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
 		{ TEXT("F in hangar"), TEXT("parti con la navetta personale") }, { TEXT("U in navetta"), TEXT("avvia il rientro alla nave o sganciati se sei attraccato") },
-		{ TEXT("ARMERIA"), TEXT("a sinistra dopo l'hangar, cambia classe e armi") }, { TEXT("MENSA"), TEXT("a destra, cuoci la carne e compra cibo e acqua") },
+		{ TEXT("ARMERIA"), TEXT("a sinistra dopo l'hangar, cambia classe e armi") }, { TEXT("MENSA"), TEXT("a destra, un rancio caldo ti rimette in forze") },
 		{ TEXT("ALLOGGI"), TEXT("riposa sulla branda o cambia aspetto al guardaroba") },
 		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra (la nave si raddrizza e scende dritta)") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("F di nuovo"), TEXT("ti alzi dal timone: resti a bordo e la nave resta sospesa") },

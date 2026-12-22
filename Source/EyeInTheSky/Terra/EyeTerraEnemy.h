@@ -366,6 +366,15 @@ private:
 	FVector FallDir = FVector::ForwardVector;
 	FVector Home = FVector::ZeroVector;
 	FVector WanderTarget = FVector::ZeroVector;
+	// (Claude di Manu) IL COMPITO di chi e' armato e non ha un posto fisso: la ronda attorno a cio' che difende, o la marcia
+	// sul punto nemico piu' vicino. Niente piu' giri a caso.
+	void ThinkDuty(float Dt, const FVector& Me);
+	FVector DutyCenter = FVector::ZeroVector;
+	float DutyRadius = 0.f;
+	float DutyTimer = 0.f;      // fra quanto riguarda la mappa della guerra
+	float DutyWait = 0.f;       // la sosta alla tappa: guarda fuori
+	int32 DutyLeg = -1;
+	bool bDutyAssault = false;
 	FVector LastSeen = FVector::ZeroVector;
 	float HoverHeight = 1500.f;
 

@@ -121,10 +121,6 @@ FVector AEyeTerraPlaces::PlaceLocation(const FPlace& P)
 		// l'ingresso della scala
 		return FVector((P.Center.X - 7 + 3.5f) * VoxelSize, (P.Center.Y - 7) * VoxelSize, P.Ground * VoxelSize);
 	}
-	if (P.Type == EPlace::Supermarket)
-	{
-		return FVector(P.Center.X * VoxelSize, (P.Center.Y - P.Floor) * VoxelSize, P.Ground * VoxelSize);
-	}
 	return FVector(P.Center.X * VoxelSize, P.Center.Y * VoxelSize, P.Ground * VoxelSize);
 }
 
@@ -132,7 +128,7 @@ const FPlace* AEyeTerraPlaces::PlaceAt(const FVector& Pos, float Margin) const
 {
 	for (const FPlace& P : Near)
 	{
-		const float R = (P.Type == EPlace::Supermarket ? FMath::Max(P.Radius, P.Floor) : P.Radius) * VoxelSize + Margin;
+		const float R = P.Radius * VoxelSize + Margin;
 		if (FVector2D::Distance(FVector2D(Pos), FVector2D(P.Center) * VoxelSize) < R) { return &P; }
 	}
 	return nullptr;
@@ -148,7 +144,6 @@ EyeItems::ELoot AEyeTerraPlaces::LootTableAt(const FVector& Pos) const
 		case EPlace::BanditOutpost: case EPlace::BanditFort: return ELoot::Bandit;
 		case EPlace::CivilOutpost: return ELoot::Civil;
 		case EPlace::CelestialBase: return ELoot::Celestial;
-		case EPlace::Supermarket: return ELoot::Market;
 		case EPlace::Metro: return ELoot::Metro;
 		case EPlace::Bunker: return ELoot::Bandit;   // le casse militari dell'armeria
 		default: break;
@@ -440,21 +435,6 @@ void AEyeTerraPlaces::Activate(FActive& A)
 		}
 		break;
 	}
-	case EPlace::Supermarket:
-	{
-		// lo schermo gigante sopra il tetto
-		AddScreen(A, FVector(CX * VoxelSize, (P.Center.Y - P.Floor + 1.f) * VoxelSize, (G + 10.f) * VoxelSize + 520.f), FRotator(0.f, -90.f, 0.f), FVector2D(1600.f, 900.f), true);
-		if (Rn.FRand() < 0.5f)
-		{
-			Npc(EEyeEnemyKind::Raider, CX - 3.f, CY, G, EyeTeam::Monsters, true, true, 600.f);
-			Npc(EEyeEnemyKind::Cutter, CX + 4.f, CY + 3.f, G, EyeTeam::Monsters, true, true, 600.f);
-		}
-		else
-		{
-			Npc(EEyeEnemyKind::Mourner, CX + 2.f, CY - 2.f, G, EyeTeam::Civilians, false, false, 500.f);
-		}
-		break;
-	}
 	case EPlace::Metro:
 	{
 		const int32 Steps = P.Ground - P.Floor - 1;
@@ -533,7 +513,7 @@ void AEyeTerraPlaces::ParkVehicle(const FPlace& P)
 	{
 	case EPlace::BanditFort: Kind = EEyeVehicleKind::Tank; break;
 	case EPlace::BanditOutpost: Kind = EEyeVehicleKind::Jeep; break;
-	case EPlace::Supermarket: case EPlace::Metro: case EPlace::CivilOutpost: Kind = EEyeVehicleKind::Sedan; break;
+	case EPlace::Metro: case EPlace::CivilOutpost: Kind = EEyeVehicleKind::Sedan; break;
 	default: return;
 	}
 	if (VehicleSpawned.Contains(P.Id)) { return; }
@@ -899,7 +879,7 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 	for (const FPlace& P : Near)
 	{
 		const float D = FVector2D::Distance(FVector2D(Me), FVector2D(P.Center) * VoxelSize);
-		const float R = (P.Type == EPlace::Supermarket ? FMath::Max(P.Radius, P.Floor) : P.Radius) * VoxelSize;
+		const float R = P.Radius * VoxelSize;
 		// scoperto
 		if (D < R + 2500.f && !Visited.Contains(P.Id) && AEyeTerraSpace::AltitudeOf(this, Me) < 150000.f)   // dallo spazio non si "scopre" niente (Simo)
 		{
@@ -931,7 +911,7 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 			for (const FPlace& P : OtherNear)
 			{
 				const float D = FVector2D::Distance(FVector2D(O), FVector2D(P.Center) * VoxelSize);
-				const float R = (P.Type == EPlace::Supermarket ? FMath::Max(P.Radius, P.Floor) : P.Radius) * VoxelSize;
+				const float R = P.Radius * VoxelSize;
 				if (D < ActivateDist + R)
 				{
 					FActive& A = Active.FindOrAdd(P.Id);

@@ -153,6 +153,8 @@ public:
 	void OnUnitLost(int32 City, int32 Side, int32 Count = 1);
 	/** Sul server: le truppe che la folla puo' ancora mettere in campo in quella citta'. */
 	int32 TroopsIn(int32 City, int32 Side) const;
+	/** (Claude di Manu) Sul server: una squadra di rifornimenti e' arrivata al punto: rinforzi, e la caserma si ripara un po'. */
+	void Deliver(int32 Point, int32 Side);
 	/** Le citta' dove la battaglia e' vera adesso (sul server). */
 	const TArray<int32>& GetLiveCities() const { return Live; }
 	/** Da dove arrivano le truppe della parte Side nella citta' (la direzione della loro citta' piu' vicina). */

@@ -4,6 +4,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 
 namespace
 {
@@ -39,6 +41,7 @@ namespace
 
 void UEyeBlockMesh::Rebuild()
 {
+	bStale = false;
 	TArray<FVector> Verts;
 	TArray<int32> Tris;
 	TArray<FVector> Normals;
@@ -117,9 +120,65 @@ int32 UEyeBlockMesh::Blast(const FVector& WorldPoint, float Radius, bool bFx)
 			FX->Gib(W, (W - WorldPoint).GetSafeNormal() * FMath::FRandRange(250.f, 600.f) + FVector(0, 0, 300.f), FVector(Res * Sc * 1.5f), Cells[K].Color, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
 		}
 		Cells.Remove(K);
+		Worn.Remove(K);
 	}
-	Rebuild();
+	RebuildSoon();
 	return Gone.Num();
+}
+
+void UEyeBlockMesh::RebuildSoon()
+{
+	if (bStale) { return; }
+	UWorld* W = GetWorld();
+	if (!W) { Rebuild(); return; }
+	bStale = true;
+	W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { if (bStale) { Rebuild(); } }));
+}
+
+int32 UEyeBlockMesh::HitCell(const FVector& WorldPoint, float Damage, float Tough, bool bFx, FVector& OutCenter)
+{
+	const FTransform& Xf = GetComponentTransform();
+	const FVector L = Xf.InverseTransformPosition(WorldPoint) / Res;
+	FIntVector K(FMath::FloorToInt(L.X), FMath::FloorToInt(L.Y), FMath::FloorToInt(L.Z));
+	if (!Cells.Contains(K))
+	{
+		// il colpo e' sul bordo: il cubetto piu' vicino, se tocca quasi
+		const FIntVector C = K;
+		float Best = 0.75f;
+		bool bFound = false;
+		for (int32 z = -1; z <= 1; ++z)
+		for (int32 y = -1; y <= 1; ++y)
+		for (int32 x = -1; x <= 1; ++x)
+		{
+			const FIntVector N = C + FIntVector(x, y, z);
+			if (!Cells.Contains(N)) { continue; }
+			const float D = FMath::Max3(FMath::Abs(N.X + 0.5f - L.X), FMath::Abs(N.Y + 0.5f - L.Y), FMath::Abs(N.Z + 0.5f - L.Z));
+			if (D < Best) { Best = D; K = N; bFound = true; }
+		}
+		if (!bFound) { return -1; }
+	}
+	OutCenter = Xf.TransformPosition((FVector(K) + 0.5f) * Res);
+	const float Sc = FMath::Max(Xf.GetScale3D().GetMax(), 0.01f);
+	const FLinearColor Col = Cells[K].Color;
+	AEyeTerraFX* FX = bFx ? AEyeTerraFX::Get(this) : nullptr;
+	float& W = Worn.FindOrAdd(K);
+	W += Damage;
+	if (W < Tough)
+	{
+		// regge: schegge del suo colore, tante quanto e' rovinato
+		if (FX) { FX->Debris(WorldPoint, Col, 2 + FMath::RoundToInt(4.f * W / Tough), (WorldPoint - OutCenter).GetSafeNormal() * 400.f, 350.f, FMath::Clamp(Res * Sc * 0.05f, 4.f, 22.f)); }
+		return 0;
+	}
+	Worn.Remove(K);
+	Cells.Remove(K);
+	if (FX)
+	{
+		// si stacca UN cubetto: cade intero, con le sue briciole
+		FX->Gib(OutCenter, (WorldPoint - OutCenter).GetSafeNormal() * FMath::FRandRange(250.f, 500.f) + FVector(0, 0, 200.f), FVector(Res * Sc * 0.9f), Col, FQuat(FMath::VRand(), FMath::FRand()), 6.f);
+		FX->Debris(WorldPoint, Col, 8, FVector::ZeroVector, 700.f, FMath::Clamp(Res * Sc * 0.08f, 6.f, 34.f));
+	}
+	RebuildSoon();
+	return 1;
 }
 
 bool UEyeBlockMesh::Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const

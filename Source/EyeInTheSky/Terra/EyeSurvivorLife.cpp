@@ -1,4 +1,4 @@
-// EYE IN THE SKY - TERRA: la sopravvivenza di Edward (fame, sete, zaino,
+// EYE IN THE SKY - TERRA: la vita di Edward (zaino,
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
@@ -42,9 +42,6 @@ using namespace EyeItems;
 
 namespace
 {
-	constexpr float HungerTime = 3600.f;   // FACILE (per provare): un'ora da sazio a morto di fame (era 25 minuti)
-	constexpr float ThirstTime = 2700.f;   // FACILE: 45 minuti (erano 17)
-
 	void Sfx2D(const UObject* Ctx, const TCHAR* Name, float Vol = 0.8f, float Pitch = 1.f)
 	{
 		if (UEyeSfx* S = UEyeSfx::Get(Ctx)) { S->Play2D(FName(Name), Vol, Pitch); }
@@ -106,7 +103,7 @@ void AEyeSurvivor::LootCrate(const FIntVector& V, uint8 Type, bool bBroken)
 }
 
 // ----------------------------------------------------------------------
-// Fame, sete, torcia
+// Siringhe, torcia (fame e sete tolte: il gioco e' la guerra)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::UpdateLife(float Dt)
 {
@@ -115,26 +112,6 @@ void AEyeSurvivor::UpdateLife(float Dt)
 		return;
 	}
 	Inv.Capacity = 80.f + (HasUpgrade(R_Backpack) ? 60.f : 0.f);
-	if (!bGodMode && !bScripted)
-	{
-		const float Work = bSprinting ? 1.6f : 1.f;
-		Hunger = FMath::Max(0.f, Hunger - Dt * 100.f / HungerTime * Work);
-		Thirst = FMath::Max(0.f, Thirst - Dt * 100.f / ThirstTime * Work * (CurrentBiomeIsHot() ? 1.5f : 1.f) * EyeOutfits::Get(Outfit).Thirst);
-	}
-	if ((Hunger <= 0.f || Thirst <= 0.f) && !bGodMode)
-	{
-		StarveTick += Dt;
-		if (StarveTick > 1.f)
-		{
-			StarveTick = 0.f;
-			Health -= (Hunger <= 0.f ? 1.5f : 0.f) + (Thirst <= 0.f ? 2.f : 0.f);
-			LastHurt = Time;
-			DamageFlash = FMath::Min(1.f, DamageFlash + 0.15f);
-			if (Health <= 0.f) { Die(GetActorLocation()); return; }
-		}
-	}
-	if (In.bEat) { Eat(); }
-	if (In.bDrink) { Drink(); }
 	if (In.bMedkit) { UseMedkit(); }
 	if (In.bTorch)
 	{
@@ -162,56 +139,6 @@ void AEyeSurvivor::UpdateLife(float Dt)
 		Torch->RegisterComponent();
 	}
 	if (Torch) { Torch->SetVisibility(bTorchOn); }
-}
-
-bool AEyeSurvivor::CurrentBiomeIsHot() const
-{
-	const AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
-	return D && (D->GetBiome() == EBiome::GlassDesert || D->GetBiome() == EBiome::Ashlands);
-}
-
-void AEyeSurvivor::Eat()
-{
-	if (Hunger > 97.f)
-	{
-		ShowMessage(TEXT("NON HAI FAME"), 1.f);
-		return;
-	}
-	if (Inv.Take(Food, 1))
-	{
-		Hunger = FMath::Min(100.f, Hunger + 35.f);
-		ShowMessage(TEXT("MANGIATO: UNA SCATOLETTA"), 1.5f);
-	}
-	else if (Inv.Take(Meat, 1))
-	{
-		// la carne cruda sfama poco e fa male
-		Hunger = FMath::Min(100.f, Hunger + 15.f);
-		Health = FMath::Max(1.f, Health - 6.f);
-		ShowMessage(TEXT("CARNE CRUDA. CUOCILA AL FALO'."), 2.f);
-	}
-	else
-	{
-		ShowMessage(TEXT("NIENTE DA MANGIARE"), 1.5f);
-		return;
-	}
-	Sfx2D(this, TEXT("eat"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
-}
-
-void AEyeSurvivor::Drink()
-{
-	if (Thirst > 97.f)
-	{
-		ShowMessage(TEXT("NON HAI SETE"), 1.f);
-		return;
-	}
-	if (!Inv.Take(Water, 1))
-	{
-		ShowMessage(TEXT("NIENTE ACQUA"), 1.5f);
-		return;
-	}
-	Thirst = FMath::Min(100.f, Thirst + 45.f);
-	ShowMessage(TEXT("BEVUTO"), 1.f);
-	Sfx2D(this, TEXT("drink"), 0.8f, FMath::FRandRange(0.9f, 1.1f));
 }
 
 void AEyeSurvivor::UseMedkit()
@@ -335,11 +262,6 @@ FString AEyeSurvivor::CraftProblem(int32 R) const
 	if (R == R_PowerLevel && PowerLevel >= 3) { return TEXT("AL MASSIMO"); }
 	if (R == R_PowerLevel && PowersOwned == 0) { return TEXT("PRIMA UN POTERE"); }
 	if (R == R_SniperAmmo && !Guns[4].bOwned) { return TEXT("SERVE IL FUCILE"); }
-	if (R == R_CookMeat)
-	{
-		const AEyeTerraBase* B = AEyeTerraBase::Get(this);
-		if (!B || !B->IsNear(B_Campfire, GetActorLocation(), 700.f)) { return TEXT("SERVE UN FALO' VICINO"); }
-	}
 	if (!Inv.Has(Rc.Cost)) { return Inv.Missing(Rc.Cost); }   // (Claude di Simo) detto chiaro cosa manca
 	return FString();
 }
@@ -362,8 +284,6 @@ bool AEyeSurvivor::Craft(int32 R)
 	case R_SniperAmmo: GiveAmmo(4, 5); break;
 	case R_Grenade: GiveGrenades(1); break;
 	case R_Medkit: Inv.Add(Medkit, 1); break;
-	case R_CookMeat: Inv.Add(Food, 2); break;
-	case R_Purify: Inv.Add(Water, 1); break;
 	case R_PowerEye: case R_PowerBlink: case R_PowerStop: case R_PowerHack:
 		PowersOwned |= 1u << (R - R_PowerEye);
 		CurrentPower = R - R_PowerEye;
@@ -2416,7 +2336,6 @@ EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
 			const uint8 T = W->GetVoxel(V) & 0x7F;
 			OutVoxel = V;
 			if (IsCrate(T)) { return EEyeUse::Crate; }
-			if (T == Ice || T == AshSnow) { return EEyeUse::Drink; }
 		}
 	}
 	return EEyeUse::None;
@@ -2443,7 +2362,6 @@ void AEyeSurvivor::UpdateUse(float Dt)
 	case EEyeUse::Recruit: UsePrompt = FString::Printf(TEXT("[F] RECLUTA %s  (30 DENTI, 2 CIBO)"), *E->NpcName.ToUpper()); break;
 	case EEyeUse::Talk: UsePrompt = E->IsAlly() ? FString::Printf(TEXT("[F] %s: %s"), *E->NpcName.ToUpper(), E->IsHacked() ? TEXT("(IPNOTIZZATO)") : TEXT("ASPETTA QUI / SEGUIMI")) : FString::Printf(TEXT("[F] PARLA CON %s"), *E->NpcName.ToUpper()); break;
 	case EEyeUse::Crate: UsePrompt = TEXT("[F] APRI LA CASSA"); break;
-	case EEyeUse::Drink: UsePrompt = TEXT("[F] SCIOGLI E BEVI"); break;
 	case EEyeUse::Object:
 		if (const AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->FindUsable(GetEye(), Camera->GetForwardVector(), UsePrompt); }
 		break;
@@ -2476,8 +2394,8 @@ void AEyeSurvivor::DoUse()
 		int32 Allies = 0;
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Allies += (It->IsAlly() && !It->IsDead() && !It->IsHacked()) ? 1 : 0; }
 		if (Allies >= 3) { ShowMessage(TEXT("HAI GIA' TRE COMPAGNI"), 1.5f); break; }
-		const TArray<FStack> Cost = { { Teeth, 30 }, { Food, 2 } };
-		if (!Inv.Pay(Cost)) { ShowMessage(FString::Printf(TEXT("%s: \"PORTAMI 30 DENTI E 2 SCATOLETTE\""), *E->NpcName.ToUpper()), 2.5f); break; }
+		const TArray<FStack> Cost = { { Teeth, 30 } };
+		if (!Inv.Pay(Cost)) { ShowMessage(FString::Printf(TEXT("%s: \"PORTAMI 30 DENTI\""), *E->NpcName.ToUpper()), 2.5f); break; }
 		E->Recruit();
 		ShowMessage(FString::Printf(TEXT("%s VIENE CON TE"), *E->NpcName.ToUpper()), 2.5f, true);
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRecruited(E); }
@@ -2503,15 +2421,6 @@ void AEyeSurvivor::DoUse()
 		{
 			const uint8 T = W->GetVoxel(UseVoxel);
 			if (IsCrate(T)) { LootCrate(UseVoxel, T, false); }
-		}
-		break;
-	case EEyeUse::Drink:
-		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
-		{
-			W->SetVoxel(UseVoxel, 0);
-			Thirst = FMath::Min(100.f, Thirst + 20.f);
-			ShowMessage(TEXT("ACQUA GELATA, SA DI CENERE"), 1.5f);
-			Sfx2D(this, TEXT("drink"), 0.8f, 0.9f);
 		}
 		break;
 	case EEyeUse::Object:
@@ -2596,8 +2505,6 @@ void AEyeSurvivor::Respawn()
 	Health = 100.f;
 	LastHitBy.Reset();
 	RestoreLimbs();
-	Hunger = FMath::Max(Hunger, 50.f);
-	Thirst = FMath::Max(Thirst, 50.f);
 	DeadTime = 0.f;
 	Lean = 0.f;
 	DamageFlash = 0.f;
@@ -2661,8 +2568,6 @@ bool AEyeSurvivor::RestartAsFaction()
 	Health = 100.f;
 	LastHitBy.Reset();
 	RestoreLimbs();
-	Hunger = FMath::Max(Hunger, 70.f);
-	Thirst = FMath::Max(Thirst, 70.f);
 	if (const UEyeSessions* Ses = UEyeSessions::Get(this)) { Faction = (uint8)Ses->GetFaction(); }
 	RefreshViewModel();
 	ShowMessage(FString::Printf(TEXT("ORA SEI DEI %s. SI RIPARTE DA RECLUTA NELLA TUA NUOVA CAPITALE."), EyeFaction::Name(Faction)), 6.f, true);
@@ -2712,7 +2617,7 @@ void AEyeSurvivor::MakeStartCamp()
 	}
 	else { AEyeWingShip::ParkAtHomeBase(this); }
 	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per la dispensa della nave
-	GiveItem(Food, 8); GiveItem(Water, 8); GiveItem(Medkit, 4); GiveItem(Teeth, 60); GiveItem(Meat, 3);
+	GiveItem(Medkit, 4); GiveItem(Teeth, 60);
 	// le torrette in cima alla rampa del garage
 	Base->PlaceFree(EyeItems::B_Turret, At(-11.f, -60.f, B.Ground), -90.f);
 	Base->PlaceFree(EyeItems::B_Turret, At(11.f, -60.f, B.Ground), -90.f);

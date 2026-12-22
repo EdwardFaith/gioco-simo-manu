@@ -251,7 +251,7 @@ void AEyeSpiderBot::OnBuilt(int32 B)
 	using namespace EyeItems;
 	switch (B)
 	{
-	case B_Campfire: Say(TEXT("Un fuoco. Qui si cuoce la carne e si fabbricano le cose difficili.")); break;
+	case B_Campfire: Say(TEXT("Un fuoco. Ci si scalda, ci si cura e si fabbricano le cose difficili.")); break;
 	case B_Bed: Say(TEXT("Un letto. Se muori, ti risvegli qui. Di notte ci puoi dormire fino all'alba.")); break;
 	case B_Chest: Say(TEXT("Un baule. Quello che ci metti non lo perdi quando muori.")); break;
 	case B_Turret: Say(TEXT("Una torretta. Ricaricala con polvere e rottami (F).")); break;
@@ -287,9 +287,8 @@ void AEyeSpiderBot::OnPlaceFound(const FPlace& P)
 	{
 	case EPlace::BanditOutpost: Say(TEXT("Banditi. Se non spari per primo, commerciano. Il capo e' quello col cappotto lungo.")); break;
 	case EPlace::BanditFort: Say(TEXT("Il covo. Qui sparano e basta. Ma il bunker e' pieno di casse.")); break;
-	case EPlace::CivilOutpost: Say(TEXT("Sopravvissuti. Gente come te. Con denti e cibo li convinci a venire con noi.")); break;
+	case EPlace::CivilOutpost: Say(TEXT("Sopravvissuti. Gente come te. Con i denti li convinci a venire con noi.")); break;
 	case EPlace::CelestialBase: Say(TEXT("Una torre dei celesti. Cristalli, reliquie... e guardiani. Non da solo.")); break;
-	case EPlace::Supermarket: Say(TEXT("Un supermercato. Scatolette e acqua sugli scaffali: rompi, apri, prendi.")); break;
 	case EPlace::Metro: Say(TEXT("La metro. Giu' ci sono i mercanti: armi, pezzi, progetti. Paga in denti.")); break;
 	case EPlace::Bunker: Say(TEXT("Casa. La nave e' sul tetto del bunker: si scende dalla rampa a sud o dallo scalone a nord.")); break;
 	default: break;
@@ -323,10 +322,9 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 		bDone = P->CratesOpened > 0;
 		break;
 	case 2:
-		Intro = TEXT("Senza cibo e acqua non duri. Fame Z, sete X. C'e' un supermercato: e' il segno dorato sulla mappa (M).");
-		Objective = FString::Printf(TEXT("SCATOLETTE %d/2   ACQUA %d/2"), FMath::Min(2, Inv.Get(Food)), FMath::Min(2, Inv.Get(Water)));
-		PointTo(EPlace::Supermarket, TEXT("SUPERMERCATO"));
-		bDone = Inv.Get(Food) >= 2 && Inv.Get(Water) >= 2;
+		Intro = TEXT("Adesso la guerra. Ogni soldato nemico in meno e' un pezzo di terra piu' vicino. Abbattine tre.");
+		Objective = FString::Printf(TEXT("SOLDATI NEMICI %d/3"), FMath::Min(3, P->GetKills()));
+		bDone = P->GetKills() >= 3;
 		break;
 	case 3:
 		Intro = TEXT("Apri il mio zaino (Tab), pagina FABBRICA: munizioni, siringhe, poteri. Fabbrica qualcosa.");
@@ -345,7 +343,7 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 		bDone = Places && Places->CountVisited(EPlace::CivilOutpost) > 0;
 		break;
 	case 6:
-		Intro = TEXT("Parla con qualcuno (F). Con 30 denti e 2 scatolette viene con noi e combatte al tuo fianco.");
+		Intro = TEXT("Parla con qualcuno (F). Con 30 denti viene con noi e combatte al tuo fianco.");
 		Objective = FString::Printf(TEXT("RECLUTA UN SOPRAVVISSUTO  (DENTI %d/30)"), Inv.Get(Teeth));
 		PointTo(EPlace::CivilOutpost, TEXT("SOPRAVVISSUTI"));
 		bDone = Recruited > 0;
@@ -441,8 +439,6 @@ void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
 		return true;
 	};
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
-	if (Tip(TEXT("thirst"), P->GetThirst() < 25.f, Inv.Get(Water) > 0 ? TEXT("Hai sete. X per bere.") : TEXT("Hai sete e non c'e' acqua. Il ghiaccio si scioglie (F), o cerca bottiglie nei supermercati."), 60.f)) { return; }
-	if (Tip(TEXT("hunger"), P->GetHunger() < 25.f, Inv.Get(Food) > 0 ? TEXT("Hai fame. Z per mangiare.") : (Inv.Get(Meat) > 0 ? TEXT("Hai fame. La carne cruda fa male: cuocila al falo'.") : TEXT("Hai fame. Le scatolette stanno nei supermercati e nelle casse.")), 60.f)) { return; }
 	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Stai sanguinando. H per la siringa."), 30.f)) { return; }
 	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Spore e rottami: ti fabbrico una siringa (Tab)."), 60.f)) { return; }
 	if (Tip(TEXT("full"), Inv.Weight() > Inv.Capacity * 0.9f, TEXT("Sono pieno. Vendi qualcosa ai mercanti, o lascialo nel baule."), 120.f)) { return; }

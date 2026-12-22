@@ -19,6 +19,7 @@
 #include "EngineUtils.h"
 #include "UnrealClient.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Terra/EyeWingShip.h"
 #include "Space/EyeSpacePirates.h"
 #include "InputCoreTypes.h"
@@ -306,15 +307,36 @@ void AEyeSkyWar::UpdateCraft(float Dt, const FVector& PlayerPos)
 	for (FEyeLander& L : Landers) { Go(L.Craft, L.Pos, L.State != 0); }
 }
 
-void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
+namespace
 {
+	/** Il colpo su un caccia o una nave da sbarco, uguale per chi ospita e per gli altri. Radius negativo: un proiettile
+	 *  con quel danno (consuma un cubetto solo); positivo: un'esplosione. Ritorna quanti pezzi si sono staccati. */
+	int32 CraftHit(uint8 Kind, EyeRobot::FSet& Craft, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier)
+	{
+		if (Radius < 0.f)
+		{
+			FVector Cell;
+			if (M) { M->HitCell(At, -Radius, M->CellTough(), true, Cell); }
+			return EyeSkyCraft::Hit(Craft, M, At, Kind == 2 ? 300.f : 120.f, Carrier, -Radius / 110.f * (Kind == 2 ? 0.3f : 1.f));
+		}
+		if (M) { M->Blast(At, Radius, true); }
+		return EyeSkyCraft::Hit(Craft, M, At, Radius, Carrier);
+	}
+}
+
+void AEyeSkyWar::TakeShot(const FVector& At, bool bBig, float Power)
+{
+	// (Claude di Manu) prima ogni pallino toglieva una sfera di 7 m di scafo: "si rompono come burro". Ora il proiettile
+	// consuma il cubo che colpisce, secondo il danno dell'arma; l'esplosione toglie i cubi del suo raggio vero.
+	Power = bBig ? FMath::Clamp(Power > 0.f ? Power : 700.f, 100.f, 2200.f) : FMath::Clamp(Power > 0.f ? Power : 40.f, 1.f, 1500.f);
+	const float Pistol = Power / 110.f;   // quanti colpi di pistola vale (solo per i proiettili)
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* S = UEyeSfx::Get(this);
 	if (FX) { FX->Sparks(At, FVector::DownVector, bBig ? 30 : 12, FLinearColor(1.f, 0.6f, 0.2f), 2500.f); }
 	if (bNetCopy)
 	{
 		// (Claude di Simo) in rete il cielo e' di chi ospita: il colpo va a lui, il buco torna a tutti
-		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, bBig); }
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, bBig, Power); }
 		return;
 	}
 	for (FEyeCapital& C : Capitals)
@@ -323,7 +345,7 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		float R = 0.f;
 		const FVector P = PodCenter(C, R);
 		if (R <= 0.f || FVector::Dist(P, At) > R + (bBig ? 300.f : 60.f)) { continue; }
-		C.PodHP -= (bBig ? 6.f : 1.f) * (R > 200.f ? 0.25f : 1.f);
+		C.PodHP -= (bBig ? 6.f : Pistol) * (R > 200.f ? 0.25f : 1.f);
 		if (C.PodHP > 0.f) { return; }
 		if (FX) { FX->Fireball(P, R * 3.f); FX->Debris(P, HullOf(C.Side), 16, FVector(0.f, 0.f, -800.f), 1400.f, 18.f); FX->Smoke(P, 5, R * 2.f, FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 120.f); }
 		if (S) { S->Play(TEXT("explosion_near"), P, 1.f, 1.f, 25000.f); }
@@ -340,10 +362,10 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 	{
 		UEyeBlockMesh* M = EyeBlocks::MeshOf(F.Root);
 		if (F.Respawn > 0.f || !M || !Near(F.Root, 3200.f)) { continue; }
-		M->Blast(At, bBig ? 600.f : 220.f, true);
-		SendHit(0, (int32)(&F - Fighters.GetData()), F.Root, At, bBig ? 600.f : 220.f);
-		EyeSkyCraft::Hit(F.Craft, M, At, bBig ? 600.f : 220.f, F.Dir * F.Speed * 0.6f);
-		F.HP -= bBig ? 3.f : 1.f;
+		const float Code = bBig ? 600.f : -Power;   // negativo: un proiettile con quel danno
+		CraftHit(0, F.Craft, M, At, Code, F.Dir * F.Speed * 0.6f);
+		SendHit(0, (int32)(&F - Fighters.GetData()), F.Root, At, Code);
+		F.HP -= bBig ? 3.f : Pistol;
 		if (!F.bFalling && (F.HP <= 0.f || M->Intact() < 0.55f))
 		{
 			// abbattuto: precipita fumando (poi Crash, come quelli presi dagli altri caccia)
@@ -361,8 +383,8 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		const int32 Ci = FindCapitalNear(At, 6000.f);
 		if (Ci >= 0)
 		{
-			// cannonate, razzi, granate: 1,5 di 30; una fucilata 0,15 (200 colpi di fucile la buttano giu')
-			HurtCapital(Ci, At, bBig ? 1600.f : 700.f, bBig ? 1.5f : 0.15f);
+			if (bBig) { HurtCapital(Ci, At, Power, FMath::Clamp(1.5f * Power / 700.f, 0.4f, 3.f)); }
+			else { ShootCapital(Ci, At, Power); }
 			return;
 		}
 	}
@@ -370,10 +392,10 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 	{
 		UEyeBlockMesh* M = EyeBlocks::MeshOf(L.Root);
 		if (L.State == 0 || !M || !Near(L.Root, 9500.f)) { continue; }
-		M->Blast(At, bBig ? 900.f : 380.f, true);
-		SendHit(2, (int32)(&L - Landers.GetData()), L.Root, At, bBig ? 900.f : 380.f);
-		L.HP -= bBig ? 1.f : 0.1f;
-		if (bBig || FMath::FRand() < 0.1f) { L.HP -= EyeSkyCraft::Hit(L.Craft, M, At, 900.f, FVector::ZeroVector); }   // un reattore perso pesa
+		const float Code = bBig ? 900.f : -Power;
+		L.HP -= bBig ? 1.f : Pistol * 0.1f;
+		L.HP -= CraftHit(2, L.Craft, M, At, Code, FVector::ZeroVector);   // un reattore perso pesa
+		SendHit(2, (int32)(&L - Landers.GetData()), L.Root, At, Code);
 		if (L.HP <= 0.f || M->Intact() < 0.7f)
 		{
 			// la nave da sbarco salta: i pezzi volano, poi torna in orbita (nascosta) intera per la prossima volta
@@ -391,6 +413,67 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig)
 		}
 		return;
 	}
+}
+
+// (Claude di Manu) -EyePompaTest: il fucile a pompa contro ogni incrociatore, coi colpi veri (rosa di 9 pallini da 36):
+// quanti cubi si staccano a ogni fucilata, poi un razzo. Prima UNA fucilata toglieva una voragine.
+void AEyeSkyWar::PumpTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f;
+	static int32 Step = 0;
+	T += Dt;
+	if (T < 10.f || !Me) { return; }
+	const int32 i = Step / 4, Sub = Step % 4;
+	if (i >= Capitals.Num()) { UE_LOG(LogTemp, Display, TEXT("EyePompaTest: fine")); FPlatformMisc::RequestExit(false); T = -1e9f; return; }
+	FEyeCapital& C = Capitals[i];
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	if (!M || !C.Root) { Step += 4; return; }
+	static FVector Wall, From;
+	static TWeakObjectPtr<ACameraActor> TestCam;
+	static int32 N0 = 0;
+	const FVector Side = C.Root->GetComponentTransform().GetUnitAxis(EAxis::Y);
+	auto Look = [&](float Far)
+	{
+		if (!TestCam.IsValid()) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; TestCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP); if (UCameraComponent* Cc = TestCam->GetCameraComponent()) { Cc->bConstrainAspectRatio = false; } }
+		const FVector At = Wall + Side * Far + FVector(0.f, 0.f, Far * 0.25f);
+		TestCam->SetActorLocationAndRotation(At, (Wall - At).Rotation());
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->GetViewTarget() != TestCam.Get()) { PC->SetViewTarget(TestCam.Get()); }
+	};
+	auto Pump = [&]()
+	{
+		const FVector Dir = (Wall - From).GetSafeNormal();
+		for (int32 p = 0; p < 9; ++p)
+		{
+			FVector H;
+			if (RayHit(From, FMath::VRandCone(Dir, FMath::DegreesToRadians(4.5f)), 150000.f, H)) { TakeShot(H, false, 36.f); }
+		}
+	};
+	if (Sub == 0)
+	{
+		// la parete: da 40 m, di fianco
+		float D = 0.f;
+		From = C.Root->GetComponentLocation() + Side * 60000.f;
+		if (!M->Ray(From, -Side, 120000.f, D)) { UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, parete non trovata"), CapitalName(C.Side)); Step += 4; return; }
+		Wall = From - Side * D;
+		From = Wall + Side * 4000.f;
+		N0 = M->NumCells();
+		const float HP0 = C.HP;
+		FString S;
+		for (int32 k = 0; k < 10; ++k) { const int32 A = M->NumCells(); Pump(); S += FString::Printf(TEXT(" %d"), A - M->NumCells()); }
+		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, scafo %d cubi da %.1f m; cubi staccati a ogni fucilata:%s; vita %.2f -> %.2f"), CapitalName(C.Side), N0, M->Res / 100.f, *S, HP0, C.HP);
+		++Step; T = 8.f;
+		Look(7000.f);
+	}
+	else if (Sub == 1) { Look(7000.f); if (T > 11.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyePompa_%d_fucile"), i), true, false); ++Step; T = 9.5f; } }
+	else if (Sub == 2)
+	{
+		Look(7000.f);
+		const int32 A = M->NumCells();
+		TakeShot(Wall, true, 520.f);
+		UE_LOG(LogTemp, Display, TEXT("EyePompaTest: %s, un razzo stacca %d cubi, vita %.2f"), CapitalName(C.Side), A - M->NumCells(), C.HP);
+		++Step; T = 8.f;
+	}
+	else { Look(7000.f); if (T > 11.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyePompa_%d_razzo"), i), true, false); ++Step; T = 9.5f; } }
 }
 
 int32 AEyeSkyWar::DebugShoot(int32 Kind, int32 Shots)
@@ -1423,6 +1506,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	static const bool bSolidTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSolidiTest"));
 	if (bSolidTest && Player && Player->IsReady()) { SolidTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bScafoTest) { ScafoTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bPumpTest = FParse::Param(FCommandLine::Get(), TEXT("EyePompaTest"));
+	if (bPumpTest && Player && Player->IsReady()) { PumpTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCannonieraTest"));
 	if (bGunTest) { extern void EyeCannonieraTest(UObject*, AEyeSurvivor*, float); if (AEyeSurvivor* GMe = EyeNet::LocalSurvivor(this)) { EyeCannonieraTest(this, GMe, Dt); } }
 	UpdateCraft(Dt, PlayerPos);
@@ -1812,6 +1897,31 @@ void AEyeSkyWar::HurtCapital(int32 i, const FVector& At, float Radius, float Dam
 	// (Claude di Simo) i pezzi vicini al colpo (torrette, motori, ponte, ali...): finita la vita saltano e cadono
 	if (!bNetCopy) { const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, Radius, Damage * (bAIShot ? 0.35f : 0.7f)); if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } } }
 	C.HP -= Damage;
+	SinkIfDone(i, At);
+}
+
+void AEyeSkyWar::ShootCapital(int32 i, const FVector& At, float Damage)
+{
+	if (!Capitals.IsValidIndex(i)) { return; }
+	FEyeCapital& C = Capitals[i];
+	if (!C.Root || C.bSinking) { return; }
+	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	// prima il pezzo: se il colpo tocca una torretta o un motore lo prende lui (0,1 a colpo di pistola, le torrette hanno 4)
+	const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, 20.f, Damage / 1100.f);
+	if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } }
+	FVector Cell;
+	if (!M || M->HitCell(At, Damage, M->CellTough(), true, Cell) != 1) { return; }
+	// staccato: lo stesso cubo sparisce anche agli altri (il raggio piccolo prende solo lui)
+	SendHit(1, i, C.Root, Cell, M->Res * 0.4f);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), Cell, 0.8f, FMath::FRandRange(0.6f, 0.8f), 30000.f); }
+	C.HP -= 0.1f;
+	SinkIfDone(i, At);
+}
+
+void AEyeSkyWar::SinkIfDone(int32 i, const FVector& At)
+{
+	FEyeCapital& C = Capitals[i];
+	const UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
 	// (Manu) molto piu' resistenti: cadono a vita finita o quando resta meno del 40% dello scafo (prima 65%)
 	if (C.HP <= 0.f || (M && M->Intact() < 0.4f))
 	{
@@ -1828,7 +1938,8 @@ void AEyeSkyWar::OnExplosion(const FVector& At, float Radius)
 {
 	// granate, razzi, colpi dei carri e del gundam, cannonate: se scoppiano sullo scafo lo bucano (TakeShot: anche in rete)
 	if (Capitals.Num() == 0 || FindCapitalNear(At, Radius + 1500.f) < 0) { return; }
-	TakeShot(At, Radius >= 250.f);
+	const bool bBig = Radius >= 250.f;
+	TakeShot(At, bBig, bBig ? Radius : 400.f);   // una granata piccola: come un colpo forte su un cubo solo
 }
 
 void AEyeSkyWar::Ram(const FVector& At, float Into)
@@ -1839,7 +1950,7 @@ void AEyeSkyWar::Ram(const FVector& At, float Into)
 	const int32 Ci = FindCapitalNear(At, 3000.f);
 	if (Ci < 0) { return; }
 	LastT = Time;
-	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, Into > 3000.f); } return; }
+	if (bNetCopy) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_SkyShot(At, true, FMath::Clamp(Into * 0.4f, 600.f, 2200.f)); } return; }
 	HurtCapital(Ci, At, FMath::Clamp(Into * 0.4f, 600.f, 2200.f), Into > 3000.f ? 1.f : 0.3f);
 }
 
@@ -2355,7 +2466,7 @@ void AEyeSkyWar::SendHit(uint8 Kind, int32 Idx, const USceneComponent* Root, con
 		H.Idx = (int16)Idx;
 		H.Radius = (uint16)FMath::Clamp(FMath::RoundToInt(Radius), 1, 65535);
 		H.Local = Root->GetComponentTransform().InverseTransformPosition(At);
-		if (Holes.Num() > 600) { Holes.RemoveAt(0, 100); }
+		if (Holes.Num() > 1500) { Holes.RemoveAt(0, 100); }   // (Claude di Manu) ora un buco e' anche un cubo solo
 	}
 }
 
@@ -2367,11 +2478,11 @@ void AEyeSkyWar::NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radiu
 	if (!Root) { return; }
 	const FVector At = Root->GetComponentTransform().TransformPosition(Local);
 	UEyeBlockMesh* M = EyeBlocks::MeshOf(Root);
-	if (M) { M->Blast(At, Radius, true); }
 	// (Claude di Simo) gli stessi pezzi saltano anche qui
-	if (Kind == 0) { EyeSkyCraft::Hit(Fighters[Idx].Craft, M, At, Radius, Fighters[Idx].Dir * Fighters[Idx].Speed * 0.6f); }
-	else if (Kind == 2 && Radius >= 3000.f) { EyeRobot::BreakAll(Landers[Idx].Craft, true); }
-	else if (Kind == 2 && Radius >= 900.f) { EyeSkyCraft::Hit(Landers[Idx].Craft, M, At, Radius, FVector::ZeroVector); }
+	if (Kind == 0) { CraftHit(0, Fighters[Idx].Craft, M, At, Radius, Fighters[Idx].Dir * Fighters[Idx].Speed * 0.6f); }
+	else if (Kind == 2 && Radius >= 3000.f) { if (M) { M->Blast(At, Radius, true); } EyeRobot::BreakAll(Landers[Idx].Craft, true); }
+	else if (Kind == 2) { CraftHit(2, Landers[Idx].Craft, M, At, Radius, FVector::ZeroVector); }
+	else if (M) { M->Blast(At, Radius, true); }
 }
 
 void AEyeSkyWar::NetCapCommand(int32 Idx, int32 Pid, bool bOn)
@@ -2395,9 +2506,9 @@ void AEyeNetState::Multicast_SkyHit_Implementation(uint8 Kind, int32 Idx, FVecto
 	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->NetHit(Kind, Idx, Local, Radius); }
 }
 
-void AEyeTerraController::Server_SkyShot_Implementation(FVector_NetQuantize At, bool bBig)
+void AEyeTerraController::Server_SkyShot_Implementation(FVector_NetQuantize At, bool bBig, float Power)
 {
-	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->TakeShot(At, bBig); }
+	if (AEyeSkyWar* Sw = AEyeSkyWar::Get(this)) { Sw->TakeShot(At, bBig, Power); }
 }
 
 void AEyeTerraController::Server_CapBlow_Implementation(int32 Idx)
@@ -2639,7 +2750,7 @@ void AEyeSkyWar::ScafoTest(float Dt, AEyeSurvivor* P)
 		const bool bWall = M && M->Ray(RayFrom, -X.GetUnitAxis(EAxis::Y), C.Hull.Max.Y * 2.f, WallD);
 		const FVector Wall = RayFrom - X.GetUnitAxis(EAxis::Y) * (WallD + 100.f);
 		UE_LOG(LogTemp, Display, TEXT("EyeScafo: parete trovata %d a %.0f m dal bordo"), bWall ? 1 : 0, WallD / 100.f);
-		for (int32 k = 0; k < 2; ++k) { TakeShot(Wall - X.GetUnitAxis(EAxis::Y) * (k * 300.f), true); }
+		for (int32 k = 0; k < 2; ++k) { TakeShot(Wall - X.GetUnitAxis(EAxis::Y) * (k * 300.f), true, 1600.f); }
 		UE_LOG(LogTemp, Display, TEXT("EyeScafo: parete colpita, cubetti %d -> %d"), N0, M ? M->NumCells() : 0);
 		{
 			int32 Close = 0;

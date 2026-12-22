@@ -634,7 +634,174 @@ void AEyeHorde::Commander(int32 City, float Dt)
 			}
 		}
 	}
+	AssignDuties(City);
 	(void)Dt;
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Manu) I COMPITI: prima chi difendeva restava attorno a una bandiera a caso. Ora ogni squadra sa cosa fa:
+// una tiene ogni punto, qualcuna porta i rifornimenti da una caserma all'altra, le altre fanno la ronda fra i punti
+// e corrono dove attaccano. Chi attacca ha gia' il suo (ChoosePoint).
+// ----------------------------------------------------------------------
+void AEyeHorde::AssignDuties(int32 City)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Cities.IsValidIndex(City)) { return; }
+	const FCityInfo& CI = L->Cities[City];
+	for (int32 s = 0; s < Sides; ++s)
+	{
+		TArray<int32> Mine;
+		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == s) { Mine.Add(p); } }
+		TArray<int32> Free;
+		TMap<int32, int32> Guards;
+		int32 Supply = 0;
+		for (int32 q = 0; q < Squads.Num(); ++q)
+		{
+			FSquad& Q = Squads[q];
+			if (!Q.bUsed || Q.City != City || Q.Side != s) { continue; }
+			if (Q.Mode != Defend || Q.Leader.IsValid()) { Q.Duty = DutyNone; continue; }
+			if (Q.Duty == DutyGuard && !Mine.Contains(Q.GoalPoint)) { Q.Duty = DutyNone; }   // il punto e' caduto: un altro compito
+			if (Q.Duty == DutyNone) { Free.Add(q); }
+			else if (Q.Duty == DutyGuard) { ++Guards.FindOrAdd(Q.GoalPoint); }
+			else if (Q.Duty == DutySupply) { ++Supply; }
+		}
+		if (Free.IsEmpty() || Mine.IsEmpty()) { continue; }
+		// prima il governo, poi i forti, poi i quartieri
+		Mine.Sort([L](int32 A, int32 B) { return (uint8)L->Points[A].Kind == (uint8)L->Points[B].Kind ? A < B : L->Points[A].Kind == EPointKind::Government || (L->Points[A].Kind == EPointKind::Fort && L->Points[B].Kind != EPointKind::Government); });
+		for (const int32 p : Mine)
+		{
+			if (Guards.FindRef(p) > 0 || Free.IsEmpty()) { continue; }
+			int32 Best = 0;
+			for (int32 k = 1; k < Free.Num(); ++k) { if (FVector::DistSquared2D(Squads[Free[k]].Anchor, L->Points[p].Feet()) < FVector::DistSquared2D(Squads[Free[Best]].Anchor, L->Points[p].Feet())) { Best = k; } }
+			FSquad& Q = Squads[Free[Best]];
+			Free.RemoveAt(Best);
+			Q.Duty = DutyGuard;
+			Q.GoalPoint = p;
+			Q.Goal = L->Points[p].Feet();
+			PlanPath(Q, Q.Goal);
+		}
+		for (const int32 q : Free)
+		{
+			FSquad& Q = Squads[q];
+			const bool bSupply = !Q.bTanks && Mine.Num() >= 2 && Supply < FMath::Max(1, Mine.Num() / 3) && Q.Members >= 6;
+			Q.Duty = bSupply ? DutySupply : DutyPatrol;
+			Q.Leg = bSupply ? Supply * 4 : q;   // ognuna parte da una tappa diversa
+			Q.Wait = 99.f;                      // si muove subito
+			if (!bSupply) { continue; }
+			++Supply;
+			// i portatori: tre operai (che al punto riparano scudo e contraerea), gli altri fanno da scorta
+			for (FUnit& U : Units)
+			{
+				if (!U.bUsed || !U.bAlive || U.Squad != q || U.Kind != EyeHordeKind::Rifle || U.Real.IsValid() || U.Slot < 4 || U.Slot > 7) { continue; }
+				U.Kind = EyeHordeKind::Worker;
+				U.MaxHP = U.HP = Stats(EyeHordeKind::Worker).HP;
+				U.bDirty = true;
+			}
+		}
+	}
+}
+
+void AEyeHorde::ThinkDuty(int32 SI, float Dt)
+{
+	FSquad& Q = Squads[SI];
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Cities.IsValidIndex(Q.City)) { return; }
+	const FCityInfo& CI = L->Cities[Q.City];
+	const bool bThere = Q.PathI >= Q.Path.Num();
+	// la ronda corre al punto della sua parte che stanno attaccando
+	if (Q.Duty == DutyPatrol && ((SI + Frame) % 40) == 0)
+	{
+		int32 Hot = -1;
+		float BestD = 1e18f;
+		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
+		{
+			if (PointOwner(this, p) != Q.Side) { continue; }
+			const FEyeNetFront* F = EyeConquest::Front(this, p);
+			if (!F || F->Capper < 0 || F->Capper == Q.Side) { continue; }
+			const float D = FVector::DistSquared2D(L->Points[p].Feet(), Q.Anchor);
+			if (D < BestD) { BestD = D; Hot = p; }
+		}
+		if (Hot >= 0)
+		{
+			if (Hot != Q.GoalPoint) { Q.GoalPoint = Hot; Q.Goal = L->Points[Hot].Feet(); PlanPath(Q, Q.Goal); }
+			Q.Wait = 0.f;
+			return;
+		}
+	}
+	if (Q.Duty == DutyGuard)
+	{
+		// scacciata dal posto (un aiuto a un'altra squadra, un assalto): ci torna
+		if (bThere && Q.GoalPoint >= 0 && FVector::DistSquared2D(Q.Anchor, L->Points[Q.GoalPoint].Feet()) > 400.f * 400.f) { Q.Goal = L->Points[Q.GoalPoint].Feet(); PlanPath(Q, Q.Goal); }
+		return;
+	}
+	if (!bThere || Q.Contact > 0.f) { return; }
+	Q.Wait += Dt;
+	if (Q.Wait < (Q.Duty == DutySupply ? 6.f : 5.f)) { return; }
+	TArray<int32> Mine;
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == Q.Side) { Mine.Add(p); } }
+	if (Mine.IsEmpty()) { Q.Duty = DutyNone; Q.Mode = Attack; Q.GoalPoint = -1; Q.Repath = 0.f; return; }   // persa la citta': si riprende
+	if (Q.Duty == DutySupply && Q.Wait < 90.f && (Q.Leg & 1) == 0 && Q.GoalPoint >= 0 && Q.Leg > 0)
+	{
+		if (AEyeWar* War = AEyeWar::Get(this)) { War->Deliver(Q.GoalPoint, Q.Side); }   // consegnato
+	}
+	Q.Wait = 0.f;
+	++Q.Leg;
+	if (Q.Duty == DutySupply)
+	{
+		// si carica dove la caserma e' in piedi, si consegna al punto che ne ha piu' bisogno
+		int32 P = -1;
+		float Best = -1e18f;
+		for (const int32 p : Mine)
+		{
+			if (p == Q.GoalPoint) { continue; }
+			const int32 HP = BarracksHP(this, p);
+			float S = -FVector::Dist2D(L->Points[p].BarracksDoor(), Q.Anchor) / 6000.f;
+			if (Q.Leg & 1) { if (HP <= 0) { continue; } S += HP * 0.03f + (L->Points[p].Kind == EPointKind::Government ? 2.f : 0.f); }
+			else { S += (100 - HP) * 0.08f + (100 - EyeConquest::GeneratorHP(this, p)) * 0.05f + ((p * 7 + Q.Leg * 3 + SI) % 5) * 0.6f; }
+			if (S > Best) { Best = S; P = p; }
+		}
+		if (P < 0) { P = Mine[0]; }
+		Q.GoalPoint = P;
+		Q.Goal = L->Points[P].BarracksDoor();
+	}
+	else
+	{
+		Q.GoalPoint = Mine[(Q.Leg + SI) % Mine.Num()];
+		Q.Goal = L->Points[Q.GoalPoint].Feet();
+		if (Mine.Num() == 1)
+		{
+			// un punto solo: la ronda gira per gli isolati attorno
+			const float A = Q.Leg * 72.f;
+			Q.Goal = StreetSnap(Q.City, Q.Goal + FRotator(0.f, A, 0.f).Vector() * 4200.f);
+		}
+	}
+	PlanPath(Q, Q.Goal);
+}
+
+float AEyeHorde::WatchYaw(const FUnit& U) const
+{
+	if (!Squads.IsValidIndex(U.Squad)) { return U.Yaw; }
+	const FSquad& Q = Squads[U.Squad];
+	if (Q.Mode == HoldPos || Q.Mode == Follow) { return Q.Heading.Rotation().Yaw; }
+	const FVector Out = U.Pos - Q.Goal;
+	return (Q.PathI < Q.Path.Num() || Out.SizeSquared2D() < 150.f * 150.f) ? U.Yaw : Out.Rotation().Yaw;
+}
+
+FString AEyeHorde::DebugDuties() const
+{
+	int32 N[4] = { 0, 0, 0, 0 }, M[4] = { 0, 0, 0, 0 }, Att = 0, Lead = 0, Front = 0, Work = 0, Moving = 0, All = 0;
+	for (const FSquad& Q : Squads)
+	{
+		if (!Q.bUsed) { continue; }
+		if (Q.Leader.IsValid()) { ++Lead; }
+		else if (Q.Mode == Attack || Q.Mode == MoveTo || Q.Mode == Retreat) { ++Att; }
+		else if (Q.Mode == Build) { ++Work; }
+		else if (Q.Mode == HoldPos) { ++Front; }
+		else { ++N[Q.Duty & 3]; M[Q.Duty & 3] += Q.Members; }
+	}
+	for (const FUnit& U : Units) { if (U.bUsed && U.bAlive) { ++All; Moving += U.Vel.Size2D() > 60.f ? 1 : 0; } }
+	return FString::Printf(TEXT("squadre: guardia %d (%d uomini), ronda %d (%d), rifornimenti %d (%d), assalto %d, trincea %d, cantieri %d, col generale %d, SENZA COMPITO %d; soldati %d, in movimento %d"),
+		N[DutyGuard], M[DutyGuard], N[DutyPatrol], M[DutyPatrol], N[DutySupply], M[DutySupply], Att, Front, Work, Lead, N[DutyNone], All, Moving);
 }
 
 // ----------------------------------------------------------------------
@@ -768,6 +935,7 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 		{
 			Q.Goal = Squads[Help].Anchor;
 			PlanPath(Q, Q.Goal);
+			Q.Wait = 0.f;
 			Q.Repath = 15.f;   // resta li' un po', poi torna ai suoi punti
 		}
 	}
@@ -827,7 +995,8 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 	}
 	// scegliere dove andare
 	Q.Repath -= Dt;
-	if ((Q.Mode == Attack || Q.Mode == Defend) && Q.Repath <= 0.f)
+	if (Q.Mode == Defend && Q.Duty != DutyNone && !Q.Leader.IsValid()) { ThinkDuty(SI, Dt); }
+	else if ((Q.Mode == Attack || Q.Mode == Defend) && Q.Repath <= 0.f)
 	{
 		Q.Repath = FMath::FRandRange(6.f, 10.f);
 		const bool bStale = Q.GoalPoint < 0 || (Q.Mode == Attack && PointOwner(this, Q.GoalPoint) == Q.Side) || (Q.Mode == Defend && PointOwner(this, Q.GoalPoint) != Q.Side);
@@ -870,6 +1039,7 @@ void AEyeHorde::ThinkSquad(int32 SI, float Dt)
 		const FVector D = Next - Q.Anchor;
 		const float Dist = D.Size2D();
 		float Speed = (Q.bTanks ? 420.f : 400.f);
+		if (Q.Contact <= 0.f && Q.Mode == Defend && (Q.Duty == DutyPatrol || Q.Duty == DutySupply)) { Speed *= 0.55f; }   // in ronda e coi carichi si cammina
 		if (Q.Contact > 0.f && Q.Mode != Retreat && Q.Mode != MoveTo)
 		{
 			Q.Rush -= Dt;
@@ -1052,7 +1222,8 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 	if (!Squads.IsValidIndex(U.Squad) || !Squads[U.Squad].bUsed) { U.Want = U.Pos; return; }
 	const FSquad& Q = Squads[U.Squad];
 	const FVector Side2(-Q.Heading.Y, Q.Heading.X, 0.f);
-	const bool bAtGoal = (Q.Mode == Attack || Q.Mode == Defend || Q.Mode == HoldPos || Q.Mode == MoveTo || Q.Mode == Build) && FVector::Dist2D(Q.Anchor, Q.Goal) < 1400.f;
+	const bool bAtGoal = (Q.Mode == Attack || Q.Mode == Defend || Q.Mode == HoldPos || Q.Mode == MoveTo || Q.Mode == Build) && FVector::Dist2D(Q.Anchor, Q.Goal) < 1400.f &&
+		(Q.Duty < DutyPatrol || Q.PathI >= Q.Path.Num());   // chi e' di passaggio resta in fila
 	if (bAtGoal && Q.Mode == Build)
 	{
 		// (Manu) gli operai: in cerchio attorno al cantiere, col martello
@@ -1155,6 +1326,11 @@ void AEyeHorde::MoveUnit(FUnit& U, float Dt, bool bAuthority)
 		const float WantYaw = Look.Rotation().Yaw;
 		U.Yaw = FMath::FixedTurn(U.Yaw, WantYaw, (U.Kind == EyeHordeKind::Tank ? 45.f : 360.f) * Dt);
 		U.AimPitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Look.Z, Look.Size2D())), -30.f, 30.f);
+	}
+	else if (bAuthority && U.Kind != EyeHordeKind::Worker && U.Kind != EyeHordeKind::Tank)
+	{
+		U.Yaw = FMath::FixedTurn(U.Yaw, WatchYaw(U), 80.f * Dt);   // al suo posto: sorveglia fuori
+		U.AimPitch = FMath::FInterpTo(U.AimPitch, 0.f, Dt, 2.f);
 	}
 	// si accuccia per sparare quando e' fermo
 	const float WantCrouch = (bFighting && U.Vel.Size2D() < 120.f && U.Kind != EyeHordeKind::Tank && (U.Slot % 3) != 0) ? 1.f : 0.f;
@@ -1486,7 +1662,7 @@ void AEyeHorde::Promote(float Dt)
 				AEyeTerraEnemy* E = U.Real.Get();
 				if (!E) { U.bRealFlag = false; continue; }   // il regista l'ha tolto: torna folla
 				if (E->IsDead()) { KillUnit(i, FVector::UpVector, true); U.Real.Reset(); U.bRealFlag = false; U.DeadTime = CorpseTime; continue; }   // il corpo vero resta, quello della folla sparisce
-				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Want, U.Yaw, false); }
+				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Want, WatchYaw(U), false); }
 				if (DSq > FMath::Square(UnrealDist)) { E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
 			}
 			continue;
@@ -2462,11 +2638,15 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		Load(BI.Arm, { TEXT("RO_Braccio"), TEXT("RO_BraccioS"), TEXT("RO_Avambraccio"), TEXT("RO_AvambraccioS"), TEXT("PC_Braccio"), TEXT("PC_BraccioS"), TEXT("PC_Avambraccio"), TEXT("PC_AvambraccioS") });
 		BI.Hammer = B->Piece(TEXT("Martello"));
 		BI.Banner = B->Piece(TEXT("Stendardo"));
+		Load(BI.Crate, { TEXT("VOL_R_Cassa"), TEXT("VOL_O_Cassa"), TEXT("VOL_V_Cassa") });
 	}
 	FEyeBodyLook L;
 	L.Off = U.bAlive ? 0.f : 0.6f;
 	L.Flash = 0.f;   // U.Flash e' il lampo dello sparo, non un colpo preso
 	const bool bWorker = U.Kind == EyeHordeKind::Worker;
+	// (Claude di Manu) chi porta i rifornimenti cammina con la cassa in braccio (il modello di quella da sbarco, in piccolo)
+	const bool bCarry = bWorker && U.bAlive && U.Vel.Size2D() > 80.f;
+	const FTransform CrateXf(FRotator(0.f, 90.f, 0.f), FVector(36.f, 0.f, 4.f), FVector(0.085f));
 	const int32 G = U.Kind == EyeHordeKind::Heavy ? 1 : U.Kind == EyeHordeKind::Rocket ? 2 : U.Kind == EyeHordeKind::Sniper ? 3 : U.Kind == EyeHordeKind::Officer ? 4 : 0;
 	const float Ph = Time + I * 0.37f;
 	// Variazioni ripetibili senza sorteggi ad ogni fotogramma.
@@ -2518,7 +2698,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		{
 			const float Hit = U.Vel.Size2D() < 80.f && U.bAlive ? FMath::Sin(Time * 9.f + I * 1.7f) * 30.f : 0.f;
 			for (int32 s = -1; s <= 1; s += 2) { B->Put(BI.V[5], FTransform(FRotator(25.f + (s > 0 ? Hit : 0.f), -s * 8.f, 0.f), FVector(20.f, s * 12.f, -6.f)) * C, L); }
-			B->Put(BI.Hammer, FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * C, L);
+			if (bCarry) { B->Put(BI.Crate[2], CrateXf * C, L); }
+			else { B->Put(BI.Hammer, FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * C, L); }
 		}
 		else
 		{
@@ -2540,6 +2721,13 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float 
 		// la destra alza il martello e batte piegando il gomito; la sinistra oscilla col passo
 		const int32 A0 = bRed ? 0 : 4;
 		const float Hit = FMath::Max(0.f, Aim);
+		if (bCarry)
+		{
+			B->Put(BI.Crate[U.Side < 3 ? U.Side : 0], CrateXf * Ch, L);
+			EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 28.f, 62.f, 6.f, L);
+			EyeBody::Arm(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, 28.f, 62.f, 6.f, L);
+			return;
+		}
 		const FTransform Hand = EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 40.f + Hit * 0.8f, 30.f + Hit * 0.6f, 8.f, L);
 		B->Put(BI.Hammer, FTransform(FVector(4.f, 0.f, -31.f)) * Hand, L);
 		EyeBody::Arm(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, -Walk * 28.f, 12.f + FMath::Max(0.f, -Walk) * 25.f, 7.f, L);

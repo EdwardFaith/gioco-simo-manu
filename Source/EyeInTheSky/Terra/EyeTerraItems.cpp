@@ -14,9 +14,6 @@ namespace EyeItems
 		{ TEXT("POLVERE"),   FLinearColor(0.4f, 0.4f, 0.42f),   0.2f, 5 },
 		{ TEXT("SPORE"),     FLinearColor(0.6f, 1.f, 0.4f),     0.1f, 4 },
 		{ TEXT("CRISTALLI"), FLinearColor(0.55f, 0.85f, 1.f),   0.2f, 40 },
-		{ TEXT("CIBO"),      FLinearColor(0.9f, 0.4f, 0.2f),    0.4f, 8 },
-		{ TEXT("ACQUA"),     FLinearColor(0.3f, 0.6f, 1.f),     0.5f, 7 },
-		{ TEXT("CARNE"),     FLinearColor(0.7f, 0.1f, 0.08f),   0.5f, 4 },
 		{ TEXT("SIRINGHE"),  FLinearColor(0.4f, 0.8f, 1.f),     0.3f, 30 },
 		{ TEXT("DENTI"),     FLinearColor(1.f, 0.9f, 0.6f),     0.f,  1 },
 	};
@@ -39,9 +36,7 @@ namespace EyeItems
 			Set(G[R_RifleAmmo], TEXT("30 COLPI MITRA"), TEXT("Un caricatore intero."), ERecipeKind::Ammo, { { Scrap, 3 }, { Powder, 2 } });
 			Set(G[R_SniperAmmo], TEXT("5 COLPI DI PRECISIONE"), TEXT("Per il fucile lungo."), ERecipeKind::Ammo, { { Scrap, 2 }, { Powder, 2 }, { Gold, 1 } });
 			Set(G[R_Grenade], TEXT("GRANATA"), TEXT("Una latta piena di chiodi."), ERecipeKind::Ammo, { { Scrap, 3 }, { Powder, 2 } });
-			Set(G[R_Medkit], TEXT("SIRINGA"), TEXT("Spore bollite. +60 vita."), ERecipeKind::Supply, { { Spores, 3 }, { Water, 1 } });
-			Set(G[R_CookMeat], TEXT("CUOCI LA CARNE"), TEXT("2 carne -> 2 cibo (serve legna)."), ERecipeKind::Supply, { { Meat, 2 }, { Wood, 1 } });
-			Set(G[R_Purify], TEXT("FILTRA L'ACQUA"), TEXT("Il ragno filtra la melma: 1 acqua."), ERecipeKind::Supply, { { Spores, 1 }, { Stone, 2 } });
+			Set(G[R_Medkit], TEXT("SIRINGA"), TEXT("Spore bollite. +60 vita."), ERecipeKind::Supply, { { Spores, 4 } });
 			Set(G[R_PowerEye], TEXT("POTERE: L'OCCHIO"), TEXT("Vedi i vivi attraverso i muri."), ERecipeKind::Power, { { Crystals, 3 }, { Circuits, 2 } });
 			Set(G[R_PowerBlink], TEXT("POTERE: SALTO DI LUCE"), TEXT("Ti teletrasporti dove guardi."), ERecipeKind::Power, { { Crystals, 5 }, { Circuits, 3 } });
 			Set(G[R_PowerStop], TEXT("POTERE: FERMO TEMPO"), TEXT("Il mondo rallenta, tu no."), ERecipeKind::Power, { { Crystals, 6 }, { Circuits, 4 }, { Gold, 2 } });
@@ -141,7 +136,7 @@ namespace EyeItems
 			Set(G[B_MetalBlock], TEXT("LAMIERA"), TEXT("Dura da rompere."), ScrapWall, { { Scrap, 1 } });
 			Set(G[B_LampBlock], TEXT("LAMPADA"), TEXT("Un blocco che fa luce."), Lamp, { { Circuits, 1 }, { Scrap, 1 } });
 			Set(G[B_GlassBlock], TEXT("VETRO"), TEXT("Finestre."), GlassDark, { { Stone, 2 } });
-			Set(G[B_Campfire], TEXT("FALO'"), TEXT("Scalda, cura piano, cuoce la carne [F]."), 0, { { Wood, 6 }, { Stone, 4 } });
+			Set(G[B_Campfire], TEXT("FALO'"), TEXT("Scalda e cura [F]."), 0, { { Wood, 6 }, { Stone, 4 } });
 			Set(G[B_Bed], TEXT("LETTO"), TEXT("Rinasci qui. Dormi fino all'alba [F]."), 0, { { Wood, 10 }, { Scrap, 4 } });
 			Set(G[B_Chest], TEXT("BAULE"), TEXT("Lascia qui lo zaino [F]."), 0, { { Wood, 8 } });
 			Set(G[B_Turret], TEXT("TORRETTA"), TEXT("Spara a chi si avvicina."), 0, { { Scrap, 25 }, { Circuits, 4 }, { Powder, 5 } });
@@ -197,15 +192,13 @@ namespace EyeItems
 		case FungusCap: case FungusGlow: case PaleCap: case JellyGlow: case Moss: case Coral:
 			Out = { Spores, 1 }; return R < 0.7f;
 		case EyeWhite: case Iris: case Pupil: case Flesh: case FleshDark: case Vein:
-			Out = { Meat, 1 }; return R < 0.5f;
+			Out = { Spores, 1 }; return R < 0.3f;
 		case Ember: case Scorched:
 			Out = { Powder, 1 }; return R < 0.5f;
 		case Ash:
 			Out = { Powder, 1 }; return R < 0.08f;
-		case GoodsRed: case GoodsYellow:
-			Out = { Food, 1 }; return true;
-		case GoodsBlue:
-			Out = { Water, 1 }; return true;
+		case GoodsRed: case GoodsYellow: case GoodsBlue:   // casse di merce: rottami
+			Out = { Scrap, 1 }; return true;
 		case Electronics: case ConsoleLit: case WindowLit:
 			Out = { Circuits, 1 }; return R < 0.6f;
 		case Crystal:
@@ -227,11 +220,6 @@ namespace EyeItems
 		auto Rn = [&F](int32 A, int32 B) { return A + (int32)(F() * (B - A + 1) * 0.9999f); };
 		switch (Table)
 		{
-		case ELoot::Market:
-			Add(Food, Rn(2, 5)); Add(Water, Rn(1, 4));
-			if (F() < 0.3f) { Add(Medkit, 1); }
-			if (F() < 0.4f) { Add(Teeth, Rn(3, 12)); }
-			break;
 		case ELoot::Bandit:
 			Add(Powder, Rn(2, 6)); Add(Teeth, Rn(5, 25));
 			if (F() < 0.5f) { Add(Scrap, Rn(3, 8)); }
@@ -246,17 +234,16 @@ namespace EyeItems
 			Add(Crystals, Rn(2, 5)); Add(Gold, Rn(2, 6));
 			break;
 		case ELoot::Civil:
-			Add(Wood, Rn(2, 6)); Add(Food, Rn(1, 2));
+			Add(Wood, Rn(2, 6)); Add(Teeth, Rn(2, 8));
 			if (F() < 0.5f) { Add(Spores, Rn(2, 5)); }
 			break;
 		case ELoot::Metro:
 			Add(Circuits, Rn(1, 3)); Add(Scrap, Rn(2, 6)); Add(Teeth, Rn(4, 15));
-			if (F() < 0.4f) { Add(Water, Rn(1, 2)); }
+			if (F() < 0.4f) { Add(Medkit, 1); }
 			break;
 		default: // la citta'
 			if (F() < 0.6f) { Add(Scrap, Rn(2, 6)); }
-			if (F() < 0.45f) { Add(Food, Rn(1, 2)); }
-			if (F() < 0.35f) { Add(Water, 1); }
+			if (F() < 0.25f) { Add(Medkit, 1); }
 			if (F() < 0.4f) { Add(Powder, Rn(1, 3)); }
 			if (F() < 0.3f) { Add(Circuits, 1); }
 			if (F() < 0.35f) { Add(Teeth, Rn(2, 10)); }
@@ -381,12 +368,9 @@ namespace EyeItems
 			Sp(TEXT("30 COLPI MITRA"), EOffer::RifleAmmo, 30, 22);
 			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 30);
 			It(Powder, 3, 18);
-			It(Meat, 2, 10);
 			Sp(TEXT("FUCILE DI PRECISIONE"), EOffer::Sniper, 1, 260);
 			break;
-		case 1:   // sopravvissuti: cibo, acqua, medicine
-			It(Food, 1, 8);
-			It(Water, 1, 6);
+		case 1:   // sopravvissuti: medicine
 			It(Medkit, 1, 30);
 			It(Spores, 3, 12);
 			It(Wood, 5, 8);
@@ -416,8 +400,6 @@ namespace EyeItems
 			Sp(TEXT("2 GRANATE"), EOffer::Grenades, 2, 22);
 			break;
 		default:  // il bottegaio
-			It(Food, 2, 12);
-			It(Water, 2, 10);
 			It(Medkit, 1, 26);
 			It(Wood, 10, 14);
 			It(Stone, 10, 10);

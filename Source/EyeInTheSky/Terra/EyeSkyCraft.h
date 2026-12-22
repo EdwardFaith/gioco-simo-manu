@@ -22,7 +22,7 @@ namespace EyeSkyCraft
 	void HideBlocks(UEyeBlockMesh* M);
 	/** Un colpo di raggio Radius: toglie vita ai pezzi vicini; quelli saltati partono con la velocita' Carrier e i cubetti che
 	 *  avevano sotto spariscono (li' non si colpisce piu' niente). Ritorna quanti. */
-	int32 Hit(EyeRobot::FSet& S, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier);
+	int32 Hit(EyeRobot::FSet& S, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier, float Damage = 0.f);   // Damage 0: secondo il raggio
 	/** Torna nuovo (anche i pezzi solo ammaccati). */
 	void Fix(EyeRobot::FSet& S);
 	void Destroy(EyeRobot::FSet& S);

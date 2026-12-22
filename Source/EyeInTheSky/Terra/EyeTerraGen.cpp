@@ -1092,17 +1092,6 @@ namespace EyeTerra
 			B.Wall = (M < 0.6f) ? Cladding : FactoryBrick;
 			return B;
 		}
-		// il supermercato: un capannone basso che prende tutto il lotto
-		const bool bHomeMarket = (City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3);
-		if (bHomeMarket || (Hash01(H * 29u) < 0.1f && D < City.Radius * 0.85f))
-		{
-			B.Kind = 1;
-			B.Min = FIntPoint(BaseX + StreetWidth + 2, BaseY + StreetWidth + 2);
-			B.Max = FIntPoint(BaseX + LotPitch - 3, BaseY + LotPitch - 3);
-			B.Height = 10;
-			B.Ruin = FMath::Min(B.Ruin, 0.4f);
-			B.Wall = (M < 0.5f) ? Concrete : Brick;
-		}
 		return B;
 	}
 
@@ -1527,7 +1516,6 @@ namespace EyeTerra
 		// --- I luoghi che toccano la colonna: spianano il terreno ---
 		TArray<FPlace> Places;
 		PlacesNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, ChunkSize, Places);
-		Places.RemoveAll([](const FPlace& P) { return P.Type == EPlace::Supermarket; });
 		auto InPlace = [&Places](float X, float Y, float Margin)
 		{
 			for (const FPlace& P : Places)
@@ -1785,11 +1773,6 @@ namespace EyeTerra
 					// --- Il palazzo del lotto ---
 					const FBuilding& B = LotOf(LX, LY);
 					if (!B.bValid || X < B.Min.X || X > B.Max.X || Y < B.Min.Y || Y > B.Max.Y) { continue; }
-					if (B.Kind == 1)
-					{
-						StampMarketColumn(Col, B, X, Y, Seed);
-						continue;
-					}
 					if (B.Kind >= 2)
 					{
 						StampFactoryColumn(Col, B, X, Y, Seed);

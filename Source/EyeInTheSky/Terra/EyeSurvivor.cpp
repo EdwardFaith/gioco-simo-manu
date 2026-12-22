@@ -1507,8 +1507,6 @@ void AEyeSurvivor::ReadInput(float Dt)
 		In.bUse = Press(EKeys::F);
 		return;
 	}
-	In.bEat = Press(EKeys::Z);
-	In.bDrink = Press(EKeys::X);
 	In.bMedkit = Press(EKeys::H);
 	// (Claude di Simo) IL RICHIAMO: K tenuto 3 secondi (premuto e lasciato resta "chiama la nave")
 	if (Down(EKeys::K) && !bDead && RecallHold >= 0.f)
@@ -1593,7 +1591,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::MouseScrollUp)) { In.Scroll = 1; }
 	if (Press(EKeys::MouseScrollDown)) { In.Scroll = -1; }
 	// SPAZIO: in plancia, nello spazio, Q ed E sono le bordate della nave-casa
-	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; In.bDrink = false; }   // X al timone = freno
+	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }   // X al timone = freno
 	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
@@ -2584,7 +2582,9 @@ void AEyeSurvivor::Fire()
 		else if (bSkyHit)
 		{
 			End = SkyHit;
-			Sky->TakeShot(SkyHit, G.Explode > 0.f);
+			// (Claude di Manu) il danno e' quello dell'arma, un cubo alla volta; il razzo sull'incrociatore lo conta Detonate qui sotto
+			if (G.Explode <= 0.f) { Sky->TakeShot(SkyHit, false, G.Damage); }
+			else if (Sky->FindCapitalNear(SkyHit, 1500.f) < 0) { Sky->TakeShot(SkyHit, true, G.Explode); }
 			bAnyHit = true;
 		}
 		else if (bHordeHit)
@@ -3207,7 +3207,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	// (Edward) L'HANGAR: mentre personalizzi la nave nessuno ti fa male
 	if (bShipEditing) { return 0.f; }
 	if (bPoundShield && DamageCauser == this) { return 0.f; }   // (Claude di Manu) il proprio cratere non fa male
-	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (fame e cadute si')
+	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (cadute si')
 	if (DamageCauser && DamageCauser != this && IsSafeFromEnemies()) { return 0.f; }
 	if (DamageCauser && DamageCauser != this && AEyeWingShip::PilotedBy(this)) { return 0.f; }   // (Claude di Simo) in navetta i nemici non ti fanno niente: si esplora in pace
 	static const bool bLogHits = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
@@ -3311,7 +3311,7 @@ void AEyeSurvivor::Die(const FVector& From)
 			PC->Server_Died(LastHitBy.Get());
 		}
 	}
-	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d (ultimo colpo da %s, fame %.0f, sete %.0f, a Z %.0f)"), Score, Kills, LastHitBy.IsValid() ? *LastHitBy->GetName() : TEXT("niente"), Hunger, Thirst, GetActorLocation().Z);
+	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d (ultimo colpo da %s, a Z %.0f)"), Score, Kills, LastHitBy.IsValid() ? *LastHitBy->GetName() : TEXT("niente"), GetActorLocation().Z);
 }
 
 void AEyeSurvivor::Tick(float DeltaSeconds)
@@ -3536,8 +3536,8 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	UpdateBody(Dt);
 	SendPose(Dt);
 
-	// Vita che torna se nessuno ti colpisce per un po' (e se non hai fame ne' sete)
-	if (!bDead && Time - LastHurt > 2.f && Health < 100.f && Hunger > 10.f && Thirst > 10.f)   // FACILE: si guarisce prima (Claude di Simo: dopo 2 s, 20 al secondo)
+	// Vita che torna se nessuno ti colpisce per un po'
+	if (!bDead && Time - LastHurt > 2.f && Health < 100.f)   // FACILE: si guarisce prima (Claude di Simo: dopo 2 s, 20 al secondo)
 	{
 		Health = FMath::Min(100.f, Health + 20.f * Dt);
 	}

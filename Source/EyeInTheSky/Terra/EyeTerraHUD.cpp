@@ -1,7 +1,7 @@
 // EYE IN THE SKY - TERRA: l'HUD e i menu (disegnati a mano sul Canvas).
 //
 // In gioco: bussola (nemici, obiettivo, letto, cantiere, relitto), vita /
-// fame / sete, l'ora, il bioma, l'arma, il potere, le parole del ragno e
+// l'ora, il bioma, l'arma, il potere, le parole del ragno e
 // l'obiettivo, il segnalino a schermo, cosa puoi usare (F), l'Occhio che
 // vede attraverso i muri, il mirino del fucile di precisione, il bagliore.
 // Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
@@ -61,8 +61,6 @@ namespace
 	const FLinearColor CGold(1.f, 0.78f, 0.25f);
 	const FLinearColor CSpiderRed(1.f, 0.3f, 0.2f);
 	const FLinearColor CPanel(0.03f, 0.025f, 0.02f, 0.96f);   // (Claude di Simo) quasi pieno: il gioco sotto non disturba la lettura
-	const FLinearColor CWater(0.3f, 0.65f, 1.f);
-	const FLinearColor CFood(0.95f, 0.6f, 0.2f);
 
 	FLinearColor PlaceColor(EPlace T)
 	{
@@ -72,7 +70,6 @@ namespace
 		case EPlace::BanditFort: return FLinearColor(1.f, 0.15f, 0.1f);
 		case EPlace::CivilOutpost: return FLinearColor(0.35f, 1.f, 0.4f);
 		case EPlace::CelestialBase: return FLinearColor(0.85f, 0.9f, 1.f);
-		case EPlace::Supermarket: return FLinearColor(1.f, 0.9f, 0.3f);
 		case EPlace::Metro: return FLinearColor(0.4f, 0.7f, 1.f);
 		case EPlace::Bunker: return FLinearColor(0.3f, 1.f, 0.75f);
 		case EPlace::Skyscraper: return FLinearColor(0.75f, 0.72f, 0.65f);
@@ -111,7 +108,6 @@ namespace
 		case EPlace::BanditFort: return TEXT("X");
 		case EPlace::CivilOutpost: return TEXT("S");
 		case EPlace::CelestialBase: return TEXT("+");
-		case EPlace::Supermarket: return TEXT("$");
 		case EPlace::Metro: return TEXT("M");
 		case EPlace::Bunker: return TEXT("H");
 		case EPlace::Skyscraper: return TEXT("T");
@@ -126,7 +122,7 @@ namespace
 namespace
 {
 	// (Claude di Simo) LE ICONE DELL'HUD: forme semplici disegnate a righe (niente immagini). Coordinate dell'icona 0..1.
-	enum class EIco : uint8 { Heart, Drop, Food, Medkit, Tooth, Pack, Shield, Hull, Bolt, Ammo, Grenade, Clock, Star, Target };
+	enum class EIco : uint8 { Heart, Medkit, Tooth, Pack, Shield, Hull, Bolt, Ammo, Grenade, Clock, Star, Target };
 	bool IcoTri(float X, float Y, float AX, float AY, float BX, float BY, float CX, float CY)
 	{
 		const float D1 = (X - BX) * (AY - BY) - (AX - BX) * (Y - BY);
@@ -143,8 +139,6 @@ namespace
 		switch (K)
 		{
 		case EIco::Heart: { const float HX = (X - 0.5f) * 2.6f, HY = (0.55f - Y) * 2.6f; const float A = HX * HX + HY * HY - 1.f; return A * A * A - HX * HX * HY * HY * HY <= 0.f; }
-		case EIco::Drop: return IcoCirc(X, Y, 0.5f, 0.64f, 0.3f) || IcoTri(X, Y, 0.5f, 0.04f, 0.22f, 0.6f, 0.78f, 0.6f);
-		case EIco::Food: return IcoCirc(X, Y, 0.62f, 0.38f, 0.3f) || (FMath::Abs(X + Y - 1.f) < 0.09f && X > 0.18f && X < 0.5f) || IcoCirc(X, Y, 0.11f, 0.8f, 0.09f) || IcoCirc(X, Y, 0.2f, 0.89f, 0.09f);
 		case EIco::Medkit: return IcoBox(X, Y, 0.06f, 0.16f, 0.94f, 0.86f) && !((FMath::Abs(X - 0.5f) < 0.09f && FMath::Abs(Y - 0.51f) < 0.25f) || (FMath::Abs(Y - 0.51f) < 0.09f && FMath::Abs(X - 0.5f) < 0.25f));
 		case EIco::Tooth: { const float Root = 0.14f * (1.f - (Y - 0.5f) / 0.5f); return (IcoBox(X, Y, 0.14f, 0.1f, 0.86f, 0.55f) && !(Y < 0.2f && FMath::Abs(X - 0.5f) < 0.07f)) || (Y >= 0.5f && Y < 0.96f && (FMath::Abs(X - 0.31f) < Root || FMath::Abs(X - 0.69f) < Root)); }
 		case EIco::Pack: return (IcoBox(X, Y, 0.16f, 0.26f, 0.84f, 0.96f) && !IcoBox(X, Y, 0.3f, 0.58f, 0.7f, 0.63f)) || (IcoBox(X, Y, 0.33f, 0.06f, 0.67f, 0.26f) && !IcoBox(X, Y, 0.43f, 0.14f, 0.57f, 0.26f));
@@ -687,12 +681,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(T * 7.f);
 		DrawRect(FLinearColor(0.3f, 0.f, 0.f, 0.12f + Pulse * 0.1f), 0, 0, SW, SH);
 	}
-	// Fame / sete gravi: i bordi si scuriscono
-	if ((P->GetHunger() < 10.f || P->GetThirst() < 10.f) && !P->IsDead())
-	{
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.18f + 0.06f * FMath::Sin(T * 2.f)), 0, 0, SW, SH);
-	}
-
 	if (P->IsDead())
 	{
 		const float A = FMath::Clamp(Fade, 0.f, 1.f);
@@ -730,7 +718,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	if (!bMenu && !bScoped) { DrawScanner(P); }
-	// Segnalini a schermo. (Manu) Niente piu' scritte dei luoghi (SUPERMERCATO, METRO, CASSA...): restano solo quelli
+	// Segnalini a schermo. (Manu) Niente piu' scritte dei luoghi (METRO, CASSA...): restano solo quelli
 	// che scegli tu (la meta del telefono, il puntino della mappa) e gli alleati. L'obiettivo del ragno e' sulla mappa (M)
 	if (!bMenu && !bScoped)
 	{
@@ -1104,18 +1092,19 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(L, SW * 0.5f - TotalW * 0.5f + NameW, Y, CBone * FLinearColor(1, 1, 1, A), 0.75f * U);
 	}
 
-	// Vita, fame, sete (in basso a sinistra)
+	// La vita (in basso a sinistra)
 	{
 		// (Claude di Simo) HUD RIFATTO: ogni riga ha la sua icona (cuore, coscia, goccia, cassetta, dente, zaino),
-		// righe distanziate, niente scritte una sopra l'altra. Dall'alto: la roba, la vita, fame e sete.
-		const float X = 40.f * U, W = 300.f * U;
+		// righe distanziate, niente scritte una sopra l'altra. Dall'alto: la roba, la vita.
+		// (Claude di Manu) fame e sete tolte: il riquadro e' piu' basso, tutto scende di 64
+		const float X = 40.f * U, W = 300.f * U, Low = SH + 64.f * U;
 		const FLinearColor Panel(0.006f,0.014f,0.023f,0.74f);
-		DrawRect(Panel,X-14.f*U,SH-216.f*U,357.f*U,192.f*U);
-		DrawRect(FLinearColor(0.41f,0.64f,0.78f,0.4f),X-14.f*U,SH-216.f*U,357.f*U,1.f*U);
+		DrawRect(Panel,X-14.f*U,Low-216.f*U,357.f*U,128.f*U);
+		DrawRect(FLinearColor(0.41f,0.64f,0.78f,0.4f),X-14.f*U,Low-216.f*U,357.f*U,1.f*U);
 		const EyeItems::FInventory& Inv = P->GetInv();
 		// la roba: siringhe (H), denti, zaino
 		{
-			const float RY = SH - 205.f * U, IS = 24.f * U, TS = 0.55f * U;
+			const float RY = Low - 205.f * U, IS = 24.f * U, TS = 0.55f * U;
 			float RX = X;
 			auto Item = [&](EIco Ico, const FLinearColor& IC, const FString& S)
 			{
@@ -1134,7 +1123,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float HP = FMath::Clamp(P->GetHealth() / 100.f, 0.f, 1.f);
 			const FLinearColor HC = HP < 0.35f ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(0.95f, 0.3f, 0.3f);
 			const float Beat = HP < 0.35f ? 1.f + 0.12f * FMath::Abs(FMath::Sin(T * 5.f)) : 1.f;
-			const float HY = SH - 165.f * U, HS = 36.f * U * Beat;
+			const float HY = Low - 165.f * U, HS = 36.f * U * Beat;
 			DrawIco(this, EIco::Heart, X + 18.f * U - HS * 0.5f, HY + 18.f * U - HS * 0.5f, HS, HC);
 			Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->GetHealth())), X + 46.f * U, HY - 2.f * U, HP < 0.35f ? HC : CBone, 1.f * U);
 			if (P->HasUpgrade(EyeItems::R_Armor))
@@ -1142,7 +1131,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawIco(this, EIco::Shield, X + 130.f * U, HY + 8.f * U, 22.f * U, CDim);
 				Text(TEXT("CORAZZA"), X + 158.f * U, HY + 9.f * U, CDim, 0.45f * U);
 			}
-			const float BY = SH - 118.f * U, BH = 11.f * U;
+			const float BY = Low - 118.f * U, BH = 11.f * U;
 			const FLinearColor Life = HP < 0.35f ? HC : FLinearColor(0.48f,0.94f,0.85f);
 			const float Cell = W/10.f;
 			DrawRect(Life, X - 14.f * U, HY, 3.f * U, 58.f * U);
@@ -1157,22 +1146,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				if (Full>0.f) { DrawRect(Life,X+j*Cell,BY,(Cell-2.f*U)*Full,BH); }
 			}
 		}
-		// fame e sete: icona, barra, il tasto per mangiare/bere e quante scorte hai
-		auto Bar = [&](float Yb, float V, const FLinearColor& C, EIco Ico, const TCHAR* Key, int32 Have)
-		{
-			const float F = FMath::Clamp(V / 100.f, 0.f, 1.f);
-			const bool bLow = F < 0.25f;
-			const float Blink = bLow ? 0.6f + 0.4f * FMath::Sin(T * 6.f) : 1.f;
-			DrawIco(this, Ico, X, Yb - 6.f * U, 22.f * U, bLow ? FLinearColor(1.f, 0.3f, 0.25f) : C);
-			const float BX = X + 30.f * U, BW = 200.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, Yb + 2.f*U, BW, 6.f * U);
-			DrawRect(C * FLinearColor(Blink, Blink, Blink, 1.f), BX, Yb + 2.f*U, BW * F, 6.f * U);
-			const float KX = BX + BW + 10.f * U;
-			const float KW = KeyCap(Key, KX, Yb - 7.f * U, 0.42f * U);
-			Text(FString::Printf(TEXT("x%d"), Have), KX + KW + 6.f * U, Yb - 6.f * U, bLow ? FLinearColor(1.f, 0.35f, 0.3f) : CBone, 0.5f * U);
-		};
-		Bar(SH - 84.f * U, P->GetHunger(), CFood, EIco::Food, TEXT("Z"), Inv.Get(EyeItems::Food));
-		Bar(SH - 54.f * U, P->GetThirst(), CWater, EIco::Drop, TEXT("X"), Inv.Get(EyeItems::Water));
 	}
 
 	// Arma e potere (in basso a destra; al volante, al timone o ai comandi della navetta le armi sono in tasca)
@@ -1848,7 +1821,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		Text(Guns, CX + 140.f * U, Y, CBone, 0.55f * U);
 		Text(TEXT("POTENZIAMENTI"), CX, Y + 34.f * U, CSpiderRed, 0.55f * U);
 		Text(Ups.IsEmpty() ? FString(TEXT("nessuno: FABBRICA")) : Ups, CX + 250.f * U, Y + 34.f * U, Ups.IsEmpty() ? CDim : CBone, 0.55f * U);
-		Text(TEXT("Z mangia   X bevi   H siringa   L torcia   1-8 armi   ROTELLA PREMUTA (o Y): RUOTA DELLE ARMI"), CX, Y + 80.f * U, CDim, 0.5f * U);
+		Text(TEXT("H siringa   L torcia   1-8 armi   ROTELLA PREMUTA (o Y): RUOTA DELLE ARMI"), CX, Y + 80.f * U, CDim, 0.5f * U);
 		break;
 	}
 	case EyeTab::Craft:
@@ -1987,7 +1960,6 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			FString Bonus;
 			if (O.Armor > 0.f) { Bonus += FString::Printf(TEXT("-%d%% danni   "), FMath::RoundToInt(O.Armor * 100.f)); }
 			if (O.Speed != 1.f) { Bonus += FString::Printf(TEXT("%+d%% velocita'   "), FMath::RoundToInt((O.Speed - 1.f) * 100.f)); }
-			if (O.Thirst != 1.f) { Bonus += FString::Printf(TEXT("%+d%% sete"), FMath::RoundToInt((O.Thirst - 1.f) * 100.f)); }
 			Text(Bonus, CX + 620.f * U, Y + 12.f * U, CGold, 0.48f * U);
 			const bool bCan = !bOn && (bMine || Inv.Get(Teeth) >= O.Teeth);
 			const FString Label = bOn ? FString(TEXT("INDOSSATO")) : (bMine ? FString(TEXT("INDOSSA")) : FString::Printf(TEXT("CUCI: %d DENTI"), O.Teeth));

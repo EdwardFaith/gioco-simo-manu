@@ -118,6 +118,16 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> HorizonMat;
 	float HorizonFar = 17600.f, HorizonGoal = 17600.f, HorizonTimer = 0.f, HorizonUp = 0.f;
 	void UpdateHorizon(float Dt, const FVector& Cam, const FLinearColor& Haze);
+	/** (Claude di Manu) IL FILTRO su tutto il gioco (M_Filtro, Tools/build_filtro_material.py): 0 = niente, poi le prove. */
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> FilterMat;
+	int32 FilterOn = 0;
+	void UpdateFilter(AEyeSurvivor* Player);
+public:
+	static constexpr int32 NumFilters = 6;
+	static const TCHAR* FilterName(int32 I);
+	static int32 GetFilter();
+	static void SetFilter(int32 I, bool bSave = false);
+private:
 	UPROPERTY() TObjectPtr<UAudioComponent> DroneLoop;
 	UPROPERTY() TObjectPtr<UAudioComponent> WarLoop;
 	UPROPERTY() TObjectPtr<USceneComponent> Ship;
@@ -250,7 +260,7 @@ public:
 	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast);
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
-	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig);
+	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig, float Power);
 	UFUNCTION(Server, Reliable) void Server_CapBlow(int32 Idx);
 	UFUNCTION(Server, Reliable) void Server_CapDispatch(int32 Idx);
 	UFUNCTION(Server, Reliable) void Server_DeckImpact(int32 Idx, FVector_NetQuantize10 At, float Damage, float Radius);
@@ -267,9 +277,9 @@ public:
 	UFUNCTION(Exec) void EyeShip();
 	/** Ora del giorno: 0 alba, 0.33 mezzogiorno, 0.64 tramonto, 0.8 notte */
 	UFUNCTION(Exec) void EyeTime(float T);
-	/** Dai risorse: EyeGive <cosa> <quante> (0 rottami .. 12 denti; -1 un po' di tutto) */
+	/** Dai risorse: EyeGive <cosa> <quante> (0 rottami .. 9 denti; -1 un po' di tutto) */
 	UFUNCTION(Exec) void EyeGive(int32 Item, int32 Count);
-	/** Vai al luogo: 0 avamposto banditi, 1 covo, 2 sopravvissuti, 3 base celeste, 4 supermercato, 5 metro */
+	/** Vai al luogo: 0 avamposto banditi, 1 covo, 2 sopravvissuti, 3 base celeste, 4 metro */
 	UFUNCTION(Exec) void EyeGo(int32 Place);
 	/** Vai al bioma: 0 il mare, 1 le fabbriche della Edward, 2 le montagne */
 	UFUNCTION(Exec) void EyeGoBiome(int32 Kind);
@@ -301,7 +311,7 @@ private:
 };
 
 /**
- * L'HUD: bussola in alto, vita/fame/sete in basso a sinistra, colpi in basso a
+ * L'HUD: bussola in alto, vita in basso a sinistra, colpi in basso a
  * destra, combo, le parole del ragno, l'obiettivo, il segnalino. E i menu
  * (EyeTerraHUD.cpp): lo zaino del ragno con la fabbrica, i poteri e i
  * progetti (Tab), il mercante (F), la mappa (M).

@@ -532,7 +532,7 @@ namespace EyeTerra
 			PlacesNear(Cx, Cy, 60, Places);
 			for (const FPlace& P : Places)
 			{
-				if (P.Type == EPlace::Metro || P.Type == EPlace::Supermarket) { continue; }
+				if (P.Type == EPlace::Metro) { continue; }
 				const float Px = FMath::Max(0.f, FMath::Abs(P.Center.X - (Cx + 7.f)) - 25.f), Py = FMath::Max(0.f, FMath::Abs(P.Center.Y - (Cy + 7.f)) - 25.f);
 				if (FMath::Sqrt(Px * Px + Py * Py) < P.Radius + (P.Type == EPlace::Bunker ? 40.f : 14.f)) { return; }
 			}
@@ -1371,7 +1371,7 @@ namespace EyeTerra
 			PlacesNear(Cx, Cy, (int32)R + 160, Places);
 			for (const FPlace& P : Places)
 			{
-				if (P.Type == EPlace::Metro || P.Type == EPlace::Supermarket) { continue; }
+				if (P.Type == EPlace::Metro) { continue; }
 				if (FVector2f(P.Center.X - Cx, P.Center.Y - Cy).Size() < R * 1.4f + P.Radius + 40.f) { return; }
 			}
 			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); if (FVector2f(Sh.X - Cx, Sh.Y - Cy).Size() < R + 120.f) { return; } }

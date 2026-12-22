@@ -11,8 +11,6 @@
 //    Dentro, il nucleo di cristallo.
 //  - METRO: una scala che scende sotto l'incrocio, una sala piastrellata, i
 //    binari, un vagone morto, le bancarelle dei mercanti.
-//  - SUPERMERCATO: un capannone con le vetrine rotte, l'insegna rossa, le casse
-//    e gli scaffali (blocchi di cibo e di acqua: rompili e prendili).
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Misc/ScopeRWLock.h"
@@ -29,7 +27,6 @@ namespace EyeTerra
 		case EPlace::BanditFort: return TEXT("COVO DEI BANDITI");
 		case EPlace::CivilOutpost: return TEXT("AVAMPOSTO DEI SOPRAVVISSUTI");
 		case EPlace::CelestialBase: return TEXT("BASE CELESTE");
-		case EPlace::Supermarket: return TEXT("SUPERMERCATO");
 		case EPlace::Metro: return TEXT("STAZIONE DELLA METRO");
 		case EPlace::Bunker: return TEXT("BASE DI FAZIONE");
 		case EPlace::Skyscraper: return TEXT("GRATTACIELO NELLA RADURA");
@@ -451,7 +448,7 @@ namespace EyeTerra
 				if (WarBaseInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
 			}
 		}
-		// in citta': supermercati e stazioni della metro
+		// in citta': le stazioni della metro
 		const int32 C0x = FloorDiv(X - Radius, CityCell) - 1, C1x = FloorDiv(X + Radius, CityCell) + 1;
 		const int32 C0y = FloorDiv(Y - Radius, CityCell) - 1, C1y = FloorDiv(Y + Radius, CityCell) + 1;
 		for (int32 cy = C0y; cy <= C1y; ++cy)
@@ -474,19 +471,6 @@ namespace EyeTerra
 			for (int32 ly = L0y; ly <= L1y; ++ly)
 			for (int32 lx = L0x; lx <= L1x; ++lx)
 			{
-				const FBuilding B = BuildingAt(City, lx, ly);
-				if (B.bValid && B.Kind == 1)
-				{
-					FPlace P;
-					P.Type = EPlace::Supermarket;
-					P.Center = FIntPoint((B.Min.X + B.Max.X) / 2, (B.Min.Y + B.Max.Y) / 2);
-					P.Ground = B.Ground;
-					P.Radius = (B.Max.X - B.Min.X) / 2;
-					P.Floor = (B.Max.Y - B.Min.Y) / 2;   // supermercato: meta' profondita' (la facciata e' a Center.Y - Floor)
-					P.Seed = B.Seed;
-					P.Id = PlaceId(P.Type, P.Center);
-					if (Near(P)) { Out.Add(P); }
-				}
 				FPlace M;
 				if (MetroAt(City, lx, ly, M) && Near(M)) { Out.Add(M); }
 			}
@@ -1803,63 +1787,6 @@ namespace EyeTerra
 
 	static float P2Safe(int32 X, int32 Y) { return FMath::PerlinNoise2D(FVector2D(X / 7.f, Y / 7.f)); }
 
-	void StampMarketColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed)
-	{
-		const int32 G = B.Ground;
-		const int32 W = B.Max.X - B.Min.X + 1, L = B.Max.Y - B.Min.Y + 1;
-		const int32 RX = X - B.Min.X, RY = Y - B.Min.Y;
-		const int32 H = 9;
-		const bool bWall = RX == 0 || RY == 0 || RX == W - 1 || RY == L - 1;
-		const bool bCorner = (RX == 0 || RX == W - 1) && (RY == 0 || RY == L - 1);
-		const int32 Along = (RX == 0 || RX == W - 1) ? RY : RX;
-		auto At = [Col](int32 Z) -> uint8& { return Col[Z * ChunkSize * ChunkSize]; };
-		if (!bWall) { At(G - 1) = TileWhite; }
-		for (int32 zr = 0; zr <= H; ++zr)
-		{
-			const int32 z = G + zr;
-			if (z >= WorldHeight - 1) { break; }
-			uint8 T = 0;
-			const float R = Hash01(Hash3(X, Y, z, B.Seed ^ Seed));
-			if (zr == H)
-			{
-				T = (FMath::PerlinNoise3D(FVector(X / 6.f, Y / 6.f, 0.5f)) > 0.35f) ? 0 : ConcreteDark;   // il tetto sfondato
-			}
-			else if (bWall)
-			{
-				const bool bFront = RY == 0;
-				T = B.Wall;
-				if (bFront && zr <= 4 && FMath::Abs(RX - W / 2) <= 3) { T = 0; }                     // l'ingresso
-				else if (!bCorner && zr >= 1 && zr <= 4 && Along % 6 != 0) { T = (R < 0.55f) ? 0 : GlassDark; } // vetrine rotte
-				else if (bFront && (zr == 6 || zr == 7) && FMath::Abs(RX - W / 2) <= 11) { T = (R < 0.1f) ? 0 : NeonRed; } // l'insegna
-			}
-			else
-			{
-				// scaffali: file lungo X, ogni 5 righe; un corridoio ogni 14
-				const bool bShelf = RY >= 6 && RY <= L - 5 && ((RY - 6) % 5) < 2 && RX >= 3 && RX <= W - 4 && (RX % 14) != 7;
-				if (bShelf && zr <= 4)
-				{
-					if (zr == 0 || zr == 2 || zr == 4) { T = Steel; }
-					else
-					{
-						const int32 Aisle = ((RY - 6) / 5) % 3;
-						// saccheggiato a meta'
-						T = (R < 0.5f) ? (Aisle == 0 ? GoodsRed : (Aisle == 1 ? GoodsYellow : GoodsBlue)) : 0;
-					}
-				}
-				// le casse all'ingresso
-				if (RY == 3 && (RX % 7 == 2 || RX % 7 == 3) && RX < W - 4 && RX > 2 && zr <= 1)
-				{
-					T = (zr == 1 && RX % 7 == 2) ? Electronics : Steel;
-				}
-				if (zr == H - 1 && RX % 8 == 4 && RY % 8 == 4) { T = (R < 0.4f) ? 0 : Lamp; }
-				// il magazzino in fondo: casse
-				if (zr == 0 && RY == L - 3 && RX % 9 == 4 && R < 0.7f) { T = Crate; }
-			}
-			// la guerra: buchi
-			if (T && zr > 0 && B.Ruin > 0.2f && FMath::PerlinNoise3D(FVector(X / 5.5f + 13.f, Y / 5.5f, z / 5.5f)) > 0.7f - 0.4f * B.Ruin) { T = 0; }
-			At(z) = T;
-		}
-	}
 	void StampFactoryColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed)
 	{
 		const int32 G = B.Ground;

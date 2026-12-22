@@ -1247,7 +1247,7 @@ int32 AEyeTerraBase::FindUsable(const FVector& Eye, const FVector& Dir, FString&
 	if (O.bBroken) { OutPrompt = TEXT("ROTTO DALLE ESPLOSIONI: [F] RIPARA (3 ROTTAMI)"); return Best; }   // (Claude di Simo)
 	switch (O.Type)
 	{
-	case B_Campfire: OutPrompt = TEXT("[F] CUOCI LA CARNE"); break;
+	case B_Campfire: OutPrompt = TEXT("[F] SCALDATI (+25 VITA)"); break;
 	case B_Bed: OutPrompt = TEXT("[F] DORMI (QUI TI SVEGLI SE MUORI)"); break;
 	case B_Chest:
 	{
@@ -1304,11 +1304,8 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 	{
 	case B_Campfire:
 	{
-		const int32 N = Inv.Get(Meat);
-		if (N <= 0) { By->ShowMessage(TEXT("NIENTE CARNE DA CUOCERE"), 1.5f); break; }
-		Inv.Take(Meat, N);
-		Inv.Add(Food, N);
-		By->ShowMessage(FString::Printf(TEXT("%d CARNE CUOCIUTA: %d CIBO"), N, N), 2.f);
+		By->Heal(25.f);
+		By->ShowMessage(TEXT("AL CALDO DEL FUOCO: +25 VITA"), 2.f);
 		if (S) { S->Play2D(TEXT("eat"), 0.6f, 0.7f); }
 		break;
 	}
@@ -1342,7 +1339,7 @@ void AEyeTerraBase::Use(int32 Index, AEyeSurvivor* By)
 		{
 			for (int32 i = 0; i < EyeItems::Num; ++i)
 			{
-				if (i == Food || i == Water || i == Medkit || i == Teeth) { continue; }
+				if (i == Medkit || i == Teeth) { continue; }
 				O.Store[i] += Inv.Get(i);
 				Inv.Take(i, Inv.Get(i));
 			}

@@ -66,8 +66,8 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	case SChart: OutPrompt = TEXT("[F] CARTA STELLARE: I PIANETI VICINI"); break;
 	case SArmory: OutPrompt = TEXT("[F] ARMERIA: CLASSE E ARMI"); break;
 	case SBunk: OutPrompt = TEXT("[F] BRANDA: RIPOSA (+50 VITA)"); break;
-	case SStove: OutPrompt = TEXT("[F] FORNELLO: CUOCI TUTTA LA CARNE"); break;
-	case SPantry: OutPrompt = FString::Printf(TEXT("[F] DISPENSA: 2 CIBO E 2 ACQUA PER %d DENTI"), PantryCost); break;
+	case SStove: OutPrompt = TEXT("[F] CUCINA: UN RANCIO CALDO (+30 VITA)"); break;
+	case SPantry: OutPrompt = FString::Printf(TEXT("[F] INFERMERIA: 2 SIRINGHE PER %d DENTI"), PantryCost); break;
 	case SBell: OutPrompt = TEXT("[F] SUONA LA CAMPANA (TUTTI A BORDO!)"); break;
 	case SSpyglass: OutPrompt = TEXT("[F] CANNOCCHIALE (MUOVITI PER LASCIARLO)"); break;
 	case SWheel: OutPrompt = bFlying ? TEXT("[F] TIMONE: PRENDI IL COMANDO") : TEXT("[F] TIMONE: SALPA (DECOLLA)"); break;
@@ -130,20 +130,16 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		break;
 	case SStove:
 	{
-		const int32 N = Inv.Get(Meat);
-		if (N <= 0) { By->ShowMessage(TEXT("NIENTE CARNE: CACCIA LE BESTIE DEI PIANETI (E LE TRAPPOLE NON SERVONO)"), 2.5f); break; }
-		Inv.Take(Meat, N);
-		By->GiveItem(Food, N * 2);
-		By->ShowMessage(FString::Printf(TEXT("%d CARNE IN PADELLA: %d CIBO"), N, N * 2), 2.5f);
+		By->Heal(30.f);
+		By->ShowMessage(TEXT("RANCIO CALDO: +30 VITA"), 2.5f);
 		if (S) { S->Play2D(TEXT("eat"), 0.6f, 0.7f); S->Play2D(TEXT("craft"), 0.4f, 0.6f); }
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(FlyPoint(ShipLocal(Spots[SStove].U)) + FVector(0, 0, 40), 3, 40.f, FLinearColor(0.5f, 0.5f, 0.5f), 1.5f, 30.f); }
 		break;
 	}
 	case SPantry:
 		if (!Inv.Take(Teeth, PantryCost)) { By->ShowMessage(FString::Printf(TEXT("SERVONO %d DENTI (LI LASCIANO I NEMICI E LE CASSE)"), PantryCost), 2.f); break; }
-		By->GiveItem(Food, 2);
-		By->GiveItem(Water, 2);
-		By->ShowMessage(TEXT("DALLA DISPENSA: 2 CIBO, 2 ACQUA"), 2.f);
+		By->GiveItem(Medkit, 2);
+		By->ShowMessage(TEXT("DALL'INFERMERIA: 2 SIRINGHE"), 2.f);
 		if (S) { S->Play2D(TEXT("coins"), 0.7f, 1.f); S->Play2D(TEXT("crate_open"), 0.5f, 1.2f); }
 		break;
 	case SBell:

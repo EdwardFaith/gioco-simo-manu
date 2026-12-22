@@ -161,8 +161,9 @@ public:
 	/** (Edward) TUTTO A BLOCCHI E DISTRUTTIBILE: il colpo (raggio dal mondo) prende un caccia, una corazzata o
 	 *  una nave da sbarco? OutHit: dove. */
 	bool RayHit(const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit) const;
-	/** Un colpo in At (gia' trovato con RayHit): stacca i cubetti, abbatte, fa precipitare. bBig: razzo o cannonata. */
-	void TakeShot(const FVector& At, bool bBig);
+	/** Un colpo in At (gia' trovato con RayHit): stacca i cubetti, abbatte, fa precipitare. bBig: razzo o cannonata.
+	 *  (Claude di Manu) Power: il danno del proiettile, o il raggio (cm) dell'esplosione se bBig (0: 40 / 700). */
+	void TakeShot(const FVector& At, bool bBig, float Power = 0.f);
 	/** Le prove: abbatte con colpi veri (RayHit + TakeShot) il caccia i / la corazzata. Ritorna quanti colpi a segno. */
 	int32 DebugShoot(int32 Kind, int32 Shots);
 
@@ -278,10 +279,15 @@ private:
 	void CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width);
 	/** (Claude di Manu) Un colpo che arriva allo scafo i: buco, vita, e se e' finita precipita. Solo chi ospita. */
 	void HurtCapital(int32 i, const FVector& At, float Radius, float Damage);
+	/** (Claude di Manu) UN PROIETTILE sullo scafo i: rovina solo il cubo colpito, e il pezzo (torretta...) che tocca. */
+	void ShootCapital(int32 i, const FVector& At, float Damage);
+	/** Vita finita o scafo troppo bucato: precipita. */
+	void SinkIfDone(int32 i, const FVector& At);
 	/** (Claude di Manu) Le bordate sulla citta' sotto (caserme e truppe nemiche). */
 	bool BombardBelow(FEyeCapital& C, const FVector& Over);
 	TArray<float> GroundFire;
 	void CruiserTest(float Dt, class AEyeSurvivor* Me);
+	void PumpTest(float Dt, class AEyeSurvivor* Me);
 	void InteriorTest(float Dt, class AEyeSurvivor* Me);
 	int32 BrokenProp = -1;
 	float TestHP = 0.f;

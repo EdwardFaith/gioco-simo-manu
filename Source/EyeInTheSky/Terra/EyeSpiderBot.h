@@ -5,9 +5,9 @@
 // menu, li' si fabbrica), ti parla (sottotitoli) e ti guida:
 //  - una CATENA DI OBIETTIVI, dal primo rottame al decollo della nave, con
 //    il segnalino sulla bussola e sullo schermo (rottami e legno, una cassa,
-//    il supermercato, fabbricare, falo' e letto, i sopravvissuti, reclutare,
+//    i primi nemici, fabbricare, falo' e letto, i sopravvissuti, reclutare,
 //    la metro, il relitto, il cantiere, le cinque tappe della nave, decollare);
-//  - CONSIGLI quando servono (fame, sete, notte, zaino pieno, ferite);
+//  - CONSIGLI quando servono (notte, zaino pieno, ferite);
 //  - lo SCANNER delle casse vicine (piu' largo con il potenziamento);
 //  - con il LASER (potenziamento) spara ai nemici che ti stanno addosso.
 // Non muore: e' lo zaino.

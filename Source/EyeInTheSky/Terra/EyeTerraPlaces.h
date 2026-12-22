@@ -1,7 +1,7 @@
 // EYE IN THE SKY - TERRA: i luoghi vivi.
 //
 // Il generatore scrive i blocchi dei luoghi (avamposti, covi, basi celesti,
-// supermercati, metro: EyeTerraGenPlaces.cpp). Questo attore li fa VIVERE
+// metro: EyeTerraGenPlaces.cpp). Questo attore li fa VIVERE
 // quando ti avvicini (entro 220 m; spariscono oltre i 400):
 //  - AVAMPOSTO DEI BANDITI: banditi di guardia e un mercante. Non sparano se
 //    non spari tu; se li provochi se lo ricordano.
@@ -9,10 +9,9 @@
 //  - AVAMPOSTO DEI SOPRAVVISSUTI: gente da reclutare, un mercante.
 //  - BASE CELESTE: guardiani celesti e una Ruota; la guglia bianca che sale
 //    oltre il cielo (mesh, visibile da lontano).
-//  - SUPERMERCATO: l'insegna, a volte predoni dentro.
 //  - METRO: tre mercanti alle bancarelle (armaiolo, elettricista, bottegaio),
 //    sopravvissuti sul marciapiede.
-// Gli SCHERMI GIGANTI della citta' (sopra i supermercati, all'ingresso della
+// Gli SCHERMI GIGANTI della citta' (all'ingresso della
 // metro e nella sala) proiettano i video della cartella dei video
 // (I:/portfolio/video gioco, o -EyeVideos="cartella"): due alla volta, i piu'
 // vicini, con l'audio.

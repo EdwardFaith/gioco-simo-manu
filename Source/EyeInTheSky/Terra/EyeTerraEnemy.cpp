@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeConquest.h"
 #include "Terra/EyeRoadRules.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeMotion.h"
@@ -902,11 +903,11 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		switch (Kind)
 		{
 		case EEyeEnemyKind::Raider: D->SpawnPickup(At, FMath::RandBool() ? 2 : 0); if (FMath::FRand() < 0.5f) { D->SpawnItem(At + Side, Teeth, FMath::RandRange(2, 6)); } break;
-		case EEyeEnemyKind::Cutter: D->SpawnPickup(At, FMath::RandRange(0, 3) == 0 ? 3 : 1); if (FMath::FRand() < 0.4f) { D->SpawnItem(At + Side, Meat, 1); } break;
+		case EEyeEnemyKind::Cutter: D->SpawnPickup(At, FMath::RandRange(0, 3) == 0 ? 3 : 1); break;
 		case EEyeEnemyKind::Spider: if (FMath::FRand() < 0.5f) { D->SpawnPickup(At, 1); } D->SpawnItem(At + Side, EyeItems::Gold, FMath::RandRange(1, 2)); break;
 		case EEyeEnemyKind::Bandit: D->SpawnPickup(At, FMath::RandBool() ? 2 : 0); D->SpawnItem(At + Side, Teeth, FMath::RandRange(4, 14)); if (FMath::FRand() < 0.4f) { D->SpawnItem(At - Side, Powder, 2); } break;
 		case EEyeEnemyKind::Brute: D->SpawnPickup(At, 1); D->SpawnItem(At + Side, Teeth, FMath::RandRange(10, 25)); D->SpawnItem(At - Side, Scrap, FMath::RandRange(3, 6)); break;
-		case EEyeEnemyKind::Civilian: case EEyeEnemyKind::Trader: D->SpawnItem(At + Side, Teeth, FMath::RandRange(1, 8)); if (FMath::FRand() < 0.5f) { D->SpawnItem(At - Side, Food, 1); } break;
+		case EEyeEnemyKind::Civilian: case EEyeEnemyKind::Trader: D->SpawnItem(At + Side, Teeth, FMath::RandRange(1, 8)); break;
 		case EEyeEnemyKind::Celestial: D->SpawnPickup(At, 4); D->SpawnPickup(At + FVector(60, 0, 0), 3); D->SpawnItem(At + Side, Crystals, FMath::RandRange(3, 5)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(2, 4)); break;
 		case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: D->SpawnPickup(At, 4); D->SpawnItem(At + Side, Crystals, FMath::RandRange(2, 4)); D->SpawnItem(At - Side, EyeItems::Gold, FMath::RandRange(1, 3)); break;
 		default: break;
@@ -917,7 +918,7 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		if (bBeast)
 		{
 			const bool bAlien = EyeTerra::PlanetAtWorld(At.X) != 0;
-			if (bAlien || FMath::FRand() < 0.6f) { D->SpawnItem(At + FVector(0, 0, 20), Meat, bAlien ? FMath::RandRange(1, 3) : 1); }
+			if (bAlien || FMath::FRand() < 0.6f) { D->SpawnItem(At + FVector(0, 0, 20), Spores, bAlien ? FMath::RandRange(1, 3) : 1); }
 		}
 	}
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this))
@@ -1318,7 +1319,8 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 			WishSpeed = WildForm == 3 ? 185.f : (WildForm == 2 ? 365.f : 270.f);
 			return;
 		}
-		// Vagano attorno a casa
+		if (bArmed && IsHuman() && Team != EyeTeam::Allies) { ThinkDuty(Dt, Me); return; }
+		// Vagano attorno a casa (bestie e civili)
 		const float R = bHomeSet ? HomeRadius : 1500.f;
 		if (FVector::Dist2D(Me, WanderTarget) < 150.f || StateTime > 8.f)
 		{
@@ -1580,7 +1582,7 @@ void AEyeTerraEnemy::ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee
 	if (!bHoldPost && D > 250.f)
 	{
 		WishDir = To.GetSafeNormal2D();
-		WishSpeed = 560.f;
+		WishSpeed = bAlerted ? 560.f : FMath::Clamp(D * 0.9f, 190.f, 480.f);   // (Claude di Manu) in ronda si cammina, si corre solo in battaglia
 		return;
 	}
 	if (!bHoldPost) { bHoldPost = true; }
@@ -1595,6 +1597,83 @@ void AEyeTerraEnemy::ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee
 		WishSpeed = 0.f;
 		if (!T || !bSee) { Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(PostYaw - Yaw), Dt, 2.f); }
 	}
+}
+
+void AEyeTerraEnemy::ThinkDuty(float Dt, const FVector& Me)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return; }
+	DutyTimer -= Dt;
+	if (DutyTimer <= 0.f)
+	{
+		DutyTimer = 6.f;
+		// chi sta in un luogo (avamposto, covo, base) lo difende: la ronda sul bordo
+		const bool bGarrison = bHomeSet && HomeRadius < 2400.f;
+		FVector C = bHomeSet ? Home : (DutyRadius > 0.f ? DutyCenter : Me);
+		float R = bGarrison ? FMath::Clamp(HomeRadius * 0.75f, 200.f, 1900.f) : 1100.f;
+		bool bAssault = false;
+		const int32 F = GetSoldierFaction();
+		const EyeConquest::FLayout* L = EyeConquest::Get(this);
+		if (!bGarrison && F >= 0 && F < 3 && L && EyeConquest::IsRunning(this))
+		{
+			const int32 City = EyeConquest::ZoneAt(this, Me);
+			int32 Best = -1;
+			float BestD = 60000.f;
+			for (int32 p = L->Cities.IsValidIndex(City) ? L->Cities[City].FirstPoint : 0; L->Cities.IsValidIndex(City) && p < L->Cities[City].FirstPoint + L->Cities[City].NumPoints; ++p)
+			{
+				// un punto nemico conta come se fosse piu' vicino: prima si conquista, poi si difende
+				const float D = FVector::Dist2D(L->Points[p].Feet(), Me) * (EyeConquest::PointOwner(this, p) == F ? 1.6f : 1.f);
+				if (D < BestD) { BestD = D; Best = p; }
+			}
+			if (Best >= 0)
+			{
+				bAssault = EyeConquest::PointOwner(this, Best) != F;
+				C = L->Points[Best].Feet();
+				R = bAssault ? L->Points[Best].ZoneRadius() * 0.6f : 1700.f;
+			}
+		}
+		if (FVector::DistSquared2D(C, DutyCenter) > 300.f * 300.f || DutyRadius <= 0.f) { DutyLeg = -1; }
+		DutyCenter = C;
+		DutyRadius = R;
+		bDutyAssault = bAssault;
+	}
+	if (DutyWait > 0.f)
+	{
+		// la sosta: sorveglia verso fuori
+		DutyWait -= Dt;
+		StateTime = 0.f;
+		const float Out = (Me - DutyCenter).Rotation().Yaw;
+		Yaw = FMath::FixedTurn(Yaw, Out, 90.f * Dt);
+		return;
+	}
+	const bool bArrived = FVector::Dist2D(Me, WanderTarget) < 160.f;
+	if (DutyLeg < 0 || bArrived || StateTime > 14.f)
+	{
+		if (DutyLeg >= 0 && bArrived && FVector::Dist2D(Me, DutyCenter) < DutyRadius * 1.6f) { DutyWait = 2.5f + (GetUniqueID() % 4) * 0.5f; }
+		if (DutyLeg < 0) { DutyLeg = GetUniqueID() % 6; }
+		StateTime = 0.f;
+		const FVector To = DutyCenter - Me;
+		const float D = To.Size2D();
+		for (int32 Try = 0; Try < 6; ++Try)
+		{
+			++DutyLeg;
+			FVector Goal;
+			if (D > DutyRadius + 1500.f)
+			{
+				// lontano: in marcia, a tratti (il mondo c'e' solo vicino ai giocatori)
+				Goal = Me + To.GetSafeNormal2D().RotateAngleAxis((Try % 2 ? 1.f : -1.f) * ((Try + 1) / 2) * 25.f, FVector::UpVector) * FMath::Min(D, 1800.f);
+			}
+			else { Goal = DutyCenter + FRotator(0.f, DutyLeg * 60.f, 0.f).Vector() * DutyRadius; }
+			if (!W->IsGeneratedAt(Goal)) { continue; }
+			Goal.Z = W->GroundNear(FVector(Goal.X, Goal.Y, Me.Z), 200.f) + 2.f;
+			if (Goal.Z < (WaterLevel + 1) * VoxelSize || W->BoxBlocked(Goal, Half)) { continue; }
+			WanderTarget = Goal;
+			break;
+		}
+		if (DutyWait > 0.f) { return; }
+	}
+	WishDir = (WanderTarget - Me).GetSafeNormal2D();
+	WishSpeed = bDutyAssault ? 340.f : 210.f;
 }
 
 void AEyeTerraEnemy::ThinkCelestial(float Dt, AEyeSurvivor* Player)

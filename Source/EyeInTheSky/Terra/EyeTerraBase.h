@@ -4,7 +4,7 @@
 // sopravvissuto nel mondo; qui ci sono gli OGGETTI):
 //  - FALO': luce, calore; [F] cuoce tutta la carne.
 //  - LETTO: e' dove ti svegli quando muori; [F] dormi (di notte salti al
-//    mattino, ma fame e sete scendono).
+//    mattino, e si guarisce).
 //  - CASSA: [F] metti dentro le risorse (non cibo, acqua, siringhe e denti) /
 //    riprendile. Quello che c'e' dentro non si perde morendo.
 //  - TORRETTA: spara da sola a chi ti e' ostile. [F] la ricarichi.

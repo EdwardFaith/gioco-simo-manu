@@ -90,11 +90,11 @@ namespace EyeSkyCraft
 		M->SetCastShadow(false);
 	}
 
-	int32 Hit(EyeRobot::FSet& S, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier)
+	int32 Hit(EyeRobot::FSet& S, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier, float Damage)
 	{
 		if (!S.Parts.Num()) { return 0; }
 		const uint32 Was = EyeRobot::GoneMask(S);
-		const int32 N = EyeRobot::Hit(S, At, Radius * 0.5f, Radius >= 500.f ? 3.f : 1.f);
+		const int32 N = EyeRobot::Hit(S, At, Radius * 0.5f, Damage > 0.f ? Damage : (Radius >= 500.f ? 3.f : 1.f));
 		const uint32 Now = EyeRobot::GoneMask(S);
 		for (int32 i = 0; i < S.Parts.Num(); ++i)
 		{
@@ -216,7 +216,7 @@ void AEyeSkyWar::CraftTest(float Dt, AEyeSurvivor* Me)
 			// fucilate sull'ala destra: deve staccarsi prima che cada il caccia
 			FEyeFighter& F = Fighters[i];
 			int32 N = 0;
-			while (N < 12 && EyeRobot::GoneMask(F.Craft) == 0 && !F.bFalling && F.Craft.Parts.Num() > 2) { TakeShot(F.Craft.Parts[2].C->Bounds.Origin, false); ++N; }
+			while (N < 12 && EyeRobot::GoneMask(F.Craft) == 0 && !F.bFalling && F.Craft.Parts.Num() > 2) { TakeShot(F.Craft.Parts[2].C->Bounds.Origin, false, 110.f); ++N; }
 			const bool bFirst = !F.bFalling;
 			const uint32 Mask = EyeRobot::GoneMask(F.Craft);
 			UE_LOG(LogTemp, Display, TEXT("EyeVelivoliTest: caccia %d, pezzi staccati %x dopo %d colpi, ancora in volo %d"), F.Side, Mask, N, bFirst ? 1 : 0);
@@ -233,7 +233,7 @@ void AEyeSkyWar::CraftTest(float Dt, AEyeSurvivor* Me)
 			FEyeCapital& C = Capitals[0];
 			const uint8 Before = C.Sent;
 			ShowCapsule(C, true, O + FVector(0.f, -40000.f, 0.f));
-			for (int32 k = 0; k < 4 && C.Sent == Before; ++k) { TakeShot(C.Capsule->GetComponentLocation() + FVector(0.f, 0.f, 140.f), false); }
+			for (int32 k = 0; k < 4 && C.Sent == Before; ++k) { TakeShot(C.Capsule->GetComponentLocation() + FVector(0.f, 0.f, 140.f), false, 110.f); }
 			UE_LOG(LogTemp, Display, TEXT("EyeVelivoliTest: capsula abbattuta %d"), C.Sent == Before + 1 ? 1 : 0);
 		}
 	}

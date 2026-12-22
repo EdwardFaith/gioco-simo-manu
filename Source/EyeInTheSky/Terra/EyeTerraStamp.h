@@ -85,8 +85,6 @@ namespace EyeTerra
 
 	/** Stampa le strutture dei luoghi (avamposti, covi, basi celesti, metro) che toccano la colonna. */
 	void StampPlace(FStamp& St, const FPlace& P);
-	/** Il supermercato: chiamata colonna per colonna dentro l'impronta del palazzo. */
-	void StampMarketColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed);
 	/** Le fabbriche della Edward Industries: capannone, ciminiera, serbatoi. */
 	void StampFactoryColumn(uint8* Col, const FBuilding& B, int32 X, int32 Y, uint32 Seed);
 

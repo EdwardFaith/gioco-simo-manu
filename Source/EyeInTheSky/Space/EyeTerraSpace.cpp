@@ -3795,7 +3795,7 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
             Map->EndShipFrame();
             DeckCheck(FString::Printf(TEXT("%s Stairs=%d/6 Soldiers=%d Pirates=%d"),Roof?TEXT("Capital"):TEXT("Orbital"),Passed,Vessel->CrewAlive(),Vessel->GetCrewAt(0)?1:0));
             };
-            WalkTest(In,true);
+            // (la scala del tetto di Astra non c'e': il ponte e' quello di Simo, si prova con -EyeClimbTest)
             for (int32 Sign:{-1,1})
             {
                 if (auto* Check=GetWorld()->SpawnActor<AEyeSpacePirateShip>())

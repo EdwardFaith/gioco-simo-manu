@@ -27,6 +27,13 @@ public:
 	void Rebuild();
 	/** Stacca i cubetti entro Radius cm da WorldPoint (li fa volare se Fx). Ritorna quanti. */
 	int32 Blast(const FVector& WorldPoint, float Radius, bool bFx = true);
+	/** (Claude di Manu) BLOCCO PER BLOCCO: un proiettile consuma SOLO il cubetto che colpisce; quando ha preso Tough
+	 *  danni si stacca. Ritorna -1 nessun cubetto li', 0 rovinato, 1 staccato. OutCenter: il centro del cubetto (mondo). */
+	int32 HitCell(const FVector& WorldPoint, float Damage, float Tough, bool bFx, FVector& OutCenter);
+	/** Quanti danni regge un cubetto, secondo la sua grandezza (4 m: 720; 1 m: 180; 60 cm: 108). */
+	float CellTough() const { return FMath::Max(40.f, Res * 1.8f); }
+	/** Rifa' la mesh al prossimo giro (una rosa di pallini: una volta sola, non una per pallino). */
+	void RebuildSoon();
 	/** Tutti i colori un po' piu' scuri e bruciati (il relitto). */
 	void Scorch(float Amount);
 	int32 NumCells() const { return Cells.Num(); }
@@ -35,7 +42,7 @@ public:
 	/** I cubetti di quando era intera: Restore() la rimette a nuovo (la nave che rientra in battaglia). */
 	TMap<FIntVector, FCell> Original;
 	void Remember() { Original = Cells; StartCells = Cells.Num(); }
-	void Restore() { if (Original.Num()) { Cells = Original; Rebuild(); } }
+	void Restore() { if (Original.Num()) { Cells = Original; Worn.Reset(); Rebuild(); } }
 	/** Schiarisce i colori (Color * Mul, almeno Floor): le navi scure in cielo, viste da sotto, erano sagome nere. */
 	void Brighten(float Mul, float Floor, float GlowFloor = 0.f);
 	/** Quanto ne resta, 0..1. */
@@ -43,6 +50,8 @@ public:
 	/** Un raggio (spazio del mondo) colpisce un cubetto? OutDist: a che distanza da Start. */
 	bool Ray(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist) const;
 private:
+	TMap<FIntVector, float> Worn;   // i danni gia' presi dai cubetti rovinati
+	bool bStale = false;
 	FIntVector Lo = FIntVector(0), Hi = FIntVector(-1);   // l'ingombro dei cubetti (Rebuild)
 };
 

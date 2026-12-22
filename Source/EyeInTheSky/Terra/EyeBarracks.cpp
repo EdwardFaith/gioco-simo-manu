@@ -579,6 +579,20 @@ void AEyeWar::DamageFlak(FEyeNetConquest& S, int32 Point, float Damage, int32 By
 	UE_LOG(LogTemp, Display, TEXT("EyeBarracks: contraerea distrutta alla caserma %s (punto %d), da %d"), *Pt.Name, Point, BySide);
 }
 
+void AEyeWar::Deliver(int32 Point, int32 Side)
+{
+	FEyeNetConquest* S = BarrState(this);
+	const FLayout* L = EyeConquest::Get(this);
+	if (!S || !L || !S->Owners.IsValidIndex(Point) || S->Owners[Point] != Side || !S->Barracks.IsValidIndex(Point)) { return; }
+	if (S->Barracks[Point] > 0 && S->Barracks[Point] < 100)
+	{
+		S->Barracks[Point] = (uint8)FMath::Min(100, S->Barracks[Point] + 8);
+		BarracksHPF.Remove(Point);
+	}
+	const int32 GI = L->Points[Point].City * Sides + Side;
+	if (S->Garrison.IsValidIndex(GI) && S->Garrison[GI] < 600) { S->Garrison[GI] += 4; }
+}
+
 void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 {
 	FEyeNetConquest* S = BarrState(this);

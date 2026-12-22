@@ -119,6 +119,8 @@ public:
 	FString DebugStats() const;
 	/** Per le prove: quanti stanno piu' in alto della strada (sui lampioni, sui tetti). */
 	FString DebugFloating() const;
+	/** Per le prove: quante squadre e soldati per compito, e quante senza. */
+	FString DebugDuties() const;
 
 private:
 	struct FUnit
@@ -178,7 +180,12 @@ private:
 		TWeakObjectPtr<AEyeSurvivor> Leader;
 		bool bUsed = false;
 		bool bTanks = false;
+		// (Claude di Manu) IL COMPITO: nessuna squadra sta ferma o gira a caso, nemmeno nelle capitali in pace
+		uint8 Duty = 0;                     // EDuty
+		int32 Leg = 0;                      // la tappa (ronda) o il viaggio (rifornimenti: pari carica, dispari consegna)
+		float Wait = 0.f;                   // la sosta alla tappa
 	};
+	enum EDuty : uint8 { DutyNone = 0, DutyGuard /* tiene un punto, faccia fuori */, DutyPatrol /* gira fra i punti, corre dove attaccano */, DutySupply /* porta casse e operai da una caserma all'altra */ };
 	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat, Build /* (Manu) operai al cantiere */ };
 
 	// --- server ---
@@ -192,6 +199,12 @@ private:
 	void FreeUnit(int32 I);
 	void ThinkSquad(int32 S, float Dt);
 	void ThinkUnit(int32 I, float Dt);
+	/** (Claude di Manu) da' un compito a ogni squadra che difende la citta' (ogni 3 s, dal comandante). */
+	void AssignDuties(int32 City);
+	/** Il compito della squadra: la prossima tappa, la consegna. */
+	void ThinkDuty(int32 SI, float Dt);
+	/** Dove guarda chi e' fermo al suo posto: fuori dal punto che difende. */
+	float WatchYaw(const FUnit& U) const;
 	void MoveUnit(FUnit& U, float Dt, bool bAuthority);
 	void Fire(int32 I);
 	void Promote(float Dt);
@@ -286,7 +299,7 @@ private:
 	UPROPERTY() TObjectPtr<UEyeBodies> Bodies;
 	struct FBodyIds
 	{
-		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1;
+		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
 		bool bInit = false;
 	} BI;
 	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, float Walk, float Cr, float Lean, float Big, float Aim, float Kick);

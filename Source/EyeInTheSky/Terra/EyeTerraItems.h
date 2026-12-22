@@ -21,9 +21,6 @@ namespace EyeItems
 		Powder,     // polvere da sparo
 		Spores,     // spore (funghi: medicine)
 		Crystals,   // cristalli celesti (poteri, nucleo della nave)
-		Food,       // scatolette
-		Water,      // acqua in bottiglia
-		Meat,       // carne cruda
 		Medkit,     // siringhe
 		Teeth,      // denti d'oro: la moneta
 		Num
@@ -53,7 +50,7 @@ namespace EyeItems
 
 	enum ERecipe : uint8
 	{
-		R_PistolAmmo, R_Shells, R_RifleAmmo, R_SniperAmmo, R_Grenade, R_Medkit, R_CookMeat, R_Purify,
+		R_PistolAmmo, R_Shells, R_RifleAmmo, R_SniperAmmo, R_Grenade, R_Medkit,
 		R_PowerEye, R_PowerBlink, R_PowerStop, R_PowerHack, R_PowerLevel,
 		R_Backpack, R_SpiderLaser, R_Armor, R_Scanner, R_Torch,
 		R_Num
@@ -121,7 +118,7 @@ namespace EyeItems
 	// ------------------------------------------------------------------
 	// Le casse
 	// ------------------------------------------------------------------
-	enum class ELoot : uint8 { City, Market, Bandit, Military, Celestial, Civil, Metro };
+	enum class ELoot : uint8 { City, Bandit, Military, Celestial, Civil, Metro };
 	EYEINTHESKY_API void RollLoot(ELoot Table, uint32 Seed, TArray<FStack>& Out);
 
 	/** "3 ROTTAMI, 2 LEGNO" */

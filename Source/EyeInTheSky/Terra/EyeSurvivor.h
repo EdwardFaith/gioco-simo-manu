@@ -11,8 +11,7 @@
 // Vita bassa: si muore in fretta, come in Hotline Miami. Le uccisioni di fila
 // fanno la COMBO.
 //
-// SOPRAVVIVENZA (EyeSurvivorLife.cpp): fame e sete che calano (Z mangia, X
-// beve, H siringa), lo zaino (lo porta il ragno rosso), il PICCONE (4) che
+// LA ROBA (EyeSurvivorLife.cpp): H siringa, lo zaino (lo porta il ragno rosso), il PICCONE (4) che
 // scava e raccoglie, il FUCILE DI PRECISIONE (5, si compra), le casse (F), i
 // menu (Tab il ragno, M la mappa, F il mercante), la costruzione (B), i
 // poteri (Q usa, T cambia), la torcia (L). Si muore: ci si sveglia al letto
@@ -77,24 +76,23 @@ namespace EyeOutfits
 		int32 Teeth;     // quanto costa farlo cucire al ragno
 		float Armor;     // danno subito x (1 - Armor)
 		float Speed;     // velocita' x
-		float Thirst;    // sete x
 	};
 	constexpr int32 Num = 5;
 	inline const FOutfit& Get(int32 i)
 	{
 		static const FOutfit All[Num] = {
-			{ TEXT("GIACCA DA CAMPO"), TEXT("Quella con cui sei sceso nella metro."), FLinearColor(0.045f, 0.05f, 0.026f), FLinearColor(0.02f, 0.017f, 0.015f), 0, 0.f, 1.f, 1.f },
-			{ TEXT("TUTA DA METRO"), TEXT("Arancione, leggera: corri un po' di piu'."), FLinearColor(0.32f, 0.09f, 0.01f), FLinearColor(0.03f, 0.03f, 0.03f), 8, 0.f, 1.07f, 1.f },
-			{ TEXT("TELO DEL DESERTO"), TEXT("Chiaro e largo: la sete cala piu' piano."), FLinearColor(0.28f, 0.22f, 0.13f), FLinearColor(0.12f, 0.09f, 0.06f), 12, 0.f, 1.f, 0.7f },
-			{ TEXT("CAPPOTTO PESANTE"), TEXT("Cuoio nero imbottito: meno danni, un po' piu' lento."), FLinearColor(0.012f, 0.012f, 0.014f), FLinearColor(0.035f, 0.022f, 0.014f), 18, 0.18f, 0.95f, 1.1f },
-			{ TEXT("SETA DEL RAGNO"), TEXT("La tesse lui per te: rossa, leggera e dura."), FLinearColor(0.3f, 0.012f, 0.01f), FLinearColor(0.015f, 0.01f, 0.01f), 30, 0.22f, 1.05f, 1.f },
+			{ TEXT("GIACCA DA CAMPO"), TEXT("Quella con cui sei sceso nella metro."), FLinearColor(0.045f, 0.05f, 0.026f), FLinearColor(0.02f, 0.017f, 0.015f), 0, 0.f, 1.f },
+			{ TEXT("TUTA DA METRO"), TEXT("Arancione, leggera: corri un po' di piu'."), FLinearColor(0.32f, 0.09f, 0.01f), FLinearColor(0.03f, 0.03f, 0.03f), 8, 0.f, 1.07f },
+			{ TEXT("TELO DEL DESERTO"), TEXT("Chiaro e largo: ti muovi un filo piu' svelto."), FLinearColor(0.28f, 0.22f, 0.13f), FLinearColor(0.12f, 0.09f, 0.06f), 12, 0.f, 1.03f },
+			{ TEXT("CAPPOTTO PESANTE"), TEXT("Cuoio nero imbottito: meno danni, un po' piu' lento."), FLinearColor(0.012f, 0.012f, 0.014f), FLinearColor(0.035f, 0.022f, 0.014f), 18, 0.18f, 0.95f },
+			{ TEXT("SETA DEL RAGNO"), TEXT("La tesse lui per te: rossa, leggera e dura."), FLinearColor(0.3f, 0.012f, 0.01f), FLinearColor(0.015f, 0.01f, 0.01f), 30, 0.22f, 1.05f },
 		};
 		return All[FMath::Clamp(i, 0, Num - 1)];
 	}
 }
 
 /** Cosa c'e' davanti (F). */
-enum class EEyeUse : uint8 { None, Execute, Trade, Recruit, Talk, Crate, Drink, Object, Spider, Vehicle };
+enum class EEyeUse : uint8 { None, Execute, Trade, Recruit, Talk, Crate, Object, Spider, Vehicle };
 
 struct FEyeGun
 {
@@ -148,7 +146,7 @@ struct FEyeSurvivorInput
 	bool bFactionKey = false;   // (Claude di Manu) J a piedi: rampino di tela (Fnord), due armi (Fedeli)
 	bool bCallShip = false;  // K: la nave vola da te
 	bool bShipEditor = false;   // N: l'editor della nave
-	bool bEat = false, bDrink = false, bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
+	bool bMedkit = false, bPower = false, bNextPower = false, bTorch = false;
 	bool bBuild = false, bMenuSpider = false, bMenuMap = false, bMenuPhone = false, bEscape = false;
 	int32 SelectWeapon = -1;
 	int32 PowerKey = -1;     // tastierino numerico 1..8: quel potere in mano
@@ -277,8 +275,6 @@ public:
 	int32 GiveItem(int32 Item, int32 N);
 	EyeItems::FInventory& GetInv() { return Inv; }
 	const EyeItems::FInventory& GetInv() const { return Inv; }
-	float GetHunger() const { return Hunger; }
-	float GetThirst() const { return Thirst; }
 	bool HasUpgrade(int32 Recipe) const { return (Upgrades & (1u << Recipe)) != 0; }
 	bool OwnsPower(int32 Power) const { return (PowersOwned & (1u << Power)) != 0; }
 	int32 GetPower() const { return CurrentPower; }
@@ -584,7 +580,6 @@ private:
 	static constexpr float GunFov = 70.f;
 	AEyeTerraEnemy* FindExecuteTarget() const;
 	// sopravvivenza
-	bool CurrentBiomeIsHot() const;
 	void UpdateLife(float Dt);
 	void UpdateMenus(float Dt);
 	void UpdateBuild(float Dt);
@@ -592,8 +587,6 @@ private:
 	void UpdateUse(float Dt);
 	void DoUse();
 	void UsePower();
-	void Eat();
-	void Drink();
 	void UseMedkit();
 	void Swing();
 	void UpdateSwing(float Dt);
@@ -761,8 +754,6 @@ private:
 	EyeItems::FInventory Inv;
 	uint8 PhoneKind = 0;
 	int32 PhoneId = -1;
-	float Hunger = 100.f, Thirst = 100.f;
-	float StarveTick = 0.f;
 	uint32 Upgrades = 0;
 	uint32 PowersOwned = 0xFFFu;   // TUTTI SBLOCCATI (chiesto): i dodici poteri
 	int32 Equipped[4] = { EyeItems::P_Blink, EyeItems::P_Bolt, EyeItems::P_Fire, EyeItems::P_Frost };   // all'inizio: Salto, Fulmine, Fiamma, Gelo

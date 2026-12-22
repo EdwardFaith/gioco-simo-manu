@@ -633,7 +633,15 @@ void AEyeWar::CapitalTest(float Dt, AEyeSurvivor* Me)
 		Wait += Dt;
 		if (Wait > 2.2f && (W->GetPendingCount() == 0 || Wait > 9.f))
 		{
-			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("F%d_%s"), (int32)Me->GetFaction(), S.Name), true, false);
+			// (Claude di Manu) -EyeFiltroTest: la stessa foto con ogni filtro, una dopo l'altra
+			static const bool bFilters = FParse::Param(FCommandLine::Get(), TEXT("EyeFiltroTest"));
+			FScreenshotRequest::RequestScreenshot(bFilters ? FString::Printf(TEXT("Filtro%d_F%d_%s"), AEyeTerraDirector::GetFilter(), (int32)Me->GetFaction(), S.Name) : FString::Printf(TEXT("F%d_%s"), (int32)Me->GetFaction(), S.Name), true, false);
+			if (bFilters)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeFiltroTest: %s, filtro %s, %.0f fotogrammi al secondo"), S.Name, AEyeTerraDirector::FilterName(AEyeTerraDirector::GetFilter()), Frames / FMath::Max(FrT, 0.01f));
+				AEyeTerraDirector::SetFilter(AEyeTerraDirector::GetFilter() + 1);
+				if (AEyeTerraDirector::GetFilter() != 0) { Wait = 0.8f; Frames = 0; FrT = 0.f; return; }
+			}
 			UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: %s a %s, fotogrammi %.0f al secondo, attesa %.1f s, soldati %d"), S.Name, *Me->GetActorLocation().ToCompactString(), Frames / FMath::Max(FrT, 0.01f), Wait, AEyeHorde::Get(this) ? AEyeHorde::Get(this)->NumAlive() : -1);
 			// cosa c'e' di sospeso in aria qui attorno (cose che non toccano il suolo)
 			TSet<FString> Seen;
@@ -650,7 +658,7 @@ void AEyeWar::CapitalTest(float Dt, AEyeSurvivor* Me)
 				Seen.Add(Key);
 				UE_LOG(LogTemp, Display, TEXT("EyeSospesi: %s %s a %.0f m, alto %.0f m, raggio %.1f m"), *O->GetClass()->GetName(), *It->GetName(), FVector::Dist2D(C, Me->GetActorLocation()) / 100.f, Up / 100.f, R / 100.f);
 			}
-			if (const AEyeHorde* H = AEyeHorde::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeSospesi: folla %s"), *H->DebugFloating()); }
+			if (const AEyeHorde* H = AEyeHorde::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeSospesi: folla %s"), *H->DebugFloating()); UE_LOG(LogTemp, Display, TEXT("EyeCompiti: %s"), *H->DebugDuties()); }
 			Frames = 0; FrT = 0.f; Wait = -0.4f;
 			++TestStep;
 		}

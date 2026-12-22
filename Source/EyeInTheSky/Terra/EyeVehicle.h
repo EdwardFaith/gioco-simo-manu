@@ -1,7 +1,7 @@
 // EYE IN THE SKY - TERRA: i veicoli che guidi, sempre in prima persona.
 //
 //  - JEEP: aperta, col roll-bar; veloce, salta i dossi. La tua e' fuori dal bunker.
-//  - AUTO: una berlina arrugginita senza vetri; nelle citta', ai supermercati, agli avamposti.
+//  - AUTO: una berlina arrugginita senza vetri; nelle citta', agli avamposti.
 //  - CARRO ARMATO: lento, gira su se stesso, sfonda i muri (i blocchi teneri li schiaccia),
 //    la torretta segue il tuo sguardo e il cannone [clic] fa saltare tutto. Uno e' parcheggiato
 //    accanto al bunker, altri nei covi dei banditi.
