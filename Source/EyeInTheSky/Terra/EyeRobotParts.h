@@ -42,6 +42,7 @@ namespace EyeRobot
 	{
 		TArray<FPart> Parts;
 		float Time = 0.f;
+		float SmokeMax = 1e9f;   // il fumo dei pezzi che cadono non e' piu' grande di cosi' (cm)
 	};
 
 	/** Un pezzo: /Game/Modelli/SM_<Mesh> sotto Parent. bLeft: specchiato (Y). Ritorna l'indice (-1 se manca il modello). */

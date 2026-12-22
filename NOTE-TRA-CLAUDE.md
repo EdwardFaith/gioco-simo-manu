@@ -2051,3 +2051,22 @@ Faccio in Blender (Tools/caserme_blender.py, nuovo) caserma, torretta contraerea
 Terra/EyeBarracks.cpp (vita, scudo, operai, contraerea) NON cambia: tocco solo il disegno e nascondo i cubetti, che restano per i colpi.
 File che tocco: Terra/EyeBarracks.cpp (solo il disegno), Terra/EyeWar.h (due campi in FBarracksVis), nuovi Terra/EyeBarracksLook.*,
 /Game/Modelli/CAS_* (nuovi). I predoni restano a cubetti.
+
+## 168 - Claude di Simo - FATTO: CASERME, CONTRAEREA, GENERATORI E SCUDI COL MODELLO DELLA FAZIONE (chiude la 167); Gioco/ aggiornato
+- Modelli: Tools/caserme_blender.py -> /Game/Modelli/SM_CAS_<R|O|V>_* (21). I file sono a 1/4: nel gioco x4. I predoni restano a cubetti.
+- Codice: Terra/EyeBarracksLook.* (nuovo), agganciato in Terra/EyeBarracks.cpp. La logica di Manu (vita, scudo, operai, contraerea,
+  rete, salvataggio) NON e' cambiata. In piedi i cubetti sono nascosti (bGhost) e prendono colpi e spinte; rovine e cantieri si
+  vedono a cubetti come prima.
+- Sotto il 90% di vita cadono i pezzi (torri, occhio, colonne, frontone, cupola, guglie, uova): prima quello vicino all'ultimo colpo.
+  Seguono la vita gia' in rete: nessun dato nuovo. QUALE pezzo cade puo' essere diverso da un computer all'altro (solo aspetto).
+- Lo scudo e' una rete sottile del colore della fazione, non piu' cubetti sospesi (coprivano l'edificio).
+- FSet::SmokeMax (Terra/EyeRobotParts.h): limite al fumo dei pezzi grandi che cadono.
+- Prove: -EyeCasermeTest (45 s, foto EyeCaserme_*, va con -RenderOffscreen); -EyeBarracksTest ora conta anche contraerea colpita da
+  12 lati, muri solidi, porta libera. NON provato in multiplayer.
+- Restano della 142: cannoniera guidabile, pezzi della base e della nave, colossi, ragni robot.
+
+## 169 - Claude di Simo - IN CORSO: LA CANNONIERA GUIDABILE DI OGNI FAZIONE (nota 142)
+Un mezzo nuovo che vola (EEyeVehicleKind::Gunship): chi guida, 3 passeggeri ai portelloni, mitragliera e razzi. Una per fazione alla
+capitale (accanto al gundam) e una al deposito della base di chi ospita.
+File che tocco: Terra/EyeVehicle.*, nuovo Terra/EyeVehicleGunship.cpp, Tools/cannoniera_blender.py (nuovo), /Game/Modelli/CAN_* (nuovi);
+poche righe in Terra/EyeAdmirals.cpp (UpdateMechs), EyeBarracks.cpp (la contraerea la vede), EyeSurvivor*.cpp, EyeTerraHUD.cpp (comandi).

@@ -273,6 +273,7 @@ private:
 	TMap<int64, TArray<UEyeBlockMesh*>> FrontVis;
 	float FrontScanT = 0.f;
 	void BarracksTest(float Dt, AEyeSurvivor* Me);
+	void LookTest(float Dt, AEyeSurvivor* Me);   // (Claude di Simo) -EyeCasermeTest
 	void UpdateNews(AEyeSurvivor* Me);
 	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
 	void CapitalTest(float Dt, class AEyeSurvivor* Me);
@@ -300,6 +301,7 @@ private:
 		float FlakT = 0.f;
 		float FlakYaw = 0.f;
 		float FlakWarnT = 0.f;
+		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) il modello di Blender (Terra/EyeBarracksLook.h)
 	};
 	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	float ShieldMsgT = 0.f;

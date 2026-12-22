@@ -15,6 +15,7 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
@@ -23,6 +24,7 @@
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeSkyWar.h"
 #include "Space/EyeSpacePirates.h"
+#include "Camera/CameraActor.h"
 #include "EngineUtils.h"
 #include "Terra/EyeTerraBase.h"
 #include "Net/EyeNet.h"
@@ -776,7 +778,10 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	const bool bShielded = !bGen && !bFlak && EyeConquest::IsShielded(Ctx, P);
 	if (FBarracksVis* V = W->BarracksVis.Find(P))
 	{
-		if (bFlak) { if (V->Flak) { V->Flak->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
+		// (Claude di Simo) col modello i cubetti sono nascosti: niente buchi invisibili, schegge e lampo sul pezzo
+		const FEyeBarracksLook::EWhat What = bFlak ? FEyeBarracksLook::Flak : (bGen ? FEyeBarracksLook::Generator : FEyeBarracksLook::House);
+		if (V->Look && V->Look->Has(What)) { if (!bShielded) { V->Look->Spark(What, At, Damage); } }
+		else if (bFlak) { if (V->Flak) { V->Flak->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
 		else if (bGen) { if (V->Gen) { V->Gen->Blast(At, Damage > 60.f ? 35.f : 18.f, true); } }
 		else if (!bShielded && V->Mesh) { V->Mesh->Blast(At, Damage > 60.f ? 70.f : 30.f, true); }
 	}
@@ -843,6 +848,8 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 	if (!L || L->Points.Num() == 0) { return; }
 	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest"));
 	if (bTest && Me) { BarracksTest(Dt, Me); }
+	static const bool bLookTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCasermeTest"));
+	if (bLookTest && Me) { LookTest(Dt, Me); }
 	const FVector View = Me ? Me->GetActorLocation() : FVector::ZeroVector;
 	// quali caserme si disegnano: quelle vicine (ogni mezzo secondo)
 	BarrScanT -= Dt;
@@ -858,6 +865,7 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 		{
 			if (FVector::Dist2D(L->Points[It.Key()].BarracksFeet(), View) > HideDist)
 			{
+				if (It.Value().Look) { It.Value().Look->Clear(); }
 				for (UEyeBlockMesh* M : { It.Value().Mesh, It.Value().Gen, It.Value().Shield, It.Value().Flak }) { if (M) { M->DestroyComponent(); } }
 				It.RemoveCurrent();
 			}
@@ -883,6 +891,7 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 		{
 			V.Mesh = EyeBlocks::NewMesh(this, GetRootComponent(), BarrRes, true);
 			V.Mesh->SetWorldLocationAndRotation(Pt.BarracksFeet(), FRotator(0.f, Pt.BarracksYaw, 0.f));
+			V.Look = MakeShared<FEyeBarracksLook>();   // (Claude di Simo) il modello di Blender
 		}
 		if ((V.Mode != Mode || V.Style != Style || V.ShownBuild != Shown) && Rebuilds < 2)
 		{
@@ -895,6 +904,8 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 			else if (Mode == 2) { MakeSite(V.Mesh, Shown / 100.f, Scale); }
 			V.Mesh->Rebuild();
 			V.Start = V.Mesh->NumCells();
+			V.Look->Show(this, V.Mesh, FEyeBarracksLook::House, Style, Scale, Mode == 0);
+			if (Mode == 0) { V.Look->Damage(V.Mesh, HP, Scale, false); }
 			// il crollo: le esplosioni, il fumo; la fine del cantiere: la luce della fazione
 			const FVector C = Pt.BarracksFeet() + FVector(0.f, 0.f, 400.f * Scale);
 			if (Was == 0 && Mode == 1 && FX)
@@ -914,13 +925,16 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 			V.ShownBuild = Shown;
 		}
 		UpdateDefenses(V, p, Dt, Me);   // (Claude di Manu) generatore, scudo, contraerea
+		V.Look->Tick(Dt, this);
 		if (V.Mode != 0) { continue; }
 		// in piedi: si sbriciola man mano che perde vita (a colpi di cubetti che volano), poi fumo e fuoco
 		const float Want = 0.45f + 0.55f * HP / 100.f;
 		V.FxT -= Dt;
 		if (V.FxT > 0.f) { continue; }
 		V.FxT = 0.15f;
-		if (V.Start > 0 && (float)V.Mesh->NumCells() / V.Start > Want + 0.01f)
+		const bool bLook = V.Look->Has(FEyeBarracksLook::House);
+		if (bLook) { V.Look->Damage(V.Mesh, HP, Scale, true); }   // (Claude di Simo) cadono torri, colonne, guglie
+		if (!bLook && V.Start > 0 && (float)V.Mesh->NumCells() / V.Start > Want + 0.01f)
 		{
 			// un pezzo dall'alto: il cubetto piu' alto fra alcuni a caso
 			FIntVector Pick(0, 0, -1);
@@ -962,6 +976,13 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	{
 		// rovine o cantiere: niente difese (si rifanno con la caserma)
 		for (UEyeBlockMesh* M : { V.Gen, V.Shield, V.Flak }) { if (M) { M->SetVisibility(false); } }
+		if (V.Look && V.GenMode != -1)
+		{
+			for (EyeRobot::FPart& Sp : V.Look->Set[FEyeBarracksLook::Shield].Parts) { if (Sp.C) { Sp.C->SetVisibility(false); } }
+			// (Claude di Simo) crollano con la caserma
+			EyeRobot::BreakAll(V.Look->Set[FEyeBarracksLook::Generator], true);
+			EyeRobot::BreakAll(V.Look->Set[FEyeBarracksLook::Flak], true);
+		}
 		V.bShieldOn = false;
 		V.GenMode = -1;
 		V.GenStyle = -1;
@@ -990,12 +1011,14 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		PaintGenerator(V.Gen, Style, GMode == 1);
 		V.Gen->Remember();
 		V.Gen->Rebuild();
+		V.Look->Show(this, V.Gen, FEyeBarracksLook::Generator, Style, Scale, GMode == 0);
 		if (V.GenStyle != Style)
 		{
 			V.FlakMode = -1;   // (Claude di Manu) la contraerea si ridipinge sotto, col suo stato
 			V.Shield->Cells.Reset();
 			PaintShield(V.Shield, Style, Scale);
 			V.Shield->Rebuild();
+			V.Look->Show(this, V.Shield, FEyeBarracksLook::Shield, Style, Scale, true);   // (Claude di Simo) la rete sottile al posto dei cubetti
 			V.Shield->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 		const FVector GC = GeneratorFeet(p) + FVector(0.f, 0.f, 280.f);
@@ -1025,6 +1048,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		PaintFlak(V.Flak, Style);
 		if (FMode == 1) { BreakFlak(V.Flak); }
 		V.Flak->Rebuild();
+		V.Look->Show(this, V.Flak, FEyeBarracksLook::Flak, Style, Scale, FMode == 0);
 		if (WasF < 0) { V.FlakYaw = Pt.BarracksYaw; }
 		const FVector FC = FlakFeet(p) + FVector(0.f, 0.f, 300.f);
 		if (WasF == 0 && FMode == 1 && FX)
@@ -1039,6 +1063,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	// lo scudo: acceso col generatore; sfarfalla quando il generatore e' quasi rotto
 	bool bShow = GMode == 0;
 	if (bShow && GHP < 30) { bShow = FMath::FRand() > 0.3f; }
+	for (EyeRobot::FPart& Sp : V.Look->Set[FEyeBarracksLook::Shield].Parts) { if (Sp.C) { Sp.C->SetVisibility(bShow); } }
 	if (bShow != V.bShieldOn) { V.Shield->SetVisibility(bShow); V.bShieldOn = bShow; }
 
 	// LA CONTRAEREA: spara alla nave che guida il giocatore di questo computer, se e' di un'altra fazione
@@ -1194,6 +1219,29 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: il raggio trova il generatore %d (punto %d, segno %d)"), bGRay ? 1 : 0, Gp & ~GenBit, (Gp & GenBit) ? 1 : 0);
 		for (int32 k = 0; k < 10 && bGRay; ++k) { HitBarracks(this, Gp, 60.f, GHit, Fac); }
 		UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: generatore %d dopo 10 colpi"), EyeConquest::GeneratorHP(this, BarrTestPoint));
+		// (Claude di Simo) col modello: colpi alla contraerea da ogni lato e chi entra nei muri viene spinto fuori
+		{
+			int32 FHit = 0, Solid = 0, Door = 0;
+			const FVector FAt = FlakFeet(BarrTestPoint) + FVector(0.f, 0.f, 280.f);
+			for (int32 k = 0; k < 12; ++k)
+			{
+				const FVector D = FRotator(0.f, k * 30.f, 0.f).Vector();
+				FVector H2; int32 P2 = -1;
+				if (RayBarracks(FAt - D * 900.f, D, 1500.f, H2, P2, Fac) && (P2 & FlakBit)) { ++FHit; }
+			}
+			const float Sc = ScaleOf(*L, Pt);
+			for (int32 k = 0; k < 4; ++k)
+			{
+				FVector C = Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw + 45.f + k * 90.f, 0.f).Vector() * 780.f * Sc + FVector(0.f, 0.f, 250.f);
+				if (PushBarracks(C, 60.f)) { ++Solid; }
+			}
+			for (int32 k = 0; k < 6; ++k)
+			{
+				FVector C = Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).Vector() * (850.f - k * 150.f) * Sc + FVector(0.f, 0.f, 220.f);
+				if (!PushBarracks(C, 45.f)) { ++Door; }
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeBarracksTest: contraerea colpita %d/12, angoli solidi %d/4, porta libera %d/6, modelli %d"), FHit, Solid, Door, BarracksVis[BarrTestPoint].Look->Has(FEyeBarracksLook::House) ? 1 : 0);
+		}
 		T0 = BarrTestT; ++BarrTestStep;
 	}
 	else if (BarrTestStep == 3 && BarrTestT - T0 > 1.f)
@@ -1290,4 +1338,79 @@ void AEyeWar::BarracksTest(float Dt, AEyeSurvivor* Me)
 	}
 	else if (BarrTestStep == 17 && BarrTestT - T0 > 2.f) { Shot(TEXT("7difese")); T0 = BarrTestT; ++BarrTestStep; }
 	else if (BarrTestStep == 18 && BarrTestT - T0 > 1.f) { FGenericPlatformMisc::RequestExit(false); }
+}
+
+// (Claude di Simo) -EyeCasermeTest (circa 40 s, va con -RenderOffscreen): la caserma nemica di quartiere piu' vicina con lo stile delle
+// tre fazioni, fotografata da una telecamera (insieme, contraerea, generatore); poi ferita (cadono i pezzi) e distrutta.
+void AEyeWar::LookTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	const float Was = T;
+	T += Dt;
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || T < 8.f) { return; }
+	auto At = [&](float S) { return Was < S && T >= S; };
+	if (BarrTestPoint < 0)
+	{
+		Me->bGodMode = true;
+		float Best = 1e18f;
+		for (int32 p = 0; p < L->Points.Num(); ++p)
+		{
+			if (PointOwner(this, p) == (int32)Me->GetFaction() || BarracksHP(this, p) <= 0 || L->Points[p].Kind != EPointKind::District || !EyeConquest::HasFlak(*L, p)) { continue; }
+			const float D = FVector::DistSquared2D(L->Points[p].BarracksFeet(), Me->GetActorLocation());
+			if (D < Best) { Best = D; BarrTestPoint = p; }
+		}
+		if (BarrTestPoint < 0) { UE_LOG(LogTemp, Display, TEXT("EyeCasermeTest: nessuna caserma")); FGenericPlatformMisc::RequestExit(false); return; }
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+	}
+	const FPoint& Pt = L->Points[BarrTestPoint];
+	const FTransform X(FRotator(0.f, Pt.BarracksYaw, 0.f), Pt.BarracksFeet());
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC || !Cam.IsValid()) { return; }
+	if (At(8.f + 0.01f) || FMath::Fmod(T, 2.f) < Dt) { Me->Teleport(X.TransformPosition(FVector(1500.f, 900.f, 60.f))); }
+	const TCHAR* Names[3] = { TEXT("R"), TEXT("O"), TEXT("V") };
+	FVector From(2500.f, -1500.f, 1150.f), To(0.f, 0.f, 520.f);
+	const float T1 = 14.f, Step = 5.f, T2 = T1 + Step * 3.f;
+	for (int32 s = 0; s < 3; ++s)
+	{
+		const float A = T1 + s * Step;
+		if (T < A || T >= A + Step) { continue; }
+		GStyleTest = s;
+		if (T > A + 2.4f && T <= A + 3.7f) { From = FVector(900.f, -1900.f, 420.f); To = FVector(-150.f, -1350.f, 260.f); }
+		else if (T > A + 3.7f) { From = FVector(700.f, 1900.f, 420.f); To = FVector(-150.f, 1350.f, 260.f); }
+		if (At(A + 2.2f)) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_1"), Names[s]), false, false); }
+		if (At(A + 3.5f)) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_2contraerea"), Names[s]), false, false); }
+		if (At(A + 4.8f)) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_3generatore"), Names[s]), false, false); }
+	}
+	FEyeNetConquest* S = BarrState(this);
+	FBarracksVis* V = BarracksVis.Find(BarrTestPoint);
+	if (S && V && V->Look && T >= T2)
+	{
+		static int32 St = 0;
+		const float B = T2 + St * 7.f;
+		GStyleTest = St;
+		auto Alive = [&]() { return EyeRobot::Alive(V->Look->Set[FEyeBarracksLook::House]); };
+		if (At(B + 0.8f)) { DamageGenerator(*S, BarrTestPoint, 1e6f, -1); V->Look->LastHit = X.TransformPosition(FVector(600.f, -600.f, 700.f)); }
+		if (At(B + 1.f)) { DamageBarracks(*S, BarrTestPoint, Pt.BarracksMaxHP() * 0.45f, -1); }
+		if (At(B + 1.7f)) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_4ferita"), Names[St]), false, false); }
+		if (At(B + 3.8f)) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_5ferita"), Names[St]), false, false); UE_LOG(LogTemp, Display, TEXT("EyeCasermeTest: %s vita %d, pezzi in piedi %d di %d"), Names[St], BarracksHP(this, BarrTestPoint), Alive(), V->Look->Set[FEyeBarracksLook::House].Parts.Num()); }
+		if (At(B + 4.f)) { DamageBarracks(*S, BarrTestPoint, 1e6f, -1); }
+		if (At(B + 6.2f))
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeCaserme_%s_6rovine"), Names[St]), false, false);
+			UE_LOG(LogTemp, Display, TEXT("EyeCasermeTest: %s distrutta, pezzi in piedi %d, cubetti nascosti %d"), Names[St], Alive(), V->Mesh->bGhost ? 1 : 0);
+		}
+		if (At(B + 6.6f))
+		{
+			// rifatta: deve tornare intera
+			S->Barracks[BarrTestPoint] = 100; S->Generators[BarrTestPoint] = 100; S->Flaks[BarrTestPoint] = 100;
+			BarracksHPF.Remove(BarrTestPoint); GenHPF.Remove(BarrTestPoint);
+			if (++St >= 3) { FGenericPlatformMisc::RequestExit(false); }
+		}
+	}
+	Cam->SetActorLocationAndRotation(X.TransformPosition(From), (X.TransformPosition(To) - X.TransformPosition(From)).Rotation());
+	if (PC->GetViewTarget() != Cam.Get()) { PC->SetViewTarget(Cam.Get()); }
 }

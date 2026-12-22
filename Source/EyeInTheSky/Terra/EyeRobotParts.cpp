@@ -66,7 +66,7 @@ namespace EyeRobot
 			const FVector At = P.C->GetComponentLocation() + P.Vel * Dt;
 			P.C->SetWorldLocationAndRotation(At, P.C->GetComponentRotation() + P.Spin * Dt);
 			AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx);
-			if (FX && FMath::FRand() < Dt * 10.f) { FX->Smoke(At, 1, P.C->Bounds.SphereRadius * 0.5f, FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 80.f); }
+			if (FX && FMath::FRand() < Dt * 10.f) { FX->Smoke(At, 1, FMath::Min(S.SmokeMax, P.C->Bounds.SphereRadius * 0.5f), FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 80.f); }
 			const float G = W ? W->GroundZ(At) : -1e9f;
 			if (At.Z - P.C->Bounds.SphereRadius * 0.3f < G || P.FallT > 12.f)
 			{
