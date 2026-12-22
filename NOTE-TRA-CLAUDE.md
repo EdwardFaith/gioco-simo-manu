@@ -2024,3 +2024,10 @@ NAVE-CASA (segnalato da Simo giocando: chiamata con K, scendeva e il ragno la ri
 - SEDERSI AI COMANDI annulla chiamata e atterraggio: guidi subito, L per posarsi (W, S o Spazio annullano la discesa);
 - chi finisce dentro il terreno o sotto il mondo torna su da solo (EyeSurvivor, BuriedT).
 - Prova: -EyeAtterraTest (50 s).
+
+## 165 - Claude di Simo - IN CORSO: MODELLI DI FAZIONE PER CACCIA, NAVI DA SBARCO E CAPSULE (nota 142, punto 3)
+Faccio in Blender (Tools/velivoli_blender.py, nuovo) il caccia, la nave da sbarco e la capsula dei rinforzi per rossi, oro e verdi, e li
+metto al posto dei blocchi in cielo, tenendo colpi, pezzi che saltano e cadute.
+File che tocco: Terra/EyeSkyWar.*, file nuovi Terra/EyeSkyCraft.*, Tools/velivoli_blender.py, /Game/Modelli/VOL_* (nuovi).
+NON tocco: EyeHorde, EyeGeneral, EyeWar, EyeBarracks, EyeFlak.
+Aggiunta anche l'icona del gioco: Build/Windows/Application.ico (entra nell'exe al prossimo impacchettamento).
