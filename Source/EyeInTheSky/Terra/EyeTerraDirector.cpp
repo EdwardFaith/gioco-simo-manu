@@ -47,6 +47,7 @@
 #include "UnrealClient.h"
 
 using namespace EyeTerra;
+#include "Terra/EyeRoad.inl"
 
 namespace
 {
@@ -684,6 +685,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	const int32 MyFac = Player->GetFaction();
 	const bool bHomePlanet = EyeTerra::PlanetAtWorld(P.X) == (MyFac == 1 ? 3 : (MyFac == 2 ? 8 : 0)) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWarTest"));
 	EyeLairs::Update(this, Player, Dt, bHomePlanet);
+    EyeRoad::Tick(this,Player,Dt,bHomePlanet);
 	CleanTimer -= Dt;
 	if (bHome && CleanTimer <= 0.f)
 	{
@@ -1016,7 +1018,11 @@ void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, f
 	B.Owner = Shooter;
 	B.Color = Color;
 	B.Explode = Explode;
-	if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Shooter)) { B.bFriendly = E->IsAlly(); }
+	if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Shooter))
+    {
+        B.bFriendly=E->IsAlly();
+        if (E->ActorHasTag(TEXT("FieldUnit"))) { B.Faction=static_cast<int8>(E->GetSoldierFaction()); }
+    }
 	if (Cast<AEyeTerraBase>(Shooter)) { B.bFriendly = true; }
 	if (Cast<AEyeSpiderBot>(Shooter)) { B.bFriendly = true; }
 	if (EyeNet::IsClient(this))
@@ -1065,7 +1071,8 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		bool bDone = B.Life <= 0.f;
 
 		// I giocatori (in rete: tutti; il danno arriva al computer di chi e' colpito)
-		if (!B.bCosmetic && !B.bFriendly)
+		const bool bFactionTurret = B.Faction >= 0 && Cast<AEyeTerraBase>(B.Owner.Get()) != nullptr;
+		if (!B.bCosmetic && (!B.bFriendly || bFactionTurret))
 		{
 			TArray<AEyeSurvivor*> All;
 			EyeNet::Survivors(this, All);
@@ -1087,7 +1094,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			}
 		}
 		// Il giocatore di questo computer
-		if (Player && !Player->IsDead() && Player != B.Owner.Get() && !B.bFriendly && !bDone && !(B.Faction >= 0 && B.Faction == Player->GetFaction()))
+		if (Player && !Player->IsDead() && Player != B.Owner.Get() && (!B.bFriendly || bFactionTurret) && !bDone && !(B.Faction >= 0 && B.Faction == Player->GetFaction()))
 		{
 			const FVector Chest = Player->GetActorLocation() + FVector(0, 0, 110);
 			const FVector Head = Player->GetEye();
@@ -1121,7 +1128,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			if (GetWorld()->LineTraceSingleByChannel(Hit, A, End, ECC_Visibility, Q) && Hit.GetActor())
 			{
 				AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Hit.GetActor());
-				if (E && B.bFriendly && E->IsAlly()) { E = nullptr; }   // gli alleati non si colpiscono fra loro
+				if (E && B.bFriendly && E->IsAlly() && (!bFactionTurret || E->GetSoldierFaction() < 0)) { E = nullptr; }   // gli alleati non si colpiscono fra loro
 				if (E && B.Faction >= 0 && E->GetSoldierFaction() == B.Faction) { E = nullptr; }   // (Manu) la folla non colpisce i suoi
 				if (E)
 				{

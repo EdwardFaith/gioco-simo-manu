@@ -145,6 +145,10 @@ class EYEINTHESKY_API AEyeSkyWar : public AActor
 
 public:
 	AEyeSkyWar();
+	/** (Astra) quante torrette ti stanno puntando, l'aggancio piu' avanti (0..1) e da dove: l'allarme in cabina (EyeTerraHUD). */
+	int32 LocalThreats = 0;
+	float LocalLock = 0.f;
+	FVector ThreatOrigin = FVector::ZeroVector;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -268,6 +272,8 @@ private:
 	void UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, FRotator& Rot);
 	/** (Manu) L'incrociatore nemico piu' vicino a quello i (-1 nessuno). */
 	int32 EnemyCapital(int32 i) const;
+	/** (Astra) le torrette vive girano verso chi si avvicina, i caccia o l'incrociatore nemico; agganciato il bersaglio sparano. */
+	void UpdateTurrets(float Dt, int32 i);
 	/** (Manu) Il colpo di un incrociatore: traccianti (rossi), lampi di luce (angelo), raggi dagli occhi (balena). */
 	void CapitalShot(const FEyeCapital& C, const FVector& From, const FVector& To, float Width);
 	/** (Claude di Manu) Un colpo che arriva allo scafo i: buco, vita, e se e' finita precipita. Solo chi ospita. */

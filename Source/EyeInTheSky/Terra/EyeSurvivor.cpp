@@ -233,6 +233,9 @@ void AEyeSurvivor::SendPose(float Dt)
 	if (bSprinting) { F |= EyePoseFlags::Sprint; }
 	if (bTorchOn) { F |= EyePoseFlags::Torch; }
 	if (bInWater) { F |= EyePoseFlags::Swim; }
+	if (Faction==2 && FactionMove==3) { F |= EyePoseFlags::Climbing; }
+	if (!MoveState.bGround) { P.Extra |= EyePoseExtra::Airborne; }
+	if (KickTime>0.f) { P.Extra |= EyePoseExtra::Kicking; }
 	P.Flags = F;
 	P.Lost = LostLimbs;
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
@@ -367,7 +370,12 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Pitch = Pose.Pitch;
 	A.LocalVelocity = FRotator(0.f,Rot.Yaw,0.f).UnrotateVector(Vel);
 	A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
-	A.bAir = FMath::Abs(Target.Z - RemoteLastPos.Z) > 30.f;
+	A.bAir = (Pose.Extra & EyePoseExtra::Airborne)!=0;
+	A.bKick = (Pose.Extra & EyePoseExtra::Kicking)!=0;
+	A.bWall = (Pose.Flags & EyePoseFlags::Climbing)!=0;
+	A.Vertical=Vel.Z;
+	A.WallYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Pose.Yaw/90.f)*90.f-Pose.Yaw);
+	A.TravelYaw=FRotator::NormalizeAxis(Vel.Rotation().Yaw-Pose.Yaw);
 	A.Gun = Pose.Gun;
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost;
@@ -1901,6 +1909,16 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 			{
 				Vel.Z = FMath::Max(Vel.Z, In.bSprint ? 520.f : 340.f);
 				FactionMove = 3;
+				// Raycast from the chest. The wall tangent, not camera pitch, drives the rig.
+				FIntVector WallCell; FVector HitPoint, Surface; float Gap=0.f;
+				const FVector Probe=Feet+FVector(0,0,65);
+				SurfaceYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw/90.f)*90.f-Yaw);
+				SurfaceReach=Radius;
+				if (W->Raycast(Probe,Fwd,Radius+65.f,WallCell,HitPoint,Surface,Gap) && FMath::Abs(Surface.Z)<.4f && !Surface.IsNearlyZero())
+				{
+					SurfaceYaw=FRotator::NormalizeAxis((-Surface).Rotation().Yaw-Yaw);
+					SurfaceReach=FMath::Clamp(float(FVector::DotProduct(Probe-HitPoint,Surface)),18.f,65.f);
+				}
 			}
 		}
 	}
@@ -2310,7 +2328,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying())
 	{
 		// (Edward) solo chi guida: chi cammina dentro vede la nave ferma intorno a se', senza deformazioni
-		if (bRiding) { TargetFov = HB->IsHyper() ? FMath::Max(106.f, TargetFov + HB->GetFovKick() * 0.5f) : TargetFov + HB->GetFovKick() * 0.5f; }
+		if (bRiding) { TargetFov = HB->IsHyper() ? FMath::Max(116.f, TargetFov + HB->GetFovKick() * 0.5f) : TargetFov + HB->GetFovKick() * 0.5f; }
 	}
 	// (Claude di Simo) in cabina la vista e' piu' larga: si vede il cruscotto e tutto il cielo davanti
 	if (bCockpitCam) { TargetFov = FMath::Max(TargetFov, 104.f); }
@@ -2368,7 +2386,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	if (bThirdShown)
 	{
 		// (Manu) in terza persona: in piedi dove sei, girato dove guardi, cammina e mira come lo vede l'amico
-		Q = FRotator(0.f, Yaw, 0.f).Quaternion();
+		Q = ShipTiltAt(this,F)*FRotator(0.f, Yaw, 0.f).Quaternion();
 		A.Pitch = Pitch;
 		A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
 		A.bAir = !MoveState.bGround;
@@ -2382,6 +2400,12 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		A.bSliding = bSliding;
 		A.KickPhase = EyeMotion::Unit(1.f-KickTime/0.55f);
 		A.ThrowPhase = EyeMotion::Unit(1.f-GrenadeAnim/0.5f);
+		// (Astra) salto, atterraggio e il ragno sul muro
+		A.Vertical = Vel.Z;
+		A.TravelYaw = FRotator::NormalizeAxis(Vel.Rotation().Yaw-Yaw);
+		A.bWall = Faction == EyeFaction::Fnord && FactionMove == 3;
+		A.WallYaw = SurfaceYaw;
+		A.Reach = SurfaceReach;
 	}
 	else
 	{
@@ -2391,7 +2415,34 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		A.bDriving = true;
 		A.bPilot = true;
 	}
-	SelfBodyRoot->SetWorldLocationAndRotation(F, Q);
+	// Follow the cockpit component even when the ship ticks after the pawn.
+    AActor* Carrier=WS ? static_cast<AActor*>(WS) : static_cast<AActor*>(B);
+    USceneComponent* SeatFrame=nullptr;
+    if (A.bPilot && Carrier)
+    {
+        TInlineComponentArray<USceneComponent*> Nodes(Carrier);
+        for (auto* Node:Nodes)
+        {
+            if (Node->ComponentHasTag(TEXT("EyeSeatFrame"))) { SeatFrame=Node; break; }
+        }
+    }
+    if (SeatFrame)
+    {
+        if (SelfBodyRoot->GetAttachParent()!=SeatFrame)
+        {
+            SelfBodyRoot->SetAbsolute(false,false,false);
+            SelfBodyRoot->AttachToComponent(SeatFrame,FAttachmentTransformRules::SnapToTargetIncludingScale);
+        }
+    }
+    else
+    {
+        if (SelfBodyRoot->GetAttachParent()!=RootComponent.Get())
+        {
+            SelfBodyRoot->SetAbsolute(true,true,false);
+            SelfBodyRoot->AttachToComponent(RootComponent,FAttachmentTransformRules::KeepWorldTransform);
+        }
+        SelfBodyRoot->SetWorldLocationAndRotation(F,Q);
+    }
 	Avatar.Tick(Dt, A);
 }
 
@@ -2453,6 +2504,7 @@ void AEyeSurvivor::Fire()
 		return;
 	}
 	--G.Ammo;
+	if (bThirdShown) { Avatar.Shot(Current); }
 	ReloadTimer = 0.f;
 	FireCooldown = (bDualGuns ? 0.5f : 1.f) / G.Rate;
 	++DualShot;
@@ -3055,11 +3107,11 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	// Il piccone: si alza e cala
 	if (G.bMelee)
 	{
-		const float P = SwingTime > 0.f ? 1.f - SwingTime / 0.42f : 0.f;
-		const float Up = (P < 0.35f) ? FMath::Sin(P / 0.35f * PI * 0.5f) : FMath::Cos((P - 0.35f) / 0.65f * PI * 0.5f);
-		const float Down = (P >= 0.35f) ? FMath::Sin((P - 0.35f) / 0.65f * PI) : 0.f;
-		G.Moving->SetRelativeRotation(FRotator(Up * 55.f - Down * 70.f, 0.f, Up * 10.f));
-		Off.X += Down * 10.f;
+		const EyeMotion::Attack Arc(SwingTime);
+		G.Moving->SetRelativeRotation(FRotator(Arc.Pitch(),Arc.Twist()*.62f,Arc.Wind*15.f-Arc.Finish*12.f));
+		Off.X+=11.f*Arc.Hit-5.f*Arc.Wind;
+		Off.Y+=4.f*Arc.Wind-7.f*Arc.Finish;
+		Off.Z+=4.f*Arc.Wind-5.f*Arc.Finish;
 	}
 	if (SwitchTimer > 0.f)
 	{
@@ -3078,6 +3130,15 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	Off.Y += 8.f*Brace;
 	Off.Z -= 6.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
 	Rot.Roll += 18.f*Brace;
+	if (!bRiding && !Driving.IsValid())
+	{
+		// (Astra) l'arma sale e scende col salto, si abbassa all'atterraggio, ondeggia sul muro
+		const float Loose = 1.f-AimAlpha*0.8f;
+		Off.Z += Loose*(FirstMotion.Air*(FirstMotion.Rise*5.f-3.f)-FirstMotion.Landing*7.f);
+		Rot.Pitch += Loose*(FirstMotion.Air*(6.f*FirstMotion.Rise-4.f)-FirstMotion.Landing*8.f);
+		Off.Y += FirstMotion.Wall*FMath::Sin(LegPhase)*2.f;
+		Rot.Roll += FirstMotion.Wall*FMath::Cos(LegPhase)*4.f;
+	}
 	if (bDead) { Off.Z -= 40.f; }
 
 	// La pompa va indietro e avanti
@@ -4002,8 +4063,10 @@ void AEyeSurvivor::BuildBody()
 
 void AEyeSurvivor::UpdateBody(float Dt)
 {
+	const bool bWallPose=Faction==2 && FactionMove==3 && !bDead && !bRiding && !Driving.IsValid();
+	FirstMotion.Update(Dt,Vel.Z,!MoveState.bGround,bWallPose,bSprinting);
 	if (!BodyRoot) { return; }
-	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady && !bThirdShown;   // in terza persona si vede il corpo intero
+	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady && !bThirdShown && !bCockpitCam && !bSeatCam;   // in terza persona si vede il corpo intero
 	if (BodyRoot->IsVisible() != bShow)
 	{
 		BodyRoot->SetVisibility(bShow, true);
@@ -4018,7 +4081,7 @@ void AEyeSurvivor::UpdateBody(float Dt)
 	const FRotator R(0.f, Yaw, 0.f);
 	const FVector Fwd = R.Vector(), Right = FRotationMatrix(R).GetUnitAxis(EAxis::Y);
 	const FVector H(Vel.X, Vel.Y, 0.f);
-	const float Spd = MoveState.bGround ? H.Size() : 0.f;
+	const float Spd = bWallPose ? float(Vel.Size()) : MoveState.bGround ? float(H.Size()) : 0.f;
 	const float VF = FVector::DotProduct(H, Fwd), VR = FVector::DotProduct(H, Right);
 	// le gambe vanno nella direzione del passo (di lato si gira il bacino, all'indietro si cammina all'indietro)
 	float TargetYaw = 0.f;
@@ -4041,8 +4104,15 @@ void AEyeSurvivor::UpdateBody(float Dt)
 	const float Ground = (1.f-AirPose)*(1.f-SL);
 	const float Reach = 49.f*LegAmp*(1.f-0.62f*C)*Ground;
 	const float Planted = EyeMotion::Support(LegPhase)*Reach;
-	const float Height = FMath::Sqrt(84.f*84.f-Planted*Planted) - 31.f*C - 30.f*SL - 5.f*AirPose;
+	const float Height = FMath::Sqrt(84.f*84.f-Planted*Planted) - 31.f*C - 30.f*SL - 5.f*AirPose - 11.f*FirstMotion.Landing;
 	const float Shift = 2.8f*LegAmp*FMath::Cos(LegPhase)*Ground;
+	{
+		// (Astra) il ragno sul muro: il corpo si appoggia alla facciata
+		const FQuat WallTilt = FQuat::Slerp(FQuat::Identity,FRotator(90.f,SurfaceYaw,0.f).Quaternion(),FirstMotion.Wall);
+		const FVector Pivot(0.f,0.f,76.f);
+		const FVector OnWall = FRotator(0.f,SurfaceYaw,0.f).Vector()*(SurfaceReach-76.f);
+		BodyRoot->SetRelativeLocationAndRotation(FMath::Lerp(FVector(-9.f,0.f,0.f),OnWall,FirstMotion.Wall)+Pivot-WallTilt.RotateVector(Pivot),WallTilt);
+	}
 	BodyPelvis->SetRelativeLocation(FVector(0.f,Shift,Height+13.75f));
 	BodyPelvis->SetRelativeRotation(FRotator(0.f,LegYaw,0.f));
 	BodyTorso->SetRelativeRotation(FRotator(-(8.f*C+6.f*RunMix),-LegYaw,-Shift*0.45f));
@@ -4051,7 +4121,7 @@ void AEyeSurvivor::UpdateBody(float Dt)
 		const EyeMotion::FStep Foot = EyeMotion::Step(LegPhase+s*PI);
 		const float KickPose = s==1 ? EyeMotion::Gesture(1.f-KickTime/0.55f,0.28f) : 0.f;
 		const float Lift = Foot.Lift*LegAmp*Ground*(14.f+13.f*RunMix);
-		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*Dir+AirPose*(s?8.f:23.f),Height-Lift-AirPose*10.f,44.f,42.f);
+		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*Dir+AirPose*(s?8.f:23.f*(0.5f+FirstMotion.Rise)),Height-Lift-AirPose*(4.f+12.f*FirstMotion.Rise),44.f,42.f);
 		const float Hip = FMath::Lerp(FMath::Lerp(Leg.Hip,79.f,SL),89.f,KickPose);
 		const float Knee = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SL),-9.f,KickPose);
 		BodyHip[s]->SetRelativeRotation(FRotator(Hip,0.f,0.f));

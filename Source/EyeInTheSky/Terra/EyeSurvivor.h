@@ -20,6 +20,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Terra/EyeMotion.h"
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraItems.h"
@@ -660,6 +661,8 @@ public:
 	float GetFloatFuel() const { return FloatFuel; }
 private:
 	uint8 FactionMove = 0;
+	EyeMotion::State FirstMotion;
+	float SurfaceYaw=0.f, SurfaceReach=35.f;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunAccents;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PickHead;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Blade;

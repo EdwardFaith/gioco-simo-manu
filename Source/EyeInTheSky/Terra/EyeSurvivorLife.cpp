@@ -241,6 +241,7 @@ void AEyeSurvivor::Swing()
 		return;
 	}
 	SwingTime = 0.42f;
+	if (bThirdShown) { Avatar.Swing(); }
 	bSwingHit = false;
 	FireCooldown = 1.f / Guns[3].Rate;
 	Sfx2D(this, TEXT("swing"), 0.6f, FMath::FRandRange(0.85f, 1.f));

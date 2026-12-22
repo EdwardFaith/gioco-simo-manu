@@ -7,6 +7,7 @@
 // Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
 // il mercante (compra / vendi), la mappa dei luoghi conosciuti.
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -27,6 +28,7 @@
 #include "Terra/EyePlanetMap.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeSkyWar.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -265,11 +267,13 @@ void AEyeTerraHUD::KeyHints(const TArray<TPair<FString, FString>>& Hints, float 
 {
 	float Total = 0.f;
 	for (const TPair<FString, FString>& H : Hints) { Total += FMath::Max(TextWidth(H.Key, Scale) + 20.f * Scale, 40.f * Scale) + 8.f * Scale + TextWidth(H.Value, Scale) + 30.f * Scale; }
-	const float Fit = FMath::Clamp((Canvas->ClipX - 36.f * U) / FMath::Max(1.f, Total), 0.f, 1.f);
-	Scale *= Fit;
-	Total *= Fit;
-	float X = FMath::Clamp(CX - Total * 0.5f, 12.f * U, FMath::Max(12.f * U, Canvas->ClipX - Total - 12.f * U));
-	DrawRect(FLinearColor(0.005f, 0.014f, 0.025f, 0.82f), X - 8.f * Scale, Y - 5.f * Scale, Total, 49.f * Scale);
+	if (Total <= 0.f) { return; }
+	// (Astra) mai piu' larghi dello schermo: la riga si stringe, e resta dentro i bordi
+	const float Room = FMath::Min(1.9f * FMath::Min(CX, float(Canvas->ClipX) - CX), float(Canvas->ClipX) - 36.f * U);
+	if (Room > 0.f && Total > Room) { Scale *= Room / Total; Total = Room; }
+	float X = FMath::Clamp(CX - Total * 0.5f, 14.f * U, FMath::Max(14.f * U, float(Canvas->ClipX) - Total - 12.f * U));
+	DrawRect(FLinearColor(0.008f, 0.022f, 0.04f, 0.84f), X - 12.f * Scale, Y - 8.f * Scale, Total + 4.f * Scale, 54.f * Scale);
+	DrawRect(FLinearColor(0.18f, 0.79f, 0.86f, 0.95f), X - 12.f * Scale, Y - 8.f * Scale, 4.f * Scale, 54.f * Scale);
 	for (const TPair<FString, FString>& H : Hints)
 	{
 		X += KeyCap(H.Key, X, Y, Scale) + 8.f * Scale;
@@ -593,6 +597,19 @@ void AEyeTerraHUD::DrawHUD()
 	}
 	// (Manu) LA GUERRA GALATTICA: la citta', i punti, il generale (Terra/EyeWarHUD.cpp)
 	DrawWarGame(P);
+    FVector Destination; FLinearColor Signal; FString Activity;
+    if (!P->IsInMenu() && !P->IsRiding() && !P->IsInEditor() && EyeRoad::Marker(P,Destination,Activity,Signal))
+    {
+        const FVector Delta=Destination-P->GetActorLocation();
+        const float Bearing=FRotator::NormalizeAxis(Delta.Rotation().Yaw-P->GetView().Yaw);
+        const TCHAR* Turn=FMath::Abs(Bearing)<16?TEXT("^"):Bearing<0?TEXT("<<"):TEXT(">>");
+        const FString Line=FString::Printf(TEXT("%s   %s   %.0f m"),Turn,*Activity,Delta.Size2D()/100.);
+        const float Width=TextWidth(Line,.68f*U)+38*U;
+        const float CX=Canvas->ClipX*.5f, Y=Canvas->ClipY*.175f;
+        DrawRect(FLinearColor(.012f,.02f,.03f,.79f),CX-Width*.5f,Y,Width,34*U);
+        DrawRect(Signal,CX-Width*.5f,Y,3*U,34*U);
+        Text(Line,CX,Y+6*U,Signal,.68f*U,true);
+    }
 	switch (P->GetMenu())
 	{
 	case EEyeMenu::Spider: DrawSpiderMenu(P); break;
@@ -1260,6 +1277,25 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		return;
 	}
 
+	// Incoming cruiser fire: point towards the most urgent sight line.
+	if (const AEyeSkyWar* Battle=AEyeSkyWar::Get(this); Battle && Battle->LocalThreats>0 && !P->IsDead())
+	{
+		const float Danger=Battle->LocalLock;
+		const float Angle=FMath::DegreesToRadians(float(FRotator::NormalizeAxis((Battle->ThreatOrigin-P->GetActorLocation()).Rotation().Yaw-P->GetView().Yaw)));
+		const FVector2D Axis(FMath::Sin(Angle),-FMath::Cos(Angle)), Side(-Axis.Y,Axis.X);
+		const FVector2D Tip=FVector2D(SW*.5,SH*.5)+Axis*(86.*U);
+		const FLinearColor Signal(1.f,0.68f-0.55f*Danger,0.1f,0.95f);
+		for (int32 Sign : {-1,1})
+		{
+			const FVector2D Edge=Tip-Axis*(11.*U)+Side*(9.*U*Sign);
+			DrawLine(Tip.X,Tip.Y,Edge.X,Edge.Y,Signal,3.f*U);
+		}
+		const float X=SW*0.5f-112.f*U, Y=SH*0.28f;
+		DrawRect(FLinearColor(.018f,.019f,.035f,.88f),X,Y,224.f*U,32.f*U);
+		DrawRect(Signal,X,Y+29.f*U,224.f*U*Danger,3.f*U);
+		Text(FString::Printf(TEXT("SOTTO MIRA   /   %d"),Battle->LocalThreats),SW*.5f,Y+5.f*U,Signal,.52f*U,true);
+	}
+
 	// Al volante: tachimetro e comandi; il mirino solo sul carro (il cannone)
 	const AEyeVehicle* Veh = P->GetDriving();
 	if (Veh)
@@ -1286,6 +1322,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			if (!Veh->GunPart(4)) { Lost += TEXT("MOTORE SINISTRO  "); }
 			if (!Veh->GunPart(5)) { Lost += TEXT("MOTORE DESTRO  "); }
 			if (!Lost.IsEmpty()) { Text(TEXT("SALTATO: ") + Lost, SW * 0.5f, SH - 160.f * U, FLinearColor(0.95f, 0.25f, 0.15f), 0.6f * U, true); }
+		}
+		else if (!PlayerOwner || !PlayerOwner->IsInputKeyDown(EKeys::RightAlt))
+		{
+			// (Astra) solo l'essenziale; tutti i comandi tenendo ALT GR
+			if (Veh->IsMech() || bTank) { KeyHints({ { TEXT("CLIC"), TEXT("FUOCO") }, { TEXT("F"), TEXT("SCENDI") }, { TEXT("ALT GR"), TEXT("COMANDI") } }, SW * 0.5f, SH - 52.f * U, 0.52f * U); }
+			else { KeyHints({ { TEXT("SPAZIO"), TEXT("FRENO") }, { TEXT("F"), TEXT("SCENDI") }, { TEXT("ALT GR"), TEXT("COMANDI") } }, SW * 0.5f, SH - 52.f * U, 0.52f * U); }
 		}
 		else if (Veh->IsMech()) { KeyHints({ { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("MOUSE"), TEXT("BUSTO E MIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }   // (Claude di Manu) il gundam
 		else if (bTank) { KeyHints({ { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
@@ -1425,8 +1467,15 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(L1, SW * 0.5f, SH - 122.f * U, C1, 0.65f * U, true);
 		if (SB->IsPiloting())
 		{
-			KeyHints({ { TEXT("MOUSE"), TEXT("PRUA") }, { TEXT("A/D"), TEXT("VIRATA") }, { TEXT("W/S"), TEXT("VELOCITA'") }, { TEXT("SHIFT"), TEXT("SPINTA") }, { TEXT("J"), TEXT("IPERVELOCITA' / SALTO") } }, SW * 0.5f, SH - 86.f * U, 0.48f * U);
+			if (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt))
+			{
+				KeyHints({ { TEXT("MOUSE"), TEXT("PRUA") }, { TEXT("A/D"), TEXT("VIRATA") }, { TEXT("W/S"), TEXT("VELOCITA'") }, { TEXT("SHIFT"), TEXT("SPINTA") }, { TEXT("J"), TEXT("IPERVELOCITA' / SALTO") } }, SW * 0.5f, SH - 86.f * U, 0.48f * U);
 			KeyHints({ { TEXT("CLIC"), TEXT("CANNONI") }, { TEXT("V"), TEXT("VISTA") }, { TEXT("L"), TEXT("ATTERRA") }, { TEXT("F"), TEXT("ALZATI") } }, SW * 0.5f, SH - 50.f * U, 0.48f * U);
+			}
+			else
+			{
+				KeyHints({ { TEXT("CLIC"), TEXT("FUOCO") }, { TEXT("L"), TEXT("ATTERRA") }, { TEXT("F"), TEXT("ALZATI") }, { TEXT("ALT GR"), TEXT("TIENI PER I COMANDI") } }, SW*0.5f, SH-50.f*U, 0.54f*U);
+			}
 		}
 		else
 		{
@@ -1658,9 +1707,44 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetPowerComboTime() / 4.f, 0.f, 1.f), 4.f * U);
 	}
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
-	if (!Veh && !bHomePilot && !AEyeWingShip::PilotedBy(P) && !(HomeB && HomeB->IsFlying()))
+	const bool bShowExtra=PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt);
+	if (!Veh && !bHomePilot)
 	{
-		KeyHints({ { TEXT("TAB"), AEyeSpiderBot::FormName(P) }, { TEXT("TIENI Q"), TEXT("POTERI") }, { TEXT("M"), TEXT("MAPPA") }, { TEXT("B"), TEXT("COSTRUISCI") }, { TEXT("ESC"), TEXT("PAUSA / COMANDI") } }, SW * 0.5f, SH - 46.f * U, 0.45f * U);   // (Claude di Manu) anche i poteri e dove trovare tutto
+		const float RowY=SH-47.f*U;
+		if (const AEyeWingShip* Shuttle=AEyeWingShip::PilotedBy(P))
+		{
+			const AEyeSkyWar* Battle=AEyeSkyWar::Get(this);
+			const int32 Nearby=Battle ? Battle->FindCapitalNear(Shuttle->GetPos(),15000.f) : INDEX_NONE;
+			if (bShowExtra)
+			{
+				KeyHints({ { TEXT("W/S"),TEXT("SPINTA") }, { TEXT("A/D"),TEXT("ROLLIO") }, { TEXT("SHIFT"),TEXT("TURBO") }, { TEXT("X"),TEXT("FRENA") }, { TEXT("J"),TEXT("SALTO") } },SW*.5f,RowY-38.f*U,.48f*U);
+				KeyHints({ { TEXT("CLIC"),TEXT("FUOCO") }, { TEXT("Q/E"),TEXT("BORDATE") }, { TEXT("V"),TEXT("VISTA") }, { TEXT("P"),TEXT("AUTOPILOTA") }, { TEXT("L"),TEXT("ATTERRA") } },SW*.5f,RowY,.48f*U);
+			}
+			else if (Nearby!=INDEX_NONE && Battle && !Battle->IsCapitalSinking(Nearby))
+			{
+				const bool Friend=Battle->GetCapitalSide(Nearby)==P->GetFaction();
+				if (Battle->IsDeckReady(Nearby))
+				{
+					KeyHints({ { TEXT("F"),Friend ? TEXT("ATTERRA SUL PONTE") : TEXT("ABBORDA") }, { TEXT("X"),TEXT("FRENA") } },SW*.5f,RowY,.58f*U);
+				}
+				else { KeyHints({ { TEXT("X"),TEXT("FRENA   /   PONTE IN ALLINEAMENTO") } },SW*.5f,RowY,.52f*U); }
+			}
+			else if (!Battle || Battle->LocalThreats==0)
+			{
+				KeyHints({ { TEXT("CLIC"),TEXT("FUOCO") }, { TEXT("L"),TEXT("ATTERRA") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.49f*U);
+			}
+		}
+		else if (!(HomeB && HomeB->IsFlying()))
+		{
+			if (bShowExtra)
+			{
+				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
+			}
+			else if (!P->IsReloading() && P->GetDamageFlash()<=0.f && P->GetMessageTime()<=0.f && P->GetPowerComboTime()<=0.f)
+			{
+				KeyHints({ { TEXT("M"),TEXT("MAPPA") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.45f*U);
+			}
+		}
 	}
 
 	// Messaggi

@@ -231,7 +231,8 @@ private:
 	bool bDisabled = false;
 	bool bSinking = false;
 	bool bCaptured = false;
-	bool bCrewSpawned = false;
+	TArray<TWeakObjectPtr<class AEyeTerraEnemy>> DeckSoldiers;
+    bool bCrewSpawned = false;
 	bool bBoarded = false;
 	bool bDirty = false;
 	// arrembaggio-megazord
@@ -300,6 +301,10 @@ private:
 
 	UPROPERTY() TObjectPtr<UBoxComponent> Body;
 	UPROPERTY() TObjectPtr<USceneComponent> Visual;
+	
+	
+	
+	
 
 	TWeakObjectPtr<AEyeSpacePirateShip> Ship;
 	FVector2D Pos = FVector2D::ZeroVector;

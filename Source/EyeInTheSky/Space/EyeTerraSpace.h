@@ -163,7 +163,10 @@ private:
 	void UpdateAtmosphere(const FVector& Cam, float Dt);
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Clouds;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AtmoLayers;   // lo strato continuo dell'aria, al posto dei cumuli
-	float StreakAcc = 0.f;   // GAME FEEL: le strisce di velocita' intorno alla nave
+	float WarpBlend = 0.f;
+ UPROPERTY() TObjectPtr<class UProceduralMeshComponent> DeepSky;
+ UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> StarLayers;
+ float StreakAcc = 0.f;   // GAME FEEL: le strisce di velocita' intorno alla nave
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Plasma;
 	FIntPoint CloudCell = FIntPoint(INT_MAX, INT_MAX);
 	bool bWasOrbit = false;
@@ -228,8 +231,13 @@ private:
 	TWeakObjectPtr<class AEyeWingShip> BoardedFromWing;
 public:
 	/** (Edward) Dalla navetta vicino a una nave pirata: arpione sul ponte (la navetta resta ferma ad aspettare). */
+	bool TryBridge(AEyeSurvivor* P, AEyeTerraBase* Base);
+    bool HasNearbyDeck(const FVector& At) const;
 	bool BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing);
 private:
+	int32 WaitingDeck=INDEX_NONE;
+    float DeckDeadline=0.f;
+    uint64 TouchdownFrame = MAX_uint64;
 	float HintTimer = 0.f;
 	FString LastHint;
 	float Alpha = 0.f;

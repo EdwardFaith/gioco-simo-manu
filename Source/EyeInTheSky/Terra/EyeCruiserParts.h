@@ -36,6 +36,10 @@ namespace EyeCruiser
 		bool bFalling = false;
 		FVector Vel = FVector::ZeroVector;
 		FRotator Spin = FRotator::ZeroRotator;
+		// (Astra) la torretta segue davvero il bersaglio (abbordatori e caccia), con l'allarme di aggancio e il rinculo
+		FRotator Aim = FRotator::ZeroRotator;   // dove guarda, rispetto allo scafo
+		float ReloadAA = 0.f, Lock = 0.f, Kick = 0.f;
+		TWeakObjectPtr<AActor> Tracked;
 		float FallT = 0.f;
 		float Flash = 0.f;
 	};

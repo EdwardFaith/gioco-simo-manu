@@ -25,6 +25,7 @@
 #include "Terra/EyeTerraBase.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
@@ -547,9 +548,9 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			if (C.bHeld && !C.bSinking && !C.bDeck && !AnyoneAboard(i))   // (Claude di Simo) non si gira con qualcuno dentro
 			{
 				const float WantYaw = FMath::Abs(FRotator::NormalizeAxis(C.HeldRot.Yaw)) < 90.f ? 0.f : 180.f;
-				C.HeldRot.Yaw = FMath::FixedTurn(C.HeldRot.Yaw, WantYaw, 15.f * Dt);
-				C.HeldRot.Pitch = FMath::FInterpConstantTo(C.HeldRot.Pitch, 0.f, Dt, 2.f);
-				C.HeldRot.Roll = FMath::FInterpConstantTo(C.HeldRot.Roll, 0.f, Dt, 2.f);
+				C.HeldRot.Yaw = FMath::FixedTurn(C.HeldRot.Yaw, WantYaw, 40.f * Dt);
+				C.HeldRot.Pitch = FMath::FInterpConstantTo(C.HeldRot.Pitch, 0.f, Dt, 12.f);
+				C.HeldRot.Roll = FMath::FInterpConstantTo(C.HeldRot.Roll, 0.f, Dt, 12.f);
 			}
 			if (C.bHeld) { Pos = C.HeldPos; Rot = C.HeldRot; }
 		}
@@ -558,19 +559,46 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 		if (C.bSinking)
 		{
 			// (Edward) colpita a morte: si inclina e precipita fumando, poi un'altra prende il suo posto
+			// (Astra) il relitto cade da dov'era davvero, non da una posizione calcolata attorno al giocatore
+			if (C.SinkT <= 0.f)
+			{
+				C.bHeld = true;
+				C.HeldPos = C.Root->GetComponentLocation();
+				C.HeldRot = C.Root->GetComponentRotation();
+				C.CallT = 0.f;
+				C.CallBlend = 0.f;
+			}
 			C.SinkT += Dt;
 			const float K = C.SinkT;
-			Pos.Z -= K * K * 120.f;
-			Rot.Pitch -= FMath::Min(K * 0.8f, 25.f);
-			Rot.Roll += FMath::Min(K * 0.5f, 15.f) * (C.Side ? -1.f : 1.f);
+			Pos = C.HeldPos;
+			Rot = C.HeldRot;
+			if (!C.bCrashed)
+			{
+				Pos.Z -= K * K * 120.f;
+				Rot.Pitch -= FMath::Min(K * 0.8f, 25.f);
+				Rot.Roll += FMath::Min(K * 0.5f, 15.f) * (C.Side ? -1.f : 1.f);
+			}
 			// (Claude di Simo) IL PESO: 600 m di ferro che arrivano a terra sfondano i palazzi lungo tutto lo scafo ed esplodono
 			if (AEyeVoxelWorld* CW = AEyeVoxelWorld::Get(this))
 			{
-				const float G = CW->GroundZ(Pos);
-				if (C.bCrashed) { Pos.Z = FMath::Max(Pos.Z, G - 1500.f); }
-				else if (Pos.Z < G + 2500.f)
+				// tocca terra il primo punto della pancia (undici campioni da poppa a prua, con lo scafo inclinato), non il centro
+				double Contact = CW->GroundZ(Pos) + 2500.;
+				if (!C.bCrashed && Pos.Z < Contact + 60000.)
+				{
+					const FQuat Att = Rot.Quaternion();
+					for (int32 r = -5; r <= 5; ++r)
+					{
+						const float U = r / 5.f;
+						const FVector Belly = Att.RotateVector(FVector(U * 0.9f * (U < 0.f ? -C.Hull.Min.X : C.Hull.Max.X), 0.f, C.Hull.Min.Z * (1.f - 0.65f * U * U)));
+						Contact = FMath::Max(Contact, double(CW->GroundZ(Pos + Belly)) - Belly.Z);
+					}
+				}
+				if (!C.bCrashed && Pos.Z <= Contact)
 				{
 					C.bCrashed = true;
+					Pos.Z = Contact - 1500.;   // un po' piantato nel terreno
+					C.HeldPos = Pos;
+					C.HeldRot = Rot;
 					const FVector Fw = FRotator(0.f, Rot.Yaw, 0.f).Vector();
 					// (Claude di Manu) ROMPE TUTTO: tutta la lunghezza dello scafo, ogni 40 m, due file (destra e sinistra), crateri da 20 m
 					const float HalfL = FMath::Max(20000.f, C.Hull.GetSize().X * 0.5f);
@@ -594,7 +622,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				FX->Fireball(Fire, 2500.f);
 				FX->Smoke(Fire, 3, 5000.f, FLinearColor(0.04f, 0.035f, 0.03f), 20.f, 400.f);
 			}
-			if (K > 45.f)
+			if (K > 45.f && (C.bCrashed || K > 100.f))
 			{
 				C.bHeld = false;
 				C.bSinking = false;
@@ -2513,7 +2541,7 @@ bool AEyeSkyWar::AnyoneAboard(int32 i) const
 	const FBox B = Capitals[i].Hull.ExpandBy(1500.f);
 	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 	{
-		if (!It->IsDead() && B.IsInside(X.InverseTransformPositionNoScale(It->GetActorLocation()))) { return true; }
+		if (!It->IsDead() && !It->IsRiding() && B.IsInside(X.InverseTransformPositionNoScale(It->GetActorLocation()))) { return true; }   // (Astra) chi vola accanto con la navetta non e' a bordo
 	}
 	return false;
 }
@@ -2723,6 +2751,8 @@ void AEyeSkyWar::CrushAhead(FEyeCapital& C, const FVector& Pos, const FRotator& 
 
 void AEyeSkyWar::UpdateParts(float Dt)
 {
+	LocalThreats = 0;
+	LocalLock = 0.f;
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		FEyeCapital& C = Capitals[i];
@@ -2741,7 +2771,112 @@ void AEyeSkyWar::UpdateParts(float Dt)
 		C.PartsLastPos = Pos;
 		EyeCruiser::Pose(C.Parts, Ground, Moved < 5000.f ? Moved : 0.f, Time);
 		EyeCruiser::Tick(C.Parts, Dt, this, !bNetCopy);
+		if (!C.bSinking) { UpdateTurrets(Dt, i); }
 	}
+}
+
+// ---------------------------------------------------------------------------
+// (Astra, portato sulle torrette di Simo) LA DIFESA: ogni torretta gira a 72 gradi al secondo verso il bersaglio che vede:
+// prima chi si avvicina per abbordare, poi i caccia nemici, poi l'incrociatore rivale (contro di lui sparano le bordate di
+// UpdateCapitals, che escono dalle bocche girate). Su un giocatore c'e' l'aggancio: un secondo di allarme prima del colpo.
+// ---------------------------------------------------------------------------
+void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
+{
+	FEyeCapital& C = Capitals[i];
+	const FTransform Frame = C.Root->GetComponentTransform();
+	const UEyeBlockMesh* Shell = EyeBlocks::MeshOf(C.Root);
+	const AEyeSurvivor* Local = EyeNet::LocalSurvivor(this);
+	const AEyeSpacePirateShip* Deck = C.bDeck ? CapitalInside(this, i) : nullptr;
+	const bool bManual = CommandCap == i || (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0);
+	const int32 Rival = EnemyCapital(i);
+	struct FApproach { AEyeSurvivor* P; AEyeWingShip* Wing; FVector At; };
+	TArray<FApproach, TInlineAllocator<8>> Near;
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->GetFaction() == C.Side) { continue; }
+		AEyeWingShip* Wing = AEyeWingShip::PilotedBy(*It);
+		const FVector At = Wing ? Wing->GetPos() : It->GetActorLocation() + FVector(0.f, 0.f, 95.f);
+		if (FVector::DistSquared(At, Frame.GetLocation()) > FMath::Square(130000.)) { continue; }
+		if (Deck && Deck->ContainsFeet(It->GetActorLocation())) { continue; }   // gia' a bordo: ci pensa la guarnigione
+		Near.Add({ *It, Wing, At });
+	}
+	for (EyeCruiser::FPart& T : C.Parts.Parts)
+	{
+		if (T.bGone || !T.C || T.Kind != EyeCruiser::EPart::Turret) { continue; }
+		T.ReloadAA -= Dt;
+		T.Kick = FMath::Max(0.f, T.Kick - Dt * 4.f);
+		const FVector Pivot = T.C->GetComponentLocation();
+		const FVector Sensor = Pivot + Frame.GetUnitAxis(EAxis::Z) * 950.f;
+		const FApproach* Boarder = nullptr;
+		FEyeFighter* Hunted = nullptr;
+		FVector Target = Pivot;
+		double Best = 75000.;
+		for (const FApproach& A : Near)
+		{
+			const double D = FVector::Dist(A.At, Pivot);
+			if (D >= Best || D < 500.) { continue; }
+			FCollisionQueryParams Q;
+			Q.AddIgnoredActor(A.P);
+			if (A.Wing) { Q.AddIgnoredActor(A.Wing); }
+			float Stop = 0.f;
+			const FVector See = A.At - Sensor;
+			if (Shell && Shell->Ray(Sensor, See.GetSafeNormal(), See.Size(), Stop)) { continue; }
+			if (GetWorld()->LineTraceTestByChannel(Sensor, A.At, ECC_Visibility, Q)) { continue; }
+			Boarder = &A; Target = A.At; Best = D;
+		}
+		if (!Boarder && !bManual)
+		{
+			Best = 54000.;
+			for (FEyeFighter& F : Fighters)
+			{
+				if (!F.Root || F.bFalling || F.Respawn > 0.f || F.Side == C.Side) { continue; }
+				const double D = FVector::Dist(Pivot, F.Pos);
+				if (D < Best && D > 3000.) { Hunted = &F; Best = D; Target = F.Pos; }
+			}
+			if (!Hunted && Capitals.IsValidIndex(Rival) && Capitals[Rival].Root) { Target = Capitals[Rival].Root->GetComponentLocation(); }
+		}
+		AEyeSurvivor* Prey = Boarder ? Boarder->P : nullptr;
+		if (T.Tracked.Get() != Prey) { T.Lock = 0.f; T.Tracked = Prey; }
+		// gira nel riferimento dello scafo; la canna non scende sotto il ponte
+		FRotator Want = T.FlyRot;
+		const bool bTarget = !Target.Equals(Pivot, 1.);
+		const FVector Dir = (Target - Pivot).GetSafeNormal();
+		if (bTarget) { Want = Frame.InverseTransformVectorNoScale(Dir).Rotation(); Want.Pitch = FMath::Clamp(Want.Pitch, -20.f, 75.f); }
+		T.Aim = FMath::RInterpConstantTo(T.Aim, Want, Dt, 72.f);
+		T.C->SetRelativeRotation(T.Aim);
+		T.C->SetRelativeLocation(T.C->GetRelativeLocation() - T.Aim.Vector() * (75.f * T.Kick));
+		if ((!Boarder && !Hunted) || FVector::DotProduct(T.C->GetForwardVector(), Dir) < 0.9995f || T.ReloadAA > 0.f) { T.Lock = 0.f; continue; }
+		const FVector Bore = T.C->GetComponentTransform().TransformPosition(T.Tip);
+		const FVector Way = Target - Bore;
+		float Stop = 0.f;
+		if (Shell && Shell->Ray(Bore, Way.GetSafeNormal(), Way.Size(), Stop)) { T.Lock = 0.f; continue; }
+		if (Prey)
+		{
+			T.Lock = FMath::Min(1.f, T.Lock + Dt / (0.85f + (T.Index % 3) * 0.18f));
+			if (Prey == Local)
+			{
+				++LocalThreats;
+				if (T.Lock > LocalLock) { LocalLock = T.Lock; ThreatOrigin = Bore; }
+			}
+			if (T.Lock < 1.f) { continue; }
+		}
+		T.Kick = 1.f;
+		T.Lock = 0.f;
+		T.ReloadAA = Prey ? 2.4f + 0.21f * (T.Index % 3) : 3.6f + 0.42f * (T.Index % 3);
+		CapitalShot(C, Bore, Target, Prey ? 24.f : 110.f);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Bore, 0.42f, 0.75f, 160000.f); }
+		if (bNetCopy) { continue; }   // il danno lo fa chi ospita
+		if (Boarder && Boarder->Wing) { Boarder->Wing->ApplyHit(10.f, Target); }
+		else if (Prey) { UGameplayStatics::ApplyDamage(Prey, 6.f, nullptr, this, nullptr); }
+		else if (Hunted && (Hunted->HP -= 1.f) <= 0.f)
+		{
+			Hunted->bFalling = true;
+			Hunted->FallVel = Hunted->Dir * Hunted->Speed * 0.6f;
+			Hunted->SmokeTimer = 0.f;
+		}
+	}
+	C.Guns.Reset();
+	EyeCruiser::Guns(C.Parts, C.Guns);
 }
 
 void AEyeSkyWar::OnPartsBroken(int32 i, const TArray<int32>& Broken)

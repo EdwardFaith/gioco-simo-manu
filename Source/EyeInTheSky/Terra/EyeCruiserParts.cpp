@@ -1,4 +1,4 @@
-﻿// EYE IN THE SKY - (Claude di Simo) I pezzi degli incrociatori: vedi Terra/EyeCruiserParts.h.
+// EYE IN THE SKY - (Claude di Simo) I pezzi degli incrociatori: vedi Terra/EyeCruiserParts.h.
 #include "Terra/EyeCruiserParts.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -278,6 +278,7 @@ namespace EyeCruiser
 			P.bGone = false;
 			P.bFalling = false;
 			P.HP = P.MaxHP;
+			P.Aim = FRotator::ZeroRotator; P.ReloadAA = P.Lock = P.Kick = 0.f; P.Tracked.Reset();
 			P.C->SetRelativeLocationAndRotation(P.Fly, P.FlyRot);
 		}
 		S.Ground = 0.f;
@@ -316,7 +317,7 @@ namespace EyeCruiser
 		for (const FPart& P : S.Parts)
 		{
 			if (P.bGone || !P.C || (P.Kind != EPart::Turret && P.Kind != EPart::Eye)) { continue; }
-			Out.Add(FTransform(P.FlyRot, P.Fly, P.Scale).TransformPosition(P.Tip));
+			Out.Add(P.C->GetRelativeTransform().TransformPosition(P.Tip));   // (Astra) la bocca vera, dopo che la torretta si e' girata
 		}
 	}
 

@@ -215,7 +215,7 @@ private:
 	bool bModelBody = false;
 	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; };
 	TArray<FFlyModel> FlyModels;
-	TArray<TWeakObjectPtr<USceneComponent>> ModelRings, ModelWings, ModelLegs;
+	TArray<TWeakObjectPtr<USceneComponent>> ModelRings, ModelWings, ModelLegs, ModelHaloArms;
 	void ApplySkullLook();
 	/** La misura dei cubetti del corpo e il rifare a blocchi busto e testa (dopo la divisa). */
 	float BlockRes() const;
@@ -335,6 +335,7 @@ private:
 	bool bDead = false;
 	bool bAlerted = false;
 	bool bClimbing = false;
+	float WallBlend=0.f, WallHeading=0.f, WingClock=0.f;
 	bool bCrawling = false;
 	float DeadTime = 0.f;
 	float DownTime = 0.f;

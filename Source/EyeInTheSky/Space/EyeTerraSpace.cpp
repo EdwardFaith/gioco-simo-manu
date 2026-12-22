@@ -1,4 +1,6 @@
 #include "Space/EyeTerraSpace.h"
+#include "Engine/Texture2D.h"
+#include "Async/Async.h"
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeSpaceHazards.h"
 #include "Terra/EyeSkyWar.h"
@@ -52,8 +54,8 @@ namespace
 {
 	constexpr float SpaceFrom = 75000.f;       // 750 m: il cielo comincia a scurirsi
 	constexpr float SpaceTo = 120000.f;        // 1,2 km: spazio pieno (prima 2,1 km: troppo lungo)
-	constexpr float StarDistance = 1800000.f;
-	constexpr int32 NumStars = 1400;
+	constexpr float StarDistance = 4800000.f;
+	constexpr int32 NumStars = 4900;
 	constexpr float BallSpeed = 7000.f;
 	constexpr float ReloadTime = 4.f;
 	// i cannoni della nave-casa (voxel della nave: x verso la prua, y dal lato della porta, z dal fondo)
@@ -207,6 +209,11 @@ bool AEyeTerraSpace::FindDeck(const UObject* Ctx, const FVector& Feet, FVector& 
 
 void AEyeTerraSpace::BeginPlay()
 {
+    if (FParse::Param(FCommandLine::Get(),TEXT("EyeCorazzataTest")))
+    {
+        IFileManager::Get().MakeDirectory(*FPaths::ProjectSavedDir(),true);
+        FFileHelper::SaveStringToFile(TEXT("Terra caricata\n"),*(FPaths::ProjectSavedDir()/TEXT("ProvaPonte.txt")));
+    }
 	Super::BeginPlay();
 	bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeClimbTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePhoneTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeDamageTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGiantTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeFrontTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeWarBaseTest"));
 
@@ -221,14 +228,34 @@ void AEyeTerraSpace::BeginPlay()
 	Stars->RegisterComponent();
 	EyeAssets::ApplyNeon(Stars, FLinearColor(0.75f, 0.82f, 1.f), 0.f);
 	FRandomStream R(4242);
-	for (int32 i = 0; i < NumStars; ++i)
-	{
-		FVector D = R.GetUnitVector();
-		// tutto il cielo, anche sotto i piedi: nello spazio libero il pianeta copre da solo quelle dietro (Claude di Simo)
-		const float Size = R.FRandRange(14.f, 60.f) * (R.FRand() < 0.04f ? 2.2f : 1.f);
-		Stars->AddInstance(FTransform(FRotator::ZeroRotator, D * StarDistance, FVector(Size)), false);
-	}
-	Stars->SetVisibility(false);
+ const FLinearColor Palette[] = {{0.36f,0.68f,1.f},{1.f,0.57f,0.25f},{0.82f,0.69f,1.f}};
+ for (const FLinearColor& Color : Palette)
+ {
+  auto* Layer = NewObject<UInstancedStaticMeshComponent>(this);
+  Layer->SetupAttachment(Stars);
+  Layer->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
+  Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+  Layer->SetCastShadow(false);
+  Layer->bNeverDistanceCull=true;
+  Layer->RegisterComponent();
+  EyeAssets::ApplyNeon(Layer, Color, 0.f);
+  Layer->SetVisibility(false);
+  StarLayers.Add(Layer);
+ }
+ for(int32 i=0;i<NumStars;++i)
+ {
+  FVector D=R.GetUnitVector();
+  if(i%3==0)
+  {
+   D.Z=0.32*D.X-0.18*D.Y+R.FRandRange(-0.15f,0.15f);
+   D.Normalize();
+  }
+  float Mag=R.FRand();
+  float Size=StarDistance*(0.000006f+0.000014f*Mag*Mag*Mag+(i%78==0?0.000019f:0.f));
+  UInstancedStaticMeshComponent* Layer=i%4==0 ? Stars.Get() : StarLayers[i%3].Get();
+  Layer->AddInstance(FTransform(FRotator::ZeroRotator,D*StarDistance,FVector(Size)),false);
+ }
+ Stars->SetVisibility(false);
 }
 
 namespace
@@ -880,6 +907,39 @@ void AEyeTerraSpace::Hint(AEyeSurvivor* P, const FString& Text, float Every)
 // Il cielo che diventa spazio
 // ---------------------------------------------------------------------------
 
+namespace
+{
+ constexpr int32 CosmosW=2048, CosmosH=1024;
+ TArray<FColor> PaintCosmos()
+ {
+  TArray<FColor> Pixels;
+  Pixels.SetNumUninitialized(CosmosW*CosmosH);
+  for(int32 y=0;y<CosmosH;++y)
+  {
+   float Lat=PI*((y+0.5f)/CosmosH-0.5f);
+   for(int32 x=0;x<CosmosW;++x)
+   {
+    float Lon=2.f*PI*(x+0.5f)/CosmosW;
+    FVector D(FMath::Cos(Lat)*FMath::Cos(Lon),FMath::Cos(Lat)*FMath::Sin(Lon),FMath::Sin(Lat));
+    FVector P=D*3.1+FVector(8.7,3.8,1.9);
+    float Fold=FMath::PerlinNoise3D(P);
+    P+=FVector(Fold,0.4*Fold,-0.7*Fold);
+    float Dust=0.f, Amp=0.66f;
+    for(int k=0;k<7;++k){Dust+=Amp*FMath::PerlinNoise3D(P); P=P*2.08+FVector(5.1,1.9,3.2); Amp*=0.59f;}
+    float Z=D.Z-0.32*D.X+0.18*D.Y+0.28*Fold+0.13*Dust;
+    float Band=FMath::Exp(-11.f*Z*Z);
+    float Veil=FMath::Clamp(0.39f+Dust+0.26f*Fold,0.f,1.f);
+    float Rift=1.f-0.92f*FMath::Exp(-470.f*FMath::Square(Z+0.23f*Dust));
+    float Hue=FMath::Clamp(float(0.5+0.44*D.Y+0.47*Fold),0.f,1.f);
+    FLinearColor Gas=FMath::Lerp(FLinearColor(0.016f,0.42f,0.62f),FLinearColor(0.48f,0.09f,0.54f),Hue);
+    FLinearColor C=FLinearColor(0.001f,0.002f,0.009f)+Gas*((0.04f+Band)*Veil*Veil*Rift);
+    C+=FLinearColor(0.95f,0.49f,0.24f)*(FMath::Exp(-130.f*Z*Z)*Veil*Veil*Veil*Rift);
+    Pixels[y*CosmosW+x]=C.ToFColor(true);
+   }
+  }
+  return Pixels;
+ }
+}
 void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
 {
 	if (!Stars)
@@ -887,18 +947,57 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
 		return;
 	}
 	const bool bShow = A > 0.02f;
-	if (Stars->IsVisible() != bShow)
+	if(Stars->IsVisible()!=bShow) Stars->SetVisibility(bShow,true);
+ if(!bShow) return;
+ Stars->SetWorldLocation(Cam);
+ for(int i=0;i<StarLayers.Num();++i)
+  if(auto* Light=Cast<UMaterialInstanceDynamic>(StarLayers[i]->GetMaterial(0)))
+   Light->SetScalarParameterValue(TEXT("Intensity"),(i==2?3.f:8.f)*A*A);
+ if(!DeepSky)
+ {
+  static TFuture<TArray<FColor>> Job=Async(EAsyncExecution::ThreadPool,[](){return PaintCosmos();});
+  static TArray<FColor> Pixels;
+  if(Pixels.IsEmpty() && Job.IsValid() && Job.IsReady()) Pixels=Job.Get();
+  if(!Pixels.IsEmpty())
+  {
+   if(auto* Mat=EyeAssets::Material(TEXT("M_PlanetTex")))
+   {
+    auto* Tex=UTexture2D::CreateTransient(CosmosW,CosmosH,PF_B8G8R8A8);
+    auto& Bulk=Tex->GetPlatformData()->Mips[0].BulkData;
+    FMemory::Memcpy(Bulk.Lock(LOCK_READ_WRITE),Pixels.GetData(),Pixels.Num()*sizeof(FColor));
+    Bulk.Unlock(); Tex->SRGB=true; Tex->NeverStream=true; Tex->UpdateResource();
+    DeepSky=NewObject<UProceduralMeshComponent>(this);
+    DeepSky->SetupAttachment(Stars);
+    DeepSky->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    DeepSky->SetCastShadow(false);
+    DeepSky->RegisterComponent();
+    TArray<FVector> V,N; TArray<FVector2D> UV; TArray<int32> Ind;
+    for(int y=0;y<=64;++y) for(int x=0;x<=128;++x)
+    {
+     float U=x/128.f,B=y/64.f,L=2*PI*U,H=PI*(B-0.5f);
+     FVector D(FMath::Cos(H)*FMath::Cos(L),FMath::Cos(H)*FMath::Sin(L),FMath::Sin(H));
+     int j=V.Add(D*6500000.0); N.Add(-D); UV.Add(FVector2D(U,B));
+     if(x&&y) Ind.Append({j-130,j-129,j,j-130,j,j-1,j,j-129,j-130,j-1,j,j-130});
+    }
+    DeepSky->CreateMeshSection(0,V,Ind,N,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+    auto* SkyMat=UMaterialInstanceDynamic::Create(Mat,this);
+    SkyMat->SetTextureParameterValue(TEXT("Tex"),Tex);
+    SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::White);
+    SkyMat->SetVectorParameterValue(TEXT("Atmo"),FLinearColor::Black);
+    SkyMat->SetScalarParameterValue(TEXT("LightK"),0.f);
+    DeepSky->SetMaterial(0,SkyMat);
+   }
+  }
+ }
+ if(DeepSky)
+  if(auto* SkyMat=Cast<UMaterialInstanceDynamic>(DeepSky->GetMaterial(0)))
+  {
+   SkyMat->SetScalarParameterValue(TEXT("Ambient"),A*A*(0.68f+WarpBlend));
+   SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor(1.f-0.6f*WarpBlend,1.f,1.f+WarpBlend));
+  }
+ if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Stars->GetMaterial(0)))
 	{
-		Stars->SetVisibility(bShow);
-	}
-	if (!bShow)
-	{
-		return;
-	}
-	Stars->SetWorldLocation(Cam);
-	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Stars->GetMaterial(0)))
-	{
-		MID->SetScalarParameterValue(TEXT("Intensity"), 30.f * A * A);
+		MID->SetScalarParameterValue(TEXT("Intensity"), 9.f * A * A);
 	}
 }
 
@@ -980,7 +1079,7 @@ void AEyeTerraSpace::UpdateCannons(float Dt)
 		if (PC->WasInputKeyJustPressed(EKeys::E)) { FireHomeBroadside(1); }
 		if (Alpha > 0.9f)
 		{
-			Hint(P, TEXT("IN PLANCIA: Q BORDATA A SINISTRA, E A DESTRA. IL MOUSE ALZA O ABBASSA IL TIRO"), 25.f);
+			Hint(P, TEXT("Q  Sinistra    |    E  Destra    |    Mouse  Alzo"), 25.f);
 		}
 	}
 
@@ -1358,6 +1457,15 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			{
 				bHit = true;
 			}
+			else if (B.FromPirate.IsValid() && B.FromPirate->IsFriendly()) { continue; }
+			else if (P && !P->IsDead() && !P->IsRiding() && B.Life > 0.1f && FVector::DistSquared(S, P->GetActorLocation()+FVector(0,0,90)) < 75.f*75.f)
+			{
+				FPointDamageEvent Impact;
+				Impact.Damage = 12.f;
+				Impact.ShotDirection = B.Vel.GetSafeNormal();
+				P->TakeDamage(Impact.Damage, Impact, nullptr, B.FromPirate.Get());
+				bHit = true;
+			}
 			else if (AEyeWingShip* MineW = AEyeWingShip::Mine(this); MineW && B.Life > 0.1f && MineW->HitsHull(S))
 			{
 				// (Claude di Simo) i nemici colpiscono anche la tua navetta: prima lo scudo, poi lo scafo
@@ -1609,6 +1717,50 @@ void AEyeTerraSpace::Board(AEyeSurvivor* P, AEyeSpacePirateShip* Pirate)
 	HintTimer = Time + 2.5f;
 }
 
+bool AEyeTerraSpace::TryBridge(AEyeSurvivor* P, AEyeTerraBase* Base)
+{
+    if (!P || !Base || Base->GetPilot()!=P) { return false; }
+    const FVector Origin=Base->GetShipCenter();
+    const AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
+    const int32 Index=Fleet?Fleet->FindCapitalNear(Origin,20000.f):INDEX_NONE;
+    AEyeSpacePirateShip* Close=nullptr;
+    float Range=12000.f;
+    for (AEyeSpacePirateShip* Other:Pirates)
+    {
+        if (!IsValid(Other) || Other->IsCapital() || !Other->IsCruiser() || Other->IsSinking()) { continue; }
+        const float Dist=FVector::Dist(Other->GetCenter(),Origin);
+        if (Dist<Range) { Range=Dist; Close=Other; }
+    }
+    if (Index<0 && !Close) { return false; }
+    Base->DebugStandUp(P);
+    TouchdownFrame=GFrameCounter;
+    if (Index>=0)
+    {
+        if (Fleet->IsDeckReady(Index) && BoardCapital(P,nullptr,Index)) { return true; }
+        WaitingDeck=Index; DeckDeadline=Time+14.f;
+        P->ShowMessage(TEXT("Attracco in corso | Allineamento ponte"),3.f,true);
+    }
+    else
+    {
+        P->Teleport(Close->DeckPoint(46.5f,6.f)+FVector(0,0,5));
+        P->SetView(YawTo(P->GetActorLocation(),Close->GetCenter()),0);
+        Close->OnBoarded(); Boarded=Close; BoardedFromWing.Reset();
+        P->ShowMessage(TEXT("Sul ponte | F per tornare alla nave"),3.f,true);
+    }
+    return true;
+}
+
+bool AEyeTerraSpace::HasNearbyDeck(const FVector& At) const
+{
+    if (Station && FVector::Dist(Station->GetCenter(),At)<9000.f) { return true; }
+    for (AEyeSpacePirateShip* Ship : Pirates)
+    {
+        if (IsValid(Ship) && !Ship->IsCapital() && !Ship->IsSinking() && !Ship->IsDockedToHome() &&
+            !Ship->IsGrappling() && FVector::Dist(Ship->GetCenter(),At)<7000.f) { return true; }
+    }
+    return false;
+}
+
 bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 {
 	if (!P || !Wing) { return false; }
@@ -1636,8 +1788,15 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	if (!Best) { return false; }
 	const float Y = Best->SideFacing(Wing->GetPos());
 	// l'incrociatore ALLEATO: la navetta si posa su una piazzola del ponte (il pilota scende davanti a lei)
-	const bool bLand = Best->IsCruiser() && Best->IsFriendly();
-	const FVector Feet = Best->DeckPoint(float(Best->Len / 2 - 1), Y) + FVector(0, 0, 5.f);
+	const bool bLand = Best->IsCruiser();
+    if (bLand)
+    {
+        const FVector Pad=Best->DeckPoint(46.5f,18.f);
+        const FVector Axis=Best->DeckPoint(47.5f,18.f)-Pad;
+        Wing->Tags.AddUnique(TEXT("DeckParked"));
+        Wing->ParkAt(Pad+FVector(0,0,300),Axis.Rotation().Yaw);
+    }
+	const FVector Feet = (bLand ? Best->DeckPoint(46.5f,Y<18.f?5.f:31.f) : Best->DeckPoint(float(Best->Len / 2 - 1), Y)) + FVector(0, 0, 5.f);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Tracer(Wing->GetPos(), Feet + FVector(0, 0, 40.f), FLinearColor(0.5f, 0.35f, 0.2f), 9000.f, 4.f);
@@ -1645,10 +1804,11 @@ bool AEyeTerraSpace::BoardFromWing(AEyeSurvivor* P, AEyeWingShip* Wing)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("whistle"), 0.7f, 1.2f); }
 	P->Teleport(Feet);
 	P->SetView(YawTo(Feet, Best->GetCenter()), 0.f);
-	P->ShowMessage(bLand ? TEXT("ATTERRATO SULL'INCROCIATORE ALLEATO. SOTTOCOPERTA: LA BOTOLA A META' PONTE (F: TORNA ALLA NAVETTA)") : TEXT("ALL'ARREMBAGGIO! UCCIDI LA CIURMA (F: TORNA ALLA NAVETTA)"), 4.f, true);
+	P->ShowMessage(bLand && Best->IsFriendly() ? TEXT("ATTERRATO SULL'INCROCIATORE ALLEATO. SOTTOCOPERTA: LA BOTOLA A META' PONTE (F: TORNA ALLA NAVETTA)") : TEXT("Neutralizza la guarnigione    |    [F] Ritirata"), 4.f, true);
 	Best->OnBoarded();
 	Boarded = Best;
 	BoardedFromWing = Wing;
+	TouchdownFrame=GFrameCounter;
 	HintTimer = Time + 3.f;
 	return true;
 }
@@ -1693,7 +1853,35 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	{
 		return;
 	}
-	const bool bF = PC->WasInputKeyJustPressed(EKeys::F);
+	if (WaitingDeck>=0)
+    {
+        const auto* Fleet=AEyeSkyWar::Get(this);
+        if (!Base || !Base->IsFlying() || !Fleet || P->IsRiding() || Time>DeckDeadline ||
+            Fleet->FindCapitalNear(Base->GetShipCenter(),22000.f)!=WaitingDeck)
+        {
+            WaitingDeck=INDEX_NONE;
+            P->ShowMessage(TEXT("Attracco interrotto | Riavvicinati al ponte"),2.f,true);
+        }
+        else if (Fleet->IsDeckReady(WaitingDeck) && BoardCapital(P,nullptr,WaitingDeck))
+        {
+            WaitingDeck=INDEX_NONE;
+            TouchdownFrame=GFrameCounter;
+        }
+        return;
+    }
+    if (AEyeWingShip* Parked=BoardedFromWing.Get(); Parked && Boarded.IsValid() && !P->IsRiding() && !Boarded->IsSinking())
+    {
+        if (Boarded->IsCruiser() && !Boarded->IsCapital())
+        {
+            const FVector Pad=Boarded->DeckPoint(46.5f,18.f);
+            const FVector Goal=Pad+FVector(0,0,300);
+            if (FVector::DistSquared(Parked->GetPos(),Goal)>4.f)
+            {
+                Parked->ParkAt(Goal,(Boarded->DeckPoint(47.5f,18.f)-Pad).Rotation().Yaw);
+            }
+        }
+    }
+    const bool bF = PC->WasInputKeyJustPressed(EKeys::F) && TouchdownFrame!=GFrameCounter;
 	const FVector Feet = P->GetActorLocation();
 
 	// (Claude di Simo) LA BASE SPAZIALE: sopra si gira tranquilli; sulla piazzola F riporta alla navetta (o alla nave-casa)
@@ -1740,7 +1928,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	// sul ponte di una nave pirata
 	for (AEyeSpacePirateShip* Pi : Pirates)
 	{
-		if (!IsValid(Pi) || Pi->IsSinking() || !Pi->ContainsFeet(Feet))
+		if (P->IsRiding() || !IsValid(Pi) || Pi->IsSinking() || !Pi->ContainsFeet(Feet))
 		{
 			continue;
 		}
@@ -1774,8 +1962,8 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 				}
 				return;
 			}
-			else if (Left > 0 && Pi->IsFriendly()) { Hint(P, FString::Printf(TEXT("%s, DELLA TUA FAZIONE: LA CIURMA (%d) E' AMICA. PLANCIA A PRUA, REATTORE A META'. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(Pi->GetFaction()), Left), 9.f); }
-			else if (Left > 0) { Hint(P, FString::Printf(TEXT("INCROCIATORE NEMICO: CIURMA %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLO SALTARE. ARMERIA COL BOTTINO A NORD. F: TORNI ALLA NAVETTA"), Left), 9.f); }
+			else if (Left > 0 && Pi->IsFriendly()) { Hint(P, FString::Printf(TEXT("%s, DELLA TUA FAZIONE: GUARNIGIONE ALLEATA (%d). PLANCIA A PRUA, REATTORE A META'. F: TORNI ALLA NAVETTA"), AEyeSkyWar::CapitalName(Pi->GetFaction()), Left), 9.f); }
+			else if (Left > 0) { Hint(P, FString::Printf(TEXT("INCROCIATORE NEMICO: GUARNIGIONE %d. IL REATTORE E' A META' NAVE: DISTRUGGILO PER FARLO SALTARE. ARMERIA COL BOTTINO A NORD. F: TORNI ALLA NAVETTA"), Left), 9.f); }
 			else if (Pi->HelmOnline() && FVector::Dist(Feet, Pi->GetCaptainSeat()) < 500.f)
 			{
 				// (Claude di Simo) la poltrona del comandante: la corazzata e' tua, la guidi
@@ -1783,11 +1971,11 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 				if (bF) { if (AEyeSkyWar* CSW = AEyeSkyWar::Get(this)) { CSW->TakeCommand(Pi->GetCapitalIndex(), P); } }
 				return;
 			}
-			else { Hint(P, TEXT("CORAZZATA CONQUISTATA! IN PLANCIA (A PRUA) LA POLTRONA: F PER GUIDARLA. O SPARA AL REATTORE PER FARLA SALTARE. F: ESCI"), 8.f); }
+			else { Hint(P, TEXT("Ponte conquistato   |   [F] al timone per pilotare   |   Reattore a centro nave"), 8.f); }
 		}
-		else if (Pi->IsCruiser() && Pi->IsFriendly())
-		{
-			Hint(P, TEXT("INCROCIATORE ALLEATO: SEI A BORDO. F: TORNA (O ALLA NAVETTA)"), 6.f);
+		else if (Pi->IsCruiser())
+        {
+            Hint(P,Pi->IsFriendly()?TEXT("Ponte alleato | F per rientrare"):FString::Printf(TEXT("Guarnigione ostile  %d  |  F per rientrare"), Left),4.f);
 		}
 		else if (Left == 0)
 		{
@@ -1822,7 +2010,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		{
 			if (IsValid(Pi) && !Pi->IsSinking() && FVector::Dist(Pi->GetCenter(), Wing->GetPos()) < 7000.f)
 			{
-				if (Pi->IsCruiser() && Pi->IsFriendly()) { Hint(P, TEXT("INCROCIATORE ALLEATO: F PER ATTERRARE SUL PONTE"), 3.f); }
+				if (Pi->IsCruiser()) { Hint(P, Pi->IsFriendly() ? TEXT("[F]  Atterra sul ponte") : (Pi->IsDisabled() ? TEXT("[F]  Abborda  |  Difese offline") : TEXT("[F]  Abborda  |  Sotto tiro")), 3.f); }
 				else { Hint(P, Pi->IsDisabled() ? TEXT("NAVE PIRATA IN AVARIA: F ARREMBAGGIO!") : TEXT("NAVE PIRATA VICINA: F ARREMBAGGIO (O ABBATTILA COI CANNONI)"), 3.f); }
 				break;
 			}
@@ -1832,11 +2020,16 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 
 	FVector Off;
 	FVector HC, HF, HR;
-	if (!Base || !Base->IsFlying() || P->IsRiding())
-	{
-		return;
-	}
-	// caduto nel vuoto (da una nave pirata o dalla nave-casa): la cima lo riporta a casa
+	if (Base && Base->GetPilot()==P)
+    {
+        if (const AEyeSkyWar* Fleet=AEyeSkyWar::Get(this); Fleet && Fleet->FindCapitalNear(Base->GetShipCenter(),20000.f)>=0)
+        {
+            Hint(P,TEXT("[F] Attracco all'incrociatore | Trasferimento sul ponte"),2.f);
+        }
+        return;
+    }
+    if (!Base || !Base->IsFlying() || P->IsRiding()) { return; }
+    // caduto nel vuoto (da una nave pirata o dalla nave-casa): la cima lo riporta a casa
 	if (!Base->IsAboard(Feet, Off))
 	{
 		if (Alpha > 0.5f && AltitudeOf(this, Feet) > 100000.f && GetHomeShip(HC, HF, HR) && Feet.Z < HC.Z - 2500.f)   // appena rinato a terra: niente cima
@@ -1869,7 +2062,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 			FRotator SLook;
 			const bool bAtHelm = Base->GetShipCabin(SCab, SLook) && FVector::Dist(Feet, Base->FlyPoint(SCab)) < 350.f;
 			Hint(P, bAtHelm ? TEXT("INCROCIATORE ACCANTO: F PER SALTARE SULLA PISTA SUL SUO DORSO") : TEXT("INCROCIATORE ACCANTO: VAI IN PLANCIA E PREMI F"), 5.f);
-			if (bAtHelm && bF) { BoardCapital(P, nullptr, Cap); }
+			if (bAtHelm && bF && !P->IsRiding()) { BoardCapital(P, nullptr, Cap); }
 			return;
 		}
 	}
@@ -2459,9 +2652,28 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		{
 			if (Marks.Num() > 0) { LookAt(P->GetActorLocation() + FVector(0, 0, 160.f) - Marks[0].Dir * 100000.f); }
 			if (TestStep == 150) { Base->DebugSetThirdPerson(false); if (Base->GetShipOffset().Z < 300000.f) { Base->DebugSetShipOffset(FVector(Base->GetShipOffset().X, Base->GetShipOffset().Y, 300000.f)); } }
-			if (TestStep == 150 && TestTime > 18.f) { Base->DebugSetHyper(true); TestStep = 151; UE_LOG(LogTemp, Display, TEXT("EyeIperBreve: via, spazio %.2f, orbita libera %d"), SpaceAlpha(this), InOrbit(this) ? 1 : 0); }
+			if(TestStep==150 && TestTime>16.f && TestTime-Dt<=16.f) Shot(TEXT("EyeCalm"));
+            if (TestStep == 150 && TestTime > 18.f) { Base->DebugSetHyper(true); TestStep = 151; UE_LOG(LogTemp, Display, TEXT("EyeIperBreve: via, spazio %.2f, orbita libera %d"), SpaceAlpha(this), InOrbit(this) ? 1 : 0); }
 			static int32 Ph = 0;
-			if (TestStep == 151 && Ph == 0 && TestTime > 24.f) { Base->DebugSetHyper(false); Ph = 1; }
+			if(TestStep==151 && Ph==0 && TestTime>21.f){Shot(TEXT("EyeWarp")); Ph=-1;
+ FVector Eye; FRotator Facing;
+ GetWorld()->GetFirstPlayerController()->GetPlayerViewPoint(Eye,Facing);
+ FString L=Eye.ToString()+Facing.ToString()+TEXT("\n");
+ for(TActorIterator<AActor> It(GetWorld());It;++It)
+ {
+  TInlineComponentArray<UPrimitiveComponent*> Parts(*It);
+  for(auto* Part:Parts)
+  {
+   if(!Part->IsVisible()||Part->bHiddenInGame)continue;
+   const FVector Diff=Part->Bounds.Origin-Eye;
+   double Forward=Diff|Facing.Vector();
+   if(Forward<0 || Forward>50000 || (Diff-Forward*Facing.Vector()).Size()>Part->Bounds.SphereRadius)continue;
+   L+=FString::Printf(TEXT("%s %s %s %.0f %.0f\n"),*It->GetName(),*Part->GetName(),*Diff.ToCompactString(),Forward,Part->Bounds.SphereRadius);
+  }
+ }
+ FFileHelper::SaveStringToFile(L,*(FPaths::ProjectSavedDir()/TEXT("Sight.txt")));
+}
+            if (TestStep == 151 && Ph == -1 && TestTime > 24.f) { Base->DebugSetHyper(false); Ph = 1; }
 			static float LogT = 0.f;
 			LogT += Dt;
 			if (TestTime > 16.f && LogT > 2.f)
@@ -3309,6 +3521,7 @@ void AEyeTerraSpace::LandOnStation(AEyeSurvivor* P, AEyeWingShip* Wing)
 		Pr < 0.95f ? TEXT("BASSI") : (Pr > 1.1f ? TEXT("ALTI") : TEXT("NELLA MEDIA"))), 5.f, true);
 	Boarded.Reset();
 	BoardedFromWing = Wing;
+	TouchdownFrame=GFrameCounter;
 	bOnStation = true;
 	HintTimer = Time + 3.f;
 }
@@ -3421,7 +3634,7 @@ bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	AEyeSpacePirateShip* In = EnsureCapitalDeck(Cap);
 	if (!In)
 	{
-		P->ShowMessage(TEXT("L'INCROCIATORE SI STA METTENDO DRITTO PER FARTI POSARE: ASPETTA UN ATTIMO E RIPROVA (F)"), 3.f, true);
+		P->ShowMessage(TEXT("Ponte in allineamento   |   [F] Riprova"), 3.f, true);
 		return false;
 	}
 	const FVector Pad = In->GetRoofPoint(14.5f, 15.f);
@@ -3429,7 +3642,8 @@ bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	if (Wing)
 	{
 		// la navetta si posa sulla pista (si vede: polvere, scossa, il rumore dei pattini)
-		Wing->ParkAt(Pad + FVector(0.f, 0.f, 180.f), 0.f);
+		Wing->Tags.AddUnique(TEXT("DeckParked"));
+        Wing->ParkAt(Pad + FVector(0.f, 0.f, 300.f), 0.f);
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Pad, 6, 400.f, FLinearColor(0.5f, 0.5f, 0.52f), 3.f, 60.f); }
 		AEyeSurvivor::Shake(this, Pad, 0.4f, 6000.f);
 	}
@@ -3444,6 +3658,7 @@ bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	In->OnBoarded();
 	Boarded = In;
 	BoardedFromWing = Wing;
+	TouchdownFrame=GFrameCounter;
 	HintTimer = Time + 6.f;
 	return true;
 }
@@ -3497,6 +3712,12 @@ void AEyeTerraSpace::UpdateCapitalDecks(float Dt)
 
 // -EyeCorazzataTest: in navetta in cielo, la corazzata piu' vicina si ferma, la navetta accanto allo scafo, F: nell'hangar (foto),
 // nella sala del reattore (foto), in plancia (foto), colpi al reattore finche' si rompe, F: fuori, la corazzata esplode (foto).
+static void DeckCheck(const FString& Report)
+{
+    FFileHelper::SaveStringToFile(Report+LINE_TERMINATOR,*(FPaths::ProjectSavedDir()/TEXT("ProvaPonte.txt")),
+        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+}
+
 void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 {
 	static float T = 0.f;
@@ -3509,10 +3730,17 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 	if (!Me || !SW) { return; }
 	AEyeWingShip* W = AEyeWingShip::Mine(this);
 	AEyeSpacePirateShip* In = nullptr;
-	for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital()) { In = Pi; } }
-	if (Step == 0 && T > 20.f)
-	{
-		W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 40000.f));
+	for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital() && Pi->GetCapitalIndex()==Cap) { In = Pi; } }
+	if (T>85.f && Step!=99)
+    {
+        UE_LOG(LogTemp,Error,TEXT("EyeCapitalTest: timeout fase %d"),Step);
+        FGenericPlatformMisc::RequestExit(false);
+        Step=99;
+        return;
+    }
+    if (Step == 0 && T > 20.f)
+    {
+        W = AEyeWingShip::DebugCall(Me, Me->GetActorLocation() + FVector(0.f, 0.f, 40000.f));
 		if (W) { W->SitDownPublic(Me); }
 		Step = 1;
 	}
@@ -3534,12 +3762,52 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 	}
 	else if (Step == 3 && T > 31.f && W)
 	{
-		W->DebugStandUp(Me);
+		W->DebugKey(TEXT('L'),Me);
 		Step = 4;
 	}
 	else if (Step == 4 && T > 34.f)
 	{
-		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: dentro %d, a bordo %d, equipaggio %d"), In ? 1 : 0, In && In->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, In ? In->CrewAlive() : -1);
+		if (AEyeVoxelWorld* Map=AEyeVoxelWorld::Get(this); Map && In)
+        {
+            auto WalkTest=[&](AEyeSpacePirateShip* Vessel,bool Roof)
+            {
+            const FVector Offset=Vessel->GetFrameOffset();
+            Map->BeginShipFrame(&Vessel->GetCells());
+            int32 Passed=0;
+            for (float Lane:{3.75f,6.f,8.25f})
+            for (int32 Direction:{-1,1})
+            {
+                const FVector High=(Roof ? Vessel->GetRoofPoint(28.f,Lane) : Vessel->ToWorld(FVector(76,Lane+12,Vessel->DeckZ)))-Offset;
+                const FVector Low=(Roof ? Vessel->ToWorld(FVector(7.5,Lane,Vessel->DeckZ)) : Vessel->ToWorld(FVector(92,Lane+12,3)))-Offset;
+                const FVector End=Direction>0?High:Low;
+                FVector At=(Direction>0?Low:High)+FVector(0,0,.01);
+                FEyeMoveResult State;
+                State.bGround=true;
+                FVector Speed(0);
+                for (int32 Frame=0;Frame<360;++Frame)
+                {
+                    Speed.X=FMath::Clamp((End.X-At.X)*60.,-325.,325.);
+                    Speed.Z-=1800./60.;
+                    Map->MoveBox(At,Speed,FVector(28,28,176),1.f/60,State.bGround?52.f:0.f,State);
+                }
+                if (FVector::Dist(At,End)<2) { ++Passed; }
+            }
+            Map->EndShipFrame();
+            DeckCheck(FString::Printf(TEXT("%s Stairs=%d/6 Soldiers=%d Pirates=%d"),Roof?TEXT("Capital"):TEXT("Orbital"),Passed,Vessel->CrewAlive(),Vessel->GetCrewAt(0)?1:0));
+            };
+            WalkTest(In,true);
+            for (int32 Sign:{-1,1})
+            {
+                if (auto* Check=GetWorld()->SpawnActor<AEyeSpacePirateShip>())
+                {
+                    Check->Setup(Sign,Sign,Me->GetActorLocation()+FVector(0,0,50000),111,true);
+                    WalkTest(Check,false);
+                    Check->Destroy();
+                }
+            }
+        }
+        DeckCheck(FString::Printf(TEXT("Deck=%d OnBoard=%d Crew=%d"),Cap,In && In->ContainsFeet(Me->GetActorLocation()) && !Me->IsRiding()?1:0,In?In->CrewAlive():0));
+        UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: dentro %d, a bordo %d, equipaggio %d"), In ? 1 : 0, In && In->ContainsFeet(Me->GetActorLocation()) ? 1 : 0, In ? In->CrewAlive() : -1);
 		FScreenshotRequest::RequestScreenshot(TEXT("EyeCapital_1"), true, false);
 		Step = 5;
 	}
@@ -3603,7 +3871,8 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 		Me->Teleport(In->DeckPoint(53.5f, 15.f) + FVector(0, 0, 5.f));
 		int32 Shots = 0;
 		for (; Shots < 60 && !In->IsBreached(); ++Shots) { In->TakeHit(In->GetReactorPoint() + FVector(-70.f, 0.f, FMath::FRandRange(-80.f, 80.f)), 40.f, 0.f, Me); }
-		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: reattore rotto %d dopo %d colpi"), In->IsBreached() ? 1 : 0, Shots);
+		DeckCheck(In->IsBreached()?TEXT("Reactor=1"):TEXT("Reactor=0"));
+        UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: reattore rotto %d dopo %d colpi"), In->IsBreached() ? 1 : 0, Shots);
 		Step = 10;
 	}
 	else if (Step == 10 && T > 49.f)
@@ -3613,7 +3882,8 @@ void AEyeTerraSpace::UpdateCapitalTest(float Dt)
 	}
 	else if (Step == 11 && T > 52.f)
 	{
-		UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: fuori, in navetta %d"), AEyeWingShip::PilotedBy(Me) ? 1 : 0);
+		DeckCheck(AEyeWingShip::PilotedBy(Me)?TEXT("Return=1"):TEXT("Return=0"));
+        UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: fuori, in navetta %d"), AEyeWingShip::PilotedBy(Me) ? 1 : 0);
 		Step = 12;
 	}
 	else if (Step == 12 && T > 70.f)

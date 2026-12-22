@@ -1,5 +1,6 @@
 #include "Space/EyeSpacePirates.h"
 #include "EngineUtils.h"
+#include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"
@@ -442,7 +443,7 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 	// mezzo, l'armeria a prua. Si cammina sul pavimento di assi (z 3); le paratie hanno una porta alta 4 blocchi.
 	// Le misure sono in proporzione alla lunghezza (nave pirata 64 voxel, incrociatore 128) ---
 	{
-		const int32 FloorZ = 2, MidY = int32(Mid), HatchX0 = Len / 2 - 2, StairLen = DeckZ - 4;
+		const int32 FloorZ = 2, MidY = int32(Mid), HatchX0 = bCruiser ? 78 : Len / 2 - 2, StairLen = DeckZ - 4;
 		const int32 B1 = Len * 14 / 64, B2 = Len * 48 / 64;   // le due paratie
 		// il bordo dello scafo a quella quota: dove stanno le brande, i tubi e le rastrelliere
 		auto Edge = [&](int32 X, int32 Z, int32& Lo, int32& Hi)
@@ -509,6 +510,28 @@ void AEyeSpacePirateShip::Build(int32 Seed)
 		// le lampade appese al soffitto (non sopra la scala)
 		for (int32 X = 8; X < Len - 6; X += 5) { for (int32 Y : { MidY - 3, MidY + 2 }) { Fill(X, Y, DeckZ - 2, Lamp); } }
 	}
+    if (bCruiser)
+    {
+        // Six clear lanes, double tread and level approaches on both decks.
+        for (int32 X=75;X<=93;++X)
+        for (int32 Y=15;Y<=20;++Y)
+        {
+            for (int32 Z=3;Z<=DeckZ+5;++Z) { Put(X,Y,Z,Air); }
+            Put(X,Y,2,Steel);
+            const int32 Last=X<78?DeckZ-1:(X<90?DeckZ-2-(X-78)/2:2);
+            for (int32 Z=3;Z<=Last;++Z) { Put(X,Y,Z,Z==Last && (Y==15||Y==20)?Hazard:Steel); }
+            if (X>=90) { Put(X,Y,DeckZ-1,Hull); }
+        }
+        for (int32 X=78;X<90;++X)
+        for (int32 Y:{14,21})
+        {
+            Put(X,Y,DeckZ-1,X%4==0?Lamp:Hazard);
+            Put(X,Y,DeckZ,Rail);
+        }
+        for (int32 X:{28,96})
+        for (int32 Y=15;Y<=20;++Y)
+        for (int32 Z=3;Z<=7;++Z) { Put(X,Y,Z,Air); }
+    }
 }
 
 void AEyeSpacePirateShip::Remesh()
@@ -631,7 +654,34 @@ void AEyeSpacePirateShip::SpawnCrew()
 		Spots = { FVector2D(36.5f, 14.5f), FVector2D(44.5f, 6.5f), FVector2D(44.5f, 23.5f), FVector2D(56.5f, 6.5f), FVector2D(64.5f, 23.5f), FVector2D(74.5f, 14.5f),
 			FVector2D(84.5f, 7.5f), FVector2D(80.5f, 20.5f), FVector2D(97.5f, 8.5f), FVector2D(97.5f, 21.5f), FVector2D(108.5f, 15.f) };
 	}
-	const int32 NCrew = Spots.Num();
+	if (bCruiser || bCapital)
+    {
+        if (EyeNet::IsClient(this)) { return; }
+        AEyeTerraDirector* Director=AEyeTerraDirector::Get(this);
+        if (!Director) { bCrewSpawned=false; return; }
+        for (const FVector2D& Slot:Spots)
+        {
+            FVector P(Slot.X,Slot.Y,0);
+            for (int32 K=1;K<=48 && !IsWalkable(P.X,P.Y);++K)
+            {
+                P=FVector(Slot.X+K%7-3,Slot.Y+K/7-3,0);
+            }
+            if (!IsWalkable(P.X,P.Y)) { continue; }
+            if (auto* Soldier=Director->SpawnEnemy(EEyeEnemyKind::Bandit,DeckPoint(P.X,P.Y)))
+            {
+                Soldier->SetOwner(this);
+                Soldier->AddTickPrerequisiteActor(this);
+                Soldier->MakeSoldier(Faction,bFriendly);
+                Soldier->SetHome(P,4.f);
+                Soldier->SetPost(P,180,true);
+                Soldier->Tags.AddUnique(TEXT("FieldUnit"));
+                Soldier->NpcName=FString::Printf(TEXT("Guardia %s"),EyeFaction::Name(Faction));
+                DeckSoldiers.Add(Soldier);
+            }
+        }
+        return;
+    }
+    const int32 NCrew = Spots.Num();
 	for (int32 i = 0; i < NCrew; ++i)
 	{
 		FActorSpawnParameters Params;
@@ -647,6 +697,12 @@ void AEyeSpacePirateShip::SpawnCrew()
 
 int32 AEyeSpacePirateShip::CrewAlive() const
 {
+    if (bCruiser || bCapital)
+    {
+        int32 Alive=0;
+        for (const auto& Unit:DeckSoldiers) { if (Unit.IsValid() && !Unit->IsDead()) { ++Alive; } }
+        return Alive;
+    }
 	int32 N = 0;
 	for (const AEyeSpacePirate* P : Crew)
 	{
@@ -710,6 +766,7 @@ void AEyeSpacePirateShip::OnBoarded()
 {
 	bBoarded = true;
 	LeftTime = 0.f;
+    if (bCruiser || bCapital) { return; }
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("raider_shout"), GetCenter(), 1.f, 0.9f, 8000.f); }
 }
 
@@ -941,8 +998,14 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 	Health -= bCapital ? 0.f : ((R == 0) ? Damage * 0.04f : Damage * 0.12f + R * 2.f);
 	// la ciurma vicina all'esplosione
 	if (Radius > 0.f)
-	{
-		for (AEyeSpacePirate* C : Crew)
+    {
+        for (auto Unit:DeckSoldiers)
+        {
+            if (!Unit.IsValid() || Unit->IsDead()) { continue; }
+            const float Dist=FVector::Dist(Unit->GetActorLocation()+FVector(0,0,95),P);
+            if (Dist<Radius) { Unit->TakeDamage(Damage*(1.f-Dist/Radius),FDamageEvent(),nullptr,By); }
+        }
+        for (AEyeSpacePirate* C : Crew)
 		{
 			if (!IsValid(C) || C->IsDead()) { continue; }
 			const float D = FVector::Dist(C->GetActorLocation(), P);
@@ -1152,6 +1215,8 @@ void AEyeSpacePirateShip::Sink(bool bLoud)
 		if (IsValid(C)) { C->Destroy(); }
 	}
 	Crew.Reset();
+    for (auto Unit:DeckSoldiers) { if (Unit.IsValid()) { Unit->Destroy(); } }
+    DeckSoldiers.Reset();
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Fireball(GetCenter(), bLoud ? 900.f : 600.f);
@@ -1176,7 +1241,7 @@ void AEyeSpacePirateShip::FireBroadside()
 void AEyeSpacePirateShip::UpdateSail(float Dt)
 {
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
-	FVector HC, HF, HR;
+	FVector HC(0), HF(0), HR(0);
 	const bool bHome = Space && Space->GetHomeShip(HC, HF, HR);
 	FVector Want = FVector::ZeroVector;
 	// (Claude di Manu) LA NAVE DI UN GENERALE sopra una battaglia: caccia le navi nemiche, attacca la nave-casa nemica vicina,
@@ -1405,21 +1470,25 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 	AEyeTerraSpace* Space = AEyeTerraSpace::Get(this);
 	AEyeSurvivor* P = Space ? Space->GetPlayer() : nullptr;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
-	if (bCapital) { UpdateCapital(Dt, P); }   // (Claude di Simo) l'interno della corazzata
+	if ((bCapital || bCruiser) && !bCrewSpawned && !bSinking) { SpawnCrew(); }
+    if (bCapital) { UpdateCapital(Dt, P); }   // (Claude di Simo) l'interno della corazzata
 
 	// le bordate
 	if (!bDisabled && !bSinking && Space && !bCapital && !bPuppet)   // (Claude di Simo) i pupazzi: le bordate le manda chi ospita
 	{
-		FVector HC, HF, HR;
+		FVector HC(0), HF(0), HR(0);
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
 		bool bAim = false;
 		FVector AimAt = FVector::ZeroVector;
-		const bool bHoldFire = !bFriendly && !bProvoked;   // (Claude di Simo) le navi delle fazioni (anche quelle di guardia ai pianeti) non sparano per prime, ne' nello spazio ne' in atmosfera
-		if (!bFriendly && !bHoldFire && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
+		const bool bDefend = bCruiser && !bFriendly && P && !P->IsDead() && !ContainsFeet(P->GetActorLocation())
+			&& FVector::Dist(GetCenter(), P->GetActorLocation()) < 9500.f;
+		if (bDefend) { bAim = true; AimAt = P->GetActorLocation() + FVector(0,0,90); }
+		else if (!bFriendly && (bCruiser || bProvoked) && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
 		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); }
+		if (!bAim) { ShotsQueued = 0; }
 		if (bAim && Time > NextBroadside)
 		{
-			NextBroadside = Time + FMath::FRandRange(5.5f, 7.5f);
+			NextBroadside = Time + (bDefend ? 3.2f : FMath::FRandRange(5.5f, 7.5f));
 			BroadsideAt = AimAt;
 			FireBroadside();
 		}
@@ -1434,7 +1503,7 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 				--ShotsQueued;
 				const float Y = SideFacing(BroadsideAt) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
 				const FVector Muzzle = ToWorld(FVector((GunXs.IsValidIndex(g) ? GunXs[g] : Len * 0.5f) + 0.5f, Y, DeckZ + 0.5f));
-				const FVector Aim = BroadsideAt + FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
+				const FVector Aim = BroadsideAt + (bDefend ? 0.08f : 1.f) * FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
 				const FVector D = (Aim - Muzzle).GetSafeNormal();
 				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false, this);
 				if (NetId != 0 && EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_PirateFire(NetId, Muzzle, D * PirateBallSpeed + Vel); } }   // (Claude di Simo)
@@ -1530,6 +1599,8 @@ void AEyeSpacePirateShip::EndPlay(const EEndPlayReason::Type Reason)
 		if (IsValid(C)) { C->Destroy(); }
 	}
 	Crew.Reset();
+    for (auto Unit:DeckSoldiers) { if (Unit.IsValid()) { Unit->Destroy(); } }
+    DeckSoldiers.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -1576,10 +1647,12 @@ void AEyeSpacePirate::Init(AEyeSpacePirateShip* InShip, const FVector2D& InPos, 
 	Health = bCaptain ? 120.f : 60.f;
 	NextShot = FMath::FRandRange(1.5f, 3.f);
 	// il corpo: stivali, gambe, giacca, fascia, testa, cappello (il capitano: tricorno rosso e lanterna)
-	const FLinearColor Coat = bCaptain ? FLinearColor(0.25f, 0.02f, 0.02f) : FLinearColor(FMath::FRandRange(0.03f, 0.08f), 0.04f, FMath::FRandRange(0.02f, 0.06f));
+	const bool bMarine = InShip->IsCruiser() || InShip->IsCapital();
 	const float S = bCaptain ? 1.15f : 1.f;
 	Visual->SetRelativeScale3D(FVector(S));
 	Visual->SetRelativeLocation(FVector(0, 0, -90.f * S));
+	if (bMarine) { Destroy(); return; }
+	const FLinearColor Coat = bCaptain ? FLinearColor(0.25f, 0.02f, 0.02f) : FLinearColor(FMath::FRandRange(0.03f, 0.08f), 0.04f, FMath::FRandRange(0.02f, 0.06f));
 	Part(Visual, FVector(0, -12, 18), FVector(24, 18, 36), FLinearColor(0.02f, 0.015f, 0.01f));
 	Part(Visual, FVector(0, 12, 18), FVector(24, 18, 36), FLinearColor(0.02f, 0.015f, 0.01f));
 	Part(Visual, FVector(0, -11, 58), FVector(18, 16, 48), FLinearColor(0.12f, 0.09f, 0.06f));
@@ -1594,6 +1667,7 @@ void AEyeSpacePirate::Init(AEyeSpacePirateShip* InShip, const FVector2D& InPos, 
 	Part(Visual, FVector(0, 0, 180), FVector(40, 40, 8), bCaptain ? FLinearColor(0.35f, 0.02f, 0.02f) : FLinearColor(0.03f, 0.03f, 0.03f));
 	Part(Visual, FVector(0, 0, 190), FVector(24, 24, 16), bCaptain ? FLinearColor(0.35f, 0.02f, 0.02f) : FLinearColor(0.03f, 0.03f, 0.03f));
 	Part(Visual, FVector(30, 30, 104), FVector(60, 8, 8), FLinearColor(0.03f, 0.03f, 0.035f));   // il trombone
+	
 	if (bCaptain)
 	{
 		Part(Visual, FVector(0, -28, 140), FVector(30, 12, 6), FLinearColor(1.f, 0.75f, 0.2f), 1.5f);   // spallina d'oro
@@ -1605,7 +1679,7 @@ void AEyeSpacePirate::Shoot(AEyeSurvivor* P)
 	const FVector From = GetActorLocation() + FVector(0, 0, 25.f) + GetActorForwardVector() * 50.f;
 	const FVector To = P->GetActorLocation() + FVector(0, 0, FMath::FRandRange(60.f, 160.f));
 	const float Dist = FVector::Dist(From, To);
-	const float HitChance = FMath::Clamp(0.75f - Dist / 6000.f, 0.25f, 0.7f);
+    const float HitChance = FMath::Clamp(0.75f - Dist / 6000.f, 0.25f, 0.7f);
 	const bool bHit = FMath::FRand() < HitChance;
 	const FVector End = bHit ? To : To + FMath::VRand() * 140.f;
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
@@ -1665,7 +1739,7 @@ void AEyeSpacePirate::Tick(float DeltaSeconds)
 			if (D < BestD) { BestD = D; P = O; }
 		}
 	}
-	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation()) && (!S->IsCapital() || FVector::Dist(P->GetActorLocation(), GetActorLocation()) < 1100.f);   // (Claude di Simo) nella corazzata: solo da vicino
+	const bool bAboard = P && !P->IsDead() && S->ContainsFeet(P->GetActorLocation()) && (!S->IsCapital() || FVector::Dist(P->GetActorLocation(), GetActorLocation()) < 1900.f);   // (Claude di Simo) nella corazzata: solo da vicino
 
 	// camminare: verso il giocatore se e' a bordo, se no qua e la' sul ponte
 	FVector2D Goal = WanderTo;
@@ -2310,7 +2384,7 @@ void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 	if (AlarmT <= 0.f)
 	{
 		AlarmT = 1.f;
-		if (bOn) { P->ShowMessage(FString::Printf(TEXT("REATTORE IN AVARIA! ESCI SUBITO: PREMI F (TORNI ALLA NAVETTA)   %d"), FMath::Max(0, FMath::CeilToInt(BreachLeft))), 1.1f, true); }
+		if (bOn) { P->ShowMessage(FString::Printf(TEXT("EVACUAZIONE! ESCI SUBITO: PREMI F (TORNI ALLA NAVETTA)   %d"), FMath::Max(0, FMath::CeilToInt(BreachLeft))), 1.1f, true); }
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), GetReactorPoint(), 1.f, 0.6f, 9000.f); }
 		if (FX) { FX->Fireball(GetReactorPoint() + FMath::VRand() * 300.f, 160.f); }
 		AEyeSurvivor::Shake(this, GetReactorPoint(), 0.35f, 6000.f);

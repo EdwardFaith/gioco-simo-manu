@@ -60,7 +60,7 @@ struct FEyeNetPose
 
 namespace EyePoseFlags
 {
-	enum : uint8 { Dead = 1, Crouch = 2, Reload = 4, Aim = 8, Sprint = 16, Torch = 32, Swim = 64 };
+	enum : uint8 { Dead = 1, Crouch = 2, Reload = 4, Aim = 8, Sprint = 16, Torch = 32, Swim = 64, Climbing = 128 };
 }
 
 /** Le fazioni dei giocatori (si sceglie a inizio partita, nel menu). */
@@ -88,7 +88,7 @@ namespace EyeFaction
 }
 namespace EyePoseExtra
 {
-	enum : uint8 { OnShip = 1, Helm = 2, Cannon = 4, Passenger = 8, SeatShift = 4, SeatMask = 48 };   // (Claude di Simo) Passenger: seduto su un veicolo (Pose.Vehicle), il posto in (Extra & SeatMask) >> SeatShift
+	enum : uint8 { OnShip = 1, Helm = 2, Cannon = 4, Passenger = 8, SeatShift = 4, SeatMask = 48, Airborne = 64, Kicking = 128 };   // (Claude di Simo) Passenger: seduto su un veicolo (Pose.Vehicle), il posto in (Extra & SeatMask) >> SeatShift
 }
 
 namespace EyeLimb

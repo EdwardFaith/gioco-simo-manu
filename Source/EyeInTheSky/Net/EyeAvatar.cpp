@@ -391,10 +391,13 @@ void FEyeAvatar::Destroy()
 	Root = Neck = AimRoot = Core = nullptr;
 	Holding = nullptr; bMesh = false; ShownTwo = -1;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
-	for (int32 k = 0; k < 4; ++k) { GoldWing[k] = nullptr; }
+	for (int32 k = 0; k < 4; ++k) { GoldWing[k] = HaloArm[k] = nullptr; }
 	Elbow[0] = Elbow[1] = nullptr;
 	for (int32 k = 0; k < 6; ++k) { SpiderLeg[k] = nullptr; }
 	bSpider = false;
+	Motion=EyeMotion::State{};
+	WingBeat=FootKick=ClimbAngle=0.f;
+	bKicking=false;
 	for (int32 s = 0; s < 2; ++s) { Shoulder[s] = Hip[s] = Knee[s] = Tail[s] = Wing[s] = nullptr; }
 	for (int32 g = 0; g < 5; ++g) { Gun[g] = Muzzle[g] = nullptr; }
 	ShownGun = -1;
@@ -580,7 +583,7 @@ void FEyeAvatar::Shot(int32 InGun)
 
 void FEyeAvatar::Swing()
 {
-	SwingT = 0.45f;
+	SwingT = 0.42f;
 }
 
 FVector FEyeAvatar::GetMuzzle() const
@@ -695,21 +698,79 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !(In.Lost & ArmBit[s]), true); } }
 		}
 	}
+	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
+	const bool bCrouch = (In.Flags & EyePoseFlags::Crouch) != 0;
+	const bool bReload = (In.Flags & EyePoseFlags::Reload) != 0;
+	const bool bSprint = (In.Flags & EyePoseFlags::Sprint) != 0;
+	const bool bSlide = In.bSliding || In.bSlide;
+	DeadAlpha = FMath::FInterpTo(DeadAlpha, bDead ? 1.f : 0.f, Dt, bDead ? 5.f : 10.f);
+	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
+	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
+	SitAlpha = In.bPilot ? 1.f : FMath::FInterpTo(SitAlpha, (In.bDriving || In.bSeated) ? 1.f : 0.f, Dt, 8.f);
+	if (In.bPilot)
+	{
+		// (Astra) al timone: subito seduto, niente resti della corsa
+		WalkAmount = CrouchAlpha = SmoothSpeed = SmoothPitch = Lean = ReloadAlpha = 0.f;
+		FootKick = SwingT = 0.f;
+		Motion = EyeMotion::State{};
+	}
+	RingPhase += Dt * (1.f + SmoothSpeed / 500.f);
+	Kick *= FMath::Exp(-12.f * Dt);
+	SwingT = FMath::Max(0.f, SwingT - Dt);
+
+	// (Astra) aria, muro (il ragno che si arrampica) e atterraggio
+	const bool bSit = In.bDriving || In.bSeated;
+	const bool bClimb = In.bWall && bSpider && !bSit && !bDead;
+	Motion.Update(Dt, In.Vertical, In.bAir && !bSit && !bDead, bClimb, bSprint && !bSit && !bDead);
+	if (bClimb) { ClimbAngle = In.WallYaw; }
+	const float Active = (1.f - SitAlpha) * (1.f - DeadAlpha);
+	const float Air = Motion.Air * Active, Land = Motion.Landing * Active, Wall = Motion.Wall * Active;
+	const EyeMotion::Attack Arc(SwingT);
+	const float Twist = Arc.Twist() * Active;
+	// il calcio: da questo computer arriva la fase esatta, dalla rete solo "sta calciando"
+	if (In.bKick && !bKicking) { FootKick = 0.55f; }
+	bKicking = In.bKick;
+	FootKick = FMath::Max(0.f, FootKick - Dt);
+	const float KickPose = EyeMotion::Gesture(EyeMotion::Unit(In.KickPhase < 1.f ? In.KickPhase : 1.f - FootKick / 0.55f), 0.28f) * Active;
+
+	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)
+	const float MoveBlend = EyeMotion::Blend(11.f,Dt);
+	const float SpeedForPose = bSit ? 0.f : (bClimb ? FMath::Max(In.Speed, FMath::Abs(In.Vertical)) : In.Speed);
+	SmoothSpeed = FMath::Lerp(SmoothSpeed,FMath::Min(950.f,SpeedForPose),MoveBlend);
+	const float Divisor = FMath::Max(1.f,In.Speed);
+	const bool bNoDir = bClimb || In.LocalVelocity.IsNearlyZero();
+	TravelFront = FMath::Lerp(TravelFront,bNoDir?1.f:FMath::Clamp(float(In.LocalVelocity.X)/Divisor,-1.f,1.f),MoveBlend);
+	TravelSide = FMath::Lerp(TravelSide,bNoDir?0.f:FMath::Clamp(float(In.LocalVelocity.Y)/Divisor,-1.f,1.f),MoveBlend);
+	SlideBlend = FMath::Lerp(SlideBlend,bSlide?1.f:0.f,MoveBlend);
+	SmoothPitch = FMath::FInterpTo(SmoothPitch, In.bPilot ? 0.f : In.Pitch, Dt, 12.f);
+	Breath += Dt * (1.4f + FMath::Min(SmoothSpeed, 900.f) / 600.f);
+	Lean = FMath::FInterpTo(Lean, (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
+
+	// camminare (senza gambe: si striscia, con una sola: saltelli)
+	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,Air);
+	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * Active, Dt, 6.f);
+	const float RunBlend = FMath::Clamp((SmoothSpeed - 230.f)/420.f,0.f,1.f);
+	const float Travel = FMath::Lerp(30.f,49.f,RunBlend)*EyeMotion::Unit(SmoothSpeed/250.f);
+	const float Reach = Travel*Active*(1.f-Air)*(1.f-SlideBlend)*(1.f-0.64f*CrouchAlpha);
+	WalkPhase += PI*Dt*FMath::Min(SmoothSpeed/(2.f*FMath::Max(Travel*(1.f-0.64f*CrouchAlpha),1.f)),8.f)*(1.f-Air)*Active;
+	WingBeat = FMath::Fmod(WingBeat + Dt*(2.25f+WalkAmount*4.f+Air*3.f), 4.f*PI);
+
 	// (Claude di Manu) il ragno Fnord: sei zampe, tre per lato a passo alterno, si alzano mentre vanno avanti
 	if (bSpider)
 	{
 		static const float A[3] = { 50.f, 92.f, 138.f };
-		const float Amp = FMath::Clamp(SmoothSpeed / 250.f, 0.f, 1.2f);
+		const float Amp = WalkAmount;
 		for (int32 i = 0; i < 6; ++i)
 		{
 			if (!SpiderLeg[i]) { continue; }
 			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
-			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI;
-			const float Sw = FMath::Sin(P) * 16.f * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * 17.f * Amp + CrouchAlpha * 14.f + FMath::Sin(Breath + i) * 1.5f;
+			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI + 0.14f * k;
+			const float Sw = FMath::Sin(P) * (16.f + Wall * 9.f) * Amp;
+			const float Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (18.f + Wall * 10.f) * Amp + CrouchAlpha * 14.f + Air * (18.f + k * 4.f) + Land * 14.f + FMath::Sin(Breath + i) * 1.5f;
 			SpiderLeg[i]->SetRelativeRotation(FRotator(Up, sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
 		}
 	}
-	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano
+	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano, le quattro mani d'oro stanno a raggiera
 	if (Core)
 	{
 		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
@@ -718,61 +779,53 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		{
 			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, RingPhase * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f))); }
 		}
-		const float Span = 6.f + FMath::Min(SmoothSpeed, 900.f)*0.018f;
+		static const float Rest[4] = { -12.f, -48.f, 192.f, 228.f };
+		const float Span = 6.f + FMath::Min(SmoothSpeed, 900.f)*0.018f + Air*9.f;
+		const float Open = Air*21.f + Arc.Wind*14.f - Land*13.f;
 		for (int32 w = 0; w < 4; ++w)
 		{
 			const float S = (w & 1) ? -1.f : 1.f;
 			const float Flap = FMath::Sin(RingPhase*1.95f-(w<2 ? 0.f : 0.63f))*Span;
-			if (GoldWing[w]) { GoldWing[w]->SetRelativeRotation(w < 2 ? FRotator(Flap * 0.5f, S * (-10.f + Flap), 0.f) : FRotator(-Flap * 0.4f, S * (-14.f - Flap * 0.6f), 0.f)); }
+			if (GoldWing[w]) { GoldWing[w]->SetRelativeRotation(w < 2 ? FRotator(Flap * 0.5f, S * (-10.f + Flap + Open), 0.f) : FRotator(-Flap * 0.4f, S * (-14.f - Flap * 0.6f + Open * 0.6f), 0.f)); }
+			if (!HaloArm[w]) { continue; }
+			// (Astra) le mani: 0 e 1 a destra, 2 e 3 a sinistra; quella alta colpisce, quella bassa accompagna
+			const float Hand = w < 2 ? 1.f : -1.f;
+			const bool bUpper = w % 2 == 0;
+			const bool bShow = !(In.Lost & (w < 2 ? EyeLimb::ArmR : EyeLimb::ArmL));
+			if (HaloArm[w]->IsVisible() != bShow) { HaloArm[w]->SetVisibility(bShow, true); }
+			const float Sweep = FMath::Sin(WalkPhase + Hand * 1.57f + w * 0.4f) * WalkAmount * 13.f;
+			const float Fan = FMath::Sin(WingBeat * 0.5f + w * 0.9f) * 4.f + Air * 17.f + Arc.Wind * 18.f;
+			const float Strike = bUpper ? (Arc.Hit * 54.f + Arc.Finish * 24.f) : -Arc.Wind * 12.f;
+			const float Turn = Hand * (Sweep - Strike - ReloadAlpha * 24.f + Kick * 7.f + Motion.Run * 13.f);
+			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f;
+			HaloArm[w]->SetRelativeRotation(FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll)));
 		}
 	}
 
-	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
-	const bool bCrouch = (In.Flags & EyePoseFlags::Crouch) != 0;
-	const bool bReload = (In.Flags & EyePoseFlags::Reload) != 0;
-	const bool bSprint = (In.Flags & EyePoseFlags::Sprint) != 0;
-	DeadAlpha = FMath::FInterpTo(DeadAlpha, bDead ? 1.f : 0.f, Dt, bDead ? 5.f : 10.f);
-	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
-	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
-	SitAlpha = FMath::FInterpTo(SitAlpha, (In.bDriving || In.bSeated) ? 1.f : 0.f, Dt, 8.f);
-	RingPhase += Dt * (1.f + SmoothSpeed / 500.f);
-	Kick *= FMath::Exp(-12.f * Dt);
-	SwingT = FMath::Max(0.f, SwingT - Dt);
-	// tutto piu' morbido: velocita' e sguardo filtrati (le pose arrivano a scatti dalla rete)
-	const float MoveBlend = EyeMotion::Blend(11.f,Dt);
-	SmoothSpeed = FMath::Lerp(SmoothSpeed,FMath::Min(950.f,In.Speed),MoveBlend);
-	const float Divisor = FMath::Max(1.f,In.Speed);
-	TravelFront = FMath::Lerp(TravelFront,In.LocalVelocity.IsNearlyZero()?1.f:FMath::Clamp(float(In.LocalVelocity.X)/Divisor,-1.f,1.f),MoveBlend);
-	TravelSide = FMath::Lerp(TravelSide,FMath::Clamp(float(In.LocalVelocity.Y)/Divisor,-1.f,1.f),MoveBlend);
-	SlideBlend = FMath::Lerp(SlideBlend,In.bSliding?1.f:0.f,MoveBlend);
-	SmoothPitch = FMath::FInterpTo(SmoothPitch, In.Pitch, Dt, 12.f);
-	Breath += Dt * (1.4f + FMath::Min(SmoothSpeed, 900.f) / 600.f);
-	Lean = FMath::FInterpTo(Lean, (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
-
-	// camminare (senza gambe: si striscia, con una sola: saltelli)
-	const float Active = (1.f-SitAlpha)*(1.f-DeadAlpha);
-	const float OldAir = AirBlend;
-	AirBlend = FMath::Lerp(AirBlend, In.bAir ? Active : 0.f, 1.f-FMath::Exp(-12.f*Dt));
-	// Assorbimento all'atterraggio, proporzionale alla durata del salto.
-	Landing = Landing*FMath::Exp(-10.f*Dt) + (!In.bAir ? FMath::Max(0.f,OldAir-AirBlend)*Active : 0.f);
-	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,AirBlend);
-	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * (1.f - SitAlpha) * (1.f - DeadAlpha), Dt, 6.f);
-	const float RunBlend = FMath::Clamp((SmoothSpeed - 230.f)/420.f,0.f,1.f);
-	const float Travel = FMath::Lerp(30.f,49.f,RunBlend)*EyeMotion::Unit(SmoothSpeed/250.f);
-	const float Reach = Travel*Active*(1.f-AirBlend)*(1.f-SlideBlend)*(1.f-0.64f*CrouchAlpha);
-	WalkPhase += PI*Dt*FMath::Min(SmoothSpeed/(2.f*FMath::Max(Travel*(1.f-0.64f*CrouchAlpha),1.f)),8.f)*(1.f-AirBlend)*Active;
 	const int32 Legs = ((In.Lost & EyeLimb::LegL) ? 0 : 1) + ((In.Lost & EyeLimb::LegR) ? 0 : 1);
 
 	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro); su e giu' col passo
-	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f + Landing * 18.f;
+	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f + Land * 14.f + (Arc.Wind * 3.f + Arc.Finish * 5.f) * Active;
 	if (Legs == 0) { Drop = FMath::Max(Drop, 88.f); }
 	const float Contact = EyeMotion::Support(WalkPhase)*Reach;
 	const float Height = FMath::Sqrt(85.f*85.f-Contact*Contact);
-	const float Bob = Height-85.f + FMath::Sin(Breath)*0.55f*Active;
+	const float Bob = (Core ? 0.f : Height-85.f) + FMath::Sin(Breath)*0.55f*Active;
 	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
 	Drop += 26.f*SlideBlend;
-	Root->SetRelativeLocationAndRotation(FVector(0.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f),
-		FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha), 0.f, Sway * (1.f - DeadAlpha)));
+	const FVector Stand(Arc.Hit * 7.f * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
+	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - Land * 8.f, Twist * 0.45f, Sway * (1.f - DeadAlpha)).Quaternion();
+	if (Wall > 0.001f)
+	{
+		// (Astra) sul muro si gira attorno al torace: la testa in su, la schiena lontana dalla facciata, le zampe sulla parete
+		const FQuat BodyQ = FQuat::Slerp(Upright, FRotator(90.f, ClimbAngle, 0.f).Quaternion(), Wall).GetNormalized();
+		const FVector Pivot(0.f, 0.f, 78.f);
+		const FVector Grip = FRotator(0.f, ClimbAngle, 0.f).Vector() * (In.Reach - 78.f) + Pivot + FVector(0.f, 0.f, Bob);
+		Root->SetRelativeLocationAndRotation(FMath::Lerp(Stand + Upright.RotateVector(Pivot), Grip, Wall) - BodyQ.RotateVector(Pivot), BodyQ);
+	}
+	else
+	{
+		Root->SetRelativeLocationAndRotation(Stand, Upright);
+	}
 
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -781,12 +834,14 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float Swing = Foot.Reach*28.f*WalkAmount;
 		const float Lift = Foot.Lift*Reach*0.52f;
 		const float SideStep = Foot.Reach*Reach*TravelSide;
-		const float Down = FMath::Max(22.f, Height-Drop-Lift-AirBlend*(s?19.f:10.f));
-		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*TravelFront+AirBlend*(s?22.f:7.f),
+		// in salto: salendo la gamba davanti si raccoglie, scendendo si distendono tutte e due
+		const float Tuck = Air*(s ? 8.f+14.f*Motion.Rise : 5.f+10.f*Motion.Rise);
+		const float Down = FMath::Max(22.f, Height-Drop-Lift-Tuck);
+		const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*Reach*TravelFront+Air*(s?6.f+20.f*Motion.Rise:7.f),
 			FMath::Sqrt(Down*Down+SideStep*SideStep),44.f,43.f);
-		const float KickPose = s==1 ? EyeMotion::Gesture(In.KickPhase,0.28f)*Active : 0.f;
-		const float HipPose = FMath::Lerp(FMath::Lerp(Leg.Hip,78.f,SlideBlend),89.f,KickPose);
-		const float KneePose = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SlideBlend),-9.f,KickPose);
+		const float Boot = s==1 ? KickPose : 0.f;
+		const float HipPose = FMath::Lerp(FMath::Lerp(Leg.Hip,78.f,SlideBlend),89.f,Boot);
+		const float KneePose = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SlideBlend),-9.f,Boot);
 		const float Abduction = FMath::RadiansToDegrees(FMath::Atan2(-SideStep,Down));
 		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,90.f,SitAlpha)*(1.f-DeadAlpha),0.f,Abduction)); }
 		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(FMath::Lerp(KneePose,-90.f,SitAlpha)*(1.f-DeadAlpha),0.f,0.f)); }
@@ -795,9 +850,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		if (Wing[s] && bMesh && Holding)
 		{
 			const float Side = s==0 ? -1.f : 1.f;
-			const float Open = FMath::Max(AirBlend,RunBlend*0.68f)*Active;
+			const float Open = FMath::Max(Air,RunBlend*0.68f*Active);
 			const float Flex = FMath::Sin(Breath+0.35f*s)*3.f + Open*FMath::Sin(RingPhase*2.7f)*10.f;
-			Wing[s]->SetRelativeRotation(FRotator(Flex-15.f*SitAlpha,Side*(Flex+Open*16.f),Side*(Open*10.f-Landing*12.f)));
+			Wing[s]->SetRelativeRotation(FRotator(Flex-15.f*SitAlpha,Side*(Flex+Open*16.f),Side*(Open*10.f-Land*12.f)));
 		}
 		else if (Wing[s] && bSpider && bMesh)
 		{
@@ -806,7 +861,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		}
 		else if (Wing[s])
 		{
-			const float Open = FMath::Lerp(FMath::Clamp(SmoothSpeed / 900.f, 0.f, 0.6f),1.f,AirBlend) * (1.f - DeadAlpha);
+			const float Open = FMath::Lerp(FMath::Clamp(SmoothSpeed / 900.f, 0.f, 0.6f),1.f,Air) * (1.f - DeadAlpha);
 			const float Buzz = FMath::Sin(Time * 60.f) * 14.f * Open;
 			Wing[s]->SetRelativeRotation(FRotator(0.f, (s == 0 ? 1.f : -1.f) * (Open * 35.f), (s == 0 ? -1.f : 1.f) * (Buzz + Open * 20.f)));
 		}
@@ -814,16 +869,16 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 
 	// le spalle seguono lo sguardo; il rinculo le spinge indietro, la ricarica abbassa l'arma
 	const float AimPitch = FMath::Clamp(SmoothPitch, -70.f, 70.f) * (1.f - DeadAlpha);
-	const float Attack = FMath::Clamp(1.f-SwingT/0.45f,0.f,1.f);
-	const float Pick = FMath::SmoothStep(0.f,0.36f,Attack) - 1.22f*FMath::SmoothStep(0.36f,0.62f,Attack) + 0.22f*FMath::SmoothStep(0.62f,1.f,Attack);
-	const float Twist = ShownGun==3 ? Pick*Active*17.f : 0.f;
+	const float Pick = Arc.Pitch() / 65.f;
 	const float Weight = ShownGun==4 ? 1.24f : (ShownGun==0 ? 0.65f : 1.f);
 	const float Draw = FMath::Sin(PI*ReloadAlpha)*Active;
 	const float Drift = FMath::Sin(WalkPhase-0.42f)*WalkAmount*Weight;
 	if (AimRoot)
 	{
-		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f, Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Landing*3.f),
-			FRotator(AimPitch+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Landing*8.f, Twist+ReloadAlpha*9.f+Drift, ReloadAlpha*20.f+Draw*7.f-Sway*0.5f));
+		// (Astra) correndo senza mirare l'arma si abbassa e si mette di traverso; sul muro lo sguardo non piega il busto
+		const float Run = Motion.Run*Active*(1.f-ReloadAlpha)*((In.Flags & EyePoseFlags::Aim) ? 0.f : 1.f);
+		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+Arc.Hit*12.f-Arc.Wind*5.f, Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
+			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift, ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
 	}
 	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f + Lean * 0.5f, FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
@@ -835,7 +890,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		float Y = bHolding ? (s == 1 ? 0.f : 28.f) : 0.f;
 		if (In.bDriving) { P = 60.f; Y = s == 0 ? 15.f : -15.f; }
 		if (In.bPilot) { P = 42.f; Y = s == 0 ? -10.f : 10.f; }   // (Claude di Simo) mani sulla manetta e sulla cloche della cabina
-		if (ShownGun == 3) { P += Pick * 70.f; }
+		if (ShownGun == 3) { P += (Pick * 32.f + Arc.Hit * 24.f) * Active; Y += Twist * 0.4f; }
 		if (!In.bDriving && !In.bPilot)
 		{
 			const float Throw = EyeMotion::Gesture(In.ThrowPhase,0.37f)*Active;
@@ -849,7 +904,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 	if (ShownGun == 3 && Gun[3])
 	{
-		Gun[3]->SetRelativeRotation(FRotator(Pick * 60.f, 0.f, 0.f));
+		Gun[3]->SetRelativeRotation(FRotator(Arc.Pitch()*.48f,0.f,Arc.Wind*8.f));
 	}
 }
 
@@ -1018,7 +1073,12 @@ void FEyeAvatar::BuildRings()
 	}
 	Neck = Joint(Root, FVector(0.f, 0.f, 150.f));   // solo per il nome sopra la testa
 	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
-	Model(AimRoot, TEXT("OC_Armi"), FVector(0.f, 0.f, -30.f));
+	// Single-arm meshes share a pivot at the luminous core.
+	for (int32 K=0;K<4;++K)
+	{
+		HaloArm[K]=Joint(Core,FVector::ZeroVector);
+		Model(HaloArm[K],K%2 ? TEXT("O_ManoAperta") : TEXT("O_Mano"));
+	}
 }
 
 // (Claude di Manu) Il Fnord coi modelli (Tools/soldati_blender.py): corpo e addome di ragno, testa davanti, sei zampe,

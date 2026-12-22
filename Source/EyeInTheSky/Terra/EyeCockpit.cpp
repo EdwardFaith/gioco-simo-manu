@@ -66,6 +66,7 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 	Style = InStyle;
 	Accent = InAccent;
 	Root = NewObject<USceneComponent>(Owner);
+	Root->ComponentTags.AddUnique(TEXT("EyeSeatFrame"));
 	Root->SetupAttachment(Parent);
 	Root->SetUsingAbsoluteLocation(true);
 	Root->SetUsingAbsoluteRotation(true);

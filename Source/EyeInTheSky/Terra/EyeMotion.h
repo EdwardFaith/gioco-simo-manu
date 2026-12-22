@@ -51,4 +51,64 @@ namespace EyeMotion
 		const float Knee = -Angle((D*D-Thigh*Thigh-Shin*Shin)/(2.f*Thigh*Shin));
 		return {Hip*57.29578f,Knee*57.29578f,-(Hip+Knee)*57.29578f};
 	}
+
+	// --- (Astra) impulsi, colpo in mischia, stati del corpo (aria, muro, atterraggio) e passo a due segmenti uguali ---
+	inline float Pulse(float t,float a,float peak,float b)
+	{
+		return Ease((t-a)/(peak-a))*(1.f-Ease((t-peak)/(b-peak)));
+	}
+	inline float Follow(float current,float target,float rate,float dt)
+	{
+		return target+(current-target)*std::exp(-rate*dt);
+	}
+	struct Attack
+	{
+		float Wind,Hit,Finish;
+		explicit Attack(float remaining)
+		{
+			const float t=.42f-remaining;
+			Wind=Pulse(t,0,.115f,.197f);
+			Hit=Pulse(t,.114f,.2f,.32f);
+			Finish=Pulse(t,.195f,.28f,.42f);
+		}
+		float Pitch() const { return 49.f*Wind-31.f*Hit-41.f*Finish; }
+		float Twist() const { return -25.f*Wind+9.f*Hit+30.f*Finish; }
+	};
+	struct State
+	{
+		float Air=0, Wall=0, Landing=0, DownSpeed=0, Rise=0, Run=0;
+		bool WasAir=false;
+		void Update(float dt,float vertical,bool air,bool climbing,bool sprint)
+		{
+			const bool freefall=air && !climbing;
+			if (freefall && vertical<0) { DownSpeed=std::fmax(DownSpeed,-vertical); }
+			if (!freefall)
+			{
+				if (WasAir && !climbing) { Landing=Unit((DownSpeed-100.f)/740.f); }
+				DownSpeed=0;
+			}
+			WasAir=freefall;
+			Landing*=std::exp(-10.f*dt);
+			Air=Follow(Air,freefall?1.f:0.f,16.f,dt);
+			Rise=Follow(Rise,Unit(.5f+vertical/900.f),14.f,dt);
+			Wall=Follow(Wall,climbing?1.f:0.f,18.f,dt);
+			Run=Follow(Run,sprint && !freefall && !climbing?1.f:0.f,9.f,dt);
+		}
+	};
+	// Two equal links reach the ankle target. The supporting ankle travels
+	// backwards at ground speed; the returning ankle clears the floor.
+	struct Leg { float Hip,Knee; };
+	inline Leg Step(float phase,float amount,float run,float drop,float length)
+	{
+		const float stride=(30.f+run*10.f)*Unit(amount);
+		const float lift=std::fmax(0.f,std::cos(phase));
+		const float x=stride*std::sin(phase);
+		const float z=std::fmax(12.f,2.f*length-1.2f-drop-lift*lift*(17.f+run*13.f)*Unit(amount));
+		const float half=std::acos(Unit(std::sqrt(x*x+z*z)/(2.f*length)))*57.29578f;
+		return {std::atan2(x,z)*57.29578f+half,-2.f*half};
+	}
+	inline float CycleRate(float speed,float sprint)
+	{
+		return 6.2831853f*std::fmin(speed,1200.f)/(142.f+.21f*speed+32.f*sprint);
+	}
 }

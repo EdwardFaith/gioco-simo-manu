@@ -928,8 +928,22 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		MountRoot->SetAbsolute(true, true, true);
 		MountRoot->RegisterComponent();
 	}
-	if (bFlying) { MountRoot->SetWorldLocationAndRotation(ShipPivot - ShipQuat.RotateVector(ShipPivot) + ShipOffset, ShipQuat); }
-	else { MountRoot->SetWorldLocationAndRotation(FVector::ZeroVector, FQuat::Identity); }
+	// Mount coordinates use the construction grid. The mesh origin is LaunchStart on that grid.
+    if (bFlying && ShipMesh)
+    {
+        if (MountRoot->GetAttachParent()!=ShipMesh.Get())
+        {
+            MountRoot->SetAbsolute(false,false,false);
+            MountRoot->AttachToComponent(ShipMesh,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+            MountRoot->SetRelativeTransform(FTransform(FQuat::Identity,-LaunchStart));
+            MountTimer=0.f;
+        }
+    }
+    else
+    {
+        MountRoot->SetAbsolute(true,true,true);
+        MountRoot->SetWorldTransform(FTransform::Identity);
+    }
 	// la luce degli ugelli
 	ThrustGlow = FMath::Max(0.f, ThrustGlow - Dt * 2.5f);
 	const float Glow = bFlying ? 1.5f + 10.f * ThrustGlow : 0.6f;

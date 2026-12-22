@@ -46,7 +46,7 @@ using namespace EyeTerra;
 
 namespace
 {
-	constexpr int32 NumStreaks = 160;
+	constexpr int32 NumStreaks = 420;
 	/** Da Terra l'Occhio si vede grande cosi' (AEyeTerraSky::EyeRadius / EyeDistance). */
 	constexpr double EyeAngTan = 470000.0 / 2400000.0;
 
@@ -215,12 +215,12 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		Streaks->SetCastShadow(false);
 		Streaks->bNeverDistanceCull = true;
 		Streaks->RegisterComponent();
-		EyeAssets::ApplyNeon(Streaks, FLinearColor(0.6f, 0.8f, 1.f), 0.f);
+		EyeAssets::ApplyNeon(Streaks, FLinearColor(0.18f, 0.64f, 1.f), 0.f);
 		FRandomStream R(777);
 		for (int32 i = 0; i < NumStreaks; ++i)
 		{
 			const float Ang = R.FRandRange(0.f, 2.f * PI);
-			const float Rad = R.FRandRange(900.f, 7000.f);
+			const float Rad = R.FRandRange(2400.f, 14800.f);
 			StreakPos.Add(FVector(R.FRandRange(-30000.f, 30000.f), FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad));
 			Streaks->AddInstance(FTransform::Identity, false);
 		}
@@ -504,30 +504,36 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		}
 		else
 		{
-			Tunnel = Base->GetWarpCharge() * 0.35f;
+			Tunnel = Base->IsHyper() ? 0.74f : Base->GetWarpCharge() * 0.35f;
 		}
 	}
 	if (Streaks)
 	{
-		const bool bOn = Tunnel > 0.01f;
+		WarpBlend=FMath::FInterpTo(WarpBlend,Tunnel,Dt,Tunnel>WarpBlend?3.5f:5.f);
+  Tunnel=WarpBlend;
+  const bool bOn = Base && Tunnel > 0.01f;
 		if (Streaks->IsVisible() != bOn) { Streaks->SetVisibility(bOn); }
 		if (bOn)
 		{
 			const FVector F = Base->GetShipForward();
 			const FQuat Q = F.Rotation().Quaternion();
-			const float Speed = 30000.f + Tunnel * 220000.f;
+			const float Speed = 12000.f + Tunnel * 76000.f;
 			for (int32 i = 0; i < StreakPos.Num(); ++i)
 			{
 				FVector& Sp = StreakPos[i];
 				Sp.X -= Speed * Dt;
 				if (Sp.X < -30000.f) { Sp.X += 60000.f; }
-				const FVector Pos = Cam + Q.RotateVector(Sp);
-				Streaks->UpdateInstanceTransform(i, FTransform(Q, Pos, FVector(20.f + Tunnel * 90.f, 0.25f, 0.25f)), true, false, true);
+				const float Phase=GetWorld()->GetTimeSeconds()*0.22f+Sp.X*0.000012f;
+    const float Spiral=Tunnel*(i%2?1.f:-1.f)*Phase;
+    const FVector Offset(Sp.X,Sp.Y*FMath::Cos(Spiral)-Sp.Z*FMath::Sin(Spiral),Sp.Y*FMath::Sin(Spiral)+Sp.Z*FMath::Cos(Spiral));
+    const FVector Pos = Cam + Q.RotateVector(Offset);
+    float Width=0.07f+0.035f*(i%6);
+				Streaks->UpdateInstanceTransform(i, FTransform(Q, Pos, FVector(3.f + Tunnel * (28.f+11.f*(i%9)), Width, Width)), true, false, true);
 			}
 			Streaks->MarkRenderStateDirty();
 			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Streaks->GetMaterial(0)))
 			{
-				MID->SetScalarParameterValue(TEXT("Intensity"), 40.f * Tunnel);
+				MID->SetScalarParameterValue(TEXT("Intensity"), 12.f * Tunnel);
 			}
 		}
 	}

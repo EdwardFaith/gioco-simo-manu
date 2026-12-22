@@ -5,6 +5,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Terra/EyeMotion.h"
 
 class AActor;
 class USceneComponent;
@@ -25,6 +26,8 @@ struct FEyeAvatarIn
 	/** cm/s sul piano */
 	float Speed = 0.f;
 	bool bAir = false;
+	float Vertical=0.f, WallYaw=0.f, Reach=35.f, TravelYaw=0.f;
+	bool bWall=false, bKick=false, bSlide=false;
 	int32 Gun = 1;
 	/** EyePoseFlags */
 	uint8 Flags = 0;
@@ -103,7 +106,6 @@ private:
 	bool bShownHidden = false;
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
-	float AirBlend = 0.f, Landing = 0.f;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
 	float Kick = 0.f, SwingT = 0.f;
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;
@@ -117,4 +119,8 @@ private:
 	USceneComponent* Elbow[2] = { nullptr, nullptr };   // il gomito del soldato rosso
 	USceneComponent* SpiderLeg[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 	bool bSpider = false;
+	EyeMotion::State Motion;
+	float WingBeat=0.f, ClimbAngle=0.f, FootKick=0.f;
+	bool bKicking=false;
+	USceneComponent* HaloArm[4]={nullptr,nullptr,nullptr,nullptr};
 };

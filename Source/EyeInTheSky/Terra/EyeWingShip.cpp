@@ -460,8 +460,16 @@ void AEyeWingShip::TickLocal(float Dt)
 	}
 	else
 	{
-		if (bComing)
-		{
+		if (ActorHasTag(TEXT("DeckParked")) && !bComing)
+        {
+            if (Engine) { Engine->SetIntensity(0.f); }
+            ApplyTransform();
+            SendNet(Dt,false);
+            return;
+        }
+        if (bComing)
+        {
+            Tags.Remove(TEXT("DeckParked"));
 			// chiamata: scende dal cielo e rallenta arrivando
 			const float D = FVector::Dist(Pos, Goal);
 			Pos = FMath::VInterpConstantTo(Pos, Goal, Dt, FMath::Clamp(D * 1.2f, 600.f, 30000.f));
@@ -524,6 +532,21 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	auto Down = [PC](const FKey& K) { return PC && PC->IsInputKeyDown(K); };
 	auto Hit = [PC](const FKey& K) { return PC && PC->WasInputKeyJustPressed(K); };
 	const bool bMenu = Me->IsInMenu();
+    if (AlignCap>=0)
+    {
+        AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
+        AlignWait-=Dt;
+        if (!Fleet || AlignWait<=0 || Fleet->FindCapitalNear(Pos,15000.f)!=AlignCap || Hit(EKeys::X))
+        {
+            AlignCap=INDEX_NONE;
+            Me->ShowMessage(TEXT("Avvicinamento interrotto"),1.8f);
+        }
+        else
+        {
+            if (Fleet->IsDeckReady(AlignCap)) { AlignCap=INDEX_NONE; StandUp(Me); }
+            return;
+        }
+    }
 	if (!bMenu && PilotTime > 0.5f && Hit(EKeys::F))
 	{
 		// (Claude di Manu) vicino alla nave-casa si rientra nell'hangar dal portellone; sul pianeta si ATTERRA davvero
@@ -813,14 +836,14 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	bHelmInit = false;
 	bComing = false;
 	Pilot = By;
-	PilotTime = 0.f;
+	Tags.Remove(TEXT("DeckParked")); AlignCap=INDEX_NONE; PilotTime = 0.f;
 	Throttle = 0.f;
 	TakeOff();   // se era posata, i blocchi tornano nave
 	By->CloseMenu();
 	By->SetRiding(true);
 	By->Teleport(LocalToWorld(HelmLocal()));
 	By->SetView(Rot.Yaw, 0.f);
-	By->ShowMessage(TEXT("LA TUA NAVE: MOUSE PRUA, ALT GUARDA INTORNO, W/S SPINTA, A/D ROLLIO, SPAZIO/CTRL SU-GIU', SHIFT POSTBRUCIATORE, J IPERVELOCITA' (MUSO SU UN PIANETA: SI VIAGGIA), CLIC CANNONI, Q/E BORDATE, V VISTA, P AUTOPILOTA, U TORNA NELL'HANGAR, F O L ATTERRA (TUTTI I COMANDI: ESC > COMANDI)"), 7.f, true);
+	By->ShowMessage(TEXT("NAVETTA   |   [W/S] SPINTA   |   [V] VISTA   |   [U] TORNA NELL'HANGAR   |   [ALT GR] COMANDI"), 3.5f, false);
 	Sfx(this, TEXT("ship_launch"), Pos, 0.8f, 1.2f);
 	SendNet(0.f, true);
 }
@@ -1102,6 +1125,23 @@ void AEyeWingShip::Footprint(TArray<EyeLanding::FColumn>& Out) const
 
 void AEyeWingShip::StartLanding(AEyeSurvivor* By)
 {
+    if (By)
+    {
+        AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
+        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,15000.f) : INDEX_NONE;
+        if (Cap>=0)
+        {
+            Throttle=0.f; Vel=FVector::ZeroVector; bAutopilot=false; bHyper=false;
+            if (Fleet->IsDeckReady(Cap)) { StandUp(By); }
+            else
+            {
+                AlignCap=Cap; AlignWait=15.f;
+                By->ShowMessage(TEXT("Allineamento al ponte   |   [X] Annulla"),4.f,true);
+            }
+            return;
+        }
+        if (AEyeTerraSpace* Space=AEyeTerraSpace::Get(this); Space && Space->HasNearbyDeck(Pos)) { StandUp(By); return; }
+    }
 	if (AEyeTerraSpace::InOrbit(this))
 	{
 		if (By) { By->ShowMessage(TEXT("IN ORBITA NON SI ATTERRA: SCENDI SOTTO I 2,5 KM (CTRL)"), 2.5f, true); }

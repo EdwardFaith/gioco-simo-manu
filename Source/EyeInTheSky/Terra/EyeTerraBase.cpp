@@ -1465,7 +1465,8 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 	O.Timer -= Dt;
 	const FVector Gun = O.Head->GetComponentLocation();
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (O.Timer <= -0.5f)
+	const int32 TeamId = GetShipFaction();
+	if (O.Timer <= -0.25f || (O.Target.IsValid() && O.Timer <= 0.f))
 	{
 		// un bersaglio ogni mezzo secondo: il piu' vicino che ti e' ostile
 		O.Timer = 0.f;
@@ -1473,19 +1474,28 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 		float BestD = bHeavy ? 5200.f : 3500.f;
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 		{
-			if (It->IsDead() || !It->IsHostile()) { continue; }
+			if (It->IsDead() || (It->GetSoldierFaction() >= 0 ? It->GetSoldierFaction() == TeamId : !It->IsHostile())) { continue; }
 			const float D = FVector::Dist(It->GetCenter(), Gun);
 			if (D < BestD && W && W->LineOfSight(Gun, It->GetCenter())) { BestD = D; Best = *It; }
+		}
+		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead() || It->GetFaction() == TeamId) { continue; }
+			const FVector Chest = It->GetActorLocation() + FVector(0,0,95);
+			const float Dist = FVector::Dist(Chest,Gun);
+			if (Dist < BestD && W && W->LineOfSight(Gun,Chest)) { BestD = Dist; Best = *It; }
 		}
 		O.Target = Best;
 	}
 	AEyeTerraEnemy* T = Cast<AEyeTerraEnemy>(O.Target.Get());
-	if (!T || T->IsDead())
+	AEyeSurvivor* Pilot = Cast<AEyeSurvivor>(O.Target.Get());
+	if ((!T || T->IsDead()) && (!Pilot || Pilot->IsDead() || Pilot->GetFaction() == TeamId))
 	{
 		O.Head->SetRelativeRotation(FRotator(0.f, Time * 20.f, 0.f));
 		return;
 	}
-	const FVector To = (T->GetCenter() - Gun).GetSafeNormal();
+	const FVector AimPoint = T ? T->GetCenter() : Pilot->GetActorLocation() + FVector(0,0,95);
+	const FVector To = (AimPoint - Gun).GetSafeNormal();
 	const FRotator Want = To.Rotation() - FRotator(0.f, O.Yaw, 0.f);
 	O.Head->SetRelativeRotation(FMath::RInterpTo(O.Head->GetRelativeRotation(), FRotator(Want.Pitch, Want.Yaw, 0.f), Dt, bHeavy ? 4.f : 8.f));
 	// spara solo quando la canna e' (quasi) sul bersaglio
@@ -1498,7 +1508,7 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 		const FVector Muzzle = Gun + O.Head->GetForwardVector() * (bHeavy ? 140.f : 104.f) + O.Head->GetRightVector() * Side;
 		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
 		{
-			D->FireBullet(Muzzle, FMath::VRandCone(To, FMath::DegreesToRadians(bHeavy ? 0.9f : 1.5f)) * (bHeavy ? 8000.f : 6000.f), bHeavy ? 38.f : 20.f, this, FLinearColor(1.f, 0.85f, 0.3f));
+			D->FireBullet(Muzzle, FMath::VRandCone(To, FMath::DegreesToRadians(bHeavy ? 0.9f : 1.5f)) * (bHeavy ? 8000.f : 6000.f), bHeavy ? 38.f : 20.f, this, FLinearColor(1.f, 0.85f, 0.3f), 0.f, TeamId);
 		}
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), bHeavy ? 50000.f : 30000.f, bHeavy ? 1100.f : 800.f, 0.05f); }
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_rifle"), Muzzle, bHeavy ? 0.8f : 0.6f, bHeavy ? 0.75f : 1.2f, bHeavy ? 16000.f : 12000.f); }
@@ -1906,7 +1916,15 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 	bSummoned = false;
 	WarpTime = -1.f;
 	WarpCharge = 0.f;
-	if (ShipMesh) { ShipMesh->DestroyComponent(); ShipMesh = nullptr; }
+	if (MountRoot && ShipMesh && MountRoot->GetAttachParent()==ShipMesh.Get())
+    {
+        MountRoot->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+        MountRoot->SetAbsolute(true,true,true);
+        MountRoot->AttachToComponent(RootComponent,FAttachmentTransformRules::KeepWorldTransform);
+        MountRoot->SetWorldTransform(FTransform::Identity);
+        MountTimer=0.f;
+    }
+    if (ShipMesh) { ShipMesh->DestroyComponent(); ShipMesh = nullptr; }
 	if (EngineLight) { EngineLight->DestroyComponent(); EngineLight = nullptr; }
 	for (UPointLightComponent* L : ShipLights)
 	{
@@ -2417,7 +2435,16 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	GetShipCabin(Cab, Look);
 	if (Me && LaunchTime > 1.5f && !Me->IsInMenu())
 	{
-		if (bSeated && R == Me && Hit(EKeys::F))
+		if (bSeated && R==Me && (Hit(EKeys::F) || Hit(EKeys::L)))
+        {
+            if (AEyeTerraSpace* Region=AEyeTerraSpace::Get(this); Region && Region->TryBridge(Me,this))
+            {
+                bLanding=false; bLandSeek=false; bAutopilot=false; bHyper=false;
+                FlySpeed=0.f; ShipVel=FVector::ZeroVector;
+                return;
+            }
+        }
+        if (bSeated && R == Me && Hit(EKeys::F))
 		{
 			StandUp(Me);
 		}
@@ -3129,8 +3156,6 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			FPlatformMisc::RequestExit(false);
 		}
 	}
-	UpdateMountModels(Dt);   // (Claude di Simo) i modelli veri di cannoni, laser e propulsori
-	UpdateShipLook(Dt);      // (Claude di Manu) i modelli della nave compatta (occhio, ali, anelli, zampe, navetta)
 	if (BrokenLoadTimer > 0.f && Objects.Num() > 0 && (BrokenLoadTimer -= Dt) <= 0.f) { LoadBrokenObjects(); }   // (Claude di Simo) i pezzi rotti della partita prima
 	for (FEyeBaseObject& O : Objects)
 	{
@@ -3251,6 +3276,9 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 
 	UpdateEditor(Dt);
 	UpdateLaunch(Dt);
+	// dopo il volo: i modelli seguono la nave senza restare indietro di un fotogramma (Astra)
+	UpdateMountModels(Dt);   // (Claude di Simo) i modelli veri di cannoni, laser e propulsori
+	UpdateShipLook(Dt);      // (Claude di Manu) i modelli della nave compatta (occhio, ali, anelli, zampe, navetta)
 	UpdateCockpit(Dt);
 	if (!bFlying)
 	{

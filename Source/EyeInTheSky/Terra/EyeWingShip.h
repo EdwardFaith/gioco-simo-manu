@@ -170,7 +170,7 @@ private:
 	bool bHelmInit = false;
 	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
 	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
-	bool bCockpitView = false; // (Claude di Simo) V
+	bool bCockpitView = true; // (Claude di Simo) V
 	FEyeCockpit Cockpit;
 	bool bAutopilot = false;   // (Claude di Simo) P: tiene rotta e velocita'
 	float BroadsideReady = 0.f;
@@ -180,6 +180,8 @@ private:
 	float JumpHold = 0.f;      // muso sul pianeta in ipervelocita' (2 s = si parte)
 	int32 JumpHint = -1;
 	float Time = 0.f;
+	float AlignWait = 0.f;
+	int32 AlignCap = INDEX_NONE;
 	float PilotTime = 0.f;
 	float GunReady = 0.f;
 	int32 GunSide = 0;

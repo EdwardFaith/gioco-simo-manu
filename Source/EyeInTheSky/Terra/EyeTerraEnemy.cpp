@@ -1,4 +1,6 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeRoadRules.h"
+#include "Space/EyeSpacePirates.h"
 #include "Terra/EyeMotion.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Terra/EyeBlocks.h"
@@ -869,6 +871,8 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		return;
 	}
 	bDead = true;
+    if (auto* Ship=Cast<AEyeSpacePirateShip>(GetOwner()); Ship && !Ship->IsFriendly())
+    { Ship->OnCrewDied(nullptr,Killer); }
 	DeadTime = 0.f;
 	FallDir = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
 	if (FallDir.IsNearlyZero()) { FallDir = -GetActorForwardVector(); }
@@ -1158,7 +1162,7 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	{
 		const FVector TP = T->GetActorLocation();
 		const float D = FVector::Dist(Me, TP);
-		bSee = D < (bMarksman ? 13000.f : 6500.f) && CanSee(T);
+		bSee = D < (ActorHasTag(TEXT("RoofScout")) ? 14500.f : (bMarksman ? 13000.f : 6500.f)) && CanSee(T);
 		UnseenTime = bSee ? 0.f : UnseenTime + Dt;
 		if (bSee)
 		{
@@ -1175,7 +1179,45 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	{
 		bAlerted = false;   // nessuno da combattere: si torna a casa
 	}
-	const FVector ToLast = LastSeen - Me;
+	// A marksman has to reacquire a moving or concealed target before firing.
+    if (ActorHasTag(TEXT("RoofScout")))
+    {
+        ThinkPost(Dt,Me,T,bSee);
+        FireTimer=FMath::Max(0.f,FireTimer-Dt);
+        if (!T || !bSee || DownTime>0.f || Weapon==INDEX_NONE || Parts[Weapon].bDetached)
+        {
+            BurstTimer=0.f;
+            return;
+        }
+        const FVector Origin=GetHeadLocation()-FVector(0,0,9);
+        const FVector Aim=EyeOf(T)-FVector(0,0,32);
+        const float Error=FRotator::NormalizeAxis((Aim-Origin).Rotation().Yaw-Yaw);
+        Yaw+=FMath::Clamp(Error,-105.f*Dt,105.f*Dt);
+        if (FireTimer>0 || FMath::Abs(Error)>5.f) { BurstTimer=0; return; }
+        const AEyeVoxelWorld* Map=AEyeVoxelWorld::Get(this);
+        if (!Map || !Map->LineOfSight(Origin,Aim)) { BurstTimer=0; return; }
+        const FLinearColor Tint=GetSoldierFaction()==2 ? FLinearColor(.42f,1,.1f) :
+            GetSoldierFaction()==1 ? FLinearColor(1,.75f,.15f) : FLinearColor(1,.07f,.03f);
+        const float Before=BurstTimer;
+        BurstTimer=EyeRoadRules::Lock(BurstTimer,Dt,bSee,FMath::Abs(Error)<=5.f);
+        if (FMath::FloorToInt(Before*10)!=FMath::FloorToInt(BurstTimer*10))
+        {
+            if (AEyeTerraFX* Flash=AEyeTerraFX::Get(this)) { Flash->Beam(Origin,Aim,Tint,1.f+BurstTimer,.115f); }
+        }
+        if (BurstTimer>=EyeRoadRules::Warning)
+        {
+            const FVector Shot=(Aim-Origin+T->GetVelocity().GetClampedToMaxSize(750)*(.65f*FVector::Dist(Aim,Origin)/18000.f)).GetSafeNormal();
+            if (AEyeTerraDirector* Dir=AEyeTerraDirector::Get(this))
+            {
+                Dir->FireBullet(Origin,FMath::VRandCone(Shot,.0025f)*18000.f,27.f,this,Tint,0.f,GetSoldierFaction());
+                if (UEyeSfx* Audio=UEyeSfx::Get(this)) { Audio->Play(TEXT("shot_enemy"),Origin,1.f,.72f,20000.f); }
+            }
+            BurstTimer=0;
+            FireTimer=FMath::FRandRange(2.6f,4.2f);
+        }
+        return;
+    }
+    const FVector ToLast = LastSeen - Me;
 	const float DistLast = FVector(ToLast.X, ToLast.Y, 0).Size();
 
 	if (Kind == EEyeEnemyKind::Mourner)
@@ -1335,6 +1377,7 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 				BurstTimer = 0.f;
 			}
 		}
+		if (!bSee) { BurstLeft=0; }
 		if (BurstLeft > 0 && T)
 		{
 			BurstTimer -= Dt;
@@ -1747,9 +1790,16 @@ void AEyeTerraEnemy::Move(float Dt)
 	bClimbing = false;
 	if (R.bHitWall && !bDown && WishSpeed > 0.f)
 	{
-		if (Kind == EEyeEnemyKind::Spider)
+		if (Kind == EEyeEnemyKind::Spider || (GetSoldierFaction()==2 && !bCrawling))
 		{
 			bClimbing = true;
+			const FVector Approach=WishDir.GetSafeNormal2D();
+			WallHeading=FMath::RoundToFloat(float(Approach.Rotation().Yaw)/90.f)*90.f;
+			FIntVector Cell; FVector Contact, N; float Distance=0.f;
+			if (W->Raycast(Feet+FVector(0,0,Half.Z*.7f),Approach,Half.X+65.f,Cell,Contact,N,Distance) && !N.IsNearlyZero() && FMath::Abs(N.Z)<.4f)
+			{
+				WallHeading=(-N).Rotation().Yaw;
+			}
 		}
 		else if (R.bGround || bGround)
 		{
@@ -1768,7 +1818,8 @@ void AEyeTerraEnemy::Move(float Dt)
 
 void AEyeTerraEnemy::Animate(float Dt)
 {
-	const float HS = FVector(Vel.X, Vel.Y, 0.f).Size();
+	const float HS = bClimbing ? float(Vel.Size()) : float(Vel.Size2D());
+	WallBlend=EyeMotion::Follow(WallBlend,bClimbing && !bDead && DownTime<=0.f ? 1.f : 0.f,18.f,Dt);
 	if (Kind == EEyeEnemyKind::Spider)
 	{
 		WalkPhase += HS * Dt * 0.025f;
@@ -1780,7 +1831,11 @@ void AEyeTerraEnemy::Animate(float Dt)
 		WalkPhase += Dt*PI*FMath::Min(HS/FMath::Max(2.f*Span,1.f),8.f);
 	}
 	AnimMove = FMath::FInterpTo(AnimMove, FMath::Clamp(HS / 300.f, 0.f, 1.2f), Dt, 6.f);
-	if (!bDead && HS > 50.f && !IsCelestial())
+	if (bClimbing && !bDead && !IsCelestial())
+	{
+		Yaw+=FRotator::NormalizeAxis(WallHeading-Yaw)*(1.f-FMath::Exp(-16.f*Dt));
+	}
+	else if (!bDead && HS > 50.f && !IsCelestial())
 	{
 		const float MoveYaw = FMath::RadiansToDegrees(FMath::Atan2(Vel.Y, Vel.X));
 		const bool bFaceTarget = bAlerted && bArmed && (Kind == EEyeEnemyKind::Raider || IsHuman());
@@ -1807,7 +1862,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 		FallAngle = FMath::FInterpTo(FallAngle, bCrawling ? 82.f : 0.f, Dt, 6.f);
 	}
 	BodyPitch = -FallAngle;
-	if (bClimbing) { BodyPitch = 70.f; }
+	BodyPitch = FMath::Lerp(BodyPitch, 90.f, WallBlend);
 	const float Flinch = bDead ? 0.f : EyeMotion::Gesture(1.f-FlinchTime/0.18f,0.2f);
 	BodyPitch += Flinch*10.f;
 	if (IsCelestial())
@@ -1817,11 +1872,16 @@ void AEyeTerraEnemy::Animate(float Dt)
 	else
 	{
 		const float RelYaw = (bDead || DownTime > 0.f) ? FRotator::NormalizeAxis(FallDir.Rotation().Yaw - Yaw) : 0.f;
-		const bool bSkitter = Kind==EEyeEnemyKind::Spider && !bDead && !bClimbing && DownTime<=0.f;
-		const float PivotZ = Kind==EEyeEnemyKind::Spider ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle))*20.f;
+		const bool bSpiderKind = Kind == EEyeEnemyKind::Spider;
+		const bool bSkitter = bSpiderKind && !bDead && !bClimbing && DownTime<=0.f;
+		const float PivotZ = bSpiderKind ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle))*20.f;
 		const float Bounce = bSkitter ? 2.4f*AnimMove*FMath::Cos(2.f*WalkPhase)-4.f*Flinch : 0.f;
 		const float Bank = bSkitter ? 3.2f*AnimMove*FMath::Sin(WalkPhase) : 0.f;
-		Body->SetRelativeLocationAndRotation(FVector(0,0,PivotZ+Bounce),FRotator(BodyPitch,RelYaw,Bank));
+		const FQuat BodyQ = FRotator(BodyPitch,RelYaw,Bank).Quaternion();
+		// (Astra) sul muro il corpo si appoggia alla parete girando attorno al centro
+		const FVector Center(0.f,0.f,bSpiderKind ? Half.Z : 78.f);
+		const FVector Anchor = Center-BodyQ.RotateVector(Center)+FVector(Half.X-Center.Z,0.f,0.f);
+		Body->SetRelativeLocationAndRotation(FMath::Lerp(FVector(0.f,0.f,PivotZ+Bounce),Anchor,WallBlend),BodyQ);
 	}
 
 	const float T = GetWorld()->GetTimeSeconds();
@@ -2064,7 +2124,87 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		TickRemote(FMath::Min(DeltaSeconds, 0.1f));
 		return;
 	}
-	if (EyeNet::IsNet(this)) { WriteNet(); }
+	if (AEyeSpacePirateShip* Ship=Cast<AEyeSpacePirateShip>(GetOwner()))
+    {
+        const float Frame=FMath::Min(DeltaSeconds,.05f);
+        if (bDead)
+        {
+            DeadTime+=Frame;
+            Animate(Frame);
+            if (DeadTime>10.f) { Destroy(); }
+            return;
+        }
+        if (GetSoldierFaction()!=Ship->GetFaction()) { MakeSoldier(Ship->GetFaction(),false); }
+        FlinchTime=FMath::Max(0.f,FlinchTime-Frame);
+        DownTime=FMath::Max(0.f,DownTime-Frame);
+        FireTimer-=Frame; TargetTimer-=Frame;
+        const FVector Origin=Ship->DeckPoint(Post.X,Post.Y);
+        const FVector SightOrigin=Origin+FVector(0,0,143);
+        auto Visible=[&](AEyeSurvivor* S)
+        {
+            if (!S || S->IsDead() || S->IsRiding() || S->GetFaction()==Ship->GetFaction() ||
+                !Ship->ContainsFeet(S->GetActorLocation()) || S->IsCloaked()) { return false; }
+            const FVector Aim=S->GetActorLocation()+FVector(0,0,116);
+            const double Gap=FVector::Dist(Aim,SightOrigin);
+            if (Gap>3100) { return false; }
+            const int32 Count=FMath::CeilToInt(Gap/18.);
+            for (int32 J=1;J<Count;++J)
+            {
+                if (Ship->HitsHull(FMath::Lerp(SightOrigin,Aim,double(J)/Count))) { return false; }
+            }
+            return true;
+        };
+        if (TargetTimer<=0)
+        {
+            TargetTimer=.24f;
+            TArray<AEyeSurvivor*> Players;
+            EyeNet::Survivors(this,Players);
+            float Best=3200;
+            AEyeSurvivor* Pick=nullptr;
+            for (auto* S:Players)
+            {
+                if (!Visible(S)) { continue; }
+                const float Gap=FVector::Dist(S->GetActorLocation(),Origin);
+                if (Gap<Best) { Pick=S; Best=Gap; }
+            }
+            if (Target.Get()!=Pick) { FireTimer=.85f; BurstLeft=0; }
+            Target=Pick;
+        }
+        auto* Threat=Cast<AEyeSurvivor>(Target.Get());
+        bAlerted=Threat!=nullptr;
+        if (Threat) { LastSeen=Threat->GetActorLocation(); }
+        const float Phase=GetWorld()->GetTimeSeconds()*.64f+GetUniqueID()%31;
+        FVector Goal=Home+FVector(FMath::Sin(Phase)*3.6,FMath::Cos(Phase*.75f)*1.6,0);
+        if (Threat)
+        {
+            const FVector Delta=(Ship->ToShip(LastSeen)-Post).GetSafeNormal2D();
+            Goal=FVector::Dist2D(LastSeen,Origin)>950 ? Post+Delta*3. : Post;
+        }
+        const FVector Direction=(Goal-Post).GetSafeNormal2D();
+        const FVector Step=Direction*(Frame*(Threat?4.8f:2.f));
+        if (DownTime<=0 && FlinchTime<=0 && FVector::Dist2D(Goal,Post)>.22f)
+        {
+            const FVector Next=Post+Step;
+            if (Ship->IsWalkable(Next.X,Next.Y) && Ship->IsWalkable(Next.X+.55*Direction.X,Next.Y+.55*Direction.Y))
+            { Post=Next; }
+        }
+        const FVector Feet=Ship->DeckPoint(Post.X,Post.Y);
+        Vel=(Feet-Origin)/FMath::Max(.001f,Frame);
+        const FVector Look=Threat?LastSeen-Feet:Vel;
+        if (Look.SizeSquared2D()>1) { Yaw=FMath::FixedTurn(Yaw,Look.Rotation().Yaw,300.f*Frame); }
+        SetActorLocationAndRotation(Feet,FRotator(0,Yaw,0));
+        if (Threat && FireTimer<=0 && DownTime<=0 && FlinchTime<=0 && Visible(Threat) &&
+            FVector::DotProduct(GetActorForwardVector(),Look.GetSafeNormal2D())>.94)
+        {
+            if (BurstLeft<=0) { BurstLeft=3; }
+            FireBurstShot(Threat);
+            FireTimer=--BurstLeft>0?.16f:FMath::FRandRange(1.7f,2.7f);
+        }
+        Animate(Frame);
+        if (EyeNet::IsNet(this)) { WriteNet(); }
+        return;
+    }
+    if (EyeNet::IsNet(this)) { WriteNet(); }
 	// i lontani pensano piu' di rado (vedi in fondo): il loro passo di tempo e' piu' lungo
 	const float Dt = FMath::Min(DeltaSeconds, PrimaryActorTick.TickInterval > 0.f ? 0.25f : 0.05f);
 	// il giocatore a cui badare: in rete il piu' vicino (gli alleati: chi li ha reclutati)
@@ -2590,7 +2730,17 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	}
 	const FVector Me = GetActorLocation();
 	AActor* Best = nullptr;
-	float BestD = bMarksman ? 12000.f : (Team == EyeTeam::Allies ? 5000.f : 6500.f);
+	// (Astra) chi ha un posto preciso (vedette sui tetti, unita' sul campo) sceglie solo bersagli che vede davvero
+	const bool Roof = ActorHasTag(TEXT("RoofScout"));
+	const bool Tactical = Roof || ActorHasTag(TEXT("FieldUnit"));
+	const float Range = Roof ? 14500.f : (bMarksman ? 12000.f : 6500.f);
+	float BestD = Team == EyeTeam::Allies && !Roof && !bMarksman ? 5000.f : Range;
+	auto Eligible = [&](AActor* Candidate, float Score)
+	{
+		if (Score >= BestD) { return false; }
+		if (!Tactical) { return true; }
+		return FVector::DistSquared(Me, Candidate->GetActorLocation()) < FMath::Square(Range) && CanSee(Candidate);
+	};
 	// i giocatori sono il bersaglio preferito; in rete TUTTI, ognuno con la sua fazione (GUERRA CONDIVISA)
 	TArray<AEyeSurvivor*> Players;
 	if (EyeNet::IsNet(this)) { EyeNet::Survivors(this, Players); }
@@ -2599,14 +2749,14 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	{
 		if (!Pl || Pl->IsDead() || Pl->IsSafeFromEnemies() || !IsHostileTo(Pl)) { continue; }   // (Edward) nell'hangar non ti vedono; (Simo) neanche negli altri editor e sul pianeta di casa
 		const float D = FVector::Dist(Me, Pl->GetActorLocation()) * 0.75f * (Pl == Target.Get() ? 0.8f : 1.f);   // (Claude di Manu) non cambiano bersaglio a ogni passo
-		if (D < BestD) { BestD = D; Best = Pl; }
+		if (Eligible(Pl,D)) { BestD = D; Best = Pl; }
 	}
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
 		AEyeTerraEnemy* O = *It;
 		if (O == this || !IsEnemyOf(O)) { continue; }
 		const float D = FVector::Dist(Me, O->GetActorLocation()) * (O == Target.Get() ? 0.8f : 1.f);
-		if (D < BestD) { BestD = D; Best = O; }
+		if (Eligible(O,D)) { BestD = D; Best = O; }
 	}
 	// i carri degli eserciti nemici (un po' meno attraenti di un uomo: non si buca la corazza col fucile)
 	if (IsHuman() || IsSkull())
@@ -2615,10 +2765,15 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 		{
 			if (!It->IsArmy() || !It->IsArmyEnemyOf(Team, bHostileToPlayer)) { continue; }
 			const float D = FVector::Dist(Me, It->GetActorLocation()) * 1.4f;
-			if (D < BestD) { BestD = D; Best = *It; }
+			if (Eligible(*It,D)) { BestD = D; Best = *It; }
 		}
 	}
-	if (Best != Target.Get()) { ScopeTime = 0.f; BurstLeft = 0; }
+	if (Best != Target.Get())
+	{
+		ScopeTime = 0.f;
+		BurstLeft = 0;
+		if (Roof) { BurstTimer = 0.f; }
+	}
 	Target = Best;
 	if (Best && !Cast<AEyeSurvivor>(Best) && !bAlerted && Team != EyeTeam::Monsters && Kind != EEyeEnemyKind::Mourner && BestD < 3500.f)
 	{
@@ -2996,6 +3151,7 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	bAlerted = (Net.Flags & 16) != 0;
 	bCrawling = (Net.Flags & 4) != 0;
 	bClimbing = (Net.Flags & 8) != 0;
+	if (bClimbing) { WallHeading=Net.Yaw; }
 	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
 	MoveState.bGround = FMath::Abs(Vel.Z) < 150.f;
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
@@ -3171,7 +3327,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 		P.Pivot->GetChildrenComponents(false, Ch);
 		for (USceneComponent* C : Ch) { if (C && C->ComponentHasTag(TEXT("EyeModel"))) { C->DestroyComponent(); } }
 	}
-	ModelRings.Reset(); ModelWings.Reset(); ModelLegs.Reset();
+	ModelRings.Reset(); ModelWings.Reset(); ModelLegs.Reset(); ModelHaloArms.Reset();
 	bModelBody = true;
 	// i cubetti restano (nascosti) per i colpi e i buchi
 	for (const FEyeBodyPart& P : Parts)
@@ -3208,12 +3364,14 @@ void AEyeTerraEnemy::ApplyModelBody()
 			if (UStaticMeshComponent* W = ModelOn(Torso, s > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS"), FVector(-20.f, s * 24.f, 42.f))) { ModelWings.Add(W); }
 			if (UStaticMeshComponent* W = ModelOn(Torso, s > 0 ? TEXT("O_AlaBassaD") : TEXT("O_AlaBassaS"), FVector(-20.f, s * 24.f, 14.f))) { ModelWings.Add(W); }
 		}
-		if (Weapon != INDEX_NONE)
+		for (int32 k=0;k<4;++k)
 		{
-			ModelOn(Weapon, TEXT("O_Armi"), FVector(-22.f, -12.f, -8.f));
-			ModelOn(Weapon, bMarksman ? TEXT("AO_Cecchino") : GunsN[1][bBig ? 1 : 0], FVector(-6.f, -3.f, -4.f));
+			if (UStaticMeshComponent* Hand=ModelOn(Torso,k%2 ? TEXT("O_ManoAperta") : TEXT("O_Mano"),FVector(0,0,22)))
+			{
+				ModelHaloArms.Add(Hand);
+			}
 		}
-		else { ModelOn(Torso, TEXT("O_Armi"), FVector(0.f, 0.f, 22.f)); }
+		if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AO_Cecchino") : GunsN[1][bBig ? 1 : 0], FVector(-6.f, -3.f, -4.f)); }
 	}
 	else if (F == 2)
 	{
@@ -3265,10 +3423,23 @@ void AEyeTerraEnemy::ApplyModelBody()
 
 void AEyeTerraEnemy::TickModelBody(float Dt)
 {
-	ModelSpeed = FMath::Lerp(ModelSpeed, float(Vel.Size2D()), 1.f-FMath::Exp(-9.f*Dt));
+	ModelSpeed = FMath::Lerp(ModelSpeed, bClimbing ? float(Vel.Size()) : float(Vel.Size2D()), 1.f-FMath::Exp(-9.f*Dt));
 	const float Run = FMath::Clamp(ModelSpeed / 350.f, 0.f, 1.f);
 	WingPhase = FMath::Fmod(WingPhase + Dt*(2.f+Run*5.f), 2.f*PI);
 	// gli anelli d'oro: girano piu' forte quando corre o spara
+	WingClock=FMath::Fmod(WingClock+Dt*(2.5f+Run*5.f+(bAlerted?1.f:0.f)),10.f*PI);
+	static const float BaseArm[4]={-12.f,-48.f,192.f,228.f};
+	for (int32 j=0;j<ModelHaloArms.Num() && j<4;++j)
+	{
+		if (USceneComponent* Arm=ModelHaloArms[j].Get())
+		{
+			const float Hand=j<2 ? 1.f:-1.f;
+			const float Fan=FMath::Sin(WingClock*.6f+j*.7f)*7.f;
+			const float Guard=(bAlerted && !bDead ? 24.f:0.f)+(FlinchTime>0.f?-12.f:0.f);
+			const float Sweep=Hand*(FMath::Sin(WalkPhase+j)*Run*14.f-Guard);
+			Arm->SetRelativeRotation(FRotator(0,Sweep,0).Quaternion()*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(BaseArm[j]+Fan)));
+		}
+	}
 	const float RingSpd = 0.6f + Run * 1.6f + (bAlerted ? 0.8f : 0.f);
 	for (int32 k = 0; k < ModelRings.Num(); ++k)
 	{
@@ -3309,7 +3480,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 		if (!Z) { continue; }
 		const int32 s = i < 3 ? -1 : 1, k = i % 3;
 		const float P = WalkPhase + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
-		const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * 15.f * Amp;
+		const float Sw = FMath::Sin(P) * (14.f + 9.f * WallBlend) * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (15.f + 13.f * WallBlend) * Amp;
 		Z->SetRelativeRotation(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f));
 	}
 	// i pezzi staccati: volano, girano, cadono e restano a terra
