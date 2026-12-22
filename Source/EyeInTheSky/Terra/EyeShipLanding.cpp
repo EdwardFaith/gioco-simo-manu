@@ -6,6 +6,9 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeSolid.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
 #include "Engine/DamageEvents.h"
 #include "GameFramework/Pawn.h"
@@ -190,4 +193,171 @@ bool AEyeTerraBase::CrushLanding(const FIntVector& Off)
 	EyeLanding::Touchdown(this, FVector(Center.X, Center.Y, (LandPadZ + 1) * VoxelSize), Span * 0.6f);
 	LandPadZ = INT_MIN;
 	return false;
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) DOVE POSARSI, E COSA FARE SE NON CI SI RIESCE
+// ----------------------------------------------------------------------
+bool AEyeTerraBase::FindLandingSpot(const FVector& Near, float MinDist, FVector& Out) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	const int32 MyPlanet = PlanetAtWorld(Near.X);
+	float BestCost = 1e30f;
+	for (int32 Ring = 0; Ring <= 24; ++Ring)
+	{
+		const double Rad = MinDist + Ring * 1200.0;
+		if (Rad * 0.004 > BestCost) { break; }   // piu' lontano non puo' piu' vincere
+		const int32 N = Ring == 0 && MinDist < 1.f ? 1 : 16;
+		for (int32 a = 0; a < N; ++a)
+		{
+			const double Ang = (a + (Ring % 2) * 0.5) * (2.0 * UE_DOUBLE_PI / N);
+			const FVector P = Near + FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.0);
+			if (PlanetAtWorld(P.X) != MyPlanet) { continue; }
+			// nove punti sotto la nave: niente mare, poco dislivello, niente palazzi
+			int32 Lo = INT_MAX, Hi = INT_MIN, Built = 0;
+			bool bSea = false;
+			for (int32 i = -2; i <= 2 && !bSea; ++i) for (int32 j = -1; j <= 1 && !bSea; ++j)
+			{
+				const FVector Q = P + FVector(i * (ShipMax.X - ShipMin.X + 1) * VoxelSize * 0.27, j * (ShipMax.Y - ShipMin.Y + 1) * VoxelSize * 0.55, 0.0);
+				const int32 H = W->GetGen().Sample(FMath::FloorToInt(Q.X / VoxelSize), FMath::FloorToInt(Q.Y / VoxelSize)).Height;
+				bSea = H <= WaterLevel + 1;
+				Lo = FMath::Min(Lo, H);
+				Hi = FMath::Max(Hi, H);
+				if (W->IsGeneratedAt(Q) && W->GroundZ(Q) > (H + 8) * VoxelSize) { ++Built; }
+			}
+			if (bSea) { continue; }
+			const float Cost = (Hi - Lo) * 3.f + Built * 8.f + Rad * 0.004f;
+			if (Cost >= BestCost) { continue; }
+			// caserme, giganti, incrociatori: se spingono via la nave non ci si posa
+			bool bPush = false;
+			for (const float Z : { 700.f, 2000.f })
+			{
+				for (const float Along : { -900.f, 0.f, 900.f }) { FVector C(P.X + Along, P.Y, Hi * VoxelSize + Z); bPush |= EyeSolid::PushOut(this, C, 800.f); }
+			}
+			if (bPush) { continue; }
+			BestCost = Cost;
+			Out = FVector(P.X, P.Y, Hi * VoxelSize);
+		}
+	}
+	return BestCost < 1e29f;
+}
+
+bool AEyeTerraBase::IsGroundLoaded() const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	const FVector C = GetShipCenter();
+	const double Hx = (ShipMax.X - ShipMin.X + 2) * VoxelSize * 0.5, Hy = (ShipMax.Y - ShipMin.Y + 2) * VoxelSize * 0.5;
+	for (int32 i = -1; i <= 1; ++i) for (int32 j = -1; j <= 1; ++j) { if (!W->IsGeneratedAt(C + FVector(i * Hx, j * Hy, 0.0))) { return false; } }
+	return true;
+}
+
+void AEyeTerraBase::LandWatchdog(float Dt)
+{
+	if (!bLanding) { LandTime = 0.f; if (!bSummoned) { LandTries = 0; } return; }
+	if (bLandSeek || GetShipAltitude() > 3000.f) { LandTime = 0.f; return; }
+	LandTime += Dt;
+	if (LandTime < 22.f) { return; }   // da 25 m a 2,6 m/s: una discesa normale ne dura una decina
+	LandTime = 0.f;
+	LandPadZ = INT_MIN;
+	FVector Spot;
+	if (++LandTries <= 3 && FindLandingSpot(GetShipCenter(), 6000.f * LandTries, Spot))
+	{
+		LandSeekSpot = Spot - GetShipCenter() + (LaunchStart + ShipOffset);
+		bLandSeek = true;
+		if (AEyeSurvivor* Me = Rider.IsValid() ? Rider.Get() : Summoner.Get()) { Me->ShowMessage(TEXT("QUI NON SI POSA: LA NAVE CERCA UN POSTO LIBERO POCO PIU' IN LA'"), 4.f, true); }
+	}
+	else
+	{
+		// niente da fare: resta ferma in aria, pronta (F in plancia, o K per richiamarla da un'altra parte)
+		bLanding = false;
+		bSummoned = false;
+		LandTries = 0;
+		if (AEyeSurvivor* Me = Rider.IsValid() ? Rider.Get() : Summoner.Get()) { Me->ShowMessage(TEXT("QUI LA NAVE NON PUO' POSARSI: ASPETTA IN ARIA. SPOSTATI E RICHIAMALA (K)"), 5.f, true); }
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeShip: non riesce a posarsi (tentativo %d), cerca un altro posto: %d"), LandTries, bLandSeek ? 1 : 0);
+}
+
+// -EyeAtterraTest (circa 70 s): 1) atterraggio forzato sul pendio piu' ripido vicino (prima si bloccava); 2) chiamata K normale;
+// 3) seduto ai comandi mentre scende da sola: deve smettere; 4) il giocatore dentro il terreno e sotto il mondo: torna su
+void AEyeTerraBase::AtterraTest(float Dt)
+{
+	static float T = 0.f, T0 = 0.f, MinAlt = 1e9f, Z0 = 0.f;
+	static int32 Step = 0;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Me || !W || !Me->IsReady()) { return; }
+	T += Dt;
+	if (PC->InputEnabled()) { PC->DisableInput(PC); }
+	static float LogT = 0.f;
+	LogT += Dt;
+	const float Alt = GetShipAltitude();
+	auto Say = [&](const TCHAR* S) { UE_LOG(LogTemp, Display, TEXT("EyeAtterra t=%.0f: %s (in volo %d, scende %d, cerca %d, chiamata %d, quota %.0f, minima %.0f)"), T, S, bFlying ? 1 : 0, bLanding ? 1 : 0, bLandSeek ? 1 : 0, bSummoned ? 1 : 0, Alt, MinAlt); };
+	if (LogT > 4.f && bFlying) { LogT = 0.f; Say(TEXT("...")); }
+	if (bFlying && bLanding) { MinAlt = FMath::Min(MinAlt, Alt); }
+	auto StartDown = [&](const FVector& Spot)
+	{
+		if (!bFlying) { Launch(nullptr); }
+		LaunchTime = 3.f;
+		ShipOffset += FVector(Spot.X, Spot.Y, Spot.Z + 2600.f) - GetShipCenter();
+		ShipVel = FVector::ZeroVector;
+		bLanding = true; bLandSeek = false; bSummoned = true; Summoner = Me; LandTime = 0.f; LandTries = 0; LandPadZ = INT_MIN; MinAlt = 1e9f;
+		T0 = T;
+	};
+	if (Step == 0 && T > 10.f && T0 == 0.f)
+	{
+		// la nave intera, su una cima vicina (e il giocatore li', cosi' il mondo si carica)
+		T0 = T;
+		FVector G = Me->GetActorLocation() + FVector(6000.f, 0.f, 0.f);
+		G.Z = W->GroundZ(G);
+		DebugBuildShip(G, 0.f);
+	}
+	else if (Step == 0 && T0 > 0.f && T > T0 + 5.f)
+	{
+		FVector Steep = GetShipCenter();
+		int32 Best = -1;
+		for (int32 x = -60; x <= 60; x += 2) for (int32 y = -60; y <= 60; y += 2)
+		{
+			const FVector P = GetShipCenter() + FVector(x * 500.0, y * 500.0, 0.0);
+			auto H = [&](double dx) { return W->GetGen().Sample(FMath::FloorToInt((P.X + dx) / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height; };
+			const int32 C = H(0.0), A = H(-900.0), B = H(900.0);
+			if (FMath::Min3(A, B, C) <= WaterLevel + 2) { continue; }
+			const int32 D = C - FMath::Min(A, B) + (C - FMath::Max(A, B));   // una cima: il centro alto, i lati bassi
+			if (D > Best) { Best = D; Steep = FVector(P.X, P.Y, C * VoxelSize); }
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeAtterra: cima con dislivello %d in %s"), Best, *Steep.ToCompactString());
+		Me->Teleport(Steep + FVector(0, 4000.f, 6000.f));   // carica il mondo li'
+		StartDown(Steep);
+		Say(TEXT("1 scende sulla cima"));
+		Step = 1;
+	}
+	else if (Step == 1 && (!bFlying || T > T0 + 50.f)) { Say(bFlying ? TEXT("1 FALLITO: non si e' posata") : TEXT("1 OK: posata")); T0 = T; Step = 2; }
+	else if (Step == 2 && T > T0 + 1.5f)
+	{
+		Me->Teleport(Me->GetActorLocation() + FVector(9000.f, 0.f, 300.f));
+		CallShip(Me);
+		Say(TEXT("2 chiamata"));
+		MinAlt = 1e9f; T0 = T; Step = 3;
+	}
+	else if (Step == 3 && (!bFlying || T > T0 + 50.f)) { Say(bFlying ? TEXT("2 FALLITO") : TEXT("2 OK: posata")); T0 = T; Step = 4; }
+	else if (Step == 4 && T > T0 + 1.f) { StartDown(GetShipCenter()); SitDown(Me); Z0 = GetShipCenter().Z; Step = 5; }
+	else if (Step == 5 && T > T0 + 4.f)
+	{
+		Say(bFlying && !bLanding && !bSummoned && FMath::Abs(GetShipCenter().Z - Z0) < 600.f ? TEXT("3 OK: ai comandi non scende piu' da sola") : TEXT("3 FALLITO"));
+		StandUp(Me);
+		const FVector P = Me->GetActorLocation() + FVector(8000.f, 0.f, 0.f);
+		Me->Teleport(FVector(P.X, P.Y, W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize - 1500.f));
+		T0 = T; Step = 6;
+	}
+	else if ((Step == 6 || Step == 7) && T > T0 + 4.f)
+	{
+		const FVector F = Me->GetActorLocation();
+		const bool bOut = F.Z > 0.f && !W->BoxBlocked(F + FVector(0, 0, 5.f), FVector(20.f, 20.f, 100.f));
+		UE_LOG(LogTemp, Display, TEXT("EyeAtterra: %d %s: giocatore a %s"), Step - 2, bOut ? TEXT("OK: riportato fuori") : TEXT("FALLITO"), *F.ToCompactString());
+		if (Step == 7) { FPlatformMisc::RequestExit(false); }
+		Me->Teleport(FVector(F.X, F.Y, -5000.f));
+		T0 = T; ++Step;
+	}
 }

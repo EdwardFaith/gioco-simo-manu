@@ -179,7 +179,9 @@ namespace EyeCruiser
 			FPart& P = S.Parts[i];
 			if (P.bGone || !P.C) { continue; }
 			const FBoxSphereBounds& B = P.C->Bounds;
-			const float D = FVector::Dist(At, B.Origin) - B.SphereRadius * 0.75f;
+			float D = FVector::Dist(At, B.Origin) - B.SphereRadius * 0.75f;
+			if (D > Radius + B.SphereRadius) { continue; }
+			if (HasShape(P)) { D = TouchPart(P, At, Radius); if (D < 0.f) { continue; } D -= 300.f; }   // la distanza vera: addosso danno pieno, vicino meta'
 			if (D > Radius) { continue; }
 			P.HP -= Damage * (D < 0.f ? 1.f : 0.5f);
 			P.Flash = 1.f;
@@ -324,6 +326,7 @@ namespace EyeCruiser
 		for (const FPart& P : S.Parts)
 		{
 			if (P.bGone || !P.C) { continue; }
+			if (HasShape(P)) { if (FMath::PointDistToLine(P.C->Bounds.Origin, Dir, Start) <= P.C->Bounds.SphereRadius) { bHit |= RayPart(P, Start, Dir, Best); } continue; }   // la forma vera
 			const FVector O = P.C->Bounds.Origin;
 			const float R = P.C->Bounds.SphereRadius * 0.7f;
 			const float T = FVector::DotProduct(O - Start, Dir);

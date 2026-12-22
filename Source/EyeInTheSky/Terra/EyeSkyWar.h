@@ -46,6 +46,8 @@ struct FEyeShell
 };
 
 /** Una corazzata: 600 m di ferro sospesi nel cielo, sparano bordate all'altra flotta. */
+struct FEyeDoor { FVector In = FVector::ZeroVector, Out = FVector::ZeroVector; FIntVector Cell = FIntVector(0); };   // un portone (locale ai cubetti)
+struct FEyeEntrance { FVector At; int32 Side = 0; const TCHAR* Name = TEXT(""); };
 struct FEyeCapital
 {
 	USceneComponent* Root = nullptr;
@@ -94,6 +96,16 @@ struct FEyeCapital
 	// (Claude di Simo) DENTRO LO SCAFO: lo scafo e' vuoto, a piani; si entra rompendo la parete. La poltrona (locale) in plancia, a prua
 	FVector SeatLocal = FVector::ZeroVector;
 	bool bHasSeat = false;
+	// (Claude di Simo) GLI INGRESSI (Terra/EyeCruiserDoors.cpp): l'aria di dentro, i portoni, l'ascensore, la botola sulla pista
+	TSet<FIntVector> Air;
+	TArray<FEyeDoor> Doors;
+	FIntPoint LiftCell = FIntPoint(0, 0);
+	TArray<int32> LiftFloors;
+	int32 LiftHome = 0;
+	FVector RoofHatch = FVector::ZeroVector;   // mondo; zero: la pista non c'e'
+	USceneComponent* HatchLamp = nullptr;
+	float DeckX = 0.f;
+	bool bDeckX = false;
 	FIntVector SeatCell = FIntVector(0);   // il cubetto del pavimento sotto la poltrona (si ripara se lo bucano)
 	UEyeBlockMesh::FCell SeatFloor;
 	// (Claude di Simo) I PEZZI fatti in Blender (Terra/EyeCruiserParts): si rompono; e LA TRASFORMAZIONE in carro armato a terra
@@ -192,6 +204,14 @@ public:
 	void Ram(const FVector& At, float Into);
 	float GetCapitalLength(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Hull.GetSize().X : 0.f; }
 
+	// (Claude di Simo) GLI INGRESSI (Terra/EyeCruiserDoors.cpp)
+	void GetEntrances(const FVector& From, TArray<FEyeEntrance>& Out) const;
+	/** Dalla pista giu' nello scafo (all'ascensore). */
+	bool EnterHull(int32 i, class AEyeSurvivor* P);
+	/** Dov'e' la botola sulla pista (i piedi), zero se non c'e'. */
+	void SetRoofHatch(int32 i, const FVector& Feet);
+	FVector GetRoofHatch(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].RoofHatch : FVector::ZeroVector; }
+
 	bool bArtillery = true;
 	// (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetSky): li muove chi ospita, chi entra (vicino) li copia
 	void NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radius);
@@ -268,6 +288,17 @@ private:
 	void ClientSync(float Dt, const FVector& PlayerPos);
 	// (Claude di Simo) lo scafo vuoto e la plancia dentro
 	void HollowCapital(FEyeCapital& C);
+	static FIntVector CellOf(const UEyeBlockMesh* M, const FVector& W);
+	bool InsideHull(const FEyeCapital& C, const FVector& W) const;
+	void CarveDoors(FEyeCapital& C, UEyeBlockMesh* M, TSet<FIntVector>& Air);
+	void PaintLift(FEyeCapital& C, UEyeBlockMesh* M);
+	FVector LiftWorld(const FEyeCapital& C, int32 Floor) const;
+	bool LiftAt(int32 i, int32 Floor, FVector& Out) const;
+	void UpdateLift(float Dt, class AEyeSurvivor* P);
+	float BestDeckX(const FEyeCapital& C, const UEyeBlockMesh* M, float HalfX, float HalfY, float Height) const;
+	void SolidTest(float Dt, class AEyeSurvivor* Me);
+	float LiftCool = 0.f;
+	float LiftHint = 0.f;
 	void UpdateSeats(float Dt, class AEyeSurvivor* P);
 	bool CapBusy(int32 i) const;
 	float SeatCool = 0.f;

@@ -2007,3 +2007,20 @@ Visto il passo con cinematica inversa di Astra sul gundam e sul gigante: lo teng
 ### 163. (Claude di Simo) IN CORSO: gli incrociatori solidi e gli ingressi agli interni
 Prendo io: `Terra/EyeCruiserParts.*`, `Terra/EyeSkyWar.*` (PushHull, RayHit, UpdateSeats, prove) e, se serve, `Terra/EyeSolid.*`
 e i messaggi di abbordaggio in `Space/EyeTerraSpace.cpp`. I pezzi fatti in Blender non si attraversano piu', e l'ingresso si vede.
+
+### 164. (Claude di Simo) FATTO: incrociatori solidi, ingressi che si trovano, nave che non resta bloccata a scendere; Gioco/ aggiornato
+INCROCIATORI (nota 160 di Manu)
+- I pezzi di Blender sono SOLIDI con la loro forma vera, non una scatola (una scatola attorno a costole e anelli chiudeva gli
+  interni): `Terra/EyeCruiserSolid.cpp` + `EyeCruiserShapes.inl` (cubetti fino a 64 per lato). Chi cambia i modelli SM_INC_* rifa' il
+  file con `-game -nomenu -EyeCruiserBake` e ricompila. Anche i colpi e i danni usano la forma vera. Dentro lo scafo non spingono.
+- `Terra/EyeCruiserDoors.cpp`: DUE PORTONI accesi con balcone, sul piano della plancia; ASCENSORE (pavimento azzurro, F) fra i piani
+  e fino alla pista; BOTOLA (cerchio azzurro accanto alla H della pista, F) giu' nello scafo; segnalini INGRESSO / BOTOLA sull'HUD
+  (sotto 1100 m). La pista si mette dove i pezzi di Blender non la attraversano (BestDeckX).
+- Prova: -EyeSolidiTest (40 s, foto EyeSolidi_*).
+NAVE-CASA (segnalato da Simo giocando: chiamata con K, scendeva e il ragno la riportava su all'infinito)
+- il salvataggio "nave dentro il pianeta" non scatta piu' mentre si posa (sui pendii la rialzava ogni volta);
+- non si posa dove il mondo sotto non e' ancora caricato (IsGroundLoaded): prima si posava a mezz'aria o nel suolo;
+- la chiamata sceglie un posto piano e libero (FindLandingSpot); se in 22 s non si posa ne cerca un altro, dopo 3 resta in aria;
+- SEDERSI AI COMANDI annulla chiamata e atterraggio: guidi subito, L per posarsi (W, S o Spazio annullano la discesa);
+- chi finisce dentro il terreno o sotto il mondo torna su da solo (EyeSurvivor, BuriedT).
+- Prova: -EyeAtterraTest (50 s).

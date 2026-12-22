@@ -1995,6 +1995,10 @@ void AEyeTerraBase::SitDown(AEyeSurvivor* By)
 	if (!By || !GetShipCabin(Cab, Look)) { return; }
 	bSeated = true;
 	Rider = By;
+	// (Claude di Simo) CHI SI SIEDE COMANDA: la chiamata (K) e l'atterraggio da sola finiscono qui (prima continuava a scendere)
+	bSummoned = false;
+	bLanding = false;
+	bLandSeek = false;
 	FlySpeed = FMath::Max(0.f, FVector::DotProduct(ShipVel, GetShipForward()));   // riparte alla velocita' che aveva
 	By->SetRiding(true);
 	By->Teleport(FlyPoint(Cab));
@@ -2481,6 +2485,14 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 	}
 
+	// (Claude di Simo) mentre scende da sola: W, S o Spazio e la guidi tu
+	if (bLanding && bSeated && R && R == Me && bOwner && !Me->IsInMenu() && (Hit(EKeys::W) || Hit(EKeys::S) || Hit(EKeys::SpaceBar)))
+	{
+		bLanding = false;
+		bLandSeek = false;
+		Me->ShowMessage(TEXT("ATTERRAGGIO ANNULLATO: GUIDI TU (L PER POSARTI)"), 2.f, true);
+	}
+
 	// in rete, se la guida un altro: si copia la sua nave
 	if (!bOwner)
 	{
@@ -2527,7 +2539,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	// suolo; fuori dal pianeta, dopo ogni urto il ragno rattoppa lo scafo piano piano (anche mentre precipita)
 	if (LaunchTime > 2.5f && WarpTime < 0.f)
 	{
-		const bool bInside = Alt < -400.f;
+		// (Claude di Simo) mentre si posa no: sui pendii la piazzola sta anche piu' in basso del suolo sotto il centro, e il ragno la
+		// riportava su all'infinito (lo guarda LandWatchdog)
+		const bool bInside = Alt < -400.f && !bLanding;
 		InsideTime = bInside ? InsideTime + Dt : 0.f;
 		if (InsideTime > 0.4f)
 		{
@@ -2599,6 +2613,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			}
 		}
 	}
+	LandWatchdog(Dt);
 	if (LaunchTime < 2.5f)
 	{
 		// si stacca dal cantiere: dritta, liscia, senza scatti
@@ -2645,6 +2660,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		TurnTo = 0.f;
 		const bool bStraight = FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f && FMath::Abs(ShipPitch) < 0.5f && FMath::Abs(ShipRoll) < 0.5f;
 		Want = FVector(0.f, 0.f, !bStraight ? 0.f : (Alt > 60000.f ? -12000.f : (Alt > 2500.f ? -2200.f : -260.f)));
+		if (Alt < 3500.f && !IsGroundLoaded()) { Want.Z = 0.f; }   // (Claude di Simo) aspetta che il terreno sotto si carichi
 		MaxSpeed = 12000.f;
 		if (bLandSeek)
 		{
@@ -3024,7 +3040,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		{
 			const FIntVector Off(FMath::RoundToInt(ShipOffset.X / VoxelSize), FMath::RoundToInt(ShipOffset.Y / VoxelSize), FMath::FloorToInt(ShipOffset.Z / VoxelSize));
 			// ATTERRAGGIO VERO: alberi, tetti, massi sotto la pancia si schiacciano; si posa solo sul suolo vero
-			if (TouchesGround(Off) && !CrushLanding(Off))
+			if (IsGroundLoaded() && TouchesGround(Off) && !CrushLanding(Off))
 			{
 				Land(Off);
 				return;
@@ -3054,6 +3070,8 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	Time += Dt;
 	// le navi personali (la tua e quelle degli altri) e il megazord
 	NaveFotoTest();
+	static const bool bAtterraTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAtterraTest"));
+	if (bAtterraTest) { AtterraTest(Dt); }
 	AEyeWingShip::UpdateAll(this);
 	SyncDocks();
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);

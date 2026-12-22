@@ -2055,6 +2055,25 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 	if (!R.bGround) { AirTime += Dt; }
 	MoveState = R;
+	// (Claude di Simo) MAI OLTRE LA MAPPA: finito dentro il terreno (scendendo dalla nave che si posava) o sotto il mondo, torni su
+	{
+		const FVector Mid = Feet + FVector(0.f, 0.f, Height * 0.5f);
+		const bool bBelow = Feet.Z < -200.f;
+		const bool bBuried = !bWasOnDeck && !bDead && (bBelow || (W->IsGeneratedAt(Feet) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Mid)) && W->BoxBlocked(Feet, FVector(5.f, 5.f, Height))));
+		BuriedT = bBuried ? BuriedT + Dt : 0.f;
+		if (BuriedT > 0.7f)
+		{
+			BuriedT = 0.f;
+			FVector Up = FVector(Feet.X, Feet.Y, FMath::Max(0.0, Feet.Z));
+			bool bFree = false;
+			if (!bBelow) { for (int32 k = 1; k < 400 && !bFree; ++k) { Up.Z = (FMath::FloorToDouble(Feet.Z / 50.0) + k) * 50.0 + 1.0; bFree = !W->BoxBlocked(Up, Half); } }
+			if (!bFree) { Up.Z = W->GroundZ(Up) + 5.0; }
+			UE_LOG(LogTemp, Display, TEXT("EyeSurvivor: era sotto terra a %s, riportato a %s"), *Feet.ToCompactString(), *Up.ToCompactString());
+			Feet = Up;
+			Vel = FVector::ZeroVector;
+			ShowMessage(TEXT("ERI FINITO SOTTO TERRA: IL RAGNO TI HA TIRATO FUORI"), 3.f, true);
+		}
+	}
 	SetActorLocation(Feet);
 	SetActorRotation(ShipTiltAt(this, Feet) * FRotator(0.f, Yaw, 0.f).Quaternion());
 	W->Focus = Feet;

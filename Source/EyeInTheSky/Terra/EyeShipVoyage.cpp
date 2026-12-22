@@ -592,6 +592,9 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 	// si posa a 38 m da te, di fianco (dove guardi a destra)
 	const FVector Side = FRotationMatrix(FRotator(0.f, By->GetView().Yaw, 0.f)).GetUnitAxis(EAxis::Y);
 	SummonSpot = Me + Side * 3800.f;
+	LandTries = 0;
+	FVector Free;   // (Claude di Simo) il posto piano e libero piu' vicino a te (non sul pendio o sui palazzi)
+	if (FindLandingSpot(SummonSpot, 0.f, Free) && FVector::Dist2D(Free, Me) > 2500.f) { SummonSpot = FVector(Free.X, Free.Y, SummonSpot.Z); }
 	// CHIAMATA = TELETRASPORTO (voluto): la nave sparisce da dov'era e ricompare sopra di te, poi si posa accanto
 	if (FVector::Dist2D(GetShipCenter(), SummonSpot) > 1500.f)
 	{

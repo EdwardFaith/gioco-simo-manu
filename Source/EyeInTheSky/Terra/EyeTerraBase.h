@@ -538,6 +538,15 @@ private:
 	bool bLanding = false;
 	bool bLandSeek = false;        // (Claude di Simo) sotto c'era il mare: la nave va da sola alla terra piu' vicina
 	FVector LandSeekSpot = FVector::ZeroVector;
+	// (Claude di Simo) NON RESTA PIU' BLOCCATA A SCENDERE: se in LandTime non si posa cerca un altro posto (Terra/EyeShipLanding.cpp)
+	float LandTime = 0.f;
+	int32 LandTries = 0;
+	/** Un posto libero e quasi piano per la nave attorno a Near (da MinRing in poi). Il centro della nave, a terra. */
+	bool FindLandingSpot(const FVector& Near, float MinDist, FVector& Out) const;
+	void LandWatchdog(float Dt);
+	/** Il mondo sotto la nave e' caricato? Se no non ci si posa (il vuoto non caricato sembra terra). */
+	bool IsGroundLoaded() const;
+	void AtterraTest(float Dt);
 	bool bCeilingSaid = false;
 	/** Si posa: i blocchi tornano nel mondo dove la nave e' arrivata. */
 	bool TouchesGround(const FIntVector& Off) const;

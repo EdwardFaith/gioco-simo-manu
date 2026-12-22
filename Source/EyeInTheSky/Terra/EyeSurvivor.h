@@ -735,6 +735,7 @@ private:
 	float DamageFlash = 0.f;
 	FVector DamageFrom = FVector::ZeroVector;
 	float WaterHurt = 0.f;
+	float BuriedT = 0.f;   // (Claude di Simo) da quanto sei dentro il terreno o sotto il mondo
 	float Trauma = 0.f;
 	float ShakeTime = 0.f;
 	float GlareAmount = 0.f;

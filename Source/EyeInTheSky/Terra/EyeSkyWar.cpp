@@ -418,11 +418,21 @@ void AEyeSkyWar::BeginPlay()
 			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : BM->Cells) { B += FVector(It.Key) * BM->Res; }
 			if (B.IsValid) { C.Hull = B.ExpandBy(BM->Res); }
 			UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
-			HollowCapital(C);   // (Claude di Simo) vuoto dentro, a piani: ci si entra rompendo la parete
+			EyeCruiser::Build(this, C.Root, s, C.Parts);   // (Claude di Simo) prima i pezzi di Blender: i portoni li evitano
+			HollowCapital(C);   // (Claude di Simo) vuoto dentro, a piani: ci si entra dai portoni (EyeCruiserDoors.cpp) o rompendo la parete
 		}
 		// (Claude di Simo) i pezzi fatti in Blender sopra lo scafo (dopo i cubetti: loro non diventano cubetti)
-		if (EyeCruiser::Build(this, C.Root, s, C.Parts)) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
+		if (C.Parts.bModels) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 	}
+#if WITH_EDITOR
+	if (FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserBake")))
+	{
+		TArray<UStaticMesh*> Ms;
+		for (const FEyeCapital& C : Capitals) { for (const EyeCruiser::FPart& P : C.Parts.Parts) { if (P.C) { Ms.AddUnique(P.C->GetStaticMesh()); } } }
+		EyeCruiser::Bake(Ms);
+		FPlatformMisc::RequestExit(false);
+	}
+#endif
 	// le navi da sbarco: una per flotta, in orbita finche' non tocca a loro
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -1335,6 +1345,9 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	bWasCopy = bNetCopy;
 	UpdateSeats(Dt, const_cast<AEyeSurvivor*>(Player));   // (Claude di Simo) la poltrona in plancia, dentro lo scafo
 	static const bool bScafoTest = FParse::Param(FCommandLine::Get(), TEXT("EyeScafoTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeScafoGuarda"));
+	UpdateLift(Dt, const_cast<AEyeSurvivor*>(Player));   // (Claude di Simo) l'ascensore nello scafo
+	static const bool bSolidTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSolidiTest"));
+	if (bSolidTest && Player && Player->IsReady()) { SolidTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bScafoTest) { ScafoTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bNetCopy)
 	{
@@ -1643,6 +1656,8 @@ bool AEyeSkyWar::PushHull(FVector& Center, float Radius, int32 Skip) const
 		if (i == Skip || !C.Root || !C.Root->IsVisible()) { continue; }
 		if (FVector::DistSquared(C.Root->GetComponentLocation(), Center) > FMath::Square(45000.f + Radius)) { continue; }
 		bPushed |= EyeSolid::PushFromBlocks(EyeBlocks::MeshOf(C.Root), Center, Radius);   // i cubetti: dove l'hai bucata si passa
+		// i pezzi di Blender, con la loro forma vera; dentro lo scafo no (la base dei pezzi sporge nelle stanze)
+		if (!InsideHull(C, Center)) { bPushed |= EyeCruiser::Push(C.Parts, Center, Radius); }
 	}
 	for (const FEyeLander& Ld : Landers)
 	{
@@ -1805,7 +1820,8 @@ bool AEyeSkyWar::MakeDeck(int32 i, float HalfX, float HalfY, float Height, FVect
 	const FTransform X = M->GetComponentTransform();
 	const float Res = M->Res;
 	// il centro del dorso: a meta' dello scafo (sopra il suo centro)
-	const FVector Mid = C.Root->GetComponentTransform().TransformPosition(FVector(C.Hull.GetCenter().X, C.Hull.GetCenter().Y, 0.f));
+	if (!C.bDeckX) { C.bDeckX = true; C.DeckX = BestDeckX(C, M, HalfX, HalfY, Height); }   // (Claude di Simo) dove i pezzi di Blender non la attraversano
+	const FVector Mid = C.Root->GetComponentTransform().TransformPosition(FVector(C.DeckX, C.Hull.GetCenter().Y, 0.f));
 	// le cime dello scafo sotto l'ingombro: il pavimento va all'altezza della meta' di loro (la sovrastruttura poggia sul dorso)
 	TMap<FIntPoint, float> Tops;
 	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
@@ -1852,6 +1868,7 @@ void AEyeSkyWar::ClearDeck(int32 i)
 	if (!Capitals.IsValidIndex(i) || !Capitals[i].bDeck) { return; }
 	FEyeCapital& C = Capitals[i];
 	C.bDeck = false;
+	SetRoofHatch(i, FVector::ZeroVector);
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root); M && !C.bSinking)
 	{
 		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : C.DeckCarved) { if (!M->Cells.Contains(It.Key)) { M->Cells.Add(It.Key, It.Value); } }
@@ -2401,8 +2418,11 @@ void AEyeSkyWar::HollowCapital(FEyeCapital& C)
 			if (UEyeBlockMesh::FCell* Cl = M->Cells.Find(Best + FIntVector(dx, 0, 0))) { Cl->Color = FLinearColor(1.f, 0.15f, 0.1f); Cl->Emissive = 1.5f; }
 		}
 	}
+	CarveDoors(C, M, Air);
 	// gli interni nello stile della fazione (rif. 24-26) e gli arredi fatti in Blender: Terra/EyeCruiserInside.cpp
 	EyeCruiserInside::Build(this, M, C.Side, Air, C.bHasSeat ? C.SeatCell : FIntVector(100000), C.Inside);
+	PaintLift(C, M);
+	C.Air = Air;
 	M->Remember();
 	M->Rebuild();
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s vuoto dentro (%d cubetti d'aria), poltrona %d"), CapitalName(C.Side), Air.Num(), C.bHasSeat ? 1 : 0);

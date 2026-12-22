@@ -71,7 +71,20 @@ namespace EyeCruiser
 	void ApplyMask(FSet& S, uint32 Mask, USceneComponent* Root);
 	/** Le bocche delle torrette vive (e dell'occhio), locali allo scafo. */
 	void Guns(const FSet& S, TArray<FVector>& Out);
-	/** Il raggio prende un pezzo? (sfera attorno a ogni pezzo) Best: la distanza piu' vicina finora. */
+	// --- LA FORMA SOLIDA (Terra/EyeCruiserSolid.cpp): cubetti fatti dal modello vero ---
+	/** Spinge la sfera fuori dai pezzi interi (chi cammina, le navi). */
+	bool Push(const FSet& S, FVector& Center, float Radius);
+	bool RayPart(const FPart& P, const FVector& Start, const FVector& Dir, float& Best);
+	/** Quanto e' lontano At dalla superficie del pezzo, -1 se piu' di Radius. */
+	float TouchPart(const FPart& P, const FVector& At, float Radius);
+	bool HasShape(const FPart& P);
+	/** I punti pieni di tutti i pezzi in volo (locali allo scafo): per scegliere dove mettere pista e porte. */
+	void SolidPoints(const FSet& S, TArray<FVector>& Out);
+#if WITH_EDITOR
+	/** -EyeCruiserBake: rifa' Terra/EyeCruiserShapes.inl dai modelli. */
+	void Bake(const TArray<class UStaticMesh*>& Meshes);
+#endif
+	/** Il raggio prende un pezzo? (la sua forma vera) Best: la distanza piu' vicina finora. */
 	bool Ray(const FSet& S, const FVector& Start, const FVector& Dir, float& Best);
 	/** Quanto e' lontano P dal pezzo piu' vicino (0 dentro). */
 	float Dist(const FSet& S, const FVector& P);

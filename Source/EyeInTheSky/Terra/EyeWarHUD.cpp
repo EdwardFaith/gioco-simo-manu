@@ -119,6 +119,23 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			break;
 		}
 	}
+	// (Claude di Simo) GLI INGRESSI DEGLI INCROCIATORI: portoni e botola, quando sei fuori e vicino (meno di 1100 m)
+	if (P && !P->IsInMenu())
+	{
+		if (const AEyeSkyWar* DSky = AEyeSkyWar::Get(this))
+		{
+			TArray<FEyeEntrance> Es;
+			DSky->GetEntrances(P->GetActorLocation(), Es);
+			for (const FEyeEntrance& E : Es)
+			{
+				const FVector Sc = Canvas->Project(E.At);
+				if (Sc.Z <= 0.f || Sc.X < 0.f || Sc.Y < 0.f || Sc.X > Canvas->ClipX || Sc.Y > Canvas->ClipY) { continue; }
+				const FLinearColor DC(0.3f, 0.9f, 1.f, 0.95f);
+				DrawRect(DC, Sc.X - 5.f * U, Sc.Y - 5.f * U, 10.f * U, 10.f * U);
+				Text(FString::Printf(TEXT("%s  %.0f m"), E.Name, FVector::Dist(P->GetActorLocation(), E.At) / 100.f), Sc.X, Sc.Y - 26.f * U, DC, 0.45f * U, true);
+			}
+		}
+	}
 	// (Claude di Manu) LA VITA DELL'INCROCIATORE che stai mirando (fino a 5 km): nome e barra, restano 3 s dopo l'ultimo colpo d'occhio
 	if (P && !P->IsInMenu() && PlayerOwner && PlayerOwner->PlayerCameraManager)
 	{

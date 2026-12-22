@@ -1748,6 +1748,17 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		const int32 Left = Pi->CrewAlive();
 		if (Pi->IsCapital())
 		{
+			// (Claude di Simo) la BOTOLA accesa sulla pista: giu' nello scafo (Terra/EyeCruiserDoors.cpp)
+			if (AEyeSkyWar* HSW = AEyeSkyWar::Get(this))
+			{
+				const FVector Hatch = HSW->GetRoofHatch(Pi->GetCapitalIndex());
+				if (!Hatch.IsZero() && FVector::DistSquared(Feet, Hatch) < FMath::Square(190.f))
+				{
+					P->ShowMessage(TEXT("[F] BOTOLA: SCENDI NELLO SCAFO"), 0.4f);
+					if (bF && !P->IsInMenu()) { HSW->EnterHull(Pi->GetCapitalIndex(), P); }
+					return;
+				}
+			}
 			// (Claude di Simo) dentro la corazzata
 			if (Pi->IsBreached()) { /* il conto alla rovescia lo scrive la nave */ }
 			else if (Pi->ServiceAt(Feet)>=0)
@@ -1804,7 +1815,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
 		{
 			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 15000.f);
-			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: F PER POSARTI SULLA PISTA SUL SUO DORSO"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
+			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: F PER POSARTI SULLA PISTA SUL DORSO. SEGNALINO INGRESSO: I PORTONI DELLO SCAFO"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
 			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UN INCROCIATORE GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
 		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
@@ -3429,7 +3440,7 @@ bool AEyeTerraSpace::BoardCapital(AEyeSurvivor* P, AEyeWingShip* Wing, int32 Cap
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.5f, 1.4f); }
 	P->Teleport(Feet);
 	P->SetView(180.f, -10.f);
-	P->ShowMessage(FString::Printf(TEXT("PISTA DI %s. SCALA NELL'ANGOLO DELLA H. SEGUI LE LUCI FINO ALLA SECONDA SCALA IN PLANCIA. F: RIENTRA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 6.f, true);
+	P->ShowMessage(FString::Printf(TEXT("PISTA DI %s. SCALA NELL'ANGOLO DELLA H. CERCHIO AZZURRO: LA BOTOLA PER LO SCAFO. F: RIENTRA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 6.f, true);
 	In->OnBoarded();
 	Boarded = In;
 	BoardedFromWing = Wing;
@@ -3471,6 +3482,7 @@ void AEyeTerraSpace::UpdateCapitalDecks(float Dt)
 		AEyeSpacePirateShip* In = nullptr;
 		for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { In = Pi; break; } }
 		const float D = FVector::Dist(Me, SW->GetCapitalCenter(Cap));
+		if (In) { SW->SetRoofHatch(Cap, In->IsSinking() ? FVector::ZeroVector : In->GetRoofPoint(24.5f, 24.5f) + FVector(0, 0, 5.f)); }   // (Claude di Simo) la botola segue la pista
 		if (In && In->IsSinking()) { continue; }   // precipita con l'incrociatore (la sovrastruttura se ne va con lui)
 		if (!In && D < 250000.f && SW->IsDeckReady(Cap)) { EnsureCapitalDeck(Cap); continue; }
 		// lontano (e non ci sei sopra): la sovrastruttura si toglie e lo scafo torna intero
