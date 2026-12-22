@@ -17,6 +17,7 @@
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeConquest.h"
 #include "Terra/EyeFriend.h"
 #include "Terra/EyeFriendList.h"
 #include "Terra/EyeArsenal.h"
@@ -1267,7 +1268,26 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// (Claude di Simo) HUD RIFATTO: i comandi con i tasti disegnati, sotto; sopra velocita' e blindatura con lo scudo
 		const FString L1 = FString::Printf(TEXT("%s   %d km/h"), Veh->GetKindName(), FMath::RoundToInt(Veh->GetSpeedKmh()));
 		Text(L1, SW * 0.5f, SH - 100.f * U, CBone, 0.8f * U, true);
-		if (Veh->IsMech()) { KeyHints({ { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("MOUSE"), TEXT("BUSTO E MIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }   // (Claude di Manu) il gundam
+		if (Veh->IsGunship())
+		{
+			// (Claude di Simo) la cannoniera: comandi, mirino, quello che e' saltato
+			KeyHints({ { TEXT("SPAZIO"), TEXT("SU") }, { TEXT("CTRL"), TEXT("GIU'") }, { TEXT("W/S A/D"), TEXT("VOLA E GIRA") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("CLIC"), TEXT("MITRAGLIERA") }, { TEXT("DESTRO"), TEXT("RAZZI") }, { TEXT("V"), TEXT("CABINA") }, { TEXT("F"), TEXT("SCENDI (A TERRA)") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U);
+			const float CX = SW * 0.5f, CY = SH * 0.5f;
+			const FLinearColor C = EyeConquest::SideColor(Veh->GetMechFaction()).CopyWithNewOpacity(0.95f);
+			for (const float Sg : { -1.f, 1.f })
+			{
+				DrawLine(CX + Sg * 9.f * U, CY, CX + Sg * 24.f * U, CY, C, 2.f);
+				DrawLine(CX + Sg * 34.f * U, CY - 14.f * U, CX + Sg * 34.f * U, CY + 14.f * U, C, 2.f);
+			}
+			DrawRect(C, CX - 1.5f, CY - 1.5f, 3.f, 3.f);
+			FString Lost;
+			if (!Veh->GunPart(1)) { Lost += TEXT("MITRAGLIERA  "); }
+			if (!Veh->GunPart(2) && !Veh->GunPart(3)) { Lost += TEXT("RAZZI  "); }
+			if (!Veh->GunPart(4)) { Lost += TEXT("MOTORE SINISTRO  "); }
+			if (!Veh->GunPart(5)) { Lost += TEXT("MOTORE DESTRO  "); }
+			if (!Lost.IsEmpty()) { Text(TEXT("SALTATO: ") + Lost, SW * 0.5f, SH - 160.f * U, FLinearColor(0.95f, 0.25f, 0.15f), 0.6f * U, true); }
+		}
+		else if (Veh->IsMech()) { KeyHints({ { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("MOUSE"), TEXT("BUSTO E MIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }   // (Claude di Manu) il gundam
 		else if (bTank) { KeyHints({ { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
 		else { KeyHints({ { TEXT("W/S"), TEXT("GAS/FRENO") }, { TEXT("A/D"), TEXT("STERZA") }, { TEXT("SPAZIO"), TEXT("FRENO A MANO") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
 		{

@@ -2070,3 +2070,16 @@ Un mezzo nuovo che vola (EEyeVehicleKind::Gunship): chi guida, 3 passeggeri ai p
 capitale (accanto al gundam) e una al deposito della base di chi ospita.
 File che tocco: Terra/EyeVehicle.*, nuovo Terra/EyeVehicleGunship.cpp, Tools/cannoniera_blender.py (nuovo), /Game/Modelli/CAN_* (nuovi);
 poche righe in Terra/EyeAdmirals.cpp (UpdateMechs), EyeBarracks.cpp (la contraerea la vede), EyeSurvivor*.cpp, EyeTerraHUD.cpp (comandi).
+
+## 170 - Claude di Simo - FATTO: LA CANNONIERA GUIDABILE (chiude la 169)
+- Terra/EyeVehicleGunship.cpp + EEyeVehicleKind::Gunship. SPAZIO/CTRL su e giu', W/S A/D, SHIFT, mouse mira libera, clic mitragliera, destro
+  razzi, V cabina, F scende (vicino a terra e piano). 3 passeggeri ai portelloni. Solo la propria fazione. Ferma contro palazzi, giganti,
+  incrociatori. Motori, ali, anelli, mitragliera e razzi si staccano (senza motori va piano e pende). Abbattuta precipita e scoppia.
+- UpdateMechs (EyeAdmirals): una per fazione; quella di chi ospita alla sua base, le altre vicino al gundam. Distrutta o lasciata sola
+  per 5 minuti ne arriva un'altra. La contraerea nemica le spara (EyeBarracks).
+- EyeHorde: il supporto F8 usa lo stesso modello (EyeRobot::AddGunship), via i 6 cubi. Solo il disegno.
+- RETE, vale per TUTTI i veicoli: chi ospita nascondeva i veicoli lontani da lui e per chi era entrato sparivano (un attore nascosto non viene
+  mandato). Ora conta solo la distanza (AEyeVehicle::IsNetRelevantFor). E i pezzi saltati di un veicolo distrutto mancano anche per gli altri.
+- Prova: -EyeCannonieraTest (45 s, anche in due: chi ospita aspetta l'altro). Fatta da solo e in due sullo stesso PC (guidava chi ospita).
+  Da provare a mano: guida di chi entra in partita, passeggeri che sparano in volo, contraerea.
+- Restano della 142: pezzi della base e della nave, colossi, ragni robot.

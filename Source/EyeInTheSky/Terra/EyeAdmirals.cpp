@@ -528,6 +528,32 @@ void AEyeWar::UpdateMechs(float Dt)
 	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsMech()) { Have[FMath::Clamp(It->GetMechFaction(), 0, 2)] = *It; } }
 	TArray<AEyeSurvivor*> Players;
 	EyeNet::Survivors(this, Players);
+	// (Claude di Simo) LE CANNONIERE: una per fazione. Quella della fazione di chi ospita alla sua base (accanto al deposito), le altre
+	// vicino al gundam della loro capitale. Distrutta o lasciata sola lontano, dopo 5 minuti ne arriva una nuova al suo posto.
+	AEyeVehicle* Gun[3] = { nullptr, nullptr, nullptr };
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsGunship()) { Gun[FMath::Clamp(It->GetMechFaction(), 0, 2)] = *It; } }
+	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCannonieraTest"));
+	for (int32 F = 0; F < 3 && !bGunTest; ++F)
+	{
+		if (AEyeVehicle* V = Gun[F])
+		{
+			bool bSomeone = V->HasDriver();
+			for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), V->GetActorLocation()) < 30000.f) { bSomeone = true; } }
+			GunWreckT[F] = V->IsWrecked() ? GunWreckT[F] + 3.f : 0.f;
+			GunAloneT[F] = bSomeone ? 0.f : GunAloneT[F] + 3.f;
+			if (GunWreckT[F] >= 300.f || GunAloneT[F] >= 300.f) { V->Destroy(); GunWreckT[F] = GunAloneT[F] = 0.f; }
+			continue;
+		}
+		FVector Post = MechPost(F);
+		EyeTerra::FPlace HB;
+		if (W->GetGen().HomeBunker(HB) && (int32)HB.Faction == F) { Post = FVector((HB.Center.X + 140.f) * EyeTerra::VoxelSize, (HB.Center.Y - 20.f) * EyeTerra::VoxelSize, HB.Ground * EyeTerra::VoxelSize); }
+		if (Post.IsZero()) { continue; }
+		bool bNear = false;
+		for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), Post) < 20000.f) { bNear = true; } }
+		FVector Ground;
+		if (!bNear || !AEyeVehicle::FindGunshipSpot(this, Post, Ground)) { continue; }
+		if (AEyeVehicle::SpawnGunship(GetWorld(), F, Ground, 180.f)) { UE_LOG(LogTemp, Display, TEXT("EyeGunship: la cannoniera dei %s e' pronta a %s (%.0f m dal suo posto)"), SideName(F), *Ground.ToCompactString(), FVector::Dist2D(Ground, Post) / 100.f); }
+	}
 	for (int32 F = 0; F < 3; ++F)
 	{
 		if (AEyeVehicle* V = Have[F])

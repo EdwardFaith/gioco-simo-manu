@@ -252,6 +252,7 @@ private:
 	FVector MechPost(int32 Faction) const;
 	float MechT = 0.f;
 	float MechWreckT[3] = { 0.f, 0.f, 0.f };
+	float GunWreckT[3] = { 0.f, 0.f, 0.f }, GunAloneT[3] = { 0.f, 0.f, 0.f };   // (Claude di Simo) le cannoniere (AEyeVehicle::SpawnGunship)
 	void MechTest(float Dt, AEyeSurvivor* Me);
 	float MechTestT = 0.f;
 	int32 MechTestStep = 0;

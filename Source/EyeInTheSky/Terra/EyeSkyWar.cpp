@@ -1395,6 +1395,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	static const bool bSolidTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSolidiTest"));
 	if (bSolidTest && Player && Player->IsReady()) { SolidTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	if (bScafoTest) { ScafoTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCannonieraTest"));
+	if (bGunTest) { extern void EyeCannonieraTest(UObject*, AEyeSurvivor*, float); if (AEyeSurvivor* GMe = EyeNet::LocalSurvivor(this)) { EyeCannonieraTest(this, GMe, Dt); } }
 	UpdateCraft(Dt, PlayerPos);
 	if (bNetCopy)
 	{

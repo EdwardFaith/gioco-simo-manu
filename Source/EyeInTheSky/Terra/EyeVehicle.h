@@ -23,7 +23,7 @@ class UStaticMeshComponent;
 class USpotLightComponent;
 
 UENUM()
-enum class EEyeVehicleKind : uint8 { Jeep, Sedan, Tank, Mech };   // (Claude di Manu) Mech: il GUNDAM a blocchi di ogni fazione
+enum class EEyeVehicleKind : uint8 { Jeep, Sedan, Tank, Mech, Gunship };   // (Claude di Manu) Mech: il GUNDAM a blocchi di ogni fazione
 
 UCLASS()
 class EYEINTHESKY_API AEyeVehicle : public AActor
@@ -37,10 +37,31 @@ public:
 	 *  A/D gira, il busto segue lo sguardo, CLIC il cannone del braccio, SPAZIO il salto a reazione, F scendi). Senza pilota fa la
 	 *  guardia alla capitale e spara agli stranieri (come i carri degli eserciti). */
 	static AEyeVehicle* SpawnMech(UWorld* World, int32 Faction, const FVector& Ground, float Yaw);
+	/** (Claude di Simo) LA CANNONIERA DELLA FAZIONE: vola (Terra/EyeVehicleGunship.cpp). La guida e ci sale solo chi e' della sua fazione. */
+	static AEyeVehicle* SpawnGunship(UWorld* World, int32 Faction, const FVector& Ground, float Yaw);
+	/** Un posto all'aperto e piano (13 m) attorno a Near, a cerchi sempre piu' larghi. Falso se non c'e' o il mondo non e' pronto. */
+	static bool FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVector& OutGround);
+	bool IsGunship() const { return Kind == EEyeVehicleKind::Gunship; }
+	/** Metri dal suolo (fino a 9 m: piu' su, 9 m). */
+	float GetAltitude() const;
+	/** Quanta mitragliera e quanti razzi e motori restano (per l'HUD). */
+	bool GunPart(int32 I) const;
+	bool IsCabin() const { return bCabin; }
+	void GunshipFire(bool bRocket);
+	bool GunshipSolid(const FVector& At, FVector* OutHit = nullptr) const;
+	void SetScriptUp(float U) { ScriptUp = U; }
+	bool DebugReady(bool bRocket) const { return (bRocket ? RocketT : Reload) <= 0.f; }
+	void DebugPlace(const FVector& At) { Pos = At; GVel = FVector::ZeroVector; bGrounded = false; SetActorLocation(At); }
+	void DebugCabin(bool b) { bCabin = b; }
+	int32 DebugParts() const { return Robot.Parts.Num(); }
+	int32 DebugAlive() const { int32 N = 0; for (const EyeRobot::FPart& P : Robot.Parts) { N += P.bGone ? 0 : 1; } return N; }
 	bool IsMech() const { return Kind == EEyeVehicleKind::Mech; }
 	int32 GetMechFaction() const { return MechFaction; }
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	/** (Claude di Simo) in rete: chi ospita nasconde i veicoli lontani DA LUI, ma chi entra li deve vedere lo stesso (di base un attore
+	 *  nascosto non viene mandato a nessuno). Conta solo la distanza da chi guarda. */
+	virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	// --- Rete: lo comanda chi guida (fermo: chi ospita) ---
@@ -151,9 +172,20 @@ private:
 	float MechClock = 0.f;
 	float JetFx = 0.f;
 	void BuildMech();
+	// (Claude di Simo) la cannoniera
+	void BuildGunship();
+	void DriveGunship(float Dt);
+	void SettleGunship(float Dt);
+	void GunshipBump(const FVector& At, float Lost, float Impact);
+	void UpdateGunshipSound(float Dt, float Thr);
+	FVector GunshipEye(const FRotator& View) const;
+	float GunshipRay(const FVector& From, const FVector& Dir, float MaxD, int32 Side) const;
+	FVector GVel = FVector::ZeroVector;
+	float RocketT = 0.f, GunPitch = 0.f, FlyFx = 0.f, ScriptUp = 0.f;
+	bool RocketSide = false, GunBarrel = false, bCabin = false, bCrashed = false;
 	void AnimateMech(float Dt);
 	/** Alto quanto (la scatola dei colpi e delle spinte). */
-	float BodyTop() const { return Kind == EEyeVehicleKind::Mech ? 830.f : (Kind == EEyeVehicleKind::Tank ? 260.f : 180.f); }
+	float BodyTop() const { return Kind == EEyeVehicleKind::Mech ? 830.f : Kind == EEyeVehicleKind::Gunship ? 330.f : (Kind == EEyeVehicleKind::Tank ? 260.f : 180.f); }
 	/** I cubetti della carrozzeria: il gundam e' grande, cubetti piu' grossi. */
 	float BlockRes() const { return Kind == EEyeVehicleKind::Mech ? 16.f : 7.f; }
 	FVector GetMuzzle() const;

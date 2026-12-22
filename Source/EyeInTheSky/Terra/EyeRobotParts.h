@@ -50,6 +50,8 @@ namespace EyeRobot
 		EAnim Anim = EAnim::None, float Speed = 1.f, float Amount = 0.f, bool bLeft = false);
 	/** Anima e fa cadere i pezzi staccati. */
 	void Tick(FSet& S, float Dt, UObject* Ctx);
+	/** Tutti i pezzi della cannoniera della fazione F attaccati a Body (Gun: il perno della mitragliera; se manca, ferma). */
+	void AddGunship(FSet& S, AActor* Owner, USceneComponent* Body, USceneComponent* Gun, int32 F);
 	/** Un colpo (mondo): toglie vita ai pezzi vicini; ritorna quanti ne sono saltati. Solo chi ospita (o da solo). */
 	int32 Hit(FSet& S, const FVector& At, float Radius, float Damage);
 	void Break(FSet& S, int32 Idx, bool bFx);

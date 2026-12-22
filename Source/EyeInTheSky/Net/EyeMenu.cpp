@@ -1090,6 +1090,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
 		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
 		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): W/S cammina, clic cannone, SPAZIO salto") },
+		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: SPAZIO su, CTRL giu', W/S e A/D vola e gira, clic mitragliera, destro razzi, V cabina. Gli amici sparano dai portelloni") },
 		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Assalto: scegli la citta' sulla mappa") },
 		{ TEXT("M"), TEXT("la mappa della guerra: chi tiene cosa, dove si combatte") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },

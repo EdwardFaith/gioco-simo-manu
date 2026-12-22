@@ -1770,7 +1770,7 @@ void AEyeHorde::UpdateSupports(float Dt)
 			{
 				const FVector Dir = (S.To - S.From).GetSafeNormal2D();
 				P = FMath::Lerp(S.From - Dir * 30000.f + FVector(0, 0, 9000.f), S.To + Dir * 30000.f + FVector(0, 0, 9000.f), K);
-				for (UStaticMeshComponent* M : Gunship) { M->SetVisibility(false); }
+				for (USceneComponent* M : GunRoot) { if (M) { M->SetVisibility(false, true); } }
 			}
 			if (FX)
 			{
@@ -1873,40 +1873,22 @@ void AEyeHorde::UpdateSupports(float Dt)
 			const FVector Start = S.From - Dir * 30000.f + FVector(0, 0, 9000.f);
 			const FVector End = S.To + Dir * 30000.f + FVector(0, 0, 9000.f);
 			const FVector P = FMath::Lerp(Start, End, K);
-			if (Gunship.Num() == 0)
+			// (Claude di Simo) il modello vero, lo stesso della cannoniera che si guida (Terra/EyeVehicleGunship.cpp), un po' piu' grande
+			const int32 GF = FMath::Clamp((int32)(S.Faction & 3), 0, 2);
+			if (GunRoot.Num() == 0) { GunRoot.SetNum(3); }
+			if (!GunRoot[GF])
 			{
-				auto Make = [this](const FVector& Size, const FVector& Off, const FLinearColor& C, float Em)
-				{
-					UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-					M->SetupAttachment(RootComponent);
-					M->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
-					M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-					M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-					M->SetAbsolute(true, true, true);
-					M->RegisterComponent();
-					M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
-					M->ComponentTags.Add(FName(*FString::Printf(TEXT("%f,%f,%f,%f,%f,%f"), Size.X, Size.Y, Size.Z, Off.X, Off.Y, Off.Z)));
-					Gunship.Add(M);
-				};
-				const FLinearColor Body(0.08f, 0.08f, 0.09f);
-				Make(FVector(1400, 260, 220), FVector(0, 0, 0), Body, 0.f);          // fusoliera
-				Make(FVector(300, 1800, 60), FVector(-100, 0, 40), Body, 0.f);       // ali
-				Make(FVector(260, 600, 50), FVector(-620, 0, 160), Body, 0.f);       // coda
-				Make(FVector(500, 120, 120), FVector(200, 0, -160), Body * 1.5f, 0.f);  // cannoni
-				Make(FVector(60, 1700, 30), FVector(-200, 0, 70), FLinearColor(1.f, 0.5f, 0.2f), 6.f);   // luci
-				Make(FVector(200, 200, 200), FVector(-760, 0, 40), FLinearColor(1.f, 0.6f, 0.3f), 20.f);  // il motore
+				USceneComponent* Rt = NewObject<USceneComponent>(this);
+				Rt->SetupAttachment(RootComponent);
+				Rt->SetAbsolute(true, true, true);
+				Rt->RegisterComponent();
+				Rt->SetWorldScale3D(FVector(1.4f));
+				GunRoot[GF] = Rt;
+				EyeRobot::AddGunship(GunLook[GF], this, Rt, nullptr, GF);
 			}
-			const FRotator R = Dir.Rotation();
-			for (UStaticMeshComponent* M : Gunship)
-			{
-				TArray<FString> V;
-				M->ComponentTags[0].ToString().ParseIntoArray(V, TEXT(","));
-				const FVector Size(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2]));
-				const FVector Off(FCString::Atof(*V[3]), FCString::Atof(*V[4]), FCString::Atof(*V[5]));
-				M->SetVisibility(true);
-				M->SetWorldLocationAndRotation(P + R.RotateVector(Off), R + FRotator(-4.f, 0.f, FMath::Sin(S.T * 2.f) * 8.f));
-				M->SetWorldScale3D(Size / 100.f);
-			}
+			GunRoot[GF]->SetVisibility(true, true);
+			GunRoot[GF]->SetWorldLocationAndRotation(P - FVector(0.f, 0.f, 280.f), Dir.Rotation() + FRotator(-6.f, 0.f, FMath::Sin(S.T * 2.f) * 8.f));
+			EyeRobot::Tick(GunLook[GF], Dt, this);
 			// sopra la linea dell'attacco: le raffiche
 			const float Along = FVector::DotProduct(P - S.From, Dir);
 			const float LineLen = FVector::Dist2D(S.From, S.To);
@@ -1926,7 +1908,7 @@ void AEyeHorde::UpdateSupports(float Dt)
 			}
 			if (K >= 1.f)
 			{
-				for (UStaticMeshComponent* M : Gunship) { M->SetVisibility(false); }
+				for (USceneComponent* M : GunRoot) { if (M) { M->SetVisibility(false, true); } }
 				Supports.RemoveAt(i);
 			}
 		}

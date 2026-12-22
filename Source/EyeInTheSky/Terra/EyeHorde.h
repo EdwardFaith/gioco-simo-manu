@@ -17,6 +17,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Terra/EyeRobotParts.h"
 #include "EyeHorde.generated.h"
 
 class AEyeSurvivor;
@@ -262,7 +263,8 @@ private:
 	};
 	TArray<FSupport> Supports;
 	TArray<TWeakObjectPtr<AEyeSurvivor>> PendingLeaders;   // chi aspetta le sue capsule (le squadre lo seguiranno)
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Gunship;
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> GunRoot;   // (Claude di Simo) la cannoniera del supporto col modello della sua fazione
+	EyeRobot::FSet GunLook[3];
 
 	// --- il disegno: un pezzo per soldato in ogni mesh istanziata ---
 	static constexpr int32 MaxUnits = 1600;

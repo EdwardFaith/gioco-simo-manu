@@ -35,6 +35,11 @@ AEyeVehicle::AEyeVehicle()
 	SetNetCullDistanceSquared(50000.f * 50000.f);
 }
 
+bool AEyeVehicle::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const
+{
+	return IsWithinNetRelevancyDistance(SrcLocation);
+}
+
 AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVector& Ground, float InYaw)
 {
 	if (!World) { return nullptr; }
@@ -81,6 +86,7 @@ const TCHAR* AEyeVehicle::GetKindName() const
 	{
 	case EEyeVehicleKind::Jeep: return TEXT("JEEP");
 	case EEyeVehicleKind::Sedan: return TEXT("AUTO");
+	case EEyeVehicleKind::Gunship: return MechFaction == 1 ? TEXT("CANNONIERA SERAFINO") : (MechFaction == 2 ? TEXT("CANNONIERA MOSCA") : TEXT("CANNONIERA AVVOLTOIO"));
 	case EEyeVehicleKind::Mech: return MechFaction == 1 ? TEXT("GUNDAM ARCANGELO") : (MechFaction == 2 ? TEXT("GUNDAM SPETTRO") : TEXT("GUNDAM CICLOPE"));
 	default: return TEXT("CARRO ARMATO");
 	}
@@ -305,6 +311,9 @@ void AEyeVehicle::Build()
 	case EEyeVehicleKind::Mech:
 		BuildMech();
 		break;
+	case EEyeVehicleKind::Gunship:
+		BuildGunship();
+		break;
 	}
 	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
 	SetActorTickInterval(0.2f);
@@ -350,6 +359,11 @@ void AEyeVehicle::Enter(AEyeSurvivor* P)
 		P->ShowMessage(FString::Printf(TEXT("E' IL GUNDAM DEI %s: LO GUIDA SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
 		return;
 	}
+	if (IsGunship() && (int32)P->GetFaction() != (int32)MechFaction)
+	{
+		P->ShowMessage(FString::Printf(TEXT("E' LA CANNONIERA DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
+		return;
+	}
 	// (Claude di Simo) c'e' gia' chi guida: si sale come PASSEGGERO (jeep e auto: si spara dal finestrino; carro: cannoniere)
 	if ((Driver.IsValid() && Driver.Get() != P) || (NetDriverPawn && NetDriverPawn != P))
 	{
@@ -371,7 +385,9 @@ void AEyeVehicle::Enter(AEyeSurvivor* P)
 	SetActorTickInterval(0.f);
 	IdleTime = 0.f;
 	HitTimer = 0.4f;   // la F che ti ha fatto salire non ti fa scendere
-	P->ShowMessage(Kind == EEyeVehicleKind::Mech
+	P->ShowMessage(IsGunship()
+		? FString::Printf(TEXT("%s: SPAZIO SALE, CTRL SCENDE, W/S AVANTI E INDIETRO, A/D GIRA, CLIC MITRAGLIERA, TASTO DESTRO RAZZI, V CABINA"), GetKindName())
+		: Kind == EEyeVehicleKind::Mech
 		? FString::Printf(TEXT("%s: W/S CAMMINA, A/D GIRA, IL BUSTO SEGUE LO SGUARDO, CLIC CANNONE, SPAZIO SALTO A REAZIONE, F SCENDI"), GetKindName())
 		: Kind == EEyeVehicleKind::Tank
 		? FString(TEXT("CARRO ARMATO: W/S AVANTI E INDIETRO, A/D GIRA, CLIC CANNONE, F SCENDI"))
@@ -436,6 +452,12 @@ FVector AEyeVehicle::GetPassengerEye(int32 S, bool bLean) const
 		const USceneComponent* Frame = Turret ? Turret.Get() : Body.Get();
 		return Frame ? Frame->GetComponentTransform().TransformPosition(FVector(-10.f, 62.f, 120.f)) : GetActorLocation();
 	}
+	if (IsGunship())
+	{
+		// ai portelloni: 1 e 3 a destra, 2 a sinistra
+		const FVector G(S == 3 ? -110.f : 20.f, (S == 2 ? -1.f : 1.f) * (bLean ? 200.f : 155.f), 265.f);
+		return Body ? Body->GetComponentTransform().TransformPosition(G) : GetActorTransform().TransformPosition(G);
+	}
 	// jeep e auto: chi guida sta a sinistra davanti (Seat). 1 = davanti a destra, 2 = dietro a sinistra, 3 = dietro a destra
 	const float DY = FMath::Abs(Seat.Y);
 	FVector L(S == 1 ? Seat.X : Seat.X - 105.f, S == 2 ? -DY : DY, Seat.Z + (S == 1 ? 0.f : 6.f));
@@ -467,7 +489,7 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	// oltre il mondo caricato non c'e' la strada: un veicolo laggiu' sembrerebbe sospeso nel vuoto
 	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
-	const bool bShow = !VW || VW->IsShownAt(GetActorLocation());
+	const bool bShow = !VW || VW->IsShownAt(GetActorLocation()) || (IsGunship() && HasDriver());   // (Claude di Simo) la cannoniera in volo si vede anche lontano
 	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
 	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
 	if (EyeNet::IsNet(this))
@@ -495,11 +517,16 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	}
 	if (bWrecked)
 	{
-		Settle(Dt);
+		if (IsGunship()) { SettleGunship(Dt); } else { Settle(Dt); }
+		if (Robot.Parts.Num() > 0) { TickLook(Dt); }   // i pezzi saltati finiscono di cadere, e chi e in rete li vede mancare
 		return;
 	}
-	Drive(Dt);
-	Settle(Dt);
+	if (IsGunship()) { DriveGunship(Dt); SettleGunship(Dt); }
+	else
+	{
+		Drive(Dt);
+		Settle(Dt);
+	}
 	RunOver(Dt);
 	// da fermo e senza nessuno: basta pensarci spesso
 	if (!P && !bArmy && FMath::Abs(Speed) < 5.f && bGrounded)
@@ -1136,7 +1163,7 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 		if (FVector::DistSquared2D(V->Pos, Feet) > FMath::Square(V->HalfLen + Radius + 50.f)) { continue; }
 		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
 		FVector L = T.InverseTransformPosition(Feet);
-		const float Top = V->Kind == EEyeVehicleKind::Mech ? V->BodyTop() : (V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f);
+		const float Top = V->Kind == EEyeVehicleKind::Mech || V->IsGunship() ? V->BodyTop() : (V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f);
 		if (L.Z < -100.f || L.Z > Top - 20.f) { continue; }   // sopra il tetto ci si puo' stare
 		const float EX = V->HalfLen + Radius, EY = V->HalfWid + Radius;
 		if (FMath::Abs(L.X) >= EX || FMath::Abs(L.Y) >= EY) { continue; }
@@ -1229,7 +1256,7 @@ void AEyeVehicle::SendNet(float Dt)
 	Net.Pitch = Pitch;
 	Net.Roll = Roll;
 	Net.Speed = Speed;
-	Net.Steer = Steer;
+	Net.Steer = IsGunship() ? GunPitch : Steer;   // la cannoniera non ha ruote: qui viaggia l'alzo della mitragliera
 	Net.TurretYaw = TurretYaw;
 	if (HasAuthority()) { return; }   // chi ospita: Net viaggia da solo
 	NetClock -= Dt;
@@ -1256,7 +1283,7 @@ void AEyeVehicle::FollowNet(float Dt)
 	TurretYaw = FMath::FInterpTo(TurretYaw, TurretYaw + FRotator::NormalizeAxis(Net.TurretYaw - TurretYaw), Dt, 10.f);
 	SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f));
 	AnimateSuspension(Dt);
-	if (Turret) { Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f)); }
+	if (Turret) { Turret->SetRelativeRotation(FRotator(IsGunship() ? Net.Steer : 0.f, TurretYaw, 0.f)); }
 	if (Kind==EEyeVehicleKind::Tank) { TrackTravel += FMath::DegreesToRadians(FRotator::NormalizeAxis(Yaw-PrevYaw))*HalfWid; }
 	// le ruote girano con la velocita'
 	Spin += Speed * Dt;
@@ -1271,7 +1298,17 @@ void AEyeVehicle::FollowNet(float Dt)
 	if (Net.Shots != SeenShots)
 	{
 		SeenShots = Net.Shots;
-		if (Turret) { CannonFX(GetMuzzle()); }
+		if (IsGunship())
+		{
+			// la raffica della cannoniera di un altro: lampo e scia (le esplosioni arrivano dalla rete)
+			if (Turret)
+			{
+				const FVector M = Turret->GetComponentTransform().TransformPosition(FVector(235.f, 0.f, -34.f));
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(M, EyeConquest::SideColor(MechFaction), 10.f, 700.f, 0.05f); FX->Tracer(M, M + Turret->GetForwardVector() * 12000.f, EyeConquest::SideColor(MechFaction), 45000.f, 6.f); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("flak"), M, 0.4f, FMath::FRandRange(1.5f, 1.75f), 12000.f); }
+			}
+		}
+		else if (Turret) { CannonFX(GetMuzzle()); }
 	}
 	if (Kind == EEyeVehicleKind::Mech) { AnimateMech(Dt); } else if (Robot.Parts.Num() > 0) { TickLook(Dt); }
 	if (bWrecked && Health <= 0.f)

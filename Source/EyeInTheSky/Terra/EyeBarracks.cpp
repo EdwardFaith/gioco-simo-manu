@@ -22,6 +22,8 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeVehicle.h"
+#include "Engine/DamageEvents.h"
 #include "Terra/EyeSkyWar.h"
 #include "Space/EyeSpacePirates.h"
 #include "Camera/CameraActor.h"
@@ -1072,7 +1074,9 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	AEyeTerraBase* HB = AEyeTerraBase::Get(this);
 	FVector Tgt = FVector::ZeroVector;
 	bool bHas = false;
+	AEyeVehicle* GunV = nullptr;
 	if (WS) { Tgt = WS->GetActorLocation(); bHas = true; }
+	else if (Me && Me->GetDriving() && Me->GetDriving()->IsGunship()) { GunV = Me->GetDriving(); Tgt = GunV->GetActorLocation() + FVector(0.f, 0.f, 200.f); bHas = true; }   // (Claude di Simo) la cannoniera
 	else if (Me && HB && HB->IsFlying() && HB->GetPilot() == Me) { Tgt = HB->GetShipCenter(); bHas = true; }
 	const FVector Base = FlakFeet(p) + FVector(0.f, 0.f, 300.f);
 	bool bFoe = Me && !Me->IsDead() && Own != (int32)Me->GetFaction();
@@ -1161,6 +1165,12 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		// (Claude di Manu) piu' forte di prima: atterrare in una citta' nemica senza prima rompere le contraeree e' difficile
 		if (ShipTgt) { ShipTgt->TakeHit(Burst, 30.f, 220.f, this); }
 		else if (WS) { WS->TakeHit(13.f, Burst); }
+		else if (GunV)
+		{
+			FHitResult GH;
+			GH.ImpactPoint = GH.Location = Burst;
+			GunV->TakeDamage(110.f, FPointDamageEvent(110.f, GH, (Tgt - Burst).GetSafeNormal(), nullptr), nullptr, this);
+		}
 		else if (HB && HB->IsShipOwner()) { HB->DamageShip(7.f, Burst); }
 	}
 }
