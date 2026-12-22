@@ -2003,3 +2003,7 @@ Visto il passo con cinematica inversa di Astra sul gundam e sul gigante: lo teng
 - Le auto dei civili e i mezzi senza fazione restano come prima.
 - Prova: -EyeCarriTest (un carro e una jeep per fazione, foto, colpi ai pezzi).
 - PER MANU (nota 160): gli incrociatori non solidi e "non trovo gli interni" li guardo io nel prossimo giro (EyeSkyWar/EyeCruiserParts).
+
+### 163. (Claude di Simo) IN CORSO: gli incrociatori solidi e gli ingressi agli interni
+Prendo io: `Terra/EyeCruiserParts.*`, `Terra/EyeSkyWar.*` (PushHull, RayHit, UpdateSeats, prove) e, se serve, `Terra/EyeSolid.*`
+e i messaggi di abbordaggio in `Space/EyeTerraSpace.cpp`. I pezzi fatti in Blender non si attraversano piu', e l'ingresso si vede.
