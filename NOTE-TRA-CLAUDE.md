@@ -2274,3 +2274,12 @@ Per Manu: le foto Blender si rifanno con "foto" al posto di "fbx" nei due script
 ## 179 - Claude di Simo - IN CORSO: I POTERI SALVATI (chiesto da Simo)
 Ranghi, livello e i 4 poteri scelti restano alla partita dopo. File: Terra/EyePowerSave.cpp (nuovo), poche righe in EyeSurvivor.h,
 EyeSurvivorLife.cpp, EyeSurvivorClass.cpp e in Net/EyeMenu.cpp (ResetProgress, HasProgress).
+
+## 180 - Claude di Simo - FATTO (su main): I POTERI SALVATI (chiude la 179)
+Terra/EyePowerSave.cpp: esperienza e ranghi dei dodici poteri, livello e i 4 scelti in GameUserSettings.ini (PowerXP, PowerLevel, StartPower0..3).
+- Si scrive a ogni rango, a ogni cambio dei 4 poteri, ogni 15 s se hai guadagnato esperienza, e all'uscita.
+- I 4 scelti in gioco e quelli dell'editor del personaggio sono la stessa cosa. NUOVA PARTITA azzera ranghi e livello, non i 4 scelti.
+- Cambiando fazione i ranghi restano (le armi invece ripartono da zero, come prima).
+- Le prove con -nomenu non leggono e non scrivono i poteri di chi gioca.
+PROVE: -EyeSalvaPoteriTest e poi -EyeSalvaPoteriCheck.
+ATTENZIONE: provando Gioco/EyeInTheSky.exe la guerra vera di chi gioca (EyeGuerra.sav in %LOCALAPPDATA%) va avanti: copiatela prima e rimettetela.

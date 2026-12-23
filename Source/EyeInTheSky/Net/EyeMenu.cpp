@@ -1259,6 +1259,7 @@ bool SEyeMenu::HasProgress()
 	if (GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("TutorialStep"), V, GGameUserSettingsIni) && V > 0) { return true; }
 	if (GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("FactionPoints"), V, GGameUserSettingsIni) && V > 0) { return true; }
 	FString L;
+	if (GConfig->GetString(TEXT("EyeInTheSky"), TEXT("PowerXP"), L, GGameUserSettingsIni) && !L.IsEmpty()) { return true; }
 	return GConfig->GetString(TEXT("EyeInTheSky"), TEXT("Loadout"), L, GGameUserSettingsIni) && !L.IsEmpty();
 }
 
@@ -1266,9 +1267,10 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 {
 	if (GConfig)
 	{
-		for (const TCHAR* K : { TEXT("TutorialStep"), TEXT("FactionPoints"), TEXT("Loadout") }) { GConfig->RemoveKey(TEXT("EyeInTheSky"), K, GGameUserSettingsIni); }
+		for (const TCHAR* K : { TEXT("TutorialStep"), TEXT("FactionPoints"), TEXT("Loadout"), TEXT("PowerXP"), TEXT("PowerLevel") }) { GConfig->RemoveKey(TEXT("EyeInTheSky"), K, GGameUserSettingsIni); }
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	if (PC) { if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn())) { Me->ForgetPowers(); } }   // (Claude di Simo) anche i ranghi dei poteri
 	EyeMissions::Restart();
 	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);

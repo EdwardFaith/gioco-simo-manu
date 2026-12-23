@@ -182,6 +182,7 @@ public:
 	AEyeSurvivor();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -344,6 +345,14 @@ public:
 	void EquipPower(int32 Slot, int32 Pw);
 	/** I 4 POTERI INIZIALI scelti nell'editor del personaggio (StartPower0..3 in GameUserSettings). */
 	void ApplyStartPowers();
+	/** (Claude di Simo) I POTERI SALVATI: ranghi, livello e i 4 scelti restano alla partita dopo (Terra/EyePowerSave.cpp). */
+	void SavePowers();
+	void LoadPowers();
+	void ForgetPowers();   // NUOVA PARTITA
+	void TickPowerSave(float Dt);
+	bool PowerSaveOn() const;
+	bool bPowersDirty = false;
+	float PowerSaveTimer = 0.f;
 	int32 MenuEquipSlot = 0;   // nel menu POTERI: il posto che stai cambiando
 	/** L'armadio: indossa un vestito (se non e' tuo, il ragno lo cuce per i denti). */
 	bool WearOutfit(int32 O);

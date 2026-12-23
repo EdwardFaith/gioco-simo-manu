@@ -143,6 +143,7 @@ void AEyeSurvivor::ApplyStartChoices()
 	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
 	OutfitsOwned |= 1u << O;   // nell'editor del personaggio i vestiti sono tutti tuoi
 	if (O != Outfit) { WearOutfit(O); }
+	LoadPowers();
 	ApplyStartPowers();   // (Claude di Simo) i 4 poteri iniziali dell'editor del personaggio
 	// (Claude di Simo) il visore da pilota; nelle prove (-nomenu) c'e' sempre, per poter guidare
 	int32 Vz = 2;   // mai scelto: il casco da volo (come mostra l'editor)

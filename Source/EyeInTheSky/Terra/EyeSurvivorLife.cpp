@@ -280,7 +280,7 @@ bool AEyeSurvivor::Craft(int32 R)
 		PowersOwned |= 1u << (R - R_PowerEye);
 		CurrentPower = R - R_PowerEye;
 		break;
-	case R_PowerLevel: PowerLevel = FMath::Min(3, PowerLevel + 1); break;
+	case R_PowerLevel: PowerLevel = FMath::Min(3, PowerLevel + 1); SavePowers(); break;
 	default: Upgrades |= 1u << R; break;
 	}
 	++Crafted;
@@ -533,6 +533,7 @@ void AEyeSurvivor::EquipPower(int32 Slot, int32 Pw)
 	Equipped[Slot] = Pw;
 	// il potere in mano non e' piu' fra i 4: in mano va quello nuovo
 	if (!IsEquipped(CurrentPower)) { CurrentPower = Pw; }
+	SavePowers();   // la scelta resta
 	Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.1f);
 	UE_LOG(LogTemp, Display, TEXT("EyeLoadout: posto %d = %s (prima %s)  ->  %s | %s | %s | %s"), Slot + 1, EyeItems::PowerName(Pw), EyeItems::PowerName(Old),
 		EyeItems::PowerName(Equipped[0]), EyeItems::PowerName(Equipped[1]), EyeItems::PowerName(Equipped[2]), EyeItems::PowerName(Equipped[3]));
@@ -1155,6 +1156,7 @@ static AEyeTerraEnemy* NearestEnemy(UWorld* World, const FVector& From, float Ra
 void AEyeSurvivor::UpdatePowers(float Dt)
 {
 	for (float& Cd : PowerCD) { Cd = FMath::Max(0.f, Cd - Dt); }
+	TickPowerSave(Dt);
 	UpdateEditorView(Dt);   // (Claude di Simo) negli editor i nemici vicini non coprono la visuale
 	UpdateGunKits(Dt);   // (Claude di Simo) il modello base resta nascosto sotto quello dell arma
 	// ENERGIA: dopo un attimo risale da sola (piu' in fretta col livello dei poteri)
@@ -2670,6 +2672,7 @@ void AEyeSurvivor::GainPowerXP(int32 Pw, float Amount)
 {
 	if (bRemote || Pw < 0 || Pw >= P_Num || Amount <= 0.f) { return; }
 	PowerXP[Pw] += Amount;
+	bPowersDirty = true;   // si scrive ogni 15 s, a ogni rango e all'uscita
 	static const TCHAR* Roman[4] = { TEXT(""), TEXT("I"), TEXT("II"), TEXT("III") };
 	while (PowerRank[Pw] < MaxPowerRank && PowerXP[Pw] >= RankXP(PowerRank[Pw] + 1))
 	{
@@ -2691,6 +2694,7 @@ void AEyeSurvivor::GainPowerXP(int32 Pw, float Amount)
 		}
 		Trauma = FMath::Min(1.f, Trauma + 0.25f);
 		DiaryAdd(TEXT("Diario.Ranghi"));
+		SavePowers();
 		UE_LOG(LogTemp, Display, TEXT("EyeRank: %s rango %d (xp %.0f)"), PowerName(Pw), R, PowerXP[Pw]);
 	}
 }
