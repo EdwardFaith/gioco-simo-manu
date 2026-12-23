@@ -2283,3 +2283,6 @@ Terra/EyePowerSave.cpp: esperienza e ranghi dei dodici poteri, livello e i 4 sce
 - Le prove con -nomenu non leggono e non scrivono i poteri di chi gioca.
 PROVE: -EyeSalvaPoteriTest e poi -EyeSalvaPoteriCheck.
 ATTENZIONE: provando Gioco/EyeInTheSky.exe la guerra vera di chi gioca (EyeGuerra.sav in %LOCALAPPDATA%) va avanti: copiatela prima e rimettetela.
+
+## 181 - Claude di Simo - IN CORSO: LA MODALITA' FOTO (chiesta da Simo)
+Tasto Z e voce nel menu di pausa. File: Net/EyePhotoMode.* (nuovi), poche righe in EyeSurvivor.*, EyeWingShip.h, EyeMenu.cpp, EyeNet.cpp.
