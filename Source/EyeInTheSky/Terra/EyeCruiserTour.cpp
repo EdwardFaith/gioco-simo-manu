@@ -221,10 +221,19 @@ void EyeCruiserTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			const FTourStop& S = Tour[At];
 			const FVector Feet = Me->GetActorLocation();
 			static int32 WayFor = -1;
+			// di lato l'oro non ha scafo: chi salta giu' dalla terrazza deve finire nella capsula, vivo. Poi il giro riprende da dentro
+			if (Me->bPodFall && At > 0)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeGiro: OK CADUTO alla tappa %d %s: la capsula l'ha preso, vita %.0f, si riprende da bordo"), At, S.Name, Me->GetHealth());
+				if (FCString::Strnicmp(Tour[At].Name, TEXT("dorso"), 5) == 0) { ++Ok; ++At; } else if (FCString::Strnicmp(Tour[At - 1].Name, TEXT("dorso"), 5) != 0) { ++Bad; }
+				Me->bPodFall = false;
+				Next(13);
+				break;
+			}
 			static float UpT = 0.f;
 			static int32 UpFor = -1;
 			if (UpFor != At) { UpFor = At; UpT = 0.f; }
-			if (At > 0 && FCString::Strncmp(Tour[At - 1].Name, TEXT("dorso"), 5) == 0 && Feet.Z < D->ToWorld(FVector(0.f, 0.f, FEyeDeckPlan::Floor(2))).Z - 130.f && UpT < 6.f)
+			if (At > 0 && FCString::Strnicmp(Tour[At - 1].Name, TEXT("dorso"), 5) == 0 && Feet.Z < D->ToWorld(FVector(0.f, 0.f, FEyeDeckPlan::Floor(2))).Z - 130.f && UpT < 6.f)
 			{
 				// giu' dallo scafo: si risale con F, come dice la scritta
 				Me->Scripted.Move = FVector2D::ZeroVector;
@@ -240,7 +249,7 @@ void EyeCruiserTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				WayFor = At;
 				Way.Reset();
 				const bool bFlat = D->LevelAt(Feet) == S.L && FMath::Abs(Feet.Z - D->ToWorld(FVector(S.X, S.Y, FEyeDeckPlan::Floor(S.L))).Z) < 120.f;
-				if (bFlat && FCString::Strncmp(S.Name, TEXT("dorso"), 5) != 0 && !FindWay(D, Feet, FVector2D(S.X, S.Y), S.L, Way)) { UE_LOG(LogTemp, Display, TEXT("EyeGiro: BLOCCATO: nessuna strada per la tappa %d %s"), At, S.Name); }
+				if (bFlat && FCString::Strnicmp(S.Name, TEXT("dorso"), 5) != 0 && !FindWay(D, Feet, FVector2D(S.X, S.Y), S.L, Way)) { UE_LOG(LogTemp, Display, TEXT("EyeGiro: BLOCCATO: nessuna strada per la tappa %d %s"), At, S.Name); }
 				if (Way.Num() > 1) { Way.RemoveAt(0); }
 			}
 			const FVector2D Aim = Way.Num() ? Way[0] : FVector2D(S.X, S.Y);
@@ -252,15 +261,29 @@ void EyeCruiserTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Me->Scripted.bSprint = Dist > 600.f;
 			if (Dist < Best - 20.f) { Best = Dist; StuckT = 0.f; } else { StuckT += Dt; }
 			// fuori, sui blocchi dello scafo, si salta come fa chi gioca
-			Me->Scripted.bJumpPressed = Me->Scripted.bJump = FCString::Strncmp(S.Name, TEXT("dorso"), 5) == 0 && StuckT > 0.6f && FMath::Fmod(StuckT, 1.f) < 0.2f;
-			const bool bHere = Dist < 60.f;
+			Me->Scripted.bJumpPressed = Me->Scripted.bJump = FCString::Strnicmp(S.Name, TEXT("dorso"), 5) == 0 && StuckT > 0.6f && FMath::Fmod(StuckT, 1.f) < 0.2f;
+			// arrivato = alla TAPPA, non a una curva della strada (prima una curva a meno di 60 cm valeva come arrivo: OK falsi)
+			const bool bHere = Way.Num() <= 1 && Dist < 60.f;
+			// sceso di corsa dalle scale si arriva ancora per aria: ci si ferma, si aspetta di toccare e poi si guarda la quota
+			static float AirT = 0.f;
+			if (bHere && Feet.Z - Goal.Z > 20.f && AirT < 1.f)
+			{
+				if (AirT <= 0.f) { UE_LOG(LogTemp, Display, TEXT("EyeGiro: tappa %d %s, arrivo %+.0f cm per aria"), At, S.Name, Feet.Z - Goal.Z); }
+				AirT += FMath::Max(Dt, 0.001f);
+				Me->Scripted.Move = FVector2D::ZeroVector; Me->Scripted.bSprint = false; StuckT = 0.f;
+				break;
+			}
+			if (!bHere) { AirT = 0.f; }
 			if (bHere || StuckT > 5.f)
 			{
 				const FVector C = D->ToShip(Feet);
 				const float DZ = Feet.Z - Goal.Z;
-				const bool bGood = bHere && FMath::Abs(DZ) < 130.f;
+				// la tappa puo' stare dentro un arredo: ci si ferma li' accanto, mai piu' lontano di 2 m
+				const float Far = FVector2D::Distance(FVector2D(C.X, C.Y), FVector2D(S.X, S.Y)) * 0.5f;
+				const bool bGood = bHere && FMath::Abs(DZ) < 60.f && Far < 2.f;
 				bGood ? ++Ok : ++Bad;
-				UE_LOG(LogTemp, Display, TEXT("EyeGiro: %s tappa %d %s (nave %.1f %.1f %.1f, quota %+.0f cm, livello %d %s, a bordo %d)"), bGood ? TEXT("OK") : TEXT("BLOCCATO"), At, S.Name, C.X, C.Y, C.Z, DZ, D->LevelAt(Feet), D->RoomName(Feet), D->ContainsFeet(Feet) ? 1 : 0);
+				AirT = 0.f;
+				UE_LOG(LogTemp, Display, TEXT("EyeGiro: %s tappa %d %s (nave %.1f %.1f %.1f, a %.1f m, quota %+.0f cm, livello %d %s, a bordo %d)"), bGood ? TEXT("OK") : TEXT("BLOCCATO"), At, S.Name, C.X, C.Y, C.Z, Far, DZ, D->LevelAt(Feet), D->RoomName(Feet), D->ContainsFeet(Feet) ? 1 : 0);
 				if (!bGood) { Me->SetView((Goal - Feet).Rotation().Yaw, -15.f); Me->Scripted.Move = FVector2D::ZeroVector; Shot(FString::Printf(TEXT("BLOCCATO%d"), At)); Next(13); break; }
 				Best = 1e9f; StuckT = 0.f;
 				if (S.Photo) { Me->Scripted.Move = FVector2D::ZeroVector; Me->Scripted.bSprint = false; Next(6); break; }

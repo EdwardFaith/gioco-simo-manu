@@ -2169,5 +2169,8 @@ Manu ha provato la 171 e ha trovato quattro cose gravi. Rifatte da zero, non rat
   disegna (`Terra/EyeSpiderBot.cpp`). Il comandante dell'incrociatore non sta piu' attaccato al timone.
 - NELLO SPAZIO via il velo marrone: era la polvere dell'aria, ora si spegne salendo (`SetMieScatteringScale` in `Terra/EyeTerraDirector.cpp`).
 - IN DUE: provato con due giochi in rete locale, si atterra sullo stesso incrociatore su due piazzole diverse e si gira insieme.
+- I SOLDATI A BORDO non bucano piu' l'incrociatore con le loro esplosioni (`bSpare` in `AEyeSpacePirateShip::TakeHit`): su quello nemico scale e pavimenti
+  si rompevano da soli e si cadeva di un piano. Lo rompono il giocatore, le navi e chi spara da fuori.
+- CHI CADE da una nave in cielo dopo una decina di metri viene preso dalla capsula (`DeckLeft` in `Terra/EyeSurvivor.cpp`) e arriva a terra vivo.
 - PROVE nuove: `-EyeGiroTest [-EyeCap=0..2] [-EyeCasa] [-EyeCorto]` (il giocatore atterra, gira tutti i piani a piedi ed esce), `-EyeFotoSpazio`, `-EyeAssaltoTest`,
   `-EyeCorazzataTest -EyeCommandTest` (atterra, comanda l'incrociatore, rompe il reattore, lo guarda cadere).

@@ -913,11 +913,14 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 	int32 Removed = 0;
 	bool bCore = false;   // (Claude di Simo) ha preso il reattore della corazzata
 	const int32 R = FMath::Clamp(FMath::CeilToInt(Radius / 50.f), 0, 5);
+	// (Claude di Manu) i soldati A BORDO non demoliscono la nave: con le loro esplosioni bucavano scale e pavimenti, e chi girava
+	// dentro cadeva di un piano senza capire perche'. La rompono il giocatore, le navi e chi spara da fuori
+	const bool bSpare = bCapital && Cast<AEyeTerraEnemy>(By) && ContainsFeet(By->GetActorLocation());
 	for (int32 X = -R; X <= R; ++X)
 	for (int32 Y = -R; Y <= R; ++Y)
 	for (int32 Z = -R; Z <= R; ++Z)
 	{
-		if (FVector(X, Y, Z).Size() > R + 0.3f) { continue; }
+		if (bSpare || FVector(X, Y, Z).Size() > R + 0.3f) { continue; }
 		if (bCapital)
 		{
 			const uint8* V = Cells.Find(Hit + FIntVector(X,Y,Z));
@@ -933,6 +936,8 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 		if (RemoveCell(Hit + FIntVector(X, Y, Z))) { ++Removed; }
 	}
 	if (Removed > 0) { bDirty = true; }
+	static const bool bTell = FParse::Param(FCommandLine::Get(), TEXT("EyeGiroTest"));
+	if (bTell && bCapital && Removed > 0) { const FVector C = ToShip(P); UE_LOG(LogTemp, Display, TEXT("EyePonte: incrociatore %d, via %d cubetti a %.0f %.0f %.0f (raggio %.0f), da %s"), CapIndex, Removed, C.X, C.Y, C.Z, Radius, *GetNameSafe(By)); }
 	// I danni locali aprono brecce. Solo il nucleo provoca la reazione a catena.
 	if (bCapital)
 	{

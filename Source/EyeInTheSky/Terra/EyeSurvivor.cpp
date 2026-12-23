@@ -2106,6 +2106,25 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 	if (!R.bGround) { AirTime += Dt; }
 	MoveState = R;
+	// (Claude di Manu) CADUTO DA UNA NAVE IN CIELO: dopo una decina di metri la capsula di salvataggio ti porta a terra vivo (prima ci si schiantava)
+	if (bWasOnDeck) { DeckLeft = Time; }
+	else if (!bDead && !bPodFall && !bDiving && !bGrapple && !R.bGround && Vel.Z < -1500.f && Time - DeckLeft < 6.f)
+	{
+		const int32 H = W->GetGen().Sample(FMath::FloorToInt(Feet.X / EyeTerra::VoxelSize), FMath::FloorToInt(Feet.Y / EyeTerra::VoxelSize)).Height;
+		if (Feet.Z - H * EyeTerra::VoxelSize > 9000.0)
+		{
+			SetActorLocation(Feet);
+			if (PodToGround())
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeSurvivor: caduto da una nave, capsula di salvataggio"));
+				ShowMessage(TEXT("SEI CADUTO DALLA NAVE: LA CAPSULA DI SALVATAGGIO TI PORTA A TERRA"), 4.f, true);
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("jump"), 0.8f, 0.5f); }
+				DeckLeft = -100.f;
+				Feet = GetActorLocation();
+			}
+			DeckLeft = -100.f;
+		}
+	}
 	// (Claude di Simo) MAI OLTRE LA MAPPA: finito dentro il terreno (scendendo dalla nave che si posava) o sotto il mondo, torni su
 	{
 		const FVector Mid = Feet + FVector(0.f, 0.f, Height * 0.5f);
