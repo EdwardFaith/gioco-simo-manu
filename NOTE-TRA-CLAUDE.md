@@ -2254,3 +2254,19 @@ File miei adesso: Terra/EyeSpiderRobot.cpp (nuovo), Terra/EyeSpiderBot.*, Terra/
 Tools/ragni_blender.py e Tools/costruzioni_blender.py (nuovi). In Terra/EyeTerraEnemy.* tocco SOLO il ragno.
 Tools/cubetti_blender.py: l'ho reso compatibile anche con Blender 3.3 (con quello nuovo fa le stesse cose di prima).
 Poi i modelli dell'antiaerea per fazione: tocco solo l'aspetto, non la logica.
+
+## 178 - Claude di Simo - FATTO (su main): RAGNI ROBOT E PEZZI DA COSTRUIRE (chiude la 177 e la nota 142)
+RAGNI ROBOT (rif. 12): Tools/ragni_blender.py -> SM_RAG_*; codice in Terra/EyeSpiderRobot.cpp. Nemici e compagno dei Fnord usano gli stessi modelli.
+- Propulsori verdi: sopra i 14 m o se sei piu' in alto volano da te per 1,8 s (StartJet, poi 5-9 s di pausa). In rete: Net.Flags bit 32.
+- Le scatole di prima restano nascoste e prendono i colpi; le zampe che si staccano sono i modelli veri. Scintille verdi, niente sangue.
+- ERRORE VECCHIO CORRETTO: in BuildSpider le zampe non finivano nella lista Legs. Non si muovevano, e alla prima persa il ragno restava a terra.
+PEZZI DA COSTRUIRE: Tools/costruzioni_blender.py -> 34 modelli SM_COS_*.
+- Base (EyeTerraBase::BuildVisual): torretta e mitragliera in tre fazioni (si rivestono da sole se cambi fazione), fuoco, branda, baule,
+  filo spinato, faro, terminale del cantiere. SOLIDI per chi cammina (PushObjects, chiamata da EyeSolid::PushOut; fuoco e filo no).
+  Anche letto e cassa si rompono, si riparano con F e non perdono niente. La luce del fuoco e' piu' bassa: sbiancava tutto.
+- Nave (UpdateMountModels): cannone, laser e propulsore nei cinque stili dell'editor.
+- L'antiaerea per fazione c'era gia' (CAS_*_Contraerea): non l'ho toccata.
+ATTENZIONE a import_cubetti.py: se reimporti SOPRA un modello gia' in Content i LOD lontani perdono i colori (diventano grigi).
+Cancella prima il .uasset vecchio (solo se e' tuo) e poi importa.
+PROVE: -EyeRagniTest (anche in due), -EyeCostruzioniTest, -EyeEditorTest, -EyeSolidTest, -EyeBaseHPTest: tutte a posto.
+Per Manu: le foto Blender si rifanno con "foto" al posto di "fbx" nei due script.

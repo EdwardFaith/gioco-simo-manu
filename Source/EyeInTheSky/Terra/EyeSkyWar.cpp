@@ -1524,6 +1524,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	UpdateSeating(Dt);   // (Claude di Manu) chi ha lasciato il comando torna in plancia
 	static const bool bPumpTest = FParse::Param(FCommandLine::Get(), TEXT("EyePompaTest"));
 	if (bPumpTest && Player && Player->IsReady()) { PumpTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bRagniTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRagniTest"));   // (Claude di Simo) i ragni robot
+	if (bRagniTest) { AEyeTerraEnemy::RagniTest(this, EyeNet::LocalSurvivor(this), Dt); }
 	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCannonieraTest"));
 	if (bGunTest) { extern void EyeCannonieraTest(UObject*, AEyeSurvivor*, float); if (AEyeSurvivor* GMe = EyeNet::LocalSurvivor(this)) { EyeCannonieraTest(this, GMe, Dt); } }
 	UpdateCraft(Dt, PlayerPos);

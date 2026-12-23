@@ -92,44 +92,30 @@ void AEyeSpiderBot::BeginPlay()
 
 void AEyeSpiderBot::BuildSpider()
 {
-	// l'addome: e' lo zaino. Piastre rosse, una cinghia, due casse legate sopra.
-	Box(Body, FVector(-42, 0, 6), FVector(96, 74, 54), CRed, 0.35f, 0.7f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	Box(Body, FVector(-42, 0, 30), FVector(70, 56, 14), CDarkRed, 0.5f, 0.6f);
-	Box(Body, FVector(-50, 0, 42), FVector(40, 34, 22), FLinearColor(0.35f, 0.22f, 0.1f), 0.8f, 0.f);
-	Box(Body, FVector(-24, 0, 40), FVector(22, 28, 18), FLinearColor(0.2f, 0.24f, 0.18f), 0.7f, 0.2f);
-	Box(Body, FVector(-42, 0, 32), FVector(6, 78, 4), CSteel, 0.6f, 0.8f);
-	// la luce posteriore che pulsa
-	Box(Body, FVector(-90, 0, 10), FVector(10, 18, 8), FLinearColor(1.f, 0.15f, 0.05f), 0.3f, 0.f, 8.f);
-	// le piastre dell'addome con i rivetti, le cinghie sulle casse, l'antenna con il disco
-	for (int32 k = 0; k < 3; ++k)
+	// (Claude di Simo) il ragno robot del disegno 12 (Tools/ragni_blender.py), lo stesso dei nemici ma piu' piccolo e con lo zaino
+	const float K = 0.83f;
+	auto Put = [this, K](USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator)
 	{
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Box(Body, FVector(-22.f - k * 20.f, s * 34.f, 10), FVector(16, 6, 26), CDarkRed, 0.45f, 0.7f, 0.f, FRotator(0.f, s * (8.f - k * 8.f), s * 12.f));
-			Box(Body, FVector(-22.f - k * 20.f, s * 37.5f, 18), FVector(3, 3, 3), CSteel, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		}
-	}
-	Box(Body, FVector(-50, 0, 42), FVector(41, 4, 23), FLinearColor(0.08f, 0.05f, 0.03f), 0.7f);
-	Box(Body, FVector(-50, 0, 42), FVector(4, 35, 23), FLinearColor(0.08f, 0.05f, 0.03f), 0.7f);
-	Box(Body, FVector(-50, 0, 53.5f), FVector(8, 8, 2), CSteel, 0.3f, 1.f);
-	Box(Body, FVector(-66, 14, 60), FVector(2, 2, 40), CSteel, 0.4f, 0.9f, 0.f, FRotator(0.f, 0.f, -8.f), TEXT("Cylinder"));
-	Box(Body, FVector(-66, 17, 80), FVector(14, 14, 3), CSteel, 0.3f, 1.f, 0.f, FRotator(25.f, 0.f, -20.f), TEXT("Cylinder"));
-	Box(Body, FVector(-66, 17.5f, 82), FVector(3, 3, 3), FLinearColor(1.f, 0.2f, 0.05f), 0.2f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	Box(Body, FVector(-8, 0, 6), FVector(16, 16, 14), FLinearColor(0.05f, 0.05f, 0.05f), 0.4f, 0.8f, 0.f, FRotator(0.f, 0.f, 90.f), TEXT("Cylinder"));   // il collo
-	// il torace e la testa
-	Box(Body, FVector(8, 0, 0), FVector(44, 50, 34), CRed, 0.35f, 0.7f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	Box(Body, FVector(10, 0, 15), FVector(30, 30, 6), CDarkRed, 0.45f, 0.7f);
-	Box(Body, FVector(48, 0, 8), FVector(10, 30, 10), FLinearColor(0.03f, 0.03f, 0.035f), 0.15f, 0.6f);   // la visiera
-	for (int32 g = 0; g < 4; ++g) { Box(Body, FVector(45.f, -9.f + g * 6.f, -6.f), FVector(6, 2, 6), FLinearColor(0.04f, 0.04f, 0.04f), 0.5f, 0.6f); }   // la griglia dell'altoparlante
-	Box(Body, FVector(36, 0, 4), FVector(34, 40, 28), CDarkRed, 0.4f, 0.7f);
-	Eye = Box(Body, FVector(54, 0, 8), FVector(20, 20, 20), FLinearColor(1.f, 0.85f, 0.35f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+		M->SetupAttachment(Parent);
+		M->SetStaticMesh(EyeAssets::CloseBody(Name));
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetRelativeLocationAndRotation(At * K, Rot);
+		M->SetRelativeScale3D(FVector(K));
+		M->ComponentTags.Add(TEXT("EyeNoBlock"));
+		M->RegisterComponent();
+		return M;
+	};
+	Put(Body, TEXT("RAG_Corpo"), FVector::ZeroVector);
+	Put(Body, TEXT("RAG_Zaino"), FVector::ZeroVector);
+	Put(Body, TEXT("RAG_Testa"), FVector(44, 0, 4));
+	Eye = Box(Body, FVector(57, 0, 7), FVector(6, 6, 6), FLinearColor(0.3f, 1.f, 0.4f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));   // la spia che pulsa quando parla
 	for (int32 s = -1; s <= 1; s += 2)
 	{
-		Box(Body, FVector(52, s * 13.f, -4), FVector(8, 8, 8), FLinearColor(1.f, 0.25f, 0.1f), 0.2f, 0.f, 6.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		Box(Body, FVector(30, s * 10.f, 32), FVector(3, 3, 34), CSteel, 0.5f, 0.9f, 0.f, FRotator(0.f, 0.f, s * 14.f));
-		Box(Body, FVector(30, s * 14.f, 50), FVector(6, 6, 6), FLinearColor(1.f, 0.2f, 0.05f), 0.2f, 0.f, 10.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		// le mandibole
-		Box(Body, FVector(58, s * 9.f, -16), FVector(16, 4, 4), CSteel, 0.5f, 0.9f, 0.f, FRotator(-30.f, s * -15.f, 0.f));
+		UStaticMeshComponent* J = Put(Body, TEXT("RAG_Fiamma"), FVector(-40, s * 18.f, -20));
+		J->SetCastShadow(false);
+		J->SetVisibility(false);
+		Spinners.Add(J);
 	}
 	// le otto zampe: anca (sale), ginocchio (scende)
 	for (int32 i = 0; i < 8; ++i)
@@ -141,23 +127,15 @@ void AEyeSpiderBot::BuildSpider()
 		L.Phase = (k % 2 == 0 ? 0.f : PI) + (Side > 0 ? 0.f : PI);
 		L.Hip = NewObject<USceneComponent>(this);
 		L.Hip->SetupAttachment(Body);
-		L.Hip->SetRelativeLocation(FVector(22.f - k * 16.f, Side * 18.f, -2.f));
-		L.Hip->SetRelativeRotation(FRotator(0.f, Side * (35.f + k * 37.f), 0.f));   // (Claude di Simo) a ventaglio sul suo lato (prima le zampe di sinistra erano girate di 180 gradi e attraversavano il corpo)
+		L.Hip->SetRelativeLocation(FVector(30.f - k * 18.f, Side * 26.f, 0.f) * K);
+		L.Hip->SetRelativeRotation(FRotator(0.f, Side * (90.f - (1.5f - k) * 24.f), 0.f));   // a ventaglio sul suo lato
 		L.Hip->RegisterComponent();
-		// segmento alto: verso fuori (+X locale) e in su
-		Box(L.Hip, FVector(32, 0, 14), FVector(70, 8, 8), CRed, 0.35f, 0.7f, 0.f, FRotator(22.f, 0.f, 0.f));
-		Box(L.Hip, FVector(0, 0, 0), FVector(14, 14, 14), CSteel, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Put(L.Hip, TEXT("RAG_Femore"), FVector::ZeroVector);
 		L.Knee = NewObject<USceneComponent>(this);
 		L.Knee->SetupAttachment(L.Hip);
-		L.Knee->SetRelativeLocation(FVector(64, 0, 27));
+		L.Knee->SetRelativeLocation(FVector(66, 0, 36) * K);
 		L.Knee->RegisterComponent();
-		Box(L.Knee, FVector(0, 0, 0), FVector(12, 12, 12), CSteel, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		Box(L.Knee, FVector(18, 0, -40), FVector(7, 7, 88), CDarkRed, 0.4f, 0.7f, 0.f, FRotator(-24.f, 0.f, 0.f));
-		Box(L.Knee, FVector(36, 0, -82), FVector(9, 9, 12), CSteel, 0.5f, 0.9f);
-		Box(L.Knee, FVector(40, 0, -90), FVector(6, 6, 10), FLinearColor(0.03f, 0.03f, 0.03f), 0.3f, 0.8f, 0.f, FRotator(180.f, 0.f, 0.f), TEXT("Cone"));   // l'artiglio
-		Box(L.Knee, FVector(24, 3.5f, -36), FVector(3, 3, 50), CSteel, 0.25f, 1.f, 0.f, FRotator(-24.f, 0.f, 0.f), TEXT("Cylinder"));                     // il pistone
-		Box(L.Hip, FVector(30, 0, 20), FVector(46, 3, 3), CSteel, 0.25f, 1.f, 0.f, FRotator(22.f, 0.f, 0.f), TEXT("Cylinder"));
-		Box(L.Hip, FVector(30, 0, 12.5f), FVector(24, 9, 3), CDarkRed, 0.45f, 0.7f, 0.f, FRotator(22.f, 0.f, 0.f));
+		Put(L.Knee, TEXT("RAG_Tibia"), FVector::ZeroVector);
 		Legs.Add(L);
 	}
 }
@@ -785,7 +763,7 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 	// l'occhio pulsa quando parla
 	const float Talk = LineTime > 0.f ? 0.5f + 0.5f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f)) : 0.f;
 	Eye->SetCustomPrimitiveDataFloat(3, 8.f + Talk * 20.f);
-	Glow->SetIntensity(700.f + Talk * 1500.f);
+	Glow->SetIntensity((700.f + Talk * 1500.f) * (Form == 2 ? 0.3f : 1.f));   // il ragno ha gia' gli occhi accesi
 }
 
 // ======================================================================
@@ -795,8 +773,11 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 //  - FNORD: IL RAGNO. Il ragno-zaino di sempre, con la corazza di chitina verde.
 // Fa tutto quello che faceva il ragno (zaino, fabbrica, cantiere, laser); cambia solo come e' fatto e come si chiama.
 // ======================================================================
+int32 AEyeSpiderBot::TestForm = -1;
+
 int32 AEyeSpiderBot::CurrentForm(const UObject* Ctx)
 {
+	if (TestForm >= 0) { return TestForm; }
 	const AEyeSurvivor* P = SpiderPlayer(Ctx);
 	return P ? FMath::Clamp((int32)P->GetFaction(), 0, 2) : 2;
 }
@@ -994,8 +975,20 @@ void AEyeSpiderBot::BuildSeraph()
 
 void AEyeSpiderBot::UpdateForm(float Dt)
 {
-	if (Form == 2 || !Body)
+	if (!Body) { return; }
+	if (Form == 2)
 	{
+		// i propulsori: accesi quando sale o scende in fretta (muri, tetti)
+		const float Rate = Dt > 0.f ? FMath::Abs((float)Feet.Z - LastZ) / Dt : 0.f;
+		LastZ = Feet.Z;
+		JetGlow = FMath::FInterpTo(JetGlow, Rate > 220.f && !bShipFeet ? 1.f : 0.f, Dt, 7.f);
+		for (USceneComponent* J : Spinners)
+		{
+			if (!J) { continue; }
+			const bool bShow = JetGlow > 0.08f;
+			if (J->GetVisibleFlag() != bShow) { J->SetVisibility(bShow); }
+			if (bShow) { J->SetRelativeScale3D(FVector(0.83f, 0.83f, JetGlow * (0.8f + 0.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * 47.f)))); }
+		}
 		return;
 	}
 	const float T = GetWorld()->GetTimeSeconds();

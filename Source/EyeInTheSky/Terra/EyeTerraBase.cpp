@@ -220,6 +220,17 @@ void AEyeTerraBase::PlaceFree(int32 B, const FVector& Ground, float Yaw)
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnBuilt(B); }
 }
 
+UStaticMeshComponent* AEyeTerraBase::Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FQuat& Rot)
+{
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(EyeAssets::CloseBody(Name));
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetRelativeLocationAndRotation(At, Rot);
+	M->RegisterComponent();
+	return M;
+}
+
 void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 {
 	USceneComponent* R = NewObject<USceneComponent>(this);
@@ -228,33 +239,13 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 	R->SetWorldLocationAndRotation(O.Pos, FRotator(0.f, O.Yaw, 0.f));
 	R->RegisterComponent();
 	O.Root = R;
-	const FLinearColor WoodC(0.2f, 0.11f, 0.05f), StoneC(0.3f, 0.28f, 0.26f), IronC(0.12f, 0.12f, 0.13f);
 	switch (O.Type)
 	{
 	case B_Campfire:
 	{
-		// il cerchio di pietre (tonde, di grandezze diverse), la cenere, la brace, i ceppi a capanna, le fiamme
+		// pietre, ceppi, brace, treppiede e pentola (Blender); qui le fiamme e la luce
 		FRandomStream Rs((int32)(O.Pos.X * 7.f + O.Pos.Y));
-		for (int32 i = 0; i < 11; ++i)
-		{
-			const float A = i * 2.f * PI / 11.f + Rs.FRandRange(-0.12f, 0.12f);
-			const float S = Rs.FRandRange(0.8f, 1.25f);
-			const FLinearColor SC = StoneC * Rs.FRandRange(0.7f, 1.15f);
-			Box(R, FVector(FMath::Cos(A) * 50.f, FMath::Sin(A) * 50.f, 7.f * S), FVector(26, 20, 16) * S, SC, 0.92f, 0.f, 0.f, FRotator(Rs.FRandRange(-12.f, 12.f), A * 57.3f, Rs.FRandRange(-15.f, 15.f)), TEXT("Sphere"));
-		}
-		Box(R, FVector(0, 0, 1.5f), FVector(84, 84, 3), FLinearColor(0.05f, 0.045f, 0.04f), 1.f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		Box(R, FVector(0, 0, 3.f), FVector(46, 46, 3), FLinearColor(1.f, 0.28f, 0.05f), 0.9f, 0.f, 4.f, FRotator::ZeroRotator, TEXT("Cylinder"))->SetCastShadow(false);
-		for (int32 i = 0; i < 7; ++i)
-		{
-			Box(R, FVector(Rs.FRandRange(-22.f, 22.f), Rs.FRandRange(-22.f, 22.f), 5.f), FVector(9, 7, 6), FLinearColor(1.f, 0.35f, 0.06f), 0.8f, 0.f, 10.f, FRotator(Rs.FRandRange(0.f, 40.f), Rs.FRandRange(0.f, 360.f), 0.f))->SetCastShadow(false);
-		}
-		for (int32 i = 0; i < 5; ++i)
-		{
-			// i ceppi appoggiati in cima: una capanna
-			const float A = i * 2.f * PI / 5.f;
-			Box(R, FVector(FMath::Cos(A) * 16.f, FMath::Sin(A) * 16.f, 22.f), FVector(9, 9, 62), WoodC * Rs.FRandRange(0.6f, 1.f), 0.95f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"))
-				->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.55f, -FMath::Sin(A) * 0.55f, 1.f)).Rotator());
-		}
+		Model(R, TEXT("COS_Falo"));
 		for (int32 i = 0; i < 5; ++i)
 		{
 			// le fiamme: lingue a cono, l'anima gialla, il bordo arancio
@@ -264,19 +255,10 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 			F->SetCastShadow(false);
 			O.Flames.Add(F);
 		}
-		// il treppiede con la pentola
-		for (int32 i = 0; i < 3; ++i)
-		{
-			const float A = i * 2.f * PI / 3.f + 0.5f;
-			UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 36.f, FMath::Sin(A) * 36.f, 45.f), FVector(3, 3, 96), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.4f, -FMath::Sin(A) * 0.4f, 1.f)).Rotator());
-		}
-		Box(R, FVector(0, 0, 84), FVector(1.5f, 1.5f, 20), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		Box(R, FVector(0, 0, 66), FVector(30, 30, 22), FLinearColor(0.06f, 0.06f, 0.065f), 0.35f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
 		O.Light = NewObject<UPointLightComponent>(this);
 		O.Light->SetupAttachment(R);
-		O.Light->SetRelativeLocation(FVector(0, 0, 80));
-		O.Light->SetIntensity(50000.f);
+		O.Light->SetRelativeLocation(FVector(0, 0, 125));
+		O.Light->SetIntensity(13000.f);
 		O.Light->SetAttenuationRadius(2400.f);
 		O.Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
 		O.Light->RegisterComponent();
@@ -284,88 +266,28 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 	}
 	case B_Bed:
 	{
-		// una branda vera: telaio di legno con testiera, materasso, lenzuolo, cuscino, coperta militare piegata a meta'
-		for (int32 c = 0; c < 4; ++c) { Box(R, FVector((c % 2) ? 98.f : -98.f, (c / 2) ? 47.f : -47.f, 20.f), FVector(9, 9, 40), WoodC * 0.8f, 0.7f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")); }
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Box(R, FVector(0, s * 48.f, 30), FVector(204, 6, 12), WoodC, 0.7f);
-		}
-		Box(R, FVector(98, 0, 30), FVector(6, 100, 12), WoodC, 0.7f);
-		Box(R, FVector(-104, 0, 52), FVector(8, 104, 62), WoodC, 0.65f);
-		Box(R, FVector(-104, 0, 86), FVector(12, 110, 8), WoodC * 1.25f, 0.6f);
-		Box(R, FVector(0, 0, 41), FVector(198, 92, 14), FLinearColor(0.55f, 0.52f, 0.46f), 0.95f);
-		Box(R, FVector(-2, 0, 48.5f), FVector(196, 94, 2), FLinearColor(0.75f, 0.73f, 0.68f), 0.95f);
-		Box(R, FVector(-78, 0, 54), FVector(32, 66, 14), FLinearColor(0.82f, 0.8f, 0.74f), 0.95f, 0.f, 0.f, FRotator(0.f, 0.f, 0.f), TEXT("Sphere"));
-		Box(R, FVector(30, 0, 51), FVector(124, 98, 6), FLinearColor(0.16f, 0.2f, 0.09f), 0.95f);
-		Box(R, FVector(-30, 0, 53), FVector(14, 98, 9), FLinearColor(0.16f, 0.2f, 0.09f) * 1.15f, 0.95f);
-		Box(R, FVector(30, 0, 54.5f), FVector(124, 99, 1.5f), FLinearColor(0.35f, 0.05f, 0.04f), 0.95f);
+		Model(R, TEXT("COS_Branda"));
 		break;
 	}
 	case B_Chest:
 	{
-		// il baule militare: verde oliva, spigoli di ferro, maniglie, la serratura, la scritta gialla
-		const FLinearColor Olive(0.1f, 0.13f, 0.06f);
-		Box(R, FVector(0, 0, 26), FVector(100, 60, 48), Olive, 0.75f, 0.1f);
-		Box(R, FVector(0, 0, 55), FVector(104, 64, 12), Olive * 1.15f, 0.7f, 0.1f);
-		for (int32 c = 0; c < 8; ++c)
-		{
-			Box(R, FVector((c % 2) ? 50.f : -50.f, ((c / 2) % 2) ? 30.f : -30.f, (c / 4) ? 58.f : 4.f), FVector(10, 10, 10), IronC, 0.35f, 0.95f);
-		}
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Box(R, FVector(s * 53.f, 0, 36), FVector(4, 26, 5), IronC, 0.35f, 0.95f);
-			Box(R, FVector(s * 30.f, 0, 33), FVector(6, 66, 60), IronC * 1.3f, 0.4f, 0.9f);
-		}
-		Box(R, FVector(0, -32, 47), FVector(12, 4, 14), FLinearColor(0.7f, 0.5f, 0.15f), 0.3f, 1.f);
-		Box(R, FVector(0, -31, 22), FVector(40, 1, 8), FLinearColor(0.75f, 0.6f, 0.1f), 0.8f);
+		Model(R, TEXT("COS_Baule"));
 		break;
 	}
 	case B_Turret:
 	case B_HeavyTurret:
 	{
 		const bool bHeavy = O.Type == B_HeavyTurret;
-		if (bHeavy)
-		{
-			// il nido di sacchi di sabbia, due giri
-			for (int32 k = 0; k < 2; ++k)
-			for (int32 i = 0; i < 12; ++i)
-			{
-				const float A = (i + k * 0.5f) * 2.f * PI / 12.f;
-				Box(R, FVector(FMath::Cos(A) * 78.f, FMath::Sin(A) * 78.f, 12.f + k * 22.f), FVector(48, 30, 24), FLinearColor(0.42f, 0.36f, 0.24f) * (0.85f + 0.15f * (i % 3)), 0.98f, 0.f, 0.f, FRotator(0.f, A * 57.3f + 90.f, 0.f), TEXT("Sphere"));
-			}
-			Box(R, FVector(0, 0, 50), FVector(36, 36, 100), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		}
-		else
-		{
-			// il treppiede con la piastra
-			for (int32 i = 0; i < 3; ++i)
-			{
-				const float A = i * 2.f * PI / 3.f;
-				UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 28.f, FMath::Sin(A) * 28.f, 48.f), FVector(7, 7, 104), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-				L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.35f, -FMath::Sin(A) * 0.35f, 1.f)).Rotator());
-				Box(R, FVector(FMath::Cos(A) * 46.f, FMath::Sin(A) * 46.f, 2.f), FVector(16, 16, 4), IronC, 0.5f, 0.8f);
-			}
-			Box(R, FVector(0, 0, 98), FVector(30, 30, 16), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			Box(R, FVector(18, 18, 30), FVector(26, 16, 18), FLinearColor(0.12f, 0.15f, 0.07f), 0.7f, 0.2f);   // la cassa dei colpi
-		}
+		// (Claude di Simo) una per fazione: ferro rosso e occhio, marmo e oro, chitina
+		static const TCHAR* F[3] = { TEXT("R"), TEXT("O"), TEXT("V") };
+		O.LookFac = (int8)FMath::Clamp(GetShipFaction(), 0, 2);
+		Model(R, *FString::Printf(TEXT("COS_%s_%s"), F[O.LookFac], bHeavy ? TEXT("PesPiede") : TEXT("TorPiede")));
 		USceneComponent* H = NewObject<USceneComponent>(this);
 		H->SetupAttachment(R);
 		H->SetRelativeLocation(FVector(0, 0, bHeavy ? 118.f : 122.f));
 		H->RegisterComponent();
 		O.Head = H;
-		const FLinearColor Body = bHeavy ? FLinearColor(0.13f, 0.15f, 0.09f) : FLinearColor(0.2f, 0.18f, 0.08f);
-		Box(H, FVector(0, 0, 0), bHeavy ? FVector(64, 50, 36) : FVector(50, 36, 30), Body, 0.6f, 0.5f);
-		Box(H, FVector(-6, 0, bHeavy ? 21.f : 18.f), bHeavy ? FVector(54, 44, 8) : FVector(40, 30, 6), Body * 1.2f, 0.55f, 0.5f);
-		// lo scudo davanti
-		Box(H, FVector(bHeavy ? 36.f : 28.f, 0, 6), bHeavy ? FVector(6, 90, 54) : FVector(5, 60, 40), IronC * 1.4f, 0.5f, 0.85f, 0.f, FRotator(-8.f, 0.f, 0.f));
-		for (int32 b = 0; b < (bHeavy ? 2 : 1); ++b)
-		{
-			const float Y = bHeavy ? (b ? 12.f : -12.f) : 0.f;
-			Box(H, FVector(bHeavy ? 85.f : 62.f, Y, 3), FVector(7, 7, bHeavy ? 100.f : 76.f), IronC, 0.35f, 0.95f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
-			Box(H, FVector(bHeavy ? 137.f : 102.f, Y, 3), FVector(12, 12, 14), IronC * 0.7f, 0.4f, 0.9f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));   // il freno di bocca
-		}
-		Box(H, FVector(-34, bHeavy ? 30.f : 0.f, 4), FVector(22, 30, 26), FLinearColor(0.12f, 0.1f, 0.05f), 0.7f, 0.3f);
-		Box(H, FVector(30, -14, 20), FVector(5, 5, 5), FLinearColor(1.f, 0.1f, 0.05f), 0.3f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		Model(H, *FString::Printf(TEXT("COS_%s_%s"), F[O.LookFac], bHeavy ? TEXT("PesTesta") : TEXT("TorTesta")));
 		break;
 	}
 	case B_Gate:
@@ -378,48 +300,20 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 	}
 	case B_Wire:
 	{
-		// i cavalli di frisia di legno ai due capi, e la spirale di filo fra loro
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			for (int32 k = -1; k <= 1; k += 2)
-			{
-				Box(R, FVector(0, s * 100.f, 38), FVector(6, 6, 100), WoodC, 0.9f, 0.f, 0.f, FRotator(0.f, 0.f, k * 35.f));
-			}
-		}
-		const FLinearColor WireC(0.2f, 0.19f, 0.18f);
-		const int32 N = 56;
-		for (int32 i = 0; i < N; ++i)
-		{
-			const float T0 = i / (float)N, T1 = (i + 1) / (float)N;
-			auto At = [](float T) { const float A = T * 2.f * PI * 9.f; return FVector(FMath::Cos(A) * 34.f, -95.f + T * 190.f, 38.f + FMath::Sin(A) * 34.f); };
-			const FVector A = At(T0), B = At(T1);
-			UStaticMeshComponent* Seg = Box(R, (A + B) * 0.5f, FVector(1.6f, 1.6f, FVector::Dist(A, B) + 1.f), WireC, 0.4f, 0.9f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			Seg->SetRelativeRotation(FRotationMatrix::MakeFromZ(B - A).Rotator());
-			Seg->SetCastShadow(i % 2 == 0);
-			if (i % 3 == 0) { Box(R, A, FVector(5, 1, 1), WireC, 0.4f, 0.9f, 0.f, FRotator(0.f, i * 37.f, 45.f))->SetCastShadow(false); }
-		}
+		Model(R, TEXT("COS_Filo"));
 		break;
 	}
 	case B_Searchlight:
 	{
-		// il palo a traliccio, la testa che gira, il vetro e la luce vera
-		for (int32 i = 0; i < 4; ++i)
-		{
-			const float A = i * HALF_PI + PI * 0.25f;
-			UStaticMeshComponent* L = Box(R, FVector(FMath::Cos(A) * 20.f, FMath::Sin(A) * 20.f, 70.f), FVector(5, 5, 145), IronC, 0.5f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-			L->SetRelativeRotation(FRotationMatrix::MakeFromZ(FVector(-FMath::Cos(A) * 0.12f, -FMath::Sin(A) * 0.12f, 1.f)).Rotator());
-		}
-		for (int32 k = 0; k < 3; ++k) { Box(R, FVector(0, 0, 30.f + k * 45.f), FVector(38.f - k * 6.f, 38.f - k * 6.f, 3), IronC, 0.5f, 0.85f); }
-		Box(R, FVector(0, 0, 146), FVector(26, 26, 10), IronC, 0.45f, 0.85f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Model(R, TEXT("COS_FaroPiede"));
 		USceneComponent* H = NewObject<USceneComponent>(this);
 		H->SetupAttachment(R);
 		H->SetRelativeLocation(FVector(0, 0, 172));
 		H->RegisterComponent();
 		O.Head = H;
-		Box(H, FVector(0, 0, 0), FVector(56, 56, 56), FLinearColor(0.08f, 0.09f, 0.1f), 0.4f, 0.9f, 0.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
+		Model(H, TEXT("COS_FaroTesta"));
 		O.Lens = Box(H, FVector(29, 0, 0), FVector(50, 50, 3), FLinearColor(1.f, 0.95f, 0.8f), 0.1f, 0.f, 2.f, FRotator(-90.f, 0.f, 0.f), TEXT("Cylinder"));
 		O.Lens->SetCastShadow(false);
-		for (int32 s = -1; s <= 1; s += 2) { Box(H, FVector(0, s * 32.f, -10), FVector(6, 6, 40), IronC, 0.5f, 0.85f); }
 		O.Spot = NewObject<USpotLightComponent>(this);
 		O.Spot->SetupAttachment(H);
 		O.Spot->SetRelativeLocation(FVector(34, 0, 0));
@@ -436,11 +330,7 @@ void AEyeTerraBase::BuildVisual(FEyeBaseObject& O)
 	{
 		// il terminale al bordo della piattaforma: la colonnina, lo schermo inclinato, la tastiera, l'antenna
 		const FVector T(-(PadX * 0.5f + 1.5f) * VoxelSize, 0.f, 0.f);
-		Box(R, T + FVector(0, 0, 4), FVector(70, 100, 8), FLinearColor(0.78f, 0.56f, 0.04f), 0.6f, 0.4f);
-		Box(R, T + FVector(0, 0, 60), FVector(40, 70, 120), IronC, 0.5f, 0.8f);
-		Box(R, T + FVector(22, 0, 84), FVector(20, 64, 6), IronC * 1.4f, 0.45f, 0.8f, 0.f, FRotator(-15, 0, 0));
-		Box(R, T + FVector(16, 0, 105), FVector(10, 60, 40), FLinearColor(0.2f, 0.9f, 0.7f), 0.2f, 0.f, 6.f, FRotator(-25, 0, 0));
-		Box(R, T + FVector(-10, 28, 175), FVector(3, 3, 110), IronC, 0.5f, 0.8f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Model(R, TEXT("COS_Terminale"), T);
 		Box(R, T + FVector(-10, 28, 232), FVector(7, 7, 7), FLinearColor(1.f, 0.1f, 0.05f), 0.3f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));
 		O.Light = NewObject<UPointLightComponent>(this);
 		O.Light->SetupAttachment(R);
@@ -3120,6 +3010,8 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	SyncDocks();
 	SyncPad(Dt);
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
+	static const bool bCosTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCostruzioniTest"));
+	if (bCosTest) { CostruzioniTest(Dt); }
 	// (Claude di Simo) prova -EyeBaseHPTest: un botto vicino a ogni torretta, poi la riparazione
 	static const bool bHPTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));
 	if (bHPTest && GW)
@@ -3226,7 +3118,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 		switch (O.Type)
 		{
 		case B_Campfire:
-			if (O.Light) { O.Light->SetIntensity(45000.f + FMath::PerlinNoise1D(Time * 6.f + O.Pos.X) * 25000.f); }
+			if (O.Light) { O.Light->SetIntensity(13000.f + FMath::PerlinNoise1D(Time * 6.f + O.Pos.X) * 7000.f); }
 			for (int32 i = 0; i < O.Flames.Num(); ++i)
 			{
 				const float F = 0.7f + 0.4f * FMath::Abs(FMath::Sin(Time * (5.f + i) + i * 1.7f));
@@ -3245,6 +3137,16 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			break;
 		case B_Turret:
 		case B_HeavyTurret:
+			if (O.Root && O.LookFac != GetShipFaction())
+			{
+				// hai cambiato fazione: la torretta si veste come te
+				TArray<USceneComponent*> Old;
+				O.Root->GetChildrenComponents(true, Old);
+				for (USceneComponent* C : Old) { if (C) { C->DestroyComponent(); } }
+				O.Root->DestroyComponent();
+				O.Head = nullptr;
+				BuildVisual(O);
+			}
 			UpdateTurret(O, Dt);
 			break;
 		case B_Wire:
@@ -3371,8 +3273,8 @@ bool AEyeTerraBase::ShieldTakes(float Amount, const FVector& At)
 // ----------------------------------------------------------------------
 // (Claude di Simo) LA VITA INVISIBILE DEI PEZZI DELLA BASE
 // Torrette, mitragliere, fari, cancelli, filo spinato e fuoco: le esplosioni vicine consumano la loro vita; a zero saltano
-// (botto, fumo) e smettono di funzionare finche' non li ripari (F, 3 rottami). Letto, cassa e cantiere no: dentro ci sono
-// le tue cose e il posto dove ti svegli.
+// (botto, fumo) e smettono di funzionare finche' non li ripari (F, 3 rottami). Il cantiere no. Letto e cassa rotti
+// si ribaltano, ma non perdi ne' le tue cose ne' il posto dove ti svegli.
 // ----------------------------------------------------------------------
 float AEyeTerraBase::ObjectMaxHP(uint8 Type)
 {
@@ -3384,6 +3286,8 @@ float AEyeTerraBase::ObjectMaxHP(uint8 Type)
 	case B_Gate: return 450.f;
 	case B_Wire: return 120.f;
 	case B_Campfire: return 80.f;
+	case B_Chest: return 260.f;   // rotti si riparano: quello che c'e' dentro resta
+	case B_Bed: return 200.f;
 	default: return -1.f;
 	}
 }
@@ -3428,6 +3332,10 @@ void AEyeTerraBase::BreakObject(FEyeBaseObject& O)
 	case B_Gate:
 		if (!O.bOpen) { SetGate(O, true); }   // il cancello sfondato resta aperto
 		break;
+	case B_Chest:
+	case B_Bed:
+		if (O.Root) { O.Root->SetWorldRotation(FRotator(6.f, O.Yaw, 14.f)); }   // sfondato, storto
+		break;
 	case B_Campfire:
 		if (O.Light) { O.Light->SetIntensity(0.f); }
 		for (UStaticMeshComponent* F : O.Flames) { if (F) { F->SetVisibility(false); } }
@@ -3438,11 +3346,52 @@ void AEyeTerraBase::BreakObject(FEyeBaseObject& O)
 	UE_LOG(LogTemp, Display, TEXT("EyeBaseHP: rotto il pezzo %d a %s"), O.Type, *O.Pos.ToString());
 }
 
+// (Claude di Simo) SOLIDI: una scatola girata come il pezzo (il fuoco e il filo spinato no: ci si passa, e si paga)
+bool AEyeTerraBase::PushObjects(FVector& Center, float Radius) const
+{
+	if (bFlying || bLaunching) { return false; }
+	bool bAny = false;
+	for (const FEyeBaseObject& O : Objects)
+	{
+		FVector H = FVector::ZeroVector, Off = FVector::ZeroVector;   // mezze misure e spostamento
+		switch (O.Type)
+		{
+		case B_Turret: H = FVector(30, 30, 72); break;
+		case B_HeavyTurret: H = FVector(76, 76, 68); break;
+		case B_Chest: H = FVector(52, 32, 30); break;
+		case B_Bed: H = FVector(104, 49, 26); break;
+		case B_Searchlight: H = FVector(26, 26, 98); break;
+		case B_Shipyard: H = FVector(30, 45, 62); Off = FVector(-(PadX * 0.5f + 1.5f) * VoxelSize, 0.f, 0.f); break;
+		default: continue;
+		}
+		if (FVector::DistSquared2D(O.Pos, Center) > FMath::Square(H.Size2D() + Radius + Off.Size2D())) { continue; }
+		const FTransform T(FRotator(0.f, O.Yaw, 0.f), O.Pos);
+		FVector L = T.InverseTransformPosition(Center) - Off - FVector(0.f, 0.f, H.Z);
+		const FVector Q(FMath::Clamp(L.X, -H.X, H.X), FMath::Clamp(L.Y, -H.Y, H.Y), FMath::Clamp(L.Z, -H.Z, H.Z));
+		const FVector D = L - Q;
+		const float Len = D.Size();
+		if (Len >= Radius) { continue; }
+		if (Len > 0.01f) { L = Q + D * (Radius / Len); }
+		else
+		{
+			// il centro e' dentro: esce dal lato piu' vicino (mai da sotto)
+			const float X = H.X - FMath::Abs(L.X), Y = H.Y - FMath::Abs(L.Y), Z = H.Z - L.Z;
+			if (Z <= X && Z <= Y) { L.Z = H.Z + Radius; }
+			else if (X < Y) { L.X = (L.X < 0.f ? -1.f : 1.f) * (H.X + Radius); }
+			else { L.Y = (L.Y < 0.f ? -1.f : 1.f) * (H.Y + Radius); }
+		}
+		Center = T.TransformPosition(L + Off + FVector(0.f, 0.f, H.Z));
+		bAny = true;
+	}
+	return bAny;
+}
+
 void AEyeTerraBase::RepairObject(FEyeBaseObject& O)
 {
 	O.bBroken = false;
 	O.HP = ObjectMaxHP(O.Type);
 	O.Timer = 0.f;
+	if ((O.Type == B_Chest || O.Type == B_Bed) && O.Root) { O.Root->SetWorldRotation(FRotator(0.f, O.Yaw, 0.f)); }
 	if (O.Type == B_Campfire) { for (UStaticMeshComponent* F : O.Flames) { if (F) { F->SetVisibility(true); } } }
 	if ((O.Type == B_Turret || O.Type == B_HeavyTurret) && O.Head) { O.Head->SetRelativeRotation(FRotator::ZeroRotator); }
 	SaveBrokenObjects();
@@ -3477,7 +3426,7 @@ namespace
 	bool BrokenSaveOn(const UObject* Ctx)
 	{
 		const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
-		return W && W->GetNetMode() != NM_Client && !FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));
+		return W && W->GetNetMode() != NM_Client && !FParse::Param(FCommandLine::Get(), TEXT("EyeCostruzioniTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));
 	}
 }
 

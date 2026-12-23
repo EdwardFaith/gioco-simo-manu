@@ -18,6 +18,7 @@ import numpy as np
 GRANA = [(("O_Cerchio",), 2.0), (("AN_", "AO_", "AV_", "FPN_", "FPO_", "FPV_", "Martello", "Saldatore"), 1.25),
          (("CAN_", "CAR_", "VOL_", "NAV_", "INT_"), 5.0), (("GUN_", "ROB_", "CAS_"), 10.0), (("INC_",), 25.0)]
 TAVOLOZZA = 30
+VECCHIO = not hasattr(bpy.types.Mesh, "shade_flat")   # (Claude di Simo) Blender 3.3: colori a 8 bit (gli stessi numeri), nomi diversi
 
 
 def grana(nome):
@@ -33,7 +34,7 @@ def leggi(path):
         a = b[:, :, 6:13].copy(); a[:, :, 5] = 1 - a[:, :, 5]
         return b[:, :, :3].copy(), a
     prima = set(bpy.data.objects)
-    bpy.ops.import_scene.fbx(filepath=path, colors_type='LINEAR', use_custom_normals=False)
+    bpy.ops.import_scene.fbx(filepath=path, use_custom_normals=False, **({} if VECCHIO else {"colors_type": 'LINEAR'}))
     T, A = [], []
     for o in [o for o in bpy.data.objects if o not in prima]:
         if o.type == 'MESH':
@@ -43,7 +44,7 @@ def leggi(path):
             co = np.zeros(len(me.vertices) * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
             M = np.array(o.matrix_world); co = co @ M[:3, :3].T + M[:3, 3]
             T.append((co * (100.0, -100.0, 100.0))[vi].reshape(-1, 3, 3))
-            c = np.zeros(len(me.loops) * 4); me.color_attributes[0].data.foreach_get("color", c); c = c.reshape(-1, 4)
+            c = np.zeros(len(me.loops) * 4); (me.vertex_colors if VECCHIO else me.color_attributes)[0].data.foreach_get("color", c); c = c.reshape(-1, 4)
             uv = []
             for k in range(2):
                 b = np.zeros(len(me.loops) * 2)
@@ -157,12 +158,13 @@ def oggetto(nome, F, U, C):
     me.vertices.add(n * 4); me.vertices.foreach_set("co", P.ravel())
     me.loops.add(n * 4); me.loops.foreach_set("vertex_index", np.arange(n * 4))
     me.polygons.add(n); me.polygons.foreach_set("loop_start", np.arange(n) * 4)
+    if VECCHIO: me.polygons.foreach_set("loop_total", np.full(n, 4))
     me.update(calc_edges=True)
     c = np.repeat(C, 4, 0)
-    col = me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER'); col.data.foreach_set("color", np.clip(c[:, :4], 0, 1).astype(np.float32).ravel())
+    col = me.vertex_colors.new(name="Col") if VECCHIO else me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER'); col.data.foreach_set("color", np.clip(c[:, :4], 0, 1).astype(np.float32).ravel())
     for nm, uv in (("UVMap", c[:, 4:6]), ("UV1", np.stack([c[:, 6], np.zeros(len(c))], 1)), ("UV2", U.reshape(-1, 2))):
         me.uv_layers.new(name=nm).data.foreach_set("uv", uv.astype(np.float32).ravel())
-    me.shade_flat()
+    if not VECCHIO: me.shade_flat()
     o = bpy.data.objects.new(nome, me); bpy.context.scene.collection.objects.link(o)
     return o
 
@@ -205,7 +207,8 @@ def main():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     files = sorted(f for f in os.listdir(lisci) if f.lower().endswith((".fbx", ".eye")))
     if modo == "fbx":
-        from modelli_lib import export_fbx
+        if VECCHIO: from incrociatori_blender import esporta as export_fbx
+        else: from modelli_lib import export_fbx
         for f in files:
             n = f[:-4].replace("SM_", "", 1)
             if scelti and not any(n.startswith(x) for x in scelti): continue

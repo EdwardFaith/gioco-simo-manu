@@ -100,6 +100,7 @@ public:
 
 	void Setup(EEyeEnemyKind InKind);
 	// Prima di FinishSpawning: l'ordine dei pezzi deve coincidere su server e client.
+	static void RagniTest(UObject* Ctx, class AEyeSurvivor* Me, float Dt);
 	void SetWildForm(uint8 Form) { WildForm = Kind == EEyeEnemyKind::Spider && Form <= 4 ? Form : 0; }
 	bool IsWildForm() const { return WildForm != 0; }
 
@@ -211,6 +212,14 @@ private:
 	/** (Claude di Manu) i corpi veri fatti in Blender sui pezzi del soldato (Seguaci rossi, Fedeli ad anelli, Fnord ragni):
 	 *  i cubetti restano nascosti per i colpi; un pezzo staccato vola via col suo modello e il sangue. */
 	void ApplyModelBody();
+	/** (Claude di Simo) il ragno robot (rif. 12): modelli e propulsori verdi, vedi Terra/EyeSpiderRobot.cpp */
+	void ApplySpiderModel();
+	void TickSpiderModel(float Dt);
+	bool JetsOn() const;
+	bool StartJet(float Seconds);
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> Jets;
+	float JetTime = 0.f, JetRest = 0.f, JetGlow = 0.f, JetSmoke = 0.f;
+	bool bNetJet = false;
 	void TickModelBody(float Dt);
 	UStaticMeshComponent* ModelOn(int32 PartIdx, const TCHAR* Name, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator, float Scale = 1.f);
 	void FlingModels(int32 PartIdx, const FVector& Dir, float Force);

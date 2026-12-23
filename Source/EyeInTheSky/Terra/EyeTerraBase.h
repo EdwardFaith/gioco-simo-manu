@@ -61,6 +61,7 @@ struct FEyeBaseObject
 	// (Claude di Simo) LA VITA INVISIBILE: le esplosioni la consumano; a zero il pezzo salta e smette di funzionare (F = ripara)
 	float HP = -1.f;           // -1: intero
 	bool bBroken = false;
+	int8 LookFac = -1;         // la fazione con cui e' stato fatto il modello (torrette)
 };
 
 /** EDITOR DELLA NAVE: cosa ha la nave (per il pannello dell editor e per il volo). */
@@ -102,6 +103,11 @@ public:
 	void BuildStartShip(const FVector& Ground, float Yaw, int32 Stages);
 	/** Il piazzamento senza controlli di distanza (per la base di partenza). */
 	void PlaceFree(int32 Blueprint, const FVector& Ground, float Yaw);
+	/** (Claude di Simo) i pezzi della base sono solidi: spinge fuori una sfera. */
+	bool PushObjects(FVector& Center, float Radius) const;
+	/** Un modello di Tools/costruzioni_blender.py attaccato a Parent. */
+	class UStaticMeshComponent* Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At = FVector::ZeroVector, const FQuat& Rot = FQuat::Identity);
+	void CostruzioniTest(float Dt);
 	void DebugLaunch(AEyeSurvivor* By) { Launch(By); }
 	/** Per le prove: come premere L in plancia. */
 	void DebugLand() { if (bFlying) { bLanding = true; bAutopilot = false; } }

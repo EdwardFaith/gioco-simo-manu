@@ -987,43 +987,12 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		return bFlying ? ShipCells.Contains(V) : W->IsSolid(V);
 	};
 	const float V = VoxelSize;
-	// un pezzo: forma, centro, asse lungo, misure in voxel (larghezza, larghezza, lunghezza), colore, luce, metallo
-	auto Part = [&](const TCHAR* Shape, const FVector& At, const FVector& Axis, const FVector& Size, const FLinearColor& Col, float Em, float Metal = 0.9f, bool bGlow = false, float Twist = 0.f)
-	{
-		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-		M->SetupAttachment(MountRoot);
-		M->SetStaticMesh(EyeAssets::CubeShape(Shape));
-		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		FQuat Q = FRotationMatrix::MakeFromZ(Axis).ToQuat();
-		if (Twist != 0.f) { Q = FQuat(Axis, FMath::DegreesToRadians(Twist)) * Q; }
-		M->SetRelativeLocationAndRotation(At, Q);
-		M->SetRelativeScale3D(Size * V / 100.f);
-		M->SetCustomPrimitiveDataVector4(0, FVector4(Col.R, Col.G, Col.B, Em));
-		M->SetCustomPrimitiveDataFloat(4, bGlow ? 0.2f : (Metal > 0.5f ? 0.35f : 0.75f));   // ruvidita'
-		M->SetCustomPrimitiveDataFloat(5, bGlow ? 0.f : Metal);                               // metallo
-		M->SetCastShadow(!bGlow);
-		M->RegisterComponent();
-		MountParts.Add(M);
-		if (bGlow) { MountGlows.Add(M); }
-		return M;
-	};
 	static const FIntVector Dirs[6] = { FIntVector(0, 0, 1), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 0, -1) };
-	// i colori di ogni stile: corpo, scuro, finitura, luce
-	struct FPal { FLinearColor Body, Dark, Trim, Light; float Metal; };
-	static const FPal Pal[NumMountStyles] = {
-		{ FLinearColor(0.16f, 0.17f, 0.19f), FLinearColor(0.06f, 0.06f, 0.07f), FLinearColor(0.7f, 0.08f, 0.05f), FLinearColor(1.f, 0.15f, 0.08f), 0.9f },
-		{ FLinearColor(0.16f, 0.17f, 0.19f), FLinearColor(0.06f, 0.06f, 0.07f), FLinearColor(0.7f, 0.08f, 0.05f), FLinearColor(1.f, 0.15f, 0.08f), 0.9f },   // SEGUACI
-		{ FLinearColor(0.82f, 0.8f, 0.74f), FLinearColor(0.35f, 0.33f, 0.3f), FLinearColor(0.85f, 0.62f, 0.2f), FLinearColor(1.f, 0.8f, 0.4f), 0.6f },       // FEDELI
-		{ FLinearColor(0.07f, 0.1f, 0.06f), FLinearColor(0.03f, 0.04f, 0.03f), FLinearColor(0.2f, 0.32f, 0.12f), FLinearColor(0.3f, 1.f, 0.35f), 0.25f },     // FNORD
-		{ FLinearColor(0.3f, 0.31f, 0.3f), FLinearColor(0.12f, 0.12f, 0.12f), FLinearColor(0.85f, 0.6f, 0.1f), FLinearColor(1.f, 0.55f, 0.15f), 0.85f },      // PESANTE
-		{ FLinearColor(0.36f, 0.2f, 0.1f), FLinearColor(0.16f, 0.1f, 0.06f), FLinearColor(0.45f, 0.38f, 0.28f), FLinearColor(1.f, 0.6f, 0.2f), 0.4f } };      // ROTTAMI
 	for (const TPair<FIntVector, uint8>& Mo : Mounts)
 	{
 		const FIntVector L = Mo.Key;
 		const uint8* StP = MountStyle.Find(L);
 		const int32 St = (StP && *StP > 0 && *StP < NumMountStyles) ? *StP : MyStyle;
-		const FPal& P = Pal[St];
 		const FVector C0 = ShipLocal(FVector(L) + FVector(0.5f));
 		auto WorldDir = [&](const FIntVector& D) { return (ShipLocal(FVector(L) + FVector(0.5f) + FVector(D)) - C0).GetSafeNormal(); };
 		const FVector Fwd = WorldDir(FIntVector(1, 0, 0));
@@ -1036,164 +1005,32 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 		const FVector N = WorldDir(Dirs[Face]);
 		const FVector Out = C0 + N * (0.5f * V);   // il centro della faccia
 		const FVector Aim = (FMath::Abs(FVector::DotProduct(N, Fwd)) > 0.7f) ? N : Fwd;
-		const FVector Side = FVector::CrossProduct(N, Aim).GetSafeNormal().IsNearlyZero() ? FRotationMatrix::MakeFromZ(N).GetScaledAxis(EAxis::Y) : FVector::CrossProduct(N, Aim).GetSafeNormal();
-		const FVector Crook = (Aim + N * 0.12f + Side * 0.08f).GetSafeNormal();   // ROTTAMI: la canna storta
-		if (Mo.Value == Pipe)
+		// il modello (Tools/costruzioni_blender.py): Z fuori dalla faccia, X dove spara
+		static const TCHAR* Sty[NumMountStyles] = { TEXT("R"), TEXT("R"), TEXT("O"), TEXT("V"), TEXT("P"), TEXT("T") };
+		const bool bMotor = Mo.Value == Ember;
+		const TCHAR* What = Mo.Value == Pipe ? TEXT("Cannone") : (bMotor ? TEXT("Motore") : TEXT("Laser"));
+		const FVector UpDir = WorldDir(FIntVector(0, 0, 1));
+		const bool bFront = FMath::Abs(FVector::DotProduct(N, Fwd)) > 0.7f;   // sulla faccia davanti o dietro
+		FVector At = Out;
+		FQuat Q = FRotationMatrix::MakeFromZX(N, bFront ? UpDir : Fwd).ToQuat();
+		if (!bMotor && bFront)
 		{
-			// ===== IL CANNONE =====
-			const FVector Base = Out + N * (0.18f * V);
-			const FVector Breech = Base + N * (0.34f * V);
-			switch (St)
-			{
-			case 2:   // FEDELI: torretta squadrata, canna coperta da una camicia, bande d'oro, la bocca a corona
-				Part(TEXT("Cube"), Base, N, FVector(0.95f, 0.95f, 0.36f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cube"), Base + N * (0.2f * V), N, FVector(0.75f, 0.75f, 0.08f), P.Trim, 0.f, 1.f);
-				Part(TEXT("Cube"), Breech + Aim * (0.55f * V), Aim, FVector(0.42f, 0.42f, 1.5f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Aim * (1.45f * V), Aim, FVector(0.22f, 0.22f, 0.5f), P.Dark, 0.f, 0.9f);
-				for (float t : { 0.1f, 0.6f, 1.15f }) { Part(TEXT("Cube"), Breech + Aim * (t * V), Aim, FVector(0.46f, 0.46f, 0.06f), P.Trim, 0.f, 1.f); }
-				Part(TEXT("Cylinder"), Breech + Aim * (1.72f * V), Aim, FVector(0.38f, 0.38f, 0.12f), P.Trim, 0.f, 1.f);
-				Part(TEXT("Sphere"), Base + N * (0.32f * V) - Aim * (0.3f * V), N, FVector(0.2f), P.Light, 6.f);   // il sigillo acceso
-				break;
-			case 3:   // FNORD: guscio tondo, due canne gonfie affiancate, le bocche verdi
-				Part(TEXT("Sphere"), Base + N * (0.05f * V), N, FVector(1.f, 1.f, 0.6f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Sphere"), Breech, N, FVector(0.6f, 0.6f, 0.5f), P.Trim, 0.f, P.Metal);
-				for (float s : { -1.f, 1.f })
-				{
-					const FVector B = Breech + Side * (s * 0.17f * V);
-					Part(TEXT("Cylinder"), B + Aim * (0.8f * V), Aim, FVector(0.18f, 0.18f, 1.5f), P.Body, 0.f, P.Metal);
-					Part(TEXT("Sphere"), B + Aim * (0.45f * V), Aim, FVector(0.26f, 0.26f, 0.35f), P.Trim, 0.f, P.Metal);
-					Part(TEXT("Sphere"), B + Aim * (1.1f * V), Aim, FVector(0.24f, 0.24f, 0.3f), P.Trim, 0.f, P.Metal);
-					Part(TEXT("Sphere"), B + Aim * (1.55f * V), Aim, FVector(0.2f), P.Light, 7.f);
-				}
-				break;
-			case 4:   // PESANTE: corazza a blocchi, due canne spesse, freno di bocca
-				Part(TEXT("Cube"), Base + N * (0.05f * V), N, FVector(1.f, 1.f, 0.5f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cube"), Breech - Aim * (0.05f * V), Aim, FVector(0.8f, 0.6f, 0.7f), P.Dark, 0.f, P.Metal);
-				for (float s : { -1.f, 1.f })
-				{
-					const FVector B = Breech + Side * (s * 0.2f * V);
-					Part(TEXT("Cylinder"), B + Aim * (0.95f * V), Aim, FVector(0.3f, 0.3f, 1.8f), P.Body, 0.f, P.Metal);
-					Part(TEXT("Cube"), B + Aim * (1.82f * V), Aim, FVector(0.38f, 0.38f, 0.22f), P.Dark, 0.f, P.Metal);
-				}
-				Part(TEXT("Cube"), Breech + N * (0.3f * V), N, FVector(0.5f, 0.12f, 0.1f), P.Trim, 0.f, 0.5f);   // la striscia gialla
-				break;
-			case 5:   // ROTTAMI: un tubo storto su una cassa, le fasce attorno
-				Part(TEXT("Cube"), Base, N, FVector(0.9f, 0.8f, 0.36f), P.Dark, 0.f, 0.1f, false, 8.f);
-				Part(TEXT("Cylinder"), Breech + Crook * (0.85f * V), Crook, FVector(0.32f, 0.32f, 1.7f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Crook * (0.4f * V), Crook, FVector(0.38f, 0.38f, 0.1f), P.Trim, 0.f, 0.f);
-				Part(TEXT("Cylinder"), Breech + Crook * (1.2f * V), Crook, FVector(0.37f, 0.37f, 0.1f), P.Trim, 0.f, 0.f);
-				Part(TEXT("Cube"), Base + N * (0.25f * V) + Side * (0.3f * V), N, FVector(0.25f, 0.12f, 0.3f), P.Trim, 0.f, 0.f, false, 20.f);
-				break;
-			default:  // SEGUACI: torretta tonda, culatta, canna coi cerchi, bocca larga, l'occhio rosso
-				Part(TEXT("Cylinder"), Base, N, FVector(0.95f, 0.95f, 0.36f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Base + N * (0.2f * V), N, FVector(0.7f, 0.7f, 0.08f), P.Trim, 0.f, 0.6f);
-				Part(TEXT("Cube"), Breech - Aim * (0.1f * V), Aim, FVector(0.46f, 0.46f, 0.55f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Aim * (0.95f * V), Aim, FVector(0.3f, 0.3f, 1.8f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Aim * (0.45f * V), Aim, FVector(0.4f, 0.4f, 0.12f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Aim * (1.15f * V), Aim, FVector(0.38f, 0.38f, 0.1f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Breech + Aim * (1.86f * V), Aim, FVector(0.46f, 0.46f, 0.2f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Sphere"), Breech - Aim * (0.1f * V) + N * (0.3f * V), N, FVector(0.16f), P.Light, 8.f);
-				break;
-			}
+			// la canna esce dritta dalla faccia
+			Q = FRotationMatrix::MakeFromXZ(N, UpDir).ToQuat();
+			At = Out + N * 18.f - UpDir * (Mo.Value == Pipe ? 26.f : 21.f);
 		}
-		else if (Mo.Value == Electronics)
+		MountParts.Add(Model(MountRoot, *FString::Printf(TEXT("COS_%s_%s"), Sty[St], What), At, Q));
+		if (bMotor)
 		{
-			// ===== IL LASER =====
-			const FVector Base = Out + N * (0.12f * V);
-			const FVector Hub = Base + N * (0.3f * V);
-			switch (St)
-			{
-			case 2:   // FEDELI: un'antenna d'avorio con tre dischi d'oro e la gemma
-				Part(TEXT("Cylinder"), Base, N, FVector(0.8f, 0.8f, 0.24f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cube"), Hub, Aim, FVector(0.36f, 0.36f, 0.5f), P.Trim, 0.f, 1.f);
-				Part(TEXT("Cylinder"), Hub + Aim * (1.f * V), Aim, FVector(0.14f, 0.14f, 1.9f), P.Body, 0.f, P.Metal);
-				for (float t : { 0.5f, 0.95f, 1.4f }) { Part(TEXT("Cylinder"), Hub + Aim * (t * V), Aim, FVector(0.44f - t * 0.12f, 0.44f - t * 0.12f, 0.04f), P.Trim, 0.f, 1.f); }
-				Part(TEXT("Sphere"), Hub + Aim * (1.98f * V), Aim, FVector(0.22f, 0.22f, 0.32f), P.Light, 9.f);
-				break;
-			case 3:   // FNORD: un pungiglione: segmenti a uovo sempre piu' piccoli, la punta verde
-				Part(TEXT("Sphere"), Base + N * (0.05f * V), N, FVector(0.85f, 0.85f, 0.45f), P.Body, 0.f, P.Metal);
-				for (int32 k = 0; k < 4; ++k)
-				{
-					const float s = 0.5f - k * 0.09f;
-					Part(TEXT("Sphere"), Hub + Aim * ((0.15f + k * 0.42f) * V), Aim, FVector(s, s, s * 1.4f), k % 2 ? P.Trim : P.Body, 0.f, P.Metal);
-				}
-				Part(TEXT("Cone"), Hub + Aim * (1.9f * V), Aim, FVector(0.18f, 0.18f, 0.4f), P.Light, 8.f);
-				break;
-			case 4:   // PESANTE: un blocco con quattro canne sottili e le bobine
-				Part(TEXT("Cube"), Base, N, FVector(0.9f, 0.9f, 0.3f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cube"), Hub + Aim * (0.2f * V), Aim, FVector(0.62f, 0.62f, 0.7f), P.Dark, 0.f, P.Metal);
-				for (int32 k = 0; k < 4; ++k)
-				{
-					const FVector Off = Side * ((k % 2 ? 0.14f : -0.14f) * V) + N * ((k < 2 ? 0.14f : -0.14f) * V);
-					Part(TEXT("Cylinder"), Hub + Off + Aim * (1.15f * V), Aim, FVector(0.1f, 0.1f, 1.5f), P.Body, 0.f, P.Metal);
-					Part(TEXT("Sphere"), Hub + Off + Aim * (1.92f * V), Aim, FVector(0.12f), P.Light, 8.f);
-				}
-				Part(TEXT("Cylinder"), Hub + Aim * (0.65f * V), Aim, FVector(0.5f, 0.5f, 0.1f), P.Trim, 0.f, 0.6f);
-				break;
-			case 5:   // ROTTAMI: una lampada legata a un palo, i fili
-				Part(TEXT("Cube"), Base, N, FVector(0.7f, 0.7f, 0.24f), P.Dark, 0.f, 0.1f, false, 14.f);
-				Part(TEXT("Cylinder"), Hub + Crook * (0.8f * V), Crook, FVector(0.14f, 0.14f, 1.6f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Hub + Crook * (1.6f * V), Crook, FVector(0.3f, 0.3f, 0.25f), P.Trim, 0.f, 0.3f);
-				Part(TEXT("Sphere"), Hub + Crook * (1.75f * V), Crook, FVector(0.22f), FLinearColor(0.4f, 0.9f, 1.f), 6.f);
-				Part(TEXT("Cylinder"), Hub + Crook * (0.6f * V) + Side * (0.12f * V), Crook, FVector(0.04f, 0.04f, 1.f), FLinearColor(0.6f, 0.1f, 0.05f), 0.f, 0.f);
-				break;
-			default:  // SEGUACI: base, snodo, canna sottile, anelli accesi, la punta
-				Part(TEXT("Cube"), Base, N, FVector(0.8f, 0.8f, 0.24f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Sphere"), Hub, N, FVector(0.5f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Hub + Aim * (0.95f * V), Aim, FVector(0.16f, 0.16f, 1.9f), FLinearColor(0.55f, 0.57f, 0.6f), 0.f, 1.f);
-				Part(TEXT("Cylinder"), Hub + Aim * (0.65f * V), Aim, FVector(0.32f, 0.32f, 0.07f), P.Light, 5.f);
-				Part(TEXT("Cylinder"), Hub + Aim * (1.3f * V), Aim, FVector(0.3f, 0.3f, 0.07f), P.Light, 5.f);
-				Part(TEXT("Sphere"), Hub + Aim * (1.92f * V), Aim, FVector(0.2f), P.Light, 9.f);
-				break;
-			}
-		}
-		else
-		{
-			// ===== IL PROPULSORE: la luce dentro si accende quando la nave spinge =====
+			// la luce dentro l'ugello: si accende quando la nave spinge
 			const FLinearColor Fire = St == 3 ? FLinearColor(0.3f, 1.f, 0.4f) : (St == 2 ? FLinearColor(1.f, 0.85f, 0.5f) : FLinearColor(1.f, 0.5f, 0.12f));
-			switch (St)
+			static const float Wide[NumMountStyles] = { 40.f, 40.f, 42.f, 28.f, 19.f, 32.f };
+			for (int32 k = 0; k < (St == 4 ? 2 : 1); ++k)
 			{
-			case 2:   // FEDELI: ugello liscio a imbuto con le corone d'oro
-				Part(TEXT("Cylinder"), Out + N * (0.1f * V), N, FVector(0.9f, 0.9f, 0.2f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cone"), Out + N * (0.55f * V), -N, FVector(1.f, 1.f, 0.75f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Out + N * (0.3f * V), N, FVector(0.72f, 0.72f, 0.05f), P.Trim, 0.f, 1.f);
-				Part(TEXT("Cylinder"), Out + N * (0.9f * V), N, FVector(1.02f, 1.02f, 0.06f), P.Trim, 0.f, 1.f);
-				Part(TEXT("Cylinder"), Out + N * (0.93f * V), N, FVector(0.85f, 0.85f, 0.03f), Fire, 0.6f, 0.f, true);
-				break;
-			case 3:   // FNORD: una sacca che pulsa, con la bocca verde
-				Part(TEXT("Sphere"), Out + N * (0.3f * V), N, FVector(0.95f, 0.95f, 0.8f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Sphere"), Out + N * (0.5f * V), N, FVector(0.75f, 0.75f, 0.55f), P.Trim, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Out + N * (0.72f * V), N, FVector(0.5f, 0.5f, 0.12f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Sphere"), Out + N * (0.76f * V), N, FVector(0.42f, 0.42f, 0.12f), Fire, 0.6f, 0.f, true);
-				break;
-			case 4:   // PESANTE: due ugelli grossi su una piastra
-				Part(TEXT("Cube"), Out + N * (0.1f * V), N, FVector(1.f, 1.f, 0.2f), P.Dark, 0.f, P.Metal);
-				for (float s : { -1.f, 1.f })
-				{
-					const FVector B = Out + Side * (s * 0.25f * V);
-					Part(TEXT("Cylinder"), B + N * (0.45f * V), N, FVector(0.46f, 0.46f, 0.6f), P.Body, 0.f, P.Metal);
-					Part(TEXT("Cylinder"), B + N * (0.78f * V), N, FVector(0.52f, 0.52f, 0.08f), P.Trim, 0.f, 0.6f);
-					Part(TEXT("Cylinder"), B + N * (0.8f * V), N, FVector(0.38f, 0.38f, 0.03f), Fire, 0.6f, 0.f, true);
-				}
-				break;
-			case 5:   // ROTTAMI: un bidone con la bocca annerita
-				Part(TEXT("Cylinder"), Out + N * (0.4f * V), N, FVector(0.8f, 0.8f, 0.8f), P.Body, 0.f, P.Metal, false, 10.f);
-				Part(TEXT("Cylinder"), Out + N * (0.2f * V), N, FVector(0.84f, 0.84f, 0.07f), P.Trim, 0.f, 0.f);
-				Part(TEXT("Cylinder"), Out + N * (0.6f * V), N, FVector(0.84f, 0.84f, 0.07f), P.Trim, 0.f, 0.f);
-				Part(TEXT("Cylinder"), Out + N * (0.81f * V), N, FVector(0.6f, 0.6f, 0.03f), Fire, 0.6f, 0.f, true);
-				break;
-			default:  // SEGUACI: gola stretta, campana larga, bordo, alette
-				Part(TEXT("Cylinder"), Out + N * (0.12f * V), N, FVector(0.9f, 0.9f, 0.24f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Out + N * (0.36f * V), N, FVector(0.55f, 0.55f, 0.3f), P.Dark, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Out + N * (0.66f * V), N, FVector(0.85f, 0.85f, 0.32f), P.Body, 0.f, P.Metal);
-				Part(TEXT("Cylinder"), Out + N * (0.9f * V), N, FVector(1.05f, 1.05f, 0.16f), P.Trim, 0.f, 0.6f);
-				Part(TEXT("Cylinder"), Out + N * (0.92f * V), N, FVector(0.8f, 0.8f, 0.04f), Fire, 0.6f, 0.f, true);
-				for (int32 k = 0; k < 4; ++k)
-				{
-					const FVector S4 = FRotationMatrix::MakeFromZ(N).GetScaledAxis(k % 2 ? EAxis::X : EAxis::Y) * (k < 2 ? 1.f : -1.f);
-					Part(TEXT("Cube"), Out + N * (0.3f * V) + S4 * (0.48f * V), N, FVector(0.08f, 0.08f, 0.5f), P.Dark, 0.f, P.Metal);
-				}
-				break;
+				UStaticMeshComponent* G = Box(MountRoot, At + N * 47.f + Q.GetAxisY() * (St == 4 ? (k ? 12.5f : -12.5f) : 0.f), FVector(Wide[St], Wide[St], 2.5f), Fire, 0.2f, 0.f, 0.6f, Q.Rotator(), TEXT("Cylinder"));
+				G->SetCastShadow(false);
+				MountParts.Add(G);
+				MountGlows.Add(G);
 			}
 		}
 	}

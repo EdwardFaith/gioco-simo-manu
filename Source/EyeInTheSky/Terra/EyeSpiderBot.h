@@ -37,6 +37,8 @@ public:
 
 	/** (Claude di Simo) IL COMPAGNO DELLA TUA FAZIONE: 0 il Veggente (Seguaci), 1 il Serafino (Fedeli), 2 il Ragno (Fnord). */
 	static int32 CurrentForm(const UObject* Ctx);
+	/** Le prove: la forma forzata (-1 = quella della tua fazione). */
+	static int32 TestForm;
 	/** Il suo nome, in maiuscolo (VEGGENTE, SERAFINO, RAGNO). */
 	static const TCHAR* FormName(const UObject* Ctx);
 	/** Una scritta con "ragno" dentro, col nome giusto per la forma che ha. */
@@ -107,6 +109,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Spinners;
 	int32 Form = -1;
 	float BodyZ = 62.f;
+	float JetGlow = 0.f, LastZ = 0.f;   // i propulsori del ragno, quando sale o scende in fretta
 
 	FVector Feet = FVector::ZeroVector;
 	/** (Claude di Simo) in volo: dove sta sulla nave, in coordinate della nave (cammina sul ponte, non si incolla alla tua vista). */

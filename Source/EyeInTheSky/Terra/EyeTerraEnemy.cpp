@@ -220,12 +220,14 @@ void AEyeTerraEnemy::BuildDaisy()
 
 void AEyeTerraEnemy::BuildSpider()
 {
-	// Il ragno d'oro: addome a piastre con la clessidra rossa che brucia,
+	// Il ragno robot (i modelli: Terra/EyeSpiderRobot.cpp; queste scatole restano per i colpi): addome a piastre con la clessidra rossa che brucia,
 	// filiere, cefalotorace corazzato, otto occhi, cheliceri con le zanne nere,
 	// pedipalpi; zampe a tre segmenti con giunti, spine e pistoni.
 	Half = FVector(55.f, 55.f, 100.f);
 	const FLinearColor Black(0.012f, 0.01f, 0.01f);
-	const FLinearColor Ember(1.f, 0.12f, 0.03f);
+	const FLinearColor Ember(0.1f, 1.f, 0.25f);
+	const FLinearColor SteelGreen(0.05f, 0.42f, 0.14f);
+	const FLinearColor SteelDark(0.03f, 0.2f, 0.07f);
 	const FLinearColor Chrome(0.55f, 0.55f, 0.57f);
 	Torso = AddPart(TEXT("body"), INDEX_NONE, FVector(0, 0, 75), 260.f, true, false);
 	// Quattro sagome da habitat: cristalli, falci, scudi e antenne meccaniche.
@@ -262,12 +264,12 @@ void AEyeTerraEnemy::BuildSpider()
 		}
 	}
 	// l'addome
-	AddBox(Torso, FVector(-52, 0, 16), FVector(86, 74, 58), GoldC, 0.25f, 1.f, 0.f, FRotator(-10, 0, 0), TEXT("Sphere"));
+	AddBox(Torso, FVector(-52, 0, 16), FVector(86, 74, 58), SteelGreen, 0.25f, 1.f, 0.f, FRotator(-10, 0, 0), TEXT("Sphere"));
 	for (int32 k = 0; k < 4; ++k)
 	{
 		const float X = -26.f - k * 17.f;
 		const float W = 52.f - FMath::Abs(k - 1.2f) * 9.f;
-		AddBox(Torso, FVector(X, 0, 41.f - k * 2.5f), FVector(15, W, 10), GoldDark, 0.3f, 1.f, 0.f, FRotator(-10.f + k * 6.f, 0, 0));
+		AddBox(Torso, FVector(X, 0, 41.f - k * 2.5f), FVector(15, W, 10), SteelDark, 0.3f, 1.f, 0.f, FRotator(-10.f + k * 6.f, 0, 0));
 		for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(X + 4.f, s * (W * 0.5f - 3.f), 46.f - k * 2.5f), FVector(3, 3, 3), Chrome, 0.2f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); }
 	}
 	// la clessidra rossa che pulsa
@@ -280,29 +282,29 @@ void AEyeTerraEnemy::BuildSpider()
 	}
 	for (int32 f = 0; f < 3; ++f)
 	{
-		AddBox(Torso, FVector(-94, (f - 1) * 8.f, 6.f + (f == 1 ? 4.f : 0.f)), FVector(8, 8, 14), GoldDark, 0.3f, 1.f, 0.f, FRotator(90, 0, 0), TEXT("Cone"));
+		AddBox(Torso, FVector(-94, (f - 1) * 8.f, 6.f + (f == 1 ? 4.f : 0.f)), FVector(8, 8, 14), SteelDark, 0.3f, 1.f, 0.f, FRotator(90, 0, 0), TEXT("Cone"));
 	}
 	// il peduncolo e il cefalotorace
 	AddBox(Torso, FVector(-12, 0, 8), FVector(20, 20, 16), Black, 0.4f, 0.8f, 0.f, FRotator(0, 0, 90), TEXT("Cylinder"));
-	AddBox(Torso, FVector(14, 0, 4), FVector(58, 54, 32), GoldC, 0.22f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	AddBox(Torso, FVector(14, 0, 18), FVector(42, 34, 8), GoldDark, 0.3f, 1.f);
-	AddBox(Torso, FVector(14, 0, 23), FVector(36, 5, 5), GoldC, 0.25f, 1.f);   // la cresta
-	for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(14, s * 20.f, 12), FVector(36, 4, 10), GoldDark, 0.3f, 1.f, 0.f, FRotator(0, 0, s * 25.f)); }
+	AddBox(Torso, FVector(14, 0, 4), FVector(58, 54, 32), SteelGreen, 0.22f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Torso, FVector(14, 0, 18), FVector(42, 34, 8), SteelDark, 0.3f, 1.f);
+	AddBox(Torso, FVector(14, 0, 23), FVector(36, 5, 5), SteelGreen, 0.25f, 1.f);   // la cresta
+	for (int32 s = -1; s <= 1; s += 2) { AddBox(Torso, FVector(14, s * 20.f, 12), FVector(36, 4, 10), SteelDark, 0.3f, 1.f, 0.f, FRotator(0, 0, s * 25.f)); }
 	// la testa: otto occhi, i cheliceri con le zanne, i pedipalpi
 	Head = AddPart(TEXT("head"), Torso, FVector(44, 0, 4), 70.f, true, false);
 	Parts[Head].DamageMul = 2.f;
-	AddBox(Head, FVector(4, 0, 0), FVector(28, 40, 24), GoldC, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	AddBox(Head, FVector(2, 0, 9), FVector(22, 30, 8), GoldDark, 0.3f, 1.f);
+	AddBox(Head, FVector(4, 0, 0), FVector(28, 40, 24), SteelGreen, 0.25f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+	AddBox(Head, FVector(2, 0, 9), FVector(22, 30, 8), SteelDark, 0.3f, 1.f);
 	for (int32 s = -1; s <= 1; s += 2)
 	{
 		AddBox(Head, FVector(16, s * 6.f, 4), FVector(9, 9, 9), Ember, 0.1f, 0.f, 30.f, FRotator::ZeroRotator, TEXT("Sphere"));        // i due occhi grandi
 		AddBox(Head, FVector(14, s * 13.f, 9), FVector(5, 5, 5), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
 		AddBox(Head, FVector(10, s * 5.f, 13), FVector(4, 4, 4), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
 		AddBox(Head, FVector(6, s * 17.f, 6), FVector(4, 4, 4), Ember, 0.1f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		AddBox(Head, FVector(19, s * 7.f, -10), FVector(11, 10, 16), GoldDark, 0.3f, 1.f, 0.f, FRotator(-20, s * 8.f, 0));             // cheliceri
+		AddBox(Head, FVector(19, s * 7.f, -10), FVector(11, 10, 16), SteelDark, 0.3f, 1.f, 0.f, FRotator(-20, s * 8.f, 0));             // cheliceri
 		AddBox(Head, FVector(24, s * 7.f, -22), FVector(5, 5, 14), Black, 0.1f, 0.6f, 0.f, FRotator(160, 0, s * 10.f), TEXT("Cone"));   // zanne
-		AddBox(Head, FVector(22, s * 17.f, -6), FVector(22, 5, 5), GoldC, 0.25f, 1.f, 0.f, FRotator(-35, s * 20.f, 0));                // pedipalpi
-		AddBox(Head, FVector(31, s * 21.f, -16), FVector(5, 6, 6), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(Head, FVector(22, s * 17.f, -6), FVector(22, 5, 5), SteelGreen, 0.25f, 1.f, 0.f, FRotator(-35, s * 20.f, 0));                // pedipalpi
+		AddBox(Head, FVector(31, s * 21.f, -16), FVector(5, 6, 6), SteelDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
 	}
 	// le zampe
 	for (int32 i = 0; i < 8; ++i)
@@ -312,17 +314,18 @@ void AEyeTerraEnemy::BuildSpider()
 		const float X = 30.f - k * 18.f;
 		const int32 U = AddPart(*FString::Printf(TEXT("leg%d"), i), Torso, FVector(X, Side * 26.f, 0), 45.f, false, true);
 		Parts[U].bLeg = true;
+		Legs.Add(U);   // (Claude di Simo) mancava: le zampe non si muovevano e al primo colpo il ragno restava a terra
 		Parts[U].Pivot->SetRelativeRotation(FRotator(0.f, Side * (90.f - (k - 1.5f) * 22.f), 0.f));
-		AddBox(U, FVector(0, 0, 0), FVector(15, 15, 15), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // l'anca
-		AddBox(U, FVector(34, 0, 18), FVector(72, 9, 9), GoldC, 0.25f, 1.f, 0.f, FRotator(28, 0, 0));                            // il femore
+		AddBox(U, FVector(0, 0, 0), FVector(15, 15, 15), SteelDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // l'anca
+		AddBox(U, FVector(34, 0, 18), FVector(72, 9, 9), SteelGreen, 0.25f, 1.f, 0.f, FRotator(28, 0, 0));                            // il femore
 		AddBox(U, FVector(30, 0, 24), FVector(50, 3, 3), Chrome, 0.2f, 1.f, 0.f, FRotator(28, 0, 0), TEXT("Cylinder"));           // il pistone
 		for (int32 sp = 0; sp < 3; ++sp) { AddBox(U, FVector(18.f + sp * 16.f, 0, 17.f + sp * 8.5f), FVector(3, 3, 9), Black, 0.2f, 0.6f, 0.f, FRotator(28, 0, 0) + FRotator(0, 0, 0), TEXT("Cone")); }   // le spine
 		const int32 L = AddPart(*FString::Printf(TEXT("foot%d"), i), U, FVector(66, 0, 36), 30.f, false, true);
 		Parts[L].bLeg = true;
-		AddBox(L, FVector(0, 0, 0), FVector(13, 13, 13), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // il ginocchio
-		AddBox(L, FVector(9, 0, -30), FVector(8, 8, 60), GoldC, 0.25f, 1.f, 0.f, FRotator(-16, 0, 0));                            // la tibia
-		AddBox(L, FVector(18, 0, -60), FVector(9, 9, 9), GoldDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		AddBox(L, FVector(23, 0, -78), FVector(6, 6, 36), GoldDark, 0.3f, 1.f, 0.f, FRotator(-14, 0, 0));                         // il tarso
+		AddBox(L, FVector(0, 0, 0), FVector(13, 13, 13), SteelDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));        // il ginocchio
+		AddBox(L, FVector(9, 0, -30), FVector(8, 8, 60), SteelGreen, 0.25f, 1.f, 0.f, FRotator(-16, 0, 0));                            // la tibia
+		AddBox(L, FVector(18, 0, -60), FVector(9, 9, 9), SteelDark, 0.3f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		AddBox(L, FVector(23, 0, -78), FVector(6, 6, 36), SteelDark, 0.3f, 1.f, 0.f, FRotator(-14, 0, 0));                         // il tarso
 		AddBox(L, FVector(29, 0, -98), FVector(6, 6, 12), Black, 0.2f, 0.7f, 0.f, FRotator(180, 0, 0), TEXT("Cone"));            // l'artiglio
 	}
 	Health = 260.f;
@@ -568,7 +571,7 @@ void AEyeTerraEnemy::BleedFX(const FVector& Point, const FVector& Dir, int32 Cou
 	}
 	if (Kind == EEyeEnemyKind::Spider)
 	{
-		FX->Sparks(Point, -Dir, Count / 2 + 3, FLinearColor(1.f, 0.7f, 0.25f), 1200.f);
+		FX->Sparks(Point, -Dir, Count / 2 + 3, FLinearColor(0.45f, 1.f, 0.4f), 1200.f);
 		FX->Blood(Point, Dir + FVector(0, 0, 0.3f), Count, 600.f, 0.5f, true);
 	}
 	else if (IsCelestial())
@@ -704,7 +707,7 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		CoverTimer = FMath::Min(CoverTimer, 0.25f);
 	}
 	// (Claude di Manu) il gioco e' violento: coi corpi veri un colpo di fucile su braccio, gamba o testa li fa saltare
-	if (bModelBody && P.bDetachable && PartIdx != Torso && D >= 18.f) { P.HP = 0.f; }
+	if (bModelBody && IsHuman() && P.bDetachable && PartIdx != Torso && D >= 18.f) { P.HP = 0.f; }
 	if (P.HP <= 0.f)
 	{
 		if (P.bDetachable)
@@ -784,7 +787,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[2] : 0.f, 0.f);
 				FLinearColor C(CPD.X, CPD.Y, CPD.Z);
 				const FVector V = Dir * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
-				if (Size.GetMax() < 60.f || !IsCelestial())
+				if (!(bModelBody && Kind == EEyeEnemyKind::Spider) && (Size.GetMax() < 60.f || !IsCelestial()))   // (Claude di Simo) del ragno robot volano i modelli veri
 				{
 					FX->Gib(At.GetLocation(), V, Size, C, At.GetRotation(), IsCelestial() ? 6.f : 40.f);
 				}
@@ -854,8 +857,8 @@ void AEyeTerraEnemy::Gib(const FVector& Dir, float Force)
 		const FVector C = GetCenter();
 		if (Kind == EEyeEnemyKind::Spider)
 		{
-			FX->Sparks(C, FVector::UpVector, 40, FLinearColor(1.f, 0.7f, 0.25f), 1800.f);
-			FX->Debris(C, GoldC, 20, Dir * 400.f, 700.f, 14.f);
+			FX->Sparks(C, FVector::UpVector, 40, FLinearColor(0.45f, 1.f, 0.4f), 1800.f);
+			FX->Debris(C, FLinearColor(0.05f, 0.42f, 0.14f), 20, Dir * 400.f, 700.f, 14.f);
 		}
 		else
 		{
@@ -1503,8 +1506,10 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	case EEyeEnemyKind::Spider:
 	{
 		WishDir = (DistLast > 900.f) ? (Fwd + Side * 0.5f).GetSafeNormal() : Fwd;
-		WishSpeed = 980.f;
+		WishSpeed = JetTime > 0.f ? 1250.f : 980.f;
 		AttackTimer -= Dt;
+		// (Claude di Simo) i propulsori: ti raggiungono se sei lontano o piu' in alto
+		if (T && bSee && MoveState.bGround && !bClimbing && DistLast < 5000.f && (DistLast > 1400.f || T->GetActorLocation().Z - Me.Z > 350.f)) { StartJet(1.8f); }
 		if (T && bSee && DistLast < 750.f && DistLast > 200.f && MoveState.bGround && AttackTimer <= 0.f)
 		{
 			AttackTimer = 2.2f;
@@ -1932,6 +1937,10 @@ void AEyeTerraEnemy::Move(float Dt)
 	if (bClimbing && !bDown)
 	{
 		Vel.Z = 450.f;
+	}
+	else if (JetTime > 0.f && !bDown)
+	{
+		Vel.Z = FMath::FInterpTo((float)Vel.Z, JetTime > 0.6f ? 330.f : -80.f, Dt, 4.f);   // sale, poi plana
 	}
 	else
 	{
@@ -2381,6 +2390,8 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	if (Team == EyeTeam::Allies && Leader.IsValid() && !Leader->IsDead()) { Player = Leader.Get(); }
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
 	LeapTime = FMath::Max(0.f, LeapTime - Dt);
+	JetTime = FMath::Max(0.f, JetTime - Dt);
+	JetRest = FMath::Max(0.f, JetRest - Dt);
 	if (bDead)
 	{
 		EyePose::FOnce Once(RootComponent);
@@ -3308,6 +3319,7 @@ void AEyeTerraEnemy::WriteNet()
 	if (bCrawling) { F |= 4; }
 	if (bClimbing) { F |= 8; }
 	if (bAlerted) { F |= 16; }
+	if (JetsOn()) { F |= 32; }
 	Net.Flags = F;
 	// un attacco nuovo (il timer risale): gli altri vedono il colpo di mannaia / il salto
 	if (AttackTimer > LastAttackTimer + 0.2f) { ++Net.Attack; }
@@ -3331,6 +3343,7 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	bAlerted = (Net.Flags & 16) != 0;
 	bCrawling = (Net.Flags & 4) != 0;
 	bClimbing = (Net.Flags & 8) != 0;
+	bNetJet = (Net.Flags & 32) != 0;
 	if (bClimbing) { WallHeading=Net.Yaw; }
 	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
 	MoveState.bGround = FMath::Abs(Vel.Z) < 150.f;
@@ -3501,6 +3514,7 @@ UStaticMeshComponent* AEyeTerraEnemy::ModelOn(int32 PartIdx, const TCHAR* Name, 
 
 void AEyeTerraEnemy::ApplyModelBody()
 {
+	if (Kind == EEyeEnemyKind::Spider) { ApplySpiderModel(); return; }
 	if (!IsHuman() || !EyeTeam::IsFaction(Team) || Torso == INDEX_NONE) { return; }
 	static const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("EyeNoModelBody"));
 	if (bNoModels || !LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto"))) { return; }
@@ -3609,6 +3623,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 void AEyeTerraEnemy::TickModelBody(float Dt)
 {
 	ModelSpeed = FMath::Lerp(ModelSpeed, bClimbing ? float(Vel.Size()) : float(Vel.Size2D()), 1.f-FMath::Exp(-9.f*Dt));
+	if (Kind == EEyeEnemyKind::Spider) { TickSpiderModel(Dt); }
 	const float Run = FMath::Clamp(ModelSpeed / 350.f, 0.f, 1.f);
 	WingPhase = FMath::Fmod(WingPhase + Dt*(2.f+Run*5.f), 2.f*PI);
 	// gli anelli d'oro: girano piu' forte quando corre o spara
@@ -3683,7 +3698,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 		if (GetWorld()->LineTraceSingleByChannel(H, From, To - FVector(0, 0, 6.f), ECC_Visibility, FCollisionQueryParams(NAME_None, false, this)))
 		{
 			C->SetWorldLocation(H.ImpactPoint + FVector(0, 0, 4.f));
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(H.ImpactPoint, FVector(0, 0, 1), 8, 200.f, 0.5f); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { if (Kind == EEyeEnemyKind::Spider) { FX->Sparks(H.ImpactPoint, FVector(0, 0, 1), 6, FLinearColor(0.45f, 1.f, 0.4f), 400.f); } else { FX->Blood(H.ImpactPoint, FVector(0, 0, 1), 8, 200.f, 0.5f); } }
 			M.Vel = M.Vel.Size() > 300.f ? FVector(M.Vel.X * 0.3f, M.Vel.Y * 0.3f, -M.Vel.Z * 0.25f) : FVector::ZeroVector;
 			M.Spin *= 0.4f;
 			continue;
