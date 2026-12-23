@@ -123,6 +123,8 @@ public:
 	 *  CIASCUN giocatore: amici di chi e' della loro fazione, nemici degli altri (anche in rete, in due). */
 	bool IsHostileTo(const AEyeSurvivor* P) const;
 	bool IsInCover() const { return bCover && !bDead; }
+	bool HasLandedDead() const { return SkyFall == 2; }
+	void DebugKill(const FVector& Dir) { Die(Dir, nullptr, 0); }
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
 	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
 	bool IsDaisy() const { return Kind == EEyeEnemyKind::Mourner || Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter; }
@@ -329,6 +331,12 @@ private:
 	 * cento, e spostarle tutte a ogni passo costava un terzo del fotogramma: restano le piu' grosse (4 per il busto, 2 per gli altri pezzi).
 	 */
 	void SlimParts();
+	/** (Claude di Manu) GLI ANGELI ABBATTUTI: precipitano, fanno un cratere e il corpo resta li' (0 in volo, 1 cade, 2 a terra). */
+	uint8 SkyFall = 0;
+	FVector SkyVel = FVector::ZeroVector;
+	FRotator SkyTurn = FRotator::ZeroRotator;
+	float SkyLow = 200.f, SkyRest = 0.f;
+	void FallFromSky(float Dt);
 	float SlimTimer = 0.6f;   // un attimo dopo la nascita: prima arriva la divisa (MakeSoldier, MakeSkull)
 	float Health = 100.f;
 

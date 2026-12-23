@@ -22,7 +22,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Texture2D.h"
@@ -81,10 +81,9 @@ namespace
 		}
 	}
 
-	TSharedPtr<FEyeVoxMeshData> MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key)
+	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, FEyeVoxMeshData& M)
 	{
-		TSharedPtr<FEyeVoxMeshData> Out = MakeShared<FEyeVoxMeshData>();
-		FEyeVoxMeshData& M = *Out;
+		M.Verts.Reset(); M.Tris.Reset(); M.Normals.Reset(); M.UVs.Reset(); M.Colors.Reset();
 		auto Get = [&P](const int32* C) -> uint8 { return P[PIdx(C[0], C[1], C[2])]; };
 		auto Solid = [&P](int32 X, int32 Y, int32 Z) -> int32 { return P[PIdx(X, Y, Z)] != 0 ? 1 : 0; };
 		const double ZOff = Section * ChunkSize * VoxelSize;
@@ -266,6 +265,64 @@ namespace
 				}
 			}
 		}
+	}
+
+	/** Quello che serve per la mesh di una colonna: lei e le otto attorno, com'erano quando e' partito il lavoro. */
+	struct FVoxShot
+	{
+		FEyeVoxSection S[3][3][SectionsPerColumn];
+		TArray<uint8> Roof[3][3];
+		bool bHas[3][3] = {};
+		FIntPoint Key;
+		uint8 Mask = 0;
+		bool bFine = false;
+	};
+
+	/** I blocchi della sezione col bordo di uno (34^3), dalle nove colonne. */
+	void PadSection(const FVoxShot& W, int32 Section, TArray<uint8>& Out)
+	{
+		Out.SetNumUninitialized(PadVolume);
+		for (int32 z = -1; z <= ChunkSize; ++z)
+		{
+			const int32 Z = Section * ChunkSize + z;
+			if (Z < 0 || Z >= WorldHeight) { FMemory::Memset(Out.GetData() + PIdx(-1, -1, z), Z < 0 ? (uint8)Bedrock : (uint8)0, PadN * PadN); continue; }
+			const int32 s = Z >> 5, lz = Z & 31;
+			for (int32 y = -1; y <= ChunkSize; ++y)
+			{
+				const int32 oy = y < 0 ? 0 : (y >= ChunkSize ? 2 : 1), ly = y & 31;
+				uint8* Dst = Out.GetData() + PIdx(-1, y, z);
+				Dst[0] = W.bHas[oy][0] ? W.S[oy][0][s].Get(Idx(ChunkSize - 1, ly, lz)) : 255;
+				Dst[ChunkSize + 1] = W.bHas[oy][2] ? W.S[oy][2][s].Get(Idx(0, ly, lz)) : 255;
+				if (!W.bHas[oy][1]) { FMemory::Memset(Dst + 1, 255, ChunkSize); continue; }
+				const FEyeVoxSection& C = W.S[oy][1][s];
+				if (C.Data.IsValid()) { FMemory::Memcpy(Dst + 1, C.Data->GetData() + Idx(0, ly, lz), ChunkSize); }
+				else { FMemory::Memset(Dst + 1, C.Uniform, ChunkSize); }
+			}
+		}
+	}
+
+	TSharedPtr<FEyeVoxColumnMesh> MeshColumn(const FVoxShot& W)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EyeVoxel_Mesh);
+		TSharedPtr<FEyeVoxColumnMesh> Out = MakeShared<FEyeVoxColumnMesh>();
+		// i tetti, col bordo di un blocco delle colonne vicine (dove non c'e' ancora niente: cielo aperto)
+		TArray<uint8> Roof;
+		Roof.Init(0, PadN * PadN);
+		for (int32 y = -1; y <= ChunkSize; ++y) for (int32 x = -1; x <= ChunkSize; ++x)
+		{
+			const TArray<uint8>& R = W.Roof[y < 0 ? 0 : (y >= ChunkSize ? 2 : 1)][x < 0 ? 0 : (x >= ChunkSize ? 2 : 1)];
+			if (R.Num()) { Roof[(x + 1) + PadN * (y + 1)] = R[(x & 31) + ChunkSize * (y & 31)]; }
+		}
+		TArray<uint8> P;
+		FEyeVoxMeshData M;
+		for (int32 s = 0; s < SectionsPerColumn; ++s)
+		{
+			const FEyeVoxSection& Me = W.S[1][1][s];
+			if (!(W.Mask & (1 << s)) || (!Me.Data.IsValid() && Me.Uniform == 0)) { continue; }   // aria: niente da disegnare
+			PadSection(W, s, P);
+			MeshSection(P, s, Roof, W.bFine, W.Key, M);
+			Out->Parts[s] = UEyeMesh::Prepare(M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, true);
+		}
 		return Out;
 	}
 
@@ -344,11 +401,11 @@ AEyeVoxelWorld::AEyeVoxelWorld()
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
-	FarNear = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FarNear"));
+	FarNear = CreateDefaultSubobject<UEyeMesh>(TEXT("FarNear"));
 	FarNear->SetupAttachment(RootComponent);
-	FarFar = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FarFar"));
+	FarFar = CreateDefaultSubobject<UEyeMesh>(TEXT("FarFar"));
 	FarFar->SetupAttachment(RootComponent);
-	for (UProceduralMeshComponent* F : { FarNear.Get(), FarFar.Get() })
+	for (UEyeMesh* F : { FarNear.Get(), FarFar.Get() })
 	{
 		F->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		F->SetCastShadow(false);
@@ -777,6 +834,13 @@ void AEyeVoxelWorld::MarkDirty(const FIntVector& V)
 	}
 }
 
+TArray<uint8>& FEyeVoxSection::Edit()
+{
+	if (!Data.IsValid()) { Data = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(); Data->Init(Uniform, SectionVolume); }
+	else if (!Data.IsUnique()) { Data = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(*Data); }   // qualcuno li sta leggendo: a lui quelli di prima
+	return *Data;
+}
+
 void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 {
 	if (V.Z < 1 || V.Z >= WorldHeight)
@@ -790,20 +854,12 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	}
 	FEyeVoxSection& S = C->Sections[V.Z >> 5];
 	const int32 I = Idx(Mod(V.X, ChunkSize), Mod(V.Y, ChunkSize), V.Z & 31);
-	if (S.Data.Num() == 0)
-	{
-		if (S.Uniform == Type)
-		{
-			return;
-		}
-		S.Data.Init(S.Uniform, SectionVolume);
-	}
-	if (S.Data[I] == Type)
+	const uint8 Old = S.Get(I);
+	if (Old == Type)
 	{
 		return;
 	}
-	const uint8 Old = S.Data[I];
-	S.Data[I] = Type;
+	S.Edit()[I] = Type;
 	C->bModified = true;
 	if (C->Roof.Num())
 	{
@@ -1182,12 +1238,12 @@ void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
 			else { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
 		}
 	}
-	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	UEyeMesh* PM = NewObject<UEyeMesh>(this);
 	PM->SetupAttachment(RootComponent);
 	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PM->RegisterComponent();
 	PM->SetWorldLocation(F.Origin);
-	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
+	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, false, true);
 	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { PM->SetMaterial(0, SM); } else { PM->SetMaterial(0, VoxelMaterial); }   // (Claude di Simo) il pezzo che cade: disegno locale
 	PM->SetCustomPrimitiveDataFloat(9, 1.f);
 	F.Mesh = PM;
@@ -1307,21 +1363,19 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 // ----------------------------------------------------------------------
 // Colonne
 // ----------------------------------------------------------------------
-UProceduralMeshComponent* AEyeVoxelWorld::AcquireMesh()
+UEyeMesh* AEyeVoxelWorld::AcquireMesh(const FIntPoint& Key)
 {
-	if (MeshPool.Num())
+	UEyeMesh* M = nullptr;
+	if (MeshPool.Num()) { M = MeshPool.Pop(); }
+	else
 	{
-		UProceduralMeshComponent* M = MeshPool.Pop();
-		M->SetVisibility(true);
-		return M;
+		M = NewObject<UEyeMesh>(this);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetCastShadow(true);
+		for (int32 s = 0; s < SectionsPerColumn; ++s) { M->SetMaterial(s, VoxelMaterial); }
+		AllMeshes.Add(M);
 	}
-	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
-	M->SetupAttachment(RootComponent);
-	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	M->SetCastShadow(true);
-	M->bUseAsyncCooking = true;
-	M->RegisterComponent();
-	AllMeshes.Add(M);
+	M->PlaceStatic(FVector(Key.X * ChunkSize * VoxelSize, Key.Y * ChunkSize * VoxelSize, 0.0));   // fermo: le sue ombre restano pronte
 	return M;
 }
 
@@ -1330,13 +1384,12 @@ void AEyeVoxelWorld::ReleaseColumn(FEyeVoxColumn& C)
 	if (C.Mesh)
 	{
 		C.Mesh->ClearAllMeshSections();
-		C.Mesh->SetVisibility(false);
+		C.Mesh->UnregisterComponent();
 		MeshPool.Add(C.Mesh);
 		C.Mesh = nullptr;
 	}
 	C.MeshedMask = 0;
 	C.DirtyMask = 0;
-	C.AgainMask = 0;
 }
 
 bool AEyeVoxelWorld::NeighborsGenerated(const FIntPoint& Key) const
@@ -1363,6 +1416,7 @@ void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 	++GenInFlight;
 	C.GenTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, K]()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EyeVoxel_Gen);
 		TSharedPtr<FEyeVoxGenResult> R = MakeShared<FEyeVoxGenResult>();
 		TArray<uint8> Raw;
 		Raw.SetNumUninitialized(ColumnVolume);
@@ -1382,7 +1436,7 @@ void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 			}
 			else
 			{
-				R->Sections[s].Data.Append(Src, SectionVolume);
+				R->Sections[s].Data = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(Src, SectionVolume);
 			}
 		}
 		R->Roof.SetNumZeroed(ChunkSize * ChunkSize);
@@ -1391,7 +1445,7 @@ void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 			for (int32 z = WorldHeight - 1; z > 0; --z) { if (!IsThin(Raw[i + z * ChunkSize * ChunkSize])) { R->Roof[i] = (uint8)z; break; } }
 		}
 		return R;
-	});
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);   // (Claude di Manu) in sottofondo: non ruba i nuclei al fotogramma
 }
 
 void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
@@ -1425,150 +1479,47 @@ void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
 	}
 }
 
-void AEyeVoxelWorld::BuildPadded(const FEyeVoxColumn& C, int32 Section, TArray<uint8>& Out) const
+void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, uint8 Mask, bool bUrgent)
 {
-	Out.SetNumUninitialized(PadVolume);
-	const FEyeVoxColumn* N[3][3];
-	for (int32 dy = -1; dy <= 1; ++dy)
-	{
-		for (int32 dx = -1; dx <= 1; ++dx)
-		{
-			N[dy + 1][dx + 1] = FindColumn(C.Key + FIntPoint(dx, dy));
-		}
-	}
-	auto Read = [&](int32 LX, int32 LY, int32 Z) -> uint8
-	{
-		if (Z < 0) { return Bedrock; }
-		if (Z >= WorldHeight) { return 0; }
-		const int32 OX = LX < 0 ? -1 : (LX >= ChunkSize ? 1 : 0);
-		const int32 OY = LY < 0 ? -1 : (LY >= ChunkSize ? 1 : 0);
-		const FEyeVoxColumn* Col = N[OY + 1][OX + 1];
-		if (!Col || !Col->bGenerated) { return 255; }
-		return Col->Sections[Z >> 5].Get(Idx(LX - OX * ChunkSize, LY - OY * ChunkSize, Z & 31));
-	};
-	const int32 Z0 = Section * ChunkSize;
-	const FEyeVoxSection& S = C.Sections[Section];
-	// il cuore: righe intere
-	for (int32 z = 0; z < ChunkSize; ++z)
-	{
-		for (int32 y = 0; y < ChunkSize; ++y)
-		{
-			uint8* Dst = Out.GetData() + PIdx(0, y, z);
-			if (S.Data.Num())
-			{
-				FMemory::Memcpy(Dst, S.Data.GetData() + Idx(0, y, z), ChunkSize);
-			}
-			else
-			{
-				FMemory::Memset(Dst, S.Uniform, ChunkSize);
-			}
-		}
-	}
-	// il bordo
-	for (int32 z = -1; z <= ChunkSize; ++z)
-	{
-		for (int32 y = -1; y <= ChunkSize; ++y)
-		{
-			const bool bEdgeYZ = (z < 0 || z >= ChunkSize || y < 0 || y >= ChunkSize);
-			if (bEdgeYZ)
-			{
-				for (int32 x = -1; x <= ChunkSize; ++x)
-				{
-					Out[PIdx(x, y, z)] = Read(x, y, Z0 + z);
-				}
-			}
-			else
-			{
-				Out[PIdx(-1, y, z)] = Read(-1, y, Z0 + z);
-				Out[PIdx(ChunkSize, y, z)] = Read(ChunkSize, y, Z0 + z);
-			}
-		}
-	}
-}
-
-void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, int32 Section)
-{
-	const uint8 Bit = 1 << Section;
-	C.DirtyMask &= ~Bit;
-	C.RefreshMask &= ~Bit;
-	const FEyeVoxSection& S = C.Sections[Section];
-	if (S.Data.Num() == 0 && S.Uniform == 0)
-	{
-		// sezione d'aria: niente da disegnare
-		if (C.Mesh) { C.Mesh->ClearMeshSection(Section); }
-		C.MeshedMask |= Bit;
-		return;
-	}
-	TArray<uint8> Padded;
-	BuildPadded(C, Section, Padded);
-	// i tetti, col bordo di un blocco delle colonne vicine (dove non c'e' ancora niente: cielo aperto)
-	TArray<uint8> Roof;
-	Roof.Init(0, PadN * PadN);
-	for (int32 dy = -1; dy <= 1; ++dy)
-	for (int32 dx = -1; dx <= 1; ++dx)
-	{
-		const FEyeVoxColumn* N = (dx == 0 && dy == 0) ? &C : FindColumn(C.Key + FIntPoint(dx, dy));
-		if (!N || N->Roof.Num() == 0) { continue; }
-		const int32 X0 = dx < 0 ? -1 : (dx > 0 ? ChunkSize : 0), X1 = dx < 0 ? -1 : (dx > 0 ? ChunkSize : ChunkSize - 1);
-		const int32 Y0 = dy < 0 ? -1 : (dy > 0 ? ChunkSize : 0), Y1 = dy < 0 ? -1 : (dy > 0 ? ChunkSize : ChunkSize - 1);
-		for (int32 y = Y0; y <= Y1; ++y)
-		for (int32 x = X0; x <= X1; ++x) { Roof[(x + 1) + PadN * (y + 1)] = N->Roof[(x - dx * ChunkSize) + ChunkSize * (y - dy * ChunkSize)]; }
-	}
-	C.PendingMask |= Bit;
+	C.DirtyMask &= ~Mask;
+	C.PendingMask = Mask;
 	++MeshInFlight;
-	C.MeshTasks[Section] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [P = MoveTemp(Padded), Section, Roof = MoveTemp(Roof), bFine=C.bFine, Key=C.Key]()
+	TSharedPtr<FVoxShot> W = MakeShared<FVoxShot>();
+	W->Key = C.Key;
+	W->Mask = Mask;
+	W->bFine = C.bFine;
+	for (int32 dy = 0; dy < 3; ++dy) for (int32 dx = 0; dx < 3; ++dx)
 	{
-		return MeshSection(P, Section, Roof, bFine, Key);
-	});
+		const FEyeVoxColumn* N = (dx == 1 && dy == 1) ? &C : FindColumn(C.Key + FIntPoint(dx - 1, dy - 1));
+		if (!N || !N->bGenerated) { continue; }
+		W->bHas[dy][dx] = true;
+		W->Roof[dy][dx] = N->Roof;
+		for (int32 s = 0; s < SectionsPerColumn; ++s) { W->S[dy][dx][s] = N->Sections[s]; }
+	}
+	// quello che si rompe sotto gli occhi passa davanti; il mondo che arriva da lontano sta in sottofondo
+	C.MeshTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [W]() { return MeshColumn(*W); }, bUrgent ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
-void AEyeVoxelWorld::FinishMeshes(int32 Budget)
+void AEyeVoxelWorld::FinishMeshes(double MaxSeconds)
 {
+	const double End = FPlatformTime::Seconds() + MaxSeconds;
 	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
 	{
 		FEyeVoxColumn& C = *It.Value;
-		if (!C.PendingMask)
-		{
-			continue;
-		}
-		for (int32 s = 0; s < SectionsPerColumn && Budget > 0; ++s)
-		{
-			const uint8 Bit = 1 << s;
-			if (!(C.PendingMask & Bit) || !C.MeshTasks[s].IsCompleted())
-			{
-				continue;
-			}
-			TSharedPtr<FEyeVoxMeshData> R = C.MeshTasks[s].GetResult();
-			C.MeshTasks[s] = UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>>();
-			C.PendingMask &= ~Bit;
-			--MeshInFlight;
-			--Budget;
-			if (!C.Mesh)
-			{
-				C.Mesh = AcquireMesh();
-				C.Mesh->SetWorldLocation(FVector(C.Key.X * ChunkSize * VoxelSize, C.Key.Y * ChunkSize * VoxelSize, 0.0));
-			}
-			if (R.IsValid() && R->Tris.Num())
-			{
-				C.Mesh->CreateMeshSection_LinearColor(s, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false, true);
-				C.Mesh->SetMaterial(s, VoxelMaterial);
-			}
-			else
-			{
-				C.Mesh->ClearMeshSection(s);
-			}
-			C.MeshedMask |= Bit;
-			if (C.AgainMask & Bit)
-			{
-				C.AgainMask &= ~Bit;
-				C.DirtyMask |= Bit;
-				DirtyColumns.Add(C.Key);
-			}
-		}
-		if (Budget <= 0)
-		{
-			break;
-		}
+		if (!C.PendingMask || !C.MeshTask.IsCompleted()) { continue; }
+		const TSharedPtr<FEyeVoxColumnMesh> R = C.MeshTask.GetResult();
+		C.MeshTask = UE::Tasks::TTask<TSharedPtr<FEyeVoxColumnMesh>>();
+		const uint8 Done = C.PendingMask;
+		C.PendingMask = 0;
+		--MeshInFlight;
+		if (!C.Mesh) { C.Mesh = AcquireMesh(C.Key); }
+		// tutta la colonna in un colpo (quelle non rifatte restano com'erano)
+		TArray<FEyeMeshPartPtr, TInlineAllocator<SectionsPerColumn>> All;
+		const TArray<FEyeMeshPartPtr>& Old = C.Mesh->GetParts();
+		for (int32 s = 0; s < SectionsPerColumn; ++s) { All.Add((Done & (1 << s)) ? R->Parts[s] : (Old.IsValidIndex(s) ? Old[s] : nullptr)); }
+		C.Mesh->Set(0, All);
+		C.MeshedMask |= Done;
+		if (FPlatformTime::Seconds() > End) { break; }
 	}
 }
 
@@ -1602,7 +1553,6 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 	}
 
 	const FIntPoint Center(FloorDiv(FMath::FloorToInt(Focus.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(Focus.Y / VoxelSize), ChunkSize));
-	int32 MeshLaunches = 0;
 	for (const FIntPoint& O : Offsets)
 	{
 		if (bSuspended)
@@ -1633,32 +1583,13 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 			continue;
 		}
 		const bool bMeshRange = O.SizeSquared() <= LoadRadius * LoadRadius + LoadRadius;
-		// Isteresi: conserva la vecchia geometria finche' il nuovo dettaglio e' pronto.
+		if (!bMeshRange || C->PendingMask) { continue; }
+		// Isteresi: resta la geometria di prima finche' il nuovo dettaglio e' pronto.
 		const bool bWantFine = O.SizeSquared() <= (C->bFine ? 9 : 4);
-		if (bMeshRange && !C->PendingMask && C->bFine!=bWantFine)
-		{
-			C->bFine = bWantFine;
-			C->RefreshMask = C->MeshedMask;
-		}
-		if (!bMeshRange || (C->MeshedMask == 0xFF && !C->RefreshMask) || MeshInFlight >= MaxMeshTasks || MeshLaunches >= 24)
-		{
-			continue;
-		}
-		if (!NeighborsGenerated(K))
-		{
-			continue;
-		}
-		for (int32 s = 0; s < SectionsPerColumn; ++s)
-		{
-			const uint8 Bit = 1 << s;
-			if (((C->MeshedMask & Bit) && !(C->RefreshMask & Bit)) || (C->PendingMask & Bit))
-			{
-				continue;
-			}
-			LaunchMesh(*C, s);
-			++MeshLaunches;
-			if (MeshLaunches>=24 || MeshInFlight>=MaxMeshTasks) { break; }
-		}
+		if (C->bFine != bWantFine) { C->bFine = bWantFine; C->DirtyMask = 0xFF; }
+		const uint8 Need = C->DirtyMask | (uint8)~C->MeshedMask;
+		if (!Need || MeshInFlight >= MaxMeshTasks || !NeighborsGenerated(K)) { continue; }
+		LaunchMesh(*C, Need, C->MeshedMask == 0xFF && O.SizeSquared() <= 4);
 	}
 
 	// In rete (chi ospita): il mondo resta vivo anche attorno agli altri giocatori (solo i dati, senza mesh:
@@ -1686,31 +1617,16 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		}
 	}
 
-	// Modifiche: si rifanno subito (sono vicine al giocatore)
+	// Modifiche: si rifanno subito (sono vicine al giocatore); se la colonna e' gia' in lavorazione, appena finisce
+	TSet<FIntPoint> Later;
 	for (const FIntPoint& K : DirtyColumns)
 	{
 		FEyeVoxColumn* C = FindColumn(K);
-		if (!C || !C->bGenerated)
-		{
-			continue;
-		}
-		for (int32 s = 0; s < SectionsPerColumn; ++s)
-		{
-			const uint8 Bit = 1 << s;
-			if (!(C->DirtyMask & Bit))
-			{
-				continue;
-			}
-			if (C->PendingMask & Bit)
-			{
-				C->AgainMask |= Bit;
-				C->DirtyMask &= ~Bit;
-				continue;
-			}
-			LaunchMesh(*C, s);
-		}
+		if (!C || !C->bGenerated || !C->DirtyMask) { continue; }
+		if (C->PendingMask) { Later.Add(K); continue; }
+		LaunchMesh(*C, C->DirtyMask, true);
 	}
-	DirtyColumns.Reset();
+	DirtyColumns = MoveTemp(Later);
 
 	// Lontane: via la mesh; via anche i dati se nessuno le ha toccate
 	TArray<FIntPoint> ToRemove;
@@ -1747,7 +1663,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		{
 			if (FarNear->GetNumSections() == 0) { UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: suolo lontano (1,2 km) pronto a %.2f s"), Now); }
 			FarNear->SetWorldLocation(FVector(FarNearCenter.X, FarNearCenter.Y, 0.0));
-			FarNear->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
+			FarNear->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, false);
 		}
 	}
 	if (bFarFarPending && FarFarTask.IsCompleted())
@@ -1758,7 +1674,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		{
 			if (FarFar->GetNumSections() == 0) { UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: suolo lontano (7 km) pronto a %.2f s"), Now); }
 			FarFar->SetWorldLocation(FVector(FarFarCenter.X, FarFarCenter.Y, 0.0));
-			FarFar->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, TArray<FProcMeshTangent>(), false);
+			FarFar->CreateMeshSection_LinearColor(0, R->Verts, R->Tris, R->Normals, R->UVs, R->Colors, false);
 		}
 	}
 	// IL PAESAGGIO LONTANO NON C'E' PIU' (chiesto: le sagome dei palazzi e le colline finte spuntavano male). Da terra il
@@ -1894,7 +1810,7 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 		UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %s a %.2f s"), bOrbit ? TEXT("in orbita, mondo spento") : TEXT("giu' dall'orbita, mondo acceso"), Now);
 	}
 	UpdateColumns(Now);
-	FinishMeshes(48);
+	FinishMeshes(0.002);
 	UpdatePendingCollapse();
 	// (Claude di Simo) prova dei muri portanti
 	static const bool bLoadTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLoadTest"));
@@ -1923,15 +1839,15 @@ void AEyeVoxelWorld::Tick(float DeltaSeconds)
 	else if (MeshPool.Num())
 	{
 		// le mesh liberate non si tengono in serbo: la memoria torna libera
-		for (UProceduralMeshComponent* M : MeshPool)
+		for (UEyeMesh* M : MeshPool)
 		{
-			if (M) { AllMeshes.Remove(M); M->DestroyComponent(); }
+			if (M) { AllMeshes.RemoveSwap(M); M->DestroyComponent(); }
 		}
 		MeshPool.Reset();
 	}
 }
 
-UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin)
+UEyeMesh* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin)
 {
 	if (Cells.Num() == 0)
 	{
@@ -1955,7 +1871,7 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 		}
 	}
 	OutOrigin = FVector(Min) * VoxelSize;
-	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	UEyeMesh* PM = NewObject<UEyeMesh>(this);
 	PM->SetupAttachment(RootComponent);
 	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PM->SetAbsolute(true, true, true);
@@ -1967,7 +1883,7 @@ UProceduralMeshComponent* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>&
 	return PM;
 }
 
-UProceduralMeshComponent* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin)
+UEyeMesh* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin)
 {
 	if (Cells.Num() == 0)
 	{
@@ -1984,7 +1900,7 @@ UProceduralMeshComponent* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, u
 		P.Value.RemoveAll([&Cells](const TPair<FIntVector, uint8>& E) { return Cells.Contains(E.Key); });
 	}
 	OutOrigin = FVector(Min) * VoxelSize;
-	UProceduralMeshComponent* PM = NewObject<UProceduralMeshComponent>(this);
+	UEyeMesh* PM = NewObject<UEyeMesh>(this);
 	PM->SetupAttachment(RootComponent);
 	PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PM->SetAbsolute(true, true, true);
@@ -1996,7 +1912,7 @@ UProceduralMeshComponent* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, u
 	return PM;
 }
 
-void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const
+void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid) const
 {
 	if (!PM)
 	{
@@ -2070,7 +1986,7 @@ void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const F
 		}
 	}
 	PM->ClearAllMeshSections();
-	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, TArray<FProcMeshTangent>(), false, true);
+	PM->CreateMeshSection_LinearColor(0, M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, bSolid, true);
 	PM->SetMaterial(0, VoxelMaterial);
 }
 

@@ -46,6 +46,8 @@ struct FEyeShell
 	bool bWhistled;
 };
 
+/** (Claude di Manu) QUANTO REGGE UN INCROCIATORE: lo scafo, il reattore, i pezzi (torrette, motori...: i loro numeri per questo). */
+namespace EyeCapitalTough { constexpr float Hull = 600.f, Core = 1800.f, Parts = 5.f; }
 /** Una corazzata: 600 m di ferro sospesi nel cielo, sparano bordate all'altra flotta. */
 struct FEyeEntrance { FVector At; int32 Side = 0; FString Name; };   // un segnalino dell'HUD: la pista, un portone, la via d'uscita
 struct FEyeCapital
@@ -57,7 +59,7 @@ struct FEyeCapital
 	float FireTimer = 2.f;
 	TArray<FVector> Guns;                   // le torrette (locali)
 	bool bSinking = false;                  // (Edward) colpita a morte: precipita in fiamme
-	float HP = 150.f;                       // (Manu: cinque volte piu' di prima, "vanno giu' come burro") cannonate/razzi 1,5 l'una
+	float HP = EyeCapitalTough::Hull;       // cannonate/razzi 1,5 l'una (Manu: "troppo semplici da buttar giu'")
 	float SinkT = 0.f;
 	bool bCrashed = false;                 // (Claude di Simo) arrivata a terra: lo schianto (una volta)
 	// (Claude di Simo) RAGGIUNGIBILE: quando ci voli vicino si ferma (posizione e rotta bloccate) e si puo' abbordare
@@ -78,7 +80,7 @@ struct FEyeCapital
 	uint8 Sent = 0;
 	TArray<uint64> DeckDamage;
 	int32 DeckRevision = 0;
-	float CoreHP = 450.f;
+	float CoreHP = EyeCapitalTough::Core;
 	bool bSortie = false;
 	bool bAutoSent = false;
 	float DropAge = 0.f;
@@ -135,6 +137,23 @@ public:
 	int32 LocalThreats = 0;
 	float LocalLock = 0.f;
 	FVector ThreatOrigin = FVector::ZeroVector;
+	/** (Claude di Manu) LE BORDATE PESANTI sulla nave di chi gioca qui (Terra/EyeSkyGuns.cpp). */
+	struct FSalvo { FVector At; float T; };
+	TArray<FSalvo> Salvos;
+	TArray<float> SalvoWait;
+	FVector PreyAt = FVector::ZeroVector, PreyVel = FVector::ZeroVector;
+	const void* PreyWho = nullptr;
+	float PreyJink = 0.f;   // quanto stai cambiando rotta (cm/s): chi vira fa sbagliare anche le torrette
+	float SalvoSaid = -100.f;
+	int32 SalvoHits = 0, SalvosFired = 0;   // per le prove
+	bool LocalShip(FVector& OutAt, class AEyeWingShip*& OutWing, class AEyeTerraBase*& OutHome) const;
+	void UpdateSalvos(float Dt);
+	/** (Claude di Manu) GLI ANGELI CADUTI DAL CIELO: i caccia dei Fedeli (ali e aureole) lasciano il cratere e restano a terra. */
+	struct FSkyWreck { TArray<TWeakObjectPtr<UStaticMeshComponent>> Parts; FVector At = FVector::ZeroVector; float Size = 600.f, T = 0.f; bool bDug = false; };
+	TArray<FSkyWreck> Wrecks;
+	void LayWreck(const FEyeFighter& F);
+	void UpdateWrecks(float Dt);
+	bool DebugDropAngel(const FVector& At);
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -198,7 +217,7 @@ public:
 	int32 NumCapitals() const { return Capitals.Num(); }
 	bool HasDeck(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bDeck; }
 	/** La vita dell'incrociatore, da 0 a 1 (la barra dell'HUD). */
-	float GetCapitalHealth01(int32 i) const { return Capitals.IsValidIndex(i) ? FMath::Clamp(Capitals[i].HP / 150.f, 0.f, 1.f) : 0.f; }
+	float GetCapitalHealth01(int32 i) const { return Capitals.IsValidIndex(i) ? FMath::Clamp(Capitals[i].HP / EyeCapitalTough::Hull, 0.f, 1.f) : 0.f; }
 	/** (Claude di Manu) Un'esplosione (granata, razzo, cannonata, carro, gundam) vicino a uno scafo del cielo: lo buca. */
 	void OnExplosion(const FVector& At, float Radius);
 	/** (Claude di Manu) Una nave (navetta o nave-casa) che ci sbatte contro a velocita' Into: stacca i pezzi dello scafo. */

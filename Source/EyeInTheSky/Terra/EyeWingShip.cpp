@@ -17,7 +17,7 @@
 #include "Terra/EyeShipLanding.h"
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Components/PointLightComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -97,7 +97,7 @@ void AEyeWingShip::BuildMesh()
 	// (Claude di Manu) non piu' la copia della nave-casa: la NAVETTA A CUBETTI della fazione (la stessa dell'hangar)
 	Cells.Reset();
 	AEyeTerraBase::GetShuttleBlocks(Cells, FMath::Clamp(B->GetShipFaction(), 0, 2));
-	Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh = NewObject<UEyeMesh>(this);
 	Mesh->SetupAttachment(Root);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetRelativeLocation(-CenterLocal() * VoxelSize);
@@ -2251,6 +2251,7 @@ void AEyeWingShip::TakeHit(float Amount, const FVector& At)
 void AEyeWingShip::ApplyHit(float Amount, const FVector& At)
 {
 	if (!bLocal || !CanBeHit() || bFalling) { return; }
+	if (const AEyeTerraBase* JB = AEyeTerraBase::Get(this); JB && JB->IsJumpSafe()) { return; }   // (Claude di Manu) appena saltati nella battaglia
 	UE_LOG(LogTemp, Display, TEXT("EyeWing: colpita (%.0f) a quota %.0f m, scudo %.0f, scafo %.0f"), Amount, AEyeTerraSpace::AltitudeOf(this, Pos) / 100.f, Shield, Hull);   // (Claude di Manu) chi la rompe
 	ShieldDelay = 4.f;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);

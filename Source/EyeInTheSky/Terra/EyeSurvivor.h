@@ -35,7 +35,7 @@ class USpotLightComponent;
 class AEyeTerraEnemy;
 
 /** I menu: il ragno (zaino, fabbrica, poteri, progetti), il mercante, la mappa. */
-enum class EEyeMenu : uint8 { None, Spider, Trade, Map, Phone };
+enum class EEyeMenu : uint8 { None, Spider, Trade, Map, Phone, Battles };
 
 /** Le schede del menu del ragno. */
 namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Class, Arsenal, Num }; }

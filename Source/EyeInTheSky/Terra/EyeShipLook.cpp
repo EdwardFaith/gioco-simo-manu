@@ -15,6 +15,7 @@
 // e scoppia a terra. Tornano interi quando la nave si posa in un altro posto o si rifa'.
 
 #include "Terra/EyeTerraBase.h"
+#include "Net/EyeNet.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeTerraFX.h"
@@ -22,7 +23,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSurvivor.h"
 #include "Core/EyeAssets.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Terra/EyeTerraGen.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -74,7 +75,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 			P.bFalling = false;
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(At, 350.f); FX->Smoke(At, 4, 300.f, FLinearColor(0.15f, 0.14f, 0.13f), 4.f, 50.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), At, 0.8f, 1.1f, 15000.f); }
-			if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this); WW && IsShipOwner()) { WW->Detonate(At, 250.f, 60.f, this); }
+			if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this); WW && !EyeNet::IsClient(this)) { WW->Detonate(At, 250.f, 60.f, this); }
 			C->DestroyComponent();
 			LookParts[P.Comp] = nullptr;
 		}
@@ -85,8 +86,15 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	// rotto lo scafo dove e' attaccato: il pezzo si stacca
 	for (int32 i = 0; i < LookInfo.Num(); ++i)
 	{
-		const FLookPart& P = LookInfo[i];
-		if (!P.bGone && P.bAnchor && !LookSolidAt(P.Anchor)) { BreakLook(i, true); }
+		FLookPart& P = LookInfo[i];
+		if (P.bGone) { continue; }
+		// (Claude di Manu) un pezzo si stacca solo se il suo blocco QUI si e' visto davvero e poi e' sparito. Dove il mondo non c'e'
+		// ancora (chi entra in rete, una nave lontana) tutto risulta pieno e un attimo dopo vuoto: i pezzi "saltavano" e, cadendo,
+		// facevano a pezzi la nave di chi ospita
+		if (!bFlying && !LookReadyAt(P.Anchor)) { P.bAnchor = false; continue; }
+		const bool bSolid = LookSolidAt(P.Anchor);
+		if (P.bAnchor && !bSolid) { BreakLook(i, true); }
+		else { P.bAnchor = bSolid; }
 	}
 	// la navetta c'e' solo se la tua nave personale e' a bordo
 	if (LookShuttle)
@@ -178,7 +186,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	{
 		TMap<FIntVector, uint8> Sh;
 		GetShuttleBlocks(Sh, Fac);
-		UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
+		UEyeMesh* M = NewObject<UEyeMesh>(this);
 		M->SetupAttachment(MountRoot);
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->bNeverDistanceCull = true;
@@ -208,6 +216,12 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		Put(FString(GunL) + Guns[g], FVector(X, 2.3f, Z), FRotator(0.f, 0.f, 90.f), 1.f, false);
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeShipLook: fazione %d, %d pezzi"), Fac, LookParts.Num());
+}
+
+bool AEyeTerraBase::LookReadyAt(const FIntVector& L) const
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	return W && W->IsGeneratedAt(AEyeVoxelWorld::VoxelCenter(ShipToWorld(L.X, L.Y, L.Z)));
 }
 
 bool AEyeTerraBase::LookSolidAt(const FIntVector& L) const

@@ -731,12 +731,12 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				C.bSinking = false;
 				C.bCrashed = false;
 				C.SinkT = 0.f;
-				C.HP = 150.f;
+				C.HP = EyeCapitalTough::Hull;
 				C.Sent = 0;
 				C.bPanelGone = C.bBayGone[0] = C.bBayGone[1] = false;
 				C.DeckDamage.Reset();
 				++C.DeckRevision;
-				C.CoreHP = 450.f;
+				C.CoreHP = EyeCapitalTough::Core;
 				C.bAutoSent = false;
 				C.CallT = 0.f;
 				EyeCruiser::Restore(C.Parts, C.Root);   // (Claude di Simo) i pezzi tornano
@@ -1190,6 +1190,7 @@ void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 		if (S) { S->PlayFar(TEXT("explosion_far"), F.Pos, 1.f, FMath::FRandRange(0.6f, 0.85f)); }
 	}
 	AEyeSurvivor::Shake(this, F.Pos, 0.8f, 12000.f);
+	if (F.Side == 1) { LayWreck(F); }   // (Manu) gli angeli dei Fedeli non spariscono: buco e corpo a terra
 	F.Root->SetVisibility(false, true);
 	F.Respawn = FMath::FRandRange(6.f, 14.f);
 	F.bFalling = false;
@@ -1800,7 +1801,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 				bShip = true;
 				if (UEyeBlockMesh* OM = EyeBlocks::MeshOf(O.Root)) { OM->Blast(At, 1400.f, false); }
 				SendHit(1, Foe, O.Root, At, 1400.f);
-				O.HP -= 3.f;
+				O.HP -= 9.f;   // la bordata di un altro incrociatore pesa
 				if (O.HP <= 0.f) { BlowCapital(Foe); P->ShowMessage(FString::Printf(TEXT("%s ABBATTUTO!"), CapitalName(O.Side)), 4.f, true); }
 			}
 		}
@@ -1896,8 +1897,9 @@ void AEyeSkyWar::HurtCapital(int32 i, const FVector& At, float Radius, float Dam
 	FEyeCapital& C = Capitals[i];
 	if (!C.Root || C.bSinking) { return; }
 	UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
-	if (M) { M->Blast(At, Radius, true); }
-	SendHit(1, i, C.Root, At, Radius);
+	const float Hole = Radius * 0.6f;   // (Claude di Manu) la corazza: il buco e' piu' piccolo dello scoppio
+	if (M) { M->Blast(At, Hole, true); }
+	SendHit(1, i, C.Root, At, Hole);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 2, 2000.f, FLinearColor(0.05f, 0.04f, 0.035f), 10.f, 200.f); }
 	// (Claude di Simo) i pezzi vicini al colpo (torrette, motori, ponte, ali...): finita la vita saltano e cadono
 	if (!bNetCopy) { const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, Radius, Damage * (bAIShot ? 0.35f : 0.7f)); if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } } }
@@ -1915,7 +1917,7 @@ void AEyeSkyWar::ShootCapital(int32 i, const FVector& At, float Damage)
 	const TArray<int32> Broken = EyeCruiser::Hit(C.Parts, C.Root, At, 20.f, Damage / 1100.f);
 	if (Broken.Num()) { OnPartsBroken(i, Broken); if (C.bSinking) { return; } }
 	FVector Cell;
-	if (!M || M->HitCell(At, Damage, M->CellTough(), true, Cell) != 1) { return; }
+	if (!M || M->HitCell(At, Damage, M->CellTough() * 1.8f, true, Cell) != 1) { return; }
 	// staccato: lo stesso cubo sparisce anche agli altri (il raggio piccolo prende solo lui)
 	SendHit(1, i, C.Root, Cell, M->PieceSize() * 0.4f);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("metal_break"), Cell, 0.8f, FMath::FRandRange(0.6f, 0.8f), 30000.f); }
@@ -2096,10 +2098,10 @@ void AEyeSkyWar::CruiserTest(float Dt, AEyeSurvivor* Me)
 			const EyeCruiser::FPart& Pt = C.Parts.Parts[p];
 			if (Pt.bGone || !Pt.C || (Pt.Kind != EyeCruiser::EPart::Turret && Pt.Kind != EyeCruiser::EPart::Wing)) { continue; }
 			const FVector At = Pt.C->Bounds.Origin;
-			for (int32 k = 0; k < 8 && !Pt.bGone; ++k) { HurtCapital(0, At, 1600.f, 1.5f); }
+			for (int32 k = 0; k < 60 && !Pt.bGone; ++k) { HurtCapital(0, At, 1600.f, 1.5f); }
 			++Hits;
 		}
-		C.HP = 150.f;
+		C.HP = EyeCapitalTough::Hull;
 		UE_LOG(LogTemp, Display, TEXT("EyeIncrociatoriTest: colpiti %d pezzi, ne restano %d su %d, cannoni %d"), Hits, GetCapitalParts(0, true), GetCapitalParts(0, false), C.Guns.Num());
 		++CruiserTestStep;
 		return;
@@ -2254,7 +2256,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		}
 		if (!bSink && (PrevCap[i] & 1))
 		{
-			C.bSinking = false; C.bCrashed = false; C.HP = 150.f;
+			C.bSinking = false; C.bCrashed = false; C.HP = EyeCapitalTough::Hull;
 			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
 		}
 		if ((X.Flags & 2) && !(PrevCap[i] & 2))
@@ -2313,6 +2315,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 				// schiantato (o rientrato alla base)
 				if ((Was & 1) && FX) { FX->Fireball(F.Pos, 1500.f); FX->Smoke(F.Pos + FVector(0, 0, 1500.f), 6, 4000.f, FLinearColor(0.05f, 0.04f, 0.04f), 14.f, 300.f); }
 				if ((Was & 1) && S) { S->PlayFar(TEXT("explosion_far"), F.Pos, 1.f, FMath::FRandRange(0.6f, 0.85f)); }
+				if ((Was & 1) && F.Side == 1) { LayWreck(F); }   // (Claude di Manu) l'angelo resta a terra anche per chi e' entrato
 				F.Root->SetVisibility(false, true);
 			}
 			F.Respawn = 1.f;
@@ -2587,6 +2590,8 @@ void AEyeSkyWar::UpdateParts(float Dt)
 		EyeCruiser::Tick(C.Parts, Dt, this, !bNetCopy);
 		if (!C.bSinking) { UpdateTurrets(Dt, i); }
 	}
+	UpdateSalvos(Dt);
+	UpdateWrecks(Dt);
 }
 
 // ---------------------------------------------------------------------------
@@ -2603,7 +2608,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 	const AEyeSpacePirateShip* Deck = C.bDeck ? CapitalInside(this, i) : nullptr;
 	const bool bManual = CommandCap == i || (RemoteCmd.IsValidIndex(i) && RemoteCmd[i] >= 0);
 	const int32 Rival = EnemyCapital(i);
-	struct FApproach { AEyeSurvivor* P; AEyeWingShip* Wing; FVector At; };
+	struct FApproach { AEyeSurvivor* P; AEyeWingShip* Wing; FVector At; AEyeTerraBase* Home = nullptr; };
 	TArray<FApproach, TInlineAllocator<8>> Near;
 	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 	{
@@ -2613,6 +2618,20 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 		if (FVector::DistSquared(At, Frame.GetLocation()) > FMath::Square(130000.)) { continue; }
 		if (Deck && Deck->ContainsFeet(It->GetActorLocation())) { continue; }   // gia' a bordo: ci pensa la guarnigione
 		Near.Add({ *It, Wing, At });
+	}
+	// (Claude di Manu) LA NAVE-CASA: chi la guida e' al riparo dentro, il bersaglio e' lei
+	if (AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying() && HB->GetPadPhase() == 0)
+	{
+		FVector Off;
+		bool bTaken = false;
+		for (int32 k = Near.Num() - 1; k >= 0; --k)
+		{
+			if (Near[k].Wing || (HB->GetPilot() != Near[k].P && !HB->IsAboard(Near[k].P->GetActorLocation(), Off))) { continue; }
+			if (bTaken) { Near.RemoveAtSwap(k); continue; }
+			bTaken = true;
+			Near[k].Home = HB;
+			Near[k].At = HB->GetShipCenter();
+		}
 	}
 	for (EyeCruiser::FPart& T : C.Parts.Parts)
 	{
@@ -2624,7 +2643,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 		const FApproach* Boarder = nullptr;
 		FEyeFighter* Hunted = nullptr;
 		FVector Target = Pivot;
-		double Best = 75000.;
+		double Best = 90000.;
 		for (const FApproach& A : Near)
 		{
 			const double D = FVector::Dist(A.At, Pivot);
@@ -2632,6 +2651,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 			FCollisionQueryParams Q;
 			Q.AddIgnoredActor(A.P);
 			if (A.Wing) { Q.AddIgnoredActor(A.Wing); }
+			if (A.Home) { Q.AddIgnoredActor(A.Home); }
 			float Stop = 0.f;
 			const FVector See = A.At - Sensor;
 			if (Shell && Shell->Ray(Sensor, See.GetSafeNormal(), See.Size(), Stop)) { continue; }
@@ -2677,11 +2697,16 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 		T.Kick = 1.f;
 		T.Lock = 0.f;
 		T.ReloadAA = Prey ? 2.4f + 0.21f * (T.Index % 3) : 3.6f + 0.42f * (T.Index % 3);
+		// (Claude di Manu) chi vola dritto lo prendono sempre; chi vira forte tre volte su quattro no (il colpo gli passa accanto)
+		// (la nave-casa e' grande: una su due la prende lo stesso)
+		const bool bMiss = Prey && Prey == Local && (Boarder->Wing || Boarder->Home) && PreyJink > 700.f && FMath::FRand() < (Boarder->Wing ? 0.75f : 0.5f);
+		if (bMiss) { Target += FMath::VRand() * FMath::FRandRange(1800.f, 3200.f); }
 		CapitalShot(C, Bore, Target, Prey ? 24.f : 110.f);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Bore, 0.42f, 0.75f, 160000.f); }
-		if (bNetCopy) { continue; }   // il danno lo fa chi ospita
-		if (Boarder && Boarder->Wing) { Boarder->Wing->ApplyHit(10.f, Target); }
-		else if (Prey) { UGameplayStatics::ApplyDamage(Prey, 6.f, nullptr, this, nullptr); }
+		if (bNetCopy || bMiss) { continue; }   // il danno lo fa chi ospita
+		if (Boarder && Boarder->Home) { Boarder->Home->DamageShip(10.f, Target); }   // (Claude di Manu) prima la nave-casa non la vedevano
+		else if (Boarder && Boarder->Wing) { Boarder->Wing->ApplyHit(12.f, Target); }
+		else if (Prey) { UGameplayStatics::ApplyDamage(Prey, 14.f, nullptr, this, nullptr); }
 		else if (Hunted && (Hunted->HP -= 1.f) <= 0.f)
 		{
 			Hunted->bFalling = true;

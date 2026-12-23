@@ -19,7 +19,7 @@
 #include "Space/EyeDeckPlan.h"
 #include "EyeSpacePirates.generated.h"
 
-class UProceduralMeshComponent;
+class UEyeMesh;
 class UStaticMeshComponent;
 class UBoxComponent;
 class UTextRenderComponent;
@@ -232,7 +232,7 @@ private:
 	void FollowWreck();
 	static FIntVector ChunkOf(const FIntVector& C) { return FIntVector(C.X >> 5, C.Y >> 5, C.Z >> 4); }
 	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> DeckSigns;
-	UPROPERTY() TMap<FIntVector, TObjectPtr<UProceduralMeshComponent>> DeckChunks;
+	UPROPERTY() TMap<FIntVector, TObjectPtr<UEyeMesh>> DeckChunks;
 	TSet<FIntVector> DirtyChunks;
 	TArray<FIntVector> SignSupports;
 	TArray<FGate> Gates;
@@ -247,12 +247,12 @@ private:
 	void UpdateCapital(float Dt, AEyeSurvivor* P);
 	bool bCapital = false;
 	int32 CapIndex = -1;
-	float ReactorHP = 450.f;
+	float ReactorHP = 1800.f;   // EyeCapitalTough::Core
 	bool bBreach = false;
 	float BreachLeft = 0.f;
 	float AlarmT = 0.f;
 
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UEyeMesh> Mesh;
 	UPROPERTY() TObjectPtr<UTextRenderComponent> Label;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Lantern;
 	UPROPERTY() TArray<TObjectPtr<AEyeSpacePirate>> Crew;

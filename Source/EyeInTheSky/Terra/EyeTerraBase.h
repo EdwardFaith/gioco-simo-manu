@@ -28,7 +28,7 @@ class UStaticMeshComponent;
 /** Tutte le tappe della nave (EyeItems::ShipStages, ripetuto qui per non includere gli oggetti). */
 constexpr int32 EyeShipAllStages = 5;
 class UPointLightComponent;
-class UProceduralMeshComponent;
+class UEyeMesh;
 
 /** Un blocco della nave, in coordinate della nave (x lungo, y largo, z alto). */
 struct FEyeShipVox
@@ -380,6 +380,7 @@ private:
 	void UpdateShipLook(float Dt);
 	void BreakLook(int32 i, bool bFx);
 	bool LookSolidAt(const FIntVector& L) const;
+	bool LookReadyAt(const FIntVector& L) const;
 public:
 	/** (Claude di Manu) LA NAVETTA A CUBETTI (12 x 8 x 6 blocchi, muso verso +X, una per fazione): quella dell'hangar e la
 	 *  nave personale (Terra/EyeWingShip) sono la stessa. */
@@ -491,6 +492,18 @@ public:
 	/** Le cose da usare sulla nave (F): carta stellare, armeria, branda, cucina, dispensa, campana, cannocchiale, timone. */
 	int32 FindShipSpot(const FVector& Eye, const FVector& Dir, FString& OutPrompt) const;
 	void UseShipSpot(int32 Spot, AEyeSurvivor* By);
+	/** (Claude di Manu) IL SALTO NELLA BATTAGLIA (Terra/EyeBattleJump.cpp): la nave, con chi la guida, sopra la citta'. */
+	bool JumpToBattle(int32 City, AEyeSurvivor* By);
+	/** B al timone (nave-casa o navetta): apre il computer di bordo. */
+	bool BattleKey(AEyeSurvivor* Me) const;
+	void UpdateBattleJump(float Dt);
+	int32 JumpCity = -1;
+	float JumpT = 0.f, JumpSafe = -1.f;   // JumpSafe: appena arrivati, qualche secondo senza danni
+	bool bJumpWing = false;
+	bool IsJumpSafe() const { return Time < JumpSafe; }
+	/** Per le prove: la nave-casa in volo, qui, con questa prua. */
+	void DebugPlace(const FVector& At, float Yaw, float Speed, AEyeSurvivor* Me);
+	void DebugFinishShip() { ShipStage = EyeShipAllStages; bShipWork = false; Work.Reset(); ShipDamage = 0; }
 private:
 	TWeakObjectPtr<AEyeSurvivor> WheelRequest;
 	/** Il ragno comincia: una tappa (Stage >= 0) o la riparazione (-1). */
@@ -522,7 +535,7 @@ private:
 	float LaunchTime = 0.f;
 	FVector LaunchStart = FVector::ZeroVector;
 	FVector RiderOffset = FVector::ZeroVector;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> ShipMesh;
+	UPROPERTY() TObjectPtr<UEyeMesh> ShipMesh;
 	UPROPERTY() TObjectPtr<UPointLightComponent> EngineLight;
 	/** (Edward) LA PLANCIA NUOVA anche sulle navi gia' costruite: riscrive i blocchi della prua prima del decollo. */
 	

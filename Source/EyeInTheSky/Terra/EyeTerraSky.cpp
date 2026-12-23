@@ -7,7 +7,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -103,7 +103,7 @@ AEyeTerraSky* AEyeTerraSky::Get(const UObject* WorldContext)
 void AEyeTerraSky::BeginPlay()
 {
 	Super::BeginPlay();
-	EyeBall = NewObject<UProceduralMeshComponent>(this);
+	EyeBall = NewObject<UEyeMesh>(this);
 	EyeBall->SetupAttachment(RootComponent);
 	EyeBall->SetAbsolute(true, true, true);
 	{
@@ -119,7 +119,7 @@ void AEyeTerraSky::BeginPlay()
 				if (x < Lon && y < Lat) { const int32 A = y * (Lon + 1) + x, C = A + Lon + 1; T.Append({ A, A + 1, C, A + 1, C + 1, C }); }   // (Claude di Manu) girati in fuori: erano al rovescio, si vedeva l'interno della meta' di dietro (niente iride, e da terra un disco grigio)
 			}
 		}
-		EyeBall->CreateMeshSection(0, V, T, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+		EyeBall->CreateMeshSection(0, V, T, N, UV, TArray<FColor>(), false);
 	}
 	EyeMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_OcchioSole")), this);
 	EyeBall->SetMaterial(0, EyeMat);

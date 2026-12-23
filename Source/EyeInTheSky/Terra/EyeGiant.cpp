@@ -13,7 +13,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Net/EyeNet.h"
 #include "GameFramework/PlayerState.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -83,10 +83,9 @@ void AEyeGiant::Build()
 		Pv->SetupAttachment(Root);
 		Pv->SetRelativeLocation(Pivots[p]);
 		Pv->RegisterComponent();
-		UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
+		UEyeMesh* M = NewObject<UEyeMesh>(this);
 		M->SetupAttachment(Pv);
 		M->SetRelativeScale3D(FVector(GiantBlock / VoxelSize));
-		M->bUseAsyncCooking = true;
 		M->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		M->SetCollisionResponseToAllChannels(ECR_Ignore);
 		M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);   // i proiettili lo colpiscono (AEyeSurvivor::Fire)
@@ -168,20 +167,7 @@ void AEyeGiant::Rebuild(int32 Part)
 	{
 		Min = FIntVector(FMath::Min(Min.X, C.Key.X), FMath::Min(Min.Y, C.Key.Y), FMath::Min(Min.Z, C.Key.Z));
 	}
-	W->BuildCellMesh(Pt.Cells, Min, Pt.Mesh);
-	// la mesh dei blocchi non ha la collisione: la rifaccio uguale, con la collisione (per i proiettili)
-	if (const FProcMeshSection* S = Pt.Mesh->GetProcMeshSection(0))
-	{
-		TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FColor> C;
-		V.Reserve(S->ProcVertexBuffer.Num());
-		for (const FProcMeshVertex& PV : S->ProcVertexBuffer)
-		{
-			V.Add(PV.Position); N.Add(PV.Normal); UV.Add(PV.UV0); C.Add(PV.Color);
-		}
-		T.Reserve(S->ProcIndexBuffer.Num());
-		for (const uint32 I : S->ProcIndexBuffer) { T.Add((int32)I); }
-		Pt.Mesh->CreateMeshSection(0, V, T, N, UV, C, TArray<FProcMeshTangent>(), true);
-	}
+	W->BuildCellMesh(Pt.Cells, Min, Pt.Mesh, true);   // solida: per i proiettili
 	Pt.Mesh->SetRelativeLocation(FVector(Min) * GiantBlock);
 }
 

@@ -22,7 +22,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Net/EyeNet.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSurvivor.h"
@@ -661,7 +661,7 @@ void AEyeSpacePirateShip::RemeshDeck()
 			Near[x + PX * (y + PY * z)] = V;
 			Any += V;
 		}
-		TObjectPtr<UProceduralMeshComponent>& M = DeckChunks.FindOrAdd(Key);
+		TObjectPtr<UEyeMesh>& M = DeckChunks.FindOrAdd(Key);
 		if (Any == 0) { if (M) { M->ClearAllMeshSections(); } continue; }
 		TArray<FVector> V, N;
 		TArray<int32> Tr;
@@ -754,7 +754,7 @@ void AEyeSpacePirateShip::RemeshDeck()
 		}
 		if (!M)
 		{
-			M = NewObject<UProceduralMeshComponent>(this);
+			M = NewObject<UEyeMesh>(this);
 			M->SetupAttachment(RootComponent);
 			M->SetAbsolute(true, true, true);
 			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -764,7 +764,7 @@ void AEyeSpacePirateShip::RemeshDeck()
 			M->SetCustomPrimitiveDataFloat(9, 1.f);   // niente curva del pianeta sulla nave
 		}
 		M->ClearAllMeshSections();
-		M->CreateMeshSection_LinearColor(0, V, Tr, N, UV, Col, TArray<FProcMeshTangent>(), false, false);
+		M->CreateMeshSection_LinearColor(0, V, Tr, N, UV, Col, false, false);
 		M->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));
 		M->SetWorldLocation(Offset);
 	}
@@ -1017,7 +1017,7 @@ void AEyeSpacePirateShip::FollowWreck()
 		S->AttachToComponent(C->Root, Keep);
 		S->SetWorldTransform(W);
 	};
-	for (const TPair<FIntVector, TObjectPtr<UProceduralMeshComponent>>& It : DeckChunks) { Hang(It.Value); }
+	for (const TPair<FIntVector, TObjectPtr<UEyeMesh>>& It : DeckChunks) { Hang(It.Value); }
 	for (const FDeckProp& P : DeckProps) { Hang(P.C); }
 	for (UTextRenderComponent* T : DeckSigns) { if (T) { T->SetVisibility(false); } }
 	for (const FDeckLamp& L : DeckLamps) { if (L.C) { L.C->SetVisibility(false); } }

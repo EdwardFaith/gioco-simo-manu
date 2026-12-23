@@ -103,6 +103,10 @@ private:
 		TArray<USceneComponent*> Roots;
 		bool bSpawned = false;
 	};
+	/** (Claude di Manu) chi deve ancora nascere: uno per fotogramma (tutto il campo insieme fermava il gioco per un decimo di secondo) */
+	struct FWaiting { uint64 Place; EEyeEnemyKind Kind; FVector At; uint8 Team; bool bHostile, bArmed; float HomeR; uint8 Trader; };
+	TArray<FWaiting> Waiting;
+	void SpawnWaiting();
 
 	void RefreshNear(const FVector& PlayerPos);
 	void Activate(FActive& A);

@@ -3,7 +3,7 @@
 // (Claude di Manu) LA NAVE COMPATTA, un piano solo. Le cose da usare a bordo (F), anche in volo:
 //  - ARMERIA (a sinistra, dopo l'hangar): classe e armi;  MENSA (a destra): il fornello fa un rancio caldo che cura,
 //  - ALLOGGI: la BRANDA (riposo);  GUARDAROBA (l'armadio con lo specchio): vestito, visore, segno;
-//  - PLANCIA: la CARTA STELLARE (i pianeti vicini, quanto distano, chi li tiene, che bestie ci sono) e il TIMONE
+//  - PLANCIA: il COMPUTER DI BORDO (gli scontri di adesso: la nave ci salta dentro; i pianeti e quanto distano) e il TIMONE
 //    (prendi il comando: in volo ti siedi alla guida, posata la fa decollare).
 // La campana e il cannocchiale stavano sul casseretto, che non c'e' piu': restano nel codice ma non si trovano.
 // I blocchi sono in EyeTerraBase.cpp (ShipStageBlocksRaw), i modelli in EyeShipLook.cpp.
@@ -62,7 +62,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	}
 	switch (Best)
 	{
-	case SChart: OutPrompt = TEXT("[F] CARTA STELLARE: I PIANETI VICINI"); break;
+	case SChart: OutPrompt = TEXT("[F] COMPUTER DI BORDO: UNISCITI A UNA BATTAGLIA"); break;
 	case SArmory: OutPrompt = TEXT("[F] ARMERIA: CLASSE E ARMI"); break;
 	case SBunk: OutPrompt = TEXT("[F] BRANDA: RIPOSA (+50 VITA)"); break;
 	case SStove: OutPrompt = TEXT("[F] CUCINA: UN RANCIO CALDO (+30 VITA)"); break;
@@ -88,27 +88,8 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 	switch (Spot)
 	{
 	case SChart:
-	{
-		// i pianeti vicini: nome, distanza, chi li tiene, che vita c'e'
-		const int32 Here = PlanetAtWorld(GetShipCenter().X);
-		FString T = FString::Printf(TEXT("SEI SU %s.  "), *Planet(Here).Name);
-		static const TCHAR* FaunaName[] = { TEXT("come Terra"), TEXT("sciami"), TEXT("bestie grosse"), TEXT("macchine"), TEXT("niente di vivo") };
-		// SISTEMA: tutti i pianeti dell'Occhio, dal piu' vicino all'Occhio al piu' lontano
-		const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
-		TArray<int32> Order;
-		for (int32 j = 0; j < SystemCount; ++j) { if (j != Here) { Order.Add(j); } }
-		Order.Sort([](int32 L, int32 R) { return Planet(L).OrbitRadius < Planet(R).OrbitRadius; });
-		for (int32 j : Order)
-		{
-			const FPlanetInfo& P = Planet(j);
-			const FString Who = P.Owner < 3 ? FString::Printf(TEXT(", %s"), EyeFaction::Name(P.Owner)) : FString();
-			const int32 Secs = Sp ? FMath::RoundToInt(Sp->VoyageSeconds(Here, j)) : 0;
-			T += FString::Printf(TEXT("%s: %d s di viaggio (%s%s)   "), *P.Name, Secs, FaunaName[FMath::Clamp((int32)P.Fauna, 0, 4)], *Who);
-		}
-		By->ShowMessage(T, 9.f, false);
-		if (S) { S->Play2D(TEXT("craft"), 0.5f, 1.3f); }
+		By->OpenMenu(EEyeMenu::Battles);   // (Claude di Manu) gli scontri di adesso e la carta stellare (Terra/EyeBattleJump.cpp)
 		break;
-	}
 	case SArmory:
 		By->OpenMenu(EEyeMenu::Spider);
 		By->MenuTab = EyeTab::Class;

@@ -10,7 +10,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 
 using namespace EyeTerra;
 
@@ -53,7 +53,7 @@ void AEyeSpaceStation::Setup(int32 InPlanet, const FVector& Center)
 	Offset = Center - FVector(StN * 0.5f, StN * 0.5f, StDZ) * StVS;
 	Build();
 
-	Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh = NewObject<UEyeMesh>(this);
 	Mesh->SetupAttachment(RootComponent);
 	Mesh->SetAbsolute(true, true, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -261,7 +261,7 @@ void AEyeSpaceStation::Remesh()
 		}
 	}
 	Mesh->ClearAllMeshSections();
-	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false, false);
+	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, false, false);
 	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));
 	Mesh->SetWorldLocation(Offset);
 }

@@ -7,6 +7,7 @@
 // Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
 // il mercante (compra / vendi), la mappa dei luoghi conosciuti.
 #include "Terra/EyeTerraDirector.h"
+#include "Core/EyeAssets.h"
 #include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeMissions.h"
@@ -622,6 +623,7 @@ void AEyeTerraHUD::DrawHUD()
 	case EEyeMenu::Trade: DrawTradeMenu(P); break;
 	case EEyeMenu::Map: DrawMap(P); break;
 	case EEyeMenu::Phone: DrawPhone(P); break;
+	case EEyeMenu::Battles: DrawBattles(P); break;
 	default: break;
 	}
 }
@@ -643,7 +645,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(FLinearColor(0.13f,0.95f,0.84f), (SW - Rail) * 0.5f + Scan * Rail * 0.8f, SH * 0.5f, Rail * 0.2f, 4.f * U);
 		if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
 		{
-			Text(FString::Printf(TEXT("GENERAZIONE TERRENO    /    %d COLONNE"), W->GetColumnCount()), SW * 0.5f, SH * 0.52f, CDim, 0.8f * U, true);
+			const int32 Left = EyeAssets::WarmLeft();
+			Text(Left > 0 ? FString::Printf(TEXT("PREPARO MODELLI E TEXTURE    /    NE MANCANO %d"), Left) : FString::Printf(TEXT("GENERAZIONE TERRENO    /    %d COLONNE"), W->GetColumnCount()), SW * 0.5f, SH * 0.52f, CDim, 0.8f * U, true);
 		}
 		return;
 	}
@@ -1492,7 +1495,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			}
 			else
 			{
-				KeyHints({ { TEXT("CLIC"), TEXT("FUOCO") }, { TEXT("L"), TEXT("ATTERRA") }, { TEXT("F"), TEXT("ALZATI") }, { TEXT("ALT GR"), TEXT("TIENI PER I COMANDI") } }, SW*0.5f, SH-50.f*U, 0.54f*U);
+				KeyHints({ { TEXT("CLIC"), TEXT("FUOCO") }, { TEXT("L"), TEXT("ATTERRA") }, { TEXT("B"), TEXT("BATTAGLIE") }, { TEXT("F"), TEXT("ALZATI") }, { TEXT("ALT GR"), TEXT("TIENI PER I COMANDI") } }, SW*0.5f, SH-50.f*U, 0.54f*U);
 			}
 		}
 		else
@@ -1746,7 +1749,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			}
 			else if (!Battle || Battle->LocalThreats==0)
 			{
-				KeyHints({ { TEXT("CLIC"),TEXT("FUOCO") }, { TEXT("L"),TEXT("ATTERRA") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.49f*U);
+				KeyHints({ { TEXT("CLIC"),TEXT("FUOCO") }, { TEXT("L"),TEXT("ATTERRA") }, { TEXT("B"),TEXT("BATTAGLIE") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.49f*U);
 			}
 		}
 		else if (!(HomeB && HomeB->IsFlying()))

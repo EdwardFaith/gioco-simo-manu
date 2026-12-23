@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Core/EyePose.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeRoadRules.h"
 #include "Space/EyeSpacePirates.h"
@@ -141,6 +142,8 @@ UStaticMeshComponent* AEyeTerraEnemy::AddBox(int32 PartIdx, const FVector& Loc, 
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
 	M->SetCastShadow(Size.GetMax() > 8.f);
+	M->ComponentTags.Add(TEXT("EyeNasce"));
+	M->SetHiddenInGame(true);   // (Claude di Manu) si vedono i cubetti (Blockify), non le scatole: prima entravano in scena a centinaia e ne uscivano subito
 	M->RegisterComponent();
 	Parts[PartIdx].Meshes.Add(M);
 	PartOfMesh.Add(M, PartIdx);
@@ -937,7 +940,81 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		AEyeSurvivor::Shake(this, GetCenter(), 1.f, 8000.f);
 	}
 	if (Glow) { Glow->SetIntensity(0.f); }
-	SetLifeSpan(IsCelestial() ? 6.f : 90.f);
+	if (IsCelestial())
+	{
+		// (Claude di Manu) prima attraversava il terreno e dopo sei secondi spariva: adesso precipita e resta (FallFromSky)
+		SkyFall = 1;
+		SkyVel = Vel * 0.5f + FallDir * 350.f;
+		FBox B(ForceInit);
+		for (const FEyeBodyPart& P : Parts) { if (P.bDetached || !P.Pivot) { continue; } for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (const UPrimitiveComponent* M = Cast<UPrimitiveComponent>(Ch); M && M->IsVisible()) { B += M->Bounds.GetBox(); } } }
+		if (B.IsValid) { SkyLow = FMath::Clamp(float(GetActorLocation().Z - B.Min.Z), 80.f, 900.f); }
+		SetLifeSpan(900.f);
+	}
+	else { SetLifeSpan(90.f); }
+}
+
+// (Claude di Manu) L'ANGELO ABBATTUTO: si rovescia, precipita sempre piu' forte lasciando una scia, e dove arriva fa un cratere vero
+// (blocchi tolti da chi ospita: li vedono tutti). Il corpo resta nel buco, fumante; se ne tengono dodici, poi va via il piu' vecchio.
+void AEyeTerraEnemy::FallFromSky(float Dt)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const FVector P = GetActorLocation();
+	if (SkyFall == 2)
+	{
+		// a terra: qualche filo di fumo, poi non pesa piu' niente
+		SkyRest += Dt;
+		if (FX && SkyRest < 40.f && FMath::FRand() < Dt * 1.6f) { FX->Smoke(P + FMath::VRand() * 90.f, 1, 170.f, FLinearColor(0.07f, 0.065f, 0.06f), 5.f, 110.f); }
+		if (SkyRest > 40.f) { SetActorTickEnabled(false); }
+		return;
+	}
+	if (SkyFall == 0) { SkyFall = 1; }
+	SkyVel.Z = FMath::Max(SkyVel.Z - 1500.f * Dt, -5200.);
+	SkyTurn.Pitch = FMath::Max(SkyTurn.Pitch - 48.f * Dt, -68.f);
+	SkyTurn.Roll = FMath::Min(SkyTurn.Roll + 26.f * Dt, 38.f);
+	if (FX && FMath::FRand() < Dt * 22.f)
+	{
+		FX->Smoke(P, 1, 230.f, FLinearColor(0.1f, 0.09f, 0.08f), 2.5f, 0.f);
+		FX->Sparks(P, FVector::UpVector, 3, FLinearColor(1.f, 0.75f, 0.35f), 700.f);
+	}
+	const FVector Step = SkyVel * Dt;
+	FIntVector V;
+	FVector H, N;
+	float D = 0.f;
+	if (!W || !W->IsGeneratedAt(P) || P.Z < -2000.f)
+	{
+		SetActorLocation(P + Step);
+		if (DeadTime > 20.f && HasAuthority()) { Destroy(); }   // il mondo sotto non c'e': nello spazio, o lontanissimo
+		return;
+	}
+	if (!W->Raycast(P, Step.GetSafeNormal(), Step.Size() + SkyLow * 0.5f, V, H, N, D)) { SetActorLocation(P + Step); return; }
+	// L'IMPATTO: un cratere largo e non troppo fondo (il centro dello scavo sta sopra il suolo)
+	const float R = Kind == EEyeEnemyKind::Celestial ? 820.f : (Kind == EEyeEnemyKind::Wheel ? 560.f : 520.f);
+	const FVector C = H + FVector(0.f, 0.f, R * 0.42f);
+	if (HasAuthority()) { W->Carve(C, R, true, 60); }
+	FVector Floor = H - FVector(0.f, 0.f, R * 0.55f);
+	if (HasAuthority() && W->Raycast(H + FVector(0.f, 0.f, 60.f), FVector(0.f, 0.f, -1.f), R * 1.5f, V, H, N, D)) { Floor = H; }
+	SetActorLocation(FVector(Floor.X, Floor.Y, Floor.Z + SkyLow * 0.38f));
+	SkyFall = 2;
+	SkyVel = FVector::ZeroVector;
+	Vel = FVector::ZeroVector;
+	if (FX)
+	{
+		FX->Fireball(C, R * 0.7f);
+		FX->Flash(C, FLinearColor(1.f, 0.85f, 0.55f), 40.f, 9000.f, 0.5f);
+		FX->LightShards(C, 60, FLinearColor(1.f, 0.88f, 0.6f), 1800.f);
+		FX->Smoke(C, 10, R * 0.9f, FLinearColor(0.12f, 0.11f, 0.1f), 7.f, 130.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), C, 1.f, 0.6f, 30000.f); }
+	AEyeSurvivor::Shake(this, C, 0.9f, 7000.f);
+	SetPartsCollision(false);   // un corpo a terra non ferma i colpi
+	if (HasAuthority())
+	{
+		static TArray<TWeakObjectPtr<AEyeTerraEnemy>> Fallen;
+		Fallen.RemoveAll([](const TWeakObjectPtr<AEyeTerraEnemy>& E) { return !E.IsValid(); });
+		Fallen.Add(this);
+		if (Fallen.Num() > 12) { if (AEyeTerraEnemy* Old = Fallen[0].Get()) { Old->Destroy(); } Fallen.RemoveAt(0); }
+	}
 }
 
 void AEyeTerraEnemy::Kicked(const FVector& Dir, AActor* By)
@@ -1948,7 +2025,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 	BodyPitch += Flinch*10.f;
 	if (IsCelestial())
 	{
-		Body->SetRelativeRotation(FRotator(bDead ? -FallAngle * 0.3f : FMath::Sin(WalkPhase * 0.3f) * 4.f, Yaw, 0.f));
+		EyePose::Turn(Body, bDead ? FRotator(SkyTurn.Pitch, Yaw, SkyTurn.Roll) : FRotator(FMath::Sin(WalkPhase * 0.3f) * 4.f, Yaw, 0.f));
 	}
 	else
 	{
@@ -1962,7 +2039,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 		// (Astra) sul muro il corpo si appoggia alla parete girando attorno al centro
 		const FVector Center(0.f,0.f,bSpiderKind ? Half.Z : 78.f);
 		const FVector Anchor = Center-BodyQ.RotateVector(Center)+FVector(Half.X-Center.Z,0.f,0.f);
-		Body->SetRelativeLocationAndRotation(FMath::Lerp(FVector(0.f,0.f,PivotZ+Bounce),Anchor,WallBlend),BodyQ);
+		EyePose::Set(Body, FMath::Lerp(FVector(0.f,0.f,PivotZ+Bounce),Anchor,WallBlend),BodyQ);
 	}
 
 	const float T = GetWorld()->GetTimeSeconds();
@@ -1977,7 +2054,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Wave = FMath::Sin(T * 2.4f + J) * 4.f + AnimMove * FMath::Sin(WalkPhase) * 6.f;
 			const float Spread = bDead ? -28.f : (bAlerted ? 28.f : 8.f) + Wave;
 			const float Lunge = FMath::Sin(LeapTime * PI) * 22.f;
-			Fin.Pivot->SetRelativeRotation(FRotator(FlinchTime * 80.f - Lunge, 0.f, J ? Spread : -Spread));
+			EyePose::Turn(Fin.Pivot, FRotator(FlinchTime * 80.f - Lunge, 0.f, J ? Spread : -Spread));
 		}
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
@@ -1992,7 +2069,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Lift = Foot.Lift*25.f*AnimMove+Fold*(k<2 ? 31.f : 17.f);
 			float Splay = bDead ? 35.f : 0.f;
 			const float BaseYaw = Side * (90.f - (k - 1.5f) * 22.f);
-			Parts[L].Pivot->SetRelativeRotation(FRotator(Lift + Splay + (DownTime > 0.f ? FMath::Sin(T * 30.f + i) * 15.f : 0.f), BaseYaw + Swing * Side, 0.f));
+			EyePose::Turn(Parts[L].Pivot, FRotator(Lift + Splay + (DownTime > 0.f ? FMath::Sin(T * 30.f + i) * 15.f : 0.f), BaseYaw + Swing * Side, 0.f));
 		}
 		break;
 	}
@@ -2002,10 +2079,9 @@ void AEyeTerraEnemy::Animate(float Dt)
 		SpinAngle += Dt * (bDead ? 20.f : 70.f);
 		if (Rings.Num() == 2)
 		{
-			Parts[Rings[0]].Pivot->SetRelativeRotation(FRotator(SpinAngle, 0.f, 0.f));
-			Parts[Rings[1]].Pivot->SetRelativeRotation(FRotator(0.f, 90.f, SpinAngle * 0.8f));
+			EyePose::Turn(Parts[Rings[0]].Pivot, FRotator(SpinAngle, 0.f, 0.f));
+			EyePose::Turn(Parts[Rings[1]].Pivot, FRotator(0.f, 90.f, SpinAngle * 0.8f));
 		}
-		if (bDead) { SetActorLocation(GetActorLocation() + FVector(0, 0, -500.f * Dt)); }
 		break;
 	}
 	case EEyeEnemyKind::Seraph:
@@ -2019,29 +2095,23 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Flap = (FMath::Sin(Beat)+0.21f*FMath::Sin(2.f*Beat-0.65f))*
 				(bDead?3.f:19.f+FMath::Clamp(float(Vel.Z)/140.f,-5.f,9.f));
 			const float Base = ((i / 2) - 1) * 35.f;
-			Parts[Wings[i]].Pivot->SetRelativeRotation(FRotator(Base, 0.f, S * Flap));
+			EyePose::Turn(Parts[Wings[i]].Pivot, FRotator(Base, 0.f, S * Flap));
 		}
-		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeRotation(FRotator(0.f, T * 40.f, 0.f)); }
-		if (bDead) { SetActorLocation(GetActorLocation() + FVector(0, 0, -600.f * Dt)); }
+		if (Head != INDEX_NONE) { EyePose::Turn(Parts[Head].Pivot, FRotator(0.f, T * 40.f, 0.f)); }
 		break;
 	}
 	case EEyeEnemyKind::Celestial:
 	{
-		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeRotation(FRotator(FMath::Sin(T * 0.7f) * 6.f, T * 25.f, 0.f)); }
+		if (Head != INDEX_NONE) { EyePose::Turn(Parts[Head].Pivot, FRotator(FMath::Sin(T * 0.7f) * 6.f, T * 25.f, 0.f)); }
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
 			const float Ph = T * 1.6f + i * 0.7f;
-			Parts[Legs[i]].Pivot->SetRelativeRotation(FRotator(FMath::Sin(Ph) * 14.f, 0.f, FMath::Cos(Ph * 0.8f) * 14.f));
+			EyePose::Turn(Parts[Legs[i]].Pivot, FRotator(FMath::Sin(Ph) * 14.f, 0.f, FMath::Cos(Ph * 0.8f) * 14.f));
 		}
 		for (int32 i = 0; i < Arms.Num(); ++i)
 		{
 			const float S = (i == 0) ? -1.f : 1.f;
-			Parts[Arms[i]].Pivot->SetRelativeRotation(FRotator(0.f, 0.f, S * FMath::Sin(T * 2.2f) * 18.f));
-		}
-		if (bDead)
-		{
-			// cade, lento, poi si sbriciola in luce
-			SetActorLocation(GetActorLocation() + FVector(0, 0, -400.f * Dt));
+			EyePose::Turn(Parts[Arms[i]].Pivot, FRotator(0.f, 0.f, S * FMath::Sin(T * 2.2f) * 18.f));
 		}
 		break;
 	}
@@ -2075,10 +2145,10 @@ void AEyeTerraEnemy::Animate(float Dt)
 			if (M < 0.05f && !bDead) { Knee = 4.f + FMath::Sin(T * 0.6f + i) * 2.f; Hip = (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 2.f; }   // il peso che passa da un piede all'altro
 			if (bKneel) { Hip = 85.f; Knee = 100.f; }
 			if (!MoveState.bGround && !bDead) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
-			Parts[UL].Pivot->SetRelativeRotation(FRotator(Hip, 0.f, -Foot.Reach*Lateral*19.f));
+			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, 0.f, -Foot.Reach*Lateral*19.f));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
-				if (Parts[c].Parent == UL && !Parts[c].bDetached) { Parts[c].Pivot->SetRelativeRotation(FRotator(-Knee, 0.f, 0.f)); }
+				if (Parts[c].Parent == UL && !Parts[c].bDetached) { EyePose::Turn(Parts[c].Pivot, FRotator(-Knee, 0.f, 0.f)); }
 			}
 		}
 		for (int32 i = 0; i < Arms.Num(); ++i)
@@ -2100,7 +2170,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			}
 			if (bKneel) { Sh = 40.f + FMath::Sin(T * 1.3f + i) * 6.f; Roll = S * 20.f; }
 			if (bCrawling && !bDead) { Sh = 160.f + FMath::Sin(T * 4.f + i * PI) * 30.f; }
-			Parts[U].Pivot->SetRelativeRotation(FMath::RInterpTo(Parts[U].Pivot->GetRelativeRotation(), FRotator(Sh, 0.f, Roll), Dt, 18.f));
+			EyePose::Turn(Parts[U].Pivot, FMath::RInterpTo(Parts[U].Pivot->GetRelativeRotation(), FRotator(Sh, 0.f, Roll), Dt, 18.f));
 		}
 		if (Torso != INDEX_NONE && Head != INDEX_NONE && !Parts[Head].bDetached)
 		{
@@ -2112,10 +2182,10 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*4.f;                                 // il peso da un lato all'altro
 			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv;        // le spalle contro le anche
 			// la testa resta piu' ferma del busto (gli occhi stabilizzano)
-			Parts[Head].Pivot->SetRelativeRotation(FRotator(Bow * 0.6f - Lean * 0.6f, -Twist * 0.7f, FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
-			Parts[Torso].Pivot->SetRelativeRotation(FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
-			if (bKneel) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0, 0, 60)); }
-			else if (!bDead) { Parts[Torso].Pivot->SetRelativeLocation(FVector(0, 0, 96.f + Bob)); }
+			EyePose::Turn(Parts[Head].Pivot, FRotator(Bow * 0.6f - Lean * 0.6f, -Twist * 0.7f, FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
+			EyePose::Turn(Parts[Torso].Pivot, FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
+			if (bKneel) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 60)); }
+			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f + Bob)); }
 		}
 		break;
 	}
@@ -2213,15 +2283,18 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
 	}
 	Super::Tick(DeltaSeconds);
-	if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 	if (!HasAuthority())
 	{
+		EyePose::FOnce Once(RootComponent);
+		if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 		TickRemote(FMath::Min(DeltaSeconds, 0.1f));
 		return;
 	}
 	if (AEyeSpacePirateShip* Ship=Cast<AEyeSpacePirateShip>(GetOwner()))
     {
         const float Frame=FMath::Min(DeltaSeconds,.05f);
+        EyePose::FOnce Once(RootComponent);
+        if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
         if (bDead)
         {
             DeadTime+=Frame;
@@ -2310,9 +2383,16 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	LeapTime = FMath::Max(0.f, LeapTime - Dt);
 	if (bDead)
 	{
+		EyePose::FOnce Once(RootComponent);
+		if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 		DeadTime += Dt;
 		WishDir = FVector::ZeroVector;
-		if (!IsCelestial()) { Move(Dt); }
+		if (IsCelestial())
+		{
+			FallFromSky(Dt);
+			if (SkyFall == 2) { return; }   // a terra: resta com'e' caduto
+		}
+		else { Move(Dt); }
 		Animate(Dt);
 		return;
 	}
@@ -2347,6 +2427,9 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 			if (D < BestPrey) { BestPrey = D; Prey = S; }
 		}
 	}
+	if (!IsCelestial() && (DownTime <= 0.f || bCrawling)) { Think(Dt, Player); }   // spara da dov'era: la posa e' ancora quella intera
+	if (IsActorBeingDestroyed()) { return; }
+	EyePose::FOnce Once(RootComponent);
 	if (Kind == EEyeEnemyKind::Seraph)
 	{
 		ThinkSeraph(Dt, Prey);
@@ -2361,10 +2444,6 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	}
 	else
 	{
-		if (DownTime <= 0.f || bCrawling)
-		{
-			Think(Dt, Player);
-		}
 		Move(Dt);
 	}
 	// Il livello di dettaglio: vicino l'animazione a ogni fotogramma, oltre 35 m una volta su due;
@@ -2393,6 +2472,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	AnimSkipDt += Dt;
 	if ((bSeen && ++AnimFrame % Every == 0) || FlinchTime > 0.f)
 	{
+		if (bModelBody) { TickModelBody(FMath::Min(AnimSkipDt, 0.2f)); }
 		Animate(FMath::Min(AnimSkipDt, 0.2f));
 		AnimSkipDt = 0.f;
 	}
@@ -3267,6 +3347,11 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 		EyeNet::FApplyScope Scope;
 		Die(-GetActorForwardVector(), nullptr, 0);
 	}
+	if (bDead && IsCelestial())
+	{
+		FallFromSky(Dt);
+		if (SkyFall == 2) { return; }
+	}
 	// lontano non serve animare spesso
 	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	const float PD = Me ? FVector::Dist(Me->GetActorLocation(), GetActorLocation()) : 0.f;
@@ -3357,7 +3442,7 @@ void AEyeTerraEnemy::UpdateReactions(float Dt)
 		for (UMeshComponent* M : Comps)
 		{
 			// i blocchi (mesh procedurali) non disegnano lo strato sopra: a loro si cambia il materiale finche' dura
-			if (ReactBlockMID && M->IsA<UProceduralMeshComponent>())
+			if (ReactBlockMID && M->IsA<UEyeMesh>())
 			{
 				ReactSaved.Add(M, M->GetMaterial(0));
 				M->SetMaterial(0, ReactBlockMID);
@@ -3372,23 +3457,23 @@ void AEyeTerraEnemy::UpdateReactions(float Dt)
 	switch (Top)
 	{
 	case R_Shock:   // trema tutto
-		Body->AddRelativeRotation(FRotator(FMath::FRandRange(-7.f, 7.f), FMath::FRandRange(-5.f, 5.f), FMath::FRandRange(-7.f, 7.f)));
+		EyePose::Add(Body, FRotator(FMath::FRandRange(-7.f, 7.f), FMath::FRandRange(-5.f, 5.f), FMath::FRandRange(-7.f, 7.f)));
 		break;
 	case R_Burning:   // si agita
-		Body->AddRelativeRotation(FRotator(FMath::Sin(T * 11.f) * 6.f, FMath::Sin(T * 7.f) * 14.f, FMath::Sin(T * 13.f) * 12.f));
+		EyePose::Add(Body, FRotator(FMath::Sin(T * 11.f) * 6.f, FMath::Sin(T * 7.f) * 14.f, FMath::Sin(T * 13.f) * 12.f));
 		break;
 	case R_Vortex:   // gira su se stesso, inclinato verso il centro
 		ReactSpin += Dt * 720.f;
-		Body->AddRelativeRotation(FRotator(-15.f, ReactSpin, 10.f));
+		EyePose::Add(Body, FRotator(-15.f, ReactSpin, 10.f));
 		break;
 	case R_Drain:   // piegato indietro, tremante
-		Body->AddRelativeRotation(FRotator(-14.f + FMath::Sin(T * 40.f) * 2.f, 0.f, FMath::Sin(T * 33.f) * 2.f));
+		EyePose::Add(Body, FRotator(-14.f + FMath::Sin(T * 40.f) * 2.f, 0.f, FMath::Sin(T * 33.f) * 2.f));
 		break;
 	case R_Swarm:   // si contorce e si gratta
-		Body->AddRelativeRotation(FRotator(FMath::Sin(T * 17.f) * 5.f, FMath::Sin(T * 9.f) * 18.f, FMath::Sin(T * 21.f) * 7.f));
+		EyePose::Add(Body, FRotator(FMath::Sin(T * 17.f) * 5.f, FMath::Sin(T * 9.f) * 18.f, FMath::Sin(T * 21.f) * 7.f));
 		break;
 	default:   // ghiaccio: fermo, un tremito di freddo
-		Body->AddRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(T * 60.f) * 0.6f));
+		EyePose::Add(Body, FRotator(0.f, 0.f, FMath::Sin(T * 60.f) * 0.6f));
 		break;
 	}
 }
@@ -3537,13 +3622,13 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 			const float Fan=FMath::Sin(WingClock*.6f+j*.7f)*7.f;
 			const float Guard=(bAlerted && !bDead ? 24.f:0.f)+(FlinchTime>0.f?-12.f:0.f);
 			const float Sweep=Hand*(FMath::Sin(WalkPhase+j)*Run*14.f-Guard);
-			Arm->SetRelativeRotation(FRotator(0,Sweep,0).Quaternion()*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(BaseArm[j]+Fan)));
+			EyePose::Turn(Arm, FRotator(0,Sweep,0).Quaternion()*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(BaseArm[j]+Fan)));
 		}
 	}
 	const float RingSpd = 0.6f + Run * 1.6f + (bAlerted ? 0.8f : 0.f);
 	for (int32 k = 0; k < ModelRings.Num(); ++k)
 	{
-		if (USceneComponent* R = ModelRings[k].Get()) { R->AddLocalRotation(FQuat(FVector::UpVector, Dt * RingSpd * (k == 1 ? -1.f : 1.f) * (1.f + 0.3f * k))); }
+		if (USceneComponent* R = ModelRings[k].Get()) { EyePose::Spin(R, FQuat(FVector::UpVector, Dt * RingSpd * (k == 1 ? -1.f : 1.f) * (1.f + 0.3f * k))); }
 	}
 	for (int32 k = 0; k < ModelWings.Num(); ++k)
 	{
@@ -3557,19 +3642,19 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 			if (Species==2)
 			{
 				const float Snap = 5.f+FMath::Sin(Phase*2.f+k*0.32f)*4.f+Run*9.f+(bAlerted?8.f:0.f);
-				W->SetRelativeRotation(FRotator(-Snap*0.45f,Side*Snap,0.f));
+				EyePose::Turn(W, FRotator(-Snap*0.45f,Side*Snap,0.f));
 			}
 			else
 			{
 				const float Flex=FMath::Sin(Phase)*(3.f+Run*8.f);
-				W->SetRelativeRotation(FRotator(Flex,Side*(Flex+Run*13.f),Side*Run*9.f));
+				EyePose::Turn(W, FRotator(Flex,Side*(Flex+Run*13.f),Side*Run*9.f));
 			}
 			continue;
 		}
 		const bool bLower = (k%2)!=0;
 		const float Phase = WingPhase + (GetUniqueID()%97)*0.37f - (bLower ? 0.65f : 0.f);
 		const float Flap = FMath::Sin(Phase)*(7.f+Run*16.f)*(bLower ? 0.68f : 1.f);
-		W->SetRelativeRotation(FRotator(Flap*0.3f, Side*Flap, Side*FMath::Cos(Phase)*4.f));
+		EyePose::Turn(W, FRotator(Flap*0.3f, Side*Flap, Side*FMath::Cos(Phase)*4.f));
 	}
 	// le sei zampe del ragno: tre per lato a passo alterno
 	const float Amp = FMath::Clamp(ModelSpeed / 200.f, 0.f, 1.f);
@@ -3581,7 +3666,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 		const int32 s = i < 3 ? -1 : 1, k = i % 3;
 		const float P = WalkPhase + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
 		const float Sw = FMath::Sin(P) * (14.f + 9.f * WallBlend) * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (15.f + 13.f * WallBlend) * Amp;
-		Z->SetRelativeRotation(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f));
+		EyePose::Turn(Z, FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f));
 	}
 	// i pezzi staccati: volano, girano, cadono e restano a terra
 	for (int32 i = FlyModels.Num() - 1; i >= 0; --i)

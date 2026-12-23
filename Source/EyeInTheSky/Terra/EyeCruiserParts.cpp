@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) I pezzi degli incrociatori: vedi Terra/EyeCruiserParts.h.
 #include "Terra/EyeCruiserParts.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -35,7 +36,7 @@ namespace EyeCruiser
 				P.FlyRot = FRotator(FR.Pitch, FR.Yaw * Y, FR.Roll * Y);
 				P.LandRot = FRotator(LR.Pitch, LR.Yaw * Y, LR.Roll * Y);
 				P.Scale = FVector(Sc.X, Sc.Y * Y, Sc.Z);
-				P.HP = P.MaxHP = HP;
+				P.HP = P.MaxHP = HP * EyeCapitalTough::Parts;   // (Claude di Manu) tre motori cadevano in cinque secondi
 				UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Owner);
 				C->SetupAttachment(Root);
 				C->SetStaticMesh(SM);

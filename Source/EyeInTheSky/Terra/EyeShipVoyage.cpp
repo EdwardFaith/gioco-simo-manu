@@ -33,7 +33,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 
 using namespace EyeTerra;
 

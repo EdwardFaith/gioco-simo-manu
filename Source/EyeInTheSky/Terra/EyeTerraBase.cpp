@@ -26,11 +26,14 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "EngineUtils.h"
 #include "Engine/DamageEvents.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+
+void EyeBattleJumpTest(AEyeTerraBase* Base, float Dt);   // Terra/EyeBattleJump.cpp
+void EyeDuroTest(AEyeTerraBase* Base, float Dt);   // Terra/EyeDuroTest.cpp
 
 using namespace EyeTerra;
 using namespace EyeItems;
@@ -2216,6 +2219,14 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 
 void AEyeTerraBase::UpdateLaunch(float Dt)
 {
+	// (Claude di Manu) il computer di bordo e il salto nella battaglia
+	if (APlayerController* BPC = GetWorld()->GetFirstPlayerController())
+	{
+		if (AEyeSurvivor* BMe = Cast<AEyeSurvivor>(BPC->GetPawn()); BattleKey(BMe)) { BMe->OpenMenu(EEyeMenu::Battles); }
+	}
+	UpdateBattleJump(Dt);
+	EyeBattleJumpTest(this, Dt);
+	EyeDuroTest(this, Dt);
 	if (!bFlying)
 	{
 		// in rete: la nave di un altro e' partita? anche qui si stacca e la si segue
@@ -2314,7 +2325,7 @@ int32 AEyeTerraBase::CountShipHits(FVector& OutAt) const
 
 void AEyeTerraBase::DamageShip(float Amount, const FVector& At, bool bCollision)
 {
-	if (!bFlying || bWrecking || Amount <= 0.f || !IsShipOwner())
+	if (!bFlying || bWrecking || Amount <= 0.f || !IsShipOwner() || Time < JumpSafe)
 	{
 		return;
 	}
@@ -3711,7 +3722,7 @@ void AEyeTerraBase::NaveFotoTest()
 		auto* Controller = GetWorld()->GetFirstPlayerController();
 		if (!Controller || !Controller->GetPawn() || !World || Time<9.f) { return; }
 		static TWeakObjectPtr<ACameraActor> Camera;
-		static TWeakObjectPtr<UProceduralMeshComponent> Preview;
+		static TWeakObjectPtr<UEyeMesh> Preview;
 		static float Next=0.f;
 		static int32 Step=0;
 		static FVector Anchor;
@@ -3722,7 +3733,7 @@ void AEyeTerraBase::NaveFotoTest()
 			Camera->GetCameraComponent()->SetFieldOfView(57.f);
 			Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
 			Anchor=Controller->GetPawn()->GetActorLocation()+FVector(0,0,7500);
-			Preview=NewObject<UProceduralMeshComponent>(this);
+			Preview=NewObject<UEyeMesh>(this);
 			Preview->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Preview->SetWorldLocation(Anchor);
 			Preview->RegisterComponent();

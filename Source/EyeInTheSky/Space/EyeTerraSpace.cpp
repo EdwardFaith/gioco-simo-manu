@@ -12,7 +12,7 @@
 #include "Space/EyePlanetTex.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraItems.h"
@@ -505,8 +505,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			int32 Vis = 0, All = 0;
 			if (BW)
 			{
-				TInlineComponentArray<UProceduralMeshComponent*> Ms(BW);
-				for (UProceduralMeshComponent* M : Ms) { ++All; if (M->IsVisible() && M->GetNumSections() > 0) { ++Vis; } }
+				TInlineComponentArray<UEyeMesh*> Ms(BW);
+				for (UEyeMesh* M : Ms) { ++All; if (M->IsVisible() && M->GetNumSections() > 0) { ++Vis; } }
 			}
 			const APlayerController* PC0 = GetWorld()->GetFirstPlayerController();
 			const FVector CamL = PC0 && PC0->PlayerCameraManager ? PC0->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
@@ -831,6 +831,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	if (bStationTest) { UpdateStationTest(Dt); }
 	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
 	if (bCapitalTest) { extern void EyeCapitalTest(UObject*, float); EyeCapitalTest(this, Dt); }   // Terra/EyeCruiserTour.cpp
+	static const bool bWeigh = FParse::Param(FCommandLine::Get(), TEXT("EyePeso"));
+	if (bWeigh) { extern void EyePeso(UObject*); EyePeso(this); }   // Terra/EyePeso.cpp
 	static const bool bAudioTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAudioTest"));
 	if (bAudioTest) { extern void EyeAudioTest(UObject*, float); EyeAudioTest(this, Dt); }   // Terra/EyeAudioTest.cpp
 	UpdateCapitalDecks(Dt);   // (Claude di Manu) la sovrastruttura sul dorso degli incrociatori
@@ -985,7 +987,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
     auto& Bulk=Tex->GetPlatformData()->Mips[0].BulkData;
     FMemory::Memcpy(Bulk.Lock(LOCK_READ_WRITE),Pixels.GetData(),Pixels.Num()*sizeof(FColor));
     Bulk.Unlock(); Tex->SRGB=true; Tex->NeverStream=true; Tex->UpdateResource();
-    DeepSky=NewObject<UProceduralMeshComponent>(this);
+    DeepSky=NewObject<UEyeMesh>(this);
     DeepSky->SetupAttachment(Stars);
     DeepSky->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     DeepSky->SetCastShadow(false);
@@ -998,7 +1000,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
      int j=V.Add(D*6500000.0); N.Add(-D); UV.Add(FVector2D(U,B));
      if(x&&y) Ind.Append({j-130,j-129,j,j-130,j,j-1,j,j-129,j-130,j-1,j,j-130});
     }
-    DeepSky->CreateMeshSection(0,V,Ind,N,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+    DeepSky->CreateMeshSection(0,V,Ind,N,UV,TArray<FColor>(),false);
     auto* SkyMat=UMaterialInstanceDynamic::Create(Mat,this);
     SkyMat->SetTextureParameterValue(TEXT("Tex"),Tex);
     SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::White);
@@ -1488,7 +1490,7 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 			else if (AEyeWingShip* MineW = AEyeWingShip::Mine(this); MineW && B.Life > 0.1f && MineW->HitsHull(S))
 			{
 				// (Claude di Simo) i nemici colpiscono anche la tua navetta: prima lo scudo, poi lo scafo
-				MineW->ApplyHit(20.f, S);
+				MineW->ApplyHit(14.f, S);   // (Claude di Manu) adesso le bordate arrivano: otto palle
 				bHit = true;
 			}
 			else if (HitsHome(S))

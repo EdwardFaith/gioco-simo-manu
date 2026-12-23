@@ -22,7 +22,7 @@
 
 class AEyeSurvivor;
 class AEyeTerraBase;
-class UProceduralMeshComponent;
+class UEyeMesh;
 class UPointLightComponent;
 namespace EyeLanding { struct FColumn; }
 
@@ -100,6 +100,9 @@ public:
 	FString DebugDeck() const { return FString::Printf(TEXT("pista %d fase %d da %.1f s, attesa %d, hangar %d, aggancio %d/%d, cade %d, arriva %d, pilotata %d, z %.0f"), DeckCap, DeckPhase, DeckT, AlignCap, HangarPhase, Dock, DockGoal, bFalling ? 1 : 0, bComing ? 1 : 0, bPiloted ? 1 : 0, Pos.Z); }
 	/** (Claude di Manu) Posata ferma qui (la pista sul dorso di un incrociatore): niente spinta, aspetta il pilota. */
 	void ParkAt(const FVector& P, float Yaw) { Pos = P; Vel = FVector::ZeroVector; Throttle = 0.f; bHyper = false; bAutopilot = false; Rot = FRotator(0.f, Yaw, 0.f); HelmYaw = Yaw; HelmPitch = 0.f; bHelmInit = true; ApplyTransform(); SendNet(0.f, true); }
+	/** (Claude di Manu) Il salto nella battaglia: qui, con questa prua e questa velocita', al comando di chi e' seduto. */
+	void JumpTo(const FVector& P, float Yaw, float Speed) { Pos = P; Rot = FRotator(0.f, Yaw, 0.f); Vel = Rot.Vector() * Speed; Throttle = Speed; bHyper = bAutopilot = bComing = false; HelmYaw = Yaw; HelmPitch = 0.f; bHelmInit = true; ApplyTransform(); SendNet(0.f, true); }
+	void Heal() { Hull = 100.f; Shield = 100.f; }
 	void DebugFly(const FVector& V) { Vel = V; Throttle = V.Size(); Rot = V.Rotation(); HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bAutopilot = true; ApplyTransform(); }
 	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
 	static void UpdateLandTest(AEyeTerraBase* Base);
@@ -167,7 +170,7 @@ public:
 private:
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UEyeMesh> Mesh;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Engine;
 
 	bool bLocal = false;

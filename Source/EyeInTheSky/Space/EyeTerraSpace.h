@@ -168,7 +168,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Clouds;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AtmoLayers;   // lo strato continuo dell'aria, al posto dei cumuli
 	float WarpBlend = 0.f;
- UPROPERTY() TObjectPtr<class UProceduralMeshComponent> DeepSky;
+ UPROPERTY() TObjectPtr<class UEyeMesh> DeepSky;
  UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> StarLayers;
  float StreakAcc = 0.f;   // GAME FEEL: le strisce di velocita' intorno alla nave
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Plasma;
@@ -177,9 +177,9 @@ private:
 	float AtmoSfxTimer = 0.f;
 	float AtmoFxTimer = 0.f;
 	float AtmoMsgTime = -100.f;
-	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetBodies;   // SISTEMA: sfere lisce fatte dal gioco
-	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetHalos;   // il guscio d'aria (M_PianetaAria)
-	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetRings;   // gli anelli (M_Anelli)
+	UPROPERTY() TArray<TObjectPtr<class UEyeMesh>> PlanetBodies;   // SISTEMA: sfere lisce fatte dal gioco
+	UPROPERTY() TArray<TObjectPtr<class UEyeMesh>> PlanetHalos;   // il guscio d'aria (M_PianetaAria)
+	UPROPERTY() TArray<TObjectPtr<class UEyeMesh>> PlanetRings;   // gli anelli (M_Anelli)
 	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> HaloMids;
 	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> RingMids;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;

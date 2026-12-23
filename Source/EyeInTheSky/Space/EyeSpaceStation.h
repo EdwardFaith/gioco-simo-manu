@@ -14,7 +14,7 @@
 #include "GameFramework/Actor.h"
 #include "EyeSpaceStation.generated.h"
 
-class UProceduralMeshComponent;
+class UEyeMesh;
 class UTextRenderComponent;
 class UPointLightComponent;
 class AEyeTerraEnemy;
@@ -70,7 +70,7 @@ private:
 	void SpawnTraders();
 	FVector CellToWorld(const FVector& C) const { return Offset + C * 50.f; }
 
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UEyeMesh> Mesh;
 	UPROPERTY() TObjectPtr<UTextRenderComponent> Label;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Beacon;
 	UPROPERTY() TObjectPtr<UPointLightComponent> HallLight;

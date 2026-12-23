@@ -8,11 +8,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "EyeBlocks.generated.h"
 
 UCLASS()
-class EYEINTHESKY_API UEyeBlockMesh : public UProceduralMeshComponent
+class EYEINTHESKY_API UEyeBlockMesh : public UEyeMesh
 {
 	GENERATED_BODY()
 
@@ -81,17 +81,17 @@ private:
 	// ognuno. Quando si stacca un pezzo si rifa' solo il suo tassello, non la nave intera.
 	static constexpr int32 TileCells = 16;
 	static constexpr int32 TiledFrom = 4000;
-	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Tiles;
+	UPROPERTY() TArray<TObjectPtr<UEyeMesh>> Tiles;
 	TMap<FIntVector, int32> TileAt;
 	TSet<FIntVector> Dirty;
 	bool bTiled = false;
 	static FIntVector TileOf(const FIntVector& C) { return FIntVector(C.X >> 4, C.Y >> 4, C.Z >> 4); }
 	void Touch(const FIntVector& C);
 	void RebuildDirty();
-	void Follow(UProceduralMeshComponent* T) const;
+	void Follow(UEyeMesh* T) const;
 	struct FBuild { TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; };
 	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const;
-	void Fill(UProceduralMeshComponent* M, const FBuild& B) const;
+	void Fill(UEyeMesh* M, const FBuild& B) const;
 	uint64 MaskOf(const FIntVector& C) const { const uint64* M = Left.Find(C); return M ? *M : ~0ull; }
 	/** Leva un pezzo (coordinate fini). false se non c'era. */
 	bool TakePiece(const FIntVector& F);

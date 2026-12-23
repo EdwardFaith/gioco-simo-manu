@@ -4,7 +4,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Space/EyePlanetTex.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSurvivor.h"

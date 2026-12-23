@@ -18,6 +18,12 @@ namespace EyeAssets
 	EYEINTHESKY_API UStaticMesh* CubeShape(const TCHAR* Name);
 	UStaticMesh* CloseBody(const TCHAR* Name);
 
+	/** All'avvio, dietro al menu e alla schermata di caricamento: tutti i modelli in memoria e tutti gli shader dei materiali pronti,
+	 *  cosi' in gioco niente compare a pezzi e niente si blocca. Si chiama a ogni fotogramma; vero quando ha finito. */
+	EYEINTHESKY_API bool Warm();
+	/** Quanto manca (modelli + shader), per la schermata di caricamento. */
+	EYEINTHESKY_API int32 WarmLeft();
+
 	/** Materiale da /Game/Materials (es. "M_Neon"). */
 	EYEINTHESKY_API UMaterialInterface* Material(const TCHAR* Name);
 

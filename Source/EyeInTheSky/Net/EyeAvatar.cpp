@@ -14,7 +14,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -137,10 +137,10 @@ UStaticMeshComponent* FEyeAvatar::Part(USceneComponent* Parent, const TCHAR* Sha
 	return C;
 }
 
-UProceduralMeshComponent* FEyeAvatar::FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At, const FRotator& Rot, const FVector& Scale)
+UEyeMesh* FEyeAvatar::FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At, const FRotator& Rot, const FVector& Scale)
 {
 	const FObjMesh& M = LoadObj(Name);
-	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(Owner);
+	UEyeMesh* C = NewObject<UEyeMesh>(Owner);
 	C->SetupAttachment(Parent);
 	C->SetRelativeLocationAndRotation(At, Rot);
 	C->SetRelativeScale3D(Scale);
@@ -148,7 +148,7 @@ UProceduralMeshComponent* FEyeAvatar::FnordPart(USceneComponent* Parent, const T
 	C->SetCastShadow(true);
 	if (M.bOk)
 	{
-		C->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		C->CreateMeshSection_LinearColor(0, M.V, M.T, M.N, TArray<FVector2D>(), TArray<FLinearColor>(), false);
 	}
 	C->RegisterComponent();
 	Owner->AddInstanceComponent(C);

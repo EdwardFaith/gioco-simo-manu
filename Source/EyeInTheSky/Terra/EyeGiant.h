@@ -14,7 +14,7 @@
 #include "Terra/EyeRobotParts.h"
 #include "EyeGiant.generated.h"
 
-class UProceduralMeshComponent;
+class UEyeMesh;
 
 UCLASS()
 class EYEINTHESKY_API AEyeGiant : public AActor
@@ -69,7 +69,7 @@ private:
 	struct FPart
 	{
 		USceneComponent* Pivot = nullptr;
-		UProceduralMeshComponent* Mesh = nullptr;
+		UEyeMesh* Mesh = nullptr;
 		TMap<FIntVector, uint8> Cells;   // in blocchi da 1 m, attorno al perno
 		bool bDirty = true;
 	};

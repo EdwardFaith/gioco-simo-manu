@@ -8,6 +8,7 @@
 //  - LA METRO: dalla banchina si va a quella della citta' accanto, anche nemica: si entra senza passare dal fronte.
 // Decide chi ospita; lo stato arriva a tutti.
 #include "Terra/EyePosts.h"
+#include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeSurvivor.h"
@@ -187,6 +188,9 @@ void AEyeWar::UpdateGuardian(const FEyeNetConquest& S)
 	for (AEyeSurvivor* Me : All)
 	{
 		if (!Me || Me->IsDead()) { continue; }
+		// (Claude di Manu) prima che la partita sia pronta la fazione non si sa ancora: la TUA capitale sembrava nemica, il gigante
+		// nasceva a 40 m dalla nave-casa e la faceva a pezzi nei primi secondi
+		if (Me->IsLocallyControlled() && !Me->IsReady()) { continue; }
 		const FVector At = Me->GetActorLocation();
 		// la citta' nemica che vale (capitale, cannone, hangar) a cui ci si sta avvicinando
 		int32 C = -1;
@@ -216,6 +220,8 @@ void AEyeWar::UpdateGuardian(const FEyeNetConquest& S)
 			if (W->IsGeneratedAt(Try)) { Spot = Try; }
 		}
 		if (Spot.IsZero()) { continue; }
+		// mai addosso alla base di chi gioca
+		if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && !HB->IsFlying() && EyeConquest::WrapDist2D(Spot, HB->GetShipCenter()) < 40000.f) { continue; }
 		Spot.Z = W->GroundZ(Spot);
 		GuardTurn.Add(C, S.Turn);
 		AEyeGiant::SpawnAt(GetWorld(), Spot, (At - Spot).Rotation().Yaw);

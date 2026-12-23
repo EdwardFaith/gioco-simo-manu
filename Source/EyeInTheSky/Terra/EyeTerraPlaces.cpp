@@ -374,6 +374,19 @@ AEyeTerraEnemy* AEyeTerraPlaces::SpawnNpc(FActive& A, EEyeEnemyKind Kind, float 
 	return E;
 }
 
+void AEyeTerraPlaces::SpawnWaiting()
+{
+	while (Waiting.Num())
+	{
+		const FWaiting N = Waiting[0];
+		Waiting.RemoveAt(0);
+		FActive* A = Active.Find(N.Place);
+		if (!A || !A->bSpawned) { continue; }   // nel frattempo il luogo si e' spento
+		SpawnNpc(*A, N.Kind, N.At.X, N.At.Y, N.At.Z, N.Team, N.bHostile || Angry.Contains(N.Place), N.bArmed, N.HomeR, N.Trader);
+		return;
+	}
+}
+
 void AEyeTerraPlaces::Activate(FActive& A)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -386,10 +399,10 @@ void AEyeTerraPlaces::Activate(FActive& A)
 	const int32 DeadHere = Dead.FindRef(P.Id);
 	const bool bAngry = Angry.Contains(P.Id);
 	int32 Skip = DeadHere;
-	auto Npc = [&](EEyeEnemyKind K, float X, float Y, float Z, uint8 Team, bool bHostile, bool bArmed, float HomeR, uint8 Trader = 0) -> AEyeTerraEnemy*
+	auto Npc = [&](EEyeEnemyKind K, float X, float Y, float Z, uint8 Team, bool bHostile, bool bArmed, float HomeR, uint8 Trader = 0)
 	{
-		if (Skip > 0) { --Skip; return nullptr; }
-		return SpawnNpc(A, K, X, Y, Z, Team, bHostile, bArmed, HomeR, Trader);
+		if (Skip > 0) { --Skip; return; }
+		Waiting.Add({ P.Id, K, FVector(X, Y, Z), Team, bHostile, bArmed, HomeR, Trader });
 	};
 	const float CX = P.Center.X + 0.5f, CY = P.Center.Y + 0.5f;
 	const float G = (float)P.Ground;
@@ -445,10 +458,7 @@ void AEyeTerraPlaces::Activate(FActive& A)
 		for (int32 s = 0; s < 3; ++s)
 		{
 			const float SX = O.X - 9 + s * 13 + 2.f;
-			if (AEyeTerraEnemy* E = Npc(EEyeEnemyKind::Trader, SX, Y0 + 5.6f, Hf, EyeTeam::Civilians, bAngry, false, 40.f, Kinds[s]))
-			{
-				(void)E;
-			}
+			Npc(EEyeEnemyKind::Trader, SX, Y0 + 5.6f, Hf, EyeTeam::Civilians, bAngry, false, 40.f, Kinds[s]);
 		}
 		for (int32 i = 0; i < 3; ++i)
 		{
@@ -575,6 +585,7 @@ void AEyeTerraPlaces::Deactivate(FActive& A)
 		}
 	}
 	A.Npcs.Reset();
+	Waiting.RemoveAll([&A](const FWaiting& N) { return N.Place == A.P.Id; });
 	for (USceneComponent* R : A.Roots)
 	{
 		if (R) { R->DestroyComponent(true); }
@@ -866,6 +877,7 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 	const FVector Me = Player->GetActorLocation();
 	UpdateFactories(Me, DeltaSeconds);
 	UpdateWonders(DeltaSeconds);
+	SpawnWaiting();
 	Timer -= DeltaSeconds;
 	if (Timer > 0.f)
 	{

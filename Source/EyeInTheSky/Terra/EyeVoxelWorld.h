@@ -20,18 +20,23 @@
 #include "GameFramework/Actor.h"
 #include "Tasks/Task.h"
 #include "Terra/EyeTerraGen.h"
+#include "Core/EyeMesh.h"
 #include "EyeVoxelWorld.generated.h"
 
-class UProceduralMeshComponent;
+class UEyeMesh;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 class UMaterialInterface;
 
+/** 32x32x32 blocchi. (Claude di Manu) I dati sono condivisi: chi prepara le mesh su un altro thread ne tiene una copia senza copiarli
+ *  davvero; chi li cambia (Edit) se li duplica solo se qualcuno li sta ancora leggendo. */
 struct FEyeVoxSection
 {
-	TArray<uint8> Data;      // vuoto = uniforme
+	typedef TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> FBlocks;
+	FBlocks Data;            // nessuno = uniforme
 	uint8 Uniform = 0;
-	FORCEINLINE uint8 Get(int32 I) const { return Data.Num() ? Data[I] : Uniform; }
+	FORCEINLINE uint8 Get(int32 I) const { return Data.IsValid() ? (*Data)[I] : Uniform; }
+	TArray<uint8>& Edit();
 };
 
 struct FEyeVoxMeshData
@@ -41,6 +46,12 @@ struct FEyeVoxMeshData
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
+};
+
+/** Le otto sezioni di una colonna, pronte per la scheda video. */
+struct FEyeVoxColumnMesh
+{
+	FEyeMeshPartPtr Parts[EyeTerra::SectionsPerColumn];
 };
 
 struct FEyeVoxGenResult
@@ -61,14 +72,13 @@ struct FEyeVoxColumn
 	bool bGenPending = false;
 	bool bModified = false;
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxGenResult>> GenTask;
-	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
-	bool bFine = false;
-	uint8 RefreshMask = 0;
+	TObjectPtr<UEyeMesh> Mesh = nullptr;
+	// (Claude di Manu) LA COLONNA COMPARE INTERA: un lavoro solo prepara tutte le sezioni che servono, e si mettono insieme
+	bool bFine = false;        // coi rilievi (solo vicino)
 	uint8 DirtyMask = 0;       // sezioni da rifare
 	uint8 MeshedMask = 0;      // sezioni con mesh valida (o vuota)
-	uint8 PendingMask = 0;
-	uint8 AgainMask = 0;       // modificate mentre la mesh era in calcolo
-	UE::Tasks::TTask<TSharedPtr<FEyeVoxMeshData>> MeshTasks[EyeTerra::SectionsPerColumn];
+	uint8 PendingMask = 0;     // sezioni in calcolo
+	UE::Tasks::TTask<TSharedPtr<FEyeVoxColumnMesh>> MeshTask;
 	double LastWanted = 0.0;
 };
 
@@ -81,7 +91,7 @@ struct FEyeFallingCluster
 	FVector Vel = FVector::ZeroVector;
 	FRotator Tilt = FRotator::ZeroRotator;
 	FRotator TiltRate = FRotator::ZeroRotator;
-	TObjectPtr<UProceduralMeshComponent> Mesh = nullptr;
+	TObjectPtr<UEyeMesh> Mesh = nullptr;
 	TArray<FIntVector> Bottom; // celle con il vuoto sotto
 	float Age = 0.f;
 	bool bGhost = false;       // (Claude di Simo) solo da vedere: e' caduto su un altro computer
@@ -117,10 +127,10 @@ public:
 	int32 Seed = 1337;
 
 	UPROPERTY(EditAnywhere, Category = "Terra")
-	int32 MaxGenTasks = 14;
+	int32 MaxGenTasks = 40;
 
 	UPROPERTY(EditAnywhere, Category = "Terra")
-	int32 MaxMeshTasks = 40;
+	int32 MaxMeshTasks = 40;   // colonne
 
 	const EyeTerra::FGenerator& GetGen() const { return Gen; }
 
@@ -184,12 +194,12 @@ public:
 	/** Il raggio di luce celeste: scava un cilindro lungo la linea. */
 	void CarveLine(const FVector& A, const FVector& B, float Radius);
 	/** Stacca dei blocchi dal mondo e ne fa una mesh sola (la nave che decolla). OutOrigin = angolo minimo. */
-	UProceduralMeshComponent* DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin);
+	UEyeMesh* DetachToMesh(const TArray<FIntVector>& Cells, FVector& OutOrigin);
 	/** Una mesh da blocchi che qui non ci sono (la nave di un altro, posata dove il mondo non e' ancora caricato):
 	 *  i blocchi in arrivo dalla rete per quei posti si scartano (la nave e' partita, non vanno rimessi). */
-	UProceduralMeshComponent* MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin);
+	UEyeMesh* MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin);
 	/** Rifa' la mesh di blocchi staccati (es. la nave-casa colpita in volo): Min e' l'angolo della mesh. */
-	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UProceduralMeshComponent* PM) const;
+	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid = false) const;
 	UMaterialInterface* GetVoxelMaterial() const { return VoxelMaterial; }
 
 	// --- Stato ---
@@ -221,12 +231,11 @@ private:
 	void LaunchGen(FEyeVoxColumn& C);
 	void FinishGen(FEyeVoxColumn& C);
 	bool NeighborsGenerated(const FIntPoint& Key) const;
-	void LaunchMesh(FEyeVoxColumn& C, int32 Section);
-	void FinishMeshes(int32 Budget);
-	void BuildPadded(const FEyeVoxColumn& C, int32 Section, TArray<uint8>& Out) const;
+	void LaunchMesh(FEyeVoxColumn& C, uint8 Mask, bool bUrgent);
+	void FinishMeshes(double MaxSeconds);
 	void MarkDirty(const FIntVector& V);
 	void ReleaseColumn(FEyeVoxColumn& C);
-	UProceduralMeshComponent* AcquireMesh();
+	UEyeMesh* AcquireMesh(const FIntPoint& Key);
 
 	void CheckCollapse(const TArray<FIntVector>& Seeds);
 	void SpawnFalling(const TArray<FIntVector>& Cells);
@@ -267,13 +276,13 @@ private:
 	int32 GenInFlight = 0;
 	int32 MeshInFlight = 0;
 
-	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> MeshPool;
-	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> AllMeshes;
+	UPROPERTY() TArray<TObjectPtr<UEyeMesh>> MeshPool;
+	UPROPERTY() TArray<TObjectPtr<UEyeMesh>> AllMeshes;
 	UPROPERTY() TObjectPtr<UMaterialInterface> VoxelMaterial;
 
 	// Lontano
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarNear;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarFar;
+	UPROPERTY() TObjectPtr<UEyeMesh> FarNear;
+	UPROPERTY() TObjectPtr<UEyeMesh> FarFar;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Water;
 	// (Claude di Manu) volando si vedono i palazzi veri anche oltre i blocchi (Space/EyeGroundMap)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> CityBox;

@@ -342,6 +342,8 @@ private:
 	void DrawMap(class AEyeSurvivor* P);
 	/** FASE C: il telefono (O), le mete (Terra/EyePhone). */
 	void DrawPhone(class AEyeSurvivor* P);
+	/** (Claude di Manu) il computer di bordo: gli scontri di adesso (Terra/EyeBattleJump.cpp) */
+	void DrawBattles(class AEyeSurvivor* P);
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);

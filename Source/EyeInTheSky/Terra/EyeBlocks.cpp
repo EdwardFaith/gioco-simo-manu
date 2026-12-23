@@ -123,13 +123,13 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& B) cons
 	}
 }
 
-void UEyeBlockMesh::Fill(UProceduralMeshComponent* M, const FBuild& B) const
+void UEyeBlockMesh::Fill(UEyeMesh* M, const FBuild& B) const
 {
 	M->ClearAllMeshSections();
-	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, TArray<FProcMeshTangent>(), false, false); }
+	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, false, false); }
 }
 
-void UEyeBlockMesh::Follow(UProceduralMeshComponent* T) const
+void UEyeBlockMesh::Follow(UEyeMesh* T) const
 {
 	T->SetVisibility(GetVisibleFlag());
 	T->SetHiddenInGame(bHiddenInGame);
@@ -142,7 +142,7 @@ void UEyeBlockMesh::Follow(UProceduralMeshComponent* T) const
 void UEyeBlockMesh::OnVisibilityChanged()
 {
 	Super::OnVisibilityChanged();
-	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetVisibility(GetVisibleFlag()); } }
+	for (UEyeMesh* T : Tiles) { if (T) { T->SetVisibility(GetVisibleFlag()); } }
 	RestTiles();
 	if (GetVisibleFlag() && bLate) { bLate = false; Rebuild(); }
 }
@@ -150,7 +150,7 @@ void UEyeBlockMesh::OnVisibilityChanged()
 void UEyeBlockMesh::OnHiddenInGameChanged()
 {
 	Super::OnHiddenInGameChanged();
-	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetHiddenInGame(bHiddenInGame); } }
+	for (UEyeMesh* T : Tiles) { if (T) { T->SetHiddenInGame(bHiddenInGame); } }
 	RestTiles();
 }
 
@@ -158,18 +158,18 @@ void UEyeBlockMesh::RestTiles()
 {
 	// i tasselli di uno scafo nascosto (le navi coi modelli di Blender tengono i cubetti solo per i colpi) non seguono la nave
 	const bool bShown = GetVisibleFlag() && !bHiddenInGame;
-	for (UProceduralMeshComponent* T : Tiles) { if (T) { if (bShown) { EyeBlocks::Wake(T); } else { EyeBlocks::Sleep(T); } } }
+	for (UEyeMesh* T : Tiles) { if (T) { if (bShown) { EyeBlocks::Wake(T); } else { EyeBlocks::Sleep(T); } } }
 }
 
 void UEyeBlockMesh::SetMaterial(int32 Index, UMaterialInterface* Mat)
 {
 	Super::SetMaterial(Index, Mat);
-	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->SetMaterial(Index, Mat); } }
+	for (UEyeMesh* T : Tiles) { if (T) { T->SetMaterial(Index, Mat); } }
 }
 
 void UEyeBlockMesh::DestroyComponent(bool bPromoteChildren)
 {
-	for (UProceduralMeshComponent* T : Tiles) { if (T) { T->DestroyComponent(); } }
+	for (UEyeMesh* T : Tiles) { if (T) { T->DestroyComponent(); } }
 	Tiles.Reset();
 	TileAt.Reset();
 	Super::DestroyComponent(bPromoteChildren);
@@ -227,10 +227,9 @@ void UEyeBlockMesh::Rebuild()
 		int32& I = TileAt.FindOrAdd(It.Key, -1);
 		if (I < 0)
 		{
-			UProceduralMeshComponent* T = NewObject<UProceduralMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+			UEyeMesh* T = NewObject<UEyeMesh>(GetOwner(), NAME_None, RF_Transient);
 			T->SetupAttachment(this);
 			T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			T->bUseAsyncCooking = true;
 			T->bNeverDistanceCull = bNeverDistanceCull;
 			T->RegisterComponent();
 			I = Tiles.Add(T);
@@ -294,7 +293,14 @@ void UEyeBlockMesh::RebuildSoon()
 	{
 		if (!bStale) { return; }
 		if (!GetVisibleFlag() && !bGhost) { bStale = false; bLate = true; return; }   // nascosta: si rifa' quando torna
+		// (Claude di Manu) le mesh nuove a rate: 3 millesimi a fotogramma, il resto al prossimo (i buchi dei colpi invece subito)
+		static uint64 Frame = 0;
+		static double Spent = 0.0;
+		if (Frame != GFrameCounter) { Frame = GFrameCounter; Spent = 0.0; }
+		if (bAll && Spent > 0.003) { bStale = false; RebuildSoon(); return; }
+		const double T0 = FPlatformTime::Seconds();
 		if (bAll) { Rebuild(); } else { RebuildDirty(); }
+		Spent += FPlatformTime::Seconds() - T0;
 	});
 	if (Wait > 0.f) { FTimerHandle H; W->GetTimerManager().SetTimer(H, Again, Wait, false); } else { W->GetTimerManager().SetTimerForNextTick(Again); }
 }
@@ -563,7 +569,7 @@ namespace EyeBlocks
 		{
 			if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { Old = B; continue; }
 			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(Ch);
-			if (M && ShapeOf(M) != EShape::None && !M->ComponentHasTag(TEXT("EyeNoBlock")) && (M->IsVisible() || M->ComponentHasTag(TEXT("EyeBoxed")))) { Boxes.Add(M); }
+			if (M && ShapeOf(M) != EShape::None && !M->ComponentHasTag(TEXT("EyeNoBlock")) && (M->IsVisible() || M->ComponentHasTag(TEXT("EyeBoxed")) || (M->GetVisibleFlag() && M->ComponentHasTag(TEXT("EyeNasce"))))) { Boxes.Add(M); }
 		}
 		if (Boxes.IsEmpty())
 		{
@@ -619,7 +625,6 @@ namespace EyeBlocks
 		PM->SetupAttachment(Root);
 		PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PM->SetCastShadow(true);
-		PM->bUseAsyncCooking = true;
 		PM->RegisterComponent();
 		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // (Claude di Simo) disegno locale: non scorre quando si muove
 		PM->SetCustomPrimitiveDataFloat(9, 1.f);   // niente curva del pianeta
@@ -669,7 +674,6 @@ namespace EyeBlocks
 		if (bAbsolute) { PM->SetAbsolute(true, true, true); }
 		PM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PM->SetCastShadow(true);
-		PM->bUseAsyncCooking = true;
 		PM->bNeverDistanceCull = true;
 		PM->RegisterComponent();
 		PM->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // (Claude di Simo) disegno locale: non scorre quando si muove
@@ -713,7 +717,7 @@ namespace EyeBlocks
 		for (USceneComponent* C : All)
 		{
 			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(C);
-			if (M && M->GetAttachParent() && ShapeOf(M) != EShape::None && !M->ComponentHasTag(TEXT("EyeNoBlock")) && (M->IsVisible() || M->ComponentHasTag(TEXT("EyeBoxed")))) { Roots.Add(M->GetAttachParent()); }
+			if (M && M->GetAttachParent() && ShapeOf(M) != EShape::None && !M->ComponentHasTag(TEXT("EyeNoBlock")) && (M->IsVisible() || M->ComponentHasTag(TEXT("EyeBoxed")) || (M->GetVisibleFlag() && M->ComponentHasTag(TEXT("EyeNasce"))))) { Roots.Add(M->GetAttachParent()); }
 		}
 		int32 N = 0;
 		for (USceneComponent* R : Roots) { N += Blockify(R, Res, bKeepBoxes) ? 1 : 0; }

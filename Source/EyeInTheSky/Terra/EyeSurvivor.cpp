@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeFlightControls.h"
 #include "Terra/EyeSpiderBot.h"
@@ -3421,6 +3422,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	{
 		// Aspetto che il mondo attorno sia pronto, poi appoggio i piedi a terra
 		ReadyWait += Dt;
+		const bool bWarm = EyeAssets::Warm();   // modelli e shader: si preparano da subito, anche dietro al menu
 		AEyeIntro::Ensure(this);   // (Claude di Simo) la missione iniziale (solo da solo o chi ospita)
 		// il menu iniziale e' ancora aperto: si aspetta la scelta della fazione (se cambia, cambia la base)
 		{
@@ -3440,7 +3442,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			UpdateCamera(Dt);
 			return;
 		}
-		if (W && W->IsAreaReady(GetActorLocation(), 2))
+		if (W && W->IsAreaReady(GetActorLocation(), 2) && (bWarm || ReadyWait > 40.f))
 		{
 			FVector P = GetActorLocation();
 			P.Z = BirthPoint.Z > 0.f ? BirthPoint.Z : W->GroundZ(P) + 2.f;
@@ -4008,7 +4010,10 @@ void AEyeSurvivor::RefreshViewModel()
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
-		if (Guns[i].Model) { Guns[i].Model->SetVisibility(bShow && i == Current && !bPowerHand, true); }
+		if (!Guns[i].Model) { continue; }
+		Guns[i].Model->SetVisibility(bShow && i == Current && !bPowerHand, true);
+		// (Claude di Manu) le armi nello zaino dormono: erano cinquecento pezzi portati dietro alla testa a ogni fotogramma
+		if (i == Current) { EyeBlocks::Wake(Guns[i].Model); } else { EyeBlocks::Sleep(Guns[i].Model); }
 	}
 	if (MuzzleLight) { MuzzleLight->SetVisibility(bShow); }
 	if (PowerHand) { PowerHand->SetVisibility(bShow && bPowerHand, true); }   // la mano del potere al posto dell'arma

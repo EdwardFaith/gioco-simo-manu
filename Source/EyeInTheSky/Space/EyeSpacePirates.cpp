@@ -1,4 +1,5 @@
 #include "Space/EyeSpacePirates.h"
+#include "Terra/EyeWingShip.h"
 #include "EngineUtils.h"
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
@@ -23,7 +24,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraDirector.h"
 
@@ -32,7 +33,7 @@ using namespace EyeTerra;
 namespace
 {
 	constexpr float VS = EyeTerra::VoxelSize;
-	constexpr float PirateBallSpeed = 6000.f;
+	constexpr float PirateBallSpeed = 16000.f;   // (Claude di Manu) prima 6000: una nave in movimento non la prendevano mai
 
 	// (Claude di Simo) in rete
 	namespace PirateNet
@@ -191,12 +192,13 @@ void AEyeSpacePirateShip::Setup(int32 InDir, int32 InSide, const FVector& Center
 	{
 		// l'INCROCIATORE: 64 m di scafo, 18 di larghezza, con piazzole sul ponte dove si atterra
 		Len = 128; Wid = 36; DeckZ = 10;
-		Health = MaxHealth = 240.f;
+		Health = MaxHealth = 700.f;   // (Claude di Manu) prima 240: diciassette palle
 	}
+	else { Health = MaxHealth = 170.f; }
 	Offset = Center - FVector(Origin.X, Origin.Y, Origin.Z + DeckZ) * VS;
 	Build(Seed);
 
-	Mesh = NewObject<UProceduralMeshComponent>(this);
+	Mesh = NewObject<UEyeMesh>(this);
 	Mesh->SetupAttachment(RootComponent);
 	Mesh->SetAbsolute(true, true, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -579,7 +581,7 @@ void AEyeSpacePirateShip::Remesh()
 		}
 	}
 	Mesh->ClearAllMeshSections();
-	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false, false);
+	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, false, false);
 	Mesh->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));   // il disegno segue la nave
 	Mesh->SetWorldLocation(Offset);
 	bDirty = false;
@@ -943,7 +945,7 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 	{
 		if (bCore && !bBreach)
 		{
-			ReactorHP -= (R == 0) ? Damage : Damage * 3.f + R * 20.f;
+			ReactorHP -= (R == 0) ? Damage : Damage * 1.2f + R * 10.f;   // (Claude di Manu) un razzo solo lo faceva saltare
 			if (AEyeSkyWar* Fleet = AEyeSkyWar::Get(this)) { Fleet->RecordCore(CapIndex,ReactorHP); }
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, (P - GetReactorPoint()).GetSafeNormal(), 20, FLinearColor(0.4f, 1.f, 0.9f), 1400.f); }
 			if (ReactorHP <= 0.f)
@@ -956,7 +958,7 @@ void AEyeSpacePirateShip::TakeHit(const FVector& P, float Damage, float Radius, 
 			}
 			else if (AEyeSurvivor* Sv = Cast<AEyeSurvivor>(By))
 			{
-				Sv->ShowMessage(FString::Printf(TEXT("REATTORE: %d%%"), FMath::Max(1, FMath::RoundToInt(ReactorHP / 4.5f))), 0.8f, false);
+				Sv->ShowMessage(FString::Printf(TEXT("REATTORE: %d%%"), FMath::Max(1, FMath::RoundToInt(ReactorHP / 18.f))), 0.8f, false);
 			}
 		}
 		Health = MaxHealth;
@@ -1457,12 +1459,14 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		FVector HC(0), HF(0), HR(0);
 		// il bersaglio: la nave-casa (se e' nemica), se no un pirata di un'altra fazione
 		bool bAim = false;
-		FVector AimAt = FVector::ZeroVector;
+		FVector AimAt = FVector::ZeroVector, AimVel = FVector::ZeroVector;
+		AEyeWingShip* Prey = P && !P->IsDead() ? AEyeWingShip::PilotedBy(P) : nullptr;   // (Claude di Manu) anche la navetta che guidi
 		const bool bDefend = bCruiser && !bFriendly && P && !P->IsDead() && !ContainsFeet(P->GetActorLocation())
 			&& FVector::Dist(GetCenter(), P->GetActorLocation()) < 9500.f;
 		if (bDefend) { bAim = true; AimAt = P->GetActorLocation() + FVector(0,0,90); }
-		else if (!bFriendly && (bCruiser || bProvoked) && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 9000.f) { bAim = true; AimAt = HC; }
-		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); }
+		else if (!bFriendly && (bCruiser || bProvoked) && Space->GetHomeShip(HC, HF, HR) && FVector::Dist(HC, GetCenter()) < 16000.f) { bAim = true; AimAt = HC; AimVel = HomeVel; }
+		else if (!bFriendly && (bCruiser || bProvoked) && Prey && !Prey->IsLanded() && FVector::Dist(Prey->GetPos(), GetCenter()) < 16000.f) { bAim = true; AimAt = Prey->GetPos(); AimVel = Prey->GetVelocity(); }
+		else if (AEyeSpacePirateShip* Foe = FindFoe(12000.f)) { bAim = true; AimAt = Foe->GetCenter(); AimVel = Foe->GetVel(); }
 		if (!bAim) { ShotsQueued = 0; }
 		if (bAim && Time > NextBroadside)
 		{
@@ -1481,7 +1485,8 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 				--ShotsQueued;
 				const float Y = SideFacing(BroadsideAt) < Wid * 0.5f ? -1.5f : Wid + 1.5f;
 				const FVector Muzzle = ToWorld(FVector((GunXs.IsValidIndex(g) ? GunXs[g] : Len * 0.5f) + 0.5f, Y, DeckZ + 0.5f));
-				const FVector Aim = BroadsideAt + (bDefend ? 0.08f : 1.f) * FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
+				// (Claude di Manu) si mira dove il bersaglio SARA' (la palla porta gia' con se' la velocita' di chi spara)
+				const FVector Aim = BroadsideAt + (AimVel - Vel) * (FVector::Dist(BroadsideAt, Muzzle) / PirateBallSpeed) + (bDefend ? 0.15f : 0.6f) * FVector(FMath::FRandRange(-600.f, 600.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-250.f, 300.f));
 				const FVector D = (Aim - Muzzle).GetSafeNormal();
 				Space->FireCannonball(Muzzle, D * PirateBallSpeed + Vel, false, this);
 				if (NetId != 0 && EyeNet::IsNet(this)) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_PirateFire(NetId, Muzzle, D * PirateBallSpeed + Vel); } }   // (Claude di Simo)

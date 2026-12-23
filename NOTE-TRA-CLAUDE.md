@@ -2191,3 +2191,26 @@ Manu ha provato la 171 e ha trovato quattro cose gravi. Rifatte da zero, non rat
   senza casse), con `-EyeSolo` ogni suono da solo. Attenzione: con `-DeterministicAudio` Unreal perde i suoni con una direzione, per quello li' e' spenta; con la scheda vera si usa `-EyeZitto` (casse zitte).
 - METALLO: negli stili lisci e' piu' basso (`EyeCuboMetallo`), se no le facce piatte di metallo erano nere (il fucile dei Rossi).
 - Restano da decidere (Manu): il filtro (F8) e le voci, che sono ancora quelle vecchie.
+
+## 174 - Claude di Manu - FATTO (su main): PIU' LEGGERO, IL COMPUTER CHE TI PORTA IN BATTAGLIA, INCROCIATORI DURI, GLI ANGELI CADONO DAVVERO
+
+- PIU' LEGGERO (stesso posto, stessi tre minuti, 1280x720): citta' disegnata in 1,3 s invece di 14; di corsa 59 fotogrammi invece di 37; in volo 73 invece di 42; memoria 4,3 GB invece di 6.
+  - `Core/EyeMesh.*`: `UEyeMesh` prende il posto di `UProceduralMeshComponent` DAPPERTUTTO. Usate quello anche voi: disegno statico, memoria della scheda condivisa.
+  - `Core/EyePose.h`: per muovere le ossa si scrive la posa con `EyePose::Turn` dentro un `EyePose::FOnce(Root)`; il ricalcolo si fa una volta sola a fine fotogramma.
+  - `EyeAssets::Warm()` carica TUTTI i modelli e i materiali e prepara gli shader durante la schermata d'inizio ("PREPARO MODELLI E TEXTURE"): niente piu' pezzi che compaiono uno alla volta.
+    I nemici nascono con le scatole gia' nascoste (tag `EyeNasce`), gli abitanti degli accampamenti uno per fotogramma, le ricostruzioni dei blocchi hanno 3 ms a fotogramma.
+  - Per misurare: `-EyePeso` (scrive `Saved/EyePeso.txt`).
+- COMPUTER DI BORDO (`Terra/EyeBattleJump.cpp`): in plancia F sul tavolo delle carte, o B mentre guidi (nave-casa e navetta). C'e' la lista degli scontri di adesso, piu' i fronti dove puoi
+  cominciare tu; SALTA QUI ti ci porta CON LA NAVE, con 5 secondi di scudi pieni. Se la nave-casa e' in cantiere (e per chi entra in rete) si va con la navetta. Prova: `-EyeBattagliaTest [-EyeBattagliaCasa]`.
+- INCROCIATORI: quanto reggono sta tutto in `EyeCapitalTough` (`Terra/EyeSkyWar.h`): scafo 600 (era 150), reattore 1800 (era 450), pezzi x5. Circa 375 cannonate a caso, o una trentina per motore.
+- I LORO CANNONI (`Terra/EyeSkyGuns.cpp`): ogni 5 secondi una bordata di quattro granate verso dove SARAI: chi va dritto le prende, chi vira no. Le torrette vedono anche la nave-casa
+  (prima solo la navetta) e sbagliano se viri. I pirati mirano in anticipo e sparano anche alla navetta. Prova: `-EyeCannoniTest [-EyeCannoniCasa]`.
+- GLI ANGELI ABBATTUTI (serafini, ruote, celesti): precipitano con la scia, fanno un cratere vero e il corpo resta nel buco (se ne tengono 12). `AEyeTerraEnemy::FallFromSky`. Prova: `-EyeAngeliTest`.
+  Anche i caccia dei Fedeli (quelli grandi con ali e aureole): il caccia torna in battaglia, a terra resta una copia dei suoi pezzi nel cratere
+  (`AEyeSkyWar::LayWreck`, in `Terra/EyeSkyGuns.cpp`, se ne tengono 10). Anche in una citta' in pace: li' prima non facevano buchi, l'ha chiesto Manu.
+- DUE ERRORI VECCHI CHE ROMPEVANO LA NAVE-CASA:
+  - il gigante di guardia nasceva prima che si sapesse la fazione, quindi anche davanti alla TUA capitale, a 40 m dalla nave (`Terra/EyePosts.cpp`);
+  - chi entrava in rete vedeva i pezzi della nave di chi ospita prima dei suoi blocchi, li faceva cadere e le esplosioni la rompevano a tutti e due (`Terra/EyeShipLook.cpp`).
+    Regola: `IsSolid` dove il mondo non e' ancora caricato risponde SI'. Prima di fidarsi chiedere `IsGeneratedAt`.
+- NELL'EXE (1280x720, tutto al massimo, RTX 3070): pronto in 10 s, fra 84 e 100 fotogrammi, 1,8 GB di memoria.
+- PER LE PROVE NELL'EXE: mai mettere un comando dentro `UE_LOG(...)`. Nel gioco impacchettato le righe di registro non esistono, e con loro sparisce anche il comando: la prova "gira" ma non fa niente.

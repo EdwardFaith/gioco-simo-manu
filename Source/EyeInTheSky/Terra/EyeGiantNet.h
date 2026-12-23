@@ -88,7 +88,7 @@ struct FEyeNetSkyCap
 	UPROPERTY() int32 Commander = -1;
 	UPROPERTY() uint8 CargoSent = 0;
 	UPROPERTY() TArray<uint64> DeckDamage;
-	UPROPERTY() float CoreHP = 450.f;
+	UPROPERTY() float CoreHP = 1800.f;
 	UPROPERTY() bool bDropping = false;
 	UPROPERTY() FVector_NetQuantize10 Capsule = FVector::ZeroVector;
 	/** (Claude di Simo) i pezzi saltati (bit i = pezzo i, Terra/EyeCruiserParts). */

@@ -38,7 +38,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "ProceduralMeshComponent.h"
+#include "Core/EyeMesh.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 
@@ -198,12 +198,12 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		MakeSphere(64, 32, SmallV, SmallT, SmallN, SmallUV);
 		for (int32 k = 0; k < Ids.Num(); ++k)
 		{
-			UProceduralMeshComponent* Body = NewObject<UProceduralMeshComponent>(this);
+			UEyeMesh* Body = NewObject<UEyeMesh>(this);
 			Body->SetupAttachment(RootComponent);
 			Body->SetAbsolute(true, true, true);
 			const bool bMoon = Ids[k].Y >= 0;
 			Body->CreateMeshSection(0, bMoon ? SmallV : BigV, bMoon ? SmallT : BigT, bMoon ? SmallN : BigN, bMoon ? SmallUV : BigUV,
-				TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+				TArray<FColor>(), false);
 			Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Body->SetCastShadow(false);
 			Body->bNeverDistanceCull = true;
@@ -219,18 +219,18 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		{
 			// (Claude di Manu) prima erano una palla e un disco delle forme a cubetti, pieni: dallo spazio un pianeta con gli
 			// anelli era un quadrato beige seghettato con una palla bianca sopra. Ora aria e anelli veri, lisci e trasparenti.
-			UProceduralMeshComponent* Halo = NewObject<UProceduralMeshComponent>(this);
-			UProceduralMeshComponent* Ring = Planet(j).bRing ? NewObject<UProceduralMeshComponent>(this) : nullptr;
-			Halo->CreateMeshSection(0, BigV, BigT, BigN, BigUV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+			UEyeMesh* Halo = NewObject<UEyeMesh>(this);
+			UEyeMesh* Ring = Planet(j).bRing ? NewObject<UEyeMesh>(this) : nullptr;
+			Halo->CreateMeshSection(0, BigV, BigT, BigN, BigUV, TArray<FColor>(), false);
 			if (Ring)
 			{
 				TArray<FVector> RV, RN; TArray<int32> RT; TArray<FVector2D> RUV;
 				MakeRing(256, RV, RT, RN, RUV);
-				Ring->CreateMeshSection(0, RV, RT, RN, RUV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+				Ring->CreateMeshSection(0, RV, RT, RN, RUV, TArray<FColor>(), false);
 			}
 			HaloMids.Add(UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_PianetaAria")), this));
 			RingMids.Add(Ring ? UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Anelli")), this) : nullptr);
-			for (UProceduralMeshComponent* M : { Halo, Ring })
+			for (UEyeMesh* M : { Halo, Ring })
 			{
 				if (!M) { continue; }
 				M->SetupAttachment(RootComponent);
@@ -325,9 +325,9 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 
 	auto HideAll = [this]()
 	{
-		for (UProceduralMeshComponent* M : PlanetBodies) { if (M->IsVisible()) { M->SetVisibility(false); } }
-		for (UProceduralMeshComponent* M : PlanetHalos) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
-		for (UProceduralMeshComponent* M : PlanetRings) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
+		for (UEyeMesh* M : PlanetBodies) { if (M->IsVisible()) { M->SetVisibility(false); } }
+		for (UEyeMesh* M : PlanetHalos) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
+		for (UEyeMesh* M : PlanetRings) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
 	};
 
 	if (!InSystem(Here))
@@ -378,9 +378,9 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		{
 			const int32 j = Ids[k].X;
 			const int32 m = Ids[k].Y;
-			UProceduralMeshComponent* Body = PlanetBodies[k];
-			UProceduralMeshComponent* Halo = m < 0 ? PlanetHalos[j].Get() : nullptr;
-			UProceduralMeshComponent* Ring = m < 0 ? PlanetRings[j].Get() : nullptr;
+			UEyeMesh* Body = PlanetBodies[k];
+			UEyeMesh* Halo = m < 0 ? PlanetHalos[j].Get() : nullptr;
+			UEyeMesh* Ring = m < 0 ? PlanetRings[j].Get() : nullptr;
 			const FPlanetInfo& P = Planet(j);
 			const FVector3d Q = m < 0 ? SystemPos(j, Days) : MoonPos(j, m, Days);
 			const double R = m < 0 ? PlanetRadius(j) : MoonRadius(j, m);

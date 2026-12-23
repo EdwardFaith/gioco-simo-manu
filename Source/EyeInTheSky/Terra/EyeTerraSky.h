@@ -79,7 +79,7 @@ public:
 private:
 	void Evaluate();
 
-	UPROPERTY() TObjectPtr<class UProceduralMeshComponent> EyeBall;      // la stella-occhio (M_OcchioSole): sfera fitta, bordo tondo
+	UPROPERTY() TObjectPtr<class UEyeMesh> EyeBall;      // la stella-occhio (M_OcchioSole): sfera fitta, bordo tondo
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> EyeCorona;              // la corona attorno (M_OcchioCorona), un disco rivolto a te
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> EyeMat;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CoronaMat;

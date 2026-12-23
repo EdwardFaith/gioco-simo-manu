@@ -82,7 +82,7 @@ private:
 	void BuildRings();
 	void BuildSpiderBody();   // (Claude di Manu) il Fnord coi modelli: ragno con sei zampe
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
-	class UProceduralMeshComponent* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
+	class UEyeMesh* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void LoseFX(USceneComponent* Limb, bool bArm);
 	/** (Claude di Manu) i pezzi a forme lisce attaccati a J (elmo, zaino, visore, segno, piccone) diventano cubetti da 2,5 cm. */
 	void Cubes(USceneComponent* J);
