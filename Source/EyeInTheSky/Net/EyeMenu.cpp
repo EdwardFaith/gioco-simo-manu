@@ -4,6 +4,7 @@
 #include "Net/EyeCharPreview.h"
 #include "Terra/EyeTerraItems.h"
 #include "Net/EyeNet.h"
+#include "Net/EyePhotoMode.h"
 #include "Terra/EyeTerraGen.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeTerraDirector.h"
@@ -520,6 +521,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
 		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
+		Add(Button(LOCTEXT("PhotoP", "MODALITA' FOTO"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { EyePhoto::Open(Cast<AEyeSurvivor>(P2->GetPawn())); } }));
 		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
 		Add(Button(LOCTEXT("FactP", "CAMBIA FAZIONE"), [this]() { UEyeSessions* S = Sessions(); FactionBeforeChange = S ? S->GetFaction() : -1; ShowPage(EPage::ChangeFaction); }));
 		Add(Button(LOCTEXT("OptP", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
@@ -1013,7 +1015,8 @@ void SEyeMenu::AddControls()
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti sbloccati") },
 		{ TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
-		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("ESC"), TEXT("pausa (qui trovi sempre questi comandi)") },
+		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("Z"), TEXT("MODALITA' FOTO: telecamera libera, filtri, sfondo sfocato; da soli il mondo si ferma") },
+		{ TEXT("ESC"), TEXT("pausa (qui trovi sempre questi comandi)") },
 	};
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },

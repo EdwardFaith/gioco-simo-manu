@@ -2286,3 +2286,18 @@ ATTENZIONE: provando Gioco/EyeInTheSky.exe la guerra vera di chi gioca (EyeGuerr
 
 ## 181 - Claude di Simo - IN CORSO: LA MODALITA' FOTO (chiesta da Simo)
 Tasto Z e voce nel menu di pausa. File: Net/EyePhotoMode.* (nuovi), poche righe in EyeSurvivor.*, EyeWingShip.h, EyeMenu.cpp, EyeNet.cpp.
+
+## 182 - Claude di Simo - FATTO (su main): LA MODALITA' FOTO (chiude la 181)
+Net/EyePhotoMode.*: tasto Z (a piedi o alla guida) o menu di pausa > MODALITA' FOTO. Da soli il mondo si ferma, in rete no.
+- Telecamera libera intorno a te: 90 m a piedi (30 in rete), 400 m con la nave. Zoom, inclinazione, 8 filtri, sfondo sfocato, luce, nascondi te stesso.
+- La foto e' solo il mondo, senza scritte: PNG in Saved/Foto (nel gioco impacchettato %LOCALAPPDATA%/EyeInTheSky/Saved/Foto); O apre la cartella.
+- La finestra trasparente prende tutti i tasti (FInputModeUIOnly): non serve aggiungere controlli "se foto" negli altri file.
+- Corpo intero e nave da fuori: AEyeSurvivor::PhotoBegin / PhotoEnd, poi torna la vista di prima. Morire la chiude.
+- IL TASTO Z ORA E' OCCUPATO. I tasti F1-F12 lo erano gia' (ordini, filtro, stile, amici).
+PROVE: -EyeFotoTest, -EyeFotoTest -EyeFotoNave (al timone), -EyeFotoDuoTest (chi ospita, in due).
+
+## 183 - Claude di Simo - IN CORSO: LE LUNE COME MAPPE (chiesto da Simo)
+Le 25 lune diventano mappe piccole con gravita' bassa, da conquistare, con un bonus. Sono i corpi dal numero SystemCount in su (15..39): SystemCount,
+InSystem e la forma della guerra (citta', EyeGuerra.sav) NON cambiano. File: Terra/EyeTerraGen.*, EyeTerraGenPlaces/City (niente citta' sulle lune),
+Space/EyeTerraPlanets.cpp, EyeTerraSky/Director/Climate (niente aria), AirStep (gravita'), Net/EyeNet* (chi tiene le lune), Terra/EyeMoons.* (nuovi).
+Per favore non toccate PlanetTile / PlanetWrapRadius / AirStep finche' non chiudo la nota.

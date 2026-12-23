@@ -400,6 +400,13 @@ public:
 	FRotator SeatCamRot = FRotator::ZeroRotator;
 	void DebugCamera(bool bOn, const FVector& At = FVector::ZeroVector, const FRotator& Look = FRotator::ZeroRotator) { bDebugCam = bOn; DebugCamAt = At; DebugCamLook = Look; }
 	bool bDebugCam = false;
+	/** (Claude di Simo) LA MODALITA' FOTO (Net/EyePhotoMode.cpp): da fuori, corpo intero, niente arma davanti. */
+	void PhotoBegin();
+	void PhotoEnd();
+	void PhotoHideMe(bool bHide);
+	bool bPhotoMode = false;
+	bool bPhotoHide = false;
+	uint8 PhotoViewWas = 0;   // 1 a piedi in terza, 2 nave-casa in terza, 4 navetta dalla cabina
 	FVector DebugCamAt = FVector::ZeroVector;
 	FRotator DebugCamLook = FRotator::ZeroRotator;
 	/** Apre una cassa (blocco): il bottino nello zaino, il resto per terra. */

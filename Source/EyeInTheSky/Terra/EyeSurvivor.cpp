@@ -26,6 +26,7 @@
 #include "Net/EyeMenu.h"
 #include "Terra/EyeArsenal.h"
 #include "Net/EyeNet.h"
+#include "Net/EyePhotoMode.h"
 #include "Terra/EyeFriendList.h"
 #include "Kismet/GameplayStatics.h"
 #include "EyeInTheSky.h"
@@ -2372,6 +2373,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
 	}
 
+	if (bPhotoMode && ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(0.001f)); }   // (Claude di Simo) modalita' foto: mai l'arma sospesa
+
 	const float BaseFov = SEyeMenu::GetFov();   // (Claude di Simo) il campo visivo delle OPZIONI (prima 95)
 	float TargetFov = BaseFov;
 	if (bSprinting) { TargetFov = BaseFov + 8.f; }
@@ -2401,6 +2404,33 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	UpdateSelfBody(Dt);
 }
 
+void AEyeSurvivor::PhotoBegin()
+{
+	bPhotoMode = true;
+	bPhotoHide = false;
+	PhotoViewWas = bThirdPerson ? 1 : 0;
+	bThirdPerson = true;
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && B->GetPilot() == this) { if (B->IsThirdPerson()) { PhotoViewWas |= 2; } B->DebugSetThirdPerson(true); }
+	else { PhotoViewWas |= 2; }
+	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this)) { if (WS->WantsCockpitView()) { PhotoViewWas |= 4; } WS->SetCockpitView(false); }
+}
+
+void AEyeSurvivor::PhotoEnd()
+{
+	bPhotoMode = false;
+	bPhotoHide = false;
+	bThirdPerson = (PhotoViewWas & 1) != 0;
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && B->GetPilot() == this && !(PhotoViewWas & 2)) { B->DebugSetThirdPerson(false); }
+	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this); WS && (PhotoViewWas & 4)) { WS->SetCockpitView(true); }
+	if (ViewRoot && !bThirdPerson) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
+}
+
+void AEyeSurvivor::PhotoHideMe(bool bHide)
+{
+	bPhotoHide = bHide;
+	UpdateSelfBody(0.f);   // anche col mondo fermo
+}
+
 void AEyeSurvivor::UpdateSelfBody(float Dt)
 {
 	// (Claude di Simo) IL TUO CORPO DA FUORI: con la vista da dietro la nave si vede il pilota seduto nella cabina,
@@ -2409,10 +2439,10 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	AEyeTerraBase* B = AEyeTerraBase::Get(this);
 	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
 	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
-	const bool bShow = (bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown;
+	const bool bShow = ((bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown) && !bPhotoHide;
 	// (Claude di Manu) in prima persona il corpo intero c'e' lo stesso, ma si vede solo la sua OMBRA (gli anelli e le ali dei
 	// Fedeli, il ragno, l'armatura rossa): prima la faceva un manichino di palle e cilindri uguale per tutti
-	const bool bShadow = !bShow && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
+	const bool bShadow = !bShow && !bPhotoHide && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
 	if (!bShow && !bShadow)
 	{
 		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
@@ -3548,6 +3578,12 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			}
 		}
 		else if (Slot >= NumGuns) { FGenericPlatformMisc::RequestExit(false); }
+	}
+	// (Claude di Simo) Z: LA MODALITA' FOTO
+	EyePhoto::TickTest(this, Dt);
+	if (!bScripted && !bDead && Menu == EEyeMenu::None && !bBuildMode && !IsInEditor() && !EyePhoto::IsOpen())
+	{
+		if (const APlayerController* ZPC = Cast<APlayerController>(GetController()); ZPC && ZPC->IsLocalController() && ZPC->WasInputKeyJustPressed(EKeys::Z)) { EyePhoto::Open(this); }
 	}
 	// ESC senza menu aperti: il menu della partita (ospita, entra, esci)
 	if (In.bEscape && Menu == EEyeMenu::None && !bBuildMode && !bScripted)

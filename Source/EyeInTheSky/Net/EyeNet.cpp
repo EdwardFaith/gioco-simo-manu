@@ -1,5 +1,6 @@
 // EYE IN THE SKY - RETE: vedi EyeNet.h
 #include "Net/EyeNet.h"
+#include "Net/EyePhotoMode.h"
 #include "Engine/NetDriver.h"
 #include "Engine/NetConnection.h"
 #include "Net/EyeMenu.h"
@@ -793,6 +794,7 @@ void AEyeTerraController::CloseEyeMenu()
 
 void AEyeTerraController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (IsLocalController()) { EyePhoto::Close(); }
 	CloseEyeMenu();
 	Super::EndPlay(Reason);
 }

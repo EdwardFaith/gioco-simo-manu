@@ -77,6 +77,8 @@ public:
 	FVector GetCockpitEye() const;
 	void GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	bool IsCockpitView() const { return bCockpitView && bPiloted; }
+	bool WantsCockpitView() const { return bCockpitView; }
+	void SetCockpitView(bool b) { bCockpitView = b; }   // (Claude di Simo) la modalita' foto guarda da fuori
 	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
 	bool IsJumping() const { return JumpTime >= 0.f; }
 	/** (Claude di Simo) prove: comandi come i tasti (V, P, Q/E, viaggio verso un pianeta). */
