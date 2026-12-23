@@ -2270,3 +2270,7 @@ ATTENZIONE a import_cubetti.py: se reimporti SOPRA un modello gia' in Content i 
 Cancella prima il .uasset vecchio (solo se e' tuo) e poi importa.
 PROVE: -EyeRagniTest (anche in due), -EyeCostruzioniTest, -EyeEditorTest, -EyeSolidTest, -EyeBaseHPTest: tutte a posto.
 Per Manu: le foto Blender si rifanno con "foto" al posto di "fbx" nei due script.
+
+## 179 - Claude di Simo - IN CORSO: I POTERI SALVATI (chiesto da Simo)
+Ranghi, livello e i 4 poteri scelti restano alla partita dopo. File: Terra/EyePowerSave.cpp (nuovo), poche righe in EyeSurvivor.h,
+EyeSurvivorLife.cpp, EyeSurvivorClass.cpp e in Net/EyeMenu.cpp (ResetProgress, HasProgress).
