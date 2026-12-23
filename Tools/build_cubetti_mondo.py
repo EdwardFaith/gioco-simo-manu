@@ -5,6 +5,7 @@
 # Quanto e' grande il cubetto: 12,5 cm; una mesh puo' dirne un altro col CustomPrimitiveData 10 (gli incrociatori: 100 cm).
 # LA NAVE DEL GIOCATORE (il dato "Nave" = 1): cubetti della meta' (6,25 cm), piu' codice, e un'onda di luce che la attraversa.
 #   in volo lo dice la mesh (CustomPrimitiveData 11), posata e' fatta di blocchi del mondo: lo dice la scatola NaveA/NaveB (MPC_Planet).
+# MPC_Planet "Liscio" = lo stile (Terra/EyeLook.cpp): 0 cubetti ruvidi, 1 LEVIGATO (facce pulite, spigoli tondi, solchi leggeri), 2 disegno piatto.
 # MPC_Planet "Codice" = quanto codice si vede (0 niente, 1 leggero, 3 pieno): lo mette Terra/EyeTerraDirector.cpp col filtro.
 import unreal, os, sys
 sys.path.insert(0, os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools"))
@@ -15,6 +16,10 @@ mpc = eal.load_asset("/Game/Materials/MPC_Planet")
 par = list(mpc.get_editor_property("scalar_parameters")); vet = list(mpc.get_editor_property("vector_parameters")); nuovi = False
 if "Codice" not in [str(p.get_editor_property("parameter_name")) for p in par]:
     p = unreal.CollectionScalarParameter(); p.set_editor_property("parameter_name", "Codice"); p.set_editor_property("default_value", 0.0)
+    mpc.set_editor_property("scalar_parameters", par + [p]); nuovi = True
+if "Liscio" not in [str(p.get_editor_property("parameter_name")) for p in par]:
+    par = list(mpc.get_editor_property("scalar_parameters"))
+    p = unreal.CollectionScalarParameter(); p.set_editor_property("parameter_name", "Liscio"); p.set_editor_property("default_value", 1.0)
     mpc.set_editor_property("scalar_parameters", par + [p]); nuovi = True
 for nome in ("NaveA", "NaveB", "Sole"):
     if nome not in [str(p.get_editor_property("parameter_name")) for p in vet]:
@@ -63,7 +68,9 @@ DENTRO = "return A.w > 0.5 && all(P > A.xyz - 5.0) && all(P < B.xyz + 5.0) ? 1.0
 # il bianco puro al sole si bruciava e i cubetti sparivano: il piu' chiaro dei colori si ferma a 0,62 (resta bianco lo stesso)
 COLORE = """
 float forte = max(C.r, max(C.g, C.b));
-return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, (0.86 + 0.28 * Q.z) * lerp(0.50, 1.04, Q.x), Q.y) * R.w;"""
+float tono = LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.985 + 0.03 * Q.z : 0.86 + 0.28 * Q.z), fondo = LI > 1.5 ? 1.04 : (LI > 0.5 ? 0.97 : 0.50);
+C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si legge nero: si alza, la tinta resta
+return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, tono * lerp(fondo, 1.04, Q.x), Q.y) * R.w;"""
 # l'onda: ogni sei secondi una fascia di luce corre lungo la nave e accende gli spigoli dei cubetti che tocca
 ACCESO = """
 float3 v = B / max(max(B.r, max(B.g, B.b)), 1e-3);
@@ -72,7 +79,7 @@ float x = frac(P.x / 2600.0 - T * 0.16), fascia = smoothstep(0.86, 0.985, x) * (
 float onda = K * saturate(COD) * fascia * fascia * Q.y * ((1.0 - Q.x) * 1.4 + step(0.86, Q.z) * 0.9);
 // le lampade da vicino: tanti cubetti accesi uno per uno, coi solchi bui; da lontano (Q.y = 0) la luce piena di prima
 float forte = max(E.r, max(E.g, E.b));
-float3 lampada = E * (0.5 + 0.55 * Q.z) * lerp(0.12, 1.0, Q.x) / (1.0 + 0.4 * max(forte - 1.0, 0.0));
+float3 lampada = E * (LI > 0.5 ? (0.86 + 0.16 * Q.z) * lerp(LI > 1.5 ? 1.0 : 0.84, 1.0, Q.x) : (0.5 + 0.55 * Q.z) * lerp(0.12, 1.0, Q.x)) / (1.0 + 0.4 * max(forte - 1.0, 0.0));
 return lerp(E, lampada, Q.y) + (v * 0.32 + B * 1.4) * Q.w * COD * (1.0 + 0.7 * K) + (v + 0.25) * onda;"""
 # IL RILIEVO: i cubetti non sono disegnati, sono scolpiti. Ognuno ha la sua altezza (quasi meta' a filo, gli altri piu' in dentro): lo sguardo ci entra (si segue il raggio di
 # casella in casella, al massimo sei), si vedono i fianchi, e il SOLE (MPC_Planet "Sole": xyz verso il sole, w quanto e' forte) ci
@@ -83,8 +90,10 @@ RILIEVO = """
 float2 fw = abs(u1) + abs(u2); float w = max(fw.x, fw.y);
 // la grana finissima di sotto (crepe, graffi) resta appena accennata: comanda il cubetto
 // e solo nella luce: lo sguardo entra nei cubetti con la faccia vera (ng), se no i loro bordi vengono ondulati, come sciolti
-float3 ng = normalize(NG), n = normalize(lerp(ng, normalize(N), 0.4)); Dove = float3(U, 0);
-float amp = AMP * (K > 0.5 ? 0.42 : 1.0);   // la nave e i pezzi piccoli sono piu' lisci e puliti
+bool li = LI > 0.5 && LI < 1.5, pi = LI > 1.5;   // levigato, piatto
+float3 ng = normalize(NG), n = normalize(lerp(ng, normalize(N), pi ? 0.0 : (li ? 0.10 : 0.4))); Dove = float3(U, 0);
+float amp = AMP * (K > 0.5 ? 0.42 : 1.0) * (pi ? 0.0 : (li ? 0.26 : 1.0));   // la nave e i pezzi piccoli sono piu' lisci e puliti
+float so = li ? 0.76 : 0.42;   // quanti cubetti stanno a filo: levigato, tre su quattro
 if (w < 1e-7) { return float4(n, 1); }
 float3 p1 = ddx(P), p2 = ddy(P);
 float3 a = cross(p2, ng), b = cross(ng, p1);
@@ -93,7 +102,7 @@ float3 tx = (a * u1.x + b * u2.x) * gs, ty = (a * u1.y + b * u2.y) * gs;
 float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
 #define HH(p) frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453)
 // cinque altezze: a filo, e poi 6, 18, 32, 50 centesimi di cubetto; per terra meno (ci si cammina)
-#define LIV(c) (ceil(saturate((HH((c) + 11.0) - 0.42) / 0.58) * 4.0) * 0.25)
+#define LIV(c) (ceil(saturate((HH((c) + 11.0) - so) / (1.0 - so)) * 4.0) * 0.25)
 #define ALTO(c) (-D * LIV(c) * sqrt(LIV(c)))
 float vicino = 1.0 - smoothstep(0.06, 0.34, w);
 float D = lerp(0.5, 0.19, smoothstep(0.6, 0.8, ng.z)) * vicino * amp;
@@ -145,13 +154,23 @@ float solco = smoothstep(0.0, 0.07 + w * 0.9, min(bordo.x, bordo.y));
 float forza = lerp(0.55, 1.0, saturate(amp));
 float luce = (1.0 - 0.58 * forza * om * SOLE.w) * (1.0 - 0.56 * forza * buio) * (fianco ? lerp(1.0, 0.68, vicino) : 1.0);
 luce *= 1.0 + 0.17 * vicino * amp;   // in media resta la stessa luce del muro liscio di lontano: niente stacco
-luce *= lerp(1.0, (fianco ? 1.0 : lerp(0.86, 1.04, solco)) / lerp(0.50, 1.04, solco), vicino);
-float vic = 1.0 - smoothstep(0.10, 0.34, w); float rr = 0.13;
+luce *= lerp(1.0, (fianco ? 1.0 : lerp(pi ? 1.04 : (li ? 0.985 : 0.86), 1.04, solco)) / lerp(pi ? 1.04 : (li ? 0.97 : 0.50), 1.04, solco), vicino);
+float vic = 1.0 - smoothstep(0.10, 0.34, w); float rr = li ? 0.26 : 0.13, tondo = pi ? 0.0 : (li ? 0.10 : 0.8), storto = pi ? 0.0 : (li ? 0.015 : 0.16);
 float2 sm = smoothstep(1.0 - rr, 1.0, f) - smoothstep(1.0 - rr, 1.0, 1.0 - f);
 float2 st = float2(HH(cas + 5.0), HH(cas + 23.0)) - 0.5;
-float3 nn = fianco ? normalize(lato.x * tx + lato.y * ty + 0.22 * n) : normalize(n + (tx * sm.x + ty * sm.y) * 0.8 * vic + (tx * st.x + ty * st.y) * 0.16 * vic);
+if (li)
+{   // levigato: lo spigolo tondo e il filo d'ombra stanno sul BLOCCO intero (quattro cubetti), i cubetti dentro sono il suo disegno.
+    // i pezzi piccoli (armi, mobili) non hanno blocchi: solo un accenno su ogni cubetto
+    float lb = AMP < 0.5 ? 1.0 : (K > 0.5 ? 8.0 : 4.0), wb = w / lb; float2 fb = frac(pos / lb);
+    float vb = 1.0 - smoothstep(0.05, 0.22, wb), ra = AMP < 0.5 ? 0.22 : 0.075;
+    float2 sb = smoothstep(1.0 - ra, 1.0, fb) - smoothstep(1.0 - ra, 1.0, 1.0 - fb);
+    n = normalize(n + (tx * sb.x + ty * sb.y) * (AMP < 0.5 ? 0.26 : 0.55) * vb);
+    float2 db = min(fb, 1.0 - fb);
+    luce *= lerp(1.0, lerp(AMP < 0.5 ? 0.90 : 0.80, 1.02, smoothstep(0.0, 0.018 + wb * 0.9, min(db.x, db.y))), vb);
+}
+float3 nn = fianco ? normalize(lato.x * tx + lato.y * ty + 0.22 * n) : normalize(n + (tx * sm.x + ty * sm.y) * tondo * vic + (tx * st.x + ty * st.y) * storto * vic);
 // lo spigolo che guarda in su prende la luce del cielo anche all'ombra
-if (!fianco) { luce *= 1.0 + 0.55 * vic * saturate(dot(tx * sm.x + ty * sm.y, float3(0, 0, 1))) + 0.10 * vic * smoothstep(0.7, 1.0, n.z) * max(abs(sm.x), abs(sm.y)); }
+if (!fianco && !pi) { luce *= 1.0 + 0.55 * vic * saturate(dot(tx * sm.x + ty * sm.y, float3(0, 0, 1))) + 0.10 * vic * smoothstep(0.7, 1.0, n.z) * max(abs(sm.x), abs(sm.y)); }
 Dove = float3(fianco ? pos - lato * 0.3 : pos, fianco ? 1 : 0);
 return float4(nn, luce);"""
 # I DISEGNI DEI BLOCCHI, rifatti a cubetti: ogni cubetto ha UN colore (prima mattonelle, crepe e grana erano piu' fini dei cubetti e
@@ -164,6 +183,7 @@ bool su = N.z > 0.5, lato = abs(N.z) < 0.5;
 float2 cu = floor(D.xy), id = K > 0.5 ? floor(cu * 0.5) : cu, bl = floor(id / 4.0), ic = id - bl * 4.0;   // ic.y = 0 in alto
 #define HC(p, a, b) frac(sin(dot(p, float2(a, b))) * 43758.5453)
 float g = HC(cu, 127.1, 311.7), h = HC(bl, 12.9898, 78.233);
+if (LI > 0.5 && LI < 1.5) { g = 0.5 + (g - 0.5) * 0.55; h = 0.5 + (h - 0.5) * 0.7; }   // levigato: niente sale e pepe, il disegno resta
 float2 q = id * 0.27, qi = floor(q), qf = q - qi; qf = qf * qf * (3.0 - 2.0 * qf);
 float n1 = lerp(lerp(HC(qi, 27.1, 61.7), HC(qi + float2(1, 0), 27.1, 61.7), qf.x), lerp(HC(qi + float2(0, 1), 27.1, 61.7), HC(qi + float2(1, 1), 27.1, 61.7), qf.x), qf.y);
 q = id * 0.075; qi = floor(q); qf = q - qi; qf = qf * qf * (3.0 - 2.0 * qf);
@@ -253,8 +273,11 @@ col = lerp(col, c * med, smoothstep(0.55, 1.5, w));
 return max(col * (su ? 1.05 : (N.z < -0.5 ? 0.82 : 1.0)), 0.0);"""
 SOLO_N = "return R.xyz;"
 # ogni cubetto lucido a modo suo: qualcuno specchia, qualcuno e' opaco
-RUVIDO = "return saturate(R * lerp(1.0, lerp(0.62, 1.18, frac(Q.z * 7.31)), Q.y));"
-STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido")
+# levigato: tutta la faccia uguale e piu' lucida, cosi' i riflessi sono una superficie sola e non puntini
+RUVIDO = "return saturate(LI > 0.5 ? (LI > 1.5 ? max(R, 0.5) : max(R * 0.66, 0.30)) : R * lerp(1.0, lerp(0.62, 1.18, frac(Q.z * 7.31)), Q.y));"
+# meno metallo negli stili lisci: una faccia di metallo piatta che non ha niente da riflettere e' nera (il fucile dei Rossi)
+METALLO = {"pezzo": "return M * (LI > 1.5 ? 0.12 : (LI > 0.5 ? 0.6 : 1.0));"}
+STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido", "EyeCuboMetallo")
 
 
 def strato(nome, tipo):
@@ -262,14 +285,16 @@ def strato(nome, tipo):
     m = eal.load_asset(path)
     rilievo = RILIEVO.replace("@DERIVATE@", DERIVATE_MONDO if tipo == "mondo" else DERIVATE)
     codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COLORE,
-              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": RUVIDO,
+              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO,   # in mano: un riflesso largo, senza puntini
+             
+              "EyeCuboMetallo": METALLO.get(tipo, "return M * (LI > 1.5 ? 0.12 : 1.0);"),
               "EyeDove": "return D.xy;", "VoxelColor": DISEGNO}
     desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
     nomi = lambda e: [str(i.get_editor_property("input_name")) for i in e.get_editor_property("inputs")]
-    fin = {p: lib.get_material_property_input_node(m, p) for p in (MP.MP_BASE_COLOR, MP.MP_NORMAL, MP.MP_EMISSIVE_COLOR, MP.MP_ROUGHNESS)}
+    fin = {p: lib.get_material_property_input_node(m, p) for p in (MP.MP_BASE_COLOR, MP.MP_NORMAL, MP.MP_EMISSIVE_COLOR, MP.MP_ROUGHNESS, MP.MP_METALLIC)}
     # lo strato di prima: sotto c'e' il materiale vero (l'ingresso C, N, E); i suoi pezzi si buttano
     vecchi = set()
-    for p, k in ((MP.MP_BASE_COLOR, "C"), (MP.MP_NORMAL, "N"), (MP.MP_EMISSIVE_COLOR, "E"), (MP.MP_ROUGHNESS, "R")):
+    for p, k in ((MP.MP_BASE_COLOR, "C"), (MP.MP_NORMAL, "N"), (MP.MP_EMISSIVE_COLOR, "E"), (MP.MP_ROUGHNESS, "R"), (MP.MP_METALLIC, "M")):
         e = fin[p]
         if desc(e) in STRATO:
             todo = [e]
@@ -337,27 +362,29 @@ def strato(nome, tipo):
     nb = fin[MP.MP_NORMAL] if fin[MP.MP_NORMAL] and not ts else n("VertexNormalWS")
     if ts and fin[MP.MP_NORMAL]: unreal.log_warning("CUBETTI: %s aveva la normale in spazio tangente, sostituita" % nome)
     m.set_editor_property("tangent_space_normal", False)
-    ril = cus("EyeRilievo", 4, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0), **(dict(R=vicino, CP=cp) if tipo == "mondo" else {}))
+    stile = n("CollectionParameter", collection=mpc, parameter_name="Liscio")
+    ril = cus("EyeRilievo", 4, LI=stile, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0), **(dict(R=vicino, CP=cp) if tipo == "mondo" else {}))
     fuori = unreal.CustomOutput(); fuori.set_editor_property("output_name", "Dove"); fuori.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     ril.set_editor_property("additional_outputs", [fuori]); ril.set_editor_property("code", rilievo)
     if tipo != "pezzo":
         # il disegno dei blocchi: lo stesso nodo di sempre ("VoxelColor"), con dentro i disegni a cubetti
         dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
         L = []
-        for k in ("VC", "N", "PAT", "D", "U", "K"):
+        for k in ("VC", "N", "PAT", "D", "U", "K", "LI"):
             i = unreal.CustomInput(); i.set_editor_property("input_name", k); L.append(i)
         dis.set_editor_property("inputs", L); dis.set_editor_property("code", DISEGNO)
-        for k, e, o in (("VC", ing["VC"], ""), ("N", ing["N"], ""), ("PAT", ing["PAT"], ""), ("D", ril, "Dove"), ("U", u, ""), ("K", nave, "")): assert lib.connect_material_expressions(e, o, dis, k), k
+        for k, e, o in (("VC", ing["VC"], ""), ("N", ing["N"], ""), ("PAT", ing["PAT"], ""), ("D", ril, "Dove"), ("U", u, ""), ("K", nave, ""), ("LI", stile, "")): assert lib.connect_material_expressions(e, o, dis, k), k
     q = cus("EyeCubo", 4, U=cus("EyeDove", 2, D=(ril, "Dove")), G=u, T=tempo, RND=zero)
     cod = n("CollectionParameter", collection=mpc, parameter_name="Codice")
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
-    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril), "", MP.MP_BASE_COLOR)
+    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile), "", MP.MP_BASE_COLOR)
     lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
-    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, COD=cod, P=wp, K=nave, T=tempo), "", MP.MP_EMISSIVE_COLOR)
-    lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q), "", MP.MP_ROUGHNESS)
+    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile), "", MP.MP_ROUGHNESS)
+    if fin[MP.MP_METALLIC]: lib.connect_material_property(cus("EyeCuboMetallo", 1, M=fin[MP.MP_METALLIC], LI=stile), "", MP.MP_METALLIC)
     for e in vecchi: lib.delete_material_expression(m, e)
     lib.recompile_material(m); eal.save_asset(path, False)
-    unreal.log_warning("CUBETTI: %s pronto (tolti %d pezzi di prima)" % (nome, len(vecchi)))
+    unreal.log_warning("CUBETTI: %s pronto (tolti %d pezzi di prima), metallo %s" % (nome, len(vecchi), bool(fin[MP.MP_METALLIC])))
 
 
 def dalla_telecamera(n):

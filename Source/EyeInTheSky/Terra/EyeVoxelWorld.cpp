@@ -1195,7 +1195,11 @@ void AEyeVoxelWorld::SpawnFalling(const TArray<FIntVector>& Cells)
 	const FVector Center = F.Origin + FVector(Cells.Num() > 0 ? 25.f : 0.f);
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this))
 	{
-		Sfx->Play(TEXT("collapse"), Center, FMath::Clamp(Cells.Num() / 400.f, 0.4f, 1.f), FMath::FRandRange(0.8f, 1.05f), 12000.f);
+		// (Claude di Manu) il rumore di quello che cade davvero: partiva "crolla un palazzo" per ogni sasso, cinque volte al secondo in
+		// ogni citta', ed era il brontolio che copriva tutto il resto
+		const int32 Many = Cells.Num();
+		if (Many >= 160) { Sfx->Play(TEXT("collapse"), Center, FMath::Clamp(Many / 700.f, 0.45f, 1.f), FMath::FRandRange(0.85f, 1.1f), 12000.f); }
+		else if (Many >= 6) { Sfx->Play(TEXT("block_break"), Center, FMath::Clamp(Many / 160.f, 0.2f, 0.7f), FMath::FRandRange(0.75f, 1.f), 4000.f); }
 	}
 	Falling.Add(MoveTemp(F));
 	UE_LOG(LogEye, Log, TEXT("Crollo: %d blocchi"), Cells.Num());
@@ -1267,7 +1271,9 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 		}
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this))
 		{
-			Sfx->Play(TEXT("collapse"), C, 1.f, 0.7f, 20000.f);
+			const int32 Many = F.Cells.Num();
+			if (Many >= 160) { Sfx->Play(TEXT("collapse"), C, FMath::Clamp(Many / 500.f, 0.5f, 1.f), 0.75f, 20000.f); }
+			else { Sfx->Play(TEXT("block_break"), C, FMath::Clamp(Many / 120.f, 0.15f, 0.8f), Many < 6 ? 1.2f : 0.85f, Many < 6 ? 2000.f : 6000.f); }
 		}
 		AEyeSurvivor::Shake(this, C, FMath::Clamp(F.Cells.Num() / 500.f, 0.3f, 1.5f), 6000.f);
 		// Chi sta sotto viene schiacciato: (Edward) quanto fa male dipende da quanto pesa e da quanto e' caduto;

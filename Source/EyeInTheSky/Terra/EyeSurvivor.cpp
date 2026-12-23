@@ -2196,6 +2196,7 @@ void AEyeSurvivor::Footstep(float Volume)
 	const uint8 T = W->GetVoxel(AEyeVoxelWorld::ToVoxel(GetActorLocation() - FVector(0, 0, 10)));
 	FName Snd = TEXT("step_soft");
 	if (bInWater) { Snd = TEXT("step_water"); }
+	else if (T == 0) { Snd = TEXT("step_metal"); }   // (Claude di Manu) sotto non c'e' un blocco del mondo: e' il ponte di una nave
 	else if (T != 0 && T != 255)
 	{
 		switch (Block(T).Surface)

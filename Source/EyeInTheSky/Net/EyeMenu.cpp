@@ -24,6 +24,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "AudioDevice.h"
+#include "Terra/EyeLook.h"
 #include "Kismet/GameplayStatics.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeWar.h"
@@ -367,6 +368,9 @@ void SEyeMenu::ShowPage(EPage P)
 		// (Claude di Manu) il filtro su tutto il gioco: si prova con un clic (o F8 giocando)
 		Add(Button(FText::FromString(FString::Printf(TEXT("FILTRO: %s"), AEyeTerraDirector::FilterName(AEyeTerraDirector::GetFilter()))),
 			[this, P]() { AEyeTerraDirector::SetFilter(AEyeTerraDirector::GetFilter() + 1, true); ShowPage(P); }));
+		// (Claude di Manu) come sono disegnati i cubetti (Terra/EyeLook, F9 giocando)
+		Add(Button(FText::FromString(FString::Printf(TEXT("STILE: %s"), EyeLook::Name(EyeLook::Get()))),
+			[this, P]() { EyeLook::Set(EyeLook::Get() + 1, true); ShowPage(P); }));
 	};
 	switch (P)
 	{

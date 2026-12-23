@@ -744,7 +744,7 @@ void AEyeVehicle::Drive(float Dt)
 			if (HitTimer <= 0.f)
 			{
 				HitTimer = 0.35f;
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("collapse"), BumpAt, 0.7f, 1.1f, 5000.f); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("block_break"), BumpAt, 1.f, 0.7f, 5000.f); }
 				AEyeSurvivor::Shake(this, BumpAt, 0.35f, 2500.f);
 			}
 		}

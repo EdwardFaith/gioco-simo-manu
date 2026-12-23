@@ -112,7 +112,6 @@ private:
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
 	UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> SunDisc;
-	UPROPERTY() TObjectPtr<UAudioComponent> WindLoop;
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> PlanetMPC;
 	/** (Claude di Manu) L'ORIZZONTE (M_Horizon): dove i blocchi non sono caricati c'e' foschia, non il vuoto. */
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> HorizonMat;
@@ -128,8 +127,6 @@ public:
 	static int32 GetFilter();
 	static void SetFilter(int32 I, bool bSave = false);
 private:
-	UPROPERTY() TObjectPtr<UAudioComponent> DroneLoop;
-	UPROPERTY() TObjectPtr<UAudioComponent> WarLoop;
 	UPROPERTY() TObjectPtr<USceneComponent> Ship;
 	UPROPERTY() TObjectPtr<UPointLightComponent> ShipBeacon;
 

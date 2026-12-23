@@ -46,16 +46,20 @@ float3 a = cross(p2, n), b = cross(n, p1);
 float s = dot(p1, a) < 0 ? -1.0 : 1.0;
 float3 tx = (a * u1.x + b * u2.x) * s, ty = (a * u1.y + b * u2.y) * s;
 float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
-float2 f = frac(U); float r = 0.11;
+bool li = LI > 0.5 && LI < 1.5, pi = LI > 1.5;   // lo stile (MPC_Planet "Liscio"): 0 ruvido, 1 levigato, 2 piatto
+float2 f = frac(U); float r = li ? 0.16 : 0.11;
 float2 v = (smoothstep(1.0 - r, 1.0, f) - smoothstep(1.0 - r, 1.0, 1.0 - f));
 // ogni cubetto e' un filo storto: prende la luce a modo suo
 float2 id = floor(U); float2 st = float2(frac(sin(dot(id, float2(127.1, 311.7))) * 43758.5453), frac(sin(dot(id, float2(269.5, 183.3))) * 43758.5453)) - 0.5;
-return normalize(n + ((tx * v.x + ty * v.y) * 0.75 + (tx * st.x + ty * st.y) * 0.15) * (1.0 - smoothstep(0.10, 0.34, w)));"""
+return normalize(n + ((tx * v.x + ty * v.y) * (pi ? 0.0 : (li ? 0.26 : 0.75)) + (tx * st.x + ty * st.y) * (pi ? 0.0 : (li ? 0.015 : 0.15))) * (1.0 - smoothstep(0.10, 0.34, w)));"""
 
 BASE = """
 float3 c = VC.rgb * VC.rgb; float sp = saturate(D.w - floor(D.w / 10.0) * 10.0);
-c *= lerp(float3(1, 1, 1), D.rgb, TM.x) * (1.0 - 0.75 * sp);
-c *= lerp(1.0, (0.88 + 0.24 * Q.z) * lerp(0.42, 1.0, Q.x), Q.y);
+c *= lerp(float3(1, 1, 1), D.rgb, TM.x);
+// un colore scurissimo si legge nero: si alza tutto insieme (la tinta resta quella), il nero vero resta nero
+c *= clamp(0.13 / max(max(c.r, max(c.g, c.b)), 0.001), 1.0, 2.6);
+c *= 1.0 - 0.75 * sp;
+c *= lerp(1.0, (LI > 0.5 && LI < 1.5 ? 0.97 + 0.06 * Q.z : 0.88 + 0.24 * Q.z) * lerp(LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.89 : 0.42), 1.0, Q.x), Q.y);
 return saturate(c);"""
 
 LUCE = """
@@ -68,7 +72,7 @@ float3 cod = (v * 0.35 + c * 1.6) * Q.w * COD * (1.0 - sp);
 float3 E = c * VA * 14.0 * (1.0 - sp);
 float forte = max(E.r, max(E.g, E.b));
 E *= (forte > 1.0 ? (1.0 + 1.6 * (1.0 - exp(-(forte - 1.0) * 0.45))) / forte : 1.0);
-return E * lerp(1.0, (0.62 + 0.45 * Q.z) * lerp(0.18, 1.05, Q.x), Q.y) + cod + float3(1.0, 0.35, 0.1) * la * 2.0;"""
+return E * lerp(1.0, LI > 0.5 ? (0.88 + 0.14 * Q.z) * lerp(LI > 1.5 ? 1.0 : 0.80, 1.0, Q.x) : (0.62 + 0.45 * Q.z) * lerp(0.18, 1.05, Q.x), Q.y) + cod + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 
 
 def materiale():
@@ -102,11 +106,13 @@ def materiale():
     pos = n("WorldPosition"); pos.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
     q = (cus(CUBO, 4, U=(uv[2], ""), G=(uv[2], ""), T=(n("Time"), ""), RND=(n("PerInstanceRandom"), "")), "")
     P = unreal.MaterialProperty
-    base = cus(BASE, 3, VC=(vc, ""), D=d, TM=(uv[1], ""), Q=q)
-    luce = cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TM=(uv[1], ""), Q=q, COD=(n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Codice"), ""))
-    for e, p in ((base, P.MP_BASE_COLOR), (luce, P.MP_EMISSIVE_COLOR), (cus("return saturate(U.x * lerp(1.0, lerp(0.66, 1.16, frac(Q.z * 7.31)), Q.y));", 1, U=(uv[0], ""), Q=q), P.MP_ROUGHNESS),
-                 (cus("return saturate(1.0 - U.y);", 1, U=(uv[0], "")), P.MP_METALLIC),
-                 (cus(NORMALE, 3, U=(uv[2], ""), P=(pos, ""), N=(n("VertexNormalWS"), "")), P.MP_NORMAL)):
+    stile = (n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Liscio"), "")
+    base = cus(BASE, 3, VC=(vc, ""), D=d, TM=(uv[1], ""), Q=q, LI=stile)
+    luce = cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TM=(uv[1], ""), Q=q, COD=(n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Codice"), ""), LI=stile)
+    for e, p in ((base, P.MP_BASE_COLOR), (luce, P.MP_EMISSIVE_COLOR), (cus("return saturate(LI > 0.5 ? (LI > 1.5 ? max(U.x, 0.55) : max(U.x * 0.85, 0.36)) : U.x * lerp(1.0, lerp(0.66, 1.16, frac(Q.z * 7.31)), Q.y));", 1, U=(uv[0], ""), Q=q, LI=stile), P.MP_ROUGHNESS),
+                 # (negli stili lisci meno metallo: una faccia di metallo piatta che non ha niente da riflettere e' nera)
+                 (cus("return saturate(1.0 - U.y) * (LI > 1.5 ? 0.12 : (LI > 0.5 ? 0.6 : 1.0));", 1, U=(uv[0], ""), LI=stile), P.MP_METALLIC),
+                 (cus(NORMALE, 3, U=(uv[2], ""), P=(pos, ""), N=(n("VertexNormalWS"), ""), LI=stile), P.MP_NORMAL)):
         assert lib.connect_material_property(e, "", p)
     # la curva del pianeta
     k = n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Curve")

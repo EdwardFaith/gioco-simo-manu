@@ -831,6 +831,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	if (bStationTest) { UpdateStationTest(Dt); }
 	static const bool bCapitalTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCorazzataTest"));
 	if (bCapitalTest) { extern void EyeCapitalTest(UObject*, float); EyeCapitalTest(this, Dt); }   // Terra/EyeCruiserTour.cpp
+	static const bool bAudioTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAudioTest"));
+	if (bAudioTest) { extern void EyeAudioTest(UObject*, float); EyeAudioTest(this, Dt); }   // Terra/EyeAudioTest.cpp
 	UpdateCapitalDecks(Dt);   // (Claude di Manu) la sovrastruttura sul dorso degli incrociatori
 	UpdateBoarding(Dt);
 	if (bTest)

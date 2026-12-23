@@ -28,6 +28,7 @@
 
 #include "Components/AudioComponent.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Terra/EyeLook.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -157,12 +158,6 @@ void AEyeTerraDirector::BeginPlay()
 {
 	Super::BeginPlay();
 	SetupEnvironment();
-	if (UEyeSfx* S = UEyeSfx::Get(this))
-	{
-		WindLoop = S->Loop(TEXT("amb_wind"), 0.5f);
-		DroneLoop = S->Loop(TEXT("amb_drone"), 0.35f);
-		WarLoop = S->Loop(TEXT("amb_war"), 0.4f);
-	}
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
 	{
 		const FIntPoint Site = W->GetGen().ShipSite(0);
@@ -344,6 +339,12 @@ void AEyeTerraDirector::UpdateFilter(AEyeSurvivor* Player)
 		SetFilter(GetFilter() + 1, true);
 		Player->ShowMessage(FString::Printf(TEXT("FILTRO: %s"), FilterName(GetFilter())), 2.f);
 	}
+	if (PC && PC->IsLocalController() && PC->WasInputKeyJustPressed(EKeys::F9))
+	{
+		EyeLook::Set(EyeLook::Get() + 1, true);
+		Player->ShowMessage(FString::Printf(TEXT("STILE: %s"), EyeLook::Name(EyeLook::Get())), 2.f);
+	}
+	EyeLook::Apply(this, PlanetMPC, Sun, AEyeTerraSpace::SpaceAlpha(this) > 0.3f);
 	static const float Code[NumFilters] = { 0.f, 1.f, 3.f, 0.f, 0.f, 1.f };
 	static const int32 Mode[NumFilters] = { 0, 0, 0, 1, 2, 2 };
 	if (PlanetMPC) { UKismetMaterialLibrary::SetScalarParameterValue(this, PlanetMPC, TEXT("Codice"), Code[GetFilter()]); }
@@ -454,7 +455,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	}
 	// la tinta della nebbia un po' meno carica: l'aria sporca, non un filtro colorato
 	const float FogLum = L.Fog.GetLuminance();
-	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), 0.25f);
+	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), CityStyle(PlanetAtWorld(P.X)) == 2 ? 0.45f : 0.25f);
 	FogColor = FMath::Lerp(FogColor, FogSoft, FMath::Min(1.f, Dt * 0.5f));
 	// L'ora del giorno: l'Occhio comanda la luce e il colore del cielo
 	FLinearColor FogTint = FLinearColor::White;
@@ -478,9 +479,26 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const float Hard = FMath::Clamp(SL.SunIntensity / 3.f, 0.f, 1.f) * (1.f - 0.75f * Cover) * FMath::Clamp(float(SD.Z) * 12.f, 0.f, 1.f) * (1.f - ShadeGrade);
 			MPS->SetVectorParameterValue(TEXT("Sole"), FLinearColor((float)SD.X, (float)SD.Y, (float)SD.Z, Hard));
 		}
-		Sun->SetBloomScale(0.05f * (1.f - Cover) * (1.f - ShadeGrade));   // i raggi attorno al sole, quando non e' coperto
+		Sun->SetBloomScale(EyeLook::Shafts() * (1.f - Cover) * (1.f - ShadeGrade));   // i raggi attorno al sole, quando non e' coperto
 		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
-		SkyLight->SetIntensity(SL.SkyLight * (1.f - Cover*0.16f + 2.8f * Fl));
+		// (Claude di Manu) LA LUCE DELL'ARIA NON HA COLORE: il cielo verde (o color brace) illuminava tutto di quel colore solo, e
+		// quello che non era verde - armi, muri, ombre - diventava nero, come se i colori non si caricassero. Il colore del pianeta
+		// resta nel cielo e nella foschia; quello che arriva sulle cose e' quasi bianco. Si toglie dalla luce la tinta che ha il cielo
+		{
+			const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
+			const uint8 St = CityStyle(WeatherPlanet);
+			const bool bEmber = WeatherPlanet == 1 || WeatherPlanet == 6 || WeatherPlanet == 10;
+			FLinearColor Air = St == 2 ? FLinearColor(1.30f, 0.91f, 1.16f) : (bEmber ? FLinearColor(0.88f, 1.02f, 1.22f) : FLinearColor(1.06f, 1.f, 0.94f));
+			const float Lift = St == 2 ? 1.7f : 1.12f;   // e un po' piu' forte: nelle ombre si deve leggere di che cosa e' fatto
+			// di notte il cielo e' blu scuro e faceva lo stesso scherzo: la notte resta notte, ma le cose hanno il loro colore
+			Air = FMath::Lerp(Air * Lift, (St == 2 ? FLinearColor(1.26f, 1.06f, 0.74f) * 2.5f : FLinearColor(1.55f, 1.05f, 0.52f) * 3.1f), Twilight);
+			Air = FMath::Lerp(Air, FLinearColor::White, SpaceK);
+			static const bool bOldAir = FParse::Param(FCommandLine::Get(), TEXT("EyeAriaVecchia"));   // per confrontare
+			if (bOldAir) { Air = FLinearColor::White; }
+			const float Top = FMath::Max3(Air.R, Air.G, Air.B);   // il colore sta fra 0 e 1: il resto e' forza
+			SkyLight->SetLightColor(Air / Top);
+			SkyLight->SetIntensity(SL.SkyLight * Top * (1.f - Cover*0.16f + 2.8f * Fl));
+		}
 		Fog->SetDirectionalInscatteringColor(SL.SunColor * 1.35f);
 		FogTint = SL.FogTint;
 		SkyRefresh -= Dt;
@@ -493,7 +511,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(228,145,99) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(172,196,230))));
 			Fog->SetVolumetricFogExtinctionScale(1.05f+0.7f*Cover+(bCinder ? 0.18f : 0.f));
 			Fog->SetVolumetricFogScatteringDistribution(0.52f+0.24f*(1.f-Cover));
-			Sun->SetVolumetricScatteringIntensity((0.62f+0.45f*Twilight)*(1.f-0.3f*Cover));   // (Claude di Manu) di giorno l'aria resta limpida: prima il sole la riempiva tutta di beige
+			Sun->SetVolumetricScatteringIntensity((0.62f+0.45f*Twilight)*(1.f-0.3f*Cover)*(EyeLook::Get() == 1 ? 1.2f : 1.f));   // (Claude di Manu) di giorno l'aria resta limpida: prima il sole la riempiva tutta di beige
 			Atmosphere->SetRayleighScattering(SL.Rayleigh);
 			// (Claude di Manu) l'aria di ogni civilta': prima la polvere color ruggine era la stessa per tutti e faceva tutto beige
 			const int32 AirPl = PlanetAtWorld(P.X);
@@ -652,11 +670,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const FVector Dir = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
 		S->PlayFar(TEXT("daisy_wail"), P + Dir * FMath::FRandRange(4000.f, 9000.f), 0.35f, FMath::FRandRange(0.7f, 0.95f), 20000.f);
 	}
-	if (WindLoop)
-	{
-		const float Alt = FMath::Clamp((P.Z / VoxelSize - 60.f) / 80.f, 0.f, 1.f);
-		WindLoop->SetVolumeMultiplier(0.35f + Alt * 0.6f + (CurrentBiome == EBiome::Ashlands ? 0.25f : 0.f));
-	}
+	// (Claude di Manu) vento, guerra lontana, citta' e interni: li mescola Terra/EyeSfx (UpdateAmbience)
 }
 
 // ----------------------------------------------------------------------

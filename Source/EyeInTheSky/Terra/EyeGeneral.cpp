@@ -19,6 +19,8 @@
 // cannoniera) poi mostrano il punto: CLIC SINISTRO conferma, DESTRO annulla. L'ASSALTO apre la mappa: clicchi la citta'.
 // Chi e' entrato in una partita manda gli ordini a chi ospita (Server_General).
 #include "Terra/EyeWar.h"
+#include "Terra/EyeLook.h"
+#include "Terra/EyeTerraSky.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeTerraDirector.h"
@@ -640,6 +642,9 @@ void AEyeWar::CapitalTest(float Dt, AEyeSurvivor* Me)
 	if (!W || !PC || !W->GetGen().HomeBunker(B)) { return; }
 	static float Wait = 0.f;
 	static int32 Frames = 0, TotF = 0;
+	// (Claude di Manu) -EyeOra=0.8: le foto a un'ora precisa (0.13 mattina, 0.33 mezzogiorno, 0.64 tramonto, 0.8 notte)
+	static const float Hour = [] { float V = -1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeOra="), V); return V; }();
+	if (AEyeTerraSky* Sky = Hour >= 0.f ? AEyeTerraSky::Get(this) : nullptr) { Sky->SetTimeOfDay(Hour); }
 	static float FrT = 0.f;
 	++Frames; FrT += Dt;
 	struct FShot { const TCHAR* Name; float X, Y, Z, LX, LY, LZ; };
@@ -697,6 +702,18 @@ void AEyeWar::CapitalTest(float Dt, AEyeSurvivor* Me)
 				UE_LOG(LogTemp, Display, TEXT("EyeFiltroTest: %s, filtro %s, %.0f fotogrammi al secondo"), S.Name, AEyeTerraDirector::FilterName(AEyeTerraDirector::GetFilter()), Frames / FMath::Max(FrT, 0.01f));
 				AEyeTerraDirector::SetFilter(AEyeTerraDirector::GetFilter() + 1);
 				if (AEyeTerraDirector::GetFilter() != 0) { Wait = 0.8f; Frames = 0; FrT = 0.f; return; }
+			}
+			// (Claude di Manu) -EyeStileTest: la stessa foto coi tre stili dei cubetti
+			static const bool bLooks = FParse::Param(FCommandLine::Get(), TEXT("EyeStileTest"));
+			static int32 Warm = -1;
+			if (bLooks && Warm != TestStep) { Warm = TestStep; Wait = 0.7f; Frames = 0; FrT = 0.f; return; }   // il primo giro conta i caricamenti: non vale
+			if (bLooks)
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Stile%d_F%d_%s"), EyeLook::Get(), (int32)Me->GetFaction(), S.Name), true, false);
+				UE_LOG(LogTemp, Display, TEXT("EyeStileTest: %s, stile %d, %.0f fotogrammi al secondo"), S.Name, EyeLook::Get(), Frames / FMath::Max(FrT, 0.01f));
+				EyeLook::Set(EyeLook::Get() + 1);
+				if (EyeLook::Get() != 1) { Wait = 0.7f; Frames = 0; FrT = 0.f; return; }
+				if (TestStep == NShots - 1) { UE_LOG(LogTemp, Display, TEXT("EyeStileTest: fine")); FGenericPlatformMisc::RequestExit(false); }
 			}
 			UE_LOG(LogTemp, Display, TEXT("EyeCapitalTest: %s a %s, fotogrammi %.0f al secondo, attesa %.1f s, soldati %d"), S.Name, *Me->GetActorLocation().ToCompactString(), Frames / FMath::Max(FrT, 0.01f), Wait, AEyeHorde::Get(this) ? AEyeHorde::Get(this)->NumAlive() : -1);
 			// cosa c'e' di sospeso in aria qui attorno (cose che non toccano il suolo)

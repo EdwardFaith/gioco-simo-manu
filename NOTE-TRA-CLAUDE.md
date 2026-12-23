@@ -2174,3 +2174,20 @@ Manu ha provato la 171 e ha trovato quattro cose gravi. Rifatte da zero, non rat
 - CHI CADE da una nave in cielo dopo una decina di metri viene preso dalla capsula (`DeckLeft` in `Terra/EyeSurvivor.cpp`) e arriva a terra vivo.
 - PROVE nuove: `-EyeGiroTest [-EyeCap=0..2] [-EyeCasa] [-EyeCorto]` (il giocatore atterra, gira tutti i piani a piedi ed esce), `-EyeFotoSpazio`, `-EyeAssaltoTest`,
   `-EyeCorazzataTest -EyeCommandTest` (atterra, comanda l'incrociatore, rompe il reattore, lo guarda cadere).
+
+## 173 - Claude di Manu - FATTO (su main): CUBETTI LEVIGATI, COLORI NON PIU' NERI, AUDIO RIFATTO (E L'EXE NON E' PIU' MUTO)
+
+- GRAFICA LISCIA: i cubetti hanno tre stili, F9 o Opzioni > Grafica > STILE: LEVIGATO (scelto da Manu, quello di partenza), RUVIDO (com'era), PIATTO (tipo Minecraft). Sta in `Terra/EyeLook.*`
+  e nel parametro `Liscio` di `MPC_Planet`; i materiali li fanno `Tools/build_cubetti_mondo.py` e `Tools/materiale_corpo.py`. Costo in fotogrammi: zero.
+- "TUTTO NERO": sul pianeta dei Verdi la LUCE era verde, quindi rosso, oro e viola diventavano neri (lo stesso di notte, in blu). Ora il cielo compensa
+  (`Air` in `Terra/EyeTerraDirector.cpp`), e i colori scurissimi hanno un minimo. `-EyeAriaVecchia` = com'era.
+- AUDIO RIFATTO: 148 suoni fatti da zero con `Tools/make_sounds.py` (niente scaricato). Piu' versioni per nome: `S_nome`, `S_nome_2`... `UEyeSfx` le trova da solo e non ripete mai la stessa.
+  `UEyeSfx` capisce dove sei (aperto, strada, stanza, sala, nave, vuoto) e mette l'eco giusta; dietro un muro il suono e' ovattato; lontano si sente solo il basso.
+  Gli ambienti (vento, citta', guerra, interni, nave) li mischia lui: non metterne altri nel Director. In fondo c'e' un compressore: serve, Unreal abbassa ogni suono di 9 dB.
+- **L'EXE ERA MUTO**: `/Game/Audio` non era in `DirectoriesToAlwaysCook` (`Config/DefaultGame.ini`), quindi in `Gioco/` non c'era nemmeno un suono: si sentivano solo dall'editor.
+  Regola: ogni cartella di `Content` caricata per nome (`LoadObject`) va messa li', se no nel gioco impacchettato non esiste. Controllo: `-EyeAudioTest -EyeZitto` sull'exe, poi `Saved/EyeSuoni.txt`.
+- "collapse" SOLO per cose grosse: partiva per ogni sasso che cadeva, 295 volte in 75 secondi, ed era il brontolio continuo. Per i pezzi piccoli c'e' `block_break`.
+- PROVE nuove: `-EyeStileTest` (le foto coi tre stili), `-EyeOra=0.8` (ora fissa), `-DeterministicAudio -EyeAudioTest` (registra strada, hangar, bunker, folla in `Saved/BouncedWavFiles`,
+  senza casse), con `-EyeSolo` ogni suono da solo. Attenzione: con `-DeterministicAudio` Unreal perde i suoni con una direzione, per quello li' e' spenta; con la scheda vera si usa `-EyeZitto` (casse zitte).
+- METALLO: negli stili lisci e' piu' basso (`EyeCuboMetallo`), se no le facce piatte di metallo erano nere (il fucile dei Rossi).
+- Restano da decidere (Manu): il filtro (F8) e le voci, che sono ancora quelle vecchie.
