@@ -6,6 +6,8 @@
 #include "Terra/EyeTerraGen.h"     // i pianeti
 
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -14,6 +16,7 @@ namespace
 {
 	constexpr float EyeDistance = 2400000.f;   // 24 km: oltre le nuvole e i colossi
 	constexpr float EyeRadius = 470000.f;      // ~22 gradi di cielo
+	constexpr float CoronaSize = 4.5f;         // quanto arriva lontano la corona (in raggi dell'Occhio)
 	constexpr float NightStart = 0.72f;
 
 	struct FSkyKey
@@ -100,17 +103,45 @@ AEyeTerraSky* AEyeTerraSky::Get(const UObject* WorldContext)
 void AEyeTerraSky::BeginPlay()
 {
 	Super::BeginPlay();
-	EyeBall = NewObject<UStaticMeshComponent>(this);
+	EyeBall = NewObject<UProceduralMeshComponent>(this);
 	EyeBall->SetupAttachment(RootComponent);
 	EyeBall->SetAbsolute(true, true, true);
-	EyeBall->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
-	EyeBall->SetMaterial(0, EyeAssets::Material(TEXT("M_EyeSun")));
+	{
+		constexpr int32 Lon = 160, Lat = 80;
+		TArray<FVector> V, N; TArray<int32> T; TArray<FVector2D> UV;
+		for (int32 y = 0; y <= Lat; ++y)
+		{
+			for (int32 x = 0; x <= Lon; ++x)
+			{
+				const float La = HALF_PI - PI * y / Lat, Lo = 2.f * PI * x / Lon;
+				const FVector D(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
+				V.Add(D * 50.f); N.Add(D); UV.Add(FVector2D((float)x / Lon, (float)y / Lat));
+				if (x < Lon && y < Lat) { const int32 A = y * (Lon + 1) + x, C = A + Lon + 1; T.Append({ A, A + 1, C, A + 1, C + 1, C }); }   // (Claude di Manu) girati in fuori: erano al rovescio, si vedeva l'interno della meta' di dietro (niente iride, e da terra un disco grigio)
+			}
+		}
+		EyeBall->CreateMeshSection(0, V, T, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	}
+	EyeMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_OcchioSole")), this);
+	EyeBall->SetMaterial(0, EyeMat);
 	EyeBall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EyeBall->SetCastShadow(false);
 	EyeBall->bNeverDistanceCull = true;
 	EyeBall->SetVisibleInRayTracing(false);
 	EyeBall->SetWorldScale3D(FVector(EyeRadius / 50.f));
 	EyeBall->RegisterComponent();
+	EyeCorona = NewObject<UStaticMeshComponent>(this);
+	EyeCorona->SetupAttachment(RootComponent);
+	EyeCorona->SetAbsolute(true, true, true);
+	EyeCorona->SetStaticMesh(EyeAssets::Shape(TEXT("Plane")));
+	CoronaMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_OcchioCorona")), this);
+	CoronaMat->SetScalarParameterValue(TEXT("Estensione"), CoronaSize);
+	EyeCorona->SetMaterial(0, CoronaMat);
+	EyeCorona->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EyeCorona->SetCastShadow(false);
+	EyeCorona->bNeverDistanceCull = true;
+	EyeCorona->SetVisibleInRayTracing(false);
+	EyeCorona->SetTranslucentSortPriority(-5);
+	EyeCorona->RegisterComponent();
 	// niente lune ne' pianeti nel cielo: solo l'Occhio (piu' pulito e piu' leggero)
 	Evaluate();
 }
@@ -258,11 +289,18 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		const FQuat Face = FRotationMatrix::MakeFromXZ(-SunDir, FVector::UpVector).ToQuat();
 		EyeBall->SetWorldLocationAndRotation(Cam + SunDir * EyeDistance, Face * Gaze.Quaternion());
 		// SISTEMA: piu' vicino all'Occhio (Brace) e' enorme, lontano (Gelo) e' piccolo (Space/EyeTerraPlanets.cpp)
-		EyeBall->SetWorldScale3D(FVector(EyeRadius / 50.f * AEyeTerraSpace::EyeScale(this)));
-		EyeBall->SetCustomPrimitiveDataFloat(0, ShownOpen);
-		EyeBall->SetCustomPrimitiveDataFloat(1, Dilation);
-		EyeBall->SetCustomPrimitiveDataFloat(2, Look.EyeBright * (1.f + Stare * 0.6f));
-		EyeBall->SetCustomPrimitiveDataFloat(3, 1.f - Daylight);
+		const float Rad = EyeRadius * AEyeTerraSpace::EyeScale(this);
+		EyeBall->SetWorldScale3D(FVector(Rad / 50.f));
+		const float Bright = Look.EyeBright * (1.f + Stare * 0.6f);
+		EyeMat->SetScalarParameterValue(TEXT("Apre"), ShownOpen);
+		EyeMat->SetScalarParameterValue(TEXT("Pupilla"), Dilation);
+		EyeMat->SetScalarParameterValue(TEXT("Luce"), Bright);
+		EyeMat->SetScalarParameterValue(TEXT("Notte"), 1.f - Daylight);
+		// la corona: un disco dietro il bulbo, piu' debole quando chiude la palpebra e di notte
+		EyeCorona->SetWorldLocationAndRotation(Cam + SunDir * EyeDistance, FRotationMatrix::MakeFromZX(-SunDir, FVector::UpVector).ToQuat());
+		EyeCorona->SetWorldScale3D(FVector(Rad * CoronaSize * 2.f / 100.f));
+		const float Space = AEyeTerraSpace::SpaceAlpha(this);
+		CoronaMat->SetScalarParameterValue(TEXT("Luce"), Bright * FMath::Lerp(0.3f, 1.f, ShownOpen) * FMath::Lerp(FMath::Lerp(0.35f, 0.8f, Daylight), 1.3f, Space));
 	}
 	// gli altri pianeti: un'altra aria (cielo e nebbia del loro colore)
 	if (const int32 Pl = EyeTerra::PlanetAtWorld(Cam.X); Pl != 0)

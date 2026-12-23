@@ -220,32 +220,81 @@ void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double E
 		for (int32 i = -R; i <= R; ++i)
 		{
 			if (i * i + j * j > R * R) { continue; }
-			const FBuilding B = Gen.SprawlLot(CX + i, CY + j).B;
+			const FSprawlLot Lt = Gen.SprawlLot(CX + i, CY + j);
+			const FBuilding& B = Lt.B;
 			if (!B.bValid || B.Kind != 0) { continue; }
+			// (Claude di Manu) LA STESSA SAGOMA DI QUELLI A BLOCCHI: guglie che si stringono, torri d'ossa a vertebre, padiglioni a
+			// terrazze, cupole. Prima erano tutti barili larghi come il lotto: volando si vedevano sgonfiarsi appena arrivavano i blocchi
 			const FVector2D Mn(B.Min.X * VoxelSize, B.Min.Y * VoxelSize), Mx((B.Max.X + 1) * VoxelSize, (B.Max.Y + 1) * VoxelSize);
 			const FVector2D Mid = (Mn + Mx) * 0.5, Sz = Mx - Mn;
-			const float HFull = B.Height * VoxelSize;
+			const bool bAlive = Lt.Capital < 3;
+			const uint8 Wall = (B.Style == 0 || bAlive || (B.Seed >> 5) % 3u == 0u) ? B.Wall : (B.Style == 1 ? (uint8)(B.Ruin < 0.35f ? Marble : MarbleOld) : (uint8)BoneWall);
 			FFarHouse H;
-			H.Color = Block(B.Wall).Color * (0.75f + 0.35f * Hash01(B.Seed * 3u));
-			H.Lit = Gen.SprawlLot(CX + i, CY + j).Capital < 3 ? 0.45f : 0.f;
-			H.bRound = B.Style != 0;
-			const double Z = B.Ground * VoxelSize - 100.0;
-			// il corpo, rotto in alto, e il pezzo rimasto in piedi
-			H.Pos = FVector(Mid.X - Center.X, Mid.Y - Center.Y, Z);
-			H.Size = FVector(Sz.X, Sz.Y, HFull * (1.f - 0.6f * B.Ruin));
-			Out.Add(H);
-			if (B.Ruin > 0.15f)
+			H.Color = Block(Wall).Color * (0.86f + 0.14f * Hash01(B.Seed * 3u));
+			H.Lit = bAlive ? 0.45f : (Hash01(B.Seed * 41u) < 0.3f ? 0.18f : 0.f);
+			const bool bNear = i * i + j * j < FMath::Square(100000.0 / Lot);   // entro 1 km dal centro: tutti i pezzi, tondi. Oltre: pochi e squadrati (non si vede e pesa 10 volte meno)
+			H.bRound = B.Style != 0 && bNear;
+			H.Style = B.Style;
+			H.Foot = B.Ground * VoxelSize;
+			H.Mid = Mid - FVector2D(Center);
+			// un pezzo da Z0 a Z1 (in voxel dal suolo), largo Wx x Wy (uu)
+			auto Piece = [&](double Z0, double Z1, double Wx, double Wy, double Ox = 0.0, double Oy = 0.0)
 			{
-				const float A = 0.4f + 0.3f * Hash01(B.Seed * 5u), C = 0.4f + 0.3f * Hash01(B.Seed * 7u);
-				const double Sx = Hash01(B.Seed * 11u) < 0.5f ? -1.0 : 1.0, Sy = Hash01(B.Seed * 13u) < 0.5f ? -1.0 : 1.0;
-				if (H.bRound) { H.Size = FVector(Sz.X * 0.62, Sz.Y * 0.62, HFull * (1.f - 0.2f * B.Ruin)); }
-				else
-				{
-					H.Size = FVector(Sz.X * A, Sz.Y * C, HFull * (1.f - 0.15f * B.Ruin));
-					H.Pos.X += Sx * Sz.X * (1.0 - A) * 0.495;
-					H.Pos.Y += Sy * Sz.Y * (1.0 - C) * 0.495;
-				}
+				if (Z1 - Z0 < 0.5) { return; }
+				const double Low = Z0 <= 0.0 ? -100.0 : 0.0;
+				H.Pos = FVector(H.Mid.X + Ox, H.Mid.Y + Oy, H.Foot + Z0 * VoxelSize + Low);
+				H.Size = FVector(Wx, Wy, (Z1 - Z0) * VoxelSize - Low);
 				Out.Add(H);
+			};
+			const double Full = B.Height * (1.0 - 0.6 * B.Ruin), Tip = B.Height * (1.0 - 0.2 * B.Ruin);
+			if (B.Style == 0)
+			{
+				// il corpo, rotto in alto, e il pezzo rimasto in piedi
+				Piece(0.0, Full, Sz.X, Sz.Y);
+				if (B.Ruin > 0.15f)
+				{
+					const float A = 0.4f + 0.3f * Hash01(B.Seed * 5u), C = 0.4f + 0.3f * Hash01(B.Seed * 7u);
+					const double Sx = Hash01(B.Seed * 11u) < 0.5f ? -1.0 : 1.0, Sy = Hash01(B.Seed * 13u) < 0.5f ? -1.0 : 1.0;
+					Piece(0.0, B.Height * (1.0 - 0.15 * B.Ruin), Sz.X * A, Sz.Y * C, Sx * Sz.X * (1.0 - A) * 0.495, Sy * Sz.Y * (1.0 - C) * 0.495);
+				}
+			}
+			else if (B.Height >= TowerFrom)
+			{
+				// guglia o torre d'ossa: pezzi uno sull'altro, larghi come li' e' largo davvero; dove e' crollata, meta' e poi niente
+				const int32 N = bNear ? 7 : 3;
+				double Z = 0.0;
+				for (int32 k = 0; k < N; ++k)
+				{
+					// il piede e' corto (si allarga in fretta), poi pezzi uguali
+					double Z1 = k == 0 ? FMath::Min(8.0, B.Height * 0.15) : 8.0 + (B.Height - 8.0) * k / (N - 1);
+					Z1 = FMath::Min(Z1, Tip);
+					if (Z1 <= Z) { break; }
+					const double Hw = TowerHalf(B, FMath::RoundToInt((Z + Z1) * 0.5)) * 2.0 * VoxelSize * (!bNear ? 0.93 : (B.Style == 1 ? 1.05 : 1.0));
+					const bool bBroken = Z > Full;
+					Piece(Z, Z1, Hw * (bBroken ? 0.6 : 1.0), Hw * (bBroken ? 0.6 : 1.0));
+					Z = Z1;
+				}
+			}
+			else if (B.Style == 1)
+			{
+				// il padiglione: terrazze di 10 voxel, ognuna 4 piu' indietro
+				H.bRound = false;
+				for (int32 k = 0; k * 10 < B.Height; ++k)
+				{
+					const double In = k * 8.0 * VoxelSize;
+					if (Sz.X - In < 200.0 || Sz.Y - In < 200.0 || k * 10 >= Tip) { break; }
+					Piece(k * 10, FMath::Min((k + 1) * 10.0, (double)B.Height), Sz.X - In, Sz.Y - In);
+				}
+			}
+			else
+			{
+				// la cupola: tre fette sempre piu' strette
+				for (int32 k = 0; k < 3; ++k)
+				{
+					const double T0 = k / 3.0, Tm = T0 + 0.12, D = FMath::Min(Sz.X, Sz.Y) * FMath::Sqrt(FMath::Max(0.05, 1.0 - Tm * Tm));
+					if (T0 * B.Height >= Tip) { break; }
+					Piece(T0 * B.Height, (k + 1) / 3.0 * B.Height, D, D);
+				}
 			}
 		}
 	}

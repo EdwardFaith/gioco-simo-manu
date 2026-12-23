@@ -405,6 +405,9 @@ public:
 	bool bGodMode = false;
 	void SetView(float InYaw, float InPitch) { Yaw = InYaw; Pitch = InPitch; }
 	void Teleport(const FVector& Feet);
+	/** (Claude di Manu) LA CAPSULA: il terreno asciutto piu' vicino sotto di te, e ci scendi frenando. false: solo mare. */
+	bool PodToGround();
+	bool bPodFall = false;
 	/** A bordo della nave che decolla: niente gravita', ti porta lei. */
 	void SetRiding(bool b) { bRiding = b; Vel = FVector::ZeroVector; }
 	/** (Claude di Simo) dopo la missione iniziale: la fazione scelta nel campo dei generali, si rinasce nella sua capitale. */

@@ -1732,7 +1732,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (const AEyeWingShip* Shuttle=AEyeWingShip::PilotedBy(P))
 		{
 			const AEyeSkyWar* Battle=AEyeSkyWar::Get(this);
-			const int32 Nearby=Battle ? Battle->FindCapitalNear(Shuttle->GetPos(),15000.f) : INDEX_NONE;
+			const int32 Nearby=Battle ? Battle->FindCapitalNear(Shuttle->GetPos(),45000.f) : INDEX_NONE;
 			if (bShowExtra)
 			{
 				KeyHints({ { TEXT("W/S"),TEXT("SPINTA") }, { TEXT("A/D"),TEXT("ROLLIO") }, { TEXT("SHIFT"),TEXT("TURBO") }, { TEXT("X"),TEXT("FRENA") }, { TEXT("J"),TEXT("SALTO") } },SW*.5f,RowY-38.f*U,.48f*U);
@@ -1741,11 +1741,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			else if (Nearby!=INDEX_NONE && Battle && !Battle->IsCapitalSinking(Nearby))
 			{
 				const bool Friend=Battle->GetCapitalSide(Nearby)==P->GetFaction();
-				if (Battle->IsDeckReady(Nearby))
-				{
-					KeyHints({ { TEXT("F"),Friend ? TEXT("ATTERRA SUL PONTE") : TEXT("ABBORDA") }, { TEXT("X"),TEXT("FRENA") } },SW*.5f,RowY,.58f*U);
-				}
-				else { KeyHints({ { TEXT("X"),TEXT("FRENA   /   PONTE IN ALLINEAMENTO") } },SW*.5f,RowY,.52f*U); }
+				if (Shuttle->IsDeckBusy()) { KeyHints({ { TEXT("X"),TEXT("ANNULLA L'ATTERRAGGIO") } },SW*.5f,RowY,.52f*U); }
+				else { KeyHints({ { TEXT("F"),Friend ? TEXT("ATTERRA SULLA PISTA") : TEXT("ATTERRA E ABBORDA") }, { TEXT("X"),TEXT("FRENA") } },SW*.5f,RowY,.58f*U); }
 			}
 			else if (!Battle || Battle->LocalThreats==0)
 			{

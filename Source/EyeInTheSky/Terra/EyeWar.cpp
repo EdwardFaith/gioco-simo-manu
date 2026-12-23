@@ -112,6 +112,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	else { ClientStory(Dt); }   // (Claude di Manu) la memoria in due
 	UpdateBarracks(Dt, Me);
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
+	UpdateSiegeLights(Me);  // (Claude di Manu) l'assalto: la luce sui bersagli
+	static const bool bAssalto = FParse::Param(FCommandLine::Get(), TEXT("EyeAssaltoTest"));
+	if (bAssalto && Me) { AssaultTest(Dt, Me); }
 	UpdateNews(Me);
 	UpdateGeneral(Dt, Me);
 	UpdateTest(Dt, Me);
@@ -137,8 +140,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bPasso = FParse::Param(FCommandLine::Get(), TEXT("EyePassoTest"));
 	if (bPasso && Me) { extern void EyePassoTest(UObject*, AEyeSurvivor*, float); EyePassoTest(this, Me, Dt); }
 	if (bBodyTest && Me) { extern void EyeBodiesTest(UObject*, AEyeSurvivor*, float); EyeBodiesTest(this, Me, Dt); }
-	static const bool bDeckTest = FParse::Param(FCommandLine::Get(), TEXT("EyePonteTest"));
-	if (bDeckTest && Me) { extern void EyeDeckTest(UObject*, AEyeSurvivor*, float); EyeDeckTest(this, Me, Dt); }
+	static const bool bGiro = FParse::Param(FCommandLine::Get(), TEXT("EyeGiroTest"));   // (Claude di Manu) si atterra e si gira a piedi un incrociatore
+	if (bGiro && Me) { extern void EyeCruiserTour(UObject*, AEyeSurvivor*, float); EyeCruiserTour(this, Me, Dt); }
 	static const bool bCityTour = FParse::Param(FCommandLine::Get(), TEXT("EyeCityTour"));
 	if (bCityTour && Me) { extern void EyeCityTour(UObject*, AEyeSurvivor*, float); EyeCityTour(this, Me, Dt); }   // le citta' infinite (Terra/EyeCityTour.cpp)
 	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice

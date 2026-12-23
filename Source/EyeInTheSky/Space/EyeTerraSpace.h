@@ -75,6 +75,10 @@ public:
 	static float SpeedScale(const UObject* Ctx);
 	/** In plancia, nello spazio, Q/E sono le bordate: il corpo non le usa per poteri e calci. */
 	static bool OwnsHelmKeys(const AEyeSurvivor* S);
+	/** (Claude di Manu) sei a una postazione di un incrociatore (capsula, infermeria, armeria, sbarco, timone) o accanto alla
+	 *  navetta posata: F e' suo, non del compagno che ti sta davanti. */
+	static bool OwnsUseKey(const AEyeSurvivor* S);
+	friend void EyeSpacePhotos(AEyeTerraSpace* S, float Dt);   // la prova -EyeFotoSpazio (Space/EyeSpacePhotos.cpp)
 	/** Stai usando a mano un cannone della nave-casa? (niente passi, niente spari col fucile) */
 	static bool IsManning(const AEyeSurvivor* S);
 	/** Se i piedi sono sul ponte di una nave pirata: la sua cornice (OutOffset, OutCells). */
@@ -174,8 +178,10 @@ private:
 	float AtmoFxTimer = 0.f;
 	float AtmoMsgTime = -100.f;
 	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetBodies;   // SISTEMA: sfere lisce fatte dal gioco
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetHalos;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlanetRings;
+	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetHalos;   // il guscio d'aria (M_PianetaAria)
+	UPROPERTY() TArray<TObjectPtr<class UProceduralMeshComponent>> PlanetRings;   // gli anelli (M_Anelli)
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> HaloMids;
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> RingMids;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
 	TArray<FPlanetMark> Marks;
 	int32 AimedPlanet = -1;
@@ -191,12 +197,9 @@ private:
 	void UpdateStation(const FVector& Cam);
 	void LandOnStation(AEyeSurvivor* P, class AEyeWingShip* Wing);
 	void UpdateStationTest(float Dt);   // -EyeStationTest
-	/** (Claude di Simo) LE CORAZZATE ESPLORABILI: entri nell'hangar della corazzata Cap di Terra/EyeSkyWar (l'interno nasce qui). */
-	bool BoardCapital(AEyeSurvivor* P, class AEyeWingShip* Wing, int32 Cap);
 	/** (Claude di Manu) La sovrastruttura sul dorso dell'incrociatore (nasce se lo scafo e' fermo e dritto). */
 	class AEyeSpacePirateShip* EnsureCapitalDeck(int32 Cap);
 	void UpdateCapitalDecks(float Dt);
-	void UpdateCapitalTest(float Dt);   // -EyeCapitalTest
 	UPROPERTY() TObjectPtr<class AEyeSpaceStation> Station;
 	int32 StationPlanet = -1;
 	bool bOnStation = false;

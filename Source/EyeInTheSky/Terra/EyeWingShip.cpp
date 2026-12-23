@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Space/EyeSpacePirates.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
 #include "Core/EyeAssets.h"
@@ -347,6 +348,7 @@ void AEyeWingShip::TickRemote(float Dt)
 	}
 	if (Engine) { Engine->SetIntensity(FMath::Clamp(FVector(NetLast.Vel).Size() / 4500.f, 0.f, 1.f) * 60000.f); }
 	ApplyTransform();
+	StampRemote(Dt);
 }
 
 void AEyeWingShip::TickLocal(float Dt)
@@ -358,6 +360,7 @@ void AEyeWingShip::TickLocal(float Dt)
 	// (Claude di Simo) lo scudo si ricarica 4 s dopo l'ultimo colpo
 	if (ShieldDelay > 0.f) { ShieldDelay -= Dt; } else if (Shield < 100.f) { Shield = FMath::Min(100.f, Shield + 10.f * Dt); }
 	if (bFalling) { UpdateFall(Dt); return; }
+	if (UpdateDeck(Dt, Me)) { return; }   // (Claude di Manu) sulla pista di un incrociatore
 	if (HangarPhase >= 0) { UpdateHangar(Dt, Me); return; }   // (Claude di Manu) esce o rientra dal portellone
 	FVector C; FQuat Q;
 	if (Dock >= 0)
@@ -537,14 +540,15 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
     {
         AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
         AlignWait-=Dt;
-        if (!Fleet || AlignWait<=0 || Fleet->FindCapitalNear(Pos,15000.f)!=AlignCap || Hit(EKeys::X))
+        if (!Fleet || AlignWait<=0 || Fleet->FindCapitalNear(Pos,60000.f)!=AlignCap || Hit(EKeys::X))
         {
             AlignCap=INDEX_NONE;
             Me->ShowMessage(TEXT("Avvicinamento interrotto"),1.8f);
         }
         else
         {
-            if (Fleet->IsDeckReady(AlignCap)) { AlignCap=INDEX_NONE; StandUp(Me); }
+            StartDeckLanding(AlignCap, Me);   // (il ponte nasce appena lo scafo e' dritto: Space/EyeTerraSpace)
+            Me->Teleport(LocalToWorld(HelmLocal()));
             return;
         }
     }
@@ -838,6 +842,12 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	bComing = false;
 	Pilot = By;
 	Tags.Remove(TEXT("DeckParked")); AlignCap=INDEX_NONE; PilotTime = 0.f;
+	if (DeckPhase == 2)
+	{
+		// (Claude di Manu) riparte dalla pista: i suoi blocchi non sono piu' del ponte
+		if (AEyeSpacePirateShip* D = AEyeSpacePirateShip::OfCapital(this, DeckCap)) { D->UnstampShip(this); DeckPhase = 3; DeckT = 0.f; }
+		else { LeaveDeck(); }
+	}
 	Throttle = 0.f;
 	TakeOff();   // se era posata, i blocchi tornano nave
 	By->CloseMenu();
@@ -849,9 +859,22 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	SendNet(0.f, true);
 }
 
+void AEyeWingShip::StandUpPublic(AEyeSurvivor* By)
+{
+	if (!By || !bPiloted || Pilot.Get() != By) { return; }
+	bPiloted = false;
+	bHyper = false;
+	Throttle = 0.f;
+	Pilot.Reset();
+	By->SetRiding(false);
+	SendNet(0.f, true);
+}
+
 void AEyeWingShip::StandUp(AEyeSurvivor* By)
 {
 	if (!By) { return; }
+	// (Claude di Manu) vicino a un incrociatore si atterra sulla sua pista
+	if (const AEyeSkyWar* DS = AEyeSkyWar::Get(this); DS && DeckPhase == 0) { if (const int32 Cap = DS->FindCapitalNear(Pos, 45000.f); Cap >= 0) { StartLanding(By); return; } }
 	// (Edward) accanto a una nave pirata: F = arpione e arrembaggio; la navetta resta li' ad aspettare
 	if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
 	{
@@ -1129,15 +1152,14 @@ void AEyeWingShip::StartLanding(AEyeSurvivor* By)
     if (By)
     {
         AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
-        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,15000.f) : INDEX_NONE;
+        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,45000.f) : INDEX_NONE;   // (Claude di Manu) da 450 m la manovra la fa lei
         if (Cap>=0)
         {
             Throttle=0.f; Vel=FVector::ZeroVector; bAutopilot=false; bHyper=false;
-            if (Fleet->IsDeckReady(Cap)) { StandUp(By); }
-            else
+            if (!StartDeckLanding(Cap,By))
             {
-                AlignCap=Cap; AlignWait=15.f;
-                By->ShowMessage(TEXT("Allineamento al ponte   |   [X] Annulla"),4.f,true);
+                AlignCap=Cap; AlignWait=20.f;
+                By->ShowMessage(TEXT("L'INCROCIATORE SI RADDRIZZA PER FARTI ATTERRARE   |   [X] ANNULLA"),4.f,true);
             }
             return;
         }

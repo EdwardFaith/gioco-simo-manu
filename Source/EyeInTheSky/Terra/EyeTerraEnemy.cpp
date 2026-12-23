@@ -2233,7 +2233,8 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
         FlinchTime=FMath::Max(0.f,FlinchTime-Frame);
         DownTime=FMath::Max(0.f,DownTime-Frame);
         FireTimer-=Frame; TargetTimer-=Frame;
-        const FVector Origin=Ship->DeckPoint(Post.X,Post.Y);
+        const int32 Level=int32(Post.Z);   // (Claude di Manu) il livello dell'incrociatore dove sta di guardia
+        const FVector Origin=Ship->DeckPoint(Post.X,Post.Y,Level);
         const FVector SightOrigin=Origin+FVector(0,0,143);
         auto Visible=[&](AEyeSurvivor* S)
         {
@@ -2280,10 +2281,10 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
         if (DownTime<=0 && FlinchTime<=0 && FVector::Dist2D(Goal,Post)>.22f)
         {
             const FVector Next=Post+Step;
-            if (Ship->IsWalkable(Next.X,Next.Y) && Ship->IsWalkable(Next.X+.55*Direction.X,Next.Y+.55*Direction.Y))
+            if (Ship->IsWalkable(Next.X,Next.Y,Level) && Ship->IsWalkable(Next.X+.55*Direction.X,Next.Y+.55*Direction.Y,Level))
             { Post=Next; }
         }
-        const FVector Feet=Ship->DeckPoint(Post.X,Post.Y);
+        const FVector Feet=Ship->DeckPoint(Post.X,Post.Y,Level);
         Vel=(Feet-Origin)/FMath::Max(.001f,Frame);
         const FVector Look=Threat?LastSeen-Feet:Vel;
         if (Look.SizeSquared2D()>1) { Yaw=FMath::FixedTurn(Yaw,Look.Rotation().Yaw,300.f*Frame); }

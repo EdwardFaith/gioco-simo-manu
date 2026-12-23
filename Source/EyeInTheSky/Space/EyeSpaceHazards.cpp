@@ -1,4 +1,5 @@
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSkyCraft.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeTerraBase.h"
@@ -394,6 +395,7 @@ void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
 	bRocksDirty = false;
 	Rocks.Reset();
 	TArray<FTransform> X;
+	const AEyeSkyWar* Fleet = AEyeSkyWar::Get(this);
 	for (int32 dz = -Reach; dz <= Reach; ++dz)
 	for (int32 dy = -Reach; dy <= Reach; ++dy)
 	for (int32 dx = -Reach; dx <= Reach; ++dx)
@@ -417,6 +419,7 @@ void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
 			const FRotator Rot(R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f), R.FRandRange(0.f, 360.f));
 			const FVector Sc = FVector(R.FRandRange(0.8f, 1.2f), R.FRandRange(0.7f, 1.1f), R.FRandRange(0.6f, 1.f)) * (Rad / 50.f);
 			if (Broken.Contains(Key)) { continue; }
+			if (Fleet && Fleet->FindCapitalNear(P, 34000.f + Rad) >= 0) { continue; }   // (Claude di Manu) niente sassi dentro gli incrociatori
 			Rocks.Add({ P, Rad, Key });
 			X.Add(FTransform(Rot, P, Sc));
 		}

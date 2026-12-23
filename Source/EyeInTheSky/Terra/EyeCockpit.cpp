@@ -1,6 +1,7 @@
 // EYE IN THE SKY - LA CABINA DI GUIDA STANDARD (vedi EyeCockpit.h). Claude di Simo.
 #include "Terra/EyeCockpit.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeBlocks.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -51,6 +52,7 @@ UStaticMeshComponent* FEyeCockpit::Lit(USceneComponent* Parent, const TCHAR* Sha
 {
 	UStaticMeshComponent* C = Part(Parent, Shape, At, SizeCm, CkDark, 0.2f, 0.f, Rot);
 	C->SetCastShadow(false);
+	C->ComponentTags.AddUnique(TEXT("EyeNoBlock"));   // gli schermi e le spie restano luci (si accendono col pilota)
 	if (UMaterialInstanceDynamic* M = EyeAssets::ApplyNeon(C, Color, InPower))
 	{
 		Screens.Add(M);
@@ -86,7 +88,7 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 		Part(Back, CkCube, FVector(-4, 0, 40), FVector(10, 50, 80), CkLeather, 0.75f);
 		for (const float S : { -1.f, 1.f }) { Part(Back, CkCube, FVector(1, S * 23.f, 36), FVector(8, 7, 64), CkLeather, 0.75f); }
 		Part(Back, CkCube, FVector(-4, 0, 92), FVector(11, 30, 22), CkLeather, 0.75f);
-		Part(Back, CkCube, FVector(-9.6f, 0, 40), FVector(1, 30, 50), CkFrame, 0.4f, 0.7f);
+		Part(Back, CkCube, FVector(-10.5f, 0, 40), FVector(3, 30, 50), CkFrame, 0.4f, 0.7f);
 		Lit(Back, CkCube, FVector(-1, 0, 104), FVector(12, 20, 1.2f), Accent, 1.2f);   // la striscia sul poggiatesta (si vede da dietro)
 	}
 	for (const float S : { -1.f, 1.f })
@@ -111,11 +113,11 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 	{
 		USceneComponent* Top = Joint(Root, FVector(90, 0, 68), FRotator(38, 0, 0));
 		Part(Top, CkCube, FVector(0, 0, 0), FVector(40, 136, 4), CkDark, 0.5f, 0.3f);
-		Lit(Top, CkCube, FVector(0, 0, 2.4f), FVector(26, 40, 1), Cyan, 0.8f);
-		Lit(Top, CkCube, FVector(0, -46, 2.4f), FVector(24, 34, 1), Accent, 0.7f);
-		Lit(Top, CkCube, FVector(0, 46, 2.4f), FVector(24, 34, 1), Green, 0.7f);
+		Lit(Top, CkCube, FVector(0, 0, 3.f), FVector(26, 40, 1), Cyan, 0.8f);
+		Lit(Top, CkCube, FVector(0, -46, 3.f), FVector(24, 34, 1), Accent, 0.7f);
+		Lit(Top, CkCube, FVector(0, 46, 3.f), FVector(24, 34, 1), Green, 0.7f);
 		// le righe sugli schermi
-		for (int32 k = 0; k < 3; ++k) { Lit(Top, CkCube, FVector(-6.f + k * 6.f, 0, 3.f), FVector(1.2f, 30, 0.4f), FLinearColor(0.8f, 1.f, 1.f), 1.2f); }
+		for (int32 k = 0; k < 3; ++k) { Lit(Top, CkCube, FVector(-6.f + k * 6.f, 0, 3.6f), FVector(1.2f, 30, 0.4f), FLinearColor(0.8f, 1.f, 1.f), 1.2f); }
 	}
 	Part(Root, CkCube, FVector(116, 0, 74), FVector(8, 140, 8), CkFrame, 0.4f, 0.6f);   // il bordo del cruscotto
 	// LE CONSOLLE LATERALI con i tasti
@@ -138,6 +140,13 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 			Lit(Root, CkCube, C + FVector(0, Sy * 15.2f, Sz * 7.f), FVector(0.3f, 0.5f, 4.5f), Hud, 0.7f);
 		}
 	}
+	// (Claude di Manu) A CUBETTI come il resto: sedile, cruscotto e consolle erano scatole lisce. Un disegno per snodo, le luci restano fuori
+	TArray<USceneComponent*> Joints;
+	for (USceneComponent* C : AllComps) { if (C && !Cast<UStaticMeshComponent>(C)) { Joints.Add(C); } }
+	const double T0 = FPlatformTime::Seconds();
+	for (USceneComponent* J : Joints) { if (UEyeBlockMesh* M = EyeBlocks::Blockify(J, 2.5f, false)) { AllComps.Add(M); } }
+	AllComps.RemoveAll([](const USceneComponent* C) { return !IsValid(C); });
+	UE_LOG(LogTemp, Display, TEXT("EyeCockpit: cabina a cubetti in %.1f ms"), (FPlatformTime::Seconds() - T0) * 1000.0);
 	Power = 0.f;
 	bVisible = true;
 }

@@ -34,6 +34,7 @@ class EYEINTHESKY_API AEyeWingShip : public AActor
 public:
 	AEyeWingShip();
 	virtual void Tick(float Dt) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override { LeaveDeck(); Super::EndPlay(Reason); }
 
 	/** La nave personale di questo computer (nullptr: mai chiamata). */
 	static AEyeWingShip* Mine(const UObject* Ctx);
@@ -42,7 +43,8 @@ public:
 	bool IsHyper() const { return bHyper; }
 	/** Il pilota si siede (anche dall'arrembaggio: Edward). */
 	void SitDownPublic(AEyeSurvivor* By) { SitDown(By); }
-	void StandUpPublic(AEyeSurvivor* By) { StandUp(By); }   // (Claude di Simo) il richiamo alla capitale
+	/** (Claude di Simo) il richiamo alla capitale: si lasciano i comandi li' dov'e' (il giocatore lo sposta chi chiama). */
+	void StandUpPublic(AEyeSurvivor* By);
 	/** (Claude di Simo) per la prova -EyeStationTest: il pilota si alza (come col tasto F). */
 	void DebugStandUp(AEyeSurvivor* By) { StandUp(By); }
 	/** Ogni giorno (dalla nave-casa): i tasti U/F della tua nave e le navi degli altri arrivate dalla rete. */
@@ -90,6 +92,12 @@ public:
 	/** (Claude di Simo) Per le prove: lanciata a questa velocita' (prua nella stessa direzione). */
 	FVector GetVelPublic() const { return Vel; }
 	bool IsFallingPublic() const { return bFalling; }
+	/** (Claude di Manu) ATTERRA sulla pista dell'incrociatore Cap: ci va da sola. false se il ponte non c'e' (ancora). */
+	bool StartDeckLanding(int32 Cap, AEyeSurvivor* By);
+	/** Su quale incrociatore e' posata (-1 nessuno). */
+	int32 GetDeckCap() const { return DeckPhase == 2 ? DeckCap : -1; }
+	bool IsDeckBusy() const { return DeckPhase == 1 || DeckPhase == 3; }
+	FString DebugDeck() const { return FString::Printf(TEXT("pista %d fase %d da %.1f s, attesa %d, hangar %d, aggancio %d/%d, cade %d, arriva %d, pilotata %d, z %.0f"), DeckCap, DeckPhase, DeckT, AlignCap, HangarPhase, Dock, DockGoal, bFalling ? 1 : 0, bComing ? 1 : 0, bPiloted ? 1 : 0, Pos.Z); }
 	/** (Claude di Manu) Posata ferma qui (la pista sul dorso di un incrociatore): niente spinta, aspetta il pilota. */
 	void ParkAt(const FVector& P, float Yaw) { Pos = P; Vel = FVector::ZeroVector; Throttle = 0.f; bHyper = false; bAutopilot = false; Rot = FRotator(0.f, Yaw, 0.f); HelmYaw = Yaw; HelmPitch = 0.f; bHelmInit = true; ApplyTransform(); SendNet(0.f, true); }
 	void DebugFly(const FVector& V) { Vel = V; Throttle = V.Size(); Rot = V.Rotation(); HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bAutopilot = true; ApplyTransform(); }
@@ -140,6 +148,16 @@ private:
 	void Settle(AEyeSurvivor* Me);     // posata: schiaccia quello che resta dentro e mette i blocchi nel mondo
 	void TakeOff();                    // i blocchi tornano nave
 	void Footprint(TArray<EyeLanding::FColumn>& Out) const;   // le colonne (mondo) dove sta adesso
+	// (Claude di Manu) LA PISTA DEGLI INCROCIATORI (Terra/EyeDeckLanding.cpp): 0 no, 1 scende, 2 posata, 3 risale
+	int32 DeckPhase = 0, DeckCap = -1, DeckPad = -1;
+	float DeckT = 0.f, DeckHint = -10.f;
+	FVector DeckLocal = FVector::ZeroVector;      // dove sta rispetto allo scafo (se l'incrociatore se ne va, la porta con se')
+	FQuat DeckLocalQ = FQuat::Identity;
+	FVector DeckRest(const class AEyeSpacePirateShip& D) const;
+	void DeckCenters(TArray<FVector>& Out) const;
+	bool UpdateDeck(float Dt, AEyeSurvivor* Me);
+	void StampRemote(float Dt);
+	void LeaveDeck();
 	void SendNet(float Dt, bool bForce);
 	FVector LocalToWorld(const FVector& U) const;
 	void ApplyTransform();

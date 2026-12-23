@@ -323,7 +323,7 @@ int32 AEyeTerraDirector::GetFilter()
 {
 	if (GEyeFilter < 0)
 	{
-		GEyeFilter = 1;
+		GEyeFilter = 0;   // (Claude di Manu) si parte PULITO: le strisce del codice sui muri sembravano texture rotte. F8 per accenderlo
 		if (!FParse::Value(FCommandLine::Get(), TEXT("EyeFiltro="), GEyeFilter)) { if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Filtro"), GEyeFilter, GGameUserSettingsIni); } }
 		GEyeFilter = FMath::Clamp(GEyeFilter, 0, NumFilters - 1);
 	}
@@ -503,7 +503,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const bool bRusty = AirPl == 1 || AirPl == 6 || AirPl == 10;   // Ruggine, Brace, Forgia restano color fuoco
 			Atmosphere->SetMieScattering(AirSt == 1 ? FLinearColor(0.80f, 0.82f, 0.86f) : (AirSt == 2 ? FLinearColor(0.62f, 0.86f, 0.70f) : (bRusty ? FLinearColor(0.9f, 0.72f, 0.5f) : FLinearColor(0.74f, 0.80f, 0.88f))));
 			Atmosphere->SetMieAbsorption(AirSt == 1 ? FLinearColor(0.4f, 0.4f, 0.42f) : (bRusty ? FLinearColor(0.5f, 0.6f, 0.8f) : FLinearColor(0.5f, 0.5f, 0.5f)));
-			Atmosphere->SetMieScatteringScale(AirSt == 1 ? 0.006f : 0.012f);
+			// (Claude di Manu) nello spazio niente polvere nell'aria: verso il sole velava di marrone il nero e i pianeti
+			Atmosphere->SetMieScatteringScale((AirSt == 1 ? 0.006f : 0.012f) * FMath::Square(1.f - AEyeTerraSpace::SpaceAlpha(this)));
 			Atmosphere->SetOtherAbsorption(bRusty ? FLinearColor(0.2f, 0.4f, 0.9f) : (AirSt == 2 ? FLinearColor(0.7f, 0.25f, 0.6f) : FLinearColor(0.35f, 0.35f, 0.3f)));
 			// e la pellicola: ombre e luci della civilta' (prima luci color brace dappertutto)
 			FPostProcessSettings& Film = Post->Settings;
@@ -547,8 +548,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		}
 		else if (CityStyle(HzPl) == 2)   // i verdi: miasma scuro, non fosforescente
 		{
+			// (Claude di Manu) verde come il cielo che c'e' dietro: era marrone, e le torri lontane sembravano sagome senza texture
 			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 1.05f, Hl, Hl * 0.6f), 0.45f) * 0.6f;
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.62f, Hl * 1.12f, Hl * 0.74f), 0.6f) * 0.62f;
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
 		UpdateFilter(Player);

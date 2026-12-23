@@ -588,6 +588,22 @@ private:
 	FVector ShipVel = FVector::ZeroVector;
 	FVector AutoDir = FVector::ZeroVector;
 	FIntVector ShipMin = FIntVector::ZeroValue, ShipMax = FIntVector::ZeroValue;
+	// (Claude di Manu) LA PISTA DEGLI INCROCIATORI (Terra/EyeDeckLanding.cpp): 0 no, 1 scende, 2 posata, 3 risale
+	int32 PadPhase = 0, PadCap = -1, PadCells = 0;
+	float PadT = 0.f, PadHint = -10.f, PadSync = 0.f, PadRelYaw = 0.f;
+	FVector PadLocal = FVector::ZeroVector;
+	TWeakObjectPtr<class AEyeSpacePirateShip> PadStamp;
+	FVector PadOffset(const class AEyeSpacePirateShip& D, float Yaw) const;
+	bool UpdatePad(float Dt, class AEyeSurvivor* R);
+	void SyncPad(float Dt);
+	void LeavePad();
+public:
+	/** La nave-casa atterra sulla pista dell'incrociatore Cap (il ponte c'e' gia'). */
+	bool LandOnDeck(int32 Cap, class AEyeSurvivor* By);
+	/** Posata su una pista: i suoi blocchi sono nella griglia del ponte (si cammina in quella). */
+	bool IsOnPad() const { return PadStamp.IsValid(); }
+	int32 GetPadPhase() const { return PadPhase; }
+private:
 	TMap<FIntVector, uint8> ShipCells;          // i blocchi della nave, dove erano al decollo
 	float SpaceTimer = 0.f;
 

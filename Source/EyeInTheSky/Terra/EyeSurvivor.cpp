@@ -1051,6 +1051,32 @@ void AEyeSurvivor::BeginPlay()
 	DecideNetRole();
 }
 
+bool AEyeSurvivor::PodToGround()
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W) { return false; }
+	const FVector P = GetActorLocation();
+	for (int32 Ring = 0; Ring <= 150; ++Ring)
+	{
+		const double Rad = Ring * 3000.0;
+		for (int32 a = 0; a < (Ring == 0 ? 1 : 16); ++a)
+		{
+			const double Ang = (a + (Ring % 2) * 0.5) * (2.0 * PI / 16.0);
+			const FVector Q = P + FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.0);
+			if (EyeTerra::PlanetAtWorld(Q.X) != EyeTerra::PlanetAtWorld(P.X)) { continue; }
+			const int32 H = W->GetGen().Sample(FMath::FloorToInt(Q.X / EyeTerra::VoxelSize), FMath::FloorToInt(Q.Y / EyeTerra::VoxelSize)).Height;
+			if (H <= EyeTerra::WaterLevel + 2) { continue; }
+			// si parte 60 m sopra il suolo: il terreno fa in tempo a caricarsi mentre si scende
+			Teleport(FVector(Q.X, Q.Y, (H + 1) * EyeTerra::VoxelSize + 6000.0));
+			SetView(Yaw, -35.f);
+			bPodFall = true;
+			bDiving = false;
+			return true;
+		}
+	}
+	return false;
+}
+
 void AEyeSurvivor::Teleport(const FVector& Feet)
 {
 	SetActorLocation(Feet);
@@ -1743,8 +1769,11 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	// a bordo della nave-casa in volo: si cammina nelle sue stanze (le coordinate sono quelle del decollo)
 	FVector ShipOff = FVector::ZeroVector;
 	AEyeTerraBase* ShipBase = AEyeTerraBase::Get(this);
-	bool bShipFrame = ShipBase && ShipBase->IsAboard(Feet, ShipOff);
+	// (Claude di Manu) posata sulla pista di un incrociatore, la nave-casa e' nella griglia del ponte: comanda quella
+	const bool bPad = ShipBase && ShipBase->IsOnPad();
 	const TMap<FIntVector, uint8>* SpaceDeck = nullptr;   // SPAZIO: il ponte di una nave pirata abbordata
+	bool bShipFrame = bPad && AEyeTerraSpace::FindDeck(this, Feet, ShipOff, SpaceDeck);
+	if (!bShipFrame) { bShipFrame = ShipBase && ShipBase->IsAboard(Feet, ShipOff); }
 	if (!bShipFrame) { bShipFrame = AEyeTerraSpace::FindDeck(this, Feet, ShipOff, SpaceDeck); }
 	const bool bHomeFrame = bShipFrame && !SpaceDeck;   // la nave-casa gira: si cammina nelle sue coordinate
 	// solo l'imbardata: dentro la nave la gravita' tira verso il SUO pavimento, anche quando punta in su
@@ -1992,6 +2021,11 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		if (bGround) { bDiving = false; }
 	}
 	Vel.Z = FMath::Max(Vel.Z, bInWater ? -500.f : -5000.f);
+	if (bPodFall)   // (Claude di Manu) la capsula: scende frenando, non ci si fa male
+	{
+		Vel.Z = FMath::Max(Vel.Z, -900.f);
+		if (bGround || bInWater) { bPodFall = false; }
+	}
 	FallSpeed = Vel.Z;
 
 	const FVector Half(Radius, Radius, Height);

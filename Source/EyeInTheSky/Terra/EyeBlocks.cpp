@@ -262,6 +262,21 @@ void UEyeBlockMesh::RebuildDirty()
 	}
 }
 
+void UEyeBlockMesh::Take(const TArray<FIntVector>& What, TMap<FIntVector, FCell>& Out)
+{
+	for (const FIntVector& C : What)
+	{
+		if (const FCell* F = Cells.Find(C)) { Out.Add(C, *F); Cells.Remove(C); Touch(C); }
+	}
+	RebuildDirty();
+}
+
+void UEyeBlockMesh::Give(const TMap<FIntVector, FCell>& What)
+{
+	for (const TPair<FIntVector, FCell>& It : What) { if (!Cells.Contains(It.Key)) { Cells.Add(It.Key, It.Value); Touch(It.Key); } }
+	RebuildDirty();
+}
+
 void UEyeBlockMesh::RebuildSoon()
 {
 	if (bStale) { return; }

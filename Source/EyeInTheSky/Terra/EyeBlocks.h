@@ -45,6 +45,9 @@ public:
 	float CellTough() const { return FMath::Max(40.f, PieceSize() * 1.8f); }
 	/** Rifa' la mesh al prossimo giro (una rosa di pallini: una volta sola, non una per pallino). */
 	void RebuildSoon();
+	/** (Claude di Manu) Toglie (Out li tiene) e rimette dei cubetti: si rifanno solo i tasselli toccati. */
+	void Take(const TArray<FIntVector>& What, TMap<FIntVector, FCell>& Out);
+	void Give(const TMap<FIntVector, FCell>& What);
 	/** Tutti i colori un po' piu' scuri e bruciati (il relitto). */
 	void Scorch(float Amount);
 	int32 NumCells() const { return Cells.Num(); }

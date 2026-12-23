@@ -355,6 +355,8 @@ public:
 private:
 	/** In gioco: la citta' contesa, i suoi punti, l'ondata, i punti comando, la ruota del generale. */
 	void DrawWarGame(class AEyeSurvivor* P);
+	/** (Claude di Manu) L'assalto spiegato: i quattro passi, il bersaglio, la freccia (Terra/EyeSiegeGuide.cpp). Vero = l'ha disegnato. */
+	bool DrawSiegeGuide(class AEyeSurvivor* P);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);
 	/** Nella mappa: il pannello della GUERRA GALATTICA (pianeti, citta', offensive, ordini). Vero = occupa lo schermo. */

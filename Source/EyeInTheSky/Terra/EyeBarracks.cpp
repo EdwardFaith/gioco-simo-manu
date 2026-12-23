@@ -380,7 +380,8 @@ namespace
 	{
 		FPainter P;
 		P.M = M;
-		const FLinearColor Glow = SideColor(Style), Metal = FactionMetal(Style), Dark(0.03f, 0.03f, 0.035f);
+		// (Claude di Manu) quello dei predoni e' solo a cubetti: la luce azzurra come gli altri sotto assedio (Terra/EyeSiegeGuide.cpp)
+		const FLinearColor Glow = Style == 3 ? FLinearColor(0.12f, 0.6f, 1.f) : SideColor(Style), Metal = FactionMetal(Style), Dark(0.03f, 0.03f, 0.035f);
 		const float GE = bBroken ? 0.f : 2.5f;
 		P.Box(0, 0, 40, 320, 320, 80, Dark, 0.f, 3);
 		P.Box(0, 0, 110, 230, 230, 60, Metal, 0.f, 3);

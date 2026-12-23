@@ -3,6 +3,10 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeSurvivor.h"
+#include "Space/EyeDeckPlan.h"
+#include "Space/EyeSpacePirates.h"
+#include "Net/EyeNet.h"
 #include "Core/EyeAssets.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -382,6 +386,40 @@ void AEyeTerraFX::UpdateLights(float Dt)
 	}
 }
 
+// (Claude di Manu) AL CHIUSO: le luci dei lampi non fanno ombra e il fumo passa i muri, quindi una cannonata allo scafo imbiancava le stanze
+// di dentro e ci lasciava una nuvola. Con chi gioca al chiuso, quello che scoppia fuori resta fuori.
+void AEyeTerraFX::UpdateShelter(float Dt)
+{
+	ShelterT -= Dt;
+	if (ShelterT > 0.f) { return; }
+	ShelterT = 0.15f;
+	Shelter = nullptr;
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	if (!Me) { return; }
+	const FVector Feet = Me->GetActorLocation();
+	for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsCapital() || It->IsSinking() || !It->ContainsFeet(Feet) || It->LevelAt(Feet) >= FEyeDeckPlan::Roof) { continue; }
+		const FVector C = It->ToShip(Feet);
+		if (C.X > 0.f && C.X < FEyeDeckPlan::Len && C.Y > 0.f && C.Y < FEyeDeckPlan::Wid) { Shelter = *It; }
+		return;
+	}
+}
+
+float AEyeTerraFX::FromRooms(const FVector& Pos) const
+{
+	const FVector C = Shelter->ToShip(Pos);
+	const double Top = FEyeDeckPlan::Floor(FEyeDeckPlan::Roof) - 1.;
+	return 50.f * (float)FVector(FMath::Max3(-C.X, C.X - FEyeDeckPlan::Len, 0.), FMath::Max3(-C.Y, C.Y - FEyeDeckPlan::Wid, 0.), FMath::Max3(-C.Z, C.Z - Top, 0.)).Size();
+}
+
+bool AEyeTerraFX::ShutOut(const FVector& Pos, float Reach) const
+{
+	if (!Shelter.IsValid()) { return false; }
+	const float Away = FromRooms(Pos);
+	return Away > 0.f && Away < Reach;
+}
+
 void AEyeTerraFX::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -389,6 +427,8 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	Time += Dt;
 	++FrameCount;
 	StainsThisFrame = 0;
+	UpdateShelter(Dt);
+	if (Shelter.IsValid()) { for (FEyeParticle& P : HazePool.Parts) { if (P.bAlive && P.Size.X > 700.f && FromRooms(P.Pos) < P.Size.X * 0.5f) { P.Life = 0.f; } } }   // la nuvola di fuori che si allarga
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
 	UpdatePool(Glow, GlowISM, Dt, World, AliveGlow);
@@ -527,6 +567,7 @@ void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, co
 
 void AEyeTerraFX::Smoke(const FVector& Pos, int32 Count, float Size, const FLinearColor& Color, float Life, float Rise)
 {
+	if (ShutOut(Pos, Size * 2.f + 300.f) || (Size > 450.f && Shelter.IsValid() && FromRooms(Pos) <= 0.f)) { return; }
 	// (Claude di Manu) ogni sbuffo e' una nuvola di cubetti pieni (Tools/build_smoke_material.py): ne bastano pochi, ben sparsi
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -581,6 +622,7 @@ void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
 
 void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 {
+	if (ShutOut(Pos, Radius * 2.5f) || (Radius > 450.f && Shelter.IsValid() && FromRooms(Pos) <= 0.f)) { return; }   // (lo scoppio di dentro e' piccolo)
 	// (Claude di Manu) LA PALLA DI FUOCO: sbuffi roventi che si gonfiano di scatto, salgono, si raffreddano e diventano fumo nero;
 	// attorno, cubetti accesi che schizzano via
 	for (int32 i = 0; i < 15; ++i)
@@ -659,6 +701,7 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 
 void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Intensity, float Radius, float Life)
 {
+	if (ShutOut(Pos, Radius)) { return; }
 	if (Lights.Num() == 0)
 	{
 		for (int32 i = 0; i < 10; ++i)
@@ -713,6 +756,85 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	P.Emissive = 25.f;
 	P.Flags = Fade;
 	Spawn(P, true);
+}
+
+void AEyeTerraFX::Lance(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 1.f) { return; }
+	const FVector Dir = D / Len;
+	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
+	auto WideAt = [&](const FVector& P) { return Width * FMath::Clamp(FVector::Dist(P, AshCenter) / 30000.f, 0.08f, 1.f); };
+	auto Indoors = [&](const FVector& P, float R) { return Shelter.IsValid() && FromRooms(P) < R; };   // (sparano da fuori: nelle stanze non passano)
+	// il filo: a pezzi, ognuno largo quanto basta per la sua distanza
+	const int32 Segs = FMath::Clamp(FMath::CeilToInt(Len / 2500.f), 3, 28);
+	const float Step = Len / Segs;
+	for (int32 i = 0; i < Segs; ++i)
+	{
+		const FVector A = From + Dir * Step * i, B = A + Dir * Step, Mid = (A + B) * 0.5f;
+		const float W = WideAt(FMath::ClosestPointOnSegment(AshCenter, A, B));
+		if (Indoors(A, W) || Indoors(Mid, W) || Indoors(B, W)) { continue; }
+		FEyeParticle P;
+		P.Pos = Mid;
+		P.Size = FVector(Step, W * 0.26f, W * 0.26f);
+		P.Rot = Q;
+		P.Life = Life;
+		P.Gravity = 0.f;
+		P.Color = FMath::Lerp(Color, FLinearColor::White, 0.3f);
+		P.Emissive = 5.f;
+		P.Flags = Fade;
+		Spawn(P, true);
+	}
+	// i cubetti in giro attorno al filo, che corrono verso il bersaglio
+	const int32 Num = FMath::Clamp(FMath::CeilToInt(Len / 900.f), 16, 72);
+	const float Turn = FMath::FRandRange(0.f, 2.f * PI);
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FVector At = From + D * ((i + FMath::FRand()) / Num);
+		const float W = WideAt(At);
+		if (Indoors(At, W)) { continue; }
+		const float Ang = Turn + i * 0.85f;
+		const FVector Out = Q.RotateVector(FVector(0.f, FMath::Cos(Ang), FMath::Sin(Ang)));
+		FEyeParticle P;
+		P.Pos = At + Out * W * 0.4f;
+		P.Vel = Dir * FMath::Min(9000.f, Len * 0.2f) + Out * W * 0.7f;
+		P.Size = FVector(W * FMath::FRandRange(0.09f, 0.22f));
+		P.Rot = Q;
+		P.Spin = FMath::VRand() * 5.f;
+		P.Life = Life * FMath::FRandRange(0.8f, 1.9f);
+		P.Gravity = 0.f;
+		P.Drag = 1.5f;
+		P.Color = Color;
+		P.Emissive = 3.f;
+		P.Flags = Fade | Shrink;
+		Spawn(P, true);
+	}
+}
+
+void AEyeTerraFX::Shell(const FVector& From, const FVector& To, const FLinearColor& Color, float Speed, float Width)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 1.f) { return; }
+	const FVector Dir = D / Len;
+	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
+	const float W = Width * FMath::Clamp(FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter) / 30000.f, 0.12f, 1.f);
+	for (int32 i = 0; i < 9; ++i)
+	{
+		const float Back = i == 0 ? 0.f : FMath::FRandRange(0.5f, 4.5f) * W;
+		FEyeParticle P;
+		P.Pos = From - Dir * Back + (i == 0 ? FVector::ZeroVector : Q.RotateVector(FVector(0.f, FMath::FRandRange(-0.4f, 0.4f), FMath::FRandRange(-0.4f, 0.4f)) * W));
+		P.Vel = Dir * Speed;
+		P.Size = FVector(i == 0 ? W * 0.7f : W * FMath::FRandRange(0.16f, 0.4f));
+		P.Rot = Q;
+		P.Spin = FMath::VRand() * 6.f;
+		P.Life = FMath::Max(0.02f, (Len + Back) / Speed);
+		P.Gravity = 0.f;
+		P.Color = i == 0 ? FMath::Lerp(Color, FLinearColor(1.f, 0.85f, 0.5f), 0.4f) : Color;
+		P.Emissive = i == 0 ? 7.f : 4.f;
+		Spawn(P, true);
+	}
 }
 
 void AEyeTerraFX::LightShards(const FVector& Pos, int32 Count, const FLinearColor& Color, float Speed)

@@ -79,7 +79,10 @@ public:
 private:
 	void Evaluate();
 
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> EyeBall;
+	UPROPERTY() TObjectPtr<class UProceduralMeshComponent> EyeBall;      // la stella-occhio (M_OcchioSole): sfera fitta, bordo tondo
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> EyeCorona;              // la corona attorno (M_OcchioCorona), un disco rivolto a te
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> EyeMat;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CoronaMat;
 
 	FVector SunDir = FVector(0.3f, 0.5f, 0.4f).GetSafeNormal();
 	FEyeSkyLook Look;

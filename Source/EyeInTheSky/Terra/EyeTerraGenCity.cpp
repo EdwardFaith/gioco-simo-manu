@@ -17,7 +17,7 @@ namespace EyeTerra
 	{
 		constexpr int32 LP = FGenerator::LotPitch;
 		constexpr int32 SW = FGenerator::StreetWidth;
-		constexpr int32 TallFrom = 36;   // sotto: padiglioni (oro) e cupole (verdi)
+		constexpr int32 TallFrom = TowerFrom;   // sotto: padiglioni (oro) e cupole (verdi)
 
 		FORCEINLINE float N2(float X, float Y) { return FMath::PerlinNoise2D(FVector2D(X, Y)); }
 		FORCEINLINE float N3(float X, float Y, float Z) { return FMath::PerlinNoise3D(FVector(X, Y, Z)); }
@@ -66,6 +66,8 @@ namespace EyeTerra
 			return Hb;
 		}
 	}
+
+	float TowerHalf(const FBuilding& B, int32 Zr) { return HalfAt(B, Zr); }
 
 	uint8 CityStyle(int32 Pl)
 	{

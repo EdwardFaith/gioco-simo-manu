@@ -9,6 +9,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeSkyWar.h"
+#include "Space/EyeDeckPlan.h"
 #include "Space/EyeSpacePirates.h"
 #include "EngineUtils.h"
 #include "Terra/EyeHorde.h"
@@ -51,69 +52,48 @@ namespace
 // ----------------------------------------------------------------------
 void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 {
-	// Percorso sul ponte. Le cinque sezioni seguono le paratie della nave.
+	// (Claude di Manu) A BORDO DI UN INCROCIATORE: a che piano sei, in che stanza, cosa fa F qui, e da che parte si esce
 	if (P && !P->IsInMenu() && !P->IsDead() && !P->IsRiding() && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
 	{
 		const AEyeSkyWar* Fleet = AEyeSkyWar::Get(this);
-		bool bOnDeck = false;
+		const FVector Feet = P->GetActorLocation();
 		if (Fleet)
-		{
-			for (int32 I=0;I<Fleet->NumCapitals();++I)
-			{
-				if (Fleet->HasDeck(I) && FVector::DistSquared(P->GetActorLocation(),Fleet->GetCapitalCenter(I))<FMath::Square(25000.f)) { bOnDeck=true; break; }
-			}
-		}
-		if (bOnDeck)
 		for (TActorIterator<AEyeSpacePirateShip> It(GetWorld()); It; ++It)
 		{
-			if (!It->IsCapital() || It->IsSinking() || It->IsBreached() || !It->ContainsFeet(P->GetActorLocation())) { continue; }
-			const FVector L = It->ToShip(P->GetActorLocation());
-			const int32 Idx = It->GetCapitalIndex();
+			if (!It->IsCapital() || It->IsSinking() || !It->ContainsFeet(Feet)) { continue; }
+			const int32 Idx = It->GetCapitalIndex(), Level = It->LevelAt(Feet), Station = It->ServiceAt(Feet);
 			const int32 Sent = Fleet->CargoSent(Idx);
-			const int32 Section = L.X < 29 ? 0 : L.X < 50 ? 1 : L.X < 70 ? 2 : L.X < 90 ? 3 : 4;
-			const bool bRoof = L.Z >= It->DeckZ + 8.5f;
 			const bool bSame = It->GetFaction() == P->GetFaction();
-			const TCHAR* Names[] = { TEXT("HANGAR"),TEXT("ALLOGGI"),TEXT("NUCLEO"),TEXT("MOTORI"),TEXT("PLANCIA") };
-			const TCHAR* Room = Names[Section];
-			if (Section == 1) { Room = L.Y > 18 ? TEXT("ARMERIA") : L.Y < 11 ? TEXT("CAMERATE") : TEXT("CROCEVIA"); }
-			if (Section == 3 && L.Y > 18) { Room = TEXT("MENSA"); }
-			FString Info;
-			const int32 Station=It->ServiceAt(P->GetActorLocation());
-			if (bRoof) { Info = TEXT("Scala alla H o a prua   /   F  Rientra"); }
-			else if (Station>=0)
+			FVector OutAt; FString OutText, Info;
+			if (Station >= 2) { Info = TEXT("[F]  CAPSULA: SCENDI A TERRA"); }
+			else if (It->IsBreached()) { Info = TEXT("IL REATTORE SALTA: CAPSULE A POPPA O PISTA"); }
+			else if (Station >= 0) { Info = !It->StationOnline(Station) ? TEXT("POSTAZIONE DISTRUTTA") : (Station == 0 ? TEXT("[F]  CURA  +35") : TEXT("[F]  MUNIZIONI PER L'ARMA IN MANO")); }
+			else if (It->AtDispatch(Feet))
 			{
-				Room = Station==0 ? TEXT("INFERMERIA") : TEXT("ARMERIA");
-				Info = !It->HasBlock(39,Station==0?4:25,1) ? TEXT("Postazione distrutta") :
-					(Station==0 ? TEXT("[F]  Cura  +35") : TEXT("[F]  Rifornisci l'arma"));
+				if (!bSame) { Info = TEXT("CONSOLLE NEMICA: BLOCCATA"); }
+				else if (!It->PanelOnline()) { Info = TEXT("CONSOLLE DISTRUTTA"); }
+				else if (Fleet->Dropping(Idx)) { Info = FString::Printf(TEXT("SBARCO IN CORSO   %d / 6"), Sent); }
+				else if (Sent >= 6) { Info = TEXT("STIVA VUOTA: TUTTI SBARCATI"); }
+				else { Info = FString::Printf(TEXT("[F]  SBARCA A TERRA   (%d FANTI, %d MEZZI)"), FMath::Max(0, 4 - Sent), int32(It->BayOnline(0)) + int32(It->BayOnline(1))); }
 			}
-			else if (Section == 0)
+			else if (Level == FEyeDeckPlan::Roof) { Info = TEXT("CHIOSCHI AZZURRI: LE SCALE   -   F ALLA NAVETTA: RIPARTI"); }
+			else if (It->WayOut(Feet, OutAt, OutText)) { Info = FString::Printf(TEXT("%s A %.0f M (SEGNALINO)"), *OutText, FVector::Dist2D(Feet, OutAt) / 100.f); }
+			else { Info = TEXT("ALL'APERTO: I PORTONI AZZURRI PORTANO DENTRO"); }
+			const float Unit = FMath::Min(U, Canvas->ClipX / 1180.f);
+			const float W0 = 560.f * Unit, Left = (Canvas->ClipX - W0) * 0.5f, TopY = 104.f * Unit;
+			const FLinearColor Signal = bSame ? FLinearColor(0.13f, 0.96f, 0.82f) : FLinearColor(1.f, 0.48f, 0.16f);
+			DrawRect(FLinearColor(0.004f, 0.015f, 0.029f, 0.86f), Left, TopY, W0, 78.f * Unit);
+			// i quattro piani, dal basso all'alto
+			for (int32 J = 0; J <= FEyeDeckPlan::Roof; ++J)
 			{
-				if (!bSame) { Info = TEXT("Terminale bloccato   /   F  Rientra"); }
-				else if (!It->PanelOnline()) { Info=TEXT("Console distrutta   /   F  Rientra"); }
-				else if (Fleet->Dropping(Idx)) { Info = FString::Printf(TEXT("Sbarco in corso    %d / 6"), Sent); }
-				else if (Sent >= 6) { Info = TEXT("Stiva esaurita   /   F fuori dalla console"); }
-				else if (It->AtDispatch(P->GetActorLocation())) { Info = TEXT("[F]  Sbarca truppe e mezzi"); }
-				else { Info = FString::Printf(TEXT("Console   %.0f m    /    %d fanti   %d mezzi"),
-					FVector::Dist(P->GetActorLocation(),It->DispatchPanel()) / 100.f, FMath::Max(0,4-Sent), int32(It->BayOnline(0))+int32(It->BayOnline(1))); }
+				const float X = Left + J * W0 * 0.25f;
+				const FLinearColor Ink = J == Level ? Signal : FLinearColor(0.42f, 0.55f, 0.62f);
+				DrawRect(Ink, X + 2.f * Unit, TopY, W0 * 0.25f - 4.f * Unit, (J == Level ? 5.f : 1.f) * Unit);
+				Text(FString::Printf(TEXT("%d  %s"), J, AEyeSpacePirateShip::LevelName(J)), X + W0 * 0.125f, TopY + 10.f * Unit, Ink, 0.39f * Unit, true);
 			}
-			else if (Section == 4) { Info = It->HelmOnline() ? TEXT("Scala laterale per la pista   /   Timone a prua") : TEXT("Timone distrutto   /   Scala per la pista"); }
-			else if (Section==1) { Info=TEXT("Croce verde  cure    /    Giallo  munizioni"); }
-			else { Info = TEXT("Ciano  via tecnica    /    Giallo  via armeria"); }
-			const float Unit = FMath::Min(U,Canvas->ClipX / 1180.f);
-			const float Left = (Canvas->ClipX - 580.f*Unit)*0.5f, TopY = 112.f*Unit;
-			const FLinearColor Signal = bSame ? FLinearColor(0.13f,0.96f,0.82f) : FLinearColor(1.f,0.48f,0.16f);
-			DrawRect(FLinearColor(0.004f,0.015f,0.029f,0.9f),Left,TopY,580.f*Unit,83.f*Unit);
-			for (int32 J=0; J<5; ++J)
-			{
-				const float X = Left + J*116.f*Unit;
-				const FLinearColor Ink = J == Section ? Signal : FLinearColor(0.56f,0.72f,0.79f);
-				DrawRect(Ink,X,TopY,112.f*Unit,(J == Section ? 5.f : 1.f)*Unit);
-				Text(Names[J],X+56.f*Unit,TopY+10.f*Unit,Ink,0.39f*Unit,true);
-			}
-			const FString Caption = FString(bRoof ? TEXT("PISTA") : Room) + TEXT("   /   ") + Info;
-			const float Size = 0.48f*Unit;
-			Text(Caption,Canvas->ClipX*0.5f,TopY+43.f*Unit,FLinearColor::White,
-				Size*FMath::Min(1.f,552.f*Unit/FMath::Max(1.f,TextWidth(Caption,Size))),true);
+			const FString Caption = FString(It->RoomName(Feet)) + TEXT("   -   ") + Info;
+			const float Size = 0.46f * Unit;
+			Text(Caption, Canvas->ClipX * 0.5f, TopY + 41.f * Unit, FLinearColor::White, Size * FMath::Min(1.f, (W0 - 24.f * Unit) / FMath::Max(1.f, TextWidth(Caption, Size))), true);
 			break;
 		}
 	}
@@ -130,7 +110,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				if (Sc.Z <= 0.f || Sc.X < 0.f || Sc.Y < 0.f || Sc.X > Canvas->ClipX || Sc.Y > Canvas->ClipY) { continue; }
 				const FLinearColor DC(0.3f, 0.9f, 1.f, 0.95f);
 				DrawRect(DC, Sc.X - 5.f * U, Sc.Y - 5.f * U, 10.f * U, 10.f * U);
-				Text(FString::Printf(TEXT("%s  %.0f m"), E.Name, FVector::Dist(P->GetActorLocation(), E.At) / 100.f), Sc.X, Sc.Y - 26.f * U, DC, 0.45f * U, true);
+				Text(FString::Printf(TEXT("%s  %.0f m"), *E.Name, FVector::Dist(P->GetActorLocation(), E.At) / 100.f), Sc.X, Sc.Y - 26.f * U, DC, 0.45f * U, true);
 			}
 		}
 	}
@@ -333,7 +313,8 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
-	if (bCity || War->GetMySquads() > 0)
+	const bool bGuide = !bOrders && DrawSiegeGuide(P);   // (Claude di Manu) in una citta' nemica: come si prende (Terra/EyeSiegeGuide.cpp)
+	if (!bGuide && (bCity || War->GetMySquads() > 0))
 	{
 		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();

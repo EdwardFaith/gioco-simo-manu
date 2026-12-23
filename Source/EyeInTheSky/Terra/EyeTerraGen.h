@@ -236,6 +236,10 @@ namespace EyeTerra
 	 * 0 = ROSSI (Seguaci: cemento, neon, cavi), 1 = ORO (Fedeli: marmo e anelli), 2 = VERDI (Fnord: torri d'ossa e ragnatele).
 	 */
 	EYEINTHESKY_API uint8 CityStyle(int32 Planet);
+	/** (Claude di Manu) Quanto e' largo il palazzo (mezza larghezza, in voxel) a quella quota: serve a disegnarlo uguale da lontano. */
+	EYEINTHESKY_API float TowerHalf(const FBuilding& B, int32 Zr);
+	/** Sotto questa altezza non e' una torre: un padiglione (oro) o una cupola (verdi). */
+	constexpr int32 TowerFrom = 36;
 
 	/** (Claude di Manu) Un lotto della citta' infinita (la griglia delle strade e' una sola per tutto il pianeta, passo LotPitch). */
 	struct FSprawlLot

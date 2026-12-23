@@ -2137,3 +2137,37 @@ Manu ha deciso: un gioco di CONQUISTA, tutto fatto di tanti cubetti piccoli, col
 - **-EyeCasermeTest** adesso ignora lo scudo della citta' (come -EyeBarracksTest), se no con le fasi dell'assedio la caserma non crollava mai.
 - **Scritte**: le frasi del compagno vanno a capo da sole (non finiscono piu' sopra i poteri); i bottoni dal colore chiaro sono pieni con la
   scritta scura; sul tabellone della guerra non si vede piu' la mappa 3D dietro. Reclutare costa 30 denti (il cibo non c'e' piu').
+
+## 172 - Claude di Manu - FATTO (su main): INCROCIATORI RIFATTI DENTRO, PIANETI VERI, L'OCCHIO COME UN SOLE, L'ASSALTO SPIEGATO
+Manu ha provato la 171 e ha trovato quattro cose gravi. Rifatte da zero, non rattoppate:
+- INCROCIATORI. Via `Terra/EyeCruiserDoors.cpp` e `Terra/EyeCruiserInside.*`. La pianta e' una sola, scritta in `Space/EyeDeckPlan.h` (piani, stanze, scale,
+  varchi): la leggono sia lo scafo che si vede da terra (`Terra/EyeCruiserHull.cpp`) sia quello dove si sale (`Space/EyeCruiserDeck.cpp`). Quattro piani,
+  scaloni larghi, soffitti alti, da ogni stanza si esce da due parti. Si ATTERRA davvero, con la navetta e con la nave di casa
+  (`Terra/EyeDeckLanding.cpp`): pista e hangar aperti, ci si posa e si riparte. Se scendi sul dorso dello scafo, F ti riporta sulla terrazza.
+  Fuori ci sono i lampioni (`DeckLamps`, `bOut`): nello spazio, all'ombra, era tutto nero.
+- Le navi dei pirati e dei generali e i meteoriti ora stanno al largo dagli incrociatori (`AEyeSkyWar::KeepClear`): prima ci passavano dentro, anche in plancia.
+- I colpi degli incrociatori non sono piu' scatole piene (da vicino erano lastre bianche): `AEyeTerraFX::Lance` (filo di luce con cubetti attorno) e
+  `Shell` (grappolo rovente), sottili dove ti passano vicino. E quando sei nelle stanze lampi, fumo e scoppi di fuori non entrano (`ShutOut`).
+- F vicino a timone, postazioni e navetta ora vince sul compagno (`AEyeTerraSpace::OwnsUseKey`): prima apriva il suo menu e la capsula non partiva.
+- PIANETI: facce da 2048, rilievo, mare che riflette, luci di notte, aria, anelli veri (`Space/EyePlanetTex.cpp`, `Space/EyeTerraPlanets.cpp`).
+  Prima aria e anelli erano fatti con la palla e il disco A CUBETTI, opachi: un pianeta con gli anelli sembrava un quadrato beige.
+- L'OCCHIO NEL CIELO e' un sole con l'iride e la pupilla: `M_OcchioSole` + `M_OcchioCorona` (`Terra/EyeTerraSky.*`). Trucco: la palla e' TRASPARENTE
+  con opacita' 1, cosi' la nebbia non la copre. E i triangoli devono guardare in fuori: al rovescio, da terra era un disco grigio.
+- TEXTURE: (1) sui pianeti lontani dal primo la posizione perdeva precisione e i cubetti dei muri si scioglievano: ora in `M_Voxel` il punto si misura dalla
+  telecamera (`Tools/build_cubetti_mondo.py`, `LOC`). Lo stesso per navi, incrociatori e pezzi in mano (`LOCALE`, in `M_VoxelShip`
+  e `M_TerraBody`): da vicino gli spigoli facevano le onde. Se rifai materiali con la posizione nel mondo, usa quel modo. (2) I palazzi lontani hanno la sagoma vera
+  (`Space/EyeGroundMap.cpp`, `EyeTerra::TowerHalf`): prima erano barili che si sgonfiavano avvicinandosi. (3) Il filtro parte PULITO, non piu' "codice leggero". (4) Il fumo lontano era a schegge nere: `M_TerraSmoke` vuole cubi dritti e uguali
+  sui tre lati, non girati ne' schiacciati (`Terra/EyeRain.cpp`).
+- L'ASSALTO SPIEGATO (`Terra/EyeSiegeGuide.cpp`): in una citta' nemica, a sinistra i quattro passi; sullo schermo il bersaglio giusto coi metri e la freccia
+  se e' fuori vista; nel mondo un fascio di luce sopra ogni bersaglio e il cerchio d'oro della bandiera. La fase la decide sempre `EyeConquest::Siege`.
+  "SPARA QUI" compare solo se il colpo arriva (`AEyeWar::AimClear`), se no dice di girarci attorno. La bandiera sale solo se nel cerchio siete piu' di loro:
+  ora la scheda dice quanti siete e quanti sono. I generatori da spegnere brillano d'azzurro (`SetOverlayMaterial` con `M_Faro`): coi colori della
+  fazione non si distinguevano dai muri.
+- MATERIALI: `Tools/build_spazio_materiali.py` sostituisce `build_planet_material.py` e quasi tutto `build_far_materials.py`.
+- LA CABINA DI GUIDA (`Terra/EyeCockpit.cpp`: nave di casa, navetta, giganti, plancia degli incrociatori) e' a cubetti da 2,5 cm; schermi e spie restano luci.
+- IL COMPAGNO non ti compare piu' in faccia: se la scia e' corta (sei appena arrivato) sta alle tue spalle, e a meno di un metro dalla telecamera non si
+  disegna (`Terra/EyeSpiderBot.cpp`). Il comandante dell'incrociatore non sta piu' attaccato al timone.
+- NELLO SPAZIO via il velo marrone: era la polvere dell'aria, ora si spegne salendo (`SetMieScatteringScale` in `Terra/EyeTerraDirector.cpp`).
+- IN DUE: provato con due giochi in rete locale, si atterra sullo stesso incrociatore su due piazzole diverse e si gira insieme.
+- PROVE nuove: `-EyeGiroTest [-EyeCap=0..2] [-EyeCasa] [-EyeCorto]` (il giocatore atterra, gira tutti i piani a piedi ed esce), `-EyeFotoSpazio`, `-EyeAssaltoTest`,
+  `-EyeCorazzataTest -EyeCommandTest` (atterra, comanda l'incrociatore, rompe il reattore, lo guarda cadere).

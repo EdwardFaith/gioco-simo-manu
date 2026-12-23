@@ -17,7 +17,9 @@
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/DamageEvents.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
@@ -339,13 +341,17 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 				const float D = FVector::DistSquared2D(At, L->Points[p].Feet());
 				if (D < BestD) { BestD = D; Best = p; }
 			}
-			if (Best >= 0) { Mark(Ph == 4 ? L->Points[Best].Feet() : L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph)); }
+			if (Best >= 0)
+			{
+				const AEyeWar* War = AEyeWar::Get(this);
+				Mark(Ph == 4 ? L->Points[Best].Feet() : (Ph <= 2 && War ? War->GeneratorFeet(Best) : L->Points[Best].BarracksFeet()), EyeConquest::PhaseName(Ph));
+			}
 			switch (Ph)
 			{
-			case 1: Aim(0, FString::Printf(TEXT("SPEGNI I GENERATORI DELLE CASERME   %d/%d"), Done, Total), TEXT("Assedio, prima fase: ogni caserma ha un generatore. Spegneteli tutti, uno alla volta.")); break;
-			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Lo scudo della citta' vacilla. Lo tiene su il generatore del palazzo: e' quello che ci serve.")); break;
-			case 3: Aim(2, FString::Printf(TEXT("DISTRUGGI LE CASERME   %d/%d"), Done, Total), TEXT("Scudo giu'! Adesso le bombe passano. Buttate giu' le caserme: niente caserme, niente rinforzi.")); break;
-			case 4: Aim(3, FString::Printf(TEXT("ALZA LA BANDIERA AL PALAZZO   %d%%"), R->Flag), TEXT("Ultima fase: tutti al palazzo. Restiamo li' finche' la bandiera e' in cima.")); break;
+			case 1: Aim(0, FString::Printf(TEXT("SPEGNI I GENERATORI DELLE CASERME   %d/%d"), Done, Total), TEXT("Segui la luce azzurra: sotto c'e' un generatore. Sparaci finche' si spegne, poi passa al prossimo.")); break;
+			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Ora il generatore del palazzo, in centro. Spento quello, cade lo scudo di tutta la citta'.")); break;
+			case 3: Aim(2, FString::Printf(TEXT("DISTRUGGI LE CASERME   %d/%d"), Done, Total), TEXT("Scudo giu'! Adesso i muri si rompono. Razzi e granate sulle caserme: la luce arancione ti dice quali.")); break;
+			case 4: Aim(3, FString::Printf(TEXT("ALZA LA BANDIERA AL PALAZZO   %d%%"), R->Flag), TEXT("Ultima cosa: entra nel cerchio d'oro davanti al palazzo e restaci finche' la bandiera e' in cima.")); break;
 			default: break;
 			}
 			return;
@@ -556,24 +562,27 @@ void AEyeSpiderBot::UpdateMove(float Dt, AEyeSurvivor* P)
 		}
 		return Prev;
 	};
+	// (Claude di Manu) appena arrivato in un posto (navetta, scale, teletrasporto) la scia e' corta: il punto era proprio dove stai tu
+	// e il compagno ti compariva in faccia. Allora sta alle tue spalle
+	auto SpotBehind = [&](float Back) { const FVector At = TrailPoint(Back); return FVector::Dist2D(At, PF) > 160.f ? At : FVector(PF - Fwd * Back); };
 	const float Gap = FVector::Dist2D(Feet, PF);
 	FVector Want = Feet;
 	if (Gap > 330.f || FMath::Abs(Feet.Z - PF.Z) > 160.f)
 	{
-		Want = TrailPoint(250.f);
+		Want = SpotBehind(250.f);
 	}
-	else if (Gap < 110.f)
+	else if (Gap < 160.f)
 	{
 		// troppo addosso: un passo indietro, lontano da te
 		const FVector Away = (Feet - PF).GetSafeNormal2D();
-		Want = PF + (Away.IsNearlyZero() ? -Fwd : Away) * 180.f;
+		Want = PF + (Away.IsNearlyZero() ? -Fwd : Away) * 230.f;
 	}
 	// al cantiere: sta al fianco della nave e salda
 	const bool bWork = WorkTime > 0.f && !bStay;
 	if (bWork) { Want = WorkSpot; }
 	if (!bPlaced || (!bStay && !bWork && P->IsRiding()))
 	{
-		Feet = PF - Fwd * 150.f;
+		Feet = PF - Fwd * 230.f;
 		Feet.Z = PF.Z;
 		bPlaced = true;
 		StuckTime = 0.f;
@@ -595,7 +604,8 @@ void AEyeSpiderBot::UpdateMove(float Dt, AEyeSurvivor* P)
 			StuckTime += Dt;
 			if (StuckTime > 2.5f || Dist3 > 2800.f)
 			{
-				BlinkTo(TrailPoint(200.f));
+				if (Dist3 > 2800.f) { BlinkSaid = GetWorld()->GetTimeSeconds(); }   // (sei tu che ti sei spostato: non era incastrato)
+				BlinkTo(SpotBehind(230.f));
 				Want = Feet;
 			}
 		}
@@ -738,6 +748,13 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 	}
 	if (!bAfterShipTick) { if (AEyeTerraBase* SB = AEyeTerraBase::Get(this)) { AddTickPrerequisiteActor(SB); bAfterShipTick = true; } }   // (Claude di Simo) prima la nave, poi il ragno: in volo non trema
 	UpdateMove(DeltaSeconds, P);
+	{
+		// (Claude di Manu) mai davanti agli occhi: a meno di un metro dalla telecamera non si disegna (riempiva tutto lo schermo di cubetti)
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const float Eyes = PC && PC->PlayerCameraManager ? FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), GetBodyCenter()) : 1000.f;
+		const bool bHide = Eyes < (IsHidden() ? 150.f : 120.f);
+		if (bHide != IsHidden()) { SetActorHiddenInGame(bHide); }
+	}
 	UpdateLegs(DeltaSeconds);
 	UpdateLaser(DeltaSeconds, P);
 	ScanTimer -= DeltaSeconds;

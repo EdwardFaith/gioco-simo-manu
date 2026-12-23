@@ -401,7 +401,7 @@ void AEyeVoxelWorld::BeginPlay()
 		C->SetMaterial(0, CityMat);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
-		C->SetNumCustomDataFloats(8);
+		C->SetNumCustomDataFloats(10);
 		C->bNeverDistanceCull = true;
 		C->SetBoundsScale(2.f);
 		C->SetVisibility(false);
@@ -1823,7 +1823,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 			{
 				const int32 k = B.bRound ? 1 : 0;
 				Out->Xf[k].Add(FTransform(FQuat::Identity, B.Pos + FVector(0, 0, B.Size.Z * 0.5), B.Size / 100.0));
-				Out->Data[k].Append({ B.Color.R, B.Color.G, B.Color.B, B.Lit, (float)B.Pos.X, (float)B.Pos.Y, (float)(FMath::Max(B.Size.X, B.Size.Y) / 100.0), (float)(B.Size.Z / 100.0) });
+				Out->Data[k].Append({ B.Color.R, B.Color.G, B.Color.B, B.Lit, (float)B.Mid.X, (float)B.Mid.Y, (float)(FMath::Max(B.Size.X, B.Size.Y) * (B.bRound ? PI : 1.0) / 100.0), (float)(B.Size.Z / 100.0), (float)B.Style, B.Foot / 100.f });
 			}
 			return Out;
 		}, UE::Tasks::ETaskPriority::BackgroundNormal);

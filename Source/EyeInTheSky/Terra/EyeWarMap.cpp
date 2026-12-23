@@ -410,7 +410,11 @@ bool AEyeTerraHUD::DrawWarMap(AEyeSurvivor* P, int32 MapPl)
 				DrawRect(Odds >= 60 ? FLinearColor(0.3f, 0.9f, 0.45f) : (Odds >= 30 ? MGold : MRed), X, Y, W * Odds / 100.f, 16.f * U);
 				Y += 22.f * U;
 				Row(FString::Printf(TEXT("SE COMBATTONO DA SOLI VINCONO %d VOLTE SU 100"), Odds), MBone, 0.44f);
-				Row(TEXT("SE CI VAI ANCHE TU, DECIDI TU."), MDim, 0.42f);
+				Row(TEXT("SE CI VAI ANCHE TU, DECIDI TU. COME SI PRENDE:"), MGold, 0.44f);
+				Row(TEXT("1  SPEGNI I GENERATORI (LUCE AZZURRA)"), MBone, 0.42f);
+				Row(TEXT("2  SPEGNI QUELLO DEL PALAZZO: CADE LO SCUDO"), MBone, 0.42f);
+				Row(TEXT("3  DISTRUGGI LE CASERME (LUCE ARANCIONE)"), MBone, 0.42f);
+				Row(TEXT("4  STAI NEL CERCHIO D'ORO: SALE LA BANDIERA"), MBone, 0.42f);
 			}
 		}
 		// i dadi dell'ultima battaglia qui

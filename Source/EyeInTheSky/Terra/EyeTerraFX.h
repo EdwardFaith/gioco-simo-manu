@@ -81,7 +81,15 @@ public:
 	void Fireball(const FVector& Pos, float Radius);
 	void Flash(const FVector& Pos, const FLinearColor& Color, float Intensity, float Radius, float Life);
 	void Beam(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life);
+	/** (Claude di Manu) I COLPI DEGLI INCROCIATORI. Lance: un filo di luce con cubetti che gli girano attorno; Shell: un grappolo di cubi
+	 *  roventi che vola. Larghi da lontano, sottili dove ti passano vicino: prima erano scatole piene, da vicino lastre bianche. */
+	void Lance(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life);
+	void Shell(const FVector& From, const FVector& To, const FLinearColor& Color, float Speed, float Width);
 	void LightShards(const FVector& Pos, int32 Count, const FLinearColor& Color, float Speed);
+
+	/** (Claude di Manu) Chi gioca e' al chiuso dentro un incrociatore: gli scoppi della battaglia di fuori non passano le pareti (ne' luce ne' fumo).
+	 *  Reach: fin dove arriva quell'effetto. true: non si disegna. */
+	bool ShutOut(const FVector& Pos, float Reach) const;
 
 	int32 GetAliveCount() const { return AliveSolid + AliveGlow; }
 
@@ -112,6 +120,11 @@ private:
 	void SpawnIn(FPool& Pool, UInstancedStaticMeshComponent* ISM, const FEyeParticle& P);
 	void UpdateAsh(float Dt);
 	void UpdateLights(float Dt);
+	void UpdateShelter(float Dt);
+	/** Quanto e' lontano dalle stanze dell'incrociatore dove sta chi gioca (0 = dentro). */
+	float FromRooms(const FVector& Pos) const;
+	TWeakObjectPtr<class AEyeSpacePirateShip> Shelter;
+	float ShelterT = 0.f;
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SolidISM;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;

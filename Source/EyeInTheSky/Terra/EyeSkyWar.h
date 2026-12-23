@@ -15,7 +15,6 @@
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCruiserParts.h"
 #include "Terra/EyeRobotParts.h"
-#include "Terra/EyeCruiserInside.h"
 #include "EyeSkyWar.generated.h"
 
 class UStaticMeshComponent;
@@ -48,8 +47,7 @@ struct FEyeShell
 };
 
 /** Una corazzata: 600 m di ferro sospesi nel cielo, sparano bordate all'altra flotta. */
-struct FEyeDoor { FVector In = FVector::ZeroVector, Out = FVector::ZeroVector; FIntVector Cell = FIntVector(0); };   // un portone (locale ai cubetti)
-struct FEyeEntrance { FVector At; int32 Side = 0; const TCHAR* Name = TEXT(""); };
+struct FEyeEntrance { FVector At; int32 Side = 0; FString Name; };   // un segnalino dell'HUD: la pista, un portone, la via d'uscita
 struct FEyeCapital
 {
 	USceneComponent* Root = nullptr;
@@ -95,26 +93,14 @@ struct FEyeCapital
 	// (Claude di Manu) IL PONTE: quando ci sei vicino l'incrociatore si raddrizza (prua lungo X) e la sua sovrastruttura
 	// (l'interno, Space/EyeSpacePirates) si posa sul dorso; i cubetti dello scafo che la toccano si tolgono (e tornano dopo)
 	bool bDeck = false;
-	FVector DeckCenter = FVector::ZeroVector;
+	bool bTerrace = false;          // il dorso e' stato spianato (Terra/EyeCruiserHull.cpp)
+	float DeckX = 0.f;              // (locali) dove sta il ponte lungo lo scafo e la quota del dorso piano
+	float DeckTop = 0.f;
+	bool bPanelGone = false;        // la consolle dello sbarco, la jeep, il carro: distrutti
+	bool bBayGone[2] = {};
 	TMap<FIntVector, UEyeBlockMesh::FCell> DeckCarved;
-	// (Claude di Simo) DENTRO LO SCAFO: lo scafo e' vuoto, a piani; si entra rompendo la parete. La poltrona (locale) in plancia, a prua
-	FVector SeatLocal = FVector::ZeroVector;
-	bool bHasSeat = false;
-	// (Claude di Simo) GLI INGRESSI (Terra/EyeCruiserDoors.cpp): l'aria di dentro, i portoni, l'ascensore, la botola sulla pista
-	TSet<FIntVector> Air;
-	TArray<FEyeDoor> Doors;
-	FIntPoint LiftCell = FIntPoint(0, 0);
-	TArray<int32> LiftFloors;
-	int32 LiftHome = 0;
-	FVector RoofHatch = FVector::ZeroVector;   // mondo; zero: la pista non c'e'
-	USceneComponent* HatchLamp = nullptr;
-	float DeckX = 0.f;
-	bool bDeckX = false;
-	FIntVector SeatCell = FIntVector(0);   // il cubetto del pavimento sotto la poltrona (si ripara se lo bucano)
-	UEyeBlockMesh::FCell SeatFloor;
 	// (Claude di Simo) I PEZZI fatti in Blender (Terra/EyeCruiserParts): si rompono; e LA TRASFORMAZIONE in carro armato a terra
 	EyeCruiser::FSet Parts;
-	EyeCruiserInside::FSet Inside;   // (Claude di Simo) gli arredi di dentro
 	FVector PartsLastPos = FVector::ZeroVector;
 	float CrushAcc = 0.f;
 	float CrushSfx = 0.f;
@@ -185,6 +171,9 @@ public:
 	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
 	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
 	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
+	/** Le altre navi stanno al largo: ne' dentro lo scafo ne' attraverso il ponte da visitare (Terra/EyeCruiserHull.cpp).
+	 *  Center: dove sta per andare la nave, Radius: la sua mezza lunghezza. true: l'ha spostata. */
+	bool KeepClear(FVector& Center, float Radius) const;
 	/** (Manu) L'ordine del generale (F12): l'incrociatore della fazione viene sopra Over. Falso se e' abbattuto. */
 	bool CallCruiser(int32 Faction, const FVector& Over);
 	/** (Manu) Il nome dell'incrociatore di una fazione ("L'INCROCIATORE ROSSO", "L'ANGELO", "LA BALENA"). */
@@ -194,14 +183,16 @@ public:
 	/** (Manu) Per le prove: dove guardare l'incrociatore i (centro e lunghezza). */
 	/** (Claude di Manu) IL PONTE: l'incrociatore e' fermo e dritto (prua lungo X), pronto per la sovrastruttura. */
 	bool IsDeckReady(int32 i) const;
-	/** Posa la sovrastruttura (HalfX/HalfY/Height in cm, centrata sul dorso): il centro del pavimento in OutFloor. */
-	bool MakeDeck(int32 i, float HalfX, float HalfY, float Height, FVector& OutFloor);
+	/** Il ponte si posa: OutTop il centro del dorso spianato (mondo), OutDir +1 se la prua guarda verso +X. */
+	bool MakeDeck(int32 i, FVector& OutTop, int32& OutDir);
+	/** Il centro del dorso spianato (mondo). */
+	FVector GetDeckTop(int32 i) const;
 	/** Toglie la sovrastruttura: i cubetti dello scafo tornano. */
 	void ClearDeck(int32 i);
 	int32 CargoSent(int32 Idx) const { return Capitals.IsValidIndex(Idx) ? Capitals[Idx].Sent : 6; }
 	bool Dropping(int32 Idx) const { return Capitals.IsValidIndex(Idx) && Capitals[Idx].bSortie; }
 	void Dispatch(int32 Idx, AEyeSurvivor* OperatorPawn);
-	void RecordDeckHit(int32 Idx, int32 Cell);
+	void RecordDeckHit(int32 Idx, int32 Cell, bool bPanelGone, bool bJeepGone, bool bTankGone);
 	void RecordCore(int32 Idx, float HP);
 	const FEyeCapital* DeckState(int32 Idx) const { return Capitals.IsValidIndex(Idx) ? &Capitals[Idx] : nullptr; }
 	int32 NumCapitals() const { return Capitals.Num(); }
@@ -214,13 +205,8 @@ public:
 	void Ram(const FVector& At, float Into);
 	float GetCapitalLength(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Hull.GetSize().X : 0.f; }
 
-	// (Claude di Simo) GLI INGRESSI (Terra/EyeCruiserDoors.cpp)
+	/** (Claude di Manu) I segnalini: la pista per chi vola, il portone per chi e' sullo scafo, la via d'uscita per chi e' dentro. */
 	void GetEntrances(const FVector& From, TArray<FEyeEntrance>& Out) const;
-	/** Dalla pista giu' nello scafo (all'ascensore). */
-	bool EnterHull(int32 i, class AEyeSurvivor* P);
-	/** Dov'e' la botola sulla pista (i piedi), zero se non c'e'. */
-	void SetRoofHatch(int32 i, const FVector& Feet);
-	FVector GetRoofHatch(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].RoofHatch : FVector::ZeroVector; }
 
 	bool bArtillery = true;
 	// (Claude di Simo) IN RETE (Terra/EyeGiantNet.h, FEyeNetSky): li muove chi ospita, chi entra (vicino) li copia
@@ -288,11 +274,6 @@ private:
 	TArray<float> GroundFire;
 	void CruiserTest(float Dt, class AEyeSurvivor* Me);
 	void PumpTest(float Dt, class AEyeSurvivor* Me);
-	void InteriorTest(float Dt, class AEyeSurvivor* Me);
-	int32 BrokenProp = -1;
-	float TestHP = 0.f;
-	FVector TestFeet = FVector::ZeroVector;
-	int32 TestTurret = -1;
 	float CruiserTestT = 0.f;
 	int32 CruiserTestStep = 0;
 	float CruiserTestT2 = 0.f;
@@ -306,27 +287,21 @@ private:
 	float CmdSendT = 0.f;
 	void PublishNet();
 	void ClientSync(float Dt, const FVector& PlayerPos);
-	// (Claude di Simo) lo scafo vuoto e la plancia dentro
-	void HollowCapital(FEyeCapital& C);
-	static FIntVector CellOf(const UEyeBlockMesh* M, const FVector& W);
-	bool InsideHull(const FEyeCapital& C, const FVector& W) const;
-	void CarveDoors(FEyeCapital& C, UEyeBlockMesh* M, TSet<FIntVector>& Air);
-	void PaintLift(FEyeCapital& C, UEyeBlockMesh* M);
-	FVector LiftWorld(const FEyeCapital& C, int32 Floor) const;
-	bool LiftAt(int32 i, int32 Floor, FVector& Out) const;
-	void UpdateLift(float Dt, class AEyeSurvivor* P);
+	// (Claude di Manu) lo scafo pieno con la terrazza (Terra/EyeCruiserHull.cpp)
+	void SolidCapital(FEyeCapital& C);
 	float BestDeckX(const FEyeCapital& C, const UEyeBlockMesh* M, float HalfX, float HalfY, float Height) const;
-	void SolidTest(float Dt, class AEyeSurvivor* Me);
+	/** Sposta lo scafo e chi ci sta in piedi. */
+	void MoveCapital(int32 i, const FVector& Pos, const FRotator& Rot);
+	void UpdateSeating(float Dt);
+	/** Sceso (o caduto) sul dorso dello scafo: F ti riporta sulla terrazza. Prima di li' non si risaliva piu'. */
+	void UpdateClimbBack();
+	float ClimbHint = -10.f;
+	TWeakObjectPtr<class AEyeSurvivor> Seating;   // ha lasciato il comando: aspetta che il ponte torni
+	int32 SeatingCap = -1;
+	float SeatingT = 0.f;
 	void CraftTest(float Dt, class AEyeSurvivor* Me);   // Terra/EyeSkyCraft.cpp
-	float LiftCool = 0.f;
-	float LiftHint = 0.f;
-	void UpdateSeats(float Dt, class AEyeSurvivor* P);
 	bool CapBusy(int32 i) const;
-	float SeatCool = 0.f;
-	float SeatHint = 0.f;
-	void ScafoTest(float Dt, class AEyeSurvivor* P);
 public:
-	FVector GetSeatWorld(int32 i) const;
 	/** Qualcuno (qualunque giocatore) e' dentro lo scafo o sul dorso? Allora non si gira. */
 	bool AnyoneAboard(int32 i) const;
 	/** Quanto e' vicino il giocatore piu' vicino (tutti, anche chi e' entrato). */

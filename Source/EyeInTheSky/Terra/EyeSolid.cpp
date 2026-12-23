@@ -96,6 +96,11 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 		}
 		// (Manu) le caserme della guerra (Terra/EyeBarracks.cpp): ci si entra dalla porta, sopra ci si sta in piedi
 		if (const AEyeWar* War = AEyeWar::Get(Ctx)) { bPass |= War->PushBarracks(Center, Radius); }
+		// (Claude di Manu) il ponte degli incrociatori per le navi grandi: scatole (chi cammina ha la sua griglia di blocchi)
+		if (Radius >= 300.f && !Cast<AEyeSurvivor>(Ctx))
+		{
+			for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It) { if (It->IsCapital()) { bPass |= It->PushShip(Center, Radius); } }
+		}
 		// (Claude di Simo) la base spaziale dei mercanti: solida per navetta e nave-casa (chi cammina ci sta sopra col suo pavimento)
 		if (Radius >= 300.f)
 		{

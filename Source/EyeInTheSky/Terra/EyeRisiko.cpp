@@ -196,8 +196,9 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 	}
 	// le caserme: ne bastano due su tre
 	Total = FMath::DivideAndRoundUp(N * 2, 3);
-	Done = N - Up;
-	return Done < Total ? 3 : 4;
+	const bool bMore = N - Up < Total;
+	Done = FMath::Min(N - Up, Total);   // mai "4 SU 3"
+	return bMore ? 3 : 4;
 }
 
 bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int32 Point)

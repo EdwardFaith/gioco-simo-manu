@@ -16,6 +16,7 @@
 #include "GameFramework/Actor.h"
 #include "Terra/EyeShipLanding.h"
 #include "Terra/EyeCockpit.h"
+#include "Space/EyeDeckPlan.h"
 #include "EyeSpacePirates.generated.h"
 
 class UProceduralMeshComponent;
@@ -46,29 +47,62 @@ public:
 	 *  bInCruiser: INCROCIATORE, una nave grande con ponte piano e piazzole dove si atterra, torre di comando e interni. */
 	void Setup(int32 InDir, int32 InSide, const FVector& Center, int32 Seed, bool bInCruiser = false);
 	bool IsCruiser() const { return bCruiser; }
-	/** (Claude di Simo) L'INTERNO DI UNA CORAZZATA del cielo (Terra/EyeSkyWar, indice InCap): sta ferma dentro lo scafo, hangar,
-	 *  corridoio, armeria, camerate, sala del REATTORE, mensa, macchine e plancia. Distruggi il reattore: 20 s e salta tutto. */
-	void SetupCapital(const FVector& Center, int32 InSide, int32 InCap);
+	/** (Claude di Manu) L'INCROCIATORE DA VISITARE (Space/EyeCruiserDeck.cpp, misure in EyeDeckPlan.h): tre piani, la pista sul
+	 *  tetto, la terrazza attorno. Center: la cima dello scafo spianato. InDir: da che parte sta la prua (+1 verso +X).
+	 *  Distruggi il reattore: BreachTime secondi e salta tutto. */
+	void SetupCapital(const FVector& Center, int32 InSide, int32 InCap, int32 InDir = 1);
+	static constexpr float BreachTime = 30.f;
+	/** Blocchi solidi che non si disegnano: una nave posata, un arredo fatto in Blender. */
+	static constexpr uint8 GhostShip = 125;
+	static constexpr uint8 GhostProp = 126;
 	bool IsCapital() const { return bCapital; }
 	int32 GetCapitalIndex() const { return CapIndex; }
+	/** Il ponte (vivo) dell'incrociatore Cap, se c'e'. */
+	static AEyeSpacePirateShip* OfCapital(const UObject* Ctx, int32 Cap);
 	bool IsBreached() const { return bBreach; }
 	float GetBreachLeft() const { return BreachLeft; }
 	/** Dove si scende nell'hangar (e il punto del reattore, per le prove). */
 	FVector GetHangarPoint() const;
-	bool HasBlock(int32 X,int32 Y,int32 H) const { return Cells.Contains(ShipToCell(X,Y,DeckZ+H)); }
-	bool PanelOnline() const { return HasBlock(26,14,2) || HasBlock(26,15,2); }
-	bool HelmOnline() const { return HasBlock(110,14,0) || HasBlock(110,15,0); }
-	bool BayOnline(int32 Bay) const { return Bay == 0 ? HasBlock(9,8,2) : HasBlock(15,21,3); }
+	bool PanelOnline() const;             // la consolle dello sbarco, il timone, le due piazzole dei mezzi: ancora interi?
+	bool HelmOnline() const;
+	bool BayOnline(int32 Bay) const;
+	/** Le postazioni: 0 infermeria, 1 armeria, 2 e 3 le capsule (alloggi, macchine). -1: nessuna qui. */
 	int32 ServiceAt(const FVector& Feet) const;
+	FVector StationPoint(int32 Station) const;
+	bool StationOnline(int32 Station) const;
 	void UseService(AEyeSurvivor* P, int32 Station);
-	FVector DispatchPanel() const { return ToWorld(FVector(25.f, 15.f, DeckZ)); }
-	bool AtDispatch(const FVector& Feet) const { return FVector::DistSquared(Feet, DispatchPanel()) < 175.f * 175.f; }
+	/** Ti posa sul terreno asciutto sotto l'incrociatore: la via d'uscita che c'e' sempre. */
+	void LaunchPod(AEyeSurvivor* P);
+	FVector DispatchPanel() const;
+	bool AtDispatch(const FVector& Feet) const { return FVector::DistSquared(Feet, DispatchPanel()) < 230.f * 230.f; }
 	FVector GetReactorPoint() const;
-	/** (Claude di Manu) Un punto sul TETTO dell'interno della corazzata (la pista della navetta): X 1-27 sopra l'hangar. */
+	/** (Claude di Manu) Un punto sulla PISTA (il tetto). */
 	FVector GetRoofPoint(float X, float Y) const;
-	/** (Claude di Simo) la poltrona del comandante (plancia della corazzata) e lo spostamento dell'interno con lo scafo guidato. */
+	/** (Claude di Simo) la poltrona del comandante (plancia della corazzata). */
 	FVector GetCaptainSeat() const;
-	void ShiftCapital(const FVector& Delta);
+	/** (Claude di Manu) I LIVELLI: 0 macchine, 1 alloggi, 2 ponte, 3 pista. */
+	int32 LevelAt(const FVector& Feet) const;
+	static const TCHAR* LevelName(int32 Level);
+	const TCHAR* RoomName(const FVector& Feet) const;
+	/** La strada piu' corta verso l'aperto (portone o scalone). false: sei gia' fuori. */
+	bool WayOut(const FVector& Feet, FVector& OutAt, FString& OutText) const;
+	/** Il punto a terra e "ci si puo' stare?" di un livello preciso. */
+	FVector DeckPoint(float X, float Y, int32 Level) const;
+	bool IsWalkable(float X, float Y, int32 Level) const;
+	bool HasCell(int32 X, int32 Y, int32 Z) const { return Cells.Contains(ShipToCell(X, Y, Z)); }
+	FIntVector CellToShip(const FIntVector& C) const;
+	float DeckYaw() const { return Dir > 0 ? 0.f : 180.f; }
+	/** LE NAVI SULLA PISTA: per loro il ponte e' fatto di scatole solide; quelle posate diventano solide per chi cammina. */
+	bool PushShip(FVector& Center, float Radius) const;
+	void StampShip(const AActor* Who, const TArray<FVector>& Centers, const TArray<FVector>* Steps = nullptr);
+	void UnstampShip(const AActor* Who);
+	bool HasShip(const AActor* Who) const { return Stamped.Contains(Who); }
+	/** La piazzola libera piu' vicina (-1 nessuna) e il suo centro (i piedi). */
+	int32 FreePad(const FVector& Near, bool bHome, const AActor* Self) const;
+	FVector PadPoint(int32 Pad) const;
+	/** I portoni del ponte (centro sulla soglia, coordinate della nave). */
+	struct FGate { float X, Y; };
+	const TArray<FGate>& GetGates() const { return Gates; }
 	FEyeCockpit CapCockpit;   // (Claude di Simo) la cabina di guida standard sulla plancia della corazzata
 
 	// --- La cornice per camminarci sopra ---
@@ -101,7 +135,7 @@ public:
 	 *  Toglie blocchi, danno allo scafo e alla ciurma vicina. Damage come quello dell'arma. */
 	void TakeHit(const FVector& P, float Damage, float Radius, AActor* By);
 	/** Il raggio della nave (per vedere in fretta se un colpo puo' toccarla). */
-	float GetBoundRadius() const { return Len * 0.5f * 50.f + 300.f; }
+	float GetBoundRadius() const { return bCapital ? 6200.f : Len * 0.5f * 50.f + 300.f; }
 	/** Tutte le navi pirata: il primo blocco dello scafo lungo un raggio (per i fucili). */
 	static AEyeSpacePirateShip* RayHull(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, FVector& OutHit);
 	/** Tutte le navi pirata: un'esplosione (razzi, granate, poteri, cannoni dei carri). */
@@ -180,17 +214,36 @@ private:
 	void GiveLoot(AEyeSurvivor* To);
 	void BuildCapital();
 	void ParkCargo(int32 Count);
+	void FurnishDeck();
+	void BreakProp(int32 I);
 	int32 ParkedCount = -1;
 	int32 AppliedRevision = -1;
 	float ServiceReady[2] = {};
 	void ApplyDeckDamage();
-	void StyleDeck();
 	void DeckLighting();
-	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> CabinLights;
-	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> DeckSigns;
-	TArray<FIntVector> SignSupports;
-	TArray<FVector> SignLocations;
 	void InstallSigns();
+	bool InDeckZone(const FVector& S) const;   // (coordinate della nave) da qui si cammina nella griglia del ponte
+	/** Il guscio dei piani bassi, la chiglia e la terrazza non si bucano: sotto c'e' solo il vuoto dello scafo. */
+	bool IsArmour(const FIntVector& C) const;
+	bool RemoveDeckCell(const FIntVector& C, bool bRecord);
+	void TouchDeck(const FIntVector& C);
+	void RemeshDeck();
+	/** Lo scafo precipita: il ponte cade con lui. */
+	void FollowWreck();
+	static FIntVector ChunkOf(const FIntVector& C) { return FIntVector(C.X >> 5, C.Y >> 5, C.Z >> 4); }
+	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> DeckSigns;
+	UPROPERTY() TMap<FIntVector, TObjectPtr<UProceduralMeshComponent>> DeckChunks;
+	TSet<FIntVector> DirtyChunks;
+	TArray<FIntVector> SignSupports;
+	TArray<FGate> Gates;
+	struct FDeckLamp { FVector At; FIntVector Support; int32 Level = 0; UPointLightComponent* C = nullptr; bool bOut = false; };   // bOut: all'aperto (terrazza e pista)
+	TArray<FDeckLamp> DeckLamps;
+	struct FDeckProp { UStaticMeshComponent* C = nullptr; int32 Left = 0; };
+	TArray<FDeckProp> DeckProps;
+	TMap<FIntVector, int32> PropAt;
+	TMap<TObjectKey<const AActor>, TArray<FIntVector>> Stamped;
+	TArray<FIntVector> IndexCell;        // il numero di ogni blocco (per i danni in rete) e viceversa
+	TMap<FIntVector, int32> CellIndex;
 	void UpdateCapital(float Dt, AEyeSurvivor* P);
 	bool bCapital = false;
 	int32 CapIndex = -1;

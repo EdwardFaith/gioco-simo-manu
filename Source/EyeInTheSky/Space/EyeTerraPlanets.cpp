@@ -97,6 +97,22 @@ namespace
 		}
 	}
 
+	/** L'anello piatto (in raggi del pianeta * 50): le bande le disegna M_Anelli. */
+	void MakeRing(int32 Seg, TArray<FVector>& V, TArray<int32>& Tri, TArray<FVector>& N, TArray<FVector2D>& UV)
+	{
+		for (int32 i = 0; i <= Seg; ++i)
+		{
+			const float A = 2.f * PI * i / Seg;
+			for (int32 k = 0; k < 2; ++k)
+			{
+				V.Add(FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * (k ? 2.26f : 1.30f) * 50.f);
+				N.Add(FVector::UpVector);
+				UV.Add(FVector2D((float)i / Seg, (float)k));
+			}
+			if (i < Seg) { const int32 B = i * 2; Tri.Append({ B, B + 1, B + 2, B + 2, B + 1, B + 3 }); }
+		}
+	}
+
 	double Smoother(double T)
 	{
 		T = FMath::Clamp(T, 0.0, 1.0);
@@ -147,6 +163,8 @@ void AEyeTerraSpace::ApplyFace(int32 Slot, EPlanetLook Look, int32 Seed, bool bS
 	{
 		M->SetTextureParameterValue(TEXT("Tex"), T);
 		M->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
+		M->SetScalarParameterValue(TEXT("Sea"), Look == EPlanetLook::Terra ? 1.f : 0.f);   // il canale "A" della faccia: mare o lava
+		M->SetScalarParameterValue(TEXT("Glow"), Glow);
 		BodyHasTex[Slot] = true;
 	}
 	else
@@ -155,7 +173,10 @@ void AEyeTerraSpace::ApplyFace(int32 Slot, EPlanetLook Look, int32 Seed, bool bS
 	}
 	M->SetVectorParameterValue(TEXT("Atmo"), Atmo);
 	M->SetScalarParameterValue(TEXT("AtmoK"), AtmoK);
-	M->SetScalarParameterValue(TEXT("Glow"), Glow);
+	const bool bGas = Look == EPlanetLook::Bands || Look == EPlanetLook::Ringed || Look == EPlanetLook::Toxic;
+	M->SetScalarParameterValue(TEXT("Relief"), bGas ? 0.7f : (Look == EPlanetLook::Terra ? 2.2f : 4.f));
+	// le luci delle citta' di notte: dove c'e' gente e terra ferma
+	M->SetScalarParameterValue(TEXT("City"), bSmall || bGas || Look == EPlanetLook::Lava || Look == EPlanetLook::Ice ? 0.f : 1.f + Seed);
 }
 
 void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
@@ -196,12 +217,31 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		}
 		for (int32 j = 0; j < SystemCount; ++j)
 		{
-			UStaticMeshComponent* Halo = Box(FVector(100.f), FLinearColor::White, 3.f, TEXT("Sphere"));
-			UStaticMeshComponent* Ring = Box(FVector(100.f), FLinearColor::White, 0.6f, TEXT("Cylinder"));
-			for (UStaticMeshComponent* M : { Halo, Ring })
+			// (Claude di Manu) prima erano una palla e un disco delle forme a cubetti, pieni: dallo spazio un pianeta con gli
+			// anelli era un quadrato beige seghettato con una palla bianca sopra. Ora aria e anelli veri, lisci e trasparenti.
+			UProceduralMeshComponent* Halo = NewObject<UProceduralMeshComponent>(this);
+			UProceduralMeshComponent* Ring = Planet(j).bRing ? NewObject<UProceduralMeshComponent>(this) : nullptr;
+			Halo->CreateMeshSection(0, BigV, BigT, BigN, BigUV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+			if (Ring)
 			{
+				TArray<FVector> RV, RN; TArray<int32> RT; TArray<FVector2D> RUV;
+				MakeRing(256, RV, RT, RN, RUV);
+				Ring->CreateMeshSection(0, RV, RT, RN, RUV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+			}
+			HaloMids.Add(UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_PianetaAria")), this));
+			RingMids.Add(Ring ? UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Anelli")), this) : nullptr);
+			for (UProceduralMeshComponent* M : { Halo, Ring })
+			{
+				if (!M) { continue; }
+				M->SetupAttachment(RootComponent);
+				M->SetAbsolute(true, true, true);
+				M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				M->bNeverDistanceCull = true;
 				M->SetCastShadow(false);
+				M->SetVisibleInRayTracing(false);
+				M->SetMaterial(0, M == Halo ? HaloMids.Last() : RingMids.Last());
+				M->SetTranslucentSortPriority(M == Halo ? -3 : -2);
+				M->RegisterComponent();
 				M->SetVisibility(false);
 			}
 			PlanetHalos.Add(Halo);
@@ -286,8 +326,8 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 	auto HideAll = [this]()
 	{
 		for (UProceduralMeshComponent* M : PlanetBodies) { if (M->IsVisible()) { M->SetVisibility(false); } }
-		for (UStaticMeshComponent* M : PlanetHalos) { if (M->IsVisible()) { M->SetVisibility(false); } }
-		for (UStaticMeshComponent* M : PlanetRings) { if (M->IsVisible()) { M->SetVisibility(false); } }
+		for (UProceduralMeshComponent* M : PlanetHalos) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
+		for (UProceduralMeshComponent* M : PlanetRings) { if (M && M->IsVisible()) { M->SetVisibility(false); } }
 	};
 
 	if (!InSystem(Here))
@@ -339,8 +379,8 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			const int32 j = Ids[k].X;
 			const int32 m = Ids[k].Y;
 			UProceduralMeshComponent* Body = PlanetBodies[k];
-			UStaticMeshComponent* Halo = m < 0 ? PlanetHalos[j].Get() : nullptr;
-			UStaticMeshComponent* Ring = m < 0 ? PlanetRings[j].Get() : nullptr;
+			UProceduralMeshComponent* Halo = m < 0 ? PlanetHalos[j].Get() : nullptr;
+			UProceduralMeshComponent* Ring = m < 0 ? PlanetRings[j].Get() : nullptr;
 			const FPlanetInfo& P = Planet(j);
 			const FVector3d Q = m < 0 ? SystemPos(j, Days) : MoonPos(j, m, Days);
 			const double R = m < 0 ? PlanetRadius(j) : MoonRadius(j, m);
@@ -366,7 +406,6 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			const float DrawD = bTrue ? (float)Dist : (bBehind ? BehindEyeDistance : PlanetDistance);
 			const float Radius = bTrue ? (float)R : (float)(DrawD * R / Dist);   // stesso angolo visto da qui
 			const FVector At = bTrue ? (bFree ? FreeCenter : FVector(Cam.X, Cam.Y, -R)) : Cam + Dir * DrawD;
-			const bool bBig = bTrue || Radius > DrawD * 0.3f;
 			// il pianeta gira sul suo asse inclinato (i giganti piu' in fretta)
 			const double Spin = 2.0 * PI * Days * (P.Look == (uint8)EPlanetLook::Bands || P.Look == (uint8)EPlanetLook::Ringed ? 2.4 : 1.0) + k;
 			const FQuat Axis(FVector(1, 0, 0), FMath::DegreesToRadians(m < 0 ? P.Tilt : 5.f));
@@ -394,11 +433,14 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			// la luce: da dove sta l'Occhio rispetto a QUESTO corpo (non dal sole del motore)
 			const FVector3d Lw = ToWorld((-Q).GetSafeNormal(), S, W);
 			BodyMids[k]->SetVectorParameterValue(TEXT("LightDir"), FLinearColor((float)Lw.X, (float)Lw.Y, (float)Lw.Z, 0.f));
-			BodyMids[k]->SetScalarParameterValue(TEXT("LightK"), 1.6f);
+			BodyMids[k]->SetScalarParameterValue(TEXT("LightK"), 1.75f);
+			const FVector Pole = FVector(ToWorld(FVector3d(Axis.GetAxisZ()), S, W));
+			BodyMids[k]->SetVectorParameterValue(TEXT("Axis"), FLinearColor((float)Pole.X, (float)Pole.Y, (float)Pole.Z, 0.f));
+			BodyMids[k]->SetScalarParameterValue(TEXT("RingK"), Ring ? 1.f : 0.f);
 			// (Claude di Manu) il pianeta si deve vedere anche dal lato in ombra (prima dallo spazio era una palla blu scura); e da
 			// vicino il bordo acceso dell'aria non deve tingere di blu tutto quello che c'e' sotto
 			const float Near = bTrue ? 1.f - 0.6f * FMath::SmoothStep(500000.f, 8000000.f, (float)CamAlt) : 0.f;
-			BodyMids[k]->SetScalarParameterValue(TEXT("Ambient"), FMath::Lerp(0.14f, 0.5f, Near));
+			BodyMids[k]->SetScalarParameterValue(TEXT("Ambient"), FMath::Lerp(0.09f, 0.5f, Near));
 			BodyMids[k]->SetVectorParameterValue(TEXT("Atmo"), P.Atmo * FMath::Lerp(1.f, 0.22f, Near));
 			// (Claude di Manu) IL PIANETA VERO: sotto di te la sfera porta la mappa delle strade, dei tetti e del mare in grandezza
 			// naturale; allontanandosi si sfuma nella faccia del pianeta
@@ -434,25 +476,37 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			BodyMids[k]->SetScalarParameterValue(TEXT("MapK"), MapK);
 			if (Halo)
 			{
-				const bool bAir = P.Look != (uint8)EPlanetLook::Moon;
-				Halo->SetVisibility(!bBig && bAir);
-				if (!bBig && bAir)
+				// il guscio d'aria: sempre un poco piu' vicino al pianeta che a te (da dentro non si vedrebbe)
+				const float Shell = (float)FMath::Min(1.11, 1.0 + 0.5 * (Dist - R) / R);
+				const float Air = (P.Look == (uint8)EPlanetLook::Lava ? 1.5f : 2.4f) * (bTrue ? FMath::SmoothStep(OrbitIn, OrbitIn * 3.f, (float)CamAlt) * (bOrbitNow ? 1.f : 0.f) : 1.f);
+				const bool bAir = P.Look != (uint8)EPlanetLook::Moon && Air > 0.01f && Shell > 1.002f;
+				if (Halo->IsVisible() != bAir) { Halo->SetVisibility(bAir); }
+				if (bAir)
 				{
-					// l'alone: una sfera un poco piu' grande, dietro, accesa del colore dell'aria
-					const FLinearColor Rim = RimColor(j);
-					Halo->SetWorldLocation(Cam + Dir * (DrawD + Radius * 1.2f));
-					Halo->SetWorldScale3D(FVector(Radius * 2.15f / 100.f));
-					Halo->SetCustomPrimitiveDataVector4(0, FVector4(Rim.R, Rim.G, Rim.B, 1.6f * FMath::Max(A, 0.5f)));
+					Halo->SetWorldLocation(At);
+					Halo->SetWorldScale3D(FVector(Radius * Shell * 2.f / 100.f));
+					HaloMids[j]->SetVectorParameterValue(TEXT("Atmo"), RimColor(j));
+					HaloMids[j]->SetVectorParameterValue(TEXT("LightDir"), FLinearColor((float)Lw.X, (float)Lw.Y, (float)Lw.Z, 0.f));
+					HaloMids[j]->SetScalarParameterValue(TEXT("Shell"), Shell);
+					HaloMids[j]->SetScalarParameterValue(TEXT("Forza"), Air);
 				}
 			}
 			if (Ring)
 			{
-				Ring->SetVisibility(P.bRing && !bBig);
-				if (P.bRing && !bBig)
+				const bool bRingOn = !bTrue || bOrbitNow;
+				if (Ring->IsVisible() != bRingOn) { Ring->SetVisibility(bRingOn); }
+				if (bRingOn)
 				{
-					Ring->SetWorldLocationAndRotation(At, Frame(Axis));
-					Ring->SetWorldScale3D(FVector(Radius * 4.4f / 100.f, Radius * 4.4f / 100.f, FMath::Max(1.f, Radius * 0.01f) / 100.f));
-					Ring->SetCustomPrimitiveDataVector4(0, FVector4(0.8f, 0.72f, 0.55f, 0.5f * FMath::Max(A, 0.5f)));
+					const FQuat Rq = Frame(Axis);
+					Ring->SetWorldLocationAndRotation(At, Rq);
+					Ring->SetWorldScale3D(FVector(Radius * 2.f / 100.f));
+					const FVector Ax = Rq.GetAxisX(), Ay = Rq.GetAxisY();
+					const FLinearColor Ic = FMath::Lerp(P.Color, FLinearColor(0.85f, 0.76f, 0.62f), 0.6f);
+					RingMids[j]->SetScalarParameterValue(TEXT("Raggio"), Radius);
+					RingMids[j]->SetVectorParameterValue(TEXT("LightDir"), FLinearColor((float)Lw.X, (float)Lw.Y, (float)Lw.Z, 0.f));
+					RingMids[j]->SetVectorParameterValue(TEXT("AsseX"), FLinearColor((float)Ax.X, (float)Ax.Y, (float)Ax.Z, 0.f));
+					RingMids[j]->SetVectorParameterValue(TEXT("AsseY"), FLinearColor((float)Ay.X, (float)Ay.Y, (float)Ay.Z, 0.f));
+					RingMids[j]->SetVectorParameterValue(TEXT("Colore"), Ic);
 				}
 			}
 			if (m >= 0 || bHereBody || (bTrip && j == Target))

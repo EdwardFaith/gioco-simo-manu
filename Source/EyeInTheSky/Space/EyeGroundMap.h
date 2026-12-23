@@ -21,7 +21,7 @@ namespace EyeGroundMap
 		return FVector2D((X - EyeTerra::PlanetCenterX(Planet)) / Tile + 0.5, Y / Tile + 0.5);
 	}
 
-	/** Un palazzo lontano: una scatola (o un cilindro) col colore del muro. */
+	/** Un pezzo di palazzo lontano: una scatola (o un cilindro) col colore del muro. Un palazzo ne ha da 1 a 8, uno sull'altro. */
 	struct FFarHouse
 	{
 		FVector Pos;       // il centro della base (uu, dal punto Center)
@@ -29,6 +29,9 @@ namespace EyeGroundMap
 		FLinearColor Color;
 		float Lit = 0.f;   // quante finestre accese
 		bool bRound = false;
+		uint8 Style = 0;       // la civilta' (0 rossi, 1 oro, 2 verdi): decide la facciata (M_FarCity)
+		float Foot = 0.f;      // la quota del suolo (uu): i piani combaciano fra un pezzo e l'altro
+		FVector2D Mid = FVector2D::ZeroVector;   // il centro del palazzo (uguale per tutti i suoi pezzi: spariscono insieme)
 	};
 	/** I palazzi entro Extent da Center (da chiamare in un altro thread). */
 	void Houses(const EyeTerra::FGenerator& Gen, const FVector& Center, double Extent, TArray<FFarHouse>& Out);

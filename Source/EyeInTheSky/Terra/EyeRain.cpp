@@ -221,7 +221,8 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 			const float D = FVector::Dist(P, Cam);
 			const float S = FMath::Lerp(3.2f, 20.f, FMath::Pow(A, 0.8f));
 			const float Fade = FMath::Clamp((D - S * 70.f) / 1500.f, 0.f, 1.f);
-			SmokeXf[I] = FTransform(FRotator(Ph * 57.f + Time * 2.f, Ph * 91.f, Ph * 23.f), P, FVector(S, S, S * 0.8f) * (Fade > 0.f ? 1.f : 0.f));
+			// (Claude di Manu) cubo dritto e uguale sui tre lati: lo vuole M_TerraSmoke. Girato e schiacciato si vedeva a schegge nere
+			SmokeXf[I] = FTransform(FQuat::Identity, P, FVector(S) * (Fade > 0.f ? 1.f : 0.f));
 			const float Dark = FMath::Lerp(0.015f, 0.07f, A);
 			const float Data[4] = { Dark * 1.05f, Dark, Dark * 0.95f, 0.36f * FMath::Min(1.f, A * 10.f) * FMath::Pow(1.f - A, 0.8f) * Fade };
 			SmokeISM->SetCustomData(I, MakeArrayView(Data, 4), false);

@@ -108,30 +108,4 @@ return K <= 0.0 ? FACE.rgb : lerp(FACE.rgb, lerp(far, c, saturate(K * 1.333 - 0.
     lib.recompile_material(m); eal.save_asset("/Game/Materials/M_PlanetTex", False)
     unreal.log_warning("LONTANO: M_PlanetTex pronto")
 
-# --- i palazzi
-PATH = "/Game/Materials/M_FarCity"
-if eal.does_asset_exist(PATH): m = eal.load_asset(PATH); lib.delete_all_material_expressions(m)
-else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_FarCity", "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
-m.set_editor_property("used_with_instanced_static_meshes", True)
-g = G(m, -1800, -800)
-cd = [g.n("PerInstanceCustomData", data_index=i, const_default_value=0.5) for i in range(8)]
-vn = g.n("VertexNormalWS"); uv = g.n("TextureCoordinate")
-common = """
-float wall = abs(N.z) < 0.5 ? 1.0 : 0.0;
-float2 q = float2(UV.x * max(round(W / 3.5), 2.0), UV.y * max(round(H / 3.5), 2.0));
-float2 f = frac(q), c = floor(q);
-float far = saturate(1.5 - max(fwidth(q.x), fwidth(q.y)) * 1.6);
-float win = wall * (f.x > 0.2 && f.x < 0.8 && f.y > 0.25 && f.y < 0.8 ? 1.0 : 0.0);
-float r = frac(sin(dot(c + float2(SX, SY) * 0.01, float2(12.9898, 78.233))) * 43758.5453);
-"""
-ins = dict(N=vn, UV=uv, W=cd[6], H=cd[7], SX=cd[4], SY=cd[5], L=cd[3])
-col = g.cus(common + "return float3(CR, CG, CB) * lerp(lerp(1.0, 0.72, wall), lerp(1.0, 0.18 + 0.25 * r, win), far * wall) * (wall > 0 ? 1.0 : 0.85);", 3, CR=cd[0], CG=cd[1], CB=cd[2], **ins)
-em = g.cus(common + "return float3(1.0, 0.72, 0.4) * (r < L ? 1.0 : 0.0) * lerp(0.25 * wall, win, far) * 1.6;", 3, **ins)
-lib.connect_material_property(col, "", P.MP_BASE_COLOR); lib.connect_material_property(em, "", P.MP_EMISSIVE_COLOR)
-ro = g.n("Constant", r=0.9); lib.connect_material_property(ro, "", P.MP_ROUGHNESS)
-sp = g.n("Constant", r=0.2); lib.connect_material_property(sp, "", P.MP_SPECULAR)
-w = g.cus("float d2 = dot(R.xy, R.xy); float2 c = float2(SX, SY) - CAM.xy; float h = max(HOLE, 0.0); return float3(0, 0, -K * d2 - (dot(c, c) < h * h ? 60000.0 : 0.0));", 3,
-          R=g.rel(), K=g.curve(), SX=cd[4], SY=cd[5], CAM=(g.vec("CamRel", (1e9, 1e9, 0, 0)), "RGB"), HOLE=g.num("Hole", 0.0))
-lib.connect_material_property(w, "", P.MP_WORLD_POSITION_OFFSET)
-lib.recompile_material(m); eal.save_asset(PATH, False)
-unreal.log_warning("LONTANO: M_FarCity pronto")
+# --- i palazzi (M_FarCity) e la sfera (M_PlanetTex): ora in Tools/build_spazio_materiali.py

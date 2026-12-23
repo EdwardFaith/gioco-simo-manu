@@ -2440,7 +2440,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	GetShipCabin(Cab, Look);
 	if (Me && LaunchTime > 1.5f && !Me->IsInMenu())
 	{
-		if (bSeated && R==Me && (Hit(EKeys::F) || Hit(EKeys::L)))
+		if (bSeated && R==Me && PadPhase==0 && (Hit(EKeys::F) || Hit(EKeys::L)))
         {
             if (AEyeTerraSpace* Region=AEyeTerraSpace::Get(this); Region && Region->TryBridge(Me,this))
             {
@@ -2493,7 +2493,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			else { ShipCamIdx = ShipCamIdx == 3 ? 0 : ShipCamIdx + 1; }
 			Me->ShowMessage(bThirdPerson ? TEXT("VISTA DA FUORI") : FString::Printf(TEXT("%s (V CAMBIA)"), GetShipCamName()), 1.4f);
 		}
-		if (bSeated && R == Me && Hit(EKeys::L))
+		if (bSeated && R == Me && PadPhase == 0 && Hit(EKeys::L))
 		{
 			bLanding = !bLanding;
 			bAutopilot = false;
@@ -2533,6 +2533,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		return;
 	}
 
+	if (UpdatePad(Dt, R)) { return; }   // (Claude di Manu) sulla pista di un incrociatore (Terra/EyeDeckLanding.cpp)
 	// la spinta che vuoi
 	FVector Want = FVector::ZeroVector;
 	float MaxSpeed = 2800.f;
@@ -3106,6 +3107,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	if (bAtterraTest) { AtterraTest(Dt); }
 	AEyeWingShip::UpdateAll(this);
 	SyncDocks();
+	SyncPad(Dt);
 	AEyeVoxelWorld* GW = AEyeVoxelWorld::Get(this);
 	// (Claude di Simo) prova -EyeBaseHPTest: un botto vicino a ogni torretta, poi la riparazione
 	static const bool bHPTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseHPTest"));

@@ -2264,6 +2264,7 @@ void AEyeSurvivor::UsePower()
 EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
 {
 	OutActor = nullptr;
+	if (AEyeTerraSpace::OwnsUseKey(this)) { return EEyeUse::None; }   // a bordo di un incrociatore F e' della postazione
 	const FVector Eye = GetEye();
 	const FVector Fwd = Camera->GetForwardVector();
 	// il ragno: lo guardi (o gli premi sopra col mirino) e si apre il suo menu

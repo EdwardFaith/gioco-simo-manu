@@ -27,6 +27,29 @@ FACCIA = """
 float s = (CP > 0.5 ? CP : 12.5) * (K > 0.5 ? 0.5 : 1.0);
 float3 a = abs(cross(ddx(P), ddy(P)));
 return (a.z > a.x && a.z > a.y ? P.xy : (a.x > a.y ? float2(P.y, -P.z) : float2(P.x, -P.z))) / s;"""
+# (Claude di Manu) IL MONDO, PRECISO SU OGNI PIANETA. I pianeti stanno a 60 km uno dall'altro: letta come numero solo, la posizione
+# ha scatti di mezzo millimetro o piu', e da vicino la direzione dei cubetti "tremava" (bordi sciolti, righe seghettate). Ora il
+# punto e' "quanto dista dalla telecamera" (precisissimo) piu' "dove sta la telecamera sul suo pianeta"; la direzione della faccia
+# la dice la normale e quanto e' grande un cubetto sullo schermo lo dice la distanza dalla telecamera. R = senza la curva del
+# pianeta: volando i disegni non scivolano piu' sui muri.
+LOC = """
+float3 o = -Parameters.LWCData.PreViewTranslation.Tile * UE_LWC_RENDER_TILE_SIZE;
+o.x -= PX;
+return R + (o - Parameters.LWCData.PreViewTranslation.Offset);"""
+FACCIA_MONDO = """
+float s = (CP > 0.5 ? CP : 12.5) * (K > 0.5 ? 0.5 : 1.0);
+float3 a = abs(NG);
+return (a.z > a.x && a.z > a.y ? P.xy : (a.x > a.y ? float2(P.y, -P.z) : float2(P.x, -P.z))) / s;"""
+DERIVATE = "float2 u1 = ddx(U), u2 = ddy(U);"
+DERIVATE_MONDO = """float3 r1 = ddx(R), r2 = ddy(R), an = abs(NG); float sc = (CP > 0.5 ? CP : 12.5) * (K > 0.5 ? 0.5 : 1.0);
+bool piano = an.z > an.x && an.z > an.y, dix = !piano && an.x > an.y;
+float2 u1 = (piano ? r1.xy : (dix ? float2(r1.y, -r1.z) : float2(r1.x, -r1.z))) / sc, u2 = (piano ? r2.xy : (dix ? float2(r2.y, -r2.z) : float2(r2.x, -r2.z))) / sc;"""
+# (Claude di Manu) LE NAVI E I PEZZI, PRECISI ANCHE LORO: la posizione dentro il pezzo si trova da "quanto dista dalla telecamera", non dalla
+# posizione nel mondo (che lontano dal centro va a scatti di un millimetro: sugli incrociatori da vicino uscivano onde sugli spigoli)
+LOCALE = """
+float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+float3 d = R - M[3].xyz;
+return float3(dot(d, M[0].xyz) / max(dot(M[0].xyz, M[0].xyz), 1e-12), dot(d, M[1].xyz) / max(dot(M[1].xyz, M[1].xyz), 1e-12), dot(d, M[2].xyz) / max(dot(M[2].xyz, M[2].xyz), 1e-12));"""
 # i pezzi fatti di forme semplici: il posto e' quello sul pezzo, in centimetri veri. Il cubetto: 2,5 cm, doppio ogni volta che
 # il pezzo raddoppia oltre gli 80 cm; il dato 10 ne dice un altro (sotto zero: niente cubetti)
 POSTO = "return L * float3(length(X), length(Y), length(Z));"
@@ -56,13 +79,15 @@ return lerp(E, lampada, Q.y) + (v * 0.32 + B * 1.4) * Q.w * COD * (1.0 + 0.7 * K
 # butta le ombre. Ogni cubetto e' un filo storto, cosi' prende la luce a modo suo. Da lontano torna liscio da solo.
 # esce: xyz la normale, w quanta luce arriva; "Dove" = il posto sulla faccia dopo essere entrati, z = 1 se e' un fianco
 RILIEVO = """
-float2 fw = abs(ddx(U)) + abs(ddy(U)); float w = max(fw.x, fw.y);
+@DERIVATE@
+float2 fw = abs(u1) + abs(u2); float w = max(fw.x, fw.y);
 // la grana finissima di sotto (crepe, graffi) resta appena accennata: comanda il cubetto
-float3 n = normalize(lerp(normalize(NG), normalize(N), 0.4)); Dove = float3(U, 0);
+// e solo nella luce: lo sguardo entra nei cubetti con la faccia vera (ng), se no i loro bordi vengono ondulati, come sciolti
+float3 ng = normalize(NG), n = normalize(lerp(ng, normalize(N), 0.4)); Dove = float3(U, 0);
 float amp = AMP * (K > 0.5 ? 0.42 : 1.0);   // la nave e i pezzi piccoli sono piu' lisci e puliti
 if (w < 1e-7) { return float4(n, 1); }
-float3 p1 = ddx(P), p2 = ddy(P); float2 u1 = ddx(U), u2 = ddy(U);
-float3 a = cross(p2, n), b = cross(n, p1);
+float3 p1 = ddx(P), p2 = ddy(P);
+float3 a = cross(p2, ng), b = cross(ng, p1);
 float gs = dot(p1, a) < 0 ? -1.0 : 1.0;
 float3 tx = (a * u1.x + b * u2.x) * gs, ty = (a * u1.y + b * u2.y) * gs;
 float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
@@ -71,11 +96,11 @@ float m = rsqrt(max(max(dot(tx, tx), dot(ty, ty)), 1e-12)); tx *= m; ty *= m;
 #define LIV(c) (ceil(saturate((HH((c) + 11.0) - 0.42) / 0.58) * 4.0) * 0.25)
 #define ALTO(c) (-D * LIV(c) * sqrt(LIV(c)))
 float vicino = 1.0 - smoothstep(0.06, 0.34, w);
-float D = lerp(0.5, 0.19, smoothstep(0.6, 0.8, n.z)) * vicino * amp;
+float D = lerp(0.5, 0.19, smoothstep(0.6, 0.8, ng.z)) * vicino * amp;
 float2 pos = U, cas = floor(U), lato = 0; float z = 0;
 if (D > 0.004)
 {
-    float3 v = normalize(P); float3 d = float3(dot(v, tx), dot(v, ty), min(dot(v, n), -0.16));
+    float3 v = normalize(P); float3 d = float3(dot(v, tx), dot(v, ty), min(dot(v, ng), -0.16));
     float2 sg = float2(d.x < 0 ? -1.0 : 1.0, d.y < 0 ? -1.0 : 1.0), ad = max(abs(d.xy), 1e-4);
     float h = ALTO(cas);
     [loop] for (int i = 0; i < 6; ++i)
@@ -92,7 +117,7 @@ if (D > 0.004)
 }
 float2 f = saturate(pos - cas); bool fianco = dot(abs(lato), 1) > 0.5;
 // l'ombra: dal punto verso il sole, tre caselle
-float om = 0; float3 L = float3(dot(SOLE.xyz, tx), dot(SOLE.xyz, ty), dot(SOLE.xyz, n));
+float om = 0; float3 L = float3(dot(SOLE.xyz, tx), dot(SOLE.xyz, ty), dot(SOLE.xyz, ng));
 if (D > 0.004 && SOLE.w > 0.01 && L.z > 0.03)
 {
     float2 sl = float2(L.x < 0 ? -1.0 : 1.0, L.y < 0 ? -1.0 : 1.0), al = max(abs(L.xy), 1e-4);
@@ -235,8 +260,9 @@ STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido")
 def strato(nome, tipo):
     path = "/Game/Materials/" + nome
     m = eal.load_asset(path)
-    codici = {"EyePosto": POSTO, "EyeFaccia": FACCIA_PEZZO if tipo == "pezzo" else FACCIA, "EyeCubo": MC.CUBO, "EyeCuboBase": COLORE,
-              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": RILIEVO, "EyeCuboRuvido": RUVIDO,
+    rilievo = RILIEVO.replace("@DERIVATE@", DERIVATE_MONDO if tipo == "mondo" else DERIVATE)
+    codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COLORE,
+              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": RUVIDO,
               "EyeDove": "return D.xy;", "VoxelColor": DISEGNO}
     desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
     nomi = lambda e: [str(i.get_editor_property("input_name")) for i in e.get_editor_property("inputs")]
@@ -283,9 +309,7 @@ def strato(nome, tipo):
     dato = lambda nome, i: n("ScalarParameter", parameter_name=nome, default_value=0.0, use_custom_primitive_data=True, primitive_data_index=i)
     cp, tempo, zero = dato("Cubetto", 10), n("Time"), n("Constant", r=0.0)
     if tipo == "pezzo":
-        loc = n("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD, transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
-        wpos = n("WorldPosition"); wpos.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
-        assert lib.connect_material_expressions(wpos, "", loc, "")
+        loc = cus("EyeLocale", 3, R=dalla_telecamera(n))
         assi = {}
         for k, v in (("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1))):
             t = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
@@ -296,16 +320,26 @@ def strato(nome, tipo):
     else:
         if tipo == "mondo":
             nave = cus("EyeNaveDentro", 1, P=wp, A=vettore(n, "NaveA"), B=vettore(n, "NaveB"))
-        else: nave = dato("Nave", 11)
-        u = cus("EyeFaccia", 2, P=wp, CP=cp, K=nave)
+        else: nave, wp = dato("Nave", 11), cus("EyeLocale", 3, R=dalla_telecamera(n))
+        if tipo == "mondo":
+            # la posizione (EyeLoc, da Tools/build_wet_materials.py): qui si rifa' precisa, per tutti quelli che la leggono
+            assert desc(wp) == "EyeLoc", desc(wp)
+            vicino = dalla_telecamera(n)
+            px = list(lib.get_inputs_for_material_expression(m, wp))[nomi(wp).index("PX")]; L = []
+            for k in ("PX", "R"):
+                i = unreal.CustomInput(); i.set_editor_property("input_name", k); L.append(i)
+            wp.set_editor_property("inputs", L); wp.set_editor_property("code", LOC)
+            assert lib.connect_material_expressions(px, "", wp, "PX") and lib.connect_material_expressions(vicino, "", wp, "R")
+            u = cus("EyeFaccia", 2, P=wp, CP=cp, K=nave, NG=n("VertexNormalWS"))
+        else: u = cus("EyeFaccia", 2, P=wp, CP=cp, K=nave)
     pos = n("WorldPosition"); pos.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
     ts = m.get_editor_property("tangent_space_normal")
     nb = fin[MP.MP_NORMAL] if fin[MP.MP_NORMAL] and not ts else n("VertexNormalWS")
     if ts and fin[MP.MP_NORMAL]: unreal.log_warning("CUBETTI: %s aveva la normale in spazio tangente, sostituita" % nome)
     m.set_editor_property("tangent_space_normal", False)
-    ril = cus("EyeRilievo", 4, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0))
+    ril = cus("EyeRilievo", 4, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0), **(dict(R=vicino, CP=cp) if tipo == "mondo" else {}))
     fuori = unreal.CustomOutput(); fuori.set_editor_property("output_name", "Dove"); fuori.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
-    ril.set_editor_property("additional_outputs", [fuori]); ril.set_editor_property("code", RILIEVO)
+    ril.set_editor_property("additional_outputs", [fuori]); ril.set_editor_property("code", rilievo)
     if tipo != "pezzo":
         # il disegno dei blocchi: lo stesso nodo di sempre ("VoxelColor"), con dentro i disegni a cubetti
         dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
@@ -324,6 +358,12 @@ def strato(nome, tipo):
     for e in vecchi: lib.delete_material_expression(m, e)
     lib.recompile_material(m); eal.save_asset(path, False)
     unreal.log_warning("CUBETTI: %s pronto (tolti %d pezzi di prima)" % (nome, len(vecchi)))
+
+
+def dalla_telecamera(n):
+    """La posizione contata dalla telecamera (precisissima), senza gli spostamenti del materiale."""
+    e = n("WorldPosition"); e.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE_NO_OFFSETS)
+    return e
 
 
 def vettore(n, nome):

@@ -2,6 +2,7 @@
 #include "Space/EyePlanetTex.h"
 
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
@@ -121,7 +122,7 @@ void EyePlanetTex::Paint(EPlanetLook Look, int32 Seed, int32 W, int32 H, TArray<
 	// la grande macchia dei giganti
 	const FVector Spot = FRotator(-22.f, R.FRandRange(0.f, 360.f), 0.f).Vector();
 
-	for (int32 y = 0; y < H; ++y)
+	ParallelFor(TEXT("EyePlanetFace"), H, 64, [&](int32 y)
 	{
 		const float Lat = HALF_PI - (y + 0.5f) / H * PI;          // +90 in alto
 		const float CL = FMath::Cos(Lat), SL = FMath::Sin(Lat);
@@ -152,6 +153,7 @@ void EyePlanetTex::Paint(EPlanetLook Look, int32 Seed, int32 W, int32 H, TArray<
 				const FVector Wd = D * 2.6f + FVector(Fbm(D * 1.3f + O, 3), Fbm(D * 1.3f - O, 3), 0.f) * 1.4f;
 				const float Cl = S01(0.08f, 0.5f, Fbm(Wd + O * 0.7f, 5) + 0.15f * (1.f - FMath::Abs(SL)) - 0.05f);
 				C = Mix(C, FLinearColor(0.95f, 0.95f, 0.97f), Cl * 0.85f);
+				Glow = (1.f - Land) * (1.f - Ice) * (1.f - Cl * 0.9f);   // qui l'alfa e' il MARE (riflette l'Occhio): M_PlanetTex, "Sea"
 				break;
 			}
 			case EPlanetLook::Rust:
@@ -236,7 +238,7 @@ void EyePlanetTex::Paint(EPlanetLook Look, int32 Seed, int32 W, int32 H, TArray<
 			}
 			Out[y * W + x] = ToColor(C, Glow);
 		}
-	}
+	}, EParallelForFlags::BackgroundPriority);
 }
 
 namespace
@@ -313,8 +315,12 @@ UTexture2D* EyePlanetTex::Get(EPlanetLook Look, int32 Seed, bool bSmall)
 	}
 	if (!E.bStarted)
 	{
+		// due alla volta: farle tutte insieme toglieva i fili al mondo a blocchi che si carica
+		int32 Busy = 0;
+		for (const TPair<uint32, FTexEntry>& Q : Entries()) { Busy += Q.Value.bStarted && Q.Value.Job.IsValid() ? 1 : 0; }
+		if (Busy >= 2) { return nullptr; }
 		E.bStarted = true;
-		E.W = bSmall ? 256 : 1024;
+		E.W = bSmall ? 512 : 2048;
 		E.H = E.W / 2;
 		const int32 W = E.W, H = E.H;
 		E.Job = Async(EAsyncExecution::ThreadPool, [Look, Seed, W, H]()

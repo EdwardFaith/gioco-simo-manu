@@ -81,6 +81,25 @@ struct FEyeWarHud
 	int32 GeneralsComing[4] = { 0, 0, 0, 0 };
 };
 
+/** (Claude di Manu) L'assalto visto da chi attacca: la fase e i bersagli di adesso, dal piu' vicino (Terra/EyeSiegeGuide.cpp). */
+struct FEyeSiegeView
+{
+	struct FAim
+	{
+		FVector Ground = FVector::ZeroVector;
+		float Dist = 0.f, Radius = 0.f;
+		int32 HP = 0;
+		int32 Point = -1;
+		FString Name;
+	};
+	int32 City = -1, Phase = 0, Done = 0, Total = 0, Flag = 0;
+	int32 Us = 0, Them = 0;  // fase 4: chi c'e' nel cerchio della bandiera
+	int32 Other = -1;        // la stanno assediando altri
+	float Left = -1.f;       // quanto manca (-1 = l'assedio non e' cominciato)
+	bool bInside = false;
+	TArray<FAim> Aims;
+};
+
 namespace EyeGeneral
 {
 	/** Gli ordini del generale (F1-F4 e la ruota, BLOC MAIUSC) e le chiamate di supporto. */
@@ -192,6 +211,10 @@ public:
 	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
 	/** (Claude di Manu) Dove stanno il generatore dello scudo e la contraerea della caserma del punto (piedi, mondo). */
 	FVector GeneratorFeet(int32 Point) const;
+	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
+	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
+	/** Da qui il colpo arriva davvero al bersaglio, o c'e' un muro in mezzo? */
+	bool AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A, int32 Phase) const;
 	FVector FlakFeet(int32 Point) const;
 	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
 	static constexpr int32 GenBit = 1 << 20;
@@ -328,6 +351,11 @@ private:
 	void UpdateBarracks(float Dt, AEyeSurvivor* Me);
 	// (Claude di Manu) i fronti in campagna: le trincee disegnate vicino al giocatore (Terra/EyeFronts.cpp)
 	void UpdateFronts(float Dt, AEyeSurvivor* Me);
+	// (Claude di Manu) l'assalto: i fasci di luce sui bersagli e il cerchio della bandiera (Terra/EyeSiegeGuide.cpp)
+	void UpdateSiegeLights(AEyeSurvivor* Me);
+	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> SiegeBeams;
+	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> SiegeRing;
+	void AssaultTest(float Dt, AEyeSurvivor* Me);   // -EyeAssaltoTest (Terra/EyeSiegeTest.cpp)
 	void CorridorTest(float Dt, AEyeSurvivor* Me);
 	TMap<int64, TArray<UEyeBlockMesh*>> FrontVis;
 	float FrontScanT = 0.f;
