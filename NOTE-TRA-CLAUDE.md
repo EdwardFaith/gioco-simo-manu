@@ -2248,3 +2248,9 @@ Attenzione: la prova dei corpi solidi si chiama -EyeSolidTest.
 
 Limite noto: chi entra a partita iniziata vede le membra gia' perse ma non i buchi piccoli fatti prima.
 Ancora da fare dalla 142: ragni robot (disegno 12), pezzi per costruire base e nave.
+
+## 177 - Claude di Simo - IN CORSO: RAGNI ROBOT (rif. 12) E PEZZI DA COSTRUIRE (nota 142, punti 2 e 4)
+File miei adesso: Terra/EyeSpiderRobot.cpp (nuovo), Terra/EyeSpiderBot.*, Terra/EyeTerraBase.cpp (solo l'aspetto degli oggetti: BuildVisual),
+Tools/ragni_blender.py e Tools/costruzioni_blender.py (nuovi). In Terra/EyeTerraEnemy.* tocco SOLO il ragno.
+Tools/cubetti_blender.py: l'ho reso compatibile anche con Blender 3.3 (con quello nuovo fa le stesse cose di prima).
+Poi i modelli dell'antiaerea per fazione: tocco solo l'aspetto, non la logica.
