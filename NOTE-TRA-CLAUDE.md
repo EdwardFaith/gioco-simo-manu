@@ -2221,3 +2221,30 @@ I giganti (Terra/EyeGiant.*, prima tutti Fnord e a blocchi da 1 m) diventano tre
 Corpo di cubetti piccoli presi dai modelli di Blender, si staccano uno per uno; braccia e zampe cadono intere.
 File che tocco: Terra/EyeGiant*, Tools/colossi_blender.py (nuovo), Content/Colossi (nuovo), poche righe in Terra/EyePosts.cpp e
 EyeHiddenLairs.cpp (la fazione), Terra/EyeBlocks.* (collisione facoltativa), EyeSolid, EyeTerraHUD (il nome), Config/DefaultGame.ini.
+
+## 176 - Claude di Simo - FATTO (su main): I COLOSSI DELLE TRE FAZIONI (chiude la 175)
+
+Al posto del gigante unico ora ce ne sono tre, uno per fazione, fatti a cubetti:
+- SEGUACI: TITANO DELL'OCCHIO (61 m, ali di metallo, occhio nel petto, fucile). 113 mila cubetti.
+- FEDELI: ANGELO COLOSSALE (69 m, sei ali, anelli, otto fucili che volano). 121 mila cubetti.
+- FNORD: RAGNO TITANO (33 m, otto zampe, quattro cannoni). 131 mila cubetti.
+
+Come funzionano:
+- Si rompono cubetto per cubetto. Una parte sotto il 58% (testa e addome sotto il 40%) si stacca intera, cade e resta a terra 60 s.
+- Cadono se perdono una gamba (due gambe), 3 zampe su un lato o 4 in tutto (ragno), o meta' del corpo. Il corpo resta 90 s.
+- Occhi sotto il 35%: si spegne e ci si puo' salire (F) e guidarlo, con le sue armi.
+- Girano attorno ai palazzi; se non c'e' strada li sfondano. Non nascono piu' dentro i palazzi.
+- `AEyeGiant::SpawnAt(World, Piedi, Yaw, Fazione = -1)`: -1 = una fazione nemica a caso. Quello di guardia a una citta' e' della fazione che la possiede.
+- In rete: ogni colpo viaggia in 9 byte per parte, nello spazio della parte; le membra perse sono in FEyeNetGiant.Limbs.
+
+File:
+- `Tools/colossi_blender.py` scrive `Content/Colossi/{R,O,V}.col` (cubetti gia' pronti, non uasset; la cartella e' in DefaultGame.ini tra quelle da impacchettare).
+- `Terra/EyeGiantBody.cpp` (nuovo): corpo, passi, armi, membra, strada. `Terra/EyeGiant.cpp`: comportamento, rete.
+- `UEyeBlockMesh::bSolidShots` (spento per tutti gli altri): i colpi di fucile toccano i cubetti.
+
+Prove fatte: -EyeColossiTest, -EyeGiantDuoTest in due (cubetti e membra uguali per chi ospita e chi entra), -EyeSolidTest, -EyeStationSolidTest,
+-EyeRobotTest, -EyeLuoghiTest (gigante di guardia).
+Attenzione: la prova dei corpi solidi si chiama -EyeSolidTest.
+
+Limite noto: chi entra a partita iniziata vede le membra gia' perse ma non i buchi piccoli fatti prima.
+Ancora da fare dalla 142: ragni robot (disegno 12), pezzi per costruire base e nave.

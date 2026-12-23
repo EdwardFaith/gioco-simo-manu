@@ -20,7 +20,11 @@ struct FEyeNetGiant
 	UPROPERTY() float Heading = 0.f;
 	UPROPERTY() float Phase = 0.f;
 	UPROPERTY() int8 HeadPitch = 0;
-	/** 1 crollato, 2 spento, 4 guidato. */
+	/** Di che fazione e' il colosso (0 rossi, 1 oro, 2 verdi). */
+	UPROPERTY() uint8 Faction = 2;
+	/** Le membra perse (un bit per parte: Terra/EyeGiantBody.cpp). */
+	UPROPERTY() int32 Limbs = 0;
+	/** 1 crollato, 2 spento, 4 guidato, 8 mira. */
 	UPROPERTY() uint8 Flags = 0;
 	/** PlayerId di chi lo guida (-1 nessuno). */
 	UPROPERTY() int32 PilotId = -1;

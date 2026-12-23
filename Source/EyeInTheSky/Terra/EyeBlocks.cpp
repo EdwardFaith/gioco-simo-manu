@@ -126,7 +126,16 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& B) cons
 void UEyeBlockMesh::Fill(UEyeMesh* M, const FBuild& B) const
 {
 	M->ClearAllMeshSections();
-	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, false, false); }
+	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, bSolidShots, false); }
+	Touchable(M, B.V.Num() > 0);
+}
+
+void UEyeBlockMesh::Touchable(UEyeMesh* T, bool bAny) const
+{
+	if (!bSolidShots) { return; }
+	T->SetCollisionEnabled(bAny ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+	T->SetCollisionResponseToAllChannels(ECR_Ignore);
+	T->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 }
 
 void UEyeBlockMesh::Follow(UEyeMesh* T) const

@@ -7,3 +7,4 @@ Gioco/**/*.ucas filter=lfs diff=lfs merge=lfs -text
 Gioco/**/*.utoc filter=lfs diff=lfs merge=lfs -text
 
 *.eye binary
+*.col binary

@@ -1,10 +1,11 @@
-// EYE IN THE SKY - FASE E: IL GIGANTE A BLOCCHI (un boss grande come un palazzo).
+// EYE IN THE SKY - I COLOSSI DELLE TRE FAZIONI (boss grandi come palazzi).
 //
-// Alto una quarantina di metri, fatto di blocchi da un metro (gambe, busto, braccia, testa), con un
-// grande occhio in faccia e uno piu' piccolo nel petto: sono i punti deboli. Ogni colpo gli stacca i
-// blocchi dove arriva (le esplosioni di piu'); se gli occhi sono quasi spenti o ha perso meta' del
-// corpo, crolla. Cammina verso di te, ogni passo fa tremare; da vicino pesta il suolo (cratere).
-// Sulla mappa (M) c'e' il suo segno. (Claude di Simo) In rete li muove chi ospita: vedi Terra/EyeGiantNet.h.
+// (Claude di Simo) Uno per fazione: il TITANO DELL'OCCHIO (rossi, rif. 03), l'ANGELO COLOSSALE (oro, rif. 02) e il RAGNO
+// TITANO (Fnord, rif. 01). Il corpo e' fatto di cubetti da 30-40 cm presi dai modelli di Blender (Tools/colossi_blender.py ->
+// Content/Colossi/*.col): ogni colpo stacca i cubetti che tocca. Ali, anelli, fucili sono pezzi (Terra/EyeRobotParts.h).
+// Gli occhi sono il punto debole: spenti, si ferma e ci si sale. Un braccio o una zampa rovinati a meta' si staccano interi e
+// cadono; senza una gamba (il ragno: senza tre zampe da un lato o quattro in tutto) o con mezzo corpo in meno crolla.
+// Le ossa, i pezzi e la posa: Terra/EyeGiantBody.cpp. In rete li muove chi ospita: vedi Terra/EyeGiantNet.h.
 // Ne arriva uno ogni tanto (AEyeGiant::UpdateSpawner, chiamato da AEyeColossi::Tick).
 #pragma once
 
@@ -14,7 +15,7 @@
 #include "Terra/EyeRobotParts.h"
 #include "EyeGiant.generated.h"
 
-class UEyeMesh;
+class UEyeBlockMesh;
 
 UCLASS()
 class EYEINTHESKY_API AEyeGiant : public AActor
@@ -28,21 +29,26 @@ public:
 
 	/** Ne fa arrivare uno ogni tanto vicino al giocatore (e toglie quelli rimasti troppo lontano). */
 	static void UpdateSpawner(UObject* Ctx, float Dt);
-	static AEyeGiant* SpawnAt(UWorld* World, const FVector& Feet, float Yaw);
+	/** InFaction: 0 rossi, 1 oro, 2 verdi; -1 una fazione nemica di chi gioca, a caso. */
+	static AEyeGiant* SpawnAt(UWorld* World, const FVector& Feet, float Yaw, int32 InFaction = -1);
 	/** Un'esplosione (AEyeVoxelWorld::DetonateFX): stacca i blocchi dei giganti che tocca. */
 	static void OnExplosion(const UObject* Ctx, const FVector& Center, float Radius);
 
 	bool IsDead() const { return bDead; }
 	/** 1 intero, 0 crollato. */
 	float GetHealth() const;
-	FString GetGiantName() const { return TEXT("GIGANTE"); }
+	static const TCHAR* NameOf(int32 F) { return F == 0 ? TEXT("TITANO DELL'OCCHIO") : (F == 1 ? TEXT("ANGELO COLOSSALE") : TEXT("RAGNO TITANO")); }
+	FString GetGiantName() const { return NameOf(Faction); }
+	int32 GetFaction() const { return Faction; }
+	/** Un modo sicuro di mirargli: dov'e' l'occhio (il punto debole) nel mondo. */
+	FVector GetEyePoint() const;
+	/** A che distanza dai piedi si sale (F). */
+	float GetReach() const { return Faction == 2 ? 3200.f : 2600.f; }
 	int32 GetCellCount() const { return CellsNow; }
 	/** (Claude di Simo) spento (gli occhi distrutti, le gambe intere): sta fermo e ci si sale (F ai piedi). */
 	bool IsOff() const { return bOff; }
 	bool IsPiloted() const { return Pilot.IsValid(); }
 	bool IsPilotedBy(const UObject* O) const { return O && (const UObject*)Pilot.Get() == O; }
-	/** (Claude di Simo) i giganti sono SOLIDI: chi cammina non passa nelle gambe (come AEyeVehicle::PushOut). */
-	static bool PushOut(const UObject* Ctx, FVector& Feet, float Radius);
 	/** (Claude di Simo) TUTTO IL CORPO e' solido: spinge fuori una sfera dai blocchi (gambe, busto, braccia, testa). */
 	bool PushBody(FVector& Center, float Radius) const;
 
@@ -58,7 +64,7 @@ public:
 	/** Chi ospita: un colpo (anche da chi e' entrato) stacca i blocchi e lo dice a tutti. */
 	void NetHit(const FVector& At, float Radius, AActor* By);
 	/** Chi e' entrato: lo stesso buco fatto da chi ospita. */
-	void NetBlastFromHost(const FVector& At, const TArray<uint8>& Cells);
+	void NetBlastFromHost(const FVector& At, const TArray<uint8>& Hits);
 	/** Chi ospita: chi e' entrato sale (PlayerId) o scende (bOn falso). */
 	bool SetRemotePilot(int32 PlayerId, bool bOn);
 	int32 GetRemotePilot() const { return RemotePilotId; }
@@ -66,37 +72,85 @@ public:
 	static void DuoTest(UObject* Ctx);   // prova -EyeGiantDuoTest
 
 private:
+	/** Le parti con le ossa: bipedi (rossi, oro) e ragno. Le destre (+Y) e le sinistre usano lo stesso modello, specchiato. */
 	struct FPart
 	{
 		USceneComponent* Pivot = nullptr;
-		UEyeMesh* Mesh = nullptr;
-		TMap<FIntVector, uint8> Cells;   // in blocchi da 1 m, attorno al perno
-		bool bDirty = true;
+		UEyeBlockMesh* Mesh = nullptr;
+		int32 Parent = -1;        // se la madre si stacca, si stacca anche lei
+		bool bLeg = false;
+		TSet<FIntVector> Eyes;    // i cubetti degli occhi ancora interi
+		FBox Box = FBox(ForceInit);   // l'ingombro da intera (cm, attorno al perno)
+		int32 Start = 0;
+		bool bGone = false;       // staccata (cade, poi resta a terra)
+		int32 FallState = 0;      // 0 attaccata, 1 cade, 2 a terra, 3 sparita, 4 segue la parte madre che cade
+		FVector Vel = FVector::ZeroVector;
+		FRotator Spin = FRotator::ZeroRotator;
+		float FallT = 0.f;
+		mutable TSet<FIntVector> Coarse;   // cubetti a gruppi di 4x4x4: per le sfere grandi (le navi)
+		mutable int32 CoarseAt = -1;
 	};
-	enum EPart : int32 { LegL = 0, LegR, Torso, Head, ArmL, ArmR, NumParts };
+	// gli indici (EyeGiantBody.cpp): 0 il corpo, 1 il busto (ragno: la pancia), 2 la testa
+	enum EPart : int32 { Body = 0, Chest = 1, Head = 2, BLeg = 3, BArm = 6, BSide = 5, SLeg = 3, SArm = 19, SPalp = 23 };
 
 	void Build();
-	void Fill(int32 Part, const FIntVector& A, const FIntVector& B, uint8 Type);
-	void Rebuild(int32 Part);
-	/** Stacca i blocchi entro Radius (uu) da WorldPos: quanti ne ha tolti. */
-	int32 Blast(const FVector& WorldPos, float Radius, TArray<uint8>* OutCells = nullptr);   // (Claude di Simo) OutCells: i blocchi tolti (parte, x, y, z) per la rete
+	int32 AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bLeg);
+	/** Stacca i cubetti entro Radius (uu) da WorldPos: quanti ne ha tolti. OutHits: i colpi (parte, punto, raggio) per la rete. */
+	int32 Blast(const FVector& WorldPos, float Radius, TArray<uint8>* OutHits = nullptr);
+	/** Lo stesso colpo su una parte sola, nel suo spazio (uguale per tutti i giocatori, qualunque posa abbia). */
+	int32 BlastPart(int32 Part, const FVector& Local, float Radius);
+	/** Conta i cubetti rimasti. */
+	void Count();
+	/** La parte si stacca con quelle attaccate a lei (e i pezzi di Terra/EyeRobotParts.h). */
+	void Sever(int32 Part);
+	void TickFalling(float Dt);
+	uint32 LimbMask() const;
+	void ApplyLimbs(uint32 Mask);
+	void TickDead(float Dt);
+	/** Dov'e' il terreno sotto un punto (per i piedi), con calma. */
+	float FootGround(int32 Foot, const FVector& World, float Dt);
+	void PoseBiped(float Dt, float HeadPitch);
+	void PoseSpider(float Dt, float HeadPitch);
+	/** Le bocche delle armi ancora attaccate (mondo). */
+	void Muzzles(TArray<FVector>& Out) const;
+	/** Chi ospita: spara (raffiche e il colpo dell'occhio) alla preda. */
+	void UpdateGuns(float Dt, AActor* Tgt);
+	void PlaceCockpit(float Dt);
+	void HideHead(bool bHide);
 	void Collapse(AActor* By);
-	static bool IsEye(uint8 T);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
-	FPart Parts[NumParts];
+	int32 Faction = 2;
+	TArray<FPart> Parts;
+	int32 EyePart = 0;                         // dove sta l'occhio grande
+	FVector EyeLocal = FVector::ZeroVector;
+	float FootZ[8] = {}, FootNext[8] = {}, FootGoal[8] = {};
+	float Aim = 0.f;         // 0..1 le armi alzate
+	bool bAiming = false;
+	float Sink = 0.f;        // il ragno che crolla: quanto si e' abbassato (0..1)
+	float BurstCool = 3.f, ShotCool = 0.f, BoltCool = 8.f;
+	int32 BurstLeft = 0, NextMuzzle = 0;
+	float PoseDt = 0.016f;
 	int32 CellsStart = 0, CellsNow = 0, EyeStart = 0, EyeNow = 0;
 	float Phase = 0.f;
 	float Heading = 0.f;
 	float StompCool = 3.f;
-	// (Edward) I GIGANTI SONO DEI FNORD: se sei dei Fnord combattono per te, se no vengono per te e per gli altri
+	// se il colosso e' della tua fazione combatte per te, se no viene per te e per gli altri
 	TWeakObjectPtr<AActor> Prey;
 	float PreyTimer = 0.f;
 	AActor* ChoosePrey(class AEyeSurvivor* P, bool bFriendly) const;
 	float Flash = 0.f;
 	float DeadTime = 0.f;
 	bool bSlammed = false;   // (Claude di Simo) il colpo a terra del crollo (una volta)
-	float LastSin = 0.f;
+	uint32 Stance = 0;       // quali piedi sono a terra
+	float LastFwd = 1.f;
+	float DeadZ = 0.f;
+	/** Fa scoppiare qualcosa senza farsi male da solo. */
+	void Boom(const FVector& At, float Radius, float Damage, AActor* By);
+	static const AEyeGiant* Mine;
+	static bool GTestWalk;
+	static bool GTestStill;
+	static bool GTestFire;
 	float GaitWeight = 0.f;
 	bool bDead = false;
 	bool bSeen = false;
@@ -105,15 +159,27 @@ private:
 	FEyeCockpit Cockpit;   // la cabina di guida standard, nella testa
 	EyeRobot::FSet Robot;   // (Claude di Simo) i pezzi del ragno titano (rif. 01)
 	friend void ::EyeRobotTest(UObject*, AEyeSurvivor*, float);
-	int32 LegStart[2] = { 0, 0 };
 	TWeakObjectPtr<class AEyeSurvivor> Pilot;
 	float BeamCool = 0.f;
 	float PromptCool = 0.f;
 	void CheckParts(AActor* By);
-	void Pose(float S, float HeadPitch);
+	void Pose(float HeadPitch);
+	/** Il passo: quanto cammino in un giro di gambe (cm); quale piede tocca terra adesso (trema tutto). */
+	float Cycle() const { return Faction == 2 ? 2600.f : 3000.f; }
+	void Steps(float Amount);
+	/** Da che parte andare per arrivare a Want senza entrare nei palazzi (gradi). Se non c'e' strada: dritto, e bWall. */
+	float Steer(float Want, float Dt);
+	/** Un palazzo davanti: lo sfonda (chi guida, o chi ospita). */
+	void Smash(float Dt, float Fwd, AActor* By);
+	/** L'altezza a cui stare: il terreno, non i tetti. */
+	float WalkZ(const FVector& Loc, float Dt) const;
+	/** Il posto piu' vicino a P dove un colosso sta in piedi senza palazzi addosso. */
+	static FVector FindSpot(const class AEyeVoxelWorld* W, const FVector& P, int32 F);
+	float SteerCool = 0.f, SteerOff = 0.f, SmashCool = 0.f;
+	bool bWall = false;
 	void UpdatePilot(float Dt, class AEyeSurvivor* P, class APlayerController* PC);
 	void LeavePilot(bool bThrown);
-	static void UpdatePilotTest(UObject* Ctx, float Dt);   // prova -EyeGiantPilotTest
+	static void ColossiTest(UObject* Ctx, float Dt);   // prova -EyeColossiTest (anche -EyeGiantPilotTest)
 	// (Claude di Simo) in rete
 	int32 NetId = 0;
 	bool bPuppet = false;          // chi e' entrato: lo muove chi ospita

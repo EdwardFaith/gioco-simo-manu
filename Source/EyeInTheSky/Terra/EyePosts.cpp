@@ -224,8 +224,10 @@ void AEyeWar::UpdateGuardian(const FEyeNetConquest& S)
 		if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && !HB->IsFlying() && EyeConquest::WrapDist2D(Spot, HB->GetShipCenter()) < 40000.f) { continue; }
 		Spot.Z = W->GroundZ(Spot);
 		GuardTurn.Add(C, S.Turn);
-		AEyeGiant::SpawnAt(GetWorld(), Spot, (At - Spot).Rotation().Yaw);
-		Announce(FString::Printf(TEXT("UN GIGANTE FA LA GUARDIA A %s"), *CI.Name), At, 200000.f);
+		// (Claude di Simo) il colosso della fazione che tiene la citta'
+		const int32 Lord = EyeConquest::CityOwner(this, C);
+		const AEyeGiant* Guard = AEyeGiant::SpawnAt(GetWorld(), Spot, (At - Spot).Rotation().Yaw, Lord >= 0 && Lord < 3 ? Lord : -1);
+		Announce(FString::Printf(TEXT("%s FA LA GUARDIA A %s"), Guard ? *Guard->GetGiantName() : TEXT("UN COLOSSO"), *CI.Name), At, 200000.f);
 		UE_LOG(LogTemp, Display, TEXT("EyePosts: gigante di guardia a %s"), *CI.Name);
 		return;
 	}

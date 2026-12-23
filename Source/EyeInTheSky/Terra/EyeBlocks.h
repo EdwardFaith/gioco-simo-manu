@@ -23,6 +23,8 @@ public:
 	float Res = 5.f;
 	/** (Claude di Simo) Non si disegna (sopra c'e' un modello di Blender) ma prende i colpi lo stesso. */
 	bool bGhost = false;
+	/** (Claude di Simo) SI TOCCA: anche i raggi dei fucili (ECC_Visibility) la colpiscono, cubetto per cubetto (i colossi). */
+	bool bSolidShots = false;
 	/** (Claude di Manu) LA GRANA FINE: con 4 ogni cubetto e' fatto di 4x4x4 pezzi che si staccano uno per uno (gli
 	 *  incrociatori: cubetti da 4 m, pezzi da 1 m). Cells resta la mappa grossa (piani, porte, urti); un cubetto sparisce da
 	 *  Cells quando ha perso tutti i pezzi. Left: i pezzi rimasti, solo dei cubetti gia' rotti (un bit ognuno, x + 4y + 16z). */
@@ -89,6 +91,7 @@ private:
 	void Touch(const FIntVector& C);
 	void RebuildDirty();
 	void Follow(UEyeMesh* T) const;
+	void Touchable(UEyeMesh* T, bool bAny) const;
 	struct FBuild { TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; };
 	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const;
 	void Fill(UEyeMesh* M, const FBuild& B) const;
