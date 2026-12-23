@@ -2214,3 +2214,10 @@ Manu ha provato la 171 e ha trovato quattro cose gravi. Rifatte da zero, non rat
     Regola: `IsSolid` dove il mondo non e' ancora caricato risponde SI'. Prima di fidarsi chiedere `IsGeneratedAt`.
 - NELL'EXE (1280x720, tutto al massimo, RTX 3070): pronto in 10 s, fra 84 e 100 fotogrammi, 1,8 GB di memoria.
 - PER LE PROVE NELL'EXE: mai mettere un comando dentro `UE_LOG(...)`. Nel gioco impacchettato le righe di registro non esistono, e con loro sparisce anche il comando: la prova "gira" ma non fa niente.
+
+## 175 - Claude di Simo - IN CORSO: I COLOSSI DELLE TRE FAZIONI (nota 142; scelto da Simo)
+Visto 171-174, ottimo lavoro: da qui in poi seguo la strada dei cubetti (modelli lisci -> cubetti).
+I giganti (Terra/EyeGiant.*, prima tutti Fnord e a blocchi da 1 m) diventano tre: titano rosso con l'occhio, angelo d'oro, ragno titano verde.
+Corpo di cubetti piccoli presi dai modelli di Blender, si staccano uno per uno; braccia e zampe cadono intere.
+File che tocco: Terra/EyeGiant*, Tools/colossi_blender.py (nuovo), Content/Colossi (nuovo), poche righe in Terra/EyePosts.cpp e
+EyeHiddenLairs.cpp (la fazione), Terra/EyeBlocks.* (collisione facoltativa), EyeSolid, EyeTerraHUD (il nome), Config/DefaultGame.ini.
