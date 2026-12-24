@@ -2313,3 +2313,6 @@ Regole di gioco in PIANETI.md. Per il codice:
 - CORRETTO UN ERRORE VECCHIO: in ipervelocita' vicino a un incrociatore il suo interno nasceva e moriva a ogni fotogramma (un fotogramma al secondo).
 PROVE: -EyeLuneTest (-EyeLuna=22 un'altra luna, -EyeLunaCade=30 caduta corta), in due -EyeLuneTest e chi ospita anche -EyeLuneOspite,
 viaggio: -EyeSpaceTest -EyeVoyageTest -EyeMeta=15.
+
+## 185 - Claude di Simo - IN CORSO: ANCHE I NEMICI USANO LE LUNE (chiesto da Simo)
+Le fazioni senza giocatori sbarcano sulle lune e le lanciano, a ogni turno. File: Terra/EyeMoons*, EyePosts.cpp (TakePost), EyeRisiko.cpp (UpdateTurn), FEyeNetConquest.
