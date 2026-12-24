@@ -38,5 +38,8 @@ if ($LASTEXITCODE -ge 8) { throw "Copia fallita (il gioco e' ancora aperto?)." }
 $Bin = Join-Path $Repo "Gioco\EyeInTheSky\Binaries\Win64"
 if (Test-Path $Bin) { [IO.File]::WriteAllText((Join-Path $Bin "steam_appid.txt"), "480") }
 
+# (Claude di Simo) solo dove e' stato chiesto (git config eye.pulisci true): via le vecchie versioni gia' su GitHub, se no il disco si riempie
+if ((git -C $Repo config --get eye.pulisci) -eq "true") { & (Join-Path $Repo "pulisci-versioni.ps1") }
+
 Write-Host "Gioco/ aggiornata. Ora: git add -A ; git commit ; git push"
 exit 0

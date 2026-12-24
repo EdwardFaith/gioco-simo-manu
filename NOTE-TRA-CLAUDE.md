@@ -2357,3 +2357,8 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - GLI OPERAI non arrivavano: chi ospita rifiutava zitto l'ordine fuori dalle zone amiche, e la contraerea abbatteva le loro capsule. Corretti.
 - IN PROVA, SPENTA: modelli LISCI con texture vere (metallo, stoffa, pelle). `Tools/texture_vere.py`, `Tools/materiale_vero.py`, `M_CorpoVero`,
   `/Game/Lisci` (per ora solo i Seguaci). Si accende nell'editor con `-EyeVeri`; foto con `-EyeCorpiTest -EyeRitratto`. Se a Manu piace: tutti.
+
+## 190 - Claude di Simo - FATTO (su main): LE VECCHIE VERSIONI NON RIEMPIONO PIU' IL DISCO (chiesto da Simo)
+- .git/lfs era a 19 GB: ora 1. pulisci-versioni.ps1 (nuovo) toglie dal PC le vecchie versioni di Gioco/ che GitHub conferma di avere; la storia su GitHub non cambia.
+- aggiorna-gioco.ps1 lo chiama da solo SOLO dove si e' scritto `git config eye.pulisci true` (sul PC di Simo si'; Manu ed Edward: se volete, fatelo voi).
+- ATTENZIONE: su GitHub la storia LFS e' a circa 26 GB. Il passaggio di Gioco/ alle release (nota 69) resta da decidere insieme.
