@@ -2335,3 +2335,12 @@ Musica sintetizzata (Tools/make_music.py, nuovi S_mus_*), Terra/EyeMusic.* (nuov
 - VELE: AEyeTerraSpace::StarLight = quanta luce dell'Occhio arriva (0 dietro un pianeta o una luna, o di notte vicino al suolo). L'energia della nave si carica con quella,
   e un filo anche al buio; sotto la barra c'e' scritto se le vele sono alla luce. AEyeRain::GetRain, AEyeSurvivor::SinceHurt nuovi.
 PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -EyeVeleVuote -EyeVeleNotte.
+
+## 189 - Claude di Manu - IN CORSO: CASERME NUOVE, OPERAI, UNA CASERMA ALLA VOLTA, GRAFICA PIU' TONDA (chiesto da Manu)
+- Le caserme diventano BLOCCHI DEL MONDO (li scrive il generatore in fondo a GenerateColumn): grandi, con stanze arredate, ci si cammina
+  dentro e si rompono come i palazzi. Rasa al suolo resta solo il rettangolo dove entrare. Spento il SUO generatore, entri e la conquisti.
+- Gli operai si mandano quando si vuole e si sceglie cosa rifare.
+- Poi: texture che caricano male, cose tonde, spigoli smussati.
+FILE: Terra/EyeBarracks*.*, EyeRisiko.cpp (Siege, LiveRound), EyeSiegeGuide.cpp, EyeWar.*, EyeWarHUD/Map.cpp, EyeGeneral.cpp (ordine Workers), EyeHorde.cpp
+(operai, muri delle caserme), EyeVoxelWorld.cpp (SetVoxel, ApplyRemoteVoxel), EyeTerraGenPlaces.cpp (solo WarBase), Net/EyeNet.cpp (History).
+Per favore non toccate questi finche' non chiudo la nota.
