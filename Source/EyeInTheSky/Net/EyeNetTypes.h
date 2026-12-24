@@ -313,6 +313,30 @@ struct FEyeNetPost
 	UPROPERTY() uint8 Progress = 0;
 };
 
+/** (Claude di Simo) UNA LUNA CADUTA (Terra/EyeMoons.cpp): quale, e dove (voxel dal centro del suo pianeta). */
+USTRUCT()
+struct FEyeNetImpact
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int16 Body = -1;
+	UPROPERTY() int32 X = 0;
+	UPROPERTY() int32 Y = 0;
+};
+
+/** (Claude di Simo) La luna che sta cadendo adesso (Body -1: nessuna): dove, di chi e', da quando (orologio della guerra). */
+USTRUCT()
+struct FEyeNetMoonFall
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int16 Body = -1;
+	UPROPERTY() uint8 Side = 3;
+	UPROPERTY() int32 X = 0;
+	UPROPERTY() int32 Y = 0;
+	UPROPERTY() float Start = 0.f;
+};
+
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
 USTRUCT()
 struct FEyeNetConquest
@@ -365,4 +389,7 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<FEyeNetDice> Dice;
 	/** Gli avamposti e le torri conquistati o contesi (Terra/EyePosts.cpp). */
 	UPROPERTY() TArray<FEyeNetPost> Posts;
+	/** (Claude di Simo) Le lune cadute e quella che sta cadendo (Terra/EyeMoons.cpp). */
+	UPROPERTY() TArray<FEyeNetImpact> Impacts;
+	UPROPERTY() FEyeNetMoonFall Fall;
 };

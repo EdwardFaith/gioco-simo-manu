@@ -9,6 +9,7 @@ using namespace EyeTerra;
 namespace
 {
 	int32 Mask = -1;   // i pianeti sbloccati (bit), letto una volta
+	int32 MoonMask = 0;   // (Claude di Simo) e le lune
 	TMap<int32, TArray<FLinearColor>> Cache;
 	constexpr int32 GridN = 120;   // longitudini (le latitudini sono la meta')
 
@@ -16,7 +17,7 @@ namespace
 	{
 		if (Mask >= 0) { return; }
 		Mask = 0;
-		if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("PlanetMaps"), Mask, GGameUserSettingsIni); }
+		if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("PlanetMaps"), Mask, GGameUserSettingsIni); GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("MoonMaps"), MoonMask, GGameUserSettingsIni); }
 	}
 
 	FLinearColor BiomeTint(EBiome B)
@@ -45,6 +46,7 @@ namespace EyePlanetMap
 	bool IsUnlocked(int32 Planet)
 	{
 		Load();
+		if (IsMoon(Planet)) { return (MoonMask & (1 << (Planet - SystemCount))) != 0; }
 		return Planet >= 0 && Planet < 31 && (Mask & (1 << Planet)) != 0;
 	}
 
@@ -53,30 +55,33 @@ namespace EyePlanetMap
 		const int32 Pl = PlanetAtWorld(At.X);
 		if (!InSystem(Pl) || IsUnlocked(Pl)) { return false; }
 		if (AEyeTerraSpace::AltitudeOf(Ctx, At) > 150000.f) { return false; }   // nell'atmosfera (sotto 1,5 km)
-		Mask |= 1 << Pl;
+		if (IsMoon(Pl)) { MoonMask |= 1 << (Pl - SystemCount); } else { Mask |= 1 << Pl; }
 		if (GConfig)
 		{
 			GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("PlanetMaps"), Mask, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("MoonMaps"), MoonMask, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 		return true;
 	}
+
+	void Forget() { Cache.Reset(); }
 
 	void ToLonLat(const FVector& World, int32 Planet, float& OutLon, float& OutLat)
 	{
 		// la mappa del pianeta (PlanetTile x PlanetTile) avvolta sul globo: X = longitudine, Y = latitudine
 		const double Lx = World.X / VoxelSize - (double)Planet * PlanetSpacing;
 		const double Ly = World.Y / VoxelSize;
-		double Fx = FMath::Fmod(Lx / PlanetTile + 0.5, 1.0); if (Fx < 0.0) { Fx += 1.0; }
-		double Fy = FMath::Fmod(Ly / PlanetTile + 0.5, 1.0); if (Fy < 0.0) { Fy += 1.0; }
+		double Fx = FMath::Fmod(Lx / TileOf(Planet) + 0.5, 1.0); if (Fx < 0.0) { Fx += 1.0; }
+		double Fy = FMath::Fmod(Ly / TileOf(Planet) + 0.5, 1.0); if (Fy < 0.0) { Fy += 1.0; }
 		OutLon = (float)(Fx * 2.0 * PI - PI);
 		OutLat = (float)((Fy - 0.5) * PI);
 	}
 
 	FVector FromLonLat(int32 Planet, float Lon, float Lat)
 	{
-		const double Lx = (Lon / (2.0 * PI)) * PlanetTile + (double)Planet * PlanetSpacing;
-		const double Ly = (Lat / PI) * PlanetTile;
+		const double Lx = (Lon / (2.0 * PI)) * TileOf(Planet) + (double)Planet * PlanetSpacing;
+		const double Ly = (Lat / PI) * TileOf(Planet);
 		return FVector(Lx * VoxelSize, Ly * VoxelSize, 0.0);
 	}
 
@@ -91,10 +96,10 @@ namespace EyePlanetMap
 		{
 			for (int32 i = 0; i < GridN; ++i)
 			{
-				const int32 X = Planet * PlanetSpacing + FMath::RoundToInt(((i + 0.5f) / GridN - 0.5f) * PlanetTile);
-				const int32 Y = FMath::RoundToInt(((j + 0.5f) / NLat - 0.5f) * PlanetTile);
-				const FColumnSample S = Gen.Sample(X, Y);
-				FLinearColor C = BiomeTint(S.Biome);
+				const int32 X = Planet * PlanetSpacing + FMath::RoundToInt(((i + 0.5f) / GridN - 0.5f) * TileOf(Planet));
+				const int32 Y = FMath::RoundToInt(((j + 0.5f) / NLat - 0.5f) * TileOf(Planet));
+				const FColumnSample S = Gen.SampleNow(X, Y);
+				FLinearColor C = IsMoon(Planet) ? Block(S.Top).Color : BiomeTint(S.Biome);
 				// (Claude di Manu) la citta' copre tutto il pianeta: si vede il clima sotto, se no i pianeti sarebbero tutti grigi
 				if (S.Biome == EBiome::City && S.CityWeight <= 0.5f) { C = FMath::Lerp(C, Block(S.Top).Color, 0.6f); }
 				if (S.Height <= WaterLevel) { C = FLinearColor(0.06f, 0.12f, 0.2f) * (0.7f + 0.3f * FMath::Clamp((S.Height - 10) / 24.f, 0.f, 1.f)); }

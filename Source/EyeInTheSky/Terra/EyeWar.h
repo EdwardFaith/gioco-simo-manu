@@ -124,6 +124,7 @@ namespace EyeGeneral
 		Guns,            // rimette a nuovo torrette e generatori
 		Stock,           // risorse: bottino o spesa (Arg)
 		Hire,            // assolda l'avamposto dove sei
+		MoonGo,          // (Claude di Simo) la luna Arg cade sul suo pianeta nel punto At (voxel dal centro), o lo corregge mentre cade
 		Num
 	};
 	/** Gli ordini dei tasti e della ruota (tutti tranne l'offensiva dalla mappa). */
@@ -231,6 +232,8 @@ public:
 	static void AddGoods(AEyeSurvivor* By, int32 N);
 	/** L'avamposto dove sta Me passa alla sua fazione (ha gia' pagato). */
 	void SendPostHire(AEyeSurvivor* Me);
+	/** (Claude di Simo) La luna Body cade nel punto Aim del suo pianeta (Terra/EyeMoons.cpp). */
+	void SendMoon(AEyeSurvivor* Me, int32 Body, const FIntPoint& Aim);
 	/** I generatori e le caserme buttati giu' dalla fazione di questo computer vicino a lui (le missioni). */
 	static int32 MyBreaks;
 	int32 ArmiesPerTurn(const FEyeNetConquest& S, int32 F) const;
@@ -298,6 +301,9 @@ private:
 	// --- i luoghi della conquista (Terra/EyePosts.cpp) ---
 	void TakePost(FEyeNetConquest& S, const EyeTerra::FPlace& P, int32 Side, bool bHired);
 	void HirePost(FEyeNetConquest& S, const FVector& At, int32 Side);
+	// --- le lune (Terra/EyeMoons.cpp) ---
+	void MoonOrder(FEyeNetConquest& S, AEyeSurvivor* By, int32 F, int32 Body, const FVector& Aim);
+	void UpdateMoons(FEyeNetConquest& S);
 	void UpdatePosts(FEyeNetConquest& S, float Dt);
 	void FireTowers(FEyeNetConquest& S);
 	void UpdateGuardian(const FEyeNetConquest& S);

@@ -183,7 +183,7 @@ namespace EyeClimate
 		// fuori dall'aria (in alto, nello spazio) niente tempo
 		const float Alt = AEyeTerraSpace::AltitudeOf(Ctx, At);
 		const float InAir = 1.f - FMath::SmoothStep(90000.f, 150000.f, Alt);
-		if (!InSystem(Pl) || InAir <= 0.f)
+		if (!InSystem(Pl) || IsMoon(Pl) || InAir <= 0.f)
 		{
 			InOutAsh = 0.f;
 			return;

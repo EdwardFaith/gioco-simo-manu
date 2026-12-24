@@ -342,7 +342,7 @@ namespace
 			for (int32 i = 0; i < N; ++i)
 			{
 				const double X = Center.X - Extent + i * Step, Y = Center.Y - Extent + j * Step;
-				const FColumnSample S = Gen.Sample(FMath::FloorToInt(X / VoxelSize), FMath::FloorToInt(Y / VoxelSize));
+				const FColumnSample S = Gen.SampleNow(FMath::FloorToInt(X / VoxelSize), FMath::FloorToInt(Y / VoxelSize));
 				H[i + j * N] = S.Height * VoxelSize - Drop;
 				FLinearColor C = Block(S.Biome == EBiome::City ? (uint8)ConcreteDark : S.Top).Color;
 				if (S.Biome == EBiome::City && S.CityWeight <= 0.5f) { C = FMath::Lerp(C, Block(S.Top).Color, 0.5f); }   // (Claude di Manu) il clima sopra la citta' infinita
@@ -560,7 +560,7 @@ float AEyeVoxelWorld::GroundZ(const FVector& P) const
 	const FEyeVoxColumn* C = FindColumn(FIntPoint(FloorDiv(V.X, ChunkSize), FloorDiv(V.Y, ChunkSize)));
 	if (!C || !C->bGenerated)
 	{
-		return Gen.Sample(V.X, V.Y).Height * VoxelSize;
+		return Gen.SampleNow(V.X, V.Y).Height * VoxelSize;
 	}
 	const int32 LX = Mod(V.X, ChunkSize), LY = Mod(V.Y, ChunkSize);
 	for (int32 z = WorldHeight - 1; z >= 0; --z)
@@ -1267,7 +1267,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 	{
 		FEyeFallingCluster& F = Falling[i];
 		F.Age += Dt;
-		const auto Fall = EyeTerra::AirStep(F.Vel.Z,Dt);
+		const auto Fall = EyeTerra::AirStep(F.Vel.Z,Dt,5500.0,EyeTerra::GravityAt(F.Origin.X));
 		F.Vel.Z = Fall.Speed;
 		const FVector Next = F.Origin + FVector(F.Vel.X*Dt,F.Vel.Y*Dt,Fall.DeltaZ);
 		bool bHit = F.Age > 10.f;
@@ -1406,6 +1406,20 @@ bool AEyeVoxelWorld::NeighborsGenerated(const FIntPoint& Key) const
 		}
 	}
 	return true;
+}
+
+void AEyeVoxelWorld::RegenArea(const FVector& Center, double Radius)
+{
+	// (Claude di Simo) una luna e' caduta (o la guerra ricomincia): le colonne si rifanno da capo, anche quelle toccate dai giocatori
+	int32 N = 0;
+	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		const FVector2D C((It.Key.X + 0.5) * ChunkSize * VoxelSize, (It.Key.Y + 0.5) * ChunkSize * VoxelSize);
+		if (FVector2D::Distance(C, FVector2D(Center)) < Radius + ChunkSize * VoxelSize) { It.Value->bStale = true; ++N; }
+	}
+	for (int32 i = Falling.Num() - 1; i >= 0; --i) { if (FVector::Dist2D(Falling[i].Origin, Center) < Radius) { Falling[i].Age = 1e6f; } }
+	CityCenter = FarNearCenter = FarFarCenter = FVector(1e12);   // anche il suolo e i palazzi lontani
+	UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %d colonne da rifare"), N);
 }
 
 void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
@@ -1633,10 +1647,11 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
 	{
 		FEyeVoxColumn& C = *It.Value;
-		if (Now - C.LastWanted < 1.5 || C.bGenPending || C.PendingMask)
+		if ((!C.bStale && Now - C.LastWanted < 1.5) || C.bGenPending || C.PendingMask)
 		{
 			continue;
 		}
+		if (C.bStale) { ReleaseColumn(C); ToRemove.Add(It.Key); continue; }
 		if (C.Mesh || C.MeshedMask)
 		{
 			ReleaseColumn(C);
@@ -1682,10 +1697,11 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	// nudo sotto la nave: senza, si atterrerebbe nel vuoto
 	const FGenerator G = Gen;
 	{
-		const float Up = Focus.Z - Gen.Sample(FMath::FloorToInt(Focus.X / VoxelSize), FMath::FloorToInt(Focus.Y / VoxelSize)).Height * VoxelSize;
+		const bool bMoon = IsMoon(PlanetAtWorld(Focus.X));   // (Claude di Simo) sulla luna niente aria: il suolo lontano si vede sempre, anche a piedi
+		const float Up = Focus.Z - Gen.SampleNow(FMath::FloorToInt(Focus.X / VoxelSize), FMath::FloorToInt(Focus.Y / VoxelSize)).Height * VoxelSize;
 		static const bool bNoFar = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaLontano"));   // per misurare quanto costa
-		const bool bWant = !bNoFar && Up > (bFarShown ? 5000.f : 7000.f);   // (Claude di Manu) prima da 160 m: in volo radente non si vedeva niente
-		if (Up > 2500.f && !bNoFar) { FLinearColor Avg; EyeGroundMap::Get(Gen, PlanetAtWorld(Focus.X), Avg); }   // la mappa si prepara appena ci si alza
+		const bool bWant = !bNoFar && !bSuspended && (bMoon || Up > (bFarShown ? 5000.f : 7000.f));   // (Claude di Manu) prima da 160 m: in volo radente non si vedeva niente
+		if ((Up > 2500.f || bMoon) && !bNoFar) { FLinearColor Avg; EyeGroundMap::Get(Gen, PlanetAtWorld(Focus.X), Avg); }   // la mappa si prepara appena ci si alza
 		if (bWant != bFarShown)
 		{
 			bFarShown = bWant;
@@ -1757,7 +1773,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	if (!bSuspended)
 	{
 		const FIntVector FV = ToVoxel(Focus);
-		const bool bDryPit = Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.Sample(FV.X, FV.Y).Height > WaterLevel;
+		const bool bDryPit = IsMoon(PlanetAt(FV.X)) || Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.SampleNow(FV.X, FV.Y).Height > WaterLevel;
 		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
 	}
 }

@@ -13,11 +13,13 @@ class UTexture2D;
 namespace EyeGroundMap
 {
 	/** La mappa del pianeta (nullptr finche' non e' pronta). OutAvg = il suo colore medio (lineare). Se ne tengono 2. */
+	/** (Claude di Simo) Il pianeta e' cambiato (una luna caduta): la sua mappa si rifa'. */
+	void Forget();
 	UTexture2D* Get(const EyeTerra::FGenerator& Gen, int32 Planet, FLinearColor& OutAvg);
 	/** Il punto della mappa (0..1) di una posizione del mondo. */
 	inline FVector2D UV(int32 Planet, double X, double Y)
 	{
-		const double Tile = (double)EyeTerra::PlanetTile * EyeTerra::VoxelSize;
+		const double Tile = (double)EyeTerra::TileOf(Planet) * EyeTerra::VoxelSize;
 		return FVector2D((X - EyeTerra::PlanetCenterX(Planet)) / Tile + 0.5, Y / Tile + 0.5);
 	}
 

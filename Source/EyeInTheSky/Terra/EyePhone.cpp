@@ -226,6 +226,10 @@ namespace EyePhone
 		TArray<int32> Order;
 		for (int32 j = 0; j < EyeTerra::SystemCount; ++j) { if (j != Here) { Order.Add(j); } }
 		Order.Sort([](int32 A, int32 B) { return EyeTerra::Planet(A).OrbitRadius < EyeTerra::Planet(B).OrbitRadius; });
+		// (Claude di Simo) e prima di tutti le lune di questo pianeta: sono li' accanto
+		TArray<int32> Moons;
+		for (int32 b = EyeTerra::SystemCount; b < EyeTerra::BodyCount; ++b) { if (b != Here && !EyeTerra::IsMoonGone(b) && EyeTerra::MoonParent(b) == EyeTerra::MoonParent(Here)) { Moons.Add(b); } }
+		Order.Insert(Moons, 0);
 		for (int32 j : Order)
 		{
 			FDest D;
@@ -233,6 +237,7 @@ namespace EyePhone
 			D.Id = j;
 			D.Name = EyeTerra::Planet(j).Name;
 			D.Info = Sp && EyeTerra::InSystem(Here) ? FString::Printf(TEXT("VIAGGIO %d s"), FMath::RoundToInt(Sp->VoyageSeconds(Here, j))) : FString(TEXT("PIANETA"));
+			if (EyeTerra::IsMoon(j)) { D.Info = TEXT("LUNA, ") + D.Info; }
 			D.Color = EyeTerra::Planet(j).Color;
 			Out.Add(D);
 		}

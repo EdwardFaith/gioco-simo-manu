@@ -126,3 +126,13 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 
 ## COMMERCIO (deciso 2026-12-18)
 - Si commercia SOLO sul pianeta casa della propria fazione o su un pianeta che la propria fazione ha conquistato.
+
+## LE LUNE (chieste da Simo, 2026-12-23)
+- Le 25 lune sono mappe piccole (2 km che si avvolgono), senza aria (cielo nero anche di giorno), gravita' da 1/6 a 1/3 della Terra.
+- Al centro di ognuna c'e' una base coi quattro motori: via la guarnigione, dodici secondi li', e la luna e' della fazione. Le lune dei tre pianeti-casa
+  nascono della loro fazione, le altre di nessuno.
+- Bonus (uno per luna, Terra/EyeMoons.h): +80 armate a turno, +40 risorse a turno, RADAR, FABBRICA DI CARRI, HANGAR, OSPEDALE.
+- Al quadro di comando (F) la luna si GUIDA: si sceglie il punto sul suo pianeta, SPAZIO, e in 45 secondi cade (si corregge ancora coi tasti).
+  Cratere di 400 m di diametro, palazzi rasi al suolo, citta' colpita senza mura, scudi e caserme (quelle nella conca). La luna non c'e' piu', col suo bonus,
+  fino a una guerra nuova. Le tre capitali hanno lo scudo: li' non cade.
+- Le fazioni del computer per ora non riconquistano e non guidano le lune.

@@ -80,6 +80,7 @@ struct FEyeVoxColumn
 	uint8 PendingMask = 0;     // sezioni in calcolo
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxColumnMesh>> MeshTask;
 	double LastWanted = 0.0;
+	bool bStale = false;       // (Claude di Simo) il mondo qui e' cambiato (RegenArea): appena e' libera si butta e si rifa'
 };
 
 /** Un pezzo di struttura che si e' staccato e cade. */
@@ -228,6 +229,10 @@ private:
 	TMap<FIntPoint, TArray<TPair<FIntVector, uint8>>> PendingRemote;
 	FEyeVoxColumn* FindColumn(const FIntPoint& Key) const;
 	void UpdateColumns(double Now);
+	/** (Claude di Simo) Rifa' da capo le colonne attorno a un punto (uu): il cratere di una luna caduta. */
+public:
+	void RegenArea(const FVector& Center, double Radius);
+private:
 	void LaunchGen(FEyeVoxColumn& C);
 	void FinishGen(FEyeVoxColumn& C);
 	bool NeighborsGenerated(const FIntPoint& Key) const;

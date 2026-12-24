@@ -16,7 +16,6 @@ namespace EyeGroundMapImpl
 	constexpr int32 SW = FGenerator::StreetWidth;
 	constexpr int32 MapN = 2048;
 	constexpr int32 HalfN = 1024;
-	constexpr int32 LotN = PlanetTile / LP;
 
 	struct FMapData
 	{
@@ -28,7 +27,8 @@ namespace EyeGroundMapImpl
 	{
 		const double T0 = FPlatformTime::Seconds();
 		TSharedPtr<FMapData> Out = MakeShared<FMapData>();
-		const int32 X0 = Planet * PlanetSpacing - PlanetTile / 2, Y0 = -PlanetTile / 2;
+		const int32 Wide = TileOf(Planet), LotN = Wide / LP;
+		const int32 X0 = Planet * PlanetSpacing - Wide / 2, Y0 = -Wide / 2;
 		// i lotti della citta' (una volta sola)
 		TArray<FSprawlLot> Lots;
 		Lots.SetNum(LotN * LotN);
@@ -39,12 +39,12 @@ namespace EyeGroundMapImpl
 		TArray<float> Hgt;
 		Col.SetNum(HalfN * HalfN);
 		Hgt.SetNum(HalfN * HalfN);
-		const double HS = (double)PlanetTile / HalfN;
+		const double HS = (double)Wide / HalfN;
 		ParallelFor(HalfN, [&](int32 j)
 		{
 			for (int32 i = 0; i < HalfN; ++i)
 			{
-				const FColumnSample S = Gen.Sample(X0 + (int32)((i + 0.5) * HS), Y0 + (int32)((j + 0.5) * HS));
+				const FColumnSample S = Gen.SampleNow(X0 + (int32)((i + 0.5) * HS), Y0 + (int32)((j + 0.5) * HS));
 				FLinearColor C = Block(S.Biome == EBiome::City ? (uint8)ConcreteDark : S.Top).Color;
 				if (S.Biome == EBiome::City) { C = FMath::Lerp(C, Block(S.Top).Color, 0.5f); }
 				if (S.Biome == EBiome::EyeForest) { C = FMath::Lerp(C, Block(Bark).Color, 0.35f); }
@@ -54,7 +54,7 @@ namespace EyeGroundMapImpl
 			}
 		}, EParallelForFlags::BackgroundPriority);
 		Out->Px.SetNumUninitialized(MapN * MapN);
-		const double S = (double)PlanetTile / MapN;
+		const double S = (double)Wide / MapN;
 		auto LotAt = [&](int32 X, int32 Y) -> const FSprawlLot& { return Lots[(X / LP) % LotN + ((Y / LP) % LotN) * LotN]; };   // X, Y da 0 a PlanetTile
 		TArray<FLinearColor> RowSum;
 		RowSum.Init(FLinearColor(0, 0, 0, 0), MapN);
@@ -81,7 +81,7 @@ namespace EyeGroundMapImpl
 					const float D = FMath::Clamp((WaterLevel - H) / 22.f, 0.f, 1.f);
 					C = FMath::Lerp(FMath::Lerp(C, FLinearColor(0.035f, 0.09f, 0.085f), 0.7f), FLinearColor(0.008f, 0.022f, 0.032f), FMath::Sqrt(D));
 				}
-				else if ((L.bStreets || L.bDistrict) && (lx < SW || ly < SW))
+				else if ((L.bStreets || L.bDistrict) && !InImpact(X0 + X, Y0 + Y, 1.12f) && (lx < SW || ly < SW))
 				{
 					C = FMath::Lerp(Road, C, L.bDistrict ? 0.05f : FMath::Clamp(L.Collapsed * 1.1f, 0.15f, 0.9f));
 				}
@@ -90,6 +90,7 @@ namespace EyeGroundMapImpl
 				{
 					if (!Q.B.bValid) { return false; }
 					const int32 Vx = X0 + Px, Vy = Y0 + Py;
+					if (InImpact(Vx, Vy, 1.12f)) { return false; }   // (Claude di Simo) sotto una luna caduta niente palazzi
 					return Vx >= Q.B.Min.X && Vx <= Q.B.Max.X && Vy >= Q.B.Min.Y && Vy <= Q.B.Max.Y;
 				};
 				float Top = H;
@@ -103,7 +104,7 @@ namespace EyeGroundMapImpl
 				// l'ombra dei palazzi (sole basso da un lato)
 				for (int32 k = 1; k <= 6; ++k)
 				{
-					const int32 Px = (X + k * 7) % PlanetTile, Py = (Y + k * 4) % PlanetTile;
+					const int32 Px = (X + k * 7) % Wide, Py = (Y + k * 4) % Wide;
 					const FSprawlLot& Q = LotAt(Px, Py);
 					if (In(Q, Px, Py) && Q.B.Ground + Q.B.Height * (1.f - 0.4f * Q.B.Ruin) > Top + k * 8.f) { C *= 0.42f; break; }
 				}
@@ -176,12 +177,21 @@ namespace EyeGroundMapImpl
 	};
 }
 
+static bool bForgetMaps = false;
+void EyeGroundMap::Forget() { bForgetMaps = true; }
+
 UTexture2D* EyeGroundMap::Get(const FGenerator& Gen, int32 Planet, FLinearColor& OutAvg)
 {
 	using namespace EyeGroundMapImpl;
 	check(IsInGameThread());
 	static FEntry Entries[2];
 	const double Now = FPlatformTime::Seconds();
+	if (bForgetMaps)
+	{
+		bool bBusy = false;   // quella che si sta facendo e' gia' vecchia: si aspetta che finisca
+		for (FEntry& K : Entries) { if (K.Job.IsValid() && !K.Job.IsReady()) { bBusy = true; continue; } K.Job = TFuture<TSharedPtr<FMapData>>(); K.Planet = -1; K.Used = 0.0; }
+		bForgetMaps = bBusy;
+	}
 	FEntry* E = nullptr;
 	for (FEntry& K : Entries) { if (K.Planet == Planet) { E = &K; } }
 	if (!E)
@@ -223,6 +233,7 @@ void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double E
 			const FSprawlLot Lt = Gen.SprawlLot(CX + i, CY + j);
 			const FBuilding& B = Lt.B;
 			if (!B.bValid || B.Kind != 0) { continue; }
+			if (InImpact(B.Min.X, B.Min.Y, 1.12f)) { continue; }   // (Claude di Simo) rasi al suolo da una luna
 			// (Claude di Manu) LA STESSA SAGOMA DI QUELLI A BLOCCHI: guglie che si stringono, torri d'ossa a vertebre, padiglioni a
 			// terrazze, cupole. Prima erano tutti barili larghi come il lotto: volando si vedevano sgonfiarsi appena arrivavano i blocchi
 			const FVector2D Mn(B.Min.X * VoxelSize, B.Min.Y * VoxelSize), Mx((B.Max.X + 1) * VoxelSize, (B.Max.Y + 1) * VoxelSize);

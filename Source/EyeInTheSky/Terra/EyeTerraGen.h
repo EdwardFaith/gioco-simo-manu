@@ -32,10 +32,9 @@ namespace EyeTerra
 	constexpr float WorldGravity = 980.665f;
 	// Velocita' finale e spostamento esatto nello stesso intervallo (cm, s).
 	struct FVerticalStep { double Speed, DeltaZ; };
-	inline FVerticalStep AirStep(double Vz, double Dt, double Terminal = 5500.0)
+	inline FVerticalStep AirStep(double Vz, double Dt, double Terminal = 5500.0, double G = WorldGravity)
 	{
 		if (Dt <= 0.0) { return {Vz,0.0}; }
-		const double G = WorldGravity;
 		double Rise = 0.0;
 		if (Vz > 0.0)
 		{
@@ -51,9 +50,9 @@ namespace EyeTerra
 		const double T = std::tanh(X);
 		return {(Vz-Terminal*T)/(1.0-Vz*T/Terminal), Rise-Terminal*Terminal/G*std::log1p(Drag)};
 	}
-	inline double IntegrateAirFall(double Vz, float Dt, double Terminal = 5500.0)
+	inline double IntegrateAirFall(double Vz, float Dt, double Terminal = 5500.0, double G = WorldGravity)
 	{
-		return AirStep(Vz,Dt,Terminal).Speed;
+		return AirStep(Vz,Dt,Terminal,G).Speed;
 	}
 	constexpr int32 PlanetSpacing = 120000;    // voxel (60 km): in ipervelocita' dall'orbita meno di 30 secondi
 	/** Quanto e' grande il pianeta visto dall'orbita (raggio in uu): una sfera sotto la sua fascia di mondo. */
@@ -74,26 +73,54 @@ namespace EyeTerra
 	// giro del pianeta come su una palla. Dallo spazio e' una sfera.
 	constexpr int32 PlanetTile = 16000;        // voxel (8 km), multiplo di ChunkSize
 	constexpr int32 EdgeSea = 700;             // voxel: il mare del bordo (la costa comincia cosi' lontano dal bordo)
-	inline int32 WrapAround(int32 V, int32 Center)
+
+	// --- (Claude di Simo) LE LUNE COME MAPPE: i corpi SystemCount..BodyCount-1 sono le lune dei pianeti, nell'ordine dei
+	// pianeti (Luna di Terra = 15, le due di Ruggine = 16 e 17...). Stesso mondo a fasce dei pianeti, ma la mappa e' piu'
+	// piccola (MoonTile, 2 km), la gravita' e' bassa e non c'e' aria. Il suolo e la base: Terra/EyeTerraGenMoon.cpp.
+	constexpr int32 SystemCount = 15;   // (Manu) 15 pianeti: 3 case delle fazioni + 12 da colonizzare (la guerra galattica, Terra/EyeConquest)
+	constexpr uint8 MoonsOf[SystemCount] = { 1, 2, 4, 3, 1, 0, 0, 1, 2, 3, 2, 0, 3, 1, 2 };
+	constexpr int32 MoonCount = 25;
+	constexpr int32 BodyCount = SystemCount + MoonCount;
+	constexpr int32 MoonTile = 4096;           // voxel (2 km), multiplo di ChunkSize e di LotPitch
+	inline bool IsMoon(int32 Index) { return Index >= SystemCount && Index < BodyCount; }
+	/** La luna numero Moon (0..) del pianeta. */
+	inline int32 MoonBody(int32 Planet, int32 Moon) { int32 N = SystemCount + Moon; for (int32 i = 0; i < Planet; ++i) { N += MoonsOf[i]; } return N; }
+	/** Il pianeta di una luna (di un pianeta: lui stesso) e che numero e' fra le sue lune. */
+	inline int32 MoonParent(int32 Index, int32* OutMoon = nullptr)
 	{
-		int32 D = (V - Center + PlanetTile / 2) % PlanetTile;
-		if (D < 0) { D += PlanetTile; }
-		return Center - PlanetTile / 2 + D;
+		if (!IsMoon(Index)) { if (OutMoon) { *OutMoon = -1; } return Index; }
+		int32 N = Index - SystemCount;
+		for (int32 i = 0; i < SystemCount; ++i) { if (N < MoonsOf[i]) { if (OutMoon) { *OutMoon = N; } return i; } N -= MoonsOf[i]; }
+		return 0;
+	}
+	/** Quanto e' larga la mappa di questo corpo (voxel). */
+	inline int32 TileOf(int32 Index) { return IsMoon(Index) ? MoonTile : PlanetTile; }
+	/** La gravita' di un corpo (cm/s2): sulle lune fra un sesto e un terzo di quella vera. */
+	inline double GravityOf(int32 Index) { return IsMoon(Index) ? WorldGravity * (0.17 + 0.05 * (Index % 4)) : WorldGravity; }
+	inline double GravityAt(double WorldX) { return GravityOf(PlanetAtWorld(WorldX)); }
+
+	inline int32 WrapAround(int32 V, int32 Center, int32 Tile = PlanetTile)
+	{
+		int32 D = (V - Center + Tile / 2) % Tile;
+		if (D < 0) { D += Tile; }
+		return Center - Tile / 2 + D;
 	}
 	/** Il punto della mappa del suo pianeta che corrisponde a (X, Y) voxel (dentro la mappa: uguale). */
 	inline void WrapVoxel(int32& X, int32& Y)
 	{
-		X = WrapAround(X, PlanetAt(X) * PlanetSpacing);
-		Y = WrapAround(Y, 0);
+		const int32 Pl = PlanetAt(X), T = TileOf(Pl);
+		X = WrapAround(X, Pl * PlanetSpacing, T);
+		Y = WrapAround(Y, 0, T);
 	}
 	/** Quanto (voxel) manca al bordo della mappa del pianeta (negativo: oltre). */
 	inline int32 EdgeDistance(int32 X, int32 Y)
 	{
-		const int32 Lx = FMath::Abs(X - PlanetAt(X) * PlanetSpacing);
-		return PlanetTile / 2 - FMath::Max(Lx, FMath::Abs(Y));
+		const int32 Pl = PlanetAt(X);
+		const int32 Lx = FMath::Abs(X - Pl * PlanetSpacing);
+		return TileOf(Pl) / 2 - FMath::Max(Lx, FMath::Abs(Y));
 	}
 	/** Il raggio con cui la mappa si avvolge sulla sfera: un giro intero = PlanetTile (uu). */
-	inline double PlanetWrapRadius() { return (double)PlanetTile * VoxelSize / (2.0 * PI); }
+	inline double PlanetWrapRadius(int32 Index) { return (double)TileOf(Index) * VoxelSize / (2.0 * PI); }
 	struct FPlanetInfo
 	{
 		FString Name;
@@ -125,8 +152,8 @@ namespace EyeTerra
 	// scendendo su un pianeta entra nella sua fascia (vedi Space/EyeTerraPlanets.cpp).
 	// ------------------------------------------------------------------
 	enum class EPlanetLook : uint8 { Terra, Rust, Bands, Ringed, Ice, Toxic, Lava, Moon, MoonSulfur, MoonIce };
-	constexpr int32 SystemCount = 15;   // (Manu) 15 pianeti: 3 case delle fazioni + 12 da colonizzare (la guerra galattica, Terra/EyeConquest)
-	inline bool InSystem(int32 Index) { return Index >= 0 && Index < SystemCount; }
+	/** Un corpo dove si puo' andare: i pianeti e (Claude di Simo) le lune. Solo i pianeti: Index < SystemCount. */
+	inline bool InSystem(int32 Index) { return Index >= 0 && Index < BodyCount; }
 	/** "Il pianeta" numero EyeBody e' l'Occhio stesso (si puo' puntare, ma avvicinarsi brucia). */
 	constexpr int32 EyeBody = 100;
 	inline FString BodyName(int32 Index) { return Index == EyeBody ? FString(TEXT("L'OCCHIO")) : Planet(Index).Name; }
@@ -268,6 +295,7 @@ namespace EyeTerra
 		Monolith,        // forme che non dovrebbero esserci: obelischi storti, cubi sospesi, anelli
 		Front,           // FRONTE DI TRINCEA: due linee di trincee una davanti all'altra, la battaglia campale
 		WarBase,         // (Edward) BASE DA CONQUISTARE (tipo PlanetSide): una ogni WarCell, collegate alle vicine; Faction = chi la tiene all'inizio
+		MoonBase,        // (Claude di Simo) LA BASE DELLA LUNA: una per luna, al centro; chi la prende tiene la luna (Terra/EyeMoons)
 		Num
 	};
 	EYEINTHESKY_API const TCHAR* PlaceName(EPlace P);
@@ -289,12 +317,32 @@ namespace EyeTerra
 		uint8 BaseIndex = 0;
 	};
 
+	/** (Claude di Simo) UNA LUNA CADUTA: dove ha colpito il pianeta (voxel del mondo) e quale luna era. Le stesse per tutti (le dice chi ospita). */
+	struct FMoonImpact
+	{
+		int32 Body = -1;
+		int32 X = 0, Y = 0;
+		int32 Planet() const { return PlanetAt(X); }
+		bool operator==(const FMoonImpact& O) const { return Body == O.Body && X == O.X && Y == O.Y; }
+	};
+	constexpr int32 ImpactRadius = 420;        // voxel (210 m): la conca; l'argine arriva a 1.4 volte
+	EYEINTHESKY_API void SetImpacts(const TArray<FMoonImpact>& In);
+	EYEINTHESKY_API void GetImpacts(TArray<FMoonImpact>& Out);
+	/** La luna e' caduta: non c'e' piu'. */
+	EYEINTHESKY_API bool IsMoonGone(int32 Body);
+	/** Il punto sta nella conca di una luna caduta (Scale volte il raggio)? */
+	EYEINTHESKY_API bool InImpact(int32 X, int32 Y, float Scale = 1.f);
+
 	/** Il generatore: stesso seme = stesso pianeta. Copiabile, nessun UObject. */
 	struct EYEINTHESKY_API FGenerator
 	{
 		uint32 Seed = 1337;
 
 		FColumnSample Sample(int32 X, int32 Y) const;
+		/** (Claude di Simo) Come Sample, ma coi crateri delle lune cadute: per le viste da lontano e la quota del suolo. */
+		FColumnSample SampleNow(int32 X, int32 Y) const;
+		/** (Claude di Simo) La base di una luna (Body = SystemCount..BodyCount-1). */
+		static FPlace MoonBaseOf(int32 Body);
 		/** La citta' piu' vicina (se esiste) che tocca questo punto. */
 		bool FindCity(int32 X, int32 Y, FCity& Out) const;
 		/** Il palazzo del lotto che contiene (X,Y), se c'e'. */
@@ -394,6 +442,10 @@ namespace EyeTerra
 		static constexpr int32 CityCell = 1280;
 
 	private:
+		/** (Claude di Simo) LE LUNE (Terra/EyeTerraGenMoon.cpp). */
+		FColumnSample SampleMoon(int32 X, int32 Y) const;
+		void GenerateMoon(int32 X0, int32 Y0, uint8* Out, FColumnSample* OutSamples) const;
+		void CarveImpacts(uint8* Out, int32 X0, int32 Y0, FColumnSample* Samples) const;
 		float Fbm(float X, float Y, int32 Oct, float Off) const;
 		float Ridged(float X, float Y, int32 Oct, float Off) const;
 		void RawHeight(int32 X, int32 Y, float& OutH, float& OutMountain, float* OutFlat = nullptr) const;

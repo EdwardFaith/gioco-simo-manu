@@ -8,7 +8,7 @@ struct FEyeNetConquest;
 
 namespace EyePosts
 {
-	enum EKind : uint8 { None, Camp, Tower };
+	enum EKind : uint8 { None, Camp, Tower, Moon };
 	constexpr int32 HirePrice = 150;   // denti d'oro
 
 	EKind KindOf(EyeTerra::EPlace T);

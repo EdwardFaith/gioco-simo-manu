@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraPlaces.h"
+#include "Terra/EyeMoons.h"
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -382,7 +383,9 @@ void AEyeTerraPlaces::SpawnWaiting()
 		Waiting.RemoveAt(0);
 		FActive* A = Active.Find(N.Place);
 		if (!A || !A->bSpawned) { continue; }   // nel frattempo il luogo si e' spento
-		SpawnNpc(*A, N.Kind, N.At.X, N.At.Y, N.At.Z, N.Team, N.bHostile || Angry.Contains(N.Place), N.bArmed, N.HomeR, N.Trader);
+		AEyeTerraEnemy* E = SpawnNpc(*A, N.Kind, N.At.X, N.At.Y, N.At.Z, N.Team, N.bHostile || Angry.Contains(N.Place), N.bArmed, N.HomeR, N.Trader);
+		// (Claude di Simo) la guarnigione di una luna veste i colori di chi la tiene
+		if (const int32 Lord = E && A->P.Type == EPlace::MoonBase ? EyeMoons::OwnerOf(this, EyeMoons::BodyOfPlace(A->P.Id)) : -1; Lord >= 0 && Lord < 3) { E->MakeSoldier(Lord, false); }
 		return;
 	}
 }
@@ -425,6 +428,13 @@ void AEyeTerraPlaces::Activate(FActive& A)
 		for (int32 i = 0; i < 8; ++i)
 		{
 			const FVector2D S = Ring(i < 4 ? 0.35f : 0.7f);
+			Npc(i % 4 == 0 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S.X, S.Y, G, EyeTeam::Bandits, true, true, R * 0.8f);
+		}
+		break;
+	case EPlace::MoonBase:   // (Claude di Simo) la guarnigione della luna (i colori: SpawnWaiting)
+		for (int32 i = 0; i < 9; ++i)
+		{
+			const FVector2D S = Ring(i < 3 ? 0.35f : 0.72f);
 			Npc(i % 4 == 0 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S.X, S.Y, G, EyeTeam::Bandits, true, true, R * 0.8f);
 		}
 		break;

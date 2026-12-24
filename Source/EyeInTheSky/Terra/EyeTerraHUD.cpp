@@ -78,6 +78,7 @@ namespace
 		case EPlace::Monolith: return FLinearColor(0.75f, 0.2f, 1.f);
 		case EPlace::Front: return FLinearColor(0.95f, 0.35f, 0.2f);
 		case EPlace::WarBase: return FLinearColor(0.9f, 0.9f, 0.9f);
+		case EPlace::MoonBase: return FLinearColor(1.f, 0.85f, 0.4f);
 		default: return FLinearColor::White;
 		}
 	}
@@ -116,6 +117,7 @@ namespace
 		case EPlace::Monolith: return TEXT("O");
 		case EPlace::Front: return TEXT("F");
 		case EPlace::WarBase: return TEXT("B");
+		case EPlace::MoonBase: return TEXT("L");
 		default: return TEXT("?");
 		}
 	}
@@ -597,6 +599,7 @@ void AEyeTerraHUD::DrawHUD()
 	{
 		P->ShowMessage(FString::Printf(TEXT("MAPPA 3D DI %s SBLOCCATA: PREMI M"), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(P->GetActorLocation().X)).Name), 4.f, true);
 	}
+	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && DrawMoon(P)) { return; }   // (Claude di Simo) ai comandi di una luna
 	DrawGame(P);
 	if (!P->IsReady() || P->IsDead())
 	{
@@ -2276,7 +2279,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	}
 	// quale pianeta: quello dove sei (se sbloccato), poi Q / E tra gli sbloccati
 	TArray<int32> Open;
-	for (int32 i = 0; i < EyeTerra::SystemCount; ++i) { if (EyePlanetMap::IsUnlocked(i)) { Open.Add(i); } }
+	for (int32 i = 0; i < EyeTerra::BodyCount; ++i) { if (EyePlanetMap::IsUnlocked(i) && !EyeTerra::IsMoonGone(i)) { Open.Add(i); } }
 	if (bJustOpened)
 	{
 		MapPlanet = EyePlanetMap::IsUnlocked(Here) ? Here : (Open.Num() ? Open[0] : -1);
@@ -2493,7 +2496,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	Key(TEXT("ROTELLA"), TEXT("zoom"));
 	if (Open.Num() > 1) { Key(TEXT("Q / E"), TEXT("altri pianeti sbloccati")); }
 	LY += 14.f * U;
-	Text(FString::Printf(TEXT("MAPPE SBLOCCATE: %d su %d"), Open.Num(), EyeTerra::SystemCount), LX, LY, CDim, 0.56f * U);
+	Text(FString::Printf(TEXT("MAPPE SBLOCCATE: %d su %d"), Open.Num(), EyeTerra::BodyCount), LX, LY, CDim, 0.56f * U);
 	LY += 26.f * U;
 	FString Names;
 	for (int32 i : Open) { Names += (Names.IsEmpty() ? TEXT("") : TEXT(", ")) + EyeTerra::Planet(i).Name; }

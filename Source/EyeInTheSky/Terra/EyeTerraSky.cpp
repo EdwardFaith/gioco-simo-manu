@@ -299,7 +299,7 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		// la corona: un disco dietro il bulbo, piu' debole quando chiude la palpebra e di notte
 		EyeCorona->SetWorldLocationAndRotation(Cam + SunDir * EyeDistance, FRotationMatrix::MakeFromZX(-SunDir, FVector::UpVector).ToQuat());
 		EyeCorona->SetWorldScale3D(FVector(Rad * CoronaSize * 2.f / 100.f));
-		const float Space = AEyeTerraSpace::SpaceAlpha(this);
+		const float Space = AEyeTerraSpace::SkyAlpha(this);
 		CoronaMat->SetScalarParameterValue(TEXT("Luce"), Bright * FMath::Lerp(0.3f, 1.f, ShownOpen) * FMath::Lerp(FMath::Lerp(0.35f, 0.8f, Daylight), 1.3f, Space));
 	}
 	// gli altri pianeti: un'altra aria (cielo e nebbia del loro colore)
@@ -349,15 +349,17 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		Look.SkyLight *= FMath::Lerp(4.5f, S.Amb, DayK);   // di notte il cielo e' quasi nero: senza spinta la strada non si legge
 	}
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
-	if (const float SpaceA = AEyeTerraSpace::SpaceAlpha(this); SpaceA > 0.f)
+	if (const float SpaceA = AEyeTerraSpace::SkyAlpha(this); SpaceA > 0.f)
 	{
 		Look = FEyeSkyLook::Lerp(Look, AEyeTerraSpace::SpaceLook(), SpaceA);
+		// (Claude di Simo) sulla luna: cielo nero, ma il suolo si deve leggere (di giorno e di notte)
+		if (const float G = AEyeTerraSpace::MoonAlpha(this); G > 0.f) { Look.SunIntensity *= FMath::Lerp(1.f, FMath::Lerp(0.25f, 0.8f, Daylight), G); Look.SkyLight = FMath::Lerp(Look.SkyLight, 1.6f, G); }
 	}
 	// la luce del mondo sbatte con la palpebra
 	Look.SunIntensity *= FMath::Lerp(0.12f, 1.f, BlinkMul);
 	Look.SkyLight *= FMath::Lerp(0.4f, 1.f, BlinkMul);
 	// fissarlo fa male
-	if (Player && Stare > 0.85f && !Player->IsDead() && AEyeTerraSpace::SpaceAlpha(this) < 0.3f)   // nello spazio fissarlo non acceca (era un lampo bianco fastidioso)
+	if (Player && Stare > 0.85f && !Player->IsDead() && AEyeTerraSpace::SkyAlpha(this) < 0.3f)   // nello spazio fissarlo non acceca (era un lampo bianco fastidioso)
 	{
 		Player->Glare(Dt);
 	}

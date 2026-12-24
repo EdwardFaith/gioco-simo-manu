@@ -1,4 +1,5 @@
 #include "Terra/EyeWar.h"
+#include "Terra/EyeMoons.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeConquest.h"
@@ -27,7 +28,7 @@ using namespace EyeConquest;
 namespace
 {
 	constexpr float VS = VoxelSize;
-	constexpr int32 SaveVersion = 10;   // (4: le tre capitali; 5: le caserme; 6: i generatori degli scudi; 7: i generali IA e la data della storia; 8: la contraerea; 9: i turni, le risorse, le mura; 10: avamposti e torri)
+	constexpr int32 SaveVersion = 11;   // (4: le tre capitali; 5: le caserme; 6: i generatori degli scudi; 7: i generali IA e la data della storia; 8: la contraerea; 9: i turni, le risorse, le mura; 10: avamposti e torri)
 	// ogni quanto ragiona il comando supremo (secondi)
 	constexpr float StratPeriod = 5.f;
 	// le truppe all'inizio: le citta' di casa sono ben difese, quelle dei predoni no
@@ -110,6 +111,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	if (!EyeNet::IsClient(this)) { ServerTick(Dt); }
 	else { ClientStory(Dt); }   // (Claude di Manu) la memoria in due
+	EyeMoons::Tick(this, Me, Dt);   // (Claude di Simo) le lune: i crateri, chi le guida, lo schianto
+	static const bool bLune = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneTest"));
+	if (bLune && Me) { EyeMoons::Test(this, Me, Dt); }
 	UpdateBarracks(Dt, Me);
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
 	UpdateSiegeLights(Me);  // (Claude di Manu) l'assalto: la luce sui bersagli
@@ -169,6 +173,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
+	UpdateMoons(S);
 	LiveGeneralShips(S, Dt);
 	UpdateMechs(Dt);   // (Claude di Manu) i gundam
 
@@ -679,6 +684,9 @@ void AEyeWar::Save() const
 	int32 NX = S.Posts.Num();   // (10) gli avamposti e le torri
 	Ar << NX;
 	for (FEyeNetPost& X : S.Posts) { Ar << X.Id << X.City << X.Kind << X.Owner; }
+	int32 NM = S.Impacts.Num();   // (11) le lune cadute
+	Ar << NM;
+	for (FEyeNetImpact& X : S.Impacts) { Ar << X.Body << X.X << X.Y; }
 	FFileHelper::SaveArrayToFile(Ar, *SavePath());
 }
 
@@ -731,6 +739,14 @@ bool AEyeWar::LoadBytes(const TArray<uint8>& Data, FEyeNetConquest& S) const
 		if (NX < 0 || NX > 5000) { return false; }
 		N.Posts.SetNum(NX);
 		for (FEyeNetPost& X : N.Posts) { Ar << X.Id << X.City << X.Kind << X.Owner; }
+	}
+	if (V >= 11 && !Ar.IsError())
+	{
+		int32 NM = 0;
+		Ar << NM;
+		if (NM < 0 || NM > MoonCount) { return false; }
+		N.Impacts.SetNum(NM);
+		for (FEyeNetImpact& X : N.Impacts) { Ar << X.Body << X.X << X.Y; }
 	}
 	if (N.Goods.Num() != 3) { N.Goods = { 300, 300, 300 }; }
 	if (N.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(N); }

@@ -1089,7 +1089,7 @@ void AEyeSurvivor::ShowPlanetTitle()
 	Sfx2D(this, TEXT("power_stop"), 0.45f, 0.55f);
 	// il diario: un atterraggio in piu', e questo mondo segnato
 	DiaryAdd(TEXT("Diario.Atterraggi"));
-	if (PIdx >= 0 && PIdx < 30)
+	if (PIdx >= 0 && PIdx < EyeTerra::SystemCount)
 	{
 		int32 Seen = 0;
 		if (GConfig) { GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Diario.Pianeti"), Seen, GGameUserSettingsIni); }
@@ -1108,6 +1108,12 @@ void AEyeSurvivor::ShowPlanetTitle()
 		TEXT("Ossario. La terra si muove da sola: sotto c'e' la regina. Che schifo."),
 		TEXT("Abisso. Qui finisce la mappa. Non so cosa ci aspetta, e non mi piace non saperlo."),
 	};
+	// (Claude di Simo) sulle lune: la gravita' bassa
+	if (EyeTerra::IsMoon(PIdx))
+	{
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(FString::Printf(TEXT("%s. Qui pesi un quarto: salta piano, o ti riprendo in orbita. La base e' al centro."), *PInfo.Name)); }
+		return;
+	}
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
 	{
 		Bot->Say(PIdx >= 0 && PIdx < (int32)UE_ARRAY_COUNT(Lines) ? FString(Lines[PIdx]) : FString::Printf(TEXT("%s. Mai visto. Scendo io per primo? No, scendi tu."), *PInfo.Name));

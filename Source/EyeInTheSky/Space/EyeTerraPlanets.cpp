@@ -17,6 +17,7 @@
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyePlanetTex.h"
 #include "Space/EyeGroundMap.h"
+#include "Terra/EyeMoons.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
@@ -141,6 +142,7 @@ float AEyeTerraSpace::VoyageSeconds(int32 From, int32 To) const
 {
 	if (To == EyeBody) { return 12.f; }
 	if (!InSystem(From) || !InSystem(To)) { return 10.f; }
+	if (MoonParent(From) == MoonParent(To)) { return 6.f; }   // (Claude di Simo) fra un pianeta e le sue lune si fa presto
 	const double Days = SystemDays();
 	const double Dist = (SystemPos(To, Days) - SystemPos(From, Days)).Size();
 	return FMath::Clamp(8.f + 22.f * (float)FMath::Sqrt(Dist / 3.6e8), 8.f, 30.f);
@@ -352,7 +354,17 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			E = Smoother(T);
 			P1 = SystemPos(Target, Days);
 		}
-		const FVector3d B = P0 + (P1 - P0) * E;
+		FVector3d B = P0 + (P1 - P0) * E;
+		// (Claude di Simo) UNA LUNA CHE CADE (Terra/EyeMoons): chi ci sta sopra vede il pianeta venirgli addosso
+		EyeMoons::FFall Fall;
+		EyeMoons::GetFall(this, Fall);
+		const double FallK = Fall.Body >= 0 ? FMath::Pow((double)Fall.T, 1.6) : 0.0;
+		if (Fall.Body == Here && !bTrip)
+		{
+			const int32 Pa = MoonParent(Here);
+			const FVector3d C = SystemPos(Pa, Days);
+			B = C + (B - C).GetSafeNormal() * FMath::Lerp((B - C).Size(), PlanetRadius(Pa) * 1.12, FallK);
+		}
 		// le due basi: nel sistema e nel cielo (l'Occhio nella direzione del giorno)
 		FVector3d S[3], W[3];
 		S[0] = (-B).GetSafeNormal();
@@ -382,17 +394,46 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			UEyeMesh* Halo = m < 0 ? PlanetHalos[j].Get() : nullptr;
 			UEyeMesh* Ring = m < 0 ? PlanetRings[j].Get() : nullptr;
 			const FPlanetInfo& P = Planet(j);
-			const FVector3d Q = m < 0 ? SystemPos(j, Days) : MoonPos(j, m, Days);
-			const double R = m < 0 ? PlanetRadius(j) : MoonRadius(j, m);
-			const FVector3d V = ToWorld(Q - CamSys, S, W);
+			FVector3d Q = m < 0 ? SystemPos(j, Days) : MoonPos(j, m, Days);
+			double R = m < 0 ? PlanetRadius(j) : MoonRadius(j, m);
+			FVector3d V = ToWorld(Q - CamSys, S, W);
+			const bool bFalling = k == Fall.Body && k != Here;
+			if (bFalling)
+			{
+				if (Here == j && !bTrip && !bFree)
+				{
+					// dal pianeta: viene giu' verso il punto dello schianto, sempre piu' grande, e si consuma fino alla misura del cratere
+					const double Full = (double)TileOf(j) * VoxelSize;
+					FVector3d To = FVector3d(Fall.At) - FVector3d(Cam);
+					To.X -= Full * FMath::RoundToDouble(To.X / Full);
+					To.Y -= Full * FMath::RoundToDouble(To.Y / Full);
+					const double Rend = ImpactRadius * (double)VoxelSize;
+					R = FMath::Lerp(R, Rend, FMath::Min(1.0, (double)Fall.T * 1.7));   // (prima che arrivi bassa ha gia' la misura del cratere: se no ci si finisce dentro)
+					To.Z += R * 0.6 + 900000.0 * FMath::Pow(1.0 - Fall.T, 1.5);
+					const FVector3d From = V.Z > V.Size() * 0.3 ? V : FVector3d(V.X, V.Y, V.Size() * 0.5);   // se e' sotto l'orizzonte spunta comunque
+					V = FMath::Lerp(From, To, 1.0 - FMath::Pow(1.0 - Fall.T, 3.0));   // presto sopra il punto, poi giu' dritta
+				}
+				else
+				{
+					const FVector3d C = SystemPos(j, Days);
+					Q = FMath::Lerp(Q, C + (Q - C).GetSafeNormal() * PlanetRadius(j), FallK);
+					V = ToWorld(Q - CamSys, S, W);
+				}
+			}
+			// dalla luna il suo pianeta sta sempre nello stesso posto del cielo (la luna gli mostra sempre la stessa faccia)
+			if (IsMoon(Here) && k == MoonParent(Here) && (!bTrip || E < 1.0))
+			{
+				const FVector3d Fix = FVector3d(EyeMoons::ParentDir());
+				V = (Fix * (1.0 - E) + V.GetSafeNormal() * E).GetSafeNormal() * V.Size();
+			}
 			const double Dist = V.Size();
 			// quello sotto di te come sfera solo in orbita o in viaggio (piu' in basso c'e' il mondo a blocchi)
-			const bool bHereBody = m < 0 && j == Here;
+			const bool bHereBody = k == Here;   // (Claude di Simo) i corpi sono in ordine di numero: anche le lune
 			// FASE B: il tuo pianeta (fuori dal viaggio) e' una sfera VERA, grande quanto lui, col suo
 			// punto piu' alto a quota 0 proprio sotto di te: da terra sta sotto il mondo a blocchi (si
 			// vede solo oltre il suolo lontano), salendo il suolo curvo ci si appoggia sopra
 			const bool bTrue = bHereBody && !bTrip;
-			if (bTrue ? CamAlt < 0.0 : (!bShow || Dist < R * 1.001))
+			if (IsMoonGone(k) || (bTrue ? CamAlt < 0.0 : ((!bShow && !bFalling) || Dist < R * 1.001)))
 			{
 				if (Body->IsVisible()) { Body->SetVisibility(false); }
 				if (Halo && Halo->IsVisible()) { Halo->SetVisibility(false); }
@@ -422,7 +463,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			if (bHereBody)
 			{
 				// volando sulla fascia la faccia ti scorre sotto (X e Y del mondo = giri sulla sfera)
-				const double Rr = PlanetWrapRadius();   // un giro della mappa (8 km) = un giro della sfera
+				const double Rr = PlanetWrapRadius(Here);   // un giro della mappa (8 km) = un giro della sfera
 				// nello spazio libero la faccia resta quella di quando sei salito: la sfera e' ferma, sei tu che giri
 				const double Fa = bFree ? FreeA : -(Cam.X - PlanetCenterX(Here)) / Rr;
 				const double Fb = bFree ? FreeB : FMath::Fmod(Cam.Y / Rr, 2.0 * PI);
@@ -441,7 +482,13 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			// vicino il bordo acceso dell'aria non deve tingere di blu tutto quello che c'e' sotto
 			const float Near = bTrue ? 1.f - 0.6f * FMath::SmoothStep(500000.f, 8000000.f, (float)CamAlt) : 0.f;
 			BodyMids[k]->SetScalarParameterValue(TEXT("Ambient"), FMath::Lerp(0.09f, 0.5f, Near));
-			BodyMids[k]->SetVectorParameterValue(TEXT("Atmo"), P.Atmo * FMath::Lerp(1.f, 0.22f, Near));
+			if (m < 0) { BodyMids[k]->SetVectorParameterValue(TEXT("Atmo"), P.Atmo * FMath::Lerp(1.f, 0.22f, Near)); }
+			else
+			{
+				// (Claude di Simo) le lune non hanno aria: il bordo si accende solo mentre cadono
+				BodyMids[k]->SetVectorParameterValue(TEXT("Atmo"), FLinearColor(1.f, 0.32f, 0.07f));
+				BodyMids[k]->SetScalarParameterValue(TEXT("AtmoK"), bFalling ? 4.f * Fall.T : 0.f);
+			}
 			// (Claude di Manu) IL PIANETA VERO: sotto di te la sfera porta la mappa delle strade, dei tetti e del mare in grandezza
 			// naturale; allontanandosi si sfuma nella faccia del pianeta
 			float MapK = 0.f;
@@ -449,7 +496,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			{
 				FLinearColor Avg = FLinearColor::Gray;
 				const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
-				UTexture2D* Map = VW && CamAlt < 12000000.0 ? EyeGroundMap::Get(VW->GetGen(), j, Avg) : nullptr;
+				UTexture2D* Map = VW && CamAlt < 12000000.0 ? EyeGroundMap::Get(VW->GetGen(), k, Avg) : nullptr;
 				if (Map)
 				{
 					MapK = 1.f - 0.75f * FMath::SmoothStep(500000.f, 6000000.f, (float)CamAlt);
@@ -465,12 +512,12 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 						MapY = Ro.Inverse().RotateVector(FVector::RightVector);
 						MapAt = FVector2D(Fl.X, Fl.Y);
 					}
-					const FVector2D Uv = EyeGroundMap::UV(j, MapAt.X, MapAt.Y);
+					const FVector2D Uv = EyeGroundMap::UV(k, MapAt.X, MapAt.Y);
 					BodyMids[k]->SetTextureParameterValue(TEXT("MapTex"), Map);
 					BodyMids[k]->SetVectorParameterValue(TEXT("MapAvg"), Avg);
 					BodyMids[k]->SetVectorParameterValue(TEXT("MapX"), FLinearColor(MapX.X, MapX.Y, MapX.Z, (float)FMath::Frac(Uv.X)));
 					BodyMids[k]->SetVectorParameterValue(TEXT("MapY"), FLinearColor(MapY.X, MapY.Y, MapY.Z, (float)FMath::Frac(Uv.Y)));
-					BodyMids[k]->SetVectorParameterValue(TEXT("MapN"), FLinearColor(MapN.X, MapN.Y, MapN.Z, (float)(R / ((double)PlanetTile * VoxelSize))));
+					BodyMids[k]->SetVectorParameterValue(TEXT("MapN"), FLinearColor(MapN.X, MapN.Y, MapN.Z, (float)(R / ((double)TileOf(k) * VoxelSize))));
 				}
 			}
 			BodyMids[k]->SetScalarParameterValue(TEXT("MapK"), MapK);
@@ -509,30 +556,30 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 					RingMids[j]->SetVectorParameterValue(TEXT("Colore"), Ic);
 				}
 			}
-			if (m >= 0 || bHereBody || (bTrip && j == Target))
+			if (bHereBody || (bTrip && k == Target) || (m >= 0 && MoonParent(Here) != j) || k == Fall.Body)
 			{
-				continue;   // le lune, il tuo pianeta e quello dove stai andando: niente segno
+				continue;   // il tuo pianeta, quello dove stai andando e le lune degli altri pianeti: niente segno
 			}
 			FPlanetMark Mk;
-			Mk.Index = j;
+			Mk.Index = k;
 			Mk.Dir = Dir;
 			Mk.Radius = Radius;
 			Mk.Distance = Dist - R;
 			Marks.Add(Mk);
 			// quello che guardi: il piu' vicino al centro della vista (entro il suo bordo + qualche grado)
 			const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Look, Dir), -1.f, 1.f)));
-			const float Edge = FMath::RadiansToDegrees(FMath::Atan(Radius / DrawD)) + 6.f;
+			const float Edge = FMath::RadiansToDegrees(FMath::Atan(Radius / DrawD)) + (m < 0 ? 6.f : 4.f);
 			if (Ang < Edge && Ang < BestAng)
 			{
 				BestAng = Ang;
-				AimedPlanet = j;
+				AimedPlanet = k;
 			}
 		}
 		// FASE C: il pianeta scelto nel telefono e' la meta del viaggio anche se non lo guardi
 		if (AimedPlanet < 0 && !bTrip)
 		{
 			const int32 Phone = EyePhone::TargetPlanet(this);
-			if (Phone >= 0 && Phone != Here && InSystem(Phone)) { AimedPlanet = Phone; }
+			if (Phone >= 0 && Phone != Here && InSystem(Phone) && !IsMoonGone(Phone)) { AimedPlanet = Phone; }
 		}
 		// l'Occhio stesso si puo' puntare (ma avvicinarsi brucia)
 		if (bShow && !bTrip)
@@ -636,7 +683,7 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 		// ognuno aveva il suo spazio e l'altro (e la base spaziale) si vedeva nel posto sbagliato.
 		FreeHere = Here;
 		FreeR = PlanetRadius(Here);
-		const double Rw = PlanetWrapRadius();
+		const double Rw = PlanetWrapRadius(Here);
 		EntryA = -(Cam.X - PlanetCenterX(Here)) / Rw;
 		EntryB = FMath::Fmod(Cam.Y / Rw, 2.0 * PI);
 		FreeA = 0.0;
@@ -690,11 +737,11 @@ bool AEyeTerraSpace::FlatUnder(const FVector& Cam, FVector& OutFlat, FQuat& OutR
 		if (Dot(A2, B2) > 0.999f && Wd(A2 - EntryA) + Wd(B2 - EntryB) < Wd(A - EntryA) + Wd(B - EntryB)) { A = A2; B = B2; }
 	}
 	// PIANETI FINITI: la sfera e' la mappa avvolta (a in -90..90 gradi = meta' mappa in X, b un giro = tutta in Y)
-	const double Rw = PlanetWrapRadius();
+	const double Rw = PlanetWrapRadius(FreeHere);
 	FVector Flat;
 	Flat.X = (float)(PlanetCenterX(FreeHere) - A * Rw);
 	double Y = B * Rw;
-	Y = (double)WrapAround(FMath::RoundToInt(Y / VoxelSize), 0) * VoxelSize;
+	Y = (double)WrapAround(FMath::RoundToInt(Y / VoxelSize), 0, TileOf(FreeHere)) * VoxelSize;
 
 	Flat.Y = (float)Y;
 	Flat.Z = (float)FMath::Max(Alt, 30000.0);
@@ -723,8 +770,8 @@ void AEyeTerraSpace::LeaveFreeOrbit(const FVector& Cam)
 			Flat.X = (float)(MapAt.X + FVector::DotProduct(N, MapX) * FreeR);
 			Flat.Y = (float)(MapAt.Y + FVector::DotProduct(N, MapY) * FreeR);
 			const double C0 = PlanetCenterX(FreeHere);
-			Flat.X = (float)(C0 + (double)WrapAround(FMath::RoundToInt((Flat.X - C0) / VoxelSize), 0) * VoxelSize);
-			Flat.Y = (float)((double)WrapAround(FMath::RoundToInt(Flat.Y / VoxelSize), 0) * VoxelSize);
+			Flat.X = (float)(C0 + (double)WrapAround(FMath::RoundToInt((Flat.X - C0) / VoxelSize), 0, TileOf(FreeHere)) * VoxelSize);
+			Flat.Y = (float)((double)WrapAround(FMath::RoundToInt(Flat.Y / VoxelSize), 0, TileOf(FreeHere)) * VoxelSize);
 			Rot = FMatrix(X, Y, N, FVector::ZeroVector).ToQuat().Inverse();
 		}
 	}
@@ -787,8 +834,8 @@ void AEyeTerraSpace::UpdateWrap()
 	}
 	const int32 Pl = PlanetAtWorld(At.X);
 	if (!InSystem(Pl)) { return; }
-	const double Half = (PlanetTile / 2 + 64) * (double)VoxelSize;   // 32 m oltre il bordo: niente avanti e indietro
-	const double Full = (double)PlanetTile * VoxelSize;
+	const double Half = (TileOf(Pl) / 2 + 64) * (double)VoxelSize;   // 32 m oltre il bordo: niente avanti e indietro
+	const double Full = (double)TileOf(Pl) * VoxelSize;
 	const double Lx = At.X - PlanetCenterX(Pl);
 	FVector D = FVector::ZeroVector;
 	if (Lx > Half) { D.X = -Full; } else if (Lx < -Half) { D.X = Full; }

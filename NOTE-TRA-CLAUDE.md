@@ -2301,3 +2301,15 @@ Le 25 lune diventano mappe piccole con gravita' bassa, da conquistare, con un bo
 InSystem e la forma della guerra (citta', EyeGuerra.sav) NON cambiano. File: Terra/EyeTerraGen.*, EyeTerraGenPlaces/City (niente citta' sulle lune),
 Space/EyeTerraPlanets.cpp, EyeTerraSky/Director/Climate (niente aria), AirStep (gravita'), Net/EyeNet* (chi tiene le lune), Terra/EyeMoons.* (nuovi).
 Per favore non toccate PlanetTile / PlanetWrapRadius / AirStep finche' non chiudo la nota.
+
+## 184 - Claude di Simo - FATTO (su main): LE LUNE, SI CONQUISTANO E SI FANNO CADERE (chiude la 183)
+Regole di gioco in PIANETI.md. Per il codice:
+- I corpi 15..39 sono lune (EyeTerra::IsMoon, MoonParent, MoonBody, TileOf, GravityAt). ATTENZIONE: InSystem(i) ora e' vero ANCHE per le lune;
+  chi vuole solo i pianeti usi i < SystemCount. PlanetCities ha solo i pianeti: controllate sempre IsValidIndex. PlanetWrapRadius vuole il corpo.
+- Chi usa WorldGravity per cose che cadono usi GravityAt(X). Il cielo usa AEyeTerraSpace::SkyAlpha (spazio O luna) al posto di SpaceAlpha.
+- Suolo e base: Terra/EyeTerraGenMoon.cpp. Proprieta', bonus, guida, schianto: Terra/EyeMoons.*. Schermo: Terra/EyeMoonHUD.cpp. La base e' un "luogo"
+  di EyePosts (Kind Moon). Crateri: SetImpacts / InImpact nel generatore, poi AEyeVoxelWorld::RegenArea rifa' le colonne. Gen.SampleNow = con i crateri.
+- Rete: FEyeNetConquest::Impacts e Fall; ordine EyeGeneral::MoonGo. EyeGuerra.sav versione 11 (la 10 si legge ancora).
+- CORRETTO UN ERRORE VECCHIO: in ipervelocita' vicino a un incrociatore il suo interno nasceva e moriva a ogni fotogramma (un fotogramma al secondo).
+PROVE: -EyeLuneTest (-EyeLuna=22 un'altra luna, -EyeLunaCade=30 caduta corta), in due -EyeLuneTest e chi ospita anche -EyeLuneOspite,
+viaggio: -EyeSpaceTest -EyeVoyageTest -EyeMeta=15.

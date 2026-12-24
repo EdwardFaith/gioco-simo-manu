@@ -55,6 +55,9 @@ public:
 
 	/** 0 = cielo, 1 = spazio: dalla quota della camera. */
 	static float SpaceAlpha(const UObject* Ctx);
+	/** (Claude di Simo) 1 su una luna (niente aria: il cielo e' nero anche a terra), 0 altrove. Per il cielo usare SkyAlpha. */
+	static float MoonAlpha(const UObject* Ctx);
+	static float SkyAlpha(const UObject* Ctx);
 	/** Come appare il mondo nello spazio (nero, stelle, sole bianco). */
 	static FEyeSkyLook SpaceLook();
 	/** In ORBITA (camera sopra 2,5 km, si esce sotto 2,1 km, sopra le nuvole): il mondo a blocchi si spegne e il pianeta

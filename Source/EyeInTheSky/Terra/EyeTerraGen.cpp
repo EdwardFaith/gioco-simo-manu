@@ -257,7 +257,7 @@ namespace EyeTerra
 		// che le somiglia (Ruggine e' rossa e piena di crateri, Gelo e' ghiaccio, Brace e' lava...).
 		FPlanetInfo MakeSystem(int32 I, FPlanetInfo P)
 		{
-			if (!InSystem(I)) { return P; }
+			if (I < 0 || I >= SystemCount) { return P; }
 			const uint16 Base = Bio(EBiome::Sea) | Bio(EBiome::Shore) | Bio(EBiome::City) | Bio(EBiome::Industrial);
 			auto Set = [&P](EPlanetLook L, float Size, double Orbit, float Days, float Phase, float Tilt, uint8 Moons)
 			{
@@ -398,11 +398,45 @@ namespace EyeTerra
 		}
 	}
 
+	/** (Claude di Simo) Le lune: un nome, la faccia che hanno gia' nel cielo, niente aria. */
+	static FPlanetInfo MakeMoon(int32 I, const FPlanetInfo& Parent)
+	{
+		static const TCHAR* Names[MoonCount] = {
+			TEXT("LUNA"), TEXT("CHIODO"), TEXT("LIMATURA"), TEXT("ZOLFO"), TEXT("BRINA"), TEXT("SASSO"), TEXT("VETRO"),
+			TEXT("PERLA"), TEXT("CHIERICA"), TEXT("INCENSO"), TEXT("GHIACCIOLO"), TEXT("NIDO"), TEXT("TESCHIO"), TEXT("COSTOLA"),
+			TEXT("ANCORA"), TEXT("NAUFRAGO"), TEXT("MAREA"), TEXT("INCUDINE"), TEXT("MARTELLO"),
+			TEXT("TUONO"), TEXT("LAMPO"), TEXT("GRANDINE"), TEXT("URNA"), TEXT("ALBA"), TEXT("VESPRO") };
+		int32 Moon = 0;
+		const int32 Pa = MoonParent(I, &Moon);
+		FPlanetInfo P;
+		P.Name = Names[I - SystemCount];
+		P.Desc = FString::Printf(TEXT("LUNA DI %s. MAPPA PICCOLA, GRAVITA' BASSA, NIENTE ARIA"), *Parent.Name);
+		const EPlanetLook L = MoonLook(Pa, Moon);
+		P.Look = (uint8)L;
+		P.Color = L == EPlanetLook::MoonSulfur ? FLinearColor(0.62f, 0.52f, 0.22f) : (L == EPlanetLook::MoonIce ? FLinearColor(0.6f, 0.75f, 0.85f) : FLinearColor(0.45f, 0.44f, 0.42f));
+		P.Atmo = P.Color;
+		P.BiomeMask = 0;
+		P.Fauna = 4;
+		P.Size = (float)(FMath::Max(PlanetVisualRadius(Parent.Size) * (Pa == 0 ? 0.27 : 0.07 + 0.04 * (Moon % 3)), 3.0e5) / PlanetVisualRadius(1.f));   // almeno 3 km: ci si deve poter girare intorno
+		P.OrbitRadius = Parent.OrbitRadius;
+		P.OrbitDays = Parent.OrbitDays;
+		P.OrbitPhase = Parent.OrbitPhase;
+		P.Tilt = 5.f;
+		return P;
+	}
+
 	const FPlanetInfo& Planet(int32 Index)
 	{
 		{
 			FReadScopeLock Lock(GPlanetLock);
 			if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
+		}
+		if (IsMoon(Index))
+		{
+			const FPlanetInfo& Pa = Planet(MoonParent(Index));   // (prima di prendere il lucchetto)
+			FWriteScopeLock Lock(GPlanetLock);
+			if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
+			return *GPlanets.Add(Index, MakeUnique<FPlanetInfo>(MakeMoon(Index, Pa)));
 		}
 		FWriteScopeLock Lock(GPlanetLock);
 		if (const TUniquePtr<FPlanetInfo>* Found = GPlanets.Find(Index)) { return **Found; }
@@ -413,6 +447,7 @@ namespace EyeTerra
 
 	FVector3d SystemPos(int32 Index, double Days)
 	{
+		if (IsMoon(Index)) { int32 M = 0; const int32 Pa = MoonParent(Index, &M); return MoonPos(Pa, M, Days); }
 		const FPlanetInfo& P = Planet(Index);
 		const double A = P.OrbitPhase + 2.0 * PI * Days / FMath::Max(0.1f, P.OrbitDays);
 		return FVector3d(FMath::Cos(A) * P.OrbitRadius, FMath::Sin(A) * P.OrbitRadius, FMath::Sin(A + Index) * P.OrbitRadius * 0.02);
@@ -430,7 +465,7 @@ namespace EyeTerra
 
 	double MoonRadius(int32 Index, int32 Moon)
 	{
-		return PlanetRadius(Index) * (Index == 0 ? 0.27 : 0.07 + 0.04 * (Moon % 3));
+		return PlanetRadius(MoonBody(Index, Moon));
 	}
 
 	EPlanetLook MoonLook(int32 Index, int32 Moon)
@@ -577,6 +612,12 @@ namespace EyeTerra
 			if (const TUniquePtr<TArray<FCity>>* Hit = GWarCities.Find(Key)) { return **Hit; }
 		}
 		TArray<FCity> Out;
+		if (IsMoon(Pl))
+		{
+			FWriteScopeLock Wl(GWarCityLock);   // (Claude di Simo) sulle lune niente citta'
+			if (const TUniquePtr<TArray<FCity>>* Hit = GWarCities.Find(Key)) { return **Hit; }
+			return *GWarCities.Add(Key, MakeUnique<TArray<FCity>>());
+		}
 		const int32 PCX = Pl * PlanetSpacing;
 		const int32 CapFac = Pl == 0 ? 0 : (Pl == 3 ? 1 : (Pl == 8 ? 2 : -1));
 		if (CapFac >= 0)
@@ -702,6 +743,7 @@ namespace EyeTerra
 		FColumnSample S;
 		float H, MM, Flat;
 		WrapVoxel(X, Y);   // PIANETI FINITI: oltre il bordo la mappa si ripete
+		if (IsMoon(PlanetAt(X))) { return SampleMoon(X, Y); }
 		RawHeight(X, Y, H, MM, &Flat);
 		// --- GLI AMBIENTI DEI PIANETI (PIANETI.md): il rilievo che ognuno ha solo lui ---
 		uint8 Feature = 0;   // 1 lava, 2 ghiaccio (cono), 3 oasi, 4 canyon
@@ -1498,6 +1540,7 @@ namespace EyeTerra
 			CY = Wy / ChunkSize;
 		}
 		const int32 X0 = CX * ChunkSize, Y0 = CY * ChunkSize;
+		if (IsMoon(PlanetAt(X0))) { GenerateMoon(X0, Y0, Out, OutSamples); return; }
 		FStamp St{ Out, X0, Y0 };
 
 		FColumnSample Samples[ChunkSize * ChunkSize];
@@ -2025,6 +2068,7 @@ namespace EyeTerra
 			Swap(Bark, PFlora.Wood);
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
+		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto
 		if (OutSamples)
 		{
 			FMemory::Memcpy(OutSamples, Samples, sizeof(Samples));

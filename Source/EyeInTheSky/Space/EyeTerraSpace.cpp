@@ -125,6 +125,16 @@ float AEyeTerraSpace::SpaceAlpha(const UObject* Ctx)
 	return T * T * (3.f - 2.f * T);
 }
 
+float AEyeTerraSpace::MoonAlpha(const UObject* Ctx)
+{
+	const APlayerController* PC = LocalPC(Ctx);
+	if (!PC) { return 0.f; }
+	const double X = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().X : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().X : 0.0);
+	return IsMoon(PlanetAtWorld(X)) ? 1.f : 0.f;
+}
+
+float AEyeTerraSpace::SkyAlpha(const UObject* Ctx) { return FMath::Max(SpaceAlpha(Ctx), MoonAlpha(Ctx)); }
+
 bool AEyeTerraSpace::InOrbit(const UObject* Ctx)
 {
 	AEyeTerraSpace* S = Get(Ctx);
@@ -620,8 +630,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		else if (MStep == 4 && Time > 35.f) { FGenericPlatformMisc::RequestExit(false); }
 	}
 	Alpha = SpaceAlpha(this);
-	UpdateStars(Cam, Alpha);
-	UpdatePlanets(Cam, Alpha, Dt);
+	UpdateStars(Cam, FMath::Max(Alpha, MoonAlpha(this)));   // (Claude di Simo) sulla luna le stelle e i pianeti si vedono da terra
+	UpdatePlanets(Cam, FMath::Max(Alpha, MoonAlpha(this)), Dt);
 	UpdateAtmosphere(Cam, Dt);
 	UpdateCannons(Dt);
 	UpdateBalls(Dt);
@@ -1661,7 +1671,7 @@ void AEyeTerraSpace::UpdatePirates(float Dt, float A)
 		bool bLeft = false;
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
-			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->IsBattleGeneral()) { continue; }
+			if (!IsValid(Pi) || Pi->IsSinking() || Boarded.Get() == Pi || Pi->IsDockedToHome() || Pi->IsGrappling() || Pi->IsBattleGeneral() || Pi->IsCapital()) { continue; }   // (Claude di Simo) gli incrociatori no: il loro interno rinasceva a ogni fotogramma
 			Pi->Destroy();
 			bLeft = true;
 		}
@@ -2652,6 +2662,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	{
 		// (Edward) -EyeVoyageTest: muso su un pianeta + ipervelocita' = il viaggio parte da solo; poi si scende a terra
 		static int32 Want = -1;
+		if (Want < 0) { FParse::Value(FCommandLine::Get(), TEXT("EyeMeta="), Want); }   // (Claude di Simo) una meta precisa, anche una luna
 		if (Marks.Num() > 0 && P && Want < 0) { Want = Marks[0].Index; }
 		// (Claude di Simo) -EyeIperBreve: muso LONTANO dai pianeti, 6 s di ipervelocita', poi spenta: la nave deve restare in volo e visibile
 		static const bool bBreve = FParse::Param(FCommandLine::Get(), TEXT("EyeIperBreve"));
@@ -3479,7 +3490,7 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 
 void AEyeTerraSpace::UpdateStation(const FVector& Cam)
 {
-	if (!bFree || FreeHere < 0 || !EyeTerra::InSystem(FreeHere))
+	if (!bFree || FreeHere < 0 || FreeHere >= EyeTerra::SystemCount)
 	{
 		if (Station)
 		{
@@ -3660,13 +3671,15 @@ void AEyeTerraSpace::UpdateCapitalDecks(float Dt)
 	if (!SW || !P) { return; }
 	const AEyeWingShip* W = AEyeWingShip::PilotedBy(P);
 	const FVector Me = W ? W->GetPos() : P->GetActorLocation();
+	const AEyeSpaceHazards* Hz = AEyeSpaceHazards::Get(this);
+	const bool bAway = Hz && Hz->IsEscaping();   // (Claude di Simo) in ipervelocita' non si costruisce niente: si passa e basta
 	for (int32 Cap = 0; Cap < SW->NumCapitals(); ++Cap)
 	{
 		AEyeSpacePirateShip* In = nullptr;
 		for (AEyeSpacePirateShip* Pi : Pirates) { if (IsValid(Pi) && Pi->IsCapital() && Pi->GetCapitalIndex() == Cap) { In = Pi; break; } }
 		const float D = FVector::Dist(Me, SW->GetCapitalCenter(Cap));
 		if (In && In->IsSinking()) { continue; }   // precipita con l'incrociatore (la sovrastruttura se ne va con lui)
-		if (!In && D < 250000.f && SW->IsDeckReady(Cap)) { EnsureCapitalDeck(Cap); continue; }
+		if (!In && !bAway && D < 250000.f && SW->IsDeckReady(Cap)) { EnsureCapitalDeck(Cap); continue; }
 		// lontano (e non ci sei sopra): la sovrastruttura si toglie e lo scafo torna intero
 		if (In && D > 420000.f && Boarded.Get() != In && !In->ContainsFeet(P->GetActorLocation()))
 		{

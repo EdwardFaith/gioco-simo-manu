@@ -485,7 +485,7 @@ void AEyeTerraFX::Debris(const FVector& Pos, const FLinearColor& Color, int32 Co
 		P.Rot = FMath::VRand().ToOrientationQuat();
 		P.Spin = FMath::VRand() * FMath::FRandRange(4.f, 14.f);
 		P.Life = i<Count ? FMath::FRandRange(4.f,9.f) : FMath::FRandRange(0.8f,1.8f);
-		P.Gravity = EyeTerra::WorldGravity;
+		P.Gravity = (float)EyeTerra::GravityAt(P.Pos.X);
 		P.Color = Color * FMath::FRandRange(0.7f, 1.1f);
 		P.Flags = Collide | Bounce;
 		Spawn(P, false);
@@ -504,7 +504,7 @@ void AEyeTerraFX::Blood(const FVector& Pos, const FVector& Dir, int32 Count, flo
 		P.Rot = FMath::VRand().ToOrientationQuat();
 		P.Spin = FMath::VRand() * 8.f;
 		P.Life = FMath::FRandRange(2.f, 4.f);
-		P.Gravity = EyeTerra::WorldGravity;
+		P.Gravity = (float)EyeTerra::GravityAt(P.Pos.X);
 		P.Drag = 0.4f;
 		P.Color = bDark ? FLinearColor(0.012f, 0.01f, 0.008f) : FLinearColor(0.18f, 0.0f, 0.005f) * FMath::FRandRange(0.6f, 1.2f);
 		P.Flags = Collide | Stain;
@@ -521,7 +521,7 @@ void AEyeTerraFX::Gib(const FVector& Pos, const FVector& Vel, const FVector& Siz
 	P.Rot = Rot;
 	P.Spin = FMath::VRand() * FMath::FRandRange(3.f, 10.f);
 	P.Life = Life;
-	P.Gravity = EyeTerra::WorldGravity;
+	P.Gravity = (float)EyeTerra::GravityAt(P.Pos.X);
 	P.Color = Color;
 	P.Flags = Collide | Bounce;
 	Spawn(P, false);
@@ -557,7 +557,7 @@ void AEyeTerraFX::Sparks(const FVector& Pos, const FVector& Dir, int32 Count, co
 		P.Vel = RandCone(Dir, 0.8f) * Speed * FMath::FRandRange(0.3f, 1.2f);
 		P.Size = FVector(FMath::FRandRange(6.f, 14.f), 1.2f, 1.2f);
 		P.Life = FMath::FRandRange(0.15f, 0.5f);
-		P.Gravity = EyeTerra::WorldGravity;
+		P.Gravity = (float)EyeTerra::GravityAt(P.Pos.X);
 		P.Color = Color;
 		P.Emissive = 30.f;
 		P.Flags = AlignVel | Shrink | Collide | Bounce | Fade | EyeFX::Streak;
@@ -614,7 +614,7 @@ void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
 	P.Rot = FMath::VRand().ToOrientationQuat();
 	P.Spin = FMath::VRand() * 18.f;
 	P.Life = 12.f;
-	P.Gravity = EyeTerra::WorldGravity;
+	P.Gravity = (float)EyeTerra::GravityAt(P.Pos.X);
 	P.Color = bShell ? FLinearColor(0.45f, 0.02f, 0.01f) : FLinearColor(0.6f, 0.4f, 0.1f);
 	P.Flags = Collide | Bounce;
 	Spawn(P, false);

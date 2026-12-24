@@ -73,7 +73,7 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 	}
 	if (Clouds) { Clouds->SetVisibility(false); }
 	// dal suolo non si vedono (resta il cielo dell'Occhio); in orbita e in viaggio nemmeno
-	const float Show = Smooth(45000.f, 90000.f, Cam.Z) * (bVoyage || InOrbit(this) ? 0.f : 1.f);
+	const float Show = Smooth(45000.f, 90000.f, Cam.Z) * (bVoyage || InOrbit(this) || IsMoon(PlanetAtWorld(Cam.X)) ? 0.f : 1.f);
 	const FLinearColor A = Planet(PlanetAtWorld(Cam.X)).Atmo;
 	for (int32 i = 0; i < AtmoLayers.Num(); ++i)
 	{

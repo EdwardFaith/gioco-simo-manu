@@ -2717,7 +2717,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		FVector OrbC;
 		double OrbR;
 		const FVector Su = AEyeTerraSpace::GetFreeOrbit(this, OrbC, OrbR) ? (GetShipCenter() - OrbC).GetSafeNormal() : FVector::UpVector;   // in orbita "giu'" e' verso la sfera
-		ShipVel -= Su * (EyeTerra::WorldGravity * Dt);   // (Edward) gravita' vera
+		ShipVel -= Su * (EyeTerra::GravityAt(GetShipCenter().X) * Dt);   // (Edward) gravita' vera
 		ShipVel.X *= 1.f - 0.35f * Dt;
 		ShipVel.Y *= 1.f - 0.35f * Dt;
 	}

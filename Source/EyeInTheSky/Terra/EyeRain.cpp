@@ -72,7 +72,7 @@ void AEyeRain::Tick(float DeltaSeconds)
 	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
 	const int32 Pl = PlanetAtWorld(Cam.X);
 	const float Alt = AEyeTerraSpace::AltitudeOf(this, Cam);
-	const bool bAir = InSystem(Pl) && AEyeTerraSpace::SpaceAlpha(this) < 0.2f;
+	const bool bAir = InSystem(Pl) && !IsMoon(Pl) && AEyeTerraSpace::SpaceAlpha(this) < 0.2f;
 	const float Want = bAir && Alt < 60000.f ? EyeClimate::Rain(this, Pl) : 0.f;
 	Rain = FMath::FInterpTo(Rain, Want, Dt, 0.8f);
 	UpdateRain(Dt, Cam, Rain);

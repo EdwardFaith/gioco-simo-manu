@@ -421,6 +421,7 @@ public:
 	bool bGodMode = false;
 	void SetView(float InYaw, float InPitch) { Yaw = InYaw; Pitch = InPitch; }
 	void Teleport(const FVector& Feet);
+	void DebugJump() { Vel.Z = 620.f; MoveState.bGround = false; }
 	/** (Claude di Manu) LA CAPSULA: il terreno asciutto piu' vicino sotto di te, e ci scendi frenando. false: solo mare. */
 	bool PodToGround();
 	bool bPodFall = false;

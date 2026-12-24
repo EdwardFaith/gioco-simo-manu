@@ -489,6 +489,7 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 		return;
 	}
 	if (Order == EyeGeneral::Hire) { HirePost(*S, At, F); return; }
+	if (Order == EyeGeneral::MoonGo) { MoonOrder(*S, By, F, Arg, At); return; }
 	AEyeNetState* NS = AEyeNetState::Get(this);
 	const bool bNet = NS && EyeNet::IsNet(this);
 	auto Tell = [By](const FString& Msg)

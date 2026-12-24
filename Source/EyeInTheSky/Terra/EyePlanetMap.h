@@ -14,6 +14,8 @@ namespace EyePlanetMap
 	/** Ogni fotogramma (dall'HUD): se sei nell'aria di un pianeta, la sua mappa si sblocca. true = appena sbloccata. */
 	EYEINTHESKY_API bool Note(const UObject* Ctx, const FVector& At);
 	EYEINTHESKY_API bool IsUnlocked(int32 Planet);
+	/** (Claude di Simo) Una luna e' caduta: i globi si ricolorano. */
+	EYEINTHESKY_API void Forget();
 	/** Le celle del globo: N longitudini x N/2 latitudini, colore del terreno (si calcolano una volta per pianeta). */
 	EYEINTHESKY_API const TArray<FLinearColor>& Colors(const EyeTerra::FGenerator& Gen, int32 Planet, int32& OutN);
 	/** Punto del mondo -> longitudine/latitudine (radianti) sul globo del suo pianeta. */

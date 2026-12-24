@@ -340,6 +340,8 @@ private:
 	void DrawSpiderMenu(class AEyeSurvivor* P);
 	void DrawTradeMenu(class AEyeSurvivor* P);
 	void DrawMap(class AEyeSurvivor* P);
+	/** (Claude di Simo) Il quadro di comando di una luna e l'allarme quando cade (Terra/EyeMoonHUD.cpp). */
+	bool DrawMoon(class AEyeSurvivor* P);
 	/** FASE C: il telefono (O), le mete (Terra/EyePhone). */
 	void DrawPhone(class AEyeSurvivor* P);
 	/** (Claude di Manu) il computer di bordo: gli scontri di adesso (Terra/EyeBattleJump.cpp) */

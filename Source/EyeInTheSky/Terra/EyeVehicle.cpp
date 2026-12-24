@@ -889,7 +889,7 @@ void AEyeVehicle::Settle(float Dt)
 	if (Pos.Z > Target + 8.f || VertVel > 50.f)
 	{
 		// in aria: cade (e vola dai dossi, se andava forte)
-		const auto Fall = EyeTerra::AirStep(VertVel,Dt,8500.0);
+		const auto Fall = EyeTerra::AirStep(VertVel,Dt,8500.0,EyeTerra::GravityAt(Pos.X));
 		VertVel = float(Fall.Speed);
 		Pos.Z += Fall.DeltaZ;
 		if (Pos.Z <= Target)

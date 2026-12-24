@@ -1944,7 +1944,7 @@ void AEyeTerraEnemy::Move(float Dt)
 	}
 	else
 	{
-		const auto Fall = EyeTerra::AirStep(Vel.Z,Dt,5000.0);
+		const auto Fall = EyeTerra::AirStep(Vel.Z,Dt,5000.0,EyeTerra::GravityAt(GetActorLocation().X));
 		Vel.Z = Fall.Speed;
 		if (Vel.Z >= -5000.0) { CorrectionZ = Fall.DeltaZ-Vel.Z*Dt; }
 	}

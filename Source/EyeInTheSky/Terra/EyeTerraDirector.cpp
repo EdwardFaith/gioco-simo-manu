@@ -344,7 +344,7 @@ void AEyeTerraDirector::UpdateFilter(AEyeSurvivor* Player)
 		EyeLook::Set(EyeLook::Get() + 1, true);
 		Player->ShowMessage(FString::Printf(TEXT("STILE: %s"), EyeLook::Name(EyeLook::Get())), 2.f);
 	}
-	EyeLook::Apply(this, PlanetMPC, Sun, AEyeTerraSpace::SpaceAlpha(this) > 0.3f);
+	EyeLook::Apply(this, PlanetMPC, Sun, AEyeTerraSpace::SkyAlpha(this) > 0.3f);
 	static const float Code[NumFilters] = { 0.f, 1.f, 3.f, 0.f, 0.f, 1.f };
 	static const int32 Mode[NumFilters] = { 0, 0, 0, 1, 2, 2 };
 	if (PlanetMPC) { UKismetMaterialLibrary::SetScalarParameterValue(this, PlanetMPC, TEXT("Codice"), Code[GetFilter()]); }
@@ -392,7 +392,7 @@ void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinea
 	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeNoHorizon"));   // per confrontare
 	HorizonMat->SetScalarParameterValue(TEXT("Near"), Far * 0.55f);
 	HorizonMat->SetScalarParameterValue(TEXT("Far"), Far);
-	HorizonMat->SetScalarParameterValue(TEXT("Amount"), bOff || AEyeTerraSpace::InOrbit(this) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SpaceAlpha(this) * 3.f, 0.f, 1.f));
+	HorizonMat->SetScalarParameterValue(TEXT("Amount"), bOff || AEyeTerraSpace::InOrbit(this) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 3.f, 0.f, 1.f));
 	HorizonMat->SetVectorParameterValue(TEXT("Haze"), Haze);
 }
 
@@ -485,7 +485,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		// quello che non era verde - armi, muri, ombre - diventava nero, come se i colori non si caricassero. Il colore del pianeta
 		// resta nel cielo e nella foschia; quello che arriva sulle cose e' quasi bianco. Si toglie dalla luce la tinta che ha il cielo
 		{
-			const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
+			const float SpaceK = AEyeTerraSpace::SkyAlpha(this);
 			const uint8 St = CityStyle(WeatherPlanet);
 			const bool bEmber = WeatherPlanet == 1 || WeatherPlanet == 6 || WeatherPlanet == 10;
 			FLinearColor Air = St == 2 ? FLinearColor(1.30f, 0.91f, 1.16f) : (bEmber ? FLinearColor(0.88f, 1.02f, 1.22f) : FLinearColor(1.06f, 1.f, 0.94f));
@@ -522,7 +522,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			Atmosphere->SetMieScattering(AirSt == 1 ? FLinearColor(0.80f, 0.82f, 0.86f) : (AirSt == 2 ? FLinearColor(0.62f, 0.86f, 0.70f) : (bRusty ? FLinearColor(0.9f, 0.72f, 0.5f) : FLinearColor(0.74f, 0.80f, 0.88f))));
 			Atmosphere->SetMieAbsorption(AirSt == 1 ? FLinearColor(0.4f, 0.4f, 0.42f) : (bRusty ? FLinearColor(0.5f, 0.6f, 0.8f) : FLinearColor(0.5f, 0.5f, 0.5f)));
 			// (Claude di Manu) nello spazio niente polvere nell'aria: verso il sole velava di marrone il nero e i pianeti
-			Atmosphere->SetMieScatteringScale((AirSt == 1 ? 0.006f : 0.012f) * FMath::Square(1.f - AEyeTerraSpace::SpaceAlpha(this)));
+			Atmosphere->SetMieScatteringScale((AirSt == 1 ? 0.006f : 0.012f) * FMath::Square(1.f - AEyeTerraSpace::SkyAlpha(this)));
 			Atmosphere->SetOtherAbsorption(bRusty ? FLinearColor(0.2f, 0.4f, 0.9f) : (AirSt == 2 ? FLinearColor(0.7f, 0.25f, 0.6f) : FLinearColor(0.35f, 0.35f, 0.3f)));
 			// e la pellicola: ombre e luci della civilta' (prima luci color brace dappertutto)
 			FPostProcessSettings& Film = Post->Settings;
@@ -601,7 +601,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// NELLO SPAZIO niente nebbia: quella volumetrica, accesa dalla luce dei motori, faceva un ALONE GIALLO sotto la
 	// nave e velava le stelle. Si spegne salendo e torna rientrando nell'aria. Claude di Simo.
 	{
-		const float SK = AEyeTerraSpace::SpaceAlpha(this);
+		const float SK = AEyeTerraSpace::SkyAlpha(this);
 		if (SK > 0.01f)
 		{
 			Fog->SetFogDensity(Density * FMath::Square(1.f - SK));
@@ -618,14 +618,14 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		FX->AshCenter = Player->GetEye();
 		// sottoterra la cenere non cade (e i fiocchi davanti agli occhi sembrerebbero blocchi)
 		// nello spazio niente cenere: i fiocchi vicini alla camera sembravano grandi chiazze beige (Claude di Simo)
-		FX->AshDensity = (bUnderground || AEyeTerraSpace::SpaceAlpha(this) > 0.2f) ? 0.f : FMath::Lerp(FX->AshDensity, L.Ash, FMath::Min(1.f, Dt * 0.5f));
+		FX->AshDensity = (bUnderground || AEyeTerraSpace::SkyAlpha(this) > 0.2f) ? 0.f : FMath::Lerp(FX->AshDensity, L.Ash, FMath::Min(1.f, Dt * 0.5f));
 		FX->AshColor = FMath::Lerp(FX->AshColor, L.AshColor, FMath::Min(1.f, Dt * 0.5f));
 	}
 	// Sott'acqua: tutto verde e cieco
 	FPostProcessSettings& PS = Post->Settings;
 	// NELLO SPAZIO niente riflessi di lente, poco bloom e niente mosso (davano un riflesso fastidioso sul nero) - Claude di Simo
 	{
-		const float SpaceK = AEyeTerraSpace::SpaceAlpha(this);
+		const float SpaceK = AEyeTerraSpace::SkyAlpha(this);
 		ShadeGrade=FMath::Lerp(ShadeGrade,bUnderground?1.f:0.f,EyeMotion::Blend(2.f,Dt));
 		const float Surface = (1.f-SpaceK)*(1.f-ShadeGrade);
 		const float Night = NightGrade*Surface;
@@ -773,6 +773,7 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 		return;
 	}
 	const FVector P = Player->GetActorLocation();
+	if (EyeTerra::IsMoon(EyeTerra::PlanetAtWorld(P.X))) { return; }   // (Claude di Simo) sulle lune ci sono solo i soldati della base
 	// a casa (e nei primi minuti) si respira: nessun ostile nuovo, e chi gira nella zona sicura senza
 	// che tu lo veda se ne va
 	const bool bHome = IsSafeZone(P);
@@ -1357,7 +1358,7 @@ void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
 		if (W && !W->IsSolid(AEyeVoxelWorld::ToVoxel(P.Pos - FVector(0, 0, 20))) && W->IsGeneratedAt(P.Pos))
 		{
 			// (Edward) cade accelerando con la gravita' vera
-			P.FallVel = float(-EyeTerra::IntegrateAirFall(-P.FallVel,Dt));
+			P.FallVel = float(-EyeTerra::IntegrateAirFall(-P.FallVel,Dt,5500.0,EyeTerra::GravityAt(P.Pos.X)));
 			P.Pos.Z -= FMath::Min(P.FallVel * Dt, 40.f);   // a passi corti: non attraversa i pavimenti sottili
 		}
 		else { P.FallVel = 0.f; }

@@ -8,6 +8,7 @@
 //  - LA METRO: dalla banchina si va a quella della citta' accanto, anche nemica: si entra senza passare dal fronte.
 // Decide chi ospita; lo stato arriva a tutti.
 #include "Terra/EyePosts.h"
+#include "Terra/EyeMoons.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
@@ -46,21 +47,21 @@ namespace
 		W->GetGen().PlacesNear(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize), 40, Near);
 		for (const FPlace& P : Near)
 		{
-			if (EyePosts::KindOf(P.Type) == EyePosts::None) { continue; }
+			if (EyePosts::KindOf(P.Type) == EyePosts::None || IsMoonGone(EyeMoons::BodyOfPlace(P.Id))) { continue; }
 			if (FMath::Abs(At.Z - P.Ground * VoxelSize) > 40000.f) { continue; }   // (chi ci passa sopra con la nave non lo prende)
 			if (FVector2D::Distance(FVector2D(At), FVector2D(P.Center) * VoxelSize) < P.Radius * VoxelSize + Margin) { Out = P; return true; }
 		}
 		return false;
 	}
 
-	/** Quanti ostili vivi restano nel luogo. */
-	int32 HostilesAt(const UWorld* World, const FPlace& P)
+	/** Quanti ostili vivi restano nel luogo (per chi e' della fazione F). */
+	int32 HostilesAt(const UWorld* World, const FPlace& P, int32 F)
 	{
 		int32 N = 0;
 		const FVector C = AEyeTerraPlaces::PlaceLocation(P);
 		for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It)
 		{
-			if (!It->IsDead() && It->IsHostile() && (It->PlaceId == P.Id || FVector::Dist2D(It->GetActorLocation(), C) < P.Radius * VoxelSize)) { ++N; }
+			if (!It->IsDead() && It->IsHostile() && It->GetTeam() != EyeTeam::FactionFirst + F && (It->PlaceId == P.Id || FVector::Dist2D(It->GetActorLocation(), C) < P.Radius * VoxelSize)) { ++N; }
 		}
 		return N;
 	}
@@ -72,12 +73,14 @@ EyePosts::EKind EyePosts::KindOf(EPlace T)
 	{
 	case EPlace::BanditOutpost: case EPlace::BanditFort: case EPlace::CivilOutpost: return Camp;
 	case EPlace::Skyscraper: case EPlace::Monolith: case EPlace::CelestialBase: return Tower;
+	case EPlace::MoonBase: return Moon;   // (Claude di Simo) la base di una luna
 	default: return None;
 	}
 }
 
 int32 EyePosts::OwnerOf(const UObject* Ctx, uint64 Id)
 {
+	if (const int32 Body = EyeMoons::BodyOfPlace(Id); Body >= 0) { const int32 O = EyeMoons::OwnerOf(Ctx, Body); return O < 3 ? O : -1; }
 	const FEyeNetPost* P = Find(Ctx, Id);
 	return P && P->Owner < 3 ? P->Owner : -1;
 }
@@ -105,6 +108,14 @@ void AEyeWar::TakePost(FEyeNetConquest& S, const FPlace& P, int32 Side, bool bHi
 	X->Kind = (uint8)EyePosts::KindOf(P.Type);
 	const FVector At = AEyeTerraPlaces::PlaceLocation(P);
 	X->City = (int16)EyeConquest::ZoneAt(this, At);
+	if (X->Kind == EyePosts::Moon)
+	{
+		const int32 Body = EyeMoons::BodyOfPlace(P.Id);
+		X->City = -1;
+		Announce(FString::Printf(TEXT("%s E' DEI %s: %s"), *EyeMoons::TitleOf(Body), EyeConquest::SideName(Side), *EyeMoons::GiftText(Body)));
+		UE_LOG(LogTemp, Display, TEXT("EyePosts: luna %s ai %s"), *Planet(Body).Name, EyeConquest::SideName(Side));
+		return;
+	}
 	const FString Where = EyeConquest::Get(this)->Cities.IsValidIndex(X->City) ? EyeConquest::Get(this)->Cities[X->City].Name : FString();
 	Announce(FString::Printf(TEXT("%s %s: %s%s"), PlaceName(P.Type), bHired ? TEXT("ASSOLDATO") : TEXT("CONQUISTATO"), EyeConquest::SideName(Side),
 		X->Kind == EyePosts::Camp ? *FString::Printf(TEXT(", +%d ARMATE A TURNO"), MenPerCamp) : *FString::Printf(TEXT(", IL CANNONE GUARDA %s"), *Where)));
@@ -129,7 +140,7 @@ void AEyeWar::UpdatePosts(FEyeNetConquest& S, float Dt)
 		const int32 F = Me->GetFaction();
 		if (EyePosts::OwnerOf(this, P.Id) == F || Busy.Contains((int64)P.Id)) { continue; }
 		Busy.Add((int64)P.Id);
-		if (HostilesAt(GetWorld(), P) > 0) { continue; }
+		if (HostilesAt(GetWorld(), P, F) > 0) { continue; }
 		FEyeNetPost* X = S.Posts.FindByPredicate([&P](const FEyeNetPost& Y) { return Y.Id == (int64)P.Id; });
 		if (!X) { X = &S.Posts.AddDefaulted_GetRef(); X->Id = (int64)P.Id; X->Kind = (uint8)EyePosts::KindOf(P.Type); }
 		if (X->Capper != F) { X->Capper = (uint8)F; X->Progress = 0; }
@@ -258,13 +269,17 @@ static bool MakePanel(const AEyeSurvivor* Me, FString& Title, FString& Line, flo
 	if (!Me || !EyeConquest::IsRunning(Me) || !PlaceHere(Me, Me->GetActorLocation(), P)) { return false; }
 	const FEyeNetPost* X = Find(Me, P.Id);
 	const int32 F = Me->GetFaction();
-	Owner = X && X->Owner < 3 ? X->Owner : -1;
+	Owner = OwnerOf(Me, P.Id);
 	Title = PlaceName(P.Type);
+	const int32 Body = EyeMoons::BodyOfPlace(P.Id);
+	if (Body >= 0) { Title = EyeMoons::TitleOf(Body); }
 	Progress = X && X->Capper < 3 ? X->Progress / 100.f : -1.f;
+	if (Owner == F && Body >= 0) { Line = FString::Printf(TEXT("VOSTRA: %s. AL QUADRO, IN MEZZO ALLA BASE, SI GUIDA"), *EyeMoons::GiftText(Body)); return true; }
 	if (Owner == F) { Line = KindOf(P.Type) == Camp ? FString::Printf(TEXT("VOSTRO: +%d ARMATE A TURNO"), MenPerCamp) : FString(TEXT("VOSTRO: IL CANNONE SPARA A OGNI TURNO")); return true; }
-	const int32 N = HostilesAt(Me->GetWorld(), P);
+	const int32 N = HostilesAt(Me->GetWorld(), P, F);
 	if (N > 0) { Line = FString::Printf(TEXT("RESTANO %d NEMICI"), N); }
 	else if (Progress > 0.f) { Line = TEXT("RESTA QUI: LO STATE PRENDENDO"); }
+	else if (Body >= 0) { Line = FString::Printf(TEXT("RESTA QUI PER PRENDERLA: %s"), *EyeMoons::GiftText(Body)); }
 	else { Line = KindOf(P.Type) == Camp ? FString::Printf(TEXT("RESTA QUI PER PRENDERLO, O ASSOLDALO DAL MERCANTE (%d DENTI)"), HirePrice) : FString(TEXT("RESTA QUI PER PRENDERLO")); }
 	return true;
 }

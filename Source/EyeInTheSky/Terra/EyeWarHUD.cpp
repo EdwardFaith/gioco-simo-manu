@@ -8,6 +8,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeMoons.h"
 #include "Terra/EyeSkyWar.h"
 #include "Space/EyeDeckPlan.h"
 #include "Space/EyeSpacePirates.h"
@@ -440,6 +441,26 @@ bool AEyeTerraHUD::DrawWarPanel(AEyeSurvivor* P, int32 MapPl)
 	}
 	if (WarMapPage == 0)
 	{
+		// (Claude di Simo) le lune di questo pianeta (o di questa luna): di chi sono e che cosa danno
+		{
+			TArray<int32> Moons;
+			for (int32 b = SystemCount; b < BodyCount; ++b) { if (MapPl >= 0 && MoonParent(b) == MoonParent(MapPl)) { Moons.Add(b); } }
+			const float X = 40.f * U;
+			float Y = (IsMoon(MapPl) || !L->PlanetCities.IsValidIndex(MapPl) ? 150.f : 290.f + L->PlanetCities[MapPl].Num() * 30.f) * U;
+			if (Moons.Num())
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X - 16.f * U, Y - 12.f * U, 450.f * U, (44.f + Moons.Num() * 42.f) * U);
+				Text(TEXT("LE LUNE"), X, Y, WGold, 0.6f * U);
+				Y += 32.f * U;
+				for (int32 b : Moons)
+				{
+					const int32 O = EyeMoons::OwnerOf(this, b);
+					Text(FString::Printf(TEXT("%s   %s"), *Planet(b).Name, O < 0 ? TEXT("CADUTA") : (O < 3 ? SideName(O) : TEXT("DI NESSUNO"))), X, Y, O < 0 ? WDim : (O < 3 ? SideColor(O) : WBone), 0.5f * U);
+					Text(EyeMoons::GiftText(b).Left(58), X, Y + 20.f * U, WDim, 0.38f * U);
+					Y += 42.f * U;
+				}
+			}
+		}
 		// sul globo: le citta' di questo pianeta (a sinistra)
 		if (!L->PlanetCities.IsValidIndex(MapPl)) { return false; }
 		float LY = 150.f * U;

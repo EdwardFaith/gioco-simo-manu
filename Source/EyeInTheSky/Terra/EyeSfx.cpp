@@ -374,7 +374,7 @@ void UEyeSfx::UpdateAmbience(float Dt)
 	if (!W) { return; }
 	using namespace EyeTerra;
 	const FVector L = GetListener();
-	const float Air = 1.f - FMath::Clamp(AEyeTerraSpace::SpaceAlpha(this) * 2.f, 0.f, 1.f);
+	const float Air = 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 2.f, 0.f, 1.f);
 	const FColumnSample C = W->GetGen().Sample(FMath::FloorToInt(L.X / VoxelSize), FMath::FloorToInt(L.Y / VoxelSize));
 	const float High = FMath::Clamp((L.Z / VoxelSize - C.Height - 12.f) / 70.f, 0.f, 1.f);   // in alto tira piu' vento
 	const bool bIn = Room == EEyeRoom::Stanza || Room == EEyeRoom::Sala, bShip = Room == EEyeRoom::Nave;

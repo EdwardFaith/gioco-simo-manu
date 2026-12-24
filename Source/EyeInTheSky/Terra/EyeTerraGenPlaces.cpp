@@ -33,6 +33,7 @@ namespace EyeTerra
 		case EPlace::Monolith: return TEXT("IL MONOLITO");
 		case EPlace::Front: return TEXT("FRONTE DI TRINCEA");
 		case EPlace::WarBase: return TEXT("BASE DA CONQUISTARE");
+		case EPlace::MoonBase: return TEXT("BASE DELLA LUNA");
 		default: return TEXT("");
 		}
 	}
@@ -392,6 +393,12 @@ namespace EyeTerra
 	{
 		Out.Reset();
 		auto Near = [X, Y, Radius](const FPlace& P) { return FVector2f(P.Center.X - X, P.Center.Y - Y).Size() < Radius + P.Radius; };
+		if (IsMoon(PlanetAt(X)))
+		{
+			const FPlace B = MoonBaseOf(PlanetAt(X));   // (Claude di Simo) sulle lune c'e' solo la loro base
+			if (Near(B)) { Out.Add(B); }
+			return;
+		}
 		{
 			TArray<FPlace> Bases;
 			FactionBases(Bases);
@@ -475,6 +482,8 @@ namespace EyeTerra
 				if (MetroAt(City, lx, ly, M) && Near(M)) { Out.Add(M); }
 			}
 		}
+		// (Claude di Simo) sotto una luna caduta restano solo le basi e i forti
+		Out.RemoveAll([](const FPlace& P) { return P.Type != EPlace::Bunker && P.Type != EPlace::WarBase && InImpact(P.Center.X, P.Center.Y, 1.15f); });
 	}
 
 	// ==================================================================
@@ -1767,6 +1776,7 @@ namespace EyeTerra
 		}
 	}
 
+	void StampMoonBase(FStamp& St, const FPlace& P);   // Terra/EyeTerraGenMoon.cpp
 	void StampPlace(FStamp& St, const FPlace& P)
 	{
 		switch (P.Type)
@@ -1781,6 +1791,7 @@ namespace EyeTerra
 		case EPlace::Monolith: Monolith(St, P); break;
 		case EPlace::Front: Front(St, P); break;
 		case EPlace::WarBase: WarBase(St, P); break;
+		case EPlace::MoonBase: StampMoonBase(St, P); break;
 		default: break;
 		}
 	}

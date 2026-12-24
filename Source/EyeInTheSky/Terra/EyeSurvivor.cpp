@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeMoons.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeFlightControls.h"
@@ -55,7 +56,6 @@ namespace
 	const FLinearColor Bandage(0.36f, 0.32f, 0.26f);
 	const FLinearColor DryBlood(0.09f, 0.005f, 0.004f);
 
-	constexpr float Gravity = EyeTerra::WorldGravity;   // (Edward) gravita' vera (prima 1500)
 	constexpr float StandHeight = 176.f;
 	constexpr float CrouchHeight = 116.f;
 	constexpr float Radius = 28.f;
@@ -1623,6 +1623,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = false; In.bKick = false; }   // X al timone = freno
 	// al cannone (a mano): niente passi ne' spari col fucile, il mouse mira il cannone
 	if (AEyeTerraSpace::IsManning(this)) { In.Move = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; In.bUse = false; In.bJump = In.bJumpPressed = false; }
+	// (Claude di Simo) al quadro di comando di una luna: i tasti guidano la luna
+	if (EyeMoons::IsDriving()) { In.Move = In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = In.bUse = In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
 	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; if (bPowerHand) { SetPowerHand(false); } }
 	// la ruota dei poteri (tieni Q): quattro spicchi, i poteri equipaggiati (su, destra, giu', sinistra)
@@ -1888,7 +1890,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		}
 	}
 
-	const auto FallStep = EyeTerra::AirStep(Vel.Z,Dt,5000.0);
+	const float Gravity = (float)EyeTerra::GravityAt(GetActorLocation().X);   // (Edward) gravita' vera; (Claude di Simo) sulle lune bassa
+	const auto FallStep = EyeTerra::AirStep(Vel.Z,Dt,5000.0,Gravity);
 	const double WaterDelta = (Vel.Z-0.225*Gravity*Dt)*Dt;
 	Vel.Z = bInWater ? Vel.Z - Gravity * Dt * 0.45f : FallStep.Speed;
 	const double FreeSpeed = Vel.Z;
@@ -2876,13 +2879,14 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	{
 		FGrenade& G = Live[i];
 		G.Fuse -= Dt;
-		const int32 Steps = FMath::Clamp(FMath::CeilToInt((G.Vel.Size()+EyeTerra::WorldGravity*Dt)*Dt/20.0),1,64);
+		const double Pull = EyeTerra::GravityAt(G.Pos.X);
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt((G.Vel.Size()+Pull*Dt)*Dt/20.0),1,64);
 		const double H = double(Dt)/Steps;
 		for (int32 Step=0; Step<Steps; ++Step)
 		{
 			FVector Next = G.Pos + G.Vel*H;
-			Next.Z -= 0.5*EyeTerra::WorldGravity*H*H;
-			G.Vel.Z -= EyeTerra::WorldGravity*H;
+			Next.Z -= 0.5*Pull*H*H;
+			G.Vel.Z -= Pull*H;
 			if (!W || !W->IsSolid(AEyeVoxelWorld::ToVoxel(Next))) { G.Pos = Next; continue; }
 			const FIntVector A = AEyeVoxelWorld::ToVoxel(G.Pos), B = AEyeVoxelWorld::ToVoxel(Next);
 			if (A.Z != B.Z) { G.Vel.Z *= -0.35f; G.Vel.X *= 0.6f; G.Vel.Y *= 0.6f; }

@@ -71,6 +71,7 @@ namespace EyeTerra
 
 	uint8 CityStyle(int32 Pl)
 	{
+		if (IsMoon(Pl)) { return CityStyle(MoonParent(Pl)); }
 		switch (Pl)
 		{
 		case 3: case 4: case 9: case 11: case 14: return 1;   // Corona, Gelo, Abisso, Miraggio, Aurora
@@ -502,6 +503,7 @@ namespace EyeTerra
 			const int32 BX = AX * LP, BY = AY * LP;
 			int32 Cx = BX + LP / 2, Cy = BY + LP / 2;
 			WrapVoxel(Cx, Cy);
+			if (IsMoon(PlanetAt(Cx))) { return; }   // (Claude di Simo) sulle lune niente citta' ne' strade
 			const FColumnSample S = Sample(Cx, Cy);
 			const uint32 H = Hash(FloorDiv(Cx, LP), FloorDiv(Cy, LP), Seed ^ 0x5B0Fu);
 			L.Seed = H;
