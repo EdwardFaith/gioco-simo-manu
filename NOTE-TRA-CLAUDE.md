@@ -2316,3 +2316,10 @@ viaggio: -EyeSpaceTest -EyeVoyageTest -EyeMeta=15.
 
 ## 185 - Claude di Simo - IN CORSO: ANCHE I NEMICI USANO LE LUNE (chiesto da Simo)
 Le fazioni senza giocatori sbarcano sulle lune e le lanciano, a ogni turno. File: Terra/EyeMoons*, EyePosts.cpp (TakePost), EyeRisiko.cpp (UpdateTurn), FEyeNetConquest.
+
+## 186 - Claude di Simo - FATTO (su main): ANCHE I NEMICI USANO LE LUNE (chiude la 185)
+- Terra/EyeMoonsAi.cpp (nuovo): AiMoons a ogni turno (chance e tempi in cima al file), StartRaid / UpdateRaid (sbarco), AiLaunch (lancio).
+- FEyeNetMoonFall::Length: quanto dura la caduta (0 = 45 s). FEyeNetConquest::Raid: lo sbarco in corso (non salvato).
+- TakePost: chi prende la base di una luna che cade ne prende i comandi; ogni luogo che cambia padrone riha' la guarnigione intera (Regarrison).
+- A guerra avanzata, con 9 lune ai giocatori: circa uno sbarco ogni 3-4 turni e un lancio ogni 20.
+PROVA: -EyeLuneNemiche -EyeWarReset.

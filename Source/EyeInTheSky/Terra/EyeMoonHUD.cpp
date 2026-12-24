@@ -6,6 +6,8 @@
 #include "Terra/EyePlanetMap.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Net/EyeNet.h"
+#include "Net/EyeNetTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 
@@ -35,11 +37,22 @@ bool AEyeTerraHUD::DrawMoon(AEyeSurvivor* P)
 				bUnder = D < ImpactRadius * VoxelSize * 1.15f;
 				Line += bUnder ? FString(TEXT("   SEI SOTTO: SCAPPA!")) : FString::Printf(TEXT("   A %.1f KM DA TE"), D / 100000.f);
 			}
-			else if (Here == Fall.Body) { Line += TEXT("   CI SEI SOPRA"); }
+			else if (Here == Fall.Body) { Line += Fall.Side == P->GetFaction() ? TEXT("   CI SEI SOPRA") : TEXT("   PRENDI LA BASE E DEVIALA"); }
 			const float W = TextWidth(Line, 0.8f * U) + 60.f * U, Y = 236.f * U;
 			DrawRect(FLinearColor(0.12f, 0.01f, 0.f, 0.72f), (SW - W) * 0.5f, Y, W, 40.f * U);
 			DrawRect(FLinearColor(Red.R, Red.G, Red.B, bUnder ? 0.4f + 0.6f * Pulse : 0.9f), (SW - W) * 0.5f, Y + 37.f * U, W * Fall.T, 3.f * U);
 			Text(Line, SW * 0.5f, Y + 7.f * U, bUnder ? FLinearColor(1.f, 0.35f + 0.5f * Pulse, 0.2f) : Bone, 0.8f * U, true);
+		}
+		// lo sbarco nemico su una luna vostra
+		if (const AEyeNetState* NS = AEyeNetState::Get(this); NS && IsMoon(NS->Conquest.Raid.Body) && EyeMoons::OwnerOf(this, NS->Conquest.Raid.Body) == P->GetFaction())
+		{
+			const FEyeNetMoonFall& Rd = NS->Conquest.Raid;
+			const float Left = FMath::Max(0.f, Rd.Length - (NS->Conquest.Clock - Rd.Start));
+			const FString Line = FString::Printf(TEXT("I %s SBARCANO SU %s:  %d s   %s"), EyeConquest::SideName(Rd.Side), *Planet(Rd.Body).Name, FMath::CeilToInt(Left), Here == Rd.Body ? TEXT("DIFENDI LA BASE") : TEXT("VAI A DIFENDERLA"));
+			const float W = TextWidth(Line, 0.6f * U) + 50.f * U, Y = (Fall.Body >= 0 ? 284.f : 240.f) * U;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), (SW - W) * 0.5f, Y, W, 32.f * U);
+			DrawRect(EyeConquest::SideColor(Rd.Side), (SW - W) * 0.5f, Y + 30.f * U, W * FMath::Clamp(Left / FMath::Max(1.f, Rd.Length), 0.f, 1.f), 2.f * U);
+			Text(Line, SW * 0.5f, Y + 6.f * U, EyeConquest::SideColor(Rd.Side), 0.6f * U, true);
 		}
 		if (!V.Prompt.IsEmpty()) { Text(V.Prompt, SW * 0.5f, SH * 0.6f, Gold, 0.8f * U, true); }
 		return false;

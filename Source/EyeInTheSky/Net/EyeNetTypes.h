@@ -335,6 +335,8 @@ struct FEyeNetMoonFall
 	UPROPERTY() int32 X = 0;
 	UPROPERTY() int32 Y = 0;
 	UPROPERTY() float Start = 0.f;
+	/** Quanto dura (0: la durata normale; quelle lanciate dai nemici danno piu' preavviso). */
+	UPROPERTY() float Length = 0.f;
 };
 
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
@@ -392,4 +394,6 @@ struct FEyeNetConquest
 	/** (Claude di Simo) Le lune cadute e quella che sta cadendo (Terra/EyeMoons.cpp). */
 	UPROPERTY() TArray<FEyeNetImpact> Impacts;
 	UPROPERTY() FEyeNetMoonFall Fall;
+	/** Lo sbarco nemico su una luna dei giocatori (X, Y non servono). */
+	UPROPERTY() FEyeNetMoonFall Raid;
 };

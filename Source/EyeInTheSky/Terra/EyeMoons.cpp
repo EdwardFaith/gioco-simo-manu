@@ -112,7 +112,8 @@ bool EyeMoons::GetFall(const UObject* Ctx, FFall& Out)
 	if (!S || !IsMoon(S->Fall.Body) || IsMoonGone(S->Fall.Body)) { return false; }
 	Out.Body = S->Fall.Body;
 	Out.Side = S->Fall.Side;
-	Out.T = FMath::Clamp((S->Clock - S->Fall.Start) / FallSeconds(), 0.f, 1.f);
+	Out.Length = S->Fall.Length > 0.f ? S->Fall.Length : FallSeconds();
+	Out.T = FMath::Clamp((S->Clock - S->Fall.Start) / Out.Length, 0.f, 1.f);
 	const int32 Pl = MoonParent(Out.Body);
 	Out.At = WorldOf(Pl, FIntPoint(S->Fall.X, S->Fall.Y));
 	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx))
@@ -173,18 +174,25 @@ void AEyeWar::MoonOrder(FEyeNetConquest& S, AEyeSurvivor* By, int32 F, int32 Bod
 	if (IsMoon(S.Fall.Body)) { return; }   // una alla volta
 	// i motori si accendono solo dal quadro
 	if (FVector::Dist(By->GetActorLocation(), AEyeTerraPlaces::PlaceLocation(FGenerator::MoonBaseOf(Body))) > 3000.f) { return; }
+	BeginFall(S, Body, At, F, 0.f);
+	Announce(FString::Printf(TEXT("I %s HANNO ACCESO I MOTORI DI %s: LA LUNA CADE SU %s!"), EyeConquest::SideName(F), *Planet(Body).Name, *Planet(Pl).Name));
+}
+
+void AEyeWar::BeginFall(FEyeNetConquest& S, int32 Body, const FIntPoint& At, int32 F, float Length)
+{
+	const int32 Pl = MoonParent(Body);
+	S.Fall.Length = Length;
 	S.Fall.Body = (int16)Body;
 	S.Fall.X = At.X;
 	S.Fall.Y = At.Y;
 	S.Fall.Side = (uint8)F;
 	S.Fall.Start = S.Clock;
-	Announce(FString::Printf(TEXT("I %s HANNO ACCESO I MOTORI DI %s: LA LUNA CADE SU %s!"), EyeConquest::SideName(F), *Planet(Body).Name, *Planet(Pl).Name));
 	UE_LOG(LogTemp, Display, TEXT("EyeMoons: %s parte verso %s, punto %d %d"), *Planet(Body).Name, *Planet(Pl).Name, At.X, At.Y);
 }
 
 void AEyeWar::UpdateMoons(FEyeNetConquest& S)
 {
-	if (!IsMoon(S.Fall.Body) || S.Clock - S.Fall.Start < EyeMoons::FallSeconds()) { return; }
+	if (!IsMoon(S.Fall.Body) || S.Clock - S.Fall.Start < (S.Fall.Length > 0.f ? S.Fall.Length : EyeMoons::FallSeconds())) { return; }
 	const EyeConquest::FLayout* L = EyeConquest::Get(this);
 	const int32 Body = S.Fall.Body, Pl = MoonParent(Body), F = S.Fall.Side;
 	FEyeNetImpact K;
@@ -375,7 +383,7 @@ void EyeMoons::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	GView.Prompt.Reset();
 	if (Fall.Body >= 0)
 	{
-		GView.Left = (1.f - Fall.T) * FallSeconds();
+		GView.Left = (1.f - Fall.T) * Fall.Length;
 		if (Here == MoonParent(Fall.Body) || Here == Fall.Body) { AEyeSurvivor::Shake(Ctx, At, Dt * FMath::Lerp(0.15f, 1.1f, FMath::Square(Fall.T)), 100000.f); }
 	}
 	if (!IsMoon(Here)) { if (GView.bDriving) { GView.bDriving = false; Me->SetSeatCam(false); } GView.Body = Fall.Body; GView.Planet = Fall.Body >= 0 ? MoonParent(Fall.Body) : 0; return; }

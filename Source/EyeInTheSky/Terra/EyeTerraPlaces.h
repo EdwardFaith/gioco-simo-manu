@@ -136,6 +136,10 @@ private:
 	TSet<uint64> Visited;
 	TSet<uint64> Angry;
 	TMap<uint64, int32> Dead;
+public:
+	/** (Claude di Simo) Il luogo ha un padrone nuovo: la prossima volta la guarnigione e' di nuovo intera. */
+	void Regarrison(uint64 Id) { Dead.Remove(Id); }
+private:
 	/** I posti dove e' gia' parcheggiato un veicolo (una volta sola: poi e' tuo, lo porti dove vuoi). */
 	TSet<uint64> VehicleSpawned;
 	void ParkVehicle(const EyeTerra::FPlace& P);

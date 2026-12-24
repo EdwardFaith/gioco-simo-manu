@@ -112,6 +112,9 @@ void AEyeWar::TakePost(FEyeNetConquest& S, const FPlace& P, int32 Side, bool bHi
 	{
 		const int32 Body = EyeMoons::BodyOfPlace(P.Id);
 		X->City = -1;
+		if (AEyeTerraPlaces* Pls = AEyeTerraPlaces::Get(this)) { Pls->Regarrison(P.Id); }
+		if (S.Fall.Body == Body) { S.Fall.Side = (uint8)Side; }   // presa mentre cade: ora la guida lui
+		if (S.Raid.Body == Body) { S.Raid = FEyeNetMoonFall(); }
 		Announce(FString::Printf(TEXT("%s E' DEI %s: %s"), *EyeMoons::TitleOf(Body), EyeConquest::SideName(Side), *EyeMoons::GiftText(Body)));
 		UE_LOG(LogTemp, Display, TEXT("EyePosts: luna %s ai %s"), *Planet(Body).Name, EyeConquest::SideName(Side));
 		return;

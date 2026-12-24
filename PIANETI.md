@@ -135,4 +135,6 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - Al quadro di comando (F) la luna si GUIDA: si sceglie il punto sul suo pianeta, SPAZIO, e in 45 secondi cade (si corregge ancora coi tasti).
   Cratere di 400 m di diametro, palazzi rasi al suolo, citta' colpita senza mura, scudi e caserme (quelle nella conca). La luna non c'e' piu', col suo bonus,
   fino a una guerra nuova. Le tre capitali hanno lo scudo: li' non cade.
-- Le fazioni del computer per ora non riconquistano e non guidano le lune.
+- I NEMICI (2026-12-24): le fazioni senza giocatori prendono le lune sopra i pianeti dove hanno citta'. Su quelle dei giocatori SBARCANO: due minuti di avviso,
+  chi va alla base e uccide gli assalitori la tiene. Dal turno 6, di rado, ne fanno cadere una su una citta' nemica con 90 secondi di preavviso:
+  chi ne prende la base mentre cade ne ha i comandi e la puo' deviare. Dopo 10 lune cadute i nemici smettono di lanciarle.

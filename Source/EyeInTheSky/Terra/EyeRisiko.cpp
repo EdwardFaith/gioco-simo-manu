@@ -344,6 +344,7 @@ void AEyeWar::UpdateTurn(FEyeNetConquest& S)
 		}
 		if (CI.Bonus == EBonus::Cannon) { FireCannon(S, c, Gov); }
 	}
+	AiMoons(S);   // (Claude di Simo) i nemici e le lune
 	FireTowers(S);   // e quelli delle torri conquistate (Terra/EyePosts.cpp)
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);

@@ -1070,6 +1070,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("PATTUGLIE"), TEXT("le navi delle fazioni nemiche ti cacciano: Q / E le bordate, mouse sinistro i cannoni di prua") },
 		{ TEXT("LUNE"), TEXT("mappe piccole con la gravita' bassa: tieni J guardandone una. Conquista la base al centro e la tua fazione ha il suo bonus") },
 		{ TEXT("F al quadro della luna"), TEXT("se e' vostra la GUIDI: A D W S il punto sul pianeta, SPAZIO parte. In 45 secondi cade e lascia un cratere (le capitali hanno lo scudo)") },
+		{ TEXT("LUNE E NEMICI"), TEXT("sbarcano sulle vostre lune: andate alla base e uccideteli prima che scada il tempo. Se ne fanno cadere una, prendete la sua base e deviatela") },
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};
 	static const FKeyRow Mega[] = {

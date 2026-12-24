@@ -304,6 +304,16 @@ private:
 	// --- le lune (Terra/EyeMoons.cpp) ---
 	void MoonOrder(FEyeNetConquest& S, AEyeSurvivor* By, int32 F, int32 Body, const FVector& Aim);
 	void UpdateMoons(FEyeNetConquest& S);
+	void BeginFall(FEyeNetConquest& S, int32 Body, const FIntPoint& At, int32 F, float Length);
+	/** Le fazioni senza giocatori: a ogni turno prendono e lanciano lune (Terra/EyeMoonsAi.cpp). */
+	void AiMoons(FEyeNetConquest& S);
+	void StartRaid(FEyeNetConquest& S, int32 F, int32 Body, float Length);
+	void UpdateRaid(FEyeNetConquest& S);
+	bool AiLaunch(FEyeNetConquest& S, int32 F);
+	void MoonAiTest(float Dt, AEyeSurvivor* Me);
+	TArray<TWeakObjectPtr<class AEyeTerraEnemy>> RaidMen;
+	bool bRaidOut = false;
+	int32 LastAiFall = -100;
 	void UpdatePosts(FEyeNetConquest& S, float Dt);
 	void FireTowers(FEyeNetConquest& S);
 	void UpdateGuardian(const FEyeNetConquest& S);

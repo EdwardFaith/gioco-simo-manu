@@ -114,6 +114,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	EyeMoons::Tick(this, Me, Dt);   // (Claude di Simo) le lune: i crateri, chi le guida, lo schianto
 	static const bool bLune = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneTest"));
 	if (bLune && Me) { EyeMoons::Test(this, Me, Dt); }
+	static const bool bLuneAi = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneNemiche"));
+	if (bLuneAi && Me) { MoonAiTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
 	UpdateSiegeLights(Me);  // (Claude di Manu) l'assalto: la luce sui bersagli
@@ -174,6 +176,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
 	UpdateMoons(S);
+	UpdateRaid(S);
 	LiveGeneralShips(S, Dt);
 	UpdateMechs(Dt);   // (Claude di Manu) i gundam
 

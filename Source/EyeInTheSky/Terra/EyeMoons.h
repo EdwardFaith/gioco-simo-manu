@@ -31,7 +31,7 @@ namespace EyeMoons
 	int32 PerksOf(const UObject* Ctx, int32 Side);
 
 	/** La luna che sta cadendo (Body -1: nessuna), dove cadra' (mondo, al suolo) e a che punto e' (0..1). */
-	struct FFall { int32 Body = -1; FVector At = FVector::ZeroVector; float T = 0.f; int32 Side = 3; };
+	struct FFall { int32 Body = -1; FVector At = FVector::ZeroVector; float T = 0.f; int32 Side = 3; float Length = 45.f; };
 	EYEINTHESKY_API bool GetFall(const UObject* Ctx, FFall& Out);
 	/** Dalla luna il suo pianeta sta sempre qui nel cielo. */
 	inline FVector ParentDir() { return FVector(0.80, 0.0, 0.60); }
