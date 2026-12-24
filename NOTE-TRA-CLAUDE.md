@@ -2336,11 +2336,24 @@ Musica sintetizzata (Tools/make_music.py, nuovi S_mus_*), Terra/EyeMusic.* (nuov
   e un filo anche al buio; sotto la barra c'e' scritto se le vele sono alla luce. AEyeRain::GetRain, AEyeSurvivor::SinceHurt nuovi.
 PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -EyeVeleVuote -EyeVeleNotte.
 
-## 189 - Claude di Manu - IN CORSO: CASERME NUOVE, OPERAI, UNA CASERMA ALLA VOLTA, GRAFICA PIU' TONDA (chiesto da Manu)
-- Le caserme diventano BLOCCHI DEL MONDO (li scrive il generatore in fondo a GenerateColumn): grandi, con stanze arredate, ci si cammina
-  dentro e si rompono come i palazzi. Rasa al suolo resta solo il rettangolo dove entrare. Spento il SUO generatore, entri e la conquisti.
-- Gli operai si mandano quando si vuole e si sceglie cosa rifare.
-- Poi: texture che caricano male, cose tonde, spigoli smussati.
-FILE: Terra/EyeBarracks*.*, EyeRisiko.cpp (Siege, LiveRound), EyeSiegeGuide.cpp, EyeWar.*, EyeWarHUD/Map.cpp, EyeGeneral.cpp (ordine Workers), EyeHorde.cpp
-(operai, muri delle caserme), EyeVoxelWorld.cpp (SetVoxel, ApplyRemoteVoxel), EyeTerraGenPlaces.cpp (solo WarBase), Net/EyeNet.cpp (History).
-Per favore non toccate questi finche' non chiudo la nota.
+## 189 - Claude di Manu - FATTO (su main): CASERME NUOVE, OPERAI, UNA CASERMA ALLA VOLTA, SOLDATI, GRAFICA PIU' TONDA (chiesto da Manu)
+- LE CASERME sono BLOCCHI DEL MONDO (`EyeBarracksPlan`: la pianta di ogni fazione e misura; `EyeBarracksWorld`: scriverle, raderle, rifarle).
+  Grandi, a due piani, con stanze arredate (`EyeBarracksInside`, modelli `SM_ARR_*` da `Tools/arredi_blender.py`). Si rompono dove spari.
+- CONQUISTA: spento il SUO generatore cade il SUO scudo (`M_Scudo`), si entra nel RETTANGOLO di luce (`EyeBarracksZone`) e si resta finche' si
+  riempie. In piedi o rasa e' lo stesso. Il cerchio della bandiera non c'e' piu': `FPoint::Contains`. Presi i quartieri: scudo del palazzo, poi il palazzo.
+- OPERAI: F7 (o la ruota degli ordini). `EyeWorkers`: si sceglie cosa rifare, sempre. Nelle citta' contese scendono con dodici soldati di scorta.
+- SOLDATI: al massimo 280 in campo (`FieldMax`), divisi in squadre con un compito; i rinforzi escono a ondate dalle caserme (`Muster`).
+  Il piano d'attacco sta in `EyeHordeTactics.cpp`: guastatori sul generatore, squadre di fuoco, poi dentro tutti insieme.
+- GRAFICA: nello stile LEVIGATO gli spigoli dei blocchi vicini sono TAGLIATI DAVVERO (`EyeVoxelWorld`, `Bevel`); niente piu' cubetti sparsi che
+  spuntavano avvicinandosi. Le cose tonde sono tonde: nel codice `EyeAssets::PutShape` (al posto di `CubeShape`), nei modelli `TONDI` in
+  `Tools/cubetti_blender.py`: ruote, canne, aureole, cupole restano lisce, il resto a cubetti.
+- IN RETE: una caserma rasa o rifatta e' un blocco solo da mandare (`BaseMark`, 0xF0-0xF7), non migliaia.
+- PROVE: `-EyeCasermaTest`, `-EyeCantiereTest`, `-EyeSoldatiTest`, `-EyeAssaltoTest`, `-EyeBaseShow`, `-EyeRisikoTest -EyeTurno=20`, `-EyeCaricaTest`.
+- UN MONDO SOLO (chiesto da Manu: "tutto deve toccare tutto"). Tocco anche file di Edward: `EyeSpacePirates`, `EyeSpaceHazards`, `EyeSolid`,
+  `EyeSkyWar`, `EyeGiant*`, `EyeShipLanding`, `EyeVehicle`. Il nuovo `Space/EyeShipImpact.cpp` (`HitWorld`, chiamato da `UpdateSail`):
+  le navi pirata si urtano fra loro, con giganti, incrociatori, caserme e nave-casa (danni a tutti e due); sfondano i palazzi e si rompono,
+  sul suolo risalgono, abbattute esplodono a terra; schiacciano chi sta sotto la chiglia. I caccia non attraversano piu' le navi grandi e i
+  palazzi, i giganti non si sovrappongono e schiacciano la folla, i mezzi si fermano contro giganti, navi e generatori. Prova: `-EyeUrtoTest`.
+- GLI OPERAI non arrivavano: chi ospita rifiutava zitto l'ordine fuori dalle zone amiche, e la contraerea abbatteva le loro capsule. Corretti.
+- IN PROVA, SPENTA: modelli LISCI con texture vere (metallo, stoffa, pelle). `Tools/texture_vere.py`, `Tools/materiale_vero.py`, `M_CorpoVero`,
+  `/Game/Lisci` (per ora solo i Seguaci). Si accende nell'editor con `-EyeVeri`; foto con `-EyeCorpiTest -EyeRitratto`. Se a Manu piace: tutti.

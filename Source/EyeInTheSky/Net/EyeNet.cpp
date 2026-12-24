@@ -9,6 +9,7 @@
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSkyWar.h"
@@ -400,6 +401,17 @@ void AEyeNetState::OnLocalVoxel(const FIntVector& V, uint8 Type)
 	if (HasAuthority()) { History.Add(V, Type == AEyeVoxelWorld::FallMark ? 0 : Type); }   // chi entra dopo trova solo il buco
 }
 
+void AEyeNetState::OnBaseMark(const FIntVector& V, uint8 Mark, int32 Half)
+{
+	OutV.Add(V);
+	OutT.Add(Mark);
+	for (auto It = History.CreateIterator(); It; ++It)
+	{
+		const FIntVector D = It.Key() - V;
+		if (D.X >= -Half && D.X < Half && D.Y >= -Half && D.Y < Half && D.Z >= -1) { It.RemoveCurrent(); }
+	}
+}
+
 void AEyeNetState::OnLocalBoom(const FVector& Center, float Radius)
 {
 	if (HasAuthority())
@@ -475,11 +487,23 @@ void AEyeNetState::Multicast_Feed_Implementation(const FString& Text, AActor* Ki
 
 void AEyeNetState::SendHistoryTo(AEyeTerraController* PC)
 {
-	if (!PC || History.Num() == 0) { return; }
+	if (!PC) { return; }
 	FHistorySend& S = HistorySends.AddDefaulted_GetRef();
 	S.PC = PC;
 	S.V.Reserve(History.Num());
 	S.T.Reserve(History.Num());
+	// (Claude di Manu) prima le caserme (rase, o di un'altra fazione), poi i blocchi rotti
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
+	{
+		const TArray<EyeBase::FSite>& Sites = EyeBase::Sites(W->GetGen());
+		for (int32 p = 0; p < Sites.Num(); ++p)
+		{
+			const EyeBase::FState St = EyeBase::StateOf(Sites[p], p);
+			if (St.Style == Sites[p].Start && !St.bRazed) { continue; }
+			S.V.Add(FIntVector(Sites[p].At.X, Sites[p].At.Y, Sites[p].Ground));
+			S.T.Add((uint8)(AEyeVoxelWorld::BaseMark + St.Style + (St.bRazed ? 4 : 0)));
+		}
+	}
 	for (const TPair<FIntVector, uint8>& It : History)
 	{
 		S.V.Add(It.Key);

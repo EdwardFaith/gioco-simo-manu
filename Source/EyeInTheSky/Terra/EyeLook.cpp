@@ -33,6 +33,12 @@ const TCHAR* EyeLook::Name(int32 I)
 	return N[FMath::Clamp(I, 0, Num - 1)];
 }
 
+bool EyeLook::Bevels()
+{
+	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaSmussi"));   // per confrontare
+	return GEyeLook == 1 && !bOff;
+}
+
 float EyeLook::Shafts() { return Get() == 1 ? 0.065f : 0.05f; }
 
 void EyeLook::Apply(UObject* Ctx, UMaterialParameterCollection* MPC, UDirectionalLightComponent* Sun, bool bSpace)

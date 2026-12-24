@@ -346,6 +346,8 @@ private:
 	void DrawPhone(class AEyeSurvivor* P);
 	/** (Claude di Manu) il computer di bordo: gli scontri di adesso (Terra/EyeBattleJump.cpp) */
 	void DrawBattles(class AEyeSurvivor* P);
+	/** (Claude di Manu) F7: gli operai, cosa ricostruire (Terra/EyeWorkers.cpp) */
+	void DrawWorkers(class AEyeSurvivor* P);
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);
@@ -358,6 +360,7 @@ private:
 	void DrawWarGame(class AEyeSurvivor* P);
 	/** (Claude di Manu) L'assalto spiegato: i quattro passi, il bersaglio, la freccia (Terra/EyeSiegeGuide.cpp). Vero = l'ha disegnato. */
 	bool DrawSiegeGuide(class AEyeSurvivor* P);
+	void DrawRectangle(class AEyeSurvivor* P);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);
 	/** Nella mappa: il pannello della GUERRA GALATTICA (pianeti, citta', offensive, ordini). Vero = occupa lo schermo. */

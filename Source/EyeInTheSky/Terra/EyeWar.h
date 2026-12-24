@@ -23,6 +23,7 @@ class AEyeTerraDirector;
 class AEyeSurvivor;
 class UStaticMeshComponent;
 class UEyeBlockMesh;
+class UEyeMesh;
 struct FEyeNetConquest;
 struct FEyeNetFront;
 
@@ -88,12 +89,13 @@ struct FEyeSiegeView
 	{
 		FVector Ground = FVector::ZeroVector;
 		float Dist = 0.f, Radius = 0.f;
-		int32 HP = 0;
+		int32 HP = 0;            // del generatore, o quanto l'hai gia' conquistata
 		int32 Point = -1;
+		bool bGen = false;       // c'e' da spegnere il generatore (se no: entrare nel rettangolo)
 		FString Name;
 	};
 	int32 City = -1, Phase = 0, Done = 0, Total = 0, Flag = 0;
-	int32 Us = 0, Them = 0;  // fase 4: chi c'e' nel cerchio della bandiera
+	int32 Us = 0, Them = 0;  // chi c'e' nel rettangolo del bersaglio piu' vicino
 	int32 Other = -1;        // la stanno assediando altri
 	float Left = -1.f;       // quanto manca (-1 = l'assedio non e' cominciato)
 	bool bInside = false;
@@ -114,7 +116,7 @@ namespace EyeGeneral
 		Barrage,         // bombardamento orbitale dove guardi
 		Gunship,         // la cannoniera mitraglia la linea dove guardi
 		Assault,         // ordina l'ASSALTO alla citta' dove sei (offensiva della tua fazione)
-		Workers,         // (Manu) F11: gli OPERAI scendono in capsula e ricostruiscono coi tuoi colori la caserma distrutta piu' vicina
+		Workers,         // (Manu) F7: gli OPERAI scendono in capsula e rifanno quello che scegli (Terra/EyeWorkers.cpp)
 		Cruiser,         // (Manu) chiama l'INCROCIATORE della tua fazione sopra la citta' (uno ogni 20 minuti, se ne tieni piu' di meta')
 		Call,            // (Manu) LA CHIAMATA DELLA FAZIONE: Seguaci = sciame di ragni, Fedeli = angeli col laser, Fnord = i morti risorgono
 		Offensive,       // dalla mappa: offensiva su una citta' (Arg)
@@ -215,7 +217,7 @@ public:
 	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
 	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
 	/** Da qui il colpo arriva davvero al bersaglio, o c'e' un muro in mezzo? */
-	bool AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A, int32 Phase) const;
+	bool AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A) const;
 	FVector FlakFeet(int32 Point) const;
 	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
 	static constexpr int32 GenBit = 1 << 20;
@@ -224,8 +226,12 @@ public:
 	static constexpr float FrontAhead = 3500.f;
 	/** (Claude di Manu) E quelli alla contraerea col punto | FlakBit. */
 	static constexpr int32 FlakBit = 1 << 21;
-	/** Le caserme sono solide: spinge fuori la sfera (Terra/EyeSolid). */
-	bool PushBarracks(FVector& Center, float Radius) const;
+	/** (Claude di Manu) E quelli a un mobile della caserma: il suo posto nella lista | FurnishBit. */
+	static constexpr int32 FurnishBit = 1 << 22;
+	/** Un'esplosione rompe i mobili vicini (tutti i computer, da DetonateFX). */
+	void BlastFurnish(const FVector& Center, float Radius);
+	/** Il generatore e la contraerea sono solidi, e lo scudo tiene fuori i nemici a piedi (Terra/EyeSolid). */
+	bool PushBarracks(FVector& Center, float Radius, const UObject* Who) const;
 	// --- (Claude di Manu) LA CONQUISTA A TURNI (Terra/EyeRisiko.cpp) ---
 	static float TurnLength();
 	/** Le risorse di guerra della fazione di By: bottino (N > 0) o spesa (N < 0). Da qualsiasi computer. */
@@ -247,7 +253,10 @@ public:
 	static constexpr int32 GunsPrice = 50;
 	/** Quante armate mette ogni clic sulla mappa. */
 	static constexpr int32 PlaceStep = 50;
-	/** La caserma distrutta piu' vicina in una citta' (per gli operai di ForSide: non quelle che un altro sta gia' rifacendo). */
+	/** (Claude di Manu) Cosa c'e' da fare per gli operai di ForSide al punto (solo sui propri): 0 niente. */
+	enum EJob : int32 { JobNone = 0, JobGenerator, JobRuin, JobWalls, JobFlak };
+	int32 JobAt(int32 Point, int32 ForSide) const;
+	/** Dove gli operai di ForSide servono di piu' in una citta' (-1: da nessuna parte). */
 	int32 NearestRuin(int32 City, const FVector& At, int32 ForSide) const;
 	/** Le prove: la caserma (in piedi) piu' vicina a P e quante ce ne sono attorno. */
 	int32 DebugNearestBarracks(const FVector& P, bool bStanding) const;
@@ -325,7 +334,22 @@ private:
 	void LiveRound(FEyeNetConquest& S, int32 City, float Dt);
 	// (Manu) le caserme delle battaglie vere: danni dalle truppe, i cantieri degli operai
 	void LiveBarracks(FEyeNetConquest& S, int32 City, float Dt);
-	void DamageBarracks(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
+	/** (Claude di Manu) resta in piedi meno di tanto: crolla tutto. E quanti secondi in piu' da' ogni caserma presa. */
+	static constexpr float RuinAt = 0.3f;
+	static constexpr float TakeTime = 90.f;
+	/** Crolla tutto: resta il rettangolo. */
+	void RazeBarracks(FEyeNetConquest& S, int32 Point, int32 BySide);
+	/** I blocchi del mondo e lo stato della guerra dicono la stessa cosa (ogni secondo). */
+	void SyncBases(FEyeNetConquest& S);
+	/** Gli operai mettono i blocchi (qualche volta al secondo). */
+	void BuildTick(FEyeNetConquest& S, float Dt);
+	void CapturePoint(FEyeNetConquest& S, int32 Point, int32 Side);
+	/** Gli operai (Terra/EyeWorkers.cpp): Arg il punto, o -2 - citta' per i palazzi. FarJobs: i lavori dove non guarda nessuno. */
+	bool OrderWorkers(FEyeNetConquest& S, AEyeSurvivor* By, int32 F, int32 Arg, const FVector& From, FString& OutSay);
+	void FarJobsTick(FEyeNetConquest& S);
+	TMap<int32, float> FarJobs;
+	TMap<int32, float> BuildLeft, TakeF;
+	float BuildT = 0.f;
 	void SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side);
 	FEyeNetFront* FrontFor(FEyeNetConquest& S, int32 Point, bool bCreate);
 	bool Launch(FEyeNetConquest& S, int32 Faction, int32 City, int32 Troops, bool bOrdered);
@@ -370,48 +394,65 @@ private:
 	// (Claude di Manu) l'assalto: i fasci di luce sui bersagli e il cerchio della bandiera (Terra/EyeSiegeGuide.cpp)
 	void UpdateSiegeLights(AEyeSurvivor* Me);
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> SiegeBeams;
-	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> SiegeRing;
 	void AssaultTest(float Dt, AEyeSurvivor* Me);   // -EyeAssaltoTest (Terra/EyeSiegeTest.cpp)
 	void CorridorTest(float Dt, AEyeSurvivor* Me);
 	TMap<int64, TArray<UEyeBlockMesh*>> FrontVis;
 	float FrontScanT = 0.f;
-	void BarracksTest(float Dt, AEyeSurvivor* Me);
-	void LookTest(float Dt, AEyeSurvivor* Me);   // (Claude di Simo) -EyeCasermeTest
+	void BaseTest(float Dt, AEyeSurvivor* Me);   // -EyeCasermaTest (Terra/EyeBarracksTest.cpp)
+	void BaseShow(float Dt, AEyeSurvivor* Me);   // -EyeBaseShow
+	void SoldiersTest(float Dt, AEyeSurvivor* Me);   // -EyeSoldatiTest
 	void UpdateNews(AEyeSurvivor* Me);
 	void UpdateGeneral(float Dt, AEyeSurvivor* Me);
 	void CapitalTest(float Dt, class AEyeSurvivor* Me);
 	void CitizenTest(float Dt, AEyeSurvivor* Me);
 	void UpdateTest(float Dt, AEyeSurvivor* Me);
 
-	/** Una caserma disegnata (solo vicino al giocatore di questo computer): una mesh di cubetti. */
+	/** Le difese e il rettangolo di una caserma (solo vicino al giocatore di questo computer); i muri sono blocchi del mondo. */
 	struct FBarracksVis
 	{
-		USceneComponent* Root = nullptr;
-		UEyeBlockMesh* Mesh = nullptr;
-		int32 Style = -1;        // di quale parte e' l'edificio (0..3)
-		int32 Mode = -1;         // 0 in piedi, 1 rovine, 2 cantiere
-		int32 ShownBuild = -1;   // il cantiere: la percentuale disegnata
-		int32 Start = 1;         // i cubetti di quando era intera
-		float FxT = 0.f;
-		// (Claude di Manu) il generatore, lo scudo, la contraerea
 		UEyeBlockMesh* Gen = nullptr;
-		UEyeBlockMesh* Shield = nullptr;
 		UEyeBlockMesh* Flak = nullptr;
+		UEyeBlockMesh* Rect = nullptr;      // la cornice per terra
+		class UEyeMesh* Dome = nullptr;     // lo scudo
+		UStaticMeshComponent* Lights[8] = {};   // quattro veli di luce sui lati, quattro fasci agli angoli
+		int32 Mode = -1;         // 0 in piedi, 1 rasa al suolo
 		int32 GenMode = -1;      // 0 acceso, 1 spento (rotto)
-		int32 FlakMode = -1;     // (Claude di Manu) 0 la contraerea spara, 1 distrutta
+		int32 FlakMode = -1;     // 0 la contraerea spara, 1 distrutta
 		int32 GenStyle = -1;
+		int32 RectKey = -1;      // cosa mostra la cornice adesso
 		bool bShieldOn = false;
-		float FlakT = 0.f;
-		float FlakYaw = 0.f;
-		float FlakWarnT = 0.f;
-		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) il modello di Blender (Terra/EyeBarracksLook.h)
+		float ShieldK = 0.f, RectK = 0.f, FxT = 0.f, FlakT = 0.f, FlakYaw = 0.f, FlakWarnT = 0.f;
+		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) i modelli di Blender (Terra/EyeBarracksLook.h)
 	};
+	void HideBase(FBarracksVis& V);
+	/** L'arredo delle caserme vicine (Terra/EyeBarracksInside.cpp): solo su questo computer. */
+	struct FFurnish
+	{
+		int32 Point = -1;
+		uint8 Kind = 0, Style = 0;
+		bool bOn = true;
+		float HP = 100.f;
+		FTransform X;
+		FBox Box = FBox(ForceInit);
+		FIntVector Hold = FIntVector::ZeroValue;   // il blocco che lo regge
+	};
+	TArray<FFurnish> Furnish;
+	TMap<int32, int32> FurnishOf, FurnishHP;       // le caserme arredate (di che stile) e la loro vita di prima
+	TMap<int32, class UInstancedStaticMeshComponent*> FurnishISM;
+	TArray<class UPointLightComponent*> FurnishLights;
+	float FurnishT = 0.f;
+	bool bFurnishDirty = false;
+	void UpdateFurnish(float Dt, AEyeSurvivor* Me);
+	void BreakFurnish(int32 I, bool bLoud);
+	int32 RayFurnish(const FVector& Start, const FVector& Dir, float& Best) const;
+	void HitFurnish(int32 I, float Damage, const FVector& At);
+	bool PushFurnish(FVector& Center, float Radius) const;
+	/** Il rettangolo da conquistare (Terra/EyeBarracksZone.cpp). */
+	void UpdateRect(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	float ShieldMsgT = 0.f;
 	TMap<int32, FBarracksVis> BarracksVis;
-	/** Sul server: la vita vera (in danno) delle caserme ferite; nello stato va in percentuale. */
-	TMap<int32, float> BarracksHPF;
-	/** (Claude di Manu) e quella dei generatori degli scudi. */
+	/** Sul server: la vita vera (in danno) dei generatori feriti; nello stato va in percentuale. */
 	TMap<int32, float> GenHPF;
 	void DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */
@@ -421,9 +462,6 @@ private:
 	void CallFaction(class AEyeSurvivor* By, int32 F, const FVector& At);
 	void InitFlaks(FEyeNetConquest& S) const;
 	float BarrScanT = 0.f;
-	float BarrTestT = 0.f;
-	int32 BarrTestStep = 0;
-	int32 BarrTestPoint = -1;
 	TArray<uint8> LastOwners;
 	TArray<int32> LastCityOwner;
 	TArray<int32> LastPlanetOwner;

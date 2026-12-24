@@ -1,6 +1,8 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Misc/CommandLine.h"
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeLook.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeHorde.h"
 #include "Space/EyeSpacePirates.h"
@@ -8,6 +10,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeVehicle.h"
@@ -81,13 +84,135 @@ namespace
 		}
 	}
 
-	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, FEyeVoxMeshData& M)
+	// ----------------------------------------------------------------------
+	// (Claude di Manu) GLI SPIGOLI SMUSSATI. Vicino a chi guarda ogni spigolo che sporge e' tagliato e arrotondato per davvero.
+	// Uno spigolo sporge se attorno c'e' un blocco solo: la faccia si ritira di Bevel e una striscia (con la luce che gira da una
+	// faccia all'altra) la unisce a quella accanto. Negli angoli restano dei buchi piccoli: quali, dipende solo dagli otto blocchi attorno al punto.
+	// ----------------------------------------------------------------------
+	constexpr double Bevel = 5.0;
+
+	struct FCornerFix
+	{
+		struct FPt { int8 Off[3]; int8 N[3]; uint8 Cell; };
+		TArray<FPt, TInlineAllocator<4>> Pts;       // a tre a tre
+	};
+
+	/** I tappi per una disposizione degli otto blocchi attorno a un punto: Full = pieni, Cut = quelli che si smussano. */
+	void MakeCorner(uint8 Full, uint8 Cut, FCornerFix& Out)
+	{
+		struct FQ { int32 D, Sgn, QU, QV, Cell; int32 Link[2], Back[2]; int32 Off[3]; };
+		TArray<FQ, TInlineAllocator<12>> Q;
+		auto CellAt = [](int32 D, int32 A, int32 B, int32 C) { int32 X[3]; X[D] = A; X[(D + 1) % 3] = B; X[(D + 2) % 3] = C; return X[0] | (X[1] << 1) | (X[2] << 2); };
+		auto Has = [Full](int32 C) { return (Full >> C) & 1; };
+		// il mezzo spigolo lungo l'asse A (verso S): si smussa se ha un blocco solo attorno, e quel blocco si smussa
+		auto Bev = [&](int32 A, int32 S)
+		{
+			int32 N = 0, One = -1;
+			for (int32 k = 0; k < 4; ++k) { const int32 C = CellAt(A, S, k & 1, k >> 1); if (Has(C)) { ++N; One = C; } }
+			return N == 1 && ((Cut >> One) & 1);
+		};
+		for (int32 D = 0; D < 3; ++D) for (int32 k = 0; k < 4; ++k)
+		{
+			const int32 QU = k & 1, QV = k >> 1, A = CellAt(D, 0, QU, QV), B = CellAt(D, 1, QU, QV);
+			if (Has(A) == Has(B)) { continue; }
+			FQ F;
+			F.D = D; F.Sgn = Has(A) ? 1 : -1; F.QU = QU; F.QV = QV; F.Cell = Has(A) ? A : B; F.Link[0] = F.Link[1] = -1;
+			const int32 U = (D + 1) % 3, V = (D + 2) % 3;
+			F.Off[0] = F.Off[1] = F.Off[2] = 0;
+			if (Bev(U, QU)) { F.Off[V] = QV ? 1 : -1; }
+			if (Bev(V, QV)) { F.Off[U] = QU ? 1 : -1; }
+			Q.Add(F);
+		}
+		// chi confina con chi: due facce sullo stesso mezzo spigolo (se sono quattro, quelle dello stesso blocco)
+		auto HalfEdge = [](const FQ& F, int32 L) { return L == 0 ? ((F.D + 1) % 3) * 2 + F.QU : ((F.D + 2) % 3) * 2 + F.QV; };
+		for (int32 i = 0; i < Q.Num(); ++i) for (int32 a = 0; a < 2; ++a)
+		{
+			if (Q[i].Link[a] >= 0) { continue; }
+			int32 Same = -1, SameA = 0, Any = -1, AnyA = 0, N = 0;
+			for (int32 j = 0; j < Q.Num(); ++j) for (int32 b = 0; b < 2; ++b)
+			{
+				if (j == i || HalfEdge(Q[j], b) != HalfEdge(Q[i], a)) { continue; }
+				++N; Any = j; AnyA = b;
+				if (Q[j].Cell == Q[i].Cell) { Same = j; SameA = b; }
+			}
+			const int32 J = N == 1 ? Any : Same, B = N == 1 ? AnyA : SameA;
+			if (J >= 0) { Q[i].Link[a] = J; Q[i].Back[a] = B; Q[J].Link[B] = i; Q[J].Back[B] = a; }
+		}
+		uint32 Seen = 0;
+		for (int32 i = 0; i < Q.Num(); ++i)
+		{
+			if (Seen & (1u << i)) { continue; }
+			TArray<int32, TInlineAllocator<12>> Ring;
+			int32 In = 1, Cur = i;   // si entra dal mezzo spigolo 1 e si esce dallo 0
+			const bool bFlip = Q[i].Sgn * (Q[i].QU ? 1 : -1) * (Q[i].QV ? 1 : -1) < 0;   // il giro, visto da fuori, e' antiorario: Unreal lo vuole al contrario
+			while (Cur >= 0 && !(Seen & (1u << Cur)))
+			{
+				Seen |= 1u << Cur;
+				const FQ& F = Q[Cur];
+				if (!Ring.Num() || FMemory::Memcmp(Q[Ring.Last()].Off, F.Off, sizeof(F.Off)) != 0) { Ring.Add(Cur); }
+				const int32 Go = 1 - In;
+				In = F.Back[Go]; Cur = F.Link[Go];
+			}
+			while (Ring.Num() > 1 && FMemory::Memcmp(Q[Ring.Last()].Off, Q[Ring[0]].Off, sizeof(int32) * 3) == 0) { Ring.Pop(); }
+			for (int32 k = 1; k + 1 < Ring.Num(); ++k)
+			{
+				const FQ* T[3] = { &Q[Ring[0]], &Q[Ring[k]], &Q[Ring[k + 1]] };
+				FVector P3[3];
+				for (int32 t = 0; t < 3; ++t) { P3[t] = FVector(T[t]->Off[0], T[t]->Off[1], T[t]->Off[2]); }
+				if (FVector::CrossProduct(P3[1] - P3[0], P3[2] - P3[0]).IsNearlyZero()) { continue; }
+				for (int32 t = 0; t < 3; ++t)
+				{
+					const FQ& F = *T[t == 0 ? 0 : (bFlip ? 3 - t : t)];
+					FCornerFix::FPt X;
+					for (int32 a = 0; a < 3; ++a) { X.Off[a] = (int8)F.Off[a]; X.N[a] = a == F.D ? (int8)F.Sgn : 0; }
+					X.Cell = (uint8)F.Cell;
+					Out.Pts.Add(X);
+				}
+			}
+		}
+	}
+
+	const FCornerFix& CornerOf(uint8 Full, uint8 Cut)
+	{
+		// tutte le disposizioni, una volta sola
+		static const TArray<FCornerFix> All = []()
+		{
+			TArray<FCornerFix> A;
+			A.SetNum(65536);
+			for (int32 F = 1; F < 255; ++F) for (int32 C = F; C > 0; C = (C - 1) & F) { MakeCorner((uint8)F, (uint8)C, A[F | (C << 8)]); }
+			return A;
+		}();
+		return All[Full | (Cut << 8)];
+	}
+
+	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, uint8 AirAround, FEyeVoxMeshData& M)
 	{
 		M.Verts.Reset(); M.Tris.Reset(); M.Normals.Reset(); M.UVs.Reset(); M.Colors.Reset();
 		auto Get = [&P](const int32* C) -> uint8 { return P[PIdx(C[0], C[1], C[2])]; };
 		auto Solid = [&P](int32 X, int32 Y, int32 Z) -> int32 { return P[PIdx(X, Y, Z)] != 0 ? 1 : 0; };
 		const double ZOff = Section * ChunkSize * VoxelSize;
 		int32 Mask[ChunkSize * ChunkSize];
+		// (Claude di Manu) smussati solo da vicino, nello stile che li vuole (EyeLook): da lontano non si vedrebbe la differenza
+		const bool bCut = bFine && EyeLook::Bevels();
+		if (EyeLook::Bevels()) { bFine = false; }   // niente cubetti sparsi che spuntano avvicinandosi: le facce sono pulite
+		auto Cuts = [](uint8 T) { return T != 0 && T != 255 && !IsThin(T) && !IsSmoothBlock(T); };
+		// lo spigolo del blocco C fra la faccia A e la faccia B (versi lungo due assi diversi): si smussa?
+		auto EdgeCut = [&](const int32* C, int32 Ax, int32 As, int32 Bx, int32 Bs)
+		{
+			if (!Cuts(Get(C))) { return false; }
+			int32 X[3] = { C[0], C[1], C[2] };
+			X[Ax] += As; if (Get(X) != 0) { return false; }
+			X[Bx] += Bs; if (Get(X) != 0) { return false; }
+			X[Ax] -= As; return Get(X) == 0;
+		};
+		auto ShadeAt = [&](const int32* Q, int32 u, int32 v, int32 su, int32 sv)
+		{
+			int32 r1[3] = { Q[0], Q[1], Q[2] }; r1[u] += su;
+			int32 r2[3] = { Q[0], Q[1], Q[2] }; r2[v] += sv;
+			int32 r3[3] = { r1[0], r1[1], r1[2] }; r3[v] += sv;
+			const int32 S1 = Get(r1) != 0, S2 = Get(r2) != 0;
+			return (S1 && S2) ? 0 : 3 - (S1 + S2 + (Get(r3) != 0 ? 1 : 0));
+		};
 
 		for (int32 d = 0; d < 3; ++d)
 		{
@@ -131,6 +256,14 @@ namespace
 							// l'aria davanti alla faccia e' sotto il cielo? allora li' ci piove
 							const int32 Kind = Block(Blk).Emissive > 0.f ? GlowKind(Blk) : (q[2] + Section * ChunkSize > Roof[(q[0] + 1) + PadN * (q[1] + 1)] ? 1 : 0);
 							K = (Blk + 1) | (Ao[0] << 9) | (Ao[1] << 11) | (Ao[2] << 13) | (Ao[3] << 15) | (Kind << 17);
+							if (bCut)
+							{
+								// i lati della faccia che si ritirano: -u +u -v +v
+								if (EdgeCut(p, d, sgn, u, -1)) { K |= 1 << 20; }
+								if (EdgeCut(p, d, sgn, u, 1)) { K |= 1 << 21; }
+								if (EdgeCut(p, d, sgn, v, -1)) { K |= 1 << 22; }
+								if (EdgeCut(p, d, sgn, v, 1)) { K |= 1 << 23; }
+							}
 							bAny = true;
 						}
 					}
@@ -177,6 +310,11 @@ namespace
 								Pos[d] = D * VoxelSize;
 								Pos[u] = CU[k] * VoxelSize;
 								Pos[v] = CV[k] * VoxelSize;
+								if (K >> 20)
+								{
+									if (k == 0 || k == 3) { if (K & (1 << 20)) { Pos[u] += Bevel; } } else if (K & (1 << 21)) { Pos[u] -= Bevel; }
+									if (k < 2) { if (K & (1 << 22)) { Pos[v] += Bevel; } } else if (K & (1 << 23)) { Pos[v] -= Bevel; }
+								}
 								Pos.Z += ZOff;
 								M.Verts.Add(Pos);
 								FVector Nrm = Normal;
@@ -228,6 +366,42 @@ namespace
 								if (bDiag13) { M.Tris.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
 								else { M.Tris.Append({ V0, V0 + 2, V0 + 3, V0, V0 + 1, V0 + 2 }); }
 							}
+							// (Claude di Manu) le strisce sugli spigoli: ognuna la fa la faccia con l'asse piu' piccolo delle due, blocco per blocco quanto e' lungo il lato
+							for (int32 e = 0; (K >> 20) && e < 4; ++e)
+							{
+								if (!(K & (1 << (20 + e)))) { continue; }
+								const int32 Ex = e < 2 ? u : v, Es = (e & 1) ? 1 : -1, Run = e < 2 ? v : u;   // l'altra faccia guarda lungo Ex; lo spigolo corre lungo Run
+								if (d > Ex) { continue; }
+								const int32 L0 = e < 2 ? b : a, L1 = e < 2 ? b + H : a + W;
+								int32 Lo[3], Hi[3];
+								Lo[d] = Hi[d] = i; Lo[Ex] = Hi[Ex] = e == 0 ? a : (e == 1 ? a + W - 1 : (e == 2 ? b : b + H - 1)); Lo[Run] = L0; Hi[Run] = L1 - 1;
+								const double PD = D * VoxelSize, PE = (Lo[Ex] + (Es > 0 ? 1 : 0)) * VoxelSize;
+								// dove finiscono le due facce, ai due capi
+								auto EndOf = [&](const int32* C, int32 Ax, int32 As, int32 Rs) { return (C[Run] + (Rs > 0 ? 1 : 0)) * VoxelSize - (EdgeCut(C, Ax, As, Run, Rs) ? Rs * Bevel : 0.0); };
+								const int32 S0 = M.Verts.Num();
+								FVector NE = FVector::ZeroVector; NE[Ex] = Es;
+								for (int32 k = 0; k < 4; ++k)
+								{
+									const bool bMine = k == 0 || k == 3, bHi = k >= 2;      // 0 mia-inizio, 1 sua-inizio, 2 sua-fine, 3 mia-fine
+									const int32* C = bHi ? Hi : Lo;
+									FVector Pos;
+									Pos[d] = PD - (bMine ? 0.0 : sgn * Bevel);
+									Pos[Ex] = PE - (bMine ? Es * Bevel : 0.0);
+									Pos[Run] = bMine ? EndOf(C, d, sgn, bHi ? 1 : -1) : EndOf(C, Ex, Es, bHi ? 1 : -1);
+									Pos.Z += ZOff;
+									M.Verts.Add(Pos);
+									M.Normals.Add(bMine ? Normal : NE);
+									int32 Air[3] = { C[0], C[1], C[2] };
+									Air[bMine ? d : Ex] += bMine ? sgn : Es;
+									FLinearColor Cl = Base * (Info.Emissive > 0.f ? 1.f : AOLevel[ShadeAt(Air, bMine ? Ex : d, Run, bMine ? Es : sgn, bHi ? 1 : -1)]);
+									Cl.A = Info.Emissive;
+									M.Colors.Add(Cl);
+									M.UVs.Add(FVector2D(BlockPattern(Blk), Sky));
+								}
+								const FVector G = FVector::CrossProduct(M.Verts[S0 + 1] - M.Verts[S0], M.Verts[S0 + 3] - M.Verts[S0]);
+								if (FVector::DotProduct(G, Normal + NE) > 0.0) { M.Tris.Append({ S0, S0 + 2, S0 + 1, S0, S0 + 3, S0 + 2 }); }
+								else { M.Tris.Append({ S0, S0 + 1, S0 + 2, S0, S0 + 2, S0 + 3 }); }
+							}
 							// Griglia da 12,5 cm. Coordinate globali, stesso disegno anche dopo uno scavo.
 							if (ChipsLeft && !IsThin(Blk) && Info.Emissive<=0.f && Info.Surface!=ESurface::Glass)
 							{
@@ -263,6 +437,35 @@ namespace
 						}
 					}
 				}
+			}
+		}
+		if (!bCut) { return; }
+		// i tappi negli angoli (ogni punto appartiene alla sezione che lo ha come angolo basso; quelli sul bordo alto li fa la vicina, se non e' tutta aria)
+		for (int32 z = 0; z <= ChunkSize; ++z) for (int32 y = 0; y <= ChunkSize; ++y) for (int32 x = 0; x <= ChunkSize; ++x)
+		{
+			const int32 Owner = (x >> 5) | ((y >> 5) << 1) | ((z >> 5) << 2);
+			if (Owner && !((AirAround >> Owner) & 1)) { continue; }
+			uint8 T[8], Full = 0, Cut = 0;
+			for (int32 o = 0; o < 8; ++o)
+			{
+				T[o] = P[PIdx(x - 1 + (o & 1), y - 1 + ((o >> 1) & 1), z - 1 + (o >> 2))];
+				if (T[o] != 0) { Full |= 1 << o; if (Cuts(T[o])) { Cut |= 1 << o; } }
+			}
+			if (Full == 0 || Full == 255 || Cut == 0) { continue; }
+			const FCornerFix& Fix = CornerOf(Full, Cut);
+			for (int32 k = 0; k < Fix.Pts.Num(); ++k)
+			{
+				const FCornerFix::FPt& X = Fix.Pts[k];
+				const uint8 Blk = T[X.Cell] == 255 ? (uint8)Concrete : T[X.Cell];
+				FVector Pos(x * VoxelSize + X.Off[0] * Bevel, y * VoxelSize + X.Off[1] * Bevel, z * VoxelSize + X.Off[2] * Bevel + ZOff);
+				M.Tris.Add(M.Verts.Num());
+				M.Verts.Add(Pos);
+				M.Normals.Add(FVector(X.N[0], X.N[1], X.N[2]));
+				FLinearColor C = BlockColor(Blk);
+				C.A = Block(Blk).Emissive;
+				M.Colors.Add(C);
+				const bool bWet = C.A <= 0.f && z + Section * ChunkSize > Roof[(FMath::Min(x, ChunkSize - 1) + 1) + PadN * (FMath::Min(y, ChunkSize - 1) + 1)];
+				M.UVs.Add(FVector2D(BlockPattern(Blk), C.A > 0.f ? GlowKind(Blk) : (bWet ? 1 : 0)));
 			}
 		}
 	}
@@ -320,7 +523,14 @@ namespace
 			const FEyeVoxSection& Me = W.S[1][1][s];
 			if (!(W.Mask & (1 << s)) || (!Me.Data.IsValid() && Me.Uniform == 0)) { continue; }   // aria: niente da disegnare
 			PadSection(W, s, P);
-			MeshSection(P, s, Roof, W.bFine, W.Key, M);
+			// quali vicine verso l'alto (x, y, z) sono tutte aria: non si disegnano, quindi i loro angoli li fa questa
+			uint8 AirAround = 0;
+			for (int32 o = 1; o < 8 && W.bFine; ++o)
+			{
+				const int32 oy = 1 + ((o >> 1) & 1), ox = 1 + (o & 1), sz = s + (o >> 2);
+				if (sz >= SectionsPerColumn || (W.bHas[oy][ox] && !W.S[oy][ox][sz].Data.IsValid() && W.S[oy][ox][sz].Uniform == 0)) { AirAround |= 1 << o; }
+			}
+			MeshSection(P, s, Roof, W.bFine, W.Key, AirAround, M);
 			Out->Parts[s] = UEyeMesh::Prepare(M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, true);
 		}
 		return Out;
@@ -444,6 +654,7 @@ void AEyeVoxelWorld::BeginPlay()
 {
 	Super::BeginPlay();
 	Gen.Seed = (uint32)Seed;
+	EyeBase::Reset();   // (Claude di Manu) le caserme come all'inizio della guerra: poi le mette a posto chi ospita
 	VoxelMaterial = EyeAssets::Material(TEXT("M_Voxel"));
 	FarMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_PlanetSurface")), this);
 	FarNear->SetMaterial(0, FarMat);
@@ -859,6 +1070,13 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	{
 		return;
 	}
+	// (Claude di Manu) le caserme: sotto lo scudo non si rompe niente, e il pavimento (il rettangolo da conquistare) resta sempre
+	const int32 Base = EyeBase::PointAt(Gen, V.X, V.Y);
+	if (Base >= 0)
+	{
+		if (!bBaseEdit && !EyeNet::IsApplying() && IsBaseLocked(V)) { return; }
+		BaseTouched.Add(Base);
+	}
 	S.Edit()[I] = Type;
 	C->bModified = true;
 	if (C->Roof.Num())
@@ -923,7 +1141,7 @@ bool AEyeVoxelWorld::HitVoxel(const FIntVector& V, int32 Damage, const FVector& 
 		const FName Snd = (Info.Surface == ESurface::Metal) ? FName("impact_metal") : (Info.Surface == ESurface::Soft || Info.Surface == ESurface::Flesh) ? FName("impact_dirt") : FName("impact_stone");
 		Sfx->Play(Snd, HitPoint, 0.55f, FMath::FRandRange(0.85f, 1.15f), 3000.f);
 	}
-	if (Info.Hits == 255)
+	if (Info.Hits == 255 || IsBaseLocked(V))
 	{
 		return false;
 	}
@@ -960,6 +1178,7 @@ int32 AEyeVoxelWorld::Carve(const FVector& Center, float Radius, bool bScorch, i
 	const int32 Ri = FMath::CeilToInt(R * 1.3f);
 	const FIntVector CV = ToVoxel(Center);
 	TArray<TPair<FIntVector, uint8>> Removed;
+	const bool bBase = EyeBase::PointAt(Gen, CV.X, CV.Y, Ri + 1) >= 0;   // (Claude di Manu) vicino a una caserma: lo scudo e il pavimento
 	for (int32 z = -Ri; z <= Ri; ++z)
 	for (int32 y = -Ri; y <= Ri; ++y)
 	for (int32 x = -Ri; x <= Ri; ++x)
@@ -969,7 +1188,7 @@ int32 AEyeVoxelWorld::Carve(const FVector& Center, float Radius, bool bScorch, i
 		const float L = D.Size();
 		const float J = 0.82f + 0.36f * Hash01(Hash3(V.X, V.Y, V.Z, 991u));
 		const uint8 T = GetVoxel(V);
-		if (T == 0 || T == 255 || Block(T).Hits == 255)
+		if (T == 0 || T == 255 || Block(T).Hits == 255 || (bBase && IsBaseLocked(V)))
 		{
 			continue;
 		}
@@ -1019,6 +1238,7 @@ void AEyeVoxelWorld::CarveLine(const FVector& A, const FVector& B, float Radius)
 void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 {
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
+	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Fireball(Center, Radius);
@@ -1311,6 +1531,7 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 			{
 				// cade giu' finche' trova appoggio
 				while (T.Z > 1 && !IsSolid(T - FIntVector(0, 0, 1)) && GetVoxel(T - FIntVector(0, 0, 1)) != 255) { T.Z -= 1; }
+				if (EyeBase::PointAt(Gen, T.X, T.Y) >= 0) { continue; }   // (Claude di Manu) sul rettangolo di una caserma niente macerie: si deve vedere dove entrare
 				TGuardValue<bool> Guard(bSettling, true);
 				SetVoxel(T, (FMath::FRand() < 0.5f) ? Type : (uint8)Rubble);
 			}
@@ -1427,6 +1648,7 @@ void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 	const FGenerator G = Gen;
 	const FIntPoint K = C.Key;
 	C.bGenPending = true;
+	C.BaseSerial = EyeBase::Serial();
 	++GenInFlight;
 	C.GenTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [G, K]()
 	{
@@ -1484,6 +1706,15 @@ void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
 		C.Biome[i] = (uint8)R->Samples[i].Biome;
 	}
 	C.bGenerated = true;
+	// (Claude di Manu) una caserma e' cambiata mentre questa colonna nasceva: la si riscrive
+	if (C.BaseSerial != EyeBase::Serial())
+	{
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const int32 P = EyeBase::PointAt(Gen, C.Key.X * ChunkSize + ((k & 1) ? ChunkSize - 1 : 0), C.Key.Y * ChunkSize + ((k & 2) ? ChunkSize - 1 : 0));
+			if (P >= 0) { RestampBase(P); }
+		}
+	}
 	// blocchi cambiati dagli altri giocatori quando questa colonna non c'era ancora
 	if (TArray<TPair<FIntVector, uint8>>* Pend = PendingRemote.Find(C.Key))
 	{
@@ -1641,6 +1872,14 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		LaunchMesh(*C, C->DirtyMask, true);
 	}
 	DirtyColumns = MoveTemp(Later);
+
+	// (Claude di Manu) cambiato lo stile (F9): gli spigoli vicini si rifanno
+	static bool bBevels = EyeLook::Bevels();
+	if (bBevels != EyeLook::Bevels())
+	{
+		bBevels = !bBevels;
+		for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns) { if (It.Value->bFine) { It.Value->DirtyMask = 0xFF; } }
+	}
 
 	// Lontane: via la mesh; via anche i dati se nessuno le ha toccate
 	TArray<FIntPoint> ToRemove;
@@ -2014,6 +2253,16 @@ void AEyeVoxelWorld::ApplyRemoteVoxel(const FIntVector& V, uint8 Type)
 		const uint8 Now = GetVoxel(V);
 		if (Now != 0 && Now != 255 && RemoteFall.Num() < 40000) { RemoteFall.Add(V); return; }
 		Type = 0;
+	}
+	if (Type >= BaseMark && Type < BaseMark + 8)
+	{
+		// (Claude di Manu) una caserma rasa al suolo, finita dagli operai o passata di mano
+		const int32 P = EyeBase::PointAt(Gen, V.X, V.Y);
+		if (P < 0) { return; }
+		FlushRemoteFalls();   // prima cadono i pezzi arrivati fin qui
+		EyeBase::SetState(P, { (uint8)(Type & 3), (Type & 4) != 0 });
+		RestampBase(P);
+		return;
 	}
 	if (V.Z < 1 || V.Z >= WorldHeight)
 	{

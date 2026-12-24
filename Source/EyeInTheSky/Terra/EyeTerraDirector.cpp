@@ -1322,7 +1322,7 @@ void AEyeTerraDirector::SpawnPickup(const FVector& Pos, int32 Type)
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	const bool bItem = Type >= 10;
-	M->SetStaticMesh(EyeAssets::CubeShape(Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube"))));
+	EyeAssets::PutShape(M, Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube")));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetAbsolute(true, true, true);
@@ -1434,7 +1434,7 @@ void AEyeTerraDirector::BuildShip()
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 		M->SetupAttachment(Ship);
-		M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+		EyeAssets::PutShape(M, Shape);
 		M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->SetRelativeLocationAndRotation(Loc, Rot);

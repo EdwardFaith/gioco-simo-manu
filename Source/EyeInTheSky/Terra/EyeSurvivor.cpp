@@ -567,7 +567,7 @@ UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& 
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
@@ -576,7 +576,7 @@ UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& 
 	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
-	M->SetCustomPrimitiveDataFloat(10, 1.2f);   // (Claude di Manu) l'arma e le mani si guardano da vicino: cubetti da 12 millimetri
+	if (FCString::Stricmp(Shape, TEXT("Cube")) == 0) { M->SetCustomPrimitiveDataFloat(10, 1.2f); }   // (Claude di Manu) l'arma e le mani si guardano da vicino: cubetti da 12 millimetri
 	M->RegisterComponent();
 	if (BuildTag > 0) { SkinRecs.Add({ M, Color, Emissive, Rough, Metal, BuildTag }); }   // FAZIONI: si ricolora per fazione
 	// i pezzi del vestito: l'armadio del ragno li ricolora

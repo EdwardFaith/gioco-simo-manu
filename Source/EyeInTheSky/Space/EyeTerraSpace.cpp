@@ -843,6 +843,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	if (bCapitalTest) { extern void EyeCapitalTest(UObject*, float); EyeCapitalTest(this, Dt); }   // Terra/EyeCruiserTour.cpp
 	static const bool bWeigh = FParse::Param(FCommandLine::Get(), TEXT("EyePeso"));
 	if (bWeigh) { extern void EyePeso(UObject*); EyePeso(this); }   // Terra/EyePeso.cpp
+	static const bool bLoads = FParse::Param(FCommandLine::Get(), TEXT("EyeCaricaTest"));
+	if (bLoads) { extern void EyeCarica(UObject*); EyeCarica(this); }
 	static const bool bAudioTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAudioTest"));
 	if (bAudioTest) { extern void EyeAudioTest(UObject*, float); EyeAudioTest(this, Dt); }   // Terra/EyeAudioTest.cpp
 	UpdateCapitalDecks(Dt);   // (Claude di Manu) la sovrastruttura sul dorso degli incrociatori
@@ -909,7 +911,7 @@ UStaticMeshComponent* AEyeTerraSpace::Box(const FVector& Size, const FLinearColo
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	M->SetAbsolute(true, true, true);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetWorldScale3D(Size / 100.f);

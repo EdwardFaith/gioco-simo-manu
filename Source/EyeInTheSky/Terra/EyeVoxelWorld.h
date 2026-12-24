@@ -81,6 +81,7 @@ struct FEyeVoxColumn
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxColumnMesh>> MeshTask;
 	double LastWanted = 0.0;
 	bool bStale = false;       // (Claude di Simo) il mondo qui e' cambiato (RegenArea): appena e' libera si butta e si rifa'
+	uint32 BaseSerial = 0;     // (Claude di Manu) com'erano le caserme quando e' partita la generazione
 };
 
 /** Un pezzo di struttura che si e' staccato e cade. */
@@ -190,6 +191,26 @@ public:
 	void DetonateFX(const FVector& Center, float Radius);
 	/** Un blocco cambiato da un altro giocatore (se la colonna non c'e' ancora, aspetta). */
 	void ApplyRemoteVoxel(const FIntVector& V, uint8 Type);
+
+	// --- (Claude di Manu) LE CASERME FATTE DI BLOCCHI (Terra/EyeBarracksPlan.h) ---
+	/** Il segno in rete "questa caserma ora e' cosi'": BaseMark + stile (0..3) + 4 se e' rasa. */
+	static constexpr uint8 BaseMark = 0xF0;
+	/** Chi ospita: la caserma del punto torna intera (di quello stile) o rasa al suolo, su tutti i computer. */
+	void SetBase(int32 Point, int32 Style, bool bRazed);
+	/** Riscrive la caserma del punto com'e' nel suo stato (solo su questo computer). */
+	void RestampBase(int32 Point);
+	/** Quanti blocchi del progetto (di quello stile) ci sono ancora, 0..1; -1 se il mondo li' non e' caricato. */
+	float MeasureBase(int32 Point, int32 Style) const;
+	/** Quel che resta della caserma viene giu' tutto (a pezzi, per tutti). */
+	void CrumbleBase(int32 Point);
+	/** Gli operai: mette al suo posto fino a Num blocchi del progetto, dal basso in alto. Quanti ne mancavano (0 = finita). */
+	int32 BuildBase(int32 Point, int32 Style, int32 Num, FVector* OutAt = nullptr);
+	/** Qui i blocchi non si toccano: il pavimento delle caserme (il rettangolo da conquistare) e tutto quello che sta sotto uno scudo acceso. */
+	bool IsBaseLocked(const FIntVector& V) const;
+	/** Le caserme toccate dall'ultima volta che qualcuno ha guardato (chi ospita rifa' il conto della loro vita). */
+	TSet<int32> BaseTouched;
+	/** I piedi dei giocatori: li' gli operai non mettono blocchi. */
+	TArray<FVector> BuildKeepOut;
 	/** In rete, su chi ospita: dove sono gli altri giocatori (il mondo resta vivo anche li'). */
 	TArray<FVector> ExtraFoci;
 	/** Il raggio di luce celeste: scava un cilindro lungo la linea. */
@@ -226,6 +247,7 @@ public:
 private:
 	bool bNetSync = false;
 	bool bSuspended = false;
+	bool bBaseEdit = false;    // (Claude di Manu) gli operai stanno mettendo i blocchi: niente serrature
 	TMap<FIntPoint, TArray<TPair<FIntVector, uint8>>> PendingRemote;
 	FEyeVoxColumn* FindColumn(const FIntPoint& Key) const;
 	void UpdateColumns(double Now);

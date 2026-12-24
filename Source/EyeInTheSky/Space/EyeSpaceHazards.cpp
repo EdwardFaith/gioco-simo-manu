@@ -1,4 +1,5 @@
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSkyCraft.h"
 #include "Space/EyeTerraSpace.h"
@@ -585,6 +586,11 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt)
 		const float Speed = FMath::Clamp(To.Size() * 0.6f, 5000.f, ShipVel.Size() + 12000.f);
 		F.Vel = FMath::VInterpTo(F.Vel, To.GetSafeNormal() * Speed, Dt, 1.4f);
 		F.Pos += F.Vel * Dt;
+		{
+			// (Claude di Manu) navi, basi e incrociatori sono solidi anche per le pattuglie: rimbalzano via
+			FVector C = F.Pos, N;
+			if (EyeSolid::PushOut(this, C, 350.f, nullptr, &N)) { F.Pos = C; F.Vel -= N * FMath::Min(0.0, FVector::DotProduct(F.Vel, N)) * 1.6; }
+		}
 		F.FireT -= Dt;
 		const float D = FVector::Dist(F.Pos, Ship);
 		if (F.FireT <= 0.f && D < 70000.f && F.bAngry)   // (Claude di Simo) nello spazio le fazioni non attaccano per prime

@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeSolid.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCitizens.h"
@@ -96,7 +97,7 @@ UStaticMeshComponent* AEyeVehicle::Box(USceneComponent* Parent, const FVector& L
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetGenerateOverlapEvents(false);
@@ -722,6 +723,33 @@ void AEyeVehicle::Drive(float Dt)
 					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Min(1.f, Impact / 1500.f), 0.7f, 4000.f); }
 					if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, -Fwd, 14, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
 					AEyeSurvivor::Shake(this, At, FMath::Min(0.8f, Impact / 1800.f), 2000.f);
+				}
+			}
+		}
+	}
+	// (Claude di Manu) giganti, navi, generatori e contraeree sono solidi anche per i mezzi
+	if (!bBlocked && !bActorStop && !bPushing && FMath::Abs(Speed) > 1.f)
+	{
+		const FVector From = Next + FVector(0.f, 0.f, 160.f);
+		FVector C = From;
+		if (EyeSolid::PushOut(this, C, FMath::Min(HalfWid, 140.f), this))
+		{
+			const FVector Off = (C - From).GetSafeNormal2D();
+			if (!Off.IsNearlyZero())
+			{
+				bActorStop = true;
+				const FVector Out = Off * FMath::Min(FVector::Dist2D(C, From), 900.f * Dt);
+				Pos.X += Out.X;
+				Pos.Y += Out.Y;
+				if (FVector::DotProduct(Off, Fwd * Speed) < 0.f)
+				{
+					if (FMath::Abs(Speed) > 500.f && HitTimer <= 0.f)
+					{
+						HitTimer = 0.5f;
+						TakeDamage(FMath::Abs(Speed) * 0.05f, FDamageEvent(), nullptr, nullptr);
+						if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), C, 0.9f, 0.6f, 4000.f); }
+					}
+					Speed *= -0.2f;
 				}
 			}
 		}

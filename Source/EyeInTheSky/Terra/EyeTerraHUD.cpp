@@ -627,6 +627,7 @@ void AEyeTerraHUD::DrawHUD()
 	case EEyeMenu::Map: DrawMap(P); break;
 	case EEyeMenu::Phone: DrawPhone(P); break;
 	case EEyeMenu::Battles: DrawBattles(P); break;
+	case EEyeMenu::Workers: DrawWorkers(P); break;
 	default: break;
 	}
 }
@@ -1765,7 +1766,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			if (bShowExtra)
 			{
-				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
+				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
 			}
 			else if (!P->IsReloading() && P->GetDamageFlash()<=0.f && P->GetMessageTime()<=0.f && P->GetPowerComboTime()<=0.f)
 			{

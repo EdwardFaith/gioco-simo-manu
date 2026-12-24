@@ -9,6 +9,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 namespace EyeAssets
 {
@@ -16,6 +17,8 @@ namespace EyeAssets
 	EYEINTHESKY_API UStaticMesh* Shape(const TCHAR* Name);
 	/** Le stesse forme, ma fatte a gradini di cubetti (Tools/forme_blender.py): per tutto quello che si vede. Il cubo resta il cubo. */
 	EYEINTHESKY_API UStaticMesh* CubeShape(const TCHAR* Name);
+	/** (Claude di Manu) Mette la forma al pezzo. Palle, cilindri e coni sono TONDI DAVVERO: lisci, senza i gradini e senza il disegno dei cubetti. */
+	EYEINTHESKY_API void PutShape(UStaticMeshComponent* C, const TCHAR* Name);
 	UStaticMesh* CloseBody(const TCHAR* Name);
 
 	/** All'avvio, dietro al menu e alla schermata di caricamento: tutti i modelli in memoria e tutti gli shader dei materiali pronti,

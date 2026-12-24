@@ -140,40 +140,48 @@ int32 EyeConquest::GoodsOf(const UObject* Ctx, int32 Side)
 	return S && S->Goods.IsValidIndex(Side) ? S->Goods[Side] : 0;
 }
 
-bool EyeConquest::CityShield(const UObject* Ctx, int32 City)
+// L'ASSEDIO (Claude di Manu): le caserme si prendono UNA PER VOLTA. Ognuna ha il suo scudo (il generatore accanto): spento quello si
+// entra nel rettangolo e la si conquista, in piedi o rasa al suolo. Presa meta' delle caserme, tocca al palazzo: il suo generatore,
+// poi dentro. Preso il palazzo, la citta' intera e' di chi attacca.
+namespace
 {
-	const FLayout* L = Get(Ctx);
-	if (!L || !L->Cities.IsValidIndex(City) || IsCut(Ctx, City)) { return false; }
-	const int32 P = L->Cities[City].FirstPoint;
-	return BarracksHP(Ctx, P) > 0 && GeneratorHP(Ctx, P) > 0;
+	/** Quante caserme (senza il palazzo) deve prendere chi attacca, e quante chi governa non ha gia' piu'. */
+	int32 HalfOfCity(const UObject* Ctx, const FCityInfo& CI, int32& Lost)
+	{
+		const int32 Gov = PointOwner(Ctx, CI.FirstPoint);
+		int32 N = 0;
+		Lost = 0;
+		for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { ++N; Lost += PointOwner(Ctx, p) != Gov ? 1 : 0; }
+		return FMath::DivideAndRoundUp(N, 2);
+	}
 }
 
 bool EyeConquest::IsGeneratorLocked(const UObject* Ctx, int32 Point)
 {
-	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest"));
 	const FLayout* L = Get(Ctx);
-	if (!L || bTest || !L->Points.IsValidIndex(Point)) { return false; }
+	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
 	const FCityInfo& CI = L->Cities[L->Points[Point].City];
 	if (!IsPalace(CI, Point)) { return false; }
-	const int32 Gov = PointOwner(Ctx, Point);
-	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p)
-	{
-		if (PointOwner(Ctx, p) == Gov && BarracksHP(Ctx, p) > 0 && GeneratorHP(Ctx, p) > 0) { return true; }
-	}
-	return false;
+	int32 Lost = 0;
+	const int32 Need = HalfOfCity(Ctx, CI, Lost);
+	return Lost < Need;
+}
+
+bool EyeConquest::CanTake(const UObject* Ctx, int32 Point, int32 Side)
+{
+	const FLayout* L = Get(Ctx);
+	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
+	const FCityInfo& CI = L->Cities[L->Points[Point].City];
+	if (!IsPalace(CI, Point)) { return true; }
+	int32 Done = 0, Total = 0;
+	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 3;
 }
 
 bool EyeConquest::IsShielded(const UObject* Ctx, int32 Point)
 {
-	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeBarracksTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCasermeTest"));
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point) || BarracksHP(Ctx, Point) <= 0) { return false; }
-	const int32 City = L->Points[Point].City;
-	const FCityInfo& CI = L->Cities[City];
-	if (!bTest && IsPalace(CI, Point)) { return true; }   // il palazzo non si butta giu': ci si alza la bandiera
-	if (IsCut(Ctx, City)) { return false; }                // accerchiata: niente corrente agli scudi
-	if (GeneratorHP(Ctx, Point) > 0) { return true; }
-	return !bTest && PointOwner(Ctx, Point) == CityGovernor(Ctx, City) && CityShield(Ctx, City);
+	return !IsCut(Ctx, L->Points[Point].City) && GeneratorHP(Ctx, Point) > 0;   // accerchiata: niente corrente agli scudi
 }
 
 int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done, int32& Total)
@@ -182,49 +190,32 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Cities.IsValidIndex(City) || CityGovernor(Ctx, City) == Side) { return 0; }
 	const FCityInfo& CI = L->Cities[City];
-	int32 On = 0, Up = 0, N = 0;
-	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p)
-	{
-		++N;
-		if (PointOwner(Ctx, p) == Side || BarracksHP(Ctx, p) <= 0) { continue; }
-		++Up;
-		On += GeneratorHP(Ctx, p) > 0 ? 1 : 0;
-	}
-	if (!IsCut(Ctx, City))
-	{
-		if (On > 0) { Total = N; Done = N - On; return 1; }
-		if (CityShield(Ctx, City)) { Total = 100; Done = 100 - GeneratorHP(Ctx, CI.FirstPoint); return 2; }
-	}
-	// le caserme: ne bastano due su tre
-	Total = FMath::DivideAndRoundUp(N * 2, 3);
-	const bool bMore = N - Up < Total;
-	Done = FMath::Min(N - Up, Total);   // mai "4 SU 3"
-	return bMore ? 3 : 4;
+	int32 Lost = 0;
+	Total = HalfOfCity(Ctx, CI, Lost);
+	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { Done += PointOwner(Ctx, p) == Side ? 1 : 0; }
+	if (Done < Total) { return 1; }
+	if (IsShielded(Ctx, CI.FirstPoint)) { Total = 100; Done = 100 - GeneratorHP(Ctx, CI.FirstPoint); return 2; }
+	Done = Total;
+	return 3;
 }
 
 bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int32 Point)
 {
 	const FLayout* L = Get(Ctx);
-	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
+	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(Ctx, Point) == Side) { return false; }
 	const bool bPalace = L->Points[Point].Kind == EPointKind::Government;
 	int32 Done = 0, Total = 0;
-	switch (Siege(Ctx, City, Side, Done, Total))
-	{
-	case 1: return !bPalace && PointOwner(Ctx, Point) != Side && BarracksHP(Ctx, Point) > 0 && GeneratorHP(Ctx, Point) > 0;
-	case 2: case 4: return bPalace;
-	case 3: return !bPalace && PointOwner(Ctx, Point) != Side && BarracksHP(Ctx, Point) > 0;
-	default: return false;
-	}
+	const int32 Ph = Siege(Ctx, City, Side, Done, Total);
+	return Ph == 1 ? !bPalace : (Ph > 1 && bPalace);
 }
 
 const TCHAR* EyeConquest::PhaseName(int32 Phase)
 {
 	switch (Phase)
 	{
-	case 1: return TEXT("GENERATORI");
-	case 2: return TEXT("SCUDO");
-	case 3: return TEXT("CASERME");
-	case 4: return TEXT("BANDIERA");
+	case 1: return TEXT("CASERME");
+	case 2: return TEXT("SCUDO DEL PALAZZO");
+	case 3: return TEXT("PALAZZO");
 	default: return TEXT("");
 	}
 }
@@ -643,7 +634,6 @@ void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
 	AEyeHorde* H = AEyeHorde::Get(this);
 	if (!L || !H || !L->Cities.IsValidIndex(City)) { return; }
 	const FCityInfo& CI = L->Cities[City];
-	const FPoint& Palace = L->Points[CI.FirstPoint];
 	const float Near = CI.BattleRadius() + 100000.f;
 	// chi c'e': i giocatori contano come tre soldati
 	auto Count = [&](const FVector& At, float R, int32 C[4])
@@ -686,7 +676,7 @@ void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
 		Announce(Msg, CI.Center(), CI.BattleRadius() + 200000.f);
 		UE_LOG(LogTemp, Display, TEXT("EyeRisiko: assedio di %s finito alla fase %d: %s"), *CI.Name, R->Phase, *Msg);
 	};
-	if (Gov == A) { Finish(A, FString::Printf(TEXT("%s E' DEI %s"), *CI.Name, SideName(A))); return; }
+	if (Gov == A) { Finish(A, FString::Printf(TEXT("%s E' DEI %s: %s"), *CI.Name, SideName(A), BonusName(CI.Bonus))); return; }
 	if (C[A] == 0 && S.Garrison[City * Sides + A] == 0)
 	{
 		if (Strong >= 0) { R->Attacker = (uint8)Strong; return; }
@@ -702,33 +692,27 @@ void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
 	}
 	int32 Done = 0, Total = 0;
 	const int32 Now = Siege(this, City, A, Done, Total);
+	// quanto hanno gia' preso del palazzo (lo schermo)
+	const FEyeNetFront* PF = EyeConquest::Front(this, CI.FirstPoint);
+	R->Flag = Now == 3 && PF && PF->Capper == A ? PF->Progress : 0;
 	if (Now > R->Phase)
 	{
 		// ogni fase cambia la battaglia: piu' tempo e uomini freschi a chi attacca, e un altro bersaglio per tutti
-		static const TCHAR* Do[] = { TEXT(""), TEXT("FASE 1: SPEGNETE I GENERATORI DELLE CASERME"), TEXT("FASE 2: LO SCUDO DELLA CITTA' VACILLA, SPEGNETE IL GENERATORE DEL PALAZZO"),
-			TEXT("FASE 3: SCUDO GIU'! I BOMBARDAMENTI PASSANO, DISTRUGGETE LE CASERME"), TEXT("FASE 4: AL PALAZZO DEL GOVERNO, ALZATE LA BANDIERA") };
+		static const TCHAR* Do[] = { TEXT(""), TEXT("PRENDETE LE CASERME UNA PER VOLTA: SPEGNETE IL GENERATORE, POI ENTRATE NEL RETTANGOLO"),
+			TEXT("META' DELLE CASERME E' PRESA: ORA IL GENERATORE DEL PALAZZO"), TEXT("LO SCUDO DEL PALAZZO E' GIU': ENTRATE E PRENDETELO") };
 		if (R->Phase > 0)
 		{
 			R->Left += PhaseTime;
 			if (A < 3 && S.Reserve.IsValidIndex(A))
 			{
-				const int32 Men = FMath::Min(40, S.Reserve[A]);
+				const int32 Men = FMath::Min(24, S.Reserve[A]);
 				S.Reserve[A] -= Men;
 				S.Garrison[City * Sides + A] = (uint16)FMath::Min(65000, (int32)S.Garrison[City * Sides + A] + Men);
 				Waves.FindOrAdd(City * Sides + A) += Men;
 			}
 		}
-		R->Phase = (uint8)Now;
-		Announce(Do[FMath::Clamp(Now, 0, 4)], CI.Center(), Near);
+		Announce(Do[FMath::Clamp(Now, 0, 3)], CI.Center(), Near);
 		UE_LOG(LogTemp, Display, TEXT("EyeRisiko: %s, i %s passano alla fase %d"), *CI.Name, SideName(A), Now);
 	}
-	if (R->Phase < 4) { return; }
-	int32 Z[Sides];
-	Count(Palace.Feet(), Palace.ZoneRadius(), Z);
-	const int32 Lead = Z[A] - Z[Gov];
-	const float Raise = Lead > 0 ? 2.f + FMath::Min(Lead, 12) * 0.35f : -3.f;
-	R->Flag = (uint8)FMath::Clamp(FMath::RoundToInt(R->Flag + Raise * Dt), 0, 100);
-	if (R->Flag < 100) { return; }
-	TakeCity(S, City, A);
-	Finish(A, FString::Printf(TEXT("LA BANDIERA DEI %s SVENTOLA SU %s: %s"), SideName(A), *CI.Name, BonusName(CI.Bonus)));
+	R->Phase = (uint8)Now;   // (si puo' anche tornare indietro: una caserma ripresa dai difensori)
 }

@@ -126,7 +126,7 @@ namespace EyeLanding
 		for (TActorIterator<APawn> It(World); It; ++It)
 		{
 			APawn* P = *It;
-			if (!P || P->IsActorBeingDestroyed() || Cast<AEyeSurvivor>(P)) { continue; }   // i giocatori no
+			if (!P || P == Ship || P->IsActorBeingDestroyed() || Cast<AEyeSurvivor>(P)) { continue; }   // i giocatori no
 			const FVector L = P->GetActorLocation();
 			if (FVector::DistSquared2D(L, Center) < Radius * Radius && InBox(L)) { Hit.Add(P); }
 		}

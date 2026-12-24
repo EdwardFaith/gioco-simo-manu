@@ -1750,27 +1750,25 @@ namespace EyeTerra
 			for (int32 z = G - 1; z < G + 4; ++z) { St.Put(X, Y, z, (Hash01(HH + z) < 0.25f) ? ConcreteDark : Concrete, true); }
 			if ((i % 5) == 0) { St.Put(X, Y, G + 4, Concrete, true); }   // merli
 		}
-		// (Manu) in mezzo c'e' la CASERMA (Terra/EyeBarracks.cpp: si distrugge e si ricostruisce, non e' fatta di voxel):
-		// qui solo il suo piazzale di cemento, sgombro, con il bordo a strisce
-		for (int32 y = CY - 13; y <= CY + 13; ++y)
-		for (int32 x = CX - 15; x <= CX + 15; ++x)
+		// (Claude di Manu) in mezzo c'e' la CASERMA (Terra/EyeBarracksPlan.cpp la scrive dopo, sopra a questo): qui il piazzale attorno, sgombro
+		for (int32 y = CY - 19; y < CY + 19; ++y)
+		for (int32 x = CX - 19; x < CX + 19; ++x)
 		{
-			const bool bRim = x == CX - 15 || x == CX + 15 || y == CY - 13 || y == CY + 13;
+			const bool bRim = x == CX - 19 || x == CX + 18 || y == CY - 19 || y == CY + 18;
 			St.Put(x, y, G - 1, bRim ? (((x + y) & 1) ? Hazard : ConcreteDark) : Concrete, true);
 			for (int32 z = G; z <= G + 18; ++z) { St.Put(x, y, z, Air, true); }
 		}
 		// le torrette agli angoli e i ripari davanti ai cancelli
-		Tower(St, CX + 20, CY + 20, G, 7, Steel, Plank, Rail);
+		Tower(St, CX + 21, CY + 21, G, 7, Steel, Plank, Rail);
 		Tower(St, CX - 24, CY - 24, G, 7, Steel, Plank, Rail);
 		for (int32 g = 0; g < 4; ++g)
 		{
 			const float A = g * HALF_PI;
-			const FIntPoint In = Polar(P, A, 18.f), Out2 = Polar(P, A, R + 7.f);
+			const FIntPoint In = Polar(P, A, 25.f), Out2 = Polar(P, A, R + 7.f);
 			const int32 Px = FMath::RoundToInt(-FMath::Sin(A) * 3.f), Py = FMath::RoundToInt(FMath::Cos(A) * 3.f);
 			for (int32 k = -1; k <= 1; ++k)
 			{
-				St.Put(In.X + Px * k, In.Y + Py * k, G, Rubble, true);
-				St.Put(In.X + Px * k, In.Y + Py * k, G + 1, Rubble, true);
+				if ((g & 1) == 0) { St.Put(In.X + Px * k, In.Y + Py * k, G, Rubble, true); St.Put(In.X + Px * k, In.Y + Py * k, G + 1, Rubble, true); }   // (di lato ci sono il generatore e la contraerea)
 				St.Put(Out2.X + Px * k, Out2.Y + Py * k, G, Rubble, true);
 			}
 		}

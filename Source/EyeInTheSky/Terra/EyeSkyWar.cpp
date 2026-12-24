@@ -41,6 +41,19 @@ namespace
 	FLinearColor HullOf(int32 S) { return S == 0 ? RedHull : (S == 1 ? BoneHull : FnordHull); }
 	FLinearColor ShotOf(int32 S) { return S == 0 ? FLinearColor(1.f, 0.35f, 0.15f) : (S == 1 ? FLinearColor(0.75f, 0.92f, 1.f) : FLinearColor(0.4f, 1.f, 0.3f)); }
 
+	/** (Claude di Manu) un caccia finito dentro una nave pirata: lo scafo prende il colpo. */
+	bool HitsPirate(const UObject* Ctx, const FVector& P)
+	{
+		for (TActorIterator<AEyeSpacePirateShip> It(Ctx->GetWorld()); It; ++It)
+		{
+			FVector C = P;
+			if (It->IsCapital() || It->IsSinking() || !It->PushHullBox(C, 250.f)) { continue; }
+			It->TakeHit(C, 120.f, 220.f, nullptr);
+			return true;
+		}
+		return false;
+	}
+
 	AEyeSpacePirateShip* CapitalInside(const UObject* Ctx, int32 Cap);   // (Claude di Simo) piu' sotto
 
 	float TerrainZ(const AEyeVoxelWorld* W, const FVector& P)
@@ -67,7 +80,7 @@ UStaticMeshComponent* AEyeSkyWar::Box(USceneComponent* Parent, const FVector& Lo
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
@@ -1033,6 +1046,14 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				if (!W->IsGeneratedAt(G) || Dir->IsSafeZone(G, 4000.f)) { continue; }
 				G.Z = W->GroundZ(G);
 				if (G.Z < (WaterLevel + 1) * VoxelSize) { continue; }
+				// (Claude di Manu) solo dove ci sta: niente palazzi che le entrano nella pancia
+				bool bTall = false;
+				for (int32 a = 0; a < 24 && !bTall; ++a)
+				{
+					const FVector Q = G + FRotator(0.f, a * 45.f, 0.f).Vector() * (1500.f * (1 + a / 8));
+					bTall = W->IsGeneratedAt(Q) && W->GroundZ(Q) > G.Z + HoverH - 2200.f;
+				}
+				if (bTall) { continue; }
 				Free->Ground = G;
 				Free->Yaw = FMath::FRandRange(0.f, 360.f);
 				Free->State = 1;
@@ -1237,7 +1258,7 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 				P.Flags = EyeFX::Shrink;
 				FX->Spawn(P, true);
 			}
-			if (F.Pos.Z < TerrainZ(W, F.Pos) + 100.f)
+			if (F.Pos.Z < TerrainZ(W, F.Pos) + 100.f || (!bNetCopy && HitsPirate(this, F.Pos)))
 			{
 				Crash(F, PlayerPos);
 				continue;
@@ -1284,6 +1305,17 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 			const float Turn = FVector::CrossProduct(OldDir, F.Dir).Z / FMath::Max(Dt, 0.001f);
 			F.Roll = FMath::FInterpTo(F.Roll, FMath::Clamp(-Turn * 60.f, -75.f, 75.f), Dt, 3.f);
 			F.Pos += F.Dir * F.Speed * Dt;
+			// (Claude di Manu) non si passa attraverso le cose: gli incrociatori si scansano, contro un palazzo o una nave ci si schianta
+			{
+				FVector Clear = F.Pos;
+				if (KeepClear(Clear, 500.f))
+				{
+					const FVector Off = (Clear - F.Pos).GetClampedToMaxSize(F.Speed * 1.5f * Dt);
+					F.Pos += Off;
+					F.Dir = (F.Dir + Off.GetSafeNormal() * FMath::Min(1.f, Dt * 4.f)).GetSafeNormal();
+				}
+				if (!bNetCopy && ((W && W->IsGeneratedAt(F.Pos) && F.Pos.Z < W->GroundZ(F.Pos) + 100.f) || HitsPirate(this, F.Pos))) { Crash(F, PlayerPos); continue; }
+			}
 
 			// Fuoco: raffiche di traccianti
 			F.FireTimer -= Dt;

@@ -1,4 +1,5 @@
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -154,7 +155,13 @@ namespace EyeConquest
 	FVector FPoint::BarracksDoor() const
 	{
 		const float A = FMath::DegreesToRadians(BarracksYaw);
-		return BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 900.f + FVector(0.f, 0.f, 2.f);
+		return BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * (Half + 260.f) + FVector(0.f, 0.f, 2.f);
+	}
+
+	bool FPoint::Contains(const FVector& At) const
+	{
+		const FVector D = At - BarracksFeet();
+		return FMath::Abs(D.X) < Half && FMath::Abs(D.Y) < Half && D.Z > -150.f && D.Z < 2600.f;
 	}
 
 	FVector FPoint::FlagTop() const
@@ -245,6 +252,7 @@ namespace EyeConquest
 					}
 				}
 				CI.NumPoints = L->Points.Num() - CI.FirstPoint;
+				for (int32 p = CI.FirstPoint; p < L->Points.Num(); ++p) { L->Points[p].Half = EyeBase::RectOf(EyeBase::SizeFor(L->Points[p].Kind, C.Radius)); }
 				L->Cities.Add(CI);
 				L->PlanetCities[Pl].Add(CityIdx);
 			}

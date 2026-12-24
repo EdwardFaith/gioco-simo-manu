@@ -52,6 +52,9 @@ public:
 	int32 NumAlive() const;
 	int32 NumBuilders() const;
 	int32 NumBroken() const;
+	/** (Claude di Manu) Quanti blocchi mancano ai palazzi della citta', e l'ordine di rimetterli subito (gli operai, F7). */
+	int32 BrokenIn(int32 City) const;
+	void OrderRepair(int32 City);
 	bool Nearest(const FVector& P, FVector& Out) const;
 	/** (Claude di Simo) IN RETE: quando chi e' entrato sta nel mondo caricato da chi ospita, gli abitanti li muove chi ospita
 	 *  (Multicast_Citizens, 5 volte al secondo) e chi e' entrato vede le stesse persone; lontano, ognuno ha i suoi. */
@@ -88,6 +91,7 @@ private:
 		double LastHit = 0.0;
 		int32 City = -1;
 		bool bOrdered = false;
+		bool bForce = false;              // (Claude di Manu) l'ha ordinato un giocatore: anche in battaglia
 		bool bDue = false;                // e' arrivato il suo turno di riparazione (ogni 45 minuti)
 	};
 	struct FZone

@@ -87,9 +87,18 @@ public:
 	 * (Manu) GLI OPERAI: Count operai della parte vanno a rifare la caserma distrutta del punto Point (Terra/EyeBarracks.cpp).
 	 * bDrop: scendono in capsula a From; se no escono a piedi da From.
 	 */
-	void SendWorkers(int32 City, int32 Side, int32 Point, int32 Count, const FVector& From, bool bDrop);
+	void SendWorkers(int32 City, int32 Side, int32 Point, int32 Count, const FVector& From, bool bDrop, bool bEscort = false);   // bEscort: con loro scende una squadra che tiene il rettangolo
 	/** (Manu) Entro R da P: quanti combattenti (i carri 3) e quanti operai per parte. */
 	void FightersAndWorkersAt(const FVector& P, float R, int32 OutFighters[4], int32 OutWorkers[4]) const;
+	/** (Claude di Manu) Quanti combattenti per parte dentro il rettangolo di una caserma (a qualsiasi piano). */
+	void CountInRect(const FVector& Feet, float Half, int32 Out[4]) const;
+	/** (Claude di Manu, prove) Cadono tutti quelli che non sono di Keep attorno a P, come sotto i colpi di chi gioca: i muri restano. */
+	int32 ClearFoes(const FVector& P, float Half, int32 Keep);
+	/** Le squadre di operai: ce n'e' una per quel punto? quante in citta'? e spostane una li'. */
+	bool HasWorkersFor(int32 Point, int32 Side) const;
+	bool HasGuardFor(int32 Point, int32 Side) const;   // una squadra di guardia (o la scorta che scende) per quel punto
+	int32 CrewsIn(int32 City, int32 Side) const;
+	bool RedirectWorkers(int32 City, int32 Side, int32 Point);
 
 	// --- i supporti (tutti i computer vedono; i danni li fa chi ospita) ---
 	void PlaySupport(uint8 Kind, const FVector& From, const FVector& To, int32 Faction, bool bVisual = true);
@@ -129,6 +138,10 @@ public:
 	FString DebugFloating() const;
 	/** Per le prove: quante squadre e soldati per compito, e quante senza. */
 	FString DebugDuties() const;
+	/** Per le prove: a che punto sono gli attacchi. */
+	FString DebugPlan() const;
+	/** La caserma che una parte sta attaccando in citta', e da dove (falso: nessuna). */
+	bool AttackOn(int32 City, int32 Side, int32& OutPoint, FVector& OutRally) const;
 
 private:
 	struct FUnit
@@ -171,6 +184,11 @@ private:
 		bool bFiring = false;
 		bool bRealFlag = false;             // (chi e' entrato) e' diventato un nemico vero: non lo si disegna
 		bool bDirty = true;                 // i colori vanno rimessi
+		// (Claude di Manu) attorno alle caserme (Terra/EyeHordeTactics.cpp)
+		int16 Base = -1;                    // la caserma vicina
+		int16 Dome = -1;                    // e' dentro lo scudo acceso di questa
+		bool bHold = false;                 // resta al suo posto anche sotto il fuoco
+		float Stuck = 0.f, Ghost = 0.f;
 	};
 	struct FSquad
 	{
@@ -195,17 +213,37 @@ private:
 		uint8 Duty = 0;                     // EDuty
 		int32 Leg = 0;                      // la tappa (ronda) o il viaggio (rifornimenti: pari carica, dispari consegna)
 		float Wait = 0.f;                   // la sosta alla tappa
+		uint8 Role = 0;                     // ERole: cosa fa nell'assalto
+		uint8 Order = 0;                    // la prima, la seconda... con lo stesso ruolo
 	};
 	enum EDuty : uint8 { DutyNone = 0, DutyGuard /* tiene un punto, faccia fuori */, DutyPatrol /* gira fra i punti, corre dove attaccano */, DutySupply /* porta casse e operai da una caserma all'altra */ };
 	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat, Build /* (Manu) operai al cantiere */ };
 
+	enum ERole : uint8 { RoleAssault = 0 /* entra nel rettangolo */, RoleSapper /* spegne il generatore */, RoleFire /* copre da lontano */ };
+	// (Claude di Manu) LA TESTA DEI SOLDATI (Terra/EyeHordeTactics.cpp)
+	/** L'attacco di una parte in una citta': una caserma alla volta, prima il raduno e poi tutti insieme. */
+	struct FAttack { int32 Target = -1; uint8 Stage = 0; float T = 0.f; int32 Peak = 0; FVector Rally = FVector::ZeroVector, Dir = FVector::ForwardVector; };
+	TMap<int32, FAttack> Attacks;       // citta' * 4 + parte
+	void PlanAttack(int32 City, int32 Side);
+	/** Una squadra che uscira' dal portone della caserma Point, per tenere Post o per l'attacco. */
+	struct FMuster { int32 City = -1, Point = -1, Post = -1; uint8 Side = 0; bool bAttack = false; float At = 0.f; };
+	TArray<FMuster> Musters;
+	bool CanMuster(int32 Point, int32 Side) const;
+	void Muster(int32 City, int32 Side, int32 Point, int32 Post, bool bAttack);
+	void MusterTick();
+	bool PostOf(const FUnit& U, const FSquad& Q, FVector& Out, bool& bHold) const;
+	void NearBase(FUnit& U) const;
+	/** Il prossimo passo per arrivare a To girando attorno alla caserma vicina, o passando dal portone. */
+	FVector Route(const FUnit& U, const FVector& To) const;
+	bool Walled(const FVector& P, float FeetZ) const;
+	void StepUnit(FUnit& U, float Dt);
+
 	// --- server ---
 	void ServerTick(float Dt);
 	void Commander(int32 City, float Dt);
-	int32 SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop);
+	int32 SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop, float Step = 200.f);
 	int32 NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad, int32 City);
 	int32 SpawnWorkerSquad(int32 City, uint8 Side, int32 Point, int32 Count, const FVector& At);
-	bool HasWorkersFor(int32 Point, int32 Side) const;
 	void KillUnit(int32 I, const FVector& Dir, bool bCount);
 	void FreeUnit(int32 I);
 	void ThinkSquad(int32 S, float Dt);
@@ -283,6 +321,7 @@ private:
 		int32 Done = 0;     // capsule: 1 se la squadra seguira' chi l'ha chiamata
 		int32 Build = -1;   // (Manu) capsule degli operai: la caserma da rifare
 		int32 Workers = 0;  // e quanti
+		bool bEscort = false;   // (Claude di Manu) con la scorta
 		int32 Count = 0;    // i colpi gia' sparati
 		float Next = 0.f;
 		bool bVisual = false;   // solo da vedere (chi ospita ha gia' il suo)
@@ -294,7 +333,7 @@ private:
 	EyeRobot::FSet GunLook[3];
 
 	// --- il disegno: un pezzo per soldato in ogni mesh istanziata ---
-	static constexpr int32 MaxUnits = 1600;
+	static constexpr int32 MaxUnits = 700;   // (Claude di Manu) 280 vivi piu' i caduti ancora a terra
 	static constexpr int32 CubesPer = 9;
 	static constexpr int32 SpheresPer = 1;
 	static constexpr int32 CylsPer = 2;

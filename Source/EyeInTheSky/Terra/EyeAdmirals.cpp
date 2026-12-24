@@ -404,7 +404,8 @@ void AEyeWar::ServerOfferWar(const TArray<uint8>& Data)
 	for (TPair<int32, TWeakObjectPtr<AEyeSpacePirateShip>>& It : GenShips) { if (It.Value.IsValid()) { It.Value->Destroy(); } }
 	GenShips.Reset();
 	*SP = N;
-	BarracksHPF.Reset();
+	BuildLeft.Reset();
+	TakeF.Reset();
 	GenHPF.Reset();
 	Waves.Reset();
 	SaveTimer = 2.f;
@@ -511,7 +512,7 @@ FVector AEyeWar::MechPost(int32 Faction) const
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		const FPoint& Pt = L->Points[p];
-		if (Pt.Kind == EPointKind::Government) { return Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).Vector() * 2800.f + FRotator(0.f, Pt.BarracksYaw + 90.f, 0.f).Vector() * 900.f; }
+		if (Pt.Kind == EPointKind::Government) { return Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).Vector() * (Pt.Half + 1600.f) + FRotator(0.f, Pt.BarracksYaw + 90.f, 0.f).Vector() * 900.f; }
 	}
 	return CI.Center();
 }

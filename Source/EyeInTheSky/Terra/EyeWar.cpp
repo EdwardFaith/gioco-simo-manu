@@ -117,8 +117,15 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bLuneAi = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneNemiche"));
 	if (bLuneAi && Me) { MoonAiTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
+	UpdateFurnish(Dt, Me);
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
 	UpdateSiegeLights(Me);  // (Claude di Manu) l'assalto: la luce sui bersagli
+	static const bool bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCasermaTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCantiereTest"));
+	if (bBaseTest && Me) { BaseTest(Dt, Me); }
+	static const bool bSoldiers = FParse::Param(FCommandLine::Get(), TEXT("EyeSoldatiTest"));
+	if (bSoldiers && Me) { SoldiersTest(Dt, Me); }
+	static const bool bBaseShow = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseShow"));
+	if (bBaseShow && Me) { BaseShow(Dt, Me); }
 	static const bool bAssalto = FParse::Param(FCommandLine::Get(), TEXT("EyeAssaltoTest"));
 	if (bAssalto && Me) { AssaultTest(Dt, Me); }
 	UpdateNews(Me);
@@ -130,6 +137,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bRisiko && Me) { RisikoTest(Dt, Me); }   // (Claude di Manu) la conquista a turni (Terra/EyeRisikoTest.cpp)
 	static const bool bGenTest = FParse::Param(FCommandLine::Get(), TEXT("EyeGeneralsTest"));
 	if (bGenTest && Me) { GeneralsTest(Dt, Me); }
+	static const bool bUrto = FParse::Param(FCommandLine::Get(), TEXT("EyeUrtoTest"));   // (Claude di Manu) Space/EyeShipImpact.cpp
+	if (bUrto && Me) { if (const FLayout* UL = EyeConquest::Get(this)) { AEyeSpacePirateShip::ImpactTest(this, Dt, Me, UL->Cities[HomeCity(Me->GetFaction())].Center()); } }
 	static const bool bMechTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMechTest"));
 	if (bMechTest && Me) { MechTest(Dt, Me); }
 	static const bool bAITest = FParse::Param(FCommandLine::Get(), TEXT("EyeAITest"));
@@ -213,11 +222,15 @@ void AEyeWar::ServerTick(float Dt)
 		CapTimer = 1.f;
 		UpdatePosts(S, 1.f);
 		UpdateGuardian(S);
-		for (int32 C : Live) { LiveBarracks(S, C, 1.f); LiveRound(S, C, 1.f); }   // (Claude di Simo) prima LiveCapture (punto per punto); (Manu) le caserme
+		SyncBases(S);   // (Claude di Manu) i blocchi delle caserme
+		FarJobsTick(S);
+		for (int32 C : Live) { LiveBarracks(S, C, 1.f); LiveRound(S, C, 1.f); }
 		// le pause dopo le battaglie finiscono anche dove non c'e' piu' nessuno
 		for (FEyeNetCityRound& R : S.Rounds) { if (R.Left < 0.f && !Live.Contains(R.City)) { R.Left -= 1.f; } }
 		S.Rounds.RemoveAll([](const FEyeNetCityRound& R) { return R.Left < -60.f; });
 	}
+	BuildT += Dt;
+	if (BuildT >= 0.25f) { BuildTick(S, BuildT); BuildT = 0.f; }   // (Claude di Manu) i cantieri
 	StratTimer -= Dt;
 	if (StratTimer <= 0.f)
 	{
@@ -227,7 +240,7 @@ void AEyeWar::ServerTick(float Dt)
 		for (int32 C = 0; C < L->Cities.Num(); ++C) { if (!Live.Contains(C)) { AbstractBattle(S, C); } }
 		UpdateAiGenerals(S);   // (Claude di Manu)
 		// i punti tranquilli non sono piu' contesi
-		S.Fronts.RemoveAll([&S](const FEyeNetFront& F) { return F.Capper < 0 && F.Progress == 0 && F.Count0 + F.Count1 + F.Count2 + F.Count3 == 0; });
+		S.Fronts.RemoveAll([&S](const FEyeNetFront& F) { return F.Capper < 0 && F.Progress == 0 && F.Builder < 0 && F.Build == 0 && F.Count0 + F.Count1 + F.Count2 + F.Count3 == 0; });
 		CheckVictory(S);
 	}
 	SaveTimer -= Dt;
@@ -567,13 +580,18 @@ void AEyeWar::SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side)
 	if (!S.Owners.IsValidIndex(Point)) { return; }
 	S.Owners[Point] = (uint8)Side;
 	// (Manu) la caserma e' nuova, coi colori di chi la tiene adesso
-	if (S.Barracks.IsValidIndex(Point)) { S.Barracks[Point] = 100; }
-	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = 100; }   // (Claude di Manu) col generatore nuovo
-	if (S.Flaks.IsValidIndex(Point)) { const FLayout* FL = EyeConquest::Get(this); S.Flaks[Point] = (FL && EyeConquest::HasFlak(*FL, Point)) ? 100 : 0; }   // e la contraerea
-	BarracksHPF.Remove(Point);
+	// (dove si combatte davvero resta com'e': rasa al suolo la rifanno gli operai)
+	const FLayout* PL = EyeConquest::Get(this);
+	const bool bLive = PL && Live.Contains(PL->Points[Point].City);
+	const bool bUp = !bLive || (S.Barracks.IsValidIndex(Point) && S.Barracks[Point] > 0);
+	if (S.Barracks.IsValidIndex(Point) && !bLive) { S.Barracks[Point] = 100; }
+	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = bUp ? 100 : 0; }   // (Claude di Manu) col generatore nuovo
+	if (S.Flaks.IsValidIndex(Point)) { const FLayout* FL = EyeConquest::Get(this); S.Flaks[Point] = (bUp && FL && EyeConquest::HasFlak(*FL, Point)) ? 100 : 0; }   // e la contraerea
+	BuildLeft.Remove(Point);
+	TakeF.Remove(Point);
 	GenHPF.Remove(Point);
 	FlakHPF.Remove(Point);
-	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; F->Count0 = F->Count1 = F->Count2 = F->Count3 = 0; }
+	if (FEyeNetFront* F = FrontFor(S, Point, false)) { F->Capper = -1; F->Progress = 0; F->Builder = -1; F->Build = 0; F->Count0 = F->Count1 = F->Count2 = F->Count3 = 0; }
 	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->OnPointCaptured(Point, Side); }
 	const FLayout* L = EyeConquest::Get(this);
 	if (L) { UE_LOG(LogTemp, Display, TEXT("EyeWar: %s di %s passa ai %s"), *L->Points[Point].Name, *L->Cities[L->Points[Point].City].Name, SideName(Side)); }
@@ -804,6 +822,7 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 		{
 			HP.Capper = F->Capper;
 			HP.Progress = F->Progress / 100.f;
+			if (F->Build > 0 || F->Builder >= 0) { HP.Builder = F->Builder; HP.Build = F->Build / 100.f; }
 			HP.Count[0] = F->Count0; HP.Count[1] = F->Count1; HP.Count[2] = F->Count2; HP.Count[3] = F->Count3;
 		}
 		HP.HP = BarracksHP(this, p);
@@ -811,7 +830,6 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 		HP.GenRepair = EyeConquest::GeneratorRepair(this, p);
 		HP.Generator = GeneratorFeet(p);
 		HP.Barracks = Pt.BarracksFeet();
-		if (HP.HP <= 0 && HP.Capper >= 0) { HP.Builder = HP.Capper; HP.Build = HP.Progress; }
 		HP.Dist = FVector::Dist(Pt.BarracksFeet(), At);
 		Out.Points.Add(HP);
 	}

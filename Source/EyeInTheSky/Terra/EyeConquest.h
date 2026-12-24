@@ -51,6 +51,10 @@ namespace EyeConquest
 		FIntPoint Barracks = FIntPoint::ZeroValue;
 		/** Dove guarda la porta (gradi): verso la strada. */
 		float BarracksYaw = 0.f;
+		/** (Claude di Manu) Mezzo lato del rettangolo da conquistare (cm): Terra/EyeBarracksPlan.h. */
+		float Half = 1075.f;
+		/** Questo punto del mondo sta dentro il rettangolo (muri compresi, a qualsiasi piano)? */
+		bool Contains(const FVector& At) const;
 		/** Il centro della caserma al suolo (mondo). */
 		FVector BarracksFeet() const;
 		/** Davanti alla porta, dove escono le truppe (mondo). */
@@ -171,11 +175,12 @@ namespace EyeConquest
 	EYEINTHESKY_API bool IsCut(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API int32 WallsOf(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API int32 GoodsOf(const UObject* Ctx, int32 Side);
-	/** Lo scudo della citta' (il generatore del palazzo): finche' e' acceso le caserme non si rompono. */
-	EYEINTHESKY_API bool CityShield(const UObject* Ctx, int32 City);
-	/** Il generatore del palazzo non si tocca finche' ne resta acceso un altro. */
+	/** Il palazzo viene per ultimo: il suo generatore non si tocca finche' chi governa ha ancora piu' di meta' delle altre caserme. */
 	EYEINTHESKY_API bool IsGeneratorLocked(const UObject* Ctx, int32 Point);
-	/** A che fase dell'assedio e' la parte Side in questa citta' (1..4; 0: la citta' e' sua), e quanto manca. */
+	/** La parte Side puo' prendere questo punto adesso (il palazzo solo con meta' delle altre caserme)? Lo scudo e' a parte. */
+	EYEINTHESKY_API bool CanTake(const UObject* Ctx, int32 Point, int32 Side);
+	/** A che fase dell'assedio e' la parte Side in questa citta' (0: la citta' e' sua) e quanto manca:
+	 *  1 le caserme, una per volta; 2 lo scudo del palazzo; 3 dentro il palazzo. */
 	EYEINTHESKY_API int32 Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done, int32& Total);
 	EYEINTHESKY_API const TCHAR* PhaseName(int32 Phase);
 	/** Il punto e' quello che serve adesso a chi assedia (lo usano le squadre e il segnalino del giocatore)? */

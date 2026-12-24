@@ -1,6 +1,8 @@
 // EYE IN THE SKY - (Claude di Simo) IL CORPO DEI COLOSSI: i cubetti (Content/Colossi/*.col, fatti da Tools/colossi_blender.py),
 // le ossa, il passo coi piedi piantati per terra, le membra che si staccano, l'urto con chi ci sbatte. Vedi Terra/EyeGiant.h.
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeShipLanding.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -559,6 +561,13 @@ void AEyeGiant::Steps(float Amount)
 		if (!(New & (1u << i)) || !Parts.IsValidIndex(p) || Parts[p].bGone) { continue; }
 		const FVector Foot = Parts[p].Pivot->GetComponentTransform().TransformPosition(N == 8 ? FVector(470.f * K, 0.f, 0.f) : FVector(60.f, 0.f, -40.f * K));
 		const float V = Amount * (N == 8 ? 0.45f : 1.f);
+		// (Claude di Manu) chi sta sotto il piede resta schiacciato
+		if (!bPuppet)
+		{
+			const float FR = N == 8 ? 170.f : 380.f;
+			AEyeHorde::Blast(this, Foot, FR, 400.f, this);
+			EyeLanding::CrushPawns(this, Foot, FR, [&Foot](const FVector& Q) { return FMath::Abs(Q.Z - Foot.Z) < 400.f; });
+		}
 		AEyeSurvivor::Shake(this, Foot, 0.5f * V, 9000.f);
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), Foot, 0.5f * V, N == 8 ? 0.7f : 0.45f, 40000.f); }
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(Foot, N == 8 ? 2 : 4, N == 8 ? 170.f : 260.f, FLinearColor(0.35f, 0.3f, 0.26f), 3.f, 40.f); }

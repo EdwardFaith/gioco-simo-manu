@@ -36,7 +36,7 @@ UStaticMeshComponent* AEyeColossi::Box(USceneComponent* Parent, const FVector& L
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);

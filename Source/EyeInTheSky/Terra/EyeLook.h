@@ -18,6 +18,8 @@ namespace EyeLook
 	EYEINTHESKY_API const TCHAR* Name(int32 I);
 	/** Quanto si vedono i raggi dell'Occhio fra i palazzi (li mette il Director insieme al tempo che fa). */
 	EYEINTHESKY_API float Shafts();
+	/** I blocchi vicini hanno gli spigoli tagliati e tondi davvero (solo nello stile LEVIGATO; Terra/EyeVoxelWorld.cpp). */
+	EYEINTHESKY_API bool Bevels();
 	/** A ogni fotogramma: costa solo quando qualcosa cambia. */
 	EYEINTHESKY_API void Apply(UObject* Ctx, UMaterialParameterCollection* MPC, UDirectionalLightComponent* Sun, bool bSpace);
 }

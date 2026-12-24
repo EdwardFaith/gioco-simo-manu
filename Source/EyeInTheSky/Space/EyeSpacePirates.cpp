@@ -1280,6 +1280,7 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 			Vel = FMath::Lerp(Vel, Delta / FMath::Max(Dt, 0.001f), FMath::Clamp(Dt * 5.f, 0.f, 1.f));
 		}
 	}
+	HitWorld(Dt, Delta);   // (Claude di Manu) nello stesso mondo di tutti: ci si urta e ci si rompe
 	// chi e' sul ponte viaggia con la nave
 	if (Space && !bSinking)
 	{

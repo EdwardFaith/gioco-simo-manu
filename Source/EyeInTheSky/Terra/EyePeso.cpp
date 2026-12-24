@@ -191,3 +191,49 @@ void EyePeso(UObject* Ctx)
 	default: return;
 	}
 }
+
+/** -EyeCaricaTest: si va di corsa per la citta', poi si salta quattrocento metri piu' in la'; una foto ogni mezzo secondo. Si vede cosa compare tardi. */
+void EyeCarica(UObject* Ctx)
+{
+	using namespace EyeTerra;
+	UWorld* World = Ctx->GetWorld();
+	APlayerController* PC = World->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+	FPlace B;
+	if (!Me || !W || !W->GetGen().HomeBunker(B) || !Me->IsReady()) { return; }
+	static int32 Step = 0, Shot = 0;
+	static float T = 0.f;
+	static FVector At;
+	T += World->GetDeltaSeconds();
+	auto Put = [&]()
+	{
+		At.Z = W->GetGen().Sample(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize)).Height * VoxelSize + 160.0;
+		Me->Teleport(At);
+		Me->SetView(-90.f, 3.f);
+	};
+	if (Step == 0)
+	{
+		if (T < 8.f) { return; }
+		At = FVector((B.Center.X) * VoxelSize, (B.Center.Y - 246.0) * VoxelSize, 0.0);
+		Me->bScripted = true;
+		Put();
+		Step = 1;
+		T = -12.f;
+	}
+	else if (Step == 1)
+	{
+		if (T < 0.f) { Put(); return; }
+		At.Y -= 800.0 * FMath::Min(World->GetDeltaSeconds(), 0.1f);
+		Put();
+		if (T > Shot * 0.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Carica_a_corsa_%02d"), Shot++), false, false); }
+		if (Shot >= 12) { Step = 2; T = 0.f; Shot = 0; At.Y -= 40000.0; Put(); }
+	}
+	else if (Step == 2)
+	{
+		static const float When[8] = { 0.1f, 0.4f, 0.8f, 1.3f, 2.f, 3.f, 5.f, 8.f };
+		Put();
+		if (Shot < 8 && T > When[Shot]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Carica_b_salto_%02d_%.0fdecimi"), Shot, When[Shot] * 10.f), false, false); ++Shot; }
+		if (T > 9.5f) { Step = 3; FGenericPlatformMisc::RequestExit(false); }
+	}
+}

@@ -192,6 +192,12 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	const float Pace = (Faction == 2 ? 520.f : 420.f) * GaitWeight;   // parte e si ferma piano, e i piedi non scivolano
 	Phase += Pace * Dt / Cycle();
 	Loc += FRotator(0.f, Heading, 0.f).Vector() * Pace * Dt;
+	for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It)
+	{
+		// (Claude di Manu) due giganti non stanno uno dentro l'altro
+		const double Gap = FVector::Dist2D(It->GetActorLocation(), Loc);
+		if (*It != this && !It->bDead && Gap < 2400.0) { Loc += (Loc - It->GetActorLocation() + FVector(1.f, 0.f, 0.f)).GetSafeNormal2D() * FMath::Min(2400.0 - Gap, 500.0 * Dt); }
+	}
 	Loc.Z = WalkZ(Loc, Dt);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	{

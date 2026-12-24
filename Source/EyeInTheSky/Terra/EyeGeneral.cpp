@@ -11,7 +11,7 @@
 //  F7 BOMBARDAMENTO orbitale dove guardi (anche sui tuoi: attento)
 //  F8 CANNONIERA   passa bassa e mitraglia la linea da te a dove guardi
 //  F9 ASSALTO      la tua fazione lancia un'offensiva sulla citta' dove sei (arriva presto)
-//  F11 OPERAI      (Manu) una capsula di operai scende vicino alla caserma distrutta piu' vicina e la ricostruisce per te
+//  F7  OPERAI      (Manu) il pannello dei cantieri: scegli cosa ricostruire e una squadra scende in capsula (Terra/EyeWorkers.cpp)
 //  F12 INCROCIATORE (Manu) l'incrociatore della tua fazione (Terra/EyeSkyWar) viene sopra la citta' dove sei
 // e dalla mappa (M, la galassia): l'OFFENSIVA su una citta' qualsiasi.
 // BLOC MAIUSC (tenuto) apre la ruota del generale: muovi il mouse sull'ordine e lascia il tasto.
@@ -77,7 +77,6 @@ float EyeGeneral::Cost(uint8 Order)
 	case Barrage: return 60.f;
 	case Gunship: return 50.f;
 	case Assault: return 80.f;
-	case Workers: return 30.f;
 	case Cruiser: return 90.f;
 	case Call: return 55.f;
 	default: return 0.f;
@@ -92,7 +91,6 @@ int32 EyeGeneral::GoodsCost(const UObject* Ctx, uint8 Order, int32 F)
 	case Tanks: return EyeConquest::HasBonus(Ctx, F, EBonus::Factory) ? 20 : 40;
 	case Gunship: return bAir ? 30 : 60;
 	case Cruiser: return bAir ? 75 : 150;
-	case Workers: return 30;
 	case Barrage: return 50;
 	case Guns: return AEyeWar::GunsPrice;
 	default: return 0;
@@ -267,6 +265,7 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		AimOrder = -1;
 		return;
 	}
+	if (PC->WasInputKeyJustPressed(EKeys::F7)) { Me->OpenMenu(EEyeMenu::Workers); return; }   // (Claude di Manu) gli operai
 	// (Manu) SCEGLI DOVE: il punto segue lo sguardo; clic sinistro = li', destro = annulla
 	if (AimOrder >= 0)
 	{
@@ -318,6 +317,7 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		const uint8 O = (uint8)WheelPick;
 		WheelPick = -1;
 		if (O == 255) { return; }
+		if (O == EyeGeneral::Workers) { Me->OpenMenu(EEyeMenu::Workers); return; }   // (Claude di Manu) si sceglie cosa rifare
 		if (CP < EyeGeneral::Cost(O))
 		{
 			Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(O), FMath::RoundToInt(EyeGeneral::Cost(O)), FMath::FloorToInt(CP)), 2.5f);
@@ -373,7 +373,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	if (!bFar)
 	{
 		FString Why;
-		if (!EyeConquest::CanCallHelp(this, From, F, &Why))
+		if (Order != EyeGeneral::Workers && !EyeConquest::CanCallHelp(this, From, F, &Why))   // (gli operai si mandano sempre)
 		{
 			Me->ShowMessage(Why, 4.f);
 			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("empty"), 0.5f, 0.8f); }
@@ -391,11 +391,15 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	}
 	if (Order == EyeGeneral::Barrage)
 	{
-		// (Claude di Manu) lo scudo della citta' ferma le bombe: prima le fasi 1 e 2 dell'assedio
-		const int32 Bc = CityAt(this, At, 0.f);
-		int32 Done = 0, Total = 0;
-		const int32 Ph = Bc >= 0 ? EyeConquest::Siege(this, Bc, F, Done, Total) : 0;
-		if (Ph == 1 || Ph == 2) { Me->ShowMessage(TEXT("LO SCUDO DELLA CITTA' FERMA LE BOMBE: PRIMA SPEGNETE I GENERATORI"), 3.5f); return false; }
+		// (Claude di Manu) lo scudo di una caserma ferma le bombe
+		if (const FLayout* BL = EyeConquest::Get(this))
+		{
+			const int32 Bc = CityAt(this, At, 0.f);
+			for (int32 p = Bc >= 0 ? BL->Cities[Bc].FirstPoint : 0; Bc >= 0 && p < BL->Cities[Bc].FirstPoint + BL->Cities[Bc].NumPoints; ++p)
+			{
+				if (BL->Points[p].Contains(At) && EyeConquest::IsShielded(this, p)) { Me->ShowMessage(TEXT("LO SCUDO FERMA LE BOMBE: PRIMA SPEGNETE IL GENERATORE"), 3.5f); return false; }
+			}
+		}
 	}
 	// controlli (anche chi ospita li rifa')
 	if (Order == EyeGeneral::Reinforce && S->Reserve.IsValidIndex(F) && S->Reserve[F] < ReinforceTroops)
@@ -429,11 +433,12 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	}
 	if (Order == EyeGeneral::Workers)
 	{
-		// (Manu) gli operai: serve una caserma distrutta nella citta' dove sei
-		Arg = CityAt(this, From, 25000.f);
-		if (Arg < 0) { Me->ShowMessage(TEXT("OPERAI: DEVI ESSERE IN UNA CITTA' (O VICINO)"), 3.f); return false; }
-		if (NearestRuin(Arg, From, F) < 0) { Me->ShowMessage(TEXT("NESSUNA CASERMA DISTRUTTA QUI: PRIMA BUTTALE GIU' (SPARI, RAZZI, BOMBARDAMENTO)"), 3.5f); return false; }
-		if (S->Reserve.IsValidIndex(F) && S->Reserve[F] < 8) { Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: NIENTE OPERAI"), 3.f); return false; }
+		if (Arg == -1)
+		{
+			const int32 City = CityAt(this, From, 25000.f);
+			Arg = City >= 0 ? NearestRuin(City, From, F) : -1;
+			if (Arg < 0) { Me->ShowMessage(TEXT("OPERAI: QUI NON C'E' NIENTE DI VOSTRO DA RIFARE"), 3.f); return false; }
+		}
 	}
 	if (Order == EyeGeneral::Cruiser)
 	{
@@ -498,7 +503,7 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	};
 	// (Claude di Manu) il corridoio: chi ospita lo ricontrolla (gli ordini arrivano anche dalla rete)
 	const bool bFar = Order >= EyeGeneral::Offensive || (Order == EyeGeneral::Assault && L->Cities.IsValidIndex(Arg) && CityAt(this, From, 25000.f) != Arg);
-	if (bFar ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : !EyeConquest::CanCallHelp(this, From, F)) { return; }
+	if (bFar ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : (Order != EyeGeneral::Workers && !EyeConquest::CanCallHelp(this, From, F))) { return; }   // (gli operai si mandano sempre)
 	const int32 Stuff = EyeGeneral::GoodsCost(this, Order, F);   // (Claude di Manu) le risorse di guerra
 	if (!S->Goods.IsValidIndex(F) || S->Goods[F] < Stuff) { Tell(TEXT("NON CI SONO ABBASTANZA RISORSE DI GUERRA")); return; }
 	if (Order != EyeGeneral::Guns) { S->Goods[F] -= Stuff; }   // (le torrette le paga BuildGuns)
@@ -558,16 +563,9 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	}
 	case EyeGeneral::Workers:
 	{
-		// (Manu) GLI OPERAI: otto dalla riserva, in capsula accanto alla caserma distrutta piu' vicina; la rifanno coi tuoi colori
-		const int32 City = CityAt(this, From, 25000.f);
-		const int32 Ruin = City >= 0 ? NearestRuin(City, From, F) : -1;
-		if (Ruin < 0) { Tell(TEXT("NESSUNA CASERMA DISTRUTTA QUI")); break; }
-		if (S->Reserve.IsValidIndex(F)) { S->Reserve[F] = FMath::Max(0, S->Reserve[F] - 8); }
-		const FPoint& Pt = L->Points[Ruin];
-		// scendono dalla parte di chi li ha chiamati (fra il generale e il cantiere)
-		const FVector Toward = (From - Pt.BarracksFeet()).GetSafeNormal2D();
-		H->SendWorkers(City, F, Ruin, 8, Pt.BarracksFeet() + (Toward.IsNearlyZero() ? FVector(1.f, 0.f, 0.f) : Toward) * 2200.f, true);
-		Announce(FString::Printf(TEXT("%s MANDA GLI OPERAI A RICOSTRUIRE %s: DIFENDETELI!"), *GeneralName(By), *Pt.Name), Pt.BarracksFeet(), 60000.f);
+		FString Say;
+		OrderWorkers(*S, By, F, Arg, From, Say);   // (Terra/EyeWorkers.cpp)
+		if (!Say.IsEmpty()) { Tell(*Say); }
 		break;
 	}
 	case EyeGeneral::Cruiser:

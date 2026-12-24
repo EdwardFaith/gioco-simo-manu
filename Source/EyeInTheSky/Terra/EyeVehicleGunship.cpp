@@ -99,12 +99,27 @@ bool AEyeVehicle::FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVect
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	if (!W || !W->IsGeneratedAt(Near) || !W->IsAreaReady(Near, 1)) { return false; }
+	// (Claude di Manu) mai davanti al portone di una caserma o di un palazzo: chiudeva l'entrata a chi assalta
+	const EyeConquest::FLayout* Lay = EyeConquest::Get(Ctx);
+	TArray<int32> Doors;
+	for (int32 p = 0; Lay && p < Lay->Points.Num(); ++p) { if (FVector::Dist2D(Lay->Points[p].BarracksFeet(), Near) < 14000.f) { Doors.Add(p); } }
+	auto AtDoor = [&](const FVector& C)
+	{
+		for (int32 p : Doors)
+		{
+			const EyeConquest::FPoint& Pt = Lay->Points[p];
+			const FVector D = FRotator(0.f, Pt.BarracksYaw, 0.f).UnrotateVector(C - Pt.BarracksFeet());
+			if (FMath::Abs(D.X) < Pt.Half + 900.f && FMath::Abs(D.Y) < Pt.Half + 900.f) { return true; }
+			if (D.X > 0.f && D.X < Pt.Half + 5000.f && FMath::Abs(D.Y) < 1500.f) { return true; }
+		}
+		return false;
+	};
 	for (int32 Ring = 0; Ring < 8; ++Ring)
 	for (int32 a = 0; a < (Ring ? Ring * 6 : 1); ++a)
 	{
 		const FVector C = Near + FRotator(0.f, 360.f * a / FMath::Max(1, Ring * 6), 0.f).Vector() * Ring * 650.f;
 		float Lo = 1e9f, Hi = -1e9f;
-		bool bOk = true;
+		bool bOk = !AtDoor(C);
 		// GroundZ e' il blocco piu' in alto della colonna: se e' tutto pari non ci sono ne' tetti ne' lampioni sopra
 		for (int32 x = -3; x <= 3 && bOk; ++x)
 		for (int32 y = -3; y <= 3 && bOk; ++y)

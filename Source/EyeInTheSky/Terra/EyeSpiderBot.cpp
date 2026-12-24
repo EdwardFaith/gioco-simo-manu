@@ -72,7 +72,7 @@ UStaticMeshComponent* AEyeSpiderBot::Box(USceneComponent* Parent, const FVector&
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(Parent);
-	M->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(M, Shape);
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
@@ -319,17 +319,18 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 				const float D = FVector::DistSquared2D(At, L->Points[p].Feet());
 				if (D < BestD) { BestD = D; Best = p; }
 			}
+			bool bGenOn = false;
 			if (Best >= 0)
 			{
 				const AEyeWar* War = AEyeWar::Get(this);
-				Mark(Ph == 4 ? L->Points[Best].Feet() : (Ph <= 2 && War ? War->GeneratorFeet(Best) : L->Points[Best].BarracksFeet()), EyeConquest::PhaseName(Ph));
+				bGenOn = EyeConquest::IsShielded(this, Best);
+				Mark(bGenOn && War ? War->GeneratorFeet(Best) : L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph));
 			}
 			switch (Ph)
 			{
-			case 1: Aim(0, FString::Printf(TEXT("SPEGNI I GENERATORI DELLE CASERME   %d/%d"), Done, Total), TEXT("Segui la luce azzurra: sotto c'e' un generatore. Sparaci finche' si spegne, poi passa al prossimo.")); break;
-			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Ora il generatore del palazzo, in centro. Spento quello, cade lo scudo di tutta la citta'.")); break;
-			case 3: Aim(2, FString::Printf(TEXT("DISTRUGGI LE CASERME   %d/%d"), Done, Total), TEXT("Scudo giu'! Adesso i muri si rompono. Razzi e granate sulle caserme: la luce arancione ti dice quali.")); break;
-			case 4: Aim(3, FString::Printf(TEXT("ALZA LA BANDIERA AL PALAZZO   %d%%"), R->Flag), TEXT("Ultima cosa: entra nel cerchio d'oro davanti al palazzo e restaci finche' la bandiera e' in cima.")); break;
+			case 1: Aim(0, FString::Printf(TEXT("%s   %d/%d"), bGenOn ? TEXT("SPEGNI IL GENERATORE DELLA CASERMA") : TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Luce azzurra: il generatore, sparaci. Caduto lo scudo, entra nel rettangolo e restaci.")); break;
+			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Meta' delle caserme e' nostra. Ora il generatore del palazzo, in centro.")); break;
+			case 3: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Scudo giu'! Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
 			default: break;
 			}
 			return;

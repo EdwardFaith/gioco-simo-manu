@@ -96,6 +96,14 @@ namespace EyeAssets
 		return M ? M : Shape(Name);
 	}
 
+	void PutShape(UStaticMeshComponent* C, const TCHAR* Name)
+	{
+		if (!C) { return; }
+		const bool bRound = FCString::Stricmp(Name, TEXT("Sphere")) == 0 || FCString::Stricmp(Name, TEXT("Cylinder")) == 0 || FCString::Stricmp(Name, TEXT("Cone")) == 0;
+		C->SetStaticMesh(Shape(Name));
+		if (bRound) { C->SetCustomPrimitiveDataFloat(10, -1.f); }   // niente cubetti disegnati sopra (Tools/build_cubetti_mondo.py, FACCIA_PEZZO)
+	}
+
 	UMaterialInterface* Material(const TCHAR* Name)
 	{
 		UMaterialInterface* M = Remember<UMaterialInterface>(TEXT("/Game/Materials"), Name);

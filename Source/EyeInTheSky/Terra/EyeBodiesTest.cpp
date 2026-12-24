@@ -95,6 +95,10 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	// le inquadrature: 0 tutti da lontano, 1-4 ogni fila da vicino, 5 i corpi del giocatore, 6 da 40 m, 7 da 90 m
 	struct FShot { FVector From, At; const TCHAR* Name; };
 	auto Row = [](int32 s) { return P + F * (900.f + s * 450.f); };
+	static const bool bPortrait = FParse::Param(FCommandLine::Get(), TEXT("EyeRitratto"));   // un soldato solo, contro il cielo
+	if (bPortrait && AvActor[0].IsValid()) { AvActor[0]->SetActorLocation(P + FVector(0, 0, 4000.f)); }
+	const FVector Sky = P + FVector(0, 0, 4110.f), Sun = -F * 1.f;
+	const FShot Portrait[3] = { { Sky + Sun * 330.f + R * 120.f, Sky, TEXT("davanti") }, { Sky + Sun * 120.f - R * 90.f + FVector(0, 0, 45.f), Sky + FVector(0, 0, 35.f), TEXT("vicino") }, { Sky - Sun * 330.f + R * 150.f + FVector(0, 0, 60.f), Sky, TEXT("dietro") } };
 	const FShot Shots[9] = {
 		{ P + F * 60.f + R * 520.f + FVector(0, 0, 170.f), P + F * 500.f + R * 520.f + FVector(0, 0, 90.f), TEXT("vicini") },
 		{ P - F * 150.f + FVector(0, 0, 420.f), P + F * 1500.f, TEXT("tutti") },
@@ -138,18 +142,18 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	ShotT += Dt; FpsT += Dt; ++Frames;
 	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid())
 	{
-		const FShot& S = Shots[FMath::Min(Step, 8)];
+		const FShot& S = bPortrait ? Portrait[FMath::Min(Step, 2)] : Shots[FMath::Min(Step, 8)];
 		Cam->SetActorLocationAndRotation(S.From, (S.At - S.From).Rotation());
 		PC->SetViewTarget(Cam.Get());
 	}
 	if (ShotT > 2.5f)
 	{
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Corpi_%d_%s"), Step, Shots[FMath::Min(Step, 8)].Name), false, false);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPortrait ? (FParse::Param(FCommandLine::Get(), TEXT("EyeVeri")) ? TEXT("RitrattoVero") : TEXT("RitrattoCubi")) : TEXT("Corpi"), Step, bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		for (int32 e = 0; e < 5; ++e) { if (Near[e].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: vicino %d a %s, modelli %d"), e, *(Near[e]->GetActorLocation() - P).ToString(), Near[e]->DebugModels()); } }
 		ShotT = 0.f; FpsT = 0.f; Frames = 0;
-		if (++Step >= 9) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
+		if (++Step >= (bPortrait ? 3 : 9)) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
 	}
 }
 

@@ -41,7 +41,7 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 		const FRotator R = (Look - P).Rotation();
 		Me->SetView(R.Yaw, R.Pitch);
 	};
-	// dalla quarta fase: niente difensori ne' rinforzi, qui si prova la bandiera e non la mira
+	// dalla terza fase: niente difensori ne' rinforzi, qui si prova il rettangolo e non la mira
 	static float Sweep = 0.f;
 	Sweep -= Dt;
 	if (Step >= 7 && Step <= 8 && Sweep <= 0.f)
@@ -78,35 +78,33 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 		S.Reserve[F] += 100;
 		// il palazzo prima degli altri: non si deve poter toccare
 		DamageGenerator(S, p, 1e6f, F);
-		DamageBarracks(S, p + 1, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: fase %s, generatore del palazzo %d (deve essere 100), caserma %d (deve essere 100)"), *PhaseNow(), (int32)S.Generators[p], (int32)S.Barracks[p + 1]);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: fase %s, generatore del palazzo %d (deve essere 100), scudo della prima caserma %d (1), palazzo prendibile %d (0)"), *PhaseNow(), (int32)S.Generators[p], IsShielded(this, p + 1) ? 1 : 0, CanTake(this, p, F) ? 1 : 0);
 		Shot(TEXT("1_generatori"));
 		Next();
 	}
 	else if (Step == 2 && Wait > 1.f)
 	{
-		const FCityInfo& CI = L->Cities[City];
-		for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { DamageGenerator(S, p, 1e6f, F); }
-		DamageBarracks(S, CI.FirstPoint + 1, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: spenti i generatori: fase %s, caserma sotto lo scudo della citta' %d (deve essere 100)"), *PhaseNow(), (int32)S.Barracks[CI.FirstPoint + 1]);
+		DamageGenerator(S, L->Cities[City].FirstPoint + 1, 1e6f, F);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: spento il primo generatore: scudo %d (0), gli altri scudi %d (1)"), IsShielded(this, L->Cities[City].FirstPoint + 1) ? 1 : 0, IsShielded(this, L->Cities[City].FirstPoint + 2) ? 1 : 0);
 		Next();
 	}
 	else if (Step == 3 && Wait > 3.f) { Shot(TEXT("2_scudo")); Next(); }
 	else if (Step == 4 && Wait > 1.f)
 	{
-		DamageGenerator(S, L->Cities[City].FirstPoint, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: spento il palazzo: fase %s"), *PhaseNow());
+		int32 Done = 0, Total = 0;
+		Siege(this, City, F, Done, Total);
+		for (int32 k = 0; k < Total; ++k) { CapturePoint(S, L->Cities[City].FirstPoint + 1 + k, F); }
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: prese %d caserme: fase %s (deve essere 2)"), Total, *PhaseNow());
 		Next();
 	}
 	else if (Step == 5 && Wait > 3.f) { Shot(TEXT("3_caserme")); Next(); }
 	else if (Step == 6 && Wait > 1.f)
 	{
 		const FCityInfo& CI = L->Cities[City];
-		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { DamageBarracks(S, p, 1e6f, F); }
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: caserme giu': fase %s, palazzo in piedi %d (deve essere 100)"), *PhaseNow(), (int32)S.Barracks[CI.FirstPoint]);
-		const FVector Pf = L->Points[CI.FirstPoint].Feet();
-		Go(Pf + FVector(900.f, 700.f, 0.f), Pf);
-		// niente difensori: qui si prova la bandiera, non la mira
+		DamageGenerator(S, CI.FirstPoint, 1e6f, F);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: scudo del palazzo giu': fase %s (deve essere 3), prendibile %d (1)"), *PhaseNow(), CanTake(this, CI.FirstPoint, F) ? 1 : 0);
+		Go(L->Points[CI.FirstPoint].BarracksFeet() + FVector(100.f, 60.f, 60.f), L->Points[CI.FirstPoint].BarracksDoor());
+		// niente difensori: qui si prova il rettangolo, non la mira
 		S.Garrison[City * Sides + CityGovernor(this, City)] = 0;
 		Next();
 	}

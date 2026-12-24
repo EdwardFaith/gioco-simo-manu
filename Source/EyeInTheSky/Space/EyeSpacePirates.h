@@ -94,6 +94,14 @@ public:
 	float DeckYaw() const { return Dir > 0 ? 0.f : 180.f; }
 	/** LE NAVI SULLA PISTA: per loro il ponte e' fatto di scatole solide; quelle posate diventano solide per chi cammina. */
 	bool PushShip(FVector& Center, float Radius) const;
+	/** (Claude di Manu) lo scafo di una nave pirata in volo, per le altre navi (Space/EyeShipImpact.cpp). */
+	bool PushHullBox(FVector& Center, float Radius) const;
+	/** -EyeUrtoTest: le navi contro i palazzi, fra loro, contro la terra, e una abbattuta. */
+	static void ImpactTest(UObject* Ctx, float Dt, AEyeSurvivor* Me, const FVector& City);
+	int32 DebugInside() const;
+	int32 DebugHits(bool bGround) const { return bGround ? HitGround : HitShips; }
+	/** Per le prove: spostata li', con quella velocita'. */
+	void DebugThrow(const FVector& Center, const FVector& InVel) { Offset += Center - GetCenter(); Vel = InVel; }
 	void StampShip(const AActor* Who, const TArray<FVector>& Centers, const TArray<FVector>* Steps = nullptr);
 	void UnstampShip(const AActor* Who);
 	bool HasShip(const AActor* Who) const { return Stamped.Contains(Who); }
@@ -208,6 +216,11 @@ private:
 	FIntVector ShipToCell(int32 X, int32 Y, int32 Z) const;
 	void Put(int32 X, int32 Y, int32 Z, uint8 Block);
 	void UpdateSail(float Dt);
+	/** GLI URTI: terra, palazzi, soldati, navi, giganti, nave-casa. Corregge lo spostamento di questo fotogramma. */
+	void HitWorld(float Dt, FVector& Delta);
+	void CrashDown(const FVector& At);
+	float HitCool = 0.f, ScanTimer = 0.f;
+	int32 HitGround = 0, HitShips = 0;
 	void FireBroadside();
 	void Disable();
 	void SpawnCrew();

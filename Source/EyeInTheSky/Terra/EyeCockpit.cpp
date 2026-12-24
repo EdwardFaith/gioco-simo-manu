@@ -36,7 +36,7 @@ UStaticMeshComponent* FEyeCockpit::Part(USceneComponent* Parent, const TCHAR* Sh
 {
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Owner);
 	C->SetupAttachment(Parent);
-	C->SetStaticMesh(EyeAssets::CubeShape(Shape));
+	EyeAssets::PutShape(C, Shape);
 	C->SetRelativeLocationAndRotation(At, Rot);
 	C->SetRelativeScale3D(SizeCm / 100.f);   // le forme base sono larghe 100 cm
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);

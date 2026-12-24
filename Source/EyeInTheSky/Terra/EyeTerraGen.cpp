@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/Optional.h"
 
@@ -2069,6 +2070,7 @@ namespace EyeTerra
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto
+		EyeBase::Stamp(St, X0, Y0, *this);   // (Claude di Manu) le caserme della guerra, sopra a tutto il resto
 		if (OutSamples)
 		{
 			FMemory::Memcpy(OutSamples, Samples, sizeof(Samples));

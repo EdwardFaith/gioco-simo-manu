@@ -4,6 +4,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -105,7 +106,7 @@ void AEyeCitizens::InitMeshes()
 	bMeshes = true;
 	auto Init = [](UEyeHordeISM* C, TArray<FTransform>& Xf, int32 N, const TCHAR* Shape, const TCHAR* Mat)
 	{
-		C->SetStaticMesh(EyeAssets::CubeShape(Shape));
+		EyeAssets::PutShape(C, Shape);
 		C->SetMaterial(0, EyeAssets::Material(Mat));
 		Xf.Init(Gone, N);
 		C->AddInstances(Xf, false, false, false);
@@ -141,6 +142,7 @@ int32 AEyeCitizens::ZoneOf(const FIntVector& V) const
 void AEyeCitizens::OnVoxel(const AEyeVoxelWorld* W, const FIntVector& V, uint8 Old, uint8 New, bool bFalling)
 {
 	if (FMute::Depth > 0 || !W || !GCitizens.IsValid() || GCitizens->GetWorld() != W->GetWorld()) { return; }
+	if (EyeBase::PointAt(W->GetGen(), V.X, V.Y) >= 0) { return; }   // (Claude di Manu) alle caserme pensano gli operai
 	GCitizens->Voxel(V, Old, New, bFalling);
 }
 
@@ -222,9 +224,21 @@ bool AEyeCitizens::InBattle(int32 City) const
 	return bFight;
 }
 
+int32 AEyeCitizens::BrokenIn(int32 City) const
+{
+	int32 N = 0;
+	for (const TPair<FIntPoint, FSite>& S : Sites) { if (S.Value.City == City) { N += S.Value.Cells.Num() + S.Value.Rubble.Num(); } }
+	return N;
+}
+
+void AEyeCitizens::OrderRepair(int32 City)
+{
+	for (TPair<FIntPoint, FSite>& S : Sites) { if (S.Value.City == City) { S.Value.bDue = S.Value.bForce = true; } }
+}
+
 bool AEyeCitizens::IsReady(const FSite& S) const
 {
-	return S.bDue && (S.Cells.Num() || S.Rubble.Num()) && GetWorld()->GetTimeSeconds() - S.LastHit > QuietTime && !InBattle(S.City);
+	return S.bDue && (S.Cells.Num() || S.Rubble.Num()) && GetWorld()->GetTimeSeconds() - S.LastHit > QuietTime && (S.bForce || !InBattle(S.City));
 }
 
 // ----------------------------------------------------------------------

@@ -92,7 +92,7 @@ float2 fw = abs(u1) + abs(u2); float w = max(fw.x, fw.y);
 // e solo nella luce: lo sguardo entra nei cubetti con la faccia vera (ng), se no i loro bordi vengono ondulati, come sciolti
 bool li = LI > 0.5 && LI < 1.5, pi = LI > 1.5;   // levigato, piatto
 float3 ng = normalize(NG), n = normalize(lerp(ng, normalize(N), pi ? 0.0 : (li ? 0.10 : 0.4))); Dove = float3(U, 0);
-float amp = AMP * (K > 0.5 ? 0.42 : 1.0) * (pi ? 0.0 : (li ? 0.26 : 1.0));   // la nave e i pezzi piccoli sono piu' lisci e puliti
+float amp = AMP * (K > 0.5 ? 0.42 : 1.0) * (pi || li ? 0.0 : 1.0);   // levigato: niente cubetti in dentro (sui soffitti sembravano pezzi mancanti): facce pulite
 float so = li ? 0.76 : 0.42;   // quanti cubetti stanno a filo: levigato, tre su quattro
 if (w < 1e-7) { return float4(n, 1); }
 float3 p1 = ddx(P), p2 = ddy(P);
@@ -155,18 +155,18 @@ float forza = lerp(0.55, 1.0, saturate(amp));
 float luce = (1.0 - 0.58 * forza * om * SOLE.w) * (1.0 - 0.56 * forza * buio) * (fianco ? lerp(1.0, 0.68, vicino) : 1.0);
 luce *= 1.0 + 0.17 * vicino * amp;   // in media resta la stessa luce del muro liscio di lontano: niente stacco
 luce *= lerp(1.0, (fianco ? 1.0 : lerp(pi ? 1.04 : (li ? 0.985 : 0.86), 1.04, solco)) / lerp(pi ? 1.04 : (li ? 0.97 : 0.50), 1.04, solco), vicino);
-float vic = 1.0 - smoothstep(0.10, 0.34, w); float rr = li ? 0.26 : 0.13, tondo = pi ? 0.0 : (li ? 0.10 : 0.8), storto = pi ? 0.0 : (li ? 0.015 : 0.16);
+float vic = 1.0 - smoothstep(0.10, 0.34, w); float rr = li ? 0.26 : 0.13, tondo = pi ? 0.0 : (li ? 0.05 : 0.8), storto = pi ? 0.0 : (li ? 0.012 : 0.16);
 float2 sm = smoothstep(1.0 - rr, 1.0, f) - smoothstep(1.0 - rr, 1.0, 1.0 - f);
 float2 st = float2(HH(cas + 5.0), HH(cas + 23.0)) - 0.5;
 if (li)
 {   // levigato: lo spigolo tondo e il filo d'ombra stanno sul BLOCCO intero (quattro cubetti), i cubetti dentro sono il suo disegno.
     // i pezzi piccoli (armi, mobili) non hanno blocchi: solo un accenno su ogni cubetto
     float lb = AMP < 0.5 ? 1.0 : (K > 0.5 ? 8.0 : 4.0), wb = w / lb; float2 fb = frac(pos / lb);
-    float vb = 1.0 - smoothstep(0.05, 0.22, wb), ra = AMP < 0.5 ? 0.22 : 0.075;
+    float vb = 1.0 - smoothstep(0.05, 0.22, wb), ra = AMP < 0.5 ? 0.22 : 0.09;
     float2 sb = smoothstep(1.0 - ra, 1.0, fb) - smoothstep(1.0 - ra, 1.0, 1.0 - fb);
-    n = normalize(n + (tx * sb.x + ty * sb.y) * (AMP < 0.5 ? 0.26 : 0.55) * vb);
+    n = normalize(n + (tx * sb.x + ty * sb.y) * (AMP < 0.5 ? 0.20 : 0.20) * vb);   // (gli spigoli veri, che sporgono, li taglia Terra/EyeVoxelWorld.cpp: qui resta un accenno fra blocco e blocco)
     float2 db = min(fb, 1.0 - fb);
-    luce *= lerp(1.0, lerp(AMP < 0.5 ? 0.90 : 0.80, 1.02, smoothstep(0.0, 0.018 + wb * 0.9, min(db.x, db.y))), vb);
+    luce *= lerp(1.0, lerp(AMP < 0.5 ? 0.93 : 0.90, 1.01, smoothstep(0.0, 0.018 + wb * 0.9, min(db.x, db.y))), vb);
 }
 float3 nn = fianco ? normalize(lato.x * tx + lato.y * ty + 0.22 * n) : normalize(n + (tx * sm.x + ty * sm.y) * tondo * vic + (tx * st.x + ty * st.y) * storto * vic);
 // lo spigolo che guarda in su prende la luce del cielo anche all'ombra

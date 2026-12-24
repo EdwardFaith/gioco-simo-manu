@@ -9,6 +9,8 @@
 # Come funziona: la superficie del modello si riempie di punti fitti, ogni punto colora il cubetto in cui cade, il vuoto
 # dentro si chiude, i colori si riducono a una tavolozza (come la pixel art) e le facce uguali vicine diventano una sola:
 # i cubetti si vedono lo stesso, perche' la griglia la disegna il materiale (UV2 = posto della faccia, in cubetti).
+# LE COSE TONDE (24-12): ruote, aureole, anelli, canne, cannoni, cupole e palle sono tonde DAVVERO. I pezzi che girano attorno a un
+# asse si riconoscono da soli (tondi()) e nelle due grane vicine restano lisci, con la luce che gira; da lontano tornano cubetti.
 # Ogni modello esce in 4 grane: da vicino il cubetto piccolo, poi il doppio, il quadruplo, l'ottuplo (_L1, _L2, _L3).
 import bpy, sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,8 +18,9 @@ import numpy as np
 
 # la grana da vicino, in centimetri, per famiglia (il primo inizio di nome che combacia)
 GRANA = [(("O_Cerchio",), 2.0), (("AN_", "AO_", "AV_", "FPN_", "FPO_", "FPV_", "Martello", "Saldatore"), 1.25),
-         (("CAN_", "CAR_", "VOL_", "NAV_", "INT_"), 5.0), (("GUN_", "ROB_", "CAS_"), 10.0), (("INC_",), 25.0)]
+         (("CAN_", "CAR_", "VOL_", "NAV_", "INT_"), 5.0), (("ARR_",), 4.0), (("GUN_", "ROB_", "CAS_"), 10.0), (("INC_",), 25.0)]
 TAVOLOZZA = 30
+TONDI = True
 VECCHIO = not hasattr(bpy.types.Mesh, "shade_flat")   # (Claude di Simo) Blender 3.3: colori a 8 bit (gli stessi numeri), nomi diversi
 
 
@@ -73,6 +76,52 @@ def punti(T, A, passo):
             P.append(np.einsum("ps,tsk->tpk", B, T[g]).reshape(-1, 3)); Q.append(np.einsum("ps,tsk->tpk", B, A[g]).reshape(-1, 7))
             W.append(np.repeat(area[g] / len(B) + 1e-6, len(B)))
     return np.concatenate(P), np.concatenate(Q), np.concatenate(W)
+
+
+def pezzi(T):
+    """Ogni triangolo a che pezzo appartiene (pezzi staccati), e i punti saldati."""
+    u, inv = np.unique(np.round(T.reshape(-1, 3) / 0.02).astype(np.int64), axis=0, return_inverse=True)
+    F = inv.reshape(-1, 3); par = np.arange(len(u))
+    while True:
+        m = np.minimum(np.minimum(par[F[:, 0]], par[F[:, 1]]), par[F[:, 2]]); old = par.copy()
+        for c in range(3): np.minimum.at(par, F[:, c], m)
+        par = par[par]
+        if (par == old).all(): break
+    return par[F[:, 0]], u * 0.02, F
+
+
+def gira(V, minimo):
+    """Il pezzo e' una figura che gira attorno a un asse? (ruota, tubo, anello, cono, palla: i punti stanno su cerchi)"""
+    C = V - V.mean(0); assi = np.linalg.eigh(C.T @ C)[1]
+    for A in list(np.eye(3)) + [assi[:, i] for i in range(3)]:
+        t = np.cross(A, [0, 0, 1.0] if abs(A[2]) < 0.9 else [1.0, 0, 0]); t /= np.linalg.norm(t); b = np.cross(A, t)
+        x, y, h = V @ t, V @ b, V @ A
+        r = np.hypot(x - (x.max() + x.min()) / 2, y - (y.max() + y.min()) / 2); R = r.max()
+        if R < minimo: continue
+        tol = max(R * 0.02, 0.05)
+        _, inv, n = np.unique(np.stack([np.round(r / tol), np.round(h / tol)], 1), axis=0, return_inverse=True, return_counts=True)
+        if ((n[inv.reshape(-1)] >= 10) | (r < tol)).mean() > 0.9: return True
+    return False
+
+
+def tondi(T, g):
+    """Quali triangoli fanno parte di cose tonde (abbastanza grandi da vedersi), e la loro normale morbida per ogni angolo."""
+    k, U, F = pezzi(T); si = np.zeros(len(T), bool)
+    for p in np.unique(k):
+        f = np.nonzero(k == p)[0]
+        if len(f) < 24: continue
+        V = U[np.unique(F[f])]
+        if gira(V, 1.1 * g): si[f] = True
+    N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); a = np.linalg.norm(N, axis=1); n = N / np.maximum(a, 1e-12)[:, None]
+    # la luce gira dove l'angolo fra due facce e' dolce (sotto i 50 gradi); lo spigolo vero resta spigolo
+    out = np.repeat(n[:, None], 3, 1); att = {}
+    for i in np.nonzero(si)[0]:
+        for c in range(3): att.setdefault(F[i, c], []).append(i)
+    for i in np.nonzero(si)[0]:
+        for c in range(3):
+            j = np.array(att[F[i, c]]); j = j[n[j] @ n[i] > 0.64]; s = (N[j]).sum(0); L = np.linalg.norm(s)
+            if L > 1e-9: out[i, c] = s / L
+    return si, out
 
 
 def riempi(P, Q, W, s):
@@ -152,6 +201,33 @@ def facce(lo, pieno, su, col, s, n_col=TAVOLOZZA):
     return np.array(V_), np.array(U_), np.array(C_)
 
 
+def con_tondi(o, T, A, N):
+    """Aggiunge al modello a cubetti i pezzi tondi, lisci: stessi colori, niente disegno dei cubetti (UV2 ferma a mezzo)."""
+    n0 = len(o.data.polygons); n = len(T); me = bpy.data.meshes.new("tondi"); P = T.reshape(-1, 3) * (0.01, -0.01, 0.01)
+    me.vertices.add(n * 3); me.vertices.foreach_set("co", P.ravel()); me.loops.add(n * 3); me.loops.foreach_set("vertex_index", np.arange(n * 3))
+    me.polygons.add(n); me.polygons.foreach_set("loop_start", np.arange(n) * 3)
+    if VECCHIO: me.polygons.foreach_set("loop_total", np.full(n, 3))
+    me.update(calc_edges=True); c = A.reshape(-1, 7)
+    col = me.vertex_colors.new(name="Col") if VECCHIO else me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER'); col.data.foreach_set("color", np.clip(c[:, :4], 0, 1).astype(np.float32).ravel())
+    for nm, uv in (("UVMap", c[:, 4:6]), ("UV1", np.stack([c[:, 6], np.zeros(len(c))], 1)), ("UV2", np.full((len(c), 2), 0.5))):
+        me.uv_layers.new(name=nm).data.foreach_set("uv", uv.astype(np.float32).ravel())
+    me.attributes.new("Gira", 'FLOAT_VECTOR', 'CORNER').data.foreach_set("vector", (N.reshape(-1, 3) * (1, -1, 1)).astype(np.float32).ravel())   # viaggia con gli angoli
+    t = bpy.data.objects.new("tondi", me); bpy.context.scene.collection.objects.link(t)
+    if n0 == 0: o.data = me; me.name = o.name; bpy.data.objects.remove(t)
+    else:
+        for x in list(bpy.context.selected_objects): x.select_set(False)
+        o.select_set(True); t.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.join(); me = o.data
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3]); bm.to_mesh(me); bm.free()
+    # le normali: le facce dei cubetti la loro, i tondi quelle morbide (girate come la faccia)
+    pn = np.zeros(len(me.polygons) * 3); me.polygons.foreach_get("normal", pn); pn = np.repeat(pn.reshape(-1, 3), 3, 0)
+    L = np.zeros(len(me.loops) * 3); me.attributes["Gira"].data.foreach_get("vector", L); L = L.reshape(-1, 3)
+    piatte = (np.abs(L).sum(1) < 0.1); L = np.where(piatte[:, None], pn, L * np.where((L * pn).sum(1) < 0, -1.0, 1.0)[:, None])
+    me.attributes.remove(me.attributes["Gira"])
+    if VECCHIO: me.use_auto_smooth = True
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool)); me.normals_split_custom_set(L.tolist())
+
+
 def oggetto(nome, F, U, C):
     n = len(F); P = F.reshape(-1, 3) * (0.01, -0.01, 0.01)
     me = bpy.data.meshes.new(nome)
@@ -173,12 +249,15 @@ def cubetti(path, livelli=4):
     nome = os.path.splitext(os.path.basename(path))[0]; nome = nome if nome.startswith("SM_") else "SM_" + nome; g = grana(nome[3:] if nome.startswith("SM_") else nome)
     T, A = leggi(path)
     P, Q, W = punti(T, A, g * 0.45)
+    si, N = tondi(T, g) if TONDI else (np.zeros(len(T), bool), None)
     out = []
     for l in range(livelli):
-        s = g * 2 ** l
-        F, U, C = facce(*riempi(P, Q, W, s), s, max(8, TAVOLOZZA - 7 * l))
+        s = g * 2 ** l; liscio = l < 2 and si.any()
+        if liscio and si.all(): F, U, C = np.zeros((0, 4, 3)), np.zeros((0, 4, 2)), np.zeros((0, 7))
+        else: F, U, C = facce(*riempi(*(punti(T[~si], A[~si], g * 0.45) if liscio else (P, Q, W)), s), s, max(8, TAVOLOZZA - 7 * l))
         out.append(oggetto(nome + ("_L%d" % l if l else ""), F, U, C))
-        print("CUBETTI %-22s grana %5.2f cm  %6d facce (%6d triangoli)" % (out[-1].name, s, len(F), len(F) * 2), flush=True)
+        if liscio: con_tondi(out[-1], T[si], A[si], N[si])
+        print("CUBETTI %-22s grana %5.2f cm  %6d facce (%6d triangoli) + %d tondi" % (out[-1].name, s, len(F), len(F) * 2, si.sum() if liscio else 0), flush=True)
     return out
 
 

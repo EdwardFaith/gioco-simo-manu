@@ -25,14 +25,18 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 {
 	const FName Key(Name);
 	if (const int32* Found = Ids.Find(Key)) { return *Found; }
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
+	// (Claude di Manu) -EyeVeri: la prova dei modelli lisci con le texture vere (Tools/materiale_vero.py)
+	static const bool bTrue = FParse::Param(FCommandLine::Get(), TEXT("EyeVeri"));
+	UStaticMesh* Mesh = bTrue ? LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Lisci/SM_%s.SM_%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	const bool bSmooth = Mesh != nullptr;
+	if (!Mesh) { Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name)); }
 	if (!Mesh)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("EyeBodies: manca SM_%s"), Name);
 		Ids.Add(Key, -1);
 		return -1;
 	}
-	UMaterialInterface* Mat = EyeAssets::Material(TEXT("M_Corpo"));
+	UMaterialInterface* Mat = EyeAssets::Material(bSmooth ? TEXT("M_CorpoVero") : TEXT("M_Corpo"));
 	const int32 Id = Groups.Num() / NumLod;
 	const int32 Lods = FMath::Max(1, Mesh->GetNumLODs());
 	for (int32 l = 0; l < NumLod; ++l)

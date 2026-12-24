@@ -182,17 +182,17 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const FString Who = H.Owner >= 0 ? FString::Printf(TEXT("DEI %s%s"), SideName(H.Owner), H.Owner == Mine ? TEXT(" (VOSTRA)") : TEXT("")) : FString(TEXT("CONTESA"));
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
 		if (bOrders) Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
-		// (Claude di Manu) L'ASSEDIO A FASI (Terra/EyeRisiko.cpp): quattro caselle, quella di adesso accesa, e cosa fare
+		// (Claude di Manu) L'ASSEDIO A FASI (Terra/EyeRisiko.cpp): tre caselle, quella di adesso accesa, e cosa fare
 		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
 		if (H.bRound && H.RoundLeft > 0.f && H.Attacker >= 0 && H.Phase > 0)
 		{
 			const int32 Sec = FMath::CeilToInt(H.RoundLeft);
 			const FLinearColor AC = SideColor(H.Attacker);
-			const float GW = (PW - 40.f * U) / 4.f;
-			for (int32 k = 1; k <= 4; ++k)
+			const float GW = (PW - 40.f * U) / 3.f;
+			for (int32 k = 1; k <= 3; ++k)
 			{
 				const float SX = CX - PW * 0.5f + 20.f * U + (k - 1) * GW;
-				const float Full = k < H.Phase ? 1.f : (k > H.Phase ? 0.f : (k == 4 ? H.Flag / 100.f : H.PhaseDone / FMath::Max(1.f, (float)H.PhaseTotal)));
+				const float Full = k < H.Phase ? 1.f : (k > H.Phase ? 0.f : (k == 3 ? H.Flag / 100.f : H.PhaseDone / FMath::Max(1.f, (float)H.PhaseTotal)));
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), SX, BY, GW - 6.f * U, 9.f * U);
 				DrawRect(k == H.Phase ? AC : AC * 0.6f, SX, BY, (GW - 6.f * U) * FMath::Clamp(Full, 0.f, 1.f), 9.f * U);
 				Text(FString::Printf(TEXT("%d %s"), k, PhaseName(k)), SX, BY + 12.f * U, k == H.Phase ? FLinearColor::White : WDim, 0.44f * U);
@@ -201,10 +201,9 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			FString Todo;
 			switch (H.Phase)
 			{
-			case 1: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("SPEGNETE I GENERATORI") : TEXT("DIFENDETE I GENERATORI, SPENTI"), H.PhaseDone, H.PhaseTotal); break;
-			case 2: Todo = bAtt ? TEXT("SPEGNETE IL GENERATORE DEL PALAZZO: CADE LO SCUDO DELLA CITTA'") : TEXT("DIFENDETE IL GENERATORE DEL PALAZZO"); break;
-			case 3: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("DISTRUGGETE LE CASERME") : TEXT("DIFENDETE LE CASERME, PERSE"), H.PhaseDone, H.PhaseTotal); break;
-			default: Todo = FString::Printf(TEXT("%s: %d%%"), bAtt ? TEXT("ALZATE LA BANDIERA NELLA PIAZZA DEL PALAZZO") : TEXT("TUTTI AL PALAZZO, LA LORO BANDIERA SALE"), H.Flag); break;
+			case 1: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("PRENDETE LE CASERME UNA PER VOLTA") : TEXT("DIFENDETE LE CASERME, PERSE"), H.PhaseDone, H.PhaseTotal); break;
+			case 2: Todo = bAtt ? TEXT("SPEGNETE IL GENERATORE DEL PALAZZO") : TEXT("DIFENDETE IL GENERATORE DEL PALAZZO"); break;
+			default: Todo = FString::Printf(TEXT("%s: %d%%"), bAtt ? TEXT("ENTRATE NEL PALAZZO E PRENDETELO") : TEXT("TUTTI AL PALAZZO, LO STANNO PRENDENDO"), H.Flag); break;
 			}
 			if (!bAtt && H.Governor != Mine) { Todo = FString::Printf(TEXT("I %s ASSEDIANO I %s"), SideName(H.Attacker), SideName(H.Governor)); }
 			Text(FString::Printf(TEXT("%d:%02d   %s"), Sec / 60, Sec % 60, *Todo), CX, BY + 31.f * U, WGold, 0.52f * U, true);
@@ -226,7 +225,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			for (const FEyeWarHudPoint& Pt : H.Points)
 			{
 				if (Pt.HP > 0) { ++Up[FMath::Clamp(Pt.Owner, 0, 3)]; }
-				else if (Pt.Builder >= 0) { ++Sites; }
+				else if (Pt.Builder >= 0 && Pt.Build > 0.f) { ++Sites; }
 				else { ++Ruins; }
 			}
 			FString Bt = TEXT("CASERME:");
@@ -266,13 +265,17 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				DrawRect(C, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.HP / 100.f, 6.f * U);
 				// (Claude di Manu) lo scudo: acceso (col generatore) o giu'
 				const FLinearColor ShC(0.35f, 0.65f, 1.f);
-				const bool bCityUp = !H.bCut && H.Points.Num() > 0 && H.Points[0].Gen > 0 && H.Points[0].HP > 0;
-				if (Pt.Kind == EPointKind::Government && H.Phase == 4 && H.RoundLeft > 0.f) { Text(H.Attacker == Mine ? TEXT("ALZATE QUI LA BANDIERA") : TEXT("DIFENDETE LA PIAZZA"), Sc.X, Sc.Y + 9.f * U, WGold, 0.4f * U, true); }
-				else if (H.bCut) { Text(TEXT("ACCERCHIATA: SCUDO SPENTO"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
-				else if (Pt.Gen > 0) { Text(Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : (Pt.Kind == EPointKind::Government && H.Phase < 2 ? TEXT("PRIMA I GENERATORI DELLE ALTRE CASERME") : TEXT("SCUDO ACCESO: COLPISCI IL GENERATORE")), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
-				else if (bCityUp && Pt.Owner == H.Governor) { Text(TEXT("PROTETTA DALLO SCUDO DELLA CITTA'"), Sc.X, Sc.Y + 9.f * U, ShC, 0.4f * U, true); }
-				else if (Pt.GenRepair > 0) { Text(FString::Printf(TEXT("SCUDO GIU' - OPERAI AL GENERATORE %d%%"), Pt.GenRepair), Sc.X, Sc.Y + 9.f * U, WGold, 0.4f * U, true); }
-				else { Text(Pt.Owner == Mine ? TEXT("SCUDO GIU': MANDA GLI OPERAI (RUOTA)") : TEXT("SCUDO GIU': ORA SI PUO' DISTRUGGERE"), Sc.X, Sc.Y + 9.f * U, FLinearColor(1.f, 0.4f, 0.2f), 0.4f * U, true); }
+				const FLinearColor Warn(1.f, 0.4f, 0.2f);
+				const bool bLocked = Pt.Kind == EPointKind::Government && Pt.Owner != Mine && H.Phase < 2;
+				FString St;
+				FLinearColor Sc2 = Warn;
+				if (Pt.Capper >= 0 && Pt.Progress > 0) { St = FString::Printf(TEXT("%s %d%%"), Pt.Capper == Mine ? TEXT("LA STATE PRENDENDO") : TEXT("LA STANNO PRENDENDO"), FMath::RoundToInt(Pt.Progress * 100.f)); Sc2 = SideColor(Pt.Capper); }
+				else if (bLocked && Pt.Gen > 0) { St = TEXT("IL PALAZZO VIENE DOPO LE CASERME"); Sc2 = ShC; }
+				else if (H.bCut) { St = TEXT("ACCERCHIATA: SCUDO SPENTO"); }
+				else if (Pt.Gen > 0) { St = Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : TEXT("SCUDO ACCESO: SPEGNI IL GENERATORE"); Sc2 = ShC; }
+				else if (Pt.GenRepair > 0) { St = FString::Printf(TEXT("SCUDO GIU' - OPERAI AL GENERATORE %d%%"), Pt.GenRepair); Sc2 = WGold; }
+				else { St = Pt.Owner == Mine ? TEXT("SCUDO GIU': CHIAMA GLI OPERAI (F7)") : TEXT("SCUDO GIU': ENTRA NEL RETTANGOLO"); }
+				Text(St, Sc.X, Sc.Y + 9.f * U, Sc2, 0.4f * U, true);
 				// il segno sul generatore (vicino)
 				if (Pt.Gen > 0 && Pt.Dist < 16000.f)
 				{
@@ -285,7 +288,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 					}
 				}
 			}
-			else if (Pt.Builder >= 0)
+			else if (Pt.Builder >= 0 && Pt.Build > 0.f)
 			{
 				const FLinearColor BC = SideColor(Pt.Builder);
 				Text(FString::Printf(TEXT("CANTIERE DEI %s  %d%%"), SideName(Pt.Builder), FMath::RoundToInt(Pt.Build * 100.f)), Sc.X, Sc.Y - 16.f * U, BC, 0.46f * U, true);
@@ -294,8 +297,9 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			}
 			else
 			{
-				Text(FString::Printf(TEXT("ROVINE: %s"), *Pt.Name), Sc.X, Sc.Y - 16.f * U, WDim, 0.46f * U, true);
-				Text(TEXT("MANDA GLI OPERAI (RUOTA)"), Sc.X, Sc.Y, WGold, 0.42f * U, true);
+				const bool bTaking = Pt.Capper >= 0 && Pt.Progress > 0;
+				Text(FString::Printf(TEXT("RASA AL SUOLO: %s  %dm"), *Pt.Name, FMath::RoundToInt(Pt.Dist / 100.f)), Sc.X, Sc.Y - 16.f * U, C, 0.46f * U, true);
+				Text(bTaking ? FString::Printf(TEXT("%s %d%%"), Pt.Capper == Mine ? TEXT("LA STATE PRENDENDO") : TEXT("LA STANNO PRENDENDO"), FMath::RoundToInt(Pt.Progress * 100.f)) : FString(Pt.Owner == Mine ? TEXT("CHIAMA GLI OPERAI (F7)") : TEXT("ENTRA NEL RETTANGOLO")), Sc.X, Sc.Y, bTaking ? SideColor(Pt.Capper) : WGold, 0.42f * U, true);
 			}
 		}
 		// le truppe
@@ -314,6 +318,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		}
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
+	DrawRectangle(P);   // (Claude di Manu) dentro un rettangolo: la conquista o il cantiere (Terra/EyeBarracksZone.cpp)
 	const bool bGuide = !bOrders && DrawSiegeGuide(P);   // (Claude di Manu) in una citta' nemica: come si prende (Terra/EyeSiegeGuide.cpp)
 	if (!bGuide && (bCity || War->GetMySquads() > 0))
 	{

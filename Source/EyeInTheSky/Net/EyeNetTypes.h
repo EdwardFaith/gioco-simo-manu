@@ -222,7 +222,10 @@ struct FEyeNetFront
 	/** Chi lo sta conquistando (-1 nessuno; 0..2 fazioni, 3 predoni) e quanto (0..100). */
 	UPROPERTY() int8 Capper = -1;
 	UPROPERTY() uint8 Progress = 0;
-	/** Quanti ci sono attorno alla bandiera, per parte (lo schermo). */
+	/** (Claude di Manu) Il cantiere degli operai: di chi (-1 nessuno ci lavora) e quanto e' alto (0..100). */
+	UPROPERTY() int8 Builder = -1;
+	UPROPERTY() uint8 Build = 0;
+	/** Quanti ci sono dentro il rettangolo, per parte (lo schermo). */
 	UPROPERTY() uint8 Count0 = 0;
 	UPROPERTY() uint8 Count1 = 0;
 	UPROPERTY() uint8 Count2 = 0;

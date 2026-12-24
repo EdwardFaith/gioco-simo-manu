@@ -96,6 +96,9 @@ public:
 
 	/** Un blocco e' cambiato qui (chiamato dal mondo voxel). */
 	void OnLocalVoxel(const FIntVector& V, uint8 Type);
+	/** (Claude di Manu) Chi ospita: la caserma attorno a V e' stata riscritta (Mark: AEyeVoxelWorld::BaseMark + stato). I blocchi
+	 *  cambiati li' dentro prima non contano piu'. Half: mezza larghezza (voxel). */
+	void OnBaseMark(const FIntVector& V, uint8 Mark, int32 Half);
 	/** Esplosione qui: gli altri la vedono e sentono (i danni li fa chi l'ha causata). */
 	void OnLocalBoom(const FVector& Center, float Radius);
 	/** Sul server: blocchi arrivati da un giocatore. */
