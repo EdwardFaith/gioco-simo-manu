@@ -56,6 +56,7 @@ public:
 	static void ApplyGraphics(int32 Level);
 	/** (Claude di Simo) le OPZIONI salvate: volume (0..1), sensibilita' del mouse (x), campo visivo (gradi). Apply le mette in funzione. */
 	static float GetVolume();
+	static float GetMusic();
 	static float GetMouseSens();
 	static float GetFov();
 	static void ApplyOptions();

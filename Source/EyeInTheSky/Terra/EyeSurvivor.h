@@ -196,6 +196,8 @@ public:
 	const FEyeGun& GetGunAt(int32 i) const { return Guns[FMath::Clamp(i, 0, NumGuns - 1)]; }
 	float GetAimAlpha() const { return AimAlpha; }
 	bool IsDead() const { return bDead; }
+	/** (Claude di Simo) da quanti secondi non ti colpiscono. */
+	float SinceHurt() const { return Time - LastHurt; }
 	bool IsReady() const { return bWorldReady; }
 	const FEyeGun& GetGun() const { return Guns[Current]; }
 	int32 GetGunIndex() const { return Current; }

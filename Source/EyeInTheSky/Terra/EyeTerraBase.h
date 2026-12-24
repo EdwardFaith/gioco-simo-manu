@@ -216,6 +216,8 @@ public:
 	// --- IL VELIERO DELLE STELLE (Terra/EyeShipVoyage.cpp) ---
 	/** L'energia stellare (0..100): le vele la raccolgono, la spinta e il salto la spendono. */
 	float GetEnergy() const { return Energy; }
+	/** (Claude di Simo) la luce che prendono le vele (0 ombra, 1 come sulla Terra di giorno). */
+	float GetSailLight() const { return SailLight; }
 	/** Il salto oltre la luce: carica (0..1, J tenuto), in corso, verso quale pianeta. */
 	float GetWarpCharge() const { return WarpCharge; }
 	bool IsWarping() const { return WarpTime >= 0.f; }
@@ -316,6 +318,7 @@ private:
 	
 	/** Nello spazio guardi un pianeta: J tenuto e' il salto (non l'ipervelocita'). */
 	bool WarpAimed() const;
+	float SailLight = 1.f;
 	float Energy = 100.f;   // FACILE: si parte col pieno
 	float WarpCharge = 0.f;
 	float WarpTime = -1.f;

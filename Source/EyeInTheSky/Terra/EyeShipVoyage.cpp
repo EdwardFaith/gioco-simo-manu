@@ -20,6 +20,9 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeRain.h"
+#include "Terra/EyeTerraSky.h"
+#include "UnrealClient.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraGen.h"
@@ -98,7 +101,34 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	const float A = AEyeTerraSpace::SpaceAlpha(this);
 	// le vele si aprono dopo il distacco; raccolgono la luce delle stelle
 	SailOpen = FMath::FInterpTo(SailOpen, LaunchTime > 3.f ? 1.f : 0.f, Dt, 1.2f);
-	Energy = FMath::Min(100.f, Energy + Dt * (0.6f + 4.f * A) * SailOpen);
+	// (Claude di Simo) solo se l'Occhio le illumina: dietro un pianeta, di notte o sotto la pioggia resta un filo
+	float Lit = AEyeTerraSpace::StarLight(this);
+	if (const AEyeRain* Rain = A < 0.2f ? AEyeRain::Get(this) : nullptr) { Lit *= 1.f - 0.75f * FMath::Clamp(Rain->GetRain(), 0.f, 1.f); }
+	SailLight = FMath::FInterpTo(SailLight, Lit, Dt, 2.f);
+	Energy = FMath::Min(100.f, Energy + Dt * (0.15f + (0.8f + 5.f * A) * SailLight) * SailOpen);
+
+	static const bool bTell = FParse::Param(FCommandLine::Get(), TEXT("EyeVeleTest"));   // le prove: la luce e l'energia ogni 2 secondi
+	if (bTell && FMath::Fmod(Time, 2.f) < Dt)
+	{
+		const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+		UE_LOG(LogTemp, Display, TEXT("EyeVeleTest: luce %.2f (pioggia compresa %.2f), energia %.1f, spazio %.2f, altezza dell'Occhio %.2f"), AEyeTerraSpace::StarLight(this), SailLight, Energy, A, Sky ? Sky->GetSunDir().Z : 0.f);
+	}
+	static const bool bEmpty = FParse::Param(FCommandLine::Get(), TEXT("EyeVeleVuote"));
+	static bool bDrained = false;
+	static const bool bLand = FParse::Param(FCommandLine::Get(), TEXT("EyeVeleNotte"));   // la notte appena staccati da terra
+	if (bLand && A < 0.1f) { if (AEyeTerraSky* Sk = AEyeTerraSky::Get(this)) { Sk->SetTimeOfDay(0.75f); } }
+	if (bEmpty && !bDrained && A > 0.9f) { bDrained = true; Energy = 5.f; }
+	static bool bNight = false;   // poi la notte: la nave finisce nell'ombra del pianeta
+	static float NightFor = 0.f;
+	if (bEmpty && bDrained && !bNight && Energy > 50.f) { bNight = true; Energy = 20.f; }
+	if (bNight)
+	{
+		if (AEyeTerraSky* Sk = AEyeTerraSky::Get(this)) { Sk->SetTimeOfDay(0.75f); }
+		const float Was = NightFor;
+		NightFor += Dt;
+		if (Was < 8.f && NightFor >= 8.f) { FScreenshotRequest::RequestScreenshot(TEXT("Vele_ombra.png"), true, false); }
+		if (NightFor > 12.f) { UE_LOG(LogTemp, Display, TEXT("EyeVeleTest: FINE")); FPlatformMisc::RequestExit(false); NightFor = -1000.f; }
+	}
 
 	// GAME FEEL: la vista si allarga con la velocita' e nel salto (l'inclinazione della nave la fa UpdateFlight)
 	float Kick = FMath::Min(14.f, ShipVel.Size() / 2500.f) + WarpCharge * 6.f;
@@ -396,7 +426,7 @@ void AEyeTerraBase::UpdateSails(float Dt)
 		const float Belly = (0.25f + 0.75f * SailOpen) * (0.75f + 0.25f * FMath::Min(1.f, Speed / 6000.f)) + Flutter;
 		M->SetRelativeScale3D(FVector(1.2f * FMath::Max(0.1f, Belly), B.X / 100.f, B.Y / 100.f * FMath::Max(0.12f, SailOpen)));
 		// la luce: d'oro mentre raccolgono (piu' forte nello spazio), bianca nel salto
-		const float Glow = WarpTime >= 0.f ? 2.5f : (0.05f + 0.45f * A * SailOpen + WarpCharge * 1.5f);
+		const float Glow = WarpTime >= 0.f ? 2.5f : (0.04f + (0.08f + 0.5f * A) * SailOpen * SailLight + WarpCharge * 1.5f);
 		// (Claude di Simo) il colore della fazione: rosso sangue (Seguaci), oro (Fedeli), verde ragnatela (Fnord)
 		static const FLinearColor FacSail[3] = { FLinearColor(0.9f, 0.12f, 0.08f), FLinearColor(1.f, 0.82f, 0.4f), FLinearColor(0.35f, 1.f, 0.4f) };
 		const FLinearColor C = WarpTime >= 0.f ? FLinearColor(0.75f, 0.85f, 1.f) : FacSail[SailFac];

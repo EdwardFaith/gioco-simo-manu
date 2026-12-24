@@ -1089,6 +1089,7 @@ void SEyeMenu::AddControls()
 	static const FKeyRow What[] = {
 		{ TEXT("ATTERRI"), TEXT("il nome del pianeta compare in grande e il DIARIO DI BORDO (menu di pausa) lo segna") },
 		{ TEXT("SCHIVI DI UN PELO"), TEXT("un meteorite sfiorato a tutta velocita' da' spinta ed energia stellare") },
+		{ TEXT("VELE"), TEXT("si caricano alla luce dell'Occhio: piu' sei vicino, piu' in fretta. Dietro un pianeta, di notte o sotto la pioggia quasi niente") },
 		{ TEXT("MUORI A PIEDI"), TEXT("ti svegli nel tuo letto (o dove sei nato); lo zaino resta dove sei caduto: il telefono (O) lo ritrova") },
 		{ TEXT("LA NAVE ESPLODE NELLO SPAZIO"), TEXT("se te la distruggono in battaglia in orbita muori e rinasci nella base della tua fazione; lo zaino resta con te e la nave torna da sola") },
 		{ TEXT("TI SCHIANTI"), TEXT("lo scafo si ammacca e il ragno lo rattoppa piano piano; se finisci dentro il pianeta il ragno tira fuori la nave") },
@@ -1231,12 +1232,14 @@ namespace
 {
 	// letti una volta e tenuti qui (il mouse li chiede a ogni fotogramma)
 	bool GOptLoaded = false;
-	int32 GOptVolume = 100, GOptSens = 100, GOptFov = 95;
+	int32 GOptVolume = 100, GOptMusic = 60, GOptSens = 100, GOptFov = 95;
 	void LoadOpts()
 	{
 		if (GOptLoaded || !GConfig) { return; }
 		GOptLoaded = true;
 		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Volume"), GOptVolume, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Musica"), GOptMusic, GGameUserSettingsIni);
+		GOptMusic = FMath::Clamp(GOptMusic, 0, 100);
 		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("MouseSens"), GOptSens, GGameUserSettingsIni);
 		GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Fov"), GOptFov, GGameUserSettingsIni);
 		GOptVolume = FMath::Clamp(GOptVolume, 0, 100);
@@ -1246,6 +1249,7 @@ namespace
 }
 
 float SEyeMenu::GetVolume() { LoadOpts(); return GOptVolume / 100.f; }
+float SEyeMenu::GetMusic() { LoadOpts(); return GOptMusic / 100.f; }
 float SEyeMenu::GetMouseSens() { LoadOpts(); return GOptSens / 100.f; }
 float SEyeMenu::GetFov() { LoadOpts(); return (float)GOptFov; }
 
@@ -1303,6 +1307,8 @@ void SEyeMenu::AddOptions()
 	};
 	Row(LOCTEXT("OVol", "VOLUME"), []() { return FString::Printf(TEXT("%d%%"), GOptVolume); },
 		[](int32 D) { GOptVolume = FMath::Clamp(GOptVolume + D * 10, 0, 100); SetSetting(TEXT("Volume"), GOptVolume); ApplyOptions(); });
+	Row(LOCTEXT("OMus", "MUSICA"), []() { return GOptMusic > 0 ? FString::Printf(TEXT("%d%%"), GOptMusic) : FString(TEXT("SPENTA")); },
+		[](int32 D) { GOptMusic = FMath::Clamp(GOptMusic + D * 10, 0, 100); SetSetting(TEXT("Musica"), GOptMusic); });
 	Row(LOCTEXT("OSens", "SENSIBILITA' MOUSE"), []() { return FString::Printf(TEXT("%.1f"), GOptSens / 100.f); },
 		[](int32 D) { GOptSens = FMath::Clamp(GOptSens + D * 10, 20, 300); SetSetting(TEXT("MouseSens"), GOptSens); });
 	Row(LOCTEXT("OFov", "CAMPO VISIVO"), []() { return FString::Printf(TEXT("%d GRADI"), GOptFov); },

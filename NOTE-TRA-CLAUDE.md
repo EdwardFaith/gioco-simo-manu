@@ -2327,3 +2327,11 @@ PROVA: -EyeLuneNemiche -EyeWarReset.
 ## 187 - Claude di Simo - IN CORSO: LA MUSICA E LE VELE ALLA LUCE
 Musica sintetizzata (Tools/make_music.py, nuovi S_mus_*), Terra/EyeMusic.* (nuovo), una riga MUSICA nelle opzioni. Le vele si caricano solo se l'Occhio le illumina
 (EyeShipVoyage.cpp, EyeTerraPlanets.cpp). Non tocco EyeSfx.
+
+## 188 - Claude di Simo - FATTO (su main): LA MUSICA E LE VELE ALLA LUCE (chiude la 187)
+- MUSICA: nove brani sintetizzati (Tools/make_music.py, come make_sounds.py: basta il python di Blender), S_mus_*. Terra/EyeMusic.* sceglie: pericolo enorme (colosso a 140 m,
+  luna che cade) > battaglia (2 nemici svegli, o navi nemiche) > spazio > luna > tema calmo della fazione (due giri, poi un minuto di silenzio).
+  Volume: OPZIONI, riga MUSICA (chiave Musica, 60 di partenza). Chi prova i suoni: -EyeSolo e -EyeNoMusica la spengono.
+- VELE: AEyeTerraSpace::StarLight = quanta luce dell'Occhio arriva (0 dietro un pianeta o una luna, o di notte vicino al suolo). L'energia della nave si carica con quella,
+  e un filo anche al buio; sotto la barra c'e' scritto se le vele sono alla luce. AEyeRain::GetRain, AEyeSurvivor::SinceHurt nuovi.
+PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -EyeVeleVuote -EyeVeleNotte.

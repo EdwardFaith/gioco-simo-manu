@@ -148,6 +148,12 @@ float AEyeTerraSpace::VoyageSeconds(int32 From, int32 To) const
 	return FMath::Clamp(8.f + 22.f * (float)FMath::Sqrt(Dist / 3.6e8), 8.f, 30.f);
 }
 
+float AEyeTerraSpace::StarLight(const UObject* Ctx)
+{
+	const AEyeTerraSpace* S = Get(Ctx);
+	return S ? S->StarLit : 1.f;
+}
+
 float AEyeTerraSpace::EyeScale(const UObject* Ctx)
 {
 	const AEyeTerraSpace* S = Get(Ctx);
@@ -337,6 +343,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		// fuori dal sistema (le fasce oltre l'ultimo pianeta): solo stelle e l'Occhio piccolo, lontano
 		HideAll();
 		EyeScaleNow = 0.3f;
+		StarLit = 0.45f;
 	}
 	else
 	{
@@ -383,6 +390,40 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		CamSys = B + ToSys(Off, S, W);
 		const double StarDist = CamSys.Size();
 		EyeScaleNow = (float)FMath::Clamp(Planet(0).OrbitRadius / FMath::Max(StarDist, 1.0), 0.2, 2.2);
+
+		// (Claude di Simo) LA LUCE PER LE VELE: la linea fra qui e l'Occhio passa dentro un pianeta o una luna? (sul bordo c'e' penombra)
+		{
+			const FVector3d HereC = CamSys - ToSys(Off, S, W);
+			auto LitAt = [&](const FVector3d& From)
+			{
+			const double Far = From.Size();
+			const FVector3d To = -From / FMath::Max(Far, 1.0);
+			double Lit = 1.0;
+			for (int32 k = 0; k < Ids.Num(); ++k)
+			{
+				if (IsMoonGone(k)) { continue; }
+				const double R = Ids[k].Y < 0 ? PlanetRadius(Ids[k].X) : MoonRadius(Ids[k].X, Ids[k].Y);
+				const FVector3d C = k == Here && !bTrip ? HereC : (Ids[k].Y < 0 ? SystemPos(Ids[k].X, Days) : MoonPos(Ids[k].X, Ids[k].Y, Days));
+				const FVector3d V = C - From;
+				const double Along = V.Dot(To);
+				if (Along <= 0.0 || Along >= Far) { continue; }
+				const double Miss = (V - To * Along).Size();
+				Lit = FMath::Min(Lit, FMath::SmoothStep(R * 0.985, R * 1.015, Miss));
+			}
+			return Lit;
+			};
+			// vicino al suolo conta anche l'ora: di notte l'Occhio dorme (nello spazio non c'e' notte, c'e' l'ombra dei pianeti)
+			const float Day = Sky ? FMath::Lerp(FMath::Clamp(Sky->GetDaylight(), 0.f, 1.f), 1.f, FMath::Clamp(A * 1.5f, 0.f, 1.f)) : 1.f;
+			StarLit = (float)(LitAt(CamSys) * FMath::Clamp((double)EyeScaleNow, 0.45, 1.8)) * Day;
+			static const bool bTell = FParse::Param(FCommandLine::Get(), TEXT("EyeVeleTest"));
+			static bool bTold = false;
+			if (bTell && !bTold && A > 0.9f)
+			{
+				bTold = true;
+				const double R = PlanetRadius(Here);
+				UE_LOG(LogTemp, Display, TEXT("EyeVeleTest: davanti al pianeta %.2f, dietro %.2f, sul bordo %.2f, di lato %.2f"), LitAt(HereC + S[0] * R * 1.2), LitAt(HereC - S[0] * R * 1.2), LitAt(HereC - S[0] * R * 1.2 + S[1] * R), LitAt(HereC + S[1] * R * 1.2));
+			}
+		}
 
 		const bool bShow = A > 0.05f || bOrbitNow || bVoyage;
 		float BestAng = 1e9f;

@@ -124,6 +124,9 @@ public:
 	// --- IL SISTEMA DELL'OCCHIO ---
 	/** Quanto e' grande l'Occhio adesso rispetto a come si vede da Terra (piu' vicino = piu' grande). */
 	static float EyeScale(const UObject* Ctx);
+	/** (Claude di Simo) quanta luce dell'Occhio arriva qui: 0 in ombra (notte, dietro un pianeta), 1 alla distanza della Terra, di piu' vicino. */
+	static float StarLight(const UObject* Ctx);
+	float StarLit = 1.f;
 	/** In viaggio fra due pianeti (lontano dal pianeta di sotto: niente nuvole ne' mondo). */
 	bool IsVoyaging() const { return bVoyage; }
 	/** Dove sei nel sistema (uu, l'Occhio nell'origine) e da quale pianeta stai guardando. */

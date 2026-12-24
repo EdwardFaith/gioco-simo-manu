@@ -1513,6 +1513,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.6f), BX + BW * 0.3f, BY - 3.f * U, 2.f * U, 18.f * U);   // il segno del salto (30)
 		DrawIco(this, EIco::Bolt, BX - 30.f * U, BY - 5.f * U, 21.f * U, EC);   // (Claude di Simo) l'energia stellare: il fulmine e il numero
 		Text(FString::Printf(TEXT("%d"), FMath::FloorToInt(SB->GetEnergy())), BX + BW + 10.f * U, BY - 6.f * U, EC, 0.5f * U);
+		// (Claude di Simo) le vele sono alla luce?
+		if (!SB->IsWarping() && SB->GetEnergy() < 99.5f)
+		{
+			const float Lt = SB->GetSailLight();
+			Text(Lt > 1.25f ? TEXT("VELE IN PIENA LUCE") : Lt > 0.3f ? TEXT("VELE ALLA LUCE") : TEXT("VELE IN OMBRA: CERCA L'OCCHIO"), BX + BW + 52.f * U, BY - 5.f * U, Lt > 0.3f ? EC : FLinearColor(0.55f, 0.65f, 0.85f), 0.45f * U);
+		}
 		// il salto: la carica (J tenuto) e il tunnel
 		if (SB->GetWarpCharge() > 0.f || SB->IsWarping())
 		{

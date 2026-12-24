@@ -26,6 +26,8 @@ public:
 
 	/** Quanto accende il cielo il lampo di adesso (0..1). */
 	float GetFlash() const { return Flash; }
+	/** (Claude di Simo) quanto piove adesso (0..1). */
+	float GetRain() const { return Rain; }
 
 private:
 	struct FDrop { FVector P = FVector::ZeroVector; float Floor = 0.f; float Wait = 0.f; float Splash = -1.f; float Len = 60.f; };

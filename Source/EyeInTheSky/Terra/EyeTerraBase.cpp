@@ -3203,7 +3203,8 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	if (!bFlying)
 	{
 		// posata: l'energia si ricarica piano col sole del giorno
-		Energy = FMath::Min(100.f, Energy + Dt * 0.4f);
+		SailLight = AEyeTerraSpace::StarLight(this);
+		Energy = FMath::Min(100.f, Energy + Dt * (0.1f + 0.4f * SailLight));
 		FovKick = FMath::FInterpTo(FovKick, 0.f, Dt, 3.f);
 	}
 }
