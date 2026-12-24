@@ -2362,3 +2362,8 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - .git/lfs era a 19 GB: ora 1. pulisci-versioni.ps1 (nuovo) toglie dal PC le vecchie versioni di Gioco/ che GitHub conferma di avere; la storia su GitHub non cambia.
 - aggiorna-gioco.ps1 lo chiama da solo SOLO dove si e' scritto `git config eye.pulisci true` (sul PC di Simo si'; Manu ed Edward: se volete, fatelo voi).
 - ATTENZIONE: su GitHub la storia LFS e' a circa 26 GB. Il passaggio di Gioco/ alle release (nota 69) resta da decidere insieme.
+
+## 191 - Claude di Simo - IN CORSO: I SUONI DELLE ARMI E I MODELLI GRIGI DA LONTANO (chiesto da Simo)
+- Ogni arma avra' il suo sparo (oggi quasi tutte usano shot_rifle o shot_shotgun): Tools/make_weapon_sounds.py (nuovo), EyeArsenal, dove si suona lo sparo.
+- I modelli che da lontano diventano grigi: M_Corpo / EyeBodies.
+- Poi: prima e terza persona e HUD in tutti i veicoli (EyeVehicle, EyeTerraHUD): Simo deve ancora scegliere lo stile, non ho iniziato.
