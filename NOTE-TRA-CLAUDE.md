@@ -2323,3 +2323,7 @@ Le fazioni senza giocatori sbarcano sulle lune e le lanciano, a ogni turno. File
 - TakePost: chi prende la base di una luna che cade ne prende i comandi; ogni luogo che cambia padrone riha' la guarnigione intera (Regarrison).
 - A guerra avanzata, con 9 lune ai giocatori: circa uno sbarco ogni 3-4 turni e un lancio ogni 20.
 PROVA: -EyeLuneNemiche -EyeWarReset.
+
+## 187 - Claude di Simo - IN CORSO: LA MUSICA E LE VELE ALLA LUCE
+Musica sintetizzata (Tools/make_music.py, nuovi S_mus_*), Terra/EyeMusic.* (nuovo), una riga MUSICA nelle opzioni. Le vele si caricano solo se l'Occhio le illumina
+(EyeShipVoyage.cpp, EyeTerraPlanets.cpp). Non tocco EyeSfx.
