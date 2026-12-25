@@ -151,3 +151,15 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - VELO: la REGINA DELL'ALVEARE (22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
 - GRAN BANDA: la MANTA DEL CIELO, l'unica che vola. Picchiata, pioggia di spore che lasciano nubi, poi si posa 8 secondi a riprendere fiato. Senza un'ala cade e non si rialza. Punto debole: la sacca accesa sotto la pancia, gli occhi.
 - MANCANO: le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.
+
+## GLI OBIETTIVI UNICI (2026-12-25, Terra/EyePrizes.*, Terra/EyeTerraGenPrize.cpp)
+- Uno su ogni pianeta di battaglia, a 1-3 km dal centro, segnato sulla mappa. Si prende in tre passi: tre comandi attorno alla costruzione, otto secondi
+  ciascuno coi nemici lontani; ogni comando chiama un'ondata di difensori; accesi tutti e via gli ultimi nemici, e' della fazione.
+- RUGGINE, la Fabbrica Perduta: carri a meta' prezzo e munizioni ai giocatori a ogni turno.
+- GRAN BANDA, le Torri di Gas: +60 risorse a turno e l'hangar.
+- GELO, i Cristalli di Energia: l'energia dei poteri torna quasi al doppio della velocita'.
+- VELO, il Porto dei Rifornimenti: +90 risorse a turno e l'ospedale.
+- BRACE, il Cuore del Vulcano: le armi dei giocatori fanno il 20% di danno in piu'.
+- SELVA, il Tempio dell'Occhio: ogni minuto mostra i nemici per 10 secondi, e il radar.
+- ABISSO, il Risveglio: +120 armate a turno, e a ogni turno colpisce una citta' nemica di Abisso.
+- Le fazioni senza giocatori ogni tanto prendono quelli liberi: li' i difensori sono i loro soldati.

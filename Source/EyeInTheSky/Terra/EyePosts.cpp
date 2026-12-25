@@ -9,6 +9,7 @@
 // Decide chi ospita; lo stato arriva a tutti.
 #include "Terra/EyePosts.h"
 #include "Terra/EyeMoons.h"
+#include "Terra/EyePrizes.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
@@ -74,6 +75,7 @@ EyePosts::EKind EyePosts::KindOf(EPlace T)
 	case EPlace::BanditOutpost: case EPlace::BanditFort: case EPlace::CivilOutpost: return Camp;
 	case EPlace::Skyscraper: case EPlace::Monolith: case EPlace::CelestialBase: return Tower;
 	case EPlace::MoonBase: return Moon;   // (Claude di Simo) la base di una luna
+	case EPlace::Prize: return Prize;   // (Claude di Simo) l'obiettivo unico del pianeta
 	default: return None;
 	}
 }
@@ -119,6 +121,15 @@ void AEyeWar::TakePost(FEyeNetConquest& S, const FPlace& P, int32 Side, bool bHi
 		UE_LOG(LogTemp, Display, TEXT("EyePosts: luna %s ai %s"), *Planet(Body).Name, EyeConquest::SideName(Side));
 		return;
 	}
+	if (X->Kind == EyePosts::Prize)
+	{
+		X->City = -1;
+		X->Lit = 0;
+		if (AEyeTerraPlaces* Pls = AEyeTerraPlaces::Get(this)) { Pls->Regarrison(P.Id); }
+		Announce(FString::Printf(TEXT("%s E' DEI %s: %s"), EyePrizes::Title(P.BaseIndex), EyeConquest::SideName(Side), EyePrizes::GiftText(P.BaseIndex)));
+		UE_LOG(LogTemp, Display, TEXT("EyePosts: %s ai %s"), EyePrizes::Title(P.BaseIndex), EyeConquest::SideName(Side));
+		return;
+	}
 	const FString Where = EyeConquest::Get(this)->Cities.IsValidIndex(X->City) ? EyeConquest::Get(this)->Cities[X->City].Name : FString();
 	Announce(FString::Printf(TEXT("%s %s: %s%s"), PlaceName(P.Type), bHired ? TEXT("ASSOLDATO") : TEXT("CONQUISTATO"), EyeConquest::SideName(Side),
 		X->Kind == EyePosts::Camp ? *FString::Printf(TEXT(", +%d ARMATE A TURNO"), MenPerCamp) : *FString::Printf(TEXT(", IL CANNONE GUARDA %s"), *Where)));
@@ -135,11 +146,13 @@ void AEyeWar::UpdatePosts(FEyeNetConquest& S, float Dt)
 {
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
+	UpdatePrizes(S, All, Dt);   // (Claude di Simo) gli obiettivi dei pianeti si prendono in tre passi (Terra/EyePrizes.cpp)
 	TSet<int64> Busy;
 	for (AEyeSurvivor* Me : All)
 	{
 		FPlace P;
 		if (!Me || Me->IsDead() || !PlaceHere(this, Me->GetActorLocation(), P)) { continue; }
+		if (P.Type == EPlace::Prize) { continue; }
 		const int32 F = Me->GetFaction();
 		if (EyePosts::OwnerOf(this, P.Id) == F || Busy.Contains((int64)P.Id)) { continue; }
 		Busy.Add((int64)P.Id);
@@ -150,7 +163,7 @@ void AEyeWar::UpdatePosts(FEyeNetConquest& S, float Dt)
 		X->Progress = (uint8)FMath::Min(100, X->Progress + FMath::CeilToInt(100.f * Dt / TakeTime));
 		if (X->Progress >= 100) { TakePost(S, P, F, false); }
 	}
-	for (FEyeNetPost& X : S.Posts) { if (X.Capper != 255 && !Busy.Contains(X.Id)) { X.Progress = X.Progress > 10 ? X.Progress - 10 : 0; if (X.Progress == 0) { X.Capper = 255; } } }
+	for (FEyeNetPost& X : S.Posts) { if (X.Capper != 255 && X.Kind != EyePosts::Prize && !Busy.Contains(X.Id)) { X.Progress = X.Progress > 10 ? X.Progress - 10 : 0; if (X.Progress == 0) { X.Capper = 255; } } }
 	S.Posts.RemoveAll([](const FEyeNetPost& X) { return X.Owner > 2 && X.Capper == 255; });
 }
 
@@ -277,6 +290,7 @@ static bool MakePanel(const AEyeSurvivor* Me, FString& Title, FString& Line, flo
 	const int32 Body = EyeMoons::BodyOfPlace(P.Id);
 	if (Body >= 0) { Title = EyeMoons::TitleOf(Body); }
 	Progress = X && X->Capper < 3 ? X->Progress / 100.f : -1.f;
+	if (P.Type == EPlace::Prize) { Title = EyePrizes::Title(P.BaseIndex); EyePrizes::Panel(Me, P, Line, Progress); return true; }
 	if (Owner == F && Body >= 0) { Line = FString::Printf(TEXT("VOSTRA: %s. AL QUADRO, IN MEZZO ALLA BASE, SI GUIDA"), *EyeMoons::GiftText(Body)); return true; }
 	if (Owner == F) { Line = KindOf(P.Type) == Camp ? FString::Printf(TEXT("VOSTRO: +%d ARMATE A TURNO"), MenPerCamp) : FString(TEXT("VOSTRO: IL CANNONE SPARA A OGNI TURNO")); return true; }
 	const int32 N = HostilesAt(Me->GetWorld(), P, F);

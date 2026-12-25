@@ -45,6 +45,7 @@
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyePosts.h"
+#include "Terra/EyePrizes.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeSpaceStation.h"
@@ -80,6 +81,7 @@ namespace
 		case EPlace::Front: return FLinearColor(0.95f, 0.35f, 0.2f);
 		case EPlace::WarBase: return FLinearColor(0.9f, 0.9f, 0.9f);
 		case EPlace::MoonBase: return FLinearColor(1.f, 0.85f, 0.4f);
+		case EPlace::Prize: return FLinearColor(1.f, 0.55f, 0.1f);
 		default: return FLinearColor::White;
 		}
 	}
@@ -119,6 +121,7 @@ namespace
 		case EPlace::Front: return TEXT("F");
 		case EPlace::WarBase: return TEXT("B");
 		case EPlace::MoonBase: return TEXT("L");
+		case EPlace::Prize: return TEXT("!");
 		default: return TEXT("?");
 		}
 	}
@@ -761,6 +764,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 					}
 				}
 			}
+		}
+		{
+			TArray<EyePrizes::FMark> PzM;
+			EyePrizes::Marks(P, PzM);   // (Claude di Simo) l'obiettivo del pianeta e i suoi comandi
+			for (const EyePrizes::FMark& M : PzM) { DrawMarker(P, M.At, M.Label, M.Color); }
 		}
 		DrawPin(P);
 		// RETE: il nome sopra gli altri giocatori (rosso se morti)
@@ -2394,7 +2402,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 			// (Claude di Manu) gli avamposti e le torri conquistati: col colore della fazione, e piu' grandi
 			const int32 Own = EyePosts::OwnerOf(this, Pl.Id);
 			const FLinearColor C = Own >= 0 ? EyeConquest::SideColor(Own) : PlaceColor(Pl.Type) * (Places->IsAngry(Pl.Id) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor::White);
-			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString(), Own >= 0 ? 6.f : 4.f);
+			Mark(AEyeTerraPlaces::PlaceLocation(Pl), C, Pl.Type == EPlace::Prize ? FString(EyePrizes::Title(Pl.BaseIndex)) : (Places->IsVisited(Pl.Id) ? FString(PlaceName(Pl.Type)) : FString()), Pl.Type == EPlace::Prize ? 8.f : (Own >= 0 ? 6.f : 4.f));
 		}
 	}
 	// (Manu) LA GUERRA GALATTICA: le citta' e i loro punti, col colore di chi li tiene

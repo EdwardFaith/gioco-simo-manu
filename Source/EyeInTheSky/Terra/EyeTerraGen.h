@@ -296,6 +296,7 @@ namespace EyeTerra
 		Front,           // FRONTE DI TRINCEA: due linee di trincee una davanti all'altra, la battaglia campale
 		WarBase,         // (Edward) BASE DA CONQUISTARE (tipo PlanetSide): una ogni WarCell, collegate alle vicine; Faction = chi la tiene all'inizio
 		MoonBase,        // (Claude di Simo) LA BASE DELLA LUNA: una per luna, al centro; chi la prende tiene la luna (Terra/EyeMoons)
+		Prize,           // (Claude di Simo) L'OBIETTIVO UNICO DEL PIANETA: uno su ogni pianeta di battaglia; BaseIndex = quale (Terra/EyePrizes)
 		Num
 	};
 	EYEINTHESKY_API const TCHAR* PlaceName(EPlace P);
@@ -316,6 +317,13 @@ namespace EyeTerra
 		uint8 Faction = 0;
 		uint8 BaseIndex = 0;
 	};
+
+	/** (Claude di Simo) L'obiettivo di un pianeta: quale (EyePrizes::EPrize), -1 se non ne ha; e i suoi tre comandi (voxel dal centro). */
+	inline int32 PrizeIndex(int32 Pl)
+	{
+		switch (Pl) { case 1: return 0; case 2: return 1; case 4: return 2; case 5: return 3; case 6: return 4; case 7: return 5; case 9: return 6; default: return -1; }
+	}
+	inline FIntPoint PrizeNode(int32 K) { return K == 0 ? FIntPoint(0, 34) : (K == 1 ? FIntPoint(-29, -17) : FIntPoint(29, -17)); }
 
 	/** (Claude di Simo) UNA LUNA CADUTA: dove ha colpito il pianeta (voxel del mondo) e quale luna era. Le stesse per tutti (le dice chi ospita). */
 	struct FMoonImpact
@@ -343,6 +351,8 @@ namespace EyeTerra
 		FColumnSample SampleNow(int32 X, int32 Y) const;
 		/** (Claude di Simo) La base di una luna (Body = SystemCount..BodyCount-1). */
 		static FPlace MoonBaseOf(int32 Body);
+		/** (Claude di Simo) L'obiettivo unico del pianeta (Terra/EyePrizes); false se non ne ha. */
+		bool PrizeOf(int32 PlanetIndex, FPlace& Out) const;
 		/** La citta' piu' vicina (se esiste) che tocca questo punto. */
 		bool FindCity(int32 X, int32 Y, FCity& Out) const;
 		/** Il palazzo del lotto che contiene (X,Y), se c'e'. */

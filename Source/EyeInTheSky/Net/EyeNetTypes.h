@@ -319,6 +319,8 @@ struct FEyeNetPost
 	UPROPERTY() uint8 Owner = 255;
 	UPROPERTY() uint8 Capper = 255;
 	UPROPERTY() uint8 Progress = 0;
+	/** (Claude di Simo) gli obiettivi dei pianeti: i comandi gia' accesi da Capper (tre bit). */
+	UPROPERTY() uint8 Lit = 0;
 };
 
 /** (Claude di Simo) UNA LUNA CADUTA (Terra/EyeMoons.cpp): quale, e dove (voxel dal centro del suo pianeta). */

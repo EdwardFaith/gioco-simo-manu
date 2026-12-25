@@ -2457,3 +2457,9 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Un luogo grande e unico su ognuno dei sette pianeti di battaglia: Fabbrica Perduta (Ruggine), Torri di Gas (Gran Banda), Cristalli (Gelo), Porto dei
   rifornimenti (Velo), Cuore del Vulcano (Brace), Tempio dell'Occhio (Selva), Il Risveglio (Abisso). Si prende come le basi delle lune e da' un bonus.
 - File nuovi: Terra/EyePrizes.*, Terra/EyeTerraGenPrize.cpp. Tocco poco: EPlace (un tipo nuovo in fondo), PlacesNear, EyePosts, EyeRisiko (bonus), EyeTerraPlaces (guarnigione), HUD (icona).
+
+## 203 - Claude di Simo - FATTO (su main): GLI OBIETTIVI UNICI DEI SETTE PIANETI DI BATTAGLIA (chiude la 202)
+- Che cosa sono e che cosa danno: in fondo a PIANETI.md. Luogo: EPlace::Prize, `FGenerator::PrizeOf(pianeta)`; costruzioni in EyeTerraGenPrize.cpp.
+- Stato: FEyeNetPost con Kind `EyePosts::Prize` e il campo nuovo `Lit` (i tre comandi). Premi: bit 20..26 di Perks, `EyePrizes::Has(Ctx, Fazione, Premio)`.
+- In PlacesNear attorno all'obiettivo non nascono altri luoghi (tranne basi e forti). Serve la stessa versione del gioco a tutti e due i giocatori.
+- Provati tutti e sette da soli (-EyePremiTest -EyePremio=0..6) e il Tempio in due (-EyePremiDuo su tutti e due: chi entra prende, chi ospita guarda).

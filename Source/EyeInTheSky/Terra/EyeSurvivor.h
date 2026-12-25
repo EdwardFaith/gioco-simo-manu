@@ -319,6 +319,7 @@ public:
 	float GetShieldTime() const { return ShieldTime; }
 	float GetCastFlash() const { return CastFlash; }
 	float GetEyeVision() const { return EyeVision; }
+	void SeeThrough(float Seconds) { EyeVision = FMath::Max(EyeVision, Seconds); }   // (Claude di Simo) il Tempio dell'Occhio
 	bool IsTorchOn() const { return bTorchOn; }
 	/** Si puo' fabbricare? Ritorna "" se si', altrimenti perche' no. */
 	FString CraftProblem(int32 Recipe) const;

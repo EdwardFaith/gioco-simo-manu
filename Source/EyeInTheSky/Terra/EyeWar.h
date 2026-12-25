@@ -325,6 +325,10 @@ private:
 	bool bRaidOut = false;
 	int32 LastAiFall = -100;
 	void UpdatePosts(FEyeNetConquest& S, float Dt);
+	// (Claude di Simo) gli obiettivi unici dei pianeti (Terra/EyePrizes.cpp)
+	void UpdatePrizes(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& All, float Dt);
+	void PrizeWave(const EyeTerra::FPlace& P, int32 Node, int32 Count, int32 Lord);
+	void PrizeTurn(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& All);
 	void FireTowers(FEyeNetConquest& S);
 	void UpdateGuardian(const FEyeNetConquest& S);
 	/** L'ultimo turno in cui un gigante ha fatto la guardia a ogni citta'. */
