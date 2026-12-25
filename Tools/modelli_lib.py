@@ -13,6 +13,11 @@ from mathutils import Vector, noise
 from mathutils.bvhtree import BVHTree
 
 PI = math.pi
+FINEZZA = [1.0]   # (Claude di Simo) quanto sono fitte palle, tubi, cilindri e piastre (Tools/soldati_blender.py mette 1.6)
+
+
+def fitto(n):
+    return max(n, int(round(n * FINEZZA[0])))
 
 
 def V(*a):
@@ -169,7 +174,7 @@ def loft(p, mat, path, rad, ref=(1, 0, 0), seg=16, exp=2.0, disp=None, shade=Non
 def tube(p, mat, pts, r1, r2=None, seg=8, n=None, ridges=0, depth=0.15):
     """Cavi, vene, tubi."""
     r2 = r1 if r2 is None else r2
-    n = n or max(3, len(pts) * 5)
+    seg = fitto(seg); n = fitto(n or max(3, len(pts) * 5))
     P = spline(pts, n)
     r = np.linspace(r1, r2, n)
     if ridges:
@@ -180,7 +185,7 @@ def tube(p, mat, pts, r1, r2=None, seg=8, n=None, ridges=0, depth=0.15):
 
 def cyl(p, mat, a, b, r1, r2=None, seg=16, bevel=0.12):
     """Un cilindro con gli spigoli smussati."""
-    a, b = V(*a), V(*b)
+    a, b = V(*a), V(*b); seg = fitto(seg)
     r2 = r1 if r2 is None else r2
     L = np.linalg.norm(b - a)
     e = min(bevel * max(r1, r2), L * 0.3) / max(L, 1e-6)
@@ -209,7 +214,7 @@ def muscle(p, mat, a, b, ra, rb, ref=(1, 0, 0), fib=7, depth=0.10, bend=(0, 0, 0
 
 def ball(p, mat, c, r, R=None, seg=20, ring=12, disp=None, exp=2.0):
     """Un ellissoide (exp > 2: piu' squadrato). disp(dir) -> quanto gonfia."""
-    c = V(*c); r = V(*np.broadcast_to(r, 3))
+    c = V(*c); r = V(*np.broadcast_to(r, 3)); seg, ring = fitto(seg), fitto(ring)
     vs, F = [V(0, 0, 1)], []
     for i in range(1, ring):
         el = PI * i / ring
@@ -293,7 +298,7 @@ def ring_tube(p, mat, pts, r, seg=6):
 
 def shell(p, mat, c, r, az, el, thick=1.0, trim=None, trim_r=0.6, nu=14, nv=10, R=None, lo=None, hi=None, puff=0.0, exp=2.0, shade=None):
     """Una piastra curva presa da un ellissoide: az, el = angoli (gradi) da..a; lo(s), hi(s) spostano il bordo sotto/sopra (gradi), s da -1 a 1."""
-    c = V(*c); r = V(*np.broadcast_to(r, 3))
+    c = V(*c); r = V(*np.broadcast_to(r, 3)); nu, nv = fitto(nu), fitto(nv)
     R = np.eye(3) if R is None else np.asarray(R)
 
     def fn(u, w):
@@ -504,6 +509,23 @@ def finish(p, ao_rays=20, ao_dist=14.0, ground=None):
 # ----------------------------------------------------------------------
 # L'USCITA
 # ----------------------------------------------------------------------
+B33 = bpy.app.version < (3, 4, 0)   # (Claude di Simo) questi script vanno anche con Blender 3.3
+
+
+def liscio33(me, sharp):
+    """Liscio, con gli spigoli vivi oltre 'sharp' gradi (Blender 3.3 non ha set_sharp_from_angle)."""
+    n = len(me.polygons)
+    me.polygons.foreach_set("use_smooth", np.ones(n, bool))
+    N = np.zeros(n * 3, np.float32); me.polygons.foreach_get("normal", N); N = N.reshape(-1, 3)
+    lp = np.zeros(len(me.loops), np.int32); me.loops.foreach_get("edge_index", lp)
+    tot = np.zeros(n, np.int32); me.polygons.foreach_get("loop_total", tot); pf = np.repeat(np.arange(n), tot)
+    o = np.argsort(lp, kind="stable"); e, f = lp[o], pf[o]
+    due = np.flatnonzero(e[1:] == e[:-1]); viv = np.zeros(len(me.edges), bool)
+    viv[e[due]] = (N[f[due]] * N[f[due + 1]]).sum(1) < math.cos(math.radians(sharp))
+    me.edges.foreach_set("use_edge_sharp", viv)
+    me.use_auto_smooth = True; me.auto_smooth_angle = math.pi
+
+
 def to_object(p, name, sharp=38.0):
     """Il Pezzo come oggetto di Blender (in metri, Y opposta), coi colori e le due UV."""
     P = p.pos() * V(0.01, -0.01, 0.01)
@@ -513,14 +535,16 @@ def to_object(p, name, sharp=38.0):
     C = np.vstack(p.c); D = np.vstack(p.d)
     li = np.zeros(len(me.loops), dtype=np.int32)
     me.loops.foreach_get("vertex_index", li)
-    col = me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER')
     buf = np.concatenate([np.sqrt(np.clip(C, 0, 1)), D[:, 0:1]], 1)[li]
+    col = me.vertex_colors.new(name="Col") if B33 else me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER')
     col.data.foreach_set("color", buf.astype(np.float32).ravel())
     for nm, a, b in (("UVMap", D[:, 1], D[:, 2]), ("UV1", D[:, 3], np.zeros(len(D)))):
         uv = me.uv_layers.new(name=nm)
         uv.data.foreach_set("uv", np.stack([a, b], 1)[li].astype(np.float32).ravel())
-    me.shade_smooth()
-    me.set_sharp_from_angle(angle=math.radians(sharp))
+    if B33: liscio33(me, sharp)
+    else:
+        me.shade_smooth()
+        me.set_sharp_from_angle(angle=math.radians(sharp))
     o = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(o)
     return o
@@ -533,7 +557,7 @@ def export_fbx(objs, folder):
         o.select_set(True)
         bpy.context.view_layer.objects.active = o
         bpy.ops.export_scene.fbx(filepath=os.path.join(folder, o.name + ".fbx"), use_selection=True, object_types={'MESH'},
-                                 mesh_smooth_type='FACE', colors_type='LINEAR', use_triangles=True, add_leaf_bones=False, bake_anim=False,
+                                 mesh_smooth_type='FACE', **({} if B33 else {"colors_type": 'LINEAR'}), use_triangles=True, add_leaf_bones=False, bake_anim=False,
                                  axis_forward='-Z', axis_up='Y', global_scale=1.0, apply_unit_scale=True, apply_scale_options='FBX_SCALE_NONE')
 
 
@@ -548,13 +572,14 @@ def preview_material():
     out = nt.nodes.new("ShaderNodeOutputMaterial"); bs = nt.nodes.new("ShaderNodeBsdfPrincipled")
     at = nt.nodes.new("ShaderNodeVertexColor"); at.layer_name = "Col"
     sq = nt.nodes.new("ShaderNodeVectorMath"); sq.operation = 'MULTIPLY'
-    nt.links.new(at.outputs["Color"], sq.inputs[0]); nt.links.new(at.outputs["Color"], sq.inputs[1])
+    if B33: sq.inputs[1].default_value = (1, 1, 1)   # i colori a byte arrivano gia' schiariti: il quadrato e' gia' fatto
+    nt.links.new(at.outputs["Color"], sq.inputs[0]); B33 or nt.links.new(at.outputs["Color"], sq.inputs[1])
     uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "UVMap"
     sp = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(uv.outputs[0], sp.inputs[0])
     nt.links.new(sq.outputs[0], bs.inputs["Base Color"])
     nt.links.new(sp.outputs[0], bs.inputs["Roughness"]); nt.links.new(sp.outputs[1], bs.inputs["Metallic"])
-    nt.links.new(sq.outputs[0], bs.inputs["Emission Color"])
+    nt.links.new(sq.outputs[0], bs.inputs["Emission" if B33 else "Emission Color"])
     k = nt.nodes.new("ShaderNodeMath"); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 7.0
     nt.links.new(at.outputs["Alpha"], k.inputs[0]); nt.links.new(k.outputs[0], bs.inputs["Emission Strength"])
     nt.links.new(bs.outputs[0], out.inputs[0])
@@ -595,6 +620,6 @@ def photo(path, look, dist, yaw=25.0, pitch=8.0, size=(900, 900), lens=55, sky=(
     sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in engines else engines[0]
     sc.eevee.taa_render_samples = samples
     sc.render.resolution_x, sc.render.resolution_y = size
-    sc.view_settings.view_transform = 'AgX'
+    sc.view_settings.view_transform = 'Filmic' if B33 else 'AgX'
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)

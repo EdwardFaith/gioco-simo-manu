@@ -18,6 +18,10 @@ namespace
 	UMaterialInterface* Whole() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoVero")); return M; }
 	UMaterialInterface* Broken() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoRotto")); return M; }
 
+	// (Claude di Simo) il personaggio dipinto nell'editor (Net/EyeStyle): stesso guscio, coi colori suoi
+	UMaterialInterface* Mine() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoMio")); return M; }
+	UMaterialInterface* MineBroken() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoMioRotto")); return M; }
+
 	float Volume(const FHoles& S)
 	{
 		double V = 0.0;
@@ -40,7 +44,8 @@ namespace EyeCarve
 	{
 		if (!C || !C->IsVisible() || !C->GetStaticMesh() || Radius <= 0.f || C->IsA<UInstancedStaticMeshComponent>()) { return false; }
 		UMaterialInterface* Now = C->GetMaterial(0);
-		if (Now != Whole() && Now != Broken()) { return false; }
+		const bool bMine = Now && (Now == Mine() || Now == MineBroken());
+		if (!bMine && Now != Whole() && Now != Broken()) { return false; }
 		const FTransform T = C->GetComponentTransform();
 		const float Sc = FMath::Max(T.GetScale3D().GetAbsMax(), 0.001f);
 		const FBox B = C->GetStaticMesh()->GetBoundingBox();
@@ -70,7 +75,7 @@ namespace EyeCarve
 		}
 		else { S.H[S.N++] = FVector4(L, R); }
 		C->SetCustomPrimitiveDataVector4(FirstData + k * 4, S.H[k]);
-		if (Now != Broken()) { C->SetMaterial(0, Broken()); }
+		if (UMaterialInterface* Open = bMine ? MineBroken() : Broken(); Now != Open) { C->SetMaterial(0, Open); }
 		if (bEat && Eaten(C) > 0.7f)
 		{
 			// ne resta troppo poco: si sbriciola
@@ -130,5 +135,6 @@ namespace EyeCarve
 		if (!C || !Known.Remove(C)) { return; }
 		for (int32 i = 0; i < NumHoles; ++i) { C->SetCustomPrimitiveDataVector4(FirstData + i * 4, FVector4(0, 0, 0, 0)); }
 		if (C->GetMaterial(0) == Broken()) { C->SetMaterial(0, Whole()); }
+		else if (C->GetMaterial(0) == MineBroken()) { C->SetMaterial(0, Mine()); }
 	}
 }

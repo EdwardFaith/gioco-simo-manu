@@ -88,7 +88,7 @@ AEyeCharPreview* AEyeCharPreview::Ensure(UWorld* World, const FVector& At)
 	return P;
 }
 
-void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor)
+void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor, uint32 InStyle)
 {
 	for (int32 k = 0; k < 4; ++k)
 	{
@@ -105,7 +105,7 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, co
 		const FLinearColor F = EyeFaction::Color(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));
 		Ring->SetCustomPrimitiveDataVector4(0, FVector4(F.R, F.G, F.B, 1.65f));
 	}
-	if (InFaction == Faction && InOutfit == Outfit && InClass == Class && InVisor == Visor && Avatar.IsBuilt())
+	if (InFaction == Faction && InOutfit == Outfit && InClass == Class && InVisor == Visor && InStyle == Style && Avatar.IsBuilt())
 	{
 		return;
 	}
@@ -113,8 +113,9 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, co
 	Outfit = InOutfit;
 	Class = InClass;
 	Visor = InVisor;
+	Style = InStyle;
 	Avatar.Destroy();
-	Avatar.Build(this, Turn, Faction, Outfit, Class, Visor);
+	Avatar.Build(this, Turn, Faction, Outfit, Class, Visor, Style);
 	UE_LOG(LogTemp, Display, TEXT("EyeCharPreview: fazione %d, vestito %d, classe %d"), Faction, Outfit, Class);
 }
 

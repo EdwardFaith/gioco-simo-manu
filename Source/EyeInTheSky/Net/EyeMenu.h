@@ -24,7 +24,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest, Look };
 	/** (Claude di Manu) CAMBIA FAZIONE: la fazione che avevi aprendo la pagina (INDIETRO la rimette). */
 	int32 FactionBeforeChange = -1;
 	/** (Claude di Simo) OPZIONI: volume, mouse, campo visivo, schermo, risoluzione, grafica. */
@@ -46,6 +46,19 @@ private:
 	void AddFactionPicker();
 	/** Il personaggio (fazione, vestito), la classe e l'editor della nave all'inizio: salvati in GameUserSettings. */
 	void AddNewGameSetup();
+	/** (Claude di Simo) L'ASPETTO: una riga per parte (frecce avanti e indietro), le caselle dei colori, A CASO, DI SERIE, GIRA. */
+	void AddLook();
+	/** Le righe si possono scorrere anche dalle prove. */
+	static constexpr int32 LookRows = 12;
+	static int32 LookCount(int32 Row);
+	static int32 LookGet(int32 Row);
+	static void LookSet(int32 Row, int32 Value);
+	static const TCHAR* LookTitle(int32 Row);
+	static const TCHAR* LookName(int32 Row);
+	/** Dal menu di pausa: il personaggio in gioco prende l'aspetto nuovo. */
+	void ApplyLookInGame();
+	bool LookBackSpin = false;   // prove: il personaggio e' girato di schiena
+	static void SetPreviewSpin(UWorld* W, float Add);
 	void AddControls();
 	/** DIARIO DI BORDO: i mondi toccati e le imprese, scritti come un vecchio libro di bordo. */
 	void AddDiary();

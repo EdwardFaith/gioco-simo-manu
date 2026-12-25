@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
+#include "Net/EyeStyle.h"
 
 class AActor;
 class USceneComponent;
@@ -49,7 +50,7 @@ class EYEINTHESKY_API FEyeAvatar
 public:
 	/** Faction: EyeFaction (i Fnord sono insetti alieni, i modelli fatti in Blender: Content/Fnord). */
 	// (Claude di Simo) InOutfit e InClass: l'editor del personaggio. -1 = come prima (solo la fazione).
-	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0, int32 InOutfit = -1, int32 InClass = -1, int32 InVisor = 0);
+	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0, int32 InOutfit = -1, int32 InClass = -1, int32 InVisor = 0, uint32 InStyle = 0);
 	/** Toglie il corpo (per rifarlo con un'altra fazione). */
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
@@ -78,6 +79,11 @@ private:
 	void BuildVisor();
 	/** (Claude di Simo) il segno della fazione (ali, aureola, zampe da ragno...). */
 	void BuildMark();
+	/** (Claude di Simo) L'EDITOR DEL PERSONAGGIO coi pezzi di Tools/aspetto_blender.py: ogni scelta e' un modello vero, per tutte e tre
+	 *  le fazioni. false = mancano i modelli (restano i pezzi vecchi). */
+	bool BuildLook();
+	FEyeStyle Style;
+	bool bLook = false;
 	void BuildHuman();
 	void BuildFnord();
 	// (Claude di Manu) i corpi fatti in Blender (/Game/Modelli): il soldato rosso vero e il Fedele ad anelli d'occhi

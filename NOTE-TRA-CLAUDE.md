@@ -2556,3 +2556,19 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Tocco: Tools/umani_blender.py, soldati_blender.py, fedeli_blender.py, modelli_lib.py (ora vanno anche con Blender 3.3), i pezzi R_/RC_/RO_/P_/PC_/PO_/O_/V_ in Content/Modelli,
   Net/EyeAvatar, EyeCharPreview, EyeCharMenu (pagina personaggio di EyeMenu), l'aspetto in FEyeNetPose, EyeSurvivorFaction (mani). Per favore lasciatemi questi file.
 - Oggi nell'editor le divise non si vedono su nessuna fazione, e su Fedeli e Fnord quasi niente cambia: diventa tutto vero, coi colori e i pezzi scelti dal giocatore. Solo estetica.
+
+## 216 - Claude di Simo - FATTO (su main): SOLDATI PIU' DEFINITI ED EDITOR DEL PERSONAGGIO VERO (chiude la 215)
+- **I soldati delle tre fazioni sono rifatti in Blender** (`Tools/dettaglio.py` nuovo, usato da `soldati_blender.py` e `fedeli_blender.py`): rossi con corazza a
+  piastre, bulloni e casco nuovo; Fedeli con l'oro inciso e piu' occhi; Fnord con la chitina a segmenti, spine e peli. Da vicino circa tre volte i triangoli
+  (busto rosso 42 mila); **da lontano (LOD 1, 2, 3) i triangoli sono quelli di prima**: importando con `EYE_LODTRI=1` li conserva `import_modelli.py`.
+  Predoni e civili NON sono cambiati (qui verrebbero con le maniche strappate: manca il corpo di base che hai tu, Manu).
+- **Editor del personaggio** (menu principale > PERSONAGGIO, NUOVA PARTITA, e PAUSA > PERSONAGGIO): testa, spalle, schiena, vestito, segno, visore, corporatura,
+  disegno, finitura e tre colori da 16 caselle; A CASO, TOGLI TUTTO, GIRA. Prima per Fedeli e Fnord vestito, classe, visore e segno non cambiavano niente.
+  Manu: avevi tolto vestiti e visore ai Fnord "si rivedono dopo": adesso sono modelli fatti per il ragno, Simo ha chiesto che ogni scelta si veda.
+- 85 pezzi nuovi `SM_PG_<R/O/V>_*` (`Tools/aspetto_blender.py`), materiali nuovi `M_CorpoMio` e `M_CorpoMioRotto` (`materiale_vero.py` con `EYE_MIO=1`; dati per pezzo 5..8).
+  Codice: `Net/EyeStyle` (tutto in un numero), `FEyeAvatar::BuildLook`. Nella posa di rete c'e' `Style`: **chi gioca insieme deve avere la stessa versione**.
+- Provato: `-EyeLookTest` prova 279 scelte su 3 fazioni, 0 che non cambiano niente; due partite collegate: l'altro vede pezzi, colori e buchi dei colpi.
+
+## 217 - Claude di Simo - IN CORSO: LE SQUADRE NELLA CONQUISTA (GAME-LOOP.md, punto 18)
+- Squadre da 5 per fazione, richiamo rapido su un punto o un nemico (tasto X a piedi, durante la Conquista), rinascita accanto alla squadra.
+- Tocco: Terra/EyeFrontline*, un file nuovo Terra/EyeSquad, la posa in rete (EyeNetTypes), la lista comandi (Net/EyeMenu), i nomi sopra gli alleati (EyeTerraHUD).

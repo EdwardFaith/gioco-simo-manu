@@ -150,6 +150,8 @@ void AEyeSurvivor::ApplyStartChoices()
 	if (Vz <= 0 && FParse::Param(FCommandLine::Get(), TEXT("nomenu")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNoVisor"))) { Vz = 2; }
 	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
 	{ int32 Mk = 0; GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni); Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1); }   // (Claude di Simo) il segno della fazione
+	{ int32 St = 0; GConfig->GetInt(Section, TEXT("Style"), St, GGameUserSettingsIni); Style = (uint32)St; }
+	FParse::Value(FCommandLine::Get(), TEXT("EyeStyle="), Style);   // prove: un aspetto deciso da riga di comando
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
 }
@@ -177,6 +179,22 @@ bool AEyeSurvivor::SetClass(int32 InClass)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.7f, 1.2f); }
 	SaveLoadout();
 	return true;
+}
+
+void AEyeSurvivor::ReloadLook()
+{
+	if (!GConfig || bRemote) { return; }
+	int32 O = Outfit, Vz = Visor, Mk = Mark, St = (int32)Style;
+	GConfig->GetInt(Section, TEXT("Outfit"), O, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Visor"), Vz, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Style"), St, GGameUserSettingsIni);
+	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
+	OutfitsOwned |= 1u << O;
+	if (O != Outfit) { WearOutfit(O); }
+	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
+	Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1);
+	if ((uint32)St != Style) { Style = (uint32)St; ApplyFactionLook(Faction); }   // mani e gambe in prima persona rifatte coi colori nuovi
 }
 
 void AEyeSurvivor::SetVisor(int32 V)

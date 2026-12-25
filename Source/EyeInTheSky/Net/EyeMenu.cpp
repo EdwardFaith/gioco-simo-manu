@@ -238,7 +238,21 @@ SEyeMenu::~SEyeMenu()
 void SEyeMenu::UpdateMenuCam(float Dt)
 {
 	AEyeTerraController* PC = Owner.Get();
-	if (bPause || !PC || !PC->GetWorld())
+	const bool bLookPage = Page == EPage::Look;
+	if (bPause && PC && PC->GetWorld() && !bLookPage)
+	{
+		// (Claude di Simo) si esce dall'editor aperto in pausa: via la pedana, si torna a guardare con gli occhi del personaggio
+		if (ACameraActor* C = MenuCam.Get())
+		{
+			if (PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); }
+			C->Destroy();
+			MenuCam = nullptr;
+			if (AEyeCharPreview* Old = AEyeCharPreview::Find(PC->GetWorld())) { Old->Destroy(); }
+			if (PC->PlayerCameraManager) { PC->PlayerCameraManager->UpdateCamera(Dt); }
+		}
+		return;
+	}
+	if (!PC || !PC->GetWorld())
 	{
 		return;
 	}
@@ -265,13 +279,13 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 	// EDITOR DEL PERSONAGGIO (Claude di Simo): nelle pagine NUOVA PARTITA e "CHI SEI?" la telecamera guarda
 	// il personaggio intero su una pedana alta nel cielo (fazione, vestito, classe e i 4 poteri scelti qui a sinistra)
 	const bool bPortrait = Page == EPage::Main && !bShip;
-	if (bPortrait || Page == EPage::NewGame || Page == EPage::Conquest || Page == EPage::JoinSetup)
+	if (bPortrait || bLookPage || Page == EPage::NewGame || Page == EPage::Conquest || Page == EPage::JoinSetup)
 	{
 		if (AEyeCharPreview* CP = AEyeCharPreview::Ensure(PC->GetWorld(), Center + FVector(0.f, 0.f, 9000.f)))
 		{
 			int32 Pw[4];
 			GetStartPowers(Pw);
-			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)));
+			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), FMath::Clamp(GetSetting(TEXT("Class"), 1), 0, (int32)EyeClass::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
 			const FVector F = CP->GetFocus();
 			const float Distance = bPortrait ? 465.f + 15.f*FMath::Sin(MenuOrbit*0.05f) : 540.f;
 			const FVector CamPos = F + FVector(Distance, 0.f, bPortrait ? 18.f : 45.f);
@@ -280,6 +294,12 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 			// il personaggio sta a destra dello schermo: a sinistra c'e' il menu
 			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * (bPortrait ? Distance*0.20f : 125.f) - CamPos).Rotation());
 			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
+			if (bPause)
+			{
+				// il mondo e' fermo: pedana e telecamera le muove il menu
+				if (UGameplayStatics::IsGamePaused(PC)) { CP->Tick(Dt); }
+				if (PC->PlayerCameraManager) { PC->PlayerCameraManager->UpdateCamera(Dt); }
+			}
 			return;
 		}
 	}
@@ -406,6 +426,7 @@ void SEyeMenu::ShowPage(EPage P)
 		{
 			Add(Button(LOCTEXT("New0", "NUOVA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
 		}
+		Add(Button(LOCTEXT("LookM", "PERSONAGGIO"), [this]() { ShowPage(EPage::Look); }));
 		Add(Button(LOCTEXT("HangarM", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("MultiM", "MULTIGIOCATORE"), [this]() { ShowPage(EPage::Multi); }));
 		Add(Button(LOCTEXT("KeysM", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
@@ -457,6 +478,13 @@ void SEyeMenu::ShowPage(EPage P)
 			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("ConqHost", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), 0); EyeFrontline::SetWanted(true); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
 		];
 		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(LOCTEXT("BackC", "INDIETRO"), [this]() { ShowPage(EPage::Multi); })];
+		break;
+
+	case EPage::Look:
+		// (Claude di Simo) IL TUO PERSONAGGIO, dal menu principale e dalla pausa: solo l'aspetto
+		Heading(LOCTEXT("LookH", "IL TUO PERSONAGGIO"));
+		AddLook();
+		Add(Button(LOCTEXT("LookOk", "FATTO"), [this]() { ShowPage(bPause ? EPage::Pause : EPage::Main); }));
 		break;
 
 	case EPage::NewGame:
@@ -554,6 +582,7 @@ void SEyeMenu::ShowPage(EPage P)
 	{
 		Heading((Owner.IsValid() && Owner->GetWorld() && Owner->GetWorld()->GetNetMode() == NM_Standalone) ? LOCTEXT("PauseH1", "PAUSA: IL MONDO E' FERMO") : LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
 		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
+		Add(Button(LOCTEXT("LookP", "PERSONAGGIO"), [this]() { ShowPage(EPage::Look); }));
 		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
 		Add(Button(LOCTEXT("PhotoP", "MODALITA' FOTO"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { EyePhoto::Open(Cast<AEyeSurvivor>(P2->GetPawn())); } }));
@@ -670,7 +699,11 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		else if (MS == 4 && MT > 18.f) { MS = 5; Shot(TEXT("Menu_Confirm")); }
 		else if (MS == 5 && MT > 19.f && Owner.IsValid()) { MS = 6; bPause = true; ShowPage(EPage::Pause); UGameplayStatics::SetGamePaused(Owner.Get(), true); }
 		else if (MS == 6 && MT > 20.5f && Owner.IsValid()) { MS = 7; Shot(TEXT("Menu_Pause")); const TSharedPtr<SWidget> F = FSlateApplication::Get().GetUserFocusedWidget(0); UE_LOG(LogTemp, Display, TEXT("EyeMenuShots: mondo fermo %d, fuoco su un bottone %d"), UGameplayStatics::IsGamePaused(Owner.Get()) ? 1 : 0, (F.IsValid() && F->GetType() == FName(TEXT("SButton"))) ? 1 : 0); }
-		else if (MS == 7 && MT > 22.f) { MS = 8; FPlatformMisc::RequestExit(false); }
+		else if (MS == 7 && MT > 22.f) { MS = 8; ShowPage(EPage::Look); }   // l'editor del personaggio aperto dalla pausa (mondo fermo)
+		else if (MS == 8 && MT > 25.f) { MS = 9; Shot(TEXT("Menu_LookPausa")); }
+		else if (MS == 9 && MT > 26.f) { MS = 10; ShowPage(EPage::Pause); }
+		else if (MS == 10 && MT > 27.f) { MS = 11; Shot(TEXT("Menu_DopoLook")); }
+		else if (MS == 11 && MT > 28.f) { MS = 12; FPlatformMisc::RequestExit(false); }
 	}
 	// PROVA (Claude di Simo) -EyeCharTest: l'editor del personaggio, una foto per 4 classi; alla fine rimette le scelte di prima
 	static const bool bCharTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCharTest"));
@@ -715,6 +748,70 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 			UE_LOG(LogTemp, Display, TEXT("EyeCharTest: fine, scelte rimesse com'erano"));
 			FGenericPlatformMisc::RequestExit(false);
 			Step = 10;
+		}
+	}
+	// PROVA (Claude di Simo) -EyeLookTest: ogni scelta dell'editor, per ogni fazione, deve cambiare davvero il corpo (pezzi, misure o
+	// colori); poi due aspetti per fazione in foto, davanti e dietro (EyeLook_<fazione>_<n>). Alla fine rimette le scelte di prima.
+	static const bool bLookTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLookTest"));
+	if (bLookTest && !bPause && Owner.IsValid())
+	{
+		static float LT = 0.f;
+		static int32 St = 0, Fc = 0, Rw = 0, Vl = 0, Bad = 0, Tried = 0, Shots = 0;
+		static int32 Old[6] = { 0, 0, 0, 2, 0, 1 };
+		static TMap<FString, int32> Seen;
+		LT += Dt;
+		auto Zero = []() { SetSetting(TEXT("Style"), 0); SetSetting(TEXT("Outfit"), 0); SetSetting(TEXT("Mark"), 0); SetSetting(TEXT("Visor"), 0); };
+		auto SetFac = [this](int32 F) { if (UEyeSessions* Se = Sessions()) { Se->SetFaction(F); } };
+		if (St == 0 && LT > 10.f)
+		{
+			Old[0] = GetSetting(TEXT("Style"), 0); Old[1] = GetSetting(TEXT("Outfit"), 0); Old[2] = GetSetting(TEXT("Mark"), 0); Old[3] = GetSetting(TEXT("Visor"), 2); Old[4] = GetSetting(TEXT("Faction"), 0); Old[5] = GetSetting(TEXT("Class"), 1);
+			ShowPage(EPage::Look); SetFac(0); Zero(); St = 1; LT = 0.f;
+		}
+		else if (St == 1 && LT > 1.f)
+		{
+			// una scelta per giro: il corpo l'ha gia' rifatto UpdateMenuCam qui sopra
+			if (AEyeCharPreview* CP = AEyeCharPreview::Find(Owner->GetWorld()))
+			{
+				FString Sig;
+				TInlineComponentArray<UStaticMeshComponent*> Cs(CP);
+				for (const UStaticMeshComponent* C : Cs)
+				{
+					if (!C->GetStaticMesh() || !C->GetMaterial(0) || !C->GetMaterial(0)->GetName().StartsWith(TEXT("M_Corpo"))) { continue; }
+					Sig += C->GetStaticMesh()->GetName() + C->GetMaterial(0)->GetName() + C->GetComponentScale().ToCompactString();
+					for (const float X : C->GetCustomPrimitiveData().Data) { Sig += FString::SanitizeFloat(X); }
+				}
+				++Tried;
+				if (const int32* Same = Seen.Find(Sig))
+				{
+					++Bad;
+					UE_LOG(LogTemp, Warning, TEXT("EyeLookTest: fazione %d, %s: la scelta %d e' uguale alla %d"), Fc, LookTitle(Rw), Vl, *Same);
+				}
+				Seen.Add(Sig, Vl);
+			}
+			if (++Vl >= LookCount(Rw)) { Vl = 0; Seen.Reset(); Zero(); if (++Rw >= LookRows) { Rw = 0; if (++Fc >= 3) { St = 2; Fc = 0; LT = -1.f; UE_LOG(LogTemp, Display, TEXT("EyeLookTest: %d scelte provate, %d che non cambiano niente"), Tried, Bad); } else { SetFac(Fc); } } }
+			else { LookSet(Rw, Vl); }
+		}
+		else if (St == 2)
+		{
+			static const uint8 L[6][12] = {   // testa spalle schiena vestito segno visore corpo disegno finitura colori
+				{ 1, 1, 1, 3, 3, 3, 2, 0, 0, 0, 0, 0 }, { 3, 3, 2, 1, 1, 1, 0, 1, 2, 9, 12, 8 },
+				{ 5, 2, 4, 4, 1, 0, 0, 0, 3, 0, 0, 0 }, { 4, 3, 1, 2, 2, 2, 3, 4, 0, 10, 14, 11 },
+				{ 4, 1, 3, 1, 3, 3, 2, 5, 2, 2, 14, 6 }, { 5, 2, 2, 4, 1, 2, 0, 6, 1, 12, 14, 1 } };
+			if (LT < 0.f || Shots >= 12) { if (Shots >= 12 && LT > 1.f) { St = 3; } }
+			else if (LT < 100.f) { for (int32 r = 0; r < LookRows; ++r) { LookSet(r, L[Shots / 2][r]); } SetSetting(TEXT("Class"), Shots / 2); SetFac(Shots / 4); if (Shots % 2) { SetPreviewSpin(Owner->GetWorld(), 180.f); } LT = 200.f; }
+			else if (LT > 202.5f)
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeLook_%d_%d%s"), Shots / 4, (Shots / 2) % 2, Shots % 2 ? TEXT("_dietro") : TEXT("")), true, false);
+				if (Shots % 2) { Shots++; LT = -0.6f; LookBackSpin = true; } else { ++Shots; LT = -0.6f; }
+			}
+			if (LookBackSpin && LT > -0.3f) { LookBackSpin = false; SetPreviewSpin(Owner->GetWorld(), -180.f); }
+		}
+		else if (St == 3)
+		{
+			St = 4;
+			SetSetting(TEXT("Style"), Old[0]); SetSetting(TEXT("Outfit"), Old[1]); SetSetting(TEXT("Mark"), Old[2]); SetSetting(TEXT("Visor"), Old[3]); SetFac(Old[4]); SetSetting(TEXT("Class"), Old[5]);
+			UE_LOG(LogTemp, Display, TEXT("EyeLookTest: fine, scelte rimesse com'erano"));
+			FGenericPlatformMisc::RequestExit(false);
 		}
 	}
 	// PROVA (Claude di Manu) -EyeMenuNuova: la pagina NUOVA PARTITA in cima e in fondo (scorre?), poi esce
@@ -911,52 +1008,7 @@ void SEyeMenu::AddNewGameSetup()
 		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(T)).Font(Font(Size, Size > 13)).ColorAndOpacity(C)];
 	};
 
-	// IL PERSONAGGIO: il vestito (tutti disponibili da subito)
-	Small(TEXT("IL TUO PERSONAGGIO: IL VESTITO"), Dim, 15);
-	{
-		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
-		for (int32 o = 0; o < EyeOutfits::Num; ++o)
-		{
-			const EyeOutfits::FOutfit& F = EyeOutfits::Get(o);
-			Row->AddSlot()[Pick(F.Name, [o]() { return GetSetting(TEXT("Outfit"), 0) == o; }, [o]() { SetSetting(TEXT("Outfit"), o); }, FLinearColor(F.Sleeve.R * 2.f + 0.5f, F.Sleeve.G * 2.f + 0.45f, F.Sleeve.B * 2.f + 0.4f))];
-		}
-		Body->AddSlot().AutoHeight()[Row];
-		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 10)
-		[
-			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
-			.Text_Lambda([]() { return FText::FromString(EyeOutfits::Get(GetSetting(TEXT("Outfit"), 0)).Desc); })
-		];
-	}
-	// (Claude di Simo) L'EDITOR DEL CORPO E' DIVERSO PER OGNI FAZIONE: il segno (ali, aureola, zampe da ragno...)
-	{
-		const int32 Fac = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, (int32)EyeFaction::Count - 1);
-		static const TCHAR* Title[3] = { TEXT("IL SEGNO DEI SEGUACI DELL'OCCHIO (ROSSI): CARNE E ALI"), TEXT("IL SEGNO DEI FEDELI (ORO): LUCE E PIUME"), TEXT("IL SEGNO DEI FNORD (VERDI): CHITINA E ZAMPE") };
-		Small(Title[FMath::Clamp(Fac, 0, 2)], EyeFaction::Color(Fac) * 0.7f + FLinearColor(0.3f, 0.3f, 0.3f), 15);
-		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
-		for (int32 m = 0; m < EyeMarks::Num; ++m)
-		{
-			Row->AddSlot()[Pick(EyeMarks::Name(Fac, m), [m]() { return GetSetting(TEXT("Mark"), 0) == m; }, [m]() { SetSetting(TEXT("Mark"), m); }, m == 0 ? FLinearColor(0.6f, 0.55f, 0.5f) : EyeFaction::Color(Fac) * 0.6f + FLinearColor(0.4f, 0.4f, 0.4f))];
-		}
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Row];
-	}
-	// (Claude di Simo) IL VISORE DA PILOTA: senza non si guidano le navi; gli altri lo vedono sulla tua faccia
-	Small(TEXT("IL VISORE DA PILOTA (SERVE PER GUIDARE LE NAVI)"), Dim, 15);
-	{
-		TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
-		for (int32 v = 0; v < EyeVisors::Num; ++v)
-		{
-			const EyeVisors::FVisor& Vz = EyeVisors::Get(v);
-			const FLinearColor Col = v == 0 ? FLinearColor(0.6f, 0.55f, 0.5f) : FLinearColor(Vz.Glass.R * 0.6f + 0.4f, Vz.Glass.G * 0.6f + 0.4f, Vz.Glass.B * 0.6f + 0.4f);
-			Row->AddSlot()[Pick(Vz.Name, [v]() { return GetSetting(TEXT("Visor"), 2) == v; }, [v]() { SetSetting(TEXT("Visor"), v); }, Col)];
-		}
-		Body->AddSlot().AutoHeight()[Row];
-		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 10)
-		[
-			SNew(STextBlock).AutoWrapText(true).Font(Font(11, false))
-			.ColorAndOpacity_Lambda([]() { return FSlateColor(GetSetting(TEXT("Visor"), 2) == 0 ? FLinearColor(1.f, 0.45f, 0.3f) : FLinearColor(0.7f, 0.66f, 0.6f)); })
-			.Text_Lambda([]() { const int32 V = GetSetting(TEXT("Visor"), 2); return FText::FromString(V == 0 ? TEXT("ATTENZIONE: SENZA VISORE NON POTRAI GUIDARE NESSUNA NAVE (LO METTI ANCHE DOPO: TAB > ARMADIO).") : EyeVisors::Get(V).Desc); })
-		];
-	}
+	AddLook();
 	// LA CLASSE (come in PlanetSide 2): si cambia anche dopo, sulla nave
 	Small(TEXT("LA CLASSE (SI CAMBIA ANCHE SULLA NAVE: ARMERIA O TAB)"), Dim, 15);
 	{
@@ -1021,6 +1073,173 @@ void SEyeMenu::AddNewGameSetup()
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 	[
 		Pick(TEXT("APRI L'EDITOR DELLA NAVE ALL'INIZIO"), []() { return GetSetting(TEXT("StartEditor"), 1) != 0; }, []() { SetSetting(TEXT("StartEditor"), GetSetting(TEXT("StartEditor"), 1) != 0 ? 0 : 1); }, Ink)
+	];
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) L'ASPETTO DEL PERSONAGGIO. Ogni riga cambia un modello vero o un colore, per tutte e tre le fazioni.
+// Righe: 0 testa, 1 spalle, 2 schiena, 3 vestito, 4 segno, 5 visore, 6 corporatura, 7 disegno, 8 finitura; poi i tre colori a caselle.
+// ----------------------------------------------------------------------
+namespace
+{
+	enum { L_Head, L_Shoulder, L_Back, L_Dress, L_Mark, L_Visor, L_Build, L_Pattern, L_Finish, L_ColorA, L_ColorB, L_Glow, L_Num };
+	int32 StylePart(int32 Row)
+	{
+		switch (Row)
+		{
+		case L_Head: return FEyeStyle::Head;
+		case L_Shoulder: return FEyeStyle::Pauldron;
+		case L_Back: return FEyeStyle::Back;
+		case L_Build: return FEyeStyle::Build;
+		case L_Pattern: return FEyeStyle::Pattern;
+		case L_Finish: return FEyeStyle::Finish;
+		case L_ColorA: return FEyeStyle::ColorA;
+		case L_ColorB: return FEyeStyle::ColorB;
+		case L_Glow: return FEyeStyle::Glow;
+		default: return -1;
+		}
+	}
+}
+
+int32 SEyeMenu::LookCount(int32 Row)
+{
+	const int32 P = StylePart(Row);
+	return P >= 0 ? FEyeStyle::Count(P) : (Row == L_Dress ? EyeOutfits::Num : (Row == L_Mark ? EyeMarks::Num : EyeVisors::Num));
+}
+
+int32 SEyeMenu::LookGet(int32 Row)
+{
+	const int32 P = StylePart(Row);
+	if (P >= 0) { return FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[P]; }
+	const int32 V = Row == L_Dress ? GetSetting(TEXT("Outfit"), 0) : (Row == L_Mark ? GetSetting(TEXT("Mark"), 0) : GetSetting(TEXT("Visor"), 2));
+	return FMath::Clamp(V, 0, LookCount(Row) - 1);
+}
+
+void SEyeMenu::LookSet(int32 Row, int32 Value)
+{
+	const int32 N = LookCount(Row), V = ((Value % N) + N) % N, P = StylePart(Row);
+	if (P >= 0)
+	{
+		FEyeStyle S = FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0));
+		S.V[P] = (uint8)V;
+		SetSetting(TEXT("Style"), (int32)S.Pack());
+	}
+	else { SetSetting(Row == L_Dress ? TEXT("Outfit") : (Row == L_Mark ? TEXT("Mark") : TEXT("Visor")), V); }
+}
+
+const TCHAR* SEyeMenu::LookTitle(int32 Row)
+{
+	const int32 P = StylePart(Row);
+	return P >= 0 ? FEyeStyle::Title(P) : (Row == L_Dress ? TEXT("VESTITO") : (Row == L_Mark ? TEXT("SEGNO DELLA FAZIONE") : TEXT("VISORE DA PILOTA")));
+}
+
+const TCHAR* SEyeMenu::LookName(int32 Row)
+{
+	const int32 P = StylePart(Row), V = LookGet(Row), Fac = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, (int32)EyeFaction::Count - 1);
+	if (P >= 0) { return FEyeStyle::Name(P, V, Fac); }
+	return Row == L_Dress ? EyeOutfits::Get(V).Name : (Row == L_Mark ? EyeMarks::Name(Fac, V) : EyeVisors::Get(V).Name);
+}
+
+void SEyeMenu::ApplyLookInGame()
+{
+	if (!bPause || !Owner.IsValid()) { return; }
+	if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(Owner->GetPawn())) { Me->ReloadLook(); }
+}
+
+void SEyeMenu::SetPreviewSpin(UWorld* W, float Add)
+{
+	if (AEyeCharPreview* CP = W ? AEyeCharPreview::Find(W) : nullptr) { CP->Spin = FMath::Fmod(CP->Spin + Add, 360.f); }
+}
+
+void SEyeMenu::AddLook()
+{
+	auto Mini = [](const FText& T, TFunction<void()> OnClick, float W) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox).WidthOverride(W)
+		[
+			// la scritta sta sopra il pulsante, non dentro: i margini del pulsante tagliavano le frecce
+			SNew(SOverlay)
+			+ SOverlay::Slot()[SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.16f, 0.13f, 0.12f, 0.95f)).OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0.f, 3.f)[SNew(STextBlock).Text(T).Font(Font(13)).ColorAndOpacity(Ink).Visibility(EVisibility::HitTestInvisible)]
+		];
+	};
+	// le azioni veloci
+	TSharedRef<SHorizontalBox> Top = SNew(SHorizontalBox);
+	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkRnd", "A CASO"), [this]()
+	{
+		SetSetting(TEXT("Style"), (int32)FEyeStyle::Random().Pack());
+		SetSetting(TEXT("Outfit"), FMath::RandRange(0, EyeOutfits::Num - 1));
+		SetSetting(TEXT("Mark"), FMath::RandRange(0, EyeMarks::Num - 1));
+		SetSetting(TEXT("Visor"), FMath::RandRange(1, EyeVisors::Num - 1));   // mai senza: serve per guidare
+		ApplyLookInGame();
+	}, 110.f)];
+	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkZero", "TOGLI TUTTO"), [this]()
+	{
+		SetSetting(TEXT("Style"), 0); SetSetting(TEXT("Outfit"), 0); SetSetting(TEXT("Mark"), 0);
+		ApplyLookInGame();
+	}, 140.f)];
+	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkSpin", "GIRA"), [this]() { SetPreviewSpin(Owner.IsValid() ? Owner->GetWorld() : nullptr, 60.f); }, 100.f)];
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Top];
+
+	for (int32 R = 0; R < L_ColorA; ++R)
+	{
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(200.f)[SNew(STextBlock).Text(FText::FromString(LookTitle(R))).Font(Font(13)).ColorAndOpacity(Dim)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkPrev", "<"), [this, R]() { LookSet(R, LookGet(R) - 1); ApplyLookInGame(); }, 34.f)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(300.f).HAlign(HAlign_Center)
+				[
+					SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Ink)
+					.Text_Lambda([R]() { return FText::FromString(FString::Printf(TEXT("%s   %d/%d"), LookName(R), LookGet(R) + 1, LookCount(R))); })
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkNext", ">"), [this, R]() { LookSet(R, LookGet(R) + 1); ApplyLookInGame(); }, 34.f)]
+		];
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+	[
+		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(FLinearColor(1.f, 0.45f, 0.3f))
+		.Visibility_Lambda([]() { return GetSetting(TEXT("Visor"), 2) == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Text(LOCTEXT("LkNoVisor", "SENZA VISORE NON PUOI GUIDARE LE NAVI."))
+	];
+	for (int32 R = L_ColorA; R < L_Num; ++R)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 c = 0; c < LookCount(R); ++c)
+		{
+			const FLinearColor Col = c == 0 ? FLinearColor(0.02f, 0.02f, 0.025f) : FEyeStyle::Swatch(c);
+			Row->AddSlot().AutoWidth().Padding(0, 0, 3, 0)
+			[
+				// la cornice bianca dice quale e' scelta
+				SNew(SBorder).Padding(2.f).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor_Lambda([R, c]() { return LookGet(R) == c ? FLinearColor::White : FLinearColor(0.f, 0.f, 0.f, 0.f); })
+				[
+					SNew(SBorder).Padding(0.f).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Col)
+					[
+						SNew(SBox).WidthOverride(30.f).HeightOverride(24.f)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot()[SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f)).OnClicked_Lambda([this, R, c]() { LookSet(R, c); ApplyLookInGame(); return FReply::Handled(); })]
+							+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(STextBlock).Text(c == 0 ? LOCTEXT("LkNone", "X") : FText::GetEmpty()).Font(Font(11)).ColorAndOpacity(Dim).Visibility(EVisibility::HitTestInvisible)]
+						]
+					]
+				]
+			];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 2)
+		[
+			SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Dim)
+			.Text_Lambda([R]() { return FText::FromString(FString::Printf(TEXT("%s:  %s"), LookTitle(R), LookName(R))); })
+		];
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Row];
+	}
+	Body->AddSlot().AutoHeight().Padding(0, 4, 0, 12)
+	[
+		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
+		.Text(LOCTEXT("LkNote", "E' SOLO ESTETICA (IL VESTITO DA' ANCHE UN PO' DI PROTEZIONE O VELOCITA'). GLI ALTRI GIOCATORI TI VEDONO COSI'."))
 	];
 }
 
