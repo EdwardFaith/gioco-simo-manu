@@ -353,6 +353,29 @@ struct FEyeNetMoonFall
 	UPROPERTY() float Length = 0.f;
 };
 
+/** (Claude di Simo) LA CONQUISTA MULTIGIOCATORE (Terra/EyeFrontline.h): il fronte di adesso e l'allerta. */
+USTRUCT()
+struct FEyeNetFrontline
+{
+	GENERATED_BODY()
+
+	/** La citta' del fronte (-1: non si gioca la Conquista). */
+	UPROPERTY() int16 City = -1;
+	/** 0 guerra, 1 allerta, 2 pausa prima del fronte nuovo; e quanto manca (secondi). */
+	UPROPERTY() uint8 Stage = 0;
+	UPROPERTY() float Left = 0.f;
+	/** Chi ha vinto l'ultima allerta (255 nessuno). */
+	UPROPERTY() uint8 Winner = 255;
+	UPROPERTY() int32 Round = 0;
+	/** Punti tenuti durante l'allerta, e allerte vinte, per fazione. */
+	UPROPERTY() int32 Score0 = 0;
+	UPROPERTY() int32 Score1 = 0;
+	UPROPERTY() int32 Score2 = 0;
+	UPROPERTY() int32 Win0 = 0;
+	UPROPERTY() int32 Win1 = 0;
+	UPROPERTY() int32 Win2 = 0;
+};
+
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
 USTRUCT()
 struct FEyeNetConquest

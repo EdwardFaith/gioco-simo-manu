@@ -24,7 +24,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest };
 	/** (Claude di Manu) CAMBIA FAZIONE: la fazione che avevi aprendo la pagina (INDIETRO la rimette). */
 	int32 FactionBeforeChange = -1;
 	/** (Claude di Simo) OPZIONI: volume, mouse, campo visivo, schermo, risoluzione, grafica. */

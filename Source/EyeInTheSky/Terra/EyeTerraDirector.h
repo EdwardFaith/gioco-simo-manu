@@ -306,6 +306,9 @@ private:
 	float WalkTime = 0.f, WalkStill = 0.f, WalkTotal = 0.f, WalkPause = 0.f;
 	FVector WalkLast = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<class AEyeTerraEnemy>> TestLineup;
+public:
+	float GetDeadWait() const { return DeadWait; }
+private:
 	float DeadWait = 0.f;
 };
 
@@ -367,6 +370,10 @@ private:
 	/** (Claude di Manu) L'assalto spiegato: i quattro passi, il bersaglio, la freccia (Terra/EyeSiegeGuide.cpp). Vero = l'ha disegnato. */
 	bool DrawSiegeGuide(class AEyeSurvivor* P);
 	void DrawRectangle(class AEyeSurvivor* P);
+	// (Claude di Simo) la Conquista multigiocatore (Terra/EyeFrontlineHud.cpp)
+	void DrawFrontline(class AEyeSurvivor* P);
+	void DrawFrontMap(class AEyeSurvivor* P, float X, float Y, float Size, int32 Pick);
+	void DrawFrontDeath(class AEyeSurvivor* P, float Wait);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);
 	/** Nella mappa: il pannello della GUERRA GALATTICA (pianeti, citta', offensive, ordini). Vero = occupa lo schermo. */

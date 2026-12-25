@@ -2,6 +2,7 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeCitizens.h"
@@ -2478,7 +2479,12 @@ void AEyeSurvivor::Respawn()
 	// chi entra in rete sulla sua navetta (posata: accanto; in volo: al posto di guida)
 	bool bOnShip = false;
 	AEyeWingShip* WingSpawn = nullptr;
-	if (!bSpaceDeath)
+	// (Claude di Simo) LA CONQUISTA: si rinasce al campo o in un punto collegato, scelto sulla piantina
+	FString FrontName;
+	FVector FrontAt; float FrontYaw = 0.f;
+	const bool bFront = EyeFrontline::SpawnSpot(this, FrontAt, FrontYaw, FrontName);
+	if (bFront) { At = FrontAt; NewYaw = FrontYaw; bSpaceDeath = false; if (W) { W->Focus = At; } }
+	if (!bSpaceDeath && !bFront)
 	{
 		AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this);
 		FVector Spot; float SpotYaw = 0.f;
@@ -2503,7 +2509,7 @@ void AEyeSurvivor::Respawn()
 			bOnShip = true;
 		}
 	}
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && !bOnShip)
+	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && !bOnShip && !bFront)
 	{
 		FVector Bed;
 		if (!bSpaceDeath && B->GetBed(Bed)) { At = Bed + FVector(0, 0, 60.f); bBed = true; }
@@ -2543,6 +2549,12 @@ void AEyeSurvivor::Respawn()
 		if (AEyeTerraBase* Ship = AEyeTerraBase::Get(this)) { Ship->CallShip(this); }   // la nave torna da te
 		ShowMessage(TEXT("LA NAVE E' ESPLOSA NELLO SPAZIO. TI SVEGLI NELLA BASE DELLA TUA FAZIONE: LA NAVE TORNA QUI DA SOLA, IL RAGNO LA STA RIPARANDO."), 6.f, true);
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ti ho ripescato. La nave arriva: l'ho rattoppata io.")); }
+		return;
+	}
+	if (bFront)
+	{
+		ShowMessage(FString::Printf(TEXT("RINATO: %s"), *FrontName), 3.f);
+		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 		return;
 	}
 	if (WingSpawn && !AEyeWingShip::PilotedBy(this)) { WingSpawn->SitDownPublic(this); }
@@ -2654,6 +2666,7 @@ void AEyeSurvivor::MakeStartCamp()
 		AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, At(140.f, -58.5f, B.Ground), 180.f);
 		AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(140.f, -41.5f, B.Ground), 180.f);
 	}
+	if (EyeFrontline::Playing() || EyeFrontline::On(this)) { return; }   // (Claude di Simo) nella Conquista si va subito al fronte
 	ShowMessage(FString::Printf(TEXT("LA CAPITALE DEI %s. %s GLI HANGAR SONO IN FONDO AL PIAZZALE."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO.") : TEXT("LA TUA NAVE E' DAVANTI A TE.")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Benvenuto nella capitale. A nord gli hangar e la torre, a ovest ospedale e caserme, a est mercato e mezzi, a sud la piazza del governo. Sotto la nave c'e' il tuo bunker: armi, poligono e letto.")); }
 }

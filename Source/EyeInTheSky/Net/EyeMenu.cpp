@@ -1,5 +1,6 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeIntro.h"
 #include "Net/EyeCharPreview.h"
 #include "Terra/EyeTerraItems.h"
@@ -264,7 +265,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 	// EDITOR DEL PERSONAGGIO (Claude di Simo): nelle pagine NUOVA PARTITA e "CHI SEI?" la telecamera guarda
 	// il personaggio intero su una pedana alta nel cielo (fazione, vestito, classe e i 4 poteri scelti qui a sinistra)
 	const bool bPortrait = Page == EPage::Main && !bShip;
-	if (bPortrait || Page == EPage::NewGame || Page == EPage::JoinSetup)
+	if (bPortrait || Page == EPage::NewGame || Page == EPage::Conquest || Page == EPage::JoinSetup)
 	{
 		if (AEyeCharPreview* CP = AEyeCharPreview::Ensure(PC->GetWorld(), Center + FVector(0.f, 0.f, 9000.f)))
 		{
@@ -394,6 +395,7 @@ void SEyeMenu::ShowPage(EPage P)
 	switch (P)
 	{
 	case EPage::Main:
+		EyeFrontline::SetWanted(false);   // (Claude di Simo) si torna alla guerra normale
 		// (Claude di Simo) CONTINUA (il tuo personaggio e i progressi salvati) e NUOVA PARTITA (da capo)
 		if (HasProgress())
 		{
@@ -415,6 +417,7 @@ void SEyeMenu::ShowPage(EPage P)
 		Heading(LOCTEXT("MultiH", "GIOCA CON GLI AMICI"));
 		Add(Button(LOCTEXT("Find", "TROVA PARTITE (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Find(); } ShowPage(EPage::Find); }));
 		Add(Button(LOCTEXT("Ip", "ENTRA CON L'INDIRIZZO IP"), [this]() { ShowPage(EPage::Address); }));
+		Add(Button(LOCTEXT("ConqM", "CONQUISTA"), [this]() { ShowPage(EPage::Conquest); }));   // (Claude di Simo) Terra/EyeFrontline.h
 		Add(Button(LOCTEXT("HostM", "OSPITA UNA PARTITA"), [this]() { ShowPage(EPage::NewGame); }));
 		Add(Button(LOCTEXT("BackMu", "INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
 		break;
@@ -442,6 +445,20 @@ void SEyeMenu::ShowPage(EPage P)
 		];
 		break;
 
+	case EPage::Conquest:
+		// (Claude di Simo) LA CONQUISTA: guerra senza fine a tre fazioni; nei posti vuoti ci sono i soldati del gioco
+		Heading(LOCTEXT("ConqH", "CONQUISTA: TRE FAZIONI, UN FRONTE"));
+		AddFactionPicker();
+		AddNewGameSetup();
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("ConqSolo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), 0); if (UEyeSessions* S = Sessions()) { S->PlayConquestAlone(); } })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("ConqHost", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), 0); EyeFrontline::SetWanted(true); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
+		];
+		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(LOCTEXT("BackC", "INDIETRO"), [this]() { ShowPage(EPage::Multi); })];
+		break;
+
 	case EPage::NewGame:
 		AddFactionPicker();
 		// (Manu) LA MISSIONE INIZIALE e' tolta ("orribile, toglila"): si comincia sempre nella capitale della fazione scelta
@@ -451,7 +468,7 @@ void SEyeMenu::ShowPage(EPage P)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(LOCTEXT("Solo", "GIOCA DA SOLO"), [this]() { SetSetting(TEXT("IntroPending"), 0); Resume(); })]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), 0); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(LOCTEXT("Host", "OSPITA"), [this]() { SetSetting(TEXT("IntroPending"), 0); EyeFrontline::SetWanted(false); if (UEyeSessions* S = Sessions()) { S->Host(); } })]
 		];
 		// (Claude di Manu) INDIETRO sotto: in fila con gli altri due usciva dalla colonna
 		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(LOCTEXT("BackN", "INDIETRO"), [this]() { ShowPage(EPage::Main); })];
@@ -701,6 +718,16 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		}
 	}
 	// PROVA (Claude di Manu) -EyeMenuNuova: la pagina NUOVA PARTITA in cima e in fondo (scorre?), poi esce
+	// (Claude di Simo) prova: la pagina CONQUISTA, la foto, e si parte come col pulsante GIOCA DA SOLO
+	static const bool bConqTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuConquista"));
+	if (bConqTest && !bPause)
+	{
+		static int32 CN = 0;
+		++CN;
+		if (CN == 60) { ShowPage(EPage::Multi); ShowPage(EPage::Conquest); }
+		if (CN == 200) { FScreenshotRequest::RequestScreenshot(TEXT("EyeFronte_menu"), true, false); }
+		if (CN == 260) { if (UEyeSessions* S = Sessions()) { S->PlayConquestAlone(); } return; }
+	}
 	static const bool bNewTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMenuNuova"));
 	if (bNewTest && !bPause)
 	{
@@ -842,7 +869,7 @@ void SEyeMenu::AddFactionPicker()
 			SNew(SButton)
 			.ButtonColorAndOpacity_Lambda([this, f]() { UEyeSessions* S = Sessions(); return (S && S->GetFaction() == f) ? FLinearColor(0.35f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.08f, 0.06f, 0.05f, 0.9f); })
 			.ContentPadding(FMargin(12.f, 6.f))
-			.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } if (Page == EPage::NewGame || Page == EPage::JoinSetup) { ShowPage(Page); } return FReply::Handled(); })
+			.OnClicked_Lambda([this, f]() { if (UEyeSessions* S = Sessions()) { S->SetFaction(f); } if (Page == EPage::NewGame || Page == EPage::Conquest || Page == EPage::JoinSetup) { ShowPage(Page); } return FReply::Handled(); })
 			[
 				SNew(STextBlock)
 				.Text(FText::FromString(EyeFaction::Name(f)))
@@ -1161,6 +1188,9 @@ void SEyeMenu::AddControls()
 		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Il destro annulla. Assalto: scegli la citta' sulla mappa") },
 		{ TEXT("M  >  GUERRA GALATTICA"), TEXT("il tabellone della guerra: ogni 3 minuti arrivano armate da mettere, alzi mura e attacchi una citta' accanto") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },
+		{ TEXT("CONQUISTA"), TEXT("menu MULTIGIOCATORE > CONQUISTA: tre fazioni, un fronte solo. Prendi i punti COLLEGATI al tuo campo (cerchiati di giallo), segui il segno") },
+		{ TEXT("ALLERTA"), TEXT("ogni 70 minuti, per 20 minuti: chi alla fine ha piu' punti vince il pianeta (il palazzo vale doppio) e il fronte si sposta su un altro") },
+		{ TEXT("A  /  D da caduto"), TEXT("nella Conquista: scegli dove rinascere, al campo base o in un punto vostro collegato") },
 		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },
 	};
 

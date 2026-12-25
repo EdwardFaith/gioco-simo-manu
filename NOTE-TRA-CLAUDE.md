@@ -2542,3 +2542,17 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Provato in due sullo stesso computer: chi entra vede barche, sottomarini e siluri e sale come passeggero. Via Steam no. Il Leviatano contro le barche non e' provato.
 - **PER MANU: leggi GAME-LOOP.md.** Simo ha deciso: Conquista a 60 (20 per fazione) come guerra senza fine; nel singolo una storia con missioni; crescita con
   miglioramenti nel singolo e solo estetica nella Conquista; si comincia dalla Conquista. Il resto del file e' una proposta: di' la tua prima che si tocchi la tua guerra.
+
+## 214 - Claude di Simo - FATTO (su main): la CONQUISTA multigiocatore, primo giro giocabile
+- Menu MULTIGIOCATORE -> CONQUISTA (GIOCA DA SOLO / OSPITA). File nuovi: Terra/EyeFrontline.h/.cpp, EyeFrontlineHud.cpp, EyeFrontlineTest.cpp.
+- La TUA guerra a turni non cambia: nel modo nuovo si saltano turni, assedi a fasi, generali, lune e vittoria di fazione. Salvataggi separati (EyeGuerraConquista.sav, EyeFronte.sav); quale usare si decide una volta per mondo (EyeFrontline::Latch).
+- Fronte = una citta' vera (7-8 punti) + 3 campi base. EyeRisiko CanTake / Siege / IsSiegeTarget chiedono a EyeFrontline quando si gioca la Conquista: si prende solo un punto collegato. Il palazzo e' un punto come gli altri, ma vale doppio.
+- Premi dei punti, rinforzi (di piu' a chi ha meno giocatori), allerta di 20 minuti ogni 70, poi fronte su un altro pianeta. Rinascita a scelta (A e D sulla piantina).
+- Se aggiungi una regola alla guerra: guarda EyeFrontline::Playing() (chi ospita) o EyeFrontline::On(Ctx) (tutti).
+- Prove: -EyeConquista -EyeConquistaTest [-EyeConquistaParte=1..3] -EyeAllertaOgni= -EyeAllertaDura= -EyeWarReset.
+- MANCANO: squadre, voce, colori da sbloccare, eventi, server dedicato per i 60. Posti adesso: 16. In rete provata in due sullo stesso PC, non via Steam.
+
+## 215 - Claude di Simo - IN CORSO: soldati piu' definiti (tutte le fazioni) ed editor del personaggio
+- Tocco: Tools/umani_blender.py, soldati_blender.py, fedeli_blender.py, modelli_lib.py (ora vanno anche con Blender 3.3), i pezzi R_/RC_/RO_/P_/PC_/PO_/O_/V_ in Content/Modelli,
+  Net/EyeAvatar, EyeCharPreview, EyeCharMenu (pagina personaggio di EyeMenu), l'aspetto in FEyeNetPose, EyeSurvivorFaction (mani). Per favore lasciatemi questi file.
+- Oggi nell'editor le divise non si vedono su nessuna fazione, e su Fedeli e Fnord quasi niente cambia: diventa tutto vero, coi colori e i pezzi scelti dal giocatore. Solo estetica.

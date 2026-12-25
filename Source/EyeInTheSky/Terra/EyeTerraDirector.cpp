@@ -12,6 +12,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -2463,7 +2464,13 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 	if (P && P->IsDead())
 	{
 		DeadWait += DeltaTime;
-		if (DeadWait > 5.f)
+		// (Claude di Simo) nella Conquista si sceglie dove rinascere
+		if (EyeFrontline::On(this))
+		{
+			if (WasInputKeyJustPressed(EKeys::A) || WasInputKeyJustPressed(EKeys::Left)) { EyeFrontline::MovePick(P, -1); }
+			if (WasInputKeyJustPressed(EKeys::D) || WasInputKeyJustPressed(EKeys::Right)) { EyeFrontline::MovePick(P, 1); }
+		}
+		if (DeadWait > EyeFrontline::RespawnTime(P))
 		{
 			DeadWait = 0.f;
 			P->Respawn();

@@ -39,6 +39,15 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 6. **Equilibrio**: chi e' in meno ha piu' soldati del gioco e rinasce prima; chi domina ha due nemici addosso.
 7. **Le basi di partenza non si possono prendere**: nessuno resta mai senza un posto dove nascere.
 
+### Cosa c'e' gia' nel gioco (Claude di Simo, 2026-12-25: Terra/EyeFrontline.*)
+- Menu MULTIGIOCATORE -> CONQUISTA, da soli o ospitando (per ora fino a 16 posti). La guerra a turni e il suo salvataggio non cambiano.
+- Il fronte e' una citta' grande di un pianeta di battaglia: 7 od 8 punti, piu' tre campi base che non si prendono.
+- Si prende solo un punto collegato al proprio campo. I soldati del gioco seguono le stesse regole; chi ha meno giocatori ne ha di piu'.
+- Premi: carro armato, cannoniera, radar (quanti nemici ci sono), rinascita rapida (4 secondi invece di 8), risorse; il palazzo vale doppio.
+- Allerta di 20 minuti ogni 70: chi vale di piu' alla fine vince il pianeta, poi il fronte va su un altro.
+- Da caduti si sceglie dove rinascere (A e D). Onore e grado: solo un titolo.
+- MANCANO: squadre e voce, colori e aspetto da sbloccare, eventi (mostro, luna), server dedicato e i gradini fino a 60.
+
 ## Cosa serve per arrivare a 60
 - Un server dedicato (un computer che ospita e basta). La versione di Unreal installata dal launcher di Epic non lo sa costruire: serve quella compilata dai sorgenti.
 - Il server deve tenere il mondo a blocchi attorno a TUTTI, non solo attorno a chi ospita, e decidere lui danni e conquista (contro chi bara).

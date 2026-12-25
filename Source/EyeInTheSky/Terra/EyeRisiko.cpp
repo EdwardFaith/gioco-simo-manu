@@ -12,6 +12,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyePosts.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePrizes.h"
@@ -162,7 +163,7 @@ bool EyeConquest::IsGeneratorLocked(const UObject* Ctx, int32 Point)
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
 	const FCityInfo& CI = L->Cities[L->Points[Point].City];
-	if (!IsPalace(CI, Point)) { return false; }
+	if (!IsPalace(CI, Point) || EyeFrontline::On(Ctx)) { return false; }
 	int32 Lost = 0;
 	const int32 Need = HalfOfCity(Ctx, CI, Lost);
 	return Lost < Need;
@@ -173,6 +174,7 @@ bool EyeConquest::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
 	const FCityInfo& CI = L->Cities[L->Points[Point].City];
+	if (EyeFrontline::On(Ctx)) { return EyeFrontline::CanTake(Ctx, Point, Side); }   // (Claude di Simo) solo i punti collegati
 	if (!IsPalace(CI, Point)) { return true; }
 	int32 Done = 0, Total = 0;
 	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 3;
@@ -189,6 +191,14 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 {
 	Done = Total = 0;
 	const FLayout* L = Get(Ctx);
+	if (const EyeFrontline::FGraph* FG = EyeFrontline::Graph(Ctx))
+	{
+		// (Claude di Simo) la Conquista: un punto collegato alla volta, il palazzo e' un punto come gli altri
+		if (City != FG->City) { return 0; }
+		Total = FG->Num;
+		for (int32 i = 0; i < FG->Num; ++i) { Done += PointOwner(Ctx, FG->First + i) == Side ? 1 : 0; }
+		return Done < Total ? 1 : 0;
+	}
 	if (!L || !L->Cities.IsValidIndex(City) || CityGovernor(Ctx, City) == Side) { return 0; }
 	const FCityInfo& CI = L->Cities[City];
 	int32 Lost = 0;
@@ -204,6 +214,7 @@ bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int3
 {
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(Ctx, Point) == Side) { return false; }
+	if (EyeFrontline::On(Ctx)) { return EyeFrontline::CanTake(Ctx, Point, Side); }
 	const bool bPalace = L->Points[Point].Kind == EPointKind::Government;
 	int32 Done = 0, Total = 0;
 	const int32 Ph = Siege(Ctx, City, Side, Done, Total);

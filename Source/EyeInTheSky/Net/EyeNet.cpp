@@ -4,6 +4,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/NetConnection.h"
 #include "Net/EyeMenu.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -367,6 +368,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, ShipEdits);
 	DOREPLIFETIME(AEyeNetState, HostFaction);
 	DOREPLIFETIME(AEyeNetState, Conquest);
+	DOREPLIFETIME(AEyeNetState, Frontline);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Beasts);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Giants);   // (Claude di Simo)
 	DOREPLIFETIME(AEyeNetState, Pirates);   // (Claude di Simo)
@@ -913,6 +915,14 @@ void UEyeSessions::OnTravelFailure(UWorld* World, ETravelFailure::Type Type, con
 	bBusy = false;
 }
 
+void UEyeSessions::PlayConquestAlone()
+{
+	bMenuDone = true;
+	Status.Reset();
+	EyeFrontline::SetWanted(true);
+	UGameplayStatics::OpenLevel(GetWorld(), FName(TerraMap), true);
+}
+
 void UEyeSessions::Host()
 {
 	bMenuDone = true;
@@ -945,7 +955,7 @@ void UEyeSessions::CreateNow()
 	IOnlineSessionPtr S = Sessions();
 	if (!S.IsValid()) { bBusy = false; return; }
 	FOnlineSessionSettings Set;
-	Set.NumPublicConnections = 8;
+	Set.NumPublicConnections = EyeFrontline::Wanted() ? 16 : 8;   // (Claude di Simo) la Conquista: si sale a gradini verso 60 (GAME-LOOP.md)
 	Set.bShouldAdvertise = true;
 	Set.bAllowJoinInProgress = true;
 	Set.bIsLANMatch = false;

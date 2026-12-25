@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePlanetRules.h"
 #include "Terra/EyeBlocks.h"
@@ -3375,7 +3376,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (bShipEditing) { return 0.f; }
 	if (bPoundShield && DamageCauser == this) { return 0.f; }   // (Claude di Manu) il proprio cratere non fa male
 	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (cadute si')
-	if (DamageCauser && DamageCauser != this && IsSafeFromEnemies()) { return 0.f; }
+	if (DamageCauser && DamageCauser != this && (IsSafeFromEnemies() || EyeFrontline::InOwnCamp(this))) { return 0.f; }
 	if (DamageCauser && DamageCauser != this && AEyeWingShip::PilotedBy(this)) { return 0.f; }   // (Claude di Simo) in navetta i nemici non ti fanno niente: si esplora in pace
 	static const bool bLogHits = FParse::Param(FCommandLine::Get(), TEXT("EyeSpaceTest"));
 	if (bLogHits && !bDead && Damage > 5.f) { UE_LOG(LogTemp, Display, TEXT("EyeHurt: %.0f da %s"), Damage, DamageCauser ? *DamageCauser->GetName() : TEXT("-")); }
@@ -3476,7 +3477,7 @@ void AEyeSurvivor::Die(const FVector& From)
 	// LA MORTE: mezzo secondo al rallentatore, e il diario la conta
 	if (!bRemote) { DiaryAdd(TEXT("Diario.Morti")); HitStop(0.5f); }
 	// FASE C: lo zaino resta qui (si riprende passandoci accanto; il telefono lo ritrova)
-	if (!bRemote && !bSpaceDeath) { AEyeGrave::Drop(this); }   // nello spazio lo zaino resta con te
+	if (!bRemote && !bSpaceDeath && !EyeFrontline::On(this)) { AEyeGrave::Drop(this); }   // nello spazio lo zaino resta con te
 	// RETE: tutti leggono chi ti ha ucciso
 	if (EyeNet::IsNet(this))
 	{

@@ -153,6 +153,8 @@ public:
 	/** FASE F: un carro DEGLI ESERCITI. Senza nessuno dentro si guida da solo: va verso Goal (poi ci gira
 	 *  attorno), la torretta segue il nemico piu' vicino e il cannone spara. Team come i soldati (EyeTeam).
 	 *  bHostile: spara anche a te. La carrozzeria prende il colore dell'esercito. */
+	/** (Claude di Simo) Carro o jeep di quella fazione, libero: ci sale chi vuole. */
+	void SetFactionLook(int32 F) { MechFaction = (uint8)FMath::Clamp(F, 0, 2); LookWait = -1.f; BuildFactionLook(MechFaction); }
 	void MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal, const FLinearColor& Tint);
 	void SetArmyGoal(const FVector& InGoal) { ArmyGoal = InGoal; }
 	bool IsArmy() const { return bArmy; }

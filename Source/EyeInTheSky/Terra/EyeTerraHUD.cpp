@@ -10,6 +10,7 @@
 #include "Core/EyeAssets.h"
 #include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSpiderBot.h"
@@ -710,6 +711,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const float A = FMath::Clamp(Fade, 0.f, 1.f);
 		Fade += GetWorld()->GetDeltaSeconds() * 0.4f;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, A * 0.7f), 0, 0, SW, SH);
+		if (EyeFrontline::On(this)) { const AEyeTerraController* DC = Cast<AEyeTerraController>(PlayerOwner); DrawFrontDeath(P, DC ? DC->GetDeadWait() : 0.f); return; }   // (Claude di Simo)
 		Text(TEXT("SEI MORTO"), SW * 0.5f, SH * 0.38f, CBlood, 3.f * U, true);
 		FVector Bed;
 		const bool bBed = Base && Base->GetBed(Bed);
@@ -1069,7 +1071,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	// L'obiettivo del ragno (in alto a sinistra)
-	if (Bot && !Bot->GetObjective().IsEmpty() && !bMenu)
+	const bool bFrontline = EyeFrontline::On(this);   // (Claude di Simo) nella Conquista un obiettivo solo, il suo
+	if (Bot && !Bot->GetObjective().IsEmpty() && !bMenu && !bFrontline)
 	{
 		const FString& Obj = Bot->GetObjective();
 		const float X = 30.f * U, Y = 24.f * U;
@@ -1085,7 +1088,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	{
 		FString MTitle, MLine;
 		float MProg = -1.f;
-		if (!bMenu && EyeMissions::GetPanel(MTitle, MLine, MProg))
+		if (!bMenu && !bFrontline && EyeMissions::GetPanel(MTitle, MLine, MProg))
 		{
 			const bool bBot = Bot && !Bot->GetObjective().IsEmpty();
 			const float X = 30.f * U, Y = (bBot ? 94.f : 24.f) * U;

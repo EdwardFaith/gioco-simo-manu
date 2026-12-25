@@ -13,6 +13,7 @@
 // uno entra, se la sua storia e' piu' recente di quella di chi ospita, si continua dalla sua.
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Space/EyeSpacePirates.h"
@@ -40,7 +41,7 @@ namespace
 		return S ? &S->Conquest : nullptr;
 	}
 
-	FString AdmSavePath() { return FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav"); }
+	FString AdmSavePath() { return FPaths::ProjectSavedDir() / (EyeFrontline::Playing() ? TEXT("EyeGuerraConquista.sav") : TEXT("EyeGuerra.sav")); }
 
 	uint32 AdmHash(uint32 X)
 	{
@@ -364,6 +365,7 @@ void AEyeWar::ClientStory(float Dt)
 {
 	const FEyeNetConquest* S = AdmState(this);
 	if (!S || S->Owners.Num() == 0 || S->Story == 0) { return; }
+	if (EyeFrontline::On(this)) { return; }   // (Claude di Simo) la Conquista e' di chi ospita
 	if (!bStoryChecked)
 	{
 		bStoryChecked = true;

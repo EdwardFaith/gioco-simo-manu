@@ -15,6 +15,7 @@
 #include "EngineUtils.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraGen.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -150,12 +151,14 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	const int32 Mine = P->GetFaction();
 	FEyeWarHud H;
 	const bool bOrders = War->IsWheelOpen();
-	const bool bCity = War->GetHud(P->GetActorLocation(), H);
+	const bool bFrontline = EyeFrontline::On(this);   // (Claude di Simo) la Conquista ha il suo schermo (Terra/EyeFrontlineHud.cpp)
+	const bool bCity = War->GetHud(P->GetActorLocation(), H) && !bFrontline;
+	if (bFrontline && !P->IsDead()) { DrawFrontline(P); }
 	// (Claude di Manu) IL CORRIDOIO: in che zona sei e se puoi chiamare aiuti (in alto a destra, sempre)
 	{
 		const int32 Z = EyeConquest::ZoneAt(this, P->GetActorLocation());
 		const FLayout* ZL = EyeConquest::Get(this);
-		if (Z >= 0 && ZL && (!bCity || bOrders || EyeConquest::FlakAgainst(this,Z,Mine)>0))
+		if (!bFrontline && Z >= 0 && ZL && (!bCity || bOrders || EyeConquest::FlakAgainst(this,Z,Mine)>0))
 		{
 			const bool bF = EyeConquest::IsFriendly(this, Z, Mine), bR = !bF && EyeConquest::IsFrontier(this, Z, Mine);
 			const FLinearColor ZC = bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.75f, 0.3f, 0.25f));
@@ -319,7 +322,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	}
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
 	DrawRectangle(P);   // (Claude di Manu) dentro un rettangolo: la conquista o il cantiere (Terra/EyeBarracksZone.cpp)
-	const bool bGuide = !bOrders && DrawSiegeGuide(P);   // (Claude di Manu) in una citta' nemica: come si prende (Terra/EyeSiegeGuide.cpp)
+	const bool bGuide = !bOrders && (bFrontline || DrawSiegeGuide(P));   // (Claude di Manu) in una citta' nemica: come si prende (Terra/EyeSiegeGuide.cpp)
 	if (!bGuide && (bCity || War->GetMySquads() > 0))
 	{
 		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)

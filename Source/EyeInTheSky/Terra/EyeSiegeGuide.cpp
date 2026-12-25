@@ -16,6 +16,7 @@
 #include "Net/EyeNet.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -39,7 +40,7 @@ bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
 	if (!Me || !L || !NS || !IsRunning(this) || Me->GetFaction() > 2) { return false; }
 	const FVector At = Me->GetActorLocation();
 	const int32 City = CityAt(this, At, 25000.f), Mine = Me->GetFaction();
-	if (City < 0 || CityGovernor(this, City) == Mine) { return false; }
+	if (City < 0 || (CityGovernor(this, City) == Mine && !EyeFrontline::On(this))) { return false; }
 	const FCityInfo& CI = L->Cities[City];
 	Out.City = City;
 	Out.Left = -1.f;

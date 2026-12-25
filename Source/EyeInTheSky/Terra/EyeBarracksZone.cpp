@@ -5,6 +5,7 @@
 // prendere (scudo giu') dagli angoli salgono quattro fasci di luce che si vedono da lontano.
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeWar.h"
@@ -141,6 +142,7 @@ void AEyeTerraHUD::DrawRectangle(AEyeSurvivor* P)
 		if (F) { const int32 N[4] = { F->Count0, F->Count1, F->Count2, F->Count3 }; for (int32 s = 0; s < 4; ++s) { Foes += s != Mine ? N[s] : 0; } }
 		Full = F && F->Capper == Mine ? F->Progress / 100.f : 0.f;
 		if (IsShielded(this, In)) { Big = TEXT("SCUDO ACCESO"); Small = TEXT("SPEGNI IL GENERATORE QUI FUORI, DI FIANCO"); C = Bad; }
+		else if (EyeFrontline::On(this) && !CanTake(this, In, Mine)) { Big = TEXT("PUNTO NON COLLEGATO"); Small = TEXT("PRIMA PRENDI QUELLO IN MEZZO: LE LINEE SULLA PIANTINA"); C = Bad; }
 		else if (!CanTake(this, In, Mine)) { Big = TEXT("PRIMA LE CASERME"); Small = TEXT("IL PALAZZO SI PRENDE PER ULTIMO"); C = Bad; }
 		else if (Foes > 0) { Big = FString::Printf(TEXT("CONQUISTA FERMA  %d%%"), FMath::RoundToInt(Full * 100.f)); Small = FString::Printf(TEXT("NEMICI DENTRO IL RETTANGOLO: %d. ELIMINALI"), Foes); C = Bad; }
 		else { Big = FString::Printf(TEXT("STAI CONQUISTANDO  %d%%"), FMath::RoundToInt(Full * 100.f)); Small = TEXT("RESTA DENTRO IL RETTANGOLO"); }

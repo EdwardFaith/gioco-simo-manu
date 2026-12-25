@@ -124,6 +124,8 @@ public:
 	UPROPERTY(Replicated) int8 HostFaction = -1;
 	/** (Manu) LA GUERRA GALATTICA: chi tiene i punti, le truppe, le offensive (le decide chi ospita, vedi Terra/EyeWar). */
 	UPROPERTY(Replicated) FEyeNetConquest Conquest;
+	/** (Claude di Simo) La Conquista multigiocatore (Terra/EyeFrontline.h). */
+	UPROPERTY(Replicated) FEyeNetFrontline Frontline;
 	/** (Manu) LA FOLLA DELLE BATTAGLIE: un pezzo dei soldati (chi ospita lo manda di continuo, vedi Terra/EyeHorde). */
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Horde(const TArray<uint8>& Data);
 	/** (Manu) Un supporto chiamato da un generale (bombardamento, cannoniera...): tutti lo vedono. */
@@ -196,6 +198,8 @@ public:
 
 	/** Ospita: la partita riparte aperta agli altri. */
 	void Host();
+	/** (Claude di Simo) La Conquista da soli, coi soldati del gioco. */
+	void PlayConquestAlone();
 	/** Cerca le partite (Steam). */
 	void Find();
 	/** Entra nella partita trovata numero i. */

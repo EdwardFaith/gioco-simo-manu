@@ -6,6 +6,7 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
@@ -48,7 +49,7 @@ namespace
 		return S ? &S->Conquest : nullptr;
 	}
 
-	FString SavePath() { return FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav"); }
+	FString SavePath() { return FPaths::ProjectSavedDir() / (EyeFrontline::Playing() ? TEXT("EyeGuerraConquista.sav") : TEXT("EyeGuerra.sav")); }   // (Claude di Simo) la Conquista ha il suo
 }
 
 // (Manu) IL PIANETA DI CASA E' SICURO... finche' non ci sbarca il nemico: se una citta' del pianeta e' contesa
@@ -109,6 +110,7 @@ void AEyeWar::EndPlay(const EEndPlayReason::Type Reason)
 void AEyeWar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	EyeFrontline::Latch(this);
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	Time += Dt;
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
@@ -117,6 +119,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	EyeMoons::Tick(this, Me, Dt);   // (Claude di Simo) le lune: i crateri, chi le guida, lo schianto
 	EyePrizes::Tick(this, Me, Dt);   // (Claude di Simo) gli obiettivi unici dei pianeti: le luci, l'Occhio del tempio
 	EyePlanetRules::Tick(this, Me, Dt);   // (Claude di Simo) le regole speciali dei pianeti
+	EyeFrontline::Tick(this, Me, Dt);   // (Claude di Simo) la Conquista multigiocatore
+	static const bool bConquista = FParse::Param(FCommandLine::Get(), TEXT("EyeConquistaTest"));
+	if (bConquista && Me) { EyeFrontline::Test(this, Me, Dt); }
 	EyeSea::Tick(this, Me, Dt);   // (Claude di Simo) barche, sottomarini e pirati del mare
 	static const bool bRegole = FParse::Param(FCommandLine::Get(), TEXT("EyeRegoleTest"));
 	if (bRegole && Me) { EyePlanetRules::Test(this, Me, Dt); }
@@ -200,10 +205,16 @@ void AEyeWar::ServerTick(float Dt)
 	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
 	S.Clock += Dt;
-	UpdateMoons(S);
-	UpdateRaid(S);
-	LiveGeneralShips(S, Dt);
-	UpdateMechs(Dt);   // (Claude di Manu) i gundam
+	// (Claude di Simo) nella Conquista niente turni, lune e generali: solo il fronte
+	const bool bFrontline = EyeFrontline::Playing();
+	if (bFrontline) { FrontTick(S, Dt); }
+	else
+	{
+		UpdateMoons(S);
+		UpdateRaid(S);
+		LiveGeneralShips(S, Dt);
+		UpdateMechs(Dt);   // (Claude di Manu) i gundam
+	}
 
 	// dove la battaglia e' vera: attorno ai giocatori
 	LiveTimer -= Dt;
@@ -230,17 +241,17 @@ void AEyeWar::ServerTick(float Dt)
 			Near.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
 			for (int32 k = 0; k < Near.Num() && k < 2; ++k) { Live.AddUnique(Near[k].Value); }
 		}
+		if (const FEyeNetFrontline* Fl = bFrontline ? EyeFrontline::State(this) : nullptr) { Live.Reset(); if (All.Num() > 0) { Live.Add(Fl->City); } }
 		if (AEyeHorde* H = AEyeHorde::Get(this)) { H->SetLive(Live); }
 	}
 	CapTimer -= Dt;
 	if (CapTimer <= 0.f)
 	{
 		CapTimer = 1.f;
-		UpdatePosts(S, 1.f);
-		UpdateGuardian(S);
+		if (!bFrontline) { UpdatePosts(S, 1.f); UpdateGuardian(S); }
 		SyncBases(S);   // (Claude di Manu) i blocchi delle caserme
 		FarJobsTick(S);
-		for (int32 C : Live) { LiveBarracks(S, C, 1.f); LiveRound(S, C, 1.f); }
+		for (int32 C : Live) { LiveBarracks(S, C, 1.f); if (!bFrontline) { LiveRound(S, C, 1.f); } }
 		// le pause dopo le battaglie finiscono anche dove non c'e' piu' nessuno
 		for (FEyeNetCityRound& R : S.Rounds) { if (R.Left < 0.f && !Live.Contains(R.City)) { R.Left -= 1.f; } }
 		S.Rounds.RemoveAll([](const FEyeNetCityRound& R) { return R.Left < -60.f; });
@@ -251,13 +262,16 @@ void AEyeWar::ServerTick(float Dt)
 	if (StratTimer <= 0.f)
 	{
 		StratTimer = StratPeriod;
+		if (!bFrontline)
+		{
 		Arrivals(S);
 		Strategy(S);
 		for (int32 C = 0; C < L->Cities.Num(); ++C) { if (!Live.Contains(C)) { AbstractBattle(S, C); } }
 		UpdateAiGenerals(S);   // (Claude di Manu)
+		}
 		// i punti tranquilli non sono piu' contesi
 		S.Fronts.RemoveAll([&S](const FEyeNetFront& F) { return F.Capper < 0 && F.Progress == 0 && F.Builder < 0 && F.Build == 0 && F.Count0 + F.Count1 + F.Count2 + F.Count3 == 0; });
-		CheckVictory(S);
+		if (!bFrontline) { CheckVictory(S); }
 	}
 	SaveTimer -= Dt;
 	if (SaveTimer <= 0.f)
@@ -653,6 +667,7 @@ FVector AEyeWar::ArrivalDir(int32 City, int32 Side) const
 	// la direzione della citta' piu' vicina della stessa parte, sullo stesso pianeta; se no una a caso (fissa)
 	const FLayout* L = EyeConquest::Get(this);
 	if (!L || !L->Cities.IsValidIndex(City)) { return FVector::ForwardVector; }
+	if (const EyeFrontline::FGraph* FG = EyeFrontline::Graph(this); FG && FG->City == City && Side >= 0 && Side < 3) { return (FG->Camp[Side] - L->Cities[City].Center()).GetSafeNormal2D(); }   // (Claude di Simo) dal loro campo
 	const FCityInfo& CI = L->Cities[City];
 	float Best = 1e30f;
 	FVector Dir = FVector::ZeroVector;
@@ -725,6 +740,7 @@ void AEyeWar::Save() const
 	Ar << NM;
 	for (FEyeNetImpact& X : S.Impacts) { Ar << X.Body << X.X << X.Y; }
 	FFileHelper::SaveArrayToFile(Ar, *SavePath());
+	if (EyeFrontline::Playing()) { SaveFront(); }   // (Claude di Simo)
 }
 
 bool AEyeWar::Load(FEyeNetConquest& S) const

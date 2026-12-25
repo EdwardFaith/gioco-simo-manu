@@ -12,6 +12,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -595,7 +596,7 @@ void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
 		F->Progress = (uint8)FMath::Clamp(FMath::FloorToInt(Pr), 0, 100);
 		if (Pr < 100.f) { continue; }
 		TakeF.Remove(p);
-		if (p == CI.FirstPoint) { TakeCity(S, City, A); }   // il palazzo: cade tutta la citta'
+		if (p == CI.FirstPoint && !EyeFrontline::On(this)) { TakeCity(S, City, A); }   // il palazzo: cade tutta la citta'
 		else { CapturePoint(S, p, A); }
 	}
 }

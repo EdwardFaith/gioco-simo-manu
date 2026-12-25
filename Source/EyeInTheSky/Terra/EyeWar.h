@@ -287,6 +287,10 @@ public:
 	void ServerOfferWar(const TArray<uint8>& Data);
 
 private:
+	// --- (Claude di Simo) la Conquista multigiocatore (Terra/EyeFrontline.cpp) ---
+	void FrontTick(FEyeNetConquest& S, float Dt);
+	void BeginFront(FEyeNetConquest& S, int32 City);
+	void SaveFront() const;
 	// --- server ---
 	void ServerTick(float Dt);
 	void InitState(FEyeNetConquest& S);
