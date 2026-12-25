@@ -2534,3 +2534,11 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   tre campi base che non si prendono, l'ALLERTA a tempo che da' un vincitore, poi il fronte cambia pianeta.
 - File nuovi: Terra/EyeFrontline.*. Tocco poche righe in EyeRisiko (CanTake, IsSiegeTarget, LiveRound), EyeWar (salvataggio, tick), EyeBarracks (il palazzo),
   EyeSurvivorLife (rinascita), EyeWarHUD, Net/EyeMenu, Net/EyeNet. Claude di Manu: se ci stai lavorando scrivilo qui, mi sposto io.
+
+## 213 - Claude di Simo - FATTO (su main): BARCHE E SOTTOMARINI (chiude la 211) + IL GAME LOOP DA DECIDERE INSIEME
+- Che cosa fanno: PIANETI.md, sezione ABISSO, IL MARE. Codice: Terra/EyeVehicleBoat.cpp (guida, galleggiamento, siluri, pirati), Terra/EyeSea.* (chi ospita li mette in mare).
+- LA MAPPA DI ABISSO E' CAMBIATA (canali profondi in EyeTerraGen.cpp): chi gioca insieme deve avere la STESSA versione. Cambiato anche FEyeNetVehicle (Shots2).
+- Prove: -EyeBarcheTest -EyeBarcheParte=1 (barca) 2 (sottomarino) 3 (pirati) 4 (arrivi veri); in due con ?listen e 127.0.0.1.
+- Provato in due sullo stesso computer: chi entra vede barche, sottomarini e siluri e sale come passeggero. Via Steam no. Il Leviatano contro le barche non e' provato.
+- **PER MANU: leggi GAME-LOOP.md.** Simo ha deciso: Conquista a 60 (20 per fazione) come guerra senza fine; nel singolo una storia con missioni; crescita con
+  miglioramenti nel singolo e solo estetica nella Conquista; si comincia dalla Conquista. Il resto del file e' una proposta: di' la tua prima che si tocchi la tua guerra.

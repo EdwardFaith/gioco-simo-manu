@@ -67,12 +67,13 @@ namespace EyeRobot
 			const FVector At = P.C->GetComponentLocation() + P.Vel * Dt;
 			P.C->SetWorldLocationAndRotation(At, P.C->GetComponentRotation() + P.Spin * Dt);
 			AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx);
-			if (FX && FMath::FRand() < Dt * 10.f) { FX->Smoke(At, 1, FMath::Min(S.SmokeMax, P.C->Bounds.SphereRadius * 0.5f), FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 80.f); }
+			if (FX && !P.bSoft && FMath::FRand() < Dt * 10.f) { FX->Smoke(At, 1, FMath::Min(S.SmokeMax, P.C->Bounds.SphereRadius * 0.5f), FLinearColor(0.05f, 0.045f, 0.04f), 5.f, 80.f); }
 			const float G = W ? W->GroundZ(At) : -1e9f;
-			if (At.Z - P.C->Bounds.SphereRadius * 0.3f < G || P.FallT > 12.f)
+			if (At.Z - P.C->Bounds.SphereRadius * 0.3f < G || P.FallT > (P.bSoft ? 4.f : 12.f))
 			{
 				P.bFalling = false;
 				P.C->SetVisibility(false);
+				if (P.bSoft) { continue; }
 				if (FX) { FX->Fireball(At, FMath::Clamp(P.C->Bounds.SphereRadius * 0.6f, 150.f, 2500.f)); FX->Debris(At, FLinearColor(0.1f, 0.09f, 0.08f), 8, FVector::ZeroVector, 1500.f, FMath::Clamp(P.C->Bounds.SphereRadius * 0.05f, 10.f, 120.f)); }
 				if (UEyeSfx* Sx = UEyeSfx::Get(Ctx)) { Sx->Play(TEXT("metal_break"), At, 1.f, 0.7f, 8000.f); }
 			}
@@ -113,6 +114,14 @@ namespace EyeRobot
 		P.FallT = 0.f;
 		P.Vel = (W - Ctr).GetSafeNormal2D() * FMath::FRandRange(300.f, 900.f) + FVector(0.f, 0.f, FMath::FRandRange(200.f, 700.f));
 		P.Spin = FRotator(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f));
+		if (P.bSoft)
+		{
+			P.C->SetCustomPrimitiveDataFloat(3, 0.f);
+			P.Vel *= 0.45f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(P.C)) { FX->Sparks(W, FVector::UpVector, 5, FLinearColor(0.6f, 0.04f, 0.03f), 500.f); }
+			if (UEyeSfx* Sx = UEyeSfx::Get(P.C)) { Sx->Play(TEXT("impact_flesh"), W, 0.35f, FMath::FRandRange(0.8f, 1.f), 3000.f); }
+			return;
+		}
 		if (!bFx) { return; }
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(P.C))
 		{

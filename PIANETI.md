@@ -179,4 +179,7 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - GRAN BANDA e SELVA: le piante bruciano (armi di fuoco, laser, esplosioni vicine), la lama le falcia attorno, dopo 150 secondi ricrescono dal basso.
 - SELVA: gli alberi con gli occhi ti guardano: barra piena = tutti i nemici entro 90 m sanno dove sei. Abbassandosi va molto piu' piano.
 - OSSARIO: la carne ricresce. ABISSO: OSSIGENO (55 secondi), il mare non brucia piu', maree di un metro su e giu' in sette minuti.
-- MANCANO: cavalcare le bestie, veicoli navali e subacquei, le salamandre piccole, i congelati.
+- ABISSO, IL MARE (2026-12-25, Terra/EyeSea, EyeVehicleBoat): una BARCA e un SOTTOMARINO per fazione, ormeggiati vicino a chi gioca (anche dal telefono).
+  Barca: mitragliatrice e bombe di profondita'. Sottomarino: siluri, anche uno che insegue. PIRATI DEL MARE con equipaggio: uccisi loro, la barca e' tua (+25 denti).
+  FOSSE: canali di mare profondi circa 14 metri fra le isole. MANCANO le fosse profondissime e buie e le macchine sommerse.
+- MANCANO: cavalcare le bestie, le salamandre piccole, i congelati.

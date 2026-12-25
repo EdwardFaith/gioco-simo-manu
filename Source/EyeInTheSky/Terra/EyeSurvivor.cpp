@@ -372,7 +372,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	if (RideV)
 	{
 		const int32 RS = (Pose.Extra & EyePoseExtra::SeatMask) >> EyePoseExtra::SeatShift;
-		const bool bLean = RideV->GetKind() != EEyeVehicleKind::Tank && (Pose.Flags & EyePoseFlags::Aim);
+		const bool bLean = !RideV->HasGunnerSeat() && (Pose.Flags & EyePoseFlags::Aim);
 		New = RideV->GetPassengerEye(FMath::Max(1, RS), bLean) - FVector(0.f, 0.f, 160.f);
 		Rot = FRotator(0.f, Pose.Yaw, 0.f);
 	}
@@ -391,10 +391,11 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Gun = Pose.Gun;
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost;
-	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->GetKind() == EEyeVehicleKind::Tank)) || (Pose.Extra & EyePoseExtra::Helm);
+	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->HasGunnerSeat())) || (Pose.Extra & EyePoseExtra::Helm);
 	A.bSeated = RideV != nullptr;   // passeggero: seduto, ma con l'arma in mano
 	A.bPilot = (Pose.Extra & EyePoseExtra::Helm) != 0;
-	A.bHidden = false;
+	const AEyeVehicle* AnyV = Cast<AEyeVehicle>(Pose.Vehicle);
+	A.bHidden = AnyV && AnyV->IsSub();   // (Claude di Simo) dentro il sottomarino non si vede
 	RemoteLastPos = Target;
 	Avatar.Tick(Dt, A);
 	Avatar.SetHoles(Pose.Holes, FTransform(FRotator(0.f, PoseYaw, 0.f), GetActorLocation()));
@@ -1146,10 +1147,11 @@ void AEyeSurvivor::SetPassenger(AEyeVehicle* V, int32 Seat)
 		PassengerEyeH = FMath::Max(80.f, GetEye().Z - GetActorLocation().Z);
 		AddTickPrerequisiteActor(V);   // prima si muove il veicolo, poi io
 		bBuildMode = false;
-		const bool bGunner = V->GetKind() == EEyeVehicleKind::Tank;
-		if (bGunner) { ShowMessage(TEXT("SEI IL CANNONIERE: LA TORRETTA SEGUE IL TUO SGUARDO"), 3.f, true); }   // i tasti li dice l'HUD (Terra/EyeVehicleHud.cpp)
+		bInWater = false;
+		if (V->HasGunnerSeat()) { ShowMessage(V->IsSub() ? TEXT("I SILURI SONO TUOI: CLIC DOVE GUARDI") : TEXT("SEI IL CANNONIERE: LA TORRETTA SEGUE IL TUO SGUARDO"), 3.f, true); }   // i tasti li dice l'HUD (Terra/EyeVehicleHud.cpp)
 		if (UEyeSfx* Snd = UEyeSfx::Get(this)) { Snd->Play2D(TEXT("impact_metal"), 0.4f, 1.f); }
 	}
+	else if (Old && Old->IsNaval()) { Teleport(Old->ExitSpot()); }   // in acqua, di fianco
 	else if (Old)
 	{
 		// giu' dalla portiera del proprio lato (o sul tetto se c'e' un muro: ci pensa il movimento a spingerti fuori)
@@ -1162,7 +1164,7 @@ void AEyeSurvivor::SetPassenger(AEyeVehicle* V, int32 Seat)
 bool AEyeSurvivor::IsTankGunner() const
 {
 	const AEyeVehicle* V = PassengerOf.Get();
-	return V && V->GetKind() == EEyeVehicleKind::Tank;
+	return V && V->HasGunnerSeat();
 }
 
 void AEyeSurvivor::UpdatePassenger(float Dt)
@@ -1214,6 +1216,8 @@ FVector AEyeSurvivor::GetEye() const
 
 bool AEyeSurvivor::IsUnderwater() const
 {
+	// (Claude di Simo) in barca e in sottomarino conta dov'e' la telecamera (il corpo e' all'asciutto)
+	if (const AEyeVehicle* V = Driving.IsValid() ? Driving.Get() : PassengerOf.Get()) { if (V->IsNaval()) { return V->IsAfloat() && GetEye().Z < V->SeaZ(); } }
 	// solo dove c'e' davvero il mare: una buca scavata sulla terraferma sotto il livello del mare e' asciutta
 	return bSeaColumn && GetEye().Z < WaterLevel * VoxelSize - 15.f + EyePlanetRules::Tide(this, PlanetAtWorld(GetActorLocation().X));
 }
@@ -1770,6 +1774,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	{
 		// a bordo: si guarda, non si cammina
 		Vel = FVector::ZeroVector;
+		bInWater = false;
 		MoveState.bGround = true;
 		// (Edward) al timone della nave-casa il corpo resta seduto dritto verso la prua: il mouse guida la nave, non gira il corpo
 		const AEyeTerraBase* RB = AEyeTerraBase::Get(this);
@@ -2371,7 +2376,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	{
 		const AEyeVehicle* RideV = Driving.IsValid() ? Driving.Get() : PassengerOf.Get();
 		const bool bChase = RideV && !bDead && RideV->IsThirdView() && !(Driving.IsValid() && RideV->IsGunship()) && (Driving.IsValid() || IsTankGunner() || !(In.bAim || In.bFire));
-		if (bChase) { SetSeatCam(true, RideV->ChaseEye(GetView()), true, GetView()); bRideCam = true; }
+		const bool bBow = !bChase && RideV && !bDead && Driving.IsValid() && RideV->IsBoat();   // la barca da dentro: davanti al parabrezza, niente copre il mare
+		if (bChase || bBow) { SetSeatCam(true, bBow ? RideV->BowEye() : RideV->ChaseEye(GetView()), true, GetView()); bRideCam = true; }
 		else if (bRideCam) { bRideCam = false; SetSeatCam(false); }
 	}
 	// (Claude di Simo) LA CABINA del gigante (nella testa) o della corazzata (vista da fuori): niente arma davanti
@@ -3688,7 +3694,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			UpdateCamera(Dt);
 			UpdateViewModel(Dt);
 			UpdateLife(Dt);
-			UsePrompt = IsTankGunner() ? TEXT("[CLIC] CANNONE     [F] SCENDI") : TEXT("[F] SCENDI");
+			UsePrompt = PassengerOf->IsSub() ? TEXT("[CLIC] SILURI     [F] SCENDI") : IsTankGunner() ? TEXT("[CLIC] CANNONE     [F] SCENDI") : TEXT("[F] SCENDI");
 		}
 	}
 	else

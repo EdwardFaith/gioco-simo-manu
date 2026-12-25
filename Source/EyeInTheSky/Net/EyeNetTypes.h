@@ -214,6 +214,8 @@ struct FEyeNetVehicle
 	UPROPERTY() float TurretYaw = 0.f;
 	/** Cresce a ogni colpo di cannone (gli altri sentono e vedono lo sparo). */
 	UPROPERTY() uint8 Shots = 0;
+	/** (Claude di Simo) e a ogni colpo del tasto destro (bombe di profondita', siluri che inseguono). */
+	UPROPERTY() uint8 Shots2 = 0;
 };
 
 /**

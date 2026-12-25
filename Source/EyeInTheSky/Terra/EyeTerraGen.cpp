@@ -855,6 +855,20 @@ namespace EyeTerra
 			const float Buried = FMath::Max(H, Flat + 2.f + 5.f * Fall);   // le zone crollate stanno un po' sopra le strade sepolte
 			H = FMath::Lerp(H, FMath::Lerp(Flat, FMath::Min(Buried, Flat + 26.f), Fall), Urban);
 		}
+		// (Claude di Simo) ABISSO, le FOSSE: canali di mare profondi 14 metri che girano fra le isole e i quartieri affondati. Ci si naviga
+		// in barca e ci si va sotto col sottomarino (Terra/EyeSea). Li' niente strade ne' palazzi; le citta' restano com'erano.
+		if (PlanetIdx == 9)
+		{
+			const float Cn = FMath::Abs(Fbm(X / 1300.f, Y / 1300.f, 3, 1234.f));
+			const float K = 1.f - Smooth(0.065f, 0.125f, Cn);
+			if (K > 0.f)
+			{
+				const float Bed = WaterLevel - 28.f + 3.f * P2(X / 21.f, Y / 21.f);
+				H = FMath::Lerp(H, FMath::Min(H, Bed), K);
+				Flat = FMath::Lerp(Flat, FMath::Min(Flat, Bed), K);
+				if (K > 0.03f) { S.Urban = S.Sprawl = 0.f; }
+			}
+		}
 		FCity City;
 		if (FindCity(X, Y, City))
 		{

@@ -1349,7 +1349,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (Veh)
 	{
 		const bool bTank = Veh->GetKind() == EEyeVehicleKind::Tank;
-		if (Veh->IsGunship())
+		if (Veh->IsGunship() || Veh->IsNaval())
 		{
 			// (Claude di Simo) la cannoniera: il mirino (il resto lo dice la sagoma)
 			const float CX = SW * 0.5f, CY = SH * 0.5f;

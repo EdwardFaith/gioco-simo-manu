@@ -467,7 +467,7 @@ namespace EyePlanetRules
 			Why = TEXT("CALDO ESTREMO! VAI ALL'OMBRA O NELLA NAVE");
 			break;
 		default:
-			Rate = Me->IsUnderwater() && !bShelter ? -1.f / 55.f : 0.25f;
+			Rate = Me->IsUnderwater() && !bShelter && !Me->GetDriving() && !Me->GetPassengerOf() ? -1.f / 55.f : 0.25f;
 			Why = TEXT("STAI ANNEGANDO! TORNA SU (SPAZIO)");
 			Floor = 0.f;
 			break;

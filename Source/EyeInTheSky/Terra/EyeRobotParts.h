@@ -32,6 +32,7 @@ namespace EyeRobot
 		float HP = 1.f, MaxHP = 1.f;
 		bool bGone = false;
 		bool bFalling = false;
+		bool bSoft = false;      // un corpo (la ciurma delle barche): cade senza scoppiare
 		FVector Vel = FVector::ZeroVector;
 		FRotator Spin = FRotator::ZeroRotator;
 		float FallT = 0.f;

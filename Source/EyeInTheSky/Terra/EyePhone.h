@@ -44,7 +44,7 @@ private:
 
 namespace EyePhone
 {
-	enum class EKind : uint8 { None = 0, HomeShip, MyShip, Bag, Friend, FriendShip, Planet };
+	enum class EKind : uint8 { None = 0, HomeShip, MyShip, Bag, Friend, FriendShip, Planet, Naval };
 
 	struct FDest
 	{

@@ -110,9 +110,50 @@ void AEyeVehicle::FillRide(FEyeRideInfo& I) const
 		I.Gun(TEXT("RAZZI"), TEXT("DESTRO"), 1.f - RocketT / 0.45f, Rkt, !GunPart(2) && !GunPart(3));
 		break;
 	}
+	case EEyeVehicleKind::Boat:
+	case EEyeVehicleKind::Sub:
+	{
+		const float Sec = Glow(Now, ShotAt[1], 0.45f);
+		auto Hp = [this](int32 k) { return Robot.Parts.IsValidIndex(k) ? FMath::Clamp(1.f - Robot.Parts[k].HP / FMath::Max(1.f, Robot.Parts[k].MaxHP), 0.f, 1.f) : 0.f; };
+		if (IsBoat())
+		{
+			for (const float Sg : { -1.f, 1.f }) { const int32 k = Sg < 0.f ? 3 : 4; I.Rect(Sg * 0.15f - 0.09f, 0.9f, Sg * 0.15f + 0.09f, 1.08f, Hp(k)).bGone = !GunPart(k); }
+			I.Poly({ FVector2D(0.f, -1.f), FVector2D(0.22f, -0.68f), FVector2D(0.3f, -0.32f), FVector2D(-0.3f, -0.32f), FVector2D(-0.22f, -0.68f) }, Zf);
+			I.Rect(-0.3f, -0.29f, -0.01f, 0.5f, Zl);
+			I.Rect(0.01f, -0.29f, 0.3f, 0.5f, Zr);
+			I.Rect(-0.28f, 0.53f, 0.28f, 0.87f, Zb);
+			FEyeRidePart& Rack = I.Rect(-0.16f, 0.6f, 0.16f, 0.82f, Hp(2));
+			Rack.bWeapon = true; Rack.bGone = !GunPart(2); Rack.Fire = Sec;
+			FEyeRidePart& Gun = I.Rect(-0.045f, -0.98f, 0.045f, -0.5f, Hp(1), TurretYaw, FVector2D(0.f, -0.55f));
+			Gun.bWeapon = true; Gun.bGone = !GunPart(1); Gun.Fire = Main;
+			if (bGrounded) { I.Status = TEXT("INCAGLIATA"); }
+			I.Gun(TEXT("MITRAGLIERA"), TEXT("CLIC"), 1.f, Main, !GunPart(1));
+			I.Gun(TEXT("BOMBE DI PROFONDITA'"), TEXT("DESTRO"), 1.f - RocketT / 1.5f, Sec, !GunPart(2));
+		}
+		else
+		{
+			I.Rect(-0.2f, 0.98f, 0.2f, 1.06f, Hp(1)).bGone = !GunPart(1);
+			for (const float Sg : { -1.f, 1.f })
+			{
+				const int32 Tb = Sg < 0.f ? 2 : 3, Fin = Sg < 0.f ? 4 : 5;
+				I.Poly({ FVector2D(Sg * 0.18f, 0.6f), FVector2D(Sg * 0.5f, 0.74f), FVector2D(Sg * 0.5f, 0.88f), FVector2D(Sg * 0.14f, 0.86f) }, Hp(Fin)).bGone = !GunPart(Fin);
+				FEyeRidePart& B = I.Rect(Sg * 0.34f - 0.06f, -0.42f, Sg * 0.34f + 0.06f, 0.2f, Hp(Tb));
+				B.bWeapon = true; B.bGone = !GunPart(Tb); B.Fire = RocketSide == (Sg > 0.f) ? FMath::Max(Main, Sec) : 0.f;
+			}
+			I.Poly({ FVector2D(-0.1f, -1.f), FVector2D(0.1f, -1.f), FVector2D(0.24f, -0.78f), FVector2D(0.25f, -0.35f), FVector2D(-0.25f, -0.35f), FVector2D(-0.24f, -0.78f) }, Zf);
+			I.Rect(-0.25f, -0.32f, 0.25f, 0.4f, FMath::Max(Zl, Zr));
+			I.Poly({ FVector2D(-0.25f, 0.43f), FVector2D(0.25f, 0.43f), FVector2D(0.08f, 0.95f), FVector2D(-0.08f, 0.95f) }, Zb);
+			I.Disc(0.f, 0.02f, 0.13f, Zt);
+			I.Alt = GetDepth() / 100.f;
+			I.Status = GetDepth() > 60.f ? TEXT("PROFONDITA'") : TEXT("IN SUPERFICIE");
+			I.Gun(TEXT("SILURI"), TEXT("CLIC"), 1.f - Reload / 1.1f, Main, !GunPart(2) && !GunPart(3));
+			I.Gun(TEXT("SILURO CHE INSEGUE"), TEXT("DESTRO"), 1.f - RocketT / 5.f, Sec, !GunPart(2) && !GunPart(3));
+		}
+		break;
+	}
 	default: break;
 	}
-	if (Kind == EEyeVehicleKind::Mech || IsGunship() || bArmy) { I.Color = EyeConquest::SideColor(Kind == EEyeVehicleKind::Mech || IsGunship() ? (int32)MechFaction : FMath::Clamp((int32)ArmyTeam - (int32)EyeTeam::FactionFirst, 0, 2)); }
+	if (Kind == EEyeVehicleKind::Mech || IsGunship() || IsNaval() || bArmy) { I.Color = EyeConquest::SideColor(Kind == EEyeVehicleKind::Mech || IsGunship() || IsNaval() ? (int32)MechFaction : FMath::Clamp((int32)ArmyTeam - (int32)EyeTeam::FactionFirst, 0, 2)); }
 }
 
 void AEyeGiant::FillRide(FEyeRideInfo& I) const
@@ -247,9 +288,11 @@ bool AEyeTerraHUD::DrawRide(AEyeSurvivor* P)
 		if (bPass)
 		{
 			bGuns = P->IsTankGunner();
-			if (bGuns) { Keys.Add({ TEXT("CLIC"), TEXT("CANNONE") }); } else { Keys.Add({ TEXT("CLIC"), TEXT("TI SPORGI E SPARI") }); }
+			if (bGuns) { Keys.Add({ TEXT("CLIC"), Veh->IsSub() ? TEXT("SILURI") : TEXT("CANNONE") }); } else { Keys.Add({ TEXT("CLIC"), TEXT("TI SPORGI E SPARI") }); }
 			Keys.Add({ TEXT("F"), TEXT("SCENDI") });
 		}
+		else if (Veh->IsBoat()) { Keys = { { TEXT("W/S A/D"), TEXT("NAVIGA") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("SPAZIO"), TEXT("FRENA") }, { TEXT("F"), TEXT("SCENDI") } }; }
+		else if (Veh->IsSub()) { Keys = { { TEXT("SPAZIO/CTRL"), TEXT("SU E GIU'") }, { TEXT("W/S A/D"), TEXT("NAVIGA") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("F"), TEXT("SCENDI") } }; }
 		else if (Veh->IsGunship()) { Keys = { { TEXT("SPAZIO/CTRL"), TEXT("SU E GIU'") }, { TEXT("W/S A/D"), TEXT("VOLA E GIRA") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("F"), TEXT("SCENDI (A TERRA)") } }; }
 		else if (Veh->IsMech()) { Keys = { { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }; }
 		else if (Veh->GetKind() == EEyeVehicleKind::Tank) { Keys = { { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("F"), TEXT("SCENDI") } }; }

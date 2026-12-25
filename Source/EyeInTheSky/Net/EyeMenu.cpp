@@ -1098,6 +1098,8 @@ void SEyeMenu::AddControls()
 		{ TEXT("CARRO ARMATO"), TEXT("W / S avanti e indietro, A / D gira, il MOUSE muove la torretta, CLIC cannone. Con un amico a bordo il cannone e' suo") },
 		{ TEXT("GUNDAM"), TEXT("W / S cammina, A / D gira, tieni CLIC cannone del braccio, SPAZIO salto a reazione") },
 		{ TEXT("CANNONIERA"), TEXT("SPAZIO / CTRL su e giu', W / S vola, A / D gira, SHIFT spinge, CLIC mitragliera, DESTRO razzi. Si scende a terra") },
+		{ TEXT("BARCA"), TEXT("sul mare di ABISSO: W / S e A / D, SHIFT spinge, SPAZIO frena, CLIC mitragliera, DESTRO bombe di profondita' da poppa. Tre amici sparano con le loro armi") },
+		{ TEXT("SOTTOMARINO"), TEXT("SPAZIO sale, CTRL scende, W / S e A / D, CLIC siluri, DESTRO siluro che insegue. Dentro si respira. Con un amico a bordo i siluri sono suoi") },
 		{ TEXT("COLOSSO"), TEXT("F vicino ai piedi per salire in testa: W / S cammina, A / D gira, tieni CLIC l'arma") },
 		{ TEXT("INCROCIATORE"), TEXT("in plancia: W / S velocita', A / D rotta, SPAZIO / CTRL quota, CLIC bordata dove guardi. A terra diventa un carro armato immenso") },
 		{ TEXT("PASSEGGERO"), TEXT("CLIC: ti sporgi e spari con la tua arma (nel carro usi il cannone), F scendi") },
@@ -1142,7 +1144,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("GLI ALTRI PIANETI"), TEXT("sono campi di battaglia fra le tre fazioni: roccaforti da conquistare, trincee, eserciti e carri armati") },
 		{ TEXT("GELO  VELO  BRACE"), TEXT("la barra a sinistra cala: nave e tue citta' la ricaricano (Gelo: fuochi; Brace: ombra). Ghiaccio sottile, gas verde, bombe di lava") },
 		{ TEXT("SELVA  GRAN BANDA"), TEXT("le piante bruciano, si tagliano e ricrescono. Su Selva abbassati: gli alberi con gli occhi avvisano i nemici") },
-		{ TEXT("ABISSO"), TEXT("55 secondi di ossigeno sott'acqua, e la marea sale e scende") },
+		{ TEXT("ABISSO"), TEXT("55 secondi di ossigeno sott'acqua, e la marea sale e scende. Barca e sottomarino della tua fazione sono ormeggiati vicino a te (telefono, O). Attento ai PIRATI DEL MARE: uccisi loro, la barca e' tua") },
 	};
 
 	// (Claude di Manu) LA GUERRA: tutto quello che serve per capire una battaglia

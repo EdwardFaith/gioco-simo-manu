@@ -660,7 +660,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;
-	PS.SceneColorTint = bUnder ? FLinearColor(0.35f, 0.7f, 0.3f) : FLinearColor::White;
+	PS.SceneColorTint = bUnder ? (PlanetAtWorld(P.X) == 9 ? FLinearColor(0.28f, 0.62f, 0.85f) : FLinearColor(0.35f, 0.7f, 0.3f)) : FLinearColor::White;
 	// Poca vita: il mondo perde colore
 	const float Hurt = 1.f - FMath::Clamp(Player->GetHealth() / 60.f, 0.f, 1.f);
 	const float Sat = BaseSaturation * (1.f - Hurt * 0.75f);

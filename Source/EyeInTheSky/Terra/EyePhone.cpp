@@ -1,5 +1,6 @@
 // EYE IN THE SKY - FASE C: il telefono (le mete) e lo zaino perso. Vedi EyePhone.h.
 #include "Terra/EyePhone.h"
+#include "Terra/EyeVehicle.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraGen.h"
@@ -197,6 +198,12 @@ namespace EyePhone
 		if (const AEyeWingShip* WS = AEyeWingShip::Mine(P))
 		{
 			Add(EKind::MyShip, -1, TEXT("LA MIA NAVE"), WS->GetActorLocation(), FLinearColor(0.4f, 0.8f, 1.f));
+		}
+		// (Claude di Simo) la barca e il sottomarino della tua fazione, se sono in zona
+		for (TActorIterator<AEyeVehicle> It(P->GetWorld()); It; ++It)
+		{
+			if (!It->IsNaval() || It->IsWrecked() || It->HasDriver() || It->GetMechFaction() != (int32)P->GetFaction()) { continue; }
+			Add(EKind::Naval, It->IsSub() ? 1 : 0, It->IsSub() ? TEXT("SOTTOMARINO") : TEXT("BARCA"), It->GetActorLocation(), FLinearColor(0.3f, 0.85f, 1.f));
 		}
 		// lo zaino perso
 		if (const AEyeGrave* G = AEyeGrave::Find(P))
