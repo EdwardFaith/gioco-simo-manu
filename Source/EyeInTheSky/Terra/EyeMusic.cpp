@@ -4,6 +4,7 @@
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -56,6 +57,10 @@ int32 UEyeMusic::Choose()
 	for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsDead() && FVector::DistSquared(It->GetActorLocation(), L) < FMath::Square(14000.0)) { HugeLeft = FightHold; break; }
+	}
+	for (TActorIterator<AEyeBeast> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && FVector::DistSquared(It->GetActorLocation(), L) < FMath::Square(12000.0)) { HugeLeft = FightHold; break; }
 	}
 	// la battaglia: due nemici svegli vicini, o uno e ti hanno appena colpito; nello spazio le navi
 	int32 Foes = 0;

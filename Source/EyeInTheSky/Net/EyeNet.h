@@ -11,7 +11,8 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Interfaces/OnlineSessionInterface.h"
 #include "Net/EyeNetTypes.h"
-#include "Terra/EyeGiantNet.h"   // (Claude di Simo) i giganti in rete
+#include "Terra/EyeGiantNet.h"
+#include "Terra/EyeBeastNet.h"   // (Claude di Simo) i giganti in rete
 #include "EyeNet.generated.h"
 
 class AEyeSurvivor;
@@ -131,6 +132,9 @@ public:
 	UPROPERTY(Replicated) TArray<FEyeNetGiant> Giants;
 	/** (Claude di Simo) Chi ospita ha staccato blocchi a un gigante: tutti fanno lo stesso buco. */
 	UFUNCTION(NetMulticast, Reliable) void Multicast_GiantBlast(int32 Id, FVector_NetQuantize At, const TArray<uint8>& Cells);
+	/** (Claude di Simo) I MOSTRI GIGANTI dei pianeti (vedi Terra/EyeBeastNet.h): lo stato, e i cubetti staccati. */
+	UPROPERTY(Replicated) TArray<FEyeNetBeast> Beasts;
+	UFUNCTION(NetMulticast, Reliable) void Multicast_BeastBlast(int32 Id, const TArray<uint8>& Hits);
 	/** (Claude di Simo) LE NAVI PIRATA (vedi Terra/EyeGiantNet.h): lo stato, i blocchi tolti, le bordate. */
 	UPROPERTY(Replicated) TArray<FEyeNetPirate> Pirates;
 	UFUNCTION(NetMulticast, Reliable) void Multicast_PirateCells(int32 Id, const TArray<int16>& Cells);

@@ -42,6 +42,7 @@
 #include "InputCoreTypes.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyePosts.h"
 #include "Terra/EyeSfx.h"
@@ -2424,6 +2425,10 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	{
 		if (!It->IsDead() && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 40000.f) {   // i boss si scoprono andandoci vicino
 			 Mark(It->GetActorLocation(), FLinearColor(1.f, 0.15f, 0.08f), It->GetGiantName(), 6.f); }
+	}
+	for (TActorIterator<AEyeBeast> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 40000.f) { Mark(It->GetActorLocation(), FLinearColor(1.f, 0.45f, 0.08f), It->GetBeastName(), 6.f); }
 	}
 	// IL PUNTINO: clic corto (senza trascinare) sul globo = mettilo li'; tasto destro = toglilo
 	if (PlayerOwner && WarMapPage == 0)

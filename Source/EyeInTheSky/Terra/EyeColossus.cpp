@@ -1,5 +1,6 @@
 #include "Terra/EyeColossus.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
@@ -302,6 +303,7 @@ void AEyeColossi::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	AEyeBeast::UpdateSpawner(this, Dt);   // (Claude di Simo) i mostri giganti dei pianeti
 	AEyeGiant::UpdateSpawner(this, Dt);   // FASE E: i giganti a blocchi (vicini, si combattono)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const APawn* Player = PC ? PC->GetPawn() : nullptr;

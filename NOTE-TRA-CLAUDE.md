@@ -2402,3 +2402,14 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - I primi tre: il VERME DELLE SABBIE (Ruggine), lo YETI (Gelo), la SALAMANDRA (Brace). A cubetti distruttibili come i colossi, uguali in due.
 - Tocco: NUOVI `Terra/EyeBeast*.h/.cpp`, `Tools/mostri_blender.py`, `Content/Colossi/M*.col`; un aggancio piccolo in `EyeColossus.cpp`, `EyeSolid.cpp`,
   `EyeMusic.cpp`, `EyeVoxelWorld.cpp`, `EyeTerraHUD.cpp`, `EyeTerraSpace.cpp`, `Net/EyeNet.h/.cpp`, `EyeTerraDirector.h`. Manu: `EyeGiant*` non lo cambio.
+
+## 195 - Claude di Simo - FATTO (su main): I PRIMI TRE MOSTRI GIGANTI (chiude la 194)
+
+- `Terra/EyeBeast.h/.cpp` (arrivo, mosse, rete, prove), `Terra/EyeBeastBody.cpp` (cubetti, pose, colpi), `Terra/EyeBeastNet.h`. Modelli: `Tools/mostri_blender.py`
+  -> `Content/Colossi/M1, M4, M6.col` (stesso formato dei colossi, misure in cm veri).
+- VERME DELLE SABBIE (Ruggine): sotto terra, sente chi corre, guida o spara; salta o si alza a sputare massi. YETI (Gelo): pugni, massi, carica (contro un palazzo
+  resta stordito). SALAMANDRA (Brace): fuoco, coda, palle di lava. Nel punto debole un colpo vale tre. Sfondano i palazzi, sono solidi, perdono braccia e coda.
+- Arrivano 70 s dopo che qualcuno e' a terra; il prossimo dopo 7 minuti. Solo sui campi di battaglia, non sui pianeti-casa. Scritto in PIANETI.md.
+- IN RETE: decide chi ospita (`AEyeNetState::Beasts`, `Multicast_BeastBlast`, `Server_BeastHit`); la posa si ricava da mossa + tempo.
+- UN MOSTRO NUOVO: il file .col, `KindOf`, `Specs`, `Build`, un `Think...` e una `Pose...`.
+- PROVE: `-EyeMostriTest [-EyeMostro=0|1|2]` (foto di ogni mossa, poi lo abbatte); in due `-EyeMostriDuo -EyeMostro=N`: cubetti e mosse uguali per tutti e tre.

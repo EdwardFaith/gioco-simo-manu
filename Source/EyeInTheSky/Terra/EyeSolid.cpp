@@ -4,6 +4,7 @@
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeBlocks.h"
@@ -72,6 +73,7 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 			if (*It == Ignore || It->IsPilotedBy(Ctx)) { continue; }   // il gigante che guidi non ti spinge
 			if (It->PushBody(Center, Radius)) { bPass = true; if (OutWho) { *OutWho = *It; } }   // chi ti ha spinto (sopra un gigante: ti porta)
 		}
+		for (TActorIterator<AEyeBeast> It(World); It; ++It) { if (*It != Ignore && It->PushBody(Center, Radius)) { bPass = true; } }   // (Claude di Simo) i mostri giganti
 		if (AEyeSkyWar* SW = AEyeSkyWar::Get(Ctx))
 		{
 			// dentro una corazzata (l'interno): il suo scafo non spinge
@@ -169,6 +171,7 @@ bool EyeSolid::Sweep(const UObject* Ctx, FVector& Pos, const FVector& Move, floa
 		{
 			bNear = FMath::PointDistToSegment(It->GetActorLocation(), A, B) < 9000.f + Radius;
 		}
+		for (TActorIterator<AEyeBeast> It(World); It && !bNear; ++It) { bNear = !It->IsHiddenUnder() && FMath::PointDistToSegment(It->GetActorLocation(), A, B) < 9000.f + Radius; }
 		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(Ctx); SW && !bNear)
 		{
 			const int32 Cap = SW->FindCapitalNear((A + B) * 0.5f, Len * 0.5f + 45000.f + Radius);

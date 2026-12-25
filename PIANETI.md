@@ -138,3 +138,11 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - I NEMICI (2026-12-24): le fazioni senza giocatori prendono le lune sopra i pianeti dove hanno citta'. Su quelle dei giocatori SBARCANO: due minuti di avviso,
   chi va alla base e uccide gli assalitori la tiene. Dal turno 6, di rado, ne fanno cadere una su una citta' nemica con 90 secondi di preavviso:
   chi ne prende la base mentre cade ne ha i comandi e la puo' deviare. Dopo 10 lune cadute i nemici smettono di lanciarle.
+
+## I MOSTRI GIGANTI (2026-12-25, Terra/EyeBeast.*)
+- RUGGINE: il VERME DELLE SABBIE (75 m). Viaggia sotto terra e sente i PASSI: chi sta fermo o cammina piano non viene trovato. Salta fuori dove ti ha
+  sentito, o si alza come una torre e sputa massi. Punto debole: la gola, quando apre la bocca.
+- GELO: lo YETI (18 m). Pugni a terra con la crepa di ghiaccio, massi, la carica: se sbatte in un palazzo resta stordito. Punto debole: il cuore nel petto, gli occhi.
+- BRACE: la SALAMANDRA (45 m). Soffio di fuoco (poi riprende fiato), frustata di coda, palle di lava. Punto debole: la gola, la lava sulla schiena, gli occhi.
+- Ne arriva uno circa 70 secondi dopo che qualcuno e' a terra; abbattuto, il prossimo dopo 7 minuti. Premio a tutti i vicini: 120 denti, 80 risorse.
+- MANCANO: Gran Banda, Velo (regina dell'alveare), Selva, Abisso (mostri marini), le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.

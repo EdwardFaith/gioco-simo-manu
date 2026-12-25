@@ -587,7 +587,7 @@ void SEyeMenu::AddDiary()
 	Line(FString::Printf(TEXT("Atterraggi: %d."), N(TEXT("Diario.Atterraggi"))));
 	Line(TEXT("IMPRESE"), true);
 	Line(FString::Printf(TEXT("Navi nemiche mandate a fondo: %d."), N(TEXT("Diario.Navi"))));
-	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti"))));
+	Line(FString::Printf(TEXT("Tane nascoste vinte: %d.   Giganti abbattuti: %d.   Mostri dei pianeti: %d."), N(TEXT("Diario.Tane")), N(TEXT("Diario.Giganti")), N(TEXT("Diario.Mostri"))));
 	Line(FString::Printf(TEXT("Nemici caduti sotto i miei colpi: %d."), N(TEXT("Diario.Uccisioni"))));
 	Line(FString::Printf(TEXT("Poteri scagliati con la mano: %d.   Combinazioni riuscite: %d.   Ranghi saliti: %d."), N(TEXT("Diario.Poteri")), N(TEXT("Diario.Combo")), N(TEXT("Diario.Ranghi"))));
 	Line(TEXT("PERDITE"), true);
@@ -1110,6 +1110,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("PATTUGLIE"), TEXT("le navi delle fazioni nemiche ti cacciano: Q / E le bordate, mouse sinistro i cannoni di prua") },
 		{ TEXT("LUNE"), TEXT("mappe piccole con la gravita' bassa: tieni J guardandone una. Conquista la base al centro e la tua fazione ha il suo bonus") },
 		{ TEXT("F al quadro della luna"), TEXT("se e' vostra la GUIDI: A D W S il punto sul pianeta, SPAZIO parte. In 45 secondi cade e lascia un cratere (le capitali hanno lo scudo)") },
+		{ TEXT("MOSTRI GIGANTI"), TEXT("uno per pianeta, dopo un minuto che sei a terra. RUGGINE: il verme sente i passi, stai fermo e non ti trova; spara nella gola. GELO: lo yeti, mira al cuore di ghiaccio e fallo sbattere sui palazzi. BRACE: la salamandra, colpiscila quando riprende fiato") },
 		{ TEXT("LUNE E NEMICI"), TEXT("sbarcano sulle vostre lune: andate alla base e uccideteli prima che scada il tempo. Se ne fanno cadere una, prendete la sua base e deviatela") },
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};

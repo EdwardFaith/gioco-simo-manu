@@ -9,6 +9,7 @@
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeWar.h"
@@ -1262,6 +1263,7 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 	{
 		if (B->IsFlying() && FVector::Dist(B->GetShipCenter(), Center) < Radius + 6000.f) { B->BlastShip(Center, Radius * 0.6f); }
 	}
+	AEyeBeast::OnExplosion(this, Center, Radius);
 	AEyeGiant::OnExplosion(this, Center, Radius);   // FASE E: e ai giganti
 }
 

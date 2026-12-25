@@ -27,6 +27,7 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeArmy.h"
 #include "Terra/EyeWar.h"
@@ -318,6 +319,7 @@ namespace
 		for (TActorIterator<AEyeTerraEnemy> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
 		for (TActorIterator<AEyeVehicle> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
 		for (TActorIterator<AEyeGiant> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
+		for (TActorIterator<AEyeBeast> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
 		for (TActorIterator<AEyeSurvivor> It(W); It; ++It) { if (*It != Me) { HideOnGround(*It, bOff && Low(*It)); } }
 	}
 }
