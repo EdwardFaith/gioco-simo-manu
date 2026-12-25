@@ -14,6 +14,7 @@
 #include "Terra/EyeVehicle.h"
 #include "Engine/DamageEvents.h"
 #include "Net/EyeAvatar.h"
+#include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -176,7 +177,8 @@ void EyeBuchiTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	UWorld* W = Ctx->GetWorld();
 	if (Step == -1)
 	{
-		if (T < 14.f || ShadersBusy()) { return; }
+		static float Wait = 14.f; static const bool bWait = FParse::Value(FCommandLine::Get(), TEXT("EyeBuchiDopo="), Wait); (void)bWait;
+		if (T < Wait || ShadersBusy() || EyeNet::IsClient(Me)) { return; }
 		AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx);
 		AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
 		if (!D || !VW) { return; }

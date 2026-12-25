@@ -207,7 +207,7 @@ STRATO = {"C": ("EyeCuboBase", "EyeVeroBase"), "N": ("EyeCuboNormale", "EyeVeroN
 MIEI = ("EyeCubo", "EyeVero", "EyeLocale", "EyePosto", "EyeFaccia", "EyeRilievo", "EyeDove")
 
 
-def strato_vero(nome, stoffa):
+def strato_vero(nome, stoffa, fine=2.8, fondo=0.45):
     path = "/Game/Materials/" + nome; m = eal.load_asset(path); P = unreal.MaterialProperty
     props = {"C": P.MP_BASE_COLOR, "N": P.MP_NORMAL, "E": P.MP_EMISSIVE_COLOR, "R": P.MP_ROUGHNESS, "M": P.MP_METALLIC}
     desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
@@ -240,12 +240,12 @@ def strato_vero(nome, stoffa):
             assert lib.connect_material_expressions(e, o, c, k), (d, k)
         return c
     rp = n("WorldPosition"); rp.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE_NO_OFFSETS)
-    loc = cus("EyeVeroPosto", LOCALE, 3, R=rp)
+    loc = cus("EyeVeroPosto", LOCALE.rstrip().rstrip(";") + " * %s;" % fine, 3, R=rp)   # pezzi piccoli, spesso in mano: grana piu' fine e meno profonda
     r = fin["R"] or n("Constant", r=0.7); me = fin["M"] or n("Constant", r=0.0); em = fin["E"] or n("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0))
     rm = cus("EyeVeroDi", "return float2(R > %s ? 0.95 : min(R, 0.70), 1.0 - M);" % stoffa, 2, R=r, M=me)
     nl = cus("EyeVeroNormLoc", GIRA + "return float3(dot(N, x), dot(N, y), dot(N, z));", 3, N=n("VertexNormalWS"))
     tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in TEX]
-    tri = cus("EyeVeroTri", TRI, 3, [("OutHR", 4)], N=nl, P=loc, RM=rm, TM=tx[0], TS=tx[1], TP=tx[2]); hr = (tri, "OutHR")
+    tri = cus("EyeVeroTri", TRI.replace("no * 0.9", "no * %s" % fondo), 3, [("OutHR", 4)], N=nl, P=loc, RM=rm, TM=tx[0], TS=tx[1], TP=tx[2]); hr = (tri, "OutHR")
     tr = (tri, "return")
     try: nw = cus("EyeVeroNormale", GIRA + "return normalize(T.x * x + T.y * y + T.z * z);", 3, T=tr)
     except AssertionError: nw = cus("EyeVeroNormale", GIRA + "return normalize(T.x * x + T.y * y + T.z * z);", 3, T=tri)
@@ -253,13 +253,19 @@ def strato_vero(nome, stoffa):
 float f = max(C.r, max(C.g, C.b)), luce = saturate(max(E.r, max(E.g, E.b)) * 2.0);
 C *= clamp(0.10 / max(f, 0.001), 1.0, 2.2);
 C *= lerp(lerp(0.55, 1.15, saturate(HR.x * 1.35)), 1.0, luce);
-C = lerp(C, float3(0.42, 0.40, 0.38), HR.z * saturate((0.50 - HR.x) * 5.0) * (1.0 - luce) * 0.5);
+C = lerp(C, float3(0.42, 0.40, 0.38), HR.z * saturate((0.42 - HR.x) * 5.0) * (1.0 - luce) * 0.3);
 return saturate(C);""", 3, C=fin["C"], E=em, HR=hr)
     for e, p in ((base, P.MP_BASE_COLOR), (nw, P.MP_NORMAL), (cus("EyeVeroLuce", "return E;", 3, E=em), P.MP_EMISSIVE_COLOR),
                  (cus("EyeVeroRuvido", "return clamp(R * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.18, 1.0);", 1, R=r, HR=hr), P.MP_ROUGHNESS),
                  (cus("EyeVeroMetallo", "return saturate(M) * 0.8;", 1, M=me), P.MP_METALLIC)):
         assert lib.connect_material_property(e, "", p), p
     m.set_editor_property("tangent_space_normal", False)
+    # quello che serve ancora a qualcuno (EyeDove ai colori degli scafi) resta
+    vivi, todo = set(), [x for x in (lib.get_material_property_input_node(m, p) for p in list(props.values()) + [P.MP_WORLD_POSITION_OFFSET, P.MP_OPACITY_MASK]) if x]
+    while todo:
+        x = todo.pop()
+        if x not in vivi: vivi.add(x); todo += [i for i in entra(x) if i]
+    vecchi -= vivi
     for e in vecchi: lib.delete_material_expression(m, e)
     lib.recompile_material(m); eal.save_asset(path, False); unreal.log_warning("VERO: %s pronto (tolti %d pezzi di prima)" % (nome, len(vecchi)))
 
@@ -268,6 +274,7 @@ if __name__ == "__main__":
     if os.environ.get("EYE_TEX"): texture(os.environ["EYE_TEX"])
     mat = eal.load_asset(MAT) if os.environ.get("EYE_NOMAT") else materiale()   # EYE_NOMAT: piu' importazioni insieme, il materiale lo fa una sola
     if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"): materiale(True); strato_vero("M_TerraBody", 0.9)
+    if os.environ.get("EYE_SCAFI"): strato_vero("M_VoxelShip", 0.9, 0.35, 0.8)   # gli scafi a cubi delle navi: lamiera grande
     if os.environ.get("EYE_FBX"):
         src = open(os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools", "import_modelli.py"), encoding="utf-8").read()
         G = {"__name__": "x"}; exec(src[:src.index("arg = [a for a")], G)

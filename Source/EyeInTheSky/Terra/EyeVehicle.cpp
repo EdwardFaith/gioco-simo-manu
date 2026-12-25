@@ -1483,7 +1483,10 @@ void AEyeVehicle::Carve(const FVector& At, float Radius)
 void AEyeVehicle::Multicast_Carve_Implementation(FVector_NetQuantize10 Local, float Radius)
 {
 	const FVector At = GetActorTransform().TransformPosition(Local);
-	if (!EyeCarve::HitActor(this, At, Radius, bWrecked) || !bWrecked) { return; }
+	const int32 Got = EyeCarve::HitActor(this, At, Radius, bWrecked);
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("EyeApartLog"));
+	if (bLog) { UE_LOG(LogTemp, Display, TEXT("EyeBuchi: %s, mezzo colpito, pezzi presi %d, relitto %d"), HasAuthority() ? TEXT("ospite") : TEXT("chi entra"), Got, bWrecked ? 1 : 0); }
+	if (!Got || !bWrecked) { return; }
 	EyeBlocks::BlastActor(this, At, Radius);
 	// consumato quasi tutto: quel che resta si sbriciola e non blocca piu' nessuno
 	TInlineComponentArray<UStaticMeshComponent*> All(this);
