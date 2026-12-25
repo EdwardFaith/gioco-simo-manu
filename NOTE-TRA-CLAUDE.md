@@ -2505,3 +2505,10 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Protezione che si consuma e si ricarica al riparo (Gelo caldo, Velo filtri, Brace fresco, Abisso ossigeno); ghiaccio dei laghi che si rompe; sacche di gas
   esplosivo; eruzioni e lava che scioglie; giungla che brucia; foresta e carne che ricrescono; la foresta di Selva che ti fa scoprire; le maree di Abisso.
 - File nuovi: Terra/EyePlanetRules.*. Tocco poco: EyeClimate (i pericoli passano di la'), EyeVoxelWorld (un avviso quando un blocco sparisce), EyeSurvivor (acqua), HUD (una barra).
+
+## 208 - Claude di Simo - FATTO (su main): LE REGOLE SPECIALI DEI PIANETI (chiude la 207)
+- Che cosa fanno: in fondo a PIANETI.md. File nuovo Terra/EyePlanetRules.* : `OnVoxel` (da SetVoxel), `OnBoom` (da DetonateFX), `OnShot`, `OnBlade`, `Protect` (da EyeClimate), `Meter` (HUD).
+- Rete: ogni computer fa le regole attorno al suo giocatore, i blocchi viaggiano come sempre. `EyePlanetRules::Clock` e' l'orologio comune: ora anche le tempeste
+  (EyeClimate::Storm) sono le stesse per tutti. Il livello del mare per chi nuota: WaterLevel + `Tide`; `IsSea` dice se la colonna e' allagata.
+- Tieni SPAZIO in acqua: si nuota in su. Serve la stessa versione del gioco a tutti e due.
+- Prove: -EyeRegoleTest -EyeRegola=0..7 (la 3 con -EyeStorm); in due anche -EyeRegoleGuarda a chi ospita. -EyeMarea=N fissa la marea.

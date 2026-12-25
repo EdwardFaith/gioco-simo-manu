@@ -4,6 +4,7 @@
 #include "Terra/EyeConquest.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeRain.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -1291,7 +1292,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			float D = 0.f;
 			if (W->Raycast(A, Dir, Len, V, Hit, N, D))
 			{
-				if (B.Explode <= 0.f && !B.bCosmetic) { W->HitVoxel(V, 1, Hit, N); }
+				if (B.Explode <= 0.f && !B.bCosmetic) { W->HitVoxel(V, 1, Hit, N); EyePlanetRules::OnShot(W, A, Hit, 0); }
 				if (FX)
 				{
 					FX->Sparks(Hit, N, 5, B.Color, 600.f);

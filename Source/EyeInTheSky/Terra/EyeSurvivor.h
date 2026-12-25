@@ -253,6 +253,7 @@ public:
 	FVector GetDamageFrom() const { return DamageFrom; }
 	bool IsUnderwater() const;
 	bool IsInWater() const { return bInWater; }
+	bool IsCrouching() const { return bCrouched; }
 	int32 GetScore() const { return Score; }
 	int32 GetCombo() const { return Combo; }
 	float GetComboTime() const { return ComboTimer; }
@@ -453,6 +454,8 @@ public:
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Shot(const FEyeNetShot& Shot);
 	/** Dove sono e cosa faccio, 20 volte al secondo (chi gioca -> server -> tutti). */
 	UFUNCTION(Server, Unreliable) void Server_Pose(const FEyeNetPose& P);
+	/** (Claude di Simo) SELVA: gli alberi con gli occhi mi hanno visto. */
+	UFUNCTION(Server, Reliable) void Server_ForestSaw();
 	/** Vero: questo e' un altro giocatore, copiato dalla rete. */
 	bool IsRemoteCopy() const { return bRemote; }
 	/** La testa (per il nome sopra la copia). */

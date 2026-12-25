@@ -33,6 +33,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Terra/EyePrizes.h"
+#include "Terra/EyePlanetRules.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
 #include "UnrealClient.h"
@@ -236,6 +237,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	}
 	const uint8 Before = W->GetVoxel(V);
 	Trauma = FMath::Min(1.f, Trauma + 0.12f);
+	EyePlanetRules::OnBlade(W, HP);   // (Claude di Simo) su Gran Banda e Selva la lama falcia le piante
 	if (!W->HitVoxel(V, 3, HP, HN))
 	{
 		return;

@@ -163,3 +163,13 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - SELVA, il Tempio dell'Occhio: ogni minuto mostra i nemici per 10 secondi, e il radar.
 - ABISSO, il Risveglio: +120 armate a turno, e a ogni turno colpisce una citta' nemica di Abisso.
 - Le fazioni senza giocatori ogni tanto prendono quelli liberi: li' i difensori sono i loro soldati.
+
+## LE REGOLE SPECIALI (2026-12-25, Terra/EyePlanetRules.*)
+- Una barra in basso a sinistra: finita quella si perde vita piano (non sotto 20, tranne sott'acqua). Si ricarica nella nave, vicino alla nave-casa e nelle citta' della tua fazione.
+- GELO, il CALORE: anche vicino a un fuoco o una lampada; sotto un tetto cala la meta'. Il GHIACCIO SOTTILE dei laghi si rompe se ti fermi tre secondi: acqua gelata, SPAZIO per uscire.
+- VELO, i FILTRI: nelle nubi di gas finiscono prima. Le SACCHE DI GAS (nubi verdi) saltano con spari ed esplosioni e tornano dopo 100 secondi.
+- BRACE, il FRESCO: torna all'ombra. ERUZIONI: bombe di lava dal cielo (scintille dove cadono); la lava scioglie i blocchi che tocca, poi diventa roccia.
+- GRAN BANDA e SELVA: le piante bruciano (armi di fuoco, laser, esplosioni vicine), la lama le falcia attorno, dopo 150 secondi ricrescono dal basso.
+- SELVA: gli alberi con gli occhi ti guardano: barra piena = tutti i nemici entro 90 m sanno dove sei. Abbassandosi va molto piu' piano.
+- OSSARIO: la carne ricresce. ABISSO: OSSIGENO (55 secondi), il mare non brucia piu', maree di un metro su e giu' in sette minuti.
+- MANCANO: cavalcare le bestie, veicoli navali e subacquei, le salamandre piccole, i congelati.

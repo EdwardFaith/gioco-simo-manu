@@ -1,5 +1,6 @@
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -106,8 +107,8 @@ namespace
 		if (!W) { return false; }
 		const FIntVector C = AEyeVoxelWorld::ToVoxel(At);
 		for (int32 z = -2; z <= 3; ++z)
-		for (int32 y = -6; y <= 6; y += 2)
-		for (int32 x = -6; x <= 6; x += 2)
+		for (int32 y = -6; y <= 6; ++y)
+		for (int32 x = -6; x <= 6; ++x)
 		{
 			const uint8 T = W->GetVoxel(C + FIntVector(x, y, z)) & 0x7F;
 			if (T == Ember || T == Lamp || T == LampShade || T == Hob) { return true; }
@@ -121,7 +122,7 @@ namespace EyeClimate
 	float Storm(const UObject* Ctx, int32 Planet)
 	{
 		const UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
-		const double T = World ? World->GetTimeSeconds() : 0.0;
+		const double T = World ? EyePlanetRules::Clock(Ctx) : 0.0;   // (Claude di Simo) la stessa tempesta per tutti i giocatori
 		// ogni pianeta col suo ciclo: una tempesta ogni qualche minuto, per circa un quarto del tempo
 		const double Ph = T / (150.0 + Planet * 23.0) + Planet * 1.7;
 		const float Wave = 0.5f + 0.5f * (float)FMath::Sin(2.0 * PI * Ph);
@@ -209,22 +210,16 @@ namespace EyeClimate
 		float Hurt = 0.f;
 		FString Why;
 		const bool bShelter = Sheltered(Ctx, Player);
-		if (Pl == 4 && !bShelter)
+		// (Claude di Simo) la protezione si consuma e si ricarica al riparo (Terra/EyePlanetRules); finita quella si perde vita
+		if (Pl == 4 && HeatCheck <= 0.f) { HeatCheck = 0.5f; bNearHeat = NearHeat(Ctx, At); }
+		float MinHealth = 20.f;
+		Hurt = EyePlanetRules::Protect(Ctx, Player, Dt, Pl, S, bShelter, bNearHeat, Why, MinHealth);
+		if (Pl == 6)
 		{
-			if (HeatCheck <= 0.f) { HeatCheck = 0.5f; bNearHeat = NearHeat(Ctx, At); }
-			if (!bNearHeat) { Hurt = 1.2f + 1.2f * S; Why = TEXT("FREDDO! CERCA UN FUOCO (BRACI, LAMPADE) O TORNA IN NAVE"); }
-		}
-		else if (Pl == 5 && !bShelter)
-		{
-			Hurt = 1.f; Why = TEXT("ARIA TOSSICA! RESTA POCO FUORI DALLA NAVE");
-		}
-		else if (Pl == 6)
-		{
-			// la lava sotto i piedi ustiona sempre; il caldo solo allo scoperto
+			// la lava sotto i piedi ustiona sempre
 			const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
 			const uint8 Under = VW ? (VW->GetVoxel(AEyeVoxelWorld::ToVoxel(At - FVector(0, 0, 30.f))) & 0x7F) : 0;
-			if (Under == Ember) { Hurt = 14.f; Why = TEXT("LAVA! ESCI SUBITO"); }
-			else if (!bShelter) { Hurt = 0.8f + 1.2f * S; Why = TEXT("CALDO ESTREMO: NON RESTARE TROPPO ALLO SCOPERTO"); }
+			if (Under == Ember && !bShelter) { Hurt = 14.f; MinHealth = 0.f; Why = TEXT("LAVA! ESCI SUBITO"); }
 		}
 		if (Hurt <= 0.f) { HazardAcc = 0.f; return; }
 		HazardAcc += Hurt * Dt;
@@ -232,9 +227,8 @@ namespace EyeClimate
 		{
 			const float D = FMath::FloorToFloat(HazardAcc);
 			HazardAcc -= D;
-			// per ora non uccide: il freddo, il veleno e il caldo si fermano a 20 (la lava no)
-			const bool bLava = Hurt > 10.f;
-			if (bLava || Player->GetHealth() - D > 20.f)
+			// freddo, veleno e caldo si fermano a 20 di vita; la lava e l'acqua no
+			if (MinHealth <= 0.f || Player->GetHealth() - D > MinHealth)
 			{
 				Player->TakeDamage(D, FDamageEvent(), nullptr, nullptr);
 			}

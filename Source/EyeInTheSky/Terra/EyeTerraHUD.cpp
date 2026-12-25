@@ -46,6 +46,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyePosts.h"
 #include "Terra/EyePrizes.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeSpaceStation.h"
@@ -1248,6 +1249,18 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		else if (G.Ammo == 0 && !G.bMelee && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
 		{
 			Text(G.Reserve > 0 ? TEXT("[R] RICARICA") : TEXT("MUNIZIONI ESAURITE"), SW * 0.5f, SH * 0.5f + 46.f * U, CBlood, 0.7f * U, true);
+		}
+		// (Claude di Simo) LE REGOLE DEI PIANETI: calore, filtri, fresco, ossigeno, la foresta che guarda
+		{
+			FString RL; FLinearColor RC; float RV = 0.f;
+			if (!bMenu && EyePlanetRules::Meter(P, RL, RC, RV))
+			{
+				const float RX0 = 28.f * U, RY0 = SH - 196.f * U, RW = 300.f * U;
+				const float Beat = RV < 0.25f && !RL.StartsWith(TEXT("LA FORESTA")) ? 0.6f + 0.4f * FMath::Sin(T * 9.f) : 1.f;
+				Text(RL, RX0, RY0 - 24.f * U, FLinearColor(RC.R, RC.G, RC.B, Beat), 0.5f * U);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), RX0, RY0, RW, 11.f * U);
+				DrawRect(FLinearColor(RC.R, RC.G, RC.B, Beat), RX0, RY0, RW * RV, 11.f * U);
+			}
 		}
 		// I POTERI: i 4 equipaggiati, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano evidenziato
 		if (!P->IsRiding())   // al timone no: li' ci sono i pianeti

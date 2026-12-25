@@ -1,5 +1,6 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeMoons.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeFlightControls.h"
@@ -208,6 +209,8 @@ FVector AEyeSurvivor::GetNameAnchor() const
 {
 	return bRemote ? Avatar.GetHead() + FVector(0, 0, 30.f) : GetActorLocation() + FVector(0, 0, 210.f);
 }
+
+void AEyeSurvivor::Server_ForestSaw_Implementation() { EyePlanetRules::ForestSaw(this); }
 
 void AEyeSurvivor::Server_Pose_Implementation(const FEyeNetPose& P)
 {
@@ -1212,7 +1215,7 @@ FVector AEyeSurvivor::GetEye() const
 bool AEyeSurvivor::IsUnderwater() const
 {
 	// solo dove c'e' davvero il mare: una buca scavata sulla terraferma sotto il livello del mare e' asciutta
-	return bSeaColumn && GetEye().Z < WaterLevel * VoxelSize - 15.f;
+	return bSeaColumn && GetEye().Z < WaterLevel * VoxelSize - 15.f + EyePlanetRules::Tide(this, PlanetAtWorld(GetActorLocation().X));
 }
 
 void AEyeSurvivor::Shake(const UObject* Ctx, const FVector& Pos, float Strength, float InRadius)
@@ -1823,10 +1826,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		{
 			SeaCheck = 0.25f;
 			const FIntVector FV = AEyeVoxelWorld::ToVoxel(Feet);
-			bSeaColumn = W->GetGen().Sample(FV.X, FV.Y).Height <= WaterLevel;
+			bSeaColumn = EyePlanetRules::IsSea(this, W, FV.X, FV.Y);
 		}
 	}
-	bInWater = bSeaColumn && Feet.Z < WaterLevel * VoxelSize - 20.f;
+	bInWater = bSeaColumn && Feet.Z < WaterLevel * VoxelSize - 20.f + EyePlanetRules::Tide(this, PlanetAtWorld(Feet.X));
 
 	// Accovacciarsi / scivolata
 	const float HorizSpeed = FVector(Vel.X, Vel.Y, 0.f).Size();
@@ -1917,6 +1920,12 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	const double WaterDelta = (Vel.Z-0.225*Gravity*Dt)*Dt;
 	Vel.Z = bInWater ? Vel.Z - Gravity * Dt * 0.45f : FallStep.Speed;
 	const double FreeSpeed = Vel.Z;
+	// (Claude di Simo) A NUOTO: tieni SPAZIO e sali; al pelo dell'acqua un colpo di reni per uscire
+	if (bInWater && In.bJump && !bLocked)
+	{
+		const float Under = WaterLevel * VoxelSize + EyePlanetRules::Tide(this, PlanetAtWorld(Feet.X)) - Feet.Z;
+		Vel.Z = Under < 150.f ? FMath::Max(Vel.Z, 560.f) : FMath::Min(FMath::Max(Vel.Z, 0.f) + 1500.f * Dt, 340.f);
+	}
 	// ASSALTO LEGGERO: il jetpack (tieni SPAZIO in aria)
 	if (Class == EyeClass::LightAssault && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
 	{
@@ -2195,7 +2204,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 
 	// Acqua tossica: brucia
-	if (bInWater && !bDead)
+	if (bInWater && !bDead && EyePlanetRules::IsToxicWater(PlanetAtWorld(Feet.X)))
 	{
 		WaterHurt += Dt;
 		if (WaterHurt > 0.5f)
@@ -2794,6 +2803,7 @@ void AEyeSurvivor::Fire()
 			EyeShotFx::Trail(FX, ShotKind, Muzzle, End, G.Tracer, p, G.Pellets, 1.f / FMath::Max(G.Rate, 0.1f));
 			if (!End.Equals(Eye + Dir * Range, 1.f)) { EyeShotFx::Impact(FX, ShotKind, End, -Dir, G.Tracer, p, G.Pellets); }
 		}
+		EyePlanetRules::OnShot(W, Muzzle, End, BlowHit);   // (Claude di Simo) il gas di Velo, le piante che prendono fuoco
 		if (p % 2 == 0 || G.Pellets == 1) { NetEnds.Add(End); }
 		// il razzo: esplode dove arriva (blocchi, nemici, tutto intorno)
 		if (G.Explode > 0.f && W)

@@ -1,6 +1,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePrizes.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeConquest.h"
@@ -114,6 +115,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	else { ClientStory(Dt); }   // (Claude di Manu) la memoria in due
 	EyeMoons::Tick(this, Me, Dt);   // (Claude di Simo) le lune: i crateri, chi le guida, lo schianto
 	EyePrizes::Tick(this, Me, Dt);   // (Claude di Simo) gli obiettivi unici dei pianeti: le luci, l'Occhio del tempio
+	EyePlanetRules::Tick(this, Me, Dt);   // (Claude di Simo) le regole speciali dei pianeti
+	static const bool bRegole = FParse::Param(FCommandLine::Get(), TEXT("EyeRegoleTest"));
+	if (bRegole && Me) { EyePlanetRules::Test(this, Me, Dt); }
 	static const bool bPremi = FParse::Param(FCommandLine::Get(), TEXT("EyePremiTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyePremiDuo"));
 	if (bPremi && Me) { EyePrizes::Test(this, Me, Dt); }
 	static const bool bLune = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneTest"));

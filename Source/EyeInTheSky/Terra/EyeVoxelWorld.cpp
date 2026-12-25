@@ -5,6 +5,7 @@
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeLook.h"
 #include "Terra/EyeCitizens.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeHorde.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeTerraBase.h"
@@ -1093,6 +1094,7 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 			Rf = (uint8)z;
 		}
 	}
+	EyePlanetRules::OnVoxel(this, V, Old, Type);   // (Claude di Simo) le regole dei pianeti: piante e carne che ricrescono, lava che scioglie
 	AEyeCitizens::OnVoxel(this, V, Old, Type, bSettling);   // gli abitanti si segnano cosa c'era (e poi lo rimettono)
 	MarkDirty(V);
 	// (Edward) un blocco tolto qui: dopo si guarda se quello che ci poggiava resta appeso (chi arriva dalla rete
@@ -1239,6 +1241,7 @@ void AEyeVoxelWorld::CarveLine(const FVector& A, const FVector& B, float Radius)
 
 void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 {
+	EyePlanetRules::OnBoom(this, Center, Radius);   // (Claude di Simo) il gas di Velo, la giungla che prende fuoco
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
 	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
@@ -2012,13 +2015,13 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
 	UpdateFarLook(Focus);
-	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0));
+	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0 + EyePlanetRules::Tide(this, PlanetAtWorld(Focus.X))));   // (Claude di Simo) con la marea
 	// sotto il livello del mare ma sulla terraferma (una buca, una base scavata): il piano del mare visto da sotto
 	// copriva tutto il mondo. Lo si spegne finche' non si torna su (o nel mare vero).
 	if (!bSuspended)
 	{
 		const FIntVector FV = ToVoxel(Focus);
-		const bool bDryPit = IsMoon(PlanetAt(FV.X)) || Focus.Z < WaterLevel * VoxelSize + 120.0 && Gen.SampleNow(FV.X, FV.Y).Height > WaterLevel;
+		const bool bDryPit = IsMoon(PlanetAt(FV.X)) || Focus.Z < WaterLevel * VoxelSize + 120.0 && !EyePlanetRules::IsSea(this, this, FV.X, FV.Y);
 		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
 	}
 }
