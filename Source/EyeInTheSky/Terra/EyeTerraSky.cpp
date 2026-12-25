@@ -329,9 +329,9 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		FStyle S;
 		switch (EyeTerra::CityStyle(Pl))
 		{
-		case 1: S = { FLinearColor(0.72f, 0.95f, 1.33f), FLinearColor(1.1f, 1.02f, 0.88f), 0.2f, 0.8f, 0.6f, 1.3f, 0.85f }; break;
-		case 2: S = { FLinearColor(0.7f, 1.25f, 0.95f), FLinearColor(0.72f, 1.25f, 0.9f), 0.35f, 0.38f, 0.55f, 0.8f, 0.7f }; break;
-		default: S = { FLinearColor(0.93f, 1.f, 1.09f), FLinearColor(0.95f, 1.f, 1.06f), 0.55f, 0.55f, 0.6f, 0.9f, 1.05f }; break;
+		case 1: S = { FLinearColor(0.60f, 0.93f, 1.47f), FLinearColor(1.08f, 1.f, 0.95f), 0.2f, 0.8f, 0.6f, 1.4f, 0.85f }; break;
+		case 2: S = { FLinearColor(0.5f, 1.02f, 1.36f), FLinearColor(0.82f, 1.18f, 0.94f), 0.12f, 0.5f, 0.5f, 1.05f, 0.7f }; break;
+		default: S = { FLinearColor(0.84f, 0.98f, 1.2f), FLinearColor(1.1f, 1.f, 0.92f), 0.4f, 0.6f, 0.55f, 1.05f, 1.05f }; break;
 		}
 		if (Pl == 2) { S.SkyMul = 0.8f; S.FogMul = 1.f; S.Sun = 1.15f; S.Amb = 1.5f; }   // Gran Banda e' gia' scurita qui sopra
 		if (Pl == 0 || Pl == 12) { S.Keep = 0.2f; }                       // Terra e Tempesta: grigio pioggia

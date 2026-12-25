@@ -525,6 +525,12 @@ private:
 	void SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVector>& Ends);
 	// braccia e gambe
 	uint8 LostLimbs = 0;
+	// (Claude di Manu) i buchi a cubetti sul corpo (Net/EyeWounds.cpp)
+	TArray<uint32> Holes;
+	float HoleCloseIn = 0.f;
+	void AddHole(const FVector& World, float Damage);
+	void TickHoles(float Dt);
+	void HolesTest(float Dt);
 	uint8 Faction = 0;
 	bool bWheelOpen = false;
 	FVector2D WheelAim = FVector2D::ZeroVector;

@@ -16,6 +16,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "GameFramework/PlayerState.h"
 #include "Engine/World.h"
+#include "UnrealClient.h"
 #include "EngineUtils.h"
 
 using namespace EyeTerra;
@@ -696,12 +697,31 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 			int32 Used = 0; for (const FCit& Cq : People) { Used += Cq.bUsed ? 1 : 0; }
 			UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo t=%.0f %s: persone %d (vive %d), copia di chi ospita %d:%s"), Tn, EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), Used, NumAlive(), bCovered ? 1 : 0, *Lq);
 		}
+		// e il primo ferito che si vede va in foto, da tutti e due: Abitante_OSPITE e Abitante_HOST
+		static double SnapAt = 0.0;
+		if (AEyeSurvivor* Mw = EyeNet::LocalSurvivor(this); Mw && SnapAt >= 0.0)
+		{
+			for (const FCit& Cw : People)
+			{
+				if (!Cw.bUsed || Cw.Wounds.Num() == 0) { continue; }
+				if (SnapAt == 0.0)
+				{
+					SnapAt = Tn + 4.0;
+					UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo %s: un ferito con %d buchi"), EyeNet::IsClient(this) ? TEXT("OSPITE") : TEXT("HOST"), Cw.Wounds.Num());
+				}
+				Mw->Teleport(Cw.Pos + FVector(170.f, EyeNet::IsClient(this) ? 90.f : -90.f, 20.f));
+				const FRotator Vw = (Cw.Pos + FVector(0, 0, Cw.bAlive ? 100.f : 20.f) - Mw->GetEye()).Rotation();
+				Mw->SetView(Vw.Yaw, Vw.Pitch);
+				if (Tn > SnapAt) { SnapAt = -1.0; FScreenshotRequest::RequestScreenshot(EyeNet::IsClient(this) ? TEXT("Abitante_OSPITE") : TEXT("Abitante_HOST"), false, false); }
+				break;
+			}
+		}
 		if (EyeNet::IsClient(this) && bCovered && !bShot && Tn > 40.0)
 		{
 			const AEyeSurvivor* Mq = EyeNet::LocalSurvivor(this);
 			int32 Bi = -1; float Bd = 1e9f;
 			for (int32 i = 0; i < People.Num(); ++i) { if (People[i].bUsed && People[i].bAlive && Mq) { const float Dq = FVector::Dist(People[i].Pos, Mq->GetActorLocation()); if (Dq < Bd) { Bd = Dq; Bi = i; } } }
-			if (Bi >= 0) { bShot = true; UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo: colpisco la persona %d a %.0f m"), Bi, Bd / 100.f); Hit(FirstId + Bi, People[Bi].Pos + FVector(0, 0, 100.f), false); }
+			if (Bi >= 0) { bShot = true; UE_LOG(LogTemp, Display, TEXT("EyeCitizenDuo: colpisco la persona %d a %.0f m"), Bi, Bd / 100.f); Hit(FirstId + Bi, People[Bi].Pos + FVector(12.f, 0, 112.f), false); }
 		}
 	}
 	if (Zones.Num() == 0)
@@ -838,6 +858,13 @@ void AEyeCitizens::Hit(int32 Id, const FVector& Point, bool bBlast)
 	const EyeImpact::FNow Blow = EyeImpact::Read(30.f, bBlast);
 	if (!bBlast && !Blow.Dir.GetSafeNormal2D().IsNearlyZero()) { Away = Blow.Dir.GetSafeNormal2D(); }
 	if (Away.IsNearlyZero()) { Away = FVector::ForwardVector; }
+	// (Claude di Manu) il buco a cubetti dove ha preso (prima che cada)
+	if (!bBlast) { Wound(C, Point, 11.f); }
+	else
+	{
+		const FVector Sd = FVector::CrossProduct(FVector::UpVector, Away);
+		for (int32 k = 0; k < 3; ++k) { Wound(C, C.Pos - Away * 12.f + Sd * FMath::FRandRange(-16.f, 16.f) + FVector(0, 0, FMath::FRandRange(50.f, 140.f)), FMath::FRandRange(10.f, 17.f)); }
+	}
 	EyeImpact::Throw(C.Fly, Blow, Away, C.Pos.X, bWasAlive ? 1.f : 0.6f);   // (Claude di Simo) vola via come vuole il colpo
 	if (bWasAlive)
 	{
@@ -992,6 +1019,38 @@ void AEyeCitizens::Paint(int32 I)
 	Set(Glows, I, C.bAlive ? AccentOf(C.Side) : FLinearColor::Black, C.bAlive ? 3.f : 0.f);
 }
 
+FTransform AEyeCitizens::RootOf(const FCit& C) const
+{
+	const FVector O = GetActorLocation();
+	FVector Feet = C.Pos - O;
+	FQuat Q = FRotator(0.f, C.Yaw, 0.f).Quaternion();
+	if (!C.bAlive)
+	{
+		const FVector Axis = FVector::CrossProduct(FVector::UpVector, C.FallDir).GetSafeNormal();
+		Q = FQuat(Axis, FMath::Min(C.Dead / 0.45f, 1.f) * HALF_PI) * Q;
+		Feet.Z += 10.f - FMath::Max(0.f, C.Dead - BodyTime + 4.f) * 20.f;
+		if (FMath::Abs(C.Fly.Turn) > 0.5f)
+		{
+			const FVector Mid = Feet + Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
+			Q = EyeImpact::Tumble(C.Fly, C.FallDir) * Q;
+			Feet = Mid - Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
+		}
+	}
+	return FTransform(Q, Feet, FVector(C.Scale * (C.bAlive || !C.Fly.Hit ? 1.f : EyeImpact::Left(C.Fly.Hit, C.Dead))));
+}
+
+void AEyeCitizens::Wound(FCit& C, const FVector& World, float Radius)
+{
+	const FVector L = RootOf(C).InverseTransformPosition(World - GetActorLocation());
+	const FVector3f P(FMath::Clamp((float)L.X, -40.f, 40.f), FMath::Clamp((float)L.Y, -45.f, 45.f), FMath::Clamp((float)L.Z, 8.f, 190.f));
+	const float R = C.Side == 1 ? Radius * 1.5f : Radius;
+	for (FEyeWound& W : C.Wounds) { if (FVector3f::Dist(W.P, P) < W.R) { W.R = FMath::Min(FMath::Pow(FMath::Cube(W.R) + FMath::Cube(R), 1.f / 3.f), 22.f); C.WoundSend = 3; return; } }
+	if (C.Wounds.Num() >= 5) { return; }
+	FEyeWound& W = C.Wounds.AddDefaulted_GetRef();
+	W.P = P; W.R = R;
+	C.WoundSend = 3;
+}
+
 void AEyeCitizens::Render()
 {
 	const FVector O = GetActorLocation();
@@ -1014,21 +1073,7 @@ void AEyeCitizens::Render()
 		}
 		if (C.bDirty || C.Painted != C.Task) { Paint(i); }
 		Box += C.Pos - O;
-		FVector Feet = C.Pos - O;
-		FQuat Q = FRotator(0.f, C.Yaw, 0.f).Quaternion();
-		if (!C.bAlive)
-		{
-			const FVector Axis = FVector::CrossProduct(FVector::UpVector, C.FallDir).GetSafeNormal();
-			Q = FQuat(Axis, FMath::Min(C.Dead / 0.45f, 1.f) * HALF_PI) * Q;
-			Feet.Z += 10.f - FMath::Max(0.f, C.Dead - BodyTime + 4.f) * 20.f;
-			if (FMath::Abs(C.Fly.Turn) > 0.5f)
-			{
-				const FVector Mid = Feet + Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
-				Q = EyeImpact::Tumble(C.Fly, C.FallDir) * Q;
-				Feet = Mid - Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
-			}
-		}
-		const FTransform Root(Q, Feet, FVector(C.Scale * (C.bAlive || !C.Fly.Hit ? 1.f : EyeImpact::Left(C.Fly.Hit, C.Dead))));
+		const FTransform Root = RootOf(C);
 		const bool bTool = C.Task == ETask::Build && C.bAlive, bWork = bTool && C.bArrived, bFlee = C.Task == ETask::Flee && C.bAlive;
 		const float Walk = C.bAlive ? FMath::Cos(C.Anim) * FMath::Clamp(C.Speed / 140.f, 0.f, 1.3f) : 0.f;
 		CubeXf[B + 0] = Bit(Root, FVector(Walk * 16.f, -9.f, 42.f), FVector(13, 13, 84), FRotator(Walk * 28.f, 0, 0));
@@ -1043,7 +1088,9 @@ void AEyeCitizens::Render()
 		{
 			for (int32 k = 0; k < CubesOf; ++k) { CubeXf[B + k] = Gone; }
 			SphereXf[i] = GlowXf[i] = CylXf[Y] = CylXf[Y + 1] = Gone;
+			Bodies->BeginBody(&C.Wounds, Root);
 			BodyCit(i, C, Root, Walk, ArmL, ArmR, -Lean, bTool);
+			Bodies->EndBody();
 			continue;
 		}
 		auto Arm = [&T](float Side, float Deg)
@@ -1169,6 +1216,22 @@ void AEyeCitizens::SendNet(float Dt)
 	D.Add((uint8)NGone);
 	D.Append(GoneOut.GetData(), NGone * 3);
 	GoneOut.Reset();
+	// (Claude di Manu) i buchi: chi, quale di quanti, dove, quanto largo
+	const int32 HolesAt = D.Num();
+	D.Add(0);
+	for (int32 i = 0; i < People.Num() && i < 255 && Near.Num(); ++i)
+	{
+		FCit& C = People[i];
+		if (!C.bUsed || C.Wounds.Num() == 0 || D[HolesAt] > 24 || (C.WoundSend == 0 && (++HoleTurn % 16) != 0)) { continue; }
+		if (C.WoundSend > 0) { --C.WoundSend; }
+		for (int32 k = 0; k < C.Wounds.Num(); ++k)
+		{
+			const FEyeWound& H = C.Wounds[k];
+			D.Add((uint8)i); D.Add((uint8)(k | (C.Wounds.Num() << 4)));
+			D.Add((uint8)(int8)FMath::RoundToInt(H.P.X)); D.Add((uint8)(int8)FMath::RoundToInt(H.P.Y)); D.Add((uint8)FMath::RoundToInt(H.P.Z)); D.Add((uint8)FMath::RoundToInt(H.R * 8.f));
+			++D[HolesAt];
+		}
+	}
 	NS->Multicast_Citizens(D);
 }
 
@@ -1248,6 +1311,20 @@ void AEyeCitizens::NetPacket(const TArray<uint8>& D)
 		{
 			const int32 I = D[At];
 			if (People.IsValidIndex(I) && People[I].bUsed) { Tear(I, D[At + 1], FRotator(0.f, CitNet::Yaw(D[At + 2]), 0.f).Vector(), 600.f); People[I].bUsed = false; }
+		}
+	}
+	if (At < D.Num())
+	{
+		const int32 NH = D[At++];
+		for (int32 k = 0; k < NH && At + 6 <= D.Num(); ++k, At += 6)
+		{
+			const int32 I = D[At], Which = D[At + 1] & 15, Of = D[At + 1] >> 4;
+			if (!People.IsValidIndex(I) || !People[I].bUsed || Which >= Of || Of > 5) { continue; }
+			TArray<FEyeWound>& Ws = People[I].Wounds;
+			if (Ws.Num() != Of) { Ws.SetNum(Of); }
+			const FVector3f P((int8)D[At + 2], (int8)D[At + 3], D[At + 4]);
+			if (Ws[Which].R <= 0.f || FVector3f::Dist(Ws[Which].P, P) > 2.f) { Ws[Which] = FEyeWound(); Ws[Which].P = P; }
+			Ws[Which].R = D[At + 5] / 8.f;
 		}
 	}
 }

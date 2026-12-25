@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "Terra/EyeImpact.h"
+#include "Terra/EyeBodies.h"
 #include "GameFramework/Actor.h"
 #include "EyeCitizens.generated.h"
 
@@ -84,6 +85,8 @@ private:
 		FVector NetPos = FVector::ZeroVector, NetVel = FVector::ZeroVector;
 		float NetYaw = 0.f;
 		EyeImpact::FFlight Fly;   // (Claude di Simo) il corpo che vola via
+		TArray<FEyeWound> Wounds; // (Claude di Manu) i buchi a cubetti
+		uint8 WoundSend = 0;
 	};
 	struct FSite
 	{
@@ -120,6 +123,9 @@ private:
 	/** Stacca quei pezzi: volano via col sangue (come i nemici). */
 	void Tear(int32 I, uint8 Bits, const FVector& Dir, float Force);
 	void Paint(int32 I);
+	/** (Claude di Manu) Dov'e' il corpo (in piedi, steso, in volo); i buchi stanno nel suo spazio. */
+	FTransform RootOf(const FCit& C) const;
+	void Wound(FCit& C, const FVector& World, float Radius);
 	void Render();
 	void InitMeshes();
 
@@ -133,6 +139,7 @@ private:
 	void BodyCit(int32 I, const FCit& C, const FTransform& Root, float Walk, float ArmL, float ArmR, float Lean, bool bTool);
 	TArray<FTransform> CubeXf, SphereXf, CylXf, GlowXf;
 	TArray<FCit> People;
+	uint32 HoleTurn = 0;
 	TArray<FZone> Zones;
 	TMap<FIntPoint, FSite> Sites;
 	TSet<FIntVector> Placed;                  // blocchi messi dai giocatori (e dalle navi posate): non sono della citta'

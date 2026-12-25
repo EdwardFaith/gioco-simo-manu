@@ -12,6 +12,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraSky.h"
 #include "UnrealClient.h"
+#include "DynamicRHI.h"
 
 void EyeSpacePhotos(AEyeTerraSpace* S, float Dt)
 {
@@ -34,7 +35,7 @@ void EyeSpacePhotos(AEyeTerraSpace* S, float Dt)
 		Cam->GetCameraComponent()->SetFieldOfView(Fov);
 		if (PC->GetViewTarget() != Cam.Get()) { PC->SetViewTarget(Cam.Get()); }
 	};
-	auto Shot = [&](const FString& N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Spazio_%02d_%s"), Shots++, *N), false, false); };
+	auto Shot = [&](const FString& N) { UE_LOG(LogTemp, Display, TEXT("EyeFotoSpazio: %s, scheda video %.1f ms"), *N, FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles())); FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Spazio_%02d_%s"), Shots++, *N), false, false); };
 	// una posa: si mette la camera, si aspetta un attimo, si scatta. Vero quando e' ora della prossima
 	auto Pose = [&](const FVector& At, const FVector& Dir, float Fov, const FString& N)
 	{

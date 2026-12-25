@@ -188,6 +188,13 @@ void AEyeTerraDirector::SetupEnvironment()
 	Sun->BloomScale = 0.05f;
 	Sun->BloomThreshold = 0.f;
 	Sun->BloomMaxBrightness = 6.f;
+	// (Claude di Manu) l'ombra delle nuvole che scorre sul terreno: il paesaggio non e' piu' tutto della stessa luce
+	Sun->bCastCloudShadows = true;
+	Sun->CloudShadowStrength = 0.5f;
+	Sun->CloudShadowOnAtmosphereStrength = 0.35f;
+	Sun->CloudShadowOnSurfaceStrength = 0.62f;
+	Sun->CloudShadowExtent = 12.f;
+	Sun->CloudShadowMapResolutionScale = 0.5f;
 	Sun->MarkRenderStateDirty();
 
 	SkyLight->SetIntensity(1.5f);
@@ -249,7 +256,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_ColorSaturation = true;
 	P.ColorSaturation = FVector4(BaseSaturation, BaseSaturation, BaseSaturation, 1.f);
 	P.bOverride_ColorContrast = true;
-	P.ColorContrast = FVector4(1.055f, 1.055f, 1.055f, 1.f);
+	P.ColorContrast = FVector4(1.085f, 1.085f, 1.085f, 1.f);
 	P.bOverride_ColorGain = true;
 	P.ColorGain = FVector4(1.03f, 1.f, 0.96f, 1.f);
 	P.bOverride_ColorGammaShadows = true;
@@ -283,7 +290,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.25f;
 	P.bOverride_BloomIntensity = true;
-	P.BloomIntensity = 0.47f;
+	P.BloomIntensity = 0.55f;
 	P.bOverride_AutoExposureBias = true;
 	P.AutoExposureBias = 0.f;
 	// la resa: un filo di mosso sui movimenti veloci, riflessi di lente sulle luci forti,
@@ -293,7 +300,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_MotionBlurMax = true;
 	P.MotionBlurMax = 3.f;
 	P.bOverride_LensFlareIntensity = true;
-	P.LensFlareIntensity = 0.08f;
+	P.LensFlareIntensity = 0.12f;
 	P.bOverride_LocalExposureHighlightContrastScale = true;
 	P.LocalExposureHighlightContrastScale = 0.8f;
 	P.bOverride_LocalExposureShadowContrastScale = true;
@@ -546,7 +553,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const float Density = FMath::Lerp(FMath::Max(LightFog, EdgeFog), LightFog, HighUp);
 	Fog->SetStartDistance(FMath::Lerp(EdgeStart, 300.f, HighUp));
 	// (Claude di Manu) sui pianeti d'oro la nebbia resta bassa: sopra i tetti si vede il cielo azzurro
-	const float StyleFall = CityStyle(PlanetAtWorld(P.X)) == 1 ? FMath::Max(EdgeFall, 0.8f) : EdgeFall;
+	const float StyleFall = CityStyle(PlanetAtWorld(P.X)) == 1 ? FMath::Max(EdgeFall, 0.8f) : FMath::Max(EdgeFall, 0.6f);   // e un po' anche sugli altri: in alto si vede il cielo, non un colore solo
 	Fog->SetFogHeightFalloff(FMath::Lerp(StyleFall, CityStyle(PlanetAtWorld(P.X)) == 1 ? 0.3f : 0.22f, HighUp));
 	{
 		// lo strato parte dal suolo dove sei (a passi: non a ogni fotogramma)
@@ -571,7 +578,12 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		{
 			// (Claude di Manu) verde come il cielo che c'e' dietro: era marrone, e le torri lontane sembravano sagome senza texture
 			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.62f, Hl * 1.12f, Hl * 0.74f), 0.6f) * 0.62f;
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.7f, Hl * 1.08f, Hl * 0.98f), 0.6f) * 0.7f;
+		}
+		else if (CityStyle(HzPl) == 1)   // (Claude di Manu) i pianeti d'oro: aria chiara e pulita, non color oliva
+		{
+			const float Hl = Hz.GetLuminance();
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.96f, Hl, Hl * 1.1f), 0.7f);
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
 		UpdateFilter(Player);
@@ -634,8 +646,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const float Night = NightGrade*Surface;
 		const float Rain = WetGrade*Surface;
 		const float Sight = Player->GetAimAlpha();
-		PS.LensFlareIntensity = 0.045f*Surface*(1.f-Sight);
-		PS.BloomIntensity = FMath::Lerp(0.35f+0.09f*Night+0.035f*Rain,0.14f,SpaceK)*
+		PS.LensFlareIntensity = 0.07f*Surface*(1.f-Sight);
+		PS.BloomIntensity = FMath::Lerp(0.42f+0.12f*Night+0.035f*Rain,0.2f,SpaceK)*
 			FMath::Clamp(1.f+0.4f*EyeClimate::ExposureBias(this,P),0.4f,1.3f);
 		PS.BloomThreshold = 2.05f-0.47f*Night;
 		PS.MotionBlurAmount = 0.085f*(1.f-SpaceK)*(1.f-Sight);

@@ -303,6 +303,7 @@ def ik(a, b, d):
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["R", "O", "V"]
+    GB.DETTAGLI = False   # (Claude di Manu) i bulloni e i cavi stanno solo sul guscio liscio (Tools/gusci_blender.py)
     clear(); os.makedirs(cart, exist_ok=True)
     IB.CAT = {**{"INC_O_Ala": (IB.O_Ala, 9000), "INC_O_Anello": (IB.O_Anello, 9000)}, **RB.CAT, **AB.CAT}
     mat = IB.mat_foto() if modo == "foto" else None

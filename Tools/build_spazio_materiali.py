@@ -5,6 +5,7 @@
 #
 #  M_PlanetTex       la faccia: colore, rilievo ricavato dalla faccia stessa, mare che riflette, luci di notte, lava, l'ombra
 #                    degli anelli, e da vicino la mappa vera del terreno (MapTex, come prima)
+#  M_Cosmo          il fondo dello spazio: la via lattea, le nebulose, le stelle lontane che tremano
 #  M_PianetaAria     il guscio d'aria attorno alla sfera (additivo): piu' acceso dal lato del giorno
 #  M_Anelli          gli anelli: bande, divisioni, polvere, l'ombra del pianeta
 #  M_OcchioSole      la stella-occhio: plasma che ribolle, iride di fuoco, pupilla nera col bordo incandescente, palpebre di crosta
@@ -121,6 +122,17 @@ if (K > 0.0)
  col = lerp(col, lerp(lontano, c, saturate(K * 1.333 - 0.333)), saturate(K * 4.0));
 }
 col *= TINT.rgb;
+// il dettaglio fine: dall'orbita la faccia (2048 punti) era sfocata; sparisce da lontano, dove sfarfallerebbe
+float3 gd = float3(cos(UV.x * 6.28318) * cos((0.5 - UV.y) * 3.14159), sin(UV.x * 6.28318) * cos((0.5 - UV.y) * 3.14159), sin((0.5 - UV.y) * 3.14159));
+float pxd = length(fwidth(gd));
+float d1 = saturate(1.6 - pxd * 90.0) * (1.0 - saturate(K)) * (1.0 - sea);
+if (d1 > 0.01)
+{
+ float g0 = e.fbm(gd * 95.0, 5), gx = e.fbm((gd + east * 0.0011) * 95.0, 5), gy = e.fbm((gd + north * 0.0011) * 95.0, 5);
+ col *= lerp(1.0, 0.62 + 0.76 * g0, d1);
+ b = normalize(b - (east * (gx - g0) + north * (gy - g0)) * 7.0 * d1 * saturate(RELIEF));
+ nb = dot(b, l);
+}
 // giorno, crepuscolo, notte
 float day = smoothstep(-0.06, 0.22, n0) * saturate(nb * 0.85 + 0.2);
 float shade = 1.0;
@@ -148,6 +160,18 @@ if (CITY > 0.0)
 }
 // la lava si vede sempre, e pulsa
 lit += col * face.a * GLOW * (0.75 + 0.35 * sin(TIME * 0.6 + e.n(d * 9.0) * 12.0));
+// la notte non e' nera: la luce fredda delle stelle, e le aurore ai poli
+lit += col * float3(0.035, 0.055, 0.10) * (1.0 - smoothstep(-0.1, 0.25, n0)) * saturate(AK);
+{
+ float la = abs(dot(d, ax)), on = 1.0 - smoothstep(-0.12, 0.12, n0);
+ if (on * AK > 0.01 && la > 0.72)
+ {
+  float3 q = d - ax * dot(d, ax); float on2 = la + 0.05 * (e.n(d * 5.0 + TIME * 0.03) - 0.5);
+  float tende = pow(e.rid(normalize(q + 1e-4) * 6.0 + TIME * 0.05, 3) * 1.15, 3.0);
+  float fascia = exp(-pow((on2 - 0.88) / 0.028, 2.0));
+  lit += lerp(float3(0.10, 1.0, 0.45), float3(0.55, 0.25, 1.0), saturate((0.9 - on2) * 16.0)) * fascia * tende * on * saturate(AK) * 0.55;
+ }
+}
 // l'aria: vicino al bordo la si guarda di taglio
 float rim = pow(1.0 - saturate(abs(dot(d, v))), 3.2);
 float air = smoothstep(-0.25, 0.35, n0);
@@ -158,6 +182,47 @@ c = m.cus(3, code, UV=m.n("TextureCoordinate"), N=m.n("VertexNormalWS"), V=m.n("
           L=m.vec("LightDir", (0, 0, 1, 0)), AXIS=m.vec("Axis", (0, 0, 1, 0)), TINT=m.vec("Tint", (1, 1, 1, 1)), ATMO=m.vec("Atmo", (0.5, 0.7, 1, 1)), AVG=m.vec("MapAvg", (0.1, 0.1, 0.1, 1)),
           X=m.vec("MapX", (1, 0, 0, 0)), Y=m.vec("MapY", (0, 1, 0, 0)), Z=m.vec("MapN", (0, 0, 1, 1)), K=m.num("MapK", 0), LK=m.num("LightK", 1.6), AMB=m.num("Ambient", 0.03),
           GLOW=m.num("Glow", 0), AK=m.num("AtmoK", 1), SEA=m.num("Sea", 0), CITY=m.num("City", 0), RELIEF=m.num("Relief", 3), RINGK=m.num("RingK", 0), TIME=m.n("Time"))
+m.out(c, P.MP_EMISSIVE_COLOR)
+m.fine()
+
+# ---------------------------------------------------------------- il fondo del cosmo
+m = M("M_Cosmo", two=True)
+c = m.cus(3, NOISE + """
+float3 d = -normalize(N);
+float3 base = Texture2DSample(T, TSampler, UV).rgb;
+// LA VIA LATTEA: sullo stesso piano delle stelle (Space/EyeTerraSpace.cpp), col cuore acceso e le vene di polvere
+float3 ax = normalize(float3(-0.32, 0.18, 1.0)), cuore = normalize(float3(0.86, 0.42, 0.20));
+cuore = normalize(cuore - ax * dot(cuore, ax));
+float h = dot(d, ax), lungo = dot(d, cuore) * 0.5 + 0.5;
+float onda = e.fbm(d * 3.1 + 4.0, 4);
+float hh = h + (onda - 0.47) * 0.16;
+float largo = lerp(0.075, 0.19, pow(lungo, 3.0));
+float banda = exp(-hh * hh / (largo * largo));
+float gonfio = exp(-(1.0 - dot(d, cuore)) * 9.0) * exp(-h * h * 26.0);
+float polvere = smoothstep(0.42, 0.78, e.rid(d * float3(7.0, 7.0, 10.0) + onda * 2.0, 4) * 1.15) * exp(-hh * hh / (largo * largo * 0.35));
+float grana = e.fbm(d * 26.0, 3);
+float3 via = lerp(float3(0.10, 0.15, 0.34), float3(0.62, 0.38, 0.24), saturate(pow(lungo, 4.0) + gonfio)) * banda * (0.35 + 1.1 * grana);
+via += float3(1.0, 0.62, 0.34) * gonfio * 0.55;
+via *= 1.0 - 0.86 * polvere;
+// le nebulose: idrogeno rosso-magenta e ossigeno turchese, a nuvole coi bordi accesi
+float n1 = e.fbm(d * 2.3 + 17.0, 5), n2 = e.fbm(d * 2.9 - 9.0, 5);
+float fil = e.rid(d * 6.0 + n1 * 3.0, 4);
+float a = smoothstep(0.52, 0.80, n1) , o = smoothstep(0.55, 0.82, n2);
+float3 neb = lerp(float3(0.30, 0.03, 0.12), float3(0.95, 0.30, 0.38), a * fil) * a * (0.35 + 1.3 * fil);
+neb += lerp(float3(0.01, 0.10, 0.18), float3(0.20, 0.75, 0.85), o * fil) * o * (0.3 + 1.2 * fil);
+neb *= 0.42 * (1.0 - 0.6 * polvere);
+// la polvere di stelle: migliaia di puntini, piu' fitti nella via lattea; tremano appena
+float3 st = 0;
+for (int s = 0; s < 2; ++s)
+{
+ float gr = s == 0 ? 210.0 : 420.0; float3 p = d * gr, ci = floor(p), f = frac(p) - 0.5;
+ float r1 = e.h(ci + 0.5 + s * 31.0), r2 = e.h(ci * 1.7 + 3.0);
+ float soglia = lerp(0.988, 0.93, saturate(banda + gonfio)); float w = max(length(fwidth(p)) * 0.55, 0.10);
+ float punto = step(soglia, r1) * smoothstep(w, 0.0, length(f)) * saturate(0.35 / w);
+ st += punto * lerp(float3(1.0, 0.72, 0.5), float3(0.62, 0.78, 1.0), r2) * (0.5 + 2.2 * r2 * r2) * (0.8 + 0.2 * sin(TIME * (1.0 + 3.0 * r2) + r1 * 90.0)) * (1.0 - 0.7 * polvere) * (s == 0 ? 0.9 : 0.4);
+}
+return (base * 1.5 + via * 1.25 + neb * 1.9 + st * 1.5) * TINT.rgb * K;
+""", UV=m.n("TextureCoordinate"), N=m.n("VertexNormalWS"), T=m.tex("Tex"), TINT=m.vec("Tint", (1, 1, 1, 1)), K=m.num("Ambient", 0.0), TIME=m.n("Time"))
 m.out(c, P.MP_EMISSIVE_COLOR)
 m.fine()
 

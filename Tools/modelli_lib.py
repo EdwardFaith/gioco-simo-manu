@@ -331,6 +331,61 @@ def box(p, mat, c, size, R=None, bev=0.12, taper=1.0):
     return p.add(vs + c, F, mat)
 
 
+def cuscino(p, mat, c, size, R=None, taper=1.0, exp=7.0, n=6):
+    """(Claude di Manu) Una lastra bombata: come box ma con le facce appena curve e gli spigoli tondi (la luce ci scorre sopra)."""
+    g = np.linspace(-1, 1, n + 1); vs, F, ids = [], [], {}
+    def vert(q):
+        k = tuple(np.round(q, 5))
+        if k not in ids: ids[k] = len(vs); vs.append(q)
+        return ids[k]
+    for a in range(3):
+        for s in (-1.0, 1.0):
+            for i in range(n):
+                for j in range(n):
+                    q = []
+                    for u, w in ((g[i], g[j]), (g[i + 1], g[j]), (g[i + 1], g[j + 1]), (g[i], g[j + 1])):
+                        x = np.zeros(3); x[a] = s; x[(a + 1) % 3] = u; x[(a + 2) % 3] = w; q.append(vert(x))
+                    F.append(q if s > 0 else q[::-1])
+    vs = np.array(vs); vs = vs / (np.sum(np.abs(vs) ** exp, axis=1) ** (1 / exp))[:, None]
+    k = 1.0 + (taper - 1.0) * np.clip((vs[:, 0] + 1) / 2, 0, 1); vs[:, 1] *= k; vs[:, 2] *= k
+    vs = vs * V(*size) / 2
+    if R is not None:
+        vs = vs @ np.asarray(R).T
+    return p.add(vs + V(*c), F, mat)
+
+
+def infittisci(p, lato, massimo=24000):
+    """(Claude di Manu) Divide i triangoli grandi (lati oltre "lato"): colori, sporco e crepe stanno nei punti, e ce ne vogliono tanti."""
+    P = p.pos(); C = np.vstack(p.c); D = np.vstack(p.d); M = np.zeros(p.n, int)
+    for k, (a, b, m) in enumerate(p.mats): M[a:b] = k
+    T0 = np.array([(q[0], q[k], q[k + 1]) for q in p.f for k in range(1, len(q) - 1)])
+    while True:
+        P1, C1, D1, M1, T = P, C, D, M, T0
+        for giro in range(6):
+            E = np.sort(np.stack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]], 1).reshape(-1, 2), 1)
+            lung = np.linalg.norm(P1[E[:, 0]] - P1[E[:, 1]], axis=1) > lato
+            if not lung.any() or len(T) > massimo * 2: break
+            U = np.unique(E[lung], axis=0); base = len(P1); idx = {(a, b): base + i for i, (a, b) in enumerate(map(tuple, U))}
+            P1 = np.vstack([P1, (P1[U[:, 0]] + P1[U[:, 1]]) / 2]); C1 = np.vstack([C1, (C1[U[:, 0]] + C1[U[:, 1]]) / 2]); D1 = np.vstack([D1, (D1[U[:, 0]] + D1[U[:, 1]]) / 2]); M1 = np.concatenate([M1, M1[U[:, 0]]])
+            N = []
+            g = lambda a, b: idx.get((min(a, b), max(a, b)))
+            for a, b, c in T.tolist():
+                x, y, z = g(a, b), g(b, c), g(c, a); n = (x is not None) + (y is not None) + (z is not None)
+                if n == 0: N.append((a, b, c))
+                elif n == 3: N += [(a, x, z), (x, b, y), (z, y, c), (x, y, z)]
+                else:
+                    while x is None or (n == 2 and y is None): a, b, c, x, y, z = b, c, a, y, z, x
+                    if n == 1: N += [(a, x, c), (x, b, c)]
+                    else: N += [(x, b, y), (a, x, y), (a, y, c)]
+            T = np.array(N)
+        if len(T) <= massimo or len(T) == len(T0): break   # (gia' fitto di suo: resta com'e')
+        lato *= 1.25
+    o = np.argsort(M1, kind="stable"); inv = np.empty(len(o), int); inv[o] = np.arange(len(o)); M1 = M1[o]
+    p.v = [P1[o]]; p.c = [C1[o]]; p.d = [D1[o]]; p.f = [tuple(q) for q in inv[T].tolist()]; p.n = len(o)
+    p.mats = [(int(np.searchsorted(M1, k)), int(np.searchsorted(M1, k, "right")), m) for k, (_, _, m) in enumerate(p.mats)]
+    return p
+
+
 def band_ring(p, mat, c, rad, w, t, R=None, seg=64, eyes=0, eye_fn=None, mat_in=None):
     """Una fascia d'oro ad anello (asse Z), larga w, spessa t, con un'incisione e gli occhi incastonati."""
     prof = [(0, -w / 2), (t, -w / 2 + t * 0.4), (t, -w * 0.32), (t * 0.55, -w * 0.28), (t * 0.55, w * 0.28), (t, w * 0.32), (t, w / 2 - t * 0.4), (0, w / 2)]

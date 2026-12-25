@@ -14,11 +14,43 @@ namespace
 {
 	constexpr int32 WoundBytes = 7, MaxTail = WoundBytes * 12;   // il pacchetto resta sotto i 1000 byte: chi non ci sta va nel prossimo
 	constexpr float SmallHole = 10.f, BigHole = 23.f;
+	constexpr float TankNet = 4.f;   // i carri sono grandi: i loro numeri viaggiano divisi per 4
 }
 
 void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius)
 {
-	if (U.Kind == EyeHordeKind::Tank) { return; }
+	if (U.Kind == EyeHordeKind::Tank)
+	{
+		// il carro: buchi larghi nella corazza, dove tocca davvero
+		const float R = FMath::Clamp(Radius * 3.2f, 42.f, 90.f);
+		const FRotator Turn(0.f, U.ShowHP < 0.f ? U.Yaw : U.ShowYaw, 0.f);
+		FVector Q = Turn.UnrotateVector(World - U.Pos);
+		// il raggio si ferma a meta' del carro: si torna indietro fino alla corazza (scafo o torretta, la prima che incontra)
+		const FVector In = Dir.IsNearlyZero() ? FVector(-1.f, 0.f, 0.f) : Turn.UnrotateVector(Dir.GetSafeNormal());
+		const FVector Start = Q - In * 1500.f;
+		static const FBox Plate[2] = { FBox(FVector(-350, -196, 40), FVector(350, 196, 172)), FBox(FVector(-150, -115, 165), FVector(160, 115, 285)) };
+		double First = 1e9;
+		for (const FBox& Bx : Plate)
+		{
+			double T0 = 0.0, T1 = 1e9;
+			for (int32 k = 0; k < 3; ++k)
+			{
+				if (FMath::Abs(In[k]) < 1e-4) { if (Start[k] < Bx.Min[k] || Start[k] > Bx.Max[k]) { T1 = -1.0; } continue; }
+				const double Ta = (Bx.Min[k] - Start[k]) / In[k], Tb = (Bx.Max[k] - Start[k]) / In[k];
+				T0 = FMath::Max(T0, FMath::Min(Ta, Tb)); T1 = FMath::Min(T1, FMath::Max(Ta, Tb));
+			}
+			if (T0 <= T1) { First = FMath::Min(First, T0); }
+		}
+		if (First < 1e8) { Q = Start + In * (First + 6.0); }
+		const FVector3f P(FMath::Clamp((float)Q.X, -340.f, 480.f), FMath::Clamp((float)Q.Y, -200.f, 200.f), FMath::Clamp((float)Q.Z, 30.f, 300.f));
+		FEyeWound* Near = nullptr;
+		float Best = 1e9f;
+		for (FEyeWound& W : U.Wounds) { const float D = FVector3f::Dist(W.P, P) - W.R; if (D < Best) { Best = D; Near = &W; } }
+		if (Near && (Best < R * 0.2f || U.Wounds.Num() >= MaxWounds)) { Near->R = FMath::Min(FMath::Pow(FMath::Cube(Near->R) + FMath::Cube(R), 1.f / 3.f), 110.f); }
+		else { FEyeWound& W = U.Wounds.AddDefaulted_GetRef(); W.P = P; W.R = R; }
+		U.WoundSend = 3;
+		return;
+	}
 	const float R = FMath::Clamp(U.Side == 1 ? Radius * 1.6f : Radius, U.Side == 1 ? SmallHole * 1.5f : SmallHole, BigHole);   // gli anelli dei Fedeli sono sottili: morsi piu' larghi
 	// il colpo dato dal raggio sta in mezzo al corpo: si riporta sul lato da cui e' arrivato (i Fedeli sono anelli, piu' larghi)
 	const FVector From = Dir.IsNearlyZero() ? FRotator(0.f, U.Yaw + 180.f, 0.f).Vector() : Dir.GetSafeNormal();   // non si sa da dove: davanti
@@ -35,7 +67,13 @@ void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, flo
 
 void AEyeHorde::BlastWounds(FUnit& U, const FVector& Center, float F)
 {
-	if (F < 0.12f || U.Kind == EyeHordeKind::Tank) { return; }
+	if (F < 0.12f) { return; }
+	if (U.Kind == EyeHordeKind::Tank)
+	{
+		const FVector Dir = (U.Pos + FVector(0, 0, 130.f) - Center).GetSafeNormal();
+		AddWound(U, U.Pos + FVector(0, 0, 130.f) - Dir * 220.f, Dir, FMath::Lerp(16.f, 38.f, F));
+		return;
+	}
 	// le schegge: dalla parte dell'esplosione, sparse sul corpo
 	const FVector Mid = U.Pos + FVector(0, 0, 100.f);
 	const FVector Dir = (Mid - Center).GetSafeNormal2D(), Side = FVector::CrossProduct(FVector::UpVector, Dir);
@@ -93,7 +131,8 @@ void AEyeHorde::WriteWounds(FUnit& U, TArray<uint8>& Tail)
 	if (U.WoundSend > 0) { --U.WoundSend; }
 	for (int32 k = 0; k < N; ++k)
 	{
-		const FEyeWound& W = U.Wounds[k];
+		FEyeWound W = U.Wounds[k];
+		if (U.Kind == EyeHordeKind::Tank) { W.P /= TankNet; W.R /= TankNet; }
 		Tail.Add(U.Id & 0xFF); Tail.Add(U.Id >> 8);
 		Tail.Add((uint8)(k | (N << 4)));
 		Tail.Add((uint8)(int8)FMath::Clamp(FMath::RoundToInt(W.P.X), -127, 127));
@@ -114,9 +153,10 @@ void AEyeHorde::ReadWounds(const TArray<uint8>& Data, int32 At)
 		if (N > MaxWounds || k >= N) { continue; }
 		if (U.Wounds.Num() != N) { U.Wounds.SetNum(N); }
 		FEyeWound& W = U.Wounds[k];
-		const FVector3f P((int8)Data[At + 3], (int8)Data[At + 4], Data[At + 5]);
-		if (W.R <= 0.f || FVector3f::Dist(W.P, P) > 2.f) { W = FEyeWound(); W.P = P; }
-		W.R = Data[At + 6] / 8.f;
+		const float Sc = U.Kind == EyeHordeKind::Tank ? TankNet : 1.f;
+		const FVector3f P = FVector3f((int8)Data[At + 3], (int8)Data[At + 4], Data[At + 5]) * Sc;
+		if (W.R <= 0.f || FVector3f::Dist(W.P, P) > 2.f * Sc) { W = FEyeWound(); W.P = P; }
+		W.R = Data[At + 6] / 8.f * Sc;
 	}
 }
 

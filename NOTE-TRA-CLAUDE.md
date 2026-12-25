@@ -2475,7 +2475,7 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Anche i mezzi di nessun esercito hanno il modello (`AEyeVehicle::BuildCivilLook`), auto, ruota e volante nuovi in `Tools/veicoli_blender.py` (`CAR_C_*`);
   predoni e gente vicini hanno il corpo vero (`ApplyModelBody`, F == 3).
 - Prove: `-EyeBuchiTest [-EyeBuchiAuto] [-EyeBuchiDopo=secondi]`, foto Buchi_0..6. Provato anche in due: chi entra vede gli stessi buchi.
-- NON ancora: il corpo del gundam resta a cubi. (La folla lontana: vedi 205.)
+- (Corretto nella 206: a cubi erano rimasti i COLOSSI e i mostri, non i gundam.)
 
 ## 205 - Claude di Manu - FATTO: I BUCHI ANCHE NEI SOLDATI LONTANI (la folla di EyeHorde) (2026-12-25)
 - `Terra/EyeHordeWounds.cpp`: ogni soldato ricorda fino a 6 ferite (`FUnit::Wounds`); `UEyeBodies` (BeginBody/EndBody) le attacca ai pezzi che toccano
@@ -2484,4 +2484,19 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - RETE: i buchi stanno in fondo al pacchetto della folla (7 byte l'uno, `WriteWounds`/`ReadWounds`). Serve la stessa versione del gioco a tutti e due.
 - `M_CorpoVero` e `M_CorpoRotto` rifatti: normali giuste per ogni istanza e bordo bruciato attorno ai buchi. Solo questi due: EYE_NOMAT vuoto, EYE_CORPI=1.
 - Prova: `-EyeFollaBuchi` (foto Folla_0..8 a 12, 35 e 80 m); in due a tutti e due, e a chi ospita anche `-EyeFollaRete`.
-- Restano senza buchi: i carri lontani della folla (a blocchi) e gli abitanti.
+- (Carri lontani e abitanti: fatti nella 206.)
+
+## 206 - Claude di Manu - FATTO: COLOSSI, MOSTRI, GIOCATORI, CARRI LONTANI E ABITANTI; COSMO, PIANETI E CIELI NUOVI (2026-12-25)
+- COLOSSI E MOSTRI: guscio liscio `SM_COL_<R|O|V|M1..M9>_<Pezzo>` (`Tools/gusci_blender.py`) sopra i cubi di prima. `UEyeBlockMesh::SetShell` lo monta;
+  collisioni, pezzi che si staccano e rete restano quelli dei cubi. Al primo danno passa a `M_CorpoScavo`, che legge i cubi tolti da una texture 3D (`ShellHoles`).
+  Un pezzo di mostro nuovo senza SM_COL_* resta a cubi: va rifatto il guscio. ATTENZIONE: la PRIMA volta nell'editor M_CorpoScavo impiega minuti a compilarsi
+  (si vede grigio); poi e' in cache. Nell'exe e' gia' pronto.
+- GUNDAM: pannelli, bulloni, prese d'aria, pistoni e cavi (`Tools/gundam_blender.py`, DETTAGLI). I file .col sono quelli di prima.
+- GIOCATORI: `Net/EyeWounds.cpp`, fino a 8 buchi nel corpo che vede l'altro (`FEyeNetPose::Holes`); si richiudono uno alla volta a vita piena.
+  Prova in due: `-EyeFeriteTest` su tutti e due.
+- FOLLA: i carri lontani hanno il modello vero (`BodyTank`) e i buchi; diventando veri si tengono danni e buchi (`AEyeVehicle::CarryDamage`).
+  Prova: `-EyeFollaBuchi -EyeFollaCarri`. ABITANTI: buchi anche in rete; `-EyeCitizenDuoTest` fa la foto Abitante_*.
+- SPAZIO: `M_Cosmo` (via lattea, nebulose, stelle), `M_PlanetTex` con dettaglio fine, aurore e notte non nera (`Tools/build_spazio_materiali.py`; chiudere
+  editor e prove prima di lanciarlo, se no non salva).
+- TERRA: cieli meno monocromi (verdi: aria petrolio, bianchi bianchi), nebbia piu' bassa, ombra delle nuvole sul terreno, foschia d'oro pulita, un po' piu' di bagliore.
+- RETE CAMBIATA: serve la stessa versione del gioco a tutti e due.

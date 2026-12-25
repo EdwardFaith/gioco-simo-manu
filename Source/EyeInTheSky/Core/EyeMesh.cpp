@@ -230,14 +230,16 @@ void UEyeMesh::CreateMeshSection_LinearColor(int32 Section, const TArray<FVector
 {
 	const FEyeMeshPartPtr P = Prepare(V, T, N, UV, C, bSRGB);
 	Set(Section, MakeArrayView(&P, 1));
-	if (bCollision)
-	{
-		Solid = MakeShared<FSolid>();
-		Solid->V.Reserve(V.Num());
-		for (const FVector& X : V) { Solid->V.Add(FVector3f(X)); }
-		Solid->I = T;
-		Cook();
-	}
+	if (bCollision) { SetSolid(V, T); }
+}
+
+void UEyeMesh::SetSolid(const TArray<FVector>& V, const TArray<int32>& T)
+{
+	Solid = MakeShared<FSolid>();
+	Solid->V.Reserve(V.Num());
+	for (const FVector& X : V) { Solid->V.Add(FVector3f(X)); }
+	Solid->I = T;
+	Cook();
 }
 
 void UEyeMesh::CreateMeshSection(int32 Section, const TArray<FVector>& V, const TArray<int32>& T, const TArray<FVector>& N, const TArray<FVector2D>& UV, const TArray<FColor>& C, bool bCollision)

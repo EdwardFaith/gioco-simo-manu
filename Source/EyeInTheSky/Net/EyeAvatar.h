@@ -57,6 +57,10 @@ public:
 	void Tick(float Dt, const FEyeAvatarIn& In);
 	/** Ha sparato (rinculo). */
 	void Shot(int32 Gun);
+	/** (Claude di Manu) I BUCHI A CUBETTI sul corpo (Net/EyeWounds.cpp). Body: dove sta e dove guarda il giocatore. */
+	void SetHoles(const TArray<uint32>& Holes, const FTransform& Body);
+	static uint32 PackHole(const FVector& L, float R);
+	static FVector UnpackHole(uint32 H, float& R);
 	/** Colpo di piccone / calcio. */
 	void Swing();
 	/** La bocca dell'arma in mano (per i traccianti). */
@@ -97,6 +101,7 @@ private:
 	USceneComponent* Tail[2] = { nullptr, nullptr };
 	USceneComponent* Wing[2] = { nullptr, nullptr };   // Fnord
 	TArray<USceneComponent*> AllComps;
+	TArray<uint32> ShownHoles;
 	int32 Faction = 0;
 	int32 Outfit = -1, Class = -1, Visor = 0, Mark = 0;
 	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;

@@ -137,6 +137,8 @@ public:
 	 *  (jeep aperta un po', auto quasi niente, carro niente). A zero esplode e ti butta fuori. */
 	virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser) override;
 	float GetHealth01() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	/** (Claude di Manu) il carro lontano che diventa vero arriva coi suoi danni e coi suoi buchi (Hole: punto nel mondo e raggio). */
+	void CarryDamage(float K, const TArray<FVector4>& Hole) { Health = MaxHealth * FMath::Clamp(K, 0.05f, 1.f); for (const FVector4& H : Hole) { Carve(FVector(H), (float)H.W); } }
 	/** (Claude di Simo) il primo veicolo colpito da un raggio (i proiettili non lo attraversano piu'). */
 	static AEyeVehicle* RayHit(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist, const AActor* Ignore);
 	bool IsWrecked() const { return bWrecked; }

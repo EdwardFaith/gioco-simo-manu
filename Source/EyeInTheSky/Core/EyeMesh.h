@@ -32,6 +32,8 @@ public:
 	// --- come UProceduralMeshComponent ---
 	void CreateMeshSection_LinearColor(int32 Section, const TArray<FVector>& V, const TArray<int32>& T, const TArray<FVector>& N, const TArray<FVector2D>& UV, const TArray<FLinearColor>& C, bool bCollision = false, bool bSRGB = false);
 	void CreateMeshSection(int32 Section, const TArray<FVector>& V, const TArray<int32>& T, const TArray<FVector>& N, const TArray<FVector2D>& UV, const TArray<FColor>& C, bool bCollision = false);
+	/** (Claude di Manu) Solo i colpi, senza disegnare: la forma piena sotto un guscio (UEyeBlockMesh::SetShell). */
+	void SetSolid(const TArray<FVector>& V, const TArray<int32>& T);
 	void ClearMeshSection(int32 Section);
 	void ClearAllMeshSections();
 	int32 GetNumSections() const { return Parts.Num(); }

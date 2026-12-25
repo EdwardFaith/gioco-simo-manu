@@ -1788,12 +1788,18 @@ void AEyeHorde::Promote(float Dt)
 		}
 		if (bTank)
 		{
-			if (DSq < FMath::Square(RealTankDist) && RealT < MaxRealTanks)
+			if (!(bPuppetFar && Puppets.Num() > 0) && DSq < FMath::Square(RealTankDist) && RealT < MaxRealTanks)
 			{
 				if (AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, U.Pos + FVector(0, 0, 4.f), U.Yaw))
 				{
 					const uint8 Team = (uint8)(U.Side < 3 ? EyeTeam::FactionFirst + U.Side : EyeTeam::FactionFirst);
 					V->MakeArmy(Team, true, U.Want, SideColor(U.Side));
+					{
+						TArray<FVector4> Hole;
+						const FRotator Turn(0.f, U.Yaw, 0.f);
+						for (const FEyeWound& Wd : U.Wounds) { Hole.Add(FVector4(U.Pos + Turn.RotateVector(FVector(Wd.P)), Wd.R)); }
+						V->CarryDamage(U.HP / FMath::Max(1.f, U.MaxHP), Hole);
+					}
 					U.RealTank = V;
 					U.bRealFlag = true;
 					++RealT;
@@ -2710,6 +2716,15 @@ void AEyeHorde::Render(float Dt)
 			}
 		}
 		const FTransform Root(Q, Feet, U.bAlive || !U.Fly.Hit ? FVector::OneVector : FVector(EyeImpact::Left(U.Fly.Hit, U.DeadTime)));
+		if (U.Kind == EyeHordeKind::Tank && bBodies)
+		{
+			for (int32 k = 0; k < CubesPer; ++k) { CubeXf[C0 + k] = Hidden; }
+			SphereXf[S0] = Hidden; CylXf[Y0] = Hidden; CylXf[Y0 + 1] = Hidden; GlowXf[G0] = Hidden;
+			Bodies->BeginBody(&U.Wounds, Root);
+			BodyTank(U, Root);
+			Bodies->EndBody();
+			continue;
+		}
 		if (U.Kind == EyeHordeKind::Tank)
 		{
 			const FRotator TurretR(0.f, 0.f, 0.f);
@@ -2905,6 +2920,26 @@ void AEyeHorde::Pose(FUnit& U, float Dt)
 	if (U.HP < U.ShowHP - 0.5f) { U.Flinch = 1.f; }
 	U.ShowHP = U.HP;
 	U.Flinch *= FMath::Exp(-6.5f * Dt);
+}
+
+void AEyeHorde::BodyTank(FUnit& U, const FTransform& Root)
+{
+	// (Claude di Manu) gli stessi pezzi del carro vero (Terra/EyeVehicle BuildFactionLook): da vicino non cambia aspetto
+	if (!BI.bTanks)
+	{
+		BI.bTanks = true;
+		static const TCHAR* F[3] = { TEXT("R"), TEXT("O"), TEXT("V") };
+		static const TCHAR* N[3] = { TEXT("Scafo"), TEXT("Torretta"), TEXT("Cannone") };
+		for (int32 s = 0; s < 3; ++s) { for (int32 k = 0; k < 3; ++k) { BI.Tank[s][k] = Bodies->Piece(*FString::Printf(TEXT("CAR_%s_%s"), F[s], N[k])); } }
+	}
+	const int32* Id = BI.Tank[U.Side < 3 ? U.Side : 0];
+	FEyeBodyLook L;
+	L.Off = U.bAlive ? 0.f : 0.75f;   // il relitto: bruciato e spento
+	const FTransform Tu = FTransform(FRotator(0.f, U.bAlive ? 0.f : 23.f, U.bAlive ? 0.f : 6.f), FVector(10.f, 0.f, U.bAlive ? 132.f : 120.f)) * Root;
+	const FTransform Gun = FTransform(FRotator(U.bAlive ? FMath::Clamp(U.AimPitch, -8.f, 25.f) : -9.f, 0.f, U.Side == 2 ? U.Anim * 40.f : 0.f), FVector(128.f - U.Recoil * 45.f, 0.f, 38.f)) * Tu;
+	Bodies->Put(Id[0], Root, L);
+	Bodies->Put(Id[1], FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.15f)) * Tu, L);
+	Bodies->Put(Id[2], Gun, L);
 }
 
 void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const EyeBody::FStance& St, float Big, float Aim, float Kick)

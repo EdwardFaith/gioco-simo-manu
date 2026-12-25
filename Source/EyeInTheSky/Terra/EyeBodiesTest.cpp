@@ -235,6 +235,7 @@ static bool ShadersBusy()
 // -EyeFollaBuchi: i buchi nei soldati lontani. Cinque della folla in cielo, colpiti col raggio vero: foto Folla_<n> a 12, 35 e 80 m, poi
 // un'esplosione, poi scendono (diventano nemici veri), risalgono (tornano folla), cadono. In due: -EyeFollaBuchi a tutti e due,
 // a chi ospita anche -EyeFollaRete (colpisce e aspetta); chi entra fotografa quello che gli arriva.
+// -EyeFollaBuchi -EyeFollaCarri: tre carri lontani al posto dei soldati, uno per fazione.
 void EyeFollaBuchi(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 {
 	static float T = 0.f;
@@ -242,7 +243,7 @@ void EyeFollaBuchi(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	static FVector P, F, R, Mid;
 	static float Dist = 1200.f, Fov = 48.f;
 	static TWeakObjectPtr<ACameraActor> Cam;
-	static const bool bNet = FParse::Param(FCommandLine::Get(), TEXT("EyeFollaRete"));
+	static const bool bNet = FParse::Param(FCommandLine::Get(), TEXT("EyeFollaRete")), bCar = FParse::Param(FCommandLine::Get(), TEXT("EyeFollaCarri"));
 	T += Dt;
 	UWorld* W = Ctx->GetWorld();
 	AEyeHorde* H = AEyeHorde::Get(Ctx, true);
@@ -270,10 +271,12 @@ void EyeFollaBuchi(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{
 			Mid = P + F * 620.f + FVector(0, 0, 6000.f);
 			const uint8 Side[5] = { 0, 1, 2, 3, 0 }, Kind[5] = { EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Heavy };
-			for (int32 k = 0; k < 5; ++k)
+			if (bCar) { Dist = 3200.f; Mid += F * 1500.f; }
+			for (int32 k = 0; k < (bCar ? 3 : 5); ++k)
 			{
 				AEyeHorde::FPuppet Pu;
-				Pu.At = Mid + R * (k - 2) * 210.f; Pu.Yaw = (F * -1.f).Rotation().Yaw; Pu.I = H->DebugUnit(Side[k], Kind[k], Pu.At);
+				Pu.At = Mid + (bCar ? R * (k - 1) * 950.f : R * (k - 2) * 210.f); Pu.Yaw = (F * -1.f).Rotation().Yaw + (bCar ? 40.f : 0.f);
+				Pu.I = H->DebugUnit(Side[k], bCar ? (uint8)EyeHordeKind::Tank : Kind[k], Pu.At);
 				if (Pu.I >= 0) { H->Puppets.Add(Pu); }
 			}
 			H->PuppetSpeed = 0.f; H->PuppetCrouch = 0.f; H->bPuppetAim = true; H->bPuppetFar = true;
@@ -311,14 +314,14 @@ void EyeFollaBuchi(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{
 			for (int32 s = 0; s < 3; ++s)
 			{
-				const FVector At = Pu.At + R * (s == 0 ? 9.f : (s == 1 ? -11.f : 4.f)) + FVector(0, 0, s == 0 ? 128.f : (s == 1 ? 104.f : 152.f)), Dir = (At - From).GetSafeNormal();
+				const FVector At = Pu.At + (bCar ? R * (s - 1) * 150.f : FVector::ZeroVector) + R * (s == 0 ? 9.f : (s == 1 ? -11.f : 4.f)) + FVector(0, 0, s == 0 ? 128.f : (s == 1 ? 104.f : 152.f)), Dir = (At - From).GetSafeNormal();
 				FVector Hit; int32 Id = 0;
 				if (AEyeHorde::RayHit(Ctx, From, Dir, 20000.f, Hit, Id)) { EyeImpact::FScope Blow(EyeImpact::Rifle, 1.f, Dir); AEyeHorde::HitUnit(Ctx, Id, 38.f, FMath::ClosestPointOnLine(From, From + Dir * 20000.f, Hit), Me); }
 			}
 		}
 		if (bNet) { Step = 40; }
 		break;
-	case 1: Dist = 3500.f; Fov = 17.5f; break;
+	case 1: Dist = bCar ? 8000.f : 3500.f; Fov = bCar ? 20.f : 17.5f; if (bCar) { Step = 8; } break;
 	case 2: Dist = 8000.f; Fov = 7.7f; break;
 	case 3: Dist = 3500.f; Fov = 70.f; break;
 	case 4: Dist = 1200.f; Fov = 48.f; AEyeHorde::Blast(Ctx, Mid - F * 260.f + FVector(0, 0, 60.f), 260.f, 60.f, Me); break;

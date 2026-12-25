@@ -394,6 +394,7 @@ void FEyeAvatar::Destroy()
 		if (AllComps[i] && IsValid(AllComps[i])) { AllComps[i]->DestroyComponent(); }
 	}
 	AllComps.Reset();
+	ShownHoles.Reset();
 	Root = Neck = AimRoot = Core = nullptr;
 	Holding = nullptr; bMesh = false; ShownTwo = -1;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }

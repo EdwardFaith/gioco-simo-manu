@@ -119,6 +119,17 @@ if (Giu.y > 0.86) { i = float3(0.42, 0.17, 0.06); }
 return saturate(i) * lerp(1.0, 0.45, saturate(Giu.x / 60.0));"""
 
 
+# --- IL GUSCIO DEI COLOSSI E DEI MOSTRI (Terra/EyeBlocks SetShell): M_CorpoScavo. I buchi non sono sfere ma i cubetti veri che mancano:
+# una texture a volume con un punto per cubetto (1 = tolto). Il guscio li' sparisce; dentro ci sono i cubetti, disegnati dal gioco.
+SCAVO = """
+float3 p = float3(P.x, P.y * QU.w, P.z), n = normalize(float3(N.x, N.y * QU.w, N.z));
+float3 q = (p - n * AN.w * 0.6) / AN.w - AN.xyz;
+int3 c = clamp(int3(floor(q)), int3(0, 0, 0), int3(QU.xyz) - 1);
+float via = Vol.Load(int4(c, 0)).r;
+float bordo = Vol.SampleLevel(VolSampler, q / QU.xyz, 0).r;
+return float2(via, bordo);"""
+
+
 def texture(cart):
     tk = []
     for n in TEX:
@@ -131,11 +142,11 @@ def texture(cart):
         eal.save_asset("/Game/Materials/" + n, False)
 
 
-def materiale(rotto=False):
-    nome = "M_CorpoRotto" if rotto else "M_CorpoVero"; MAT = "/Game/Materials/" + nome
+def materiale(rotto=False, scavo=False):
+    nome = "M_CorpoScavo" if scavo else ("M_CorpoRotto" if rotto else "M_CorpoVero"); MAT = "/Game/Materials/" + nome
     if eal.does_asset_exist(MAT): m = eal.load_asset(MAT); lib.delete_all_material_expressions(m)
     else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(nome, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
-    if rotto: m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    if rotto or scavo: m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
     m.set_editor_property("used_with_instanced_static_meshes", True); m.set_editor_property("tangent_space_normal", False)
     y = [0]
     def n(cls, **k):
@@ -183,6 +194,11 @@ def materiale(rotto=False):
         qn = "return" if lib.connect_material_expressions(q, "return", cus("return X;", 4, X=(vc, "")), "X") else ""
         Q = (q, qn)
         nw = cus(ASSI + "return Q.w < 0.5 ? N : normalize(Q.x * normalize(M[0].xyz) + Q.y * normalize(M[1].xyz) + Q.z * normalize(M[2].xyz));", 3, N=(nw, ""), Q=Q, **assi)
+    if scavo:
+        vol = n("TextureObjectParameter", parameter_name="Tolti", texture=eal.load_asset("/Engine/EngineResources/DefaultVolumeTexture"), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        an, qu = n("VectorParameter", parameter_name="Angolo", default_value=unreal.LinearColor(0, 0, 0, 30)), n("VectorParameter", parameter_name="Quanti", default_value=unreal.LinearColor(1, 1, 1, 1))
+        unisci = lambda v: (cus("return float4(C, A);", 4, C=(v, ""), A=(v, "A")), "")
+        sc = (cus(SCAVO, 2, P=(loc, ""), N=(nl, ""), Vol=(vol, ""), AN=unisci(an), QU=unisci(qu)), "")
     for e, p in ((cus(BASE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), HR=hr), P.MP_BASE_COLOR),
                  (cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], "")), P.MP_EMISSIVE_COLOR),
                  (cus("return clamp(U.x * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.16, 1.0);", 1, U=(uv[0], ""), HR=hr), P.MP_ROUGHNESS),
@@ -193,7 +209,10 @@ def materiale(rotto=False):
             if p == P.MP_BASE_COLOR: e = cus(DENTRO, 3, C=(e, ""), Q=Q, Giu=giu)
             elif p == P.MP_EMISSIVE_COLOR: e = cus("return Q.w < 0.5 ? E : (Giu.y > 0.965 ? float3(1.6, 0.42, 0.08) : float3(0, 0, 0));", 3, E=(e, ""), Q=Q, Giu=giu)
             elif p in (P.MP_ROUGHNESS, P.MP_METALLIC): e = cus("return Q.w < 0.5 ? X : %s;" % ("0.55 + 0.3 * Giu.y" if p == P.MP_ROUGHNESS else "0.45"), 1, X=(e, ""), Q=Q, Giu=giu)
+        if scavo and p == P.MP_BASE_COLOR: e = cus("return C * lerp(1.0, 0.12, saturate(S.y * 2.2));", 3, C=(e, ""), S=sc)
+        if scavo and p == P.MP_EMISSIVE_COLOR: e = cus("return E * (1.0 - saturate(S.y * 3.0));", 3, E=(e, ""), S=sc)
         assert lib.connect_material_property(e, "", p), p
+    if scavo: assert lib.connect_material_property(cus("return S.x > 0.5 ? 0.0 : 1.0;", 1, S=sc), "", P.MP_OPACITY_MASK)
     if rotto:
         assert lib.connect_material_property(cus("return Q.w > 1.5 ? 0.0 : 1.0;", 1, Q=Q), "", P.MP_OPACITY_MASK)
         # (la profondita' vera del buco, Pixel Depth Offset, da Python non si collega: non serve)
@@ -286,8 +305,9 @@ if __name__ == "__main__":
     if os.environ.get("EYE_TEX"): texture(os.environ["EYE_TEX"])
     mat = eal.load_asset(MAT) if os.environ.get("EYE_NOMAT") else materiale()   # EYE_NOMAT: piu' importazioni insieme, il materiale lo fa una sola
     if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"):
-        materiale(True)
+        materiale(True); materiale(scavo=True)
         if not os.environ.get("EYE_CORPI"): strato_vero("M_TerraBody", 0.9)   # EYE_CORPI: solo M_CorpoVero e M_CorpoRotto
+    if os.environ.get("EYE_SCAVO"): materiale(scavo=True)   # il guscio dei colossi e dei mostri
     if os.environ.get("EYE_SCAFI"): strato_vero("M_VoxelShip", 0.9, 0.35, 0.8)   # gli scafi a cubi delle navi: lamiera grande
     if os.environ.get("EYE_FBX"):
         src = open(os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools", "import_modelli.py"), encoding="utf-8").read()

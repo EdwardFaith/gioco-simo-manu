@@ -59,10 +59,51 @@ def spikes(p, f, base, d, n, L, r=8):
         IB.spike(p, s["bone"] if f == "V" else s["joint"], q, q + unit(V(*d)) * (L - k * 8), r)
 
 
-# ---------------------------------------------------------------- le corazze a spigoli
+# ---------------------------------------------------------------- le corazze
+DETTAGLI = True   # (Claude di Manu) pannelli, bulloni, pistoni e cavi sul modello liscio (i cubetti dei colossi non ne hanno bisogno)
+CROMO = Mat((0.55, 0.55, 0.57), 0.22, 0.95, edge=(0.8, 0.8, 0.8), var=0.08)
+
+
+def pistone(p, f, a, b, r=9):
+    """Un pistone idraulico: il cilindro scuro, lo stelo cromato, gli occhielli."""
+    if not DETTAGLI: return
+    a, b = V(*a), V(*b); m = a + (b - a) * 0.55
+    cyl(p, ST[f]["joint"], a, m, r, r, 14, 0.2); cyl(p, ST[f]["trim"], m - unit(b - a) * 5, m, r * 1.25, r * 1.25, 14, 0.2)
+    cyl(p, CROMO, m, b, r * 0.55, r * 0.55, 12, 0.1)
+    for q in (a, b): ball(p, ST[f]["trim"], q, r * 1.25, seg=12, ring=8)
+
+
+def cavo(p, f, pts, r=4.5):
+    if DETTAGLI: tube(p, ST[f]["joint"], [V(*q) for q in pts], r, r, 8, 18, ridges=24, depth=0.18)
+
+
 def A(p, f, c, size, R=None, taper=1.0, mat="main", bev=0.16):
-    """Una lastra di corazza smussata (taper: la faccia davanti, +X, piu' stretta)."""
-    box(p, ST[f][mat] if isinstance(mat, str) else mat, c, size, R=R, bev=bev, taper=taper)
+    """Una lastra di corazza bombata (taper: la faccia davanti, +X, piu' stretta), col pannello, i bulloni e le prese d'aria."""
+    m = ST[f][mat] if isinstance(mat, str) else mat
+    cuscino(p, m, c, size, R=R, taper=taper, exp=6.0)
+    if not DETTAGLI or min(sorted(size)[1:]) < 46:
+        return
+    # la faccia in vista: verso fuori, sul lato piu' sottile fra X e Y
+    c, h = V(*c), V(*size) / 2; RR = np.eye(3) if R is None else np.asarray(R)
+    ax = 0 if size[0] <= size[1] * 1.15 or abs(c[1]) < 1 else 1
+    s = 1.0 if c[ax] >= -1 else -1.0
+    k = taper if ax == 0 and s > 0 else (1 + taper) / 2
+    b = 1 - ax; hb, hz = h[b] * k, h[2] * k
+    def at(u, w, d):
+        q = np.zeros(3); q[ax] = s * (h[ax] * (1.0 if ax == 0 else k) + d); q[b] = u * hb; q[2] = w * hz
+        return c + RR @ q
+    def pezza(u, w, su, sw, t, mm):
+        z = np.zeros(3); z[ax] = t; z[b] = su * hb * 2; z[2] = sw * hz * 2
+        cuscino(p, mm, at(u, w, -t * 0.28), z, R=RR, exp=9.0, n=3)
+    fondo = ST[f]["joint"]
+    pezza(0, 0.02, 0.70, 0.66, 4, fondo)                          # la fuga scura attorno al pannello
+    pezza(0, 0.02, 0.65, 0.61, 7, m)
+    for u in (-0.74, 0.74):
+        for w in (-0.72, 0.72):
+            a = at(u, w, -1.5); d = RR @ (np.eye(3)[ax] * s)
+            cyl(p, ST[f]["trim"], a, a + d * 5, 4.2, 3.6, 8, 0.3)   # i bulloni
+    if hz > 42:
+        for i in range(3): pezza(0.0, -0.18 - i * 0.13, 0.34, 0.045, 9, fondo)   # le prese d'aria
 
 
 def strip(p, f, c, size, R=None):
@@ -109,6 +150,8 @@ def Coscia(f):
             strip(p, f, (0, 58, -92), (70, 4, 8))
             flair(p, f, (66, 0, -40))
     joint_y(p, f, (0, 0, -210), 36, 96)
+    for sy in (-1, 1): pistone(p, f, (-44, sy * 24, -40), (-36, sy * 26, -185), 9)
+    cavo(p, f, [(-30, 0, -10), (-58, 0, -70), (-56, 0, -140), (-34, 0, -196)], 6)
     return p
 
 
@@ -136,6 +179,7 @@ def Stinco(f):
     cyl(p, s["joint"], V(-66, 0, -125), V(-90, 0, -125), 26, 30, 16)             # il razzo del polpaccio
     cyl(p, s["glow"], V(-90, 0, -125), V(-92, 0, -125), 20, 20, 12)
     ball(p, s["joint"], (0, 0, -178), 34, seg=16, ring=10)
+    for sy in (-1, 1): pistone(p, f, (-34, sy * 56, -14), (-52, sy * 50, -108), 8); cavo(p, f, [(20, sy * 52, -8), (36, sy * 62, -60), (14, sy * 58, -150)], 5)
     return p
 
 
@@ -156,6 +200,7 @@ def Piede(f):
             tube(p, s["under"], [V(110, y, -14), V(152, y * 1.2, -8), V(182, y * 1.35, -36)], 14, 5, 8, 8)
     if f == "O":
         strip(p, f, (48, 0, 5), (120, 6, 6))
+    for sy in (-1, 1): pistone(p, f, (-8, sy * 40, 26), (54, sy * 38, -2), 7)
     return p
 
 
@@ -170,6 +215,7 @@ def Bacino(f):
         A(p, f, (6, sy * 104, -26), (96, 16, 84), R=rot(0, 0, sy * 12), taper=0.8)  # le falde
         ball(p, s["joint"], (0, sy * 95, -10), 42, seg=18, ring=10)
     flair(p, f, (72, 0, -6))
+    for sy in (-1, 1): pistone(p, f, (30, sy * 40, 34), (46, sy * 84, -22), 8); cavo(p, f, [(-40, sy * 30, 40), (-70, sy * 50, 10), (-40, sy * 88, -12)], 6)
     return p
 
 
@@ -230,6 +276,11 @@ def Busto(f):
             for k in range(3):
                 IB.spike(p, s["bone"], V(-30 + k * 30, sy * 200, 246), V(-40 + k * 30, sy * 242, 308), 10)
     cyl(p, s["joint"], V(10, 0, 215), V(10, 0, 245), 34, 30, 18)                    # il collo
+    for sy in (-1, 1):
+        pistone(p, f, (30, sy * 48, 8), (52, sy * 78, 92), 10); cavo(p, f, [(-50, sy * 30, 10), (-84, sy * 58, 40), (-70, sy * 74, 92)], 8)
+        for k in range(5): box(p, s["joint"], (-20 + 0 * k, sy * 122, 112 + k * 13), (70, 6, 6), R=rot(0, 0, sy * 20), bev=0.3)
+        cyl(p, CROMO, V(-60, sy * 30, 226), V(-66, sy * 30, 300), 2.4, 1.4, 8)
+    for y in range(-2, 3): cyl(p, s["joint"], V(-128, y * 24, 178), V(-136, y * 24, 178), 9, 8, 12, 0.2)
     return p
 
 
@@ -260,6 +311,7 @@ def Testa(f):
         for sy in (-1, 1):
             tube(p, M["chitina"], [V(40, sy * 14, 24), V(64, sy * 18, 12), V(70, sy * 8, -12)], 10, 3, 8, 8)
             IB.spike(p, M["osso"], V(66, sy * 10, -6), V(70, sy * 4, -30), 5)
+    for sy in (-1, 1): cavo(p, f, [(-20, sy * 20, 8), (-44, sy * 26, 26), (-36, sy * 22, 62)], 5); cyl(p, CROMO, V(-14, sy * 44, 70), V(-30, sy * 50, 124), 2.2, 1.0, 8)
     return p
 
 
@@ -281,6 +333,7 @@ def Braccio(f):
         else:
             flair(p, f, (48, 0, -60))
     joint_y(p, f, (0, 0, -150), 32, 84)
+    pistone(p, f, (-40, -14, -26), (-32, -14, -138), 8); cavo(p, f, [(-20, 20, -14), (-50, 24, -60), (-44, 20, -112), (-18, 16, -146)], 5.5)
     return p
 
 
@@ -309,15 +362,21 @@ def Avambraccio(f):
         tube(p, s["joint"], [V(20, y, -174), V(36, y, -198), V(24, y, -220)], 7, 6, 8, 8)
         ball(p, s["trim"], V(36, y, -198), 7.5, seg=10, ring=6)
     tube(p, s["joint"], [V(24, -30, -150), V(48, -36, -168), V(52, -28, -190)], 8, 7, 8, 8)
+    pistone(p, f, (-30, -34, 0), (-50, -36, -104), 7); cavo(p, f, [(-16, 24, 4), (-56, 26, -40), (-50, 22, -100), (-10, 18, -150)], 5)
     return p
 
 
 PARTS = ["Bacino", "Coscia", "Stinco", "Piede", "Busto", "Testa", "Braccio", "Avambraccio"]
 TRI = {"Bacino": 5000, "Coscia": 6000, "Stinco": 6500, "Piede": 4000, "Busto": 12000, "Testa": 5000, "Braccio": 5000, "Avambraccio": 6000}
+def pronto(n, f):
+    """Il pezzo coi punti fitti: sporco, crepe e colori ci stanno dentro."""
+    return lambda: infittisci(globals()[n](f), 11.0, TRI[n] * 3)
+
+
 CAT = {}
 for _f in "ROV":
     for _n in PARTS:
-        CAT["GUN_%s_%s" % (_f, _n)] = ((lambda n, f: (lambda: globals()[n](f)))(_n, _f), TRI[_n])
+        CAT["GUN_%s_%s" % (_f, _n)] = (pronto(_n, _f), TRI[_n] * 4)
 IB.CAT = CAT
 
 

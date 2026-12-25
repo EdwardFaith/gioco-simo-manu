@@ -369,6 +369,8 @@ private:
 	struct FBodyIds
 	{
 		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
+		int32 Tank[3][3];   // (Claude di Manu) scafo, torretta, cannone
+		bool bTanks = false;
 		bool bInit = false;
 	} BI;
 	/** Per gli occhi: la posa di un soldato insegue i suoi numeri veri (giro, mira, slancio, colpo preso). */
@@ -381,5 +383,6 @@ private:
 	void GiveWounds(float Dt);                         // la folla diventa un nemico vero: i buchi passano a lui
 	void WriteWounds(FUnit& U, TArray<uint8>& Tail);
 	void ReadWounds(const TArray<uint8>& Data, int32 At);
+	void BodyTank(FUnit& U, const FTransform& Root);   // (Claude di Manu) il carro lontano col modello vero
 	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const EyeBody::FStance& St, float Big, float Aim, float Kick);
 };

@@ -3,6 +3,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeShipLanding.h"
 #include "Terra/EyeHorde.h"
+#include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -131,6 +132,9 @@ int32 AEyeGiant::AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bLeg
 	}
 	P.Start = P.Mesh->Cells.Num();
 	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& C : P.Mesh->Cells) { P.Box += FVector(C.Key) * B.Grain; P.Box += FVector(C.Key + FIntVector(1)) * B.Grain; }
+	// (Claude di Manu) sopra i cubetti il modello liscio (Tools/gusci_blender.py): si apre dove arrivano i colpi
+	static const FLinearColor In[3] = { FLinearColor(0.16f, 0.05f, 0.04f), FLinearColor(0.34f, 0.25f, 0.1f), FLinearColor(0.07f, 0.13f, 0.03f) };
+	P.Mesh->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("COL_%c_%s"), TEXT("ROV")[FMath::Min<int32>(Faction, 2)], Model)), bLeft, In[FMath::Min<int32>(Faction, 2)], 0.5f);
 	P.Mesh->BuildLater();   // a rate: non ferma il gioco
 	return I;
 }

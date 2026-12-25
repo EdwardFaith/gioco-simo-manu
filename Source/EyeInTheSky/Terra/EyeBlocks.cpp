@@ -6,8 +6,15 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+#include "Engine/VolumeTexture.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
+#include "TextureResource.h"
 
 namespace
 {
@@ -63,8 +70,127 @@ namespace
 	}
 }
 
-void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const
+void UEyeBlockMesh::SetShell(UStaticMesh* Model, bool bMirror, const FLinearColor& InInner, float Glow)
 {
+	static const bool bBare = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaGuscio"));   // per confrontare coi soli cubi
+	if (!Model || bBare || Fine > 1 || Cells.IsEmpty() || Shell) { return; }
+	if (Original.IsEmpty()) { Remember(); }
+	bShellMirror = bMirror;
+	Inner = InInner;
+	InnerGlow = Glow;
+	ShLo = FIntVector(INT32_MAX);
+	FIntVector H(INT32_MIN);
+	for (const TPair<FIntVector, FCell>& It : Original)
+	{
+		for (int32 a = 0; a < 3; ++a) { ShLo[a] = FMath::Min(ShLo[a], It.Key[a]); H[a] = FMath::Max(H[a], It.Key[a]); }
+	}
+	ShLo -= FIntVector(2);   // un bordo: il guscio sporge un filo dai cubetti
+	ShDim = H - ShLo + FIntVector(3);
+	Shell = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Shell->SetupAttachment(this);
+	Shell->SetStaticMesh(Model);
+	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Shell->SetCastShadow(true);
+	Shell->bNeverDistanceCull = true;
+	Shell->SetRelativeScale3D(FVector(1.f, bMirror ? -1.f : 1.f, 1.f));
+	Shell->SetVisibility(GetVisibleFlag());
+	Shell->SetHiddenInGame(bHiddenInGame);
+	Shell->RegisterComponent();
+	EyeAssets::Material(TEXT("M_CorpoScavo"));   // pronto prima del primo colpo
+	SetCustomPrimitiveDataFloat(9, 0.f);   // il guscio segue la curva del pianeta: i cubetti dentro anche
+}
+
+void UEyeBlockMesh::ShellHoles()
+{
+	if (!Shell || Cells.Num() >= Original.Num()) { return; }
+	const int32 NX = ShDim.X, NY = ShDim.Y, Num = NX * NY * ShDim.Z;
+	TArray<uint8> D;
+	D.SetNumZeroed(Num);
+	auto At = [&](const FIntVector& C) { const FIntVector Q = C - ShLo; return Q.X + NX * (Q.Y + NY * Q.Z); };
+	for (const TPair<FIntVector, FCell>& It : Original)
+	{
+		if (Cells.Contains(It.Key)) { continue; }
+		D[At(It.Key)] = 255;
+		// il guscio sporge un filo dai cubetti: attorno a uno tolto cade anche l'aria che non tocca piu' niente
+		for (int32 z = -1; z <= 1; ++z) for (int32 y = -1; y <= 1; ++y) for (int32 x = -1; x <= 1; ++x)
+		{
+			const FIntVector N = It.Key + FIntVector(x, y, z);
+			uint8& V = D[At(N)];
+			if (V || Original.Contains(N)) { continue; }
+			bool bHeld = false;
+			for (const FIntVector& G : GDirs) { bHeld |= Cells.Contains(N + G); }
+			if (!bHeld) { V = 255; }
+		}
+	}
+	if (!Bitten)
+	{
+		Bitten = UVolumeTexture::CreateTransient(NX, NY, ShDim.Z, PF_G8);
+		if (!Bitten) { return; }
+		Bitten->SRGB = false;
+		Bitten->Filter = TF_Bilinear;
+		Bitten->AddressMode = TA_Clamp;
+		Bitten->NeverStream = true;
+		FTexture2DMipMap& Mip = Bitten->GetPlatformData()->Mips[0];
+		if (void* To = Mip.BulkData.Lock(LOCK_READ_WRITE)) { FMemory::Memcpy(To, D.GetData(), FMath::Min<int64>(Num, Mip.BulkData.GetBulkDataSize())); }
+		Mip.BulkData.Unlock();
+		Bitten->UpdateResource();
+		if (UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_CorpoScavo")), this))
+		{
+			M->SetTextureParameterValue(TEXT("Tolti"), Bitten);
+			M->SetVectorParameterValue(TEXT("Angolo"), FLinearColor(ShLo.X, ShLo.Y, ShLo.Z, Res));
+			M->SetVectorParameterValue(TEXT("Quanti"), FLinearColor(ShDim.X, ShDim.Y, ShDim.Z, bShellMirror ? -1.f : 1.f));
+			for (int32 i = 0; i < Shell->GetNumMaterials(); ++i) { Shell->SetMaterial(i, M); }
+		}
+		return;
+	}
+	if (FTextureResource* R = Bitten->GetResource())
+	{
+		ENQUEUE_RENDER_COMMAND(EyeShellHoles)([R, D = MoveTemp(D), Dim = ShDim](FRHICommandListImmediate& Cmd)
+		{
+			if (!R->TextureRHI.IsValid()) { return; }
+			Cmd.UpdateTexture3D(R->TextureRHI, 0, FUpdateTextureRegion3D(0, 0, 0, 0, 0, 0, Dim.X, Dim.Y, Dim.Z), Dim.X, Dim.X * Dim.Y, D.GetData());
+		});
+	}
+}
+
+void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& Show, FBuild& Full) const
+{
+	if (Shell)
+	{
+		// sotto il guscio: tutte le facce per i colpi, e da vedere solo quelle dove un colpo ha tolto il vicino
+		const float N = FMath::Frac(FMath::Sin(C.X * 12.9898f + C.Y * 78.233f + C.Z * 37.719f) * 43758.5453f);
+		for (const FIntVector& D : GDirs)
+		{
+			if (Cells.Contains(C + D)) { continue; }
+			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2), u = (d + 1) % 3, v = (d + 2) % 3;
+			const int32 Sgn = D.X + D.Y + D.Z;
+			auto Put = [&](FBuild& B, bool bAll)
+			{
+				const int32 V0 = B.V.Num();
+				for (int32 k = 0; k < 4; ++k)
+				{
+					FVector P;
+					P[d] = (C[d] + (Sgn > 0 ? 1 : 0)) * Res;
+					P[u] = (C[u] + ((k == 1 || k == 2) ? 1 : 0)) * Res;
+					P[v] = (C[v] + (k >= 2 ? 1 : 0)) * Res;
+					B.V.Add(P);
+					if (!bAll) { continue; }
+					FLinearColor VC = FMath::Lerp(Cell.Color * 0.3f, Inner, 0.65f) * (0.55f + 0.75f * N);
+					VC.A = N > 0.93f ? InnerGlow : 0.f;
+					if (VC.A > 0.f) { VC = FLinearColor(Inner.R * 2.2f + 0.25f, Inner.G * 1.2f + 0.06f, Inner.B * 1.2f, VC.A); }
+					B.N.Add(FVector(D));
+					B.C.Add(VC);
+					B.UV.Add(FVector2D(Cell.Pattern, 0.0));
+				}
+				if (Sgn > 0) { B.T.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+				else { B.T.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+			};
+			if (bSolidShots) { Put(Full, false); }
+			if (Original.Contains(C + D)) { Put(Show, true); }
+		}
+		return;
+	}
+	FBuild& B = Show;
 	// un rettangolo di pezzi: da (u0,v0) grande (nu,nv), sul piano At (in pezzi) lungo d
 	auto Quad = [&](int32 d, int32 Sgn, float At, float u0, float v0, float nu, float nv, float Unit)
 	{
@@ -123,11 +249,12 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& B) cons
 	}
 }
 
-void UEyeBlockMesh::Fill(UEyeMesh* M, const FBuild& B) const
+void UEyeBlockMesh::Fill(UEyeMesh* M, const FBuild& B, const FBuild& Full) const
 {
 	M->ClearAllMeshSections();
-	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, bSolidShots, false); }
-	Touchable(M, B.V.Num() > 0);
+	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, bSolidShots && !Shell, false); }
+	if (Shell && Full.V.Num()) { M->SetSolid(Full.V, Full.T); }
+	Touchable(M, B.V.Num() > 0 || Full.V.Num() > 0);
 }
 
 void UEyeBlockMesh::Touchable(UEyeMesh* T, bool bAny) const
@@ -152,6 +279,7 @@ void UEyeBlockMesh::OnVisibilityChanged()
 {
 	Super::OnVisibilityChanged();
 	for (UEyeMesh* T : Tiles) { if (T) { T->SetVisibility(GetVisibleFlag()); } }
+	if (Shell) { Shell->SetVisibility(GetVisibleFlag()); }
 	RestTiles();
 	if (GetVisibleFlag() && bLate) { bLate = false; Rebuild(); }
 }
@@ -160,6 +288,7 @@ void UEyeBlockMesh::OnHiddenInGameChanged()
 {
 	Super::OnHiddenInGameChanged();
 	for (UEyeMesh* T : Tiles) { if (T) { T->SetHiddenInGame(bHiddenInGame); } }
+	if (Shell) { Shell->SetHiddenInGame(bHiddenInGame); }
 	RestTiles();
 }
 
@@ -181,6 +310,7 @@ void UEyeBlockMesh::DestroyComponent(bool bPromoteChildren)
 	for (UEyeMesh* T : Tiles) { if (T) { T->DestroyComponent(); } }
 	Tiles.Reset();
 	TileAt.Reset();
+	if (Shell) { Shell->DestroyComponent(); Shell = nullptr; }
 	Super::DestroyComponent(bPromoteChildren);
 }
 
@@ -219,19 +349,21 @@ void UEyeBlockMesh::Rebuild()
 	bStale = bAll = false;
 	Dirty.Reset();
 	Measure();
+	ShellHoles();
 	if (!bTiled)
 	{
-		FBuild B;
-		B.V.Reserve(Cells.Num() * 8);
-		for (const TPair<FIntVector, FCell>& It : Cells) { Emit(It.Key, It.Value, B); }
-		Fill(this, B);
+		FBuild B, Full;
+		(Shell ? Full : B).V.Reserve(Cells.Num() * 8);
+		for (const TPair<FIntVector, FCell>& It : Cells) { Emit(It.Key, It.Value, B, Full); }
+		Fill(this, B, Full);
 		return;
 	}
 	ClearAllMeshSections();
-	TMap<FIntVector, FBuild> All;
-	for (const TPair<FIntVector, FCell>& It : Cells) { Emit(It.Key, It.Value, All.FindOrAdd(TileOf(It.Key))); }
+	struct FTwo { FBuild B, Full; };
+	TMap<FIntVector, FTwo> All;
+	for (const TPair<FIntVector, FCell>& It : Cells) { FTwo& Two = All.FindOrAdd(TileOf(It.Key)); Emit(It.Key, It.Value, Two.B, Two.Full); }
 	for (const TPair<FIntVector, int32>& It : TileAt) { if (!All.Contains(It.Key) && Tiles[It.Value]) { Tiles[It.Value]->ClearAllMeshSections(); } }
-	for (const TPair<FIntVector, FBuild>& It : All)
+	for (const TPair<FIntVector, FTwo>& It : All)
 	{
 		int32& I = TileAt.FindOrAdd(It.Key, -1);
 		if (I < 0)
@@ -244,7 +376,7 @@ void UEyeBlockMesh::Rebuild()
 			I = Tiles.Add(T);
 		}
 		Follow(Tiles[I]);
-		Fill(Tiles[I], It.Value);
+		Fill(Tiles[I], It.Value.B, It.Value.Full);
 	}
 	RestTiles();
 }
@@ -252,6 +384,7 @@ void UEyeBlockMesh::Rebuild()
 void UEyeBlockMesh::RebuildDirty()
 {
 	if (!bTiled) { Rebuild(); return; }
+	ShellHoles();
 	bStale = false;
 	const TSet<FIntVector> Now = MoveTemp(Dirty);
 	Dirty.Reset();
@@ -259,14 +392,14 @@ void UEyeBlockMesh::RebuildDirty()
 	{
 		const int32* I = TileAt.Find(K);
 		if (!I || !Tiles[*I]) { continue; }
-		FBuild B;
+		FBuild B, Full;
 		const FIntVector O(K.X * TileCells, K.Y * TileCells, K.Z * TileCells);
 		for (int32 z = 0; z < TileCells; ++z) for (int32 y = 0; y < TileCells; ++y) for (int32 x = 0; x < TileCells; ++x)
 		{
 			const FIntVector C = O + FIntVector(x, y, z);
-			if (const FCell* Cell = Cells.Find(C)) { Emit(C, *Cell, B); }
+			if (const FCell* Cell = Cells.Find(C)) { Emit(C, *Cell, B, Full); }
 		}
-		Fill(Tiles[*I], B);
+		Fill(Tiles[*I], B, Full);
 	}
 }
 
@@ -560,6 +693,7 @@ void UEyeBlockMesh::Scorch(float Amount)
 		It.Value.Color = FMath::Lerp(It.Value.Color, FLinearColor(0.025f, 0.022f, 0.02f) * N, Amount);
 		It.Value.Emissive *= (1.f - Amount);
 	}
+	if (Shell) { ShellSoot = FMath::Max(ShellSoot, Amount); Shell->SetCustomPrimitiveDataFloat(3, ShellSoot); }
 	Rebuild();
 }
 

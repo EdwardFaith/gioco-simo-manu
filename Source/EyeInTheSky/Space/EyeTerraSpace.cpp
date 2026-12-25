@@ -414,7 +414,8 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		if (SP && SStep == 0 && Time > 22.f)
 		{
 			Ground = SP->GetActorLocation().Z;
-			SG = AEyeGiant::SpawnAt(GetWorld(), SP->GetActorLocation() + FVector(3000.f, 0.f, 0.f), 180.f);
+			int32 Kind = -1; FParse::Value(FCommandLine::Get(), TEXT("EyeColosso="), Kind);
+			SG = AEyeGiant::SpawnAt(GetWorld(), SP->GetActorLocation() + FVector(3000.f, 0.f, 0.f), 180.f, Kind);
 			SStep = 1;
 		}
 		else if (SP && SStep == 1 && Time > 24.f && SG.IsValid())
@@ -995,7 +996,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
   if(Pixels.IsEmpty() && Job.IsValid() && Job.IsReady()) Pixels=Job.Get();
   if(!Pixels.IsEmpty())
   {
-   if(auto* Mat=EyeAssets::Material(TEXT("M_PlanetTex")))
+   if(auto* Mat=EyeAssets::Material(TEXT("M_Cosmo")))   // (Claude di Manu) via lattea, nebulose, polvere di stelle
    {
     auto* Tex=UTexture2D::CreateTransient(CosmosW,CosmosH,PF_B8G8R8A8);
     auto& Bulk=Tex->GetPlatformData()->Mips[0].BulkData;
@@ -1027,7 +1028,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
  if(DeepSky)
   if(auto* SkyMat=Cast<UMaterialInstanceDynamic>(DeepSky->GetMaterial(0)))
   {
-   SkyMat->SetScalarParameterValue(TEXT("Ambient"),A*A*(0.68f+WarpBlend));
+   SkyMat->SetScalarParameterValue(TEXT("Ambient"),A*A*(1.f-0.1f*WarpBlend));
    SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor(1.f-0.6f*WarpBlend,1.f,1.f+WarpBlend));
   }
  if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Stars->GetMaterial(0)))

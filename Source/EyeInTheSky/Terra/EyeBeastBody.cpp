@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) IL CORPO DEI MOSTRI GIGANTI: i cubetti, le pose, i colpi, i pezzi che si staccano. Vedi EyeBeast.h.
 #include "Terra/EyeBeast.h"
+#include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSolid.h"
@@ -120,6 +121,11 @@ int32 AEyeBeast::AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bCan
 	}
 	Q.Start = Q.Mesh->Cells.Num();
 	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& C : Q.Mesh->Cells) { Q.Box += FVector(C.Key) * B.Grain; Q.Box += FVector(C.Key + FIntVector(1)) * B.Grain; }
+	// (Claude di Manu) sopra i cubetti il modello liscio: dentro c'e' carne, ghiaccio, lava o pietra
+	static const TCHAR* File[NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2") };
+	static const FLinearColor In[NumKinds] = { FLinearColor(0.32f, 0.05f, 0.035f), FLinearColor(0.34f, 0.06f, 0.06f), FLinearColor(0.42f, 0.11f, 0.02f), FLinearColor(0.2f, 0.05f, 0.12f), FLinearColor(0.2f, 0.19f, 0.15f), FLinearColor(0.2f, 0.26f, 0.03f), FLinearColor(0.26f, 0.06f, 0.16f) };
+	static const float Gl[NumKinds] = { 0.f, 0.f, 0.8f, 0.25f, 0.4f, 0.3f, 0.2f };
+	Q.Mesh->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("COL_%s_%s"), File[Kind], Model)), bLeft, In[Kind], Gl[Kind]);
 	Q.Mesh->BuildLater();
 	return I;
 }

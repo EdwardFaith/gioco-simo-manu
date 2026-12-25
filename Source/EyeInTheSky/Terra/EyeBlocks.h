@@ -11,6 +11,9 @@
 #include "Core/EyeMesh.h"
 #include "EyeBlocks.generated.h"
 
+class UStaticMesh;
+class UStaticMeshComponent;
+
 UCLASS()
 class EYEINTHESKY_API UEyeBlockMesh : public UEyeMesh
 {
@@ -32,6 +35,11 @@ public:
 	TMap<FIntVector, uint64> Left;
 	/** Leva i pezzi sugli spigoli vivi: lo scafo da vicino non e' piu' a scatoloni. */
 	void Bevel();
+	/** (Claude di Manu) IL GUSCIO: un modello liscio e realistico sopra i cubetti (colossi, mostri). I cubetti restano per i colpi e
+	 *  gli urti; dove ne manca uno il guscio si apre (M_CorpoScavo) e dentro si vedono i cubetti veri. bMirror: il lato sinistro.
+	 *  Inner: di che colore e' dentro; Glow: quanto brilla qualche cubetto la' in fondo. Da chiamare coi Cells gia' messi. */
+	void SetShell(UStaticMesh* Model, bool bMirror, const FLinearColor& Inner, float Glow);
+	UStaticMeshComponent* GetShell() const { return Shell; }
 	/** Quanto e' grande quello che si stacca. */
 	float PieceSize() const { return Res / Fine; }
 	/** C'e' un pezzo in questo punto (spazio della mesh, cm)? */
@@ -92,9 +100,17 @@ private:
 	void RebuildDirty();
 	void Follow(UEyeMesh* T) const;
 	void Touchable(UEyeMesh* T, bool bAny) const;
+	UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shell;
+	UPROPERTY() TObjectPtr<class UVolumeTexture> Bitten;   // un punto per cubetto: 255 = tolto
+	bool bShellMirror = false;
+	FLinearColor Inner = FLinearColor(0.2f, 0.2f, 0.2f);
+	float InnerGlow = 0.f, ShellSoot = 0.f;
+	FIntVector ShLo = FIntVector(0), ShDim = FIntVector(0);
+	void ShellHoles();   // aggiorna Bitten
 	struct FBuild { TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; };
-	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B) const;
-	void Fill(UEyeMesh* M, const FBuild& B) const;
+	/** Full: tutte le facce (i colpi); se c'e' il guscio in B vanno solo quelle scoperte da un colpo. */
+	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B, FBuild& Full) const;
+	void Fill(UEyeMesh* M, const FBuild& B, const FBuild& Full) const;
 	uint64 MaskOf(const FIntVector& C) const { const uint64* M = Left.Find(C); return M ? *M : ~0ull; }
 	/** Leva un pezzo (coordinate fini). false se non c'era. */
 	bool TakePiece(const FIntVector& F);

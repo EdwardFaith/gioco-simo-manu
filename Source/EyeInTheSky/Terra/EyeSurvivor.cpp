@@ -246,6 +246,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	if (KickTime>0.f) { P.Extra |= EyePoseExtra::Kicking; }
 	P.Flags = F;
 	P.Lost = LostLimbs;
+	P.Holes = Holes;
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
 	P.Vehicle = Driving.Get();
 	if (AEyeVehicle* PV = PassengerOf.Get())   // (Claude di Simo) passeggero: su quale veicolo e a che posto
@@ -393,6 +394,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.bHidden = false;
 	RemoteLastPos = Target;
 	Avatar.Tick(Dt, A);
+	Avatar.SetHoles(Pose.Holes, FTransform(FRotator(0.f, PoseYaw, 0.f), GetActorLocation()));
 	HitBox->SetCollisionEnabled(bDead || A.bDriving ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
 }
 
@@ -510,6 +512,7 @@ void AEyeSurvivor::LoseLimb(int32 Limb)
 
 void AEyeSurvivor::RestoreLimbs()
 {
+	Holes.Reset();
 	const bool bHad = LostLimbs != 0;
 	LostLimbs = 0;
 	for (float& L : LimbHealth) { L = 45.f; }
@@ -2585,6 +2588,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
         SelfBodyRoot->SetWorldLocationAndRotation(F,Q);
     }
 	Avatar.Tick(Dt, A);
+	Avatar.SetHoles(Holes, FTransform(FRotator(0.f, Yaw, 0.f), GetActorLocation()));
 }
 
 // ----------------------------------------------------------------------
@@ -3387,6 +3391,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		if (!Impact.IsNearlyZero() && FVector::Dist(Impact, GetActorLocation()) < 300.f)
 		{
 			const FVector L = FRotator(0.f, Yaw, 0.f).UnrotateVector(Impact - GetActorLocation());
+			AddHole(Impact, Damage);
 			if (L.Z > 150.f) { Damage *= 2.f; bHeadShot = true; }
 			else if (L.Z < 95.f) { HurtLimb(L.Y < 0.f ? 2 : 3, Damage); }
 			else if (FMath::Abs(L.Y) > 17.f) { HurtLimb(L.Y < 0.f ? 0 : 1, Damage); }
@@ -3396,6 +3401,12 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	{
 		LoseLimb(FMath::RandRange(0, 3));   // un'esplosione forte stacca un pezzo (o due)
 		if (Damage >= 70.f) { LoseLimb(FMath::RandRange(0, 3)); }
+	}
+	if (!Event.IsOfType(FPointDamageEvent::ClassID) && DamageCauser && Damage > 3.f)
+	{
+		// (Claude di Manu) le schegge di un'esplosione: due o tre buchi dalla sua parte
+		const FVector Dir = (GetActorLocation() - DamageCauser->GetActorLocation()).GetSafeNormal2D(), Sd = FVector::CrossProduct(FVector::UpVector, Dir);
+		for (int32 k = 0; k < (Damage > 15.f ? 3 : 2); ++k) { AddHole(GetActorLocation() - Dir * 15.f + Sd * FMath::FRandRange(-18.f, 18.f) + FVector(0, 0, FMath::FRandRange(45.f, 150.f)), Damage); }
 	}
 	Health -= Damage;
 	// il colpo che uccide: alla testa la stacca, un'esplosione fa a pezzi
@@ -3688,6 +3699,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateUse(Dt);
 	}
 	UpdateBody(Dt);
+	TickHoles(Dt);
 	SendPose(Dt);
 
 	// Vita che torna se nessuno ti colpisce per un po'
