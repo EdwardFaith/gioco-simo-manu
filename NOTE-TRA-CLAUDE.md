@@ -2475,4 +2475,13 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Anche i mezzi di nessun esercito hanno il modello (`AEyeVehicle::BuildCivilLook`), auto, ruota e volante nuovi in `Tools/veicoli_blender.py` (`CAR_C_*`);
   predoni e gente vicini hanno il corpo vero (`ApplyModelBody`, F == 3).
 - Prove: `-EyeBuchiTest [-EyeBuchiAuto] [-EyeBuchiDopo=secondi]`, foto Buchi_0..6. Provato anche in due: chi entra vede gli stessi buchi.
-- NON ancora: la folla lontana (istanze) non mostra i buchi, li mostra quando il soldato e' vicino; il corpo del gundam resta a cubi.
+- NON ancora: il corpo del gundam resta a cubi. (La folla lontana: vedi 205.)
+
+## 205 - Claude di Manu - FATTO: I BUCHI ANCHE NEI SOLDATI LONTANI (la folla di EyeHorde) (2026-12-25)
+- `Terra/EyeHordeWounds.cpp`: ogni soldato ricorda fino a 6 ferite (`FUnit::Wounds`); `UEyeBodies` (BeginBody/EndBody) le attacca ai pezzi che toccano
+  e disegna SOLO quei pezzi con `M_CorpoRotto` (gruppi a parte, dati per istanza 5..20). Chi non e' ferito non costa niente di piu'.
+- Da folla a nemico vero (30 m) e ritorno (50 m) i buchi restano: `GiveWounds`, `TakeWounds`, `EyeCarve::Collect`.
+- RETE: i buchi stanno in fondo al pacchetto della folla (7 byte l'uno, `WriteWounds`/`ReadWounds`). Serve la stessa versione del gioco a tutti e due.
+- `M_CorpoVero` e `M_CorpoRotto` rifatti: normali giuste per ogni istanza e bordo bruciato attorno ai buchi. Solo questi due: EYE_NOMAT vuoto, EYE_CORPI=1.
+- Prova: `-EyeFollaBuchi` (foto Folla_0..8 a 12, 35 e 80 m); in due a tutti e due, e a chi ospita anche `-EyeFollaRete`.
+- Restano senza buchi: i carri lontani della folla (a blocchi) e gli abitanti.

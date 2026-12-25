@@ -21,6 +21,8 @@ namespace EyeCarve
 	EYEINTHESKY_API int32 HitUnder(USceneComponent* Root, const FVector& At, float Radius, bool bEat = false);
 	/** Di nuovo intero (riparato). */
 	EYEINTHESKY_API void Heal(UStaticMeshComponent* C);
+	/** I buchi che ha addosso: xyz nel mondo, w raggio (cm); quelli dello stesso colpo su piu' pezzi contano uno. */
+	EYEINTHESKY_API void Collect(const AActor* Actor, TArray<FVector4>& Out);
 	/** Quanto e' stato mangiato, 0..1. */
 	EYEINTHESKY_API float Eaten(const UStaticMeshComponent* C);
 }

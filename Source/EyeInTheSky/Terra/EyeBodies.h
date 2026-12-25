@@ -30,6 +30,19 @@ struct FEyeBodyLook
 	float Flash = 0.f;
 };
 
+/** (Claude di Manu) Una ferita di un soldato della folla: un buco a cubetti (come Core/EyeCarve, ma per le istanze). Il punto e' nello
+ *  spazio del corpo (dai piedi, girato come lui); la prima volta che si disegna resta attaccata ai pezzi che tocca. */
+struct FEyeWound
+{
+	struct FBind { int16 Ord = -1, Id = -1; FVector3f L = FVector3f::ZeroVector; };
+	static constexpr int32 MaxBinds = 4;
+	FVector3f P = FVector3f::ZeroVector;
+	float R = 0.f;
+	FBind B[MaxBinds];
+	int32 N = 0;
+	bool bNew = true;
+};
+
 UCLASS()
 class EYEINTHESKY_API UEyeBodies : public USceneComponent
 {
@@ -47,6 +60,9 @@ public:
 	/** T: posa del pezzo rispetto a questo componente. */
 	void Put(int32 Id, const FTransform& T, const FEyeBodyLook& L);
 	void End();
+	/** I Put fra questi due sono un corpo solo, con queste ferite (Root: i suoi piedi, rispetto a questo componente). */
+	void BeginBody(TArray<FEyeWound>* InWounds, const FTransform& Root);
+	void EndBody();
 
 	/** Oltre queste distanze (cm) si passa al dettaglio dopo. */
 	float LodDist[NumLod - 1] = { 1600.f, 4500.f, 11000.f };
@@ -59,10 +75,21 @@ private:
 		UEyeBodyISM* C = nullptr;
 		TArray<FTransform> Xf;
 		TArray<float> Data, Sent;
-		int32 Used = 0, Prev = 0;
+		int32 Used = 0, Prev = 0, Num = 0;   // Num: quanti dati per istanza
 	};
+	static constexpr int32 PieceHoles = 4;
+	void MakeGroup(FGroup& G, UStaticMesh* Mesh, int32 Lod, UMaterialInterface* Mat, int32 Num);
+	void Add(FGroup& G, const FTransform& T, const FEyeBodyLook& L, const FVector4f* Holes);
+	int32 Pierce(int32 Id, const FTransform& T, FVector4f* Out);
 	UPROPERTY() TArray<TObjectPtr<UEyeBodyISM>> Comps;
 	TArray<FGroup> Groups;
+	TArray<FGroup> Torn;            // i pezzi bucati (M_CorpoRotto): nascono col primo buco
+	TArray<int32> TornOf;           // per ogni gruppo il suo bucato, o -1
+	TArray<FEyeWound>* Wounds = nullptr;
+	FVector WoundAt[8];
+	struct FNear { float D = 1e9f; FEyeWound::FBind B; };
+	FNear WoundNear[8];
+	int32 Ord = 0;
 	TMap<FName, int32> Ids;
 	FVector Cam = FVector::ZeroVector;
 	FBox Box = FBox(ForceInit);

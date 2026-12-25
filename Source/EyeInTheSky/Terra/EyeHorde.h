@@ -60,12 +60,15 @@ public:
 
 	static AEyeHorde* Get(const UObject* Ctx, bool bCreate = false);
 	/** (Claude di Manu) per le prove (-EyeCorpiTest): un soldato qui, senza squadra. */
+	/** (prove) i soldati feriti: dove sono e quanti buchi hanno */
+	int32 DebugWounds(TArray<FVector>* Where = nullptr) const;
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
 	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };
 	TArray<FPuppet> Puppets;
 	float PuppetSpeed = 0.f, PuppetCrouch = 0.f;
 	bool bPuppetAim = false, bPuppetHurt = false;
+	bool bPuppetFar = false;             // (prova dei buchi) nessuno diventa un nemico vero
 	bool IsPuppet(int32 I) const { return Puppets.ContainsByPredicate([I](const FPuppet& P) { return P.I == I; }); }
 	void DebugPuppets(bool bHit, bool bKill);
 
@@ -192,6 +195,11 @@ private:
 		int16 Dome = -1;                    // e' dentro lo scudo acceso di questa
 		bool bHold = false;                 // resta al suo posto anche sotto il fuoco
 		float Stuck = 0.f, Ghost = 0.f;
+		// (Claude di Manu) i buchi a cubetti (Terra/EyeHordeWounds.cpp)
+		TArray<FEyeWound> Wounds;
+		uint8 WoundSend = 0;                // quante volte ancora va detto subito agli altri
+		bool bGiven = false;                // gia' passati al nemico vero
+		float GiveIn = 0.f;
 	};
 	struct FSquad
 	{
@@ -365,5 +373,13 @@ private:
 	} BI;
 	/** Per gli occhi: la posa di un soldato insegue i suoi numeri veri (giro, mira, slancio, colpo preso). */
 	void Pose(FUnit& U, float Dt);
+	// (Claude di Manu) le ferite (Terra/EyeHordeWounds.cpp)
+	static constexpr int32 MaxWounds = 6;
+	void AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius);
+	void BlastWounds(FUnit& U, const FVector& Center, float F);
+	void TakeWounds(FUnit& U, const AActor* From);     // il nemico vero torna folla: si tiene i suoi buchi
+	void GiveWounds(float Dt);                         // la folla diventa un nemico vero: i buchi passano a lui
+	void WriteWounds(FUnit& U, TArray<uint8>& Tail);
+	void ReadWounds(const TArray<uint8>& Data, int32 At);
 	void BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const EyeBody::FStance& St, float Big, float Aim, float Kick);
 };

@@ -1479,7 +1479,8 @@ void AEyeHorde::Fire(int32 I)
 		{
 			++DbgHits[U.Side & 3];
 			EyeImpact::FScope Blow(EyeImpact::SoldierHit(U.Side, U.Kind), 0.85f, Hit - Muzzle);
-			HitUnit(this, T->Id, St.Damage, Hit, this);
+			// (Claude di Manu) non tutti nello stesso punto: i buchi si vedono sparsi sul corpo
+			HitUnit(this, T->Id, St.Damage, Hit + FVector(FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-45.f, 40.f)), this);
 		}
 		Tracer(Muzzle, Hit, U.Side, U.Kind);
 	}
@@ -1713,6 +1714,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 			const float F = FMath::Clamp(1.f - D / Reach, 0.f, 1.f);
 			U.HP -= Damage * F * F * (U.Kind == EyeHordeKind::Tank ? 1.5f * EyeImpact::Style(Got.Hit).Armor : 2.f);
 			U.Crouch = 1.f;
+			BlastWounds(U, Point, F);
 			EyeImpact::FScope Near(Got.Hit, Got.Force * FMath::Lerp(0.45f, 1.15f, F));
 			if (U.HP <= 0.f) { KillUnit(i, U.Pos - Point, true); }
 		}
@@ -1732,6 +1734,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 		return;
 	}
 	U.HP -= Damage;
+	AddWound(U, Point, Got.Dir, Damage * 0.3f);
 	U.Crouch = FMath::Max(U.Crouch, 0.6f);
 	if (U.HP <= 0.f) { KillUnit(*I, Got.Dir.IsNearlyZero() ? U.Pos - Point + FVector(0, 0, 1) : Got.Dir, true); }
 }
@@ -1779,7 +1782,7 @@ void AEyeHorde::Promote(float Dt)
 				if (!E) { U.bRealFlag = false; continue; }   // il regista l'ha tolto: torna folla
 				if (E->IsDead()) { KillUnit(i, FVector::UpVector, true); U.Real.Reset(); U.bRealFlag = false; U.DeadTime = CorpseTime; continue; }   // il corpo vero resta, quello della folla sparisce
 				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Base >= 0 ? Route(U, U.Want) : U.Want, WatchYaw(U), false); }
-				if (DSq > FMath::Square(UnrealDist)) { E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
+				if (DSq > FMath::Square(UnrealDist)) { TakeWounds(U, E); E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
 			}
 			continue;
 		}
@@ -1799,7 +1802,7 @@ void AEyeHorde::Promote(float Dt)
 			continue;
 		}
 		static const bool bNoReal = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNoReal"));
-		if (!bNoReal && DSq < FMath::Square(RealDist) && Real < MaxRealSoldiers)
+		if (!bNoReal && !(bPuppetFar && Puppets.Num() > 0) && DSq < FMath::Square(RealDist) && Real < MaxRealSoldiers)
 		{
 			const bool bHeavy = U.Kind == EyeHordeKind::Heavy || U.Kind == EyeHordeKind::Officer;
 			AEyeTerraEnemy* E = D->SpawnEnemy(bHeavy ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, U.Pos + FVector(0, 0, 4.f));
@@ -1817,6 +1820,7 @@ void AEyeHorde::Promote(float Dt)
 			}
 			U.Real = E;
 			U.bRealFlag = true;
+			U.bGiven = false; U.GiveIn = 0.8f;
 			++Real;
 		}
 	}
@@ -2338,6 +2342,7 @@ void AEyeHorde::SendNet(float Dt)
 	const int32 CountAt = Data.Num();
 	WU16(0);
 	int32 N = 0;
+	TArray<uint8> Tail;   // (Claude di Manu) i buchi dei soldati di questo pacchetto, in fondo
 	const int32 Total = Units.Num();
 	for (int32 Step = 0; Step < Total && N < PerPacket; ++Step)
 	{
@@ -2362,12 +2367,14 @@ void AEyeHorde::SendNet(float Dt)
 		}
 		W8((uint8)(U.Kind | (Lead << 3)) );
 		W8(Lead);
+		WriteWounds(U, Tail);
 		U.bFiring = false;
 		U.NetAge = U.bAlive ? 0.f : U.NetAge + 1.f;
 		++N;
 	}
 	Data[CountAt] = N & 0xFF;
 	Data[CountAt + 1] = (N >> 8) & 0xFF;
+	Data.Append(Tail);
 	// (Claude di Simo) dritto a chi e' vicino a questo gruppo (prima: un multicast, e Unreal ne lascia passare solo 2 per aggiornamento
 	// dello stato della partita, ~10 al secondo, e nessuno quando la connessione e' occupata: buchi di molti secondi per chi entra)
 	if (N > 0)
@@ -2449,6 +2456,7 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 		U.Vel = FVector(VX, VY, 0.f);
 		U.Yaw = Yaw;
 		U.HP = HP01 * U.MaxHP;
+		if ((Bits & 8) && !U.bRealFlag) { U.bGiven = false; U.GiveIn = 1.f; }
 		U.bRealFlag = (Bits & 8) != 0;
 		U.Crouch = (Bits & 32) ? 1.f : U.Crouch * 0.8f;
 		U.Squad = Lead ? -1000 - Lead : -1;
@@ -2456,6 +2464,7 @@ void AEyeHorde::ReceivePacket(const TArray<uint8>& Data)
 		if ((Bits & 4) && U.bAlive) { KillUnit(I, FRotator(0.f, Yaw + 180.f, 0.f).Vector(), false); }
 		if (U.Kind != Kind || U.Side != Side) { U.Kind = Kind; U.Side = Side; U.bDirty = true; }
 	}
+	ReadWounds(Data, At);
 }
 
 void AEyeHorde::ClientTick(float Dt)
@@ -2636,6 +2645,7 @@ void AEyeHorde::Render(float Dt)
 	bool bAny = false;
 	int32 High = 0;
 	const bool bBodies = Bodies && Bodies->Ready();
+	GiveWounds(Dt);
 	for (const FPuppet& Pu : Puppets)
 	{
 		if (!Units.IsValidIndex(Pu.I)) { continue; }
@@ -2746,7 +2756,9 @@ void AEyeHorde::Render(float Dt)
 			St.Flinch = U.Flinch;
 			St.Clock = U.bAlive ? Time + i * 1.37f : 0.f;
 			St.Limp = Fall;
+			Bodies->BeginBody(&U.Wounds, Root);
 			BodyUnit(i, U, Root, St, Big, bWorkerB ? AimB : U.ShowAim, U.Recoil * 7.f);
+			Bodies->EndBody();
 			continue;
 		}
 		// le gambe: oscillano camminando; accucciato una in ginocchio

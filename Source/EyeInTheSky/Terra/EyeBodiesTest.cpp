@@ -232,6 +232,107 @@ static bool ShadersBusy()
 #endif
 }
 
+// -EyeFollaBuchi: i buchi nei soldati lontani. Cinque della folla in cielo, colpiti col raggio vero: foto Folla_<n> a 12, 35 e 80 m, poi
+// un'esplosione, poi scendono (diventano nemici veri), risalgono (tornano folla), cadono. In due: -EyeFollaBuchi a tutti e due,
+// a chi ospita anche -EyeFollaRete (colpisce e aspetta); chi entra fotografa quello che gli arriva.
+void EyeFollaBuchi(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static float T = 0.f;
+	static int32 Step = -1;
+	static FVector P, F, R, Mid;
+	static float Dist = 1200.f, Fov = 48.f;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	static const bool bNet = FParse::Param(FCommandLine::Get(), TEXT("EyeFollaRete"));
+	T += Dt;
+	UWorld* W = Ctx->GetWorld();
+	AEyeHorde* H = AEyeHorde::Get(Ctx, true);
+	if (!Me || !H || Step > 90) { return; }
+	Me->bGodMode = true;
+	const bool bClient = EyeNet::IsClient(Me);
+	if (Step == -1)
+	{
+		if (T < (bNet ? 75.f : 14.f) || ShadersBusy()) { return; }
+		TArray<FVector> Where;
+		if (bClient)
+		{
+			const int32 N = H->DebugWounds(&Where);
+			Where.RemoveAll([Me](const FVector& X) { return X.Z < Me->GetActorLocation().Z + 3000.f; });   // solo quelli in cielo, della prova
+			if (Where.Num() < 5) { T = FMath::Min(T, 200.f); return; }
+			Mid = FVector::ZeroVector;
+			for (const FVector& X : Where) { Mid += X / Where.Num(); }
+			F = FRotator(0.f, 0.f, 0.f).Vector();
+			UE_LOG(LogTemp, Display, TEXT("EyeFollaBuchi: chi entra vede %d feriti, %d buchi"), Where.Num(), N);
+		}
+		P = Me->GetActorLocation() - FVector(0, 0, 90.f);
+		if (!bClient) { F = FRotator(0.f, bNet ? 0.f : Me->GetActorRotation().Yaw, 0.f).Vector(); }
+		R = FVector::CrossProduct(FVector::UpVector, F);
+		if (!bClient)
+		{
+			Mid = P + F * 620.f + FVector(0, 0, 6000.f);
+			const uint8 Side[5] = { 0, 1, 2, 3, 0 }, Kind[5] = { EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Rifle, EyeHordeKind::Heavy };
+			for (int32 k = 0; k < 5; ++k)
+			{
+				AEyeHorde::FPuppet Pu;
+				Pu.At = Mid + R * (k - 2) * 210.f; Pu.Yaw = (F * -1.f).Rotation().Yaw; Pu.I = H->DebugUnit(Side[k], Kind[k], Pu.At);
+				if (Pu.I >= 0) { H->Puppets.Add(Pu); }
+			}
+			H->PuppetSpeed = 0.f; H->PuppetCrouch = 0.f; H->bPuppetAim = true; H->bPuppetFar = true;
+		}
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		if (Cam.IsValid()) { Cam->GetCameraComponent()->SetConstraintAspectRatio(false); }
+		Step = bClient ? 50 : 0; T = 0.f;
+	}
+	const FVector Look = Mid + FVector(0, 0, 105.f), From = Look - F * Dist + FVector(0, 0, 20.f);
+	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid())
+	{
+		Cam->GetCameraComponent()->SetFieldOfView(Fov); Cam->SetActorLocationAndRotation(From, (Look - From).Rotation());
+		PC->SetViewTarget(Cam.Get()); if (PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; }
+	}
+	if (T < (Step == 6 || Step == 7 ? 4.f : 1.6f) || ShadersBusy()) { return; }
+	static bool bShot = false;
+	if (!bShot)
+	{
+		TArray<FVector> Who;
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Folla_%d"), Step), false, false);
+		const int32 N = H->DebugWounds(Step < 40 ? &Who : nullptr);
+		UE_LOG(LogTemp, Display, TEXT("EyeFollaBuchi: foto %d a %.0f m, buchi %d"), Step, Dist / 100.f, N);
+		bShot = true;
+		return;   // la foto si prende a fine fotogramma: quello che succede dopo, al prossimo
+	}
+	bShot = false;
+	T = 0.f;
+	auto To = [&](float Z) { for (AEyeHorde::FPuppet& Pu : H->Puppets) { Pu.At.Z = Z; } Mid.Z = Z; };
+	switch (Step++)
+	{
+	case 0:
+		// tre colpi a testa, col raggio e coi danni veri
+		for (const AEyeHorde::FPuppet& Pu : H->Puppets)
+		{
+			for (int32 s = 0; s < 3; ++s)
+			{
+				const FVector At = Pu.At + R * (s == 0 ? 9.f : (s == 1 ? -11.f : 4.f)) + FVector(0, 0, s == 0 ? 128.f : (s == 1 ? 104.f : 152.f)), Dir = (At - From).GetSafeNormal();
+				FVector Hit; int32 Id = 0;
+				if (AEyeHorde::RayHit(Ctx, From, Dir, 20000.f, Hit, Id)) { EyeImpact::FScope Blow(EyeImpact::Rifle, 1.f, Dir); AEyeHorde::HitUnit(Ctx, Id, 38.f, FMath::ClosestPointOnLine(From, From + Dir * 20000.f, Hit), Me); }
+			}
+		}
+		if (bNet) { Step = 40; }
+		break;
+	case 1: Dist = 3500.f; Fov = 17.5f; break;
+	case 2: Dist = 8000.f; Fov = 7.7f; break;
+	case 3: Dist = 3500.f; Fov = 70.f; break;
+	case 4: Dist = 1200.f; Fov = 48.f; AEyeHorde::Blast(Ctx, Mid - F * 260.f + FVector(0, 0, 60.f), 260.f, 60.f, Me); break;
+	case 5: H->bPuppetFar = false; To(P.Z); break;             // a terra: diventano nemici veri coi loro buchi
+	case 6: To(P.Z + 6000.f); break;    // di nuovo lontani: tornano folla
+	case 7: H->DebugPuppets(false, true); break;
+	case 8: Step = 99; FGenericPlatformMisc::RequestExit(false); break;
+	case 40: Step = 40; break;          // chi ospita resta li' per chi entra
+	case 50: Dist = 3500.f; Fov = 17.5f; break;
+	case 51: Step = 99; FGenericPlatformMisc::RequestExit(false); break;
+	default: break;
+	}
+}
+
 // -EyePassoTest (con -benchmark -fps=30, circa 40 s): cinque soldati di profilo, una foto ogni decimo di secondo mentre camminano,
 // corrono, stanno fermi, si accucciano, prendono un colpo, cadono. Le foto si mettono in fila: si vede il passo.
 void EyePassoTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)

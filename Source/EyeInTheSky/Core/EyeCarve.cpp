@@ -105,6 +105,26 @@ namespace EyeCarve
 		return N;
 	}
 
+	void Collect(const AActor* Actor, TArray<FVector4>& Out)
+	{
+		if (!Actor) { return; }
+		for (const TPair<TWeakObjectPtr<UStaticMeshComponent>, FHoles>& K : Known)
+		{
+			const UStaticMeshComponent* C = K.Key.Get();
+			if (!C || C->GetOwner() != Actor || !C->IsVisible()) { continue; }
+			const FTransform T = C->GetComponentTransform();
+			for (int32 i = 0; i < K.Value.N; ++i)
+			{
+				const FVector At = T.TransformPosition(FVector(K.Value.H[i]));
+				const float R = K.Value.H[i].W * (float)T.GetScale3D().GetAbsMax();
+				FVector4* Same = Out.FindByPredicate([&](const FVector4& O) { return FVector::Dist(FVector(O), At) < FMath::Max(6.f, R * 0.7f); });
+				if (Same) { Same->W = FMath::Max(Same->W, (double)R); }
+				else { Out.Add(FVector4(At, R)); }
+			}
+		}
+		Out.Sort([](const FVector4& A, const FVector4& B) { return A.W > B.W; });
+	}
+
 	void Heal(UStaticMeshComponent* C)
 	{
 		if (!C || !Known.Remove(C)) { return; }

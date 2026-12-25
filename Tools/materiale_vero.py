@@ -67,8 +67,9 @@ return E + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 # --- I BUCHI A CUBETTI (Core/EyeCarve): M_CorpoRotto e' M_CorpoVero dove lo sguardo entra nei cubetti tolti ---------------------------
 # H0..H5: x y z raggio, nello spazio del modello. Dal punto della superficie si cammina di cubetto in cubetto finche' se ne trova uno
 # che c'e' ancora. Esce: xyz la faccia trovata (spazio del modello), w = 0 fuori dai buchi, 1 dentro, 2 si vede dall'altra parte.
+# gli assi del pezzo nel mondo arrivano da fuori (AX AY AZ): cosi' vale anche per la folla, dove ogni istanza ha i suoi
 ASSI = """
-float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+float3x3 M = float3x3(AX, AY, AZ);
 """
 BUCHI = """
 struct FBuchi
@@ -84,15 +85,20 @@ struct FBuchi
 };
 """ + ASSI + """
 FBuchi B; B.H[0] = H0; B.H[1] = H1; B.H[2] = H2; B.H[3] = H3; B.H[4] = H4; B.H[5] = H5;
-float3 lo = GetPrimitiveData(Parameters).LocalObjectBoundsMin, hi = GetPrimitiveData(Parameters).LocalObjectBoundsMax;
-float3 mid = (lo + hi) * 0.5, me = max((hi - lo) * 0.5, 0.01); float mx = 2.0 * max(me.x, max(me.y, me.z)), mn = 2.0 * min(me.x, min(me.y, me.z));
+float3 mid = GetPrimitiveData(Parameters).InstanceLocalBoundsCenter, me = max(GetPrimitiveData(Parameters).InstanceLocalBoundsExtent, 0.01); float mx = 2.0 * max(me.x, max(me.y, me.z)), mn = 2.0 * min(me.x, min(me.y, me.z));
 B.g = max(1.5, exp2(floor(log2(mx / 32.0))));
 float3 v = -Parameters.CameraVector;
 float3 d = float3(dot(v, M[0].xyz) / max(dot(M[0].xyz, M[0].xyz), 1e-9), dot(v, M[1].xyz) / max(dot(M[1].xyz, M[1].xyz), 1e-9), dot(v, M[2].xyz) / max(dot(M[2].xyz, M[2].xyz), 1e-9));
 d = abs(d) < 1e-5 ? 1e-5 : d;
 float3 s = sign(d), c = floor((P + normalize(d) * B.g * 0.02) / B.g);
 Giu = float2(0, B.Caso(c + 5.0));
-if (!B.Vuoto(c)) { return float4(0, 0, 0, 0); }
+if (!B.Vuoto(c))
+{
+    // il bordo bruciato attorno al buco (w da 0 a -1): si legge anche da lontano
+    float br = 0.0; float3 pc = (c + 0.5) * B.g;
+    for (int j = 0; j < 6; ++j) { if (B.H[j].w > 0.0) { br = max(br, 1.0 - smoothstep(1.0, 1.55, distance(pc, B.H[j].xyz) / B.H[j].w + 0.2 * (B.Caso(c) - 0.5))); } }
+    return float4(0, 0, 0, -br);
+}
 float3 tm = ((c + (s > 0.0 ? 1.0 : 0.0)) * B.g - P) / d, dt = B.g / abs(d);
 float t = 0.0; float3 a = 0;
 for (int k = 0; k < 48; ++k)
@@ -107,8 +113,8 @@ Giu = float2(t, B.Caso(c + 5.0));
 return float4(-s * a, 1);"""
 # l'interno: cubetti di ferro scuro del colore del pezzo, qualcuno di rame, qualcuno acceso; in fondo piu' buio
 DENTRO = """
-if (Q.w < 0.5) { return C; }
-float g = dot(C, 0.3333); float3 i = lerp(C, float3(g, g, g), 0.35) * (0.35 + 0.75 * Giu.y) + 0.02;
+if (Q.w < 0.5) { return C * (1.0 + 0.82 * min(Q.w, 0.0)); }
+float g = dot(C, 0.3333); float3 i = lerp(C, float3(g, g, g), 0.35) * (0.22 + 0.6 * Giu.y) + 0.015;
 if (Giu.y > 0.86) { i = float3(0.42, 0.17, 0.06); }
 return saturate(i) * lerp(1.0, 0.45, saturate(Giu.x / 60.0));"""
 
@@ -151,26 +157,32 @@ def materiale(rotto=False):
         ins["C%d" % i] = (n("ScalarParameter", parameter_name="D%d" % i, default_value=0.0, use_custom_primitive_data=True, primitive_data_index=i), "")
     d = (cus(DATI, 4, **ins), "")
     loc = n("LocalPosition")
-    nl = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
-    assert lib.connect_material_expressions(n("VertexNormalWS"), "", nl, "")
+    # gli assi del pezzo (della singola istanza, nella folla) nel mondo: con quelli si va avanti e indietro
+    assi = {}
+    for k, v in (("AX", (1, 0, 0)), ("AY", (0, 1, 0)), ("AZ", (0, 0, 1))):
+        t = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        assert lib.connect_material_expressions(n("Constant3Vector", constant=unreal.LinearColor(v[0], v[1], v[2], 0)), "", t, ""); assi[k] = (t, "")
+    nl = cus("return float3(dot(N, normalize(AX)), dot(N, normalize(AY)), dot(N, normalize(AZ)));", 3, N=(n("VertexNormalWS"), ""), **assi)
     tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in TEX]
     tri = cus(TRI, 3, [("OutHR", 4)], N=(nl, ""), P=(loc, ""), RM=(uv[0], ""), TM=(tx[0], ""), TS=(tx[1], ""), TP=(tx[2], ""))
     hr = (tri, "OutHR")
-    nw = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
-    assert lib.connect_material_expressions(tri, "", nw, "") or lib.connect_material_expressions(tri, "return", nw, "")
+    gira = "return normalize(T.x * normalize(AX) + T.y * normalize(AY) + T.z * normalize(AZ));"
+    try: nw = cus(gira, 3, T=(tri, "return"), **assi)
+    except AssertionError: nw = cus(gira, 3, T=(tri, ""), **assi)
     P = unreal.MaterialProperty
     if rotto:
-        bu = {"H%d" % i: (n("VectorParameter", parameter_name="Buco%d" % i, default_value=unreal.LinearColor(0, 0, 0, 0), use_custom_primitive_data=True, primitive_data_index=12 + 4 * i), "RGBA") for i in range(6)}
-        try: q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
-        except AssertionError:
-            # senza l'uscita a quattro: colore e alfa uniti a mano
-            for k in list(bu):
-                u = n("AppendVector"); assert lib.connect_material_expressions(bu[k][0], "", u, "A") and lib.connect_material_expressions(bu[k][0], "A", u, "B"); bu[k] = (u, "")
-            q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
+        bu = {"H%d" % i: (n("VectorParameter", parameter_name="Buco%d" % i, default_value=unreal.LinearColor(0, 0, 0, 0), use_custom_primitive_data=True, primitive_data_index=12 + 4 * i), "") for i in range(6)}
+        # la folla (istanze): quattro buchi nei dati 5..20 di ogni istanza; P0 dice se e' un'istanza
+        for i in range(4):
+            ist = {"I%d" % j: (n("PerInstanceCustomData", data_index=5 + 4 * i + j, const_default_value=0.0), "") for j in range(4)}
+            u = cus("return P0 >= -0.5 ? float4(I0, I1, I2, I3) : float4(C, A);", 4, P0=ins["P0"], C=(bu["H%d" % i][0], ""), A=(bu["H%d" % i][0], "A"), **ist); bu["H%d" % i] = (u, "")
+        for i in (4, 5): bu["H%d" % i] = (cus("return P0 >= -0.5 ? float4(0, 0, 0, 0) : float4(C, A);", 4, P0=ins["P0"], C=(bu["H%d" % i][0], ""), A=(bu["H%d" % i][0], "A")), "")
+        bu.update(assi)
+        q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
         giu = (q, "Giu")
         qn = "return" if lib.connect_material_expressions(q, "return", cus("return X;", 4, X=(vc, "")), "X") else ""
         Q = (q, qn)
-        nw = cus(ASSI + "return Q.w < 0.5 ? N : normalize(Q.x * normalize(M[0].xyz) + Q.y * normalize(M[1].xyz) + Q.z * normalize(M[2].xyz));", 3, N=(nw, ""), Q=Q)
+        nw = cus(ASSI + "return Q.w < 0.5 ? N : normalize(Q.x * normalize(M[0].xyz) + Q.y * normalize(M[1].xyz) + Q.z * normalize(M[2].xyz));", 3, N=(nw, ""), Q=Q, **assi)
     for e, p in ((cus(BASE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), HR=hr), P.MP_BASE_COLOR),
                  (cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], "")), P.MP_EMISSIVE_COLOR),
                  (cus("return clamp(U.x * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.16, 1.0);", 1, U=(uv[0], ""), HR=hr), P.MP_ROUGHNESS),
@@ -273,7 +285,9 @@ return saturate(C);""", 3, C=fin["C"], E=em, HR=hr)
 if __name__ == "__main__":
     if os.environ.get("EYE_TEX"): texture(os.environ["EYE_TEX"])
     mat = eal.load_asset(MAT) if os.environ.get("EYE_NOMAT") else materiale()   # EYE_NOMAT: piu' importazioni insieme, il materiale lo fa una sola
-    if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"): materiale(True); strato_vero("M_TerraBody", 0.9)
+    if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"):
+        materiale(True)
+        if not os.environ.get("EYE_CORPI"): strato_vero("M_TerraBody", 0.9)   # EYE_CORPI: solo M_CorpoVero e M_CorpoRotto
     if os.environ.get("EYE_SCAFI"): strato_vero("M_VoxelShip", 0.9, 0.35, 0.8)   # gli scafi a cubi delle navi: lamiera grande
     if os.environ.get("EYE_FBX"):
         src = open(os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools", "import_modelli.py"), encoding="utf-8").read()

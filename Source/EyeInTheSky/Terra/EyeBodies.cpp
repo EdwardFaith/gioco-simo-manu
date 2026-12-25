@@ -49,24 +49,33 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 	}
 	for (int32 l = 0; l < NumLod; ++l)
 	{
+		TornOf.Add(INDEX_NONE);
+		MakeGroup(Groups.AddDefaulted_GetRef(), Mesh, l, Mat, NumData);
+	}
+	Ids.Add(Key, Id);
+	return Id;
+}
+
+void UEyeBodies::MakeGroup(FGroup& G, UStaticMesh* Mesh, int32 l, UMaterialInterface* Mat, int32 Num)
+{
+	const int32 Lods = FMath::Max(1, Mesh->GetNumLODs());
+	{
 		UEyeBodyISM* C = NewObject<UEyeBodyISM>(GetOwner(), NAME_None, RF_Transient);
 		C->SetupAttachment(this);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->bUseDefaultCollision = false;
 		C->SetCastShadow(l < ShadowLods);
-		C->NumCustomDataFloats = NumData;
+		C->NumCustomDataFloats = Num;
 		C->SetStaticMesh(Mesh);   // (Claude di Manu) ogni livello e' il suo dettaglio
 		C->SetMaterial(0, Mat);
 		C->SetForcedLodModel(FMath::Min(l, Lods - 1) + 1);   // 1 = il primo dettaglio
 		C->SetVisibility(false);
 		C->RegisterComponent();
 		Comps.Add(C);
-		FGroup& G = Groups.AddDefaulted_GetRef();
 		G.C = C;
+		G.Num = Num;
 	}
-	Ids.Add(Key, Id);
-	return Id;
 }
 
 void UEyeBodies::Begin(const FVector& CamWorld)
@@ -74,6 +83,7 @@ void UEyeBodies::Begin(const FVector& CamWorld)
 	Cam = GetComponentTransform().InverseTransformPosition(CamWorld);
 	Box = FBox(ForceInit);
 	for (FGroup& G : Groups) { G.Used = 0; }
+	for (FGroup& G : Torn) { G.Used = 0; }
 }
 
 void UEyeBodies::Put(int32 Id, const FTransform& T, const FEyeBodyLook& L)
@@ -82,16 +92,97 @@ void UEyeBodies::Put(int32 Id, const FTransform& T, const FEyeBodyLook& L)
 	const float D2 = FVector::DistSquared(T.GetLocation(), Cam);
 	int32 l = 0;
 	while (l < NumLod - 1 && D2 > FMath::Square(LodDist[l])) { ++l; }
-	FGroup& G = Groups[Id * NumLod + l];
+	if (Wounds)
+	{
+		FVector4f H[PieceHoles];
+		if (Pierce(Id, T, H) > 0)
+		{
+			// un pezzo ferito si disegna nel gruppo coi buchi; quelli sani restano dove sono sempre stati
+			int32& Of = TornOf[Id * NumLod + l];
+			if (Of == INDEX_NONE)
+			{
+				UMaterialInterface* Mat = EyeAssets::Material(TEXT("M_CorpoRotto"));
+				UStaticMesh* Mesh = Groups[Id * NumLod + l].C ? Groups[Id * NumLod + l].C->GetStaticMesh() : nullptr;
+				if (Mat && Mesh) { Of = Torn.Num(); MakeGroup(Torn.AddDefaulted_GetRef(), Mesh, l, Mat, NumData + PieceHoles * 4); }
+			}
+			if (Of != INDEX_NONE) { Add(Torn[Of], T, L, H); return; }
+		}
+	}
+	Add(Groups[Id * NumLod + l], T, L, nullptr);
+}
+
+void UEyeBodies::BeginBody(TArray<FEyeWound>* InWounds, const FTransform& Root)
+{
+	Wounds = InWounds && InWounds->Num() > 0 ? InWounds : nullptr;
+	Ord = 0;
+	if (!Wounds) { return; }
+	for (int32 w = 0; w < Wounds->Num() && w < 8; ++w) { WoundAt[w] = Root.TransformPosition(FVector((*Wounds)[w].P)); WoundNear[w] = FNear(); }
+}
+
+void UEyeBodies::EndBody()
+{
+	if (!Wounds) { return; }
+	for (int32 w = 0; w < Wounds->Num() && w < 8; ++w)
+	{
+		FEyeWound& W = (*Wounds)[w];
+		if (!W.bNew || W.R <= 0.f) { continue; }
+		W.bNew = false;
+		if (W.N == 0 && WoundNear[w].D < 1e8f) { W.B[W.N++] = WoundNear[w].B; }   // non toccava niente: il pezzo piu' vicino
+	}
+	Wounds = nullptr;
+}
+
+int32 UEyeBodies::Pierce(int32 Id, const FTransform& T, FVector4f* Out)
+{
+	const int32 Me = Ord++;
+	int32 N = 0;
+	const UStaticMesh* Mesh = nullptr;
+	FBox Bx(ForceInit);
+	const float Sc = FMath::Max((float)T.GetScale3D().GetAbsMax(), 0.001f);
+	for (int32 w = 0; w < Wounds->Num() && w < 8; ++w)
+	{
+		FEyeWound& W = (*Wounds)[w];
+		if (W.R <= 0.f) { continue; }
+		if (!Mesh)
+		{
+			Mesh = Groups[Id * NumLod].C ? Groups[Id * NumLod].C->GetStaticMesh() : nullptr;
+			if (!Mesh) { return 0; }
+			Bx = Mesh->GetBoundingBox();
+		}
+		const float Big = (float)Bx.GetSize().GetMax();
+		if (W.bNew)
+		{
+			// dove tocca questo pezzo (come EyeCarve::Hit: appena dentro la scatola del modello)
+			const FVector Raw = T.InverseTransformPosition(WoundAt[w]);
+			const float D = FMath::Sqrt((float)Bx.ComputeSquaredDistanceToPoint(Raw)) * Sc;
+			const FVector Mid = Bx.GetCenter();
+			FEyeWound::FBind B;
+			B.Ord = (int16)Me; B.Id = (int16)Id; B.L = FVector3f(Mid + (Bx.GetClosestPointTo(Raw) - Mid) * 0.9f);
+			if (D < W.R * 0.6f && W.N < FEyeWound::MaxBinds) { W.B[W.N++] = B; }
+			else if (D < WoundNear[w].D) { WoundNear[w].D = D; WoundNear[w].B = B; }
+		}
+		for (int32 b = 0; b < W.N && N < PieceHoles; ++b)
+		{
+			if (W.B[b].Ord == Me && W.B[b].Id == Id) { Out[N++] = FVector4f(W.B[b].L, FMath::Clamp(W.R / Sc, Big * 0.03f, FMath::Max(3.f, Big * 0.4f))); }
+		}
+	}
+	for (int32 k = N; k < PieceHoles; ++k) { Out[k] = FVector4f(0.f, 0.f, 0.f, 0.f); }
+	return N;
+}
+
+void UEyeBodies::Add(FGroup& G, const FTransform& T, const FEyeBodyLook& L, const FVector4f* Holes)
+{
+	const int32 ND = G.Num;
 	const int32 i = G.Used++;
 	if (G.Xf.Num() < G.Used)
 	{
 		G.Xf.Add(T);
-		G.Data.AddZeroed(NumData);
-		G.Sent.Add(-999.f); G.Sent.AddZeroed(NumData - 1);
+		G.Data.AddZeroed(ND);
+		G.Sent.Add(-999.f); G.Sent.AddZeroed(ND - 1);
 	}
 	else { G.Xf[i] = T; }
-	float* D = &G.Data[i * NumData];
+	float* D = &G.Data[i * ND];
+	if (Holes) { FMemory::Memcpy(D + NumData, Holes, sizeof(FVector4f) * PieceHoles); }
 	D[0] = L.Tint.R; D[1] = L.Tint.G; D[2] = L.Tint.B; D[3] = L.Off; D[4] = L.Flash;
 	Box += T.GetLocation();
 }
@@ -99,8 +190,10 @@ void UEyeBodies::Put(int32 Id, const FTransform& T, const FEyeBodyLook& L)
 void UEyeBodies::End()
 {
 	const FBox B = Box.IsValid ? Box.ExpandBy(600.f) : FBox(ForceInit);
-	for (FGroup& G : Groups)
+	for (int32 g = 0; g < Groups.Num() + Torn.Num(); ++g)
 	{
+		FGroup& G = g < Groups.Num() ? Groups[g] : Torn[g - Groups.Num()];
+		const int32 ND = G.Num;
 		UEyeBodyISM* C = G.C;
 		if (!C) { continue; }
 		const int32 N = FMath::Max(G.Used, G.Prev);
@@ -116,12 +209,12 @@ void UEyeBodies::End()
 		// i dati si mandano solo se sono cambiati
 		for (int32 i = 0; i < G.Used; ++i)
 		{
-			const float* D = &G.Data[i * NumData];
-			float* S = &G.Sent[i * NumData];
-			if (FMemory::Memcmp(D, S, sizeof(float) * NumData) != 0)
+			const float* D = &G.Data[i * ND];
+			float* S = &G.Sent[i * ND];
+			if (FMemory::Memcmp(D, S, sizeof(float) * ND) != 0)
 			{
-				FMemory::Memcpy(S, D, sizeof(float) * NumData);
-				C->SetCustomData(i, MakeArrayView(D, NumData), false);
+				FMemory::Memcpy(S, D, sizeof(float) * ND);
+				C->SetCustomData(i, MakeArrayView(D, ND), false);
 			}
 		}
 		C->LocalBox = B;
