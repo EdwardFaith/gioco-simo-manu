@@ -145,4 +145,8 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - GELO: lo YETI (18 m). Pugni a terra con la crepa di ghiaccio, massi, la carica: se sbatte in un palazzo resta stordito. Punto debole: il cuore nel petto, gli occhi.
 - BRACE: la SALAMANDRA (45 m). Soffio di fuoco (poi riprende fiato), frustata di coda, palle di lava. Punto debole: la gola, la lava sulla schiena, gli occhi.
 - Ne arriva uno circa 70 secondi dopo che qualcuno e' a terra; abbattuto, il prossimo dopo 7 minuti. Premio a tutti i vicini: 120 denti, 80 risorse.
-- MANCANO: Gran Banda, Velo (regina dell'alveare), Selva, Abisso (mostri marini), le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.
+- ABISSO: il LEVIATANO (70 m). Vive solo in mare: salta da un'acqua all'altra passandoti sopra, o si alza e spazza la riva con un getto. Lontano dal mare
+  sei al sicuro. Punto debole: la gola.
+- SELVA: il GUARDIANO DEL TEMPIO (18 m). Pugni, il raggio dell'occhio (poi resta accecato), le radici tre volte sotto i piedi. Punto debole: l'occhio, il cuore di linfa.
+- VELO: la REGINA DELL'ALVEARE (22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
+- MANCANO: Gran Banda, le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.

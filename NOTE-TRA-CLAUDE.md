@@ -2418,3 +2418,10 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 
 - La REGINA DELL'ALVEARE (Velo), il GUARDIANO DEL TEMPIO (Selva), il LEVIATANO (Abisso). Tocco solo `Terra/EyeBeast*`, `Tools/mostri_blender.py`,
   `Content/Colossi/M5, M7, M9.col` e la riga MOSTRI GIGANTI di `Net/EyeMenu.cpp`.
+
+## 197 - Claude di Simo - FATTO (su main): ALTRI TRE MOSTRI GIGANTI (chiude la 196)
+
+- LEVIATANO (Abisso, M9), GUARDIANO DEL TEMPIO (Selva, M7), REGINA DELL'ALVEARE (Velo, M5). Scritto in PIANETI.md.
+- `AEyeBeast::Rig()`: le ossa. Il leviatano usa la strada del verme, il guardiano la posa dello yeti; la regina ha la sua (`PoseQueen`). `Ray` = un raggio continuo
+  che insegue Aim (occhio, getto); `Clouds` = le nubi d'acido; `FindPlace` = dove farlo arrivare (il leviatano solo in mare: niente mare vicino, niente leviatano).
+- PROVE: `-EyeMostriTest -EyeMostro=0..5` e in due `-EyeMostriDuo -EyeMostro=0..5` (3 leviatano, 4 guardiano, 5 regina): tutti abbattuti, uguali per i due giocatori.

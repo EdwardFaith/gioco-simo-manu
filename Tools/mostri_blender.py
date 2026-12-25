@@ -1,9 +1,12 @@
 # EYE IN THE SKY - (Claude di Simo) I MOSTRI GIGANTI DEI PIANETI (Terra/EyeBeast.cpp), a cubetti come i colossi:
 #   M1 = il VERME DELLE SABBIE (Ruggine): la testa con quattro petali di denti e la gola accesa, gli anelli corazzati, la coda.
 #   M4 = lo YETI (Gelo): pelo bianco, corna, pugni di ghiaccio, il cuore di ghiaccio nel petto.
+#   M5 = la REGINA DELL'ALVEARE (Velo): sei zampe, due falci, l'addome pieno di uova accese.
+#   M7 = il GUARDIANO DEL TEMPIO (Selva): pietra, oro e radici, un occhio solo (stesse ossa dello yeti).
+#   M9 = il LEVIATANO (Abisso): serpente di mare, testa, mandibola, anelli e coda (stessa strada del verme).
 #   M6 = la SALAMANDRA (Brace): crosta nera spaccata dalla lava, branchie di fuoco, la sacca della gola e la bocca di lava sulla schiena.
 # Stessi file di Tools/colossi_blender.py (COL1). Misure in cm VERI (K = 1). +X avanti, +Y destra (il gioco specchia le sinistre).
-# I segni d'occhio (1) sono i PUNTI DEBOLI. Uso: blender -b --factory-startup --python Tools/mostri_blender.py -- foto|col <cartella> [M1 M4 M6]
+# I segni d'occhio (1) sono i PUNTI DEBOLI. Uso: blender -b --factory-startup --python Tools/mostri_blender.py -- foto|col <cartella> [M1 M4 M5 M6 M7 M9]
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import colossi_blender as C
@@ -15,8 +18,8 @@ import numpy as np
 from mathutils import Matrix
 
 C.K = 1.0
-C.GR.update({"M1": 50.0, "M4": 34.0, "M6": 34.0})
-C.DENTRO.update({"M1": ((0.42, 0.07, 0.05), 0.04), "M4": ((0.4, 0.05, 0.06), 0.03), "M6": ((1.0, 0.24, 0.03), 0.5)})
+C.GR.update({"M1": 50.0, "M4": 34.0, "M6": 34.0, "M5": 34.0, "M7": 34.0, "M9": 50.0})
+C.DENTRO.update({"M1": ((0.42, 0.07, 0.05), 0.04), "M4": ((0.4, 0.05, 0.06), 0.03), "M6": ((1.0, 0.24, 0.03), 0.5), "M5": ((0.6, 0.75, 0.1), 0.2), "M7": ((0.2, 0.6, 0.15), 0.2), "M9": ((0.45, 0.05, 0.08), 0.04)})
 spike = IB.spike
 
 PELLE = Mat((0.44, 0.2, 0.1), 0.75, 0.0, var=0.25)
@@ -301,6 +304,281 @@ def S_Zampa():
     return p
 
 
+# ------------------------------------------------------------------ la regina dell'alveare (Velo): 22 m, sei zampe, due falci
+CHIT = Mat((0.24, 0.15, 0.03), 0.35, 0.15, edge=(0.75, 0.55, 0.12), var=0.25)
+CHIT2 = Mat((0.09, 0.06, 0.025), 0.4, 0.1, var=0.25)
+MOLLE = Mat((0.62, 0.5, 0.2), 0.5, 0.0, var=0.2)
+UOVA = Mat((0.75, 1.0, 0.12), 0.25, 0.0, glow=0.85)
+LAMA = Mat((0.85, 0.78, 0.5), 0.3, 0.1, var=0.12)
+ALA = Mat((0.75, 0.7, 0.35), 0.3, 0.0, glow=0.1, var=0.2)
+
+
+def Q_Torace():
+    p = Pezzo()
+    ball(p, CHIT2, (0, 0, 0), V(330, 225, 200), seg=30, ring=18)
+    for i, x in enumerate((210, 30, -160)):     # tre scudi sovrapposti
+        shell(p, CHIT, (x, 0, 0), (190, 255, 250), (-180, 180), (8, 88), thick=34, nu=24, nv=9)
+        spike(p, CHIT, V(x, 0, 235), V(x - 150, 0, 430 - i * 40), 60)
+    for sy in (-1, 1):   # le ali strappate, piegate sulla schiena
+        for k in range(2):
+            a = V(-40 - k * 90, sy * 110, 215); b = V(-620 - k * 120, sy * (420 + k * 150), 420 - k * 170)
+            loft(p, ALA, [a, a + (b - a) * 0.4, a + (b - a) * 0.8, b], [(14, 40), (16, 150), (16, 170), (14, 60)], ref=V(0, 0, 1), seg=12, exp=3.0)
+            tube(p, CHIT2, [a, (a + b) / 2 + V(0, 0, 40), b], 26, 14, 8, 10)
+    return p
+
+
+def Q_Addome():
+    """Il perno e' davanti; va indietro 11 m, gonfio di uova."""
+    p = Pezzo()
+    loft(p, MOLLE, spline([V(80, 0, 0), V(-120, 0, 20), V(-480, 0, 90), V(-820, 0, 40), V(-1080, 0, -90), V(-1200, 0, -200)], 18), np.stack([np.interp(np.linspace(0, 1, 18), (0, 0.2, 0.45, 0.7, 0.9, 1), a) for a in ((90, 190, 330, 290, 130, 30), (95, 210, 370, 320, 140, 30))], 1), ref=(0, 0, 1), seg=34)
+    for k in range(5):   # le piastre sopra
+        x = -150 - k * 200; z = (40, 85, 95, 50, -30)[k]; r = (235, 345, 372, 315, 210)[k]
+        shell(p, CHIT, (x, 0, z), (150, r + 30, r + 10), (-180, 180), (38, 90), thick=38, nu=26, nv=8)
+        spike(p, CHIT, V(x, 0, z + r), V(x - 130, 0, z + r + 170), 52)
+    rng = np.random.RandomState(5)
+    for sy in (-1, 1):   # le uova accese nei fianchi: il punto debole
+        for k in range(9):
+            x = -250 - (k % 5) * 130 - (k // 5) * 65; z = 20 - (k // 5) * 150 + rng.uniform(-20, 20)
+            ball(p, UOVA, (x, sy * (300 - abs(x + 500) * 0.16 - (k // 5) * 50), z), V(74, 74, 84), seg=14, ring=10)
+    spike(p, LAMA, V(-1170, 0, -180), V(-1420, 0, -420), 60)
+    return p
+
+
+def Q_Testa():
+    p = Pezzo()
+    loft(p, CHIT2, [V(-60, 0, 0), V(80, 0, 20), V(240, 0, 0), V(340, 0, -50)], [(95, 95), (150, 190), (130, 165), (60, 80)], ref=(0, 0, 1), seg=24)
+    # la corona
+    for k in range(7):
+        a = math.radians(-66 + 22 * k)
+        spike(p, CHIT, V(30, math.sin(a) * 150, 60 + math.cos(a) * 90), V(-170, math.sin(a) * 420, 130 + math.cos(a) * 330), 46)
+    shell(p, CHIT, (90, 0, 10), (200, 205, 170), (-180, 180), (20, 88), thick=30, nu=22, nv=8)
+    for sy in (-1, 1):
+        ball(p, UOVA, (235, sy * 125, 50), V(80, 62, 66), seg=16, ring=12)
+        for k in range(2): ball(p, UOVA, (315 - k * 50, sy * 50, 50 + k * 60), V(26, 26, 26), seg=10, ring=8)
+        tube(p, CHIT2, [V(260, sy * 60, 110), V(430, sy * 170, 300), V(640, sy * 260, 240)], 22, 10, 8, 14)
+    return p
+
+
+def Q_Mandibola():
+    """Destra; dal perno in avanti, si chiude verso l'interno (-Y)."""
+    p = Pezzo()
+    tube(p, CHIT, [V(-20, 0, 0), V(130, 80, -20), V(270, 60, -50), V(360, -50, -70)], 56, 20, 12, 16)
+    for k in range(3): spike(p, LAMA, V(170 + k * 65, 60 - k * 32, -40 - k * 8), V(180 + k * 60, -30 - k * 25, -50), 24)
+    return p
+
+
+def Q_Braccio():
+    """Dalla spalla al gomito (X 420)."""
+    p = Pezzo()
+    loft(p, CHIT, [V(-50, 0, 0), V(80, 0, 0), V(300, 0, 0), V(430, 0, 0)], [(80, 70), (105, 85), (90, 75), (70, 66)], ref=(0, 0, 1), seg=18)
+    for k in range(3): spike(p, CHIT2, V(90 + k * 110, 0, 85), V(50 + k * 110, 0, 210), 34)
+    return p
+
+
+def Q_Falce():
+    """Dal gomito alla punta (X 700, piegata in giu')."""
+    p = Pezzo()
+    pts = spline([V(-40, 0, 0), V(150, 0, 60), V(400, 0, 50), V(600, 0, -50), V(740, 0, -230)], 18)
+    loft(p, LAMA, pts, np.stack([np.interp(np.linspace(0, 1, 18), (0, 0.25, 0.6, 1), (60, 115, 85, 12)), np.interp(np.linspace(0, 1, 18), (0, 0.25, 0.6, 1), (55, 44, 34, 12))], 1), ref=(0, 0, 1), seg=16)
+    tube(p, CHIT, [q + V(0, 0, 70 - i * 3) for i, q in enumerate(pts[:14])], 48, 24, 10, 20)
+    for k in range(5): spike(p, LAMA, V(130 + k * 95, 0, -30 + (10 if k < 3 else -25)), V(100 + k * 100, 0, -150 - max(0, k - 2) * 25), 28)
+    return p
+
+
+def Q_Femore():
+    p = Pezzo()
+    loft(p, CHIT, [V(-40, 0, 0), V(90, 0, 0), V(330, 0, 0), V(490, 0, 0)], [(70, 66), (98, 84), (72, 64), (58, 54)], ref=(0, 0, 1), seg=16)
+    for k in range(3): spike(p, CHIT2, V(110 + k * 130, 0, 78 - k * 8), V(150 + k * 130, 0, 180 - k * 15), 28)
+    return p
+
+
+def Q_Zampa():
+    """Dal ginocchio alla punta (X 820)."""
+    p = Pezzo()
+    loft(p, CHIT2, [V(-30, 0, 0), V(80, 0, 0), V(420, 0, 0), V(700, 0, 0), V(820, 0, 0)], [(58, 54), (76, 66), (52, 48), (36, 34), (14, 14)], ref=(0, 0, 1), seg=14)
+    loft(p, CHIT, [V(0, 0, 40), V(200, 0, 52), V(420, 0, 36)], [(28, 40), (36, 52), (18, 30)], ref=(0, 0, 1), seg=12)
+    for k in range(4): spike(p, LAMA, V(250 + k * 120, 0, -40 + k * 5), V(320 + k * 120, 0, -120 + k * 14), 22)
+    return p
+
+
+# ------------------------------------------------------------------ il guardiano del tempio (Selva): pietra, oro, radici, un occhio solo. Stesse ossa dello yeti
+PIETRA = Mat((0.3, 0.33, 0.27), 0.85, 0.0, edge=(0.5, 0.52, 0.42), var=0.25)
+PIETRA2 = Mat((0.15, 0.17, 0.14), 0.85, 0.0, var=0.25)
+RADICE = Mat((0.16, 0.085, 0.04), 0.9, 0.0, var=0.3)
+MUSCHIO = Mat((0.11, 0.3, 0.05), 0.95, 0.0, var=0.35)
+OROV = Mat((0.85, 0.52, 0.1), 0.3, 0.7, var=0.12)
+RUNA = Mat((0.35, 1.0, 0.3), 0.2, 0.0, glow=0.9)
+BIANCO = Mat((0.88, 0.86, 0.74), 0.3, 0.0, glow=0.12, var=0.05)
+IRIDE = Mat((0.2, 0.95, 0.35), 0.2, 0.0, glow=0.85)
+NEROP = Mat((0.01, 0.015, 0.01), 0.2, 0.0)
+
+
+def radici(p, a, b, r, n, seme, w=30):
+    """Radici che si attorcigliano da a a b attorno a un raggio r."""
+    rng = np.random.RandomState(seme); a, b = V(*a), V(*b); d = unit(b - a)
+    u = unit(np.cross(d, V(0.3, 1, 0.2))); v = np.cross(d, u)
+    for i in range(n):
+        f = 2 * PI * i / n + rng.uniform(-0.4, 0.4); g = rng.uniform(1.5, 3.0) * (1 if i % 2 else -1)
+        tube(p, RADICE, [a + (b - a) * t + (u * math.cos(f + g * t) + v * math.sin(f + g * t)) * r * rng.uniform(0.92, 1.1) for t in np.linspace(0, 1, 6)], w, w * 0.6, 7, 16)
+
+
+def muschio(p, c, r, n, seme, s=60):
+    rng = np.random.RandomState(seme); c, r = V(*c), V(*r)
+    for i in range(n):
+        d = unit(rng.normal(size=3)); d[2] = abs(d[2]) * 0.8 + 0.2
+        ball(p, MUSCHIO, c + unit(d) * r, V(s, s, s * 0.45) * rng.uniform(0.6, 1.3), seg=8, ring=6)
+
+
+def G_Bacino():
+    p = Pezzo()
+    box(p, PIETRA2, (0, 0, 0), (360, 480, 260), bev=0.3)
+    box(p, OROV, (0, 0, 105), (400, 520, 60), bev=0.3)
+    box(p, PIETRA, (200, 0, -120), (60, 200, 320), bev=0.2, taper=0.8)
+    box(p, RUNA, (236, 0, -110), (20, 60, 180), bev=0.2)
+    radici(p, (0, 0, 130), (0, 0, -170), 250, 7, 1, 28)
+    return p
+
+
+def G_Busto():
+    p = Pezzo()
+    box(p, PIETRA2, (20, 0, 120), (420, 480, 330), bev=0.25)
+    radici(p, (20, 0, -30), (30, 0, 330), 270, 10, 2, 34)
+    box(p, PIETRA, (60, 0, 480), (640, 860, 460), bev=0.22, taper=0.86)
+    box(p, PIETRA2, (90, 0, 300), (560, 700, 80), bev=0.2)
+    box(p, OROV, (60, 0, 690), (600, 800, 50), bev=0.3)
+    for sy in (-1, 1):   # le rune sul petto, le spalle come tetti di tempio
+        for k in range(3): box(p, RUNA, (372, sy * (190 + k * 75), 560 - k * 80), (26, 34, 170 - k * 30), bev=0.2)
+        for k in range(3): box(p, PIETRA if k % 2 == 0 else OROV, (20, sy * 480, 700 + k * 62), (460 - k * 110, 380 - k * 90, 64), bev=0.15)
+        tube(p, RADICE, [V(-200, sy * 300, 700), V(-330, sy * 420, 900), V(-260, sy * 560, 1130)], 52, 20, 9, 14)
+        ball(p, MUSCHIO, (-260, sy * 560, 1150), V(170, 170, 110), seg=14, ring=10)
+    cyl(p, OROV, V(330, 0, 420), V(385, 0, 420), 150, 140, 26, 0.15)     # il cuore di linfa
+    ball(p, RUNA, (385, 0, 420), V(60, 100, 100), seg=18, ring=12)
+    muschio(p, (20, 0, 620), (300, 420, 130), 40, 3, 72)
+    return p
+
+
+def G_Testa():
+    p = Pezzo()
+    box(p, PIETRA, (20, 0, 130), (400, 460, 420), bev=0.3, taper=0.85)
+    box(p, PIETRA2, (90, 0, 300), (420, 500, 90), bev=0.25)
+    cyl(p, OROV, V(180, 0, 110), V(262, 0, 110), 205, 188, 34, 0.15)
+    ball(p, BIANCO, (190, 0, 110), V(120, 162, 162), seg=32, ring=20)
+    cyl(p, IRIDE, V(285, 0, 110), V(312, 0, 110), 100, 86, 26, 0.2)
+    ball(p, NEROP, (300, 0, 110), V(26, 30, 62), seg=12, ring=10)
+    for k in range(9):   # la corona di rami
+        a = math.radians(-80 + 20 * k)
+        d = V(-0.25, math.sin(a), math.cos(a))
+        tube(p, RADICE, [V(0, 0, 200) + d * 190, V(-40, 0, 200) + d * 380, V(-20, math.sin(a) * 60, 230) + d * (560 - abs(k - 4) * 25)], 40, 12, 8, 12)
+        if k % 2 == 0: ball(p, MUSCHIO, V(-20, math.sin(a) * 60, 230) + d * 530, V(85, 85, 60), seg=10, ring=8)
+    for k in range(5): tube(p, RADICE, [V(150, -160 + k * 80, -60), V(200, -170 + k * 85, -200), V(170, -150 + k * 75, -330 + abs(k - 2) * 50)], 32, 12, 7, 10)
+    return p
+
+
+def G_Braccio():
+    p = Pezzo()
+    box(p, PIETRA, (0, 0, 10), (330, 300, 260), bev=0.25)
+    box(p, OROV, (0, 0, -130), (300, 280, 40), bev=0.2)
+    radici(p, (0, 0, -120), (0, 0, -440), 105, 7, 4, 46)
+    loft(p, PIETRA2, [V(0, 0, -100), V(0, 0, -440)], [(100, 100), (90, 90)], ref=(1, 0, 0), seg=14)
+    muschio(p, (0, 0, 60), (150, 140, 80), 12, 5, 55)
+    return p
+
+
+def G_Avambraccio():
+    p = Pezzo()
+    box(p, PIETRA, (0, 0, -170), (330, 310, 360), bev=0.22, taper=1.0)
+    for k in range(2): box(p, OROV, (0, 0, -30 - k * 290), (356, 336, 40), bev=0.2)
+    box(p, RUNA, (170, 0, -180), (20, 50, 190), bev=0.2)
+    box(p, PIETRA2, (20, 0, -470), (350, 320, 240), bev=0.25)
+    for k in range(4): box(p, PIETRA, (180, -114 + k * 76, -530), (110, 66, 150), bev=0.25)
+    return p
+
+
+def G_Coscia():
+    p = Pezzo()
+    box(p, PIETRA, (0, 0, -90), (320, 280, 320), bev=0.25)
+    radici(p, (0, 0, -200), (0, 0, -400), 110, 7, 6, 40)
+    loft(p, PIETRA2, [V(0, 0, -200), V(0, 0, -400)], [(105, 105), (100, 100)], ref=(1, 0, 0), seg=14)
+    return p
+
+
+def G_Stinco():
+    p = Pezzo()
+    box(p, PIETRA, (0, 0, -130), (300, 270, 340), bev=0.22)
+    box(p, OROV, (0, 0, 20), (320, 290, 44), bev=0.2)
+    box(p, PIETRA2, (60, 0, -345), (440, 330, 110), bev=0.25)
+    for k in range(3): tube(p, RADICE, [V(180, -110 + k * 110, -330), V(300, -130 + k * 130, -360), V(400, -160 + k * 160, -385)], 36, 14, 8, 8)
+    muschio(p, (0, 0, -20), (140, 130, 40), 9, 7, 50)
+    return p
+
+
+# ------------------------------------------------------------------ il leviatano (Abisso): 70 m di serpente di mare
+SCAGLIA = Mat((0.03, 0.13, 0.2), 0.3, 0.2, edge=(0.12, 0.5, 0.55), var=0.25)
+SCAGLIA2 = Mat((0.02, 0.06, 0.12), 0.35, 0.2, var=0.25)
+VENTRE = Mat((0.55, 0.62, 0.55), 0.5, 0.0, var=0.15)
+PINNA = Mat((0.1, 0.5, 0.52), 0.3, 0.0, glow=0.12, var=0.2)
+LUCEM = Mat((0.2, 0.95, 1.0), 0.2, 0.0, glow=0.9)
+
+
+def L_Testa():
+    """Come la testa del verme: il muso arriva a X 900; la bocca si apre sotto."""
+    p = Pezzo()
+    loft(p, SCAGLIA, spline([V(-120, 0, 0), V(150, 0, 40), V(420, 0, 110), V(680, 0, 100), V(900, 0, 60)], 18), np.stack([np.interp(np.linspace(0, 1, 18), (0, 0.3, 0.6, 1), a) for a in ((410, 400, 240, 90), (420, 470, 330, 130))], 1), ref=(0, 0, 1), seg=32, exp=2.4)
+    ball(p, CARNE, (330, 0, -120), V(330, 260, 130), seg=22, ring=14)
+    ball(p, LUCEM, (240, 0, -170), V(150, 190, 150), seg=22, ring=14)      # la gola accesa
+    for sy in (-1, 1):
+        ball(p, SCAGLIA2, (430, sy * 270, 260), V(150, 90, 90), seg=16, ring=10)
+        ball(p, LUCEM, (470, sy * 310, 235), V(78, 52, 60), seg=14, ring=10)
+        for k in range(8): spike(p, DENTE, V(330 + k * 78, sy * (300 - k * 24), -40 + k * 4), V(350 + k * 78, sy * (285 - k * 24), -210 + k * 6 - (110 if k == 6 else 0)), 40)
+        for k in range(3):   # la gorgiera di pinne
+            a, b = V(0, sy * 380, 120 - k * 150), V(-480, sy * (900 - k * 90), 420 - k * 330)
+            loft(p, PINNA, [a, a + (b - a) * 0.5, b], [(26, 150), (24, 170), (16, 50)], ref=V(0.2, 0, 1), seg=12, exp=3.0)
+            tube(p, SCAGLIA2, [a, (a + b) / 2 + V(0, sy * 60, 30), b], 46, 18, 8, 12)
+        tube(p, SCAGLIA, [V(760, sy * 110, 130), V(860, sy * 260, 260), V(700, sy * 430, 330)], 38, 12, 8, 14)
+        spike(p, DENTE, V(180, sy * 220, 380), V(-330, sy * 360, 760), 95)   # le corna
+    for k in range(4): spike(p, PINNA, V(560 - k * 170, 0, 250 + k * 50), V(420 - k * 190, 0, 460 + k * 80), 70)
+    return p
+
+
+def L_Mandibola():
+    """Il perno e' la cerniera (dietro); si apre verso il basso."""
+    p = Pezzo()
+    loft(p, SCAGLIA2, spline([V(-60, 0, 0), V(200, 0, -40), V(480, 0, -20), V(740, 0, 30)], 14), np.stack([np.interp(np.linspace(0, 1, 14), (0, 0.4, 1), a) for a in ((90, 110, 50), (270, 270, 90))], 1), ref=(0, 0, 1), seg=24, exp=2.5)
+    ball(p, CARNE, (300, 0, 50), V(300, 190, 50), seg=18, ring=10)
+    for sy in (-1, 1):
+        for k in range(7): spike(p, DENTE, V(170 + k * 85, sy * (240 - k * 22), 40), V(190 + k * 85, sy * (230 - k * 22), 190 - k * 6), 36)
+    for k in range(3): spike(p, PINNA, V(150 + k * 180, 0, -120), V(20 + k * 180, 0, -330 + k * 50), 56)
+    return p
+
+
+def L_Anello():
+    p = Pezzo()
+    loft(p, SCAGLIA2, [V(-360, 0, 0), V(-200, 0, 0), V(150, 0, 0), V(340, 0, 0)], [(400, 380), (440, 420), (440, 420), (395, 375)], ref=(0, 0, 1), seg=34)
+    for j in range(3):   # le file di scaglie
+        for k in range(9):
+            a = math.radians(-112 + 28 * k + (14 if j % 2 else 0)); d = V(0, math.sin(a), math.cos(a))
+            ball(p, SCAGLIA, V(200 - j * 200, 0, 0) + d * V(0, 415, 435), V(140, 120, 52), R=rot(0, 0, -math.degrees(a)) @ rot(6, 0, 0), seg=10, ring=6)
+    for j in range(4): box(p, VENTRE, (240 - j * 160, 0, -425), (130, 420, 70), bev=0.35)
+    loft(p, PINNA, [V(230, 0, 400), V(20, 0, 560), V(-260, 0, 760)], [(150, 24), (190, 22), (60, 14)], ref=V(1, 0, 0.6), seg=12, exp=3.0)
+    spike(p, SCAGLIA2, V(120, 0, 400), V(-300, 0, 800), 52)
+    for sy in (-1, 1): ball(p, LUCEM, (0, sy * 422, 40), V(90, 24, 34), seg=12, ring=8)
+    return p
+
+
+def L_Coda():
+    p = Pezzo()
+    loft(p, SCAGLIA2, [V(330, 0, 0), V(100, 0, 0), V(-400, 0, 0), V(-900, 0, 0)], [(395, 375), (390, 370), (240, 210), (70, 60)], ref=(0, 0, 1), seg=28)
+    for j in range(5):
+        r = 400 - j * 62
+        for k in range(7):
+            a = math.radians(-108 + 36 * k + (18 if j % 2 else 0)); d = V(0, math.sin(a), math.cos(a))
+            ball(p, SCAGLIA, V(180 - j * 200, 0, 0) + d * r, V(135, r * 0.3, 44), R=rot(0, 0, -math.degrees(a)) @ rot(12, 0, 0), seg=10, ring=6)
+    for s in (-1, 1):   # la pinna a mezzaluna
+        loft(p, PINNA, [V(-780, 0, 0), V(-1050, 0, s * 330), V(-1450, 0, s * 720)], [(170, 40), (190, 28), (40, 14)], ref=V(1, 0, 0), seg=14, exp=3.0)
+    for k in range(3): spike(p, PINNA, V(150 - k * 260, 0, 370 - k * 80), V(-60 - k * 260, 0, 620 - k * 110), 70)
+    return p
+
+
 C.PEZZI["M1"] = {"Testa": (W_Testa, [((520, 0, 0), 265)]), "Petalo": (W_Petalo, ()), "Anello": (W_Anello, ()), "Coda": (W_Coda, ())}
 C.PEZZI["M4"] = {"Bacino": (Y_Bacino, ()), "Busto": (Y_Busto, [((490, 0, 420), 150)]), "Testa": (Y_Testa, [((300, sy * 84, 140), 52) for sy in (-1, 1)]),
                  "Coscia": (Y_Coscia, ()), "Stinco": (Y_Stinco, ()), "Braccio": (Y_Braccio, ()), "Avambraccio": (Y_Avambraccio, ())}
@@ -308,9 +586,16 @@ C.PEZZI["M6"] = {"Torace": (S_Torace, [((0, 0, 285), 125)]), "Ventre": (S_Ventre
                  "Mandibola": (S_Mandibola, [((110, 0, -110), 175)]), "Coscia": (S_Coscia, ()), "Zampa": (S_Zampa, ()), **{"Coda%d" % (i + 1): (coda(i), ()) for i in range(4)}}
 
 
+C.PEZZI["M5"] = {"Torace": (Q_Torace, ()), "Addome": (Q_Addome, [((-480, 0, -10), 330)]), "Testa": (Q_Testa, [((250, 0, 55), 135)]), "Mandibola": (Q_Mandibola, ()),
+                 "Braccio": (Q_Braccio, ()), "Falce": (Q_Falce, ()), "Femore": (Q_Femore, ()), "Zampa": (Q_Zampa, ())}
+C.PEZZI["M7"] = {"Bacino": (G_Bacino, ()), "Busto": (G_Busto, [((420, 0, 420), 110)]), "Testa": (G_Testa, [((300, 0, 110), 130)]),
+                 "Coscia": (G_Coscia, ()), "Stinco": (G_Stinco, ()), "Braccio": (G_Braccio, ()), "Avambraccio": (G_Avambraccio, ())}
+C.PEZZI["M9"] = {"Testa": (L_Testa, [((260, 0, -190), 190)]), "Mandibola": (L_Mandibola, ()), "Anello": (L_Anello, ()), "Coda": (L_Coda, ())}
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
-    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M4", "M6"]
+    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M4", "M5", "M6", "M7", "M9"]
     clear(); os.makedirs(cart, exist_ok=True)
     mat = IB.mat_foto()
     for f in sc:
@@ -327,7 +612,7 @@ def main():
             F = np.diag([1.0, -1.0, 1.0]); X = F @ R @ F @ np.diag([1, -1 if mir else 1, 1])
             Mx = np.eye(4); Mx[:3, :3] = X; Mx[:3, 3] = V(*at) * V(0.01, -0.01, 0.01)
             o.matrix_world = Matrix(Mx.tolist())
-        if f == "M1":
+        if f in ("M1", "M9"):
             # in piedi: un arco che esce dalla sabbia
             pts = spline([V(-900, 0, -500), V(-700, 0, 900), V(-300, 0, 2100), V(700, 0, 2700)], 60)
             L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
@@ -335,17 +620,30 @@ def main():
                 q = V(*[np.interp(s, L, pts[:, i]) for i in range(3)]); d = unit(V(*[np.interp(min(s + 40, L[-1]), L, pts[:, i]) - np.interp(min(s + 40, L[-1]) - 80, L, pts[:, i]) for i in range(3)]))
                 return q, rot(math.degrees(math.asin(d[2])), math.degrees(math.atan2(d[1], d[0])), 0)
             q, R = at(L[-1]); m("Testa", q, R)
-            for k in range(4):
+            if f == "M9": m("Mandibola", q + R @ V(150, 0, -260), R @ rot(-34, 0, 0))
+            else:
+              for k in range(4):
                 Rk = R @ rot(0, 0, 90 * k + 45); m("Petalo", q + Rk @ V(430, 0, 430), Rk @ rot(38, 0, 0))
-            for k in range(6): q, R = at(L[-1] - 350 - 600 * k); m("Anello", q, R @ rot(0, 0, 12 * k))
+            for k in range(6): q, R = at(L[-1] - 350 - 600 * k); m("Anello", q, R @ rot(0, 0, 12 * k if f == "M1" else 0))
             m("Coda", (900, 1700, 300), rot(-25, 60, 0))
             see, dist = (0, 0, 1500), 7500
-        elif f == "M4":
+        elif f in ("M4", "M7"):
             m("Bacino", (0, 0, 760)); Rb = rot(-12, 0, 0); b = V(0, 0, 840); m("Busto", b, Rb); m("Testa", b + Rb @ V(200, 0, 700), rot(-4, 0, 0))
             for sy in (-1, 1):
                 r = rot(12, 0, 0); h = V(0, sy * 200, 740); m("Coscia", h, r, sy < 0); k = h + r @ V(0, 0, -380); m("Stinco", k, rot(-8, 0, 0), sy < 0)
                 r = rot(18, 0, sy * -16); h = b + Rb @ V(40, sy * 520, 560); m("Braccio", h, r, sy < 0); k = h + r @ V(0, 0, -430); m("Avambraccio", k, rot(42, 0, sy * 6), sy < 0)
             see, dist = (0, 0, 950), 4300
+        elif f == "M5":
+            H = 430; m("Torace", (0, 0, H)); m("Addome", (-290, 0, H + 30), rot(-8, 0, 0)); m("Testa", (330, 0, H + 40), rot(-6, 0, 0))
+            for sy in (-1, 1):
+                m("Mandibola", (330 + 250, sy * 80, H - 20), rot(-6, 0, 0), sy < 0)
+                h = V(240, sy * 190, H + 60); r = rot(48, sy * 24, 0); m("Braccio", h, r, sy < 0); m("Falce", h + r @ V(420, 0, 0), rot(-14, sy * 6, 0), sy < 0)
+                for x, fx in ((180, 640), (-20, -60), (-220, -760)):
+                    h = V(x, sy * 180, H - 40); F = V(fx, sy * 850, 0); D = F - h; L = np.linalg.norm(D); D = D / L; N = unit(V(0, 0, 1) - D * D[2])
+                    c = (480 ** 2 + L ** 2 - 820 ** 2) / (2 * 480 * L); X = D * c + N * math.sqrt(1 - c * c); k = h + X * 480
+                    for n, at, X in (("Femore", h, X), ("Zampa", k, unit(F - k))):
+                        Z = unit(V(0, 0, 1) - X * X[2]); Y = np.cross(Z, X); m(n, at, np.stack([X, Y, Z], 1), sy < 0)
+            see, dist = (-250, 0, 450), 5200
         else:
             H = 330; m("Torace", (0, 0, H)); m("Ventre", (-330, 0, H)); m("Testa", (400, 0, H + 30)); m("Mandibola", (470, 0, H - 45), rot(-22, 0, 0))
             q = V(-330 - 780, 0, H - 10); y = 0
