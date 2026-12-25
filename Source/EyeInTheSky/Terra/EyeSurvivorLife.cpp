@@ -582,6 +582,16 @@ bool AEyeSurvivor::GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk
 
 void AEyeSurvivor::UpdateBuild(float Dt)
 {
+	// (Claude di Simo) ai comandi B e' l'elenco delle battaglie: non deve accendere di nascosto la costruzione (poi, sceso, non sparavi piu')
+	const bool bHandsBusy = bRiding || Driving.IsValid() || PassengerOf.IsValid() || AEyeWingShip::PilotedBy(this) != nullptr;
+	if (bHandsBusy) { bBuildMode = false; In.bBuild = false; }
+	// tasto destro, 1-8 o R: si riprende l'arma
+	if (bBuildMode && !In.bBuild && (In.bAim || In.bCastPower || In.SelectWeapon >= 0 || In.bReload))
+	{
+		bBuildMode = false;
+		ShowMessage(TEXT("ARMA IN MANO"), 1.2f);
+		Sfx2D(this, TEXT("weapon_switch"), 0.5f, 1.f);
+	}
 	if (In.bBuild && !bDead)
 	{
 		bBuildMode = !bBuildMode;
@@ -604,6 +614,8 @@ void AEyeSurvivor::UpdateBuild(float Dt)
 	Ghost->SetVisibility(bShow);
 	if (!bShow)
 	{
+		// clic nel vuoto: di sicuro volevi sparare
+		if (bBuildMode && In.bFirePressed && !IsInMenu()) { ShowMessage(TEXT("STAI COSTRUENDO: TASTO DESTRO O B PER SPARARE"), 2.f); Sfx2D(this, TEXT("empty"), 0.6f); }
 		return;
 	}
 	const FLinearColor C = bOk ? FLinearColor(0.2f, 1.f, 0.35f) : FLinearColor(1.f, 0.15f, 0.1f);

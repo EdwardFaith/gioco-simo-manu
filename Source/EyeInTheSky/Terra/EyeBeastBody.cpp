@@ -20,7 +20,7 @@ namespace
 	FBody& BodyOf(uint8 K)
 	{
 		static FBody All[AEyeBeast::NumKinds];
-		static const TCHAR* File[AEyeBeast::NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5") };
+		static const TCHAR* File[AEyeBeast::NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2") };
 		FBody& B = All[K];
 		if (B.bRead) { return B; }
 		B.bRead = true;
@@ -92,7 +92,9 @@ namespace
 	enum { SChest = 0, SBelly, SHead, SJaw, STail, SLegs = 8 };
 	// regina: 0 torace, 1 addome, 2 testa, 3-4 mandibole, 5-8 braccio e falce (dx, sx), poi per zampa (tre paia) femore e zampa
 	enum { QChest = 0, QBelly, QHead, QJaw, QArm = 5, QLegs = 9 };
-	const FLinearColor Blood[AEyeBeast::NumKinds] = { FLinearColor(1.f, 0.5f, 0.12f), FLinearColor(0.45f, 0.85f, 1.f), FLinearColor(1.f, 0.38f, 0.06f), FLinearColor(0.2f, 0.9f, 1.f), FLinearColor(0.4f, 1.f, 0.3f), FLinearColor(0.75f, 1.f, 0.15f) };
+	const FLinearColor Blood[AEyeBeast::NumKinds] = { FLinearColor(1.f, 0.5f, 0.12f), FLinearColor(0.45f, 0.85f, 1.f), FLinearColor(1.f, 0.38f, 0.06f), FLinearColor(0.2f, 0.9f, 1.f), FLinearColor(0.4f, 1.f, 0.3f), FLinearColor(0.75f, 1.f, 0.15f), FLinearColor(0.95f, 0.3f, 1.f) };
+	// manta: 0 corpo, 1 testa, 2 mandibola, 3-4 ala destra, 5-6 ala sinistra, 7-9 coda
+	enum { BBody = 0, BHead, BJaw, BWing, BTail = 7 };
 }
 
 // ---------------------------------------------------------------------------
@@ -125,12 +127,12 @@ int32 AEyeBeast::AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bCan
 void AEyeBeast::AddRocks()
 {
 	// tre massi gia' pronti: ghiaccio, lava o roccia
-	static const FLinearColor Col[NumKinds] = { FLinearColor(0.62f, 0.42f, 0.3f), FLinearColor(0.7f, 0.88f, 1.f), FLinearColor(0.3f, 0.16f, 0.12f), FLinearColor(0.3f, 0.7f, 0.8f), FLinearColor(0.4f, 0.42f, 0.35f), FLinearColor(0.7f, 0.9f, 0.15f) };
+	static const FLinearColor Col[NumKinds] = { FLinearColor(0.62f, 0.42f, 0.3f), FLinearColor(0.7f, 0.88f, 1.f), FLinearColor(0.3f, 0.16f, 0.12f), FLinearColor(0.3f, 0.7f, 0.8f), FLinearColor(0.4f, 0.42f, 0.35f), FLinearColor(0.7f, 0.9f, 0.15f), FLinearColor(0.8f, 0.25f, 0.95f) };
 	if (Kind == Leviathan || Kind == Guardian) { return; }   // loro hanno il raggio
-	for (int32 n = 0; n < (Kind == Queen ? 5 : 3); ++n)
+	for (int32 n = 0; n < (Kind == Queen || Kind == Manta ? 5 : 3); ++n)
 	{
 		FRock& R = Rocks.AddDefaulted_GetRef();
-		R.Mesh = EyeBlocks::NewMesh(this, Root, Kind == Queen ? 26.f : 42.f, true);
+		R.Mesh = EyeBlocks::NewMesh(this, Root, Kind == Queen || Kind == Manta ? 26.f : 42.f, true);
 		for (int32 x = -5; x < 5; ++x) for (int32 y = -5; y < 5; ++y) for (int32 z = -5; z < 5; ++z)
 		{
 			const float N = FMath::Frac(FMath::Sin(x * 12.9898f + y * 78.233f + z * 37.719f) * 43758.5453f);
@@ -140,7 +142,7 @@ void AEyeBeast::AddRocks()
 			C.Color = Col[Kind] * (0.75f + 0.35f * N);
 			if (Kind == Salamander && N > 0.55f) { C.Color = FLinearColor(1.f, 0.5f, 0.15f); C.Emissive = 0.4f; }
 			if (Kind == Yeti) { C.Emissive = 0.04f; }
-			if (Kind == Queen) { C.Emissive = 0.35f; }
+			if (Kind == Queen || Kind == Manta) { C.Emissive = 0.35f; }
 			R.Mesh->Cells.Add(FIntVector(x, y, z), C);
 		}
 		R.Mesh->SetVisibility(false);
@@ -181,6 +183,16 @@ void AEyeBeast::Build()
 		AddPart(TEXT("Mandibola"), -1, true);
 		for (int32 s = 0; s < 2; ++s) { const int32 Arm = AddPart(TEXT("Braccio"), -1, s == 1, true); AddPart(TEXT("Falce"), Arm, s == 1, true); }
 		for (int32 k = 0; k < 6; ++k) { AddPart(TEXT("Femore"), -1, k % 2 == 1); AddPart(TEXT("Zampa"), -1, k % 2 == 1); }
+	}
+	else if (Kind == Manta)
+	{
+		AddPart(TEXT("Corpo"));
+		AddPart(TEXT("Testa"));
+		AddPart(TEXT("Mandibola"));
+		for (int32 s = 0; s < 2; ++s) { const int32 Wing = AddPart(TEXT("Ala1"), -1, s == 1, true); AddPart(TEXT("Ala2"), Wing, s == 1, true); }
+		for (int32 k = 0; k < 3; ++k) { AddPart(*FString::Printf(TEXT("Coda%d"), k + 1), k ? BTail + k - 1 : -1, false, true); }
+		LastAt = GetActorLocation();
+		LastHeading = Heading;
 	}
 	else
 	{
@@ -572,6 +584,65 @@ void AEyeBeast::PoseQueen(float Dt)
 		Bones(Hp, Foot[k], 480.f, 820.f, FVector(0.f, Sy * 0.25f, 1.f), D1, D2);
 		Place(QLegs + k * 2, Hp, FRotationMatrix::MakeFromXZ(D1, FVector::UpVector).ToQuat());
 		Place(QLegs + k * 2 + 1, Hp + D1 * 480.f, FRotationMatrix::MakeFromXZ(D2, FVector(0.f, Sy, 0.3f)).ToQuat());
+	}
+}
+
+// ---------------------------------------------------------------------------
+// LA MANTA DEL CIELO: beccheggio, virata e battito d'ali si ricavano da come si sposta (uguale per tutti)
+// ---------------------------------------------------------------------------
+void AEyeBeast::PoseManta(float Dt)
+{
+	const float t = StateT;
+	const FVector Now = GetActorLocation(), V = (Now - LastAt) / FMath::Max(0.001f, Dt);
+	const float TurnRate = FMath::FindDeltaAngleDegrees(LastHeading, Heading) / FMath::Max(0.001f, Dt);
+	LastAt = Now;
+	LastHeading = Heading;
+	const bool bGround = State == Tired && t > 1.5f, bDive = State == MoveA && t > 1.f && t < 2.5f;
+	float Pitch = V.Size2D() > 200.f ? FMath::Clamp((float)FMath::RadiansToDegrees(FMath::Atan2(V.Z, V.Size2D())), -50.f, 35.f) : 0.f;
+	float Bank = FMath::Clamp(TurnRate * 0.7f, -38.f, 38.f), Flap = V.Z > 150.f ? 30.f : 15.f, Beats = V.Z > 150.f ? 7.f : 3.6f, Up = 6.f, Sweep = 0.f, Jaw = 6.f, HeadUp = -Pitch * 0.4f, Rate = 5.f;
+	switch (State)
+	{
+	case Warn: case Roar: Jaw = 44.f; HeadUp = 18.f; Flap = 34.f; Beats = 8.f; break;
+	case MoveA:
+		if (t < 1.f) { Pitch = 26.f; Flap = 38.f; Beats = 9.f; Jaw = 40.f; HeadUp = 0.f; }
+		else if (bDive) { Flap = 3.f; Up = 26.f; Sweep = 34.f; Jaw = 40.f; HeadUp = 12.f; Rate = 9.f; }
+		else { Flap = 32.f; Beats = 8.f; }
+		break;
+	case MoveB: Flap = 20.f; Beats = 5.f; HeadUp = -14.f; Jaw = 20.f; break;
+	case Tired:
+		Pitch = bGround ? 12.f + FMath::Sin(Clock * 1.4f) * 2.f : -6.f; Bank = IsDowned() ? 9.f : 0.f; Flap = bGround ? (IsDowned() ? 13.f : 3.f) : 36.f; Beats = bGround ? 5.f : 9.f; Up = bGround ? -10.f : 14.f; Sweep = bGround ? 16.f : 0.f;
+		HeadUp = bGround ? -16.f + FMath::Sin(Clock * 1.1f) * 6.f : 6.f; Jaw = bGround ? 24.f + FMath::Sin(Clock * 4.f) * 7.f : 14.f; break;
+	case Dead: Pitch = bSlammed ? -4.f : -34.f; Bank = bSlammed ? 14.f : 60.f; Flap = 0.f; Up = bSlammed ? -8.f : 42.f; Sweep = 20.f; Jaw = 34.f; HeadUp = -10.f; break;
+	default: break;
+	}
+	Pitch = Ease(0, Pitch, Rate); Bank = Ease(1, Bank, 3.f); Flap = Ease(2, Flap, 4.f); Up = Ease(3, Up, Rate); Sweep = Ease(4, Sweep, Rate); Jaw = Ease(5, Jaw, 9.f); HeadUp = Ease(6, HeadUp, 5.f); Beats = Ease(7, Beats, 4.f);
+	FlapT += Beats * Dt;
+	const float Beat1 = FMath::Sin(FlapT), Beat2 = FMath::Sin(FlapT - 0.9f);
+	const FQuat Qb(FRotator(Pitch, 0.f, Bank));
+	const FVector Pb(0.f, 0.f, -Beat1 * Flap * 1.6f);
+	Place(BBody, Pb, Qb);
+	const FVector Hd = Pb + Qb.RotateVector(FVector(540.f, 0.f, 40.f));
+	const FVector To = GetActorTransform().InverseTransformPosition(Aim);
+	const float Look = Ease(8, State == Dead ? 0.f : FMath::Clamp((float)FMath::RadiansToDegrees(FMath::Atan2(To.Y, FMath::Max(300.0, To.X))), -35.f, 35.f), 3.f);
+	const FQuat Qh = Qb * FQuat(FRotator(HeadUp, Look, 0.f));
+	Place(BHead, Hd, Qh);
+	Place(BJaw, Hd + Qh.RotateVector(FVector(70.f, 0.f, -70.f)), Qh * FQuat(FRotator(-Jaw, 0.f, 0.f)));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		// rollio negativo = la punta destra sale
+		const float Sy = s ? -1.f : 1.f, A1 = Up + Beat1 * Flap, A2 = Beat2 * Flap * 0.9f - Up * 0.6f;
+		const FVector Sh = Pb + Qb.RotateVector(FVector(180.f, Sy * 230.f, 60.f));
+		const FQuat Q1 = Qb * FQuat(FRotator(0.f, Sy * Sweep, 0.f)) * FQuat(FRotator(0.f, 0.f, -Sy * A1));
+		Place(BWing + s * 2, Sh, Q1);
+		Place(BWing + s * 2 + 1, Sh + Q1.RotateVector(FVector(-20.f, Sy * 780.f, 0.f)), Q1 * FQuat(FRotator(0.f, Sy * Sweep * 0.8f, -Sy * A2)));
+	}
+	FVector Pt = Pb + Qb.RotateVector(FVector(-600.f, 0.f, 0.f));
+	FQuat Qt = Qb;
+	for (int32 k = 0; k < 3; ++k)
+	{
+		Qt = Qt * FQuat(FRotator(FMath::Sin(FlapT - 1.2f - k * 0.8f) * 7.f - Pitch * 0.2f, FMath::Sin(Clock * 1.1f - k * 0.8f) * 8.f + Bank * 0.25f, 0.f));
+		Place(BTail + k, Pt, Qt);
+		Pt += Qt.RotateVector(FVector(-410.f, 0.f, 0.f));
 	}
 }
 

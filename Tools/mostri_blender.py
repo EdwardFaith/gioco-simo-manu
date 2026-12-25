@@ -1,12 +1,13 @@
 # EYE IN THE SKY - (Claude di Simo) I MOSTRI GIGANTI DEI PIANETI (Terra/EyeBeast.cpp), a cubetti come i colossi:
 #   M1 = il VERME DELLE SABBIE (Ruggine): la testa con quattro petali di denti e la gola accesa, gli anelli corazzati, la coda.
+#   M2 = la MANTA DEL CIELO (Gran Banda): vola, ali da 34 m, la sacca di spore accesa sotto la pancia.
 #   M4 = lo YETI (Gelo): pelo bianco, corna, pugni di ghiaccio, il cuore di ghiaccio nel petto.
 #   M5 = la REGINA DELL'ALVEARE (Velo): sei zampe, due falci, l'addome pieno di uova accese.
 #   M7 = il GUARDIANO DEL TEMPIO (Selva): pietra, oro e radici, un occhio solo (stesse ossa dello yeti).
 #   M9 = il LEVIATANO (Abisso): serpente di mare, testa, mandibola, anelli e coda (stessa strada del verme).
 #   M6 = la SALAMANDRA (Brace): crosta nera spaccata dalla lava, branchie di fuoco, la sacca della gola e la bocca di lava sulla schiena.
 # Stessi file di Tools/colossi_blender.py (COL1). Misure in cm VERI (K = 1). +X avanti, +Y destra (il gioco specchia le sinistre).
-# I segni d'occhio (1) sono i PUNTI DEBOLI. Uso: blender -b --factory-startup --python Tools/mostri_blender.py -- foto|col <cartella> [M1 M4 M5 M6 M7 M9]
+# I segni d'occhio (1) sono i PUNTI DEBOLI. Uso: blender -b --factory-startup --python Tools/mostri_blender.py -- foto|col <cartella> [M1 M2 M4 M5 M6 M7 M9]
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import colossi_blender as C
@@ -18,8 +19,8 @@ import numpy as np
 from mathutils import Matrix
 
 C.K = 1.0
-C.GR.update({"M1": 50.0, "M4": 34.0, "M6": 34.0, "M5": 34.0, "M7": 34.0, "M9": 50.0})
-C.DENTRO.update({"M1": ((0.42, 0.07, 0.05), 0.04), "M4": ((0.4, 0.05, 0.06), 0.03), "M6": ((1.0, 0.24, 0.03), 0.5), "M5": ((0.6, 0.75, 0.1), 0.2), "M7": ((0.2, 0.6, 0.15), 0.2), "M9": ((0.45, 0.05, 0.08), 0.04)})
+C.GR.update({"M1": 50.0, "M4": 34.0, "M6": 34.0, "M5": 34.0, "M7": 34.0, "M9": 50.0, "M2": 34.0})
+C.DENTRO.update({"M1": ((0.42, 0.07, 0.05), 0.04), "M4": ((0.4, 0.05, 0.06), 0.03), "M6": ((1.0, 0.24, 0.03), 0.5), "M5": ((0.6, 0.75, 0.1), 0.2), "M7": ((0.2, 0.6, 0.15), 0.2), "M9": ((0.45, 0.05, 0.08), 0.04), "M2": ((0.6, 0.12, 0.6), 0.2)})
 spike = IB.spike
 
 PELLE = Mat((0.44, 0.2, 0.1), 0.75, 0.0, var=0.25)
@@ -579,6 +580,90 @@ def L_Coda():
     return p
 
 
+# ------------------------------------------------------------------ la manta del cielo (Gran Banda): 34 m d'ali, luminosa come la giungla sotto le nubi
+PELLEM = Mat((0.07, 0.05, 0.2), 0.45, 0.05, edge=(0.25, 0.2, 0.55), var=0.25)
+PELLEM2 = Mat((0.035, 0.025, 0.1), 0.5, 0.0, var=0.25)
+PANCIA = Mat((0.35, 0.3, 0.55), 0.6, 0.0, var=0.2)
+OSSOM = Mat((0.75, 0.68, 0.5), 0.5, 0.0, var=0.15)
+LUCEV = Mat((0.9, 0.2, 1.0), 0.2, 0.0, glow=0.8)
+LUCEA = Mat((0.15, 0.9, 1.0), 0.2, 0.0, glow=0.85)
+MEMBR = Mat((0.22, 0.08, 0.42), 0.4, 0.0, glow=0.06, var=0.2)
+
+
+def B_Corpo():
+    """Il perno e' il centro; lungo 12 m, schiena corazzata, sotto la sacca di spore accesa."""
+    p = Pezzo()
+    loft(p, PELLEM, spline([V(560, 0, 30), V(380, 0, 40), V(80, 0, 30), V(-280, 0, 10), V(-620, 0, 0)], 18), np.stack([np.interp(np.linspace(0, 1, 18), (0, 0.25, 0.55, 0.8, 1), a) for a in ((90, 170, 215, 160, 70), (110, 240, 330, 240, 90))], 1), ref=(0, 0, 1), seg=34, exp=2.2)
+    for k in range(6):   # la cresta di placche sulla schiena
+        x = 400 - k * 170; r = (185, 235, 250, 225, 175, 110)[k]
+        shell(p, PELLEM2, (x, 0, 10), (130, r * 1.25, r), (-180, 180), (48, 90), thick=36, nu=22, nv=7)
+        spike(p, OSSOM, V(x, 0, r - 5), V(x - 150, 0, r + 190 - abs(k - 2) * 25), 48)
+    ball(p, PANCIA, (60, 0, -110), V(420, 235, 130), seg=26, ring=14)
+    ball(p, LUCEV, (40, 0, -190), V(250, 160, 95), seg=24, ring=14)       # la sacca: il punto debole
+    for sy in (-1, 1):
+        for k in range(5): ball(p, LUCEA, (330 - k * 170, sy * (215 + (0, 60, 75, 20, -60)[k]), 45), V(48, 26, 26), seg=10, ring=8)
+        for k in range(2):   # quattro zampe piccole, ripiegate, con gli artigli
+            a = V(230 - k * 480, sy * 200, -90); b = a + V(-110, sy * 110, -150); c = b + V(130, sy * 10, -170)
+            tube(p, PELLEM2, [a, b, c], 62, 36, 10, 14)
+            for j in range(3): spike(p, OSSOM, c + V(0, (j - 1) * 34, 10), c + V(110, (j - 1) * 60, -70), 24)
+    return p
+
+
+def B_Testa():
+    p = Pezzo()
+    loft(p, PELLEM, [V(-90, 0, 0), V(80, 0, 20), V(300, 0, 20), V(470, 0, -10), V(560, 0, -40)], [(105, 120), (140, 190), (105, 180), (62, 110), (30, 50)], ref=(0, 0, 1), seg=26, exp=2.4)
+    for sy in (-1, 1):
+        ball(p, LUCEA, (240, sy * 150, 75), V(74, 48, 44), seg=14, ring=10)
+        ball(p, LUCEA, (120, sy * 170, 90), V(38, 30, 28), seg=10, ring=8)
+        tube(p, OSSOM, [V(60, sy * 130, 110), V(-170, sy * 250, 260), V(-420, sy * 230, 300)], 58, 14, 10, 16, ridges=6, depth=0.2)
+        for k in range(2):   # i baffi luminosi
+            tube(p, PELLEM2, [V(430, sy * 90, -10), V(520, sy * (230 + k * 90), -60 + k * 90), V(300, sy * (400 + k * 90), -90 + k * 130)], 20, 9, 8, 14)
+            ball(p, LUCEV, V(290, sy * (405 + k * 90), -92 + k * 130), V(42, 42, 42), seg=10, ring=8)
+        for k in range(6): spike(p, OSSOM, V(200 + k * 58, sy * (150 - k * 18), -50), V(215 + k * 58, sy * (145 - k * 18), -140 + k * 6), 20)
+    return p
+
+
+def B_Mandibola():
+    p = Pezzo()
+    loft(p, PELLEM2, [V(-30, 0, 0), V(150, 0, -20), V(340, 0, -10), V(450, 0, 15)], [(48, 130), (58, 160), (44, 120), (24, 45)], ref=(0, 0, 1), seg=20, exp=2.4)
+    ball(p, LUCEV, (170, 0, 28), V(190, 100, 28), seg=16, ring=8)
+    for sy in (-1, 1):
+        for k in range(5): spike(p, OSSOM, V(150 + k * 62, sy * (138 - k * 20), 15), V(165 + k * 62, sy * (134 - k * 20), 95), 18)
+    return p
+
+
+def ala(l, w0, w1, bordo, punta):
+    """Un pezzo d'ala: dalla spalla (0) verso +Y, lungo l; la membrana e' dietro (-X)."""
+    def fn():
+        p = Pezzo()
+        tube(p, PELLEM, [V(60, -30, 0), V(90, l * 0.5, 16), V(bordo, l + 20, 0)], 78 if not punta else 56, 50 if not punta else 16, 12, 22)
+        n = 12
+        pts = [V(60 - np.interp(t, (0, 1), (w0, w1)) * 0.5 + (bordo - 60) * t, l * t, -6) for t in np.linspace(0, 1, n)]
+        loft(p, MEMBR, pts, [(np.interp(t, (0, 1), (w0, w1)) * 0.5, 20) for t in np.linspace(0, 1, n)], ref=(1, 0, 0), seg=18, exp=3.2)
+        for k in range(4):   # le ossa della mano, con le luci in punta
+            y = l * (0.14 + 0.25 * k); w = np.interp(y / l, (0, 1), (w0, w1)); x0 = 60 + (bordo - 60) * y / l
+            tube(p, PELLEM2, [V(x0, y, 12), V(x0 - w * 0.5, y + 30, 22), V(x0 - w * 1.02, y + 50, 0)], 30, 12, 8, 12)
+            ball(p, LUCEA, V(x0 - w * 0.96, y + 48, 4), V(44, 38, 30), seg=10, ring=8)
+            if not punta: ball(p, LUCEV, V(x0 - w * 0.45, y + 85, 14), V(64, 40, 24), seg=10, ring=8)
+        spike(p, OSSOM, V(bordo + 10, l - 10, 0), V(bordo + 190 if not punta else bordo - 260, l + (60 if not punta else 210), 30), 40)
+        return p
+    return fn
+
+
+def coda_b(i):
+    def fn():
+        p = Pezzo()
+        r0, r1 = 88 - i * 24, 88 - (i + 1) * 24
+        loft(p, PELLEM, [V(40, 0, 0), V(-200, 0, 0), V(-420, 0, 0)], [(r0, r0 * 1.2), ((r0 + r1) / 2, (r0 + r1) * 0.6), (r1, r1 * 1.2)], ref=(0, 0, 1), seg=16)
+        for k in range(3): spike(p, OSSOM, V(-40 - k * 130, 0, r0 * 0.9 - k * 5), V(-130 - k * 130, 0, r0 + 90 - i * 15), 24)
+        for sy in (-1, 1): ball(p, LUCEA, (-200, sy * (r0 + r1) * 0.58, 0), V(36, 16, 20), seg=8, ring=6)
+        if i == 2:
+            for sy in (-1, 1): loft(p, MEMBR, [V(-330, sy * 10, 0), V(-480, sy * 170, 0), V(-700, sy * 330, 0)], [(110, 20), (130, 18), (30, 12)], ref=V(1, 0, 0), seg=12, exp=3.0)
+            spike(p, OSSOM, V(-400, 0, 0), V(-640, 0, 0), 34)
+        return p
+    return fn
+
+
 C.PEZZI["M1"] = {"Testa": (W_Testa, [((520, 0, 0), 265)]), "Petalo": (W_Petalo, ()), "Anello": (W_Anello, ()), "Coda": (W_Coda, ())}
 C.PEZZI["M4"] = {"Bacino": (Y_Bacino, ()), "Busto": (Y_Busto, [((490, 0, 420), 150)]), "Testa": (Y_Testa, [((300, sy * 84, 140), 52) for sy in (-1, 1)]),
                  "Coscia": (Y_Coscia, ()), "Stinco": (Y_Stinco, ()), "Braccio": (Y_Braccio, ()), "Avambraccio": (Y_Avambraccio, ())}
@@ -591,11 +676,13 @@ C.PEZZI["M5"] = {"Torace": (Q_Torace, ()), "Addome": (Q_Addome, [((-480, 0, -10)
 C.PEZZI["M7"] = {"Bacino": (G_Bacino, ()), "Busto": (G_Busto, [((420, 0, 420), 110)]), "Testa": (G_Testa, [((300, 0, 110), 130)]),
                  "Coscia": (G_Coscia, ()), "Stinco": (G_Stinco, ()), "Braccio": (G_Braccio, ()), "Avambraccio": (G_Avambraccio, ())}
 C.PEZZI["M9"] = {"Testa": (L_Testa, [((260, 0, -190), 190)]), "Mandibola": (L_Mandibola, ()), "Anello": (L_Anello, ()), "Coda": (L_Coda, ())}
+C.PEZZI["M2"] = {"Corpo": (B_Corpo, [((40, 0, -220), 200)]), "Testa": (B_Testa, [((240, sy * 155, 75), 62) for sy in (-1, 1)]), "Mandibola": (B_Mandibola, ()),
+                 "Ala1": (ala(780, 760, 640, 40, False), ()), "Ala2": (ala(860, 640, 120, -330, True), ()), **{"Coda%d" % (i + 1): (coda_b(i), ()) for i in range(3)}}
 
 
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
-    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M4", "M5", "M6", "M7", "M9"]
+    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M2", "M4", "M5", "M6", "M7", "M9"]
     clear(); os.makedirs(cart, exist_ok=True)
     mat = IB.mat_foto()
     for f in sc:
@@ -633,6 +720,13 @@ def main():
                 r = rot(12, 0, 0); h = V(0, sy * 200, 740); m("Coscia", h, r, sy < 0); k = h + r @ V(0, 0, -380); m("Stinco", k, rot(-8, 0, 0), sy < 0)
                 r = rot(18, 0, sy * -16); h = b + Rb @ V(40, sy * 520, 560); m("Braccio", h, r, sy < 0); k = h + r @ V(0, 0, -430); m("Avambraccio", k, rot(42, 0, sy * 6), sy < 0)
             see, dist = (0, 0, 950), 4300
+        elif f == "M2":
+            m("Corpo", (0, 0, 0)); m("Testa", (540, 0, 40), rot(-8, 0, 0)); m("Mandibola", (610, 0, -30), rot(-30, 0, 0))
+            q = V(-600, 0, 0)
+            for i in range(3): r = rot(4 + 6 * i, 8 * i, 0); m("Coda%d" % (i + 1), q, r); q = q + r @ V(-410, 0, 0)
+            for sy in (-1, 1):
+                r = rot(0, 0, -sy * 18); h = V(180, sy * 230, 60); m("Ala1", h, r, sy < 0); m("Ala2", h + r @ V(-20, sy * 780, 0), rot(0, 0, sy * 8), sy < 0)
+            see, dist = (-250, 0, 0), 6400
         elif f == "M5":
             H = 430; m("Torace", (0, 0, H)); m("Addome", (-290, 0, H + 30), rot(-8, 0, 0)); m("Testa", (330, 0, H + 40), rot(-6, 0, 0))
             for sy in (-1, 1):

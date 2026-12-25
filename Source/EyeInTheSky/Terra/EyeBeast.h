@@ -7,6 +7,8 @@
 //     bocca di lava sulla schiena, gli occhi.
 //   LEVIATANO (Abisso): il corpo del verme, ma vive in MARE: salta da un'acqua all'altra e spazza la riva con un getto. Punto debole: la gola.
 //   GUARDIANO DEL TEMPIO (Selva): le ossa dello yeti; il raggio dell'occhio (poi resta accecato), le radici sotto i piedi. Punto debole: l'occhio.
+//   MANTA DEL CIELO (Gran Banda): vola; la picchiata, la pioggia di spore, poi si posa a riprendere fiato. Senza un'ala cade e non si rialza piu'.
+//     Punto debole: la sacca di spore sotto la pancia, gli occhi.
 //   REGINA DELL'ALVEARE (Velo): sei zampe, le falci, la pioggia d'acido che lascia nubi, il balzo. Punto debole: le uova accese nell'addome.
 //
 // Il corpo e' di cubetti come i colossi (Content/Colossi/M1, M4, M6.col, da Tools/mostri_blender.py): ogni colpo ne stacca. La vita e' un numero
@@ -27,7 +29,7 @@ class EYEINTHESKY_API AEyeBeast : public AActor
 	GENERATED_BODY()
 
 public:
-	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, NumKinds };
+	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, Manta, NumKinds };
 	/** Walk: gira e cerca (il verme: sotto terra). Warn: l'avviso prima della mossa. A, B, C: le mosse. Tired: scoperto, punto debole aperto. */
 	enum EState : uint8 { Walk = 0, Warn, MoveA, MoveB, MoveC, Tired, Roar, Dead };
 
@@ -40,13 +42,14 @@ public:
 	static AEyeBeast* SpawnAt(UWorld* World, const FVector& Feet, float Yaw, uint8 InKind);
 	/** Il mostro di quel pianeta (-1: nessuno). */
 	static int32 KindOf(int32 Planet) { for (int32 k = 0; k < NumKinds; ++k) { if (PlanetOf(k) == Planet) { return k; } } return -1; }
-	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5 }; return P[K]; }
+	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5, 2 }; return P[K]; }
 	/** Le ossa: il leviatano si muove come il verme, il guardiano come lo yeti. */
 	static uint8 RigOf(int32 K) { return K == Leviathan ? Worm : (K == Guardian ? Yeti : (uint8)K); }
 	uint8 Rig() const { return RigOf(Kind); }
 	static const TCHAR* NameOf(uint8 K)
 	{
-		static const TCHAR* N[NumKinds] = { TEXT("VERME DELLE SABBIE"), TEXT("YETI"), TEXT("SALAMANDRA"), TEXT("LEVIATANO"), TEXT("GUARDIANO DEL TEMPIO"), TEXT("REGINA DELL'ALVEARE") };
+		static const TCHAR* N[NumKinds] = { TEXT("VERME DELLE SABBIE"), TEXT("YETI"), TEXT("SALAMANDRA"), TEXT("LEVIATANO"), TEXT("GUARDIANO DEL TEMPIO"), TEXT("REGINA DELL'ALVEARE"), TEXT("MANTA DEL CIELO") };
+		static_assert(UE_ARRAY_COUNT(N) == NumKinds, "un nome per mostro");
 		return N[FMath::Min<int32>(K, NumKinds - 1)];
 	}
 	FString GetBeastName() const { return NameOf(Kind); }
@@ -92,6 +95,9 @@ private:
 	void ThinkSalamander(float Dt);
 	void ThinkLeviathan(float Dt);
 	void ThinkQueen(float Dt);
+	void ThinkManta(float Dt);
+	/** La manta ha perso un'ala: resta a terra. */
+	bool IsDowned() const { return Kind == Manta && Parts.Num() > 6 && (Parts[3].bGone || Parts[5].bGone); }
 	/** Un posto per farlo arrivare (il leviatano: in mare). */
 	static bool FindPlace(const class AEyeVoxelWorld* W, uint8 K, const FVector& Near, float From, float Step, int32 N, FVector& Out);
 	/** Un raggio continuo (occhio del guardiano, getto del leviatano) da M verso Aim. */
@@ -104,6 +110,7 @@ private:
 	void PoseYeti(float Dt);
 	void PoseSalamander(float Dt);
 	void PoseQueen(float Dt);
+	void PoseManta(float Dt);
 	void Place(int32 P, const FVector& L, const FQuat& Q);
 	/** Il valore Joint[I] va piano verso Want. */
 	float Ease(int32 I, float Want, float Rate = 9.f);
@@ -152,6 +159,8 @@ private:
 	TArray<FCloud> Clouds;
 	FVector RayAt = FVector::ZeroVector, JumpFrom = FVector::ZeroVector;
 	int32 RayN = 0;
+	FVector LastAt = FVector::ZeroVector;
+	float LastHeading = 0.f, FlapT = 0.f;
 	TWeakObjectPtr<AEyeSurvivor> Prey;
 	float PreyT = 0.f, MoveCool = 5.f, Quiet = 0.f, SmashCool = 0.f, SteerCool = 0.f, SteerOff = 0.f, HurtT = 0.f, NoiseT = 0.f;
 	int32 LastMove = 0, LastStep = 0;

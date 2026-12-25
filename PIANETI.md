@@ -149,4 +149,5 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
   sei al sicuro. Punto debole: la gola.
 - SELVA: il GUARDIANO DEL TEMPIO (18 m). Pugni, il raggio dell'occhio (poi resta accecato), le radici tre volte sotto i piedi. Punto debole: l'occhio, il cuore di linfa.
 - VELO: la REGINA DELL'ALVEARE (22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
-- MANCANO: Gran Banda, le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.
+- GRAN BANDA: la MANTA DEL CIELO, l'unica che vola. Picchiata, pioggia di spore che lasciano nubi, poi si posa 8 secondi a riprendere fiato. Senza un'ala cade e non si rialza. Punto debole: la sacca accesa sotto la pancia, gli occhi.
+- MANCANO: le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.

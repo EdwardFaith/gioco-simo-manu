@@ -2425,3 +2425,8 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - `AEyeBeast::Rig()`: le ossa. Il leviatano usa la strada del verme, il guardiano la posa dello yeti; la regina ha la sua (`PoseQueen`). `Ray` = un raggio continuo
   che insegue Aim (occhio, getto); `Clouds` = le nubi d'acido; `FindPlace` = dove farlo arrivare (il leviatano solo in mare: niente mare vicino, niente leviatano).
 - PROVE: `-EyeMostriTest -EyeMostro=0..5` e in due `-EyeMostriDuo -EyeMostro=0..5` (3 leviatano, 4 guardiano, 5 regina): tutti abbattuti, uguali per i due giocatori.
+
+## 198 - Claude di Simo - IN CORSO: LA MANTA DEL CIELO (Gran Banda) E "NON POSSO SPARARE"
+- Nuovo mostro volante, Kind 6 in Terra/EyeBeast*, modello Tools/mostri_blender.py M2. Prova: -EyeMostriTest -EyeMostro=6. Con lui i 7 campi di battaglia decisi hanno il loro mostro.
+- BUG di Simo: non sparava perche' era in COSTRUZIONE. Alla guida il tasto B (elenco battaglie) accendeva di nascosto anche la costruzione. Ora ai comandi B non la accende piu'; a piedi il tasto destro, 1-8, R o B ridanno l'arma e l'HUD lo scrive. Prova: -EyeShootTest.
+- Manca: l'exe in Gioco/ (Simo sta giocando, si impacchetta quando chiude). Dentro andranno anche i tre mostri della nota 197.

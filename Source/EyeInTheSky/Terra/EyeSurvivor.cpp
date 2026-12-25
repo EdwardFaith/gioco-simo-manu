@@ -1711,6 +1711,11 @@ void AEyeSurvivor::ReadInput(float Dt)
 		if (Ph == 0 && T > 8.f && SB && SB->GetShipCabin(Cab, Lk)) { Teleport(Cab); SB->DebugLaunch(this); SB->DebugSetThirdPerson(false); Ph = 1; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: decollo")); }
 		if (Ph == 1 && T > 14.f && SB) { SB->DebugStandUp(this); Ph = 2; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: in piedi, cavalca %d"), bRiding ? 1 : 0); }
 		if (Ph < 2) { NextT = T + 1.f; }
+		// (Claude di Simo) B ai comandi (le battaglie) non deve accendere la costruzione; a piedi si', e il tasto destro ridara' l'arma
+		static int32 Bp = 0;
+		if (Bp == 0 && Ph == 1 && T > 11.f) { Bp = 1; In.bBuild = true; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: B ai comandi")); }
+		if (Bp == 1 && Ph == 2 && T > 17.2f) { Bp = 2; In.bBuild = true; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: B a piedi")); }
+		if (Bp == 2 && T > 19.2f) { Bp = 3; In.bAim = true; UE_LOG(LogTemp, Display, TEXT("EyeShootTest: tasto destro")); }
 		if (Ph >= 2 && T > NextT)
 		{
 			NextT += 0.5f;

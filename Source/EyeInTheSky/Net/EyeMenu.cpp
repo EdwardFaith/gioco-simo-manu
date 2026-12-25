@@ -1035,7 +1035,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti,  clic = metti il puntino,  destro = toglilo") },
-		{ TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
+		{ TEXT("B"), TEXT("costruisci: il clic piazza e l'arma non spara (tasto destro, 1-8 o B per riprenderla)") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
 		{ TEXT("tieni K 3 secondi"), TEXT("RICHIAMO: torni alla capitale della tua fazione") },
 		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("Z"), TEXT("MODALITA' FOTO: telecamera libera, filtri, sfondo sfocato; da soli il mondo si ferma") },
 		{ TEXT("nella MODALITA' FOTO"), TEXT("CLIC / INVIO scatta, ROTELLA zoom, Q / E inclina, F filtro, B sfondo, C nasconde te, H nasconde le scritte, R da capo, O apre la cartella") },
@@ -1110,7 +1110,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("PATTUGLIE"), TEXT("le navi delle fazioni nemiche ti cacciano: Q / E le bordate, mouse sinistro i cannoni di prua") },
 		{ TEXT("LUNE"), TEXT("mappe piccole con la gravita' bassa: tieni J guardandone una. Conquista la base al centro e la tua fazione ha il suo bonus") },
 		{ TEXT("F al quadro della luna"), TEXT("se e' vostra la GUIDI: A D W S il punto sul pianeta, SPAZIO parte. In 45 secondi cade e lascia un cratere (le capitali hanno lo scudo)") },
-		{ TEXT("MOSTRI GIGANTI"), TEXT("uno per pianeta, dopo un minuto che sei a terra. RUGGINE: il verme sente i passi, stai fermo e non ti trova; spara nella gola. GELO: lo yeti, mira al cuore di ghiaccio e fallo sbattere sui palazzi. BRACE: la salamandra, colpiscila quando riprende fiato. VELO: la regina, spara alle uova e stai fuori dalle nubi. SELVA: il guardiano, l'occhio dopo il raggio. ABISSO: il leviatano, stai lontano dalla riva e mira alla gola") },
+		{ TEXT("MOSTRI GIGANTI"), TEXT("uno per pianeta, dopo un minuto che sei a terra. RUGGINE: il verme sente i passi, stai fermo e non ti trova; spara nella gola. GELO: lo yeti, mira al cuore di ghiaccio e fallo sbattere sui palazzi. BRACE: la salamandra, colpiscila quando riprende fiato. VELO: la regina, spara alle uova e stai fuori dalle nubi. SELVA: il guardiano, l'occhio dopo il raggio. ABISSO: il leviatano, stai lontano dalla riva e mira alla gola. GRAN BANDA: la manta vola, spara alla sacca sotto la pancia o staccale un'ala") },
 		{ TEXT("LUNE E NEMICI"), TEXT("sbarcano sulle vostre lune: andate alla base e uccideteli prima che scada il tempo. Se ne fanno cadere una, prendete la sua base e deviatela") },
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};

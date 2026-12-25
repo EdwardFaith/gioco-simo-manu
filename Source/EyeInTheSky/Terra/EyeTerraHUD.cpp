@@ -1701,7 +1701,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const EyeItems::FBlueprint& BP = EyeItems::Blueprint(P->GetBlueprint());
 		const bool bHave = P->GetInv().Has(BP.Cost);
 		const float Y = 262.f * U;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), SW * 0.5f - 300.f * U, Y, 600.f * U, 74.f * U);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), SW * 0.5f - 300.f * U, Y, 600.f * U, 104.f * U);
+		Text(TEXT("L'ARMA NON SPARA:  TASTO DESTRO o B  la riprende"), SW * 0.5f, Y + 70.f * U, FLinearColor(1.f, 0.75f, 0.2f), 0.55f * U, true);
 		Text(FString::Printf(TEXT("COSTRUISCI: %s"), BP.Name), SW * 0.5f, Y + 6.f * U, FLinearColor(0.4f, 1.f, 0.5f), 0.75f * U, true);
 		Text(FString::Printf(TEXT("%s   -   rotella cambia, clic piazza, B esce"), *EyeItems::Describe(BP.Cost)), SW * 0.5f, Y + 40.f * U, bHave ? CBone : CBlood, 0.5f * U, true);
 	}
