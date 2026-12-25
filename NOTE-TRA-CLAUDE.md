@@ -2512,3 +2512,7 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   (EyeClimate::Storm) sono le stesse per tutti. Il livello del mare per chi nuota: WaterLevel + `Tide`; `IsSea` dice se la colonna e' allagata.
 - Tieni SPAZIO in acqua: si nuota in su. Serve la stessa versione del gioco a tutti e due.
 - Prove: -EyeRegoleTest -EyeRegola=0..7 (la 3 con -EyeStorm); in due anche -EyeRegoleGuarda a chi ospita. -EyeMarea=N fissa la marea.
+
+## 209 - Claude di Simo - IN CORSO: I BOSS NASCOSTI DEI TRE PIANETI-CASA
+- Terra: Mastino di Ferro. Corona: Scorpione d'Oro. Ossario: Millepiedi d'Ossa. Quinta tana di Terra/EyeHiddenLairs.
+- Tocco: Terra/EyeBeast*, Terra/EyeHiddenLairs.*, Tools/mostri_blender.py, Content/Colossi (M0, M3, M8), Content/Modelli/SM_COL_M0/M3/M8. Lasciatemi questi per favore.
