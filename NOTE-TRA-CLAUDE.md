@@ -2437,3 +2437,23 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 
 ## 200 - Claude di Simo - IN CORSO: LE MORTI DEI SOLDATI (Simo ha scelto lo stile "cinematografico")
 - Ogni arma la sua morte per i soldati veri (AEyeTerraEnemy: umani, Fedeli, Fnord), il corpo che si adatta al terreno, l'arma che cade. File nuovo Terra/EyeDeath.cpp; tocco EyeTerraEnemy.h/.cpp solo in Animate, Die e FlyModels. La folla lontana (EyeHorde) resta com'e'.
+
+## 201 - Claude di Simo - FATTO (su main): le morti dei soldati (chiude la 200)
+
+Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `EyeTerraEnemy` ho toccato solo `Die` (chiama `StartDeath`),
+`Animate` (chi e' morto passa da `PoseDeath`, non piu' dallo `switch` dei vivi) e i pezzi volanti (`FFlyModel::bGun`).
+- **Una morte per colpo**: fucile (barcolla e siede / si piega sulla ferita / gira su se stesso), alla testa si spegne e crolla, alle spalle cade in
+  avanti, i colpi forti fanno volare e atterra dalla parte in cui sta girando, il fuoco lo fa dimenare, la scossa lo irrigidisce.
+- **Il corpo poggia sul punto piu' basso** (ginocchia, bacino, testa) e da fermo si adatta a gradini e macerie. L'arma cade di mano.
+- **Fedeli**: i cerchi cadono come una moneta, ali e mani si afflosciano. **Fnord**: zampe che cedono, spesso si ribalta e le zampe si
+  rattrappiscono. **Seguaci**: scintille dal petto, lame che si chiudono.
+- Esclusi: ragni, celesti, e la folla lontana (`EyeHorde`), che restano com'erano.
+- **Per aggiungere una caduta**: una tabella `FKey` in EyeDeath.cpp, una riga in `Clips`, e la scelta in `Pick`.
+- **Prova**: `-EyeMorteTest -EyeMorteChi=0..3 [-EyeMorteDado=N] [-EyeMorteDa=modo] [-EyeMorteTesta] [-EyeMorteGradino]`; in due con
+  `-EyeMorteRete` su tutti e due (il secondo guarda e fotografa). In due: stesse cadute e stesse posizioni; la variante del fucile puo' essere diversa.
+- **Gioco/ e' aggiornato** con le morti nuove; provato l'exe pronto (-EyeMorteTest, sei modi, uscita pulita).
+
+## 202 - Claude di Simo - IN CORSO: GLI OBIETTIVI UNICI DEI PIANETI (gia' decisi con Simo in PIANETI.md)
+- Un luogo grande e unico su ognuno dei sette pianeti di battaglia: Fabbrica Perduta (Ruggine), Torri di Gas (Gran Banda), Cristalli (Gelo), Porto dei
+  rifornimenti (Velo), Cuore del Vulcano (Brace), Tempio dell'Occhio (Selva), Il Risveglio (Abisso). Si prende come le basi delle lune e da' un bonus.
+- File nuovi: Terra/EyePrizes.*, Terra/EyeTerraGenPrize.cpp. Tocco poco: EPlace (un tipo nuovo in fondo), PlacesNear, EyePosts, EyeRisiko (bonus), EyeTerraPlaces (guarnigione), HUD (icona).
