@@ -13,6 +13,8 @@
 
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Net/EyeNet.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -121,70 +123,96 @@ void EyeImpactTest(AEyeSurvivor* Me, float Dt)
 	default: break;
 	}
 }
-
-// (Claude di Simo) -EyeMorteTest: un soldato per fazione visto di fianco, ucciso in quattro modi (fucile al petto, colpo leggero, pompa, alle
-// spalle); foto in sequenza Morte_<modo>_<istante>.png, per vedere come cadono.
+// (Claude di Simo) -EyeMorteTest [-EyeMorteChi=0 Seguaci, 1 Fedeli, 2 Fnord, 3 bandito] [-EyeMorteDado=variante]: un soldato visto di fianco,
+// ucciso in sei modi (fucile al petto, leggero, pallettoni, fucile alle spalle, fuoco, scossa); la telecamera lo segue; foto Morte<chi>_<modo>_<istante>.
 void EyeDeathTest(AEyeSurvivor* Me, float Dt)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Me);
 	AEyeTerraDirector* D = AEyeTerraDirector::Get(Me);
 	if (!W || !D || !Me->IsReady()) { return; }
 	static float T = 0.f;
-	static int32 Step = 0, Way = 0, Shot = 0;
-	static FVector At;
-	static TWeakObjectPtr<AEyeTerraEnemy> E[3];
-	static const uint8 Hits[4] = { EyeImpact::Rifle, EyeImpact::Light, EyeImpact::Buckshot, EyeImpact::Rifle };
-	static const float When[5] = { 0.02f, 0.2f, 0.45f, 0.9f, 2.6f };
+	static int32 Step = 0, Shot = 0, First = 0;
+	static int32 Way = [] { int32 N = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeMorteDa="), N); First = N; return N; }();   // da quale modo cominciare
+	static FVector At, Look;
+	static TWeakObjectPtr<AEyeTerraEnemy> E;
+	static const int32 Who = [] { int32 N = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeMorteChi="), N); return N; }();
+	static const uint8 Hits[6] = { EyeImpact::Rifle, EyeImpact::Light, EyeImpact::Buckshot, EyeImpact::Rifle, EyeImpact::Fire, EyeImpact::Shock };
+	static const float When[6] = { 0.08f, 0.35f, 0.7f, 1.05f, 1.45f, 2.8f };
+	static const bool bNet = FParse::Param(FCommandLine::Get(), TEXT("EyeMorteRete"));   // in due: il secondo giocatore guarda e fotografa (MorteR...)
+	if (bNet && !Me->IsLocallyControlled()) { return; }
+	const bool bWatch = EyeNet::IsClient(Me);
 	Me->bGodMode = true;
 	T += Dt;
+	auto Film = [&]
+	{
+		if (E.IsValid()) { Look = E->GetActorLocation(); }
+		FVector Eye = Look + FVector(60.f, -430.f, 0.f);
+		Eye.Z = FMath::Max(W->GroundNear(Eye, 100.f), (float)At.Z) + 5.f;
+		Me->Teleport(Eye);
+		const FRotator V = (Look + FVector(60.f, 0.f, 55.f) - Eye - FVector(0.f, 0.f, 165.f)).Rotation();
+		Me->SetView(V.Yaw, V.Pitch);
+	};
 	if (Step == 0)
 	{
 		if (T < 8.f) { return; }
 		At = FVector(EyeTerra::PlanetCenterX(0) - 60000.0, 42000.0, 0.0);
 		At.Z = W->GroundZ(At);
-		Me->Teleport(At + FVector(150.f, -850.f, 60.f));
-		T = 0.f; Step = 1;
+		Look = At;
+		Me->Teleport(At + FVector(0.f, -430.f, 60.f));
+		T = 0.f; Step = bWatch ? 5 : 1;
+	}
+	else if (Step == 5)
+	{
+		if (!E.IsValid())
+		{
+			for (TActorIterator<AEyeTerraEnemy> It(Me->GetWorld()); It; ++It) { if (!It->IsDead() && FVector::Dist2D(It->GetActorLocation(), At) < 700.0 && It->DebugTorso()) { E = *It; Shot = 0; break; } }
+			if (E.IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: vedo il soldato %d"), Way); } else { return; }
+		}
+		Film();
+		if (Shot < 6 && E->IsDead() && E->GetCorpseAge() >= When[Shot])
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("MorteR%d_%d_%d.png"), Who, Way, Shot), false, false);
+			if (++Shot == 6) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: qui %d %s"), Way, *E->DeathInfo()); ++Way; }
+		}
 	}
 	else if (Step == 1)
 	{
-		if (T < (Way ? 0.3f : 14.f)) { return; }
-		if (!W->IsGeneratedAt(At)) { return; }
-		for (int32 i = 0; i < 3; ++i)
-		{
-			FVector P = At + FVector((i - 1) * 420.0, 0.0, 0.0);
-			P.Z = W->GroundZ(P) + 4.f;
-			E[i] = D->SpawnEnemy(EEyeEnemyKind::Bandit, P);
-			if (E[i].IsValid()) { E[i]->MakeSoldier(i, false); E[i]->SetPost(P, 180.f, false); E[i]->SetActorRotation(FRotator(0.f, 180.f, 0.f)); }
-		}
+		TArray<AEyeSurvivor*> All;
+		if (bNet) { EyeNet::Survivors(Me, All); if (All.Num() < 2) { T = 0.f; return; } }
+		if (T < (Way != First ? 0.1f : (bNet ? 24.f : 13.f)) || !W->IsGeneratedAt(At)) { return; }
+		FVector P = At + FVector(0.0, (Way % 3) * 220.0, 0.0);
+		P.Z = W->GroundNear(P, 200.f) + 2.f;
+		E = D->SpawnEnemy(EEyeEnemyKind::Bandit, P);
+		if (E.IsValid()) { if (Who < 3) { E->MakeSoldier(Who, false); } E->SetPost(P, 180.f, false); E->SetActorRotation(FRotator(0.f, 180.f, 0.f)); }
 		T = 0.f; Step = 2;
 	}
 	else if (Step == 2)
 	{
-		FVector Eye = At + FVector(150.f, -850.f, 0.f);
-		Eye.Z = W->GroundZ(Eye) + 10.f;
-		Me->Teleport(Eye);
-		Me->SetView(90.f, -6.f);
-		if (T < 0.7f) { return; }
+		Film();
+		if (T < (bNet ? 2.f : 0.35f)) { return; }
 		const FVector Dir = Way == 3 ? -FVector::ForwardVector : FVector::ForwardVector;
-		for (auto& X : E)
+		if (AEyeTerraEnemy* N = E.Get())
 		{
-			AEyeTerraEnemy* N = X.Get();
-			if (!N) { continue; }
-			N->SetActorRotation(FRotator(0.f, 180.f, 0.f));
 			FHitResult H;
 			H.ImpactPoint = N->GetCenter();
-			H.Component = N->DebugTorso();
+			// -EyeMorteTesta: alla testa; -EyeMorteGradino: un gradino dove finira' la testa
+			static const bool bHead = FParse::Param(FCommandLine::Get(), TEXT("EyeMorteTesta")), bStep = FParse::Param(FCommandLine::Get(), TEXT("EyeMorteGradino"));
+			H.Component = bHead ? N->DebugHead() : N->DebugTorso();
+			if (bStep) { for (int32 x = 4; x <= 7; ++x) { for (int32 y = -2; y <= 1; ++y) { W->SetVoxel(AEyeVoxelWorld::ToVoxel(N->GetActorLocation() + FVector(x * 50.0, y * 50.0, 25.0)), EyeTerra::Dirt); } } }
 			EyeImpact::FScope Blow(Hits[Way], 1.f, Dir);
-			for (int32 k = 0; k < 8 && !N->IsDead(); ++k) { N->TakeDamage(60.f, FPointDamageEvent(60.f, H, Dir, nullptr), nullptr, Me); }
+			for (int32 k = 0; k < 12 && !N->IsDead(); ++k) { N->TakeDamage(40.f, FPointDamageEvent(40.f, H, Dir, nullptr), nullptr, Me); }
 		}
 		T = 0.f; Shot = 0; Step = 3;
 	}
 	else if (Step == 3)
 	{
-		if (Shot < 5 && T >= When[Shot]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Morte_%d_%d.png"), Way, Shot), false, false); ++Shot; }
-		if (T < 3.f) { return; }
-		for (auto& X : E) { if (X.IsValid()) { X->Destroy(); } }
+		Film();
+		if (Shot < 6 && E.IsValid() && E->GetCorpseAge() >= When[Shot]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Morte%d_%d_%d.png"), Who, Way, Shot), false, false); ++Shot; }
+		if (T < 12.f && Shot < 6) { return; }
+		if (Shot == 6) { ++Shot; T = bNet ? 11.f : 11.7f; if (E.IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: qui %d %s"), Way, *E->DeathInfo()); } return; }
+		if (T < 12.f) { return; }
+		if (E.IsValid()) { E->Destroy(); }
 		T = 0.f; Step = 1;
-		if (++Way >= 4) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: fine")); FPlatformMisc::RequestExit(false); Step = 9; }
+		if (++Way >= 6) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: fine")); FPlatformMisc::RequestExit(false); Step = 9; }
 	}
 }

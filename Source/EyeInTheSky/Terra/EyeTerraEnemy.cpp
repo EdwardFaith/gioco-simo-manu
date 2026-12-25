@@ -951,6 +951,7 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		Bounces = 0;
 		DeckVel = Vel;
 	}
+	StartDeath(Style);
 	UEyeSfx* S = UEyeSfx::Get(this);
 	if (S)
 	{
@@ -2155,7 +2156,8 @@ void AEyeTerraEnemy::Animate(float Dt)
 	const uint8 DeadMark = bDead ? EyeImpact::Style(DeadHit).Mark : (uint8)EyeImpact::MNone;
 	const float Jerk = DeadMark == EyeImpact::MShock ? FMath::Clamp(1.8f - DeadTime, 0.f, 1.f) : (DeadMark == EyeImpact::MSwarm ? 0.6f * FMath::Clamp(3.2f - DeadTime, 0.f, 1.f) : 0.f);
 	const float Trail = (FallSign > 0.f ? 1.f : -0.8f) * AirBlend;
-	switch (Kind)
+	if (bDead && Death.bOn) { PoseDeath(Dt); }   // (Claude di Simo) ogni colpo ha la sua morte: Terra/EyeDeath.cpp
+	else switch (Kind)
 	{
 	case EEyeEnemyKind::Spider:
 	{
@@ -2405,7 +2407,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	if (!HasAuthority())
 	{
 		EyePose::FOnce Once(RootComponent);
-		if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
+		if (bModelBody || FlyModels.Num() > 0) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 		TickRemote(FMath::Min(DeltaSeconds, 0.1f));
 		return;
 	}
@@ -2413,7 +2415,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
     {
         const float Frame=FMath::Min(DeltaSeconds,.05f);
         EyePose::FOnce Once(RootComponent);
-        if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
+        if (bModelBody || FlyModels.Num() > 0) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
         if (bDead)
         {
             DeadTime+=Frame;
@@ -2538,7 +2540,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	if (bDead)
 	{
 		EyePose::FOnce Once(RootComponent);
-		if (bModelBody) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
+		if (bModelBody || FlyModels.Num() > 0) { TickModelBody(FMath::Min(DeltaSeconds, 0.1f)); }
 		DeadTime += Dt;
 		WishDir = FVector::ZeroVector;
 		if (IsCelestial())
@@ -3834,17 +3836,18 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 		USceneComponent* C = M.C.Get();
 		if (!C) { FlyModels.RemoveAtSwap(i); continue; }
 		M.Time += Dt;
-		if (M.Time > 20.f) { C->DestroyComponent(); FlyModels.RemoveAtSwap(i); continue; }
+		if (M.Time > 20.f) { if (M.bGun) { C->SetVisibility(false, true); } else { C->DestroyComponent(); } FlyModels.RemoveAtSwap(i); continue; }   // l'arma si nasconde: il corpo la conta ancora fra i suoi pezzi
 		if (M.Vel.IsNearlyZero()) { continue; }
-		M.Vel.Z -= 980.f * Dt;
+		M.Vel.Z -= EyeTerra::GravityAt(C->GetComponentLocation().X) * Dt;
 		const FVector From = C->GetComponentLocation(), To = From + M.Vel * Dt;
 		FHitResult H;
 		if (GetWorld()->LineTraceSingleByChannel(H, From, To - FVector(0, 0, 6.f), ECC_Visibility, FCollisionQueryParams(NAME_None, false, this)))
 		{
 			C->SetWorldLocation(H.ImpactPoint + FVector(0, 0, 4.f));
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { if (Kind == EEyeEnemyKind::Spider) { FX->Sparks(H.ImpactPoint, FVector(0, 0, 1), 6, FLinearColor(0.45f, 1.f, 0.4f), 400.f); } else { FX->Blood(H.ImpactPoint, FVector(0, 0, 1), 8, 200.f, 0.5f); } }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { if (M.bGun) { FX->Sparks(H.ImpactPoint, FVector(0, 0, 1), 3, FLinearColor(1.f, 0.7f, 0.3f), 260.f); } else if (Kind == EEyeEnemyKind::Spider) { FX->Sparks(H.ImpactPoint, FVector(0, 0, 1), 6, FLinearColor(0.45f, 1.f, 0.4f), 400.f); } else { FX->Blood(H.ImpactPoint, FVector(0, 0, 1), 8, 200.f, 0.5f); } }
 			M.Vel = M.Vel.Size() > 300.f ? FVector(M.Vel.X * 0.3f, M.Vel.Y * 0.3f, -M.Vel.Z * 0.25f) : FVector::ZeroVector;
 			M.Spin *= 0.4f;
+			if (M.bGun && M.Vel.IsZero()) { C->SetWorldRotation(FRotator(0.f, C->GetComponentRotation().Yaw, 90.f)); }   // l'arma resta coricata
 			continue;
 		}
 		C->SetWorldLocation(To);

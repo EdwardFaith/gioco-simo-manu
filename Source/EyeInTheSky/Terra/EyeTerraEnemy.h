@@ -119,6 +119,7 @@ public:
 	bool IsDead() const { return bDead; }
 	/** (Claude di Simo) per le prove: dove sta il pezzo grosso, se e' in aria. */
 	UPrimitiveComponent* DebugTorso() const { return GetPartMesh(Torso); }
+	UPrimitiveComponent* DebugHead() const { return GetPartMesh(Head); }
 	bool IsFlyingBody() const { return bDead && !MoveState.bGround; }
 	bool IsDown() const { return !bDead && DownTime > 0.f; }
 	/** Ostile al giocatore di QUESTO computer (adesso). */
@@ -198,6 +199,7 @@ public:
 	void ThrowGrenade(const FVector& At);
 
 	float GetCorpseAge() const { return bDead ? DeadTime : 0.f; }
+	FString DeathInfo() const;   // (prova) com'e' caduto
 
 private:
 	// --- Costruzione del corpo ---
@@ -227,7 +229,7 @@ private:
 	UStaticMeshComponent* ModelOn(int32 PartIdx, const TCHAR* Name, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator, float Scale = 1.f);
 	void FlingModels(int32 PartIdx, const FVector& Dir, float Force);
 	bool bModelBody = false;
-	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; };
+	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; bool bGun = false; };
 	TArray<FFlyModel> FlyModels;
 	TArray<TWeakObjectPtr<USceneComponent>> ModelRings, ModelWings, ModelLegs, ModelHaloArms;
 	void ApplySkullLook();
@@ -395,6 +397,19 @@ private:
 	void SetFall(const FVector& Dir);
 	void DeadFx(float Dt);
 	float FallAngle = 0.f;
+	// (Claude di Simo) LE MORTI (Terra/EyeDeath.cpp)
+	struct FDeathPose
+	{
+		bool bOn = false, bFly = false, bLanded = false, bSlam = false;
+		uint8 Clip = 0, Dice = 0;
+		float T = 0.f, Pitch = 0.f, LandPitch = 0.f, Z = 0.f, LookT = 0.f, WantHead = 0.f, WantFeet = 0.f, GHead = 0.f, GFeet = 0.f;
+		FVector BodyAt = FVector::ZeroVector;
+		FQuat BodyRot = FQuat::Identity;
+		TArray<FQuat> Was, RingWas;   // le giunture di quando era vivo
+	} Death;
+	void StartDeath(int32 Style);
+	void PoseDeath(float Dt);
+	void DropGun();
 	FVector FallDir = FVector::ForwardVector;
 	FVector Home = FVector::ZeroVector;
 	FVector WanderTarget = FVector::ZeroVector;
