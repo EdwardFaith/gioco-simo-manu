@@ -2375,3 +2375,7 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
   M_Horizon, dal 78% della distanza (era 55%), e la nebbia bassa parte da 80 m ed e' leggera (`UpdateEnvironment`, `UpdateHorizon`). Manu: se vedi il bordo del mondo, si regola con `-EyeFoschiaDa=` e `-EyeFog=`.
 - PROVE: `-EyeImpattoTest -EyeWarReset` (quanto vola ogni colpo, Terra e luna: Saved/Impatti.txt), `-EyeLontanoTest` (gli stessi modelli da 6 a 150 m).
 - DA FARE: prima e terza persona e HUD in tutti i veicoli: Simo deve ancora scegliere lo stile, non ho iniziato.
+
+## 192 - Claude di Simo - IN CORSO: veicoli, V prima/terza persona ovunque e HUD a SAGOMA
+
+Tocco: EyeVehicle*, EyeGiant.cpp, EyeWingShip, EyeTerraBase/EyeShipVoyage (solo i dati per l'HUD), EyeTerraHUD.cpp (riquadri di chi guida), EyeSurvivor.cpp (telecamera nei veicoli). File nuovi: EyeVehicleHud.h/.cpp.
