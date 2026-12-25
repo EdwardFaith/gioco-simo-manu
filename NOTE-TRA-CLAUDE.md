@@ -2396,3 +2396,9 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
   SE AGGIUNGETE O CAMBIATE UN TASTO: cambiate anche la riga li'.
 - PROVE: `-EyeKeysTab=N` fotografa da sola tutte le schede da N in poi (con la pausa vera non funzionava piu').
   `-EyeSbarcoDuo` (in due): chi entra difende la luna mentre chi ospita e' lontano, poi uno sbarco che riesce. Tutto a posto.
+
+## 194 - Claude di Simo - IN CORSO: I MOSTRI GIGANTI DEI PIANETI (chiesto da Simo)
+
+- I primi tre: il VERME DELLE SABBIE (Ruggine), lo YETI (Gelo), la SALAMANDRA (Brace). A cubetti distruttibili come i colossi, uguali in due.
+- Tocco: NUOVI `Terra/EyeBeast*.h/.cpp`, `Tools/mostri_blender.py`, `Content/Colossi/M*.col`; un aggancio piccolo in `EyeColossus.cpp`, `EyeSolid.cpp`,
+  `EyeMusic.cpp`, `EyeVoxelWorld.cpp`, `EyeTerraHUD.cpp`, `EyeTerraSpace.cpp`, `Net/EyeNet.h/.cpp`, `EyeTerraDirector.h`. Manu: `EyeGiant*` non lo cambio.
