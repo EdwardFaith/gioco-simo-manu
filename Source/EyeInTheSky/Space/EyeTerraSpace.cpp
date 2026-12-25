@@ -1262,6 +1262,11 @@ void AEyeTerraSpace::FireOneCannon(AEyeTerraBase* Base, int32 i, const FVector& 
 	}
 }
 
+float AEyeTerraSpace::GetBroadside01(int32 SideSign) const
+{
+	return FMath::Clamp(1.f - ((SideSign > 0 ? ReadyRight : ReadyLeft) - Time) / ReloadTime, 0.f, 1.f);
+}
+
 void AEyeTerraSpace::FireHomeBroadside(int32 SideSign)
 {
 	AEyeTerraBase* Base = AEyeTerraBase::Get(this);

@@ -210,6 +210,8 @@ public:
 	}
 	float GetSpread() const { return CurrentSpread; }
 	FVector GetEye() const;
+	/** (Claude di Simo) l'altezza degli occhi dai piedi (senza la telecamera da fuori). */
+	float GetEyeHeight() const { return EyeHeight; }
 	FRotator GetView() const { return FRotator(Pitch, Yaw, 0.f); }
 	/** (Claude di Simo) dove guarda davvero: il mio sguardo, o quello che arriva dalla rete per gli altri giocatori. */
 	FRotator GetAnyView() const { return bRemote ? FRotator(Pose.Pitch, Pose.Yaw, 0.f) : GetView(); }
@@ -395,6 +397,7 @@ public:
 	/** (Claude di Simo) prove: la telecamera messa a mano (ogni fotogramma), per fotografare la cabina e il pilota. */
 	/** (Claude di Simo) la cabina di un gigante o di una corazzata: gli occhi li' (o da fuori, bExternal), senza arma in mano. */
 	void SetSeatCam(bool bOn, const FVector& At = FVector::ZeroVector, bool bExternal = false, const FRotator& Rot = FRotator::ZeroRotator) { bSeatCam = bOn; SeatCamAt = At; bSeatCamExternal = bExternal; SeatCamRot = Rot; }
+	bool bRideCam = false;   // (Claude di Simo) la terza persona nei veicoli (Terra/EyeVehicle::ChaseEye)
 	bool bSeatCam = false;
 	bool bSeatCamExternal = false;
 	bool bSeatCamHid = false;

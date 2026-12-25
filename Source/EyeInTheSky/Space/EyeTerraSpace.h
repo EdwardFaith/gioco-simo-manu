@@ -52,6 +52,8 @@ public:
 
 	/** Lo spazio di questa mappa (lo crea la prima volta, solo nella mappa di Terra). */
 	static AEyeTerraSpace* Get(const UObject* Ctx);
+	/** La ricarica delle bordate della nave-casa: 0 appena sparato, 1 pronte. */
+	float GetBroadside01(int32 SideSign) const;
 
 	/** 0 = cielo, 1 = spazio: dalla quota della camera. */
 	static float SpaceAlpha(const UObject* Ctx);

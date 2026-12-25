@@ -2376,6 +2376,14 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - PROVE: `-EyeImpattoTest -EyeWarReset` (quanto vola ogni colpo, Terra e luna: Saved/Impatti.txt), `-EyeLontanoTest` (gli stessi modelli da 6 a 150 m).
 - DA FARE: prima e terza persona e HUD in tutti i veicoli: Simo deve ancora scegliere lo stile, non ho iniziato.
 
-## 192 - Claude di Simo - IN CORSO: veicoli, V prima/terza persona ovunque e HUD a SAGOMA
+## 192 - Claude di Simo - FATTO (su main): V PRIMA/TERZA PERSONA IN OGNI VEICOLO E HUD A SAGOMA (chiesto da Simo)
 
-Tocco: EyeVehicle*, EyeGiant.cpp, EyeWingShip, EyeTerraBase/EyeShipVoyage (solo i dati per l'HUD), EyeTerraHUD.cpp (riquadri di chi guida), EyeSurvivor.cpp (telecamera nei veicoli). File nuovi: EyeVehicleHud.h/.cpp.
+- V cambia vista in jeep, auto, carro, gundam, cannoniera, colosso (navetta e nave-casa l'avevano gia'); vale anche per passeggeri e cannoniere.
+  La scelta si ricorda per tipo di mezzo (`AEyeVehicle::GThird`). Telecamera: `ChaseEye`; il corpo resta al posto, si muove solo la vista (`SetSeatCam`, `bRideCam`).
+  Il gundam adesso ha la vera vista dalla testa. Carro e gundam sparano dove c'e' il mirino anche da fuori (`AimDir`).
+- HUD (Terra/EyeVehicleHud.h/.cpp, `AEyeTerraHUD::DrawRide`): in basso a sinistra la sagoma con i danni per parte, l'arma che spara accesa, velocita', quota;
+  scudo ad anello ed energia per le navi; a destra le armi con tasto e ricarica. Via i testi e le barre in basso al centro per chi guida; i tasti solo i primi 8 s o con ALT GR.
+  Un mezzo nuovo: scrivi la sua `FillRide(FEyeRideInfo&)` e chiamala in `DrawRide`.
+- I danni per zona (`AddZone`) servono solo al disegno: la vita del mezzo resta una. In rete chi entra li vede divisi fra tutte le zone.
+- Il compagno (Veggente, Serafino, ragno) non si vede mentre guidi da fuori: copriva la telecamera.
+- PROVE: `-EyeMezziTest=1` (jeep, auto, carro), `-EyeMezziTest=2` (gundam, cannoniera, colosso), con `-EyeWarReset`.

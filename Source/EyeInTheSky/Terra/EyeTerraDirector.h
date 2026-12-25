@@ -338,6 +338,10 @@ private:
 	bool PowerButton(int32 Pw, float X, float Y, float W, float H, const FString& Label, bool bEnabled);
 	void DrawGame(class AEyeSurvivor* P);
 	void DrawSpiderMenu(class AEyeSurvivor* P);
+	/** (Claude di Simo) il mezzo che guidi: la SAGOMA coi danni, le armi, i tasti (Terra/EyeVehicleHud.cpp). Vero = ne guidi uno. */
+	bool DrawRide(class AEyeSurvivor* P);
+	const AActor* RideOf = nullptr;   // solo per confronto
+	float RideSince = 0.f;
 	void DrawTradeMenu(class AEyeSurvivor* P);
 	void DrawMap(class AEyeSurvivor* P);
 	/** (Claude di Simo) Il quadro di comando di una luna e l'allarme quando cade (Terra/EyeMoonHUD.cpp). */

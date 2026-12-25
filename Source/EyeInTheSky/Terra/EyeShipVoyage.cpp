@@ -451,6 +451,7 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 		return;
 	}
 	HelmGunReady = 0.32f;
+	HelmShotAt = GetWorld()->GetTimeSeconds();
 	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
 	const FVector Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
 	// dove punta il mirino: il primo blocco (o lontano lontano)

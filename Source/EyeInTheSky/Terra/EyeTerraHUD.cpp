@@ -1205,7 +1205,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	// i 4 poteri in righe alte con il tasto disegnato, il potere in mano evidenziato
 	const AEyeTerraBase* HomeB = AEyeTerraBase::Get(this);
 	const bool bHomePilot = HomeB && HomeB->IsFlying() && HomeB->GetPilot() == P;
-	if (!P->GetDriving() && !bHomePilot && !AEyeWingShip::PilotedBy(P))
+	if (!P->GetDriving() && !P->IsTankGunner() && !AEyeGiant::PilotedBy(this, P) && !bHomePilot && !AEyeWingShip::PilotedBy(P))
 	{
 		const float RX = SW - 40.f * U;   // il bordo destro di tutto il blocco
 		// l'arma: il nome, poi i colpi grandi con il proiettile, poi le granate
@@ -1322,17 +1322,14 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	// Al volante: tachimetro e comandi; il mirino solo sul carro (il cannone)
-	const AEyeVehicle* Veh = P->GetDriving();
+	const AEyeVehicle* Veh = P->GetDriving() ? P->GetDriving() : (P->IsTankGunner() ? P->GetPassengerOf() : nullptr);
+	const bool bRide = DrawRide(P);   // (Claude di Simo) la sagoma del mezzo, le sue armi, i tasti
 	if (Veh)
 	{
 		const bool bTank = Veh->GetKind() == EEyeVehicleKind::Tank;
-		// (Claude di Simo) HUD RIFATTO: i comandi con i tasti disegnati, sotto; sopra velocita' e blindatura con lo scudo
-		const FString L1 = FString::Printf(TEXT("%s   %d km/h"), Veh->GetKindName(), FMath::RoundToInt(Veh->GetSpeedKmh()));
-		Text(L1, SW * 0.5f, SH - 100.f * U, CBone, 0.8f * U, true);
 		if (Veh->IsGunship())
 		{
-			// (Claude di Simo) la cannoniera: comandi, mirino, quello che e' saltato
-			KeyHints({ { TEXT("SPAZIO"), TEXT("SU") }, { TEXT("CTRL"), TEXT("GIU'") }, { TEXT("W/S A/D"), TEXT("VOLA E GIRA") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("CLIC"), TEXT("MITRAGLIERA") }, { TEXT("DESTRO"), TEXT("RAZZI") }, { TEXT("V"), TEXT("CABINA") }, { TEXT("F"), TEXT("SCENDI (A TERRA)") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U);
+			// (Claude di Simo) la cannoniera: il mirino (il resto lo dice la sagoma)
 			const float CX = SW * 0.5f, CY = SH * 0.5f;
 			const FLinearColor C = EyeConquest::SideColor(Veh->GetMechFaction()).CopyWithNewOpacity(0.95f);
 			for (const float Sg : { -1.f, 1.f })
@@ -1341,32 +1338,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawLine(CX + Sg * 34.f * U, CY - 14.f * U, CX + Sg * 34.f * U, CY + 14.f * U, C, 2.f);
 			}
 			DrawRect(C, CX - 1.5f, CY - 1.5f, 3.f, 3.f);
-			FString Lost;
-			if (!Veh->GunPart(1)) { Lost += TEXT("MITRAGLIERA  "); }
-			if (!Veh->GunPart(2) && !Veh->GunPart(3)) { Lost += TEXT("RAZZI  "); }
-			if (!Veh->GunPart(4)) { Lost += TEXT("MOTORE SINISTRO  "); }
-			if (!Veh->GunPart(5)) { Lost += TEXT("MOTORE DESTRO  "); }
-			if (!Lost.IsEmpty()) { Text(TEXT("SALTATO: ") + Lost, SW * 0.5f, SH - 160.f * U, FLinearColor(0.95f, 0.25f, 0.15f), 0.6f * U, true); }
 		}
-		else if (!PlayerOwner || !PlayerOwner->IsInputKeyDown(EKeys::RightAlt))
-		{
-			// (Astra) solo l'essenziale; tutti i comandi tenendo ALT GR
-			if (Veh->IsMech() || bTank) { KeyHints({ { TEXT("CLIC"), TEXT("FUOCO") }, { TEXT("F"), TEXT("SCENDI") }, { TEXT("ALT GR"), TEXT("COMANDI") } }, SW * 0.5f, SH - 52.f * U, 0.52f * U); }
-			else { KeyHints({ { TEXT("SPAZIO"), TEXT("FRENO") }, { TEXT("F"), TEXT("SCENDI") }, { TEXT("ALT GR"), TEXT("COMANDI") } }, SW * 0.5f, SH - 52.f * U, 0.52f * U); }
-		}
-		else if (Veh->IsMech()) { KeyHints({ { TEXT("W/S"), TEXT("CAMMINA") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("MOUSE"), TEXT("BUSTO E MIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("SPAZIO"), TEXT("SALTO A REAZIONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }   // (Claude di Manu) il gundam
-		else if (bTank) { KeyHints({ { TEXT("W/S"), TEXT("AVANTI/INDIETRO") }, { TEXT("A/D"), TEXT("GIRA") }, { TEXT("CLIC"), TEXT("CANNONE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
-		else { KeyHints({ { TEXT("W/S"), TEXT("GAS/FRENO") }, { TEXT("A/D"), TEXT("STERZA") }, { TEXT("SPAZIO"), TEXT("FRENO A MANO") }, { TEXT("SHIFT"), TEXT("SPINGE") }, { TEXT("F"), TEXT("SCENDI") } }, SW * 0.5f, SH - 52.f * U, 0.5f * U); }
-		{
-			// la vita del veicolo (blindatura): verde, gialla, rossa
-			const float H = Veh->GetHealth01();
-			const float BW = 260.f * U, BH = 10.f * U, BX = SW * 0.5f - BW * 0.5f + 16.f * U, BY = SH - 130.f * U;
-			const FLinearColor HC = H > 0.6f ? FLinearColor(0.35f, 0.85f, 0.4f) : (H > 0.3f ? FLinearColor(0.95f, 0.75f, 0.2f) : FLinearColor(0.95f, 0.2f, 0.15f));
-			DrawIco(this, EIco::Shield, BX - 32.f * U, BY - 6.f * U, 22.f * U, HC);
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), BX - 2.f, BY - 2.f, BW + 4.f, BH + 4.f);
-			DrawRect(HC, BX, BY, BW * H, BH);
-		}
-		if (bTank)
+		if (bTank || Veh->IsMech())
 		{
 			const float CX = SW * 0.5f, CY = SH * 0.5f;
 			const FLinearColor C(1.f, 0.6f, 0.2f, 0.9f);
@@ -1464,7 +1437,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		float Sh = -1.f, Hu = -1.f;
 		if (BarW && BarMe && AEyeWingShip::PilotedBy(BarMe) == BarW) { Sh = BarW->GetShield(); Hu = BarW->GetHull(); }
 		else if (BarB && BarB->IsFlying() && !BarB->IsWrecking()) { Sh = BarB->GetShipShield(); Hu = BarB->GetShipHull(); }
-		if (Hu >= 0.f)
+		if (Hu >= 0.f && !bRide)
 		{
 			// (Claude di Simo) HUD RIFATTO: lo scudo e la nave disegnati a sinistra, il numero a destra
 			const float BW = 360.f * U, BX = SW * 0.5f - BW * 0.5f;
@@ -1489,8 +1462,10 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			: FString::Printf(TEXT("NAVE-CASA   QUOTA %d m   %d km/h   SCAFO %d%%   MOTORI %d%%   %s"), FMath::RoundToInt(SB->GetShipAltitude() / 100.f), FMath::RoundToInt(SB->GetShipSpeed() * 0.036f), Hull, FMath::RoundToInt(SB->GetEngineHealth() * 100.f), SB->IsLanding() ? TEXT("ATTERRAGGIO") : (SB->IsAutopilot() ? TEXT("AUTOPILOTA") : (SB->IsHyper() ? TEXT("IPERVELOCITA'") : TEXT("MANUALE"))));
 		const FLinearColor C1 = (SB->IsWrecking() || Hull < 25) ? FLinearColor(1.f, 0.15f, 0.1f) : (SB->IsAutopilot() ? CBone : FLinearColor(1.f, 0.55f, 0.2f));
 		// (Claude di Simo) HUD RIFATTO: lo stato su una riga, sotto i comandi con i tasti disegnati (prima una riga lunghissima)
-		Text(L1, SW * 0.5f, SH - 122.f * U, C1, 0.65f * U, true);
-		if (SB->IsPiloting())
+		const bool bMine = SB->GetPilot() == P;   // chi guida ha la sagoma
+		if (!bMine) { Text(L1, SW * 0.5f, SH - 122.f * U, C1, 0.65f * U, true); }
+		if (bMine) {}
+		else if (SB->IsPiloting())
 		{
 			if (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt))
 			{
@@ -1507,6 +1482,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			KeyHints({ { TEXT("F"), TEXT("IN PLANCIA: GUIDA") }, { TEXT("F"), TEXT("AI FIANCHI: CANNONI") }, { TEXT("P"), TEXT("AUTOPILOTA") } }, SW * 0.5f, SH - 50.f * U, 0.48f * U);
 		}
 		// l'energia stellare raccolta dalle vele
+		if (!bMine)
+		{
 		const FLinearColor EC(1.f, 0.8f, 0.35f);
 		const float BW = 360.f * U, BX = SW * 0.5f - BW * 0.5f, BY = SH - 158.f * U;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, BY, BW, 12.f * U);
@@ -1519,6 +1496,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			const float Lt = SB->GetSailLight();
 			Text(Lt > 1.25f ? TEXT("VELE IN PIENA LUCE") : Lt > 0.3f ? TEXT("VELE ALLA LUCE") : TEXT("VELE IN OMBRA: CERCA L'OCCHIO"), BX + BW + 52.f * U, BY - 5.f * U, Lt > 0.3f ? EC : FLinearColor(0.55f, 0.65f, 0.85f), 0.45f * U);
+		}
 		}
 		// il salto: la carica (J tenuto) e il tunnel
 		if (SB->GetWarpCharge() > 0.f || SB->IsWarping())
@@ -1702,6 +1680,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(Acc, SW * 0.5f - 1.f * U, SH * 0.5f - 10.f * U, 2.f * U, 20.f * U);
 	}
 	// la classe: l'abilita' (V) e il jetpack
+	if (!bRide)
 	{
 		const EyeClass::FInfo& CI = EyeClass::Get(P->GetClass());
 		const float X = 40.f * U, Y = SH - 245.f * U;
@@ -1739,7 +1718,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
 	const bool bShowExtra=PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt);
-	if (!Veh && !bHomePilot)
+	if (!bHomePilot && (!bRide || AEyeWingShip::PilotedBy(P)))
 	{
 		const float RowY=SH-47.f*U;
 		if (const AEyeWingShip* Shuttle=AEyeWingShip::PilotedBy(P))
@@ -1757,9 +1736,9 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				if (Shuttle->IsDeckBusy()) { KeyHints({ { TEXT("X"),TEXT("ANNULLA L'ATTERRAGGIO") } },SW*.5f,RowY,.52f*U); }
 				else { KeyHints({ { TEXT("F"),Friend ? TEXT("ATTERRA SULLA PISTA") : TEXT("ATTERRA E ABBORDA") }, { TEXT("X"),TEXT("FRENA") } },SW*.5f,RowY,.58f*U); }
 			}
-			else if (!Battle || Battle->LocalThreats==0)
+			else if ((!Battle || Battle->LocalThreats==0) && GetWorld()->GetTimeSeconds() - RideSince < 8.f)
 			{
-				KeyHints({ { TEXT("CLIC"),TEXT("FUOCO") }, { TEXT("L"),TEXT("ATTERRA") }, { TEXT("B"),TEXT("BATTAGLIE") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.49f*U);
+				KeyHints({ { TEXT("V"),TEXT("CAMBIA VISTA") }, { TEXT("L"),TEXT("ATTERRA") }, { TEXT("B"),TEXT("BATTAGLIE") }, { TEXT("ALT GR"),TEXT("COMANDI") } },SW*.5f,RowY,.49f*U);
 			}
 		}
 		else if (!(HomeB && HomeB->IsFlying()))

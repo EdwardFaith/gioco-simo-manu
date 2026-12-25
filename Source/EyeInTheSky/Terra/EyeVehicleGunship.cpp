@@ -150,15 +150,7 @@ float AEyeVehicle::GetAltitude() const
 FVector AEyeVehicle::GunshipEye(const FRotator& View) const
 {
 	if (bCabin) { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(FVector(560.f, 0.f, 215.f)); }
-	const FVector Pivot = Pos + FVector(0.f, 0.f, 420.f);
-	const FVector Back = -FRotator(FMath::Clamp(View.Pitch, -70.f, 35.f), View.Yaw, 0.f).Vector();
-	float D = 1500.f;
-	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
-	{
-		FIntVector V; FVector H, N; float Hd = 0.f;
-		if (W->IsGeneratedAt(Pivot + Back * D) && W->Raycast(Pivot, Back, D, V, H, N, Hd)) { D = FMath::Max(250.f, Hd - 60.f); }
-	}
-	return Pivot + Back * D;
+	return ChaseEye(View);
 }
 
 float AEyeVehicle::GunshipRay(const FVector& From, const FVector& Dir, float MaxD, int32 Side) const
@@ -206,12 +198,14 @@ void AEyeVehicle::GunshipFire(bool bRocket)
 		RocketSide = !RocketSide;
 		if (!GunPart(RocketSide ? 3 : 2)) { RocketSide = !RocketSide; }
 		RocketT = 0.45f;
+		ShotAt[1] = GetWorld()->GetTimeSeconds();
 		From = Body->GetComponentTransform().TransformPosition(FVector(160.f, RocketSide ? 210.f : -210.f, MechFaction == 0 ? 172.f : 86.f));
 	}
 	else
 	{
 		if (!GunPart(1)) { if (HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(TEXT("LA MITRAGLIERA E' SALTATA"), 1.5f, true); } return; }
 		Reload = 0.11f;
+		ShotAt[0] = GetWorld()->GetTimeSeconds();
 		GunBarrel = !GunBarrel;
 		From = Turret->GetComponentTransform().TransformPosition(FVector(235.f, GunBarrel ? 40.f : -40.f, -34.f));
 	}
@@ -280,7 +274,7 @@ void AEyeVehicle::DriveGunship(float Dt)
 		St = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
 		Up = (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f);
 		bBoost = Down(EKeys::LeftShift);
-		if (PC->WasInputKeyJustPressed(EKeys::V)) { bCabin = !bCabin; P->ShowMessage(bCabin ? TEXT("CABINA (V PER USCIRE)") : TEXT("DA FUORI (V PER LA CABINA)"), 1.5f); }
+		if (PC->WasInputKeyJustPressed(EKeys::V)) { ToggleView(P); }
 		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F))
 		{
 			if (Alt < ExitHeight && GVel.Size() < 900.f) { Exit(); return; }

@@ -63,6 +63,8 @@ public:
 	/** (Claude di Simo) posata a terra (per la rinascita accanto alla nave). */
 	bool IsLanded() const { return bLanded; }
 	/** (Claude di Simo) SCUDO e SCAFO (0..100): lo scudo prende i colpi finche' regge, poi lo scafo; a zero esplode. */
+	/** La sagoma per l'HUD (Terra/EyeVehicleHud.cpp). */
+	void FillRide(struct FEyeRideInfo& I) const;
 	float GetHull() const { return bLocal ? Hull : (float)NetLast.Hull; }
 	float GetShield() const { return bLocal ? Shield : (float)NetLast.Shield; }
 	/** Si puo' colpire (non agganciata alla nave-casa, non posata: li' i blocchi sono nel mondo). */
@@ -197,6 +199,7 @@ private:
 	FEyeCockpit Cockpit;
 	bool bAutopilot = false;   // (Claude di Simo) P: tiene rotta e velocita'
 	float BroadsideReady = 0.f;
+	int32 LastSide = 0;        // l'ultima bordata: -1 sinistra, 1 destra
 	float JumpTime = -1.f;     // il viaggio verso un altro pianeta (-1 fermo)
 	int32 JumpTarget = -1;
 	bool bJumped = false;

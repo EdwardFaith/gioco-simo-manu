@@ -80,6 +80,21 @@ public:
 	bool IsDriven() const { return Driver.IsValid(); }
 	float GetSpeedKmh() const { return FMath::Abs(Speed) * 0.036f; }
 	/** Il cannone del carro: 1 appena sparato, 0 carico. */
+	/** (Claude di Simo) VISTA: V cambia fra prima e terza persona, si ricorda per ogni tipo di mezzo (Terra/EyeVehicleHud). */
+	bool IsThirdView() const { return GThird[(int32)Kind]; }
+	void ToggleView(AEyeSurvivor* P);
+	void DebugFire(bool bSecond) { if (IsGunship()) { GunshipFire(bSecond); } else { FireCannon(); } }   // le prove
+	/** La telecamera da fuori: sopra e dietro il mezzo lungo lo sguardo, mai dentro i muri. */
+	FVector ChaseEye(const FRotator& View) const;
+	/** Verso dove parte il colpo perche' arrivi sotto il mirino di P (in prima e in terza persona). */
+	FVector AimDir(const AEyeSurvivor* P) const;
+	/** Il corpo di chi guida si vede da fuori (jeep, carro col portello aperto; nell'auto le ali bucavano il tetto)? */
+	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Tank; }
+	/** La sagoma e le armi per l'HUD (Terra/EyeVehicleHud.cpp). */
+	void FillRide(struct FEyeRideInfo& I) const;
+	/** Il danno di una zona: 0 nuova, 1 distrutta. */
+	enum EZone : int32 { ZFront, ZBack, ZLeft, ZRight, ZTop, ZNum };
+	float GetZone(int32 Z) const;
 	float GetReload01() const { return FMath::Clamp(Reload / (Kind == EEyeVehicleKind::Mech ? 1.2f : 2.2f), 0.f, 1.f); }
 	/** Lo sguardo (da Eye lungo Dir) tocca la carrozzeria entro MaxDist? */
 	bool IsAimedBy(const FVector& Eye, const FVector& Dir, float MaxDist) const;
@@ -225,6 +240,11 @@ private:
 	float TurretYaw = 0.f;
 	float Reload = 0.f, HumTimer = 0.f, HitTimer = 0.f, RunTimer = 0.f;
 	float IdleTime = 0.f;
+	static bool GThird[5];
+	mutable float Zone[ZNum] = {};          // quanta vita ha perso ogni zona (la somma e' MaxHealth - Health)
+	void SyncZones() const;
+	void AddZone(const FVector& At, float Damage);
+	float ShotAt[2] = { -100.f, -100.f };   // l'ultimo colpo: cannone o mitragliera, razzi
 	bool bGrounded = false;
 	UPROPERTY(Replicated) float Health = 400.f;
 	float MaxHealth = 400.f;

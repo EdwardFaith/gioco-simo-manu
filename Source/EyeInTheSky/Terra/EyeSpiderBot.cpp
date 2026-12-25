@@ -731,7 +731,8 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 		// (Claude di Manu) mai davanti agli occhi: a meno di un metro dalla telecamera non si disegna (riempiva tutto lo schermo di cubetti)
 		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		const float Eyes = PC && PC->PlayerCameraManager ? FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), GetBodyCenter()) : 1000.f;
-		const bool bHide = Eyes < (IsHidden() ? 150.f : 120.f);
+		// (Claude di Simo) e quando guidi un mezzo guardandolo da fuori sta a bordo: davanti alla telecamera copriva tutto
+		const bool bHide = Eyes < (IsHidden() ? 150.f : 120.f) || (P->bSeatCam && P->bSeatCamExternal && P->IsRiding());
 		if (bHide != IsHidden()) { SetActorHiddenInGame(bHide); }
 	}
 	UpdateLegs(DeltaSeconds);

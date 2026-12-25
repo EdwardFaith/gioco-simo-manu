@@ -135,7 +135,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	}
 	// (Claude di Simo) GUIDATO: lo muovi tu dalla testa
 	APlayerController* MyPC = GetWorld()->GetFirstPlayerController();
-	HideHead(Pilot.IsValid());
+	HideHead(Pilot.IsValid() && !GThirdView);
 	if (Pilot.IsValid())
 	{
 		UpdatePilot(Dt, Pilot.Get(), MyPC);
@@ -161,7 +161,6 @@ void AEyeGiant::Tick(float DeltaSeconds)
 			Pilot = P;
 			P->CloseMenu();
 			P->SetRiding(true);
-			P->ShowMessage(TEXT("GUIDI IL COLOSSO: W/S AVANTI-INDIETRO, A/D GIRA, CLIC SPARA CON TUTTE LE ARMI, F SCENDI"), 6.f, true);
 			UE_LOG(LogTemp, Display, TEXT("EyeGiant: guidato dal giocatore"));
 			return;
 		}
@@ -346,12 +345,25 @@ void AEyeGiant::CheckParts(AActor* By)
 	}
 }
 
+bool AEyeGiant::GThirdView = false;
+
+void AEyeGiant::DebugPilot(AEyeSurvivor* P) { bOff = true; Pilot = P; P->SetRiding(true); }
+
+AEyeGiant* AEyeGiant::PilotedBy(const UObject* Ctx, const AEyeSurvivor* P)
+{
+	const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W || !P || !P->IsRiding()) { return nullptr; }
+	for (TActorIterator<AEyeGiant> It(W); It; ++It) { if (It->IsPilotedBy(P)) { return *It; } }
+	return nullptr;
+}
+
 void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!P || P->IsDead() || !PC || !W) { LeavePilot(false); return; }
 	if (PC->WasInputKeyJustPressed(EKeys::F) && !P->IsInMenu()) { LeavePilot(false); return; }
 	const bool bMenu = P->IsInMenu();
+	if (PC->WasInputKeyJustPressed(EKeys::V) && !bMenu) { GThirdView = !GThirdView; P->ShowMessage(GThirdView ? TEXT("TERZA PERSONA") : TEXT("PRIMA PERSONA"), 1.2f); }
 	const float Fwd = AEyeGiant::GTestWalk ? 1.f : bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 0.6f : 0.f);
 	const float Turn = bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
 	Heading += Turn * 35.f * Dt;
@@ -372,7 +384,18 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	{
 		PlaceCockpit(0.f);
 		P->Teleport(Parts[Head].Pivot->GetComponentTransform().TransformPosition(Faction == 2 ? FVector(300.f, 0.f, -15.f) : FVector(0.f, 0.f, 155.f)));
-		if (Cockpit.IsBuilt()) { P->SetSeatCam(true, Cockpit.GetEye()); }   // gli occhi del pilota seduto in cabina
+		if (GThirdView)
+		{
+			// (Claude di Simo) da fuori: sopra la spalla destra, dietro la testa, mai dentro i palazzi
+			const FRotator Vw = P->GetView();
+			FVector Pivot = GetActorLocation() + FVector(0.f, 0.f, Faction == 2 ? 2900.f : 4500.f) + FRotationMatrix(FRotator(0.f, Vw.Yaw, 0.f)).GetUnitAxis(EAxis::Y) * (Faction == 2 ? 0.f : 1300.f);
+			const FVector Back = -FRotator(FMath::Clamp(Vw.Pitch, -70.f, 30.f), Vw.Yaw, 0.f).Vector();
+			float Far = 6500.f, Hd = 0.f;
+			FIntVector Vx; FVector H0, N0;
+			if (W->Raycast(Pivot, Back, Far, Vx, H0, N0, Hd)) { Far = FMath::Max(1200.f, Hd - 100.f); }
+			P->SetSeatCam(true, Pivot + Back * Far, true, Vw);
+		}
+		else if (Cockpit.IsBuilt()) { P->SetSeatCam(true, Cockpit.GetEye()); }   // gli occhi del pilota seduto in cabina
 	}
 	// CLIC: tutte le armi insieme, dove guardi (fino a 160 m)
 	BeamCool -= Dt;
@@ -382,8 +405,9 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 		static const FLinearColor Col[3] = { FLinearColor(1.f, 0.22f, 0.1f), FLinearColor(1.f, 0.8f, 0.35f), FLinearColor(0.4f, 1.f, 0.25f) };
 		const FVector Eye = P->GetEye();
 		const FVector Dir = P->GetView().Vector();
+		const float Skip = GThirdView ? FMath::Max(900.f, FVector::DotProduct(GetActorLocation() + FVector(0.f, 0.f, 3000.f) - Eye, Dir) + 1500.f) : 900.f;   // da fuori: oltre il colosso
 		FIntVector V; FVector Hit, N; float D = 0.f;
-		const FVector At = W->Raycast(Eye + Dir * 900.f, Dir, 16000.f, V, Hit, N, D) ? Hit : Eye + Dir * 16000.f;
+		const FVector At = W->Raycast(Eye + Dir * Skip, Dir, 16000.f, V, Hit, N, D) ? Hit : Eye + Dir * (Skip + 16000.f);
 		TArray<FVector> M;
 		Muzzles(M);
 		if (EyeNow > 0 || M.Num() == 0) { M.Add(GetEyePoint()); }
@@ -597,7 +621,6 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 		Pilot = P;
 		P->CloseMenu();
 		P->SetRiding(true);
-		P->ShowMessage(TEXT("GUIDI IL COLOSSO: W/S AVANTI-INDIETRO, A/D GIRA, CLIC SPARA CON TUTTE LE ARMI, F SCENDI"), 6.f, true);
 		if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantPilot(NetId, true); }
 	}
 }

@@ -1010,6 +1010,8 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Foot[] = {
 		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
+		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo (jeep, auto, carro, gundam, cannoniera, colosso, navi)") },
+		{ TEXT("SUI VEICOLI"), TEXT("in basso a sinistra la sagoma: dove e' rossa e' rotto, l'arma che spara si accende; a destra le armi e la ricarica") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, classe, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
@@ -1108,7 +1110,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
 		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
 		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): W/S cammina, clic cannone, SPAZIO salto") },
-		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: SPAZIO su, CTRL giu', W/S e A/D vola e gira, clic mitragliera, destro razzi, V cabina. Gli amici sparano dai portelloni") },
+		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: SPAZIO su, CTRL giu', W/S e A/D vola e gira, clic mitragliera, destro razzi, V cambia vista. Gli amici sparano dai portelloni") },
 		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Assalto: scegli la citta' sulla mappa") },
 		{ TEXT("M"), TEXT("la mappa della guerra: chi tiene cosa, dove si combatte") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },

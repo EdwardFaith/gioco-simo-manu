@@ -141,6 +141,9 @@ public:
 	int32 GetShipWorkPercent() const;
 	int32 GetShipDamage() const { return ShipDamage; }
 	/** Lo scafo della nave in volo (0..100): schianti e cannonate lo consumano; a 0 la nave precipita. */
+	/** La sagoma per l'HUD (Terra/EyeVehicleHud.cpp). */
+	void FillRide(struct FEyeRideInfo& I) const;
+	float HelmShotAt = -100.f;   // l'ultimo colpo delle armi di prua
 	float GetShipHull() const { return ShipHull; }
 	/** (Claude di Simo) lo SCUDO: sopra lo scafo; finche' regge i colpi non fanno danni (si ricarica dopo 4 s senza colpi). */
 	float GetShipShield() const { return ShipShield; }

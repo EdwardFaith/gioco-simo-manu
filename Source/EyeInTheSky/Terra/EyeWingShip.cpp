@@ -745,6 +745,7 @@ void AEyeWingShip::FireBroadside(int32 Side, AEyeSurvivor* Me)
 		return;
 	}
 	BroadsideReady = 1.2f;
+	LastSide = Side;
 	// una bordata piccola: tre palle dal fianco, piu' lo slancio della navetta
 	const FVector Fw = Rot.Vector();
 	const FVector Right = FRotationMatrix(Rot).GetUnitAxis(EAxis::Y) * (float)Side;

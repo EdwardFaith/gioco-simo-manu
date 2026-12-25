@@ -49,6 +49,7 @@
 
 void EyeImpactTest(AEyeSurvivor* Me, float Dt);
 void EyeFarTest(AEyeSurvivor* Me, float Dt);
+void EyeRideViewTest(AEyeSurvivor* Me, float Dt);
 using namespace EyeTerra;
 
 namespace
@@ -1139,8 +1140,7 @@ void AEyeSurvivor::SetPassenger(AEyeVehicle* V, int32 Seat)
 		AddTickPrerequisiteActor(V);   // prima si muove il veicolo, poi io
 		bBuildMode = false;
 		const bool bGunner = V->GetKind() == EEyeVehicleKind::Tank;
-		ShowMessage(bGunner ? FString(TEXT("CANNONIERE: GUARDA PER GIRARE LA TORRETTA, CLIC SPARA IL CANNONE, F SCENDI"))
-			: FString(TEXT("PASSEGGERO: MIRA O SPARA E TI SPORGI DAL FINESTRINO, F SCENDI")), 5.f, true);
+		if (bGunner) { ShowMessage(TEXT("SEI IL CANNONIERE: LA TORRETTA SEGUE IL TUO SGUARDO"), 3.f, true); }   // i tasti li dice l'HUD (Terra/EyeVehicleHud.cpp)
 		if (UEyeSfx* Snd = UEyeSfx::Get(this)) { Snd->Play2D(TEXT("impact_metal"), 0.4f, 1.f); }
 	}
 	else if (Old)
@@ -1183,11 +1183,12 @@ void AEyeSurvivor::UpdatePassenger(float Dt)
 		return;
 	}
 	const bool bLean = !IsTankGunner() && (In.bAim || In.bFire);
-	Teleport(V->GetPassengerEye(PassengerSeat, bLean) - FVector(0.f, 0.f, PassengerEyeH));
+	if (In.bThirdKey && !IsInMenu()) { V->ToggleView(this); }   // V: da fuori o dal posto
+	Teleport(V->GetPassengerEye(PassengerSeat, bLean) - FVector(0.f, 0.f, EyeHeight));
 	// il cannoniere: clic = il cannone (lo spara chi muove il carro)
 	if (IsTankGunner() && In.bFirePressed && !IsInMenu())
 	{
-		const FVector Dir = GetView().Vector();
+		const FVector Dir = V->AimDir(this);
 		if (!EyeNet::IsNet(this) || HasAuthority())
 		{
 			AEyeSurvivor* Drv = V->GetNetDriver();
@@ -1694,6 +1695,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	static const bool bImpactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeImpattoTest"));   // (Claude di Simo) quanto vola chi prende ogni colpo
 	if (bImpactTest && IsReady()) { EyeImpactTest(this, GetWorld()->GetDeltaSeconds()); }
 	static const bool bFarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLontanoTest"));   // (Claude di Simo) i colori dei modelli, da vicino e da lontano
+	static const bool bRideViewTest = FString(FCommandLine::Get()).Contains(TEXT("EyeMezziTest"));
+	if (bRideViewTest && IsReady()) { EyeRideViewTest(this, GetWorld()->GetDeltaSeconds()); }
 	if (bFarTest && IsReady()) { EyeFarTest(this, GetWorld()->GetDeltaSeconds()); }
 	// PROVA (Edward) -EyeShootTest: il tasto sparo premuto da solo ogni mezzo secondo, e cosa lo blocca
 	static const bool bShootTest = FParse::Param(FCommandLine::Get(), TEXT("EyeShootTest"));
@@ -2343,6 +2346,14 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		}
 	}
 
+	// (Claude di Simo) NEI VEICOLI (chi guida e i passeggeri): V, da fuori. Il corpo resta al suo posto, si sposta solo la telecamera.
+	// Chi si sporge a sparare torna in prima persona, cosi' mira con la sua arma. (La cannoniera di chi guida fa da se')
+	{
+		const AEyeVehicle* RideV = Driving.IsValid() ? Driving.Get() : PassengerOf.Get();
+		const bool bChase = RideV && !bDead && RideV->IsThirdView() && !(Driving.IsValid() && RideV->IsGunship()) && (Driving.IsValid() || IsTankGunner() || !(In.bAim || In.bFire));
+		if (bChase) { SetSeatCam(true, RideV->ChaseEye(GetView()), true, GetView()); bRideCam = true; }
+		else if (bRideCam) { bRideCam = false; SetSeatCam(false); }
+	}
 	// (Claude di Simo) LA CABINA del gigante (nella testa) o della corazzata (vista da fuori): niente arma davanti
 	if (bSeatCam)
 	{
@@ -2450,7 +2461,9 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	AEyeTerraBase* B = AEyeTerraBase::Get(this);
 	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
 	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
-	const bool bShow = ((bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown) && !bPhotoHide;
+	const AEyeVehicle* RideV = Driving.IsValid() ? Driving.Get() : PassengerOf.Get();
+	const bool bRideBody = bRideCam && RideV && !bDead && (RideV->ShowsRiders() || (!Driving.IsValid() && RideV->IsGunship()));   // (Claude di Simo) seduto sul veicolo
+	const bool bShow = ((bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown || bRideBody) && !bPhotoHide;
 	// (Claude di Manu) in prima persona il corpo intero c'e' lo stesso, ma si vede solo la sua OMBRA (gli anelli e le ali dei
 	// Fedeli, il ragno, l'armatura rossa): prima la faceva un manichino di palle e cilindri uguale per tutti
 	const bool bShadow = !bShow && !bPhotoHide && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
@@ -2494,7 +2507,16 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	FQuat Q = GetActorQuat();
 	FEyeAvatarIn A;
 	A.Gun = Current;
-	if (bThirdShown || bShadow)
+	if (bRideBody)
+	{
+		// seduto al volante (o al posto del passeggero), come lo vedono gli altri
+		Q = FRotator(0.f, Driving.IsValid() ? RideV->GetActorRotation().Yaw : Yaw, 0.f).Quaternion();
+		A.Pitch = Pitch;
+		A.Lost = LostLimbs;
+		A.bDriving = Driving.IsValid() || IsTankGunner();
+		A.bSeated = !A.bDriving;
+	}
+	else if (bThirdShown || bShadow)
 	{
 		// (Manu) in terza persona: in piedi dove sei, girato dove guardi, cammina e mira come lo vede l'amico
 		Q = ShipTiltAt(this,F)*FRotator(0.f, Yaw, 0.f).Quaternion();

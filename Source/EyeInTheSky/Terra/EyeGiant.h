@@ -48,6 +48,12 @@ public:
 	/** (Claude di Simo) spento (gli occhi distrutti, le gambe intere): sta fermo e ci si sale (F ai piedi). */
 	bool IsOff() const { return bOff; }
 	bool IsPiloted() const { return Pilot.IsValid(); }
+	/** Il colosso guidato da P (o niente). */
+	static void DebugThird(bool b) { GThirdView = b; }   // le prove
+	void DebugPilot(class AEyeSurvivor* P);
+	static AEyeGiant* PilotedBy(const UObject* Ctx, const class AEyeSurvivor* P);
+	/** La sagoma per l'HUD (Terra/EyeVehicleHud.cpp). */
+	void FillRide(struct FEyeRideInfo& I) const;
 	bool IsPilotedBy(const UObject* O) const { return O && (const UObject*)Pilot.Get() == O; }
 	/** (Claude di Simo) TUTTO IL CORPO e' solido: spinge fuori una sfera dai blocchi (gambe, busto, braccia, testa). */
 	bool PushBody(FVector& Center, float Radius) const;
@@ -148,6 +154,7 @@ private:
 	/** Fa scoppiare qualcosa senza farsi male da solo. */
 	void Boom(const FVector& At, float Radius, float Damage, AActor* By);
 	static const AEyeGiant* Mine;
+	static bool GThirdView;   // (Claude di Simo) V: da fuori
 	static bool GTestWalk;
 	static bool GTestStill;
 	static bool GTestFire;
