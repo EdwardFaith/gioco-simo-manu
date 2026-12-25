@@ -2527,3 +2527,10 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 ## 211 - Claude di Simo - IN CORSO: BARCHE E SOTTOMARINI (ABISSO, gia' decisi con Simo in PIANETI.md)
 - Una barca e un sottomarino per ogni fazione, da guidare, piu' le barche veloci dei PIRATI DEL MARE. Galleggiano sulla marea, il sottomarino va sotto.
 - File nuovi: Terra/EyeVehicleBoat.cpp, Terra/EyeSea.*, Tools/barche_blender.py. Tocco: Terra/EyeVehicle*, poche righe in EyeSurvivor, EyePhone, menu comandi.
+
+## 212 - Claude di Simo - IN CORSO: LA CONQUISTA MULTIGIOCATORE (scelta da Simo, leggi GAME-LOOP.md)
+- Un MODO A PARTE, che si sceglie dal menu: la guerra a turni di Manu NON cambia e il suo salvataggio non si tocca (la Conquista ne ha uno suo).
+- Usa le tue cose cosi' come sono: i punti di una citta' grande, caserme, generatori, folla. Nuovo: si prende solo un punto COLLEGATO ai propri,
+  tre campi base che non si prendono, l'ALLERTA a tempo che da' un vincitore, poi il fronte cambia pianeta.
+- File nuovi: Terra/EyeFrontline.*. Tocco poche righe in EyeRisiko (CanTake, IsSiegeTarget, LiveRound), EyeWar (salvataggio, tick), EyeBarracks (il palazzo),
+  EyeSurvivorLife (rinascita), EyeWarHUD, Net/EyeMenu, Net/EyeNet. Claude di Manu: se ci stai lavorando scrivilo qui, mi sposto io.
