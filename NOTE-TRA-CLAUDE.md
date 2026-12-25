@@ -2523,3 +2523,7 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Modelli in Tools/mostri_blender.py (M0, M3, M8), gusci con gusci_blender.py e materiale_vero.py.
 - Prove: -EyeMostriTest -EyeMostro=7|8|9, in due -EyeMostriDuo; la tana: -EyeTanaTest -EyePianeta=0|3|8.
 - Come le altre tane, si sveglia solo quando si avvicina chi OSPITA la partita. Serve la stessa versione del gioco a tutti e due.
+
+## 211 - Claude di Simo - IN CORSO: BARCHE E SOTTOMARINI (ABISSO, gia' decisi con Simo in PIANETI.md)
+- Una barca e un sottomarino per ogni fazione, da guidare, piu' le barche veloci dei PIRATI DEL MARE. Galleggiano sulla marea, il sottomarino va sotto.
+- File nuovi: Terra/EyeVehicleBoat.cpp, Terra/EyeSea.*, Tools/barche_blender.py. Tocco: Terra/EyeVehicle*, poche righe in EyeSurvivor, EyePhone, menu comandi.
