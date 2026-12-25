@@ -2,6 +2,8 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeImpact.h"
+#include "Terra/EyeArsenal.h"
 #include "Terra/EyeCitizens.h"
 #include "Space/EyeTerraSpace.h"
 #include "Terra/EyePhone.h"
@@ -178,7 +180,7 @@ void AEyeSurvivor::Swing()
 	if (bThirdShown) { Avatar.Swing(); }
 	bSwingHit = false;
 	FireCooldown = 1.f / Guns[3].Rate;
-	Sfx2D(this, TEXT("swing"), 0.6f, FMath::FRandRange(0.85f, 1.f));
+	Sfx2D(this, *EyeArsenal::ShotSound(Guns[3].Arsenal, 3).ToString(), 0.75f, FMath::FRandRange(0.94f, 1.05f));
 	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
 }
 
@@ -200,6 +202,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	// prima i corpi
 	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePick), false, this);
+	EyeImpact::FScope Blow(EyeImpact::HitFor(Guns[3].Arsenal, 3), EyeImpact::ForceFor(Guns[3].Damage, 1), Fwd);   // (Claude di Simo) la lama taglia, il martello sbalza
 	const float Reach = Guns[3].Reach;   // le spade laser e la frusta arrivano piu' lontano
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Fwd * Reach, ECC_Visibility, Q) && Cast<AEyeTerraEnemy>(Hit.GetActor()))
 	{

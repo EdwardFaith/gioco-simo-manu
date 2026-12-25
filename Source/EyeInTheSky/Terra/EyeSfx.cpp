@@ -123,7 +123,7 @@ const TArray<USoundBase*>& UEyeSfx::Versions(FName Name)
 	TArray<USoundBase*>& Out = Sets.Add(Name);
 	FString N = Name.ToString();
 	// i nomi senza file: un suono che c'e' e somiglia (prima davano "Suono mancante")
-	if (N == TEXT("laser") || N == TEXT("shot_laser")) { N = TEXT("celestial_beam"); }
+	if (N == TEXT("laser") || N == TEXT("shot_laser")) { N = TEXT("nave_laser"); }
 	else if (N == TEXT("metal_hit")) { N = TEXT("impact_metal"); }
 	for (int32 i = 1; i <= 8; ++i)
 	{

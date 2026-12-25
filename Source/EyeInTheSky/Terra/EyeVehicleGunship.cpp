@@ -7,6 +7,7 @@
 //  - e' solida: palazzi, terreno, giganti e incrociatori la fermano (e a tutta velocita' la rompono).
 // Rete, posti e vita sono quelli degli altri veicoli (Terra/EyeVehicle.cpp).
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
@@ -222,6 +223,8 @@ void AEyeVehicle::GunshipFire(bool bRocket)
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* S = UEyeSfx::Get(this);
 	const FLinearColor C = EyeConquest::SideColor(MechFaction);
+	const uint8 ShotHit = EyeImpact::VehicleHit(MechFaction, bRocket ? EyeImpact::Blast : EyeImpact::Heavy);
+	EyeImpact::FScope Blow(ShotHit, EyeImpact::VehicleForce(ShotHit, bRocket ? 150.f : 70.f), Dir);
 	const bool bHitSomething = FVector::Dist(From, End) < 59000.f;
 	if (bRocket)
 	{
@@ -232,14 +235,14 @@ void AEyeVehicle::GunshipFire(bool bRocket)
 			for (int32 k = 1; k <= 8; ++k) { FX->Smoke(From + Dir * D * k / 8.f, 1, 45.f, FLinearColor(0.3f, 0.29f, 0.28f), 1.6f, 20.f); }
 			FX->Flash(From, C, 25.f, 1500.f, 0.12f);
 		}
-		if (S) { S->Play2D(TEXT("naval_gun"), 0.5f, 1.5f); }
+		if (S) { S->Play2D(TEXT("vei_razzo"), 0.85f); }
 		if (bHitSomething) { W->Detonate(End, 300.f, 150.f, P); }
 		AEyeSurvivor::Shake(this, From, 0.2f, 2500.f);
 	}
 	else
 	{
 		if (FX) { FX->Tracer(From, End, C, 45000.f, 6.f); FX->Flash(From, C, 10.f, 700.f, 0.05f); }
-		if (S) { S->Play2D(TEXT("flak"), 0.22f, FMath::FRandRange(1.5f, 1.75f)); }
+		if (S) { S->Play2D(EyeImpact::VehicleShot(TEXT("vei_mitragliera"), MechFaction), 0.5f, FMath::FRandRange(0.97f, 1.04f)); }
 		// un colpo su due scoppia (in rete sono le esplosioni a viaggiare: dieci al secondo sarebbero troppe)
 		if (GunBarrel && bHitSomething) { W->Detonate(End, 95.f, 70.f, P); }
 		else if (FX && bHitSomething) { FX->Sparks(End, -Dir, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }

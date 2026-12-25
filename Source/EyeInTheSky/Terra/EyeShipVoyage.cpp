@@ -485,7 +485,7 @@ void AEyeTerraBase::UpdateHelmGuns(float Dt, AEyeSurvivor* Me)
 				Sp->FireCannonball(From + Dir * 120.f, Vel, true);
 				if (FX) { FX->Flash(From + Dir * 60.f, bLaser ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(1.f, 0.6f, 0.25f), bLaser ? 6.f : 12.f, bLaser ? 900.f : 1600.f, 0.08f); }
 				if (FX && !bLaser) { FX->Smoke(From + Dir * 80.f, 2, 120.f, FLinearColor(0.35f, 0.33f, 0.31f), 2.f, 20.f); }
-				if (S) { S->Play(bLaser ? TEXT("shot_laser") : TEXT("naval_gun"), From, bLaser ? 0.5f : 0.9f, FMath::FRandRange(1.0f, 1.2f), 12000.f); }
+				if (S) { S->Play(bLaser ? TEXT("nave_laser") : TEXT("naval_gun"), From, bLaser ? 0.6f : 0.9f, FMath::FRandRange(1.0f, 1.1f), 12000.f); }
 				if (EyeNet::IsNet(this)) { Me->SendCannonShot(From + Dir * 120.f, Vel); }
 			};
 			// ogni colpo: fino a 4 laser a turno; i cannoni tutti insieme ogni 3 turni

@@ -28,6 +28,9 @@ struct FEyeNetHit
 	/** Vero: colpo puntuale (ha un punto d'impatto); falso: esplosione o generico. */
 	UPROPERTY() bool bPoint = false;
 	UPROPERTY() TObjectPtr<AActor> Causer = nullptr;
+	/** (Claude di Simo) che colpo e' e quanto picchia, in centesimi (Terra/EyeImpact). */
+	UPROPERTY() uint8 Blow = 0;
+	UPROPERTY() uint16 BlowForce = 100;
 };
 
 /** Dove sta e cosa fa un giocatore (20 volte al secondo). */
@@ -104,6 +107,8 @@ struct FEyeNetShot
 
 	/** L'arma; 3 = colpo di piccone, 200 = calcio, 201 = granata lanciata. */
 	UPROPERTY() uint8 Gun = 0;
+	/** (Claude di Simo) l'arma dell'arsenale in quel posto (-1: quella base): ognuna ha la sua voce. */
+	UPROPERTY() int8 Arsenal = -1;
 	UPROPERTY() FVector_NetQuantize Muzzle = FVector::ZeroVector;
 	UPROPERTY() TArray<FVector_NetQuantize> Ends;
 };

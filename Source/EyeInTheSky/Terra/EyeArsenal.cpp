@@ -131,4 +131,21 @@ namespace EyeArsenal
 		// TUTTO SBLOCCATO (chiesto): ogni arma per ogni classe e fazione
 		return true;
 	}
+
+	FName ShotSound(int32 Index, int32 Slot)
+	{
+		// nell'ordine dell'elenco qui sopra
+		static const TCHAR* const Voice[] = {
+			TEXT("arm_silenziata"), TEXT("arm_magnum"), TEXT("arm_pistola_mitra"), TEXT("arm_razzo_tascabile"), TEXT("arm_medico"), TEXT("arm_raggi_rossi"), TEXT("arm_sole_tascabile"), TEXT("arm_sputa_acido"),
+			TEXT("arm_pompa_auto"), TEXT("arm_pallettoni"), TEXT("arm_freccette"), TEXT("arm_pompa_max"), TEXT("arm_bordata"), TEXT("arm_trombone"), TEXT("arm_sciame"),
+			TEXT("arm_carabina"), TEXT("arm_assalto"), TEXT("arm_pesante"), TEXT("arm_raffica"), TEXT("arm_gatling"), TEXT("arm_mitraglietta"), TEXT("arm_occhio_rosso"), TEXT("arm_archibugio"), TEXT("arm_spine"),
+			TEXT("mis_spada"), TEXT("mis_spada_doppia"), TEXT("mis_frusta"), TEXT("mis_coltello"), TEXT("mis_machete"), TEXT("mis_martello"), TEXT("mis_pugno"), TEXT("mis_occhio"), TEXT("mis_solare"), TEXT("mis_artigli"),
+			TEXT("arm_precisione_raggi"), TEXT("arm_cecchino_semi"), TEXT("arm_antimateria"), TEXT("arm_balestra"), TEXT("arm_occhio_giudizio"), TEXT("arm_dardo_sole"), TEXT("arm_spina_nido"),
+			TEXT("arm_plasma"), TEXT("arm_raggio_continuo"), TEXT("arm_fulminatore"), TEXT("arm_ioni"), TEXT("arm_prisma"), TEXT("arm_aureola"), TEXT("arm_spore"),
+			TEXT("arm_lanciagranate"), TEXT("arm_quadruplo"), TEXT("arm_mortaio"), TEXT("arm_bombarda"), TEXT("arm_lacrima"), TEXT("arm_tromba"), TEXT("arm_uovo"),
+			TEXT("arm_lupara"), TEXT("arm_drago"), TEXT("arm_quadricanna"), TEXT("arm_doppietta_plasma"), TEXT("arm_mozze_nido"), TEXT("arm_doppia_croce"), TEXT("arm_doppio_sguardo") };
+		static const TCHAR* const Base[NumSlots] = { TEXT("arm_rivoltella"), TEXT("arm_pompa"), TEXT("arm_mitra"), TEXT("swing"), TEXT("arm_cecchino"), TEXT("arm_raggi"), TEXT("arm_lanciarazzi"), TEXT("arm_doppietta") };
+		if (Index >= 0 && Index < (int32)UE_ARRAY_COUNT(Voice)) { ensure((int32)UE_ARRAY_COUNT(Voice) == Num()); return Voice[Index]; }
+		return Base[FMath::Clamp(Slot, 0, (int32)NumSlots - 1)];
+	}
 }

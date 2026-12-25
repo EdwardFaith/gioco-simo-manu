@@ -236,7 +236,7 @@ public:
 	/** La nave personale (una per giocatore): stato e aggancio al megazord. */
 	UFUNCTION(Server, Unreliable) void Server_Wing(const FEyeNetWing& W);
 	/** (Manu) GUERRA GALATTICA: un colpo a un soldato della folla (Terra/EyeHorde) da chi e' entrato. */
-	UFUNCTION(Server, Unreliable) void Server_HordeHit(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius);
+	UFUNCTION(Server, Unreliable) void Server_HordeHit(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir);
 	/** (Manu) Un ordine del generale (Terra/EyeGeneral: EyeGeneral::EOrder) dove guarda; Arg: la citta' per le offensive. */
 	UFUNCTION(Server, Reliable) void Server_General(uint8 Order, FVector_NetQuantize At, FVector_NetQuantize From, int32 Arg, uint8 Faction);
 	/** (Claude di Simo) I GIGANTI IN RETE (Terra/EyeGiant.cpp): un colpo, salire/scendere dalla testa, dove lo porti. */
@@ -254,7 +254,7 @@ public:
 	UFUNCTION(Server, Reliable) void Server_FighterHit(int32 Id, FVector_NetQuantize At);
 	UFUNCTION(Server, Reliable) void Server_RockBroken(int64 Key);
 	/** (Claude di Simo) GLI ABITANTI (Terra/EyeCitizens.cpp): un colpo o un'esplosione di chi e' entrato. */
-	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast);
+	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir);
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
 	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig, float Power);

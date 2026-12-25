@@ -706,7 +706,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	if (FX) { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
 	if (EyeNet::IsClient(Ctx))
 	{
-		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f); }
+		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f, 0, 100, FVector::ZeroVector); }
 		return;
 	}
 	W->ServerBarracksHit(Point, Damage, BySide);

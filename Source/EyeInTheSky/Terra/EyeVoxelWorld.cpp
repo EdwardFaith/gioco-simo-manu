@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeImpact.h"
 #include "Misc/CommandLine.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -1281,6 +1282,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 	if (!EyeNet::IsApplying()) { if (AEyeSkyWar* Sky = AEyeSkyWar::Get(this)) { Sky->OnExplosion(Center, Radius); } }
 	// (Claude di Simo) la vita invisibile dei pezzi della base (torrette, fari, cancelli...)
 	if (AEyeTerraBase* OB = AEyeTerraBase::Get(this)) { OB->BlastObjects(Center, Radius, Damage); }
+	const EyeImpact::FNow Boom = EyeImpact::Read(Damage, true);   // (Claude di Simo) che botta e': sbalza tutti lontano dal centro
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
 		APawn* P = *It;
@@ -1299,6 +1301,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 		Ev.ShotDirection = (PC - Center).GetSafeNormal();
 		Ev.HitInfo.ImpactPoint = Center;
 		Ev.HitInfo.Location = Center;
+		EyeImpact::FScope Blow(Boom.Hit, Boom.Force * FMath::Lerp(0.45f, 1.15f, F), Ev.ShotDirection);
 		P->TakeDamage(Ev.Damage, Ev, Cause ? Cause->GetInstigatorController() : nullptr, Cause);
 	}
 	// i veicoli: la corazza prende l'esplosione (il carro regge, la jeep salta)
@@ -1317,6 +1320,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 		Ev.Damage = Damage * F * F * 1.5f;
 		Ev.ShotDirection = (VC - Center).GetSafeNormal();
 		Ev.HitInfo.ImpactPoint = VC - Ev.ShotDirection * 100.f;
+		EyeImpact::FScope Blow(Boom.Hit, Boom.Force * F, Ev.ShotDirection);
 		V->TakeDamage(Ev.Damage, Ev, Cause ? Cause->GetInstigatorController() : nullptr, Cause);
 	}
 }

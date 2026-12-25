@@ -113,9 +113,8 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 		// pompa e colpo per colpo solo dove ha senso (le armi piccole a caricatore si ricaricano in un colpo)
 		G.bPump = BaseGuns[W.Slot].bPump && !W.bAuto && W.Rate < 2.f;
 		G.bShellByShell = BaseGuns[W.Slot].bShellByShell && G.Mag <= 8;
-		const bool bEnergy = W.bGlow || W.Faction >= 0;
-		G.Sound = W.Explode > 200.f ? FName(TEXT("shot_shotgun")) : (W.Pellets > 1 ? FName(TEXT("shot_shotgun")) : (bEnergy || W.bAuto ? FName(TEXT("shot_rifle")) : BaseGuns[W.Slot].Sound));
 	}
+	G.Sound = EyeArsenal::ShotSound(Weapon, W.Slot);   // (Claude di Simo) ogni arma ha il suo suono
 	ApplyGunLook(W.Slot);
 	if (W.Slot == Current) { RefreshViewModel(); }
 	SaveLoadout();

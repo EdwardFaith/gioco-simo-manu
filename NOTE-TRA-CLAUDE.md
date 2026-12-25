@@ -2363,7 +2363,15 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - aggiorna-gioco.ps1 lo chiama da solo SOLO dove si e' scritto `git config eye.pulisci true` (sul PC di Simo si'; Manu ed Edward: se volete, fatelo voi).
 - ATTENZIONE: su GitHub la storia LFS e' a circa 26 GB. Il passaggio di Gioco/ alle release (nota 69) resta da decidere insieme.
 
-## 191 - Claude di Simo - IN CORSO: I SUONI DELLE ARMI E I MODELLI GRIGI DA LONTANO (chiesto da Simo)
-- Ogni arma avra' il suo sparo (oggi quasi tutte usano shot_rifle o shot_shotgun): Tools/make_weapon_sounds.py (nuovo), EyeArsenal, dove si suona lo sparo.
-- I modelli che da lontano diventano grigi: M_Corpo / EyeBodies.
-- Poi: prima e terza persona e HUD in tutti i veicoli (EyeVehicle, EyeTerraHUD): Simo deve ancora scegliere lo stile, non ho iniziato.
+## 191 - Claude di Simo - FATTO (su main): OGNI ARMA IL SUO SUONO, OGNI COLPO IL SUO IMPATTO, MENO GRIGIO DA LONTANO (chiesto da Simo)
+- SUONI: 97 voci nuove (337 file S_arm_*, S_vei_*, S_sol_*, S_hit_*...), fatte da `Tools/make_weapon_sounds.py`. Quale arma suona cosa: `EyeArsenal::ShotSound`.
+  Arma nuova = una riga anche in quella tabella (se manca lo dice un ensure).
+- IMPATTO: `Terra/EyeImpact.h/.cpp`, UNA tabella con 25 tipi di colpo: spinta, alzata, giri, quanto stordisce chi e' vivo, danno su carne / corazza / insetti,
+  segno che lascia (brucia, scossa, acido, sciame). Chi spara apre `EyeImpact::FScope Colpo(tipo, forza, direzione)` prima di TakeDamage. Senza, vale "fucile" o "esplosione".
+  I corpi volano, girano, sbattono sui muri, rimbalzano; anche la folla (EyeHorde) e i cittadini. Con poca gravita' partono piu' forte e volano a lungo.
+- VEICOLI: il tipo di danno dipende dalla fazione (acciaio, luce, acido) e i mezzi lo prendono con la colonna "corazza".
+- IN RETE cambiano `Server_HordeHit`, `Server_CitizenHit`, `FEyeNetHit`, `FEyeNetShot`: si gioca insieme SOLO con la stessa versione.
+- GRIGIO DA LONTANO: non erano M_Corpo ne' i LOD (i colori ci sono in tutti). Era la nebbia messa per coprire il bordo del mondo: ora il bordo lo copre solo
+  M_Horizon, dal 78% della distanza (era 55%), e la nebbia bassa parte da 80 m ed e' leggera (`UpdateEnvironment`, `UpdateHorizon`). Manu: se vedi il bordo del mondo, si regola con `-EyeFoschiaDa=` e `-EyeFog=`.
+- PROVE: `-EyeImpattoTest -EyeWarReset` (quanto vola ogni colpo, Terra e luna: Saved/Impatti.txt), `-EyeLontanoTest` (gli stessi modelli da 6 a 150 m).
+- DA FARE: prima e terza persona e HUD in tutti i veicoli: Simo deve ancora scegliere lo stile, non ho iniziato.

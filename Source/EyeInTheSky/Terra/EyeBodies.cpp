@@ -39,6 +39,18 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 	UMaterialInterface* Mat = EyeAssets::Material(bSmooth ? TEXT("M_CorpoVero") : TEXT("M_Corpo"));
 	const int32 Id = Groups.Num() / NumLod;
 	const int32 Lods = FMath::Max(1, Mesh->GetNumLODs());
+	if (static const bool bProbe = FParse::Param(FCommandLine::Get(), TEXT("EyeLodColori")); bProbe && Mesh->GetRenderData())
+	{
+		for (int32 l = 0; l < Lods; ++l)
+		{
+			const FStaticMeshLODResources& R = Mesh->GetRenderData()->LODResources[l];
+			const FColorVertexBuffer& Cb = R.VertexBuffers.ColorVertexBuffer;
+			FVector3f Sum(0.f); const int32 Nv = Cb.GetNumVertices();
+			for (int32 v = 0; v < Nv; ++v) { const FColor K = Cb.VertexColor(v); Sum += FVector3f(K.R, K.G, K.B); }
+			Sum /= FMath::Max(1, Nv);
+			UE_LOG(LogTemp, Display, TEXT("EyeLodColori %s L%d vertici %d colori %d uv %d medio %.0f %.0f %.0f"), Name, l, R.GetNumVertices(), Nv, (int32)R.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords(), Sum.X, Sum.Y, Sum.Z);
+		}
+	}
 	for (int32 l = 0; l < NumLod; ++l)
 	{
 		UEyeBodyISM* C = NewObject<UEyeBodyISM>(GetOwner(), NAME_None, RF_Transient);

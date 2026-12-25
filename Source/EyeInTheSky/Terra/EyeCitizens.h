@@ -10,6 +10,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Terra/EyeImpact.h"
 #include "GameFramework/Actor.h"
 #include "EyeCitizens.generated.h"
 
@@ -82,6 +83,7 @@ private:
 		uint8 Seed = 0;     // altezza e colore dei vestiti (uguali per tutti)
 		FVector NetPos = FVector::ZeroVector, NetVel = FVector::ZeroVector;
 		float NetYaw = 0.f;
+		EyeImpact::FFlight Fly;   // (Claude di Simo) il corpo che vola via
 	};
 	struct FSite
 	{

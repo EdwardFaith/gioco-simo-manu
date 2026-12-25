@@ -547,7 +547,13 @@ void AEyeCitizens::AssignBuilders(AEyeVoxelWorld& W, const AEyeSurvivor& Me)
 
 void AEyeCitizens::Move(AEyeVoxelWorld& W, FCit& C, float Dt)
 {
-	if (!C.bAlive) { C.Dead += Dt; return; }
+	if (!C.bAlive)
+	{
+		C.Dead += Dt;
+		EyeImpact::Fly(this, C.Pos, C.Fly, Dt);
+		if (C.Fly.Hit) { EyeImpact::Smoulder(this, C.Fly.Hit, C.Pos + FVector(0, 0, 45.f), C.Dead, Dt); }
+		return;
+	}
 	const int32 Zi = Zones.IsValidIndex(C.Zone) ? C.Zone : HereZone;   // (Claude di Simo) la sua citta'
 	float Want = 0.f;
 	switch (C.Task)
@@ -823,13 +829,16 @@ void AEyeCitizens::Hit(int32 Id, const FVector& Point, bool bBlast)
 	{
 		// (Claude di Simo) in rete questa persona e' di chi ospita: il colpo va a lui, il resto arriva col prossimo pacchetto
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(Point, (People[I].Pos - Point).GetSafeNormal2D(), 6, 300.f); }
-		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CitizenHit(Id, Point, bBlast); }
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CitizenHit(Id, Point, bBlast, EyeImpact::Now().Hit, (uint16)FMath::Clamp(FMath::RoundToInt(EyeImpact::Now().Force * 100.f), 0, 300), EyeImpact::Now().Dir); }
 		return;
 	}
 	FCit& C = People[I];
 	const bool bWasAlive = C.bAlive;
 	FVector Away = (C.Pos - Point).GetSafeNormal2D();
+	const EyeImpact::FNow Blow = EyeImpact::Read(30.f, bBlast);
+	if (!bBlast && !Blow.Dir.GetSafeNormal2D().IsNearlyZero()) { Away = Blow.Dir.GetSafeNormal2D(); }
 	if (Away.IsNearlyZero()) { Away = FVector::ForwardVector; }
+	EyeImpact::Throw(C.Fly, Blow, Away, C.Pos.X, bWasAlive ? 1.f : 0.6f);   // (Claude di Simo) vola via come vuole il colpo
 	if (bWasAlive)
 	{
 		C.bAlive = false;
@@ -1012,8 +1021,14 @@ void AEyeCitizens::Render()
 			const FVector Axis = FVector::CrossProduct(FVector::UpVector, C.FallDir).GetSafeNormal();
 			Q = FQuat(Axis, FMath::Min(C.Dead / 0.45f, 1.f) * HALF_PI) * Q;
 			Feet.Z += 10.f - FMath::Max(0.f, C.Dead - BodyTime + 4.f) * 20.f;
+			if (FMath::Abs(C.Fly.Turn) > 0.5f)
+			{
+				const FVector Mid = Feet + Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
+				Q = EyeImpact::Tumble(C.Fly, C.FallDir) * Q;
+				Feet = Mid - Q.RotateVector(FVector(0, 0, 85.f * C.Scale));
+			}
 		}
-		const FTransform Root(Q, Feet, FVector(C.Scale));
+		const FTransform Root(Q, Feet, FVector(C.Scale * (C.bAlive || !C.Fly.Hit ? 1.f : EyeImpact::Left(C.Fly.Hit, C.Dead))));
 		const bool bTool = C.Task == ETask::Build && C.bAlive, bWork = bTool && C.bArrived, bFlee = C.Task == ETask::Flee && C.bAlive;
 		const float Walk = C.bAlive ? FMath::Cos(C.Anim) * FMath::Clamp(C.Speed / 140.f, 0.f, 1.3f) : 0.f;
 		CubeXf[B + 0] = Bit(Root, FVector(Walk * 16.f, -9.f, 42.f), FVector(13, 13, 84), FRotator(Walk * 28.f, 0, 0));
@@ -1207,7 +1222,7 @@ void AEyeCitizens::NetPacket(const TArray<uint8>& D)
 		else
 		{
 			C.NetVel = (P - C.NetPos) / Gap;
-			if (C.NetVel.SizeSquared2D() > FMath::Square(900.f)) { C.NetVel = FVector::ZeroVector; C.Pos = P; }   // salto: niente scivolata
+			if (C.bAlive && C.NetVel.SizeSquared2D() > FMath::Square(900.f)) { C.NetVel = FVector::ZeroVector; C.Pos = P; }   // salto: niente scivolata
 			C.NetPos = P;
 			C.NetYaw = CitNet::Yaw(Yaw);
 			if (C.bAlive && !bAlive)
@@ -1259,8 +1274,9 @@ void AEyeNetState::Multicast_Citizens_Implementation(const TArray<uint8>& Data)
 	if (AEyeCitizens* Cz = AEyeCitizens::Get(this, true)) { Cz->NetPacket(Data); }
 }
 
-void AEyeTerraController::Server_CitizenHit_Implementation(int32 Id, FVector_NetQuantize Point, bool bBlast)
+void AEyeTerraController::Server_CitizenHit_Implementation(int32 Id, FVector_NetQuantize Point, bool bBlast, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir)
 {
+	EyeImpact::FScope Hold(Blow, BlowForce / 100.f, BlowDir);
 	if (AEyeCitizens* Cz = AEyeCitizens::Get(this)) { Cz->NetHit(Id, Point, bBlast); }
 }
 

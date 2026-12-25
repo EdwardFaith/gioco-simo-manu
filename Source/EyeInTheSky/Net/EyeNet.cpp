@@ -4,6 +4,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/NetConnection.h"
 #include "Net/EyeMenu.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -166,6 +167,8 @@ namespace EyeNet
 		H.Damage = Damage;
 		H.Part = Part;
 		H.Causer = Causer;
+		H.Blow = EyeImpact::Now().Hit;
+		H.BlowForce = (uint16)FMath::Clamp(FMath::RoundToInt(EyeImpact::Now().Force * 100.f), 0, 300);
 		H.Point = Target->GetActorLocation();
 		if (Event.IsOfType(FPointDamageEvent::ClassID))
 		{
@@ -238,6 +241,7 @@ namespace EyeNet
 		FApplyScope Scope;
 		TGuardValue<AActor*> TargetGuard(GApplyTarget, Target);
 		TGuardValue<bool> PassGuard(GVehiclePass, H.Kind == 7);
+		EyeImpact::FScope Blow(H.Blow, H.BlowForce / 100.f, H.bPoint ? FVector(H.Dir) : FVector::ZeroVector);
 		AActor* Causer = H.Causer.Get();
 		AController* Inst = Causer ? Causer->GetInstigatorController() : nullptr;
 		if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Target))

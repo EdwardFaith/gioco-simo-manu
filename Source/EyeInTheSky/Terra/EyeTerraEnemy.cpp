@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeImpact.h"
 #include "Core/EyePose.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeRoadRules.h"
@@ -621,10 +622,17 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	{
 		Dir = (GetCenter() - Point).GetSafeNormal();
 	}
+	// (Claude di Simo) che colpo e' (Terra/EyeImpact): da qui in giu' lo leggono HitPart, Die, Detach
+	const bool bKnown = EyeImpact::Now().Hit != EyeImpact::None;
+	const EyeImpact::FNow Got = EyeImpact::Read(Damage, bExplosive && Event.IsOfType(FPointDamageEvent::ClassID));
+	const EyeImpact::FStyle& Blow = EyeImpact::Style(Got.Hit);
+	if (bExplosive && !Got.Dir.IsNearlyZero()) { Dir = Got.Dir.GetSafeNormal(); }
+	EyeImpact::FScope Hold(Got.Hit, Got.Force, Dir);
+	if (bKnown) { Damage *= (Kind == EEyeEnemyKind::Spider || GetSoldierFaction() == 2) ? Blow.Bug : Blow.Flesh; }
 	if (bExplosive)
 	{
 		// Esplosione / crollo: tutto il corpo
-		if (Damage >= 130.f && !IsCelestial())
+		if (Damage >= 130.f && !IsCelestial() && Blow.bGib)
 		{
 			if (!bDead) { Die(Dir, DamageCauser, 2); }
 			Gib(Dir + FVector(0, 0, 0.6f), Damage * 6.f);
@@ -648,7 +656,6 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 		}
 		PartIdx = Torso;
 		Point = GetCenter();
-		Vel += Dir * Damage * 8.f + FVector(0, 0, Damage * 4.f);
 	}
 	const bool bByPlayer = Cast<AEyeSurvivor>(DamageCauser) != nullptr;
 	if (bByPlayer && Team == EyeTeam::Allies && !bDead)
@@ -693,7 +700,33 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		S->Play(Snd, Point, 0.8f, FMath::FRandRange(0.85f, 1.15f), 4000.f);
 	}
 	FlinchTime = 0.18f;
-	Vel += Dir * FMath::Min(D * 4.f, 500.f) * (IsCelestial() ? 0.2f : 1.f);
+	// (Claude di Simo) LA SPINTA: ogni colpo ha la sua. I pallini dello stesso sparo non si sommano (Shove), ma insieme buttano a terra
+	{
+		const EyeImpact::FNow& N = EyeImpact::Now();
+		const EyeImpact::FStyle& Blow = EyeImpact::Style(N.Hit);
+		const float Mass = BodyMass();
+		HitSum += D;
+		if (bDead) { EyeImpact::Shove(Vel, EyeImpact::Launch(N, Dir, Point.X, Mass * 0.6f)); Bounces = 0; }
+		else
+		{
+			const bool bKnock = Blow.Down > 0.f && HitSum >= 45.f && Mass >= 0.7f && KnockRest <= 0.f && !bCrawling && !IsCelestial();
+			FVector Push = EyeImpact::Launch(N, Dir, Point.X, Mass * Blow.Stagger * (bKnock ? 1.f : FMath::Clamp(HitSum / 60.f, 0.25f, 1.f)));
+			if (!bKnock) { Push.Z = 0.f; }
+			EyeImpact::Shove(Vel, Push);
+			if (bKnock)
+			{
+				DownTime = FMath::Max(DownTime, Blow.Down);
+				KnockRest = 5.f;
+				SetFall(Dir);
+			}
+		}
+		const double Clock = GetWorld()->GetTimeSeconds();
+		if (Blow.Sound && Clock - ThumpAt > 0.12)
+		{
+			ThumpAt = Clock;
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(Blow.Sound, Point, 0.9f, FMath::FRandRange(0.94f, 1.06f), 6000.f); }
+		}
+	}
 
 	if (!P.bVital || PartIdx == Torso)
 	{
@@ -873,6 +906,29 @@ void AEyeTerraEnemy::Gib(const FVector& Dir, float Force)
 	SetLifeSpan(20.f);
 }
 
+/** Quanto si fa spostare: 1 = un uomo. */
+float AEyeTerraEnemy::BodyMass() const
+{
+	if (IsCelestial()) { return 0.1f; }
+	return Kind == EEyeEnemyKind::Brute ? 0.55f : (Kind == EEyeEnemyKind::Spider ? 0.85f : 1.f);
+}
+
+/** Da che parte cade: colpito davanti finisce di schiena, colpito alle spalle in avanti. */
+void AEyeTerraEnemy::SetFall(const FVector& Dir)
+{
+	FallDir = Dir.GetSafeNormal2D();
+	if (FallDir.IsNearlyZero()) { FallDir = -GetActorForwardVector(); }
+	bFallBack = Kind != EEyeEnemyKind::Spider && FVector::DotProduct(FallDir, FRotator(0.f, Yaw, 0.f).Vector()) < 0.f;
+}
+
+/** Quello che il colpo lascia sul corpo: fiamme, scosse, acido che scioglie, vuoto che se lo mangia. */
+void AEyeTerraEnemy::DeadFx(float Dt)
+{
+	EyeImpact::Smoulder(this, DeadHit, GetCenter(), DeadTime, Dt);
+	const float Left = EyeImpact::Left(DeadHit, DeadTime);
+	if (Left < 1.f) { SetActorScale3D(FVector(DeadScale * Left)); }
+}
+
 void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 {
 	if (bDead)
@@ -883,8 +939,18 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
     if (auto* Ship=Cast<AEyeSpacePirateShip>(GetOwner()); Ship && !Ship->IsFriendly())
     { Ship->OnCrewDied(nullptr,Killer); }
 	DeadTime = 0.f;
-	FallDir = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
-	if (FallDir.IsNearlyZero()) { FallDir = -GetActorForwardVector(); }
+	SetFall(Dir);
+	DeadScale = GetActorScale3D().X;
+	if (const EyeImpact::FNow& N = EyeImpact::Now(); Style != 3 && N.Hit != EyeImpact::None && !IsCelestial())
+	{
+		// (Claude di Simo) non piu' un sacco di patate: vola via come vuole il colpo che l'ha ucciso
+		const float Mass = BodyMass();
+		EyeImpact::Shove(Vel, EyeImpact::Launch(N, Dir, GetActorLocation().X, Mass));
+		DeadHit = N.Hit;
+		AirSpin = EyeImpact::Style(N.Hit).Spin * N.Force * Mass * FMath::FRandRange(0.7f, 1.2f);
+		Bounces = 0;
+		DeckVel = Vel;
+	}
 	UEyeSfx* S = UEyeSfx::Get(this);
 	if (S)
 	{
@@ -1030,7 +1096,7 @@ void AEyeTerraEnemy::Kicked(const FVector& Dir, AActor* By)
 	}
 	Vel += Dir * 900.f + FVector(0, 0, 350.f);
 	DownTime = (Kind == EEyeEnemyKind::Spider) ? 2.f : 3.5f;
-	FallDir = Dir;
+	SetFall(Dir);
 	BleedFX(GetCenter(), Dir, 6);
 	Alert(By ? By->GetActorLocation() : GetActorLocation());
 }
@@ -1221,7 +1287,7 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this))
 	{
-		S->Play(TEXT("shot_enemy"), Muzzle, 0.9f, FMath::FRandRange(0.9f, 1.1f), 15000.f);
+		S->Play(bMarksman ? FName(TEXT("sol_cecchino")) : (GetSoldierFaction() >= 0 ? EyeImpact::SoldierShot(GetSoldierFaction(), 0) : FName(TEXT("arm_mitra"))), Muzzle, 0.9f, FMath::FRandRange(0.96f, 1.04f), 15000.f);
 	}
 }
 
@@ -1293,7 +1359,7 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
             if (AEyeTerraDirector* Dir=AEyeTerraDirector::Get(this))
             {
                 Dir->FireBullet(Origin,FMath::VRandCone(Shot,.0025f)*18000.f,27.f,this,Tint,0.f,GetSoldierFaction());
-                if (UEyeSfx* Audio=UEyeSfx::Get(this)) { Audio->Play(TEXT("shot_enemy"),Origin,1.f,.72f,20000.f); }
+                if (UEyeSfx* Audio=UEyeSfx::Get(this)) { Audio->Play(TEXT("sol_cecchino"),Origin,1.f,1.f,20000.f); }
             }
             BurstTimer=0;
             FireTimer=FMath::FRandRange(2.6f,4.2f);
@@ -1952,7 +2018,26 @@ void AEyeTerraEnemy::Move(float Dt)
 	FEyeMoveResult R;
 	R.bGround = bGround;
 	const FVector H = (bDead || bCrawling) ? FVector(Half.X, Half.Y, FMath::Min(Half.Z, 50.f)) : Half;
-	W->MoveBox(Feet, Vel, H, Dt, 52.f, R, CorrectionZ);
+	const FVector Before = Vel;
+	W->MoveBox(Feet, Vel, H, Dt, bDown ? 14.f : 52.f, R, CorrectionZ);
+	if (bDown)
+	{
+		// (Claude di Simo) il corpo che vola: sbatte sui muri, tocca terra con un tonfo e rimbalza
+		if (R.bHitWall && Before.Size2D() > 350.f)
+		{
+			EyeImpact::Thud(this, Feet + FVector(0, 0, 60.f), -Before.GetSafeNormal2D(), Before.Size2D(), !IsCelestial() && Kind != EEyeEnemyKind::Spider);
+			Vel.X = -Before.X * 0.12f; Vel.Y = -Before.Y * 0.12f;
+		}
+		if (R.bGround && !bGround && Before.Z < -160.f && Bounces < 2)
+		{
+			EyeImpact::Thud(this, Feet, FVector::UpVector, -Before.Z, Bounces == 0 && Kind != EEyeEnemyKind::Spider);
+			++Bounces;
+			Vel.X *= 0.6f; Vel.Y *= 0.6f;
+			if (bDead) { Vel.Z = FMath::Min(-Before.Z * 0.28f, 260.f); AirSpin *= 0.4f; R.bGround = false; }
+		}
+		if (!bDead && !R.bGround) { DownTime = FMath::Max(DownTime, 0.4f); }   // non ci si rialza a mezz'aria (sulle lune si vola a lungo)
+	}
+	else { Bounces = 0; }
 	// Ostacolo: si salta (le margherite) o ci si arrampica (i ragni)
 	bClimbing = false;
 	if (R.bHitWall && !bDown && WishSpeed > 0.f)
@@ -1977,7 +2062,7 @@ void AEyeTerraEnemy::Move(float Dt)
 	MoveState = R;
 	SetActorLocation(Feet);
 	// Caduto nel vuoto (sotto il mondo): via
-	if (Feet.Z < -2000.f)
+	if (Feet.Z < -2000.f && HasAuthority())
 	{
 		Destroy();
 	}
@@ -2028,7 +2113,15 @@ void AEyeTerraEnemy::Animate(float Dt)
 	{
 		FallAngle = FMath::FInterpTo(FallAngle, bCrawling ? 82.f : 0.f, Dt, 6.f);
 	}
-	BodyPitch = -FallAngle;
+	// (Claude di Simo) sbalzato: gira in aria attorno al centro; a terra finisce il giro e resta disteso
+	const bool bThrown = bDead || DownTime > 0.f;
+	const bool bInAir = bThrown && !IsCelestial() && !MoveState.bGround;
+	AirBlend = FMath::FInterpTo(AirBlend, bInAir ? 1.f : 0.f, Dt, bInAir ? 12.f : 7.f);
+	if (bInAir) { AirTurn += AirSpin * Dt; }
+	else if (!bThrown) { AirTurn = AirSpin = 0.f; }
+	else { AirTurn = FMath::FInterpTo(AirTurn, FMath::RoundToFloat(AirTurn / 360.f) * 360.f, Dt, 12.f); }
+	const float FallSign = bFallBack && !bCrawling && WallBlend < 0.01f ? 1.f : -1.f;
+	BodyPitch = FallSign * FallAngle;
 	BodyPitch = FMath::Lerp(BodyPitch, 90.f, WallBlend);
 	const float Flinch = bDead ? 0.f : EyeMotion::Gesture(1.f-FlinchTime/0.18f,0.2f);
 	BodyPitch += Flinch*10.f;
@@ -2038,7 +2131,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 	}
 	else
 	{
-		const float RelYaw = (bDead || DownTime > 0.f) ? FRotator::NormalizeAxis(FallDir.Rotation().Yaw - Yaw) : 0.f;
+		const float RelYaw = (bDead || DownTime > 0.f) ? FRotator::NormalizeAxis(FallDir.Rotation().Yaw + (FallSign > 0.f ? 180.f : 0.f) - Yaw) : 0.f;
 		const bool bSpiderKind = Kind == EEyeEnemyKind::Spider;
 		const bool bSkitter = bSpiderKind && !bDead && !bClimbing && DownTime<=0.f;
 		const float PivotZ = bSpiderKind ? 0.f : FMath::Sin(FMath::DegreesToRadians(FallAngle))*20.f;
@@ -2048,10 +2141,20 @@ void AEyeTerraEnemy::Animate(float Dt)
 		// (Astra) sul muro il corpo si appoggia alla parete girando attorno al centro
 		const FVector Center(0.f,0.f,bSpiderKind ? Half.Z : 78.f);
 		const FVector Anchor = Center-BodyQ.RotateVector(Center)+FVector(Half.X-Center.Z,0.f,0.f);
-		EyePose::Set(Body, FMath::Lerp(FVector(0.f,0.f,PivotZ+Bounce),Anchor,WallBlend),BodyQ);
+		if (FMath::Abs(AirTurn) > 0.5f)
+		{
+			const FQuat SpinQ = FRotator(BodyPitch + FallSign * AirTurn, RelYaw, Bank).Quaternion();
+			const FVector Mid = FVector(0.f, 0.f, PivotZ) + BodyQ.RotateVector(Center);
+			EyePose::Set(Body, Mid - SpinQ.RotateVector(Center), SpinQ);
+		}
+		else { EyePose::Set(Body, FMath::Lerp(FVector(0.f,0.f,PivotZ+Bounce),Anchor,WallBlend),BodyQ); }
 	}
 
 	const float T = GetWorld()->GetTimeSeconds();
+	// (Claude di Simo) braccia e gambe restano indietro mentre vola; la scossa e lo sciame lo fanno contorcere
+	const uint8 DeadMark = bDead ? EyeImpact::Style(DeadHit).Mark : (uint8)EyeImpact::MNone;
+	const float Jerk = DeadMark == EyeImpact::MShock ? FMath::Clamp(1.8f - DeadTime, 0.f, 1.f) : (DeadMark == EyeImpact::MSwarm ? 0.6f * FMath::Clamp(3.2f - DeadTime, 0.f, 1.f) : 0.f);
+	const float Trail = (FallSign > 0.f ? 1.f : -0.8f) * AirBlend;
 	switch (Kind)
 	{
 	case EEyeEnemyKind::Spider:
@@ -2153,7 +2256,12 @@ void AEyeTerraEnemy::Animate(float Dt)
 			float Knee = -Leg.Knee;
 			if (M < 0.05f && !bDead) { Knee = 4.f + FMath::Sin(T * 0.6f + i) * 2.f; Hip = (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 2.f; }   // il peso che passa da un piede all'altro
 			if (bKneel) { Hip = 85.f; Knee = 100.f; }
-			if (!MoveState.bGround && !bDead) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
+			if (!MoveState.bGround && !bThrown) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
+			if (AirBlend > 0.01f || Jerk > 0.f)
+			{
+				Hip = FMath::Lerp(Hip, (i == 0 ? 52.f : 30.f) * FMath::Sign(Trail), FMath::Abs(Trail)) + Jerk * FMath::Sin(T * 37.f + i * 2.f) * 24.f;
+				Knee = FMath::Lerp(Knee, i == 0 ? 38.f : 16.f, AirBlend) + Jerk * 18.f * (1.f + FMath::Sin(T * 31.f + i));
+			}
 			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, 0.f, -Foot.Reach*Lateral*19.f));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
@@ -2178,6 +2286,8 @@ void AEyeTerraEnemy::Animate(float Dt)
 				Roll += S*EyeMotion::Gesture(Slash,0.4f)*27.f;
 			}
 			if (bKneel) { Sh = 40.f + FMath::Sin(T * 1.3f + i) * 6.f; Roll = S * 20.f; }
+			if (AirBlend > 0.01f) { Sh = FMath::Lerp(Sh, Trail > 0.f ? 96.f + FMath::Sin(T * 9.f + i * 2.f) * 16.f : -55.f, AirBlend); Roll = FMath::Lerp(Roll, S * 34.f, AirBlend); }
+			if (Jerk > 0.f) { Sh += Jerk * FMath::Sin(T * 41.f + i * 3.f) * 38.f; Roll += Jerk * FMath::Sin(T * 33.f + i) * 22.f; }
 			if (bCrawling && !bDead) { Sh = 160.f + FMath::Sin(T * 4.f + i * PI) * 30.f; }
 			EyePose::Turn(Parts[U].Pivot, FMath::RInterpTo(Parts[U].Pivot->GetRelativeRotation(), FRotator(Sh, 0.f, Roll), Dt, 18.f));
 		}
@@ -2307,6 +2417,37 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
         if (bDead)
         {
             DeadTime+=Frame;
+            // (Claude di Simo) sbalzato sul ponte: rotola, sbatte, e se passa la murata va alla deriva nello spazio (li' non c'e' gravita')
+            if (!DeckVel.IsNearlyZero(5.f) || DeckHigh>0.f || bOverboard)
+            {
+                const int32 Lv=int32(Post.Z);
+                if (bOverboard) { SetActorLocation(GetActorLocation()+(DeckVel+Ship->GetVelocity())*Frame); AirTurn+=AirSpin*Frame; }
+                else
+                {
+                    const FVector From=Ship->DeckPoint(Post.X,Post.Y,Lv);
+                    const FVector Step=Ship->ToShip(From+FVector(DeckVel.X,DeckVel.Y,0)*Frame)-Ship->ToShip(From);
+                    const FVector Next=Post+FVector(Step.X,Step.Y,0);
+                    DeckVel.Z-=620.f*Frame;
+                    DeckHigh+=DeckVel.Z*Frame;
+                    MoveState.bGround=DeckHigh<=0.f;
+                    if (DeckHigh<=0.f)
+                    {
+                        DeckHigh=0.f;
+                        if (DeckVel.Z<-160.f && Bounces<2) { EyeImpact::Thud(this,From,FVector::UpVector,-DeckVel.Z,true); ++Bounces; DeckVel*=FVector(.6,.6,-.28); }
+                        else { DeckVel=FVector(FMath::FInterpTo((float)DeckVel.X,0.f,Frame,4.f),FMath::FInterpTo((float)DeckVel.Y,0.f,Frame,4.f),0); }
+                    }
+                    if (Ship->IsWalkable(Next.X,Next.Y,Lv)) { Post.X=Next.X; Post.Y=Next.Y; SetActorLocation(Ship->DeckPoint(Post.X,Post.Y,Lv)+FVector(0,0,DeckHigh)); }
+                    else if (const FVector Out=From+FVector(0,0,DeckHigh+70.f)+DeckVel.GetSafeNormal2D()*110.f; !Ship->HitsHull(Out))
+                    { bOverboard=true; MoveState.bGround=false; DeckVel.Z=FMath::Max(DeckVel.Z,60.); }
+                    else
+                    {
+                        if (DeckVel.Size2D()>350.f) { EyeImpact::Thud(this,From+FVector(0,0,60),-DeckVel.GetSafeNormal2D(),DeckVel.Size2D(),true); }
+                        DeckVel.X*=-.12; DeckVel.Y*=-.12;
+                        SetActorLocation(From+FVector(0,0,DeckHigh));
+                    }
+                }
+            }
+            DeadFx(Frame);
             Animate(Frame);
             if (DeadTime>10.f) { Destroy(); }
             return;
@@ -2389,6 +2530,8 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	AEyeSurvivor* Player = EyeNet::IsNet(this) ? EyeNet::NearestSurvivor(this, GetActorLocation()) : ThePlayer(GetWorld());
 	if (Team == EyeTeam::Allies && Leader.IsValid() && !Leader->IsDead()) { Player = Leader.Get(); }
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
+	HitSum = FMath::Max(0.f, HitSum - 160.f * Dt);
+	KnockRest = FMath::Max(0.f, KnockRest - Dt);
 	LeapTime = FMath::Max(0.f, LeapTime - Dt);
 	JetTime = FMath::Max(0.f, JetTime - Dt);
 	JetRest = FMath::Max(0.f, JetRest - Dt);
@@ -2403,7 +2546,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 			FallFromSky(Dt);
 			if (SkyFall == 2) { return; }   // a terra: resta com'e' caduto
 		}
-		else { Move(Dt); }
+		else { Move(Dt); DeadFx(Dt); }
 		Animate(Dt);
 		return;
 	}
@@ -3081,7 +3224,7 @@ void AEyeTerraEnemy::FireShotgun(AActor* At)
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 80000.f, 1200.f, 0.08f);
 		FX->Smoke(Muzzle + To * 20.f, 4, 12.f, FLinearColor(0.25f, 0.24f, 0.22f), 1.f, 40.f);
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_shotgun"), Muzzle, 0.9f, 0.85f, 18000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("arm_pompa"), Muzzle, 0.9f, 0.96f, 18000.f); }
 }
 
 void AEyeTerraEnemy::Fly(float Dt, const FVector& To, float MaxSpeed, float Response)
@@ -3337,8 +3480,9 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 		New = FVector::Dist(Old, New) > 2500.f ? New : FMath::VInterpTo(Old, New, Dt, 10.f);
 		if (!bDead) { SetActorLocation(New); }
 	}
-	Vel = (New - Old) / FMath::Max(Dt, 0.001f);
-	if (bDead) { Vel = FVector::ZeroVector; }
+	// (Claude di Simo) il corpo di chi muore vola anche qui: stesso colpo, stessa spinta (FEyeNetHit)
+	if (bDead) { if (!IsCelestial()) { Move(Dt); DeadFx(Dt); } }
+	else { Vel = (New - Old) / FMath::Max(Dt, 0.001f); }
 	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Net.Yaw - Yaw), Dt, 10.f);
 	bAlerted = (Net.Flags & 16) != 0;
 	bCrawling = (Net.Flags & 4) != 0;
@@ -3346,7 +3490,7 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	bNetJet = (Net.Flags & 32) != 0;
 	if (bClimbing) { WallHeading=Net.Yaw; }
 	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
-	MoveState.bGround = FMath::Abs(Vel.Z) < 150.f;
+	if (!bDead) { MoveState.bGround = FMath::Abs(Vel.Z) < 150.f; }
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
 	AttackTimer = FMath::Max(0.f, AttackTimer - Dt);
 	if (Net.Attack != SeenAttack)

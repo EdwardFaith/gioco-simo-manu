@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyCraft.h"
 #include "Terra/EyeVehicle.h"
@@ -804,7 +805,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 				}
 			}
 		}
-		if (S) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Me.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
+		if (S) { S->PlayFar(EyeImpact::ShipShot(C.Side, true), Me.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
 	}
 }
 
@@ -2332,7 +2333,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 			const FVector To = Them.TransformPosition(FVector(FMath::FRandRange(O.Hull.Min.X * 0.8f, O.Hull.Max.X * 0.8f), FMath::FRandRange(-3000.f, 3000.f), FMath::FRandRange(-2000.f, 3000.f)));
 			CapitalShot(C, From, To, W2);
 		}
-		if (S) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), MeX.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
+		if (S) { S->PlayFar(EyeImpact::ShipShot(C.Side, true), MeX.GetLocation(), 0.8f, C.Side == 2 ? FMath::FRandRange(0.35f, 0.45f) : FMath::FRandRange(0.5f, 0.7f), 400000.f); }
 	}
 	// i caccia
 	for (int32 i = 0; i < Fighters.Num() && i < N.Fighters.Num(); ++i)
@@ -2736,7 +2737,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 		const bool bMiss = Prey && Prey == Local && (Boarder->Wing || Boarder->Home) && PreyJink > 700.f && FMath::FRand() < (Boarder->Wing ? 0.75f : 0.5f);
 		if (bMiss) { Target += FMath::VRand() * FMath::FRandRange(1800.f, 3200.f); }
 		CapitalShot(C, Bore, Target, Prey ? 24.f : 110.f);
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(C.Side == 0 ? TEXT("naval_gun") : TEXT("celestial_beam"), Bore, 0.42f, 0.75f, 160000.f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(EyeImpact::ShipShot(C.Side, true), Bore, 0.42f, 0.75f, 160000.f); }
 		if (bNetCopy || bMiss) { continue; }   // il danno lo fa chi ospita
 		if (Boarder && Boarder->Home) { Boarder->Home->DamageShip(10.f, Target); }   // (Claude di Manu) prima la nave-casa non la vedevano
 		else if (Boarder && Boarder->Wing) { Boarder->Wing->ApplyHit(12.f, Target); }

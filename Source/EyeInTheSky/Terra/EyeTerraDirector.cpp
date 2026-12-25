@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeConquest.h"
 #include "Space/EyeTerraSpace.h"
@@ -389,8 +390,9 @@ void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinea
 	const float Up = Cam.Z - W->GetGen().Sample(FMath::FloorToInt(Cam.X / VoxelSize), FMath::FloorToInt(Cam.Y / VoxelSize)).Height * VoxelSize;
 	HorizonUp = FMath::FInterpTo(HorizonUp, W->IsFarReady() ? FMath::SmoothStep(5000.f, 14000.f, Up) : 0.f, Dt, 2.f);
 	const float Far = HorizonFar * FMath::Pow(620000.f / 17600.f, HorizonUp);
+	static const float HazeFrom = [] { float V = 0.78f; FParse::Value(FCommandLine::Get(), TEXT("EyeFoschiaDa="), V); return V; }();
 	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeNoHorizon"));   // per confrontare
-	HorizonMat->SetScalarParameterValue(TEXT("Near"), Far * 0.55f);
+	HorizonMat->SetScalarParameterValue(TEXT("Near"), Far * FMath::Lerp(HazeFrom, 0.55f, HorizonUp));   // (Claude di Simo) da terra comincia tardi: prima i modelli a 100 m erano gia' tutti grigi
 	HorizonMat->SetScalarParameterValue(TEXT("Far"), Far);
 	HorizonMat->SetScalarParameterValue(TEXT("Amount"), bOff || AEyeTerraSpace::InOrbit(this) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 3.f, 0.f, 1.f));
 	HorizonMat->SetVectorParameterValue(TEXT("Haze"), Haze);
@@ -536,9 +538,10 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// (Manu) il paesaggio lontano non c'e' piu': da terra la nebbia si chiude prima del bordo del mondo caricato (circa
 	// 190 m); salendo con la nave torna quella leggera, perche' sotto si vede il suolo
 	const float HighUp = FMath::Clamp((P.Z - W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize - 5000.f) / 9000.f, 0.f, 1.f);
-	static const float EdgeFog = [] { float V = 0.26f; FParse::Value(FCommandLine::Get(), TEXT("EyeFog="), V); return V; }();
+	// (Claude di Simo) il bordo lo copre M_Horizon (UpdateHorizon): qui la nebbia resta leggera, se no a 100 m ogni modello diventava una sagoma grigia (era 0.26 da 45 m)
+	static const float EdgeFog = [] { float V = 0.07f; FParse::Value(FCommandLine::Get(), TEXT("EyeFog="), V); return V; }();
 	static const float EdgeFall = [] { float V = 0.3f; FParse::Value(FCommandLine::Get(), TEXT("EyeFogFall="), V); return V; }();
-	static const float EdgeStart = [] { float V = 4500.f; FParse::Value(FCommandLine::Get(), TEXT("EyeFogStart="), V); return V; }();
+	static const float EdgeStart = [] { float V = 8000.f; FParse::Value(FCommandLine::Get(), TEXT("EyeFogStart="), V); return V; }();
 	const float LightFog = FogDensityTarget * 1.9f + 0.012f;
 	const float Density = FMath::Lerp(FMath::Max(LightFog, EdgeFog), LightFog, HighUp);
 	Fog->SetStartDistance(FMath::Lerp(EdgeStart, 300.f, HighUp));
@@ -1176,6 +1179,11 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		FVector End = A + Step;
 		bool bDone = B.Life <= 0.f;
 
+		// (Claude di Simo) che colpo e': quello di chi l'ha sparato (Terra/EyeImpact)
+		uint8 BlowHit = EyeImpact::None;
+		if (const AEyeTerraEnemy* By = Cast<AEyeTerraEnemy>(B.Owner.Get())) { BlowHit = B.Damage >= 27.f ? (uint8)EyeImpact::Sniper : EyeImpact::SoldierHit(By->GetSoldierFaction(), 0); }
+		else if (Cast<AEyeTerraBase>(B.Owner.Get())) { BlowHit = B.Damage > 30.f ? EyeImpact::Heavy : EyeImpact::Rifle; }
+		EyeImpact::FScope Blow(BlowHit, 0.85f, Dir);
 		// I giocatori (in rete: tutti; il danno arriva al computer di chi e' colpito)
 		const bool bFactionTurret = B.Faction >= 0 && Cast<AEyeTerraBase>(B.Owner.Get()) != nullptr;
 		if (!B.bCosmetic && (!B.bFriendly || bFactionTurret))

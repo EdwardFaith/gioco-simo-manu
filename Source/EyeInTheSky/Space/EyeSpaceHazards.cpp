@@ -1,4 +1,5 @@
 #include "Space/EyeSpaceHazards.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSkyCraft.h"
@@ -599,7 +600,7 @@ void AEyeSpaceHazards::UpdatePatrols(float Dt)
 			const FVector Lead = Ship + ShipVel * (D / BoltSpeed) + FMath::VRand() * 300.f;
 			const FVector BV = (Lead - F.Pos).GetSafeNormal() * BoltSpeed + F.Vel * 0.3f;
 			Bolts.Add({ F.Pos, BV, 0.f });
-			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("laser"), F.Pos, 0.7f, F.Faction == EyeFaction::Fnord ? 0.6f : 1.2f, 25000.f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::ShipShot((int32)F.Faction), F.Pos, 0.75f, FMath::FRandRange(0.96f, 1.05f), 25000.f); }
 			if (bNet) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_FighterFire(F.Pos, BV, F.Faction); } }
 		}
 	}
@@ -666,7 +667,7 @@ void AEyeSpaceHazards::NetAddBolt(const FVector& From, const FVector& InVel, uin
 {
 	if (!EyeNet::IsClient(this)) { return; }   // chi ospita l'ha gia' sparato
 	Bolts.Add({ From, InVel, 0.f });
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("laser"), From, 0.7f, InFaction == EyeFaction::Fnord ? 0.6f : 1.2f, 25000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::ShipShot((int32)InFaction), From, 0.75f, FMath::FRandRange(0.96f, 1.05f), 25000.f); }
 }
 
 void AEyeSpaceHazards::BreakRock(uint64 Key)

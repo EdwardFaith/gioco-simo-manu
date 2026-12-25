@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBlocks.h"
@@ -994,6 +995,10 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 		const float T = FVector::DotProduct(C - Muzzle, Dir);
 		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
 	}
+	const int32 GunSide = EyeTeam::IsFaction(ArmyTeam) ? (int32)ArmyTeam - (int32)EyeTeam::FactionFirst : (int32)MechFaction;
+	const uint8 ShellHit = EyeImpact::VehicleHit(GunSide, EyeImpact::Shell);   // (Claude di Simo) acciaio, luce o acido, secondo la fazione
+	EyeImpact::FScope Blow(ShellHit, EyeImpact::VehicleForce(ShellHit, bMechGun ? 190.f : 160.f));
+	const FName GunVoice = EyeImpact::VehicleShot(bMechGun ? TEXT("vei_gundam") : TEXT("vei_carro"), GunSide);
 	W->Detonate(Impact, bMechGun ? 380.f : 320.f, P ? (bMechGun ? 190.f : 160.f) : 70.f, Who ? Who : this);
 	if (bMechGun)
 	{
@@ -1009,8 +1014,8 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this))
 	{
-		if (P) { S->Play2D(TEXT("naval_gun"), 1.f, 0.9f); }
-		else { S->Play(TEXT("naval_gun"), Muzzle, 1.f, FMath::FRandRange(0.85f, 1.f), 30000.f); }
+		if (P) { S->Play2D(GunVoice, 1.f); }
+		else { S->Play(GunVoice, Muzzle, 1.f, FMath::FRandRange(0.95f, 1.03f), 30000.f); }
 	}
 	AEyeSurvivor::Shake(this, Muzzle, 0.9f, 3000.f);
 	Pitch += 3.f;   // il rinculo
@@ -1028,6 +1033,8 @@ void AEyeVehicle::RunOver(float Dt)
 		const FVector L = GetActorTransform().InverseTransformPosition(It->GetActorLocation());
 		if (FMath::Abs(L.X) < HalfLen + 30.f && FMath::Abs(L.Y) < HalfWid + 20.f && L.Z > -80.f && L.Z < 220.f)
 		{
+			// (Claude di Simo) travolto: vola davanti al muso, quanto si andava forte
+			EyeImpact::FScope Blow(EyeImpact::Ram, FMath::Abs(Speed) / 800.f, Fwd * FMath::Sign(Speed));
 			It->TakeDamage(FMath::Abs(Speed) * (Kind == EEyeVehicleKind::Tank ? 0.25f : 0.07f), FDamageEvent(), Driver.IsValid() ? Driver->GetController() : nullptr, this);
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(It->GetCenter(), Fwd, 10, FLinearColor(0.6f, 0.04f, 0.03f), 600.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_flesh"), It->GetCenter(), 0.9f, 0.8f, 3000.f); }
@@ -1037,6 +1044,7 @@ void AEyeVehicle::RunOver(float Dt)
 	// (Claude di Simo) INVESTIRE LA GENTE: anche i civili per strada vengono travolti
 	if (AEyeCitizens* Cit = AEyeCitizens::Get(this))
 	{
+		EyeImpact::FScope Blow(EyeImpact::Ram, FMath::Abs(Speed) / 800.f, Fwd * FMath::Sign(Speed));
 		const int32 N = Cit->RunOver(GetActorTransform(), HalfLen, HalfWid, Fwd * FMath::Sign(Speed));
 		if (N > 0)
 		{
@@ -1057,6 +1065,13 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	if (bWrecked || Damage <= 0.f || DamageCauser == this) { return 0.f; }
 	// la vita del veicolo la tiene chi ospita
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
+	// (Claude di Simo) i danni per tipo: sulla corazza le pallottole rimbalzano, razzi, scosse e acido mordono (jeep e auto: lamiera)
+	if (EyeImpact::Now().Hit != EyeImpact::None)
+	{
+		const float Bite = EyeImpact::Style(EyeImpact::Now().Hit).Armor;
+		const bool bPlate = Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech || Kind == EEyeVehicleKind::Gunship;
+		Damage *= bPlate ? Bite : FMath::Lerp(1.f, Bite, 0.4f);
+	}
 	Health -= Damage;
 	FVector At = Pos + FVector(0, 0, 120.f);
 	FVector Dir = FVector::UpVector;
@@ -1077,7 +1092,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 		if (Fr < 0.3f) { EyeRobot::Break(Robot, MechCut[1], true); }
 		if (Fr < 0.15f) { EyeRobot::Break(Robot, MechCut[2], true); }
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.8f, 1.1f), 3000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(Damage > 60.f ? TEXT("hit_corazza") : TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.9f, 1.08f), 3500.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
 	if (AEyeSurvivor* P = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get())
 	{
@@ -1112,6 +1127,7 @@ void AEyeVehicle::Wreck()
 		bPassing = false;
 	}
 	WreckLook();
+	EyeImpact::FScope Boom(EyeImpact::Blast, 1.1f);
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(Pos + FVector(0, 0, 100.f), Kind == EEyeVehicleKind::Tank ? 260.f : 200.f, 35.f, this); }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 120.f), FLinearColor(0.05f, 0.04f, 0.035f), 30, FVector(0, 0, 500.f), 900.f, 25.f); }
 	if (Kind == EEyeVehicleKind::Tank) { if (AEyeTerraFX* FX2 = AEyeTerraFX::Get(this)) { for (int32 i = 0; i < 3; ++i) { FX2->Fireball(Pos + FVector(0, 0, 150.f) + FMath::VRand() * 150.f, 420.f); } } }   // (Claude di Simo) il carro salta in aria
@@ -1333,7 +1349,7 @@ void AEyeVehicle::FollowNet(float Dt)
 			{
 				const FVector M = Turret->GetComponentTransform().TransformPosition(FVector(235.f, 0.f, -34.f));
 				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(M, EyeConquest::SideColor(MechFaction), 10.f, 700.f, 0.05f); FX->Tracer(M, M + Turret->GetForwardVector() * 12000.f, EyeConquest::SideColor(MechFaction), 45000.f, 6.f); }
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("flak"), M, 0.4f, FMath::FRandRange(1.5f, 1.75f), 12000.f); }
+				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::VehicleShot(TEXT("vei_mitragliera"), MechFaction), M, 0.6f, FMath::FRandRange(0.97f, 1.04f), 12000.f); }
 			}
 		}
 		else if (Turret) { CannonFX(GetMuzzle()); }
@@ -1358,7 +1374,7 @@ void AEyeVehicle::CannonFX(const FVector& Muzzle)
 		FX->Fireball(Muzzle, 80.f);
 		FX->Smoke(Muzzle, 8, 90.f, FLinearColor(0.35f, 0.33f, 0.3f), 2.5f, 40.f);
 	}
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("naval_gun"), Muzzle, 1.f, 0.9f, 30000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::VehicleShot(Kind == EEyeVehicleKind::Mech ? TEXT("vei_gundam") : TEXT("vei_carro"), EyeTeam::IsFaction(ArmyTeam) ? (int32)ArmyTeam - (int32)EyeTeam::FactionFirst : (int32)MechFaction), Muzzle, 1.f, 1.f, 30000.f); }
 }
 
 void AEyeVehicle::WreckLook()

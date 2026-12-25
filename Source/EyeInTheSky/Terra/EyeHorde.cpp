@@ -439,6 +439,7 @@ void AEyeHorde::ServerTick(float Dt)
 		if (!U.bAlive)
 		{
 			U.DeadTime += Dt;
+			FlyDead(U, Dt);
 			if (U.DeadTime > (U.Kind == EyeHordeKind::Tank ? 50.f : CorpseTime)) { FreeUnit(i); }
 			continue;
 		}
@@ -1476,6 +1477,7 @@ void AEyeHorde::Fire(int32 I)
 		else if (bHit && T)
 		{
 			++DbgHits[U.Side & 3];
+			EyeImpact::FScope Blow(EyeImpact::SoldierHit(U.Side, U.Kind), 0.85f, Hit - Muzzle);
 			HitUnit(this, T->Id, St.Damage, Hit, this);
 		}
 		Tracer(Muzzle, Hit, U.Side, U.Kind);
@@ -1487,10 +1489,9 @@ void AEyeHorde::Fire(int32 I)
 		if (LD < 9000.f || (bSplash && LD < 40000.f))
 		{
 			SoundBudget -= 1.f;
-			if (U.Kind == EyeHordeKind::Tank) { S->PlayFar(TEXT("naval_gun"), Muzzle, 0.9f, FMath::FRandRange(0.8f, 1.f), 60000.f); }
-			else if (U.Kind == EyeHordeKind::Rocket) { S->Play(TEXT("grenade_bounce"), Muzzle, 0.6f, 0.6f, 9000.f); }
-			else if (U.Kind == EyeHordeKind::Heavy) { S->Play(TEXT("air_guns"), Muzzle, 0.7f, FMath::FRandRange(0.9f, 1.1f), 9000.f); }
-			else { S->Play(U.Side == Neutral ? TEXT("shot_rifle") : TEXT("shot_enemy"), Muzzle, 0.55f, FMath::FRandRange(0.85f, 1.15f), 9000.f); }
+			const FName Voice = EyeImpact::SoldierShot(U.Side, U.Kind);   // (Claude di Simo) ognuno col suo
+			if (U.Kind == EyeHordeKind::Tank) { S->PlayFar(Voice, Muzzle, 0.9f, FMath::FRandRange(0.94f, 1.03f), 60000.f); }
+			else { S->Play(Voice, Muzzle, U.Kind == EyeHordeKind::Rocket ? 0.7f : 0.6f, FMath::FRandRange(0.95f, 1.05f), 9000.f); }
 		}
 	}
 }
@@ -1534,6 +1535,23 @@ void AEyeHorde::Tracer(const FVector& From, const FVector& To, int32 Side, uint8
 	}
 }
 
+float AEyeHorde::HitMul(int32 Id) const
+{
+	const int32* I = ById.Find((uint16)Id);
+	if (!I || EyeImpact::Now().Hit == EyeImpact::None || Units[*I].Real.IsValid()) { return 1.f; }   // (quello vero se lo conta da se')
+	const EyeImpact::FStyle& S = EyeImpact::Style(EyeImpact::Now().Hit);
+	return Units[*I].Kind == EyeHordeKind::Tank ? S.Armor : (Units[*I].Side == 2 ? S.Bug : S.Flesh);
+}
+
+void AEyeHorde::FlyDead(FUnit& U, float Dt)
+{
+	if (U.Kind == EyeHordeKind::Tank) { return; }
+	const bool bWas = U.Fly.bOn;
+	EyeImpact::Fly(this, U.Pos, U.Fly, Dt);
+	if (bWas) { U.Vel = U.Fly.bOn ? FVector(U.Fly.Vel.X, U.Fly.Vel.Y, 0.f) : FVector::ZeroVector; }   // viaggia nel pacchetto: vola anche dagli altri
+	if (U.Fly.Hit) { EyeImpact::Smoulder(this, U.Fly.Hit, U.Pos + FVector(0, 0, 45.f), U.DeadTime, Dt); }
+}
+
 void AEyeHorde::KillUnit(int32 I, const FVector& Dir, bool bCount)
 {
 	FUnit& U = Units[I];
@@ -1551,7 +1569,26 @@ void AEyeHorde::KillUnit(int32 I, const FVector& Dir, bool bCount)
 	}
 	++DbgDead[U.Side & 3];
 	U.FallDir = Dir.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : Dir.GetSafeNormal2D();
+	// (Claude di Simo) sbalzato via dal colpo (Terra/EyeImpact); da chi e' entrato la spinta arriva col pacchetto
+	const FVector Sent = EyeNet::IsClient(this) ? U.Vel : FVector::ZeroVector;
 	U.Vel = FVector::ZeroVector;
+	U.Fly = EyeImpact::FFlight();
+	if (U.Kind != EyeHordeKind::Tank)
+	{
+		if (const EyeImpact::FNow& N = EyeImpact::Now(); N.Hit != EyeImpact::None)
+		{
+			EyeImpact::Throw(U.Fly, N, U.FallDir, U.Pos.X, U.Kind == EyeHordeKind::Heavy ? 0.8f : 1.f);
+			U.Vel = FVector(U.Fly.Vel.X, U.Fly.Vel.Y, 0.f);
+			if (EyeImpact::Style(N.Hit).Push > 0.f) { if (const FVector Way = U.Vel.GetSafeNormal2D(); !Way.IsNearlyZero()) { U.FallDir = Way; } }
+		}
+		else if (Sent.Size2D() > 90.f)
+		{
+			U.FallDir = Sent.GetSafeNormal2D();
+			U.Fly.Vel = Sent + FVector(0.f, 0.f, Sent.Size2D() * 0.35f);
+			U.Fly.Spin = Sent.Size2D() * 0.2f;
+			U.Fly.bOn = true;
+		}
+	}
 	U.NetAge = 99.f;
 	if (bCount && !EyeNet::IsClient(this))
 	{
@@ -1622,12 +1659,13 @@ void AEyeHorde::HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVecto
 	if (!H) { return; }
 	if (EyeNet::IsClient(Ctx))
 	{
-		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(Id, Damage, Point, false, 0.f); }
+		if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(Id, Damage, Point, false, 0.f, EyeImpact::Now().Hit, (uint16)FMath::Clamp(FMath::RoundToInt(EyeImpact::Now().Force * 100.f), 0, 300), EyeImpact::Now().Dir); }
 		// subito il sangue (il resto lo decide chi ospita)
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx)) { HordeBlood(FX, Point, FVector::UpVector, 4, FLinearColor(0.45f, 0.02f, 0.02f)); }
 		return;
 	}
-	H->ServerHit(Id, Damage, Point, false, 0.f);
+	// (Claude di Simo) i danni per tipo valgono per chi gioca; fra soldati la guerra resta equilibrata com'era
+	H->ServerHit(Id, Damage * (By != H ? H->HitMul(Id) : 1.f), Point, false, 0.f);
 	(void)By;
 }
 
@@ -1641,7 +1679,7 @@ void AEyeHorde::Blast(const UObject* Ctx, const FVector& Center, float Radius, f
 		// le esplosioni di chi e' entrato: la folla la comanda chi ospita
 		if (!EyeNet::IsApplying())
 		{
-			if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1, Damage, Center, true, Radius); }
+			if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1, Damage, Center, true, Radius, EyeImpact::Now().Hit, (uint16)FMath::Clamp(FMath::RoundToInt(EyeImpact::Now().Force * 100.f), 0, 300), FVector::ZeroVector); }
 		}
 		return;
 	}
@@ -1651,6 +1689,8 @@ void AEyeHorde::Blast(const UObject* Ctx, const FVector& Center, float Radius, f
 
 void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius)
 {
+	const EyeImpact::FNow Got = EyeImpact::Read(Damage, bBlast);
+	EyeImpact::FScope Hold(Got.Hit, Got.Force, bBlast ? FVector::ZeroVector : Got.Dir);
 	if (bBlast)
 	{
 		if (AEyeWar* W = AEyeWar::Get(this)) { W->ServerBarracksBlast(Point, Radius, Damage); }   // (Manu) le caserme
@@ -1670,8 +1710,9 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 			const float D = FVector::Dist(U.Pos + FVector(0, 0, 80), Point);
 			if (D > Reach) { continue; }
 			const float F = FMath::Clamp(1.f - D / Reach, 0.f, 1.f);
-			U.HP -= Damage * F * F * (U.Kind == EyeHordeKind::Tank ? 1.5f : 2.f);
+			U.HP -= Damage * F * F * (U.Kind == EyeHordeKind::Tank ? 1.5f * EyeImpact::Style(Got.Hit).Armor : 2.f);
 			U.Crouch = 1.f;
+			EyeImpact::FScope Near(Got.Hit, Got.Force * FMath::Lerp(0.45f, 1.15f, F));
 			if (U.HP <= 0.f) { KillUnit(i, U.Pos - Point, true); }
 		}
 		return;
@@ -1685,12 +1726,13 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 		FPointDamageEvent Ev;
 		Ev.Damage = Damage;
 		Ev.HitInfo.ImpactPoint = Point;
+		Ev.ShotDirection = Got.Dir;
 		U.Real->TakeDamage(Damage, Ev, nullptr, this);
 		return;
 	}
 	U.HP -= Damage;
 	U.Crouch = FMath::Max(U.Crouch, 0.6f);
-	if (U.HP <= 0.f) { KillUnit(*I, U.Pos - Point + FVector(0, 0, 1), true); }
+	if (U.HP <= 0.f) { KillUnit(*I, Got.Dir.IsNearlyZero() ? U.Pos - Point + FVector(0, 0, 1) : Got.Dir, true); }
 }
 
 // ----------------------------------------------------------------------
@@ -2436,6 +2478,7 @@ void AEyeHorde::ClientTick(float Dt)
 		if (!U.bAlive)
 		{
 			U.DeadTime += Dt;
+			FlyDead(U, Dt);
 			if (U.DeadTime > (U.Kind == EyeHordeKind::Tank ? 50.f : CorpseTime)) { FreeUnit(i); }
 			continue;
 		}
@@ -2464,7 +2507,7 @@ void AEyeHorde::ClientTick(float Dt)
 				if (UEyeSfx* S = UEyeSfx::Get(this); S && SoundBudget >= 1.f && FVector::Dist(S->GetListener(), Muzzle) < 8000.f)
 				{
 					SoundBudget -= 1.f;
-					S->Play(U.Kind == EyeHordeKind::Tank ? TEXT("naval_gun") : TEXT("shot_enemy"), Muzzle, 0.5f, FMath::FRandRange(0.85f, 1.15f), 9000.f);
+					S->Play(EyeImpact::SoldierShot(U.Side, U.Kind), Muzzle, 0.55f, FMath::FRandRange(0.95f, 1.05f), 9000.f);
 				}
 				if (FMath::FRand() < 0.3f) { U.bFiring = false; }
 			}
@@ -2628,7 +2671,7 @@ void AEyeHorde::Render(float Dt)
 		const float CD = FVector::Dist(Cam, U.Pos);
 		// lontano: si aggiorna meno spesso (i numeri restano quelli di prima)
 		if (!bBodies && U.bAlive && CD > 30000.f && ((i + Frame) % 4) != 0) { continue; }
-		if (!bBodies && !U.bAlive && U.DeadTime > 1.f && ((i + Frame) % 8) != 0) { continue; }
+		if (!bBodies && !U.bAlive && !U.Fly.bOn && U.DeadTime > 1.f && ((i + Frame) % 8) != 0) { continue; }
 		// la radice: il piede, girato; i caduti si piegano a terra
 		FVector Feet = U.Pos - O;
 		Pose(U, Dt);
@@ -2647,8 +2690,15 @@ void AEyeHorde::Render(float Dt)
 				Feet.Z += Fall * (U.Side == 3 || U.Side == 0 ? 11.f : 5.f);   // disteso SUL terreno, non mezzo dentro
 			}
 			if (U.DeadTime > CorpseTime - 4.f && U.Kind != EyeHordeKind::Tank) { Feet.Z -= (U.DeadTime - (CorpseTime - 4.f)) * 30.f; }
+			if (FMath::Abs(U.Fly.Turn) > 0.5f)
+			{
+				// gira in aria attorno al centro
+				const FVector Mid = Feet + Q.RotateVector(FVector(0, 0, 85.f));
+				Q = EyeImpact::Tumble(U.Fly, U.FallDir) * Q;
+				Feet = Mid - Q.RotateVector(FVector(0, 0, 85.f));
+			}
 		}
-		const FTransform Root(Q, Feet);
+		const FTransform Root(Q, Feet, U.bAlive || !U.Fly.Hit ? FVector::OneVector : FVector(EyeImpact::Left(U.Fly.Hit, U.DeadTime)));
 		if (U.Kind == EyeHordeKind::Tank)
 		{
 			const FRotator TurretR(0.f, 0.f, 0.f);
@@ -2793,15 +2843,20 @@ void AEyeNetState::Multicast_Support_Implementation(uint8 Kind, FVector_NetQuant
 	if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->PlaySupport(Kind, From, To, Faction); }
 }
 
-void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius)
+void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage, FVector_NetQuantize Point, bool bBlast, float Radius, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir)
 {
+	EyeImpact::FScope Hold(Blow, BlowForce / 100.f, BlowDir);
 	// (Manu) Id <= -1000: un colpo a una caserma (-1000 - (punto * 4 + parte di chi spara))
 	if (!bBlast && Id <= -1000)
 	{
 		if (AEyeWar* W = AEyeWar::Get(this)) { const int32 K = -1000 - Id; W->ServerBarracksHit(K / 4, FMath::Min(Damage, 600.f), K % 4); }
 		return;
 	}
-	if (AEyeHorde* H = AEyeHorde::Get(this)) { H->ServerHit(Id, FMath::Min(Damage, 2000.f), Point, bBlast, FMath::Min(Radius, 2000.f)); }
+	if (AEyeHorde* H = AEyeHorde::Get(this))
+	{
+		if (bBlast) { H->ServerHit(Id, FMath::Min(Damage, 2000.f), Point, true, FMath::Min(Radius, 2000.f)); }
+		else { H->NetHit(Id, FMath::Min(Damage, 2000.f), Point); }
+	}
 }
 
 // ----------------------------------------------------------------------

@@ -61,6 +61,8 @@ namespace EyeArsenal
 	};
 	EYEINTHESKY_API int32 Num();
 	EYEINTHESKY_API const FWeapon& Get(int32 Index);
+	/** (Claude di Simo) la voce di quest'arma (Tools/make_weapon_sounds.py); Index < 0: l'arma base del posto Slot. */
+	EYEINTHESKY_API FName ShotSound(int32 Index, int32 Slot);
 	/** La puo' prendere questa classe, di questa fazione? */
 	EYEINTHESKY_API bool CanUse(const FWeapon& W, int32 Class, int32 Faction);
 }

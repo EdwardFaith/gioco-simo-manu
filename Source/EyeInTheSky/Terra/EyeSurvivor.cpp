@@ -44,7 +44,11 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Terra/EyeShotFx.h"
+#include "Terra/EyeImpact.h"
 
+
+void EyeImpactTest(AEyeSurvivor* Me, float Dt);
+void EyeFarTest(AEyeSurvivor* Me, float Dt);
 using namespace EyeTerra;
 
 namespace
@@ -398,6 +402,7 @@ void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVe
 	}
 	FEyeNetShot S;
 	S.Gun = GunId;
+	if (GunId < NumGuns) { S.Arsenal = (int8)Guns[GunId].Arsenal; }
 	S.Muzzle = Muzzle;
 	for (const FVector& E : Ends) { S.Ends.Add(E); }
 	if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController()))
@@ -453,10 +458,9 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.6f, 0.25f), 8.f, 900.f, 0.06f);
 		FX->Smoke(Muzzle, 2, 8.f, FLinearColor(0.25f, 0.24f, 0.22f), 0.9f, 50.f);
 	}
-	static const TCHAR* Sounds[NumGuns] = { TEXT("shot_pistol"), TEXT("shot_shotgun"), TEXT("shot_rifle"), TEXT("swing"), TEXT("shot_rifle"), TEXT("shot_rifle"), TEXT("shot_shotgun"), TEXT("shot_shotgun") };
 	if (UEyeSfx* S = UEyeSfx::Get(this))
 	{
-		S->Play(Sounds[FMath::Clamp((int32)Shot.Gun, 0, NumGuns - 1)], Muzzle, 1.f, FMath::FRandRange(0.93f, 1.06f), 20000.f);
+		S->Play(EyeArsenal::ShotSound(Shot.Arsenal, FMath::Clamp((int32)Shot.Gun, 0, NumGuns - 1)), Muzzle, 1.f, FMath::FRandRange(0.97f, 1.03f), 20000.f);
 	}
 }
 
@@ -672,7 +676,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("RIVOLTELLA");
 		G.Mag = G.Ammo = 6; G.Reserve = 30; G.MaxReserve = 48;
 		G.Rate = 3.2f; G.Damage = 110.f; G.Spread = 0.5f; G.BlockDamage = 3; G.Recoil = 6.5f;
-		G.ReloadTime = 0.38f; G.bShellByShell = true; G.Sound = TEXT("shot_pistol");
+		G.ReloadTime = 0.38f; G.bShellByShell = true; G.Sound = TEXT("arm_rivoltella");
 		G.Hip = HipAt(0.34f, -0.62f, 34.f); G.Ads = FVector(25.f, 0.f, -4.6f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -720,7 +724,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("FUCILE A POMPA");
 		G.Mag = G.Ammo = 6; G.Reserve = 24; G.MaxReserve = 40;
 		G.Rate = 1.6f; G.Pellets = 9; G.Damage = 36.f; G.Spread = 4.5f; G.BlockDamage = 1; G.Recoil = 8.f;
-		G.ReloadTime = 0.42f; G.bPump = true; G.bShellByShell = true; G.Sound = TEXT("shot_shotgun");
+		G.ReloadTime = 0.42f; G.bPump = true; G.bShellByShell = true; G.Sound = TEXT("arm_pompa");
 		G.Hip = HipAt(0.3f, -0.58f, 36.f); G.Ads = FVector(26.f, 0.f, -4.2f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -763,7 +767,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("MITRA");
 		G.Mag = G.Ammo = 30; G.Reserve = 90; G.MaxReserve = 210;
 		G.Rate = 10.f; G.Damage = 34.f; G.Spread = 1.4f; G.BlockDamage = 1; G.Recoil = 1.7f;
-		G.ReloadTime = 2.1f; G.bAuto = true; G.Sound = TEXT("shot_rifle");
+		G.ReloadTime = 2.1f; G.bAuto = true; G.Sound = TEXT("arm_mitra");
 		G.Hip = HipAt(0.3f, -0.6f, 35.f); G.Ads = FVector(22.f, 0.f, -5.1f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -842,7 +846,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("PRECISIONE");
 		G.Mag = G.Ammo = 5; G.Reserve = 10; G.MaxReserve = 40;
 		G.Rate = 0.9f; G.Damage = 300.f; G.Spread = 0.08f; G.BlockDamage = 4; G.Recoil = 12.f;
-		G.ReloadTime = 2.6f; G.bScope = true; G.bOwned = true; G.Sound = TEXT("shot_rifle");
+		G.ReloadTime = 2.6f; G.bScope = true; G.bOwned = true; G.Sound = TEXT("arm_cecchino");
 		G.Hip = HipAt(0.3f, -0.58f, 38.f); G.Ads = FVector(13.f, 0.f, -6.f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -888,7 +892,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("FUCILE A RAGGI");
 		G.Mag = G.Ammo = 40; G.Reserve = 120; G.MaxReserve = 240;
 		G.Rate = 14.f; G.Damage = 22.f; G.Spread = 0.6f; G.BlockDamage = 1; G.Recoil = 0.8f;
-		G.ReloadTime = 1.8f; G.bAuto = true; G.Sound = TEXT("shot_rifle"); G.Tracer = FLinearColor(0.3f, 1.f, 0.4f);
+		G.ReloadTime = 1.8f; G.bAuto = true; G.Sound = TEXT("arm_raggi"); G.Tracer = FLinearColor(0.3f, 1.f, 0.4f);
 		G.Hip = HipAt(0.3f, -0.6f, 35.f); G.Ads = FVector(22.f, 0.f, -5.f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -917,7 +921,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("LANCIARAZZI");
 		G.Mag = G.Ammo = 1; G.Reserve = 6; G.MaxReserve = 12;
 		G.Rate = 0.8f; G.Damage = 160.f; G.Spread = 0.3f; G.BlockDamage = 6; G.Recoil = 14.f;
-		G.ReloadTime = 2.4f; G.Explode = 520.f; G.Sound = TEXT("shot_shotgun"); G.Tracer = FLinearColor(1.f, 0.45f, 0.1f);
+		G.ReloadTime = 2.4f; G.Explode = 520.f; G.Sound = TEXT("arm_lanciarazzi"); G.Tracer = FLinearColor(1.f, 0.45f, 0.1f);
 		G.Hip = HipAt(0.34f, -0.5f, 40.f); G.Ads = FVector(24.f, 0.f, -9.f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -944,7 +948,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Name = TEXT("DOPPIETTA");
 		G.Mag = G.Ammo = 2; G.Reserve = 16; G.MaxReserve = 32;
 		G.Rate = 3.f; G.Pellets = 14; G.Damage = 34.f; G.Spread = 6.5f; G.BlockDamage = 2; G.Recoil = 11.f;
-		G.ReloadTime = 1.6f; G.Sound = TEXT("shot_shotgun");
+		G.ReloadTime = 1.6f; G.Sound = TEXT("arm_doppietta");
 		G.Hip = HipAt(0.3f, -0.58f, 36.f); G.Ads = FVector(26.f, 0.f, -4.f);
 		USceneComponent* M = Part(ViewRoot, G.Hip);
 		G.Model = M;
@@ -1687,6 +1691,10 @@ void AEyeSurvivor::ReadInput(float Dt)
 		}
 		if (HT > 5.f) { FPlatformMisc::RequestExit(false); }
 	}
+	static const bool bImpactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeImpattoTest"));   // (Claude di Simo) quanto vola chi prende ogni colpo
+	if (bImpactTest && IsReady()) { EyeImpactTest(this, GetWorld()->GetDeltaSeconds()); }
+	static const bool bFarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLontanoTest"));   // (Claude di Simo) i colori dei modelli, da vicino e da lontano
+	if (bFarTest && IsReady()) { EyeFarTest(this, GetWorld()->GetDeltaSeconds()); }
 	// PROVA (Edward) -EyeShootTest: il tasto sparo premuto da solo ogni mezzo secondo, e cosa lo blocca
 	static const bool bShootTest = FParse::Param(FCommandLine::Get(), TEXT("EyeShootTest"));
 	if (bShootTest && IsReady() && !bDead)
@@ -2584,7 +2592,7 @@ void AEyeSurvivor::StartReload()
 	ReloadPhaseDuration = ReloadTimer;
 	if (!G.bShellByShell)
 	{
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("reload_mag"), 0.7f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(G.Arsenal >= 0 && EyeArsenal::Get(G.Arsenal).Faction == 2 ? TEXT("reload_ghiandola") : (G.bGlow || Current == 5 ? TEXT("reload_cella") : TEXT("reload_mag")), 0.7f); }
 	}
 }
 
@@ -2627,11 +2635,14 @@ void AEyeSurvivor::Fire()
 	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha)) * (bDualGuns ? 2.2f : 1.f);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
+	const uint8 BlowHit = EyeImpact::HitFor(G.Arsenal, Current);   // (Claude di Simo) cosa fa a chi lo prende (Terra/EyeImpact)
+	const float BlowForce = EyeImpact::ForceFor(G.Damage, G.Pellets);
 	bool bAnyHit = false, bAnyKill = false;
 	TArray<FVector> NetEnds;   // RETE: dove sono finiti i colpi, per gli altri
 	for (int32 p = 0; p < G.Pellets; ++p)
 	{
 		const FVector Dir = FMath::VRandCone(Fwd, FMath::DegreesToRadians(SpreadDeg));
+		EyeImpact::FScope Blow(BlowHit, BlowForce, Dir);
 		const float Range = 30000.f;
 		FIntVector V;
 		FVector VHit = FVector::ZeroVector, VNormal = FVector::UpVector;
@@ -2672,6 +2683,7 @@ void AEyeSurvivor::Fire()
 		if (HitVeh) { LookD = FMath::Min(LookD, VehDist); }
 		AEyeTerraBase* LookB = AEyeTerraBase::Get(this);
 		const int32 LookIdx = LookB ? LookB->RayLook(Eye, Dir, LookD, LookD) : -1;
+		if (BlowHit == EyeImpact::Buckshot) { EyeImpact::Now().Force *= FMath::Lerp(1.2f, 0.55f, FMath::Clamp(LookD / 3500.f, 0.f, 1.f)); }   // da vicino i pallettoni sbalzano davvero
 		if (LookIdx >= 0)
 		{
 			End = Eye + Dir * LookD;
@@ -2761,6 +2773,7 @@ void AEyeSurvivor::Fire()
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
 		if (Sfx) { Sfx->Play2D(TEXT("hitmarker"), 0.35f, bAnyKill ? 0.7f : 1.f); }
+		if (bAnyKill && Sfx) { if (const TCHAR* Smack = EyeImpact::Style(BlowHit).Sound) { Sfx->Play2D(Smack, 0.45f); } }
 		if (bAnyKill) { HitStop(0.045f); DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(10.f); }   // un attimo fermo sull'uccisione
 	}
 
@@ -2780,13 +2793,11 @@ void AEyeSurvivor::Fire()
 	FlashTime = 0.06f;
 
 	// SENSAZIONE DELLE ARMI: quanto "pesa" il colpo (danno totale): le armi grosse scuotono, rimbombano e
-	// spingono indietro; quelle leggere sono secche e veloci. Ogni arma dell'arsenale ha la sua voce (tono suo)
+	// spingono indietro; quelle leggere sono secche e veloci. La voce e' il suono suo (EyeArsenal::ShotSound)
 	const float Weight = FMath::Clamp(G.Damage * FMath::Max(G.Pellets, 1) / 160.f, 0.05f, 1.f);
-	const float Voice = G.Arsenal >= 0 ? 1.f + (float)((G.Arsenal * 37) % 21 - 10) / 100.f : 1.f;
 	if (Sfx)
 	{
-		Sfx->Play(G.Sound, Eye, 1.f, Voice * FMath::FRandRange(0.94f, 1.05f) * (1.1f - Weight * 0.15f), 20000.f);
-		if (Weight > 0.45f) { Sfx->Play(G.Sound, Eye, 0.45f * Weight, Voice * 0.55f, 9000.f); }   // il rimbombo
+		Sfx->Play(G.Sound, Eye, 1.f, FMath::FRandRange(0.97f, 1.03f), 20000.f);
 		Sfx->PlayFar(TEXT("echo"), Eye + Fwd * 8000.f, 0.15f + 0.25f * Weight, 1.f, 60000.f);
 	}
 

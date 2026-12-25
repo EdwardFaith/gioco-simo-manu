@@ -16,6 +16,7 @@
 
 #include "Terra/EyeBodies.h"
 #include "CoreMinimal.h"
+#include "Terra/EyeImpact.h"
 #include "GameFramework/Actor.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Terra/EyeRobotParts.h"
@@ -111,6 +112,7 @@ public:
 	/** Un'esplosione: i soldati della folla attorno prendono danno (chiamata da AEyeVoxelWorld::Detonate). */
 	static void Blast(const UObject* Ctx, const FVector& Center, float Radius, float Damage, AActor* By);
 	/** Sul server: applica (anche quelli arrivati dalla rete). */
+	void NetHit(int32 Id, float Damage, const FVector& Point) { ServerHit(Id, Damage * HitMul(Id), Point, false, 0.f); }
 	void ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius);
 
 	// --- rete ---
@@ -166,6 +168,7 @@ private:
 		float DeadTime = 0.f;
 		float NetAge = 0.f;
 		float Flash = 0.f;
+		EyeImpact::FFlight Fly;             // (Claude di Simo) il corpo che vola via
 		// (Claude di Manu) solo per gli occhi (Render): la posa insegue i numeri veri, cosi' niente scatta
 		FVector2f ShowVel = FVector2f::ZeroVector, Tilt = FVector2f::ZeroVector;   // velocita' vista dal corpo; quanto si butta (parte, frena, scarta)
 		float ShowYaw = 0.f, ShowAim = 0.f, ShowHP = -1.f, Flinch = 0.f, Rest = 0.f;   // Rest: 1 = fucile basso, nessuno da mirare
@@ -244,6 +247,9 @@ private:
 	int32 SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop, float Step = 200.f);
 	int32 NewUnit(uint8 Side, uint8 Kind, const FVector& At, int32 Squad, int32 City);
 	int32 SpawnWorkerSquad(int32 City, uint8 Side, int32 Point, int32 Count, const FVector& At);
+	/** (Claude di Simo) quanto morde su questo soldato (carne, corazza, insetto) il colpo di adesso. */
+	float HitMul(int32 Id) const;
+	void FlyDead(FUnit& U, float Dt);
 	void KillUnit(int32 I, const FVector& Dir, bool bCount);
 	void FreeUnit(int32 I);
 	void ThinkSquad(int32 S, float Dt);

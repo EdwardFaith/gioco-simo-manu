@@ -1390,7 +1390,7 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 			D->FireBullet(Muzzle, FMath::VRandCone(To, FMath::DegreesToRadians(bHeavy ? 0.9f : 1.5f)) * (bHeavy ? 8000.f : 6000.f), bHeavy ? 38.f : 20.f, this, FLinearColor(1.f, 0.85f, 0.3f), 0.f, TeamId);
 		}
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), bHeavy ? 50000.f : 30000.f, bHeavy ? 1100.f : 800.f, 0.05f); }
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("shot_rifle"), Muzzle, bHeavy ? 0.8f : 0.6f, bHeavy ? 0.75f : 1.2f, bHeavy ? 16000.f : 12000.f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(bHeavy ? TEXT("torretta_pesante") : TEXT("torretta"), Muzzle, bHeavy ? 0.85f : 0.65f, FMath::FRandRange(0.97f, 1.03f), bHeavy ? 16000.f : 12000.f); }
 	}
 }
 

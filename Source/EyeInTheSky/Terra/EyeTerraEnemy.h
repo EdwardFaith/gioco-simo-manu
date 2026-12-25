@@ -117,6 +117,9 @@ public:
 
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
+	/** (Claude di Simo) per le prove: dove sta il pezzo grosso, se e' in aria. */
+	UPrimitiveComponent* DebugTorso() const { return GetPartMesh(Torso); }
+	bool IsFlyingBody() const { return bDead && !MoveState.bGround; }
 	bool IsDown() const { return !bDead && DownTime > 0.f; }
 	/** Ostile al giocatore di QUESTO computer (adesso). */
 	bool IsHostile() const;
@@ -379,6 +382,18 @@ private:
 	float GrenadeTimer = 6.f;
 	/** Mentre un soldato chiama i compagni (per non chiamarsi a catena). */
 	static bool bCallingMates;
+	// (Claude di Simo) L'IMPATTO DEI COLPI (Terra/EyeImpact): chi muore vola via secondo il colpo, chi resta vivo barcolla o finisce a terra
+	bool bFallBack = false;      // cade di schiena (colpito davanti)
+	float AirTurn = 0.f, AirSpin = 0.f, AirBlend = 0.f;
+	float HitSum = 0.f, KnockRest = 0.f;
+	double ThumpAt = 0.0;
+	uint8 DeadHit = 0, Bounces = 0;
+	float DeadScale = 1.f, DeckHigh = 0.f;
+	FVector DeckVel = FVector::ZeroVector;
+	bool bOverboard = false;
+	float BodyMass() const;
+	void SetFall(const FVector& Dir);
+	void DeadFx(float Dt);
 	float FallAngle = 0.f;
 	FVector FallDir = FVector::ForwardVector;
 	FVector Home = FVector::ZeroVector;
