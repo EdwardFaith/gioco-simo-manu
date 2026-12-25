@@ -25,7 +25,7 @@ public:
 	static AEyeCharPreview* Ensure(UWorld* World, const FVector& At);
 	static AEyeCharPreview* Find(UWorld* World);
 	/** Rifa il personaggio solo se qualcosa e' cambiato. Powers: i 4 poteri iniziali. */
-	void SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor = 0);
+	void SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor = 0, uint32 InStyle = 0);
 	/** Il punto da guardare (il petto del personaggio). */
 	FVector GetFocus() const { return GetActorLocation() + FVector(0.f, 0.f, 98.f); }
 	/** Il giro in piu' chiesto dal menu (frecce): gradi. */
@@ -47,6 +47,7 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> FillLight;
 	FEyeAvatar Avatar;
 	int32 Faction = -1, Outfit = -1, Class = -1, Visor = 0;
+	uint32 Style = 0;
 	int32 Powers[4] = { -1, -1, -1, -1 };
 	float Age = 0.f;
 };

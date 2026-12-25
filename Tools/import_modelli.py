@@ -15,6 +15,12 @@ DEST = "/Game/Modelli"
 MAT = "/Game/Materials/M_Corpo"
 
 
+def triangoli(path):
+    """Quanti triangoli ha oggi ogni LOD di un modello che c'e' gia' (per non far costare di piu' i corpi lontani)."""
+    if not eal.does_asset_exist(path): return []
+    sm = eal.load_asset(path); return [sm.get_num_triangles(l) for l in range(sm.get_num_lods())]
+
+
 def importa(cartella, mat):
     files = sorted(f for f in os.listdir(cartella) if f.lower().endswith(".fbx"))
     tasks = []
@@ -27,6 +33,8 @@ def importa(cartella, mat):
         sd.vertex_color_import_option = unreal.VertexColorImportOption.REPLACE
         sd.normal_import_method = unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS
         t.options = ui; tasks.append(t)
+    # (Claude di Simo) EYE_LODTRI: il modello nuovo e' piu' definito da vicino, ma da lontano (LOD 1..3) resta coi triangoli di prima
+    prima = {f: triangoli(DEST + "/" + os.path.splitext(f)[0]) for f in files} if os.environ.get("EYE_LODTRI") else {}
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
     # senza la finestra dell'editor il sottosistema puo' mancare: allora la libreria vecchia o un'istanza a mano
     sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
@@ -39,7 +47,9 @@ def importa(cartella, mat):
             unreal.log_error("MODELLI: manca " + path); continue
         o = unreal.StaticMeshReductionOptions() if hasattr(unreal, "StaticMeshReductionOptions") else unreal.EditorScriptingMeshReductionOptions()
         L = []
-        for pct, scr in ((1.0, 1.0), (0.35, 0.25), (0.10, 0.07), (0.03, 0.02)):
+        livelli = [(1.0, 1.0), (0.35, 0.25), (0.10, 0.07), (0.03, 0.02)]; v = prima.get(f)
+        if v and len(v) == 4: t0 = max(1, sm.get_num_triangles(0)); livelli = [(1.0, 1.0)] + [(min(p, v[i + 1] / t0), s) for i, (p, s) in enumerate(livelli[1:])]
+        for pct, scr in livelli:
             r = unreal.StaticMeshReductionSettings() if hasattr(unreal, "StaticMeshReductionSettings") else unreal.EditorScriptingMeshReductionSettings(); r.percent_triangles = pct; r.screen_size = scr; L.append(r)
         o.reduction_settings = L; o.auto_compute_lod_screen_size = False
         sub.set_lods(sm, o)

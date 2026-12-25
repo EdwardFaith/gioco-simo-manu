@@ -304,7 +304,14 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 	}
 	ApplyFpHands(F);
 	ApplyFpLegs(F);
+	PaintFirstPerson();
 	RefreshViewModel();   // i pezzi nuovi sulle armi: disegnati in prima persona come il resto
+}
+
+void AEyeSurvivor::PaintFirstPerson()
+{
+	const FEyeStyle St = FEyeStyle::Unpack(Style);
+	for (const TWeakObjectPtr<USceneComponent>& X : FactionExtras) { St.Paint(Cast<UStaticMeshComponent>(X.Get())); }
 }
 
 // ----------------------------------------------------------------------

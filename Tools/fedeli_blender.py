@@ -36,12 +36,13 @@ def occhio(p, c, n, t, w):
     m = np.array([c + n * (0.35 + 0.35 * abs(math.sin(a))) + t * w * 1.18 * math.cos(a) + b * w * 0.66 * math.sin(a) * abs(math.sin(a)) ** 0.25 for a in A])
     ring_tube(p, ORO, m, w * 0.11, 5)
     ball(p, BIANCO, c - n * 0.1, (w * 0.34, w * 1.08, w * 0.58), R, 14, 8)
-    ball(p, IRIDE, c + n * w * 0.12, (w * 0.30, w * 0.46, w * 0.46), R, 14, 8)
+    ball(p, IRIDE, c + n * w * 0.12, (w * 0.30, w * 0.46, w * 0.46), R, 26, 9)
+    q = (p.v[-1] - (c + n * w * 0.12)) @ R; a = np.arctan2(q[:, 2], q[:, 1]); tingi(p, IRIDE.col[None] * (0.55 + 0.9 * np.abs(np.sin(a * 9 + np.sin(a * 4))))[:, None])   # i raggi dell'iride
     ball(p, IRIDE_L, c + n * w * 0.19, (w * 0.26, w * 0.30, w * 0.30), R, 12, 6)
     ball(p, PUPILLA, c + n * w * 0.27, (w * 0.22, w * 0.18, w * 0.18), R, 10, 6)
 
 
-def cerchio(occhi=16, rad=58.0, w=14.5, t=3.0, seg=112):
+def cerchio(occhi=16, rad=58.0, w=14.5, t=3.0, seg=224):
     """Un anello (asse Z): fascia incisa coi bordi rialzati e gli occhi tutt'intorno, fuori e dentro."""
     p = Pezzo()
     prof = [(0.0, -w / 2), (t * 0.7, -w / 2), (t, -w / 2 + 0.6), (t, -w * 0.40), (t * 0.45, -w * 0.36), (t * 0.45, 0.0), (t * 0.45, w * 0.36), (t, w * 0.40), (t, w / 2 - 0.6), (t * 0.7, w / 2), (0.0, w / 2),
@@ -51,9 +52,9 @@ def cerchio(occhi=16, rad=58.0, w=14.5, t=3.0, seg=112):
         a = 2 * PI * i / seg; d = V(math.cos(a), math.sin(a), 0)
         for k, (dr, z) in enumerate(prof):
             g = 0.0
-            if k in (3, 7): g = 0.5 * (i % 2)                 # le tacche sul bordo (le scritte)
-            if k in (4, 6): g = 0.4 * ((i // 2) % 2)
-            vs.append(d * (rad + dr - g) + V(0, 0, z)); sh.append((0.42 if (i // 2) % 2 else 0.6) if k in (4, 5, 6) else 0.6 if k in (12, 13) else (0.7 if g else 1.0))
+            if k in (3, 7): g = 0.5 * ((i // 2) % 2)                 # le tacche sul bordo (le scritte)
+            if k in (4, 6): g = 0.4 * ((i // 4) % 2)
+            vs.append(d * (rad + dr - g) + V(0, 0, z)); sh.append((0.42 if (i // 4) % 2 else 0.6) if k in (4, 5, 6) else 0.6 if k in (12, 13) else (0.7 if g else 1.0))
     F = [(i * m + k, i * m + (k + 1) % m, ((i + 1) % seg) * m + (k + 1) % m, ((i + 1) % seg) * m + k) for i in range(seg) for k in range(m)]
     p.add(np.array(vs), F, ORO, sh)
     for i in range(occhi):
@@ -108,14 +109,14 @@ def piuma(p, a, b, w, nrm, seme, rosa=0.0, n=11, m=5, curva=0.10, glow=0.05):
         c = a + d * L * u + s * L * curva * u * u + nrm * L * 0.05 * math.sin(u * PI)
         for j in range(m):
             q = 2 * j / (m - 1) - 1
-            barb = 1 + (0.05 * math.sin(u * 46 + ph) if abs(q) == 1 else 0)
+            barb = 1 + ((0.05 * math.sin(u * 46 + ph) - 0.16 * max(0.0, math.sin(u * 13 + ph * 3)) ** 12) if abs(q) == 1 else 0)   # le barbe e qualche spacco
             vs.append(c + s * q * w * 0.5 * prof * barb * (1.12 if q > 0 else 0.88) - nrm * abs(q) * w * 0.07)
             ir = 0.5 + 0.5 * math.sin(u * 5.5 + q * 1.6 + ph)
             iri = V(1.0, 0.50, 0.46) * ir + V(0.42, 0.66, 1.0) * (1 - ir)
             base = V(0.92, 0.60, 0.26) * (1 - u) ** 2 + V(1.0, 0.86, 0.64) * (1 - (1 - u) ** 2)
             base = base * (1 - 0.7 * u * u) + iri * 0.7 * u * u
             base = base * (1 - 0.5 * rosa) + V(0.86, 0.66, 0.38) * 0.5 * rosa
-            col.append(base * (0.55 + 0.45 * (1 - abs(q)) ** 0.7)); gl.append(glow * (1.6 - 1.1 * u + 0.5 * u ** 4))
+            col.append(base * (0.55 + 0.45 * (1 - abs(q)) ** 0.7) * (1 + 0.10 * math.sin(u * 60 - abs(q) * 9))); gl.append(glow * (1.6 - 1.1 * u + 0.5 * u ** 4))
     k = len(vs)
     vs = np.array(vs); bot = vs - nrm * 0.35
     I = lambda i, j: i * m + j
@@ -145,15 +146,15 @@ def ala(L0=118.0, su=True):
             ball(p, ORO_S, o,(1.8,3.8,3.2),seg=12,ring=7)
             ball(p, IRIDE_L, o+V(1.6,0,0),(0.7,2.2,1.65),seg=10,ring=6)
             ball(p, PUPILLA, o+V(2.2,0,0),(0.42,0.65,1.42),seg=8,ring=5)
-    def fila(num, u0, u1, lun, w, da, a0, a1, xoff, gl, ro, n=9, m=5):
+    def fila(num, u0, u1, lun, w, da, a0, a1, xoff, gl, ro, n=14, m=7):
         for k in range(num):
             u = k / (num - 1); o = P[int((u0 + (u1 - u0) * u) * 39)]
             a = math.radians(a0 + (a1 - a0) * u ** 0.85); d = V(-0.10, math.cos(a), math.sin(a))
             piuma(p, o + V(xoff, 0, 0), o + V(xoff, 0, 0) + unit(d) * lun(u), w * (0.9 + 0.2 * u), n0, sd + da + k, ro, n, m, -0.10, gl)
-    fila(15, 0.06, 1.0, lambda u: L0 * (0.46 + 0.54 * math.sin(min(1, u * 1.12) * PI * 0.52)), 15.0, 0, an[0], an[1], -2.0, 0.12, 0.0, 12, 5)     # le remiganti
+    fila(15, 0.06, 1.0, lambda u: L0 * (0.46 + 0.54 * math.sin(min(1, u * 1.12) * PI * 0.52)), 15.0, 0, an[0], an[1], -2.0, 0.12, 0.0, 26, 9)     # le remiganti
     fila(14, 0.04, 0.98, lambda u: L0 * (0.34 + 0.26 * u), 13.0, 40, an[0] + 4, an[1] + 3, 0.2, 0.10, 0.25)                                         # le secondarie
-    fila(15, 0.02, 0.97, lambda u: L0 * (0.20 + 0.10 * u), 11.5, 80, an[0] + 8, an[1] + 8, 1.8, 0.085, 0.5, 8, 5)                                     # le copritrici
-    fila(15, 0.02, 0.97, lambda u: L0 * (0.11 + 0.05 * u), 10.0, 120, an[0] + 14, an[1] + 14, 3.2, 0.07, 0.3, 7, 5)
+    fila(15, 0.02, 0.97, lambda u: L0 * (0.20 + 0.10 * u), 11.5, 80, an[0] + 8, an[1] + 8, 1.8, 0.085, 0.5, 13, 7)                                     # le copritrici
+    fila(15, 0.02, 0.97, lambda u: L0 * (0.11 + 0.05 * u), 10.0, 120, an[0] + 14, an[1] + 14, 3.2, 0.07, 0.3, 11, 7)
     return p
 
 
@@ -164,18 +165,18 @@ def braccio(aperta=False):
     """Un braccio umano fatto di energia, dalla luce del nucleo al pugno: origine nel centro."""
     p = Pezzo()
     K = [V(2, 12, 0), V(-6, 34, -1), V(-9, 53, -4), V(2, 66, -6), V(18, 77, -4), V(33, 84.6, -1)]
-    P = spline(K, 34); t = np.linspace(0, 1, 34)
+    P = spline(K, 67); t = np.linspace(0, 1, 67); SG = 34
     rr = np.interp(t, [0, 0.10, 0.22, 0.36, 0.48, 0.56, 0.66, 0.78, 0.92, 1.0], [2.5, 6.0, 7.0, 6.6, 4.9, 5.2, 5.7, 4.7, 3.1, 3.0])
     def fasci(u, th): return 1.0 - 0.10 * (1 - np.abs(np.sin(th * 2.5 + 2.2 * math.sin(u * 7)))) ** 2 * math.sin(max(u, 0.02) * PI)
-    loft(p, ENERGIA, P, np.stack([rr, rr * 0.90], 1), (0, 0, 1), 18, disp=fasci)
-    u = np.repeat(t, 18); u = np.concatenate([u, [0, 1]])
+    loft(p, ENERGIA, P, np.stack([rr, rr * 0.90], 1), (0, 0, 1), SG, disp=fasci)
+    u = np.repeat(t, SG); u = np.concatenate([u, [0, 1]])
     caldo, freddo = V(1.0, 0.60, 0.22), V(0.10, 0.32, 1.0)
     k = np.clip(1 - u * 1.7, 0, 1)[:, None]; w = (0.5 + 0.5 * np.sin(u * 17))[:, None] * 0.25
     tingi(p, caldo * k + freddo * (1 - k) * (1 - w) + V(0.55, 0.62, 1.0) * (1 - k) * w, 0.07 + 0.22 * np.clip(1 - u * 1.6, 0, 1) + 0.05 * np.sin(u * 23) ** 2)
     B = p.bvh()
     # i fulmini che corrono sotto la pelle
     for j, (a, z) in enumerate(((1, 0), (1, 2.2), (-1, 0.6), (-1, -2.4), (0, 1), (0, -1))):
-        S = P[2:33:3].copy(); rng = np.random.RandomState(20 + j); S += rng.normal(size=S.shape) * 0.6
+        S = P[4:66:6].copy(); rng = np.random.RandomState(20 + j); S += rng.normal(size=S.shape) * 0.6
         ax = V(-a, 0, 0) if a else V(0, 0, -z); S[:, 2] += z if a else 0
         Q = on_surface(B, S, ax if a else V(0, 0, -z), 0.10); run = []
         for q in Q:

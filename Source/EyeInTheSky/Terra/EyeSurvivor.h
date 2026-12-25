@@ -367,6 +367,10 @@ public:
 	/** (Claude di Simo) il visore da pilota (EyeVisors): 0 nessuno. Si salva nelle impostazioni ("Visor"). */
 	int32 GetVisor() const { return Visor; }
 	void SetVisor(int32 V);
+	/** (Claude di Simo) rilegge l'aspetto scelto nell'editor del personaggio (dal menu di pausa). */
+	void ReloadLook();
+	/** I colori scelti anche sulle mani e sulle gambe in prima persona. */
+	void PaintFirstPerson();
 	/** Si puo' guidare una nave? Senza visore: avviso grande e false. */
 	bool CheckPilotVisor();
 	/** La classe scelta (per il corpo visto dagli altri). */
@@ -652,6 +656,8 @@ private:
 	int32 Visor = 0;
 	/** (Claude di Simo) il segno della fazione (EyeMarks), dall'editor del corpo. */
 	int32 Mark = 0;
+	/** (Claude di Simo) l'aspetto unico (Net/EyeStyle.h) e quello con cui e' stato fatto il corpo. */
+	uint32 Style = 0, SelfBodyStyle = 0;
 	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
 	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
 	bool bSelfBodyBuilt = false;

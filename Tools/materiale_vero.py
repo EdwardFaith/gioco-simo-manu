@@ -64,6 +64,63 @@ E *= (f > 1.0 ? (1.0 + 1.6 * (1.0 - exp(-(f - 1.0) * 0.45))) / f : 1.0);
 return E + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 
 
+# --- IL PERSONAGGIO DIPINTO (Claude di Simo, Net/EyeStyle): M_CorpoMio e M_CorpoMioRotto. Dati per pezzo 5 6 7 = colore principale,
+# secondario e delle luci (24 bit + 1, 0 = di serie), 8 = disegno + 10 * finitura. Le parti di colore vivo del modello prendono il
+# principale, quelle grigie, nere e bianche il secondario; ombre, sporco e graffi restano quelli del modello.
+MIO = """
+struct FMio
+{
+    float3 Col(float v) { float h = v - 1.0; float3 q = float3(floor(h / 65536.0), floor(fmod(h, 65536.0) / 256.0), fmod(h, 256.0)) / 255.0; return q * q; }
+    float Caso(float2 c) { return frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453); }
+    // il disegno: x quanto prende l'altro colore, y quanto si accende
+    float2 Segno(int k, float3 p, float3 n)
+    {
+        float3 b = abs(n); float2 u = b.x > max(b.y, b.z) ? p.yz : (b.y > b.z ? p.xz : p.xy);
+        if (k == 1) { float s = frac((p.z + abs(p.y) * 0.45 + p.x * 0.2 + sin(p.y * 0.35) * 0.9) / 9.0); return float2(smoothstep(0.5, 0.54, s) * (1.0 - smoothstep(0.94, 0.98, s)), 0); }
+        if (k == 2) { float s = sin(p.x * 0.31 + sin(p.y * 0.23) * 1.7) + sin(p.y * 0.29 + sin(p.z * 0.27) * 1.9) + sin(p.z * 0.33 + sin(p.x * 0.21 + 2.0) * 1.8); return float2(smoothstep(0.25, 0.4, s) * 0.85 + 0.35 * smoothstep(-0.9, -1.05, s), 0); }
+        if (k == 3)
+        {
+            float2 q = u / 4.2, r = float2(1.0, 1.7320508), h = r * 0.5, a = q - r * floor(q / r) - h, c = q - h - r * floor((q - h) / r) - h;
+            float2 g = dot(a, a) < dot(c, c) ? a : c; g = abs(g); float e = 0.5 - max(dot(g, h), g.x);
+            return float2(1.0 - smoothstep(0.035, 0.075, e), 0);
+        }
+        if (k == 4) { float s = abs(sin(p.z * 0.19 + sin(p.y * 0.33 + sin(p.z * 0.41) * 1.2) * 1.6 + sin(p.x * 0.29) * 1.3)); float v = 1.0 - smoothstep(0.03, 0.10, s); return float2(v * 0.4, v); }
+        if (k == 5)
+        {
+            float2 q = u / 6.0; float m = 1.0;
+            for (int j = 0; j < 2; ++j) { float2 c = float2(floor(q.x + 0.5 * j) - 0.5 * j + 0.5, floor(q.y) + 1.0 - 0.5 * j); float d = length((q - c) * float2(1.0, 0.85)); m = min(m, abs(d - 0.52)); }
+            return float2(1.0 - smoothstep(0.02, 0.07, m), 0);
+        }
+        if (k == 6)
+        {
+            float2 q = u / 5.0, c = floor(q), g = frac(q); float r = Caso(c), l = 0;
+            if (r < 0.35) { l = step(abs(g.x - 0.5), 0.05); } else if (r < 0.7) { l = step(abs(g.y - 0.5), 0.05); } else if (r < 0.9) { l = max(step(abs(g.x - 0.5), 0.05) * step(g.y, 0.55), step(abs(g.y - 0.5), 0.05) * step(0.45, g.x)); }
+            l = max(l, step(length(g - 0.5), 0.13) * step(0.55, Caso(c + 7.0)));
+            return float2(l * 0.4, l);
+        }
+        if (k == 7) { return float2(smoothstep(0.15, 0.85, frac(0.5 + 0.0)) * 0.0 + smoothstep(-0.7, 0.9, sin(p.z * 0.085 + p.x * 0.03 + 0.8)), 0); }
+        return 0;
+    }
+    float3 Tinta(float3 c, float va, float a, float b, float g, float d, float3 p, float3 n)
+    {
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 0.001);
+        if (va > 0.12) { return g > 0.5 ? Col(g) * max(mx, 0.25) : c; }
+        float w = smoothstep(0.45, 0.68, sat), v = saturate(sqrt(mx) * 1.35);
+        float3 A = a > 0.5 ? Col(a) * lerp(0.35, 1.15, v) : c, B = b > 0.5 ? Col(b) * lerp(0.22, 1.1, v) : c;
+        float3 o = lerp(B, A, w); int k = int(fmod(d, 10.0) + 0.5);
+        if (k > 0)
+        {
+            float3 S = b > 0.5 ? Col(b) * 0.85 : c * 0.22; if (w < 0.5) { S = a > 0.5 ? Col(a) * 0.6 : o * 0.35; }
+            o = lerp(o, S, Segno(k, p, n).x);
+        }
+        return o;
+    }
+};
+FMio Mio;
+"""
+CMIO = "float3 c = VC.rgb * VC.rgb; c = Mio.Tinta(c, VA, K5, K6, K7, K8, PL, NL);"
+
+
 # --- I BUCHI A CUBETTI (Core/EyeCarve): M_CorpoRotto e' M_CorpoVero dove lo sguardo entra nei cubetti tolti ---------------------------
 # H0..H5: x y z raggio, nello spazio del modello. Dal punto della superficie si cammina di cubetto in cubetto finche' se ne trova uno
 # che c'e' ancora. Esce: xyz la faccia trovata (spazio del modello), w = 0 fuori dai buchi, 1 dentro, 2 si vede dall'altra parte.
@@ -142,8 +199,8 @@ def texture(cart):
         eal.save_asset("/Game/Materials/" + n, False)
 
 
-def materiale(rotto=False, scavo=False):
-    nome = "M_CorpoScavo" if scavo else ("M_CorpoRotto" if rotto else "M_CorpoVero"); MAT = "/Game/Materials/" + nome
+def materiale(rotto=False, scavo=False, mio=False):
+    nome = "M_CorpoScavo" if scavo else (("M_CorpoMioRotto" if rotto else "M_CorpoMio") if mio else ("M_CorpoRotto" if rotto else "M_CorpoVero")); MAT = "/Game/Materials/" + nome
     if eal.does_asset_exist(MAT): m = eal.load_asset(MAT); lib.delete_all_material_expressions(m)
     else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(nome, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
     if rotto or scavo: m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
@@ -181,6 +238,18 @@ def materiale(rotto=False, scavo=False):
     try: nw = cus(gira, 3, T=(tri, "return"), **assi)
     except AssertionError: nw = cus(gira, 3, T=(tri, ""), **assi)
     P = unreal.MaterialProperty
+    BA, LU, em = BASE, LUCE, {}
+    ru, me = "clamp(U.x * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.16, 1.0)", "saturate(1.0 - U.y) * 0.85"
+    if mio:
+        for i in range(5, 9): em["K%d" % i] = (n("ScalarParameter", parameter_name="Mio%d" % i, default_value=0.0, use_custom_primitive_data=True, primitive_data_index=i), "")
+        fin = {"K8": em["K8"]}; em["PL"] = (loc, ""); em["NL"] = (nl, ""); c0 = "float3 c = VC.rgb * VC.rgb;"
+        BA = MIO + BASE.replace(c0, CMIO, 1)
+        LU = MIO + LUCE.replace(c0, CMIO, 1).replace("return E +", "int dk = int(fmod(K8, 10.0) + 0.5); if (dk == 4 || dk == 6) { E += Mio.Segno(dk, PL, NL).y * (K7 > 0.5 ? Mio.Col(K7) : float3(1.0, 0.45, 0.12)) * 1.5 * (1.0 - sp); }\nreturn E +", 1)
+        assert CMIO in BA and "dk == 4" in LU
+        # finitura: 1 opaca, 2 laccata, 3 cromata
+        ru = "K8 < 9.5 ? (%s) : (K8 < 19.5 ? max(U.x, 0.86) : (K8 < 29.5 ? clamp(U.x * 0.42 + (HR.y - 0.6) * 0.12, 0.10, 0.5) : clamp(0.17 + (HR.y - 0.6) * 0.3, 0.08, 0.4)))" % ru
+        me = "K8 < 9.5 ? (%s) : (K8 < 19.5 ? saturate(1.0 - U.y) * 0.15 : (K8 < 29.5 ? saturate(1.0 - U.y) * 0.35 : 0.95))" % me
+    else: fin = {}
     if rotto:
         bu = {"H%d" % i: (n("VectorParameter", parameter_name="Buco%d" % i, default_value=unreal.LinearColor(0, 0, 0, 0), use_custom_primitive_data=True, primitive_data_index=12 + 4 * i), "") for i in range(6)}
         # la folla (istanze): quattro buchi nei dati 5..20 di ogni istanza; P0 dice se e' un'istanza
@@ -199,10 +268,10 @@ def materiale(rotto=False, scavo=False):
         an, qu = n("VectorParameter", parameter_name="Angolo", default_value=unreal.LinearColor(0, 0, 0, 30)), n("VectorParameter", parameter_name="Quanti", default_value=unreal.LinearColor(1, 1, 1, 1))
         unisci = lambda v: (cus("return float4(C, A);", 4, C=(v, ""), A=(v, "A")), "")
         sc = (cus(SCAVO, 2, P=(loc, ""), N=(nl, ""), Vol=(vol, ""), AN=unisci(an), QU=unisci(qu)), "")
-    for e, p in ((cus(BASE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), HR=hr), P.MP_BASE_COLOR),
-                 (cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], "")), P.MP_EMISSIVE_COLOR),
-                 (cus("return clamp(U.x * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.16, 1.0);", 1, U=(uv[0], ""), HR=hr), P.MP_ROUGHNESS),
-                 (cus("return saturate(1.0 - U.y) * 0.85;", 1, U=(uv[0], "")), P.MP_METALLIC),
+    for e, p in ((cus(BA, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), HR=hr, **em), P.MP_BASE_COLOR),
+                 (cus(LU, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), **em), P.MP_EMISSIVE_COLOR),
+                 (cus("return %s;" % ru, 1, U=(uv[0], ""), HR=hr, **fin), P.MP_ROUGHNESS),
+                 (cus("return %s;" % me, 1, U=(uv[0], ""), **fin), P.MP_METALLIC),
                  (cus("return lerp(0.45, 1.0, saturate(HR.x * 1.6));", 1, HR=hr), P.MP_AMBIENT_OCCLUSION),
                  (nw, P.MP_NORMAL)):
         if rotto:
@@ -307,6 +376,7 @@ if __name__ == "__main__":
     if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"):
         materiale(True); materiale(scavo=True)
         if not os.environ.get("EYE_CORPI"): strato_vero("M_TerraBody", 0.9)   # EYE_CORPI: solo M_CorpoVero e M_CorpoRotto
+    if os.environ.get("EYE_MIO"): materiale(mio=True); materiale(True, mio=True)   # il personaggio dipinto nell'editor
     if os.environ.get("EYE_SCAVO"): materiale(scavo=True)   # il guscio dei colossi e dei mostri
     if os.environ.get("EYE_SCAFI"): strato_vero("M_VoxelShip", 0.9, 0.35, 0.8)   # gli scafi a cubi delle navi: lamiera grande
     if os.environ.get("EYE_FBX"):

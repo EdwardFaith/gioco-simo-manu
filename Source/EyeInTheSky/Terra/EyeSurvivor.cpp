@@ -262,6 +262,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
 	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
 	P.Visor = (uint8)EyeMarks::Pack(FMath::Clamp(Visor, 0, 15), Mark);
+	P.Style = Style;
 	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{
@@ -302,13 +303,14 @@ void AEyeSurvivor::TickRemote(float Dt)
 	LostLimbs = Pose.Lost;
 	// (Claude di Simo) anche vestito, classe e visore: se cambiano (o arrivano dopo) il corpo si rifa'
 	const int32 Look = Pose.Faction | (Pose.Outfit << 8) | (Pose.Class << 16) | (Pose.Visor << 24);
-	if (Pose.Faction != Faction || Look != SelfBodyLook)
+	if (Pose.Faction != Faction || Look != SelfBodyLook || Pose.Style != SelfBodyStyle)
 	{
 		// ha scelto un'altra fazione (o la posa e' arrivata dopo): il corpo si rifa'
 		Faction = Pose.Faction;
 		SelfBodyLook = Look;
+		SelfBodyStyle = Pose.Style;
 		Avatar.Destroy();
-		Avatar.Build(this, RootComponent, Faction, Pose.Outfit == 255 ? -1 : (int32)Pose.Outfit, Pose.Class == 255 ? -1 : (int32)Pose.Class, Pose.Visor);
+		Avatar.Build(this, RootComponent, Faction, Pose.Outfit == 255 ? -1 : (int32)Pose.Outfit, Pose.Class == 255 ? -1 : (int32)Pose.Class, Pose.Visor, Pose.Style);
 	}
 	Yaw = Pose.Yaw;
 	Pitch = Pose.Pitch;
@@ -1053,6 +1055,7 @@ bool AEyeSurvivor::WearOutfit(int32 O)
 		ShowMessage(FString::Printf(TEXT("INDOSSI: %s"), F.Name), 2.f);
 	}
 	Outfit = O;
+	if (GConfig && !bRemote) { GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("Outfit"), O, GGameUserSettingsIni); }   // l'editor del personaggio lo sa
 	ApplyOutfit();
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("step_soft"), 0.5f, 0.7f); }
 	return true;
@@ -2554,10 +2557,11 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		AddInstanceComponent(SelfBodyRoot);
 	}
 	const int32 Look = Faction | (Outfit << 8) | (Class << 16) | (EyeMarks::Pack(Visor, Mark) << 24);
-	if (!bSelfBodyBuilt || Look != SelfBodyLook)
+	if (!bSelfBodyBuilt || Look != SelfBodyLook || Style != SelfBodyStyle)
 	{
 		Avatar.Destroy();
-		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, EyeMarks::Pack(Visor, Mark));
+		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, EyeMarks::Pack(Visor, Mark), Style);
+		SelfBodyStyle = Style;
 		bSelfBodyBuilt = true;
 		SelfBodyLook = Look;
 	}

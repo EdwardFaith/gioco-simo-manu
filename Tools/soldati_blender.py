@@ -19,6 +19,8 @@ import modelli_lib
 importlib.reload(modelli_lib)
 from modelli_lib import *
 import fedeli_blender as FE
+import dettaglio as DT
+modelli_lib.FINEZZA[0] = 1.6   # (Claude di Simo) forme piu' tonde
 
 # ----------------------------------------------------------------------
 # I MATERIALI
@@ -1153,9 +1155,24 @@ def umani():
     if not _umani:
         import umani_blender as UM
         M = {k: v for k, v in globals().items() if isinstance(v, Mat)}; M["occhio"] = occhio
-        _umani.update({"R_" + k.capitalize(): q for k, q in UM.rosso_soldato(M).items()})
-        _umani.update(UM.gente(M))
+        _umani.update(pronti("rossi", lambda: {"R_" + k.capitalize(): q for k, q in UM.rosso_soldato(M).items()}))
+        if not SOLO_R: _umani.update(pronti("gente", lambda: UM.gente(M)))
     return _umani
+
+
+SOLO_R = sys.argv[-1] in ("R", "R_")
+
+
+def pronti(nome, fn):
+    """(Claude di Simo) I corpi con la stoffa simulata ci mettono minuti: si tengono pronti in Saved/Modelli finche' gli script non cambiano."""
+    import pickle, hashlib
+    qui = os.path.dirname(os.path.abspath(__file__)); h = hashlib.md5(b"".join(open(os.path.join(qui, x), "rb").read() for x in ("umani_blender.py", "umani_base.py", "modelli_lib.py"))).hexdigest()[:10]
+    fn_ = os.path.join(qui, "..", "Saved", "Modelli", "pronti_%s_%s.pkl" % (nome, h))
+    if os.path.exists(fn_): return pickle.load(open(fn_, "rb"))
+    d = fn()
+    with open(fn_ + str(os.getpid()), "wb") as o: pickle.dump(d, o)
+    os.replace(fn_ + str(os.getpid()), fn_)
+    return d
 
 
 def UMS():
@@ -1250,6 +1267,36 @@ def famiglie():
 
 
 _cat, _cache = None, {}
+MIRATI = ()
+
+
+def materiali():
+    M = {k: v for k, v in globals().items() if isinstance(v, Mat)}
+    M["occhio"] = occhio
+    M.update({"F_" + k: v for k, v in vars(FE).items() if isinstance(v, Mat)})
+    return M
+
+
+# (Claude di Simo) LA GRANA: come si scava la superficie di ogni materiale (Tools/dettaglio.py)
+for _m, _g in ((CHITINA, "chitina"), (CHIT_S, "chitina"), (ACCIAIO, "lamiera"), (FERRO, "lamiera"), (ROSSO, "lamiera"), (NERO, "lamiera"), (PIUMA_R, "lamiera"), (CARNE, "carne"), (GIUNTO, "carne"), (FE.ORO, "oro"), (FE.ORO_S, "oro"), (STOFFA, "stoffa"), (STOFFA_S, "stoffa")):
+    _m.grana = _g
+# quanti triangoli da vicino e quanto e' fitta la superficie (cm); da lontano restano quelli di prima (import: EYE_LODTRI)
+FINI = {"R_Busto": (42000, 1.0), "R_Testa": (24000, 0.7), "R_Braccio": (9000, 0.9), "R_Avambraccio": (13000, 0.8), "R_Coscia": (10000, 1.0), "R_Stinco": (13000, 1.0), "R_AlaD": (22000, 1.8),
+        "O_Cerchio": (38000, 1.2), "O_Nucleo": (18000, 1.0), "O_Mano": (9000, 1.0), "O_ManoAperta": (9000, 1.0), "O_AlaD": (26000, 3.0), "O_AlaBassaD": (22000, 3.0), "O_Armi": (52000, 2.2),
+        "V_Corpo": (32000, 0.9), "V_Testa": (32000, 0.75), "V_Addome": (36000, 1.1), "V_Zampa": (15000, 0.9), "V_Braccia": (18000, 0.9), "V_Mano": (10000, 0.9),
+        "P_Busto": (30000, 1.0), "P_Testa": (18000, 0.7), "P_Braccio": (5000, 0.9), "P_Avambraccio": (9000, 0.8), "P_Coscia": (6000, 1.0), "P_Stinco": (9000, 1.0)}
+
+
+def fine(k):
+    b = {"S": "D"}.get(k[-1], "") if k[:-1] in ("R_Ala", "O_Ala", "O_AlaBassa") else ""
+    q = k[:-1] + b if b else (k[:-1] if k.endswith("S") else k)
+    if q in FINI: return FINI[q]
+    f, _, n = q.partition("_")
+    if f in ("PC", "PO", "RC", "RO"): return FINI.get("P_" + ("Testa" if n.startswith("Testa") else "Busto" if n.startswith("Busto") else n))
+    if f in ("VC", "VO"): return FINI.get("V_" + n)
+    if n in ("Braccia",): return (26000, 0.9)
+    if n == "Mano": return (13000, 0.9)
+    return None
 
 
 def get(k):
@@ -1259,6 +1306,7 @@ def get(k):
         _cat = famiglie()
     if k not in _cache:
         _cache[k] = _cat[k][0]()
+        if k not in MIRATI: DT.arricchisci(_cache[k], k, materiali())
     return _cache[k]
 
 
@@ -1281,11 +1329,13 @@ def oggetto(k):
         src = get(k)
         p = Pezzo().join(src); p.mats = list(src.mats)
         from abisso import decorate
-        decorate(p,k)
-        finish(p, 16 if len(p.f) > 25000 else 20)
+        if k != "R_Busto": decorate(p,k)   # (il busto rosso ha la corazza nuova, in dettaglio.py)
+        F = fine(k)
+        if F: DT.dettaglia(p, F[1], F[0] * 1.9)
+        finish(p, 3 if os.environ.get("EYE_BOZZA") else 10 if len(p.f) > 60000 else 14 if len(p.f) > 25000 else 20)
         o = to_object(p, "SM_" + k)
         bonus = 2000 if k in ("R_Testa","R_Busto","P_Testa","P_Busto","O_Cerchio","R_AlaD","R_AlaS","V_Testa","V_Corpo","V_Addome","O_Nucleo") or k.startswith(("AN_","AO_","AV_")) else 0
-        n = decima(o,min(23000, _cat[k][1]+bonus))
+        n = decima(o, F[0] if F else min(23000, _cat[k][1]+bonus))
         print("MODELLO %-16s %6d -> %6d triangoli" % (k, n, sum(len(f.vertices) - 2 for f in o.data.polygons)), flush=True)
         o.data.materials.append(preview_material())
         _obj[k] = o

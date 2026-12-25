@@ -57,6 +57,8 @@ struct FEyeNetPose
 	UPROPERTY() uint8 Outfit = 255;
 	UPROPERTY() uint8 Class = 255;
 	UPROPERTY() uint8 Visor = 0;
+	/** (Claude di Simo) l'aspetto unico: testa, spalle, schiena, colori, disegno (Net/EyeStyle.h). */
+	UPROPERTY() uint32 Style = 0;
 	/** (Claude di Manu) i buchi che ha addosso (Net/EyeWounds.cpp): x y z nel corpo, raggio; un byte ognuno. */
 	UPROPERTY() TArray<uint32> Holes;
 	/** Il veicolo che guida (nessuno: a piedi). */

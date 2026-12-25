@@ -158,8 +158,9 @@ UEyeMesh* FEyeAvatar::FnordPart(USceneComponent* Parent, const TCHAR* Name, uint
 	return C;
 }
 
-void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InClass, int32 InVisor)
+void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InClass, int32 InVisor, uint32 InStyle)
 {
+	Style = FEyeStyle::Unpack(InStyle);
 	Outfit = InOutfit;
 	Class = InClass;
 	Visor = InVisor & 15;
@@ -193,6 +194,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	Root = Joint(Parent, FVector::ZeroVector);
 	const bool bModels = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto")) != nullptr;
 	bMesh = false;
+	bLook = bModels && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_PG_R_Testa1.SM_PG_R_Testa1")) != nullptr;
 	if (Faction == EyeFaction::Fnord && bModels)
 	{
 		BuildSpiderBody();
@@ -214,15 +216,18 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 		BuildHuman();
 	}
 	BuildGuns();
-	if (Class >= 0 && !Core) { BuildGear(); }
+	if (bLook) { BuildLook(); }
+	else if (Class >= 0 && !Core) { BuildGear(); }
 	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
-	if (Visor > 0 && !Core && !bSpider) { BuildVisor(); }
-	if (Mark > 0 && !Core && !bSpider) { BuildMark(); }
+	if (!bLook && Visor > 0 && !Core && !bSpider) { BuildVisor(); }
+	if (!bLook && Mark > 0 && !Core && !bSpider) { BuildMark(); }
 	{
 		// tutto a cubetti come il corpo: prima il corredo era fatto di palle e cilindri lisci sopra un soldato a cubi
 		const TArray<USceneComponent*> Joints = AllComps;
 		for (USceneComponent* J : Joints) { if (J && !Cast<UPrimitiveComponent>(J)) { Cubes(J); } }
 	}
+	Root->SetRelativeScale3D(Style.Scale());
+	for (USceneComponent* C : AllComps) { Style.Paint(Cast<UStaticMeshComponent>(C)); }
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -928,10 +933,69 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 const TCHAR* EyeMarks::Name(int32 Faction, int32 Mark)
 {
 	static const TCHAR* N[3][Num] = {
-		{ TEXT("NIENTE"), TEXT("ALI DI PIPISTRELLO"), TEXT("CORNA E VENE"), TEXT("L'OCCHIO SUL PETTO") },
-		{ TEXT("NIENTE"), TEXT("AUREOLA D'ORO"), TEXT("ALI DI PIUME"), TEXT("ANELLO D'OCCHI") },
-		{ TEXT("NIENTE"), TEXT("ZAMPE DA RAGNO"), TEXT("MANDIBOLE"), TEXT("BOZZOLI SULLA SCHIENA") } };
+		{ TEXT("NIENTE"), TEXT("ALI DI PIPISTRELLO"), TEXT("VENE ACCESE E SPINE"), TEXT("L'OCCHIO SUL PETTO") },
+		{ TEXT("NIENTE"), TEXT("AUREOLA D'ORO"), TEXT("ALI DA SERAFINO"), TEXT("QUARTO CERCHIO D'OCCHI") },
+		{ TEXT("NIENTE"), TEXT("FALCI DA MANTIDE"), TEXT("MANDIBOLE"), TEXT("BOZZOLI SULLA SCHIENA") } };
 	return N[FMath::Clamp(Faction, 0, 2)][FMath::Clamp(Mark, 0, Num - 1)];
+}
+
+// Le stesse posizioni di "addosso" in Tools/aspetto_blender.py: si provano li' con le foto.
+bool FEyeAvatar::BuildLook()
+{
+	const TCHAR F = TEXT("ROV")[FMath::Clamp(Faction, 0, 2)];
+	auto Put = [this, F](USceneComponent* On, const TCHAR* Kind, int32 N, const FVector& At, float Scale = 1.f, const FRotator& Rot = FRotator::ZeroRotator, bool bFlip = false)
+	{
+		return On ? Model(On, *FString::Printf(TEXT("PG_%c_%s%d"), F, Kind, N), At, Rot, FVector(Scale, bFlip ? -Scale : Scale, Scale)) : nullptr;
+	};
+	const int32 Hd = Style.V[FEyeStyle::Head], Sh = Style.V[FEyeStyle::Pauldron], Bk = Style.V[FEyeStyle::Back];
+	const int32 Dress = FMath::Clamp(Outfit, 0, 4), Vz = FMath::Clamp(Visor, 0, 4), Cl = Class >= 0 ? FMath::Min(Class, 5) : -1;
+	const bool bLow = Bk >= 2;   // sulla schiena c'e' gia' altro: lo zaino della classe scende alla cintura
+	if (Core)
+	{
+		if (Hd) { Put(Core, TEXT("Testa"), Hd, FVector::ZeroVector); }
+		if (Vz) { Put(Core, TEXT("Visore"), Vz, FVector::ZeroVector); }
+		if (Dress) { Put(Core, TEXT("Veste"), Dress, FVector::ZeroVector); }
+		if (Sh) { Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, 62.f, 30.f)); Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, -62.f, 30.f), 1.f, FRotator::ZeroRotator, true); }
+		if (Bk) { Put(Core, TEXT("Dorso"), Bk, FVector(-44.f, 0.f, 12.f)); }
+		if (Cl >= 0) { Put(Core, TEXT("Classe"), Cl, bLow ? FVector(-40.f, 0.f, -44.f) : FVector(-44.f, 0.f, -6.f), bLow ? 0.8f : 1.f); }
+		if (Mark == 1) { Put(Core, TEXT("Segno"), 1, FVector::ZeroVector); }
+		else if (Mark == 2)
+		{
+			// quattro ali in piu', a ventaglio dietro quelle di sempre
+			for (int32 w = 0; w < 4; ++w)
+			{
+				const float S = (w & 1) ? -1.f : 1.f;
+				Model(Core, S > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS"), FVector(-28.f, S * 18.f, w < 2 ? 34.f : 6.f), FRotator(0.f, S * (w < 2 ? -24.f : -4.f), S * (w < 2 ? -34.f : 22.f)), FVector(w < 2 ? 0.82f : 0.7f));
+			}
+		}
+		else if (Mark == 3)
+		{
+			// il quarto cerchio d'occhi, piu' grande e di traverso: gira con gli altri
+			Model(Rings[0], TEXT("O_Cerchio"), FVector::ZeroVector, FRotator(62.f, 38.f, 0.f), FVector(1.26f));
+		}
+		return true;
+	}
+	if (bSpider)
+	{
+		if (Hd) { Put(Neck, TEXT("Testa"), Hd, FVector::ZeroVector); }
+		if (Vz) { Put(Neck, TEXT("Visore"), Vz, FVector::ZeroVector); }
+		if (Dress) { Put(Root, TEXT("Veste"), Dress, FVector(0.f, 0.f, 78.f)); }
+		if (Sh) { Put(Root, TEXT("Spalla"), Sh, FVector(10.f, 17.f, 86.f)); Put(Root, TEXT("Spalla"), Sh, FVector(10.f, -17.f, 86.f), 1.f, FRotator::ZeroRotator, true); }
+		if (Bk) { Put(Root, TEXT("Dorso"), Bk, Bk == 1 ? FVector(-28.f, 0.f, 80.f) : FVector(-52.f, 0.f, 118.f)); }
+		if (Cl >= 0) { Put(Root, TEXT("Classe"), Cl, FVector(-20.f, 0.f, 98.f), 1.f, FRotator(-70.f, 0.f, 0.f)); }
+		if (Mark == 1) { Put(Root, TEXT("Segno"), 1, FVector(8.f, 14.f, 90.f)); Put(Root, TEXT("Segno"), 1, FVector(8.f, -14.f, 90.f), 1.f, FRotator::ZeroRotator, true); }
+		else if (Mark == 2) { Put(Neck, TEXT("Segno"), 2, FVector::ZeroVector); }
+		else if (Mark == 3) { Put(Root, TEXT("Segno"), 3, FVector(-28.f, 0.f, 80.f)); }
+		return true;
+	}
+	if (Hd) { Put(Neck, TEXT("Testa"), Hd, FVector::ZeroVector); }
+	if (Vz) { Put(Neck, TEXT("Visore"), Vz, FVector::ZeroVector); }
+	if (Dress) { Put(Root, TEXT("Veste"), Dress, FVector(0.f, 0.f, 96.f)); }
+	if (Sh) { Put(AimRoot, TEXT("Spalla"), Sh, FVector(-2.2f, 20.3f, -1.9f)); Put(AimRoot, TEXT("Spalla"), Sh, FVector(-2.2f, -20.3f, -1.9f), 1.f, FRotator::ZeroRotator, true); }
+	if (Bk) { Put(Root, TEXT("Dorso"), Bk, FVector(-21.f, 0.f, 143.f)); }
+	if (Cl >= 0) { Put(Root, TEXT("Classe"), Cl, bLow ? FVector(-21.f, 0.f, 101.f) : FVector(-23.f, 0.f, 122.f), bLow ? 0.72f : 1.f); }
+	if (Mark >= 2) { Put(Root, TEXT("Segno"), FMath::Min(Mark, 3), FVector(0.f, 0.f, 96.f)); }
+	return true;
 }
 
 // Le giunture: Root ai piedi (la faccia guarda +X), il collo a 155 cm, le spalle (AimRoot) a 148 cm.
@@ -1046,8 +1110,10 @@ void FEyeAvatar::BuildRedBody()
 {
 	bMesh = true;
 	Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f));
-	Wing[1] = Model(Root, TEXT("R_AlaD"), FVector(-19.f, 9.f, 146.f));
-	Wing[0] = Model(Root, TEXT("R_AlaS"), FVector(-19.f, -9.f, 146.f));
+	// (Claude di Simo) il segno 1 dell'editor: ali di pipistrello al posto di quelle di piume (stesse giunture, stesso battito)
+	const bool bBat = bLook && Mark == 1;
+	Wing[1] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("R_AlaD"), FVector(-19.f, 9.f, 146.f));
+	Wing[0] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("R_AlaS"), FVector(-19.f, -9.f, 146.f), FRotator::ZeroRotator, FVector(1.f, bBat ? -1.f : 1.f, 1.f));
 	Neck = Joint(Root, FVector(-1.3f, 0.f, 154.8f));
 	Model(Neck, TEXT("R_Testa"));
 	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));

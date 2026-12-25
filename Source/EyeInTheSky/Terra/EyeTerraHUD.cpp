@@ -2047,6 +2047,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				}
 			}
 		}
+		Text(TEXT("TESTA, SPALLE, SCHIENA, COLORI E DISEGNI: ESC > PERSONAGGIO"), CX, CY + EyeOutfits::Num * 104.f * U + 92.f * U, CGold, 0.5f * U);
 		break;
 	}
 	case EyeTab::Class:
