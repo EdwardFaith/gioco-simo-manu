@@ -1027,7 +1027,7 @@ void SEyeMenu::AddControls()
 	};
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
-		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL  /  C"), TEXT("accucciarsi (correndo: scivolata)") },
+		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SPAZIO in acqua"), TEXT("tienilo premuto per nuotare verso l'alto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL  /  C"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
 		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo (jeep, auto, carro, gundam, cannoniera, colosso, navi)") },
 		{ TEXT("tieni ALT"), TEXT("ti guardi intorno senza girarti") }, { TEXT("tieni ALT GR"), TEXT("mostra in basso i tasti utili in quel momento, a piedi e in ogni veicolo") },
@@ -1140,6 +1140,9 @@ void SEyeMenu::AddControls()
 		{ TEXT("I COMANDI NON RISPONDONO"), TEXT("scafo a zero: la nave precipita ma il ragno ripara i comandi in 3 secondi. Se tocchi terra prima, e' uno schianto") },
 		{ TEXT("IL TUO PIANETA-BASE"), TEXT("e' sicuro: pochi nemici, niente ondate ne' guerra. Ma ha 4 TANE NASCOSTE con un boss: il ragno ti avvisa quando sei vicino") },
 		{ TEXT("GLI ALTRI PIANETI"), TEXT("sono campi di battaglia fra le tre fazioni: roccaforti da conquistare, trincee, eserciti e carri armati") },
+		{ TEXT("GELO  VELO  BRACE"), TEXT("la barra a sinistra cala: nave e tue citta' la ricaricano (Gelo: fuochi; Brace: ombra). Ghiaccio sottile, gas verde, bombe di lava") },
+		{ TEXT("SELVA  GRAN BANDA"), TEXT("le piante bruciano, si tagliano e ricrescono. Su Selva abbassati: gli alberi con gli occhi avvisano i nemici") },
+		{ TEXT("ABISSO"), TEXT("55 secondi di ossigeno sott'acqua, e la marea sale e scende") },
 	};
 
 	// (Claude di Manu) LA GUERRA: tutto quello che serve per capire una battaglia
