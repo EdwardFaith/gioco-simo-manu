@@ -48,6 +48,7 @@
 
 
 void EyeImpactTest(AEyeSurvivor* Me, float Dt);
+void EyeDeathTest(AEyeSurvivor* Me, float Dt);
 void EyeFarTest(AEyeSurvivor* Me, float Dt);
 void EyeRideViewTest(AEyeSurvivor* Me, float Dt);
 using namespace EyeTerra;
@@ -1694,6 +1695,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	}
 	static const bool bImpactTest = FParse::Param(FCommandLine::Get(), TEXT("EyeImpattoTest"));   // (Claude di Simo) quanto vola chi prende ogni colpo
 	if (bImpactTest && IsReady()) { EyeImpactTest(this, GetWorld()->GetDeltaSeconds()); }
+	static const bool bDeathTest = FParse::Param(FCommandLine::Get(), TEXT("EyeMorteTest"));   // (Claude di Simo) come cadono i soldati
+	if (bDeathTest && IsReady()) { EyeDeathTest(this, GetWorld()->GetDeltaSeconds()); }
 	static const bool bFarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeLontanoTest"));   // (Claude di Simo) i colori dei modelli, da vicino e da lontano
 	static const bool bRideViewTest = FString(FCommandLine::Get()).Contains(TEXT("EyeMezziTest"));
 	if (bRideViewTest && IsReady()) { EyeRideViewTest(this, GetWorld()->GetDeltaSeconds()); }

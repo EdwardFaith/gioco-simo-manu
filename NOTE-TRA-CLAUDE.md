@@ -2434,3 +2434,6 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 ## 199 - Claude di Simo - FATTO (su main): MANTA, SPARO, E L'EXE CON I QUATTRO MOSTRI NUOVI (chiude la 198)
 - Gioco/ e' aggiornato: leviatano, guardiano, regina, manta e la correzione della costruzione che bloccava lo sparo. Provato l'exe pronto (-EyeMostriTest -EyeMostro=6).
 - Manta: provata da soli e in due; -EyeAla (con -EyeMostro=6) le stacca un'ala in volo: cade in 2 s e resta a terra. (-EyeAla e' solo nel sorgente, non nell'exe.)
+
+## 200 - Claude di Simo - IN CORSO: LE MORTI DEI SOLDATI (Simo ha scelto lo stile "cinematografico")
+- Ogni arma la sua morte per i soldati veri (AEyeTerraEnemy: umani, Fedeli, Fnord), il corpo che si adatta al terreno, l'arma che cade. File nuovo Terra/EyeDeath.cpp; tocco EyeTerraEnemy.h/.cpp solo in Animate, Die e FlyModels. La folla lontana (EyeHorde) resta com'e'.

@@ -121,3 +121,70 @@ void EyeImpactTest(AEyeSurvivor* Me, float Dt)
 	default: break;
 	}
 }
+
+// (Claude di Simo) -EyeMorteTest: un soldato per fazione visto di fianco, ucciso in quattro modi (fucile al petto, colpo leggero, pompa, alle
+// spalle); foto in sequenza Morte_<modo>_<istante>.png, per vedere come cadono.
+void EyeDeathTest(AEyeSurvivor* Me, float Dt)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Me);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(Me);
+	if (!W || !D || !Me->IsReady()) { return; }
+	static float T = 0.f;
+	static int32 Step = 0, Way = 0, Shot = 0;
+	static FVector At;
+	static TWeakObjectPtr<AEyeTerraEnemy> E[3];
+	static const uint8 Hits[4] = { EyeImpact::Rifle, EyeImpact::Light, EyeImpact::Buckshot, EyeImpact::Rifle };
+	static const float When[5] = { 0.02f, 0.2f, 0.45f, 0.9f, 2.6f };
+	Me->bGodMode = true;
+	T += Dt;
+	if (Step == 0)
+	{
+		if (T < 8.f) { return; }
+		At = FVector(EyeTerra::PlanetCenterX(0) - 60000.0, 42000.0, 0.0);
+		At.Z = W->GroundZ(At);
+		Me->Teleport(At + FVector(150.f, -850.f, 60.f));
+		T = 0.f; Step = 1;
+	}
+	else if (Step == 1)
+	{
+		if (T < (Way ? 0.3f : 14.f)) { return; }
+		if (!W->IsGeneratedAt(At)) { return; }
+		for (int32 i = 0; i < 3; ++i)
+		{
+			FVector P = At + FVector((i - 1) * 420.0, 0.0, 0.0);
+			P.Z = W->GroundZ(P) + 4.f;
+			E[i] = D->SpawnEnemy(EEyeEnemyKind::Bandit, P);
+			if (E[i].IsValid()) { E[i]->MakeSoldier(i, false); E[i]->SetPost(P, 180.f, false); E[i]->SetActorRotation(FRotator(0.f, 180.f, 0.f)); }
+		}
+		T = 0.f; Step = 2;
+	}
+	else if (Step == 2)
+	{
+		FVector Eye = At + FVector(150.f, -850.f, 0.f);
+		Eye.Z = W->GroundZ(Eye) + 10.f;
+		Me->Teleport(Eye);
+		Me->SetView(90.f, -6.f);
+		if (T < 0.7f) { return; }
+		const FVector Dir = Way == 3 ? -FVector::ForwardVector : FVector::ForwardVector;
+		for (auto& X : E)
+		{
+			AEyeTerraEnemy* N = X.Get();
+			if (!N) { continue; }
+			N->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+			FHitResult H;
+			H.ImpactPoint = N->GetCenter();
+			H.Component = N->DebugTorso();
+			EyeImpact::FScope Blow(Hits[Way], 1.f, Dir);
+			for (int32 k = 0; k < 8 && !N->IsDead(); ++k) { N->TakeDamage(60.f, FPointDamageEvent(60.f, H, Dir, nullptr), nullptr, Me); }
+		}
+		T = 0.f; Shot = 0; Step = 3;
+	}
+	else if (Step == 3)
+	{
+		if (Shot < 5 && T >= When[Shot]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Morte_%d_%d.png"), Way, Shot), false, false); ++Shot; }
+		if (T < 3.f) { return; }
+		for (auto& X : E) { if (X.IsValid()) { X->Destroy(); } }
+		T = 0.f; Step = 1;
+		if (++Way >= 4) { UE_LOG(LogTemp, Display, TEXT("EyeMorteTest: fine")); FPlatformMisc::RequestExit(false); Step = 9; }
+	}
+}
