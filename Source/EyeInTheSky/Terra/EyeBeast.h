@@ -53,6 +53,11 @@ public:
 	static bool IsLairBoss(int32 K) { return K == Hound || K == Scorpion || K == Boneworm; }
 	/** Sveglia il boss della tana vicino a Near (nullptr: nessun posto). */
 	static AEyeBeast* WakeLair(UWorld* World, const FVector& Near, const FVector& Look, uint8 InKind);
+	/** Il mostro del pianeta arriva vicino a questo giocatore (nullptr: nessun posto). */
+	static AEyeBeast* BringNear(AEyeSurvivor* S, float From);
+	/** La fazione che gli ha fatto piu' male (-1 nessuna). */
+	int32 TopFaction() const;
+	uint8 GetKind() const { return Kind; }
 	/** Le prove: la sua vita diventa V. */
 	void SetLifeForTest(float V) { HP = V; }
 	uint8 Rig() const { return RigOf(Kind); }
@@ -165,6 +170,7 @@ private:
 	TArray<FRock> Rocks;
 	int32 NextRock = 0;
 	float HP = 1.f, MaxHP = 1.f;
+	float HurtBy[3] = { 0.f, 0.f, 0.f };
 	bool bRage = false, bSeen = false, bBuilt = false, bSlammed = false, bTold = false;
 	float Joint[24] = {};
 	bool bEased = false;

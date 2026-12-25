@@ -1,8 +1,10 @@
 // EYE IN THE SKY - (Claude di Simo) la Conquista multigiocatore: le regole sono in Terra/EyeFrontline.h.
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -41,6 +43,10 @@ namespace
 	float WarLength() { static const float L = Arg(TEXT("EyeAllertaOgni="), 4200.f); return L; }
 	float AlertLength() { static const float L = Arg(TEXT("EyeAllertaDura="), 1200.f); return L; }
 	constexpr float PauseLength = 30.f;
+	/** Un evento ogni sette minuti; il primo dopo quattro. */
+	float EventEvery() { static const float L = Arg(TEXT("EyeEventoOgni="), 420.f); return L; }
+	constexpr float MoonWarning = 35.f, MoonShower = 13.f, MoonContest = 240.f;
+	constexpr int32 EventMen = 48, EventGoods = 100;
 
 	struct FLocal
 	{
@@ -48,6 +54,10 @@ namespace
 		int32 Round = -1, Stage = -1, Pick = -2, Faction = -1;
 		float HurtT = 0.f, WarnT = 0.f, GiftT = 0.f, MenT = 0.f, SecT = 0.f, SaveT = 60.f;
 		TArray<uint8> Owners;
+		float NextEvent = -1.f, FellAt = 0.f;
+		int32 Kinds = 0, EventSeen = -1, EventEnds = -1;
+		bool bRain = false;
+		TWeakObjectPtr<AEyeBeast> Monster;
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Given;
 		TMap<int32, float> GiveAt;
 		TWeakObjectPtr<UStaticMeshComponent> Beam[3];
@@ -282,6 +292,8 @@ int32 EyeFrontline::Honor()
 	return V;
 }
 
+void EyeFrontline::GiveHonor(int32 N) { AddHonor(N); }
+
 const TCHAR* EyeFrontline::RankName()
 {
 	static const TCHAR* Names[] = { TEXT("RECLUTA"), TEXT("SOLDATO"), TEXT("CAPORALE"), TEXT("SERGENTE"), TEXT("TENENTE"), TEXT("CAPITANO"), TEXT("MAGGIORE"), TEXT("COLONNELLO"), TEXT("GENERALE") };
@@ -309,6 +321,10 @@ void EyeFrontline::SpawnChoices(const AEyeSurvivor* P, TArray<int32>& Out)
 		if (const FEyeNetFront* Fr = Front(P, p); Fr && Fr->Capper >= 0 && Fr->Progress > 0) { continue; }   // la stanno prendendo
 		Out.Add(p);
 	}
+	// accanto a un compagno di squadra
+	TArray<AEyeSurvivor*> Mates;
+	EyeSquad::Members(P, Mates);
+	for (const AEyeSurvivor* M : Mates) { if (EyeSquad::CanJoin(P, M)) { Out.Add(EyeSquad::MateBase - EyeSquad::IdOf(M)); } }
 }
 
 int32 EyeFrontline::SpawnPick(const AEyeSurvivor* P)
@@ -324,7 +340,8 @@ int32 EyeFrontline::SpawnPick(const AEyeSurvivor* P)
 	float Bd = 1e30f;
 	for (int32 p : All)
 	{
-		const FVector At = p < 0 ? G->Camp[FMath::Clamp((int32)P->GetFaction(), 0, 2)] : L->Points[p].BarracksFeet();
+		const AEyeSurvivor* M = p <= EyeSquad::MateBase ? EyeSquad::ById(P, EyeSquad::MateBase - p) : nullptr;
+		const FVector At = M ? M->GetActorLocation() : p < 0 ? G->Camp[FMath::Clamp((int32)P->GetFaction(), 0, 2)] : L->Points[p].BarracksFeet();
 		const float D = FVector::DistSquared2D(At, P->GetActorLocation());
 		if (D < Bd) { Bd = D; Best = p; }
 	}
@@ -343,6 +360,7 @@ void EyeFrontline::MovePick(const AEyeSurvivor* P, int32 Step)
 FString EyeFrontline::SpawnName(const UObject* Ctx, int32 Pick)
 {
 	const FLayout* L = EyeConquest::Get(Ctx);
+	if (Pick <= EyeSquad::MateBase) { const AEyeSurvivor* M = EyeSquad::ById(Ctx, EyeSquad::MateBase - Pick); return FString::Printf(TEXT("ACCANTO A %s"), M ? *EyeNet::NameOf(M) : TEXT("UN COMPAGNO")); }
 	return Pick < 0 || !L || !L->Points.IsValidIndex(Pick) ? FString(TEXT("CAMPO BASE")) : FString::Printf(TEXT("%c  %s"), L->Points[Pick].Letter, *L->Points[Pick].Name);
 }
 
@@ -355,6 +373,25 @@ bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FStr
 	const int32 Pick = SpawnPick(P);
 	const int32 Slot = FMath::Abs(EyeNet::LocalPlayerId(P));
 	Name = SpawnName(P, Pick);
+	if (const AEyeSurvivor* M = Pick <= EyeSquad::MateBase ? EyeSquad::ById(P, EyeSquad::MateBase - Pick) : nullptr)
+	{
+		// dove sta lui, un passo indietro se c'e' posto
+		const float Back = M->GetPose().Yaw;
+		OutYaw = Back;
+		Feet = M->GetActorLocation() + FVector(0.f, 0.f, 4.f);
+		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P); W && W->IsGeneratedAt(Feet))
+		{
+			for (float A : { 180.f, 140.f, 220.f, 90.f, 270.f })
+			{
+				FVector T = M->GetActorLocation() + FRotator(0.f, Back + A, 0.f).Vector() * 170.f;
+				const float Z = W->GroundNear(T, 120.f);
+				if (FMath::Abs(Z - T.Z) > 130.f) { continue; }
+				T.Z = Z + 4.f;
+				if (!W->BoxBlocked(T, FVector(35.f, 35.f, 180.f))) { Feet = T; break; }
+			}
+		}
+		return true;
+	}
 	if (Pick < 0)
 	{
 		// file ordinate lungo la strada che va in citta': nessuno nasce dentro un altro o contro una torretta
@@ -384,6 +421,8 @@ int32 EyeFrontline::Suggest(const AEyeSurvivor* P, bool& bDefend)
 	const FGraph* G = Graph(P);
 	const FLayout* L = EyeConquest::Get(P);
 	if (!G || !L) { return -1; }
+	if (const int32 O = EyeSquad::OrderPoint(P, bDefend); O >= 0) { return O; }   // l'ordine del capo della squadra
+	bDefend = false;
 	const int32 F = P->GetFaction();
 	int32 Best = -1;
 	float Bd = 1e30f;
@@ -415,6 +454,7 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	F.Left = WarLength();
 	F.Winner = 255;
 	F.Score0 = F.Score1 = F.Score2 = 0;
+	F.Event = EyeFrontline::NoEvent;
 	++F.Round;
 	S.Rounds.Reset();
 	S.Fronts.Reset();
@@ -454,6 +494,118 @@ void AEyeWar::SaveFront() const
 	int32 V = 1;
 	Ar << V << F.City << F.Stage << F.Left << F.Round << F.Score0 << F.Score1 << F.Score2 << F.Win0 << F.Win1 << F.Win2;
 	FFileHelper::SaveArrayToFile(Ar, *FrontPath());
+}
+
+void AEyeWar::FrontEvents(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
+{
+	using namespace EyeFrontline;
+	const FLayout* L = EyeConquest::Get(this);
+	const FGraph* G = Graph(this);
+	AEyeNetState* N = AEyeNetState::Get(this);
+	if (!L || !G || !N) { return; }
+	FEyeNetFrontline& F = N->Frontline;
+	FLocal& D = Data(this);
+	if (D.NextEvent < 0.f)
+	{
+		static const bool bMoonFirst = FParse::Param(FCommandLine::Get(), TEXT("EyeEventoLuna"));   // prove: si comincia dalla luna
+		D.NextEvent = FMath::Min(240.f, EventEvery());
+		D.Kinds = bMoonFirst ? 1 : 0;
+	}
+	auto End = [&](int32 Winner)
+	{
+		F.Event = NoEvent;
+		F.EventWinner = Winner >= 0 && Winner < 3 ? (uint8)Winner : 255;
+		++F.EventN;
+		D.NextEvent = EventEvery();
+		D.Monster.Reset();
+		if (F.EventWinner < 3)
+		{
+			uint16& Men = S.Garrison[F.City * Sides + Winner];
+			Men = (uint16)FMath::Min(400, Men + EventMen);
+			Waves.FindOrAdd(F.City * Sides + Winner) += EventMen;
+			S.Goods[Winner] = FMath::Min(999, S.Goods[Winner] + EventGoods);
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeFrontline: evento finito, lo vincono %s"), F.EventWinner < 3 ? SideName(Winner) : TEXT("in nessuno"));
+	};
+	if (F.Stage == Pause)
+	{
+		if (F.Event != NoEvent) { F.Event = NoEvent; D.Monster.Reset(); D.NextEvent = EventEvery(); }
+		return;
+	}
+	F.EventLeft = FMath::Max(0.f, F.EventLeft - 1.f);
+	switch (F.Event)
+	{
+	case Beast:
+	{
+		const AEyeBeast* B = D.Monster.Get();
+		if (B && !B->IsDead()) { F.EventAt = B->GetActorLocation(); }
+		else { End(B ? B->TopFaction() : -1); }   // sparito senza essere abbattuto: nessuno
+		return;
+	}
+	case MoonComing:
+		if (!D.bRain && F.EventLeft <= MoonShower)
+		{
+			D.bRain = true;
+			const FVector High = F.EventAt + FVector(0.f, 0.f, L->Points[F.EventPoint].Kind == EPointKind::Government ? 7000.f : 4200.f);
+			if (AEyeHorde* H = AEyeHorde::Get(this)) { H->PlaySupport(6, High, F.EventAt, Neutral, false); }
+			if (EyeNet::IsNet(this)) { N->Multicast_Support(6, High, F.EventAt, (uint8)Neutral); }
+		}
+		if (F.EventLeft <= 0.f)
+		{
+			const int32 p = F.EventPoint;
+			SetPointOwner(S, p, Neutral);
+			S.Generators[p] = 0;
+			S.Flaks[p] = 0;
+			F.Event = MoonFell;
+			F.EventLeft = MoonContest;
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: la luna ha liberato %s"), *L->Points[p].Name);
+		}
+		return;
+	case MoonFell:
+		if (const int32 Own = PointOwner(this, F.EventPoint); Own < 3) { End(Own); }
+		else if (F.EventLeft <= 0.f) { End(-1); }
+		return;
+	default: break;
+	}
+	D.NextEvent -= 1.f;
+	if (D.NextEvent > 0.f) { return; }
+	D.NextEvent = 15.f;   // se non si puo' adesso, si riprova
+	// 1. il mostro: vicino a un giocatore qualunque del fronte, a piedi e non nel suo campo
+	if (D.Kinds % 2 == 0)
+	{
+		TArray<AEyeSurvivor*> Can;
+		for (AEyeSurvivor* P : Who) { if (P && !P->IsDead() && FVector::Dist2D(P->GetActorLocation(), L->Cities[F.City].Center()) < L->Cities[F.City].BattleRadius()) { Can.Add(P); } }
+		if (Can.Num() == 0) { return; }
+		if (AEyeBeast* B = AEyeBeast::BringNear(Can[FMath::RandHelper(Can.Num())], 14000.f))
+		{
+			D.Monster = B;
+			F.Event = Beast;
+			F.EventKind = B->GetKind();
+			F.EventPoint = -1;
+			F.EventAt = B->GetActorLocation();
+			++D.Kinds;
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: evento, arriva %s"), *B->GetBeastName());
+			return;
+		}
+	}
+	// 2. la luna: su un punto di chi e' in testa, mai su un quartiere di partenza (resterebbe tagliato fuori)
+	int32 Best = -1, Bw = -1;
+	for (int32 i = 0; i < G->Num; ++i)
+	{
+		if (i == G->Home[0] || i == G->Home[1] || i == G->Home[2]) { continue; }
+		const int32 Own = S.Owners[G->First + i];
+		const int32 W = (Own < 3 ? Worth(this, Own) * 10 : 0) + FMath::RandHelper(10);
+		if (W > Bw) { Bw = W; Best = G->First + i; }
+	}
+	if (Best < 0) { return; }
+	F.Event = MoonComing;
+	F.EventPoint = (int16)Best;
+	F.EventAt = L->Points[Best].BarracksFeet();
+	F.EventLeft = MoonWarning + MoonShower;
+	D.bRain = false;
+	D.Kinds = D.Kinds | 1;
+	++D.Kinds;
+	UE_LOG(LogTemp, Display, TEXT("EyeFrontline: evento, pezzi di luna su %s"), *L->Points[Best].Name);
 }
 
 void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
@@ -550,6 +702,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		default: break;
 		}
 	}
+	FrontEvents(S, Who);
 	// i rinforzi: chi ha meno giocatori ha piu' soldati, chi e' ultimo ne ha qualcuno in piu'
 	D.MenT -= 1.f;
 	if (D.MenT <= 0.f && F.Stage != EyeFrontline::Pause)
@@ -656,6 +809,30 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 		D.Stage = S->Stage;
 	}
+	// gli eventi: cosa succede, e chi ha vinto
+	if (D.EventSeen != S->Event)
+	{
+		if (D.EventSeen >= 0 && S->Event != NoEvent)
+		{
+			const TCHAR* Where = L->Points.IsValidIndex(S->EventPoint) ? *L->Points[S->EventPoint].Name : TEXT("");
+			if (S->Event == Beast) { Me->ShowMessage(FString::Printf(TEXT("%s IN CITTA'! ABBATTETELO: RINFORZI ALLA FAZIONE CHE GLI FA PIU' MALE"), AEyeBeast::NameOf(S->EventKind)), 6.f, true); }
+			else if (S->Event == MoonComing) { Me->ShowMessage(FString::Printf(TEXT("PEZZI DI LUNA STANNO CADENDO SU %s: VIA DI LI'!"), Where), 6.f, true); }
+			else { Me->ShowMessage(FString::Printf(TEXT("%s E' DI NESSUNO: CHI LO PRENDE PER PRIMO HA I RINFORZI"), Where), 6.f, true); }
+			if (UEyeSfx* Sfx = UEyeSfx::Get(Ctx)) { Sfx->Play2D(TEXT("ship_horn"), 0.7f, S->Event == Beast ? 0.6f : 1.1f); }
+		}
+		D.EventSeen = S->Event;
+	}
+	if (D.EventEnds != S->EventN)
+	{
+		if (D.EventEnds >= 0 && S->EventWinner < 3)
+		{
+			const bool bWon = S->EventWinner == F;
+			const int32 Got = !bWon ? 0 : (FVector::Dist2D(Me->GetActorLocation(), S->EventAt) < 30000.f ? 100 : 40);
+			if (Got > 0) { AddHonor(Got); }
+			Me->ShowMessage(bWon ? FString::Printf(TEXT("EVENTO VINTO: ARRIVANO I RINFORZI   +%d ONORE"), Got) : FString::Printf(TEXT("I RINFORZI DELL'EVENTO VANNO AI %s"), SideName(S->EventWinner)), 6.f, true);
+		}
+		D.EventEnds = S->EventN;
+	}
 	// un punto preso con me dentro: onore
 	const bool bFresh = D.Owners.Num() != G->Num;
 	if (bFresh) { D.Owners.Init(255, G->Num); }
@@ -681,6 +858,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Me->TakeDamage(70.f, FDamageEvent(), nullptr, nullptr);
 		}
 	}
+	EyeSquad::Tick(Ctx, Me, Dt);
 	// i fasci di luce sui tre campi
 	for (int32 s = 0; s < 3; ++s)
 	{
@@ -704,5 +882,6 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 		B->SetWorldLocationAndRotation(G->Camp[s] + FVector(0.f, 0.f, 6000.f), FRotator::ZeroRotator);
 		B->SetWorldScale3D(FVector(2.f, 2.f, 120.f));
+		B->SetVisibility(FVector::DistSquared2D(Me->GetActorLocation(), G->Camp[s]) > FMath::Square(4500.f));   // da vicino riempirebbe lo schermo
 	}
 }

@@ -5,6 +5,8 @@
 //  - I COLLEGAMENTI: si prende solo un punto collegato al proprio campo base (attraverso punti propri).
 //  - I CAMPI BASE: uno per fazione ai bordi della citta'. Non si prendono; dentro il proprio nessuno ti fa male, in quello degli altri si muore.
 //  - I PREMI: ogni punto da' qualcosa a chi lo tiene (carri, cannoniera, radar, ospedale, risorse; il palazzo vale doppio).
+//  - GLI EVENTI: ogni tanto il mostro del pianeta entra in citta' (premio alla fazione che gli fa piu' male), o pezzi di luna cadono su
+//    un punto e lo liberano (premio a chi lo riprende per primo).
 //  - L'ALLERTA: ogni tanto, per un po', si gioca per il pianeta: alla fine chi vale di piu' lo vince, e il fronte cambia pianeta.
 // Decide chi ospita (AEyeWar::FrontTick); lo stato e' AEyeNetState::Frontline.
 #pragma once
@@ -17,6 +19,7 @@ struct FEyeNetFrontline;
 namespace EyeFrontline
 {
 	enum EStage : uint8 { War = 0, Alert, Pause };
+	enum EEvent : uint8 { NoEvent = 0, Beast, MoonComing, MoonFell };
 	enum class EGift : uint8 { Double, Tanks, Gunship, Radar, Hospital, Goods };
 
 	/** I collegamenti del fronte: gli indici sono locali (0 = il palazzo). */
@@ -66,6 +69,7 @@ namespace EyeFrontline
 
 	/** Il grado (solo un titolo: nessun vantaggio). */
 	int32 Honor();
+	void GiveHonor(int32 N);
 	const TCHAR* RankName();
 
 	/** Tutti i computer, dal giro della guerra. */

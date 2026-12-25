@@ -2096,11 +2096,12 @@ void AEyeHorde::PlaySupport(uint8 Kind, const FVector& From, const FVector& To, 
 	S.From = From;
 	S.To = To;
 	S.Faction = Faction;
-	S.Len = Kind == 1 ? 6.f : (Kind == 2 ? 7.f : 1.5f);
+	S.Len = Kind == 6 ? 13.f : Kind == 1 ? 6.f : (Kind == 2 ? 7.f : 1.5f);
 	S.bVisual = bVisual;   // solo da vedere (chi ospita ha gia' il suo)
 	Supports.Add(S);
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this))
 	{
+		if (Kind == 6) { Sfx->PlayFar(TEXT("whistle"), To, 1.f, 0.45f, 90000.f); }
 		if (Kind == 1) { Sfx->PlayFar(TEXT("whistle"), To, 1.f, 0.7f, 60000.f); }
 		if (Kind == 2) { Sfx->PlayFar(TEXT("jet_pass"), To, 1.f, 0.8f, 80000.f); }
 	}
@@ -2218,6 +2219,62 @@ void AEyeHorde::UpdateSupports(float Dt)
 				}
 				Supports.RemoveAt(i);
 			}
+			continue;
+		}
+		if (S.Kind == 6)
+		{
+			// (Claude di Simo) I PEZZI DI LUNA: 27 massi infuocati in 11 secondi (From sta sopra To di quanto si allargano), gli stessi su ogni computer
+			constexpr int32 Rocks = 27;
+			constexpr float Fly = 1.3f, Every = 0.4f;
+			const float Wide = FMath::Clamp((float)(S.From.Z - S.To.Z), 2500.f, 9000.f);
+			const FVector Slope = FVector(0.35f, 0.25f, 1.f) * 9000.f;
+			auto Spot = [&](int32 k)
+			{
+				const uint32 H = (uint32)FMath::Abs((int32)(S.To.X / 10.0)) * 31u + (uint32)FMath::Abs((int32)(S.To.Y / 10.0)) * 17u + (uint32)k * 101u;
+				const float A = EyeTerra::Hash01(H) * 2.f * PI, R = FMath::Sqrt(EyeTerra::Hash01(H * 7u + 3u)) * Wide;
+				FVector G = S.To + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 0.f);
+				G.Z = Ground(G);
+				return G;
+			};
+			while (S.Count < Rocks && S.T >= S.Count * Every)
+			{
+				if (FX)
+				{
+					FEyeParticle B;
+					B.Pos = Spot(S.Count) + Slope;
+					B.Vel = -Slope / Fly;
+					B.Size = FVector(760.f + 90.f * (S.Count % 5));
+					B.Rot = FQuat(FRotator(37.f * S.Count, 61.f * S.Count, 0.f));
+					B.Life = Fly;
+					B.Gravity = 0.f;
+					B.Color = FLinearColor(0.2f, 0.17f, 0.15f);
+					FX->Spawn(B, false);
+					// la coda di fuoco, dietro il masso
+					const FVector Back = Slope.GetSafeNormal();
+					const float Big = B.Size.X;
+					for (int32 q = 0; q < 7; ++q)
+					{
+						FEyeParticle C = B;
+						C.Pos = B.Pos + Back * Big * (0.45f + q * 0.5f);
+						C.Size = FVector(Big * (0.95f - q * 0.12f));
+						C.Rot = FQuat(FRotator(23.f * q, 47.f * q + 31.f * S.Count, 0.f));
+						C.Color = FLinearColor(1.f, 0.22f - q * 0.025f, 0.02f);
+						C.Emissive = 1.6f - q * 0.15f;
+						FX->Spawn(C, true);
+					}
+				}
+				++S.Count;
+			}
+			while (S.Done < S.Count && S.T >= S.Done * Every + Fly)
+			{
+				const FVector G = Spot(S.Done);
+				if (bAuth && !bVisualOnly && W) { W->Detonate(G + FVector(0, 0, 60), 520.f, 320.f, this); }
+				if (FX) { FX->Fireball(G, 620.f); FX->Smoke(G, 12, 1100.f, FLinearColor(0.1f, 0.09f, 0.08f), 12.f, 420.f); }
+				AEyeSurvivor::Shake(this, G, 0.6f, 9000.f);
+				++S.Done;
+				if (S.Done == Rocks) { UE_LOG(LogTemp, Display, TEXT("EyeHorde: %d pezzi di luna caduti su %s, larghi %.0f m"), S.Done, *S.To.ToCompactString(), Wide / 100.f); }
+			}
+			if (S.T > S.Len) { Supports.RemoveAt(i); }
 			continue;
 		}
 		if (S.Kind == 1)

@@ -46,7 +46,9 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 - Premi: carro armato, cannoniera, radar (quanti nemici ci sono), rinascita rapida (4 secondi invece di 8), risorse; il palazzo vale doppio.
 - Allerta di 20 minuti ogni 70: chi vale di piu' alla fine vince il pianeta, poi il fronte va su un altro.
 - Da caduti si sceglie dove rinascere (A e D). Onore e grado: solo un titolo.
-- MANCANO: squadre e voce, colori e aspetto da sbloccare, eventi (mostro, luna), server dedicato e i gradini fino a 60.
+- Squadre da 5 (Terra/EyeSquad.*): richiamo con X, ordine del capo, rinascita accanto a un compagno, CON ME ai soldati del gioco.
+- Eventi ogni 7 minuti: il mostro del pianeta in citta', o pezzi di luna che liberano un punto. Chi vince ha i rinforzi.
+- MANCANO: voce, colori e aspetto da sbloccare, server dedicato e i gradini fino a 60.
 
 ## Cosa serve per arrivare a 60
 - Un server dedicato (un computer che ospita e basta). La versione di Unreal installata dal launcher di Epic non lo sa costruire: serve quella compilata dai sorgenti.

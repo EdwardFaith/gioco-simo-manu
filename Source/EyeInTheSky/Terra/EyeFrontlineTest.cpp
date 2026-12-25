@@ -1,6 +1,9 @@
 // EYE IN THE SKY - (Claude di Simo) la prova della Conquista: -EyeConquista -EyeConquistaTest (anche in due, uno con ?listen).
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeHorde.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -10,6 +13,7 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "UnrealClient.h"
 
 using namespace EyeTerra;
@@ -61,6 +65,219 @@ void EyeFrontline::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 		if (T > 40.f && Step == 1) { Step = 2; Snap(TEXT("7guerra")); }
 		if (T > 100.f) { FGenericPlatformMisc::RequestExit(false); }
+		return;
+	}
+	if (Part == 5)   // gli eventi (con -EyeEventoOgni=8): il mostro, poi la luna; chi entra guarda soltanto
+	{
+		static float Total = 0.f;
+		static int32 P5 = 0, Was = -1, Ends = -1, Men0 = 0;
+		Total += Dt;
+		if (S->Event != Was || S->EventN != Ends)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeEventoTest %s: evento %d, finiti %d, vincitore %d, punto %d di %d, onore %d, uomini %d, risorse %d"), Who, S->Event, S->EventN, S->EventWinner, S->EventPoint, S->EventPoint >= 0 ? PointOwner(Ctx, S->EventPoint) : -1, Honor(), Garrison(Ctx, S->City, F), GoodsOf(Ctx, F));
+			Was = S->Event; Ends = S->EventN; T = 0.f;
+			if (bGuest && S->Event) { Snap(S->Event == Beast ? TEXT("14mostro") : (S->Event == MoonComing ? TEXT("15luna") : TEXT("16libero"))); }
+		}
+		if (Total > 135.f) { UE_LOG(LogTemp, Display, TEXT("EyeEventoTest %s: TEMPO SCADUTO al passo %d"), Who, P5); FGenericPlatformMisc::RequestExit(false); return; }
+		Me->bGodMode = true;
+		if (S->EventN >= (FParse::Param(FCommandLine::Get(), TEXT("EyeEventoLuna")) ? 1 : 2) && T > 4.f) { FGenericPlatformMisc::RequestExit(false); return; }
+		if (bGuest) { return; }
+		const FVector To = S->EventAt + FVector(0.f, 0.f, 900.f) - Me->GetEye();
+		if (S->Event == Beast)
+		{
+			AEyeBeast* B = nullptr;
+			for (TActorIterator<AEyeBeast> It(Ctx->GetWorld()); It; ++It) { B = *It; }
+			Me->SetView(To.Rotation().Yaw, To.Rotation().Pitch);
+			if (P5 == 0 && T > 4.f) { Snap(TEXT("14mostro")); P5 = 1; }
+			if (P5 == 1 && T > 6.f && B) { B->SetLifeForTest(20.f); P5 = 2; }
+			if (P5 == 2 && B) { B->TakeDamage(60.f, FDamageEvent(), nullptr, Me); }   // finche' e' sotto terra non vale
+		}
+		else if (S->Event == MoonComing)
+		{
+			if (P5 < 3)
+			{
+				P5 = 3;
+				const FVector C = L->Cities[S->City].Center();
+				FVector At = S->EventAt + ((C - S->EventAt).GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : (C - S->EventAt).GetSafeNormal2D()) * 15000.f;
+				At.Z = W->GetGen().SampleNow(FMath::FloorToInt(At.X / VoxelSize), FMath::FloorToInt(At.Y / VoxelSize)).Height * VoxelSize + 9000.f;
+				Me->Teleport(At);
+				Me->SetRiding(true);   // fermo in aria, per la foto
+			}
+			Me->SetView(To.Rotation().Yaw, To.Rotation().Pitch);
+			if (P5 == 3 && S->EventLeft < 10.f) { Snap(TEXT("15luna")); P5 = 4; }
+			if (P5 == 4 && S->EventLeft < 6.f) { Snap(TEXT("15luna2")); P5 = 5; }
+		}
+		else if (S->Event == MoonFell)
+		{
+			if (P5 < 6)
+			{
+				P5 = 6;
+				Me->SetRiding(false);
+				Snap(TEXT("16libero"));
+				// di chi ospita: collegato apposta, per poterlo prendere
+				if (AEyeNetState* NS = AEyeNetState::Get(Ctx)) { for (int32 i = 0; i < G->Num; ++i) { if (G->First + i != S->EventPoint) { NS->Conquest.Owners[G->First + i] = (uint8)F; } } }
+			}
+			if (P5 == 6 && T > 2.f) { Me->Teleport(L->Points[S->EventPoint].BarracksFeet() + FVector(0.f, 0.f, 150.f)); P5 = 7; }
+		}
+		return;
+	}
+	if (Part == 4)   // le squadre: chi ospita (il capo) ordina un punto, chi entra lo vede, muore e rinasce accanto a lui
+	{
+		static float Total = 0.f;
+		static int32 P4 = 0;
+		Total += Dt;
+		if (Total > 105.f) { UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: TEMPO SCADUTO al passo %d"), Who, P4); FGenericPlatformMisc::RequestExit(false); return; }
+		TArray<AEyeSurvivor*> Team;
+		EyeSquad::Members(Me, Team);
+		static const bool bAlone = FParse::Param(FCommandLine::Get(), TEXT("EyeSolo"));
+		if (P4 == 0)
+		{
+			if (T < 7.f || !W->IsAreaReady(Me->GetActorLocation(), 2) || (!bAlone && Team.Num() < 2)) { return; }
+			UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: squadra %s, siamo in %d, capo %s, io %s"), Who, EyeSquad::Name(EyeSquad::Of(Me)), Team.Num(), *EyeNet::NameOf(Team[0]), *EyeNet::NameOf(Me));
+			P4 = 1; T = 0.f;
+			return;
+		}
+		if (Team.Num() == 0) { return; }
+		bool bDef = false;
+		if (bAlone)   // da soli, coi tasti veri: X tenuto (i soldati mi seguono), un tocco (ci vanno), un tocco su un punto (ordine)
+		{
+			auto Key = [](bool bDown)
+			{
+				FSlateApplication::Get().SetAllUserFocusToGameViewport();
+				const FKeyEvent Ev(EKeys::X, FModifierKeysState(), 0, false, 0, 0);
+				if (bDown) { FSlateApplication::Get().ProcessKeyDownEvent(Ev); } else { FSlateApplication::Get().ProcessKeyUpEvent(Ev); }
+			};
+			AEyeHorde* H = AEyeHorde::Get(Ctx);
+			int32 Sq = 0, Men = 0;
+			H->LedBy(Me, Sq, Men);
+			TArray<EyeSquad::FPing> Pn;
+			EyeSquad::Pings(Me, Pn);
+			if (P4 == 1 && T > 2.f) { Me->bGodMode = true; H->DropIn(S->City, F, 16, 0, Me->GetActorLocation() + FVector(600.f, 0.f, 0.f), nullptr); P4 = 2; T = 0.f; }
+			else if (P4 == 2 && T > 9.f) { Me->SetView(G->CampYaw[F], -12.f); Key(true); P4 = 3; T = 0.f; }
+			else if (P4 == 3 && T > 1.f) { Key(false); P4 = 4; T = 0.f; }
+			else if (P4 == 4 && T > 2.f) { UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X tenuto: soldati con me %d (squadre %d), richiami %d (deve essere 0)"), Men, Sq, Pn.Num()); Snap(TEXT("11conme")); P4 = 5; T = 0.f; }
+			else if (P4 == 5 && T > 1.f) { Key(true); P4 = 6; T = 0.f; }
+			else if (P4 == 6 && T > 0.15f) { Key(false); P4 = 7; T = 0.f; }
+			else if (P4 == 7 && T > 1.2f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X toccato: richiami %d, tipo %d, a %.0f m, ultimo ordine %d (attacca e' %d)"), Pn.Num(), Pn.Num() ? Pn[0].Kind : -1, Pn.Num() ? FVector::Dist(Pn[0].At, Me->GetActorLocation()) / 100.f : 0.f, AEyeWar::Get(Ctx)->GetLastOrder(), EyeGeneral::Attack);
+				Snap(TEXT("12qui"));
+				Aim = G->First;
+				const FRotator R = (L->Points[Aim].BarracksFeet() + FVector(0.f, 0.f, 2000.f) - Me->GetEye()).Rotation();
+				Me->SetView(R.Yaw, R.Pitch);
+				P4 = 8; T = 0.f;
+			}
+			else if (P4 == 8 && T > 1.f) { Key(true); P4 = 9; T = 0.f; }
+			else if (P4 == 9 && T > 0.15f) { Key(false); P4 = 10; T = 0.f; }
+			else if (P4 == 10 && T > 1.2f)
+			{
+				const int32 O = EyeSquad::OrderPoint(Me, bDef);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X sul palazzo: ordine %d (deve essere %d)"), O, Aim);
+				{ H->DebugUnit((F + 1) % 3, 0, Me->GetActorLocation() + FRotator(0.f, G->CampYaw[F], 0.f).Vector() * 1100.f); }
+				P4 = 11; T = 0.f;
+			}
+			else if (P4 == 11 && T > 0.3f)
+			{
+				FVector E = FVector::ZeroVector;
+				H->NearestUnit(Me->GetActorLocation(), (F + 1) % 3, E);
+				Me->SetView((E + FVector(0.f, 0.f, 110.f) - Me->GetEye()).Rotation().Yaw, (E + FVector(0.f, 0.f, 110.f) - Me->GetEye()).Rotation().Pitch);
+				const uint8 K = EyeSquad::Ping(Me);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: guardo un nemico a %.0f m: richiamo %d (2 nemico)"), FVector::Dist(E, Me->GetActorLocation()) / 100.f, K);
+				P4 = 12; T = 0.f;
+			}
+			else if (P4 == 12 && T > 0.6f) { Snap(TEXT("13nemico")); P4 = 13; T = 0.f; }
+			else if (P4 == 13 && T > 3.f) { FGenericPlatformMisc::RequestExit(false); }
+			return;
+		}
+		if (Team[0] == Me)   // il capo
+		{
+			if (P4 == 1 && T > 4.f)
+			{
+				Aim = G->First + G->Home[F];
+				for (int32 i = 0; i < G->Num; ++i) { if (CanTake(Ctx, G->First + i, F)) { Aim = G->First + i; break; } }
+				const FRotator R = (L->Points[Aim].BarracksFeet() + FVector(0.f, 0.f, 2000.f) - Me->GetEye()).Rotation();
+				Me->SetView(R.Yaw, R.Pitch);
+				P4 = 2; T = 0.f;
+			}
+			else if (P4 == 2 && T > 0.5f)
+			{
+				const uint8 K = EyeSquad::Ping(Me);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: richiamo %d (3 prendere) sul punto %c"), Who, K, L->Points[Aim].Letter);
+				P4 = 3; T = 0.f;
+			}
+			else if (P4 == 3 && T > 1.5f)
+			{
+				const int32 O = EyeSquad::OrderPoint(Me, bDef);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: ordine %d (deve essere %d), consigliato %d"), Who, O, Aim, Suggest(Me, bDef));
+				Snap(TEXT("8ordine"));
+				P4 = 4; T = 0.f;
+			}
+			else if (P4 == 4 && T > (bAlone ? 4.f : 27.f))
+			{
+				if (Team.Num() > 1) { const FVector To = Team[1]->GetActorLocation() - Me->GetActorLocation(); Me->SetView(To.Rotation().Yaw, -4.f); }
+				Snap(TEXT("9compagno"));
+				P4 = 5; T = 0.f;
+			}
+			else if (P4 == 5 && T > 2.f)
+			{
+				Before = Honor();
+				Me->bGodMode = true;
+				Me->Teleport(L->Points[Aim].BarracksFeet() + FVector(0.f, 0.f, 120.f));
+				if (AEyeWar* War = AEyeWar::Get(Ctx)) { War->IssueOrder(EyeGeneral::Follow); }
+				P4 = 6; T = 0.f;
+			}
+			else if (P4 == 6 && (PointOwner(Ctx, Aim) == F || T > 45.f) && T > 6.f)
+			{
+				int32 Sq = 0, Men = 0;
+				if (const AEyeHorde* H = AEyeHorde::Get(Ctx)) { H->LedBy(Me, Sq, Men); }
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: punto preso %d, onore +%d (50 punto, 25 ordine), ordine adesso %d, soldati con me %d"), Who, PointOwner(Ctx, Aim) == F, Honor() - Before, EyeSquad::OrderPoint(Me, bDef), Men);
+				Snap(TEXT("10preso"));
+				P4 = 7; T = 0.f;
+			}
+			else if (P4 == 7 && T > 6.f) { FGenericPlatformMisc::RequestExit(false); }
+			return;
+		}
+		if (P4 == 1)
+		{
+			const int32 O = EyeSquad::OrderPoint(Me, bDef);
+			if (O < 0) { return; }
+			TArray<EyeSquad::FPing> Pn;
+			EyeSquad::Pings(Me, Pn);
+			UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: vedo l'ordine: punto %c, da %s, richiami %d, consigliato %d"), Who, L->Points[O].Letter, *Pn[0].Who, Pn.Num(), Suggest(Me, bDef));
+			P4 = 2; T = 0.f;
+		}
+		else if (P4 == 2 && T > 2.f) { Snap(TEXT("8ordine")); P4 = 3; T = 0.f; }
+		else if (P4 == 3 && T > 2.f)
+		{
+			Me->TakeDamage(100000.f, FDamageEvent(), nullptr, nullptr);
+			Me->TakeDamage(100000.f, FDamageEvent(), nullptr, Me);
+			P4 = 4; T = 0.f;
+		}
+		else if (P4 == 4 && T > 2.f)
+		{
+			TArray<int32> C;
+			SpawnChoices(Me, C);
+			for (int32 k = 0; k < C.Num() && SpawnPick(Me) > EyeSquad::MateBase; ++k) { MovePick(Me, 1); }
+			UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: morto %d, posti %d, scelto %s"), Who, Me->IsDead(), C.Num(), *SpawnName(Ctx, SpawnPick(Me)));
+			Snap(TEXT("9morto"));
+			P4 = 5; T = 0.f;
+		}
+		else if (P4 == 5 && !Me->IsDead())
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: rinato dopo %.0f s a %.1f m dal capo, sotto i piedi %.0f cm"), Who, T, FVector::Dist(Me->GetActorLocation(), Team[0]->GetActorLocation()) / 100.f, Me->GetActorLocation().Z - W->GroundNear(Me->GetActorLocation(), 100.f));
+			const FVector To = Team[0]->GetActorLocation() - Me->GetActorLocation();
+			Me->SetView(To.Rotation().Yaw, -4.f);
+			P4 = 6; T = 0.f;
+		}
+		else if (P4 == 6 && T > 3.f)
+		{
+			Snap(TEXT("10rinato"));
+			const int32 Was = EyeSquad::Of(Me);
+			P4 = 7; T = 0.f;
+			UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: ancora nella squadra %s"), Who, EyeSquad::Name(Was));
+		}
+		else if (P4 == 7 && T > 3.f) { EyeSquad::Change(Me, 1); UE_LOG(LogTemp, Display, TEXT("EyeSquadTest %s: cambio, ora %s"), Who, EyeSquad::Name(EyeSquad::Of(Me))); P4 = 8; T = 0.f; }
+		else if (P4 == 8 && T > 2.f) { FGenericPlatformMisc::RequestExit(false); }
 		return;
 	}
 	switch (Step)

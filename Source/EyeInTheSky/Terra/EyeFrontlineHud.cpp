@@ -1,8 +1,12 @@
 // EYE IN THE SKY - (Claude di Simo) lo schermo della Conquista (Terra/EyeFrontline.h): un solo obiettivo alla volta,
 // i punti del fronte in alto, la piantina coi collegamenti a sinistra, e da morti la scelta di dove rinascere.
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeArsenal.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWar.h"
 #include "Net/EyeNet.h"
@@ -74,6 +78,30 @@ void AEyeTerraHUD::DrawFrontMap(AEyeSurvivor* P, float X, float Y, float Size, i
 		DrawRect(Own < 3 ? SideColor(Own) : FLinearColor(0.3f, 0.3f, 0.3f), A.X - Q * 0.5f, A.Y - Q * 0.5f, Q, Q);
 		Text(FString::Chr(L->Points[p].Letter), A.X, A.Y - Q * 0.5f, FLinearColor::White, Q / 26.f, true);
 	}
+	// la squadra: i compagni (quello scelto per rinascere e' cerchiato) e i richiami
+	{
+		TArray<AEyeSurvivor*> Mates;
+		EyeSquad::Members(P, Mates);
+		for (const AEyeSurvivor* Q2 : Mates)
+		{
+			if (Q2 == P) { continue; }
+			const FVector2D A = At(Q2->GetActorLocation());
+			if (A.X < X || A.X > X + Size || A.Y < Y || A.Y > Y + Size) { continue; }
+			if (Pick == EyeSquad::MateBase - EyeSquad::IdOf(Q2)) { DrawRect(FLinearColor::White, A.X - Q * 0.45f, A.Y - Q * 0.45f, Q * 0.9f, Q * 0.9f); }
+			DrawRect(Q2->IsDead() ? FLinearColor(0.7f, 0.15f, 0.1f) : FLinearColor(0.3f, 1.f, 0.4f), A.X - Q * 0.25f, A.Y - Q * 0.25f, Q * 0.5f, Q * 0.5f);
+		}
+		TArray<EyeSquad::FPing> Pn;
+		EyeSquad::Pings(P, Pn);
+		for (const EyeSquad::FPing& Z : Pn)
+		{
+			const FVector2D A = At(Z.At);
+			if (A.X < X || A.X > X + Size || A.Y < Y || A.Y > Y + Size) { continue; }
+			const FLinearColor Ink = Z.Kind == EyeSquad::Foe ? FLinearColor(1.f, 0.25f, 0.15f) : FLinearColor(0.3f, 1.f, 1.f);
+			const float R = Q * (0.6f + 0.25f * Pulse);
+			Line(A + FVector2D(0.f, -R), A + FVector2D(R, 0.f), Ink, 2.f * U); Line(A + FVector2D(R, 0.f), A + FVector2D(0.f, R), Ink, 2.f * U);
+			Line(A + FVector2D(0.f, R), A + FVector2D(-R, 0.f), Ink, 2.f * U); Line(A + FVector2D(-R, 0.f), A + FVector2D(0.f, -R), Ink, 2.f * U);
+		}
+	}
 	// io
 	const FVector2D M = At(P->GetActorLocation());
 	if (M.X > X && M.X < X + Size && M.Y > Y && M.Y < Y + Size)
@@ -82,6 +110,32 @@ void AEyeTerraHUD::DrawFrontMap(AEyeSurvivor* P, float X, float Y, float Size, i
 		DrawRect(FLinearColor::White, M.X - 3.f * U, M.Y - 3.f * U, 6.f * U, 6.f * U);
 		Line(M, M + FVector2D(Fw.Y, -Fw.X) * 12.f * U, FLinearColor::White, 2.f * U);
 	}
+}
+
+/** La squadra: chi c'e', quanta vita ha, quanto e' lontano. Il capo ha la stella; sotto, i soldati del gioco che ti seguono. */
+void AEyeTerraHUD::DrawSquad(AEyeSurvivor* P, float X, float Y, float W)
+{
+	TArray<AEyeSurvivor*> All;
+	EyeSquad::Members(P, All);
+	if (All.Num() == 0) { return; }
+	int32 Sq = 0, Men = 0;
+	if (const AEyeHorde* H = AEyeHorde::Get(this)) { H->LedBy(P, Sq, Men); }
+	const float Row = 24.f * U;
+	DrawRect(FPanel, X, Y, W, Row * (All.Num() + 2) + 8.f * U);
+	Text(FString::Printf(TEXT("SQUADRA %s   %d / %d"), EyeSquad::Name(EyeSquad::Of(P)), All.Num(), EyeSquad::Size), X + 10.f * U, Y + 4.f * U, FLinearColor(0.45f, 1.f, 0.5f), 0.54f * U);
+	for (int32 i = 0; i < All.Num(); ++i)
+	{
+		const AEyeSurvivor* M = All[i];
+		const float Yr = Y + Row * (i + 1) + 6.f * U;
+		const bool bDown = M->IsDead();
+		const float HP = bDown ? 0.f : FMath::Clamp((M->IsRemoteCopy() ? (float)M->GetPose().Health : M->GetHealth()) / 100.f, 0.f, 1.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X + 8.f * U, Yr + 17.f * U, W - 16.f * U, 3.f * U);
+		DrawRect(HP > 0.35f ? FLinearColor(0.45f, 1.f, 0.5f) : FLinearColor(1.f, 0.35f, 0.2f), X + 8.f * U, Yr + 17.f * U, (W - 16.f * U) * HP, 3.f * U);
+		const FString Side = M == P ? FString(TEXT("TU")) : (bDown ? FString(TEXT("CADUTO")) : FString::Printf(TEXT("%.0f m"), FVector::Dist(M->GetActorLocation(), P->GetActorLocation()) / 100.f));
+		Text(FString::Printf(TEXT("%s%s"), i == 0 ? TEXT("* ") : TEXT(""), *EyeNet::NameOf(M).Left(14)), X + 10.f * U, Yr, bDown ? FDim : (i == 0 ? FGold : FBone), 0.5f * U);
+		Text(Side, X + W - 10.f * U - TextWidth(Side, 0.46f * U), Yr, bDown ? FLinearColor(1.f, 0.4f, 0.3f) : FBone, 0.46f * U);
+	}
+	Text(Men > 0 ? FString::Printf(TEXT("%d SOLDATI CON TE    X: MANDALI"), Men) : FString(TEXT("X: RICHIAMO    TIENI X: CON ME")), X + 10.f * U, Y + Row * (All.Num() + 1) + 7.f * U, FBone, 0.44f * U);
 }
 
 void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
@@ -127,6 +181,21 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		}
 	}
 
+	// --- l'evento: una riga sotto i punti, e il segno ---
+	if (S->Event != EyeFrontline::NoEvent)
+	{
+		const FLinearColor Hot(1.f, 0.5f, 0.12f);
+		const FString Pn = L->Points.IsValidIndex(S->EventPoint) ? FString::Printf(TEXT("%c"), L->Points[S->EventPoint].Letter) : FString();
+		FString T, Mk;
+		if (S->Event == EyeFrontline::Beast) { Mk = AEyeBeast::NameOf(S->EventKind); T = FString::Printf(TEXT("EVENTO: %s IN CITTA'  -  ABBATTETELO"), *Mk); }
+		else if (S->Event == EyeFrontline::MoonComing) { Mk = TEXT("LUNA: VIA!"); T = FString::Printf(TEXT("EVENTO: PEZZI DI LUNA SU %s  -  %s"), *Pn, *Clock(FMath::Max(0.f, S->EventLeft - 13.f))); }
+		else { Mk = TEXT("PRIMO CHE LO PRENDE"); T = FString::Printf(TEXT("EVENTO: %s E' DI NESSUNO, PRENDETELO PER PRIMI  -  %s"), *Pn, *Clock(S->EventLeft)); }
+		DrawRect(FPanel, CX - PW * 0.5f, Y0 + 96.f * U, PW, 26.f * U);
+		DrawRect(FLinearColor(Hot.R, Hot.G, Hot.B, Pulse), CX - PW * 0.5f, Y0 + 96.f * U, 4.f * U, 26.f * U);
+		Text(T, CX, Y0 + 100.f * U, Hot, 0.5f * U, true);
+		DrawMarker(P, S->EventAt + FVector(0.f, 0.f, S->Event == EyeFrontline::Beast ? 1800.f : 2600.f), Mk, Hot);
+	}
+
 	// --- a sinistra: cosa fare adesso, e la piantina ---
 	{
 		const float LX = 30.f * U, W = 370.f * U;
@@ -141,15 +210,33 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 			const bool bGen = !bDefend && IsShielded(this, To);
 			const FVector Aim = bGen && AEyeWar::Get(this) ? AEyeWar::Get(this)->GeneratorFeet(To) : Pt.BarracksFeet();
 			const float M = FVector::Dist2D(Aim, Me) / 100.f;
+			bool bOd = false;
+			const bool bOrder = EyeSquad::OrderPoint(P, bOd) == To;
+			const FEyeNetFront* Tf = EyeConquest::Front(this, To);
+			const bool bCalm = bDefend && (!Tf || Tf->Capper < 0 || Tf->Capper == Mine || Tf->Progress <= 0);
+			if (bOrder) { const FString Od(TEXT("ORDINE")); Text(Od, LX + W - 12.f * U - TextWidth(Od, 0.5f * U), Y + 9.f * U, FLinearColor(0.3f, 1.f, 1.f), 0.5f * U); }
 			Text(FString::Printf(TEXT("%s %c   %.0f m"), bDefend ? TEXT("DIFENDI") : TEXT("PRENDI"), Pt.Letter, M), LX + 14.f * U, Y + 5.f * U, FGold, 0.74f * U);
 			Text(FString::Printf(TEXT("%s: %s"), *Pt.Name, EyeFrontline::GiftName(G->Gifts[To - G->First])), LX + 14.f * U, Y + 34.f * U, FBone, 0.54f * U);
-			Text(bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : (bGen ? TEXT("1: SPEGNI IL GENERATORE (SPARAGLI)") : TEXT("ENTRA NEL RETTANGOLO DI LUCE E RESTACI")), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
+			Text(bCalm ? TEXT("RESTATE QUI E TENETELO") : bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : (bGen ? TEXT("1: SPEGNI IL GENERATORE (SPARAGLI)") : TEXT("ENTRA NEL RETTANGOLO DI LUCE E RESTACI")), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
 			DrawMarker(P, Aim + FVector(0.f, 0.f, bGen ? 500.f : 1500.f), bGen ? FString::Printf(TEXT("GENERATORE %c"), Pt.Letter) : FString::Printf(TEXT("%c"), Pt.Letter), FGold);
 		}
 		else { Text(TEXT("IL FRONTE E' TUTTO VOSTRO: DIFENDETELO"), LX + 14.f * U, Y + 28.f * U, FGold, 0.5f * U); }
 		Y += 92.f * U;
 		DrawFrontMap(P, LX, Y, 210.f * U, -2);
 		Text(FString::Printf(TEXT("GRADO: %s   %d ONORE"), EyeFrontline::RankName(), EyeFrontline::Honor()), LX, Y + 216.f * U, FBone, 0.5f * U);
+		DrawSquad(P, LX, Y + 244.f * U, 300.f * U);
+	}
+
+	// --- i richiami della squadra ---
+	{
+		TArray<EyeSquad::FPing> Pn;
+		EyeSquad::Pings(P, Pn);
+		for (const EyeSquad::FPing& Z : Pn)
+		{
+			if (Z.Point >= 0 && Z.bLeader) { continue; }   // l'ordine ha gia' il segno dell'obiettivo
+			static const TCHAR* What[] = { TEXT(""), TEXT("QUI"), TEXT("NEMICO"), TEXT("PRENDIAMO"), TEXT("DIFENDIAMO") };
+			DrawMarker(P, Z.At + FVector(0.f, 0.f, Z.Point >= 0 ? 1200.f : 60.f), Z.bMine ? FString(What[Z.Kind]) : FString::Printf(TEXT("%s: %s"), *Z.Who, What[Z.Kind]), Z.Kind == EyeSquad::Foe ? FLinearColor(1.f, 0.25f, 0.15f) : FLinearColor(0.3f, 1.f, 1.f));
+		}
 	}
 
 	// --- i segni sui punti vicini ---
@@ -185,5 +272,6 @@ void AEyeTerraHUD::DrawFrontDeath(AEyeSurvivor* P, float Wait)
 	DrawFrontMap(P, (SW - Size) * 0.5f, SH * 0.22f, Size, Pick);
 	Text(FString::Printf(TEXT("<  A      %s      D  >"), *EyeFrontline::SpawnName(this, Pick)), SW * 0.5f, SH * 0.71f, FGold, 0.95f * U, true);
 	Text(FString::Printf(TEXT("RINASCI FRA %d"), FMath::Max(0, FMath::CeilToInt(EyeFrontline::RespawnTime(P) - Wait))), SW * 0.5f, SH * 0.78f, FBone, 0.8f * U, true);
-	Text(TEXT("A E D: SCEGLI DOVE RINASCERE"), SW * 0.5f, SH * 0.84f, FBone, 0.55f * U, true);
+	Text(TEXT("A E D: SCEGLI DOVE RINASCERE     W E S: CAMBIA SQUADRA"), SW * 0.5f, SH * 0.84f, FBone, 0.55f * U, true);
+	DrawSquad(P, (SW + Size) * 0.5f + 30.f * U, SH * 0.22f, 300.f * U);
 }
