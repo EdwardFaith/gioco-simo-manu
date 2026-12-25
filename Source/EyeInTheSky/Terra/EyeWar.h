@@ -320,6 +320,7 @@ private:
 	void UpdateRaid(FEyeNetConquest& S);
 	bool AiLaunch(FEyeNetConquest& S, int32 F);
 	void MoonAiTest(float Dt, AEyeSurvivor* Me);
+	void MoonRaidDuoTest(float Dt, AEyeSurvivor* Me);   // -EyeSbarcoDuo: lo sbarco con un giocatore entrato in partita sulla luna
 	TArray<TWeakObjectPtr<class AEyeTerraEnemy>> RaidMen;
 	bool bRaidOut = false;
 	int32 LastAiFall = -100;

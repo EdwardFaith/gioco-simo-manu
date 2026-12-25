@@ -33,9 +33,10 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Containers/Ticker.h"
+#include "UnrealClient.h"
 #include "Engine/World.h"
 #include "Camera/CameraActor.h"
-#include "UnrealClient.h"
 #include "Scalability.h"
 #include "HAL/IConsoleManager.h"
 #include "Camera/CameraComponent.h"
@@ -154,14 +155,31 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 	{
 		const AEyeSurvivor* Me = Cast<AEyeSurvivor>(C->GetPawn());
 		const AEyeTerraBase* B = AEyeTerraBase::Get(C);
-		if (Me && (Me->IsRiding() || AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 4; }   // la GUIDA
+		if (Me && (AEyeWingShip::PilotedBy(Me) || (B && B->GetPilot() == Me))) { ControlsTab = 4; }   // la GUIDA
+		else if (Me && (Me->IsRiding() || Me->GetPassengerOf())) { ControlsTab = 5; }   // i VEICOLI
 	}
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
 	if (!bPause && FParse::Param(FCommandLine::Get(), TEXT("EyeMenuNuova"))) { ShowPage(EPage::NewGame); }   // (Claude di Manu) prova: la pagina NUOVA PARTITA
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
-	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { if (KeysTab == 98) { ShowPage(EPage::Pause); } else if (KeysTab == 99) { ShowPage(EPage::Diary); } else { ControlsTab = KeysTab; ShowPage(EPage::Controls); } }   // 99 = il diario, 98 = la pausa
+	if (FParse::Value(FCommandLine::Get(), TEXT("EyeKeysTab="), KeysTab) && bPause) { if (KeysTab == 98) { ShowPage(EPage::Pause); } else if (KeysTab == 99) { ShowPage(EPage::Diary); } else
+	{
+		// una foto per scheda da KeysTab in poi, poi si esce (la pausa ferma il mondo: il conto lo tiene il ticker)
+		ControlsTab = KeysTab;
+		ShowPage(EPage::Controls);
+		TWeakPtr<SEyeMenu> Weak = StaticCastSharedRef<SEyeMenu>(AsShared());
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Step = 0](float) mutable
+		{
+			TSharedPtr<SEyeMenu> M = Weak.Pin();
+			if (!M) { return false; }
+			if (Step++ % 2 == 0) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeKeys%d.png"), M->ControlsTab), true, false); return true; }
+			if (M->ControlsTab + 1 >= M->TabCount) { FPlatformMisc::RequestExit(false); return false; }
+			++M->ControlsTab;
+			M->ShowPage(EPage::Controls);
+			return true;
+		}), 0.7f);
+	} }   // 99 = il diario, 98 = la pausa
 }
 
 TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnClick, bool bBig)
@@ -983,7 +1001,7 @@ void SEyeMenu::AddControls()
 {
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
-	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("SPAZIO"), TEXT("MEGAZORD"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI") };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("VEICOLI"), TEXT("SPAZIO"), TEXT("HANGAR E ABBORDAGGI"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI") };
 	TabCount = static_cast<int32>(UE_ARRAY_COUNT(Tabs));
 	ControlsTab = FMath::Clamp(ControlsTab, 0, TabCount - 1);
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
@@ -999,8 +1017,9 @@ void SEyeMenu::AddControls()
 		TEXT("La mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
 		TEXT("Dall'hangar alla plancia, tutto su un piano. Avvicinati alle postazioni e premi F."),
 		TEXT("Si mira con la nave. Vale per la nave-casa e per la tua navetta."),
+		TEXT("Avvicinati e premi F per salire. In ogni veicolo V cambia fra prima e terza persona, e il gioco ricorda la scelta."),
 		TEXT("Sopra i 2,5 km sei in orbita: il pianeta diventa una sfera e ci puoi volare intorno. Guarda lo SCANNER 3D in alto a destra."),
-		TEXT("In due o piu' giocatori le navi si agganciano e diventano una sola, piu' grande e forte."),
+		TEXT("La navetta nell'hangar, l'atterraggio sugli incrociatori e gli abbordaggi."),
 		TEXT("Si apre vicino alla nave posata (N). Metti blocchi, corazza, armi e propulsori dove vuoi."),
 		TEXT("Le regole del mondo, in breve: cosa succede nelle situazioni importanti."),
 		TEXT("La guerra fra le tre fazioni: citta', caserme con gli scudi, generali con le navi, gundam. Il tuo posto e' fra i soldati della tua fazione."),
@@ -1008,24 +1027,28 @@ void SEyeMenu::AddControls()
 	};
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
-		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL"), TEXT("accucciarsi (correndo: scivolata)") },
+		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: i rossi planano, gli oro fluttuano verso l'alto; i verdi si arrampicano camminando contro un muro") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL  /  C"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
 		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo (jeep, auto, carro, gundam, cannoniera, colosso, navi)") },
-		{ TEXT("SUI VEICOLI"), TEXT("in basso a sinistra la sagoma: dove e' rossa e' rotto, l'arma che spara si accende; a destra le armi e la ricarica") },
+		{ TEXT("tieni ALT"), TEXT("ti guardi intorno senza girarti") }, { TEXT("tieni ALT GR"), TEXT("mostra in basso i tasti utili in quel momento, a piedi e in ogni veicolo") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, classe, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
-		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti sbloccati") },
+		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti,  clic = metti il puntino,  destro = toglilo") },
 		{ TEXT("B"), TEXT("costruisci") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
+		{ TEXT("tieni K 3 secondi"), TEXT("RICHIAMO: torni alla capitale della tua fazione") },
 		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("Z"), TEXT("MODALITA' FOTO: telecamera libera, filtri, sfondo sfocato; da soli il mondo si ferma") },
+		{ TEXT("nella MODALITA' FOTO"), TEXT("CLIC / INVIO scatta, ROTELLA zoom, Q / E inclina, F filtro, B sfondo, C nasconde te, H nasconde le scritte, R da capo, O apre la cartella") },
+		{ TEXT("F8  /  F9"), TEXT("cambia filtro  /  cambia stile dei cubetti (levigato, ruvido, piatto)") }, { TEXT("F10"), TEXT("lista degli amici") },
 		{ TEXT("ESC"), TEXT("pausa (qui trovi sempre questi comandi)") },
 	};
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
-		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: un'arma per famiglia, scegli quale portare") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
+		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio (anche col tasto laterale del mouse)") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
 		{ TEXT("P"), TEXT("abilita' della classe") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("J"), TEXT("tasto della fazione: rampino di ragnatela (Fnord), due armi senza mira (Fedeli)") }, { TEXT("CTRL in aria"), TEXT("picchiata col buco nel terreno (Seguaci)") },
+		{ TEXT("L'IMPATTO"), TEXT("ogni colpo spinge a modo suo: pompa, cecchino ed esplosioni scaraventano via, sulle lune ancora piu' lontano") },
 		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
 	};
 	static const FKeyRow Pow[] = {
@@ -1048,7 +1071,7 @@ void SEyeMenu::AddControls()
 	};
 	static const FKeyRow Ship[] = {
 		{ TEXT("F in plancia"), TEXT("prendi il timone o consulta la carta stellare") }, { TEXT("F ai cannoni"), TEXT("spari a mano dai fianchi") },
-		{ TEXT("F in hangar"), TEXT("parti con la navetta personale") }, { TEXT("U in navetta"), TEXT("avvia il rientro alla nave o sganciati se sei attraccato") },
+		{ TEXT("F in hangar"), TEXT("parti con la navetta personale") }, { TEXT("U in navetta"), TEXT("rientri da solo nell'hangar (entro 150 m dalla nave-casa)") },
 		{ TEXT("ARMERIA"), TEXT("a sinistra dopo l'hangar, cambia classe e armi") }, { TEXT("MENSA"), TEXT("a destra, un rancio caldo ti rimette in forze") },
 		{ TEXT("ALLOGGI"), TEXT("riposa sulla branda o cambia aspetto al guardaroba") },
 		{ TEXT("P"), TEXT("pilota automatico") }, { TEXT("L"), TEXT("atterra (la nave si raddrizza e scende dritta)") }, { TEXT("V"), TEXT("terza / prima persona") },
@@ -1056,14 +1079,29 @@ void SEyeMenu::AddControls()
 	};
 	static const FKeyRow Fly[] = {
 		{ TEXT("MOUSE"), TEXT("la PRUA: la nave gira dove muovi il mouse, la camera e i cannoni di prua la seguono") },
-		{ TEXT("tieni ALT"), TEXT("sguardo libero: ti guardi intorno senza girare la nave") },
+		{ TEXT("tieni ALT"), TEXT("sguardo libero: ti guardi intorno senza girare la nave (K lo tiene acceso o lo spegne)") },
 		{ TEXT("W"), TEXT("spinta avanti") }, { TEXT("S"), TEXT("frena, poi va indietro") },
 		{ TEXT("A / D"), TEXT("rollio e virata (oppure di lato: scheda IMPOSTAZIONI)") }, { TEXT("FRECCE SU / GIU'"), TEXT("prua su e giu' senza mouse") },
 		{ TEXT("SPAZIO  /  CTRL"), TEXT("sali  /  scendi") }, { TEXT("SHIFT"), TEXT("postbruciatore (consuma l'energia stellare)") },
 		{ TEXT("X"), TEXT("freno d'emergenza: si ferma di colpo a qualsiasi velocita'") }, { TEXT("nessun tasto"), TEXT("la nave resta sospesa in aria (cambiabile)") },
-		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J guardando un pianeta: salto istantaneo") },
+		{ TEXT("J"), TEXT("ipervelocita' (in orbita 3 km/s)  -  tieni J guardando un pianeta: viaggio (30 energia). X lo annulla") },
 		{ TEXT("MOUSE SINISTRO"), TEXT("cannoni di prua, o le armi montate nell'editor: mira il ROMBO rosso davanti al nemico (AGGANCIATO)") }, { TEXT("Q  /  E"), TEXT("bordate a sinistra / destra (nello spazio)") },
+		{ TEXT("B"), TEXT("BATTAGLIE: l'elenco delle citta' dove si combatte, scegli e ci salti (INVIO = la prima)") },
+		{ TEXT("LA SAGOMA"), TEXT("in basso a sinistra: scafo, scudo (l'anello), energia e velocita'. L'arma che spara si accende; a destra armi e ricarica") },
 		{ TEXT("P  /  L  /  V"), TEXT("pilota automatico  /  atterra  /  terza o prima persona") },
+	};
+	static const FKeyRow Ride[] = {
+		{ TEXT("F"), TEXT("sali  /  scendi. Se c'e' gia' chi guida sali come passeggero") }, { TEXT("V"), TEXT("prima  /  terza persona, in ogni veicolo e anche da passeggero") },
+		{ TEXT("LA SAGOMA"), TEXT("in basso a sinistra: che veicolo e', dove e' rotto (rosso), quanta corazza resta. L'arma che spara si accende") },
+		{ TEXT("LE ARMI"), TEXT("in basso a destra: il tasto di ognuna e la barra della ricarica") },
+		{ TEXT("JEEP  E  AUTO"), TEXT("W / S gas e freno, A / D sterza, SPAZIO freno a mano, SHIFT spinge") },
+		{ TEXT("CARRO ARMATO"), TEXT("W / S avanti e indietro, A / D gira, il MOUSE muove la torretta, CLIC cannone. Con un amico a bordo il cannone e' suo") },
+		{ TEXT("GUNDAM"), TEXT("W / S cammina, A / D gira, tieni CLIC cannone del braccio, SPAZIO salto a reazione") },
+		{ TEXT("CANNONIERA"), TEXT("SPAZIO / CTRL su e giu', W / S vola, A / D gira, SHIFT spinge, CLIC mitragliera, DESTRO razzi. Si scende a terra") },
+		{ TEXT("COLOSSO"), TEXT("F vicino ai piedi per salire in testa: W / S cammina, A / D gira, tieni CLIC l'arma") },
+		{ TEXT("INCROCIATORE"), TEXT("in plancia: W / S velocita', A / D rotta, SPAZIO / CTRL quota, CLIC bordata dove guardi. A terra diventa un carro armato immenso") },
+		{ TEXT("PASSEGGERO"), TEXT("CLIC: ti sporgi e spari con la tua arma (nel carro usi il cannone), F scendi") },
+		{ TEXT("NAVE E NAVETTA"), TEXT("i loro tasti sono nella scheda GUIDA") },
 	};
 	static const FKeyRow Space[] = {
 		{ TEXT("SCANNER 3D"), TEXT("in alto a destra: l'ellisse e' il piano della nave, ogni punto sta dove si trova davvero; l'asta dice se e' sopra o sotto di te") },
@@ -1076,17 +1114,20 @@ void SEyeMenu::AddControls()
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};
 	static const FKeyRow Mega[] = {
-		{ TEXT("U a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
-		{ TEXT("U al timone"), TEXT("vicino alla nave-casa in volo: AGGANCIO, le navi diventano una") },
-		{ TEXT("U agganciato"), TEXT("ti sganci e riparti") }, { TEXT("MEGAZORD"), TEXT("ogni nave agganciata: piu' velocita', scafo e cannoni") },
-		{ TEXT("ABBORDAGGI"), TEXT("una nave nemica abbordata si aggancia come un megazord: conquistala e il bottino e' tuo") },
+		{ TEXT("U  /  K a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
+		{ TEXT("F in hangar"), TEXT("parti con la navetta dal portellone") },
+		{ TEXT("U in navetta"), TEXT("vicino alla nave-casa (150 m): rientra da sola nell'hangar") },
+		{ TEXT("F vicino a un incrociatore"), TEXT("atterri sulla sua pista: se e' amico visiti, se e' nemico lo ABBORDI") },
+		{ TEXT("X  /  SPAZIO"), TEXT("X annulla l'atterraggio sulla pista, SPAZIO o W riparte") },
+		{ TEXT("NAVI PIRATA"), TEXT("quando si agganciano al fianco, attraversa la passerella a meta' ponte: conquistala e il bottino e' tuo") },
 		{ TEXT("BASI"), TEXT("si nasce nella base della propria fazione; a nord il piazzale, una piazzola per nave") },
 	};
 	static const FKeyRow Edit[] = {
 		{ TEXT("W A S D  SPAZIO  CTRL"), TEXT("vola intorno alla nave (SHIFT piu' veloce)") }, { TEXT("MOUSE SINISTRO"), TEXT("metti un pezzo") }, { TEXT("MOUSE DESTRO"), TEXT("togli") },
 		{ TEXT("1 - 5"), TEXT("categoria: SCAFO, DIFESA, ARMI, PROPULSORI, ARREDO") }, { TEXT("ROTELLA  /  Q E"), TEXT("cambia pezzo") },
 		{ TEXT("ARMI"), TEXT("cannoni e laser sparano dal punto dove li metti (mouse sinistro in plancia, in volo)") }, { TEXT("PROPULSORI"), TEXT("+6% di velocita' ciascuno, fino a +60%; fanno fiamma quando tieni W") },
-		{ TEXT("DIFESA"), TEXT("corazza: acciaio e vetro fuso reggono meta' dei colpi, il rivestimento l'80%") }, { TEXT("N"), TEXT("esci dall'editor") },
+		{ TEXT("DIFESA"), TEXT("corazza: acciaio e vetro fuso reggono meta' dei colpi, il rivestimento l'80%") }, { TEXT("R"), TEXT("lo stile di armi e propulsori") }, { TEXT("G"), TEXT("SALVA: diventa la tua nave predefinita") }, { TEXT("6  7  8"), TEXT("monta il modello salvato 1, 2 o 3") },
+		{ TEXT("N"), TEXT("esci dall'editor") },
 	};
 	static const FKeyRow What[] = {
 		{ TEXT("ATTERRI"), TEXT("il nome del pianeta compare in grande e il DIARIO DI BORDO (menu di pausa) lo segna") },
@@ -1102,17 +1143,17 @@ void SEyeMenu::AddControls()
 
 	// (Claude di Manu) LA GUERRA: tutto quello che serve per capire una battaglia
 	static const FKeyRow War[] = {
-		{ TEXT("COME SI VINCE UNA CITTA'"), TEXT("1) spegni lo SCUDO delle caserme rompendo il GENERATORE accanto  2) distruggi le caserme  3) prendi i punti") },
+		{ TEXT("COME SI VINCE UNA CITTA'"), TEXT("1) rompi il GENERATORE di una caserma: cade il suo scudo  2) entra nel rettangolo di luce e restaci finche' si riempie  3) presi i quartieri, il palazzo") },
 		{ TEXT("SCUDO  /  GENERATORE"), TEXT("la bolla blu ferma i colpi alla caserma; il GENERATORE accanto (con la sua barra di vita) si rompe a colpi, granate e poteri") },
-		{ TEXT("RIPARATORI"), TEXT("gli operai riaccendono i generatori rotti: difendili nelle tue citta', fermali in quelle nemiche") },
+		{ TEXT("F7"), TEXT("OPERAI: scegli cosa riparare o ricostruire (INVIO = il primo lavoro). Difendili: riaccendono anche i generatori") },
 		{ TEXT("ANTIAEREA"), TEXT("le torrette accanto alle caserme sparano alle navi delle altre fazioni: scendi a terra o abbattile") },
 		{ TEXT("CARRI ARMATI"), TEXT("li fermi con razzi, granate, poteri, e dall'alto con i cannoni della tua nave") },
 		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
 		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
-		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): W/S cammina, clic cannone, SPAZIO salto") },
-		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: SPAZIO su, CTRL giu', W/S e A/D vola e gira, clic mitragliera, destro razzi, V cambia vista. Gli amici sparano dai portelloni") },
-		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Assalto: scegli la citta' sulla mappa") },
-		{ TEXT("M"), TEXT("la mappa della guerra: chi tiene cosa, dove si combatte") },
+		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): i tasti sono nella scheda VEICOLI") },
+		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: i tasti sono nella scheda VEICOLI. Gli amici sparano dai portelloni") },
+		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Il destro annulla. Assalto: scegli la citta' sulla mappa") },
+		{ TEXT("M  >  GUERRA GALATTICA"), TEXT("il tabellone della guerra: ogni 3 minuti arrivano armate da mettere, alzi mura e attacchi una citta' accanto") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },
 		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },
 	};
@@ -1155,7 +1196,7 @@ void SEyeMenu::AddControls()
 						.Padding(FMargin(10.f, 5.f))
 						.HAlign(HAlign_Center)
 						[
-							SNew(STextBlock).AutoWrapText(true).Justification(ETextJustify::Center).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(0.38f, 1.f, 0.91f))
+							SNew(STextBlock).WrapTextAt(246.f).Justification(ETextJustify::Center).Text(FText::FromString(R[i].Key)).Font(Font(12)).ColorAndOpacity(FLinearColor(0.38f, 1.f, 0.91f))
 						]
 					]
 				]
@@ -1200,11 +1241,12 @@ void SEyeMenu::AddControls()
 	case 2: Rows(Pow, UE_ARRAY_COUNT(Pow)); break;
 	case 3: Rows(Ship, UE_ARRAY_COUNT(Ship)); break;
 	case 4: Rows(Fly, UE_ARRAY_COUNT(Fly)); break;
-	case 5: Rows(Space, UE_ARRAY_COUNT(Space)); break;
-	case 6: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
-	case 7: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
-	case 8: Rows(What, UE_ARRAY_COUNT(What)); break;
-	case 9: Rows(War, UE_ARRAY_COUNT(War)); break;
+	case 5: Rows(Ride, UE_ARRAY_COUNT(Ride)); break;
+	case 6: Rows(Space, UE_ARRAY_COUNT(Space)); break;
+	case 7: Rows(Mega, UE_ARRAY_COUNT(Mega)); break;
+	case 8: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
+	case 9: Rows(What, UE_ARRAY_COUNT(What)); break;
+	case 10: Rows(War, UE_ARRAY_COUNT(War)); break;
 	default:
 	{
 		const EyeFlight::FSettings& FS = EyeFlight::Get();

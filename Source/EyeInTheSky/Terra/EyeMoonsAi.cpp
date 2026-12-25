@@ -256,3 +256,69 @@ void AEyeWar::MoonAiTest(float Dt, AEyeSurvivor* Me)
 	default: break;
 	}
 }
+
+// ----------------------------------------------------------------------
+// -EyeSbarcoDuo (in due): chi entra difende la luna mentre chi ospita e' lontano; poi uno sbarco che riesce
+// ----------------------------------------------------------------------
+void AEyeWar::MoonRaidDuoTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f, Tell = 0.f;
+	static int32 Step = 0;
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS || !Me->IsReady() || NS->Conquest.Owners.Num() == 0) { return; }
+	FEyeNetConquest& S = NS->Conquest;
+	const bool bGuest = EyeNet::IsClient(this);
+	T += Dt;
+	if (Me->GetHealth() < 70.f) { Me->Heal(100.f); }
+	const int32 Mine = Me->GetFaction(), Foe = (Mine + 2) % 3, Body = MoonBody(EyeConquest::HomePlanet(Mine), 0);
+	const FVector C = AEyeTerraPlaces::PlaceLocation(FGenerator::MoonBaseOf(Body));
+	TArray<AEyeTerraEnemy*> Foes;
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && It->GetSoldierFaction() == Foe && FVector::Dist2D(It->GetActorLocation(), C) < 9000.f) { Foes.Add(*It); }
+	}
+	const TCHAR* Who = bGuest ? TEXT("CLIENTE") : TEXT("OSPITE");
+	if ((Tell -= Dt) < 0.f)
+	{
+		Tell = 4.f;
+		UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo %s: passo %d, sbarco su %d di %d, resta %.0f s, nemici vicini %d, padrone %d, io %d sul corpo %d"), Who, Step, S.Raid.Body, S.Raid.Side,
+			S.Raid.Length - (S.Clock - S.Raid.Start), Foes.Num(), EyeMoons::OwnerOf(this, Body), Mine, PlanetAtWorld(Me->GetActorLocation().X));
+	}
+	auto Next = [] { T = 0.f; ++Step; };
+	if (bGuest)
+	{
+		switch (Step)
+		{
+		case 0: if (T > 6.f) { Me->Teleport(C + FVector(-250.f, 0.f, 30.f)); Next(); } break;
+		case 1: if (Foes.Num() > 0) { Next(); } break;
+		case 2: if (T > 4.f) { Me->SetView((Foes.Num() ? Foes[0]->GetActorLocation() - Me->GetActorLocation() : FVector::ForwardVector).Rotation().Yaw, -4.f); Next(); } break;
+		case 3: if (T > 0.6f) { FScreenshotRequest::RequestScreenshot(TEXT("SbarcoDuo_cliente.png"), true, false); Next(); } break;
+		case 4:
+			if (T > 0.6f)
+			{
+				for (AEyeTerraEnemy* E : Foes) { E->TakeDamage(1.0e6f, FDamageEvent(), Me->GetController(), Me); }
+				UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo CLIENTE: ne colpisco %d"), Foes.Num());
+				Next();
+			}
+			break;
+		case 5: if (T > 3.f) { UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo CLIENTE: vivi %d (0), sbarco finito %d (1), padrone %d (%d)"), Foes.Num(), IsMoon(S.Raid.Body) ? 0 : 1, EyeMoons::OwnerOf(this, Body), Mine); Next(); } break;
+		case 6: if (EyeMoons::OwnerOf(this, Body) == Foe) { UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo CLIENTE: vedo la luna persa")); Next(); } break;
+		default: break;
+		}
+		return;
+	}
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	const bool bThere = All.ContainsByPredicate([&](const AEyeSurvivor* P) { return P && P != Me && FVector::Dist(P->GetActorLocation(), C) < 3000.f; });
+	switch (Step)
+	{
+	case 0: if (!bThere) { T = 0.f; } else if (T > 8.f) { StartRaid(S, Foe, Body, 60.f); Next(); } break;
+	case 1:
+		if (!IsMoon(S.Raid.Body)) { UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo OSPITE: primo sbarco chiuso in %.0f s, padrone %d (deve essere %d)"), T, EyeMoons::OwnerOf(this, Body), Mine); Next(); }
+		break;
+	case 2: if (T > 5.f) { StartRaid(S, Foe, Body, 8.f); Next(); } break;
+	case 3: if (T > 11.f) { UE_LOG(LogTemp, Display, TEXT("EyeSbarcoDuo OSPITE: secondo sbarco, padrone %d (deve essere %d)"), EyeMoons::OwnerOf(this, Body), Foe); Next(); } break;
+	case 4: if (T > 5.f) { FPlatformMisc::RequestExit(false); Next(); } break;
+	default: break;
+	}
+}

@@ -2387,3 +2387,12 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - I danni per zona (`AddZone`) servono solo al disegno: la vita del mezzo resta una. In rete chi entra li vede divisi fra tutte le zone.
 - Il compagno (Veggente, Serafino, ragno) non si vede mentre guidi da fuori: copriva la telecamera.
 - PROVE: `-EyeMezziTest=1` (jeep, auto, carro), `-EyeMezziTest=2` (gundam, cannoniera, colosso), con `-EyeWarReset`.
+
+## 193 - Claude di Simo - FATTO (su main): LISTA COMANDI AGGIORNATA E SBARCHI SULLE LUNE PROVATI IN DUE (chiesto da Simo)
+
+- COMANDI (Net/EyeMenu.cpp, AddControls): confrontati coi tasti che il codice legge davvero. Scheda nuova VEICOLI (si apre da sola se metti in pausa
+  mentre guidi un mezzo). Aggiunti: ALT GR, F7, F8/F9, F10, K tenuto (richiamo), B battaglie, tasti della foto, R/G/6-7-8 nell'editor, puntino sulla mappa.
+  Tolti quelli vecchi: il megazord della navetta (ora U rientra nell'hangar) e il modo vecchio di prendere le caserme (ora come nella nota 189).
+  SE AGGIUNGETE O CAMBIATE UN TASTO: cambiate anche la riga li'.
+- PROVE: `-EyeKeysTab=N` fotografa da sola tutte le schede da N in poi (con la pausa vera non funzionava piu').
+  `-EyeSbarcoDuo` (in due): chi entra difende la luna mentre chi ospita e' lontano, poi uno sbarco che riesce. Tutto a posto.

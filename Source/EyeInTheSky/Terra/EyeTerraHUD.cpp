@@ -1816,7 +1816,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		TEXT("Compra i poteri e scegli i 4 che porti con te (Q usa il potere, T o la rotella lo cambia)."),
 		TEXT("Scegli un progetto: poi clic per piazzarlo, rotella per cambiarlo, B per uscire. Striscia gialla = difese."),
 		TEXT("Vestiti e VISORE DA PILOTA: senza visore non si guidano le navi."),
-		TEXT("Il tuo modo di combattere: resistenza, velocita' e abilita' V. Si cambia sulla tua nave."),
+		TEXT("Il tuo modo di combattere: resistenza, velocita' e abilita' (P). Si cambia sulla tua nave."),
 		TEXT("Le tue armi: guardale da vicino e scegli quali portare."),
 	};
 	static_assert(UE_ARRAY_COUNT(TabHelp) == EyeTab::Num, "una riga di aiuto per ogni EyeTab");

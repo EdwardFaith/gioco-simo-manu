@@ -116,6 +116,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bLune && Me) { EyeMoons::Test(this, Me, Dt); }
 	static const bool bLuneAi = FParse::Param(FCommandLine::Get(), TEXT("EyeLuneNemiche"));
 	if (bLuneAi && Me) { MoonAiTest(Dt, Me); }
+	static const bool bSbarcoDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeSbarcoDuo"));
+	if (bSbarcoDuo && Me) { MoonRaidDuoTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
 	UpdateFurnish(Dt, Me);
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
