@@ -2464,7 +2464,15 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - In PlacesNear attorno all'obiettivo non nascono altri luoghi (tranne basi e forti). Serve la stessa versione del gioco a tutti e due i giocatori.
 - Provati tutti e sette da soli (-EyePremiTest -EyePremio=0..6) e il Tempio in due (-EyePremiDuo su tutti e due: chi entra prende, chi ospita guarda).
 
-## 204 - Claude di Manu - IN CORSO: TUTTI I MODELLI TONDI CON MATERIALI VERI (chiesto da Manu dopo aver visto il primo soldato)
-- Tutto `Content/Modelli` passa dai cubetti ai modelli LISCI con `M_CorpoVero` (metallo graffiato, stoffa, pelle: `Tools/materiale_vero.py`, `Tools/texture_vere.py`).
-  Per favore non rifate modelli in `Content/Modelli` ne' `M_CorpoVero` finche' non chiudo. Mondo, colossi e mostri (`.col`) restano a blocchi: si rompono.
-- Tocco anche `Terra/EyeBodies.cpp`, `Core/EyeCloseBody.cpp`, `Terra/EyeFarTest.cpp` (solo il nome del materiale). Niente dei file della 202.
+## 204 - Claude di Manu - FATTO: MODELLI TONDI CON MATERIALI VERI, SOTTO I CUBI, TUTTO DISTRUTTIBILE (2026-12-25)
+- La regola di Manu: grafica realistica da fuori, ma sotto il mondo e' a cubi e si rompe TUTTO; e niente entra dentro a niente.
+- Tutto `Content/Modelli` ha i modelli LISCI con `M_CorpoVero`. Via `Content/Lisci` e `-EyeVeri`. Un modello nuovo si importa con `Tools/materiale_vero.py`
+  (EYE_FBX, EYE_SOLO, EYE_NOMAT=1). EYE_NOMAT=1 EYE_ROTTO=1 EYE_SCAFI=1 rifa' solo M_CorpoRotto, M_TerraBody (armi in mano) e M_VoxelShip (scafi).
+- I BUCHI: `Core/EyeCarve.*`. `EyeCarve::Hit(pezzo, punto, raggio, bEat)` scava nel guscio e si vedono i cubetti dentro (`M_CorpoRotto`, dati per pezzo 12..35:
+  non usarli per altro). Agganciato a soldati, veicoli, caccia, pezzi degli incrociatori e della nave-casa, generatori e contraeree. I relitti dei veicoli
+  prendono ancora colpi e si consumano fino a sparire; in rete `AEyeVehicle::Multicast_Carve`. Un pezzo nuovo distruttibile: basta chiamare `Hit`.
+- NIENTE COMPENETRAZIONI: `Terra/EyeHordeApart.cpp` (`KeepApart`, solo chi ospita): folla, soldati veri, giocatori, mezzi, giganti. `-EyeApartLog` conta chi e' ancora dentro.
+- Anche i mezzi di nessun esercito hanno il modello (`AEyeVehicle::BuildCivilLook`), auto, ruota e volante nuovi in `Tools/veicoli_blender.py` (`CAR_C_*`);
+  predoni e gente vicini hanno il corpo vero (`ApplyModelBody`, F == 3).
+- Prove: `-EyeBuchiTest [-EyeBuchiAuto] [-EyeBuchiDopo=secondi]`, foto Buchi_0..6. Provato anche in due: chi entra vede gli stessi buchi.
+- NON ancora: la folla lontana (istanze) non mostra i buchi, li mostra quando il soldato e' vicino; il corpo del gundam resta a cubi.
