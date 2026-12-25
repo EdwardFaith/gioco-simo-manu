@@ -23,6 +23,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
+#include "Terra/EyePrizes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -629,6 +630,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	const EyeImpact::FStyle& Blow = EyeImpact::Style(Got.Hit);
 	if (bExplosive && !Got.Dir.IsNearlyZero()) { Dir = Got.Dir.GetSafeNormal(); }
 	EyeImpact::FScope Hold(Got.Hit, Got.Force, Dir);
+	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyePrizes::Has(this, By->GetFaction(), EyePrizes::Heart)) { Damage *= 1.2f; }   // il Cuore del Vulcano
 	if (bKnown) { Damage *= (Kind == EEyeEnemyKind::Spider || GetSoldierFaction() == 2) ? Blow.Bug : Blow.Flesh; }
 	if (bExplosive)
 	{

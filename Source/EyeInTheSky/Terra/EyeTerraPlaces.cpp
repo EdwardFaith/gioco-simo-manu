@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeMoons.h"
+#include "Terra/EyePosts.h"
 #include "Space/EyeTerraSpace.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -386,6 +387,7 @@ void AEyeTerraPlaces::SpawnWaiting()
 		AEyeTerraEnemy* E = SpawnNpc(*A, N.Kind, N.At.X, N.At.Y, N.At.Z, N.Team, N.bHostile || Angry.Contains(N.Place), N.bArmed, N.HomeR, N.Trader);
 		// (Claude di Simo) la guarnigione di una luna veste i colori di chi la tiene
 		if (const int32 Lord = E && A->P.Type == EPlace::MoonBase ? EyeMoons::OwnerOf(this, EyeMoons::BodyOfPlace(A->P.Id)) : -1; Lord >= 0 && Lord < 3) { E->MakeSoldier(Lord, false); }
+		if (const int32 Lord = E && A->P.Type == EPlace::Prize ? EyePosts::OwnerOf(this, A->P.Id) : -1; Lord >= 0) { E->MakeSoldier(Lord, false); }
 		return;
 	}
 }
@@ -436,6 +438,15 @@ void AEyeTerraPlaces::Activate(FActive& A)
 		{
 			const FVector2D S = Ring(i < 3 ? 0.35f : 0.72f);
 			Npc(i % 4 == 0 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S.X, S.Y, G, EyeTeam::Bandits, true, true, R * 0.8f);
+		}
+		break;
+	case EPlace::Prize:   // (Claude di Simo) i difensori dell'obiettivo: fra i tre comandi (e i colori di chi lo tiene: SpawnWaiting)
+		for (int32 i = 0; i < 9; ++i)
+		{
+			const FIntPoint N = PrizeNode(i % 3);
+			const float Ang = Rn.FRandRange(0.f, 2.f * PI);
+			static const EEyeEnemyKind Foe[7] = { EEyeEnemyKind::Spider, EEyeEnemyKind::Raider, EEyeEnemyKind::Bandit, EEyeEnemyKind::Cutter, EEyeEnemyKind::Raider, EEyeEnemyKind::Bandit, EEyeEnemyKind::Spider };
+			Npc(i < 3 ? EEyeEnemyKind::Bandit : Foe[P.BaseIndex % 7], CX + N.X * 1.08f + FMath::Cos(Ang) * 7.f, CY + N.Y * 1.08f + FMath::Sin(Ang) * 7.f, G, EyeTeam::Bandits, true, true, R * 0.4f);
 		}
 		break;
 	case EPlace::CivilOutpost:
@@ -867,6 +878,7 @@ void AEyeTerraPlaces::RefreshNear(const FVector& PlayerPos)
 	}
 	NearCenter = PlayerPos;
 	W->GetGen().PlacesNear(FMath::FloorToInt(PlayerPos.X / VoxelSize), FMath::FloorToInt(PlayerPos.Y / VoxelSize), 2000, Near);
+	if (FPlace Pz; W->GetGen().PrizeOf(PlanetAtWorld(PlayerPos.X), Pz)) { Known.Add(Pz.Id, Pz); }   // (Claude di Simo) l'obiettivo del pianeta si sa subito dov'e' (mappa)
 	for (const FPlace& P : Near)
 	{
 		if (P.Type == EPlace::CelestialBase && !Spires.Contains(P.Id)) { BuildSpire(P); }

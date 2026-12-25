@@ -32,6 +32,7 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
+#include "Terra/EyePrizes.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
 #include "UnrealClient.h"
@@ -1182,7 +1183,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	UpdateGunKits(Dt);   // (Claude di Simo) il modello base resta nascosto sotto quello dell arma
 	// ENERGIA: dopo un attimo risale da sola (piu' in fretta col livello dei poteri)
 	if (EnergyWait > 0.f) { EnergyWait -= Dt; }
-	else if (PowerEnergy < 100.f) { PowerEnergy = FMath::Min(100.f, PowerEnergy + (9.f + 2.f * PowerLevel) * Dt); }
+	else if (PowerEnergy < 100.f) { PowerEnergy = FMath::Min(100.f, PowerEnergy + (9.f + 2.f * PowerLevel) * Dt * (EyePrizes::Has(this, GetFaction(), EyePrizes::Crystals) ? 1.8f : 1.f)); /* i Cristalli di Gelo */ }
 	EyeVision = FMath::Max(0.f, EyeVision - Dt);
 	CastAnim = FMath::Max(0.f, CastAnim - Dt);
 	if (TitleTime >= 0.f) { TitleTime += Dt; if (TitleTime > 6.f) { TitleTime = -1.f; } }

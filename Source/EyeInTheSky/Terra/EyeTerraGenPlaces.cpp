@@ -34,6 +34,7 @@ namespace EyeTerra
 		case EPlace::Front: return TEXT("FRONTE DI TRINCEA");
 		case EPlace::WarBase: return TEXT("BASE DA CONQUISTARE");
 		case EPlace::MoonBase: return TEXT("BASE DELLA LUNA");
+		case EPlace::Prize: return TEXT("OBIETTIVO DEL PIANETA");
 		default: return TEXT("");
 		}
 	}
@@ -389,6 +390,48 @@ namespace EyeTerra
 		return true;
 	}
 
+	// (Claude di Simo) L'OBIETTIVO UNICO DEL PIANETA: a 1-3 km dal centro, lontano dalle citta' e dai forti. Su Abisso sta in mezzo al mare.
+	bool FGenerator::PrizeOf(int32 Pl, FPlace& Out) const
+	{
+		if (PrizeIndex(Pl) < 0) { return false; }
+		const uint64 Key = ((uint64)(uint32)Pl << 32) ^ ((uint64)(Seed & 0xFFFF) << 48) ^ (0x11ull * 0x9E3779B97F4A7C15ull);
+		return Cached(Key, Out, [this, Pl](FPlace& P)
+		{
+			const int32 Radius = 52, CX = Pl * PlanetSpacing;
+			const bool bSea = Pl == 9;
+			for (int32 Try = 0; Try < 700; ++Try)
+			{
+				const uint32 H = Hash(Pl, Try, Seed ^ 0x9A17u);
+				const float A = Hash01(H) * 2.f * PI, D = 2000.f + 4400.f * Hash01(H * 3u) * FMath::Min(1.f, 0.4f + Try / 200.f);
+				const int32 X = CX + FMath::RoundToInt(FMath::Cos(A) * D), Y = FMath::RoundToInt(FMath::Sin(A) * D);
+				int32 Ground = 0;
+				if (bSea && Try < 500)
+				{
+					const FColumnSample S = Sample(X, Y);
+					if (S.CityWeight > 0.f || S.Height > WaterLevel - 4 || S.Height < WaterLevel - 26) { continue; }
+					Ground = WaterLevel + 4;
+				}
+				else if (!PlaceOk(X, Y, Radius + (Try < 350 ? 8 : 0), Ground)) { continue; }
+				bool bClear = true;
+				for (const FCity& C : WarCities(Pl))
+				{
+					bClear &= FVector2f(C.Center.X - X, C.Center.Y - Y).Size() > C.Radius + Radius + 160.f;
+					for (int32 k = 0; k < FortsPerCity && bClear; ++k) { const FIntPoint F = CityFortSpot(C, k); bClear &= FVector2f(F.X - X, F.Y - Y).Size() > WarBaseRadius + Radius + 240.f; }
+				}
+				if (!bClear) { continue; }
+				P.Type = EPlace::Prize;
+				P.Center = FIntPoint(X, Y);
+				P.Ground = Ground;
+				P.Radius = Radius;
+				P.Seed = H;
+				P.BaseIndex = (uint8)PrizeIndex(Pl);
+				P.Id = ((uint64)0x50 << 56) | (uint64)Pl;
+				return true;
+			}
+			return false;
+		});
+	}
+
 	void FGenerator::PlacesNear(int32 X, int32 Y, int32 Radius, TArray<FPlace>& Out) const
 	{
 		Out.Reset();
@@ -481,6 +524,12 @@ namespace EyeTerra
 				FPlace M;
 				if (MetroAt(City, lx, ly, M) && Near(M)) { Out.Add(M); }
 			}
+		}
+		// (Claude di Simo) l'obiettivo del pianeta: attorno non c'e' altro
+		if (FPlace Pz; PrizeOf(PlanetAt(X), Pz) && Near(Pz))
+		{
+			Out.RemoveAll([&Pz](const FPlace& P) { return P.Type != EPlace::Bunker && P.Type != EPlace::WarBase && FVector2f(P.Center.X - Pz.Center.X, P.Center.Y - Pz.Center.Y).Size() < P.Radius + Pz.Radius + 26.f; });
+			Out.Add(Pz);
 		}
 		// (Claude di Simo) sotto una luna caduta restano solo le basi e i forti
 		Out.RemoveAll([](const FPlace& P) { return P.Type != EPlace::Bunker && P.Type != EPlace::WarBase && InImpact(P.Center.X, P.Center.Y, 1.15f); });
@@ -1775,6 +1824,7 @@ namespace EyeTerra
 	}
 
 	void StampMoonBase(FStamp& St, const FPlace& P);   // Terra/EyeTerraGenMoon.cpp
+	void StampPrize(FStamp& St, const FPlace& P);   // Terra/EyeTerraGenPrize.cpp
 	void StampPlace(FStamp& St, const FPlace& P)
 	{
 		switch (P.Type)
@@ -1790,6 +1840,7 @@ namespace EyeTerra
 		case EPlace::Front: Front(St, P); break;
 		case EPlace::WarBase: WarBase(St, P); break;
 		case EPlace::MoonBase: StampMoonBase(St, P); break;
+		case EPlace::Prize: StampPrize(St, P); break;
 		default: break;
 		}
 	}

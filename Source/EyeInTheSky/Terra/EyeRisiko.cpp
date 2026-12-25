@@ -14,6 +14,7 @@
 #include "Terra/EyeConquest.h"
 #include "Terra/EyePosts.h"
 #include "Terra/EyeMoons.h"
+#include "Terra/EyePrizes.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
@@ -271,7 +272,7 @@ void AEyeWar::UpdateSupply(FEyeNetConquest& S)
 			Perks |= 1 << (int32)L->Cities[c].Bonus;
 		}
 		for (int32 Pl = 0; Pl < SystemCount; ++Pl) { if (Pl != HomePlanet(F) && PlanetOwner(this, Pl) == F) { Perks |= 1 << (16 + PlanetPower(Pl)); } }
-		S.Perks[F] = Perks | EyeMoons::PerksOf(this, F);   // (Claude di Simo) e i bonus delle lune
+		S.Perks[F] = Perks | EyeMoons::PerksOf(this, F) | EyePrizes::PerksOf(this, F);   // (Claude di Simo) e i bonus delle lune e degli obiettivi dei pianeti
 	}
 	for (int32 c = 0; c < NC; ++c)
 	{
@@ -288,6 +289,7 @@ int32 AEyeWar::ArmiesPerTurn(const FEyeNetConquest& S, int32 F) const
 	int32 N = 150 + PointsOf(S, F) * 7;
 	for (int32 Pl = 0; Pl < SystemCount; ++Pl) { N += PlanetOwner(this, Pl) == F ? 100 : 0; }
 	N += EyePosts::ArmiesOf(S, F);   // gli avamposti
+	N += EyePrizes::ArmiesOf(this, F);
 	N += EyeMoons::ArmiesOf(this, F);   // (Claude di Simo) le lune
 	return HasPower(this, F, Levy) ? N * 3 / 2 : N;
 }
@@ -297,7 +299,7 @@ int32 AEyeWar::GoodsPerTurn(const FEyeNetConquest& S, int32 F) const
 	const FLayout* L = EyeConquest::Get(this);
 	int32 N = 30 + PointsOf(S, F) * 3;
 	for (int32 c = 0; L && c < L->Cities.Num(); ++c) { N += L->Cities[c].Bonus == EBonus::Mine && IsFriendly(this, c, F) && !IsCut(this, c) ? 40 : 0; }
-	N += EyeMoons::GoodsOf(this, F);
+	N += EyeMoons::GoodsOf(this, F) + EyePrizes::GoodsOf(this, F);
 	return HasPower(this, F, Treasure) ? N * 2 : N;
 }
 
@@ -339,6 +341,7 @@ void AEyeWar::UpdateTurn(FEyeNetConquest& S)
 	FireTowers(S);   // e quelli delle torri conquistate (Terra/EyePosts.cpp)
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
+	PrizeTurn(S, All);   // (Claude di Simo) quello che danno gli obiettivi dei pianeti
 	for (int32 F = 0; F < 3; ++F)
 	{
 		// se c'e' un giocatore, le armate le mette lui (UpdateTurnAi le mette alla fine, se se ne dimentica)
