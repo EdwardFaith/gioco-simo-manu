@@ -185,6 +185,9 @@ private:
 	void AnimateSuspension(float Dt);
 	float LastRoadSpeed = 0.f, LoadPitch = 0.f, LoadPitchRate = 0.f;
 	float LoadRoll = 0.f, LoadRollRate = 0.f;
+	// (Claude di Manu) il peso dei mezzi: la torretta prende velocita' e frena, la canna arretra al colpo, il motore fa vibrare la scocca
+	float TurretSpin = 0.f, GunBack = 0.f, GunBackV = 0.f, GunRestX = -1.e6f, EngineT = 0.f, DustT = 0.f;
+	void AnimateWheels(float Dt);
 	float TrackTravel = 0.f;
 	void Settle(float Dt);
 	void RunOver(float Dt);
@@ -291,7 +294,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> Body;        // scocca: si inclina
 	UPROPERTY() TObjectPtr<USceneComponent> Turret;      // carro: segue lo sguardo
 	UPROPERTY() TObjectPtr<USceneComponent> SteerWheel;  // il volante (gira con lo sterzo)
-	struct FWheel { USceneComponent* Pivot = nullptr; USceneComponent* Spin = nullptr; float Radius = 35.f; bool bFront = false; };
+	struct FWheel { USceneComponent* Pivot = nullptr; USceneComponent* Spin = nullptr; float Radius = 35.f; bool bFront = false; float RestZ = -1.e6f, Drop = 0.f; };
 	TArray<FWheel> Wheels;
 	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Headlights;
 	TArray<UStaticMeshComponent*> Lamps;

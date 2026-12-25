@@ -102,7 +102,7 @@ bool AEyeWar::AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A) const
 void AEyeWar::UpdateSiegeLights(AEyeSurvivor* Me)
 {
 	constexpr int32 NumBeams = 5;
-	constexpr float Tall = 22000.f;
+	constexpr float Tall = 1400.f;   // (regola di Manu) niente raggi fino al cielo: una luce bassa sul bersaglio, da lontano ci pensa il segno sullo schermo
 	FEyeSiegeView V;
 	const bool bOn = SiegeTargets(Me, V) && V.Other < 0 && (V.bInside || V.Left > 0.f);
 	if (!bOn && SiegeBeams.Num() == 0) { return; }
@@ -133,7 +133,7 @@ void AEyeWar::UpdateSiegeLights(AEyeSurvivor* Me)
 		if (!bShow) { continue; }
 		const FEyeSiegeView::FAim& A = V.Aims[i];
 		// da lontano piu' largo (si deve vedere), da vicino sottile e tenue (non deve coprire il bersaglio)
-		const float Wide = FMath::Clamp(A.Dist * 0.012f, 120.f, 700.f);
+		const float Wide = FMath::Clamp(A.Dist * 0.012f, 120.f, 260.f);
 		B->SetWorldLocation(A.Ground + FVector(0.f, 0.f, Tall * 0.5f));
 		B->SetWorldScale3D(FVector(Wide / 100.f, Wide / 100.f, Tall / 100.f));
 		if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(B->GetMaterial(0)))

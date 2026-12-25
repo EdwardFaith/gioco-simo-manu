@@ -1,4 +1,5 @@
 #include "Terra/EyeCitizens.h"
+#include "Terra/EyeMotion.h"
 #include "Terra/EyeBodies.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
@@ -1436,7 +1437,8 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 			for (int32 k = 0; k < 3; ++k)
 			{
 				const float P = C.Anim + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
-				const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Max(0.f, FMath::Cos(P)) * 10.f * Amp;
+				const EyeMotion::FStep Foot = EyeMotion::Step(P);
+				const float Sw = Foot.Reach * 14.f * Amp, Up = Foot.Lift * 17.f * Amp;
 				const float Ar = FMath::DegreesToRadians(A[k]);
 				B->Put(Id[V_Zampa], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * Cc, L);
 			}

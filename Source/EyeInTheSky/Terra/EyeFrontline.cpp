@@ -692,7 +692,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			B->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
 			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Faro")), War);
 			M->SetVectorParameterValue(TEXT("Colore"), SideColor(s));
-			M->SetScalarParameterValue(TEXT("Alto"), 12000.f);
+			M->SetScalarParameterValue(TEXT("Alto"), 1200.f);
 			M->SetScalarParameterValue(TEXT("Forza"), 0.9f);
 			B->SetMaterial(0, M);
 			B->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -702,7 +702,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			B->RegisterComponent();
 			D.Beam[s] = B;
 		}
-		B->SetWorldLocationAndRotation(G->Camp[s] + FVector(0.f, 0.f, 6000.f), FRotator::ZeroRotator);
-		B->SetWorldScale3D(FVector(2.f, 2.f, 120.f));
+		B->SetWorldLocationAndRotation(G->Camp[s] + FVector(0.f, 0.f, 600.f), FRotator::ZeroRotator);
+		B->SetWorldScale3D(FVector(2.f, 2.f, 12.f));
 	}
 }

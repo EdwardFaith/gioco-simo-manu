@@ -1616,6 +1616,7 @@ UStaticMeshComponent* AEyeSpacePirate::Part(USceneComponent* Parent, const FVect
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocation(Loc);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, 0.7f);
 	M->SetCustomPrimitiveDataFloat(5, 0.1f);

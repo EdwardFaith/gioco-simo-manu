@@ -112,11 +112,12 @@ AEyeGrave* AEyeGrave::Drop(AEyeSurvivor* P)
 	G->Bag->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 	G->Bag->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	G->Bag->SetRelativeScale3D(FVector(0.7f, 0.5f, 0.8f));
+	EyeAssets::Smooth(G->Bag, 9.f);
 	G->Bag->SetRelativeLocation(FVector(0, 0, 40.f));
 	G->Bag->SetCustomPrimitiveDataVector4(0, FVector4(0.55f, 0.12f, 0.08f, 0.6f));
 	G->Beam->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
-	G->Beam->SetRelativeScale3D(FVector(0.35f, 0.35f, 60.f));
-	G->Beam->SetRelativeLocation(FVector(0, 0, 3000.f));
+	G->Beam->SetRelativeScale3D(FVector(0.35f, 0.35f, 5.f));
+	G->Beam->SetRelativeLocation(FVector(0, 0, 250.f));
 	EyeAssets::ApplyNeon(G->Beam, FLinearColor(1.f, 0.35f, 0.15f), 6.f);
 	UE_LOG(LogTemp, Display, TEXT("EyeGrave: zaino perso a %s (%d cose, vecchio perso %d)"), *At.ToCompactString(), Have, bOldLost ? 1 : 0);
 	return G;

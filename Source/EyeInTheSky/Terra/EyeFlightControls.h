@@ -34,6 +34,9 @@ namespace EyeFlight
 	EYEINTHESKY_API bool FreeLook(const class APlayerController* PC);
 	EYEINTHESKY_API bool IsFreeLookToggled();
 	EYEINTHESKY_API void ResetFreeLook();
+	/** (Claude di Manu) Girare con PESO: Err = quanti gradi mancano, Spin = la velocita' di rotazione (la ricorda la nave). Parte piano,
+	 *  prende velocita' (Accel, fino a Max) e rallenta in tempo per fermarsi giusta. Ritorna di quanti gradi girare adesso. */
+	EYEINTHESKY_API float Turn(float Err, float& Spin, float Max, float Accel, float Resp, float Dt);
 }
 
 namespace EyeFlight

@@ -590,7 +590,7 @@ UStaticMeshComponent* AEyeSurvivor::Box(USceneComponent* Parent, const FVector& 
 	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
-	if (FCString::Stricmp(Shape, TEXT("Cube")) == 0) { M->SetCustomPrimitiveDataFloat(10, 1.2f); }   // (Claude di Manu) l'arma e le mani si guardano da vicino: cubetti da 12 millimetri
+	EyeAssets::Smooth(M);   // (Claude di Manu) l'arma e le mani si guardano da vicino: spigoli smussati veri, niente cubetti disegnati
 	M->RegisterComponent();
 	if (BuildTag > 0) { SkinRecs.Add({ M, Color, Emissive, Rough, Metal, BuildTag }); }   // FAZIONI: si ricolora per fazione
 	// i pezzi del vestito: l'armadio del ragno li ricolora
@@ -2077,7 +2077,15 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	// Le abilita' e il riferimento ruotato della nave comandano direttamente la velocita'.
 	const double CorrectionZ = !bShipFrame && Vel.Z == FreeSpeed
 		? (bInWater ? WaterDelta : FallStep.DeltaZ)-FreeSpeed*Dt : 0.0;
+	// (Claude di Manu) la navetta nell'hangar e il cruscotto fermano come i muri, sia in volo sia a terra
+	const bool bShipSolid = ShipBase && (bHomeFrame || (!bShipFrame && !ShipBase->IsFlying())) && FVector::DistSquared(Feet, bHomeFrame ? ShipBase->FlyLocal(ShipBase->GetShipCenter()) : ShipBase->GetShipCenter()) < FMath::Square(4000.0);
+	if (bShipSolid)
+	{
+		ShipBase->FreeFromSolids(Feet, Half);
+		W->SetWalkSolids(&ShipBase->GetWalkSolids());
+	}
 	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R, CorrectionZ);
+	W->SetWalkSolids(nullptr);
 	const bool bWasOnDeck = bShipFrame;   // (Claude di Simo) su una nave o una base: la collisione e' gia' la sua
 	if (bShipFrame)
 	{
@@ -2316,14 +2324,26 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			// stava il corpo prima che la nave si muovesse); con ALT si guarda in giro ma da qui
 			if (!bTickAfterShip) { AddTickPrerequisiteActor(ShipB); bTickAfterShip = true; }
 			FVector PilotEye;
-			if (ShipB->GetPilotEye(PilotEye)) { Camera->SetWorldLocation(PilotEye); }
+			if (ShipB->GetPilotEye(PilotEye))
+			{
+				const FQuat SQ = FRotationMatrix::MakeFromXZ(ShipB->GetShipForward(), ShipB->GetShipQuat().GetUpVector()).ToQuat();
+				const FVector G = HeadPush(Dt, ShipB->GetShipVelocity(), SQ);
+				Camera->SetWorldLocation(PilotEye + (ShipB->GetShipCam() == 0 ? SQ.RotateVector(G) : FVector::ZeroVector));
+				Camera->AddLocalRotation(FRotator(G.X * 0.16f, 0.f, -G.Y * 0.22f));   // la testa cede un filo alla spinta
+			}
 			// (Claude di Manu) le telecamere della nave: sotto e poppa guardano girate rispetto alla prua
 			if (bAnchor && ShipB->GetShipCam() > 0) { Camera->SetWorldRotation((Camera->GetComponentQuat() * ShipB->GetShipCamTurn().Quaternion()).Rotator()); }
 			static const bool bCamLog = FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageTest"));
 			if (bCamLog) { static float CL = 0.f; CL += Dt; if (CL > 2.f) { CL = 0.f; FVector Cab; FRotator Lk; ShipB->GetShipCabin(Cab, Lk); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: occhi in plancia a %.0f cm dal sedile, corpo girato %.0f gradi dalla prua"), FVector::Dist(Camera->GetComponentLocation(), ShipB->FlyPoint(Cab)), FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw - ShipB->GetShipForward().Rotation().Yaw))); } }
 		}
 		// (Claude di Simo) LA CABINA STANDARD della navetta: gli occhi del pilota seduto sul sedile (non in piedi sul dorso)
-		if (bWingCab) { Camera->SetWorldLocation(WingB->GetCockpitEye()); }
+		if (bWingCab)
+		{
+			const FQuat SQ = WingB->GetRot().Quaternion();
+			const FVector G = HeadPush(Dt, WingB->GetVelocity(), SQ);
+			Camera->SetWorldLocation(WingB->GetCockpitEye() + SQ.RotateVector(G));
+			Camera->AddLocalRotation(FRotator(G.X * 0.16f, 0.f, -G.Y * 0.22f));
+		}
 		// (Claude di Simo) qui prima si toglieva il "prima la nave, poi io": alzandosi dal timone il giocatore tornava a
 		// muoversi PRIMA della nave e in volo/ipervolo nave, ragno e altri sembravano spostarsi di un fotogramma. Resta.
 		if ((WingB && !bWingCab) || (bHelmShip && ShipB->IsThirdPerson()))
@@ -2332,11 +2352,19 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			const FVector Dir = bAnchor ? FRotator(ShipRot.Pitch, ShipRot.Yaw, 0.f).Vector() : FRotator(Pitch, Yaw, 0.f).Vector();
 			// GAME FEEL: piu' vai forte piu' la camera resta indietro; in virata si inclina; frenando di colpo trema
 			const float ShipSpd = WingB ? WingB->GetVelocity().Size() : ShipB->GetShipVelocity().Size();
-			const float Back = FMath::Clamp(ShipSpd * 0.05f, 0.f, 2600.f);
-			const FVector Want = Center - Dir * (5600.f + Back) + FVector(0.f, 0.f, 1500.f);
+			// (Claude di Manu) la camera sta attaccata alla nave (prima inseguiva un punto e in ipervelocita' restava centinaia di metri indietro)
+			// con due molle: quanto sta indietro (di piu' quando accelera, meno quando frena) e verso dove guarda (gira dopo la nave)
+			const float AccNow = bShipCamOn && Dt > 0.f ? (ShipSpd - CamPrevSpd) / Dt : 0.f;
+			const float BackTo = 5600.f + FMath::Clamp(ShipSpd * 0.05f, 0.f, 2600.f) + FMath::Clamp(AccNow * 0.16f, -1500.f, 1600.f);
+			const FQuat DirQ = Dir.Rotation().Quaternion();
+			if (!bShipCamOn) { ShipCamQ = DirQ; ShipCamBack = BackTo; ShipCamBackV = 0.f; }
+			EyeMotion::Spring(ShipCamBack, ShipCamBackV, BackTo, 3.2f, Dt);
+			ShipCamQ = bAnchor ? FQuat::Slerp(ShipCamQ, DirQ, EyeMotion::Blend(5.5f, Dt)).GetNormalized() : DirQ;
+			const FVector CamDir = FRotator(ShipCamQ.Rotator().Pitch, ShipCamQ.Rotator().Yaw, 0.f).Vector();
+			const FVector Want = Center - CamDir * ShipCamBack + FVector(0.f, 0.f, 1500.f);
 			// (Manu) un salto (viaggio fra i pianeti, giro del bordo) non si insegue: la camera va subito con la nave. Prima
 			// restava indietro di decine di km e il gioco credeva di stare su un altro pianeta: si scendeva nel vuoto
-			ShipCam = bShipCamOn && FVector::DistSquared(ShipCam, Want) < FMath::Square(150000.0) ? FMath::VInterpTo(ShipCam, Want, Dt, 10.f) : Want;
+			ShipCam = Want;
 			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
 			if (!bShipCamOn) { CamPrevYaw = Yaw; CamPrevSpd = ShipSpd; CamBank = 0.f; }
 			bShipCamOn = true;
@@ -2348,7 +2376,8 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			if (Accel < -9000.f) { Trauma = FMath::Max(Trauma, FMath::Min(0.55f, -Accel / 60000.f)); }
 			Camera->SetWorldLocation(ShipCam);
 			FRotator CamRot = (Center + Dir * 3000.f - ShipCam).Rotation();
-			CamRot.Roll = (bAnchor ? ShipRot.Roll * 0.6f : CamBank) + SR;   // agganciata: si inclina con la nave
+			CamBankShip = FMath::FInterpTo(CamBankShip, bAnchor ? ShipRot.Roll * 0.45f : CamBank, Dt, 5.f);
+			CamRot.Roll = CamBankShip + SR;   // agganciata: si inclina con la nave
 			CamRot.Pitch += SP;
 			CamRot.Yaw += SY;   // la scossa vale anche da fuori
 			Camera->SetWorldRotation(CamRot);
@@ -2449,8 +2478,24 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	{
 		PC->SetControlRotation(FRotator(Pitch, Yaw, 0.f));
 	}
+	UpdateCabinHands();
 	if (bDebugCam) { Camera->SetWorldLocationAndRotation(DebugCamAt, DebugCamLook); }
 	UpdateSelfBody(Dt);
+}
+
+FVector AEyeSurvivor::HeadPush(float Dt, const FVector& ShipVel, const FQuat& ShipQ)
+{
+	// (Claude di Manu) la testa del pilota: indietro quando si parte, avanti quando si frena, verso l'esterno in virata, giu' quando si tira su
+	const FVector Acc = Dt > 0.f ? ShipQ.UnrotateVector(ShipVel - HeadVel) / Dt : FVector::ZeroVector;
+	HeadVel = ShipVel;
+	const FVector Want(FMath::Clamp(-Acc.X * 0.0011, -9.0, 9.0), FMath::Clamp(-Acc.Y * 0.0011, -8.0, 8.0), FMath::Clamp(-Acc.Z * 0.0008, -5.0, 5.0));
+	for (int32 a = 0; a < 3; ++a)
+	{
+		float P = HeadG[a], V = HeadGV[a];
+		EyeMotion::Spring(P, V, Want[a], 6.f, Dt);
+		HeadG[a] = P; HeadGV[a] = V;
+	}
+	return HeadG;
 }
 
 void AEyeSurvivor::PhotoBegin()
@@ -2854,6 +2899,8 @@ void AEyeSurvivor::Fire()
 
 	if (bThirdShown) { Avatar.Shot(Current); }
 	Kick = 0.6f + 0.6f * Weight;
+	KickSide = -KickSide * 0.4f + FMath::FRandRange(-1.f, 1.f);
+	KickYawV += KickSide * (22.f + 46.f * Weight); KickRollV += (KickSide * 0.6f + FMath::FRandRange(-0.4f, 0.4f)) * (50.f + 90.f * Weight);
 	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
 	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
 	CurrentSpread = FMath::Min(CurrentSpread + (G.bAuto ? 0.35f : 0.6f), 3.f);
@@ -3327,8 +3374,26 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		const float Angle = (6 - G.Ammo) * 60.f + Kick * 30.f;
 		G.Moving->SetRelativeRotation(FRotator(0.f, 0.f, Angle));
 	}
+	// (Claude di Manu) il rinculo non e' mai uguale: ogni colpo butta l'arma un poco di lato e la gira; fermo a lungo, la rigiri fra le mani
+	EyeMotion::Spring(KickYaw, KickYawV, 0.f, 13.f, Dt); EyeMotion::Spring(KickRoll, KickRollV, 0.f, 11.f, Dt);
+	Rot.Yaw += KickYaw * (1.f - 0.7f * AimAlpha); Rot.Roll += KickRoll * (1.f - 0.6f * AimAlpha);
+	{
+		const bool bStill = !bDead && Vel.SizeSquared() < 400.f && !In.bFire && !In.bAim && ReloadTimer <= 0.f && SwitchTimer <= 0.f && !bPowerHand && !G.bMelee && !bDualGuns && FireCooldown < -3.f && FMath::Abs(SwayLag.X) + FMath::Abs(SwayLag.Y) < 0.6f;
+		IdleTime = bStill ? IdleTime + Dt : 0.f;
+		if (IdleTime > 14.f) { InspectTime = 3.4f; IdleTime = -10.f; }
+		if (InspectTime > 0.f) { InspectTime = bStill ? InspectTime - Dt : FMath::Min(InspectTime - Dt * 4.f, 0.5f); }
+		const float Ph = InspectTime > 0.f ? 1.f - InspectTime / 3.4f : 0.f;
+		if (Ph > 0.f)
+		{
+			// prima mostra il fianco, poi l'altro, poi torna
+			const float A = EyeMotion::Pulse(Ph, 0.f, 0.28f, 0.62f), B = EyeMotion::Pulse(Ph, 0.42f, 0.70f, 1.f);
+			Rot.Yaw += 34.f * A - 20.f * B; Rot.Roll += -38.f * A + 46.f * B; Rot.Pitch += 12.f * A + 16.f * B;
+			Off += FVector(2.f, -5.f, 3.f) * A + FVector(-1.f, -4.f, 4.f) * B;
+		}
+	}
 	if (GunShowcaseYaw != 0.f) { Off = FVector(62.f, -16.f, -3.f); Rot = FRotator(0.f, GunShowcaseYaw, 0.f); }   // (Claude di Simo) solo per la prova delle armi: di fianco
 	G.Model->SetRelativeLocationAndRotation(Off, Rot);
+	AnimateGunHands(Dt);
 	// (Claude di Manu) la seconda arma dei Fedeli: a specchio, a sinistra, che fluttua un po'
 	if (bDualGuns && !bPowerHand && DualFor != Current) { BuildDualGun(); }
 	if (DualRoot)

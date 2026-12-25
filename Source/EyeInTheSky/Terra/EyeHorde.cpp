@@ -3016,7 +3016,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 			for (int32 k = 0; k < 3; ++k)
 			{
 				const float P = U.Anim + ((k + (s > 0 ? 1 : 0)) % 2) * PI;
-				const float Sw = FMath::Sin(P) * 14.f * Amp, Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * 15.f * Amp + Cr * 12.f;
+				const EyeMotion::FStep Foot = EyeMotion::Step(P);   // la zampa a terra resta piantata, poi scatta in avanti sollevata
+				const float Sw = Foot.Reach * 14.f * Amp, Up = Foot.Lift * 19.f * Amp + Cr * 12.f;
 				const float Ar = FMath::DegreesToRadians(A[k]);
 				B->Put(BI.V[3], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
 			}

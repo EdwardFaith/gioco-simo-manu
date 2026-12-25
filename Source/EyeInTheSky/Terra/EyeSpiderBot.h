@@ -81,6 +81,8 @@ private:
 	void BuildSpider();
 	void BuildSeer();
 	void BuildSeraph();
+	class UStaticMeshComponent* Piece(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FVector& Scale = FVector(1.f));
+	USceneComponent* Spinner(const FVector& At, const FRotator& Rot = FRotator::ZeroRotator);
 	void UpdateForm(float Dt);
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.4f, float Metal = 0.6f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
 	void UpdateMove(float Dt, AEyeSurvivor* P);

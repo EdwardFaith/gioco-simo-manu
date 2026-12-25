@@ -50,9 +50,16 @@ namespace
 	/** Blocchi che si smussano (la forma si arrotonda): i naturali e lo scafo delle navi. */
 	FORCEINLINE bool IsSmoothBlock(uint8 Blk) { return Blk != 255 && (Blk == Hull || Blk == Rubble || Blk == Scorched || Blk == Ash || Blk == AshSnow || Blk == Sand || Blk == Flesh || Blk == FleshDark || Blk == Bone || IsNaturalPattern(BlockPattern(Blk))); }
 
+	/** (Claude di Manu) e, per la pelle liscia, anche piante, funghi, ossa e chitina: tutto quello che non ha fatto un muratore. */
+	FORCEINLINE bool IsGrown(uint8 Blk)
+	{
+		if (IsSmoothBlock(Blk)) { return true; }
+		switch (Blk & 0x7F) { case Bark: case LeafDark: case LeafGold: case Coral: case JellyGlow: case FungusGlow: case EyeWhite: case Iris: case IrisGold: case Pupil: case ToxicGoo: case WebDense: case BoneRib: case BoneWall: case Chitin: case EggGlow: return true; default: return false; }
+	}
+
 	/** La mesh "greedy" di una sezione 32^3 dai voxel con il bordo (34^3). */
 	/** (Claude di Manu) blocchi che non riparano dalla pioggia. */
-	FORCEINLINE bool IsThin(uint8 T) { T &= 0x7F; return T == 0 || T == Cable || T == Web || T == Rebar; }
+	FORCEINLINE bool IsThin(uint8 T) { T &= 0x7F; return T == 0 || T == Cable || T == Web || T == Rebar || T == HiddenHull; }
 	/** Che faccia e', per M_Voxel (il secondo numero delle UV): 0 al coperto, 1 sotto il cielo, 2 neon, 3 schermo, 4 uovo. */
 	FORCEINLINE int32 GlowKind(uint8 T)
 	{
@@ -188,7 +195,153 @@ namespace
 		return All[Full | (Cut << 8)];
 	}
 
-	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, uint8 AirAround, FEyeVoxMeshData& M)
+	// ----------------------------------------------------------------------
+	// (Claude di Manu) LA PELLE LISCIA SOPRA I CUBI. Il mondo resta fatto di blocchi da mezzo metro (si cammina, si spara e si rompe su
+	// quelli), ma quello che si vede e' la superficie vera che ci passa in mezzo: dove il terreno, una cupola o una torre rotonda fanno i
+	// gradini, i vertici scivolano sulla superficie media e la luce ci corre sopra liscia. I muri dritti e i loro spigoli restano dritti
+	// (li' ci pensano le smussature). Dove qualcosa e' stato ROTTO la pelle non c'e' piu': si vedono i cubi, come dentro ai soldati.
+	// ----------------------------------------------------------------------
+	struct FSkin
+	{
+		enum : uint8 { Full = 1, Natural = 2, Scar = 4, Glass = 8 };
+		struct FPt { FVector3f Off; FVector3f N; bool bSoft; };
+		static constexpr int32 Pad = 3;
+		int32 NX = 0, NY = 0, NZ = 0, SX = 0, SY = 0, SZ = 0;
+		TArray<uint8> Cell, Row;      // le celle col bordo di tre; Row = sei celle in fila, un bit l'una
+		TArray<int32> Id;             // un angolo per volta, calcolato la prima volta che serve
+		TArray<FPt> Pts;
+
+		void Init(int32 X, int32 Y, int32 Z)
+		{
+			NX = X; NY = Y; NZ = Z; SX = X + 2 * Pad; SY = Y + 2 * Pad; SZ = Z + 2 * Pad;
+			Cell.Reset(); Cell.SetNumZeroed(SX * SY * SZ);
+			Id.Reset(); Id.Init(INDEX_NONE, (NX + 1) * (NY + 1) * (NZ + 1));
+			Pts.Reset();
+		}
+		FORCEINLINE int32 C(int32 X, int32 Y, int32 Z) const { return (X + Pad) + SX * ((Y + Pad) + SY * (Z + Pad)); }
+		static uint8 Kind(uint8 T)
+		{
+			if (T == 255) { return Full | Natural; }
+			if (IsThin(T)) { return 0; }
+			const uint8 B = T & 0x7F;
+			return Full | (IsGrown(T) && B != Hull ? Natural : 0) | (Block(T).Surface == ESurface::Glass || Block(T).Emissive > 0.f ? Glass : 0);
+		}
+		void Close()
+		{
+			Row.SetNumUninitialized(Cell.Num());
+			uint8 B = 0;
+			for (int32 i = Cell.Num() - 1; i >= 0; --i) { B = ((B << 1) & 63) | (Cell[i] & 1); Row[i] = B; }   // il bit 0 e' la cella i
+		}
+		const FPt& At(int32 X, int32 Y, int32 Z)
+		{
+			int32& K = Id[X + (NX + 1) * (Y + (NY + 1) * Z)];
+			if (K == INDEX_NONE) { K = Pts.Add(Make(X, Y, Z)); }
+			return Pts[K];
+		}
+		FPt Make(int32 X, int32 Y, int32 Z) const
+		{
+			FPt R; R.Off = FVector3f::ZeroVector; R.N = FVector3f::ZeroVector; R.bSoft = false;
+			uint8 All = 0xFF, Any = 0, Bits = 0;
+			for (int32 o = 0; o < 8; ++o)
+			{
+				const uint8 V = Cell[C(X - 1 + (o & 1), Y - 1 + ((o >> 1) & 1), Z - 1 + (o >> 2))];
+				if (V & Full) { Bits |= 1 << o; All &= V; }
+				Any |= V;
+			}
+			if (Bits == 0 || Bits == 255 || (Any & Scar)) { return R; }   // rotto: si vedono i cubi
+			const bool bNat = (All & Natural) != 0;
+			if (!bNat)
+			{
+				// costruito: se per due blocchi in ogni direzione e' uno spigolo pulito (o un muro piano) resta com'e'
+				bool bClean = true;
+				for (int32 k = 0; k < 4 && bClean; ++k) for (int32 j = 0; j < 4; ++j)
+				{
+					const uint8 Rw = (Row[C(X - 2, Y - 2 + j, Z - 2 + k)]) & 15;
+					const int32 Q = ((j >> 1) << 1) | ((k >> 1) << 2);
+					const uint8 Want = ((Bits >> Q) & 1 ? 3 : 0) | ((Bits >> (Q + 1)) & 1 ? 12 : 0);
+					if (Rw != Want) { bClean = false; break; }
+				}
+				if (bClean) { return R; }
+				return Built(X, Y, Z);
+			}
+			// quanto e' pieno attorno (sei blocchi per lato, i vicini contano di piu') e da che parte
+			static const float W[6] = { 1 / 32.f, 5 / 32.f, 10 / 32.f, 10 / 32.f, 5 / 32.f, 1 / 32.f };
+			static const float D[6] = { -1 / 32.f, -4 / 32.f, -5 / 32.f, 5 / 32.f, 4 / 32.f, 1 / 32.f };
+			struct FTab { float W[64], D[64]; FTab() { for (int32 i = 0; i < 64; ++i) { W[i] = D[i] = 0.f; for (int32 b = 0; b < 6; ++b) { if (i >> b & 1) { W[i] += FSkinW(b); D[i] += FSkinD(b); } } } } };
+			static const FTab T;
+			float F = 0.f, Gx = 0.f, Gy = 0.f, Gz = 0.f;
+			for (int32 k = 0; k < 6; ++k) for (int32 j = 0; j < 6; ++j)
+			{
+				const uint8 Rw = Row[C(X - 3, Y - 3 + j, Z - 3 + k)];
+				const float A = T.W[Rw], Wj = W[j], Wk = W[k];
+				F += A * Wj * Wk; Gx += T.D[Rw] * Wj * Wk; Gy += A * D[j] * Wk; Gz += A * Wj * D[k];
+			}
+			const float G = FMath::Sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
+			if (G < 0.02f) { return R; }
+			R.N = FVector3f(-Gx, -Gy, -Gz) / G;
+			const float Lim = 0.52f;
+			R.Off = R.N * (FMath::Clamp((F - 0.5f) / FMath::Max(G, 0.12f), -Lim, Lim) * (float)VoxelSize);
+			R.bSoft = true;
+			return R;
+		}
+		/** Quello che e' COSTRUITO: si guardano le sezioni (tre piani, una fila di blocchi per volta). Dove il profilo sale o scende a
+		    scalini (almeno due di fila: cupole, torri tonde, anelli, pendenze, cornici) il vertice va sulla linea media; stanze, pilastri,
+		    finestre, fasce e croci hanno un salto solo e restano dritti. Le cose sottili non si consumano: si segue il loro bordo. */
+		FPt Built(int32 X, int32 Y, int32 Z) const
+		{
+			FPt R; R.Off = FVector3f::ZeroVector; R.N = FVector3f::ZeroVector; R.bSoft = false;
+			const int32 St[3] = { 1, SX, SX * SY };
+			const uint8* B = &Cell[C(X, Y, Z)];
+			static const float W[3] = { 10.f, 5.f, 1.f };
+			float Sum = 0.f;
+			for (int32 a = 0; a < 3; ++a) for (int32 Lay = -1; Lay <= 0; ++Lay) for (int32 e = 0; e < 2; ++e)
+			{
+				const int32 d = (a + 1 + e) % 3, u = (a + 2 - e) % 3;
+				const uint8* L = B + Lay * St[a];
+				for (int32 s = -1; s <= 1; s += 2)
+				{
+					// l'altezza del bordo nella colonna U, la piu' vicina a From (100 = li' non c'e')
+					auto Height = [&](int32 U, int32 From) -> int32
+					{
+						const uint8* Q = L + U * St[u];
+						auto On = [&](int32 T) { return (Q[(s > 0 ? T : -1 - T) * St[d]] & Full) != 0; };
+						static const int32 Try[5] = { 0, 1, -1, 2, -2 };
+						for (int32 k = 0; k < 5; ++k)
+						{
+							const int32 H = From + Try[k];
+							if (H >= -2 && H <= 2 && On(H - 1) && !On(H)) { return H; }
+						}
+						return 100;
+					};
+					int32 HL[3], HR[3], NL = 0, NR = 0;
+					const int32 L0 = Height(-1, 0), R0 = Height(0, 0);
+					if (L0 == 100 || R0 == 100 || (L0 != 0 && R0 != 0)) { continue; }
+					HL[NL++] = L0; HR[NR++] = R0;
+					uint32 Seen = (1u << (L0 + 2)) | (1u << (R0 + 2));
+					while (NL < 3) { const int32 H = Height(-1 - NL, HL[NL - 1]); if (H == 100) { break; } HL[NL++] = H; Seen |= 1u << (H + 2); }
+					while (NR < 3) { const int32 H = Height(NR, HR[NR - 1]); if (H == 100) { break; } HR[NR++] = H; Seen |= 1u << (H + 2); }
+					if (FMath::CountBits(Seen) < 3) { continue; }
+					const int32 M = FMath::Min(NL, NR);
+					float O = 0.f, Ws = 0.f;
+					for (int32 i = 0; i < M; ++i) { O += W[i] * 0.5f * (HL[i] + HR[i]); Ws += W[i]; }
+					O /= Ws;
+					const float Slope = (HR[M - 1] - HL[M - 1]) / (float)(2 * M - 1), K = 1.f / FMath::Square(1.f + Slope * Slope);
+					R.Off[d] += K * s * O;
+					FVector3f N = FVector3f::ZeroVector; N[d] = (float)s; N[u] = -Slope;
+					R.N += N.GetSafeNormal() * K;
+					Sum += K;
+				}
+			}
+			if (Sum <= 0.f || !R.N.Normalize()) { R.Off = FVector3f::ZeroVector; R.N = FVector3f::ZeroVector; return R; }
+			R.Off = (R.Off / Sum).GetClampedToMaxSize(0.6f) * (float)VoxelSize;
+			R.bSoft = true;
+			return R;
+		}
+		static float FSkinW(int32 i) { static const float V[6] = { 1, 5, 10, 10, 5, 1 }; return V[i] / 32.f; }
+		static float FSkinD(int32 i) { static const float V[6] = { -1, -4, -5, 5, 4, 1 }; return V[i] / 32.f; }
+	};
+
+	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, uint8 AirAround, FEyeVoxMeshData& M, FSkin* Skin)
 	{
 		M.Verts.Reset(); M.Tris.Reset(); M.Normals.Reset(); M.UVs.Reset(); M.Colors.Reset();
 		auto Get = [&P](const int32* C) -> uint8 { return P[PIdx(C[0], C[1], C[2])]; };
@@ -199,6 +352,22 @@ namespace
 		const bool bCut = bFine && EyeLook::Bevels();
 		if (EyeLook::Bevels()) { bFine = false; }   // niente cubetti sparsi che spuntano avvicinandosi: le facce sono pulite
 		auto Cuts = [](uint8 T) { return T != 0 && T != 255 && !IsThin(T) && !IsSmoothBlock(T); };
+		// i colori della terra sfumano da un blocco all'altro: a ogni angolo la media di quello che c'e' attorno
+		auto Earthy = [](uint8 T) { return T != 0 && T != 255 && !IsThin(T) && IsGrown(T) && Block(T).Emissive <= 0.f; };
+		auto Blend = [&](const int32* L, uint8 Me, FLinearColor& Out)
+		{
+			if (!Skin || !Earthy(Me)) { return false; }
+			FLinearColor S(0, 0, 0, 0); int32 N = 0; bool bMix = false;
+			for (int32 o = 0; o < 8; ++o)
+			{
+				const uint8 T = P[PIdx(L[0] - 1 + (o & 1), L[1] - 1 + ((o >> 1) & 1), L[2] - 1 + (o >> 2))];
+				if (!Earthy(T)) { continue; }
+				bMix |= T != Me; S += BlockColor(T); ++N;
+			}
+			if (!bMix) { return false; }
+			Out = S / (float)N;
+			return true;
+		};
 		// lo spigolo del blocco C fra la faccia A e la faccia B (versi lungo due assi diversi): si smussa?
 		auto EdgeCut = [&](const int32* C, int32 Ax, int32 As, int32 Bx, int32 Bs)
 		{
@@ -259,6 +428,18 @@ namespace
 							// l'aria davanti alla faccia e' sotto il cielo? allora li' ci piove
 							const int32 Kind = Block(Blk).Emissive > 0.f ? GlowKind(Blk) : (q[2] + Section * ChunkSize > Roof[(q[0] + 1) + PadN * (q[1] + 1)] ? 1 : 0);
 							K = (Blk + 1) | (Ao[0] << 9) | (Ao[1] << 11) | (Ao[2] << 13) | (Ao[3] << 15) | (Kind << 17);
+							if (Skin)
+							{
+								int32 L[3]; L[d] = i + (sgn > 0 ? 1 : 0);
+								for (int32 k = 0; k < 4; ++k)
+								{
+									L[u] = a + ((k == 1 || k == 2) ? 1 : 0); L[v] = b + (k >= 2 ? 1 : 0);
+									const FSkin::FPt& S = Skin->At(L[0], L[1], L[2]);
+									if (S.bSoft && (S.Off.SizeSquared() > 0.25f || FMath::Abs(S.N[d]) < 0.995f)) { K |= 1 << 24; break; }
+									FLinearColor Mx;
+									if (Blend(L, Blk, Mx)) { K |= 1 << 24; break; }
+								}
+							}
 							if (bCut)
 							{
 								// i lati della faccia che si ritirano: -u +u -v +v
@@ -280,7 +461,7 @@ namespace
 							const int32 K = Mask[a + b * ChunkSize];
 							if (!K) { ++a; continue; }
 							// i blocchi naturali si uniscono al massimo 2x2: le normali morbide non si stirano su 10 metri
-							const int32 MaxRun = IsSmoothBlock((uint8)((K & 0x1FF) - 1)) ? 1 : ChunkSize;   // (ogni vertice naturale si muove: niente quad lunghi)
+							const int32 MaxRun = Skin ? ((K >> 24) & 1 ? 1 : (IsGrown((uint8)((K & 0x1FF) - 1)) ? 4 : ChunkSize)) : IsSmoothBlock((uint8)((K & 0x1FF) - 1)) ? 1 : ChunkSize;   // (ogni vertice naturale si muove: niente quad lunghi)
 							int32 W = 1;
 							while (a + W < ChunkSize && W < MaxRun && Mask[a + W + b * ChunkSize] == K) { ++W; }
 							int32 H = 1;
@@ -313,7 +494,7 @@ namespace
 								Pos[d] = D * VoxelSize;
 								Pos[u] = CU[k] * VoxelSize;
 								Pos[v] = CV[k] * VoxelSize;
-								if (K >> 20)
+								if ((K >> 20) & 15)
 								{
 									if (k == 0 || k == 3) { if (K & (1 << 20)) { Pos[u] += Bevel; } } else if (K & (1 << 21)) { Pos[u] -= Bevel; }
 									if (k < 2) { if (K & (1 << 22)) { Pos[v] += Bevel; } } else if (K & (1 << 23)) { Pos[v] -= Bevel; }
@@ -321,7 +502,20 @@ namespace
 								Pos.Z += ZOff;
 								M.Verts.Add(Pos);
 								FVector Nrm = Normal;
-								if (bSoft)
+								float AoK = AOLevel[Ao[k]];
+								if (Skin)
+								{
+									int32 L[3]; L[d] = D; L[u] = CU[k]; L[v] = CV[k];
+									const FSkin::FPt& S = Skin->At(L[0], L[1], L[2]);
+									if (S.bSoft)
+									{
+										M.Verts.Last() += FVector(S.Off);
+										const FVector Gr(S.N);
+										if (FVector::DotProduct(Gr, Normal) > 0.08f) { Nrm = (Normal * 0.12f + Gr * 0.88f).GetSafeNormal(); }
+										AoK = FMath::Lerp(1.f, AoK, 0.4f);   // il gradino non c'e' piu': via anche la sua ombra
+									}
+								}
+								else if (bSoft)
 								{
 									// la normale dal "pieno" attorno allo spigolo (gli 8 blocchi che lo toccano): i gradini diventano pendii
 									int32 L[3]; L[d] = D; L[u] = CU[k]; L[v] = CV[k];
@@ -353,7 +547,9 @@ namespace
 									}
 								}
 								M.Normals.Add(Nrm);
-								FLinearColor C = Base * AOLevel[Ao[k]];
+								FLinearColor C = Base;
+								if (Skin && (K >> 24) & 1) { int32 L[3]; L[d] = D; L[u] = CU[k]; L[v] = CV[k]; Blend(L, Blk, C); }
+								C *= AoK;
 								C.A = Info.Emissive;
 								M.Colors.Add(C);
 								M.UVs.Add(FVector2D(BlockPattern(Blk), Sky));
@@ -370,7 +566,7 @@ namespace
 								else { M.Tris.Append({ V0, V0 + 2, V0 + 3, V0, V0 + 1, V0 + 2 }); }
 							}
 							// (Claude di Manu) le strisce sugli spigoli: ognuna la fa la faccia con l'asse piu' piccolo delle due, blocco per blocco quanto e' lungo il lato
-							for (int32 e = 0; (K >> 20) && e < 4; ++e)
+							for (int32 e = 0; ((K >> 20) & 15) && e < 4; ++e)
 							{
 								if (!(K & (1 << (20 + e)))) { continue; }
 								const int32 Ex = e < 2 ? u : v, Es = (e & 1) ? 1 : -1, Run = e < 2 ? v : u;   // l'altra faccia guarda lungo Ex; lo spigolo corre lungo Run
@@ -392,8 +588,17 @@ namespace
 									Pos[Ex] = PE - (bMine ? Es * Bevel : 0.0);
 									Pos[Run] = bMine ? EndOf(C, d, sgn, bHi ? 1 : -1) : EndOf(C, Ex, Es, bHi ? 1 : -1);
 									Pos.Z += ZOff;
+									FVector Bent = bMine ? Normal : NE;
+									if (Skin)
+									{
+										int32 L[3]; L[d] = D; L[Ex] = Lo[Ex] + (Es > 0 ? 1 : 0); L[Run] = bHi ? L1 : L0;
+										const FSkin::FPt& S = Skin->At(L[0], L[1], L[2]);
+										Pos += FVector(S.Off);
+										// sulla pelle liscia la striscia ha la luce della pelle, non quella dello spigolo
+										if (S.bSoft && FVector::DotProduct(FVector(S.N), Bent) > 0.08f) { Bent = (Bent * 0.12f + FVector(S.N) * 0.88f).GetSafeNormal(); }
+									}
 									M.Verts.Add(Pos);
-									M.Normals.Add(bMine ? Normal : NE);
+									M.Normals.Add(Bent);
 									int32 Air[3] = { C[0], C[1], C[2] };
 									Air[bMine ? d : Ex] += bMine ? sgn : Es;
 									FLinearColor Cl = Base * (Info.Emissive > 0.f ? 1.f : AOLevel[ShadeAt(Air, bMine ? Ex : d, Run, bMine ? Es : sgn, bHi ? 1 : -1)]);
@@ -456,14 +661,18 @@ namespace
 			}
 			if (Full == 0 || Full == 255 || Cut == 0) { continue; }
 			const FCornerFix& Fix = CornerOf(Full, Cut);
+			const FSkin::FPt* Sk = Skin ? &Skin->At(x, y, z) : nullptr;
+			const FVector Slide = Sk ? FVector(Sk->Off) : FVector::ZeroVector, SkN = Sk && Sk->bSoft ? FVector(Sk->N) : FVector::ZeroVector;
 			for (int32 k = 0; k < Fix.Pts.Num(); ++k)
 			{
 				const FCornerFix::FPt& X = Fix.Pts[k];
 				const uint8 Blk = T[X.Cell] == 255 ? (uint8)Concrete : T[X.Cell];
 				FVector Pos(x * VoxelSize + X.Off[0] * Bevel, y * VoxelSize + X.Off[1] * Bevel, z * VoxelSize + X.Off[2] * Bevel + ZOff);
+				Pos += Slide;
 				M.Tris.Add(M.Verts.Num());
 				M.Verts.Add(Pos);
-				M.Normals.Add(FVector(X.N[0], X.N[1], X.N[2]));
+				const FVector Nk(X.N[0], X.N[1], X.N[2]);
+				M.Normals.Add(FVector::DotProduct(SkN, Nk) > 0.08f ? (Nk * 0.12f + SkN * 0.88f).GetSafeNormal() : Nk);
 				FLinearColor C = BlockColor(Blk);
 				C.A = Block(Blk).Emissive;
 				M.Colors.Add(C);
@@ -478,6 +687,7 @@ namespace
 	{
 		FEyeVoxSection S[3][3][SectionsPerColumn];
 		TArray<uint8> Roof[3][3];
+		TSharedPtr<TSet<int32>, ESPMode::ThreadSafe> Scars[3][3];
 		bool bHas[3][3] = {};
 		FIntPoint Key;
 		uint8 Mask = 0;
@@ -505,6 +715,50 @@ namespace
 				else { FMemory::Memset(Dst + 1, C.Uniform, ChunkSize); }
 			}
 		}
+		// (Claude di Manu) lo scafo della navetta posata lo disegna il suo modello: qui e' aria
+		for (uint8& B : Out) { if ((B & 0x7F) == HiddenHull) { B = 0; } }
+	}
+
+	/** Le celle per la pelle liscia: la sezione col bordo di tre, e dove e' stato rotto qualcosa. */
+	void SkinSection(const FVoxShot& W, int32 Section, FSkin& Out)
+	{
+		Out.Init(ChunkSize, ChunkSize, ChunkSize);
+		uint8 Kinds[256];
+		for (int32 T = 0; T < 256; ++T) { Kinds[T] = (T != 255 && (T & 0x7F) >= NumBlocks) ? (uint8)FSkin::Full : FSkin::Kind((uint8)T); }
+		constexpr int32 R = FSkin::Pad;
+		for (int32 z = -R; z < ChunkSize + R; ++z)
+		{
+			const int32 Z = Section * ChunkSize + z;
+			if (Z >= WorldHeight) { continue; }
+			const int32 s = Z >> 5, lz = Z & 31;
+			for (int32 y = -R; y < ChunkSize + R; ++y)
+			{
+				const int32 oy = y < 0 ? 0 : (y >= ChunkSize ? 2 : 1), ly = y & 31;
+				uint8* Dst = Out.Cell.GetData() + Out.C(-R, y, z);
+				if (Z < 0) { FMemory::Memset(Dst, FSkin::Full | FSkin::Natural, ChunkSize + 2 * R); continue; }
+				for (int32 ox = 0; ox < 3; ++ox)
+				{
+					const int32 X0 = ox == 0 ? -R : (ox == 1 ? 0 : ChunkSize), X1 = ox == 0 ? 0 : (ox == 1 ? ChunkSize : ChunkSize + R);
+					uint8* To = Dst + X0 + R;
+					if (!W.bHas[oy][ox]) { FMemory::Memset(To, FSkin::Full | FSkin::Natural, X1 - X0); continue; }
+					const FEyeVoxSection& C = W.S[oy][ox][s];
+					if (!C.Data.IsValid()) { FMemory::Memset(To, Kinds[C.Uniform], X1 - X0); continue; }
+					const uint8* Src = C.Data->GetData() + Idx(X0 & 31, ly, lz);
+					for (int32 x = X0; x < X1; ++x) { *To++ = Kinds[*Src++]; }
+				}
+			}
+		}
+		for (int32 oy = 0; oy < 3; ++oy) for (int32 ox = 0; ox < 3; ++ox)
+		{
+			if (!W.Scars[oy][ox].IsValid()) { continue; }
+			for (const int32 K : *W.Scars[oy][ox])
+			{
+				const int32 x = (K & 31) + (ox - 1) * ChunkSize, y = ((K >> 5) & 31) + (oy - 1) * ChunkSize, z = (K >> 10) - Section * ChunkSize;
+				if (x < -R || y < -R || z < -R || x >= ChunkSize + R || y >= ChunkSize + R || z >= ChunkSize + R) { continue; }
+				Out.Cell[Out.C(x, y, z)] |= FSkin::Scar;
+			}
+		}
+		Out.Close();
 	}
 
 	TSharedPtr<FEyeVoxColumnMesh> MeshColumn(const FVoxShot& W)
@@ -521,6 +775,8 @@ namespace
 		}
 		TArray<uint8> P;
 		FEyeVoxMeshData M;
+		FSkin Skin;
+		const bool bSkin = EyeLook::Bevels();
 		for (int32 s = 0; s < SectionsPerColumn; ++s)
 		{
 			const FEyeVoxSection& Me = W.S[1][1][s];
@@ -533,7 +789,8 @@ namespace
 				const int32 oy = 1 + ((o >> 1) & 1), ox = 1 + (o & 1), sz = s + (o >> 2);
 				if (sz >= SectionsPerColumn || (W.bHas[oy][ox] && !W.S[oy][ox][sz].Data.IsValid() && W.S[oy][ox][sz].Uniform == 0)) { AirAround |= 1 << o; }
 			}
-			MeshSection(P, s, Roof, W.bFine, W.Key, AirAround, M);
+			if (bSkin) { SkinSection(W, s, Skin); }
+			MeshSection(P, s, Roof, W.bFine, W.Key, AirAround, M, bSkin ? &Skin : nullptr);
 			Out->Parts[s] = UEyeMesh::Prepare(M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, true);
 		}
 		return Out;
@@ -919,7 +1176,7 @@ bool AEyeVoxelWorld::BoxBlocked(const FVector& Feet, const FVector& Half) const
 	for (int32 y = Y0; y <= Y1; ++y)
 	for (int32 x = X0; x <= X1; ++x)
 	{
-		if (IsSolid(FIntVector(x, y, z)))
+		if (IsSolid(FIntVector(x, y, z)) || (WalkSolids && WalkSolids->Contains(FIntVector(x, y, z))))
 		{
 			return true;
 		}
@@ -1028,9 +1285,9 @@ void AEyeVoxelWorld::MarkDirty(const FIntVector& V)
 	for (int32 dy = -1; dy <= 1; ++dy)
 	for (int32 dx = -1; dx <= 1; ++dx)
 	{
-		const int32 Z = V.Z + dz;
+		const int32 Z = V.Z + dz * 3;   // (Claude di Manu) tre blocchi: la pelle liscia guarda fin li
 		if (Z < 0 || Z >= WorldHeight) { continue; }
-		const FIntPoint K(FloorDiv(V.X + dx, ChunkSize), FloorDiv(V.Y + dy, ChunkSize));
+		const FIntPoint K(FloorDiv(V.X + dx * 3, ChunkSize), FloorDiv(V.Y + dy * 3, ChunkSize));
 		const int32 S = Z >> 5;
 		const uint64 Key = ((uint64)(uint32)K.X << 36) ^ ((uint64)(uint32)K.Y << 4) ^ (uint64)S;
 		bool bDup = false;
@@ -1082,6 +1339,14 @@ void AEyeVoxelWorld::SetVoxel(const FIntVector& V, uint8 Type)
 	}
 	S.Edit()[I] = Type;
 	C->bModified = true;
+	// (Claude di Manu) dove si rompe la pelle liscia se ne va e si vedono i cubi
+	if (Type == 0 ? !IsThin(Old) && !bBaseEdit : (C->Scars.IsValid() && C->Scars->Contains(Mod(V.X, ChunkSize) | (Mod(V.Y, ChunkSize) << 5) | (V.Z << 10))))
+	{
+		if (!C->Scars.IsValid()) { C->Scars = MakeShared<TSet<int32>, ESPMode::ThreadSafe>(); }
+		else if (!C->Scars.IsUnique()) { C->Scars = MakeShared<TSet<int32>, ESPMode::ThreadSafe>(*C->Scars); }
+		const int32 K = Mod(V.X, ChunkSize) | (Mod(V.Y, ChunkSize) << 5) | (V.Z << 10);
+		if (Type == 0) { C->Scars->Add(K); } else { C->Scars->Remove(K); }
+	}
 	if (C->Roof.Num())
 	{
 		// (Claude di Manu) il tetto cambia: da un buco nel soffitto ci piove dentro
@@ -1748,6 +2013,7 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, uint8 Mask, bool bUrgent)
 		if (!N || !N->bGenerated) { continue; }
 		W->bHas[dy][dx] = true;
 		W->Roof[dy][dx] = N->Roof;
+		W->Scars[dy][dx] = N->Scars;
 		for (int32 s = 0; s < SectionsPerColumn; ++s) { W->S[dy][dx][s] = N->Sections[s]; }
 	}
 	// quello che si rompe sotto gli occhi passa davanti; il mondo che arriva da lontano sta in sottofondo
@@ -1887,7 +2153,7 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 	if (bBevels != EyeLook::Bevels())
 	{
 		bBevels = !bBevels;
-		for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns) { if (It.Value->bFine) { It.Value->DirtyMask = 0xFF; } }
+		for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns) { It.Value->DirtyMask = 0xFF; }
 	}
 
 	// Lontane: via la mesh; via anche i dati se nessuno le ha toccate
@@ -2143,7 +2409,7 @@ UEyeMesh* AEyeVoxelWorld::DetachToMesh(const TArray<FIntVector>& Cells, FVector&
 	PM->SetWorldLocation(OutOrigin);
 	PM->SetMaterial(0, VoxelMaterial);
 	PM->bNeverDistanceCull = true;
-	BuildCellMesh(World, Min, PM);
+	BuildCellMesh(World, Min, PM, false, true);
 	return PM;
 }
 
@@ -2176,7 +2442,7 @@ UEyeMesh* AEyeVoxelWorld::MeshFromCells(const TMap<FIntVector, uint8>& Cells, FV
 	return PM;
 }
 
-void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid) const
+void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid, bool bSmooth) const
 {
 	if (!PM)
 	{
@@ -2192,6 +2458,21 @@ void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const F
 		if (C.Value) { Set.Add(C.Key - Min, C.Value); }
 	}
 	FEyeVoxMeshData M;
+	// (Claude di Manu) la pelle liscia anche per navi e giganti (i pezzi che cadono restano cubi: sono rotti)
+	FSkin Skin;
+	bool bSkin = false;
+	if (bSmooth && EyeLook::Bevels() && Set.Num())
+	{
+		FIntVector Mx(0), Mn(MAX_int32);
+		for (const TPair<FIntVector, uint8>& C : Set) { Mx = FIntVector(FMath::Max(Mx.X, C.Key.X), FMath::Max(Mx.Y, C.Key.Y), FMath::Max(Mx.Z, C.Key.Z)); Mn = FIntVector(FMath::Min(Mn.X, C.Key.X), FMath::Min(Mn.Y, C.Key.Y), FMath::Min(Mn.Z, C.Key.Z)); }
+		bSkin = Mn.GetMin() >= 0 && (int64)(Mx.X + 7) * (Mx.Y + 7) * (Mx.Z + 7) < 12000000;
+		if (bSkin)
+		{
+			Skin.Init(Mx.X + 1, Mx.Y + 1, Mx.Z + 1);
+			for (const TPair<FIntVector, uint8>& C : Set) { Skin.Cell[Skin.C(C.Key.X, C.Key.Y, C.Key.Z)] = FSkin::Kind(C.Value); }
+			Skin.Close();
+		}
+	}
 	static const FIntVector Dirs[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
 	for (const TPair<FIntVector, uint8>& It : Set)
 	{
@@ -2214,7 +2495,12 @@ void AEyeVoxelWorld::BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const F
 				// come nel mondo: lo scafo si arrotonda (vertici verso la superficie media degli 8 blocchi attorno)
 				FVector Nrm = N;
 				FVector Pos = P * VoxelSize;
-				if (IsSmoothBlock(It.Value))
+				if (bSkin)
+				{
+					const FSkin::FPt& S = Skin.At(FMath::RoundToInt(P.X), FMath::RoundToInt(P.Y), FMath::RoundToInt(P.Z));
+					if (S.bSoft) { Pos += FVector(S.Off); const FVector Gr(S.N); if (FVector::DotProduct(Gr, N) > 0.08f) { Nrm = (N * 0.12f + Gr * 0.88f).GetSafeNormal(); } }
+				}
+				else if (IsSmoothBlock(It.Value))
 				{
 					const FIntVector L(FMath::RoundToInt(P.X), FMath::RoundToInt(P.Y), FMath::RoundToInt(P.Z));
 					FVector Gr = FVector::ZeroVector;

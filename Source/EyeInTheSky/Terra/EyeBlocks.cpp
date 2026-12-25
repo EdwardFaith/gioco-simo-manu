@@ -25,9 +25,9 @@ namespace
 		const UStaticMesh* SM = M ? M->GetStaticMesh() : nullptr;
 		if (!SM) { return EShape::None; }
 		const FString N = SM->GetName();
-		if (N == TEXT("Cube")) { return EShape::Cube; }
+		if (N == TEXT("Cube") || N.StartsWith(TEXT("EyeSoftCube"))) { return EShape::Cube; }
 		if (N == TEXT("Sphere") || N == TEXT("SM_FORMA_Palla")) { return EShape::Sphere; }
-		if (N == TEXT("Cylinder") || N == TEXT("SM_FORMA_Cilindro")) { return EShape::Cylinder; }
+		if (N == TEXT("Cylinder") || N.StartsWith(TEXT("EyeSoftCylinder")) || N == TEXT("SM_FORMA_Cilindro")) { return EShape::Cylinder; }
 		if (N == TEXT("Cone") || N == TEXT("SM_FORMA_Cono")) { return EShape::Cone; }
 		return EShape::None;
 	}

@@ -25,7 +25,8 @@ public:
 	/** Gli occhi del pilota seduto, nelle coordinate del modulo. */
 	static FVector EyeLocal() { return FVector(4.f, 0.f, 124.f); }
 
-	void Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle, const FLinearColor& InAccent);
+	void Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle, const FLinearColor& InAccent, int32 InFac = 0);
+	int32 GetFaction() const { return Fac; }
 	void Destroy();
 	bool IsBuilt() const { return Root != nullptr; }
 	void SetVisible(bool bOn);
@@ -35,6 +36,9 @@ public:
 	FVector GetEye() const;
 	/** Anima cloche, manetta e schermi. Stick: -1..1 (X beccheggio, Y rollio), Throttle 0..1. */
 	void Tick(float Dt, const FVector2D& Stick, float Throttle, bool bPiloted);
+	/** (Claude di Manu) dove si attaccano le mani del pilota in prima persona: si muovono con la cloche e con la manetta. */
+	USceneComponent* GetStick() const { return StickJoint; }
+	USceneComponent* GetThrottle() const { return ThrottleJoint; }
 
 private:
 	UStaticMeshComponent* Part(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, uint32 Hex, float Rough = 0.6f, float Metal = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
@@ -45,6 +49,10 @@ private:
 	USceneComponent* Root = nullptr;
 	USceneComponent* StickJoint = nullptr;
 	USceneComponent* ThrottleJoint = nullptr;
+	USceneComponent* Horizon = nullptr;   // gli strumenti che si muovono (Claude di Manu)
+	USceneComponent* Sweep = nullptr;
+	TArray<UStaticMeshComponent*> Bars;
+	int32 Fac = 0;
 	TArray<USceneComponent*> AllComps;
 	TArray<UMaterialInstanceDynamic*> Screens;
 	TArray<FLinearColor> ScreenColors;
@@ -52,5 +60,7 @@ private:
 	EStyle Style = HomeShip;
 	float Time = 0.f;
 	float Power = 0.f;
+	FVector2D StickAt = FVector2D::ZeroVector, StickV = FVector2D::ZeroVector;   // la leva ha una molla: arriva e trema un filo
+	float ThrAt = 0.f, ThrV = 0.f;
 	bool bVisible = true;
 };

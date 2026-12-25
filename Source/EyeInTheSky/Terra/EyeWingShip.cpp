@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeMotion.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
@@ -12,6 +13,8 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeShuttleBody.h"
+#include "Terra/EyeBlocks.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeShipLanding.h"
@@ -97,14 +100,8 @@ void AEyeWingShip::BuildMesh()
 	// (Claude di Manu) non piu' la copia della nave-casa: la NAVETTA A CUBETTI della fazione (la stessa dell'hangar)
 	Cells.Reset();
 	AEyeTerraBase::GetShuttleBlocks(Cells, FMath::Clamp(B->GetShipFaction(), 0, 2));
-	Mesh = NewObject<UEyeMesh>(this);
-	Mesh->SetupAttachment(Root);
-	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh = EyeShuttle::Make(this, Root, FMath::Clamp(B->GetShipFaction(), 0, 2));
 	Mesh->SetRelativeLocation(-CenterLocal() * VoxelSize);
-	Mesh->bNeverDistanceCull = true;
-	Mesh->RegisterComponent();
-	Mesh->SetCustomPrimitiveDataFloat(11, 1.f);   // cubetti da 6 cm e l'onda di luce
-	if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { Mesh->SetMaterial(0, SM); } else { Mesh->SetMaterial(0, VW->GetVoxelMaterial()); }   // il disegno segue la nave
 	RefreshHull();
 	// la fiamma dei motori, a poppa
 	Engine = NewObject<UPointLightComponent>(this);
@@ -128,11 +125,12 @@ void AEyeWingShip::RefreshHull()
 	}
 	LocalCols.Reset();
 	for (const TPair<FIntPoint, int32>& L : Low) { LocalCols.Add(FIntVector(L.Key.X, L.Key.Y, L.Value)); }
-	if (AEyeVoxelWorld* VW=AEyeVoxelWorld::Get(this); VW && Mesh)
-	{
-		Mesh->ClearAllMeshSections();
-		if (Cells.Num()) { VW->BuildCellMesh(Cells, FIntVector::ZeroValue, Mesh); }
-	}
+	// i blocchi persi (colpi in volo, o rotti quando era posata) si aprono anche nel corpo che si vede
+	TArray<FIntVector> Gone;
+	for (const FIntVector& S : Shown) { if (!Cells.Contains(S)) { Gone.Add(S); } }
+	EyeShuttle::Break(Mesh, Gone, Gone.Num() < 40);
+	Shown.Reset();
+	for (const TPair<FIntVector, uint8>& C : Cells) { Shown.Add(C.Key); }
 }
 
 void AEyeWingShip::ApplyTransform()
@@ -287,7 +285,21 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 		const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 		bLandedHere = VW && VW->IsGeneratedAt(Pos) && Me && FVector::Dist(Me->GetActorLocation(), Pos) < 20000.f;
 	}
-	const bool bHide = (Dock >= 0 && B && B->IsDocked(Dock)) || bLandedHere;
+	// (Claude di Manu) il corpo e' il modello: si vede anche posata (i blocchi nel mondo sono solidi ma non disegnati). Si nasconde solo
+	// a chi la guida dalla cabina, che vede il cruscotto e fuori
+	const bool bInCab = bLocal && bPiloted && bCockpitView;
+	const bool bHide = (Dock >= 0 && B && B->IsDocked(Dock)) || bInCab;
+	if (bLandedHere && (LandedLook -= Dt) <= 0.f)
+	{
+		LandedLook = 0.2f;
+		if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this))
+		{
+			TArray<FIntVector> Gone;
+			for (const FIntVector& S : Shown) { if (VW->GetVoxel(AEyeVoxelWorld::ToVoxel(LocalToWorld(FVector(S) + FVector(0.5f)))) == 0) { Gone.Add(S); } }
+			if (Gone.Num() && LandedFor > 1.f) { EyeShuttle::Break(Mesh, Gone, true); for (const FIntVector& S : Gone) { Shown.Remove(S); } }
+		}
+	}
+	LandedFor = bLandedHere ? LandedFor + Dt : 0.f;
 	if (Mesh && bHide != bMeshHidden)
 	{
 		bMeshHidden = bHide;
@@ -302,15 +314,14 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 			FLinearColor(0.52f,0.85f,1.f), FMath::Clamp(OutputRatio+Pulse,0.f,1.f)));
 	}
 	// (Claude di Simo) LA CABINA DI GUIDA standard al posto del pilota (anche posata: e' il sedile, non blocchi)
-	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f)); }   // stessa cabina della nave-casa, luci azzurre
-	const bool bDockedHidden = Dock >= 0 && B && B->IsDocked(Dock);
-	Cockpit.SetVisible(!bDockedHidden);
+	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f), B ? B->GetShipFaction() : 0); }   // stessa cabina della nave-casa, luci azzurre
+	Cockpit.SetVisible(bInCab && !(Dock >= 0 && B && B->IsDocked(Dock)));
 	{
 		FVector Floor; FQuat Q;
 		GetSeat(Floor, Q);
 		Cockpit.Place(Floor, Q);
 		const float Spd = Vel.Size();
-		Cockpit.Tick(Dt, FVector2D(FMath::Clamp(Rot.Pitch / 30.f, -1.f, 1.f), FMath::Clamp(Rot.Roll / 30.f, -1.f, 1.f)), bHyper ? 1.f : FMath::Clamp(Spd / 12000.f, 0.f, 1.f), bPiloted);
+		Cockpit.Tick(Dt, bLocal && bPiloted ? FVector2D(FMath::Clamp(PitchSpin / 60.f, -1.f, 1.f), FMath::Clamp(YawSpin / 80.f + RollSpin / 150.f, -1.f, 1.f)) : FVector2D(FMath::Clamp(Rot.Pitch / 45.f, -1.f, 1.f), FMath::Clamp(Rot.Roll / 40.f, -1.f, 1.f)), bHyper ? 1.f : FMath::Clamp(Spd / 12000.f, 0.f, 1.f), bPiloted);
 	}
 }
 
@@ -623,13 +634,18 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	HelmPitch = FMath::Clamp(HelmPitch + NoseKey * 55.f * Dt, -60.f, 60.f);
 	if (!bMenu && !bFreeLook && (AD != 0.f || NoseKey != 0.f)) { Me->SetView(HelmYaw, HelmPitch); }
 	const float Turn = bHyper ? 0.8f : 3.f;   // la navetta e' agile
-	const float YawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw) * Turn, -120.f, 120.f);
-	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + YawRate * Dt);
-	Rot.Pitch = FMath::FInterpTo(Rot.Pitch, HelmPitch, Dt, Turn);
+	// (Claude di Manu) scatta come un caccia ma con peso: prende velocita', arriva, si ferma. In ipervelocita' gira larga
+	const float TurnAcc = bHyper ? 60.f : 620.f;
+	Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + EyeFlight::Turn(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw), YawSpin, bHyper ? 45.f : 150.f, TurnAcc, Turn * 2.f, Dt));
+	Rot.Pitch = FMath::Clamp(Rot.Pitch + EyeFlight::Turn(HelmPitch - Rot.Pitch, PitchSpin, bHyper ? 35.f : 120.f, TurnAcc * 0.85f, Turn * 2.f, Dt), -60.f, 60.f);
+	const float YawRate = YawSpin;
 	const float Side = FS.bStrafeAD ? AD : 0.f;
 	const float Vert = bMenu ? 0.f : (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f);
 	const float RollKey = FS.bStrafeAD ? 0.f : AD;
-	Rot.Roll = FMath::FInterpTo(Rot.Roll, FMath::Clamp(YawRate * 0.3f + Side * 14.f + RollKey * 30.f, -50.f, 50.f), Dt, 4.f);
+	const float Idle = 1.f - FMath::Clamp(Vel.Size() / 1200.f, 0.f, 1.f);   // sospesa: dondola appena
+	float RollNow = Rot.Roll;
+	EyeMotion::Spring(RollNow, RollSpin, FMath::Clamp(YawRate * 0.42f + Side * 18.f + RollKey * 34.f, -62.f, 62.f) + Idle * 1.2f * FMath::Sin(Time * 0.8f), bHyper ? 3.5f : 7.f, Dt);
+	Rot.Roll = RollNow;
 	const FVector Right = FRotationMatrix(FRotator(0.f, Rot.Yaw, 0.f)).GetUnitAxis(EAxis::Y);
 	const FVector Want = Rot.Vector() * Throttle + FVector(0.f, 0.f, Vert * 3000.f * SpaceScale) + Right * Side * 2000.f * SpaceScale;
 	const bool bBrake = !bMenu && (Down(EKeys::X) || (Down(EKeys::S) && Throttle > 0.f));
@@ -1324,8 +1340,8 @@ void AEyeWingShip::Settle(AEyeSurvivor* Me)
 	{
 		const FIntVector V = AEyeVoxelWorld::ToVoxel(LocalToWorld(FVector(C.Key) + FVector(0.5f)));
 		if (W->GetVoxel(V) != 0) { continue; }   // indistruttibile: resta quello
-		W->SetVoxel(V, C.Value);
-		Placed.Add(V, C.Value);
+		W->SetVoxel(V, HiddenHull);
+		Placed.Add(V, HiddenHull);
 	}
 	bLanded = true;
 	EyeLanding::Touchdown(this, LocalToWorld(FVector(WingLen * 0.5f, WingW * 0.5f, MinZ)), WingLen * VoxelSize * 0.6f);
@@ -1333,12 +1349,32 @@ void AEyeWingShip::Settle(AEyeSurvivor* Me)
 	if (AEyeSurvivor* P = Pilot.Get(); P && bPiloted)
 	{
 		P->SetRiding(false);
-		P->Teleport(LocalToWorld(HelmLocal() + FVector(2.f, 0.f, 0.f)));
+		P->Teleport(StepOut());
 	}
 	bPiloted = false;
 	Pilot.Reset();
 	if (Me) { Me->ShowMessage(TEXT("ATTERRATA. F VICINO ALLA NAVE: AL TIMONE E SI RIPARTE"), 3.f, true); }
 	SendNet(0.f, true);
+}
+
+FVector AEyeWingShip::StepOut() const
+{
+	// chi scende si trova accanto alla navetta, dove c'e' posto
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Try[6] = { FVector(6.f, -1.6f, 0.f), FVector(6.f, WingW + 1.6f, 0.f), FVector(-1.8f, 4.f, 0.f), FVector(WingLen + 1.8f, 4.f, 0.f), FVector(10.f, -1.6f, 0.f), FVector(10.f, WingW + 1.6f, 0.f) };
+	for (float Up = 0.f; W && Up <= 4.f; Up += 1.f)
+	{
+		for (const FVector& T : Try)
+		{
+			bool bFree = true;
+			for (int32 x = -1; x <= 1 && bFree; ++x) for (int32 y = -1; y <= 1 && bFree; ++y) for (int32 z = 0; z <= 4 && bFree; ++z)
+			{
+				bFree = !W->IsSolid(AEyeVoxelWorld::ToVoxel(LocalToWorld(T + FVector(x * 0.7f, y * 0.7f, Up + 0.5f + z))));
+			}
+			if (bFree) { return LocalToWorld(T + FVector(0.f, 0.f, Up + 0.1f)); }
+		}
+	}
+	return LocalToWorld(FVector(6.f, 4.f, 6.5f));   // sul tetto
 }
 
 void AEyeWingShip::TakeOff()
@@ -2179,8 +2215,8 @@ void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
 		Me->DebugCamera(false);
 		Base->DebugSetThirdPerson(false);
 		Base->DebugStandUp(Me);
-		W = DebugCall(Me, Me->GetActorLocation() + FVector(3000.f, 0.f, 1500.f));
-		if (W) { W->SitDown(Me); W->DebugKey(TEXT('V'), Me); }
+		W = DebugCall(Me, Me->GetActorLocation() + FVector(3000.f, 0.f, 9000.f));
+		if (W) { W->SitDown(Me); W->SetCockpitView(true); }
 		Step = 6;
 	}
 	else if (Step == 6 && T > 39.f && W)

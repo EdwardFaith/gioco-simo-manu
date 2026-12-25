@@ -48,6 +48,17 @@ namespace EyeFlight
 	bool IsFreeLookToggled() { return bFreeToggle; }
 	void ResetFreeLook() { bFreeToggle = false; }
 
+	float Turn(float Err, float& Spin, float Max, float Accel, float Resp, float Dt)
+	{
+		if (Dt <= 0.f) { return 0.f; }
+		const float Far = FMath::Abs(Err);
+		const float Want = FMath::Sign(Err) * FMath::Min3(Far * Resp, Max, FMath::Sqrt(1.5f * Accel * Far));
+		Spin = FMath::FInterpConstantTo(Spin, Want, Dt, Accel);
+		const float Step = Spin * Dt;
+		if (Step * Err > 0.f && FMath::Abs(Step) > Far) { Spin = 0.f; return Err; }   // non si va oltre
+		return Step;
+	}
+
 	void SteerWithMouse(AEyeSurvivor* Pilot, bool bFreeLook, float& HelmYaw, float& HelmPitch, float MaxPitch, bool& bFreeWas)
 	{
 		if (!Pilot) { return; }

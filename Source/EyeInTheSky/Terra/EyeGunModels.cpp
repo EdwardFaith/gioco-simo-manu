@@ -296,6 +296,8 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 		GunKits[Slot] = nullptr;
 	}
 	if (KitSpin.Num() < NumGuns) { KitSpin.SetNum(NumGuns); KitSlide.SetNum(NumGuns); KitSlideAt.SetNum(NumGuns); }
+	if (KitMag.Num() < NumGuns) { KitMag.SetNum(NumGuns); KitMagAt.SetNum(NumGuns); }
+	KitMag[Slot] = nullptr;
 	KitSpin[Slot] = nullptr;
 	KitSlide[Slot] = nullptr;
 	G.Muzzle->SetRelativeLocation(BaseMuzzle[Slot]);
@@ -632,6 +634,12 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 
 		// --- IL CARICATORE ---
 		const float MagX = bPistol ? GripP.X - 0.6f : GripP.X + 8.f;
+		if (D->MagT != MNone && D->MagT != MCylinder && D->MagT != MGrenDrum && D->MagT != MTube)
+		{
+			// (Claude di Manu) il caricatore e' un pezzo a parte: ricaricando la mano lo toglie e ne mette un altro (AnimateGunHands)
+			const FVector At = bPistol ? GripP + FVector(-2.f, 0, -7.f) : (D->MagT == MTank || D->MagT == MCrystal ? FVector(BodyX, -Wd * 0.5f - 2.f, BodyZ) : FVector(MagX, 0, RecvBot - 4.f));
+			USceneComponent* Grp = Part(Kit, At); KitMag[Slot] = Grp; KitMagAt[Slot] = At; Par = Grp; ParAt = At;
+		}
 		switch (D->MagT)
 		{
 		case MStraight: case MLong:

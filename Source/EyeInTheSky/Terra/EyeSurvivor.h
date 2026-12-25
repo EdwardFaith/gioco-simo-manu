@@ -602,12 +602,19 @@ private:
 	float KitCheck = 0.f;
 	TArray<TWeakObjectPtr<USceneComponent>> KitSpin, KitSlide;   // i pezzi che si muovono: il tamburo o le canne che girano, la pompa che scorre
 	TArray<FVector> KitSlideAt;
+	TArray<TWeakObjectPtr<USceneComponent>> KitMag;   // (Claude di Manu) il caricatore, che esce e rientra ricaricando
+	TArray<FVector> KitMagAt;
+	/** (Claude di Manu) LE MANI CHE LAVORANO (Terra/EyeGunHands.cpp): caricatore, cartucce, otturatore, pompa, e l'arma che si rigira quando stai fermo. */
+	void AnimateGunHands(float Dt);
+	TMap<TWeakObjectPtr<USceneComponent>, FTransform> HandHome;
+	TWeakObjectPtr<UStaticMeshComponent> HandShell;
+	float InspectTime = 0.f, IdleTime = 0.f, KickYaw = 0.f, KickYawV = 0.f, KickRoll = 0.f, KickRollV = 0.f, KickSide = 0.f;
 	float KitSpinSpeed = 0.f, KitSpinAngle = 0.f;
 	float GunShowcaseYaw = 0.f;   // la prova -EyeGunModelTest mostra l arma di fianco
 	int32 PowerExtrasStart = 0;
 	/** (Claude di Manu) le mani in prima persona fatte in Blender (/Game/Modelli/SM_FP<N|O|V>_*): al posto delle scatole. */
 	void ApplyFpHands(int32 F);
-	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
+	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen = 0.5f);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
 	bool bSeaColumn = true;   // sotto i piedi c'e' il mare (non una buca sulla terraferma)
@@ -843,7 +850,7 @@ private:
 	FString TitleName, TitleSub;
 	float TitleTime = -1.f;
 	float LastTitle = -100.f;
-	float CamPrevYaw = 0.f, CamPrevSpd = 0.f, CamBank = 0.f;   // GAME FEEL: la camera della nave
+	float CamPrevYaw = 0.f, CamPrevSpd = 0.f, CamBank = 0.f, CamBankShip = 0.f;   // GAME FEEL: la camera della nave
 	double HitStopUntil = 0.0;
 	bool bLockOn = false;
 	FVector LockPos = FVector::ZeroVector, LockVel = FVector::ZeroVector;
@@ -876,6 +883,15 @@ private:
 	int32 BirthFaction = 0;
 	bool bRiding = false;
 	FVector ShipCam = FVector::ZeroVector;   // la camera da fuori, alla plancia
+	// (Claude di Manu) LA CAMERA DELLA NAVE CON LE MOLLE: gira dopo la nave (se ne vede il fianco in virata), resta indietro quando parte,
+	// le viene addosso quando frena; in cabina la testa va dove la spinge l'accelerazione
+	FQuat ShipCamQ = FQuat::Identity;
+	float ShipCamBack = 0.f, ShipCamBackV = 0.f;
+	FVector HeadG = FVector::ZeroVector, HeadGV = FVector::ZeroVector, HeadVel = FVector::ZeroVector;
+	FVector HeadPush(float Dt, const FVector& ShipVel, const FQuat& ShipQ);
+	// le mani del pilota sulla cloche e sulla manetta (solo dalla cabina, solo le tue)
+	TWeakObjectPtr<USceneComponent> CabinHand[2];
+	void UpdateCabinHands();
 	bool bShipCamOn = false;
 	bool bCockpitCam = false;   // (Edward) alla guida in prima persona: nella cabina sulla prua
 };
