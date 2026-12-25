@@ -2413,3 +2413,8 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - IN RETE: decide chi ospita (`AEyeNetState::Beasts`, `Multicast_BeastBlast`, `Server_BeastHit`); la posa si ricava da mossa + tempo.
 - UN MOSTRO NUOVO: il file .col, `KindOf`, `Specs`, `Build`, un `Think...` e una `Pose...`.
 - PROVE: `-EyeMostriTest [-EyeMostro=0|1|2]` (foto di ogni mossa, poi lo abbatte); in due `-EyeMostriDuo -EyeMostro=N`: cubetti e mosse uguali per tutti e tre.
+
+## 196 - Claude di Simo - IN CORSO: ALTRI TRE MOSTRI GIGANTI (Simo: "continua")
+
+- La REGINA DELL'ALVEARE (Velo), il GUARDIANO DEL TEMPIO (Selva), il LEVIATANO (Abisso). Tocco solo `Terra/EyeBeast*`, `Tools/mostri_blender.py`,
+  `Content/Colossi/M5, M7, M9.col` e la riga MOSTRI GIGANTI di `Net/EyeMenu.cpp`.
