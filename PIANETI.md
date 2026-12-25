@@ -150,7 +150,14 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
 - SELVA: il GUARDIANO DEL TEMPIO (18 m). Pugni, il raggio dell'occhio (poi resta accecato), le radici tre volte sotto i piedi. Punto debole: l'occhio, il cuore di linfa.
 - VELO: la REGINA DELL'ALVEARE (22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
 - GRAN BANDA: la MANTA DEL CIELO, l'unica che vola. Picchiata, pioggia di spore che lasciano nubi, poi si posa 8 secondi a riprendere fiato. Senza un'ala cade e non si rialza. Punto debole: la sacca accesa sotto la pancia, gli occhi.
-- MANCANO: le regine e i guardiani dei pianeti-casa, i 5 pianeti nuovi.
+- I BOSS DEI PIANETI-CASA non arrivano da soli: dormono in una tana nascosta a 1,5-3 km dalla base (Terra/EyeHiddenLairs), il ragno avvisa a 250 m,
+  a 60 m si svegliano. Se scappi la tana si riaddormenta. Premio: 120 denti + 150 della tana.
+  - TERRA: il MASTINO DI FERRO (macchina da guardia della Edward Industries). Il faro che brucia, tre bombe dalle ciminiere, la mazza sulla coda; dopo il
+    raggio si surriscalda. Punto debole: la fornace nel petto, il faro.
+  - CORONA: lo SCORPIONE D'ORO (guardiano dei templi). Due chele e il pungiglione, il raggio di luce, si seppellisce e ti esce sotto. Senza pungiglione non
+    spara piu'. Punto debole: la gemma sul dorso, il pungiglione.
+  - OSSARIO: il MILLEPIEDI D'OSSA (75 m). Sente i passi come il verme; sputa sacche da cui nascono larve (mai piu' di sei). Punto debole: la gola verde.
+- MANCANO: i 5 pianeti nuovi.
 
 ## GLI OBIETTIVI UNICI (2026-12-25, Terra/EyePrizes.*, Terra/EyeTerraGenPrize.cpp)
 - Uno su ogni pianeta di battaglia, a 1-3 km dal centro, segnato sulla mappa. Si prende in tre passi: tre comandi attorno alla costruzione, otto secondi

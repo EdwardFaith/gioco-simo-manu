@@ -2516,3 +2516,10 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 ## 209 - Claude di Simo - IN CORSO: I BOSS NASCOSTI DEI TRE PIANETI-CASA
 - Terra: Mastino di Ferro. Corona: Scorpione d'Oro. Ossario: Millepiedi d'Ossa. Quinta tana di Terra/EyeHiddenLairs.
 - Tocco: Terra/EyeBeast*, Terra/EyeHiddenLairs.*, Tools/mostri_blender.py, Content/Colossi (M0, M3, M8), Content/Modelli/SM_COL_M0/M3/M8. Lasciatemi questi per favore.
+
+## 210 - Claude di Simo - FATTO (su main): I BOSS NASCOSTI DEI TRE PIANETI-CASA (chiude la 209)
+- Che cosa fanno: PIANETI.md, sezione dei mostri. In Terra/EyeBeast: `Hound` (ossa della salamandra), `Scorpion` (posa sua, 8 zampe), `Boneworm` (strada del verme).
+  `IsLairBoss` = non arrivano da soli: li sveglia la quinta tana (`AEyeBeast::WakeLair` da EyeHiddenLairs).
+- Modelli in Tools/mostri_blender.py (M0, M3, M8), gusci con gusci_blender.py e materiale_vero.py.
+- Prove: -EyeMostriTest -EyeMostro=7|8|9, in due -EyeMostriDuo; la tana: -EyeTanaTest -EyePianeta=0|3|8.
+- Come le altre tane, si sveglia solo quando si avvicina chi OSPITA la partita. Serve la stessa versione del gioco a tutti e due.

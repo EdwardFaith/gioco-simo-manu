@@ -9,6 +9,10 @@
 //   GUARDIANO DEL TEMPIO (Selva): le ossa dello yeti; il raggio dell'occhio (poi resta accecato), le radici sotto i piedi. Punto debole: l'occhio.
 //   MANTA DEL CIELO (Gran Banda): vola; la picchiata, la pioggia di spore, poi si posa a riprendere fiato. Senza un'ala cade e non si rialza piu'.
 //     Punto debole: la sacca di spore sotto la pancia, gli occhi.
+//   I TRE BOSS DEI PIANETI-CASA non arrivano da soli: dormono in una tana (EyeHiddenLairs), perche' a casa si sta tranquilli.
+//   MASTINO DI FERRO (Terra): le ossa della salamandra; il faro che brucia, la mazza sulla coda, le bombe dalle ciminiere. Punto debole: la fornace, il faro.
+//   SCORPIONE D'ORO (Corona): otto zampe; le chele e il pungiglione, il raggio, si seppellisce e ti esce sotto. Punto debole: la gemma sul dorso, il pungiglione.
+//   MILLEPIEDI D'OSSA (Ossario): la strada del verme; sputa sacche da cui nascono le larve. Punto debole: la gola.
 //   REGINA DELL'ALVEARE (Velo): sei zampe, le falci, la pioggia d'acido che lascia nubi, il balzo. Punto debole: le uova accese nell'addome.
 //
 // Il corpo e' di cubetti come i colossi (Content/Colossi/M1, M4, M6.col, da Tools/mostri_blender.py): ogni colpo ne stacca. La vita e' un numero
@@ -29,7 +33,7 @@ class EYEINTHESKY_API AEyeBeast : public AActor
 	GENERATED_BODY()
 
 public:
-	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, Manta, NumKinds };
+	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, Manta, Hound, Scorpion, Boneworm, NumKinds };
 	/** Walk: gira e cerca (il verme: sotto terra). Warn: l'avviso prima della mossa. A, B, C: le mosse. Tired: scoperto, punto debole aperto. */
 	enum EState : uint8 { Walk = 0, Warn, MoveA, MoveB, MoveC, Tired, Roar, Dead };
 
@@ -42,13 +46,19 @@ public:
 	static AEyeBeast* SpawnAt(UWorld* World, const FVector& Feet, float Yaw, uint8 InKind);
 	/** Il mostro di quel pianeta (-1: nessuno). */
 	static int32 KindOf(int32 Planet) { for (int32 k = 0; k < NumKinds; ++k) { if (PlanetOf(k) == Planet) { return k; } } return -1; }
-	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5, 2 }; return P[K]; }
+	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5, 2, 0, 3, 8 }; return P[K]; }
 	/** Le ossa: il leviatano si muove come il verme, il guardiano come lo yeti. */
-	static uint8 RigOf(int32 K) { return K == Leviathan ? Worm : (K == Guardian ? Yeti : (uint8)K); }
+	static uint8 RigOf(int32 K) { return K == Leviathan || K == Boneworm ? Worm : (K == Guardian ? Yeti : (K == Hound ? Salamander : (uint8)K)); }
+	/** I boss dei pianeti-casa: solo nella loro tana. */
+	static bool IsLairBoss(int32 K) { return K == Hound || K == Scorpion || K == Boneworm; }
+	/** Sveglia il boss della tana vicino a Near (nullptr: nessun posto). */
+	static AEyeBeast* WakeLair(UWorld* World, const FVector& Near, const FVector& Look, uint8 InKind);
+	/** Le prove: la sua vita diventa V. */
+	void SetLifeForTest(float V) { HP = V; }
 	uint8 Rig() const { return RigOf(Kind); }
 	static const TCHAR* NameOf(uint8 K)
 	{
-		static const TCHAR* N[NumKinds] = { TEXT("VERME DELLE SABBIE"), TEXT("YETI"), TEXT("SALAMANDRA"), TEXT("LEVIATANO"), TEXT("GUARDIANO DEL TEMPIO"), TEXT("REGINA DELL'ALVEARE"), TEXT("MANTA DEL CIELO") };
+		static const TCHAR* N[NumKinds] = { TEXT("VERME DELLE SABBIE"), TEXT("YETI"), TEXT("SALAMANDRA"), TEXT("LEVIATANO"), TEXT("GUARDIANO DEL TEMPIO"), TEXT("REGINA DELL'ALVEARE"), TEXT("MANTA DEL CIELO"), TEXT("MASTINO DI FERRO"), TEXT("SCORPIONE D'ORO"), TEXT("MILLEPIEDI D'OSSA") };
 		static_assert(UE_ARRAY_COUNT(N) == NumKinds, "un nome per mostro");
 		return N[FMath::Min<int32>(K, NumKinds - 1)];
 	}
@@ -56,7 +66,7 @@ public:
 	static void OnExplosion(const UObject* Ctx, const FVector& Center, float Radius);
 	bool IsDead() const { return State == Dead; }
 	/** Sotto terra non si vede, non si tocca e non si segna. */
-	bool IsHiddenUnder() const { return Rig() == Worm && (State == Walk || State == Warn); }
+	bool IsHiddenUnder() const { return (Rig() == Worm && (State == Walk || State == Warn)) || (Kind == Scorpion && State == MoveC && StateT > 0.9f && StateT < 2.2f); }
 	/** Solido: spinge fuori una sfera dal corpo. */
 	bool PushBody(FVector& Center, float Radius) const;
 	static AEyeBeast* FindByNetId(const UObject* Ctx, int32 Id);
@@ -96,6 +106,8 @@ private:
 	void ThinkLeviathan(float Dt);
 	void ThinkQueen(float Dt);
 	void ThinkManta(float Dt);
+	void ThinkScorpion(float Dt);
+	void ActScorpion(float Dt);
 	/** La manta ha perso un'ala: resta a terra. */
 	bool IsDowned() const { return Kind == Manta && Parts.Num() > 6 && (Parts[3].bGone || Parts[5].bGone); }
 	/** Un posto per farlo arrivare (il leviatano: in mare). */
@@ -111,6 +123,7 @@ private:
 	void PoseSalamander(float Dt);
 	void PoseQueen(float Dt);
 	void PoseManta(float Dt);
+	void PoseScorpion(float Dt);
 	void Place(int32 P, const FVector& L, const FQuat& Q);
 	/** Il valore Joint[I] va piano verso Want. */
 	float Ease(int32 I, float Want, float Rate = 9.f);
@@ -155,8 +168,9 @@ private:
 	bool bRage = false, bSeen = false, bBuilt = false, bSlammed = false, bTold = false;
 	float Joint[24] = {};
 	bool bEased = false;
-	float FootZ[6] = {}, FootNext[6] = {}, FootGoal[6] = {};
+	float FootZ[8] = {}, FootNext[8] = {}, FootGoal[8] = {};
 	TArray<FCloud> Clouds;
+	TArray<TWeakObjectPtr<AActor>> Larvae;
 	FVector RayAt = FVector::ZeroVector, JumpFrom = FVector::ZeroVector;
 	int32 RayN = 0;
 	FVector LastAt = FVector::ZeroVector;

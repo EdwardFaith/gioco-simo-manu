@@ -1138,7 +1138,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("LA NAVE ESPLODE NELLO SPAZIO"), TEXT("se te la distruggono in battaglia in orbita muori e rinasci nella base della tua fazione; lo zaino resta con te e la nave torna da sola") },
 		{ TEXT("TI SCHIANTI"), TEXT("lo scafo si ammacca e il ragno lo rattoppa piano piano; se finisci dentro il pianeta il ragno tira fuori la nave") },
 		{ TEXT("I COMANDI NON RISPONDONO"), TEXT("scafo a zero: la nave precipita ma il ragno ripara i comandi in 3 secondi. Se tocchi terra prima, e' uno schianto") },
-		{ TEXT("IL TUO PIANETA-BASE"), TEXT("e' sicuro: pochi nemici, niente ondate ne' guerra. Ma ha 4 TANE NASCOSTE con un boss: il ragno ti avvisa quando sei vicino") },
+		{ TEXT("IL TUO PIANETA-BASE"), TEXT("e' sicuro: pochi nemici, niente ondate ne' guerra. Ma ha 5 TANE NASCOSTE e in una dorme il suo boss (Mastino di Ferro, Scorpione d'Oro, Millepiedi d'Ossa): il ragno ti avvisa quando sei vicino") },
 		{ TEXT("GLI ALTRI PIANETI"), TEXT("sono campi di battaglia fra le tre fazioni: roccaforti da conquistare, trincee, eserciti e carri armati") },
 		{ TEXT("GELO  VELO  BRACE"), TEXT("la barra a sinistra cala: nave e tue citta' la ricaricano (Gelo: fuochi; Brace: ombra). Ghiaccio sottile, gas verde, bombe di lava") },
 		{ TEXT("SELVA  GRAN BANDA"), TEXT("le piante bruciano, si tagliano e ricrescono. Su Selva abbassati: gli alberi con gli occhi avvisano i nemici") },

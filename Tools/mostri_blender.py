@@ -680,9 +680,318 @@ C.PEZZI["M2"] = {"Corpo": (B_Corpo, [((40, 0, -220), 200)]), "Testa": (B_Testa, 
                  "Ala1": (ala(780, 760, 640, 40, False), ()), "Ala2": (ala(860, 640, 120, -330, True), ()), **{"Coda%d" % (i + 1): (coda_b(i), ()) for i in range(3)}}
 
 
+# ------------------------------------------------------------------ I BOSS NASCOSTI DEI PIANETI-CASA (tane: Terra/EyeHiddenLairs)
+# --- M0 il MASTINO DI FERRO (Terra): macchina della Edward Industries, la fornace nel petto, un faro per occhio. Ossa della salamandra, zampe dritte
+FERRO = Mat((0.16, 0.17, 0.18), 0.5, 0.8, edge=(0.42, 0.42, 0.42), var=0.2)
+FERRO2 = Mat((0.06, 0.062, 0.07), 0.55, 0.8, var=0.2)
+RUGG = Mat((0.3, 0.12, 0.05), 0.85, 0.3, var=0.35)
+ROSSOE = Mat((0.42, 0.035, 0.03), 0.5, 0.3, edge=(0.5, 0.4, 0.35), var=0.2)
+ACCIAIO = Mat((0.55, 0.56, 0.58), 0.3, 0.9, var=0.1)
+FORNACE = Mat((1.0, 0.36, 0.05), 0.3, 0.0, glow=0.95)
+FARO = Mat((1.0, 0.12, 0.05), 0.2, 0.0, glow=0.95)
+
+
+def bulloni(p, pts, r=20, m=None):
+    for q in pts: ball(p, m or ACCIAIO, q, V(r, r, r), seg=8, ring=6)
+
+
+def H_Torace():
+    p = Pezzo()
+    loft(p, FERRO2, [V(-330, 0, 0), V(-120, 0, 10), V(220, 0, 20), V(410, 0, 0)], [(170, 170), (225, 215), (255, 235), (160, 150)], ref=(0, 0, 1), seg=26, exp=3.2)
+    for i, x in enumerate((-190, 20, 230)):      # tre fasce di corazza
+        shell(p, ROSSOE if i == 1 else FERRO, (x, 0, 10), (125, 268 + i * 6, 275 + i * 8), (-180, 180), (8, 88), thick=34, nu=24, nv=9)
+        bulloni(p, [V(x + 40, sy * 262, 40) for sy in (-1, 1)] + [V(x + 40, sy * 180, 215) for sy in (-1, 1)])
+    # la fornace nel petto, dietro la grata: il punto debole
+    cyl(p, RUGG, V(330, 0, -40), V(455, 0, -60), 165, 150, 22, 0.15)
+    cyl(p, FORNACE, V(400, 0, -55), V(470, 0, -65), 122, 112, 20, 0.1)
+    for k in range(3): tube(p, FERRO2, [V(480, -120, -115 + k * 52), V(500, 0, -118 + k * 52), V(480, 120, -115 + k * 52)], 13, 13, 8, 8)
+    for sy in (-1, 1):   # le ciminiere
+        tube(p, RUGG, [V(-40, sy * 120, 200), V(-110, sy * 150, 400), V(-240, sy * 165, 560)], 58, 52, 14, 14)
+        cyl(p, FERRO2, V(-225, sy * 164, 540), V(-268, sy * 168, 600), 68, 72, 14, 0.2)
+        cyl(p, FORNACE, V(-250, sy * 166, 575), V(-272, sy * 168, 606), 44, 44, 12, 0.1)
+        cyl(p, FERRO, V(230, sy * 150, -20), V(230, sy * 285, -20), 120, 105, 18, 0.2)   # le spalle
+        tube(p, FERRO2, [V(330, sy * 150, 130), V(420, sy * 205, 40), V(400, sy * 170, -90)], 24, 24, 8, 12)
+    return p
+
+
+def H_Ventre():
+    p = Pezzo()
+    loft(p, FERRO2, [V(90, 0, 0), V(-160, 0, 0), V(-380, 0, 5), V(-640, 0, 15), V(-820, 0, 5)], [(150, 150), (135, 130), (140, 135), (195, 195), (110, 110)], ref=(0, 0, 1), seg=22, exp=2.8)
+    for k in range(5):   # le costole d'acciaio
+        x = 10 - k * 95; tube(p, ACCIAIO, [V(x, math.cos(a) * 172, math.sin(a) * 168) for a in np.linspace(-0.9, PI + 0.9, 11)], 20, 20, 8, 20)
+    for k in range(6): box(p, RUGG, (20 - k * 110, 0, 165 + (30 if k > 3 else 0)), (70, 74, 70), bev=0.3)
+    shell(p, FERRO, (-640, 0, 10), (190, 232, 240), (-180, 180), (5, 88), thick=34, nu=24, nv=9)
+    for sy in (-1, 1):
+        cyl(p, FERRO, V(-640, sy * 140, -20), V(-640, sy * 270, -20), 112, 98, 18, 0.2)
+        tube(p, ROSSOE, [V(60, sy * 150, 60), V(-250, sy * 175, 20), V(-520, sy * 180, 70)], 26, 26, 8, 16)
+    return p
+
+
+def H_Testa():
+    """Il perno e' il collo. Un muso da mastino, un faro in mezzo alla fronte."""
+    p = Pezzo()
+    tube(p, FERRO2, [V(-120, 0, -30), V(20, 0, 20), V(130, 0, 40)], 120, 110, 16, 10, ridges=6, depth=0.18)
+    loft(p, FERRO, [V(60, 0, 60), V(170, 0, 80), V(330, 0, 70), V(450, 0, 20), V(690, 0, 0), V(740, 0, -5)], [(110, 120), (170, 205), (165, 200), (98, 125), (82, 112), (55, 85)], ref=(0, 0, 1), seg=24, exp=3.6)
+    box(p, ROSSOE, (560, 0, 92), (300, 120, 34), bev=0.3)
+    cyl(p, FERRO2, V(330, 0, 150), V(440, 0, 135), 112, 104, 20, 0.15)
+    cyl(p, FARO, V(400, 0, 140), V(456, 0, 132), 80, 74, 18, 0.1)
+    for sy in (-1, 1):
+        loft(p, FERRO, [V(170, sy * 150, 190), V(90, sy * 200, 330), V(-10, sy * 215, 470)], [(26, 90), (22, 66), (10, 16)], ref=V(1, 0, 0.3), seg=12, exp=3.0)   # le orecchie-lama
+        cyl(p, RUGG, V(200, sy * 150, 0), V(200, sy * 232, 0), 82, 76, 16, 0.2)
+        tube(p, ACCIAIO, [V(240, sy * 215, 40), V(420, sy * 160, 60), V(560, sy * 115, 40)], 18, 18, 8, 10)
+        for k in range(6): spike(p, ACCIAIO, V(430 + k * 52, sy * (108 - k * 7), -55), V(440 + k * 52, sy * (106 - k * 7), -165 - (60 if k == 4 else 0)), 25)
+    return p
+
+
+def H_Mandibola():
+    p = Pezzo()
+    loft(p, FERRO, [V(-30, 0, 0), V(150, 0, -30), V(420, 0, -20), V(600, 0, 0)], [(60, 170), (66, 165), (44, 105), (32, 72)], ref=(0, 0, 1), seg=22, exp=3.4)
+    ball(p, FORNACE, (150, 0, 30), V(150, 95, 32), seg=16, ring=8)
+    for sy in (-1, 1):
+        for k in range(6): spike(p, ACCIAIO, V(330 + k * 46, sy * (98 - k * 6), 5), V(340 + k * 46, sy * (96 - k * 6), 105 + (45 if k == 5 else 0)), 22)
+    return p
+
+
+def H_Coscia():
+    p = Pezzo()
+    loft(p, FERRO, [V(-60, 0, 0), V(70, 0, 0), V(230, 0, 0), V(330, 0, 0)], [(105, 80), (125, 88), (84, 66), (62, 58)], ref=(0, 0, 1), seg=16, exp=3.4)
+    box(p, ROSSOE, (90, 82, 0), (190, 30, 150), bev=0.3)
+    cyl(p, FERRO2, V(320, -85, 0), V(320, 85, 0), 72, 72, 16, 0.2)
+    tube(p, ACCIAIO, [V(10, 0, -125), V(180, 0, -128), V(310, 0, -80)], 26, 18, 10, 10)
+    return p
+
+
+def H_Zampa():
+    p = Pezzo()
+    loft(p, FERRO2, [V(-20, 0, 0), V(80, 0, 0), V(260, 0, 0), V(350, 0, 0)], [(66, 58), (72, 60), (48, 46), (56, 56)], ref=(0, 0, 1), seg=14, exp=3.2)
+    loft(p, FERRO, [V(20, 0, 55), V(150, 0, 62), V(290, 0, 44)], [(26, 62), (30, 66), (22, 46)], ref=(0, 0, 1), seg=12, exp=3.2)
+    tube(p, ACCIAIO, [V(30, 0, -72), V(170, 0, -78), V(300, 0, -52)], 20, 14, 8, 8)
+    box(p, RUGG, (366, 0, 50), (66, 175, 210), bev=0.3)
+    for k in range(4): spike(p, ACCIAIO, V(365, (k - 1.5) * 50, 130), V(398, (k - 1.5) * 58, 265), 28)
+    return p
+
+
+def h_coda(i):
+    def fn():
+        p = Pezzo()
+        for k in range(5):   # una catena di vertebre di ferro
+            x = 10 - k * 92; r = 78 - (i * 5 + k) * 2.2
+            cyl(p, FERRO if k % 2 else RUGG, V(x, 0, 0), V(x - 74, 0, 0), r, r * 0.86, 14, 0.25)
+            spike(p, ACCIAIO, V(x - 30, 0, r * 0.8), V(x - 95, 0, r + 78), 22)
+        tube(p, FERRO2, [V(40, 0, 0), V(-200, 0, 0), V(-450, 0, 0)], 40, 34, 10, 8)
+        if i == 3:   # in fondo la mazza
+            ball(p, FERRO, (-480, 0, 0), V(130, 118, 118), seg=18, ring=12)
+            for d in ((0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (-1, 0, 0), (-.6, .6, .6), (-.6, -.6, .6), (-.6, .6, -.6), (-.6, -.6, -.6)):
+                d = unit(V(*d)); spike(p, ACCIAIO, V(-480, 0, 0) + d * 95, V(-480, 0, 0) + d * 235, 38)
+        return p
+    return fn
+
+
+# --- M3 lo SCORPIONE D'ORO (Corona): guardiano dei templi, marmo e oro, la gemma di luce sul dorso e nel pungiglione. Otto zampe, due chele
+MARMO = Mat((0.82, 0.79, 0.72), 0.3, 0.0, edge=(0.95, 0.9, 0.8), var=0.1)
+ORO = Mat((0.9, 0.55, 0.12), 0.25, 0.9, edge=(1.0, 0.78, 0.35), var=0.12)
+ORO2 = Mat((0.42, 0.22, 0.05), 0.4, 0.85, var=0.2)
+LUCEO = Mat((1.0, 0.8, 0.3), 0.2, 0.0, glow=0.95)
+CIELO = Mat((0.2, 0.55, 1.0), 0.2, 0.0, glow=0.85)
+
+
+def occhio(p, c, r, su=(0, 0, 1)):
+    """Un occhio intarsiato: anello d'oro, bianco, iride azzurra."""
+    n = unit(V(*su)); c = V(*c)
+    cyl(p, ORO, c - n * r * 0.3, c + n * r * 0.18, r, r * 0.9, 20, 0.2)
+    ball(p, MARMO, c + n * r * 0.1, V(r, r, r) * 0.66, seg=16, ring=10)
+    ball(p, CIELO, c + n * r * 0.52, V(r, r, r) * 0.36, seg=12, ring=8)
+
+
+def X_Torace():
+    p = Pezzo()
+    loft(p, ORO2, [V(-300, 0, 0), V(-80, 0, 0), V(220, 0, 0), V(400, 0, -10)], [(130, 260), (165, 330), (150, 300), (85, 190)], ref=(0, 0, 1), seg=28, exp=2.6)
+    shell(p, MARMO, (60, 0, 0), (385, 350, 215), (-180, 180), (10, 88), thick=40, nu=30, nv=10)
+    for sy in (-1, 1):
+        tube(p, ORO, [V(400, sy * 120, 80), V(150, sy * 250, 165), V(-200, sy * 270, 130)], 26, 22, 10, 18)
+        for k in range(3): occhio(p, (260 - k * 190, sy * 215, 142), 52, (0.1, sy * 0.75, 0.8))
+    tube(p, ORO, [V(430, 0, 60), V(200, 0, 205), V(-280, 0, 205)], 34, 30, 10, 18)
+    return p
+
+
+def X_Ventre():
+    """Il perno e' davanti (dietro al torace); lungo 6 m, la gemma sul dorso."""
+    p = Pezzo()
+    loft(p, ORO2, [V(80, 0, 0), V(-120, 0, 10), V(-380, 0, 20), V(-600, 0, 30)], [(120, 250), (170, 335), (160, 300), (90, 130)], ref=(0, 0, 1), seg=28, exp=2.5)
+    for k in range(5):   # le piastre di marmo orlate d'oro
+        x = 20 - k * 130; w = (300, 345, 340, 285, 195)[k]; h = (195, 225, 225, 200, 160)[k]
+        shell(p, MARMO, (x, 0, 10), (96, w, h), (-180, 180), (8, 88), thick=34, nu=26, nv=8)
+        tube(p, ORO, [V(x - 72, math.cos(a) * w * 0.98, 14 + math.sin(a) * h * 0.98) for a in np.linspace(0.1, PI - 0.1, 14)], 18, 18, 8, 20)
+    cyl(p, ORO, V(-190, 0, 200), V(-190, 0, 285), 150, 128, 24, 0.15)
+    ball(p, LUCEO, (-190, 0, 285), V(105, 105, 80), seg=20, ring=12)
+    for k in range(8):
+        a = 2 * PI * k / 8; d = V(math.cos(a), math.sin(a), 0); spike(p, ORO, V(-190, 0, 250) + d * 140, V(-190, 0, 330) + d * 235, 26)
+    return p
+
+
+def X_Testa():
+    p = Pezzo()
+    loft(p, MARMO, [V(-60, 0, 0), V(90, 0, 10), V(200, 0, 0), V(250, 0, -10)], [(85, 150), (105, 180), (75, 140), (40, 80)], ref=(0, 0, 1), seg=22, exp=2.6)
+    occhio(p, (150, 0, 95), 74, (0.65, 0, 0.75))
+    for sy in (-1, 1):
+        occhio(p, (165, sy * 120, 50), 42, (0.6, sy * 0.7, 0.4))
+        tube(p, ORO, [V(190, sy * 70, -30), V(320, sy * 110, -50), V(400, sy * 40, -90)], 48, 14, 10, 12)   # i cheliceri
+        spike(p, ORO, V(20, sy * 130, 80), V(-190, sy * 250, 280), 42)
+    return p
+
+
+def X_Braccio():
+    """Dalla spalla al polso (X 440)."""
+    p = Pezzo()
+    loft(p, ORO2, [V(-40, 0, 0), V(100, 0, 0), V(320, 0, 0), V(450, 0, 0)], [(80, 80), (108, 104), (92, 90), (74, 74)], ref=(0, 0, 1), seg=18)
+    shell(p, MARMO, (210, 0, 0), (215, 122, 122), (-180, 180), (15, 88), thick=30, nu=22, nv=8)
+    for x in (50, 370): cyl(p, ORO, V(x - 24, 0, 0), V(x + 24, 0, 0), 116, 116, 20, 0.2)
+    for k in range(3): spike(p, ORO, V(110 + k * 95, 0, 118), V(80 + k * 95, 0, 215), 26)
+    return p
+
+
+def X_Pinza():
+    """La chela, dal polso (0) alle punte (X 780): il dito fisso fuori (+Y), quello interno verso -Y."""
+    p = Pezzo()
+    loft(p, MARMO, [V(-50, 0, 0), V(80, 0, 0), V(260, 10, 0), V(400, 20, 0)], [(80, 90), (130, 175), (140, 205), (90, 165)], ref=(0, 0, 1), seg=22, exp=2.6)
+    tube(p, ORO, [V(-20, 120, 60), V(180, 190, 80), V(380, 190, 60)], 24, 22, 8, 12)
+    occhio(p, (190, 0, 128), 78)
+    for y0, y1, y2 in ((130, 215, 60), (-110, -195, -25)):
+        pts = spline([V(330, y0, 0), V(480, y1, 0), V(650, (y1 + y2) * 0.62, 0), V(790, y2, 0)], 14)
+        loft(p, ORO, pts, np.stack([np.interp(np.linspace(0, 1, 14), (0, 0.4, 1), (78, 62, 10)), np.interp(np.linspace(0, 1, 14), (0, 0.4, 1), (70, 52, 10))], 1), ref=(0, 0, 1), seg=14)
+        s = -1 if y0 > 0 else 1
+        for k in range(4): q = pts[4 + 2 * k]; spike(p, MARMO, q, q + V(20, s * 85, 0), 24)
+    return p
+
+
+def x_coda(i):
+    def fn():   # un segmento lungo 330, dal perno verso -X
+        p = Pezzo(); r = 128 - i * 11
+        loft(p, ORO2, [V(30, 0, 0), V(-60, 0, 0), V(-260, 0, 0), V(-345, 0, 0)], [(r * 0.6, r * 0.6), (r * 0.9, r * 0.9), (r * 0.9, r * 0.9), (r * 0.6, r * 0.6)], ref=(0, 0, 1), seg=18)
+        shell(p, MARMO, (-160, 0, 0), (150, r * 1.12, r * 1.12), (-180, 180), (-88, 88), thick=26, nu=24, nv=14)
+        for x in (-40, -280): cyl(p, ORO, V(x - 20, 0, 0), V(x + 20, 0, 0), r * 0.98, r * 0.98, 20, 0.2)
+        for sy in (-1, 1): spike(p, ORO, V(-130, sy * r * 0.5, r * 0.9), V(-200, sy * r * 0.8, r * 1.75), 24)
+        return p
+    return fn
+
+
+def X_Pungiglione():
+    """Dal perno verso -X; la punta piega verso +Z, che a coda arrotolata e' in giu'."""
+    p = Pezzo()
+    ball(p, LUCEO, (-140, 0, 0), V(150, 118, 118), seg=22, ring=14)
+    for k in range(4):   # la gabbia d'oro attorno alla luce
+        R = rot(0, 0, 45 + 90 * k); tube(p, ORO, [R @ V(10, 0, 60), R @ V(-140, 0, 138), R @ V(-290, 0, 60)], 22, 18, 8, 14)
+    tube(p, ORO, [V(-260, 0, 0), V(-400, 0, 15), V(-520, 0, 90), V(-570, 0, 200)], 72, 8, 14, 18)
+    return p
+
+
+def X_Femore():
+    p = Pezzo()
+    loft(p, MARMO, [V(-40, 0, 0), V(80, 0, 0), V(320, 0, 0), V(490, 0, 0)], [(62, 56), (88, 70), (66, 56), (50, 46)], ref=(0, 0, 1), seg=14)
+    for x in (30, 440): cyl(p, ORO, V(x - 18, 0, 0), V(x + 18, 0, 0), 76, 76, 16, 0.2)
+    spike(p, ORO, V(400, 0, 50), V(520, 0, 190), 30)
+    return p
+
+
+def X_Zampa():
+    p = Pezzo()
+    loft(p, ORO2, [V(-30, 0, 0), V(80, 0, 0), V(420, 0, 0), V(700, 0, 0)], [(50, 46), (62, 54), (44, 40), (28, 26)], ref=(0, 0, 1), seg=14)
+    loft(p, MARMO, [V(20, 0, 34), V(220, 0, 44), V(460, 0, 28)], [(24, 38), (30, 46), (14, 26)], ref=(0, 0, 1), seg=12)
+    cyl(p, ORO, V(470, 0, 0), V(505, 0, 0), 56, 56, 16, 0.2)
+    spike(p, ORO, V(660, 0, 0), V(820, 0, 0), 34)
+    return p
+
+
+# --- M8 il MILLEPIEDI D'OSSA (Ossario): vertebre, costole-zampe e carne viva. Stessa strada del verme
+OSSO = Mat((0.72, 0.65, 0.5), 0.65, 0.0, edge=(0.9, 0.85, 0.7), var=0.2)
+OSSO2 = Mat((0.42, 0.34, 0.24), 0.75, 0.0, var=0.25)
+VIVA = Mat((0.5, 0.05, 0.06), 0.3, 0.0, var=0.3)
+VENA = Mat((0.95, 0.12, 0.14), 0.3, 0.0, glow=0.45)
+SACCA = Mat((0.7, 1.0, 0.25), 0.25, 0.0, glow=0.85)
+
+
+def O_Testa():
+    """Un cranio lungo; la bocca si apre sotto (la mandibola a parte), la gola accesa di verde."""
+    p = Pezzo()
+    loft(p, OSSO, spline([V(-160, 0, 0), V(120, 0, 90), V(420, 0, 130), V(680, 0, 60), V(880, 0, -10)], 18), np.stack([np.interp(np.linspace(0, 1, 18), (0, 0.3, 0.6, 1), a) for a in ((330, 380, 250, 80), (340, 450, 300, 130))], 1), ref=(0, 0, 1), seg=32, exp=2.3)
+    ball(p, VIVA, (260, 0, -140), V(330, 270, 130), seg=22, ring=14)
+    ball(p, SACCA, (270, 0, -190), V(160, 180, 135), seg=22, ring=14)
+    for sy in (-1, 1):
+        ball(p, IB.M["pupilla"], (480, sy * 265, 200), V(120, 90, 105), seg=18, ring=12)     # le orbite, con dentro una fiammella
+        ball(p, SACCA, (520, sy * 300, 200), V(48, 40, 48), seg=12, ring=8)
+        for k in range(3): ball(p, IB.M["pupilla"], (250 - k * 130, sy * (375 - k * 15), 215 - k * 30), V(52, 36, 46), seg=12, ring=8)
+        tube(p, OSSO2, [V(560, sy * 260, 120), V(330, sy * 440, 60), V(60, sy * 470, 10)], 56, 40, 12, 16)   # lo zigomo
+        # le tenaglie ai lati
+        tube(p, OSSO, [V(180, sy * 430, -90), V(520, sy * 700, -140), V(880, sy * 620, -160), V(1090, sy * 260, -170)], 92, 16, 14, 24)
+        for k in range(4): spike(p, OSSO, V(620 + k * 105, sy * (690 - k * 75), -150), V(610 + k * 110, sy * (560 - k * 80), -160), 36)
+        for k in range(8): spike(p, DENTE, V(330 + k * 68, sy * (280 - k * 20), -60 + k * 2), V(345 + k * 68, sy * (268 - k * 20), -220 + k * 8), 34)
+        for k in range(3): spike(p, OSSO, V(40 - k * 60, sy * (170 + k * 110), 390 - k * 70), V(-420 - k * 60, sy * (300 + k * 210), 720 - k * 160), 78)
+    for k in range(5): spike(p, OSSO2, V(560 - k * 140, 0, 240 + (60 if 0 < k < 4 else 20)), V(440 - k * 150, 0, 430 + k * 45), 48)
+    return p
+
+
+def O_Mandibola():
+    p = Pezzo()
+    for sy in (-1, 1):
+        tube(p, OSSO, [V(-60, sy * 260, 20), V(220, sy * 270, -60), V(520, sy * 170, -40), V(740, sy * 30, 10)], 82, 54, 14, 18)
+        for k in range(6): spike(p, DENTE, V(230 + k * 88, sy * (255 - k * 38), 0), V(250 + k * 88, sy * (246 - k * 38), 165 - k * 5), 32)
+    loft(p, VIVA, [V(-20, 0, 0), V(250, 0, -40), V(600, 0, -20)], [(46, 230), (52, 220), (30, 70)], ref=(0, 0, 1), seg=20, exp=2.4)
+    for k in range(4): tube(p, VENA, [V(20 + k * 120, -170 + k * 22, 12), V(60 + k * 120, 0, 24), V(20 + k * 120, 170 - k * 22, 12)], 13, 13, 6, 8)
+    return p
+
+
+def O_Anello():
+    """Una vertebra di 6 m: il nucleo di carne, la schiena d'osso, tre paia di costole che sono zampe."""
+    p = Pezzo()
+    loft(p, VIVA, [V(-340, 0, 0), V(-200, 0, 0), V(150, 0, 0), V(330, 0, 0)], [(230, 230), (300, 300), (300, 300), (225, 225)], ref=(0, 0, 1), seg=28)
+    rng = np.random.RandomState(8)
+    for k in range(7):   # le vene che pulsano
+        a = 2 * PI * k / 7; tube(p, VENA, [V(x, math.cos(a + rng.uniform(-0.2, 0.2)) * r, math.sin(a + rng.uniform(-0.2, 0.2)) * r) for x, r in ((-300, 262), (-100, 306), (120, 306), (300, 250))], 20, 16, 8, 16)
+    loft(p, OSSO, [V(-290, 0, 270), V(-60, 0, 330), V(200, 0, 330), V(310, 0, 270)], [(70, 170), (100, 250), (95, 240), (60, 150)], ref=(0, 0, 1), seg=20, exp=2.4)
+    loft(p, OSSO, [V(140, 0, 380), V(-60, 0, 560), V(-330, 0, 720)], [(150, 48), (100, 40), (24, 14)], ref=V(1, 0, 0.6), seg=14, exp=2.6)
+    for sy in (-1, 1):
+        for x in (190, -10, -210):
+            pts = [V(x, sy * 150, 330), V(x - 10, sy * 440, 210), V(x - 30, sy * 500, -90), V(x - 60, sy * 330, -380)]
+            tube(p, OSSO, pts, 60, 30, 12, 20)
+            spike(p, OSSO2, V(x - 58, sy * 340, -365), V(x - 20, sy * 480, -640), 44)
+        spike(p, OSSO, V(40, sy * 230, 340), V(-190, sy * 420, 560), 46)
+    ball(p, SACCA, (0, 0, -290), V(150, 105, 70), seg=16, ring=10)        # le uova sotto la pancia
+    return p
+
+
+def O_Coda():
+    p = Pezzo()
+    loft(p, VIVA, [V(320, 0, 0), V(80, 0, 0), V(-400, 0, 0), V(-760, 0, 0)], [(225, 225), (270, 270), (170, 170), (50, 50)], ref=(0, 0, 1), seg=24)
+    for k in range(6):
+        x = 210 - k * 170; r = 300 - k * 38
+        loft(p, OSSO, [V(x + 80, 0, r * 0.75), V(x, 0, r), V(x - 90, 0, r * 0.75)], [(34, r * 0.5), (56, r * 0.72), (28, r * 0.45)], ref=(0, 0, 1), seg=14, exp=2.6)
+        spike(p, OSSO, V(x, 0, r), V(x - 160, 0, r + 230 - k * 18), 44)
+        for sy in (-1, 1): tube(p, OSSO, [V(x, sy * r * 0.4, r * 0.9), V(x - 20, sy * r * 1.35, r * 0.3), V(x - 50, sy * r * 1.2, -r * 0.9)], 42, 14, 10, 14)
+    for sy in (-1, 1): tube(p, OSSO, [V(-690, sy * 30, 0), V(-960, sy * 300, 60), V(-1330, sy * 210, 40)], 70, 10, 12, 18)
+    return p
+
+
+C.GR.update({"M0": 34.0, "M3": 34.0, "M8": 50.0})
+C.DENTRO.update({"M0": ((0.12, 0.1, 0.1), 0.05), "M3": ((0.9, 0.6, 0.2), 0.25), "M8": ((0.5, 0.05, 0.06), 0.05)})
+C.PEZZI["M0"] = {"Torace": (H_Torace, [((450, 0, -60), 125)]), "Ventre": (H_Ventre, ()), "Testa": (H_Testa, [((440, 0, 134), 82)]), "Mandibola": (H_Mandibola, ()),
+                 "Coscia": (H_Coscia, ()), "Zampa": (H_Zampa, ()), **{"Coda%d" % (i + 1): (h_coda(i), ()) for i in range(4)}}
+C.PEZZI["M3"] = {"Torace": (X_Torace, ()), "Ventre": (X_Ventre, [((-190, 0, 300), 105)]), "Testa": (X_Testa, ()), "Braccio": (X_Braccio, ()), "Pinza": (X_Pinza, ()),
+                 "Femore": (X_Femore, ()), "Zampa": (X_Zampa, ()), "Pungiglione": (X_Pungiglione, [((-140, 0, 0), 135)]), **{"Coda%d" % (i + 1): (x_coda(i), ()) for i in range(5)}}
+C.PEZZI["M8"] = {"Testa": (O_Testa, [((280, 0, -210), 170)]), "Mandibola": (O_Mandibola, ()), "Anello": (O_Anello, ()), "Coda": (O_Coda, ())}
+
+
+def ossa(H, F, A, B, piega):
+    """Due ossa da H a F: gli assi (X lungo l'osso, Z verso la piega)."""
+    D = F - H; L = min(np.linalg.norm(D), (A + B) * 0.998); D = unit(D); N = unit(V(*piega) - D * np.dot(V(*piega), D))
+    c = (A * A + L * L - B * B) / (2 * A * L); X = D * c + N * math.sqrt(max(0, 1 - c * c)); k = H + X * A; X2 = unit(F - k)
+    def base(X, Zv):
+        Z = unit(V(*Zv) - X * np.dot(V(*Zv), X)); return np.stack([X, np.cross(Z, X), Z], 1)
+    return k, X, X2, base
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
-    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M2", "M4", "M5", "M6", "M7", "M9"]
+    modo, cart, sc = a[0], os.path.abspath(a[1]), a[2:] or ["M1", "M2", "M4", "M5", "M6", "M7", "M9", "M0", "M3", "M8"]
     clear(); os.makedirs(cart, exist_ok=True)
     mat = IB.mat_foto()
     for f in sc:
@@ -699,7 +1008,7 @@ def main():
             F = np.diag([1.0, -1.0, 1.0]); X = F @ R @ F @ np.diag([1, -1 if mir else 1, 1])
             Mx = np.eye(4); Mx[:3, :3] = X; Mx[:3, 3] = V(*at) * V(0.01, -0.01, 0.01)
             o.matrix_world = Matrix(Mx.tolist())
-        if f in ("M1", "M9"):
+        if f in ("M1", "M9", "M8"):
             # in piedi: un arco che esce dalla sabbia
             pts = spline([V(-900, 0, -500), V(-700, 0, 900), V(-300, 0, 2100), V(700, 0, 2700)], 60)
             L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
@@ -707,7 +1016,7 @@ def main():
                 q = V(*[np.interp(s, L, pts[:, i]) for i in range(3)]); d = unit(V(*[np.interp(min(s + 40, L[-1]), L, pts[:, i]) - np.interp(min(s + 40, L[-1]) - 80, L, pts[:, i]) for i in range(3)]))
                 return q, rot(math.degrees(math.asin(d[2])), math.degrees(math.atan2(d[1], d[0])), 0)
             q, R = at(L[-1]); m("Testa", q, R)
-            if f == "M9": m("Mandibola", q + R @ V(150, 0, -260), R @ rot(-34, 0, 0))
+            if f != "M1": m("Mandibola", q + R @ V(150, 0, -260), R @ rot(-34, 0, 0))
             else:
               for k in range(4):
                 Rk = R @ rot(0, 0, 90 * k + 45); m("Petalo", q + Rk @ V(430, 0, 430), Rk @ rot(38, 0, 0))
@@ -727,6 +1036,24 @@ def main():
             for sy in (-1, 1):
                 r = rot(0, 0, -sy * 18); h = V(180, sy * 230, 60); m("Ala1", h, r, sy < 0); m("Ala2", h + r @ V(-20, sy * 780, 0), rot(0, 0, sy * 8), sy < 0)
             see, dist = (-250, 0, 0), 6400
+        elif f == "M0":
+            H = 560; m("Torace", (0, 0, H)); m("Ventre", (-330, 0, H)); hd = rot(-6, 0, 0); m("Testa", (400, 0, H + 30), hd); m("Mandibola", V(400, 0, H + 30) + hd @ V(70, 0, -75), hd @ rot(-22, 0, 0))
+            q = V(-1110, 0, H - 10)
+            for i in range(4): r = rot(-14 + 12 * i, 10 + 9 * i, 0); m("Coda%d" % (i + 1), q, r); q = q + r @ V(-430, 0, 0)
+            for x, fx, pz_ in ((230, 330, -1), (-640, -700, 1)):
+                for sy in (-1, 1):
+                    h = V(x, sy * 215, H - 20); k, X, X2, base = ossa(h, V(fx, sy * 270, 0), 320, 395, (pz_, 0, 0.1)); m("Coscia", h, base(X, (1, 0, 0)), sy < 0); m("Zampa", k, base(X2, (1, 0, 0)), sy < 0)
+            see, dist = (-350, 0, 450), 5400
+        elif f == "M3":
+            H = 420; m("Torace", (0, 0, H)); m("Ventre", (-300, 0, H + 10)); m("Testa", (390, 0, H + 10))
+            q = V(-300 - 560, 0, H + 50)
+            for i, a in enumerate((-35, -65, -95, -125, -150)): r = rot(a, 0, 0); m("Coda%d" % (i + 1), q, r); q = q + r @ V(-330, 0, 0)
+            m("Pungiglione", q, rot(-172, 0, 0))
+            for sy in (-1, 1):
+                h = V(290, sy * 230, H); r = rot(6, sy * 42, 0); m("Braccio", h, r, sy < 0); m("Pinza", h + r @ V(440, 0, 0), rot(-6, -sy * 12, 0), sy < 0)
+                for x, fx in ((170, 560), (20, 160), (-130, -300), (-260, -760)):
+                    h = V(x, sy * 250, H - 30); k, X, X2, base = ossa(h, V(fx, sy * 1080, 0), 480, 820, (0, sy * 0.25, 1)); m("Femore", h, base(X, (0, 0, 1)), sy < 0); m("Zampa", k, base(X2, (0, sy, 0.3)), sy < 0)
+            see, dist = (-150, 0, 600), 5600
         elif f == "M5":
             H = 430; m("Torace", (0, 0, H)); m("Addome", (-290, 0, H + 30), rot(-8, 0, 0)); m("Testa", (330, 0, H + 40), rot(-6, 0, 0))
             for sy in (-1, 1):
