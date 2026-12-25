@@ -117,6 +117,8 @@ public:
 
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
+	/** (prova) un buco a cubi nel guscio, senza danno. */
+	void DebugHole(const FVector& At, float Radius);
 	/** (Claude di Simo) per le prove: dove sta il pezzo grosso, se e' in aria. */
 	UPrimitiveComponent* DebugTorso() const { return GetPartMesh(Torso); }
 	UPrimitiveComponent* DebugHead() const { return GetPartMesh(Head); }

@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) I pezzi dei mega robot: vedi Terra/EyeRobotParts.h.
 #include "Terra/EyeRobotParts.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -107,6 +108,7 @@ namespace EyeRobot
 		const FVector Ctr = P.Parent ? P.Parent->GetComponentLocation() : W;
 		P.C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		P.C->SetCustomPrimitiveDataFloat(3, 0.6f);   // bruciato
+		EyeCarve::Hit(P.C, W + FMath::VRand() * R * 0.45f, R * 0.3f);   // (Claude di Manu) strappato: si vedono i cubi dentro
 		P.bFalling = true;
 		P.FallT = 0.f;
 		P.Vel = (W - Ctr).GetSafeNormal2D() * FMath::FRandRange(300.f, 900.f) + FVector(0.f, 0.f, FMath::FRandRange(200.f, 700.f));
@@ -133,6 +135,7 @@ namespace EyeRobot
 		{
 			if (!P.C || !P.bGone) { continue; }
 			P.bGone = false; P.bFalling = false; P.HP = P.MaxHP;
+			EyeCarve::Heal(P.C);
 			P.C->AttachToComponent(P.Parent, FAttachmentTransformRules::KeepRelativeTransform);
 			P.C->SetRelativeLocationAndRotation(P.Loc, P.Rot);
 			P.C->SetRelativeScale3D(P.Scale);

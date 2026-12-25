@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) Caccia, navi da sbarco e capsule delle fazioni: vedi Terra/EyeSkyCraft.h.
 #include "Terra/EyeSkyCraft.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSurvivor.h"
@@ -93,6 +94,7 @@ namespace EyeSkyCraft
 	int32 Hit(EyeRobot::FSet& S, UEyeBlockMesh* M, const FVector& At, float Radius, const FVector& Carrier, float Damage)
 	{
 		if (!S.Parts.Num()) { return 0; }
+		for (EyeRobot::FPart& P : S.Parts) { if (!P.bGone) { EyeCarve::Hit(P.C, At, FMath::Clamp(Radius * 0.35f, 20.f, 400.f)); } }   // (Claude di Manu) i buchi a cubi
 		const uint32 Was = EyeRobot::GoneMask(S);
 		const int32 N = EyeRobot::Hit(S, At, Radius * 0.5f, Damage > 0.f ? Damage : (Radius >= 500.f ? 3.f : 1.f));
 		const uint32 Now = EyeRobot::GoneMask(S);

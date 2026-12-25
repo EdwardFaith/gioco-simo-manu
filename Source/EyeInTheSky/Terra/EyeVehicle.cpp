@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeMotion.h"
@@ -52,6 +53,7 @@ AEyeVehicle* AEyeVehicle::Spawn(UWorld* World, EEyeVehicleKind InKind, const FVe
 	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Ground, FRotator(0.f, InYaw, 0.f), SP);
 	if (!V) { return nullptr; }
 	V->Kind = InKind;
+	if (const AEyeSurvivor* Me = EyeNet::LocalSurvivor(World)) { V->MechFaction = (uint8)FMath::Clamp((int32)Me->GetFaction(), 0, 2); }   // il modello di casa (arriva a tutti con la rete)
 	V->Pos = Ground;
 	V->Yaw = InYaw;
 	V->Build();
@@ -566,7 +568,10 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	// oltre il mondo caricato non c'e' la strada: un veicolo laggiu' sembrerebbe sospeso nel vuoto
 	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
 	const bool bShow = !VW || VW->IsShownAt(GetActorLocation()) || (IsGunship() && HasDriver());   // (Claude di Simo) la cannoniera in volo si vede anche lontano
+	if (bEaten) { SetActorHiddenInGame(true); return; }
 	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
+	// (Claude di Manu) un attimo dopo: se e' di un esercito il suo modello l'ha gia' messo PaintArmy
+	if (bBuilt && LookWait >= 0.f && (LookWait += Dt) > (HasAuthority() ? 0.6f : 1.5f)) { LookWait = -1.f; if (!bArmyPainted) { BuildCivilLook(); } }
 	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
 	if (EyeNet::IsNet(this))
 	{
@@ -1033,7 +1038,7 @@ void AEyeVehicle::Settle(float Dt)
 	{
 		const bool bTurretSeat = (Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech) && Turret;
 		const USceneComponent* Frame = bTurretSeat ? Turret.Get() : Body.Get();
-		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, 118.f) : (Kind == EEyeVehicleKind::Mech ? FVector(125.f, 0.f, 270.f) : Seat);   // (Claude di Simo) il gundam: gli occhi della testa (da fuori: ChaseEye)
+		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, Robot.Parts.Num() > 0 ? 168.f : 118.f) : (Kind == EEyeVehicleKind::Mech ? FVector(125.f, 0.f, 270.f) : Seat);   // (Claude di Simo) il gundam: gli occhi della testa (da fuori: ChaseEye)
 		const FVector Eye = Frame->GetComponentTransform().TransformPosition(SeatLocal);
 		P->Teleport(Eye - FVector(0.f, 0.f, P->GetEyeHeight()));
 	}
@@ -1138,9 +1143,16 @@ bool AEyeVehicle::bPassing = false;
 
 float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
 {
-	if (bWrecked || Damage <= 0.f || DamageCauser == this) { return 0.f; }
+	if (Damage <= 0.f || DamageCauser == this) { return 0.f; }
 	// la vita del veicolo la tiene chi ospita
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
+	if (bWrecked)
+	{
+		// (Claude di Manu) il relitto si puo' ancora sparare: si consuma cubo per cubo
+		if (Event.IsOfType(FPointDamageEvent::ClassID)) { Carve(static_cast<const FPointDamageEvent&>(Event).HitInfo.ImpactPoint, FMath::Clamp(Damage * 0.7f, 14.f, 110.f)); }
+		else if (Event.IsOfType(FRadialDamageEvent::ClassID)) { Carve(static_cast<const FRadialDamageEvent&>(Event).Origin, FMath::Clamp(Damage * 1.2f, 40.f, 160.f)); }
+		return 0.f;
+	}
 	// (Claude di Simo) i danni per tipo: sulla corazza le pallottole rimbalzano, razzi, scosse e acido mordono (jeep e auto: lamiera)
 	if (EyeImpact::Now().Hit != EyeImpact::None)
 	{
@@ -1166,7 +1178,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, Dir, FMath::Clamp(FMath::RoundToInt(Damage / 6.f), 4, 24), FLinearColor(1.f, 0.75f, 0.35f), 700.f); }
 	// i blocchi della carrozzeria saltano dove colpisci
-	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
+	if (Event.IsOfType(FPointDamageEvent::ClassID) || Event.IsOfType(FRadialDamageEvent::ClassID)) { EyeBlocks::BlastActor(this, At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); Carve(At, FMath::Clamp(Damage * 0.5f, 9.f, 70.f)); }
 	if (Robot.Parts.Num() > 0) { EyeRobot::Hit(Robot, At, Event.IsOfType(FRadialDamageEvent::ClassID) ? 400.f : 120.f, Damage / 40.f); }   // (Claude di Simo) ali, anelli, zampe, armi
 	if (Kind == EEyeVehicleKind::Mech)   // (Claude di Simo) col poco di vita gli saltano il braccio sinistro e poi la testa
 	{
@@ -1461,8 +1473,43 @@ void AEyeVehicle::CannonFX(const FVector& Muzzle)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::VehicleShot(Kind == EEyeVehicleKind::Mech ? TEXT("vei_gundam") : TEXT("vei_carro"), EyeTeam::IsFaction(ArmyTeam) ? (int32)ArmyTeam - (int32)EyeTeam::FactionFirst : (int32)MechFaction), Muzzle, 1.f, 1.f, 30000.f); }
 }
 
+void AEyeVehicle::Carve(const FVector& At, float Radius)
+{
+	if (At.IsNearlyZero()) { return; }
+	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Carve(GetActorTransform().InverseTransformPosition(At), Radius); return; }
+	Multicast_Carve_Implementation(GetActorTransform().InverseTransformPosition(At), Radius);
+}
+
+void AEyeVehicle::Multicast_Carve_Implementation(FVector_NetQuantize10 Local, float Radius)
+{
+	const FVector At = GetActorTransform().TransformPosition(Local);
+	if (!EyeCarve::HitActor(this, At, Radius, bWrecked) || !bWrecked) { return; }
+	EyeBlocks::BlastActor(this, At, Radius);
+	// consumato quasi tutto: quel che resta si sbriciola e non blocca piu' nessuno
+	TInlineComponentArray<UStaticMeshComponent*> All(this);
+	float Left = 0.f, Was = 0.f;
+	for (UStaticMeshComponent* C : All)
+	{
+		if (!C->GetStaticMesh() || !C->GetStaticMesh()->GetPathName().StartsWith(TEXT("/Game/Modelli"))) { continue; }
+		const float V = C->Bounds.BoxExtent.X * C->Bounds.BoxExtent.Y * C->Bounds.BoxExtent.Z;
+		Was += V;
+		if (C->IsVisible()) { Left += V * (1.f - EyeCarve::Eaten(C)); }
+	}
+	if (Was <= 0.f || Left > Was * 0.3f || IsHidden()) { return; }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Pos + FVector(0, 0, 90.f), FLinearColor(0.07f, 0.06f, 0.055f), 34, FVector(0, 0, 320.f), 650.f, 20.f); }
+	bEaten = true;
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+	if (HasAuthority()) { SetLifeSpan(3.f); }
+}
+
 void AEyeVehicle::WreckLook()
 {
+	// l'esplosione apre la carrozzeria: tre squarci, uguali per tutti (il caso viene dal posto)
+	{
+		FRandomStream Rnd(FMath::RoundToInt(Pos.X / 500.f) * 31 + FMath::RoundToInt(Pos.Y / 500.f));
+		for (int32 i = 0; i < 3; ++i) { EyeCarve::HitActor(this, GetActorTransform().TransformPosition(FVector(Rnd.FRandRange(-0.7f, 0.7f) * HalfLen, (i & 1 ? 1.f : -1.f) * HalfWid * 0.8f, Rnd.FRandRange(60.f, 190.f))), Rnd.FRandRange(45.f, 75.f)); }
+	}
 	// tutto nero e bruciato, le luci spente
 	TArray<UStaticMeshComponent*> Ms;
 	GetComponents<UStaticMeshComponent>(Ms);
@@ -1857,6 +1904,7 @@ void AEyeVehicle::BuildFactionLook(int32 F)
 {
 	using EyeRobot::EAnim;
 	if (Robot.Parts.Num() > 0 || (Kind != EEyeVehicleKind::Tank && Kind != EEyeVehicleKind::Jeep) || !Body) { return; }
+	LookWait = -1.f;
 	const TCHAR* FN = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : TEXT("R"));
 	USceneComponent* Gun = nullptr;
 	if (Turret)
@@ -1877,6 +1925,7 @@ void AEyeVehicle::BuildFactionLook(int32 F)
 		P->SetCastShadow(false);
 		if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); }
 	}
+	if (Kind == EEyeVehicleKind::Jeep) { SmoothWheels(); }
 	auto Core = [this, FN](USceneComponent* Par, const TCHAR* N, float S, EAnim An = EAnim::None, float Sp = 1.f)
 	{
 		EyeRobot::Add(Robot, this, Par, *FString::Printf(TEXT("CAR_%s_%s"), FN, N), FVector::ZeroVector, FRotator::ZeroRotator, S, 1e9f, An, Sp);
@@ -1925,6 +1974,58 @@ void AEyeVehicle::BuildFactionLook(int32 F)
 			}
 		}
 	}
+}
+
+// (Claude di Manu) le ruote col modello (Tools/veicoli_blender.py Ruota): i cubetti sotto si nascondono
+void AEyeVehicle::SmoothWheels()
+{
+	if (SteerWheel)
+	{
+		TArray<USceneComponent*> Old;
+		SteerWheel->GetChildrenComponents(true, Old);
+		if (EyeRobot::Add(Robot, this, SteerWheel, TEXT("CAR_C_Volante"), FVector::ZeroVector, FRotator::ZeroRotator, 1.f, 1e9f) >= 0)
+		{
+			for (USceneComponent* K : Old) { if (UPrimitiveComponent* P = Cast<UPrimitiveComponent>(K)) { P->SetVisibility(false); P->SetCastShadow(false); if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); } } }
+		}
+	}
+	for (const FWheel& W : Wheels)
+	{
+		if (!W.Spin) { continue; }
+		TArray<USceneComponent*> Kids;
+		W.Spin->GetChildrenComponents(true, Kids);
+		if (EyeRobot::Add(Robot, this, W.Spin, TEXT("CAR_C_Ruota"), FVector::ZeroVector, FRotator::ZeroRotator, W.Radius / 38.f, 1e9f) < 0) { continue; }
+		for (USceneComponent* K : Kids)
+		{
+			UPrimitiveComponent* P = Cast<UPrimitiveComponent>(K);
+			if (!P) { continue; }
+			P->SetVisibility(false); P->SetCastShadow(false);
+			if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); }
+		}
+	}
+}
+
+void AEyeVehicle::BuildCivilLook()
+{
+	if (Robot.Parts.Num() > 0 || !Body || bWrecked) { return; }
+	// la fazione si sceglie dopo che i mezzi di casa sono gia' li': vale quella di adesso
+	if (HasAuthority()) { if (const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { MechFaction = (uint8)FMath::Clamp((int32)Me->GetFaction(), 0, 2); } }
+	if (Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Jeep) { BuildFactionLook(MechFaction); return; }
+	if (Kind != EEyeVehicleKind::Sedan) { return; }
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	const int32 I = EyeRobot::Add(Robot, this, Body, TEXT("CAR_C_Auto"), FVector::ZeroVector, FRotator::ZeroRotator, 1.f, 1e9f);
+	if (I < 0) { return; }
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (P->GetAttachParent() != Body || P->ComponentHasTag(TEXT("EyeNoBlock"))) { continue; }   // i fari e il volante restano
+		P->SetVisibility(false); P->SetCastShadow(false);
+		if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); }
+	}
+	static const FLinearColor Paints[] = { FLinearColor(0.42f, 0.03f, 0.025f), FLinearColor(0.07f, 0.16f, 0.3f), FLinearColor(0.55f, 0.5f, 0.4f), FLinearColor(0.05f, 0.14f, 0.08f), FLinearColor(0.04f, 0.04f, 0.045f) };
+	const FVector At = HasAuthority() ? Pos : FVector(Net.Pos);
+	const FLinearColor C = Paints[FMath::Abs(FMath::RoundToInt(At.X / 100.f) * 7 + FMath::RoundToInt(At.Y / 100.f)) % 5];
+	Robot.Parts[I].C->SetCustomPrimitiveDataVector3(0, FVector(C.R, C.G, C.B));
+	SmoothWheels();
 }
 
 void AEyeVehicle::TickLook(float Dt)

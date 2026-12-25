@@ -14,6 +14,7 @@
 // gli tolgono vita (BlastLook); finita la vita, o rotto il blocco dello scafo che lo tiene, SALTA: si stacca, cade fumando
 // e scoppia a terra. Tornano interi quando la nave si posa in un altro posto o si rifa'.
 
+#include "Core/EyeCarve.h"
 #include "Terra/EyeTerraBase.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeWingShip.h"
@@ -350,6 +351,7 @@ void AEyeTerraBase::HitLook(int32 i, float Damage, const FVector& At)
 	P.HP -= Damage;
 	P.Flash = 1.f;
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, (At - GetShipCenter()).GetSafeNormal(), 6, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
+	if (LookParts.IsValidIndex(P.Comp)) { EyeCarve::Hit(Cast<UStaticMeshComponent>(LookParts[P.Comp].Get()), At, FMath::Clamp(Damage * 1.5f, 40.f, 300.f)); }   // (Claude di Manu) si vedono i cubi dentro
 	if (P.HP <= 0.f) { BreakLook(i, true); }
 }
 

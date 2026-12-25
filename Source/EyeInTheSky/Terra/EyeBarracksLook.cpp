@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) Il modello delle caserme: vedi Terra/EyeBarracksLook.h.
 #include "Terra/EyeBarracksLook.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSkyCraft.h"
 #include "Terra/EyeTerraFX.h"
@@ -51,6 +52,7 @@ void FEyeBarracksLook::Spark(EWhat What, const FVector& At, float Damage)
 	EyeRobot::FSet& S = Set[What];
 	EyeRobot::Hit(S, At, 60.f, 0.f);   // solo il lampo: la vita la decide chi ospita
 	if (!S.Parts.Num() || !S.Parts[0].C) { return; }
+	for (EyeRobot::FPart& P : S.Parts) { if (!P.bGone) { EyeCarve::Hit(P.C, At, FMath::Clamp(Damage * 0.5f, 12.f, 90.f)); } }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(S.Parts[0].C))
 	{
 		const FLinearColor C = Style[What] == 1 ? FLinearColor(0.6f, 0.57f, 0.5f) : (Style[What] == 2 ? FLinearColor(0.06f, 0.14f, 0.04f) : FLinearColor(0.12f, 0.04f, 0.04f));

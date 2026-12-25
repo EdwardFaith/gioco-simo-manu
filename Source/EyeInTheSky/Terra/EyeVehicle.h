@@ -170,6 +170,11 @@ private:
 	friend void ::EyeRobotTest(UObject*, AEyeSurvivor*, float);
 	friend void ::EyeCarTest(UObject*, AEyeSurvivor*, float);
 	void BuildRobotParts();
+	/** (Claude di Manu) anche i mezzi di nessun esercito hanno il modello realistico: l'auto della gente, la jeep e il carro della fazione. */
+	void BuildCivilLook();
+	void SmoothWheels();
+	float LookWait = 0.f;
+	bool bEaten = false;   // il relitto consumato del tutto: non si vede piu'
 	void BuildFactionLook(int32 F);   // (Claude di Simo) carro e jeep della fazione (Tools/veicoli_blender.py)
 	void TickLook(float Dt);
 	USceneComponent* MechLeg[2] = { nullptr, nullptr };
@@ -216,6 +221,9 @@ private:
 	void SendNet(float Dt);
 	void FollowNet(float Dt);
 	void WreckLook();
+	/** (Claude di Manu) i buchi a cubi nel guscio (Core/EyeCarve.h): chi ospita li dice a tutti. Un relitto si consuma fino a sparire. */
+	void Carve(const FVector& At, float Radius);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Carve(FVector_NetQuantize10 Local, float Radius);
 	void CannonFX(const FVector& Muzzle);
 	float NetClock = 0.f;
 	uint8 SeenShots = 0;

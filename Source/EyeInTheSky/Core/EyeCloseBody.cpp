@@ -10,9 +10,7 @@ namespace EyeAssets
 		static TMap<FName, TWeakObjectPtr<UStaticMesh>> Cache;
 		const FName Key(Name);
 		if (const auto* Found = Cache.Find(Key)) { if (Found->IsValid()) { return Found->Get(); } }
-		static const bool bTrue = FParse::Param(FCommandLine::Get(), TEXT("EyeVeri"));   // (Claude di Manu) vedi EyeBodies.cpp
-		UStaticMesh* Mesh = bTrue ? LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Lisci/SM_%s.SM_%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
-		if (!Mesh) { Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name)); }
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
 		Cache.Add(Key, Mesh);
 		return Mesh;
 	}

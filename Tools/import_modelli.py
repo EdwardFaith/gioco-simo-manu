@@ -50,7 +50,7 @@ def importa(cartella, mat):
         try: sm.set_editor_property("light_map_resolution", 4)
         except Exception: pass
         eal.save_asset(path, False)
-        unreal.log_warning("MODELLI: %s (%d LOD)" % (nome, sm.get_num_lods()))
+        unreal.log_warning("MODELLI: %s, %d LOD, %s triangoli" % (nome, sm.get_num_lods(), [sm.get_num_triangles(l) for l in range(sm.get_num_lods())]))
 
 
 arg = [a for a in sys.argv[1:] if not a.startswith("-")]

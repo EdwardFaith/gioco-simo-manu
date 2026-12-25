@@ -240,6 +240,8 @@ private:
 	FVector Route(const FUnit& U, const FVector& To) const;
 	bool Walled(const FVector& P, float FeetZ) const;
 	void StepUnit(FUnit& U, float Dt);
+	/** (Claude di Manu) nessuno entra dentro a nessuno (Terra/EyeHordeApart.cpp). */
+	void KeepApart(float Dt);
 
 	// --- server ---
 	void ServerTick(float Dt);

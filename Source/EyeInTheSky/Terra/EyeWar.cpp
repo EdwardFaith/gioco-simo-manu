@@ -156,6 +156,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bLuce && Me) { extern void EyeLuceTest(UObject*, AEyeSurvivor*, float); EyeLuceTest(this, Me, Dt); }
 	static const bool bPasso = FParse::Param(FCommandLine::Get(), TEXT("EyePassoTest"));
 	if (bPasso && Me) { extern void EyePassoTest(UObject*, AEyeSurvivor*, float); EyePassoTest(this, Me, Dt); }
+	static const bool bHoles = FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiTest"));
+	if (bHoles && Me) { extern void EyeBuchiTest(UObject*, AEyeSurvivor*, float); EyeBuchiTest(this, Me, Dt); }
 	if (bBodyTest && Me) { extern void EyeBodiesTest(UObject*, AEyeSurvivor*, float); EyeBodiesTest(this, Me, Dt); }
 	static const bool bGiro = FParse::Param(FCommandLine::Get(), TEXT("EyeGiroTest"));   // (Claude di Manu) si atterra e si gira a piedi un incrociatore
 	if (bGiro && Me) { extern void EyeCruiserTour(UObject*, AEyeSurvivor*, float); EyeCruiserTour(this, Me, Dt); }

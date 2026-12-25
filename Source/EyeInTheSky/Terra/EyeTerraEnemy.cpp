@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeImpact.h"
 #include "Core/EyePose.h"
 #include "Terra/EyeConquest.h"
@@ -692,6 +693,8 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 	for (USceneComponent* Ch : P.Pivot->GetAttachChildren())
 	{
 		if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->Blast(Point, FMath::Clamp(D * (bExplosive ? 0.25f : 0.12f), 4.f, 16.f), false); }
+		// (Claude di Manu) anche il guscio realistico si apre: sotto ci sono i cubi (Core/EyeCarve.h); un corpo morto si consuma tutto
+		else if (UStaticMeshComponent* Shell = Cast<UStaticMeshComponent>(Ch)) { EyeCarve::Hit(Shell, Point, FMath::Clamp(D * (bExplosive ? 0.25f : 0.12f), 3.5f, 14.f), bDead); }
 	}
 	BleedFX(Point, Dir, FMath::Clamp((int32)(D / 6.f), 4, 22));
 	if (UEyeSfx* S = UEyeSfx::Get(this))
@@ -3345,6 +3348,12 @@ void AEyeTerraEnemy::ThinkSeraph(float Dt, AEyeSurvivor* Player)
 	}
 }
 
+void AEyeTerraEnemy::DebugHole(const FVector& At, float Radius)
+{
+	const int32 N = EyeCarve::HitActor(this, At, Radius);
+	UE_LOG(LogTemp, Display, TEXT("EyeBuchi: soldato, pezzi presi %d"), N);
+}
+
 void AEyeTerraEnemy::ThinkWheel(float Dt, AEyeSurvivor* Player)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -3661,7 +3670,7 @@ UStaticMeshComponent* AEyeTerraEnemy::ModelOn(int32 PartIdx, const TCHAR* Name, 
 void AEyeTerraEnemy::ApplyModelBody()
 {
 	if (Kind == EEyeEnemyKind::Spider) { ApplySpiderModel(); return; }
-	if (!IsHuman() || !EyeTeam::IsFaction(Team) || Torso == INDEX_NONE) { return; }
+	if (!IsHuman() || Torso == INDEX_NONE) { return; }
 	static const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("EyeNoModelBody"));
 	if (bNoModels || !LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto"))) { return; }
 	// via quelli vecchi (MakeSoldier dopo BeginPlay rifa tutto)
@@ -3680,7 +3689,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 		if (!P.Pivot) { continue; }
 		for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); EyeBlocks::Sleep(B); } }
 	}
-	const int32 F = GetSoldierFaction();
+	const int32 F = EyeTeam::IsFaction(Team) ? GetSoldierFaction() : 3;   // (Claude di Manu) 3: predoni e gente, anche loro col corpo vero
 	const bool bBig = Kind == EEyeEnemyKind::Brute;
 	int32 ArmIdx[2] = { INDEX_NONE, INDEX_NONE }, ForeIdx[2] = { INDEX_NONE, INDEX_NONE }, LegIdx[2] = { INDEX_NONE, INDEX_NONE }, ShinIdx[2] = { INDEX_NONE, INDEX_NONE };
 	for (int32 i = 0; i < Parts.Num(); ++i)
@@ -3743,6 +3752,25 @@ void AEyeTerraEnemy::ApplyModelBody()
 			ModelOn(Weapon, TEXT("V_Braccia"), FVector(-22.f, -12.f, -24.f));
 			ModelOn(Weapon, bMarksman ? TEXT("AV_Cecchino") : GunsN[2][bBig ? 1 : 0], FVector(14.f, -7.f, -40.f));
 		}
+	}
+	else if (F == 3)
+	{
+		// I PREDONI (corazza e casco) e LA GENTE (tre facce, due vestiti): gli stessi pezzi della folla e degli abitanti
+		const bool bCivil = Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader;
+		static const TCHAR* Faces[3] = { TEXT("PC_TestaA"), TEXT("PC_TestaB"), TEXT("PC_TestaC") };
+		const uint32 Who = GetUniqueID();
+		ModelOn(Torso, bCivil ? (Who % 2 ? TEXT("PC_Busto") : TEXT("PC_Busto2")) : TEXT("P_Busto"), FVector::ZeroVector);
+		if (Head != INDEX_NONE) { ModelOn(Head, bCivil ? Faces[Who % 3] : TEXT("P_Testa"), FVector(-1.3f, 0.f, -1.2f)); }
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float S = i == 0 ? -1.f : 1.f;
+			const FString C = bCivil ? TEXT("PC_") : TEXT("P_"), L = i == 0 ? TEXT("S") : TEXT("");
+			ModelOn(ArmIdx[i], *(C + TEXT("Braccio") + L), FVector(-2.2f, -S * 1.7f, -3.9f), FRotator(0.f, 0.f, S * 7.f));
+			ModelOn(ForeIdx[i], *(C + TEXT("Avambraccio") + L), FVector(-2.2f, -S * 1.7f + S * 3.4f, -1.6f));
+			ModelOn(LegIdx[i], *(FString(TEXT("P_Coscia")) + L), FVector(2.7f, S * 1.1f, 5.6f));
+			ModelOn(ShinIdx[i], *(FString(TEXT("P_Stinco")) + L), FVector(2.7f, S * 1.1f, 2.8f));
+		}
+		if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AN_Cecchino") : GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
 	}
 	else
 	{
@@ -3865,6 +3893,7 @@ void AEyeTerraEnemy::FlingModels(int32 PartIdx, const FVector& Dir, float Force)
 		if (!C || !C->ComponentHasTag(TEXT("EyeModel")) || !C->IsVisible()) { continue; }
 		C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+		EyeCarve::Hit(Cast<UStaticMeshComponent>(C), Parts[PartIdx].Pivot->GetComponentLocation(), 8.f);   // (Claude di Manu) lo strappo, a cubi
 		ModelRings.Remove(C); ModelWings.Remove(C); ModelLegs.Remove(C);
 		FFlyModel M;
 		M.C = C;

@@ -463,6 +463,7 @@ void AEyeHorde::ServerTick(float Dt)
 			U.FireCD = St.Rate * FMath::FRandRange(0.75f, 1.35f);
 		}
 	}
+	KeepApart(Dt);
 	PromoteTimer -= Dt;
 	if (PromoteTimer <= 0.f) { PromoteTimer = 0.4f; Promote(0.4f); }
 	SoundBudget = FMath::Min(SoundBudget + Dt * 7.f, 7.f);

@@ -38,7 +38,7 @@ void EyeFarTest(AEyeSurvivor* Me, float Dt)
 				UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
 				C->SetupAttachment(Root);
 				C->SetStaticMesh(M);
-				C->SetMaterial(0, EyeAssets::Material(TEXT("M_Corpo")));
+				C->SetMaterial(0, EyeAssets::Material(TEXT("M_CorpoVero")));
 				C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				C->SetRelativeScale3D(FVector(180.f / FMath::Max(1.0, M->GetBounds().SphereRadius * 2.0)));
 				C->SetRelativeLocation(FVector(0.f, 0.f, 90.f));

@@ -11,6 +11,8 @@
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeVehicle.h"
+#include "Engine/DamageEvents.h"
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraActor.h"
@@ -148,12 +150,73 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	}
 	if (ShotT > 2.5f)
 	{
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPortrait ? (FParse::Param(FCommandLine::Get(), TEXT("EyeVeri")) ? TEXT("RitrattoVero") : TEXT("RitrattoCubi")) : TEXT("Corpi"), Step, bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPortrait ? TEXT("Ritratto") : TEXT("Corpi"), Step, bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		for (int32 e = 0; e < 5; ++e) { if (Near[e].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: vicino %d a %s, modelli %d"), e, *(Near[e]->GetActorLocation() - P).ToString(), Near[e]->DebugModels()); } }
 		ShotT = 0.f; FpsT = 0.f; Frames = 0;
 		if (++Step >= (bPortrait ? 3 : 9)) { Step = 99; FGenericPlatformMisc::RequestExit(false); }
+	}
+}
+
+static bool ShadersBusy();
+
+// -EyeBuchiTest: un soldato e un carro prima e dopo i colpi, poi il relitto che si consuma. Foto Buchi_<n>
+void EyeBuchiTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static float T = 0.f;
+	static int32 Step = -1, Shots = 0;
+	static FVector P, F, R;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	static TWeakObjectPtr<AEyeTerraEnemy> E;
+	static TWeakObjectPtr<AEyeVehicle> V;
+	T += Dt;
+	if (!Me || Step > 90) { return; }
+	Me->bGodMode = true;
+	UWorld* W = Ctx->GetWorld();
+	if (Step == -1)
+	{
+		if (T < 14.f || ShadersBusy()) { return; }
+		AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx);
+		AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Ctx);
+		if (!D || !VW) { return; }
+		P = Me->GetActorLocation() - FVector(0, 0, 90.f);
+		F = FRotator(0.f, Me->GetActorRotation().Yaw, 0.f).Vector(); R = FVector::CrossProduct(FVector::UpVector, F);
+		const FVector At = P + F * 500.f - R * 250.f + FVector(0, 0, 4.f);
+		static const bool bRaider = FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiAuto"));
+		E = D->SpawnEnemy(EEyeEnemyKind::Bandit, At);
+		if (E.IsValid()) { if (!bRaider) { E->MakeSoldier(0, false); } E->SetPost(At, (F * -1.f).Rotation().Yaw, false); E->SetActorRotation((F * -1.f).Rotation()); }
+		FVector Car = P + F * 1300.f + R * 500.f;
+		AEyeVehicle::FindGunshipSpot(Me, Car, Car);
+		Car.Z = VW->GroundZ(Car);
+		V = AEyeVehicle::Spawn(W, FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiAuto")) ? EEyeVehicleKind::Sedan : EEyeVehicleKind::Tank, Car, (F * -1.f).Rotation().Yaw + 50.f);
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		if (Cam.IsValid()) { Cam->GetCameraComponent()->SetConstraintAspectRatio(false); Cam->GetCameraComponent()->SetFieldOfView(55.f); }
+		UE_LOG(LogTemp, Display, TEXT("EyeBuchiTest: soldato %d, carro %d"), E.IsValid() ? 1 : 0, V.IsValid() ? 1 : 0);
+		Step = 0; T = 0.f;
+		return;
+	}
+	const bool bCar = Step >= 2;
+	const FVector Mid = bCar ? (V.IsValid() ? V->GetActorLocation() + FVector(0, 0, 130.f) : P) : (E.IsValid() ? E->GetActorLocation() + FVector(0, 0, 105.f) : P);
+	const FVector From = bCar ? Mid - F * 950.f + FVector(0, 0, 230.f) : Mid - F * 330.f + R * 60.f + FVector(0, 0, 20.f);
+	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid()) { Cam->SetActorLocationAndRotation(From, (Mid - From).Rotation()); PC->SetViewTarget(Cam.Get()); }
+	if (E.IsValid() && Step < 2 && T > 0.6f) { E->SetActorTickEnabled(false); E->SetActorLocationAndRotation(P + F * 500.f - R * 250.f + FVector(0, 0, 3000.f), (F * -1.f).Rotation()); }   // da solo, in alto, fermo
+	if (T < (Step >= 4 ? 9.f : 1.5f) || ShadersBusy()) { return; }
+	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Buchi_%d"), Step), false, false);
+	UE_LOG(LogTemp, Display, TEXT("EyeBuchiTest: foto %d, carro vita %.2f, distrutto %d"), Step, V.IsValid() ? V->GetHealth01() : -1.f, V.IsValid() && V->IsWrecked() ? 1 : 0);
+	T = 0.f;
+	auto Car = [&](const FVector& Local, float D) { if (!V.IsValid()) { return; } FHitResult H; H.ImpactPoint = V->GetActorTransform().TransformPosition(Local); V->TakeDamage(D, FPointDamageEvent(D, H, F, nullptr), nullptr, nullptr); };
+	auto Man = [&](const FVector& Off, float D) { if (!E.IsValid()) { return; } FHitResult H; H.ImpactPoint = E->GetActorLocation() + Off + FVector(0, 0, 85.f) - F * 14.f; H.Component = nullptr; E->DebugHole(H.ImpactPoint, D); };
+	switch (Step++)
+	{
+	case 0: Man(R * 8.f + FVector(0, 0, 30.f), 11.f); Man(-R * 9.f + FVector(0, 0, 8.f), 8.f); Man(R * 10.f - FVector(0, 0, 40.f), 7.f); break;
+	case 2: Car(FVector(80.f, 150.f, 130.f), 90.f); Car(FVector(-140.f, -150.f, 100.f), 110.f); Car(FVector(200.f, 60.f, 150.f), 120.f); Car(FVector(0.f, -60.f, 230.f), 110.f); break;
+	case 3: Car(FVector(200.f, 0.f, 120.f), 9000.f); break;
+	case 4: for (int32 i = 0; i < 25; ++i) { Car(FVector(FMath::FRandRange(-250.f, 250.f), FMath::FRandRange(-140.f, 140.f), FMath::FRandRange(40.f, 240.f)), 90.f); } break;
+	case 5: for (int32 i = 0; i < 90; ++i) { Car(FVector(FMath::FRandRange(-280.f, 280.f), FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(20.f, 260.f)), 150.f); } break;
+	case 6: Step = 99; FGenericPlatformMisc::RequestExit(false); break;
+	default: break;
 	}
 }
 

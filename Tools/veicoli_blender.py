@@ -214,7 +214,92 @@ def Jeep(f):
     return p
 
 
+# --- (Claude di Manu) L'AUTO DELLA GENTE (CAR_C_Auto, la vernice la da' il gioco) e la ruota di auto e jeep (CAR_C_Ruota: asse Y, raggio 38)
+VERNICE = Mat((0.62, 0.62, 0.62), 0.3, 0.45, tint=1.0, edge=(0.25, 0.24, 0.23), var=0.1, groove=0.5)
+CROMO = Mat((0.62, 0.62, 0.6), 0.16, 1.0, edge=(0.8, 0.8, 0.78), var=0.06)
+GOMMA = Mat((0.025, 0.025, 0.027), 0.85, 0.0, var=0.12)
+PELLE = Mat((0.2, 0.13, 0.08), 0.6, 0.0, edge=(0.3, 0.2, 0.13), var=0.15)
+SCURO = Mat((0.03, 0.03, 0.032), 0.55, 0.2, var=0.1)
+FANALE = Mat((0.7, 0.04, 0.03), 0.2, 0.0, glow=0.35)
+
+
+def Auto(f):
+    p = Pezzo()
+    # la carrozzeria: una scatola morbida, piu' stretta e bassa sul muso e in coda
+    xs = [-222, -214, -190, -140, -60, 40, 100, 150, 195, 216, 223]
+    hh = [12, 19, 24, 27, 28, 28, 27, 25, 22, 17, 10]
+    ww = [70, 82, 88, 90, 91, 91, 90, 88, 85, 78, 66]
+    loft(p, VERNICE, [V(x, 0, 62) for x in xs], list(zip(hh, ww)), ref=(0, 0, 1), seg=40, exp=5.0)
+    loft(p, SCURO, [V(x, 0, 34) for x in (-205, -100, 0, 100, 205)], [(6, 78)] * 5, ref=(0, 0, 1), seg=16, exp=6.0)
+    loft(p, VERNICE, [V(82, 0, 88), V(110, 0, 90), V(150, 0, 88), V(190, 0, 83), V(212, 0, 76)], [(9, 80), (11, 80), (10, 78), (8, 74), (3, 64)], ref=(0, 0, 1), seg=32, exp=4.0)   # il cofano
+    for sy in (-1, 1):
+        tube(p, VERNICE, [V(95, sy * 34, 99), V(150, sy * 32, 97), V(200, sy * 28, 88)], 2.6, 1.4, 8, 12)     # le nervature
+    loft(p, VERNICE, [V(-214, 0, 78), V(-195, 0, 86), V(-160, 0, 89), V(-132, 0, 90)], [(3, 66), (8, 76), (10, 80), (10, 80)], ref=(0, 0, 1), seg=32, exp=4.0)   # il baule
+    loft(p, VERNICE, [V(-124, 0, 150), V(-112, 0, 155), V(-60, 0, 159), V(0, 0, 159), V(50, 0, 155), V(64, 0, 151)], [(2, 66), (4, 72), (5, 76), (5, 76), (4, 72), (2, 66)], ref=(0, 0, 1), seg=32, exp=4.0)   # il tetto
+    for sy in (-1, 1):
+        for P in ([V(110, sy * 80, 92), V(86, sy * 77, 124), V(58, sy * 70, 153)], [V(-34, sy * 86, 86), V(-36, sy * 82, 122), V(-38, sy * 73, 156)], [V(-152, sy * 80, 92), V(-136, sy * 77, 122), V(-116, sy * 69, 152)]):
+            tube(p, VERNICE, P, 4.6, 4.0, 10, 10)
+        tube(p, CROMO, [V(108, sy * 86, 90), V(0, sy * 90, 90.5), V(-150, sy * 86, 90)], 1.5, 1.5, 6, 16)       # il filo cromato
+        for x in (140, -140):
+            tube(p, VERNICE, [V(x + math.cos(a) * 45, sy * 89, 34 + math.sin(a) * 45) for a in np.linspace(0.02, math.pi - 0.02, 13)], 5.0, 5.0, 10, 26)   # l'arco della ruota
+            cyl(p, SCURO, V(x, sy * 60, 34), V(x, sy * 91.6, 34), 42, 42, 28, 0.02)
+        for x in (60, -36, -112):
+            tube(p, SCURO, [V(x, sy * 90.6, 86), V(x, sy * 91.4, 62), V(x, sy * 90.2, 42)], 0.9, 0.9, 5, 8)      # le fughe delle porte
+        for x in (-22, -98):
+            box(p, CROMO, (x, sy * 92.5, 78), (16, 3, 3.4), bev=0.4)                                              # le maniglie
+        ball(p, VERNICE, (84, sy * 98, 103), (6, 11, 7), seg=16, ring=10); box(p, CROMO, (78.5, sy * 98, 103), (1.4, 17, 10), bev=0.3)
+        tube(p, SCURO, [V(88, sy * 84, 98), V(85, sy * 94, 101)], 1.8, 1.8, 6, 4)
+        cyl(p, CROMO, V(208, sy * 60, 77), V(220, sy * 60, 77), 17, 16, 28, 0.2)                                  # i fari
+        ball(p, FANALE, (-217, sy * 60, 72), (6, 17, 8), seg=16, ring=8, exp=3.0)
+        loft(p, PELLE, [V(-48, sy * 40, 88), V(-22, sy * 40, 91), V(6, sy * 40, 90)], [(7, 24), (8, 26), (6, 24)], ref=(0, 0, 1), seg=20, exp=3.5)
+        loft(p, PELLE, [V(-44, sy * 40, 92), V(-52, sy * 40, 116), V(-60, sy * 40, 138)], [(6, 25), (7, 25), (5, 20)], ref=(1, 0, 0), seg=20, exp=3.5)
+    loft(p, PELLE, [V(-108, y, 100) for y in (-72, 0, 72)], [(10, 22)] * 3, ref=(0, 0, 1), seg=16, exp=3.5)
+    loft(p, SCURO, [V(80, y, 97) for y in (-80, -40, 0, 40, 80)], [(7, 14)] * 5, ref=(0, 0, 1), seg=24, exp=5.0)   # il cruscotto, gli strumenti, la radio
+    for y in (-50, -30):
+        cyl(p, CROMO, V(67, y, 99), V(64.5, y, 99), 6.4, 6.2, 24, 0.2); cyl(p, SCURO, V(66, y, 99), V(64.2, y, 99), 5.2, 5.2, 24, 0.1)
+        box(p, FANALE, (64, y, 100.5), (0.8, 0.8, 5), R=rot(0, 0, 35), bev=0.2)
+    box(p, CROMO, (65.5, 4, 98), (2, 20, 5), bev=0.25)
+    for x in (226, -226):
+        loft(p, CROMO, [V(x * 0.955, -92, 54), V(x, -78, 54), V(x * 1.012, 0, 54), V(x, 78, 54), V(x * 0.955, 92, 54)], [(6, 4)] * 5, ref=(0, 0, 1), seg=14, exp=3.0)   # i paraurti
+    for k in range(6):
+        box(p, CROMO, (221, 0, 66 + k * 4.2), (4, 78 - k * 2, 1.7), bev=0.4)                                       # la griglia
+    box(p, CROMO, (-223, 0, 66), (2, 40, 11), bev=0.3)
+    cyl(p, CROMO, V(-206, -52, 34), V(-228, -52, 34), 3.6, 3.6, 12)
+    return p
+
+
+def Volante(f):
+    """Il volante (asse Z, raggio 18)."""
+    p = Pezzo()
+    ring_tube(p, SCURO, [V(math.cos(a) * 18, math.sin(a) * 18, 0) for a in np.linspace(0, 2 * math.pi, 40, endpoint=False)], 1.5, 10)
+    for a in (0, 120, 240):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        tube(p, CROMO, [V(c * 3, s * 3, -1), V(c * 10, s * 10, -0.6), V(c * 17.4, s * 17.4, 0)], 1.3, 0.9, 8, 8)
+    cyl(p, SCURO, V(0, 0, -3), V(0, 0, 1), 4.6, 4.0, 20, 0.3); cyl(p, SCURO, V(0, 0, -26), V(0, 0, -2), 2.2, 2.2, 12)
+    return p
+
+
+def Ruota(f):
+    p = Pezzo()
+    prof = [(28, 30, 11.5), (31, 34, 12.5)]
+    cyl(p, GOMMA, V(0, -12.5, 0), V(0, 12.5, 0), 36.6, 36.6, 40, 0.22)
+    for k in range(30):
+        a = k / 30.0 * 2 * math.pi
+        for sy in (-1, 1):
+            box(p, GOMMA, (math.cos(a) * 36.8, sy * 6.2, math.sin(a) * 36.8), (3.2, 10.5, 4.6), R=rot(math.degrees(a), 0, 0), bev=0.25)   # il battistrada
+    for sy in (-1, 1):
+        cyl(p, CROMO, V(0, sy * 11.8, 0), V(0, sy * 13.4, 0), 25, 23.5, 32, 0.2)
+        cyl(p, SCURO, V(0, sy * 12.8, 0), V(0, sy * 13.7, 0), 20.5, 20.5, 32, 0.1)
+        for k in range(5):
+            a = k / 5.0 * 2 * math.pi
+            box(p, CROMO, (math.cos(a) * 12, sy * 13.6, math.sin(a) * 12), (21, 2.4, 6.5), R=rot(math.degrees(a), 0, 0), bev=0.3)
+        ball(p, CROMO, (0, sy * 13.6, 0), (6, 2.6, 6), seg=16, ring=8)
+    return p
+
+
 CAT = {}
+for _n, _t in (("Auto", 14000), ("Ruota", 4000), ("Volante", 2000)):
+    CAT["CAR_C_%s" % _n] = ((lambda n: (lambda: globals()[n]("C")))(_n), _t)
 for _f in "ROV":
     for _n, _t in (("Scafo", 16000), ("Torretta", 9000), ("Cannone", 5000), ("Jeep", 9000)):
         CAT["CAR_%s_%s" % (_f, _n)] = ((lambda n, f: (lambda: globals()[n](f)))(_n, _f), _t)
@@ -229,6 +314,13 @@ def main():
         IB.esporta([IB.oggetto(k) for k in CAT if k[4] in sc], cart)
         return
     os.makedirs(cart, exist_ok=True)
+    if sc == ["C"]:
+        IB.metti("CAR_C_Auto", (0, 0, 0))
+        for x in (140, -140):
+            for y in (-86, 86): IB.metti("CAR_C_Ruota", (x, y, 34))
+        for o in IB._obj.values(): o.hide_render = True
+        IB.photo(os.path.join(cart, "auto.png"), (0, 0, 80), 900, yaw=35.0, pitch=18, size=(1200, 700), lens=50, sky=(0.35, 0.36, 0.4), samples=24)
+        return
     for i, f in enumerate(sc):
         y = (i - (len(sc) - 1) / 2) * 900
         IB.metti("CAR_%s_Scafo" % f, (0, y, 0))

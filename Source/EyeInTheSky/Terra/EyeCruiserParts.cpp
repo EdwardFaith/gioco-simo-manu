@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) I pezzi degli incrociatori: vedi Terra/EyeCruiserParts.h.
 #include "Terra/EyeCruiserParts.h"
+#include "Core/EyeCarve.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -184,6 +185,7 @@ namespace EyeCruiser
 			if (D > Radius + B.SphereRadius) { continue; }
 			if (HasShape(P)) { D = TouchPart(P, At, Radius); if (D < 0.f) { continue; } D -= 300.f; }   // la distanza vera: addosso danno pieno, vicino meta'
 			if (D > Radius) { continue; }
+			EyeCarve::Hit(P.C, At, FMath::Max(Radius * 0.5f, 60.f));   // (Claude di Manu) il buco a cubi dove ha preso
 			P.HP -= Damage * (D < 0.f ? 1.f : 0.5f);
 			P.Flash = 1.f;
 			if (P.HP <= 0.f) { Break(S, i, Root, true); Broken.Add(i); }
@@ -207,6 +209,7 @@ namespace EyeCruiser
 		P.Vel = (W - Ctr).GetSafeNormal2D() * FMath::FRandRange(1500.f, 3000.f) + FVector(0.f, 0.f, FMath::FRandRange(600.f, 1500.f));
 		P.Spin = FRotator(FMath::FRandRange(-35.f, 35.f), FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-45.f, 45.f));
 		P.C->SetCustomPrimitiveDataFloat(3, 0.6f);   // bruciato
+		EyeCarve::Hit(P.C, W + (Ctr - W).GetSafeNormal() * P.C->Bounds.SphereRadius * 0.5f, P.C->Bounds.SphereRadius * 0.3f);
 		if (!bFx) { return; }
 		UObject* Ctx = P.C->GetOwner();
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx))
@@ -276,6 +279,7 @@ namespace EyeCruiser
 				P.C->SetVisibility(true, true);
 				P.C->SetCustomPrimitiveDataFloat(3, 0.f);
 			}
+			EyeCarve::Heal(P.C);
 			P.bGone = false;
 			P.bFalling = false;
 			P.HP = P.MaxHP;

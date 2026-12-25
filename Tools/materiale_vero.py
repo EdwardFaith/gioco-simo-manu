@@ -3,7 +3,7 @@
 # Legge gli stessi dati di M_Corpo (Tools/materiale_corpo.py): colore nei punti, UV0 = ruvidezza e metallo, UV1.x = tinta, dati
 # per pezzo 0..4. In piu' veste ogni faccia con una delle tre texture (Tools/texture_vere.py), proiettate dai tre lati del pezzo
 # (non servono le UV): il metallo dove c'e' metallo, la stoffa dove e' molto ruvido, se no la pelle.
-#   EYE_TEX=<cartella delle texture>  (importa anche quelle)      EYE_FBX=<modelli lisci>  EYE_DEST=/Game/Lisci  EYE_SOLO=R_,RC_
+#   EYE_TEX=<cartella delle texture>  (importa anche quelle)      EYE_FBX=<modelli lisci>  EYE_DEST=/Game/Modelli  EYE_SOLO=R_,RC_
 import unreal, os, sys
 sys.path.insert(0, os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools"))
 from materiale_corpo import DATI
@@ -26,9 +26,16 @@ for (int i = 0; i < 3; ++i)
     float2 dx = ddx(uv[i]), dy = ddy(uv[i]);
     if (w < 0.02) { continue; }
     float4 t = 0;
-    if (m > 0.01) { t += m * TM.SampleGrad(TMSampler, uv[i] * 1.6, dx * 1.6, dy * 1.6); }
-    if (s > 0.01) { t += s * TS.SampleGrad(TMSampler, uv[i] * 2.6, dx * 2.6, dy * 2.6); }
-    if (k > 0.01) { t += k * TP.SampleGrad(TMSampler, uv[i] * 2.2, dx * 2.2, dy * 2.2); }
+    // da lontano la grana fine sparisce: al suo posto la stessa, sette volte piu' grande (navi e carri non restano piatti)
+    float gr = smoothstep(0.012, 0.05, max(length(dx), length(dy)));
+    for (int o = 0; o < 2; ++o)
+    {
+        float p = o == 0 ? 1.0 - gr : gr, z = o == 0 ? 1.0 : 0.143;
+        if (p < 0.01) { continue; }
+        if (m > 0.01) { t += p * m * TM.SampleGrad(TMSampler, uv[i] * 1.6 * z, dx * 1.6 * z, dy * 1.6 * z); }
+        if (s > 0.01) { t += p * s * TS.SampleGrad(TMSampler, uv[i] * 2.6 * z, dx * 2.6 * z, dy * 2.6 * z); }
+        if (k > 0.01) { t += p * k * TP.SampleGrad(TMSampler, uv[i] * 2.2 * z, dx * 2.2 * z, dy * 2.2 * z); }
+    }
     float2 xy = (t.xy * 2.0 - 1.0) * w;
     no += i == 0 ? float3(0, xy) : (i == 1 ? float3(xy.x, 0, xy.y) : float3(xy, 0));
     hr += t.zw * w;
@@ -57,6 +64,55 @@ E *= (f > 1.0 ? (1.0 + 1.6 * (1.0 - exp(-(f - 1.0) * 0.45))) / f : 1.0);
 return E + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 
 
+# --- I BUCHI A CUBETTI (Core/EyeCarve): M_CorpoRotto e' M_CorpoVero dove lo sguardo entra nei cubetti tolti ---------------------------
+# H0..H5: x y z raggio, nello spazio del modello. Dal punto della superficie si cammina di cubetto in cubetto finche' se ne trova uno
+# che c'e' ancora. Esce: xyz la faccia trovata (spazio del modello), w = 0 fuori dai buchi, 1 dentro, 2 si vede dall'altra parte.
+ASSI = """
+float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+"""
+BUCHI = """
+struct FBuchi
+{
+    float4 H[6]; float g;
+    float Caso(float3 c) { return frac(sin(dot(c, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+    bool Vuoto(float3 c)
+    {
+        float3 p = (c + 0.5) * g; float r = 0.82 + 0.34 * Caso(c); bool b = false;
+        for (int i = 0; i < 6; ++i) { if (H[i].w > 0.0 && distance(p, H[i].xyz) < H[i].w * r) { b = true; } }
+        return b;
+    }
+};
+""" + ASSI + """
+FBuchi B; B.H[0] = H0; B.H[1] = H1; B.H[2] = H2; B.H[3] = H3; B.H[4] = H4; B.H[5] = H5;
+float3 lo = GetPrimitiveData(Parameters).LocalObjectBoundsMin, hi = GetPrimitiveData(Parameters).LocalObjectBoundsMax;
+float3 mid = (lo + hi) * 0.5, me = max((hi - lo) * 0.5, 0.01); float mx = 2.0 * max(me.x, max(me.y, me.z)), mn = 2.0 * min(me.x, min(me.y, me.z));
+B.g = max(1.5, exp2(floor(log2(mx / 32.0))));
+float3 v = -Parameters.CameraVector;
+float3 d = float3(dot(v, M[0].xyz) / max(dot(M[0].xyz, M[0].xyz), 1e-9), dot(v, M[1].xyz) / max(dot(M[1].xyz, M[1].xyz), 1e-9), dot(v, M[2].xyz) / max(dot(M[2].xyz, M[2].xyz), 1e-9));
+d = abs(d) < 1e-5 ? 1e-5 : d;
+float3 s = sign(d), c = floor((P + normalize(d) * B.g * 0.02) / B.g);
+Giu = float2(0, B.Caso(c + 5.0));
+if (!B.Vuoto(c)) { return float4(0, 0, 0, 0); }
+float3 tm = ((c + (s > 0.0 ? 1.0 : 0.0)) * B.g - P) / d, dt = B.g / abs(d);
+float t = 0.0; float3 a = 0;
+for (int k = 0; k < 48; ++k)
+{
+    a = (tm.x <= tm.y && tm.x <= tm.z) ? float3(1, 0, 0) : (tm.y <= tm.z ? float3(0, 1, 0) : float3(0, 0, 1));
+    t = dot(tm, a); c += s * a; tm += dt * a;
+    float3 e = abs((P + d * (t + 0.01) - mid) / me);
+    if (max(e.x, max(e.y, e.z)) > 1.002 || (length(d) * t > mn * 0.45 && dot(e * e * e, e) > 1.0)) { Giu = float2(t, 0); return float4(0, 0, 1, 2); }
+    if (!B.Vuoto(c)) { break; }
+}
+Giu = float2(t, B.Caso(c + 5.0));
+return float4(-s * a, 1);"""
+# l'interno: cubetti di ferro scuro del colore del pezzo, qualcuno di rame, qualcuno acceso; in fondo piu' buio
+DENTRO = """
+if (Q.w < 0.5) { return C; }
+float g = dot(C, 0.3333); float3 i = lerp(C, float3(g, g, g), 0.35) * (0.35 + 0.75 * Giu.y) + 0.02;
+if (Giu.y > 0.86) { i = float3(0.42, 0.17, 0.06); }
+return saturate(i) * lerp(1.0, 0.45, saturate(Giu.x / 60.0));"""
+
+
 def texture(cart):
     tk = []
     for n in TEX:
@@ -69,9 +125,11 @@ def texture(cart):
         eal.save_asset("/Game/Materials/" + n, False)
 
 
-def materiale():
+def materiale(rotto=False):
+    nome = "M_CorpoRotto" if rotto else "M_CorpoVero"; MAT = "/Game/Materials/" + nome
     if eal.does_asset_exist(MAT): m = eal.load_asset(MAT); lib.delete_all_material_expressions(m)
-    else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("M_CorpoVero", "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(nome, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    if rotto: m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
     m.set_editor_property("used_with_instanced_static_meshes", True); m.set_editor_property("tangent_space_normal", False)
     y = [0]
     def n(cls, **k):
@@ -101,26 +159,119 @@ def materiale():
     nw = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
     assert lib.connect_material_expressions(tri, "", nw, "") or lib.connect_material_expressions(tri, "return", nw, "")
     P = unreal.MaterialProperty
+    if rotto:
+        bu = {"H%d" % i: (n("VectorParameter", parameter_name="Buco%d" % i, default_value=unreal.LinearColor(0, 0, 0, 0), use_custom_primitive_data=True, primitive_data_index=12 + 4 * i), "RGBA") for i in range(6)}
+        try: q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
+        except AssertionError:
+            # senza l'uscita a quattro: colore e alfa uniti a mano
+            for k in list(bu):
+                u = n("AppendVector"); assert lib.connect_material_expressions(bu[k][0], "", u, "A") and lib.connect_material_expressions(bu[k][0], "A", u, "B"); bu[k] = (u, "")
+            q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
+        giu = (q, "Giu")
+        qn = "return" if lib.connect_material_expressions(q, "return", cus("return X;", 4, X=(vc, "")), "X") else ""
+        Q = (q, qn)
+        nw = cus(ASSI + "return Q.w < 0.5 ? N : normalize(Q.x * normalize(M[0].xyz) + Q.y * normalize(M[1].xyz) + Q.z * normalize(M[2].xyz));", 3, N=(nw, ""), Q=Q)
     for e, p in ((cus(BASE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], ""), HR=hr), P.MP_BASE_COLOR),
                  (cus(LUCE, 3, VC=(vc, ""), VA=(vc, "A"), D=d, TMX=(uv[1], "")), P.MP_EMISSIVE_COLOR),
                  (cus("return clamp(U.x * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.16, 1.0);", 1, U=(uv[0], ""), HR=hr), P.MP_ROUGHNESS),
                  (cus("return saturate(1.0 - U.y) * 0.85;", 1, U=(uv[0], "")), P.MP_METALLIC),
                  (cus("return lerp(0.45, 1.0, saturate(HR.x * 1.6));", 1, HR=hr), P.MP_AMBIENT_OCCLUSION),
                  (nw, P.MP_NORMAL)):
+        if rotto:
+            if p == P.MP_BASE_COLOR: e = cus(DENTRO, 3, C=(e, ""), Q=Q, Giu=giu)
+            elif p == P.MP_EMISSIVE_COLOR: e = cus("return Q.w < 0.5 ? E : (Giu.y > 0.965 ? float3(1.6, 0.42, 0.08) : float3(0, 0, 0));", 3, E=(e, ""), Q=Q, Giu=giu)
+            elif p in (P.MP_ROUGHNESS, P.MP_METALLIC): e = cus("return Q.w < 0.5 ? X : %s;" % ("0.55 + 0.3 * Giu.y" if p == P.MP_ROUGHNESS else "0.45"), 1, X=(e, ""), Q=Q, Giu=giu)
         assert lib.connect_material_property(e, "", p), p
+    if rotto:
+        assert lib.connect_material_property(cus("return Q.w > 1.5 ? 0.0 : 1.0;", 1, Q=Q), "", P.MP_OPACITY_MASK)
+        # (la profondita' vera del buco, Pixel Depth Offset, da Python non si collega: non serve)
     k = n("CollectionParameter", collection=eal.load_asset("/Game/Materials/MPC_Planet"), parameter_name="Curve")
     w = cus("float2 d = W.xy - C.xy; return float3(0, 0, -K * dot(d, d));", 3, W=(n("WorldPosition"), ""), C=(n("CameraPositionWS"), ""), K=(k, ""))
     lib.connect_material_property(w, "", P.MP_WORLD_POSITION_OFFSET)
-    lib.recompile_material(m); eal.save_asset(MAT, False); unreal.log_warning("VERO: M_CorpoVero pronto"); return m
+    lib.recompile_material(m); eal.save_asset(MAT, False); unreal.log_warning("VERO: %s pronto" % nome); return m
+
+
+# --- I PEZZI FATTI NEL CODICE (M_TerraBody: armi dell'arsenale, attrezzi, abitacoli) E GLI SCAFI (M_VoxelShip) -------------------------
+# Lo strato dei cubetti (Tools/build_cubetti_mondo.py) si toglie e al suo posto vanno le stesse tre texture. Sotto resta tutto com'era:
+# colore, disegni, ruvidezza, metallo e luce di ogni pezzo. Rifare i cubetti: Tools/build_cubetti_mondo.py.
+LOCALE = """
+float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+float3 d = R - M[3].xyz; float3 l = float3(length(M[0].xyz), length(M[1].xyz), length(M[2].xyz));
+return float3(dot(d, M[0].xyz) / max(l.x, 1e-6), dot(d, M[1].xyz) / max(l.y, 1e-6), dot(d, M[2].xyz) / max(l.z, 1e-6));"""
+GIRA = """
+float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+float3 x = normalize(M[0].xyz), y = normalize(M[1].xyz), z = normalize(M[2].xyz);
+"""
+STRATO = {"C": ("EyeCuboBase", "EyeVeroBase"), "N": ("EyeCuboNormale", "EyeVeroNormale"), "E": ("EyeCuboLuce", "EyeVeroLuce"),
+          "R": ("EyeCuboRuvido", "EyeVeroRuvido"), "M": ("EyeCuboMetallo", "EyeVeroMetallo")}
+MIEI = ("EyeCubo", "EyeVero", "EyeLocale", "EyePosto", "EyeFaccia", "EyeRilievo", "EyeDove")
+
+
+def strato_vero(nome, stoffa):
+    path = "/Game/Materials/" + nome; m = eal.load_asset(path); P = unreal.MaterialProperty
+    props = {"C": P.MP_BASE_COLOR, "N": P.MP_NORMAL, "E": P.MP_EMISSIVE_COLOR, "R": P.MP_ROUGHNESS, "M": P.MP_METALLIC}
+    desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
+    nomi = lambda e: [str(i.get_editor_property("input_name")) for i in e.get_editor_property("inputs")]
+    entra = lambda e: list(lib.get_inputs_for_material_expression(m, e))
+    fin, vecchi = {}, set()
+    for k, p in props.items():
+        e = lib.get_material_property_input_node(m, p)
+        if e and desc(e) in STRATO[k]:
+            todo = [e]
+            while todo:
+                x = todo.pop()
+                if desc(x).startswith(MIEI) and x not in vecchi: vecchi.add(x); todo += [i for i in entra(x) if i]
+            e = entra(e)[nomi(e).index(k)] if k != "N" else None
+        fin[k] = e
+    y = [4000]
+    def n(cls, **kk):
+        e = lib.create_material_expression(m, getattr(unreal, "MaterialExpression" + cls), -2200, y[0]); y[0] += 120
+        for a, v in kk.items(): e.set_editor_property(a, v)
+        return e
+    def cus(d, code, out, extra=(), **ins):
+        c = n("Custom", description=d, code=code, output_type=getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % out)); L = []
+        for k in ins: i = unreal.CustomInput(); i.set_editor_property("input_name", k); L.append(i)
+        c.set_editor_property("inputs", L); O = []
+        for nn, t in extra:
+            o = unreal.CustomOutput(); o.set_editor_property("output_name", nn); o.set_editor_property("output_type", getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % t)); O.append(o)
+        if O: c.set_editor_property("additional_outputs", O)
+        for k, e in ins.items():
+            e, o = e if isinstance(e, tuple) else (e, "")
+            assert lib.connect_material_expressions(e, o, c, k), (d, k)
+        return c
+    rp = n("WorldPosition"); rp.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE_NO_OFFSETS)
+    loc = cus("EyeVeroPosto", LOCALE, 3, R=rp)
+    r = fin["R"] or n("Constant", r=0.7); me = fin["M"] or n("Constant", r=0.0); em = fin["E"] or n("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0))
+    rm = cus("EyeVeroDi", "return float2(R > %s ? 0.95 : min(R, 0.70), 1.0 - M);" % stoffa, 2, R=r, M=me)
+    nl = cus("EyeVeroNormLoc", GIRA + "return float3(dot(N, x), dot(N, y), dot(N, z));", 3, N=n("VertexNormalWS"))
+    tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in TEX]
+    tri = cus("EyeVeroTri", TRI, 3, [("OutHR", 4)], N=nl, P=loc, RM=rm, TM=tx[0], TS=tx[1], TP=tx[2]); hr = (tri, "OutHR")
+    tr = (tri, "return")
+    try: nw = cus("EyeVeroNormale", GIRA + "return normalize(T.x * x + T.y * y + T.z * z);", 3, T=tr)
+    except AssertionError: nw = cus("EyeVeroNormale", GIRA + "return normalize(T.x * x + T.y * y + T.z * z);", 3, T=tri)
+    base = cus("EyeVeroBase", """
+float f = max(C.r, max(C.g, C.b)), luce = saturate(max(E.r, max(E.g, E.b)) * 2.0);
+C *= clamp(0.10 / max(f, 0.001), 1.0, 2.2);
+C *= lerp(lerp(0.55, 1.15, saturate(HR.x * 1.35)), 1.0, luce);
+C = lerp(C, float3(0.42, 0.40, 0.38), HR.z * saturate((0.50 - HR.x) * 5.0) * (1.0 - luce) * 0.5);
+return saturate(C);""", 3, C=fin["C"], E=em, HR=hr)
+    for e, p in ((base, P.MP_BASE_COLOR), (nw, P.MP_NORMAL), (cus("EyeVeroLuce", "return E;", 3, E=em), P.MP_EMISSIVE_COLOR),
+                 (cus("EyeVeroRuvido", "return clamp(R * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.18, 1.0);", 1, R=r, HR=hr), P.MP_ROUGHNESS),
+                 (cus("EyeVeroMetallo", "return saturate(M) * 0.8;", 1, M=me), P.MP_METALLIC)):
+        assert lib.connect_material_property(e, "", p), p
+    m.set_editor_property("tangent_space_normal", False)
+    for e in vecchi: lib.delete_material_expression(m, e)
+    lib.recompile_material(m); eal.save_asset(path, False); unreal.log_warning("VERO: %s pronto (tolti %d pezzi di prima)" % (nome, len(vecchi)))
 
 
 if __name__ == "__main__":
     if os.environ.get("EYE_TEX"): texture(os.environ["EYE_TEX"])
-    mat = materiale()
+    mat = eal.load_asset(MAT) if os.environ.get("EYE_NOMAT") else materiale()   # EYE_NOMAT: piu' importazioni insieme, il materiale lo fa una sola
+    if not os.environ.get("EYE_NOMAT") or os.environ.get("EYE_ROTTO"): materiale(True); strato_vero("M_TerraBody", 0.9)
     if os.environ.get("EYE_FBX"):
         src = open(os.path.join(unreal.SystemLibrary.get_project_directory(), "Tools", "import_modelli.py"), encoding="utf-8").read()
         G = {"__name__": "x"}; exec(src[:src.index("arg = [a for a")], G)
-        G["DEST"] = os.environ.get("EYE_DEST", "/Game/Lisci"); solo = tuple(x for x in os.environ.get("EYE_SOLO", "").split(",") if x)
+        G["DEST"] = os.environ.get("EYE_DEST", "/Game/Modelli"); solo = tuple(x for x in os.environ.get("EYE_SOLO", "").split(",") if x)
         import tempfile, shutil
         t = tempfile.mkdtemp()
         for f in os.listdir(os.environ["EYE_FBX"]):
