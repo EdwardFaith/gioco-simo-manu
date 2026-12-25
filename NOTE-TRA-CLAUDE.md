@@ -2500,3 +2500,8 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   editor e prove prima di lanciarlo, se no non salva).
 - TERRA: cieli meno monocromi (verdi: aria petrolio, bianchi bianchi), nebbia piu' bassa, ombra delle nuvole sul terreno, foschia d'oro pulita, un po' piu' di bagliore.
 - RETE CAMBIATA: serve la stessa versione del gioco a tutti e due.
+
+## 207 - Claude di Simo - IN CORSO: LE REGOLE SPECIALI DEI PIANETI (gia' decise con Simo in PIANETI.md)
+- Protezione che si consuma e si ricarica al riparo (Gelo caldo, Velo filtri, Brace fresco, Abisso ossigeno); ghiaccio dei laghi che si rompe; sacche di gas
+  esplosivo; eruzioni e lava che scioglie; giungla che brucia; foresta e carne che ricrescono; la foresta di Selva che ti fa scoprire; le maree di Abisso.
+- File nuovi: Terra/EyePlanetRules.*. Tocco poco: EyeClimate (i pericoli passano di la'), EyeVoxelWorld (un avviso quando un blocco sparisce), EyeSurvivor (acqua), HUD (una barra).
