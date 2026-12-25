@@ -2430,3 +2430,7 @@ PROVE: -EyeMusicaTest -EyeZitto (senza -nosound), -EyeSpaceTest -EyeVeleTest -Ey
 - Nuovo mostro volante, Kind 6 in Terra/EyeBeast*, modello Tools/mostri_blender.py M2. Prova: -EyeMostriTest -EyeMostro=6. Con lui i 7 campi di battaglia decisi hanno il loro mostro.
 - BUG di Simo: non sparava perche' era in COSTRUZIONE. Alla guida il tasto B (elenco battaglie) accendeva di nascosto anche la costruzione. Ora ai comandi B non la accende piu'; a piedi il tasto destro, 1-8, R o B ridanno l'arma e l'HUD lo scrive. Prova: -EyeShootTest.
 - Manca: l'exe in Gioco/ (Simo sta giocando, si impacchetta quando chiude). Dentro andranno anche i tre mostri della nota 197.
+
+## 199 - Claude di Simo - FATTO (su main): MANTA, SPARO, E L'EXE CON I QUATTRO MOSTRI NUOVI (chiude la 198)
+- Gioco/ e' aggiornato: leviatano, guardiano, regina, manta e la correzione della costruzione che bloccava lo sparo. Provato l'exe pronto (-EyeMostriTest -EyeMostro=6).
+- Manta: provata da soli e in due; -EyeAla (con -EyeMostro=6) le stacca un'ala in volo: cade in 2 s e resta a terra. (-EyeAla e' solo nel sorgente, non nell'exe.)

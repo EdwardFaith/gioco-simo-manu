@@ -1314,6 +1314,22 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 		Me->SetView(V.Yaw, V.Pitch);
 	};
 	AEyeBeast* X = B.Get();
+	// -EyeAla (con -EyeMostro=6): la manta perde un'ala in volo; deve cadere, restare a terra e mordere
+	static const bool bWing = FParse::Param(FCommandLine::Get(), TEXT("EyeAla"));
+	if (bWing && Step == 3 && X && K == Manta)
+	{
+		static int32 Tick = 0;
+		if (Tick == 0) { X->Sever(3); }
+		if (T > Tick * 2.f)
+		{
+			++Tick;
+			UE_LOG(LogTemp, Display, TEXT("EyeAla: %.1f s stato %d, da terra %.0f, persi %x"), T, X->State, X->GetActorLocation().Z - W->GroundZ(X->GetActorLocation()), X->GoneMask());
+			if (Tick == 3) { Watch(2300.f, 300.f); }
+			if (Tick == 4) { Photo(TEXT("senzala")); }
+			if (Tick == 8) { T = 0.f; Step = 9; }
+		}
+		return;
+	}
 	if (X && X->State != Dead) { Worst = FMath::Max(Worst, World->GetDeltaSeconds()); X->MoveCool = 99.f; X->Prey = Me; }
 	switch (Step)
 	{
