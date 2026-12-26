@@ -2402,6 +2402,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			}
 		}
 	}
+	PoseHeld(Dt);
 	UpdateReactions(Dt);   // REAZIONI AI POTERI: colore e movimento sopra l'animazione
 }
 
@@ -2720,7 +2721,8 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 	}
 	TickMate(Dt);
 	if (MateSlot < 0) { TickWounded(Dt); if (bDead) { return; } }
-	if (DownTime > 0.f && !bCrawling)
+	const bool bHeld = TickHeld(Dt);
+	if (DownTime > 0.f && !bCrawling && !bHeld)
 	{
 		DownTime -= Dt;
 		if (DownTime <= 0.f) { FallAngle = 60.f; }
@@ -2751,7 +2753,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 			if (D < BestPrey) { BestPrey = D; Prey = S; }
 		}
 	}
-	if (!IsCelestial() && (DownTime <= 0.f || bCrawling)) { Think(Dt, Player); RoleAfterThink(Dt); }   // spara da dov'era: la posa e' ancora quella intera
+	if (!bHeld && !IsCelestial() && (DownTime <= 0.f || bCrawling)) { Think(Dt, Player); RoleAfterThink(Dt); }   // spara da dov'era: la posa e' ancora quella intera
 	if (IsActorBeingDestroyed()) { return; }
 	EyePose::FOnce Once(RootComponent);
 	if (Kind == EEyeEnemyKind::Seraph)
@@ -3670,6 +3672,7 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	bNetJet = (Net.Flags & 32) != 0;
 	if (bClimbing) { WallHeading=Net.Yaw; }
 	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
+	if (TickHeld(Dt)) { DownTime = bHeldUp ? 0.f : FMath::Max(DownTime, 0.3f); }
 	if (bNetWounded && !(Net.Flags & 64) && !(Net.Flags & 1)) { WoundHeal(); }   // l'hanno rialzato
 	bNetWounded = (Net.Flags & 64) != 0;
 	if (!bDead) { MoveState.bGround = FMath::Abs(Vel.Z) < 150.f; }
@@ -4054,6 +4057,19 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 	}
 }
 
+void AEyeTerraEnemy::FlingOne(USceneComponent* C, const FVector& From, const FVector& Dir, float Force)
+{
+	C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+	EyeCarve::Hit(Cast<UStaticMeshComponent>(C), From, 8.f);   // (Claude di Manu) lo strappo, a cubi
+	ModelRings.Remove(C); ModelWings.Remove(C); ModelLegs.Remove(C);
+	FFlyModel M;
+	M.C = C;
+	M.Vel = Dir.GetSafeNormal() * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
+	M.Spin = FRotator(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f));
+	FlyModels.Add(M);
+}
+
 void AEyeTerraEnemy::FlingModels(int32 PartIdx, const FVector& Dir, float Force)
 {
 	if (!bModelBody || !Parts.IsValidIndex(PartIdx) || !Parts[PartIdx].Pivot) { return; }
@@ -4062,14 +4078,6 @@ void AEyeTerraEnemy::FlingModels(int32 PartIdx, const FVector& Dir, float Force)
 	for (USceneComponent* C : Ch)
 	{
 		if (!C || !C->ComponentHasTag(TEXT("EyeModel")) || !C->IsVisible()) { continue; }
-		C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
-		EyeCarve::Hit(Cast<UStaticMeshComponent>(C), Parts[PartIdx].Pivot->GetComponentLocation(), 8.f);   // (Claude di Manu) lo strappo, a cubi
-		ModelRings.Remove(C); ModelWings.Remove(C); ModelLegs.Remove(C);
-		FFlyModel M;
-		M.C = C;
-		M.Vel = Dir.GetSafeNormal() * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
-		M.Spin = FRotator(FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f), FMath::FRandRange(-500.f, 500.f));
-		FlyModels.Add(M);
+		FlingOne(C, Parts[PartIdx].Pivot->GetComponentLocation(), Dir, Force);
 	}
 }

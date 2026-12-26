@@ -63,25 +63,25 @@ namespace EyeMotion
 	}
 	struct Attack
 	{
-		// (Claude di Manu) tre colpi di fila diversi: 0 di traverso dall'alto a destra, 1 di rovescio da sinistra, 2 la mazzata a due mani
+		// (Claude di Manu) tre colpi di fila diversi: 0 di traverso dall'alto a destra, 1 di rovescio da sinistra, 2 la mazzata a due mani, 3 il montante
 		float Wind,Hit,Finish;
 		int Style;
-		float Mix(const float (&K)[3][3]) const { return K[Style][0]*Wind+K[Style][1]*Hit+K[Style][2]*Finish; }
-		explicit Attack(float remaining,int style=0) : Style(style<0||style>2?0:style)
+		float Mix(const float (&K)[4][3]) const { return K[Style][0]*Wind+K[Style][1]*Hit+K[Style][2]*Finish; }
+		explicit Attack(float remaining,int style=0) : Style(style<0||style>3?0:style)
 		{
 			const float t=.42f-remaining;
 			Wind=Pulse(t,0,.115f,.197f);
 			Hit=Pulse(t,.114f,.2f,.32f);
 			Finish=Pulse(t,.195f,.28f,.42f);
 		}
-		float Pitch() const { static const float K[3][3]={{49,-31,-41},{16,-20,-24},{66,-40,-52}}; return Mix(K); }
-		float Twist() const { static const float K[3][3]={{-30,9,34},{46,-10,-46},{-6,2,5}}; return Mix(K); }
-		float Roll() const { static const float K[3][3]={{26,-12,-30},{-38,0,34},{4,0,-3}}; return Mix(K); }
+		float Pitch() const { static const float K[4][3]={{49,-31,-41},{16,-20,-24},{66,-40,-52},{-58,14,60}}; return Mix(K); }
+		float Twist() const { static const float K[4][3]={{-30,9,34},{46,-10,-46},{-6,2,5},{-16,6,14}}; return Mix(K); }
+		float Roll() const { static const float K[4][3]={{26,-12,-30},{-38,0,34},{4,0,-3},{22,-8,-26}}; return Mix(K); }
 		// in prima persona: di quanto si sposta l'arma (avanti, destra, su) e di quanto gira di lato
-		float Side() const { static const float K[3][3]={{-8,-6,-20},{-48,4,50},{0,0,0}}; return Mix(K); }
-		float Ahead() const { static const float K[3][3]={{-6,14,7},{-3,12,4},{-8,17,9}}; return Mix(K); }
-		float Right() const { static const float K[3][3]={{6,-4,-11},{-11,-2,8},{-2,-3,-3}}; return Mix(K); }
-		float Up() const { static const float K[3][3]={{5,-1,-7},{1,2,-1},{9,-2,-11}}; return Mix(K); }
+		float Side() const { static const float K[4][3]={{-8,-6,-20},{-48,4,50},{0,0,0},{-18,4,16}}; return Mix(K); }
+		float Ahead() const { static const float K[4][3]={{-6,14,7},{-3,12,4},{-8,17,9},{-4,15,7}}; return Mix(K); }
+		float Right() const { static const float K[4][3]={{6,-4,-11},{-11,-2,8},{-2,-3,-3},{8,-4,-10}}; return Mix(K); }
+		float Up() const { static const float K[4][3]={{5,-1,-7},{1,2,-1},{9,-2,-11},{-14,2,11}}; return Mix(K); }
 	};
 	struct State
 	{

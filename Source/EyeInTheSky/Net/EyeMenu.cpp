@@ -1319,7 +1319,7 @@ void SEyeMenu::AddControls()
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
 		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("calcio (anche col tasto laterale del mouse)") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
 		{ TEXT("P"), TEXT("abilita' della classe") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("J"), TEXT("tasto della fazione: SCHIANTO dove guardi (Seguaci); RAMPINO fino a 80 m, anche su nemici e veicoli, CTRL dondola, SPAZIO si stacca (Fnord); DUE ARMI senza mira (Fedeli)") }, { TEXT("CTRL in aria"), TEXT("picchiata col buco nel terreno (Seguaci)") },
 		{ TEXT("L'IMPATTO"), TEXT("ogni colpo spinge a modo suo: pompa, cecchino ed esplosioni scaraventano via, sulle lune ancora piu' lontano") },

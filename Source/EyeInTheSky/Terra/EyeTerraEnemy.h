@@ -217,6 +217,21 @@ public:
 	void Kicked(const FVector& Dir, AActor* By);
 	/** Esecuzione: il colpo di grazia (testa). */
 	void Execute(AActor* By);
+	// --- (Claude di Manu) LE ESECUZIONI (Terra/EyeMelee.cpp chiama, Terra/EyeTerraEnemyRip.cpp fa) ---
+	enum ERip { RipArmL = 0, RipArmR, RipHead, RipSkull, RipBurst, RipChest, RipHeart, RipAll };
+	/** Preso: resta li' davanti a chi lo tiene (Sec 0 = lasciato). bStand: in piedi, se no a terra. */
+	void Grabbed(float Sec, AActor* By, bool bStand);
+	/** Strappa o sfonda un pezzo; da RipHead in poi (non RipSkull e RipChest) lo uccide. */
+	void Rip(int32 Code, const FVector& Dir, AActor* By);
+	/** Il contraccolpo del corpo tenuto (solo posa). */
+	void Jolt(const FVector& Dir, float K);
+	bool HasArm(int32 Side) const { return Arms.IsValidIndex(Side) && !Parts[Arms[Side]].bDetached; }
+	bool IsCrawling() const { return bCrawling; }
+	bool IsHeld() const { return HeldTime > 0.f && !bDead; }
+	float Life01() const { return Health / FMath::Max3(1.f, StartHealth, FullHealth); }
+	/** Una copia dei modelli di un pezzo, steso lungo -Z dall'attacco. */
+	struct FPiece { UStaticMesh* Mesh = nullptr; TArray<UMaterialInterface*> Mats; TArray<float> Data; FTransform At; };
+	void CopyPart(int32 Code, TArray<FPiece>& Out) const;
 	/** Allerta (sentito uno sparo, colpito un compagno...). */
 	void Alert(const FVector& Where);
 	/** (Claude di Manu) i soldati lanciano una granata dove hanno visto il nemico l'ultima volta. */
@@ -252,6 +267,14 @@ private:
 	void TickModelBody(float Dt);
 	UStaticMeshComponent* ModelOn(int32 PartIdx, const TCHAR* Name, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator, float Scale = 1.f);
 	void FlingModels(int32 PartIdx, const FVector& Dir, float Force);
+	void FlingOne(USceneComponent* C, const FVector& From, const FVector& Dir, float Force);
+	/** Le braccia dei Fedeli (mani di luce) e le zampe dei Fnord stanno sul busto: quelle di un lato. */
+	void SideModels(int32 Side, TArray<USceneComponent*>& Out) const;
+	float HeldTime = 0.f, HeldBlend = 0.f, JoltP = 0.f, JoltPV = 0.f, JoltR = 0.f, JoltRV = 0.f;
+	bool bHeldUp = false;
+	TWeakObjectPtr<AActor> HeldBy;
+	bool TickHeld(float Dt);
+	void PoseHeld(float Dt);
 	bool bModelBody = false;
 	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; bool bGun = false; };
 	TArray<FFlyModel> FlyModels;

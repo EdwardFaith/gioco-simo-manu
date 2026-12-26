@@ -79,6 +79,8 @@ public:
 	static FVector UnpackHole(uint32 H, float& R);
 	/** Colpo di piccone / calcio. */
 	void Swing();
+	/** (Claude di Manu) a mani nude: 0 destro, 1 gancio sinistro, 2 montante, 3 calcio, 4 tutte le braccia insieme (Terra/EyeMelee.cpp). */
+	void Melee(int32 Limb);
 	/** La bocca dell'arma in mano (per i traccianti). */
 	FVector GetMuzzle() const;
 	/** La testa (per il nome sopra). */
@@ -149,6 +151,8 @@ private:
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
 	float Kick = 0.f, SwingT = 0.f, SwingAgo = 9.f;
+	float MeleeT = 0.f;
+	int32 MeleeLimb = 0;
 	float FoldK = 1.f;      // ali e zampe raccolte sul sedile
 	int32 SwingStyle = 0;   // (Claude di Manu) i tre colpi di fila (Terra/EyeMotion.h)
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;

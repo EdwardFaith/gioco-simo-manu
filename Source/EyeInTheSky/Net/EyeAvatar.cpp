@@ -652,9 +652,15 @@ void FEyeAvatar::UpdateDual(bool bWant, float Dt)
 
 void FEyeAvatar::Swing()
 {
-	SwingStyle = SwingAgo < 1.05f ? (SwingStyle + 1) % 3 : 0;
+	SwingStyle = SwingAgo < 1.05f ? (SwingStyle + 1) % 4 : 0;
 	SwingAgo = 0.f;
 	SwingT = 0.42f;
+}
+
+void FEyeAvatar::Melee(int32 Limb)
+{ UE_LOG(LogTemp, Verbose, TEXT("EyeAvatar: mischia %d"), Limb);
+	if (Limb == 3) { FootKick = 0.55f; return; }
+	MeleeLimb = Limb; MeleeT = 0.4f;
 }
 
 FVector FEyeAvatar::GetMuzzle() const
@@ -811,6 +817,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	RingPhase += Dt * (1.f + SmoothSpeed / 500.f);
 	Kick *= FMath::Exp(-12.f * Dt);
 	SwingT = FMath::Max(0.f, SwingT - Dt); SwingAgo += Dt;
+	MeleeT = FMath::Max(0.f, MeleeT - Dt);
 
 	// (Astra) aria, muro (il ragno che si arrampica) e atterraggio
 	const bool bSit = In.bDriving || In.bSeated;
@@ -820,7 +827,11 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Active = (1.f - SitAlpha) * (1.f - DeadAlpha);
 	const float Air = Motion.Air * Active, Land = Motion.Landing * Active, Wall = Motion.Wall * Active;
 	const EyeMotion::Attack Arc(SwingT, SwingStyle);
-	const float Twist = Arc.Twist() * Active;
+	// (Claude di Manu) i pugni: MW si carica, MH il colpo; il destro gira le spalle a sinistra, il gancio sinistro al contrario
+	const float Mt = 0.4f - MeleeT, MSide = MeleeLimb == 1 ? 1.f : -1.f;
+	const float MW = MeleeT > 0.f ? EyeMotion::Pulse(Mt, 0.f, 0.07f, 0.13f) * Active : 0.f, MH = MeleeT > 0.f ? EyeMotion::Pulse(Mt, 0.07f, 0.13f, 0.4f) * Active : 0.f;
+	const float MUp = MeleeLimb == 2 ? 1.f : (MeleeLimb == 4 && bSpider ? 0.5f : 0.f);
+	const float Twist = Arc.Twist() * Active + (MeleeLimb == 4 ? 0.f : MSide * (MH * 34.f - MW * 24.f));
 	// il calcio: da questo computer arriva la fase esatta, dalla rete solo "sta calciando"
 	if (In.bKick && !bKicking) { FootKick = 0.55f; }
 	bKicking = In.bKick;
@@ -862,7 +873,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
 			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI + 0.14f * k;
 			const float Sw = FMath::Sin(P) * (16.f + Wall * 9.f) * Amp;
-			const float Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (18.f + Wall * 10.f) * Amp + CrouchAlpha * 14.f + Air * (18.f + k * 4.f) + Land * 14.f + FMath::Sin(Breath + i) * 1.5f;
+			const float Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (18.f + Wall * 10.f) * Amp + CrouchAlpha * 14.f + Air * (18.f + k * 4.f) + Land * 14.f + FMath::Sin(Breath + i) * 1.5f
+				+ (k == 0 ? KickPose * 46.f + (((sd > 0) == (MeleeLimb != 1) || MeleeLimb == 4 || MUp > 0.f) ? MW * 52.f + MH * (14.f + 40.f * MUp) : 0.f) : 0.f);   // colpisce con la zampa davanti
 			if (In.Seat)
 			{
 				// seduto: le due davanti sul volante, quelle in mezzo puntate a terra, quelle dietro raccolte sotto la schiena
@@ -900,7 +912,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			if (HaloArm[w]->IsVisible() != bShow) { HaloArm[w]->SetVisibility(bShow, true); }
 			const float Sweep = FMath::Sin(WalkPhase + Hand * 1.57f + w * 0.4f) * WalkAmount * 13.f;
 			const float Fan = FMath::Sin(WingBeat * 0.5f + w * 0.9f) * 4.f + Air * 17.f + Arc.Wind * 18.f;
-			const float Strike = bUpper ? (Arc.Hit * 54.f + Arc.Finish * 24.f) : -Arc.Wind * 12.f;
+			const float Strike = (bUpper ? (Arc.Hit * 54.f + Arc.Finish * 24.f) : -Arc.Wind * 12.f) + (MeleeLimb == 4 || (w < 2) == (MeleeLimb != 1) ? MH * 74.f - MW * 30.f : 0.f);
 			const float Turn = Hand * (Sweep - Strike - ReloadAlpha * 24.f + Kick * 7.f + Motion.Run * 13.f);
 			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f;
 			HaloArm[w]->SetRelativeRotation(FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll)));
@@ -918,7 +930,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
 	Drop += 26.f*SlideBlend;
 	if (bOwn) { Drop = FMath::Max(Drop, (bSpider ? 120.f : (Core ? 158.f : 162.f)) - In.OwnEye); }   // il petto resta sempre sotto gli occhi
-	const FVector Stand(bOwn ? 0.f : (Arc.Hit * 16.f - Arc.Wind * 6.f + Arc.Finish * 9.f) * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
+	const FVector Stand(bOwn ? 0.f : (Arc.Hit * 16.f - Arc.Wind * 6.f + Arc.Finish * 9.f) * Active + MH * 20.f - MW * 8.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
 	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - (bOwn ? 0.f : Land * 8.f - (Arc.Wind * 9.f - Arc.Hit * 12.f - Arc.Finish * 9.f) * Active), Twist * 0.45f, Sway * (1.f - DeadAlpha) + (bOwn ? 0.f : Arc.Roll() * 0.18f * Active)).Quaternion();
 	if (In.Seat)
 	{
@@ -991,8 +1003,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		// (Astra) correndo senza mirare l'arma si abbassa e si mette di traverso; sul muro lo sguardo non piega il busto
 		const float Run = Motion.Run*Active*(1.f-ReloadAlpha)*((In.Flags & EyePoseFlags::Aim) ? 0.f : 1.f);
-		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+Arc.Hit*12.f-Arc.Wind*5.f, Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
-			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
+		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+Arc.Hit*12.f-Arc.Wind*5.f+(MeleeLimb!=1?MH*30.f-MW*12.f:0.f), Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
+			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f+MUp*(MH*42.f-MW*30.f), Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
 	}
 	if (Neck) { Neck->SetRelativeRotation(FRotator((In.bGrip ? SmoothPitch : AimPitch) * 0.4f + Lean * 0.5f, LookYaw + FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
@@ -1022,9 +1034,10 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			Elbow[s]->SetRelativeRotation(FRotator(-Arm.Knee, 0.f, 0.f));
 			continue;
 		}
+		if (s == 0 && MeleeLimb == 1 && MeleeT > 0.f) { P = 86.f; Y = -52.f * MW + 46.f * MH; }   // il gancio sinistro
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
-		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, 16.f));
+		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, MeleeT > 0.f ? 34.f : 16.f));
 		if (Elbow[s]) { Elbow[s]->SetRelativeRotation(FRotator(12.f + FMath::Max(0.f, P) * 0.5f + FMath::Sin(Breath + s) * 1.f, 0.f, 0.f)); }
 	}
 	if (ShownGun == 3 && Gun[3])
@@ -1261,6 +1274,7 @@ void FEyeAvatar::PoseSkin(bool bOwn, uint8 Lost, float Dt)
 	const float Want = ShownTwo == 1 ? 1.f : 0.f;
 	HoldBlend = HoldBlend < 0.f ? Want : FMath::FInterpConstantTo(HoldBlend, Want, Dt, 5.f);
 	const float K = FMath::SmoothStep(0.f, 1.f, HoldBlend);
+	const float FreeL = MeleeLimb == 1 && MeleeT > 0.f ? EyeMotion::Pulse(0.4f - MeleeT, 0.f, 0.06f, 0.4f) : 0.f;   // il gancio stacca la sinistra dall'arma
 	FTransform Now[FEyeSkinBody::NumBones];
 	Now[FEyeSkinBody::Chest] = FTransform(FVector(0.f, 0.f, 96.f));
 	const FTransform Aim = FTransform(FVector(0.f, 0.f, -1.9f)) * Of(AimRoot);
@@ -1270,10 +1284,11 @@ void FEyeAvatar::PoseSkin(bool bOwn, uint8 Lost, float Dt)
 		FTransform Arm, Fore;
 		FEyeSkinBody::Holding(s, Arm, Fore);
 		Arm = Arm * Aim; Fore = Fore * Aim;
+		const float Kh = s == 0 ? K * (1.f - FreeL) : K;
 		const FTransform FreeArm = Of(Elbow[s]->GetAttachParent()), FreeFore = Of(Elbow[s]);
 		// dalle braccia che pendono a quelle sull'arma senza scatti; il gomito resta sempre in fondo al braccio
-		Now[b] = FTransform(FQuat::Slerp(FreeArm.GetRotation(), Arm.GetRotation(), K), FMath::Lerp(FreeArm.GetLocation(), Arm.GetLocation(), K));
-		Now[b + 1] = FTransform(FQuat::Slerp(FreeFore.GetRotation(), Fore.GetRotation(), K), Now[b].TransformPosition(FVector(0.f, 0.f, -27.7f)));
+		Now[b] = FTransform(FQuat::Slerp(FreeArm.GetRotation(), Arm.GetRotation(), Kh), FMath::Lerp(FreeArm.GetLocation(), Arm.GetLocation(), Kh));
+		Now[b + 1] = FTransform(FQuat::Slerp(FreeFore.GetRotation(), Fore.GetRotation(), Kh), Now[b].TransformPosition(FVector(0.f, 0.f, -27.7f)));
 		Now[b + 2] = Of(Hip[s]);
 		Now[b + 3] = Of(Knee[s]);
 	}

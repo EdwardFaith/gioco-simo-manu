@@ -414,14 +414,14 @@ void AEyeSurvivor::UpdateFpArms()
 		const FTransform HT = H->GetComponentTransform();
 		const float Sc = (float)HT.GetScale3D().GetAbsMax(), Side = A.bRight ? 1.f : -1.f;
 		const FVector Wrist = HT.TransformPosition(FVector(-3.f, 0.f, 0.f));
-		const FVector Shoulder = Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f));
+		const FVector Shoulder = Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f) + A.Shift);
 		const float L1 = 28.f, L2 = 24.f * FMath::Clamp(Sc, 0.6f, 1.f);
 		const FVector To = Wrist - Shoulder;
 		const float D = FMath::Max(1.f, (float)To.Size()), Grow = FMath::Max(1.f, D / ((L1 + L2) * 0.985f));
 		const float a = L1 * Grow, b = L2 * Grow;
 		const FVector X = To / D;
 		const float Along = FMath::Clamp((a * a - b * b + D * D) / (2.f * D), -a, a);
-		FVector Pole = Cam.TransformVectorNoScale(FVector(-0.25f, Side * 0.55f, -1.f));
+		FVector Pole = Cam.TransformVectorNoScale(FVector(-0.25f, Side * (A.bUp ? 1.2f : 0.55f), A.bUp ? 0.7f : -1.f));
 		Pole = (Pole - X * FVector::DotProduct(Pole, X)).GetSafeNormal();
 		const FVector Elbow = Shoulder + X * Along + Pole * FMath::Sqrt(FMath::Max(0.f, a * a - Along * Along));
 		// l'avambraccio: +X verso il polso, il dorso (-Z) come quello della mano; lungo da -27 a -3 nel modello
@@ -526,6 +526,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 			FpHand(B, S, FVector(-1.f, -3.2f, -3.6f), Q, 0.72f, false, Hold, 20.f, 42.f, -25.f);
 		}
 	}
+	BuildMeleeRig(S);   // (Claude di Manu) le mani nude e la gamba per il corpo a corpo
 }
 
 // ----------------------------------------------------------------------

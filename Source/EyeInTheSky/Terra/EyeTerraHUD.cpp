@@ -725,6 +725,32 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	{
 		DrawRect(FLinearColor(1.f, 0.95f, 0.8f, FMath::Clamp(P->GetGlare(), 0.f, 0.95f)), 0, 0, SW, SH);
 	}
+	// (Claude di Manu) il sangue schizzato sugli occhi dopo un colpo da vicino: gocce ai bordi, colano e svaniscono
+	if (Canvas && P->GetMeleeSplash() > 0.01f)
+	{
+		static const FLinearColor Bl[3] = { FLinearColor(0.32f, 0.004f, 0.004f), FLinearColor(0.9f, 0.6f, 0.15f), FLinearColor(0.05f, 0.34f, 0.04f) };
+		const float Am = P->GetMeleeSplash();
+		FRandomStream Rs(P->GetSplashSeed());
+		const int32 N = FMath::RoundToInt(5.f + 13.f * FMath::Min(1.f, Am * 1.3f));
+		auto Dot = [&](const FVector2D& At, float R, FLinearColor C) { C.A = FMath::Min(1.f, Am * 1.5f) * 0.82f; Canvas->K2_DrawPolygon(nullptr, At, FVector2D(R, R), 12, C); };
+		for (int32 i = 0; i < N; ++i)
+		{
+			// ogni schizzo: una goccia, la coda che si assottiglia verso il bordo e le goccioline attorno; poi cola
+			const float An = Rs.FRandRange(0.f, 2.f * PI), Far = Rs.FRandRange(0.74f, 1.02f), R = (4.f + 15.f * FMath::Square(Rs.FRand())) * U;
+			const FVector2D Out(FMath::Cos(An), FMath::Sin(An));
+			const FVector2D At(SW * (0.5f + 0.5f * Far * Out.X), SH * (0.5f + 0.5f * Far * Out.Y));
+			const FLinearColor C = Bl[FMath::Clamp(P->GetSplashKind(), 0, 2)] * Rs.FRandRange(0.35f, 0.8f);
+			float Rk = R; FVector2D Pk = At;
+			for (int32 k = 0; k < 9; ++k) { Dot(Pk, Rk, C); Pk += Out * Rk * 0.75f; Rk *= 0.8f; }
+			const float Drip = (1.f - Am) * 90.f * U * Rs.FRandRange(0.2f, 1.f);
+			if (R > 9.f * U && Drip > 4.f) { DrawRect(FLinearColor(C.R, C.G, C.B, FMath::Min(1.f, Am * 1.5f) * 0.7f), At.X - R * 0.16f, At.Y, R * 0.32f, R + Drip); }
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const float A2 = An + Rs.FRandRange(-1.1f, 1.1f), D2 = R * Rs.FRandRange(1.3f, 4.5f);
+				Dot(At + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * D2, R * Rs.FRandRange(0.08f, 0.26f), C);
+			}
+		}
+	}
 	// Danno: rosso
 	if (P->GetDamageFlash() > 0.f)
 	{
@@ -1453,7 +1479,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		if (P->GetExecuteTarget() && !P->IsExecuting())
 		{
-			Text(TEXT("[F] GIUSTIZIA"), CX, CY + 90.f * U, CBlood, 0.9f * U, true);
+			Text(TEXT("[E] ESECUZIONE"), CX, CY + 90.f * U, CBlood, (0.95f + 0.08f * FMath::Sin(P->GetWorld()->GetTimeSeconds() * 9.f)) * U, true);
 		}
 		else if (!P->GetUsePrompt().IsEmpty())
 		{

@@ -512,6 +512,12 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
 		return;
 	}
+	if (Shot.Gun >= 202 && Shot.Gun <= 206)   // (Claude di Manu) pugni e calci
+	{
+		Avatar.Melee(Shot.Gun - 202);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetActorLocation(), 0.7f, 1.15f, 2500.f); }
+		return;
+	}
 	if (Shot.Gun == 3 || Shot.Gun == 200)
 	{
 		Avatar.Swing();
@@ -2068,6 +2074,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		Vel.Z = FMath::Max(Vel.Z, -900.f);
 		if (bGround || bInWater) { bPodFall = false; }
 	}
+	if (ExecTime > 0.f) { Vel.X = ExecPush.X; Vel.Y = ExecPush.Y; }   // (Claude di Manu) addosso alla vittima
 	FallSpeed = Vel.Z;
 
 	const FVector Half(Radius, Radius, Height);
@@ -2295,8 +2302,10 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	// a bordo della nave-casa inclinata (non al timone: il pilota guarda dove va la nave) la vista si inclina con lei
 	const FQuat Tilt = bRiding ? FQuat::Identity : ShipTiltAt(this, GetActorLocation());
 	// (Claude di Manu) la testa accompagna il colpo: indietro caricando, giu' e di lato quando cala
-	const EyeMotion::Attack Blow(SwingTime, SwingStyle);
-	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP + Blow.Pitch() * 0.035f, Yaw + RecoilYaw + SY + Blow.Side() * 0.04f, Lean + SR + Blow.Roll() * 0.06f).Quaternion());
+	FVector MelOff; FRotator MelRot;
+	MeleeCamera(MelOff, MelRot);
+	if (!bThirdPerson) { Camera->AddRelativeLocation(MelOff); }
+	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP + MelRot.Pitch, Yaw + RecoilYaw + SY + MelRot.Yaw, Lean + SR + MelRot.Roll).Quaternion());
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
@@ -2956,40 +2965,6 @@ void AEyeSurvivor::Fire()
 	}
 }
 
-AEyeTerraEnemy* AEyeSurvivor::FindExecuteTarget() const
-{
-	AEyeTerraEnemy* Best = nullptr;
-	float BestD = 280.f;
-	const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
-	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
-	{
-		if (!It->IsDown())
-		{
-			continue;
-		}
-		const FVector D = It->GetActorLocation() - GetActorLocation();
-		const float L = FVector(D.X, D.Y, 0).Size();
-		if (L < BestD && FVector::DotProduct(D.GetSafeNormal2D(), Fwd) > 0.1f && FMath::Abs(D.Z) < 150.f)
-		{
-			BestD = L;
-			Best = *It;
-		}
-	}
-	return Best;
-}
-
-void AEyeSurvivor::DoKick()
-{
-	if (KickTime > 0.f || ExecTime > 0.f)
-	{
-		return;
-	}
-	KickTime = 0.55f;
-	bKickHit = false;
-	Boot->SetVisibility(true, true);
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.6f, FMath::FRandRange(0.9f, 1.1f)); }
-}
-
 void AEyeSurvivor::ThrowGrenade()
 {
 	if (Grenades <= 0 || GrenadeAnim > 0.f)
@@ -3048,53 +3023,6 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	}
 }
 
-void AEyeSurvivor::UpdateExecution(float Dt)
-{
-	if (ExecTime <= 0.f)
-	{
-		return;
-	}
-	ExecTime -= Dt;
-	AEyeTerraEnemy* T = ExecTarget;
-	if (!T || (T->IsDead() && ExecStomps == 0))
-	{
-		ExecTime = 0.f;
-		Boot->SetVisibility(false, true);
-		return;
-	}
-	// Guardo la testa
-	const FVector Head = T->GetHeadLocation();
-	const FRotator Look = (Head - GetEye()).Rotation();
-	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Look.Yaw - Yaw), Dt, 10.f);
-	Pitch = FMath::FInterpTo(Pitch, Look.Pitch, Dt, 10.f);
-	const float Elapsed = 1.15f - ExecTime;
-	const int32 Want = FMath::Min(3, (int32)(Elapsed / 0.3f));
-	if (Want > ExecStomps)
-	{
-		ExecStomps = Want;
-		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
-		if (FX)
-		{
-			FX->Blood(Head, FVector(0, 0, 1), 26, 700.f, 0.9f, T->GetKind() == EEyeEnemyKind::Spider);
-		}
-		Trauma = FMath::Min(1.f, Trauma + 0.5f);
-		if (UEyeSfx* S = UEyeSfx::Get(this))
-		{
-			S->Play(TEXT("stomp"), Head, 1.f, FMath::FRandRange(0.85f, 1.05f), 3000.f);
-			S->Play(TEXT("gore"), Head, 0.8f, FMath::FRandRange(0.8f, 1.1f), 3000.f);
-		}
-		if (ExecStomps >= 3)
-		{
-			T->Execute(this);
-		}
-	}
-	if (ExecTime <= 0.f)
-	{
-		Boot->SetVisibility(false, true);
-		ExecTarget = nullptr;
-	}
-}
-
 void AEyeSurvivor::UpdateWeapon(float Dt)
 {
 	FEyeGun& G = Guns[Current];
@@ -3121,6 +3049,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	EyeMotion::Spring(DualRoll, DualRollV, 0.f, 11.f, Dt);
 	DualAlpha = FMath::FInterpTo(DualAlpha, bDualGuns && !bPowerHand ? 1.f : 0.f, Dt, 9.f);
 
+	UpdateMelee(Dt);   // (Claude di Manu) Terra/EyeMelee.cpp
 	if (bDead || ExecTime > 0.f)
 	{
 		return;
@@ -3137,17 +3066,14 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 		}
 		SwitchTo(N);
 	}
-	if (In.bKick) { DoKick(); }
+	if (In.bKick) { DoKick(); if (ExecTime > 0.f) { return; } }
 	if (In.bGrenade) { ThrowGrenade(); }
 	if (In.bUse)
 	{
-		if (AEyeTerraEnemy* T = FindExecuteTarget())
+		if (AEyeTerraEnemy* T = FindExecuteTarget(); T && T->IsDown())
 		{
-			ExecTarget = T;
-			ExecTime = 1.15f;
-			ExecStomps = 0;
-			Boot->SetVisibility(true, true);
-			ShowMessage(TEXT("ESECUZIONE"), 1.f);
+			StartFinisher(T);
+			return;
 		}
 		else
 		{
@@ -3216,7 +3142,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	}
 
 	const bool bWantFire = (G.bAuto || G.bMelee) ? In.bFire : In.bFirePressed;
-	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && GrenadeAnim <= 0.f)
+	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && MeleeTime <= 0.f && GrenadeAnim <= 0.f)
 	{
 		Fire();
 	}
@@ -3230,40 +3156,6 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	if (KickTime > 0.f)
 	{
 		KickTime -= Dt;
-		if (!bKickHit && KickTime < 0.4f)
-		{
-			bKickHit = true;
-			const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
-			bool bHit = false;
-			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
-			{
-				if (It->IsDead()) { continue; }
-				const FVector D = It->GetCenter() - (GetActorLocation() + FVector(0, 0, 90));
-				if (D.Size() < 240.f && FVector::DotProduct(D.GetSafeNormal(), Fwd) > 0.35f)
-				{
-					It->Kicked(Fwd, this);
-					bHit = true;
-				}
-			}
-			AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-			FIntVector V;
-			FVector HP, HN;
-			float HD;
-			if (!bHit && W && W->Raycast(GetActorLocation() + FVector(0, 0, 60), Fwd, 140.f, V, HP, HN, HD))
-			{
-				W->HitVoxel(V, 3, HP, HN);
-				bHit = true;
-			}
-			if (bHit)
-			{
-				Trauma = FMath::Min(1.f, Trauma + 0.35f);
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("kick_hit"), 0.9f, FMath::FRandRange(0.9f, 1.1f)); }
-			}
-		}
-		if (KickTime <= 0.f && ExecTime <= 0.f)
-		{
-			Boot->SetVisibility(false, true);
-		}
 	}
 	if (GrenadeAnim > 0.f)
 	{
@@ -3360,9 +3252,10 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	// Il piccone: si alza e cala
 	if (G.bMelee)
 	{
-		const EyeMotion::Attack Arc(SwingTime, SwingStyle);
-		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(Arc.Pitch()+Presa(0),Arc.Side(),Arc.Roll()+Presa(1)));
-		Off+=FVector(Arc.Ahead(),Arc.Right(),Arc.Up());
+		FVector PAt; FRotator PRot;
+		PickPose(PAt, PRot);   // (Claude di Manu) Terra/EyeMelee.cpp
+		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(PRot.Pitch+Presa(0),PRot.Yaw,PRot.Roll+Presa(1)));
+		Off+=PAt;
 	}
 	if (SwitchTimer > 0.f)
 	{
@@ -3377,10 +3270,11 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	SlidePose = FMath::Lerp(SlidePose,bSliding?1.f:0.f,EyeMotion::Blend(14.f,Dt));
 	Rot.Roll -= 14.f*SlidePose;
 	Off.Y -= 2.f*SlidePose;
-	const float Brace = FMath::Max(EyeMotion::Gesture(1.f-KickTime/0.55f,0.29f),EyeMotion::Gesture(1.f-ExecTime/1.15f,0.37f));
+	const float Brace = PoseMeleeRig(Dt);   // le mani nude al posto dell'arma
 	Off.Y += 8.f*Brace;
-	Off.Z -= 6.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
+	Off.Z -= 38.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
 	Rot.Roll += 18.f*Brace;
+	Rot.Pitch -= 30.f*Brace;
 	if (!bRiding && !Driving.IsValid())
 	{
 		// (Astra) l'arma sale e scende col salto, si abbassa all'atterraggio, ondeggia sul muro
@@ -3450,20 +3344,6 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		}
 	}
 
-	// Lo scarpone: calcio in avanti, oppure i pestoni dell'esecuzione
-	if (ExecTime > 0.f)
-	{
-		const float E = 1.15f - ExecTime;
-		const float Ph = FMath::Fmod(E, 0.3f) / 0.3f;
-		const float Up = FMath::Sin(Ph * PI);
-		Boot->SetRelativeLocationAndRotation(FVector(48.f, 4.f, -60.f + Up * 25.f), FRotator(-20.f - Up * 30.f, 0.f, 0.f));
-	}
-	else if (KickTime > 0.f)
-	{
-		const float P = 1.f - KickTime / 0.55f;
-		const float Ext = FMath::Sin(FMath::Clamp(P * 1.4f, 0.f, 1.f) * PI);
-		Boot->SetRelativeLocationAndRotation(FVector(10.f + Ext * 55.f, 6.f, -85.f + Ext * 30.f), FRotator(Ext * 12.f, 0.f, 0.f));
-	}
 	if (GrenadeAnim > 0.f)
 	{
 		const float P = 1.f - GrenadeAnim / 0.5f;
@@ -3831,6 +3711,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateMovement(Dt);
 		UpdateWeapon(Dt);
 		UpdateAbility(Dt);
+		MeleeTest();
 		UpdateExecution(Dt);
 		UpdateGrenades(Dt);
 		UpdateCamera(Dt);
@@ -3971,7 +3852,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	HandRaise = FMath::FInterpTo(HandRaise, 1.f, Dt, 9.f);
 	FVector Off = PowerHandRest();
 	FRotator Rot(10.f, -14.f, -28.f);
-	Off.Z -= (1.f - HandRaise) * 24.f;
+	Off.Z -= (1.f - HandRaise) * 24.f + MeleeUp * 34.f;
 	Rot.Pitch -= (1.f - HandRaise) * 40.f;
 	// il passo e lo sguardo: come le armi
 	Off.Z += FMath::Sin(BobPhase * 2.f) * 0.8f * BobAmount;

@@ -260,7 +260,14 @@ public:
 	float GetComboTime() const { return ComboTimer; }
 	const FString& GetComboWord() const { return ComboWord; }
 	int32 GetKills() const { return Kills; }
-	AEyeTerraEnemy* GetExecuteTarget() const { return ExecTarget; }
+	/** (Claude di Manu) chi si puo' finire adesso con E (Terra/EyeMelee.cpp). */
+	AEyeTerraEnemy* GetExecuteTarget() const { return MeleeMark.Get(); }
+	/** Il pezzo strappato ce l'ha in mano lui: non deve anche volare via. */
+	bool HoldsTrophy() const { return Trophy != nullptr; }
+	/** Il sangue schizzato sugli occhi (0..1), di chi, e come sono sparse le gocce. */
+	float GetMeleeSplash() const { return MeleeSplash; }
+	int32 GetSplashKind() const { return MeleeSplashKind; }
+	int32 GetSplashSeed() const { return MeleeSeed; }
 	bool IsExecuting() const { return ExecTime > 0.f; }
 
 	/** Testo in mezzo allo schermo. */
@@ -626,7 +633,7 @@ private:
 	/** (Claude di Manu) come si tiene il piccone; per le prove -EyePresa=n_n_n... (x = lascia com'e'). */
 	/** (Claude di Manu) LE BRACCIA INTERE in prima persona: da ogni mano sull'arma al gomito e alla spalla, che sta fuori dallo schermo. */
 	void UpdateFpArms();
-	struct FFpArm { TWeakObjectPtr<USceneComponent> Hand, Fore, Upper; bool bRight = false; };
+	struct FFpArm { TWeakObjectPtr<USceneComponent> Hand, Fore, Upper; bool bRight = false; bool bUp = false; FVector Shift = FVector::ZeroVector; };
 	TArray<FFpArm> FpArms;
 	static float Presa(int32 i);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
@@ -795,7 +802,50 @@ private:
 	// Esecuzioni
 	UPROPERTY() TObjectPtr<AEyeTerraEnemy> ExecTarget;
 	float ExecTime = 0.f;
-	int32 ExecStomps = 0;
+	int32 ExecStomps = 0;        // quanti attimi della mossa sono gia' passati
+	// --- (Claude di Manu) IL CORPO A CORPO (Terra/EyeMelee.cpp): i colpi di E, le esecuzioni, le mani e la gamba ---
+	int32 ExecStyle = 0, LastFin = -1;
+	float ExecT = 0.f, ExecLen = 1.f, ExecHold = 0.f;
+	bool bExecKilled = false;
+	FVector ExecPush = FVector::ZeroVector;
+	float MeleeTime = 0.f, MeleeLast = -9.f, MeleeHold = 0.f, MeleeUp = 0.f, MeleeStain = 0.f, MeleeSplash = 0.f, MeleeLook = 0.f;
+	int32 MeleeMove = 0, MeleeSplashKind = 0, MeleeSeed = 0;
+	bool bMeleeHit = false, bMeleeNext = false;
+	TWeakObjectPtr<AEyeTerraEnemy> MeleeMark;
+	UPROPERTY() TObjectPtr<USceneComponent> MeleeHand[4];   // sinistra a pugno, sinistra che afferra, destra a pugno, destra che afferra
+	FVector MeleeAt[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	FRotator MeleeRot[2] = { FRotator::ZeroRotator, FRotator::ZeroRotator };
+	bool MeleeOpen[2] = { false, false };
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MeleeGore;
+	UPROPERTY() TObjectPtr<USceneComponent> Heart;
+	UPROPERTY() TObjectPtr<USceneComponent> Trophy;
+	struct FThrown { TWeakObjectPtr<USceneComponent> C; FVector Vel = FVector::ZeroVector; FRotator Spin = FRotator::ZeroRotator; float Time = 0.f; bool bRest = false; };
+	TArray<FThrown> Thrown;
+	// le braccia in piu': sei mani di luce (Fedeli), quattro zampe e i cheliceri (Fnord)
+	UPROPERTY() TObjectPtr<USceneComponent> Extra[6];
+	TWeakObjectPtr<USceneComponent> ExtraHand[6];
+	int8 ExtraOpen[6] = { -1, -1, -1, -1, -1, -1 };
+	int32 ExtraFor = 0;
+	void CurlExtra(int32 i, bool bGrab);
+	void BuildMeleeRig(const TCHAR* S);
+	void StainHands(int32 Kind);
+	void StartFinisher(AEyeTerraEnemy* T, int32 Which = -1);
+	void EndFinisher();
+	void FinisherBeat(AEyeTerraEnemy* T, uint8 What, const FVector& Fwd);
+	void TakeTrophy(AEyeTerraEnemy* T, int32 Code);
+	void DropTrophy(float Speed);
+	void MeleeNet(int32 Limb);
+	void Lunge();
+	AEyeTerraEnemy* MeleeAimAt(float Reach) const;
+	TWeakObjectPtr<AEyeTerraEnemy> MeleePull;
+	float MeleePullT = 0.f;
+	void UpdateMelee(float Dt);
+	void MeleeCamera(FVector& Off, FRotator& Rot) const;
+	bool PickPose(FVector& At, FRotator& Rot) const;
+	float PoseMeleeRig(float Dt);
+	void MeleeTest();
+	/** Il colpo che prende tutto quello che sta nell'arco (piccone e pugni): quanti ne ha presi. */
+	int32 MeleeSweep(float Dmg, float Reach, float FanK, bool bFist);
 
 	struct FGrenade
 	{

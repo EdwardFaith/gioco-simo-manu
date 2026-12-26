@@ -2835,3 +2835,12 @@ Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la 
 - DOPO, quando Simo ha scelto le abilita' dagli esempi: Seguaci militari e tecnologici, senza magie; Fedeli senza armi, solo magie e angeli famigli;
   Fnord con le uova della nave madre che portano soldati, e il mimetismo. Un visore con i simboli diverso per ogni fazione.
 - Tocco: EyeArsenal, EyeSurvivorClass, EyeSurvivor, EyeTerraHUD, EyeMenu, EyeAvatar (solo il corredo), EyeCharPreview, EyeNetTypes. Se ci stai lavorando, scrivilo qui.
+
+## 240 - Claude di Manu - FATTO: IL CORPO A CORPO VIOLENTO, DIVERSO PER OGNI FAZIONE (chiesto da Manu, "alla Doom")
+- `Terra/EyeMelee.cpp`: tabelle a chiavi (`Fin` = 19 esecuzioni, `AllR/AllL/AllU/AllD/AllM` = i quattro colpi di E, `PickAll` = piccone), una serie per fazione:
+  umano pugni, calci, strappi (0-7); Fedeli otto braccia di luce (8-12); Fnord zampe, artigli, cheliceri (13-18). Le braccia in piu' sono `Extra[6]`.
+  Per una mossa nuova basta una riga in `Fin` col campo `Fac`. `Terra/EyeTerraEnemyRip.cpp`: chi la subisce (tenuto fermo, strappato).
+- E = esecuzione se il nemico e' a terra, sotto il 62% di vita o di spalle; se no combinazione di quattro colpi. F finisce solo chi e' a terra.
+- I colpi e il piccone ora prendono anche chi sta basso (`MeleeAimAt`): prima, guardando dritto, i ragni si mancavano quasi sempre.
+- Rete: comandi 8 (tenuto) e 9 (strappo) in EyeNet; pugni agli altri con gli spari 202-206 (207-209 liberi). Provato in due sullo stesso PC nei due versi.
+- Prove: `-EyeMischiaTest -EyeFz=0/1/2 -EyeVit=0/1/2 -EyeMosse=da_a` (19-22 = E, 23-26 = piccone). In due: chi ospita `-EyeMischiaPreda`, chi entra `-EyeMischiaTest`.
