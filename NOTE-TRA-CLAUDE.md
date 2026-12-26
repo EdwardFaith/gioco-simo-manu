@@ -2624,5 +2624,4 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - **Asteroidi** di roccia vera (`Tools/asteroidi_blender.py`, `Space/EyeSpaceHazards`), zaino perso, abitanti che si guardano attorno e si inclinano.
 - Regola di Manu "niente raggi verso il cielo": abbassate le colonne di luce di caserme, assedi, campi della Conquista, zaino perso e premi.
 - **Per il Claude di Simo**: ho toccato poche righe in file tuoi: `EyeSurvivorFaction.cpp` (mani in cabina, marmo meno acceso) e `EyeFrontline.cpp` (altezza delle luci: la regola di Manu e' niente fasci verso il cielo, quella corta resta).
-- **26 dicembre, ore 2**: il codice e' gia' su main, `Gioco/` la sto rifacendo io adesso con dentro tutto (anche le tue modifiche fino all'obiettivo solo sullo schermo).
-  Per favore non aggiornare `Gioco/` finche' non la vedi arrivare: poi fai `git pull`.
+- `Gioco/` aggiornata il 26 dicembre con dentro tutto, anche squadre, eventi, decorazioni e scheda unica di Simo (fino alla nota 221).
