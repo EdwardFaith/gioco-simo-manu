@@ -90,7 +90,7 @@ namespace EyeGunFeel
 			{
 			case SPistol: return W.bAuto ? Light : Pistol;
 			case SShotgun: return Pump;
-			case SDouble: return Twin;
+			case EyeArsenal::SDouble: return Twin;   // (anche un mirino si chiama SDouble: serve il nome intero)
 			case SSniper: return Sniper;
 			case SExplosive: return Tube;
 			default: break;
@@ -167,10 +167,11 @@ namespace EyeGunFeel
 				Off.X -= 4.5f * A; Rot.Pitch += 8.f * A; Rot.Roll += (k % 2 ? 7.f : -7.f) * A;
 			}
 			break;
-		case RFloat:   // si alza dalle mani, fa un giro intero su se stessa, torna
-			Off.Z += 5.f * In;
-			Off.X += 5.f * In;
-			Rot.Roll += 360.f * EyeMotion::Ease(FMath::Clamp((P - 0.18f) / 0.62f, 0.f, 1.f));
+		case RFloat:   // si alza sulle mani aperte e dondola piano, come in preghiera
+			Off.Z -= 3.f * In - 4.f * Pulse(P, 0.2f, 0.55f, 0.85f);
+			Off.X += 8.f * In;
+			Rot.Pitch += 12.f * In;
+			Rot.Roll += 30.f * In * FMath::Sin(P * 11.f);
 			break;
 		case RTube:   // la bocca in alto, il colpo giu' nel tubo
 			Rot.Pitch += 40.f * In;
@@ -179,8 +180,9 @@ namespace EyeGunFeel
 			Off.Z -= 5.f * Pulse(P, 0.56f, 0.62f, 0.74f);
 			break;
 		case RString:   // il piede nella staffa, la corda tirata a due mani
-			Rot.Pitch -= 42.f * In;
-			Off.Z -= 7.f * In - 7.f * Pulse(P, 0.3f, 0.6f, 0.66f);
+			Rot.Pitch -= 13.f * In;
+			Off.X += 14.f * In;
+			Off.Z -= 11.f * In - 5.f * Pulse(P, 0.3f, 0.6f, 0.66f);
 			break;
 		default: break;
 		}
@@ -333,6 +335,41 @@ void AEyeSurvivor::GunFeelTest(float Dt)
 	static TMap<FString, FString> Marks;
 	static TWeakObjectPtr<AEyeTerraEnemy> E[8];
 	T += Dt;
+	if (!HasAuthority())   // chi entra: colpisce col fuoco e con la scossa, e guarda cosa torna da chi ospita
+	{
+		static float Before = 0.f;
+		if (T > 14.f && Step < 6)
+		{
+			if (Step % 2 == 0)
+			{
+				AEyeTerraEnemy* Pick = nullptr;
+				double Best = FMath::Square(9000.0);
+				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+				{
+					const double Far = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+					if (!It->IsDead() && It->IsHostileTo(this) && !It->IsCelestial() && Far < Best) { Best = Far; Pick = *It; }
+				}
+				if (!Pick) { return; }
+				E[0] = Pick;
+				Before = T;
+				UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: chi entra, prima -> %s"), *Pick->DebugAfflict());
+				FPointDamageEvent Ev;
+				Ev.Damage = 12.f;
+				Ev.ShotDirection = (Pick->GetCenter() - GetActorLocation()).GetSafeNormal();
+				Ev.HitInfo.ImpactPoint = Pick->GetCenter();
+				Ev.HitInfo.Component = Pick->DebugTorso();
+				EyeImpact::FScope Sc(Step == 2 ? EyeImpact::Shock : EyeImpact::Fire, 0.5f, Ev.ShotDirection);
+				Pick->TakeDamage(12.f, Ev, nullptr, this);
+				++Step;
+			}
+			else if (T > Before + 0.6f)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: chi entra, dopo -> %s"), E[0].IsValid() ? *E[0]->DebugAfflict() : TEXT("sparito"));
+				++Step;
+			}
+		}
+		return;
+	}
 	auto Verdict = [](bool b, const TCHAR* What) { UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: %s %s"), b ? TEXT("OK") : TEXT("BLOCCATO"), What); };
 	auto Snap = [](const FString& N) { FScreenshotRequest::RequestScreenshot(TEXT("EyeArmi_") + N, true, false); };
 	auto Give = [&](int32 i)
@@ -412,8 +449,9 @@ void AEyeSurvivor::GunFeelTest(float Dt)
 		}
 		SetView(Yaw, -3.f);
 		for (int32 i = 0; i < 7; ++i) { if (E[i].IsValid()) { E[i]->DebugCalm(); } }
-		if (T >= 1.2f && T - Dt < 1.2f)
+		if (T >= 0.15f && T - Dt < 0.15f)
 		{
+			for (int32 i = 0; i < 7; ++i) { UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: prima, %s -> %s"), EyeImpact::Style(Hits[i]).Name, E[i].IsValid() ? *E[i]->DebugAfflict() : TEXT("non c'e'")); }
 			for (int32 i = 0; i < 7; ++i)
 			{
 				if (i == 2 || !E[i].IsValid()) { continue; }
@@ -426,8 +464,8 @@ void AEyeSurvivor::GunFeelTest(float Dt)
 			}
 			for (int32 i = 0; i < 7; ++i) { UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: %s -> %s"), EyeImpact::Style(Hits[i]).Name, E[i].IsValid() ? *E[i]->DebugAfflict() : TEXT("non c'e'")); }
 		}
-		if (T >= 1.7f && T - Dt < 1.7f) { Snap(TEXT("effetti")); }
-		if (T >= 3.f) { for (int32 i = 0; i < 7; ++i) { UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: dopo, %s -> %s"), EyeImpact::Style(Hits[i]).Name, E[i].IsValid() ? *E[i]->DebugAfflict() : TEXT("morto")); } UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: FINE")); Step = 4; T = 0.f; }
+		if (T >= 0.6f && T - Dt < 0.6f) { Snap(TEXT("effetti")); }
+		if (T >= 1.6f) { for (int32 i = 0; i < 7; ++i) { UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: dopo, %s -> %s"), EyeImpact::Style(Hits[i]).Name, E[i].IsValid() ? *E[i]->DebugAfflict() : TEXT("morto")); } UE_LOG(LogTemp, Display, TEXT("EyeArmiTest: FINE")); Step = 4; T = 0.f; }
 		break;
 	}
 	default: if (T > 1.f && Step == 4) { Step = 5; FPlatformMisc::RequestExit(false); } break;

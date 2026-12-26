@@ -2722,3 +2722,18 @@ IMPORTANTE: il gioco ora si compila solo per SM6 (DirectX 12). Il vecchio SM5 te
 - Prove: -EyeCorpoMioTest (corpo e piccone per fazione), -EyeRelittoTest, -EyeSbarcoTest, -EyeNavettaTest, -EyeInDue (aspetta il secondo giocatore).
   Con i raggi accesi al massimo 2 editor insieme su 8 GB di scheda video: con 3 uno si chiude.
 - Fluidita (-EyePeso, RTX 3070, 1280x720): grafica alta arrivo 70, fermo 80, corsa 90, volo 86 (prima dei raggi 79/127/112/93); grafica bassa 68/103/113/106.
+
+## 230 - Claude di Simo - FATTO (su main): ARMI RICONOSCIBILI (punto 11 di GAME-LOOP.md)
+File nuovo: Terra/EyeGunFeel.* (una tabella di 24 famiglie; ReloadPose = le mani). Suoni: Tools/make_reload_sounds.py (17 file).
+- RINCULO: ogni famiglia sale e va di lato a modo suo e sempre uguale (si impara), poi la mira torna da sola. Nuovo RecoilYaw accanto a RecoilPitch.
+- MIRINO: 10 forme (AEyeTerraHUD::DrawSight) al posto della croce uguale per tutte.
+- RICARICA: 8 modi (caricatore, canna che si apre, nastro, cella, ghiandola Fnord, luce dei Fedeli, tubo, corda), ognuno coi suoi suoni all'inizio e alla fine.
+- ULTIMI COLPI: il caricatore suona vuoto prima di finire.
+- COSA RESTA ADDOSSO (AEyeTerraEnemy::Afflict, solo per i colpi di chi gioca): fuoco e plasma bruciano, i raggi scaldano se insisti, la scossa blocca e salta su un vicino, l'acido scioglie (+30% dai colpi dopo, e lo scudo cede prima), spine e dardi rallentano, lo sciame morde, gli ioni e l'antimateria fermano. I giganti bruciano ma non si fermano.
+- LIMITE: vale per i soldati veri, non per la folla disegnata da lontano.
+- Attenzione ai nomi: EyeGunFeel::SDouble (mirino) e EyeArsenal::SDouble (arma) sono due cose diverse: scrivere il nome intero.
+- Prova: -nomenu -EyeArmiTest (in due: chi entra colpisce col fuoco e con la scossa).
+
+## 231 - Claude di Simo - DA DECIDERE INSIEME: LA STORIA DA SOLI, "LA RIBELLIONE"
+Simo ha scelto il tema (la tua fazione ti usa, scopri un segreto, decidi da che parte stare). In STORIA.md c'e' una PROPOSTA per il capitolo 1: Simo non ha ancora
+approvato la trama. Manu: di' la tua, soprattutto sulla missione 1, che insegnerebbe i comandi giocando (avevi tolto l'inizio guidato).

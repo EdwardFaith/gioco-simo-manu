@@ -73,7 +73,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 9. Meno scritte: l'interfaccia compare solo quando serve.
 10. Interni con uno scopo: ogni palazzo importante ha bottino, un nemico o una vista utile.
 ### C. Soddisfazione
-11. Ogni arma riconoscibile a occhi chiusi: rinculo, suono, ricarica, effetto sul bersaglio.
+11. Ogni arma riconoscibile a occhi chiusi: rinculo, suono, ricarica, effetto sul bersaglio. FATTO (nota 230: Terra/EyeGunFeel)
 12. (FATTO: Terra/EyeReward) Ricompense che si sentono: suono e immagine quando prendi un punto, abbatti un mostro, sali di grado.
 13. Nemici con ruoli leggibili (scudo, cecchino, medico, ufficiale) e punti deboli. FATTO (nota 228).
 14. Bilanciare mostri, pirati e premi dopo le vostre prove.
