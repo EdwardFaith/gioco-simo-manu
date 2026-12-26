@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePlanetRules.h"
@@ -263,6 +264,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
 	P.Visor = (uint8)EyeMarks::Pack(FMath::Clamp(Visor, 0, 15), Mark);
 	P.Style = Style;
+	EyeSquad::Fill(this, P);   // la squadra e il richiamo
 	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 	{

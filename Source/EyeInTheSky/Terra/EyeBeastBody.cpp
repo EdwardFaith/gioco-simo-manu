@@ -825,7 +825,10 @@ void AEyeBeast::NetHit(const FVector& At, float Damage, AActor* By, bool bBlast)
 	const int32 Lost = Blast(At, R, bNet ? &Hits : nullptr);
 	if (Lost <= 0 && bBlast) { return; }
 	if (bNet && Hits.Num() > 0) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_BeastBlast(NetId, Hits); } }
-	HP -= Damage * (bWeak ? 3.f : 1.f) * (State == Tired ? 1.25f : 1.f);
+	const float Took = Damage * (bWeak ? 3.f : 1.f) * (State == Tired ? 1.25f : 1.f);
+	HP -= Took;
+	// (Conquista) chi gli ha fatto piu' male; di un'esplosione arrivata dalla rete non si sa di chi era
+	if (const AEyeSurvivor* Who = Cast<AEyeSurvivor>(By); Who && Who->GetFaction() < 3 && !(bBlast && EyeNet::IsApplying())) { HurtBy[Who->GetFaction()] += Took; }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, FVector::UpVector, bWeak ? 26 : 7, Blood[Kind], bWeak ? 1700.f : 800.f); if (bWeak) { FX->Flash(At, Blood[Kind], 18.f, 1400.f, 0.1f); } }
 	if (bWeak && HurtT <= 0.f) { HurtT = 1.6f; Cry(1.35f, 0.7f); }
 	CheckParts();

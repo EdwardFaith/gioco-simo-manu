@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) I MOSTRI GIGANTI: quando arrivano, cosa fanno, la rete, le prove. Vedi EyeBeast.h (corpo e pose: EyeBeastBody.cpp).
 #include "Terra/EyeBeast.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeImpact.h"
@@ -1322,6 +1323,26 @@ void AEyeBeast::OnExplosion(const UObject* Ctx, const FVector& Center, float Rad
 // ---------------------------------------------------------------------------
 // ARRIVANO
 // ---------------------------------------------------------------------------
+int32 AEyeBeast::TopFaction() const
+{
+	int32 B = -1;
+	for (int32 s = 0; s < 3; ++s) { if (HurtBy[s] > 0.f && (B < 0 || HurtBy[s] > HurtBy[B])) { B = s; } }
+	return B;
+}
+
+AEyeBeast* AEyeBeast::BringNear(AEyeSurvivor* S, float From)
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(S);
+	const FVector L = S->GetActorLocation();
+	const int32 K = KindOf(PlanetAtWorld(L.X));
+	if (!W || K < 0 || IsLairBoss(K) || !W->IsGeneratedAt(L)) { return nullptr; }
+	FVector At = L;
+	if (!FindPlace(W, (uint8)K, L, K == Leviathan ? 5000.f : From, 130.f, 30, At)) { return nullptr; }
+	At.Z = FloorZ(W, (uint8)K, At);
+	if (K == Manta) { At.Z += 5000.f; }
+	return SpawnAt(S->GetWorld(), At, (L - At).Rotation().Yaw, (uint8)K);
+}
+
 void AEyeBeast::UpdateSpawner(UObject* Ctx, float Dt)
 {
 	UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
@@ -1344,6 +1365,7 @@ void AEyeBeast::UpdateSpawner(UObject* Ctx, float Dt)
 		bAlive = true;
 	}
 	if (bAlive) { Next = 420.f; return; }   // abbattuto: il prossimo fra sette minuti
+	if (EyeFrontline::Playing()) { return; }   // nella Conquista il mostro e' un evento (EyeFrontline)
 	// serve qualcuno a terra, sul pianeta di un mostro
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(Ctx, All);

@@ -182,6 +182,8 @@ public:
 	static bool IsGeneralWheelOpen(const UObject* Ctx);
 	/** Un ordine dato da questo computer (dai tasti, dalla ruota, dalla mappa). Vero se partito. */
 	bool IssueOrder(uint8 Order, int32 Arg = -1);
+	/** (Claude di Simo) un ordine verso un posto preciso (il richiamo della squadra). */
+	bool OrderAt(uint8 Order, const FVector& At) { const FVector Old = AimAt; AimAt = At; bUseAimAt = true; const bool b = IssueOrder(Order); bUseAimAt = false; AimAt = Old; return b; }
 	/** Sul server: esegue l'ordine di un generale (anche arrivato dalla rete). */
 	void ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, const FVector& From, int32 Arg, int32 Faction);
 
@@ -294,6 +296,8 @@ private:
 	void FrontTick(FEyeNetConquest& S, float Dt);
 	void BeginFront(FEyeNetConquest& S, int32 City);
 	void SaveFront() const;
+	/** Gli eventi della Conquista, una volta al secondo. */
+	void FrontEvents(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who);
 	// --- server ---
 	void ServerTick(float Dt);
 	void InitState(FEyeNetConquest& S);

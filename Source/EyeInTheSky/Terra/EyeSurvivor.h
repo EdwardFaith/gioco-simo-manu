@@ -462,6 +462,8 @@ public:
 	UFUNCTION(Server, Reliable) void Server_ForestSaw();
 	/** Vero: questo e' un altro giocatore, copiato dalla rete. */
 	bool IsRemoteCopy() const { return bRemote; }
+	/** L'ultima posa arrivata dalla rete (solo per gli altri giocatori). */
+	const FEyeNetPose& GetPose() const { return Pose; }
 	/** La testa (per il nome sopra la copia). */
 	FVector GetNameAnchor() const;
 	/** Braccia e gambe perse (EyeLimb). */

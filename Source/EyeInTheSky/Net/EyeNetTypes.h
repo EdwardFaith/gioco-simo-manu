@@ -59,6 +59,11 @@ struct FEyeNetPose
 	UPROPERTY() uint8 Visor = 0;
 	/** (Claude di Simo) l'aspetto unico: testa, spalle, schiena, colori, disegno (Net/EyeStyle.h). */
 	UPROPERTY() uint32 Style = 0;
+	/** (Claude di Simo) la squadra della Conquista (1..4, 0 nessuna) e il suo ultimo richiamo (Terra/EyeSquad.h). */
+	UPROPERTY() uint8 Squad = 0;
+	UPROPERTY() uint8 PingKind = 0;
+	UPROPERTY() uint8 PingN = 0;
+	UPROPERTY() FVector_NetQuantize PingAt = FVector::ZeroVector;
 	/** (Claude di Manu) i buchi che ha addosso (Net/EyeWounds.cpp): x y z nel corpo, raggio; un byte ognuno. */
 	UPROPERTY() TArray<uint32> Holes;
 	/** Il veicolo che guida (nessuno: a piedi). */
@@ -376,6 +381,14 @@ struct FEyeNetFrontline
 	UPROPERTY() int32 Win0 = 0;
 	UPROPERTY() int32 Win1 = 0;
 	UPROPERTY() int32 Win2 = 0;
+	/** L'evento in corso (EyeFrontline::EEvent), su che punto, dove, quanto manca; quanti ne sono finiti e chi ha vinto l'ultimo (255 nessuno). */
+	UPROPERTY() uint8 Event = 0;
+	UPROPERTY() uint8 EventKind = 0;
+	UPROPERTY() int16 EventPoint = -1;
+	UPROPERTY() FVector_NetQuantize EventAt = FVector::ZeroVector;
+	UPROPERTY() float EventLeft = 0.f;
+	UPROPERTY() uint8 EventN = 0;
+	UPROPERTY() uint8 EventWinner = 255;
 };
 
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */

@@ -13,6 +13,7 @@
 #include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
@@ -2488,6 +2489,8 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 		{
 			if (WasInputKeyJustPressed(EKeys::A) || WasInputKeyJustPressed(EKeys::Left)) { EyeFrontline::MovePick(P, -1); }
 			if (WasInputKeyJustPressed(EKeys::D) || WasInputKeyJustPressed(EKeys::Right)) { EyeFrontline::MovePick(P, 1); }
+			if (WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::Up)) { EyeSquad::Change(P, -1); }
+			if (WasInputKeyJustPressed(EKeys::S) || WasInputKeyJustPressed(EKeys::Down)) { EyeSquad::Change(P, 1); }
 		}
 		if (DeadWait > EyeFrontline::RespawnTime(P))
 		{

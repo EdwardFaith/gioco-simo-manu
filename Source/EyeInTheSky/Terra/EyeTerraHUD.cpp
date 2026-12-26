@@ -11,6 +11,7 @@
 #include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeSquad.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSpiderBot.h"
@@ -621,7 +622,7 @@ void AEyeTerraHUD::DrawHUD()
         const TCHAR* Turn=FMath::Abs(Bearing)<16?TEXT("^"):Bearing<0?TEXT("<<"):TEXT(">>");
         const FString Line=FString::Printf(TEXT("%s   %s   %.0f m"),Turn,*Activity,Delta.Size2D()/100.);
         const float Width=TextWidth(Line,.68f*U)+38*U;
-        const float CX=Canvas->ClipX*.5f, Y=Canvas->ClipY*.175f;
+        const float CX=Canvas->ClipX*.5f, Y=Canvas->ClipY*.175f+(EyeFrontline::On(this)?26*U:0);   // nella Conquista li' c'e' la riga degli eventi
         DrawRect(FLinearColor(.012f,.02f,.03f,.79f),CX-Width*.5f,Y,Width,34*U);
         DrawRect(Signal,CX-Width*.5f,Y,3*U,34*U);
         Text(Line,CX,Y+6*U,Signal,.68f*U,true);
@@ -784,6 +785,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const bool bMarked = EyeFriendList::IsMarked(FName);
 			if (It->GetFaction() != P->GetFaction() && !bMarked) { continue; }
 			const FLinearColor FC = It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : (bMarked ? FLinearColor(1.f, 0.85f, 0.25f) : EyeFaction::Color(P->GetFaction()));
+			if (EyeFrontline::On(this) && EyeSquad::IsMate(P, *It)) { DrawMarker(P, It->GetNameAnchor(), FName, It->IsDead() ? FC : FLinearColor(0.45f, 1.f, 0.5f)); continue; }   // (Claude di Simo) la squadra: verde
 			DrawMarker(P, It->GetNameAnchor(), bMarked ? FString::Printf(TEXT("AMICO: %s (%s)"), *FName, EyeFaction::Name(It->GetFaction())) : FName, FC);
 		}
 		for (TActorIterator<AEyeFriend> It(GetWorld()); It; ++It)

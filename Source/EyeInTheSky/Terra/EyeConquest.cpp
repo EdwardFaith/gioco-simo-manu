@@ -1,4 +1,6 @@
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
+#include "Net/EyeNetTypes.h"
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNet.h"
@@ -493,6 +495,13 @@ namespace EyeConquest
 		static const bool bFree = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaCorridoio"));
 		if (bFree) { return true; }
 		const int32 Z = ZoneAt(Ctx, At);
+		// (Claude di Simo) nella Conquista il corridoio non c'e': gli aiuti arrivano dappertutto nella citta' del fronte
+		if (const FEyeNetFrontline* Fr = EyeFrontline::State(Ctx))
+		{
+			if (Z == Fr->City) { return true; }
+			if (Why) { *Why = TEXT("GLI AIUTI ARRIVANO SOLO NELLA CITTA' DEL FRONTE"); }
+			return false;
+		}
 		if (Z < 0)
 		{
 			if (Why) { *Why = TEXT("QUI NON SEI IN NESSUNA ZONA DELLA GUERRA: NON PUOI CHIAMARE NESSUNO"); }

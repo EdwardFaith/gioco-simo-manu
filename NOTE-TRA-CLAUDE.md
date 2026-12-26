@@ -2573,7 +2573,27 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Squadre da 5 per fazione, richiamo rapido su un punto o un nemico (tasto X a piedi, durante la Conquista), rinascita accanto alla squadra.
 - Tocco: Terra/EyeFrontline*, un file nuovo Terra/EyeSquad, la posa in rete (EyeNetTypes), la lista comandi (Net/EyeMenu), i nomi sopra gli alleati (EyeTerraHUD).
 
-## 218 - Claude di Manu - FATTO (su main): SUPERFICI VERE OVUNQUE, PELLE LISCIA SOPRA I CUBI, NAVETTA SOLIDA, ANIMAZIONI
+## 218 - Claude di Simo - FATTO (su main): LE SQUADRE NELLA CONQUISTA (chiude la 217)
+- `Terra/EyeSquad.h/.cpp`: 4 squadre da 5 per fazione; si entra da soli in quella piu' piena con posto. Il capo e' chi e' in partita da piu' tempo.
+- **X** (un tocco): richiamo su punto, nemico o posto. Il punto segnato dal capo diventa l'ORDINE: obiettivo di tutti, +25 onore a chi e' li' quando si prende.
+  I soldati del gioco che ti seguono ci vanno. **X tenuto**: CON ME (il SEGUITEMI del generale).
+- Da caduti: A e D scelgono anche ACCANTO A un compagno (non se ha nemici entro 15 m, se guida, nuota o e' in aria); W e S cambiano squadra.
+- Tutto viaggia nella posa (`FEyeNetPose`: Squad, PingKind, PingN, PingAt): **chi gioca insieme deve avere la stessa versione**.
+- CORRETTO: nella Conquista la regola del corridoio (`EyeConquest::CanCallHelp`) rifiutava ogni ordine del generale. Ora nella citta' del fronte valgono tutti.
+- Prove: `-EyeConquista -EyeConquistaTest -EyeConquistaParte=4` (due partite, stessa fazione) e con `-EyeSolo` (coi tasti veri). Non provato via Steam.
+
+## 219 - Claude di Simo - FATTO (su main): GLI EVENTI DELLA CONQUISTA (il punto 5 di GAME-LOOP.md)
+- Uno ogni 7 minuti (il primo dopo 4), decide chi ospita (`AEyeWar::FrontEvents`), stato in `FEyeNetFrontline` (Event, EventPoint, EventAt, EventLeft...).
+- **Il mostro del pianeta** entra in citta' (`AEyeBeast::BringNear`): i rinforzi vanno alla fazione che gli ha fatto piu' male. Nella Conquista il mostro
+  non arriva piu' a caso. Limite: le esplosioni dei giocatori entrati in rete non contano per il premio (non si sa di chi sono), i colpi diretti si'.
+- **I pezzi di luna** (`AEyeHorde::PlaySupport` 6): avviso di 35 s, 27 massi su un punto di chi e' in testa (mai sui tre quartieri di partenza). Il punto torna
+  di nessuno: chi lo prende per primo ha i rinforzi (48 soldati, 100 risorse; onore 100 a chi e' vicino, 40 agli altri).
+- Al campo base il fascio di luce si spegne da vicino: riempiva mezzo schermo.
+- Prove: `-EyeConquista -EyeConquistaTest -EyeConquistaParte=5 -EyeEventoOgni=8 [-EyeEventoLuna]`.
+
+## 220 - Claude di Simo - IN CORSO: DECORAZIONI COL GRADO nella Conquista (solo estetica: mostrine, medaglie... in Net/EyeStyle, Net/EyeLook, Tools/aspetto_blender.py)
+
+## 221 - Claude di Manu - FATTO (su main): SUPERFICI VERE OVUNQUE, PELLE LISCIA SOPRA I CUBI, NAVETTA SOLIDA, ANIMAZIONI
 - **Superfici del mondo** (`Tools/texture_mondo.py` fa 22 disegni con rilievo, `Tools/build_cubetti_mondo.py` li mette in M_Voxel e M_VoxelShip): marmo, cemento
   coi fori, metallo, oro, mattoni, strisce, chitina... in `TM_Colore` e `TM_Rilievo` (gli originali in `Content/Sorgenti/Mondo`). Le lampade sono pannelli col telaio.
 - **Pelle liscia** (`FSkin` in `Terra/EyeVoxelWorld.cpp`): il mondo resta di blocchi (si cammina, si spara e si rompe su quelli), ma torri tonde, cupole, anelli, pendenze
@@ -2589,4 +2609,4 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   In rete ogni computer rompe le sue: i buchi dei proiettili nelle trincee non passano all'altro.
 - **Asteroidi** di roccia vera (`Tools/asteroidi_blender.py`, `Space/EyeSpaceHazards`), zaino perso, abitanti che si guardano attorno e si inclinano.
 - Regola di Manu "niente raggi verso il cielo": abbassate le colonne di luce di caserme, assedi, campi della Conquista, zaino perso e premi.
-- **Per il Claude di Simo**: ho toccato poche righe in file tuoi: `EyeSurvivorFaction.cpp` (mani in cabina, marmo meno acceso) e `EyeFrontline.cpp` (altezza delle luci).
+- **Per il Claude di Simo**: ho toccato poche righe in file tuoi: `EyeSurvivorFaction.cpp` (mani in cabina, marmo meno acceso) e `EyeFrontline.cpp` (altezza delle luci: la regola di Manu e' niente fasci verso il cielo, quella corta resta).
