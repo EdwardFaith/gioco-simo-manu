@@ -146,7 +146,7 @@ float3 mid = GetPrimitiveData(Parameters).InstanceLocalBoundsCenter, me = max(Ge
 B.g = max(1.5, exp2(floor(log2(mx / 32.0))));
 float3 v = -Parameters.CameraVector;
 float3 d = float3(dot(v, M[0].xyz) / max(dot(M[0].xyz, M[0].xyz), 1e-9), dot(v, M[1].xyz) / max(dot(M[1].xyz, M[1].xyz), 1e-9), dot(v, M[2].xyz) / max(dot(M[2].xyz, M[2].xyz), 1e-9));
-d = abs(d) < 1e-5 ? 1e-5 : d;
+d = select(abs(d) < 1e-5, (float3)1e-5, d);
 float3 s = sign(d), c = floor((P + normalize(d) * B.g * 0.02) / B.g);
 Giu = float2(0, B.Caso(c + 5.0));
 if (!B.Vuoto(c))
@@ -156,7 +156,7 @@ if (!B.Vuoto(c))
     for (int j = 0; j < 6; ++j) { if (B.H[j].w > 0.0) { br = max(br, 1.0 - smoothstep(1.0, 1.55, distance(pc, B.H[j].xyz) / B.H[j].w + 0.2 * (B.Caso(c) - 0.5))); } }
     return float4(0, 0, 0, -br);
 }
-float3 tm = ((c + (s > 0.0 ? 1.0 : 0.0)) * B.g - P) / d, dt = B.g / abs(d);
+float3 tm = ((c + (float3)(s > 0.0)) * B.g - P) / d, dt = B.g / abs(d);
 float t = 0.0; float3 a = 0;
 for (int k = 0; k < 48; ++k)
 {

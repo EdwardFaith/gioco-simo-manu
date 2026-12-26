@@ -43,6 +43,8 @@ struct FEyeAvatarIn
 	FVector LocalVelocity = FVector::ZeroVector;
 	bool bSliding = false;
 	float KickPhase = 1.f, ThrowPhase = 1.f;
+	/** (Claude di Manu) in prima persona: a che altezza dai piedi stanno i tuoi occhi (0 = corpo visto da fuori). */
+	float OwnEye = 0.f;
 };
 
 class EYEINTHESKY_API FEyeAvatar
@@ -55,6 +57,10 @@ public:
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
 	bool IsBuilt() const { return Root != nullptr; }
+	/** (Claude di Manu) fatto coi modelli veri: guardando in basso si vede questo corpo. */
+	bool HasModels() const { return Root != nullptr && bMesh; }
+	/** Un pezzo che chi lo indossa vede coi suoi occhi: tutto, meno testa, braccia e armi (quelle sono in primo piano). */
+	bool OwnerSees(const USceneComponent* C) const;
 	void Tick(float Dt, const FEyeAvatarIn& In);
 	/** Ha sparato (rinculo). */
 	void Shot(int32 Gun);
@@ -108,6 +114,7 @@ private:
 	USceneComponent* Wing[2] = { nullptr, nullptr };   // Fnord
 	TArray<USceneComponent*> AllComps;
 	TArray<uint32> ShownHoles;
+	TArray<const USceneComponent*> Face;   // elmo e visore del Fedele (stanno sul nucleo): chi li indossa non se li vede davanti
 	int32 Faction = 0;
 	int32 Outfit = -1, Class = -1, Visor = 0, Mark = 0;
 	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;

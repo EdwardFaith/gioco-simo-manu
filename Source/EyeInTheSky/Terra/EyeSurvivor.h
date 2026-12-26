@@ -621,7 +621,9 @@ private:
 	int32 PowerExtrasStart = 0;
 	/** (Claude di Manu) le mani in prima persona fatte in Blender (/Game/Modelli/SM_FP<N|O|V>_*): al posto delle scatole. */
 	void ApplyFpHands(int32 F);
-	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen = 0.5f);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
+	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen = 0.5f, bool bWrap = false);
+	/** (Claude di Manu) come si tiene il piccone; per le prove -EyePresa=n_n_n... (x = lascia com'e'). */
+	static float Presa(int32 i);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
 	bool bSeaColumn = true;   // sotto i piedi c'e' il mare (non una buca sulla terraferma)
@@ -664,6 +666,7 @@ private:
 	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
 	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
 	bool bSelfBodyBuilt = false;
+	bool bTestCrouch = false;   // solo per le prove: resta accovacciato
 	float BodyQuiet = 0.f;   // ogni tanto si controlla che il corpo in prima persona non faccia ombra (la fa quello vero)
 	bool bFreeLookShown = false;
 	int32 SelfBodyLook = -1;   // vestito/classe/visore con cui e' stato fatto (se cambiano si rifa')

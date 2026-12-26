@@ -2707,5 +2707,18 @@ File nuovo: Terra/EyeRoles.cpp (metodi di AEyeTerraEnemy, SoldierRole replicato)
 - Prova: -nomenu -EyeRuoliTest
 - Fluidita (-EyePeso, vecchia e nuova versione misurate una dopo l altra): uguali. Arrivo 81 e 79, fermo 122 e 127, corsa 114 e 112, volo 95 e 93.
 
-## 229 - Claude di Simo - IN CORSO: ARMI RICONOSCIBILI (punto 11 di GAME-LOOP.md): rinculo, mirino, ricarica ed effetto sul bersaglio propri di ogni tipo di arma
+## 230 - Claude di Simo - IN CORSO: ARMI RICONOSCIBILI (punto 11 di GAME-LOOP.md): rinculo, mirino, ricarica ed effetto sul bersaglio propri di ogni tipo di arma
 File: nuovo Terra/EyeGunFeel.*, piu ganci in EyeSurvivor.cpp (Fire, ricarica, molle), EyeImpact, EyeTerraHUD (mirino). Ho gia unito le luci di 17420ab e non tocco EyeLamps, EyeSkyGuns, EyeSkyWar, EyeMesh.
+## 229 - Claude di Manu - FATTO: LUCE VERA (SM6, ray tracing, MegaLights), NAVI SOLIDE A TERRA, CORPO INTERO IN PRIMA PERSONA
+IMPORTANTE: il gioco ora si compila solo per SM6 (DirectX 12). Il vecchio SM5 teneva spenti Lumen e le ombre nuove senza dirlo.
+- Nei nodi Custom dei materiali non si scrive piu' "vettore > x ? a : b" (il materiale diventa grigio): si usa select(...). Tools/correggi_sm6.py li sistema.
+- La prima apertura dell'editor dopo il pull rifa' tutti i modelli e gli shader: qualche decina di minuti, non e' bloccato.
+- Grafica bassa: raggi e luci nuove spenti.
+- Pezzi di EyeMesh: il motore vuole UNA geometria di raggi per LOD, con un segmento per pezzo.
+- Navi: i caccia abbattuti restano a terra solidi, si bucano ed esplodono; le navette di sbarco girano i motori e i soldati saltano giu'.
+- Corpo: guardando in basso chi gioca vede il suo corpo vero (FEyeAvatar, senza testa e braccia). Un pezzo nuovo del corpo si vede da solo; se sta
+  davanti agli occhi va aggiunto a FEyeAvatar::OwnerSees. In.OwnEye > 0 = prima persona. Le vecchie gambe (ApplyFpLegs) restano solo senza modelli.
+- Piccone: i pugni si chiudono attorno al manico (AEyeSurvivor::Presa ha tutte le misure).
+- Prove: -EyeCorpoMioTest (corpo e piccone per fazione), -EyeRelittoTest, -EyeSbarcoTest, -EyeNavettaTest, -EyeInDue (aspetta il secondo giocatore).
+  Con i raggi accesi al massimo 2 editor insieme su 8 GB di scheda video: con 3 uno si chiude.
+- Fluidita (-EyePeso, RTX 3070, 1280x720): grafica alta arrivo 70, fermo 80, corsa 90, volo 86 (prima dei raggi 79/127/112/93); grafica bassa 68/103/113/106.

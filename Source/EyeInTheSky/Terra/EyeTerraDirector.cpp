@@ -293,6 +293,15 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.LumenFinalGatherQuality = 1.5f;
 	P.bOverride_LumenSceneLightingQuality = true;
 	P.LumenSceneLightingQuality = 1.25f;
+	// (Claude di Manu) con la luce vera i vicoli erano neri pesti: un filo d'aria azzurra arriva anche dove il cielo non si vede
+	P.bOverride_LumenSkylightLeaking = true;
+	P.LumenSkylightLeaking = 0.42f;
+	P.bOverride_LumenSkylightLeakingTint = true;
+	P.LumenSkylightLeakingTint = FLinearColor(0.82f, 0.95f, 1.15f);
+	P.bOverride_LumenFullSkylightLeakingDistance = true;
+	P.LumenFullSkylightLeakingDistance = 250.f;
+	P.bOverride_LumenDiffuseColorBoost = true;
+	P.LumenDiffuseColorBoost = 1.5f;
 	P.bOverride_BloomIntensity = true;
 	P.BloomIntensity = 0.55f;
 	P.bOverride_AutoExposureBias = true;
@@ -308,7 +317,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_LocalExposureHighlightContrastScale = true;
 	P.LocalExposureHighlightContrastScale = 0.8f;
 	P.bOverride_LocalExposureShadowContrastScale = true;
-	P.LocalExposureShadowContrastScale = 0.78f;
+	P.LocalExposureShadowContrastScale = 0.6f;
 	P.bOverride_BloomThreshold = true;
 	P.BloomThreshold = 1.65f;
 }
@@ -659,7 +668,10 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		PS.ColorGammaShadows = FVector4(1.f,1.f+0.023f*Night,1.f+0.042f*Night+0.019f*Rain,1.f);
 		PS.ColorOffsetShadows = FVector4(-0.001f*Surface,0.001f+0.002f*Rain,0.002f+0.004f*Night,0.f);
 		PS.LocalExposureHighlightContrastScale = 0.81f-0.1f*Night-0.05f*Rain;
-		PS.LocalExposureShadowContrastScale = 0.88f-0.1f*ShadeGrade-0.055f*Night;
+		// (Claude di Manu) il nemico nell'ombra si deve vedere: l'aria rischiara i vicoli (di piu' di notte), sotto terra resta buio
+		PS.LocalExposureShadowContrastScale = 0.68f+0.06f*ShadeGrade-0.05f*Night;
+		static const float Leak = [] { float V = 0.75f; FParse::Value(FCommandLine::Get(), TEXT("EyeAria="), V); return V; }();
+		PS.LumenSkylightLeaking = Leak*(1.f-0.7f*ShadeGrade)*(1.f-SpaceK)*(1.f+0.4f*Night);
 	}
 	const bool bUnder = Player->IsUnderwater();
 	PS.bOverride_SceneColorTint = true;

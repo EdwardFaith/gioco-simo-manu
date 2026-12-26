@@ -32,6 +32,7 @@
 #include "Core/EyeAssets.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
@@ -1240,6 +1241,51 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			else if (Sub == 4) { SetPowerHand(false); Pitch = -4.f; HNext = Tm + 1.6f; }
 			else { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHand_%d_%s"), Fz, Sub == 1 ? TEXT("aperta") : (Sub == 3 ? TEXT("pugno") : TEXT("arma"))), true, false); HNext = Tm + 0.6f; }
 			++HS;
+		}
+	}
+	// PROVA (Claude di Manu) -EyeCorpoMioTest: per fazione il piccone in mano (fermo, alzato, colpo) e il proprio corpo guardando in basso
+	static const bool bMyBody = FParse::Param(FCommandLine::Get(), TEXT("EyeCorpoMioTest"));
+	if (bMyBody && !bRemote)
+	{
+		static int32 BS = 0;
+		static float BNext = 20.f;
+		static bool bDown = false;
+		static FString Tag;
+		static const bool bPickOnly = FParse::Param(FCommandLine::Get(), TEXT("EyeSoloPiccone"));
+		static UPointLightComponent* Lamp = nullptr;
+		if (!Lamp && Camera)
+		{
+			// una lampada solo per la prova: si parte in un posto buio
+			FParse::Value(FCommandLine::Get(), TEXT("EyeTag="), Tag);
+			Lamp = NewObject<UPointLightComponent>(this);
+			Lamp->SetupAttachment(Camera); Lamp->SetRelativeLocation(FVector(-30.f, -40.f, 60.f));
+			Lamp->SetIntensityUnits(ELightUnits::Candelas); Lamp->SetIntensity(6.f); Lamp->SetAttenuationRadius(700.f);
+			Lamp->RegisterComponent();
+		}
+		const float Tm = GetWorld()->GetTimeSeconds();
+		const int32 Fz = BS / 14, Sub = BS % 14;
+		bTestCrouch = bDown;
+		Health = 100.f;
+		if (Fz < 3) { if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { if (TS->GetFaction() != Fz) { TS->SetFaction(Fz); } } }
+		if (Tm > BNext)
+		{
+			static const TCHAR* Names[7] = { TEXT("piccone"), TEXT("alzato"), TEXT("colpo"), TEXT("giu"), TEXT("sotto"), TEXT("piedi"), TEXT("chino") };
+			if (Fz >= 3) { UE_LOG(LogTemp, Display, TEXT("EyeCorpoMioTest: fine")); FGenericPlatformMisc::RequestExit(false); BNext = Tm + 99.f; return; }
+			BNext = Tm + 0.5f;
+			if (Sub % 2)
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Mio%s_%d_%d_%s"), *Tag, Fz, Sub / 2, Names[Sub / 2]), true, false);
+				UE_LOG(LogTemp, Display, TEXT("EyeCorpoMioTest: %d %s, occhi a %.0f, colpo %.2f"), Fz, Names[Sub / 2], EyeHeight, SwingTime);
+			}
+			else if (Sub == 0) { bDown = false; SetPowerHand(false); SwitchTo(3); Pitch = -8.f; BNext = Tm + 2.5f; }
+			else if (Sub == 2) { SwingTime = 0.42f; BNext = Tm + 0.07f; }
+			else if (Sub == 4) { SwingTime = 0.42f; BNext = Tm + 0.24f; }
+			else if (Sub == 6) { SwitchTo(1); Pitch = -45.f; BNext = Tm + 1.4f; }
+			else if (Sub == 8) { Pitch = -66.f; BNext = Tm + 1.f; }
+			else if (Sub == 10) { Pitch = -88.f; BNext = Tm + 1.f; }
+			else { bDown = true; Pitch = -70.f; BNext = Tm + 1.4f; }
+			++BS;
+			if (bPickOnly && BS % 14 == 6) { BS += 8; }
 		}
 	}
 	// -EyeSafeTest: al sicuro dai nemici sul pianeta di casa e negli editor (banditi vicini, colpi finti, nemici nascosti)

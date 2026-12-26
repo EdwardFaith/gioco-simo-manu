@@ -33,11 +33,12 @@ public:
 	int32 NumV = 0, NumT = 0;
 	bool bWide = false, bUp = false;
 
-	FEyeMeshPart() : VF(GMaxRHIFeatureLevel, "FEyeMeshPart") {}
+	FEyeMeshPart() : VF(GMaxRHIFeatureLevel, "FEyeMeshPart") { I16.UsageFlags = I32.UsageFlags = EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource; }
 
 	const FIndexBuffer* Indices() const { return bWide ? static_cast<const FIndexBuffer*>(&I32) : static_cast<const FIndexBuffer*>(&I16); }
 
-	void Upload(FRHICommandListBase& Cmd)
+	/** bKeep: gli indici servono ancora (il ray tracing unisce i pezzi in una geometria sola). */
+	void Upload(FRHICommandListBase& Cmd, bool bKeep)
 	{
 		if (bUp) { return; }
 		bUp = true;
@@ -52,8 +53,8 @@ public:
 		Col.BindColorVertexBuffer(&VF, D);
 		VF.SetData(Cmd, D);
 		VF.InitResource(Cmd);
-		if (bWide) { I32.InitResource(Cmd); I32.Indices.Empty(); }
-		else { I16.InitResource(Cmd); I16.Indices.Empty(); }
+		if (bWide) { I32.InitResource(Cmd); } else { I16.InitResource(Cmd); }
+		if (!bKeep && NumT > 4000) { I32.Indices.Empty(); I16.Indices.Empty(); }
 	}
 
 	static void Free(FEyeMeshPart* P)
@@ -151,32 +152,48 @@ namespace
 
 		virtual void CreateRenderThreadResources(FRHICommandListBase& Cmd) override
 		{
-			for (FPiece& P : Pieces) { P.Part->Upload(Cmd); }
+			bool bWantRays = false;
 #if RHI_RAYTRACING
-			if (!IsRayTracingEnabled() || !bRays || !Pieces.Num()) { return; }
-			// (Claude di Manu) nel ray tracing: una geometria per pezzo, tutte nello stesso gruppo. Resta in cache finche' il pezzo non cambia
-			Group = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(1);
+			bWantRays = IsRayTracingEnabled() && bRays;
+#endif
+			for (FPiece& P : Pieces) { P.Part->Upload(Cmd, bWantRays && Pieces.Num() > 1); }
+#if RHI_RAYTRACING
+			if (!bWantRays || !Pieces.Num()) { return; }
+			// (Claude di Manu) nel ray tracing: UNA geometria (il motore ne vuole una per LOD) con un segmento per pezzo. Gli indici si
+			// mettono in fila in un buffer solo; i vertici restano quelli di ogni pezzo. Resta in cache finche' il pezzo non cambia
+			FRayTracingGeometryInitializer I;
 			for (int32 i = 0; i < Pieces.Num(); ++i)
 			{
-				FEyeMeshPart& P = *Pieces[i].Part;
-				FRayTracingGeometryInitializer I;
-				I.DebugName = TEXT("UEyeMesh");
-				I.IndexBuffer = P.Indices()->IndexBufferRHI;
-				I.TotalPrimitiveCount = P.NumT;
-				I.GeometryType = RTGT_Triangles;
-				I.bFastBuild = false;
-				I.bAllowUpdate = false;
+				const FEyeMeshPart& P = *Pieces[i].Part;
+				if (Pieces.Num() > 1)
+				{
+					if ((P.bWide ? P.I32.Indices.Num() : P.I16.Indices.Num()) != P.NumT * 3) { continue; }
+					if (P.bWide) { Merged.Indices.Append(P.I32.Indices); }
+					else { Merged.Indices.Reserve(Merged.Indices.Num() + P.NumT * 3); for (const uint16 K : P.I16.Indices) { Merged.Indices.Add(K); } }
+				}
 				FRayTracingGeometrySegment S;
 				S.VertexBuffer = P.Pos.VertexBufferRHI;
 				S.MaxVertices = P.NumV;
+				S.FirstPrimitive = I.TotalPrimitiveCount;
 				S.NumPrimitives = P.NumT;
 				I.Segments.Add(S);
-				TUniquePtr<FRayTracingGeometry>& G = Rays.Add_GetRef(MakeUnique<FRayTracingGeometry>());
-				G->GroupHandle = Group;
-				G->LODIndex = i == 0 ? 0 : FRayTracingGeometry::AdditionalGeometryLODIndex;
-				G->SetInitializer(I);
-				G->InitResource(Cmd);
+				I.TotalPrimitiveCount += P.NumT;
+				RayPieces.Add(i);
 			}
+			if (!RayPieces.Num()) { return; }
+			Merged.UsageFlags = EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource;   // gli shader dei raggi lo leggono
+			if (Pieces.Num() > 1) { Merged.InitResource(Cmd); Merged.Indices.Empty(); }
+			I.DebugName = TEXT("UEyeMesh");
+			I.IndexBuffer = Pieces.Num() > 1 ? Merged.IndexBufferRHI : Pieces[0].Part->Indices()->IndexBufferRHI;
+			I.GeometryType = RTGT_Triangles;
+			I.bFastBuild = false;
+			I.bAllowUpdate = false;
+			Group = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(1);
+			Rays = MakeUnique<FRayTracingGeometry>();
+			Rays->GroupHandle = Group;
+			Rays->LODIndex = 0;
+			Rays->SetInitializer(I);
+			Rays->InitResource(Cmd);
 #endif
 		}
 
@@ -184,8 +201,8 @@ namespace
 		{
 			FPrimitiveSceneProxy::DestroyRenderThreadResources();
 #if RHI_RAYTRACING
-			for (TUniquePtr<FRayTracingGeometry>& G : Rays) { G->ReleaseResource(); }
-			Rays.Empty();
+			if (Rays) { Rays->ReleaseResource(); Rays.Reset(); }
+			Merged.ReleaseResource();
 			if (!Group.IsNull()) { GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(Group); Group = {}; }
 #endif
 		}
@@ -198,22 +215,22 @@ namespace
 		virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override
 		{
 			TArray<FRayTracingGeometry*> Out;
-			for (const TUniquePtr<FRayTracingGeometry>& G : Rays) { Out.Add(G.Get()); }
+			if (Rays) { Out.Add(Rays.Get()); }
 			return Out;
 		}
 		virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& Out) override
 		{
+			if (!Rays) { return; }
 			Out.LODs.SetNum(1);
-			for (int32 i = 0; i < Rays.Num(); ++i)
+			FRayTracingInstance& I = Out.LODs[0].Instances.AddDefaulted_GetRef();
+			I.Geometry = Rays.Get();
+			for (int32 k = 0; k < RayPieces.Num(); ++k)
 			{
-				FMeshBatch B;
-				Make(B, Pieces[i], i);
-				B.SegmentIndex = 0;            // ogni pezzo e' una geometria con un segmento solo
+				FMeshBatch& B = I.Materials.AddDefaulted_GetRef();
+				Make(B, Pieces[RayPieces[k]], RayPieces[k]);
+				B.SegmentIndex = k;
 				B.ReverseCulling = false;      // il ray tracing conta da solo le scale negative
 				B.CastRayTracedShadow = CastsDynamicShadow();
-				FRayTracingInstance& I = Out.LODs[0].Instances.AddDefaulted_GetRef();
-				I.Geometry = Rays[i].Get();
-				I.Materials.Add(B);
 			}
 		}
 #endif
@@ -275,7 +292,9 @@ namespace
 		TUniquePtr<FCardRepresentationData> Cards;
 		bool bRays = false;
 #if RHI_RAYTRACING
-		TArray<TUniquePtr<FRayTracingGeometry>> Rays;
+		TUniquePtr<FRayTracingGeometry> Rays;
+		TArray<int32> RayPieces;              // il pezzo di ogni segmento
+		FDynamicMeshIndexBuffer32 Merged;     // gli indici in fila, quando i pezzi sono piu' d'uno
 		RayTracing::FGeometryGroupHandle Group;
 #endif
 	};
