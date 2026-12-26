@@ -21,8 +21,8 @@ AEyeCharPreview::AEyeCharPreview()
 	// le luci: una calda davanti, una fredda di taglio dietro, una debole da sotto (la pedana)
 	KeyLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Key"));
 	KeyLight->SetupAttachment(Base);
-	KeyLight->SetRelativeLocation(FVector(185.f, -178.f, 270.f));
-	KeyLight->SetIntensity(14000.f);
+	KeyLight->SetRelativeLocation(FVector(215.f, -130.f, 235.f));
+	KeyLight->SetIntensity(42000.f);
 	KeyLight->SetSourceRadius(34.f);
 	KeyLight->SetAttenuationRadius(900.f);
 	KeyLight->SetLightColor(FLinearColor(0.7f, 0.84f, 1.f));
@@ -37,7 +37,7 @@ AEyeCharPreview::AEyeCharPreview()
 	RimLight->SetCastShadows(false);
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("Fill"));
 	FillLight->SetupAttachment(Base);
-	FillLight->SetRelativeLocation(FVector(140.f, 60.f, 20.f));
+	FillLight->SetRelativeLocation(FVector(190.f, 120.f, 90.f));
 	FillLight->SetIntensity(1850.f);
 	FillLight->SetSourceRadius(26.f);
 	FillLight->SetAttenuationRadius(600.f);
@@ -78,17 +78,19 @@ AEyeCharPreview* AEyeCharPreview::Ensure(UWorld* World, const FVector& At)
 	AEyeCharPreview* P = World->SpawnActor<AEyeCharPreview>(AEyeCharPreview::StaticClass(), FTransform(At), SP);
 	if (!P) { return nullptr; }
 	// la pedana: un disco scuro con l'anello del colore della fazione
-	P->Glow(P->Base, TEXT("Cylinder"), FVector(0.f, 0.f, -5.f), FVector(170.f, 170.f, 10.f), FLinearColor(0.02f, 0.02f, 0.025f), 0.f);
+	P->PlainOff.Add(P->Glow(P->Base, TEXT("Cylinder"), FVector(0.f, 0.f, -5.f), FVector(170.f, 170.f, 10.f), FLinearColor(0.02f, 0.02f, 0.025f), 0.f));
 	P->Ring = P->Glow(P->Base, TEXT("Cylinder"), FVector(0.f, 0.f, -3.f), FVector(178.f, 178.f, 4.f), FLinearColor(1.f, 0.2f, 0.1f), 3.f);
 	// le sfere dei 4 poteri
 	for (int32 k = 0; k < 4; ++k)
 	{
 		P->Orbs.Add(P->Glow(P->Base, TEXT("Sphere"), FVector(0.f, 0.f, 120.f), FVector(11.f), FLinearColor::White, 6.f));
 	}
+	P->PlainOff.Add(P->Ring);
+	for (UStaticMeshComponent* O : P->Orbs) { P->PlainOff.Add(O); }
 	return P;
 }
 
-void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor, uint32 InStyle)
+void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, const int32 InPowers[4], int32 InVisor, uint32 InStyle)
 {
 	for (int32 k = 0; k < 4; ++k)
 	{
@@ -105,18 +107,32 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, int32 InClass, co
 		const FLinearColor F = EyeFaction::Color(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));
 		Ring->SetCustomPrimitiveDataVector4(0, FVector4(F.R, F.G, F.B, 1.65f));
 	}
-	if (InFaction == Faction && InOutfit == Outfit && InClass == Class && InVisor == Visor && InStyle == Style && Avatar.IsBuilt())
+	if (InFaction == Faction && InOutfit == Outfit && InVisor == Visor && InStyle == Style && Avatar.IsBuilt())
 	{
 		return;
 	}
 	Faction = InFaction;
 	Outfit = InOutfit;
-	Class = InClass;
 	Visor = InVisor;
 	Style = InStyle;
 	Avatar.Destroy();
-	Avatar.Build(this, Turn, Faction, Outfit, Class, Visor, Style);
-	UE_LOG(LogTemp, Display, TEXT("EyeCharPreview: fazione %d, vestito %d, classe %d"), Faction, Outfit, Class);
+	Avatar.Build(this, Turn, Faction, Outfit, Visor, Style);
+	UE_LOG(LogTemp, Display, TEXT("EyeCharPreview: fazione %d, vestito %d"), Faction, Outfit);
+}
+
+void AEyeCharPreview::SetPlain(bool bIn)
+{
+	if (bPlain == bIn) { return; }
+	bPlain = bIn;
+	// niente pedana ne' sfere: sta coi piedi per terra sul suo pianeta
+	for (int32 k = 0; k < PlainOff.Num(); ++k) { if (PlainOff[k]) { PlainOff[k]->SetVisibility(!bPlain); } }
+	StageFac = -1;   // tolta la scena, SetLook la rifa' se serve
+	if (bPlain && StageRoot)
+	{
+		TArray<USceneComponent*> Kids;
+		StageRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids) { if (K) { K->DestroyComponent(); } }
+	}
 }
 
 void AEyeCharPreview::Tick(float Dt)
@@ -125,7 +141,7 @@ void AEyeCharPreview::Tick(float Dt)
 	Age += Dt;
 	const float Pulse = FMath::Pow(FMath::Max(0.f,FMath::Sin(Age*2.7f)),6.f);
 	RimLight->SetIntensity(19200.f+4200.f*Pulse);
-	FillLight->SetIntensity(1450.f+480.f*Pulse);
+	FillLight->SetIntensity(6500.f+900.f*Pulse);
 	if (Turn)
 	{
 		static const bool bProfileShot=FParse::Param(FCommandLine::Get(),TEXT("EyeProfileShot"));
@@ -134,9 +150,9 @@ void AEyeCharPreview::Tick(float Dt)
 	if (Avatar.IsBuilt())
 	{
 		// l'arma della classe in mano (0 rivoltella, 1 pompa, 2 mitra, 3 piccone, 4 precisione)
-		static const int32 ClassGun[6] = { 4, 2, 2, 1, 2, 1 };
+		static const int32 FactionGun[3] = { 2, 4, 1 };
 		FEyeAvatarIn In;
-		In.Gun = ClassGun[FMath::Clamp(Class, 0, 5)];
+		In.Gun = FactionGun[FMath::Clamp(Faction, 0, 2)];
 		In.Pitch = -6.f + FMath::Sin(Age * 0.7f) * 4.f;   // si guarda intorno, piano
 		Avatar.Tick(Dt, In);
 	}
@@ -156,7 +172,7 @@ void AEyeCharPreview::Tick(float Dt)
 // enorme. Fnord: archi d'ossa, una ragnatela tesa e i bozzoli che brillano.
 void AEyeCharPreview::BuildStage(int32 Fac)
 {
-	if (StageFac == Fac && StageRoot) { return; }
+	if (bPlain || (StageFac == Fac && StageRoot)) { return; }
 	StageFac = Fac;
 	if (StageRoot)
 	{

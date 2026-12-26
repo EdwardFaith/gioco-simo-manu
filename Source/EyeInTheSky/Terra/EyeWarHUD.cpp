@@ -7,6 +7,7 @@
 //    citta', le offensive in viaggio, le riserve; clic su una citta' = ordina l'offensiva li'.
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeArt.h"
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeMoons.h"
@@ -169,10 +170,10 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			const FString L2 = bF ? TEXT("ZONA AMICA: AIUTI SI'") : (bR ? TEXT("FRONTE: AIUTI SI'") : TEXT("FUORI DAL CORRIDOIO: NIENTE AIUTI"));
 			const int32 NF = EyeConquest::FlakAgainst(this, Z, Mine);
 			const FString L3 = NF > 0 ? FString::Printf(TEXT("CONTRAEREA NEMICA: %d TORRETTE"), NF) : FString();
-			const float ZX = SW - 20.f * U;
-			Text(L1, ZX - TextWidth(L1, 0.5f * U), 230.f * U, ZC, 0.5f * U);
-			Text(L2, ZX - TextWidth(L2, 0.5f * U), 250.f * U, ZC, 0.5f * U);
-			if (!L3.IsEmpty()) { Text(L3, ZX - TextWidth(L3, 0.45f * U), 270.f * U, FLinearColor(1.f, 0.45f, 0.2f), 0.45f * U); }
+			const float ZX = SW - 20.f * U, ZY = MiniDrop() > 0.f ? MiniDrop() - 130.f * U : 0.f;   // sotto la minimappa, l'ora e i punti
+			Text(L1, ZX - TextWidth(L1, 0.5f * U), 230.f * U + ZY, ZC, 0.5f * U);
+			Text(L2, ZX - TextWidth(L2, 0.5f * U), 250.f * U + ZY, ZC, 0.5f * U);
+			if (!L3.IsEmpty()) { Text(L3, ZX - TextWidth(L3, 0.45f * U), 270.f * U + ZY, FLinearColor(1.f, 0.45f, 0.2f), 0.45f * U); }
 		}
 	}
 	if (bCity)
@@ -189,9 +190,8 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
 		if (bSign)
 		{
-		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
+		EyeArt::Panel(Canvas, Mine, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH, U);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
-		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
 		const FString Who = H.Owner >= 0 ? FString::Printf(TEXT("DEI %s%s"), SideName(H.Owner), H.Owner == Mine ? TEXT(" (VOSTRA)") : TEXT("")) : FString(TEXT("CONTESA"));
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
 		if (bOrders) Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);

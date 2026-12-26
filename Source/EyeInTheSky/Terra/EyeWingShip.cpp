@@ -616,7 +616,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 		JumpHint = bCan ? Aimed : -1;
 		JumpHold = (bCan && (bHyper || Down(EKeys::J))) ? JumpHold + Dt : 0.f;
 		if (JumpHold > 0.f && FMath::Fmod(JumpHold, 1.f) < Dt) { Me->ShowMessage(FString::Printf(TEXT("ROTTA SU %s..."), *BodyName(Aimed)), 1.f, true); }
-		if (JumpHold > 2.f) { JumpHold = 0.f; StartJump(Aimed, Me); return; }
+		if (JumpHold > 0.7f) { JumpHold = 0.f; StartJump(Aimed, Me); return; }
 	}
 	const float SpaceScale = 1.f + 2.f * AEyeTerraSpace::SpaceAlpha(this);
 	const bool bOrbit = AEyeTerraSpace::InOrbit(this);
@@ -834,11 +834,7 @@ void AEyeWingShip::UpdateJump(float Dt, AEyeSurvivor* Me)
 	Vel = Rot.Vector() * 60000.f;
 	Pos += Vel * Dt;
 	AEyeSurvivor::Shake(this, Pos, Dt * 0.3f, 6000.f);
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this); FX && FMath::FRand() < Dt * 10.f)
-	{
-		FX->Flash(Pos + Rot.Vector() * 4000.f + FMath::VRand() * 1500.f, FLinearColor(0.7f, 0.85f, 1.f), 20.f, 5000.f, 0.2f);
-	}
-	if (!bJumped && JumpTime >= 1.3f)
+	if (!bJumped && JumpTime >= JumpLength - 0.15f)
 	{
 		// il salto: la navetta (e chi c'e' dentro) passa sopra l'altro pianeta, alla stessa quota
 		bJumped = true;
@@ -849,7 +845,7 @@ void AEyeWingShip::UpdateJump(float Dt, AEyeSurvivor* Me)
 		SendNet(0.f, true);
 		UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: arrivata sopra il pianeta %d (quota %.0f m)"), PlanetAtWorld(Pos.X), Pos.Z / 100.f);
 	}
-	if (JumpTime >= 2.6f)
+	if (JumpTime >= JumpLength)
 	{
 		JumpTime = -1.f;
 		Vel = Rot.Vector() * 3000.f;

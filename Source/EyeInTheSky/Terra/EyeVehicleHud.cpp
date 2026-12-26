@@ -2,6 +2,7 @@
 #include "Terra/EyeVehicleHud.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeArt.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeBlocks.h"
@@ -341,8 +342,8 @@ bool AEyeTerraHUD::DrawRide(AEyeSurvivor* P)
 	// --- LA SAGOMA, in basso a sinistra, sopra la vita ---
 	const float X0 = 26.f * U, W = 250.f * U, Y1 = SH - 164.f * U, H = 262.f * U, Y0 = Y1 - H;
 	const float R = 88.f * U, CX = X0 + 100.f * U, CY = Y0 + 128.f * U;
-	DrawRect(FLinearColor(0.006f, 0.014f, 0.023f, 0.5f), X0, Y0, W, H);
-	DrawRect(I.bAlarm ? FLinearColor(1.f, 0.15f, 0.1f, Blink) : I.Color, X0, Y0, 3.f * U, H);
+	EyeArt::Panel(Canvas, P->GetFaction(), X0, Y0, W, H, U, 0.55f);   // la cornice della tua fazione
+	if (I.bAlarm) { DrawRect(FLinearColor(1.f, 0.15f, 0.1f, Blink), X0, Y0, 3.f * U, H); }
 	{
 		const float NS = 0.52f * U * FMath::Min(1.f, (W - 24.f * U) / FMath::Max(1.f, TextWidth(I.Name, 0.52f * U)));
 		Text(I.Name, X0 + 14.f * U, Y0 + 5.f * U, RideBone, NS);

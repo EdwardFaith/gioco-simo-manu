@@ -324,6 +324,7 @@ void EyeBattleJumpTest(AEyeTerraBase* Base, float Dt)
 	T += Dt; ST += Dt;
 	auto Next = [&](int32 N) { Step = N; ST = 0.f; };
 	static const bool bHome = FParse::Param(FCommandLine::Get(), TEXT("EyeBattagliaCasa"));
+	static const bool bOrbit = FParse::Param(FCommandLine::Get(), TEXT("EyeBattagliaOrbita"));   // il secondo salto parte dallo spazio (con -EyeBattagliaCasa)
 	auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Battaglia_%s_%s"), bHome ? TEXT("casa") : TEXT("navetta"), N), true, false); };
 	auto Flying = [&]() { return Base->IsFlying() || AEyeWingShip::PilotedBy(Me) != nullptr; };
 	auto Drives = [&]() { return Base->GetPilot() == Me || AEyeWingShip::PilotedBy(Me) != nullptr; };
@@ -363,10 +364,18 @@ void EyeBattleJumpTest(AEyeTerraBase* Base, float Dt)
 			Next(6);
 		}
 		break;
-	case 6: if (ST > 1.f) { Shot(TEXT("4_computer_in_volo")); Next(7); } break;
-	case 7:
-		if (ST > 0.5f)
+	case 6:
+		if (ST > 1.f)
 		{
+			Shot(TEXT("4_computer_in_volo"));
+			if (bOrbit) { Base->DebugPlace(FVector(Me->GetActorLocation().X, Me->GetActorLocation().Y, 420000.f), 0.f, 0.f, Me); }
+			Next(7);
+		}
+		break;
+	case 7:
+		if (ST > (bOrbit ? 6.f : 0.5f))
+		{
+			if (bOrbit) { UE_LOG(LogTemp, Display, TEXT("EyeBattaglia: salto dall'orbita: quota %.0f m, in orbita %d, al comando %d"), Me->GetActorLocation().Z / 100.f, AEyeTerraSpace::InOrbit(Base->GetWorld()) ? 1 : 0, Drives() ? 1 : 0); Shot(TEXT("6_orbita")); }
 			// il secondo salto, da una battaglia all'altra
 			TArray<FBattle> All;
 			ListBattles(Base, Me->GetFaction(), All);

@@ -70,6 +70,12 @@ public:
 	void Weld(const FVector& Spot, const FVector& At) { WorkSpot = Spot; WeldAt = At; WorkTime = 0.4f; }
 	bool IsWelding() const { return WorkTime > 0.f; }
 
+	/** (Claude di Simo) compare solo quando lo chiami (tasto U) e se ne va quando lo richiami: non sta piu' fra i piedi. La voce resta. */
+	void Call(bool bCome);
+	bool IsCalled() const { return bCalled; }
+	/** Si vede? Chiamato, oppure al lavoro sulla nave o sul cantiere (poi sparisce da solo). */
+	bool IsOut() const { return bCalled || OutTime > 0.f || TestForm >= 0; }
+
 	/** Le prove: resta fermo dov'e'. */
 	bool bStay = false;
 	void PlaceAt(const FVector& InFeet, float InYaw) { Feet = InFeet; Yaw = InYaw; bPlaced = true; Vel = FVector::ZeroVector; }
@@ -124,6 +130,8 @@ private:
 	float Speed = 0.f;
 	float LegAmt = 0.f;
 	bool bPlaced = false;
+	bool bCalled = false;
+	float OutTime = 0.f, Show = 0.f;
 	/** La tua scia: il ragno ci cammina sopra, due metri e mezzo dietro di te (passa dove sei passato tu). */
 	TArray<FVector> Trail;
 	/** Se non si avvicina piu' (incastrato, sul tetto sbagliato, caduto): si teletrasporta. */

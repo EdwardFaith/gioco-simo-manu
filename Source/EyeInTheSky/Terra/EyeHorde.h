@@ -62,6 +62,11 @@ public:
 	/** (Claude di Manu) per le prove (-EyeCorpiTest): un soldato qui, senza squadra. */
 	/** (prove) i soldati feriti: dove sono e quanti buchi hanno */
 	int32 DebugWounds(TArray<FVector>* Where = nullptr) const;
+	/** (Claude di Simo) i soldati vivi della folla, per la minimappa (quelli diventati nemici veri no: li conta gia'). */
+	void MapUnits(TFunctionRef<void(uint16 Id, const FVector& Pos, const FVector& Vel, uint8 Side, uint8 Kind, bool bFires)> Each) const
+	{
+		for (const FUnit& X : Units) { if (X.bUsed && X.bAlive && !X.bRealFlag && !X.Real.IsValid() && !X.RealTank.IsValid()) { Each(X.Id, X.Pos, X.Vel, X.Side, X.Kind, X.bFiring); } }
+	}
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
 	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };

@@ -194,7 +194,7 @@ void AEyeSurvivor::Swing()
 	SwingTime = 0.42f;
 	if (bThirdShown) { Avatar.Swing(); }
 	bSwingHit = false;
-	FireCooldown = 1.f / Guns[3].Rate;
+	FireCooldown = Digs() ? 0.31f : 1.f / Guns[3].Rate;   // (Claude di Simo) il piccone va di fretta
 	Sfx2D(this, *EyeArsenal::ShotSound(Guns[3].Arsenal, 3).ToString(), 0.75f, FMath::FRandRange(0.94f, 1.05f));
 	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
 }
@@ -221,7 +221,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 		return;
 	}
 	if (SwingHold > 0.f) { SwingHold -= Dt; return; }
-	SwingTime = FMath::Max(0.f, SwingTime - Dt);
+	SwingTime = FMath::Max(0.f, SwingTime - Dt * (Digs() ? 1.45f : 1.f));
 	if (bSwingHit || SwingTime > 0.22f)
 	{
 		return;
@@ -315,6 +315,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	Trauma = FMath::Min(1.f, Trauma + 0.12f);
 	SwingHold = 0.045f;   // la punta si pianta nel blocco
 	if (AEyeTerraFX* BFX = AEyeTerraFX::Get(this)) { BFX->Sparks(HP, HN, 7, Guns[3].bGlow ? Guns[3].Tracer : FLinearColor(1.f, 0.62f, 0.25f), 420.f); }
+	if (Digs() && !IsCrate(Before)) { DigCount += DigBlow(HP, HN, Fwd); return; }
 	EyePlanetRules::OnBlade(W, HP);   // (Claude di Simo) su Gran Banda e Selva la lama falcia le piante
 	if (!W->HitVoxel(V, 3, HP, HN))
 	{
@@ -976,7 +977,7 @@ void AEyeSurvivor::FireCombos(const FVector& At, float Rad)
 		bVortexFire = true;
 		PowerCombo(TEXT("TORNADO DI FUOCO"), VortexPos, PowerColor(P_Fire));
 	}
-	bool bMelt = false, bSwarm = false;
+	bool bMelt = false, bBees = false;
 	FVector MeltAt = At, SwarmAt = At;
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
@@ -1002,7 +1003,7 @@ void AEyeSurvivor::FireCombos(const FVector& At, float Rad)
 			{
 				if (!J->IsDead() && !J->IsAlly() && FVector::Dist(J->GetCenter(), It->GetCenter()) < 700.f) { MarkEnemy(*J, PM_Burning, 5.f); }
 			}
-			bSwarm = true;
+			bBees = true;
 			SwarmAt = It->GetCenter();
 		}
 		else
@@ -1011,7 +1012,7 @@ void AEyeSurvivor::FireCombos(const FVector& At, float Rad)
 		}
 	}
 	if (bMelt) { PowerCombo(TEXT("SCIOLTO"), MeltAt, FLinearColor(1.f, 0.85f, 0.7f)); }
-	if (bSwarm) { PowerCombo(TEXT("SCIAME IN FIAMME"), SwarmAt, FLinearColor(1.f, 0.6f, 0.1f)); }
+	if (bBees) { PowerCombo(TEXT("SCIAME IN FIAMME"), SwarmAt, FLinearColor(1.f, 0.6f, 0.1f)); }
 }
 
 // ----------------------------------------------------------------------
@@ -1643,7 +1644,6 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	if (bGunMoveTest && !bRemote)
 	{
 		static int32 VS = -1;
-		static int32 VClass = -1;
 		static float VNext = 20.f;
 		static int32 VOrig[NumGuns];
 		static TArray<int32> VPicks;
@@ -1667,7 +1667,7 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 				const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(Wi);
 				const int32 St = VS % 10;
 				FEyeGun& G = Guns[Wd.Slot];
-				if (St == 0) { if (VClass < 0) { VClass = Class; } for (int32 c = 0; c < 6 && !EyeArsenal::CanUse(Wd, Class, Faction); ++c) { Class = c; } GunShowcaseYaw = 0.f; EquipArsenal(Wi, Wd.Slot); SwitchTo(Wd.Slot); Pitch = 4.f; VNext = Tm + 1.2f; }
+				if (St == 0) { GunShowcaseYaw = 0.f; EquipArsenal(Wi, Wd.Slot); SwitchTo(Wd.Slot); Pitch = 4.f; VNext = Tm + 1.2f; }
 				else if (St < 9)
 				{
 					if (Current != Wd.Slot || G.Arsenal != Wi) { if (G.Arsenal != Wi) { EquipArsenal(Wi, Wd.Slot); } SwitchTo(Wd.Slot); VNext = Tm + 1.f; return; }
@@ -1685,7 +1685,6 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			}
 			else
 			{
-				if (VClass >= 0) { Class = VClass; }   // la classe di prima
 				GunShowcaseYaw = 0.f;
 				for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(VOrig[s] >= 0 ? VOrig[s] : -1, s); } 
 				SaveLoadout();   // anche i posti tornati all'arma base

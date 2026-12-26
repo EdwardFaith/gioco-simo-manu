@@ -1,4 +1,4 @@
-// EYE IN THE SKY - TERRA: le CLASSI e l'ARSENALE di Edward (Terra/EyeArsenal).
+// EYE IN THE SKY - TERRA: l'ABILITA' DELLA FAZIONE e l'ARSENALE (Terra/EyeArsenal).
 // Stessa classe di EyeSurvivor.cpp, file a parte.
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeArsenal.h"
@@ -89,11 +89,6 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 		return false;
 	}
 	const EyeArsenal::FWeapon& W = EyeArsenal::Get(Weapon);
-	if (!EyeArsenal::CanUse(W, Class, Faction))
-	{
-		ShowMessage(W.Faction >= 0 && W.Faction != Faction ? FString::Printf(TEXT("SOLO PER I %s"), EyeFaction::Name(W.Faction)) : FString::Printf(TEXT("LA CLASSE %s NON LA PUO' PORTARE"), EyeClass::Get(Class).Name), 2.f);
-		return false;
-	}
 	FEyeGun& G = Guns[W.Slot];
 	G.Name = W.Name;
 	G.Arsenal = Weapon;
@@ -123,22 +118,14 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 
 void AEyeSurvivor::ApplyStartChoices()
 {
-	// le scelte del menu NUOVA PARTITA (EyeMenu.cpp): classe, vestito, l'editor della nave all'inizio
+	// le scelte del menu NUOVA PARTITA (EyeMenu.cpp): vestito, l'editor della nave all'inizio
 	if (!GConfig || bRemote)
 	{
 		return;
 	}
-	int32 C = Class, O = Outfit, Ed = 1;
-	GConfig->GetInt(Section, TEXT("Class"), C, GGameUserSettingsIni);
+	int32 O = Outfit, Ed = 1;
 	GConfig->GetInt(Section, TEXT("Outfit"), O, GGameUserSettingsIni);
 	GConfig->GetInt(Section, TEXT("StartEditor"), Ed, GGameUserSettingsIni);
-	C = FMath::Clamp(C, 0, (int32)EyeClass::Num - 1);
-	if (C != Class)
-	{
-		bForceClass = true;
-		SetClass(C);
-		bForceClass = false;
-	}
 	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
 	OutfitsOwned |= 1u << O;   // nell'editor del personaggio i vestiti sono tutti tuoi
 	if (O != Outfit) { WearOutfit(O); }
@@ -154,31 +141,6 @@ void AEyeSurvivor::ApplyStartChoices()
 	if (FString Cmd; FParse::Value(FCommandLine::Get(), TEXT("EyeStyle="), Cmd)) { Style = (uint32)FCString::Strtoui64(*Cmd, nullptr, 10); }   // prove: un aspetto deciso da riga di comando
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
-}
-
-bool AEyeSurvivor::SetClass(int32 InClass)
-{
-	InClass = FMath::Clamp(InClass, 0, (int32)EyeClass::Num - 1);
-	if (!IsAtShip() && !bForceClass)
-	{
-		ShowMessage(TEXT("LA CLASSE SI CAMBIA SULLA NAVE-CASA"), 2.f);
-		return false;
-	}
-	Class = InClass;
-	AbilityTime = 0.f;
-	AbilityCD = 0.f;
-	// le armi che la nuova classe non puo' portare tornano quelle di base
-	for (int32 s = 0; s < NumGuns; ++s)
-	{
-		if (Guns[s].Arsenal >= 0 && !EyeArsenal::CanUse(EyeArsenal::Get(Guns[s].Arsenal), Class, Faction))
-		{
-			EquipArsenal(-1, s);
-		}
-	}
-	ShowMessage(FString::Printf(TEXT("CLASSE: %s.  P: %s"), EyeClass::Get(Class).Name, EyeClass::Get(Class).Ability), 4.f, true);
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.7f, 1.2f); }
-	SaveLoadout();
-	return true;
 }
 
 void AEyeSurvivor::ReloadLook()
@@ -211,7 +173,7 @@ void AEyeSurvivor::SetVisor(int32 V)
 
 bool AEyeSurvivor::CheckPilotVisor()
 {
-	if (Visor > 0 || bRemote) { return true; }
+	if (Visor > 0 || bRemote || Faction != 0) { return true; }   // Fedeli e Fnord guidano senza casco
 	ShowMessage(TEXT("SENZA VISORE NON SI GUIDA: TAB > ARMADIO > VISORE DA PILOTA (O NELL'EDITOR DEL PERSONAGGIO A INIZIO PARTITA)"), 5.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("empty"), 0.9f, 0.7f); }
 	return false;
@@ -226,7 +188,6 @@ void AEyeSurvivor::SaveLoadout() const
 	}
 	FString L;
 	for (int32 s = 0; s < NumGuns; ++s) { L += FString::Printf(TEXT("%d,"), Guns[s].Arsenal); }
-	GConfig->SetInt(Section, TEXT("Class"), Class, GGameUserSettingsIni);
 	GConfig->SetString(Section, TEXT("Loadout"), *L, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
@@ -237,8 +198,6 @@ void AEyeSurvivor::LoadLoadout()
 	{
 		return;
 	}
-	int32 C = Class;
-	if (GConfig->GetInt(Section, TEXT("Class"), C, GGameUserSettingsIni)) { Class = FMath::Clamp(C, 0, (int32)EyeClass::Num - 1); }
 	FString L;
 	if (GConfig->GetString(Section, TEXT("Loadout"), L, GGameUserSettingsIni))
 	{
@@ -247,7 +206,7 @@ void AEyeSurvivor::LoadLoadout()
 		for (const FString& P : Parts)
 		{
 			const int32 W = FCString::Atoi(*P);
-			if (W >= 0 && W < EyeArsenal::Num() && EyeArsenal::CanUse(EyeArsenal::Get(W), Class, Faction))
+			if (W >= 0 && W < EyeArsenal::Num())
 			{
 				EquipArsenal(W);
 			}
@@ -257,10 +216,10 @@ void AEyeSurvivor::LoadLoadout()
 
 void AEyeSurvivor::UseAbility()
 {
-	const EyeClass::FInfo& CI = EyeClass::Get(Class);
+	const EyeFactionSkill::FInfo& CI = EyeFactionSkill::Get(Faction);
 	if (AbilityCD > 0.f)
 	{
-		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), CI.Ability, AbilityCD), 0.8f);
+		ShowMessage(FString::Printf(TEXT("%s: ANCORA %.0f S"), CI.Name, AbilityCD), 0.8f);
 		return;
 	}
 	AbilityCD = CI.Cooldown;
@@ -268,43 +227,24 @@ void AEyeSurvivor::UseAbility()
 	UEyeSfx* S = UEyeSfx::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	const FVector Feet = GetActorLocation();
-	switch (Class)
+	switch (Faction)
 	{
-	case EyeClass::Infiltrator:
-		ShowMessage(TEXT("MIMETICA: NON TI VEDONO"), 1.5f);
-		if (S) { S->Play2D(TEXT("eye_whisper"), 0.6f, 1.5f); }
-		break;
-	case EyeClass::LightAssault:
-	{
-		const FVector Dir = FRotator(FMath::Max(Pitch, 10.f), Yaw, 0.f).Vector();
-		Vel += Dir * 1500.f + FVector(0, 0, 500.f);
-		JetFuel = 1.f;
-		if (FX) { FX->Smoke(Feet + FVector(0, 0, 40.f), 6, 40.f, FLinearColor(0.6f, 0.5f, 0.4f), 1.2f, 0.f); FX->Fireball(Feet + FVector(0, 0, 50.f), 60.f); }
-		if (S) { S->Play2D(TEXT("jump"), 1.f, 0.6f); }
-		break;
-	}
-	case EyeClass::Medic:
-		Heal(60.f);
-		RestoreLimbs();
-		if (FX) { FX->Flash(Feet + FVector(0, 0, 100.f), FLinearColor(0.3f, 1.f, 0.4f), 20.f, 900.f, 0.4f); FX->Sparks(Feet + FVector(0, 0, 90.f), FVector::UpVector, 30, FLinearColor(0.3f, 1.f, 0.4f), 500.f); }
-		ShowMessage(TEXT("CURA: +60"), 1.2f);
-		if (S) { S->Play2D(TEXT("heal"), 0.9f, 1.f); }
-		break;
-	case EyeClass::Engineer:
+	case 0:   // SEGUACI: il rifornimento
 		RefillAmmo();
 		GiveGrenades(2);
-		ShowMessage(TEXT("CASSA DI MUNIZIONI: TUTTO PIENO"), 1.5f);
+		ShowMessage(TEXT("RIFORNIMENTO: TUTTO PIENO"), 1.5f);
 		if (S) { S->Play2D(TEXT("reload_mag"), 1.f, 0.8f); }
 		break;
-	case EyeClass::Heavy:
-		ShowMessage(TEXT("SCUDO ACCESO"), 1.2f);
-		if (FX) { FX->Flash(Feet + FVector(0, 0, 100.f), FLinearColor(1.f, 0.3f, 0.25f), 20.f, 600.f, 0.3f); }
-		if (S) { S->Play2D(TEXT("impact_metal"), 0.8f, 0.6f); }
+	case 1:   // FEDELI: la guarigione
+		Heal(60.f);
+		RestoreLimbs();
+		if (FX) { FX->Flash(Feet + FVector(0, 0, 100.f), FLinearColor(1.f, 0.8f, 0.35f), 20.f, 900.f, 0.4f); FX->Sparks(Feet + FVector(0, 0, 90.f), FVector::UpVector, 30, FLinearColor(1.f, 0.8f, 0.35f), 500.f); }
+		ShowMessage(TEXT("GUARIGIONE: +60"), 1.2f);
+		if (S) { S->Play2D(TEXT("heal"), 0.9f, 1.f); }
 		break;
-	case EyeClass::Max:
-		ShowMessage(TEXT("CARICA!"), 1.f);
-		Trauma = FMath::Min(1.f, Trauma + 0.4f);
-		if (S) { S->Play2D(TEXT("ship_launch"), 0.5f, 1.6f); }
+	case 2:   // FNORD: il mimetismo
+		ShowMessage(TEXT("MIMETISMO: NON TI VEDONO"), 1.5f);
+		if (S) { S->Play2D(TEXT("eye_whisper"), 0.6f, 1.5f); }
 		break;
 	default:
 		break;
@@ -315,7 +255,7 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 {
 	AbilityCD = FMath::Max(0.f, AbilityCD - Dt);
 	AbilityTime = FMath::Max(0.f, AbilityTime - Dt);
-	// chiuso il menu iniziale: classe e vestito scelti, poi l'editor della nave (una volta)
+	// chiuso il menu iniziale: vestito scelti, poi l'editor della nave (una volta)
 	const UEyeSessions* Ses = UEyeSessions::Get(this);
 	const bool bMenuClosed = !Ses || Ses->bMenuDone || FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
 	if (!bChoicesApplied && bMenuClosed && bWorldReady)
@@ -351,17 +291,6 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 		{
 			if (In.bCallShip) { B->CallShip(this); }
 			else { B->ToggleEditor(this); }
-		}
-	}
-	// il MAX in carica travolge chi trova davanti
-	if (Class == EyeClass::Max && AbilityTime > 0.f)
-	{
-		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
-		{
-			if (!It->IsDead() && It->IsHostile() && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 180.f)
-			{
-				It->Kicked(FRotator(0.f, Yaw, 0.f).Vector(), this);
-			}
 		}
 	}
 }

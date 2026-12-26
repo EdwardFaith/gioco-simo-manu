@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Net/EyeMenuStyle.h"
 
 class AEyeTerraController;
 class SVerticalBox;
@@ -24,7 +25,27 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest, Look };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest, Look, Campaign, War };
+	/** (Claude di Simo) I MENU SCELTI DA SIMO: Main = campagna o guerra infinita (ologrammi); Campaign = la campagna (cinema);
+	    War = i tre manifesti; Conquest = la scheda di arruolamento. Road ricorda da quale strada si e' arrivati. */
+	EEyeMenuStyle Road = EEyeMenuStyle::Holo;
+	EEyeMenuStyle Style() const { return bPause ? EEyeMenuStyle::Pause : Road; }
+	FLinearColor Accent() const;
+	bool IsWide() const { return Page == EPage::Main || Page == EPage::War; }
+	/** La pagina madre (INDIETRO, ESC, il tasto B). */
+	EPage Parent(EPage P) const;
+	EPage Home() const { return Road == EEyeMenuStyle::Cinema ? EPage::Campaign : (Road == EEyeMenuStyle::Posters ? EPage::War : EPage::Main); }
+	/** La campagna e la guerra tengono ognuna la sua fazione. */
+	void UseFaction(bool bWar);
+	void BuildMain();
+	void BuildWar();
+	/** Una scelta grande: l'area da premere I di N, e la scritta che segue il modello 3D. */
+	void AddChoice(TSharedRef<class SOverlay> Into, int32 I, int32 N, const FText& Title, const FText& Sub, const FLinearColor& Col, float Under, TFunction<void()> OnClick);
+	TSharedPtr<class SBox> Wide;
+	TArray<TWeakPtr<class SButton>> Choices;
+	FVector2D ChoiceAt[3] = { FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector };
+	int32 Hot = -1, TestHot = -2;
+	void MenuTest(float Dt);
 	/** (Claude di Manu) CAMBIA FAZIONE: la fazione che avevi aprendo la pagina (INDIETRO la rimette). */
 	int32 FactionBeforeChange = -1;
 	/** (Claude di Simo) OPZIONI: volume, mouse, campo visivo, schermo, risoluzione, grafica. */

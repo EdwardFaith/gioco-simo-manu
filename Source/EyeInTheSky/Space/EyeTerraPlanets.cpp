@@ -21,6 +21,9 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeArt.h"
+#include "Terra/EyeTerraFX.h"
+#include "Terra/EyeWingShip.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNet.h"
@@ -142,10 +145,10 @@ float AEyeTerraSpace::VoyageSeconds(int32 From, int32 To) const
 {
 	if (To == EyeBody) { return 12.f; }
 	if (!InSystem(From) || !InSystem(To)) { return 10.f; }
-	if (MoonParent(From) == MoonParent(To)) { return 6.f; }   // (Claude di Simo) fra un pianeta e le sue lune si fa presto
+	if (MoonParent(From) == MoonParent(To)) { return 3.4f; }   // (Claude di Simo) fra un pianeta e le sue lune si fa presto
 	const double Days = SystemDays();
 	const double Dist = (SystemPos(To, Days) - SystemPos(From, Days)).Size();
-	return FMath::Clamp(8.f + 22.f * (float)FMath::Sqrt(Dist / 3.6e8), 8.f, 30.f);
+	return FMath::Clamp(3.4f + 8.6f * (float)FMath::Sqrt(Dist / 3.6e8), 3.4f, 12.f);   // chiesto da Simo: meno della meta' (prima 8-30 secondi)
 }
 
 float AEyeTerraSpace::StarLight(const UObject* Ctx)
@@ -327,9 +330,13 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		FVector Off;
 		bAboard = Base->IsAboard(PC->GetPawn()->GetActorLocation(), Off);
 	}
-	const bool bTrip = Base && Base->IsVoyage() && bAboard && InSystem(Here);
-	const double T = bTrip ? FMath::Clamp((double)(Base->GetWarpTime() / Base->GetWarpLength()), 0.0, 1.0) : 0.0;
-	const int32 Target = bTrip ? Base->GetWarpTarget() : Here;
+	// (Claude di Simo) anche con la navetta il pianeta ti viene incontro
+	AEyeSurvivor* TripMe = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	const AEyeWingShip* Wg = TripMe ? AEyeWingShip::PilotedBy(TripMe) : nullptr;
+	const bool bWingGo = Wg && Wg->JumpDone() >= 0.f && InSystem(Here);
+	const bool bTrip = bWingGo || (Base && Base->IsVoyage() && bAboard && InSystem(Here));
+	const double T = bWingGo ? (double)Wg->JumpDone() : bTrip ? FMath::Clamp((double)(Base->GetWarpTime() / Base->GetWarpLength()), 0.0, 1.0) : 0.0;
+	const int32 Target = bWingGo ? Wg->GetJumpTarget() : bTrip ? Base->GetWarpTarget() : Here;
 	bVoyage = bTrip && T > 0.02 && T < 0.98;
 
 	auto HideAll = [this]()
@@ -635,49 +642,51 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		}
 	}
 
-	// il tunnel del viaggio: strisce di luce che corrono all'indietro attorno alla nave
+	// (Claude di Simo) L'IPERVOLO SCELTO DA SIMO: niente tunnel e stelle ferme, e' il pianeta che ti viene addosso; sulla prua si apre
+	// un'onda di luce del colore della fazione, che scorre lungo lo scafo e lascia la scia
 	float Tunnel = 0.f;
-	if (Base && Base->IsFlying())
+	if (Wg) { Tunnel = Wg->IsJumping() ? 1.f : (Wg->IsHyper() ? 0.55f : 0.f); }
+	else if (Base && Base->IsFlying())
 	{
 		if (Base->IsWarping())
 		{
-			const float WT = Base->GetWarpTime();
-			const float Len = Base->GetWarpLength();
-			Tunnel = FMath::Clamp(WT / 0.4f, 0.f, 1.f) * FMath::Clamp((Len - WT) / 0.6f, 0.f, 1.f) * (Len > 3.f ? 0.6f : 1.f);
+			const float WT = Base->GetWarpTime(), Len = Base->GetWarpLength();
+			Tunnel = FMath::Clamp(WT / 0.4f, 0.f, 1.f) * FMath::Clamp((Len - WT) / 0.6f, 0.f, 1.f);
 		}
-		else
-		{
-			Tunnel = Base->IsHyper() ? 0.74f : Base->GetWarpCharge() * 0.35f;
-		}
+		else { Tunnel = Base->IsHyper() ? 0.55f : Base->GetWarpCharge() * 0.35f; }
 	}
-	if (Streaks)
+	WarpBlend = FMath::FInterpTo(WarpBlend, Tunnel, Dt, Tunnel > WarpBlend ? 3.5f : 5.f);
+	if (Streaks && Streaks->IsVisible()) { Streaks->SetVisibility(false); }
+	AEyeTerraFX* WFX = AEyeTerraFX::Get(this);
+	if (WFX && WarpBlend > 0.03f && (Wg || Base))
 	{
-		WarpBlend=FMath::FInterpTo(WarpBlend,Tunnel,Dt,Tunnel>WarpBlend?3.5f:5.f);
-  Tunnel=WarpBlend;
-  const bool bOn = Base && Tunnel > 0.01f;
-		if (Streaks->IsVisible() != bOn) { Streaks->SetVisibility(bOn); }
-		if (bOn)
+		const FVector F = Wg ? Wg->GetActorForwardVector() : Base->GetShipForward();
+		const FVector C = Wg ? Wg->GetPos() : Base->GetShipCenter();
+		const float R = Wg ? 700.f : Base->GetShipRadius();
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, F).GetSafeNormal(), Up = FVector::CrossProduct(F, Side);
+		const FLinearColor Col = EyeArt::Main(TripMe ? TripMe->GetFaction() : 0);
+		const float Life = FMath::Max(Dt, 0.01f) * 1.5f, Now = (float)FMath::Fmod(GetWorld()->GetTimeSeconds(), 1000.0);
+		constexpr int32 Rings = 5, Seg = 20;
+		for (int32 k = 0; k < Rings; ++k)
 		{
-			const FVector F = Base->GetShipForward();
-			const FQuat Q = F.Rotation().Quaternion();
-			const float Speed = 12000.f + Tunnel * 76000.f;
-			for (int32 i = 0; i < StreakPos.Num(); ++i)
+			const float Q = FMath::Frac(Now * 0.9f + float(k) / Rings);
+			const float Rad = R * (0.16f + 0.95f * FMath::Sqrt(Q)), K = WarpBlend * FMath::Square(1.f - Q) * FMath::Clamp(Q * 8.f, 0.f, 1.f);
+			const FVector At = C + F * R * (1.25f - 2.3f * Q);
+			FVector Prev = At + Side * Rad;
+			for (int32 s = 1; s <= Seg; ++s)
 			{
-				FVector& Sp = StreakPos[i];
-				Sp.X -= Speed * Dt;
-				if (Sp.X < -30000.f) { Sp.X += 60000.f; }
-				const float Phase=GetWorld()->GetTimeSeconds()*0.22f+Sp.X*0.000012f;
-    const float Spiral=Tunnel*(i%2?1.f:-1.f)*Phase;
-    const FVector Offset(Sp.X,Sp.Y*FMath::Cos(Spiral)-Sp.Z*FMath::Sin(Spiral),Sp.Y*FMath::Sin(Spiral)+Sp.Z*FMath::Cos(Spiral));
-    const FVector Pos = Cam + Q.RotateVector(Offset);
-    float Width=0.07f+0.035f*(i%6);
-				Streaks->UpdateInstanceTransform(i, FTransform(Q, Pos, FVector(3.f + Tunnel * (28.f+11.f*(i%9)), Width, Width)), true, false, true);
+				const float A = s * 2.f * PI / Seg;
+				const FVector P = At + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * Rad;
+				WFX->Beam(Prev, P, Col * (0.55f * K), R * (0.004f + 0.012f * K), Life);
+				Prev = P;
 			}
-			Streaks->MarkRenderStateDirty();
-			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Streaks->GetMaterial(0)))
-			{
-				MID->SetScalarParameterValue(TEXT("Intensity"), 12.f * Tunnel);
-			}
+		}
+		// la scia dietro i motori
+		for (int32 s = 0; s < 8; ++s)
+		{
+			const float A = s * PI / 4.f + 0.3f;
+			const FVector P = C - F * R * 0.8f + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * R * 0.2f;
+			WFX->Beam(P, P - F * R * (2.6f + 0.5f * FMath::Sin(Now * 13.f + s * 2.f)) * WarpBlend, Col * (0.3f * WarpBlend), R * 0.008f, Life);
 		}
 	}
 }

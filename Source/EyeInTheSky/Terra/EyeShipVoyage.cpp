@@ -132,8 +132,9 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 	}
 
 	// GAME FEEL: la vista si allarga con la velocita' e nel salto (l'inclinazione della nave la fa UpdateFlight)
-	float Kick = FMath::Min(14.f, ShipVel.Size() / 2500.f) + WarpCharge * 6.f;
-	if (WarpTime >= 0.f) { Kick += 32.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((WarpLength - WarpTime) / 0.7f, 0.f, 1.f); }
+	// (Claude di Simo) solo un accenno: allargando di piu' la prospettiva si storceva (chiesto da Simo)
+	float Kick = FMath::Min(8.f, ShipVel.Size() / 4000.f) + WarpCharge * 2.f;
+	if (WarpTime >= 0.f) { Kick = 8.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((WarpLength - WarpTime) / 0.7f, 0.f, 1.f); }
 	FovKick = FMath::FInterpTo(FovKick, Kick, Dt, 4.f);
 
 	// chi non guida vede il salto quando la nave "sparisce" di colpo verso un altro pianeta
@@ -347,9 +348,9 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		Me->ShowMessage(FString::Printf(TEXT("PER ANDARE SU %s SALI ANCORA: SOPRA 2,5 KM (MUSO IN SU)"), *BodyName(Aimed)), 2.5f, true);
 	}
 	if (AutoHold > 0.f && bCanGo && Me && FMath::Fmod(AutoHold, 1.f) < Dt) { Me->ShowMessage(FString::Printf(TEXT("ROTTA SU %s..."), *BodyName(Aimed)), 1.f, true); }
-	if ((bJ || AutoHold > 2.f) && A >= 0.5f && Aimed >= 0 && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
+	if ((bJ || AutoHold > 0.7f) && A >= 0.5f && Aimed >= 0 && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
 	{
-		WarpCharge = AutoHold > 2.f ? 1.f : FMath::Min(1.f, WarpCharge + Dt / 1.5f);
+		WarpCharge = AutoHold > 0.7f ? 1.f : FMath::Min(1.f, WarpCharge + Dt / 0.6f);
 		AutoHold = 0.f;
 		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.6f * WarpCharge, 8000.f);   // la carica: la nave trema sempre di piu'
 		WarpTarget = Aimed;

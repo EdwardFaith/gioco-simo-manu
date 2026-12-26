@@ -475,8 +475,8 @@ void AEyeSpiderBot::UpdateLaser(float Dt, AEyeSurvivor* P)
 		return;
 	}
 	Beam->SetCustomPrimitiveDataVector4(0, FVector4(1.f, 0.08f, 0.03f, 30.f));
-	Beam->SetVisibility(BeamTime > 0.f);
-	if (!P->HasUpgrade(EyeItems::R_SpiderLaser))
+	Beam->SetVisibility(BeamTime > 0.f && IsOut());
+	if (!IsOut() || !P->HasUpgrade(EyeItems::R_SpiderLaser))
 	{
 		return;
 	}
@@ -662,9 +662,31 @@ void AEyeSpiderBot::UpdateMove(float Dt, AEyeSurvivor* P)
 	Body->SetRelativeLocationAndRotation(FVector(0, 0, BodyZ + Bob + Breath), FRotator(-FMath::Min(1.f, Speed / 600.f) * 6.f, 0.f, 0.f));
 }
 
+void AEyeSpiderBot::Call(bool bCome)
+{
+	AEyeSurvivor* P = SpiderPlayer(this);
+	if (!P || bCome == bCalled) { return; }
+	bCalled = bCome;
+	const FLinearColor C = Form == 0 ? FLinearColor(1.f, 0.35f, 0.18f) : Form == 1 ? FLinearColor(0.75f, 0.88f, 1.f) : FLinearColor(0.45f, 0.9f, 0.25f);
+	if (bCome)
+	{
+		// arriva due metri dietro la tua spalla destra, non davanti agli occhi
+		const FRotator V(0.f, P->GetView().Yaw, 0.f);
+		if (!P->IsRiding()) { Feet = P->GetFeet() + V.RotateVector(FVector(-150.f, 170.f, 0.f)); Vel = FVector::ZeroVector; Trail.Reset(); StuckTime = 0.f; BestGap = 1e9f; SetActorLocation(Feet); }
+	}
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Flash(GetBodyCenter(), C, 24000.f, 500.f, 0.16f);
+		FX->Sparks(GetBodyCenter(), FVector::UpVector, 18, C, 420.f);
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("celestial_beam"), GetBodyCenter(), 0.4f, bCome ? 1.3f : 0.8f, 2500.f); }
+	P->ShowMessage(bCome ? TEXT("IL RAGNO E' CON TE  -  U LO MANDA VIA") : TEXT("IL RAGNO SE NE VA  -  U LO RICHIAMA"), 2.f);
+}
+
 void AEyeSpiderBot::BlinkTo(const FVector& At)
 {
 	const FVector From = Feet;
+	if (!IsOut()) { Feet = At; Vel = FVector::ZeroVector; StuckTime = 0.f; BestGap = 1e9f; SetActorLocation(Feet); return; }   // non c'e': niente lampi e niente scuse
 	UE_LOG(LogTemp, Display, TEXT("EyeSpiderBot: salta da te (era a %.0f m, bloccato %.1f s)"), FVector::Dist(From, At) / 100.f, StuckTime);
 	Feet = At;
 	Vel = FVector::ZeroVector;
@@ -728,13 +750,17 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 		return;
 	}
 	if (!bAfterShipTick) { if (AEyeTerraBase* SB = AEyeTerraBase::Get(this)) { AddTickPrerequisiteActor(SB); bAfterShipTick = true; } }   // (Claude di Simo) prima la nave, poi il ragno: in volo non trema
+	OutTime = WorkTime > 0.f ? 2.5f : FMath::Max(0.f, OutTime - DeltaSeconds);
 	UpdateMove(DeltaSeconds, P);
 	{
 		// (Claude di Manu) mai davanti agli occhi: a meno di un metro dalla telecamera non si disegna (riempiva tutto lo schermo di cubetti)
 		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		const float Eyes = PC && PC->PlayerCameraManager ? FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), GetBodyCenter()) : 1000.f;
 		// (Claude di Simo) e quando guidi un mezzo guardandolo da fuori sta a bordo: davanti alla telecamera copriva tutto
-		const bool bHide = Eyes < (IsHidden() ? 150.f : 120.f) || (P->bSeatCam && P->bSeatCamExternal && P->IsRiding());
+		// compare e sparisce crescendo in un quarto di secondo
+		Show = FMath::FInterpConstantTo(Show, IsOut() ? 1.f : 0.f, DeltaSeconds, 4.f);
+		SetActorScale3D(FVector(FMath::Max(0.02f, FMath::InterpEaseOut(0.f, 1.f, Show, 2.f))));
+		const bool bHide = Show <= 0.f || Eyes < (IsHidden() ? 150.f : 120.f) || (P->bSeatCam && P->bSeatCamExternal && P->IsRiding());
 		if (bHide != IsHidden()) { SetActorHiddenInGame(bHide); }
 	}
 	UpdateLegs(DeltaSeconds);

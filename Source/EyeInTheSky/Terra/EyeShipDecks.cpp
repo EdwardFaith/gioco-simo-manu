@@ -63,7 +63,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	switch (Best)
 	{
 	case SChart: OutPrompt = TEXT("[F] COMPUTER DI BORDO: UNISCITI A UNA BATTAGLIA"); break;
-	case SArmory: OutPrompt = TEXT("[F] ARMERIA: CLASSE E ARMI"); break;
+	case SArmory: OutPrompt = TEXT("[F] ARMERIA: LE TUE ARMI"); break;
 	case SBunk: OutPrompt = TEXT("[F] BRANDA: RIPOSA (+50 VITA)"); break;
 	case SStove: OutPrompt = TEXT("[F] CUCINA: UN RANCIO CALDO (+30 VITA)"); break;
 	case SPantry: OutPrompt = FString::Printf(TEXT("[F] INFERMERIA: 2 SIRINGHE PER %d DENTI"), PantryCost); break;
@@ -92,7 +92,7 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		break;
 	case SArmory:
 		By->OpenMenu(EEyeMenu::Spider);
-		By->MenuTab = EyeTab::Class;
+		By->MenuTab = EyeTab::Arsenal;
 		if (S) { S->Play2D(TEXT("weapon_switch"), 0.7f, 0.9f); }
 		break;
 	case SShuttle:

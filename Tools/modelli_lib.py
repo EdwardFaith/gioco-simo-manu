@@ -450,7 +450,7 @@ def vein(p, mat, bvh, pts, axis, r=0.35, n=14, jag=1.2, seed=0):
 # ----------------------------------------------------------------------
 # LA FINITURA: ombra negli angoli, bordi consumati, sporco, crepe
 # ----------------------------------------------------------------------
-def finish(p, ao_rays=20, ao_dist=14.0, ground=None):
+def finish(p, ao_rays=20, ao_dist=14.0, ground=None, salto=1):
     P = p.pos(); C = np.vstack(p.c).copy(); D = np.vstack(p.d).copy()
     n = len(P)
     N = np.zeros((n, 3))
@@ -475,7 +475,7 @@ def finish(p, ao_rays=20, ao_dist=14.0, ground=None):
     rng = np.random.RandomState(7)
     dirs = rng.normal(size=(ao_rays, 3)); dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     ao = np.ones(n)
-    for i in range(n):
+    for i in range(0, n, salto):          # salto > 1: solo per le foto di prova, l'ombra si calcola un punto ogni tanto
         o = Vector(P[i] + N[i] * 0.25)
         occ = 0.0
         for dd in dirs:
@@ -484,6 +484,7 @@ def finish(p, ao_rays=20, ao_dist=14.0, ground=None):
             if h[0] is not None:
                 occ += 1.0 - 0.6 * h[3] / ao_dist
         ao[i] = 1.0 - occ / ao_rays
+    if salto > 1: ao = np.interp(np.arange(n), np.arange(0, n, salto), ao[::salto])
     for a, b, m in p.mats:
         if m.glow >= 0.35:
             continue
@@ -623,3 +624,42 @@ def photo(path, look, dist, yaw=25.0, pitch=8.0, size=(900, 900), lens=55, sky=(
     sc.view_settings.view_transform = 'Filmic' if B33 else 'AgX'
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
+
+
+# ---------------------------------------------------------------- gli strati non si bucano (richiesta di Simo)
+def _fuori(P, asse):
+    """La direzione 'verso fuori' di ogni punto: via dalla linea spezzata 'asse' (o da un punto solo)."""
+    A = np.asarray(asse, float).reshape(-1, 3)
+    if len(A) > 1: A = np.concatenate([a + (b - a) * np.linspace(0, 1, 12)[:, None] for a, b in zip(A[:-1], A[1:])])
+    d = P - A[np.argmin(((P[:, None] - A[None]) ** 2).sum(2), 1)] if len(P) * len(A) < 4e6 else np.concatenate([q - A[np.argmin(((q[:, None] - A[None]) ** 2).sum(2), 1)] for q in np.array_split(P, 1 + len(P) * len(A) // 2000000)])
+    return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6)
+
+
+def manca(P, bvh, N, margine=0.35, lim=5.0):
+    """Di quanto ogni punto deve salire lungo N per stare sopra (margine) alla superficie bvh. 0 = va gia' bene."""
+    h = np.zeros(len(P))
+    for i in range(len(P)):
+        q = bvh.ray_cast(Vector(P[i] + N[i] * lim), Vector(-N[i]), lim + margine)
+        if q[0] is not None: h[i] = lim + margine - q[3]
+    return h
+
+
+def rialza_punti(P, bvh, asse, margine=0.35, lim=5.0, raggio=4.0, giri=2):
+    """Solleva una corazza dove quello che c'e' sotto la buca, portando su anche i punti vicini perche' resti liscia."""
+    from mathutils.kdtree import KDTree
+    P = P.copy()
+    for g in range(giri):
+        N = _fuori(P, asse); h = manca(P, bvh, N, margine, lim); k = np.where(h > 0.01)[0]
+        if not len(k): break
+        t = KDTree(len(P)); [t.insert(Vector(q), i) for i, q in enumerate(P)]; t.balance(); su = h.copy(); passo = max(1, len(k) // 2500)
+        for i in k[np.argsort(-h[k])][::passo]:
+            for _, j, d in t.find_range(Vector(P[i]), raggio): su[j] = max(su[j], h[i] * (1 - 0.75 * (d / raggio) ** 2))
+        P = P + N * su[:, None]
+    return P
+
+
+def rialza(p, sotto, asse, margine=0.35, lim=5.0, raggio=4.0):
+    """La stessa cosa per un Pezzo intero: 'sotto' e' la lista dei Pezzi coperti (stesse coordinate)."""
+    B = Pezzo(); [B.join(q) for q in sotto]; P = rialza_punti(np.vstack(p.v), B.bvh(), asse, margine, lim, raggio); n = 0
+    for i, v in enumerate(p.v): p.v[i] = P[n:n + len(v)]; n += len(v)
+    p.buchi = (int((manca(P, B.bvh(), _fuori(P, asse), 0.0, lim) > 0.05).sum()), len(P)); return p

@@ -38,7 +38,7 @@ class AEyeTerraEnemy;
 enum class EEyeMenu : uint8 { None, Spider, Trade, Map, Phone, Battles, Workers };
 
 /** Le schede del menu del ragno. */
-namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Class, Arsenal, Num }; }
+namespace EyeTab { enum : uint8 { Pack = 0, Craft, Powers, Build, Wardrobe, Arsenal, Num }; }
 
 /** (Claude di Simo) IL VISORE DA PILOTA: si sceglie nell'editor del personaggio (o nell'armadio, TAB) ed e' obbligatorio
  *  per guidare le navi. Gli altri giocatori lo vedono sulla tua faccia. 0 = nessuno. */
@@ -141,7 +141,7 @@ struct FEyeSurvivorInput
 	bool bFire = false, bFirePressed = false;
 	bool bAim = false;
 	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
-	bool bAbility = false;   // P a piedi: l'abilita' della classe (prima V)
+	bool bAbility = false;   // P a piedi: l'abilita' della fazione (prima V)
 	bool bThirdKey = false;   // V a piedi: terza / prima persona
 	bool bFactionKey = false;   // (Claude di Manu) J a piedi: rampino di tela (Fnord), due armi (Fedeli)
 	bool bCallShip = false;  // K: la nave vola da te
@@ -374,8 +374,6 @@ public:
 	void PaintFirstPerson();
 	/** Si puo' guidare una nave? Senza visore: avviso grande e false. */
 	bool CheckPilotVisor();
-	/** La classe scelta (per il corpo visto dagli altri). */
-	int32 GetClassId() const { return Class; }
 	bool GetBuildGhost(FVector& OutPos, FVector& OutSize, bool& bOutOk) const;
 	// cosa c'e' davanti
 	const FString& GetUsePrompt() const { return UsePrompt; }
@@ -488,17 +486,14 @@ public:
 	/** La siringa e la rinascita riattaccano tutto. */
 	void RestoreLimbs();
 
-	// --- CLASSI E ARSENALE (Terra/EyeArsenal) ---
-	int32 GetClass() const { return Class; }
-	/** Cambia classe (solo sulla nave-casa, o vicino): le armi che la classe non puo' portare tornano quelle di base. */
-	bool SetClass(int32 InClass);
+	// --- L'ABILITA' DELLA FAZIONE E L'ARSENALE (Terra/EyeArsenal) ---
 	/** Mette un'arma dell'arsenale nel suo posto (-1: rimette quella di base del posto Slot). */
 	bool EquipArsenal(int32 Weapon, int32 Slot = -1);
-	/** Sei sulla nave-casa (o a due passi)? Li' si cambia classe e arsenale. */
+	/** Sei sulla nave-casa (o a due passi)? Li' si cambia l'arsenale. */
 	bool IsAtShip() const;
 	float GetAbilityCooldown() const { return AbilityCD; }
 	float GetAbilityTime() const { return AbilityTime; }
-	bool IsCloaked() const { return Class == 0 && AbilityTime > 0.f; }
+	bool IsCloaked() const { return Faction == 2 && AbilityTime > 0.f; }
 	float GetJetFuel() const { return JetFuel; }
 	/** L'editor della nave (AEyeTerraBase): si vola libero, niente armi. */
 	void SetShipEditing(bool b) { bShipEditing = b; Vel = FVector::ZeroVector; RefreshViewModel(); }
@@ -679,12 +674,10 @@ private:
 
 	FEyeSurvivorInput In;
 	FEyeGun Guns[NumGuns];
-	// classi e arsenale
+	// l'arsenale
 	FEyeGun BaseGuns[NumGuns];
-	int32 Class = 1;
 	bool bShipEditing = false;
 	bool bAfterShip = false;
-	bool bForceClass = false;
 	bool bChoicesApplied = false;
 	bool bStartEditorDone = false;
 	float StartEditorTimer = -1.f;
@@ -695,10 +688,8 @@ private:
 	float JetFuel = 1.f;
 	/** (Claude di Simo) IL VOLO LENTO DEI FEDELI: quanto ne resta (0..1), si ricarica a terra. */
 	float FloatFuel = 1.f;
-	// (Claude di Manu) I MOVIMENTI NUOVI DELLE FAZIONI: la picchiata dei Seguaci (Ctrl in aria: atterrando fa un cratere),
-	// il rampino di tela dei Fnord (J), le due armi dei Fedeli (J: piu' colpi, ma niente mira)
-	bool bDiving = false;
-	bool bPoundShield = false;
+	// (Claude di Manu) I MOVIMENTI NUOVI DELLE FAZIONI: il rampino di tela dei Fnord (J). La picchiata dei
+	// Seguaci e le due armi dei Fedeli le ha tolte Simo
 	bool bGrapple = false;
 	FVector GrapplePt = FVector::ZeroVector;
 	float GrappleT = 0.f;
@@ -706,17 +697,28 @@ private:
 	float GrappleFly = 0.f, GrappleLen = 0.f, GrappleRope = 0.f, GrappleStuck = 0.f, GrappleSafe = -1.f;   // il filo vola, poi tira
 	FVector GrappleVel = FVector::ZeroVector, GrappleLocal = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> GrappleOn;   // attaccato a un nemico, a un veicolo, a un gigante
-	bool bSlamLeap = false;
-	float SlamT = 0.f, SlamCD = 0.f, SlamTop = 0.f;
-	FVector SlamDir = FVector::ZeroVector;
 	uint8 RemoteMove = 0;
 	float MipClock = 0.f;
 	void UpdateFactionJump(float Dt, bool bGround, bool bLocked, bool bDeck);
 	bool ThrowWeb();
 	void DropWeb(bool bLeap);
 	void WebLine(const FVector& From, const FVector& To, float Tight, float Dt);
-	void SlamLand(const FVector& At);
-	void SlamFx(const FVector& At, float Power);
+	// (Claude di Simo) IL VOLO DEI FNORD: vela di seta e sciame (Terra/EyeFnordFlight.cpp)
+	bool bSwarm = false, bSail = false;
+	float SwarmFuel = 1.f, SwarmOpen = 0.f, SwarmBite = 0.f, LastJumpTap = -10.f;
+	FVector SwarmVel = FVector::ZeroVector;
+	UPROPERTY() TObjectPtr<class UEyeSwarmBody> SwarmBody;
+	void UpdateFnordFlight(float Dt, bool bGround, bool bCan);
+	void DrawFnordFlight(float Dt, bool bIsSwarm, bool bIsSail, const FVector& Feet, const FQuat& Q, const FVector& Speed, bool bOwn);
+	void SilkSail(const FVector& Feet, const FQuat& Q, float Dt);
+	void EndSwarm(const TCHAR* Why);
+	void FnordFlightTest(float Dt);
+	/** (Claude di Simo) IL PICCONE DEI SEGUACI (Terra/EyeDig.cpp): apre buche vere, una galleria a ogni colpo. */
+	bool Digs() const;
+	int32 DigBlow(const FVector& At, const FVector& Normal, const FVector& Fwd);
+	void DigTest(float Dt);
+	int32 DigCount = 0;
+	float DigSecs = 0.f;
 	float DualKick = 0.f, DualKickV = 0.f, DualRoll = 0.f, DualRollV = 0.f, DualAlpha = 0.f;
 	bool bDualGuns = false;
 	bool bThirdPerson = false;   // (Manu) V: la vista da dietro, si vede il corpo intero (lo stesso che vede l'amico)
@@ -728,6 +730,8 @@ private:
 	void BuildDualGun();
 public:
 	bool IsDualGuns() const { return bDualGuns; }
+	bool IsSwarm() const { return bSwarm; }
+	float GetSwarmFuel() const { return SwarmFuel; }
 	/** (Claude di Simo) il movimento della fazione in corso: 1 planata (Seguaci), 2 volo lento (Fedeli), 3 arrampicata (Fnord). */
 	uint8 GetFactionMove() const { return FactionMove; }
 	float GetFloatFuel() const { return FloatFuel; }

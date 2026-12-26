@@ -58,8 +58,8 @@ class EYEINTHESKY_API FEyeAvatar
 {
 public:
 	/** Faction: EyeFaction (i Fnord sono insetti alieni, i modelli fatti in Blender: Content/Fnord). */
-	// (Claude di Simo) InOutfit e InClass: l'editor del personaggio. -1 = come prima (solo la fazione).
-	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0, int32 InOutfit = -1, int32 InClass = -1, int32 InVisor = 0, uint32 InStyle = 0);
+	// (Claude di Simo) InOutfit: l'editor del personaggio. -1 = come prima (solo la fazione).
+	void Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction = 0, int32 InOutfit = -1, int32 InVisor = 0, uint32 InStyle = 0);
 	/** Toglie il corpo (per rifarlo con un'altra fazione). */
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
@@ -88,7 +88,7 @@ private:
 	USceneComponent* Joint(USceneComponent* Parent, const FVector& At);
 	UStaticMeshComponent* Part(USceneComponent* Parent, const TCHAR* Shape, const FVector& At, const FVector& SizeCm, uint32 Hex, float Rough = 0.85f, float Metal = 0.f, const FRotator& Rot = FRotator::ZeroRotator);
 	void BuildGuns();
-	/** L'EQUIPAGGIAMENTO DELLA CLASSE addosso (zaino da medico, jetpack, corazze...). */
+	/** Il jetpack dei Seguaci. */
 	void BuildGear();
 	/** (Claude di Simo) il visore da pilota (EyeVisors) sulla faccia. */
 	void BuildVisor();
@@ -131,7 +131,7 @@ private:
 	TArray<uint32> ShownHoles;
 	TArray<const USceneComponent*> Face;   // elmo e visore del Fedele (stanno sul nucleo): chi li indossa non se li vede davanti
 	int32 Faction = 0;
-	int32 Outfit = -1, Class = -1, Visor = 0, Mark = 0;
+	int32 Outfit = -1, Visor = 0, Mark = 0;
 	uint32 Coat = 0x221d18, Lining = 0x3a0c0c, Shirt = 0x5a1512, Trousers = 0x18191b, Lapel = 0x2e2720, Emblem = 0xc01010;
 	float SmoothSpeed = 0.f, SmoothPitch = 0.f, Breath = 0.f, Lean = 0.f;
 	USceneComponent* Gun[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
@@ -166,4 +166,7 @@ private:
 	float WingBeat=0.f, ClimbAngle=0.f, FootKick=0.f;
 	bool bKicking=false;
 	USceneComponent* HaloArm[4]={nullptr,nullptr,nullptr,nullptr};
+	/** (Claude di Simo) le due falci della vedova: spalla e gomito (0 sinistra, 1 destra). */
+	USceneComponent* Scythe[2] = { nullptr, nullptr };
+	USceneComponent* ScytheLow[2] = { nullptr, nullptr };
 };

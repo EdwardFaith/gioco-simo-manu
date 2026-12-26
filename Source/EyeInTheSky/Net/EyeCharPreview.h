@@ -25,9 +25,13 @@ public:
 	static AEyeCharPreview* Ensure(UWorld* World, const FVector& At);
 	static AEyeCharPreview* Find(UWorld* World);
 	/** Rifa il personaggio solo se qualcosa e' cambiato. Powers: i 4 poteri iniziali. */
-	void SetLook(int32 InFaction, int32 InOutfit, int32 InClass, const int32 InPowers[4], int32 InVisor = 0, uint32 InStyle = 0);
+	void SetLook(int32 InFaction, int32 InOutfit, const int32 InPowers[4], int32 InVisor = 0, uint32 InStyle = 0);
 	/** Il punto da guardare (il petto del personaggio). */
 	FVector GetFocus() const { return GetActorLocation() + FVector(0.f, 0.f, 98.f); }
+	/** (Claude di Simo) senza la scena della fazione dietro: sta gia' in un'altra scena (il muro dei manifesti). */
+	void SetPlain(bool bIn);
+	/** Un numero che cambia quando cambia l'aspetto (la scena dietro risponde). */
+	uint32 GetLookKey() const { return HashCombine(Style, GetTypeHash(Outfit * 4096 + Visor)); }
 	/** Il giro in piu' chiesto dal menu (frecce): gradi. */
 	float Spin = 0.f;
 
@@ -37,6 +41,8 @@ private:
 	void BuildStage(int32 Fac);
 	UPROPERTY() TObjectPtr<USceneComponent> StageRoot;
 	int32 StageFac = -1;
+	bool bPlain = false;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PlainOff;
 
 	UPROPERTY() TObjectPtr<USceneComponent> Base;
 	UPROPERTY() TObjectPtr<USceneComponent> Turn;
@@ -46,7 +52,7 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> RimLight;
 	UPROPERTY() TObjectPtr<UPointLightComponent> FillLight;
 	FEyeAvatar Avatar;
-	int32 Faction = -1, Outfit = -1, Class = -1, Visor = 0;
+	int32 Faction = -1, Outfit = -1, Visor = 0;
 	uint32 Style = 0;
 	int32 Powers[4] = { -1, -1, -1, -1 };
 	float Age = 0.f;

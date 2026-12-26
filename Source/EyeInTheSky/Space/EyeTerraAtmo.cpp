@@ -157,7 +157,7 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
 		const bool bWarpNow = HB && (HB->IsWarping() || HB->IsHyper()) && !AEyeWingShip::PilotedBy(P);
 		const float Spd = ShipV.Size();
-		const float Rate = bWarpNow ? 110.f : FMath::Clamp((Spd - 2500.f) / 15000.f, 0.f, 1.f) * 40.f;
+		const float Rate = bWarpNow ? 0.f : FMath::Clamp((Spd - 2500.f) / 15000.f, 0.f, 1.f) * 40.f;
 		const FVector Dir = bWarpNow ? HB->GetShipForward() : ShipV.GetSafeNormal();
 		StreakAcc = FMath::Min(StreakAcc + Rate * Dt, 12.f);
 		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
@@ -166,9 +166,9 @@ void AEyeTerraSpace::UpdateAtmosphere(const FVector& Cam, float Dt)
 			StreakAcc -= 1.f;
 			const FVector Side = FVector::CrossProduct(Dir, FMath::VRand()).GetSafeNormal();
 			const FVector From = Cam + Dir * FMath::FRandRange(3000.f, 14000.f) + Side * FMath::FRandRange(1500.f, 6000.f);
-			const float Len = bWarpNow ? 12000.f : 500.f + Spd * 0.06f;
-			const FLinearColor SC = bWarpNow ? FMath::Lerp(FLinearColor(0.72f,0.22f,1.f), FLinearColor(0.23f,1.f,0.96f),FMath::FRand()) : (InOrbit(this) ? FLinearColor(0.8f, 0.85f, 1.f) : FMath::Lerp(FLinearColor(0.85f, 0.85f, 0.85f), Planet(PlanetAtWorld(Cam.X)).Atmo, 0.4f));
-			FX->Tracer(From, From - Dir * Len, SC, bWarpNow ? 150000.f : Spd * 2.5f + 20000.f, bWarpNow ? 7.f : 2.5f);
+			const float Len = bWarpNow ? 2600.f : 500.f + Spd * 0.06f;
+			const FLinearColor SC = bWarpNow ? FLinearColor(0.7f, 0.84f, 1.f) : (InOrbit(this) ? FLinearColor(0.8f, 0.85f, 1.f) : FMath::Lerp(FLinearColor(0.85f, 0.85f, 0.85f), Planet(PlanetAtWorld(Cam.X)).Atmo, 0.4f));
+			FX->Tracer(From, From - Dir * Len, SC, bWarpNow ? 150000.f : Spd * 2.5f + 20000.f, 2.5f);
 		}
 	}
 	else { StreakAcc = 0.f; }

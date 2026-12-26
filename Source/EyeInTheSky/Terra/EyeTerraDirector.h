@@ -371,6 +371,12 @@ private:
 	void DrawMarker(class AEyeSurvivor* P, const FVector& World, const FString& Label, const FLinearColor& C);
 	/** Lo SCANNER della nave in volo (Claude di Simo): nemici, alleati, pericoli, obiettivi e pianeti. */
 	void DrawScanner(class AEyeSurvivor* P);
+	/** (Claude di Simo) LA MINIMAPPA a ologramma, in alto a destra (Terra/EyeMiniMap.cpp). MiniDrop: quanto scende cio' che stava li'. */
+	void DrawMiniMap(class AEyeSurvivor* P);
+	/** (Claude di Simo) IL VISORE DELLA FAZIONE: simboli al posto delle scritte (Terra/EyeVisor.cpp). */
+	void DrawVisor(class AEyeSurvivor* P);
+	void MiniMapTest(class AEyeSurvivor* P);
+	float MiniDrop() const;
 	// --- (Manu) LA GUERRA GALATTICA (Terra/EyeWarHUD.cpp) ---
 public:
 	/** Il puntino messo sulla mappa (falso = non c'e'). */

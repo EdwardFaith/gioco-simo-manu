@@ -379,7 +379,6 @@ void AEyeSurvivor::GunFeelTest(float Dt)
 	{
 		const EyeArsenal::FWeapon& A = EyeArsenal::Get(i);
 		if (A.Faction >= 0) { Faction = (uint8)A.Faction; }
-		for (int32 c = 0; c < EyeClass::Num; ++c) { if (A.Classes & (1 << c)) { Class = (uint8)c; break; } }
 		const bool b = EquipArsenal(i);
 		Current = A.Slot;
 		RefreshViewModel();

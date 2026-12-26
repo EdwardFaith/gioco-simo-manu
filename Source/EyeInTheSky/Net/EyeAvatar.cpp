@@ -8,7 +8,6 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"   // EyeOutfits (i vestiti)
-#include "Terra/EyeArsenal.h"    // EyeClass (le classi)
 #include "Core/EyeAssets.h"
 
 #include "Components/SceneComponent.h"
@@ -159,12 +158,11 @@ UEyeMesh* FEyeAvatar::FnordPart(USceneComponent* Parent, const TCHAR* Name, uint
 	return C;
 }
 
-void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InClass, int32 InVisor, uint32 InStyle)
+void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction, int32 InOutfit, int32 InVisor, uint32 InStyle)
 {
 	Style = FEyeStyle::Unpack(InStyle);
 	Outfit = InOutfit;
-	Class = InClass;
-	Visor = InVisor & 15;
+	Visor = InFaction == 0 ? InVisor & 15 : 0;   // (Claude di Simo) il casco da pilota e' roba da umani: ne' angeli ne' insetti
 	Mark = (InVisor >> 4) & 15;   // (Claude di Simo) il segno della fazione (EyeMarks::Pack)
 	Owner = InOwner;
 	if (!Owner || !Parent || Root)
@@ -218,7 +216,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	}
 	BuildGuns();
 	if (bLook) { BuildLook(); }
-	else if (Class >= 0 && !Core) { BuildGear(); }
+	else if (Outfit >= 0 && Faction == EyeFaction::Eye) { BuildGear(); }
 	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
 	if (!bLook && Visor > 0 && !Core && !bSpider) { BuildVisor(); }
 	if (!bLook && Mark > 0 && !Core && !bSpider) { BuildMark(); }
@@ -234,49 +232,13 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	ShownLost = 0xFF;
 }
 
-// L'EQUIPAGGIAMENTO DELLA CLASSE (Claude di Simo): pezzi a blocchi sopra il corpo, uno stile per classe.
-// Infiltrato: cappuccio, visore, mantello. Assalto leggero: jetpack. Medico: zaino bianco con la croce.
-// Ingegnere: cassetta degli attrezzi gialla, occhialoni. Pesante: elmo, corazza, generatore dello scudo. MAX: l'esoscheletro.
+// IL JETPACK DEI SEGUACI (Claude di Simo), quando mancano i modelli dell'editor del personaggio.
 void FEyeAvatar::BuildGear()
 {
 	if (!Root || !Neck || !AimRoot) { return; }
-	// (Manu) sul ragno lo zaino va sulla schiena, sdraiato, con gli ugelli all'indietro (prima stava sopra il sedere, verso il basso):
-	// i pezzi fatti per la schiena di un uomo (x -20, z 130) si girano di 90 gradi e si posano sul dorso
 	USceneComponent* Back = Root;
-	if (bSpider) { Back = Joint(Root, FVector(-140.f, 0.f, 92.f)); Back->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f)); }
-	const FColor CC = EyeClass::Get(FMath::Clamp(Class, 0, (int32)EyeClass::Num - 1)).Color.ToFColor(true);
-	const uint32 ClassHex = ((uint32)CC.R << 16) | ((uint32)CC.G << 8) | (uint32)CC.B;
-	if (bSpider && Class != EyeClass::LightAssault) { return; }
-	// il distintivo della classe sulla spalla sinistra
-	if (Shoulder[0] && !bSpider) { Part(Shoulder[0], Cube, FVector(0, -5.6f, -9), FVector(7, 1.2f, 7), ClassHex, 0.4f); }
-	switch (Class)
-	{
-	case EyeClass::Infiltrator:
-	{
-		constexpr uint32 Dark = 0x14171b, VisorHex = 0x30e0ff;
-		Part(Neck, Ball, FVector(-3, 0, 19), FVector(27, 26, 29), Dark, 0.7f);              // il cappuccio
-		Part(Neck, Cube, FVector(10.5f, 0, 17), FVector(3, 19, 4.5f), VisorHex, 0.1f, 0.6f);   // il visore
-		Part(Back, Cube, FVector(-17, 0, 112), FVector(2.5f, 40, 78), Dark, 0.8f, 0.f, FRotator(-6, 0, 0));   // il mantello
-		if (Hip[1]) { Part(Hip[1], Cube, FVector(7, 8, -14), FVector(3, 2, 20), Steel, 0.3f, 0.9f); }   // il coltello sulla coscia
-		break;
-	}
-	case EyeClass::LightAssault:
 	{
 		constexpr uint32 Pack = 0x3a3f45, Flame = 0xff7a1a;
-		if (bSpider)
-		{
-			for (float Side : {-1.f,1.f})
-			{
-				// (Manu) i propulsori stanno ai lati del corpo e spingono verso il basso
-				const FVector Pod(-12.f,Side*36.f,96.f);
-				Part(Root,Ball,Pod+FVector(0,-Side*8,2),FVector(16,14,30),0x143c30,0.32f,0.45f);
-				Part(Root,Cyl,Pod,FVector(13,13,31),GunMetal,0.32f,0.85f);
-				for (float Z : {13.f,7.f,-9.f}) { Part(Root,Cyl,Pod+FVector(0,0,Z),FVector(15,15,2),Pack,0.4f,0.7f); }
-				Part(Root,Cyl,Pod+FVector(0,0,-16),FVector(10,10,2),0x69ff51,0.18f,0.f);
-				Part(Root,Cyl,Pod+FVector(0,0,-17),FVector(6,6,2),0x071215,0.45f,0.6f);
-			}
-			break;
-		}
 		Part(Back, Cube, FVector(-20, 0, 130), FVector(10, 24, 30), Pack, 0.4f, 0.6f);
 		for (const float Side : { -1.f, 1.f })
 		{
@@ -285,70 +247,6 @@ void FEyeAvatar::BuildGear()
 			Part(Back, Cube, FVector(-27, Side * 14.f, 138), FVector(7, 2.5f, 14), Pack, 0.4f, 0.6f);
 		}
 		Part(Neck, Cube, FVector(9.5f, 0, 25), FVector(5, 18, 4), 0x202226, 0.3f, 0.5f);   // gli occhiali sulla fronte
-		break;
-	}
-	case EyeClass::Medic:
-	{
-		constexpr uint32 White = 0xe6e6e2, Red = 0xc81818;
-		Part(Back, Cube, FVector(-21, 0, 130), FVector(10, 28, 32), White, 0.6f);
-		Part(Back, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 4, 15), Red, 0.5f);
-		Part(Back, Cube, FVector(-26.5f, 0, 132), FVector(1.5f, 15, 4), Red, 0.5f);
-		if (Shoulder[0])
-		{
-			Part(Shoulder[0], Cyl, FVector(0, 0, -20), FVector(11, 11, 6), White, 0.6f);   // la fascia sul braccio
-			Part(Shoulder[0], Cube, FVector(0, -5.8f, -20), FVector(3, 1, 3), Red, 0.5f);
-		}
-		Part(Back, Cube, FVector(4, 18.5f, 100), FVector(10, 6, 10), White, 0.6f);   // la borsa delle siringhe
-		Part(Back, Cube, FVector(4, 21.8f, 100), FVector(4, 0.8f, 1.2f), Red, 0.5f);
-		break;
-	}
-	case EyeClass::Engineer:
-	{
-		constexpr uint32 Yellow = 0xd8a21a, Black = 0x111111, Lens = 0x1d5a2a;
-		Part(Back, Cube, FVector(-21, 0, 128), FVector(11, 30, 28), Yellow, 0.5f, 0.2f);
-		for (int32 k = -1; k <= 1; ++k) { Part(Back, Cube, FVector(-26.8f, k * 9.f, 128), FVector(1, 3, 30), Black, 0.5f, 0.f, FRotator(0, 0, 30)); }
-		Part(Back, Cyl, FVector(-21, 11, 152), FVector(1.2f, 1.2f, 24), Steel, 0.3f, 0.9f);   // l'antenna
-		for (const float Side : { -1.f, 1.f }) { Part(Neck, Cyl, FVector(10.5f, Side * 4.5f, 18), FVector(6, 6, 3), Lens, 0.1f, 0.5f, FRotator(90, 0, 0)); }   // gli occhialoni
-		Part(Neck, Cube, FVector(4, 0, 18), FVector(14, 23, 2), Black, 0.6f);   // l'elastico
-		Part(Back, Cube, FVector(6, -19, 94), FVector(3, 2, 22), Steel, 0.3f, 0.9f);   // la chiave inglese
-		break;
-	}
-	case EyeClass::Heavy:
-	{
-		constexpr uint32 Plate = 0x4a4e52, Shield = 0x3a8aff;
-		Part(Neck, Ball, FVector(-1, 0, 22), FVector(27, 26, 22), Plate, 0.35f, 0.7f);   // l'elmo
-		Part(Neck, Cube, FVector(9, 0, 27), FVector(6, 24, 3), Plate, 0.35f, 0.7f);
-		Part(Back, Cube, FVector(12.5f, 0, 128), FVector(4, 32, 34), Plate, 0.35f, 0.7f);   // la corazza
-		for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Part(Shoulder[s], Ball, FVector(0, s == 0 ? -3.f : 3.f, -3), FVector(20, 20, 15), Plate, 0.35f, 0.7f); } }   // gli spallacci
-		Part(Back, Cyl, FVector(-20, 0, 128), FVector(16, 16, 30), Plate, 0.35f, 0.7f);   // il generatore dello scudo
-		Part(Back, Cyl, FVector(-20, 0, 132), FVector(17, 17, 3), Shield, 0.2f, 0.f);
-		Part(Back, Cyl, FVector(-20, 0, 122), FVector(17, 17, 3), Shield, 0.2f, 0.f);
-		break;
-	}
-	case EyeClass::Max:
-	{
-		constexpr uint32 Suit = 0x2a2d31, Eye = 0xff2a1a;
-		Part(Neck, Cube, FVector(0, 0, 18), FVector(28, 28, 30), Suit, 0.35f, 0.75f);   // l'elmo chiuso
-		Part(Neck, Cube, FVector(14.5f, 0, 21), FVector(1, 20, 3), Eye, 0.1f, 0.f);    // la fessura rossa
-		Part(Back, Cube, FVector(8, 0, 126), FVector(16, 46, 48), Suit, 0.35f, 0.75f);  // il petto
-		Part(Back, Cube, FVector(-18, 0, 128), FVector(12, 40, 40), Suit, 0.35f, 0.75f);   // la schiena
-		Part(Back, Cube, FVector(0, 0, 100), FVector(26, 40, 14), Suit, 0.35f, 0.75f);     // la cintura corazzata
-		for (int32 s = 0; s < 2; ++s)
-		{
-			const float Side = s == 0 ? -1.f : 1.f;
-			if (Shoulder[s])
-			{
-				Part(Shoulder[s], Cube, FVector(0, Side * 4.f, -2), FVector(26, 22, 18), Suit, 0.35f, 0.75f);   // gli spallacci enormi
-				Part(Shoulder[s], Cyl, FVector(6, 0, -50), FVector(15, 15, 28), Suit, 0.35f, 0.75f);           // i cannoni sugli avambracci
-				Part(Shoulder[s], Cyl, FVector(6, 0, -66), FVector(8, 8, 6), GunMetal, 0.3f, 0.9f);
-			}
-			if (Hip[s]) { Part(Hip[s], Cube, FVector(6, 0, -20), FVector(8, 19, 32), Suit, 0.35f, 0.75f); }
-			if (Knee[s]) { Part(Knee[s], Cube, FVector(7, 0, -20), FVector(8, 17, 30), Suit, 0.35f, 0.75f); }
-		}
-		break;
-	}
-	default:
-		break;
 	}
 }
 
@@ -410,6 +308,7 @@ void FEyeAvatar::Destroy()
 	Elbow[0] = Elbow[1] = nullptr;
 	for (int32 k = 0; k < 6; ++k) { SpiderLeg[k] = nullptr; }
 	bSpider = false;
+	Scythe[0] = Scythe[1] = ScytheLow[0] = ScytheLow[1] = nullptr;
 	Motion=EyeMotion::State{};
 	WingBeat=FootKick=ClimbAngle=0.f;
 	bKicking=false;
@@ -548,6 +447,12 @@ void FEyeAvatar::BuildGuns()
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
 	// (Manu) il Fedele tiene il fucile nella mano di luce destra (MANO di Tools/fedeli_blender.py), non dentro gli anelli
 	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : FVector(14.f, 9.f, -28.f)));
+	if (bSpider || Core)
+	{
+		// (Claude di Simo) niente armi: la vedova sputa dalla gola, il serafino lancia la luce dalla mano destra alta
+		for (int32 g = 0; g < 5; ++g) { Gun[g] = Joint(AimRoot, bSpider ? FVector(32.f, 0.f, 0.f) : FVector(40.f, 72.f, 32.f)); Muzzle[g] = Joint(Gun[g], FVector::ZeroVector); }
+		return;
+	}
 	static const TCHAR* Models[5] = { TEXT("Pistola"), TEXT("Fucile"), TEXT("Mitra"), nullptr, TEXT("Cecchino") };
 	for (int32 g = 0; g < 5; ++g)
 	{
@@ -873,18 +778,32 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			SpiderLeg[i]->SetRelativeRotation(FRotator(Up, sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
 		}
 	}
+	// (Claude di Simo) le falci della vedova: ferme stanno alzate e raccolte; il colpo le carica indietro e le abbatte, una dopo l'altra
+	for (int32 s = 0; s < 2; ++s)
+	{
+		if (!Scythe[s]) { continue; }
+		const float Side = s == 0 ? -1.f : 1.f;
+		const bool bShow = !(In.Lost & (s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR));
+		if (Scythe[s]->IsVisible() != bShow) { Scythe[s]->SetVisibility(bShow, true); }
+		const float Late = s == 1 ? 1.f : 0.72f;   // la destra guida
+		const float Up = Arc.Wind * 34.f * Late - Arc.Hit * 46.f * Late - Arc.Finish * 20.f + Air * 12.f + FMath::Sin(Breath + s * 0.8f) * 2.5f + FMath::Sin(WalkPhase * 1.6f + s * PI) * 5.f * WalkAmount;
+		Scythe[s]->SetRelativeRotation(FRotator(Up + (In.Seat ? -20.f : 0.f), Side * (16.f - Arc.Hit * 26.f + Arc.Wind * 14.f), 0.f));
+		if (ScytheLow[s]) { ScytheLow[s]->SetRelativeRotation(FRotator(-10.f - (1.f - Arc.Hit) * 14.f - Arc.Wind * 30.f + Arc.Hit * 34.f + Kick * 8.f, 0.f, 0.f)); }
+	}
 	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano, le quattro mani d'oro stanno a raggiera
 	if (Core)
 	{
-		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
-		// coi tuoi occhi gli anelli girano sotto lo sguardo, non attorno alla testa
-		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 88.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
-		Core->SetRelativeScale3D(FVector(bOwn ? 0.52f : 1.f));
-		for (int32 k = 0; k < 3; ++k)
+		// (Claude di Simo) il serafino spezzato: l'aureola gira piano dietro la testa; coi tuoi occhi il busto sta sotto lo sguardo, senza testa e senza aureola
+		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 86.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
+		Core->SetRelativeScale3D(FVector(bOwn ? 0.84f : 1.f));
+		if (Rings[0])
 		{
-			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, RingPhase * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f))); }
+			Rings[0]->SetRelativeRotation(FQuat(FVector::ForwardVector, RingPhase * 0.35f));
+			if (Rings[0]->IsVisible() == bOwn) { Rings[0]->SetVisibility(!bOwn, true); }
 		}
-		static const float Rest[4] = { -12.f, -48.f, 192.f, 228.f };
+		if (Rings[1]) { Rings[1]->SetRelativeRotation(FRotator(-FMath::Min(SmoothSpeed, 900.f) * 0.026f + FMath::Sin(Time * 1.3f) * 2.5f, 0.f, FMath::Sin(Time * 0.9f) * 2.f + Twist * 0.3f)); }   // la veste resta indietro
+		if (Neck && Neck->IsVisible() == bOwn) { Neck->SetVisibility(!bOwn, true); }
+		static const float Rest[4] = { 30.f, -34.f, -30.f, 34.f };
 		const float Span = 6.f + FMath::Min(SmoothSpeed, 900.f)*0.018f + Air*9.f;
 		const float Open = Air*21.f + Arc.Wind*14.f - Land*13.f;
 		for (int32 w = 0; w < 4; ++w)
@@ -901,8 +820,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float Sweep = FMath::Sin(WalkPhase + Hand * 1.57f + w * 0.4f) * WalkAmount * 13.f;
 			const float Fan = FMath::Sin(WingBeat * 0.5f + w * 0.9f) * 4.f + Air * 17.f + Arc.Wind * 18.f;
 			const float Strike = bUpper ? (Arc.Hit * 54.f + Arc.Finish * 24.f) : -Arc.Wind * 12.f;
-			const float Turn = Hand * (Sweep - Strike - ReloadAlpha * 24.f + Kick * 7.f + Motion.Run * 13.f);
-			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f;
+			const float Turn = Hand * (Sweep - Strike - (bUpper ? 26.f : 8.f) - ReloadAlpha * 24.f + Kick * 7.f + Motion.Run * 13.f);
+			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f + (bUpper ? Hand * ReloadAlpha * 12.f : 0.f);
 			HaloArm[w]->SetRelativeRotation(FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll)));
 		}
 	}
@@ -965,7 +884,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float Side = s==0 ? -1.f : 1.f;
 			const float Open = FMath::Max(Air,RunBlend*0.68f*Active);
 			const float Flex = FMath::Sin(Breath+0.35f*s)*3.f + Open*FMath::Sin(RingPhase*2.7f)*10.f;
-			Wing[s]->SetRelativeRotation(FRotator(Flex-15.f*SitAlpha,Side*(Flex+Open*16.f),Side*(Open*10.f-Land*12.f)));
+			// (Claude di Simo) i reattori: tremano accesi, si inclinano per spingere avanti
+			Wing[s]->SetRelativeRotation(FRotator(FMath::Sin(Time*47.f+s)*0.7f*Air - FMath::Min(SmoothSpeed,900.f)*0.024f*Open - 10.f*SitAlpha + Flex*0.15f, Side*Open*5.f, Side*(Open*7.f-Land*5.f)));
 		}
 		else if (Wing[s] && bSpider && bMesh)
 		{
@@ -1053,33 +973,11 @@ bool FEyeAvatar::BuildLook()
 		return On ? Model(On, *FString::Printf(TEXT("PG_%c_%s%d"), F, Kind, N), At, Rot, FVector(Scale, bFlip ? -Scale : Scale, Scale)) : nullptr;
 	};
 	const int32 Hd = Style.V[FEyeStyle::Head], Sh = Style.V[FEyeStyle::Pauldron], Bk = Style.V[FEyeStyle::Back], Gr = Style.V[FEyeStyle::Deco];
-	const int32 Dress = FMath::Clamp(Outfit, 0, 4), Vz = FMath::Clamp(Visor, 0, 4), Cl = Class >= 0 ? FMath::Min(Class, 5) : -1;
-	const bool bLow = Bk >= 2;   // sulla schiena c'e' gia' altro: lo zaino della classe scende alla cintura
+	const int32 Dress = FMath::Clamp(Outfit, 0, 4), Vz = FMath::Clamp(Visor, 0, 4), Cl = -1;   // (Claude di Simo) il jetpack adesso fa parte del corpo dei Seguaci
+	const bool bLow = Bk >= 2;   // sulla schiena c'e' gia' altro: il jetpack scende alla cintura
 	if (Core)
 	{
-		Face.Reset();
-		if (Hd) { Face.Add(Put(Core, TEXT("Testa"), Hd, FVector::ZeroVector)); }
-		if (Vz) { Face.Add(Put(Core, TEXT("Visore"), Vz, FVector::ZeroVector)); }
-		if (Dress) { Put(Core, TEXT("Veste"), Dress, FVector::ZeroVector); }
-		if (Sh) { Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, 62.f, 30.f)); Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, -62.f, 30.f), 1.f, FRotator::ZeroRotator, true); }
-		if (Gr) { Put(Core, TEXT("Grado"), Gr, FVector::ZeroVector); }
-		if (Bk) { Put(Core, TEXT("Dorso"), Bk, FVector(-44.f, 0.f, 12.f)); }
-		if (Cl >= 0) { Put(Core, TEXT("Classe"), Cl, bLow ? FVector(-40.f, 0.f, -44.f) : FVector(-44.f, 0.f, -6.f), bLow ? 0.8f : 1.f); }
-		if (Mark == 1) { Put(Core, TEXT("Segno"), 1, FVector::ZeroVector); }
-		else if (Mark == 2)
-		{
-			// quattro ali in piu', a ventaglio dietro quelle di sempre
-			for (int32 w = 0; w < 4; ++w)
-			{
-				const float S = (w & 1) ? -1.f : 1.f;
-				Model(Core, S > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS"), FVector(-28.f, S * 18.f, w < 2 ? 34.f : 6.f), FRotator(0.f, S * (w < 2 ? -24.f : -4.f), S * (w < 2 ? -34.f : 22.f)), FVector(w < 2 ? 0.82f : 0.7f));
-			}
-		}
-		else if (Mark == 3)
-		{
-			// il quarto cerchio d'occhi, piu' grande e di traverso: gira con gli altri
-			Model(Rings[0], TEXT("O_Cerchio"), FVector::ZeroVector, FRotator(62.f, 38.f, 0.f), FVector(1.26f));
-		}
+		Face.Reset();   // (Claude di Simo) i pezzi vecchi erano fatti per gli anelli: quelli del serafino arrivano con Tools/pezzi_nuovi
 		return true;
 	}
 	if (bSpider)
@@ -1219,19 +1117,22 @@ void FEyeAvatar::BuildRedBody()
 {
 	bMesh = true;
 	// (Claude di Manu) un corpo solo con lo scheletro; se manca il modello, i pezzi di prima
-	const bool bSkin = SkinBody.Build(Owner, Root) != nullptr;
+	// (Claude di Simo) i Seguaci sono CYBORG (Tools/incursore_blender.py): pezzi rigidi coi giunti di ferro, si staccano puliti. Il corpo con la pelle
+	// di prima (SK_R_Corpo) resta per chi non ha i modelli nuovi
+	const bool bCyborg = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_I_Busto.SM_I_Busto"), nullptr, LOAD_NoWarn | LOAD_Quiet) != nullptr;
+	const bool bSkin = !bCyborg && SkinBody.Build(Owner, Root) != nullptr;
 	if (bSkin) { AllComps.Add(SkinBody.Mesh); }
-	else { Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f)); }
+	else { Model(Root, TEXT("I_Busto"), FVector(0.f, 0.f, 96.f)); }
 	// il collo della sottotuta: da fuori lo copre l'elmo, coi tuoi occhi chiude il buco dell'armatura
-	Part(Root, Cyl, FVector(-1.3f, 0.f, 141.f), FVector(24.f, 24.f, 12.f), 0x1a1718, 0.9f, 0.f);
+	Part(Root, Cyl, FVector(-1.3f, 0.f, 141.f), FVector(13.f, 13.f, 12.f), 0x1a1718, 0.9f, 0.f);
 	// (Claude di Simo) il segno 1 dell'editor: ali di pipistrello al posto di quelle di piume (stesse giunture, stesso battito)
-	const bool bBat = bLook && Mark == 1;
-	Wing[1] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("R_AlaD"), FVector(-19.f, 9.f, 146.f));
-	Wing[0] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("R_AlaS"), FVector(-19.f, -9.f, 146.f), FRotator::ZeroRotator, FVector(1.f, bBat ? -1.f : 1.f, 1.f));
+	const bool bBat = false;   // (Claude di Simo) al posto delle ali c'e' lo zaino coi due reattori
+	Wing[1] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("I_AlaD"), FVector(-19.f, 9.f, 146.f));
+	Wing[0] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("I_AlaS"), FVector(-19.f, -9.f, 146.f), FRotator::ZeroRotator, FVector(1.f, bBat ? -1.f : 1.f, 1.f));
 	Neck = Joint(Root, FVector(-1.3f, 0.f, 154.8f));
-	Model(Neck, TEXT("R_Testa"));
+	Model(Neck, TEXT("I_Testa"));
 	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
-	Holding = Model(AimRoot, TEXT("R_Braccia"), FVector(0.f, 0.f, -1.9f));
+	Holding = Model(AimRoot, TEXT("I_Braccia"), FVector(0.f, 0.f, -1.9f));
 	for (int32 s = 0; s < 2; ++s)
 	{
 		const float Side = s == 0 ? -1.f : 1.f;
@@ -1239,14 +1140,14 @@ void FEyeAvatar::BuildRedBody()
 		// braccio e avambraccio col gomito (il braccio si apre un po' di lato come nel modello)
 		USceneComponent* Out = Joint(Shoulder[s], FVector::ZeroVector);
 		Out->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Side * 7.f)));
-		UStaticMeshComponent* Upper = Model(Out, s == 0 ? TEXT("R_BraccioS") : TEXT("R_Braccio"));
+		UStaticMeshComponent* Upper = Model(Out, s == 0 ? TEXT("I_BraccioS") : TEXT("I_Braccio"));
 		Elbow[s] = Joint(Out, FVector(0.f, 0.f, -27.7f));
-		UStaticMeshComponent* Lower = Model(Elbow[s], s == 0 ? TEXT("R_AvambraccioS") : TEXT("R_Avambraccio"));
+		UStaticMeshComponent* Lower = Model(Elbow[s], s == 0 ? TEXT("I_AvambraccioS") : TEXT("I_Avambraccio"));
 		if (bSkin) { if (Upper) { OldArms.Add(Upper); } if (Lower) { OldArms.Add(Lower); } }
 		Hip[s] = Joint(Root, FVector(2.7f, Side * 11.1f, 97.6f));
-		if (!bSkin) { Model(Hip[s], s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia")); }
+		if (!bSkin) { Model(Hip[s], s == 0 ? TEXT("I_CosciaS") : TEXT("I_Coscia")); }
 		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
-		if (!bSkin) { Model(Knee[s], s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco")); }
+		if (!bSkin) { Model(Knee[s], s == 0 ? TEXT("I_StincoS") : TEXT("I_Stinco")); }
 	}
 	if (bSkin && Holding) { OldArms.Add(Holding); }
 	HoldBlend = -1.f;
@@ -1290,27 +1191,29 @@ void FEyeAvatar::PoseSkin(bool bOwn, uint8 Lost, float Dt)
 void FEyeAvatar::BuildRings()
 {
 	bMesh = true;
-	static const float QS[3] = { 1.f, 0.93f, 0.865f };
+	// (Claude di Simo) IL SERAFINO SPEZZATO (Tools/serafino_blender.py), scelto da Simo: busto di marmo, testa senza volto che si stacca,
+	// la veste, l'aureola rotta dietro la testa, quattro ali e quattro braccia coi loro giunti
 	Core = Joint(Root, FVector(0.f, 0.f, 118.f));
-	for (int32 k = 0; k < 3; ++k)
-	{
-		Rings[k] = Joint(Core, FVector::ZeroVector);
-		Model(Rings[k], TEXT("O_Cerchio"), FVector::ZeroVector, FRotator::ZeroRotator, FVector(QS[k]));
-	}
-	Model(Core, TEXT("O_Nucleo"));
+	Model(Core, TEXT("S_Corpo"));
+	Rings[0] = Joint(Core, FVector(-12.f, 0.f, 72.f));
+	Model(Rings[0], TEXT("S_Aureola"));
+	Rings[1] = Joint(Core, FVector(0.f, 0.f, -10.f));
+	Model(Rings[1], TEXT("S_Veste"), FVector(0.f, 0.f, 10.f));
 	for (int32 w = 0; w < 4; ++w)
 	{
 		const float S = (w & 1) ? -1.f : 1.f;
-		GoldWing[w] = Joint(Core, FVector(-20.f, S * 24.f, w < 2 ? 20.f : -8.f));
-		Model(GoldWing[w], w < 2 ? (S > 0 ? TEXT("O_AlaD") : TEXT("O_AlaS")) : (S > 0 ? TEXT("O_AlaBassaD") : TEXT("O_AlaBassaS")));
+		GoldWing[w] = Joint(Core, FVector(-11.f, S * 9.f, w < 2 ? 30.f : 10.f));
+		Model(GoldWing[w], w < 2 ? (S > 0 ? TEXT("S_AlaD") : TEXT("S_AlaS")) : (S > 0 ? TEXT("S_AlaBassaD") : TEXT("S_AlaBassaS")));
 	}
-	Neck = Joint(Root, FVector(0.f, 0.f, 150.f));   // solo per il nome sopra la testa
+	Neck = Joint(Core, FVector(0.f, 0.f, 50.f));
+	Model(Neck, TEXT("S_Testa"));
 	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
-	// Single-arm meshes share a pivot at the luminous core.
-	for (int32 K=0;K<4;++K)
+	// 0 e 1 a destra (alta, bassa), 2 e 3 a sinistra
+	for (int32 K = 0; K < 4; ++K)
 	{
-		HaloArm[K]=Joint(Core,FVector::ZeroVector);
-		Model(HaloArm[K],K%2 ? TEXT("O_ManoAperta") : TEXT("O_Mano"));
+		const float S = K < 2 ? 1.f : -1.f;
+		HaloArm[K] = Joint(Core, K % 2 ? FVector(1.f, S * 17.f, 18.f) : FVector(0.f, S * 20.f, 35.f));
+		Model(HaloArm[K], K % 2 ? (S > 0 ? TEXT("S_BraccioAperto") : TEXT("S_BraccioApertoS")) : (S > 0 ? TEXT("S_Braccio") : TEXT("S_BraccioS")));
 	}
 }
 
@@ -1320,13 +1223,13 @@ void FEyeAvatar::BuildSpiderBody()
 {
 	bMesh = true;
 	bSpider = true;
-	Model(Root, TEXT("V_Corpo"), FVector(0.f, 0.f, 78.f));
-	Model(Root, TEXT("V_Addome"), FVector(-28.f, 0.f, 80.f));
+	Model(Root, TEXT("W_Corpo"), FVector(0.f, 0.f, 78.f));
+	Model(Root, TEXT("W_Addome"), FVector(-28.f, 0.f, 80.f));
 	Neck = Joint(Root, FVector(22.f, 0.f, 80.f));
-	Model(Neck, TEXT("V_Testa"));
+	Model(Neck, TEXT("W_Testa"));
 	for (int32 i=0;i<2;++i)
 	{
-		Wing[i] = Model(Neck, i==0 ? TEXT("V_PalpoS") : TEXT("V_PalpoD"), FVector(15.f,i==0?-11.f:11.f,-4.f));
+		Wing[i] = Model(Neck, i==0 ? TEXT("W_PalpoS") : TEXT("W_PalpoD"), FVector(15.f,i==0?-11.f:11.f,-4.f));
 	}
 	static const float A[3] = { 50.f, 92.f, 138.f };
 	for (int32 i = 0; i < 6; ++i)
@@ -1335,8 +1238,15 @@ void FEyeAvatar::BuildSpiderBody()
 		const float Ar = FMath::DegreesToRadians(A[k]);
 		SpiderLeg[i] = Joint(Root, FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), 73.f));
 		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
-		Model(SpiderLeg[i], TEXT("V_Zampa"));
+		Model(SpiderLeg[i], TEXT("W_Zampa"));
 	}
 	AimRoot = Joint(Root, FVector(13.f, 0.f, 73.f));   // attacco ventrale
-	Model(AimRoot, TEXT("V_Braccia"));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		// LA VEDOVA: niente braccia, due falci davanti (solo queste hanno l'artiglio lungo)
+		Scythe[s] = Joint(AimRoot, FVector(4.f, s == 0 ? -11.f : 11.f, 3.f));
+		Model(Scythe[s], TEXT("W_FalceSu"));
+		ScytheLow[s] = Joint(Scythe[s], FVector(34.f, 0.f, 44.f));
+		Model(ScytheLow[s], TEXT("W_FalceGiu"));
+	}
 }

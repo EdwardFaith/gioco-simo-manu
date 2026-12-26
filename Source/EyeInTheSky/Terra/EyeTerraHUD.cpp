@@ -26,6 +26,7 @@
 #include "Terra/EyeFriend.h"
 #include "Terra/EyeFriendList.h"
 #include "Terra/EyeArsenal.h"
+#include "Terra/EyeArt.h"
 #include "Terra/EyeTerraGen.h"
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpaceHazards.h"
@@ -255,8 +256,12 @@ bool AEyeTerraHUD::Button(float X, float Y, float W, float H, const FString& Lab
 		// (Claude di Manu) i colori chiari restano pieni: la scritta scura sopra si legge bene
 		const float Full = Accent.GetLuminance() * 0.42f > 0.17f ? (bHover ? 1.f : 0.74f) : (bHover ? 0.75f : 0.42f);
 		const FLinearColor Fill = Accent * FLinearColor(Full, Full, Full, 1.f);
-		DrawRect(Accent, X - 1.5f * U, Y - 1.5f * U, W + 3.f * U, H + 3.f * U);
-		DrawRect(Fill, X, Y, W, H);
+		{
+			const AEyeSurvivor* Who = Cast<AEyeSurvivor>(GetOwningPawn());
+			EyeArt::FInk I;
+			EyeArt::FrameIn(I, Who ? Who->GetFaction() : 0, X, Y, W, H, U, Fill, Accent, (bHover ? 3.f : 1.8f) * U);   // la forma della tua fazione
+			I.Flush(Canvas);
+		}
 		// su un colore chiaro (oro, azzurro) la scritta e' scura e senza ombra: si legge
 		if (Fill.GetLuminance() > 0.17f)
 		{
@@ -300,8 +305,10 @@ float AEyeTerraHUD::KeyCap(const FString& Key, float X, float Y, float Scale)
 	const float TW = TextWidth(Key, Scale);
 	const float W = FMath::Max(TW + 20.f * Scale, 40.f * Scale), H = 38.f * Scale;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X + 2.f * Scale, Y + 3.f * Scale, W, H);
-	DrawRect(FLinearColor(0.15f, 0.93f, 0.83f, 1.f), X, Y, W, H);
-	DrawRect(FLinearColor(0.025f, 0.33f, 0.38f, 1.f), X, Y + H - 4.f * Scale, W, 4.f * Scale);
+	const AEyeSurvivor* Who = Cast<AEyeSurvivor>(GetOwningPawn());
+	const FLinearColor Cap = EyeArt::Main(Who ? Who->GetFaction() : 0);
+	DrawRect(Cap, X, Y, W, H);
+	DrawRect(Cap * FLinearColor(0.3f, 0.3f, 0.3f, 1.f), X, Y + H - 4.f * Scale, W, 4.f * Scale);
 	UFont* Font = GEngine->GetLargeFont();
 	DrawText(Key, FLinearColor(0.08f, 0.06f, 0.05f), X + (W - TW) * 0.5f, Y + 3.f * Scale, Font, Scale * 1.75f);
 	return W;
@@ -316,8 +323,7 @@ void AEyeTerraHUD::KeyHints(const TArray<TPair<FString, FString>>& Hints, float 
 	const float Room = FMath::Min(1.9f * FMath::Min(CX, float(Canvas->ClipX) - CX), float(Canvas->ClipX) - 36.f * U);
 	if (Room > 0.f && Total > Room) { Scale *= Room / Total; Total = Room; }
 	float X = FMath::Clamp(CX - Total * 0.5f, 14.f * U, FMath::Max(14.f * U, float(Canvas->ClipX) - Total - 12.f * U));
-	DrawRect(FLinearColor(0.008f, 0.022f, 0.04f, 0.84f), X - 12.f * Scale, Y - 8.f * Scale, Total + 4.f * Scale, 54.f * Scale);
-	DrawRect(FLinearColor(0.18f, 0.79f, 0.86f, 0.95f), X - 12.f * Scale, Y - 8.f * Scale, 4.f * Scale, 54.f * Scale);
+	DrawRect(FLinearColor(0.008f, 0.012f, 0.016f, 0.5f), X - 12.f * Scale, Y - 8.f * Scale, Total + 4.f * Scale, 54.f * Scale);
 	for (const TPair<FString, FString>& H : Hints)
 	{
 		X += KeyCap(H.Key, X, Y, Scale) + 8.f * Scale;
@@ -751,6 +757,16 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 	Fade = 0.f;
 
+	// (Claude di Simo) IL VISORE DELLA FAZIONE: il bordo sottile del casco, sotto a tutto (Terra/EyeArt)
+	const int32 Fac = P->GetFaction();
+	auto Panel = [&](float X, float Y, float W, float H) { EyeArt::Panel(Canvas, Fac, X, Y, W, H, U); };
+	if (!bMenu && !bScoped && !P->IsInEditor())
+	{
+		EyeArt::FInk Rim;
+		EyeArt::Rim(Rim, Fac, SW, SH, U, T, P->GetHealth() < 35.f ? 1.f : 0.f);
+		Rim.Flush(Canvas);
+	}
+
 	// L'Occhio: i nemici attraverso i muri
 	if (P->GetEyeVision() > 0.f)
 	{
@@ -772,7 +788,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
-	if (!bMenu && !bScoped) { DrawScanner(P); }
+	if (!bMenu && !bScoped) { DrawScanner(P); DrawMiniMap(P); }
+	const float Drop = bScoped ? 0.f : MiniDrop();   // l'ora, i punti e le combo stanno sotto la minimappa
 	// Segnalini a schermo. (Manu) Niente piu' scritte dei luoghi (METRO, CASSA...): restano solo quelli
 	// che scegli tu (la meta del telefono, il puntino della mappa) e gli alleati. L'obiettivo del ragno e' sulla mappa (M)
 	if (!bMenu && !bScoped)
@@ -1041,7 +1058,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	{
 		const float CX = SW * 0.5f, CY = 34.f * U, HalfW = 340.f * U;
 		const float Yaw = P->GetView().Yaw;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), CX - HalfW, CY - 4.f * U, HalfW * 2.f, 30.f * U);
 		static const TCHAR* Names[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SO"), TEXT("O"), TEXT("NO") };
 		for (int32 i = 0; i < 72; ++i)
 		{
@@ -1089,14 +1105,14 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// (Claude di Simo) nell'angolo in alto a destra, con l'orologio (prima toccava la bussola); sotto i punti con la stella
 		const FString Clock = FString::Printf(TEXT("%s  %s"), *Sky->GetClock(), Sky->GetHourName());
 		const float CW = TextWidth(Clock, 0.6f * U);
-		Text(Clock, SW - 30.f * U - CW, 22.f * U, CBone, 0.6f * U);
-		DrawIco(Canvas, EIco::Clock, SW - 30.f * U - CW - 34.f * U, 24.f * U, 26.f * U, CBone);
+		Text(Clock, SW - 30.f * U - CW, 22.f * U + Drop, CBone, 0.6f * U);
+		DrawIco(Canvas, EIco::Clock, SW - 30.f * U - CW - 34.f * U, 24.f * U + Drop, 26.f * U, CBone);
 	}
 	{
 		const FString Sc = FString::Printf(TEXT("%d"), P->GetScore());
 		const float ScW = TextWidth(Sc, 0.6f * U);
-		Text(Sc, SW - 30.f * U - ScW, 58.f * U, CGold, 0.6f * U);
-		DrawIco(Canvas, EIco::Star, SW - 30.f * U - ScW - 34.f * U, 60.f * U, 26.f * U, CGold);
+		Text(Sc, SW - 30.f * U - ScW, 58.f * U + Drop, CGold, 0.6f * U);
+		DrawIco(Canvas, EIco::Star, SW - 30.f * U - ScW - 34.f * U, 60.f * U + Drop, 26.f * U, CGold);
 	}
 
 	// L'obiettivo del ragno (in alto a sinistra)
@@ -1121,8 +1137,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const FString& Obj = Bot->GetObjective();
 		const float X = 30.f * U, Y = 24.f * U;
 		const float W = FMath::Max(260.f * U, TextWidth(Obj, 0.6f * U) + 30.f * U);
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
-		DrawRect(CSpiderRed, X, Y, 4.f * U, 62.f * U);
+		Panel(X, Y, W, 62.f * U);
 		DrawIco(Canvas, EIco::Target, X + 14.f * U, Y + 6.f * U, 20.f * U, CSpiderRed);
 		Text(TEXT("OBIETTIVO"), X + 42.f * U, Y + 6.f * U, CSpiderRed, 0.5f * U);
 		Text(Obj, X + 14.f * U, Y + 28.f * U, CBone, 0.6f * U);
@@ -1135,8 +1150,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float X = 30.f * U, Y = (bCardBot ? 94.f : 24.f) * U;
 			const float W = FMath::Max(300.f * U, TextWidth(MLine, 0.55f * U) + 30.f * U);
 			const FLinearColor CM(0.95f, 0.75f, 0.25f);
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
-			DrawRect(CM, X, Y, 4.f * U, 62.f * U);
+			Panel(X, Y, W, 62.f * U);
 			Text(MTitle, X + 14.f * U, Y + 6.f * U, CM, 0.5f * U);
 			Text(MLine, X + 14.f * U, Y + 28.f * U, CBone, 0.55f * U);
 			if (MProg >= 0.f)
@@ -1198,102 +1212,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
-	// La vita (in basso a sinistra)
-	{
-		// (Claude di Simo) HUD RIFATTO: ogni riga ha la sua icona (cuore, coscia, goccia, cassetta, dente, zaino),
-		// righe distanziate, niente scritte una sopra l'altra. Dall'alto: la roba, la vita.
-		// (Claude di Manu) fame e sete tolte: il riquadro e' piu' basso, tutto scende di 64
-		const float X = 40.f * U, W = 300.f * U, Low = SH + 64.f * U;
-		const FLinearColor Panel(0.006f,0.014f,0.023f,0.74f);
-		DrawRect(Panel,X-14.f*U,Low-216.f*U,357.f*U,128.f*U);
-		DrawRect(FLinearColor(0.41f,0.64f,0.78f,0.4f),X-14.f*U,Low-216.f*U,357.f*U,1.f*U);
-		const EyeItems::FInventory& Inv = P->GetInv();
-		// la roba: siringhe (H), denti, zaino
-		{
-			const float RY = Low - 205.f * U, IS = 24.f * U, TS = 0.55f * U;
-			float RX = X;
-			auto Item = [&](EIco Ico, const FLinearColor& IC, const FString& S)
-			{
-				DrawIco(Canvas, Ico, RX, RY, IS, IC);
-				RX += IS + 6.f * U;
-				Text(S, RX, RY + 1.f * U, CBone, TS);
-				RX += TextWidth(S, TS) + 22.f * U;
-			};
-			Item(EIco::Medkit, FLinearColor(1.f, 0.35f, 0.3f), FString::Printf(TEXT("%d"), Inv.Get(EyeItems::Medkit)));
-			RX += KeyCap(TEXT("H"), RX - 14.f * U, RY - 1.f * U, 0.45f * U) + 4.f * U;
-			Item(EIco::Tooth, FLinearColor(0.95f, 0.93f, 0.85f), FString::Printf(TEXT("%d"), Inv.Get(EyeItems::Teeth)));
-			Item(EIco::Pack, FLinearColor(0.75f, 0.6f, 0.4f), FString::Printf(TEXT("%d/%d kg"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity)));
-		}
-		// la vita: cuore, numero, barra
-		{
-			const float HP = FMath::Clamp(P->GetHealth() / 100.f, 0.f, 1.f);
-			const FLinearColor HC = HP < 0.35f ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(0.95f, 0.3f, 0.3f);
-			const float Beat = HP < 0.35f ? 1.f + 0.12f * FMath::Abs(FMath::Sin(T * 5.f)) : 1.f;
-			const float HY = Low - 165.f * U, HS = 36.f * U * Beat;
-			DrawIco(Canvas, EIco::Heart, X + 18.f * U - HS * 0.5f, HY + 18.f * U - HS * 0.5f, HS, HC);
-			Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->GetHealth())), X + 46.f * U, HY - 2.f * U, HP < 0.35f ? HC : CBone, 1.f * U);
-			if (P->HasUpgrade(EyeItems::R_Armor))
-			{
-				DrawIco(Canvas, EIco::Shield, X + 130.f * U, HY + 8.f * U, 22.f * U, CDim);
-				Text(TEXT("CORAZZA"), X + 158.f * U, HY + 9.f * U, CDim, 0.45f * U);
-			}
-			const float BY = Low - 118.f * U, BH = 11.f * U;
-			const FLinearColor Life = HP < 0.35f ? HC : FLinearColor(0.48f,0.94f,0.85f);
-			const float Cell = W/10.f;
-			DrawRect(Life, X - 14.f * U, HY, 3.f * U, 58.f * U);
-			if (HP < 0.35f && !P->IsDead())
-			{
-				DrawRect(HC, X, BY + BH + 2.f * U, W * (Beat - 1.f) / 0.12f, 2.f * U);
-			}
-			for (int32 j=0; j<10; ++j)
-			{
-				const float Full = FMath::Clamp(HP*10.f-j,0.f,1.f);
-				DrawRect(FLinearColor(0.1f,0.15f,0.18f,0.92f),X+j*Cell,BY,Cell-2.f*U,BH);
-				if (Full>0.f) { DrawRect(Life,X+j*Cell,BY,(Cell-2.f*U)*Full,BH); }
-			}
-		}
-	}
+	DrawVisor(P);   // la vita, l'energia, l'arma, i poteri: a simboli (Terra/EyeVisor.cpp)
 
-	// Arma e potere (in basso a destra; al volante, al timone o ai comandi della navetta le armi sono in tasca)
-	// (Claude di Simo) HUD RIFATTO: tutto allineato a destra, con le icone (proiettile, granata, fulmine dell'energia);
-	// i 4 poteri in righe alte con il tasto disegnato, il potere in mano evidenziato
+	// Le regole dei pianeti, solo a piedi
 	const AEyeTerraBase* HomeB = AEyeTerraBase::Get(this);
 	const bool bHomePilot = HomeB && HomeB->IsFlying() && HomeB->GetPilot() == P;
 	if (!P->GetDriving() && !P->IsTankGunner() && !AEyeGiant::PilotedBy(this, P) && !bHomePilot && !AEyeWingShip::PilotedBy(P))
 	{
-		const float RX = SW - 40.f * U;   // il bordo destro di tutto il blocco
-		// l'arma: il nome, poi i colpi grandi con il proiettile, poi le granate
-		Text(G.Name.ToUpper(), RX - TextWidth(G.Name.ToUpper(), 0.6f * U), SH - 168.f * U, CDim, 0.6f * U);
-		if (G.bMelee)
-		{
-			Text(TEXT("PICCONE"), RX - TextWidth(TEXT("PICCONE"), 1.2f * U), SH - 138.f * U, CBone, 1.2f * U);
-		}
-		else
-		{
-			const FString Res = FString::Printf(TEXT("/ %d"), G.Reserve);
-			const FString Am = FString::Printf(TEXT("%d"), G.Ammo);
-			const float ResW = TextWidth(Res, 0.8f * U), AmW = TextWidth(Am, 1.8f * U);
-			Text(Res, RX - ResW, SH - 112.f * U, CDim, 0.8f * U);
-			Text(Am, RX - ResW - 10.f * U - AmW, SH - 140.f * U, G.Ammo == 0 ? CBlood : CBone, 1.8f * U);
-			DrawIco(Canvas, EIco::Ammo, RX - ResW - 10.f * U - AmW - 40.f * U, SH - 128.f * U, 34.f * U, G.Ammo == 0 ? CBlood : FLinearColor(0.95f, 0.75f, 0.35f));
-		}
-		{
-			const FString Gr = FString::Printf(TEXT("x%d"), P->GetGrenades());
-			const float GrW = TextWidth(Gr, 0.6f * U);
-			Text(Gr, RX - GrW, SH - 64.f * U, P->GetGrenades() > 0 ? CBone : CDim, 0.6f * U);
-			DrawIco(Canvas, EIco::Grenade, RX - GrW - 32.f * U, SH - 64.f * U, 26.f * U, FLinearColor(0.55f, 0.7f, 0.4f));
-		}
-		if (P->IsReloading() && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
-		{
-			const float BarX = SW * 0.5f - 90.f * U, BarY = SH * 0.5f + 73.f * U;
-			DrawRect(FLinearColor(0.005f,0.02f,0.032f,0.9f), BarX, BarY, 180.f * U, 5.f * U);
-			DrawRect(FLinearColor(0.14f,1.f,0.86f), BarX, BarY, 180.f * U * P->ReloadProgress(), 5.f * U);
-			Text(G.bShellByShell ? TEXT("CARTUCCIA") : TEXT("RICARICA"), SW * 0.5f, SH * 0.5f + 46.f * U, CBone, 0.6f * U, true);
-		}
-		else if (G.Ammo == 0 && !G.bMelee && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
-		{
-			Text(G.Reserve > 0 ? TEXT("[R] RICARICA") : TEXT("MUNIZIONI ESAURITE"), SW * 0.5f, SH * 0.5f + 46.f * U, CBlood, 0.7f * U, true);
-		}
 		// (Claude di Simo) LE REGOLE DEI PIANETI: calore, filtri, fresco, ossigeno, la foresta che guarda
 		{
 			FString RL; FLinearColor RC; float RV = 0.f;
@@ -1304,61 +1229,6 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				Text(RL, RX0, RY0 - 24.f * U, FLinearColor(RC.R, RC.G, RC.B, Beat), 0.5f * U);
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), RX0, RY0, RW, 11.f * U);
 				DrawRect(FLinearColor(RC.R, RC.G, RC.B, Beat), RX0, RY0, RW * RV, 11.f * U);
-			}
-		}
-		// I POTERI: i 4 equipaggiati, ognuno col suo tasto del tastierino e la sua ricarica; quello in mano evidenziato
-		if (!P->IsRiding())   // al timone no: li' ci sono i pianeti
-		{
-			const bool bHand = P->IsPowerHand();
-			const int32 Cur = P->GetPower();
-			const FLinearColor CC = EyeItems::PowerColor(Cur);
-			const float PW = 330.f * U, PX = RX - PW, RowH = 32.f * U;
-			const float YTop = SH - 200.f * U - RowH * AEyeSurvivor::NumEquip;   // la prima riga dei poteri
-			// il titolo: Q apre la ruota
-			{
-				const float HY = YTop - 70.f * U;
-				const float KW = KeyCap(TEXT("Q"), PX, HY, 0.42f * U);
-				Text(FString::Printf(TEXT("%s %s"), bHand ? TEXT("IN MANO:") : TEXT("POTERE:"), EyeItems::PowerName(Cur)), PX + KW + 8.f * U, HY + 1.f * U, bHand ? CC : CBone, 0.5f * U);
-			}
-			// ENERGIA: il fulmine e la barra unica (lampeggia rossa quando non basta)
-			{
-				const float En = P->GetPowerEnergy(), Fl = P->GetEnergyFlash();
-				const float BY = YTop - 32.f * U, BX = PX + 30.f * U, BW = PW - 90.f * U;
-				DrawIco(Canvas, EIco::Bolt, PX, BY - 7.f * U, 22.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : FLinearColor(1.f, 0.85f, 0.3f));
-				DrawRect(FLinearColor(0, 0, 0, 0.55f), BX, BY, BW, 9.f * U);
-				DrawRect(FMath::Lerp(FLinearColor(CC.R, CC.G, CC.B, 0.95f), FLinearColor(1.f, 0.1f, 0.1f, 1.f), Fl), BX, BY, BW * En / 100.f, 9.f * U);
-				const float CostX = BX + BW * FMath::Clamp(P->CastCost(Cur) / 100.f, 0.f, 1.f);
-				DrawRect(FLinearColor(1, 1, 1, 0.8f), CostX - 1.f, BY - 3.f * U, 2.f, 15.f * U);   // quanto costa il potere in mano
-				Text(FString::Printf(TEXT("%.0f"), En), BX + BW + 10.f * U, BY - 6.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : CBone, 0.5f * U);
-			}
-			for (int32 Sl = 0; Sl < AEyeSurvivor::NumEquip; ++Sl)   // solo i 4 equipaggiati (tastierino 1-4)
-			{
-				const int32 Pw = P->GetEquipped(Sl);
-				const bool bCan = P->CanAffordPower(Pw);
-				const float Cost = P->CastCost(Pw);
-				const float Y2 = YTop + RowH * Sl;
-				const bool bSel = Pw == Cur;
-				const FLinearColor PC = EyeItems::PowerColor(Pw);
-				if (bSel)   // il potere in mano: fondo piu' scuro e bordo del suo colore che pulsa piano
-				{
-					const float Pu = 0.7f + 0.3f * FMath::Sin(T * 4.f);
-					const FLinearColor BC(PC.R, PC.G, PC.B, Pu);
-					const float BH = RowH - 8.f * U;
-					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), PX, Y2, PW, BH);
-					DrawRect(BC, PX - 2.f * U, Y2 - 2.f * U, PW + 4.f * U, 2.f * U);
-					DrawRect(BC, PX - 2.f * U, Y2 + BH, PW + 4.f * U, 2.f * U);
-					DrawRect(BC, PX + PW, Y2 - 2.f * U, 2.f * U, BH + 4.f * U);
-				}
-				else
-				{
-					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), PX, Y2, PW, RowH - 8.f * U);
-				}
-				DrawRect(bCan ? PC : FLinearColor(PC.R * 0.4f, PC.G * 0.4f, PC.B * 0.4f, 0.8f), PX, Y2, 4.f * U, RowH - 8.f * U);   // il colore del potere
-				const float KW = KeyCap(FString::Printf(TEXT("%d"), Sl + 1), PX + 10.f * U, Y2 + 2.f * U, 0.34f * U);
-				Text(FString::Printf(TEXT("%s %s"), EyeItems::PowerName(Pw), RankTag(P->GetPowerRank(Pw))), PX + 18.f * U + KW, Y2 + 2.f * U, !bCan ? CDim : (bSel ? PC : FLinearColor(0.8f, 0.85f, 0.92f)), 0.46f * U);
-				const float CBX = PX + PW - 78.f * U;
-				DrawRect(FLinearColor(0, 0, 0, 0.5f), CBX, Y2 + 9.f * U, 68.f * U, 6.f * U);
-				DrawRect(bCan ? PC : FLinearColor(PC.R * 0.4f, PC.G * 0.4f, PC.B * 0.4f, 0.8f), CBX, Y2 + 9.f * U, 68.f * U * FMath::Clamp(Cost / 45.f, 0.f, 1.f), 6.f * U);   // quanto costa
 			}
 		}
 	}
@@ -1474,8 +1344,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float TW = TextWidth(Rest, S);
 			const float W = KW + TW + 36.f * S, H = 54.f * S;
 			const float X = CX - W * 0.5f, Y = CY + 90.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.68f), X, Y, W, H);
-			DrawRect(CSpiderRed * FLinearColor(1, 1, 1, 0.9f), X, Y, 3.f * U, H);
+			Panel(X, Y, W, H);
 			if (!Key.IsEmpty()) { KeyCap(Key, X + 18.f * S, Y + 8.f * S, S); }
 			Text(Rest, X + 18.f * S + KW, Y + 13.f * S, FLinearColor::White, S);
 		}
@@ -1731,20 +1600,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(Acc, SW * 0.5f - 10.f * U, SH * 0.5f - 1.f * U, 20.f * U, 2.f * U);
 		DrawRect(Acc, SW * 0.5f - 1.f * U, SH * 0.5f - 10.f * U, 2.f * U, 20.f * U);
 	}
-	// la classe: l'abilita' (V) e il jetpack
-	if (!bRide)
-	{
-		const EyeClass::FInfo& CI = EyeClass::Get(P->GetClass());
-		const float X = 40.f * U, Y = SH - 245.f * U;
-		const float CD = P->GetAbilityCooldown();
-		Text(FString::Printf(TEXT("%s   P: %s"), CI.Name, CD > 0.f ? *FString::Printf(TEXT("%.0f s"), CD) : TEXT("PRONTA")), X, Y, CD > 0.f ? CDim : CI.Color, 0.5f * U);
-		if (P->GetClass() == EyeClass::LightAssault && P->GetJetFuel() < 0.999f)
-		{
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y + 24.f * U, 160.f * U, 6.f * U);
-			DrawRect(CI.Color, X, Y + 24.f * U, 160.f * U * P->GetJetFuel(), 6.f * U);
-		}
-		if (P->IsCloaked()) { DrawRect(FLinearColor(0.2f, 0.5f, 1.f, 0.12f), 0, 0, SW, SH); }
-	}
+	if (!bRide && P->IsCloaked()) { DrawRect(FLinearColor(0.1f, 0.5f, 0.15f, 0.1f), 0, 0, SW, SH); }   // MIMETISMO
 
 	// Costruzione: cosa stai piazzando
 	if (P->IsBuilding())
@@ -1763,7 +1619,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	
 	{
 		const float Shake = FMath::Sin(T * 40.f) * 2.f * U;
-		const float X = SW - 60.f * U, Y = 120.f * U;
+		const float X = SW - 60.f * U, Y = 120.f * U + Drop;
 		const FString C = FString::Printf(TEXT("COMBO x%d"), P->GetCombo());
 		Text(C, X - TextWidth(C, 1.8f * U) + Shake, Y, FLinearColor(1.f, 0.85f, 0.2f), 1.8f * U);
 		const FString& Word = P->GetComboWord();
@@ -1840,24 +1696,24 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 {
 	using namespace EyeItems;
+	const FLinearColor Signal = EyeArt::Main(P->GetFaction());   // il colore della tua fazione
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), 0, 0, SW, SH);
 	const float PW = 1240.f * U, PH = 880.f * U;
 	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
-	DrawRect(CPanel, PX, PY, PW, PH);
-	DrawRect(CSpiderRed, PX, PY, PW, 4.f * U);
-	Text(FString(TEXT("IL ")) + AEyeSpiderBot::FormName(P), PX + 30.f * U, PY + 18.f * U, CSpiderRed, 1.1f * U);
+	EyeArt::Panel(Canvas, P->GetFaction(), PX, PY, PW, PH, U, 0.97f, true);
+	Text(FString(TEXT("IL ")) + AEyeSpiderBot::FormName(P), PX + 30.f * U, PY + 18.f * U, Signal, 1.1f * U);
 	FInventory& Inv = P->GetInv();
 	Text(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), PX + PW - 30.f * U - TextWidth(FString::Printf(TEXT("ZAINO %d / %d kg      DENTI %d"), FMath::RoundToInt(Inv.Weight()), FMath::RoundToInt(Inv.Capacity), Inv.Get(Teeth)), 0.6f * U), PY + 26.f * U, CBone, 0.6f * U);
 
-	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO"), TEXT("CLASSE"), TEXT("ARSENALE") };
+	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO"), TEXT("ARSENALE") };
 	static_assert(UE_ARRAY_COUNT(Tabs) == EyeTab::Num, "una scheda per ogni EyeTab");
 	for (int32 i = 0; i < EyeTab::Num; ++i)
 	{
 		const float BX = PX + 30.f * U + i * 168.f * U;
 		const bool bSel = P->MenuTab == i;
-		if (Button(BX, PY + 80.f * U, 160.f * U, 44.f * U, Tabs[i], true, bSel ? CSpiderRed : CDim)) { P->MenuTab = i; }
-		if (bSel) { DrawRect(CSpiderRed, BX, PY + 80.f * U, 160.f * U, 3.f * U); }
+		if (Button(BX, PY + 80.f * U, 160.f * U, 44.f * U, Tabs[i], true, bSel ? Signal : EyeArt::Deep(P->GetFaction()))) { P->MenuTab = i; }
+		if (bSel) { DrawRect(Signal, BX, PY + 80.f * U, 160.f * U, 3.f * U); }
 	}
 	// (Claude di Simo) Q / E (o le frecce) cambiano scheda; sotto le schede una riga dice a cosa serve quella aperta
 	if (PlayerOwner)
@@ -1872,7 +1728,6 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		TEXT("Compra i poteri e scegli i 4 che porti con te (Q usa il potere, T o la rotella lo cambia)."),
 		TEXT("Scegli un progetto: poi clic per piazzarlo, rotella per cambiarlo, B per uscire. Striscia gialla = difese."),
 		TEXT("Vestiti e VISORE DA PILOTA: senza visore non si guidano le navi."),
-		TEXT("Il tuo modo di combattere: resistenza, velocita' e abilita' (P). Si cambia sulla tua nave."),
 		TEXT("Le tue armi: guardale da vicino e scegli quali portare."),
 	};
 	static_assert(UE_ARRAY_COUNT(TabHelp) == EyeTab::Num, "una riga di aiuto per ogni EyeTab");
@@ -1910,9 +1765,9 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		{
 			if (P->HasUpgrade(r)) { Ups += FString(Recipe(r).Name) + TEXT("   "); }
 		}
-		Text(TEXT("ARMI"), CX, Y, CSpiderRed, 0.55f * U);
+		Text(TEXT("ARMI"), CX, Y, Signal, 0.55f * U);
 		Text(Guns, CX + 140.f * U, Y, CBone, 0.55f * U);
-		Text(TEXT("POTENZIAMENTI"), CX, Y + 34.f * U, CSpiderRed, 0.55f * U);
+		Text(TEXT("POTENZIAMENTI"), CX, Y + 34.f * U, Signal, 0.55f * U);
 		Text(Ups.IsEmpty() ? FString(TEXT("nessuno: FABBRICA")) : Ups, CX + 250.f * U, Y + 34.f * U, Ups.IsEmpty() ? CDim : CBone, 0.55f * U);
 		Text(TEXT("H siringa   L torcia   1-8 armi   ROTELLA PREMUTA (o Y): RUOTA DELLE ARMI"), CX, Y + 80.f * U, CDim, 0.5f * U);
 		break;
@@ -1946,7 +1801,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				Tooltip = Rc.Desc;
 			}
 			const float BX = PX + PW - 30.f * U - 250.f * U;
-			if (Button(BX, Y + 4.f * U, 240.f * U, 36.f * U, Why.IsEmpty() ? FString(TEXT("FABBRICA")) : Why, Why.IsEmpty(), CSpiderRed))
+			if (Button(BX, Y + 4.f * U, 240.f * U, 36.f * U, Why.IsEmpty() ? FString(TEXT("FABBRICA")) : Why, Why.IsEmpty(), Signal))
 			{
 				P->Craft(r);
 			}
@@ -2043,7 +1898,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			const bool bOn = P->GetOutfit() == o;
 			const bool bHover = MouseY >= Y && MouseY < Y + 96.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
 			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 96.f * U);
-			if (bOn) { DrawRect(CSpiderRed, CX, Y, 4.f * U, 96.f * U); }
+			if (bOn) { DrawRect(Signal, CX, Y, 4.f * U, 96.f * U); }
 			// il campione di stoffa: manica e guanto
 			const FLinearColor Sl = (O.Sleeve * 3.f).GetClamped(0.f, 1.f), Gl = (O.Glove * 3.f).GetClamped(0.f, 1.f);
 			DrawRect(FLinearColor(Sl.R, Sl.G, Sl.B, 1.f), CX + 16.f * U, Y + 14.f * U, 54.f * U, 68.f * U);
@@ -2053,10 +1908,10 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			FString Bonus;
 			if (O.Armor > 0.f) { Bonus += FString::Printf(TEXT("-%d%% danni   "), FMath::RoundToInt(O.Armor * 100.f)); }
 			if (O.Speed != 1.f) { Bonus += FString::Printf(TEXT("%+d%% velocita'   "), FMath::RoundToInt((O.Speed - 1.f) * 100.f)); }
-			Text(Bonus, CX + 620.f * U, Y + 12.f * U, CGold, 0.48f * U);
+			Text(Bonus, CX + 620.f * U, Y + 12.f * U, Signal, 0.48f * U);
 			const bool bCan = !bOn && (bMine || Inv.Get(Teeth) >= O.Teeth);
 			const FString Label = bOn ? FString(TEXT("INDOSSATO")) : (bMine ? FString(TEXT("INDOSSA")) : FString::Printf(TEXT("CUCI: %d DENTI"), O.Teeth));
-			if (Button(PX + PW - 250.f * U, Y + 28.f * U, 210.f * U, 40.f * U, Label, bCan, CSpiderRed))
+			if (Button(PX + PW - 250.f * U, Y + 28.f * U, 210.f * U, 40.f * U, Label, bCan, Signal))
 			{
 				P->WearOutfit(o);
 			}
@@ -2077,30 +1932,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 				}
 			}
 		}
-		Text(TEXT("TESTA, SPALLE, SCHIENA, COLORI E DISEGNI: ESC > PERSONAGGIO"), CX, CY + EyeOutfits::Num * 104.f * U + 92.f * U, CGold, 0.5f * U);
-		break;
-	}
-	case EyeTab::Class:
-	{
-		// le classi (come in PlanetSide 2): si cambiano solo sulla nave-casa
-		const bool bShip = P->IsAtShip();
-		for (int32 c = 0; c < EyeClass::Num; ++c)
-		{
-			const EyeClass::FInfo& CI = EyeClass::Get(c);
-			const float Y = CY + c * 100.f * U;
-			const bool bOn = P->GetClass() == c;
-			DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 92.f * U);
-			DrawRect(FLinearColor(CI.Color.R, CI.Color.G, CI.Color.B, bOn ? 1.f : 0.45f), CX, Y, bOn ? 8.f * U : 4.f * U, 92.f * U);
-			Text(CI.Name, CX + 20.f * U, Y + 8.f * U, bOn ? CI.Color : CBone, 0.7f * U);
-			Text(CI.Desc, CX + 20.f * U, Y + 42.f * U, CDim, 0.46f * U);
-			Text(FString::Printf(TEXT("P: %s"), CI.Ability), CX + 20.f * U, Y + 66.f * U, CGold, 0.44f * U);
-			Text(FString::Printf(TEXT("RESISTENZA %d%%   VELOCITA' %d%%"), FMath::RoundToInt(100.f / CI.Armor), FMath::RoundToInt(CI.Speed * 100.f)), CX + 560.f * U, Y + 12.f * U, CBone, 0.5f * U);
-			const FString Label = bOn ? FString(TEXT("IN USO")) : (bShip ? FString(TEXT("DIVENTA")) : FString(TEXT("SOLO SULLA NAVE")));
-			if (Button(PX + PW - 250.f * U, Y + 24.f * U, 210.f * U, 40.f * U, Label, !bOn && bShip, CI.Color))
-			{
-				P->SetClass(c);
-			}
-		}
+		Text(TEXT("TESTA, SPALLE, SCHIENA, COLORI E DISEGNI: ESC > PERSONAGGIO"), CX, CY + EyeOutfits::Num * 104.f * U + 92.f * U, Signal, 0.5f * U);
 		break;
 	}
 	case EyeTab::Arsenal:
@@ -2109,12 +1941,12 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		for (int32 s = 0; s < EyeArsenal::NumSlots; ++s)
 		{
 			const bool bSel = ArsenalSlot == s;
-			if (Button(CX + s * 147.f * U, CY, 140.f * U, 34.f * U, FString::Printf(TEXT("%d %s"), s + 1, EyeArsenal::SlotName(s)), true, bSel ? CGold : CDim)) { ArsenalSlot = s; }
+			if (Button(CX + s * 147.f * U, CY, 140.f * U, 34.f * U, FString::Printf(TEXT("%d %s"), s + 1, EyeArsenal::SlotName(s)), true, bSel ? Signal : EyeArt::Deep(P->GetFaction()))) { ArsenalSlot = s; }
 		}
 		const bool bShip = P->IsAtShip();
 		const FEyeGun& Cur = P->GetGunAt(ArsenalSlot);
 		float Y = CY + 46.f * U;
-		Text(FString::Printf(TEXT("IN MANO NEL POSTO %d: %s"), ArsenalSlot + 1, *Cur.Name), CX, Y, CGold, 0.55f * U);
+		Text(FString::Printf(TEXT("IN MANO NEL POSTO %d: %s"), ArsenalSlot + 1, *Cur.Name), CX, Y, Signal, 0.55f * U);
 		if (Cur.Arsenal >= 0 && Button(PX + PW - 300.f * U, Y - 6.f * U, 260.f * U, 34.f * U, TEXT("RIMETTI QUELLA DI BASE"), bShip, CDim))
 		{
 			P->EquipArsenal(-1, ArsenalSlot);
@@ -2124,12 +1956,12 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 		{
 			const EyeArsenal::FWeapon& Wd = EyeArsenal::Get(w);
 			if (Wd.Slot != ArsenalSlot) { continue; }
-			const bool bCan = EyeArsenal::CanUse(Wd, P->GetClass(), P->GetFaction());
+			const bool bCan = true;   // tutto sbloccato (chiesto da Simo)
 			const bool bOn = Cur.Arsenal == w;
 			const bool bHover = MouseY >= Y && MouseY < Y + 50.f * U && MouseX >= CX && MouseX < PX + PW - 30.f * U;
 			DrawRect(bHover ? FLinearColor(0.16f, 0.12f, 0.1f, 0.95f) : FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 50.f * U);
 			DrawRect(FLinearColor(Wd.Color.R, Wd.Color.G, Wd.Color.B, 1.f), CX, Y, 5.f * U, 50.f * U);
-			Text(Wd.Name, CX + 16.f * U, Y + 4.f * U, bCan ? (bOn ? CGold : CBone) : CDim, 0.52f * U);
+			Text(Wd.Name, CX + 16.f * U, Y + 4.f * U, bCan ? (bOn ? Signal : CBone) : CDim, 0.52f * U);
 			Text(Wd.Desc, CX + 16.f * U, Y + 28.f * U, CDim, 0.4f * U);
 			const FString Stats = Wd.Slot == EyeArsenal::SMelee
 				? FString::Printf(TEXT("DANNO %d   COLPI/S %.1f   PORTATA %.1f m"), FMath::RoundToInt(Wd.Damage), Wd.Rate, Wd.Reach / 100.f)
@@ -2137,10 +1969,9 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 			Text(Stats, CX + 470.f * U, Y + 6.f * U, bCan ? CBone : CDim, 0.42f * U);
 			FString Who;
 			if (Wd.Faction >= 0) { Who = FString::Printf(TEXT("SOLO %s   "), EyeFaction::Name(Wd.Faction)); }
-			for (int32 c = 0; c < EyeClass::Num; ++c) { if (Wd.Classes & (1 << c)) { Who += FString(EyeClass::Get(c).Name).Left(4) + TEXT(" "); } }
 			Text(Who, CX + 470.f * U, Y + 28.f * U, Wd.Faction >= 0 ? EyeFaction::Color(Wd.Faction) : CDim, 0.36f * U);
 			const FString Label = bOn ? FString(TEXT("IN MANO")) : (!bCan ? FString(TEXT("NON PER TE")) : (bShip ? FString(TEXT("PRENDI")) : FString(TEXT("SULLA NAVE"))));
-			if (Button(PX + PW - 200.f * U, Y + 7.f * U, 160.f * U, 36.f * U, Label, bCan && !bOn && bShip, CGold))
+			if (Button(PX + PW - 200.f * U, Y + 7.f * U, 160.f * U, 36.f * U, Label, bCan && !bOn && bShip, Signal))
 			{
 				P->EquipArsenal(w);
 			}
@@ -2156,7 +1987,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	{
 		const float W = TextWidth(Tooltip, 0.6f * U) + 28.f * U;   // (Claude di Simo) piu' grande e col bordo
 		const float X = FMath::Min(MouseX + 18.f * U, SW - W - 10.f * U);
-		DrawRect(CSpiderRed, X - 2.f * U, MouseY + 16.f * U, W + 4.f * U, 46.f * U);
+		DrawRect(Signal, X - 2.f * U, MouseY + 16.f * U, W + 4.f * U, 46.f * U);
 		DrawRect(FLinearColor(0.02f, 0.015f, 0.01f, 1.f), X, MouseY + 18.f * U, W, 42.f * U);
 		Text(Tooltip, X + 14.f * U, MouseY + 24.f * U, FLinearColor::White, 0.6f * U);
 	}
@@ -2178,7 +2009,7 @@ void AEyeTerraHUD::DrawTradeMenu(AEyeSurvivor* P)
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), 0, 0, SW, SH);
 	const float PW = 1240.f * U, PH = 800.f * U;
 	const float PX = (SW - PW) * 0.5f, PY = (SH - PH) * 0.5f;
-	DrawRect(CPanel, PX, PY, PW, PH);
+	EyeArt::Panel(Canvas, P->GetFaction(), PX, PY, PW, PH, U, 0.97f, true);
 	DrawRect(CGold, PX, PY, PW, 4.f * U);
 	Text(FString::Printf(TEXT("%s  -  %s"), TraderTitle(Tr->TraderKind), *Tr->NpcName.ToUpper()), PX + 30.f * U, PY + 18.f * U, CGold, 1.f * U);
 	FInventory& Inv = P->GetInv();

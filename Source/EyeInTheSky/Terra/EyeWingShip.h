@@ -85,6 +85,10 @@ public:
 	void SetCockpitView(bool b) { bCockpitView = b; }   // (Claude di Simo) la modalita' foto guarda da fuori
 	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
 	bool IsJumping() const { return JumpTime >= 0.f; }
+	/** (Claude di Simo) il viaggio della navetta: quanto ne e' passato (0..1; -1 se non viaggia o e' gia' arrivata) e verso dove. */
+	static constexpr float JumpLength = 1.7f;
+	float JumpDone() const { return JumpTime >= 0.f && !bJumped ? FMath::Clamp(JumpTime / (JumpLength - 0.15f), 0.f, 1.f) : -1.f; }
+	int32 GetJumpTarget() const { return JumpTarget; }
 	/** (Claude di Simo) prove: comandi come i tasti (V, P, Q/E, viaggio verso un pianeta). */
 	void DebugKey(TCHAR Key, AEyeSurvivor* By);
 	void DebugJump(int32 Target, AEyeSurvivor* By) { StartJump(Target, By); }

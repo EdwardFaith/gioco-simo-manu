@@ -1033,7 +1033,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
   if(auto* SkyMat=Cast<UMaterialInstanceDynamic>(DeepSky->GetMaterial(0)))
   {
    SkyMat->SetScalarParameterValue(TEXT("Ambient"),A*A*(1.f-0.1f*WarpBlend));
-   SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor(1.f-0.6f*WarpBlend,1.f,1.f+WarpBlend));
+   SkyMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor(1.f-0.1f*WarpBlend,1.f,1.f+0.1f*WarpBlend));
   }
  if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Stars->GetMaterial(0)))
 	{

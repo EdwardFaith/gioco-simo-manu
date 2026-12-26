@@ -254,7 +254,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	if (Faction==2 && FactionMove==3) { F |= EyePoseFlags::Climbing; }
 	if (!MoveState.bGround) { P.Extra |= EyePoseExtra::Airborne; }
 	if (KickTime>0.f) { P.Extra |= EyePoseExtra::Kicking; }
-	P.Move = (uint8)((bDiving ? 5 : (bSlamLeap ? 6 : (bGrapple ? 4 : FactionMove))) | (bDualGuns ? 16 : 0));
+	P.Move = (uint8)((bGrapple ? 4 : FactionMove) | (bDualGuns ? 16 : 0));
 	if (bGrapple) { P.Hook = GrapplePt; }
 	P.Flags = F;
 	P.Lost = LostLimbs;
@@ -268,7 +268,6 @@ void AEyeSurvivor::SendPose(float Dt)
 	}
 	P.Faction = Faction;
 	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
-	P.Class = (uint8)FMath::Clamp(Class, 0, 254);
 	P.Visor = (uint8)EyeMarks::Pack(FMath::Clamp(Visor, 0, 15), Mark);
 	P.Style = Style;
 	EyeSquad::Fill(this, P);   // la squadra e il richiamo
@@ -326,7 +325,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	Health = Pose.Health;
 	LostLimbs = Pose.Lost;
 	// (Claude di Simo) anche vestito, classe e visore: se cambiano (o arrivano dopo) il corpo si rifa'
-	const int32 Look = Pose.Faction | (Pose.Outfit << 8) | (Pose.Class << 16) | (Pose.Visor << 24);
+	const int32 Look = Pose.Faction | (Pose.Outfit << 8) | (Pose.Visor << 24);
 	if (Pose.Faction != Faction || Look != SelfBodyLook || Pose.Style != SelfBodyStyle)
 	{
 		// ha scelto un'altra fazione (o la posa e' arrivata dopo): il corpo si rifa'
@@ -334,7 +333,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 		SelfBodyLook = Look;
 		SelfBodyStyle = Pose.Style;
 		Avatar.Destroy();
-		Avatar.Build(this, RootComponent, Faction, Pose.Outfit == 255 ? -1 : (int32)Pose.Outfit, Pose.Class == 255 ? -1 : (int32)Pose.Class, Pose.Visor, Pose.Style);
+		Avatar.Build(this, RootComponent, Faction, Pose.Outfit == 255 ? -1 : (int32)Pose.Outfit, Pose.Visor, Pose.Style);
 	}
 	Yaw = Pose.Yaw;
 	Pitch = Pose.Pitch;
@@ -449,6 +448,8 @@ void AEyeSurvivor::TickRemote(float Dt)
 	}
 	bDualGuns = A.bDual;
 	if (Mv == 5) { A.bKick = true; }
+	if (Mv == 8) { A.bHidden = true; }
+	DrawFnordFlight(Dt, Mv == 8 && !bDead, Mv == 7, New, FRotator(0.f, PoseYaw, 0.f).Quaternion(), A.LocalVelocity.IsNearlyZero() ? FVector::ZeroVector : FRotator(0.f, PoseYaw, 0.f).RotateVector(A.LocalVelocity), false);
 	Avatar.Tick(Dt, A);
 	if (AEyeTerraFX* MFX = AEyeTerraFX::Get(this))
 	{
@@ -459,7 +460,6 @@ void AEyeSurvivor::TickRemote(float Dt)
 			WebLine(Avatar.GetHead() - FVector(0, 0, 35.f), Hook, 1.f, Dt);
 		}
 		else if (Mv == 5 && FMath::FRand() < Dt * 30.f) { MFX->Smoke(New + FVector(0, 0, 90.f), 1, 26.f, FLinearColor(0.16f, 0.12f, 0.12f), 0.7f, 10.f); }
-		if (RemoteMove == 5 && Mv != 5 && Mv != 6 && !A.bAir) { SlamFx(New, 0.8f); }
 	}
 	RemoteMove = Mv;
 	Avatar.SetHoles(Pose.Holes, FTransform(FRotator(0.f, PoseYaw, 0.f), GetActorLocation()));
@@ -1149,7 +1149,6 @@ bool AEyeSurvivor::PodToGround()
 			Teleport(FVector(Q.X, Q.Y, (H + 1) * EyeTerra::VoxelSize + 6000.0));
 			SetView(Yaw, -35.f);
 			bPodFall = true;
-			bDiving = false;
 			return true;
 		}
 	}
@@ -1660,7 +1659,8 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
-	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della classe e' passata da V a P
+	if (Press(EKeys::U)) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
+	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della fazione e' passata da V a P
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
 	In.bFactionKey = Press(EKeys::J) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
@@ -1742,6 +1742,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	// (Manu) LA RUOTA DEL GENERALE (Bloc Maiusc, Terra/EyeGeneral.cpp): il mouse sceglie l'ordine
 	if (AEyeWar::IsGeneralWheelOpen(this)) { In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; }
 	if (AEyeWar::IsGeneralAiming(this)) { In.bFire = In.bFirePressed = In.bAim = false; }   // (Manu) il clic sceglie il punto dell'ordine
+	if (bSwarm) { In.bFire = In.bFirePressed = In.bAim = In.bKick = In.bGrenade = In.bPower = In.bBuild = In.bReload = false; }   // uno sciame non ha mani
 	In.bCallShip = Press(EKeys::K) && !bRiding;
 	In.bShipEditor = Press(EKeys::N) && !bRiding && !bShipEditing;
 	// l'editor della nave: il mouse mette e toglie blocchi, la rotella sceglie il pezzo
@@ -1930,8 +1931,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	float Speed = (bCrouched ? 330.f : (bSprinting ? 960.f : 600.f)) * EyeOutfits::Get(Outfit).Speed;
 	if (bInWater) { Speed *= 0.55f; }
 	if (AimAlpha > 0.5f) { Speed *= 0.7f; }
-	// la classe: il MAX e' lento (ma con la CARICA corre il doppio), l'assalto leggero svelto
-	Speed *= EyeClass::Get(Class).Speed * ((Class == EyeClass::Max && AbilityTime > 0.f) ? 2.4f : 1.f);
+	Speed *= 1.1f;   // il passo che aveva l'assalto leggero, ora di tutti
 
 	if (bSliding)
 	{
@@ -1971,7 +1971,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	if (!bLocked && JumpBuffer > 0.f && CoyoteTime > 0.f && !bCrouched)
 	{
 		// (Claude di Simo) IL SALTO DELLA FAZIONE: i Seguaci saltano lungo, gli Fnord saltano alto come ragni
-		Vel.Z = bInWater ? 420.f : (Faction == 2 ? 860.f : (Faction == 0 ? 1080.f : 610.f));   // (Claude di Manu) i Seguaci saltano altissimo (6 m)
+		Vel.Z = bInWater ? 420.f : (Faction == 2 ? 860.f : 610.f);   // (Claude di Simo) via il super salto dei Seguaci: hanno lo zaino a razzo
 		if (Faction == 0 && !bInWater && In.Move.X > 0.1f) { Vel += Fwd * 520.f; }
 		JumpBuffer = 0.f;
 		CoyoteTime = 0.f;
@@ -2000,8 +2000,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		const float Under = WaterLevel * VoxelSize + EyePlanetRules::Tide(this, PlanetAtWorld(Feet.X)) - Feet.Z;
 		Vel.Z = Under < 150.f ? FMath::Max(Vel.Z, 560.f) : FMath::Min(FMath::Max(Vel.Z, 0.f) + 1500.f * Dt, 340.f);
 	}
-	// ASSALTO LEGGERO: il jetpack (tieni SPAZIO in aria)
-	if (Class == EyeClass::LightAssault && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
+	// SEGUACI: il jetpack (tieni SPAZIO in aria)
+	if (Faction == 0 && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
 	{
 		Vel.Z = FMath::Min(Vel.Z + (Gravity + 1100.f) * Dt, 650.f);
 		JetFuel = FMath::Max(0.f, JetFuel - Dt / 2.6f);
@@ -2014,10 +2014,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	{
 		JetFuel = FMath::Min(1.f, JetFuel + Dt / 3.f);
 	}
-	// (Claude di Simo) IL MOVIMENTO DELLA FAZIONE (il jetpack dell'assalto leggero ha la precedenza finche' ha carburante)
+	// (Claude di Simo) IL MOVIMENTO DELLA FAZIONE (il jetpack dei Seguaci ha la precedenza finche' ha carburante)
 	FactionMove = 0;
 	// (Claude di Manu) solo mentre lo si usa davvero (in aria con SPAZIO): prima spegneva sempre l'arrampicata dei Fnord d'assalto
-	const bool bJetOn = Class == EyeClass::LightAssault && JetFuel > 0.f && !bGround && In.bJump && CoyoteTime <= 0.f;
+	const bool bJetOn = Faction == 0 && JetFuel > 0.f && !bGround && In.bJump && CoyoteTime <= 0.f;
 	if (!bLocked && !bInWater && !bJetOn)
 	{
 		if (Faction == 0 && !bGround && In.bJump && CoyoteTime <= 0.f && Vel.Z < -120.f)
@@ -2070,7 +2070,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	}
 	FallSpeed = Vel.Z;
 
-	const FVector Half(Radius, Radius, Height);
+	const FVector Half(bSwarm ? 24.f : Radius, bSwarm ? 24.f : Radius, bSwarm ? 62.f : Height);   // (Claude di Simo) lo sciame passa dai buchi di un blocco
 	FEyeMoveResult R;
 	R.bGround = bGround;
 	if (bShipFrame) { Vel = ShipQ.UnrotateVector(Vel); }
@@ -2136,12 +2136,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 			Footstep(FMath::Clamp(Impact / 1200.f, 0.3f, 1.f));
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("land"), Feet, FMath::Clamp(Impact / 1400.f, 0.2f, 1.f), 1.f, 2000.f); }
 		}
-		if (bDiving)
-		{
-			// (Claude di Manu) il cratere della picchiata: scava, butta giu' chi c'e' intorno; tu no
-			SlamLand(Feet);
-		}
-		else if (Impact > 1500.f && !bGodMode && !bInWater && Time > GrappleSafe)
+		if (Impact > 1500.f && !bGodMode && !bInWater && Time > GrappleSafe)
 		{
 			FPointDamageEvent Ev;
 			Ev.Damage = (Impact - 1500.f) * 0.09f;
@@ -2155,7 +2150,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	if (bGrapple) { GrappleVel = Vel; }   // il muro o il soffitto hanno fermato il dondolio
 	// (Claude di Manu) CADUTO DA UNA NAVE IN CIELO: dopo una decina di metri la capsula di salvataggio ti porta a terra vivo (prima ci si schiantava)
 	if (bWasOnDeck) { DeckLeft = Time; }
-	else if (!bDead && !bPodFall && !bDiving && !bSlamLeap && !bGrapple && !R.bGround && Vel.Z < -1500.f && Time - DeckLeft < 6.f)
+	else if (!bDead && !bPodFall && !bGrapple && !R.bGround && Vel.Z < -1500.f && Time - DeckLeft < 6.f)
 	{
 		const int32 H = W->GetGen().Sample(FMath::FloorToInt(Feet.X / EyeTerra::VoxelSize), FMath::FloorToInt(Feet.Y / EyeTerra::VoxelSize)).Height;
 		if (Feet.Z - H * EyeTerra::VoxelSize > 9000.0)
@@ -2268,7 +2263,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	}
 	// (Manu) il ragno Fnord e' basso: la visuale sta appena sopra la sua testa
 	const bool bLowSpider = GetFaction() == EyeFaction::Fnord;
-	const float TargetEye = bDead ? 25.f : (bSliding ? (bLowSpider ? 60.f : 80.f) : (bCrouched ? (bLowSpider ? 78.f : 100.f) : (bLowSpider ? 108.f : 158.f)));
+	const float TargetEye = bDead ? 25.f : bSwarm ? 45.f : (bSliding ? (bLowSpider ? 60.f : 80.f) : (bCrouched ? (bLowSpider ? 78.f : 100.f) : (bLowSpider ? 108.f : 158.f)));
 	EyeHeight = FMath::FInterpTo(EyeHeight, TargetEye, Dt, bDead ? 3.f : 12.f);
 	StepSmooth = FMath::FInterpTo(StepSmooth, 0.f, Dt, 14.f);
 	// molla dell'atterraggio
@@ -2464,7 +2459,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying())
 	{
 		// (Edward) solo chi guida: chi cammina dentro vede la nave ferma intorno a se', senza deformazioni
-		if (bRiding) { TargetFov = HB->IsHyper() ? FMath::Max(116.f, TargetFov + HB->GetFovKick() * 0.5f) : TargetFov + HB->GetFovKick() * 0.5f; }
+		if (bRiding) { TargetFov += HB->GetFovKick() * 0.5f; }
 	}
 	// (Claude di Simo) in cabina la vista e' piu' larga: si vede il cruscotto e tutto il cielo davanti
 	if (bCockpitCam) { TargetFov = FMath::Max(TargetFov, 104.f); }
@@ -2554,11 +2549,11 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		SelfBodyRoot->RegisterComponent();
 		AddInstanceComponent(SelfBodyRoot);
 	}
-	const int32 Look = Faction | (Outfit << 8) | (Class << 16) | (EyeMarks::Pack(Visor, Mark) << 24);
+	const int32 Look = Faction | (Outfit << 8) | (EyeMarks::Pack(Visor, Mark) << 24);
 	if (!bSelfBodyBuilt || Look != SelfBodyLook || Style != SelfBodyStyle)
 	{
 		Avatar.Destroy();
-		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, Class, EyeMarks::Pack(Visor, Mark), Style);
+		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, EyeMarks::Pack(Visor, Mark), Style);
 		SelfBodyStyle = Style;
 		bSelfBodyBuilt = true;
 		SelfBodyLook = Look;
@@ -2599,6 +2594,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		Q = ShipTiltAt(this,F)*FRotator(0.f, Yaw, 0.f).Quaternion();
 		A.Pitch = Pitch;
 		A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
+		A.bHidden = bSwarm;
 		A.bAir = !MoveState.bGround;
 		A.Lost = LostLimbs;
 		A.LocalVelocity = Q.UnrotateVector(Vel);
@@ -3102,16 +3098,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	SwitchTimer = FMath::Max(0.f, SwitchTimer - Dt);
 	HitMarker = FMath::Max(0.f, HitMarker - Dt);
 	CurrentSpread = FMath::FInterpTo(CurrentSpread, 1.f, Dt, 4.f);
-	// (Claude di Manu) FEDELI: LE DUE ARMI (J): la seconda fluttua a sinistra, si spara il doppio, ma non si mira
-	if (In.bFactionKey && Faction == 1 && !bDead)
-	{
-		bDualGuns = !bDualGuns;
-		UE_LOG(LogTemp, Display, TEXT("EyeMossa: due armi %d"), bDualGuns ? 1 : 0);
-		if (UEyeSfx* DS = UEyeSfx::Get(this)) { DS->Play2D(TEXT("reload"), 0.6f, bDualGuns ? 1.15f : 0.9f); }
-		if (bDualGuns) { SwitchTimer = FMath::Max(SwitchTimer, 0.3f); DualShot = 0; }
-		ShowMessage(bDualGuns ? TEXT("DUE ARMI: IL DOPPIO DEI COLPI, MA NON PUOI MIRARE (J PER TORNARE A UNA)") : TEXT("UN'ARMA SOLA: SI MIRA DI NUOVO"), 3.f);
-	}
-	if (Faction != 1) { bDualGuns = false; }
+	bDualGuns = false;   // (Claude di Simo) le due armi dei Fedeli le ha tolte Simo
 	AimAlpha = FMath::FInterpTo(AimAlpha, (In.bAim && !bDualGuns && !bSprinting && ReloadTimer <= 0.f && !bDead) ? 1.f : 0.f, Dt, 14.f);
 	FlashTime -= Dt;
 	if (FlashTime <= 0.f) { MuzzleLight->SetIntensity(0.f); }
@@ -3361,8 +3348,13 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	if (G.bMelee)
 	{
 		const EyeMotion::Attack Arc(SwingTime, SwingStyle);
-		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(Arc.Pitch()+Presa(0),Arc.Side(),Arc.Roll()+Presa(1)));
-		Off+=FVector(Arc.Ahead(),Arc.Right(),Arc.Up());
+		// (Claude di Simo) il piccone che scava: il giro e' piu' largo, la punta si pianta e la strappi via con uno scossone
+		const float Big = Digs() ? 1.32f : 1.f;
+		const float Stuck = Digs() && SwingHold > 0.f ? 1.f : 0.f;
+		const float Rip = Digs() ? EyeMotion::Gesture((0.24f - SwingTime) / 0.2f, 0.35f) : 0.f;
+		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(Arc.Pitch()*Big+Presa(0)+Stuck*FMath::FRandRange(-3.f,3.f)+Rip*9.f,Arc.Side()*Big,Arc.Roll()*Big+Presa(1)+Stuck*FMath::FRandRange(-4.f,4.f)));
+		Off+=FVector(Arc.Ahead()*Big-Rip*5.f,Arc.Right()*Big,Arc.Up()*Big+Rip*2.f);
+		Rot.Roll+=Rip*(SwingStyle==1?7.f:-7.f);
 	}
 	if (SwitchTimer > 0.f)
 	{
@@ -3482,7 +3474,6 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	}
 	// (Edward) L'HANGAR: mentre personalizzi la nave nessuno ti fa male
 	if (bShipEditing) { return 0.f; }
-	if (bPoundShield && DamageCauser == this) { return 0.f; }   // (Claude di Manu) il proprio cratere non fa male
 	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (cadute si')
 	if (DamageCauser && DamageCauser != this && (IsSafeFromEnemies() || EyeFrontline::InOwnCamp(this))) { return 0.f; }
 	if (DamageCauser && DamageCauser != this && AEyeWingShip::PilotedBy(this)) { return 0.f; }   // (Claude di Simo) in navetta i nemici non ti fanno niente: si esplora in pace
@@ -3503,10 +3494,13 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
+	if (bSwarm)   // (Claude di Simo) lo sciame: i proiettili passano in mezzo, fuoco ed esplosioni lo disperdono
+	{
+		if (Event.IsOfType(FPointDamageEvent::ClassID)) { Damage *= 0.2f; }
+		else if (Damage > 15.f) { EndSwarm(TEXT("disperso")); SwarmFuel = FMath::Min(SwarmFuel, 0.15f); }
+	}
 	Damage *= 0.25f;   // FACILE: un quarto dei danni (Claude di Simo: era 0,35)
 	if (ShieldTime > 0.f) { GainPowerXP(EyeItems::P_Shield, Damage * 0.1f); Damage *= GetPowerRank(EyeItems::P_Shield) >= MaxPowerRank ? 0.f : 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
-	// la classe (il MAX regge il doppio e mezzo), lo SCUDO dell'assalto pesante
-	Damage *= EyeClass::Get(Class).Armor * ((Class == EyeClass::Heavy && AbilityTime > 0.f) ? 0.33f : 1.f);
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
 	bool bHeadShot = false;
 	if (Event.IsOfType(FPointDamageEvent::ClassID))
@@ -3746,14 +3740,23 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			}
 		}
 		else if (MS == 9 && MT > 39.f) { Probe(TEXT("Seguace")); In.bJump = In.bJumpPressed = true; GroundAt = GetActorLocation().Z; MS = 10; }
-		else if (MS == 10 && MT > 39.55f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: salto del Seguace, %.0f cm su"), GetActorLocation().Z - GroundAt); In.bFactionKey = true; MS = 11; SlamCD = 0.f; }
-		else if (MS == 11 && !bSlamLeap && !bDiving && MoveState.bGround && MT > 39.8f) { Shot(TEXT("EyeMossa_4_cratere")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: atterrato, vita %.0f"), Health); MS = 12; }
+		else if (MS == 10 && MT > 39.55f) { UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: salto del Seguace, %.0f cm su"), GetActorLocation().Z - GroundAt); In.bFactionKey = true; MS = 11; }
+		else if (MS == 11 && MoveState.bGround && MT > 39.8f) { Shot(TEXT("EyeMossa_4_cratere")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: atterrato, vita %.0f"), Health); MS = 12; }
 		else if (MS == 12 && MT > 42.f) { TF = 2; ApplyFactionLook(2); bThirdPerson = true; Yaw += 150.f; Pitch = -12.f; MS = 13; }
 		else if (MS == 13 && MT > 45.f) { Shot(TEXT("EyeMossa_5_terza_persona")); UE_LOG(LogTemp, Display, TEXT("EyeMossaTest: terza persona %d, corpo %d"), bThirdShown ? 1 : 0, (SelfBodyRoot && SelfBodyRoot->IsVisible()) ? 1 : 0); MS = 14; }
 		else if (MS == 14 && MT > 46.f) { bThirdPerson = false; TF = -1; if (UEyeSessions* RS = const_cast<UEyeSessions*>(UEyeSessions::Get(this)); RS && OrigF >= 0) { RS->SetFaction(OrigF); } FGenericPlatformMisc::RequestExit(false); MS = 15; }
 	}
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeLiveFront::Tick(this, Dt); EyeMates::Tick(this, Dt); }   // (Claude di Simo) i compagni con un nome
+	if (IsLocallyControlled() && !bRemote)   // (Claude di Simo) la vela e lo sciame come li vedi tu
+	{
+		static const bool bFnTest = FParse::Param(FCommandLine::Get(), TEXT("EyeVoloFnord"));
+		if (bFnTest) { FnordFlightTest(Dt); }
+		DigTest(Dt);
+		const bool bWas = SwarmOpen > 0.5f;
+		DrawFnordFlight(Dt, bSwarm && !bDead, bSail && !bDead, GetActorLocation(), FRotator(0.f, Yaw, 0.f).Quaternion(), Vel, !bThirdShown);
+		if (bWas != (SwarmOpen > 0.5f)) { RefreshViewModel(); }
+	}
 	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiTest"));
 	if (bGunTest && IsLocallyControlled()) { GunFeelTest(Dt); }
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
@@ -4243,7 +4246,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing;   // senza braccio destro l'arma e' caduta
+	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing && !bSwarm;   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
