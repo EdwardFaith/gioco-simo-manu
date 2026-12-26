@@ -2705,3 +2705,4 @@ File nuovo: Terra/EyeRoles.cpp (metodi di AEyeTerraEnemy, SoldierRole replicato)
 - CECCHINO: si vedono il luccichio (tutti) e il filo del mirino (solo chi ospita).
 - Il nome e il punto debole si leggono solo guardando il soldato; la prima volta lo spiega la radio.
 - Prova: -nomenu -EyeRuoliTest
+- Fluidita (-EyePeso, vecchia e nuova versione misurate una dopo l altra): uguali. Arrivo 81 e 79, fermo 122 e 127, corsa 114 e 112, volo 95 e 93.
