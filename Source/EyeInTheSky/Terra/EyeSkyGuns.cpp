@@ -19,6 +19,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeWingShip.h"
 #include "Space/EyeSpacePirates.h"
@@ -146,6 +147,17 @@ void AEyeSkyWar::UpdateSalvos(float Dt)
 // GLI ANGELI CADUTI (Manu: "quando cadono devono lasciare il buco e non sparire"): i caccia dei Fedeli. Quello che cade torna in
 // battaglia da un hangar dopo qualche secondo, quindi a terra resta una COPIA dei suoi pezzi (quelli che aveva ancora), piantata nel cratere.
 // ---------------------------------------------------------------------------
+/** Suolo da non bucare: la base di casa (gia' zona sicura per i nemici) e dove sta posata la nave di qualcuno. bShip: proprio addosso a una nave. */
+bool EyeSkyCalmGround(const UObject* Ctx, const FVector& P, bool& bShip)
+{
+	bShip = false;
+	TArray<AEyeTerraBase*> Ships;
+	AEyeTerraBase::All(Ctx, Ships);
+	for (const AEyeTerraBase* B : Ships) { bShip |= B && !B->IsFlying() && FVector::Dist2D(B->GetShipCenter(), P) < 5000.f; }
+	const AEyeTerraDirector* Dir = AEyeTerraDirector::Get(Ctx);
+	return bShip || (Dir && Dir->IsSafeZone(P, 1200.f));
+}
+
 void AEyeSkyWar::LayWreck(FEyeFighter& F)
 {
 	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
@@ -216,7 +228,8 @@ void AEyeSkyWar::BlowWreck(FSkyWreck& W, bool bHost)
 		FX->Smoke(C, 8, 1500.f, FLinearColor(0.05f, 0.045f, 0.04f), 10.f, 220.f);
 	}
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
-	if (World && bHost && World->IsGeneratedAt(C)) { World->Detonate(C, 480.f, 160.f, nullptr); }
+	bool bShip = false;
+	if (World && bHost && World->IsGeneratedAt(C) && !EyeSkyCalmGround(this, C, bShip)) { World->Detonate(C, 480.f, 160.f, nullptr); }
 	else if (World) { World->DetonateFX(C, 480.f); }
 }
 
@@ -260,10 +273,15 @@ void AEyeSkyWar::UpdateWrecks(float Dt)
 		// il cratere, appena li' il mondo c'e' (subito se sei vicino, quando ci arrivi se e' caduto lontano); chi e' in rete lo riceve da chi ospita
 		if (W.bDug || !World || World->IsSuspended() || !World->IsGeneratedAt(W.At) || (bClient && W.T < 1.5f)) { continue; }
 		W.bDug = true;
+		// a casa e sulle navi posate niente crateri: addosso a una nave il relitto scoppia, altrove resta appoggiato
+		bool bShip = false;
+		const bool bCalm = EyeSkyCalmGround(this, W.At, bShip);
+		if (bCalm) { UE_LOG(LogTemp, Display, TEXT("EyeAngeli: caduto a casa a %s, nessun buco%s"), *W.At.ToCompactString(), bShip ? TEXT(" (sulla nave: scoppia)") : TEXT("")); }
+		if (bShip) { BlowWreck(W, false); continue; }
 		FVector Ground = W.At;
 		Ground.Z = World->GroundZ(W.At);
 		const float R = W.Size * 0.6f;
-		if (!bClient) { World->Carve(Ground + FVector(0.f, 0.f, R * 0.4f), R, true, 60); }
+		if (!bClient && !bCalm) { World->Carve(Ground + FVector(0.f, 0.f, R * 0.4f), R, true, 60); }
 		FIntVector V;
 		FVector Hit, N;
 		float D = 0.f;
@@ -273,7 +291,7 @@ void AEyeSkyWar::UpdateWrecks(float Dt)
 		W.Root->AddWorldOffset(Move);
 		W.At += Move;
 		// dove lo scafo e le ali toccano il mondo, il mondo si rompe: niente ali infilate nei palazzi
-		if (const UEyeBlockMesh* M = bClient ? nullptr : EyeBlocks::MeshOf(W.Root))
+		if (const UEyeBlockMesh* M = bClient || bCalm ? nullptr : EyeBlocks::MeshOf(W.Root))
 		{
 			TSet<FIntVector> Seen;
 			const FTransform T = M->GetComponentTransform();

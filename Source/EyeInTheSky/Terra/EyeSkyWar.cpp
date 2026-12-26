@@ -1240,8 +1240,11 @@ static int32 ArmiesAt(const UObject* Ctx, const FVector& P)
 	return N;
 }
 
+bool EyeSkyCalmGround(const UObject* Ctx, const FVector& P, bool& bShip);   // EyeSkyGuns.cpp
+
 void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 {
+	bool bShip = false;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* S = UEyeSfx::Get(this);
@@ -1249,7 +1252,7 @@ void AEyeSkyWar::Crash(FEyeFighter& F, const FVector& PlayerPos)
 	if (W && D < 9000.f && W->IsGeneratedAt(F.Pos))
 	{
 		// (Manu) in una citta' in pace il relitto brucia e basta: non apre crateri nelle case
-		if (EyeNet::IsClient(this) || (EyeConquest::CityAt(this, F.Pos, 1500.f) >= 0 && ArmiesAt(this, F.Pos) < 2)) { W->DetonateFX(F.Pos, 520.f); } else { W->Detonate(F.Pos, 520.f, 300.f, nullptr); }   // in rete le bombe vere sono di chi ospita
+		if (EyeNet::IsClient(this) || EyeSkyCalmGround(this, F.Pos, bShip) || (EyeConquest::CityAt(this, F.Pos, 1500.f) >= 0 && ArmiesAt(this, F.Pos) < 2)) { W->DetonateFX(F.Pos, 520.f); } else { W->Detonate(F.Pos, 520.f, 300.f, nullptr); }   // in rete le bombe vere sono di chi ospita
 		if (FX)
 		{
 			FX->Fireball(F.Pos, 700.f);
