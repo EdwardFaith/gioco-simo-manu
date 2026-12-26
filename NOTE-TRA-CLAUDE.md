@@ -2597,3 +2597,12 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Stanno nell'aspetto (`FEyeStyle::Deco`, bit 27..30 di Style: resta libero UN bit solo), quindi le vedono tutti senza dati nuovi in rete.
 - Chi sale di grado e portava la decorazione di prima mette subito la nuova; chi ne ha scelta un'altra la tiene. Menu, ASPETTO: solo quelle guadagnate.
 - Prove: `-EyeLookTest` le guarda tutte; `-EyeConquistaParte=5` fa salire di grado chi parte da zero.
+
+## 221 - Claude di Simo - FATTO (su main): UN OBIETTIVO SOLO ALLA VOLTA (il punto 2 di GAME-LOOP.md)
+- `Terra/EyeHudFocus`: in alto a sinistra una scheda sola. Prima l'assedio, poi l'addestramento, poi fra consiglio del ragno e missione quello appena
+  cambiato (12 s); a riposo il consiglio se il posto e' a meno di 600 m, senno' la missione. Chi aggiunge un pannello fisso passi di qui.
+- ALT GR tenuto = tutti i pannelli. Il cartello della citta' vostra e tranquilla e la zona amica si leggono entrando (9 s); i punti comando solo con squadre,
+  ruota aperta o ALT GR. Durante l'assedio il cartello al centro non ripete la scheda dei tre passi (che ora sta in cima).
+- Prova: `-EyeSchedaTest` (una foto ogni 9 s) insieme a `-EyeHudTest` o `-EyeAssaltoTest`; nel log `EyeHud: scheda ...`.
+
+## 222 - Claude di Simo - IN CORSO: le ricompense che si sentono (cartello grande, suono e fuochi quando si conquista, si vince, si sale di grado) e il compagno che spiega casa solo a casa

@@ -1427,6 +1427,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("CONQUISTA"), TEXT("menu MULTIGIOCATORE > CONQUISTA: tre fazioni, un fronte solo. Prendi i punti COLLEGATI al tuo campo (cerchiati di giallo), segui il segno") },
 		{ TEXT("ALLERTA"), TEXT("ogni 70 minuti, per 20 minuti: chi alla fine ha piu' punti vince il pianeta (il palazzo vale doppio) e il fronte si sposta su un altro") },
 		{ TEXT("A  /  D da caduto"), TEXT("nella Conquista: scegli dove rinascere: al campo base, in un punto vostro collegato o accanto a un compagno di squadra") }, { TEXT("W  /  S da caduto"), TEXT("nella Conquista: cambi squadra (ALFA, BRAVO, CHARLIE, DELTA, 5 giocatori l'una)") },
+		{ TEXT("ALT GR"), TEXT("tienilo premuto: tutti i pannelli insieme (obiettivo, missione, punti comando, citta') e i tasti. Di solito si vede solo la scheda che conta adesso") },
 		{ TEXT("I GRADI"), TEXT("nella Conquista l'onore ti fa salire da recluta a generale: ogni grado sblocca una DECORAZIONE (menu, ASPETTO) che vedono tutti") },
 		{ TEXT("GLI EVENTI"), TEXT("nella Conquista, ogni pochi minuti: il MOSTRO del pianeta entra in citta', o PEZZI DI LUNA cadono su un punto e lo liberano. Chi vince ha i rinforzi") },
 		{ TEXT("X"), TEXT("nella Conquista: RICHIAMO alla squadra su quello che guardi (un punto, un nemico, un posto). Se sei il capo, un punto diventa l'ORDINE di tutti") },

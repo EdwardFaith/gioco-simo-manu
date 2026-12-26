@@ -11,6 +11,7 @@
 #include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -1074,7 +1075,22 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 
 	// L'obiettivo del ragno (in alto a sinistra)
 	const bool bFrontline = EyeFrontline::On(this);   // (Claude di Simo) nella Conquista un obiettivo solo, il suo
-	if (Bot && !Bot->GetObjective().IsEmpty() && !bMenu && !bFrontline)
+	// (Claude di Simo) UNA scheda sola (Terra/EyeHudFocus.h); con ALT GR tutte e due
+	FString MTitle, MLine;
+	float MProg = -1.f;
+	bool bCardBot = false, bCardMis = false;
+	if (!bMenu && !bFrontline)
+	{
+		const bool bMis = EyeMissions::GetPanel(MTitle, MLine, MProg);
+		FVector To;
+		FString ToLabel;
+		const bool bNearGoal = Bot && Bot->GetWaypoint(To, ToLabel) && FVector::DistSquared2D(To, P->GetActorLocation()) < FMath::Square(60000.f);
+		const EyeHudFocus::ECard Card = EyeHudFocus::Pick(Bot ? Bot->GetObjective() : FString(), bNearGoal, bMis, EyeMissions::InTraining(), EyeMissions::IsLive(), MLine);
+		const bool bAll = EyeHudFocus::ShowAll(PlayerOwner) && Card != EyeHudFocus::Siege;
+		bCardBot = Bot && !Bot->GetObjective().IsEmpty() && (bAll || Card == EyeHudFocus::Spider);
+		bCardMis = bMis && (bAll || Card == EyeHudFocus::Mission || Card == EyeHudFocus::Training);
+	}
+	if (bCardBot)
 	{
 		const FString& Obj = Bot->GetObjective();
 		const float X = 30.f * U, Y = 24.f * U;
@@ -1088,12 +1104,9 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 
 	// L'inizio guidato e le missioni della fazione (sotto l'obiettivo del ragno)
 	{
-		FString MTitle, MLine;
-		float MProg = -1.f;
-		if (!bMenu && !bFrontline && EyeMissions::GetPanel(MTitle, MLine, MProg))
+		if (bCardMis)
 		{
-			const bool bBot = Bot && !Bot->GetObjective().IsEmpty();
-			const float X = 30.f * U, Y = (bBot ? 94.f : 24.f) * U;
+			const float X = 30.f * U, Y = (bCardBot ? 94.f : 24.f) * U;
 			const float W = FMath::Max(300.f * U, TextWidth(MLine, 0.55f * U) + 30.f * U);
 			const FLinearColor CM(0.95f, 0.75f, 0.25f);
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
@@ -2602,8 +2615,8 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 			DrawRect(CamC, X + DX, Y + DY, Lg, Th);
 			DrawRect(CamC, (c % 2) ? X - Th : X, (c / 2) ? Y - Lg : Y, Th, Lg);
 		}
-		if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 20.f * U, 14.f * U, 14.f * U); }
-		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), bWingCam ? TEXT("CAM NAVETTA") : Base->GetShipCamName()), M + 42.f * U, M + 12.f * U, CamC, 0.8f * U, false);
+		if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 66.f * U, 14.f * U, 14.f * U); }
+		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), bWingCam ? TEXT("CAM NAVETTA") : Base->GetShipCamName()), M + 42.f * U, M + 58.f * U, CamC, 0.8f * U, false);
 	}
 	const float R = 140.f * U;
 	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;

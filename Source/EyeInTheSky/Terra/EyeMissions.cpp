@@ -204,6 +204,9 @@ namespace EyeMissions
 		}
 	}
 
+	bool InTraining() { return S.bInit && S.Tut < T_Done; }
+	bool IsLive() { return S.bInit && S.Tut >= T_Done && S.Pause <= 0.f && S.Goal >= 0; }
+
 	bool GetPanel(FString& OutTitle, FString& OutLine, float& OutProgress)
 	{
 		if (!S.bInit)
