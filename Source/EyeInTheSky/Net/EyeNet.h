@@ -119,6 +119,9 @@ public:
 	const FEyeNetShip* FindShip(int32 PlayerId) const { return Ships.FindByPredicate([PlayerId](const FEyeNetShip& S) { return S.Owner == PlayerId; }); }
 	void SetShip(const FEyeNetShip& S);
 	void SetDesign(int32 PlayerId, const TArray<FEyeNetShipEdit>& Pieces);
+	/** (Claude di Manu) i blocchi che mancano alle navi in volo: li dice il padrone, tutti vedono gli stessi buchi. */
+	UPROPERTY(Replicated) TArray<FEyeNetShipHoles> Holes;
+	void SetHoles(const FEyeNetShipHoles& H);
 	/** Sul server: un giocatore e' uscito, le sue navi con lui. */
 	void ForgetPlayer(int32 PlayerId);
 	/** Le navi personali dei giocatori (una per giocatore). */

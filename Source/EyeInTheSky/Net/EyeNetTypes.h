@@ -198,6 +198,17 @@ struct FEyeNetShip
 	UPROPERTY() int8 Space = -1;
 };
 
+/** (Claude di Manu) I BUCHI nella nave-casa di un giocatore mentre vola: un bit per ogni blocco del progetto (1 = manca). */
+USTRUCT()
+struct FEyeNetShipHoles
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Owner = -1;
+	UPROPERTY() uint8 Seq = 0;
+	UPROPERTY() TArray<uint8> Bits;
+};
+
 /** (Claude di Manu) I pezzi messi con l'editor nella nave-casa di un giocatore. */
 USTRUCT()
 struct FEyeNetShipDesign

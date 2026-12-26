@@ -146,9 +146,9 @@ static void FleetTest(AEyeTerraBase* Mine, float Dt)
 	case 16: if (Step(59.f)) { if (bCl && Other) { if (AEyeWingShip* Wg = AEyeWingShip::PilotedBy(Me)) { Wg->DebugStandUp(Me); } FVector C; FRotator R; if (Other->GetShipCabin(C, R)) { Me->Teleport(Other->FlyPoint(C)); } } } break;
 	case 17: if (Step(65.f)) { FVector Of; Log(TEXT("6 a bordo dell'altro")); UE_LOG(LogTemp, Display, TEXT("EyeFlotta %s 6 a bordo: %d, qui conta la nave di %d"), Who, Other && Other->IsAboard(Me->GetActorLocation(), Of) ? 1 : 0, AEyeTerraBase::Get(Me)->GetShipOwnerId()); } break;
 	case 18: if (Step(66.f)) { Shot(TEXT("6_a_bordo")); } break;
-	case 19: if (Step(67.f)) { if (bCl && Other) { Other->HitCopy(Other->GetShipCenter() + FVector(0.f, 0.f, 300.f), 300.f); } } break;
+	case 19: if (Step(67.f)) { if (bCl && Other) { for (int32 q = 0; q < 45; ++q) { Other->HitCopy(Other->GetShipCenter() + FVector((q % 5 - 2) * 250.f, 0.f, 300.f), 200.f); } } } break;
 	case 20: if (Step(70.f)) { Log(TEXT("7 colpita la nave di chi ospita")); } break;
-	case 21: if (Step(74.f)) { FGenericPlatformMisc::RequestExit(false); } break;
+	case 21: if (Step(92.f)) { FGenericPlatformMisc::RequestExit(false); } break;
 	default: break;
 	}
 }
@@ -207,6 +207,20 @@ bool AEyeTerraBase::LocalAboard() const
 	return bFlying && Me && !AEyeWingShip::PilotedBy(Me) && IsAboard(Me->GetActorLocation(), Off);
 }
 
+void AEyeTerraBase::RefreshHere(const AEyeSurvivor* Me)
+{
+	if (!Me || Me != EyeNet::LocalSurvivor(Me) || !EyeNet::IsNet(Me)) { return; }
+	FVector Off;
+	AEyeTerraBase* Here = nullptr;
+	for (const TWeakObjectPtr<AEyeTerraBase>& B : Fleet(Me->GetWorld()))
+	{
+		if (!B.IsValid() || !B->bFlying || !B->IsAboard(Me->GetActorLocation(), Off)) { continue; }
+		if (B->IsMine()) { Here = nullptr; break; }
+		Here = B.Get();
+	}
+	GHereShip = Here;
+}
+
 bool AEyeTerraBase::InParked(const FVector& P, float Margin) const
 {
 	FVector A, B;
@@ -241,6 +255,8 @@ void AEyeTerraBase::UpdateFleet(float Dt)
 	else if (LocalAboard() || (bSeated && Rider.IsValid())) { ShipSpace = AEyeTerraSpace::FreePlanet(this); }
 	// posata lo dice ogni tanto (chi entra dopo la trova); in volo lo fa il volo, dieci volte al secondo
 	if ((NetBeat -= Dt) <= 0.f) { NetBeat = 1.5f; if (ShipStage >= ShipFlyStage) { SendNetShip(0.f, true); } }
+
+	SyncHoles(Dt);
 
 	TArray<AEyeTerraBase*> List;
 	All(this, List);
@@ -337,7 +353,8 @@ void AEyeTerraBase::TickCopy(float Dt)
 		RebuildShipExpected();
 	}
 	if (!bFlying && !S->bFlying && !bNetStamped) { StampCopy(true); }
-	if (!bFlying && S->bFlying) { ApplyNetShip(*S); bNetStamped = false; }
+	if (!bFlying && S->bFlying) { ApplyNetShip(*S); bNetStamped = false; HoleSeq = 0; HoleClock = 0.f; }
+	SyncHoles(Dt);
 	bSeated = false;   // il pilota si vede dal suo corpo (AEyeSurvivor::TickRemote)
 	UpdateLaunch(Dt);
 	UpdateMountModels(Dt);
@@ -345,8 +362,67 @@ void AEyeTerraBase::TickCopy(float Dt)
 	UpdateCockpit(Dt);
 }
 
+void AEyeTerraBase::SyncHoles(float Dt)
+{
+	if (!bFlying || !ShipMesh || (HoleClock -= Dt) > 0.f) { return; }
+	static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeFlottaTest"));
+	const int32 N = ShipExpected.Num();
+	if (HoleOrder.Num() != N)
+	{
+		// lo stesso ordine su tutti i computer
+		ShipExpected.GenerateKeyArray(HoleOrder);
+		HoleOrder.Sort([](const FIntVector& A, const FIntVector& B) { return A.X != B.X ? A.X < B.X : (A.Y != B.Y ? A.Y < B.Y : A.Z < B.Z); });
+		HoleSum = -1;
+	}
+	if (N == 0) { return; }
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS) { return; }
+	if (IsMine())
+	{
+		HoleClock = 0.5f;
+		const int32 Sum = ShipCells.Num() * 7919 + FlightLost.Num();
+		if (Sum != HoleSum) { HoleSum = Sum; HoleAgain = 3; ++HoleSeq; }   // tre volte: se un pacchetto si perde ne arriva un altro
+		if (HoleAgain == 0) { return; }
+		--HoleAgain;
+		FEyeNetShipHoles H;
+		H.Owner = EyeNet::LocalPlayerId(this);
+		H.Seq = HoleSeq;
+		H.Bits.SetNumZeroed((N + 7) / 8);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FIntVector& K = HoleOrder[i];
+			if (!ShipCells.Contains(ShipToWorld(K.X, K.Y, K.Z))) { H.Bits[i >> 3] |= (uint8)(1 << (i & 7)); }
+		}
+		if (bSay) { UE_LOG(LogTemp, Display, TEXT("EyeBuchi mando %d: la mia ne ha %d"), H.Seq, ShipCells.Num()); }
+		if (!EyeNet::IsClient(this)) { NS->SetHoles(H); }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_ShipHoles(H); }
+		return;
+	}
+	HoleClock = 0.25f;
+	const FEyeNetShipHoles* H = NS->Holes.FindByPredicate([this](const FEyeNetShipHoles& O) { return O.Owner == NetOwner; });
+	if (!H || H->Bits.Num() != (N + 7) / 8) { return; }
+	// si ricontrolla anche se non e' cambiato niente: un colpo mio puo' aver tolto qui blocchi che dal padrone ci sono ancora
+	int32 Changed = 0;
+	for (int32 i = 0; i < N; ++i)
+	{
+		const FIntVector& K = HoleOrder[i];
+		const FIntVector V = ShipToWorld(K.X, K.Y, K.Z);
+		const bool bGone = (H->Bits[i >> 3] & (1 << (i & 7))) != 0;
+		if (bGone == !ShipCells.Contains(V)) { continue; }
+		if (H->Seq == HoleSeq && bGone == false && FlightLost.Contains(V) && HoleAgain < 6) { continue; }   // il mio colpo e' appena partito: aspetto la risposta
+		if (bGone) { ShipCells.Remove(V); } else { ShipCells.Add(V, ShipExpected.FindRef(K)); FlightLost.Remove(V); }
+		if (EngineKeys.Contains(V)) { EngineNow += bGone ? -1 : 1; }
+		++Changed;
+	}
+	HoleAgain = H->Seq == HoleSeq ? (uint8)FMath::Min(HoleAgain + 1, 6) : 0;
+	if (bSay && HoleSeq != H->Seq) { UE_LOG(LogTemp, Display, TEXT("EyeBuchi ricevo %d: la copia ne ha %d"), H->Seq, ShipCells.Num()); }
+	HoleSeq = H->Seq;
+	if (Changed > 0 && BlastRemesh < 0.f) { BlastRemesh = 0.05f; }
+}
+
 void AEyeTerraBase::HitCopy(const FVector& At, float Radius)
 {
+	HoleAgain = 0;
 	if (!bFlying) { return; }
 	const FVector Local = FlyLocal(At);
 	BlastShip(At, Radius);
@@ -377,6 +453,6 @@ void AEyeTerraBase::DebugNetCheck(FString& Out) const
 	int32 Solid = 0;
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!bFlying && W) { for (const TPair<FIntVector, uint8>& E : ShipExpected) { Solid += W->IsSolid(ShipToWorld(E.Key.X, E.Key.Y, E.Key.Z)) ? 1 : 0; } }
-	Out += FString::Printf(TEXT(" [nave di %d%s: %s, centro %s, blocchi %d/%d, modelli %d]"), GetShipOwnerId(), IsMine() ? TEXT(" (MIA)") : TEXT(""), bFlying ? TEXT("in volo") : TEXT("posata"),
-		*GetShipCenter().ToCompactString(), bFlying ? ShipCells.Num() : Solid, ShipExpected.Num(), LookParts.Num());
+	Out += FString::Printf(TEXT(" [nave di %d%s: %s, centro %s, blocchi %d/%d, modelli %d, scudo %.0f, vita %.0f]"), GetShipOwnerId(), IsMine() ? TEXT(" (MIA)") : TEXT(""), bFlying ? TEXT("in volo") : TEXT("posata"),
+		*GetShipCenter().ToCompactString(), bFlying ? ShipCells.Num() : Solid, ShipExpected.Num(), LookParts.Num(), ShipShield, (float)ShipHull);
 }

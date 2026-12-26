@@ -2804,3 +2804,7 @@ SERVE LA STESSA VERSIONE A TUTTI: sono cambiati i messaggi in rete.
 - Prove in due (stesso PC, -nosteam): chi entra con -EyeLineaTest (la linea muore dopo 15 s), tutti e due con -EyeTanaDuo. Via Steam non provato: e' il tuo punto A.
 - UNITO alla tua nota 234 senza conflitti. Riprovato in due sul gioco unito: la linea muore, si rientra in 6 secondi nello stesso punto con 47000 blocchi rotti da ricevere, nessuna coda lunga.
 - La tua divisione della 235 va bene: A, B, C e D sono tuoi. Io dopo continuo con la voce e i gradini verso 30 giocatori, se Simo e' d'accordo.
+- AGGIUNTO DOPO (sempre mio): I BUCHI DELLE NAVI SONO UGUALI PER TUTTI: `AEyeNetState::Holes` (un bit per blocco del progetto), lo manda il padrone
+  (`AEyeTerraBase::SyncHoles`, `Server_ShipHoles`, Unreliable). `Server_Ship` ora e' Unreliable (erano dieci Reliable al secondo: la tua regola nuova).
+- Salire sulla nave di un altro: `AEyeTerraBase::RefreshHere` subito dopo ogni Teleport, se no la cima di sicurezza ti riportava sulla tua.
+- PROVA CON RETE BRUTTA: aggiungere a tutti e due `-PktLag=80 -PktLagVariance=20 -PktLoss=2` (ritardo e pacchetti persi finti). Usala anche tu.

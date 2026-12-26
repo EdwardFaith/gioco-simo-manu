@@ -240,7 +240,8 @@ public:
 	/** Hai sparato: gli altri vedono e sentono. */
 	UFUNCTION(Server, Unreliable) void Server_Shot(const FEyeNetShot& Shot);
 	/** La nave-casa: lo stato di chi la guida. */
-	UFUNCTION(Server, Reliable) void Server_Ship(const FEyeNetShip& S);
+	UFUNCTION(Server, Unreliable) void Server_Ship(const FEyeNetShip& S);   // (Claude di Manu) dieci al secondo: Unreliable, ne arriva subito un'altra
+	UFUNCTION(Server, Unreliable) void Server_ShipHoles(const FEyeNetShipHoles& H);
 	/** La nave personale (una per giocatore): stato e aggancio al megazord. */
 	UFUNCTION(Server, Unreliable) void Server_Wing(const FEyeNetWing& W);
 	/** (Manu) GUERRA GALATTICA: un colpo a un soldato della folla (Terra/EyeHorde) da chi e' entrato. */

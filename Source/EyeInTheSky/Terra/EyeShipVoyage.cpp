@@ -169,6 +169,7 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 // ----------------------------------------------------------------------
 void AEyeTerraBase::UpdateFlightRepair(float Dt)
 {
+	if (!IsMine()) { return; }   // (Claude di Manu) le navi degli altri le ripara il loro ragno: qui arriva dalla rete (SyncHoles)
 	if (FlightLost.Num() == 0 || bWrecking || ShipHull <= 0.f)
 	{
 		FlightFixAcc = 0.f;

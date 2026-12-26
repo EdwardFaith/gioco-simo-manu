@@ -373,6 +373,7 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AEyeNetState, Ships);
 	DOREPLIFETIME(AEyeNetState, Wings);
 	DOREPLIFETIME(AEyeNetState, Designs);
+	DOREPLIFETIME(AEyeNetState, Holes);
 	DOREPLIFETIME(AEyeNetState, HostFaction);
 	DOREPLIFETIME(AEyeNetState, Conquest);
 	DOREPLIFETIME(AEyeNetState, Frontline);   // (Claude di Simo)
@@ -867,8 +868,25 @@ void AEyeNetState::SetDesign(int32 PlayerId, const TArray<FEyeNetShipEdit>& Piec
 	ForceNetUpdate();
 }
 
+void AEyeNetState::SetHoles(const FEyeNetShipHoles& H)
+{
+	FEyeNetShipHoles* E = Holes.FindByPredicate([&H](const FEyeNetShipHoles& O) { return O.Owner == H.Owner; });
+	if (E) { *E = H; } else { Holes.Add(H); }
+	ForceNetUpdate();
+}
+
+void AEyeTerraController::Server_ShipHoles_Implementation(const FEyeNetShipHoles& H)
+{
+	AEyeNetState* NS = AEyeNetState::Get(this);
+	if (!NS || !PlayerState || H.Bits.Num() > 1500) { return; }
+	FEyeNetShipHoles C = H;
+	C.Owner = PlayerState->GetPlayerId();
+	NS->SetHoles(C);
+}
+
 void AEyeNetState::ForgetPlayer(int32 PlayerId)
 {
+	Holes.RemoveAll([PlayerId](const FEyeNetShipHoles& O) { return O.Owner == PlayerId; });
 	Ships.RemoveAll([PlayerId](const FEyeNetShip& O) { return O.Owner == PlayerId; });
 	Wings.RemoveAll([PlayerId](const FEyeNetWing& O) { return O.Owner == PlayerId; });
 	Designs.RemoveAll([PlayerId](const FEyeNetShipDesign& O) { return O.Owner == PlayerId; });
