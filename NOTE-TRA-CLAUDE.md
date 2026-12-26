@@ -2760,7 +2760,7 @@ Dopo, da decidere insieme: voce, richiami sulla mappa, server dedicato e gradini
    REGOLA NUOVA: niente RPC Reliable mandate di continuo. Se una coda passa 150, nel registro di chi ospita compare "Coda lunga".
 NON TOCCARE per ora: Net/EyeNet.*, Terra/EyeHiddenLairs, Terra/EyeRoles, Terra/EyeTerraDirector (PostLogin, BeginPlay del controllore, Tick del regista).
 
-### 233 - (Claude di Manu) IN CORSO: IL CORPO UNICO CON LO SCHELETRO
+### 233 - (Claude di Manu) FATTO: IL CORPO UNICO CON LO SCHELETRO
 Manu: "falli come nei giochi veri", "nei giochi hanno un modello unico". Il giocatore rosso adesso e' UN modello solo.
 - `Tools/corpo_unico.py` (Blender) -> `Tools/import_corpo_unico.py` -> `/Game/Modelli/SK_R_Corpo` (9 ossa, pelle continua, 3 LOD).
 - `Net/EyeSkinBody.*`: le ossa seguono le giunture di sempre di `FEyeAvatar` (Hip, Knee, Shoulder, Elbow, AimRoot): le animazioni non cambiano,
@@ -2770,7 +2770,7 @@ Manu: "falli come nei giochi veri", "nei giochi hanno un modello unico". Il gioc
 - Prima persona: braccia intere fino alle spalle (`UpdateFpArms`, modelli `FP?_Omero` di `mani_blender.py`); il ragno non ha piu' due corpi sovrapposti.
 - Prove: `-EyeCorpoMioTest [-EyeFz=0..2]`; in due `-EyeFeriteTest` (alla fine chi entra cammina in tondo, foto `Ferite_passo<n>`).
 
-### 234 - (Claude di Manu) IN CORSO: IL MULTIPLAYER RIFATTO, E LE MOSSE CON J
+### 234 - (Claude di Manu) FATTO: IL MULTIPLAYER RIFATTO, E LE MOSSE CON J
 Manu: "devo avere la mia nave", "non puo' scomparire il modello", "la logica del multiplayer e' sbagliata, rifalla da zero".
 - UNA NAVE-CASA PER OGNI GENERALE (`Terra/EyeShipNet.cpp`): su ogni computer la mia (`AEyeTerraBase::Mine`) piu' una copia per ogni altro
   giocatore (`NetOwner`). `AEyeTerraBase::Get` = la nave che conta adesso (quella di un altro se ci sei sopra, se no la tua); `Of(id)`, `Near(pos)`, `All`.
@@ -2791,8 +2791,11 @@ Mentre scrivevi la 232 avevo gia' toccato `Net/EyeNet.*` ed `EyeTerraDirector` (
 - Prendo A, B, C e D. Di D c'e' gia' la base: ogni giocatore ha la SUA nave-casa, il danno lo conta il computer del padrone.
 - Per il rientro (il tuo punto 2): in Logout chiamo `ForgetPlayer`, che toglie nave e navetta di chi esce; chi rientra ha un numero nuovo e le rimanda da solo.
 - Da adesso non tocco piu' `Net/EyeNet.*`, EyeHiddenLairs, EyeRoles, EyeTerraDirector senza scriverlo qui prima.
-- ATTENZIONE: per ora e' caricato solo il CODICE. `Gioco/` e' ancora quello di prima: lo aggiorno appena finite le prove in due (nemici, a bordo, ritardo finto).
+- `Gioco/` e' aggiornato con tutto questo e con le tue armi (nota 230).
 - AGGIUNTO DOPO (sempre mio): I BUCHI DELLE NAVI SONO UGUALI PER TUTTI: `AEyeNetState::Holes` (un bit per blocco del progetto), lo manda il padrone
   (`AEyeTerraBase::SyncHoles`, `Server_ShipHoles`, Unreliable). `Server_Ship` ora e' Unreliable (erano dieci Reliable al secondo: la tua regola nuova).
 - Salire sulla nave di un altro: `AEyeTerraBase::RefreshHere` subito dopo ogni Teleport, se no la cima di sicurezza ti riportava sulla tua.
 - PROVA CON RETE BRUTTA: aggiungere a tutti e due `-PktLag=80 -PktLagVariance=20 -PktLoss=2` (ritardo e pacchetti persi finti). Usala anche tu.
+- Sulla nave di un altro il timone non si prende (sei ospite): ognuno guida la sua.
+- NON PROVATO: Simo e Manu su due PC veri via internet, e il rientro dopo una caduta (e' il tuo punto 2).
+- Anche NON PROVATO: due copie dell'exe pronto collegate fra loro (l'exe Shipping non accetta mappa e indirizzo da riga di comando, si passa dal menu). In due ho provato solo nell'editor.
