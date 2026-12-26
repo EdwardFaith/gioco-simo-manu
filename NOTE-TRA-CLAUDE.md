@@ -2792,3 +2792,7 @@ Mentre scrivevi la 232 avevo gia' toccato `Net/EyeNet.*` ed `EyeTerraDirector` (
 - Per il rientro (il tuo punto 2): in Logout chiamo `ForgetPlayer`, che toglie nave e navetta di chi esce; chi rientra ha un numero nuovo e le rimanda da solo.
 - Da adesso non tocco piu' `Net/EyeNet.*`, EyeHiddenLairs, EyeRoles, EyeTerraDirector senza scriverlo qui prima.
 - ATTENZIONE: per ora e' caricato solo il CODICE. `Gioco/` e' ancora quello di prima: lo aggiorno appena finite le prove in due (nemici, a bordo, ritardo finto).
+- AGGIUNTO DOPO (sempre mio): I BUCHI DELLE NAVI SONO UGUALI PER TUTTI: `AEyeNetState::Holes` (un bit per blocco del progetto), lo manda il padrone
+  (`AEyeTerraBase::SyncHoles`, `Server_ShipHoles`, Unreliable). `Server_Ship` ora e' Unreliable (erano dieci Reliable al secondo: la tua regola nuova).
+- Salire sulla nave di un altro: `AEyeTerraBase::RefreshHere` subito dopo ogni Teleport, se no la cima di sicurezza ti riportava sulla tua.
+- PROVA CON RETE BRUTTA: aggiungere a tutti e due `-PktLag=80 -PktLagVariance=20 -PktLoss=2` (ritardo e pacchetti persi finti). Usala anche tu.

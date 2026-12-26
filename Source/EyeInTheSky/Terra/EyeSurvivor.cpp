@@ -1164,6 +1164,7 @@ void AEyeSurvivor::Teleport(const FVector& Feet)
 	{
 		W->Focus = Feet;
 	}
+	AEyeTerraBase::RefreshHere(this);
 }
 
 void AEyeSurvivor::SetDriving(AEyeVehicle* V)

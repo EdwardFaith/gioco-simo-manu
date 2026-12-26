@@ -774,6 +774,7 @@ void AEyeTerraBase::ShipDeckBlocks(TArray<FEyeShipVox>& Out) const
 void AEyeTerraBase::RebuildShipExpected()
 {
 	ShipExpected.Reset();
+	HoleOrder.Reset();
 	TArray<FEyeShipVox> L;
 	for (int32 s = 0; s < ShipStage; ++s)
 	{

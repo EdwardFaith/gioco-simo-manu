@@ -95,6 +95,12 @@ public:
 	void BuildPadShip(const FIntVector& Center);
 	/** Un colpo di questo computer sulla nave di un altro: il buco si vede subito, il danno lo conta lui. */
 	void HitCopy(const FVector& At, float Radius);
+	/** I buchi in volo: il padrone li manda, le copie li ricevono. */
+	void SyncHoles(float Dt);
+	TArray<FIntVector> HoleOrder;
+	float HoleClock = 0.f;
+	int32 HoleSum = -1;
+	uint8 HoleSeq = 0, HoleAgain = 0;
 	/** Una nave-casa contro l'altra: spinge fuori la sfera dalla scatola dello scafo. */
 	bool PushHull(FVector& Center, float Radius) const;
 	/** P e' dentro o addosso alla nave posata? */
@@ -333,6 +339,10 @@ private:
 	mutable FIntVector ParkKey = FIntVector::ZeroValue;
 	mutable int32 ParkN = -1;
 	bool LocalAboard() const;
+public:
+	/** (Claude di Manu) su che nave sono adesso: subito, senza aspettare il prossimo fotogramma (dopo un teletrasporto o scesi dalla navetta). */
+	static void RefreshHere(const AEyeSurvivor* Me);
+private:
 	void UpdateFleet(float Dt);
 	void TickCopy(float Dt);
 	void StampCopy(bool bOn);
