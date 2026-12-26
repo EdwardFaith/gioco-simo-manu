@@ -106,7 +106,7 @@ void AEyeSurvivor::HolesTest(float Dt)
 	if ((Tell += Dt) > 2.f)
 	{
 		Tell = 0.f;
-		UE_LOG(LogTemp, Display, TEXT("EyeFerite %s: miei buchi %d, buchi dell'altro %d (vita %.0f)"), HasAuthority() ? TEXT("OSPITE") : TEXT("CLIENTE"), Holes.Num(), O ? O->Pose.Holes.Num() : -1, Health);
+		UE_LOG(LogTemp, Display, TEXT("EyeFerite %s: miei buchi %d, buchi dell'altro %d (vita %.0f), aspetto mio %08X, dell'altro %08X"), HasAuthority() ? TEXT("OSPITE") : TEXT("CLIENTE"), Holes.Num(), O ? O->Pose.Holes.Num() : -1, Health, Style, O ? O->Pose.Style : 0u);
 	}
 	if (!HasAuthority())
 	{

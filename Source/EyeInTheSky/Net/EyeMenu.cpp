@@ -793,10 +793,10 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		}
 		else if (St == 2)
 		{
-			static const uint8 L[6][12] = {   // testa spalle schiena vestito segno visore corpo disegno finitura colori
-				{ 1, 1, 1, 3, 3, 3, 2, 0, 0, 0, 0, 0 }, { 3, 3, 2, 1, 1, 1, 0, 1, 2, 9, 12, 8 },
-				{ 5, 2, 4, 4, 1, 0, 0, 0, 3, 0, 0, 0 }, { 4, 3, 1, 2, 2, 2, 3, 4, 0, 10, 14, 11 },
-				{ 4, 1, 3, 1, 3, 3, 2, 5, 2, 2, 14, 6 }, { 5, 2, 2, 4, 1, 2, 0, 6, 1, 12, 14, 1 } };
+			static const uint8 L[6][13] = {   // testa spalle schiena vestito segno visore corpo disegno finitura colori
+				{ 1, 1, 1, 3, 3, 3, 2, 0, 0, 0, 0, 0, 3 }, { 0, 0, 0, 1, 1, 1, 0, 1, 2, 9, 12, 8, 8 },
+				{ 5, 2, 0, 4, 1, 0, 0, 0, 3, 0, 0, 0, 6 }, { 0, 0, 1, 2, 2, 2, 3, 4, 0, 10, 14, 11, 8 },
+				{ 4, 1, 0, 0, 3, 3, 2, 5, 2, 2, 14, 6, 5 }, { 5, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 8 } };
 			if (LT < 0.f || Shots >= 12) { if (Shots >= 12 && LT > 1.f) { St = 3; } }
 			else if (LT < 100.f) { for (int32 r = 0; r < LookRows; ++r) { LookSet(r, L[Shots / 2][r]); } SetSetting(TEXT("Class"), Shots / 2); SetFac(Shots / 4); if (Shots % 2) { SetPreviewSpin(Owner->GetWorld(), 180.f); } LT = 200.f; }
 			else if (LT > 202.5f)
@@ -1082,7 +1082,7 @@ void SEyeMenu::AddNewGameSetup()
 // ----------------------------------------------------------------------
 namespace
 {
-	enum { L_Head, L_Shoulder, L_Back, L_Dress, L_Mark, L_Visor, L_Build, L_Pattern, L_Finish, L_ColorA, L_ColorB, L_Glow, L_Num };
+	enum { L_Head, L_Shoulder, L_Back, L_Dress, L_Mark, L_Visor, L_Build, L_Pattern, L_Finish, L_ColorA, L_ColorB, L_Glow, L_Deco, L_Num };
 	int32 StylePart(int32 Row)
 	{
 		switch (Row)
@@ -1096,6 +1096,7 @@ namespace
 		case L_ColorA: return FEyeStyle::ColorA;
 		case L_ColorB: return FEyeStyle::ColorB;
 		case L_Glow: return FEyeStyle::Glow;
+		case L_Deco: return FEyeStyle::Deco;
 		default: return -1;
 		}
 	}
@@ -1104,13 +1105,16 @@ namespace
 int32 SEyeMenu::LookCount(int32 Row)
 {
 	const int32 P = StylePart(Row);
+	// le decorazioni: solo quelle dei gradi gia' presi (la prova le guarda tutte)
+	static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("EyeLookTest"));
+	if (Row == L_Deco && !bAll) { return EyeFrontline::Rank() + 1; }
 	return P >= 0 ? FEyeStyle::Count(P) : (Row == L_Dress ? EyeOutfits::Num : (Row == L_Mark ? EyeMarks::Num : EyeVisors::Num));
 }
 
 int32 SEyeMenu::LookGet(int32 Row)
 {
 	const int32 P = StylePart(Row);
-	if (P >= 0) { return FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[P]; }
+	if (P >= 0) { return FMath::Min<int32>(FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[P], LookCount(Row) - 1); }
 	const int32 V = Row == L_Dress ? GetSetting(TEXT("Outfit"), 0) : (Row == L_Mark ? GetSetting(TEXT("Mark"), 0) : GetSetting(TEXT("Visor"), 2));
 	return FMath::Clamp(V, 0, LookCount(Row) - 1);
 }
@@ -1167,7 +1171,9 @@ void SEyeMenu::AddLook()
 	TSharedRef<SHorizontalBox> Top = SNew(SHorizontalBox);
 	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkRnd", "A CASO"), [this]()
 	{
-		SetSetting(TEXT("Style"), (int32)FEyeStyle::Random().Pack());
+		FEyeStyle Rnd = FEyeStyle::Random();
+		Rnd.V[FEyeStyle::Deco] = (uint8)LookGet(L_Deco);   // la decorazione resta quella scelta
+		SetSetting(TEXT("Style"), (int32)Rnd.Pack());
 		SetSetting(TEXT("Outfit"), FMath::RandRange(0, EyeOutfits::Num - 1));
 		SetSetting(TEXT("Mark"), FMath::RandRange(0, EyeMarks::Num - 1));
 		SetSetting(TEXT("Visor"), FMath::RandRange(1, EyeVisors::Num - 1));   // mai senza: serve per guidare
@@ -1181,8 +1187,9 @@ void SEyeMenu::AddLook()
 	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkSpin", "GIRA"), [this]() { SetPreviewSpin(Owner.IsValid() ? Owner->GetWorld() : nullptr, 60.f); }, 100.f)];
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Top];
 
-	for (int32 R = 0; R < L_ColorA; ++R)
+	for (int32 k = 0; k <= L_ColorA; ++k)
 	{
+		const int32 R = k == L_ColorA ? (int32)L_Deco : k;
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
 		[
 			SNew(SHorizontalBox)
@@ -1201,11 +1208,21 @@ void SEyeMenu::AddLook()
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 	[
+		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
+		.Text_Lambda([]()
+		{
+			const int32 Rk = EyeFrontline::Rank();
+			return FText::FromString(Rk >= 8 ? FString(TEXT("SEI GENERALE: HAI TUTTE LE DECORAZIONI.")) : FString::Printf(TEXT("SEI %s, %d ONORE. LA PROSSIMA DECORAZIONE, %s, A %d ONORE (SI GUADAGNA NELLA CONQUISTA)."),
+				EyeFrontline::RankName(), EyeFrontline::Honor(), FEyeStyle::Name(FEyeStyle::Deco, Rk + 1, 0), EyeFrontline::RankAt(Rk + 1)));
+		})
+	];
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+	[
 		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(FLinearColor(1.f, 0.45f, 0.3f))
 		.Visibility_Lambda([]() { return GetSetting(TEXT("Visor"), 2) == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 		.Text(LOCTEXT("LkNoVisor", "SENZA VISORE NON PUOI GUIDARE LE NAVI."))
 	];
-	for (int32 R = L_ColorA; R < L_Num; ++R)
+	for (int32 R = L_ColorA; R < L_Deco; ++R)
 	{
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 		for (int32 c = 0; c < LookCount(R); ++c)
@@ -1410,6 +1427,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("CONQUISTA"), TEXT("menu MULTIGIOCATORE > CONQUISTA: tre fazioni, un fronte solo. Prendi i punti COLLEGATI al tuo campo (cerchiati di giallo), segui il segno") },
 		{ TEXT("ALLERTA"), TEXT("ogni 70 minuti, per 20 minuti: chi alla fine ha piu' punti vince il pianeta (il palazzo vale doppio) e il fronte si sposta su un altro") },
 		{ TEXT("A  /  D da caduto"), TEXT("nella Conquista: scegli dove rinascere: al campo base, in un punto vostro collegato o accanto a un compagno di squadra") }, { TEXT("W  /  S da caduto"), TEXT("nella Conquista: cambi squadra (ALFA, BRAVO, CHARLIE, DELTA, 5 giocatori l'una)") },
+		{ TEXT("I GRADI"), TEXT("nella Conquista l'onore ti fa salire da recluta a generale: ogni grado sblocca una DECORAZIONE (menu, ASPETTO) che vedono tutti") },
 		{ TEXT("GLI EVENTI"), TEXT("nella Conquista, ogni pochi minuti: il MOSTRO del pianeta entra in citta', o PEZZI DI LUNA cadono su un punto e lo liberano. Chi vince ha i rinforzi") },
 		{ TEXT("X"), TEXT("nella Conquista: RICHIAMO alla squadra su quello che guardi (un punto, un nemico, un posto). Se sei il capo, un punto diventa l'ORDINE di tutti") },
 		{ TEXT("tieni X"), TEXT("nella Conquista: CON ME, i soldati del gioco vicini ti seguono; poi un tocco di X li manda dove guardi") },

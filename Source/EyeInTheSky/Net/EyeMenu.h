@@ -49,7 +49,7 @@ private:
 	/** (Claude di Simo) L'ASPETTO: una riga per parte (frecce avanti e indietro), le caselle dei colori, A CASO, DI SERIE, GIRA. */
 	void AddLook();
 	/** Le righe si possono scorrere anche dalle prove. */
-	static constexpr int32 LookRows = 12;
+	static constexpr int32 LookRows = 13;
 	static int32 LookCount(int32 Row);
 	static int32 LookGet(int32 Row);
 	static void LookSet(int32 Row, int32 Value);

@@ -7,8 +7,8 @@
 
 namespace
 {
-	const uint8 Bits[FEyeStyle::Num] = { 3, 2, 3, 3, 2, 2, 4, 4, 4 };
-	const uint8 Counts[FEyeStyle::Num] = { 6, 4, 5, 8, 4, 4, 16, 16, 16 };
+	const uint8 Bits[FEyeStyle::Num] = { 3, 2, 3, 3, 2, 2, 4, 4, 4, 4 };
+	const uint8 Counts[FEyeStyle::Num] = { 6, 4, 5, 8, 4, 4, 16, 16, 16, 9 };
 	struct FTint { const TCHAR* Name; uint32 Hex; };
 	const FTint Tints[16] = {
 		{ TEXT("DI SERIE"), 0x000000 }, { TEXT("ROSSO SANGUE"), 0xc01818 }, { TEXT("ARANCIO"), 0xe8661a }, { TEXT("ORO"), 0xe0a42a },
@@ -34,7 +34,7 @@ FEyeStyle FEyeStyle::Unpack(uint32 P)
 FEyeStyle FEyeStyle::Random()
 {
 	FEyeStyle S;
-	for (int32 i = 0; i < Num; ++i) { S.V[i] = (uint8)FMath::RandRange(0, Counts[i] - 1); }
+	for (int32 i = 0; i < Deco; ++i) { S.V[i] = (uint8)FMath::RandRange(0, Counts[i] - 1); }
 	return S;
 }
 
@@ -42,7 +42,7 @@ int32 FEyeStyle::Count(int32 Part) { return Counts[FMath::Clamp(Part, 0, Num - 1
 
 const TCHAR* FEyeStyle::Title(int32 Part)
 {
-	static const TCHAR* T[Num] = { TEXT("TESTA"), TEXT("SPALLE"), TEXT("SCHIENA"), TEXT("DISEGNO"), TEXT("FINITURA"), TEXT("CORPORATURA"), TEXT("COLORE PRINCIPALE"), TEXT("COLORE SECONDARIO"), TEXT("COLORE DELLE LUCI") };
+	static const TCHAR* T[Num] = { TEXT("TESTA"), TEXT("SPALLE"), TEXT("SCHIENA"), TEXT("DISEGNO"), TEXT("FINITURA"), TEXT("CORPORATURA"), TEXT("COLORE PRINCIPALE"), TEXT("COLORE SECONDARIO"), TEXT("COLORE DELLE LUCI"), TEXT("DECORAZIONE") };
 	return T[FMath::Clamp(Part, 0, Num - 1)];
 }
 
@@ -62,8 +62,10 @@ const TCHAR* FEyeStyle::Name(int32 Part, int32 Choice, int32 Faction)
 	static const TCHAR* D[8] = { TEXT("TINTA UNITA"), TEXT("STRISCE"), TEXT("MIMETICA"), TEXT("NIDO D'APE"), TEXT("VENE ACCESE"), TEXT("SCAGLIE"), TEXT("CIRCUITI ACCESI"), TEXT("SFUMATURA") };
 	static const TCHAR* N[4] = { TEXT("DI SERIE"), TEXT("OPACA"), TEXT("LACCATA"), TEXT("CROMATA") };
 	static const TCHAR* K[4] = { TEXT("NORMALE"), TEXT("SNELLO"), TEXT("MASSICCIO"), TEXT("ALTO") };
+	static const TCHAR* G[9] = { TEXT("NESSUNA"), TEXT("GALLONE"), TEXT("GALLONI E MEDAGLIA"), TEXT("GALLONI D'ORO"), TEXT("CORDONI D'ORO"), TEXT("SPALLINE CON LE FRANGE"), TEXT("ALTA UNIFORME"), TEXT("RAGGIERA DI LAME"), TEXT("CORONA DEL GENERALE") };
 	switch (Part)
 	{
+	case Deco: return G[C];
 	case Head: return H[F][C];
 	case Pauldron: return P[F][C];
 	case Back: return B[C];

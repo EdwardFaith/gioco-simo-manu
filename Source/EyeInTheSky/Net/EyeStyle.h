@@ -10,12 +10,12 @@ class UStaticMeshComponent;
 
 struct FEyeStyle
 {
-	enum EPart : uint8 { Head, Pauldron, Back, Pattern, Finish, Build, ColorA, ColorB, Glow, Num };
-	uint8 V[Num] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	enum EPart : uint8 { Head, Pauldron, Back, Pattern, Finish, Build, ColorA, ColorB, Glow, Deco, Num };
+	uint8 V[Num] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 	uint32 Pack() const;
 	static FEyeStyle Unpack(uint32 P);
-	/** Una scelta a caso per ogni parte. */
+	/** Una scelta a caso per ogni parte (la decorazione del grado resta 0: si guadagna nella Conquista, EyeFrontline::Rank). */
 	static FEyeStyle Random();
 	/** Quante scelte ha una parte (la 0 e' "di serie"). */
 	static int32 Count(int32 Part);

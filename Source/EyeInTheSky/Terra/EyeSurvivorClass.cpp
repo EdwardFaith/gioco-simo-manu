@@ -151,7 +151,7 @@ void AEyeSurvivor::ApplyStartChoices()
 	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
 	{ int32 Mk = 0; GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni); Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1); }   // (Claude di Simo) il segno della fazione
 	{ int32 St = 0; GConfig->GetInt(Section, TEXT("Style"), St, GGameUserSettingsIni); Style = (uint32)St; }
-	FParse::Value(FCommandLine::Get(), TEXT("EyeStyle="), Style);   // prove: un aspetto deciso da riga di comando
+	if (FString Cmd; FParse::Value(FCommandLine::Get(), TEXT("EyeStyle="), Cmd)) { Style = (uint32)FCString::Strtoui64(*Cmd, nullptr, 10); }   // prove: un aspetto deciso da riga di comando
 	const bool bTestRun = FParse::Param(FCommandLine::Get(), TEXT("nomenu")) || bScripted;
 	if (Ed != 0 && !bTestRun && !bStartEditorDone) { StartEditorTimer = 3.f; }
 }

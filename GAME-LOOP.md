@@ -48,7 +48,8 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 - Da caduti si sceglie dove rinascere (A e D). Onore e grado: solo un titolo.
 - Squadre da 5 (Terra/EyeSquad.*): richiamo con X, ordine del capo, rinascita accanto a un compagno, CON ME ai soldati del gioco.
 - Eventi ogni 7 minuti: il mostro del pianeta in citta', o pezzi di luna che liberano un punto. Chi vince ha i rinforzi.
-- MANCANO: voce, colori e aspetto da sbloccare, server dedicato e i gradini fino a 60.
+- I gradi: l'onore porta da recluta a generale, e ogni grado sblocca una decorazione che vedono tutti (solo estetica).
+- MANCANO: voce, server dedicato e i gradini fino a 60.
 
 ## Cosa serve per arrivare a 60
 - Un server dedicato (un computer che ospita e basta). La versione di Unreal installata dal launcher di Epic non lo sa costruire: serve quella compilata dai sorgenti.

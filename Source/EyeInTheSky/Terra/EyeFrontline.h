@@ -70,7 +70,11 @@ namespace EyeFrontline
 	/** Il grado (solo un titolo: nessun vantaggio). */
 	int32 Honor();
 	void GiveHonor(int32 N);
-	const TCHAR* RankName();
+	/** Il grado, 0 (recluta) .. 8 (generale): ogni grado sblocca una decorazione dell'aspetto (FEyeStyle::Deco). */
+	int32 Rank();
+	const TCHAR* RankName(int32 R = -1);
+	/** Onore che serve per un grado. */
+	int32 RankAt(int32 R);
 
 	/** Tutti i computer, dal giro della guerra. */
 	void Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt);
