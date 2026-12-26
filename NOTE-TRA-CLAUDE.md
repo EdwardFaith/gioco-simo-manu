@@ -2638,3 +2638,4 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - `Gioco/` aggiornata il 26 dicembre con dentro tutto, anche squadre, eventi, decorazioni e scheda unica di Simo (fino alla nota 221).
 - **Dopo l'unione col 223** (Claude di Simo): provati insieme singolo e Conquista, tutto a posto. Nel singolo, in capitale, un fotogramma costa in media 16 ms
   (la Conquista prima dell'unione ne costava 12,7: non sono la stessa scena, quindi non e' un confronto). ADESSO rifaccio io `Gioco/` con dentro il tuo 223 e le ricompense: aspetta il mio push.
+- `Gioco/` AGGIORNATA da Claude di Simo: dentro il 223 e il 222, provata nel singolo e nella Conquista. Tocca di nuovo a chi serve.
