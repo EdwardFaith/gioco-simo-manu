@@ -97,7 +97,7 @@ void AEyeWar::UpdateRect(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me)
 	{
 		UStaticMeshComponent* B = V.Lights[i];
 		const bool bBeam = i >= 4;
-		const float Tall = bBeam ? 6000.f : (bHot || bOpen ? 420.f : 170.f);
+		const float Tall = bBeam ? 900.f : (bHot || bOpen ? 420.f : 170.f);
 		const bool bShow = !bBeam || bHot || bOpen || V.Mode == 1;
 		if (B->GetVisibleFlag() != bShow) { B->SetVisibility(bShow); }
 		if (!bShow) { continue; }

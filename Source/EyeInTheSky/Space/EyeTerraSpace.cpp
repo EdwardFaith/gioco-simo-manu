@@ -918,6 +918,7 @@ UStaticMeshComponent* AEyeTerraSpace::Box(const FVector& Size, const FLinearColo
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetWorldScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, 0.45f);
 	M->SetCustomPrimitiveDataFloat(5, 0.8f);

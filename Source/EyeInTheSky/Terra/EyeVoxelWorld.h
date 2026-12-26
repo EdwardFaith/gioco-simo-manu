@@ -68,6 +68,7 @@ struct FEyeVoxColumn
 	TArray<uint8> TopZ;        // 32x32: primo voxel d'aria sopra il terreno generato
 	TArray<uint8> Biome;       // 32x32
 	TArray<uint8> Roof;        // (Claude di Manu) 32x32: la Z del blocco piu' alto che ripara dalla pioggia (cavi, ragnatele e ferri no)
+	TSharedPtr<TSet<int32>, ESPMode::ThreadSafe> Scars;   // (Claude di Manu) i blocchi rotti (x | y<<5 | z<<10): li' niente pelle liscia, si vedono i cubi
 	bool bGenerated = false;
 	bool bGenPending = false;
 	bool bModified = false;
@@ -221,7 +222,7 @@ public:
 	 *  i blocchi in arrivo dalla rete per quei posti si scartano (la nave e' partita, non vanno rimessi). */
 	UEyeMesh* MeshFromCells(const TMap<FIntVector, uint8>& Cells, FVector& OutOrigin);
 	/** Rifa' la mesh di blocchi staccati (es. la nave-casa colpita in volo): Min e' l'angolo della mesh. */
-	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid = false) const;
+	void BuildCellMesh(const TMap<FIntVector, uint8>& Cells, const FIntVector& Min, UEyeMesh* PM, bool bSolid = false, bool bSmooth = true) const;
 	UMaterialInterface* GetVoxelMaterial() const { return VoxelMaterial; }
 
 	// --- Stato ---
@@ -236,6 +237,9 @@ public:
 	 *  (in coordinate del decollo). Solo sul game thread, sempre in coppia. */
 	void BeginShipFrame(const TMap<FIntVector, uint8>* Cells) { Frame = Cells; }
 	void EndShipFrame() { Frame = nullptr; }
+	/** (Claude di Manu) Blocchi in piu' che fermano chi cammina (la navetta nell'hangar, il cruscotto): contano solo per BoxBlocked e
+	 *  MoveBox, nelle stesse coordinate dei piedi. Solo sul game thread, sempre in coppia (nullptr alla fine). */
+	void SetWalkSolids(const TSet<FIntVector>* Cells) { WalkSolids = Cells && Cells->Num() > 0 ? Cells : nullptr; }
 
 	/** Chi chiede il mondo attorno a se' (giocatore). */
 	FVector Focus = FVector::ZeroVector;
@@ -296,6 +300,7 @@ private:
 
 	EyeTerra::FGenerator Gen;
 	const TMap<FIntVector, uint8>* Frame = nullptr;
+	const TSet<FIntVector>* WalkSolids = nullptr;
 	TMap<FIntPoint, TUniquePtr<FEyeVoxColumn>> Columns;
 	TSet<FIntPoint> DirtyColumns;
 	TMap<FIntVector, uint8> BlockDamage;

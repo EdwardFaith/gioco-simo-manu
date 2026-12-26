@@ -321,11 +321,12 @@ bool AEyeTerraBase::UpdatePad(float Dt, AEyeSurvivor* R)
 	PadT += Dt;
 	ShipPitch = FMath::FInterpTo(ShipPitch, 0.f, Dt, 4.f);
 	ShipRoll = FMath::FInterpTo(ShipRoll, 0.f, Dt, 4.f);
+	UpdateFeel(Dt, true);
 	const float Flat = FMath::Abs(FRotator::NormalizeAxis(ShipYaw)) < 90.f ? 0.f : 180.f;
 	if (PadPhase == 2 && !D)
 	{
 		// qualcuno guida l'incrociatore: la casa resta posata sul dorso e va con lui
-		ShipPitch = ShipRoll = 0.f;
+		ShipPitch = ShipRoll = 0.f; ResetFeel();
 		ShipYaw = FRotator::NormalizeAxis(Hull0.Rotator().Yaw + PadRelYaw);
 		MakeShipQuat();
 		ShipOffset += Hull0.TransformPositionNoScale(PadLocal) - GetShipCenter();
@@ -333,7 +334,7 @@ bool AEyeTerraBase::UpdatePad(float Dt, AEyeSurvivor* R)
 	else if (!D) { LeavePad(); return false; }
 	else if (PadPhase == 2)
 	{
-		ShipPitch = ShipRoll = 0.f;
+		ShipPitch = ShipRoll = 0.f; ResetFeel();
 		ShipYaw = Flat;
 		MakeShipQuat();
 		ShipOffset = PadOffset(*D, Flat);
@@ -406,10 +407,11 @@ void AEyeTerraBase::SyncPad(float Dt)
 	AEyeSpacePirateShip* Was = PadStamp.Get();
 	if (Was && Was != On) { Was->UnstampShip(this); }
 	PadStamp = On;
-	if (!On || (Was == On && On->HasShip(this) && PadCells == ShipCells.Num())) { return; }
-	PadCells = ShipCells.Num();
+	if (!On || (Was == On && On->HasShip(this) && PadCells == ShipCells.Num() + WalkSolids.Num())) { return; }
+	PadCells = ShipCells.Num() + WalkSolids.Num();
 	TArray<FVector> Cs, Steps;
-	Cs.Reserve(ShipCells.Num());
+	Cs.Reserve(ShipCells.Num() + WalkSolids.Num());
+	for (const FIntVector& C : WalkSolids) { Cs.Add(FlyPoint((FVector(C) + FVector(0.5f)) * VoxelSize)); }   // (Claude di Manu) la navetta e il cruscotto
 	for (const TPair<FIntVector, uint8>& C : ShipCells) { Cs.Add(FlyPoint((FVector(C.Key) + FVector(0.5f)) * VoxelSize)); }
 	const float Floor = On->PadPoint(0).Z;
 	const int32 Up = FMath::Clamp(FMath::RoundToInt((HangarPoint(FVector(17.f, 10.f, 2.f)).Z - Floor) / VoxelSize), 0, 8);

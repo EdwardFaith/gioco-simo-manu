@@ -230,6 +230,9 @@ public:
 	static constexpr int32 FlakBit = 1 << 21;
 	/** (Claude di Manu) E quelli a un mobile della caserma: il suo posto nella lista | FurnishBit. */
 	static constexpr int32 FurnishBit = 1 << 22;
+	/** E quelli a una trincea dei fronti (Terra/EyeFronts.cpp). */
+	static constexpr int32 TrenchBit = 1 << 23;
+	void BlastTrench(const FVector& Center, float Radius);
 	/** Un'esplosione rompe i mobili vicini (tutti i computer, da DetonateFX). */
 	void BlastFurnish(const FVector& Center, float Radius);
 	/** Il generatore e la contraerea sono solidi, e lo scudo tiene fuori i nemici a piedi (Terra/EyeSolid). */
@@ -460,6 +463,9 @@ private:
 	int32 RayFurnish(const FVector& Start, const FVector& Dir, float& Best) const;
 	void HitFurnish(int32 I, float Damage, const FVector& At);
 	bool PushFurnish(FVector& Center, float Radius) const;
+	int32 RayTrench(const FVector& Start, const FVector& Dir, float& Best) const;
+	void HitTrench(int32 I, float Damage, const FVector& At);
+	bool PushTrench(FVector& Center, float Radius) const;
 	/** Il rettangolo da conquistare (Terra/EyeBarracksZone.cpp). */
 	void UpdateRect(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);

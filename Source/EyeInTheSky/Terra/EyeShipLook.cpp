@@ -15,6 +15,8 @@
 // e scoppia a terra. Tornano interi quando la nave si posa in un altro posto o si rifa'.
 
 #include "Core/EyeCarve.h"
+#include "Terra/EyeShuttleBody.h"
+#include "Terra/EyeBlocks.h"
 #include "Terra/EyeTerraBase.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeWingShip.h"
@@ -101,7 +103,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	if (LookShuttle)
 	{
 		const bool bOut = AEyeWingShip::Mine(this) != nullptr;   // la tua navetta e' fuori
-		LookShuttle->SetVisibility(!bOut);
+		if (LookShuttle->IsVisible() == bOut) { LookShuttle->SetVisibility(!bOut, true); RefreshWalkSolids(); }
 	}
 	// si rifa' tutto quando cambia la fazione, quando la nave e' finita o si e' posata altrove
 	const int32 Fac = ShipStage >= EyeItems::ShipFlyStage ? FMath::Clamp(GetShipFaction(), 0, 2) : -1;
@@ -114,6 +116,9 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	LookInfo.Reset();
 	LookSpin.Reset();
 	LookShuttle = nullptr;
+	ShuttleSolids.Reset();
+	SeatSolids.Reset();
+	RefreshWalkSolids();
 	if (Fac < 0) { return; }
 
 	const TCHAR* L = Fac == 0 ? TEXT("R") : (Fac == 1 ? TEXT("O") : TEXT("V"));
@@ -187,18 +192,10 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	{
 		TMap<FIntVector, uint8> Sh;
 		GetShuttleBlocks(Sh, Fac);
-		UEyeMesh* M = NewObject<UEyeMesh>(this);
-		M->SetupAttachment(MountRoot);
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		M->bNeverDistanceCull = true;
+		UEyeBlockMesh* M = EyeShuttle::Make(this, MountRoot, Fac);
 		const FQuat Q = YawQ * FRotator(0.f, 90.f, 0.f).Quaternion();
 		// il centro della navetta (6, 4 dei suoi blocchi) sul centro dell'hangar, il fondo sul pavimento (z 2)
 		M->SetRelativeLocationAndRotation(ShipLocal(FVector(18.f, 10.f, 2.f)) - Q.RotateVector(FVector(6.f, 4.f, 0.f) * EyeTerra::VoxelSize), Q);
-		M->RegisterComponent();
-		AddInstanceComponent(M);
-		if (UMaterialInterface* SM = EyeAssets::Material(TEXT("M_VoxelShip"))) { M->SetMaterial(0, SM); } else { M->SetMaterial(0, VW->GetVoxelMaterial()); }
-		M->SetCustomPrimitiveDataFloat(11, 1.f);   // cubetti da 6 cm, come la nave
-		VW->BuildCellMesh(Sh, FIntVector::ZeroValue, M);
 		FLookPart& I = LookInfo.AddDefaulted_GetRef();
 		I.Comp = LookParts.Add(M);
 		I.Box = FBox(FVector(0.f, 0.f, 0.f), FVector(12.f, 8.f, 6.f) * EyeTerra::VoxelSize);
@@ -206,6 +203,17 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		I.Anchor = FIntVector(18, 10, 1);
 		I.bAnchor = LookSolidAt(I.Anchor);
 		LookShuttle = M;
+		// (Claude di Manu) solida cubo per cubo per chi cammina, anche in volo: i suoi cubi cadono giusti nella griglia della nave.
+		const FVector Mid = ShipLocal(FVector(18.f, 10.f, 2.f));
+		auto Add = [&](int32 X, int32 Y, int32 Z) { ShuttleSolids.Add(AEyeVoxelWorld::ToVoxel(Mid + Q.RotateVector((FVector(X, Y, Z) + FVector(0.5f) - FVector(6.f, 4.f, 0.f)) * EyeTerra::VoxelSize))); };
+		for (const TPair<FIntVector, uint8>& C : Sh) { Add(C.Key.X, C.Key.Y, C.Key.Z); }
+		// il cruscotto e le consolle attorno al sedile (il dietro resta aperto: ci si siede da li')
+		for (int32 y = 8; y <= 11; ++y) for (int32 z = 3; z <= 4; ++z)
+		{
+			for (int32 x = 55; x <= 56; ++x) { SeatSolids.Add(ShipToWorld(x, y, z)); }
+			if (y == 8 || y == 11) { SeatSolids.Add(ShipToWorld(54, y, z)); }
+		}
+		RefreshWalkSolids();
 	}
 	// L'ARMERIA: le armi della fazione appese alla rastrelliera (parete di sinistra, x 36..42 del progetto = 26..32 fisiche)
 	const TCHAR* GunL = Fac == 0 ? TEXT("AN_") : (Fac == 1 ? TEXT("AO_") : TEXT("AV_"));
@@ -217,6 +225,38 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		Put(FString(GunL) + Guns[g], FVector(X, 2.3f, Z), FRotator(0.f, 0.f, 90.f), 1.f, false);
 	}
 	UE_LOG(LogTemp, Display, TEXT("EyeShipLook: fazione %d, %d pezzi"), Fac, LookParts.Num());
+}
+
+void AEyeTerraBase::RefreshWalkSolids()
+{
+	WalkSolids = SeatSolids;
+	if (IsShuttleHome()) { WalkSolids.Append(ShuttleSolids); }
+}
+
+bool AEyeTerraBase::FreeFromSolids(FVector& Feet, const FVector& Half) const
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || WalkSolids.Num() == 0) { return false; }
+	W->SetWalkSolids(&WalkSolids);
+	bool bMoved = false;
+	if (W->BoxBlocked(Feet, Half))
+	{
+		W->SetWalkSolids(nullptr);
+		const bool bWalls = W->BoxBlocked(Feet, Half);   // incastrato anche nei muri: non e' colpa nostra
+		W->SetWalkSolids(&WalkSolids);
+		for (int32 R = 1; R <= 28 && !bWalls && !bMoved; ++R)
+		{
+			for (int32 A = 0; A < 16 && !bMoved; ++A)
+			{
+				const float An = A * 2.f * PI / 16.f;
+				const FVector Try = Feet + FVector(FMath::Cos(An), FMath::Sin(An), 0.f) * (R * 25.f);
+				// un posto libero col pavimento sotto
+				if (!W->BoxBlocked(Try, Half) && W->BoxBlocked(Try - FVector(0.f, 0.f, 60.f), Half)) { Feet = Try; bMoved = true; }
+			}
+		}
+	}
+	W->SetWalkSolids(nullptr);
+	return bMoved;
 }
 
 bool AEyeTerraBase::LookReadyAt(const FIntVector& L) const
@@ -241,7 +281,7 @@ void AEyeTerraBase::BreakLook(int32 i, bool bFx)
 	P.bGone = true;
 	P.HP = 0.f;
 	if (!C) { return; }
-	if (C == LookShuttle) { LookShuttle = nullptr; }
+	if (C == LookShuttle) { LookShuttle = nullptr; RefreshWalkSolids(); }
 	LookSpin.Remove(Cast<UStaticMeshComponent>(C));
 	// si stacca dalla nave e cade: la spinta dell'esplosione, la velocita' della nave, un giro storto
 	const FVector At = C->Bounds.Origin;
@@ -311,6 +351,7 @@ bool AEyeTerraBase::PushLook(FVector& Center, float Radius) const
 		if (P.bGone) { continue; }
 		const UPrimitiveComponent* C = LookParts.IsValidIndex(P.Comp) ? LookParts[P.Comp].Get() : nullptr;
 		if (!C || !C->IsVisible()) { continue; }
+		if (C == LookShuttle && Radius < 100.f) { continue; }   // chi cammina la trova nei blocchi (GetWalkSolids)
 		if (FVector::DistSquared(C->Bounds.Origin, Center) > FMath::Square(C->Bounds.SphereRadius + Radius)) { continue; }
 		const FTransform T = C->GetComponentTransform();
 		const float S = FMath::Max(0.01f, T.GetScale3D().GetAbsMax());
@@ -352,6 +393,7 @@ void AEyeTerraBase::HitLook(int32 i, float Damage, const FVector& At)
 	P.Flash = 1.f;
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, (At - GetShipCenter()).GetSafeNormal(), 6, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
 	if (LookParts.IsValidIndex(P.Comp)) { EyeCarve::Hit(Cast<UStaticMeshComponent>(LookParts[P.Comp].Get()), At, FMath::Clamp(Damage * 1.5f, 40.f, 300.f)); }   // (Claude di Manu) si vedono i cubi dentro
+	if (LookParts.IsValidIndex(P.Comp)) { if (UEyeBlockMesh* BM = Cast<UEyeBlockMesh>(LookParts[P.Comp].Get())) { BM->Blast(At, FMath::Clamp(Damage * 0.8f, 14.f, 160.f)); } }
 	if (P.HP <= 0.f) { BreakLook(i, true); }
 }
 
@@ -370,54 +412,6 @@ void AEyeTerraBase::BlastLook(const FVector& At, float Radius, float Damage)
 
 void AEyeTerraBase::GetShuttleBlocks(TMap<FIntVector, uint8>& Out, int32 Fac)
 {
-	using namespace EyeTerra;
 	// 12 blocchi di lungo (x, muso a +X), 8 di largo (y, ali comprese: passa dal portellone), 6 di alto (z)
-	const uint8 Skin = Fac == 0 ? Scorched : (Fac == 1 ? Marble : Chitin);
-	const uint8 Trim = Fac == 0 ? FleshRed : (Fac == 1 ? HaloGold : BoneRib);
-	const uint8 Light = Fac == 0 ? NeonRed : (Fac == 1 ? Lamp : EggGlow);
-	auto Put = [&](int32 X, int32 Y, int32 Z, uint8 T) { Out.Add(FIntVector(X, Y, Z), T); };
-	for (int32 x = 0; x <= 11; ++x)
-	{
-		// la sagoma: larga in mezzo, stretta a poppa e al muso; la cabina (x 6..9) col tetto di vetro
-		const int32 Y0 = x <= 1 ? 2 : (x <= 8 ? 1 : (x <= 10 ? 2 : 3));
-		const int32 Y1 = 7 - Y0;
-		const int32 Top = x <= 5 ? 4 : (x <= 9 ? 5 : (x == 10 ? 3 : 2));
-		const bool bCab = x >= 6 && x <= 9;
-		for (int32 y = Y0; y <= Y1; ++y)
-		for (int32 z = 0; z <= Top; ++z)
-		{
-			const bool bAir = bCab && y >= 2 && y <= 5 && z >= 1 && z <= 4;
-			if (bAir) { continue; }
-			uint8 T = Skin;
-			if (bCab && z >= 3) { T = GlassDark; }                   // il vetro della cabina (lati e tetto)
-			else if (z == 2 && (y == Y0 || y == Y1)) { T = Trim; }   // la fascia sui fianchi
-			else if (z == 0) { T = Fac == 1 ? MarbleGold : Hull; }    // la pancia
-			Put(x, y, z, T);
-		}
-	}
-	// i motori a poppa
-	for (const int32 y : { 2, 5 }) { Put(0, y, 2, Light); Put(0, y, 3, Light); }
-	// il muso e le ali, per fazione
-	if (Fac == 0)
-	{
-		// LO SQUALO: l'occhio rosso sul muso, i denti, le pinne a lama, la pinna sul dorso
-		Put(11, 3, 1, Iris); Put(11, 4, 1, Iris); Put(11, 3, 2, Pupil); Put(11, 4, 2, Iris);
-		for (const int32 y : { 2, 5 }) { Put(10, y, 0, EyeWhite); }
-		for (const int32 y : { 0, 7 }) { for (int32 x = 3; x <= 6; ++x) { Put(x, y, 1, x == 6 ? FleshRed : Skin); } Put(2, y, 1, FleshDark); }
-		for (int32 x = 1; x <= 3; ++x) { Put(x, 3, 5, Skin); Put(x, 4, 5, x == 1 ? FleshRed : Skin); }
-	}
-	else if (Fac == 1)
-	{
-		// L'ANGELO: il muso d'oro, le ali di luce, la piccola aureola sul tetto
-		Put(11, 3, 1, HaloGold); Put(11, 4, 1, HaloGold); Put(11, 3, 2, Lamp); Put(11, 4, 2, Lamp);
-		for (const int32 y : { 0, 7 }) { for (int32 x = 2; x <= 6; ++x) { Put(x, y, 3, x % 2 ? Lamp : HaloGold); } Put(1, y, 4, Lamp); }
-		for (const int32 y : { 3, 4 }) { Put(3, y, 5, HaloGold); }
-	}
-	else
-	{
-		// LA MOSCA: gli occhi a faccette ai lati del muso, le ali di vetro, i pattini sotto
-		for (const int32 y : { 2, 5 }) { Put(10, y, 2, EggGlow); Put(10, y, 3, EggGlow); Put(11, y == 2 ? 3 : 4, 2, EggGlow); }
-		for (const int32 y : { 0, 7 }) { for (int32 x = 2; x <= 7; ++x) { Put(x, y, 4, x == 7 ? BoneRib : FusedGlass); } Put(3, y, 0, BoneRib); Put(7, y, 0, BoneRib); }
-		for (int32 x = 1; x <= 5; x += 2) { Put(x, 3, 5, BoneRib); Put(x, 4, 5, Light); }
-	}
+	EyeShuttle::Coarse(Out, Fac);
 }

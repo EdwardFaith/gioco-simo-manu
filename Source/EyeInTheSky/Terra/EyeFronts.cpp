@@ -9,44 +9,38 @@
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeSolid.h"
+#include "Terra/EyeTerraFX.h"
+#include "Core/EyeAssets.h"
 
 using namespace EyeTerra;
 using namespace EyeConquest;
 
 namespace
 {
+	bool GTestFront = false;   // -EyeCorridoioTest: all'inizio della guerra i fronti non ci sono ancora, se ne finge uno su ogni strada
 	constexpr float FrontViewDist = 70000.f;   // le trincee si disegnano entro 700 m
 
-	/** Un pezzo di trincea (6 m): sacchi di sabbia su due file, una cassa di munizioni; la bandierina sul pezzo di mezzo. */
-	void PaintTrench(UEyeBlockMesh* M, int32 Side, bool bFlag, uint32 Seed)
+	/** Un pezzo di trincea (7,8 m): fuori il modello coi sacchi veri e il filo spinato (Tools/trincea_blender.py), sotto i
+	 *  cubetti da 20 cm che fermano chi cammina e i colpi, e si staccano uno per uno. Due feritoie. */
+	void PaintTrench(UEyeBlockMesh* M)
 	{
-		const FLinearColor Sand(0.72f, 0.63f, 0.44f), Sand2(0.62f, 0.54f, 0.37f), Wood(0.30f, 0.20f, 0.11f), Iron(0.25f, 0.24f, 0.23f);
+		const FLinearColor Sand(0.42f, 0.35f, 0.22f), Sand2(0.35f, 0.29f, 0.19f), Wood(0.20f, 0.125f, 0.065f), Iron(0.2f, 0.13f, 0.09f);
 		EyeBlocks::FillBox(M, FVector(0.f, 0.f, 60.f), FVector(160.f, 780.f, 120.f), Sand, 0.f, 3);
-		EyeBlocks::FillBox(M, FVector(10.f, 0.f, 150.f), FVector(120.f, 740.f, 60.f), Sand2, 0.f, 3);
-		// i paletti del filo spinato davanti (verso il nemico: +X)
+		EyeBlocks::FillBox(M, FVector(-10.f, 0.f, 150.f), FVector(100.f, 740.f, 60.f), Sand2, 0.f, 3);
+		// i paletti del filo spinato davanti (verso il nemico: +X); il filo si scavalca
 		for (int32 k = -3; k <= 3; ++k)
 		{
-			EyeBlocks::FillBox(M, FVector(700.f + (k & 1) * 60.f, k * 120.f, 70.f), FVector(20.f, 20.f, 140.f), Wood, 0.f, 0);
+			EyeBlocks::FillBox(M, FVector(700.f + (k & 1) * 60.f, k * 120.f, 70.f), FVector(20.f, 20.f, 140.f), Iron, 0.f, 0);
 		}
-		EyeBlocks::FillBox(M, FVector(730.f, 0.f, 110.f), FVector(10.f, 800.f, 10.f), Iron, 0.f, 0);
-		EyeBlocks::FillBox(M, FVector(730.f, 0.f, 50.f), FVector(10.f, 800.f, 10.f), Iron, 0.f, 0);
-		// i buchi per sparare (feritoie): due sacchi in meno in alto
 		for (const float Y : { -150.f, 120.f })
 		{
-			for (int32 x = -3; x <= 3; ++x) for (int32 y = -2; y <= 2; ++y) for (int32 z = 5; z <= 7; ++z)
+			for (int32 x = -5; x <= 4; ++x) for (int32 y = -2; y <= 2; ++y) for (int32 z = 6; z <= 9; ++z)
 			{
-				M->Cells.Remove(FIntVector(x, FMath::RoundToInt(Y / M->Res) + y, z + 2));
+				M->Cells.Remove(FIntVector(x, FMath::RoundToInt(Y / M->Res) + y, z));
 			}
 		}
-		// la cassa dietro
-		const float CY = (Hash01(Seed) - 0.5f) * 400.f;
-		EyeBlocks::FillBox(M, FVector(-140.f, CY, 25.f), FVector(60.f, 90.f, 50.f), Wood, 0.f, 0);
-		if (bFlag)
-		{
-			const FLinearColor C = SideColor(Side);
-			EyeBlocks::FillBox(M, FVector(-120.f, 0.f, 300.f), FVector(20.f, 20.f, 600.f), FLinearColor(0.08f, 0.08f, 0.09f), 0.f, 0);
-			EyeBlocks::FillBox(M, FVector(-120.f, 100.f, 540.f), FVector(10.f, 180.f, 110.f), C, 0.6f, 0);
-		}
+		EyeBlocks::FillBox(M, FVector(-140.f, 90.f, 30.f), FVector(60.f, 90.f, 60.f), Wood, 0.f, 0);   // la cassa dietro
 	}
 }
 
@@ -73,7 +67,8 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 				const int32 Gov = CityGovernor(this, c);
 				for (int32 o : L->Cities[c].Roads)
 				{
-					const int32 G2 = CityGovernor(this, o);
+					int32 G2 = CityGovernor(this, o);
+					if (GTestFront && G2 == Gov) { G2 = (Gov + 1) % EyeFaction::Count; }
 					if (G2 == Gov) { continue; }
 					FVector Front, Dir;
 					if (!FrontAt(*L, c, o, Front, Dir)) { continue; }
@@ -98,10 +93,22 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 							UEyeBlockMesh* M = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
 							if (!M) { continue; }
 							M->SetWorldLocationAndRotation(At, Dir2.Rotation());
-							PaintTrench(M, Side, k == 0, (uint32)(Key * 7 + k + Line * 31));
+							PaintTrench(M);
+							M->SetShell(EyeAssets::CloseBody(TEXT("TRN_Sacchi")), false, FLinearColor(0.30f, 0.23f, 0.14f), 0.f);
 							M->Rebuild();
 							M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 							Vis.Add(M);
+							if (k != 0) { continue; }
+							// l'asta con lo stendardo di chi la tiene
+							UEyeBlockMesh* A = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
+							if (!A) { continue; }
+							A->SetWorldLocationAndRotation(At, Dir2.Rotation());
+							EyeBlocks::FillBox(A, FVector(-120.f, 0.f, 300.f), FVector(20.f, 20.f, 600.f), FLinearColor(0.20f, 0.125f, 0.065f), 0.f, 0);
+							EyeBlocks::FillBox(A, FVector(-120.f, 100.f, 460.f), FVector(20.f, 180.f, 260.f), SideColor(Side), 0.f, 0);
+							A->SetShell(EyeAssets::CloseBody(Side == EyeFaction::Faithful ? TEXT("TRN_Asta_O") : (Side == EyeFaction::Fnord ? TEXT("TRN_Asta_V") : TEXT("TRN_Asta_R"))), false, SideColor(Side) * 0.5f, 0.f);
+							A->Rebuild();
+							A->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+							Vis.Add(A);
 						}
 					}
 				}
@@ -115,6 +122,52 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 		for (UEyeBlockMesh* M : It.Value()) { if (M) { M->DestroyComponent(); } }
 		It.RemoveCurrent();
 	}
+}
+
+int32 AEyeWar::RayTrench(const FVector& Start, const FVector& Dir, float& Best) const
+{
+	int32 Hit = -1, n = 0;
+	for (const TPair<int64, TArray<UEyeBlockMesh*>>& It : FrontVis)
+	{
+		for (const UEyeBlockMesh* M : It.Value)
+		{
+			const int32 I = n++;
+			float D = 0.f;
+			if (!M || FVector::DistSquared(M->GetComponentLocation(), Start) > FMath::Square((double)Best + 1200.0)) { continue; }
+			if (M->Ray(Start, Dir, Best, D) && D < Best) { Best = D; Hit = I; }
+		}
+	}
+	return Hit;
+}
+
+void AEyeWar::HitTrench(int32 I, float Damage, const FVector& At)
+{
+	for (const TPair<int64, TArray<UEyeBlockMesh*>>& It : FrontVis)
+	{
+		if (I >= It.Value.Num()) { I -= It.Value.Num(); continue; }
+		FVector C;
+		if (UEyeBlockMesh* M = It.Value[I]) { M->HitCell(At, Damage, M->CellTough(), true, C); }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(At, FLinearColor(0.42f, 0.35f, 0.22f), 5, FVector::ZeroVector, 260.f, 5.f); }
+		return;
+	}
+}
+
+void AEyeWar::BlastTrench(const FVector& Center, float Radius)
+{
+	for (const TPair<int64, TArray<UEyeBlockMesh*>>& It : FrontVis)
+	{
+		for (UEyeBlockMesh* M : It.Value) { if (M && FVector::Dist(M->GetComponentLocation(), Center) < Radius + 1200.f) { M->Blast(Center, Radius, true); } }
+	}
+}
+
+bool AEyeWar::PushTrench(FVector& Center, float Radius) const
+{
+	bool bAny = false;
+	for (const TPair<int64, TArray<UEyeBlockMesh*>>& It : FrontVis)
+	{
+		for (const UEyeBlockMesh* M : It.Value) { if (M && FVector::Dist2D(M->GetComponentLocation(), Center) < 1200.f + Radius) { bAny |= EyeSolid::PushFromBlocks(M, Center, Radius); } }
+	}
+	return bAny;
 }
 
 // ----------------------------------------------------------------------
@@ -143,12 +196,14 @@ void AEyeWar::CorridorTest(float Dt, AEyeSurvivor* Me)
 		}
 		UE_LOG(LogTemp, Display, TEXT("EyeCorridoioTest: fazione %d, citta' amiche %d, al fronte %d, fuori %d, di sbarco %d"), F, Fr, Front, Out, Lands);
 		// un fronte vero: una nostra citta' e quella accanto da prendere (sulla strada); e sullo stesso pianeta una citta' fuori
-		for (int32 c = 0; c < L->Cities.Num() && FrontP.IsZero(); ++c)
+		// (se nessuna nostra citta' ne ha uno, il fronte di altri due)
+		for (int32 Any = 0; Any < 2; ++Any) for (int32 c = 0; c < L->Cities.Num() && FrontP.IsZero(); ++c)
 		{
-			if (!IsFriendly(this, c, F)) { continue; }
+			if (!Any && !IsFriendly(this, c, F)) { continue; }
 			for (int32 o : L->Cities[c].Roads)
 			{
-				if (IsFriendly(this, o, F) || CityGovernor(this, o) == CityGovernor(this, c)) { continue; }
+				if (!Any && (IsFriendly(this, o, F) || CityGovernor(this, o) == CityGovernor(this, c))) { continue; }
+				GTestFront |= Any != 0;
 				FVector At, Dir;
 				if (!FrontAt(*L, c, o, At, Dir)) { continue; }
 				FrontP = At; FrontD = Dir;
@@ -184,22 +239,53 @@ void AEyeWar::CorridorTest(float Dt, AEyeSurvivor* Me)
 		const bool bOk = CanCallHelp(this, Me->GetActorLocation(), F, &Why);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorridoioTest: al fronte: trincee %d pezzi (%d fronti), zona %s, aiuti %d %s"), Vis, FrontVis.Num(), Z >= 0 ? *L->Cities[Z].Name : TEXT("-"), bOk ? 1 : 0, *Why);
 	}
-	else if (TestStep == 3 && TestTime > 36.f) { TestStep = 4; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Fronte"), true, false); }
-	else if (TestStep == 4 && TestTime > 37.f) { TestStep = 5; Me->OpenMenu(EEyeMenu::Map); }
-	else if (TestStep == 5 && TestTime > 39.f) { TestStep = 6; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Mappa"), true, false); }
-	else if (TestStep == 6 && TestTime > 40.f)
+	else if (TestStep == 3 && TestTime > 36.f)
+	{
+		TestStep = 4; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Fronte"), true, false);
+	}
+	else if ((TestStep == 4 && TestTime > 37.f) || (TestStep == 21 && TestTime > 40.f) || (TestStep == 23 && TestTime > 43.f))
+	{
+		// da vicino, dietro la trincea: intera, poi con un buco; e ci si sbatte contro
+		UEyeBlockMesh* M = nullptr;
+		for (const TPair<int64, TArray<UEyeBlockMesh*>>& It : FrontVis) { if (It.Value.Num() > 4) { M = It.Value[4]; break; } }
+		if (M)
+		{
+			const FTransform X = M->GetComponentTransform();
+			if (TestStep == 21)
+			{
+				const int32 Was = M->NumCells();
+				FVector Hit; int32 Pt = -1;
+				const bool bHit = RayBarracks(X.TransformPositionNoScale(FVector(-500.f, 40.f, 90.f)), X.GetUnitAxis(EAxis::X), 2000.f, Hit, Pt, -1);
+				if (bHit) { HitBarracks(this, Pt, 500.f, Hit, F); }
+				const int32 One = M->NumCells();
+				BlastTrench(X.TransformPositionNoScale(FVector(-60.f, -40.f, 130.f)), 110.f);
+				FVector C = X.TransformPositionNoScale(FVector(-70.f, 250.f, 60.f)); const FVector C0 = C;
+				const bool bPush = PushTrench(C, 40.f);
+				UE_LOG(LogTemp, Display, TEXT("EyeCorridoioTest: trincea %d cubetti, colpita %d (trincea %d) -> %d, granata -> %d; spinge fuori %d di %.0f cm"), Was, bHit ? 1 : 0, Pt >= 0 && (Pt & TrenchBit) ? 1 : 0, One, M->NumCells(), bPush ? 1 : 0, FVector::Dist(C, C0));
+			}
+			Me->Teleport(X.TransformPositionNoScale(TestStep == 23 ? FVector(1300.f, 500.f, 120.f) : FVector(-620.f, -330.f, 120.f)));
+			LookAt(X.TransformPositionNoScale(FVector(0.f, 0.f, 120.f)));
+		}
+		TestStep = TestStep == 4 ? 20 : (TestStep == 21 ? 22 : 24);
+	}
+	else if (TestStep == 20 && TestTime > 39.f) { TestStep = 21; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Trincea"), true, false); }
+	else if (TestStep == 22 && TestTime > 42.f) { TestStep = 23; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Trincea_buco"), true, false); }
+	else if (TestStep == 24 && TestTime > 45.f) { TestStep = 25; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Trincea_davanti"), true, false); }
+	else if (TestStep == 25 && TestTime > 46.f) { TestStep = 5; Me->OpenMenu(EEyeMenu::Map); }
+	else if (TestStep == 5 && TestTime > 48.f) { TestStep = 6; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Mappa"), true, false); }
+	else if (TestStep == 6 && TestTime > 49.f)
 	{
 		TestStep = 7;
 		Me->CloseMenu();
 		if (OutCity >= 0) { Land(L->Cities[OutCity].Center(), 40000.f); UE_LOG(LogTemp, Display, TEXT("EyeCorridoioTest: vado a %s (fuori dal corridoio)"), *L->Cities[OutCity].Name); }
 	}
-	else if (TestStep == 7 && TestTime > 48.f)
+	else if (TestStep == 7 && TestTime > 56.f)
 	{
 		TestStep = 8;
 		if (OutCity >= 0) { Land(L->Cities[OutCity].Center(), 2500.f); }
 		const bool bOk = IssueOrder(EyeGeneral::Reinforce);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorridoioTest: rinforzi fuori dal corridoio -> %s"), bOk ? TEXT("PARTITI (sbagliato)") : TEXT("rifiutati (giusto)"));
 	}
-	else if (TestStep == 8 && TestTime > 49.f) { TestStep = 9; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Fuori"), true, false); }
-	else if (TestStep == 9 && TestTime > 51.f) { TestStep = 10; FGenericPlatformMisc::RequestExit(false); }
+	else if (TestStep == 8 && TestTime > 58.f) { TestStep = 9; FScreenshotRequest::RequestScreenshot(TEXT("EyeCorridoio_Fuori"), true, false); }
+	else if (TestStep == 9 && TestTime > 60.f) { TestStep = 10; FGenericPlatformMisc::RequestExit(false); }
 }

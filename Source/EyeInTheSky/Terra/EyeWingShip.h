@@ -77,6 +77,7 @@ public:
 	void ApplyHit(float Amount, const FVector& At);
 	/** (Claude di Simo) la cabina di guida standard: gli occhi del pilota seduto e il sedile (pavimento, orientamento). */
 	FVector GetCockpitEye() const;
+	const FEyeCockpit& GetCockpit() const { return Cockpit; }
 	void GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	bool IsCockpitView() const { return bCockpitView && bPiloted; }
 	bool WantsCockpitView() const { return bCockpitView; }
@@ -174,7 +175,10 @@ public:
 private:
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
-	UPROPERTY() TObjectPtr<UEyeMesh> Mesh;
+	UPROPERTY() TObjectPtr<class UEyeBlockMesh> Mesh;   // il modello liscio coi cubi sotto (EyeShuttleBody)
+	TSet<FIntVector> Shown;                              // i blocchi da mezzo metro che il corpo mostra ancora
+	float LandedLook = 0.f, LandedFor = 0.f;
+	FVector StepOut() const;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Engine;
 
 	bool bLocal = false;
@@ -192,6 +196,7 @@ private:
 	float Throttle = 0.f;
 	float HelmYaw = 0.f;     // la rotta (A/D, frecce; ALT: il mouse)
 	float HelmPitch = 0.f;
+	float YawSpin = 0.f, PitchSpin = 0.f, RollSpin = 0.f;   // (Claude di Manu) gira con peso (EyeFlight::Turn)
 	bool bHelmInit = false;
 	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
 	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave

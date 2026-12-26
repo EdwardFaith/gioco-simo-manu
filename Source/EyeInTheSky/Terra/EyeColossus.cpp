@@ -42,6 +42,7 @@ UStaticMeshComponent* AEyeColossi::Box(USceneComponent* Parent, const FVector& L
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
 	M->SetCustomPrimitiveDataFloat(4, 0.85f);
 	M->SetCustomPrimitiveDataFloat(5, Metal);

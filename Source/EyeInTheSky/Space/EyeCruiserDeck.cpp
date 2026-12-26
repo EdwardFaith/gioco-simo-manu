@@ -1044,7 +1044,7 @@ void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 	{
 		const AEyeSkyWar* CSW = AEyeSkyWar::Get(this);
 		const bool bCmd = CSW && P && CSW->IsCommanding(P);
-		if (!CapCockpit.IsBuilt() && RootComponent) { CapCockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, Faction == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.45f, 0.8f, 1.f)); }
+		if (!CapCockpit.IsBuilt() && RootComponent) { CapCockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, Faction == 0 ? FLinearColor(1.f, 0.45f, 0.15f) : FLinearColor(0.45f, 0.8f, 1.f), Faction); }
 		CapCockpit.Place(ToWorld(FVector(149.f, 20.f, DeckZ)), FRotator(0.f, DeckYaw(), 0.f).Quaternion());
 		CapCockpit.SetVisible(HelmOnline());
 		if (HelmOnline()) { CapCockpit.Tick(Dt, FVector2D::ZeroVector, bCmd ? 1.f : 0.f, bCmd); }

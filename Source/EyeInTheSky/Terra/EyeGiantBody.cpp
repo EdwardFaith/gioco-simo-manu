@@ -680,7 +680,7 @@ void AEyeGiant::PlaceCockpit(float Dt)
 {
 	if (!Parts.IsValidIndex(Head) || !Parts[Head].Pivot) { return; }
 	static const FLinearColor Glow[3] = { FLinearColor(1.f, 0.25f, 0.12f), FLinearColor(1.f, 0.75f, 0.3f), FLinearColor(0.4f, 1.f, 0.3f) };
-	if (!Cockpit.IsBuilt()) { Cockpit.Build(this, Parts[Head].Pivot, FEyeCockpit::Wing, Glow[Faction]); }
+	if (!Cockpit.IsBuilt()) { Cockpit.Build(this, Parts[Head].Pivot, FEyeCockpit::HomeShip, Glow[Faction], Faction); }
 	if (!Cockpit.IsBuilt()) { return; }
 	const FVector Seat = Faction == 2 ? FVector(300.f, 0.f, -20.f) : FVector(0.f, 0.f, 150.f);
 	Cockpit.SetVisible(!bDead);

@@ -172,6 +172,7 @@ void AEyeTerraBase::DebugPlace(const FVector& At, float Yaw, float Speed, AEyeSu
 	const float OldYaw = ShipYaw;
 	ShipYaw = FRotator::NormalizeAxis(Yaw - (ShipDirX < 0 ? 180.f : 0.f));
 	ShipPitch = ShipRoll = 0.f;
+	ResetFeel();
 	MakeShipQuat();
 	ShipOffset += At - GetShipCenter();
 	FlySpeed = Speed;

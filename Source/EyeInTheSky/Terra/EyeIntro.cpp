@@ -110,6 +110,7 @@ UStaticMeshComponent* AEyeIntro::Box(USceneComponent* Parent, const FVector& Loc
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, 0.5f);
 	M->SetCustomPrimitiveDataFloat(5, 0.4f);

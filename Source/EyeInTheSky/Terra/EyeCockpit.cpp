@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA CABINA DI GUIDA STANDARD (vedi EyeCockpit.h). Claude di Simo.
 #include "Terra/EyeCockpit.h"
+#include "Terra/EyeMotion.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
 
@@ -39,6 +40,7 @@ UStaticMeshComponent* FEyeCockpit::Part(USceneComponent* Parent, const TCHAR* Sh
 	EyeAssets::PutShape(C, Shape);
 	C->SetRelativeLocationAndRotation(At, Rot);
 	C->SetRelativeScale3D(SizeCm / 100.f);   // le forme base sono larghe 100 cm
+	EyeAssets::Smooth(C);   // (Claude di Manu) spigoli smussati veri
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	C->SetCastShadow(true);
 	C->RegisterComponent();
@@ -61,12 +63,13 @@ UStaticMeshComponent* FEyeCockpit::Lit(USceneComponent* Parent, const TCHAR* Sha
 	return C;
 }
 
-void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle, const FLinearColor& InAccent)
+void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle, const FLinearColor& InAccent, int32 InFac)
 {
 	if (Root || !InOwner || !Parent) { return; }
 	Owner = InOwner;
 	Style = InStyle;
 	Accent = InAccent;
+	Fac = FMath::Clamp(InFac, 0, 2);
 	Root = NewObject<USceneComponent>(Owner);
 	Root->ComponentTags.AddUnique(TEXT("EyeSeatFrame"));
 	Root->SetupAttachment(Parent);
@@ -79,6 +82,56 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 
 	const FLinearColor Cyan(0.2f, 0.85f, 1.f), Green(0.3f, 1.f, 0.45f);
 
+	// (Claude di Manu) il modello vero (Tools/cabina_blender.py): sedile coi cuscini, cruscotto, consolle, cloche, manetta
+	auto Model = [&](USceneComponent* To, const TCHAR* Name) -> bool
+	{
+		UStaticMesh* SM = EyeAssets::CloseBody(*FString::Printf(TEXT("CAB_%c_%s"), TEXT("ROV")[Fac], Name));
+		if (!SM) { return false; }
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Owner);
+		M->SetupAttachment(To);
+		M->SetStaticMesh(SM);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->ComponentTags.AddUnique(TEXT("EyeNoBlock"));
+		M->RegisterComponent();
+		Owner->AddInstanceComponent(M);
+		AllComps.Add(M);
+		return true;
+	};
+	const bool bModel = Model(Root, TEXT("Base"));
+	if (bModel)
+	{
+		StickJoint = Joint(Root, FVector(27, 32, 70));
+		Model(StickJoint, TEXT("Cloche"));
+		Lit(StickJoint, CkCyl, FVector(1.6f, 0, 28.6f), FVector(1.6f, 1.6f, 1.2f), FLinearColor(1.f, 0.1f, 0.05f), 4.f);
+		ThrottleJoint = Joint(Root, FVector(24, -32, 70));
+		Model(ThrottleJoint, TEXT("Manetta"));
+		Lit(ThrottleJoint, CkCube, FVector(3.f, 0, 19), FVector(0.5f, 8, 0.9f), Accent, 3.f);
+		if (Style == Wing) { Model(Root, TEXT("Telaio")); }
+		// GLI STRUMENTI: l'orizzonte che resta dritto, il motore a tacche, il radar che gira
+		USceneComponent* Top = Joint(Root, FVector(90, 0, 68), FRotator(38, 0, 0));
+		Lit(Top, CkCube, FVector(0, 0, 2.6f), FVector(26, 40, 0.6f), Cyan, 0.05f);
+		Lit(Top, CkCube, FVector(0, -46, 2.6f), FVector(24, 34, 0.6f), Accent, 0.05f);
+		Lit(Top, CkCube, FVector(0, 46, 2.6f), FVector(24, 34, 0.6f), Green, 0.04f);
+		Horizon = Joint(Top, FVector(0, 0, 3.1f));
+		Lit(Horizon, CkCube, FVector(0, 0, 0), FVector(0.7f, 30, 0.2f), Cyan, 1.8f);
+		for (int32 k = 1; k <= 2; ++k) for (const float S : { -1.f, 1.f }) { Lit(Horizon, CkCube, FVector(S * k * 3.6f, 0, 0), FVector(0.35f, 13.f - k * 3.f, 0.2f), Cyan, 0.9f); }
+		for (const float S : { -1.f, 1.f }) { Lit(Top, CkCube, FVector(0, S * 5.f, 3.4f), FVector(0.8f, 5, 0.2f), FLinearColor(1.f, 0.75f, 0.2f), 2.2f); }
+		Lit(Top, CkCube, FVector(0, 0, 3.4f), FVector(0.9f, 0.9f, 0.2f), FLinearColor(1.f, 0.75f, 0.2f), 2.2f);
+		for (int32 k = 0; k < 10; ++k) { Bars.Add(Lit(Top, CkCube, FVector(-9.5f + k * 2.1f, -46, 3.1f), FVector(1.3f, 9.f + k * 1.9f, 0.2f), k > 7 ? FLinearColor(1.f, 0.12f, 0.05f) : Accent, 1.5f)); }
+		for (int32 k = 0; k < 28; ++k)
+		{
+			const float A = k * 2.f * PI / 28.f;
+			for (const float Rr : { 5.f, 10.5f }) { Lit(Top, CkCube, FVector(FMath::Cos(A) * Rr, 46.f + FMath::Sin(A) * Rr, 3.1f), FVector(0.3f, Rr * 0.2f, 0.2f), Green, 0.7f, FRotator(0, FMath::RadiansToDegrees(A), 0)); }
+		}
+		Sweep = Joint(Top, FVector(0, 46, 3.3f));
+		Lit(Sweep, CkCube, FVector(5.2f, 0, 0), FVector(10.4f, 0.5f, 0.2f), Green, 2.f);
+		for (const float S : { -1.f, 1.f })
+		{
+			for (int32 k = 0; k < 4; ++k) { Lit(Root, CkCube, FVector(26.f + k * 12.f, S * 62.f, 60.9f), FVector(5.6f, 8.6f, 0.8f), (k % 2) ? Green : Accent, k == 1 ? 1.4f : 0.5f); }
+		}
+	}
+	else
+	{
 	// IL SEDILE: colonna, seduta, fianchi imbottiti, schienale inclinato all'indietro, poggiatesta, braccioli
 	Part(Root, CkCyl, FVector(-2, 0, 20), FVector(26, 26, 40), CkFrame, 0.4f, 0.7f);
 	Part(Root, CkCube, FVector(-2, 0, 46), FVector(52, 50, 12), CkLeather, 0.75f);
@@ -130,6 +183,7 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 		}
 		Lit(Root, CkCube, FVector(44, S * 72.5f, 42), FVector(40, 0.8f, 3), Cyan, 1.f);
 	}
+	}
 	// IL MIRINO: quattro angoli luminosi davanti agli occhi (leggeri, non coprono niente)
 	{
 		const FVector C(64, 0, 124);
@@ -140,6 +194,7 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 			Lit(Root, CkCube, C + FVector(0, Sy * 15.2f, Sz * 7.f), FVector(0.3f, 0.5f, 4.5f), Hud, 0.7f);
 		}
 	}
+	if (bModel) { Power = 0.f; bVisible = true; return; }
 	// (Claude di Manu) A CUBETTI come il resto: sedile, cruscotto e consolle erano scatole lisce. Un disegno per snodo, le luci restano fuori
 	TArray<USceneComponent*> Joints;
 	for (USceneComponent* C : AllComps) { if (C && !Cast<UStaticMeshComponent>(C)) { Joints.Add(C); } }
@@ -160,7 +215,8 @@ void FEyeCockpit::Destroy()
 	AllComps.Reset();
 	Screens.Reset();
 	ScreenColors.Reset();
-	Root = StickJoint = ThrottleJoint = nullptr;
+	Bars.Reset();
+	Root = StickJoint = ThrottleJoint = Horizon = Sweep = nullptr;
 }
 
 void FEyeCockpit::SetVisible(bool bOn)
@@ -194,12 +250,30 @@ void FEyeCockpit::Tick(float Dt, const FVector2D& Stick, float Throttle, bool bP
 	}
 	if (StickJoint)
 	{
-		const FRotator Want(-Stick.X * 16.f, 0.f, Stick.Y * 16.f);
-		StickJoint->SetRelativeRotation(FMath::RInterpTo(StickJoint->GetRelativeRotation(), Want, Dt, 10.f));
+		// pitch negativo = la leva verso il cruscotto (prua giu'), verso il pilota tira su; il motore la fa vibrare appena
+		float X = StickAt.X, Y = StickAt.Y, VX = StickV.X, VY = StickV.Y;
+		EyeMotion::Spring(X, VX, Stick.X, 16.f, Dt);
+		EyeMotion::Spring(Y, VY, Stick.Y, 16.f, Dt);
+		StickAt = FVector2D(X, Y); StickV = FVector2D(VX, VY);
+		const float Buzz = bPiloted ? 0.35f * (0.3f + Throttle) : 0.f;
+		StickJoint->SetRelativeRotation(FRotator(X * 20.f + Buzz * FMath::Sin(Time * 47.f), 0.f, Y * 20.f + Buzz * FMath::Sin(Time * 39.f + 1.f)));
+	}
+	if (Horizon)
+	{
+		// l'orizzonte resta fermo col cielo mentre la nave si piega
+		const FRotator At = Root->GetComponentRotation();
+		Horizon->SetRelativeLocationAndRotation(FVector(FMath::Clamp(-At.Pitch * 0.14f, -5.f, 5.f), 0.f, 3.1f), FRotator(0.f, -At.Roll, 0.f));
+	}
+	if (Sweep) { Sweep->SetRelativeRotation(FRotator(0.f, FMath::Fmod(Time * 110.f, 360.f), 0.f)); }
+	for (int32 k = 0; k < Bars.Num(); ++k)
+	{
+		const bool bOn = bPiloted && ThrAt * Bars.Num() + 0.6f * FMath::Sin(Time * 9.f + k) * (ThrAt > 0.05f ? 0.4f : 0.f) > k;
+		if (Bars[k] && Bars[k]->IsVisible() != bOn) { Bars[k]->SetVisibility(bOn); }
 	}
 	if (ThrottleJoint)
 	{
-		const FRotator Want(FMath::Lerp(-22.f, 28.f, FMath::Clamp(Throttle, 0.f, 1.f)), 0.f, 0.f);
-		ThrottleJoint->SetRelativeRotation(FMath::RInterpTo(ThrottleJoint->GetRelativeRotation(), Want, Dt, 6.f));
+		// avanti = piu' gas (prima era al contrario: verso il pilota)
+		EyeMotion::Spring(ThrAt, ThrV, FMath::Clamp(Throttle, 0.f, 1.f), 7.f, Dt);
+		ThrottleJoint->SetRelativeRotation(FRotator(FMath::Lerp(24.f, -30.f, ThrAt), 0.f, 0.f));
 	}
 }

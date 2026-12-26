@@ -19,6 +19,11 @@ namespace EyeAssets
 	EYEINTHESKY_API UStaticMesh* CubeShape(const TCHAR* Name);
 	/** (Claude di Manu) Mette la forma al pezzo. Palle, cilindri e coni sono TONDI DAVVERO: lisci, senza i gradini e senza il disegno dei cubetti. */
 	EYEINTHESKY_API void PutShape(UStaticMeshComponent* C, const TCHAR* Name);
+	/** (Claude di Manu) Gli spigoli veri: un pezzo a cubo o a cilindro, gia' scalato alla sua misura, prende la stessa forma con gli spigoli
+	 *  smussati e arrotondati dalla luce (Edge = quanto e' larga la smussatura, in cm; 0 la sceglie da solo). Misure e scala non cambiano. */
+	EYEINTHESKY_API void Smooth(UStaticMeshComponent* C, float Edge = 0.f);
+	/** (Claude di Manu) i dettagli del suolo: 0 un ciuffo d'erba (alto 100), 1 una foglia o un petalo (lungo 100), 2 un sasso (largo 100). */
+	UStaticMesh* Ground(int32 Kind);
 	UStaticMesh* CloseBody(const TCHAR* Name);
 
 	/** All'avvio, dietro al menu e alla schermata di caricamento: tutti i modelli in memoria e tutti gli shader dei materiali pronti,

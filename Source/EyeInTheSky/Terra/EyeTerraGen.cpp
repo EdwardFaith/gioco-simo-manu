@@ -51,7 +51,7 @@ namespace EyeTerra
 		/* IrisGold     */ { FLinearColor(0.8f, 0.5f, 0.05f), 0.35f, 1, ESurface::Flesh },
 		/* Plank        */ { FLinearColor(0.2f, 0.11f, 0.05f), 0.f, 3, ESurface::Wood },
 		/* Marble       */ { FLinearColor(0.78f, 0.77f, 0.74f), 0.f, 12, ESurface::Stone },
-		/* HaloGold     */ { FLinearColor(1.0f, 0.62f, 0.14f), 0.22f, 14, ESurface::Metal },
+		/* HaloGold     */ { FLinearColor(0.92f, 0.56f, 0.13f), 0.f, 14, ESurface::Metal },
 		/* Crystal      */ { FLinearColor(0.55f, 0.85f, 1.0f), 1.f, 4, ESurface::Glass },
 		/* Ice          */ { FLinearColor(0.45f, 0.58f, 0.66f), 0.f, 2, ESurface::Glass },
 		/* FleshDark    */ { FLinearColor(0.16f, 0.02f, 0.025f), 0.f, 1, ESurface::Flesh },
@@ -98,10 +98,11 @@ namespace EyeTerra
 		/* MarbleOld    */ { FLinearColor(0.5f, 0.48f, 0.43f), 0.f, 9, ESurface::Stone },
 		/* LeafGold     */ { FLinearColor(0.55f, 0.32f, 0.05f), 0.f, 1, ESurface::Soft },
 		/* BoneRib      */ { FLinearColor(0.55f, 0.48f, 0.34f), 0.f, 6, ESurface::Stone },
-		/* WebDense     */ { FLinearColor(0.6f, 0.68f, 0.56f), 0.02f, 2, ESurface::Soft },
-		/* MarbleGold   */ { FLinearColor(0.72f, 0.62f, 0.38f), 0.02f, 9, ESurface::Stone },
+		/* WebDense     */ { FLinearColor(0.6f, 0.68f, 0.56f), 0.f, 2, ESurface::Soft },
+		/* MarbleGold   */ { FLinearColor(0.72f, 0.62f, 0.38f), 0.f, 9, ESurface::Stone },
 		/* Chitin       */ { FLinearColor(0.04f, 0.16f, 0.05f), 0.f, 7, ESurface::Metal },
 		/* FleshRed     */ { FLinearColor(0.32f, 0.025f, 0.02f), 0.f, 4, ESurface::Flesh },
+		/* HiddenHull   */ { FLinearColor(0.2f, 0.2f, 0.21f), 0.f, 6, ESurface::Metal },
 	};
 	static_assert(UE_ARRAY_COUNT(GBlocks) == NumBlocks, "Ogni blocco ha la sua riga");
 
@@ -141,12 +142,12 @@ namespace EyeTerra
 		case AshGrass: case RedGrass: case Moss: case Dirt: case Seaweed: return 6;
 		case Sand: case Ash: return 7;
 		case Concrete: case ConcreteDark: case Scorched: return 8;
-		case GlassDark: case FusedGlass: case Crystal: case WindowLit: return 9;
+		case GlassDark: case FusedGlass: case WindowLit: return 9;
 		case Crate: case CrateMil: case Reliquary: return 10;
 		case Hazard: return 11;
 		case Flesh: case FleshDark: case Vein: case FungusCap: case PaleCap: return 12;
 		case RustMetal: case ScrapWall: return 13;
-		case AshSnow: case Ice: return 14;
+		case AshSnow: case Ice: case Crystal: return 14;
 		case Asphalt: case Oil: return 15;
 		case LeafDark: return 16;
 		case Electronics: case ConsoleLit: return 17;
@@ -159,6 +160,7 @@ namespace EyeTerra
 		case MarbleGold: return 4;
 		case Chitin: return 3;       // piastre lucide
 		case FleshRed: return 12;
+		case FungusGlow: case JellyGlow: case ToxicGoo: case EyeWhite: case Iris: case IrisGold: case EggGlow: return 12;   // vivi: pelle, non pannelli di luce
 		default: return 0;
 		}
 	}

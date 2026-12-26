@@ -189,6 +189,8 @@ namespace EyeTerra
 		NeonPink, NeonCyan, ScreenBlue, ScreenPink, Rebar, BoneWall, Web, EggGlow, Cable, MarbleOld, LeafGold,
 		// --- (Claude di Simo) LE CAPITALI DELLE FAZIONI: osso a costole, ragnatela fitta, marmo con l'oro, chitina verde, carne rossa ---
 		BoneRib, WebDense, MarbleGold, Chitin, FleshRed,
+		// --- (Claude di Manu) lo scafo della navetta posata: solido e si rompe, ma lo disegna il suo modello (EyeShuttleBody) ---
+		HiddenHull,
 		NumBlocks
 	};
 

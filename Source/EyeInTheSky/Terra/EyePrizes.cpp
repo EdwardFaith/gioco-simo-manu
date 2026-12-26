@@ -275,6 +275,7 @@ UStaticMeshComponent* AEyePrizeLights::Shape(const TCHAR* Name, const FVector& A
 	M->SetCastShadow(false);
 	M->SetRelativeLocationAndRotation(At, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataFloat(4, 0.4f);
 	M->SetCustomPrimitiveDataFloat(5, 0.f);
 	M->RegisterComponent();
@@ -292,7 +293,7 @@ void AEyePrizeLights::Build(const FPlace& P, int32 Prize)
 	{
 		const FVector N = EyePrizes::NodeAt(P, k) - C;
 		Orbs.Add(Shape(TEXT("Sphere"), N + FVector(0, 0, 235.f), FVector(70.f), FRotator::ZeroRotator));
-		Beams.Add(Shape(TEXT("Cylinder"), N + FVector(0, 0, 1500.f), FVector(9.f, 9.f, 2400.f), FRotator::ZeroRotator));
+		Beams.Add(Shape(TEXT("Cylinder"), N + FVector(0, 0, 600.f), FVector(9.f, 9.f, 600.f), FRotator::ZeroRotator));
 	}
 	// il simbolo in alto: un anello di otto tacche che gira
 	static const float Tall[EyePrizes::Num] = { 1500.f, 1500.f, 3300.f, 2500.f, 3000.f, 3300.f, 1900.f };

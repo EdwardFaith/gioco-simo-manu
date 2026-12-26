@@ -77,6 +77,7 @@ UStaticMeshComponent* AEyeSpiderBot::Box(USceneComponent* Parent, const FVector&
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
@@ -884,8 +885,41 @@ void AEyeSpiderBot::BuildForm()
 	UE_LOG(LogTemp, Display, TEXT("EyeCompagno: forma %d (%s)"), Form, FormName(this));
 }
 
+UStaticMeshComponent* AEyeSpiderBot::Piece(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FVector& Scale)
+{
+	UStaticMesh* SM = EyeAssets::CloseBody(Name);
+	if (!SM) { return nullptr; }
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+	M->SetupAttachment(Parent);
+	M->SetStaticMesh(SM);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetRelativeLocation(At);
+	M->SetRelativeScale3D(Scale);
+	M->ComponentTags.Add(TEXT("EyeNoBlock"));
+	M->RegisterComponent();
+	return M;
+}
+
+USceneComponent* AEyeSpiderBot::Spinner(const FVector& At, const FRotator& Rot)
+{
+	USceneComponent* J = NewObject<USceneComponent>(this);
+	J->SetupAttachment(Body);
+	J->SetRelativeLocationAndRotation(At, Rot);
+	J->RegisterComponent();
+	Spinners.Add(J);
+	return J;
+}
+
 void AEyeSpiderBot::BuildSeer()
 {
+	// (Claude di Manu) il modello vero (Tools/compagni_blender.py); le forme semplici qui sotto solo se manca
+	if (Piece(Body, TEXT("SRF_R_Corpo"), FVector::ZeroVector))
+	{
+		Eye = Box(Body, FVector(47, 0, 0), FVector(5, 7, 24), FLinearColor(1.f, 0.15f, 0.08f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));   // la pupilla a fessura che parla
+		for (int32 s = -1; s <= 1; s += 2) { Piece(Spinner(FVector(-14, s * 34.f, 18)), TEXT("SRF_R_Ala"), FVector::ZeroVector, FVector(1.f, s, 1.f)); }
+		for (int32 k = 0; k < 4; ++k) { Piece(Spinner(FVector(-16, (k - 1.5f) * 16.f, -34)), TEXT("SRF_R_Tentacolo"), FVector::ZeroVector); }
+		return;
+	}
 	// IL VEGGENTE: il bulbo (carne scura dietro, bianco davanti), l'iride rossa che e' l'occhio che parla, le palpebre
 	const FLinearColor White(0.82f, 0.78f, 0.72f);
 	const FLinearColor Bone(0.7f, 0.65f, 0.55f);
@@ -935,6 +969,13 @@ void AEyeSpiderBot::BuildSeer()
 
 void AEyeSpiderBot::BuildSeraph()
 {
+	if (Piece(Body, TEXT("SRF_O_Corpo"), FVector::ZeroVector))
+	{
+		Eye = Box(Body, FVector(33, 0, 4), FVector(12, 17, 17), FLinearColor(1.f, 0.85f, 0.4f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		for (int32 r = 0; r < 3; ++r) { Piece(Spinner(FVector::ZeroVector, FRotator(r == 1 ? 90.f : 0.f, 0.f, r == 2 ? 90.f : 0.f)), TEXT("SRF_O_Anello"), FVector::ZeroVector, FVector((56.f + r * 9.f) / 56.f)); }
+		for (int32 s = -1; s <= 1; s += 2) { Piece(Spinner(FVector(-20, s * 30.f, 10)), TEXT("SRF_O_Ala"), FVector::ZeroVector, FVector(1.f, s, 1.f)); }
+		return;
+	}
 	// IL SERAFINO: la sfera di marmo, la fascia e il cuore d'oro (l'occhio che parla), l'aureola, tre anelli che girano
 	const FLinearColor Gold(1.f, 0.72f, 0.25f);
 	Box(Body, FVector(0, 0, 0), FVector(70, 70, 70), CRed, 0.3f, 0.05f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));

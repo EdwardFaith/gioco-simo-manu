@@ -32,6 +32,7 @@ namespace EyeFX
 		Follow = 1 << 9,    // cenere: si ricicla attorno alla camera
 		Incandescent = 1 << 11,
 		Streak = 1 << 12,
+		Drop = 1 << 13,      // (Claude di Manu) tondo: gocce di sangue, bossoli
 		Haze = 1 << 10,     // fumo SEMITRASPARENTE (M_TerraSmoke): Emissive = opacita' iniziale, sfuma con la vita
 	};
 }
@@ -133,7 +134,9 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HazeISM;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 
-	FPool Solid, Glow, HazePool;
+	/** (Claude di Manu) Le gocce di sangue e i bossoli: tondi, non dadini. */
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> DropISM;
+	FPool Solid, Glow, HazePool, DropPool;
 	TArray<float> LightLife, LightMaxLife, LightPeak;
 	struct FEmberBed { FVector At; float Remaining, Duration, Size, Delay; };
 	TArray<FEmberBed> EmberBeds;
@@ -149,4 +152,5 @@ private:
 	static constexpr int32 MaxGlow = 2500;
 	static constexpr int32 MaxAsh = 700;
 	static constexpr int32 MaxHaze = 1500;
+	static constexpr int32 MaxDrop = 1400;
 };

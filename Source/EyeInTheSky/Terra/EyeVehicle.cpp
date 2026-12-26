@@ -25,6 +25,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 using namespace EyeTerra;
 
@@ -108,6 +109,7 @@ UStaticMeshComponent* AEyeVehicle::Box(USceneComponent* Parent, const FVector& L
 	M->SetGenerateOverlapEvents(false);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
@@ -926,7 +928,16 @@ void AEyeVehicle::Drive(float Dt)
 		const AEyeSurvivor* Gunner = GetPassenger(1);
 		float WantYaw = Gunner ? FRotator::NormalizeAxis(Gunner->GetAnyView().Yaw - Yaw) : P ? FRotator::NormalizeAxis(P->GetView().Yaw - Yaw) : (bArmy ? FRotator::NormalizeAxis(ArmyAimYaw - Yaw) : TurretYaw);
 		if (bMech) { WantYaw = FMath::Clamp(WantYaw, -100.f, 100.f); }   // il busto del gundam gira, ma non tutto attorno
-		TurretYaw = FMath::FixedTurn(TurretYaw, WantYaw, (bMech ? 120.f : 45.f) * Dt);
+		{
+			// la massa della torretta: parte piano, corre, e frena prima di arrivare sul bersaglio
+			const float Err = FRotator::NormalizeAxis(WantYaw - TurretYaw), Top = bMech ? 130.f : 62.f, Acc = bMech ? 420.f : 150.f;
+			const float WantSpin = FMath::Clamp(FMath::Sign(Err) * FMath::Sqrt(2.f * Acc * 0.7f * FMath::Abs(Err)), -Top, Top);
+			TurretSpin = FMath::FInterpConstantTo(TurretSpin, FMath::Abs(Err) < 0.4f ? 0.f : WantSpin, Dt, Acc);
+			const float Move = TurretSpin * Dt;
+			if (FMath::Abs(Err) < 0.4f || (Move * Err > 0.f && FMath::Abs(Move) > FMath::Abs(Err))) { TurretYaw = FRotator::NormalizeAxis(TurretYaw + Err * EyeMotion::Blend(12.f, Dt)); TurretSpin *= 0.6f; }
+			else { TurretYaw = FRotator::NormalizeAxis(TurretYaw + Move); }
+		}
+		EyeMotion::Spring(GunBack, GunBackV, 0.f, 9.f, Dt);
 		Turret->SetRelativeRotation(FRotator(0.f, TurretYaw, 0.f));
 		TArray<USceneComponent*> Kids;
 		Turret->GetChildrenComponents(false, Kids);
@@ -937,6 +948,14 @@ void AEyeVehicle::Drive(float Dt)
 				const float WantPitch = P ? FMath::Clamp(P->GetView().Pitch, bMech ? -40.f : -8.f, bMech ? 40.f : 18.f) : 0.f;
 				const FRotator Cur = K->GetRelativeRotation();
 				K->SetRelativeRotation(FRotator(FMath::FInterpTo(Cur.Pitch, WantPitch, Dt, 4.f), 0.f, 0.f));
+				if (Kind == EEyeVehicleKind::Tank)
+				{
+					// il rinculo: la canna rientra nella torretta e torna fuori piano
+					FVector GL = K->GetRelativeLocation();
+					if (GunRestX < -1.e5f) { GunRestX = GL.X; }
+					GL.X = GunRestX - FMath::Max(GunBack, 0.f) * FMath::Cos(FMath::DegreesToRadians(Cur.Pitch));
+					K->SetRelativeLocation(GL);
+				}
 			}
 		}
 	}
@@ -978,7 +997,51 @@ void AEyeVehicle::AnimateSuspension(float Dt)
 	const float Bend = FMath::Clamp(Steer/20.f,-1.f,1.f)*EyeMotion::Unit(FMath::Square(Speed/1250.f));
 	EyeMotion::Spring(LoadPitch,LoadPitchRate,GravityLoad*Weight*2.8f,12.f,Dt);
 	EyeMotion::Spring(LoadRoll,LoadRollRate,-4.2f*Bend*Weight,10.f,Dt);
-	Body->SetRelativeRotation(FRotator(Pitch+LoadPitch,0.f,Roll+LoadRoll));
+	// il motore acceso fa tremare la scocca, di piu' a giri alti
+	const bool bOn = Driver.IsValid() || bArmy;
+	EngineT += Dt * (26.f + 30.f * FMath::Clamp(FMath::Abs(Speed) / MaxSpeed, 0.f, 1.f));
+	const float Shiver = bOn && Kind != EEyeVehicleKind::Mech ? (bCar ? 0.09f : 0.13f) : 0.f;
+	Body->SetRelativeRotation(FRotator(Pitch+LoadPitch+Shiver*FMath::Sin(EngineT),0.f,Roll+LoadRoll+Shiver*1.4f*FMath::Sin(EngineT*0.77f+1.f)));
+	if (bCar) { AnimateWheels(Dt); }
+	// la polvere dietro le ruote e i cingoli quando si va forte
+	DustT -= Dt;
+	if (bGrounded && DustT <= 0.f && FMath::Abs(Speed) > 750.f && Kind != EEyeVehicleKind::Mech && !IsNaval())
+	{
+		DustT = 0.13f;
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		if (PC && PC->PlayerCameraManager && FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), Pos) < FMath::Square(9000.f))
+		{
+			const FRotationMatrix M(FRotator(0.f, Yaw, 0.f));
+			const float Back = Speed > 0.f ? -1.f : 1.f;
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { for (const float s : { -1.f, 1.f }) { FX->Smoke(Pos + M.GetUnitAxis(EAxis::X) * Back * HalfLen * 0.85f + M.GetUnitAxis(EAxis::Y) * s * HalfWid * 0.75f + FVector(0.f, 0.f, 20.f), 1, 38.f + FMath::Abs(Speed) * 0.02f, FLinearColor(0.34f, 0.30f, 0.25f), 1.1f, 45.f); } }
+		}
+	}
+}
+
+// (Claude di Manu) ogni ruota cerca la sua terra: scende nelle buche e sale sui sassi, la scocca resta sulle molle
+void AEyeVehicle::AnimateWheels(float Dt)
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const bool bNear = PC && PC->PlayerCameraManager && FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), Pos) < FMath::Square(6000.f);
+	for (FWheel& Wh : Wheels)
+	{
+		if (!Wh.Pivot) { continue; }
+		FVector L = Wh.Pivot->GetRelativeLocation();
+		if (Wh.RestZ < -1.e5f) { Wh.RestZ = L.Z; }
+		float Want = 0.f;
+		if (bNear)
+		{
+			L.Z = Wh.RestZ;
+			const FTransform T = Wh.Pivot->GetAttachParent() ? Wh.Pivot->GetAttachParent()->GetComponentTransform() : GetActorTransform();
+			const FVector At = T.TransformPosition(L);
+			bool bHit = false;
+			const float G = GroundAt(At, At.Z + 45.f, bHit);
+			Want = bHit ? FMath::Clamp(G + Wh.Radius - At.Z, bGrounded ? -15.f : -18.f, 13.f) : -18.f;
+		}
+		Wh.Drop = FMath::FInterpTo(Wh.Drop, Want, Dt, 18.f);
+		L.Z = Wh.RestZ + Wh.Drop;
+		Wh.Pivot->SetRelativeLocation(L);
+	}
 }
 
 void AEyeVehicle::Settle(float Dt)
@@ -1126,7 +1189,10 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 		else { S->Play(GunVoice, Muzzle, 1.f, FMath::FRandRange(0.95f, 1.03f), 30000.f); }
 	}
 	AEyeSurvivor::Shake(this, Muzzle, 0.9f, 3000.f);
-	Pitch += 3.f;   // il rinculo
+	// (Claude di Manu) il rinculo: la canna arretra e lo scafo si impenna dalla parte opposta al colpo, poi si riassesta sulle sospensioni
+	GunBackV += bMechGun ? 0.f : 1150.f;
+	const float ShotYaw = FMath::DegreesToRadians(TurretYaw), Push = bMechGun ? 25.f : 78.f;
+	LoadPitchRate += Push * FMath::Cos(ShotYaw); LoadRollRate -= Push * 0.8f * FMath::Sin(ShotYaw);
 }
 
 void AEyeVehicle::RunOver(float Dt)

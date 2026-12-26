@@ -68,11 +68,22 @@ DENTRO = "return A.w > 0.5 && all(P > A.xyz - 5.0) && all(P < B.xyz + 5.0) ? 1.0
 # il bianco puro al sole si bruciava e i cubetti sparivano: il piu' chiaro dei colori si ferma a 0,62 (resta bianco lo stesso)
 COLORE = """
 float forte = max(C.r, max(C.g, C.b));
+if (LI > 0.5 && LI < 1.5 && VERO > 0.5) { return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w; }
 float tono = LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.985 + 0.03 * Q.z : 0.86 + 0.28 * Q.z), fondo = LI > 1.5 ? 1.04 : (LI > 0.5 ? 0.97 : 0.50);
 C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si legge nero: si alza, la tinta resta
 return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, tono * lerp(fondo, 1.04, Q.x), Q.y) * R.w;"""
 # l'onda: ogni sei secondi una fascia di luce corre lungo la nave e accende gli spigoli dei cubetti che tocca
 ACCESO = """
+if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
+{   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
+    int pat = (int)round(PAT);
+    if (pat == 12 || pat == 14) { return E * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
+    float lamp = max(E.r, max(E.g, E.b)), giu = K > 0.5 ? 8.0 : 4.0, vic = 1.0 - smoothstep(0.35, 1.1, max(fwidth(G.x), fwidth(G.y)));
+    float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
+    float vetro = lerp(1.12, 0.55, bo * bo) * (0.93 + 0.07 * cos(G.x / giu * 6.2832 * 12.0)), telaio = smoothstep(0.86, 0.90, bo);
+    float pan = lerp(0.72, vetro * (1.0 - telaio * 0.97), vic);
+    return E * lerp(1.0, pan * 0.7, saturate(lamp * 3.0 - 0.3));
+}
 float3 v = B / max(max(B.r, max(B.g, B.b)), 1e-3);
 float g = dot(v, 0.3333); v = saturate(lerp(g.xxx, v, 1.9));
 float x = frac(P.x / 2600.0 - T * 0.16), fascia = smoothstep(0.86, 0.985, x) * (1.0 - smoothstep(0.985, 1.0, x));
@@ -271,36 +282,106 @@ else if (pat == 19)
 }
 col = lerp(col, c * med, smoothstep(0.55, 1.5, w));
 return max(col * (su ? 1.05 : (N.z < -0.5 ? 0.82 : 1.0)), 0.0);"""
+# (Claude di Manu) LE SUPERFICI VERE (stile "LEVIGATO", quello di sempre): ogni disegno ha la sua texture fatta da noi (Tools/texture_mondo.py:
+# mattoni, assi, lamiera, marmo, roccia, erba, cemento...), che continua da un blocco all'altro. Lo sguardo entra nel rilievo, il sole
+# ci butta le ombre, da vicino c'e' una grana piu' fine e da lontano grandi chiazze: la ripetizione non si legge. Sotto restano i blocchi.
+# esce: rgb = il colore, w = quanta luce arriva (fughe buie); VN = la normale; VR = ruvidezza e metallo
+VERO_MURO = """
+VN = NG; VR = float2(0.7, 0);
+if (!(LI > 0.5 && LI < 1.5)) { return float4(0, 0, 0, 1); }
+const float TL[22] = { 200, 200, 150, 200, 200, 320, 160, 260, 400, 200, 200, 200, 210, 200, 300, 320, 150, 100, 50, 100, 200, 300 };
+const float DP[22] = { 0.4, 1.4, 0.7, 1.6, 0.0, 7.0, 4.0, 3.0, 0.8, 1.2, 2.6, 0.0, 3.0, 1.4, 2.0, 1.0, 5.0, 0.6, 0.0, 0.0, 3.0, 2.0 };
+const float NF[22] = { 0.8, 1.0, 0.8, 1.0, 0.8, 1.1, 1.0, 0.9, 0.9, 0.7, 1.0, 0.8, 1.0, 1.0, 0.8, 0.8, 1.0, 0.9, 0.8, 0.8, 1.0, 1.0 };
+int pat = clamp((int)round(PAT), 0, 21);
+if (pat == 0 && K > 0.5) { pat = 21; }
+float3 c = pow(max(VC.rgb, 0.0001), 2.2); float forte = max(c.r, max(c.g, c.b));
+c *= clamp(0.10 / max(forte, 0.001), 1.0, 2.2);
+@ASSI@
+float3 nl = normalize(float3(dot(NG, ax), dot(NG, ay), dot(NG, az))), vv = normalize(R), vl = float3(dot(vv, ax), dot(vv, ay), dot(vv, az));
+float3 sl = float3(dot(SOLE.xyz, ax), dot(SOLE.xyz, ay), dot(SOLE.xyz, az));
+float3 bb = pow(abs(nl), 8.0); bb /= (bb.x + bb.y + bb.z);
+float dist = length(R), gr = clamp(CP / 25.0, 1.0, 3.0); bool piatto = max(bb.x, max(bb.y, bb.z)) > 0.97;
+float3 q1 = ddx(@PRECISO@), q2 = ddy(@PRECISO@), col = 0, nn = 0; float2 rm = 0; float lu = 0;
+for (int i = 0; i < 3; ++i)
+{
+    float w = i == 0 ? bb.x : (i == 1 ? bb.y : bb.z);
+    if (w < 0.05) { continue; }
+    float3 tx = i == 0 ? float3(0, 1, 0) : float3(1, 0, 0), ty = i == 2 ? float3(0, 1, 0) : float3(0, 0, -1);
+    int s = pat == 6 && i != 2 ? 20 : pat;
+    float t = TL[s] * gr; float2 uv = float2(dot(P, tx), dot(P, ty)) / t, dx = float2(dot(q1, tx), dot(q1, ty)) / t, dy = float2(dot(q2, tx), dot(q2, ty)) / t;
+    float2 uv0 = uv; float vic = (1.0 - smoothstep(700.0, 1700.0, dist)) * (piatto ? 1.0 : 0.0), ombra = 0, h = 0.5;
+    if (vic > 0.01 && DP[s] > 0.05)
+    {   // lo sguardo entra nel rilievo: dodici passi e poi il punto giusto fra gli ultimi due
+        float3 d = float3(dot(vl, tx), dot(vl, ty), min(dot(vl, nl), -0.22));
+        float2 tot = d.xy / -d.z * DP[s] * gr * vic / t; float pr = 1.0, z = 1.0; float hh = 1.0;
+        [loop] for (int j = 1; j <= 12; ++j)
+        {
+            z = 1.0 - j / 12.0; hh = TB.SampleGrad(TBSampler, float3(uv0 + tot * (j / 12.0), s), dx, dy).b;
+            if (hh >= z) { float a = pr, b = hh - z; float f = a / max(a + b, 1e-4); uv = uv0 + tot * ((j - 1 + f) / 12.0); h = 1.0 - (j - 1 + f) / 12.0; break; }
+            pr = z - hh;
+        }
+        float lz = dot(sl, nl);
+        if (SOLE.w > 0.01 && lz > 0.04)
+        {
+            float2 pl = float2(dot(sl, tx), dot(sl, ty)) / max(lz, 0.15) * DP[s] * gr / t; float su = 1.0 - h;
+            [loop] for (int k = 1; k <= 5; ++k) { float e = k / 5.0 * su; ombra = max(ombra, saturate((TB.SampleGrad(TBSampler, float3(uv + pl * e, s), dx, dy).b - (h + e)) * 7.0)); }
+            ombra *= vic * SOLE.w;
+        }
+    }
+    float4 A = TA.SampleGrad(TASampler, float3(uv, s), dx, dy), B = TB.SampleGrad(TBSampler, float3(uv, s), dx, dy);
+    float2 nx = (B.xy * 2.0 - 1.0) * NF[s];
+    // la grana da vicino, le chiazze da lontano
+    float fi = 1.0 - smoothstep(150.0, 600.0, dist);
+    if (fi > 0.01 && s != 9) { float4 g = TB.SampleGrad(TBSampler, float3(uv * 5.3, 0), dx * 5.3, dy * 5.3); nx += (g.xy * 2.0 - 1.0) * 0.35 * fi; A.rgb *= 1.0 + (g.b - 0.66) * 0.5 * fi; }
+    float z1 = t / 2300.0, z2 = t / 690.0; float ma = TB.SampleGrad(TBSampler, float3(uv0 * z1, 0), dx * z1, dy * z1).b - 0.66, mb = TB.SampleGrad(TBSampler, float3(uv0 * z2 + 0.37, 0), dx * z2, dy * z2).b - 0.66;
+    float3 cc = s == 20 && pat == 6 ? lerp(c, float3(0.115, 0.075, 0.045), 0.75) : c;
+    col += w * cc * A.rgb * 2.0 * clamp(1.0 + ma * 2.4 + mb * 1.3, 0.7, 1.3);
+    nn += w * (nl + tx * nx.x + ty * nx.y); rm += w * float2(A.a, B.a);
+    lu += w * lerp(0.58, 1.03, smoothstep(0.12, 0.58, B.b)) * (1.0 - 0.62 * ombra);
+}
+nn = normalize(nn); VN = normalize(nn.x * ax + nn.y * ay + nn.z * az + (N - NG) * 0.10);
+VR = rm;
+return float4(max(col, 0.0), lu);"""
+ASSI_MONDO = "float3 ax = float3(1, 0, 0), ay = float3(0, 1, 0), az = float3(0, 0, 1);"
+ASSI_NAVE = """float4x4 M = DFFastToTranslatedWorld(GetLocalToWorldDF(Parameters), ResolvedView.PreViewTranslation);
+float3 ax = normalize(M[0].xyz), ay = normalize(M[1].xyz), az = normalize(M[2].xyz);"""
 SOLO_N = "return R.xyz;"
 # ogni cubetto lucido a modo suo: qualcuno specchia, qualcuno e' opaco
 # levigato: tutta la faccia uguale e piu' lucida, cosi' i riflessi sono una superficie sola e non puntini
 RUVIDO = "return saturate(LI > 0.5 ? (LI > 1.5 ? max(R, 0.5) : max(R * 0.66, 0.30)) : R * lerp(1.0, lerp(0.62, 1.18, frac(Q.z * 7.31)), Q.y));"
 # meno metallo negli stili lisci: una faccia di metallo piatta che non ha niente da riflettere e' nera (il fucile dei Rossi)
 METALLO = {"pezzo": "return M * (LI > 1.5 ? 0.12 : (LI > 0.5 ? 0.6 : 1.0));"}
-STRATO = ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido", "EyeCuboMetallo")
+VERI = ("EyeVeroBase", "EyeVeroNormale", "EyeVeroLuce", "EyeVeroRuvido", "EyeVeroMetallo", "EyeVeroTri", "EyeVeroDi", "EyeVeroNormLoc", "EyeVeroPosto")   # lo strato di Tools/materiale_vero.py
+STRATO = VERI[:5] + ("EyeCuboBase", "EyeCuboNormale", "EyeCuboLuce", "EyeCuboRuvido", "EyeCuboMetallo")
 
 
 def strato(nome, tipo):
     path = "/Game/Materials/" + nome
     m = eal.load_asset(path)
-    rilievo = RILIEVO.replace("@DERIVATE@", DERIVATE_MONDO if tipo == "mondo" else DERIVATE)
-    codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COLORE,
-              "EyeCuboLuce": ACCESO, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO,   # in mano: un riflesso largo, senza puntini
+    pezzo = tipo == "pezzo"
+    rilievo = ("" if pezzo else "if (LI > 0.5 && LI < 1.5) { Dove = float3(U, 0); return float4(VN, V.w); }\n") + RILIEVO.replace("@DERIVATE@", DERIVATE_MONDO if tipo == "mondo" else DERIVATE)
+    muro = VERO_MURO.replace("@ASSI@", ASSI_MONDO if tipo == "mondo" else ASSI_NAVE).replace("@PRECISO@", "R" if tipo == "mondo" else "P")
+    ruvido = "" if pezzo else "if (LI > 0.5 && LI < 1.5) { return clamp(VR.x * lerp(0.35, 1.0, saturate(R * 1.7)), 0.06, 1.0); }\n"
+    metallo = "" if pezzo else "if (LI > 0.5 && LI < 1.5) { return min(M * (0.55 + 0.5 * VR.y) + 0.35 * VR.y, 0.85); }\n"
+    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO))
+    codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COL, "EyeVeroMuro": muro,
+              "EyeCuboLuce": ACC, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": ruvido + (RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO),   # in mano: un riflesso largo, senza puntini
              
-              "EyeCuboMetallo": METALLO.get(tipo, "return M * (LI > 1.5 ? 0.12 : 1.0);"),
-              "EyeDove": "return D.xy;", "VoxelColor": DISEGNO}
+              "EyeCuboMetallo": metallo + METALLO.get(tipo, "return M * (LI > 1.5 ? 0.12 : 1.0);"),
+              "EyeDove": "return D.xy;", "VoxelColor": "if (LI > 0.5 && LI < 1.5) { return V.rgb; }\n" + DISEGNO}
     desc = lambda e: str(e.get_editor_property("description")) if isinstance(e, unreal.MaterialExpressionCustom) else ""
     nomi = lambda e: [str(i.get_editor_property("input_name")) for i in e.get_editor_property("inputs")]
     fin = {p: lib.get_material_property_input_node(m, p) for p in (MP.MP_BASE_COLOR, MP.MP_NORMAL, MP.MP_EMISSIVE_COLOR, MP.MP_ROUGHNESS, MP.MP_METALLIC)}
     # lo strato di prima: sotto c'e' il materiale vero (l'ingresso C, N, E); i suoi pezzi si buttano
     vecchi = set()
     for p, k in ((MP.MP_BASE_COLOR, "C"), (MP.MP_NORMAL, "N"), (MP.MP_EMISSIVE_COLOR, "E"), (MP.MP_ROUGHNESS, "R"), (MP.MP_METALLIC, "M")):
-        e = fin[p]
-        if desc(e) in STRATO:
+        while fin[p] and desc(fin[p]) in STRATO:
+            e = fin[p]
             todo = [e]
             while todo:
                 x = todo.pop()
-                if desc(x) in codici and desc(x) != "VoxelColor" and x not in vecchi: vecchi.add(x); todo += [i for i in lib.get_inputs_for_material_expression(m, x) if i]
+                if (desc(x) in codici or desc(x) in VERI) and desc(x) != "VoxelColor" and x not in vecchi: vecchi.add(x); todo += [i for i in lib.get_inputs_for_material_expression(m, x) if i]
+            if desc(e) == "EyeVeroNormale": fin[p] = None; break
             # la normale di sotto entra nel rilievo
             if desc(e) == "EyeCuboNormale" and k not in nomi(e): e = list(lib.get_inputs_for_material_expression(m, e))[nomi(e).index("R")]
             fin[p] = list(lib.get_inputs_for_material_expression(m, e))[nomi(e).index(k)]
@@ -363,25 +444,38 @@ def strato(nome, tipo):
     if ts and fin[MP.MP_NORMAL]: unreal.log_warning("CUBETTI: %s aveva la normale in spazio tangente, sostituita" % nome)
     m.set_editor_property("tangent_space_normal", False)
     stile = n("CollectionParameter", collection=mpc, parameter_name="Liscio")
-    ril = cus("EyeRilievo", 4, LI=stile, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0), **(dict(R=vicino, CP=cp) if tipo == "mondo" else {}))
+    ver = {}
+    if not pezzo:
+        # le superfici vere: prima del disegno dei blocchi, cosi' l'acqua, la neve e il resto ci passano sopra come sempre
+        dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
+        tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in ("TM_Colore", "TM_Rilievo")]
+        rel = vicino if tipo == "mondo" else dalla_telecamera(n)
+        vm = cus("EyeVeroMuro", 4, LI=stile, VC=ing["VC"], PAT=ing["PAT"], P=wp, R=rel, NG=n("VertexNormalWS"), N=nb, K=nave if tipo == "mondo" else n("Constant", r=1.0), CP=cp, SOLE=vettore(n, "Sole"), TA=tx[0], TB=tx[1])
+        O = []
+        for nn, t in (("VN", 3), ("VR", 2)):
+            o = unreal.CustomOutput(); o.set_editor_property("output_name", nn); o.set_editor_property("output_type", getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % t)); O.append(o)
+        vm.set_editor_property("additional_outputs", O); vm.set_editor_property("code", muro)
+        ver = dict(V=vm, VN=(vm, "VN"))
+    vr = dict(VR=(vm, "VR")) if ver else {}
+    ril = cus("EyeRilievo", 4, **ver, LI=stile, U=u, P=pos, N=nb, NG=n("VertexNormalWS"), SOLE=vettore(n, "Sole"), K=nave, AMP=n("Constant", r=0.34 if tipo == "pezzo" else 1.0), **(dict(R=vicino, CP=cp) if tipo == "mondo" else {}))
     fuori = unreal.CustomOutput(); fuori.set_editor_property("output_name", "Dove"); fuori.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     ril.set_editor_property("additional_outputs", [fuori]); ril.set_editor_property("code", rilievo)
     if tipo != "pezzo":
         # il disegno dei blocchi: lo stesso nodo di sempre ("VoxelColor"), con dentro i disegni a cubetti
         dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
         L = []
-        for k in ("VC", "N", "PAT", "D", "U", "K", "LI"):
+        for k in ("VC", "N", "PAT", "D", "U", "K", "LI", "V"):
             i = unreal.CustomInput(); i.set_editor_property("input_name", k); L.append(i)
-        dis.set_editor_property("inputs", L); dis.set_editor_property("code", DISEGNO)
-        for k, e, o in (("VC", ing["VC"], ""), ("N", ing["N"], ""), ("PAT", ing["PAT"], ""), ("D", ril, "Dove"), ("U", u, ""), ("K", nave, ""), ("LI", stile, "")): assert lib.connect_material_expressions(e, o, dis, k), k
+        dis.set_editor_property("inputs", L); dis.set_editor_property("code", codici["VoxelColor"])
+        for k, e, o in (("VC", ing["VC"], ""), ("N", ing["N"], ""), ("PAT", ing["PAT"], ""), ("D", ril, "Dove"), ("U", u, ""), ("K", nave, ""), ("LI", stile, ""), ("V", vm, "")): assert lib.connect_material_expressions(e, o, dis, k), k
     q = cus("EyeCubo", 4, U=cus("EyeDove", 2, D=(ril, "Dove")), G=u, T=tempo, RND=zero)
     cod = n("CollectionParameter", collection=mpc, parameter_name="Codice")
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
     lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile), "", MP.MP_BASE_COLOR)
     lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
-    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
-    lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile), "", MP.MP_ROUGHNESS)
-    if fin[MP.MP_METALLIC]: lib.connect_material_property(cus("EyeCuboMetallo", 1, M=fin[MP.MP_METALLIC], LI=stile), "", MP.MP_METALLIC)
+    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0), COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile, **vr), "", MP.MP_ROUGHNESS)
+    if fin[MP.MP_METALLIC]: lib.connect_material_property(cus("EyeCuboMetallo", 1, M=fin[MP.MP_METALLIC], LI=stile, **vr), "", MP.MP_METALLIC)
     for e in vecchi: lib.delete_material_expression(m, e)
     lib.recompile_material(m); eal.save_asset(path, False)
     unreal.log_warning("CUBETTI: %s pronto (tolti %d pezzi di prima), metallo %s" % (nome, len(vecchi), bool(fin[MP.MP_METALLIC])))
@@ -398,7 +492,27 @@ def vettore(n, nome):
     return n("CollectionParameter", collection=mpc, parameter_name=nome)
 
 
-for nome, tipo in (("M_Voxel", "mondo"), ("M_VoxelShip", "nave"), ("M_TerraBody", "pezzo")): strato(nome, tipo)
+def texture_del_mondo(cartella):
+    """le 22 immagini di Tools/texture_mondo.py in due texture sole a strati (una lettura per disegno)"""
+    at = unreal.AssetToolsHelpers.get_asset_tools(); T = "/Game/Sorgenti/Mondo"
+    for lettera, nome in (("A", "TM_Colore"), ("B", "TM_Rilievo")):
+        F = []
+        for i in range(22):
+            t = unreal.AssetImportTask(); t.set_editor_property("filename", os.path.join(cartella, "TM%s_%02d.png" % (lettera, i))); t.set_editor_property("destination_path", T)
+            t.set_editor_property("automated", True); t.set_editor_property("replace_existing", True); t.set_editor_property("save", False); F.append(t)
+        at.import_asset_tasks(F); L = []
+        for i in range(22):
+            x = eal.load_asset("%s/TM%s_%02d" % (T, lettera, i)); x.set_editor_property("srgb", False); x.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7); L.append(x)
+        a = eal.load_asset("/Game/Materials/" + nome) if eal.does_asset_exist("/Game/Materials/" + nome) else None
+        a = a or at.create_asset(nome, "/Game/Materials", unreal.Texture2DArray, unreal.Texture2DArrayFactory())
+        a.set_editor_property("source_textures", L); a.set_editor_property("srgb", False); a.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
+        for k in ("address_x", "address_y"): a.set_editor_property(k, unreal.TextureAddress.TA_WRAP)
+        eal.save_asset("/Game/Materials/" + nome, False); unreal.log_warning("MONDO: %s pronta" % nome)
+    eal.save_directory(T, False)   # servono solo all'editor: nel gioco finito non entrano (Config/DefaultGame.ini)
+
+
+if os.environ.get("EYE_TEX_MONDO"): texture_del_mondo(os.environ["EYE_TEX_MONDO"])
+for nome, tipo in (("M_Voxel", "mondo"), ("M_VoxelShip", "nave")) + (() if "EYE_SOLO_MONDO" in os.environ else (("M_TerraBody", "pezzo"),)): strato(nome, tipo)
 if "EYE_SOLO_MONDO" not in os.environ:
     MC.materiale()
     exec(compile(open(os.path.join(os.path.dirname(MC.__file__), "build_smoke_material.py"), encoding="utf-8").read(), "fumo", "exec"))

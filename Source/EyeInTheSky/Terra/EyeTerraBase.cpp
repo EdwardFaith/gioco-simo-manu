@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeMotion.h"
 #include "EyeHullDamage.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -135,6 +136,7 @@ UStaticMeshComponent* AEyeTerraBase::Box(USceneComponent* Parent, const FVector&
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetRelativeLocationAndRotation(Loc, Rot);
 	M->SetRelativeScale3D(Size / 100.f);
+	EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
@@ -1056,13 +1058,18 @@ void AEyeTerraBase::UpdateCockpit(float Dt)
 		Cockpit.SetVisible(false);
 		return;
 	}
-	if (!Cockpit.IsBuilt()) { Cockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, FLinearColor(1.f, 0.42f, 0.1f)); }
+	const int32 CkFac = FMath::Clamp(GetShipFaction(), 0, 2);
+	if (Cockpit.IsBuilt() && Cockpit.GetFaction() != CkFac) { Cockpit.Destroy(); }
+	if (!Cockpit.IsBuilt()) { Cockpit.Build(this, RootComponent, FEyeCockpit::HomeShip, FLinearColor(1.f, 0.42f, 0.1f), CkFac); }
 	Cockpit.SetVisible(true);
 	FVector Floor; FQuat Q;
 	GetSeat(Floor, Q);
 	Cockpit.Place(Floor, Q);
 	const float Thr = FMath::Clamp(FlySpeed / 9000.f, 0.f, 1.f);
-	Cockpit.Tick(Dt, FVector2D(FMath::Clamp(ShipPitch / 30.f, -1.f, 1.f), FMath::Clamp(ShipRoll / 30.f, -1.f, 1.f)), bHyper ? 1.f : Thr, bSeated && bFlying);
+	// (Claude di Manu) la cloche segue i COMANDI (quanto si sta girando), non quanto la nave e' gia' inclinata; chi guarda da un altro PC la ricava
+	FVector2D Stick(FMath::Clamp(PitchSpin / 45.f, -1.f, 1.f), FMath::Clamp(YawSpin / 60.f + RollSpin / 120.f, -1.f, 1.f));
+	if (!bSeated || Stick.IsNearlyZero(0.01f)) { Stick = FVector2D(FMath::Clamp(ShipPitch / 60.f, -1.f, 1.f), FMath::Clamp(ShipRoll / 45.f, -1.f, 1.f)); }
+	Cockpit.Tick(Dt, Stick, bHyper ? 1.f : Thr, bSeated && bFlying);
 }
 
 void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stages)
@@ -1647,6 +1654,7 @@ void AEyeTerraBase::LaunchCells()
 	ShipYaw = 0.f;
 	ShipPitch = 0.f;
 	ShipRoll = 0.f;
+	ResetFeel();
 	bHyper = false;
 	ShipQuat = FQuat::Identity;
 	ShipPivot = (FVector(ShipMin) + FVector(ShipMax) + FVector(1.f)) * 0.5f * VoxelSize;
@@ -1708,7 +1716,34 @@ void AEyeTerraBase::MakeShipQuat()
 {
 	// beccheggio e rollio sono "della prua": se la nave guarda -X i loro segni nel mondo si invertono
 	const float Dir = ShipDirX >= 0 ? 1.f : -1.f;
-	ShipQuat = FRotator(ShipPitch * Dir, ShipYaw, ShipRoll * Dir).Quaternion();
+	ShipQuat = FRotator((ShipPitch + FeelPitch) * Dir, ShipYaw, (ShipRoll + FeelRoll) * Dir).Quaternion();
+}
+
+void AEyeTerraBase::UpdateFeel(float Dt, bool bCalm)
+{
+	// (Claude di Manu) IL PESO: accelerando alza il muso, frenando lo abbassa, spinta di lato si corica; ferma in aria dondola appena.
+	// Una molla poco smorzata: arriva, passa un filo oltre e torna
+	const FVector Acc = (ShipVel - FeelVel) / FMath::Max(Dt, 0.001f);
+	FeelVel = ShipVel;
+	float WantP = 0.f, WantR = 0.f;
+	if (!bCalm)
+	{
+		const FVector Fw = GetShipForward(), Rt = FVector::CrossProduct(FVector::UpVector, Fw).GetSafeNormal();
+		WantP = FMath::Clamp(FVector::DotProduct(Acc, Fw) / 9000.f * 4.5f, -7.f, 5.f);
+		WantR = FMath::Clamp(FVector::DotProduct(Acc, Rt) / 6000.f * 5.f, -6.f, 6.f);
+		const float Still = 1.f - FMath::Clamp(ShipVel.Size() / 1500.f, 0.f, 1.f);
+		WantP += Still * 0.5f * FMath::Sin(Time * 0.9f);
+		WantR += Still * 0.8f * FMath::Sin(Time * 0.63f + 1.f);
+	}
+	const float W = bCalm ? 5.f : 3.6f, Z = bCalm ? 1.f : 0.6f;
+	const int32 N = FMath::Clamp(FMath::CeilToInt(Dt / 0.02f), 1, 6);
+	const float H = Dt / N;
+	for (int32 i = 0; i < N; ++i)
+	{
+		FeelPitchV += (W * W * (WantP - FeelPitch) - 2.f * Z * W * FeelPitchV) * H; FeelPitch += FeelPitchV * H;
+		FeelRollV += (W * W * (WantR - FeelRoll) - 2.f * Z * W * FeelRollV) * H; FeelRoll += FeelRollV * H;
+	}
+	if (bCalm && FMath::Abs(FeelPitch) + FMath::Abs(FeelRoll) < 0.08f) { FeelPitch = FeelRoll = FeelPitchV = FeelRollV = 0.f; }
 }
 
 FVector AEyeTerraBase::FlyPoint(const FVector& L) const
@@ -1851,6 +1886,7 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 	ShipYaw = 0.f;
 	ShipPitch = 0.f;
 	ShipRoll = 0.f;
+	ResetFeel();
 	bHyper = false;
 	ShipQuat = FQuat::Identity;
 	LastLandOff = Off;
@@ -1990,8 +2026,8 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.Launch = (uint8)(NetLaunchSeq & 255);
 	S.Offset = ShipOffset;
 	S.Yaw = ShipYaw;
-	S.Pitch = ShipPitch;
-	S.Roll = ShipRoll;
+	S.Pitch = ShipPitch + FeelPitch;
+	S.Roll = ShipRoll + FeelRoll;
 	S.bHyper = bHyper;
 	S.Vel = ShipVel;
 	S.Owner = bFlying ? EyeNet::LocalPlayerId(this) : -1;
@@ -2095,6 +2131,7 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 		ShipYaw += FMath::FindDeltaAngleDegrees(ShipYaw, S.Yaw) * K;
 		ShipPitch += (S.Pitch - ShipPitch) * K;
 		ShipRoll += (S.Roll - ShipRoll) * K;
+		FeelPitch = FeelRoll = 0.f;   // arrivano gia' nei numeri di chi guida
 		MakeShipQuat();
 		CarryAboard(OldOff, OldQ, OldYaw);
 	}
@@ -2826,24 +2863,27 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	// la prua gira (a mano: imbardata fino a 100 gradi al secondo, beccheggio 80), e in virata si piega
 	const float YawMax = bManual ? 100.f : 60.f;
 	const float PitchMax = bManual ? 80.f : 45.f;
-	const float Resp = bManual ? 5.f : 4.f;
+	const float Resp = bManual ? 5.5f : 4.f;
+	const float TurnAcc = bManual ? 330.f : 110.f;   // (Claude di Manu) parte e si ferma con peso (EyeFlight::Turn)
 	float YawRate = 0.f;
 	if (TurnTo != TNumericLimits<float>::Max())
 	{
 		const float Now = GetShipForward().Rotation().Yaw;
 		const float D = bLanding ? FMath::FindDeltaAngleDegrees(ShipYaw, 0.f) : FMath::FindDeltaAngleDegrees(Now, TurnTo);
-		const float Step = FMath::Clamp(D * FMath::Min(1.f, Dt * Resp), -YawMax * Dt, YawMax * Dt);
+		const float Step = EyeFlight::Turn(D, YawSpin, YawMax, TurnAcc, Resp, Dt);
 		ShipYaw += Step;
 		YawRate = Step / FMath::Max(Dt, 0.001f);
 		if (bLanding && FMath::Abs(FMath::FindDeltaAngleDegrees(ShipYaw, 0.f)) < 0.5f) { ShipYaw = 0.f; }
 	}
+	else { YawSpin = 0.f; }
 	if (bWrecking) { ShipYaw += 14.f * Dt; }   // il relitto gira su se stesso
-	const float PStep = FMath::Clamp((PitchTo - ShipPitch) * FMath::Min(1.f, Dt * Resp), -PitchMax * Dt, PitchMax * Dt);
+	const float PStep = EyeFlight::Turn(PitchTo - ShipPitch, PitchSpin, PitchMax, TurnAcc * 0.85f, Resp, Dt);
 	ShipPitch = FMath::Clamp(ShipPitch + PStep, -MaxPitch, MaxPitch);
 	const float RollTo = bLanding ? 0.f : (bWrecking ? 38.f : FMath::Clamp(YawRate * 0.5f + Bank, -55.f, 55.f));
-	ShipRoll = FMath::FInterpTo(ShipRoll, RollTo, Dt, bManual ? 5.f : 3.f);
+	EyeMotion::Spring(ShipRoll, RollSpin, RollTo, bManual ? 6.f : 3.5f, Dt);
 	if (bLanding && FMath::Abs(ShipPitch) < 0.5f) { ShipPitch = 0.f; }
-	if (bLanding && FMath::Abs(ShipRoll) < 0.5f) { ShipRoll = 0.f; }
+	if (bLanding && FMath::Abs(ShipRoll) < 0.5f) { ShipRoll = RollSpin = 0.f; }
+	UpdateFeel(Dt, bLanding || bWrecking || LaunchTime < 2.5f || WarpTime >= 0.f);
 	MakeShipQuat();
 
 	// SCHIANTI: la pelle della nave tocca il mondo (palazzi, montagne) o va sotto il terreno / il mare
@@ -3744,6 +3784,7 @@ void AEyeTerraBase::NaveFotoTest()
 	}
 
 	CittaFotoTest();
+	NavettaTest();
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeNaveFoto"));
 	if (!bOn || Shipyard == INDEX_NONE) { return; }
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -3795,6 +3836,69 @@ void AEyeTerraBase::NaveFotoTest()
 	else if (Ph == 16 && Time > 61.f) { Me->Teleport(ShipLocal(FVector(18.f, 2.5f, 2.05f))); AEyeWingShip::LaunchFromHangar(Me); ++Ph; }
 	else if (Ph == 17 && Time > 66.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_partenza"), F), true, false); ++Ph; }
 	else if (Ph == 18 && Time > 67.f) { FPlatformMisc::RequestExit(false); ++Ph; }
+}
+
+// (Claude di Manu) -EyeNavettaTest: dentro l'hangar si cammina contro la navetta da quattro lati, a terra e poi in volo. Non ci si entra.
+void AEyeTerraBase::NavettaTest()
+{
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeNavettaTest"));
+	if (!bOn || Shipyard == INDEX_NONE) { return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Me || !W) { return; }
+	static int32 Ph = 0, Bad = 0;
+	static float T0 = 0.f;
+	static bool bAir = false;
+	if (Ph == 0 && Time > 30.f) { Ph = 1; T0 = Time; }
+	if (Ph < 1 || Ph > 8) { return; }
+	const int32 Side = (Ph - 1) % 4;
+	static FVector From[4];
+	if (From[0].IsZero())
+	{
+		// da ogni parte il primo posto libero col pavimento sotto
+		const FVector M0 = ShipLocal(FVector(18.f, 10.f, 2.05f)), Hf(30.f, 30.f, 88.f);
+		W->SetWalkSolids(&ShuttleSolids);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			From[i] = M0;
+			for (float Best = 1.e9f, R = 100.f; R < 600.f; R += 12.f) for (float A = -40.f; A <= 40.f; A += 5.f)
+			{
+				const float An = FMath::DegreesToRadians(i * 90.f + A);
+				const FVector Q = M0 + FVector(FMath::Cos(An), FMath::Sin(An), 0.f) * R;
+				if (R < Best && !W->BoxBlocked(Q, Hf) && W->BoxBlocked(Q - FVector(0, 0, 40.f), Hf)) { Best = R + 1.f; From[i] = Q; R = FMath::Max(R, R); }
+				if (Best < 1.e8f && R > Best + 60.f) { break; }
+			}
+		}
+		W->SetWalkSolids(nullptr);
+	}
+	auto Local = [this](const FVector& P) { return IsFlying() ? FlyLocal(P) : P; };
+	const FVector Mid = ShipLocal(FVector(18.f, 10.f, 2.f));
+	if (Time - T0 < 0.05f || T0 == Time) { Me->Teleport(IsFlying() ? FlyPoint(From[Side]) : From[Side]); }
+	const FVector Feet = Me->GetActorLocation(), Aim = IsFlying() ? FlyPoint(Mid) : Mid;
+	Me->SetView((Aim - Feet).Rotation().Yaw, -12.f);
+	Me->bScripted = true;
+	Me->Scripted = FEyeSurvivorInput();
+	Me->Scripted.Move = FVector2D(1.f, Time - T0 > 2.f ? 0.4f : 0.f);
+	if (Time - T0 > 0.4f)
+	{
+		// dentro un cubo della navetta? (col corpo un filo piu' stretto)
+		W->SetWalkSolids(&ShuttleSolids);
+		const FVector L = Local(Feet);
+		const bool bIn = W->BoxBlocked(L + FVector(0, 0, 4.f), FVector(24.f, 24.f, 60.f));
+		W->SetWalkSolids(nullptr);
+		const bool bWall = W->BoxBlocked(L + FVector(0, 0, 4.f), FVector(24.f, 24.f, 60.f));
+		if (bIn && !bWall) { ++Bad; }
+	}
+	if (Time - T0 > 2.6f)
+	{
+		UE_LOG(LogTemp, Display, TEXT("EyeNavettaTest: %s lato %d: fermo a %.0f cm dal centro, da (%s) a (%s), partenza %s (%d cubi, dentro %d fotogrammi)"), bAir ? TEXT("IN VOLO") : TEXT("A TERRA"), Side, FVector::Dist2D(Local(Feet), Mid), *((From[Side] - Mid) / EyeTerra::VoxelSize).ToCompactString(), *((Local(Feet) - Mid) / EyeTerra::VoxelSize).ToCompactString(),
+			W->BoxBlocked(From[Side], FVector(28.f, 28.f, 88.f)) ? TEXT("DENTRO UN MURO") : TEXT("libera"), ShuttleSolids.Num(), Bad);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Navetta_%d_%d"), bAir ? 1 : 0, Side), false, false);
+		++Ph; T0 = Time + 0.3f;
+		if (Ph == 5) { bAir = true; T0 = Time + 12.f; DebugLaunch(Me); DebugStandUp(Me); }
+		if (Ph == 9) { UE_LOG(LogTemp, Display, TEXT("EyeNavettaTest: %s"), Bad ? TEXT("SBAGLIATO, ci si entra") : TEXT("GIUSTO, e' solida")); FPlatformMisc::RequestExit(false); }
+	}
 }
 
 // (Claude di Simo) la prova -EyeCittaFoto: un cratere enorme visto dall'alto, poi la capitale della tua fazione dall'alto

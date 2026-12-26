@@ -1,8 +1,8 @@
-# EYE IN THE SKY - (Claude di Manu) IL FUMO E IL FUOCO, rifatti da zero: /Game/Materials/M_TerraSmoke.
+# EYE IN THE SKY - (Claude di Manu) IL FUMO E IL FUOCO VERI: /Game/Materials/M_TerraSmoke.
 #   UnrealEditor-Cmd.exe <progetto> -run=pythonscript -script=<...>/Tools/build_smoke_material.py
-# Prima ogni sbuffo era un cubo trasparente: da vicino diventava una lastra scura. Adesso ogni sbuffo e' una nuvola di cubetti pieni:
-# dentro la scatola lo sguardo va di casella in casella (30 per lato da vicino) finche' trova un cubetto della nuvola. Prende la luce vera, il
-# sole ci fa ombra dentro, e svanisce perdendo i cubetti uno a uno. Vicino agli occhi i cubetti si tolgono: niente schermo nero.
+# Ogni sbuffo e' una nuvola vera: lo sguardo attraversa una palla di fumo a cavolfiore (cinque ottave di rumore), si ferma a caso dove e'
+# fitta (fotogramma dopo fotogramma il motore ne fa la media: bordi morbidi, niente lastre, niente ordine fra gli sbuffi), prende la luce
+# vera e il sole ci fa ombra dentro. Il fuoco parte dal cuore e si spegne verso fuori. Vicino agli occhi si dirada: niente schermo nero.
 # Dati per sbuffo (Terra/EyeTerraFX.cpp): 0,1,2 = colore; 3 = calore (0..64, parte intera) + quanto e' fitto (0..0,98, i decimali).
 # Lo sbuffo dev'essere un cubo dritto (stessa misura sui tre lati, senza giri): se ne occupa AEyeTerraFX::Spawn.
 import unreal
@@ -12,53 +12,69 @@ PATH = "/Game/Materials/M_TerraSmoke"
 
 NUVOLA = """
 Colore = 0; Luce = 0; Dentro = 0;
+struct Fumo
+{
+    float3 seme; float soglia;
+    // il rumore a cavolfiore: gonfio in fuori, solchi stretti fra un bozzo e l'altro
+    float onda(float3 k, int ott)
+    {
+        float f = 0, a = 0.5;
+        k += 0.45 * sin(k.yzx * 1.7);
+        for (int o = 0; o < ott; ++o)
+        {
+            f += a * (abs(dot(sin(k), cos(k.yzx))) * 0.95 - 0.55);
+            k = float3(k.y * 0.80 + k.z * 0.60, k.z * 0.80 - k.y * 0.60, k.x) * 2.13 + 1.7; a *= 0.56;
+        }
+        return f;
+    }
+    float denso(float3 q, int ott) { return 0.80 - length(q) - soglia + 0.80 * onda(q * 2.3 + seme, ott); }
+} F;
 float lp = max(length(ddx(L)) + length(ddy(L)), 1e-6), S = (length(ddx(P)) + length(ddy(P))) / lp;   // quanti cm e' un cm della forma
 float dist = length(P); float3 v = P / max(dist, 1e-3);
-float lato = S * 100.0;
-float vis = lato / max(dist, 1.0), n = vis > 0.115 ? 30.0 : (vis > 0.0576 ? 16.0 : (vis > 0.0288 ? 8.0 : 5.0));   // lontano: meno cubetti, piu' grossi
-float cel = lato / n;
+float raggio = S * 50.0, vis = raggio / max(dist, 1.0);
 float fitto = frac(A), caldo = floor(A) / 64.0;
-float soglia = lerp(0.86, 0.13, smoothstep(0.0, 0.46, fitto));
-#define HS(c) frac(sin(dot((c), float3(127.1, 311.7, 74.7))) * 43758.5453)
-#define ONDA(k) (dot(sin((k) * 1.7), cos((k).yzx * 1.3)) * 0.30 + dot(sin((k).zxy * 4.1), cos((k) * 3.3)) * 0.15)
-#define POSTO(c) (((c) + 0.5) / n * 2.0 - 1.0)
-#define DENSO(c) (0.94 - length(POSTO(c)) + ONDA(POSTO(c) * 1.9 + float3(RND * 57.0, RND * 91.0, RND * 23.0 - T * 0.22)) + (HS((c) + RND * 7.0) - 0.5) * 0.30)
-float3 p = clamp((L / 100.0 + 0.5) * n, 0.0001, n - 0.0001);
-float3 sg = float3(v.x < 0 ? -1.0 : 1.0, v.y < 0 ? -1.0 : 1.0, v.z < 0 ? -1.0 : 1.0), inv = 1.0 / max(abs(v), 1e-4);
-float3 c = floor(p), tm = (sg > 0 ? c + 1.0 - p : p - c) * inv;
-float3 nl = abs(N); float3 nn = nl.x > nl.y && nl.x > nl.z ? float3(sign(N.x), 0, 0) : (nl.y > nl.z ? float3(0, sign(N.y), 0) : float3(0, 0, sign(N.z)));
-float t = 0, preso = 0, d = 0;
-// TRASPARENZA A CASO: ogni cubetto lascia passare una parte degli sguardi (di piu' sul bordo, niente nel fuoco); fotogramma dopo
-// fotogramma il motore ne fa la media e il fumo diventa velato, senza lastre e senza mettere in ordine gli sbuffi
+F.soglia = lerp(0.70, 0.02, smoothstep(0.0, 0.46, fitto));
+F.seme = float3(RND * 57.0, RND * 91.0, RND * 23.0 - T * 0.30);
+float3 p = L / 50.0;
+float b = dot(p, v), h = b * b - dot(p, p) + 1.0;
+if (h <= 0) { return 0; }
+h = sqrt(h);
+float t0 = max(0.0, -b - h), t1 = -b + h;
+if (t1 <= t0) { return 0; }
+int passi = vis > 0.12 ? 20 : (vis > 0.05 ? 14 : 9), ott = vis > 0.12 ? 5 : (vis > 0.04 ? 4 : 3);
+float ds = (t1 - t0) / passi;
 float sorte = frac(52.9829189 * frac(dot(Parameters.SvPosition.xy + 5.588238 * float(View.StateFrameIndexMod8), float2(0.06711056, 0.00583715))));
-float velo = lerp(0.30, 1.0, smoothstep(0.0, 0.10, caldo));
-int giri = int(n * 2.6) + 4;
-[loop] for (int i = 0; i < giri; ++i)
+float t = t0 + ds * frac(sorte * 7.31), passa = 1.0, preso = 0, d = 0;
+float forza = lerp(5.0, 15.0, saturate(fitto * 1.8)) + caldo * 16.0;
+[loop] for (int i = 0; i < passi; ++i)
 {
-    d = DENSO(c) - soglia;
-    if (d > 0 && dist + t * cel > 220.0 + 520.0 * HS(c + 3.0))
+    d = F.denso(p + v * t, ott);
+    if (d > 0)
     {
-        sorte = frac(sorte + 0.61803399);
-        if (sorte < saturate(velo * (0.35 + 3.2 * d) * 16.0 / n + velo * velo)) { preso = 1; break; }
+        passa *= exp(-min(d * 4.0, 1.0) * forza * ds * smoothstep(130.0, 620.0, dist + t * raggio));
+        if (1.0 - passa > sorte) { preso = 1; break; }
     }
-    float3 ax = tm.x < tm.y && tm.x < tm.z ? float3(1, 0, 0) : (tm.y < tm.z ? float3(0, 1, 0) : float3(0, 0, 1));
-    t = dot(tm, ax); tm += ax * inv; c += ax * sg; nn = -ax * sg;
-    if (any(c < 0) || any(c >= n)) { break; }
+    t += ds;
 }
 if (preso < 0.5) { return 0; }
-// il sole dentro la nuvola: quattro passi verso di lui
+float3 q = p + v * t;
+// la forma: da che parte finisce il fumo
+float e = 0.09; int o2 = min(ott, 4);
+float d0 = F.denso(q, o2);
+float3 g = float3(F.denso(q + float3(e, 0, 0), o2), F.denso(q + float3(0, e, 0), o2), F.denso(q + float3(0, 0, e), o2)) - d0;
+float3 nn = normalize(normalize(-g + 1e-4) + 0.55 * normalize(q + 1e-3) - v * 0.25);
+// il sole dentro la nuvola
 float om = 0;
-if (SOLE.w > 0.01) { [loop] for (int j = 1; j < 5; ++j) { om += step(soglia, DENSO(floor(c + 0.5 + nn * 0.6 + SOLE.xyz * j * n * 0.115))) * 0.27; } }
-float r = HS(c), alto = POSTO(c).z;
-float3 q = frac(p + v * t); float3 bd = min(q, 1.0 - q) + abs(nn);
-float solco = smoothstep(0.0, 0.10, min(bd.x, min(bd.y, bd.z)));
-Colore = C * (0.78 + 0.44 * r) * (0.80 + 0.32 * alto) * (1.0 - 0.45 * saturate(om) * SOLE.w) * lerp(0.72, 1.05, solco);
-// il fuoco: il cuore e' bianco e giallo, fuori arancio e rosso, poi si spegne cubetto per cubetto
-float k = saturate(caldo * 1.45 + d * 0.8 * caldo + (r - 0.5) * 0.42 - (1.0 - caldo) * 0.34);
+if (SOLE.w > 0.01) { [loop] for (int j = 1; j < 5; ++j) { om += saturate(F.denso(q + SOLE.xyz * j * 0.15, 3) * 3.0); } }
+float solco = smoothstep(-0.05, 0.30, d0 + 0.10), ombra = exp(-om * 0.62);
+Colore = max(C, float3(0.075, 0.070, 0.066)) * lerp(0.62, 1.10, saturate(q.z * 0.5 + 0.5)) * lerp(1.0, ombra, 0.75 * SOLE.w) * lerp(1.12, 0.80, solco);
+// il fuoco: il cuore bianco e giallo, attorno arancio e rosso, le lingue si spengono verso fuori
+float lingue = F.onda(q * 3.4 + F.seme * 1.7 + float3(0, 0, -T * 1.6), 4);
+float k = saturate(caldo * (1.25 - 0.55 * length(q) + 1.1 * lingue + 0.5 * saturate(d0 * 2.0)) - (1.0 - caldo) * 0.32);
 k *= step(0.004, caldo);
-float3 fuoco = lerp(float3(0.75, 0.035, 0.004), float3(1.0, 0.27, 0.03), smoothstep(0.12, 0.55, k)); fuoco = lerp(fuoco, float3(1.0, 0.66, 0.24), smoothstep(0.62, 1.05, k));
-Luce = fuoco * k * k * 6.5 * lerp(0.55, 1.05, solco) + Colore * 0.11 * (0.22 + 0.78 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.85 * k;   // un filo di cielo: all'ombra non diventa nero
-Dentro = t * cel;
+float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.62, 0.20), smoothstep(0.50, 1.0, k));
+Luce = fuoco * k * k * 11.0 + Colore * 0.13 * (0.22 + 0.78 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
+Dentro = max(t - 0.0, 0.0) * raggio;
 return float4(nn, 1);"""
 
 if eal.does_asset_exist(PATH):

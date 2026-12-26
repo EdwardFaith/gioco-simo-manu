@@ -131,6 +131,7 @@ public:
 	/** (Claude di Simo) Dove si rinasce: in plancia, un passo dietro la consolle, se la nave e' costruita e non distrutta. */
 	bool GetRespawnSpot(FVector& OutPos, float& OutYaw) const;
 	/** (Claude di Simo) il sedile della cabina di guida: il pavimento sotto e l'orientamento (la prua). */
+	const FEyeCockpit& GetCockpit() const { return Cockpit; }
 	bool GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	/** Un punto della nave, in voxel locali (x verso la prua, y dal lato della porta, z dal fondo), nel mondo. */
 	FVector ShipPoint(const FVector& U) const { return ShipLocal(U); }
@@ -387,6 +388,8 @@ private:
 	UPROPERTY() TObjectPtr<UPrimitiveComponent> LookShuttle;         // la navetta a cubetti nell'hangar
 	TArray<FLookPart> LookInfo;
 	int32 LookFac = -1;
+	TSet<FIntVector> WalkSolids, ShuttleSolids, SeatSolids;   // (Claude di Manu) vedi GetWalkSolids
+	void RefreshWalkSolids();
 	uint32 LookSig = 0;
 	float LookTimer = 0.f;
 	void UpdateShipLook(float Dt);
@@ -401,6 +404,10 @@ public:
 	FVector HangarPoint(const FVector& U) const { return FlyPoint(ShipLocal(U)); }
 	FVector HangarSide() const { return (HangarPoint(FVector(18.f, 11.f, 4.f)) - HangarPoint(FVector(18.f, 10.f, 4.f))).GetSafeNormal(); }
 	bool IsShuttleHome() const { return LookShuttle && LookShuttle->IsVisible(); }
+	/** (Claude di Manu) Quello che dentro la nave non e' un blocco ma ferma chi cammina: la navetta (cubo per cubo) e la cabina di guida.
+	 *  Coordinate dei blocchi della nave: il mondo se e' posata, quelle del decollo se vola. Spot = un punto libero vicino, per chi ci si trova dentro. */
+	const TSet<FIntVector>& GetWalkSolids() const { return WalkSolids; }
+	bool FreeFromSolids(FVector& Feet, const FVector& Half) const;
 	/** (Claude di Manu) I pezzi della nave sono solidi: spinge fuori la sfera (Center, Radius). */
 	bool PushLook(FVector& Center, float Radius) const;
 	/** Il raggio prende un pezzo della nave? Ritorna quale (-1 niente) e a che distanza. */
@@ -451,12 +458,19 @@ private:
 	float ShipYaw = 0.f;
 	float ShipPitch = 0.f;   // + prua in su
 	float ShipRoll = 0.f;    // + si piega a destra
+	// (Claude di Manu) IL PESO DELLA NAVE: le velocita' di rotazione (parte e si ferma con inerzia) e l'assetto che cambia quando accelera,
+	// frena, va di lato o resta sospesa. Solo FeelPitch/FeelRoll: non spostano la rotta scelta dal pilota.
+	float YawSpin = 0.f, PitchSpin = 0.f, RollSpin = 0.f;
+	float FeelPitch = 0.f, FeelRoll = 0.f, FeelPitchV = 0.f, FeelRollV = 0.f;
+	FVector FeelVel = FVector::ZeroVector;
+	void ResetFeel() { YawSpin = PitchSpin = RollSpin = FeelPitch = FeelRoll = FeelPitchV = FeelRollV = 0.f; FeelVel = ShipVel; }
+	void UpdateFeel(float Dt, bool bCalm);
 	bool bHyper = false;
 	/** ShipQuat da imbardata, beccheggio e rollio (rispetto alla prua, che puo' guardare +X o -X). */
 	void MakeShipQuat();
 	FVector ShipPivot = FVector::ZeroVector;
 	bool bThirdPerson = true;
-	int32 ShipCamIdx = 1;   // (Claude di Manu) la telecamera di guida: di base quella di prua
+	int32 ShipCamIdx = 0;   // (Claude di Manu) la telecamera di guida: di base la plancia, con la cloche e le mani (V: le altre)
 	float NetSendClock = 0.f;
 	int32 NetLaunchSeq = 0;
 	bool bNetFollower = false;
@@ -492,6 +506,7 @@ public:
 private:
 	void NaveFotoTest();
 	void CittaFotoTest();
+	void NavettaTest();   // (Claude di Manu) -EyeNavettaTest: si cammina contro la navetta dell'hangar, posati e in volo
 	/** Strutture organiche modificabili della fazione. */
 	void ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const;
 public:

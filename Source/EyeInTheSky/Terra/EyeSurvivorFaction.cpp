@@ -9,6 +9,9 @@
 // Ogni pezzo del modello si registra mentre si costruisce (AEyeSurvivor::Box con BuildTag): qui si ricolora secondo la
 // fazione, e si aggiungono i pezzi propri della fazione (tolti e rifatti se la fazione cambia nel menu).
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeCockpit.h"
+#include "Terra/EyeWingShip.h"
+#include "Terra/EyeTerraBase.h"
 #include "Net/EyeNetTypes.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -92,7 +95,8 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 			if (R.Em > 0.f) { Set(M, R.Color, R.Em, R.Rough, R.Metal); continue; }
 			const float L = Lum(R.Color);
 			const FLinearColor Tint = bHoly ? FLinearColor(1.7f, 1.45f, 1.0f) * 3.2f : (bBug ? FLinearColor(0.75f, 1.2f, 0.45f) * 1.6f : FLinearColor(0.75f, 0.78f, 0.9f) * 1.1f);
-			const FLinearColor C = FMath::Lerp(R.Color, Tint * L, bTech ? 0.6f : 0.85f);
+			FLinearColor C = FMath::Lerp(R.Color, Tint * L, bTech ? 0.6f : 0.85f);
+			C *= FMath::Min(1.f, 0.5f / FMath::Max(0.001f, FMath::Max3(C.R, C.G, C.B)));   // (Claude di Manu) il marmo vero non brilla: all'ombra le mani sembravano accese
 			Set(M, C, 0.f, bBug ? 0.25f : R.Rough, bBug ? 0.15f : (bTech ? FMath::Max(R.Metal, 0.3f) : R.Metal));
 		}
 	}
@@ -336,7 +340,7 @@ namespace
 	}
 }
 
-USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw)
+USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen)
 {
 	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
 	auto Mk = [this](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
@@ -357,7 +361,7 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	};
 	USceneComponent* H = Mk(Parent, nullptr, At, Q.Rotator(), FVector(Scale, bMirror ? -Scale : Scale, Scale));
 	Mk(H, FpMesh(S, TEXT("Palmo")), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
-	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(0.5f, 1.f, 1.f));   // (Manu) corto: intero arrivava fino alla faccia
+	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(ArmLen, 1.f, 1.f));   // (Manu) corto: intero arrivava fino alla faccia
 	for (int32 f = 0; f < 4; ++f)
 	{
 		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
@@ -366,6 +370,34 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	}
 	Mk(H, FpMesh(S, TEXT("Pollice")), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
 	return H;
+}
+
+void AEyeSurvivor::UpdateCabinHands()
+{
+	// (Claude di Manu) seduto in cabina si vedono le proprie mani: la destra stringe la cloche, la sinistra la manetta, e vanno con loro
+	const FEyeCockpit* Ck = nullptr;
+	if (bCockpitCam && !bDead && !bPhotoMode)
+	{
+		if (const AEyeWingShip* WS = AEyeWingShip::PilotedBy(this)) { Ck = &WS->GetCockpit(); }
+		else if (const AEyeTerraBase* B = AEyeTerraBase::Get(this); B && B->GetPilot() == this && B->GetShipCam() == 0) { Ck = &B->GetCockpit(); }
+	}
+	USceneComponent* On[2] = { Ck ? Ck->GetThrottle() : nullptr, Ck ? Ck->GetStick() : nullptr };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		USceneComponent* H = CabinHand[i].Get();
+		if (!On[i] || (LostLimbs & (i ? EyeLimb::ArmR : EyeLimb::ArmL))) { if (H && H->IsVisible()) { H->SetVisibility(false, true); } continue; }
+		if (H && H->GetAttachParent() != On[i]) { H->DestroyComponent(true); H = nullptr; }
+		if (!H)
+		{
+			const TCHAR* S = Faction == EyeFaction::Faithful ? TEXT("O") : (Faction == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
+			static const float Grip[4] = { 62.f, 78.f, 84.f, 88.f }, Lever[4] = { 58.f, 64.f, 68.f, 72.f };
+			// destra: il pugno attorno alla leva, pollice in su. Sinistra: il palmo sopra il pomello, dita in avanti
+			H = i ? FpHand(On[i], S, FVector(-4.f, 3.6f, 20.f), FQuat(FVector::ForwardVector, HALF_PI), 1.f, true, Grip, 55.f, -14.f, 10.f, 1.f)
+				: FpHand(On[i], S, FVector(-4.f, 0.f, 23.5f), FQuat::Identity, 1.f, false, Lever, 30.f, -16.f, -6.f, 1.f);
+			CabinHand[i] = H;
+		}
+		if (H && !H->IsVisible()) { H->SetVisibility(true, true); }
+	}
 }
 
 void AEyeSurvivor::ApplyFpHands(int32 F)

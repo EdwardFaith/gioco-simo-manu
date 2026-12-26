@@ -317,6 +317,7 @@ UStaticMeshComponent* AEyeFriend::Part(USceneComponent* Parent, const TCHAR* Sha
 	EyeAssets::PutShape(C, Shape);
 	C->SetRelativeLocationAndRotation(At, Rot);
 	C->SetRelativeScale3D(SizeCm / 100.f); // le forme base sono larghe 100 cm
+	EyeAssets::Smooth(C);   // (Claude di Manu) spigoli smussati veri
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	C->RegisterComponent();
 	AddInstanceComponent(C);

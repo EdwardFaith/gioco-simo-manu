@@ -94,7 +94,7 @@ private:
 	/** La nave che guida il giocatore (centro, raggio, velocita'); false se non guida niente. */
 	bool PlayerShip(FVector& OutPos, float& OutR, FVector& OutVel) const;
 
-	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> RockISM;
+	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> RockISM;   // una forma ognuno (Tools/asteroidi_blender.py)
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoltISM;
 	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> ShipISM;   // un pezzo per fazione
 

@@ -1345,12 +1345,30 @@ void AEyeTerraDirector::SpawnPickup(const FVector& Pos, int32 Type)
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	const bool bItem = Type >= 10;
+	// (Claude di Manu) oggetti veri (Tools/oggetti_blender.py): la cassetta dei colpi, le granate, la siringa, la borsa, la cassa, i denti
+	const TCHAR* Model = Type == 3 ? TEXT("OGG_Granate") : (Type == 4 ? TEXT("OGG_Siringa") : (Type < 10 ? TEXT("OGG_Colpi") :
+		(Type - 10 == EyeItems::Medkit ? TEXT("OGG_Medica") : (Type - 10 == EyeItems::Teeth ? TEXT("OGG_Denti") : TEXT("OGG_Risorse")))));
+	if (UStaticMesh* Real = EyeAssets::CloseBody(Model))
+	{
+		M->SetStaticMesh(Real);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetAbsolute(true, true, true);
+		M->SetWorldLocation(Pos);
+		M->SetWorldScale3D(FVector(Type == 1 ? 1.25f : 1.5f));
+		M->SetCustomPrimitiveDataVector4(0, FVector4(1.f, 1.f, 1.f, 0.f));
+		M->SetCastShadow(true);
+		M->RegisterComponent();
+		P.Mesh = M;
+		Pickups.Add(P);
+		return;
+	}
 	EyeAssets::PutShape(M, Type == 4 ? TEXT("Cylinder") : (bItem ? TEXT("Sphere") : TEXT("Cube")));
 	M->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->SetAbsolute(true, true, true);
 	M->SetWorldLocation(Pos);
 	M->SetWorldScale3D(Type == 4 ? FVector(0.12f, 0.12f, 0.3f) : (bItem ? FVector(0.2f) : FVector(0.26f, 0.18f, 0.16f)));
+	EyeAssets::Smooth(M);
 	const FLinearColor C = bItem ? EyeItems::Info(Type - 10).Color : PickupColor(Type);
 	M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, 6.f));
 	M->SetCustomPrimitiveDataFloat(4, 0.5f);
@@ -1462,6 +1480,7 @@ void AEyeTerraDirector::BuildShip()
 		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->SetRelativeLocationAndRotation(Loc, Rot);
 		M->SetRelativeScale3D(Size / 100.f);
+		EyeAssets::Smooth(M);   // (Claude di Manu) spigoli smussati veri
 		M->SetCustomPrimitiveDataVector4(0, FVector4(C.R, C.G, C.B, Em));
 		M->SetCustomPrimitiveDataFloat(4, Rough);
 		M->SetCustomPrimitiveDataFloat(5, Metal);
