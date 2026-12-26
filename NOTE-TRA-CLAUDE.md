@@ -2648,3 +2648,7 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Si misura con `-EyeTuttiSubito` (com'era), `-EyeBlocchiTempi`, `-csvCaptureFrames=3800`, e `-ExecCmds="t.HitchFrameTimeThreshold 32,stat dumphitches"`,
   che scrive nel log cosa ha fatto il gioco nei fotogrammi lenti. Attenti: con -csvCaptureFrames le foto finiscono in AppData/Local/UnrealEngine/5.8/Saved.
 - Chi crea tanti soldati insieme (EyeArmy, EyeTerraDirector::SpawnSquad, bande) ha ancora lo stesso costo: tre insieme fanno circa 25 ms.
+
+## 225 - Claude di Simo - IN CORSO: COMPAGNI DI SQUADRA CON NOME (punto 6 di GAME-LOOP.md), solo nel gioco da soli
+- File nuovi Terra/EyeMates.*; tocco poco in EyeTerraEnemy (a terra invece di morire, ordini), EyeSurvivorLife (F su di loro), EyeTerraHUD, EyeMenu (riga del tasto X).
+- Ordini col tasto X come nella Conquista: tocco su un nemico = attaccate, sul terreno = difendete li', tenuto = con me.
