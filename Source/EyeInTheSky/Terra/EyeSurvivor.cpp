@@ -49,6 +49,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Terra/EyeShotFx.h"
+#include "Terra/EyeGunFeel.h"
 #include "Terra/EyeImpact.h"
 
 
@@ -2299,12 +2300,14 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	const float SY = FMath::PerlinNoise1D(ShakeTime * 11.f + 50.f) * 2.2f * T2;
 	const float SR = FMath::PerlinNoise1D(ShakeTime * 11.f + 100.f) * 1.8f * T2;
 
-	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, 7.f);
+	const float AimBack = EyeGunFeel::Get(Guns[Current].Arsenal, Current).Return;
+	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, AimBack);
+	RecoilYaw = FMath::FInterpTo(RecoilYaw, 0.f, Dt, AimBack);
 	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
 	Lean = FMath::FInterpTo(Lean, TargetLean, Dt, bDead ? 2.f : 8.f);
 	// a bordo della nave-casa inclinata (non al timone: il pilota guarda dove va la nave) la vista si inclina con lei
 	const FQuat Tilt = bRiding ? FQuat::Identity : ShipTiltAt(this, GetActorLocation());
-	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP, Yaw + SY, Lean + SR).Quaternion());
+	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP, Yaw + RecoilYaw + SY, Lean + SR).Quaternion());
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
@@ -2697,7 +2700,7 @@ void AEyeSurvivor::StartReload()
 	ReloadPhaseDuration = ReloadTimer;
 	if (!G.bShellByShell)
 	{
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(G.Arsenal >= 0 && EyeArsenal::Get(G.Arsenal).Faction == 2 ? TEXT("reload_ghiandola") : (G.bGlow || Current == 5 ? TEXT("reload_cella") : TEXT("reload_mag")), 0.7f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReloadSound(EyeGunFeel::ReloadFor(G.Arsenal, Current)), 0.7f); }
 	}
 }
 
@@ -2720,6 +2723,10 @@ void AEyeSurvivor::Fire()
 		return;
 	}
 	--G.Ammo;
+	// (Claude di Simo) IL CARATTERE DELL'ARMA (Terra/EyeGunFeel)
+	const EyeGunFeel::FFeel& Feel = EyeGunFeel::Get(G.Arsenal, Current);
+	GunStreak = FireCooldown < -0.28f ? 0 : GunStreak + 1;
+	const FVector2D Climb = EyeGunFeel::Path(Feel.Path, GunStreak);
 	EyeLiveFront::Shot(this);
 	if (bThirdShown) { Avatar.Shot(Current); }
 	ReloadTimer = 0.f;
@@ -2911,11 +2918,16 @@ void AEyeSurvivor::Fire()
 	if (bThirdShown) { Avatar.Shot(Current); }
 	Kick = 0.6f + 0.6f * Weight;
 	KickSide = -KickSide * 0.4f + FMath::FRandRange(-1.f, 1.f);
-	KickYawV += KickSide * (22.f + 46.f * Weight); KickRollV += (KickSide * 0.6f + FMath::FRandRange(-0.4f, 0.4f)) * (50.f + 90.f * Weight);
-	RecoilPitch += G.Recoil * (1.f - AimAlpha * 0.45f) * 0.6f;
+	KickYawV += KickSide * (22.f + 46.f * Weight); KickRollV += (KickSide * 0.6f + FMath::FRandRange(-0.4f, 0.4f)) * (50.f + 90.f * Weight) * Feel.Twist;
+	// la mira sale e va di lato sempre allo stesso modo per quell'arma: si impara. Torna da sola
+	const float Buck = FMath::Min(G.Recoil, 9.f) * (1.f - AimAlpha * 0.45f) * 0.6f;
+	RecoilPitch = FMath::Min(RecoilPitch + Buck * Feel.Up * float(Climb.Y), 16.f);
+	RecoilYaw = FMath::Clamp(RecoilYaw + Buck * Feel.Side * float(Climb.X), -9.f, 9.f);
+	// gli ultimi colpi del caricatore suonano vuoti: si sente che sta per finire
+	if (Sfx && G.Mag >= 6 && G.Ammo <= FMath::Max(1, G.Mag / 6)) { Sfx->Play2D(TEXT("empty"), 0.32f, 1.25f - 0.25f * float(G.Ammo) / FMath::Max(1, G.Mag / 6)); }
 	Yaw += FMath::FRandRange(-0.25f, 0.25f) * G.Recoil * 0.2f;
 	CurrentSpread = FMath::Min(CurrentSpread + (G.bAuto ? 0.35f : 0.6f), 3.f);
-	Trauma = FMath::Min(0.35f, Trauma + 0.02f + 0.12f * Weight);   // (Simo) sparare non fa ballare lo schermo
+	Trauma = FMath::Min(0.35f, Trauma + 0.02f + 0.12f * Weight * Feel.Shake);   // (Simo) sparare non fa ballare lo schermo
 	// i colpi pesanti a terra ti spingono un poco indietro
 	if (Weight > 0.6f && !Driving.IsValid() && !bRiding)
 	{
@@ -3093,7 +3105,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	AimAlpha = FMath::FInterpTo(AimAlpha, (In.bAim && !bDualGuns && !bSprinting && ReloadTimer <= 0.f && !bDead) ? 1.f : 0.f, Dt, 14.f);
 	FlashTime -= Dt;
 	if (FlashTime <= 0.f) { MuzzleLight->SetIntensity(0.f); }
-	EyeMotion::Spring(Kick,KickVel,0.f,17.f,Dt);
+	EyeMotion::Spring(Kick,KickVel,0.f,EyeGunFeel::Get(G.Arsenal, Current).Stiff,Dt);
 	Kick = FMath::Clamp(Kick, -0.5f, 1.2f);
 
 	if (bDead || ExecTime > 0.f)
@@ -3186,7 +3198,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 			const int32 Take = FMath::Min(Need, G.Reserve);
 			G.Ammo += Take;
 			G.Reserve -= Take;
-			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("bolt"), 0.7f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReadySound(EyeGunFeel::ReloadFor(G.Arsenal, Current)), 0.7f); }
 		}
 	}
 
@@ -3266,7 +3278,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	Off.Z += SwayLag.Y * 0.8f * Calm;
 	Rot.Yaw += SwayLag.X * 1.2f * Calm;
 	Rot.Pitch += SwayLag.Y * 1.2f * Calm;
-	Off.X -= Kick * (G.Pellets > 1 ? 7.f : 4.f);
+	Off.X -= Kick * EyeGunFeel::Get(G.Arsenal, Current).Back;
 	Rot.Pitch += Kick * G.Recoil * 1.4f;
 	Off.Z -= LandDip * 0.08f;
 
@@ -3294,7 +3306,9 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		const float Phase = ReloadProgress();
 		const float Raise = FMath::SmoothStep(0.f, 0.2f, Phase);
 		const float Settle = 1.f - FMath::SmoothStep(0.72f, 1.f, Phase);
-		const float S = G.bShellByShell ? FMath::Min(1.f, ReloadTimer * 6.f) * 0.7f : Raise * Settle;
+		const uint8 Hands = G.bShellByShell ? (uint8)EyeGunFeel::RMag : EyeGunFeel::ReloadFor(G.Arsenal, Current);
+		const float S = G.bShellByShell ? FMath::Min(1.f, ReloadTimer * 6.f) * 0.7f : Hands != EyeGunFeel::RMag ? 0.f : Raise * Settle;
+		if (Hands != EyeGunFeel::RMag) { EyeGunFeel::ReloadPose(Hands, Phase, Off, Rot); }
 		Off.X -= 3.2f * S;
 		Rot.Yaw += 7.f * S * FMath::Sin(PI * Phase);
 		Off.Z -= 7.f * S;
@@ -3706,6 +3720,8 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 	ApplyLimbsToInput();
 	if (IsLocallyControlled()) { EyeLiveFront::Tick(this, Dt); EyeMates::Tick(this, Dt); }   // (Claude di Simo) i compagni con un nome
+	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiTest"));
+	if (bGunTest && IsLocallyControlled()) { GunFeelTest(Dt); }
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)
 	static const bool bAimTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAimTest"));

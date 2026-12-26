@@ -209,6 +209,7 @@ public:
 		return IsReloading() ? FMath::Clamp(1.f - Remaining / FMath::Max(0.01f, ReloadPhaseDuration), 0.f, 1.f) : 0.f;
 	}
 	float GetSpread() const { return CurrentSpread; }
+	int32 GetGunSlot() const { return Current; }
 	FVector GetEye() const;
 	/** (Claude di Simo) l'altezza degli occhi dai piedi (senza la telecamera da fuori). */
 	float GetEyeHeight() const { return EyeHeight; }
@@ -754,6 +755,10 @@ private:
 	float CurrentSpread = 1.f;
 	float AimAlpha = 0.f;
 	float RecoilPitch = 0.f;
+	// (Claude di Simo) IL CARATTERE DELLE ARMI (Terra/EyeGunFeel): di lato, e quanti colpi di fila
+	float RecoilYaw = 0.f;
+	int32 GunStreak = 0;
+	void GunFeelTest(float Dt);
 	// (Claude di Simo) in piedi sopra un gigante: lui cammina e ti porta (dove eri, visto dal gigante)
 	TWeakObjectPtr<AActor> RideOn;
 	FVector RideLocal = FVector::ZeroVector, RideFeet = FVector::ZeroVector;

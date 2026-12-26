@@ -219,7 +219,8 @@ bool AEyeSurvivor::CheckPilotVisor()
 
 void AEyeSurvivor::SaveLoadout() const
 {
-	if (!GConfig || bRemote)
+	static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiTest"));   // la prova non tocca le armi di chi gioca
+	if (!GConfig || bRemote || bTesting)
 	{
 		return;
 	}

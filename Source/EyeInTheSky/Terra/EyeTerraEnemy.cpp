@@ -637,6 +637,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	EyeImpact::FScope Hold(Got.Hit, Got.Force, Dir);
 	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyePrizes::Has(this, By->GetFaction(), EyePrizes::Heart)) { Damage *= 1.2f; }   // il Cuore del Vulcano
 	if (bKnown) { Damage *= (Kind == EEyeEnemyKind::Spider || GetSoldierFaction() == 2) ? Blow.Bug : Blow.Flesh; }
+	if (MeltTime > 0.f) { Damage *= 1.3f; }   // l'acido ha sciolto la corazza
 	if (RoleBlocks(Damage, Point, Dir, bExplosive))   // (Claude di Simo) lo scudo ferma il colpo, lo zaino del medico scoppia
 	{
 		if (HasAuthority()) { Alert(DamageCauser ? DamageCauser->GetActorLocation() : Point - Dir * 1000.f); }
@@ -677,6 +678,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("civil_scream"), GetHeadLocation(), 0.7f, 1.2f, 3000.f); }
 	}
 	HitPart(PartIdx, Damage, Point, Dir, bExplosive);
+	if (bKnown && bByPlayer) { Afflict(Got.Hit, Damage, DamageCauser); }
 	if (!bDead)
 	{
 		if (bByPlayer && !IsHostileTo(Cast<AEyeSurvivor>(DamageCauser)) && Team != EyeTeam::Allies && Kind != EEyeEnemyKind::Mourner)
@@ -2566,6 +2568,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
 	}
 	Super::Tick(DeltaSeconds);
+	if (DotTime > 0.f || MeltTime > 0.f || PinTime > 0.f || HaltTime > 0.f) { TickAfflict(FMath::Min(DeltaSeconds, 0.2f)); }
 	if (SoldierRole != RoleNone || GearShown != RoleNone || PanicTime > 0.f || Spurred > 0.f) { TickRole(FMath::Min(DeltaSeconds, 0.2f)); }   // (Claude di Simo) i ruoli
 	if (!HasAuthority())
 	{

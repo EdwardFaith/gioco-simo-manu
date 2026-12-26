@@ -10,6 +10,7 @@
 #include "Terra/EyeTerraEnemy.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeImpact.h"
 #include "Terra/EyeLiveFront.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSpiderBot.h"
@@ -120,7 +121,8 @@ bool AEyeTerraEnemy::RoleBlocks(float& Damage, const FVector& Point, const FVect
 	{
 		const bool bFront = Front > 0.45f && (bExplosive || High > 42.f);   // sotto la lastra ci sono i piedi
 		if (!bFront) { return false; }
-		ShieldHP -= Damage * (bExplosive ? 2.5f : 1.f);
+		const uint8 By = EyeImpact::Now().Hit;
+		ShieldHP -= Damage * (bExplosive || By == EyeImpact::Acid || By == EyeImpact::Spore ? 2.5f : 1.f);   // l'acido la scioglie
 		const FVector At = bExplosive ? RoleGear->GetComponentTransform().TransformPosition(FVector(72.f, 0.f, 105.f)) : Point;
 		RoleGear->Blast(At, FMath::Clamp(Damage * 0.16f, 5.f, 18.f), true);
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, -Dir, 6, FLinearColor(1.f, 0.8f, 0.4f), 700.f); }
@@ -236,6 +238,11 @@ void AEyeTerraEnemy::TickRole(float Dt)
 /** Dopo aver pensato (chi ospita): cambia come si muove e quando spara. */
 void AEyeTerraEnemy::RoleAfterThink(float Dt)
 {
+	if (HaltTime > 0.f || PinTime > 0.f)   // (Terra/EyeGunFeel) fulminato o inchiodato
+	{
+		WishSpeed *= HaltTime > 0.f ? 0.1f : 0.35f;
+		if (HaltTime > 0.f) { BurstLeft = 0; FireTimer = FMath::Max(FireTimer, 0.25f); return; }
+	}
 	if (PanicTime > 0.f && !bCrawling)
 	{
 		WishDir = (GetActorLocation() - PanicFrom).GetSafeNormal2D();

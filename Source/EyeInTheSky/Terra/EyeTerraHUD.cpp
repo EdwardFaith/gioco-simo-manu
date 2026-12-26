@@ -1435,21 +1435,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		else
 		{
-			const float Gap = (6.f + P->GetSpread() * 7.f) * U;
-			const float L = 7.f * U;
-			const FLinearColor Outline(0.f,0.f,0.f,0.75f);
-			DrawRect(Outline,CX-2.f,CY-2.f,4.f,4.f);
-			DrawRect(C,CX-1.f,CY-1.f,2.f,2.f);
-			for (float Sign : {-1.f,1.f})
-			{
-				const float Start = Sign > 0 ? Gap : -Gap-L;
-				DrawRect(Outline,CX-2.f,CY+Start-1.f,4.f,L+2.f);
-				DrawRect(Outline,CX+Start-1.f,CY-2.f,L+2.f,4.f);
-			}
-			DrawRect(C, CX - 1.f, CY - Gap - L, 2.f, L);
-			DrawRect(C, CX - 1.f, CY + Gap, 2.f, L);
-			DrawRect(C, CX - Gap - L, CY - 1.f, L, 2.f);
-			DrawRect(C, CX + Gap, CY - 1.f, L, 2.f);
+			DrawSight(P, CX, CY);   // (Claude di Simo) una forma per famiglia di armi (Terra/EyeGunFeel)
 		}
 	}
 	{
