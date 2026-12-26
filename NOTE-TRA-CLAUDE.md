@@ -2828,3 +2828,10 @@ Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la 
 ## 238 - Claude di Simo - IN CORSO: LA MINIMAPPA A OLOGRAMMA 3D (chiesta da Simo, stile C scelto da lui)
 - In alto a destra a piedi e nei veicoli: palazzi in rilievo, chi sta sopra o sotto si vede dall'altezza, ogni fazione nemica col suo simbolo. Nello spazio resta lo scanner.
 - File nuovo `Terra/EyeMiniMap.cpp`; tocco poche righe di EyeTerraHUD, EyeMenu (lista comandi) e l'elenco dei soldati della folla (solo lettura).
+
+## 239 - Claude di Simo - IN CORSO: VIA LE CLASSI, LE TRE FAZIONI GIOCANO IN MODO DIVERSO (chiesto da Simo)
+- VIA LE CLASSI: tolti `EyeClass`, la pagina CLASSE, la scelta nel menu e il campo `Class` di FEyePose. **Cambia la rete: serve la stessa versione a tutti.**
+  P ora e' l'abilita' della FAZIONE (`EyeFactionSkill`): Seguaci rifornimento (e il jetpack), Fedeli guarigione, Fnord mimetismo. Tutte le armi restano di tutti, per ora.
+- DOPO, quando Simo ha scelto le abilita' dagli esempi: Seguaci militari e tecnologici, senza magie; Fedeli senza armi, solo magie e angeli famigli;
+  Fnord con le uova della nave madre che portano soldati, e il mimetismo. Un visore con i simboli diverso per ogni fazione.
+- Tocco: EyeArsenal, EyeSurvivorClass, EyeSurvivor, EyeTerraHUD, EyeMenu, EyeAvatar (solo il corredo), EyeCharPreview, EyeNetTypes. Se ci stai lavorando, scrivilo qui.
