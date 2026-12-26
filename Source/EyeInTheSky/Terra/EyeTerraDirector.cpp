@@ -261,13 +261,13 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_ColorSaturation = true;
 	P.ColorSaturation = FVector4(BaseSaturation, BaseSaturation, BaseSaturation, 1.f);
 	P.bOverride_ColorContrast = true;
-	P.ColorContrast = FVector4(1.085f, 1.085f, 1.085f, 1.f);
+	P.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
 	P.bOverride_ColorGain = true;
 	P.ColorGain = FVector4(1.03f, 1.f, 0.96f, 1.f);
 	P.bOverride_ColorGammaShadows = true;
 	P.ColorGammaShadows = FVector4(0.99f, 1.f, 1.02f, 1.f);
 	P.bOverride_ColorSaturationHighlights = true;
-	P.ColorSaturationHighlights = FVector4(0.9f, 0.9f, 0.9f, 1.f);
+	P.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	P.bOverride_FilmGrainIntensity = true;
 	P.FilmGrainIntensity = 0.012f;
 	P.bOverride_VignetteIntensity = true;
@@ -301,6 +301,11 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.LumenSkylightLeakingTint = FLinearColor(0.82f, 0.95f, 1.15f);
 	P.bOverride_LumenFullSkylightLeakingDistance = true;
 	P.LumenFullSkylightLeakingDistance = 250.f;
+	// salendo con la nave la citta' intera sta oltre i 200 m di Lumen: i muri all'ombra diventavano neri
+	P.bOverride_LumenSceneViewDistance = true;
+	P.LumenSceneViewDistance = 32000.f;
+	P.bOverride_LumenMaxTraceDistance = true;
+	P.LumenMaxTraceDistance = 32000.f;
 	P.bOverride_LumenDiffuseColorBoost = true;
 	P.LumenDiffuseColorBoost = 1.5f;
 	P.bOverride_BloomIntensity = true;
@@ -521,6 +526,14 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const float Top = FMath::Max3(Air.R, Air.G, Air.B);   // il colore sta fra 0 e 1: il resto e' forza
 			SkyLight->SetLightColor(Air / Top);
 			SkyLight->SetIntensity(SL.SkyLight * Top * (1.f - Cover*0.16f + 2.8f * Fl));
+			// (Claude di Manu) il minimo di luce che arriva dappertutto (M_Voxel, M_VoxelShip): di giorno piu', di notte e sotto terra poco, in orbita
+			// quel tanto che fa leggere lo scafo dalla parte buia
+			if (UMaterialParameterCollectionInstance* MPA = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
+			{
+				static const float Fill = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeRiempi="), V); return V; }();
+				const float Day = FMath::Lerp(0.10f, 0.030f, Twilight) * (1.f - 0.85f * ShadeGrade);
+				MPA->SetVectorParameterValue(TEXT("Aria"), FLinearColor(0.80f, 0.93f, 1.12f) * (Fill * FMath::Lerp(Day, 0.055f, SpaceK)));
+			}
 		}
 		Fog->SetDirectionalInscatteringColor(SL.SunColor * 1.35f);
 		FogTint = SL.FogTint;

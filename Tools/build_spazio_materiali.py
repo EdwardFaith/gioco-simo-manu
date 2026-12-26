@@ -394,6 +394,7 @@ fin *= muro * step(1.0, z);
 float caso = H2(c + floor(float2(SX, SY) * 0.01));
 float acceso = step(caso, L);
 """
+ar = m.n("CollectionParameter"); ar.set_editor_property("collection", eal.load_asset("/Game/Materials/MPC_Planet")); ar.set_editor_property("parameter_name", "Aria")
 ins = dict(N=m.n("VertexNormalWS"), UV=m.n("TextureCoordinate"), W=cd[6], SX=cd[4], SY=cd[5], L=cd[3], ST=cd[8], FT=cd[9], WPZ=wp)
 c = m.cus(3, common + """
 float3 col = float3(CR, CG, CB);
@@ -413,8 +414,9 @@ return lerp(col * (muro > 0.5 ? 0.92 : 1.0), col * 0.12 + 0.012, vetro * 0.85);
 m.out(c, P.MP_BASE_COLOR)
 c = m.cus(3, common + """
 float3 luce = st < 0.5 ? float3(1.0, 0.66, 0.34) : (st < 1.5 ? float3(1.0, 0.78, 0.36) : float3(0.55, 1.0, 0.5));
-return luce * acceso * lerp(0.2 * muro * step(0.01, L), fin, vicino) * 1.5;
-""", **ins)
+float3 aria = float3(CR, CG, CB) * AR.rgb * (0.62 + 0.38 * N.z);    // come i blocchi veri: all'ombra non sono neri
+return aria + luce * acceso * lerp(0.2 * muro * step(0.01, L), fin, vicino) * 1.5;
+""", CR=cd[0], CG=cd[1], CB=cd[2], AR=ar, **ins)
 m.out(c, P.MP_EMISSIVE_COLOR)
 m.out(m.n("Constant", r=0.88), P.MP_ROUGHNESS)
 m.out(m.n("Constant", r=0.2), P.MP_SPECULAR)

@@ -55,7 +55,7 @@ namespace EyeTerra
 		/* Crystal      */ { FLinearColor(0.55f, 0.85f, 1.0f), 1.f, 4, ESurface::Glass },
 		/* Ice          */ { FLinearColor(0.45f, 0.58f, 0.66f), 0.f, 2, ESurface::Glass },
 		/* FleshDark    */ { FLinearColor(0.16f, 0.02f, 0.025f), 0.f, 1, ESurface::Flesh },
-		/* Vein         */ { FLinearColor(0.9f, 0.08f, 0.05f), 0.7f, 1, ESurface::Flesh },
+		/* Vein         */ { FLinearColor(0.72f, 0.05f, 0.035f), 0.10f, 1, ESurface::Flesh },
 		/* NeonRed      */ { FLinearColor(1.0f, 0.08f, 0.06f), 1.f, 1, ESurface::Glass },
 		/* NeonGreen    */ { FLinearColor(0.2f, 1.0f, 0.3f), 1.f, 1, ESurface::Glass },
 		/* GoodsRed     */ { FLinearColor(0.6f, 0.07f, 0.04f), 0.f, 1, ESurface::Soft },
@@ -1350,29 +1350,6 @@ namespace EyeTerra
 		}
 	}
 
-	static void TankWreck(FStamp& St, const FVector& Base, FRng& Rn)
-	{
-		const bool bAlongX = Rn.F() < 0.5f;
-		auto Box = [&](float X0, float X1, float Y0, float Y1, float Z0, float Z1, uint8 T)
-		{
-			for (int32 z = FMath::FloorToInt(Base.Z + Z0); z < FMath::FloorToInt(Base.Z + Z1); ++z)
-			for (float a = X0; a < X1; a += 1.f)
-			for (float b = Y0; b < Y1; b += 1.f)
-			{
-				const float X = bAlongX ? a : b, Y = bAlongX ? b : a;
-				St.Put(FMath::FloorToInt(Base.X + X), FMath::FloorToInt(Base.Y + Y), z, T, true);
-			}
-		};
-		Box(-8, 8, -4, 4, -1, 1, Steel);            // cingoli
-		Box(-7, 7, -3, 3, 1, 4, RustMetal);         // scafo
-		Box(-3, 3, -3, 3, 4, 7, RustMetal);         // torretta
-		const FVector Dir = bAlongX ? FVector(1, 0, 0.15f) : FVector(0, 1, 0.15f);
-		const FVector T0 = Base + FVector(0, 0, 5.5f);
-		St.Line(T0, T0 + Dir * Rn.R(10.f, 14.f), 0.6f, Steel, true);
-		// buchi di ruggine
-		St.Sphere(Base + FVector(Rn.R(-5.f, 5.f), Rn.R(-2.f, 2.f), 3.f), 1.8f, [](const FVector&, float) { return (uint8)Air; }, true);
-	}
-
 	static void BonePile(FStamp& St, const FVector& Base, FRng& Rn)
 	{
 		// Uno scheletro steso: cranio, costole, ossa lunghe
@@ -1500,30 +1477,6 @@ namespace EyeTerra
 		}
 	}
 
-	static void SunkenHull(FStamp& St, const FVector& Base, FRng& Rn)
-	{
-		// una corazzata affondata, inclinata sul fondo: lo scafo, il ponte, un cannone
-		const float Yaw = Rn.R(0.f, 2.f * PI);
-		const FVector D(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f), Sd(-D.Y, D.X, 0.f);
-		const float Len = Rn.R(18.f, 30.f);
-		for (float u = -Len; u <= Len; u += 0.7f)
-		{
-			const float Taper = 1.f - FMath::Pow(FMath::Abs(u) / Len, 3.f);
-			const float Wd = 4.5f * Taper + 0.5f;
-			for (float v = -Wd; v <= Wd; v += 0.7f)
-			{
-				const FVector P = Base + D * u + Sd * v + FVector(0, 0, v * 0.35f);
-				const bool bEdge = FMath::Abs(v) > Wd - 0.8f;
-				for (int32 z = 0; z < 4; ++z)
-				{
-					if (z > 0 && !bEdge) { continue; }
-					St.Put(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z) + z, (z == 3) ? RustMetal : Hull);
-				}
-			}
-		}
-		St.Line(Base + FVector(0, 0, 3), Base + FVector(0, 0, 9), 2.2f, RustMetal);
-		St.Line(Base + D * Len * 0.5f + FVector(0, 0, 4), Base + D * (Len * 0.5f + 9.f) + FVector(0, 0, 6), 0.7f, Steel);
-	}
 
 	static void FrozenTree(FStamp& St, const FVector& Base, FRng& Rn)
 	{
@@ -1804,30 +1757,6 @@ namespace EyeTerra
 						for (int32 z = G; z < G + MH; ++z) { Col[z * ChunkSize * ChunkSize] = (Hash01(CH + z) < 0.2f) ? ConcreteDark : Rubble; }
 					}
 
-					// Le carcasse delle auto lungo la strada
-					if (bStreet && !bCapital)
-					{
-						const uint32 LH = Hash(LX, LY, City.Seed ^ 0xCA2u);
-						for (int32 c = 0; c < 2; ++c)
-						{
-							const uint32 H = LH * (c + 3u) + 17u;
-							if (Hash01(H) < 0.35f) { continue; }
-							const bool bAlongX = (c == 0);
-							const int32 Pos = 18 + (int32)(Hash01(H * 3u) * 36.f);
-							const int32 Side = (Hash01(H * 5u) < 0.5f) ? 2 : StreetWidth - 6;
-							const int32 A = bAlongX ? U : V, B = bAlongX ? V : U;
-							if (A >= Pos && A < Pos + 8 && B >= Side && B < Side + 4)
-							{
-								const int32 Along = A - Pos;
-								const bool bCab = Along >= 2 && Along < 6;
-								const uint8 Body = (Hash01(H * 7u) < 0.3f) ? Scorched : RustMetal;
-								Col[G * ChunkSize * ChunkSize] = Steel;
-								Col[(G + 1) * ChunkSize * ChunkSize] = Body;
-								if (bCab) { Col[(G + 2) * ChunkSize * ChunkSize] = (Along == 2 || Along == 5) ? GlassDark : Body; }
-							}
-						}
-					}
-
 					if (bStreet) { continue; }
 
 					// --- Il palazzo del lotto ---
@@ -2027,12 +1956,10 @@ namespace EyeTerra
 					break;
 				case EBiome::Crater:
 					if (R < 0.035f) { GoldNest(St, Base, Rn); }
-					else if (R < 0.05f) { TankWreck(St, Base, Rn); }
 					else if (R < 0.08f) { BonePile(St, Base + FVector(0, 0, 0), Rn); }
 					break;
 				case EBiome::Ashlands:
 					if (R < 0.05f) { DeadTree(St, Base, Rn); }
-					else if (R < 0.065f) { TankWreck(St, Base, Rn); }
 					else if (R < 0.1f) { BonePile(St, Base, Rn); }
 					else if (R < 0.12f) { GoldNest(St, Base, Rn); }
 					break;
@@ -2044,8 +1971,7 @@ namespace EyeTerra
 					else if (R < 0.12f) { Boulder(St, Base, Rn, S.Height > 150 ? AshSnow : Rock); }
 					break;
 				case EBiome::Sea:
-					if (R < 0.012f) { SunkenHull(St, Base, Rn); }
-					else if (R < 0.2f) { Kelp(St, Base, Rn); }
+					if (R < 0.2f) { Kelp(St, Base, Rn); }
 					else if (R < 0.26f) { Boulder(St, Base, Rn, DarkRock); }
 					break;
 				case EBiome::Industrial:
@@ -2064,7 +1990,6 @@ namespace EyeTerra
 				case EBiome::Winter:
 					if (R < 0.07f && bDry) { FrozenTree(St, Base, Rn); }
 					else if (R < 0.12f) { IceSpike(St, Base, Rn); }
-					else if (R < 0.14f) { TankWreck(St, Base, Rn); }
 					else if (R < 0.17f) { BonePile(St, Base, Rn); }
 					break;
 				default:

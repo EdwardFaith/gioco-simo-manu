@@ -56,11 +56,16 @@ c = lerp(c, float3(0.42, 0.40, 0.38), graf * 0.65);
 c *= 1.0 - 0.75 * sp;
 return saturate(c);"""
 
+PIENA = """float fp = max(E.r, max(E.g, E.b)), fm = min(E.r, min(E.g, E.b));   // le luci non si sbiancano e hanno un volume: piu' forti sul contorno
+if (fp > 0.2) { E = lerp(E, pow(E / fp, 1.9) * min(fp, 1.15), saturate((fp - fm) / fp * 1.6 - 0.35)) * lerp(0.55, 1.3, pow(1.0 - saturate(abs(dot(normalize(Parameters.WorldNormal), Parameters.CameraVector))), 1.4)); }
+"""
 LUCE = """
 float3 c = VC.rgb * VC.rgb; float sp = saturate(D.w - floor(D.w / 10.0) * 10.0); float la = floor(D.w / 10.0);
 c *= lerp(float3(1, 1, 1), D.rgb, TMX.x);
 float3 E = c * VA * 14.0 * (1.0 - sp); float f = max(E.r, max(E.g, E.b));
 E *= (f > 1.0 ? (1.0 + 1.6 * (1.0 - exp(-(f - 1.0) * 0.45))) / f : 1.0);
+float fp = max(E.r, max(E.g, E.b)), fm = min(E.r, min(E.g, E.b));   // le luci non si sbiancano e hanno un volume: piu' forti sul contorno
+if (fp > 0.2) { E = lerp(E, pow(E / fp, 1.9) * min(fp, 1.15), saturate((fp - fm) / fp * 1.6 - 0.35)) * lerp(0.55, 1.3, pow(1.0 - saturate(abs(dot(normalize(Parameters.WorldNormal), Parameters.CameraVector))), 1.4)); }
 return E + float3(1.0, 0.35, 0.1) * la * 2.0;"""
 
 
@@ -390,7 +395,7 @@ C *= clamp(0.10 / max(f, 0.001), 1.0, 2.2);
 C *= lerp(lerp(0.55, 1.15, saturate(HR.x * 1.35)), 1.0, luce);
 C = lerp(C, float3(0.42, 0.40, 0.38), HR.z * saturate((0.42 - HR.x) * 5.0) * (1.0 - luce) * 0.3);
 return saturate(C);""", 3, C=fin["C"], E=em, HR=hr)
-    for e, p in ((base, P.MP_BASE_COLOR), (nw, P.MP_NORMAL), (cus("EyeVeroLuce", "return E;", 3, E=em), P.MP_EMISSIVE_COLOR),
+    for e, p in ((base, P.MP_BASE_COLOR), (nw, P.MP_NORMAL), (cus("EyeVeroLuce", PIENA + "return E;", 3, E=em), P.MP_EMISSIVE_COLOR),
                  (cus("EyeVeroRuvido", "return clamp(R * lerp(0.75, 1.3, HR.y) + (HR.y - 0.6) * 0.35, 0.18, 1.0);", 1, R=r, HR=hr), P.MP_ROUGHNESS),
                  (cus("EyeVeroMetallo", "return saturate(M) * 0.8;", 1, M=me), P.MP_METALLIC)):
         assert lib.connect_material_property(e, "", p), p

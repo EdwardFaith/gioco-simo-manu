@@ -9,6 +9,7 @@
 // Dove la citta' e' CROLLATA (FColumnSample::Collapsed) dune, neve e boschi la coprono; sott'acqua ci sono i quartieri affondati.
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
+#include "Terra/EyeUnderground.h"
 #include "Misc/ScopeRWLock.h"
 
 namespace EyeTerra
@@ -710,6 +711,19 @@ namespace EyeTerra
 		}
 	}
 
+	int32 FGenerator::UnderZ(bool bAlongY, int32 Base, int32 Width, int32 Al) const
+	{
+		const int32 Off = Width > StreetWidth ? 26 : 10;   // la cima delle scale: 58 nella metro, 42 nelle fogne (Terra/EyeUnderground.h)
+		const int32 N = FloorDiv(Al - Off, 32) * 32 + Off;
+		auto At = [&](int32 K)
+		{
+			const FColumnSample Q = bAlongY ? Sample(Base + Width / 2, K) : Sample(K, Base + Width / 2);
+			return Q.CityWeight > 0.5f ? Q.CityGround : Q.StreetZ;
+		};
+		const int32 A = At(N), B = At(N + 32);
+		return A + FMath::RoundToInt((B - A) * (Al - N) / 32.f);
+	}
+
 	void FGenerator::StampSprawl(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const
 	{
 		// una colonna (32) sta tutta in un lotto (64): servono lui e i suoi 8 vicini
@@ -755,6 +769,21 @@ namespace EyeTerra
 		// i cavalcavia (solo i rossi): certe strade, per tutta la loro lunghezza, hanno un'altra strada sopra
 		const bool bOverY = Style == 0 && Hash01(Hash(AX, 71, Seed ^ 0xCA7Au)) < 0.24f && Me.bStreets;
 		const bool bOverX = Style == 0 && Hash01(Hash(AY, 72, Seed ^ 0xCA7Bu)) < 0.24f && Me.bStreets;
+
+		// la quota della strada a mezzeria, riga per riga (Way 0: la strada lungo Y; 1: lungo X). Serve al sottosuolo
+		int32 Mid[2][ChunkSize];
+		FMemory::Memzero(Mid, sizeof(Mid));
+		auto MidZ = [&](int32 Way, int32 I, int32 W) -> int32
+		{
+			int32& M = Mid[Way][I];
+			if (M == 0)
+			{
+				M = FMath::Max(1, UnderZ(Way == 0, Way == 0 ? BX : BY, W, (Way == 0 ? Y0 : X0) + I));
+			}
+			return M;
+		};
+		bool bNoStairs = false;   // sotto il porto spaziale delle capitali niente tombini
+		if (Me.Capital < 3) { FCity C; if (FindCity(BX + LP / 2, BY + LP / 2, C)) { bNoStairs = IsCapitalBase(C, FloorDiv(BX + LP / 2 - C.Center.X, LP), FloorDiv(BY + LP / 2 - C.Center.Y, LP)); } }
 
 		for (int32 ly = 0; ly < ChunkSize; ++ly)
 		for (int32 lx = 0; lx < ChunkSize; ++lx)
@@ -831,92 +860,45 @@ namespace EyeTerra
 					At(Col, G + z) = (Q < 0.07f && MWall != BoneWall) ? Rebar : (Q < 0.45f ? MWall : Rubble);
 				}
 			}
-			// --- le carcasse delle auto (strade dei rossi) ---
-			if (bPaved && Style == 0 && (U < SW) != (V < SW) && S.Sprawl > 0.5f && S.CityWeight <= 0.5f)
-			{
-				const bool bAlongX = V < SW;
-				const uint32 Hc = Hash(AX * 2 + (bAlongX ? 1 : 0), AY, Seed ^ 0xCA2u);
-				for (int32 c = 0; c < 2; ++c)
-				{
-					const uint32 Q = Hc * (c * 2u + 3u) + 17u;
-					if (Hash01(Q) < 0.4f) { continue; }
-					const int32 Pos = 17 + c * 23 + (int32)(Hash01(Q * 3u) * 13.f), Side = (Hash01(Q * 5u) < 0.5f) ? 2 : SW - 6;
-					const int32 A = (bAlongX ? U : V) - Pos, Bc = (bAlongX ? V : U) - Side;
-					if (A < 0 || A >= 9 || Bc < 0 || Bc >= 4) { continue; }
-					const uint8 Body = (Hash01(Q * 7u) < 0.45f) ? Scorched : RustMetal;
-					const bool bWheel = (A == 1 || A == 7) && (Bc == 0 || Bc == 3);
-					At(Col, G + Mi) = bWheel ? Cable : Body;
-					At(Col, G + Mi + 1) = Body;
-					if (A >= 2 && A <= 6) { At(Col, G + Mi + 2) = (A == 2 || A == 6 || ((Bc == 0 || Bc == 3) && A != 4)) ? (Hash01(CH) < 0.5f ? GlassDark : 0) : Body; }
-					if (A >= 3 && A <= 5) { At(Col, G + Mi + 3) = Body; }
-				}
-			}
-
 			// --- il palazzo ---
 			if (bInB) { StampBuildingColumn(Col, B, R[1][1], X, Y, Seed, Me.Capital < 3, Me.Capital == 1 ? HaloGold : (Me.Capital == 2 ? NeonGreen : NeonRed)); }
 
-			// (Claude di Simo) IL SOTTOSUOLO (ordini di Manu, punto 6): sotto le strade le FOGNE (tubo di mattoni, il rigagnolo
-			// tossico in mezzo, una scala che sale in strada ogni 96 voxel), sotto i viali larghi la METRO (galleria con i
-			// binari, le luci, le scale delle stazioni), e qua e la' i NIDI DI RAGNO (una caverna di ragnatela con le uova).
-			if (bPaved && !Me.bDistrict && !bInB)
+			// (Claude di Simo, rifatto da Claude di Manu) IL SOTTOSUOLO: sotto le strade le FOGNE, sotto i viali larghi la METROPOLITANA,
+			// una maniera per ogni fazione (Terra/EyeUnderground.h), e qua e la' i NIDI DI RAGNO. Le fogne passano anche sotto i distretti
+			// e le capitali. La quota e' quella della mezzeria: pavimento e volta restano in piano di traverso.
+			const bool bUnderCity = Me.bDistrict && S.CityWeight > 0.5f;
+			if (((bPaved && !Me.bDistrict) || bUnderCity) && !bInB)
 			{
-				const int32 Gs = S.CityWeight > 0.5f ? S.CityGround : S.Height;   // il piano della strada prima dei crateri
-				const int32 SWx = StreetW(AX), SWy = StreetW(AY);
-				if (Gs > WaterLevel + 4 && Gs > 30)
+				const int32 SWx = bUnderCity ? SW : StreetW(AX), SWy = bUnderCity ? SW : StreetW(AY);
+				const int32 Gs = U < SWx ? MidZ(0, ly, SWx) : (V < SWy ? MidZ(1, lx, SWy) : (S.CityWeight > 0.5f ? S.CityGround : S.Height));
+				if (Gs > WaterLevel + 4 && Gs > 36)
 				{
-					uint8 Put[48];
+					constexpr int32 UBase = 34, UNum = 52;   // Put[k] = il blocco a Gs - UBase + k (255 = aria scavata)
+					uint8 Put[UNum];
 					FMemory::Memzero(Put, sizeof(Put));
-					constexpr int32 UBase = 30;   // Put[k] = il blocco a Gs - Base + k (255 = aria scavata)
-					auto Set = [&](int32 Z, uint8 T, bool bOver) { const int32 k = Z - (Gs - UBase); if (k >= 0 && k < 48 && (bOver || Put[k] == 0)) { Put[k] = T; } };
+					auto Set = [&](int32 Z, uint8 T, bool bOver) { const int32 k = Z - (Gs - UBase); if (k >= 0 && k < UNum && T && (bOver || Put[k] == 0)) { Put[k] = T; } };
+					const bool bCross = U < SWx && V < SWy;
 					for (int32 Way = 0; Way < 2; ++Way)
 					{
 						const int32 Cr = Way == 0 ? U : V, SWc = Way == 0 ? SWx : SWy, Al = Way == 0 ? Y : X;
 						if (Cr >= SWc) { continue; }
-						const int32 D = FMath::Abs(Cr - SWc / 2);
+						const int32 D = Cr - SWc / 2;
+						const uint32 Us = Seed ^ (Way == 0 ? 0x5E3u : 0x5E4u);
 						if (SWc > SW)
 						{
-							// LA METRO: galleria larga 9, alta 7, a 16..24 voxel sotto la strada
-							if (D > 5) { continue; }
-							const int32 F = Gs - 24;
-							for (int32 z = F; z <= F + 8; ++z)
-							{
-								if (D == 5 || z == F || z == F + 8) { Set(z, z == F ? Concrete : (Mod(Al, 12) == 0 ? ConcreteDark : TileWhite), false); }
-								else { Set(z, 255, true); }
-							}
-							if (D == 2) { Set(F, Rail, true); }
-							if (D == 0 && Mod(Al, 16) == 0) { Set(F + 8, WindowLit, true); }   // le luci
-							// la stazione: ogni 192 una scala larga 2 che sale fino in strada
-							const int32 Sa = Mod(Al, 192);
-							if ((Cr - SWc / 2 == 3 || Cr - SWc / 2 == 4) && Sa < 24)
-							{
-								for (int32 z = F + 1; z <= F + 1 + Sa; ++z) { Set(z, Tile, true); }
-								for (int32 z = F + 2 + Sa; z < Gs; ++z) { Set(z, 255, true); }
-							}
+							const int32 F = Gs - EyeUnder::MetroDeep;
+							for (int32 z = -3; z <= EyeUnder::MetroDeep + 6; ++z) { const uint8 T = EyeUnder::MetroAt(Style, Al, D, z, bCross, Us); Set(F + z, T, T == EyeUnder::Dig); }
 						}
 						else
 						{
-							// LA FOGNA: tubo di mattoni largo 5, alto 6, a 6..13 voxel sotto la strada
-							if (D > 3) { continue; }
-							const int32 F = Gs - 13;
-							for (int32 z = F; z <= F + 7; ++z)
-							{
-								if (D == 3 || z == F || z == F + 7) { Set(z, (Hash01(Hash3(X, Y, z, Seed ^ 0x5E3u)) < 0.15f) ? Moss : Brick, false); }
-								else { Set(z, 255, true); }
-							}
-							if (D <= 1) { Set(F + 1, ToxicGoo, true); }   // il rigagnolo
-							// una scala che sale in strada (il tombino)
-							const int32 Sa = Mod(Al, 96);
-							if (Cr - SWc / 2 == 2 && Sa < 12)
-							{
-								for (int32 z = F + 1; z <= F + 1 + Sa; ++z) { Set(z, Concrete, true); }
-								for (int32 z = F + 2 + Sa; z < Gs; ++z) { Set(z, 255, true); }
-							}
+							const int32 F = Gs - EyeUnder::SewerDeep;
+							for (int32 z = -1; z <= EyeUnder::SewerDeep + 3; ++z) { const uint8 T = EyeUnder::SewerAt(Style, Al, D, z, bCross, bNoStairs ? 0 : EyeUnder::SewerStairs, Us); Set(F + z, T, T == EyeUnder::Dig); }
 						}
 					}
 					// IL NIDO DI RAGNO: in qualche lotto, nella fogna lungo la strada, una caverna di ragnatela con le uova
-					if (Hash01(Hash(AX, AY, Seed ^ 0x9E57u)) < 0.2f)
+					if (Hash01(Hash(AX, AY, Seed ^ 0x9E57u)) < (Style == 2 ? 0.35f : (Style == 0 ? 0.1f : 0.f)))
 					{
-						const float Cx = BX + SWx / 2 + 0.5f, Cy = BY + SWy + 20.5f, Cz = Gs - 10.f;
+						const float Cx = BX + SWx / 2 + 0.5f, Cy = BY + 50.5f, Cz = Gs - 10.f;
 						const float Dx = (X + 0.5f - Cx) / 6.5f, Dy = (Y + 0.5f - Cy) / 6.5f;
 						const float Q2 = Dx * Dx + Dy * Dy;
 						if (Q2 < 1.f)
@@ -933,7 +915,7 @@ namespace EyeTerra
 							}
 						}
 					}
-					for (int32 k = 0; k < 48; ++k)
+					for (int32 k = 0; k < UNum; ++k)
 					{
 						if (Put[k]) { At(Col, Gs - UBase + k) = Put[k] == 255 ? (uint8)0 : Put[k]; }
 					}
@@ -1026,7 +1008,7 @@ namespace EyeTerra
 			if (LotStyle == 0)
 			{
 				// --- INSEGNE AL NEON: verticali, a bandiera sulla strada, mezze spente ---
-				for (int32 k = Rn.I(0, 3); k > 0 && B.bValid; --k)
+				for (int32 k = Rn.I(0, 2); k > 0 && B.bValid; --k)
 				{
 					const int32 Face = Rn.I(0, 3), Hn = Rn.I(8, 17), Z0 = Rn.I(8, 20);
 					const float Fr = Rn.F(), Qc = Rn.F();
@@ -1333,6 +1315,31 @@ namespace EyeTerra
 							Prev = P;
 						}
 					}
+				}
+			}
+		}
+		// (Claude di Manu) LE USCITE SONO LIBERE: davanti alla scala della metro e sopra il tombino niente muri, pali o macerie (alti 3 m)
+		for (int32 Way = 0; Way < 2; ++Way)
+		{
+			const int32 Wd = Me.bDistrict ? SW : StreetW(Way == 0 ? AX : AY);
+			if (!Me.bStreets && !Me.bDistrict) { continue; }
+			const bool bWide = Wd > SW;
+			if (!bWide && bNoStairs) { continue; }
+			for (int32 I = 0; I < ChunkSize; ++I)
+			{
+				const int32 Al = (Way == 0 ? Y0 : X0) + I;
+				const int32 Sa = bWide ? Mod(Al - 30, EyeUnder::MetroStation) : Mod(Al - 30, EyeUnder::SewerStairs);
+				if (bWide ? (Sa < 24 || Sa > 40) : (Sa < 8 || Sa > 17)) { continue; }
+				const int32 Gs = MidZ(Way, I, Wd);
+				if (Gs <= WaterLevel + 4 || Gs <= 36) { continue; }
+				for (int32 D = bWide ? 8 : 2; D <= (bWide ? 11 : 3); ++D)
+				{
+					const int32 X = Way == 0 ? BX + Wd / 2 + D : Al, Y = Way == 0 ? Al : BY + Wd / 2 + D;
+					if (X < X0 || X >= X0 + ChunkSize || Y < Y0 || Y >= Y0 + ChunkSize) { continue; }
+					const FColumnSample& Q = Samples[(X - X0) + (Y - Y0) * ChunkSize];
+					const int32 G = FMath::Max(Gs, Q.CityWeight > 0.5f ? Q.CityGround : Q.StreetZ);
+					uint8* Col = Out + (X - X0) + (Y - Y0) * ChunkSize;
+					for (int32 z = G; z < G + 6; ++z) { At(Col, z) = 0; }
 				}
 			}
 		}

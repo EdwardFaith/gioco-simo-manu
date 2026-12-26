@@ -21,7 +21,7 @@ if "Liscio" not in [str(p.get_editor_property("parameter_name")) for p in par]:
     par = list(mpc.get_editor_property("scalar_parameters"))
     p = unreal.CollectionScalarParameter(); p.set_editor_property("parameter_name", "Liscio"); p.set_editor_property("default_value", 1.0)
     mpc.set_editor_property("scalar_parameters", par + [p]); nuovi = True
-for nome in ("NaveA", "NaveB", "Sole"):
+for nome in ("NaveA", "NaveB", "Sole", "Aria"):
     if nome not in [str(p.get_editor_property("parameter_name")) for p in vet]:
         p = unreal.CollectionVectorParameter(); p.set_editor_property("parameter_name", nome); p.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
         vet.append(p); mpc.set_editor_property("vector_parameters", vet); nuovi = True
@@ -77,7 +77,25 @@ ACCESO = """
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
     int pat = (int)round(PAT);
-    if (pat == 12 || pat == 14) { return E * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
+    if (pat == 12 || pat == 14) { float fv = max(E.r, max(E.g, E.b)); return pow(E / max(fv, 1e-4), 1.5) * fv * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
+    @STANZE@
+    // LE LUCI NON SI SBIANCANO: un rosso molto forte sullo schermo diventava rosa pallido. La tinta si fa piena e la forza si ferma; la
+    // luce che arriva sui muri la fanno le lampade vere (Terra/EyeLamps)
+    { float f0 = max(E.r, max(E.g, E.b)), mi = min(E.r, min(E.g, E.b));
+      if (f0 > 0.2)
+      {
+          float tin = saturate((f0 - mi) / f0 * 1.6 - 0.35); float3 puro = pow(E / f0, 1.9);
+          // I NEON SONO TUBI: due righe accese per blocco sul fondo scuro (un anello visto da sopra), non un quadrato pieno. Da lontano la media
+          if (pat == 0 && K < 0.5 && tin > 0.8 && !(E.r > E.b * 3.0 && E.g > E.r * 0.12))
+          {
+              float2 fb = frac(G / 4.0); float pz = max(fwidth(G.x), fwidth(G.y)) / 4.0; bool giac = abs(Parameters.TangentToWorld[2].z) > 0.6;
+              float di = giac ? abs(max(abs(fb.x - 0.5), abs(fb.y - 0.5)) - 0.27) : abs(abs(fb.y - 0.5) - 0.23);
+              float tubo = 1.0 - smoothstep(0.055 - pz, 0.075 + pz, di), cuore = 1.0 - smoothstep(0.0, 0.05, di), alone = exp(-di * 9.0) * 0.30;
+              float3 vicino = puro * (tubo * 1.5 + alone) + (puro * 0.6 + 0.4) * cuore * 0.55;
+              return lerp(vicino, puro * 0.34, smoothstep(0.10, 0.30, pz));
+          }
+          E = lerp(E, puro * min(f0, 1.05), tin);
+      } }
     float lamp = max(E.r, max(E.g, E.b)), giu = K > 0.5 ? 8.0 : 4.0, vic = 1.0 - smoothstep(0.35, 1.1, max(fwidth(G.x), fwidth(G.y)));
     float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
     float vetro = lerp(1.12, 0.55, bo * bo) * (0.93 + 0.07 * cos(G.x / giu * 6.2832 * 12.0)), telaio = smoothstep(0.86, 0.90, bo);
@@ -92,6 +110,29 @@ float onda = K * saturate(COD) * fascia * fascia * Q.y * ((1.0 - Q.x) * 1.4 + st
 float forte = max(E.r, max(E.g, E.b));
 float3 lampada = E * (LI > 0.5 ? (0.86 + 0.16 * Q.z) * lerp(LI > 1.5 ? 1.0 : 0.84, 1.0, Q.x) : (0.5 + 0.55 * Q.z) * lerp(0.12, 1.0, Q.x)) / (1.0 + 0.4 * max(forte - 1.0, 0.0));
 return lerp(E, lampada, Q.y) + (v * 0.32 + B * 1.4) * Q.w * COD * (1.0 + 0.7 * K) + (v + 0.25) * onda;"""
+# LE STANZE DIETRO LE FINESTRE ACCESE (solo nel mondo): non piu' un quadrato color crema. Lo sguardo entra: una stanza larga 3 m e fonda
+# 2,6, ognuna con la sua luce (calda, bianca, lo schermo blu, spenta), i quadri in fondo, le tende, il telaio. Non costa geometria.
+STANZE = """if (pat == 9 && K < 0.5 && E.r > E.b * 2.0)
+    {
+        float3 fn = Parameters.TangentToWorld[2], an = abs(fn), vd = -Parameters.CameraVector;
+        if (an.z < 0.6)
+        {
+            bool dx = an.x > an.y; float2 uv = float2(dx ? P.y : P.x, P.z), d = float2(dx ? vd.y : vd.x, vd.z); float prof = max(abs(dx ? vd.x : vd.y), 0.14);
+            float3 id = float3(floor(uv / float2(300.0, 350.0)), floor((dx ? P.x : P.y) / 400.0 + (dx ? 0.3 : 0.7)));
+            #define HW(a) frac(sin(dot(id, float3(12.9898, 78.233, 37.719)) + (a) * 17.13) * 43758.5453)
+            float pxl = max(fwidth(uv.x), fwidth(uv.y)), da = 1.0 - smoothstep(6.0, 26.0, pxl);
+            float fu = uv.x - id.x * 300.0, tb = 260.0 / prof, ts = (d.x > 0 ? 300.0 - fu : fu) / max(abs(d.x), 1e-3); bool fondo = tb <= ts; float t = min(tb, ts);
+            float su = saturate(0.5 + d.y * t / 260.0), bu = saturate((fu + d.x * t) / 300.0), pr = saturate(prof * t / 260.0), h = HW(1.0);
+            float3 tinta = h < 0.62 ? float3(1.0, 0.50, 0.17) : (h < 0.82 ? float3(1.0, 0.74, 0.46) : float3(0.30, 0.55, 1.0));
+            float forza = HW(2.0) < 0.34 ? 0.05 : (h < 0.82 ? 0.55 + 0.75 * HW(3.0) : 0.45 + 0.12 * sin(T * 7.0 + h * 90.0) * sin(T * 2.3 + h * 40.0));
+            float lum = (fondo ? 1.0 : 0.72) * lerp(0.30, 1.35, su * su) * lerp(1.0, 0.72, pr);
+            if (fondo) { float ce = floor(bu * 5.0); float q = frac(sin(ce * 41.3 + h * 97.0) * 4375.5); lum *= lerp(0.93, lerp(0.42, 1.12, q), da); }
+            float w = 0.10 + 0.32 * HW(5.0), lt = min(fu, 300.0 - fu) / 300.0, tenda = HW(6.0) < 0.55 ? 1.0 - smoothstep(w - 0.012, w + 0.012, lt) : 0.0;
+            lum = lerp(lum, 0.46 + 0.16 * da * sin(uv.x * 0.42 + 2.0 * sin(uv.x * 0.09)), tenda);
+            float2 m = abs(frac(uv / 100.0) - 0.5) * 100.0; float tel = smoothstep(46.0 - pxl, 46.6 + pxl, max(m.x, m.y));   // il telaio, un vetro ogni metro
+            return tinta * forza * lum * lerp(1.0, 0.10, tel * lerp(0.35, 1.0, da)) * 1.35;
+        }
+    }"""
 # IL RILIEVO: i cubetti non sono disegnati, sono scolpiti. Ognuno ha la sua altezza (quasi meta' a filo, gli altri piu' in dentro): lo sguardo ci entra (si segue il raggio di
 # casella in casella, al massimo sei), si vedono i fianchi, e il SOLE (MPC_Planet "Sole": xyz verso il sole, w quanto e' forte) ci
 # butta le ombre. Ogni cubetto e' un filo storto, cosi' prende la luce a modo suo. Da lontano torna liscio da solo.
@@ -363,7 +404,10 @@ def strato(nome, tipo):
     muro = VERO_MURO.replace("@ASSI@", ASSI_MONDO if tipo == "mondo" else ASSI_NAVE).replace("@PRECISO@", "R" if tipo == "mondo" else "P")
     ruvido = "" if pezzo else "if (LI > 0.5 && LI < 1.5) { return clamp(VR.x * lerp(0.35, 1.0, saturate(R * 1.7)), 0.06, 1.0); }\n"
     metallo = "" if pezzo else "if (LI > 0.5 && LI < 1.5) { return min(M * (0.55 + 0.5 * VR.y) + 0.35 * VR.y, 0.85); }\n"
-    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO))
+    # LA LUCE DELL'ARIA (MPC_Planet "Aria", Terra/EyeTerraDirector.cpp): dove i raggi non arrivano (palazzi lontani visti dall'alto, la pancia
+    # delle navi) una parete non e' mai nera pesta: si legge sempre di che cosa e' fatta
+    ACCESO_ARIA = "#define FILL (B * AR.rgb * (0.62 + 0.38 * Parameters.WorldNormal.z))\n" + ACCESO.replace("return ", "return FILL + ")
+    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO_ARIA.replace("@STANZE@", STANZE if tipo == "mondo" else "")))
     codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COL, "EyeVeroMuro": muro,
               "EyeCuboLuce": ACC, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": ruvido + (RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO),   # in mano: un riflesso largo, senza puntini
              
@@ -473,7 +517,7 @@ def strato(nome, tipo):
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
     lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile), "", MP.MP_BASE_COLOR)
     lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
-    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0), COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0), COD=cod, P=wp, K=nave, T=tempo, LI=stile, AR=vettore(n, "Aria")), "", MP.MP_EMISSIVE_COLOR)
     lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile, **vr), "", MP.MP_ROUGHNESS)
     if fin[MP.MP_METALLIC]: lib.connect_material_property(cus("EyeCuboMetallo", 1, M=fin[MP.MP_METALLIC], LI=stile, **vr), "", MP.MP_METALLIC)
     for e in vecchi: lib.delete_material_expression(m, e)

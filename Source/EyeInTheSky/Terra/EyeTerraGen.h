@@ -349,6 +349,9 @@ namespace EyeTerra
 		uint32 Seed = 1337;
 
 		FColumnSample Sample(int32 X, int32 Y) const;
+		/** (Claude di Manu) la quota della strada per metro e fogne: presa ogni 16 m e raccordata in mezzo, cosi' le gallerie salgono piano. Base: dove comincia la strada.
+		 *  I punti cadono in cima alle scale: li' la quota e' quella vera e si esce in strada in piano. */
+		int32 UnderZ(bool bAlongY, int32 Base, int32 Width, int32 Al) const;
 		/** (Claude di Simo) Come Sample, ma coi crateri delle lune cadute: per le viste da lontano e la quota del suolo. */
 		FColumnSample SampleNow(int32 X, int32 Y) const;
 		/** (Claude di Simo) La base di una luna (Body = SystemCount..BodyCount-1). */

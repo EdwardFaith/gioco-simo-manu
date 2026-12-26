@@ -3827,9 +3827,98 @@ void AEyeTerraBase::NavettaTest()
 	}
 }
 
+// (Claude di Manu) la prova -EyeSottoTest [-EyeFaction=n] (circa 60 s): fogna, galleria, scala e stazione della metro, tombino, foto Sotto<n>_*;
+// e si controlla che in ognuno di questi posti si possa stare in piedi (due metri d'aria sopra un pavimento)
+void AEyeTerraBase::SottoTest()
+{
+	using namespace EyeTerra;
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AEyeSurvivor* Me = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Me || !W) { return; }
+	struct FView { const TCHAR* Name; FVector From, At; };
+	static TArray<FView> Views;
+	static int32 I = -1;
+	static float Next = 14.f;
+	static bool bWait = false;
+	constexpr float V = VoxelSize;
+	if (Time < Next) { return; }
+	const FGenerator& G = W->GetGen();
+	if (I < 0)
+	{
+		const FVector P = Me->GetActorLocation() / V;
+		const FIntPoint A0(FloorDiv((int32)P.X, FGenerator::LotPitch), FloorDiv((int32)P.Y, FGenerator::LotPitch));
+		auto Street = [&](int32 X, int32 Y) { const FColumnSample S = G.Sample(X, Y); return S.CityWeight > 0.5f ? S.CityGround : S.StreetZ; };
+		auto Add = [&](const TCHAR* N, float X, float Y, float Z, float X2, float Y2, float Z2) { Views.Add({ N, FVector(X, Y, Z) * V, FVector(X2, Y2, Z2) * V }); };
+		bool bSewer = false, bTube = false;
+		for (int32 r = 0; r < 60 && !(bSewer && bTube); ++r)
+		for (int32 dy = -r; dy <= r; ++dy)
+		for (int32 dx = -r; dx <= r; ++dx)
+		{
+			if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != r || (bSewer && bTube)) { continue; }
+			const int32 LX = A0.X + dx, LY = A0.Y + dy, X = LX * FGenerator::LotPitch, Y = LY * FGenerator::LotPitch;
+			const bool bWide = FGenerator::StreetW(LX) > FGenerator::StreetWidth;
+			if (bWide ? bTube : bSewer) { continue; }
+			// due lotti di fila, tutti strade della citta' infinita, col tombino o la scala nel primo
+			bool bOk = Mod(Y, bWide ? 192 : 128) == 0;
+			for (int32 k = 0; k < 2 && bOk; ++k) { const FSprawlLot L = G.SprawlLot(LX, LY + k); bOk = L.bStreets && !L.bDistrict && L.Collapsed < 0.3f && L.CraterR <= 0.f; }
+			if (!bOk) { continue; }
+			const int32 Gs = G.UnderZ(true, X, bWide ? 28 : 14, Y + 58);
+			if (Gs < 44) { continue; }
+			if (bWide)
+			{
+				bTube = true;
+				Add(TEXT("4_galleria"), X + 14 + 9.5f, Y + 58.f, Gs - 28, X + 6.f, Y + 100.f, Gs - 23);
+				Add(TEXT("5_binari"), X + 14.5f, Y + 62.f, Gs - 30, X + 14.5f, Y + 110.f, Gs - 24);
+				Add(TEXT("6_scala"), X + 14 + 9.5f, Y + 29.f, G.UnderZ(true, X, 28, Y + 29) - 28, X + 14 + 9.5f, Y + 46.f, Gs - 14);
+				Add(TEXT("7_uscita"), X + 14 + 9.5f, Y + 70.f, Street(X + 14, Y + 70), X + 14 + 9.5f, Y + 50.f, Gs + 2);
+			}
+			else
+			{
+				bSewer = true;
+				Add(TEXT("1_fogna"), X + 7 + 3.5f, Y + 48.f, G.UnderZ(true, X, 14, Y + 48) - 11, X + 7, Y + 80.f, Gs - 10);
+				Add(TEXT("2_tombino"), X + 7 + 3.5f, Y + 22.f, G.UnderZ(true, X, 14, Y + 22) - 11, X + 7 + 3.f, Y + 38.f, Gs - 6);
+			}
+		}
+		TArray<FPlace> Near;
+		G.PlacesNear((int32)P.X, (int32)P.Y, 2600, Near);
+		const FPlace* M = nullptr;
+		for (const FPlace& Pl : Near) { if (Pl.Type == EPlace::Metro && (!M || (FVector2D(Pl.Center) - FVector2D(P)).Size() < (FVector2D(M->Center) - FVector2D(P)).Size())) { M = &Pl; } }
+		if (M)
+		{
+			const float X = M->Center.X - 7, Y0 = M->Center.Y - 7 + M->Ground - M->Floor, Z = M->Floor;
+			Add(TEXT("8_stazione"), X - 22.f, Y0 + 2.5f, Z, X + 20.f, Y0 + 20.f, Z + 5);
+			Add(TEXT("9_banchina"), X + 5.f, Y0 + 26.5f, Z, X + 4.f, Y0, Z + 5);
+			Add(TEXT("10_ingresso"), X + 4.5f, M->Center.Y - 7 - 14.f, M->Ground, X + 4.5f, M->Center.Y, M->Ground + 3);
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeSottoTest: %d viste, fogna %d, metro %d, stazione %d"), Views.Num(), bSewer ? 1 : 0, bTube ? 1 : 0, M ? 1 : 0);
+	}
+	else if (Views.IsValidIndex(I) && !bWait)
+	{
+		const FIntVector F = AEyeVoxelWorld::ToVoxel(Views[I].From + FVector(0, 0, 5));
+		int32 Free = 0;
+		while (Free < 6 && !W->IsSolid(F + FIntVector(0, 0, Free))) { ++Free; }
+		const bool bFloor = W->IsSolid(F - FIntVector(0, 0, 1)) || W->IsSolid(F - FIntVector(0, 0, 2));
+		UE_LOG(LogTemp, Display, TEXT("EyeSottoTest: %s: aria %d blocchi, pavimento %d -> %s"), Views[I].Name, Free, bFloor ? 1 : 0, Free >= 4 && bFloor ? TEXT("OK") : TEXT("SBAGLIATO"));
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Sotto%d_%s"), Me->GetFaction(), Views[I].Name), true, false);
+		bWait = true;   // la foto parte, poi ci si sposta
+		Next = Time + 0.4f;
+		return;
+	}
+	bWait = false;
+	if (++I >= Views.Num()) { FPlatformMisc::RequestExit(false); Next = 1e9f; return; }
+	Me->SetRiding(true);
+	Me->Teleport(Views[I].From + FVector(0, 0, 4));
+	const FRotator R = (Views[I].At - Views[I].From - FVector(0, 0, 160)).Rotation();
+	Me->SetView(R.Yaw, R.Pitch);
+	Next = Time + 4.2f;
+}
+
 // (Claude di Simo) la prova -EyeCittaFoto: un cratere enorme visto dall'alto, poi la capitale della tua fazione dall'alto
 void AEyeTerraBase::CittaFotoTest()
 {
+	static const bool bSotto = FParse::Param(FCommandLine::Get(), TEXT("EyeSottoTest"));
+	if (bSotto) { SottoTest(); return; }
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeCittaFoto"));
 	if (!bOn) { return; }
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -3931,10 +4020,10 @@ void AEyeTerraBase::CittaFotoTest()
 		const EyeTerra::FGenerator& G = W->GetGen();
 		int32 AX = Lot.X;
 		while (EyeTerra::FGenerator::StreetW(AX) == EyeTerra::FGenerator::StreetWidth) { ++AX; }
-		const int32 X = AX * EyeTerra::FGenerator::LotPitch + EyeTerra::FGenerator::StreetW(AX) / 2 + 2, Y = Lot.Y * EyeTerra::FGenerator::LotPitch + 40;
+		const int32 X = AX * EyeTerra::FGenerator::LotPitch + EyeTerra::FGenerator::StreetW(AX) / 2 + 9, Y = Lot.Y * EyeTerra::FGenerator::LotPitch + 40;
 		const EyeTerra::FColumnSample Cs = G.Sample(X, Y);
 		const int32 Gs = Cs.CityWeight > 0.5f ? Cs.CityGround : Cs.Height;
-		Look(FVector((X + 0.5f) * V, (Y + 0.5f) * V, (Gs - 22) * V + 60.f), FVector((X - 1.5f) * V, (Y + 40.5f) * V, (Gs - 21) * V));
+		Look(FVector((X + 0.5f) * V, (Y + 0.5f) * V, (Gs - 28) * V + 20.f), FVector((X - 14.5f) * V, (Y + 40.5f) * V, (Gs - 25) * V));
 		UE_LOG(LogTemp, Display, TEXT("EyeCittaFoto: nella metro a %d,%d (strada a %d)"), X, Y, Gs);
 		++Ph;
 	}

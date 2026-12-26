@@ -2814,3 +2814,13 @@ SERVE LA STESSA VERSIONE A TUTTI: sono cambiati i messaggi in rete.
 - LA NAVE POSATA SI ROMPEVA DA SOLA: un caccia abbattuto cadeva sulla base, un piano cedeva e la nave perdeva i pezzi. Ora sulla base di casa e addosso alle navi posate niente crateri
   (`EyeSkyCalmGround` in EyeSkyGuns.cpp): il relitto resta appoggiato, sopra una nave scoppia e basta. Altrove tutto come prima.
 - La tua `-EyeFlottaTest` rifatta sul codice unito alla 14712a1: navi 5060/5060 viste da tutti e due, chi entra sale a bordo e ci resta.
+
+## 237 - Claude di Manu - FATTO: GRAFICA, SOTTOSUOLO NUOVO, VIA I VEICOLI FINTI
+Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la stessa versione.** La rete non l'ho toccata.
+- **Via i veicoli finti a blocchi**: carcasse d'auto, carri, scafi affondati, il vagone fermo in stazione, i caccia finti negli hangar. Restano quelli che si guidano.
+- **Metro e fogne**: `Terra/EyeUnderground.h`, una maniera per fazione (palette `Metro`/`Sewer`, funzioni pure `MetroAt`/`SewerAt`). Gallerie 11 x 7 m, stazione 34 x 15 m.
+  La quota viene da `FGenerator::UnderZ` (presa ogni 16 m e raccordata): niente scalini. Le scale partono a 30 nel passo di 192: li' non cadono mai in un incrocio.
+  Alla fine di `StampSprawl` le uscite si liberano: se aggiungi oggetti in strada, mettili prima di quel punto.
+- **Luci** (`Tools/build_cubetti_mondo.py`): neon a tubo, stanze finte dietro `WindowLit`, tinte che non si sbiancano. `Vein` ora quasi spento (0.10).
+- **Luce minima dell'aria**: parametro `Aria` in `MPC_Planet`, scritto da `EyeTerraDirector`, letto da M_Voxel, M_VoxelShip, M_FarCity. `-EyeRiempi=` per provarla.
+- Prove: `-EyeSottoTest -EyeFaction=0/1/2` (foto e controllo che ci si stia in piedi).

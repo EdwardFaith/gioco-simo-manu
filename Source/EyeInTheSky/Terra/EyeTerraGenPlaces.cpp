@@ -10,9 +10,10 @@
 //    sale fino al tetto del mondo (e oltre: il resto lo mette EyeTerraPlaces).
 //    Dentro, il nucleo di cristallo.
 //  - METRO: una scala che scende sotto l'incrocio, una sala piastrellata, i
-//    binari, un vagone morto, le bancarelle dei mercanti.
+//    binari, le bancarelle dei mercanti.
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
+#include "Terra/EyeUnderground.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/Optional.h"
 #include <atomic>
@@ -374,17 +375,17 @@ namespace EyeTerra
 		}
 		const FIntPoint O(City.Center.X + LotX * LotPitch, City.Center.Y + LotY * LotPitch);
 		const float D = FVector2f(O.X + 7 - City.Center.X, O.Y + 7 - City.Center.Y).Size();
-		if (D > City.Radius - 45.f)
+		if (D > City.Radius - 60.f)
 		{
 			return false;
 		}
 		Out.Type = EPlace::Metro;
 		Out.Center = O + FIntPoint(7, 7);
 		Out.Ground = City.Ground;
-		// piu' gradini possibile (fino a 12), ma la sala resta sopra il mare
-		const int32 Steps = FMath::Clamp(City.Ground - 36, 8, 12);
+		// piu' gradini possibile: piu' si scende, piu' la volta e' alta (in citta' il sottosuolo non e' mai mare: EyePlanetRules::IsSea)
+		const int32 Steps = FMath::Clamp(City.Ground - 28, 16, 20);
 		Out.Floor = City.Ground - Steps - 1;
-		Out.Radius = 30;
+		Out.Radius = 50;   // fin qui arriva la navata
 		Out.Seed = H;
 		Out.Id = PlaceId(EPlace::Metro, Out.Center);
 		return true;
@@ -498,9 +499,10 @@ namespace EyeTerra
 				if (WarBaseInCell(cx, cy, P) && Near(P)) { Out.Add(P); }
 			}
 		}
-		// in citta': le stazioni della metro
-		const int32 C0x = FloorDiv(X - Radius, CityCell) - 1, C1x = FloorDiv(X + Radius, CityCell) + 1;
-		const int32 C0y = FloorDiv(Y - Radius, CityCell) - 1, C1y = FloorDiv(Y + Radius, CityCell) + 1;
+		// in citta': le stazioni della metro (la navata esce dal suo lotto: si guarda un po' piu' largo)
+		const int32 Reach = Radius + 56;
+		const int32 C0x = FloorDiv(X - Reach, CityCell) - 1, C1x = FloorDiv(X + Reach, CityCell) + 1;
+		const int32 C0y = FloorDiv(Y - Reach, CityCell) - 1, C1y = FloorDiv(Y + Reach, CityCell) + 1;
 		for (int32 cy = C0y; cy <= C1y; ++cy)
 		for (int32 cx = C0x; cx <= C1x; ++cx)
 		{
@@ -510,14 +512,14 @@ namespace EyeTerra
 				continue;
 			}
 			const float D = FVector2f(City.Center.X - X, City.Center.Y - Y).Size();
-			if (D > City.Radius + Radius)
+			if (D > City.Radius + Reach)
 			{
 				continue;
 			}
-			const int32 L0x = FloorDiv(FMath::Max(X - Radius, City.Center.X - (int32)City.Radius) - City.Center.X, LotPitch);
-			const int32 L1x = FloorDiv(FMath::Min(X + Radius, City.Center.X + (int32)City.Radius) - City.Center.X, LotPitch);
-			const int32 L0y = FloorDiv(FMath::Max(Y - Radius, City.Center.Y - (int32)City.Radius) - City.Center.Y, LotPitch);
-			const int32 L1y = FloorDiv(FMath::Min(Y + Radius, City.Center.Y + (int32)City.Radius) - City.Center.Y, LotPitch);
+			const int32 L0x = FloorDiv(FMath::Max(X - Reach, City.Center.X - (int32)City.Radius) - City.Center.X, LotPitch);
+			const int32 L1x = FloorDiv(FMath::Min(X + Reach, City.Center.X + (int32)City.Radius) - City.Center.X, LotPitch);
+			const int32 L0y = FloorDiv(FMath::Max(Y - Reach, City.Center.Y - (int32)City.Radius) - City.Center.Y, LotPitch);
+			const int32 L1y = FloorDiv(FMath::Min(Y + Reach, City.Center.Y + (int32)City.Radius) - City.Center.Y, LotPitch);
 			for (int32 ly = L0y; ly <= L1y; ++ly)
 			for (int32 lx = L0x; lx <= L1x; ++lx)
 			{
@@ -791,54 +793,93 @@ namespace EyeTerra
 			}
 		}
 
+		// (Claude di Manu) LA STAZIONE GRANDE: lo scalone scende in una navata lunga 34 m e larga 15, alta fino a 7: due banchine, in
+		// mezzo quattro binari, le gallerie che se ne vanno ai due capi. Muri, archi, luci e insegne sono della fazione del pianeta.
 		void Metro(FStamp& St, const FPlace& P)
 		{
 			const FIntPoint O = P.Center - FIntPoint(7, 7);
-			const int32 G = P.Ground, Hf = P.Floor;
+			const int32 G = P.Ground, Hf = P.Floor, Style = CityStyle(PlanetAt(P.Center.X));
 			const int32 Steps = G - Hf - 1;
-			// la scala, verso +Y
-			for (int32 k = 0; k < Steps; ++k)
+			const EyeUnder::FPalette& Q = EyeUnder::Metro(Style);
+			const int32 X0 = O.X - 27, X1 = O.X + 40, Y0 = O.Y + Steps + 1, Y1 = Y0 + 29;
+			const int32 High = FMath::Min(Steps - 3, 15);
+			for (int32 x = FMath::Max(X0 - 7, St.X0); x <= FMath::Min(X1 + 7, St.X0 + ChunkSize - 1); ++x)
+			for (int32 y = FMath::Max(Y0 - 1, St.Y0); y <= FMath::Min(Y1 + 1, St.Y0 + ChunkSize - 1); ++y)
 			{
-				const int32 Y = O.Y + 1 + k;
-				Fill(St, O.X + 2, Y, G - k - 2, O.X + 5, Y, G + 2, Air);
-				Fill(St, O.X + 2, Y, G - k - 3, O.X + 5, Y, G - k - 3, TileWhite);
-				Fill(St, O.X + 1, Y, G - k - 3, O.X + 1, Y, G - 1, TileWhite);
-				Fill(St, O.X + 6, Y, G - k - 3, O.X + 6, Y, G - 1, TileWhite);
+				const int32 T = y - Y0, Al = x - O.X;
+				const float Mid = FMath::Abs(T - 14.5f);
+				const int32 Top = High - FMath::RoundToInt((High - 7) * FMath::Square(FMath::Min(1.f, Mid / 15.f)));
+				const bool bPit = T >= 10 && T <= 19, bHall = x >= X0 && x <= X1;
+				const int32 Rb = Mod(Al, 12);
+				for (int32 z = -3; z <= Top + 1; ++z)
+				{
+					uint8 B = Air;
+					if (!bHall)
+					{
+						// i capi della navata: il muro, l'occhio della fazione e le bocche delle gallerie
+						const bool bIn = x < X0 - 6 || x > X1 + 6;   // il fondo buio
+						const bool bMouth = bPit && z >= -1 && z <= 6;
+						B = bMouth ? (bIn ? Cable : Air) : ((bPit && z == -2) ? Rubble : EyeUnder::Tiled(Q, Style, y - Y0 + 1, Al, z, P.Seed));
+						if (!bMouth && (x == X0 - 1 || x == X1 + 1))
+						{
+							if (bPit && z == 7) { B = Q.Glow; }
+							if ((T == 9 || T == 20) && z >= 0 && z <= 7) { B = Q.Rib; }
+							if (const uint8 E = EyeUnder::Eye(Mid, z - 10.5f, Style); E && High >= 14) { B = E; }
+						}
+					}
+					else if (T < 0 || T > 29 || z >= Top)
+					{
+						B = EyeUnder::Tiled(Q, Style, Al, T, z, P.Seed);
+						if (z == Top && (T == 5 || T == 6 || T == 23 || T == 24) && Rb >= 3 && Rb <= 9) { B = Q.Light; }
+						if (z == Top && (T == 14 || T == 15) && Rb >= 5 && Rb <= 7) { B = Q.Light; }
+						if ((T < 0 || T > 29) && z == 6) { B = Q.Glow; }
+						if (T > 29 && z > 0 && z < 7) { if (const uint8 E = EyeUnder::Eye(Mod(Al, 24) - 12.f, z - 3.f, Style)) { B = E; } }
+					}
+					else if (bPit)
+					{
+						if (z == -3) { B = Q.Wall2; }
+						else if (z == -2) { B = Mod(Al, 3) == 0 ? (Style == 2 ? Bone : (Style == 1 ? MarbleOld : Plank)) : Rubble; }
+						else if (z == -1) { B = (T == 11 || T == 13 || T == 16 || T == 18) ? Rail : Air; }
+						else if (Rb == 0 && z == Top - 1) { B = Q.Rib; }
+					}
+					else if (z < 0) { B = Q.Wall2; }
+					else if (z == 0) { continue; }   // (il pavimento e' a Hf - 1: qui sotto)
+					else if (Rb == 0 && z == Top - 1) { B = Q.Rib; }
+					St.Put(x, y, Hf + z, B, true);
+				}
+				if (!bHall || bPit || T < 0 || T > 29) { continue; }
+				// le banchine: il pavimento, il bordo, le colonne, le panchine
+				St.Put(x, y, Hf - 1, (T == 9 || T == 20) ? Q.Edge : (Style == 1 && ((Al ^ T) & 1) ? Tile : (Style == 0 && Mod(Al, 6) == 0 ? ConcreteDark : Q.Floor)), true);
+				St.Put(x, y, Hf, Air, true);
+				if (Rb == 0 && (T == 8 || T == 21))
+				{
+					for (int32 z = 0; z < Top; ++z) { St.Put(x, y, Hf + z, (z == 0 || z >= Top - 2) ? Q.Cap : (z == 5 ? Q.Glow : Q.Column), true); }
+				}
+				if ((T == 28 || T == 1) && Mod(Al, 12) >= 5 && Mod(Al, 12) <= 8 && !(T == 1 && Al >= 0 && Al <= 9)) { St.Put(x, y, Hf, Style == 2 ? BoneWall : (Style == 1 ? MarbleOld : Plank), true); }
+				if (Style == 2 && (T <= 1 || T >= 28) && Hash01(Hash(FloorDiv(Al, 5), T > 9 ? 1 : 2, P.Seed)) < 0.3f)
+				{
+					const float R = Hash01(Hash(x, y, P.Seed ^ 0x51u));
+					if (R < 0.6f && !(T <= 1 && Al >= 0 && Al <= 9)) { St.Put(x, y, Hf, R < 0.25f ? EggGlow : WebDense, true); }
+				}
 			}
-			Fill(St, O.X + 1, O.Y + 1, G, O.X + 1, O.Y + Steps, G, Steel);
-			Fill(St, O.X + 6, O.Y + 1, G, O.X + 6, O.Y + Steps, G, Steel);
-			Fill(St, O.X + 1, O.Y, G, O.X + 6, O.Y, G, Steel);
-			Fill(St, O.X + 1, O.Y, G + 3, O.X + 6, O.Y, G + 3, NeonGreen); // l'insegna verde della metro
-
-			// la sala
-			const int32 X0 = O.X - 14, X1 = O.X + 27, Y0 = O.Y + Steps + 1, Y1 = Y0 + 12;
-			const int32 Plat = Y0 + 6;
-			Fill(St, X0 - 1, Y0 - 1, Hf - 4, X1 + 1, Y1 + 1, Hf + 8, TileWhite);
-			Fill(St, X0 - 1, Y0 - 1, Hf + 8, X1 + 1, Y1 + 1, Hf + 8, Concrete);
-			Fill(St, X0, Y0, Hf, X1, Plat, Hf + 7, Air);                 // il marciapiede
-			Fill(St, X0, Plat + 1, Hf - 2, X1, Y1, Hf + 7, Air);         // la fossa dei binari
-			Fill(St, X0, Plat + 1, Hf - 3, X1, Y1, Hf - 3, Rubble);
-			Fill(St, X0, Y0 + 9, Hf - 2, X1, Y0 + 9, Hf - 2, Rail);
-			Fill(St, X0, Y0 + 11, Hf - 2, X1, Y0 + 11, Hf - 2, Rail);
-			Fill(St, O.X + 2, Y0 - 1, Hf, O.X + 5, Y0 - 1, Hf + 5, Air); // l'ingresso dalla scala
-			// le luci al soffitto (alcune rotte)
-			for (int32 x = X0 + 2; x < X1; x += 6)
+			// lo scalone, largo 3 m, verso +Y (dopo la navata: la porta la taglia lui)
+			for (int32 k = 0; k <= Steps; ++k)
 			{
-				const bool bBroken = Hash01(Hash(x, P.Center.Y, P.Seed)) < 0.3f;
-				St.Put(x, Y0 + 3, Hf + 7, bBroken ? ConcreteDark : Lamp, true);
-				St.Put(x, Y0 + 10, Hf + 7, bBroken ? Lamp : ConcreteDark, true);
+				const int32 Y = O.Y + 1 + k, Zs = FMath::Max(G - k - 3, Hf - 1);
+				const int32 Zt = k < Steps - 6 ? G + 2 : Zs + 8;   // in fondo c'e' il soffitto
+				Fill(St, O.X + 2, Y, Zs + 1, O.X + 7, Y, Zt, Air);
+				Fill(St, O.X + 2, Y, Zs - 1, O.X + 7, Y, Zs, Q.Step);
+				if (k == Steps) { continue; }
+				Fill(St, O.X + 1, Y, Zs, O.X + 1, Y, G - 1, Q.Wall);
+				Fill(St, O.X + 8, Y, Zs, O.X + 8, Y, G - 1, Q.Wall);
+				if (Zs + 5 < G) { St.Put(O.X + 1, Y, Zs + 5, Q.Glow, true); St.Put(O.X + 8, Y, Zs + 5, Q.Glow, true); }
+				if (k < Steps - 6) { St.Put(O.X + 1, Y, G, Q.Rib, true); St.Put(O.X + 8, Y, G, Q.Rib, true); }
 			}
-			// il vagone morto
-			const int32 VX0 = O.X - 10, VX1 = O.X + 10, VY0 = Y0 + 8, VY1 = Y0 + 12;
-			Fill(St, VX0, VY0, Hf - 2, VX1, VY1, Hf + 3, Hull);
-			Fill(St, VX0 + 1, VY0 + 1, Hf - 1, VX1 - 1, VY1 - 1, Hf + 2, Air);
-			for (int32 x = VX0 + 2; x < VX1; x += 3)
-			{
-				Fill(St, x, VY0, Hf, x, VY0, Hf + 1, (x % 2) ? GlassDark : Air);
-				Fill(St, x, VY1, Hf, x, VY1, Hf + 1, GlassDark);
-			}
-			Fill(St, VX0 + 7, VY0, Hf - 1, VX0 + 8, VY0, Hf + 1, Air);   // la porta aperta
-			Fill(St, VX0 + 1, VY0 + 1, Hf - 2, VX1 - 1, VY1 - 1, Hf - 2, RustMetal);
+			// l'ingresso in strada: due pilastri, l'architrave acceso e l'occhio
+			for (const int32 X : { O.X + 1, O.X + 8 }) { Fill(St, X, O.Y, G, X, O.Y, G + 6, Q.Column); }
+			Fill(St, O.X + 1, O.Y, G + 6, O.X + 8, O.Y, G + 6, Q.Rib);
+			Fill(St, O.X + 2, O.Y, G + 7, O.X + 7, O.Y, G + 7, Q.Glow);
+			for (int32 z = -3; z <= 3; ++z) for (int32 x = -3; x <= 4; ++x) { if (const uint8 E = EyeUnder::Eye(x - 0.5f, (float)z, Style)) { St.Put(O.X + 4 + x, O.Y, G + 11 + z, E, true); } }
 			// le bancarelle dei mercanti
 			for (int32 s = 0; s < 3; ++s)
 			{
@@ -849,11 +890,6 @@ namespace EyeTerra
 				St.Put(SX + 3, Y0 + 4, Hf + 1, (s % 2) ? Electronics : GoodsYellow, true);
 				St.Put(SX - 1, Y0 + 1, Hf, Crate, true);
 			}
-			// panchine e immondizia
-			for (int32 x = X0 + 4; x < X1 - 2; x += 9)
-			{
-				Fill(St, x, Y0 + 1, Hf, x + 2, Y0 + 1, Hf, Plank);
-			}
 		}
 	}
 
@@ -863,7 +899,7 @@ namespace EyeTerra
 		 * (Manu) IL PORTO SPAZIALE DELLA CAPITALE, attorno al bunker della base principale (BaseIndex 0). Coordinate relative al
 		 * centro della base, G = primo voxel d'aria:
 		 *   - a nord le 9 piazzole (Bunker, FGenerator::BasePad); ai lati 6 HANGAR (3 a ovest, 3 a est) aperti verso le piazzole,
-		 *     ognuno col suo caccia, gli attrezzi e le luci; in fondo la TORRE DI CONTROLLO
+		 *     con gli attrezzi e le luci; in fondo la TORRE DI CONTROLLO
 		 *   - a sud-ovest l'OSPEDALE e le CASERME, a sud-est il MERCATO e il DEPOSITO dei carri
 		 *   - a sud il viale verso la piazza del governo, coi monumenti della fazione
 		 */
@@ -910,20 +946,6 @@ namespace EyeTerra
 				B(S * Near, Yc + 13, G, S * Near, Yc + 13, G + 12, Acc);
 				// il numero dell'hangar sulla soglia: 1, 2, 3 strisce
 				for (int32 k = 0; k <= h; ++k) { B(S * (Near + 3 + k * 3), Yc - 8, G - 1, S * (Near + 3 + k * 3), Yc + 8, G - 1, Acc); }
-				// il caccia parcheggiato, il muso verso l'uscita (X cresce verso il fondo)
-				auto Fx = [&](int32 a, int32 y0, int32 z0, int32 b, int32 y1, int32 z1, uint8 Ty) { B(S * (126 + a), Yc + y0, G + z0, S * (126 + b), Yc + y1, G + z1, Ty); };
-				for (int32 i = 0; i <= 30; ++i)
-				{
-					const int32 R = i < 5 ? 0 : (i < 11 ? 1 : 2);
-					Fx(i, -R, 3 - (R > 1 ? 1 : 0), i, R, 4 + (R > 0 ? 1 : 0), WA);
-					if (i >= 12 && i <= 26) { const int32 Span = FMath::Min(10, 2 + (i - 11)); Fx(i, -Span, 3, i, Span, 3, (i >= 25) ? Acc : WB); }   // le ali a delta
-				}
-				Fx(9, -1, 6, 15, 1, 6, GlassDark);                                         // la cabina
-				Fx(10, 0, 7, 14, 0, 7, GlassDark);
-				for (const int32 T : { -5, 5 }) { Fx(24, T, 4, 30, T, 5, WB); Fx(27, T, 6, 30, T, 8, WB); Pt(S * (126 + 30), Yc + T, G + 8, Acc); }   // le derive
-				for (const int32 T : { -1, 1 }) { Fx(31, T, 3, 31, T, 4, Ember); }           // gli ugelli
-				for (const int32 T : { -4, 4 }) { Fx(22, T, 0, 22, T, 2, Steel); }           // il carrello
-				Fx(7, 0, 0, 7, 0, 2, Steel);
 				// il banco degli attrezzi, i bidoni, le casse e il carrello delle bombe
 				B(S * 178, Yc - 9, G, S * 179, Yc + 9, G + 1, Plank);
 				for (int32 k = -8; k <= 8; k += 2) { Pt(S * 179, Yc + k, G + 2, (k % 4) ? Electronics : ConsoleLit); }

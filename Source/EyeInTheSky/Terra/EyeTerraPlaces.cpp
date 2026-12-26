@@ -488,18 +488,24 @@ void AEyeTerraPlaces::Activate(FActive& A)
 		}
 		// lo schermo sopra l'ingresso, su due pali; e quello nella sala, oltre i binari
 		AddScreen(A, FVector((O.X + 3.5f) * VoxelSize, (O.Y - 6.f) * VoxelSize, P.Ground * VoxelSize + 1100.f), FRotator(0.f, -90.f, 0.f), FVector2D(1600.f, 900.f), true);
-		// (appeso alla parete dei binari, oltre la coda del vagone morto, girato verso la banchina)
-		AddScreen(A, FVector((O.X + 16.5f) * VoxelSize, (Y0 + 13.f) * VoxelSize - 30.f, (Hf + 4.f) * VoxelSize), FRotator(0.f, -90.f, 0.f), FVector2D(540.f, 300.f), false);
+		// (appeso alla parete in fondo, oltre i binari, girato verso la banchina)
+		AddScreen(A, FVector((O.X + 6.5f) * VoxelSize, (Y0 + 30.f) * VoxelSize - 30.f, (Hf + 3.5f) * VoxelSize), FRotator(0.f, -90.f, 0.f), FVector2D(540.f, 300.f), false);
 		// luce calda nella sala
-		USceneComponent* Root = NewRoot(FVector((O.X + 6.5f) * VoxelSize, (Y0 + 4.f) * VoxelSize, (Hf + 6.f) * VoxelSize));
-		A.Roots.Add(Root);
-		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
-		L->SetupAttachment(Root);
-		L->SetIntensity(40000.f);
-		L->SetAttenuationRadius(2500.f);
-		L->SetLightColor(FLinearColor(1.f, 0.75f, 0.45f));
-		L->SetCastShadows(false);
-		L->RegisterComponent();
+		const int32 Style = CityStyle(PlanetAt(P.Center.X));
+		const FLinearColor Warm = Style == 1 ? FLinearColor(1.f, 0.82f, 0.5f) : (Style == 2 ? FLinearColor(0.45f, 1.f, 0.4f) : FLinearColor(1.f, 0.72f, 0.48f));
+		for (int32 i = 0; i < 3; ++i)
+		{
+			USceneComponent* Root = NewRoot(FVector((O.X - 15.5f + i * 22.f) * VoxelSize, (Y0 + 14.5f) * VoxelSize, (Hf + 9.f) * VoxelSize));
+			A.Roots.Add(Root);
+			UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+			L->SetupAttachment(Root);
+			L->SetIntensity(42000.f);
+			L->SetAttenuationRadius(2400.f);
+			L->SetSourceRadius(60.f);
+			L->SetLightColor(Warm);
+			L->SetCastShadows(i == 1);
+			L->RegisterComponent();
+		}
 		break;
 	}
 	case EPlace::Bunker:

@@ -544,6 +544,7 @@ public:
 private:
 	void NaveFotoTest();
 	void CittaFotoTest();
+	void SottoTest();   // -EyeSottoTest
 	void NavettaTest();   // (Claude di Manu) -EyeNavettaTest: si cammina contro la navetta dell'hangar, posati e in volo
 	/** Strutture organiche modificabili della fazione. */
 	void ShipRigBlocks(TArray<FEyeShipVox>& Out, int32 Fac) const;
