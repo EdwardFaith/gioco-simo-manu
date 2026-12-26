@@ -1,5 +1,6 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeMates.h"
+#include "Terra/EyeLiveFront.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeMoons.h"
@@ -2719,6 +2720,7 @@ void AEyeSurvivor::Fire()
 		return;
 	}
 	--G.Ammo;
+	EyeLiveFront::Shot(this);
 	if (bThirdShown) { Avatar.Shot(Current); }
 	ReloadTimer = 0.f;
 	FireCooldown = (bDualGuns ? 0.5f : 1.f) / G.Rate;
@@ -3703,7 +3705,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		else if (MS == 14 && MT > 46.f) { bThirdPerson = false; TF = -1; if (UEyeSessions* RS = const_cast<UEyeSessions*>(UEyeSessions::Get(this)); RS && OrigF >= 0) { RS->SetFaction(OrigF); } FGenericPlatformMisc::RequestExit(false); MS = 15; }
 	}
 	ApplyLimbsToInput();
-	if (IsLocallyControlled()) { EyeMates::Tick(this, Dt); }   // (Claude di Simo) i compagni con un nome
+	if (IsLocallyControlled()) { EyeLiveFront::Tick(this, Dt); EyeMates::Tick(this, Dt); }   // (Claude di Simo) i compagni con un nome
 	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)
 	static const bool bAimTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAimTest"));

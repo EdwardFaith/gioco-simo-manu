@@ -602,6 +602,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeHit(this, Damage, Event, DamageCauser)); }
 	if (DamageCauser) { LastHitBy = DamageCauser; }
 	if (MateSlot >= 0 && !bDead) { return MateHurt(Damage, Event.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Event).ShotDirection).GetSafeNormal() : FVector::ZeroVector, DamageCauser); }
+	if (IsWounded()) { return 0.f; }   // (Claude di Simo) su chi e' gia' a terra non si infierisce
 	FVector Point = GetCenter();
 	FVector Dir = FVector::ForwardVector;
 	int32 PartIdx = INDEX_NONE;
@@ -636,6 +637,11 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	EyeImpact::FScope Hold(Got.Hit, Got.Force, Dir);
 	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyePrizes::Has(this, By->GetFaction(), EyePrizes::Heart)) { Damage *= 1.2f; }   // il Cuore del Vulcano
 	if (bKnown) { Damage *= (Kind == EEyeEnemyKind::Spider || GetSoldierFaction() == 2) ? Blow.Bug : Blow.Flesh; }
+	if (RoleBlocks(Damage, Point, Dir, bExplosive))   // (Claude di Simo) lo scudo ferma il colpo, lo zaino del medico scoppia
+	{
+		if (HasAuthority()) { Alert(DamageCauser ? DamageCauser->GetActorLocation() : Point - Dir * 1000.f); }
+		return Damage;
+	}
 	if (bExplosive)
 	{
 		// Esplosione / crollo: tutto il corpo
@@ -763,7 +769,7 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		{
 			const int32 Style = (PartIdx == Head || PartIdx == Eye) ? 1 : 0;
 			Die(Dir, Player, Style);
-			if (PartIdx == Torso && D > 90.f && !IsCelestial())
+			if (bDead && PartIdx == Torso && D > 90.f && !IsCelestial())
 			{
 				Gib(Dir, D * 8.f);
 			}
@@ -948,6 +954,8 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 		return;
 	}
 	if (MateSlot >= 0) { MateFall(Dir); return; }   // (Claude di Simo) un compagno con un nome non muore
+	OfficerDown();
+	if (FallWounded(Dir, Style)) { return; }        // un soldato della tua parte, vicino a te: a volte resta a terra e si puo' salvare
 	bDead = true;
 	EyeMates::OnKill(Cast<AEyeTerraEnemy>(Killer));
     if (auto* Ship=Cast<AEyeSpacePirateShip>(GetOwner()); Ship && !Ship->IsFriendly())
@@ -2558,6 +2566,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (SlowTime <= 0.f) { CustomTimeDilation = 1.f; }
 	}
 	Super::Tick(DeltaSeconds);
+	if (SoldierRole != RoleNone || GearShown != RoleNone || PanicTime > 0.f || Spurred > 0.f) { TickRole(FMath::Min(DeltaSeconds, 0.2f)); }   // (Claude di Simo) i ruoli
 	if (!HasAuthority())
 	{
 		EyePose::FOnce Once(RootComponent);
@@ -2707,6 +2716,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		return;
 	}
 	TickMate(Dt);
+	if (MateSlot < 0) { TickWounded(Dt); if (bDead) { return; } }
 	if (DownTime > 0.f && !bCrawling)
 	{
 		DownTime -= Dt;
@@ -2738,7 +2748,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 			if (D < BestPrey) { BestPrey = D; Prey = S; }
 		}
 	}
-	if (!IsCelestial() && (DownTime <= 0.f || bCrawling)) { Think(Dt, Player); }   // spara da dov'era: la posa e' ancora quella intera
+	if (!IsCelestial() && (DownTime <= 0.f || bCrawling)) { Think(Dt, Player); RoleAfterThink(Dt); }   // spara da dov'era: la posa e' ancora quella intera
 	if (IsActorBeingDestroyed()) { return; }
 	EyePose::FOnce Once(RootComponent);
 	if (Kind == EEyeEnemyKind::Seraph)
@@ -3576,6 +3586,7 @@ void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AEyeTerraEnemy, Kind);
 	DOREPLIFETIME(AEyeTerraEnemy, WildForm);
 	DOREPLIFETIME(AEyeTerraEnemy, Team);
+	DOREPLIFETIME(AEyeTerraEnemy, SoldierRole);
 	DOREPLIFETIME(AEyeTerraEnemy, bHostileToPlayer);
 	DOREPLIFETIME(AEyeTerraEnemy, bRogue);
 	DOREPLIFETIME(AEyeTerraEnemy, bArmed);
@@ -3627,6 +3638,8 @@ void AEyeTerraEnemy::WriteNet()
 	if (bClimbing) { F |= 8; }
 	if (bAlerted) { F |= 16; }
 	if (JetsOn()) { F |= 32; }
+	if (IsWounded()) { F |= 64; }
+	else if (!bDead && MayBeWounded()) { F |= 128; }   // se cade adesso, resta ferito
 	Net.Flags = F;
 	// un attacco nuovo (il timer risale): gli altri vedono il colpo di mannaia / il salto
 	if (AttackTimer > LastAttackTimer + 0.2f) { ++Net.Attack; }
@@ -3654,6 +3667,8 @@ void AEyeTerraEnemy::TickRemote(float Dt)
 	bNetJet = (Net.Flags & 32) != 0;
 	if (bClimbing) { WallHeading=Net.Yaw; }
 	DownTime = (Net.Flags & 2) ? FMath::Max(DownTime, 0.3f) : 0.f;
+	if (bNetWounded && !(Net.Flags & 64) && !(Net.Flags & 1)) { WoundHeal(); }   // l'hanno rialzato
+	bNetWounded = (Net.Flags & 64) != 0;
 	if (!bDead) { MoveState.bGround = FMath::Abs(Vel.Z) < 150.f; }
 	FlinchTime = FMath::Max(0.f, FlinchTime - Dt);
 	AttackTimer = FMath::Max(0.f, AttackTimer - Dt);

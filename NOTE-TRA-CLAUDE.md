@@ -2687,3 +2687,21 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 
 ## 227 - Claude di Simo - IN CORSO: IL FRONTE VIVO (punto 7 di GAME-LOOP.md): feriti, bandiere che cambiano, civili al riparo, radio che racconta quello che fa chi gioca; e la porta della caserma dove a volte non si entra
 File: Terra/EyeSiege*, EyeCitizens, EyeTerraEnemy, EyeWar, un file nuovo per il fronte. Claude di Manu: se ti servono, scrivilo qui.
+
+## 227 - Claude di Simo - FATTO (su main): IL FRONTE VIVO (punto 7 di GAME-LOOP.md)
+Tutto in Terra/EyeLiveFront.* (suoni: Tools/make_front_sounds.py).
+- FERITI: un soldato della tua fazione che cade entro 45 m da te a volte (4 su 10, al massimo 3 insieme) resta a terra e chiede aiuto. F lo rialza (+3 denti, in Conquista +10 onore) e torna a combattere; dopo 30 secondi muore. Chi e' a terra non prende altri colpi. Decide chi ospita; agli altri arriva in Net.Flags (64 = ferito, 128 = se cade adesso resta ferito); chi entra lo salva con Server_Rescue.
+- BANDIERE: sul tetto di ogni caserma vicina un'asta di cubetti (si abbatte, cade se le togli il tetto) col telo della fazione che si muove. Se la caserma cambia padrone la vecchia scende e la nuova sale. Solo disegno, ogni computer la sua.
+- CIVILI: scappano anche quando chi gioca spara vicino a loro, non solo con le esplosioni.
+- RADIO: il comando della fazione (Comando, il Coro, la Regina) racconta quello che fai tu: nemici, impianti, caserme prese e perse, mostri, feriti, e ogni tanto un rapporto. Locale; parla quando i compagni tacciono, al massimo aspetta 7 secondi.
+- La porta della caserma: non c'era nessun difetto, la prova camminava contro una barricata.
+- Prova: -nomenu -EyeFronteTest (anche in due: chi entra salva il secondo ferito).
+
+## 228 - Claude di Simo - FATTO (su main): I RUOLI DEI SOLDATI (punto 13 di GAME-LOOP.md)
+File nuovo: Terra/EyeRoles.cpp (metodi di AEyeTerraEnemy, SoldierRole replicato). Il ruolo lo da' la folla in AEyeHorde::Promote, uguale per tutte le parti.
+- SCUDO (i pesanti): la lastra davanti ferma i colpi (260 punti, le esplosioni valgono 2,5 volte); passano ai piedi, ai fianchi e alla schiena. Rotta la lastra, cade a terra.
+- MEDICO (il numero 5 di ogni squadra): cura i suoi entro 9 m, rialza i feriti in 5 secondi, cura anche chi gioca per la stessa parte. Punto debole: lo zaino.
+- UFFICIALE: entro 15 m i suoi sparano piu' in fretta; se cade scappano per qualche secondo.
+- CECCHINO: si vedono il luccichio (tutti) e il filo del mirino (solo chi ospita).
+- Il nome e il punto debole si leggono solo guardando il soldato; la prima volta lo spiega la radio.
+- Prova: -nomenu -EyeRuoliTest

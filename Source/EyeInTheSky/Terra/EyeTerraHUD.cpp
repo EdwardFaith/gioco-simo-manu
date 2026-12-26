@@ -1823,7 +1823,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
-	if (!P->IsInMenu()) { DrawMates(P); }
+	if (!P->IsInMenu()) { DrawMates(P); DrawLiveFront(P); DrawRoles(P); }
 	const float RewardEnd = DrawReward(P);
 	// Messaggi
 	if (P->GetMessageTime() > 0.f && !P->GetMessage().IsEmpty())

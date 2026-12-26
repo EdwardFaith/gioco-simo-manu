@@ -1844,6 +1844,9 @@ void AEyeHorde::Promote(float Dt)
 			++DbgSpawns;
 			E->SetMarksman(U.Kind == EyeHordeKind::Sniper);
 			if (U.Side < 3) { E->MakeSoldier(U.Side, false); }
+			// (Claude di Simo) da vicino ognuno ha il suo ruolo (Terra/EyeRoles.cpp); un medico ogni squadra
+			E->SetSoldierRole(U.Kind == EyeHordeKind::Heavy ? AEyeTerraEnemy::RoleShield : U.Kind == EyeHordeKind::Officer ? AEyeTerraEnemy::RoleOfficer
+				: U.Kind == EyeHordeKind::Sniper ? AEyeTerraEnemy::RoleSniper : U.Kind == EyeHordeKind::Rifle && U.Slot == 5 && U.Side < 3 ? AEyeTerraEnemy::RoleMedic : AEyeTerraEnemy::RoleNone);
 			E->SetPost(U.Want, U.Yaw, false);
 			E->SetActorRotation(FRotator(0.f, U.Yaw, 0.f));
 			// le ferite della folla restano
