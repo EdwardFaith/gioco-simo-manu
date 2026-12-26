@@ -3,8 +3,12 @@
 #include "Net/EyePhotoMode.h"
 #include "Engine/NetDriver.h"
 #include "Engine/NetConnection.h"
+#include "Engine/ActorChannel.h"
+#include "Containers/Ticker.h"
+#include "Space/EyeTerraSpace.h"
 #include "Net/EyeMenu.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeHiddenLairs.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -50,7 +54,6 @@ namespace
 	bool GVehiclePass = false;
 	const FName EyeKey(TEXT("EYEINTHESKY"));
 	const TCHAR* TerraMap = TEXT("/Game/Maps/Terra");
-	constexpr int32 VoxelsPerPacket = 1500;
 }
 
 // ======================================================================
@@ -118,6 +121,10 @@ namespace EyeNet
 	}
 
 	bool IsApplying() { return GApplying > 0; }
+	static AActor* GBoomBy = nullptr;
+	AActor* BoomBy() { return GBoomBy; }
+	FBoomScope::FBoomScope(AActor* By) : Was(GBoomBy) { GBoomBy = By; }
+	FBoomScope::~FBoomScope() { GBoomBy = Was; }
 	bool IsVehiclePass() { return GVehiclePass; }
 	FApplyScope::FApplyScope() { ++GApplying; }
 	FApplyScope::~FApplyScope() { --GApplying; }
@@ -453,6 +460,7 @@ void AEyeNetState::Multicast_Boom_Implementation(FVector_NetQuantize Center, flo
 
 void AEyeNetState::ServerVoxels(const TArray<uint8>& Data, int32 Origin)
 {
+	FlushVoxels();   // prima quello che si e' rotto qui: l'ordine conta
 	EyeNet::ApplyVoxels(this, Data);
 	for (int32 o = 0; o + 11 <= Data.Num(); o += 11)
 	{
@@ -462,14 +470,14 @@ void AEyeNetState::ServerVoxels(const TArray<uint8>& Data, int32 Origin)
 		FMemory::Memcpy(&Y, &Data[o + 4], 4);
 		FMemory::Memcpy(&Z, &Data[o + 8], 2);
 		History.Add(FIntVector(X, Y, Z), Data[o + 10] == AEyeVoxelWorld::FallMark ? 0 : Data[o + 10]);
+		for (FHistorySend& Q : HistorySends)
+		{
+			const AEyeTerraController* PC = Q.PC.Get();
+			if (PC && PC->PlayerState && PC->PlayerState->GetPlayerId() == Origin) { continue; }   // chi l'ha rotto lo sa gia'
+			Q.V.Add(FIntVector(X, Y, Z));
+			Q.T.Add(Data[o + 10]);
+		}
 	}
-	Multicast_Voxels(Data, Origin);
-}
-
-void AEyeNetState::Multicast_Voxels_Implementation(const TArray<uint8>& Data, int32 Origin)
-{
-	if (HasAuthority() || Origin == LocalOrigin(this)) { return; }
-	EyeNet::ApplyVoxels(this, Data);
 }
 
 void AEyeNetState::Multicast_Bullet_Implementation(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode)
@@ -527,33 +535,101 @@ namespace
 	// 16 KB anche a connessione piena (affidabili: Unreal li manda comunque) e intanto i soldati delle battaglie restavano senza
 	// pacchetti per 5-15 s. Se la coda si allunga troppo partono lo stesso.
 	constexpr int32 FlushPerPacket = 400;
-	bool NetHasRoom(const UWorld* W)
+	/** (Claude di Simo) Quanti messaggi obbligatori aspettano ancora risposta. A 512 Unreal CHIUDE il collegamento: chi entrava con un computer
+	 *  lento (il mondo si costruisce in 10 secondi) veniva buttato fuori dai blocchi rotti che continuavano a partire. -1: canale non ancora aperto. */
+	int32 Unanswered(UNetConnection* C, AActor* A)
 	{
-		UNetDriver* ND = W ? W->GetNetDriver() : nullptr;
-		if (!ND) { return true; }
-		if (ND->ServerConnection) { return ND->ServerConnection->IsNetReady(false) != 0; }
-		for (UNetConnection* C : ND->ClientConnections) { if (C && !C->IsNetReady(false)) { return false; } }
-		return true;
+		const UActorChannel* Ch = C && A ? C->FindActorChannelRef(A) : nullptr;
+		return Ch ? Ch->NumOutRec : -1;
+	}
+	constexpr int32 MaxUnanswered = 60;
+	/** Wait: da quanto si aspetta. Se la linea e' sempre piena di altre cose, ogni tanto un pacchetto parte lo stesso. */
+	bool HasRoom(UNetConnection* C, AActor* A, float Wait)
+	{
+		const int32 N = Unanswered(C, A);
+		return N >= 0 && ((N < MaxUnanswered && C->IsNetReady(false)) || (N < 20 && Wait > 0.4f));
 	}
 }
 
 void AEyeNetState::FlushVoxels()
 {
 	if (OutV.Num() == 0) { return; }
-	if (OutV.Num() < 30000 && !NetHasRoom(GetWorld())) { return; }
+	if (HasAuthority())   // chi ospita: ognuno ha la sua coda (SendBlocks)
+	{
+		for (FHistorySend& Q : HistorySends) { Q.V.Append(OutV); Q.T.Append(OutT); }
+		OutV.Reset();
+		OutT.Reset();
+		return;
+	}
+	AEyeTerraController* PC = EyeNet::LocalController(this);
+	OutWait += GetWorld()->GetDeltaSeconds();
+	if (!PC || !HasRoom(PC->GetNetConnection(), PC, OutWait)) { return; }
+	OutWait = 0.f;
 	const int32 N = FMath::Min(OutV.Num(), FlushPerPacket);
 	TArray<uint8> Data;
 	EyeNet::PackVoxels(OutV, OutT, 0, N, Data);
 	OutV.RemoveAt(0, N, EAllowShrinking::No);
 	OutT.RemoveAt(0, N, EAllowShrinking::No);
-	if (HasAuthority())
+	PC->Server_Voxels(Data);
+}
+
+// LE PROVE di chi entra. -EyeLineaTest: dopo 15 secondi la linea muore, e si deve rientrare. -EyeTanaDuo (a tutti e due): va alla tana del nido
+void AEyeNetState::NetTests(AEyeSurvivor* Me, float Dt)
+{
+	static const bool bLine = FParse::Param(FCommandLine::Get(), TEXT("EyeLineaTest")), bLair = FParse::Param(FCommandLine::Get(), TEXT("EyeTanaDuo"));
+	static float T = 0.f;
+	static int32 Step = 0;
+	if (!bLine && !bLair) { return; }
+	T += Dt;
+	if (bLair && Step == 0 && T > 6.f)
 	{
-		EyeNetDbg::VoxBytes += Data.Num(); ++EyeNetDbg::VoxPackets;
-		Multicast_Voxels(Data, LocalOrigin(this));
+		FVector At;
+		if (EyeLairs::LairSpot(this, 0, 1, At)) { Me->Teleport(At + FVector(3500.f, 0.f, 800.f)); UE_LOG(LogEyeNet, Display, TEXT("EyeTanaDuo: chi entra va alla tana")); }
+		Step = 1;
 	}
-	else if (AEyeTerraController* PC = EyeNet::LocalController(this))
+	if (bLair) { Me->Heal(100.f); }
+#if DO_ENABLE_NET_TEST
+	if (bLine && Step == 0 && T > 15.f)
 	{
-		PC->Server_Voxels(Data);
+		Step = 1;
+		UE_LOG(LogEyeNet, Display, TEXT("EyeLineaTest: la linea muore adesso, sono a %s"), *Me->GetActorLocation().ToCompactString());
+		FPacketSimulationSettings Dead;
+		Dead.PktLoss = 100;
+		Dead.PktIncomingLoss = 100;
+		GetWorld()->GetNetDriver()->SetPacketSimulationSettings(Dead);
+	}
+#endif
+}
+
+void AEyeNetState::SendBlocks(float Dt)
+{
+	for (int32 i = HistorySends.Num() - 1; i >= 0; --i)
+	{
+		FHistorySend& Q = HistorySends[i];
+		AEyeTerraController* PC = Q.PC.Get();
+		if (!PC) { HistorySends.RemoveAt(i); continue; }
+		if (Q.Next >= Q.V.Num()) { Q.V.Reset(); Q.T.Reset(); Q.Next = 0; continue; }
+		Q.Wait += Dt;
+		if (!HasRoom(PC->GetNetConnection(), PC, Q.Wait)) { continue; }
+		Q.Wait = 0.f;
+		const int32 N = FMath::Min(FlushPerPacket * 2, Q.V.Num() - Q.Next);
+		TArray<uint8> Data;
+		EyeNet::PackVoxels(Q.V, Q.T, Q.Next, N, Data);
+		Q.Next += N;
+		if (Q.Next > 40000) { Q.V.RemoveAt(0, Q.Next, EAllowShrinking::No); Q.T.RemoveAt(0, Q.Next, EAllowShrinking::No); Q.Next = 0; }
+		EyeNetDbg::HistBytes += Data.Num();
+		++EyeNetDbg::VoxPackets;
+		PC->Client_Voxels(Data);
+	}
+	// la spia: se una coda si allunga davvero, nel registro si vede quale
+	WatchT -= Dt;
+	UNetDriver* ND = GetWorld()->GetNetDriver();
+	if (WatchT > 0.f || !ND) { return; }
+	WatchT = 1.f;
+	for (UNetConnection* C : ND->ClientConnections)
+	{
+		const int32 A = Unanswered(C, this), B = C ? Unanswered(C, C->PlayerController) : 0;
+		if (A > 150 || B > 150) { UE_LOG(LogEyeNet, Warning, TEXT("Coda lunga: stato %d, giocatore %d (a 512 cade la linea)"), A, B); }
 	}
 }
 
@@ -564,9 +640,23 @@ void AEyeNetState::Tick(float DeltaSeconds)
 	{
 		OutV.Reset();
 		OutT.Reset();
+		if (const UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bRejoining) { if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this)) { Me->ShowMessage(TEXT("LINEA CADUTA: STO RIENTRANDO NELLA PARTITA..."), 1.f, true); } }
 		return;
 	}
 	FlushVoxels();
+	if (HasAuthority()) { SendBlocks(DeltaSeconds); }
+	else if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && Me->IsReady() && !Me->IsDead())
+	{
+		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->FlushEarlyVoxels(); }
+		NetTests(Me, DeltaSeconds);
+		FVector Spot;
+		if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->TakeBackSpot(Spot))
+		{
+			Me->Teleport(Spot + FVector(0.f, 0.f, 60.f));
+			Me->ShowMessage(TEXT("SEI RIENTRATO NELLA PARTITA"), 4.f, true);
+			UE_LOG(LogEyeNet, Display, TEXT("Rientro: di nuovo nella partita, a %s"), *Spot.ToCompactString());
+		}
+	}
 
 	AEyeTerraSky* TSky = AEyeTerraSky::Get(this);
 	TimeClock -= DeltaSeconds;
@@ -587,24 +677,6 @@ void AEyeNetState::Tick(float DeltaSeconds)
 			{
 				if (!S->IsLocallyControlled()) { W->ExtraFoci.Add(S->GetActorLocation()); }
 			}
-		}
-		// chi e' entrato dopo riceve la storia dei blocchi, un pezzo per volta
-		for (int32 i = HistorySends.Num() - 1; i >= 0; --i)
-		{
-			FHistorySend& S = HistorySends[i];
-			AEyeTerraController* PC = S.PC.Get();
-			if (!PC || S.Next >= S.V.Num())
-			{
-				HistorySends.RemoveAt(i);
-				continue;
-			}
-			if (UNetConnection* HC = PC->GetNetConnection(); HC && !HC->IsNetReady(false)) { continue; }   // (Claude di Simo) solo se c'e' spazio
-			const int32 N = FMath::Min(VoxelsPerPacket, S.V.Num() - S.Next);
-			TArray<uint8> Data;
-			EyeNet::PackVoxels(S.V, S.T, S.Next, N, Data);
-			S.Next += N;
-			EyeNetDbg::HistBytes += Data.Num();
-			PC->Client_Voxels(Data);
 		}
 		static const bool bDbgV = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNet"));
 		const double NowV = FPlatformTime::Seconds();
@@ -647,13 +719,24 @@ void AEyeTerraController::Server_Voxels_Implementation(const TArray<uint8>& Data
 
 void AEyeTerraController::Client_Voxels_Implementation(const TArray<uint8>& Data)
 {
+	if (!AEyeVoxelWorld::Get(this)) { EarlyVoxels.Add(Data); return; }
+	FlushEarlyVoxels();
 	EyeNet::ApplyVoxels(this, Data);
+}
+
+void AEyeTerraController::FlushEarlyVoxels()
+{
+	if (EarlyVoxels.Num() == 0 || !AEyeVoxelWorld::Get(this)) { return; }
+	UE_LOG(LogEyeNet, Display, TEXT("Blocchi arrivati prima del mondo: %d pacchetti messi adesso"), EarlyVoxels.Num());
+	for (const TArray<uint8>& Data : EarlyVoxels) { EyeNet::ApplyVoxels(this, Data); }
+	EarlyVoxels.Reset();
 }
 
 void AEyeTerraController::Server_Boom_Implementation(FVector_NetQuantize Center, float Radius)
 {
 	if (AEyeNetState* S = AEyeNetState::Get(this))
 	{
+		EyeNet::FBoomScope Whose(GetPawn());
 		S->ServerBoom(Center, FMath::Clamp(Radius, 10.f, 2000.f), PlayerState ? PlayerState->GetPlayerId() : -2);
 	}
 }
@@ -894,6 +977,27 @@ void UEyeSessions::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkF
 	Status = (Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout)
 		? FString(TEXT("COLLEGAMENTO PERSO CON LA PARTITA."))
 		: FString::Printf(TEXT("ERRORE DI RETE: %s"), *Error);
+	// (Claude di Simo) LA LINEA CADUTA: prima si prova a rientrare nella stessa partita; se non c'e' piu', la storia continua qui
+	if (bRejoining) { return; }   // una prova andata male: la prossima la fa ScheduleRejoin
+	static const bool bNoMenu = FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
+	const bool bDropped = Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout || Type == ENetworkFailure::FailureReceived;
+	if (World && World->GetNetMode() == NM_Client && (bMenuDone || bNoMenu) && bDropped)
+	{
+		if (LastAddress.IsEmpty() && Driver && Driver->ServerConnection) { LastAddress = Driver->ServerConnection->LowLevelGetRemoteAddress(true); }
+		if (!LastAddress.IsEmpty())
+		{
+			bRejoining = true;
+			bMenuDone = true;
+			bBusy = false;
+			RejoinUntil = FPlatformTime::Seconds() + (Type == ENetworkFailure::ConnectionLost ? 15.0 : 70.0);   // chiusa apposta: poco; linea caduta: di piu'
+			const AEyeSurvivor* Me = EyeNet::LocalSurvivor(World);
+			bBackSpot = Me && !Me->IsDead() && Me->IsReady() && !Me->GetDriving() && AEyeTerraSpace::AltitudeOf(World, Me->GetActorLocation()) < 3000.f;
+			if (bBackSpot) { BackSpot = Me->GetActorLocation(); }
+			Status = TEXT("LINEA CADUTA: STO RIENTRANDO...");
+			UE_LOG(LogEyeNet, Display, TEXT("Rientro: linea caduta, riprovo con %s"), *LastAddress);
+			return;
+		}
+	}
 	// (Claude di Manu) ero entrato in una partita gia' iniziata e chi ospitava e' uscito: la storia continua da me
 	// (ne ho la copia in Saved/EyeGuerra.sav); riapro subito la partita, e l'altro rientra da me con ENTRA
 	const bool bWasPlayingAsClient = World && World->GetNetMode() == NM_Client && bMenuDone;
@@ -907,9 +1011,57 @@ void UEyeSessions::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkF
 	bBusy = false;
 }
 
+void UEyeSessions::ScheduleRejoin(float After)
+{
+	const int32 Turn = ++RejoinTurn;
+	TWeakObjectPtr<UEyeSessions> Self(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self, Turn](float)
+	{
+		if (Self.IsValid() && Self->bRejoining && Self->RejoinTurn == Turn) { Self->TryRejoin(); }
+		return false;
+	}), After);
+}
+
+void UEyeSessions::TryRejoin()
+{
+	UWorld* W = GetWorld();
+	if (!W || W->GetNetMode() == NM_Client) { return; }
+	if (FPlatformTime::Seconds() > RejoinUntil)
+	{
+		bRejoining = false;
+		LastAddress.Reset();
+		bTellContinued = true;
+		UE_LOG(LogEyeNet, Display, TEXT("Rientro: la partita non c'e' piu', continuo io la storia"));
+		const FString Keep = TEXT("CHI OSPITAVA E' USCITO: LA STORIA CONTINUA DA TE. ORA OSPITI TU (L'ALTRO RIENTRA CON 'ENTRA').");
+		Host();
+		if (Status.IsEmpty()) { Status = Keep; }
+		return;
+	}
+	UE_LOG(LogEyeNet, Display, TEXT("Rientro: provo %s"), *LastAddress);
+	if (APlayerController* PC = W->GetFirstPlayerController()) { PC->ClientTravel(LastAddress, TRAVEL_Absolute); }
+	ScheduleRejoin(14.f);   // se non risponde nessuno si riprova
+}
+
+void UEyeSessions::RejoinDone()
+{
+	bRejoining = false;
+	++RejoinTurn;
+	bMenuDone = true;
+	Status.Reset();
+}
+
+bool UEyeSessions::TakeBackSpot(FVector& Out)
+{
+	if (!bBackSpot || bRejoining) { return false; }
+	bBackSpot = false;
+	Out = BackSpot;
+	return true;
+}
+
 void UEyeSessions::OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error)
 {
 	UE_LOG(LogEyeNet, Warning, TEXT("Viaggio fallito: %s"), *Error);
+	if (bRejoining) { return; }
 	Status = TEXT("NON SONO RIUSCITO A ENTRARE NELLA PARTITA.");
 	bMenuDone = false;
 	bBusy = false;
@@ -1076,6 +1228,8 @@ void UEyeSessions::OnJoinDone(FName Name, EOnJoinSessionCompleteResult::Type Res
 	bMenuDone = true;
 	Status.Reset();
 	UE_LOG(LogEyeNet, Log, TEXT("Entro: %s"), *Url);
+	LastAddress = Url;
+	bBackSpot = false;
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
 		PC->ClientTravel(Url, TRAVEL_Absolute);
@@ -1091,6 +1245,8 @@ void UEyeSessions::JoinAddress(const FString& Address)
 		return;
 	}
 	bMenuDone = true;
+	LastAddress = A;
+	bBackSpot = false;
 	Status = TEXT("MI COLLEGO...");
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
@@ -1105,6 +1261,8 @@ void UEyeSessions::LeaveToMenu()
 		if (S->GetNamedSession(NAME_GameSession)) { S->DestroySession(NAME_GameSession); }
 	}
 	bMenuDone = false;
+	bRejoining = bBackSpot = false;
+	LastAddress.Reset();
 	UGameplayStatics::OpenLevel(GetWorld(), FName(TerraMap), true);
 }
 

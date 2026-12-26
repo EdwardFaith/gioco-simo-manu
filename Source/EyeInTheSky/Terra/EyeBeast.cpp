@@ -1319,7 +1319,7 @@ void AEyeBeast::OnExplosion(const UObject* Ctx, const FVector& Center, float Rad
 	for (TActorIterator<AEyeBeast> It(W); It; ++It)
 	{
 		if (It->bPuppet || *It == Mine || It->State == Dead || FVector::Dist(It->GetActorLocation(), Center) > Radius + 11000.f) { continue; }
-		It->NetHit(Center, FMath::Clamp(Radius * 0.45f, 30.f, 300.f), LocalPlayer(Ctx), true);
+		It->NetHit(Center, FMath::Clamp(Radius * 0.45f, 30.f, 300.f), EyeNet::IsApplying() ? EyeNet::BoomBy() : LocalPlayer(Ctx), true);   // (dalla rete: di chi l'ha fatta)
 	}
 }
 

@@ -79,7 +79,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 14. Bilanciare mostri, pirati e premi dopo le vostre prove.
 15. Completare i 5 pianeti nuovi e cavalcare le bestie.
 ### D. Multigiocatore
-16. Tane e boss che si svegliano per chiunque, non solo per chi ospita.
+16. Tane e boss che si svegliano per chiunque, non solo per chi ospita. FATTO (nota 233).
 17. Quello che resta diverso da un computer all'altro (elenco nelle note).
-18. Squadre, voce, richiami rapidi sulla mappa, rientro se cade la linea.
+18. Squadre, voce, richiami rapidi sulla mappa, rientro se cade la linea. (Rientro FATTO, nota 233; squadre e richiami con X ci sono nella Conquista; manca la voce.)
 19. Server dedicato e gradini fino a 60.

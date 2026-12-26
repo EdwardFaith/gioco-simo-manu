@@ -206,6 +206,11 @@ public:
 	UFUNCTION(Server, Reliable) void Server_Voxels(const TArray<uint8>& Data);
 	/** Blocchi cambiati prima che entrassi. */
 	UFUNCTION(Client, Reliable) void Client_Voxels(const TArray<uint8>& Data);
+	/** (Claude di Simo) I blocchi arrivati prima che il mondo fosse costruito qui (prima si perdevano). */
+	TArray<TArray<uint8>> EarlyVoxels;
+	void FlushEarlyVoxels();
+	/** Le tane nascoste: What 0 = vicina, 1 = svegliata, 2 = vinta (Terra/EyeHiddenLairs). */
+	UFUNCTION(Client, Reliable) void Client_LairNews(uint8 What, uint8 Planet, uint8 Lair);
 	/** (Claude di Simo) La folla delle battaglie, dritta a questo giocatore (il multicast ne lasciava passare 2 per aggiornamento). */
 	UFUNCTION(Client, Unreliable) void Client_Horde(const TArray<uint8>& Data);
 	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);

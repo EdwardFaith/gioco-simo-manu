@@ -47,6 +47,9 @@ namespace EyeNet
 		~FApplyScope();
 	};
 
+	/** (Claude di Simo) Di chi e' l'esplosione che arriva dalla rete (danni ai mostri, premi). Nullo: non si sa. */
+	EYEINTHESKY_API AActor* BoomBy();
+	struct FBoomScope { FBoomScope(AActor* By); ~FBoomScope(); AActor* Was; };
 	/** Spawna sul computer le parti del mondo che non viaggiano in rete (voxel, cielo, regista...). */
 	EYEINTHESKY_API void SpawnWorld(UWorld* World);
 
@@ -90,7 +93,6 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
-	UFUNCTION(NetMulticast, Reliable) void Multicast_Voxels(const TArray<uint8>& Data, int32 Origin);
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Boom(FVector_NetQuantize Center, float Radius, int32 Origin);
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Bullet(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode);
 	UFUNCTION(NetMulticast, Reliable) void Multicast_Feed(const FString& Text, AActor* Killer, AActor* Victim);
@@ -160,14 +162,19 @@ public:
 
 private:
 	void FlushVoxels();
+	void SendBlocks(float Dt);
+	void NetTests(class AEyeSurvivor* Me, float Dt);
 	TArray<FIntVector> OutV;
 	TArray<uint8> OutT;
 	TArray<FVector> OutBoom;
 	TArray<float> OutBoomR;
+	float OutWait = 0.f, WatchT = 0.f;
 	/** Sul server: ogni blocco cambiato nella partita (per chi entra dopo). */
 	TMap<FIntVector, uint8> History;
+	/** (Claude di Simo) Una coda per giocatore: prima la storia, poi quello che si rompe, sempre in ordine. Aspetta chi sta caricando. */
 	struct FHistorySend
 	{
+		float Wait = 0.f;
 		TWeakObjectPtr<AEyeTerraController> PC;
 		TArray<FIntVector> V;
 		TArray<uint8> T;
@@ -226,6 +233,13 @@ public:
 	/** (Claude di Manu) LA MEMORIA IN DUE: chi ospitava e' uscito; chi resta riapre subito la partita da solo con la sua
 	 *  copia della storia (e l'altro rientra da lui). */
 	bool bContinueAsHost = false;
+	/** (Claude di Simo) RIENTRO: la linea e' caduta, si riprova da soli a rientrare nella stessa partita. */
+	bool bRejoining = false;
+	void ScheduleRejoin(float After);
+	/** Chi e' entrato (di nuovo) nella partita: basta provare. */
+	void RejoinDone();
+	/** Dove si era prima che cadesse la linea (una volta sola). */
+	bool TakeBackSpot(FVector& Out);
 	/** Da dire nel gioco appena riaperta la partita. */
 	bool bTellContinued = false;
 
@@ -238,6 +252,12 @@ private:
 	void OnNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
 	void OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);
 	void CreateNow();
+	void TryRejoin();
+	FString LastAddress;
+	double RejoinUntil = 0.0;
+	int32 RejoinTurn = 0;
+	FVector BackSpot = FVector::ZeroVector;
+	bool bBackSpot = false;
 	IOnlineSessionPtr Sessions() const;
 
 	TSharedPtr<FOnlineSessionSearch> Search;

@@ -186,6 +186,18 @@ void AEyeTerraEnemy::TickRole(float Dt)
 	PanicTime = FMath::Max(0.f, PanicTime - Dt);
 	Spurred = FMath::Max(0.f, Spurred - Dt);
 	if (SoldierRole == RoleNone || DownTime > 0.f || IsWounded()) { return; }
+	if (!HasAuthority() && SoldierRole == RoleSniper && !Net.BeamAim.IsZero() && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)   // chi e' entrato: il filo del mirino
+	{
+		SightT -= Dt;
+		if (SightT <= 0.f)
+		{
+			SightT = 0.05f;
+			static bool bSaid = false;
+			if (!bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("EyeRuoli: chi entra vede il filo di un cecchino")); }
+			SightAt = SightAt.IsZero() || FVector::Dist(SightAt, FVector(Net.BeamAim)) > 900.f ? FVector(Net.BeamAim) : FMath::Lerp(SightAt, FVector(Net.BeamAim), 0.35f);
+			if (AEyeTerraFX* Fx = AEyeTerraFX::Get(this)) { Fx->Beam(Parts[Weapon].Pivot->GetComponentTransform().TransformPosition(FVector(52.f, 0.f, 2.f)), SightAt, SideLight(GetSoldierFaction()), 1.1f, 0.07f); }
+		}
+	}
 	RoleT -= Dt;
 	if (RoleT > 0.f) { return; }
 	RoleT = 0.6f;
@@ -238,6 +250,7 @@ void AEyeTerraEnemy::TickRole(float Dt)
 /** Dopo aver pensato (chi ospita): cambia come si muove e quando spara. */
 void AEyeTerraEnemy::RoleAfterThink(float Dt)
 {
+	Net.BeamAim = FVector::ZeroVector;
 	if (HaltTime > 0.f || PinTime > 0.f)   // (Terra/EyeGunFeel) fulminato o inchiodato
 	{
 		WishSpeed *= HaltTime > 0.f ? 0.1f : 0.35f;
@@ -260,6 +273,7 @@ void AEyeTerraEnemy::RoleAfterThink(float Dt)
 	}
 	else if (SoldierRole == RoleSniper && T && ScopeTime > 0.15f && FireTimer < 1.3f && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
 	{
+		Net.BeamAim = ChestOf(T);
 		SightT -= Dt;
 		if (SightT <= 0.f)
 		{

@@ -335,19 +335,22 @@ void AEyeSurvivor::GunFeelTest(float Dt)
 	static TMap<FString, FString> Marks;
 	static TWeakObjectPtr<AEyeTerraEnemy> E[8];
 	T += Dt;
+	static bool bGuest = false;
+	if (bGuest && HasAuthority()) { return; }   // rimasto solo dopo la prova in due
 	if (!HasAuthority())   // chi entra: colpisce col fuoco e con la scossa, e guarda cosa torna da chi ospita
 	{
 		static float Before = 0.f;
+		bGuest = true;
 		if (T > 14.f && Step < 6)
 		{
 			if (Step % 2 == 0)
 			{
 				AEyeTerraEnemy* Pick = nullptr;
-				double Best = FMath::Square(9000.0);
+				double Best = FMath::Square(40000.0);
 				for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 				{
 					const double Far = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
-					if (!It->IsDead() && It->IsHostileTo(this) && !It->IsCelestial() && Far < Best) { Best = Far; Pick = *It; }
+					if (!It->IsDead() && It->GetLife() > 30.f && It->IsHostileTo(this) && !It->IsCelestial() && Far < Best) { Best = Far; Pick = *It; }
 				}
 				if (!Pick) { return; }
 				E[0] = Pick;

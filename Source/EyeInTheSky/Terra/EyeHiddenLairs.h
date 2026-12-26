@@ -13,8 +13,10 @@ class AEyeSurvivor;
 
 namespace EyeLairs
 {
-	/** Ogni fotogramma (da AEyeTerraDirector::UpdateSpawns). */
-	EYEINTHESKY_API void Update(UObject* Ctx, AEyeSurvivor* Player, float Dt, bool bHomePlanet);
+	/** Ogni fotogramma, solo chi ospita (da AEyeTerraDirector::Tick): guarda tutti i giocatori. */
+	EYEINTHESKY_API void Update(UObject* Ctx, float Dt);
+	/** Al giocatore di questo computer: cosa succede alla tana (0 vicina, 1 svegliata, 2 vinta: e il premio). */
+	EYEINTHESKY_API void Tell(AEyeSurvivor* Me, uint8 What, int32 Planet, int32 Lair);
 	/** Per le prove: dove sta la tana I del pianeta (false se il pianeta non ne ha). */
 	EYEINTHESKY_API bool LairSpot(const UObject* Ctx, int32 Planet, int32 I, FVector& Out);
 	/** Quante tane sono gia' state svegliate (per le prove). */

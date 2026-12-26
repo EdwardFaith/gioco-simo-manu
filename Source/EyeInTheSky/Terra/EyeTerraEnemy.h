@@ -117,6 +117,7 @@ public:
 
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
+	float GetLife() const { return Health; }
 	/** (prova) un buco a cubi nel guscio, senza danno. */
 	void DebugHole(const FVector& At, float Radius);
 	/** (Claude di Simo) per le prove: dove sta il pezzo grosso, se e' in aria. */
@@ -310,6 +311,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UEyeBlockMesh> RoleGear;
 	uint8 GearShown = 0;
 	float ShieldHP = 0.f, RoleT = 0.5f, Spurred = 0.f, PanicTime = 0.f, SightT = 0.f, CareTime = 0.f;
+	FVector SightAt = FVector::ZeroVector;
 	FVector PanicFrom = FVector::ZeroVector;
 	void BuildGear();
 	void BreakGear(const FLinearColor& Color);

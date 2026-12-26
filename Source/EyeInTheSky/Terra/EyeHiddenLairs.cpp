@@ -9,6 +9,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeBeast.h"
 #include "Net/EyeNet.h"
+#include "Engine/DamageEvents.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
@@ -29,6 +30,7 @@ namespace
 	struct FLairState
 	{
 		bool bWarned = false;
+		TSet<TWeakObjectPtr<AEyeSurvivor>> Warned;   // ognuno e' avvisato una volta
 		bool bAwake = false;
 		bool bWon = false;
 		float MineTimer = 0.f;
@@ -74,9 +76,6 @@ namespace
 		++Woken;
 		AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx);
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
-		P->ShowMessage(FString::Printf(TEXT("TANA NASCOSTA: %s!"), LairName(Pl, Kind)), 4.f, true);
-		if (UEyeSfx* S = UEyeSfx::Get(Ctx)) { S->Play2D(TEXT("celestial_choir"), 0.8f, 0.6f); }
-		AEyeSurvivor::Shake(Ctx, P->GetActorLocation(), 0.6f, 9000.f);
 		UE_LOG(LogTemp, Display, TEXT("EyeLairs: svegliata %s a %s"), LairName(Pl, Kind), *At.ToCompactString());
 		auto Ground = [&](FVector V) { if (W && W->IsGeneratedAt(V)) { V.Z = W->GroundZ(V) + 2.f; } return V; };
 		auto Foe = [&](EEyeEnemyKind K, const FVector& Off)
@@ -150,6 +149,25 @@ namespace
 		default: break;
 		}
 	}
+	/** A chi gioca su questo computer si dice subito, agli altri via rete. */
+	void Notify(AEyeSurvivor* P, uint8 What, int32 Pl, int32 I)
+	{
+		if (!P->IsRemoteCopy()) { EyeLairs::Tell(P, What, Pl, I); }
+		else if (AEyeTerraController* C = Cast<AEyeTerraController>(P->GetController())) { C->Client_LairNews(What, (uint8)Pl, (uint8)I); }
+	}
+
+	void KillForTest(FLairState& St, float Dt)
+	{
+		static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeTanaDuo"));
+		static float T = 0.f;
+		if (!bOn || (T += Dt) < 8.f) { return; }
+		for (const TWeakObjectPtr<AActor>& F : St.Foes) { if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(F.Get()); E && !E->IsDead()) { E->TakeDamage(9999.f, FDamageEvent(), nullptr, nullptr); } }
+	}
+}
+
+void AEyeTerraController::Client_LairNews_Implementation(uint8 What, uint8 Planet, uint8 Lair)
+{
+	if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(GetPawn())) { EyeLairs::Tell(Me, What, Planet, Lair); }
 }
 
 namespace EyeLairs
@@ -164,65 +182,99 @@ namespace EyeLairs
 		return true;
 	}
 
-	void Update(UObject* Ctx, AEyeSurvivor* P, float Dt, bool bHomePlanet)
+	void Tell(AEyeSurvivor* P, uint8 What, int32 Pl, int32 I)
+	{
+		if (!P || I < 0 || I >= NumKinds) { return; }
+		UE_LOG(LogTemp, Display, TEXT("EyeLairs: a me, notizia %d della tana %s"), What, LairName(Pl, I));
+		if (What == 0)
+		{
+			if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(P)) { Bot->Say(TEXT("Qui vicino c'e' qualcosa di nascosto. Non mi piace. Stai attento.")); }
+			else { P->ShowMessage(TEXT("SENTI QUALCOSA DI NASCOSTO QUI VICINO..."), 3.f); }
+		}
+		else if (What == 1)
+		{
+			P->ShowMessage(FString::Printf(TEXT("TANA NASCOSTA: %s!"), LairName(Pl, I)), 4.f, true);
+			if (UEyeSfx* S = UEyeSfx::Get(P)) { S->Play2D(TEXT("celestial_choir"), 0.8f, 0.6f); }
+			AEyeSurvivor::Shake(P, P->GetActorLocation(), 0.6f, 9000.f);
+		}
+		else
+		{
+			const bool bBoss = I == Giant || I == Beast;
+			const int32 Teeth = bBoss ? 150 : 60;
+			P->GiveItem(EyeItems::Teeth, Teeth);
+			P->GiveItem(EyeItems::Scrap, 40);
+			P->AddKill(bBoss ? 1500 : 500, FString::Printf(TEXT("TANA VINTA: %s"), LairName(Pl, I)));
+			P->ShowMessage(FString::Printf(TEXT("TANA VINTA! +%d DENTI, +40 RISORSE ALLA FAZIONE"), Teeth), 4.f, true);
+			P->HitStop(0.25f);
+			P->EyeNotice();
+			AEyeSurvivor::DiaryAdd(TEXT("Diario.Tane"));
+		}
+	}
+
+	void Update(UObject* Ctx, float Dt)
 	{
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
-		if (!P || !W || P->IsDead() || P->IsRemoteCopy()) { return; }
-		const FVector Me = P->GetActorLocation();
-		const int32 Pl = PlanetAtWorld(Me.X);
-		if (!IsHomePlanet(Pl) || AEyeTerraSpace::AltitudeOf(Ctx, Me) > 30000.f) { return; }
-		LairTest(Ctx, P, W, Pl, Dt);
-		for (int32 I = 0; I < NumKinds; ++I)
+		if (!W) { return; }
+		TArray<AEyeSurvivor*> All;
+		EyeNet::Survivors(Ctx, All);
+		All.RemoveAll([&](const AEyeSurvivor* P) { return !P || P->IsDead() || !P->IsReady() || !IsHomePlanet(PlanetAtWorld(P->GetActorLocation().X)) || AEyeTerraSpace::AltitudeOf(Ctx, P->GetActorLocation()) > 30000.f; });
+		for (AEyeSurvivor* P : All) { if (!P->IsRemoteCopy()) { LairTest(Ctx, P, W, PlanetAtWorld(P->GetActorLocation().X), Dt); } }
+		for (const int32 Pl : { 0, 3, 8 })
 		{
-			FLairState& St = States.FindOrAdd(Pl * 8 + I);
-			if (St.bWon) { continue; }
-			const FVector At = Spot(W, Pl, I);
-			const float D = FVector::Dist2D(Me, At);
-			if (!St.bAwake)
+			TArray<AEyeSurvivor*> Here = All.FilterByPredicate([&](const AEyeSurvivor* P) { return PlanetAtWorld(P->GetActorLocation().X) == Pl; });
+			if (Here.Num() == 0) { continue; }
+			for (int32 I = 0; I < NumKinds; ++I)
 			{
-				if (!St.bWarned && D < 25000.f)
+				FLairState& St = States.FindOrAdd(Pl * 8 + I);
+				if (St.bWon) { continue; }
+				const FVector At = Spot(W, Pl, I);
+				AEyeSurvivor* Near = nullptr;
+				double D = 1e18;
+				for (AEyeSurvivor* P : Here)
 				{
-					St.bWarned = true;
-					if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(Ctx)) { Bot->Say(TEXT("Qui vicino c'e' qualcosa di nascosto. Non mi piace. Stai attento.")); }
-					else { P->ShowMessage(TEXT("SENTI QUALCOSA DI NASCOSTO QUI VICINO..."), 3.f); }
+					const double Far = FVector::Dist2D(P->GetActorLocation(), At);
+					if (Far < D) { D = Far; Near = P; }
+					if (!St.bAwake && Far < 25000.0 && !St.Warned.Contains(P)) { St.Warned.Add(P); St.bWarned = true; Notify(P, 0, Pl, I); }
 				}
-				if (D < 6000.f && P->IsReady()) { Wake(Ctx, P, I, At, St); }
-				continue;
-			}
-			// il campo minato: le esplosioni ti inseguono
-			if (I == Mines && St.MinesLeft > 0)
-			{
-				St.MineTimer -= Dt;
-				if (St.MineTimer <= 0.f)
+				if (!St.bAwake)
 				{
-					St.MineTimer = 0.9f;
-					--St.MinesLeft;
-					const FVector B = Me + FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), 0.f);
-					if (W->IsGeneratedAt(B)) { W->Detonate(FVector(B.X, B.Y, W->GroundZ(B) + 60.f), 260.f, 40.f, nullptr); }
+					if (D < 6000.0)
+					{
+						Wake(Ctx, Near, I, At, St);
+						if (St.bAwake) { for (AEyeSurvivor* P : Here) { if (FVector::Dist2D(P->GetActorLocation(), At) < 30000.0) { Notify(P, 1, Pl, I); } } }
+					}
+					continue;
 				}
-				if (St.MinesLeft == 0) { St.Foes.Reset(); }
-			}
-			// vinta: tutti i nemici della tana a terra (o andati), e niente piu' mine
-			bool bLeft = false, bLost = false;
-			for (const TWeakObjectPtr<AActor>& F : St.Foes)
-			{
-				if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(F.Get())) { bLeft |= !E->IsDead(); }
-				else if (const AEyeGiant* G = Cast<AEyeGiant>(F.Get())) { bLeft |= !G->IsDead(); }
-				else if (const AEyeBeast* B = Cast<AEyeBeast>(F.Get())) { bLeft |= !B->IsDead(); }
-				else if (I == Giant || I == Beast) { bLost = true; }   // il gigante sparito senza morire (lasciato indietro): la tana si riaddormenta
-			}
-			if (bLost) { St.bAwake = false; St.bWarned = false; St.Foes.Reset(); continue; }
-			if (!bLeft && St.MinesLeft == 0)
-			{
-				St.bWon = true;
-				const int32 Teeth = I == Giant || I == Beast ? 150 : 60;
-				P->GiveItem(EyeItems::Teeth, Teeth);
-				P->GiveItem(EyeItems::Scrap, 40);
-				P->AddKill(I == Giant || I == Beast ? 1500 : 500, FString::Printf(TEXT("TANA VINTA: %s"), LairName(Pl, I)));
-				P->ShowMessage(FString::Printf(TEXT("TANA VINTA! +%d DENTI, +40 RISORSE ALLA FAZIONE"), Teeth), 4.f, true);
-				P->HitStop(0.25f);
-				P->EyeNotice();
-				AEyeSurvivor::DiaryAdd(TEXT("Diario.Tane"));
+				KillForTest(St, Dt);
+				// il campo minato: le esplosioni inseguono chi e' piu' vicino
+				if (I == Mines && St.MinesLeft > 0)
+				{
+					St.MineTimer -= Dt;
+					if (St.MineTimer <= 0.f)
+					{
+						St.MineTimer = 0.9f;
+						--St.MinesLeft;
+						const FVector B = Near->GetActorLocation() + FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), 0.f);
+						if (W->IsGeneratedAt(B)) { W->Detonate(FVector(B.X, B.Y, W->GroundZ(B) + 60.f), 260.f, 40.f, nullptr); }
+					}
+					if (St.MinesLeft == 0) { St.Foes.Reset(); }
+				}
+				// vinta: tutti i nemici della tana a terra (o andati), e niente piu' mine
+				bool bLeft = false, bLost = false;
+				for (const TWeakObjectPtr<AActor>& F : St.Foes)
+				{
+					if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(F.Get())) { bLeft |= !E->IsDead(); }
+					else if (const AEyeGiant* G = Cast<AEyeGiant>(F.Get())) { bLeft |= !G->IsDead(); }
+					else if (const AEyeBeast* B = Cast<AEyeBeast>(F.Get())) { bLeft |= !B->IsDead(); }
+					else if (I == Giant || I == Beast) { bLost = true; }   // il gigante sparito senza morire (lasciato indietro): la tana si riaddormenta
+				}
+				if (bLost) { St.bAwake = St.bWarned = false; St.Warned.Reset(); St.Foes.Reset(); continue; }
+				if (!bLeft && St.MinesLeft == 0)
+				{
+					St.bWon = true;
+					// il premio e' di tutti quelli che ci sono; se sono scappati tutti, del piu' vicino
+					for (AEyeSurvivor* P : Here) { if (P == Near || FVector::Dist2D(P->GetActorLocation(), At) < 30000.0) { Notify(P, 2, Pl, I); } }
+				}
 			}
 		}
 	}

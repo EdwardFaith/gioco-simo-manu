@@ -813,7 +813,6 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	// ostili, niente ondate, bande o guerra. I pericoli veri sono nascosti (Terra/EyeHiddenLairs). Claude di Simo.
 	const int32 MyFac = Player->GetFaction();
 	const bool bHomePlanet = EyeTerra::PlanetAtWorld(P.X) == (MyFac == 1 ? 3 : (MyFac == 2 ? 8 : 0)) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWarTest"));
-	EyeLairs::Update(this, Player, Dt, bHomePlanet);
     EyeRoad::Tick(this,Player,Dt,bHomePlanet);
 	CleanTimer -= Dt;
 	if (bHome && CleanTimer <= 0.f)
@@ -1590,6 +1589,7 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 			SpawnFor = All.Num() ? All[(SpawnTurn++) % All.Num()] : Player;
 		}
 		UpdateSpawns(Dt, SpawnFor.IsValid() ? SpawnFor.Get() : Player);
+		if (bSpawning) { EyeLairs::Update(this, Dt); }   // (Claude di Simo) per tutti i giocatori, non solo per chi ospita
 	}
 	else if (Player && Player->IsReady()) { AEyeFront::UpdateAll(this, Player, Dt); }   // (Claude di Simo) chi entra accende le copie dei fronti di chi ospita
 	SlowMo = FMath::Max(0.f, SlowMo - Dt);
@@ -1644,6 +1644,12 @@ void AEyeTerraController::BeginPlay()
 	Super::BeginPlay();
 	if (IsLocalController()) { SEyeMenu::ApplyGraphics(SEyeMenu::GetGraphics()); SEyeMenu::ApplyOptions(); }   // la grafica scelta nel menu
 	SetInputMode(FInputModeGameOnly());
+	// (Claude di Simo) LA LINEA CADUTA: si riprova a rientrare, il menu non si apre
+	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bRejoining && IsLocalController())
+	{
+		if (GetNetMode() == NM_Client) { Ses->RejoinDone(); }
+		else if (GetNetMode() == NM_Standalone) { Ses->ScheduleRejoin(1.5f); return; }
+	}
 	// il menu all'avvio (solo la prima volta, da soli: in rete si e' gia' scelto)
 	if (IsLocalController() && GetNetMode() == NM_Standalone && !FParse::Param(FCommandLine::Get(), TEXT("EyeTerraTest")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeWalkTest")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu")))
 	{
