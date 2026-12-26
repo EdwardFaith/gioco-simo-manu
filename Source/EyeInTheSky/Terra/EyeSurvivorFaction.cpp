@@ -340,7 +340,20 @@ namespace
 	}
 }
 
-USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen)
+float AEyeSurvivor::Presa(int32 i)
+{
+	static float P[16] = { -48.f, -5.f, 2.f, 4.f, -3.5f, 12.f, 1.f, 25.f, 20.f, -75.f, -10.f, 22.f, -70.f, 62.f, 0.72f, 1.2f };
+	static bool bRead = false;
+	if (!bRead)
+	{
+		bRead = true;
+		FString S; TArray<FString> L;
+		if (FParse::Value(FCommandLine::Get(), TEXT("EyePresa="), S, false)) { S.ParseIntoArray(L, TEXT("_")); for (int32 k = 0; k < L.Num() && k < 16; ++k) { if (L[k] != TEXT("x")) { P[k] = FCString::Atof(*L[k]); } } }
+	}
+	return P[i];
+}
+
+USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen, bool bWrap)
 {
 	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
 	auto Mk = [this](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
@@ -366,7 +379,14 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	{
 		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
 		USceneComponent* Fi = Mk(H, FpMesh(S, TEXT("Dito")), FVector(5.2f, -2.85f + f * 1.9f, 0.3f), FRotator(Curl[f], 0.f, 0.f), FVector(Lf));
-		Mk(Fi, FpMesh(S, TEXT("Punta")), FVector(4.4f, 0.f, 0.f), FRotator(Curl[f] * 0.95f, 0.f, 0.f), FVector(1.f));
+		Mk(Fi, FpMesh(S, TEXT("Punta")), FVector(4.4f, 0.f, 0.f), FRotator(Curl[f] * (bWrap ? 1.1f : 0.95f), 0.f, 0.f), FVector(1.f));
+	}
+	if (bWrap)
+	{
+		// il pollice gira attorno al manico dall'altra parte e si chiude sopra le dita
+		USceneComponent* Th = Mk(H, FpMesh(S, TEXT("Pollice")), FVector(-0.2f, -3.7f, 0.9f), FRotator(76.f, 0.f, 0.f), FVector(0.76f, 0.92f, 0.92f));
+		Mk(Th, FpMesh(S, TEXT("Punta")), FVector(5.4f, 0.f, 0.f), FRotator(-36.f, 0.f, 0.f), FVector(1.25f, 1.08f, 1.08f));
+		return H;
 	}
 	Mk(H, FpMesh(S, TEXT("Pollice")), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
 	return H;
@@ -437,6 +457,17 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 		if (!B) { continue; }
 		HideBoxes(B, nullptr, PowerMotes);
 		if (UStaticMeshComponent* BM = Cast<UStaticMeshComponent>(B)) { BM->SetHiddenInGame(true, false); }   // l'osso stesso e' una scatola
+		if ((HB.Value == 0 || HB.Value == 2) && B->GetAttachParent() == Guns[3].Moving)
+		{
+			// (Claude di Manu) IL MANICO DEL PICCONE: due pugni chiusi attorno al legno (dritto lungo Z), le dita da una parte
+			// e il pollice dall'altra; i polsi arrivano dal basso, uno per lato
+			const bool bRight = HB.Value == 0;
+			const float C = Presa(13), Sc = Presa(14);
+			const float Fist[4] = { C - 2.f, C, C, C + 4.f };
+			B->SetRelativeLocationAndRotation(FVector(6.f, 0.f, bRight ? Presa(6) : Presa(5)), FRotator(0.f, bRight ? Presa(10) : Presa(7), 0.f));
+			FpHand(B, S, FVector(-3.6f * Sc, (bRight ? 3.9f : -3.9f) * Sc, 0.f), FQuat(FVector::ForwardVector, bRight ? HALF_PI : -HALF_PI), Sc, bRight, Fist, 0.f, bRight ? Presa(11) : Presa(8), bRight ? Presa(12) : Presa(9), Presa(15), true);
+			continue;
+		}
 		if (HB.Value == 0)
 		{
 			static const float Grip[4] = { 28.f, 78.f, 84.f, 88.f };

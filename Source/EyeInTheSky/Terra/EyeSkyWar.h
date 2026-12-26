@@ -35,6 +35,7 @@ struct FEyeFighter
 	float Respawn = 0.f;     // > 0: morto, rientra fra un po'
 	bool bLow = false;       // passaggio radente
 	float SmokeTimer = 0.f;
+	float TrailLeft = 0.f;   // (Claude di Manu) strada fatta dall'ultimo pezzo di scia
 	float HP = 5.f;          // (Edward) colpi che regge prima di cadere
 	EyeRobot::FSet Craft;    // (Claude di Simo) il modello della fazione (Terra/EyeSkyCraft)
 };
@@ -124,6 +125,8 @@ struct FEyeLander
 	float DustTimer = 0.f;
 	float HP = 10.f;        // (Edward) cannonate/razzi (1 l'una) o fucilate (0,1 l'una)
 	EyeRobot::FSet Craft;   // (Claude di Simo) il modello della fazione (Terra/EyeSkyCraft)
+	float Vector = 0.f;     // (Claude di Manu) quanto sono girati i reattori (gradi)
+	TArray<FVector4> Jumpers;   // i soldati in caduta: dove toccano terra e fra quanto
 };
 
 UCLASS()
@@ -169,6 +172,7 @@ public:
 	void NewCraft(FEyeFighter& F, int32 Idx);
 	void DropWreck(int32 i);
 	void WreckTest(float Dt, AEyeSurvivor* Me);   // -EyeRelittoTest
+	void DropTest(float Dt, AEyeSurvivor* Me);    // -EyeSbarcoTest
 	void BlowWreck(FSkyWreck& W, bool bHost);
 	/** Un pezzo di scafo (caccia, relitto, nave da sbarco) entro R dal tratto? */
 	bool CraftNear(const FVector& A, const FVector& B, float R) const;

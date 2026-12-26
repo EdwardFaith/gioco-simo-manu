@@ -849,7 +849,6 @@ void AEyeSurvivor::BuildViewModel()
 		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
 		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
 		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
-		PickHead.Add(Box(G.Moving, FVector(31, 0, 30.6f), FVector(3.f, 2.f, 1.6f), DryBlood, 0.9f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere")));
 		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
 		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
 		Blade->SetHiddenInGame(true);
@@ -1856,7 +1855,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		Vel += Dir * 420.f;
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("slide"), Feet, 0.7f, FMath::FRandRange(0.9f, 1.1f), 2500.f); }
 	}
-	const bool bWantCrouch = In.bCrouch || bSliding;
+	const bool bWantCrouch = In.bCrouch || bSliding || bTestCrouch;
 	if (bWantCrouch)
 	{
 		bCrouched = true;
@@ -2581,7 +2580,9 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 			if (!Pm) { continue; }
 			// i pezzi spenti (le armi non in mano) non devono fare ombra neanche loro
 			const bool bCast = bShadow && Pm->IsVisible() && !Pm->bHiddenInGame;
-			if (Pm->bOwnerNoSee != bShadow) { Pm->SetOwnerNoSee(bShadow); }
+			// (Claude di Manu) guardando in basso vedi il tuo corpo vero: petto, fianchi, gambe e piedi
+			const bool bNoSee = bShadow && !Avatar.OwnerSees(Pm);
+			if (Pm->bOwnerNoSee != bNoSee) { Pm->SetOwnerNoSee(bNoSee); }
 			if (Pm->bCastHiddenShadow != bCast) { Pm->bCastHiddenShadow = bCast; Pm->MarkRenderStateDirty(); }
 		}
 	}
@@ -2621,6 +2622,12 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		A.bWall = Faction == EyeFaction::Fnord && FactionMove == 3;
 		A.WallYaw = SurfaceYaw;
 		A.Reach = SurfaceReach;
+		if (bShadow)
+		{
+			// gli occhi stanno davanti al petto: piu' guardi in giu', piu' il corpo resta indietro (come quando abbassi la testa)
+			A.OwnEye = Camera ? float(Camera->GetRelativeLocation().Z) : EyeHeight;
+			F -= Q.GetForwardVector() * FMath::Lerp(8.f, Faction == EyeFaction::Fnord ? 30.f : 16.f, FMath::SmoothStep(5.f, 45.f, -Pitch));
+		}
 	}
 	else
 	{
@@ -3334,7 +3341,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	if (G.bMelee)
 	{
 		const EyeMotion::Attack Arc(SwingTime);
-		G.Moving->SetRelativeRotation(FRotator(Arc.Pitch(),Arc.Twist()*.62f,Arc.Wind*15.f-Arc.Finish*12.f));
+		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(Arc.Pitch()+Presa(0),Arc.Twist()*.62f,Arc.Wind*15.f-Arc.Finish*12.f+Presa(1)));
 		Off.X+=11.f*Arc.Hit-5.f*Arc.Wind;
 		Off.Y+=4.f*Arc.Wind-7.f*Arc.Finish;
 		Off.Z+=4.f*Arc.Wind-5.f*Arc.Finish;
@@ -4330,9 +4337,10 @@ void AEyeSurvivor::UpdateBody(float Dt)
 	FirstMotion.Update(Dt,Vel.Z,!MoveState.bGround,bWallPose,bSprinting);
 	if (!BodyRoot) { return; }
 	const bool bShow = !bDead && !Driving.IsValid() && bWorldReady && !bThirdShown && !bCockpitCam && !bSeatCam;   // in terza persona si vede il corpo intero
-	if (BodyRoot->IsVisible() != bShow)
+	const bool bOldLegs = bShow && !Avatar.HasModels();   // (Claude di Manu) coi modelli si vede il corpo vero (UpdateSelfBody)
+	if (BodyRoot->IsVisible() != bOldLegs)
 	{
-		BodyRoot->SetVisibility(bShow, true);
+		BodyRoot->SetVisibility(bOldLegs, true);
 		// anche l'ombra del busto (che fa ombra pur essendo nascosto a chi lo indossa) se ne va con il corpo
 		TArray<USceneComponent*> Kids;
 		BodyRoot->GetChildrenComponents(true, Kids);

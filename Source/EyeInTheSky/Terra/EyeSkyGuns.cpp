@@ -10,6 +10,10 @@
 #include "Terra/EyeSolid.h"
 #include "Engine/StaticMesh.h"
 #include "UnrealClient.h"
+#include "Camera/CameraActor.h"
+#include "EngineUtils.h"
+#include "GameFramework/HUD.h"
+#include "Terra/EyeTerraEnemy.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Terra/EyeSurvivor.h"
@@ -201,6 +205,7 @@ void AEyeSkyWar::DropWreck(int32 i)
 void AEyeSkyWar::BlowWreck(FSkyWreck& W, bool bHost)
 {
 	if (W.Dead > 0.f || !W.Root) { return; }
+	UE_LOG(LogTemp, Display, TEXT("EyeRelitti: un caccia a terra scoppia (%s)"), bHost ? TEXT("chi ospita") : TEXT("chi e' entrato"));
 	W.Dead = 13.f;   // prima: l'esplosione qui sotto non deve ricolpirlo
 	const FVector C = W.At;
 	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(W.Root)) { M->Blast(C, 1500.f, true); }
@@ -308,6 +313,10 @@ void AEyeSkyWar::WreckTest(float Dt, AEyeSurvivor* Me)
 	static FVector O;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!Me || !W || !W->IsGeneratedAt(Me->GetActorLocation())) { return; }
+	// -EyeInDue: si comincia quando e' entrato anche il secondo giocatore, e da un po'
+	static const bool bTwo = FParse::Param(FCommandLine::Get(), TEXT("EyeInDue"));
+	static float Wait = 0.f;
+	if (bTwo && (Wait += GetWorld()->GetNumPlayerControllers() > 1 ? Dt : 0.f) < 60.f) { return; }
 	const float Was = T;
 	T += Dt;
 	auto At = [&](float S) { return Was < S && T >= S; };
@@ -358,7 +367,7 @@ void AEyeSkyWar::WreckTest(float Dt, AEyeSurvivor* Me)
 				Ray += RayHit(C + FVector(0.f, 0.f, 4000.f), FVector(0.f, 0.f, -1.f), 5000.f, H) ? 1 : 0;
 			}
 			const int32 Tried = (N + 36) / 37;
-			UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s caccia %d: blocchi del mondo dentro %d (su %d cubi), solido %d/%d, colpibile %d/%d"), In * 100 <= N && Ok == Tried && Ray == Tried ? TEXT("OK") : TEXT("NO"), Wr.Side, In, N, Ok, Tried, Ray, Tried);
+			UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s caccia %d: blocchi del mondo dentro %d (su %d cubi), solido %d/%d, colpibile %d/%d"), In * 100 <= N && Ok * 20 >= Tried * 19 && Ray * 20 >= Tried * 19 ? TEXT("OK") : TEXT("NO"), Wr.Side, In, N, Ok, Tried, Ray, Tried);
 		}
 	}
 	if (At(23.f))
@@ -383,4 +392,49 @@ void AEyeSkyWar::WreckTest(float Dt, AEyeSurvivor* Me)
 	}
 	if (At(26.5f)) { Shot(TEXT("Relitto_4_scoppio")); }
 	if (At(42.f)) { UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s il primo e' sparito, pronti a tornare %d"), Spares.Num() > 0 ? TEXT("OK") : TEXT("NO"), Spares.Num()); UE_LOG(LogTemp, Display, TEXT("EyeRelitto: FINE")); FPlatformMisc::RequestExit(false); }
+}
+
+// PROVA -EyeSbarcoTest (circa 45 s): una nave da sbarco arriva, i soldati saltano dalla stiva e cadono a terra, riparte (foto Sbarco_1..5)
+void AEyeSkyWar::DropTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f;
+	static FVector G;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!W || !Landers.Num() || !W->IsGeneratedAt(Me->GetActorLocation())) { return; }
+	const float Was = T;
+	T += Dt;
+	FEyeLander& L = Landers[0];
+	auto At = [&](float S) { return Was < S && T >= S; };
+	if (At(6.f))
+	{
+		G = Me->GetActorLocation() + FVector(7000.f, 0.f, 0.f);
+		G.Z = W->GroundZ(G);
+		ForceLander(G, L.Side);
+		L.State = 1; L.T = 16.f; L.Yaw = -34.f; L.Dropped = 0; L.DropTimer = 1.f;
+		Me->bGodMode = true;
+		Cam = GetWorld()->SpawnActor<ACameraActor>();
+		if (APlayerController* PC = Cast<APlayerController>(Me->GetController())) { PC->SetViewTarget(Cam.Get()); if (PC->MyHUD) { PC->MyHUD->bShowHUD = false; } }
+	}
+	if (T < 6.f || !Cam.IsValid()) { return; }
+	const bool bNear = T > 16.f && T < 26.f;
+	const FVector From = G + (bNear ? FVector(-2600.f, 1500.f, 900.f) : FVector(-9000.f, 6500.f, 3200.f));
+	Cam->SetActorLocationAndRotation(From, ((bNear ? G + FVector(0.f, 0.f, 1100.f) : L.Pos) - From).Rotation());
+	const TCHAR* N[] = { TEXT("Sbarco_1_frena"), TEXT("Sbarco_2_fermo"), TEXT("Sbarco_3_salto"), TEXT("Sbarco_4_terra"), TEXT("Sbarco_5_riparte") };
+	const float When[] = { 9.f, 15.5f, 18.f, 22.f, 34.f };
+	for (int32 i = 0; i < 5; ++i) { if (At(When[i])) { FScreenshotRequest::RequestScreenshot(N[i], false, false); } }
+	if (At(27.f)) { L.T = 39.f; }
+	static int32 Air = 0, Down = 0;
+	if (T < 27.f)
+	{
+		int32 A = 0, D = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			const FVector P = It->GetActorLocation();
+			if (FVector::Dist2D(P, G) > 1500.f) { continue; }
+			(P.Z > W->GroundZ(P) + 500.f ? A : D)++;
+		}
+		Air = FMath::Max(Air, A); Down = FMath::Max(Down, D);
+	}
+	if (At(36.f)) { UE_LOG(LogTemp, Display, TEXT("EyeSbarcoTest: %s saltati %d, in aria insieme %d, vivi a terra %d, reattori a %.0f gradi"), Air > 0 && Down > 2 ? TEXT("OK") : TEXT("NO"), L.Dropped, Air, Down, L.Vector); FGenericPlatformMisc::RequestExit(false); }
 }

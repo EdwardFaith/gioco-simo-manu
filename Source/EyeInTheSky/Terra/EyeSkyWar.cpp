@@ -1091,7 +1091,8 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				}
 				if (bTall) { continue; }
 				Free->Ground = G;
-				Free->Yaw = FMath::FRandRange(0.f, 360.f);
+				Free->Yaw = -34.f;   // il muso verso dove va (scende di traverso): prima poteva volare all'indietro
+				Free->Jumpers.Reset();
 				Free->State = 1;
 				Free->HP = 10.f;
 				if (UEyeBlockMesh* FM = EyeBlocks::MeshOf(Free->Root); FM && FM->Intact() < 0.999f) { FM->Restore(); }   // (Edward) torna intera
@@ -1140,7 +1141,10 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				FVector At = L.Ground + FVector(FMath::FRandRange(-700.f, 700.f), FMath::FRandRange(-700.f, 700.f), 0.f);
 				if (W->IsGeneratedAt(At))
 				{
-					At.Z = W->GroundZ(At) + 2.f;
+					// (Claude di Manu) saltano dalla stiva e cadono fino a terra (prima comparivano dal nulla)
+					const float Floor = W->GroundZ(At) + 2.f;
+					At.Z = FMath::Max(Floor, L.Pos.Z - 2300.f);
+					L.Jumpers.Add(FVector4(At.X, At.Y, Floor, FMath::Sqrt(2.f * FMath::Max(0.f, At.Z - Floor) / FMath::Max(100.f, (float)EyeTerra::GravityAt(At.X)))));
 					const EEyeEnemyKind K = L.Side == 1 ? ((L.Dropped % 3 == 2) ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial)
 						: ((L.Dropped == 0) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit);
 					if (AEyeTerraEnemy* E = Dir->SpawnEnemy(K, At))
@@ -1149,7 +1153,7 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 						E->SetHome(L.Ground, 3500.f);
 						if (FMath::FRand() < 0.6f) { E->Alert(PlayerPos); }
 					}
-					if (FX) { FX->Flash(At + FVector(0, 0, 100.f), L.Side ? FLinearColor(0.6f, 0.9f, 1.f) : FLinearColor(1.f, 0.5f, 0.2f), 40000.f, 1500.f, 0.2f); }
+					if (S) { S->Play(TEXT("ship_launch"), At, 0.35f, 1.7f, 6000.f); }
 				}
 				++L.Dropped;
 			}
@@ -1161,8 +1165,32 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 			L.Pos = FMath::Lerp(Hover, High + FVector(60000.f, 0, 0), A * A);
 			if (A >= 1.f) { L.State = 0; L.Root->SetVisibility(false, true); continue; }
 		}
+		// chi ha toccato terra: polvere e tonfo
+		for (int32 k = L.Jumpers.Num() - 1; k >= 0; --k)
+		{
+			FVector4& J = L.Jumpers[k];
+			if ((J.W -= Dt) > 0.f) { continue; }
+			const FVector Gd(J.X, J.Y, J.Z);
+			if (FX) { FX->Smoke(Gd + FVector(0.f, 0.f, 25.f), 5, 130.f, FLinearColor(0.3f, 0.27f, 0.23f), 1.8f, 130.f); FX->Debris(Gd, FLinearColor(0.2f, 0.18f, 0.16f), 4, FVector(0.f, 0.f, 220.f), 260.f, 7.f); }
+			if (S) { S->Play(TEXT("impact_dirt"), Gd, 0.9f, 0.6f, 4000.f); }
+			AEyeSurvivor::Shake(this, Gd, 0.12f, 1500.f);
+			L.Jumpers.RemoveAt(k);
+		}
+		// i reattori si orientano: spingono indietro quando corre, davanti quando frena, verso terra quando sta ferma
+		{
+			const float A = FMath::Clamp(L.T / (L.State == 1 ? DescendTime : AscendTime), 0.f, 1.f);
+			const float Want = L.State == 1 ? (A < 0.3f ? -72.f : FMath::Lerp(38.f, 0.f, FMath::SmoothStep(0.3f, 0.95f, A))) : (L.State == 3 ? -74.f * FMath::SmoothStep(0.05f, 0.5f, A) : 4.f * FMath::Sin(L.T * 0.8f));
+			L.Vector = FMath::FInterpTo(L.Vector, Want, Dt, 1.6f);
+			for (EyeRobot::FPart& P : L.Craft.Parts)
+			{
+				if (!P.C || P.bGone || P.Anim != EyeRobot::EAnim::None || FMath::Abs(P.Loc.Y) < 3000.f) { continue; }
+				P.C->SetRelativeRotation(FRotator(L.Vector + 1.2f * FMath::Sin(Time * 23.f + P.Loc.X), 0.f, 0.f));
+			}
+		}
+		// ripartendo vira verso la rotta d'uscita
+		if (L.State == 3) { L.Yaw = FMath::FixedTurn(L.Yaw, 33.7f, Dt * 9.f); }
 		const float Tilt = (L.State == 1) ? FMath::Lerp(14.f, 0.f, FMath::Clamp(L.T / DescendTime, 0.f, 1.f)) : (L.State == 3 ? FMath::Min(L.T * 1.2f, 14.f) : 0.f);
-		L.Root->SetWorldLocationAndRotation(L.Pos, FRotator(-Tilt, L.Yaw, FMath::Sin(Time * 0.6f) * 1.2f));
+		L.Root->SetWorldLocationAndRotation(L.Pos, FRotator(-Tilt, L.Yaw, FMath::Sin(Time * 0.6f) * 1.2f - (L.State == 3 ? 9.f * FMath::Sin(PI * FMath::Clamp(L.T / 8.f, 0.f, 1.f)) : 0.f)));
 		// la polvere sotto, il rombo, la terra che trema
 		const float Alt = L.Pos.Z - L.Ground.Z;
 		L.DustTimer -= Dt;
@@ -1422,6 +1450,36 @@ void AEyeSkyWar::UpdateFighters(float Dt, const FVector& Center, const FVector& 
 			}
 		}
 		const FRotator Rot = F.Dir.Rotation() + FRotator(0.f, 0.f, F.bFalling ? F.FallSpin : F.Roll);
+		// (Claude di Manu) la scia dei motori e, in virata stretta, il vapore che si stacca dalle punte delle ali
+		if (FX && !F.bFalling && FVector::DistSquared(F.Pos, PlayerPos) < FMath::Square(45000.f))
+		{
+			const float Step = F.Speed * Dt;
+			F.TrailLeft += Step;
+			if (F.TrailLeft >= 700.f)
+			{
+				const float Len = FMath::Min(F.TrailLeft, 3000.f);
+				F.TrailLeft = 0.f;
+				const FQuat Fq = Rot.Quaternion();
+				auto Streak = [&](const FVector& L, float W2, float Life, const FLinearColor& Col, float Em)
+				{
+					FEyeParticle P;
+					P.Pos = F.Pos + Fq.RotateVector(L) - F.Dir * Len * 0.5f;
+					P.Size = FVector(Len * 1.08f, W2, W2);
+					P.Rot = Fq;
+					P.Life = Life;
+					P.Gravity = 0.f;
+					P.Color = Col;
+					P.Emissive = Em;
+					P.Flags = EyeFX::Fade | EyeFX::Shrink;
+					FX->Spawn(P, true);
+				};
+				for (int32 s = -1; s <= 1; s += 2)
+				{
+					Streak(FVector(-1500.f, s * (F.Side == 1 ? 420.f : 840.f), F.Side == 1 ? 0.f : -80.f), 70.f, 0.38f, ShotOf(F.Side), 7.f);
+					if (FMath::Abs(F.Roll) > 28.f) { Streak(FVector(-700.f, s * 2300.f, 100.f), 22.f, 0.9f, FLinearColor(0.75f, 0.8f, 0.85f), 0.7f); }
+				}
+			}
+		}
 		F.Root->SetWorldLocationAndRotation(F.Pos, Rot);
 	}
 	// Ogni tanto uno passa basso, sopra di te
@@ -1637,6 +1695,8 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	if (bCraftTest && Player && Player->IsReady()) { CraftTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bWreckTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRelittoTest"));
 	if (bWreckTest && Player && Player->IsReady()) { WreckTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bDropTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSbarcoTest"));
+	if (bDropTest && Player && Player->IsReady()) { DropTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bRobotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRobotTest"));   // (Claude di Simo) Terra/EyeRobotTest.cpp
 	if (bRobotTest) { extern void EyeRobotTest(UObject*, AEyeSurvivor*, float); EyeRobotTest(this, EyeNet::LocalSurvivor(this), Dt); }
 	static const bool bCarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCarriTest"));

@@ -640,6 +640,16 @@ void FEyeAvatar::LoseFX(USceneComponent* Limb, bool bArm)
 	if (UEyeSfx* S = UEyeSfx::Get(Owner)) { S->Play(TEXT("gib"), At, 1.f, bBug ? 1.3f : 1.f, 4000.f); }
 }
 
+bool FEyeAvatar::OwnerSees(const USceneComponent* C) const
+{
+	for (; C && C != Root; C = C->GetAttachParent())
+	{
+		if (C == Neck || C == AimRoot || Face.Contains(C)) { return false; }
+		for (const USceneComponent* A : HaloArm) { if (A && C == A) { return false; } }
+	}
+	return bMesh && C != nullptr;
+}
+
 void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 {
 	if (!Root)
@@ -765,7 +775,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	SlideBlend = FMath::Lerp(SlideBlend,bSlide?1.f:0.f,MoveBlend);
 	SmoothPitch = FMath::FInterpTo(SmoothPitch, In.bPilot ? 0.f : In.Pitch, Dt, 12.f);
 	Breath += Dt * (1.4f + FMath::Min(SmoothSpeed, 900.f) / 600.f);
-	Lean = FMath::FInterpTo(Lean, (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
+	const bool bOwn = In.OwnEye > 0.f;   // coi tuoi occhi: il busto non si piega in avanti, finirebbe davanti alla faccia
+	Lean = FMath::FInterpTo(Lean, bOwn ? 0.f : (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
 
 	// camminare (senza gambe: si striscia, con una sola: saltelli)
 	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,Air);
@@ -779,7 +790,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	// (Claude di Manu) il ragno Fnord: sei zampe, tre per lato a passo alterno, si alzano mentre vanno avanti
 	if (bSpider)
 	{
-		static const float A[3] = { 50.f, 92.f, 138.f };
+		// coi tuoi occhi le zampe davanti stanno piu' di lato: non coprono gli angoli dello schermo
+		const float A[3] = { In.OwnEye > 0.f ? 84.f : 50.f, In.OwnEye > 0.f ? 112.f : 92.f, In.OwnEye > 0.f ? 144.f : 138.f };
 		const float Amp = WalkAmount;
 		for (int32 i = 0; i < 6; ++i)
 		{
@@ -795,7 +807,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	if (Core)
 	{
 		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
-		Core->SetRelativeLocation(FVector(0.f, 0.f, 118.f + FMath::Sin(Time * 1.7f) * 3.f));
+		// coi tuoi occhi gli anelli girano sotto lo sguardo, non attorno alla testa
+		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 96.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
+		Core->SetRelativeScale3D(FVector(bOwn ? 0.62f : 1.f));
 		for (int32 k = 0; k < 3; ++k)
 		{
 			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, RingPhase * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f))); }
@@ -833,8 +847,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Bob = (Core ? 0.f : Height-85.f) + FMath::Sin(Breath)*0.55f*Active;
 	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
 	Drop += 26.f*SlideBlend;
-	const FVector Stand(Arc.Hit * 7.f * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
-	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - Land * 8.f, Twist * 0.45f, Sway * (1.f - DeadAlpha)).Quaternion();
+	if (bOwn) { Drop = FMath::Max(Drop, (bSpider ? 120.f : (Core ? 158.f : 162.f)) - In.OwnEye); }   // il petto resta sempre sotto gli occhi
+	const FVector Stand(bOwn ? 0.f : Arc.Hit * 7.f * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
+	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - (bOwn ? 0.f : Land * 8.f), Twist * 0.45f, Sway * (1.f - DeadAlpha)).Quaternion();
 	if (Wall > 0.001f)
 	{
 		// (Astra) sul muro si gira attorno al torace: la testa in su, la schiena lontana dalla facciata, le zampe sulla parete
@@ -952,8 +967,9 @@ bool FEyeAvatar::BuildLook()
 	const bool bLow = Bk >= 2;   // sulla schiena c'e' gia' altro: lo zaino della classe scende alla cintura
 	if (Core)
 	{
-		if (Hd) { Put(Core, TEXT("Testa"), Hd, FVector::ZeroVector); }
-		if (Vz) { Put(Core, TEXT("Visore"), Vz, FVector::ZeroVector); }
+		Face.Reset();
+		if (Hd) { Face.Add(Put(Core, TEXT("Testa"), Hd, FVector::ZeroVector)); }
+		if (Vz) { Face.Add(Put(Core, TEXT("Visore"), Vz, FVector::ZeroVector)); }
 		if (Dress) { Put(Core, TEXT("Veste"), Dress, FVector::ZeroVector); }
 		if (Sh) { Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, 62.f, 30.f)); Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, -62.f, 30.f), 1.f, FRotator::ZeroRotator, true); }
 		if (Gr) { Put(Core, TEXT("Grado"), Gr, FVector::ZeroVector); }
@@ -1113,6 +1129,8 @@ void FEyeAvatar::BuildRedBody()
 {
 	bMesh = true;
 	Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f));
+	// il collo della sottotuta: da fuori lo copre l'elmo, coi tuoi occhi chiude il buco dell'armatura
+	Part(Root, Cyl, FVector(-1.3f, 0.f, 141.f), FVector(24.f, 24.f, 12.f), 0x1a1718, 0.9f, 0.f);
 	// (Claude di Simo) il segno 1 dell'editor: ali di pipistrello al posto di quelle di piume (stesse giunture, stesso battito)
 	const bool bBat = bLook && Mark == 1;
 	Wing[1] = Model(Root, bBat ? TEXT("PG_R_Segno1") : TEXT("R_AlaD"), FVector(-19.f, 9.f, 146.f));

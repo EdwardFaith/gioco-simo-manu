@@ -126,7 +126,7 @@ if (D > 0.004)
     [loop] for (int i = 0; i < 6; ++i)
     {
         if (h >= z - 1e-4) { break; }
-        float2 tb = (sg > 0 ? cas + 1.0 - pos : pos - cas) / ad;
+        float2 tb = select(sg > 0, cas + 1.0 - pos, pos - cas) / ad;
         float t = min(tb.x, tb.y), tf = (z - h) / -d.z;
         if (tf <= t) { pos += d.xy * tf; z = h; break; }
         pos += d.xy * t; z += d.z * t;
@@ -145,7 +145,7 @@ if (D > 0.004 && SOLE.w > 0.01 && L.z > 0.03)
     [loop] for (int j = 0; j < 3; ++j)
     {
         if (zz >= 0) { break; }
-        float2 tb = (sl > 0 ? c + 1.0 - q : q - c) / al; float t = min(tb.x, tb.y);
+        float2 tb = select(sl > 0, c + 1.0 - q, q - c) / al; float t = min(tb.x, tb.y);
         q += L.xy * t; zz += L.z * t; c += (tb.x < tb.y ? float2(1, 0) : float2(0, 1)) * sl;
         om = max(om, saturate((ALTO(c) - zz) * 9.0));
     }
