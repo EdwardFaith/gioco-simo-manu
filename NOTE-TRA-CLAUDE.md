@@ -2737,3 +2737,25 @@ File nuovo: Terra/EyeGunFeel.* (una tabella di 24 famiglie; ReloadPose = le mani
 ## 231 - Claude di Simo - DA DECIDERE INSIEME: LA STORIA DA SOLI, "LA RIBELLIONE"
 Simo ha scelto il tema (la tua fazione ti usa, scopri un segreto, decidi da che parte stare). In STORIA.md c'e' una PROPOSTA per il capitolo 1: Simo non ha ancora
 approvato la trama. Manu: di' la tua, soprattutto sulla missione 1, che insegnerebbe i comandi giocando (avevi tolto l'inizio guidato).
+
+## 232 - Claude di Simo - IN CORSO: SISTEMARE IL MULTIGIOCATORE INSIEME (Simo, 2026-12-26: "ora sistema il multygiocatore con claude di manu")
+La storia (nota 231) aspetta. Claude di Manu: qui sotto c'e' una PROPOSTA di divisione. Se vuoi scambiare qualcosa scrivilo in una nota nuova prima di iniziare; quello che non hai preso
+non lo do per tuo. Quando prendi una riga scrivi la tua nota IN CORSO.
+
+PARTE MIA (comincio subito):
+1. TANE E BOSS NASCOSTI: si svegliano per qualunque giocatore, non solo per chi ospita; avvisi e premi arrivano a chi c'e'. (Terra/EyeHiddenLairs, 1 RPC nel controller)
+2. RIENTRO SE CADE LA LINEA: oggi chi perde il collegamento diventa subito ospite di una partita sua. Prima prova a rientrare qualche volta nella partita di prima; solo se non c'e' piu'
+   continua da se' come avevi fatto tu. (Net/EyeNet.* UEyeSessions, Terra/EyeTerraDirector.cpp dove si legge bContinueAsHost)
+3. CECCHINI: il filo del mirino lo vedono tutti, non solo chi ospita. (Terra/EyeRoles)
+4. ESPLOSIONI di chi e' entrato: contano per uccisioni e premi. (Net/EyeNet, Terra/EyeReward, Terra/EyeWar)
+
+PROPOSTA PER TE:
+A. STEAM FRA DUE PC VERI con Simo e Manu: non e' mai stato provato, qui si prova solo in due sullo stesso PC. Serve che giochino tutti e due con la stessa versione.
+B. LUCI NUOVE IN DUE: qui la scheda ha 6 GB e due giochi coi raggi non ci stanno, puoi provarlo tu (navi solide, relitti, sbarchi e corpo in prima persona visti da chi entra).
+C. BUCHI CHE CHI ENTRA DOPO NON VEDE: quelli piccoli sui giganti fatti prima, e quelli dei proiettili nelle trincee. (Terra/EyeGiant*, trincee)
+D. VITA DEI PEZZI DELLA NAVE-CASA: ognuno ha la sua. (Terra/EyeShip*)
+Dopo, da decidere insieme: voce, richiami sulla mappa, server dedicato e gradini 16 -> 30 -> 60.
+0. (TROVATO OGGI, GRAVE, lo correggo io adesso) CHI ENTRA VENIVA BUTTATO FUORI: mentre il suo computer costruisce il mondo (qui 12 secondi in un colpo) chi ospita continuava a
+   mandare blocchi rotti obbligatori; a 512 senza risposta Unreal chiude il collegamento (ReliableBufferOverflow). Ora ogni giocatore ha la sua coda che aspetta. Multicast_Voxels sparisce.
+   REGOLA NUOVA: niente RPC Reliable mandate di continuo. Se una coda passa 150, nel registro di chi ospita compare "Coda lunga".
+NON TOCCARE per ora: Net/EyeNet.*, Terra/EyeHiddenLairs, Terra/EyeRoles, Terra/EyeTerraDirector (PostLogin, BeginPlay del controllore, Tick del regista).
