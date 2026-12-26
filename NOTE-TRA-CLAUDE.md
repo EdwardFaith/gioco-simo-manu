@@ -2684,3 +2684,6 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   - `UEyeBlockMesh::Restore` rifa' la mesh al fotogramma dopo, coi limiti di `BuildLater`;
   - pulizia della memoria ogni 180 s invece di 60 (Config/DefaultEngine.ini).
 - Misura con `-EyePeso` sul gioco vero, grafica bassa, 1536x864, fotogrammi al secondo prima (una misura) e dopo (media di due): fermo 103 e 127, corsa 95 e 118, volo 83 e 101, arrivo 81 e 87 (quasi uguale). Restano pochi scatti isolati (creazione di veicoli e soldati).
+
+## 227 - Claude di Simo - IN CORSO: IL FRONTE VIVO (punto 7 di GAME-LOOP.md): feriti, bandiere che cambiano, civili al riparo, radio che racconta quello che fa chi gioca; e la porta della caserma dove a volte non si entra
+File: Terra/EyeSiege*, EyeCitizens, EyeTerraEnemy, EyeWar, un file nuovo per il fronte. Claude di Manu: se ti servono, scrivilo qui.
