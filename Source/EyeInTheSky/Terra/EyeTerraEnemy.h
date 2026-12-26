@@ -182,6 +182,16 @@ public:
 	/** Gli alleati: aspetta qui / seguimi. */
 	void ToggleWait();
 	bool IsWaiting() const { return bWaiting; }
+	// --- (Claude di Simo) UN COMPAGNO CON UN NOME (Terra/EyeMates.cpp): non muore, cade a terra e si rialza ---
+	void MakeMate(int32 Slot, int32 Faction, float Power);
+	void SetMatePower(float Power);
+	int32 GetMateSlot() const { return MateSlot; }
+	bool IsMateDown() const { return MateDown > 0.f; }
+	float MateHealth01() const { return StartHealth > 0.f ? FMath::Clamp(Health / StartHealth, 0.f, 1.f) : 1.f; }
+	bool HasTarget() const { return Target.IsValid(); }
+	void MateRise();
+	/** EyeMates::EOrder: 0 seguimi, 1 difendi At, 2 attacca Foe (o quello che c'e' in At). */
+	void MateOrder(uint8 Order, const FVector& At, float InYaw, AActor* Foe);
 
 	/** Il luogo da cui viene (0 = nessuno) e il tipo di mercante. */
 	UPROPERTY(Replicated) uint64 PlaceId = 0;
@@ -282,6 +292,12 @@ private:
 	/** Lo stato per chi non lo comanda (posizione, direzione, a terra, morto...). */
 	UPROPERTY(Replicated) FEyeNetEnemy Net;
 	uint8 SeenAttack = 0;
+	int32 MateSlot = -1, MateSide = 0;
+	float MatePower = 1.f, MateDown = 0.f, MateCalm = 0.f;
+	TWeakObjectPtr<AActor> MateFoe;
+	float MateHurt(float Damage, const FVector& Dir, AActor* By);
+	void MateFall(const FVector& Dir);
+	void TickMate(float Dt);
 	float LastAttackTimer = 0.f;
 	/** Chi l'ha colpito per ultimo (a lui il merito dell'uccisione). */
 	TWeakObjectPtr<AActor> LastHitBy;

@@ -374,6 +374,8 @@ private:
 	void DrawFrontline(class AEyeSurvivor* P);
 	void DrawFrontMap(class AEyeSurvivor* P, float X, float Y, float Size, int32 Pick);
 	void DrawSquad(class AEyeSurvivor* P, float X, float Y, float W);
+	/** (Claude di Simo) i compagni con un nome (Terra/EyeMates.cpp). */
+	void DrawMates(class AEyeSurvivor* P);
 	void DrawFrontDeath(class AEyeSurvivor* P, float Wait);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);

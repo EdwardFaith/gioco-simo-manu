@@ -2652,3 +2652,13 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 ## 225 - Claude di Simo - IN CORSO: COMPAGNI DI SQUADRA CON NOME (punto 6 di GAME-LOOP.md), solo nel gioco da soli
 - File nuovi Terra/EyeMates.*; tocco poco in EyeTerraEnemy (a terra invece di morire, ordini), EyeSurvivorLife (F su di loro), EyeTerraHUD, EyeMenu (riga del tasto X).
 - Ordini col tasto X come nella Conquista: tocco su un nemico = attaccate, sul terreno = difendete li', tenuto = con me.
+
+## 225 - Claude di Simo - FATTO (su main): COMPAGNI DI SQUADRA CON NOME (punto 6 di GAME-LOOP.md), solo nel gioco da soli
+- `Terra/EyeMates.h/.cpp`: tre per fazione (Vera Otto Bruno, Ester Levi Abele, Zika Tarso Mogh): fuciliere, tiratore, pesante. Sono AEyeTerraEnemy reclutati
+  (`MakeMate`, `GetMateSlot() >= 0`). Scendono a piedi su ogni pianeta, spariscono quando sali a bordo o ti allontani guidando.
+- Tasto X a piedi: tocco su un nemico = attaccate, sul terreno = difendete, tenuto = con me. F su uno: aspetta qui / vieni / rialzalo.
+- Non muoiono: a terra 40 s (F li rialza subito), i nemici non li finiscono, i colpi del giocatore non gli fanno niente.
+- Uccisioni salvate (GameUserSettings.ini, Mates0..2): recluta, soldato 15, veterano 50, eroe 120. Ogni grado: piu' vita e danno. NUOVA PARTITA azzera.
+- Parlano coi sottotitoli (`Lines` in EyeMates.cpp: per aggiungere frasi, separarle con |). Le vittorie del cartello (EyeReward) li fanno esultare.
+- `AEyeHorde::Promote`: con un ordine dato, anche attorno a loro la folla diventa vera, cosi' trovano nemici lontano da te.
+- Prove: `-nomenu -EyeCompagniTest`. Nelle altre prove con -nomenu non ci sono, salvo `-EyeCompagni`. In due e nella Conquista mai.

@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeMates.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBodies.h"
 #include "Terra/EyeWar.h"
@@ -1750,6 +1751,11 @@ void AEyeHorde::Promote(float Dt)
 	EyeNet::Survivors(this, All);
 	TArray<FVector> Pl;
 	for (const AEyeSurvivor* P : All) { if (P && !P->IsDead()) { Pl.Add(P->GetActorLocation()); } }
+	{
+		// (Claude di Simo) anche attorno ai compagni con un nome: mandati all'attacco lontano da te, trovano nemici veri
+		TArray<EyeMates::FView> Mt; EyeMates::EOrder Ord; FVector OrdAt; float Ago;
+		if (EyeMates::Views(this, Mt, Ord, OrdAt, Ago) && Ord != EyeMates::Follow) { for (const EyeMates::FView& M : Mt) { Pl.Add(M.E->GetActorLocation()); } }
+	}
 	auto NearestSq = [&Pl](const FVector& At)
 	{
 		float B = 1e18f;

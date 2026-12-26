@@ -67,7 +67,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 4. (Manu aveva tolto l'addestramento: da decidere insieme) Inizio guidato: nei primi 10 minuti guidare, sparare, usare un potere, prendere un punto, volare.
 5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce. (Misurato in Conquista da soli: circa 80 fotogrammi al secondo; tolto lo scatto quando si rinasce)
 ### B. Immersione
-6. Compagni di squadra con nome, voce scritta e ordini semplici (seguimi, difendi, attacca).
+6. FATTO: compagni di squadra con nome, voce scritta e ordini semplici (tasto X: attacca, difendi, con me). Terra/EyeMates.*, solo da soli.
 7. Il fronte vivo: civili che scappano, feriti, bandiere che cambiano, radio che racconta quello che fai TU.
 8. Suoni d'ambiente per pianeta, eco al chiuso, suoni ovattati sott'acqua.
 9. Meno scritte: l'interfaccia compare solo quando serve.

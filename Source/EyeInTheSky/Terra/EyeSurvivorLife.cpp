@@ -2,6 +2,7 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeMates.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeArsenal.h"
@@ -2380,7 +2381,7 @@ void AEyeSurvivor::UpdateUse(float Dt)
 	case EEyeUse::Spider: UsePrompt = TEXT("[F] RAGNO: ZAINO, ARMADIO, FABBRICA, COSTRUISCI"); break;
 	case EEyeUse::Trade: UsePrompt =FString::Printf(TEXT("[F] COMMERCIA CON %s (%s)"), *E->NpcName.ToUpper(), TraderTitle(E->TraderKind)); break;
 	case EEyeUse::Recruit: UsePrompt = FString::Printf(TEXT("[F] RECLUTA %s  (30 DENTI)"), *E->NpcName.ToUpper()); break;
-	case EEyeUse::Talk: UsePrompt = E->IsAlly() ? FString::Printf(TEXT("[F] %s: %s"), *E->NpcName.ToUpper(), E->IsHacked() ? TEXT("(IPNOTIZZATO)") : TEXT("ASPETTA QUI / SEGUIMI")) : FString::Printf(TEXT("[F] PARLA CON %s"), *E->NpcName.ToUpper()); break;
+	case EEyeUse::Talk: UsePrompt = E->GetMateSlot() >= 0 ? EyeMates::UsePrompt(E) : E->IsAlly() ? FString::Printf(TEXT("[F] %s: %s"), *E->NpcName.ToUpper(), E->IsHacked() ? TEXT("(IPNOTIZZATO)") : TEXT("ASPETTA QUI / SEGUIMI")) : FString::Printf(TEXT("[F] PARLA CON %s"), *E->NpcName.ToUpper()); break;
 	case EEyeUse::Crate: UsePrompt = TEXT("[F] APRI LA CASSA"); break;
 	case EEyeUse::Object:
 		if (const AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->FindUsable(GetEye(), Camera->GetForwardVector(), UsePrompt); }
@@ -2417,7 +2418,7 @@ void AEyeSurvivor::DoUse()
 	{
 		if (!E) { break; }
 		int32 Allies = 0;
-		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Allies += (It->IsAlly() && !It->IsDead() && !It->IsHacked()) ? 1 : 0; }
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Allies += (It->IsAlly() && !It->IsDead() && !It->IsHacked() && It->GetMateSlot() < 0) ? 1 : 0; }
 		if (Allies >= 3) { ShowMessage(TEXT("HAI GIA' TRE COMPAGNI"), 1.5f); break; }
 		const TArray<FStack> Cost = { { Teeth, 30 } };
 		if (!Inv.Pay(Cost)) { ShowMessage(FString::Printf(TEXT("%s: \"PORTAMI 30 DENTI\""), *E->NpcName.ToUpper()), 2.5f); break; }
@@ -2427,7 +2428,8 @@ void AEyeSurvivor::DoUse()
 		break;
 	}
 	case EEyeUse::Talk:
-		if (E && E->IsAlly() && !E->IsHacked())
+		if (E && E->GetMateSlot() >= 0) { EyeMates::Use(this, E); }
+		else if (E && E->IsAlly() && !E->IsHacked())
 		{
 			E->ToggleWait();
 			ShowMessage(FString::Printf(TEXT("%s: \"%s\""), *E->NpcName.ToUpper(), E->IsWaiting() ? TEXT("ASPETTO QUI") : TEXT("TI SEGUO")), 2.f);

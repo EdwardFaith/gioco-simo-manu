@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeMates.h"
 #include "Core/EyeCarve.h"
 #include "Terra/EyeImpact.h"
 #include "Core/EyePose.h"
@@ -599,6 +600,7 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
 	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeHit(this, Damage, Event, DamageCauser)); }
 	if (DamageCauser) { LastHitBy = DamageCauser; }
+	if (MateSlot >= 0 && !bDead) { return MateHurt(Damage, Event.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Event).ShotDirection).GetSafeNormal() : FVector::ZeroVector, DamageCauser); }
 	FVector Point = GetCenter();
 	FVector Dir = FVector::ForwardVector;
 	int32 PartIdx = INDEX_NONE;
@@ -941,7 +943,9 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 	{
 		return;
 	}
+	if (MateSlot >= 0) { MateFall(Dir); return; }   // (Claude di Simo) un compagno con un nome non muore
 	bDead = true;
+	EyeMates::OnKill(Cast<AEyeTerraEnemy>(Killer));
     if (auto* Ship=Cast<AEyeSpacePirateShip>(GetOwner()); Ship && !Ship->IsFriendly())
     { Ship->OnCrewDied(nullptr,Killer); }
 	DeadTime = 0.f;
@@ -1265,10 +1269,16 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	RifleKick = 1.f;
 	const FVector AimAt = EyeOf(At) - FVector(0, 0, 40) + At->GetVelocity() * (bMarksman ? FMath::Min(0.65f,float(FVector::Dist(Muzzle, EyeOf(At)) / 14500.f)) : 0.12f);
 	const float Dist = FVector::Dist(Muzzle, AimAt);
-	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.25f : 1.8f + Dist / 2500.f));
+	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.25f : (MateSlot >= 0 ? 0.8f : 1.8f + Dist / 2500.f)));
 	const float Dmg = (Kind == EEyeEnemyKind::Raider) ? 16.f : (Team == EyeTeam::Allies ? 22.f : (Kind == EEyeEnemyKind::Civilian ? 12.f : 14.f));
 	// i soldati delle fazioni: ognuno con la tecnologia sua
-	if (bMarksman)
+	if (MateSlot >= 0)
+	{
+		// (Claude di Simo) i compagni: il colore della loro gente, e colpi piu' forti a ogni grado
+		static const FLinearColor Tint[3] = { FLinearColor(1.f, 0.08f, 0.05f), FLinearColor(1.f, 0.8f, 0.25f), FLinearColor(0.35f, 1.f, 0.15f) };
+		D->FireBullet(Muzzle, Dir * (bMarksman ? 14500.f : 7500.f), (bMarksman ? 60.f : 18.f) * MatePower, this, Tint[FMath::Clamp(MateSide, 0, 2)]);
+	}
+	else if (bMarksman)
 	{
 		D->FireBullet(Muzzle, Dir * 14500.f, 42.f, this, FLinearColor(1.f,0.73f,0.32f));
 	}
@@ -1417,7 +1427,22 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 			// (Claude di Manu) in formazione: ognuno il suo posto a ventaglio dietro di te, non tutti addosso
 			const FVector PFwd = Player->GetView().Vector().GetSafeNormal2D();
 			const float Slot = (float)((int32)(GetUniqueID() % 5) - 2);
-			const FVector Spot = Player->GetActorLocation() - PFwd * (320.f + FMath::Abs(Slot) * 90.f) + FVector(-PFwd.Y, PFwd.X, 0.f) * Slot * 230.f;
+			FVector Spot = Player->GetActorLocation() - PFwd * (320.f + FMath::Abs(Slot) * 90.f) + FVector(-PFwd.Y, PFwd.X, 0.f) * Slot * 230.f;
+			if (MateSlot >= 0)
+			{
+				// (Claude di Simo) i compagni con un nome: uno per lato e uno dietro, larghi (i Fedeli con le ali di piu'); se gli vai addosso si scansano
+				const float Wide = MateSide == 1 ? 1.6f : 1.f;
+				static const FVector2D At[3] = { FVector2D(-150.f, 380.f), FVector2D(-250.f, -420.f), FVector2D(-520.f, 60.f) };
+				const FVector2D Q = At[MateSlot % 3] * Wide;
+				Spot = Player->GetActorLocation() + PFwd * Q.X + FVector(-PFwd.Y, PFwd.X, 0.f) * Q.Y;
+				const FVector Off = Me - Player->GetActorLocation();
+				if (Off.Size2D() < 230.f * Wide && FMath::Abs(Off.Z) < 250.f)
+				{
+					WishDir = Off.Size2D() > 5.f ? Off.GetSafeNormal2D() : -PFwd;
+					WishSpeed = 330.f;
+					return;
+				}
+			}
 			const FVector To = (FVector::Dist2D(Player->GetActorLocation(), Me) > 1400.f ? Player->GetActorLocation() : Spot) - Me;
 			const float D = To.Size2D();
 			WishDir = To.GetSafeNormal2D();
@@ -2558,6 +2583,7 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		Animate(Dt);
 		return;
 	}
+	TickMate(Dt);
 	if (DownTime > 0.f && !bCrawling)
 	{
 		DownTime -= Dt;
@@ -3070,6 +3096,7 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 		Target = nullptr;
 		return;
 	}
+	if (MateFoe.IsValid()) { Target = MateFoe; if (!bAlerted) { Alert(MateFoe->GetActorLocation()); } LastSeen = MateFoe->GetActorLocation(); return; }   // l'ordine: proprio lui
 	const FVector Me = GetActorLocation();
 	AActor* Best = nullptr;
 	// (Astra) chi ha un posto preciso (vedette sui tetti, unita' sul campo) sceglie solo bersagli che vede davvero
@@ -3096,7 +3123,7 @@ void AEyeTerraEnemy::ChooseTarget(AEyeSurvivor* Player)
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
 		AEyeTerraEnemy* O = *It;
-		if (O == this || !IsEnemyOf(O)) { continue; }
+		if (O == this || !IsEnemyOf(O) || O->IsMateDown()) { continue; }   // chi e' a terra non lo finiscono
 		const float D = FVector::Dist(Me, O->GetActorLocation()) * (O == Target.Get() ? 0.8f : 1.f);
 		if (Eligible(O,D)) { BestD = D; Best = O; }
 	}

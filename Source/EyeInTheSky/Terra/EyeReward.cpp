@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) le ricompense: vedi EyeReward.h
 #include "Terra/EyeReward.h"
+#include "Terra/EyeMates.h"
 
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSpiderBot.h"
@@ -72,6 +73,7 @@ void EyeReward::Show(const UObject* Ctx, ETier Tier, const FString& Title, const
 {
 	const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
 	if (!W) { return; }
+	if (Tier != Good) { EyeMates::Celebrate(Ctx); }
 	FBook& B = Book(W);
 	const double Now = W->GetTimeSeconds();
 	for (FCard& C : B.Cards)

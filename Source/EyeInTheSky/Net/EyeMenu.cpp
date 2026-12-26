@@ -1,6 +1,7 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeMates.h"
 #include "Terra/EyeIntro.h"
 #include "Net/EyeCharPreview.h"
 #include "Terra/EyeTerraItems.h"
@@ -1430,6 +1431,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("ALT GR"), TEXT("tienilo premuto: tutti i pannelli insieme (obiettivo, missione, punti comando, citta') e i tasti. Di solito si vede solo la scheda che conta adesso") },
 		{ TEXT("I GRADI"), TEXT("nella Conquista l'onore ti fa salire da recluta a generale: ogni grado sblocca una DECORAZIONE (menu, ASPETTO) che vedono tutti") },
 		{ TEXT("GLI EVENTI"), TEXT("nella Conquista, ogni pochi minuti: il MOSTRO del pianeta entra in citta', o PEZZI DI LUNA cadono su un punto e lo liberano. Chi vince ha i rinforzi") },
+		{ TEXT("X  (da soli)"), TEXT("ORDINE alla tua squadra: su un nemico ATTACCATE, sul terreno DIFENDETE li'. Tieni X: CON ME. F su un compagno: aspetta qui, o lo rialzi se e' a terra") },
 		{ TEXT("X"), TEXT("nella Conquista: RICHIAMO alla squadra su quello che guardi (un punto, un nemico, un posto). Se sei il capo, un punto diventa l'ORDINE di tutti") },
 		{ TEXT("tieni X"), TEXT("nella Conquista: CON ME, i soldati del gioco vicini ti seguono; poi un tocco di X li manda dove guardi") },
 		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },
@@ -1603,6 +1605,7 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 	}
 	if (PC) { if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn())) { Me->ForgetPowers(); } }   // (Claude di Simo) anche i ranghi dei poteri
 	EyeMissions::Restart();
+	EyeMates::Forget();   // (Claude di Simo) i compagni tornano reclute
 	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeNave.sav")), false, false, true);   // (Claude di Simo) anche la nave dell'editor
