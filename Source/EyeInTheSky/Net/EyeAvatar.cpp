@@ -947,7 +947,7 @@ bool FEyeAvatar::BuildLook()
 	{
 		return On ? Model(On, *FString::Printf(TEXT("PG_%c_%s%d"), F, Kind, N), At, Rot, FVector(Scale, bFlip ? -Scale : Scale, Scale)) : nullptr;
 	};
-	const int32 Hd = Style.V[FEyeStyle::Head], Sh = Style.V[FEyeStyle::Pauldron], Bk = Style.V[FEyeStyle::Back];
+	const int32 Hd = Style.V[FEyeStyle::Head], Sh = Style.V[FEyeStyle::Pauldron], Bk = Style.V[FEyeStyle::Back], Gr = Style.V[FEyeStyle::Deco];
 	const int32 Dress = FMath::Clamp(Outfit, 0, 4), Vz = FMath::Clamp(Visor, 0, 4), Cl = Class >= 0 ? FMath::Min(Class, 5) : -1;
 	const bool bLow = Bk >= 2;   // sulla schiena c'e' gia' altro: lo zaino della classe scende alla cintura
 	if (Core)
@@ -956,6 +956,7 @@ bool FEyeAvatar::BuildLook()
 		if (Vz) { Put(Core, TEXT("Visore"), Vz, FVector::ZeroVector); }
 		if (Dress) { Put(Core, TEXT("Veste"), Dress, FVector::ZeroVector); }
 		if (Sh) { Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, 62.f, 30.f)); Put(Core, TEXT("Spalla"), Sh, FVector(-6.f, -62.f, 30.f), 1.f, FRotator::ZeroRotator, true); }
+		if (Gr) { Put(Core, TEXT("Grado"), Gr, FVector::ZeroVector); }
 		if (Bk) { Put(Core, TEXT("Dorso"), Bk, FVector(-44.f, 0.f, 12.f)); }
 		if (Cl >= 0) { Put(Core, TEXT("Classe"), Cl, bLow ? FVector(-40.f, 0.f, -44.f) : FVector(-44.f, 0.f, -6.f), bLow ? 0.8f : 1.f); }
 		if (Mark == 1) { Put(Core, TEXT("Segno"), 1, FVector::ZeroVector); }
@@ -981,6 +982,7 @@ bool FEyeAvatar::BuildLook()
 		if (Vz) { Put(Neck, TEXT("Visore"), Vz, FVector::ZeroVector); }
 		if (Dress) { Put(Root, TEXT("Veste"), Dress, FVector(0.f, 0.f, 78.f)); }
 		if (Sh) { Put(Root, TEXT("Spalla"), Sh, FVector(10.f, 17.f, 86.f)); Put(Root, TEXT("Spalla"), Sh, FVector(10.f, -17.f, 86.f), 1.f, FRotator::ZeroRotator, true); }
+		if (Gr) { Put(Root, TEXT("Grado"), Gr, FVector(0.f, 0.f, 78.f)); }
 		if (Bk) { Put(Root, TEXT("Dorso"), Bk, Bk == 1 ? FVector(-28.f, 0.f, 80.f) : FVector(-52.f, 0.f, 118.f)); }
 		if (Cl >= 0) { Put(Root, TEXT("Classe"), Cl, FVector(-20.f, 0.f, 98.f), 1.f, FRotator(-70.f, 0.f, 0.f)); }
 		if (Mark == 1) { Put(Root, TEXT("Segno"), 1, FVector(8.f, 14.f, 90.f)); Put(Root, TEXT("Segno"), 1, FVector(8.f, -14.f, 90.f), 1.f, FRotator::ZeroRotator, true); }
@@ -992,6 +994,7 @@ bool FEyeAvatar::BuildLook()
 	if (Vz) { Put(Neck, TEXT("Visore"), Vz, FVector::ZeroVector); }
 	if (Dress) { Put(Root, TEXT("Veste"), Dress, FVector(0.f, 0.f, 96.f)); }
 	if (Sh) { Put(AimRoot, TEXT("Spalla"), Sh, FVector(-2.2f, 20.3f, -1.9f)); Put(AimRoot, TEXT("Spalla"), Sh, FVector(-2.2f, -20.3f, -1.9f), 1.f, FRotator::ZeroRotator, true); }
+	if (Gr) { Put(Root, TEXT("Grado"), Gr, FVector(0.f, 0.f, 96.f)); }
 	if (Bk) { Put(Root, TEXT("Dorso"), Bk, FVector(-21.f, 0.f, 143.f)); }
 	if (Cl >= 0) { Put(Root, TEXT("Classe"), Cl, bLow ? FVector(-21.f, 0.f, 101.f) : FVector(-23.f, 0.f, 122.f), bLow ? 0.72f : 1.f); }
 	if (Mark >= 2) { Put(Root, TEXT("Segno"), FMath::Min(Mark, 3), FVector(0.f, 0.f, 96.f)); }

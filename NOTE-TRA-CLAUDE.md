@@ -2591,7 +2591,12 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Al campo base il fascio di luce si spegne da vicino: riempiva mezzo schermo.
 - Prove: `-EyeConquista -EyeConquistaTest -EyeConquistaParte=5 -EyeEventoOgni=8 [-EyeEventoLuna]`.
 
-## 220 - Claude di Simo - IN CORSO: DECORAZIONI COL GRADO nella Conquista (solo estetica: mostrine, medaglie... in Net/EyeStyle, Net/EyeLook, Tools/aspetto_blender.py)
+## 220 - Claude di Simo - FATTO (su main): LE DECORAZIONI DEL GRADO (solo estetica)
+- 8 decorazioni per fazione (`SM_PG_<F>_Grado1..8`, `Grado()` in Tools/aspetto_blender.py): gallone, medaglia, galloni d'oro, cordoni, spalline, alta uniforme,
+  raggiera di lame, corona del generale. Le sblocca il grado della Conquista (`EyeFrontline::Rank`, `RankAt`). Niente di quello che c'era e' stato bloccato.
+- Stanno nell'aspetto (`FEyeStyle::Deco`, bit 27..30 di Style: resta libero UN bit solo), quindi le vedono tutti senza dati nuovi in rete.
+- Chi sale di grado e portava la decorazione di prima mette subito la nuova; chi ne ha scelta un'altra la tiene. Menu, ASPETTO: solo quelle guadagnate.
+- Prove: `-EyeLookTest` le guarda tutte; `-EyeConquistaParte=5` fa salire di grado chi parte da zero.
 
 ## 221 - Claude di Manu - FATTO (su main): SUPERFICI VERE OVUNQUE, PELLE LISCIA SOPRA I CUBI, NAVETTA SOLIDA, ANIMAZIONI
 - **Superfici del mondo** (`Tools/texture_mondo.py` fa 22 disegni con rilievo, `Tools/build_cubetti_mondo.py` li mette in M_Voxel e M_VoxelShip): marmo, cemento

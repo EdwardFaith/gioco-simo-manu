@@ -1,5 +1,5 @@
 # EYE IN THE SKY - (Claude di Simo) I PEZZI DELL'EDITOR DEL PERSONAGGIO: PG_<F>_<Parte><n>, F = R Seguaci, O Fedeli, V Fnord.
-#   Testa1..5  Spalla1..3 (destra: nel gioco si specchia)  Dorso1..4  Segno1..3  Visore1..4  Classe0..5  Veste1..4
+#   Testa1..5  Spalla1..3 (destra: nel gioco si specchia)  Dorso1..4  Segno1..3  Visore1..4  Classe0..5  Veste1..4  Grado1..8
 # Le stesse idee su tre corpi diversi: ogni parte sa dove sta la testa, la spalla e la schiena di ogni fazione (POSTI).
 # Li mette addosso Net/EyeLook.cpp. Uso: blender -b --factory-startup --python Tools/aspetto_blender.py -- foto|fbx <cartella> [R O V]
 import sys, os, math
@@ -393,7 +393,81 @@ def Veste(f, i):
     return p
 
 
-QUANTI = {"Testa": (1, 5), "Spalla": (1, 3), "Dorso": (1, 4), "Segno": (1, 3), "Visore": (1, 4), "Classe": (0, 5), "Veste": (1, 4)}
+# ---------------------------------------------------------------- LE DECORAZIONI DEL GRADO (stessa origine della Veste)
+# Stanno dove si vedono: davanti alle spalle (R), appese alle spalline (O), sulla fronte dell'addome (V). Il petto e' coperto dalle braccia.
+def Grado(f, i):
+    p = Pezzo(); s = ST[f]; ORO, ARG = FE.ORO, Mat((0.70, 0.71, 0.74), 0.28, 1.0, edge=(0.95, 0.95, 1.0), var=0.25); nastro = {"R": tela((0.42, 0.012, 0.016)), "O": tela((0.80, 0.74, 0.62)), "V": tela((0.45, 0.06, 0.03))}[f]; riga = tela((0.75, 0.50, 0.08))
+    c2, r2, R2 = V(-55, 0, 13), V(36.6, 31.6, 30.6), rot(16)
+    def addome(t, x):   # l'addome del ragno: t gradi di lato, x da 1 (davanti) a -1
+        h = math.sqrt(1 - x * x); t = math.radians(t); q = V(x, math.sin(t) * h, math.cos(t) * h); return c2 + R2 @ (q * r2) * 1.03, unit(R2 @ (q / r2))
+    if f == "R":
+        k, su, spalla, testa, dorso = 1.0, V(0, 0, 1), V(-2.2, 23, 60), V(-1, 0, 108), V(-21, 0, 52)
+        def posto(y, a, z): n = unit(V(1, y * 0.35, 0.12)); return V(11.5 - abs(a) * 0.12, y * (24 + a), 50 + z), n
+    elif f == "O":
+        k, su, spalla, testa, dorso = 2.1, V(0, 0, 1), V(-6, 70, 40), V(0, 0, 92), V(-50, 0, 34)
+        def posto(y, a, z): return V(8, y * (70 + a * 2.1), 32 + z * 2.1), V(1, 0, 0)
+    else:
+        k, su, spalla, testa, dorso = 1.9, V(0, 0, 1), addome(74, 0.30)[0], V(28, 0, 34), addome(0, 0.25)[0]
+        def posto(y, a, z): return addome(y * (31 + a * 3.0), min(0.86, 0.66 - z * 0.035))
+    def base(n): u = unit(su - np.dot(su, n) * n); return np.stack([n, np.cross(u, n), u], 1)
+    def stella(c, R, r, m, punte=8):
+        for j in range(punte):
+            a = 2 * PI * j / punte; d = R @ V(0, math.sin(a), math.cos(a)); L = r * (1.0 if j % 2 == 0 else 0.68); loft(p, m, [c, c + d * L * 0.45, c + d * L], [(r * 0.20, r * 0.09), (r * 0.15, r * 0.07), (r * 0.01, r * 0.01)], R @ V(1, 0, 0), 8, 1.2)
+        ball(p, s["G"], c + R @ V(r * 0.10, 0, 0), (r * 0.14, r * 0.30, r * 0.30), R, 16, 8)
+    def medaglia(y, a, m, r=2.6, punte=8, z=-2.0):
+        P, n = posto(y, a, z); R = base(n); L = 5.4 * k; w = r * 1.5
+        box(p, m, P + R @ V(0.4 * k, 0, 0.3 * k), (0.9 * k, (w + 0.8) * k, 1.0 * k), R, 0.2)
+        for j, mt in enumerate((nastro, riga, nastro)): box(p, mt, P + R @ V(0.35 * k, (j - 1) * w / 3 * k, -L * 0.45), (0.4 * k, w / 3 * k, L * 0.9), R, 0.12)
+        C = P + R @ V(0.9 * k, 0, -L - r * k * 0.7); cyl(p, m, C - n * 0.5 * k, C + n * 0.3 * k, r * k * 0.74, r * k * 0.68, 26); stella(C + n * 0.35 * k, R, r * k, m, punte)
+    def gradi(n_, m):   # la targa coi galloni a V, una per parte
+        for y in S:
+            P, n = posto(y, 0, 3.0); R = base(n); H = 3.0 + n_ * 2.2
+            box(p, s["B"], P + R @ V(0.1 * k, 0, 0), (0.9 * k, 8.4 * k, H * k), R, 0.25); box(p, m, P + R @ V(0, 0, 0), (0.7 * k, 9.3 * k, (H + 0.9) * k), R, 0.25)
+            for j in range(n_):
+                h = (n_ - 1) * 1.1 - j * 2.2
+                for q in S: tube(p, m, [P + R @ V(0.8 * k, 0, (h - 0.9) * k), P + R @ V(0.8 * k, q * 3.4 * k, (h + 0.9) * k)], 0.62 * k, 0.55 * k, 8, 6)
+    def spalline(frange):
+        for y in S:
+            if f == "V": c, n = addome(y * 74, 0.30); R = base(n)
+            else: c = V(spalla[0], spalla[1] * y, spalla[2]); R = np.stack([V(0, 0, 1), V(0, y, 0), V(-y, 0, 0)], 1)
+            w = 6.6 * k; U = R[:, 0]
+            for j in range(3): cyl(p, (ORO, s["B"], ORO)[j], c + U * (0.9 * j - 0.6) * k, c + U * (0.9 * j + 0.3) * k, w * (1.15 - 0.16 * j), w * (1.08 - 0.16 * j), 30)
+            stella(c + U * 2.5 * k, R, 4.4 * k, ARG)
+            if frange:
+                for j in range(30):
+                    a = 2 * PI * j / 30; d = R @ V(0, math.cos(a), math.sin(a)); q = c - U * 0.4 * k + d * w * 1.08; g = V(0, 0, -1) if f != "V" else unit(V(0, 0, -0.6) - U * 0.5); tube(p, ORO, [q, q + d * 0.9 * k + g * 1.6 * k, q + d * 0.8 * k + g * 6.0 * k], 0.5 * k, 0.42 * k, 7, 9, ridges=5)
+    def cordoni():      # due festoni da una spalla all'altra
+        for j in range(3):
+            if f == "V": P = [addome(t, 0.72 + 0.045 * j + 0.10 * math.cos(math.radians(t * 1.6)))[0] + addome(t, 0.8)[1] * 0.8 for t in np.linspace(-56, 56, 21)]
+            else:
+                w, x0, x1, z0, z1 = (22, 10, 19.5, 56, 31) if f == "R" else (68, 4, 46, 34, -66); P = [V(x0 + (x1 - x0) * (1 - u * u), u * w, z0 + (z1 - z0 - j * 4.0 * k) * (1 - u * u)) for u in np.linspace(-1, 1, 21)]
+            tube(p, ORO if j != 1 else nastro, P, 0.75 * k, 0.75 * k, 9, 110, ridges=60, depth=0.35)
+        C = P[10] + V(0.6, 0, -0.4) * k
+        for j in S: tube(p, ORO, [C, C + V(0.4, j * 1.1, -3.4) * k], 0.5 * k, 0.5 * k, 8, 20, ridges=9); cyl(p, ORO, C + V(0.4, j * 1.1, -3.4) * k, C + V(0.4, j * 1.2, -7.0) * k, 0.95 * k, 0.2 * k, 12)
+    def raggiera():
+        for y in S:
+            for j in range(4):
+                a = math.radians(34 + j * 17); d = V(-0.28, math.cos(a) * y, math.sin(a)); c = dorso + V(-1.5 * k, y * 4 * k, 0); lama(p, ARG, c + d * 5 * k, d, (0, -y * math.sin(a), math.cos(a)), (38 + j * 6) * (1.0 if f == "R" else 0.8) * k, 6.0 * k, 1.1 * k, s["G"]); cyl(p, ORO, c + d * 2 * k, c + d * 8 * k, 1.9 * k, 1.5 * k, 14)
+        emblema(p, f, dorso + V(-3.5 * k, 0, 1 * k), (-1, 0, 0), (0, 0, 1), 6.5 * k)
+    def corona():
+        r = {"R": 17.0, "O": 27.0, "V": 19.0}[f]; g = min(k, 1.5)
+        for q, m, w, h in ((1.0, ORO, 1.1, 0), (0.92, s["G"], 0.5, 0.3), (1.0, ARG, 0.6, 3.2 * g)): ring_tube(p, m, np.array([testa + V(r * q * math.cos(a), r * q * math.sin(a), h) for a in np.linspace(0, 2 * PI, 72, endpoint=False)]), w * g, 10)
+        for j in range(12):
+            a = 2 * PI * j / 12; d = V(math.cos(a), math.sin(a), 0); L = (17 if j % 3 == 0 else 9.5) * g; lama(p, ORO if j % 3 == 0 else ARG, testa + d * r, unit(d * 0.4 + V(0, 0, 1)), (-math.sin(a), math.cos(a), 0), L, 4.6 * g, 1.1 * g); ball(p, s["G"], testa + d * (r + 1.1 * g) + V(0, 0, 1.6 * g), 1.3 * g, seg=12, ring=8)
+    if f == "O" and i < 5:      # i ganci: le medaglie dell'angelo non galleggiano, pendono da una barra che esce dall'attacco delle ali
+        for y in S: tube(p, ORO, [V(-34, y * 30, 34), V(-14, y * 52, 44), V(6, y * 60, 44), V(6, y * 82, 44)], 2.0, 1.6, 10, 30, ridges=12)
+    if i == 1: gradi(1, ARG)
+    elif i == 2: gradi(2, ARG); medaglia(1, 0, FE.ORO_S)
+    elif i == 3: gradi(3, ORO); medaglia(1, 0, ORO); medaglia(-1, 0, ARG)
+    elif i == 4: gradi(2, ORO); cordoni()
+    elif i == 5: spalline(True); [medaglia(y, 0, m) for y, m in ((1, ORO), (-1, ARG))]
+    elif i == 6: spalline(True); cordoni(); [medaglia(y, 0, ORO, 3.4, 12) for y in S]
+    elif i == 7: spalline(True); [medaglia(y, 0, ORO, 3.4, 12) for y in S]; raggiera()
+    else: spalline(True); cordoni(); [medaglia(y, 0, ORO, 3.4, 12) for y in S]; raggiera(); corona()
+    return p
+
+
+QUANTI = {"Testa": (1, 5), "Spalla": (1, 3), "Dorso": (1, 4), "Segno": (1, 3), "Visore": (1, 4), "Classe": (0, 5), "Veste": (1, 4), "Grado": (1, 8)}
 
 
 def nomi(f): return ["PG_%s_%s%d" % (f, t, i) for t, (a, b) in QUANTI.items() for i in range(a, b + 1) if not (f == "O" and t == "Segno" and i > 1)]
@@ -422,7 +496,7 @@ def addosso(f, x, y, yaw, scelte):
     for t, i in scelte.items():
         n = "PG_%s_%s%d" % (f, t, i)
         if f == "R":
-            at = {"Testa": (-1.3, 0, 154.8), "Visore": (-1.3, 0, 154.8), "Dorso": (-21, 0, 143), "Classe": (-23, 0, 122), "Veste": (0, 0, 96), "Segno": (-19, 9, 146) if i == 1 else (0, 0, 96)}.get(t)
+            at = {"Testa": (-1.3, 0, 154.8), "Visore": (-1.3, 0, 154.8), "Dorso": (-21, 0, 143), "Classe": (-23, 0, 122), "Veste": (0, 0, 96), "Grado": (0, 0, 96), "Segno": (-19, 9, 146) if i == 1 else (0, 0, 96)}.get(t)
             if t == "Spalla": M(n, (-2.2, 20.3, 146.1)); M(n, (-2.2, -20.3, 146.1), sp)
             else:
                 M(n, at)
@@ -432,7 +506,7 @@ def addosso(f, x, y, yaw, scelte):
             if t == "Spalla": M(n, c + V(-6, 62, 30)); M(n, c + V(-6, -62, 30), sp)
             else: M(n, c + V(*at))
         else:
-            at = {"Testa": (22, 0, 80), "Visore": (22, 0, 80), "Veste": (0, 0, 78)}.get(t)
+            at = {"Testa": (22, 0, 80), "Visore": (22, 0, 80), "Veste": (0, 0, 78), "Grado": (0, 0, 78)}.get(t)
             if t == "Spalla": M(n, (10, 17, 86)); M(n, (10, -17, 86), sp)
             elif t == "Dorso": M(n, (-28, 0, 80) if i == 1 else (-52, 0, 118))
             elif t == "Classe": M(n, (-20, 0, 98), rot(-90) if False else rot(-70))
@@ -446,9 +520,10 @@ def main():
     if modo == "fbx": export_fbx([oggetto(n) for f in F for n in nomi(f) if os.environ.get("EYE_PEZZO", "") in n], cart); return
     for f in F:
         C = [dict(Testa=1, Spalla=1, Dorso=1, Classe=1), dict(Testa=2, Spalla=2, Dorso=2, Veste=1), dict(Testa=3, Spalla=3, Dorso=3, Veste=2), dict(Testa=4, Dorso=4, Veste=3, Segno=3 if f != "O" else 1), dict(Testa=5, Spalla=1, Veste=4, Segno=1), dict(Visore=2, Classe=5, Segno=2 if f != "O" else 1), dict(Visore=3, Classe=2, Spalla=2), dict(Visore=1, Classe=3), dict(Visore=4, Classe=4)]
+        if os.environ.get("EYE_GRADI"): C = [dict(Grado=int(j)) for j in os.environ["EYE_GRADI"]]
         if f == "R": SB.SOLO_R = True
         for g, yaws in (("davanti", 14), ("dietro", 160)):
-            SB.pulisci(); d = {"R": 150, "O": 300, "V": 260}[f]
+            SB.pulisci(); d = {"R": 150, "O": 300, "V": 260}[f] * (1.45 if os.environ.get("EYE_GRADI") and f == "R" else 1)
             for j, sc in enumerate(C): addosso(f, 0 if j < 5 else -d * 1.1, (j % 5 - (2 if j < 5 else 1.5)) * d, yaws, {k: v for k, v in sc.items()})
             bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0)); photo(os.path.join(cart, "aspetto_%s_%s.png" % (f, g)), (-d * 0.4, 0, 120 if f != "V" else 80), d * 5.6, yaw=0, pitch=13, size=(1900, 1000), lens=42)
 

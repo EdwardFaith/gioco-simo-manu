@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) la Conquista multigiocatore: le regole sono in Terra/EyeFrontline.h.
 #include "Terra/EyeFrontline.h"
+#include "Net/EyeStyle.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
@@ -55,7 +56,7 @@ namespace
 		float HurtT = 0.f, WarnT = 0.f, GiftT = 0.f, MenT = 0.f, SecT = 0.f, SaveT = 60.f;
 		TArray<uint8> Owners;
 		float NextEvent = -1.f, FellAt = 0.f;
-		int32 Kinds = 0, EventSeen = -1, EventEnds = -1;
+		int32 Kinds = 0, EventSeen = -1, EventEnds = -1, RankSeen = -1;
 		bool bRain = false;
 		TWeakObjectPtr<AEyeBeast> Monster;
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Given;
@@ -294,14 +295,22 @@ int32 EyeFrontline::Honor()
 
 void EyeFrontline::GiveHonor(int32 N) { AddHonor(N); }
 
-const TCHAR* EyeFrontline::RankName()
+namespace { const int32 RankHonor[] = { 0, 100, 300, 700, 1400, 2500, 4000, 6500, 10000 }; }
+
+int32 EyeFrontline::RankAt(int32 R) { return RankHonor[FMath::Clamp(R, 0, 8)]; }
+
+int32 EyeFrontline::Rank()
 {
-	static const TCHAR* Names[] = { TEXT("RECLUTA"), TEXT("SOLDATO"), TEXT("CAPORALE"), TEXT("SERGENTE"), TEXT("TENENTE"), TEXT("CAPITANO"), TEXT("MAGGIORE"), TEXT("COLONNELLO"), TEXT("GENERALE") };
-	static const int32 At[] = { 0, 100, 300, 700, 1400, 2500, 4000, 6500, 10000 };
 	const int32 V = Honor();
 	int32 R = 0;
-	for (int32 k = 0; k < 9; ++k) { if (V >= At[k]) { R = k; } }
-	return Names[R];
+	for (int32 k = 0; k < 9; ++k) { if (V >= RankHonor[k]) { R = k; } }
+	return R;
+}
+
+const TCHAR* EyeFrontline::RankName(int32 R)
+{
+	static const TCHAR* Names[] = { TEXT("RECLUTA"), TEXT("SOLDATO"), TEXT("CAPORALE"), TEXT("SERGENTE"), TEXT("TENENTE"), TEXT("CAPITANO"), TEXT("MAGGIORE"), TEXT("COLONNELLO"), TEXT("GENERALE") };
+	return Names[R < 0 ? Rank() : FMath::Min(R, 8)];
 }
 
 // ----------------------------------------------------------------------
@@ -832,6 +841,27 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Me->ShowMessage(bWon ? FString::Printf(TEXT("EVENTO VINTO: ARRIVANO I RINFORZI   +%d ONORE"), Got) : FString::Printf(TEXT("I RINFORZI DELL'EVENTO VANNO AI %s"), SideName(S->EventWinner)), 6.f, true);
 		}
 		D.EventEnds = S->EventN;
+	}
+	// un grado nuovo: la decorazione. Chi portava quella di prima mette subito la nuova, chi ne ha scelta un'altra la tiene
+	if (const int32 Rk = Rank(); Rk != D.RankSeen)
+	{
+		if (D.RankSeen >= 0 && Rk > D.RankSeen)
+		{
+			int32 Packed = 0;
+			GConfig->GetInt(TEXT("EyeInTheSky"), TEXT("Style"), Packed, GGameUserSettingsIni);
+			FEyeStyle St = FEyeStyle::Unpack((uint32)Packed);
+			if (St.V[FEyeStyle::Deco] == D.RankSeen)
+			{
+				St.V[FEyeStyle::Deco] = (uint8)Rk;
+				GConfig->SetInt(TEXT("EyeInTheSky"), TEXT("Style"), (int32)St.Pack(), GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+				Me->ReloadLook();
+			}
+			Me->ShowMessage(FString::Printf(TEXT("PROMOSSO: %s!   DECORAZIONE NUOVA: %s"), RankName(Rk), FEyeStyle::Name(FEyeStyle::Deco, Rk, F)), 7.f, true);
+			if (UEyeSfx* Sfx = UEyeSfx::Get(Ctx)) { Sfx->Play2D(TEXT("ship_horn"), 0.8f, 1.4f); }
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: promosso %s, porta %s"), RankName(Rk), FEyeStyle::Name(FEyeStyle::Deco, St.V[FEyeStyle::Deco], F));
+		}
+		D.RankSeen = Rk;
 	}
 	// un punto preso con me dentro: onore
 	const bool bFresh = D.Owners.Num() != G->Num;
