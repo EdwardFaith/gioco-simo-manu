@@ -132,7 +132,7 @@ bool AEyeTerraBase::JumpToBattle(int32 City, AEyeSurvivor* By)
 	if (!L || !L->Cities.IsValidIndex(City) || !By || By->IsDead() || JumpCity >= 0 || WarpTime >= 0.f) { return false; }
 	By->CloseMenu();
 	if (!By->CheckPilotVisor()) { return false; }
-	bJumpWing = AEyeWingShip::PilotedBy(By) != nullptr || EyeNet::IsClient(this);
+	bJumpWing = AEyeWingShip::PilotedBy(By) != nullptr;
 	if (!bJumpWing)
 	{
 		if (bWrecking) { By->ShowMessage(TEXT("I COMANDI NON RISPONDONO: IL RAGNO LI STA RIPARANDO"), 2.5f, true); return false; }
@@ -145,8 +145,6 @@ bool AEyeTerraBase::JumpToBattle(int32 City, AEyeSurvivor* By)
 		}
 		else if (!bSeated)
 		{
-			bNetFollower = false;
-			ClaimTime = Time;
 			SitDown(By);
 		}
 		else if (Rider.Get() != By) { By->ShowMessage(TEXT("IN PLANCIA C'E' GIA' UN PILOTA"), 2.5f, true); return false; }

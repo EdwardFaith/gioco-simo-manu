@@ -116,7 +116,7 @@ public:
 	/** Verso dove parte il colpo perche' arrivi sotto il mirino di P (in prima e in terza persona). */
 	FVector AimDir(const AEyeSurvivor* P) const;
 	/** Il corpo di chi guida si vede da fuori (jeep, carro col portello aperto; nell'auto le ali bucavano il tetto)? */
-	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Tank || IsBoat(); }
+	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Sedan || Kind == EEyeVehicleKind::Tank || IsBoat(); }
 	/** La sagoma e le armi per l'HUD (Terra/EyeVehicleHud.cpp). */
 	void FillRide(struct FEyeRideInfo& I) const;
 	/** Il danno di una zona: 0 nuova, 1 distrutta. */
@@ -138,6 +138,11 @@ public:
 	/** Gli occhi del passeggero al posto Seat, nel mondo; bLean: sporto dal finestrino per sparare. */
 	FVector GetPassengerEye(int32 S, bool bLean) const;
 	/** Il suo pavimento e il verso (per chi lo vede da un altro computer). */
+	/** (Claude di Manu) DOVE SIEDE IL CORPO al posto S (0 = chi guida) per ogni fazione: il bacino dell'umano, il centro degli anelli
+	 *  dell'angelo o il ventre del ragno, girato col veicolo. OutKind: 1 posto aperto, 2 sotto un tetto, 3 in piedi nel portello. */
+	bool RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uint8& OutKind, float& OutScale) const;
+	/** Le due impugnature del volante, nel mondo (false: non ha un volante). */
+	bool WheelGrips(FVector Out[2]) const;
 	FRotator GetSeatRot() const { return FRotator(0.f, Yaw, 0.f); }
 	/** Su chi ospita: qualcuno si siede o si alza. */
 	void ServerSetPassenger(AEyeSurvivor* S, int32 InSeat, bool bOn);

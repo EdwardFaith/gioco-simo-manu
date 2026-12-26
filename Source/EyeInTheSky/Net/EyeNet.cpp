@@ -363,9 +363,9 @@ void AEyeNetState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeNetState, DayTime);
-	DOREPLIFETIME(AEyeNetState, Ship);
+	DOREPLIFETIME(AEyeNetState, Ships);
 	DOREPLIFETIME(AEyeNetState, Wings);
-	DOREPLIFETIME(AEyeNetState, ShipEdits);
+	DOREPLIFETIME(AEyeNetState, Designs);
 	DOREPLIFETIME(AEyeNetState, HostFaction);
 	DOREPLIFETIME(AEyeNetState, Conquest);
 	DOREPLIFETIME(AEyeNetState, Frontline);   // (Claude di Simo)
@@ -752,6 +752,29 @@ void AEyeNetState::SetWing(const FEyeNetWing& W)
 	ForceNetUpdate();
 }
 
+void AEyeNetState::SetShip(const FEyeNetShip& S)
+{
+	FEyeNetShip* E = Ships.FindByPredicate([&S](const FEyeNetShip& O) { return O.Owner == S.Owner; });
+	if (E) { *E = S; } else { Ships.Add(S); }
+	ForceNetUpdate();
+}
+
+void AEyeNetState::SetDesign(int32 PlayerId, const TArray<FEyeNetShipEdit>& Pieces)
+{
+	FEyeNetShipDesign* E = Designs.FindByPredicate([PlayerId](const FEyeNetShipDesign& O) { return O.Owner == PlayerId; });
+	if (!E) { E = &Designs.AddDefaulted_GetRef(); E->Owner = PlayerId; }
+	E->Pieces = Pieces;
+	ForceNetUpdate();
+}
+
+void AEyeNetState::ForgetPlayer(int32 PlayerId)
+{
+	Ships.RemoveAll([PlayerId](const FEyeNetShip& O) { return O.Owner == PlayerId; });
+	Wings.RemoveAll([PlayerId](const FEyeNetWing& O) { return O.Owner == PlayerId; });
+	Designs.RemoveAll([PlayerId](const FEyeNetShipDesign& O) { return O.Owner == PlayerId; });
+	ForceNetUpdate();
+}
+
 void AEyeTerraController::Server_Wing_Implementation(const FEyeNetWing& W)
 {
 	// la nave personale: il padrone manda lo stato, il server lo passa a tutti
@@ -764,15 +787,12 @@ void AEyeTerraController::Server_Wing_Implementation(const FEyeNetWing& W)
 
 void AEyeTerraController::Server_Ship_Implementation(const FEyeNetShip& S)
 {
-	// la nave-casa: chi la guida manda lo stato, il server lo passa a tutti
+	// (Claude di Manu) la nave-casa di questo giocatore: il padrone manda lo stato, il server lo passa a tutti
 	AEyeNetState* NS = AEyeNetState::Get(this);
 	if (!NS || !PlayerState) { return; }
 	FEyeNetShip C = S;
-	C.Owner = S.bFlying ? PlayerState->GetPlayerId() : -1;
-	NS->Ship = C;
-	NS->ForceNetUpdate();
-	// anche chi ospita la segue
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { if (!S.bFlying) { B->ApplyNetShip(C); } }
+	C.Owner = PlayerState->GetPlayerId();
+	NS->SetShip(C);
 }
 
 void AEyeTerraController::Server_Shot_Implementation(const FEyeNetShot& Shot)
@@ -1143,14 +1163,21 @@ void AEyeTerraController::Client_WingHit_Implementation(float Amount, FVector_Ne
 	if (AEyeWingShip* W = AEyeWingShip::Mine(this)) { W->ApplyHit(Amount, At); }
 }
 
-// (Claude di Simo) L'EDITOR DELLA NAVE-CASA in rete: chi entra manda il pezzo a chi ospita, che lo segna nella sua nave
-// (e quindi in ShipEdits, che vedono tutti)
-void AEyeTerraController::Server_ShipEdit_Implementation(FEyeNetShipEdit E)
+// (Claude di Manu) I COLPI SULLA NAVE-CASA DI UN ALTRO: li conta il computer del suo padrone
+void AEyeTerraController::Server_ShipHit_Implementation(int32 ShipOwner, float Amount, FVector_NetQuantize Local)
 {
-	if (AEyeNetState* S = AEyeNetState::Get(this)) { S->ServerShipEdit(E); }
+	Amount = FMath::Clamp(Amount, 0.f, 200.f);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AEyeTerraController* C = Cast<AEyeTerraController>(It->Get());
+		if (!C || !C->PlayerState || C->PlayerState->GetPlayerId() != ShipOwner) { continue; }
+		if (C->IsLocalController()) { C->Client_ShipHit_Implementation(Amount, Local); }
+		else { C->Client_ShipHit(Amount, Local); }
+		return;
+	}
 }
 
-void AEyeNetState::ServerShipEdit(const FEyeNetShipEdit& E)
+void AEyeTerraController::Client_ShipHit_Implementation(float Amount, FVector_NetQuantize Local)
 {
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->ApplyShipEdit(FIntVector(E.X, E.Y, E.Z), E.T, E.Style, false); }
+	if (AEyeTerraBase* B = AEyeTerraBase::Mine(this)) { B->BlastShip(B->FlyPoint(Local), Amount); }
 }

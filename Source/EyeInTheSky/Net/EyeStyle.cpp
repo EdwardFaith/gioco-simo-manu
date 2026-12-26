@@ -99,7 +99,12 @@ void FEyeStyle::Paint(UStaticMeshComponent* C) const
 	static UMaterialInterface* Whole = EyeAssets::Material(TEXT("M_CorpoVero"));
 	static UMaterialInterface* Mine = EyeAssets::Material(TEXT("M_CorpoMio"));
 	if (!Mine || (C->GetMaterial(0) != Whole && C->GetMaterial(0) != Mine)) { return; }
-	auto Packed = [](uint8 I) { return I ? (float)(Tints[I].Hex + 1) : 0.f; };   // sta esatto in un float (24 bit)
 	C->SetMaterial(0, Mine);
+	PaintData(C);
+}
+
+void FEyeStyle::PaintData(UPrimitiveComponent* C) const
+{
+	auto Packed = [](uint8 I) { return I ? (float)(Tints[I].Hex + 1) : 0.f; };   // sta esatto in un float (24 bit)
 	C->SetCustomPrimitiveDataVector4(5, FVector4(Packed(V[ColorA]), Packed(V[ColorB]), Packed(V[Glow]), V[Pattern] + 10.f * V[Finish]));
 }

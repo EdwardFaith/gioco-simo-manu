@@ -806,13 +806,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		// RETE: il nome sopra gli altri giocatori (rosso se morti)
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
-			// solo gli alleati della tua fazione hanno il segno (gli altri li riconosci dal corpo)
 			// (Claude di Simo) LISTA AMICI: chi hai segnato (F10) si vede sempre, anche se e' di un'altra fazione
 			if (*It == P || !It->IsRemoteCopy()) { continue; }
 			const FString FName = EyeNet::NameOf(*It);
 			const bool bMarked = EyeFriendList::IsMarked(FName);
-			if (It->GetFaction() != P->GetFaction() && !bMarked) { continue; }
-			const FLinearColor FC = It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : (bMarked ? FLinearColor(1.f, 0.85f, 0.25f) : EyeFaction::Color(P->GetFaction()));
+			// (Claude di Manu) gli altri GENERALI si vedono sempre, amici o nemici: nome, distanza e il colore della loro fazione
+			const FLinearColor FC = It->IsDead() ? FLinearColor(1.f, 0.3f, 0.25f) : (bMarked ? FLinearColor(1.f, 0.85f, 0.25f) : EyeFaction::Color(It->GetFaction()));
 			if (EyeFrontline::On(this) && EyeSquad::IsMate(P, *It)) { DrawMarker(P, It->GetNameAnchor(), FName, It->IsDead() ? FC : FLinearColor(0.45f, 1.f, 0.5f)); continue; }   // (Claude di Simo) la squadra: verde
 			DrawMarker(P, It->GetNameAnchor(), bMarked ? FString::Printf(TEXT("AMICO: %s (%s)"), *FName, EyeFaction::Name(It->GetFaction())) : FName, FC);
 		}

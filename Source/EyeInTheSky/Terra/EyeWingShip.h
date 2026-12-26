@@ -54,6 +54,7 @@ public:
 	int32 GetDock() const { return Dock; }
 	/** PlayerId del padrone (FASE C: "NAVE DI ..." nel telefono). */
 	int32 GetOwnerId() const { return OwnerId; }
+	bool IsLocalShip() const { return bLocal; }
 	bool IsPiloted() const { return bPiloted; }
 	FVector GetVelocity() const { return Vel; }
 	FVector GetPos() const { return Pos; }
@@ -135,7 +136,7 @@ public:
 	bool PushSolid(FVector& Center, float Radius) const;
 
 private:
-	static AEyeWingShip* Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner);
+	static AEyeWingShip* Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner, int32 InFac = -1);
 	void BuildMesh();
 	void RefreshHull();
 	void TickLocal(float Dt);
@@ -183,6 +184,8 @@ private:
 
 	bool bLocal = false;
 	int32 OwnerId = -1;
+	int32 Fac = 0;         // (Claude di Manu) la fazione del padrone (il modello)
+	int32 MySpace = -1;    // in che spazio vola (AEyeTerraSpace::FreePlanet)
 	bool bPiloted = false;
 	int32 Dock = -1;
 	int32 DockGoal = -1;                // in aggancio (pilota automatico verso il fianco)

@@ -279,7 +279,7 @@ static void Boom(UObject* Ctx, AEyeSurvivor* Me, const FMoonImpact& K)
 			if (H > BestH) { BestH = H; Best = V; }
 		}
 		const FVector To((Best.X + 0.5) * VoxelSize, (Best.Y + 0.5) * VoxelSize, (BestH + 3) * (double)VoxelSize);
-		if (bAboard) { if (!EyeNet::IsClient(Ctx) || Home->GetPilot() == Me) { Home->OrbitShift(Home->GetShipCenter(), To + FVector(0, 0, 60000.f), FQuat::Identity); } }
+		if (bAboard) { if (Home->IsMine()) { Home->OrbitShift(Home->GetShipCenter(), To + FVector(0, 0, 60000.f), FQuat::Identity); } }
 		else if (AEyeWingShip* Ride = AEyeWingShip::PilotedBy(Me)) { Ride->OrbitShift(Ride->GetActorLocation(), To + FVector(0, 0, 40000.f), FQuat::Identity); }
 		else
 		{

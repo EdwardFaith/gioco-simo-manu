@@ -30,4 +30,6 @@ struct FEyeStyle
 	bool HasPaint() const { return V[ColorA] || V[ColorB] || V[Glow] || V[Pattern] || V[Finish]; }
 	/** Mette i colori su un pezzo del corpo (solo se ha il materiale dei corpi). */
 	void Paint(UStaticMeshComponent* C) const;
+	/** Solo i dati dei colori (il corpo unico, Net/EyeSkinBody, ha i materiali suoi). */
+	void PaintData(class UPrimitiveComponent* C) const;
 };

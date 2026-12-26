@@ -1,4 +1,6 @@
 #include "Terra/EyeVehicle.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Core/EyeCarve.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
@@ -542,6 +544,58 @@ int32 AEyeVehicle::FreePassengerSeat() const
 	return 0;
 }
 
+bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uint8& OutKind, float& OutScale) const
+{
+	if (!Body || Kind == EEyeVehicleKind::Mech || IsSub()) { return false; }
+	const int32 F = Fac == 1 ? 1 : (Fac == 2 ? 2 : 0);   // umano, angelo, ragno
+	const USceneComponent* Frame = Body.Get();
+	FVector L; FRotator R = FRotator::ZeroRotator;
+	float Down, K;   // quanto sotto gli occhi sta il bacino (o il centro), e quanto si rimpicciolisce per starci dentro
+	if (Kind == EEyeVehicleKind::Tank)
+	{
+		if (Turret) { Frame = Turret.Get(); }
+		const float Top = Robot.Parts.Num() > 0 ? 168.f : 118.f;
+		static const float D[3] = { 72.f, 4.f, 26.f }, Kt[3] = { 0.92f, 0.55f, 0.62f };
+		L = S == 0 ? FVector(-40.f, 0.f, Top) : FVector(-10.f, 62.f, Top - 6.f);
+		Down = D[F]; K = Kt[F]; OutKind = 3;
+	}
+	else if (IsGunship())
+	{
+		static const float D[3] = { 58.f, 20.f, 38.f }, Kg[3] = { 0.9f, 0.6f, 0.7f };
+		L = S == 0 ? Seat : FVector(S == 3 ? -110.f : 20.f, (S == 2 ? -1.f : 1.f) * (bLean ? 200.f : 155.f), 265.f);
+		if (S > 0) { R.Yaw = S == 2 ? -90.f : 90.f; }   // seduto sul portellone, la faccia fuori
+		Down = D[F]; K = Kg[F]; OutKind = 1;
+	}
+	else
+	{
+		const bool bRoof = Kind == EEyeVehicleKind::Sedan;
+		static const float Open[3] = { 45.f, 14.f, 30.f }, Roof[3] = { 63.f, 36.f, 40.f }, Ko[3] = { 0.86f, 0.52f, 0.66f }, Kr[3] = { 0.72f, 0.38f, 0.48f };
+		if (S == 0) { L = Seat; }
+		else if (IsBoat()) { L = FVector(S == 1 ? -26.f : -132.f, S == 2 ? -44.f : 44.f, 166.f); }
+		else { L = FVector(S == 1 ? Seat.X : Seat.X - 105.f, (S == 2 ? -1.f : 1.f) * FMath::Abs(Seat.Y), Seat.Z); }
+		if (bLean) { L.Y += FMath::Sign(L.Y) * 22.f; L.Z += 6.f; }
+		L.X -= 8.f;
+		if (bRoof && F == 2) { L.X += 26.f; }   // il ragno e' lungo: piu' avanti, se no la pancia buca lo schienale
+		if (IsBoat()) { L.X -= 30.f; L.Z -= 34.f; }   // i sedili della barca sono piu' bassi e piu' indietro degli occhi
+		Down = bRoof ? Roof[F] : Open[F]; K = bRoof ? Kr[F] : Ko[F]; OutKind = bRoof ? 2 : 1;
+	}
+	static float Try[3] = { 0.f, 0.f, 1.f };   // -EyePosto=giu_avanti_scala: per provare le misure
+	static const bool bTry = [] { FString V; TArray<FString> P; if (!FParse::Value(FCommandLine::Get(), TEXT("EyePosto="), V)) { return false; } V.ParseIntoArray(P, TEXT("_")); for (int32 i = 0; i < 3 && i < P.Num(); ++i) { Try[i] = FCString::Atof(*P[i]); } return true; }();
+	if (bTry) { Down += Try[0]; L.X += Try[1]; K *= Try[2]; }
+	OutScale = K;
+	const FTransform X = Frame->GetComponentTransform();
+	Out = FTransform(X.GetRotation() * R.Quaternion(), X.TransformPosition(L - FVector(0.f, 0.f, Down)));
+	return true;
+}
+
+bool AEyeVehicle::WheelGrips(FVector Out[2]) const
+{
+	if (!SteerWheel) { return false; }
+	const FTransform X = SteerWheel->GetComponentTransform();
+	for (int32 s = 0; s < 2; ++s) { Out[s] = X.TransformPosition(FVector(2.f, s == 0 ? -15.f : 15.f, 3.f)); }
+	return true;
+}
+
 FVector AEyeVehicle::GetPassengerEye(int32 S, bool bLean) const
 {
 	if (Kind == EEyeVehicleKind::Tank)
@@ -593,7 +647,14 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	// oltre il mondo caricato non c'e' la strada: un veicolo laggiu' sembrerebbe sospeso nel vuoto
 	const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
-	const bool bShow = !VW || VW->IsShownAt(GetActorLocation()) || ((IsGunship() || IsNaval()) && HasDriver());   // (Claude di Simo) la cannoniera in volo si vede anche lontano
+	const bool bShow = !VW || VW->IsShownAt(GetActorLocation()) || HasDriver();   // (Claude di Simo) la cannoniera in volo si vede anche lontano
+	// (Claude di Manu) quello che guida o porta un giocatore arriva a tutti, da qualunque distanza (prima a 500 m spariva)
+	if (HasAuthority())
+	{
+		bool bPeople = NetDriverPawn != nullptr;
+		for (const TObjectPtr<AEyeSurvivor>& O : NetPassengers) { bPeople |= O != nullptr; }
+		bAlwaysRelevant = bPeople;
+	}
 	if (bEaten) { SetActorHiddenInGame(true); return; }
 	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
 	// (Claude di Manu) un attimo dopo: se e' di un esercito il suo modello l'ha gia' messo PaintArmy

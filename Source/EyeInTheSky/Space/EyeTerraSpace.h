@@ -68,6 +68,14 @@ public:
 	/** SPAZIO LIBERO: in orbita la sfera del pianeta sta ferma nel mondo e ci si vola intorno (anche sotto).
 	 *  true = attiva, col centro e il raggio della sfera. */
 	static bool GetFreeOrbit(const UObject* Ctx, FVector& OutCenter, double& OutRadius);
+	// (Claude di Manu) LE COORDINATE FRA GIOCATORI: a terra si sta nel mondo a blocchi (piatto), in orbita sulla sfera del pianeta.
+	/** In che spazio e' questo computer: -1 il mondo a blocchi, altrimenti la sfera di quel pianeta. Viaggia con ogni posizione. */
+	static int32 FreePlanet(const UObject* Ctx);
+	/** Porta una posizione dallo spazio di un altro giocatore al mio (OutTurn: come gira). Falso: era gia' giusta cosi'. */
+	static bool Rebase(const UObject* Ctx, int32 From, FVector& P, FQuat& OutTurn);
+	/** Sono a bordo della nave di un altro: passo nello spazio in cui sta lei (senza spostare niente). */
+	static void FollowSpace(const UObject* Ctx, int32 Space);
+	void EnterSphere(int32 Here, double A, double B, const FVector2D& Flat);
 	/** Si esce dallo spazio libero senza spostare niente (chi rinasce a terra dopo la morte nello spazio). */
 	static void ForgetFreeOrbit(const UObject* Ctx);
 	/** La quota di un punto: dalla sfera nello spazio libero, se no la Z. */

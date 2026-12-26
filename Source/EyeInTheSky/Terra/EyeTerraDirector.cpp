@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "GameFramework/PlayerState.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
@@ -1617,6 +1618,12 @@ void AEyeTerraGameMode::StartPlay()
 	// piu': ora c'e' il multiplayer vero.
 	EyeNet::SpawnWorld(GetWorld());
 	Super::StartPlay();
+}
+
+void AEyeTerraGameMode::Logout(AController* Exiting)
+{
+	if (Exiting && Exiting->PlayerState) { if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->ForgetPlayer(Exiting->PlayerState->GetPlayerId()); } }
+	Super::Logout(Exiting);
 }
 
 void AEyeTerraGameMode::PostLogin(APlayerController* NewPlayer)

@@ -464,6 +464,7 @@ public:
 	bool IsRemoteCopy() const { return bRemote; }
 	/** L'ultima posa arrivata dalla rete (solo per gli altri giocatori). */
 	const FEyeNetPose& GetPose() const { return Pose; }
+	bool HasBody() const { return Avatar.IsBuilt(); }
 	/** La testa (per il nome sopra la copia). */
 	FVector GetNameAnchor() const;
 	/** Braccia e gambe perse (EyeLimb). */
@@ -622,6 +623,10 @@ private:
 	void ApplyFpHands(int32 F);
 	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen = 0.5f, bool bWrap = false);
 	/** (Claude di Manu) come si tiene il piccone; per le prove -EyePresa=n_n_n... (x = lascia com'e'). */
+	/** (Claude di Manu) LE BRACCIA INTERE in prima persona: da ogni mano sull'arma al gomito e alla spalla, che sta fuori dallo schermo. */
+	void UpdateFpArms();
+	struct FFpArm { TWeakObjectPtr<USceneComponent> Hand, Fore, Upper; bool bRight = false; };
+	TArray<FFpArm> FpArms;
 	static float Presa(int32 i);   // dove iniziano, in FactionExtras, i pezzi di fazione della mano dei poteri
 	void ApplyFactionLook(int32 F);
 	void UpdateFactionLook();
@@ -665,7 +670,7 @@ private:
 	/** (Claude di Simo) il tuo corpo, visto da fuori (vista della nave da dietro): seduto in cabina col visore. */
 	UPROPERTY() TObjectPtr<USceneComponent> SelfBodyRoot;
 	bool bSelfBodyBuilt = false;
-	bool bTestCrouch = false;   // solo per le prove: resta accovacciato
+	bool bTestCrouch = false, bTestWalk = false;   // solo per le prove: resta accovacciato
 	float BodyQuiet = 0.f;   // ogni tanto si controlla che il corpo in prima persona non faccia ombra (la fa quello vero)
 	bool bFreeLookShown = false;
 	int32 SelfBodyLook = -1;   // vestito/classe/visore con cui e' stato fatto (se cambiano si rifa')
@@ -696,6 +701,22 @@ private:
 	bool bGrapple = false;
 	FVector GrapplePt = FVector::ZeroVector;
 	float GrappleT = 0.f;
+	// (Claude di Manu) Terra/EyeFactionMoves.cpp
+	float GrappleFly = 0.f, GrappleLen = 0.f, GrappleRope = 0.f, GrappleStuck = 0.f, GrappleSafe = -1.f;   // il filo vola, poi tira
+	FVector GrappleVel = FVector::ZeroVector, GrappleLocal = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> GrappleOn;   // attaccato a un nemico, a un veicolo, a un gigante
+	bool bSlamLeap = false;
+	float SlamT = 0.f, SlamCD = 0.f, SlamTop = 0.f;
+	FVector SlamDir = FVector::ZeroVector;
+	uint8 RemoteMove = 0;
+	float MipClock = 0.f;
+	void UpdateFactionJump(float Dt, bool bGround, bool bLocked, bool bDeck);
+	bool ThrowWeb();
+	void DropWeb(bool bLeap);
+	void WebLine(const FVector& From, const FVector& To, float Tight, float Dt);
+	void SlamLand(const FVector& At);
+	void SlamFx(const FVector& At, float Power);
+	float DualKick = 0.f, DualKickV = 0.f, DualRoll = 0.f, DualRollV = 0.f, DualAlpha = 0.f;
 	bool bDualGuns = false;
 	bool bThirdPerson = false;   // (Manu) V: la vista da dietro, si vede il corpo intero (lo stesso che vede l'amico)
 	FVector ThirdCam = FVector::ZeroVector;
@@ -889,6 +910,9 @@ private:
 	float SwingTime = 0.f;
 	bool bSpaceDeath = false;   // morto nello spazio: si rinasce nella base della fazione, non nel letto
 	bool bSwingHit = false;
+	int32 SwingStyle = 0;               // (Claude di Manu) quale dei tre colpi
+	float SwingHold = 0.f, SwingLast = -9.f;   // l'arma si pianta un attimo in quello che prende; quando e' partito l'ultimo colpo
+	void SwingImpact(const FVector& At, const FVector& Fwd, const FLinearColor& Chip, bool bFlesh);
 	FVector BirthPoint = FVector::ZeroVector;
 	float BirthYaw = 0.f;
 	int32 BirthFaction = 0;

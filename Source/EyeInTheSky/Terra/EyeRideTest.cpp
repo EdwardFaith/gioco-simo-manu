@@ -1,6 +1,12 @@
 // (Claude di Simo) -EyeMezziTest=1 (jeep, auto, carro) o =2 (gundam, cannoniera, colosso): si sale, si guarda in prima e in terza
 // persona, si spara e si prende un colpo su un fianco. Foto Mezzo_<nome>_<vista>: camera, sagoma, armi.
 #include "Terra/EyeSurvivor.h"
+#include "Net/EyeNet.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -96,6 +102,74 @@ void EyeRideViewTest(AEyeSurvivor* Me, float Dt)
 			UE_LOG(LogTemp, Display, TEXT("EyeMezziTest: sceso, telecamera a %.1f m dai piedi"), FVector::Dist(Me->GetEye(), Me->GetActorLocation()) / 100.f);
 			++Step; Phase = 0; T = 0.f;
 		}
+		break;
+	}
+}
+
+// (Claude di Manu) -EyePostiTest -EyeFz=n: chi e' di quella fazione al volante e da passeggero di ogni veicolo, fotografato da vicino.
+// Foto Posto<fazione>_<veicolo>_<vista>. Circa 40 s.
+extern int32 GEyeSeatTest;
+void EyeSeatTest(AEyeSurvivor* Me, float Dt)
+{
+	static int32 Step = -1, Phase = 0, Fz = 0;
+	static float T = 0.f;
+	static TWeakObjectPtr<AEyeVehicle> V;
+	static TWeakObjectPtr<ACameraActor> Cam;
+	static FVector Home;
+	static const TCHAR* Names[5] = { TEXT("jeep"), TEXT("auto"), TEXT("carro"), TEXT("cannoniera"), TEXT("barca") };
+	UWorld* W = Me->GetWorld();
+	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(Me);
+	Me->bGodMode = true;
+	GEyeSeatTest = 1;
+	T += Dt;
+	if (Step < 0)
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Fz);
+		if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(Me))) { if (TS->GetFaction() != Fz) { TS->SetFaction(Fz); } }
+		if (T < 14.f || !VW) { return; }
+		Home = Me->GetActorLocation(); Step = 0; T = 0.f;
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false); Cam->GetCameraComponent()->SetFieldOfView(50.f);
+		UPointLightComponent* L = NewObject<UPointLightComponent>(Cam.Get());
+		L->SetupAttachment(Cam->GetRootComponent()); L->SetIntensityUnits(ELightUnits::Candelas); L->SetIntensity(40.f); L->SetAttenuationRadius(1500.f); L->SetCastShadows(false); L->RegisterComponent();
+	}
+	if (Step >= 5) { if (T > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyePostiTest: fine")); FPlatformMisc::RequestExit(false); T = -99.f; } return; }
+	if (V.IsValid() && Cam.IsValid())
+	{
+		const int32 S = Phase >= 3 ? 1 : 0;
+		FTransform H; uint8 K; float Sc;
+		if (V->RiderSeat(S, Fz, false, H, K, Sc))
+		{
+			const FTransform X = V->GetActorTransform();
+			const FVector At = H.GetLocation() + FVector(0, 0, 14.f), Way = Phase == 1 ? FVector(330.f, -230.f, 110.f) : (Phase == 2 ? FVector(20.f, -400.f, 60.f) : (Step == 3 ? FVector(120.f, 420.f, 60.f) : FVector(300.f, 260.f, 130.f)));
+			const FVector From = At + X.TransformVectorNoScale(Way);
+			Cam->SetActorLocationAndRotation(From, (At - From).Rotation());
+		}
+		if (APlayerController* PC = W->GetFirstPlayerController()) { PC->SetViewTarget(Cam.Get()); if (PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; } }
+		Me->SetView(V->GetActorRotation().Yaw + (Phase == 2 ? 25.f : 0.f), -4.f);
+	}
+	auto Shot = [&](const TCHAR* K) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Posto%d_%s_%s"), Fz, Names[Step], K), false, false); };
+	switch (Phase)
+	{
+	case 0:
+	{
+		FVector At = Home + FVector(1500.f, 0.f, 0.f);
+		if (!AEyeVehicle::FindGunshipSpot(Me, Home + FVector(2500.f, 0.f, 0.f), At)) { At.Z = VW->GroundZ(At); }
+		if (Step == 3) { V = AEyeVehicle::SpawnGunship(W, Fz, At, 0.f); }
+		else if (Step == 4) { V = AEyeVehicle::SpawnNaval(W, EEyeVehicleKind::Boat, Fz, At, 0.f); }
+		else { V = AEyeVehicle::Spawn(W, Step == 0 ? EEyeVehicleKind::Jeep : (Step == 1 ? EEyeVehicleKind::Sedan : EEyeVehicleKind::Tank), At, 0.f); }
+		if (V.IsValid()) { V->Enter(Me); }
+		Phase = 1; T = 0.f;
+		break;
+	}
+	case 1: if (T > 3.f) { Shot(TEXT("davanti")); Phase = 11; T = 0.f; } break;
+	case 11: if (T > 0.15f) { Phase = 2; T = 0.f; } break;
+	case 2: if (T > 0.8f) { Shot(TEXT("lato")); Phase = 12; T = 0.f; } break;
+	case 12: if (T > 0.15f) { if (V.IsValid()) { V->Exit(); Me->SetPassenger(V.Get(), 1); } Phase = 3; T = 0.f; } break;
+	case 3: if (T > 1.2f) { Shot(TEXT("passeggero")); Phase = 13; T = 0.f; } break;
+	default:
+		if (T > 0.3f) { Me->SetPassenger(nullptr, 0); if (V.IsValid()) { V->Destroy(); } V = nullptr; ++Step; Phase = 0; T = 0.f; }
 		break;
 	}
 }

@@ -107,26 +107,6 @@ AEyeTerraBase::AEyeTerraBase()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
-AEyeTerraBase* AEyeTerraBase::Get(const UObject* WorldContext)
-{
-	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
-	if (!World)
-	{
-		return nullptr;
-	}
-	static TWeakObjectPtr<AEyeTerraBase> Cached;
-	if (Cached.IsValid() && Cached->GetWorld() == World)
-	{
-		return Cached.Get();
-	}
-	for (TActorIterator<AEyeTerraBase> It(World); It; ++It)
-	{
-		Cached = *It;
-		return *It;
-	}
-	return nullptr;
-}
-
 UStaticMeshComponent* AEyeTerraBase::Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough, float Metal, float Em, const FRotator& Rot, const TCHAR* Shape)
 {
 	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
@@ -1084,7 +1064,10 @@ void AEyeTerraBase::BuildStartShip(const FVector& Ground, float Yaw, int32 Stage
 	{
 		L.Reset();
 		ShipStageBlocks(ShipStage, L);
-		for (const FEyeShipVox& V : L) { W->SetVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); }
+		{
+			EyeNet::FApplyScope NoNet;   // (Claude di Manu) in rete gli altri la mettono da se' (StampCopy)
+			for (const FEyeShipVox& V : L) { W->ApplyRemoteVoxel(ShipToWorld(V.L.X, V.L.Y, V.L.Z), V.T); }
+		}
 		++ShipStage;
 	}
 	LoadShipDesign();   // (Claude di Simo) i pezzi messi con l'editor nelle partite prima
@@ -1496,15 +1479,10 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 	{
 		return;
 	}
-	// in rete: se la nave e' gia' in volo (la guida un altro), non si stacca una seconda volta
-	if (EyeNet::IsNet(this))
+	// (Claude di Manu) LE CHIAVI: ognuno fa decollare la sua
+	if (!IsMine())
 	{
-		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { if (NS->Ship.bFlying) { return; } }
-	}
-	// (Claude di Simo) LE CHIAVI: solo chi ospita fa decollare la nave-casa
-	if (By && EyeNet::IsClient(this))
-	{
-		By->ShowMessage(TEXT("NON E' LA TUA NAVE: LA NAVE-CASA LA GUIDA CHI OSPITA (LA TUA E' LA NAVETTA, TASTO U)"), 3.f, true);
+		if (By) { By->ShowMessage(TEXT("QUESTA NAVE E' DI UN ALTRO GENERALE: LA TUA LA CHIAMI CON U"), 3.f, true); }
 		return;
 	}
 	RebuildShipExpected();
@@ -1514,8 +1492,6 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 		return;
 	}
 	++NetLaunchSeq;
-	bNetFollower = false;
-	ClaimTime = Time;
 	Rider = By;
 	if (By)
 	{
@@ -1529,46 +1505,6 @@ void AEyeTerraBase::Launch(AEyeSurvivor* By)
 }
 
 
-void AEyeTerraBase::SetupFollowerShip()
-{
-	if (Shipyard != INDEX_NONE || !EyeNet::IsClient(this))
-	{
-		return;
-	}
-	const AEyeNetState* NS = AEyeNetState::Get(this);
-	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!NS || !W || NS->HostFaction < 0)
-	{
-		return;
-	}
-	TArray<EyeTerra::FPlace> Bases;
-	W->GetGen().FactionBases(Bases);
-	for (const EyeTerra::FPlace& B : Bases)
-	{
-		if (B.Faction != (uint8)NS->HostFaction || B.BaseIndex != 0)
-		{
-			continue;
-		}
-		// lo stesso punto di MakeStartCamp di chi ospita: il centro del bunker, sul tetto. Come StampPad ma SENZA
-		// toccare i blocchi (spianerebbe la nave arrivata dalla rete): solo dove sta la nave e come guarda
-		const FVector Ground((B.Center.X + 0.5f) * VoxelSize, (B.Center.Y + 0.5f) * VoxelSize, B.Ground * VoxelSize);
-		const FIntVector C = AEyeVoxelWorld::ToVoxel(Ground - FVector(0, 0, 10));
-		FEyeBaseObject O;
-		O.Type = (uint8)EyeItems::B_Shipyard;
-		ShipDirX = -1;   // Yaw 0, come chi ospita
-		O.Yaw = 0.f;
-		const FIntVector P0 = C - FIntVector(PadX / 2, PadY / 2, 0);
-		O.Pad = P0;
-		ShipOrigin = ShipDirX > 0 ? P0 + FIntVector(9, (PadY - ShipW) / 2, 1) : P0 + FIntVector(PadX - 10, PadY - 1 - (PadY - ShipW) / 2, 1);
-		O.Pos = W->VoxelCenter(C) + FVector(0, 0, VoxelSize * 0.5f);
-		Shipyard = Objects.Add(O);
-		ShipStage = EyeShipAllStages;
-		RebuildShipExpected();
-		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di chi ospita (fazione %d) e' sulla sua base a %s: la vedo"), NS->HostFaction, *Ground.ToString());
-		return;
-	}
-}
-
 void AEyeTerraBase::LaunchCells()
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -1579,11 +1515,14 @@ void AEyeTerraBase::LaunchCells()
 	// ogni computer stacca la sua nave (e' uguale per tutti): i blocchi tolti non viaggiano in rete
 	EyeNet::FApplyScope NoNet;
 	TArray<FIntVector> Cells;
+	// (Claude di Manu) dove il mondo non e' caricato ogni blocco risulta pieno: li' la nave si fa dal progetto, se no si porta via la terra
+	bool bHere = true;
+	for (const int32 Px : { -12, ShipLen / 2, ShipLen + 24 }) for (const int32 Py : { -14, ShipW + 13 }) { bHere &= W->IsGeneratedAt(AEyeVoxelWorld::VoxelCenter(ShipToWorld(Px, Py, 4))); }
 	ShipCells.Reset();
 	EngineKeys.Reset();
 	ShipMin = FIntVector(INT_MAX);
 	ShipMax = FIntVector(INT_MIN);
-	for (int32 x = -12; x <= ShipLen + 24; ++x)
+	for (int32 x = -12; bHere && x <= ShipLen + 24; ++x)
 	for (int32 y = -14; y <= ShipW + 13; ++y)
 	for (int32 z = 0; z <= 44; ++z)
 	{
@@ -1601,11 +1540,11 @@ void AEyeTerraBase::LaunchCells()
 		}
 	}
 	FVector Origin;
-	if (EyeNet::IsClient(this) && Cells.Num() < ShipExpected.Num() / 2)
+	if (Cells.Num() < ShipExpected.Num() / 2 && (!IsMine() || !bHere))
 	{
 		// RETE: la nave-casa di chi ospita e' posata dove qui il mondo non e' ancora caricato (un'altra base):
 		// la si fa dal progetto, cosi' chi entra la vede partire e volare
-		for (const FIntVector& V : Cells) { W->SetVoxel(V, 0); }
+		for (const TPair<FIntVector, uint8>& E : ShipExpected) { W->ApplyRemoteVoxel(ShipToWorld(E.Key.X, E.Key.Y, E.Key.Z), 0); }
 		ShipCells.Reset();
 		EngineKeys.Reset();
 		ShipMin = FIntVector(INT_MAX);
@@ -1618,7 +1557,7 @@ void AEyeTerraBase::LaunchCells()
 			ShipMin = FIntVector(FMath::Min(ShipMin.X, V.X), FMath::Min(ShipMin.Y, V.Y), FMath::Min(ShipMin.Z, V.Z));
 			ShipMax = FIntVector(FMath::Max(ShipMax.X, V.X), FMath::Max(ShipMax.Y, V.Y), FMath::Max(ShipMax.Z, V.Z));
 		}
-		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di chi ospita e' lontana (%d blocchi qui): la faccio dal progetto (%d)"), Cells.Num(), ShipCells.Num());
+		UE_LOG(LogTemp, Display, TEXT("RETE: una nave-casa e' lontana (%d blocchi qui): la faccio dal progetto (%d)"), Cells.Num(), ShipCells.Num());
 		ShipMesh = W->MeshFromCells(ShipCells, Origin);
 	}
 	else
@@ -1716,7 +1655,7 @@ void AEyeTerraBase::MakeShipQuat()
 {
 	// beccheggio e rollio sono "della prua": se la nave guarda -X i loro segni nel mondo si invertono
 	const float Dir = ShipDirX >= 0 ? 1.f : -1.f;
-	ShipQuat = FRotator((ShipPitch + FeelPitch) * Dir, ShipYaw, (ShipRoll + FeelRoll) * Dir).Quaternion();
+	ShipQuat = NetTurn * FRotator((ShipPitch + FeelPitch) * Dir, ShipYaw, (ShipRoll + FeelRoll) * Dir).Quaternion();
 }
 
 void AEyeTerraBase::UpdateFeel(float Dt, bool bCalm)
@@ -1767,9 +1706,9 @@ FVector AEyeTerraBase::FlyLocal(const FVector& World) const
 bool AEyeTerraBase::GetParkedBox(FVector& Min, FVector& Max) const
 {
 	if (bFlying || ShipExpected.Num() == 0) { return false; }
-	static FBox B(ForceInit);   // (si rifa' solo se la nave si sposta o cambia)
-	static FIntVector KeyAt = FIntVector::ZeroValue;
-	static int32 KeyN = -1;
+	FBox& B = ParkBox;   // (si rifa' solo se la nave si sposta o cambia)
+	FIntVector& KeyAt = ParkKey;
+	int32& KeyN = ParkN;
 	const FIntVector At = ShipToWorld(0, 0, 0);
 	if (At != KeyAt || KeyN != ShipExpected.Num())
 	{
@@ -1840,7 +1779,7 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 	{
 		// i blocchi tornano nel mondo, dove la nave e' arrivata (ogni computer li rimette da se')
 		EyeNet::FApplyScope NoNet;
-		for (const TPair<FIntVector, uint8>& C : ShipCells) { W->SetVoxel(C.Key + Off, C.Value); }
+		for (const TPair<FIntVector, uint8>& C : ShipCells) { W->ApplyRemoteVoxel(C.Key + Off, C.Value); }   // (Claude di Manu) anche dove il mondo qui non e' ancora caricato
 	}
 	ShipCells.Reset();
 	ShipOrigin += Off;
@@ -1923,18 +1862,18 @@ void AEyeTerraBase::Land(const FIntVector& Off, bool bWreck)
 			FX->Fireball(At + FVector(0, 0, 300.f), 700.f);
 		}
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), At, 1.f, 0.6f, 40000.f); S->Play2D(TEXT("metal_break"), 1.f, 0.45f); }
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Che botta. Raccolgo i pezzi e saldo, voi non toccate niente.")); }
-		if (!bNetFollower) { WreckTimer = 0.8f; }   // chi la guidava la spacca (i blocchi viaggiano in rete)
+		if (AEyeSpiderBot* Bot = IsMine() ? AEyeSpiderBot::Get(this) : nullptr) { Bot->Say(TEXT("Che botta. Raccolgo i pezzi e saldo, voi non toccate niente.")); }
+		if (IsMine()) { WreckTimer = 0.8f; }   // chi la guidava la spacca (i blocchi viaggiano in rete)
 	}
 	else
 	{
 		if (R) { R->ShowMessage(TEXT("ATTERRATI. LA CASA E' QUI, ORA. (F IN PLANCIA PER RIPARTIRE)"), 4.f, true); R->ShowPlanetTitle(); }
 		AEyeSurvivor::Shake(this, At, 0.6f, 6000.f);
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(At, 14, 120.f, FLinearColor(0.32f, 0.29f, 0.26f), 3.f, 400.f); }
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); }
-		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Posati. Casa nuova, stessa casa.")); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { if (IsMine()) { S->Play2D(TEXT("metal_break"), 0.8f, 0.6f); } else { S->Play(TEXT("metal_break"), At, 1.f, 0.6f, 15000.f); } }
+		if (AEyeSpiderBot* Bot = IsMine() ? AEyeSpiderBot::Get(this) : nullptr) { Bot->Say(TEXT("Posati. Casa nuova, stessa casa.")); }
 	}
-	if (!bNetFollower)
+	if (IsMine())
 	{
 		SendNetShip(0.f, true);   // gli altri la posano nello stesso punto
 	}
@@ -2001,23 +1940,7 @@ void AEyeTerraBase::CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, 
 // ----------------------------------------------------------------------
 // RETE: chi guida muove la nave; gli altri la copiano e ci salgono
 // ----------------------------------------------------------------------
-bool AEyeTerraBase::IsShipOwner() const
-{
-	if (!EyeNet::IsNet(this))
-	{
-		return true;
-	}
-	if (Time - ClaimTime < 1.5f)
-	{
-		return true;   // l'ho appena presa (lo stato della rete non e' ancora tornato)
-	}
-	const AEyeNetState* NS = AEyeNetState::Get(this);
-	if (!NS || NS->Ship.Owner < 0)
-	{
-		return !bNetFollower;
-	}
-	return NS->Ship.Owner == EyeNet::LocalPlayerId(this);
-}
+bool AEyeTerraBase::IsShipOwner() const { return NetOwner < 0; }   // (Claude di Manu) ognuno comanda la sua, sempre
 
 FEyeNetShip AEyeTerraBase::MakeNetShip() const
 {
@@ -2030,7 +1953,12 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 	S.Roll = ShipRoll + FeelRoll;
 	S.bHyper = bHyper;
 	S.Vel = ShipVel;
-	S.Owner = bFlying ? EyeNet::LocalPlayerId(this) : -1;
+	S.Owner = EyeNet::LocalPlayerId(this);
+	S.Stage = (uint8)(ShipStage >= ShipFlyStage ? ShipStage : 0);
+	S.Fac = (uint8)GetShipFaction();
+	S.Origin = ShipOrigin;
+	S.DirX = (int8)ShipDirX;
+	S.Space = (int8)(bFlying ? ShipSpace : -1);
 	S.bSeated = bSeated;
 	S.LandOff = LastLandOff;
 	S.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(ShipHull), 0, 100);
@@ -2045,7 +1973,7 @@ FEyeNetShip AEyeTerraBase::MakeNetShip() const
 
 void AEyeTerraBase::SendNetShip(float Dt, bool bForce)
 {
-	if (!EyeNet::IsNet(this))
+	if (!EyeNet::IsNet(this) || !IsMine() || EyeNet::LocalPlayerId(this) < 0)
 	{
 		return;
 	}
@@ -2058,7 +1986,7 @@ void AEyeTerraBase::SendNetShip(float Dt, bool bForce)
 	const FEyeNetShip S = MakeNetShip();
 	if (!EyeNet::IsClient(this))
 	{
-		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Ship = S; NS->ForceNetUpdate(); }
+		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->SetShip(S); }
 	}
 	else if (AEyeTerraController* PC = EyeNet::LocalController(this))
 	{
@@ -2066,8 +1994,9 @@ void AEyeTerraBase::SendNetShip(float Dt, bool bForce)
 	}
 }
 
-void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
+void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& In)
 {
+	FEyeNetShip S = In;
 	const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
 	if (S.bFlying)
 	{
@@ -2076,19 +2005,30 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 			LaunchCells();
 			if (!bFlying) { return; }
 			NetLaunchSeq = S.Launch;
-			bNetFollower = true;
 			UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa e' decollata con un altro pilota: la seguo"));
 			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("ship_launch"), GetShipCenter(), 1.f, 1.f, 30000.f); }
 		}
-		bNetFollower = true;
 		const FVector OldOff = ShipOffset;
 		const FQuat OldQ = ShipQuat;
 		const float OldYaw = ShipYaw;
+		// (Claude di Manu) il padrone puo' essere in orbita mentre io sono a terra (o il contrario): le sue coordinate si portano nel
+		// mio spazio. Se sono a bordo e' il contrario: sono io che passo nello spazio della nave
+		NetTurn = FQuat::Identity;
+		if (LocalAboard()) { AEyeTerraSpace::FollowSpace(this, S.Space); }
+		else
+		{
+			FVector C = ShipPivot + FVector(In.Offset);
+			if (AEyeTerraSpace::Rebase(this, S.Space, C, NetTurn))
+			{
+				S.Offset = C - ShipPivot;
+				S.Vel = NetTurn.RotateVector(FVector(In.Vel));
+			}
+		}
 		// lo stato arriva a scatti: tra uno e l'altro la nave va avanti con la sua velocita' (niente
 		// tremolio per chi sta a bordo), poi si corregge piano verso dove dovrebbe essere
-		if (!FVector(S.Offset).Equals(NetLastOffset, 0.5f))
+		if (!FVector(In.Offset).Equals(NetLastOffset, 0.5f))
 		{
-			NetLastOffset = FVector(S.Offset);
+			NetLastOffset = FVector(In.Offset);
 			NetAge = 0.f;
 		}
 		else
@@ -2137,15 +2077,16 @@ void AEyeTerraBase::ApplyNetShip(const FEyeNetShip& S)
 	}
 	else if (bFlying)
 	{
-		bNetFollower = true;
-		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa atterra (pilota di un altro)"));
-		Land(S.LandOff, S.bWreck);
-		bNetFollower = false;
+		UE_LOG(LogTemp, Display, TEXT("RETE: la nave-casa di %d atterra"), NetOwner);
+		NetTurn = FQuat::Identity;
+		Land(S.Origin - ShipOrigin, S.bWreck);
+		bNetStamped = true;
 	}
 }
 
 void AEyeTerraBase::UpdateLaunch(float Dt)
 {
+	if (!IsMine()) { if (bFlying) { UpdateFlight(Dt); } return; }
 	// (Claude di Manu) il computer di bordo e il salto nella battaglia
 	if (APlayerController* BPC = GetWorld()->GetFirstPlayerController())
 	{
@@ -2156,18 +2097,6 @@ void AEyeTerraBase::UpdateLaunch(float Dt)
 	EyeDuroTest(this, Dt);
 	if (!bFlying)
 	{
-		// in rete: la nave di un altro e' partita? anche qui si stacca e la si segue
-		if (EyeNet::IsNet(this))
-		{
-			const AEyeNetState* NS = AEyeNetState::Get(this);
-			NetRetry -= Dt;
-			SetupFollowerShip();   // chi entra: la nave-casa di chi ospita (una volta)
-			if (NS && NS->Ship.bFlying && NS->Ship.Owner != EyeNet::LocalPlayerId(this) && NetRetry <= 0.f)
-			{
-				NetRetry = 1.f;
-				ApplyNetShip(NS->Ship);
-			}
-		}
 		return;
 	}
 	UpdateFlight(Dt);
@@ -2394,19 +2323,14 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		else if (!bSeated && !Me->IsRiding() && ((Hit(EKeys::F) && FVector::Dist(Me->GetActorLocation(), FlyPoint(Cab)) < 260.f) || WheelRequest.Get() == Me))
 		{
 			WheelRequest.Reset();   // dal timone del casseretto: si va in plancia
-			const AEyeNetState* NS = AEyeNetState::Get(this);
 			if (bWrecking)
 			{
 				Me->ShowMessage(TEXT("I COMANDI NON RISPONDONO: IL RAGNO LI STA RIPARANDO..."), 2.f, true);
 			}
-			else if (EyeNet::IsNet(this) && NS && NS->Ship.bSeated && !bOwner)
+			else if (!bOwner)
 			{
-				Me->ShowMessage(TEXT("IN PLANCIA C'E' GIA' UN PILOTA: FAI DA EQUIPAGGIO (F AI CANNONI)"), 2.5f);
-			}
-			else if (EyeNet::IsClient(this))
-			{
-				// (Claude di Simo) LE CHIAVI: la nave-casa e' di chi ospita, solo lui la guida
-				Me->ShowMessage(TEXT("NON E' LA TUA NAVE: LA NAVE-CASA LA GUIDA CHI OSPITA (LA TUA E' LA NAVETTA, TASTO U)"), 3.f, true);
+				// (Claude di Manu) LE CHIAVI: ogni generale guida la sua
+				Me->ShowMessage(TEXT("LA GUIDA SOLO IL SUO GENERALE: FAI DA EQUIPAGGIO (F AI CANNONI), LA TUA LA CHIAMI CON U"), 3.f, true);
 			}
 			else if (!Me->CheckPilotVisor())
 			{
@@ -2415,9 +2339,6 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			else
 			{
 				// la prendi tu: da qui in poi la muove questo computer
-				bNetFollower = false;
-				ClaimTime = Time;
-				bOwner = true;
 				SitDown(Me);
 				R = Me;
 				SendNetShip(0.f, true);
@@ -2466,8 +2387,8 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	// in rete, se la guida un altro: si copia la sua nave
 	if (!bOwner)
 	{
-		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { ApplyNetShip(NS->Ship); }
-		if (bFlying && ShipMesh) { UpdateVoyage(Dt, Me, false); UpdateShipVisual(Dt); }
+		if (const AEyeNetState* NS = AEyeNetState::Get(this)) { if (const FEyeNetShip* S = NS->FindShip(NetOwner)) { ApplyNetShip(*S); } }
+		if (bFlying && ShipMesh) { UpdateVoyage(Dt, LocalAboard() ? Me : nullptr, false); UpdateShipVisual(Dt); }
 		return;
 	}
 
@@ -3042,6 +2963,8 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	if (!IsMine()) { TickCopy(Dt); return; }   // (Claude di Manu) la nave di un altro (Terra/EyeShipNet.cpp)
+	UpdateFleet(Dt);
 	// le navi personali (la tua e quelle degli altri) e il megazord
 	NaveFotoTest();
 	static const bool bAtterraTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAtterraTest"));
@@ -3223,7 +3146,7 @@ void AEyeTerraBase::Tick(float DeltaSeconds)
 			const int32 Was = ShipDamage;
 			ShipDamage = FindShipDamage(nullptr);
 			// IL RAGNO RIPARA A OGNI COLPO: a terra parte da solo appena vede un buco
-			if (ShipDamage > 0 && !bShipWork && !bFlying && !bEditing && ShipStage >= ShipStages && !EyeNet::IsClient(this))
+			if (ShipDamage > 0 && !bShipWork && !bFlying && !bEditing && ShipStage >= ShipStages)
 			{
 				StartShipWork(-1);
 			}
@@ -3509,10 +3432,7 @@ void AEyeTerraBase::LoadBrokenObjects()
 // Organismi di fazione, con lo stesso sistema di coordinate degli slot salvati.
 int32 AEyeTerraBase::GetShipFaction() const
 {
-	if (const AEyeNetState* NS = AEyeNetState::Get(this); NS && NS->HostFaction >= 0 && GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
-	{
-		return FMath::Clamp((int32)NS->HostFaction, 0, 2);
-	}
+	if (!IsMine()) { return FMath::Clamp(NetFac, 0, 2); }
 	if (ShipFac >= 0) { return FMath::Clamp(ShipFac, 0, 2); }
 	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{

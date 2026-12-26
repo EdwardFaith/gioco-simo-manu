@@ -71,6 +71,7 @@ public:
 	bool bPuppetFar = false;             // (prova dei buchi) nessuno diventa un nemico vero
 	bool IsPuppet(int32 I) const { return Puppets.ContainsByPredicate([I](const FPuppet& P) { return P.I == I; }); }
 	void DebugPuppets(bool bHit, bool bKill);
+	FString DebugSay(int32 I) const;
 
 	// --- server ---
 	/** Le citta' dove la battaglia e' vera (dal comando supremo, ogni secondo). */
@@ -198,6 +199,9 @@ private:
 		// (Claude di Manu) i buchi a cubetti (Terra/EyeHordeWounds.cpp)
 		TArray<FEyeWound> Wounds;
 		uint8 WoundSend = 0;                // quante volte ancora va detto subito agli altri
+		FTransform LaidRoot;                // il corpo a terra: dov'e' (per colpirlo ancora)
+		bool bLaid = false;
+		float Torn = 0.f;                   // quanto e' gia' stato fatto a pezzi da morto
 		bool bGiven = false;                // gia' passati al nemico vero
 		float GiveIn = 0.f;
 	};
@@ -377,7 +381,9 @@ private:
 	void Pose(FUnit& U, float Dt);
 	// (Claude di Manu) le ferite (Terra/EyeHordeWounds.cpp)
 	static constexpr int32 MaxWounds = 6;
-	void AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius);
+	void AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius, float Cap = 0.f);
+	void HitCorpse(FUnit& U, const FVector& Point, const FVector& Dir, float Damage);   // anche i caduti si rompono
+	void Chips(const FUnit& U, const FVector& Point, const FVector& Dir, int32 Count) const;   // i cubetti che saltano via
 	void BlastWounds(FUnit& U, const FVector& Center, float F);
 	void TakeWounds(FUnit& U, const AActor* From);     // il nemico vero torna folla: si tiene i suoi buchi
 	void GiveWounds(float Dt);                         // la folla diventa un nemico vero: i buchi passano a lui

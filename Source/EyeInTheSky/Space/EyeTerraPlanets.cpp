@@ -705,9 +705,113 @@ float AEyeTerraSpace::AltitudeOf(const UObject* Ctx, const FVector& P)
 	return P.Z;
 }
 
+namespace
+{
+	/** G(a,b): la faccia della sfera (come in FlatUnder). */
+	FQuat SphereFace(double A, double B) { return FQuat(FVector(0, 1, 0), (float)A) * FQuat(FVector(1, 0, 0), (float)B); }
+	/** Un punto della sfera -> il suo posto nel mondo a blocchi, scegliendo la copia della mappa piu' vicina a Near. */
+	void SphereToFlat(int32 Here, const FVector& P, const FVector& Near, FVector& OutFlat, FQuat& OutRot)
+	{
+		const double R = PlanetRadius(Here), Rw = PlanetWrapRadius(Here);
+		const FVector3d D = FVector3d(P) - FVector3d(PlanetCenterX(Here), 0.0, -R);
+		const FVector M = FVector(D.GetSafeNormal());
+		const float SY = FQuat(FVector(0, 1, 0), -1.f).RotateVector(FVector::UpVector).X / FMath::Sin(1.f);
+		const float TX = FQuat(FVector(1, 0, 0), -1.f).RotateVector(FVector::UpVector).Y / FMath::Sin(1.f);
+		double A = FMath::Asin(FMath::Clamp(M.X / SY, -1.f, 1.f));
+		double B = FMath::Atan2(M.Y / TX, M.Z);
+		auto Flat = [&](double Aa, double Bb)
+		{
+			const double Y = (double)WrapAround(FMath::RoundToInt(Bb * Rw / VoxelSize), 0, TileOf(Here)) * VoxelSize;
+			return FVector(PlanetCenterX(Here) - Aa * Rw, Y, D.Size() - R);
+		};
+		const double A2 = A >= 0.0 ? PI - A : -PI - A, B2 = FMath::UnwindRadians(B + PI);
+		if (FVector::DotProduct(SphereFace(A2, B2).Inverse().RotateVector(FVector::UpVector), M) > 0.999f
+			&& FVector::DistSquared2D(Flat(A2, B2), Near) < FVector::DistSquared2D(Flat(A, B), Near)) { A = A2; B = B2; }
+		OutFlat = Flat(A, B);
+		OutRot = SphereFace(A, B);
+	}
+}
+
+int32 AEyeTerraSpace::FreePlanet(const UObject* Ctx)
+{
+	const AEyeTerraSpace* S = Get(Ctx);
+	return S && S->bFree ? S->FreeHere : -1;
+}
+
+bool AEyeTerraSpace::Rebase(const UObject* Ctx, int32 From, FVector& P, FQuat& OutTurn)
+{
+	OutTurn = FQuat::Identity;
+	const AEyeTerraSpace* S = Get(Ctx);
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx);
+	if (!S || !Me) { return false; }
+	const int32 To = S->bFree ? S->FreeHere : -1;
+	const FVector My = Me->GetActorLocation();
+	bool bAny = false;
+	if (From >= 0 && To < 0 && InSystem(From))
+	{
+		// lui e' in orbita, io nel mondo a blocchi: lo vedo in alto, sopra il suo posto
+		FVector F; FQuat R;
+		SphereToFlat(From, P, My, F, R);
+		P = F;
+		OutTurn = R;
+		bAny = true;
+	}
+	else if (From < 0 && To >= 0)
+	{
+		if (PlanetAtWorld(P.X) != To) { return false; }   // su un altro pianeta
+		// lui e' nel mondo a blocchi, io in orbita: lo vedo sul suo punto della sfera
+		const double Rw = PlanetWrapRadius(To);
+		OutTurn = SphereFace(-(P.X - PlanetCenterX(To)) / Rw, FMath::Fmod(P.Y / Rw, 2.0 * PI)).Inverse();
+		P = S->FreeCenter + OutTurn.RotateVector(FVector::UpVector) * (S->FreeR + P.Z);
+		return true;
+	}
+	else if (To >= 0) { return false; }
+	// la mappa si ripete: la copia piu' vicina a me (uno di qua e uno di la' dal bordo si vedono vicini)
+	const int32 Pl = PlanetAtWorld(My.X);
+	if (InSystem(Pl) && PlanetAtWorld(P.X) == Pl)
+	{
+		const double Full = (double)TileOf(Pl) * VoxelSize;
+		const double Dx = FMath::RoundToDouble((My.X - P.X) / Full) * Full, Dy = FMath::RoundToDouble((My.Y - P.Y) / Full) * Full;
+		if (Dx != 0.0 || Dy != 0.0) { P.X += Dx; P.Y += Dy; bAny = true; }
+	}
+	return bAny;
+}
+
+void AEyeTerraSpace::EnterSphere(int32 Here, double A, double B, const FVector2D& Flat)
+{
+	FreeHere = Here;
+	FreeR = PlanetRadius(Here);
+	EntryA = A;
+	EntryB = B;
+	FreeA = FreeB = FreeY0 = 0.0;
+	FreeCenter = FVector(PlanetCenterX(Here), 0.f, (float)-FreeR);
+	const FQuat GI = SphereFace(A, B).Inverse();
+	bFree = true;
+	MapN = GI.RotateVector(FVector::UpVector);
+	MapX = GI.RotateVector(FVector::ForwardVector);
+	MapY = GI.RotateVector(FVector::RightVector);
+	MapAt = Flat;
+}
+
+void AEyeTerraSpace::FollowSpace(const UObject* Ctx, int32 Space)
+{
+	AEyeTerraSpace* S = Get(Ctx);
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx);
+	if (!S || !Me || (S->bFree ? S->FreeHere : -1) == Space) { return; }
+	if (Space < 0 || !InSystem(Space)) { S->bFree = false; S->bOrbit = false; }
+	else
+	{
+		FVector F; FQuat R;
+		SphereToFlat(Space, Me->GetActorLocation(), FVector(S->MapAt, 0.f), F, R);
+		S->EnterSphere(Space, -(F.X - PlanetCenterX(Space)) / PlanetWrapRadius(Space), F.Y / PlanetWrapRadius(Space), FVector2D(F.X, F.Y));
+	}
+	UE_LOG(LogTemp, Display, TEXT("EyeFreeOrbit: seguo la nave su cui sto (spazio %d)"), Space);
+}
+
 void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 {
 	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
+	if (Base && !Base->IsMine() && Base->IsFlying()) { return; }   // (Claude di Manu) a bordo della nave di un altro: decide lei (FollowSpace)
 	const bool bTrip = (Base && Base->IsVoyage()) || bWingTrip;   // (Claude di Simo) anche il viaggio della navetta
 	if (!bFree)
 	{
@@ -836,7 +940,7 @@ void AEyeTerraSpace::ShiftForOrbit(const FVector& Cam, const FVector& NewCam, co
 		if (Base->GetPilot() == P || Base->IsAboard(P->GetActorLocation(), Off))
 		{
 			// (Claude di Simo) la nave-casa la sposta chi la guida (senza pilota: chi ospita); chi ci sta sopra viene con lei
-			if (Base->GetPilot() == P || (!Base->GetPilot() && !EyeNet::IsClient(this))) { Base->OrbitShift(Cam, NewCam, Rot); }
+			if (Base->IsMine()) { Base->OrbitShift(Cam, NewCam, Rot); }
 			return;
 		}
 	}
@@ -865,7 +969,7 @@ void AEyeTerraSpace::UpdateWrap()
 	FVector Off;
 	if (Base && Base->IsFlying() && (Base->GetPilot() == P || Base->IsAboard(At, Off)))
 	{
-		if (EyeNet::IsClient(this)) { return; }   // la nave la sposta chi ospita: tu vieni con lei
+		if (!Base->IsMine()) { return; }   // la nave la sposta il suo padrone: tu vieni con lei
 		At = Base->GetShipCenter();
 		Who = 1;
 	}

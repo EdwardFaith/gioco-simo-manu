@@ -13,6 +13,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Core/EyeMesh.h"
 #include "Engine/StaticMesh.h"
@@ -228,6 +229,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	}
 	Root->SetRelativeScale3D(Style.Scale());
 	for (USceneComponent* C : AllComps) { Style.Paint(Cast<UStaticMeshComponent>(C)); }
+	SkinBody.Paint(Style);
 	ShownGun = -1;
 	ShownLost = 0xFF;
 }
@@ -401,7 +403,8 @@ void FEyeAvatar::Destroy()
 	AllComps.Reset();
 	ShownHoles.Reset();
 	Root = Neck = AimRoot = Core = nullptr;
-	Holding = nullptr; bMesh = false; ShownTwo = -1;
+	SkinBody.Reset(); OldArms.Reset(); HoldBlend = -1.f; FoldK = 1.f;
+	Holding = nullptr; bMesh = false; ShownTwo = -1; Dual = nullptr; DualOf = -1; bLeft = false;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
 	for (int32 k = 0; k < 4; ++k) { GoldWing[k] = HaloArm[k] = nullptr; }
 	Elbow[0] = Elbow[1] = nullptr;
@@ -599,11 +602,58 @@ void FEyeAvatar::BuildGuns()
 
 void FEyeAvatar::Shot(int32 InGun)
 {
-	Kick = 1.f;
+	if (Dual) { bLeft = !bLeft; } else { bLeft = false; }
+	(bLeft ? KickL : Kick) = 1.f;
+}
+
+void FEyeAvatar::UpdateDual(bool bWant, float Dt)
+{
+	KickL *= FMath::Exp(-12.f * Dt);
+	bWant = bWant && ShownGun >= 0 && ShownGun < 5 && ShownGun != 3 && Gun[ShownGun] && !(ShownLost & EyeLimb::ArmL);
+	if (Dual && (!bWant || DualOf != ShownGun))
+	{
+		TArray<USceneComponent*> Kids;
+		Dual->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids) { AllComps.Remove(K); K->DestroyComponent(); }
+		AllComps.Remove(Dual);
+		Dual->DestroyComponent();
+		Dual = nullptr;
+	}
+	if (!bWant) { return; }
+	USceneComponent* G = Gun[ShownGun];
+	if (!Dual)
+	{
+		DualOf = ShownGun;
+		Dual = Joint(AimRoot, FVector::ZeroVector);
+		TArray<USceneComponent*> Kids;
+		G->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids)
+		{
+			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(K);
+			if (!M || !M->GetStaticMesh() || !M->IsVisible()) { continue; }
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Owner);
+			C->SetStaticMesh(M->GetStaticMesh());
+			C->SetupAttachment(Dual);
+			C->SetRelativeTransform(M->GetComponentTransform().GetRelativeTransform(G->GetComponentTransform()));
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			for (int32 i = 0; i < M->GetNumMaterials(); ++i) { C->SetMaterial(i, M->GetMaterial(i)); }
+			const TArray<float>& D = M->GetCustomPrimitiveData().Data;
+			for (int32 i = 0; i < D.Num(); ++i) { C->SetCustomPrimitiveDataFloat(i, D[i]); }
+			C->RegisterComponent();
+			AllComps.Add(C);
+		}
+	}
+	FVector At = G->GetRelativeLocation();
+	const FRotator R = G->GetRelativeRotation();
+	At.Y = At.Y > 25.f ? -At.Y : -FMath::Max(At.Y, 22.f);
+	At.X -= KickL * 8.f;
+	Dual->SetRelativeLocationAndRotation(At, FRotator(R.Pitch + KickL * 6.f, -R.Yaw, -R.Roll));
 }
 
 void FEyeAvatar::Swing()
 {
+	SwingStyle = SwingAgo < 1.05f ? (SwingStyle + 1) % 3 : 0;
+	SwingAgo = 0.f;
 	SwingT = 0.42f;
 }
 
@@ -611,6 +661,7 @@ FVector FEyeAvatar::GetMuzzle() const
 {
 	if (ShownGun >= 0 && ShownGun < 5 && Muzzle[ShownGun])
 	{
+		if (bLeft && Dual) { return Dual->GetComponentTransform().TransformPosition(Muzzle[ShownGun]->GetRelativeLocation()); }
 		return Muzzle[ShownGun]->GetComponentLocation();
 	}
 	return AimRoot ? AimRoot->GetComponentLocation() + AimRoot->GetForwardVector() * 40.f : (Owner ? Owner->GetActorLocation() : FVector::ZeroVector);
@@ -729,6 +780,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !(In.Lost & ArmBit[s]), true); } }
 		}
 	}
+	UpdateDual(In.bDual, Dt);
 	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
 	const bool bCrouch = (In.Flags & EyePoseFlags::Crouch) != 0;
 	const bool bReload = (In.Flags & EyePoseFlags::Reload) != 0;
@@ -738,6 +790,17 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, bCrouch ? 1.f : 0.f, Dt, 10.f);
 	ReloadAlpha = FMath::FInterpTo(ReloadAlpha, bReload ? 1.f : 0.f, Dt, 9.f);
 	SitAlpha = In.bPilot ? 1.f : FMath::FInterpTo(SitAlpha, (In.bDriving || In.bSeated) ? 1.f : 0.f, Dt, 8.f);
+	// (Claude di Manu) su un veicolo: seduto (o in piedi nel portello), rimpicciolito quanto serve, ali e zampe raccolte
+	if (In.Seat) { SitAlpha = In.Seat == 3 ? 0.f : 1.f; }
+	if (const FVector RootK(In.Seat ? In.SeatScale : 1.f); !Root->GetRelativeScale3D().Equals(RootK, 0.001f)) { Root->SetRelativeScale3D(RootK); }
+	if (const float WantK = In.Seat == 2 ? 0.3f : (In.Seat ? 0.55f : 1.f); WantK != FoldK)
+	{
+		const float Mul = WantK / FoldK;
+		FoldK = WantK;
+		for (int32 k = 0; k < 2; ++k) { if (Wing[k]) { Wing[k]->SetRelativeScale3D(Wing[k]->GetRelativeScale3D() * Mul); } }
+		for (int32 k = 0; k < 4; ++k) { if (GoldWing[k]) { GoldWing[k]->SetRelativeScale3D(GoldWing[k]->GetRelativeScale3D() * Mul); } }
+	}
+	if (In.Seat) { WalkAmount = SmoothSpeed = Lean = CrouchAlpha = 0.f; Motion = EyeMotion::State{}; SwingT = 0.f; }
 	if (In.bPilot)
 	{
 		// (Astra) al timone: subito seduto, niente resti della corsa
@@ -747,7 +810,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 	RingPhase += Dt * (1.f + SmoothSpeed / 500.f);
 	Kick *= FMath::Exp(-12.f * Dt);
-	SwingT = FMath::Max(0.f, SwingT - Dt);
+	SwingT = FMath::Max(0.f, SwingT - Dt); SwingAgo += Dt;
 
 	// (Astra) aria, muro (il ragno che si arrampica) e atterraggio
 	const bool bSit = In.bDriving || In.bSeated;
@@ -756,7 +819,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	if (bClimb) { ClimbAngle = In.WallYaw; }
 	const float Active = (1.f - SitAlpha) * (1.f - DeadAlpha);
 	const float Air = Motion.Air * Active, Land = Motion.Landing * Active, Wall = Motion.Wall * Active;
-	const EyeMotion::Attack Arc(SwingT);
+	const EyeMotion::Attack Arc(SwingT, SwingStyle);
 	const float Twist = Arc.Twist() * Active;
 	// il calcio: da questo computer arriva la fase esatta, dalla rete solo "sta calciando"
 	if (In.bKick && !bKicking) { FootKick = 0.55f; }
@@ -800,6 +863,13 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI + 0.14f * k;
 			const float Sw = FMath::Sin(P) * (16.f + Wall * 9.f) * Amp;
 			const float Up = FMath::Square(FMath::Max(0.f, FMath::Cos(P))) * (18.f + Wall * 10.f) * Amp + CrouchAlpha * 14.f + Air * (18.f + k * 4.f) + Land * 14.f + FMath::Sin(Breath + i) * 1.5f;
+			if (In.Seat)
+			{
+				// seduto: le due davanti sul volante, quelle in mezzo puntate a terra, quelle dietro raccolte sotto la schiena
+				static const float Ys[3] = { 20.f, 52.f, 158.f }, Ps[3] = { 16.f, -14.f, -10.f };
+				SpiderLeg[i]->SetRelativeRotation(FRotator(Ps[k] + FMath::Sin(Breath + i) * 1.2f, sd * Ys[k], 0.f));
+				continue;
+			}
 			SpiderLeg[i]->SetRelativeRotation(FRotator(Up, sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
 		}
 	}
@@ -808,8 +878,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
 		// coi tuoi occhi gli anelli girano sotto lo sguardo, non attorno alla testa
-		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 96.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
-		Core->SetRelativeScale3D(FVector(bOwn ? 0.62f : 1.f));
+		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 88.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
+		Core->SetRelativeScale3D(FVector(bOwn ? 0.52f : 1.f));
 		for (int32 k = 0; k < 3; ++k)
 		{
 			if (Rings[k]) { Rings[k]->SetRelativeRotation(Q[k] * FQuat(FVector::UpVector, RingPhase * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f))); }
@@ -848,9 +918,16 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
 	Drop += 26.f*SlideBlend;
 	if (bOwn) { Drop = FMath::Max(Drop, (bSpider ? 120.f : (Core ? 158.f : 162.f)) - In.OwnEye); }   // il petto resta sempre sotto gli occhi
-	const FVector Stand(bOwn ? 0.f : Arc.Hit * 7.f * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
-	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - (bOwn ? 0.f : Land * 8.f), Twist * 0.45f, Sway * (1.f - DeadAlpha)).Quaternion();
-	if (Wall > 0.001f)
+	const FVector Stand(bOwn ? 0.f : (Arc.Hit * 16.f - Arc.Wind * 6.f + Arc.Finish * 9.f) * Active, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
+	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - (bOwn ? 0.f : Land * 8.f - (Arc.Wind * 9.f - Arc.Hit * 12.f - Arc.Finish * 9.f) * Active), Twist * 0.45f, Sway * (1.f - DeadAlpha) + (bOwn ? 0.f : Arc.Roll() * 0.18f * Active)).Quaternion();
+	if (In.Seat)
+	{
+		// il sedile (o il portello) decide tutto: chi chiama mette Root nel punto giusto; il busto appena reclinato
+		const FVector Pv(0.f, 0.f, SeatLift(Faction) * In.SeatScale);
+		const FQuat Rec = FRotator(In.Seat == 2 ? 13.f : (In.Seat == 1 ? 5.f : 0.f), 0.f, 0.f).Quaternion();
+		Root->SetRelativeLocationAndRotation(Pv - Rec.RotateVector(Pv), Rec);
+	}
+	else if (Wall > 0.001f)
 	{
 		// (Astra) sul muro si gira attorno al torace: la testa in su, la schiena lontana dalla facciata, le zampe sulla parete
 		const FQuat BodyQ = FQuat::Slerp(Upright, FRotator(90.f, ClimbAngle, 0.f).Quaternion(), Wall).GetNormalized();
@@ -879,8 +956,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float HipPose = FMath::Lerp(FMath::Lerp(Leg.Hip,78.f,SlideBlend),89.f,Boot);
 		const float KneePose = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SlideBlend),-9.f,Boot);
 		const float Abduction = FMath::RadiansToDegrees(FMath::Atan2(-SideStep,Down));
-		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,90.f,SitAlpha)*(1.f-DeadAlpha),0.f,Abduction)); }
-		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(FMath::Lerp(KneePose,-90.f,SitAlpha)*(1.f-DeadAlpha),0.f,0.f)); }
+		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,In.Seat == 2 ? 72.f : 86.f,SitAlpha)*(1.f-DeadAlpha),0.f,Abduction)); }
+		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(FMath::Lerp(KneePose,In.Seat == 2 ? -38.f : -78.f,SitAlpha)*(1.f-DeadAlpha),0.f,0.f)); }
 		if (Tail[s]) { Tail[s]->SetRelativeRotation(FRotator(Swing * 0.5f + SitAlpha * 70.f + FMath::Sin(Time * 2.f + s) * 2.f * WalkAmount, 0.f, 0.f)); }
 		// le ali del Fnord: chiuse da fermo, vibrano correndo o in aria
 		if (Wing[s] && bMesh && Holding)
@@ -904,7 +981,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 
 	// le spalle seguono lo sguardo; il rinculo le spinge indietro, la ricarica abbassa l'arma
-	const float AimPitch = FMath::Clamp(SmoothPitch, -70.f, 70.f) * (1.f - DeadAlpha);
+	const float AimPitch = FMath::Clamp(SmoothPitch, -70.f, 70.f) * (1.f - DeadAlpha) * (In.bGrip ? 0.f : 1.f);
+	const float LookYaw = In.Seat ? FMath::Clamp(In.LookYaw, -80.f, 80.f) : 0.f;
 	const float Pick = Arc.Pitch() / 65.f;
 	const float Weight = ShownGun==4 ? 1.24f : (ShownGun==0 ? 0.65f : 1.f);
 	const float Draw = FMath::Sin(PI*ReloadAlpha)*Active;
@@ -914,9 +992,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		// (Astra) correndo senza mirare l'arma si abbassa e si mette di traverso; sul muro lo sguardo non piega il busto
 		const float Run = Motion.Run*Active*(1.f-ReloadAlpha)*((In.Flags & EyePoseFlags::Aim) ? 0.f : 1.f);
 		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+Arc.Hit*12.f-Arc.Wind*5.f, Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
-			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift, ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
+			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
 	}
-	if (Neck) { Neck->SetRelativeRotation(FRotator(AimPitch * 0.4f + Lean * 0.5f, FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
+	if (Neck) { Neck->SetRelativeRotation(FRotator((In.bGrip ? SmoothPitch : AimPitch) * 0.4f + Lean * 0.5f, LookYaw + FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -933,6 +1011,17 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			P += s==0 ? Throw*68.f-ReloadAlpha*24.f : -Throw*14.f+Kick*5.f;
 			Y += s==0 ? -Throw*19.f+Draw*17.f : -ReloadAlpha*5.f;
 		}
+		if (In.bGrip && Elbow[s] && !(In.Lost & (s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR)))
+		{
+			// (Claude di Manu) la mano sul volante davvero: spalla e gomito calcolati fino all'impugnatura
+			const FVector G = AimRoot->GetComponentTransform().InverseTransformPosition(In.Grip[s]) - Shoulder[s]->GetRelativeLocation();
+			const float L1 = FMath::Max(10.f, (float)Elbow[s]->GetRelativeLocation().Size()), L2 = L1 * 1.18f, Fl = FVector2D(G.X, G.Y).Size();
+			const EyeMotion::FLeg Arm = EyeMotion::Solve(Fl, -G.Z, L1, L2);
+			const float Th = FMath::RadiansToDegrees(FMath::Atan2(Fl, -(float)G.Z));
+			Shoulder[s]->SetRelativeRotation(FRotator(2.f * Th - Arm.Hip, FMath::RadiansToDegrees(FMath::Atan2(G.Y, G.X)), 0.f));
+			Elbow[s]->SetRelativeRotation(FRotator(-Arm.Knee, 0.f, 0.f));
+			continue;
+		}
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
 		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, 16.f));
@@ -940,8 +1029,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 	if (ShownGun == 3 && Gun[3])
 	{
-		Gun[3]->SetRelativeRotation(FRotator(Arc.Pitch()*.48f,0.f,Arc.Wind*8.f));
+		Gun[3]->SetRelativeRotation(FRotator(Arc.Pitch()*.62f,Arc.Side()*.7f,Arc.Roll()*.8f));
 	}
+	PoseSkin(bOwn, In.Lost, Dt);
 }
 
 // (Claude di Simo) IL SEGNO DELLA FAZIONE: l'editor del corpo e' diverso per ogni fazione (vedi EyeMenu, EyeCharPreview).
@@ -1128,7 +1218,10 @@ UStaticMeshComponent* FEyeAvatar::Model(USceneComponent* Parent, const TCHAR* Na
 void FEyeAvatar::BuildRedBody()
 {
 	bMesh = true;
-	Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f));
+	// (Claude di Manu) un corpo solo con lo scheletro; se manca il modello, i pezzi di prima
+	const bool bSkin = SkinBody.Build(Owner, Root) != nullptr;
+	if (bSkin) { AllComps.Add(SkinBody.Mesh); }
+	else { Model(Root, TEXT("R_Busto"), FVector(0.f, 0.f, 96.f)); }
 	// il collo della sottotuta: da fuori lo copre l'elmo, coi tuoi occhi chiude il buco dell'armatura
 	Part(Root, Cyl, FVector(-1.3f, 0.f, 141.f), FVector(24.f, 24.f, 12.f), 0x1a1718, 0.9f, 0.f);
 	// (Claude di Simo) il segno 1 dell'editor: ali di pipistrello al posto di quelle di piume (stesse giunture, stesso battito)
@@ -1146,14 +1239,51 @@ void FEyeAvatar::BuildRedBody()
 		// braccio e avambraccio col gomito (il braccio si apre un po' di lato come nel modello)
 		USceneComponent* Out = Joint(Shoulder[s], FVector::ZeroVector);
 		Out->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Side * 7.f)));
-		Model(Out, s == 0 ? TEXT("R_BraccioS") : TEXT("R_Braccio"));
+		UStaticMeshComponent* Upper = Model(Out, s == 0 ? TEXT("R_BraccioS") : TEXT("R_Braccio"));
 		Elbow[s] = Joint(Out, FVector(0.f, 0.f, -27.7f));
-		Model(Elbow[s], s == 0 ? TEXT("R_AvambraccioS") : TEXT("R_Avambraccio"));
+		UStaticMeshComponent* Lower = Model(Elbow[s], s == 0 ? TEXT("R_AvambraccioS") : TEXT("R_Avambraccio"));
+		if (bSkin) { if (Upper) { OldArms.Add(Upper); } if (Lower) { OldArms.Add(Lower); } }
 		Hip[s] = Joint(Root, FVector(2.7f, Side * 11.1f, 97.6f));
-		Model(Hip[s], s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia"));
+		if (!bSkin) { Model(Hip[s], s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia")); }
 		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
-		Model(Knee[s], s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco"));
+		if (!bSkin) { Model(Knee[s], s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco")); }
 	}
+	if (bSkin && Holding) { OldArms.Add(Holding); }
+	HoldBlend = -1.f;
+}
+
+void FEyeAvatar::PoseSkin(bool bOwn, uint8 Lost, float Dt)
+{
+	if (!SkinBody.IsOn() || !Root) { return; }
+	for (UStaticMeshComponent* A : OldArms) { if (A && A->bHiddenInGame == bOwn) { A->SetHiddenInGame(!bOwn); } }
+	const FTransform Base = Root->GetComponentTransform();
+	auto Of = [&Base](const USceneComponent* C) { return C->GetComponentTransform().GetRelativeTransform(Base); };
+	const float Want = ShownTwo == 1 ? 1.f : 0.f;
+	HoldBlend = HoldBlend < 0.f ? Want : FMath::FInterpConstantTo(HoldBlend, Want, Dt, 5.f);
+	const float K = FMath::SmoothStep(0.f, 1.f, HoldBlend);
+	FTransform Now[FEyeSkinBody::NumBones];
+	Now[FEyeSkinBody::Chest] = FTransform(FVector(0.f, 0.f, 96.f));
+	const FTransform Aim = FTransform(FVector(0.f, 0.f, -1.9f)) * Of(AimRoot);
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const int32 b = s == 0 ? FEyeSkinBody::ArmL : FEyeSkinBody::ArmR;
+		FTransform Arm, Fore;
+		FEyeSkinBody::Holding(s, Arm, Fore);
+		Arm = Arm * Aim; Fore = Fore * Aim;
+		const FTransform FreeArm = Of(Elbow[s]->GetAttachParent()), FreeFore = Of(Elbow[s]);
+		// dalle braccia che pendono a quelle sull'arma senza scatti; il gomito resta sempre in fondo al braccio
+		Now[b] = FTransform(FQuat::Slerp(FreeArm.GetRotation(), Arm.GetRotation(), K), FMath::Lerp(FreeArm.GetLocation(), Arm.GetLocation(), K));
+		Now[b + 1] = FTransform(FQuat::Slerp(FreeFore.GetRotation(), Fore.GetRotation(), K), Now[b].TransformPosition(FVector(0.f, 0.f, -27.7f)));
+		Now[b + 2] = Of(Hip[s]);
+		Now[b + 3] = Of(Knee[s]);
+	}
+	auto Pair = [](int32 b) { return 3u << b; };
+	uint32 Hide = 0;
+	if (bOwn || (Lost & EyeLimb::ArmL)) { Hide |= Pair(FEyeSkinBody::ArmL); }   // coi tuoi occhi le braccia sono quelle con l'arma
+	if (bOwn || (Lost & EyeLimb::ArmR)) { Hide |= Pair(FEyeSkinBody::ArmR); }
+	if (Lost & EyeLimb::LegL) { Hide |= Pair(FEyeSkinBody::ThighL); }
+	if (Lost & EyeLimb::LegR) { Hide |= Pair(FEyeSkinBody::ThighR); }
+	SkinBody.Pose(Now, Hide);
 }
 
 // Il Fedele (rif. 15): tre anelli d'occhi attorno al nucleo di luce, braccia di luce, quattro ali; l'arma d'oro fluttua davanti

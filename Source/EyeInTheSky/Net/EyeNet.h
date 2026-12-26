@@ -112,14 +112,17 @@ public:
 
 	/** Ora del giorno decisa da chi ospita. */
 	UPROPERTY(Replicated) float DayTime = -1.f;
-	/** La nave-casa in volo (la manda chi la guida). */
-	UPROPERTY(Replicated) FEyeNetShip Ship;
+	/** (Claude di Manu) LE NAVI-CASA: una per giocatore (la manda il suo padrone; Owner = PlayerId). */
+	UPROPERTY(Replicated) TArray<FEyeNetShip> Ships;
+	const FEyeNetShip* FindShip(int32 PlayerId) const { return Ships.FindByPredicate([PlayerId](const FEyeNetShip& S) { return S.Owner == PlayerId; }); }
+	void SetShip(const FEyeNetShip& S);
+	void SetDesign(int32 PlayerId, const TArray<FEyeNetShipEdit>& Pieces);
+	/** Sul server: un giocatore e' uscito, le sue navi con lui. */
+	void ForgetPlayer(int32 PlayerId);
 	/** Le navi personali dei giocatori (una per giocatore). */
 	UPROPERTY(Replicated) TArray<FEyeNetWing> Wings;
-	/** (Claude di Simo) L'EDITOR DELLA NAVE-CASA: i pezzi messi o tolti e lo stile dei modelli (li tiene chi ospita, li vedono tutti). */
-	UPROPERTY(Replicated) TArray<FEyeNetShipEdit> ShipEdits;
-	/** Sul server: un pezzo dell'editor cambiato da chi e' entrato. */
-	void ServerShipEdit(const FEyeNetShipEdit& E);
+	/** (Claude di Simo) L'EDITOR DELLA NAVE-CASA: i pezzi messi o tolti e lo stile dei modelli (Claude di Manu: uno per ogni nave). */
+	UPROPERTY(Replicated) TArray<FEyeNetShipDesign> Designs;
 	/** La fazione di chi ospita (-1: non ancora): chi entra sa dove sta la nave-casa (base 0 di quella fazione). */
 	UPROPERTY(Replicated) int8 HostFaction = -1;
 	/** (Manu) LA GUERRA GALATTICA: chi tiene i punti, le truppe, le offensive (le decide chi ospita, vedi Terra/EyeWar). */

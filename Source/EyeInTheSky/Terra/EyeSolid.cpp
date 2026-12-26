@@ -86,7 +86,17 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 		}
 		// (Claude di Manu) i pezzi della nave-casa (occhio, ali, anelli, zampe, motori, la navetta nell'hangar): solidi
 		// per tutti tranne che per la nave-casa stessa (la sua sfera di volo li contiene)
-		if (const AEyeTerraBase* HB = AEyeTerraBase::Get(Ctx); HB && Ctx != HB) { bPass |= HB->PushLook(Center, Radius); if (Radius < 300.f) { bPass |= HB->PushObjects(Center, Radius); } }
+		{
+			TArray<AEyeTerraBase*> Fleet;
+			AEyeTerraBase::All(Ctx, Fleet);
+			for (const AEyeTerraBase* HB : Fleet)
+			{
+				if (Ctx == HB) { continue; }
+				if (Cast<AEyeTerraBase>(Ctx)) { bPass |= HB->PushHull(Center, Radius); }   // (Claude di Manu) due navi-casa si urtano
+				bPass |= HB->PushLook(Center, Radius);
+				if (Radius < 300.f && HB->IsMine()) { bPass |= HB->PushObjects(Center, Radius); }
+			}
+		}
 		// (Claude di Manu) le navette a cubetti in volo (non per la nave-casa, non per chi la guida, non per se stessa)
 		if (!Cast<AEyeTerraBase>(Ctx))
 		{

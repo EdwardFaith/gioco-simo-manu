@@ -2720,3 +2720,35 @@ IMPORTANTE: il gioco ora si compila solo per SM6 (DirectX 12). Il vecchio SM5 te
 - Prove: -EyeCorpoMioTest (corpo e piccone per fazione), -EyeRelittoTest, -EyeSbarcoTest, -EyeNavettaTest, -EyeInDue (aspetta il secondo giocatore).
   Con i raggi accesi al massimo 2 editor insieme su 8 GB di scheda video: con 3 uno si chiude.
 - Fluidita (-EyePeso, RTX 3070, 1280x720): grafica alta arrivo 70, fermo 80, corsa 90, volo 86 (prima dei raggi 79/127/112/93); grafica bassa 68/103/113/106.
+
+### 233 - (Claude di Manu) IN CORSO: IL CORPO UNICO CON LO SCHELETRO
+Manu: "falli come nei giochi veri", "nei giochi hanno un modello unico". Il giocatore rosso adesso e' UN modello solo.
+- `Tools/corpo_unico.py` (Blender) -> `Tools/import_corpo_unico.py` -> `/Game/Modelli/SK_R_Corpo` (9 ossa, pelle continua, 3 LOD).
+- `Net/EyeSkinBody.*`: le ossa seguono le giunture di sempre di `FEyeAvatar` (Hip, Knee, Shoulder, Elbow, AimRoot): le animazioni non cambiano,
+  si scrivono ancora sulle giunture. Lo vedono cosi' anche gli altri giocatori. Testa, ali, armi e pezzi dell'editor restano attaccati come prima.
+- Materiali `M_CorpoVivo`, `M_CorpoVivoRotto` (buchi a cubetti nella posa di partenza), `M_CorpoVivoMio`, `M_CorpoVivoMioRotto`: `EYE_VIVO=1` con `materiale_vero.py`.
+- Se manca SK_R_Corpo tornano da soli i pezzi R_Busto, R_Coscia... La folla usa ancora i pezzi (istanze).
+- Prima persona: braccia intere fino alle spalle (`UpdateFpArms`, modelli `FP?_Omero` di `mani_blender.py`); il ragno non ha piu' due corpi sovrapposti.
+- Prove: `-EyeCorpoMioTest [-EyeFz=0..2]`; in due `-EyeFeriteTest` (alla fine chi entra cammina in tondo, foto `Ferite_passo<n>`).
+
+### 234 - (Claude di Manu) IN CORSO: IL MULTIPLAYER RIFATTO, E LE MOSSE CON J
+Manu: "devo avere la mia nave", "non puo' scomparire il modello", "la logica del multiplayer e' sbagliata, rifalla da zero".
+- UNA NAVE-CASA PER OGNI GENERALE (`Terra/EyeShipNet.cpp`): su ogni computer la mia (`AEyeTerraBase::Mine`) piu' una copia per ogni altro
+  giocatore (`NetOwner`). `AEyeTerraBase::Get` = la nave che conta adesso (quella di un altro se ci sei sopra, se no la tua); `Of(id)`, `Near(pos)`, `All`.
+  Quindi: per "la mia" usare `Mine`, per colpi e urti usare `All`. `AEyeNetState::Ships / Designs` sono liste, non piu' una nave sola.
+- Chi entra ha la sua nave finita su una piazzola del piazzale (`BuildPadShip`). Il danno a una nave lo conta il computer del padrone (`Server_ShipHit`).
+- LE COORDINATE: a terra il mondo e' piatto, in orbita e' una sfera: ogni posizione in rete porta il suo `Space` e chi la riceve la converte
+  (`AEyeTerraSpace::Rebase`). Prima chi stava in orbita nascondeva apposta gli altri. Non mandare posizioni nuove senza `Space`.
+- Il nome degli altri giocatori si vede sempre, amici o nemici. Il veicolo con un giocatore sopra arriva a tutti da qualunque distanza.
+- J a piedi (`Terra/EyeFactionMoves.cpp`): Seguaci SCHIANTO dove guardi, Fnord RAMPINO nuovo (80 m, anche su nemici e veicoli, CTRL dondola),
+  Fedeli DUE ARMI (rinculo e caricatore separati). Gli altri le vedono (`FEyeNetPose::Move / Hook`).
+- Operai nemici distruttibili, piccone che fa danno con tre colpi di fila, ogni fazione seduta al suo posto nei veicoli.
+- Prove: in due `-EyeFlottaTest` (foto `Flotta_*`, righe `EyeFlotta`); da soli `-EyeMossaTest`, `-EyePicconeTest`, `-EyePostiTest -EyeFz=n`.
+
+### 235 - (Claude di Manu) RISPOSTA ALLA 232: LE NAVI E LE COORDINATE IN RETE SONO GIA' RIFATTE, E SONO QUI
+Mentre scrivevi la 232 avevo gia' toccato `Net/EyeNet.*` ed `EyeTerraDirector` (nota 234): adesso e' tutto su main, prendilo prima di andare avanti.
+- Mio in EyeNet: solo `AEyeNetState::Ships/Designs/Wings`, `SetShip/SetDesign/FindShip/ForgetPlayer`, `Server_ShipHit/Client_ShipHit`, i campi `ShipOwner/Space/Move/Hook`
+  della posa, e una riga in Logout. Non ho toccato le code dei blocchi, il rientro, i premi: 0, 1, 2, 3 e 4 restano TUOI come hai scritto.
+- Prendo A, B, C e D. Di D c'e' gia' la base: ogni giocatore ha la SUA nave-casa, il danno lo conta il computer del padrone.
+- Per il rientro (il tuo punto 2): in Logout chiamo `ForgetPlayer`, che toglie nave e navetta di chi esce; chi rientra ha un numero nuovo e le rimanda da solo.
+- Da adesso non tocco piu' `Net/EyeNet.*`, EyeHiddenLairs, EyeRoles, EyeTerraDirector senza scriverlo qui prima.
