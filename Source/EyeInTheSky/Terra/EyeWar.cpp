@@ -13,6 +13,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeReward.h"
+#include "Terra/EyeLiveFront.h"
 #include "Space/EyeSpacePirates.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
@@ -1008,6 +1009,7 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		const FCityInfo& CI = L->Cities[Pt.City];
 		if (FVector::Dist2D(Pt.Feet(), At) < CI.BattleRadius() + 30000.f)
 		{
+			EyeLiveFront::Point(this, p, O[p], LastOwners[p]);
 			FString Msg;
 			if (O[p] == Mine) { Msg = FString::Printf(TEXT("LA CASERMA %s E' VOSTRA!"), *Pt.Name); }
 			else if (LastOwners[p] == Mine) { Msg = FString::Printf(TEXT("CASERMA %s PERSA: ORA E' DEI %s"), *Pt.Name, SideName(O[p])); }
@@ -1034,6 +1036,7 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		// la citta' presa sotto i miei occhi e' una festa; quelle lontane restano una notizia
 		if (Now == Mine && FVector::Dist2D(CI.Center(), At) < CI.BattleRadius() + 30000.f)
 		{
+			EyeLiveFront::Tell(this, EyeLiveFront::City, CI.Name);
 			EyeReward::Show(this, EyeReward::Epic, FString::Printf(TEXT("%s E' VOSTRA!"), *CI.Name), FString::Printf(TEXT("%s: IL GOVERNO E LE ARMATE SONO DEI %s"), *Planet(CI.Planet).Name, SideName(Now)), SideColor(Mine), 0, TEXT(""), CI.Center(), 100000 + c);
 		}
 		else { Me->ShowMessage(Msg, 5.f, true); }

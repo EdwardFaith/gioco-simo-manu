@@ -257,6 +257,8 @@ public:
 	UFUNCTION(Server, Reliable) void Server_RockBroken(int64 Key);
 	/** (Claude di Simo) GLI ABITANTI (Terra/EyeCitizens.cpp): un colpo o un'esplosione di chi e' entrato. */
 	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir);
+	/** (Claude di Simo) F su un soldato ferito (Terra/EyeLiveFront.cpp). */
+	UFUNCTION(Server, Reliable) void Server_Rescue(class AEyeTerraEnemy* E);
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
 	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig, float Power);
@@ -376,6 +378,8 @@ private:
 	void DrawSquad(class AEyeSurvivor* P, float X, float Y, float W);
 	/** (Claude di Simo) i compagni con un nome (Terra/EyeMates.cpp). */
 	void DrawMates(class AEyeSurvivor* P);
+	void DrawLiveFront(class AEyeSurvivor* P);
+	void DrawRoles(class AEyeSurvivor* P);
 	void DrawFrontDeath(class AEyeSurvivor* P, float Wait);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);

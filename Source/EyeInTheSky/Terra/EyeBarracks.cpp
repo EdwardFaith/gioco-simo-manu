@@ -645,6 +645,7 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 		float D = 0.f;
 		if (V.Gen && V.GenMode == 0 && V.Gen->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | GenBit; }
 		if (V.Flak && V.FlakMode == 0 && V.Flak->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | FlakBit; }
+		if (V.Pole && V.Pole->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | FlagBit; }
 		// lo scudo: ferma i colpi che entrano (non quelli di chi e' dentro)
 		if (!V.bShieldOn || !V.Dome) { continue; }
 		const EyeBase::FSite* Si = SiteOf(this, It.Key);
@@ -680,6 +681,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	AEyeWar* W = Get(Ctx);
 	if (!W) { return; }
 	if (Point & TrenchBit) { W->HitTrench(Point & ~TrenchBit, Damage, At); return; }
+	if (Point & FlagBit) { W->HitFlag(Point & ~FlagBit, Damage, At); return; }
 	if (Point & FurnishBit) { W->HitFurnish(Point & ~FurnishBit, Damage, At); return; }
 	const bool bGen = (Point & GenBit) != 0, bFlak = (Point & FlakBit) != 0;
 	const int32 P = Point & ~(GenBit | FlakBit);
@@ -727,6 +729,7 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius, const UObject* Who) co
 		if (!V.Gen || FVector::Dist2D(V.Gen->GetComponentLocation(), Center) > 6000.f + Radius) { continue; }
 		bAny |= EyeSolid::PushFromBlocks(V.Gen, Center, Radius);
 		if (V.Flak) { bAny |= EyeSolid::PushFromBlocks(V.Flak, Center, Radius); }
+		if (V.Pole) { bAny |= EyeSolid::PushFromBlocks(V.Pole, Center, Radius); }
 		// lo scudo tiene fuori i giocatori nemici a piedi
 		if (!P || !V.bShieldOn || !V.Dome || P->GetFaction() == PointOwner(this, It.Key)) { continue; }
 		const EyeBase::FSite* Si = SiteOf(this, It.Key);
@@ -768,6 +771,7 @@ int32 AEyeWar::DebugNearestBarracks(const FVector& P, bool bStanding) const
 void AEyeWar::HideBase(FBarracksVis& V)
 {
 	if (V.Look) { V.Look->Clear(); }
+	DropFlag(V, false);
 	for (UEyeBlockMesh* M : { V.Gen, V.Flak, V.Rect }) { if (M) { M->DestroyComponent(); } }
 	if (V.Dome) { V.Dome->DestroyComponent(); }
 	for (UStaticMeshComponent* C : V.Lights) { if (C) { C->DestroyComponent(); } }
@@ -818,6 +822,7 @@ void AEyeWar::UpdateBarracks(float Dt, AEyeSurvivor* Me)
 		}
 		V.Mode = Mode;
 		UpdateDefenses(V, p, Dt, Me);
+		UpdateFlag(V, p, Dt, Me);   // (Claude di Simo) Terra/EyeLiveFront.cpp
 		UpdateRect(V, p, Dt, Me);   // il rettangolo da conquistare (Terra/EyeBarracksZone.cpp)
 		V.Look->Tick(Dt, this);
 		V.FxT -= Dt;

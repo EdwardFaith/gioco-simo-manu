@@ -190,6 +190,15 @@ public:
 	float MateHealth01() const { return StartHealth > 0.f ? FMath::Clamp(Health / StartHealth, 0.f, 1.f) : 1.f; }
 	bool HasTarget() const { return Target.IsValid(); }
 	void MateRise();
+	// --- (Claude di Simo) I FERITI (Terra/EyeLiveFront.cpp): un soldato della tua fazione che resta a terra e si puo' salvare ---
+	bool IsWounded() const;
+	// --- (Claude di Simo) I RUOLI (Terra/EyeRoles.cpp) ---
+	enum ESoldierRole : uint8 { RoleNone = 0, RoleShield, RoleMedic, RoleOfficer, RoleSniper, RoleNum };
+	void SetSoldierRole(uint8 InRole);
+	uint8 GetSoldierRole() const { return SoldierRole; }
+	const TCHAR* RoleName() const;
+	static void RoleTest(AEyeSurvivor* Me, float Dt);
+	void Rescued();
 	/** EyeMates::EOrder: 0 seguimi, 1 difendi At, 2 attacca Foe (o quello che c'e' in At). */
 	void MateOrder(uint8 Order, const FVector& At, float InYaw, AActor* Foe);
 
@@ -294,6 +303,23 @@ private:
 	uint8 SeenAttack = 0;
 	int32 MateSlot = -1, MateSide = 0;
 	float MatePower = 1.f, MateDown = 0.f, MateCalm = 0.f;
+	bool bWasWounded = false, bNetWounded = false;
+	UPROPERTY(Replicated) uint8 SoldierRole = 0;
+	UPROPERTY(Transient) TObjectPtr<class UEyeBlockMesh> RoleGear;
+	uint8 GearShown = 0;
+	float ShieldHP = 0.f, RoleT = 0.5f, Spurred = 0.f, PanicTime = 0.f, SightT = 0.f, CareTime = 0.f;
+	FVector PanicFrom = FVector::ZeroVector;
+	void BuildGear();
+	void BreakGear(const FLinearColor& Color);
+	bool RoleBlocks(float& Damage, const FVector& Point, const FVector& Dir, bool bExplosive);
+	void OfficerDown();
+	void TickRole(float Dt);
+	void RoleAfterThink(float Dt);
+	mutable float LuckyRoll = -1.f;
+	bool MayBeWounded() const;
+	bool FallWounded(const FVector& Dir, int32 Style);
+	void WoundHeal();
+	void TickWounded(float Dt);
 	TWeakObjectPtr<AActor> MateFoe;
 	float MateHurt(float Damage, const FVector& Dir, AActor* By);
 	void MateFall(const FVector& Dir);

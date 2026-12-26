@@ -232,6 +232,10 @@ public:
 	static constexpr int32 FurnishBit = 1 << 22;
 	/** E quelli a una trincea dei fronti (Terra/EyeFronts.cpp). */
 	static constexpr int32 TrenchBit = 1 << 23;
+	/** (Claude di Simo) E quelli all'asta di una bandiera (Terra/EyeLiveFront.cpp). */
+	static constexpr int32 FlagBit = 1 << 24;
+	int32 DebugFlag(int32 Point) const { const FBarracksVis* V = BarracksVis.Find(Point); return V && V->Pole ? V->FlagSide : -1; }
+	void DebugSetOwner(int32 Point, int32 Side);
 	void BlastTrench(const FVector& Center, float Radius);
 	/** Un'esplosione rompe i mobili vicini (tutti i computer, da DetonateFX). */
 	void BlastFurnish(const FVector& Center, float Radius);
@@ -437,10 +441,19 @@ private:
 		int32 GenStyle = -1;
 		int32 RectKey = -1;      // cosa mostra la cornice adesso
 		bool bShieldOn = false;
+		UEyeBlockMesh* Pole = nullptr;       // (Claude di Simo) l'asta e il telo della bandiera
+		class UEyeMesh* Cloth = nullptr;
+		int32 FlagSide = -1;
+		bool bFlagGone = false;
+		float FlagK = 0.f, FlagT = 0.f, FlagPaintT = 0.f, PoleHP = 0.f;
 		float ShieldK = 0.f, RectK = 0.f, FxT = 0.f, FlakT = 0.f, FlakYaw = 0.f, FlakWarnT = 0.f;
 		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) i modelli di Blender (Terra/EyeBarracksLook.h)
 	};
 	void HideBase(FBarracksVis& V);
+	// (Claude di Simo) la bandiera sul tetto (Terra/EyeLiveFront.cpp)
+	void UpdateFlag(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me);
+	void DropFlag(FBarracksVis& V, bool bShow);
+	void HitFlag(int32 Point, float Damage, const FVector& At);
 	/** L'arredo delle caserme vicine (Terra/EyeBarracksInside.cpp): solo su questo computer. */
 	struct FFurnish
 	{
