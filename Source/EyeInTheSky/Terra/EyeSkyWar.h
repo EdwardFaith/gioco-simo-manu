@@ -148,10 +148,30 @@ public:
 	int32 SalvoHits = 0, SalvosFired = 0;   // per le prove
 	bool LocalShip(FVector& OutAt, class AEyeWingShip*& OutWing, class AEyeTerraBase*& OutHome) const;
 	void UpdateSalvos(float Dt);
-	/** (Claude di Manu) GLI ANGELI CADUTI DAL CIELO: i caccia dei Fedeli (ali e aureole) lasciano il cratere e restano a terra. */
-	struct FSkyWreck { TArray<TWeakObjectPtr<UStaticMeshComponent>> Parts; FVector At = FVector::ZeroVector; float Size = 600.f, T = 0.f; bool bDug = false; };
+	/** (Claude di Manu) GLI ANGELI CADUTI DAL CIELO: i caccia dei Fedeli (ali e aureole) lasciano il cratere e restano a terra.
+	 *  Vale per tutte le fazioni. Il relitto E' il caccia caduto, coi suoi cubi sotto: ci si sbatte, ci si sale, si buca, si spacca
+	 *  fino a farlo scoppiare; dove cade schiaccia i blocchi, cosi' le ali non restano infilate nei palazzi. */
+	struct FSkyWreck
+	{
+		USceneComponent* Root = nullptr;
+		EyeRobot::FSet Craft;
+		int32 Src = -1, Side = 0;          // di quale caccia era (in rete e' il suo nome)
+		FVector At = FVector::ZeroVector;
+		float Size = 600.f, T = 0.f, HP = 26.f, Dead = 0.f;   // Dead > 0: scoppiato, i pezzi stanno cadendo
+		bool bDug = false;
+		TArray<FVector> Crush;             // i blocchi del mondo ancora da schiacciare
+	};
 	TArray<FSkyWreck> Wrecks;
-	void LayWreck(const FEyeFighter& F);
+	/** I caccia tolti dai relitti vecchi: tornano a volare (rifarne uno da capo costa). */
+	struct FSpare { USceneComponent* Root = nullptr; EyeRobot::FSet Craft; int32 Side = 0; };
+	TArray<FSpare> Spares;
+	void LayWreck(FEyeFighter& F);
+	void NewCraft(FEyeFighter& F, int32 Idx);
+	void DropWreck(int32 i);
+	void WreckTest(float Dt, AEyeSurvivor* Me);   // -EyeRelittoTest
+	void BlowWreck(FSkyWreck& W, bool bHost);
+	/** Un pezzo di scafo (caccia, relitto, nave da sbarco) entro R dal tratto? */
+	bool CraftNear(const FVector& A, const FVector& B, float R) const;
 	void UpdateWrecks(float Dt);
 	bool DebugDropAngel(const FVector& At);
 	virtual void BeginPlay() override;

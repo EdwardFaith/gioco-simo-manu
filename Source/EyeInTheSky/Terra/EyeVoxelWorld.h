@@ -184,6 +184,8 @@ public:
 	/** Un colpo su un blocco. Ritorna true se si e' rotto. */
 	bool HitVoxel(const FIntVector& V, int32 Damage, const FVector& HitPoint, const FVector& Normal);
 	void Stain(const FIntVector& V);
+	/** (Claude di Manu) I blocchi accesi di una sezione (32x32x32), a gruppi di 2 m (Terra/EyeLamps). Falso se non e' caricata. */
+	bool CollectLamps(const FIntVector& Section, float (*Power)(uint8), TArray<struct FEyeLamp>& Out) const;
 	/** Scava una sfera (raggio in uu). Ritorna quanti blocchi ha tolto. */
 	int32 Carve(const FVector& Center, float Radius, bool bScorch = true, int32 MaxDebris = 90);
 	/** Esplosione completa: scava, fiamme, fumo, suono, scossa, danno a chi e' vicino. */

@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeLamps.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -25,6 +26,7 @@ AEyeTerraFX::AEyeTerraFX()
 	auto MakeISM = [this](const TCHAR* Name, bool bShadow)
 	{
 		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UEyeHordeISM>(Name);   // (Claude di Simo) la scatola la diciamo noi: non si conta pezzo per pezzo
+		C->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -768,7 +770,8 @@ void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Int
 	L->SetAttenuationRadius(Radius);
 	L->SetSourceRadius(FMath::Clamp(Radius*0.034f,2.f,105.f));
 	// (Claude di Manu) le esplosioni vicine buttano ombre vere (le scintille e gli spari piccoli no: sono troppi)
-	const bool bShade = Radius >= 1500.f && Life >= 0.12f && FVector::DistSquared(Pos, AshCenter) < FMath::Square(6500.f);
+	// coi raggi (MegaLights) costano quasi niente: allora anche gli spari
+	const bool bShade = (AEyeLamps::AllShadows() ? Radius >= 350.f : (Radius >= 1500.f && Life >= 0.12f)) && FVector::DistSquared(Pos, AshCenter) < FMath::Square(6500.f);
 	if (L->CastShadows != bShade) { L->SetCastShadows(bShade); }
 	L->SetVolumetricScatteringIntensity(Intensity>80000.f ? 0.32f : 0.08f);
 	L->SetIntensity(Intensity);

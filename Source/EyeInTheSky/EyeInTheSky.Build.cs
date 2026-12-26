@@ -19,6 +19,8 @@ public class EyeInTheSky : ModuleRules
 			"NetCore", "OnlineSubsystem", "OnlineSubsystemUtils", "RenderCore", "RHI"
 		});
 
+		PrivateIncludePathModuleNames.Add("Renderer");   // (Claude di Manu) RayTracingInstance.h: il mondo nel ray tracing (Core/EyeMesh)
+
 		// variabili con lo stesso nome in file diversi (si incontrano quando i file si compilano insieme): avviso, non errore
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
 

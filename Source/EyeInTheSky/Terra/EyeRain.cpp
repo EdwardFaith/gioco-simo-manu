@@ -35,6 +35,7 @@ AEyeRain::AEyeRain()
 	auto Make = [this](const TCHAR* Name)
 	{
 		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		C->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);

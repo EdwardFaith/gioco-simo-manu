@@ -245,6 +245,7 @@ void AEyeTerraSpace::BeginPlay()
 
 	// Le stelle: puntini al neon su una sfera enorme che segue la camera.
 	Stars = NewObject<UInstancedStaticMeshComponent>(this);
+	Stars->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 	Stars->SetupAttachment(RootComponent);
 	Stars->SetAbsolute(true, true, true);
 	Stars->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
@@ -258,6 +259,7 @@ void AEyeTerraSpace::BeginPlay()
  for (const FLinearColor& Color : Palette)
  {
   auto* Layer = NewObject<UInstancedStaticMeshComponent>(this);
+  Layer->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
   Layer->SetupAttachment(Stars);
   Layer->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
   Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1007,6 +1009,7 @@ void AEyeTerraSpace::UpdateStars(const FVector& Cam, float A)
     DeepSky->SetupAttachment(Stars);
     DeepSky->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     DeepSky->SetCastShadow(false);
+    DeepSky->SetVisibleInRayTracing(false);   // e' il cielo: fermerebbe tutti i raggi della luce
     DeepSky->RegisterComponent();
     TArray<FVector> V,N; TArray<FVector2D> UV; TArray<int32> Ind;
     for(int y=0;y<=64;++y) for(int x=0;x<=128;++x)

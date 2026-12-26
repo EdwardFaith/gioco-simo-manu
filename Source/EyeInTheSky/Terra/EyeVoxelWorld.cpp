@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
 #include "Misc/CommandLine.h"
 #include "Terra/EyeSkyWar.h"
@@ -922,6 +923,8 @@ AEyeVoxelWorld::AEyeVoxelWorld()
 	FarNear->SetupAttachment(RootComponent);
 	FarFar = CreateDefaultSubobject<UEyeMesh>(TEXT("FarFar"));
 	FarFar->SetupAttachment(RootComponent);
+	FarNear->SetVisibleInRayTracing(false);   // (Claude di Manu) sta sotto il suolo vero: ai raggi della luce darebbe fastidio
+	FarFar->SetVisibleInRayTracing(false);
 	for (UEyeMesh* F : { FarNear.Get(), FarFar.Get() })
 	{
 		F->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -973,6 +976,7 @@ void AEyeVoxelWorld::BeginPlay()
 		C->SetupAttachment(RootComponent);
 		C->SetAbsolute(true, true, true);
 		C->SetStaticMesh(EyeAssets::Shape(k ? TEXT("Cylinder") : TEXT("Cube")));
+		C->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 		C->SetMaterial(0, CityMat);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
@@ -1430,6 +1434,58 @@ void AEyeVoxelWorld::Stain(const FIntVector& V)
 		return;
 	}
 	SetVoxel(V, T | BloodFlag);
+}
+
+bool AEyeVoxelWorld::CollectLamps(const FIntVector& Section, float (*Power)(uint8), TArray<FEyeLamp>& Out) const
+{
+	if (Section.Z < 0 || Section.Z >= SectionsPerColumn) { return true; }
+	const FEyeVoxColumn* C = FindColumn(FIntPoint(Section.X, Section.Y));
+	if (!C || !C->bGenerated) { return false; }
+	const FEyeVoxSection& S = C->Sections[Section.Z];
+	if (!S.Data.IsValid()) { return true; }   // tutta uguale: aria o roccia
+	float Table[128];
+	for (int32 t = 0; t < 128; ++t) { Table[t] = Power((uint8)t); }
+	struct FAcc { FVector Sum = FVector::ZeroVector, Out = FVector::ZeroVector; FLinearColor Color = FLinearColor::Black; float W = 0.f; int32 N = 0; FIntVector V; bool bDown = false; };
+	TMap<int32, FAcc> Acc;
+	const TArray<uint8>& D = *S.Data;
+	static const FIntVector Six[6] = { FIntVector(0, 0, -1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1) };
+	for (int32 z = 0; z < 32; ++z) for (int32 y = 0; y < 32; ++y) for (int32 x = 0; x < 32; ++x)
+	{
+		const uint8 T = D[Idx(x, y, z)] & 0x7F;
+		const float P = Table[T];
+		if (P <= 0.f) { continue; }
+		const FIntVector V(Section.X * 32 + x, Section.Y * 32 + y, Section.Z * 32 + z);
+		FVector Free = FVector::ZeroVector;
+		int32 Open = 0;
+		for (int32 k = 0; k < 6; ++k) { if (!IsSolid(V + Six[k])) { Free += FVector(Six[k]); ++Open; } }
+		if (!Open) { continue; }
+		FAcc& A = Acc.FindOrAdd((x >> 2) | ((y >> 2) << 3) | ((z >> 2) << 6));
+		A.Sum += VoxelCenter(V) * P;
+		A.Out += Free;
+		A.bDown |= !IsSolid(V + Six[0]);
+		A.Color += Block(T).Color * P;
+		A.W += P;
+		if (A.N++ == 0) { A.V = V; }
+	}
+	for (const TPair<int32, FAcc>& It : Acc)
+	{
+		const FAcc& A = It.Value;
+		FVector N = A.Out.GetSafeNormal();
+		if (A.Out.Size() < 0.5f) { N = A.bDown ? FVector(0.f, 0.f, -1.f) : FVector(0.f, 0.f, 1.f); }
+		FEyeLamp L;
+		L.Voxel = A.V;
+		L.At = A.Sum / A.W;
+		// fuori dal blocco, se no la sua ombra la copre tutta
+		bool bFree = false;
+		for (int32 k = 0; k < 4 && !bFree; ++k) { L.At += N * (k ? 30.f : 45.f); bFree = !IsSolid(ToVoxel(L.At)); }
+		if (!bFree) { continue; }
+		L.Color = A.Color / A.W;
+		const float Top = FMath::Max(L.Color.GetMax(), 0.05f);
+		L.Color = FMath::Lerp(L.Color / Top, FLinearColor::White, 0.12f);
+		L.Power = FMath::Sqrt((float)A.N) * A.W / A.N;
+		Out.Add(L);
+	}
+	return true;
 }
 
 bool AEyeVoxelWorld::HitVoxel(const FIntVector& V, int32 Damage, const FVector& HitPoint, const FVector& Normal)

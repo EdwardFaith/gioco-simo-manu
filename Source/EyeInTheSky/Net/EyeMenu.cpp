@@ -1,5 +1,6 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyeLamps.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeIntro.h"
@@ -925,7 +926,16 @@ void SEyeMenu::ApplyGraphics(int32 Level)
 	static const float Rays[3] = { 4.f, 8.f, 12.f }, Steps[3] = { 4.f, 5.f, 7.f };
 	Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), Rays[Level]);
 	Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), Steps[Level]);
-	UE_LOG(LogTemp, Display, TEXT("EyeGrafica: livello %d"), Level);
+	// (Claude di Manu) LUCE VERA: alta e media usano i raggi della scheda video (Lumen, MegaLights, ombre virtuali); la bassa resta
+	// quella di prima, senza, cosi' chi ha il computer lento non perde niente
+	const float Rays3 = Level >= 1 ? 1.f : 0.f;
+	Set(TEXT("r.RayTracing.Enable"), Rays3);
+	Set(TEXT("r.Lumen.HardwareRayTracing"), Rays3);
+	Set(TEXT("r.MegaLights.EnableForProject"), Rays3);
+	Set(TEXT("r.Shadow.Virtual.Enable"), Rays3);
+	static const int32 Lamps[3] = { 8, 20, 36 };
+	AEyeLamps::MaxLights = Lamps[Level];
+	UE_LOG(LogTemp, Display, TEXT("EyeGrafica: livello %d, raggi %d, tutte le luci con l'ombra %d"), Level, int32(Rays3), AEyeLamps::AllShadows() ? 1 : 0);
 }
 
 void SEyeMenu::GetStartPowers(int32 Out[4])

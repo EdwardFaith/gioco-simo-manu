@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeConquest.h"
@@ -1563,6 +1564,7 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 	Time += Dt;
 	AEyeSurvivor* Player = ThePlayer(this);
 	UpdateEnvironment(Dt, Player);
+	AEyeLamps::Ensure(this);   // (Claude di Manu) le lampade fanno luce
 	// i nemici li mette chi ospita (e chi entra li riceve): attorno a ogni giocatore, a turno
 	if (!EyeNet::IsClient(this))
 	{

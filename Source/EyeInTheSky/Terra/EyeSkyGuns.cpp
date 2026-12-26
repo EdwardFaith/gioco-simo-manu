@@ -5,6 +5,13 @@
 // BORDATA PESANTE: quattro granate che volano (si vedono arrivare) verso il punto dove SARAI se non cambi rotta. Vai dritto: ti
 // prendono. Viri, freni o cambi quota: scoppiano a vuoto. Ogni computer lo fa per la nave di chi gioca li', come la contraerea.
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeBlocks.h"
+#include "Terra/EyeSkyCraft.h"
+#include "Terra/EyeSolid.h"
+#include "Engine/StaticMesh.h"
+#include "UnrealClient.h"
+#include "GameFramework/PlayerController.h"
+#include "Engine/World.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraBase.h"
@@ -135,34 +142,86 @@ void AEyeSkyWar::UpdateSalvos(float Dt)
 // GLI ANGELI CADUTI (Manu: "quando cadono devono lasciare il buco e non sparire"): i caccia dei Fedeli. Quello che cade torna in
 // battaglia da un hangar dopo qualche secondo, quindi a terra resta una COPIA dei suoi pezzi (quelli che aveva ancora), piantata nel cratere.
 // ---------------------------------------------------------------------------
-void AEyeSkyWar::LayWreck(const FEyeFighter& F)
+void AEyeSkyWar::LayWreck(FEyeFighter& F)
 {
-	if (!F.Root || F.Craft.Parts.Num() == 0) { return; }
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	if (!F.Root || F.Craft.Parts.Num() == 0 || (Me && FVector::Dist2D(Me->GetActorLocation(), F.Pos) > 200000.f)) { return; }
+	// il caccia caduto diventa il relitto, coi suoi cubi e i suoi buchi; al suo posto ne parte un altro
 	FSkyWreck W;
+	W.Src = int32(&F - Fighters.GetData());
+	W.Side = F.Side;
+	W.Root = F.Root;
+	W.Craft = MoveTemp(F.Craft);
 	W.At = F.Pos;
-	const FTransform Old = F.Root->GetComponentTransform();
-	const FTransform New(FRotator(-34.f, F.Dir.Rotation().Yaw, FMath::FRandRange(12.f, 30.f)), F.Pos, Old.GetScale3D());
-	for (const EyeRobot::FPart& P : F.Craft.Parts)
+	W.Root->SetWorldLocationAndRotation(F.Pos, FRotator(FMath::FRandRange(-16.f, -9.f), F.Dir.Rotation().Yaw, FMath::FRandRange(5.f, 13.f) * (F.Side == 2 ? -1.f : 1.f)));
+	W.Root->SetVisibility(true, true);
+	EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(W.Root));
+	for (EyeRobot::FPart& P : W.Craft.Parts)
 	{
-		if (!P.C || P.bGone || P.bFalling || !P.C->GetStaticMesh()) { continue; }
-		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
-		C->SetupAttachment(RootComponent);
-		C->SetUsingAbsoluteLocation(true);
-		C->SetUsingAbsoluteRotation(true);
-		C->SetUsingAbsoluteScale(true);
-		C->SetStaticMesh(P.C->GetStaticMesh());
-		for (int32 m = 0; m < P.C->GetNumMaterials(); ++m) { C->SetMaterial(m, P.C->GetMaterial(m)); }
-		const TArray<float>& Data = P.C->GetCustomPrimitiveData().Data;
-		for (int32 d = 0; d < Data.Num(); ++d) { C->SetCustomPrimitiveDataFloat(d, Data[d]); }
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetBoundsScale(1.5f);
-		C->SetWorldTransform(P.C->GetComponentTransform().GetRelativeTransform(Old) * New);
-		C->RegisterComponent();
-		AddInstanceComponent(C);
-		if (W.Parts.Num() == 0) { W.Size = FMath::Clamp(float(P.C->GetStaticMesh()->GetBounds().SphereRadius * P.C->GetComponentScale().GetMax()), 400.f, 1200.f); }
-		W.Parts.Add(C);
+		P.Anim = EyeRobot::EAnim::None;   // morto: niente ali che battono
+		if (!P.C) { continue; }
+		if (P.bGone && !P.bFalling) { P.C->SetVisibility(false); }
+		P.C->SetCastShadow(true);
+	}
+	if (const UStaticMeshComponent* Body = W.Craft.Parts[0].C; Body && Body->GetStaticMesh())
+	{
+		W.Size = FMath::Clamp(float(Body->GetStaticMesh()->GetBounds().SphereRadius * Body->GetComponentScale().GetAbsMax()), 400.f, 1200.f);
 	}
 	Wrecks.Add(MoveTemp(W));
+	const double T0 = FPlatformTime::Seconds();
+	NewCraft(F, Wrecks.Last().Src);
+	UE_LOG(LogTemp, Display, TEXT("EyeRelitti: caduto un caccia %d (ne restano %d a terra), quello nuovo in %.1f ms"), F.Side, Wrecks.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
+}
+
+void AEyeSkyWar::DropWreck(int32 i)
+{
+	FSkyWreck& W = Wrecks[i];
+	if (W.Root)
+	{
+		// torna nuovo, pronto a volare
+		if (UEyeBlockMesh* M = EyeBlocks::MeshOf(W.Root)) { M->Restore(); }
+		EyeSkyCraft::Fix(W.Craft);
+		FSpare& Sp = Spares.AddDefaulted_GetRef();
+		Sp.Side = W.Side;
+		Sp.Root = W.Root;
+		// le animazioni che il relitto aveva spento: le ali battono, gli anelli girano (vedi EyeSkyCraft::Fighter)
+		for (EyeRobot::FPart& P : W.Craft.Parts)
+		{
+			if (!P.C) { continue; }
+			P.C->SetCastShadow(false);
+			const FString N = P.C->GetStaticMesh() ? P.C->GetStaticMesh()->GetName() : FString();
+			P.Anim = N.Contains(TEXT("_Ala")) ? EyeRobot::EAnim::Flap : (N.Contains(TEXT("_Anello")) ? EyeRobot::EAnim::Spin : EyeRobot::EAnim::None);
+		}
+		Sp.Craft = MoveTemp(W.Craft);
+		W.Root->SetVisibility(false, true);
+	}
+	Wrecks.RemoveAt(i);
+}
+
+void AEyeSkyWar::BlowWreck(FSkyWreck& W, bool bHost)
+{
+	if (W.Dead > 0.f || !W.Root) { return; }
+	W.Dead = 13.f;   // prima: l'esplosione qui sotto non deve ricolpirlo
+	const FVector C = W.At;
+	if (UEyeBlockMesh* M = EyeBlocks::MeshOf(W.Root)) { M->Blast(C, 1500.f, true); }
+	EyeRobot::BreakAll(W.Craft, true);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		FX->Fireball(C, 1500.f);
+		FX->Smoke(C, 8, 1500.f, FLinearColor(0.05f, 0.045f, 0.04f), 10.f, 220.f);
+	}
+	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
+	if (World && bHost && World->IsGeneratedAt(C)) { World->Detonate(C, 480.f, 160.f, nullptr); }
+	else if (World) { World->DetonateFX(C, 480.f); }
+}
+
+bool AEyeSkyWar::CraftNear(const FVector& A, const FVector& B, float R) const
+{
+	auto Close = [&](const USceneComponent* Root, float Far) { return Root && FMath::PointDistToSegment(Root->GetComponentLocation(), A, B) < Far + R; };
+	for (const FSkyWreck& W : Wrecks) { if (W.Dead <= 0.f && Close(W.Root, 2800.f)) { return true; } }
+	for (const FEyeFighter& F : Fighters) { if (F.Respawn <= 0.f && Close(F.Root, 2800.f)) { return true; } }
+	for (const FEyeLander& L : Landers) { if (L.State != 0 && Close(L.Root, 9000.f)) { return true; } }
+	return false;
 }
 
 void AEyeSkyWar::UpdateWrecks(float Dt)
@@ -171,35 +230,58 @@ void AEyeSkyWar::UpdateWrecks(float Dt)
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	const bool bClient = EyeNet::IsClient(this);
 	for (int32 i = Wrecks.Num() - 1; i >= 0; --i)
 	{
 		FSkyWreck& W = Wrecks[i];
 		W.T += Dt;
-		// se ne tengono dieci, dieci minuti, e solo dalle tue parti
-		if (Wrecks.Num() - i > 10 || W.T > 600.f || (Me && FVector::Dist2D(Me->GetActorLocation(), W.At) > 250000.f))
-		{
-			for (const TWeakObjectPtr<UStaticMeshComponent>& C : W.Parts) { if (C.IsValid()) { C->DestroyComponent(); } }
-			Wrecks.RemoveAt(i);
-			continue;
-		}
+		bool bFall = false;
+		for (const EyeRobot::FPart& P : W.Craft.Parts) { bFall |= P.bFalling || P.Flash > 0.f; }
+		if (bFall) { EyeRobot::Tick(W.Craft, Dt, this); }
+		if (W.Dead > 0.f && (W.Dead -= Dt) <= 0.f) { DropWreck(i); continue; }
+		// se ne tengono dodici, dieci minuti, e solo dalle tue parti
+		if (Wrecks.Num() - i > 12 || W.T > 600.f || (Me && FVector::Dist2D(Me->GetActorLocation(), W.At) > 250000.f)) { DropWreck(i); continue; }
+		if (W.Dead > 0.f) { continue; }
 		if (FX && W.T < 45.f && FMath::FRand() < Dt * 2.f) { FX->Smoke(W.At + FMath::VRand() * W.Size * 0.4f, 1, W.Size * 0.45f, FLinearColor(0.06f, 0.055f, 0.05f), 7.f, 160.f); }
+		// i blocchi sotto e dentro le ali cedono, un po' per volta
+		if (World && !bClient)
+		{
+			for (int32 k = 0; k < 8 && W.Crush.Num(); ++k)
+			{
+				const FVector P = W.Crush.Pop(EAllowShrinking::No);
+				if (World->IsSolid(AEyeVoxelWorld::ToVoxel(P))) { World->Carve(P, 115.f, false, 2); }
+			}
+		}
 		// il cratere, appena li' il mondo c'e' (subito se sei vicino, quando ci arrivi se e' caduto lontano); chi e' in rete lo riceve da chi ospita
-		const bool bClient = EyeNet::IsClient(this);
 		if (W.bDug || !World || World->IsSuspended() || !World->IsGeneratedAt(W.At) || (bClient && W.T < 1.5f)) { continue; }
 		W.bDug = true;
 		FVector Ground = W.At;
 		Ground.Z = World->GroundZ(W.At);
-		const float R = W.Size * 0.95f;
+		const float R = W.Size * 0.6f;
 		if (!bClient) { World->Carve(Ground + FVector(0.f, 0.f, R * 0.4f), R, true, 60); }
 		FIntVector V;
 		FVector Hit, N;
 		float D = 0.f;
 		FVector Floor = Ground;
 		if (World->Raycast(Ground + FVector(0.f, 0.f, 50.f), FVector(0.f, 0.f, -1.f), R * 1.5f, V, Hit, N, D)) { Floor = Hit; }
-		const FVector Move = Floor + FVector(0.f, 0.f, W.Size * 0.3f) - W.At;
-		for (const TWeakObjectPtr<UStaticMeshComponent>& C : W.Parts) { if (C.IsValid()) { C->AddWorldOffset(Move); } }
+		const FVector Move = Floor + FVector(0.f, 0.f, W.Size * 0.42f) - W.At;
+		W.Root->AddWorldOffset(Move);
 		W.At += Move;
-		UE_LOG(LogTemp, Display, TEXT("EyeAngeli: un angelo dei Fedeli e' a terra (%d pezzi, grande %.0f cm, buco di %.0f cm)"), W.Parts.Num(), W.Size, Ground.Z - Floor.Z);
+		// dove lo scafo e le ali toccano il mondo, il mondo si rompe: niente ali infilate nei palazzi
+		if (const UEyeBlockMesh* M = bClient ? nullptr : EyeBlocks::MeshOf(W.Root))
+		{
+			TSet<FIntVector> Seen;
+			const FTransform T = M->GetComponentTransform();
+			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+			{
+				const FVector P = T.TransformPositionNoScale((FVector(It.Key) + 0.5f) * M->Res);
+				bool bHad = false;
+				Seen.Add(FIntVector(FMath::FloorToInt(P.X / 100.f), FMath::FloorToInt(P.Y / 100.f), FMath::FloorToInt(P.Z / 100.f)), &bHad);
+				if (!bHad && World->IsSolid(AEyeVoxelWorld::ToVoxel(P))) { W.Crush.Add(P); }
+			}
+			W.Crush.Sort([](const FVector& A, const FVector& B) { return A.Z < B.Z; });   // si toglie dal fondo della lista: prima i piu' alti
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeAngeli: un caccia e' a terra (%d pezzi, grande %.0f cm, buco di %.0f cm, schiaccia %d punti)"), W.Craft.Parts.Num(), W.Size, Ground.Z - Floor.Z, W.Crush.Num());
 	}
 }
 
@@ -214,4 +296,91 @@ bool AEyeSkyWar::DebugDropAngel(const FVector& At)
 		return true;
 	}
 	return false;
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// PROVA -EyeRelittoTest (circa 45 s): tre caccia, uno per fazione, cadono vicino a te (con -EyeRelittoCitta sui palazzi):
+// dentro lo scafo non deve restare un solo blocco, ci si deve sbattere contro, i colpi lo bucano e alla fine scoppia.
+// -------------------------------------------------------------------------------------------------------------------
+void AEyeSkyWar::WreckTest(float Dt, AEyeSurvivor* Me)
+{
+	static float T = 0.f;
+	static FVector O;
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (!Me || !W || !W->IsGeneratedAt(Me->GetActorLocation())) { return; }
+	const float Was = T;
+	T += Dt;
+	auto At = [&](float S) { return Was < S && T >= S; };
+	auto Shot = [](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(N, true, false); };
+	if (At(6.f))
+	{
+		O = Me->GetActorLocation();
+		const FVector Fw = FRotator(0.f, Me->GetView().Yaw, 0.f).Vector(), Rt = FRotator(0.f, Me->GetView().Yaw + 90.f, 0.f).Vector();
+		for (int32 s = 0; s < 3; ++s)
+		{
+			FVector P = O + Fw * 6500.f + Rt * ((s - 1) * 5200.f);
+			for (FEyeFighter& F : Fighters)
+			{
+				if (F.Side != s || F.bFalling || F.Respawn > 0.f) { continue; }
+				P.Z = W->GroundZ(P) + 5000.f;
+				F.Pos = P;
+				F.bFalling = true;
+				F.FallVel = FVector(300.f, 100.f, -2000.f);
+				break;
+			}
+		}
+	}
+	if (T > 6.f) { Me->SetView((O + FRotator(0.f, Me->GetView().Yaw, 0.f).Vector() * 100.f - O).Rotation().Yaw, -2.f); }
+	auto Inside = [&](const FSkyWreck& Wr)
+	{
+		const UEyeBlockMesh* M = EyeBlocks::MeshOf(Wr.Root);
+		int32 N = 0;
+		if (M) { for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells) { N += W->IsSolid(AEyeVoxelWorld::ToVoxel(M->GetComponentTransform().TransformPositionNoScale((FVector(It.Key) + 0.5f) * M->Res))) ? 1 : 0; } }
+		return N;
+	};
+	if (At(11.f)) { Shot(TEXT("Relitto_1")); }
+	if (At(22.f))
+	{
+		Shot(TEXT("Relitto_2"));
+		UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s a terra %d su 3"), Wrecks.Num() >= 3 ? TEXT("OK") : TEXT("NO"), Wrecks.Num());
+		for (const FSkyWreck& Wr : Wrecks)
+		{
+			const UEyeBlockMesh* M = EyeBlocks::MeshOf(Wr.Root);
+			if (!M) { continue; }
+			const int32 In = Inside(Wr);
+			int32 Ok = 0, N = 0, Ray = 0;
+			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+			{
+				if (N++ % 37) { continue; }
+				FVector C = M->GetComponentTransform().TransformPositionNoScale((FVector(It.Key) + 0.5f) * M->Res);
+				Ok += EyeSolid::PushOut(Me, C, 40.f) ? 1 : 0;
+				FVector H;
+				Ray += RayHit(C + FVector(0.f, 0.f, 4000.f), FVector(0.f, 0.f, -1.f), 5000.f, H) ? 1 : 0;
+			}
+			const int32 Tried = (N + 36) / 37;
+			UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s caccia %d: blocchi del mondo dentro %d (su %d cubi), solido %d/%d, colpibile %d/%d"), In * 100 <= N && Ok == Tried && Ray == Tried ? TEXT("OK") : TEXT("NO"), Wr.Side, In, N, Ok, Tried, Ray, Tried);
+		}
+	}
+	if (At(23.f))
+	{
+		for (int32 i = 0; i < Wrecks.Num(); ++i)
+		{
+			UEyeBlockMesh* M = EyeBlocks::MeshOf(Wrecks[i].Root);
+			const int32 A = M ? M->NumCells() : 0;
+			FVector H;
+			int32 Hits = 0;
+			for (int32 k = 0; k < 12; ++k) { if (RayHit(Wrecks[i].At + FVector(k * 60.f - 360.f, 0.f, 4000.f), FVector(0.f, 0.f, -1.f), 6000.f, H)) { TakeShot(H, false, 110.f); ++Hits; } }
+			UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s fucilate a segno %d, cubi %d -> %d, vita %.1f"), M && M->NumCells() < A ? TEXT("OK") : TEXT("NO"), Hits, A, M ? M->NumCells() : 0, Wrecks[i].HP);
+		}
+	}
+	if (At(25.f)) { Shot(TEXT("Relitto_3_colpi")); }
+	if (At(26.f) && Wrecks.Num())
+	{
+		int32 k = 0;
+		FVector H;
+		while (k < 12 && Wrecks[0].Dead <= 0.f && RayHit(Wrecks[0].At + FVector(0.f, 0.f, 4000.f), FVector(0.f, 0.f, -1.f), 6000.f, H)) { TakeShot(H, true, 700.f); ++k; }
+		UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s scoppiato dopo %d razzi"), Wrecks[0].Dead > 0.f ? TEXT("OK") : TEXT("NO"), k);
+	}
+	if (At(26.5f)) { Shot(TEXT("Relitto_4_scoppio")); }
+	if (At(42.f)) { UE_LOG(LogTemp, Display, TEXT("EyeRelitto: %s il primo e' sparito, pronti a tornare %d"), Spares.Num() > 0 ? TEXT("OK") : TEXT("NO"), Spares.Num()); UE_LOG(LogTemp, Display, TEXT("EyeRelitto: FINE")); FPlatformMisc::RequestExit(false); }
 }

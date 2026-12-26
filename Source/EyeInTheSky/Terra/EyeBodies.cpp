@@ -66,6 +66,7 @@ void UEyeBodies::MakeGroup(FGroup& G, UStaticMesh* Mesh, int32 l, UMaterialInter
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->bUseDefaultCollision = false;
 		C->SetCastShadow(l < ShadowLods);
+		C->SetVisibleInRayTracing(l == 0);   // (Claude di Manu) fuori dai raggi della luce
 		C->NumCustomDataFloats = Num;
 		C->SetStaticMesh(Mesh);   // (Claude di Manu) ogni livello e' il suo dettaglio
 		C->SetMaterial(0, Mat);

@@ -256,6 +256,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			PlanetRings.Add(Ring);
 		}
 		Streaks = NewObject<UInstancedStaticMeshComponent>(this);
+		Streaks->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 		Streaks->SetupAttachment(RootComponent);
 		Streaks->SetAbsolute(true, true, true);
 		Streaks->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));

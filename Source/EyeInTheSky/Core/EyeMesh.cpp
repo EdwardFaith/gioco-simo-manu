@@ -12,6 +12,11 @@
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "StaticMeshResources.h"
+#include "MeshCardBuild.h"
+#include "MeshCardRepresentation.h"
+#include "RayTracingGeometry.h"
+#include "RayTracingGeometryManagerInterface.h"
+#include "RayTracingInstance.h"
 
 /** Un pezzo di mesh, pronto per la scheda video. Lo usano anche piu' "proxy" di fila (materiale cambiato, nascosto e rimesso):
  *  i dati si caricano una volta sola, e si liberano quando non lo tiene piu' nessuno. */
@@ -128,12 +133,90 @@ namespace
 				UMaterialInterface* M = C->GetMaterial(i);
 				Pieces.Add({ All[i], M ? M : UMaterial::GetDefaultMaterial(MD_Surface) });
 			}
+			// (Claude di Manu) LA LUCE CHE RIMBALZA (Lumen): il pezzo visto dai sei lati. Solo le cose piene e grandi: i raggi vedono
+			// anche il resto, ma non gli serve una copia della luce
+			bRays = IsVisibleInRayTracing() && Relevance.bOpaque;
+			const FBox Box = C->GetLocalBox();
+			UpdateVisibleInLumenScene();
+			if (bRays && bVisibleInLumenScene && Box.IsValid && Box.GetExtent().GetMax() * C->GetComponentScale().GetAbsMax() > 60.f)
+			{
+				Cards = MakeUnique<FCardRepresentationData>();
+				Cards->MeshCardsBuildData.Bounds = Box;
+				Cards->MeshCardsBuildData.bMostlyTwoSided = false;
+				MeshCardRepresentation::SetCardsFromBounds(Cards->MeshCardsBuildData);
+			}
 		}
+
+		virtual const FCardRepresentationData* GetMeshCardRepresentation() const override { return Cards.Get(); }
 
 		virtual void CreateRenderThreadResources(FRHICommandListBase& Cmd) override
 		{
 			for (FPiece& P : Pieces) { P.Part->Upload(Cmd); }
+#if RHI_RAYTRACING
+			if (!IsRayTracingEnabled() || !bRays || !Pieces.Num()) { return; }
+			// (Claude di Manu) nel ray tracing: una geometria per pezzo, tutte nello stesso gruppo. Resta in cache finche' il pezzo non cambia
+			Group = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(1);
+			for (int32 i = 0; i < Pieces.Num(); ++i)
+			{
+				FEyeMeshPart& P = *Pieces[i].Part;
+				FRayTracingGeometryInitializer I;
+				I.DebugName = TEXT("UEyeMesh");
+				I.IndexBuffer = P.Indices()->IndexBufferRHI;
+				I.TotalPrimitiveCount = P.NumT;
+				I.GeometryType = RTGT_Triangles;
+				I.bFastBuild = false;
+				I.bAllowUpdate = false;
+				FRayTracingGeometrySegment S;
+				S.VertexBuffer = P.Pos.VertexBufferRHI;
+				S.MaxVertices = P.NumV;
+				S.NumPrimitives = P.NumT;
+				I.Segments.Add(S);
+				TUniquePtr<FRayTracingGeometry>& G = Rays.Add_GetRef(MakeUnique<FRayTracingGeometry>());
+				G->GroupHandle = Group;
+				G->LODIndex = i == 0 ? 0 : FRayTracingGeometry::AdditionalGeometryLODIndex;
+				G->SetInitializer(I);
+				G->InitResource(Cmd);
+			}
+#endif
 		}
+
+		virtual void DestroyRenderThreadResources() override
+		{
+			FPrimitiveSceneProxy::DestroyRenderThreadResources();
+#if RHI_RAYTRACING
+			for (TUniquePtr<FRayTracingGeometry>& G : Rays) { G->ReleaseResource(); }
+			Rays.Empty();
+			if (!Group.IsNull()) { GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(Group); Group = {}; }
+#endif
+		}
+
+#if RHI_RAYTRACING
+		virtual bool IsRayTracingRelevant() const override { return true; }
+		virtual bool IsRayTracingStaticRelevant() const override { return true; }
+		virtual bool HasRayTracingRepresentation() const override { return bRays; }
+		virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override { return Group; }
+		virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override
+		{
+			TArray<FRayTracingGeometry*> Out;
+			for (const TUniquePtr<FRayTracingGeometry>& G : Rays) { Out.Add(G.Get()); }
+			return Out;
+		}
+		virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& Out) override
+		{
+			Out.LODs.SetNum(1);
+			for (int32 i = 0; i < Rays.Num(); ++i)
+			{
+				FMeshBatch B;
+				Make(B, Pieces[i], i);
+				B.SegmentIndex = 0;            // ogni pezzo e' una geometria con un segmento solo
+				B.ReverseCulling = false;      // il ray tracing conta da solo le scale negative
+				B.CastRayTracedShadow = CastsDynamicShadow();
+				FRayTracingInstance& I = Out.LODs[0].Instances.AddDefaulted_GetRef();
+				I.Geometry = Rays[i].Get();
+				I.Materials.Add(B);
+			}
+		}
+#endif
 
 		void Make(FMeshBatch& B, const FPiece& P, int32 i) const
 		{
@@ -189,6 +272,12 @@ namespace
 	private:
 		TArray<FPiece> Pieces;
 		FMaterialRelevance Relevance;
+		TUniquePtr<FCardRepresentationData> Cards;
+		bool bRays = false;
+#if RHI_RAYTRACING
+		TArray<TUniquePtr<FRayTracingGeometry>> Rays;
+		RayTracing::FGeometryGroupHandle Group;
+#endif
 	};
 }
 

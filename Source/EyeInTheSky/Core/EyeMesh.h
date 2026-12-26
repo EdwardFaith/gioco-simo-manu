@@ -52,6 +52,7 @@ public:
 	virtual bool WantsNegXTriMesh() override { return false; }
 
 	const TArray<FEyeMeshPartPtr>& GetParts() const { return Parts; }
+	const FBox& GetLocalBox() const { return LocalBox; }
 
 private:
 	void Changed();

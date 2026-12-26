@@ -176,6 +176,7 @@ bool EyeSolid::Sweep(const UObject* Ctx, FVector& Pos, const FVector& Move, floa
 		{
 			const int32 Cap = SW->FindCapitalNear((A + B) * 0.5f, Len * 0.5f + 45000.f + Radius);
 			bNear = Cap >= 0 && FMath::PointDistToSegment(SW->GetCapitalCenter(Cap), A, B) < 45000.f + Radius;
+			bNear = bNear || SW->CraftNear(A, B, Radius);   // (Claude di Manu) caccia, relitti e navi da sbarco
 		}
 		if (!bNear)
 		{

@@ -21,6 +21,7 @@ AEyeTerraGrass::AEyeTerraGrass()
 	for (const TCHAR* Name : { TEXT("Grass"), TEXT("Leaves"), TEXT("Stones") })
 	{
 		UInstancedStaticMeshComponent* I = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		I->SetVisibleInRayTracing(false);   // (Claude di Manu) fuori dai raggi della luce
 		I->SetupAttachment(RootComponent);
 		I->SetMobility(EComponentMobility::Movable);
 		I->SetCollisionEnabled(ECollisionEnabled::NoCollision);
