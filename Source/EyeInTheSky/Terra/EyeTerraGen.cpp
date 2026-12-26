@@ -142,12 +142,12 @@ namespace EyeTerra
 		case AshGrass: case RedGrass: case Moss: case Dirt: case Seaweed: return 6;
 		case Sand: case Ash: return 7;
 		case Concrete: case ConcreteDark: case Scorched: return 8;
-		case GlassDark: case FusedGlass: case Crystal: case WindowLit: return 9;
+		case GlassDark: case FusedGlass: case WindowLit: return 9;
 		case Crate: case CrateMil: case Reliquary: return 10;
 		case Hazard: return 11;
 		case Flesh: case FleshDark: case Vein: case FungusCap: case PaleCap: return 12;
 		case RustMetal: case ScrapWall: return 13;
-		case AshSnow: case Ice: return 14;
+		case AshSnow: case Ice: case Crystal: return 14;
 		case Asphalt: case Oil: return 15;
 		case LeafDark: return 16;
 		case Electronics: case ConsoleLit: return 17;
@@ -160,6 +160,7 @@ namespace EyeTerra
 		case MarbleGold: return 4;
 		case Chitin: return 3;       // piastre lucide
 		case FleshRed: return 12;
+		case FungusGlow: case JellyGlow: case ToxicGoo: case EyeWhite: case Iris: case IrisGold: case EggGlow: return 12;   // vivi: pelle, non pannelli di luce
 		default: return 0;
 		}
 	}

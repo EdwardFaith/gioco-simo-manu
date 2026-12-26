@@ -76,6 +76,8 @@ return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, tono * lerp(fondo, 1.0
 ACCESO = """
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
+    int pat = (int)round(PAT);
+    if (pat == 12 || pat == 14) { return E * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
     float lamp = max(E.r, max(E.g, E.b)), giu = K > 0.5 ? 8.0 : 4.0, vic = 1.0 - smoothstep(0.35, 1.1, max(fwidth(G.x), fwidth(G.y)));
     float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
     float vetro = lerp(1.12, 0.55, bo * bo) * (0.93 + 0.07 * cos(G.x / giu * 6.2832 * 12.0)), telaio = smoothstep(0.86, 0.90, bo);
@@ -471,7 +473,7 @@ def strato(nome, tipo):
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
     lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile), "", MP.MP_BASE_COLOR)
     lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
-    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0), COD=cod, P=wp, K=nave, T=tempo, LI=stile), "", MP.MP_EMISSIVE_COLOR)
     lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile, **vr), "", MP.MP_ROUGHNESS)
     if fin[MP.MP_METALLIC]: lib.connect_material_property(cus("EyeCuboMetallo", 1, M=fin[MP.MP_METALLIC], LI=stile, **vr), "", MP.MP_METALLIC)
     for e in vecchi: lib.delete_material_expression(m, e)

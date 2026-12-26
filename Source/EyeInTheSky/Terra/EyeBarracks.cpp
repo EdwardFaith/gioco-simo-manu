@@ -668,6 +668,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 	}
 	const int32 Prop = RayFurnish(Start, Dir, Best);
 	if (Prop >= 0) { OutPoint = Prop | FurnishBit; }
+	const int32 Tr = RayTrench(Start, Dir, Best);
+	if (Tr >= 0) { OutPoint = Tr | TrenchBit; }
 	if (OutPoint < 0) { return false; }
 	OutHit = Start + Dir * Best;
 	return true;
@@ -677,6 +679,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 {
 	AEyeWar* W = Get(Ctx);
 	if (!W) { return; }
+	if (Point & TrenchBit) { W->HitTrench(Point & ~TrenchBit, Damage, At); return; }
 	if (Point & FurnishBit) { W->HitFurnish(Point & ~FurnishBit, Damage, At); return; }
 	const bool bGen = (Point & GenBit) != 0, bFlak = (Point & FlakBit) != 0;
 	const int32 P = Point & ~(GenBit | FlakBit);
@@ -717,6 +720,7 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius, const UObject* Who) co
 {
 	const AEyeSurvivor* P = Cast<AEyeSurvivor>(Who);
 	bool bAny = P && PushFurnish(Center, Radius);
+	if (P) { bAny |= PushTrench(Center, Radius); }
 	for (const TPair<int32, FBarracksVis>& It : BarracksVis)
 	{
 		const FBarracksVis& V = It.Value;

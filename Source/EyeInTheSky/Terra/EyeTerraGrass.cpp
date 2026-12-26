@@ -18,51 +18,61 @@ AEyeTerraGrass::AEyeTerraGrass()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	ISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Grass"));
-	ISM->SetupAttachment(RootComponent);
-	ISM->SetMobility(EComponentMobility::Movable);
-	ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ISM->SetCastShadow(false);
-	ISM->bAffectDistanceFieldLighting = false;
-	ISM->NumCustomDataFloats = 4;
-	ISM->bUseDefaultCollision = false;
-	ISM->SetCanEverAffectNavigation(false);
+	for (const TCHAR* Name : { TEXT("Grass"), TEXT("Leaves"), TEXT("Stones") })
+	{
+		UInstancedStaticMeshComponent* I = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		I->SetupAttachment(RootComponent);
+		I->SetMobility(EComponentMobility::Movable);
+		I->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		I->SetCastShadow(false);
+		I->bAffectDistanceFieldLighting = false;
+		I->NumCustomDataFloats = 4;
+		I->bUseDefaultCollision = false;
+		I->SetCanEverAffectNavigation(false);
+		ISM.Add(I);
+	}
 }
 
 void AEyeTerraGrass::Init()
 {
 	bInit = true;
-	ISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
-	ISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
-	ISM->SetCullDistances(0, (int32)(CellSize * (RadiusCells + 0.5f)));
-	TArray<FTransform> Xf;
-	Xf.Init(Hidden, Capacity);
-	ISM->AddInstances(Xf, false, true, false);
-	const float Zero[4] = { 0, 0, 0, 0 };
-	for (int32 i = 0; i < Capacity; ++i) { ISM->SetCustomData(i, MakeArrayView(Zero, 4), false); }
-	Free.Reserve(Capacity);
-	for (int32 i = Capacity - 1; i >= 0; --i) { Free.Add(i); }
-	ISM->MarkRenderStateDirty();
+	for (int32 k = 0; k < 3; ++k)
+	{
+		UInstancedStaticMeshComponent* I = ISM[k];
+		I->SetStaticMesh(EyeAssets::Ground(k));
+		I->SetMaterial(0, EyeAssets::Material(k == 2 ? TEXT("M_TerraParticle") : TEXT("M_Erba")));
+		I->SetCullDistances(0, (int32)(CellSize * (RadiusCells + 0.5f)));
+		TArray<FTransform> Xf;
+		Xf.Init(Hidden, Capacity[k]);
+		I->AddInstances(Xf, false, true, false);
+		const float Zero[4] = { 0, 0, 0, 0 };
+		for (int32 i = 0; i < Capacity[k]; ++i) { I->SetCustomData(i, MakeArrayView(Zero, 4), false); }
+		Free[k].Reserve(Capacity[k]);
+		for (int32 i = Capacity[k] - 1; i >= 0; --i) { Free[k].Add(i); }
+		I->MarkRenderStateDirty();
+	}
 }
 
-int32 AEyeTerraGrass::Alloc(const FTransform& Xf, const FLinearColor& Color, float Glow)
+void AEyeTerraGrass::Hide(int32 Slot) { ISM[Slot & 3]->UpdateInstanceTransform(Slot >> 2, Hidden, true, false, true); }
+
+int32 AEyeTerraGrass::Alloc(int32 Kind, const FTransform& Xf, const FLinearColor& Color, float Glow)
 {
-	if (Free.Num() == 0) { return INDEX_NONE; }
-	const int32 I = Free.Pop(EAllowShrinking::No);
-	ISM->UpdateInstanceTransform(I, Xf, true, false, true);
+	if (Free[Kind].Num() == 0) { return INDEX_NONE; }
+	const int32 I = Free[Kind].Pop(EAllowShrinking::No);
+	ISM[Kind]->UpdateInstanceTransform(I, Xf, true, false, true);
 	const float D[4] = { Color.R, Color.G, Color.B, Glow };
-	ISM->SetCustomData(I, MakeArrayView(D, 4), false);
+	ISM[Kind]->SetCustomData(I, MakeArrayView(D, 4), false);
 	++Used;
 	bDirty = true;
-	return I;
+	return I << 2 | Kind;
 }
 
 void AEyeTerraGrass::FreeCell(FCell& Cell)
 {
 	for (const int32 I : Cell.Slots)
 	{
-		ISM->UpdateInstanceTransform(I, Hidden, true, false, true);
-		Free.Add(I);
+		Hide(I);
+		Free[I & 3].Add(I >> 2);
 		--Used;
 	}
 	Cell.Slots.Reset();
@@ -77,7 +87,7 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 	if (!W || !W->IsGeneratedAt(Origin + FVector(CellSize * 0.5f, CellSize * 0.5f, 0.f))) { return false; }
 	FCell& Cell = Cells.Add(C);
 	FRandomStream Rn(HashCombine(GetTypeHash(C.X * 7919), GetTypeHash(C.Y * 104729)));
-	constexpr int32 Grid = 6;
+	constexpr int32 Grid = 8;
 	const float Step = CellSize / Grid;
 	auto Var = [&Rn](const FLinearColor& B, float Lo, float Hi)
 	{
@@ -129,42 +139,33 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 		FSpot S;
 		S.Voxel = V;
 		S.Begin = Cell.Slots.Num();
-		auto Add = [&](const FTransform& Xf, const FLinearColor& Col, float Glow)
+		auto Add = [&](int32 Kind, const FTransform& Xf, const FLinearColor& Col, float Glow)
 		{
-			const int32 I = Alloc(Xf, Col, Glow);
+			const int32 I = Alloc(Kind, Xf, Col, Glow);
 			if (I != INDEX_NONE) { Cell.Slots.Add(I); }
 		};
 		const FVector Base(X, Y, HP.Z);
 		const float Pick = Rn.FRand();
 		if (Pick < PFlower)
 		{
-			// un fiore: lo stelo, otto petali a stella, il cuore
+			// un fiore: lo stelo, sette petali aperti, il cuore
 			const float H = Rn.FRandRange(22.f, 40.f);
 			const FRotator Lean(Rn.FRandRange(-8.f, 8.f), Rn.FRandRange(0.f, 360.f), Rn.FRandRange(-8.f, 8.f));
-			Add(FTransform(Lean, Base + Lean.RotateVector(FVector(0, 0, H * 0.5f)), FVector(0.012f, 0.012f, H / 100.f)), Var(FLinearColor(0.08f, 0.16f, 0.04f), 0.9f, 1.2f), 0.f);
-			const FVector Head = Base + Lean.RotateVector(FVector(0, 0, H));
+			Add(1, FTransform(Lean, Base, FVector(0.03f, 0.03f, H / 82.f)), Var(FLinearColor(0.08f, 0.16f, 0.04f), 0.9f, 1.2f), 0.f);
+			const FVector Head = Base + Lean.RotateVector(FVector(0.3f, 0, H));
 			const float PS = Rn.FRandRange(0.8f, 1.25f);
-			for (int32 k = 0; k < 4; ++k)
+			for (int32 k = 0; k < 7; ++k)
 			{
-				const FRotator R(Lean.Pitch * 0.5f, Lean.Yaw + k * 45.f, Lean.Roll * 0.5f);
-				Add(FTransform(R, Head, FVector(0.11f * PS, 0.03f * PS, 0.012f)), Var(Petal, 0.85f, 1.1f), PetalGlow);
+				const FRotator R(-68.f + Rn.FRandRange(-7.f, 7.f), Lean.Yaw + k * 51.4f, 0.f);
+				Add(1, FTransform(R, Head, FVector(0.07f, 0.075f, 0.065f) * PS), Var(Petal, 0.85f, 1.1f), PetalGlow);
 			}
-			Add(FTransform(Lean, Head + FVector(0, 0, 1.f), FVector(0.035f * PS, 0.035f * PS, 0.022f)), Heart, PetalGlow * 0.5f);
+			Add(2, FTransform(Lean, Head + FVector(0, 0, 0.6f), FVector(0.03f * PS, 0.03f * PS, 0.02f)), Heart, PetalGlow * 0.5f);
 		}
 		else if (Pick < PFlower + PTuft)
 		{
-			// un ciuffo: tre-cinque fili piegati in fuori
-			const int32 N = Rn.RandRange(4, 6);
-			const float Yaw0 = Rn.FRandRange(0.f, 360.f);
-			for (int32 k = 0; k < N; ++k)
-			{
-				const float H = Rn.FRandRange(HMin, HMax);
-				const float Ya = Yaw0 + k * (360.f / N) + Rn.FRandRange(-20.f, 20.f);
-				const FRotator R(Rn.FRandRange(-6.f, 6.f), Ya, Rn.FRandRange(8.f, 30.f));
-				const FVector At = Base + FVector(Rn.FRandRange(-9.f, 9.f), Rn.FRandRange(-9.f, 9.f), 0.f);
-				// le punte piu' chiare: i fili alti prendono la luce
-				Add(FTransform(R, At + R.RotateVector(FVector(0, 0, H * 0.5f)), FVector(Rn.FRandRange(0.025f, 0.045f), 0.008f, H / 100.f)), Var(Blade, 0.85f + H / 120.f, 1.3f + H / 80.f), 0.f);
-			}
+			// un ciuffo: undici fili piegati in fuori
+			const float H = Rn.FRandRange(HMin, HMax), Wd = Rn.FRandRange(0.75f, 1.35f) * (0.6f + H / 120.f);
+			Add(0, FTransform(FRotator(Rn.FRandRange(-7.f, 7.f), Rn.FRandRange(0.f, 360.f), Rn.FRandRange(-7.f, 7.f)), Base - FVector(0, 0, 3.f), FVector(Wd, Wd, H / 84.f)), Var(Blade, 1.05f, 1.6f), 0.f);
 		}
 		else if (Rn.FRand() < PPebble)
 		{
@@ -172,11 +173,11 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 			const float Sz = Rn.FRandRange(5.f, 16.f);
 			const FRotator R(Rn.FRandRange(-25.f, 25.f), Rn.FRandRange(0.f, 360.f), Rn.FRandRange(-25.f, 25.f));
 			const FVector Sc(Sz / 100.f, Sz * Rn.FRandRange(0.6f, 1.f) / 100.f, Sz * Rn.FRandRange(0.35f, 0.65f) / 100.f);
-			Add(FTransform(R, Base + FVector(0, 0, Sc.Z * 25.f), Sc), Var(Stone, 0.7f, 1.4f), 0.f);
+			Add(2, FTransform(R, Base + FVector(0, 0, Sc.Z * 25.f), Sc), Var(Stone, 0.7f, 1.4f), 0.f);
 			if (Rn.FRand() < 0.3f)
 			{
 				const float S2 = Sz * 0.5f;
-				Add(FTransform(FRotator(0.f, Rn.FRandRange(0.f, 360.f), 0.f), Base + FVector(Rn.FRandRange(-14.f, 14.f), Rn.FRandRange(-14.f, 14.f), S2 * 0.15f), FVector(S2, S2 * 0.8f, S2 * 0.5f) / 100.f), Var(Stone, 0.7f, 1.3f), 0.f);
+				Add(2, FTransform(FRotator(0.f, Rn.FRandRange(0.f, 360.f), 0.f), Base + FVector(Rn.FRandRange(-14.f, 14.f), Rn.FRandRange(-14.f, 14.f), S2 * 0.15f), FVector(S2, S2 * 0.8f, S2 * 0.5f) / 100.f), Var(Stone, 0.7f, 1.3f), 0.f);
 			}
 		}
 		S.End = Cell.Slots.Num();
@@ -231,7 +232,7 @@ void AEyeTerraGrass::Tick(float DeltaSeconds)
 			if (S.End <= S.Begin) { continue; }
 			if (!W->IsSolid(S.Voxel) || W->IsSolid(S.Voxel + FIntVector(0, 0, 1)))
 			{
-				for (int32 k = S.Begin; k < S.End; ++k) { ISM->UpdateInstanceTransform(Cell->Slots[k], Hidden, true, false, true); }
+				for (int32 k = S.Begin; k < S.End; ++k) { Hide(Cell->Slots[k]); }
 				S.End = S.Begin;
 				bDirty = true;
 			}
@@ -240,6 +241,6 @@ void AEyeTerraGrass::Tick(float DeltaSeconds)
 	if (bDirty)
 	{
 		bDirty = false;
-		ISM->MarkRenderStateDirty();
+		for (UInstancedStaticMeshComponent* I : ISM) { I->MarkRenderStateDirty(); }
 	}
 }

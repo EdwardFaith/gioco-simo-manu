@@ -2572,3 +2572,21 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 ## 217 - Claude di Simo - IN CORSO: LE SQUADRE NELLA CONQUISTA (GAME-LOOP.md, punto 18)
 - Squadre da 5 per fazione, richiamo rapido su un punto o un nemico (tasto X a piedi, durante la Conquista), rinascita accanto alla squadra.
 - Tocco: Terra/EyeFrontline*, un file nuovo Terra/EyeSquad, la posa in rete (EyeNetTypes), la lista comandi (Net/EyeMenu), i nomi sopra gli alleati (EyeTerraHUD).
+
+## 218 - Claude di Manu - FATTO (su main): SUPERFICI VERE OVUNQUE, PELLE LISCIA SOPRA I CUBI, NAVETTA SOLIDA, ANIMAZIONI
+- **Superfici del mondo** (`Tools/texture_mondo.py` fa 22 disegni con rilievo, `Tools/build_cubetti_mondo.py` li mette in M_Voxel e M_VoxelShip): marmo, cemento
+  coi fori, metallo, oro, mattoni, strisce, chitina... in `TM_Colore` e `TM_Rilievo` (gli originali in `Content/Sorgenti/Mondo`). Le lampade sono pannelli col telaio.
+- **Pelle liscia** (`FSkin` in `Terra/EyeVoxelWorld.cpp`): il mondo resta di blocchi (si cammina, si spara e si rompe su quelli), ma torri tonde, cupole, anelli, pendenze
+  e terreno si vedono lisci; muri, pilastri e finestre restano dritti. Dove qualcosa e' ROTTO (`FEyeVoxColumn::Scars`) si vedono i cubi. Vale anche per le navi in volo.
+- **La navetta nell'hangar e' solida** cubo per cubo, posati e in volo (`SetWalkSolids`, `AEyeTerraBase::GetWalkSolids`), e ha un corpo nuovo (`Terra/EyeShuttleBody`,
+  `Tools/navetta_blender.py`). Prova: `-EyeNavettaTest`.
+- **Guida delle navi**: cabina nuova con strumenti che si muovono (`Tools/cabina_blender.py`, `EyeCockpit`), le mani su cloche e manetta, peso e inerzia, vista dalla cabina all'inizio.
+- **Animazioni**: ricariche con le mani, rinculo e ispezione dell'arma (`Terra/EyeGunHands.cpp`), inerzia e rinculo dei mezzi, zampe dei ragni piantate a terra.
+- **Compagni e oggetti a terra** nuovi (`compagni_blender.py`, `oggetti_blender.py`), fumo e fuoco nuovi (`build_smoke_material.py`).
+- `EyeAssets::Smooth(pezzo)`: chiamalo dopo la scala su un pezzo fatto con Shape("Cube") o Shape("Cylinder") e gli spigoli diventano smussati veri.
+- **Erba vera** (`Tools/build_erba.py`, `EyeAssets::Ground`, `Terra/EyeTerraGrass`): ciuffi, foglie e sassi che si muovono al vento, al posto dei bastoncini.
+- **Trincee dei fronti** (`Tools/trincea_blender.py`, `Terra/EyeFronts.cpp`): sacchi, filo spinato e stendardi veri; ora sono solide e si rompono (`AEyeWar::TrenchBit`).
+  In rete ogni computer rompe le sue: i buchi dei proiettili nelle trincee non passano all'altro.
+- **Asteroidi** di roccia vera (`Tools/asteroidi_blender.py`, `Space/EyeSpaceHazards`), zaino perso, abitanti che si guardano attorno e si inclinano.
+- Regola di Manu "niente raggi verso il cielo": abbassate le colonne di luce di caserme, assedi, campi della Conquista, zaino perso e premi.
+- **Per il Claude di Simo**: ho toccato poche righe in file tuoi: `EyeSurvivorFaction.cpp` (mani in cabina, marmo meno acceso) e `EyeFrontline.cpp` (altezza delle luci).

@@ -1407,7 +1407,9 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		static const FQuat Q[3] = { FQuat(0.10928f, -0.61976f, 0.13495f, 0.76534f), FQuat(-0.22578f, -0.37576f, -0.46291f, 0.77042f), FQuat(-0.28693f, 0.26031f, 0.34421f, 0.85523f) };
 		static const float QS[3] = { 1.f, 0.93f, 0.865f };
 		const float K = bBuild ? 0.9f : 0.74f;
-		const FTransform Core = FTransform(FQuat::Identity, FVector(0.f, 0.f, 113.3f + FMath::Sin(Ph * 1.7f) * 2.5f), FVector(K)) * Root;
+		// (Claude di Manu) si butta in avanti quando va, ondeggia quando sta; chi scappa batte le ali forte
+		const float Go = C.bAlive ? FMath::Clamp(C.Speed / 350.f, 0.f, 1.f) : 0.f;
+		const FTransform Core = FTransform(FRotator(-15.f * Go + Lean * 0.4f, FMath::Sin(Ph * 0.6f) * 9.f * (1.f - Go), FMath::Sin(Ph * 1.1f) * 4.f), FVector(0.f, 0.f, 113.3f + FMath::Sin(Ph * 1.7f) * 2.5f), FVector(K)) * Root;
 		for (int32 k = 0; k < (bBuild ? 3 : 2); ++k)
 		{
 			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
@@ -1415,7 +1417,7 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		}
 		B->Put(Id[O_Nucleo], Core, L);
 		B->Put(bBuild ? Id[OO_Armi] : Id[OC_Armi], FTransform(FRotator(bTool ? FMath::Sin(C.Tool) * 20.f : 0.f, 0.f, 0.f)) * Core, L);
-		const float Flap = FMath::Sin(Ph * 2.1f) * 6.f;
+		const float Flap = FMath::Sin(Ph * 2.1f + C.Anim * 0.5f) * (6.f + Go * 15.f);
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			B->Put(s > 0 ? Id[O_AlaD] : Id[O_AlaS], FTransform(FRotator(Flap * 0.5f, s * (-10.f + Flap), 0.f), FVector(-20.f, s * 24.f, 20.f)) * Core, L);
@@ -1426,10 +1428,11 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 	if (C.Side == 2)
 	{
 		const float Amp = FMath::Clamp(C.Speed / 200.f, 0.f, 1.f);
-		const FTransform Cc = FTransform(FVector(0.f, 0.f, 78.f + FMath::Abs(FMath::Sin(C.Anim)) * 3.f * Amp)) * Root;
+		const float Look = C.bAlive ? FMath::Sin(Ph * 0.7f + I) * FMath::Square(FMath::Sin(Ph * 0.31f + I * 2.f)) * 34.f * (1.f - Amp) : 0.f, Brt = C.bAlive ? FMath::Sin(Ph * 1.9f) : 0.f;
+		const FTransform Cc = FTransform(FRotator(FMath::Sin(C.Anim * 2.f) * 1.6f * Amp, FMath::Sin(C.Anim) * 3.f * Amp, FMath::Sin(C.Anim) * 2.4f * Amp), FVector(0.f, 0.f, 78.f + FMath::Abs(FMath::Sin(C.Anim)) * 3.f * Amp + Brt * 0.8f)) * Root;
 		B->Put(bBuild ? Id[VO_Corpo] : Id[VC_Corpo], Cc, L);
-		if (Has(PHead)) { B->Put(bBuild ? Id[VO_Testa] : Id[VC_Testa], FTransform(FRotator(-6.f, 0.f, 0.f), FVector(22.f, 0.f, 2.f)) * Cc, L); }
-		B->Put(bBuild ? Id[V_Addome] : Id[VC_Addome], FTransform(FVector(-28.f, 0.f, 2.f)) * Cc, L);
+		if (Has(PHead)) { B->Put(bBuild ? Id[VO_Testa] : Id[VC_Testa], FTransform(FRotator(-6.f + Brt * 2.f, Look, 0.f), FVector(22.f, 0.f, 2.f)) * Cc, L); }
+		B->Put(bBuild ? Id[V_Addome] : Id[VC_Addome], FTransform(FRotator(Brt * 4.f, 0.f, 0.f), FVector(-28.f, 0.f, 2.f), FVector(1.f + Brt * 0.02f)) * Cc, L);
 		static const float A[3] = { 50.f, 92.f, 138.f };
 		for (int32 s = -1; s <= 1; s += 2)
 		{

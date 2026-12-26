@@ -200,6 +200,64 @@ namespace EyeAssets
 		return B.Make(TEXT("EyeSoftCylinder"));
 	}
 
+	UStaticMesh* Ground(int32 Kind)
+	{
+		static UStaticMesh* Known[3] = {};
+		UStaticMesh*& Out = Known[FMath::Clamp(Kind, 0, 2)];
+		if (Out) { return Out; }
+		FSoftMesh B(FVector3f(100.f));
+		FRandomStream Rn(4711 + Kind);
+		auto Vx = [&B](const FVector3f& P, const FVector3f& N, float H) { const int32 I = B.V(P, N.GetSafeNormal()); B.At.GetVertexInstanceColors()[B.Vi[I]] = FVector4f(H, H, H, 1.f); return I; };
+		if (Kind == 2)
+		{
+			// un sasso: una palla ammaccata, sempre diversa di lato
+			const int32 Nu = 12, Nv = 7;
+			auto Pt = [](float U, float V)
+			{
+				const FVector3f D(FMath::Cos(U) * FMath::Sin(V), FMath::Sin(U) * FMath::Sin(V), FMath::Cos(V));
+				float R = 1.f + 0.16f * FMath::Sin(D.X * 4.1f + 1.f) * FMath::Cos(D.Y * 3.3f) + 0.09f * FMath::Sin(D.Z * 6.f + D.X * 5.f);
+				for (const FVector3f& C : { FVector3f(0.8f, 0.3f, 0.52f), FVector3f(-0.5f, 0.75f, 0.43f), FVector3f(-0.35f, -0.82f, 0.45f), FVector3f(0.1f, 0.1f, 0.99f) })   // le facce spaccate
+				{
+					const float K = FVector3f::DotProduct(D, C); if (K * R > 0.78f) { R = 0.78f / K; }
+				}
+				return D * R * 50.f;
+			};
+			TArray<int32> Id;
+			for (int32 v = 0; v <= Nv; ++v) for (int32 u = 0; u <= Nu; ++u)
+			{
+				const float U = u * 2.f * PI / Nu, V = FMath::Clamp(v * PI / Nv, 0.02f, PI - 0.02f);
+				const FVector3f N = FVector3f::CrossProduct(Pt(U + 0.05f, V) - Pt(U - 0.05f, V), Pt(U, V - 0.05f) - Pt(U, V + 0.05f));
+				Id.Add(Vx(Pt(U, V), FVector3f::DotProduct(N, Pt(U, V)) < 0.f ? -N : N, 1.f));
+			}
+			for (int32 v = 0; v < Nv; ++v) for (int32 u = 0; u < Nu; ++u) { const int32 a = v * (Nu + 1) + u; B.Q(Id[a], Id[a + 1], Id[a + Nu + 2], Id[a + Nu + 1]); }
+			Out = B.Make(TEXT("EyeSasso"));
+		}
+		else
+		{
+			// i fili: larghi alla base, a punta in cima, ognuno si piega dalla sua parte. La normale guarda in su: il prato prende la luce tutto insieme
+			const int32 Num = Kind == 0 ? 11 : 1, Seg = 4;
+			for (int32 k = 0; k < Num; ++k)
+			{
+				const float A = Kind == 0 ? k * 2.4f + Rn.FRandRange(-0.3f, 0.3f) : 0.f, R = Kind == 0 ? FMath::Sqrt(k / 11.f) * 13.f : 0.f;
+				const FVector3f Dir(FMath::Cos(A), FMath::Sin(A), 0.f), Side(-Dir.Y, Dir.X, 0.f), Root = Dir * R;
+				const float Tall = Kind == 0 ? Rn.FRandRange(58.f, 100.f) : 100.f, Bend = Kind == 0 ? Rn.FRandRange(14.f, 46.f) : 10.f, Wide = Kind == 0 ? Rn.FRandRange(1.5f, 2.6f) : 17.f;
+				int32 L0 = 0, R0 = 0;
+				for (int32 s = 0; s <= Seg; ++s)
+				{
+					const float T = s / (float)Seg, W = Kind == 0 ? Wide * (1.f - T * T) : Wide * FMath::Sin(PI * FMath::Min(1.f, 0.1f + T * 0.95f));
+					const FVector3f P = Root + Dir * (Bend * T * T) + FVector3f(0, 0, Tall * T * (1.f - 0.18f * T));
+					const FVector3f N = Dir * (Kind == 0 ? -0.35f : -1.f) + FVector3f(0, 0, Kind == 0 ? 1.f : 0.35f);
+					const int32 L1 = Vx(P - Side * FMath::Max(W, 0.05f), N - Side * 0.35f, T), R1 = Vx(P + Side * FMath::Max(W, 0.05f), N + Side * 0.35f, T);
+					if (s > 0) { B.Q(L0, R0, R1, L1); }
+					L0 = L1; R0 = R1;
+				}
+			}
+			Out = B.Make(Kind == 0 ? TEXT("EyeCiuffo") : TEXT("EyeFoglia"));
+		}
+		Out->AddToRoot();
+		return Out;
+	}
+
 	void Smooth(UStaticMeshComponent* C, float Edge)
 	{
 		if (!C || !C->GetStaticMesh()) { return; }

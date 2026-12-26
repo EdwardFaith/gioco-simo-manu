@@ -115,6 +115,13 @@ AEyeGrave* AEyeGrave::Drop(AEyeSurvivor* P)
 	EyeAssets::Smooth(G->Bag, 9.f);
 	G->Bag->SetRelativeLocation(FVector(0, 0, 40.f));
 	G->Bag->SetCustomPrimitiveDataVector4(0, FVector4(0.55f, 0.12f, 0.08f, 0.6f));
+	if (UStaticMesh* M = EyeAssets::CloseBody(TEXT("OGG_Medica")))   // (Claude di Manu) una borsa vera al posto del cubo
+	{
+		G->Bag->SetStaticMesh(M);
+		G->Bag->SetMaterial(0, nullptr);
+		G->Bag->SetRelativeScale3D(FVector(2.6f));
+		G->Bag->SetRelativeLocation(FVector(0, 0, 26.f));
+	}
 	G->Beam->SetStaticMesh(EyeAssets::Shape(TEXT("Cylinder")));
 	G->Beam->SetRelativeScale3D(FVector(0.35f, 0.35f, 5.f));
 	G->Beam->SetRelativeLocation(FVector(0, 0, 250.f));

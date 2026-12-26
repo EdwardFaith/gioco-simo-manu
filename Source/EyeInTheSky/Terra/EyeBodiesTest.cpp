@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) PROVA DEI CORPI NUOVI (-EyeCorpiTest): davanti al giocatore quattro file di soldati
 // (rossi, Fedeli, Fnord, predoni: tutti i tipi), tre corpi del giocatore (rosso, oro, Fnord) e foto da vicino e da lontano.
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Terra/EyeHorde.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
@@ -154,6 +155,17 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPortrait ? TEXT("Ritratto") : TEXT("Corpi"), Step, bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		// le scatole nude che si vedono vicino alla camera: non ce ne devono essere
+		for (TActorIterator<AActor> It(W); It; ++It)
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Ms(*It);
+			for (UStaticMeshComponent* M : Ms)
+			{
+				if (!M->IsVisible() || M->bHiddenInGame || !M->GetStaticMesh() || M->GetStaticMesh()->GetName() != TEXT("Cube") || M->IsA<UInstancedStaticMeshComponent>()) { continue; }
+				if (!Cam.IsValid() || FVector::Dist(M->Bounds.Origin, Cam->GetActorLocation()) > 1200.f || It->IsHidden()) { continue; }
+				UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: SCATOLA %s di %s (figlia di %s) grande %s"), *M->GetName(), *It->GetName(), M->GetAttachParent() ? *M->GetAttachParent()->GetName() : TEXT("-"), *M->Bounds.BoxExtent.ToCompactString());
+			}
+		}
 		for (int32 e = 0; e < 5; ++e) { if (Near[e].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: vicino %d a %s, modelli %d"), e, *(Near[e]->GetActorLocation() - P).ToString(), Near[e]->DebugModels()); } }
 		ShotT = 0.f; FpsT = 0.f; Frames = 0;
 		if (++Step >= (bPortrait ? 3 : 9)) { Step = 99; FGenericPlatformMisc::RequestExit(false); }

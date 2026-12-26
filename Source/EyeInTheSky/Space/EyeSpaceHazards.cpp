@@ -310,7 +310,7 @@ void AEyeSpaceHazards::Tick(float Dt)
 			else if (Step == 5 && T > 0.7f) { ++At; if (At >= List.Num()) { UE_LOG(LogTemp, Display, TEXT("EyeArrive: fine")); FGenericPlatformMisc::RequestExit(false); Step = 9; } else { Step = 1; T = 3.f; } }
 		}
 	}
-	if (!RockISM)
+	if (RockISM.Num() == 0)
 	{
 		auto Make = [this](const TCHAR* Shape) -> UInstancedStaticMeshComponent*
 		{
@@ -324,8 +324,14 @@ void AEyeSpaceHazards::Tick(float Dt)
 			I->RegisterComponent();
 			return I;
 		};
-		RockISM = Make(TEXT("Cube"));
-		EyeAssets::ApplySurface(RockISM, FLinearColor(0.07f, 0.06f, 0.055f), 0.95f, 0.f);   // roccia scura (al sole i chiari sembravano cartone)
+		// (Claude di Manu) rocce vere, spaccate e coi crateri; senza i modelli tornano i cubi scuri
+		for (int32 k = 0; k < 4; ++k)
+		{
+			UInstancedStaticMeshComponent* R = Make(TEXT("Cube"));
+			if (UStaticMesh* M = EyeAssets::CloseBody(*FString::Printf(TEXT("AST_%d"), k))) { R->SetStaticMesh(M); R->SetCastShadow(true); }
+			else { EyeAssets::ApplySurface(R, FLinearColor(0.07f, 0.06f, 0.055f), 0.95f, 0.f); }
+			RockISM.Add(R);
+		}
 		BoltISM = Make(TEXT("Cube"));
 		EyeAssets::ApplyNeon(BoltISM, FLinearColor(1.f, 0.25f, 0.1f), 30.f);
 		for (int32 f = 0; f < EyeFaction::Count; ++f)
@@ -351,7 +357,7 @@ void AEyeSpaceHazards::Tick(float Dt)
 	};
 	if (!bSpace)
 	{
-		if (Rocks.Num() > 0) { Rocks.Reset(); RockISM->ClearInstances(); LastCell = FIntVector(INT32_MAX); }
+		if (Rocks.Num() > 0) { Rocks.Reset(); for (UInstancedStaticMeshComponent* R : RockISM) { R->ClearInstances(); } LastCell = FIntVector(INT32_MAX); }
 		if (Bolts.Num() > 0) { Bolts.Reset(); BoltISM->ClearInstances(); }
 		LastPlanet = -1;
 		if (bNet) { RunFighters(); }
@@ -396,7 +402,7 @@ void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
 	LastCell = C;
 	bRocksDirty = false;
 	Rocks.Reset();
-	TArray<FTransform> X;
+	TArray<FTransform> X[4];
 	const AEyeSkyWar* Fleet = AEyeSkyWar::Get(this);
 	for (int32 dz = -Reach; dz <= Reach; ++dz)
 	for (int32 dy = -Reach; dy <= Reach; ++dy)
@@ -423,11 +429,14 @@ void AEyeSpaceHazards::UpdateRocks(const FVector& Cam)
 			if (Broken.Contains(Key)) { continue; }
 			if (Fleet && Fleet->FindCapitalNear(P, 34000.f + Rad) >= 0) { continue; }   // (Claude di Manu) niente sassi dentro gli incrociatori
 			Rocks.Add({ P, Rad, Key });
-			X.Add(FTransform(Rot, P, Sc));
+			X[((H >> 9) + i) & 3].Add(FTransform(Rot, P, Sc));
 		}
 	}
-	RockISM->ClearInstances();
-	if (X.Num() > 0) { RockISM->AddInstances(X, false, false, false); }
+	for (int32 k = 0; k < RockISM.Num(); ++k)
+	{
+		RockISM[k]->ClearInstances();
+		if (X[k].Num() > 0) { RockISM[k]->AddInstances(X[k], false, false, false); }
+	}
 }
 
 void AEyeSpaceHazards::Burst(const FVector& P, float Size)

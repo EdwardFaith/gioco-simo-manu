@@ -279,8 +279,16 @@ namespace
 			const float G = FMath::Sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
 			if (G < 0.02f) { return R; }
 			R.N = FVector3f(-Gx, -Gy, -Gz) / G;
-			const float Lim = 0.52f;
-			R.Off = R.N * (FMath::Clamp((F - 0.5f) / FMath::Max(G, 0.12f), -Lim, Lim) * (float)VoxelSize);
+			// quanto e' lontana la superficie media: il "pieno" sfumato di un piano segue una campana (larga 1,1 blocchi), qui si legge al
+			// contrario. Sui pendii obliqui i vertici arrivano tutti sullo stesso piano (prima restava una griglia di puntini). Le cose
+			// sottili (rami, cavi) non sono un piano: li' la spinta resta corta, se no si rovesciano.
+			struct FFar { float V[129]; FFar() { int32 q = 0; for (int32 i = 0; i <= 128; ++i) { while (q < 480 && 1.f / (1.f + FMath::Exp(-1.5976f * ((q - 240) / 200.f / 1.1f) - 0.07056f * FMath::Pow((q - 240) / 200.f / 1.1f, 3.f))) < i / 128.f) { ++q; } V[i] = (q - 240) / 200.f; } } };
+			static const FFar Far;
+			const float Fi = FMath::Clamp(F, 0.f, 1.f) * 128.f;
+			const int32 I0 = FMath::Min((int32)Fi, 127);
+			const float Q = FMath::Lerp(Far.V[I0], Far.V[I0 + 1], Fi - I0);
+			const float Lim = 0.5f + 0.6f * FMath::Clamp((G / (0.3125f * FMath::Exp(-Q * Q / 2.42f)) - 0.65f) / 0.25f, 0.f, 1.f);
+			R.Off = R.N * (FMath::Clamp(Q, -Lim, Lim) * (float)VoxelSize);
 			R.bSoft = true;
 			return R;
 		}
@@ -333,7 +341,46 @@ namespace
 				}
 			}
 			if (Sum <= 0.f || !R.N.Normalize()) { R.Off = FVector3f::ZeroVector; R.N = FVector3f::ZeroVector; return R; }
-			R.Off = (R.Off / Sum).GetClampedToMaxSize(0.6f) * (float)VoxelSize;
+			R.Off = R.Off / Sum;
+			// poi il piano che passa meglio fra le sedici colonne attorno, viste dalla parte dove la parete guarda di piu': cupole e torri
+			// restavano a squame (le sezioni una per una non bastano sui pendii obliqui)
+			{
+				int32 d = 0;
+				for (int32 a = 1; a < 3; ++a) { if (FMath::Abs(R.N[a]) > FMath::Abs(R.N[d])) { d = a; } }
+				const int32 s = R.N[d] > 0.f ? 1 : -1, u = (d + 1) % 3, v = (d + 2) % 3;
+				const float Su = -R.N[u] / FMath::Abs(R.N[d]), Sv = -R.N[v] / FMath::Abs(R.N[d]);
+				float S0 = 0.f, Sx = 0.f, Sy = 0.f, Sxx = 0.f, Sxy = 0.f, Syy = 0.f, B0 = 0.f, Bx = 0.f, By = 0.f;
+				int32 Count = 0;
+				for (int32 U = -2; U <= 1; ++U) for (int32 V = -2; V <= 1; ++V)
+				{
+					const float Pu = U + 0.5f, Pv = V + 0.5f, Want = Su * Pu + Sv * Pv;
+					const uint8* Q = B + U * St[u] + V * St[v];
+					auto On = [&](int32 T) { return (Q[(s > 0 ? T : -1 - T) * St[d]] & Full) != 0; };
+					float Best = 100.f, Err = 1.3f;
+					for (int32 H = -2; H <= 2; ++H)
+					{
+						const float E = FMath::Abs(H - Want);
+						if (E <= Err && On(H - 1) && !On(H)) { Err = E; Best = (float)H; }
+					}
+					if (Best > 50.f) { continue; }
+					const float Wt = FMath::Exp(-(Pu * Pu + Pv * Pv) / 3.f);
+					S0 += Wt; Sx += Wt * Pu; Sy += Wt * Pv; Sxx += Wt * Pu * Pu; Sxy += Wt * Pu * Pv; Syy += Wt * Pv * Pv;
+					B0 += Wt * Best; Bx += Wt * Best * Pu; By += Wt * Best * Pv;
+					++Count;
+				}
+				const float C00 = Sxx * Syy - Sxy * Sxy, C01 = Sxy * Sy - Sx * Syy, C02 = Sx * Sxy - Sxx * Sy, Det = S0 * C00 + Sx * C01 + Sy * C02;
+				if (Count >= 7 && Det > 1e-3f)
+				{
+					const float A0 = (B0 * C00 + Bx * C01 + By * C02) / Det;
+					const float Au = (B0 * C01 + Bx * (S0 * Syy - Sy * Sy) + By * (Sx * Sy - S0 * Sxy)) / Det;
+					const float Av = (B0 * C02 + Bx * (Sx * Sy - S0 * Sxy) + By * (S0 * Sxx - Sx * Sx)) / Det;
+					FVector3f N; N[d] = (float)s; N[u] = -Au; N[v] = -Av;
+					const float K = 1.f / N.Size();
+					R.N = N * K;
+					R.Off = R.N * (A0 * K);
+				}
+			}
+			R.Off = R.Off.GetClampedToMaxSize(0.6f) * (float)VoxelSize;
 			R.bSoft = true;
 			return R;
 		}
@@ -512,7 +559,7 @@ namespace
 										M.Verts.Last() += FVector(S.Off);
 										const FVector Gr(S.N);
 										if (FVector::DotProduct(Gr, Normal) > 0.08f) { Nrm = (Normal * 0.12f + Gr * 0.88f).GetSafeNormal(); }
-										AoK = FMath::Lerp(1.f, AoK, 0.4f);   // il gradino non c'e' piu': via anche la sua ombra
+										AoK = FMath::Lerp(1.f, AoK, IsGrown(Blk) ? 0.12f : 0.4f);   // il gradino non c'e' piu': via anche la sua ombra
 									}
 								}
 								else if (bSoft)
@@ -1508,7 +1555,7 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 {
 	EyePlanetRules::OnBoom(this, Center, Radius);   // (Claude di Simo) il gas di Velo, la giungla che prende fuoco
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
-	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
+	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); War->BlastTrench(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Fireball(Center, Radius);
