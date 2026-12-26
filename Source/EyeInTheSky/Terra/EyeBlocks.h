@@ -97,7 +97,9 @@ private:
 	bool bTiled = false;
 	static FIntVector TileOf(const FIntVector& C) { return FIntVector(C.X >> 4, C.Y >> 4, C.Z >> 4); }
 	void Touch(const FIntVector& C);
-	void RebuildDirty();
+	void RebuildDirty(double Budget = 0.0);   // Budget in secondi: quello che avanza al prossimo fotogramma (0 = tutto subito)
+	bool bMore = false;   // (Claude di Simo) c'e' ancora un pezzo della ricostruzione di prima
+	int32 HolesAt = -1;   // quanti pezzi c'erano quando si sono fatti i buchi nel guscio
 	void Follow(UEyeMesh* T) const;
 	void Touchable(UEyeMesh* T, bool bAny) const;
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shell;

@@ -381,15 +381,22 @@ void UEyeBlockMesh::Rebuild()
 	RestTiles();
 }
 
-void UEyeBlockMesh::RebuildDirty()
+void UEyeBlockMesh::RebuildDirty(double Budget)
 {
 	if (!bTiled) { Rebuild(); return; }
-	ShellHoles();
+	const double TS = FPlatformTime::Seconds();
+	if (!bMore || HolesAt != Cells.Num()) { ShellHoles(); HolesAt = Cells.Num(); }   // alla seconda rata i buchi del guscio sono gia' fatti
+	bMore = false;
+	static const bool bTell = FParse::Param(FCommandLine::Get(), TEXT("EyeBlocchiTempi"));
+	if (bTell && Dirty.Num()) { UE_LOG(LogTemp, Display, TEXT("EyeBlocchi: guscio %.1f ms, riquadri da rifare %d, pezzi %d"), (FPlatformTime::Seconds() - TS) * 1000.0, Dirty.Num(), Original.Num()); }
 	bStale = false;
 	const TSet<FIntVector> Now = MoveTemp(Dirty);
 	Dirty.Reset();
+	const double T0 = FPlatformTime::Seconds();
 	for (const FIntVector& K : Now)
 	{
+		// (Claude di Simo) uno scafo lontano colpito da una bomba rifaceva decine di riquadri insieme (24 ms): ora a rate
+		if (Budget > 0.0 && FPlatformTime::Seconds() - T0 > Budget) { Dirty.Add(K); continue; }
 		const int32* I = TileAt.Find(K);
 		if (!I || !Tiles[*I]) { continue; }
 		FBuild B, Full;
@@ -429,9 +436,10 @@ void UEyeBlockMesh::RebuildSoon()
 	if (const APlayerController* PC = W->GetFirstPlayerController(); bTiled && PC && PC->PlayerCameraManager && Hi.X >= Lo.X)
 	{
 		const FVector Eye = EyeBlocks::Where(this).InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation());
-		if (FBox(FVector(Lo) * Res, FVector(Hi + FIntVector(1)) * Res).ComputeSquaredDistanceToPoint(Eye) > FMath::Square(9000.f)) { Wait = 0.33f; }
+		if (FBox(FVector(Lo) * Res, FVector(Hi + FIntVector(1)) * Res).ComputeSquaredDistanceToPoint(Eye) > FMath::Square(9000.f)) { Wait = bMore ? 0.001f : 0.33f; }
 	}
-	auto Again = FTimerDelegate::CreateWeakLambda(this, [this]()
+	const bool bFar = Wait > 0.f;
+	auto Again = FTimerDelegate::CreateWeakLambda(this, [this, bFar]()
 	{
 		if (!bStale) { return; }
 		if (!GetVisibleFlag() && !bGhost) { bStale = false; bLate = true; return; }   // nascosta: si rifa' quando torna
@@ -441,7 +449,8 @@ void UEyeBlockMesh::RebuildSoon()
 		if (Frame != GFrameCounter) { Frame = GFrameCounter; Spent = 0.0; }
 		if (bAll && Spent > 0.003) { bStale = false; RebuildSoon(); return; }
 		const double T0 = FPlatformTime::Seconds();
-		if (bAll) { Rebuild(); } else { RebuildDirty(); }
+		if (bAll) { Rebuild(); } else { RebuildDirty(bFar ? 0.003 : 0.0); }
+		if (Dirty.Num() && !bStale) { bMore = true; RebuildSoon(); }
 		Spent += FPlatformTime::Seconds() - T0;
 	});
 	if (Wait > 0.f) { FTimerHandle H; W->GetTimerManager().SetTimer(H, Again, Wait, false); } else { W->GetTimerManager().SetTimerForNextTick(Again); }

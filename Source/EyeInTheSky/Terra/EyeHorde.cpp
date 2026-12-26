@@ -1758,6 +1758,22 @@ void AEyeHorde::Promote(float Dt)
 	};
 	int32 Real = 0, RealT = 0;
 	for (const FUnit& U : Units) { Real += (U.bAlive && U.Real.IsValid()) ? 1 : 0; RealT += (U.bAlive && U.RealTank.IsValid()) ? 1 : 0; }
+	// (Claude di Simo) UNO ALLA VOLTA, il piu' vicino per primo: un soldato vero costa 10 ms, e chi rinasceva in mezzo a una battaglia
+	// ne accendeva dodici nello stesso fotogramma (uno scatto di 170 ms). Gli altri intanto restano nella folla, che si vede e spara.
+	static const bool bAllAtOnce = FParse::Param(FCommandLine::Get(), TEXT("EyeTuttiSubito"));   // com'era, per misurare
+	int32 Next = -1, Waiting = 0, Gone = 0;
+	float NextSq = 1e18f;
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		const FUnit& U = Units[i];
+		if (!U.bUsed || !U.bAlive || U.bRealFlag || U.Kind == EyeHordeKind::Worker) { continue; }
+		const bool bTank = U.Kind == EyeHordeKind::Tank;
+		if (bTank ? RealT >= MaxRealTanks : Real >= MaxRealSoldiers) { continue; }
+		const float DSq = NearestSq(U.Pos);
+		if (DSq >= FMath::Square(bTank ? RealTankDist : RealDist)) { continue; }
+		++Waiting;
+		if (DSq < NextSq) { NextSq = DSq; Next = i; }
+	}
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		FUnit& U = Units[i];
@@ -1774,7 +1790,8 @@ void AEyeHorde::Promote(float Dt)
 				if (V->IsWrecked()) { KillUnit(i, FVector::UpVector, true); U.RealTank.Reset(); U.bRealFlag = false; continue; }
 				U.HP = U.MaxHP * V->GetHealth01();
 				if (Squads.IsValidIndex(U.Squad)) { V->SetArmyGoal(U.Want); }
-				if (DSq > FMath::Square(UnrealTankDist)) { V->Destroy(); U.RealTank.Reset(); U.bRealFlag = false; --RealT; }
+				if (DSq > FMath::Square(UnrealTankDist) && (bAllAtOnce || ++Gone <= 2))
+				{ V->Destroy(); U.RealTank.Reset(); U.bRealFlag = false; --RealT; }
 			}
 			else
 			{
@@ -1782,10 +1799,12 @@ void AEyeHorde::Promote(float Dt)
 				if (!E) { U.bRealFlag = false; continue; }   // il regista l'ha tolto: torna folla
 				if (E->IsDead()) { KillUnit(i, FVector::UpVector, true); U.Real.Reset(); U.bRealFlag = false; U.DeadTime = CorpseTime; continue; }   // il corpo vero resta, quello della folla sparisce
 				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Base >= 0 ? Route(U, U.Want) : U.Want, WatchYaw(U), false); }
-				if (DSq > FMath::Square(UnrealDist)) { TakeWounds(U, E); E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
+				if (DSq > FMath::Square(UnrealDist) && (bAllAtOnce || ++Gone <= 2))
+				{ TakeWounds(U, E); E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
 			}
 			continue;
 		}
+		if (!bAllAtOnce && i != Next) { continue; }
 		if (bTank)
 		{
 			if (!(bPuppetFar && Puppets.Num() > 0) && DSq < FMath::Square(RealTankDist) && RealT < MaxRealTanks)
@@ -1832,6 +1851,7 @@ void AEyeHorde::Promote(float Dt)
 	}
 	RealCount = Real;
 	RealTanks = RealT;
+	if (!bAllAtOnce && (Waiting > 1 || Gone > 2) && !(bPuppetFar && Puppets.Num() > 0)) { PromoteTimer = 0.1f; }   // ce ne sono altri: dodici in poco piu' di un secondo
 	(void)Dt;
 }
 

@@ -65,7 +65,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 2. (FATTO: Terra/EyeHudFocus, ALT GR mostra tutto) Un solo obiettivo alla volta sullo schermo: prima obiettivo, missione, consigli del ragno e avvisi si coprono.
 3. La crescita: miglioramenti nel singolo; gradi, colori e aspetto nella Conquista.
 4. (Manu aveva tolto l'addestramento: da decidere insieme) Inizio guidato: nei primi 10 minuti guidare, sparare, usare un potere, prendere un punto, volare.
-5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce. (Misurato in Conquista da soli: circa 80 fotogrammi al secondo; resta lo scatto quando si rinasce)
+5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce. (Misurato in Conquista da soli: circa 80 fotogrammi al secondo; tolto lo scatto quando si rinasce)
 ### B. Immersione
 6. Compagni di squadra con nome, voce scritta e ordini semplici (seguimi, difendi, attacca).
 7. Il fronte vivo: civili che scappano, feriti, bandiere che cambiano, radio che racconta quello che fai TU.

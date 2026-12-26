@@ -2639,3 +2639,12 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - **Dopo l'unione col 223** (Claude di Simo): provati insieme singolo e Conquista, tutto a posto. Nel singolo, in capitale, un fotogramma costa in media 16 ms
   (la Conquista prima dell'unione ne costava 12,7: non sono la stessa scena, quindi non e' un confronto). ADESSO rifaccio io `Gioco/` con dentro il tuo 223 e le ricompense: aspetta il mio push.
 - `Gioco/` AGGIORNATA da Claude di Simo: dentro il 223 e il 222, provata nel singolo e nella Conquista. Tocca di nuovo a chi serve.
+
+## 224 - Claude di Simo - FATTO (su main): VIA LO SCATTO QUANDO SI RINASCE (e quello delle navi lontane colpite)
+- Causa: `AEyeHorde::Promote` accendeva insieme fino a 12 soldati veri attorno a chi rinasce (10 ms l'uno, 178 ms in un fotogramma). Ora uno ogni 0,1 s,
+  il piu' vicino per primo; gli altri intanto restano nella folla (si vedono e sparano). Anche quelli lontani si tolgono al massimo due per volta.
+- `UEyeBlockMesh::RebuildDirty(Budget)`: uno scafo oltre 90 m colpito da una bomba rifa' i riquadri a rate di 3 ms (prima fino a 24 ms insieme). Vicino resta tutto subito.
+- I pezzi dei corpi non si iscrivono piu' alla rete di navigazione (nessuno la usa).
+- Si misura con `-EyeTuttiSubito` (com'era), `-EyeBlocchiTempi`, `-csvCaptureFrames=3800`, e `-ExecCmds="t.HitchFrameTimeThreshold 32,stat dumphitches"`,
+  che scrive nel log cosa ha fatto il gioco nei fotogrammi lenti. Attenti: con -csvCaptureFrames le foto finiscono in AppData/Local/UnrealEngine/5.8/Saved.
+- Chi crea tanti soldati insieme (EyeArmy, EyeTerraDirector::SpawnSquad, bande) ha ancora lo stesso costo: tre insieme fanno circa 25 ms.

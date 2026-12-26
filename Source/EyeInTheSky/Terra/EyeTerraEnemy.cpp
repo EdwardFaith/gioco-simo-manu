@@ -141,6 +141,7 @@ UStaticMeshComponent* AEyeTerraEnemy::AddBox(int32 PartIdx, const FVector& Loc, 
 	// solo i colpi (tracce di visibilita'): niente sovrapposizioni, che a ogni passo costavano
 	// milioni di query a fotogramma con tanti corpi in giro
 	M->SetGenerateOverlapEvents(false);
+	M->SetCanEverAffectNavigation(false);   // (Claude di Simo) nessuno usa la rete di navigazione: ogni pezzo ci si iscriveva per niente
 	M->SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, Emissive));
 	M->SetCustomPrimitiveDataFloat(4, Rough);
 	M->SetCustomPrimitiveDataFloat(5, Metal);
