@@ -2824,3 +2824,7 @@ Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la 
 - **Luci** (`Tools/build_cubetti_mondo.py`): neon a tubo, stanze finte dietro `WindowLit`, tinte che non si sbiancano. `Vein` ora quasi spento (0.10).
 - **Luce minima dell'aria**: parametro `Aria` in `MPC_Planet`, scritto da `EyeTerraDirector`, letto da M_Voxel, M_VoxelShip, M_FarCity. `-EyeRiempi=` per provarla.
 - Prove: `-EyeSottoTest -EyeFaction=0/1/2` (foto e controllo che ci si stia in piedi).
+
+## 238 - Claude di Simo - IN CORSO: LA MINIMAPPA A OLOGRAMMA 3D (chiesta da Simo, stile C scelto da lui)
+- In alto a destra a piedi e nei veicoli: palazzi in rilievo, chi sta sopra o sotto si vede dall'altezza, ogni fazione nemica col suo simbolo. Nello spazio resta lo scanner.
+- File nuovo `Terra/EyeMiniMap.cpp`; tocco poche righe di EyeTerraHUD, EyeMenu (lista comandi) e l'elenco dei soldati della folla (solo lettura).
