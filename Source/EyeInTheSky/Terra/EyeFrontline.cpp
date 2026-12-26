@@ -5,6 +5,7 @@
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeReward.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -814,7 +815,8 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{
 			const bool bWon = S->Winner == F;
 			AddHonor(bWon ? 200 : 75);
-			Me->ShowMessage(bWon ? FString::Printf(TEXT("VITTORIA! %s E' VOSTRO   +200 ONORE"), *Planet(CI.Planet).Name) : FString::Printf(TEXT("%s E' DEI %s   +75 ONORE"), *Planet(CI.Planet).Name, SideName(S->Winner)), 8.f, true);
+			if (bWon) { EyeReward::Show(Ctx, EyeReward::Epic, TEXT("VITTORIA!"), FString::Printf(TEXT("%s E' VOSTRO"), *Planet(CI.Planet).Name), SideColor(F), 200, TEXT("ONORE"), Me->GetActorLocation(), 300000); }
+			else { Me->ShowMessage(FString::Printf(TEXT("%s E' DEI %s   +75 ONORE"), *Planet(CI.Planet).Name, SideName(S->Winner)), 8.f, true); }
 		}
 		D.Stage = S->Stage;
 	}
@@ -838,7 +840,8 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			const bool bWon = S->EventWinner == F;
 			const int32 Got = !bWon ? 0 : (FVector::Dist2D(Me->GetActorLocation(), S->EventAt) < 30000.f ? 100 : 40);
 			if (Got > 0) { AddHonor(Got); }
-			Me->ShowMessage(bWon ? FString::Printf(TEXT("EVENTO VINTO: ARRIVANO I RINFORZI   +%d ONORE"), Got) : FString::Printf(TEXT("I RINFORZI DELL'EVENTO VANNO AI %s"), SideName(S->EventWinner)), 6.f, true);
+			if (bWon) { EyeReward::Show(Ctx, EyeReward::Great, TEXT("EVENTO VINTO"), TEXT("ARRIVANO I RINFORZI"), SideColor(F), Got, TEXT("ONORE"), S->EventAt); }
+			else { Me->ShowMessage(FString::Printf(TEXT("I RINFORZI DELL'EVENTO VANNO AI %s"), SideName(S->EventWinner)), 6.f, true); }
 		}
 		D.EventEnds = S->EventN;
 	}
@@ -857,8 +860,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				GConfig->Flush(false, GGameUserSettingsIni);
 				Me->ReloadLook();
 			}
-			Me->ShowMessage(FString::Printf(TEXT("PROMOSSO: %s!   DECORAZIONE NUOVA: %s"), RankName(Rk), FEyeStyle::Name(FEyeStyle::Deco, Rk, F)), 7.f, true);
-			if (UEyeSfx* Sfx = UEyeSfx::Get(Ctx)) { Sfx->Play2D(TEXT("ship_horn"), 0.8f, 1.4f); }
+			EyeReward::Show(Ctx, EyeReward::Epic, FString::Printf(TEXT("PROMOSSO: %s"), RankName(Rk)), FString::Printf(TEXT("DECORAZIONE NUOVA: %s"), FEyeStyle::Name(FEyeStyle::Deco, Rk, F)), FLinearColor(1.f, 0.78f, 0.25f));
 			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: promosso %s, porta %s"), RankName(Rk), FEyeStyle::Name(FEyeStyle::Deco, St.V[FEyeStyle::Deco], F));
 		}
 		D.RankSeen = Rk;
@@ -872,7 +874,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		if (!bFresh && D.Owners[i] != Now && Now == F && S->Stage != Pause && !Me->IsDead() && L->Points[G->First + i].Contains(Me->GetActorLocation()))
 		{
 			AddHonor(50);
-			Me->ShowMessage(FString::Printf(TEXT("%s E' VOSTRO: %s   +50 ONORE"), *L->Points[G->First + i].Name, GiftName(G->Gifts[i])), 5.f, true);
+			EyeReward::Show(Ctx, EyeReward::Great, FString::Printf(TEXT("%s E' VOSTRO"), *L->Points[G->First + i].Name), GiftName(G->Gifts[i]), SideColor(F), 50, TEXT("ONORE"), L->Points[G->First + i].BarracksFeet(), G->First + i);
 		}
 		D.Owners[i] = Now;
 	}

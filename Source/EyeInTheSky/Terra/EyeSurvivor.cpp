@@ -1269,6 +1269,8 @@ void AEyeSurvivor::AddKill(int32 Points, const FString& How, bool bInnocent)
 	ComboWord = How.IsEmpty() ? FString(Words[FMath::Min(Combo, 7)]) : How;
 	bHitMarkerKill = true;
 	HitMarker = 0.3f;
+	// (Claude di Simo) le uccisioni di fila suonano: una nota sempre piu' alta
+	if (Combo >= 2) { if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("bell"), 0.3f, 1.2f + 0.15f * FMath::Min(Combo - 2, 6)); } }
 }
 
 void AEyeSurvivor::Glare(float Dt)

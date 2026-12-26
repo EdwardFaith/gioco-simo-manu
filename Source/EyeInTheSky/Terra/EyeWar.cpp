@@ -12,6 +12,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeReward.h"
 #include "Space/EyeSpacePirates.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
@@ -1009,7 +1010,8 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 			if (O[p] == Mine) { Msg = FString::Printf(TEXT("LA CASERMA %s E' VOSTRA!"), *Pt.Name); }
 			else if (LastOwners[p] == Mine) { Msg = FString::Printf(TEXT("CASERMA %s PERSA: ORA E' DEI %s"), *Pt.Name, SideName(O[p])); }
 			else { Msg = FString::Printf(TEXT("LA CASERMA %s PASSA AI %s"), *Pt.Name, SideName(O[p])); }
-			Me->ShowMessage(Msg, 4.f, true);
+			if (O[p] == Mine) { EyeReward::Show(this, EyeReward::Great, Msg, TEXT("LA CASERMA CAMBIA BANDIERA"), SideColor(Mine), 0, TEXT(""), Pt.BarracksFeet(), p); }
+			else { Me->ShowMessage(Msg, 4.f, true); }
 			if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(O[p] == Mine ? TEXT("bell") : TEXT("ship_horn"), Pt.FlagTop(), 1.f, O[p] == Mine ? 1.1f : 0.8f, 30000.f); }
 		}
 		LastOwners[p] = O[p];
@@ -1027,7 +1029,12 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		if (Now == Mine) { Msg = FString::Printf(TEXT("%s (%s) E' VOSTRA: IL GOVERNO E LE ARMATE SONO DEI %s"), *CI.Name, *Planet(CI.Planet).Name, SideName(Now)); }
 		else if (Was == Mine) { Msg = FString::Printf(TEXT("%s (%s) E' CADUTA IN MANO AI %s"), *CI.Name, *Planet(CI.Planet).Name, SideName(Now)); }
 		else { Msg = FString::Printf(TEXT("%s (%s) ORA E' DEI %s"), *CI.Name, *Planet(CI.Planet).Name, SideName(Now)); }
-		Me->ShowMessage(Msg, 5.f, true);
+		// la citta' presa sotto i miei occhi e' una festa; quelle lontane restano una notizia
+		if (Now == Mine && FVector::Dist2D(CI.Center(), At) < CI.BattleRadius() + 30000.f)
+		{
+			EyeReward::Show(this, EyeReward::Epic, FString::Printf(TEXT("%s E' VOSTRA!"), *CI.Name), FString::Printf(TEXT("%s: IL GOVERNO E LE ARMATE SONO DEI %s"), *Planet(CI.Planet).Name, SideName(Now)), SideColor(Mine), 0, TEXT(""), CI.Center(), 100000 + c);
+		}
+		else { Me->ShowMessage(Msg, 5.f, true); }
 	}
 	for (int32 p = 0; p < SystemCount; ++p)
 	{
@@ -1035,7 +1042,8 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		if (Now == LastPlanetOwner[p]) { continue; }
 		LastPlanetOwner[p] = Now;
 		if (Now < 0 || Now > 2) { continue; }
-		Me->ShowMessage(FString::Printf(TEXT("IL PIANETA %s E' DEI %s!"), *Planet(p).Name, SideName(Now)), 6.f, true);
+		if (Now == Mine) { EyeReward::Show(this, EyeReward::Epic, FString::Printf(TEXT("IL PIANETA %s E' VOSTRO!"), *Planet(p).Name), TEXT("TUTTE LE SUE CITTA' COMBATTONO PER VOI"), SideColor(Mine), 0, TEXT(""), At, 200000 + p); }
+		else { Me->ShowMessage(FString::Printf(TEXT("IL PIANETA %s E' DEI %s!"), *Planet(p).Name, SideName(Now)), 6.f, true); }
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("ship_horn"), At, 1.f, 0.6f, 100000.f); }
 	}
 }

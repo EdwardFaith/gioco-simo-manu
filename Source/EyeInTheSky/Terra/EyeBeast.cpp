@@ -6,6 +6,7 @@
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeReward.h"
 #include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -1203,7 +1204,7 @@ void AEyeBeast::Die()
 	S->AddKill(1500, FString::Printf(TEXT("%s ABBATTUT%s"), NameOf(Kind), Kind == Salamander || Kind == Queen || Kind == Manta ? TEXT("A") : TEXT("O")));
 	S->GiveItem(EyeItems::Teeth, 120);
 	S->GiveItem(EyeItems::Scrap, 80);
-	S->ShowMessage(FString::Printf(TEXT("HAI ABBATTUTO: %s! +120 DENTI, +80 RISORSE ALLA FAZIONE"), NameOf(Kind)), 5.f, true);
+	EyeReward::Show(this, EyeReward::Great, FString::Printf(TEXT("%s: ABBATTUTO"), NameOf(Kind)), TEXT("+80 RISORSE ALLA FAZIONE"), FLinearColor(1.f, 0.78f, 0.25f), 120, TEXT("DENTI D'ORO"), GetActorLocation());
 	S->HitStop(0.25f);
 	S->EyeNotice();
 	AEyeSurvivor::DiaryAdd(TEXT("Diario.Mostri"));

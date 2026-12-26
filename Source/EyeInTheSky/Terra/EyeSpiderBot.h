@@ -134,6 +134,7 @@ private:
 	float LineTime = 0.f;
 	float TalkCooldown = 0.f;
 	TArray<FString> Queue;
+	TArray<double> QueueAt;   // (Claude di Simo) quando e' stata pensata: una frase vecchia non si dice piu'
 
 	/** (Claude di Manu) gli obiettivi della guerra gia' spiegati a voce (uno per bit) */
 	int32 AimSaid = 0;

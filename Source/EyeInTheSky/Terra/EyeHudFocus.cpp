@@ -10,6 +10,7 @@
 
 namespace
 {
+	bool bForceAll = false;   // la prova: come se ALT GR fosse tenuto
 	uint64 SiegeFrame = 0;   // a fotogrammi, non a secondi: se il gioco rallenta la scheda non deve lampeggiare
 	/** Il testo senza numeri: un conto alla rovescia non e' un obiettivo nuovo. */
 	uint32 WordsOf(const FString& S)
@@ -20,7 +21,7 @@ namespace
 	}
 }
 
-bool EyeHudFocus::ShowAll(const APlayerController* PC) { return PC && PC->IsInputKeyDown(EKeys::RightAlt); }
+bool EyeHudFocus::ShowAll(const APlayerController* PC) { return bForceAll || (PC && PC->IsInputKeyDown(EKeys::RightAlt)); }
 void EyeHudFocus::NoteSiege() { SiegeFrame = GFrameCounter; }
 bool EyeHudFocus::SiegeOn() { return SiegeFrame > 0 && GFrameCounter - SiegeFrame <= 2; }
 
@@ -52,6 +53,7 @@ EyeHudFocus::ECard EyeHudFocus::Pick(const FString& Advice, bool bNear, bool bMi
 	static double Shot = Now;
 	static int32 Shots = 0;
 	if (bTest && Now - Shot > 9.0 && Shots < 6) { Shot = Now; FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeHud_%d"), Shots++), true, false); }
+	if (bTest) { bForceAll = Now - Shot > 4.0 && (Shots == 2 || Shots == 5); }   // la foto 2 e la 5 con tutto acceso
 	return C;
 }
 

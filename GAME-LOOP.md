@@ -64,8 +64,8 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 1. Tappe chiare per la guerra: l'allerta con un vincitore, poi il fronte cambia pianeta. Nel singolo, un finale.
 2. (FATTO: Terra/EyeHudFocus, ALT GR mostra tutto) Un solo obiettivo alla volta sullo schermo: prima obiettivo, missione, consigli del ragno e avvisi si coprono.
 3. La crescita: miglioramenti nel singolo; gradi, colori e aspetto nella Conquista.
-4. Inizio guidato: nei primi 10 minuti guidare, sparare, usare un potere, prendere un punto, volare.
-5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce.
+4. (Manu aveva tolto l'addestramento: da decidere insieme) Inizio guidato: nei primi 10 minuti guidare, sparare, usare un potere, prendere un punto, volare.
+5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce. (Misurato in Conquista da soli: circa 80 fotogrammi al secondo; resta lo scatto quando si rinasce)
 ### B. Immersione
 6. Compagni di squadra con nome, voce scritta e ordini semplici (seguimi, difendi, attacca).
 7. Il fronte vivo: civili che scappano, feriti, bandiere che cambiano, radio che racconta quello che fai TU.
@@ -74,7 +74,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 10. Interni con uno scopo: ogni palazzo importante ha bottino, un nemico o una vista utile.
 ### C. Soddisfazione
 11. Ogni arma riconoscibile a occhi chiusi: rinculo, suono, ricarica, effetto sul bersaglio.
-12. Ricompense che si sentono: suono e immagine quando prendi un punto, abbatti un mostro, sali di grado.
+12. (FATTO: Terra/EyeReward) Ricompense che si sentono: suono e immagine quando prendi un punto, abbatti un mostro, sali di grado.
 13. Nemici con ruoli leggibili (scudo, cecchino, medico, ufficiale) e punti deboli.
 14. Bilanciare mostri, pirati e premi dopo le vostre prove.
 15. Completare i 5 pianeti nuovi e cavalcare le bestie.

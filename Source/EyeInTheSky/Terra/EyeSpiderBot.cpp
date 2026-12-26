@@ -150,6 +150,7 @@ void AEyeSpiderBot::Say(const FString& InLine, float Seconds)
 	if (LineTime > 1.5f && !Queue.Contains(InLine))
 	{
 		Queue.Add(InLine);
+		QueueAt.Add(GetWorld()->GetTimeSeconds());
 		return;
 	}
 	Line = InLine;
@@ -756,8 +757,14 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 		LineTime -= DeltaSeconds;
 		if (LineTime <= 0.f && Queue.Num())
 		{
-			const FString Next = Queue[0];
-			Queue.RemoveAt(0);
+			// (Claude di Simo) in fila piu' di 12 secondi = riguarda un posto da cui sei gia' andato via: si butta
+			FString Next;
+			while (Queue.Num() && Next.IsEmpty())
+			{
+				if (GetWorld()->GetTimeSeconds() - QueueAt[0] < 12.0) { Next = Queue[0]; }
+				Queue.RemoveAt(0);
+				QueueAt.RemoveAt(0);
+			}
 			Line.Reset();
 			Say(Next);
 		}

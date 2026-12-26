@@ -2606,3 +2606,14 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Prova: `-EyeSchedaTest` (una foto ogni 9 s) insieme a `-EyeHudTest` o `-EyeAssaltoTest`; nel log `EyeHud: scheda ...`.
 
 ## 222 - Claude di Simo - IN CORSO: le ricompense che si sentono (cartello grande, suono e fuochi quando si conquista, si vince, si sale di grado) e il compagno che spiega casa solo a casa
+
+## 222 - Claude di Simo - FATTO (su main): LE RICOMPENSE CHE SI SENTONO (il punto 12 di GAME-LOOP.md) e altre correzioni
+- `Terra/EyeReward`: `EyeReward::Show(Ctx, Good/Great/Epic, titolo, riga, colore, numero, "ONORE", dove, chiave)` = cartello che si apre, accordo che sale,
+  fuochi sopra il posto. Tutto locale. Chiave uguale entro 6 s = la stessa notizia. Usato per: caserma, citta' e pianeta vostri, punto e vittoria della
+  Conquista, evento vinto, promozione, mostro abbattuto, missione fatta. Le sconfitte e le notizie lontane restano righe normali (ShowMessage, che scende sotto).
+- ERRORE TROVATO: DOPPIO, TRIPLO, MATTANZA non si vedevano quasi mai (il disegno guardava il tempo delle combinazioni dei poteri). Ora si', con una nota che sale.
+- IL COMPAGNO non commenta piu' la base montata dal gioco (solo quello che costruisci tu) e butta le frasi in fila da piu' di 12 secondi.
+- L'addestramento resta tolto (scelta di Manu): il punto 4 di GAME-LOOP.md va deciso insieme prima di rifarlo.
+- Prestazioni, Conquista, computer di Simo, 1280x720 senza finestra: media 12,7 ms a fotogramma (circa 80 al secondo), 99% sotto 24 ms.
+  L'unico scatto del gioco e' quando si rinasce (circa 170 ms); gli altri sono le foto della prova. Si misura con `-csvCaptureFrames=3500`.
+- Prove: `-EyeCartelloTest` (cartelli e fuochi), `-EyeSchedaTest` ora prova anche ALT GR.

@@ -186,6 +186,7 @@ bool AEyeTerraBase::Place(int32 B, const FVector& Ground, float Yaw)
 		return false;
 	}
 	PlaceFree(B, Ground, Yaw);
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnBuilt(B); }   // (Claude di Simo) solo quello che costruisci tu, non la base montata dal gioco
 	return true;
 }
 
@@ -217,7 +218,6 @@ void AEyeTerraBase::PlaceFree(int32 B, const FVector& Ground, float Yaw)
 		SetGate(G, false);
 	}
 	BuildVisual(Objects[I]);
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnBuilt(B); }
 }
 
 UStaticMeshComponent* AEyeTerraBase::Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FQuat& Rot)

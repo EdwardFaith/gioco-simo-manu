@@ -1747,7 +1747,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	// Combo e punti
-	if (P->GetCombo() > 1 && P->GetPowerComboTime() > 0.f)
+	if (P->GetCombo() > 1 && P->GetComboTime() > 0.f)   // (Claude di Simo) guardava il tempo delle combinazioni dei poteri: non si vedeva quasi mai
+	
 	{
 		const float Shake = FMath::Sin(T * 40.f) * 2.f * U;
 		const float X = SW - 60.f * U, Y = 120.f * U;
@@ -1755,7 +1756,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(C, X - TextWidth(C, 1.8f * U) + Shake, Y, FLinearColor(1.f, 0.85f, 0.2f), 1.8f * U);
 		const FString& Word = P->GetComboWord();
 		Text(Word, X - TextWidth(Word, 1.1f * U), Y + 54.f * U, CBlood, 1.1f * U);
-		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetPowerComboTime() / 4.f, 0.f, 1.f), 4.f * U);
+		DrawRect(FLinearColor(1.f, 0.85f, 0.2f, 0.8f), X - 200.f * U, Y + 96.f * U, 200.f * U * FMath::Clamp(P->GetComboTime() / 4.f, 0.f, 1.f), 4.f * U);
 	}
 	// (Claude di Simo) i tasti dei menu: in basso al centro, coi tasti disegnati (solo a piedi: alla guida ci sono i comandi)
 	const bool bShowExtra=PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt);
@@ -1795,6 +1796,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	const float RewardEnd = DrawReward(P);
 	// Messaggi
 	if (P->GetMessageTime() > 0.f && !P->GetMessage().IsEmpty())
 	{
@@ -1805,7 +1807,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float MaxW = SW - 2.f * 420.f * U;
 			const float MS = 0.84f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 0.84f * U)));
 			const float Width = TextWidth(P->GetMessage(),MS) + 32.f * U;
-			const float Top = SH * 0.285f;
+			const float Top = FMath::Max(SH * 0.285f, RewardEnd + 8.f * U);
 			DrawRect(FLinearColor(0.008f,0.015f,0.022f,A*0.8f),(SW-Width)*0.5f,Top,Width,42.f*U);
 			DrawRect(FLinearColor(1.f,0.24f,0.105f,A),(SW-Width)*0.5f,Top,3.f*U,42.f*U);
 			Text(P->GetMessage(), SW * 0.5f, Top + 6.f*U, CBone * FLinearColor(1, 1, 1, A), MS, true);

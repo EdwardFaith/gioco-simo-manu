@@ -5,7 +5,7 @@
 #include "Terra/EyeWar.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraItems.h"
-#include "Terra/EyeSfx.h"
+#include "Terra/EyeReward.h"
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpacePirates.h"
 #include "Net/EyeNetTypes.h"
@@ -84,12 +84,7 @@ namespace EyeMissions
 			UE_LOG(LogTemp, Display, TEXT("EyeMissions: %s (passo %d, missioni %d)"), *Text, S.Tut, S.Done);
 			if (Teeth > 0) { P->GiveItem(EyeItems::Teeth, Teeth); }
 			S.Points += Pts;
-			P->ShowMessage(Teeth > 0 ? FString::Printf(TEXT("%s  +%d DENTI D'ORO  +%d PUNTI %s"), *Text, Teeth, Pts, EyeFaction::Name(P->GetFaction())) : Text, 4.f, true);
-			if (UEyeSfx* Sfx = UEyeSfx::Get(P))
-			{
-				Sfx->Play2D(TEXT("coins"), 1.f);
-				Sfx->Play2D(TEXT("bell"), 0.7f, 1.2f);
-			}
+			EyeReward::Show(P, EyeReward::Good, Text, FString::Printf(TEXT("+%d PUNTI %s"), Pts, EyeFaction::Name(P->GetFaction())), FLinearColor(1.f, 0.78f, 0.25f), Teeth, TEXT("DENTI D'ORO"));
 			if (!FParse::Param(FCommandLine::Get(), TEXT("nomenu"))) { Save(); }
 		}
 
