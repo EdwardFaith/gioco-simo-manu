@@ -601,6 +601,23 @@ void AEyeNetState::NetTests(AEyeSurvivor* Me, float Dt)
 #endif
 }
 
+// -EyeArmiOspite (chi ospita): ogni 4 secondi un nemico fermo davanti a chi e' entrato, da colpire con -EyeArmiTest
+void AEyeNetState::HostTests(float Dt)
+{
+	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiOspite"));
+	static float T = 0.f;
+	AEyeTerraDirector* D = bOn ? AEyeTerraDirector::Get(this) : nullptr;
+	if (!D || (T += Dt) < 4.f) { return; }
+	T = 0.f;
+	TArray<AEyeSurvivor*> All;
+	EyeNet::Survivors(this, All);
+	for (AEyeSurvivor* P : All)
+	{
+		if (!P->IsRemoteCopy() || !P->IsReady()) { continue; }
+		if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Bandit, P->GetActorLocation() + FVector(500.f, 0.f, 30.f))) { E->MakeSoldier((P->GetFaction() + 1) % 3, false); E->DebugCalm(); }
+	}
+}
+
 void AEyeNetState::SendBlocks(float Dt)
 {
 	for (int32 i = HistorySends.Num() - 1; i >= 0; --i)
@@ -644,7 +661,7 @@ void AEyeNetState::Tick(float DeltaSeconds)
 		return;
 	}
 	FlushVoxels();
-	if (HasAuthority()) { SendBlocks(DeltaSeconds); }
+	if (HasAuthority()) { SendBlocks(DeltaSeconds); HostTests(DeltaSeconds); }
 	else if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && Me->IsReady() && !Me->IsDead())
 	{
 		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->FlushEarlyVoxels(); }

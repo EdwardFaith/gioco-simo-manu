@@ -166,6 +166,7 @@ public:
 private:
 	void FlushVoxels();
 	void SendBlocks(float Dt);
+	void HostTests(float Dt);
 	void NetTests(class AEyeSurvivor* Me, float Dt);
 	TArray<FIntVector> OutV;
 	TArray<uint8> OutT;
