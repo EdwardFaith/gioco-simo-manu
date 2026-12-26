@@ -464,7 +464,10 @@ void AEyeHorde::ServerTick(float Dt)
 			U.FireCD = St.Rate * FMath::FRandRange(0.75f, 1.35f);
 		}
 	}
-	KeepApart(Dt);
+	// (Claude di Simo) chi si spinge per non stare uno dentro l'altro: 40 volte al secondo bastano
+	static float ApartDt = 0.f;
+	ApartDt = FMath::Min(ApartDt + Dt, 0.1f);
+	if (ApartDt >= 0.024f) { KeepApart(ApartDt); ApartDt = 0.f; }
 	PromoteTimer -= Dt;
 	if (PromoteTimer <= 0.f) { PromoteTimer = 0.4f; Promote(0.4f); }
 	SoundBudget = FMath::Min(SoundBudget + Dt * 7.f, 7.f);
@@ -2854,6 +2857,7 @@ void AEyeHorde::Render(float Dt)
 			St.Flinch = U.Flinch;
 			St.Clock = U.bAlive ? Time + i * 1.37f : 0.f;
 			St.Limp = Fall;
+			if (U.bAlive) { St.Guard = 1.f - U.Rest; St.Turn = U.Turn; St.Hurt = U.Hurt; }
 			Bodies->BeginBody(&U.Wounds, Root);
 			BodyUnit(i, U, Root, St, Big, bWorkerB ? AimB : U.ShowAim, U.Recoil * 7.f);
 			Bodies->EndBody();
@@ -2915,6 +2919,10 @@ void AEyeHorde::Render(float Dt)
 		else { CylXf[Y0 + 1] = Hidden; }
 	}
 	if (bBodies) { Bodies->End(); }
+	// (Claude di Simo) coi corpi veri i blocchi di prima sono tutti nascosti: si spengono e non si mandano piu' alla scheda video a ogni
+	// fotogramma (erano migliaia di posti vuoti)
+	if (CubeISM->IsVisible() == bBodies) { for (UEyeHordeISM* C : { CubeISM.Get(), SphereISM.Get(), CylISM.Get(), GlowISM.Get() }) { C->SetVisibility(!bBodies); } }
+	if (bBodies) { UploadUnits = High; bColorsDirty = false; return; }
 	// solo i posti usati (i soldati prendono i posti dall'inizio); quelli appena liberati una volta ancora, nascosti
 	const int32 N = FMath::Max(High, UploadUnits);
 	UploadUnits = High;
@@ -2993,7 +3001,17 @@ void AEyeHorde::Pose(FUnit& U, float Dt)
 	if (!U.bAlive) { return; }
 	const bool bAim = U.bFiring || U.Recoil > 0.03f || U.Target >= 0 || U.TargetActor.IsValid();
 	U.Rest = EyeMotion::Follow(U.Rest, bAim ? 0.f : 1.f, bAim ? 12.f : 2.5f, Dt);
-	U.ShowYaw += FRotator::NormalizeAxis(U.Yaw - U.ShowYaw) * EyeMotion::Blend(11.f, Dt);
+	const float Swing = FRotator::NormalizeAxis(U.Yaw - U.ShowYaw) * EyeMotion::Blend(11.f, Dt);
+	U.ShowYaw += Swing;
+	// (Claude di Simo) girandosi da fermo rifa' i passi; chi ha poca vita zoppica; fra una raffica e l'altra cambia il caricatore
+	const float Rate = Dt > 0.f ? FMath::Abs(Swing) / Dt : 0.f, Slow = 1.f - EyeMotion::Unit(U.ShowVel.Size() / 90.f);
+	U.Turn = EyeMotion::Follow(U.Turn, EyeMotion::Unit((Rate - 15.f) / 70.f) * Slow, 7.f, Dt);
+	if (U.Turn > 0.03f) { U.Anim += Dt * 8.5f * U.Turn * Slow; }
+	U.Hurt = EyeMotion::Follow(U.Hurt, EyeMotion::Unit((0.45f - U.HP / FMath::Max(1.f, U.MaxHP)) / 0.3f), 2.f, Dt);
+	{
+		const float Turnout = FMath::Fmod(Time + U.Id * 2.713f, 9.f);
+		U.Reload = EyeMotion::Follow(U.Reload, bAim && !U.bFiring && U.Recoil < 0.02f && Turnout < 1.5f ? 1.f : 0.f, U.Recoil > 0.02f ? 20.f : 7.f, Dt);
+	}
 	U.ShowAim = EyeMotion::Follow(U.ShowAim, U.AimPitch, 13.f, Dt);
 	// parte: si butta avanti; frena: il peso resta indietro; scarta: si piega di lato
 	const FVector2f Push = V - U.ShowVel;
@@ -3137,8 +3155,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		if (bCarry)
 		{
 			B->Put(BI.Crate[U.Side < 3 ? U.Side : 0], CrateXf * Ch, L);
-			EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 28.f, 62.f, 6.f, L);
-			EyeBody::Arm(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, 28.f, 62.f, 6.f, L);
+			EyeBody::Reach(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, FVector(33.f, 15.f, 6.f), L);
+			EyeBody::Reach(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, FVector(33.f, -15.f, 6.f), L);
 			return;
 		}
 		const FTransform Hand = EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 40.f + Hit * 0.8f, 30.f + Hit * 0.6f, 8.f, L);
@@ -3151,11 +3169,11 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 	// il busto ondeggia col passo; la testa resta dritta verso il bersaglio e, se non c'e' nessuno, si guarda intorno
 	B->Put(bRed ? BI.R[0] : BI.P[0], Ch, L);
 	const float Look = U.bAlive ? (FMath::Sin(Ph * 0.41f + I) + 0.6f * FMath::Sin(Ph * 0.93f + I * 2.f)) * 21.f * U.Rest : 0.f;
-	B->Put(bRed ? BI.R[1] : BI.P[1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f + Breath * 0.6f - St.Limp * 14.f, -P.Yaw + Look, Profile * 6.f + St.Limp * Profile * 60.f), EyeBody::Collo, FVector(1.f+Profile*0.11f)) * Ch, L);
+	B->Put(bRed ? BI.R[1] : BI.P[1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f + Breath * 0.6f - St.Limp * 14.f - U.Reload * 24.f, -P.Yaw + Look, Profile * 6.f + St.Limp * Profile * 60.f), EyeBody::Collo, FVector(1.f+Profile*0.11f)) * Ch, L);
 	// le braccia col fucile girano attorno alle spalle: la mira resta ferma anche se il corpo si muove; senza nemici il fucile
 	// si abbassa; il rinculo spinge indietro e alza la canna
-	const float Bob = FMath::Abs(Walk) * 1.6f * (0.4f + 0.6f * U.Rest), Low = U.Rest * FMath::Lerp(27.f, 17.f, P.Run);
-	const FTransform Sh = FTransform(FRotator(Aim + P.Lean * 0.9f - Low + Kick * 0.9f + Bob + Breath * 0.5f - St.Limp * 22.f, -P.Yaw + Walk * 3.f - U.Rest * 9.f, 0.f), FVector(0.f, 0.f, EyeBody::Spalla.Z + Bob * 0.6f)) * Ch;
+	const float Bob = FMath::Abs(Walk) * 1.6f * (0.4f + 0.6f * U.Rest), Low = U.Rest * FMath::Lerp(27.f, 17.f, P.Run) - U.Reload * (9.f + 5.f * FMath::Sin(Time * 11.f));
+	const FTransform Sh = FTransform(FRotator(Aim + P.Lean * 0.9f - Low + Kick * 0.9f + Bob + Breath * 0.5f - St.Limp * 22.f, -P.Yaw + Walk * 3.f - U.Rest * 9.f - U.Reload * 12.f, U.Reload * 26.f), FVector(0.f, 0.f, EyeBody::Spalla.Z + Bob * 0.6f)) * Ch;
 	B->Put(bRed ? BI.R[6] : BI.P[2], FTransform(FVector(-Kick, 0.f, 0.f)) * Sh, L);
 	B->Put(BI.Gun[0][G], FTransform(EyeBody::Arma - FVector(Kick, 0.f, EyeBody::Spalla.Z)) * Sh, L);
 	if (bRed)

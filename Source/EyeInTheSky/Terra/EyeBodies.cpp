@@ -237,22 +237,24 @@ namespace EyeBody
 		const float Mid = S.Phase - PI * Duty;   // 0 = la gamba sinistra e' dritta sotto il corpo
 		O.Swing = FMath::Cos(S.Phase) * Mv;
 		O.Run = Run;
+		const float Bad = S.Hurt * Mv * FMath::Max(0.f, -FMath::Cos(Mid));   // (Claude di Simo) il peso sulla gamba ferita: ci si cade sopra
+		const float Ready = S.Guard * (1.f - S.Cr) * (1.f - 0.5f * Mv);
 		// il bacino: camminando sale quando una gamba e' dritta, correndo ci affonda; il peso va sul piede che regge
 		const float Breath = FMath::Sin(S.Clock * 1.7f), Weight = FMath::Sin(S.Clock * 0.33f) * Still * (1.f - S.Limp) * (1.f - S.Cr);
 		FVector At(0.f, 0.f, Bacino);
 		At.Z += (FMath::Cos(2.f * Mid) * FMath::Lerp(2.f, -4.2f, Run) - FMath::Lerp(3.f, 5.5f, Run)) * Mv;
-		At.Z -= Kneel * 41.f + Creep * 17.f + FMath::Abs(Weight) * 1.2f + (0.5f + Breath * 0.35f) * Still + S.Flinch * 5.f;
+		At.Z -= Kneel * 41.f + Creep * 17.f + FMath::Abs(Weight) * 1.2f + (0.5f + Breath * 0.35f) * Still + S.Flinch * 5.f + Bad * 7.f + S.Hurt * 2.f + Ready * 6.5f + S.Turn * Still * 1.5f;
 		At.Y += -FMath::Cos(Mid) * 2.4f * Mv * (1.f - 0.6f * Run) + Weight * 3.4f;
 		At.X -= S.Flinch * 4.f;
-		O.Lean = S.Lean + Mv * 2.f + Run * 9.f + Creep * 14.f + Kneel * 8.f;
+		O.Lean = S.Lean + Mv * 2.f + Run * 9.f + Creep * 14.f + Kneel * 8.f + Ready * 6.f + S.Hurt * 7.f + Bad * 6.f;
 		const float Turn = O.Swing * FMath::Lerp(5.f, 8.f, Run);
-		const FQuat QP = FRotator(-O.Lean * 0.42f, Turn, S.Side * 0.5f - FMath::Cos(Mid) * 1.6f * Mv).Quaternion();
+		const FQuat QP = FRotator(-O.Lean * 0.42f, Turn + Ready * Still * 14.f, S.Side * 0.5f - FMath::Cos(Mid) * 1.6f * Mv + Bad * 7.f).Quaternion();
 		const FTransform Whole = FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Big)) * Root;
 		const FTransform Pel(QP, At);
 		O.Pelvis = Pel * Whole;
 		// il petto gira al contrario delle anche; il respiro; il colpo lo butta indietro
-		O.Yaw = -Turn * 0.9f;
-		O.Chest = FTransform(FRotator(-O.Lean * 0.58f + Breath * 0.9f * Still + S.Flinch * 15.f, O.Yaw - Turn, S.Side * 0.5f + FMath::Cos(Mid) * 1.8f * Mv - Weight * 1.6f).Quaternion()) * O.Pelvis;
+		O.Yaw = -Turn * 0.9f;   // (la guardia gira le anche, non le spalle)
+		O.Chest = FTransform(FRotator(-O.Lean * 0.58f + Breath * 0.9f * Still + S.Flinch * 15.f, O.Yaw - Turn - Ready * Still * 14.f, S.Side * 0.5f + FMath::Cos(Mid) * 1.8f * Mv - Weight * 1.6f).Quaternion()) * O.Pelvis;
 		O.Lean -= S.Flinch * 10.f;
 		for (int32 k = 0; k < 2; ++k)
 		{
@@ -262,8 +264,10 @@ namespace EyeBody
 			float Reach, Up, Heel;
 			if (U < Duty) { const float t = U / Duty; Reach = 1.f - 2.f * t; Up = 0.f; Heel = Ease((t - 0.6f) / 0.4f); }
 			else { const float t = (U - Duty) / (1.f - Duty); Reach = 2.f * Ease(t) - 1.f; Up = FMath::Square(FMath::Sin(PI * FMath::Pow(t, 0.8f))); Heel = 1.f - Ease(t * 1.8f); }
+			if (k == 1) { Reach *= 1.f - 0.45f * S.Hurt; Up *= 1.f - 0.6f * S.Hurt; }   // la gamba ferita fa mezzo passo e striscia
+			const float Mark = S.Turn * Still * Up * 8.f;   // girandosi da fermo i piedi si rialzano uno alla volta
 			// dove va la suola: il passo; da fermo un piede un po' avanti; in ginocchio; caduto
-			FVector To(Anca.X + (k == 0 ? 8.f : -8.f) * Still + S.Dir.X * R * Reach, s * FMath::Lerp(11.f, 6.5f, Mv) + S.Dir.Y * R * Reach * 0.7f, (Up * FMath::Lerp(9.f, 27.f, Run) + Heel * FMath::Lerp(6.f, 11.f, Run)) * Mv);
+			FVector To(Anca.X + (k == 0 ? 8.f : -8.f) * (1.f + 0.9f * Ready) * Still + S.Dir.X * R * Reach, s * FMath::Lerp(11.f, 6.5f, Mv) + S.Dir.Y * R * Reach * 0.7f, (Up * FMath::Lerp(9.f, 27.f, Run) + Heel * FMath::Lerp(6.f, 11.f, Run)) * Mv + Mark);
 			To = FMath::Lerp(To, k == 0 ? FVector(-45.f, -11.f, 9.f) : FVector(34.f, 13.f, 0.f), Kneel);
 			To = FMath::Lerp(To, k == 0 ? FVector(12.f, -17.f, 9.f) : FVector(-9.f, 21.f, 2.f), S.Limp);
 			const FVector Hip = At + QP.RotateVector(FVector(Anca.X, Anca.Y * s, Anca.Z));
@@ -288,6 +292,31 @@ namespace EyeBody
 		B->Put(StincoS, P.Leg[0][1], L);
 		B->Put(Coscia, P.Leg[1][0], L);
 		B->Put(Stinco, P.Leg[1][1], L);
+	}
+
+	void Bend(const FVector& Shoulder, const FVector& Hand, const FVector& Pole, float A, float B, FQuat& Up, FQuat& Fore)
+	{
+		const FVector Way = Hand - Shoulder;
+		const float D = FMath::Clamp(float(Way.Size()), FMath::Abs(A - B) + 1.f, A + B - 0.3f);
+		const FVector Dn = Way.GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector);
+		const FVector Out = (Pole - Dn * FVector::DotProduct(Pole, Dn)).GetSafeNormal(UE_SMALL_NUMBER, -FVector::ForwardVector);
+		const float Co = FMath::Clamp((A * A + D * D - B * B) / (2.f * A * D), -1.f, 1.f);
+		const FVector U = Dn * Co + Out * FMath::Sqrt(1.f - Co * Co), F = (Dn * D - U * A).GetSafeNormal(UE_SMALL_NUMBER, Dn);
+		const FVector Right = FVector::CrossProduct(-U, F).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+		Up = FRotationMatrix::MakeFromYZ(Right, -U).ToQuat();
+		Fore = FRotationMatrix::MakeFromYZ(Right, -F).ToQuat();
+	}
+
+	FTransform Reach(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, const FVector& Hand, const FEyeBodyLook& L)
+	{
+		const float S = bLeft ? -1.f : 1.f;
+		const FVector Sh(Spalla.X, Spalla.Y * S, Spalla.Z);
+		FQuat QU, QF;
+		Bend(Sh, Hand, FVector(-0.45f, S * 0.7f, -0.6f), L1, 31.f, QU, QF);
+		B->Put(Upper, FTransform(QU, Sh) * Chest, L);
+		const FTransform FW = FTransform(QF, Sh + QU.RotateVector(FVector(0.f, 0.f, -L1))) * Chest;
+		B->Put(Fore, FW, L);
+		return FW;
 	}
 
 	FTransform Arm(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, float Swing, float Elbow, float Out, const FEyeBodyLook& L)

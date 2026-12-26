@@ -752,6 +752,31 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 	if (bCovered && EyeNet::IsClient(this) && GetWorld()->GetTimeSeconds() - LastPacket > 3.0) { bCovered = false; for (FCit& C : People) { C.bUsed = false; } }
 	if (bCovered && EyeNet::IsClient(this)) { PuppetTick(Dt); ThrowBlocks(*Me); Render(); return; }
 	Populate(*W, *Me, Dt);
+	extern int32 GEyePose; extern FVector GEyePoseAt;   // la prova delle pose: Terra/EyePosaTest.cpp
+	static const bool bPose = FParse::Param(FCommandLine::Get(), TEXT("EyePosaGente"));
+	if (bPose && GEyePose >= 0)
+	{
+		// otto persone in fila: 0-5 i sei gesti, 6 il curvo, 7 l'operaio
+		static const uint8 Seeds[8] = { 12, 13, 2, 3, 4, 5, 7, 11 };
+		while (People.Num() < 8) { People.AddDefaulted(); }
+		for (int32 i = 0; i < People.Num(); ++i)
+		{
+			FCit& C = People[i];
+			if (i >= 8) { C.bUsed = false; continue; }
+			const bool bNew = !C.bUsed || C.Seed != Seeds[i];
+			C.bUsed = C.bAlive = true; C.Lost = 0; C.Seed = Seeds[i]; C.Side = i % 3 == 1 ? 0 : 3; C.Style = i & 3; C.Scale = 1.f;
+			C.Pos = GEyePoseAt + FVector((i - 3.5) * 125.0, 0.0, 0.0); C.Pos.Z = W->GroundNear(C.Pos + FVector(0, 0, 50.f), 200.f);
+			C.Yaw = GEyePose == 0 || GEyePose == 3 ? -70.f : 0.f;
+			C.Task = i == 7 ? ETask::Build : (GEyePose == 2 ? ETask::Flee : (GEyePose == 1 || GEyePose == 7 ? ETask::Walk : ETask::Idle));
+			C.bArrived = i == 7; C.Tool += i == 7 ? Dt * 7.f : 0.f;
+			C.Speed = i == 7 ? 0.f : (GEyePose == 2 ? 430.f : (C.Task == ETask::Walk ? 140.f : 0.f));
+			C.Anim += C.Speed * Dt * 2.f * PI / EyeBody::Cycle(C.Speed);
+			C.Hello = GEyePose == 3 && i < 7 ? 1.6f : -20.f;
+			if (bNew) { Dress(C); C.bDirty = true; }
+		}
+		Render();
+		return;
+	}
 	AssignT -= Dt;
 	if (AssignT <= 0.f) { AssignT = 1.f; AssignBuilders(*W, *Me); }
 	for (FCit& C : People)
@@ -762,6 +787,25 @@ void AEyeCitizens::Tick(float DeltaSeconds)
 		const FVector D = C.Pos - At;
 		const float Near = D.Size2D();
 		if (C.bAlive && Near < 95.f && FMath::Abs(D.Z) < 250.f) { C.Pos += (Near > 1.f ? D.GetSafeNormal2D() : FVector::ForwardVector) * FMath::Min(95.f - Near, 420.f * Dt); }
+		// (Claude di Simo) qualcuno saluta chi gioca quando gli passa vicino, una volta sola
+		if (C.Hello > 0.f) { C.Hello -= Dt; if (C.Hello <= 0.f) { C.Hello = -25.f; } }
+		else if (C.Hello < 0.f) { C.Hello = FMath::Min(0.f, C.Hello + Dt); }
+		else if (C.bAlive && Near < 700.f && Near > 200.f && (C.Task == ETask::Idle || C.Task == ETask::Walk)) { C.Hello = C.Seed % 3 == 0 ? 2.6f : -25.f; }
+		// (Claude di Simo) e nessuno si ferma a chiacchierare in faccia a chi gioca: chi sta fermo a meno di due metri e mezzo se ne va
+		if (C.bAlive && C.Task == ETask::Idle && Near < 250.f && FMath::Abs(D.Z) < 250.f) { C.Wait = 0.f; }
+		// chi ha la strada che passa da te ti gira attorno (prima ti camminava contro e restava li', faccia a faccia)
+		if (C.bAlive && C.Task != ETask::Flee && !(C.Task == ETask::Build && C.bArrived) && Near < 230.f && Near > 1.f && FMath::Abs(D.Z) < 250.f && FVector::DotProduct(C.Goal - C.Pos, D) < 0.f)
+		{
+			const FVector N = D.GetSafeNormal2D(), Tan = FVector::CrossProduct(FVector::UpVector, N);
+			const float Side = FVector::DotProduct(C.Goal - C.Pos, Tan);
+			const FVector Go = (Tan * (FMath::Abs(Side) > 20.f ? FMath::Sign(Side) : ((C.Seed & 1) ? 1.f : -1.f)) + N * 0.8f).GetSafeNormal2D();
+			const FVector To = C.Pos + Go * 60.f + FVector(0, 0, 100.f);
+			if (!W->IsSolid(AEyeVoxelWorld::ToVoxel(To)))
+			{
+				C.Pos += Go * FMath::Max(C.Speed, 90.f) * 1.5f * FMath::Min(1.f, (230.f - Near) / 90.f) * Dt;
+				C.Yaw = FMath::FixedTurn(C.Yaw, Go.Rotation().Yaw, 420.f * Dt);
+			}
+		}
 	}
 	ThrowBlocks(*Me);
 	Render();
@@ -1073,6 +1117,12 @@ void AEyeCitizens::Render()
 			continue;
 		}
 		if (C.bDirty || C.Painted != C.Task) { Paint(i); }
+		{
+			// i gesti entrano ed escono piano (Claude di Simo)
+			const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.1f);
+			C.Act = EyeMotion::Follow(C.Act, C.bAlive && C.Task == ETask::Idle && C.Speed < 25.f ? 1.f : 0.f, 4.f, Dt);
+			C.Run = EyeMotion::Follow(C.Run, C.bAlive && C.Task == ETask::Flee ? 1.f : 0.f, 6.f, Dt);
+		}
 		Box += C.Pos - O;
 		const FTransform Root = RootOf(C);
 		const bool bTool = C.Task == ETask::Build && C.bAlive, bWork = bTool && C.bArrived, bFlee = C.Task == ETask::Flee && C.bAlive;
@@ -1140,6 +1190,9 @@ void AEyeCitizens::Render()
 		}
 	}
 	if (bBodies) { Bodies->End(); }
+	// (Claude di Simo) come nella folla dei soldati: i blocchi vecchi, tutti nascosti, non si disegnano e non si mandano piu'
+	if (Cubes->IsVisible() == bBodies) { for (UEyeHordeISM* M : { Cubes.Get(), Spheres.Get(), Cyls.Get(), Glows.Get() }) { M->SetVisibility(!bBodies); } }
+	if (bBodies) { return; }
 	if (Box.IsValid) { Box = Box.ExpandBy(400.f); }
 	for (UEyeHordeISM* M : { Cubes.Get(), Spheres.Get(), Cyls.Get(), Glows.Get() }) { M->LocalBox = Box; }
 	Cubes->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(CubeXf), false, false, true);
@@ -1449,7 +1502,9 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		const float Hit = bTool ? FMath::Sin(C.Tool) * 30.f : 0.f;
 		for (int32 s = -1; s <= 1; s += 2)
 		{
-			if (Has(s < 0 ? PArmL : PArmR)) { B->Put(Id[V_Mano], FTransform(FRotator(25.f + (s > 0 ? Hit : 0.f), -s * 8.f, 0.f), FVector(20.f, s * 12.f, -6.f)) * Cc, L); }
+			// (Claude di Simo) le mani si sfregano una con l'altra quando sta fermo; una si alza per salutare
+			const float Rub = C.Act * FMath::Sin(Ph * 6.f + s) * 12.f, Hi = s > 0 && C.Hello > 0.f ? EyeMotion::Gesture(1.f - C.Hello / 2.6f, 0.2f) * (70.f + 14.f * FMath::Sin(Ph * 11.f)) : 0.f;
+			if (Has(s < 0 ? PArmL : PArmR)) { B->Put(Id[V_Mano], FTransform(FRotator(25.f + (s > 0 ? Hit : 0.f) + Rub + Hi, -s * (8.f + C.Act * 10.f), 0.f), FVector(20.f, s * 12.f, -6.f)) * Cc, L); }
 		}
 		if (bTool) { B->Put(Id[Martello], FTransform(FRotator(60.f + Hit, 0.f, 0.f), FVector(46.f, 7.f, -38.f + Hit * 0.3f)) * Cc, L); }
 		return;
@@ -1466,8 +1521,18 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 	EyeBody::FStance St;
 	St.Phase = C.Anim;
 	St.Speed = C.bAlive ? C.Speed : 0.f;
-	St.Lean = Lean;
+	// (Claude di Simo) OGNUNO A MODO SUO (dal seme: uguale per tutti in rete): chi e' curvo, chi cammina a mani in tasca, chi
+	// incrocia le braccia, chi spiega qualcosa. Chi scappa corre davvero, o si copre la testa
+	const float Mv = EyeMotion::Unit(C.Speed / 90.f), Who = (C.Seed * 37 % 101) / 100.f;
+	const bool bOld = C.Seed % 7 == 0 && !bBuild, bCover = C.Seed % 3 == 0;
+	const float Beat = C.Tool / (2.f * PI) - FMath::FloorToFloat(C.Tool / (2.f * PI));
+	const float Raise = Beat < 0.62f ? EyeMotion::Ease(Beat / 0.62f) : 1.f - FMath::Square(EyeMotion::Unit((Beat - 0.62f) / 0.13f)) + 0.12f * FMath::Sin(PI * EyeMotion::Unit((Beat - 0.75f) / 0.2f));   // su piano, giu' di colpo, rimbalza
+	const bool bHammer = bTool && C.bArrived;
+	St.Lean = bHammer ? 20.f - Raise * 15.f : FMath::Lerp((bOld ? 13.f : Who * 5.f - 1.f) * (C.bAlive ? 1.f : 0.f), bCover ? 27.f : 12.f, C.Run);
+	St.Cr = C.Run * (bCover ? 0.32f : 0.f);
+	St.Hurt = bOld && C.bAlive ? 0.35f * (1.f - C.Run) : 0.f;
 	St.Clock = C.bAlive ? Ph * 1.1f + I : 0.f;
+	St.Guard = bHammer ? 0.6f : 0.f;
 	St.Limp = C.bAlive ? 0.f : 1.f;
 	EyeBody::FPose P;
 	EyeBody::Stand(Root, St, 1.f, P);
@@ -1476,14 +1541,66 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 	B->Put(Id[Busto], Ch, L);
 	if (Has(PHead))
 	{
-		const float LookAround = (C.Task == ETask::Idle && C.bAlive) ? FMath::Sin(C.Wait * 1.3f + I) * 35.f : 0.f;
-		B->Put(Id[Testa], FTransform(FRotator(P.Lean * 0.8f, LookAround - P.Yaw, 0.f), EyeBody::Collo) * Ch, L);
+		// si guarda intorno; se gli passi vicino ti segue con gli occhi; chi scappa ogni tanto si volta
+		float LookYaw = C.bAlive ? (FMath::Sin(Ph * 0.5f + I) + 0.5f * FMath::Sin(Ph * 1.13f + I * 2.f)) * (8.f + 20.f * C.Act) : 0.f, LookUp = 0.f;
+		if (C.bAlive)
+		{
+			const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			const FVector To = PC && PC->PlayerCameraManager ? Root.InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation() - GetActorLocation()) - FVector(0.f, 0.f, 155.f) : FVector(1e6f);
+			const float D = To.Size2D(), Yaw = To.Rotation().Yaw;
+			const float See = (1.f - C.Run) * (1.f - EyeMotion::Unit((D - 450.f) / 250.f)) * (1.f - EyeMotion::Unit((FMath::Abs(Yaw) - 75.f) / 25.f));
+			LookYaw = FMath::Lerp(LookYaw, Yaw, See * 0.85f);
+			LookUp = FMath::Clamp(float(To.Rotation().Pitch), -25.f, 30.f) * See;
+			LookYaw += C.Run * (bCover ? 0.f : 78.f * EyeMotion::Pulse(FMath::Fmod(Ph + I * 1.3f, 3.4f), 0.f, 0.3f, 0.75f));
+			if (bHammer) { LookYaw *= 0.2f; LookUp = -14.f; }
+		}
+		B->Put(Id[Testa], FTransform(FRotator(P.Lean * 0.8f + LookUp - (bOld ? 4.f : 0.f), LookYaw - P.Yaw, 0.f), EyeBody::Collo) * Ch, L);
 	}
-	auto Elbow = [](float A, bool bHammer, float Tool) { return bHammer ? 35.f + FMath::Max(0.f, FMath::Sin(Tool)) * 45.f : (A > 120.f ? 30.f : 10.f + FMath::Max(0.f, A) * 0.45f); };
-	if (Has(PArmR))
+	if (!C.bAlive)
 	{
-		const FTransform Hand = EyeBody::Arm(B, Id[Arms], Id[Arms + 2], Ch, false, ArmR, Elbow(ArmR, bTool, C.Tool), 7.f, L);
-		if (bTool) { B->Put(Id[Martello], FTransform(FVector(4.f, 0.f, -31.f)) * Hand, L); }
+		if (Has(PArmR)) { EyeBody::Arm(B, Id[Arms], Id[Arms + 2], Ch, false, ArmR, 10.f, 7.f, L); }
+		if (Has(PArmL)) { EyeBody::Arm(B, Id[Arms + 1], Id[Arms + 3], Ch, true, ArmL, 10.f, 7.f, L); }
+		return;
 	}
-	if (Has(PArmL)) { EyeBody::Arm(B, Id[Arms + 1], Id[Arms + 3], Ch, true, ArmL, Elbow(ArmL, false, 0.f), 7.f, L); }
+	const int32 Way = C.Seed % 6;
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const float S = k == 0 ? -1.f : 1.f;   // 0 sinistra, 1 destra
+		if (!Has(k == 0 ? PArmL : PArmR)) { continue; }
+		const int32 Up = Id[Arms + (k == 0 ? 1 : 0)], Lo = Id[Arms + (k == 0 ? 3 : 2)];
+		if (bTool && k == 1)
+		{
+			const float R = bHammer ? Raise : 0.15f;
+			const FTransform Hand = EyeBody::Arm(B, Up, Lo, Ch, false, FMath::Lerp(38.f, 118.f, R), FMath::Lerp(18.f, 82.f, R), 9.f, L);
+			B->Put(Id[Martello], FTransform(FRotator(bHammer ? -14.f + R * 26.f : 0.f, 0.f, 0.f), FVector(4.f, 0.f, -31.f)) * Hand, L);
+			continue;
+		}
+		// la mano dal passo: chi corre pompa coi gomiti piegati
+		const float Sw = S * P.Swing * FMath::Lerp(17.f + Who * 13.f, 46.f, C.Run) + C.Run * 14.f, El = FMath::Lerp(12.f + FMath::Max(0.f, Sw) * 0.5f, 82.f, C.Run);
+		const FVector Sho(EyeBody::Spalla.X, EyeBody::Spalla.Y * S, EyeBody::Spalla.Z);
+		const float A0 = FMath::DegreesToRadians(Sw), A1 = FMath::DegreesToRadians(Sw + El);
+		FVector H = Sho + FVector(FMath::Sin(A0), 0.f, -FMath::Cos(A0)) * EyeBody::L1 + FVector(FMath::Sin(A1), 0.f, -FMath::Cos(A1)) * 31.f + FVector(0.f, S * 5.f, 0.f);
+		// camminando: le mani dietro la schiena (chi e' curvo) o in tasca
+		if (bOld) { H = FMath::Lerp(H, FVector(-17.f, S * 5.f, 4.f), 1.f - C.Run); }
+		else if (Way == 1) { H = FMath::Lerp(H, FVector(9.f, S * 19.f, -3.f), (1.f - C.Run) * 0.9f); }
+		// fermo: il suo gesto
+		FVector G = H;
+		const float Q = Ph * 2.6f, Say = 0.5f + 0.5f * FMath::Sin(Ph * 0.7f + I);
+		switch (Way)
+		{
+		case 0: case 5: G = k == 1 ? FVector(30.f + 5.f * FMath::Sin(Q), 13.f + 7.f * FMath::Sin(Q * 0.71f), 25.f + 11.f * FMath::Sin(Q * 1.3f) * Say) : (Way == 0 ? FVector(27.f + 5.f * FMath::Sin(Q * 0.9f + 1.f), -14.f, 20.f + 8.f * FMath::Sin(Q * 1.1f + 2.f) * Say) : H); break;   // racconta
+		case 2: G = k == 1 ? FVector(21.f, -9.f, 27.f) : FVector(17.f, 11.f, 24.f); break;        // braccia conserte
+		case 3: G = FVector(5.f, S * 20.f, 5.f); break;                                           // mani sui fianchi
+		case 4: G = k == 1 ? FMath::Lerp(H, FVector(22.f, 9.f, 66.f), EyeMotion::Unit(Say * 2.f - 0.6f)) : H; break;   // la mano sopra gli occhi a guardare lontano
+		default: break;
+		}
+		H = FMath::Lerp(H, G, C.Act * (bOld ? 0.f : 1.f));
+		if (bCover) { H = FMath::Lerp(H, FVector(8.f, S * 10.f, 79.f), C.Run); }                  // scappa con le mani sulla testa
+		if (k == 1 && C.Hello > 0.f)
+		{
+			const float Hi = EyeMotion::Gesture(1.f - C.Hello / 2.6f, 0.2f);
+			H = FMath::Lerp(H, FVector(15.f, 31.f + 9.f * FMath::Sin(Ph * 10.f), 84.f), Hi);
+		}
+		EyeBody::Reach(B, Up, Lo, Ch, k == 0, H, L);
+	}
 }

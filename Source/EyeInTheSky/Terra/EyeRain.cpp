@@ -95,7 +95,10 @@ void AEyeRain::UpdateRain(float Dt, const FVector& Cam, float Rate)
 	{
 		const float Deep = FMath::Clamp((W->GroundZ(Cam) - Cam.Z - 600.f) / 1500.f, 0.f, 1.f);
 		RainLoop->SetVolumeMultiplier(FMath::Max(0.001f, Rate * FMath::Lerp(0.55f, 0.2f, Indoor) * (1.f - 0.85f * Deep)));
-		RainLoop->SetPitchMultiplier(FMath::Lerp(1.f, 0.78f, Indoor));
+		RainLoop->SetPitchMultiplier(FMath::Lerp(1.f, 0.86f, Indoor));
+		// (Claude di Simo) sotto un tetto la pioggia perde gli acuti: si sente battere, non scrosciare
+		RainLoop->SetLowPassFilterEnabled(Indoor > 0.05f);
+		if (Indoor > 0.05f) { RainLoop->SetLowPassFilterFrequency(FMath::Lerp(9000.f, 900.f, Indoor)); }
 	}
 	const int32 Live = FMath::RoundToInt(MaxDrops * FMath::Clamp(Rate, 0.f, 1.f));
 	if (Live == 0)

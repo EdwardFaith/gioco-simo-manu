@@ -1,0 +1,72 @@
+// EYE IN THE SKY - (Claude di Simo) -EyePosaTest [-EyePosaGente]: quattro soldati veri (Seguace, bandito, Seguace pesante, civile armato) di fianco,
+// oppure otto cittadini, uno per gesto, fanno a turno tutto quello che sanno fare. Foto Posa_<azione>_<istante>. Circa 45 s, con -benchmark -fps=30.
+#include "Engine/World.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Terra/EyeSurvivor.h"
+#include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraGen.h"
+#include "Terra/EyeVoxelWorld.h"
+#include "UnrealClient.h"
+
+int32 GEyePose = -1;             // che cosa fanno adesso (-1 = la prova non c'e')
+float GEyePoseTime = 0.f;        // da quanto
+FVector GEyePoseAt = FVector::ZeroVector;   // dove si mettono i cittadini
+float GEyePoseSpeed = 0.f;
+
+void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
+{
+	static const bool bPeople = FParse::Param(FCommandLine::Get(), TEXT("EyePosaGente"));
+	struct FAct { const TCHAR* Name; float Speed, Settle, Step; int32 Shots; };
+	// i numeri sono quelli che leggono AEyeTerraEnemy::Tick e AEyeCitizens::Tick
+	static const FAct Acts[] = { { TEXT("fermo"), 0.f, 1.5f, 0.8f, 3 }, { TEXT("cammina"), 160.f, 1.f, 0.14f, 4 }, { TEXT("corre"), 480.f, 1.f, 0.1f, 4 }, { TEXT("mira"), 0.f, 1.2f, 0.3f, 2 },
+		{ TEXT("inalto"), 0.f, 1.f, 0.3f, 1 }, { TEXT("avanza"), 170.f, 1.f, 0.16f, 3 }, { TEXT("ricarica"), 0.f, 0.25f, 0.28f, 5 }, { TEXT("ferito"), 150.f, 1.2f, 0.16f, 4 }, { TEXT("gira"), 0.f, 0.6f, 0.14f, 3 } };
+	static float T = 0.f;
+	static int32 Shot = 0, Act = -1;
+	static FVector At;
+	static TWeakObjectPtr<AEyeTerraEnemy> Men[4];
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx);
+	if (!W || !D || !Me->IsReady() || Act > 90) { return; }
+	T += Dt;
+	Me->bGodMode = true;
+	if (Act == -1)
+	{
+		if (T < 8.f) { return; }
+		At = FVector(EyeTerra::PlanetCenterX(0) - 60000.0, 42000.0, 0.0);
+		At.Z = W->GroundZ(At);
+		Me->Teleport(At + FVector(0.f, -560.f, 60.f));
+		T = 0.f; Act = -2;
+	}
+	else if (Act == -2)
+	{
+		if (T < 14.f || !W->IsGeneratedAt(At)) { return; }
+		GEyePoseAt = At;
+		for (int32 k = 0; k < 4 && !bPeople; ++k)
+		{
+			FVector P = At + FVector((k - 1.5) * 190.0, 0.0, 0.0);
+			P.Z = W->GroundNear(P, 200.f) + 2.f;
+			Men[k] = D->SpawnEnemy(k == 3 ? EEyeEnemyKind::Civilian : EEyeEnemyKind::Bandit, P);
+			if (Men[k].IsValid()) { if (k % 2 == 0) { Men[k]->MakeSoldier(0, k == 2); } Men[k]->SetActorRotation(FRotator(0.f, 25.f, 0.f)); }
+		}
+		Act = 0; T = 0.f; GEyePose = 0;
+	}
+	if (Act < 0) { return; }
+	const FAct& A = Acts[Act];
+	GEyePose = Act; GEyePoseTime = T; GEyePoseSpeed = A.Speed;
+	FVector Eye = At + FVector(0.f, bPeople ? -520.f : -380.f, 0.f);
+	Eye.Z = W->GroundNear(Eye, 100.f) + 5.f;
+	Me->Teleport(Eye);
+	const FRotator V = (At + FVector(0.f, 0.f, 95.f) - Eye - FVector(0.f, 0.f, 165.f)).Rotation();
+	Me->SetView(V.Yaw, V.Pitch);
+	if (APlayerController* PC = Cast<APlayerController>(Me->GetController()); PC && PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; }
+	Me->SetActorHiddenInGame(true);
+	if (T < A.Settle + Shot * A.Step) { return; }
+	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Posa%s%d_%s_%d"), bPeople ? TEXT("G") : TEXT(""), Act, A.Name, Shot), false, false);
+	if (++Shot < A.Shots) { return; }
+	Shot = 0; T = 0.f;
+	if (++Act >= UE_ARRAY_COUNT(Acts)) { UE_LOG(LogTemp, Display, TEXT("EyePosaTest: fine")); Act = 99; FGenericPlatformMisc::RequestExit(false); }
+}

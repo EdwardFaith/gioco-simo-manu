@@ -2,8 +2,10 @@
 #include "EyeInTheSky.h"
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeTerraSpace.h"
+#include "Terra/EyePlanetRules.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeTerraSky.h"
 #include "Terra/EyeVoxelWorld.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -22,12 +24,46 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SoundConcurrency.h"
 #include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
+#include "SubmixEffects/AudioMixerSubmixEffectEQ.h"
 
 namespace
 {
 	// gli ambienti che si passano la mano (UpdateAmbience)
 	enum { A_Wind, A_Drone, A_War, A_City, A_Inside, A_Ship, A_Num };
 	const TCHAR* const AmbientName[A_Num] = { TEXT("amb_wind"), TEXT("amb_drone"), TEXT("amb_war"), TEXT("amb_city"), TEXT("amb_inside"), TEXT("amb_ship") };
+
+	// (Claude di Simo) i fondi dei pianeti (Tools/make_planet_sounds.py)
+	enum EBed { B_Ash, B_Sand, B_Jungle, B_Gold, B_Ice, B_Swamp, B_Lava, B_Flesh, B_Sea, B_Forge, B_Storm, B_Under, B_Helmet, B_Num };
+	const TCHAR* const BedName[B_Num] = { TEXT("amb_p_cenere"), TEXT("amb_p_sabbia"), TEXT("amb_p_giungla"), TEXT("amb_p_oro"), TEXT("amb_p_ghiaccio"), TEXT("amb_p_palude"), TEXT("amb_p_lava"),
+		TEXT("amb_p_carne"), TEXT("amb_p_mare"), TEXT("amb_p_fucina"), TEXT("amb_p_tempesta"), TEXT("amb_p_sotto"), TEXT("amb_p_casco") };
+	/** Come suona un pianeta: il fondo, quanto vento comune ci resta, i versi di giorno e di notte, ogni quanti secondi. */
+	struct FTone { EBed Bed; float Vol, Wind; const TCHAR* Day[3]; const TCHAR* Night[3]; float Every; };
+	const FTone Tones[] = {
+		{ B_Ash,    0.13f, 0.7f, { TEXT("amv_corvo"), TEXT("amv_lamiera"), TEXT("amv_corvo") },       { TEXT("amv_grillo"), TEXT("amv_ululato"), TEXT("amv_grillo") },   16.f },  // TERRA
+		{ B_Sand,   0.15f, 0.6f, { TEXT("amv_lamiera"), TEXT("amv_corvo"), TEXT("amv_lamiera") },     { TEXT("amv_lamiera"), TEXT("amv_ululato"), TEXT("amv_lamiera") }, 18.f },  // RUGGINE
+		{ B_Jungle, 0.15f, 0.3f, { TEXT("amv_giungla"), TEXT("amv_giungla"), TEXT("amv_bestione") },  { TEXT("amv_giungla"), TEXT("amv_bestione"), TEXT("amv_grillo") }, 9.f },   // GRAN BANDA
+		{ B_Gold,   0.14f, 0.5f, { TEXT("bell"), TEXT("amv_vetro"), TEXT("bell") },                   { TEXT("amv_grillo"), TEXT("bell"), TEXT("amv_vetro") },           24.f },  // CORONA
+		{ B_Ice,    0.16f, 0.6f, { TEXT("amv_ghiaccio"), TEXT("amv_ghiaccio"), TEXT("amv_bestione") },{ TEXT("amv_ghiaccio"), TEXT("amv_ululato"), TEXT("amv_aurora") }, 15.f },  // GELO
+		{ B_Swamp,  0.16f, 0.3f, { TEXT("amv_rana"), TEXT("amv_rana"), TEXT("amv_giungla") },         { TEXT("amv_rana"), TEXT("amv_rana"), TEXT("amv_bestione") },      10.f },  // VELO
+		{ B_Lava,   0.15f, 0.4f, { TEXT("amv_sbuffo"), TEXT("amv_sbuffo"), TEXT("amv_bestione") },    { TEXT("amv_sbuffo"), TEXT("amv_sbuffo"), TEXT("amv_bestione") },  13.f },  // BRACE
+		{ B_Jungle, 0.12f, 0.6f, { TEXT("amv_giungla"), TEXT("amv_sussurro"), TEXT("amv_giungla") },  { TEXT("amv_sussurro"), TEXT("amv_sussurro"), TEXT("amv_grillo") },11.f },  // SELVA
+		{ B_Flesh,  0.14f, 0.3f, { TEXT("amv_ossa"), TEXT("spider_chitter"), TEXT("amv_bestione") },  { TEXT("amv_ossa"), TEXT("spider_chitter"), TEXT("amv_bestione") },14.f },  // OSSARIO
+		{ B_Sea,    0.15f, 0.7f, { TEXT("amv_gabbiano"), TEXT("amv_gabbiano"), TEXT("amv_balena") },  { TEXT("amv_balena"), TEXT("amv_grillo"), TEXT("amv_balena") },    13.f },  // ABISSO
+		{ B_Forge,  0.14f, 0.4f, { TEXT("amv_lamiera"), TEXT("amv_sbuffo"), TEXT("amv_lamiera") },    { TEXT("amv_lamiera"), TEXT("amv_sbuffo"), TEXT("amv_lamiera") },  15.f },  // FORGIA
+		{ B_Sand,   0.10f, 0.6f, { TEXT("amv_vetro"), TEXT("amv_vetro"), TEXT("amv_corvo") },         { TEXT("amv_vetro"), TEXT("amv_vetro"), TEXT("amv_ululato") },     10.f },  // MIRAGGIO
+		{ B_Storm,  0.15f, 0.8f, { TEXT("amv_lamiera"), TEXT("amv_lamiera"), TEXT("amv_corvo") },     { TEXT("amv_lamiera"), TEXT("amv_ululato"), TEXT("amv_lamiera") }, 14.f },  // TEMPESTA
+		{ B_Ash,    0.14f, 1.0f, { TEXT("amv_corvo"), TEXT("amv_ossa"), TEXT("amv_corvo") },          { TEXT("amv_ossa"), TEXT("amv_sussurro"), TEXT("amv_ululato") },   16.f },  // CINERARIA
+		{ B_Ice,    0.12f, 0.5f, { TEXT("amv_aurora"), TEXT("amv_ghiaccio"), TEXT("amv_vetro") },     { TEXT("amv_aurora"), TEXT("amv_aurora"), TEXT("amv_ghiaccio") },  14.f },  // AURORA
+	};
+	static_assert(UE_ARRAY_COUNT(Tones) == EyeTerra::SystemCount);
+
+	/** Terra, roccia, ghiaccio, carne: quello di cui sono fatte le grotte (e non le stanze). */
+	bool Wild(uint8 T)
+	{
+		using namespace EyeTerra;
+		T &= 0x7F;
+		return (T >= Bedrock && T <= Ash) || T == AshSnow || T == Flesh || T == FleshDark || T == Vein || T == Ice || T == Crystal || T == Sand || T == Moss || T == Pebbles;
+	}
 
 	/** Quanto puo' cambiare di tono da una volta all'altra: le note (campane, corni, cori) mai, le voci di piu'. */
 	float Wobble(FName Name)
@@ -70,6 +106,7 @@ void UEyeSfx::OnWorldBeginPlay(UWorld& InWorld)
 		{ 0.9f, 0.85f, 0.32f, 0.65f, 2.9f, 0.60f, 0.35f, 0.025f, 1.1f, 0.045f },  // hangar, metro, cattedrali
 		{ 0.6f, 0.65f, 0.30f, 0.90f, 1.2f, 0.95f, 0.7f, 0.006f, 0.95f, 0.012f },  // corridoi di ferro: squilla
 		{ 0.5f, 0.5f, 0.0f, 0.2f, 0.3f, 0.3f, 0.0f, 0.01f, 0.0f, 0.01f },         // vuoto
+		{ 0.8f, 0.9f, 0.34f, 0.40f, 3.6f, 0.40f, 0.45f, 0.030f, 1.2f, 0.060f },  // (Claude di Simo) grotte: lunga e scura
 	};
 	for (const FEcho& X : E)
 	{
@@ -114,6 +151,7 @@ void UEyeSfx::Deinitialize()
 {
 	if (Press) { UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(this, Press); }
 	if (Lid) { UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(this, Lid); }
+	if (Sea && bSeaOn) { UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(this, Sea); }
 	Super::Deinitialize();
 }
 
@@ -326,7 +364,7 @@ void UEyeSfx::UpdateRoom()
 	FVector Dummy;
 	const AEyeTerraBase* Home = AEyeTerraBase::Get(this);
 	const bool bHome = Home && Home->IsAboard(P->GetActorLocation(), Dummy);
-	int32 Walls = 0, Roof = 0;
+	int32 Walls = 0, Roof = 0, Raw = 0;
 	bool bHull = false;
 	float Sum = 0.f;
 	for (int32 i = 0; i < 12; ++i)
@@ -339,6 +377,7 @@ void UEyeSfx::UpdateRoom()
 		if (!bHit && AEyeSpacePirateShip::RayHull(this, L, Dir, 5000.f, Hit)) { bHit = bHull = true; D = FVector::Dist(L, Hit); }
 		if (!bHit) { continue; }
 		(i < 8 ? Walls : Roof)++;
+		if (bHit && !bHull && Wild(W->GetVoxel(V))) { ++Raw; }
 		Sum += D;
 	}
 	const float Mean = Sum / FMath::Max(1, Walls + Roof);
@@ -347,6 +386,7 @@ void UEyeSfx::UpdateRoom()
 	else if (bHome && Space > 0.05f) { Is = EEyeRoom::Nave; }
 	else if (Space > 0.6f) { Is = EEyeRoom::Vuoto; }
 	else { Is = Walls >= 5 && Mean < 3200.f ? EEyeRoom::Strada : EEyeRoom::Aperto; }
+	if ((Is == EEyeRoom::Stanza || Is == EEyeRoom::Sala) && Raw * 2 > Walls + Roof) { Is = EEyeRoom::Grotta; }
 	// si cambia solo se lo dice due volte di fila: sulla soglia di un portone l'eco non deve andare e venire
 	if (Is == Guess || Heard == EEyeRoom::Num) { Room = Is; }
 	Guess = Is;
@@ -357,7 +397,7 @@ void UEyeSfx::UpdateRoom()
 		static const bool bTell = FParse::Param(FCommandLine::Get(), TEXT("EyeAudioTest"));
 		if (bTell)
 		{
-			static const TCHAR* const N[] = { TEXT("APERTO"), TEXT("STRADA"), TEXT("STANZA"), TEXT("SALA"), TEXT("NAVE"), TEXT("VUOTO") };
+			static const TCHAR* const N[] = { TEXT("APERTO"), TEXT("STRADA"), TEXT("STANZA"), TEXT("SALA"), TEXT("NAVE"), TEXT("VUOTO"), TEXT("GROTTA") };
 			UE_LOG(LogTemp, Display, TEXT("EyeAudio: stanza %s (muri %d, tetto %d, distanza media %.0f cm) a %s"), N[(int32)Room], Walls, Roof, Mean, *L.ToCompactString());
 		}
 	}
@@ -377,23 +417,141 @@ void UEyeSfx::UpdateAmbience(float Dt)
 	const float Air = 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 2.f, 0.f, 1.f);
 	const FColumnSample C = W->GetGen().Sample(FMath::FloorToInt(L.X / VoxelSize), FMath::FloorToInt(L.Y / VoxelSize));
 	const float High = FMath::Clamp((L.Z / VoxelSize - C.Height - 12.f) / 70.f, 0.f, 1.f);   // in alto tira piu' vento
-	const bool bIn = Room == EEyeRoom::Stanza || Room == EEyeRoom::Sala, bShip = Room == EEyeRoom::Nave;
+	const bool bCave = Room == EEyeRoom::Grotta, bIn = Room == EEyeRoom::Stanza || Room == EEyeRoom::Sala || bCave, bShip = Room == EEyeRoom::Nave;
 	const float Out = (bIn || bShip) ? 0.16f : 1.f;   // da dentro, il fuori si sente appena
 	float Want[A_Num];
 	// bassi: l'ambiente si sente quando non succede niente, e non copre mai quello che succede
-	Want[A_Wind] = Air * Out * (0.075f + 0.13f * High);
+	const int32 Pl = PlanetAtWorld(L.X);
+	const bool bMoon = IsMoon(Pl);
+	const float Dry = 1.f - 0.9f * Under;   // sott'acqua il mondo di sopra sparisce
+	Want[A_Wind] = Air * Out * Dry * (0.075f * (Pl >= 0 && Pl < SystemCount ? Tones[Pl].Wind : 1.f) + 0.13f * High);
 	Want[A_Drone] = 0.04f * (bShip ? 0.35f : 1.f);
-	Want[A_War] = Air * Out * 0.13f;
-	Want[A_City] = Air * Out * FMath::Clamp(C.Urban, 0.f, 1.f) * (1.f - High) * 0.12f;
-	Want[A_Inside] = bIn ? 0.13f : 0.f;
+	Want[A_War] = Air * Out * Dry * 0.095f;
+	Want[A_City] = Air * Out * Dry * FMath::Clamp(C.Urban, 0.f, 1.f) * (1.f - High) * 0.12f;
+	Want[A_Inside] = bIn ? (bCave ? 0.07f : 0.13f) : 0.f;
+	if (bMoon) { Want[A_Wind] = Want[A_City] = 0.f; Want[A_War] *= 0.25f; }   // niente aria, niente vento
 	Want[A_Ship] = bShip ? 0.13f : (Room == EEyeRoom::Vuoto ? 0.05f : 0.f);
 	static const bool bMute = FParse::Param(FCommandLine::Get(), TEXT("EyeNoAmbienti"));   // le prove: solo i suoni, senza ambienti
 	if (bMute) { for (float& X : Want) { X = 0.f; } }
+	OutHz = FMath::FInterpTo(OutHz, (bIn || bShip) ? 700.f : 20000.f, Dt, bIn || bShip ? 5.f : 1.5f);   // i muri si mangiano gli acuti di fuori
 	for (int32 i = 0; i < A_Num; ++i)
 	{
 		AmbientNow[i] = FMath::FInterpTo(AmbientNow[i], Want[i], Dt, 1.3f);
-		if (Ambients[i]) { Ambients[i]->SetVolumeMultiplier(FMath::Max(0.001f, AmbientNow[i])); }
+		if (Ambients[i]) { Ambients[i]->SetVolumeMultiplier(FMath::Max(0.001f, AmbientNow[i])); if (i == A_Wind || i == A_War || i == A_City) { Muffle(Ambients[i], OutHz); } }
 	}
+	UpdateUnder(Dt);
+	UpdatePlanet(Dt, bMute ? 0.f : Air, Out);
+}
+
+// ----------------------------------------------------------------------
+// (Claude di Simo) I SUONI DEI PIANETI
+// ----------------------------------------------------------------------
+void UEyeSfx::Muffle(UAudioComponent* C, float Hz) const
+{
+	const bool bOn = Hz < 16000.f;
+	if (C->bEnableLowPassFilter != bOn) { C->SetLowPassFilterEnabled(bOn); }
+	if (bOn && FMath::Abs(C->LowPassFilterFrequency - Hz) > Hz * 0.03f) { C->SetLowPassFilterFrequency(Hz); }
+}
+
+void UEyeSfx::UpdateUnder(float Dt)
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const AEyeSurvivor* P = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	// nel sottomarino c'e' il vetro in mezzo: meno ovattato
+	const float Want = P && P->IsUnderwater() ? (P->GetDriving() || P->GetPassengerOf() ? 0.6f : 1.f) : 0.f;
+	if (Want > 0.f && Under < 0.05f && Now > 2.f) { Play2D(TEXT("splash"), 0.5f, 0.7f); }
+	Under = FMath::FInterpConstantTo(Under, Want, Dt, Want > Under ? 5.f : 3.f);
+	if (FMath::Abs(Under - UnderSet) < 0.04f && !(Under == 0.f && UnderSet > 0.f)) { return; }
+	UnderSet = Under;
+	// un taglio di tutti gli acuti sopra ogni suono (spari, musica, voci): quattro fasce che scendono insieme
+	if (!Sea) { Sea = NewObject<USubmixEffectSubmixEQPreset>(this); }
+	FSubmixEffectSubmixEQSettings E;
+	static const float Hz[] = { 1300.f, 2800.f, 6000.f, 12000.f }, Db[] = { -13.f, -22.f, -26.f, -28.f };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FSubmixEffectEQBand& B = E.EQBands.AddDefaulted_GetRef();
+		B.Frequency = Hz[i]; B.Bandwidth = 1.6f; B.GainDb = Db[i] * Under; B.bEnabled = true;
+	}
+	Sea->Settings = E;
+	Sea->SetSettings(E);
+	if ((Under > 0.f) != bSeaOn)
+	{
+		bSeaOn = Under > 0.f;
+		if (bSeaOn) { UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(this, Sea); }
+		else { UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(this, Sea); }
+	}
+}
+
+void UEyeSfx::UpdatePlanet(float Dt, float Air, float Outside)
+{
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	using namespace EyeTerra;
+	const FVector L = GetListener();
+	const int32 Pl = PlanetAtWorld(L.X);
+	const bool bPlanet = Pl >= 0 && Pl < SystemCount, bMoon = IsMoon(Pl);
+	if (Beds.Num() == 0) { Beds.SetNum(B_Num); BedNow.Init(0.f, B_Num); }
+	// la riva: su ogni pianeta che ha un mare d'acqua (non dove e' ghiaccio o lava) si sentono le onde da lontano
+	ShoreT -= Dt;
+	if (ShoreT <= 0.f && bPlanet)
+	{
+		ShoreT = 1.f;
+		ShoreWant = 0.f;
+		if (Tones[Pl].Bed != B_Ice && Tones[Pl].Bed != B_Lava && L.Z < (WaterLevel + 60) * VoxelSize)
+		{
+			const int32 X = FMath::FloorToInt(L.X / VoxelSize), Y = FMath::FloorToInt(L.Y / VoxelSize);
+			int32 Wet = 0;
+			for (int32 i = 0; i < 12; ++i)
+			{
+				const FVector D = FRotator(0.f, i * 60.f + (i >= 6 ? 30.f : 0.f), 0.f).Vector() * (i < 6 ? 18.f : 45.f);
+				if (W->GetGen().Sample(X + FMath::RoundToInt(D.X), Y + FMath::RoundToInt(D.Y)).Height < WaterLevel) { Wet += i < 6 ? 2 : 1; }
+			}
+			ShoreWant = FMath::Min(1.f, Wet / 6.f);
+		}
+	}
+	Shore = FMath::FInterpTo(Shore, bPlanet ? ShoreWant : 0.f, Dt, 0.7f);
+	float Want[B_Num] = {};
+	const float Dry = 1.f - Under;
+	const float Low = 1.f - FMath::Clamp((L.Z / VoxelSize - W->GetGen().Sample(FMath::FloorToInt(L.X / VoxelSize), FMath::FloorToInt(L.Y / VoxelSize)).Height - 20.f) / 120.f, 0.f, 0.85f);
+	if (bPlanet)
+	{
+		Want[Tones[Pl].Bed] = Air * Outside * Dry * Low * Tones[Pl].Vol * (Tones[Pl].Bed == B_Sea ? FMath::Max(0.35f, Shore) : 1.f);
+		Want[B_Sea] = FMath::Max(Want[B_Sea], Air * Outside * Dry * Low * Shore * 0.12f);
+		Want[B_Under] = Under * 0.26f;
+	}
+	// sulla luna, a piedi: il respiro nel casco. Chi e' a bordo o al chiuso se lo toglie
+	if (bMoon && Room != EEyeRoom::Nave && Room != EEyeRoom::Stanza && Room != EEyeRoom::Sala && AEyeTerraSpace::SpaceAlpha(this) < 0.3f) { Want[B_Helmet] = 0.11f; }
+	static const bool bMute = FParse::Param(FCommandLine::Get(), TEXT("EyeNoAmbienti"));
+	for (int32 i = 0; i < B_Num; ++i)
+	{
+		BedNow[i] = FMath::FInterpTo(BedNow[i], bMute ? 0.f : Want[i], Dt, i == B_Under ? 4.f : 0.9f);
+		if (!Beds[i] && Want[i] > 0.002f && !bMute) { Beds[i] = Loop(BedName[i], 0.001f); }
+		if (!Beds[i]) { continue; }
+		// chi non serve piu' si spegne del tutto: non occupa una voce
+		if (BedNow[i] < 0.002f && Want[i] <= 0.f) { Beds[i]->Stop(); Beds[i]->DestroyComponent(); Beds[i] = nullptr; continue; }
+		Beds[i]->SetVolumeMultiplier(FMath::Max(0.001f, BedNow[i]));
+		if (i != B_Under && i != B_Helmet) { Muffle(Beds[i], OutHz); }
+	}
+	// i versi lontani: uno ogni tanto, da una parte a caso. Chi e' dentro o in volo non li sente
+	VoiceT -= Dt;
+	if (VoiceT > 0.f || !bPlanet) { return; }
+	const FTone& O = Tones[Pl];
+	VoiceT = O.Every * FMath::FRandRange(0.6f, 1.5f);
+	if (Air < 0.5f || Low < 0.6f || Room == EEyeRoom::Nave || Room == EEyeRoom::Vuoto || bMute) { return; }
+	const AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	const TCHAR* Who = (Sky && Sky->IsNight() ? O.Night : O.Day)[FMath::RandRange(0, 2)];
+	float Vol = Outside < 1.f ? 0.4f : 0.72f;
+	if (Under > 0.5f) { if (O.Bed != B_Sea) { return; } Who = TEXT("amv_balena"); Vol = 0.9f; }   // sotto, solo quello che ci vive
+	const FVector From = L + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(3500.f, 11000.f) + FVector(0.f, 0.f, FMath::FRandRange(0.f, 1800.f));
+	PlayFar(Who, From, Vol, FMath::FRandRange(0.93f, 1.07f), 60000.f);
+}
+
+FString UEyeSfx::Ambience() const
+{
+	static const TCHAR* const N[] = { TEXT("aperto"), TEXT("strada"), TEXT("stanza"), TEXT("sala"), TEXT("nave"), TEXT("vuoto"), TEXT("grotta") };
+	FString R = FString::Printf(TEXT("%s, acqua %.2f, riva %.2f, filtro %.0f Hz:"), N[(int32)Room], Under, Shore, OutHz);
+	for (int32 i = 0; i < AmbientNow.Num(); ++i) { if (AmbientNow[i] > 0.004f) { R += FString::Printf(TEXT(" %s %.3f"), AmbientName[i] + 4, AmbientNow[i]); } }
+	for (int32 i = 0; i < BedNow.Num(); ++i) { if (BedNow[i] > 0.004f) { R += FString::Printf(TEXT(" %s %.3f%s"), BedName[i] + 6, BedNow[i], Beds[i] && Beds[i]->IsPlaying() ? TEXT("") : TEXT("(muto)")); } }
+	return R;
 }
 
 void UEyeSfx::Tick(float DeltaTime)

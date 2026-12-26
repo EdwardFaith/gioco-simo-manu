@@ -111,7 +111,7 @@ private:
 	{
 		TArray<FEyeParticle> Parts;
 		TArray<FTransform> Xf;
-		TArray<uint8> Dirty;
+		TArray<uint8> Dirty, Sent;
 		int32 Cursor = 0;
 		bool bCustomDirty = false;
 	};
@@ -143,6 +143,7 @@ private:
 	int32 LightCursor = 0;
 	TArray<FVector> AshPos;
 	TArray<FVector> AshVel;
+	int32 AshShown = MaxAsh;
 	int32 AliveSolid = 0, AliveGlow = 0;
 	int32 StainsThisFrame = 0;
 	uint32 FrameCount = 0;

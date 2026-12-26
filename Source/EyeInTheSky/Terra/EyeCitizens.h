@@ -71,6 +71,7 @@ private:
 	{
 		FVector Pos = FVector::ZeroVector, Goal = FVector::ZeroVector, FallDir = FVector::ForwardVector, Away = FVector::ForwardVector;
 		float Yaw = 0.f, Speed = 0.f, MaxSpeed = 150.f, Anim = 0.f, Wait = 0.f, Dead = 0.f, Scale = 1.f, Tool = 0.f, Stuck = 0.f, GroundT = 0.f, GroundZ = 0.f, Lane = 1.5f;
+		float Act = 0.f, Hello = 0.f, Run = 0.f;   // (Claude di Simo) quanto e' preso dal suo gesto; saluta (>0) o ha gia' salutato (<0); quanto sta scappando
 		FLinearColor Cloth = FLinearColor::White;
 		FIntPoint Site = FIntPoint::ZeroValue;
 		int8 Side = 3;

@@ -32,6 +32,42 @@ void EyeAudioTest(UObject* Ctx, float Dt)
 	Dt = Clock > 0.0 ? (float)FMath::Clamp(NowReal - Clock, 0.0, 0.5) : 0.f;
 	Clock = NowReal;   // il tempo vero: la registrazione non rallenta col gioco
 	T += Dt;
+	// (Claude di Simo) -EyeSuoniPianeti [-EyeFinoA=N]: si va su ogni pianeta (all'aperto, poi sott'acqua su ABISSO) e si registra quello che si sente
+	static const bool bWorlds = FParse::Param(FCommandLine::Get(), TEXT("EyeSuoniPianeti"));
+	if (bWorlds)
+	{
+		static const int32 From = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeScena="), V); return V; }();
+		static const int32 To = [] { int32 V = 15; FParse::Value(FCommandLine::Get(), TEXT("EyeFinoA="), V); return V; }();
+		static int32 k = From - 1;
+		static float At = 1e9f;
+		static bool bRec = false;
+		FApp::SetUnfocusedVolumeMultiplier(1.f);
+		if (T < 12.f) { return; }
+		At += Dt;
+		Me->Heal(100.f);
+		if (At > 5.f && !bRec && k >= From && k <= To) { bRec = true; UAudioMixerBlueprintLibrary::StartRecordingOutput(Ctx, 20.f); }
+		if (At < 19.f) { return; }
+		if (k >= From)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeSuoniPianeti %d %s: %s"), k, k >= SystemCount ? TEXT("SOTTO") : *Planet(k).Name, *S->Ambience());
+			UAudioMixerBlueprintLibrary::StopRecordingOutput(Ctx, EAudioRecordingExportType::WavFile, FString::Printf(TEXT("EyePianeta_%02d"), k), TEXT(""));
+		}
+		if (++k > To) { UE_LOG(LogTemp, Display, TEXT("EyeSuoniPianeti: fine")); FGenericPlatformMisc::RequestExit(false); return; }
+		At = 0.f;
+		bRec = false;
+		const bool bSea = k == SystemCount;   // 15 = sott'acqua; da 16 in su le lune
+		const int32 Body = bSea ? 9 : (k > SystemCount ? k - 1 : k), Cx = (int32)(PlanetCenterX(Body) / VoxelSize);
+		for (int32 i = 0; i < 4000; ++i)
+		{
+			const float R = 60.f + i * 0.8f, A = i * 2.4f;
+			const int32 X = Cx + FMath::RoundToInt(FMath::Cos(A) * R), Y = FMath::RoundToInt(FMath::Sin(A) * R);
+			const FColumnSample C = W->GetGen().SampleNow(X, Y);
+			if (bSea ? C.Height > WaterLevel - 14 : (C.Height < WaterLevel + 2 || C.CityWeight > 0.05f)) { continue; }
+			Me->Teleport(FVector(X * VoxelSize + 50.f, Y * VoxelSize + 50.f, (bSea ? WaterLevel - 6 : C.Height + 2) * VoxelSize));
+			break;
+		}
+		return;
+	}
 	static const int32 First = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeScena="), V); return V; }();
 	static const int32 Last = [] { int32 V = 3; FParse::Value(FCommandLine::Get(), TEXT("EyeFinoA="), V); return V; }();
 	if (Scene < First - 1) { Scene = First - 1; ST = 1e9f; }

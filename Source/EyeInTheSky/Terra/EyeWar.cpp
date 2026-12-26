@@ -172,6 +172,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bLuce && Me) { extern void EyeLuceTest(UObject*, AEyeSurvivor*, float); EyeLuceTest(this, Me, Dt); }
 	static const bool bPasso = FParse::Param(FCommandLine::Get(), TEXT("EyePassoTest"));
 	if (bPasso && Me) { extern void EyePassoTest(UObject*, AEyeSurvivor*, float); EyePassoTest(this, Me, Dt); }
+	static const bool bPosa = FParse::Param(FCommandLine::Get(), TEXT("EyePosaTest"));
+	if (bPosa && Me) { extern void EyePosaTest(UObject*, AEyeSurvivor*, float); EyePosaTest(this, Me, Dt); }
 	static const bool bFar = FParse::Param(FCommandLine::Get(), TEXT("EyeFollaBuchi"));
 	if (bFar && Me) { extern void EyeFollaBuchi(UObject*, AEyeSurvivor*, float); EyeFollaBuchi(this, Me, Dt); }
 	static const bool bHoles = FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiTest"));

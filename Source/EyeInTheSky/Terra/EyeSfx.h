@@ -24,7 +24,7 @@ class UAudioComponent;
 class UReverbEffect;
 
 UENUM()
-enum class EEyeRoom : uint8 { Aperto, Strada, Stanza, Sala, Nave, Vuoto, Num };
+enum class EEyeRoom : uint8 { Aperto, Strada, Stanza, Sala, Nave, Vuoto, Grotta, Num };
 
 UCLASS()
 class EYEINTHESKY_API UEyeSfx : public UTickableWorldSubsystem
@@ -54,6 +54,9 @@ public:
 	/** Per le prove: quanti suoni ci sono davvero e quanti ne sono partiti (nel gioco impacchettato non c'e' il registro). */
 	FString Report();
 	int32 Played = 0, InGame = 0;
+	/** (Claude di Simo) Quanto si e' sott'acqua, per l'orecchio (0..1), e che cosa si sente adesso (per le prove). */
+	float GetUnder() const { return Under; }
+	FString Ambience() const;
 	/** Le prove (-EyeSolo): suona solo quello che chiede la prova, il resto del mondo tace. */
 	bool bLetIn = false;
 
@@ -68,6 +71,11 @@ private:
 	void Start(FName Name, const FVector& Loc, float Volume, float Pitch, USoundAttenuation* Att);
 	void UpdateRoom();
 	void UpdateAmbience(float Dt);
+	// (Claude di Simo) I SUONI DEI PIANETI: il fondo di ognuno, i versi lontani, la riva, il casco sulle lune, il mare sopra la testa
+	void UpdatePlanet(float Dt, float Air, float Outside);
+	void UpdateUnder(float Dt);
+	/** Il fuori sentito da dentro: senza acuti. */
+	void Muffle(UAudioComponent* C, float Hz) const;
 
 	struct FPending
 	{
@@ -96,6 +104,11 @@ private:
 	TMap<FName, FHeat> Heats;
 	TSet<FName> Missing;
 	TSharedPtr<struct FStreamableHandle> Loading;
+	UPROPERTY() TArray<TObjectPtr<UAudioComponent>> Beds;
+	UPROPERTY() TObjectPtr<class USubmixEffectSubmixEQPreset> Sea;
+	TArray<float> BedNow;
+	float Under = 0.f, UnderSet = 0.f, Shore = 0.f, ShoreWant = 0.f, ShoreT = 0.f, VoiceT = 6.f, OutHz = 20000.f;
+	bool bSeaOn = false;
 	EEyeRoom Room = EEyeRoom::Aperto, Heard = EEyeRoom::Num, Guess = EEyeRoom::Num;
 	float RoomTimer = 0.f;
 	float Now = 0.f;

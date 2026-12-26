@@ -116,6 +116,10 @@ namespace EyeBody
 		float Flinch = 0.f;                      // 0..1 il colpo appena preso
 		float Clock = 0.f;                       // l'orologio del respiro e del peso che passa da un piede all'altro
 		float Limp = 0.f;                        // 0..1 caduto: le gambe si lasciano andare
+		// (Claude di Simo) come sta un soldato: pronto a sparare, girato sul posto, ferito
+		float Guard = 0.f;                       // 0..1 la guardia: ginocchia morbide, piedi sfalsati
+		float Turn = 0.f;                        // 0..1 si sta girando da fermo: i piedi si alzano e rifanno il passo
+		float Hurt = 0.f;                        // 0..1 zoppica: la destra regge poco, il corpo ci casca sopra
 	};
 	struct FPose
 	{
@@ -128,5 +132,9 @@ namespace EyeBody
 	EYEINTHESKY_API void Stand(const FTransform& Root, const FStance& S, float Big, FPose& Out);
 	EYEINTHESKY_API void Legs(UEyeBodies* B, int32 Coscia, int32 CosciaS, int32 Stinco, int32 StincoS, const FPose& P, const FEyeBodyLook& L);
 	/** Un braccio col gomito dalla spalla: Swing avanti/indietro (gradi), Elbow piega del gomito (in avanti), Out quanto si apre di lato. */
+	/** (Claude di Simo) IL BRACCIO CHE ARRIVA: la spalla in Shoulder, la mano in Hand, il gomito dalla parte di Pole. Quanto girano omero (Up) e avambraccio (Fore). */
+	EYEINTHESKY_API void Bend(const FVector& Shoulder, const FVector& Hand, const FVector& Pole, float A, float B, FQuat& Up, FQuat& Fore);
+	/** Un braccio con la mano in un punto del petto: gesti, casse, martelli. Rende l'avambraccio. */
+	EYEINTHESKY_API FTransform Reach(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, const FVector& Hand, const FEyeBodyLook& L);
 	EYEINTHESKY_API FTransform Arm(UEyeBodies* B, int32 Upper, int32 Fore, const FTransform& Chest, bool bLeft, float Swing, float Elbow, float Out, const FEyeBodyLook& L);
 }

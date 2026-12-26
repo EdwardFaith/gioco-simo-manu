@@ -174,7 +174,7 @@ private:
 		EyeImpact::FFlight Fly;             // (Claude di Simo) il corpo che vola via
 		// (Claude di Manu) solo per gli occhi (Render): la posa insegue i numeri veri, cosi' niente scatta
 		FVector2f ShowVel = FVector2f::ZeroVector, Tilt = FVector2f::ZeroVector;   // velocita' vista dal corpo; quanto si butta (parte, frena, scarta)
-		float ShowYaw = 0.f, ShowAim = 0.f, ShowHP = -1.f, Flinch = 0.f, Rest = 0.f;   // Rest: 1 = fucile basso, nessuno da mirare
+		float ShowYaw = 0.f, ShowAim = 0.f, ShowHP = -1.f, Flinch = 0.f, Rest = 0.f, Turn = 0.f, Reload = 0.f, Hurt = 0.f;   // Rest: 1 = fucile basso, nessuno da mirare
 		int32 Squad = -1;
 		int32 City = -1;
 		int32 Target = -1;                  // un altro soldato della folla

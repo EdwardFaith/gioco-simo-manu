@@ -69,7 +69,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 ### B. Immersione
 6. FATTO: compagni di squadra con nome, voce scritta e ordini semplici (tasto X: attacca, difendi, con me). Terra/EyeMates.*, solo da soli.
 7. Il fronte vivo: civili che scappano, feriti, bandiere che cambiano, radio che racconta quello che fai TU.
-8. Suoni d'ambiente per pianeta, eco al chiuso, suoni ovattati sott'acqua.
+8. Suoni d'ambiente per pianeta, eco al chiuso, suoni ovattati sott'acqua.  FATTO (nota 226)
 9. Meno scritte: l'interfaccia compare solo quando serve.
 10. Interni con uno scopo: ogni palazzo importante ha bottino, un nemico o una vista utile.
 ### C. Soddisfazione

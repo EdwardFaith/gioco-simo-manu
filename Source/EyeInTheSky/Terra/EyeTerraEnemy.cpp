@@ -13,6 +13,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeBodies.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeTerraGen.h"
@@ -708,6 +709,9 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		S->Play(Snd, Point, 0.8f, FMath::FRandRange(0.85f, 1.15f), 4000.f);
 	}
 	FlinchTime = 0.18f;
+	// (Claude di Simo) il busto va dalla parte dove spinge il colpo
+	HitFront = FMath::Clamp(float(FVector::DotProduct(Dir, GetActorForwardVector())) * D * 0.05f, -1.f, 1.f);
+	HitSide = FMath::Clamp(float(FVector::DotProduct(Dir, GetActorRightVector())) * D * 0.05f, -1.f, 1.f);
 	// (Claude di Simo) LA SPINTA: ogni colpo ha la sua. I pallini dello stesso sparo non si sommano (Shove), ma insieme buttano a terra
 	{
 		const EyeImpact::FNow& N = EyeImpact::Now();
@@ -1267,6 +1271,7 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	if (!World || !World->LineOfSight(Muzzle, EyeOf(At))) { return; }
 	RifleKick = 1.f;
+	++ShotsFired;
 	const FVector AimAt = EyeOf(At) - FVector(0, 0, 40) + At->GetVelocity() * (bMarksman ? FMath::Min(0.65f,float(FVector::Dist(Muzzle, EyeOf(At)) / 14500.f)) : 0.12f);
 	const float Dist = FVector::Dist(Muzzle, AimAt);
 	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.25f : (MateSlot >= 0 ? 0.8f : 1.8f + Dist / 2500.f)));
@@ -2270,24 +2275,44 @@ void AEyeTerraEnemy::Animate(float Dt)
 		const bool bAim = (Kind == EEyeEnemyKind::Raider || (IsHuman() && bArmed && Weapon != INDEX_NONE)) && bAlerted && !bDead && DownTime <= 0.f;
 		AimBlend = FMath::FInterpTo(AimBlend,bAim ? 1.f : 0.f,Dt,9.f);
 		RifleKick *= FMath::Exp(-12.f*Dt);
+		// (Claude di Simo) girato da fermo rifa' i passi; parte buttandosi avanti, frena col peso indietro; ferito zoppica
+		const float Spin = FMath::Abs(FRotator::NormalizeAxis(Yaw - LastYaw)) / FMath::Max(Dt, 0.001f);
+		LastYaw = Yaw;
+		TurnBlend = EyeMotion::Follow(TurnBlend, HS < 40.f && !bThrown ? EyeMotion::Unit((Spin - 15.f) / 70.f) : 0.f, 7.f, Dt);
+		if (HS < 40.f) { WalkPhase += Dt * 8.f * TurnBlend; }
+		{
+			const FVector VL = GetActorRotation().UnrotateVector(FVector(Vel.X, Vel.Y, 0.f));
+			const FVector2f Push = FVector2f(VL.X, VL.Y) - GaitVel;
+			GaitVel += Push * EyeMotion::Blend(6.f, Dt);
+			GaitTilt += (FVector2f(FMath::Clamp(Push.X * 0.05f, -12.f, 13.f), FMath::Clamp(Push.Y * 0.045f, -11.f, 11.f)) - GaitTilt) * EyeMotion::Blend(12.f, Dt);
+		}
+		HitFront *= FMath::Exp(-7.f * Dt);
+		HitSide *= FMath::Exp(-7.f * Dt);
+		FullHealth = FMath::Max(FullHealth, Health);
+		HurtBlend = EyeMotion::Follow(HurtBlend, bDead ? 0.f : EyeMotion::Unit((0.45f - Health / FullHealth) / 0.3f), 2.f, Dt);
 		const float Lateral = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorRightVector()))/380.f,-1.f,1.f);
 		const float ForwardWeight = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorForwardVector()))/FMath::Max(1.f,HS),-1.f,1.f);
 		const float M = AnimMove;
 		const float Run = FMath::Clamp((HS - 250.f) / 350.f, 0.f, 1.f);
 		const float LegReach = FMath::Lerp(28.f,44.f,Run)*EyeMotion::Unit(M);
 		const float Planted = LegReach*EyeMotion::Support(WalkPhase);
-		const float LegHeight = FMath::Sqrt(85.f*85.f-Planted*Planted);
+		const float Ready = AimBlend * (1.f - 0.55f * FMath::Min(M, 1.f)), Rest01 = 1.f - EyeMotion::Unit(M / 0.35f);
+		const float LegHeight = FMath::Sqrt(85.f*85.f-Planted*Planted) - (bThrown ? 0.f : 8.f * Ready + 2.f * HurtBlend + HurtBlend * FMath::Min(M, 1.f) * 6.f * FMath::Max(0.f, -FMath::Sin(WalkPhase)));
+
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
 			const int32 UL = Legs[i];
 			const float Ph = WalkPhase + (i == 0 ? 0.f : PI);
 			if (Parts[UL].bDetached) { continue; }
 			const EyeMotion::FStep Foot = EyeMotion::Step(Ph);
-			const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight,
-				LegHeight-Foot.Lift*LegReach*0.52f,44.f,43.f);
+			const float Weak = i == 1 ? HurtBlend : 0.f;   // la destra ferita: mezzo passo, striscia
+			const float Stand = (i == 0 ? 1.f : -1.f) * FMath::Lerp(5.f, 15.f, Ready) * Rest01;   // da fermo un piede davanti all'altro
+			const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight*(1.f-0.4f*Weak) + Stand,
+				LegHeight-Foot.Lift*(LegReach*0.52f*(1.f-0.6f*Weak) + 9.f*TurnBlend),44.f,43.f);
+
 			float Hip = Leg.Hip;
 			float Knee = -Leg.Knee;
-			if (M < 0.05f && !bDead) { Knee = 4.f + FMath::Sin(T * 0.6f + i) * 2.f; Hip = (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 2.f; }   // il peso che passa da un piede all'altro
+			if (M < 0.05f && !bDead) { Hip += (i == 0 ? 1.f : -1.f) * FMath::Sin(T * 0.35f) * 1.5f; }   // il peso che passa da un piede all'altro
 			if (bKneel) { Hip = 85.f; Knee = 100.f; }
 			if (!MoveState.bGround && !bThrown) { Hip = i == 0 ? 35.f : 10.f; Knee = i == 0 ? 70.f : 30.f; }   // in aria: una gamba raccolta, l'altra pronta ad atterrare
 			if (AirBlend > 0.01f || Jerk > 0.f)
@@ -2295,7 +2320,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 				Hip = FMath::Lerp(Hip, (i == 0 ? 52.f : 30.f) * FMath::Sign(Trail), FMath::Abs(Trail)) + Jerk * FMath::Sin(T * 37.f + i * 2.f) * 24.f;
 				Knee = FMath::Lerp(Knee, i == 0 ? 38.f : 16.f, AirBlend) + Jerk * 18.f * (1.f + FMath::Sin(T * 31.f + i));
 			}
-			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, 0.f, -Foot.Reach*Lateral*19.f));
+			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, (i == 0 ? -7.f : 7.f) * Rest01 * (1.f + Ready), -Foot.Reach*Lateral*19.f + (i == 0 ? -3.f : 3.f) * Rest01));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
 				if (Parts[c].Parent == UL && !Parts[c].bDetached) { EyePose::Turn(Parts[c].Pivot, FRotator(-Knee, 0.f, 0.f)); }
@@ -2330,15 +2355,21 @@ void AEyeTerraEnemy::Animate(float Dt)
 			if (bKneel) { Bow = -35.f + FMath::Sin(T * 2.7f) * 4.f; } // singhiozzi
 			const float Mv = FMath::Min(M, 1.f);
 			const float Bob = (LegHeight-85.f)*Mv + FMath::Sin(T * 1.6f) * 0.6f * (1.f - Mv);   // giu' a gambe aperte; il respiro
-			const float Lean = FMath::Lerp(-Run*10.f*Mv*ForwardWeight,-4.f,AimBlend)+RifleKick*2.5f;                                  // in corsa ci si butta avanti
-			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*4.f;                                 // il peso da un lato all'altro
-			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv;        // le spalle contro le anche
+			const float Lean = FMath::Lerp(-Run*10.f*Mv*ForwardWeight,-7.f + AimTilt * 0.3f,AimBlend)+RifleKick*2.5f - GaitTilt.X - HurtBlend*7.f - HitFront*17.f - TurnBlend*2.f;                                  // in corsa ci si butta avanti
+			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*4.f + GaitTilt.Y + HitSide*13.f + HurtBlend*(3.f + 4.f*Mv*FMath::Max(0.f, -FMath::Sin(WalkPhase)));                                 // il peso da un lato all'altro
+			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv + HitSide*12.f;        // le spalle contro le anche
 			// la testa resta piu' ferma del busto (gli occhi stabilizzano)
-			EyePose::Turn(Parts[Head].Pivot, FRotator(Bow * 0.6f - Lean * 0.6f, -Twist * 0.7f, FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
+			// (Claude di Simo) chi non ha nessuno da mirare si guarda intorno (ognuno coi suoi tempi); chi mira segue il bersaglio; chi ricarica guarda le mani
+			const float Own = GetUniqueID() % 97 * 0.37f;
+			const float Look = bDead || bKneel ? 0.f : (FMath::Sin(T * 0.43f + Own) + 0.6f * FMath::Sin(T * 0.97f + Own * 2.f)) * 20.f * (1.f - AimBlend) * (1.f - 0.6f * Mv);
+			const float Down = ReloadAnim > 0.f ? 24.f * EyeMotion::Gesture(1.f - ReloadAnim / 1.5f, 0.35f) : 0.f;
+			EyePose::Turn(Parts[Head].Pivot, FRotator(Bow * 0.6f - Lean * 0.75f + AimTilt * 0.5f * AimBlend - Down, -Twist * 0.7f + Look,
+ FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
 			EyePose::Turn(Parts[Torso].Pivot, FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
 			if (bKneel) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 60)); }
-			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f + Bob)); }
+			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f + FMath::Lerp(LegHeight - 85.f, Bob, FMath::Min(M, 1.f)) + (1.f - FMath::Min(M, 1.f)) * FMath::Sin(T * 1.6f) * 0.5f)); }
 		}
+		if (!bThrown && !bKneel && !bCrawling) { PoseHands(Dt, Run, FMath::Min(M, 1.f)); }
 		break;
 	}
 	}
@@ -2364,7 +2395,80 @@ void AEyeTerraEnemy::Animate(float Dt)
 	UpdateReactions(Dt);   // REAZIONI AI POTERI: colore e movimento sopra l'animazione
 }
 
+// ----------------------------------------------------------------------
+// (Claude di Simo) LE MANI: il fucile e' una cosa vera, tenuta con due mani. Punta in alto e in basso, sta basso quando non c'e'
+// nessuno, il rinculo lo spinge nella spalla, e ogni tanto si cambia il caricatore. I gomiti si piegano da soli (EyeBody::Bend).
+// ----------------------------------------------------------------------
+void AEyeTerraEnemy::PoseHands(float Dt, float Run, float Move)
+{
+	const int32 F = GetSoldierFaction();
+	if (F == 1 || F == 2 || Torso == INDEX_NONE || Kind == EEyeEnemyKind::Cutter) { return; }
+	const float T = GetWorld()->GetTimeSeconds() + GetUniqueID() % 89 * 0.41f;
+	auto Fore = [this](int32 U) { for (int32 c = 0; c < Parts.Num(); ++c) { if (Parts[c].Parent == U && Parts[c].bArm) { return c; } } return (int32)INDEX_NONE; };
+	const bool bGun = Weapon != INDEX_NONE && !Parts[Weapon].bDetached && bArmed;
+	if (!bGun)
+	{
+		// a mani vuote: il gomito si piega col passo, di piu' in corsa
+		for (int32 i = 0; i < Arms.Num(); ++i)
+		{
+			const int32 Lo = Fore(Arms[i]);
+			if (Parts[Arms[i]].bDetached || Lo == INDEX_NONE || Parts[Lo].bDetached) { continue; }
+			const float S = i == 0 ? -1.f : 1.f;
+			EyePose::Turn(Parts[Lo].Pivot, FRotator(FMath::Lerp(11.f + FMath::Sin(T * 0.9f + i) * 3.f, 18.f + Run * 62.f - S * FMath::Sin(WalkPhase) * 12.f, Move), 0.f, 0.f));
+		}
+		return;
+	}
+	// dove punta: il bersaglio dall'altezza degli occhi
+	const FVector To = LastSeen - (GetActorLocation() + FVector(0.f, 0.f, 130.f));
+	const float WantTilt = AimBlend > 0.05f && HasAuthority() ? FMath::Clamp(float(To.Rotation().Pitch), -38.f, 48.f) : 0.f;
+	AimTilt = EyeMotion::Follow(AimTilt, WantTilt, 10.f, Dt);
+	// il caricatore: ogni tanti colpi, appena finisce la raffica
+	if (ShotsFired >= 13 && BurstLeft <= 0 && ReloadAnim <= 0.f && !bMarksman)
+	{
+		ShotsFired = 0;
+		ReloadAnim = 1.5f;
+		bReloadClick = false;
+		FireTimer = FMath::Max(FireTimer, 1.6f);
+	}
+	ReloadAnim = FMath::Max(0.f, ReloadAnim - Dt);
+	const float Rl = 1.f - ReloadAnim / 1.5f, Work = ReloadAnim > 0.f ? EyeMotion::Gesture(Rl, 0.22f) : 0.f;
+	if (ReloadAnim > 0.f && Rl > 0.35f && !bReloadClick)
+	{
+		bReloadClick = true;
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("reload_mag"), GetActorLocation() + FVector(0.f, 0.f, 120.f), 0.55f, 1.f, 1800.f); }
+	}
+	// il fucile rispetto al petto: alla spalla quando mira, di traverso e basso quando no, dondola col passo. Il petto e' gia' inclinato: si toglie
+	const FRotator Chest = Parts[Torso].Pivot->GetRelativeRotation();
+	const float Aim = AimBlend, Bob = FMath::Sin(WalkPhase * 2.f) * Move;
+	const FVector Rest(20.f, 6.f, FMath::Lerp(17.f, 21.f, Run) + Bob * 1.2f), Up(20.f - RifleKick * 5.f, 11.f, 37.f + Bob * 0.6f);
+	const FVector At = FMath::Lerp(Rest, Up, Aim) + FVector(-3.f, -2.f, -5.f) * Work;
+	const FQuat Held = FRotator(FMath::Lerp(FMath::Lerp(-31.f, 22.f, Run) + FMath::Sin(T * 1.4f) * 1.5f, 0.f, Aim), FMath::Lerp(-38.f, 0.f, Aim), 0.f).Quaternion();
+	const FQuat Aimed = Chest.Quaternion().Inverse() * FRotator(AimTilt + RifleKick * 4.f, 0.f, 0.f).Quaternion();
+	const FQuat Gun = FQuat::Slerp(Held, Aimed, Aim) * FRotator(16.f * Work, 0.f, 28.f * Work).Quaternion();
+	EyePose::Set(Parts[Weapon].Pivot, At, Gun);
+	// le mani sul fucile; la sinistra va alla cintura a prendere il caricatore e lo batte sotto
+	const FVector Grip = At + Gun.RotateVector(FVector(-3.f, 0.f, -7.f));
+	FVector Front = At + Gun.RotateVector(FVector(bMarksman ? 27.f : 23.f, 0.f, -3.f));
+	if (Work > 0.f)
+	{
+		const FVector Belt(9.f, -17.f, 1.f), Well = At + Gun.RotateVector(FVector(7.f, 0.f, -11.f));
+		const float Go = EyeMotion::Ease(Rl / 0.25f), Back = EyeMotion::Ease((Rl - 0.38f) / 0.22f), Closed = EyeMotion::Ease((Rl - 0.74f) / 0.2f);
+		Front = FMath::Lerp(FMath::Lerp(FMath::Lerp(Front, Belt, Go), Well, Back), Front, Closed);
+	}
+	for (int32 i = 0; i < Arms.Num() && i < 2; ++i)
+	{
+		const int32 U = Arms[i], Lo = Fore(U);
+		if (Parts[U].bDetached || Lo == INDEX_NONE) { continue; }
+		const float S = i == 0 ? -1.f : 1.f;
+		FQuat QU, QF;
+		EyeBody::Bend(FVector(0.f, S * 22.f, 54.f), i == 0 ? Front : Grip, FVector(-0.35f, S * 0.75f, -0.75f), 30.f, 32.f, QU, QF);
+		EyePose::Turn(Parts[U].Pivot, QU);
+		if (!Parts[Lo].bDetached) { EyePose::Turn(Parts[Lo].Pivot, QU.Inverse() * QF); }
+	}
+}
+
 void AEyeTerraEnemy::SetPartsCollision(bool bOn)
+
 {
 	for (FEyeBodyPart& P : Parts)
 	{
@@ -2425,8 +2529,27 @@ void AEyeTerraEnemy::SlimParts()
 	}
 }
 
+extern int32 GEyePose;   // (Claude di Simo) la prova delle pose: Terra/EyePosaTest.cpp
+extern float GEyePoseTime, GEyePoseSpeed;
+
 void AEyeTerraEnemy::Tick(float DeltaSeconds)
 {
+	if (GEyePose >= 0)
+	{
+		const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+		EyePose::FOnce Once(RootComponent);
+		if (bModelBody) { TickModelBody(Dt); }
+		Vel = FRotator(0.f, 25.f, 0.f).Vector() * GEyePoseSpeed * (GEyePose == 5 ? -0.7f : 1.f);
+		MoveState.bGround = true;
+		bAlerted = GEyePose == 3 || GEyePose == 4 || GEyePose == 5 || GEyePose == 6 || GEyePose == 8;
+		LastSeen = GetActorLocation() + FRotator(GEyePose == 4 ? 35.f : 0.f, GEyePose == 8 ? 25.f + GEyePoseTime * 150.f : 25.f, 0.f).Vector() * 3000.f + FVector(0.f, 0.f, 130.f);
+		if (GEyePose == 3 && FMath::Fmod(GEyePoseTime, 0.3f) < Dt) { RifleKick = 1.f; }
+		BurstLeft = 0;
+		ShotsFired = GEyePose == 6 && GEyePoseTime < 0.1f ? 20 : 0;
+		if (GEyePose == 7) { Health = FullHealth * 0.12f; } else { Health = FMath::Max(Health, FullHealth); }
+		Animate(Dt);
+		return;
+	}
 	if (SlimTimer > 0.f && (SlimTimer -= DeltaSeconds) <= 0.f && ReactSaved.IsEmpty()) { SlimParts(); }
 	if (SlowTime > 0.f)
 	{

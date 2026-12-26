@@ -347,6 +347,12 @@ private:
 	bool bMarksman = false;
 	float ScopeTime = 0.f;
 	float AimBlend = 0.f;
+	// (Claude di Simo) IL CORPO DEL SOLDATO VERO (PoseHands): dove punta, quanto si gira, come parte e frena, il colpo da che parte, il caricatore
+	float AimTilt = 0.f, TurnBlend = 0.f, LastYaw = 0.f, ReloadAnim = 0.f, HitFront = 0.f, HitSide = 0.f, HurtBlend = 0.f, FullHealth = 1.f;
+	FVector2f GaitVel = FVector2f::ZeroVector, GaitTilt = FVector2f::ZeroVector;
+	int32 ShotsFired = 0;
+	bool bReloadClick = false;
+	void PoseHands(float Dt, float Run, float Move);
 	float RifleKick = 0.f;
 	float DetourTime = 0.f;
 	FVector DetourDir = FVector::ZeroVector;

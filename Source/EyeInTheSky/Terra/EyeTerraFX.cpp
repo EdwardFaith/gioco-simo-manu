@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeClimate.h"
@@ -23,7 +24,7 @@ AEyeTerraFX::AEyeTerraFX()
 
 	auto MakeISM = [this](const TCHAR* Name, bool bShadow)
 	{
-		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UEyeHordeISM>(Name);   // (Claude di Simo) la scatola la diciamo noi: non si conta pezzo per pezzo
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -139,6 +140,8 @@ void AEyeTerraFX::SpawnIn(FPool& Pool, UInstancedStaticMeshComponent* ISM, const
 	FEyeParticle& Q = Pool.Parts[Slot];
 	Q = P;
 	Q.bAlive = true;
+	Pool.Dirty[Slot] = 1;
+	if (Pool.Sent.IsValidIndex(Slot)) { Pool.Sent[Slot] = 1; }
 	Q.MaxLife = FMath::Max(0.01f, P.Life);
 	const float Data[4] = { P.Color.R, P.Color.G, P.Color.B, P.Emissive };
 	ISM->SetCustomData(Slot, MakeArrayView(Data, 4), false);
@@ -154,8 +157,11 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		return;
 	}
 	const FTransform Hidden(FQuat::Identity, FVector(0, 0, -100000), FVector::ZeroVector);
+	Pool.Sent.SetNumZeroed(N);
+	FBox Box(ForceInit);
 	for (int32 i = 0; i < N; ++i)
 	{
+		if (!Pool.Dirty[i]) { Pool.Sent[i] = 0; continue; }   // spento e gia' nascosto: non si tocca nemmeno la sua memoria
 		FEyeParticle& P = Pool.Parts[i];
 		if (!P.bAlive)
 		{
@@ -163,6 +169,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 			{
 				Pool.Xf[i] = Hidden;
 				Pool.Dirty[i] = 0;
+				Pool.Sent[i] = 1;
 			}
 			continue;
 		}
@@ -171,10 +178,16 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		{
 			P.bAlive = false;
 			Pool.Xf[i] = Hidden;
+			Pool.Dirty[i] = 0;
+			Pool.Sent[i] = 1;
 			continue;
 		}
 		++OutAlive;
+		// i pezzi fermi per terra si mandano una volta sola (Sent = 2: gia' visto fermo)
+		const bool bRest = (P.Flags & Sleeping) && P.Life >= 2.f;
+		Pool.Sent[i] = !Pool.Dirty[i] || !bRest ? 1 : (Pool.Sent[i] == 1 ? 3 : 0);
 		Pool.Dirty[i] = 1;
+		Box += P.Pos;
 
 		if (P.Flags & Sleeping)
 		{
@@ -183,6 +196,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 			{
 				if (!World->IsSolid(World->ToVoxel(P.Pos - FVector(0, 0, P.Size.Z * 0.5f + 6.f))))
 				{
+					Pool.Sent[i] = 1;
 					P.Flags &= ~Sleeping;
 				}
 			}
@@ -320,7 +334,16 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
 	// alla scheda video vanno solo i pezzi cambiati (prima 7500 si rifacevano da capo a ogni fotogramma)
-	ISM->BatchUpdateInstancesTransforms(0, Pool.Xf, false, false, true);
+	// (Claude di Simo) non era vero: il motore rimanda tutto quello che gli si passa. Ora si passano solo i tratti mossi
+	if (UEyeHordeISM* H = Cast<UEyeHordeISM>(ISM)) { H->LocalBox = Box.IsValid ? Box.ExpandBy(2500.f) : FBox(FVector(-100.f), FVector(100.f)); }
+	for (int32 i = 0; i < N;)
+	{
+		if (!Pool.Sent[i]) { ++i; continue; }
+		int32 To = i + 1;
+		for (int32 Gap = 0, j = To; j < N && Gap < 6; ++j) { if (Pool.Sent[j]) { To = j + 1; Gap = 0; } else { ++Gap; } }
+		ISM->BatchUpdateInstancesTransforms(i, TArrayView<const FTransform>(Pool.Xf.GetData() + i, To - i), false, false, true);
+		i = To;
+	}
 	Pool.bCustomDirty = false;
 }
 
@@ -359,10 +382,15 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		}
 		AshISM->MarkRenderStateDirty();
 	}
-	TArray<FTransform> X;
+	static TArray<FTransform> X;
 	X.SetNum(MaxAsh);
 	const int32 Live = FMath::Clamp(FMath::RoundToInt(MaxAsh * FMath::Min(AshDensity, 1.f)), 0, MaxAsh);
-	for (int32 i = 0; i < MaxAsh; ++i)
+	// (Claude di Simo) dove cade poca cenere i posti spenti non si calcolano e non si mandano
+	const int32 Todo = FMath::Max(Live, AshShown);
+	AshShown = Live;
+	if (UEyeHordeISM* H = Cast<UEyeHordeISM>(AshISM)) { H->LocalBox = FBox(AshCenter - FVector(2600.f, 2600.f, 1200.f), AshCenter + FVector(2600.f, 2600.f, 2000.f)); }
+	if (Todo == 0) { return; }
+	for (int32 i = 0; i < Todo; ++i)
 	{
 		FVector& P = AshPos[i];
 		const float Ph = i * 0.37f + Time * 1.1f;
@@ -375,7 +403,7 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) * AshSize : 0.f;
 		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
 	}
-	AshISM->BatchUpdateInstancesTransforms(0, X, false, false, true);
+	AshISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(X.GetData(), Todo), false, false, true);
 }
 
 void AEyeTerraFX::UpdateLights(float Dt)

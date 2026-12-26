@@ -172,14 +172,16 @@ namespace
 		}
 	}
 	/** Disegna l'icona K nel quadrato (X, Y, S), con l'ombra scura sotto. */
-	void DrawIco(AHUD* H, EIco K, float X, float Y, float S, const FLinearColor& C)
+	void DrawIco(UCanvas* Cv, EIco K, float X, float Y, float S, const FLinearColor& C)
 	{
 		const int32 N = FMath::Clamp(FMath::RoundToInt(S), 8, 64);
 		const float Px = S / N;
-		for (int32 Pass = 0; Pass < 2; ++Pass)
+		// (Claude di Simo) la forma si calcola una volta per grandezza (prima a ogni fotogramma, punto per punto) e si disegna in un colpo solo
+		static TMap<int32, TArray<FIntVector4>> Shapes;   // colonna, riga, larghezza, altezza
+		TArray<FIntVector4>* Shape = Shapes.Find((int32)K * 100 + N);
+		if (!Shape)
 		{
-			const FLinearColor Col = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.65f * C.A) : C;
-			const float Off = Pass == 0 ? FMath::Max(1.f, S * 0.07f) : 0.f;
+			Shape = &Shapes.Add((int32)K * 100 + N);
 			for (int32 R = 0; R < N; ++R)
 			{
 				int32 Start = -1;
@@ -187,10 +189,35 @@ namespace
 				{
 					const bool bIn = Cc < N && IcoInside(K, (Cc + 0.5f) / N, (R + 0.5f) / N);
 					if (bIn && Start < 0) { Start = Cc; }
-					else if (!bIn && Start >= 0) { H->DrawRect(Col, X + Off + Start * Px, Y + Off + R * Px, (Cc - Start) * Px, Px + 0.35f); Start = -1; }
+					else if (!bIn && Start >= 0)
+					{
+						FIntVector4* Up = Shape->FindByPredicate([&](const FIntVector4& Q) { return Q.X == Start && Q.Z == Cc - Start && Q.Y + Q.W == R; });
+						if (Up) { ++Up->W; } else { Shape->Add(FIntVector4(Start, R, Cc - Start, 1)); }
+						Start = -1;
+					}
 				}
 			}
 		}
+		if (Shape->IsEmpty() || !Cv) { return; }
+		TArray<FCanvasUVTri> Tris;
+		Tris.Reserve(Shape->Num() * 4);
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FLinearColor Col = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.65f * C.A) : C;
+			const float Off = Pass == 0 ? FMath::Max(1.f, S * 0.07f) : 0.f;
+			for (const FIntVector4& Q : *Shape)
+			{
+				const FVector2D A(X + Off + Q.X * Px, Y + Off + Q.Y * Px), B = A + FVector2D(Q.Z * Px, Q.W * Px);
+				FCanvasUVTri T;
+				T.V0_Color = T.V1_Color = T.V2_Color = Col;
+				T.V0_UV = T.V1_UV = T.V2_UV = FVector2D::ZeroVector;
+				T.V0_Pos = A; T.V1_Pos = FVector2D(B.X, A.Y); T.V2_Pos = B; Tris.Add(T);
+				T.V1_Pos = B; T.V2_Pos = FVector2D(A.X, B.Y); Tris.Add(T);
+			}
+		}
+		FCanvasTriangleItem Item(Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		Cv->DrawItem(Item);
 	}
 }
 
@@ -1064,13 +1091,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const FString Clock = FString::Printf(TEXT("%s  %s"), *Sky->GetClock(), Sky->GetHourName());
 		const float CW = TextWidth(Clock, 0.6f * U);
 		Text(Clock, SW - 30.f * U - CW, 22.f * U, CBone, 0.6f * U);
-		DrawIco(this, EIco::Clock, SW - 30.f * U - CW - 34.f * U, 24.f * U, 26.f * U, CBone);
+		DrawIco(Canvas, EIco::Clock, SW - 30.f * U - CW - 34.f * U, 24.f * U, 26.f * U, CBone);
 	}
 	{
 		const FString Sc = FString::Printf(TEXT("%d"), P->GetScore());
 		const float ScW = TextWidth(Sc, 0.6f * U);
 		Text(Sc, SW - 30.f * U - ScW, 58.f * U, CGold, 0.6f * U);
-		DrawIco(this, EIco::Star, SW - 30.f * U - ScW - 34.f * U, 60.f * U, 26.f * U, CGold);
+		DrawIco(Canvas, EIco::Star, SW - 30.f * U - ScW - 34.f * U, 60.f * U, 26.f * U, CGold);
 	}
 
 	// L'obiettivo del ragno (in alto a sinistra)
@@ -1097,7 +1124,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const float W = FMath::Max(260.f * U, TextWidth(Obj, 0.6f * U) + 30.f * U);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, 62.f * U);
 		DrawRect(CSpiderRed, X, Y, 4.f * U, 62.f * U);
-		DrawIco(this, EIco::Target, X + 14.f * U, Y + 6.f * U, 20.f * U, CSpiderRed);
+		DrawIco(Canvas, EIco::Target, X + 14.f * U, Y + 6.f * U, 20.f * U, CSpiderRed);
 		Text(TEXT("OBIETTIVO"), X + 42.f * U, Y + 6.f * U, CSpiderRed, 0.5f * U);
 		Text(Obj, X + 14.f * U, Y + 28.f * U, CBone, 0.6f * U);
 	}
@@ -1188,7 +1215,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			float RX = X;
 			auto Item = [&](EIco Ico, const FLinearColor& IC, const FString& S)
 			{
-				DrawIco(this, Ico, RX, RY, IS, IC);
+				DrawIco(Canvas, Ico, RX, RY, IS, IC);
 				RX += IS + 6.f * U;
 				Text(S, RX, RY + 1.f * U, CBone, TS);
 				RX += TextWidth(S, TS) + 22.f * U;
@@ -1204,11 +1231,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const FLinearColor HC = HP < 0.35f ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(0.95f, 0.3f, 0.3f);
 			const float Beat = HP < 0.35f ? 1.f + 0.12f * FMath::Abs(FMath::Sin(T * 5.f)) : 1.f;
 			const float HY = Low - 165.f * U, HS = 36.f * U * Beat;
-			DrawIco(this, EIco::Heart, X + 18.f * U - HS * 0.5f, HY + 18.f * U - HS * 0.5f, HS, HC);
+			DrawIco(Canvas, EIco::Heart, X + 18.f * U - HS * 0.5f, HY + 18.f * U - HS * 0.5f, HS, HC);
 			Text(FString::Printf(TEXT("%d"), FMath::CeilToInt(P->GetHealth())), X + 46.f * U, HY - 2.f * U, HP < 0.35f ? HC : CBone, 1.f * U);
 			if (P->HasUpgrade(EyeItems::R_Armor))
 			{
-				DrawIco(this, EIco::Shield, X + 130.f * U, HY + 8.f * U, 22.f * U, CDim);
+				DrawIco(Canvas, EIco::Shield, X + 130.f * U, HY + 8.f * U, 22.f * U, CDim);
 				Text(TEXT("CORAZZA"), X + 158.f * U, HY + 9.f * U, CDim, 0.45f * U);
 			}
 			const float BY = Low - 118.f * U, BH = 11.f * U;
@@ -1249,13 +1276,13 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float ResW = TextWidth(Res, 0.8f * U), AmW = TextWidth(Am, 1.8f * U);
 			Text(Res, RX - ResW, SH - 112.f * U, CDim, 0.8f * U);
 			Text(Am, RX - ResW - 10.f * U - AmW, SH - 140.f * U, G.Ammo == 0 ? CBlood : CBone, 1.8f * U);
-			DrawIco(this, EIco::Ammo, RX - ResW - 10.f * U - AmW - 40.f * U, SH - 128.f * U, 34.f * U, G.Ammo == 0 ? CBlood : FLinearColor(0.95f, 0.75f, 0.35f));
+			DrawIco(Canvas, EIco::Ammo, RX - ResW - 10.f * U - AmW - 40.f * U, SH - 128.f * U, 34.f * U, G.Ammo == 0 ? CBlood : FLinearColor(0.95f, 0.75f, 0.35f));
 		}
 		{
 			const FString Gr = FString::Printf(TEXT("x%d"), P->GetGrenades());
 			const float GrW = TextWidth(Gr, 0.6f * U);
 			Text(Gr, RX - GrW, SH - 64.f * U, P->GetGrenades() > 0 ? CBone : CDim, 0.6f * U);
-			DrawIco(this, EIco::Grenade, RX - GrW - 32.f * U, SH - 64.f * U, 26.f * U, FLinearColor(0.55f, 0.7f, 0.4f));
+			DrawIco(Canvas, EIco::Grenade, RX - GrW - 32.f * U, SH - 64.f * U, 26.f * U, FLinearColor(0.55f, 0.7f, 0.4f));
 		}
 		if (P->IsReloading() && !bMenu && !P->IsWheelOpen() && !P->IsPowerWheelOpen())
 		{
@@ -1298,7 +1325,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			{
 				const float En = P->GetPowerEnergy(), Fl = P->GetEnergyFlash();
 				const float BY = YTop - 32.f * U, BX = PX + 30.f * U, BW = PW - 90.f * U;
-				DrawIco(this, EIco::Bolt, PX, BY - 7.f * U, 22.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : FLinearColor(1.f, 0.85f, 0.3f));
+				DrawIco(Canvas, EIco::Bolt, PX, BY - 7.f * U, 22.f * U, Fl > 0.f ? FLinearColor(1.f, 0.3f, 0.3f) : FLinearColor(1.f, 0.85f, 0.3f));
 				DrawRect(FLinearColor(0, 0, 0, 0.55f), BX, BY, BW, 9.f * U);
 				DrawRect(FMath::Lerp(FLinearColor(CC.R, CC.G, CC.B, 0.95f), FLinearColor(1.f, 0.1f, 0.1f, 1.f), Fl), BX, BY, BW * En / 100.f, 9.f * U);
 				const float CostX = BX + BW * FMath::Clamp(P->CastCost(Cur) / 100.f, 0.f, 1.f);
@@ -1487,8 +1514,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			DrawRect(ShC, BX, Y1, BW * FMath::Clamp(Sh / 100.f, 0.f, 1.f), 12.f * U);
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), BX, Y2, BW, 12.f * U);
 			DrawRect(HuC, BX, Y2, BW * FMath::Clamp(Hu / 100.f, 0.f, 1.f), 12.f * U);
-			DrawIco(this, EIco::Shield, BX - 30.f * U, Y1 - 5.f * U, 21.f * U, ShC);
-			DrawIco(this, EIco::Hull, BX - 30.f * U, Y2 - 5.f * U, 21.f * U, HuC);
+			DrawIco(Canvas, EIco::Shield, BX - 30.f * U, Y1 - 5.f * U, 21.f * U, ShC);
+			DrawIco(Canvas, EIco::Hull, BX - 30.f * U, Y2 - 5.f * U, 21.f * U, HuC);
 			Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Sh)), BX + BW + 10.f * U, Y1 - 6.f * U, ShC, 0.5f * U);
 			Text(FString::Printf(TEXT("%d"), FMath::RoundToInt(Hu)), BX + BW + 10.f * U, Y2 - 6.f * U, HuC, 0.5f * U);
 		}
@@ -1529,7 +1556,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, BY, BW, 12.f * U);
 		DrawRect(SB->GetEnergy() >= 30.f ? EC : CBlood, BX, BY, BW * SB->GetEnergy() / 100.f, 12.f * U);
 		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.6f), BX + BW * 0.3f, BY - 3.f * U, 2.f * U, 18.f * U);   // il segno del salto (30)
-		DrawIco(this, EIco::Bolt, BX - 30.f * U, BY - 5.f * U, 21.f * U, EC);   // (Claude di Simo) l'energia stellare: il fulmine e il numero
+		DrawIco(Canvas, EIco::Bolt, BX - 30.f * U, BY - 5.f * U, 21.f * U, EC);   // (Claude di Simo) l'energia stellare: il fulmine e il numero
 		Text(FString::Printf(TEXT("%d"), FMath::FloorToInt(SB->GetEnergy())), BX + BW + 10.f * U, BY - 6.f * U, EC, 0.5f * U);
 		// (Claude di Simo) le vele sono alla luce?
 		if (!SB->IsWarping() && SB->GetEnergy() < 99.5f)

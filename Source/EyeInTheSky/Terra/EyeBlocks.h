@@ -67,7 +67,7 @@ public:
 	TMap<FIntVector, FCell> Original;
 	TMap<FIntVector, uint64> OriginalLeft;
 	void Remember() { Original = Cells; OriginalLeft = Left; StartCells = Cells.Num(); }
-	void Restore() { if (Original.Num()) { Cells = Original; Left = OriginalLeft; Worn.Reset(); Rebuild(); } }
+	void Restore() { if (Original.Num()) { Cells = Original; Left = OriginalLeft; Worn.Reset(); BuildLater(); } }
 	/** Schiarisce i colori (Color * Mul, almeno Floor): le navi scure in cielo, viste da sotto, erano sagome nere. */
 	void Brighten(float Mul, float Floor, float GlowFloor = 0.f);
 	/** Quanto ne resta, 0..1. */

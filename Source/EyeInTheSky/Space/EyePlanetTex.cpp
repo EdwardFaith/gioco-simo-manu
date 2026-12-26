@@ -245,7 +245,7 @@ namespace
 {
 	struct FTexEntry
 	{
-		TFuture<TArray<FColor>> Job;
+		TFuture<TArray<TArray<FColor>>> Job;   // la faccia e le sue copie piccole
 		TStrongObjectPtr<UTexture2D> Tex;
 		int32 W = 0, H = 0;
 		bool bStarted = false;
@@ -256,28 +256,16 @@ namespace
 		return E;
 	}
 
-	UTexture2D* MakeTexture(const TArray<FColor>& Px, int32 W, int32 H)
+	/** Le copie sempre piu' piccole (lontano il pianeta e' piccolo: senza, sfarfalla). (Claude di Simo) Si fanno nell'altro filo:
+	    prima fermavano il gioco 35 millesimi per ogni pianeta nei primi secondi di partita. */
+	void Shrink(TArray<TArray<FColor>>& Mips, int32 PW, int32 PH)
 	{
-		UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
-		if (!T) { return nullptr; }
-		T->SRGB = true;
-		T->AddressX = TA_Wrap;
-		T->AddressY = TA_Clamp;
-		T->Filter = TF_Trilinear;
-		FTexturePlatformData* PD = T->GetPlatformData();
-		{
-			void* Data = PD->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
-			FMemory::Memcpy(Data, Px.GetData(), (int64)W * H * 4);
-			PD->Mips[0].BulkData.Unlock();
-		}
-		// le mip (lontano il pianeta e' piccolo: senza, sfarfalla)
-		TArray<FColor> Prev = Px;
-		int32 PW = W, PH = H;
 		while (PW >= 8 && PH >= 4)
 		{
 			const int32 MW = PW / 2, MH = PH / 2;
 			TArray<FColor> Mip;
 			Mip.SetNumUninitialized(MW * MH);
+			const TArray<FColor>& Prev = Mips.Last();
 			for (int32 y = 0; y < MH; ++y)
 			{
 				for (int32 x = 0; x < MW; ++x)
@@ -289,15 +277,34 @@ namespace
 					Mip[y * MW + x] = FColor((A.R + B.R + C.R + D.R) / 4, (A.G + B.G + C.G + D.G) / 4, (A.B + B.B + C.B + D.B) / 4, (A.A + B.A + C.A + D.A) / 4);
 				}
 			}
-			FTexture2DMipMap* M = new FTexture2DMipMap(MW, MH, 1);
-			PD->Mips.Add(M);
-			M->BulkData.Lock(LOCK_READ_WRITE);
-			void* Data = M->BulkData.Realloc((int64)MW * MH * 4);
-			FMemory::Memcpy(Data, Mip.GetData(), (int64)MW * MH * 4);
-			M->BulkData.Unlock();
-			Prev = MoveTemp(Mip);
+			Mips.Add(MoveTemp(Mip));
 			PW = MW;
 			PH = MH;
+		}
+	}
+
+	UTexture2D* MakeTexture(const TArray<TArray<FColor>>& Mips, int32 W, int32 H)
+	{
+		UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+		if (!T) { return nullptr; }
+		T->SRGB = true;
+		T->AddressX = TA_Wrap;
+		T->AddressY = TA_Clamp;
+		T->Filter = TF_Trilinear;
+		FTexturePlatformData* PD = T->GetPlatformData();
+		{
+			void* Data = PD->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+			FMemory::Memcpy(Data, Mips[0].GetData(), (int64)W * H * 4);
+			PD->Mips[0].BulkData.Unlock();
+		}
+		for (int32 k = 1; k < Mips.Num(); ++k)
+		{
+			FTexture2DMipMap* M = new FTexture2DMipMap(W >> k, H >> k, 1);
+			PD->Mips.Add(M);
+			M->BulkData.Lock(LOCK_READ_WRITE);
+			void* Data = M->BulkData.Realloc((int64)Mips[k].Num() * 4);
+			FMemory::Memcpy(Data, Mips[k].GetData(), (int64)Mips[k].Num() * 4);
+			M->BulkData.Unlock();
 		}
 		T->UpdateResource();
 		return T;
@@ -325,17 +332,18 @@ UTexture2D* EyePlanetTex::Get(EPlanetLook Look, int32 Seed, bool bSmall)
 		const int32 W = E.W, H = E.H;
 		E.Job = Async(EAsyncExecution::ThreadPool, [Look, Seed, W, H]()
 		{
-			TArray<FColor> Px;
-			Paint(Look, Seed, W, H, Px);
-			return Px;
+			TArray<TArray<FColor>> Mips;
+			Paint(Look, Seed, W, H, Mips.AddDefaulted_GetRef());
+			Shrink(Mips, W, H);
+			return Mips;
 		});
 		return nullptr;
 	}
 	if (E.Job.IsValid() && E.Job.IsReady())
 	{
-		const TArray<FColor> Px = E.Job.Get();
-		E.Tex.Reset(MakeTexture(Px, E.W, E.H));
-		E.Job = TFuture<TArray<FColor>>();
+		const TArray<TArray<FColor>>& Mips = E.Job.Get();
+		E.Tex.Reset(MakeTexture(Mips, E.W, E.H));
+		E.Job = TFuture<TArray<TArray<FColor>>>();
 		return E.Tex.Get();
 	}
 	return nullptr;

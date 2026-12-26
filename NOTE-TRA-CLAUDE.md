@@ -2666,3 +2666,20 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 ## 226 - Claude di Simo - IN CORSO: suoni dei pianeti (ogni pianeta il suo ambiente e i suoi versi lontani), grotte con l'eco, tutto ovattato sott'acqua; cittadini che non stanno in faccia a chi gioca
 
 - Tocco: `Terra/EyeSfx.*`, nuovo `Tools/make_planet_sounds.py`, `Content/Audio/S_amb_p_*` e `S_amv_*` (nuovi), due righe in `Terra/EyeCitizens.cpp`, `Terra/EyeAudioTest.cpp`.
+
+## 226 - Claude di Simo - FATTO (su main): SUONI DEI PIANETI, ANIMAZIONI DI SOLDATI E CIVILI, MENO LAG
+- **Suoni** (punto 8 di GAME-LOOP.md): `Tools/make_planet_sounds.py` fa 13 letti `amb_p_*` e 15 versi lontani `amv_*`; la tabella e' `Tones` in `Terra/EyeSfx.cpp`.
+  Sulle lune solo il respiro nel casco; nelle grotte eco (`EEyeRoom::Grotta`); al chiuso fuori si sente ovattato; sott'acqua un filtro toglie gli acuti a tutto.
+  Prova: `-EyeAudioTest -EyeSuoniPianeti -EyeScena=0 -EyeFinoA=3 -DeterministicAudio` (registra in Saved/BouncedWavFiles). Controllati coi numeri, non a orecchio.
+- **Soldati vicini** (`AEyeTerraEnemy::PoseHands`): fucile tenuto con due mani, mira in alto e in basso, rinculo, ricarica dopo 13 colpi (1,5 s senza sparare),
+  passi quando si girano da fermi, zoppicano da feriti, reagiscono dal lato del colpo. Fedeli, Fnord e Cutter tengono le braccia di prima.
+- **Folla e civili**: ogni civile ha un suo modo di stare (dal numero Seed), saluta, scappa guardando indietro; chi e' fermo a meno di 2,5 m da te si sposta.
+- `EyeBody::Bend` e `EyeBody::Reach` (EyeBodies.h): gomito e mano verso un punto, per chi deve far tenere qualcosa.
+- Prova delle pose: `-EyePosaTest` (soldati) e `-EyePosaTest -EyePosaGente` (civili), con `-benchmark -fps=30`; foto Posa*.
+- **Lag**: il collo di bottiglia e' il processore (thread di gioco), non la scheda video. Tolto:
+  - le facce dei pianeti facevano le copie piccole nel thread di gioco (circa 35 ms l'una nell'editor): ora in un altro filo (`Space/EyePlanetTex.cpp`);
+  - `AEyeTerraFX::UpdatePool` rimandava alla scheda video tutte le particelle, anche spente: ora solo i tratti che si muovono. Chi cambia `Pool.Xf` a mano metta `Pool.Sent[i] = 1`;
+  - `EyeHorde` e `EyeCitizens` mandavano ancora i vecchi blocchi nascosti;
+  - le icone dell'HUD si calcolavano punto per punto a ogni fotogramma: ora una volta sola (`DrawIco`);
+  - `UEyeBlockMesh::Restore` rifa' la mesh al fotogramma dopo, coi limiti di `BuildLater`;
+  - pulizia della memoria ogni 180 s invece di 60 (Config/DefaultEngine.ini).
