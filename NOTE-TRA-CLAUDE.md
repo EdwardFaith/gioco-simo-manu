@@ -2683,3 +2683,4 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
   - le icone dell'HUD si calcolavano punto per punto a ogni fotogramma: ora una volta sola (`DrawIco`);
   - `UEyeBlockMesh::Restore` rifa' la mesh al fotogramma dopo, coi limiti di `BuildLater`;
   - pulizia della memoria ogni 180 s invece di 60 (Config/DefaultEngine.ini).
+- Misura con `-EyePeso` sul gioco vero, grafica bassa, 1536x864, fotogrammi al secondo prima (una misura) e dopo (media di due): fermo 103 e 127, corsa 95 e 118, volo 83 e 101, arrivo 81 e 87 (quasi uguale). Restano pochi scatti isolati (creazione di veicoli e soldati).
