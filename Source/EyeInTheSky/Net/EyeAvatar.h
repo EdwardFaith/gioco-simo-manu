@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeStyle.h"
+#include "Net/EyeSkinBody.h"
 
 class AActor;
 class USceneComponent;
@@ -43,8 +44,14 @@ struct FEyeAvatarIn
 	FVector LocalVelocity = FVector::ZeroVector;
 	bool bSliding = false;
 	float KickPhase = 1.f, ThrowPhase = 1.f;
+	bool bDual = false;   // (Claude di Manu) i Fedeli con due armi
 	/** (Claude di Manu) in prima persona: a che altezza dai piedi stanno i tuoi occhi (0 = corpo visto da fuori). */
 	float OwnEye = 0.f;
+	/** (Claude di Manu) seduto su un veicolo (AEyeVehicle::RiderSeat): 0 no, 1 aperto, 2 sotto un tetto, 3 in piedi nel portello. */
+	uint8 Seat = 0;
+	float SeatScale = 1.f, LookYaw = 0.f;   // quanto si rimpicciolisce; dove guarda rispetto al veicolo
+	bool bGrip = false;
+	FVector Grip[2] = { FVector::ZeroVector, FVector::ZeroVector };   // le mani sul volante, nel mondo
 };
 
 class EYEINTHESKY_API FEyeAvatar
@@ -56,6 +63,8 @@ public:
 	/** Toglie il corpo (per rifarlo con un'altra fazione). */
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
+	/** Da terra al punto che AEyeVehicle::RiderSeat mette sul sedile. */
+	static float SeatLift(int32 F) { return F == 1 ? 118.f : (F == 2 ? 78.f : 87.f); }
 	bool IsBuilt() const { return Root != nullptr; }
 	/** (Claude di Manu) fatto coi modelli veri: guardando in basso si vede questo corpo. */
 	bool HasModels() const { return Root != nullptr && bMesh; }
@@ -103,6 +112,12 @@ private:
 	/** (Claude di Manu) i pezzi a forme lisce attaccati a J (elmo, zaino, visore, segno, piccone) diventano cubetti da 2,5 cm. */
 	void Cubes(USceneComponent* J);
 
+	/** (Claude di Manu) il corpo unico segue le giunture (dopo ogni posa). */
+	void PoseSkin(bool bOwn, uint8 Lost, float Dt);
+	FEyeSkinBody SkinBody;
+	TArray<UStaticMeshComponent*> OldArms;   // le braccia a pezzi: servono solo all'ombra di chi le indossa
+	float HoldBlend = 0.f;
+
 	AActor* Owner = nullptr;
 	USceneComponent* Root = nullptr;     // ai piedi: si accovaccia, cade
 	USceneComponent* Neck = nullptr;
@@ -122,12 +137,20 @@ private:
 	USceneComponent* Gun[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
 	USceneComponent* Muzzle[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
 	int32 ShownGun = -1;
+	// (Claude di Manu) la seconda arma dei Fedeli, nella mano di luce sinistra
+	USceneComponent* Dual = nullptr;
+	int32 DualOf = -1;
+	bool bLeft = false;
+	float KickL = 0.f;
+	void UpdateDual(bool bWant, float Dt);
 	uint8 ShownLost = 0;
 	bool bShownHidden = false;
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
-	float Kick = 0.f, SwingT = 0.f;
+	float Kick = 0.f, SwingT = 0.f, SwingAgo = 9.f;
+	float FoldK = 1.f;      // ali e zampe raccolte sul sedile
+	int32 SwingStyle = 0;   // (Claude di Manu) i tre colpi di fila (Terra/EyeMotion.h)
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;
 	float Time = 0.f;
 	bool bMesh = false;                        // corpo fatto coi modelli (non coi cubi)

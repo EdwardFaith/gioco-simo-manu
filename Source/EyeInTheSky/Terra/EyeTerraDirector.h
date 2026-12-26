@@ -179,6 +179,8 @@ public:
 	virtual void StartPlay() override;
 	/** Chi entra a partita iniziata riceve i blocchi gia' cambiati. */
 	virtual void PostLogin(APlayerController* NewPlayer) override;
+	/** (Claude di Manu) chi esce porta via le sue navi. */
+	virtual void Logout(AController* Exiting) override;
 };
 
 /** Il controllore: morte e ciclo, la nave, i comandi di prova. */
@@ -215,7 +217,8 @@ public:
 	UFUNCTION(Client, Unreliable) void Client_Horde(const TArray<uint8>& Data);
 	UFUNCTION(Server, Unreliable) void Server_Boom(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) Un pezzo dell'editor della nave-casa (messo o tolto, con lo stile). */
-	UFUNCTION(Server, Reliable) void Server_ShipEdit(FEyeNetShipEdit E);
+	UFUNCTION(Server, Reliable) void Server_ShipHit(int32 ShipOwner, float Amount, FVector_NetQuantize Local);
+	UFUNCTION(Client, Reliable) void Client_ShipHit(float Amount, FVector_NetQuantize Local);
 	/** (Claude di Simo) I MODELLI DELLA NAVE: chi e'entrato ha scelto un modello salvato (6-7-8 nell'editor), chi ospita lo monta. */
 	UFUNCTION(Server, Reliable) void Server_ShipLayout(const TArray<FEyeNetShipEdit>& InPieces);
 	/** Un'uccisione fatta da te (calcolata da chi comanda i nemici). */

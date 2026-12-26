@@ -78,7 +78,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 			P.bFalling = false;
 			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Fireball(At, 350.f); FX->Smoke(At, 4, 300.f, FLinearColor(0.15f, 0.14f, 0.13f), 4.f, 50.f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("explosion_near"), At, 0.8f, 1.1f, 15000.f); }
-			if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this); WW && !EyeNet::IsClient(this)) { WW->Detonate(At, 250.f, 60.f, this); }
+			if (AEyeVoxelWorld* WW = AEyeVoxelWorld::Get(this); WW && IsMine()) { WW->Detonate(At, 250.f, 60.f, this); }
 			C->DestroyComponent();
 			LookParts[P.Comp] = nullptr;
 		}
@@ -102,7 +102,11 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	// la navetta c'e' solo se la tua nave personale e' a bordo
 	if (LookShuttle)
 	{
-		const bool bOut = AEyeWingShip::Mine(this) != nullptr;   // la tua navetta e' fuori
+		bool bOut = IsMine() && AEyeWingShip::Mine(this) != nullptr;   // la tua navetta e' fuori
+		if (!IsMine())   // (Claude di Manu) quella di un altro
+		{
+			if (const AEyeNetState* NS = AEyeNetState::Get(this)) { for (const FEyeNetWing& E : NS->Wings) { bOut |= E.Owner == NetOwner && E.bOut; } }
+		}
 		if (LookShuttle->IsVisible() == bOut) { LookShuttle->SetVisibility(!bOut, true); RefreshWalkSolids(); }
 	}
 	// si rifa' tutto quando cambia la fazione, quando la nave e' finita o si e' posata altrove
@@ -141,6 +145,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		C->RegisterComponent();
 		AddInstanceComponent(C);
 		FLookPart& I = LookInfo.AddDefaulted_GetRef();
+		C->bForceMipStreaming = true;   // (Claude di Manu) le texture dei modelli grandi sempre intere
 		I.Comp = LookParts.Add(C);
 		I.Box = SM->GetBoundingBox();
 		I.Shape = Name.EndsWith(TEXT("Anello")) ? 1 : 0;
@@ -197,6 +202,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		// il centro della navetta (6, 4 dei suoi blocchi) sul centro dell'hangar, il fondo sul pavimento (z 2)
 		M->SetRelativeLocationAndRotation(ShipLocal(FVector(18.f, 10.f, 2.f)) - Q.RotateVector(FVector(6.f, 4.f, 0.f) * EyeTerra::VoxelSize), Q);
 		FLookPart& I = LookInfo.AddDefaulted_GetRef();
+		M->bForceMipStreaming = true;
 		I.Comp = LookParts.Add(M);
 		I.Box = FBox(FVector(0.f, 0.f, 0.f), FVector(12.f, 8.f, 6.f) * EyeTerra::VoxelSize);
 		I.MaxHP = I.HP = 300.f;

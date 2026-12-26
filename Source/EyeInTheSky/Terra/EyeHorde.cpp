@@ -1564,6 +1564,7 @@ void AEyeHorde::KillUnit(int32 I, const FVector& Dir, bool bCount)
 	FUnit& U = Units[I];
 	if (!U.bAlive) { return; }
 	U.bAlive = false;
+	U.bLaid = false; U.Torn = 0.f;
 	U.DeadTime = 0.f;
 	static const bool bTellDead = FParse::Param(FCommandLine::Get(), TEXT("EyeCantiereTest"));
 	if (bTellDead && U.Side == 1)
@@ -1633,8 +1634,18 @@ bool AEyeHorde::RayHit(const UObject* Ctx, const FVector& Start, const FVector& 
 	bool bAny = false;
 	for (const FUnit& U : H->Units)
 	{
-		if (!U.bUsed || !U.bAlive || U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid() || U.Side == IgnoreSide) { continue; }
+		if (!U.bUsed || U.bRealFlag || U.Real.IsValid() || U.RealTank.IsValid() || U.Side == IgnoreSide) { continue; }
 		const bool bTank = U.Kind == EyeHordeKind::Tank;
+		if (!U.bAlive)
+		{
+			// (Claude di Manu) i caduti vicini si colpiscono ancora: il corpo steso
+			if (bTank || !U.bLaid || U.DeadTime < 0.6f || U.DeadTime > CorpseTime - 4.f || U.LaidRoot.GetScale3D().X < 0.3f || FVector::DistSquared(U.Pos, Start) > FMath::Square(5000.f)) { continue; }
+			FVector P1, P2;
+			FMath::SegmentDistToSegmentSafe(Start, Start + Dir * Best, U.LaidRoot.TransformPosition(FVector(0, 0, 14.f)), U.LaidRoot.TransformPosition(FVector(0, 0, U.Side == 1 || U.Side == 2 ? 125.f : 168.f)), P1, P2);
+			const float Al = FVector::Dist(Start, P1);
+			if (FVector::Dist(P1, P2) < 30.f && Al < Best) { Best = Al; OutHit = P1; OutId = U.Id; bAny = true; }
+			continue;
+		}
 		const FVector C = U.Pos + FVector(0, 0, bTank ? 150.f : 105.f - U.Crouch * 35.f);
 		const float Rad = bTank ? 330.f : 42.f;
 		const FVector To = C - Start;
@@ -1728,7 +1739,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 	const int32* I = ById.Find((uint16)Id);
 	if (!I) { return; }
 	FUnit& U = Units[*I];
-	if (!U.bAlive) { return; }
+	if (!U.bAlive) { HitCorpse(U, Point, Got.Dir, Damage); return; }
 	if (U.Real.IsValid())
 	{
 		FPointDamageEvent Ev;
@@ -1739,7 +1750,10 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 		return;
 	}
 	U.HP -= Damage;
-	AddWound(U, Point, Got.Dir, Damage * 0.3f);
+	// (Claude di Manu) si rompono come tutto il resto: saltano i cubetti, e il colpo che uccide porta via un pezzo intero
+	const bool bLast = U.HP <= 0.f && U.Kind != EyeHordeKind::Tank;
+	AddWound(U, Point, Got.Dir, bLast ? FMath::Clamp(Damage * 0.35f, 22.f, 30.f) : Damage * 0.3f, bLast ? 30.f : 0.f);
+	if (U.Kind != EyeHordeKind::Tank) { Chips(U, Point - Got.Dir * 14.f, Got.Dir, bLast ? 14 : 5); }
 	U.Crouch = FMath::Max(U.Crouch, 0.6f);
 	if (U.HP <= 0.f) { KillUnit(*I, Got.Dir.IsNearlyZero() ? U.Pos - Point + FVector(0, 0, 1) : Got.Dir, true); }
 }
@@ -2445,7 +2459,7 @@ void AEyeHorde::SendNet(float Dt)
 		Cursor = (Cursor + 1) % Total;
 		FUnit& U = Units[Cursor];
 		if (!U.bUsed) { continue; }
-		if (!U.bAlive && U.NetAge > 3.f && U.DeadTime > 2.f) { continue; }   // i morti: detto un paio di volte, basta
+		if (!U.bAlive && U.NetAge > 3.f && U.DeadTime > 2.f && U.WoundSend == 0) { continue; }   // i morti: detto un paio di volte, basta
 		const FVector L = U.Pos - O;
 		if (FMath::Abs(L.X) > 260000.f || FMath::Abs(L.Y) > 260000.f || FMath::Abs(L.Z) > 260000.f) { continue; }
 		WU16(U.Id);
@@ -2826,6 +2840,7 @@ void AEyeHorde::Render(float Dt)
 			}
 		}
 		const FTransform Root(Q, Feet, U.bAlive || !U.Fly.Hit ? FVector::OneVector : FVector(EyeImpact::Left(U.Fly.Hit, U.DeadTime)));
+		if (!U.bAlive) { U.LaidRoot = Root; U.LaidRoot.AddToTranslation(O); U.bLaid = true; }
 		if (U.Kind == EyeHordeKind::Tank && bBodies)
 		{
 			for (int32 k = 0; k < CubesPer; ++k) { CubeXf[C0 + k] = Hidden; }

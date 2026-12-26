@@ -322,7 +322,7 @@ namespace
 		for (TActorIterator<AEyeVehicle> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
 		for (TActorIterator<AEyeGiant> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
 		for (TActorIterator<AEyeBeast> It(W); It; ++It) { HideOnGround(*It, bOff && Low(*It)); }
-		for (TActorIterator<AEyeSurvivor> It(W); It; ++It) { if (*It != Me) { HideOnGround(*It, bOff && Low(*It)); } }
+		// (Claude di Manu) gli altri GIOCATORI non si nascondono mai: la loro posizione arriva gia' nel mio spazio (Rebase)
 	}
 }
 
@@ -1422,6 +1422,17 @@ void AEyeTerraSpace::UpdateBalls(float Dt)
 					{
 						if (*It == MyWing || !It->HitsHull(S)) { continue; }
 						It->TakeHit(25.f, S);
+						if (P) { P->MarkHit(false); }
+						bHit = true;
+						break;
+					}
+					// (Claude di Manu) e le NAVI-CASA degli altri in volo
+					TArray<AEyeTerraBase*> Fleet;
+					if (!bHit) { AEyeTerraBase::All(this, Fleet); }
+					for (AEyeTerraBase* O : Fleet)
+					{
+						if (O->IsMine() || !O->IsFlying() || O == AEyeTerraBase::Get(this) || !O->GetShipCells().Contains(AEyeVoxelWorld::ToVoxel(O->FlyLocal(S)))) { continue; }
+						O->HitCopy(S, 200.f);
 						if (P) { P->MarkHit(false); }
 						bHit = true;
 						break;

@@ -75,7 +75,7 @@ FVector AEyeWingShip::LocalToWorld(const FVector& U) const
 	return Pos + Rot.RotateVector((U - CenterLocal()) * VoxelSize);
 }
 
-AEyeWingShip* AEyeWingShip::Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner)
+AEyeWingShip* AEyeWingShip::Spawn(UWorld* World, const FVector& At, float Yaw, bool bInLocal, int32 InOwner, int32 InFac)
 {
 	if (!World) { return nullptr; }
 	FActorSpawnParameters P;
@@ -86,22 +86,24 @@ AEyeWingShip* AEyeWingShip::Spawn(UWorld* World, const FVector& At, float Yaw, b
 	W->OwnerId = InOwner;
 	W->Pos = At;
 	W->Rot = FRotator(0.f, Yaw, 0.f);
+	const AEyeTerraBase* Home = AEyeTerraBase::Mine(World);
+	W->Fac = FMath::Clamp(InFac >= 0 ? InFac : (Home ? Home->GetShipFaction() : 0), 0, 2);   // (Claude di Manu) la fazione del SUO padrone
 	W->BuildMesh();
 	W->ApplyTransform();
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(World)) { W->AddTickPrerequisiteActor(B); }
+	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(World, Fleet); for (AEyeTerraBase* B : Fleet) { W->AddTickPrerequisiteActor(B); } }
 	return W;
 }
 
 void AEyeWingShip::BuildMesh()
 {
 	AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
-	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
-	if (!VW || !B) { return; }
+	if (!VW) { return; }
 	// (Claude di Manu) non piu' la copia della nave-casa: la NAVETTA A CUBETTI della fazione (la stessa dell'hangar)
 	Cells.Reset();
-	AEyeTerraBase::GetShuttleBlocks(Cells, FMath::Clamp(B->GetShipFaction(), 0, 2));
-	Mesh = EyeShuttle::Make(this, Root, FMath::Clamp(B->GetShipFaction(), 0, 2));
+	AEyeTerraBase::GetShuttleBlocks(Cells, Fac);
+	Mesh = EyeShuttle::Make(this, Root, Fac);
 	Mesh->SetRelativeLocation(-CenterLocal() * VoxelSize);
+	{ TArray<UPrimitiveComponent*> Ps; GetComponents<UPrimitiveComponent>(Ps); for (UPrimitiveComponent* P : Ps) { P->bForceMipStreaming = true; } }   // texture sempre intere
 	RefreshHull();
 	// la fiamma dei motori, a poppa
 	Engine = NewObject<UPointLightComponent>(this);
@@ -189,15 +191,18 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 		{
 			W->StartDocking(Me);
 		}
-		else if (!Me->IsRiding() && EyeNet::IsClient(Base) && Base->IsFlying() && Base->IsAboard(Me->GetActorLocation(), Dummy))
+		else if (!Me->IsRiding() && W && Base->IsFlying() && Base->IsAboard(Me->GetActorLocation(), Dummy))
 		{
-			// (Claude di Manu) a bordo della nave-casa in volo: la navetta e' nell'hangar (F per partire); se e' fuori, rientra da sola
-			if (!W) { Me->ShowMessage(TEXT("LA TUA NAVETTA E' NELL'HANGAR: VAI LI' E PREMI F"), 2.5f); }
-			else { W->StartDocking(nullptr); }
+			W->StartDocking(nullptr);   // a bordo della mia nave in volo, con la navetta fuori: rientra da sola
 		}
-		else if (!Me->IsRiding() && !EyeNet::IsClient(Base))
+		else if (!Me->IsRiding() && AEyeTerraBase::Get(Base) != Base && AEyeTerraBase::Get(Base)->IsFlying())
 		{
-			// UNA SOLA NAVE PER GIOCATORE: chi ospita (o gioca da solo) ha la nave-casa, ed e' lei che arriva
+			// (Claude di Manu) ospite a bordo della nave di un altro generale, in volo
+			Me->ShowMessage(TEXT("SEI OSPITE SU QUESTA NAVE: CON F SULLA NAVETTA DELL'HANGAR PARTI, POI CHIAMI LA TUA"), 3.f, true);
+		}
+		else if (!Me->IsRiding() && Base->GetShipStage() >= EyeItems::ShipFlyStage)
+		{
+			// (Claude di Manu) OGNI GENERALE HA LA SUA NAVE-CASA, ed e' lei che arriva
 			Base->CallShip(Me);
 		}
 		else if (!Me->IsRiding())
@@ -251,12 +256,13 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 		}
 		if (!Found)
 		{
-			Found = Spawn(World, E.Pos, E.Yaw, false, E.Owner);
+			Found = Spawn(World, E.Pos, E.Yaw, false, E.Owner, E.Fac);
 			if (!Found) { continue; }
 			Remote.Add(Found);
 		}
+		// (Claude di Manu) l'eta' riparte solo quando arriva un dato nuovo (prima ogni fotogramma: la navetta andava a scatti)
+		if (!FVector(E.Pos).Equals(FVector(Found->NetLast.Pos), 0.1f) || !FVector(E.Vel).Equals(FVector(Found->NetLast.Vel), 1.f)) { Found->NetAge = 0.f; }
 		Found->NetLast = E;
-		Found->NetAge = 0.f;
 	}
 	for (AEyeWingShip* R : Remote)
 	{
@@ -314,7 +320,7 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 			FLinearColor(0.52f,0.85f,1.f), FMath::Clamp(OutputRatio+Pulse,0.f,1.f)));
 	}
 	// (Claude di Simo) LA CABINA DI GUIDA standard al posto del pilota (anche posata: e' il sedile, non blocchi)
-	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f), B ? B->GetShipFaction() : 0); }   // stessa cabina della nave-casa, luci azzurre
+	if (!Cockpit.IsBuilt() && RootComponent) { Cockpit.Build(this, RootComponent, FEyeCockpit::Wing, FLinearColor(0.2f, 0.8f, 1.f), Fac); }   // stessa cabina della nave-casa, luci azzurre
 	Cockpit.SetVisible(bInCab && !(Dock >= 0 && B && B->IsDocked(Dock)));
 	{
 		FVector Floor; FQuat Q;
@@ -339,10 +345,10 @@ FVector AEyeWingShip::GetCockpitEye() const
 
 void AEyeWingShip::TickRemote(float Dt)
 {
-	NetAge += Dt;
+	NetAge = FMath::Min(NetAge + Dt, 0.6f);
 	Dock = NetLast.Dock;
 	bPiloted = NetLast.bPiloted;
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	FVector C; FQuat Q;
 	if (Dock >= 0 && B && B->GetDockTransform(Dock, C, Q))
 	{
@@ -352,10 +358,14 @@ void AEyeWingShip::TickRemote(float Dt)
 	}
 	else
 	{
-		const FVector Target = FVector(NetLast.Pos) + FVector(NetLast.Vel) * (0.05f + NetAge);
-		Pos += FVector(NetLast.Vel) * Dt;
+		// (Claude di Manu) nel MIO spazio: lui puo' essere in orbita e io a terra, o il contrario
+		FVector At = NetLast.Pos; FQuat Turn;
+		AEyeTerraSpace::Rebase(this, NetLast.Space, At, Turn);
+		const FVector NVel = Turn.RotateVector(FVector(NetLast.Vel));
+		const FVector Target = At + NVel * (0.05f + NetAge);
+		Pos += NVel * Dt;
 		Pos = (FVector::Dist(Pos, Target) > 30000.f) ? Target : FMath::VInterpTo(Pos, Target, Dt, 6.f);
-		Rot = FMath::RInterpTo(Rot, FRotator(NetLast.Pitch, NetLast.Yaw, NetLast.Roll), Dt, 6.f);
+		Rot = FQuat::Slerp(Rot.Quaternion(), Turn * FRotator(NetLast.Pitch, NetLast.Yaw, NetLast.Roll).Quaternion(), FMath::Min(1.f, Dt * 8.f)).Rotator();
 	}
 	if (Engine) { Engine->SetIntensity(FMath::Clamp(FVector(NetLast.Vel).Size() / 4500.f, 0.f, 1.f) * 60000.f); }
 	ApplyTransform();
@@ -364,7 +374,7 @@ void AEyeWingShip::TickRemote(float Dt)
 
 void AEyeWingShip::TickLocal(float Dt)
 {
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	GunReady -= Dt;
@@ -914,7 +924,7 @@ void AEyeWingShip::StandUp(AEyeSurvivor* By)
 		Pos = Keep;
 	}
 	// si scende solo vicino a terra, o sulla nave-casa vicina
-	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	const AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	const float Above = Pos.Z - GroundZ(this, Pos);
 	FVector Dest;
 	if (B && B->IsFlying() && FVector::Dist(B->GetShipCenter(), Pos) < 8000.f)
@@ -949,7 +959,7 @@ void AEyeWingShip::StandUp(AEyeSurvivor* By)
 void AEyeWingShip::StartDocking(AEyeSurvivor* By)
 {
 	// (Claude di Manu) non piu' il megazord: la navetta RIENTRA NELL'HANGAR dal portellone piu' vicino (pilota automatico)
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	AEyeSurvivor* Me = By ? By : EyeNet::LocalSurvivor(this);
 	if (!B || B->GetShipStage() < EyeItems::ShipFlyStage)
 	{
@@ -993,7 +1003,7 @@ void AEyeWingShip::LaunchFromHangar(AEyeSurvivor* By)
 
 void AEyeWingShip::UpdateHangar(float Dt, AEyeSurvivor* Me)
 {
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	if (!B || B->GetShipStage() < EyeItems::ShipFlyStage) { HangarPhase = -1; return; }
 	const FVector Inside = B->HangarPoint(FVector(18.f, 10.f, 5.f));
 	const FVector Out = B->HangarPoint(FVector(18.f, 10.f + HangarDir * 24.f, 5.f));
@@ -1035,7 +1045,7 @@ void AEyeWingShip::UpdateHangar(float Dt, AEyeSurvivor* Me)
 void AEyeWingShip::Stow(AEyeSurvivor* Me)
 {
 	// nell'hangar: la navetta torna al suo posto (quella a cubetti della nave-casa), il pilota scende accanto
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	if (AEyeSurvivor* P = Pilot.Get())
 	{
 		bPiloted = false;
@@ -1086,7 +1096,7 @@ bool AEyeWingShip::PushSolid(FVector& Center, float Radius) const
 void AEyeWingShip::Undock(AEyeSurvivor* By)
 {
 	if (Dock < 0) { return; }
-	AEyeTerraBase* B = AEyeTerraBase::Get(this);
+	AEyeTerraBase* B = AEyeTerraBase::Near(this, Pos);
 	const int32 Was = Dock;
 	// prima chi sta fuori: una nave esterna agganciata a questa si stacca anche lei
 	if (Was < 2)
@@ -1135,6 +1145,9 @@ void AEyeWingShip::SendNet(float Dt, bool bForce)
 	W.bPiloted = bPiloted;
 	W.Dock = (int8)Dock;
 	W.bLanded = bLanded;
+	W.Fac = (uint8)Fac;
+	if (bPiloted || bLanded) { MySpace = bLanded ? -1 : AEyeTerraSpace::FreePlanet(this); }
+	W.Space = (int8)MySpace;
 	W.Hull = (uint8)FMath::Clamp(FMath::RoundToInt(Hull), 0, 100);
 	W.Shield = (uint8)FMath::Clamp(FMath::RoundToInt(Shield), 0, 100);
 	if (!EyeNet::IsClient(this))
@@ -1594,6 +1607,7 @@ void AEyeTerraBase::SyncDocks()
 	{
 		for (TActorIterator<AEyeWingShip> It(GetWorld()); It; ++It)
 		{
+			if (!It->IsLocalShip()) { continue; }   // (Claude di Manu) qui si uniscono solo le mie
 			const int32 D = It->GetDock();
 			if (D >= 0 && D < 4) { Want |= (uint8)(1 << D); }
 		}
@@ -1757,7 +1771,7 @@ FVector AEyeWingShip::FreeSpot(const UObject* Ctx, const AEyeWingShip* Self, con
 		const int32 MyId = EyeNet::LocalPlayerId(Ctx);
 		for (const FEyeNetWing& E : NS->Wings) { if (E.bOut && E.Owner != MyId) { Others.Add(FVector(E.Pos)); } }
 	}
-	if (const AEyeTerraBase* B = AEyeTerraBase::Get(Ctx)) { Others.Add(B->GetShipCenter()); }
+	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(Ctx, Fleet); for (const AEyeTerraBase* B : Fleet) { if (B->GetShipStage() > 0) { Others.Add(B->GetShipCenter()); } } }
 	auto Clear = [&Others](const FVector& P, float R) { for (const FVector& O : Others) { if (FVector::Dist2D(O, P) < R) { return false; } } return true; };
 	auto OnGround = [VW, Ctx](FVector P)
 	{

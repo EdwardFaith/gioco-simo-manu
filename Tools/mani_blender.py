@@ -71,6 +71,24 @@ def pezzi(S):
         for x in (-19.0, -12.0): tube(b, SB.SPINA, [V(x, 0, -3.6), V(x - 1.5, 0, -5.6), V(x - 3.4, 0, -6.6)], 0.55, 0.12, 6)
         for s in (-1, 1): ball(b, SB.OCCHIO_V, (-8.0, s * 3.4, 0.6), (1.4, 0.9, 1.2))
     out["Braccio"] = b
+    # ---------------- (Claude di Manu) il braccio dal gomito (x 0) alla spalla (x -30), col gomito tondo: l'avambraccio non finisce nel vuoto
+    m = Pezzo(); n = 16; xs = np.linspace(0.5, -30.0, n); t = np.linspace(0, 1, n); g = 1 + 0.16 * np.sin(np.clip(t * 1.15, 0, 1) * PI)
+    ry = (4.5 + 1.5 * t) * g; rz = (4.0 + 1.9 * t) * g; path = np.stack([xs, np.zeros(n), np.zeros(n)], 1)
+    if S == "N":
+        loft(m, GUANTO, path, np.stack([rz, ry], 1), ref=(0, 0, 1), seg=24, exp=2.1); ball(m, GUANTO, (0, 0, 0), (4.9, 4.8, 4.4), seg=22, ring=14)
+        L.shell(m, PIASTRA_R, V(-17, 0, 0), V(12.5, 6.9, 6.5), (-180, 180), (-89, -8), thick=0.8, trim=SB.FERRO, trim_r=0.35, nu=30, nv=10)
+        L.shell(m, SB.FERRO, V(0, 0, 0), V(5.4, 5.3, 5.0), (-180, 180), (-89, -30), thick=0.8, trim=SB.ACCIAIO, trim_r=0.3, nu=22, nv=7)
+        for x in (-6.4, -7.9, -9.4): cyl(m, SB.GOMMA, (x - 0.6, 0, 0), (x + 0.6, 0, 0), 5.5, 5.5, 26)
+        for s in (-1, 1): tube(m, SB.VENA_R, [V(-9, s * 5.5, 0), V(-16, s * 6.9, 0.6), V(-26, s * 6.9, 0)], 0.32, 0.28, 6)
+    elif S == "O":
+        loft(m, LUCE_M, path, np.stack([rz * 0.86, ry * 0.86], 1), ref=(0, 0, 1), seg=24, exp=2.0); ball(m, LUCE_M, (0, 0, 0), (4.4, 4.4, 4.0), seg=20, ring=12)
+        for x, r in ((-3.5, 4.7), (-13.0, 5.6), (-24.0, 6.0)): cyl(m, FE_ORO, (x - 0.9, 0, 0), (x + 0.9, 0, 0), r, r, 30)
+        tube(m, LUCE_C, [V(-5, 0, -4.2), V(-15, 0.5, -5.2), V(-27, 0, -5.2)], 0.45, 0.4, 6)
+    else:
+        loft(m, SB.CHIT_S, path, np.stack([rz * 0.86, ry * 0.86], 1), ref=(0, 0, 1), seg=20, exp=2.2); ball(m, SB.GIUNTO, (0, 0, 0), (4.7, 4.6, 4.3), seg=20, ring=12)
+        for k in range(5): L.shell(m, SB.CHITINA, V(-26 + k * 5.2, 0, 0.6), V(4.6, 6.6 - k * 0.35, 6.2 - k * 0.35), (-180, 180), (-89, 5), thick=0.5, nu=20, nv=7)
+        for x in (-21.0, -13.0): tube(m, SB.SPINA, [V(x, 0, -5.6), V(x - 1.5, 0, -7.8), V(x - 3.4, 0, -8.8)], 0.6, 0.12, 6)
+    out["Omero"] = m
     # ---------------- il palmo
     p = Pezzo()
     if S == "O":
@@ -148,6 +166,7 @@ def main():
         P = pezzi(S)
         if modo == "fbx":
             for k, p in P.items():
+                if os.environ.get("EYE_PEZZO", k) != k: continue
                 finish(p, 12, 3.0)
                 o = to_object(p, "SM_FP%s_%s" % (S, k)); o.data.materials.append(L.preview_material()); objs.append(o)
             continue

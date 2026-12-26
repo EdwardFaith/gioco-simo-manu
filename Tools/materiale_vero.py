@@ -168,6 +168,30 @@ for (int k = 0; k < 48; ++k)
 }
 Giu = float2(t, B.Caso(c + 5.0));
 return float4(-s * a, 1);"""
+# --- IL CORPO UNICO CON LO SCHELETRO (Net/EyeSkinBody, Tools/corpo_unico.py): M_CorpoVivo. Il corpo si piega: grana, disegni e buchi
+# si leggono nella posa di partenza (la pelle non scivola sopra le texture). Gli assi di quella posa nel mondo, in ogni punto, vengono da
+# come cambiano la posizione di partenza e quella vera fra un pixel e l'altro.
+VIVI = """
+float3 px = ddx(P), py = ddy(P), n = normalize(N), wx = ddx(R), wy = ddy(R), w = normalize(NW);
+float3 a = cross(py, n), b = cross(n, px), c = cross(px, py); float d = dot(px, a);
+float3 X = float3(1, 0, 0), Y = float3(0, 1, 0), Z = float3(0, 0, 1);
+if (abs(d) > 1e-9)
+{
+    X = (wx * a.x + wy * b.x + w * c.x) / d; Y = (wx * a.y + wy * b.y + w * c.y) / d; Z = (wx * a.z + wy * b.z + w * c.z) / d;
+    X = dot(X, X) > 1e-6 ? normalize(X) : float3(1, 0, 0); Y = dot(Y, Y) > 1e-6 ? normalize(Y) : float3(0, 1, 0); Z = dot(Z, Z) > 1e-6 ? normalize(Z) : float3(0, 0, 1);
+}
+AY = Y; AZ = Z; return X;"""
+# dove il corpo e' pieno (posa di partenza): capsule per braccia e gambe, un cilindro schiacciato per il busto. Fuori da qui il buco e' passato.
+PIENO = """
+    float Cap(float3 p, float3 a, float3 b, float r) { float3 q = p - a, d = b - a; return length(q - d * saturate(dot(q, d) / dot(d, d))) - r; }
+    bool Fuori(float3 p)
+    {
+        float2 e = (p.xy - float2(-1.0, 0.0)) / float2(12.5, 18.5); if (dot(e, e) < 1.0 && p.z > 88.0 && p.z < 150.0) { return false; }
+        p.y = abs(p.y);
+        return min(min(Cap(p, float3(-2, 20, 146), float3(-1, 27, 90), 6.0), Cap(p, float3(2, 11, 97), float3(0, 11.5, 50), 8.5)), Cap(p, float3(0, 11.5, 50), float3(0, 12, 6), 6.5)) > 0.0;
+    }
+};
+"""
 # l'interno: cubetti di ferro scuro del colore del pezzo, qualcuno di rame, qualcuno acceso; in fondo piu' buio
 DENTRO = """
 if (Q.w < 0.5) { return C * (1.0 + 0.82 * min(Q.w, 0.0)); }
@@ -199,12 +223,14 @@ def texture(cart):
         eal.save_asset("/Game/Materials/" + n, False)
 
 
-def materiale(rotto=False, scavo=False, mio=False):
-    nome = "M_CorpoScavo" if scavo else (("M_CorpoMioRotto" if rotto else "M_CorpoMio") if mio else ("M_CorpoRotto" if rotto else "M_CorpoVero")); MAT = "/Game/Materials/" + nome
+def materiale(rotto=False, scavo=False, mio=False, vivo=False):
+    nome = "M_CorpoScavo" if scavo else (("M_CorpoMioRotto" if rotto else "M_CorpoMio") if mio else ("M_CorpoRotto" if rotto else "M_CorpoVero"))
+    if vivo: nome = nome.replace("CorpoVero", "CorpoVivo").replace("CorpoRotto", "CorpoVivoRotto").replace("CorpoMio", "CorpoVivoMio")
+    MAT = "/Game/Materials/" + nome
     if eal.does_asset_exist(MAT): m = eal.load_asset(MAT); lib.delete_all_material_expressions(m)
     else: m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(nome, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
     if rotto or scavo: m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    m.set_editor_property("used_with_instanced_static_meshes", True); m.set_editor_property("tangent_space_normal", False)
+    m.set_editor_property("used_with_instanced_static_meshes", not vivo); m.set_editor_property("used_with_skeletal_mesh", vivo); m.set_editor_property("tangent_space_normal", False)
     y = [0]
     def n(cls, **k):
         e = lib.create_material_expression(m, getattr(unreal, "MaterialExpression" + cls), -1400, y[0]); y[0] += 120
@@ -231,6 +257,11 @@ def materiale(rotto=False, scavo=False, mio=False):
         t = n("Transform", transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
         assert lib.connect_material_expressions(n("Constant3Vector", constant=unreal.LinearColor(v[0], v[1], v[2], 0)), "", t, ""); assi[k] = (t, "")
     nl = cus("return float3(dot(N, normalize(AX)), dot(N, normalize(AY)), dot(N, normalize(AZ)));", 3, N=(n("VertexNormalWS"), ""), **assi)
+    if vivo:
+        def dal_vertice(cls): i = n("VertexInterpolator"); assert lib.connect_material_expressions(n(cls), "", i, ""), cls; return i
+        loc = dal_vertice("PreSkinnedPosition"); pn = dal_vertice("PreSkinnedNormal"); rp = n("WorldPosition"); rp.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE_NO_OFFSETS)
+        vi = cus(VIVI, 3, [("AY", 3), ("AZ", 3)], P=(loc, ""), N=(pn, ""), R=(rp, ""), NW=(n("VertexNormalWS"), "")); pr = "return" if lib.connect_material_expressions(vi, "return", cus("return X;", 3, X=(vc, "")), "X") else ""
+        assi = {"AX": (vi, pr), "AY": (vi, "AY"), "AZ": (vi, "AZ")}; nl = cus("return normalize(N);", 3, N=(pn, ""))
     tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in TEX]
     tri = cus(TRI, 3, [("OutHR", 4)], N=(nl, ""), P=(loc, ""), RM=(uv[0], ""), TM=(tx[0], ""), TS=(tx[1], ""), TP=(tx[2], ""))
     hr = (tri, "OutHR")
@@ -258,7 +289,11 @@ def materiale(rotto=False, scavo=False, mio=False):
             u = cus("return P0 >= -0.5 ? float4(I0, I1, I2, I3) : float4(C, A);", 4, P0=ins["P0"], C=(bu["H%d" % i][0], ""), A=(bu["H%d" % i][0], "A"), **ist); bu["H%d" % i] = (u, "")
         for i in (4, 5): bu["H%d" % i] = (cus("return P0 >= -0.5 ? float4(0, 0, 0, 0) : float4(C, A);", 4, P0=ins["P0"], C=(bu["H%d" % i][0], ""), A=(bu["H%d" % i][0], "A")), "")
         bu.update(assi)
-        q = cus(BUCHI, 4, [("Giu", 2)], P=(loc, ""), **bu)
+        bk = BUCHI
+        if vivo:
+            i = bk.index("float3 mid = "); j = bk.index("float3 v = "); bk = bk[:i] + "B.g = 1.5;\n" + bk[j:]
+            bk = bk.replace("    }\n};\n", "    }\n" + PIENO, 1); i = bk.index("    float3 e = abs("); j = bk.index("{ Giu = float2(t, 0); return float4(0, 0, 1, 2); }"); bk = bk[:i] + "    if (B.Fuori(P + d * (t + 0.01))) " + bk[j:]
+        q = cus(bk, 4, [("Giu", 2)], P=(loc, ""), **bu)
         giu = (q, "Giu")
         qn = "return" if lib.connect_material_expressions(q, "return", cus("return X;", 4, X=(vc, "")), "X") else ""
         Q = (q, qn)
@@ -377,6 +412,8 @@ if __name__ == "__main__":
         materiale(True); materiale(scavo=True)
         if not os.environ.get("EYE_CORPI"): strato_vero("M_TerraBody", 0.9)   # EYE_CORPI: solo M_CorpoVero e M_CorpoRotto
     if os.environ.get("EYE_MIO"): materiale(mio=True); materiale(True, mio=True)   # il personaggio dipinto nell'editor
+    if os.environ.get("EYE_VIVO"):   # il corpo unico: 4 materiali (intero, coi buchi, e gli stessi dipinti dall'editor)
+        for a_, b_ in ((0, 0), (1, 0), (0, 1), (1, 1)): materiale(bool(a_), mio=bool(b_), vivo=True)
     if os.environ.get("EYE_SCAVO"): materiale(scavo=True)   # il guscio dei colossi e dei mostri
     if os.environ.get("EYE_SCAFI"): strato_vero("M_VoxelShip", 0.9, 0.35, 0.8)   # gli scafi a cubi delle navi: lamiera grande
     if os.environ.get("EYE_FBX"):

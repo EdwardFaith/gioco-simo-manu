@@ -1630,7 +1630,9 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 	}
 	AEyeSurvivor::Shake(this, Center, Radius / 300.f, Radius * 12.f);
 	// FASE D: un'esplosione addosso alla nave-casa in volo le stacca i blocchi li' (e lo scafo cala)
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
+	TArray<AEyeTerraBase*> Fleet;
+	AEyeTerraBase::All(this, Fleet);   // (Claude di Manu) la mia e quelle degli altri (il danno lo conta il padrone)
+	for (AEyeTerraBase* B : Fleet)
 	{
 		if (B->IsFlying() && FVector::Dist(B->GetShipCenter(), Center) < Radius + 6000.f) { B->BlastShip(Center, Radius * 0.6f); }
 	}
@@ -1641,7 +1643,7 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
 {
 	// (Claude di Manu) i pezzi della nave-casa vicini all'esplosione perdono vita (si staccano e cadono)
-	if (AEyeTerraBase* LookB = AEyeTerraBase::Get(this)) { LookB->BlastLook(Center, Radius, Damage); }
+	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(this, Fleet); for (AEyeTerraBase* LookB : Fleet) { LookB->BlastLook(Center, Radius, Damage); } }
 	if (EyeNet::IsNet(this) && !EyeNet::IsApplying())
 	{
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->OnLocalBoom(Center, Radius); }
@@ -1654,7 +1656,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 	// (Claude di Manu) gli incrociatori del cielo: granate, razzi, colpi dei carri e del gundam li bucano (una volta sola, da chi l'ha fatta)
 	if (!EyeNet::IsApplying()) { if (AEyeSkyWar* Sky = AEyeSkyWar::Get(this)) { Sky->OnExplosion(Center, Radius); } }
 	// (Claude di Simo) la vita invisibile dei pezzi della base (torrette, fari, cancelli...)
-	if (AEyeTerraBase* OB = AEyeTerraBase::Get(this)) { OB->BlastObjects(Center, Radius, Damage); }
+	if (AEyeTerraBase* OB = AEyeTerraBase::Mine(this)) { OB->BlastObjects(Center, Radius, Damage); }
 	const EyeImpact::FNow Boom = EyeImpact::Read(Damage, true);   // (Claude di Simo) che botta e': sbalza tutti lontano dal centro
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{

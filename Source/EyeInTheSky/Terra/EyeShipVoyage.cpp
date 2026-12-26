@@ -13,6 +13,7 @@
 //  - CANNONI DI PRUA: in plancia, LMB spara verso il mirino (anche in prima persona).
 //  - DANNI VOXEL: le cannonate pirata staccano i blocchi della nave in volo.
 #include "Terra/EyeTerraBase.h"
+#include "GameFramework/PlayerState.h"
 #include "EyeHullDamage.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraDirector.h"
@@ -194,7 +195,7 @@ void AEyeTerraBase::UpdateFlightRepair(float Dt)
 		if (EngineKeys.Contains(V)) { ++EngineNow; }
 		ShipDamage = FMath::Max(0, ShipDamage - 1);
 		// lo scafo torna su in proporzione (lo conta chi guida: gli altri lo ricevono dalla rete)
-		if (!bNetFollower) { ShipHull = FMath::Min(100.f, ShipHull + 250.f / FMath::Max(1, ShipCells.Num())); }
+		if (IsMine()) { ShipHull = FMath::Min(100.f, ShipHull + 250.f / FMath::Max(1, ShipCells.Num())); }
 		Last = V;
 		++Placed;
 	}
@@ -611,11 +612,6 @@ void AEyeTerraBase::CallShip(AEyeSurvivor* By)
 		Launch(nullptr);
 		if (!bFlying) { return; }
 	}
-	else
-	{
-		bNetFollower = false;
-		ClaimTime = Time;
-	}
 	Summoner = By;
 	bSummoned = true;
 	bLanding = false;
@@ -989,8 +985,8 @@ void AEyeTerraBase::UpdateMountModels(float Dt)
 	{
 		if (const AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC0->GetPawn())) { MyStyle = 1 + FMath::Clamp((int32)Me->GetFaction(), 0, 2); }
 	}
-	// (Claude di Simo) in rete conta la fazione di chi possiede la nave-casa (chi ospita): tutti la vedono uguale
-	if (const AEyeNetState* NSf = AEyeNetState::Get(this); NSf && NSf->HostFaction >= 0 && GetWorld()->GetNetMode() != NM_Standalone) { MyStyle = 1 + FMath::Clamp((int32)NSf->HostFaction, 0, 2); }
+	// (Claude di Manu) in rete conta la fazione di chi possiede la nave: tutti la vedono uguale
+	if (GetWorld()->GetNetMode() != NM_Standalone) { MyStyle = 1 + GetShipFaction(); }
 	LastAutoStyle = MyStyle;
 	// cosa c'e' da montare (in volo solo i pezzi ancora attaccati)
 	TArray<TPair<FIntVector, uint8>> Mounts;
@@ -1105,20 +1101,6 @@ void AEyeTerraBase::ApplyShipEdit(const FIntVector& L, uint8 T, uint8 Style, boo
 	else { MountStyle.Remove(L); }
 	++ShipEditVer;
 	MountTimer = 0.f;   // i modelli subito
-	const UWorld* Wd = GetWorld();
-	if (Wd && Wd->GetNetMode() == NM_Client)
-	{
-		if (bSend)
-		{
-			if (AEyeTerraController* PC = EyeNet::LocalController(this))
-			{
-				FEyeNetShipEdit E;
-				E.X = (int16)L.X; E.Y = (int16)L.Y; E.Z = (int16)L.Z; E.T = T; E.Style = Style;
-				PC->Server_ShipEdit(E);
-			}
-		}
-		return;
-	}
 	if (T) { ShipExpected.Add(L,T); } else { ShipExpected.Remove(L); }   // arrivato da chi e' entrato: anche il ragno deve saperlo
 	SaveShipDesign();
 }
@@ -1161,7 +1143,7 @@ void AEyeTerraBase::SaveDefaultDesign(AEyeSurvivor* By)
 void AEyeTerraBase::LoadShipDesign()
 {
 	const UWorld* Wd = GetWorld();
-	if (!Wd || Wd->GetNetMode() == NM_Client) { return; }
+	if (!Wd || !IsMine()) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	FString S;
 	// (Claude di Simo) la nave di questa partita; se non c'e' (partita nuova) quella SALVATA come predefinita
@@ -1179,7 +1161,7 @@ void AEyeTerraBase::LoadShipDesign()
 		const FIntVector L(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
 		const uint8 T = (uint8)FCString::Atoi(*P[3]);
 		if (!InEditBox(L) || ShipGap(L.X)) { continue; }   // (Claude di Simo) i pezzi nel tratto tolto (nave piu' corta) non si rimettono
-		W->SetVoxel(ShipToWorld(L.X, L.Y, L.Z), T);
+		{ EyeNet::FApplyScope NoNet; W->ApplyRemoteVoxel(ShipToWorld(L.X, L.Y, L.Z), T); }
 		ShipCustom.Add(L, T);
 		if (T == Pipe || T == Electronics || T == Ember) { MountStyle.Add(L, (uint8)FMath::Clamp(FCString::Atoi(*P[4]), 0, NumMountStyles - 1)); }
 		++N;
@@ -1194,41 +1176,42 @@ void AEyeTerraBase::SyncShipEdits()
 	const UWorld* Wd = GetWorld();
 	AEyeNetState* NS = AEyeNetState::Get(this);
 	if (!Wd || !NS || Wd->GetNetMode() == NM_Standalone) { return; }
-	if (Wd->GetNetMode() != NM_Client)
+	if (IsMine())
 	{
-		// chi ospita: la lista per tutti
-		if (ShipEditSent == ShipEditVer) { return; }
+		// (Claude di Manu) i pezzi della mia nave, per tutti gli altri
+		if (ShipEditSent == ShipEditVer || ShipStage <= 0 || EyeNet::LocalPlayerId(this) < 0) { return; }
 		ShipEditSent = ShipEditVer;
-		NS->ShipEdits.Reset();
+		TArray<FEyeNetShipEdit> L;
 		for (const TPair<FIntVector, uint8>& C : ShipCustom)
 		{
-			if (NS->ShipEdits.Num() >= 6000) { break; }
+			if (L.Num() >= 2000) { break; }   // il massimo per una lista in rete
 			const uint8* St = MountStyle.Find(C.Key);
 			FEyeNetShipEdit E;
 			E.X = (int16)C.Key.X; E.Y = (int16)C.Key.Y; E.Z = (int16)C.Key.Z; E.T = C.Value; E.Style = St ? *St : 0;
-			NS->ShipEdits.Add(E);
+			L.Add(E);
 		}
-		UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: chi ospita manda %d pezzi dell'editor"), NS->ShipEdits.Num());
-		NS->ForceNetUpdate();
+		UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: mando %d pezzi dell'editor della mia nave"), L.Num());
+		if (Wd->GetNetMode() != NM_Client) { NS->SetDesign(EyeNet::LocalPlayerId(this), L); }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_ShipLayout(L); }
 		return;
 	}
-	// chi e' entrato: copia la lista di chi ospita
-	uint32 Sig = NS->ShipEdits.Num();
-	for (const FEyeNetShipEdit& E : NS->ShipEdits) { Sig = HashCombine(Sig, (uint32)(E.X * 73856093) ^ (uint32)(E.Y * 19349663) ^ (uint32)(E.Z * 83492791) ^ (E.T << 8) ^ E.Style); }
+	const FEyeNetShipDesign* D = NS->Designs.FindByPredicate([this](const FEyeNetShipDesign& O) { return O.Owner == NetOwner; });
+	if (!D) { return; }
+	uint32 Sig = D->Pieces.Num() + 1;
+	for (const FEyeNetShipEdit& E : D->Pieces) { Sig = HashCombine(Sig, (uint32)(E.X * 73856093) ^ (uint32)(E.Y * 19349663) ^ (uint32)(E.Z * 83492791) ^ (E.T << 8) ^ E.Style); }
 	if (Sig == NetEditSig) { return; }
 	NetEditSig = Sig;
-	int32 NMounts = 0;
-	for (const FEyeNetShipEdit& E : NS->ShipEdits) { NMounts += (E.T == Pipe || E.T == Electronics || E.T == Ember) ? 1 : 0; }
-	UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: chi entra riceve %d pezzi dell'editor (%d armi e motori)"), NS->ShipEdits.Num(), NMounts);
+	UE_LOG(LogTemp, Log, TEXT("EyeNetEdits: la nave di %d ha %d pezzi dell'editor"), NetOwner, D->Pieces.Num());
 	ShipCustom.Reset();
 	MountStyle.Reset();
-	for (const FEyeNetShipEdit& E : NS->ShipEdits)
+	for (const FEyeNetShipEdit& E : D->Pieces)
 	{
 		const FIntVector L(E.X, E.Y, E.Z);
 		ShipCustom.Add(L, E.T);
 		if (E.T == Pipe || E.T == Electronics || E.T == Ember) { MountStyle.Add(L, E.Style); }
 	}
 	RebuildShipExpected();
+	if (bNetStamped && !bFlying) { StampCopy(true); }
 }
 
 // ----------------------------------------------------------------------
@@ -1255,12 +1238,6 @@ void AEyeTerraBase::SwitchShipSlot(int32 Slot, AEyeSurvivor* By)
 	if (bHave) { FFileHelper::SaveStringToFile(S, *DefaultDesignPath()); }   // e' la nave predefinita, da ora
 	UE_LOG(LogTemp, Display, TEXT("EyeNave: modello %d (%d pezzi%s)"), Slot + 1, L.Num(), bHave ? TEXT("") : TEXT(", vuoto: la nave di base"));
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("build"), 0.7f, 0.9f); }
-	const UWorld* Wd = GetWorld();
-	if (Wd && Wd->GetNetMode() == NM_Client)
-	{
-		if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_ShipLayout(L); }
-		return;
-	}
 	ApplyShipLayout(L);
 }
 
@@ -1314,5 +1291,6 @@ void AEyeTerraBase::ApplyShipLayout(const TArray<FEyeNetShipEdit>& InPieces)
 
 void AEyeTerraController::Server_ShipLayout_Implementation(const TArray<FEyeNetShipEdit>& InPieces)
 {
-	if (AEyeTerraBase* B = AEyeTerraBase::Get(this)) { B->ApplyShipLayout(InPieces); }
+	// (Claude di Manu) i pezzi della SUA nave: il server li passa a tutti
+	if (AEyeNetState* NS = AEyeNetState::Get(this); NS && PlayerState) { NS->SetDesign(PlayerState->GetPlayerId(), InPieces); }
 }

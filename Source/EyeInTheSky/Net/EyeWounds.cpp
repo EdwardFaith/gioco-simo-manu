@@ -36,18 +36,18 @@ void FEyeAvatar::SetHoles(const TArray<uint32>& Holes, const FTransform& Body)
 	// uno si e' richiuso (o sono altri): si torna interi e si rifanno quelli rimasti
 	bool bLess = Holes.Num() < ShownHoles.Num();
 	for (int32 i = 0; !bLess && i < ShownHoles.Num(); ++i) { bLess = (Holes[i] & 0xFFFFFF) != (ShownHoles[i] & 0xFFFFFF); }
-	if (bLess) { for (UStaticMeshComponent* M : Skin) { EyeCarve::Heal(M); } ShownHoles.Reset(); }
+	if (bLess) { SkinBody.Heal(); for (UStaticMeshComponent* M : Skin) { EyeCarve::Heal(M); } ShownHoles.Reset(); }
 	for (int32 i = 0; i < Holes.Num(); ++i)
 	{
 		if (ShownHoles.IsValidIndex(i) && ShownHoles[i] == Holes[i]) { continue; }
 		float R;
 		const FVector At = Body.TransformPosition(UnpackHole(Holes[i], R));
-		int32 N = 0;
+		int32 N = SkinBody.Hit(At, R) ? 1 : 0;
 		UStaticMeshComponent* Near = nullptr;
 		float Best = 90.f;
 		for (UStaticMeshComponent* M : Skin)
 		{
-			if (!M->IsVisible() || !M->GetStaticMesh()) { continue; }
+			if (!M->IsVisible() || M->bHiddenInGame || !M->GetStaticMesh()) { continue; }
 			if (EyeCarve::Hit(M, At, R)) { ++N; continue; }
 			const float D = FMath::Sqrt((float)M->Bounds.GetBox().ComputeSquaredDistanceToPoint(At));
 			if (D < Best && M->GetMaterial(0) && M->GetMaterial(0)->GetName().StartsWith(TEXT("M_Corpo"))) { Best = D; Near = M; }
@@ -124,6 +124,8 @@ void AEyeSurvivor::HolesTest(float Dt)
 			}
 			SetView(BestYaw, 0.f);
 		}
+		// dopo le ferite cammina in tondo: chi ospita fotografa il corpo che si muove
+		if (T > 30.f) { bTestWalk = true; SetView(Yaw + Dt * 70.f, 0.f); }
 		return;
 	}
 	Health = 100.f;
@@ -150,5 +152,11 @@ void AEyeSurvivor::HolesTest(float Dt)
 	if (Step == 8 && T > 1.6f) { FScreenshotRequest::RequestScreenshot(TEXT("Ferite_1"), false, false); Step = 9; T = 0.f; }
 	if (Step == 9 && T > 0.5f && T < 1.2f) { Look(130.f, -30.f); }
 	if (Step == 9 && T > 1.6f) { FScreenshotRequest::RequestScreenshot(TEXT("Ferite_2"), false, false); Step = 10; T = 0.f; }
+	if (Step == 10)
+	{
+		static int32 Shot = 0;
+		if (O->Pose.Holes.Num() == 0 || T > 12.f) { Look(230.f, Shot == 1 ? 170.f : (Shot == 2 ? -170.f : 0.f)); }
+		if (Shot < 5 && T > 18.f + Shot * 1.3f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Ferite_passo%d"), Shot++), false, false); }
+	}
 	if (Step == 10 && T > 26.f) { UE_LOG(LogTemp, Display, TEXT("EyeFerite: FINITO, buchi rimasti all'altro %d"), O->Pose.Holes.Num()); Step = 11; FPlatformMisc::RequestExit(false); }
 }

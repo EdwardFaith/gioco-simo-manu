@@ -8,7 +8,10 @@
 #include "Core/EyeCarve.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTerraFX.h"
+#include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
@@ -17,8 +20,9 @@ namespace
 	constexpr float TankNet = 4.f;   // i carri sono grandi: i loro numeri viaggiano divisi per 4
 }
 
-void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius)
+void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, float Radius, float Cap)
 {
+	const float Most = FMath::Max(Cap, BigHole);
 	if (U.Kind == EyeHordeKind::Tank)
 	{
 		// il carro: buchi larghi nella corazza, dove tocca davvero
@@ -51,7 +55,7 @@ void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, flo
 		U.WoundSend = 3;
 		return;
 	}
-	const float R = FMath::Clamp(U.Side == 1 ? Radius * 1.6f : Radius, U.Side == 1 ? SmallHole * 1.5f : SmallHole, BigHole);   // gli anelli dei Fedeli sono sottili: morsi piu' larghi
+	const float R = FMath::Clamp(U.Side == 1 ? Radius * 1.6f : Radius, U.Side == 1 ? SmallHole * 1.5f : SmallHole, Most);   // gli anelli dei Fedeli sono sottili: morsi piu' larghi
 	// il colpo dato dal raggio sta in mezzo al corpo: si riporta sul lato da cui e' arrivato (i Fedeli sono anelli, piu' larghi)
 	const FVector From = Dir.IsNearlyZero() ? FRotator(0.f, U.Yaw + 180.f, 0.f).Vector() : Dir.GetSafeNormal();   // non si sa da dove: davanti
 	const FVector At = World - From * (U.Side == 1 ? 36.f : (U.Side == 2 ? 34.f : 15.f));
@@ -60,9 +64,55 @@ void AEyeHorde::AddWound(FUnit& U, const FVector& World, const FVector& Dir, flo
 	FEyeWound* Near = nullptr;
 	float Best = 1e9f;
 	for (FEyeWound& W : U.Wounds) { const float D = FVector3f::Dist(W.P, P) - W.R; if (D < Best) { Best = D; Near = &W; } }
-	if (Near && (Best < R * 0.2f || U.Wounds.Num() >= MaxWounds)) { Near->R = FMath::Min(FMath::Pow(FMath::Cube(Near->R) + FMath::Cube(R), 1.f / 3.f), BigHole); }
+	if (Near && (Best < R * 0.2f || U.Wounds.Num() >= MaxWounds)) { Near->R = FMath::Min(FMath::Pow(FMath::Cube(Near->R) + FMath::Cube(R), 1.f / 3.f), FMath::Max(Near->R, Most)); }
 	else { FEyeWound& W = U.Wounds.AddDefaulted_GetRef(); W.P = P; W.R = R; }
 	U.WoundSend = 3;
+}
+
+void AEyeHorde::Chips(const FUnit& U, const FVector& Point, const FVector& Dir, int32 Count) const
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!FX || !PC || !PC->PlayerCameraManager || FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), Point) > 4500.f) { return; }
+	// i colori dell'armatura e, sotto, quelli del corpo; gli operai anche l'arancione del gilet
+	static const FLinearColor Shell[4] = { FLinearColor(0.42f, 0.03f, 0.025f), FLinearColor(0.75f, 0.5f, 0.12f), FLinearColor(0.06f, 0.3f, 0.07f), FLinearColor(0.2f, 0.14f, 0.09f) };
+	const FLinearColor Skin = U.Kind == EyeHordeKind::Worker ? FLinearColor(0.85f, 0.32f, 0.03f) : FLinearColor(0.1f, 0.1f, 0.11f);
+	FX->Debris(Point, Shell[U.Side & 3], Count, Dir * 160.f, 300.f, 6.f);
+	FX->Debris(Point, Skin, Count / 2, Dir * 220.f, 340.f, 4.f);
+}
+
+void AEyeHorde::HitCorpse(FUnit& U, const FVector& Point, const FVector& Dir, float Damage)
+{
+	if (!U.bLaid || U.Kind == EyeHordeKind::Tank) { return; }
+	const FVector L = U.LaidRoot.InverseTransformPosition(Point);
+	const float R = FMath::Clamp(Damage * 0.3f, 13.f, 26.f);
+	U.Torn += Damage;
+	auto Put = [&U](const FVector3f& P, float Rad)
+	{
+		FEyeWound* Near = nullptr;
+		float Best = 1e9f;
+		for (FEyeWound& W : U.Wounds) { const float D = FVector3f::Dist(W.P, P) - W.R; if (D < Best) { Best = D; Near = &W; } }
+		if (Near && (Best < 2.f || U.Wounds.Num() >= MaxWounds)) { Near->R = FMath::Min(FMath::Pow(FMath::Cube(Near->R) + FMath::Cube(Rad), 1.f / 3.f), 31.f); }
+		else { FEyeWound& W = U.Wounds.AddDefaulted_GetRef(); W.P = P; W.R = Rad; }
+	};
+	if (U.Torn < 260.f) { Put(FVector3f(FMath::Clamp((float)L.X, -40.f, 40.f), FMath::Clamp((float)L.Y, -60.f, 60.f), FMath::Clamp((float)L.Z, 5.f, 185.f)), R); }
+	else
+	{
+		// non ne resta quasi niente: sei morsi larghi lungo tutto il corpo
+		U.Wounds.Reset();
+		for (int32 k = 0; k < MaxWounds; ++k) { FEyeWound& W = U.Wounds.AddDefaulted_GetRef(); W.P = FVector3f(0.f, k % 2 ? 9.f : -9.f, (U.Side == 1 || U.Side == 2 ? 40.f : 18.f) + k * (U.Side == 1 || U.Side == 2 ? 26.f : 31.f)); W.R = 31.f; }
+	}
+	U.WoundSend = 3;
+	Chips(U, Point, Dir, 8);
+}
+
+FString AEyeHorde::DebugSay(int32 I) const
+{
+	if (!Units.IsValidIndex(I)) { return TEXT("?"); }
+	const FUnit& U = Units[I];
+	FString S = FString::Printf(TEXT("id %d parte %d vivo %d vita %.0f, buchi %d, da morto %.0f:"), U.Id, U.Side, U.bAlive ? 1 : 0, U.HP, U.Wounds.Num(), U.Torn);
+	for (const FEyeWound& W : U.Wounds) { S += FString::Printf(TEXT(" (%.0f %.0f %.0f r%.0f)"), W.P.X, W.P.Y, W.P.Z, W.R); }
+	return S;
 }
 
 void AEyeHorde::BlastWounds(FUnit& U, const FVector& Center, float F)

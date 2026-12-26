@@ -78,7 +78,27 @@ class EYEINTHESKY_API AEyeTerraBase : public AActor
 
 public:
 	AEyeTerraBase();
+	/** (Claude di Manu) UNA NAVE-CASA PER OGNI GENERALE. In rete su ogni computer ci sono piu' AEyeTerraBase: la MIA (la comanda
+	 *  questo computer, come da soli) e una COPIA per ogni altro giocatore (NetOwner = il suo PlayerId), che segue la rete.
+	 *  Get = la nave che conta adesso: quella di un altro se ci sono sopra, se no la mia. Vedi Terra/EyeShipNet.cpp. */
 	static AEyeTerraBase* Get(const UObject* WorldContext);
+	static AEyeTerraBase* Mine(const UObject* WorldContext);
+	/** La nave-casa di quel giocatore (la mia o la copia); nullptr: qui non c'e' ancora. */
+	static AEyeTerraBase* Of(const UObject* WorldContext, int32 PlayerId);
+	/** La nave-casa piu' vicina a un punto (l'hangar dove rientra una navetta). */
+	static AEyeTerraBase* Near(const UObject* WorldContext, const FVector& At);
+	static void All(const UObject* WorldContext, TArray<AEyeTerraBase*>& Out);
+	bool IsMine() const { return NetOwner < 0; }
+	/** PlayerId del padrone (anche per la mia). */
+	int32 GetShipOwnerId() const;
+	/** La nave di chi entra: posata su una piazzola (Center: il blocco d'aria al centro, appena sopra il pavimento). */
+	void BuildPadShip(const FIntVector& Center);
+	/** Un colpo di questo computer sulla nave di un altro: il buco si vede subito, il danno lo conta lui. */
+	void HitCopy(const FVector& At, float Radius);
+	/** Una nave-casa contro l'altra: spinge fuori la sfera dalla scatola dello scafo. */
+	bool PushHull(FVector& Center, float Radius) const;
+	/** P e' dentro o addosso alla nave posata? */
+	bool InParked(const FVector& P, float Margin) const;
 	virtual void Tick(float DeltaSeconds) override;
 
 	FVector ObjectSize(int32 Blueprint) const;
@@ -301,7 +321,21 @@ public:
 	/** Il posto e' preso (nave agganciata, in aggancio o nave nemica coi rampini)? */
 	bool IsSlotTaken(int32 Slot) const;
 
+	void DebugNetCheck(FString& Out) const;
 private:
+	int32 NetOwner = -1;          // di chi e' la copia (-1: e' la mia)
+	int32 NetFac = 0;
+	bool bNetStamped = false;     // copia posata: i suoi blocchi sono nel mondo di questo computer
+	FQuat NetTurn = FQuat::Identity;   // dallo spazio del padrone al mio (uno in orbita, l'altro no)
+	int32 ShipSpace = -1;         // la mia: in che spazio vola (AEyeTerraSpace::FreePlanet)
+	float NetBeat = 0.f;
+	mutable FBox ParkBox = FBox(ForceInit);
+	mutable FIntVector ParkKey = FIntVector::ZeroValue;
+	mutable int32 ParkN = -1;
+	bool LocalAboard() const;
+	void UpdateFleet(float Dt);
+	void TickCopy(float Dt);
+	void StampCopy(bool bOn);
 	void SyncDocks();
 	void MergeDock(int32 Slot, bool bOn);
 	void RecalcShipBounds();
@@ -473,9 +507,6 @@ private:
 	int32 ShipCamIdx = 0;   // (Claude di Manu) la telecamera di guida: di base la plancia, con la cloche e le mani (V: le altre)
 	float NetSendClock = 0.f;
 	int32 NetLaunchSeq = 0;
-	bool bNetFollower = false;
-	float ClaimTime = -100.f;
-	float NetRetry = 0.f;
 	FIntVector LastLandOff = FIntVector::ZeroValue;
 	void UpdateShipVisual(float Dt);
 	/** (Claude di Simo) la cabina di guida standard al posto del pilota (EyeCockpit). */
@@ -484,9 +515,6 @@ private:
 	/** Porta con la nave chi ci cammina dentro (il giocatore di questo computer). */
 	void CarryAboard(const FVector& OldOffset, const FQuat& OldQuat, float OldYaw);
 	void LaunchCells();
-	/** RETE, chi entra: la nave-casa di chi ospita sta sul tetto della SUA base (base 0 della sua fazione):
-	 *  qui si segna il cantiere uguale al suo (i blocchi arrivano dalla rete), cosi' quando decolla si vede. */
-	void SetupFollowerShip();
 	void SendNetShip(float Dt, bool bForce);
 
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.7f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));

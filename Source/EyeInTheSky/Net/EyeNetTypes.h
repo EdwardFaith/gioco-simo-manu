@@ -68,6 +68,14 @@ struct FEyeNetPose
 	UPROPERTY() TArray<uint32> Holes;
 	/** Il veicolo che guida (nessuno: a piedi). */
 	UPROPERTY() TObjectPtr<AActor> Vehicle = nullptr;
+	/** (Claude di Manu) con OnShip: di chi e' la nave-casa su cui sta (PlayerId). */
+	UPROPERTY() int32 ShipOwner = -1;
+	/** (Claude di Manu) in che spazio sono le sue coordinate: -1 il mondo a blocchi, altrimenti la sfera di quel pianeta (AEyeTerraSpace::Rebase). */
+	UPROPERTY() int8 Space = -1;
+	/** (Claude di Manu) la mossa di fazione in corso (0..15: GetFactionMove, 4 rampino, 5 tuffo, 6 salto dello schianto) e 16 = due armi. */
+	UPROPERTY() uint8 Move = 0;
+	/** Dove e' attaccato il rampino. */
+	UPROPERTY() FVector_NetQuantize Hook = FVector::ZeroVector;
 };
 
 namespace EyePoseFlags
@@ -179,6 +187,25 @@ struct FEyeNetShip
 	UPROPERTY() int16 Warp = -1;
 	UPROPERTY() float WarpT = -1.f;
 	UPROPERTY() float WarpLen = 2.6f;
+	// (Claude di Manu) UNA NAVE-CASA PER OGNI GENERALE: tutto quello che serve agli altri per averne la copia, posata o in volo
+	/** Quante tappe ha (0: non c'e' ancora). */
+	UPROPERTY() uint8 Stage = 0;
+	UPROPERTY() uint8 Fac = 0;
+	/** Da dove e' decollata (o dove sta posata) e da che parte guarda. Offset si conta da qui. */
+	UPROPERTY() FIntVector Origin = FIntVector::ZeroValue;
+	UPROPERTY() int8 DirX = 1;
+	/** In che spazio vola (come FEyeNetPose::Space). */
+	UPROPERTY() int8 Space = -1;
+};
+
+/** (Claude di Manu) I pezzi messi con l'editor nella nave-casa di un giocatore. */
+USTRUCT()
+struct FEyeNetShipDesign
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Owner = -1;
+	UPROPERTY() TArray<FEyeNetShipEdit> Pieces;
 };
 
 /** La nave personale di un giocatore (ognuno ha la sua): dove vola e se e' agganciata alla nave-casa (MEGAZORD). */
@@ -201,6 +228,9 @@ struct FEyeNetWing
 	UPROPERTY() int8 Dock = -1;
 	/** Posata a terra: i suoi blocchi sono nel mondo (la mesh si nasconde). */
 	UPROPERTY() bool bLanded = false;
+	/** (Claude di Manu) la fazione del padrone (il modello) e in che spazio vola (come FEyeNetPose::Space). */
+	UPROPERTY() uint8 Fac = 0;
+	UPROPERTY() int8 Space = -1;
 	/** (Claude di Simo) scafo e scudo della navetta (0..100). */
 	UPROPERTY() uint8 Hull = 100;
 	UPROPERTY() uint8 Shield = 100;

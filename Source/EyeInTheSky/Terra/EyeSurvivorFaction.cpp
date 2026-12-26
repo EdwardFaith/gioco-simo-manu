@@ -46,6 +46,7 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 	LookFaction = F;
 	for (const TWeakObjectPtr<USceneComponent>& X : FactionExtras) { if (X.IsValid()) { X->DestroyComponent(); } }
 	FactionExtras.Reset();
+	FpArms.Reset();
 	const bool bTech = F == EyeFaction::Eye, bHoly = F == EyeFaction::Faithful, bBug = F == EyeFaction::Fnord;
 	const FLinearColor Glow = EyeFaction::Color(F);
 
@@ -374,7 +375,15 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	};
 	USceneComponent* H = Mk(Parent, nullptr, At, Q.Rotator(), FVector(Scale, bMirror ? -Scale : Scale, Scale));
 	Mk(H, FpMesh(S, TEXT("Palmo")), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
-	Mk(H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(ArmLen, 1.f, 1.f));   // (Manu) corto: intero arrivava fino alla faccia
+	UStaticMesh* Up = ArmLen < 1.f ? FpMesh(S, TEXT("Omero")) : nullptr;   // (in cabina no: la' le mani stanno sui comandi)
+	// attaccate all'arma e non alla mano: la destra e' specchiata, e girare un pezzo dentro uno specchio lo manda storto
+	USceneComponent* Fore = Mk(Up ? Parent : H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(ArmLen, 1.f, 1.f));
+	if (Up)
+	{
+		FFpArm& A = FpArms.AddDefaulted_GetRef();
+		A.Hand = H; A.Fore = Fore; A.bRight = bMirror;
+		A.Upper = Mk(Parent, Up, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
+	}   // (Manu) corto: intero arrivava fino alla faccia
 	for (int32 f = 0; f < 4; ++f)
 	{
 		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
@@ -390,6 +399,40 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	}
 	Mk(H, FpMesh(S, TEXT("Pollice")), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
 	return H;
+}
+
+void AEyeSurvivor::UpdateFpArms()
+{
+	// (Claude di Manu) come nei giochi veri: le braccia vanno dalle mani alle spalle senza tagli. La spalla sta ferma sotto e
+	// di lato alla testa, il gomito in basso e in fuori; avambraccio e braccio si allungano un poco se la mano va lontano.
+	if (!Camera || FpArms.Num() == 0) { return; }
+	const FTransform Cam = Camera->GetComponentTransform();
+	for (const FFpArm& A : FpArms)
+	{
+		USceneComponent* H = A.Hand.Get(); USceneComponent* F = A.Fore.Get(); USceneComponent* U = A.Upper.Get();
+		if (!H || !F || !U || !H->IsVisible()) { continue; }
+		const FTransform HT = H->GetComponentTransform();
+		const float Sc = (float)HT.GetScale3D().GetAbsMax(), Side = A.bRight ? 1.f : -1.f;
+		const FVector Wrist = HT.TransformPosition(FVector(-3.f, 0.f, 0.f));
+		const FVector Shoulder = Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f));
+		const float L1 = 28.f, L2 = 24.f * FMath::Clamp(Sc, 0.6f, 1.f);
+		const FVector To = Wrist - Shoulder;
+		const float D = FMath::Max(1.f, (float)To.Size()), Grow = FMath::Max(1.f, D / ((L1 + L2) * 0.985f));
+		const float a = L1 * Grow, b = L2 * Grow;
+		const FVector X = To / D;
+		const float Along = FMath::Clamp((a * a - b * b + D * D) / (2.f * D), -a, a);
+		FVector Pole = Cam.TransformVectorNoScale(FVector(-0.25f, Side * 0.55f, -1.f));
+		Pole = (Pole - X * FVector::DotProduct(Pole, X)).GetSafeNormal();
+		const FVector Elbow = Shoulder + X * Along + Pole * FMath::Sqrt(FMath::Max(0.f, a * a - Along * Along));
+		// l'avambraccio: +X verso il polso, il dorso (-Z) come quello della mano; lungo da -27 a -3 nel modello
+		const FVector FX = (Wrist - Elbow).GetSafeNormal(), Back = HT.TransformVector(FVector::UpVector).GetSafeNormal();
+		F->SetWorldLocationAndRotation(Elbow + FX * (27.f * b / 24.f), FRotationMatrix::MakeFromXZ(FX, Back).ToQuat());
+		const float Thick = FMath::Max(Sc, 0.8f), Flip = A.bRight ? -1.f : 1.f;
+		F->SetWorldScale3D(FVector(b / 24.f, Flip * Sc, Sc));
+		const FVector UX = (Elbow - Shoulder).GetSafeNormal();
+		U->SetWorldLocationAndRotation(Elbow, FRotationMatrix::MakeFromXZ(UX, -Cam.GetRotation().GetAxisZ()).ToQuat());
+		U->SetWorldScale3D(FVector(a / 28.f, Flip * Thick, Thick) * FVector(1.f, 0.85f, 0.85f));
+	}
 }
 
 void AEyeSurvivor::UpdateCabinHands()
@@ -523,6 +566,7 @@ void AEyeSurvivor::ApplyFpLegs(int32 F)
 		M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		M->SetupAttachment(P); M->SetRelativeLocationAndRotation(At, R); M->RegisterComponent();
 		M->SetCastShadow(true);
+		M->SetVisibility(BodyRoot && BodyRoot->IsVisible(), false);   // (Claude di Manu) col corpo unico questo resta spento: prima il ragno ne aveva due
 		FactionExtras.Add(M);
 		return M;
 	};

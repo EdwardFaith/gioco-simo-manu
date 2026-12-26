@@ -2,6 +2,11 @@
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeSurvivor.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/Character.h"
+#include "Terra/EyeWar.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeLiveFront.h"
 #include "Terra/EyeFrontline.h"
@@ -182,6 +187,10 @@ void AEyeSurvivor::Swing()
 	{
 		return;
 	}
+	// (Claude di Manu) i colpi di fila sono tre diversi; se ti fermi si riparte dal primo
+	const float Now = GetWorld()->GetTimeSeconds();
+	SwingStyle = Now - SwingLast < 1.05f ? (SwingStyle + 1) % 3 : 0;
+	SwingLast = Now; SwingHold = 0.f;
 	SwingTime = 0.42f;
 	if (bThirdShown) { Avatar.Swing(); }
 	bSwingHit = false;
@@ -190,13 +199,29 @@ void AEyeSurvivor::Swing()
 	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
 }
 
+void AEyeSurvivor::SwingImpact(const FVector& At, const FVector& Fwd, const FLinearColor& Chip, bool bFlesh)
+{
+	// (Claude di Manu) il peso del colpo: l'arma si ferma un attimo, la vista sobbalza, saltano sangue, schegge e cubetti
+	SwingHold = SwingStyle == 2 ? 0.085f : 0.055f;
+	Trauma = FMath::Min(1.f, Trauma + (SwingStyle == 2 ? 0.45f : 0.3f));
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
+	{
+		const FVector Way = (Fwd + Camera->GetRightVector() * (SwingStyle == 0 ? -0.7f : (SwingStyle == 1 ? 0.7f : 0.f))).GetSafeNormal();
+		if (bFlesh) { FX->Blood(At, Way + FVector(0, 0, 0.3f), SwingStyle == 2 ? 26 : 15, 520.f); }
+		FX->Debris(At, Chip, SwingStyle == 2 ? 12 : 7, Way * 220.f, 330.f, 5.f);
+		if (!bFlesh || Guns[3].bGlow) { FX->Sparks(At, -Fwd, 16, Guns[3].bGlow ? Guns[3].Tracer : FLinearColor(1.f, 0.62f, 0.25f), 800.f); }
+	}
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(bFlesh ? TEXT("gore") : TEXT("hitmarker"), 0.6f, FMath::FRandRange(0.8f, 1.1f)); }
+}
+
 void AEyeSurvivor::UpdateSwing(float Dt)
 {
 	if (SwingTime <= 0.f)
 	{
 		return;
 	}
-	SwingTime -= Dt;
+	if (SwingHold > 0.f) { SwingHold -= Dt; return; }
+	SwingTime = FMath::Max(0.f, SwingTime - Dt);
 	if (bSwingHit || SwingTime > 0.22f)
 	{
 		return;
@@ -210,28 +235,75 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePick), false, this);
 	EyeImpact::FScope Blow(EyeImpact::HitFor(Guns[3].Arsenal, 3), EyeImpact::ForceFor(Guns[3].Damage, 1), Fwd);   // (Claude di Simo) la lama taglia, il martello sbalza
 	const float Reach = Guns[3].Reach;   // le spade laser e la frusta arrivano piu' lontano
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Fwd * Reach, ECC_Visibility, Q) && Cast<AEyeTerraEnemy>(Hit.GetActor()))
+	// (Claude di Manu) IL COLPO PRENDE TUTTO QUELLO CHE STA NELL'ARCO, anche la folla (operai, soldati, abitanti): prima vedeva solo i
+	// nemici veri e i blocchi. Fino a tre bersagli; la mazzata (il terzo colpo di fila) fa molto piu' male
+	const float Dmg = Guns[3].Damage * (SwingStyle == 2 ? 2.2f : 1.35f);
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	// (di lato, in giu'): anche piu' in basso del mirino, se no ragni e angeli, che sono bassi, si mancano
+	static const float Fan[13] = { 0.f, 7.f, -7.f, 0.f, 15.f, -15.f, 10.f, -10.f, 0.f, 24.f, -24.f, 12.f, -12.f };
+	static const float Low[13] = { 0.f, 0.f, 0.f, 13.f, 0.f, 0.f, 13.f, 13.f, 26.f, 8.f, 8.f, 26.f, 26.f };
+	const float FanK = SwingStyle == 1 ? 1.f : (SwingStyle == 0 ? 0.7f : 0.45f);
+	TArray<const AActor*> Took;
+	TArray<int32> TookId;
+	bool bAnyKill = false;
+	for (int32 k = 0; k < 13 && Took.Num() + TookId.Num() < 3; ++k)
 	{
-		if (Guns[3].Explode > 0.f)
+		const FVector Dir = Fwd.RotateAngleAxis(Low[k], Camera->GetRightVector()).RotateAngleAxis(Fan[k] * FanK, Camera->GetUpVector());
+		FIntVector Vx; FVector Vp, Vn;
+		float Free = Reach;
+		if (W && W->Raycast(Eye, Dir, Reach, Vx, Vp, Vn, Free) == false) { Free = Reach; }
+		const bool bPawn = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Free, ECC_Visibility, Q) && Hit.GetActor();
+		const float Far = bPawn ? Hit.Distance : Free;
+		FVector At = FVector::ZeroVector;
+		int32 Id = -1;
+		if (AEyeHorde::RayHit(this, Eye, Dir, Far < Reach ? Far + 15.f : Reach + 40.f, At, Id, GetFaction()))
 		{
-			if (AEyeVoxelWorld* XW = AEyeVoxelWorld::Get(this)) { XW->Detonate(Hit.ImpactPoint, Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
+			if (TookId.Contains(Id)) { continue; }
+			TookId.Add(Id);
+			if (Guns[3].Explode <= 0.f) { AEyeHorde::HitUnit(this, Id, Dmg, At, this); }
+			SwingImpact(At - Dir * 18.f, Dir, FLinearColor(0.3f, 0.05f, 0.04f), true);
+			continue;
 		}
-		if (Guns[3].bGlow)
+		if (bPawn)
 		{
-			if (AEyeTerraFX* BFX = AEyeTerraFX::Get(this)) { BFX->Sparks(Hit.ImpactPoint, -Fwd, 18, Guns[3].Tracer, 900.f); }
+			AActor* Who = Hit.GetActor();
+			if (Took.Contains(Who) || !(Who->IsA<APawn>() || Who->IsA<ACharacter>() || Cast<AEyeTerraEnemy>(Who))) { continue; }
+			Took.Add(Who);
+			AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who);
+			const bool bWasDead = !E || E->IsDead();
+			FPointDamageEvent Ev(Dmg, Hit, Dir, nullptr);
+			Who->TakeDamage(Dmg, Ev, GetController(), this);
+			bAnyKill |= !bWasDead && E->IsDead();
+			SwingImpact(Hit.ImpactPoint, Dir, FLinearColor(0.3f, 0.05f, 0.04f), E != nullptr);
+			continue;
 		}
-		FPointDamageEvent Ev(Guns[3].Damage, Hit, Fwd, nullptr);
-		AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Hit.GetActor());
-		const bool bWasDead = E->IsDead();
-		E->TakeDamage(Guns[3].Damage, Ev, GetController(), this);
+		if (k > 0) { continue; }
+		// solo dove guardi: veicoli e caserme
+		float VD = 0.f;
+		if (AEyeVehicle* Veh = AEyeVehicle::RayHit(this, Eye, Dir, Far, VD, GetDriving()))
+		{
+			FHitResult VH; VH.ImpactPoint = VH.Location = At = Eye + Dir * VD;
+			FPointDamageEvent VEv(Dmg, VH, Dir, nullptr);
+			Veh->TakeDamage(Dmg, VEv, GetController(), this);
+			Took.Add(Veh);
+			SwingImpact(At, Dir, FLinearColor(0.12f, 0.12f, 0.13f), false);
+			continue;
+		}
+		int32 Pt = -1;
+		if (AEyeWar* War = AEyeWar::Get(this); War && War->RayBarracks(Eye, Dir, FMath::Min(Far + 15.f, Reach), At, Pt, (int32)GetFaction()))
+		{
+			AEyeWar::HitBarracks(this, Pt, Dmg, At, (int32)GetFaction());   // (e sotto si scava anche il blocco)
+			SwingImpact(At, Dir, FLinearColor(0.3f, 0.28f, 0.25f), false);
+		}
+	}
+	if (Took.Num() + TookId.Num() > 0)
+	{
+		if (Guns[3].Explode > 0.f && W) { W->Detonate(Eye + Fwd * FMath::Min(Reach, 160.f), Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
 		HitMarker = 0.18f;
-		bHitMarkerKill = !bWasDead && E->IsDead();
-		Trauma = FMath::Min(1.f, Trauma + 0.3f);
-		if (S) { S->Play2D(TEXT("gore"), 0.6f, FMath::FRandRange(0.9f, 1.2f)); }
+		bHitMarkerKill = bAnyKill;
 		return;
 	}
 	// poi i blocchi: si scava, e quello che si rompe va nello zaino
-	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	FIntVector V;
 	FVector HP, HN;
 	float HD = 0.f;
@@ -241,6 +313,8 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 	}
 	const uint8 Before = W->GetVoxel(V);
 	Trauma = FMath::Min(1.f, Trauma + 0.12f);
+	SwingHold = 0.045f;   // la punta si pianta nel blocco
+	if (AEyeTerraFX* BFX = AEyeTerraFX::Get(this)) { BFX->Sparks(HP, HN, 7, Guns[3].bGlow ? Guns[3].Tracer : FLinearColor(1.f, 0.62f, 0.25f), 420.f); }
 	EyePlanetRules::OnBlade(W, HP);   // (Claude di Simo) su Gran Banda e Selva la lama falcia le piante
 	if (!W->HitVoxel(V, 3, HP, HN))
 	{
@@ -1247,7 +1321,8 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 	static const bool bMyBody = FParse::Param(FCommandLine::Get(), TEXT("EyeCorpoMioTest"));
 	if (bMyBody && !bRemote)
 	{
-		static int32 BS = 0;
+		static int32 Only = -1;   // -EyeFz=n: una fazione sola
+		static int32 BS = FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Only) ? Only * 28 : 0;
 		static float BNext = 20.f;
 		static bool bDown = false;
 		static FString Tag;
@@ -1258,23 +1333,28 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			// una lampada solo per la prova: si parte in un posto buio
 			FParse::Value(FCommandLine::Get(), TEXT("EyeTag="), Tag);
 			Lamp = NewObject<UPointLightComponent>(this);
-			Lamp->SetupAttachment(Camera); Lamp->SetRelativeLocation(FVector(-30.f, -40.f, 60.f));
+			Lamp->SetupAttachment(Camera); Lamp->SetRelativeLocation(FVector(2.f, -6.f, 14.f)); Lamp->SetCastShadows(false);
 			Lamp->SetIntensityUnits(ELightUnits::Candelas); Lamp->SetIntensity(6.f); Lamp->SetAttenuationRadius(700.f);
 			Lamp->RegisterComponent();
 		}
 		const float Tm = GetWorld()->GetTimeSeconds();
-		const int32 Fz = BS / 14, Sub = BS % 14;
+		const int32 Fz = BS / 28, Sub = BS % 28;
 		bTestCrouch = bDown;
 		Health = 100.f;
 		if (Fz < 3) { if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { if (TS->GetFaction() != Fz) { TS->SetFaction(Fz); } } }
 		if (Tm > BNext)
 		{
-			static const TCHAR* Names[7] = { TEXT("piccone"), TEXT("alzato"), TEXT("colpo"), TEXT("giu"), TEXT("sotto"), TEXT("piedi"), TEXT("chino") };
-			if (Fz >= 3) { UE_LOG(LogTemp, Display, TEXT("EyeCorpoMioTest: fine")); FGenericPlatformMisc::RequestExit(false); BNext = Tm + 99.f; return; }
+			static const TCHAR* Names[14] = { TEXT("piccone"), TEXT("alzato"), TEXT("colpo"), TEXT("giu"), TEXT("sotto"), TEXT("piedi"), TEXT("chino"), TEXT("cammina"), TEXT("cammina2"), TEXT("ferito"), TEXT("arma"), TEXT("fuori"), TEXT("fuoricorre"), TEXT("fuoriferito") };
+			if (Fz >= 3 || (Only >= 0 && Fz > Only)) { UE_LOG(LogTemp, Display, TEXT("EyeCorpoMioTest: fine")); FGenericPlatformMisc::RequestExit(false); BNext = Tm + 99.f; return; }
 			BNext = Tm + 0.5f;
 			if (Sub % 2)
 			{
 				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Mio%s_%d_%d_%s"), *Tag, Fz, Sub / 2, Names[Sub / 2]), true, false);
+				if (Sub == 9)
+				{
+					TInlineComponentArray<UStaticMeshComponent*> Mine(this);
+					for (UStaticMeshComponent* M : Mine) { if (M->IsVisible() && !M->bHiddenInGame && !M->bOwnerNoSee && M->GetStaticMesh()) { UE_LOG(LogTemp, Display, TEXT("EyeMiei: %s sotto %s, %s dagli occhi, grande %.0f"), *M->GetStaticMesh()->GetName(), M->GetAttachParent() ? *M->GetAttachParent()->GetName() : TEXT("-"), *Camera->GetComponentTransform().InverseTransformPosition(M->Bounds.Origin).ToCompactString(), M->Bounds.SphereRadius); } }
+				}
 				UE_LOG(LogTemp, Display, TEXT("EyeCorpoMioTest: %d %s, occhi a %.0f, colpo %.2f"), Fz, Names[Sub / 2], EyeHeight, SwingTime);
 			}
 			else if (Sub == 0) { bDown = false; SetPowerHand(false); SwitchTo(3); Pitch = -8.f; BNext = Tm + 2.5f; }
@@ -1283,9 +1363,110 @@ void AEyeSurvivor::UpdatePowers(float Dt)
 			else if (Sub == 6) { SwitchTo(1); Pitch = -45.f; BNext = Tm + 1.4f; }
 			else if (Sub == 8) { Pitch = -66.f; BNext = Tm + 1.f; }
 			else if (Sub == 10) { Pitch = -88.f; BNext = Tm + 1.f; }
-			else { bDown = true; Pitch = -70.f; BNext = Tm + 1.4f; }
+			else if (Sub == 12) { bDown = true; Pitch = -70.f; BNext = Tm + 1.4f; }
+			else if (Sub == 14) { bDown = false; bTestWalk = true; Pitch = -74.f; BNext = Tm + 0.9f;
+				float Far = -1.f;
+				const float Y0 = Yaw;
+				for (int32 q = 0; q < 16; ++q)
+				{
+					FHitResult Ht; FCollisionQueryParams Qp; Qp.AddIgnoredActor(this);
+					const FVector A0 = GetActorLocation() + FVector(0, 0, 60.f);
+					const float Dq = GetWorld()->LineTraceSingleByChannel(Ht, A0, A0 + FRotator(0.f, Y0 + q * 22.5f, 0.f).Vector() * 900.f, ECC_Visibility, Qp) ? Ht.Distance : 900.f;
+					if (Dq > Far) { Far = Dq; Yaw = Y0 + q * 22.5f; }
+				}
+			 }
+			else if (Sub == 16) { BNext = Tm + 0.22f; }
+			else if (Sub == 18)
+			{
+				bTestWalk = false; Pitch = -84.f; BNext = Tm + 1.2f;
+				const FTransform Me(FRotator(0.f, Yaw, 0.f), GetActorLocation());
+				for (const FVector& P : { FVector(12.f, 8.f, 70.f), FVector(14.f, -11.f, 40.f), FVector(14.f, 4.f, 104.f) }) { AddHole(Me.TransformPosition(P), 14.f); }
+			}
+			else if (Sub == 20) { Holes.Reset(); Pitch = -12.f; BNext = Tm + 1.f; }
+			else if (Sub == 22) { bThirdPerson = true; Yaw += 150.f; Pitch = -8.f; BNext = Tm + 1.8f; }
+			else if (Sub == 24) { bTestWalk = true; BNext = Tm + 1.4f; }
+			else
+			{
+				bTestWalk = false; BNext = Tm + 1.f;
+				const FTransform Me(FRotator(0.f, Yaw, 0.f), GetActorLocation());
+				for (const FVector& P : { FVector(-12.f, 11.f, 70.f), FVector(-14.f, -6.f, 118.f), FVector(2.f, 28.f, 120.f) }) { AddHole(Me.TransformPosition(P), 14.f); }
+			}
+			if (Sub == 27) { bThirdPerson = false; Holes.Reset(); }
 			++BS;
-			if (bPickOnly && BS % 14 == 6) { BS += 8; }
+			if (bPickOnly && BS % 28 == 6) { BS += 22; }
+		}
+	}
+	// PROVA (Claude di Manu) -EyePicconeTest [-EyeFz=n]: tre operai nemici davanti (due Fedeli, uno Fnord o rosso), i tre colpi uno dopo l'altro, poi sui corpi a terra
+	static const bool bPickTest = FParse::Param(FCommandLine::Get(), TEXT("EyePicconeTest"));
+	if (bPickTest && !bRemote)
+	{
+		static int32 PS = 0;
+		static float PNext = 20.f;
+		static FVector Spot;
+		AEyeHorde* H = AEyeHorde::Get(this);
+		const float Tm = GetWorld()->GetTimeSeconds();
+		Health = 100.f;
+		int32 Fz = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Fz);
+		if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { if (TS->GetFaction() != Fz) { TS->SetFaction(Fz); } }
+		if (H && Tm > PNext)
+		{
+			auto Shot = [Fz](const TCHAR* Nm) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Picc%d_%s"), Fz, Nm), true, false); };
+			auto Tell = [H](const TCHAR* Nm)
+			{
+				for (const AEyeHorde::FPuppet& P : H->Puppets) { UE_LOG(LogTemp, Display, TEXT("EyePicconeTest %s: %s"), Nm, *H->DebugSay(P.I)); }
+			};
+			static const TCHAR* Phase[3] = { TEXT("a"), TEXT("b"), TEXT("c") };
+			if (PS == 0)
+			{
+				SetPowerHand(false); SwitchTo(3); Pitch = -14.f;
+				UPointLightComponent* Lp = NewObject<UPointLightComponent>(this);
+				Lp->SetupAttachment(Camera); Lp->SetRelativeLocation(FVector(2.f, -6.f, 14.f)); Lp->SetCastShadows(false);
+				Lp->SetIntensityUnits(ELightUnits::Candelas); Lp->SetIntensity(9.f); Lp->SetAttenuationRadius(900.f); Lp->RegisterComponent();
+				float Far = -1.f; const float Y0 = Yaw;
+				for (int32 q = 0; q < 16; ++q)
+				{
+					FHitResult Ht; FCollisionQueryParams Qp; Qp.AddIgnoredActor(this);
+					const FVector A0 = GetActorLocation();
+					const float Dq = GetWorld()->LineTraceSingleByChannel(Ht, A0, A0 + FRotator(0.f, Y0 + q * 22.5f, 0.f).Vector() * 900.f, ECC_Visibility, Qp) ? Ht.Distance : 900.f;
+					if (Dq > Far) { Far = Dq; Yaw = Y0 + q * 22.5f; }
+				}
+				PNext = Tm + 1.f; ++PS;
+			}
+			else if (PS == 1)
+			{
+				const FVector F = FRotator(0.f, Yaw, 0.f).Vector(), Rt = FVector::CrossProduct(FVector::UpVector, F);
+				const uint8 Sd[3] = { (uint8)(Fz == 1 ? 0 : 1), (uint8)(Fz == 2 ? 0 : 2), 0 };
+				Spot = GetActorLocation() - FVector(0, 0, 90.f) + F * 165.f;
+				for (int32 k = 0; k < (Fz == 0 ? 2 : 3); ++k)
+				{
+					AEyeHorde::FPuppet P; P.At = Spot + Rt * (k == 0 ? 0.f : (k == 1 ? 95.f : -95.f)); P.Yaw = Yaw + 180.f;
+					P.I = H->DebugUnit(k == 0 ? (Fz == 0 ? 2 : 0) : Sd[k == 1 ? 0 : 1], EyeHordeKind::Worker, P.At);
+					if (P.I >= 0) { H->Puppets.Add(P); }
+				}
+				H->bPuppetFar = true; H->bPuppetHurt = true; H->PuppetSpeed = 0.f;
+				PNext = Tm + 2.f; ++PS;
+			}
+			else if (PS == 2) { Shot(TEXT("0_prima")); Tell(TEXT("prima")); PNext = Tm + 0.8f; ++PS; }
+			else if (PS < 3 + 9)
+			{
+				// un colpo per volta: caricato, preso, finito
+				const int32 k = (PS - 3) / 3, Ph = (PS - 3) % 3;
+				if (Ph == 0) { if (k > 0) { SwingLast = Tm - 0.5f; } SwingTime = 0.f; Swing(); PNext = Tm + 0.08f; ++PS; return; }
+				if (Ph == 1) { Shot(*FString::Printf(TEXT("%d_alza"), k + 1)); PNext = Tm + 0.13f; ++PS; return; }
+				Shot(*FString::Printf(TEXT("%d_prende"), k + 1)); Tell(Phase[k]); PNext = Tm + 0.8f; ++PS;
+			}
+			else if (PS == 12) { Pitch = -40.f; PNext = Tm + 1.4f; ++PS; }
+			else if (PS == 13) { Shot(TEXT("4_a_terra")); Tell(TEXT("a terra")); PNext = Tm + 0.5f; ++PS; }
+			else if (PS < 20) { SwingTime = 0.f; Yaw += PS % 2 ? 9.f : -9.f; Swing(); PNext = Tm + 0.55f; ++PS; }
+			else if (PS == 20) { Shot(TEXT("5_corpi")); Tell(TEXT("corpi")); PNext = Tm + 0.8f; ++PS; }
+			else if (PS == 21) { bThirdPerson = true; Yaw += 120.f; Pitch = -8.f; PNext = Tm + 1.5f; ++PS; }
+			else if (PS < 22 + 9)
+			{
+				const int32 k = (PS - 22) / 3, Ph = (PS - 22) % 3;
+				if (Ph == 0) { if (k > 0) { SwingLast = Tm - 0.5f; } SwingTime = 0.f; Swing(); PNext = Tm + 0.1f; ++PS; return; }
+				Shot(*FString::Printf(TEXT("6_fuori%d%s"), k + 1, Ph == 1 ? TEXT("_alza") : TEXT("_cala"))); PNext = Tm + (Ph == 1 ? 0.12f : 0.5f); ++PS;
+			}
+			else { UE_LOG(LogTemp, Display, TEXT("EyePicconeTest: fine")); FGenericPlatformMisc::RequestExit(false); PNext = Tm + 99.f; }
 		}
 	}
 	// -EyeSafeTest: al sicuro dai nemici sul pianeta di casa e negli editor (banditi vicini, colpi finti, nemici nascosti)
@@ -2536,7 +2717,7 @@ void AEyeSurvivor::Respawn()
 	if (bFront) { At = FrontAt; NewYaw = FrontYaw; bSpaceDeath = false; if (W) { W->Focus = At; } }
 	if (!bSpaceDeath && !bFront)
 	{
-		AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this);
+		AEyeTerraBase* HB = AEyeTerraBase::Mine(this);
 		FVector Spot; float SpotYaw = 0.f;
 		if (HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }   // morto al timone: prima ci si alza
 		if (HB && HB->GetRespawnSpot(Spot, SpotYaw)) { At = Spot; NewYaw = SpotYaw; bOnShip = true; }
@@ -2596,7 +2777,7 @@ void AEyeSurvivor::Respawn()
 	if (bSpaceDeath)
 	{
 		bSpaceDeath = false;
-		if (AEyeTerraBase* Ship = AEyeTerraBase::Get(this)) { Ship->CallShip(this); }   // la nave torna da te
+		if (AEyeTerraBase* Ship = AEyeTerraBase::Mine(this)) { Ship->CallShip(this); }   // la nave torna da te
 		ShowMessage(TEXT("LA NAVE E' ESPLOSA NELLO SPAZIO. TI SVEGLI NELLA BASE DELLA TUA FAZIONE: LA NAVE TORNA QUI DA SOLA, IL RAGNO LA STA RIPARANDO."), 6.f, true);
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ti ho ripescato. La nave arriva: l'ho rattoppata io.")); }
 		return;
@@ -2629,7 +2810,7 @@ bool AEyeSurvivor::RestartAsFaction()
 		ShowMessage(TEXT("PRIMA SCENDI DALLA NAVETTA, POI CAMBI FAZIONE"), 3.f, true);
 		return false;
 	}
-	if (AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this); HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
+	if (AEyeTerraBase* HB = AEyeTerraBase::Mine(this); HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
 	if (AEyeTerraSpace::SpaceAlpha(this) > 0.01f) { AEyeTerraSpace::ForgetFreeOrbit(this); }
 	// da zero: punti e missioni della fazione, armi di base in tutti i posti
 	EyeMissions::Restart();
@@ -2690,18 +2871,24 @@ void AEyeSurvivor::MakeStartCamp()
 	Base->PlaceFree(EyeItems::B_Bed, At(-40.f, 16.f, B.Floor), 0.f);
 	Base->PlaceFree(EyeItems::B_Chest, At(40.f, 10.f, B.Floor), 90.f);
 	Base->PlaceFree(EyeItems::B_Campfire, At(-30.f, -26.f, B.Floor), 0.f);
-	// UNA NAVE PER GIOCATORE. Chi ospita (o gioca da solo): la nave-casa sul tetto, finita (vola subito).
-	// Chi entra nel mondo di un altro: la sua nave arriva e si posa su una piazzola libera del piazzale
-	// (ognuna al suo posto, mai una dentro l'altra)
+	// (Claude di Manu) UNA NAVE-CASA PER OGNI GENERALE, finita (vola subito), con la sua navetta nell'hangar. Chi ospita (o gioca
+	// da solo): sul tetto del bunker. Chi entra: nella capitale della SUA fazione, ognuno su una piazzola del piazzale
 	const bool bClient = EyeNet::IsClient(this);
+	Base->SetShipFaction((int32)B.Faction);   // (Claude di Simo) la nave-casa della fazione di questa base
 	if (!bClient)
 	{
-		Base->SetShipFaction((int32)B.Faction);   // (Claude di Simo) la nave-casa della fazione di questa base
 		Base->BuildStartShip(At(0.5f, 0.5f, B.Ground), 0.f, EyeShipAllStages);
 		// chi entra deve sapere su quale base sta la nave-casa (per vederla e salirci)
 		if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->HostFaction = (int8)B.Faction; NS->ForceNetUpdate(); }
 	}
-	else { AEyeWingShip::ParkAtHomeBase(this); }
+	else
+	{
+		int32 Rank = 0;
+		const int32 MyId = EyeNet::LocalPlayerId(this);
+		if (const AGameStateBase* GS = GetWorld()->GetGameState()) { for (const APlayerState* PS : GS->PlayerArray) { if (PS && PS->GetPlayerId() < MyId) { ++Rank; } } }
+		const FIntPoint Pad = EyeTerra::FGenerator::BasePad(B, Rank);
+		Base->BuildPadShip(FIntVector(Pad.X, Pad.Y, B.Ground));
+	}
 	// FACILE (per provare): si parte con le provviste, un po' di medicine e di denti per i mercanti
 	GiveItem(Medkit, 4); GiveItem(Teeth, 60);
 	// le torrette in cima alla rampa del garage
@@ -2717,7 +2904,7 @@ void AEyeSurvivor::MakeStartCamp()
 		AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At(140.f, -41.5f, B.Ground), 180.f);
 	}
 	if (EyeFrontline::Playing() || EyeFrontline::On(this)) { return; }   // (Claude di Simo) nella Conquista si va subito al fronte
-	ShowMessage(FString::Printf(TEXT("LA CAPITALE DEI %s. %s GLI HANGAR SONO IN FONDO AL PIAZZALE."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE STA ATTERRANDO.") : TEXT("LA TUA NAVE E' DAVANTI A TE.")), 6.f, false);
+	ShowMessage(FString::Printf(TEXT("LA CAPITALE DEI %s. %s GLI HANGAR SONO IN FONDO AL PIAZZALE."), EyeFaction::Name(B.Faction), bClient ? TEXT("LA TUA NAVE E' SUL PIAZZALE, A NORD (U LA CHIAMA).") : TEXT("LA TUA NAVE E' DAVANTI A TE.")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Benvenuto nella capitale. A nord gli hangar e la torre, a ovest ospedale e caserme, a est mercato e mezzi, a sud la piazza del governo. Sotto la nave c'e' il tuo bunker: armi, poligono e letto.")); }
 }
 
@@ -2811,7 +2998,7 @@ void AEyeSurvivor::RecallToCapital()
 	if (AEyeSkyWar* SW = AEyeSkyWar::Get(this); SW && SW->IsCommanding(this)) { SW->LeaveCommand(); }
 	AEyeGiant::ReleasePilot(this, this);
 	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this)) { WS->StandUpPublic(this); }
-	AEyeTerraBase* HB = EyeNet::IsClient(this) ? nullptr : AEyeTerraBase::Get(this);
+	AEyeTerraBase* HB = AEyeTerraBase::Mine(this);
 	if (HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
 	SetRiding(false);
 	SetSeatCam(false);
@@ -2835,7 +3022,6 @@ void AEyeSurvivor::RecallToCapital()
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 0.7f, 1.6f); }
 	// la nave torna da sola
 	if (HB) { HB->CallShip(this); }
-	else if (EyeNet::IsClient(this)) { AEyeWingShip::ParkAtHomeBase(this); }
 	ShowMessage(TEXT("RICHIAMO! IL RAGGIO DI RECUPERO DELLA TUA FAZIONE TI HA RIPORTATO NELLA CAPITALE. LA NAVE TORNA DA SOLA. (FARO DI NUOVO PRONTO FRA 1 MINUTO)"), 6.f, true);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Say(TEXT("Ho acceso il faro che hai nel colletto. Quelli della capitale ti hanno tirato giu' col raggio. Alla nave ci penso io: arriva.")); }
 	UE_LOG(LogTemp, Display, TEXT("EyeRecall: richiamato nella capitale a %s"), *At.ToCompactString());
