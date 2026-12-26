@@ -17,6 +17,10 @@ namespace EyeMissions
 	/** Cosa scrivere nel pannello: titolo, cosa fare, quanto manca (0..1; < 0 = niente barra). Falso: niente pannello. */
 	EYEINTHESKY_API bool GetPanel(FString& OutTitle, FString& OutLine, float& OutProgress);
 
+	/** C'e' ancora l'addestramento; c'e' una missione in corso (non in attesa). */
+	EYEINTHESKY_API bool InTraining();
+	EYEINTHESKY_API bool IsLive();
+
 	/** Le prove: rifa' l'inizio guidato da capo. */
 	EYEINTHESKY_API void Restart();
 }

@@ -7,6 +7,7 @@
 //    schermo, la freccia sul bordo dice da che parte girarsi;
 //  - nel mondo un FASCIO DI LUCE sopra ogni bersaglio, che si vede da tutta la citta' (azzurro il generatore, d'oro il rettangolo).
 #include "Camera/PlayerCameraManager.h"
+#include "Terra/EyeHudFocus.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EyeAssets.h"
 #include "Engine/Canvas.h"
@@ -181,7 +182,8 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Now = GetWorld()->GetTimeSeconds();
 	const FCityInfo& CI = L->Cities[V.City];
 	const float X = 30.f * U, W = 470.f * U;
-	float Y = 178.f * U;
+	float Y = 24.f * U;   // (Claude di Simo) in cima: durante l'assedio e' l'unica scheda (EyeHudFocus)
+	EyeHudFocus::NoteSiege();
 	if (V.Other >= 0)
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.62f), X, Y, W, 58.f * U);

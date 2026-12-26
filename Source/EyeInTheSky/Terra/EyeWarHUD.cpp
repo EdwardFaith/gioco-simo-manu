@@ -7,6 +7,7 @@
 //    citta', le offensive in viaggio, le riserve; clic su una citta' = ordina l'offensiva li'.
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeHudFocus.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyeSkyWar.h"
@@ -158,7 +159,9 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	{
 		const int32 Z = EyeConquest::ZoneAt(this, P->GetActorLocation());
 		const FLayout* ZL = EyeConquest::Get(this);
-		if (!bFrontline && Z >= 0 && ZL && (!bCity || bOrders || EyeConquest::FlakAgainst(this,Z,Mine)>0))
+		// (Claude di Simo) la zona amica si legge entrando (9 s) o con ALT GR; il fronte e le contraeree restano
+		const bool bZoneTell = EyeHudFocus::Fresh(0, Z) || EyeHudFocus::ShowAll(PlayerOwner) || bOrders || (!EyeHudFocus::SiegeOn() && !EyeConquest::IsFriendly(this, FMath::Max(Z, 0), Mine));
+		if (!bFrontline && bZoneTell && Z >= 0 && ZL && (!bCity || bOrders || EyeConquest::FlakAgainst(this,Z,Mine)>0))
 		{
 			const bool bF = EyeConquest::IsFriendly(this, Z, Mine), bR = !bF && EyeConquest::IsFrontier(this, Z, Mine);
 			const FLinearColor ZC = bF ? SideColor(Mine) : (bR ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.75f, 0.3f, 0.25f));
@@ -179,6 +182,13 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float PW = 640.f * U;   // (Claude di Simo) la citta' intera: niente piu' caselle dei punti
 		const float CX = SW * 0.5f, Y0 = 90.f * U;   // (Claude di Simo) sotto la bussola e i suoi segni (prima li copriva)
 		const float PH = (bOrders ? (H.NextFaction >= 0 ? 194.f : 170.f) : (H.NextFaction >= 0 ? 98.f : 78.f)) * U;   // (Manu) +16: la riga delle caserme; (Claude di Manu) +18: i generali IA
+		// (Claude di Simo) la citta' vostra e tranquilla: il cartello si legge entrando (9 s) o con ALT GR, poi lascia libero lo schermo
+		const bool bCalm = H.Owner == Mine && !(H.bRound && H.RoundLeft > -20.f) && !H.bCut && H.NextFaction < 0;
+		const bool bSign = EyeHudFocus::Fresh(1, (int32)GetTypeHash(H.Name)) || (!bCalm && !EyeHudFocus::SiegeOn()) ||   // nell'assedio lo dice gia' la scheda
+			 bOrders || EyeHudFocus::ShowAll(PlayerOwner);
+		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
+		if (bSign)
+		{
 		DrawRect(WPanel, CX - PW * 0.5f, Y0 - 6.f * U, PW, PH);
 		const FLinearColor OC = H.Owner >= 0 ? SideColor(H.Owner) : WBone;
 		DrawRect(OC, CX - PW * 0.5f, Y0 - 6.f * U, PW, 3.f * U);
@@ -186,7 +196,6 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		Text(FString::Printf(TEXT("%s  -  %s"), *H.Name, *Who), CX, Y0, OC, 0.62f * U, true);
 		if (bOrders) Text(FString::Printf(TEXT("%s   -   IL GOVERNO: %s"), *H.Planet, SideName(H.Governor)), CX, Y0 + 20.f * U, WDim, 0.53f * U, true);
 		// (Claude di Manu) L'ASSEDIO A FASI (Terra/EyeRisiko.cpp): tre caselle, quella di adesso accesa, e cosa fare
-		const float BY = Y0 + (bOrders ? 40.f : 21.f) * U;
 		if (H.bRound && H.RoundLeft > 0.f && H.Attacker >= 0 && H.Phase > 0)
 		{
 			const int32 Sec = FMath::CeilToInt(H.RoundLeft);
@@ -251,6 +260,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			}
 			if (!bAnyG) { Gt += TEXT("  NESSUNO"); }
 			Text(Gt, CX, BY + BoxW + 46.f * U, WBone, 0.48f * U, true);
+		}
 		}
 		// i segni sopra le caserme vicine: il nome, la vita (o le rovine, o il cantiere)
 		for (const FEyeWarHudPoint& Pt : H.Points)
@@ -323,9 +333,11 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	// --- il generale: punti comando, squadre, ordini (a destra) ---
 	DrawRectangle(P);   // (Claude di Manu) dentro un rettangolo: la conquista o il cantiere (Terra/EyeBarracksZone.cpp)
 	const bool bGuide = !bOrders && (bFrontline || DrawSiegeGuide(P));   // (Claude di Manu) in una citta' nemica: come si prende (Terra/EyeSiegeGuide.cpp)
-	if (!bGuide && (bCity || War->GetMySquads() > 0))
+	const bool bAllHud = EyeHudFocus::ShowAll(PlayerOwner);
+	// (Claude di Simo) i punti comando: solo se hai squadre, con la ruota aperta o con ALT GR
+	if (!bGuide && (War->GetMySquads() > 0 || bOrders || (bAllHud && bCity)))
 	{
-		const float X = 40.f * U, Y = 178.f * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
+		const float X = 40.f * U, Y = (bAllHud ? 178.f : 108.f) * U;   // (Claude di Simo) a sinistra sotto gli obiettivi (prima copriva lo scanner a destra)
 		const float Max = War->GetMaxCP(), Cp = War->GetCP();
 		DrawRect(WPanel, X - 10.f * U, Y - 8.f * U, 350.f * U, (bOrders ? 324.f : 81.f) * U);
 		Text(TEXT("BLOC MAIUSC    /    ORDINI"), X, Y, WGold, 0.54f * U);

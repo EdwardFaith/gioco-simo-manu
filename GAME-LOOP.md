@@ -62,7 +62,7 @@ Il giro di chi gioca, 10-15 minuti: **entri -> scegli squadra e classe -> nasci 
 ## La lista: cosa sistemare e migliorare, in ordine
 ### A. Quello che pesa di piu'
 1. Tappe chiare per la guerra: l'allerta con un vincitore, poi il fronte cambia pianeta. Nel singolo, un finale.
-2. Un solo obiettivo alla volta sullo schermo: oggi obiettivo, missione, consigli del ragno e avvisi si coprono.
+2. (FATTO: Terra/EyeHudFocus, ALT GR mostra tutto) Un solo obiettivo alla volta sullo schermo: prima obiettivo, missione, consigli del ragno e avvisi si coprono.
 3. La crescita: miglioramenti nel singolo; gradi, colori e aspetto nella Conquista.
 4. Inizio guidato: nei primi 10 minuti guidare, sparare, usare un potere, prendere un punto, volare.
 5. Prestazioni stabili nelle battaglie grandi: prima si misura, poi si alleggerisce.
