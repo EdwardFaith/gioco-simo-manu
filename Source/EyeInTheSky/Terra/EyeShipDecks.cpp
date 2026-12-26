@@ -69,7 +69,7 @@ int32 AEyeTerraBase::FindShipSpot(const FVector& Eye, const FVector& Dir, FStrin
 	case SPantry: OutPrompt = FString::Printf(TEXT("[F] INFERMERIA: 2 SIRINGHE PER %d DENTI"), PantryCost); break;
 	case SBell: OutPrompt = TEXT("[F] SUONA LA CAMPANA (TUTTI A BORDO!)"); break;
 	case SSpyglass: OutPrompt = TEXT("[F] CANNOCCHIALE (MUOVITI PER LASCIARLO)"); break;
-	case SWheel: OutPrompt = bFlying ? TEXT("[F] TIMONE: PRENDI IL COMANDO") : TEXT("[F] TIMONE: SALPA (DECOLLA)"); break;
+	case SWheel: OutPrompt = !IsMine() ? TEXT("IL TIMONE DI UN ALTRO GENERALE") : bFlying ? TEXT("[F] TIMONE: PRENDI IL COMANDO") : TEXT("[F] TIMONE: SALPA (DECOLLA)"); break;
 	case SWardrobe: OutPrompt = TEXT("[F] GUARDAROBA: VESTITO, VISORE, SEGNO"); break;
 	case SShuttle: OutPrompt = TEXT("[F] NAVETTA: PARTI DAL PORTELLONE"); break;
 	default: break;
@@ -133,6 +133,7 @@ void AEyeTerraBase::UseShipSpot(int32 Spot, AEyeSurvivor* By)
 		if (S) { S->Play2D(TEXT("slide"), 0.5f, 1.3f); }
 		break;
 	case SWheel:
+		if (!IsMine()) { By->ShowMessage(TEXT("AL TIMONE CI STA IL SUO GENERALE: QUI SEI OSPITE"), 3.f, true); break; }
 		if (bFlying)
 		{
 			if (bSeated) { By->ShowMessage(TEXT("C'E' GIA' QUALCUNO ALLA GUIDA"), 2.f); break; }

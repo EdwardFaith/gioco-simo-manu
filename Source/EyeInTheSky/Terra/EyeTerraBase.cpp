@@ -1885,6 +1885,11 @@ void AEyeTerraBase::SitDown(AEyeSurvivor* By)
 	FVector Cab;
 	FRotator Look;
 	if (!By || !GetShipCabin(Cab, Look)) { return; }
+	if (!IsMine())
+	{
+		By->ShowMessage(TEXT("AL TIMONE CI STA IL SUO GENERALE: QUI SEI OSPITE"), 3.f, true);   // (Claude di Manu) ognuno guida la sua
+		return;
+	}
 	bSeated = true;
 	Rider = By;
 	// (Claude di Simo) CHI SI SIEDE COMANDA: la chiamata (K) e l'atterraggio da sola finiscono qui (prima continuava a scendere)
