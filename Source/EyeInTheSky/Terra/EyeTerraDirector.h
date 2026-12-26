@@ -383,6 +383,7 @@ private:
 	void DrawMates(class AEyeSurvivor* P);
 	void DrawLiveFront(class AEyeSurvivor* P);
 	void DrawRoles(class AEyeSurvivor* P);
+	void DrawSight(class AEyeSurvivor* P, float CX, float CY);
 	void DrawFrontDeath(class AEyeSurvivor* P, float Wait);
 	/** Nella mappa 3D: le citta' e i punti sul globo (Proj: lon/lat -> schermo, profondita'). */
 	void DrawWarGlobe(class AEyeSurvivor* P, int32 Planet, TFunctionRef<void(const FVector&, const FLinearColor&, const FString&, float)> Mark);

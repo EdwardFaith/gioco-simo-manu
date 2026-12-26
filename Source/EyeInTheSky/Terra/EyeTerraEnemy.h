@@ -197,6 +197,8 @@ public:
 	void SetSoldierRole(uint8 InRole);
 	uint8 GetSoldierRole() const { return SoldierRole; }
 	const TCHAR* RoleName() const;
+	void DebugCalm() { FireTimer = 5.f; BurstLeft = 0; WishSpeed = 0.f; Target = nullptr; }
+	FString DebugAfflict() const { return FString::Printf(TEXT("vita %.0f, brucia %.1f, sciolto %.1f, inchiodato %.1f, fermo %.1f%s"), Health, DotTime, MeltTime, PinTime, HaltTime, bDead ? TEXT(", MORTO") : TEXT("")); }
 	static void RoleTest(AEyeSurvivor* Me, float Dt);
 	void Rescued();
 	/** EyeMates::EOrder: 0 seguimi, 1 difendi At, 2 attacca Foe (o quello che c'e' in At). */
@@ -315,6 +317,12 @@ private:
 	void OfficerDown();
 	void TickRole(float Dt);
 	void RoleAfterThink(float Dt);
+	// --- (Claude di Simo) cosa resta addosso dopo un colpo (Terra/EyeGunFeel.cpp) ---
+	float DotTime = 0.f, DotRate = 0.f, MeltTime = 0.f, PinTime = 0.f, HaltTime = 0.f, HeatOn = 0.f;
+	double HeatAt = -10.0, ArcAt = -10.0;
+	uint8 DotHit = 0;
+	void Afflict(uint8 Hit, float Damage, AActor* By);
+	void TickAfflict(float Dt);
 	mutable float LuckyRoll = -1.f;
 	bool MayBeWounded() const;
 	bool FallWounded(const FVector& Dir, int32 Style);

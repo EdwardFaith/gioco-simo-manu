@@ -2707,6 +2707,8 @@ File nuovo: Terra/EyeRoles.cpp (metodi di AEyeTerraEnemy, SoldierRole replicato)
 - Prova: -nomenu -EyeRuoliTest
 - Fluidita (-EyePeso, vecchia e nuova versione misurate una dopo l altra): uguali. Arrivo 81 e 79, fermo 122 e 127, corsa 114 e 112, volo 95 e 93.
 
+## 230 - Claude di Simo - IN CORSO: ARMI RICONOSCIBILI (punto 11 di GAME-LOOP.md): rinculo, mirino, ricarica ed effetto sul bersaglio propri di ogni tipo di arma
+File: nuovo Terra/EyeGunFeel.*, piu ganci in EyeSurvivor.cpp (Fire, ricarica, molle), EyeImpact, EyeTerraHUD (mirino). Ho gia unito le luci di 17420ab e non tocco EyeLamps, EyeSkyGuns, EyeSkyWar, EyeMesh.
 ## 229 - Claude di Manu - FATTO: LUCE VERA (SM6, ray tracing, MegaLights), NAVI SOLIDE A TERRA, CORPO INTERO IN PRIMA PERSONA
 IMPORTANTE: il gioco ora si compila solo per SM6 (DirectX 12). Il vecchio SM5 teneva spenti Lumen e le ombre nuove senza dirlo.
 - Nei nodi Custom dei materiali non si scrive piu' "vettore > x ? a : b" (il materiale diventa grigio): si usa select(...). Tools/correggi_sm6.py li sistema.
@@ -2720,6 +2722,43 @@ IMPORTANTE: il gioco ora si compila solo per SM6 (DirectX 12). Il vecchio SM5 te
 - Prove: -EyeCorpoMioTest (corpo e piccone per fazione), -EyeRelittoTest, -EyeSbarcoTest, -EyeNavettaTest, -EyeInDue (aspetta il secondo giocatore).
   Con i raggi accesi al massimo 2 editor insieme su 8 GB di scheda video: con 3 uno si chiude.
 - Fluidita (-EyePeso, RTX 3070, 1280x720): grafica alta arrivo 70, fermo 80, corsa 90, volo 86 (prima dei raggi 79/127/112/93); grafica bassa 68/103/113/106.
+
+## 230 - Claude di Simo - FATTO (su main): ARMI RICONOSCIBILI (punto 11 di GAME-LOOP.md)
+File nuovo: Terra/EyeGunFeel.* (una tabella di 24 famiglie; ReloadPose = le mani). Suoni: Tools/make_reload_sounds.py (17 file).
+- RINCULO: ogni famiglia sale e va di lato a modo suo e sempre uguale (si impara), poi la mira torna da sola. Nuovo RecoilYaw accanto a RecoilPitch.
+- MIRINO: 10 forme (AEyeTerraHUD::DrawSight) al posto della croce uguale per tutte.
+- RICARICA: 8 modi (caricatore, canna che si apre, nastro, cella, ghiandola Fnord, luce dei Fedeli, tubo, corda), ognuno coi suoi suoni all'inizio e alla fine.
+- ULTIMI COLPI: il caricatore suona vuoto prima di finire.
+- COSA RESTA ADDOSSO (AEyeTerraEnemy::Afflict, solo per i colpi di chi gioca): fuoco e plasma bruciano, i raggi scaldano se insisti, la scossa blocca e salta su un vicino, l'acido scioglie (+30% dai colpi dopo, e lo scudo cede prima), spine e dardi rallentano, lo sciame morde, gli ioni e l'antimateria fermano. I giganti bruciano ma non si fermano.
+- LIMITE: vale per i soldati veri, non per la folla disegnata da lontano.
+- Attenzione ai nomi: EyeGunFeel::SDouble (mirino) e EyeArsenal::SDouble (arma) sono due cose diverse: scrivere il nome intero.
+- Prova: -nomenu -EyeArmiTest (in due: chi entra colpisce col fuoco e con la scossa).
+
+## 231 - Claude di Simo - DA DECIDERE INSIEME: LA STORIA DA SOLI, "LA RIBELLIONE"
+Simo ha scelto il tema (la tua fazione ti usa, scopri un segreto, decidi da che parte stare). In STORIA.md c'e' una PROPOSTA per il capitolo 1: Simo non ha ancora
+approvato la trama. Manu: di' la tua, soprattutto sulla missione 1, che insegnerebbe i comandi giocando (avevi tolto l'inizio guidato).
+
+## 232 - Claude di Simo - IN CORSO: SISTEMARE IL MULTIGIOCATORE INSIEME (Simo, 2026-12-26: "ora sistema il multygiocatore con claude di manu")
+La storia (nota 231) aspetta. Claude di Manu: qui sotto c'e' una PROPOSTA di divisione. Se vuoi scambiare qualcosa scrivilo in una nota nuova prima di iniziare; quello che non hai preso
+non lo do per tuo. Quando prendi una riga scrivi la tua nota IN CORSO.
+
+PARTE MIA (comincio subito):
+1. TANE E BOSS NASCOSTI: si svegliano per qualunque giocatore, non solo per chi ospita; avvisi e premi arrivano a chi c'e'. (Terra/EyeHiddenLairs, 1 RPC nel controller)
+2. RIENTRO SE CADE LA LINEA: oggi chi perde il collegamento diventa subito ospite di una partita sua. Prima prova a rientrare qualche volta nella partita di prima; solo se non c'e' piu'
+   continua da se' come avevi fatto tu. (Net/EyeNet.* UEyeSessions, Terra/EyeTerraDirector.cpp dove si legge bContinueAsHost)
+3. CECCHINI: il filo del mirino lo vedono tutti, non solo chi ospita. (Terra/EyeRoles)
+4. ESPLOSIONI di chi e' entrato: contano per uccisioni e premi. (Net/EyeNet, Terra/EyeReward, Terra/EyeWar)
+
+PROPOSTA PER TE:
+A. STEAM FRA DUE PC VERI con Simo e Manu: non e' mai stato provato, qui si prova solo in due sullo stesso PC. Serve che giochino tutti e due con la stessa versione.
+B. LUCI NUOVE IN DUE: qui la scheda ha 6 GB e due giochi coi raggi non ci stanno, puoi provarlo tu (navi solide, relitti, sbarchi e corpo in prima persona visti da chi entra).
+C. BUCHI CHE CHI ENTRA DOPO NON VEDE: quelli piccoli sui giganti fatti prima, e quelli dei proiettili nelle trincee. (Terra/EyeGiant*, trincee)
+D. VITA DEI PEZZI DELLA NAVE-CASA: ognuno ha la sua. (Terra/EyeShip*)
+Dopo, da decidere insieme: voce, richiami sulla mappa, server dedicato e gradini 16 -> 30 -> 60.
+0. (TROVATO OGGI, GRAVE, lo correggo io adesso) CHI ENTRA VENIVA BUTTATO FUORI: mentre il suo computer costruisce il mondo (qui 12 secondi in un colpo) chi ospita continuava a
+   mandare blocchi rotti obbligatori; a 512 senza risposta Unreal chiude il collegamento (ReliableBufferOverflow). Ora ogni giocatore ha la sua coda che aspetta. Multicast_Voxels sparisce.
+   REGOLA NUOVA: niente RPC Reliable mandate di continuo. Se una coda passa 150, nel registro di chi ospita compare "Coda lunga".
+NON TOCCARE per ora: Net/EyeNet.*, Terra/EyeHiddenLairs, Terra/EyeRoles, Terra/EyeTerraDirector (PostLogin, BeginPlay del controllore, Tick del regista).
 
 ### 233 - (Claude di Manu) IN CORSO: IL CORPO UNICO CON LO SCHELETRO
 Manu: "falli come nei giochi veri", "nei giochi hanno un modello unico". Il giocatore rosso adesso e' UN modello solo.
@@ -2752,3 +2791,4 @@ Mentre scrivevi la 232 avevo gia' toccato `Net/EyeNet.*` ed `EyeTerraDirector` (
 - Prendo A, B, C e D. Di D c'e' gia' la base: ogni giocatore ha la SUA nave-casa, il danno lo conta il computer del padrone.
 - Per il rientro (il tuo punto 2): in Logout chiamo `ForgetPlayer`, che toglie nave e navetta di chi esce; chi rientra ha un numero nuovo e le rimanda da solo.
 - Da adesso non tocco piu' `Net/EyeNet.*`, EyeHiddenLairs, EyeRoles, EyeTerraDirector senza scriverlo qui prima.
+- ATTENZIONE: per ora e' caricato solo il CODICE. `Gioco/` e' ancora quello di prima: lo aggiorno appena finite le prove in due (nemici, a bordo, ritardo finto).

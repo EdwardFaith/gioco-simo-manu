@@ -576,7 +576,7 @@ bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uin
 		if (bLean) { L.Y += FMath::Sign(L.Y) * 22.f; L.Z += 6.f; }
 		L.X -= 8.f;
 		if (bRoof && F == 2) { L.X += 26.f; }   // il ragno e' lungo: piu' avanti, se no la pancia buca lo schienale
-		if (IsBoat()) { L.X -= 30.f; L.Z -= 34.f; }   // i sedili della barca sono piu' bassi e piu' indietro degli occhi
+		if (IsBoat()) { L.X -= F == 2 ? 0.f : 30.f; L.Z -= 34.f; }   // i sedili della barca sono piu' bassi e piu' indietro degli occhi
 		Down = bRoof ? Roof[F] : Open[F]; K = bRoof ? Kr[F] : Ko[F]; OutKind = bRoof ? 2 : 1;
 	}
 	static float Try[3] = { 0.f, 0.f, 1.f };   // -EyePosto=giu_avanti_scala: per provare le misure

@@ -142,7 +142,13 @@ static void FleetTest(AEyeTerraBase* Mine, float Dt)
 			PC->SetViewTarget(Me);
 		}
 		break;
-	case 16: if (Step(72.f)) { FGenericPlatformMisc::RequestExit(false); } break;
+	// chi entra sale sulla nave dell'altro, che vola: ci deve restare sopra; poi le spara, e il danno deve essere uguale sui due computer
+	case 16: if (Step(59.f)) { if (bCl && Other) { if (AEyeWingShip* Wg = AEyeWingShip::PilotedBy(Me)) { Wg->DebugStandUp(Me); } FVector C; FRotator R; if (Other->GetShipCabin(C, R)) { Me->Teleport(Other->FlyPoint(C)); } } } break;
+	case 17: if (Step(65.f)) { FVector Of; Log(TEXT("6 a bordo dell'altro")); UE_LOG(LogTemp, Display, TEXT("EyeFlotta %s 6 a bordo: %d, qui conta la nave di %d"), Who, Other && Other->IsAboard(Me->GetActorLocation(), Of) ? 1 : 0, AEyeTerraBase::Get(Me)->GetShipOwnerId()); } break;
+	case 18: if (Step(66.f)) { Shot(TEXT("6_a_bordo")); } break;
+	case 19: if (Step(67.f)) { if (bCl && Other) { Other->HitCopy(Other->GetShipCenter() + FVector(0.f, 0.f, 300.f), 300.f); } } break;
+	case 20: if (Step(70.f)) { Log(TEXT("7 colpita la nave di chi ospita")); } break;
+	case 21: if (Step(74.f)) { FGenericPlatformMisc::RequestExit(false); } break;
 	default: break;
 	}
 }
