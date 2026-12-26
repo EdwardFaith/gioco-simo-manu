@@ -20,6 +20,8 @@
 #include "Misc/CommandLine.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeArsenal.h"
+#include "Terra/EyeBlocks.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSfx.h"
@@ -382,6 +384,7 @@ void AEyeSurvivor::BuildMeleeRig(const TCHAR* S)
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 			C->SetStaticMesh(M); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false);
 			C->SetupAttachment(Extra[i]);
+			C->ComponentTags.Add(TEXT("EyeZampa"));
 			// la zampa si tiene per la PUNTA (si dice dove infilza, il resto viene da dietro), il chelicero per la radice
 			const float Sz = Pair < 2 ? 1.f : 1.5f;
 			C->SetRelativeScale3D(FVector(Sz));
@@ -489,6 +492,7 @@ void AEyeSurvivor::StartFinisher(AEyeTerraEnemy* T, int32 Which)
 	MeleeTime = 0.f; KickTime = 0.f; SwingTime = 0.f; ReloadTimer = 0.f; bMeleeNext = false;
 	bExecKilled = false;
 	T->Grabbed(ExecLen + 0.1f, this, (Fin[Which].Need & Standing) != 0);
+	RigNet(1, Which);
 	ShowMessage(Fin[Which].Name, 1.1f);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.7f, 0.8f); }
 	UE_LOG(LogTemp, Display, TEXT("EyeMischia: esecuzione %d %s"), Which, Fin[Which].Name);
@@ -502,9 +506,9 @@ void AEyeSurvivor::MeleeNet(int32 Limb)
 	SendShot((uint8)(202 + FMath::Clamp(Limb == 5 ? 4 : Limb, 0, 4)), GetEye(), TArray<FVector>());
 }
 
-void AEyeSurvivor::UpdateExecution(float Dt)
+/** Il sangue sulle mani che si asciuga e i pezzi lanciati. */
+void AEyeSurvivor::UpdateThrown(float Dt)
 {
-	MeleeSplash = FMath::Max(0.f, MeleeSplash - Dt * 0.55f);
 	if (MeleeStain > 0.f && (MeleeStain -= Dt) <= 0.f) { for (UStaticMeshComponent* M : MeleeGore) { if (M) { M->SetHiddenInGame(true); } } }
 	for (int32 i = Thrown.Num() - 1; i >= 0; --i)
 	{
@@ -524,6 +528,13 @@ void AEyeSurvivor::UpdateExecution(float Dt)
 		}
 		C->SetWorldLocationAndRotation(Next, (K.Spin * Dt).Quaternion() * C->GetComponentQuat());
 	}
+}
+
+void AEyeSurvivor::UpdateExecution(float Dt)
+{
+	MeleeSplash = FMath::Max(0.f, MeleeSplash - Dt * 0.55f);
+	UpdateThrown(Dt);
+	SayPick(Dt);
 	if (ExecTime <= 0.f) { return; }
 	const FFin& F = Fin[FMath::Clamp(ExecStyle, 0, NumFin - 1)];
 	AEyeTerraEnemy* T = ExecTarget;
@@ -726,6 +737,7 @@ void AEyeSurvivor::TakeTrophy(AEyeTerraEnemy* T, int32 Code)
 		UStaticMeshComponent* M = Box(Trophy, FVector(FMath::FRandRange(-4.f, 4.f), FMath::FRandRange(-4.f, 4.f), bHead ? FMath::FRandRange(-9.f, -1.f) : FMath::FRandRange(-2.f, 4.f)), FVector(6.f, 5.f, bHead ? 9.f : 5.f), C, 0.12f, 0.f, 0.f, FRotator(FMath::FRandRange(-30.f, 30.f), 0.f, FMath::FRandRange(-30.f, 30.f)), TEXT("Sphere"));
 		M->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
 	}
+	if (bRigOut || bRemote) { PaintRig(); }
 }
 
 void AEyeSurvivor::DropTrophy(float Speed)
@@ -764,6 +776,7 @@ void AEyeSurvivor::DoKick()
 	ReloadTimer = 0.f;
 	if (MeleeMove == 3 && Faction == 0) { KickTime = 0.55f; bKickHit = true; }
 	MeleeNet(Faction != 0 && MeleeMove >= 2 ? 5 : MeleeMove);
+	RigNet(0, MeleeMove);
 	Lunge();
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.7f, MeleeMove == 3 ? 0.75f : FMath::FRandRange(1.05f, 1.2f)); }
 }
@@ -903,7 +916,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 	const bool bHands = (F && !bPickFin) || MeleeTime > 0.f;
 	const float T = bExec ? ExecT : Blows[M].Len - MeleeTime;
 	MeleeUp = FMath::Clamp(MeleeUp + Dt * (bHands ? 18.f : -6.5f), 0.f, 1.f);
-	const bool bView = ViewRoot && !bDead && !bThirdShown && !Driving.IsValid() && !bRiding && !bSeatCam && !bCockpitCam;
+	const bool bView = ViewRoot && !bDead && (bRigOut || bRemote || !bThirdShown) && !Driving.IsValid() && !bRiding && !bSeatCam && !bCockpitCam;
 	for (int32 s = 0; s < 2; ++s)
 	{
 		FVector At = s ? GR : GL; FRotator Rot = s ? RR : RL; bool bGrab = false;
@@ -965,7 +978,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 	{
 		const TArray<FPoseKey>* L = F ? (F->Leg.Num() > 0 ? &F->Leg : nullptr) : (KickTime > 0.f && Fc == 0 ? &KickLeg : nullptr);
 		const float Lt = F ? ExecT : 0.55f - KickTime;
-		const bool bLeg = L && bView && Lt > (*L)[0].T && Lt < L->Last().T;
+		const bool bLeg = L && bView && !bRigOut && Lt > (*L)[0].T && Lt < L->Last().T;
 		if (Boot->IsVisible() != bLeg) { Boot->SetVisibility(bLeg, true); }
 		if (bLeg) { FVector At; FRotator Rot; Play(*L, Lt, At, Rot); Boot->SetRelativeLocationAndRotation(At, Rot); }
 	}
@@ -975,8 +988,241 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 // ----------------------------------------------------------------------
 // PROVA -EyeMischiaTest [-EyeFz=n la mia fazione] [-EyeVit=n la loro] [-EyeMosse=da_a]: le esecuzioni una per una con le foto, poi i colpi di E
 // ----------------------------------------------------------------------
+// ----------------------------------------------------------------------
+// IL CORPO UNICO: chi ti guarda da fuori vede le stesse braccia, lo stesso piccone e le stesse mosse che vedi tu.
+// Il modello e' uno (ViewRoot con le mani, le braccia in piu' e il piccone): davanti ai tuoi occhi sta alla telecamera, visto da fuori
+// sta attaccato alle spalle del corpo (FEyeAvatar::RigFrame) e il corpo spegne le sue braccia. Le tabelle delle mosse sono le stesse.
+// ----------------------------------------------------------------------
+bool AEyeSurvivor::RigBusy() const
+{
+	if (bDead) { return false; }
+	const bool bPickOut = Current == 3 && !(LostLimbs & (EyeLimb::ArmL | EyeLimb::ArmR));
+	return ExecTime > 0.f || MeleeTime > 0.f || SwingTime > 0.f || MeleeUp > 0.35f || bPickOut;
+}
+
+/** Da vicino agli occhi (campo visivo dell'arma, niente ombra) o un pezzo del corpo come gli altri. */
+void AEyeSurvivor::PaintRig()
+{
+	const bool bOut = bRigOut || bRemote;
+	const EFirstPersonPrimitiveType Ty = bOut ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::FirstPerson;
+	auto Do = [Ty, bOut](USceneComponent* R)
+	{
+		if (!R) { return; }
+		TArray<USceneComponent*> All;
+		R->GetChildrenComponents(true, All);
+		for (USceneComponent* C : All)
+		{
+			UPrimitiveComponent* P = Cast<UPrimitiveComponent>(C);
+			if (!P) { continue; }
+			if (P->FirstPersonPrimitiveType != Ty) { P->SetFirstPersonPrimitiveType(Ty); }
+			if (P->CastShadow != bOut) { P->SetCastShadow(bOut); }
+		}
+	};
+	for (USceneComponent* H : MeleeHand) { Do(H); }
+	for (USceneComponent* H : Extra) { Do(H); }
+	Do(Guns[3].Model);
+}
+
+void AEyeSurvivor::SetRigOut(bool bOut)
+{
+	if (!ViewRoot) { return; }
+	bRigOut = bOut;
+	if (!bRemote)
+	{
+		ViewRoot->SetAbsolute(bOut, bOut, bOut);
+		if (!bOut) { ViewRoot->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator); }
+		ViewRoot->SetRelativeScale3D(FVector(bOut || !bThirdShown ? 1.f : 0.001f));
+		// in terza persona l'arma da fuoco la tiene il corpo: qui servono solo le mani e il piccone
+		for (int32 i = 0; i < NumGuns; ++i) { if (Guns[i].Model) { Guns[i].Model->SetRelativeScale3D(FVector(bOut && i != 3 ? 0.001f : 1.f)); } }
+	}
+	if (!bOut) { RootLegs(false); }
+	PaintRig();
+}
+
+/** Il ragno: visto da fuori la zampa che infilza parte dalla sua anca (la punta arriva dove la vede lui), e i cheliceri dalla bocca. */
+void AEyeSurvivor::RootLegs(bool bOnBody)
+{
+	if (ExtraFor != 2) { return; }
+	for (int32 i = 0; i < 6; ++i)
+	{
+		if (!Extra[i] || (bOnBody && !Extra[i]->IsVisible())) { continue; }
+		UStaticMeshComponent* C = nullptr;
+		for (USceneComponent* K : Extra[i]->GetAttachChildren()) { if (K && K->ComponentHasTag(TEXT("EyeZampa"))) { C = Cast<UStaticMeshComponent>(K); } }
+		if (!C || !C->GetStaticMesh()) { continue; }
+		const int32 Right = i % 2 == 0 ? 1 : 0;
+		const FBox B = C->GetStaticMesh()->GetBoundingBox();
+		const FVector Tip(B.Max.X, 0.f, B.Min.Z);
+		if (!bOnBody)
+		{
+			const FRotator Up(22.f, 0.f, 0.f);
+			C->SetRelativeScale3D(FVector(i < 4 ? 1.f : 1.5f));
+			if (i < 4) { C->SetRelativeLocationAndRotation(-Up.RotateVector(Tip), Up); } else { C->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator); }
+			continue;
+		}
+		const FVector Want = Extra[i]->GetComponentLocation();
+		if (i >= 4)
+		{
+			const FVector At = Avatar.RigPalp(Right);
+			C->SetWorldLocation(At + (Want - At).GetClampedToMaxSize(13.f));
+			continue;
+		}
+		const FVector Root = Avatar.RigLeg(Right) - ViewRoot->GetForwardVector() * (i < 2 ? 0.f : 11.f);
+		const FVector Way = Want - Root;
+		const float S = FMath::Clamp((float)Way.Size() / (float)Tip.Size(), 0.7f, 1.7f);
+		const FQuat Q = FRotationMatrix::MakeFromXZ(Way, FVector::UpVector).ToQuat() * FRotationMatrix::MakeFromXZ(Tip, FVector::UpVector).ToQuat().Inverse();
+		C->SetWorldLocationAndRotation(Root, Q);
+		C->SetWorldScale3D(FVector(S));
+	}
+}
+
+void AEyeSurvivor::PlaceRig(const FQuat& Body, float Dt)
+{
+	if (!ViewRoot) { return; }
+	FVector Off; FRotator R;
+	MeleeCamera(Off, R);
+	const bool bMove = ExecTime > 0.f || MeleeTime > 0.f || SwingTime > 0.f || MeleeUp > 0.35f;
+	RigRest = FMath::FInterpTo(RigRest, bMove ? 0.f : 1.f, Dt, bMove ? 22.f : 7.f);
+	RigPitch = FMath::FInterpTo(RigPitch, FMath::Clamp(Pitch, -60.f, 50.f), Dt, 16.f);
+	const FQuat W = Body * FRotator(RigPitch * (1.f - 0.4f * RigRest) + R.Pitch, R.Yaw, R.Roll).Quaternion();
+	// gli occhi stanno 9 cm davanti e 23 sopra le spalle: cosi' le mani arrivano dove le vede lui. A riposo il piccone si tiene piu' in basso
+	const FVector At = Avatar.RigFrame().GetLocation() + W.RotateVector(FVector(9.f, 0.f, 23.f) + Off * 0.6f) + Body.RotateVector(FVector(Faction == 1 ? 20.f : 0.f, 0.f, -19.f)) * RigRest;   // (l'angelo lo tiene fuori dagli anelli)
+	ViewRoot->SetWorldLocationAndRotation(At, W);
+	UpdateFpArms();
+	RootLegs(true);
+}
+
+void AEyeSurvivor::RigNet(int32 Kind, int32 Index)
+{
+	SendShot(207, GetEye(), { FVector(Kind, Index, 0.f) });
+}
+
+/** Che piccone (o spada, martello...) ho in mano: gli altri lo vedono prima che colpisca. Ogni tanto si ripete per chi arriva dopo. */
+void AEyeSurvivor::SayPick(float Dt)
+{
+	RigSay -= Dt;
+	if (Current != 3) { RigSaid = -99; return; }
+	if (RigSaid == Guns[3].Arsenal && RigSay > 0.f) { return; }
+	RigSaid = Guns[3].Arsenal; RigSay = 12.f;
+	RigNet(3, 0);
+}
+
+/** La copia di un altro giocatore: e' partita una mossa (0 colpo di E, 1 esecuzione, 2 piccone, 3 solo l'arma in mano). */
+void AEyeSurvivor::RigHeard(const FEyeNetShot& Shot)
+{
+	if (Shot.Ends.Num() == 0) { return; }
+	const int32 Kind = FMath::RoundToInt(Shot.Ends[0].X), I = FMath::RoundToInt(Shot.Ends[0].Y);
+	if (Guns[3].Model && Guns[3].Arsenal != Shot.Arsenal && Shot.Arsenal < EyeArsenal::Num())
+	{
+		FEyeGun& G = Guns[3];
+		G.Arsenal = Shot.Arsenal < 0 ? -1 : (int32)Shot.Arsenal;
+		G.bGlow = false; G.Reach = 230.f;
+		if (G.Arsenal >= 0) { const EyeArsenal::FWeapon& W = EyeArsenal::Get(G.Arsenal); G.Tracer = W.Color; G.bGlow = W.bGlow; G.Reach = W.Reach; }
+		ApplyGunLook(3);
+		PaintRig();
+	}
+	if (Kind == 0) { MeleeMove = FMath::Clamp(I, 0, 3); MeleeTime = Blows[MeleeMove].Len; }
+	else if (Kind == 2) { SwingStyle = FMath::Clamp(I, 0, 3); SwingTime = 0.42f; }
+	else if (Kind == 1)
+	{
+		DropTrophy(0.f);
+		ExecStyle = FMath::Clamp(I, 0, NumFin - 1);
+		ExecLen = ExecTime = Fin[ExecStyle].Len;
+		ExecT = 0.f; ExecStomps = 0; ExecHold = 0.f; MeleeTime = SwingTime = 0.f;
+		// la vittima: chi gli sta piu' vicino davanti
+		RigFoe = nullptr; float Near = 340.f;
+		const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			const FVector D = It->GetActorLocation() - GetActorLocation();
+			if (D.Size() < Near && FVector::DotProduct(D.GetSafeNormal2D(), Fwd) > 0.2f) { Near = D.Size(); RigFoe = *It; }
+		}
+	}
+}
+
+void AEyeSurvivor::UpdateRemoteRig(float Dt, FEyeAvatarIn& A)
+{
+	if (!Guns[3].Model) { BuildPick(); LookFaction = -1; }
+	if (LookFaction != Faction || Style != Pose.Style)
+	{
+		Style = Pose.Style;
+		ApplyFactionLook(Faction);
+		ApplyGunLook(3);
+		PaintRig();
+	}
+	UpdateThrown(Dt);
+	const bool bFoot = !bDead && !A.bDriving && !A.bSeated && !A.bPilot && !A.bHidden && !A.bWall;
+	if (!bFoot) { ExecTime = MeleeTime = SwingTime = MeleeUp = 0.f; }
+	// la mossa va avanti da sola, coi suoi attimi (il colpo si pianta come da lui); danni e sangue li fa chi colpisce
+	if (ExecTime > 0.f)
+	{
+		const FFin& F = Fin[ExecStyle];
+		if (ExecHold > 0.f) { ExecHold -= Dt; }
+		else { ExecT += Dt; ExecTime = FMath::Max(0.f, ExecLen - ExecT); }
+		while (ExecStomps < F.Beats.Num() && ExecT >= F.Beats[ExecStomps].T)
+		{
+			const uint8 B = F.Beats[ExecStomps++].What;
+			AEyeTerraEnemy* T = RigFoe.Get();
+			static const float Stop[15] = { 0.f, 0.05f, 0.06f, 0.10f, 0.07f, 0.07f, 0.09f, 0.09f, 0.11f, 0.08f, 0.f, 0.13f, 0.f, 0.f, 0.07f };
+			ExecHold = Stop[B];
+			if (T && (B == BHeadShow || (ExecStyle == 1 && (B == BArm || B == BArm2)))) { TakeTrophy(T, B == BHeadShow ? AEyeTerraEnemy::RipHead : (B == BArm ? AEyeTerraEnemy::RipArmL : AEyeTerraEnemy::RipArmR)); }
+			if (B != BGrab && B != BThud && B != BCrack && B != BSwing && B != BDrop && B != BSqueeze) { StainHands(T ? BloodKind(T) : 0); }
+			if (Heart && B == BHeart) { Heart->SetVisibility(true, true); Heart->SetRelativeScale3D(FVector(1.f)); }
+			if (Heart && B == BSqueeze) { Heart->SetVisibility(false, true); }
+			if (B == BDrop) { DropTrophy(ExecStyle == 2 ? 1500.f : 260.f); }
+		}
+	}
+	if (ExecTime <= 0.f) { if (Trophy) { DropTrophy(0.f); } if (Heart && Heart->IsVisible()) { Heart->SetVisibility(false, true); } }
+	MeleeTime = FMath::Max(0.f, MeleeTime - Dt);
+	SwingTime = FMath::Max(0.f, SwingTime - Dt);
+	const bool bRig = bFoot && RigBusy();
+	bRigOut = bRig;
+	A.bRig = bRig;
+	const float Brace = PoseMeleeRig(Dt);
+	A.bRigLegs = bRig && Faction == EyeFaction::Fnord && Extra[0] && Extra[0]->IsVisible();
+	A.bRigPalps = bRig && Faction == EyeFaction::Fnord && Extra[4] && Extra[4]->IsVisible();
+	FEyeGun& G = Guns[3];
+	const bool bPick = bRig && Current == 3 && !(LostLimbs & EyeLimb::ArmR);
+	if (G.Model && G.Model->IsVisible() != bPick) { if (bPick) { EyeBlocks::Wake(G.Model); } G.Model->SetVisibility(bPick, true); if (!bPick) { EyeBlocks::Sleep(G.Model); } else { PaintRig(); } }
+	if (bPick)
+	{
+		FVector At; FRotator Rot;
+		PickPose(At, Rot);
+		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2), Presa(3), Presa(4)), FRotator(Rot.Pitch + Presa(0), Rot.Yaw, Rot.Roll + Presa(1)));
+		BobPhase += FVector2D(Vel.X, Vel.Y).Size() * Dt * 0.0165f;
+		BobAmount = FMath::FInterpTo(BobAmount, FMath::Clamp(FVector2D(Vel.X, Vel.Y).Size() / 600.f, 0.f, 1.6f), Dt, 8.f);
+		At += G.Hip + FVector(0.f, FMath::Sin(BobPhase) * 1.4f * BobAmount + 8.f * Brace, FMath::Sin(BobPhase * 2.f) * 1.1f * BobAmount - 38.f * Brace);
+		G.Model->SetRelativeLocationAndRotation(At, FRotator(-30.f * Brace, 0.f, 18.f * Brace));
+	}
+}
+
 void AEyeSurvivor::MeleeTest()
 {
+	// PROVA -EyeMischiaSpia: chi ospita fotografa chi entra mentre colpisce. -EyeMischiaFuori: la mia mischia vista da fuori (terza persona)
+	static const bool bSpy = FParse::Param(FCommandLine::Get(), TEXT("EyeMischiaSpia")), bOutside = FParse::Param(FCommandLine::Get(), TEXT("EyeMischiaFuori"));
+	auto Look = [this](const AEyeSurvivor* P)
+	{
+		const FVector F = FRotator(0.f, P->Yaw, 0.f).Vector(), Rt = FVector(-F.Y, F.X, 0.f), At = P->GetActorLocation();
+		bDebugCam = true;
+		DebugCamAt = At + F * 175.f + Rt * 215.f + FVector(0, 0, 165.f);
+		DebugCamLook = (At + F * 45.f + FVector(0, 0, P->Faction == 2 ? 80.f : 110.f) - DebugCamAt).Rotation();
+	};
+	if (bSpy)
+	{
+		static float Next = 0.f; static int32 N = 0;
+		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+		{
+			if (*It == this || !It->bRemote) { continue; }
+			Look(*It);
+			const float Now = GetWorld()->GetTimeSeconds();
+			if ((It->ExecTime > 0.f || It->MeleeTime > 0.f || It->SwingTime > 0.f) && Now > Next && N < 90)
+			{
+				Next = Now + 0.12f;
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Spia%d_%02d"), It->Faction, N++), true, false);
+				UE_LOG(LogTemp, Display, TEXT("EyeMischiaSpia: foto %d, esecuzione %d a %.2f, colpo %d, piccone %d, corpo unico %d"), N - 1, It->ExecTime > 0.f ? It->ExecStyle : -1, It->ExecT, It->MeleeTime > 0.f ? It->MeleeMove : -1, It->SwingTime > 0.f ? It->SwingStyle : -1, It->bRigOut ? 1 : 0);
+			}
+		}
+	}
+	if (bOutside && !bRemote && GetWorld()->GetTimeSeconds() > 19.f) { bThirdPerson = true; Look(this); }
 	// chi ospita con -EyeMischiaPreda mette una vittima ferma davanti a chi entra (che ha -EyeMischiaTest): cosi' si prova chi entra
 	static const bool bPrey = FParse::Param(FCommandLine::Get(), TEXT("EyeMischiaPreda"));
 	AEyeSurvivor* Guest = nullptr;
@@ -1035,6 +1281,8 @@ void AEyeSurvivor::MeleeTest()
 	while (Move < NumFin && Fin[Move].Fac != Fz) { ++Move; }   // solo le mosse della mia fazione
 	if (Move > Last) { return; }
 	const bool bFin = Move < NumFin;
+	static const bool bNoPrey = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaPreda"));   // solo i colpi, a vuoto: niente battaglia attorno
+	const bool bAlone = bNoPrey && !bFin;
 	if (Shot == -1 && GetNetMode() == NM_Client)
 	{
 		// chi entra usa la vittima che ha messo chi ospita
@@ -1044,7 +1292,7 @@ void AEyeSurvivor::MeleeTest()
 			const float L = FVector::Dist(It->GetActorLocation(), GetActorLocation());
 			if (!It->IsDead() && It->IsHostileTo(this) && L < Near) { Near = L; Foe = *It; }
 		}
-		if (!Foe.IsValid()) { Wait = Tm + 0.3f; return; }
+		if (!Foe.IsValid() && !bAlone) { Wait = Tm + 0.3f; return; }
 		SwitchTimer = 0.f;
 		SwitchTo((bFin ? !(Fin[Move].Need & Hands) : Move >= NumFin + 4) ? 3 : 2);
 		Shot = -2; Wait = Tm + 0.8f;
@@ -1069,9 +1317,12 @@ void AEyeSurvivor::MeleeTest()
 	}
 	if (Shot == -2)
 	{
-		if (!Foe.IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: %d niente vittima"), Move); ++Move; Shot = -1; return; }
+		static bool bRestShot = false;
+		if (bOutside && !bRestShot) { bRestShot = true; Foto(FString::Printf(TEXT("%d_riposo"), Move)); return; }   // l'arma in mano, prima del colpo
+		bRestShot = false;
+		if (!Foe.IsValid() && !bAlone) { UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: %d niente vittima"), Move); ++Move; Shot = -1; return; }
 		if (bFin) { if (!(Fin[Move].Need & Standing)) { Foe->Kicked(FVector::ZeroVector, this); } StartFinisher(Foe.Get(), Move); if (!(Fin[Move].Need & Standing)) { Wait = Tm + 0.05f; } }
-		else if (Move < NumFin + 4) { MeleeMove = Move - NumFin - 1; MeleeLast = MeleeMove < 0 ? -9.f : Tm; Foe->Grabbed(3.f, this, true); LastFin = -1; MeleeTime = 0.f; DoKick(); }
+		else if (Move < NumFin + 4) { MeleeMove = Move - NumFin - 1; MeleeLast = MeleeMove < 0 ? -9.f : Tm; if (Foe.IsValid()) { Foe->Grabbed(3.f, this, true); } LastFin = -1; MeleeTime = 0.f; DoKick(); }
 		else { SwingTime = 0.f; SwingStyle = (Move - NumFin - 4 + 3) % 4; SwingLast = Tm; Swing(); }
 		Shot = 0;
 		return;

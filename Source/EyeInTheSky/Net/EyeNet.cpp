@@ -920,6 +920,7 @@ void AEyeTerraController::Server_Shot_Implementation(const FEyeNetShot& Shot)
 	if (AEyeSurvivor* S = Cast<AEyeSurvivor>(GetPawn()))
 	{
 		S->Multicast_Shot(Shot);
+		if (Shot.Gun == 207 && Shot.Ends.Num() > 0 && FMath::RoundToInt(Shot.Ends[0].X) == 3) { return; }   // (Claude di Manu) dice solo che piccone ha in mano: non fa rumore
 		// gli spari si sentono: chi e' vicino viene a vedere
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 		{

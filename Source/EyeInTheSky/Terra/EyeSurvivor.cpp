@@ -449,7 +449,9 @@ void AEyeSurvivor::TickRemote(float Dt)
 	}
 	bDualGuns = A.bDual;
 	if (Mv == 5) { A.bKick = true; }
+	UpdateRemoteRig(Dt, A);   // (Claude di Manu) il corpo unico: le sue braccia vere, con le mosse che vede lui (EyeMelee.cpp)
 	Avatar.Tick(Dt, A);
+	if (bRigOut) { PlaceRig(GetActorQuat(), Dt); }
 	if (AEyeTerraFX* MFX = AEyeTerraFX::Get(this))
 	{
 		if (Mv == 4)
@@ -474,6 +476,7 @@ void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVe
 	}
 	FEyeNetShot S;
 	S.Gun = GunId;
+	if (GunId == 207) { S.Arsenal = (int8)Guns[3].Arsenal; }
 	if (GunId < NumGuns) { S.Arsenal = (int8)Guns[GunId].Arsenal; }
 	S.Muzzle = Muzzle;
 	for (const FVector& E : Ends) { S.Ends.Add(E); }
@@ -512,6 +515,7 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
 		return;
 	}
+	if (Shot.Gun == 207) { RigHeard(Shot); return; }   // (Claude di Manu) la mossa precisa: la fa lo stesso corpo
 	if (Shot.Gun >= 202 && Shot.Gun <= 206)   // (Claude di Manu) pugni e calci
 	{
 		Avatar.Melee(Shot.Gun - 202);
@@ -521,6 +525,7 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 	if (Shot.Gun == 3 || Shot.Gun == 200)
 	{
 		Avatar.Swing();
+		RigHeard(Shot);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetActorLocation(), 0.7f, 1.f, 2500.f); }
 		return;
 	}
@@ -679,7 +684,7 @@ FVector AEyeSurvivor::GunToView(const FVector& WorldPos) const
 {
 	// le armi si disegnano con un campo visivo loro (GunFov): un punto dell'arma (la bocca) appare sullo
 	// schermo dove, col campo visivo della camera, starebbe questo punto (stessa profondita')
-	if (!Camera) { return WorldPos; }
+	if (!Camera || bRigOut) { return WorldPos; }   // (Claude di Manu) sul corpo visto da fuori e' gia' nel posto giusto
 	const FTransform CT = Camera->GetComponentTransform();
 	FVector L = CT.InverseTransformPosition(WorldPos);
 	const float K = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
@@ -730,6 +735,44 @@ void AEyeSurvivor::BuildHands(USceneComponent* Gun, const FVector& Grip, const F
 	HandBones.Add({ RA, 1 });
 	HandBones.Add({ L, 2 });
 	HandBones.Add({ LA, 3 });
+	BuildTag = OldTag;
+}
+
+/** (Claude di Manu) il piccone con le sue mani: anche sul corpo degli altri giocatori, che non hanno le altre armi in prima persona. */
+void AEyeSurvivor::BuildPick()
+{
+	const uint8 OldTag = BuildTag;
+	BuildTag = 1;
+	const FLinearColor Blued(0.055f, 0.058f, 0.066f);
+	const FLinearColor WoodL(0.2f, 0.085f, 0.035f);
+	const FLinearColor WoodD(0.11f, 0.045f, 0.018f);
+	const FLinearColor Worn(0.16f, 0.16f, 0.17f);   // l'acciaio consumato sugli spigoli
+	const float TanH = FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
+	auto HipAt = [TanH](float Sx, float Sy, float Dist) { return FVector(Dist, Sx * Dist * TanH, Sy * Dist * TanH / 1.7778f); };
+	// --- Piccone: manico tondo di frassino col nastro, testa forgiata a punta e a scalpello ---
+	{
+		FEyeGun& G = Guns[3];
+		G.Name = TEXT("PICCONE");
+		G.Mag = G.Ammo = 0; G.Reserve = 0; G.MaxReserve = 0;
+		G.Rate = 2.4f; G.Damage = 55.f; G.Recoil = 0.f; G.bMelee = true;
+		G.Hip = HipAt(0.36f, -0.7f, 34.f); G.Ads = G.Hip;
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		G.Moving = Part(M, FVector::ZeroVector);
+		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
+		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
+		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f));                                   // l'occhio
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")));  // il cuneo
+		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
+		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
+		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
+		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
+		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Blade->SetHiddenInGame(true);
+		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
+		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
+	}
 	BuildTag = OldTag;
 }
 
@@ -894,30 +937,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Muzzle = Part(M, FVector(44.5f, 0, 0.8f));
 		BuildHands(M, FVector(-7.f, 0, -6.f), FVector(21.f, 0, 0.7f), 2.3f);
 	}
-	// --- Piccone: manico tondo di frassino col nastro, testa forgiata a punta e a scalpello ---
-	{
-		FEyeGun& G = Guns[3];
-		G.Name = TEXT("PICCONE");
-		G.Mag = G.Ammo = 0; G.Reserve = 0; G.MaxReserve = 0;
-		G.Rate = 2.4f; G.Damage = 55.f; G.Recoil = 0.f; G.bMelee = true;
-		G.Hip = HipAt(0.36f, -0.7f, 34.f); G.Ads = G.Hip;
-		USceneComponent* M = Part(ViewRoot, G.Hip);
-		G.Model = M;
-		G.Moving = Part(M, FVector::ZeroVector);
-		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
-		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
-		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		PickHead.Add(Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f));                                   // l'occhio
-		PickHead.Add(Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")));  // il cuneo
-		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
-		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
-		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
-		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
-		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		Blade->SetHiddenInGame(true);
-		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
-		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
-	}
+	BuildPick();
 	// --- Fucile di precisione: canna pesante, freno di bocca, cannocchiale vero, otturatore a pomello ---
 	{
 		FEyeGun& G = Guns[4];
@@ -2458,6 +2478,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	else if (bThirdShown)
 	{
 		bThirdShown = false;
+		if (bRigOut) { SetRigOut(false); }
 		if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
 	}
 
@@ -2551,6 +2572,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	const bool bShadow = !bShow && !bPhotoHide && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
 	if (!bShow && !bShadow)
 	{
+		if (bRigOut) { SetRigOut(false); }
 		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
 		return;
 	}
@@ -2668,7 +2690,17 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
         }
         SelfBodyRoot->SetWorldLocationAndRotation(F,Q);
     }
+	// (Claude di Manu) IL CORPO UNICO: visto da fuori colpisco con le stesse braccia che vedo coi miei occhi
+	{
+		const bool bRig = bThirdShown && !bRideBody && !A.bWall && !A.bPilot && ViewRoot && !bPowerHand && RigBusy();
+		if (bRig != bRigOut) { SetRigOut(bRig); }
+		A.bRig = bRig;
+		const bool bMine = bRig || bShadow;
+		A.bRigLegs = bMine && Faction == EyeFaction::Fnord && Extra[0] && Extra[0]->IsVisible();
+		A.bRigPalps = bMine && Faction == EyeFaction::Fnord && Extra[4] && Extra[4]->IsVisible();
+	}
 	Avatar.Tick(Dt, A);
+	if (bRigOut) { PlaceRig(Q, Dt); }
 	Avatar.SetHoles(Holes, FTransform(FRotator(0.f, Yaw, 0.f), GetActorLocation()));
 }
 
@@ -3700,7 +3732,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			if (!IsTankGunner()) { UpdateWeapon(Dt); }
 			UpdateGrenades(Dt);
 			UpdateCamera(Dt);
-			UpdateViewModel(Dt); UpdateFpArms();
+			UpdateViewModel(Dt); UpdateFpArms(); if (bRigOut) { RootLegs(true); }
 			UpdateLife(Dt);
 			UsePrompt = PassengerOf->IsSub() ? TEXT("[CLIC] SILURI     [F] SCENDI") : IsTankGunner() ? TEXT("[CLIC] CANNONE     [F] SCENDI") : TEXT("[F] SCENDI");
 		}
@@ -3715,7 +3747,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateExecution(Dt);
 		UpdateGrenades(Dt);
 		UpdateCamera(Dt);
-		UpdateViewModel(Dt); UpdateFpArms();
+		UpdateViewModel(Dt); UpdateFpArms(); if (bRigOut) { RootLegs(true); }
 		UpdateFactionLook();   // FAZIONI: armi, braccia e corpo della propria fazione
 		UpdateLife(Dt);
 		UpdateBuild(Dt);
@@ -4150,6 +4182,7 @@ void AEyeSurvivor::RefreshViewModel()
 	Camera->SetEnableFirstPersonScale(true);
 	Camera->SetFirstPersonFieldOfView(GunFov);
 	Camera->SetFirstPersonScale(0.22f);
+	if (bRigOut) { PaintRig(); }
 }
 
 // ----------------------------------------------------------------------

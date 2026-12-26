@@ -197,7 +197,7 @@ void AEyeSurvivor::Swing()
 	Lunge();
 	FireCooldown = 1.f / Guns[3].Rate;
 	Sfx2D(this, *EyeArsenal::ShotSound(Guns[3].Arsenal, 3).ToString(), 0.75f, FMath::FRandRange(0.94f, 1.05f));
-	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
+	SendShot(3, GetEye(), { FVector(2.f, SwingStyle, 0.f) });   // RETE: gli altri vedono il colpo di piccone, proprio questo
 }
 
 void AEyeSurvivor::SwingImpact(const FVector& At, const FVector& Fwd, const FLinearColor& Chip, bool bFlesh)

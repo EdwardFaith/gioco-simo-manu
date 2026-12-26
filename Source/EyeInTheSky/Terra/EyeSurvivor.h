@@ -843,6 +843,23 @@ private:
 	void MeleeCamera(FVector& Off, FRotator& Rot) const;
 	bool PickPose(FVector& At, FRotator& Rot) const;
 	float PoseMeleeRig(float Dt);
+	// --- (Claude di Manu) IL CORPO UNICO: le braccia, il piccone e le mosse che vedi coi tuoi occhi sono le stesse che gli altri (e tu in
+	//     terza persona) vedono sul corpo: lo stesso modello attaccato alle spalle (EyeMelee.cpp, in fondo) ---
+	bool bRigOut = false;
+	float RigRest = 1.f, RigPitch = 0.f, RigSay = 0.f;
+	int32 RigSaid = -99;
+	TWeakObjectPtr<AEyeTerraEnemy> RigFoe;
+	void BuildPick();
+	bool RigBusy() const;
+	void SetRigOut(bool bOut);
+	void PaintRig();
+	void PlaceRig(const FQuat& Body, float Dt);
+	void RootLegs(bool bOnBody);
+	void UpdateRemoteRig(float Dt, struct FEyeAvatarIn& A);
+	void RigNet(int32 Kind, int32 Index);
+	void RigHeard(const struct FEyeNetShot& Shot);
+	void SayPick(float Dt);
+	void UpdateThrown(float Dt);
 	void MeleeTest();
 	/** Il colpo che prende tutto quello che sta nell'arco (piccone e pugni): quanti ne ha presi. */
 	int32 MeleeSweep(float Dmg, float Reach, float FanK, bool bFist);

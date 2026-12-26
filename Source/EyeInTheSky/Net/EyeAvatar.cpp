@@ -744,6 +744,13 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		return;
 	}
+	// (Claude di Manu) IL CORPO UNICO: mentre colpisce le braccia sono quelle vere del giocatore, le nostre si spengono
+	if (In.bRig != bRigOn)
+	{
+		bRigOn = In.bRig;
+		if (AimRoot) { AimRoot->SetVisibility(!bRigOn, true); }
+		ShownGun = -2; ShownTwo = -1; ShownLost = 0xFF;   // rimette a posto braccia e arma qui sotto
+	}
 
 	// braccia, gambe e testa perse: spariscono, sangue e un pezzo che vola via
 	if (In.Lost != ShownLost)
@@ -754,7 +761,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		for (int32 i = 0; i < 5; ++i)
 		{
 			const bool bLost = (In.Lost & Bits[i]) != 0;
-			if (Limbs[i]) { Limbs[i]->SetVisibility(!bLost, true); }
+			if (Limbs[i]) { Limbs[i]->SetVisibility(!bLost && !(bRigOn && i < 2), true); }
 			if (bLost && !(Before & Bits[i]) && ShownLost != 0xFF) { LoseFX(Limbs[i], i < 2 || i == 4); }
 		}
 		ShownLost = In.Lost;
@@ -763,7 +770,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 
 	// l'arma in mano (niente arma senza braccio destro, o alla guida)
-	const int32 WantGun = (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun == 5 ? 2 : (In.Gun == 6 ? 4 : (In.Gun == 7 ? 1 : In.Gun)), 0, 4);   // le armi nuove: il modello piu' simile
+	const int32 WantGun = bRigOn || (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun == 5 ? 2 : (In.Gun == 6 ? 4 : (In.Gun == 7 ? 1 : In.Gun)), 0, 4);   // le armi nuove: il modello piu' simile
 	if (WantGun != ShownGun)
 	{
 		for (int32 g = 0; g < 5; ++g)
@@ -781,9 +788,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		if (Two != ShownTwo)
 		{
 			ShownTwo = Two;
-			Holding->SetVisibility(Two == 1, false);
+			Holding->SetVisibility(Two == 1 && !bRigOn, false);
 			const uint8 ArmBit[2] = { EyeLimb::ArmL, EyeLimb::ArmR };
-			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !(In.Lost & ArmBit[s]), true); } }
+			for (int32 s = 0; s < 2; ++s) { if (Shoulder[s]) { Shoulder[s]->SetVisibility(Two == 0 && !bRigOn && !(In.Lost & ArmBit[s]), true); } }
 		}
 	}
 	UpdateDual(In.bDual, Dt);
@@ -870,6 +877,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		for (int32 i = 0; i < 6; ++i)
 		{
 			if (!SpiderLeg[i]) { continue; }
+			if (i % 3 == 0) { const bool bLeg = !In.bRigLegs && !(In.Lost & (i < 3 ? EyeLimb::ArmL : EyeLimb::ArmR)); if (SpiderLeg[i]->IsVisible() != bLeg) { SpiderLeg[i]->SetVisibility(bLeg, true); } }
 			const int32 sd = i < 3 ? -1 : 1, k = i % 3;
 			const float P = WalkPhase * 1.6f + ((k + (sd > 0 ? 1 : 0)) % 2) * PI + 0.14f * k;
 			const float Sw = FMath::Sin(P) * (16.f + Wall * 9.f) * Amp;
@@ -908,7 +916,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			// (Astra) le mani: 0 e 1 a destra, 2 e 3 a sinistra; quella alta colpisce, quella bassa accompagna
 			const float Hand = w < 2 ? 1.f : -1.f;
 			const bool bUpper = w % 2 == 0;
-			const bool bShow = !(In.Lost & (w < 2 ? EyeLimb::ArmR : EyeLimb::ArmL));
+			const bool bShow = !bRigOn && !(In.Lost & (w < 2 ? EyeLimb::ArmR : EyeLimb::ArmL));
 			if (HaloArm[w]->IsVisible() != bShow) { HaloArm[w]->SetVisibility(bShow, true); }
 			const float Sweep = FMath::Sin(WalkPhase + Hand * 1.57f + w * 0.4f) * WalkAmount * 13.f;
 			const float Fan = FMath::Sin(WingBeat * 0.5f + w * 0.9f) * 4.f + Air * 17.f + Arc.Wind * 18.f;
@@ -954,6 +962,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 
 	for (int32 s = 0; s < 2; ++s)
 	{
+		if (bSpider && Wing[s] && Wing[s]->IsVisible() == In.bRigPalps) { Wing[s]->SetVisibility(!In.bRigPalps, true); }
 		const float F = WalkPhase + s * PI;
 		const EyeMotion::FStep Foot = EyeMotion::Step(F);
 		const float Swing = Foot.Reach*28.f*WalkAmount;
@@ -1003,8 +1012,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		// (Astra) correndo senza mirare l'arma si abbassa e si mette di traverso; sul muro lo sguardo non piega il busto
 		const float Run = Motion.Run*Active*(1.f-ReloadAlpha)*((In.Flags & EyePoseFlags::Aim) ? 0.f : 1.f);
-		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+Arc.Hit*12.f-Arc.Wind*5.f+(MeleeLimb!=1?MH*30.f-MW*12.f:0.f), Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
-			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+Arc.Pitch()*0.52f*Active-Run*13.f+MUp*(MH*42.f-MW*30.f), Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
+		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+(bRigOn?0.f:Arc.Hit*12.f-Arc.Wind*5.f+(MeleeLimb!=1?MH*30.f-MW*12.f:0.f)), Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
+			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+(bRigOn?0.f:Arc.Pitch()*0.52f*Active+MUp*(MH*42.f-MW*30.f))-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
 	}
 	if (Neck) { Neck->SetRelativeRotation(FRotator((In.bGrip ? SmoothPitch : AimPitch) * 0.4f + Lean * 0.5f, LookYaw + FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
@@ -1294,8 +1303,8 @@ void FEyeAvatar::PoseSkin(bool bOwn, uint8 Lost, float Dt)
 	}
 	auto Pair = [](int32 b) { return 3u << b; };
 	uint32 Hide = 0;
-	if (bOwn || (Lost & EyeLimb::ArmL)) { Hide |= Pair(FEyeSkinBody::ArmL); }   // coi tuoi occhi le braccia sono quelle con l'arma
-	if (bOwn || (Lost & EyeLimb::ArmR)) { Hide |= Pair(FEyeSkinBody::ArmR); }
+	if (bOwn || bRigOn || (Lost & EyeLimb::ArmL)) { Hide |= Pair(FEyeSkinBody::ArmL); }   // coi tuoi occhi le braccia sono quelle con l'arma
+	if (bOwn || bRigOn || (Lost & EyeLimb::ArmR)) { Hide |= Pair(FEyeSkinBody::ArmR); }
 	if (Lost & EyeLimb::LegL) { Hide |= Pair(FEyeSkinBody::ThighL); }
 	if (Lost & EyeLimb::LegR) { Hide |= Pair(FEyeSkinBody::ThighR); }
 	SkinBody.Pose(Now, Hide);

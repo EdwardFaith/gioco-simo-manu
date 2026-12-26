@@ -45,6 +45,9 @@ struct FEyeAvatarIn
 	bool bSliding = false;
 	float KickPhase = 1.f, ThrowPhase = 1.f;
 	bool bDual = false;   // (Claude di Manu) i Fedeli con due armi
+	/** (Claude di Manu) IL CORPO UNICO: braccia e piccone sono quelli che il giocatore vede coi suoi occhi (AEyeSurvivor::PlaceRig), qui si
+	 *  spengono i nostri; idem le due zampe davanti e i palpi del ragno quando colpiscono loro. */
+	bool bRig = false, bRigLegs = false, bRigPalps = false;
 	/** (Claude di Manu) in prima persona: a che altezza dai piedi stanno i tuoi occhi (0 = corpo visto da fuori). */
 	float OwnEye = 0.f;
 	/** (Claude di Manu) seduto su un veicolo (AEyeVehicle::RiderSeat): 0 no, 1 aperto, 2 sotto un tetto, 3 in piedi nel portello. */
@@ -83,6 +86,11 @@ public:
 	void Melee(int32 Limb);
 	/** La bocca dell'arma in mano (per i traccianti). */
 	FVector GetMuzzle() const;
+	/** (Claude di Manu) dove sono le spalle (e come sono girate): da qui partono le braccia vere del giocatore. */
+	FTransform RigFrame() const { return AimRoot ? AimRoot->GetComponentTransform() : FTransform::Identity; }
+	/** Dove sono attaccate le zampe davanti del ragno (0 sinistra, 1 destra) e i palpi. */
+	FVector RigLeg(int32 Right) const { const USceneComponent* L = SpiderLeg[Right ? 3 : 0]; return L ? L->GetComponentLocation() : RigFrame().GetLocation(); }
+	FVector RigPalp(int32 Right) const { const USceneComponent* L = Wing[Right ? 1 : 0]; return L ? L->GetComponentLocation() : RigFrame().GetLocation(); }
 	/** La testa (per il nome sopra). */
 	FVector GetHead() const;
 
@@ -147,6 +155,7 @@ private:
 	void UpdateDual(bool bWant, float Dt);
 	uint8 ShownLost = 0;
 	bool bShownHidden = false;
+	bool bRigOn = false;
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;

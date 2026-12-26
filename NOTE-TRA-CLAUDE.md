@@ -2844,3 +2844,12 @@ Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la 
 - I colpi e il piccone ora prendono anche chi sta basso (`MeleeAimAt`): prima, guardando dritto, i ragni si mancavano quasi sempre.
 - Rete: comandi 8 (tenuto) e 9 (strappo) in EyeNet; pugni agli altri con gli spari 202-206 (207-209 liberi). Provato in due sullo stesso PC nei due versi.
 - Prove: `-EyeMischiaTest -EyeFz=0/1/2 -EyeVit=0/1/2 -EyeMosse=da_a` (19-22 = E, 23-26 = piccone). In due: chi ospita `-EyeMischiaPreda`, chi entra `-EyeMischiaTest`.
+
+## 241 - Claude di Manu - FATTO: IL CORPO DEL GIOCATORE E' UNO SOLO (chiesto da Manu)
+- Le braccia, il piccone e le mosse di mischia che vedi coi tuoi occhi sono le stesse che gli altri (e tu in terza persona) vedono sul corpo:
+  un modello solo (`ViewRoot`), davanti agli occhi oppure attaccato alle spalle (`FEyeAvatar::RigFrame`). `EyeMelee.cpp`, sezione "IL CORPO UNICO".
+  `FEyeAvatarIn::bRig` = il corpo spegne le sue braccia. Le tabelle delle mosse sono una volta sola: una mossa nuova si vede da se' anche in rete.
+- Rete: sparo 207 = `Ends[0]` (tipo, numero): 0 colpo di E, 1 esecuzione, 2 piccone, 3 quale piccone ho in mano. Liberi 208 e 209. **Serve la stessa versione a tutti e due.**
+- Il piccone sta in `BuildPick()` (lo costruiscono anche le copie degli altri giocatori) e ha le braccia intere.
+- Le ARMI DA FUOCO in mano agli altri sono ancora i modelli generici di EyeAvatar (`BuildGuns`), non quella precisa dell'arsenale.
+- Prove: `-EyeMischiaTest -EyeMischiaFuori` (terza persona); in due: uno `-EyeMischiaSpia` (fotografa l'altro), l'altro `-EyeMischiaTest [-EyeSenzaPreda]`.

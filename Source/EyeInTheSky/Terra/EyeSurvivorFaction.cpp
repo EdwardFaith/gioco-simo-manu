@@ -406,15 +406,18 @@ void AEyeSurvivor::UpdateFpArms()
 	// (Claude di Manu) come nei giochi veri: le braccia vanno dalle mani alle spalle senza tagli. La spalla sta ferma sotto e
 	// di lato alla testa, il gomito in basso e in fuori; avambraccio e braccio si allungano un poco se la mano va lontano.
 	if (!Camera || FpArms.Num() == 0) { return; }
-	const FTransform Cam = Camera->GetComponentTransform();
+	// (Claude di Manu) viste da fuori le braccia partono dalle spalle del corpo, non da sotto gli occhi
+	const FTransform Cam = bRigOut && ViewRoot ? FTransform(ViewRoot->GetComponentQuat(), ViewRoot->GetComponentLocation()) : Camera->GetComponentTransform();
+	const FTransform Body = bRigOut ? Avatar.RigFrame() : FTransform::Identity;
 	for (const FFpArm& A : FpArms)
 	{
 		USceneComponent* H = A.Hand.Get(); USceneComponent* F = A.Fore.Get(); USceneComponent* U = A.Upper.Get();
 		if (!H || !F || !U || !H->IsVisible()) { continue; }
 		const FTransform HT = H->GetComponentTransform();
 		const float Sc = (float)HT.GetScale3D().GetAbsMax(), Side = A.bRight ? 1.f : -1.f;
+		if (Sc < 0.02f) { F->SetWorldScale3D(FVector(0.001f)); U->SetWorldScale3D(FVector(0.001f)); continue; }   // l'arma messa via in terza persona
 		const FVector Wrist = HT.TransformPosition(FVector(-3.f, 0.f, 0.f));
-		const FVector Shoulder = Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f) + A.Shift);
+		const FVector Shoulder = bRigOut ? Body.TransformPosition(Faction == 1 ? FVector(-2.f, Side * 15.f, -16.f) + A.Shift * 0.4f : FVector(-2.2f, Side * 20.3f, -1.9f) + A.Shift) : Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f) + A.Shift);
 		const float L1 = 28.f, L2 = 24.f * FMath::Clamp(Sc, 0.6f, 1.f);
 		const FVector To = Wrist - Shoulder;
 		const float D = FMath::Max(1.f, (float)To.Size()), Grow = FMath::Max(1.f, D / ((L1 + L2) * 0.985f));
@@ -508,7 +511,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 			const float C = Presa(13), Sc = Presa(14);
 			const float Fist[4] = { C - 2.f, C, C, C + 4.f };
 			B->SetRelativeLocationAndRotation(FVector(6.f, 0.f, bRight ? Presa(6) : Presa(5)), FRotator(0.f, bRight ? Presa(10) : Presa(7), 0.f));
-			FpHand(B, S, FVector(-3.6f * Sc, (bRight ? 3.9f : -3.9f) * Sc, 0.f), FQuat(FVector::ForwardVector, bRight ? HALF_PI : -HALF_PI), Sc, bRight, Fist, 0.f, bRight ? Presa(11) : Presa(8), bRight ? Presa(12) : Presa(9), Presa(15), true);
+			FpHand(B, S, FVector(-3.6f * Sc, (bRight ? 3.9f : -3.9f) * Sc, 0.f), FQuat(FVector::ForwardVector, bRight ? HALF_PI : -HALF_PI), Sc, bRight, Fist, 0.f, bRight ? Presa(11) : Presa(8), bRight ? Presa(12) : Presa(9), FMath::Min(Presa(15), 0.9f), true);   // (braccio intero fino alla spalla: visto da fuori restava staccato)
 			continue;
 		}
 		if (HB.Value == 0)
