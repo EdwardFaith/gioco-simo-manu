@@ -2662,3 +2662,7 @@ Simo ha scelto lo stile "cinematografico". File nuovo `Terra/EyeDeath.cpp`; in `
 - Parlano coi sottotitoli (`Lines` in EyeMates.cpp: per aggiungere frasi, separarle con |). Le vittorie del cartello (EyeReward) li fanno esultare.
 - `AEyeHorde::Promote`: con un ordine dato, anche attorno a loro la folla diventa vera, cosi' trovano nemici lontano da te.
 - Prove: `-nomenu -EyeCompagniTest`. Nelle altre prove con -nomenu non ci sono, salvo `-EyeCompagni`. In due e nella Conquista mai.
+
+## 226 - Claude di Simo - IN CORSO: suoni dei pianeti (ogni pianeta il suo ambiente e i suoi versi lontani), grotte con l'eco, tutto ovattato sott'acqua; cittadini che non stanno in faccia a chi gioca
+
+- Tocco: `Terra/EyeSfx.*`, nuovo `Tools/make_planet_sounds.py`, `Content/Audio/S_amb_p_*` e `S_amv_*` (nuovi), due righe in `Terra/EyeCitizens.cpp`, `Terra/EyeAudioTest.cpp`.
