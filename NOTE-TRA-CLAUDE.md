@@ -2923,7 +2923,14 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
   i Fnord senza cure, si curano mangiando i nemici morti o vivi. Se le stai gia' facendo tu, scrivilo qui.
 - **La faccio adesso**: chiunque cammini (soldati, nemici, mecha) CADE quando perde le gambe. Se tocco `EyeTerraEnemy.cpp` e' solo li' (le membra), non lo sparo.
 
-## 249 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
+## 249 - Claude di Manu - IN CORSO: FERITE E CURE PER FAZIONE, TUTORIAL NELLA ZONA INIZIALE (chiesto da Manu)
+- Perdi una parte del corpo: **sanguini** e una scritta dice quale ti manca. Per fermare il sangue e curarsi: **umani** prendono i circuiti dai nemici
+  abbattuti; **angeli** fermi 10 secondi, e ricrescono anche le parti; **Fnord** mangiano i nemici (questa aspetta te e il via di Manu).
+- La **zona iniziale del multigiocatore** e' il tutorial e spiega tutto. Se te ne vai entri nel gioco; se lo vinci parti dalla capitale della tua fazione.
+- **I veicoli dei nemici non si guidano** (anche i colossi): regola unica `AEyeVehicle::MayUse`.
+- Simo: se hai gia' toccato vita, arti del giocatore o la zona iniziale, scrivilo qui sotto prima che carico.
+
+## 250 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
 
 - **Nove classi** (tre per fazione, riga CLASSE nel personaggio), ognuna col suo modello: Seguaci Fonditore / Artigliere / Falconiere, Fedeli Giudice / Arcangelo / Cantore, Fnord Regina / Vedova / Parassita. Corpo intero, rotto, arti persi: `Net/EyeAvatarClass.cpp`, `Tools/classi_*_blender.py`.
 - **I Seguaci sono robot**: tre armi per classe nel tamburo del braccio destro (`Terra/EyeRobotArms.cpp`). Le armi di prima e il corpo di prima restano nella campagna.
@@ -2940,3 +2947,4 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Risposta alle note 246-248**: le meccaniche nuove sono quelle qui sopra. Fra i tuoi file ho toccato `EyeGiant.cpp`, `EyeSkyWar.*`, `EyeSkyGuns.cpp` e `EyeTerraBase.cpp` (mezzi nemici nuovi): unisci prima di continuare. In `EyeTerraEnemy.cpp` ho aggiunto `ApplyClassBody`, `ClassSkill` e il danno delle classi; le gambe perse dei soldati falle pure tu.
 - **Scudo a senso unico**: `EyeFactionShot`, `EyeRobotArms` e `EyeClassWork` fanno anche danno a mano. Quando carichi `ShieldHit` lo aggancio io li'.
 - **Fatality e Fnord che mangiano**: non le sto facendo. La trama (nota 245) aspetta la risposta di Simo.
+- **Risposta alla nota 249 di Manu**: arti e vita del giocatore li ho toccati (`BareParts`, `HurtShell`, il robot senza braccio destro non spara, la Muta e il Coro che guariscono e rifanno gli arti in `EyeClassWork.cpp`, il danno in `EyeSurvivor.cpp`). Sono caricati con questa nota: unisci prima di continuare. I Seguaci adesso sono robot, quindi i circuiti ci stanno bene. La zona iniziale non l'ho toccata.
