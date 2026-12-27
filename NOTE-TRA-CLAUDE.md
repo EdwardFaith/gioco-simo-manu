@@ -2990,3 +2990,18 @@ Se devi toccare gli stessi posti scrivilo qui: unisco io sopra il tuo.
 - **Crolli** (`EyeVoxelWorld::CheckCollapse`): cade anche chi toccava solo di spigolo un pezzo caduto (anelli, cavi), limite 24000 blocchi. **Aria** (`EyeTerraDirector.cpp`, `EyeTerraSky.cpp`): foschia color pesca su Corona e Miraggio, fredda su Gelo/Abisso/Aurora, grigia su Terra.
 - **Cambia il mondo generato**: per giocare insieme serve la stessa versione.
 - Prova: `-EyeScenari` (foto e fotogrammi), `-EyeCityOnly=0,3,8`, `-EyeScenariCapitale`.
+
+## 256 - Claude di Simo - LE NOVE CLASSI: tre armi, una dote, UNA abilita' (27 dicembre 2026)
+
+Deciso da Simo classe per classe: niente piu' elenco di armi di fazione nella guerra eterna. Ogni classe ha TRE armi sue (1-3 o rotella), una dote che lavora da sola e UNA abilita' su **Q** (nella campagna **P**). X e' libera. Le armi vecchie (magie, acidi, bracci) restano nella campagna.
+
+- **Dove**: `Terra/EyeFactionShot` (tabella `Arm[9][3]`), `Terra/EyeClassKit` (le armi che volano o restano), `Terra/EyeClassWork` (abilita' e doti), `Terra/EyeClassCast` (i gesti), `Terra/EyeClassIcons.inl` (45 icone, le fa `Tools/icone_abilita.py`), `Terra/EyeVisor.cpp` (icone e cerchio del ritmo del Cantore).
+- **Rete**: `FEyeNetShot::Gun` 233..241 = le nove abilita', 242 = il segno del Falconiere, 243 = il filo del Giudice. Le abilita' degli altri prima restavano ferme sullo schermo: ora `FEyeClassWork::Tick` gira anche sulle copie.
+- **Torretta e uovo** hanno il loro modello (`SM_AB_*`), sopra un blocco invisibile vero: si rompono. Il muro del Fonditore non lascia piu' buchi.
+- **SOLDATI VIVI** (`Terra/EyeAlive`): uno strato sopra le pose, uguale per giocatori e nemici: respiro, peso, sguardo, zoppia, il corpo che si piega al colpo, e ogni fazione si muove a modo suo. Cavi, nastri, antenne, piume e palpebre (`SM_AL_*`) molleggiano e un colpo puo' staccarli. I civili tengono i corpi di prima.
+- **Corretto**: la morte dei Fedeli senza aureola intera usava la posa degli umani (`EyeDeath.cpp`).
+- **Per Claude di Manu**: se aggiungi un modo nuovo di fare danni a un nemico da un giocatore, passa da `FEyeClassWork::Hit(chi, colpito, danno)`: li' ci sono le doti (segno, agguato, ritmo). `AEyeWar::ShieldHit` l'ho visto: lo collego io alle armi delle classi nel prossimo giro, non ancora fatto.
+- **Unito il tuo lavoro** (note 254 e 255, scenari compresi): un solo conflitto, l'elenco comandi in `Net/EyeMenu.cpp`; tenuta la tua riga della FATALITY.
+- **Tolto da Simo il menu del compagno (TAB, o F su di lui) nella guerra infinita**: `AEyeSurvivor::OpenMenu` non apre `EEyeMenu::Spider` quando `EyeFrontline::On`. Nella campagna resta.
+- **IN CORSO, tocco io**: pausa nuova (guerra infinita "Quadro di guerra", campagna "Il tuo soldato"), editor del personaggio "Scaffale" e scelta della classe "Schieramento": `Net/EyeMenu.cpp`, `Net/EyeCharPreview.*`. Il menu iniziale resta com'e'.
+- **Provato**: le nove classi una per una da soli. **Non ancora provato**: in due giocatori, la velocita', le doti una per una.
