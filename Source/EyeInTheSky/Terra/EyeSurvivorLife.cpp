@@ -1,6 +1,7 @@
 // EYE IN THE SKY - TERRA: la vita di Edward (zaino,
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyeSurvivor.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
@@ -163,7 +164,8 @@ void AEyeSurvivor::UpdateLife(float Dt)
 
 void AEyeSurvivor::UseMedkit()
 {
-	if (Health >= 100.f && GetLostLimbs() == 0 && BareParts == 0)
+	const bool bMends = EyeBleeding::SyringeMends(this);   // (Claude di Manu) riattacca le parti solo ai Fnord: gli altri hanno la loro cura
+	if (Health >= 100.f && (!bMends || (GetLostLimbs() == 0 && BareParts == 0)))
 	{
 		return;
 	}
@@ -173,7 +175,7 @@ void AEyeSurvivor::UseMedkit()
 		return;
 	}
 	Heal(60.f);
-	RestoreLimbs();   // la siringa riattacca braccia e gambe
+	if (bMends) { RestoreLimbs(); }   // la siringa riattacca braccia e gambe
 	ShowMessage(TEXT("SIRINGA: +60"), 1.5f);
 	Sfx2D(this, TEXT("heal"), 0.9f);
 }

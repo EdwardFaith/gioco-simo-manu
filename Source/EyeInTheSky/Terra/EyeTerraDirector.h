@@ -252,6 +252,7 @@ public:
 	UFUNCTION(Server, Reliable) void Server_GiantHit(int32 Id, FVector_NetQuantize At, float Radius);
 	/** (Claude di Simo) un colpo a un mostro gigante (Terra/EyeBeast.cpp). */
 	UFUNCTION(Server, Reliable) void Server_BeastHit(int32 Id, FVector_NetQuantize At, float Damage);
+	UFUNCTION(Server, Unreliable) void Server_GiantShot(int32 Id, uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To);   // (Claude di Manu)
 	UFUNCTION(Server, Reliable) void Server_GiantPilot(int32 Id, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_GiantMove(int32 Id, FVector_NetQuantize10 Pos, float Heading, float Phase, int8 HeadPitch);
 	/** (Claude di Simo) LE NAVI PIRATA IN RETE (Space/EyeSpacePirates.cpp): un colpo (Kind 0 palla di cannone, 1 colpo/esplosione),

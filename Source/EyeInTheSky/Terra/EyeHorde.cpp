@@ -1291,7 +1291,7 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		const float A = (U.Slot / (float)FMath::Max(1, Q.Members)) * 2.f * PI + (U.Squad % 5) * 0.4f + FMath::FloorToFloat(Time / 14.f + U.Slot * 0.37f) * 0.9f;
 		FVector C = Q.Goal;
 		if (War && Job == AEyeWar::JobGenerator) { C = War->GeneratorFeet(Q.GoalPoint); }
-		else if (War && Job == AEyeWar::JobFlak) { C = War->FlakFeet(Q.GoalPoint); }
+		else if (War && Job == AEyeWar::JobFlak) { C = War->FlakYard(Q.GoalPoint); }
 		FVector2D Dk(FMath::Cos(A), FMath::Sin(A));
 		if (C != Q.Goal) { U.Want = C + FVector(Dk.X, Dk.Y, 0.f) * 330.f; }
 		else
@@ -1727,6 +1727,8 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 			if (!U.bAlive || U.Real.IsValid() || U.RealTank.IsValid()) { continue; }
 			const float D = FVector::Dist(U.Pos + FVector(0, 0, 80), Point);
 			if (D > Reach) { continue; }
+			FVector Skin;
+			if (U.Dome >= 0 && AEyeWar::ShieldHit(this, Point, U.Pos + FVector(0, 0, 80), Skin)) { continue; }   // (Claude di Manu) lo scudo li copre
 			const float F = FMath::Clamp(1.f - D / Reach, 0.f, 1.f);
 			U.HP -= Damage * F * F * (U.Kind == EyeHordeKind::Tank ? 1.5f * EyeImpact::Style(Got.Hit).Armor : 2.f);
 			U.Crouch = 1.f;

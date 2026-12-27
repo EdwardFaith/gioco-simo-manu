@@ -17,7 +17,7 @@ void FEyeBarracksLook::Clear()
 	for (int32 i = 0; i < Num; ++i) { EyeSkyCraft::Destroy(Set[i]); Style[i] = -1; }
 }
 
-void FEyeBarracksLook::Show(AActor* Owner, UEyeBlockMesh* M, EWhat What, int32 InStyle, bool bUp)
+void FEyeBarracksLook::Show(AActor* Owner, UEyeBlockMesh* M, EWhat What, int32 InStyle, bool bUp, float Scale)
 {
 	EyeRobot::FSet& S = Set[What];
 	if (!bUp)
@@ -36,7 +36,7 @@ void FEyeBarracksLook::Show(AActor* Owner, UEyeBlockMesh* M, EWhat What, int32 I
 		if (InStyle >= 0 && InStyle <= 2)
 		{
 			const TCHAR* F = InStyle == 1 ? TEXT("O") : (InStyle == 2 ? TEXT("V") : TEXT("R"));
-			EyeRobot::Add(S, Owner, M, *FString::Printf(TEXT("CAS_%s_%s"), F, What == Flak ? TEXT("Contraerea") : TEXT("Generatore")), FVector::ZeroVector, FRotator::ZeroRotator, FileScale, 1.f);
+			EyeRobot::Add(S, Owner, M, *FString::Printf(TEXT("CAS_%s_%s"), F, What >= Flak ? TEXT("Contraerea") : TEXT("Generatore")), FVector::ZeroVector, FRotator::ZeroRotator, FileScale * Scale, 1.f);
 		}
 	}
 	else { EyeSkyCraft::Fix(S); }

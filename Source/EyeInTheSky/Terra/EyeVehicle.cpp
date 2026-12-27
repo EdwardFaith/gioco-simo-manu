@@ -459,28 +459,28 @@ float AEyeVehicle::GetZone(int32 Z) const
 	return FMath::Clamp(FMath::Max(Zone[Z] / FMath::Max(1.f, MaxHealth * 0.38f), (1.f - GetHealth01()) * 0.85f - 0.15f), 0.f, 1.f);
 }
 
+int32 AEyeVehicle::OwnerSide() const
+{
+	if (IsPirate()) { return -1; }
+	if (EyeTeam::IsFaction(ArmyTeam)) { return (int32)ArmyTeam - (int32)EyeTeam::FactionFirst; }
+	if (Kind == EEyeVehicleKind::Mech || IsGunship() || IsNaval()) { return (int32)MechFaction; }
+	return IsLand() && Rig ? Fz() : -1;
+}
+
+bool AEyeVehicle::MayUse(const AEyeSurvivor* P) const
+{
+	const int32 Side = OwnerSide();
+	return P && (Side < 0 || Side > 2 || (int32)P->GetFaction() == Side);
+}
+
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
 	if (!P || bWrecked || Carrier) { return; }
-	// (Claude di Manu) il gundam lo guida solo chi e' della sua fazione
-	if (Kind == EEyeVehicleKind::Mech && (int32)P->GetFaction() != (int32)MechFaction)
+	// (Claude di Manu) I VEICOLI DEI NEMICI NON SI GUIDANO: una regola sola per tutti (quelli di nessuno li prende chiunque)
+	if (IsPirate() && CrewAlive() > 0) { P->ShowMessage(TEXT("A BORDO CI SONO ANCORA I PIRATI"), 3.f, true); return; }
+	if (!MayUse(P))
 	{
-		P->ShowMessage(FString::Printf(TEXT("E' IL GUNDAM DEI %s: LO GUIDA SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
-		return;
-	}
-	if (IsLand() && Rig && (int32)P->GetFaction() != Fz())
-	{
-		P->ShowMessage(FString::Printf(TEXT("%s E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), LandName(), EyeConquest::SideName(Fz())), 3.f, true);
-		return;
-	}
-	if (IsGunship() && (int32)P->GetFaction() != (int32)MechFaction)
-	{
-		P->ShowMessage(FString::Printf(TEXT("%s E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), GetKindName(), EyeConquest::SideName(MechFaction)), 3.f, true);
-		return;
-	}
-	if (IsPirate() ? CrewAlive() > 0 : (IsNaval() && (int32)P->GetFaction() != (int32)MechFaction))
-	{
-		P->ShowMessage(IsPirate() ? FString(TEXT("A BORDO CI SONO ANCORA I PIRATI")) : FString::Printf(TEXT("E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
+		P->ShowMessage(FString::Printf(TEXT("E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(OwnerSide())), 3.f, true);
 		return;
 	}
 	// (Claude di Simo) c'e' gia' chi guida: si sale come PASSEGGERO (jeep e auto: si spara dal finestrino; carro: cannoniere)
@@ -670,7 +670,7 @@ void AEyeVehicle::ServerSetPassenger(AEyeSurvivor* S, int32 InSeat, bool bOn)
 	if (NetPassengers.Num() < GetPassengerSeats()) { NetPassengers.SetNum(GetPassengerSeats()); }
 	// chi si alza (o cambia posto) lascia libero il suo
 	for (TObjectPtr<AEyeSurvivor>& O : NetPassengers) { if (O == S) { O = nullptr; } }
-	if (!bOn || bWrecked || !NetPassengers.IsValidIndex(InSeat - 1)) { return; }
+	if (!bOn || bWrecked || !MayUse(S) || !NetPassengers.IsValidIndex(InSeat - 1)) { return; }
 	AEyeSurvivor* Was = NetPassengers[InSeat - 1];
 	if (Was && Was != S && !Was->IsDead()) { return; }   // occupato: chi arriva dopo restera' in piedi (lo vede da se')
 	NetPassengers[InSeat - 1] = S;
@@ -784,6 +784,7 @@ void AEyeVehicle::Drive(float Dt)
 	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); }
 
 	const bool bMech = Kind == EEyeVehicleKind::Mech;
+	if (bMech && MechFallen()) { Thr = St = 0.f; Speed = 0.f; bGrounded = true; }   // (Claude di Manu) cade: non cammina piu'
 	const bool bTank = Kind == EEyeVehicleKind::Tank || bMech;   // (Claude di Manu) il gundam gira su se stesso e sfonda come il carro
 	const float Max = MaxSpeed * (bBoost && !bTank ? 1.3f : 1.f);
 	if (bGrounded)
@@ -1101,7 +1102,7 @@ void AEyeVehicle::AnimateSuspension(float Dt)
 	const bool bOn = Driver.IsValid() || bArmy;
 	EngineT += Dt * (26.f + 30.f * FMath::Clamp(FMath::Abs(Speed) / MaxSpeed, 0.f, 1.f));
 	const float Shiver = bOn && Kind != EEyeVehicleKind::Mech ? (bCar ? 0.09f : 0.13f) : 0.f;
-	Body->SetRelativeRotation(FRotator(Pitch+LoadPitch+Shiver*FMath::Sin(EngineT),0.f,Roll+LoadRoll+Shiver*1.4f*FMath::Sin(EngineT*0.77f+1.f)));
+	if (MechFall <= 0.f) Body->SetRelativeRotation(FRotator(Pitch+LoadPitch+Shiver*FMath::Sin(EngineT),0.f,Roll+LoadRoll+Shiver*1.4f*FMath::Sin(EngineT*0.77f+1.f)));
 	if (bCar) { AnimateWheels(Dt); }
 	// la polvere dietro le ruote e i cingoli quando si va forte
 	DustT -= Dt;
@@ -1388,6 +1389,19 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 		if (Fr < 0.5f) { EyeRobot::Break(Robot, MechCut[0], true); }
 		if (Fr < 0.3f) { EyeRobot::Break(Robot, MechCut[1], true); }
 		if (Fr < 0.15f) { EyeRobot::Break(Robot, MechCut[2], true); }
+		// (Claude di Manu) le gambe hanno la loro vita: spezzata una, il gundam cade (AnimateMech)
+		const FVector L = GetActorTransform().InverseTransformPosition(At);
+		if (L.Z < 440.f && At != Pos + FVector(0, 0, 120.f))
+		{
+			const bool bWide = Event.IsOfType(FRadialDamageEvent::ClassID);
+			for (int32 s = 0; s < 2; ++s)
+			{
+				if (!bWide && (L.Y < 0.f) != (s == 0)) { continue; }
+				MechLegHit[s] += Damage * (bWide ? 0.6f : 1.f);
+				if (MechLegHit[s] < MaxHealth * 0.22f || MechFallen()) { continue; }
+				for (int32 k = L.Z > 230.f ? 0 : 1; k < 3; ++k) { EyeRobot::Break(Robot, MechLegPart[s][k], true); }
+			}
+		}
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(Damage > 60.f ? TEXT("hit_corazza") : TEXT("impact_metal"), At, FMath::Clamp(Damage / 60.f, 0.3f, 1.f), FMath::FRandRange(0.9f, 1.08f), 3500.f); }
 	// a chi guida arriva poco: la jeep e' aperta, l'auto ha le lamiere, il carro la corazza
@@ -1589,6 +1603,7 @@ void AEyeVehicle::ServerSetDriver(AEyeSurvivor* S, AController* By)
 	if (bWrecked) { return; }
 	if (S)
 	{
+		if (!MayUse(S)) { return; }
 		if (NetDriverPawn && NetDriverPawn != S) { return; }
 		// se lo guidavo io (chi ospita) non lo puo' prendere un altro
 		if (Driver.IsValid() && Driver.Get() != S) { return; }
@@ -1990,11 +2005,11 @@ void AEyeVehicle::BuildMech()
 	{
 		const bool bL = s == 0;
 		MechLeg[s] = Pivot(MechPelvis, FVector(0.f, bL ? -95.f : 95.f, -10.f));
-		Piece(MechLeg[s], TEXT("Coscia"), bL);
+		MechLegPart[s][0] = Piece(MechLeg[s], TEXT("Coscia"), bL);
 		MechKnee[s] = Pivot(MechLeg[s], FVector(0.f, 0.f, -210.f));
-		Piece(MechKnee[s], TEXT("Stinco"), bL);
+		MechLegPart[s][1] = Piece(MechKnee[s], TEXT("Stinco"), bL);
 		MechAnkle[s] = Pivot(MechKnee[s], FVector(0.f, 0.f, -180.f));
-		Piece(MechAnkle[s], TEXT("Piede"), bL);
+		MechLegPart[s][2] = Piece(MechAnkle[s], TEXT("Piede"), bL);
 	}
 	// IL BUSTO (gira con lo sguardo: la "torretta")
 	Turret = Pivot(MechPelvis, FVector(0.f, 0.f, 40.f));
@@ -2017,8 +2032,32 @@ void AEyeVehicle::BuildMech()
 	BuildRobotParts();
 }
 
+bool AEyeVehicle::MechLegGone(int32 S) const
+{
+	return Kind == EEyeVehicleKind::Mech && Robot.Parts.IsValidIndex(MechLegPart[S][1]) && Robot.Parts[MechLegPart[S][1]].bGone;
+}
+
 void AEyeVehicle::AnimateMech(float Dt)
 {
+	if (Body && !bWrecked && MechFallen())
+	{
+		// (Claude di Manu) SENZA UNA GAMBA CADE: si rovescia tutto dalla parte che non regge, e a terra si sfascia
+		if (MechFall == 0.f)
+		{
+			if (AEyeSurvivor* Me = Driver.Get()) { Me->ShowMessage(TEXT("GAMBA SPEZZATA: IL GUNDAM CADE!"), 3.f, true); }
+			if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("metal_break"), Pos + FVector(0.f, 0.f, 300.f), 1.f, 0.5f, 9000.f); }
+		}
+		MechFall += Dt;
+		Speed = 0.f;
+		const float A = FMath::Min(86.f, MechFall * MechFall * 52.f), Sg = MechLegGone(0) ? -1.f : 1.f;
+		const float Up = FMath::Sin(FMath::DegreesToRadians(A));
+		Body->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Up * 130.f), FRotator(-A * 0.55f, 0.f, Sg * A * 0.85f));
+		if (A >= 86.f)
+		{
+			AEyeSurvivor::Shake(this, Pos, 0.9f, 8000.f);
+			if (HasAuthority()) { Wreck(); }
+		}
+	}
 	EyeRobot::Tick(Robot, Dt, this);
 	if (HasAuthority()) { RobotGone = EyeRobot::GoneMask(Robot); } else if (RobotGone != EyeRobot::GoneMask(Robot)) { EyeRobot::ApplyMask(Robot, RobotGone); }
 	// (Claude di Simo) IL PASSO: l'anca porta avanti la gamba, il ginocchio si piega mentre la gamba torna avanti, la caviglia

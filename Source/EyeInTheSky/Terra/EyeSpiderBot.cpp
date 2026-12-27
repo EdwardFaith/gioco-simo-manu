@@ -383,8 +383,8 @@ void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
 		return true;
 	};
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
-	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Stai sanguinando. H per la siringa."), 30.f)) { return; }
-	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Al riparo guarisci da solo. O ti fabbrico una siringa (Tab)."), 60.f)) { return; }
+	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Sei messo male. H per la siringa."), 30.f)) { return; }
+	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, P->GetFaction() == 0 ? TEXT("Sei messo male. Prendi i circuiti dai nemici che hai abbattuto.") : (P->GetFaction() == 1 ? TEXT("Sei messo male. Mettiti al riparo e resta fermo dieci secondi.") : TEXT("Sei messo male. Al riparo guarisci da solo. O ti fabbrico una siringa (Tab).")), 60.f)) { return; }
 	if (Tip(TEXT("night"), Sky && Sky->IsNight(), TEXT("E' notte. Scendono i celesti. Stai vicino a un fuoco, o dormi (letto, F)."), 400.f)) { return; }
 	if (Tip(TEXT("ammo"), P->GetGun().Reserve + P->GetGun().Ammo < 6 && !P->GetGun().bMelee, TEXT("Sei a secco. Le munizioni le fabbrico io, le paga la fazione (Tab)."), 90.f)) { return; }
 	if (Tip(TEXT("teeth"), Inv.Get(Teeth) >= 200, TEXT("Hai un sacco di denti. In metro c'e' chi vende il fucile di precisione."), 300.f)) { return; }

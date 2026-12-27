@@ -6,6 +6,8 @@
 // vede attraverso i muri, il mirino del fucile di precisione, il bagliore.
 // Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
 // il mercante (compra / vendi), la mappa dei luoghi conosciuti.
+#include "Terra/EyeTraining.h"
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeRoad.h"
@@ -1123,7 +1125,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (Base && Base->GetObjectLocation(EyeItems::B_Shipyard, Yard)) { Pin(Yard, TEXT("N"), FLinearColor(0.4f, 1.f, 0.5f)); }
 		FVector Wp;
 		FString WpLabel;
-		if (Bot && Bot->GetWaypoint(Wp, WpLabel)) { Pin(Wp, TEXT("V"), CGold); }   // l'obiettivo: solo il segno, senza scritta
+		if (EyeTraining::Active()) { if (EyeTraining::GetGoal(Wp)) { Pin(Wp, TEXT("V"), CGold); } }
+		else if (Bot && Bot->GetWaypoint(Wp, WpLabel)) { Pin(Wp, TEXT("V"), CGold); }   // l'obiettivo: solo il segno, senza scritta
 	}
 
 	// L'ora e il bioma (in alto a destra della bussola)
@@ -1148,7 +1151,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	FString MTitle, MLine;
 	float MProg = -1.f;
 	bool bCardBot = false, bCardMis = false;
-	if (!bMenu && !bFrontline)
+	if (!bMenu && !bFrontline && !EyeTraining::Active())
 	{
 		const bool bMis = EyeMissions::GetPanel(MTitle, MLine, MProg);
 		FVector To;
@@ -1186,6 +1189,33 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawRect(CM, X + 14.f * U, Y + 52.f * U, (W - 28.f * U) * MProg, 4.f * U);
 			}
 		}
+	}
+
+	// (Claude di Manu) il campo d'addestramento, e le ferite: cosa manca, il sangue, come ci si cura (Terra/EyeTraining, EyeBleeding)
+	if (!bMenu)
+	{
+		auto Lines = [&](const FString& Title, const TArray<FString>& L, float Bar, float X, float Y, const FLinearColor& C, float Sc)
+		{
+			float W = Title.IsEmpty() ? 0.f : TextWidth(Title, 0.5f * U);
+			for (const FString& Q : L) { W = FMath::Max(W, TextWidth(Q, Sc * U)); }
+			W += 28.f * U;
+			const float Row = 44.f * Sc * U, H = (Title.IsEmpty() ? 8.f : 28.f) * U + Row * L.Num() + (Bar >= 0.f ? 16.f : 6.f) * U;
+			Panel(X, Y, W, H);
+			float Ty = Y + 6.f * U;
+			if (!Title.IsEmpty()) { Text(Title, X + 14.f * U, Ty, C, 0.5f * U); Ty += 22.f * U; }
+			for (int32 i = 0; i < L.Num(); ++i) { Text(L[i], X + 14.f * U, Ty, i == 0 ? (Title.IsEmpty() ? C : CGold) : CBone, Sc * U); Ty += Row; }
+			if (Bar >= 0.f)
+			{
+				DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X + 14.f * U, Ty + 4.f * U, W - 28.f * U, 5.f * U);
+				DrawRect(C, X + 14.f * U, Ty + 4.f * U, (W - 28.f * U) * FMath::Clamp(Bar, 0.f, 1.f), 5.f * U);
+			}
+			return Y + H;
+		};
+		FString TTitle;
+		TArray<FString> TLines;
+		float TBar = -1.f, Low = 250.f * U;
+		if (EyeTraining::GetPanel(P, TTitle, TLines, TBar)) { Low = FMath::Max(Low, Lines(TTitle, TLines, TBar, 30.f * U, 24.f * U, FLinearColor(0.95f, 0.75f, 0.25f), 0.55f) + 16.f * U); }
+		if (EyeBleeding::GetPanel(P, TLines, TBar)) { Lines(FString(), TLines, TBar, 30.f * U, Low, EyeBleeding::IsBleeding() ? CBlood : CGold, 0.6f); }
 	}
 
 	// (Claude di Manu) il luogo della conquista dove sei: avamposto o torre (Terra/EyePosts.cpp)

@@ -1,5 +1,6 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyeTraining.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeMates.h"
@@ -1560,7 +1561,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
 		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo (jeep, auto, carro, gundam, cannoniera, colosso, navi)") },
 		{ TEXT("tieni ALT"), TEXT("ti guardi intorno senza girarti") }, { TEXT("tieni ALT GR"), TEXT("mostra in basso i tasti utili in quel momento, a piedi e in ogni veicolo") },
-		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, poteri, arsenale...") },
+		{ TEXT("H"), TEXT("siringa: +60 vita. Se perdi una parte del corpo sanguini: i Seguaci prendono i circuiti dai nemici abbattuti, i Fedeli stanno fermi 10 secondi, ai Fnord basta la siringa") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, poteri, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("F6"), TEXT("MINIMAPPA 3D: normale, grande, spenta. Occhio = Seguaci, aureola = Fedeli, insetto = Fnord, teschio = uomini teschio, artigli = mostri; l'asta dice quanto stanno in alto o sottoterra") },
@@ -1871,6 +1872,7 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 	}
 	if (PC) { if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn())) { Me->ForgetPowers(); } }   // (Claude di Simo) anche i ranghi dei poteri
 	EyeMissions::Restart();
+	EyeTraining::Forget();   // (Claude di Manu) anche il campo d'addestramento
 	EyeMates::Forget();   // (Claude di Simo) i compagni tornano reclute
 	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);

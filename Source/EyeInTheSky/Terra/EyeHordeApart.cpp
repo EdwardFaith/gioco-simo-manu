@@ -4,10 +4,12 @@
 
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeWar.h"
 #include "Net/EyeNet.h"
 #include "EngineUtils.h"
 
@@ -27,7 +29,7 @@ void AEyeHorde::KeepApart(float Dt)
 	}
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || !It->IsHuman() || It->IsHidden() || It->GetAttachParentActor()) { continue; }
+		if (It->IsDead() || It->IsCelestial() || It->IsHidden() || It->GetAttachParentActor()) { continue; }
 		FBody& X = B.AddDefaulted_GetRef();
 		X.E = *It;
 		X.P = It->GetActorLocation() - FVector(0, 0, It->GetSimpleCollisionHalfHeight());
@@ -77,6 +79,8 @@ void AEyeHorde::KeepApart(float Dt)
 	TArray<AEyeBeast*> Beasts;
 	for (TActorIterator<AEyeBeast> It(GetWorld()); It; ++It) { Beasts.Add(*It); }
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const AEyeSkyWar* Sky = AEyeSkyWar::Get(this);
+	const AEyeWar* War = AEyeWar::Get(this);
 	for (FBody& X : B)
 	{
 		if (X.bFixed) { continue; }
@@ -93,6 +97,20 @@ void AEyeHorde::KeepApart(float Dt)
 			};
 			for (AEyeGiant* G : Giants) { Big(G); }
 			for (AEyeBeast* G : Beasts) { Big(G); }
+			if (War)
+			{
+				// (Claude di Manu) il generatore, le torrette e l'asta della bandiera: pieni anche per i soldati
+				FVector Mid = Out + FVector(0, 0, 90.f);
+				const FVector Was = Mid;
+				if (War->PushBarracks(Mid, X.R, this)) { Out.X += Mid.X - Was.X; Out.Y += Mid.Y - Was.Y; }
+			}
+			if (Sky && Sky->WreckNear(Out))
+			{
+				// i relitti caduti dal cielo: ci girano attorno anche loro
+				FVector Mid = Out + FVector(0, 0, 90.f);
+				const FVector Was = Mid;
+				if (Sky->PushHull(Mid, X.R, -1)) { Out.X += Mid.X - Was.X; Out.Y += Mid.Y - Was.Y; }
+			}
 		}
 		FVector D = Out - X.P; D.Z = 0.0;
 		const double Len = D.Size2D();

@@ -3,6 +3,7 @@
 // comunque pezzo per pezzo) e sul dorso ha una TERRAZZA PIANA su cui poggia il ponte da visitare (Space/EyeCruiserDeck.cpp).
 // Qui: la terrazza, il pozzo che si apre quando il ponte nasce, chi sta in piedi sullo scafo mentre si muove, il ritorno in plancia.
 #include "Terra/EyeSkyWar.h"
+#include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/EyeNet.h"
@@ -212,6 +213,30 @@ void AEyeSkyWar::MoveCapital(int32 i, const FVector& Pos, const FRotator& Rot)
 	Me->SetView(V.Yaw + FRotator::NormalizeAxis(Rot.Yaw - Old.Rotator().Yaw), V.Pitch);
 }
 
+void AEyeSkyWar::CrushUnder(const FEyeCapital& C)
+{
+	const UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+	if (!M || bNetCopy || C.SinkT < 0.5f) { return; }
+	const FTransform T = C.Root->GetComponentTransform();
+	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsRiding() || It->GetDriving()) { continue; }
+		const FVector L = T.InverseTransformPositionNoScale(It->GetActorLocation() + FVector(0.f, 0.f, 100.f));
+		if (!C.Hull.IsInside(L)) { continue; }
+		// proprio dentro il ferro: il pezzo dove sta il petto e quelli attorno sono pieni (sul bordo spinge fuori EyeSolid)
+		bool bIn = M->SolidAt(L);
+		for (int32 a = 0; a < 3 && bIn; ++a) { FVector D(0.f); D[a] = 90.f; bIn = M->SolidAt(L + D) && M->SolidAt(L - D); }
+		if (bIn) { UE_LOG(LogTemp, Display, TEXT("EyeRelitto: un giocatore schiacciato sotto lo scafo")); It->TakeDamage(5000.f, FDamageEvent(), nullptr, this); }
+	}
+}
+
+bool AEyeSkyWar::WreckNear(const FVector& P) const
+{
+	for (const FEyeCapital& C : Capitals) { if (C.bCrashed && C.Root && C.Hull.ExpandBy(300.f).IsInside(C.Root->GetComponentTransform().InverseTransformPositionNoScale(P))) { return true; } }
+	for (const FSkyWreck& Wr : Wrecks) { if (Wr.Dead <= 0.f && Wr.Root && FVector::DistSquared(Wr.Root->GetComponentLocation(), P) < FMath::Square(2800.f)) { return true; } }
+	return false;
+}
+
 // ---------------------------------------------------------------------------
 // Le navi dei pirati e dei generali passavano dentro la plancia mentre ci camminavi: ora il ponte e lo scafo sono pieni anche per loro
 // ---------------------------------------------------------------------------
@@ -220,7 +245,7 @@ bool AEyeSkyWar::KeepClear(FVector& Center, float Radius) const
 	bool bMoved = false;
 	for (const FEyeCapital& C : Capitals)
 	{
-		if (!C.Root || C.bSinking || !C.Root->IsVisible()) { continue; }
+		if (!C.Root || !C.Root->IsVisible()) { continue; }
 		const FTransform T = C.Root->GetComponentTransform();
 		FVector L = T.InverseTransformPositionNoScale(Center);
 		if (!C.Hull.ExpandBy(Radius + 3000.f).IsInside(L)) { continue; }

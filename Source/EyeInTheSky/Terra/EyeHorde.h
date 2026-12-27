@@ -67,6 +67,18 @@ public:
 	{
 		for (const FUnit& X : Units) { if (X.bUsed && X.bAlive && !X.bRealFlag && !X.Real.IsValid() && !X.RealTank.IsValid()) { Each(X.Id, X.Pos, X.Vel, X.Side, X.Kind, X.bFiring); } }
 	}
+	/** (Claude di Manu) un caduto a terra entro R da P, non della parte NotSide e non gia' preso: i circuiti degli umani (EyeBleeding). */
+	bool FallenNear(const FVector& P, float R, int32 NotSide, TFunctionRef<bool(uint16 Id)> Skip, uint16& OutId, FVector& OutAt) const
+	{
+		for (const FUnit& X : Units)
+		{
+			if (!X.bUsed || X.bAlive || X.bRealFlag || X.Side == NotSide || X.DeadTime < 0.4f || X.RealTank.IsValid()) { continue; }
+			if (FVector::DistSquared(X.Pos, P) > R * R || Skip(X.Id)) { continue; }
+			OutId = X.Id; OutAt = X.Pos;
+			return true;
+		}
+		return false;
+	}
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
 	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };

@@ -141,6 +141,7 @@ public:
 	/** (Claude di Simo) I GIGANTI: lo stato di ognuno (li muove chi ospita, vedi Terra/EyeGiantNet.h). */
 	UPROPERTY(Replicated) TArray<FEyeNetGiant> Giants;
 	/** (Claude di Simo) Chi ospita ha staccato blocchi a un gigante: tutti fanno lo stesso buco. */
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_GiantShot(int32 Id, uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To);   // (Claude di Manu)
 	UFUNCTION(NetMulticast, Reliable) void Multicast_GiantBlast(int32 Id, FVector_NetQuantize At, const TArray<uint8>& Cells);
 	/** (Claude di Simo) I MOSTRI GIGANTI dei pianeti (vedi Terra/EyeBeastNet.h): lo stato, e i cubetti staccati. */
 	UPROPERTY(Replicated) TArray<FEyeNetBeast> Beasts;

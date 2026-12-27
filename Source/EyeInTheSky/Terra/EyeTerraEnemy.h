@@ -313,6 +313,7 @@ private:
 	// --- Danni ---
 	void HitPart(int32 Part, float Damage, const FVector& Point, const FVector& Dir, bool bExplosive);
 	void Detach(int32 Part, const FVector& Dir, float Force);
+	void CheckLegs();
 	void Gib(const FVector& Dir, float Force);
 	void Die(const FVector& Dir, AActor* Killer, int32 Style);
 	void BleedFX(const FVector& Point, const FVector& Dir, int32 Count);

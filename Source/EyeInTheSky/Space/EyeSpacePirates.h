@@ -94,6 +94,11 @@ public:
 	float DeckYaw() const { return Dir > 0 ? 0.f : 180.f; }
 	/** LE NAVI SULLA PISTA: per loro il ponte e' fatto di scatole solide; quelle posate diventano solide per chi cammina. */
 	bool PushShip(FVector& Center, float Radius) const;
+	/** (Claude di Manu) IL PONTE DEL RELITTO (precipitato con lo scafo, storto): solido, colpibile, si rompe a blocchi. */
+	static AEyeSpacePirateShip* WreckOf(const UObject* Ctx, int32 Cap);
+	bool PushWreck(FVector& Center, float Radius) const;
+	bool RayWreck(const FVector& Start, const FVector& Dir, float& Best) const;
+	int32 HitWreck(const FVector& At, float Radius);
 	/** (Claude di Manu) lo scafo di una nave pirata in volo, per le altre navi (Space/EyeShipImpact.cpp). */
 	bool PushHullBox(FVector& Center, float Radius) const;
 	/** -EyeUrtoTest: le navi contro i palazzi, fra loro, contro la terra, e una abbattuta. */
@@ -226,10 +231,8 @@ private:
 	void SpawnCrew();
 	void GiveLoot(AEyeSurvivor* To);
 	void BuildCapital();
-	void ParkCargo(int32 Count);
 	void FurnishDeck();
 	void BreakProp(int32 I);
-	int32 ParkedCount = -1;
 	int32 AppliedRevision = -1;
 	float ServiceReady[2] = {};
 	void ApplyDeckDamage();
@@ -243,6 +246,11 @@ private:
 	void RemeshDeck();
 	/** Lo scafo precipita: il ponte cade con lui. */
 	void FollowWreck();
+	bool bHung = false;        // attaccato allo scafo che cade; HungAt: com'era girato in quel momento
+	FTransform HungAt;
+	FVector ToUpright(const FVector& W) const;
+	FVector FromUpright(const FVector& W) const;
+	bool NearDeck(const FVector& Upright, float Radius) const;
 	static FIntVector ChunkOf(const FIntVector& C) { return FIntVector(C.X >> 5, C.Y >> 5, C.Z >> 4); }
 	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> DeckSigns;
 	UPROPERTY() TMap<FIntVector, TObjectPtr<UEyeMesh>> DeckChunks;

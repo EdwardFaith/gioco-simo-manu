@@ -92,6 +92,12 @@ public:
 	int32 DebugAlive() const { int32 N = 0; for (const EyeRobot::FPart& P : Robot.Parts) { N += P.bGone ? 0 : 1; } return N; }
 	bool IsMech() const { return Kind == EEyeVehicleKind::Mech; }
 	int32 GetMechFaction() const { return MechFaction; }
+	/** (Claude di Manu) di che fazione e' (-1 di nessuno), e se P ci puo' salire: i veicoli dei nemici no. */
+	int32 OwnerSide() const;
+	bool MayUse(const class AEyeSurvivor* P) const;
+	/** Il gundam con una gamba spezzata: sta cadendo. */
+	bool MechLegGone(int32 S) const;
+	bool MechFallen() const { return MechLegGone(0) || MechLegGone(1); }
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	/** (Claude di Simo) in rete: chi ospita nasconde i veicoli lontani DA LUI, ma chi entra li deve vedere lo stesso (di base un attore
@@ -261,6 +267,8 @@ private:
 	// (Claude di Simo) le giunture del corpo vero (BuildMech) e il passo (AnimateMech)
 	USceneComponent* MechPelvis = nullptr;
 	USceneComponent* MechKnee[2] = { nullptr, nullptr };
+	int32 MechLegPart[2][3] = { { -1, -1, -1 }, { -1, -1, -1 } };   // coscia, stinco, piede (sinistra, destra)
+	float MechLegHit[2] = { 0.f, 0.f }, MechFall = 0.f;
 	USceneComponent* MechAnkle[2] = { nullptr, nullptr };
 	USceneComponent* MechElbow[2] = { nullptr, nullptr };
 	USceneComponent* MechArm = nullptr;

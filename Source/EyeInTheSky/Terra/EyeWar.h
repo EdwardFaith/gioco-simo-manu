@@ -220,7 +220,14 @@ public:
 	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
 	/** Da qui il colpo arriva davvero al bersaglio, o c'e' un muro in mezzo? */
 	bool AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A) const;
-	FVector FlakFeet(int32 Point) const;
+	/** (Claude di Manu) Le quattro torrette sul tetto (K 0..3): dove poggiano, e se il tetto li' sotto c'e' ancora. FlakYard: gli operai. */
+	FVector FlakFeet(int32 Point, int32 K = 0) const;
+	bool FlakHeld(int32 Point, int32 K) const;
+	FVector FlakYard(int32 Point) const;
+	/** Lo scudo a senso unico: il tratto A-B entra da fuori in una cupola accesa? Out: dove si ferma. */
+	static bool ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out);
+	/** Uno scoppio dentro la cupola fatto da fuori finisce sulla cupola (Center cambia). */
+	static bool ShieldBoom(const UObject* Ctx, FVector& Center, const AActor* Cause);
 	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
 	static constexpr int32 GenBit = 1 << 20;
 	/** (Claude di Manu) I FRONTI IN CAMPAGNA: quanto stanno le trincee dal punto del fronte (dietro chi tiene la citta', davanti l'altro). */
@@ -431,13 +438,16 @@ private:
 	struct FBarracksVis
 	{
 		UEyeBlockMesh* Gen = nullptr;
-		UEyeBlockMesh* Flak = nullptr;
+		UEyeBlockMesh* Flak[4] = {};        // le torrette del tetto
 		UEyeBlockMesh* Rect = nullptr;      // la cornice per terra
 		class UEyeMesh* Dome = nullptr;     // lo scudo
 		UStaticMeshComponent* Lights[8] = {};   // quattro veli di luce sui lati, quattro fasci agli angoli
 		int32 Mode = -1;         // 0 in piedi, 1 rasa al suolo
 		int32 GenMode = -1;      // 0 acceso, 1 spento (rotto)
-		int32 FlakMode = -1;     // 0 la contraerea spara, 1 distrutta
+		int32 FlakMode[4] = { -1, -1, -1, -1 };   // 0 spara, 1 rottame, 2 niente (il tetto non c'e' piu')
+		int32 FlakLast = 3, FlakTurn = 0;
+		bool bFlakHeld[4] = { true, true, true, true };
+		float FlakYaw[4] = {}, FlakScanT = 0.f;
 		int32 GenStyle = -1;
 		int32 RectKey = -1;      // cosa mostra la cornice adesso
 		bool bShieldOn = false;
@@ -446,7 +456,7 @@ private:
 		int32 FlagSide = -1;
 		bool bFlagGone = false;
 		float FlagK = 0.f, FlagT = 0.f, FlagPaintT = 0.f, PoleHP = 0.f;
-		float ShieldK = 0.f, RectK = 0.f, FxT = 0.f, FlakT = 0.f, FlakYaw = 0.f, FlakWarnT = 0.f;
+		float ShieldK = 0.f, RectK = 0.f, FxT = 0.f, FlakT = 0.f, FlakWarnT = 0.f;
 		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) i modelli di Blender (Terra/EyeBarracksLook.h)
 	};
 	void HideBase(FBarracksVis& V);

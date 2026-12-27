@@ -1640,8 +1640,11 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 	AEyeGiant::OnExplosion(this, Center, Radius);   // FASE E: e ai giganti
 }
 
-void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage, AActor* Cause)
+void AEyeVoxelWorld::Detonate(const FVector& InCenter, float Radius, float Damage, AActor* Cause)
 {
+	// (Claude di Manu) lo scudo di una caserma ferma granate, razzi e cannonate di chi sta fuori: scoppiano sulla cupola
+	FVector Center = InCenter, Skin;
+	if (!EyeNet::IsApplying()) { AEyeWar::ShieldBoom(this, Center, Cause); }
 	// (Claude di Manu) i pezzi della nave-casa vicini all'esplosione perdono vita (si staccano e cadono)
 	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(this, Fleet); for (AEyeTerraBase* LookB : Fleet) { LookB->BlastLook(Center, Radius, Damage); } }
 	if (EyeNet::IsNet(this) && !EyeNet::IsApplying())
@@ -1666,7 +1669,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 		const FVector PC = P->GetActorLocation() + FVector(0, 0, 80);
 		const float D = FVector::Dist(PC, Center);
 		const float Reach = Radius * 2.4f;
-		if (D > Reach)
+		if (D > Reach || AEyeWar::ShieldHit(this, Center, PC, Skin))
 		{
 			continue;
 		}
@@ -1685,7 +1688,7 @@ void AEyeVoxelWorld::Detonate(const FVector& Center, float Radius, float Damage,
 	{
 		if (*It == Cause || It->IsWrecked()) { continue; }
 		const float D = FVector::Dist(It->GetActorLocation() + FVector(0, 0, 100), Center);
-		if (D < Radius * 2.4f) { Hit.Add(*It); }
+		if (D < Radius * 2.4f && !AEyeWar::ShieldHit(this, Center, It->GetActorLocation() + FVector(0, 0, 100), Skin)) { Hit.Add(*It); }
 	}
 	for (AEyeVehicle* V : Hit)
 	{

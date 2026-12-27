@@ -1527,7 +1527,9 @@ void AEyeSpacePirateShip::Tick(float DeltaSeconds)
 		{
 			FX->Fireball(ToWorld(FVector(FMath::FRandRange(0.f, Len), FMath::FRandRange(0.f, Wid), FMath::FRandRange(0.f, DeckZ))), 160.f);
 		}
-		if (SinkTime > (bCapital ? 44.f : 9.f))   // (il ponte cade attaccato al relitto)
+		// (Claude di Manu) il ponte resta finche' c'e' il relitto (Terra/EyeSkyWar.cpp decide quando se ne va)
+		const AEyeSkyWar* WreckWar = bCapital ? AEyeSkyWar::Get(this) : nullptr;
+		if (SinkTime > (bCapital ? 260.f : 9.f) || (WreckWar && SinkTime > 5.f && !WreckWar->IsCapitalSinking(CapIndex)))
 		{
 			Destroy();
 			return;
