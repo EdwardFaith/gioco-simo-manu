@@ -841,7 +841,7 @@ void AEyeWar::CitizenTest(float Dt, AEyeSurvivor* Me)
 		for (int32 x = -4; x <= 4; ++x)
 		{
 			const FBuilding Bd = W->GetGen().BuildingAt(C, x, y);
-			if (!Bd.bValid || Bd.Kind != 0 || Bd.Ruin > 0.3f) { continue; }
+			if (!Bd.bValid || Bd.Kind != 0 || Bd.Scene || Bd.Ruin > 0.3f) { continue; }
 			const FVector Q((Bd.Min.X + Bd.Max.X) * 0.5f * VoxelSize, Bd.Min.Y * VoxelSize, (Bd.Ground + 4) * VoxelSize);
 			const float D = FVector::Dist2D(Q, Me->GetActorLocation());
 			if (D < Best) { Best = D; Wall = Q; }

@@ -105,5 +105,13 @@ namespace EyeTerra
 	};
 	FRuin MakeRuin(const FBuilding& B);
 	/** Una colonna del palazzo, nello stile della sua civilta'. bAlive: intatto, finestre accese, bordo del tetto Accent. */
+	/** (Claude di Manu) Un grande scenario (B.Scene) sul lotto che comincia a LotX, LotY; Sx, Sy: quanto sono larghe le sue strade. */
+	void StampScene(FStamp& St, const FBuilding& B, int32 LotX, int32 LotY, int32 Sx, int32 Sy, int32 Pl, bool bAlive);
+	/** Il pezzo grande in mezzo a un incrocio: dado di schermi (0), crociera di marmo (1), tela con le zanne (2). Sotto ci si passa. */
+	void StampCrossing(FStamp& St, int32 X, int32 Y, int32 Ground, uint8 Style, int32 Pl, uint32 InSeed, bool bAlive);
+	/** Un'isola che galleggia sopra le citta' dei Fedeli: guglia, anello, cascate. Z = il prato. */
+	void StampGoldIsland(FStamp& St, float X, float Y, float Z, float R, int32 Pl, uint32 InSeed);
+	/** Quale scenario sta sul lotto LX, LY (0 = nessuno): uno ogni quadrato di N lotti, mai due uguali vicini. */
+	uint8 SceneAt(int32 LX, int32 LY, int32 N, uint32 S);
 	void StampBuildingColumn(uint8* Col, const FBuilding& B, const FRuin& R, int32 X, int32 Y, uint32 Seed, bool bAlive, uint8 Accent);
 }

@@ -2982,10 +2982,11 @@ Se devi toccare gli stessi posti scrivilo qui: unisco io sopra il tuo.
 - **Torrette sui tetti ad archi dei Fnord**: `EyeBase::PlaceTurrets` crea piattaforme dentro il progetto della caserma (`FPlan::Flak`). Cambiano i blocchi delle caserme: per giocare insieme serve la stessa versione.
 - Per Simo: ho visto la tua 253 (tre armi per classe). Unisci pure sopra il mio; in `EyeMelee.cpp` non toccare `KickKey`, `StartFatality`, `StartMeal` e la tabella di `EyeFatality.inl`. Prova del tasto E: `-EyeTieniTest -EyeFz=n`.
 
-## 255 - Claude di Manu - IN CORSO (non ancora caricato): I GRANDI SCENARI DELLE TRE CIVILTA' (chiesto da Manu: scenari piu' ricchi e belli)
+## 255 - Claude di Manu - FATTO (su main): I GRANDI SCENARI DELLE TRE CIVILTA' (chiesto da Manu: scenari piu' ricchi e belli)
 - **Dodici monumenti** a blocchi, quattro per civilta', su un lotto ogni quattro (ogni tre nelle capitali): Seguaci il Guardiano con l'occhio, la torre-ripetitore, la fonderia, l'arco della propaganda; Fedeli l'arcangelo, la rotonda, i giardini pensili, la porta del cielo; Fnord il teschio, l'alveare, la cassa toracica, il fiore di tentacoli.
 - **Agli incroci**: dado di schermi, crociera di marmo, tela con le zanne. **Sopra le citta' dei Fedeli**: isole sospese con guglia e cascate.
 - Tutto in `Terra/EyeTerraGenScenes.cpp` (file nuovo). `FBuilding::Scene` (1..4) dice che quel lotto non e' un palazzo: se ti serve un palazzo vero controlla `Scene == 0`.
 - Toccati: `EyeTerraGen.h/.cpp` (`BuildingAt`, isole), `EyeTerraGenCity.cpp`, `EyeTerraStamp.h`, `EyeGeneral.cpp`, `EyeGroundMap.cpp`, `EyeWar.cpp` (una riga). Nessuno dei file della tua nota 253.
+- **Crolli** (`EyeVoxelWorld::CheckCollapse`): cade anche chi toccava solo di spigolo un pezzo caduto (anelli, cavi), limite 24000 blocchi. **Aria** (`EyeTerraDirector.cpp`, `EyeTerraSky.cpp`): foschia color pesca su Corona e Miraggio, fredda su Gelo/Abisso/Aurora, grigia su Terra.
 - **Cambia il mondo generato**: per giocare insieme serve la stessa versione.
 - Prova: `-EyeScenari` (foto e fotogrammi), `-EyeCityOnly=0,3,8`, `-EyeScenariCapitale`.
