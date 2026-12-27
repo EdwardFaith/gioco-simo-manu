@@ -25,7 +25,7 @@ namespace
 {
 	/** Quanto resta un richiamo; l'ordine del capo su un punto dura di piu'. */
 	constexpr float GoLife = 15.f, FoeLife = 7.f, OrderLife = 240.f;
-	constexpr float HoldTime = 0.55f;
+	constexpr float HoldTime = 0.2f;
 
 	struct FSeen { uint8 N = 0; float Age = 0.f; };
 	struct FSquadLocal
@@ -333,18 +333,19 @@ void EyeSquad::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		else { D.Order = Now; }
 		D.OrderOwner = D.Order >= 0 ? PointOwner(Ctx, D.Order) : -1;
 	}
-	// --- il tasto X ---
+	// --- T (un tocco): il richiamo; P: con me. (Q e' l'abilita' della classe) ---
 	D.Cool -= Dt;
 	const APlayerController* PC = Cast<APlayerController>(Me->GetController());
 	if (!PC || Me->IsDead() || Me->IsInMenu() || Me->IsRiding() || Me->IsShipEditing() || AEyeWar::IsGeneralWheelOpen(Ctx) || AEyeWar::IsGeneralAiming(Ctx)) { D.Hold = -1.f; return; }
 	AEyeWar* War = AEyeWar::Get(Ctx);
-	if (PC->WasInputKeyJustPressed(EKeys::X)) { D.Hold = 0.f; }
-	else if (D.Hold >= 0.f && PC->IsInputKeyDown(EKeys::X))
+	if (PC->WasInputKeyJustPressed(EKeys::P) && War) { War->IssueOrder(EyeGeneral::Follow); }
+	if (PC->WasInputKeyJustPressed(EKeys::T)) { D.Hold = 0.f; }
+	else if (D.Hold >= 0.f && PC->IsInputKeyDown(EKeys::T))
 	{
 		D.Hold += Dt;
-		if (D.Hold > HoldTime) { D.Hold = -1.f; if (War) { War->IssueOrder(EyeGeneral::Follow); } }
+		if (D.Hold > HoldTime) { D.Hold = -1.f; }   // tenuto: e' la ruota dei veicoli
 	}
-	if (D.Hold >= 0.f && !PC->IsInputKeyDown(EKeys::X))
+	if (D.Hold >= 0.f && !PC->IsInputKeyDown(EKeys::T))
 	{
 		D.Hold = -1.f;
 		if (D.Cool > 0.f) { return; }

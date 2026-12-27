@@ -388,10 +388,12 @@ public:
 	void SetVisor(int32 V);
 	/** La classe che vale adesso: 1..3, o 0 per il corpo e le armi di prima (i Seguaci nella campagna). */
 	int32 GetKind() const;
+	/** Le tre armi della classe: 1..3 nella guerra eterna, 0 dove restano gli otto attacchi di prima (la campagna). */
+	int32 KitKind() const;
 	/** Ripara un veicolo o cura un compagno, anche su un altro computer. */
 	void MendActor(AActor* Who, float Much, const FVector& At);
 	/** Segna un bersaglio: prende piu' danni da chi l'ha segnato. */
-	void TagFoe(AActor* Who, float Secs);
+	void TagFoe(AActor* Who, float Secs, bool bTell = true);   // bTell: lo dice anche alla squadra
 	float TagBonus(const AActor* Who) const;
 	/** (Claude di Simo) rilegge l'aspetto scelto nell'editor del personaggio (dal menu di pausa). */
 	void ReloadLook();
@@ -604,9 +606,13 @@ private:
 	struct FTagged { TWeakObjectPtr<AActor> Who; float Until = 0.f; };
 	TArray<FTagged> Tagged;
 	float TagTick = 0.f, DrumTurn = 0.f, DrumOut[3] = { 1.f, 0.f, 0.f };
-	int32 PourCount = 0, LookKind = -1;
+	int32 PourCount = 0, LookKind = -1, KitSeen = -1;
+	FIntVector PourBase = FIntVector::ZeroValue, PourSide = FIntVector(1, 0, 0);   // il muro che si rapprende
+	float PourUntil = 0.f;
+	void PourWall(const FVector& Spot);
 	TWeakObjectPtr<USceneComponent> FpDrum, FpArm[3];
 	friend struct FEyeTrip;        // i viaggi nello spazio delle fazioni (Terra/EyeFactionTrip.cpp)
+	friend struct FEyeClassKit;    // le armi delle classi che volano (Terra/EyeClassKit.cpp)
 	friend struct FEyeClassWork;   // le abilita' delle classi (Terra/EyeClassWork.cpp)
 	void TakeAttacks(int32 F);
 	FVector RiteMuzzle() const;

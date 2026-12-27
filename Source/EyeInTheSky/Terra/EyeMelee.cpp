@@ -11,6 +11,9 @@
 // piano e arriva di botto: cosi' il colpo schiocca. Gli "attimi" (FBeat) dicono quando si sente, si rompe, si strappa.
 // RETE: chi e' preso sta fermo e si rompe con EyeNet::MakeCommand (8 preso, 9 strappa); gli altri vedono pugni e calci con SendShot(202).
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeClassKit.h"
+#include "Terra/EyeClassWork.h"
+#include "Terra/EyeClassCast.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -850,8 +853,11 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 	if (MeleeTime > 0.f && ExecTime <= 0.f)
 	{
 		const FBlow& B = Blows[FMath::Clamp(MeleeMove, 0, 3)];
+		// (Claude di Simo) le falci di ogni classe hanno il loro passo (Terra/EyeClassKit.cpp)
+		float KitSpeed = 1.f, Edge = Faction == 2 ? 1.9f : (Faction == 1 && Current == 3 ? 1.4f : 1.f), Reach = (MeleeMove == 3 ? 265.f : 230.f) + (Faction == 2 ? 70.f : 0.f), Fan = Faction == 2 ? 1.f : 0.75f;
+		FEyeClassKit::BladeOf(this, KitSpeed, Edge, Reach, Fan);
 		if (MeleeHold > 0.f) { MeleeHold -= Dt; }
-		else { MeleeTime = FMath::Max(0.f, MeleeTime - Dt); }
+		else { MeleeTime = FMath::Max(0.f, MeleeTime - Dt * KitSpeed); }
 		const float T = B.Len - MeleeTime;
 		if (!bMeleeHit && T >= B.Hit)
 		{
@@ -860,8 +866,8 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 			EyeImpact::FScope Blow(Faction == 2 ? (uint8)EyeImpact::Claw : B.Kind, MeleeMove == 3 ? 1.25f : (MeleeMove == 2 ? 0.9f : 0.7f), Fwd + FVector(0, 0, MeleeMove == 2 ? 0.7f : 0.f));
 			SwingStyle = MeleeMove == 0 ? 0 : (MeleeMove == 1 ? 1 : 2);
 			// (Claude di Simo) gli Fnord combattono cosi': le falci arrivano piu' lontano e tagliano il doppio
-			const float Edge = Faction == 2 ? 1.9f : (Faction == 1 && Current == 3 ? 1.4f : 1.f);
-			const int32 N = MeleeSweep(B.Dmg * Edge, (MeleeMove == 3 ? 265.f : 230.f) + (Faction == 2 ? 70.f : 0.f), Faction == 2 ? 1.f : 0.75f, true);
+			const int32 N = MeleeSweep(B.Dmg * Edge, Reach, Fan, true);
+			FEyeClassKit::Blades(this, N, Fwd);
 			SwingHold = 0.f;
 			if (N > 0)
 			{
@@ -927,6 +933,8 @@ bool AEyeSurvivor::PickPose(FVector& At, FRotator& Rot) const
 float AEyeSurvivor::PoseMeleeRig(float Dt)
 {
 	ShowFpBare();   // (Claude di Simo) il guscio saltato si vede anche sulle proprie mani
+	FEyeCastPose CastNow;   // (Claude di Simo) il gesto dell'abilita' di classe
+	if (int32 Code = -1; !bRemote) { float Ct = 0.f; if (FEyeClassWork::CastOf(this, Code, Ct)) { CastNow = EyeCast::At(Code, Ct); } }
 	const bool bExec = ExecTime > 0.f;
 	const FFin* F = bExec ? &Fin[FMath::Clamp(ExecStyle, 0, NumFin - 1)] : nullptr;
 	const int32 M = FMath::Clamp(MeleeMove, 0, 3);
@@ -947,6 +955,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			// dal pugno alla mano aperta senza scatti
 			FVector To; FRotator Tr;
 			if (IsRobot()) { ArmPose(s, To, Tr); } else { RitePose(s, To, Tr); }
+			EyeCast::Hand(CastNow, s, To, Tr);
 			At = MeleeAt[s] = FMath::VInterpTo(MeleeAt[s], To, Dt, 26.f); Rot = MeleeRot[s] = FMath::RInterpTo(MeleeRot[s], Tr, Dt, 26.f); bGrab = true;
 		}
 		else { At = MeleeAt[s]; Rot = MeleeRot[s]; bGrab = false; }
@@ -1001,7 +1010,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 		const bool bIdle = !bPlay && Fc == 2 && ExtraFor == 2 && Pr == 0 && !bRigOut && !bRemote && !(LostLimbs & (bRight ? EyeLimb::ArmR : EyeLimb::ArmL));
 		const bool bOn = bView && (bPlay || bIdle);
 		if (Extra[i]->IsVisible() != bOn) { Extra[i]->SetVisibility(bOn, true); }
-		if (!bOn) { ScytheRest[i % 2] = 0.f; continue; }
+		if (!bOn) { if (Pr == 0) { ScytheRest[i % 2] = 0.f; } continue; }   // solo le due falci basse: le altre paia le ributtavano giu' a ogni fotogramma
 		if (bIdle)
 		{
 			float& Rest = ScytheRest[i % 2];
@@ -1009,8 +1018,10 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			const float W = GetWorld()->GetTimeSeconds(), Side = bRight ? 1.f : -1.f, Go = FMath::Clamp((float)GetVelocity().Size2D() / 600.f, 0.f, 1.f);
 			const float Step = FMath::Sin(W * 9.f + (bRight ? 0.f : PI)) * Go;
 			const float Spit = FMath::Max(RiteKick[0], RiteKick[1]);   // sputando si aprono
-			const FVector Tip(64.f + 5.f * Step + 0.8f * FMath::Sin(W * 1.1f + i), Side * (31.f + 9.f * Spit + 1.2f * FMath::Sin(W * 0.8f + i)), -33.f + 4.f * Spit + FMath::Abs(Step) * 3.f + 1.1f * FMath::Sin(W * 1.6f + i * 2.f) - 26.f * (1.f - Rest));
-			Extra[i]->SetRelativeLocationAndRotation(Tip, FRotator(-4.f + 2.f * FMath::Sin(W * 1.3f + i) - 5.f * Step, -Side * 9.f, Side * 10.f));
+			FVector Tip(64.f + 5.f * Step + 0.8f * FMath::Sin(W * 1.1f + i), Side * (31.f + 9.f * Spit + 1.2f * FMath::Sin(W * 0.8f + i)), (GetKind() > 0 ? -21.f : -33.f) + 4.f * Spit + FMath::Abs(Step) * 3.f + 1.1f * FMath::Sin(W * 1.6f + i * 2.f) - 26.f * (1.f - Rest));
+			FRotator Tr(-4.f + 2.f * FMath::Sin(W * 1.3f + i) - 5.f * Step, -Side * 9.f, Side * 10.f);
+			EyeCast::Hand(CastNow, bRight ? 1 : 0, Tip, Tr);
+			Extra[i]->SetRelativeLocationAndRotation(Tip, Tr);
 			continue;
 		}
 		FVector At; FRotator Rot; bool bGrab = false;

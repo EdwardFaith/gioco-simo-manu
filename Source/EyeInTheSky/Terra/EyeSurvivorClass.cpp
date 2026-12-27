@@ -287,7 +287,7 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 	if (bSpyglass && (In.Move.SizeSquared() > 0.1f || bDead || IsInMenu())) { bSpyglass = false; }
 	Spyglass = FMath::FInterpTo(Spyglass, bSpyglass ? 1.f : 0.f, Dt, 8.f);
 	FEyeTrip::Tick(this, Dt);        // (Claude di Simo) i viaggi nello spazio delle fazioni
-	FEyeClassWork::Tick(this, Dt);   // (Claude di Simo) le abilita' delle nove classi: P un tocco e P tenuto
+	FEyeClassWork::Tick(this, Dt);   // (Claude di Simo) le abilita' delle nove classi
 	if (In.bAbility && !bDead && !IsInMenu() && GetKind() <= 0)
 	{
 		UseAbility();

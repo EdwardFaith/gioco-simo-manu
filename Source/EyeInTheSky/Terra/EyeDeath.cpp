@@ -230,7 +230,7 @@ void AEyeTerraEnemy::PoseDeath(float Dt)
 	const float Dying = D.bLanded ? 1.f : EyeMotion::Ease(DeadTime / 0.09f);
 	const float Turned = AirTurn * (bFallBack ? 1.f : -1.f);
 
-	if (ModelRings.Num() > 0)
+	if (ModelRings.Num() > 0 || (GetSoldierFaction() == 1 && ModelHaloArms.Num() > 0))   // (solo il Giudice ha l'aureola intera)
 	{
 		// ---- I FEDELI: la luce si spegne, i cerchi cadono di taglio, girano come una moneta e si coricano uno dentro l'altro ----
 		const float t = D.T, Tip = D.bFly ? (D.bLanded ? EyeMotion::Unit(t / 0.35f) : 0.f) : FMath::Square(EyeMotion::Unit((t - 0.5f) / 0.5f));

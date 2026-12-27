@@ -361,6 +361,29 @@ namespace EyeArt
 		}
 	}
 
+	void Badge(FInk& I, int32 F, int32 Row, const FVector2D& At, float K, bool bShield, bool bGrey, float Alpha)
+	{
+#include "Terra/EyeClassIcons.inl"
+		F = FMath::Clamp(F, 0, 2);
+		if (Row < 0 || Row + 1 >= (int32)UE_ARRAY_COUNT(IconMainAt)) { return; }
+		static const TCHAR* const Hex[3][3] = { { TEXT("5a2413"), TEXT("ff8a3c"), TEXT("b5502c") }, { TEXT("5b4417"), TEXT("f3cf6a"), TEXT("d8d2c4") }, { TEXT("28431a"), TEXT("8fe05a"), TEXT("a8453a") } };
+		auto Tone = [&](const TCHAR* H, float A) { FLinearColor C(FColor::FromHex(H)); if (bGrey) { const float G = C.GetLuminance() * 0.75f; C = FLinearColor(G, G, G); } C.A = A * Alpha; return C; };
+		const FLinearColor Fill = Tone(Hex[F][0], 0.86f), Edge = Tone(Hex[F][1], 1.f), Mid = Tone(Hex[F][2], 1.f), Cream = Tone(TEXT("fff4d8"), 0.95f), Dim(0.02f, 0.015f, 0.01f, 0.85f * Alpha);
+		auto P = [&](const float* D, int32 i) { return At + FVector2D(D[i], D[i + 1]) * K; };
+		if (bShield)
+		{
+			const int32 A0 = IconBackAt[F], A1 = IconBackAt[F + 1];
+			for (int32 i = A0; i + 3 < A1; i += 2) { I.Tri(At, P(IconBack, i), P(IconBack, i + 2), Fill, Fill, Fill); }
+			for (int32 i = A0; i + 3 < A1; i += 2) { I.Soft(P(IconBack, i), P(IconBack, i + 2), Edge, 2.f * K); }
+		}
+		const float In = bShield ? 0.72f : 1.f;   // dentro lo scudo il disegno e' piu' piccolo
+		auto Q = [&](const float* D, int32 i) { return At + FVector2D(D[i], D[i + 1]) * (K * In); };
+		for (int32 i = IconMainAt[Row]; i + 5 < IconMainAt[Row + 1]; i += 6) { I.Tri(Q(IconMain, i), Q(IconMain, i + 2), Q(IconMain, i + 4), Mid, Mid, Mid); }
+		for (int32 i = IconEdgeAt[Row]; i + 3 < IconEdgeAt[Row + 1]; i += 4) { I.Soft(Q(IconEdge, i), Q(IconEdge, i + 2), Dim, 1.4f * K); }
+		for (int32 i = IconAccAt[Row]; i + 5 < IconAccAt[Row + 1]; i += 6) { I.Tri(Q(IconAcc, i), Q(IconAcc, i + 2), Q(IconAcc, i + 4), Edge, Edge, Edge); }
+		for (int32 i = IconLineAt[Row]; i + 3 < IconLineAt[Row + 1]; i += 4) { I.Soft(Q(IconLine, i), Q(IconLine, i + 2), Cream, 1.8f * K); }
+	}
+
 	// ------------------------------------------------------------------
 	// Il bordo del casco: per Fedeli e Fnord solo una riga sottile (chiesto da Simo: non devono coprire)
 	// ------------------------------------------------------------------

@@ -2,6 +2,7 @@
 //   -EyeRitiTest [-EyeFz=1|2]: ogni attacco contro un muro spesso con un soldato dietro, poi i soldati delle due fazioni; foto Riti_...
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeClassKit.h"
 #include "Terra/EyeShotFx.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeHorde.h"
@@ -31,15 +32,17 @@ namespace EyeFactionShot
 {
 	FLinearColor ArmColor(uint8 Act)
 	{
-		static const FLinearColor C[8] = { FLinearColor(1.f, 0.75f, 0.35f), FLinearColor(1.f, 0.6f, 0.25f), FLinearColor(1.f, 0.36f, 0.05f), FLinearColor(1.f, 0.55f, 0.15f),
-			FLinearColor(0.75f, 0.85f, 1.f), FLinearColor(1.f, 0.12f, 0.06f), FLinearColor(0.8f, 0.8f, 0.85f), FLinearColor(1.f, 0.62f, 0.12f) };
-		return C[Act < 8 ? Act : 0];
+		static const FLinearColor Gd(1.f, 0.8f, 0.3f), Bg(0.4f, 1.f, 0.1f);
+		static const FLinearColor C[NumAct] = { FLinearColor(1.f, 0.75f, 0.35f), FLinearColor(1.f, 0.6f, 0.25f), FLinearColor(1.f, 0.36f, 0.05f), FLinearColor(1.f, 0.55f, 0.15f),
+			FLinearColor(0.75f, 0.85f, 1.f), FLinearColor(1.f, 0.12f, 0.06f), FLinearColor(1.f, 0.42f, 0.1f), FLinearColor(1.f, 0.62f, 0.12f), Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Bg, Bg, FLinearColor(0.92f, 0.95f, 0.88f), Bg, Bg, Bg, Bg };
+		return C[Act < NumAct ? Act : 0];
 	}
 
 	uint8 ArmBlow(uint8 Act)
 	{
-		static const uint8 B[8] = { EyeImpact::Heavy, EyeImpact::Blunt, EyeImpact::Fire, EyeImpact::Shell, EyeImpact::Ion, EyeImpact::Rail, EyeImpact::Bolt, EyeImpact::Beam };
-		return B[Act < 8 ? Act : 0];
+		static const uint8 B[NumAct] = { EyeImpact::Heavy, EyeImpact::Blunt, EyeImpact::Fire, EyeImpact::Shell, EyeImpact::Ion, EyeImpact::Rail, EyeImpact::Claw, EyeImpact::Beam,
+			EyeImpact::Holy, EyeImpact::Beam, EyeImpact::Holy, EyeImpact::Blade, EyeImpact::Blade, EyeImpact::Blast, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Claw, EyeImpact::Acid, EyeImpact::Thorn, EyeImpact::Blade, EyeImpact::Thorn, EyeImpact::Acid, EyeImpact::Swarm };
+		return B[Act < NumAct ? Act : 0];
 	}
 
 	const FAttack* Get(int32 Faction, int32 Slot, int32 Kind)
@@ -64,8 +67,9 @@ namespace EyeFactionShot
 			{ TEXT("BAVA CORROSIVA"),       4.0f, 1,  34.f, 1.0f, true,  16, 1.6f, 1.5f, 0.f, 0.f, 3000.f, 190.f,  0.f,  0.f, Acid,   TEXT("arm_spore") },
 			{ TEXT("BOLLA ACIDA"),          0.6f, 1, 180.f, 0.4f, false,  3, 2.2f, 7.0f, 0.f, 0.f, 2800.f, 400.f,  0.f,  0.f, Acid,   TEXT("arm_uovo") },
 			{ TEXT("DOPPIO SPUTO"),         1.6f, 2, 105.f, 1.6f, false,  6, 1.3f, 4.0f, 0.f, 0.f, 5000.f, 125.f,  0.f,  0.f, Acid,   TEXT("arm_mozze_nido") } };
-		// I ROBOT DEI SEGUACI: tre armi nel braccio per classe (Terra/EyeRobotArms.cpp)
-		static const FAttack Arm[3][3] = {
+		// LE NOVE CLASSI: tre armi ciascuna (decise da Simo il 27/12/2026). Quelle che volano stanno in Terra/EyeClassKit.cpp, i colpi dritti in EyeRobotArms.cpp
+		static const FAttack Arm[9][3] = {
+			// SEGUACI: Fonditore, Artigliere, Falconiere
 			{ { TEXT("MAGLIO"),        1.5f, 1, 170.f, 0.0f, false,  1, 0.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("land"),        Hammer },
 			  { TEXT("RIVETTATRICE"),  7.0f, 1,  38.f, 1.3f, true,  28, 1.5f, 1.4f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_pesante"),   Shoot },
 			  { TEXT("COLATA"),       13.0f, 1,  19.f, 3.0f, true,  80, 1.8f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Fire,   TEXT("arm_drago"), Pour } },
@@ -73,10 +77,30 @@ namespace EyeFactionShot
 			  { TEXT("ROTANTE"),      18.0f, 1,  17.f, 2.4f, true, 130, 2.6f, 0.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_gatling"),   Shoot },
 			  { TEXT("CONTRACCOLPO"),  0.9f, 1,  70.f, 0.0f, false,  2, 1.6f, 7.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Pulse,  TEXT("arm_bordata"), Push } },
 			{ { TEXT("IMPULSO"),       2.2f, 1, 125.f, 0.1f, false,  9, 1.4f, 3.0f, 0.f, 0.f,    0.f, 0.f,   0.f, 34.f, Rail,   TEXT("arm_precisione_raggi"),   Tag },
-			  { TEXT("ARPIONE"),       1.0f, 1,  45.f, 0.0f, false,  3, 1.5f, 3.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bolt,   TEXT("arm_balestra"), Hook },
-			  { TEXT("FASCIO"),       12.0f, 1,  21.f, 0.0f, true,  60, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggio_continuo"), Mend } } };
+			  { TEXT("ARTIGLIO A RAZZO"), 0.9f, 1, 85.f, 0.0f, false, 2, 1.5f, 4.0f, 0.f, 0.f,   0.f, 0.f,   0.f,  0.f, Bolt,   TEXT("arm_balestra"), Claw },
+			  { TEXT("FASCIO"),       12.0f, 1,  21.f, 0.0f, true,  60, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggio_continuo"), Mend } },
+			// FEDELI: Giudice, Arcangelo, Cantore
+			{ { TEXT("LANCIA"),        2.0f, 1, 230.f, 0.0f, false,  1, 2.6f, 6.0f, 300.f, 75.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), LanceThrow },
+			  { TEXT("BILANCIA"),     12.0f, 1,  17.f, 0.0f, true,  70, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggi"), Scale },
+			  { TEXT("CATENE"),        1.0f, 1,  45.f, 0.0f, false,  3, 2.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_dardo_sole"), Chains } },
+			{ { TEXT("PIUME LAMA"),    6.0f, 1,  44.f, 0.5f, true,  26, 1.4f, 1.0f, 0.f, 0.f, 11000.f, 0.f,  0.f, 40.f, EyeShotFx::Halo, TEXT("arm_lacrima"), Feather },
+			  { TEXT("AUREOLA TAGLIENTE"), 1.5f, 1, 160.f, 0.0f, false, 1, 4.0f, 4.0f, 0.f, 0.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_aureola"), HaloBlade },
+			  { TEXT("STELLA CADENTE"), 0.8f, 1, 330.f, 0.0f, false, 2, 3.4f, 2.0f, 0.f, 0.f,    0.f, 0.f, 480.f, 34.f, EyeShotFx::Halo, TEXT("arm_occhio_giudizio"), StarFall } },
+			{ { TEXT("VOCE"),          2.6f, 1,  78.f, 0.0f, false, 14, 1.4f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_tromba"), Voice },
+			  { TEXT("CAMPANA"),       1.3f, 1,  95.f, 0.0f, false,  3, 1.9f, 4.0f, 0.f, 0.f, 2300.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), Bell },
+			  { TEXT("ORGANO"),        1.3f, 5,  42.f, 0.0f, false,  5, 1.8f, 3.0f, 0.f, 0.f, 2600.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_sole_tascabile"), Organ } },
+			// FNORD: Regina, Vedova, Parassita
+			{ { TEXT("FALCI REALI"),   2.0f, 1, 110.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("LARVE"),         1.3f, 2, 100.f, 0.0f, false,  4, 2.0f, 2.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Acid,   TEXT("arm_uovo"), LarvaRun },
+			  { TEXT("SETA"),          1.4f, 1,  12.f, 0.0f, false,  4, 1.6f, 1.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("arm_sputa_acido"), Silk } },
+			{ { TEXT("DOPPIE FALCI"),  4.0f, 1,  70.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("FILO TAGLIENTE"), 1.8f, 1, 220.f, 0.0f, false, 3, 2.4f, 1.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("arm_balestra"), Wire },
+			  { TEXT("DARDO VELENOSO"), 1.5f, 1, 105.f, 0.0f, false, 6, 1.5f, 3.0f, 0.f, 0.f, 16000.f, 0.f,  0.f, 34.f, Thorn,  TEXT("arm_spina_nido"), Dart } },
+			{ { TEXT("FALCE UNCINATA"), 2.4f, 1, 90.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("BAVA ACIDA"),    4.0f, 1,  36.f, 1.0f, true,  18, 1.6f, 1.5f, 0.f, 0.f, 3300.f, 200.f, 0.f,  0.f, Acid,   TEXT("arm_spore"), Spit },
+			  { TEXT("ZECCHE"),        2.4f, 1,  25.f, 0.8f, false,  6, 1.6f, 2.0f, 0.f, 0.f, 4200.f, 0.f,   0.f,  0.f, Swarm,  TEXT("arm_mozze_nido"), TickBug } } };
 		if (Slot < 0 || Slot >= AEyeSurvivor::NumGuns) { return nullptr; }
-		if (Faction == EyeFaction::Eye) { return Kind >= 1 && Kind <= 3 && Slot < 3 ? &Arm[Kind - 1][Slot] : nullptr; }
+		if (Kind >= 1 && Kind <= 3 && Faction >= 0 && Faction <= 2) { return Slot < 3 ? &Arm[Faction * 3 + Kind - 1][Slot] : nullptr; }
 		return Faction == EyeFaction::Faithful ? &Holy[Slot] : (Faction == EyeFaction::Fnord ? &Bug[Slot] : nullptr);
 	}
 
@@ -131,7 +155,8 @@ namespace EyeFactionShot
 void AEyeSurvivor::TakeAttacks(int32 F)
 {
 	if (bRemote) { return; }
-	const int32 Kd = GetKind();
+	const int32 Kd = KitKind();
+	KitSeen = Kd;
 	if (!EyeFactionShot::Get(F, 0, Kd))
 	{
 		if (bRites) { for (int32 i = 0; i < NumGuns; ++i) { Guns[i] = GunsKept[i]; } }
@@ -146,8 +171,8 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 		FEyeGun& G = Guns[i];
 		if (!Has)
 		{
-			// i robot hanno tre armi: gli altri posti restano vuoti
-			G.bOwned = G.bMelee = G.bRite = G.bAuto = G.bScope = false; G.Name = FString(); G.Ammo = G.Reserve = 0; G.Arsenal = -1;
+			// le classi hanno tre armi: gli altri posti restano vuoti
+			G.bOwned = G.bMelee = G.bRite = G.bAuto = G.bScope = false; G.Name = FString(); G.Ammo = G.Reserve = G.Mag = 0; G.Arsenal = -1; G.Explode = 0.f;
 			continue;
 		}
 		const EyeFactionShot::FAttack& A = *Has;
@@ -157,11 +182,11 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 		G.Arsenal = -1; G.Tracer = EyeFactionShot::Color(F); G.Sound = A.Sound; G.Reach = 290.f;
 	}
 	ReloadTimer = PumpTimer = 0.f;
-	if (F == EyeFaction::Eye)
+	if (Kd > 0)
 	{
-		for (int32 i = 0; i < 3; ++i) { Guns[i].bRite = true; Guns[i].bMelee = false; Guns[i].BlockDamage = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Shoot ? 1 : 2; Guns[i].Tracer = EyeFactionShot::ArmColor(EyeFactionShot::Get(F, i, Kd)->Act); }
+		for (int32 i = 0; i < 3; ++i) { Guns[i].bMelee = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Blades; Guns[i].bRite = !Guns[i].bMelee; Guns[i].BlockDamage = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Shoot ? 1 : 2; Guns[i].Tracer = EyeFactionShot::ArmColor(EyeFactionShot::Get(F, i, Kd)->Act); }
 	}
-	Current = F == EyeFaction::Fnord ? 3 : 0;   // gli Fnord partono con le falci
+	Current = F == EyeFaction::Fnord && Kd <= 0 ? 3 : 0;   // gli Fnord partono con le falci
 }
 
 FVector AEyeSurvivor::RiteMuzzle() const
@@ -181,8 +206,11 @@ FVector AEyeSurvivor::RiteMuzzle() const
 
 void AEyeSurvivor::CastPellet(const FEyeGun& G, const FVector& Muzzle, const FVector& Eye, const FVector& Dir, int32 Pellet, TArray<FVector>& NetEnds, bool& bHit, bool& bKill)
 {
+	const EyeFactionShot::FAttack* Mine = EyeFactionShot::Get(Faction, Current, KitKind());
+	if (!Mine) { return; }
+	const EyeFactionShot::FAttack& A = *Mine;
+	if (KitKind() > 0 && FEyeClassKit::Mine(A.Act)) { FEyeClassKit::Shoot(this, A, G, Muzzle, Eye, Dir, Pellet, NetEnds, bHit, bKill); return; }
 	if (IsRobot()) { CastArm(G, Muzzle, Eye, Dir, Pellet, NetEnds, bHit, bKill); return; }
-	const EyeFactionShot::FAttack& A = *EyeFactionShot::Get(Faction, Current);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	if (Faction == EyeFaction::Fnord)
@@ -250,11 +278,20 @@ void AEyeSurvivor::RiteHeard(const FEyeNetShot& Shot)
 {
 	const bool bAcid = Shot.Gun == EyeFactionShot::NetAcid;
 	const bool bArm = Shot.Gun == EyeFactionShot::NetArm;
-	const EyeFactionShot::FAttack* A = EyeFactionShot::Get(bArm ? 0 : (bAcid ? 2 : 1), Shot.Arsenal, Pose.Visor & 15);
+	const EyeFactionShot::FAttack* A = EyeFactionShot::Get(bArm ? (int32)Faction : (bAcid ? 2 : 1), Shot.Arsenal, bArm ? FMath::Clamp(Pose.Visor & 15, 1, 3) : 0);
 	if (!A) { return; }
 	Avatar.Shot(0);
 	if (bArm)
 	{
+		RiteHand = !RiteHand;
+		if (FEyeClassKit::Mine(A->Act))
+		{
+			TArray<FVector> Far;
+			for (const FVector_NetQuantize& E : Shot.Ends) { Far.Add(E); }
+			FEyeClassKit::Heard(this, *A, Shot.Muzzle, Far);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(A->Sound, Shot.Muzzle, 1.f, FMath::FRandRange(0.95f, 1.05f), 20000.f); }
+			return;
+		}
 		int32 k = 0;
 		for (const FVector_NetQuantize& E : Shot.Ends)
 		{
@@ -262,6 +299,12 @@ void AEyeSurvivor::RiteHeard(const FEyeNetShot& Shot)
 			{
 				FAcidBlob B;
 				B.Pos = Shot.Muzzle; B.Vel = E; B.Boom = A->Explode; B.Life = 7.f; B.bOnlyShow = true;
+				if (Blobs.Num() < 60) { Blobs.Add(B); }
+			}
+			else if (A->Act == EyeFactionShot::Spit)
+			{
+				FAcidBlob B;
+				B.Pos = Shot.Muzzle; B.Vel = E; B.Pool = A->Pool; B.bOnlyShow = true;
 				if (Blobs.Num() < 60) { Blobs.Add(B); }
 			}
 			else { ArmLook(*A, Shot.Muzzle, E, k); }
@@ -551,7 +594,7 @@ void AEyeSurvivor::RiteTest()
 		UE_LOG(LogTemp, Display, TEXT("EyeRiti: fazione %d, spazio %.0f"), Fz, Far);
 		return;
 	}
-	if (IsRobot() && Step == 3) { UE_LOG(LogTemp, Display, TEXT("EyeRitiTest: fine, classe %d"), GetKind()); FGenericPlatformMisc::RequestExit(false); Wait = Tm + 99.f; return; }   // i robot hanno tre armi
+	if (KitKind() > 0 && Step == 3) { UE_LOG(LogTemp, Display, TEXT("EyeRitiTest: fine, classe %d"), GetKind()); FGenericPlatformMisc::RequestExit(false); Wait = Tm + 99.f; return; }   // i robot hanno tre armi
 	if (Step < 8)
 	{
 		if (Sub == 0)

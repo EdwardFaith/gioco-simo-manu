@@ -334,10 +334,11 @@ class KN:
         cyl(p, SPIA, (0, 0, -10), (0, 0, -37), 0.55, None, 10); cyl(p, FERRO, (4, 0, -6), (4, 0, -14), 1.3, None, 14); cyl(p, LENTE, (4, 0, -13.8), (4, 0, -14.6), 0.9, None, 12); return p
 
     def arma2():
-        """ARPIONE: la punta a tre uncini e il cavo sul rocchetto."""
-        p = Pezzo(); cyl(p, FERRO, (0, 0, 0), (0, 0, -15), 2.9, 2.5, 18); cyl(p, RAME, (0, -3.4, -6), (0, 3.4, -6), 4.4, None, 24); cyl(p, FERRO_S, (0, -4, -6), (0, -3.2, -6), 5.2, None, 24); cyl(p, FERRO_S, (0, 3.2, -6), (0, 4, -6), 5.2, None, 24); cyl(p, CROMO, (0, 0, -14), (0, 0, -26), 0.9, None, 12); cyl(p, CROMO, (0, 0, -26), (0, 0, -34), 1.9, 0.15, 12)
-        for k in range(3): a = k * 2 * PI / 3; d = V(math.cos(a), math.sin(a), 0); tube(p, CROMO, [V(0, 0, -28), d * 3.2 + V(0, 0, -27), d * 5.2 + V(0, 0, -21)], 0.8, 0.15, 8, 12)
-        return p
+        """ARTIGLIO A RAZZO: le tre dita chiuse a falce sul rocchetto del cavo; quello che vola e' AB_Artiglio."""
+        p = Pezzo(); cyl(p, FERRO, (0, 0, 0), (0, 0, -14), 3.0, 3.6, 22); cyl(p, RUGGINE, (0, 0, -4), (0, 0, -9), 4.2, None, 22); cyl(p, OTTONE, (0, 0, -12), (0, 0, -14.5), 4.5, None, 24); cyl(p, RAME, (0, -3.6, -6.5), (0, 3.6, -6.5), 4.6, None, 24)
+        for k in range(3):
+            a = k * 2 * PI / 3; d = V(math.cos(a), math.sin(a), 0); loft(p, LAMIERA, [d * 3.2 + V(0, 0, -14), d * 6.8 + V(0, 0, -19), d * 6.6 + V(0, 0, -25)], [(1.5, 1.8), (1.3, 1.6), (1.0, 1.2)], d, 12, 4); tube(p, CROMO, [d * 6.6 + V(0, 0, -24.5), d * 5.6 + V(0, 0, -30), d * 1.6 + V(0, 0, -35)], 1.1, 0.12, 10, 16); pistone(p, d * 2 + V(0, 0, -13), d * 5.4 + V(0, 0, -20), 0.55)
+        occhio(p, (0, 0, -15.5), 1.8, (0, 0, -1)); return p
 
     def arma3():
         """FASCIO: la parabola che ripara i mezzi e brucia i nemici."""

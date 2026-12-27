@@ -10,6 +10,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVehicle.h"
@@ -55,7 +56,9 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Now = GetWorld()->GetTimeSeconds();
 	const int32 F = P->GetFaction();
 	const bool bNames = PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::RightAlt);
-	const float HP = FMath::Clamp(P->GetHealth() / 100.f, 0.f, 1.f), En = FMath::Clamp(P->GetPowerEnergy() / 100.f, 0.f, 1.f);
+	const float HP = FMath::Clamp(P->GetHealth() / 100.f, 0.f, 1.f), 
+		// guerra eterna: niente poteri, la seconda barra e' il carburante (jetpack, ali, sciame)
+		En = FMath::Clamp(!EyeFrontline::On(P) ? P->GetPowerEnergy() / 100.f : P->GetFaction() == 0 ? P->GetJetFuel() : P->GetFaction() == 1 ? P->GetFloatFuel() : P->GetSwarmFuel(), 0.f, 1.f);
 	const FEyeGun& G = P->GetGun();
 	const AEyeTerraBase* Home = AEyeTerraBase::Get(this);
 	const bool bPilot = (Home && Home->IsFlying() && Home->GetPilot() == P) || AEyeWingShip::PilotedBy(P);
@@ -77,6 +80,23 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 	auto Count = [&](uint8 S, float X, float Y, int32 N) { Small(S, X, Y, 1.25f, N > 0 ? C : Grey); Say.Add({ FString::FromInt(N), X + 20.f * U, Y - 13.f * U, 0.6f, N > 0 ? White : Grey, 0 }); };
 	const FString Shots = G.bMelee ? FString() : (G.bRite ? FString::FromInt(G.Ammo) : FString::Printf(TEXT("%d / %d"), G.Ammo, G.Reserve));   // (Claude di Simo) gli attacchi di fazione non finiscono mai: si ricaricano da soli
 	const TCHAR* Gun = F == 0 ? EyeArt::GunPath(P->GetGunSlot()) : EyeArt::RitePath(F, P->GetGunSlot());
+	const int32 KitRow = P->KitKind() > 0 && P->GetGunSlot() < 3 ? 18 + (F * 3 + P->KitKind() - 1) * 3 + P->GetGunSlot() : -1;   // (Claude di Simo) l'icona dell'arma della classe
+	auto GunIcon = [&](const FVector2D& At, float K) { if (KitRow >= 0) { EyeArt::Badge(I, F, KitRow, At, K * 0.52f, false); } else { EyeArt::Glyph(I, Gun, At, K, White, 2.3f * U); } };
+	// (Claude di Simo) la carica dell'abilita': due bande scure
+	if (const float Br = FEyeClassWork::Bars(P); Br > 0.f) { const float H = SH * 0.075f * Br; const FLinearColor Bk(0.f, 0.f, 0.f, 0.92f); I.Quad(FVector2D(0, 0), FVector2D(SW, 0), FVector2D(SW, H), FVector2D(0, H), Bk); I.Quad(FVector2D(0, SH - H), FVector2D(SW, SH - H), FVector2D(SW, SH), FVector2D(0, SH), Bk); }
+	// IL RITMO DEL CANTORE: il cerchio si chiude sul mirino a ogni battuta; quando lo tocca, spara
+	float BPh = 0.f, BFl = 0.f; int32 BCo = 0; bool bCh = false;
+	if (bFoot && FEyeClassWork::Beat(P, BPh, BFl, BCo, bCh))
+	{
+		const FVector2D O(SW * 0.5f, SH * 0.5f);
+		const bool bNow = BPh > 0.79f || BPh < 0.21f;
+		const float R0 = 20.f * U, R = FMath::Lerp(78.f * U, R0, BPh), A = (bCh ? 0.95f : 0.5f) * (0.35f + 0.65f * BPh);
+		I.Arc(O, R0, 0.f, 360.f, FLinearColor(1.f, 0.85f, 0.4f, bNow ? 0.95f : 0.35f), (bNow ? 4.f : 1.6f) * U);
+		I.Arc(O, R, 0.f, 360.f, FLinearColor(1.f, 0.72f, 0.22f, A), (bCh ? 4.f : 2.6f) * U);
+		if (BFl > 0.f) { I.Arc(O, R0 + 46.f * U * (1.f - BFl), 0.f, 360.f, FLinearColor(0.35f, 1.f, 0.45f, BFl), 5.f * U); }
+		if (BCo > 0) { Say.Add({ FString::Printf(TEXT("A TEMPO x%d"), BCo), float(O.X), float(O.Y) - 128.f * U, 0.7f + 0.12f * BFl, FMath::Lerp(FLinearColor(1.f, 0.85f, 0.4f), FLinearColor(0.35f, 1.f, 0.45f), BFl), 1 }); }
+		if (bCh) { Say.Add({ TEXT("CORO: SPARA QUANDO IL CERCHIO TOCCA IL MIRINO"), float(O.X), float(O.Y) + 162.f * U, 0.66f, FLinearColor(1.f, 0.85f, 0.4f), 1 }); }
+	}
 	const int32 Meds = P->GetInv().Get(EyeItems::Medkit);
 
 	// ------------------------------------------------------------------ la vita, l'energia, le medicine
@@ -156,7 +176,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 				I.Quad(FVector2D(X, Y - H * 0.65f), FVector2D(X + W, Y - H * 0.65f), FVector2D(X + W, Y), FVector2D(X, Y), B);
 				I.Tri(FVector2D(X, Y - H * 0.65f), FVector2D(X + W * 0.5f, Y - H), FVector2D(X + W, Y - H * 0.65f), B, B, B);
 			}
-			EyeArt::Glyph(I, Gun, FVector2D(SW - 66.f * U, SH - 82.f * U), 3.4f * U, White, 2.4f * U);
+			GunIcon(FVector2D(SW - 66.f * U, SH - 82.f * U), 3.4f * U);
 			Say.Add({ Shots, X0, SH - 60.f * U, 0.95f, G.Ammo == 0 ? Shot : White, 0 });
 			Count(EyeArt::Grenade, SW - 330.f * U, SH - 40.f * U, P->GetGrenades());
 		}
@@ -168,7 +188,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 				I.Soft(FVector2D(X1 - Step * (Mag - 1), Y), FVector2D(X1, Y), C.CopyWithNewOpacity(0.45f), 1.4f * U);
 				for (int32 k = 0; k < Mag; ++k) { const float R = (k % 5 == 0 ? 6.f : 4.2f) * U; const FLinearColor B = k < Full ? Shot : EyeArt::Dark(1); I.Disc(FVector2D(X1 - k * Step, Y), R, R, B, B, 10); if (k >= Full) { I.Ring(FVector2D(X1 - k * Step, Y), R, R, C.CopyWithNewOpacity(0.5f), 1.f * U, 10); } }
 			}
-			EyeArt::Glyph(I, Gun, FVector2D(SW - 58.f * U, SH - 88.f * U), 3.f * U, White, 2.2f * U);
+			GunIcon(FVector2D(SW - 58.f * U, SH - 88.f * U), 3.f * U);
 			Say.Add({ Shots, X1 + 4.f * U, SH - 74.f * U, 0.85f, G.Ammo == 0 ? Shot : White, 2 });
 			Count(EyeArt::Grenade, SW - 64.f * U, SH - 34.f * U, P->GetGrenades());
 		}
@@ -179,7 +199,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 			I.Arc(O, 56.f * U, -220.f, 40.f, Off, 13.f * U);
 			I.Arc(O, 56.f * U, 40.f, 40.f - 260.f * Ammo01, Shot, 12.f * U);
 			for (int32 k = 0; k < 6; ++k) { const float T = FMath::DegreesToRadians(20.f - k * 44.f); const FVector2D V(FMath::Cos(T), FMath::Sin(T)); I.Soft(O + V * 64.f * U, O + V * 76.f * U + FVector2D(V.Y, -V.X) * 6.f * U, C.CopyWithNewOpacity(0.8f), 3.f * U); }
-			EyeArt::Glyph(I, Gun, O, 3.1f * U, White, 2.2f * U);
+			GunIcon(O, 3.1f * U);
 			Say.Add({ Shots, float(O.X) - 84.f * U, SH - 104.f * U, 0.95f, G.Ammo == 0 ? Shot : White, 2 });
 			Count(EyeArt::Grenade, O.X - 132.f * U, SH - 46.f * U, P->GetGrenades());
 		}
@@ -192,21 +212,23 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 		// -------------------------------------------------------------- l'abilita' della fazione e i 4 poteri
 		if (!P->IsRiding())
 		{
-			const float R = 30.f * U, Gap = 82.f * U, Y = SH - 116.f * U, X0 = SW * 0.5f - 2.f * Gap - 8.f * U;
+			const bool bWar = EyeFrontline::On(P);
+			const float R = 30.f * U, Gap = 82.f * U, Y = SH - 116.f * U, X0 = bWar ? SW * 0.5f + 0.5f * Gap : SW * 0.5f - 2.f * Gap - 8.f * U;
 			{
 				const EyeFactionSkill::FInfo& K = EyeFactionSkill::Get(F);
 				if (P->GetKind() > 0)
 				{
-					// (Claude di Simo) le due abilita' della classe: P un tocco, P tenuto
-					for (int32 q = 0; q < 2; ++q)
-					{
-						const FEyeClassWork::FInfo& W = FEyeClassWork::Get(F, P->GetKind(), q);
-						const float Left = FEyeClassWork::Cooldown(P, q);
-						const FVector2D Pt(X0 - (1 - q) * Gap, Y);
-						EyeArt::Slot(I, F, Pt, R, U, Left > 0.f ? 2 : 0, 1.f - Left / FMath::Max(1.f, W.Cooldown), C);
-						EyeArt::Glyph(I, EyeArt::SkillPath(F), Pt, (q ? 1.75f : 1.35f) * U, Left > 0.f ? Grey : White, 2.2f * U);
-						if (bNames) { Say.Add({ FString::Printf(TEXT("%s  %s"), q ? TEXT("P TENUTO") : TEXT("P"), W.Name), float(Pt.X), Y - (q ? 88.f : 66.f) * U, 0.34f, C, 1 }); }
-					}
+					// (Claude di Simo) l'abilita' della classe (Q, nella campagna P) e, piu' piccola, la dote che lavora da sola
+					const int32 Code = F * 3 + FMath::Clamp(P->GetKind(), 1, 3) - 1;
+					const FEyeClassWork::FInfo& W = FEyeClassWork::Get(F, P->GetKind());
+					const float Left = FEyeClassWork::Cooldown(P), On = FEyeClassWork::Duration(P);
+					const FVector2D Pt(X0, Y), Pg(X0 - Gap, Y + 8.f * U);
+					EyeArt::Badge(I, F, Code, Pt, 1.62f * U, true, Left > 0.f && On <= 0.f);
+					if (On > 0.f) { I.Arc(Pt, 46.f * U, -90.f, -90.f + 360.f * On, FLinearColor(1.f, 0.96f, 0.8f), 4.5f * U); }
+					else if (Left > 0.f) { I.Arc(Pt, 46.f * U, -90.f, -90.f + 360.f * (1.f - Left / FMath::Max(1.f, W.Cooldown)), C, 3.5f * U); Say.Add({ FString::FromInt(FMath::CeilToInt(Left)), float(Pt.X), Y - 14.f * U, 0.62f, White, 1 }); }
+					EyeArt::Badge(I, F, 9 + Code, Pg, 1.05f * U, true, false, 0.9f);
+					Say.Add({ FString(bWar ? TEXT("Q") : TEXT("P")), float(Pt.X), Y + 40.f * U, 0.42f, White, 1 });   // il tasto sempre in vista
+					if (bNames) { Say.Add({ FString(W.Name), float(Pt.X), Y - 76.f * U, 0.34f, C, 1 }); Say.Add({ FString(FEyeClassWork::Gift(F, P->GetKind()).Name), float(Pg.X), Y + 38.f * U, 0.3f, C, 1 }); }
 				}
 				const bool bClass = P->GetKind() > 0;
 				const float CD = P->GetAbilityCooldown();
@@ -219,9 +241,9 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, -R), Off, 6.f * U);
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, R - 2.f * R * Breath), C, 5.f * U);
 				}
-				if (bNames && !bClass) { Say.Add({ FString::Printf(TEXT("P  %s"), K.Name), float(At.X), Y - 66.f * U, 0.34f, C, 1 }); }
+				if (bNames && !bClass) { Say.Add({ FString::Printf(TEXT("%s  %s"), bWar ? TEXT("Q") : TEXT("P"), K.Name), float(At.X), Y - 66.f * U, 0.34f, C, 1 }); }
 			}
-			for (int32 k = 0; k < AEyeSurvivor::NumEquip; ++k)
+			for (int32 k = 0; k < AEyeSurvivor::NumEquip && !bWar; ++k)
 			{
 				const int32 Pw = P->GetEquipped(k);
 				const FVector2D At(X0 + 16.f * U + (k + 1) * Gap, Y);

@@ -4,6 +4,7 @@
 #include "Net/EyeAvatar.h"
 #include "Net/EyeNetTypes.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeTerraFX.h"
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -36,6 +37,43 @@ void FEyeAvatar::BuildKind()
 	if (Faction == EyeFaction::Eye) { BuildRobot(Put, Skin); }
 	else if (Faction == EyeFaction::Faithful) { BuildAngel(Put, Skin); }
 	else { BuildQueen(Put, Skin); }
+	BuildAlive();
+}
+
+/** I pezzetti che pendono e molleggiano (Terra/EyeAlive.cpp), sulle giunture del giocatore. */
+void FEyeAvatar::BuildAlive()
+{
+	static const FVector Big[3] = { FVector(1.12f, 1.18f, 1.12f), FVector(0.92f, 0.74f, 1.14f), FVector(0.80f, 0.86f, 0.74f) };
+	const FVector Chest(0.f, 0.f, Faction == 0 ? 96.f : (Faction == 1 ? 0.f : 78.f));
+	Loose.Build(Faction, Kind, [&](uint8 Where, const TCHAR* Mesh, const FVector& At, const FRotator& Rot, float Scale) -> UStaticMeshComponent*
+	{
+		USceneComponent* Trunk = Core ? Core : Root;
+		switch (Where)
+		{
+		case FEyeLoose::Head: return Neck ? Model(Neck, Mesh, At, Rot, FVector(Scale)) : nullptr;
+		case FEyeLoose::Belly: return Model(Trunk, Mesh, Chest + FVector(-26.f, 0.f, 2.f) * Big[Kind - 1] + At, Rot, FVector(Scale));
+		case FEyeLoose::HandR: case FEyeLoose::HandL: { USceneComponent* A = HaloArm[Where == FEyeLoose::HandR ? 0 : 2]; return A ? Model(A, Mesh, At, Rot, FVector(Scale)) : nullptr; }
+		case FEyeLoose::WingR: case FEyeLoose::WingL:
+		{
+			const int32 s = Where == FEyeLoose::WingR ? 0 : 1;
+			return GoldWing[s] ? Model(GoldWing[s], Mesh, FRotator(0.f, s ? -16.f : 16.f, 0.f).RotateVector(At), Rot, FVector(Scale)) : nullptr;
+		}
+		default: return Model(Trunk, Mesh, Chest + At, Rot, FVector(Scale));
+		}
+	});
+}
+
+/** Un colpo preso: non si sa da dove, il corpo si piega indietro; a volte un pezzetto si stacca. */
+void FEyeAvatar::Struck(float Power)
+{
+	const float Side = FMath::FRandRange(-0.8f, 0.8f);
+	Living.Hit(-0.8f, Side, Power); Loose.Hit(FVector(-0.8f, Side, 0.f), Power);
+	if (FMath::FRand() > 0.35f * Power) { return; }
+	if (UStaticMeshComponent* Off = Loose.Break())
+	{
+		Off->SetVisibility(false);
+		if (AEyeTerraFX* FX = Owner ? AEyeTerraFX::Get(Owner) : nullptr) { FX->Debris(Off->GetComponentLocation(), Faction == 0 ? FLinearColor(0.16f, 0.14f, 0.12f) : (Faction == 1 ? FLinearColor(0.9f, 0.75f, 0.4f) : FLinearColor(0.12f, 0.06f, 0.08f)), 5, FVector(0.f, 0.f, 200.f), 260.f, 3.f); }
+	}
 }
 
 /** I SEGUACI: macchine guidate dall'Occhio. Nel braccio destro gira un tamburo con tre armi. */
@@ -133,9 +171,12 @@ void FEyeAvatar::BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 	Skin(Root, TEXT("GuscioPetto"), EyeLimb::Chest, C, nullptr, R0);
 	Skin(Root, TEXT("GuscioDorso"), EyeLimb::Back, C, nullptr, R0);
 	Skin(Root, TEXT("GuscioAnche"), EyeLimb::Chest, C, nullptr, R0);
-	Put(Root, TEXT("Addome"), Waist, R0);
+	UStaticMeshComponent* Gut = Put(Root, TEXT("Addome"), Waist, R0);
+	Loose.Pump(Gut);
 	Skin(Root, TEXT("GuscioVentre"), EyeLimb::Chest, Waist, nullptr, R0);
+	if (Shells.Num()) { Loose.Pump(Shells.Last().C); }
 	Skin(Root, TEXT("GuscioCoda"), EyeLimb::Back, Waist, nullptr, R0);
+	if (Shells.Num()) { Loose.Pump(Shells.Last().C); }
 	if (Kind == 1) { Skin(Root, TEXT("GuscioUovaD"), EyeLimb::LegR | EyeLimb::Back, Waist, nullptr, R0); Skin(Root, TEXT("GuscioUovaS"), EyeLimb::LegL | EyeLimb::Back, Waist, nullptr, R0); }
 	if (Kind == 2) { Skin(Root, TEXT("GuscioManto"), EyeLimb::Back, C, nullptr, R0); }
 	Neck = Joint(Root, C + FVector(44.f, 0.f, 62.f) * K);

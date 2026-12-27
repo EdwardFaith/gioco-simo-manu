@@ -27,6 +27,8 @@
 namespace
 {
 	constexpr float Rise = 4.5f, Cross = 4.f, Fall = 5.f, High = 350000.f, CruiseSpeed = 150000.f;
+	constexpr float Entry = 150000.f;     // si esce dal portale gia' sotto le nuvole: piu' su si vedrebbe la palla del pianeta da dentro
+	constexpr float GateBig = 5.f;        // il portale e' enorme: si vede arrivare da lontano
 	const FLinearColor TripColor[3] = { FLinearColor(1.f, 0.4f, 0.1f), FLinearColor(1.f, 0.82f, 0.35f), FLinearColor(0.4f, 1.f, 0.15f) };
 	enum class EMove : uint8 { Still, Spin, Flap, Wave };
 }
@@ -141,7 +143,7 @@ void FEyeTrip::Build(AEyeSurvivor* S, FState& T)
 		if (!SM) { return; }
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(S);
 		C->SetStaticMesh(SM); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
-		C->SetWorldScale3D(Size); C->SetWorldLocation(S->GetActorLocation() + At); C->RegisterComponent();
+		C->SetWorldScale3D(bGate ? Size * GateBig : Size); C->SetWorldLocation(S->GetActorLocation() + At); C->RegisterComponent();
 		if (bGate) { C->SetVisibility(false); }
 		T.Pieces.Add({ C, At, R, Size, M, Ph, bGate });
 	};
@@ -260,14 +262,14 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 			At = X.From + FVector(0.f, 0.f, 140.f * FMath::SmoothStep(0.f, 0.9f, X.T)) + (Top - X.From) * H;
 			Pitch = 62.f * FMath::SmoothStep(0.f, 0.35f, K) * (1.f - FMath::SmoothStep(0.75f, 1.f, K));
 		}
-		else if (X.T < Rise + Cross) { At = Top + Fwd * (CruiseSpeed * (X.T - Rise)); }
+		else if (X.T < Rise + Cross) { At = Gate - Fwd * (CruiseSpeed * Cross * FMath::Square(1.f - (X.T - Rise) / Cross)); }   // si rallenta verso il portale
 		else
 		{
 			if (!bHang)
 			{
 				X.bJumped = true;
 				if (FX) { FX->Flash(Gate, TripColor[F], 80.f, 12000.f, 0.4f); }
-				S->SetActorLocation(X.To + FVector(0.f, 0.f, High));
+				S->SetActorLocation(X.To + FVector(0.f, 0.f, Entry));
 				if (W) { W->Focus = X.To; }
 			}
 			// la discesa: si guida coi tasti del movimento; se il mondo di sotto non e' pronto si aspetta in alto
@@ -279,7 +281,7 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 			const bool bReady = W && W->IsGeneratedAt(FVector(Spot.X, Spot.Y, W->GroundZ(Spot) + 50.f));
 			if (bReady || X.Down < 0.86f || X.Hang > 14.f) { X.Down = FMath::Min(1.f, X.Down + Dt / Fall); } else { X.Hang += Dt; }
 			const float Ground = W ? W->GroundZ(Spot) : 0.f, K = X.Down;
-			At = FVector(Spot.X, Spot.Y, Ground + 30.f + High * FMath::Pow(1.f - K, 2.6f));
+			At = FVector(Spot.X, Spot.Y, Ground + 30.f + Entry * FMath::Pow(1.f - K, 2.6f));
 			Pitch = -58.f * (1.f - FMath::SmoothStep(0.8f, 1.f, K));
 			if (K >= 1.f)
 			{
@@ -327,7 +329,7 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 		if (P.bGate)
 		{
 			if (C->IsVisible() != bGateOn) { C->SetVisibility(bGateOn); }
-			C->SetWorldLocationAndRotation(Gate + FRotator(0.f, X.Turn, 0.f).RotateVector(Loc), FRotator(0.f, X.Turn, 0.f).Quaternion() * Q);
+			C->SetWorldLocationAndRotation(Gate + FRotator(0.f, X.Turn, 0.f).RotateVector(Loc * GateBig), FRotator(0.f, X.Turn, 0.f).Quaternion() * Q);
 		}
 		else { C->SetWorldLocationAndRotation(At + Body.RotateVector(Loc), Body * Q); }
 	}

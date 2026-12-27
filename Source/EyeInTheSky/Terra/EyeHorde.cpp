@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeAlive.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeImpact.h"
@@ -3219,7 +3220,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const float K = bWorker ? 0.9f : 1.f;
 		const float Fly = FMath::Clamp(St.Speed / 300.f, 0.f, 1.f);
 		const FQuat Bank = FRotator(-Fly * 13.f * St.Dir.X - St.Lean * 1.4f + St.Flinch * 20.f, 0.f, Fly * 13.f * St.Dir.Y + St.Side * 1.4f).Quaternion();
-		const FTransform Core = FTransform(Bank, FVector(-St.Flinch * 8.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
+		const FQuat Drift = U.bAlive && bClass ? FRotator(2.5f * FMath::Sin(Ph * 0.43f + 1.f), 0.f, 3.6f * FMath::Sin(Ph * 0.6f)).Quaternion() : FQuat::Identity;   // ondeggia come sott'acqua
+		const FTransform Core = FTransform(Bank * Drift, FVector(-St.Flinch * 8.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
 		B->Put(bClass ? BI.CF[Cl][Bare][0] : BI.S[Bare][0], Core, L);
 		if (U.bAlive && BI.Soul >= 0) { B->Put(BI.Soul, FTransform(FQuat::Identity, FVector(-22.f, 0.f, 66.f + 3.f * FMath::Sin(Ph * 1.1f)), FVector(1.15f + 0.08f * FMath::Sin(Ph * 1.7f))) * Core, L); }
 		const float Run = FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
@@ -3241,7 +3243,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const FQuat Tip = FRotator(-St.Lean * 0.8f + St.Flinch * 11.f + FMath::Sin(U.Anim * 2.f) * 1.6f * Amp, FMath::Sin(U.Anim) * 3.f * Amp, St.Side * 0.8f + FMath::Sin(U.Anim) * 2.4f * Amp).Quaternion();
 		const FTransform C = FTransform(Tip, FVector(0.f, 0.f, 78.f * Big - Cr * 20.f + FMath::Abs(FMath::Sin(U.Anim)) * 3.f * Amp - St.Flinch * 6.f), FVector(Big)) * Root;
 		B->Put(bClass ? BI.CQ[Cl][Bare][0] : BI.W[Bare][0], C, L);
-		B->Put(bClass ? BI.CQ[Cl][Bare][1] : BI.W[Bare][1], FTransform(FRotator(Aim * 0.4f, 0.f, 0.f), FVector(44.f, 0.f, 62.f)) * C, L);
+		B->Put(bClass ? BI.CQ[Cl][Bare][1] : BI.W[Bare][1], FTransform(U.bAlive && bClass ? FRotator(Aim * 0.4f + FEyeAlive::Snap(Ph * 1.7f, I + 4, 9.f) * 9.f, FEyeAlive::Snap(Ph * 1.1f, I + 8, 9.f) * 24.f * (1.f - 0.7f * Amp), FEyeAlive::Snap(Ph * 1.7f, I, 9.f) * 20.f) : FRotator(Aim * 0.4f, 0.f, 0.f), FVector(44.f, 0.f, 62.f)) * C, L);
 		B->Put(bClass ? BI.CQ[Cl][Bare][2] : BI.W[Bare][2], FTransform(FRotator(Breath*3.f, Profile*4.f, 0.f), FVector(-26.f, 0.f, 2.f), FVector(1.f+Profile*0.10f)) * C, L);
 		static const float A[3] = { 50.f, 92.f, 138.f };
 		for (int32 s = -1; s <= 1; s += 2)
@@ -3303,7 +3305,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const int32* Id = BI.CI[Cl][Bare];
 		EyeBody::Legs(B, Id[2], Id[3], Id[4], Id[5], P, L);
 		B->Put(Id[0], Ch, L);
-		const float Scan = U.bAlive ? FMath::Sin(Ph * 0.41f + I) * 30.f * U.Rest : 0.f;
+		const float Scan = U.bAlive ? FEyeAlive::Snap(Ph * 0.6f, I) * 34.f * U.Rest : 0.f;   // a scatti, come una telecamera
 		B->Put(Id[1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f - St.Limp * 14.f, -P.Yaw + Scan, St.Limp * Profile * 60.f), EyeBody::Collo) * Ch, L);
 		const float Fall = U.bAlive ? 0.f : EyeMotion::Ease(DeadT / 0.45f), Up = (1.f - U.Rest * 0.75f) * (1.f - Fall);
 		EyeBody::Arm(B, Id[6], Id[8], Ch, false, FMath::Lerp(Walk * 22.f, 74.f + Aim + P.Lean, Up) - Kick * 1.6f * Up + Fall * (40.f + Profile * 90.f), FMath::Lerp(26.f, 12.f, Up) + Kick * 2.4f * Up, 7.f + Fall * 45.f, L);

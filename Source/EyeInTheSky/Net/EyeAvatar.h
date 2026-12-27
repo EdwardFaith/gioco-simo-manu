@@ -31,12 +31,14 @@ struct FEyeAvatarIn
 	float Vertical=0.f, WallYaw=0.f, Reach=35.f, TravelYaw=0.f;
 	bool bWall=false, bKick=false, bSlide=false;
 	int32 Gun = 1;
+	int32 Cast = -1; float CastT = 0.f;   // (Claude di Simo) il gesto dell'abilita' di classe (Terra/EyeClassCast.h)
 	uint8 ArmPick = 0;     // (Claude di Simo) i robot dei Seguaci: quale delle tre armi del braccio e' in cima
 	bool bNoGun = false;   // (Claude di Simo) Fnord e Fedeli: niente armi in mano
 	/** EyePoseFlags */
 	uint8 Flags = 0;
 	/** EyeLimb */
 	uint8 Lost = 0;
+	float Health = -1.f;   // (Claude di Simo) 0..1; -1 = non si sa
 	uint8 Bare = 0;   // (Claude di Simo) i gusci saltati (EyeLimb)
 	bool bDriving = false;
 	/** (Claude di Simo) al posto di guida di una nave: mani su cloche (destra) e manetta (sinistra). */
@@ -59,6 +61,8 @@ struct FEyeAvatarIn
 	bool bGrip = false;
 	FVector Grip[2] = { FVector::ZeroVector, FVector::ZeroVector };   // le mani sul volante, nel mondo
 };
+
+#include "Terra/EyeAlive.h"
 
 class EYEINTHESKY_API FEyeAvatar
 {
@@ -130,6 +134,10 @@ private:
 	void TickKind(float Dt, const FEyeAvatarIn& In);
 	int32 Kind = 0, ArmPick = 0;
 	float CoreZ = 118.f, DrumYaw = 0.f, ArmOut[3] = { 0.f, 0.f, 0.f };
+	FEyeAlive Living; FEyeLoose Loose;   // (Claude di Simo) i corpi vivi: Terra/EyeAlive.h
+	float WasHealth = -1.f;
+	void BuildAlive();
+	void Struck(float Power);
 	USceneComponent* Drum = nullptr;
 	USceneComponent* ArmSlot[3] = { nullptr, nullptr, nullptr };
 	USceneComponent* Blade[2] = { nullptr, nullptr };

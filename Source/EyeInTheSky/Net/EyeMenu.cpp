@@ -18,6 +18,8 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeArsenal.h"
+#include "Terra/EyeFactionShot.h"
+#include "Terra/EyeClassWork.h"
 #include "Terra/EyeFlightControls.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeWingShip.h"
@@ -1316,7 +1318,7 @@ void SEyeMenu::AddNewGameSetup()
 
 	AddLook();
 	// I 4 POTERI INIZIALI (Claude di Simo): clicca un posto, poi il potere da metterci. Si vedono come sfere intorno al personaggio.
-	Small(TEXT("I 4 POTERI INIZIALI (TASTIERINO 1-4 E RUOTA CON Q; SI CAMBIANO ANCHE DOPO, TAB > POTERI)"), Dim, 15);
+	Small(TEXT("I 4 POTERI INIZIALI, SOLO PER LA CAMPAGNA (TASTIERINO 1-4 E RUOTA CON Q; SI CAMBIANO ANCHE DOPO, TAB > POTERI)"), Dim, 15);
 	{
 		TSharedRef<SWrapBox> Slots = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
 		for (int32 s = 0; s < 4; ++s)
@@ -1492,6 +1494,21 @@ void SEyeMenu::AddLook()
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkNext", ">"), [this, R]() { LookSet(R, LookGet(R) + 1); ApplyLookInGame(); }, 34.f)]
 		];
+		if (R != L_Visor) { continue; }
+		// (Claude di Simo) che cosa sa fare la classe scelta
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
+		[
+			SNew(STextBlock).AutoWrapText(true).Font(Font(12, false)).ColorAndOpacity(Ink)
+			.Text_Lambda([]()
+			{
+				const int32 Fc = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, 2), Kd = FMath::Clamp(LookGet(L_Visor) + 1, 1, 3);
+				FString Arms;
+				for (int32 i = 0; i < 3; ++i) { if (const EyeFactionShot::FAttack* A = EyeFactionShot::Get(Fc, i, Kd)) { Arms += (i ? TEXT("  -  ") : TEXT("")) + FString(A->Name); } }
+				const FEyeClassWork::FInfo& Ab = FEyeClassWork::Get(Fc, Kd);
+				const FEyeClassWork::FInfo& Gf = FEyeClassWork::Gift(Fc, Kd);
+				return FText::FromString(FString::Printf(TEXT("ARMI: %s\nABILITA' (Q) %s: %s\nDOTE %s: %s"), *Arms, Ab.Name, Ab.Desc, Gf.Name, Gf.Desc));
+			})
+		];
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 	[
@@ -1622,22 +1639,31 @@ void SEyeMenu::AddControls()
 	};
 	static const FKeyRow Fight[] = {
 		{ TEXT("MOUSE SINISTRO"), TEXT("attacca: i SEGUACI sparano, i FEDELI lanciano magie dalle mani, gli FNORD sputano acido o usano le falci") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
-		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma, magia o sputo") },
+		{ TEXT("1 - 8  /  ROTELLA"), TEXT("campagna: cambia arma, magia o sputo") },
 		{ TEXT("tieni T"), TEXT("RUOTA DEI VEICOLI: chiama uno dei 7 mezzi della tua fazione (barche e sottomarini vicino all'acqua); uno alla volta, ogni 20 secondi") },
-		{ TEXT("FEDELI"), TEXT("la luce buca i muri (il 5 fino a 12 m) e colpisce chi c'e' dietro; il 4 sono le mani sacre") },
-		{ TEXT("FNORD"), TEXT("il 4 sono le falci; l'acido cade ad arco e lascia pozze che bruciano e mangiano i blocchi") },
+		{ TEXT("FEDELI (campagna)"), TEXT("la luce buca i muri (il 5 fino a 12 m) e colpisce chi c'e' dietro; il 4 sono le mani sacre") },
+		{ TEXT("FNORD (campagna)"), TEXT("il 4 sono le falci; l'acido cade ad arco e lascia pozze che bruciano e mangiano i blocchi") },
 		 { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
-		{ TEXT("P  /  tieni P"), TEXT("le due ABILITA' della tua classe: un tocco la prima, tenuto la seconda (la classe si sceglie nel personaggio)") },
-		{ TEXT("SEGUACI"), TEXT("robot: le armi sono nel braccio destro, 1-3 o ROTELLA girano il tamburo. Fonditore torretta e muro, Artigliere missile guidato e bombardamento, Falconiere falco e mezzo dal cielo") },
-		{ TEXT("CLASSI DEI FEDELI"), TEXT("Giudice lancia di luce e pioggia di spade (al terzo segno il nemico e' condannato), Arcangelo ali d'oro e aureola, Cantore coro e angeli famigli") },
-		{ TEXT("CLASSI DEGLI FNORD"), TEXT("Regina uovo di soldati e nido, Vedova mimetismo e scavo (il primo colpo di sorpresa e' letale), Parassita entra nei nemici e fa la muta") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("nella campagna: la mano dei POTERI al posto dell'arma (scheda POTERI)") },
+		{ TEXT("Q"), TEXT("nella GUERRA ETERNA: l'ABILITA' della tua classe (la classe si sceglie nel personaggio). La dote lavora da sola") },
+		{ TEXT("P"), TEXT("la stessa abilita' nella campagna, dove Q sono i poteri") },
+		{ TEXT("1 - 3  /  ROTELLA"), TEXT("guerra eterna: le TRE ARMI della classe. I Seguaci girano il tamburo nel braccio destro") },
+		{ TEXT("IL FONDITORE"), TEXT("Maglio (sfonda i muri), Rivettatrice, Colata: getto di metallo, MIRANDO diventa un muro. Dote RATTOPPO: rompendo ti ripari. Abilita' TORRETTA per 45 secondi") },
+		{ TEXT("L'ARTIGLIERE"), TEXT("Obice, Rotante (deve scaldarsi), Contraccolpo che butta via tutti. Dote PIANTATO: da fermo +20% danni e nessuno ti sposta. Abilita' BOMBARDAMENTO") },
+		{ TEXT("IL FALCONIERE"), TEXT("Impulso da lontano, Artiglio a razzo che torna, Fascio: ripara gli amici e brucia i nemici. Dote OCCHIO DEL FALCO: chi colpisci prende +35% da tutta la squadra. Abilita' FALCO DA CACCIA") },
+		{ TEXT("IL GIUDICE"), TEXT("Lancia che trapassa i muri e torna, Bilancia, Catene che fermano 2 secondi. Dote OCCHIO PER OCCHIO: chi ti ferisce prende meta' del danno. Abilita' PIOGGIA DI SPADE") },
+		{ TEXT("L'ARCANGELO"), TEXT("sempre in volo, resta lontano. Piume lama, Aureola tagliente che torna, Stella cadente. Dote VENTO SACRO: colpendo in volo ricarichi le ali. Abilita' COLONNA DI SOLE: segue dove guardi") },
+		{ TEXT("IL CANTORE"), TEXT("Voce che passa i muri, Campana che rimbalza, Organo a cinque note. Dote A TEMPO: spara quando il CERCHIO D'ORO si chiude sul mirino, +25% danni e guarisci. Abilita' CORO: 6 secondi, a tempo guarisci il doppio") },
+		{ TEXT("LA REGINA"), TEXT("Falci reali in cerchio, Larve che rincorrono, Seta che blocca i nemici o ti tira ai muri. Dote COVATA: da ogni ucciso nasce una larva amica. Abilita' UOVO DI SOLDATI") },
+		{ TEXT("LA VEDOVA"), TEXT("Doppie falci, Filo tagliente fra due punti, Dardo velenoso. Dote AGGUATO: il primo colpo di spalle o da invisibile vale sei volte. Abilita' MIMETISMO per 9 secondi") },
+		{ TEXT("IL PARASSITA"), TEXT("Falce uncinata che succhia vita, Bava acida, Zecche. Dote SI NUTRE: il danno che fai ti cura e fa ricrescere gli arti. Abilita' PARASSITA: entri in un nemico e combatte per te 20 secondi") },
 		{ TEXT("U"), TEXT("chiama / manda via il compagno di fazione") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("J"), TEXT("solo Fnord, IL FILO DI SETA: fino a 80 m, anche su nemici e veicoli; CTRL dondola, SPAZIO si stacca") },
 		{ TEXT("L'IMPATTO"), TEXT("ogni colpo spinge a modo suo: pompa, cecchino ed esplosioni scaraventano via, sulle lune ancora piu' lontano") },
 		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
 	};
 	static const FKeyRow Pow[] = {
+		{ TEXT("SOLO CAMPAGNA"), TEXT("i poteri ci sono solo nella campagna: nella guerra eterna si usa l'abilita' della classe (Q)") },
 		{ TEXT("Q (un tocco)"), TEXT("alzi la mano del potere al posto dell'arma; un altro tocco e torna l'arma") },
 		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: i 4 equipaggiati, muovi il mouse sul potere e lascia Q") },
 		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (il SINISTRO riprende l'arma e spara)") },
@@ -1757,8 +1783,8 @@ void SEyeMenu::AddControls()
 		{ TEXT("I GRADI"), TEXT("nella Conquista l'onore ti fa salire da recluta a generale: ogni grado sblocca una DECORAZIONE (menu, ASPETTO) che vedono tutti") },
 		{ TEXT("GLI EVENTI"), TEXT("nella Conquista, ogni pochi minuti: il MOSTRO del pianeta entra in citta', o PEZZI DI LUNA cadono su un punto e lo liberano. Chi vince ha i rinforzi") },
 		{ TEXT("X  (da soli)"), TEXT("ORDINE alla tua squadra: su un nemico ATTACCATE, sul terreno DIFENDETE li'. Tieni X: CON ME. F su un compagno: aspetta qui, o lo rialzi se e' a terra") },
-		{ TEXT("X"), TEXT("nella Conquista: RICHIAMO alla squadra su quello che guardi (un punto, un nemico, un posto). Se sei il capo, un punto diventa l'ORDINE di tutti") },
-		{ TEXT("tieni X"), TEXT("nella Conquista: CON ME, i soldati del gioco vicini ti seguono; poi un tocco di X li manda dove guardi") },
+		{ TEXT("T (un tocco)"), TEXT("nella guerra eterna: RICHIAMO alla squadra su quello che guardi (un punto, un nemico, un posto). Se sei il capo, un punto diventa l'ORDINE di tutti") },
+		{ TEXT("P"), TEXT("nella guerra eterna: CON ME, i soldati del gioco vicini ti seguono; poi un tocco di T li manda dove guardi") },
 		{ TEXT("IN DUE"), TEXT("chi ospita tiene la guerra; se esce, la storia continua dall'altro, e chi rientra la ritrova") },
 	};
 

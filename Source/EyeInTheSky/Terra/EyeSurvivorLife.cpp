@@ -760,7 +760,7 @@ void AEyeSurvivor::UpdateBuild(float Dt)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::SetPowerHand(bool bOn)
 {
-	bOn = bOn && !(LostLimbs & EyeLimb::ArmR);
+	bOn = bOn && !(LostLimbs & EyeLimb::ArmR) && !(!bRemote && EyeFrontline::On(this));   // i poteri sono solo della campagna
 	if (bOn == bPowerHand) { return; }
 	bPowerHand = bOn;
 	HandRaise = 0.f;
@@ -2184,6 +2184,7 @@ void AEyeSurvivor::UpdateSwarm(float Dt)
 
 void AEyeSurvivor::UsePower()
 {
+	if (!bRemote && EyeFrontline::On(this)) { return; }   // solo nella campagna
 	if (!OwnsPower(CurrentPower))
 	{
 		ShowMessage(TEXT("NESSUN POTERE"), 2.f);

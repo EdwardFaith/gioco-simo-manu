@@ -36,6 +36,7 @@
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeAlive.h"
 #include "EyeTerraEnemy.generated.h"
 
 class UStaticMeshComponent;
@@ -119,6 +120,8 @@ public:
 	/** Il pezzo del corpo di una mesh (-1 nessuno) e viceversa: in rete viaggia il numero. */
 	int32 GetPartOf(const UPrimitiveComponent* Mesh) const;
 	UPrimitiveComponent* GetPartMesh(int32 Part) const;
+	/** (Claude di Simo) un braccio o una gamba ancora attaccati, a caso (per chi li strappa). */
+	UPrimitiveComponent* LimbMesh() const;
 
 	EEyeEnemyKind GetKind() const { return Kind; }
 	bool IsDead() const { return bDead; }
@@ -294,6 +297,9 @@ private:
 	bool TickHeld(float Dt);
 	void PoseHeld(float Dt);
 	bool bModelBody = false;
+	FEyeAlive Alive; FEyeLoose Loose;   // (Claude di Simo) i soldati vivi: Terra/EyeAlive.h
+	void BuildAlive(int32 F);
+	void PoseAlive(float Dt);
 	// (Claude di Simo) i gusci dei corpi nuovi (BreakShell)
 	struct FModelShell { TWeakObjectPtr<UStaticMeshComponent> C; UStaticMesh* Broken = nullptr; int32 Part = INDEX_NONE; const TCHAR* Fly[4] = { nullptr, nullptr, nullptr, nullptr }; };
 	TArray<FModelShell> ModelShells;

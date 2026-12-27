@@ -1,6 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) il controller: vedi EyePad.h
 #include "Terra/EyePad.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -26,13 +27,14 @@ namespace
 
 	FBind H(const FKey& K, const TCHAR* T) { FBind B; B.Kind = KHold; B.Tap = K; B.TapText = T; return B; }
 	FBind T2(const FKey& K, const TCHAR* T, const FKey& K2, const TCHAR* Tk) { FBind B; B.Kind = KTap2; B.Tap = K; B.TapText = T; B.Hold = K2; B.HoldText = Tk; return B; }
-	FBind Cast() { FBind B; B.Kind = KCast; B.TapText = TEXT("lancia il potere"); return B; }
-	FBind CastWheel() { FBind B = T2(FKey(), TEXT("lancia il potere"), EKeys::Q, TEXT("ruota dei poteri")); B.bCastTap = true; return B; }
+	FBind Cast() { FBind B; B.Kind = KCast; B.TapText = TEXT("abilita' della classe (campagna: lancia il potere)"); return B; }
+	FBind CastWheel() { FBind B = T2(FKey(), TEXT("abilita' della classe (campagna: lancia il potere)"), EKeys::Q, TEXT("(campagna) ruota dei poteri")); B.bCastTap = true; return B; }
 	FBind Sprint() { FBind B; B.Kind = KSprint; B.Tap = EKeys::LeftShift; B.TapText = TEXT("corri"); return B; }
 	FBind Crouch() { FBind B; B.Kind = KCrouch; B.Tap = EKeys::C; B.TapText = TEXT("abbassati, scivola"); return B; }
 	FBind CrouchOr(const FKey& K, const TCHAR* Tk) { FBind B = T2(EKeys::C, TEXT("abbassati, scivola"), K, Tk); B.bCrouchTap = true; return B; }
 
 	FBind GMap[3][CtxNum][Num];
+	bool GWar = false;   // guerra eterna: niente poteri, i loro pulsanti sono le abilita' della classe
 	bool GMade = false;
 
 	void MakeMap()
@@ -43,8 +45,8 @@ namespace
 		{
 			FBind* F = GMap[L][Foot];
 			F[Up] = T2(EKeys::V, TEXT("prima / terza persona"), EKeys::T, TEXT("ruota dei veicoli"));
-			F[Down] = T2(EKeys::H, TEXT("medicina"), EKeys::X, TEXT("ordine alla squadra"));
-			F[Left] = T2(EKeys::P, TEXT("prima abilita' della classe"), EKeys::End, TEXT("seconda abilita' della classe"));
+			F[Down] = T2(EKeys::H, TEXT("medicina"), EKeys::X, TEXT("ordine alla squadra (guerra eterna: con me)"));
+			F[Left] = T2(EKeys::P, TEXT("richiamo alla squadra (campagna: abilita' della classe)"), EKeys::End, TEXT("con me"));
 			F[Right] = T2(EKeys::U, TEXT("compagno di fazione"), EKeys::K, TEXT("nave (campagna), filo di seta (Fnord in Conquista)"));
 			F[View] = T2(EKeys::M, TEXT("mappa"), EKeys::Tab, TEXT("zaino e poteri"));
 			F[L3] = Sprint();
@@ -69,7 +71,7 @@ namespace
 			if (L == 2)
 			{
 				F[LT] = Cast();
-				F[LB] = T2(EKeys::T, TEXT("potere dopo"), EKeys::Q, TEXT("ruota dei poteri"));
+				F[LB] = T2(EKeys::T, TEXT("granata (campagna: potere dopo)"), EKeys::Q, TEXT("(campagna) ruota dei poteri"));
 				F[RB] = T2(EKeys::MouseScrollUp, TEXT("arma dopo"), EKeys::Y, TEXT("ruota delle armi"));
 				F[R3] = H(EKeys::RightMouseButton, TEXT("mira"));
 				F[B] = CrouchOr(EKeys::G, TEXT("granata"));
@@ -192,7 +194,18 @@ namespace
 			if (Seen == (1u << Num) - 1) { for (int32 b = 0; b < Num; ++b) { GPerm[c][b] = (uint8)(S[b] - 'a'); } }
 		}
 	}
-	const FBind& BindOf(ECtx C, int32 B) { Load(); return GMap[GOpt[Layout]][C][GPerm[C][B]]; }
+	const FBind& BindOf(ECtx C, int32 B)
+	{
+		Load();
+		const int32 L = GOpt[Layout], W = GPerm[C][B];
+		const FBind& Bn = GMap[L][C][W];
+		if (!GWar || C != Foot) { return Bn; }
+		static const FBind One = H(EKeys::Q, TEXT("abilita' della classe")), Two = H(EKeys::G, TEXT("granata")),
+			Call = T2(EKeys::T, TEXT("richiamo alla squadra"), EKeys::P, TEXT("con me")), Med = T2(EKeys::H, TEXT("medicina"), EKeys::P, TEXT("con me"));
+		if (Bn.Kind == KCast || Bn.bCastTap) { return One; }
+		if (L == 2 && W == LB) { return Two; }
+		return W == Left ? Call : W == Down ? Med : Bn;
+	}
 
 	// ------------------------------------------------------------------ stato
 	struct FBtnState { bool bDown = false, bStale = false, bHolding = false; float T = 0.f, HoldT = 0.f, Pulse = 0.f; };
@@ -296,6 +309,7 @@ void EyePad::Tick(APlayerController* PC, float Dt)
 		for (FBtnState& S : GBtn) { S.bDown = S.bStale = false; }
 		return;
 	}
+	GWar = P && EyeFrontline::On(P);
 	const ECtx C = ContextOf(P);
 	if (C != GCtx) { ReleaseAll(PC); GCtx = C; GCursor = FVector2D::ZeroVector; }   // chi tiene un pulsante lo deve lasciare: X sale, non sale e riscende
 

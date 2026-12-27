@@ -883,7 +883,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetWheelPick() == g;
 			const bool bOwned = P->GetGunAt(g).bOwned;
-			if (!bOwned && P->GetFaction() == 0 && P->GetKind() > 0) { continue; }   // i robot hanno tre armi
+			if (!bOwned && P->KitKind() > 0) { continue; }   // le classi hanno tre armi
 			const float W = 240.f * U, H = 62.f * U;
 			DrawRect(bPick ? FLinearColor(0.45f, 0.06f, 0.04f, 0.92f) : FLinearColor(0.06f, 0.05f, 0.045f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			if (g == P->GetGunIndex()) { DrawRect(FLinearColor(0.9f, 0.75f, 0.4f, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
@@ -1691,7 +1691,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			if (bShowExtra)
 			{
-				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
+				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),EyeFrontline::On(this) ? TEXT("ABILITA'") : TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
 			}
 			else if (!P->IsReloading() && P->GetDamageFlash()<=0.f && P->GetMessageTime()<=0.f && P->GetPowerComboTime()<=0.f)
 			{
@@ -1745,9 +1745,12 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 
 	static const TCHAR* Tabs[] = { TEXT("ZAINO"), TEXT("FABBRICA"), TEXT("POTERI"), TEXT("COSTRUISCI"), TEXT("ARMADIO"), TEXT("ARSENALE") };
 	static_assert(UE_ARRAY_COUNT(Tabs) == EyeTab::Num, "una scheda per ogni EyeTab");
+	const bool bNoPowers = EyeFrontline::On(this);   // guerra eterna: la scheda POTERI non c'e'
+	if (bNoPowers && P->MenuTab == EyeTab::Powers) { P->MenuTab = EyeTab::Craft; }
 	for (int32 i = 0; i < EyeTab::Num; ++i)
 	{
-		const float BX = PX + 30.f * U + i * 168.f * U;
+		if (bNoPowers && i == EyeTab::Powers) { continue; }
+		const float BX = PX + 30.f * U + (i - (bNoPowers && i > EyeTab::Powers ? 1 : 0)) * 168.f * U;
 		const bool bSel = P->MenuTab == i;
 		if (Button(BX, PY + 80.f * U, 160.f * U, 44.f * U, Tabs[i], true, bSel ? Signal : EyeArt::Deep(P->GetFaction()))) { P->MenuTab = i; }
 		if (bSel) { DrawRect(Signal, BX, PY + 80.f * U, 160.f * U, 3.f * U); }
@@ -1757,7 +1760,7 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	{
 		const int32 Step = (PlayerOwner->WasInputKeyJustPressed(EKeys::E) || PlayerOwner->WasInputKeyJustPressed(EKeys::Right)) ? 1
 			: (PlayerOwner->WasInputKeyJustPressed(EKeys::Q) || PlayerOwner->WasInputKeyJustPressed(EKeys::Left)) ? -1 : 0;
-		if (Step != 0) { P->MenuTab = (P->MenuTab + Step + EyeTab::Num) % EyeTab::Num; }
+		if (Step != 0) { P->MenuTab = (P->MenuTab + Step + EyeTab::Num) % EyeTab::Num; if (bNoPowers && P->MenuTab == EyeTab::Powers) { P->MenuTab = (P->MenuTab + Step + EyeTab::Num) % EyeTab::Num; } }
 	}
 	static const TCHAR* TabHelp[] = {
 		TEXT("Quello che hai. Le risorse di guerra sono di tutta la fazione: le danno le citta' a ogni turno, e il bottino."),
@@ -1958,13 +1961,13 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	}
 	case EyeTab::Arsenal:
 	{
-		if (const int32 Fa = P->GetFaction(); EyeFactionShot::Get(Fa, 0, P->GetKind()))
+		if (const int32 Fa = P->GetFaction(); EyeFactionShot::Get(Fa, 0, P->KitKind()))
 		{
 			// (Claude di Simo) Fedeli e Fnord non hanno armi: qui leggono i loro attacchi
 			Text(Fa == 0 ? TEXT("LE ARMI STANNO NEL TUO BRACCIO DESTRO: CAMBIANDO ARMA IL TAMBURO GIRA") : Fa == 1 ? TEXT("LE MAGIE DEI FEDELI: LA LUCE BUCA I MURI E COLPISCE CHI C'E' DIETRO") : TEXT("GLI FNORD: FALCI DA VICINO, ACIDO DA LONTANO. LE POZZE BRUCIANO E MANGIANO I BLOCCHI"), CX, CY, Signal, 0.55f * U);
 			for (int32 s = 0; s < AEyeSurvivor::NumGuns; ++s)
 			{
-				const EyeFactionShot::FAttack* Has = EyeFactionShot::Get(Fa, s, P->GetKind());
+				const EyeFactionShot::FAttack* Has = EyeFactionShot::Get(Fa, s, P->KitKind());
 				if (!Has) { break; }
 				const EyeFactionShot::FAttack& A = *Has;
 				const float Y = CY + 44.f * U + s * 62.f * U;

@@ -24,11 +24,13 @@ namespace EyeFactionShot
 		float Zoom;     // il campo visivo mirando (0: quello normale)
 		uint8 Kind;     // EyeShotFx::EKind
 		const TCHAR* Sound;
-		uint8 Act = 0;   // i robot (Terra/EyeRobotArms.cpp): cosa fa quest'arma
+		uint8 Act = 0;   // le classi (Terra/EyeRobotArms.cpp, Terra/EyeClassKit.cpp): cosa fa quest'arma
 	};
 	/** Le armi nel braccio dei robot: Shoot un colpo dritto, le altre sono mosse loro. */
-	enum EAct : uint8 { Shoot = 0, Hammer, Pour, Lob, Push, Tag, Hook, Mend };
-	/** L'attacco di quel posto, o niente se si usano le armi. Kind: la classe (1..3); i Seguaci con una classe sono robot, con tre armi nel braccio. */
+	enum EAct : uint8 { Shoot = 0, Hammer, Pour, Lob, Push, Tag, Claw, Mend,
+		LanceThrow, Scale, Chains, Feather, HaloBlade, StarFall, Voice, Bell, Organ,          // Fedeli
+		Blades, LarvaRun, Silk, Wire, Dart, Spit, TickBug, NumAct };                          // Fnord
+	/** L'attacco di quel posto, o niente se si usano le armi. Kind: la classe (1..3, vedi AEyeSurvivor::KitKind): tre armi e basta. */
 	EYEINTHESKY_API const FAttack* Get(int32 Faction, int32 Slot, int32 Kind = 0);
 	EYEINTHESKY_API FLinearColor ArmColor(uint8 Act);
 	/** Che colpo e' per chi lo prende (EyeImpact::EHit). */

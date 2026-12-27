@@ -82,7 +82,7 @@ void AEyeSurvivor::UpdateFactionLook()
 		}
 	}
 	static const bool bHandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandTest"));   // la prova sceglie lei la fazione
-	if ((Faction != LookFaction || GetKind() != LookKind) && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
+	if ((Faction != LookFaction || GetKind() != LookKind || (!bRemote && KitKind() != KitSeen)) && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
 }
 
 void AEyeSurvivor::ApplyFactionLook(int32 F)

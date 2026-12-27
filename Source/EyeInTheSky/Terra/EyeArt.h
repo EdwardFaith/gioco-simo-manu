@@ -87,6 +87,8 @@ namespace EyeArt
 	void Panel(UCanvas* Canvas, int32 F, float X, float Y, float W, float H, float U, float Alpha = 0.6f, bool bPattern = false);
 	/** Il posto di un potere. State: 0 pronto, 1 scelto, 2 non basta (Fill01 = quanto manca). */
 	void Slot(FInk& I, int32 F, const FVector2D& At, float R, float U, int32 State, float Fill01, const FLinearColor& Tint);
+	/** (Claude di Simo) LE ICONE DELLE CLASSI, stile emblema (Tools/icone_abilita.py). Row: 0-8 abilita', 9-17 doti, 18-44 armi (18 + classe*3 + posto). */
+	void Badge(FInk& I, int32 F, int32 Row, const FVector2D& At, float K, bool bShield, bool bGrey = false, float Alpha = 1.f);
 	/** Il bordo del casco. Hurt 0..1 = quanto sei ferito. */
 	void Rim(FInk& I, int32 F, float SW, float SH, float U, float Time, float Hurt);
 }

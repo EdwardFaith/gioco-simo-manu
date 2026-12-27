@@ -1,4 +1,5 @@
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeClassCast.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeNetTypes.h"
@@ -310,6 +311,7 @@ void FEyeAvatar::Destroy()
 	ShownHoles.Reset();
 	Root = Neck = AimRoot = Core = nullptr;
 	SkinBody.Reset(); OldArms.Reset(); HoldBlend = -1.f; FoldK = 1.f;
+	Loose.Reset(); Living = FEyeAlive(); WasHealth = -1.f;
 	Kind = ArmPick = 0; CoreZ = 118.f; DrumYaw = 0.f; Drum = nullptr;
 	for (int32 k = 0; k < 3; ++k) { ArmSlot[k] = Mask[k] = nullptr; ArmOut[k] = 0.f; if (k < 2) { Blade[k] = nullptr; } }
 	Holding = nullptr; bMesh = false; ShownTwo = -1; Dual = nullptr; DualOf = -1; bLeft = false;
@@ -616,6 +618,8 @@ void FEyeAvatar::LoseFX(USceneComponent* Limb, bool bArm)
 
 bool FEyeAvatar::OwnerSees(const USceneComponent* C) const
 {
+	// (Claude di Simo) la schiena non te la vedi: l'obice sulla spalla dell'Artigliere copriva mezzo schermo
+	for (const FShell& Sh : Shells) { if (Sh.C == C && Sh.Bits == EyeLimb::Back) { return false; } }
 	for (; C && C != Root; C = C->GetAttachParent())
 	{
 		if (C == Neck || C == AimRoot || Face.Contains(C)) { return false; }
@@ -630,6 +634,15 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		return;
 	}
+	// (Claude di Simo) il gesto dell'abilita' di classe: le braccia, il busto, le gambe
+	FEyeCastPose Cp = EyeCast::At(In.Cast, In.CastT);
+	if (In.Seat || In.bPilot || In.bDriving || In.bSeated || (In.Flags & EyePoseFlags::Dead)) { Cp = FEyeCastPose(); }
+	auto CastArm = [&Cp](int32 s)
+	{
+		// prima alzato in avanti, poi aperto di lato
+		const float Side = s ? 1.f : -1.f;
+		return FQuat::FindBetweenNormals(EyeCast::ArmDir(Cp.Up[s], 0.f, Side), EyeCast::ArmDir(Cp.Up[s], Cp.Out[s], Side)) * FRotator(Cp.Up[s], 0.f, 0.f).Quaternion();
+	};
 	Time += Dt;
 	if (Owner && Root && FMath::FloorToInt(Time*2.f)!=FMath::FloorToInt((Time-Dt)*2.f))
 	{
@@ -778,6 +791,20 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	Lean = FMath::FInterpTo(Lean, bOwn ? 0.f : (bSprint ? 12.f : FMath::Clamp(SmoothSpeed / 600.f, 0.f, 1.f) * 5.f) * (1.f - DeadAlpha), Dt, 5.f);
 
 	// camminare (senza gambe: si striscia, con una sola: saltelli)
+	// (Claude di Simo) lo strato vivo: respiro, istinto di fazione, la molla dei colpi (Terra/EyeAlive.h)
+	const bool bLive = Loose.Any() && !bOwn && !In.Seat && !bSit && !In.bPilot && !bDead && Wall < 0.05f;
+	if (Loose.Any())
+	{
+		if (In.Health >= 0.f)
+		{
+			if (WasHealth >= 0.f && In.Health < WasHealth - 0.004f) { Struck(FMath::Clamp((WasHealth - In.Health) * 4.f, 0.15f, 0.9f)); }
+			else if (WasHealth >= 0.f && WasHealth < 0.5f && In.Health > 0.95f) { Loose.Mend(); }
+			WasHealth = In.Health;
+		}
+		Living.Tick(Dt, Faction, uint32(PTRINT(this) >> 4), FMath::Min(1.f, SmoothSpeed / 300.f), bDead || In.Health < 0.f ? 0.f : 1.f - In.Health, (In.Flags & EyePoseFlags::Aim) != 0 || Kick > 0.05f, WalkPhase);
+		if (!bLive) { const bool bEye = Living.bShut || bDead; const float Fo = Living.Focus; const float Sw = bDead ? 0.f : Living.Swell; Living.Body = Living.Head = FRotator::ZeroRotator; Living.Shift = FVector::ZeroVector; Living.Arm[0] = Living.Arm[1] = 0.f; for (float& X : Living.Leg) { X = 0.f; } Living.bShut = bEye; Living.Focus = Fo; Living.Swell = Sw; }
+		Loose.Tick(Dt, Living, In.LocalVelocity, FQuat::Identity, !bOwn && !(In.Lost & EyeLimb::Head), Time);
+	}
 	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,Air);
 	WalkAmount = FMath::FInterpTo(WalkAmount, Walk * Active, Dt, 6.f);
 	const float RunBlend = FMath::Clamp((SmoothSpeed - 230.f)/420.f,0.f,1.f);
@@ -808,7 +835,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 				SpiderLeg[i]->SetRelativeRotation(FRotator(Ps[k] + FMath::Sin(Breath + i) * 1.2f, sd * Ys[k], 0.f));
 				continue;
 			}
-			SpiderLeg[i]->SetRelativeRotation(FRotator(Up, sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
+			SpiderLeg[i]->SetRelativeRotation(FRotator(Up + Living.Leg[i], sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
 		}
 	}
 	// (Claude di Simo) le falci della vedova: ferme stanno alzate e raccolte; il colpo le carica indietro e le abbatte, una dopo l'altra
@@ -821,6 +848,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float Late = s == 1 ? 1.f : 0.72f;   // la destra guida
 		const float Up = Arc.Wind * 34.f * Late - Arc.Hit * 46.f * Late - Arc.Finish * 20.f + ((MeleeLimb == 4 || MeleeLimb == 2 || (s == 1) == (MeleeLimb != 1)) ? MW * 40.f - MH * 52.f : 0.f) + SmoothPitch * 0.3f + Air * 12.f + FMath::Sin(Breath + s * 0.8f) * 2.5f + FMath::Sin(WalkPhase * 1.6f + s * PI) * 5.f * WalkAmount;
 		Scythe[s]->SetRelativeRotation(FRotator(Up + (In.Seat ? -20.f : 0.f), Side * (27.f - Arc.Hit * 30.f + Arc.Wind * 14.f - MH * 30.f + MW * 12.f), 0.f));
+		if (bLive) { Scythe[s]->AddLocalRotation(FRotator(Living.Arm[s], 0.f, 0.f)); }
+		if (Cp.K > 0.f) { Scythe[s]->SetRelativeRotation(FQuat::Slerp(Scythe[s]->GetRelativeRotation().Quaternion(), FRotator((Cp.Up[s] - 90.f) * 0.6f, Side * (27.f + Cp.Out[s] * 0.6f), 0.f).Quaternion(), Cp.K)); }
 		if (ScytheLow[s]) { ScytheLow[s]->SetRelativeRotation(FRotator((s == 1 ? 14.f : -22.f) - Arc.Wind * 26.f + Arc.Hit * 30.f - MW * 26.f + MH * 34.f + Kick * 8.f + FMath::Sin(Breath * 0.8f + s * 2.f) * 3.f, 0.f, 0.f)); }
 	}
 	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano, le quattro mani d'oro stanno a raggiera
@@ -828,6 +857,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		// (Claude di Simo) il serafino spezzato: l'aureola gira piano dietro la testa; coi tuoi occhi il busto sta sotto lo sguardo, senza testa e senza aureola
 		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 86.f : CoreZ) + FMath::Sin(Time * 1.7f) * 3.f));
+		if (Loose.Any()) { Core->SetRelativeRotation(Living.Body); Core->AddRelativeLocation(Living.Shift); }
 		Core->SetRelativeScale3D(FVector(bOwn ? 0.84f : 1.f));
 		if (Rings[0])
 		{
@@ -862,7 +892,9 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float Strike = (bUpper ? (Arc.Hit * 54.f + Arc.Finish * 24.f) : -Arc.Wind * 12.f) + (MeleeLimb == 4 || (w < 2) == (MeleeLimb != 1) ? MH * 74.f - MW * 30.f : 0.f);
 			const float Turn = Hand * (Sweep - Strike - (bUpper ? 14.f : 6.f) - ReloadAlpha * 24.f + Kick * 7.f + Motion.Run * 13.f);
 			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f + (bUpper ? Hand * ReloadAlpha * 12.f : 0.f);
-			HaloArm[w]->SetRelativeRotation(FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll)));
+			FQuat Hq = FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll));
+			if (Cp.K > 0.f && bUpper) { const int32 s = w < 2 ? 1 : 0; Hq = FQuat::Slerp(Hq, FQuat::FindBetweenNormals(FVector(22.f, Hand * 43.f, -5.f).GetSafeNormal(), EyeCast::ArmDir(Cp.Up[s], Cp.Out[s], Hand)), Cp.K); }
+			HaloArm[w]->SetRelativeRotation(Hq);
 		}
 	}
 
@@ -875,7 +907,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	const float Height = FMath::Sqrt(85.f*85.f-Contact*Contact);
 	const float Bob = (Core ? 0.f : Height-85.f) + FMath::Sin(Breath)*0.55f*Active;
 	const float Sway = (FMath::Cos(WalkPhase)*2.1f*WalkAmount-TravelSide*4.f)*Active;
-	Drop += 26.f*SlideBlend;
+	Drop += 26.f*SlideBlend + (bOwn ? 0.f : Cp.Drop * Cp.K);
 	if (bOwn) { Drop = FMath::Max(Drop, (bSpider ? 120.f : (Core ? 158.f : 162.f)) - In.OwnEye); }   // il petto resta sempre sotto gli occhi
 	const FVector Stand(bOwn ? 0.f : (Arc.Hit * 16.f - Arc.Wind * 6.f + Arc.Finish * 9.f) * Active + MH * 20.f - MW * 8.f, 0.f, (-Drop + Bob) * (1.f - DeadAlpha) + DeadAlpha * 10.f);
 	const FQuat Upright = FRotator(-88.f * DeadAlpha + (Legs == 0 ? 25.f : 0.f) - Lean * (1.f - DeadAlpha) - (bOwn ? 0.f : Land * 8.f - (Arc.Wind * 9.f - Arc.Hit * 12.f - Arc.Finish * 9.f) * Active), Twist * 0.45f, Sway * (1.f - DeadAlpha) + (bOwn ? 0.f : Arc.Roll() * 0.18f * Active)).Quaternion();
@@ -896,7 +928,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	}
 	else
 	{
-		Root->SetRelativeLocationAndRotation(Stand, Upright);
+		// (Claude di Simo) il gesto: si inarca, si gira, si alza da terra
+		Root->SetRelativeLocationAndRotation(Stand + FVector(0.f, 0.f, bOwn ? 0.f : Cp.Rise * Cp.K), bOwn ? Upright : Upright * FRotator(Cp.Body * 0.6f * Cp.K, Cp.Twist * Cp.K, 0.f).Quaternion());
 	}
 
 	for (int32 s = 0; s < 2; ++s)
@@ -961,7 +994,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		AimRoot->SetRelativeLocationAndRotation(FVector((bSpider?13.f:0.f)-Kick*5.f*Weight-Draw*3.f+(bRigOn?0.f:Arc.Hit*12.f-Arc.Wind*5.f+(MeleeLimb!=1?MH*30.f-MW*12.f:0.f)), Drift*1.4f, (bSpider?73.f:148.f)+FMath::Sin(Breath)*0.5f-Land*4.f),
 			FRotator(AimPitch*(1.f-Wall)+Kick*7.f*Weight-ReloadAlpha*24.f+Lean-Land*8.f+(bRigOn?0.f:Arc.Pitch()*0.52f*Active+MUp*(MH*42.f-MW*30.f))-Run*13.f, Twist*0.55f+ReloadAlpha*9.f+Drift+(In.bGrip ? 0.f : LookYaw), ReloadAlpha*20.f+Draw*7.f-Sway*0.5f+Run*10.f));
 	}
-	if (Neck) { Neck->SetRelativeRotation(FRotator((In.bGrip ? SmoothPitch : AimPitch) * 0.4f + Lean * 0.5f, LookYaw + FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
+	if (Neck) { Neck->SetRelativeRotation(FRotator((In.bGrip ? SmoothPitch : AimPitch) * 0.4f + Lean * 0.5f + Cp.Head * Cp.K, LookYaw + FMath::Sin(Time * 0.7f) * 3.f * (1.f - WalkAmount), 0.f)); }
 	const bool bHolding = ShownGun >= 0;
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -1002,13 +1035,19 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		}
 		if (s == 0 && MeleeLimb == 1 && MeleeT > 0.f) { P = 86.f; Y = -52.f * MW + 46.f * MH; }   // il gancio sinistro
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
-		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f, Y, 0.f);
+		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f + (bLive ? Living.Arm[s] : 0.f), Y, 0.f);
 		Shoulder[s]->SetRelativeRotation(FMath::RInterpTo(Shoulder[s]->GetRelativeRotation(), Want, Dt, MeleeT > 0.f ? 34.f : 16.f));
-		if (Elbow[s]) { Elbow[s]->SetRelativeRotation(FRotator(12.f + FMath::Max(0.f, P) * 0.5f + FMath::Sin(Breath + s) * 1.f, 0.f, 0.f)); }
+		if (Elbow[s]) { Elbow[s]->SetRelativeRotation(FRotator(FMath::Lerp(12.f + FMath::Max(0.f, P) * 0.5f, 14.f, Cp.K) + FMath::Sin(Breath + s) * 1.f, 0.f, 0.f)); }
+		if (Cp.K > 0.f) { Shoulder[s]->SetRelativeRotation(FQuat::Slerp(Shoulder[s]->GetRelativeRotation().Quaternion(), CastArm(s), Cp.K)); }
 	}
 	if (ShownGun == 3 && Gun[3])
 	{
 		Gun[3]->SetRelativeRotation(FRotator(Arc.Pitch()*.62f,Arc.Side()*.7f,Arc.Roll()*.8f));
+	}
+	if (bLive)
+	{
+		if (Neck) { Neck->AddLocalRotation(Living.Head); }
+		if (!Core) { Root->AddLocalRotation(FRotator(Living.Body.Pitch * 0.55f, Living.Body.Yaw * 0.6f, Living.Body.Roll * 0.55f)); Root->AddRelativeLocation(Living.Shift * 0.6f); }
 	}
 	TickKind(Dt, In);
 	TickSoul(bOwn);

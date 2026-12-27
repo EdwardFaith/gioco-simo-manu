@@ -139,12 +139,12 @@ void EyeFrontline::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 		if (Team.Num() == 0) { return; }
 		bool bDef = false;
-		if (bAlone)   // da soli, coi tasti veri: X tenuto (i soldati mi seguono), un tocco (ci vanno), un tocco su un punto (ordine)
+		if (bAlone)   // da soli, coi tasti veri: P (i soldati mi seguono), un tocco (ci vanno), un tocco su un punto (ordine)
 		{
-			auto Key = [](bool bDown)
+			auto Key = [](bool bDown, const FKey& K)
 			{
 				FSlateApplication::Get().SetAllUserFocusToGameViewport();
-				const FKeyEvent Ev(EKeys::X, FModifierKeysState(), 0, false, 0, 0);
+				const FKeyEvent Ev(K, FModifierKeysState(), 0, false, 0, 0);
 				if (bDown) { FSlateApplication::Get().ProcessKeyDownEvent(Ev); } else { FSlateApplication::Get().ProcessKeyUpEvent(Ev); }
 			};
 			AEyeHorde* H = AEyeHorde::Get(Ctx);
@@ -153,26 +153,26 @@ void EyeFrontline::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			TArray<EyeSquad::FPing> Pn;
 			EyeSquad::Pings(Me, Pn);
 			if (P4 == 1 && T > 2.f) { Me->bGodMode = true; H->DropIn(S->City, F, 16, 0, Me->GetActorLocation() + FVector(600.f, 0.f, 0.f), nullptr); P4 = 2; T = 0.f; }
-			else if (P4 == 2 && T > 9.f) { Me->SetView(G->CampYaw[F], -12.f); Key(true); P4 = 3; T = 0.f; }
-			else if (P4 == 3 && T > 1.f) { Key(false); P4 = 4; T = 0.f; }
-			else if (P4 == 4 && T > 2.f) { UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X tenuto: soldati con me %d (squadre %d), richiami %d (deve essere 0)"), Men, Sq, Pn.Num()); Snap(TEXT("11conme")); P4 = 5; T = 0.f; }
-			else if (P4 == 5 && T > 1.f) { Key(true); P4 = 6; T = 0.f; }
-			else if (P4 == 6 && T > 0.15f) { Key(false); P4 = 7; T = 0.f; }
+			else if (P4 == 2 && T > 9.f) { Me->SetView(G->CampYaw[F], -12.f); Key(true, EKeys::P); P4 = 3; T = 0.f; }
+			else if (P4 == 3 && T > 1.f) { Key(false, EKeys::P); P4 = 4; T = 0.f; }
+			else if (P4 == 4 && T > 2.f) { UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: P premuto: soldati con me %d (squadre %d), richiami %d (deve essere 0)"), Men, Sq, Pn.Num()); Snap(TEXT("11conme")); P4 = 5; T = 0.f; }
+			else if (P4 == 5 && T > 1.f) { Key(true, EKeys::T); P4 = 6; T = 0.f; }
+			else if (P4 == 6 && T > 0.15f) { Key(false, EKeys::T); P4 = 7; T = 0.f; }
 			else if (P4 == 7 && T > 1.2f)
 			{
-				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X toccato: richiami %d, tipo %d, a %.0f m, ultimo ordine %d (attacca e' %d)"), Pn.Num(), Pn.Num() ? Pn[0].Kind : -1, Pn.Num() ? FVector::Dist(Pn[0].At, Me->GetActorLocation()) / 100.f : 0.f, AEyeWar::Get(Ctx)->GetLastOrder(), EyeGeneral::Attack);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: T toccato: richiami %d, tipo %d, a %.0f m, ultimo ordine %d (attacca e' %d)"), Pn.Num(), Pn.Num() ? Pn[0].Kind : -1, Pn.Num() ? FVector::Dist(Pn[0].At, Me->GetActorLocation()) / 100.f : 0.f, AEyeWar::Get(Ctx)->GetLastOrder(), EyeGeneral::Attack);
 				Snap(TEXT("12qui"));
 				Aim = G->First;
 				const FRotator R = (L->Points[Aim].BarracksFeet() + FVector(0.f, 0.f, 2000.f) - Me->GetEye()).Rotation();
 				Me->SetView(R.Yaw, R.Pitch);
 				P4 = 8; T = 0.f;
 			}
-			else if (P4 == 8 && T > 1.f) { Key(true); P4 = 9; T = 0.f; }
-			else if (P4 == 9 && T > 0.15f) { Key(false); P4 = 10; T = 0.f; }
+			else if (P4 == 8 && T > 1.f) { Key(true, EKeys::T); P4 = 9; T = 0.f; }
+			else if (P4 == 9 && T > 0.15f) { Key(false, EKeys::T); P4 = 10; T = 0.f; }
 			else if (P4 == 10 && T > 1.2f)
 			{
 				const int32 O = EyeSquad::OrderPoint(Me, bDef);
-				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: X sul palazzo: ordine %d (deve essere %d)"), O, Aim);
+				UE_LOG(LogTemp, Display, TEXT("EyeSquadTest S: T sul palazzo: ordine %d (deve essere %d)"), O, Aim);
 				{ H->DebugUnit((F + 1) % 3, 0, Me->GetActorLocation() + FRotator(0.f, G->CampYaw[F], 0.f).Vector() * 1100.f); }
 				P4 = 11; T = 0.f;
 			}

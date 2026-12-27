@@ -6,6 +6,7 @@
 // Nella campagna restano le armi e il corpo di prima (AEyeSurvivor::GetKind da' 0).
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFactionShot.h"
+#include "Terra/EyeClassWork.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeShotFx.h"
 #include "Terra/EyeImpact.h"
@@ -35,6 +36,12 @@ int32 AEyeSurvivor::GetKind() const
 	// chi gioca la campagna coi Seguaci ha il corpo e le armi di prima
 	static const bool bAsk = FString(FCommandLine::Get()).Contains(TEXT("-EyeKind="));
 	return Faction == EyeFaction::Eye && !bAsk && !EyeFrontline::On(this) ? 0 : Visor;
+}
+
+int32 AEyeSurvivor::KitKind() const
+{
+	static const bool bAsk = FString(FCommandLine::Get()).Contains(TEXT("-EyeKind="));
+	return bRemote || bAsk || EyeFrontline::On(this) ? GetKind() : 0;
 }
 
 /** Il tamburo con le tre armi sull'avambraccio destro che si vede in prima persona: gli stessi modelli del corpo intero. */
@@ -85,8 +92,9 @@ void AEyeSurvivor::UpdateFpDrum(float Dt)
 	const float Turn = FMath::FindDeltaAngleDegrees(DrumTurn, -120.f * Pick);
 	const bool bSpin = FMath::Abs(Turn) > 2.f;
 	DrumTurn = FRotator::NormalizeAxis(DrumTurn + FMath::Clamp(Turn, -430.f * Dt, 430.f * Dt));
+	// l'arma scelta sta SOPRA, le due ripiegate sotto il braccio: sopra passerebbero davanti all'occhio.
 	// il braccio va lungo +X della mano: nel modello le armi scendono lungo -Z, quindi il tamburo si corica
-	const FQuat Lie = FQuat(FVector::RightVector, -HALF_PI), Spin(FVector::UpVector, FMath::DegreesToRadians(DrumTurn + 180.f));
+	const FQuat Lie = FQuat(FVector::RightVector, -HALF_PI), Spin(FVector::UpVector, FMath::DegreesToRadians(DrumTurn));
 	D->SetRelativeLocationAndRotation(FVector(-15.f - 5.f * RiteKick[1], 0.f, 0.f), Lie * Spin);
 	const float R = GetKind() == 3 ? 3.9f : 5.2f;
 	for (int32 i = 0; i < 3; ++i)
@@ -97,7 +105,7 @@ void AEyeSurvivor::UpdateFpDrum(float Dt)
 		const float K = FMath::SmoothStep(0.f, 1.f, DrumOut[i]), G = FMath::DegreesToRadians(120.f * i);
 		A->SetRelativeLocation(FVector(FMath::Cos(G), FMath::Sin(G), 0.f) * R * FMath::Lerp(1.6f, 1.1f, K) + FVector(0.f, 0.f, -3.f));
 		A->SetRelativeRotation(FRotator(0.f, 120.f * i, 0.f).Quaternion() * FRotator(118.f * (1.f - K), 0.f, 0.f).Quaternion());
-		A->SetRelativeScale3D(FVector(FMath::Lerp(0.62f, 1.f, K)));
+		A->SetRelativeScale3D(FVector(FMath::Lerp(0.5f, 1.f, K)));
 	}
 }
 
@@ -123,7 +131,7 @@ void AEyeSurvivor::ArmPose(int32 s, FVector& At, FRotator& Rot) const
 		Rot = FRotator(3.f + 9.f * K, -5.f, 0.f);
 		At = FMath::Lerp(At, FVector(38.f - 6.f * K, 7.5f, -14.5f), AimAlpha);
 		Rot = FMath::Lerp(Rot, FRotator(2.f + 5.f * K, -2.f, 0.f), AimAlpha);
-		if (Current == 0 && GetKind() == 1 && K > 0.05f)
+		if (Current == 0 && GetKind() == 1 && KitKind() > 0 && K > 0.05f)
 		{
 			// il maglio non spara: si carica dietro e arriva davanti
 			const float P = FMath::Sin(PI * FMath::Clamp(1.f - K, 0.f, 1.f));
@@ -138,7 +146,7 @@ void AEyeSurvivor::ArmPose(int32 s, FVector& At, FRotator& Rot) const
 void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVector& Eye, const FVector& Dir, int32 Pellet, TArray<FVector>& NetEnds, bool& bHit, bool& bKill)
 {
 	using namespace EyeFactionShot;
-	const FAttack& A = *Get(Faction, Current, GetKind());
+	const FAttack& A = *Get(Faction, Current, KitKind());
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	UEyeSfx* Sfx = UEyeSfx::Get(this);
@@ -192,23 +200,6 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 		NetEnds.Add(End);
 		return;
 	}
-	if (A.Act == Hook)
-	{
-		// L'ARPIONE: su un nemico leggero lo tira a te, su tutto il resto tira te
-		const int32 What = StrikeRay(Eye, Dir, 5000.f, G, false, None, End, N, bKill, Who);
-		if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who); What == 2 && E)
-		{
-			bHit = true;
-			EyeImpact::FScope Pull(EyeImpact::Ion, 2.0f, -Dir + FVector(0.f, 0.f, 0.35f));
-			FPointDamageEvent Ev;
-			Ev.Damage = 20.f; Ev.ShotDirection = -Dir; Ev.HitInfo.ImpactPoint = End;
-			E->TakeDamage(Ev.Damage, Ev, GetController(), this);
-		}
-		else if (ThrowWeb()) { End = GrapplePt; }
-		ArmLook(A, Muzzle, End, Pellet);
-		NetEnds.Add(End);
-		return;
-	}
 	if (A.Act == Mend)
 	{
 		// IL FASCIO: prima guarda se davanti c'e' qualcosa di amico da riparare
@@ -239,11 +230,11 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 		// IL MAGLIO: sfonda i blocchi, travolge chi sta intorno, e coi rottami ti rattoppi
 		if (What > 0)
 		{
-			if (W && What != 2) { W->Carve(End + Dir * 55.f, 135.f, false, 6); }
+			if (W && What != 2) { W->Carve(End + Dir * 55.f, 135.f, false, 6); if (What == 1) { for (int32 k = 0; k < 5; ++k) { FEyeClassWork::Broke(this); } } }
 			AEyeHorde::SpareSide = Faction;
 			AEyeHorde::Blast(this, End, 190.f, G.Damage * 0.6f, this);
 			AEyeHorde::SpareSide = -1;
-			Heal(What == 2 ? 6.f : 3.f); AddPowerEnergy(3.f);
+			AddPowerEnergy(3.f);
 			Trauma = FMath::Max(Trauma, 0.3f);
 			if (FX) { FX->Smoke(End, 4, 34.f, FLinearColor(0.3f, 0.27f, 0.24f), 0.9f, 120.f); }
 			if (Sfx) { Sfx->Play(TEXT("metal_break"), End, 1.f, FMath::FRandRange(0.6f, 0.75f), 6000.f); }
@@ -252,25 +243,50 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 	else if (A.Act == Pour)
 	{
 		if (E) { MarkEnemy(E, PM_Burning, 3.f); }
-		Heal(0.45f);   // il calore richiude le tue lastre
-		if (What == 1 && AimAlpha > 0.5f && W && (++PourCount % 7) == 0)
-		{
-			// mirando, il metallo si rapprende: un blocco d'acciaio contro quello che tocchi (mai addosso a qualcuno)
-			const FVector Spot = End + N * 50.f;
-			const FIntVector Cell = AEyeVoxelWorld::ToVoxel(Spot);
-			FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePour), false, this);
-			if (!W->IsSolid(Cell) && FVector::Dist(Spot, GetActorLocation() + FVector(0.f, 0.f, 80.f)) > 175.f && !GetWorld()->OverlapAnyTestByObjectType(Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(FVector(48.f)), Q))
-			{
-				W->SetVoxel(Cell, EyeTerra::Steel);
-				if (Sfx) { Sfx->Play(TEXT("build"), Spot, 0.7f, FMath::FRandRange(0.7f, 0.9f), 2500.f); }
-			}
-		}
+		if (What == 1 && AimAlpha > 0.5f && W && (++PourCount % 2) == 0) { PourWall(End + N * 50.f); }   // mirando, il metallo si rapprende
 	}
 	else if (A.Act == Tag && E) { TagFoe(E, 8.f); }   // L'IMPULSO: chi e' segnato prende piu' danni da tutto quello che fai, anche dai mezzi
 	else if (A.Act == Mend && E) { MarkEnemy(E, PM_Burning, 2.f); }
 	ArmLook(A, Muzzle, End, Pellet);
 	if (Pellet % 2 == 0 || G.Pellets == 1) { NetEnds.Add(End); }
 	EyePlanetRules::OnShot(W, Muzzle, End, ArmBlow(A.Act));
+}
+
+/** LA COLATA CHE SI RAPPRENDE: un muro d'acciaio largo tre blocchi e alto tre, dal basso in alto, senza buchi. */
+void AEyeSurvivor::PourWall(const FVector& Spot)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!W) { return; }
+	const FVector Look = Camera->GetForwardVector();
+	if (Now > PourUntil || FVector::Dist2D(AEyeVoxelWorld::VoxelCenter(PourBase), Spot) > 420.f)
+	{
+		// un muro nuovo: il piede sta a terra, sotto il punto che tocchi
+		PourBase = AEyeVoxelWorld::ToVoxel(Spot);
+		for (int32 k = 0; k < 5 && !W->IsSolid(FIntVector(PourBase.X, PourBase.Y, PourBase.Z - 1)); ++k) { --PourBase.Z; }
+		PourSide = FMath::Abs(Look.X) > FMath::Abs(Look.Y) ? FIntVector(0, 1, 0) : FIntVector(1, 0, 0);
+	}
+	PourUntil = Now + 1.6f;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePour), false, this);
+	for (int32 h = 0; h < 3; ++h)
+	{
+		for (const int32 w : { 0, -1, 1 })
+		{
+			FIntVector C(PourBase.X + PourSide.X * w, PourBase.Y + PourSide.Y * w, PourBase.Z + h);
+			// il terreno di fianco puo' essere piu' basso: si riempie anche sotto
+			for (int32 k = 0; k < 3 && h == 0 && !W->IsSolid(FIntVector(C.X, C.Y, C.Z - 1)); ++k) { --C.Z; }
+			for (; C.Z <= PourBase.Z + h; ++C.Z)
+			{
+				if (W->IsSolid(C)) { continue; }
+				const FVector P = AEyeVoxelWorld::VoxelCenter(C);
+				if (FVector::Dist2D(P, GetActorLocation()) < 125.f || GetWorld()->OverlapAnyTestByObjectType(P, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(FVector(46.f)), Q)) { continue; }
+				W->SetVoxel(C, EyeTerra::Steel);
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(P, FVector::UpVector, 8, FLinearColor(1.f, 0.45f, 0.1f), 260.f); FX->Smoke(P, 1, 26.f, FLinearColor(0.4f, 0.36f, 0.33f), 0.7f, 70.f); }
+				if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("build"), P, 0.7f, FMath::FRandRange(0.7f, 0.9f), 2500.f); }
+				return;
+			}
+		}
+	}
 }
 
 /** Quello che si vede, uguale per chi spara e per chi guarda. */
@@ -304,12 +320,6 @@ void AEyeSurvivor::ArmLook(const EyeFactionShot::FAttack& A, const FVector& Muzz
 		FX->Smoke(Muzzle + Dir * 80.f, 5, 40.f, FLinearColor(0.5f, 0.48f, 0.45f), 0.6f, 400.f);
 		return;
 	}
-	if (A.Act == EyeFactionShot::Hook)
-	{
-		FX->Beam(Muzzle, End, FLinearColor(0.75f, 0.75f, 0.8f), 1.6f, 0.35f);
-		EyeShotFx::Impact(FX, EyeShotFx::Bullet, End, -Dir, C, 0, 1);
-		return;
-	}
 	EyeShotFx::Trail(FX, A.Kind, Muzzle, End, C, Pellet, A.Pellets, 1.f / FMath::Max(A.Rate, 0.1f));
 	if (FVector::DistSquared(Muzzle, End) < FMath::Square(25000.f)) { EyeShotFx::Impact(FX, A.Kind, End, -Dir, C, Pellet, A.Pellets); }
 }
@@ -326,11 +336,13 @@ void AEyeSurvivor::MendActor(AActor* Who, float Much, const FVector& At)
 	Who->TakeDamage(Much, Ev, GetController(), this);
 }
 
-void AEyeSurvivor::TagFoe(AActor* Who, float Secs)
+void AEyeSurvivor::TagFoe(AActor* Who, float Secs, bool bTell)
 {
 	if (!Who) { return; }
-	const float Until = GetWorld()->GetTimeSeconds() + Secs;
-	for (FTagged& T : Tagged) { if (T.Who.Get() == Who) { T.Until = Until; return; } }
+	const float Now = GetWorld()->GetTimeSeconds(), Until = Now + Secs;
+	auto Tell = [&]() { if (bTell && EyeNet::IsNet(this)) { const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who); TArray<FVector> At; At.Add(E ? E->GetCenter() : Who->GetActorLocation() + FVector(0.f, 0.f, 90.f)); SendShot(FEyeClassWork::NetTag, GetActorLocation(), At); } };
+	for (FTagged& T : Tagged) { if (T.Who.Get() == Who) { if (T.Until - Now < Secs * 0.5f) { Tell(); } T.Until = FMath::Max(T.Until, Until); return; } }
+	Tell();
 	Tagged.Add({ Who, Until });
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("hitmarker"), 0.5f, 1.5f); }
 }

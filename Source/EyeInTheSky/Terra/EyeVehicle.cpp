@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeClassWork.h"
 #include "Terra/EyePad.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -1349,7 +1350,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 {
 	if (Damage <= 0.f || DamageCauser == this) { return 0.f; }
 	// la vita del veicolo la tiene chi ospita
-	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyeImpact::Now().Hit != EyeImpact::Mend) { Damage *= By->TagBonus(this); }
+	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyeImpact::Now().Hit != EyeImpact::Mend) { Damage *= FEyeClassWork::Hit(const_cast<AEyeSurvivor*>(By), this, Damage); }
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
 	if (EyeImpact::Now().Hit == EyeImpact::Mend)
 	{

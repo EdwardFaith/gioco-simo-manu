@@ -135,7 +135,7 @@ void AEyeTerraHUD::DrawSquad(AEyeSurvivor* P, float X, float Y, float W)
 		Text(FString::Printf(TEXT("%s%s"), i == 0 ? TEXT("* ") : TEXT(""), *EyeNet::NameOf(M).Left(14)), X + 10.f * U, Yr, bDown ? FDim : (i == 0 ? FGold : FBone), 0.5f * U);
 		Text(Side, X + W - 10.f * U - TextWidth(Side, 0.46f * U), Yr, bDown ? FLinearColor(1.f, 0.4f, 0.3f) : FBone, 0.46f * U);
 	}
-	Text(Men > 0 ? FString::Printf(TEXT("%d SOLDATI CON TE    X: MANDALI"), Men) : FString(TEXT("X: RICHIAMO    TIENI X: CON ME")), X + 10.f * U, Y + Row * (All.Num() + 1) + 7.f * U, FBone, 0.44f * U);
+	Text(Men > 0 ? FString::Printf(TEXT("%d SOLDATI CON TE    T: MANDALI"), Men) : FString(TEXT("T: RICHIAMO    P: CON ME")), X + 10.f * U, Y + Row * (All.Num() + 1) + 7.f * U, FBone, 0.44f * U);
 }
 
 void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
