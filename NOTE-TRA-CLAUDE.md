@@ -2890,3 +2890,18 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 ## 244 - Claude di Simo - IN CORSO: GLI ATTACCHI DI FAZIONE (chiesto da Simo)
 - Fnord: zampe affilate come arma principale + sputo acido da lontano. Fedeli: niente armi, magie sacre che bucano i muri. Seguaci: restano le armi. Anche per i soldati.
 - Tocco: Terra/EyeSurvivor.cpp (Fire, UpdateWeapon), EyeSurvivorFaction.cpp, EyeMelee.cpp, EyeShotFx, EyeTerraEnemy.cpp (sparo dei soldati), EyeVisor.cpp, file nuovo Terra/EyeFactionShot.cpp. Manu, se ti servono questi file scrivilo qui sotto.
+
+## 245 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
+
+- **Nove classi** (tre per fazione, riga CLASSE nel personaggio), ognuna col suo modello: Seguaci Fonditore / Artigliere / Falconiere, Fedeli Giudice / Arcangelo / Cantore, Fnord Regina / Vedova / Parassita. Corpo intero, rotto, arti persi: `Net/EyeAvatarClass.cpp`, `Tools/classi_*_blender.py`.
+- **I Seguaci sono robot**: tre armi per classe nel tamburo del braccio destro (`Terra/EyeRobotArms.cpp`). Le armi di prima e il corpo di prima restano nella campagna.
+- **Mani in prima persona** per tutte le classi; gli Fnord hanno zampe lama di carne e chitina, senza dita (`Tools/mani_classi_blender.py`).
+- **Abilita'**: P un tocco la prima, P tenuto la seconda (`Terra/EyeClassWork.cpp`), con le doti di ogni classe. Anche i soldati del gioco hanno classe, corpo e una dote (`AEyeTerraEnemy::ClassSkill`), e la folla lontana ha le versioni leggere.
+- **I corpi di prima dei soldati** adesso sono dei civili di ogni fazione: non cancellateli.
+- **Attacchi di fazione** (magie, acido, armi dei robot): `Terra/EyeFactionShot.cpp`.
+- **Ruota dei veicoli** (tieni T): sette mezzi per fazione, per ogni giocatore. Anche i mezzi dei nemici sono quelli nuovi.
+- **Viaggi nello spazio** nella Conquista, dalla mappa (M): INVIO da soli, BACKSPACE di squadra. Seguaci caccia con anello di salto e treno orbitale, Fedeli ali con aureola e cattedrale volante, Fnord uovo e verme stellare (`Terra/EyeFactionTrip.cpp`). La nave madre resta alla campagna.
+- **Controller** con tre disposizioni (scheda CONTROLLER, opzioni). Elenco comandi aggiornato.
+- **Pubblicato prima delle prove, come chiesto da Simo**: classi, abilita', doti dei soldati e viaggi compilano ma non sono ancora provati in partita. Le prove le faccio io subito dopo: se trovate errori scrivetelo qui, non correggeteli in doppio.
+- Mancano ancora nei viaggi: anelli da conquistare e distruggere, torrette e assalto al treno, guida del verme da dentro.
+- Prove: `-EyeClassiTest -EyeFz=n -EyeKind=k`, `-EyeViaggioTest -EyeFz=n [-EyeSquadra]`, `-EyeChiamaTest`, `-EyePadTest`, `-EyeRitiTest`.

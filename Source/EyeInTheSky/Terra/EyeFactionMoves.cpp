@@ -121,7 +121,7 @@ void AEyeSurvivor::UpdateFactionJump(float Dt, bool bGround, bool bLocked, bool 
 			}
 		}
 	}
-	if (bGrapple && (Faction != 2 || !bCan)) { DropWeb(false); }
+	if (bGrapple && ((Faction != 2 && !IsRobot()) || !bCan)) { DropWeb(false); }   // (Claude di Simo) il cavo dell'arpione dei robot e' lo stesso filo
 	if (bGrapple)
 	{
 		if (const AActor* On = GrappleOn.Get()) { GrapplePt = On->GetActorTransform().TransformPosition(GrappleLocal); }

@@ -21,6 +21,9 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SEyeMenu();
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	/** (Claude di Simo) scheda CONTROLLER: si aspetta il pulsante con cui scambiare quello scelto. */
+	virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override;
+	int32 PadPick = -1;   // contesto * 100 + pulsante
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key) override;
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 

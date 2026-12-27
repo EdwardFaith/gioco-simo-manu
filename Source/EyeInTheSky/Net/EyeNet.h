@@ -94,7 +94,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Boom(FVector_NetQuantize Center, float Radius, int32 Origin);
-	UFUNCTION(NetMulticast, Unreliable) void Multicast_Bullet(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode);
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Bullet(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode, uint8 Rite);
 	UFUNCTION(NetMulticast, Reliable) void Multicast_Feed(const FString& Text, AActor* Killer, AActor* Victim);
 
 	/** Un blocco e' cambiato qui (chiamato dal mondo voxel). */

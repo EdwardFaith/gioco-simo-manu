@@ -173,6 +173,30 @@ namespace EyeArt
 		return P[FMath::Clamp(Slot, 0, (int32)UE_ARRAY_COUNT(P) - 1)];
 	}
 
+	const TCHAR* RitePath(int32 F, int32 Slot)
+	{
+		static const TCHAR* H[] = {
+			TEXT("M-10 0 H4 M10 0 L3 -4 V4 Z M-6 -3 V3"),                                   // dardo
+			TEXT("M-9 0 L8 -8 M-9 0 L10 -3 M-9 0 L10 3 M-9 0 L8 8"),                        // ventaglio
+			TEXT("O0 -2 6 M0 4 V11 M-3 7 H3 O0 -8 1.5 O-6 -2 1.5 O6 -2 1.5"),              // rosario
+			TEXT("M-1 9 V-3 L-4 -9 L-8 3 V9 Z M1 9 V-3 L4 -9 L8 3 V9 Z"),                   // mani
+			TEXT("M-10 0 Q0 -8 10 0 Q0 8 -10 0 Z O0 0 2.5 M0 -11 V-7 M0 7 V11"),           // giudizio
+			TEXT("M-10 -4 Q-5 -8 0 -4 Q5 0 10 -4 M-10 4 Q-5 0 0 4 Q5 8 10 4"),             // salmo
+			TEXT("O0 0 4.5 M0 -11 V-7 M0 7 V11 M-11 0 H-7 M7 0 H11 M-8 -8 L-5 -5 M8 -8 L5 -5 M-8 8 L-5 5 M8 8 L5 5"),   // sole
+			TEXT("M-10 -4 H6 M10 -4 L5 -7 V-1 Z M-10 4 H6 M10 4 L5 1 V7 Z") };              // doppia
+		static const TCHAR* B[] = {
+			TEXT("M10 -6 Q0 -7 -3 0 Q-5 7 1 7 Q7 6 5 0 Q4 -4 10 -6 Z"),                    // sputo
+			TEXT("O-6 0 2.5 O1 -5 2 O2 3 2 O8 -7 1.5 O9 0 1.5 O8 7 1.5"),                  // spruzzo
+			TEXT("M-10 3 Q-3 -8 4 -3 Q8 0 10 7 M-10 7 Q-3 -3 3 1 Q6 3 7 8"),               // getto
+			TEXT("M-9 9 Q-10 -6 3 -10 Q-4 -3 -5 9 Z M9 9 Q10 -3 1 -4 Q5 1 5 9 Z"),         // falci
+			TEXT("M-11 0 H3 M11 0 Q5 -5 2 0 Q5 5 11 0 Z"),                                 // sputo lungo
+			TEXT("M-10 -6 H10 M-7 -6 V4 M-2 -6 V9 M3 -6 V2 M8 -6 V6"),                     // bava
+			TEXT("O0 0 8 O-3 -3 2 O3 3 1.5"),                                              // bolla
+			TEXT("M-2 -9 Q-9 0 -6 3 Q-2 5 0 1 Q1 -2 -2 -9 Z M6 -5 Q0 4 3 7 Q7 9 9 5 Q10 2 6 -5 Z") };   // doppio
+		const int32 I = FMath::Clamp(Slot, 0, 7);
+		return F == 1 ? H[I] : B[I];
+	}
+
 	const TCHAR* SkillPath(int32 F)
 	{
 		static const TCHAR* P[] = {

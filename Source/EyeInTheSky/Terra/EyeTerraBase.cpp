@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "EyeHullDamage.h"
 #include "Camera/CameraActor.h"
@@ -2596,7 +2597,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		if (!bHelmInit) { HelmYaw = ShipYaw; HelmPitch = ShipPitch; bHelmInit = true; bHelmFree = false; R->SetView(HelmYaw, HelmPitch); }
 		const bool bFreeLook = EyeFlight::FreeLook(PC);   // (Claude di Simo) ALT tenuto o K
 		EyeFlight::SteerWithMouse(R, bFreeLook, HelmYaw, HelmPitch, MaxPitch, bHelmFree);
-		const float AD = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		const float AD = EyePad::Axis(PC, EKeys::D, EKeys::A);
 		const float Nose = (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
 		const float Strafe = FS.bStrafeAD ? AD : 0.f;
 		if (!FS.bStrafeAD) { HelmYaw += AD * 55.f * Dt; }   // rollio: la nave si inclina e vira

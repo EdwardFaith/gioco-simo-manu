@@ -23,52 +23,124 @@ namespace EyeSkyCraft
 		for (EyeRobot::FPart& P : S.Parts) { if (P.C) { P.C->SetCastShadow(false); P.C->bNeverDistanceCull = true; P.C->MarkRenderStateDirty(); } }
 	}
 
-	bool Fighter(AActor* Owner, USceneComponent* Root, int32 Side, float K, EyeRobot::FSet& Out)
+	/** La giuntura che tiene i pezzi: in misura K e col corpo al centro. Finche' non la si attacca (Attach) sta all'origine del mondo. */
+	const FName Harness(TEXT("EyeSkyHarness"));
+
+	USceneComponent* NewHarness(AActor* Owner, float K)
 	{
-		const FString F = Letter(Side);
-		auto Add = [&](const FString& N, const FVector& L, float S, float HP, EAnim An = EAnim::None, float Sp = 1.f, float Am = 0.f, bool bLeft = false)
-		{
-			return EyeRobot::Add(Out, Owner, Root, *N, L * K, FRotator::ZeroRotator, S * K, HP, An, Sp, Am, bLeft);
-		};
-		if (Add(FString::Printf(TEXT("VOL_%s_Caccia"), *F), FVector::ZeroVector, 1.f, 1e9f) < 0) { return false; }
-		for (int32 s = 0; s < 2; ++s)
-		{
-			const bool bL = s == 0;
-			if (Side == 1)
-			{
-				Add(TEXT("INC_O_Ala"), FVector(-60.f, 130.f, 20.f), 0.42f, 2.f, EAnim::Flap, 3.f, 9.f, bL);
-				continue;
-			}
-			if (Side == 2) { Add(TEXT("VOL_V_Ala"), FVector(-20.f, 118.f, 118.f), 1.f, 2.f, EAnim::Flap, 34.f, 15.f, bL); }
-			else { Add(TEXT("VOL_R_Ala"), FVector(-20.f, 118.f, 10.f), 1.f, 2.f, EAnim::Flap, 1.3f, 2.f, bL); }
-			Add(FString::Printf(TEXT("VOL_%s_Motore"), *F), FVector(-190.f, 210.f, -20.f), 1.f, 2.5f, EAnim::None, 1.f, 0.f, bL);
-		}
-		if (Side == 1)
-		{
-			Add(TEXT("INC_O_Anello"), FVector(-20.f, 0.f, 0.f), 0.42f, 3.f, EAnim::Spin, 0.9f);
-			Add(TEXT("INC_O_Anello"), FVector(-70.f, 0.f, 0.f), 0.32f, 3.f, EAnim::Spin, -1.4f);
-		}
-		// battono insieme, non una su e una giu'
-		for (EyeRobot::FPart& P : Out.Parts) { P.Phase = 0.f; }
+		USceneComponent* J = NewObject<USceneComponent>(Owner);
+		J->ComponentTags.Add(Harness);
+		J->SetRelativeScale3D(FVector(K));
+		J->RegisterComponent();
+		return J;
+	}
+
+	bool Finish(USceneComponent* J, EyeRobot::FSet& Out, float K)
+	{
+		if (!Out.Parts.Num() || !Out.Parts[0].C || !Out.Parts[0].C->GetStaticMesh()) { return false; }
+		// il corpo al centro: gira e si inclina attorno a se stesso
+		const FVector Mid = Out.Parts[0].Loc + Out.Parts[0].C->GetStaticMesh()->GetBoundingBox().GetCenter();
+		J->SetRelativeLocation(-Mid * K);
+		for (EyeRobot::FPart& P : Out.Parts) { P.Phase = 0.f; }   // le ali battono insieme
+		Out.SmokeMax = 1e9f;
 		Sky(Out);
 		return true;
 	}
 
+	void Attach(EyeRobot::FSet& S, USceneComponent* Root)
+	{
+		USceneComponent* J = S.Parts.Num() ? S.Parts[0].Parent : nullptr;
+		if (J && Root) { J->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform); }
+	}
+
+	// I NEMICI USANO I VEICOLI NUOVI: il caccia e' il volante d'assalto della fazione (Tritacarne, Trono alato, Libellula)
+	bool Fighter(AActor* Owner, USceneComponent* Root, int32 Side, float K, EyeRobot::FSet& Out)
+	{
+		USceneComponent* J = NewHarness(Owner, K);
+		EyeRobot::AddGunship(Out, Owner, J, nullptr, Side);
+		if (!Finish(J, Out, K)) { J->DestroyComponent(); return false; }
+		Attach(Out, Root);
+		return true;
+	}
+
+	// ...e la nave da sbarco e' la sua fortezza volante (Fonderia, Basilica celeste, Regina): stessi pezzi di Terra/EyeVehicleHeavy.cpp
 	bool Lander(AActor* Owner, USceneComponent* Root, int32 Side, EyeRobot::FSet& Out)
 	{
-		const FString F = Letter(Side);
-		if (EyeRobot::Add(Out, Owner, Root, *FString::Printf(TEXT("VOL_%s_Sbarco"), *F), FVector::ZeroVector, FRotator::ZeroRotator, 10.f, 1e9f) < 0) { return false; }
-		for (int32 s = 0; s < 2; ++s)
+		constexpr float K = 5.f, Core = 1e9f;
+		USceneComponent* J = NewHarness(Owner, K);
+		auto One = [&](const TCHAR* N, const FVector& At, float HP, EAnim A = EAnim::None, float Sp = 1.f, float Am = 0.f, bool bLeft = false, const FRotator& R = FRotator::ZeroRotator)
 		{
-			for (int32 k = -1; k <= 1; k += 2)
+			EyeRobot::Add(Out, Owner, J, N, At, R, 1.f, HP, A, Sp, Am, bLeft);
+		};
+		auto Two = [&](const TCHAR* N, const FVector& At, float HP, EAnim A = EAnim::None, float Sp = 1.f, float Am = 0.f, const FRotator& R = FRotator::ZeroRotator) { One(N, At, HP, A, Sp, Am, false, R); One(N, At, HP, A, Sp, Am, true, R); };
+		if (Side == 0)
+		{
+			One(TEXT("MZ_R4_Scafo"), FVector::ZeroVector, Core);
+			for (const float X : { 560.f, -760.f })
 			{
-				EyeRobot::Add(Out, Owner, Root, *FString::Printf(TEXT("VOL_%s_Gondola"), *F), FVector(k * 3600.f, 3900.f, 0.f), FRotator::ZeroRotator, 10.f, 3.f, EAnim::None, 1.f, 0.f, s == 0);
+				Two(TEXT("MZ_R4_Rotore"), FVector(X, 830.f, 400.f), 3.f, EAnim::SpinZ, 9.f);
+				Two(TEXT("MZ_R4_Braccio"), FVector(X, 450.f, 420.f), Core);
 			}
-			if (Side == 1) { EyeRobot::Add(Out, Owner, Root, TEXT("INC_O_Ala"), FVector(-600.f, 2100.f, 900.f), FRotator::ZeroRotator, 3.6f, 3.f, EAnim::Flap, 1.1f, 6.f, s == 0); }
+			One(TEXT("MZ_R4_Rampa"), FVector(-1010.f, 0.f, 112.f), 3.f, EAnim::None, 1.f, 0.f, false, FRotator(20.f, 0.f, 0.f));
+			Two(TEXT("MZ_R4_Torre"), FVector(900.f, 380.f, 575.f), 2.f);
+			One(TEXT("MZ_R4_Torre"), FVector(250.f, 0.f, 590.f), 2.f);
 		}
-		for (EyeRobot::FPart& P : Out.Parts) { P.Phase = 0.f; }
-		Sky(Out);
+		else if (Side == 1)
+		{
+			One(TEXT("MZ_O4_Navata"), FVector::ZeroVector, Core);
+			Two(TEXT("MZ_O4_Ala"), FVector(330.f, 300.f, 520.f), 3.f, EAnim::Flap, 1.1f, 9.f, FRotator(0.f, 5.7f, 0.f));
+			Two(TEXT("MZ_O4_Ala"), FVector(-420.f, 300.f, 520.f), 3.f, EAnim::Flap, 1.1f, 9.f, FRotator(0.f, -6.9f, 0.f));
+			One(TEXT("MZ_O4_Rosone"), FVector(850.f, 0.f, 760.f), 3.f, EAnim::Spin, 0.35f);
+			One(TEXT("MZ_O4_Anello"), FVector(-120.f, 0.f, 1130.f), 3.f, EAnim::SpinZ, 0.25f);
+			One(TEXT("MZ_O4_Faro"), FVector(250.f, 0.f, 300.f), 2.f);
+			One(TEXT("MZ_O4_Faro"), FVector(-480.f, 0.f, 300.f), 2.f);
+			for (const float X : { 720.f, -760.f }) { Two(TEXT("MZ_O4_Campanile"), FVector(X, 330.f, 330.f), 3.f); }
+		}
+		else
+		{
+			One(TEXT("MZ_V4_Torace"), FVector::ZeroVector, Core);
+			Two(TEXT("MZ_V4_Ala"), FVector(300.f, 170.f, 560.f), 3.f, EAnim::Flap, 24.f, 17.f);
+			Two(TEXT("MZ_V4_AlaDietro"), FVector(60.f, 170.f, 550.f), 3.f, EAnim::Flap, 22.f, 15.f);
+			One(TEXT("MZ_V4_Testa"), FVector(520.f, 0.f, 420.f), 4.f, EAnim::Wave, 0.9f, 4.f);
+			One(TEXT("MZ_V4_Addome"), FVector(-200.f, 0.f, 420.f), 6.f, EAnim::Wave, 0.7f, 3.f);
+			for (int32 k = 0; k < 3; ++k) { Two(TEXT("MZ_V4_Zampa"), FVector(360.f - 170.f * k, 180.f, 300.f), 2.f, EAnim::Wave, 1.1f + 0.15f * k, 4.f, FRotator(0.f, (k - 1) * 20.f, 0.f)); }
+		}
+		if (!Finish(J, Out, K)) { J->DestroyComponent(); return false; }
+		Attach(Out, Root);
 		return true;
+	}
+
+	void Hull(const EyeRobot::FSet& S, TFunctionRef<void(const FVector& At, const FVector& Size, const FRotator& R, bool bRound)> Put)
+	{
+		const USceneComponent* J = S.Parts.Num() ? S.Parts[0].Parent : nullptr;
+		if (!J) { return; }
+		for (int32 i = 0; i < S.Parts.Num(); ++i)
+		{
+			const EyeRobot::FPart& P = S.Parts[i];
+			if (!P.C || !P.C->GetStaticMesh()) { continue; }
+			const FBox B = P.C->GetStaticMesh()->GetBoundingBox();
+			const FTransform T = FTransform(P.Rot, P.Loc, P.Scale) * J->GetRelativeTransform();
+			const FVector At = T.TransformPosition(B.GetCenter()), Sz = B.GetSize() * T.GetScale3D().GetAbs();
+			const FRotator R = T.Rotator();
+			const FString N = P.C->GetStaticMesh()->GetName();
+			if (i == 0) { Put(At, Sz * FVector(1.f, 0.92f, 0.92f), R, true); Put(At, Sz * FVector(0.72f, 0.55f, 0.62f), R, false); continue; }
+			if (N.Contains(TEXT("Aureola")) || N.Contains(TEXT("Anello")))
+			{
+				// un anello: si passa in mezzo. Il lato piu' sottile e' il suo asse
+				const int32 Ax = Sz.X <= Sz.Y && Sz.X <= Sz.Z ? 0 : (Sz.Y <= Sz.Z ? 1 : 2), U = (Ax + 1) % 3, V = (Ax + 2) % 3;
+				const float Ru = Sz[U] * 0.44f, Rv = Sz[V] * 0.44f;
+				for (int32 k = 0; k < 16; ++k)
+				{
+					FVector L = FVector::ZeroVector;
+					L[U] = FMath::Cos(k * PI / 8.f) * Ru; L[V] = FMath::Sin(k * PI / 8.f) * Rv;
+					FVector D(FMath::Max(Ru, Rv) * 0.42f);
+					D[Ax] = FMath::Max(Sz[Ax], D[U] * 0.4f);
+					Put(At + R.RotateVector(L), D, R, false);
+				}
+				continue;
+			}
+			Put(At, Sz * 0.86f, R, false);
+		}
 	}
 
 	bool Pod(AActor* Owner, USceneComponent* Parent, int32 Side, UStaticMeshComponent* (&Out)[2])
@@ -116,7 +188,9 @@ namespace EyeSkyCraft
 
 	void Destroy(EyeRobot::FSet& S)
 	{
+		USceneComponent* J = S.Parts.Num() ? S.Parts[0].Parent : nullptr;
 		for (EyeRobot::FPart& P : S.Parts) { if (P.C) { P.C->DestroyComponent(); } }
+		if (J && J->ComponentHasTag(Harness)) { J->DestroyComponent(); }
 		S.Parts.Reset();
 	}
 }
@@ -207,7 +281,7 @@ void AEyeSkyWar::CraftTest(float Dt, AEyeSurvivor* Me)
 		{
 			// chi cammina o vola contro lo scafo e i reattori viene spinto fuori
 			int32 Ok = 0;
-			for (const FVector& Q : { FVector(0.f, 1900.f, 0.f), FVector(3600.f, 3900.f, 0.f), FVector(-3600.f, -3900.f, 300.f) }) { FVector P = L.Root->GetComponentTransform().TransformPosition(Q); Ok += PushHull(P, 100.f, -1) ? 1 : 0; }
+			for (int32 Q = 0; Q < 3 && Q < L.Craft.Parts.Num(); ++Q) { FVector P = L.Craft.Parts[Q].C->Bounds.Origin; Ok += PushHull(P, 100.f, -1) ? 1 : 0; }
 			UE_LOG(LogTemp, Display, TEXT("EyeVelivoliTest: sbarco %d solido %d/3"), L.Side, Ok);
 		}
 	}

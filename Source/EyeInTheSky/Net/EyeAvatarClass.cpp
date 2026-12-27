@@ -1,0 +1,204 @@
+// EYE IN THE SKY - (Claude di Simo) I CORPI DELLE NOVE CLASSI: tre per fazione, ognuna col suo modello (Tools/classi_seguaci_blender.py,
+// classi_fedeli_blender.py, classi_fnord_blender.py). Kind 1..3 e' la classe; 0 resta il corpo di prima, quello dei civili.
+// Le giunture sono le stesse dei corpi vecchi: pose, arti persi e gusci (FEyeAvatar::Tick) funzionano uguali.
+#include "Net/EyeAvatar.h"
+#include "Net/EyeNetTypes.h"
+#include "Core/EyeAssets.h"
+#include "Components/SceneComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+
+const FVector FEyeAvatar::PalmAt(26.f, 51.f, -4.f);
+
+static const TCHAR* const GKind[3][3] = { { TEXT("KF_"), TEXT("KA_"), TEXT("KN_") }, { TEXT("FG_"), TEXT("FA_"), TEXT("FC_") }, { TEXT("QR_"), TEXT("QV_"), TEXT("QP_") } };
+
+const TCHAR* FEyeAvatar::KindName(int32 F, int32 K)
+{
+	static const TCHAR* const N[3][4] = { { TEXT("INCURSORE"), TEXT("IL FONDITORE"), TEXT("L'ARTIGLIERE"), TEXT("IL FALCONIERE") },
+		{ TEXT("SERAFINO"), TEXT("IL GIUDICE"), TEXT("L'ARCANGELO"), TEXT("IL CANTORE") }, { TEXT("CACCIATRICE"), TEXT("LA REGINA"), TEXT("LA VEDOVA"), TEXT("IL PARASSITA") } };
+	return N[FMath::Clamp(F, 0, 2)][FMath::Clamp(K, 0, 3)];
+}
+
+bool FEyeAvatar::HasKind(int32 F, int32 K)
+{
+	return K >= 1 && K <= 3 && EyeAssets::CloseBody(*(FString(GKind[FMath::Clamp(F, 0, 2)][K - 1]) + TEXT("GuscioPetto"))) != nullptr;
+}
+
+void FEyeAvatar::BuildKind()
+{
+	bMesh = true;
+	const FString Pre = GKind[Faction][Kind - 1];
+	auto Put = [&](USceneComponent* On, const TCHAR* N, const FVector& At = FVector::ZeroVector, const FRotator& R = FRotator::ZeroRotator) { return Model(On, *(Pre + N), At, R); };
+	auto Skin = [&](USceneComponent* On, const TCHAR* N, uint8 Bit, const FVector& At = FVector::ZeroVector, const TCHAR* Broken = nullptr, const FRotator& R = FRotator::ZeroRotator)
+	{
+		Shell(Put(On, N, At, R), Bit, Broken ? *(Pre + Broken) : nullptr);
+	};
+	if (Faction == EyeFaction::Eye) { BuildRobot(Put, Skin); }
+	else if (Faction == EyeFaction::Faithful) { BuildAngel(Put, Skin); }
+	else { BuildQueen(Put, Skin); }
+}
+
+/** I SEGUACI: macchine guidate dall'Occhio. Nel braccio destro gira un tamburo con tre armi. */
+void FEyeAvatar::BuildRobot(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin)
+{
+	const FVector O = FVector::ZeroVector, Chest(0.f, 0.f, 96.f);
+	const FRotator R0 = FRotator::ZeroRotator;
+	Put(Root, TEXT("Busto"), Chest, R0);
+	Skin(Root, TEXT("GuscioPetto"), EyeLimb::Chest, Chest, nullptr, R0);
+	Skin(Root, TEXT("GuscioSchiena"), EyeLimb::Back, Chest, nullptr, R0);
+	Neck = Joint(Root, FVector(-1.3f, 0.f, 154.8f));
+	Put(Neck, TEXT("Testa"), O, R0);
+	Skin(Neck, TEXT("GuscioTesta"), EyeLimb::Head, O, nullptr, R0);
+	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Side = s == 0 ? -1.f : 1.f;
+		const FString L = s == 0 ? TEXT("S") : TEXT("");
+		auto Limb = [&](USceneComponent* J, const TCHAR* N, uint8 Bit) { Put(J, *(FString(N) + L), O, R0); Skin(J, *(FString(TEXT("Guscio")) + N + L), Bit, O, nullptr, R0); };
+		const uint8 Arm = s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR, Leg = s == 0 ? EyeLimb::LegL : EyeLimb::LegR;
+		Shoulder[s] = Joint(AimRoot, FVector(-2.2f, Side * 20.3f, -1.9f));
+		USceneComponent* Out = Joint(Shoulder[s], O);
+		Out->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Side * 7.f)));
+		Limb(Out, TEXT("Braccio"), Arm);
+		Elbow[s] = Joint(Out, FVector(0.f, 0.f, -27.7f));
+		Limb(Elbow[s], TEXT("Avambraccio"), Arm);
+		Hip[s] = Joint(Root, FVector(2.7f, Side * 11.1f, 97.6f));
+		Limb(Hip[s], TEXT("Coscia"), Leg);
+		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
+		Limb(Knee[s], TEXT("Stinco"), Leg);
+	}
+	Drum = Joint(Elbow[1], FVector(0.f, 0.f, -15.f));
+	Put(Drum, TEXT("Tamburo"), O, R0);
+	for (int32 i = 0; i < 3; ++i) { ArmSlot[i] = Joint(Drum, O); Put(ArmSlot[i], *FString::Printf(TEXT("Arma%d"), i + 1), O, R0); }
+	TurnDrum(1000.f, ArmPick);
+}
+
+/** I FEDELI: la statua viva. Il corpo sta sul nucleo che ondeggia; le ali, l'aureola e le mani sono quelle del Serafino. */
+void FEyeAvatar::BuildAngel(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin)
+{
+	const FVector O = FVector::ZeroVector;
+	const FRotator R0 = FRotator::ZeroRotator;
+	CoreZ = Kind == 1 ? 132.f : (Kind == 2 ? 128.f : 118.f);
+	Core = Joint(Root, FVector(0.f, 0.f, CoreZ));
+	Put(Core, TEXT("Corpo"), O, R0);
+	Skin(Core, TEXT("GuscioPetto"), EyeLimb::Chest, O, nullptr, R0);
+	Skin(Core, TEXT("GuscioSchiena"), EyeLimb::Back, O, nullptr, R0);
+	if (Kind != 2)
+	{
+		Rings[1] = Joint(Core, FVector(0.f, 0.f, -10.f));
+		Skin(Rings[1], TEXT("GuscioGonna"), EyeLimb::LegL | EyeLimb::LegR, FVector(0.f, 0.f, 10.f), nullptr, R0);
+	}
+	Neck = Joint(Core, FVector(-1.43f, 0.f, 52.28f));
+	Model(Neck, TEXT("S_Testa"));
+	Skin(Neck, TEXT("GuscioTesta"), EyeLimb::Head, O, nullptr, R0);
+	AimRoot = Joint(Root, FVector(0.f, 0.f, 148.f));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Side = s == 0 ? 1.f : -1.f;      // 0 a destra, come HaloArm
+		const uint8 Arm = s == 0 ? EyeLimb::ArmR : EyeLimb::ArmL, Leg = s == 0 ? EyeLimb::LegR : EyeLimb::LegL;
+		USceneComponent* A = HaloArm[s * 2] = Joint(Core, FVector(-2.42f, Side * 22.33f, 42.7f));
+		Shell(Model(A, s == 0 ? TEXT("S_Braccio") : TEXT("S_BraccioS")), Arm, s == 0 ? TEXT("S_BraccioRotto") : TEXT("S_BraccioRottoS"));
+		Skin(A, s == 0 ? TEXT("GuscioSpalla") : TEXT("GuscioSpallaS"), Arm, O, nullptr, R0);
+		const FVector Palm(PalmAt.X, Side * PalmAt.Y, PalmAt.Z);
+		if (Kind == 1) { Put(A, s == 0 ? TEXT("Lancia") : TEXT("Bilancia"), Palm, s == 0 ? FRotator(62.f, 0.f, 0.f) : R0); }
+		if (Kind == 2)
+		{
+			Put(A, TEXT("Anello"), Palm, R0);
+			GoldWing[s] = Joint(Core, FVector(-13.f, Side * 7.f, 38.f));
+			Skin(GoldWing[s], s == 0 ? TEXT("Ala") : TEXT("AlaS"), Leg, O, s == 0 ? TEXT("AlaOssa") : TEXT("AlaOssaS"), FRotator(0.f, Side * 16.f, 0.f));
+			GoldWing[2 + s] = Joint(Core, FVector(-15.f, Side * 7.f, 14.f));
+			Put(GoldWing[2 + s], s == 0 ? TEXT("AlaBassa") : TEXT("AlaBassaS"), O, FRotator(0.f, Side * 24.f, 0.f));
+			Blade[s] = Joint(Core, FVector(-2.f, Side * 7.f, -16.f));
+			Put(Blade[s], s == 0 ? TEXT("Gamba") : TEXT("GambaS"), O, R0);
+			Skin(Blade[s], s == 0 ? TEXT("GuscioGamba") : TEXT("GuscioGambaS"), Leg, O, nullptr, R0);
+		}
+	}
+	if (Kind == 1) { Rings[0] = Joint(Core, FVector(-24.f, 0.f, 66.f)); Put(Rings[0], TEXT("Aureola"), O, R0); }
+	if (Kind == 3)
+	{
+		Skin(Core, TEXT("Organo"), EyeLimb::Back, O, TEXT("OrganoRotto"), R0);
+		for (int32 i = 0; i < 3; ++i) { Mask[i] = Joint(Core, O); Put(Mask[i], TEXT("Maschera"), O, R0); }
+	}
+	BuildSoul();
+}
+
+/** I FNORD: lo scheletro della cacciatrice, alla scala della classe (SCALA in Tools/classi_fnord_blender.py). */
+void FEyeAvatar::BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin)
+{
+	bSpider = true;
+	static const FVector Big[3] = { FVector(1.12f, 1.18f, 1.12f), FVector(0.92f, 0.74f, 1.14f), FVector(0.80f, 0.86f, 0.74f) };
+	const FVector K = Big[Kind - 1], C(0.f, 0.f, 78.f), Waist = C + FVector(-26.f, 0.f, 2.f) * K, O = FVector::ZeroVector;
+	const FRotator R0 = FRotator::ZeroRotator;
+	Put(Root, TEXT("Corpo"), C, R0);
+	Skin(Root, TEXT("GuscioPetto"), EyeLimb::Chest, C, nullptr, R0);
+	Skin(Root, TEXT("GuscioDorso"), EyeLimb::Back, C, nullptr, R0);
+	Skin(Root, TEXT("GuscioAnche"), EyeLimb::Chest, C, nullptr, R0);
+	Put(Root, TEXT("Addome"), Waist, R0);
+	Skin(Root, TEXT("GuscioVentre"), EyeLimb::Chest, Waist, nullptr, R0);
+	Skin(Root, TEXT("GuscioCoda"), EyeLimb::Back, Waist, nullptr, R0);
+	if (Kind == 1) { Skin(Root, TEXT("GuscioUovaD"), EyeLimb::LegR | EyeLimb::Back, Waist, nullptr, R0); Skin(Root, TEXT("GuscioUovaS"), EyeLimb::LegL | EyeLimb::Back, Waist, nullptr, R0); }
+	if (Kind == 2) { Skin(Root, TEXT("GuscioManto"), EyeLimb::Back, C, nullptr, R0); }
+	Neck = Joint(Root, C + FVector(44.f, 0.f, 62.f) * K);
+	Put(Neck, TEXT("Testa"), O, R0);
+	Skin(Neck, TEXT("GuscioTesta"), EyeLimb::Head, O, nullptr, R0);
+	static const float A[3] = { 50.f, 92.f, 138.f };
+	for (int32 i = 0; i < 6; ++i)
+	{
+		const int32 sd = i < 3 ? -1 : 1, k = i % 3;
+		const float Ar = FMath::DegreesToRadians(A[k]);
+		SpiderLeg[i] = Joint(Root, C + FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -5.f) * K);
+		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
+		Skin(SpiderLeg[i], TEXT("Zampa"), sd < 0 ? EyeLimb::LegL : EyeLimb::LegR, O, TEXT("ZampaOssa"), R0);
+	}
+	AimRoot = Joint(Root, FVector(13.f, 0.f, 73.f));
+	for (int32 s = 0; s < 2; ++s)
+	{
+		Scythe[s] = Joint(Root, C + FVector(32.f, s == 0 ? -14.f : 14.f, 31.f) * K);
+		Skin(Scythe[s], TEXT("Braccio"), s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR, O, TEXT("BraccioOssa"), R0);
+		ScytheLow[s] = Joint(Scythe[s], FVector(15.f, 0.f, 29.f) * K);
+		Put(ScytheLow[s], TEXT("Arma"), O, R0);
+	}
+}
+
+/** Il tamburo gira finche' l'arma scelta e' in cima, distesa; le altre due si ripiegano indietro. */
+void FEyeAvatar::TurnDrum(float Dt, int32 Pick)
+{
+	if (!Drum) { return; }
+	ArmPick = FMath::Clamp(Pick, 0, 2);
+	const float R = Kind == 3 ? 3.9f : 5.2f, Turn = FMath::FindDeltaAngleDegrees(DrumYaw, -120.f * ArmPick);
+	DrumYaw = Dt > 100.f ? -120.f * ArmPick : FRotator::NormalizeAxis(DrumYaw + FMath::Clamp(Turn, -520.f * Dt, 520.f * Dt));
+	Drum->SetRelativeRotation(FRotator(0.f, DrumYaw, 0.f));
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (!ArmSlot[i]) { continue; }
+		ArmOut[i] = Dt > 100.f ? (i == ArmPick ? 1.f : 0.f) : FMath::FInterpConstantTo(ArmOut[i], i == ArmPick ? 1.f : 0.f, Dt, 4.5f);
+		const float K = FMath::SmoothStep(0.f, 1.f, ArmOut[i]), G = FMath::DegreesToRadians(120.f * i);
+		ArmSlot[i]->SetRelativeLocation(FVector(FMath::Cos(G), FMath::Sin(G), 0.f) * R * FMath::Lerp(1.6f, 1.1f, K) + FVector(0.f, 0.f, -3.f));
+		ArmSlot[i]->SetRelativeRotation(FRotator(0.f, 120.f * i, 0.f).Quaternion() * FRotator(118.f * (1.f - K), 0.f, 0.f).Quaternion());
+		ArmSlot[i]->SetRelativeScale3D(FVector(FMath::Lerp(0.62f, 1.f, K)));
+	}
+}
+
+/** Dopo la posa comune: i pezzi che hanno solo le classi. */
+void FEyeAvatar::TickKind(float Dt, const FEyeAvatarIn& In)
+{
+	if (!Kind) { return; }
+	TurnDrum(Dt, In.ArmPick);
+	for (int32 s = 0; s < 2; ++s)
+	{
+		if (!Blade[s]) { continue; }
+		// i piedi dell'Arcangelo sono lame: restano indietro nel volo, si incrociano appena
+		const bool bShow = !(In.Lost & (s == 0 ? EyeLimb::LegR : EyeLimb::LegL));
+		if (Blade[s]->IsVisible() != bShow) { Blade[s]->SetVisibility(bShow, true); }
+		Blade[s]->SetRelativeRotation(FRotator(-FMath::Min(SmoothSpeed, 900.f) * 0.045f - FootKick * (s ? 0.f : -120.f) + FMath::Sin(Time * 1.4f + s * 1.3f) * 3.f, 0.f, (s == 0 ? -1.f : 1.f) * 2.5f));
+	}
+	static const FVector At[3] = { FVector(14.f, -58.f, 44.f), FVector(14.f, 60.f, 58.f), FVector(14.f, 52.f, -8.f) };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (!Mask[i]) { continue; }
+		const float T = Time * (0.9f + 0.17f * i) + i * 2.f;
+		Mask[i]->SetRelativeLocation(At[i] + FVector(FMath::Sin(T * 0.7f) * 6.f + Kick * 14.f, FMath::Cos(T * 0.8f) * 5.f, FMath::Sin(T) * 7.f));
+		Mask[i]->SetRelativeRotation(FRotator(SmoothPitch * 0.4f, -At[i].Y * 0.4f + FMath::Sin(T * 0.6f) * 9.f, FMath::Sin(T * 0.9f) * 8.f));
+		if (Mask[i]->IsVisible() == (In.OwnEye > 0.f)) { Mask[i]->SetVisibility(In.OwnEye <= 0.f, true); }
+	}
+}

@@ -1,5 +1,8 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyePad.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/SLeafWidget.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeMates.h"
@@ -323,7 +326,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 					int32 Pw[4];
 					GetStartPowers(Pw);
 					Rec->SetPlain(true);
-					Rec->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
+					Rec->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) + 1, FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
 					Stage->SetRecruit(GetSetting(TEXT("Faction"), 0), Rec->GetLookKey());
 					Rec->SetActorLocation(Stage->GetRecruitSpot());
 				}
@@ -368,7 +371,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 			int32 Pw[4];
 			GetStartPowers(Pw);
 			CP->SetPlain(false);
-			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Visor"), 2), 0, EyeVisors::Num - 1), FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
+			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) + 1, FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
 			const FVector F = CP->GetFocus();
 			const float Distance = bPortrait ? 465.f + 15.f*FMath::Sin(MenuOrbit*0.05f) : 540.f;
 			const FVector CamPos = F + FVector(Distance, 0.f, bPortrait ? 18.f : 45.f);
@@ -1043,11 +1046,11 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		static int32 Old[5] = { 0, 0, 0, 2, 0 };
 		static TMap<FString, int32> Seen;
 		LT += Dt;
-		auto Zero = []() { SetSetting(TEXT("Style"), 0); SetSetting(TEXT("Outfit"), 0); SetSetting(TEXT("Mark"), 0); SetSetting(TEXT("Visor"), 0); };
+		auto Zero = []() { SetSetting(TEXT("Style"), 0); SetSetting(TEXT("Outfit"), 0); SetSetting(TEXT("Mark"), 0); SetSetting(TEXT("Kind"), 0); };
 		auto SetFac = [this](int32 F) { if (UEyeSessions* Se = Sessions()) { Se->SetFaction(F); } };
 		if (St == 0 && LT > 10.f)
 		{
-			Old[0] = GetSetting(TEXT("Style"), 0); Old[1] = GetSetting(TEXT("Outfit"), 0); Old[2] = GetSetting(TEXT("Mark"), 0); Old[3] = GetSetting(TEXT("Visor"), 2); Old[4] = GetSetting(TEXT("Faction"), 0);
+			Old[0] = GetSetting(TEXT("Style"), 0); Old[1] = GetSetting(TEXT("Outfit"), 0); Old[2] = GetSetting(TEXT("Mark"), 0); Old[3] = GetSetting(TEXT("Kind"), 0); Old[4] = GetSetting(TEXT("Faction"), 0);
 			ShowPage(EPage::Look); SetFac(0); Zero(); St = 1; LT = 0.f;
 		}
 		else if (St == 1 && LT > 1.f)
@@ -1092,7 +1095,7 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		else if (St == 3)
 		{
 			St = 4;
-			SetSetting(TEXT("Style"), Old[0]); SetSetting(TEXT("Outfit"), Old[1]); SetSetting(TEXT("Mark"), Old[2]); SetSetting(TEXT("Visor"), Old[3]); SetFac(Old[4]);
+			SetSetting(TEXT("Style"), Old[0]); SetSetting(TEXT("Outfit"), Old[1]); SetSetting(TEXT("Mark"), Old[2]); SetSetting(TEXT("Kind"), Old[3]); SetFac(Old[4]);
 			UE_LOG(LogTemp, Display, TEXT("EyeLookTest: fine, scelte rimesse com'erano"));
 			FGenericPlatformMisc::RequestExit(false);
 		}
@@ -1141,6 +1144,17 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 	{
 		RebuildFound();
 	}
+}
+
+FReply SEyeMenu::OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Key)
+{
+	if (PadPick >= 0)
+	{
+		const int32 B = EyePad::BtnOf(Key.GetKey());
+		if (B >= 0) { EyePad::SwapButtons((EyePad::ECtx)(PadPick / 100), PadPick % 100, B); }
+		if (B >= 0 || Key.GetKey() == EKeys::Escape) { PadPick = -1; ShowPage(EPage::Controls); return FReply::Handled(); }
+	}
+	return SCompoundWidget::OnPreviewKeyDown(Geometry, Key);
 }
 
 FReply SEyeMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Key)
@@ -1380,14 +1394,14 @@ int32 SEyeMenu::LookCount(int32 Row)
 	// le decorazioni: solo quelle dei gradi gia' presi (la prova le guarda tutte)
 	static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("EyeLookTest"));
 	if (Row == L_Deco && !bAll) { return EyeFrontline::Rank() + 1; }
-	return P >= 0 ? FEyeStyle::Count(P) : (Row == L_Dress ? EyeOutfits::Num : (Row == L_Mark ? EyeMarks::Num : EyeVisors::Num));
+	return P >= 0 ? FEyeStyle::Count(P) : (Row == L_Dress ? EyeOutfits::Num : (Row == L_Mark ? EyeMarks::Num : 3));   // L_Visor: le tre classi della fazione (il visore non c'e' piu')
 }
 
 int32 SEyeMenu::LookGet(int32 Row)
 {
 	const int32 P = StylePart(Row);
 	if (P >= 0) { return FMath::Min<int32>(FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[P], LookCount(Row) - 1); }
-	const int32 V = Row == L_Dress ? GetSetting(TEXT("Outfit"), 0) : (Row == L_Mark ? GetSetting(TEXT("Mark"), 0) : GetSetting(TEXT("Visor"), 2));
+	const int32 V = Row == L_Dress ? GetSetting(TEXT("Outfit"), 0) : (Row == L_Mark ? GetSetting(TEXT("Mark"), 0) : GetSetting(TEXT("Kind"), 0));
 	return FMath::Clamp(V, 0, LookCount(Row) - 1);
 }
 
@@ -1400,20 +1414,20 @@ void SEyeMenu::LookSet(int32 Row, int32 Value)
 		S.V[P] = (uint8)V;
 		SetSetting(TEXT("Style"), (int32)S.Pack());
 	}
-	else { SetSetting(Row == L_Dress ? TEXT("Outfit") : (Row == L_Mark ? TEXT("Mark") : TEXT("Visor")), V); }
+	else { SetSetting(Row == L_Dress ? TEXT("Outfit") : (Row == L_Mark ? TEXT("Mark") : TEXT("Kind")), V); }
 }
 
 const TCHAR* SEyeMenu::LookTitle(int32 Row)
 {
 	const int32 P = StylePart(Row);
-	return P >= 0 ? FEyeStyle::Title(P) : (Row == L_Dress ? TEXT("VESTITO") : (Row == L_Mark ? TEXT("SEGNO DELLA FAZIONE") : TEXT("VISORE DA PILOTA")));
+	return P >= 0 ? FEyeStyle::Title(P) : (Row == L_Dress ? TEXT("VESTITO") : (Row == L_Mark ? TEXT("SEGNO DELLA FAZIONE") : TEXT("CLASSE")));
 }
 
 const TCHAR* SEyeMenu::LookName(int32 Row)
 {
 	const int32 P = StylePart(Row), V = LookGet(Row), Fac = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, (int32)EyeFaction::Count - 1);
 	if (P >= 0) { return FEyeStyle::Name(P, V, Fac); }
-	return Row == L_Dress ? EyeOutfits::Get(V).Name : (Row == L_Mark ? EyeMarks::Name(Fac, V) : EyeVisors::Get(V).Name);
+	return Row == L_Dress ? EyeOutfits::Get(V).Name : (Row == L_Mark ? EyeMarks::Name(Fac, V) : FEyeAvatar::KindName(Fac, V + 1));
 }
 
 void SEyeMenu::ApplyLookInGame()
@@ -1448,7 +1462,7 @@ void SEyeMenu::AddLook()
 		SetSetting(TEXT("Style"), (int32)Rnd.Pack());
 		SetSetting(TEXT("Outfit"), FMath::RandRange(0, EyeOutfits::Num - 1));
 		SetSetting(TEXT("Mark"), FMath::RandRange(0, EyeMarks::Num - 1));
-		SetSetting(TEXT("Visor"), FMath::RandRange(1, EyeVisors::Num - 1));   // mai senza: serve per guidare
+		SetSetting(TEXT("Kind"), FMath::RandRange(0, 2));
 		ApplyLookInGame();
 	}, 110.f)];
 	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkZero", "TOGLI TUTTO"), [this]()
@@ -1459,12 +1473,13 @@ void SEyeMenu::AddLook()
 	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkSpin", "GIRA"), [this]() { SetPreviewSpin(Owner.IsValid() ? Owner->GetWorld() : nullptr, 60.f); }, 100.f)];
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Top];
 
-	for (int32 k = 0; k <= L_ColorA; ++k)
+	// (Claude di Simo) per prima la classe; teste, spalle, vestiti e segni erano fatti per i corpi vecchi: le classi hanno il loro modello
+	static const int32 Rows[] = { L_Visor, L_Build, L_Pattern, L_Finish };
+	for (const int32 R : Rows)
 	{
-		const int32 R = k == L_ColorA ? (int32)L_Deco : k;
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
 		[
-			SNew(SHorizontalBox).Visibility_Lambda([R]() { return R == L_Visor ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })   // il casco vecchio non c'e' piu'
+			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(200.f)[SNew(STextBlock).Text(FText::FromString(LookTitle(R))).Font(Font(13)).ColorAndOpacity(Dim)]]
 			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkPrev", "<"), [this, R]() { LookSet(R, LookGet(R) - 1); ApplyLookInGame(); }, 34.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -1526,11 +1541,41 @@ void SEyeMenu::AddLook()
 	];
 }
 
+// (Claude di Simo) il disegno del controller nella scheda CONTROLLER
+namespace
+{
+	class SPadDrawing : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SPadDrawing) {}
+		SLATE_END_ARGS()
+		void Construct(const FArguments&) {}
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(420.f, 220.f); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+		{
+			const FLinearColor Edge(0.38f, 1.f, 0.91f), Soft(0.55f, 0.62f, 0.62f);
+			auto Line = [&](const TArray<FVector2D>& P, const FLinearColor& C, float W) { FSlateDrawElement::MakeLines(Out, Layer, G.ToPaintGeometry(), P, ESlateDrawEffect::None, C, true, W); };
+			auto Ring = [&](float X, float Y, float R, const FLinearColor& C) { TArray<FVector2D> P; for (int32 i = 0; i <= 24; ++i) { const float A = i * 2.f * PI / 24.f; P.Add(FVector2D(X + R * FMath::Cos(A), Y + R * FMath::Sin(A))); } Line(P, C, 2.f); };
+			auto Txt = [&](const TCHAR* S, float X, float Y) { FSlateDrawElement::MakeText(Out, Layer + 1, G.ToPaintGeometry(FVector2D(80.f, 20.f), FSlateLayoutTransform(FVector2D(X, Y))), FString(S), FCoreStyle::GetDefaultFontStyle("Bold", 10), ESlateDrawEffect::None, FLinearColor::White); };
+			Line({ { 120, 45 }, { 300, 45 }, { 345, 60 }, { 385, 150 }, { 385, 190 }, { 365, 205 }, { 340, 195 }, { 290, 150 }, { 130, 150 }, { 80, 195 }, { 55, 205 }, { 35, 190 }, { 35, 150 }, { 75, 60 }, { 120, 45 } }, Edge, 2.5f);
+			Line({ { 85, 40 }, { 92, 28 }, { 150, 28 }, { 155, 40 } }, Edge, 2.f); Line({ { 265, 40 }, { 270, 28 }, { 328, 28 }, { 335, 40 } }, Edge, 2.f);
+			Line({ { 100, 22 }, { 104, 6 }, { 138, 6 }, { 142, 22 } }, Edge, 2.f); Line({ { 278, 22 }, { 282, 6 }, { 316, 6 }, { 320, 22 } }, Edge, 2.f);
+			Ring(120, 85, 20, Edge); Ring(255, 125, 20, Edge); Ring(180, 85, 6, Soft); Ring(240, 85, 6, Soft);
+			Ring(310, 105, 10, Edge); Ring(332, 85, 10, Edge); Ring(288, 85, 10, Edge); Ring(310, 65, 10, Edge);
+			Line({ { 158, 108 }, { 172, 108 }, { 172, 118 }, { 182, 118 }, { 182, 130 }, { 172, 130 }, { 172, 140 }, { 158, 140 }, { 158, 130 }, { 148, 130 }, { 148, 118 }, { 158, 118 }, { 158, 108 } }, Edge, 2.f);
+			Txt(TEXT("LT"), 113, 6); Txt(TEXT("RT"), 291, 6); Txt(TEXT("LB"), 113, 27); Txt(TEXT("RB"), 291, 27);
+			Txt(TEXT("A"), 305.5f, 97); Txt(TEXT("B"), 328, 77); Txt(TEXT("X"), 284, 77); Txt(TEXT("Y"), 306, 57);
+			Txt(TEXT("VIEW"), 164, 62); Txt(TEXT("START"), 222, 62);
+			return Layer + 1;
+		}
+	};
+}
+
 void SEyeMenu::AddControls()
 {
 	// I COMANDI: a schede, ogni tasto disegnato come un tasto vero; l'ultima scheda sono le impostazioni di volo
 	struct FKeyRow { const TCHAR* Key; const TCHAR* Desc; };
-	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("VEICOLI"), TEXT("SPAZIO"), TEXT("HANGAR E ABBORDAGGI"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI") };
+	static const TCHAR* Tabs[] = { TEXT("A PIEDI"), TEXT("COMBATTIMENTO"), TEXT("POTERI"), TEXT("SULLA NAVE"), TEXT("GUIDA"), TEXT("VEICOLI"), TEXT("SPAZIO"), TEXT("HANGAR E ABBORDAGGI"), TEXT("EDITOR"), TEXT("COSA SUCCEDE SE..."), TEXT("GUERRA"), TEXT("IMPOSTAZIONI"), TEXT("CONTROLLER") };
 	TabCount = static_cast<int32>(UE_ARRAY_COUNT(Tabs));
 	ControlsTab = FMath::Clamp(ControlsTab, 0, TabCount - 1);
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
@@ -1546,26 +1591,29 @@ void SEyeMenu::AddControls()
 		TEXT("La mano prende il posto dell'arma, cambia forma e colore col potere, e lo lancia col tasto destro."),
 		TEXT("Dall'hangar alla plancia, tutto su un piano. Avvicinati alle postazioni e premi F."),
 		TEXT("Si mira con la nave. Vale per la nave-casa e per la tua navetta."),
-		TEXT("Avvicinati e premi F per salire. In ogni veicolo V cambia fra prima e terza persona, e il gioco ricorda la scelta."),
+		TEXT("Tieni T a piedi: la RUOTA DEI VEICOLI chiama il mezzo che vuoi. F per salire. In ogni veicolo V cambia fra prima e terza persona, e il gioco ricorda la scelta."),
 		TEXT("Sopra i 2,5 km sei in orbita: il pianeta diventa una sfera e ci puoi volare intorno. Guarda lo SCANNER 3D in alto a destra."),
 		TEXT("La navetta nell'hangar, l'atterraggio sugli incrociatori e gli abbordaggi."),
 		TEXT("Si apre vicino alla nave posata (N). Metti blocchi, corazza, armi e propulsori dove vuoi."),
 		TEXT("Le regole del mondo, in breve: cosa succede nelle situazioni importanti."),
 		TEXT("La guerra fra le tre fazioni: citta', caserme con gli scudi, generali con le navi, gundam. Il tuo posto e' fra i soldati della tua fazione."),
 		TEXT("Come risponde la nave in volo. Le scelte restano salvate."),
+		TEXT("Scegli una delle tre configurazioni e regola tutto. Per spostare un comando clicca la sua riga e poi premi sul controller il pulsante con cui scambiarlo."),
 	};
 	static_assert(UE_ARRAY_COUNT(Intros) == UE_ARRAY_COUNT(Tabs), "una riga di spiegazione per scheda");
 	static const FKeyRow Foot[] = {
 		{ TEXT("W A S D"), TEXT("muoversi") }, { TEXT("SPAZIO"), TEXT("salto") }, { TEXT("SPAZIO in aria"), TEXT("la tua fazione: Seguaci jetpack e planata, Fedeli volo lento verso l'alto, Fnord vela di seta per planare lontano; i Fnord si arrampicano camminando contro un muro") }, { TEXT("SPAZIO due volte (Fnord)"), TEXT("diventi uno SCIAME: voli dove guardi, passi dai buchi, i proiettili fanno poco ma le esplosioni ti disperdono; attraversa i nemici per morderli. Due volte ancora e ti ricomponi") }, { TEXT("SPAZIO in acqua"), TEXT("tienilo premuto per nuotare verso l'alto") }, { TEXT("SHIFT"), TEXT("corsa") }, { TEXT("CTRL  /  C"), TEXT("accucciarsi (correndo: scivolata)") },
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
-		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo (jeep, auto, carro, gundam, cannoniera, colosso, navi)") },
+		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo, gundam, colosso e nave") },
 		{ TEXT("tieni ALT"), TEXT("ti guardi intorno senza girarti") }, { TEXT("tieni ALT GR"), TEXT("mostra in basso i tasti utili in quel momento, a piedi e in ogni veicolo") },
 		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, poteri, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("F6"), TEXT("MINIMAPPA 3D: normale, grande, spenta. Occhio = Seguaci, aureola = Fedeli, insetto = Fnord, teschio = uomini teschio, artigli = mostri; l'asta dice quanto stanno in alto o sottoterra") },
 		{ TEXT("nella mappa"), TEXT("trascina o A D W S = gira il globo,  rotella = zoom,  Q / E = gli altri pianeti,  clic = metti il puntino,  destro = toglilo") },
-		{ TEXT("B"), TEXT("costruisci: il clic piazza e l'arma non spara (tasto destro, 1-8 o B per riprenderla)") }, { TEXT("K  /  U"), TEXT("chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
+		{ TEXT("nella mappa (Conquista)"), TEXT("IL VIAGGIO DELLA TUA FAZIONE verso il pianeta scelto: INVIO da soli, BACKSPACE con la squadra (chi ti sta vicino parte con te). In discesa W A S D sceglie dove cadere") },
+		{ TEXT("I VIAGGI"), TEXT("Seguaci caccia e anello di salto, treno orbitale; Fedeli ali e aureola, cattedrale volante; Fnord uovo dall'alveare, verme stellare") },
+		{ TEXT("B"), TEXT("costruisci: il clic piazza e l'arma non spara (tasto destro, 1-8 o B per riprenderla)") }, { TEXT("K"), TEXT("nella campagna chiama la TUA nave: si teletrasporta sopra di te e atterra accanto") },
 		{ TEXT("tieni K 3 secondi"), TEXT("RICHIAMO: torni alla capitale della tua fazione") },
 		{ TEXT("N"), TEXT("editor della nave (vicino alla nave posata)") }, { TEXT("Z"), TEXT("MODALITA' FOTO: telecamera libera, filtri, sfondo sfocato; da soli il mondo si ferma") },
 		{ TEXT("nella MODALITA' FOTO"), TEXT("CLIC / INVIO scatta, ROTELLA zoom, Q / E inclina, F filtro, B sfondo, C nasconde te, H nasconde le scritte, R da capo, O apre la cartella") },
@@ -1573,10 +1621,18 @@ void SEyeMenu::AddControls()
 		{ TEXT("ESC"), TEXT("pausa (qui trovi sempre questi comandi)") },
 	};
 	static const FKeyRow Fight[] = {
-		{ TEXT("MOUSE SINISTRO"), TEXT("spara") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
-		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma") }, { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
+		{ TEXT("MOUSE SINISTRO"), TEXT("attacca: i SEGUACI sparano, i FEDELI lanciano magie dalle mani, gli FNORD sputano acido o usano le falci") }, { TEXT("MOUSE DESTRO"), TEXT("mira (il cecchino guarda nel mirino)") }, { TEXT("R"), TEXT("ricarica") },
+		{ TEXT("1 - 8  /  ROTELLA"), TEXT("cambia arma, magia o sputo") },
+		{ TEXT("tieni T"), TEXT("RUOTA DEI VEICOLI: chiama uno dei 7 mezzi della tua fazione (barche e sottomarini vicino all'acqua); uno alla volta, ogni 20 secondi") },
+		{ TEXT("FEDELI"), TEXT("la luce buca i muri (il 5 fino a 12 m) e colpisce chi c'e' dietro; il 4 sono le mani sacre") },
+		{ TEXT("FNORD"), TEXT("il 4 sono le falci; l'acido cade ad arco e lascia pozze che bruciano e mangiano i blocchi") },
+		 { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
 		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("la mano dei POTERI al posto dell'arma (scheda POTERI)") },
-		{ TEXT("P"), TEXT("abilita' della tua fazione") }, { TEXT("U"), TEXT("chiama / manda via il compagno di fazione") }, { TEXT("V"), TEXT("terza / prima persona") },
+		{ TEXT("P  /  tieni P"), TEXT("le due ABILITA' della tua classe: un tocco la prima, tenuto la seconda (la classe si sceglie nel personaggio)") },
+		{ TEXT("SEGUACI"), TEXT("robot: le armi sono nel braccio destro, 1-3 o ROTELLA girano il tamburo. Fonditore torretta e muro, Artigliere missile guidato e bombardamento, Falconiere falco e mezzo dal cielo") },
+		{ TEXT("CLASSI DEI FEDELI"), TEXT("Giudice lancia di luce e pioggia di spade (al terzo segno il nemico e' condannato), Arcangelo ali d'oro e aureola, Cantore coro e angeli famigli") },
+		{ TEXT("CLASSI DEGLI FNORD"), TEXT("Regina uovo di soldati e nido, Vedova mimetismo e scavo (il primo colpo di sorpresa e' letale), Parassita entra nei nemici e fa la muta") },
+		{ TEXT("U"), TEXT("chiama / manda via il compagno di fazione") }, { TEXT("V"), TEXT("terza / prima persona") },
 		{ TEXT("J"), TEXT("solo Fnord, IL FILO DI SETA: fino a 80 m, anche su nemici e veicoli; CTRL dondola, SPAZIO si stacca") },
 		{ TEXT("L'IMPATTO"), TEXT("ogni colpo spinge a modo suo: pompa, cecchino ed esplosioni scaraventano via, sulle lune ancora piu' lontano") },
 		{ TEXT("SEGNALINI"), TEXT("vedi solo quelli degli alleati della tua fazione") },
@@ -1585,7 +1641,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("Q (un tocco)"), TEXT("alzi la mano del potere al posto dell'arma; un altro tocco e torna l'arma") },
 		{ TEXT("tieni Q"), TEXT("RUOTA DEI POTERI: i 4 equipaggiati, muovi il mouse sul potere e lascia Q") },
 		{ TEXT("MOUSE DESTRO"), TEXT("LANCIA il potere (il SINISTRO riprende l'arma e spara)") },
-		{ TEXT("ROTELLA  /  T"), TEXT("con la mano alzata: il potere dopo") },
+		{ TEXT("ROTELLA  /  T (un tocco)"), TEXT("con la mano alzata: il potere dopo") },
 		{ TEXT("TASTIERINO 1 - 4"), TEXT("uno dei 4 POTERI EQUIPAGGIATI subito in mano (li scegli col Tab, scheda POTERI)") }, { TEXT("1 - 8  /  RUOTA ARMI"), TEXT("riprendi un'arma") },
 		{ TEXT("L'OCCHIO"), TEXT("vedi i vivi attraverso i muri") }, { TEXT("SALTO DI LUCE"), TEXT("ti lanci dove guardi") },
 		{ TEXT("FERMO TEMPO"), TEXT("i nemici rallentano, tu no") }, { TEXT("HACKING MENTALE"), TEXT("chi guardi combatte per te") },
@@ -1621,15 +1677,18 @@ void SEyeMenu::AddControls()
 		{ TEXT("P  /  L  /  V"), TEXT("pilota automatico  /  atterra  /  terza o prima persona") },
 	};
 	static const FKeyRow Ride[] = {
-		{ TEXT("F"), TEXT("sali  /  scendi. Se c'e' gia' chi guida sali come passeggero") }, { TEXT("V"), TEXT("prima  /  terza persona, in ogni veicolo e anche da passeggero") },
+		{ TEXT("tieni T"), TEXT("LA RUOTA: scegli uno dei 7 mezzi della tua fazione col mouse e lascia. Arriva accanto a te; quello di prima va via se e' vuoto. Un'altra chiamata dopo 20 secondi") },
+		{ TEXT("F"), TEXT("sali  /  scendi. Se c'e' gia' chi guida sali come passeggero. Ci sale solo chi e' della stessa fazione") }, { TEXT("V"), TEXT("prima  /  terza persona, in ogni veicolo e anche da passeggero") },
 		{ TEXT("LA SAGOMA"), TEXT("in basso a sinistra: che veicolo e', dove e' rotto (rosso), quanta corazza resta. L'arma che spara si accende") },
 		{ TEXT("LE ARMI"), TEXT("in basso a destra: il tasto di ognuna e la barra della ricarica") },
-		{ TEXT("JEEP  E  AUTO"), TEXT("W / S gas e freno, A / D sterza, SPAZIO freno a mano, SHIFT spinge") },
-		{ TEXT("CARRO ARMATO"), TEXT("W / S avanti e indietro, A / D gira, il MOUSE muove la torretta, CLIC cannone. Con un amico a bordo il cannone e' suo") },
+		{ TEXT("VELOCE"), TEXT("LA MOLA, LA LAPIDE, LA BLATTA: W / S gas e freno, A / D sterza, SPAZIO freno a mano, SHIFT spinge, CLIC spara; un amico siede dietro") },
+		{ TEXT("CORAZZATO"), TEXT("IL TRENO TALPA, L'ALTARE IN CAMMINO, IL MILLEPIEDI: W / S avanti e indietro, A / D gira, il MOUSE mira, CLIC il cannone. Con un amico a bordo il cannone e' suo") },
 		{ TEXT("GUNDAM"), TEXT("W / S cammina, A / D gira, tieni CLIC cannone del braccio, SPAZIO salto a reazione") },
-		{ TEXT("CANNONIERA"), TEXT("SPAZIO / CTRL su e giu', W / S vola, A / D gira, SHIFT spinge, CLIC mitragliera, DESTRO razzi. Si scende a terra") },
-		{ TEXT("BARCA"), TEXT("sul mare di ABISSO: W / S e A / D, SHIFT spinge, SPAZIO frena, CLIC mitragliera, DESTRO bombe di profondita' da poppa. Tre amici sparano con le loro armi") },
-		{ TEXT("SOTTOMARINO"), TEXT("SPAZIO sale, CTRL scende, W / S e A / D, CLIC siluri, DESTRO siluro che insegue. Dentro si respira. Con un amico a bordo i siluri sono suoi") },
+		{ TEXT("ASSALTO AEREO"), TEXT("IL TRITACARNE, IL TRONO ALATO, LA LIBELLULA: SPAZIO / CTRL su e giu', W / S vola, A / D gira, SHIFT spinge, CLIC prima arma, DESTRO seconda. Si scende a terra") },
+		{ TEXT("FORTEZZA VOLANTE"), TEXT("LA FONDERIA VOLANTE, LA BASILICA CELESTE, LA REGINA VOLANTE: come l'assalto aereo ma enorme; quattro posti, DESTRO lascia la salva") },
+		{ TEXT("BARCA"), TEXT("LO SQUALO SEGA, LA MANO, IL PATTINATORE: W / S e A / D, SHIFT spinge, SPAZIO frena, CLIC prima arma, DESTRO bombe di profondita' da poppa") },
+		{ TEXT("NAVE DA GUERRA"), TEXT("LA BALENIERA, L'ARCA DALLE CENTO MANI, IL GRANCHIO NIDO: come la barca, con quattro posti; CLIC prua, DESTRO la salva. Il Granchio cammina anche sulla spiaggia") },
+		{ TEXT("SOTTOMARINO"), TEXT("IL PALOMBARO, LA MANTA DI VETRATE, L'ABISSALE: SPAZIO sale, CTRL scende, W / S e A / D, CLIC siluri, DESTRO siluro che insegue. Con un amico a bordo i siluri sono suoi") },
 		{ TEXT("COLOSSO"), TEXT("F vicino ai piedi per salire in testa: W / S cammina, A / D gira, tieni CLIC l'arma") },
 		{ TEXT("INCROCIATORE"), TEXT("in plancia: W / S velocita', A / D rotta, SPAZIO / CTRL quota, CLIC bordata dove guardi. A terra diventa un carro armato immenso") },
 		{ TEXT("PASSEGGERO"), TEXT("CLIC: ti sporgi e spari con la tua arma (nel carro usi il cannone), F scendi") },
@@ -1647,7 +1706,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("ATMOSFERA"), TEXT("entrando nell'aria di un pianeta nuovo si sblocca la sua MAPPA 3D (M)") },
 	};
 	static const FKeyRow Mega[] = {
-		{ TEXT("U  /  K a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
+		{ TEXT("K a piedi"), TEXT("la TUA nave arriva e atterra; F vicino: al timone") },
 		{ TEXT("F in hangar"), TEXT("parti con la navetta dal portellone") },
 		{ TEXT("U in navetta"), TEXT("vicino alla nave-casa (150 m): rientra da sola nell'hangar") },
 		{ TEXT("F vicino a un incrociatore"), TEXT("atterri sulla sua pista: se e' amico visiti, se e' nemico lo ABBORDI") },
@@ -1687,7 +1746,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("GENERALI IA"), TEXT("60 per fazione, ognuno con la sua nave. In una battaglia ne arrivano al massimo 6, divisi fra le fazioni presenti") },
 		{ TEXT("NAVI DEI GENERALI"), TEXT("affondarne una manda il generale a casa a rifarsi la flotta; nello spazio li incontri in viaggio") },
 		{ TEXT("GUNDAM"), TEXT("ogni fazione ne ha uno di guardia alla capitale. F per salire (solo la tua fazione): i tasti sono nella scheda VEICOLI") },
-		{ TEXT("CANNONIERA"), TEXT("ogni fazione ne ha una. F per salire: i tasti sono nella scheda VEICOLI. Gli amici sparano dai portelloni") },
+		{ TEXT("VOLANTI DA GUERRA"), TEXT("ogni fazione ne ha di pronti alle basi. F per salire: i tasti sono nella scheda VEICOLI. Gli amici sparano dai portelloni") },
 		{ TEXT("BLOC MAIUSC"), TEXT("tieni premuto: la ruota degli ordini del generale (squadre, rinforzi, carri, bombardamenti, assalto). Attacco e bombardamenti: poi clic sinistro dove li vuoi. Il destro annulla. Assalto: scegli la citta' sulla mappa") },
 		{ TEXT("M  >  GUERRA GALATTICA"), TEXT("il tabellone della guerra: ogni 3 minuti arrivano armate da mettere, alzi mura e attacchi una citta' accanto") },
 		{ TEXT("CAMBIA FAZIONE"), TEXT("dal menu di pausa, quando vuoi: riparti da recluta (zaino e grado da zero), la guerra va avanti") },
@@ -1792,6 +1851,45 @@ void SEyeMenu::AddControls()
 	case 8: Rows(Edit, UE_ARRAY_COUNT(Edit)); break;
 	case 9: Rows(What, UE_ARRAY_COUNT(What)); break;
 	case 10: Rows(War, UE_ARRAY_COUNT(War)); break;
+	case 12:
+	{
+		for (int32 o = 0; o < EyePad::OptNum; ++o)
+		{
+			const EyePad::EOpt O = (EyePad::EOpt)o;
+			Setting(EyePad::OptName(O), EyePad::OptValue(O), o == 0 ? FString(EyePad::LayoutDesc(EyePad::Get(O))) : FString(),
+				[O]() { EyePad::Step(O, -1); }, [O]() { EyePad::Step(O, 1); });
+		}
+		List->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 8)[SNew(SPadDrawing)];
+		static const TCHAR* Heads[] = { TEXT("A PIEDI"), TEXT("ALLA GUIDA (TERRA E BARCHE)"), TEXT("IN ARIA E SOTT'ACQUA (VOLANTI, SOTTOMARINI, GUNDAM)"), TEXT("AL TIMONE DELLA NAVE") };
+		for (int32 c = 0; c <= EyePad::Fly; ++c)
+		{
+			List->AddSlot().AutoHeight().Padding(0, 12, 0, 4)[SNew(STextBlock).Text(FText::FromString(Heads[c])).Font(Font(15)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))];
+			for (int32 b = 0; b < EyePad::Num; ++b)
+			{
+				const FString W = EyePad::What((EyePad::ECtx)c, b);
+				if (W.IsEmpty()) { continue; }
+				const int32 Id = c * 100 + b;
+				List->AddSlot().AutoHeight().Padding(0, 2)
+				[
+					SNew(SButton).ButtonColorAndOpacity(PadPick == Id ? FLinearColor(0.02f, 0.28f, 0.30f, 1.f) : FLinearColor(0.02f, 0.05f, 0.08f, 0.95f)).ContentPadding(FMargin(8.f, 4.f))
+					.OnClicked_Lambda([this, Id]() { PadPick = PadPick == Id ? -1 : Id; ShowPage(EPage::Controls); return FReply::Handled(); })
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(210.f)[SNew(STextBlock).Text(FText::FromString(EyePad::BtnName(b))).Font(Font(13)).ColorAndOpacity(FLinearColor(0.38f, 1.f, 0.91f))]]
+						+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(PadPick == Id ? FString(TEXT("PREMI IL PULSANTE CON CUI SCAMBIARLO  (ESC annulla)")) : W)).Font(Font(13, false)).ColorAndOpacity(Ink)]
+					]
+				];
+			}
+		}
+		static const FKeyRow PadRest[] = {
+			{ TEXT("LEVETTA SINISTRA"), TEXT("cammina, sterza; in volo spinta e virata. Poca corsa = piano") }, { TEXT("LEVETTA DESTRA"), TEXT("guarda e mira") },
+			{ TEXT("NELLE RUOTE"), TEXT("tieni il pulsante della ruota, punta una levetta sullo spicchio e lascia") },
+			{ TEXT("NEI MENU DEL GIOCO"), TEXT("la levetta muove il puntatore, A sceglie, B chiude, LB / RB cambiano scheda, la croce scorre") },
+			{ TEXT("START"), TEXT("pausa") }, { TEXT("SOLO DA TASTIERA"), TEXT("costruire (B), telefono (O), editor della nave (N), modalita' foto (Z), ordini del generale (BLOC MAIUSC)") } };
+		Rows(PadRest, UE_ARRAY_COUNT(PadRest));
+		List->AddSlot().AutoHeight().Padding(0, 10)[Button(LOCTEXT("PadReset", "RIMETTI I PULSANTI ORIGINALI"), [this]() { EyePad::ResetButtons(); PadPick = -1; ShowPage(EPage::Controls); }, false)];
+		break;
+	}
 	default:
 	{
 		const EyeFlight::FSettings& FS = EyeFlight::Get();
@@ -1883,6 +1981,7 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 void SEyeMenu::AddOptions()
 {
 	LoadOpts();
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Button(LOCTEXT("OPad", "CONTROLLER: CONFIGURAZIONI E PULSANTI"), [this]() { ControlsTab = 12; ShowPage(EPage::Controls); }, false)];
 	// una riga: il nome, < il valore >
 	auto Row = [this](const FText& Name, TFunction<FString()> Value, TFunction<void(int32)> Step)
 	{

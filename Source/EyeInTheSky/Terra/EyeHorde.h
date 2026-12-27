@@ -120,6 +120,8 @@ public:
 	static void HitUnit(const UObject* Ctx, int32 Id, float Damage, const FVector& Point, AActor* By);
 	/** Un'esplosione: i soldati della folla attorno prendono danno (chiamata da AEyeVoxelWorld::Detonate). */
 	static void Blast(const UObject* Ctx, const FVector& Center, float Radius, float Damage, AActor* By);
+	/** (Claude di Simo) le pozze d'acido non bruciano questa parte (-1: tutti). */
+	static inline int32 SpareSide = -1;
 	/** Sul server: applica (anche quelli arrivati dalla rete). */
 	void NetHit(int32 Id, float Damage, const FVector& Point) { ServerHit(Id, Damage * HitMul(Id), Point, false, 0.f); }
 	void ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius);
@@ -379,8 +381,9 @@ private:
 	{
 		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
 		// (Claude di Simo) i corpi nuovi: [0] interi, [1] col guscio saltato
+		int32 CI[3][2][10], CF[3][2][5], CQ[3][2][4], CLeg[3];   // le nove classi (Tools/folla_classi_blender.py): [classe][intero, rotto]
 		int32 I[2][7], IArm[2][4], Coat[2], Pod[2], S[2][5], Soul = -1, W[2][4], WLeg[2];
-		int32 Tank[3][3];   // (Claude di Manu) scafo, torretta, cannone
+		int32 Tank[3][6];   // i pezzi del mezzo corazzato di ogni fazione
 		bool bTanks = false;
 		bool bInit = false;
 	} BI;

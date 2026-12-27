@@ -261,7 +261,7 @@ public:
 	bool IsNetCopy() const { return bNetCopy; }
 
 private:
-	USceneComponent* MakeFighter(int32 Side, int32 Variant);
+	USceneComponent* MakeFighter(int32 Side, EyeRobot::FSet& Craft);
 	USceneComponent* MakeCapital(FEyeCapital& C);
 	USceneComponent* MakeLander(FEyeLander& L);
 	void UpdateCapitals(float Dt, const FVector& Center, const FVector& PlayerPos);

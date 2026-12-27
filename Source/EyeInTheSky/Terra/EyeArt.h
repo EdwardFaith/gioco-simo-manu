@@ -71,7 +71,9 @@ namespace EyeArt
 	enum ESmall : uint8 { Heart, Bolt, Grenade, Medkit, Shield, Tooth, Pack };
 	const TCHAR* SmallPath(uint8 S);
 	const TCHAR* PowerPath(int32 Power);     // EyeItems::P_*
-	const TCHAR* GunPath(int32 Slot);        // EyeArsenal::S*
+	const TCHAR* GunPath(int32 Slot);
+	/** (Claude di Simo) gli attacchi di Fedeli (1) e Fnord (2), posto per posto. */
+	const TCHAR* RitePath(int32 F, int32 Slot);        // EyeArsenal::S*
 	const TCHAR* SkillPath(int32 F);         // l'abilita' della fazione (P)
 	const TCHAR* LogoPath(int32 F);
 

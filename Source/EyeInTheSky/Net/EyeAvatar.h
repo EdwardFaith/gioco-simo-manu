@@ -31,6 +31,8 @@ struct FEyeAvatarIn
 	float Vertical=0.f, WallYaw=0.f, Reach=35.f, TravelYaw=0.f;
 	bool bWall=false, bKick=false, bSlide=false;
 	int32 Gun = 1;
+	uint8 ArmPick = 0;     // (Claude di Simo) i robot dei Seguaci: quale delle tre armi del braccio e' in cima
+	bool bNoGun = false;   // (Claude di Simo) Fnord e Fedeli: niente armi in mano
 	/** EyePoseFlags */
 	uint8 Flags = 0;
 	/** EyeLimb */
@@ -67,6 +69,10 @@ public:
 	/** Toglie il corpo (per rifarlo con un'altra fazione). */
 	void Destroy();
 	int32 GetFaction() const { return Faction; }
+	/** (Claude di Simo) LE NOVE CLASSI (Net/EyeAvatarClass.cpp): 1..3; 0 = il corpo di prima, quello dei civili. Viaggia nel posto del vecchio visore. */
+	int32 GetKind() const { return Kind; }
+	static const TCHAR* KindName(int32 F, int32 K);
+	static bool HasKind(int32 F, int32 K);
 	/** Da terra al punto che AEyeVehicle::RiderSeat mette sul sedile. */
 	static float SeatLift(int32 F) { return F == 1 ? 118.f : (F == 2 ? 78.f : 87.f); }
 	bool IsBuilt() const { return Root != nullptr; }
@@ -115,6 +121,20 @@ private:
 	// (Claude di Manu) i corpi fatti in Blender (/Game/Modelli): il soldato rosso vero e il Fedele ad anelli d'occhi
 	UStaticMeshComponent* Model(USceneComponent* Parent, const TCHAR* Name, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void BuildRedBody();
+	void BuildSoul();
+	void BuildKind();
+	void BuildRobot(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
+	void BuildAngel(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
+	void BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
+	void TurnDrum(float Dt, int32 Pick);
+	void TickKind(float Dt, const FEyeAvatarIn& In);
+	int32 Kind = 0, ArmPick = 0;
+	float CoreZ = 118.f, DrumYaw = 0.f, ArmOut[3] = { 0.f, 0.f, 0.f };
+	USceneComponent* Drum = nullptr;
+	USceneComponent* ArmSlot[3] = { nullptr, nullptr, nullptr };
+	USceneComponent* Blade[2] = { nullptr, nullptr };
+	USceneComponent* Mask[3] = { nullptr, nullptr, nullptr };
+	static const FVector PalmAt;   // il palmo della mano destra della statua, dalla spalla
 	void BuildRings();
 	void BuildSpiderBody();   // (Claude di Manu) il Fnord coi modelli: ragno con sei zampe
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */

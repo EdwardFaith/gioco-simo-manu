@@ -7,6 +7,7 @@
 //  - e' solida: palazzi, terreno, giganti e incrociatori la fermano (e a tutta velocita' la rompono).
 // Rete, posti e vita sono quelli degli altri veicoli (Terra/EyeVehicle.cpp).
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -350,8 +351,8 @@ void AEyeVehicle::DriveGunship(float Dt)
 	if (P && PC && !P->IsInMenu())
 	{
 		auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
-		Thr = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
-		St = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		Thr = EyePad::Axis(PC, EKeys::W, EKeys::S);
+		St = EyePad::Axis(PC, EKeys::D, EKeys::A);
 		Up = (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f);
 		bBoost = Down(EKeys::LeftShift);
 		if (PC->WasInputKeyJustPressed(EKeys::V)) { ToggleView(P); }

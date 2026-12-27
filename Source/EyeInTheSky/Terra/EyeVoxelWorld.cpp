@@ -1923,7 +1923,9 @@ void AEyeVoxelWorld::UpdateFalling(float Dt)
 		const FVector C = Sum / FMath::Max(1, F.Cells.Num());
 		if (FX)
 		{
-			FX->Smoke(C, FMath::Clamp(F.Cells.Num() / 30, 6, 30), 160.f, FLinearColor(0.2f, 0.19f, 0.17f), 6.f, 120.f);
+			// (Claude di Simo) pochi blocchi = poca polvere: prima un muretto bucato copriva tutto di fumo nero
+			if (F.Cells.Num() < 40) { FX->Smoke(C, 1 + F.Cells.Num() / 14, 55.f, FLinearColor(0.4f, 0.38f, 0.34f), 1.4f, 50.f); }
+			else { FX->Smoke(C, FMath::Clamp(F.Cells.Num() / 30, 6, 30), 160.f, FLinearColor(0.2f, 0.19f, 0.17f), 6.f, 120.f); }
 		}
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this))
 		{

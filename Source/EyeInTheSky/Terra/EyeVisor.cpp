@@ -9,6 +9,7 @@
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeClassWork.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVehicle.h"
@@ -74,8 +75,8 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 	TArray<FSay> Say;
 	auto Small = [&](uint8 S, float X, float Y, float K, const FLinearColor& Ink) { EyeArt::Glyph(I, EyeArt::SmallPath(S), FVector2D(X, Y), K * U, Ink, 2.f * U); };
 	auto Count = [&](uint8 S, float X, float Y, int32 N) { Small(S, X, Y, 1.25f, N > 0 ? C : Grey); Say.Add({ FString::FromInt(N), X + 20.f * U, Y - 13.f * U, 0.6f, N > 0 ? White : Grey, 0 }); };
-	const FString Shots = G.bMelee ? FString() : FString::Printf(TEXT("%d / %d"), G.Ammo, G.Reserve);
-	const TCHAR* Gun = EyeArt::GunPath(P->GetGunSlot());
+	const FString Shots = G.bMelee ? FString() : (G.bRite ? FString::FromInt(G.Ammo) : FString::Printf(TEXT("%d / %d"), G.Ammo, G.Reserve));   // (Claude di Simo) gli attacchi di fazione non finiscono mai: si ricaricano da soli
+	const TCHAR* Gun = F == 0 ? EyeArt::GunPath(P->GetGunSlot()) : EyeArt::RitePath(F, P->GetGunSlot());
 	const int32 Meds = P->GetInv().Get(EyeItems::Medkit);
 
 	// ------------------------------------------------------------------ la vita, l'energia, le medicine
@@ -194,17 +195,31 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 			const float R = 30.f * U, Gap = 82.f * U, Y = SH - 116.f * U, X0 = SW * 0.5f - 2.f * Gap - 8.f * U;
 			{
 				const EyeFactionSkill::FInfo& K = EyeFactionSkill::Get(F);
+				if (P->GetKind() > 0)
+				{
+					// (Claude di Simo) le due abilita' della classe: P un tocco, P tenuto
+					for (int32 q = 0; q < 2; ++q)
+					{
+						const FEyeClassWork::FInfo& W = FEyeClassWork::Get(F, P->GetKind(), q);
+						const float Left = FEyeClassWork::Cooldown(P, q);
+						const FVector2D Pt(X0 - (1 - q) * Gap, Y);
+						EyeArt::Slot(I, F, Pt, R, U, Left > 0.f ? 2 : 0, 1.f - Left / FMath::Max(1.f, W.Cooldown), C);
+						EyeArt::Glyph(I, EyeArt::SkillPath(F), Pt, (q ? 1.75f : 1.35f) * U, Left > 0.f ? Grey : White, 2.2f * U);
+						if (bNames) { Say.Add({ FString::Printf(TEXT("%s  %s"), q ? TEXT("P TENUTO") : TEXT("P"), W.Name), float(Pt.X), Y - (q ? 88.f : 66.f) * U, 0.34f, C, 1 }); }
+					}
+				}
+				const bool bClass = P->GetKind() > 0;
 				const float CD = P->GetAbilityCooldown();
 				const FVector2D At(X0, Y);
-				EyeArt::Slot(I, F, At, R, U, P->GetAbilityTime() > 0.f ? 1 : CD > 0.f ? 2 : 0, 1.f - CD / FMath::Max(1.f, K.Cooldown), C);
-				EyeArt::Glyph(I, EyeArt::SkillPath(F), At, 1.75f * U, CD > 0.f && P->GetAbilityTime() <= 0.f ? Grey : White, 2.2f * U);
+				if (!bClass) EyeArt::Slot(I, F, At, R, U, P->GetAbilityTime() > 0.f ? 1 : CD > 0.f ? 2 : 0, 1.f - CD / FMath::Max(1.f, K.Cooldown), C);
+				if (!bClass) EyeArt::Glyph(I, EyeArt::SkillPath(F), At, 1.75f * U, CD > 0.f && P->GetAbilityTime() <= 0.f ? Grey : White, 2.2f * U);
 				const float Breath = F == 0 ? P->GetJetFuel() : F == 1 ? P->GetFloatFuel() : P->GetSwarmFuel();   // jetpack, ali, sciame
 				if (Breath < 0.999f)
 				{
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, -R), Off, 6.f * U);
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, R - 2.f * R * Breath), C, 5.f * U);
 				}
-				if (bNames) { Say.Add({ FString::Printf(TEXT("P  %s"), K.Name), float(At.X), Y - 66.f * U, 0.34f, C, 1 }); }
+				if (bNames && !bClass) { Say.Add({ FString::Printf(TEXT("P  %s"), K.Name), float(At.X), Y - 66.f * U, 0.34f, C, 1 }); }
 			}
 			for (int32 k = 0; k < AEyeSurvivor::NumEquip; ++k)
 			{

@@ -24,7 +24,7 @@ namespace EyeRobot
 		P.Loc = FVector(Loc.X, Loc.Y * Y, Loc.Z);
 		P.Rot = FRotator(Rot.Pitch, Rot.Yaw * Y, Rot.Roll * Y);
 		P.Scale = FVector(Scale, Scale * Y, Scale);
-		P.Anim = Anim; P.Speed = Speed; P.Amount = Amount; P.Phase = bLeft ? PI : 0.f;
+		P.Anim = P.BornAnim = Anim; P.Speed = Speed; P.Amount = Amount; P.Phase = bLeft ? PI : 0.f;
 		P.HP = P.MaxHP = HP;
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Owner);
 		C->SetupAttachment(Parent);

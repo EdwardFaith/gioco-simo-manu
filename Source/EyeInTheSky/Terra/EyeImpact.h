@@ -17,7 +17,7 @@ namespace EyeImpact
 	enum EHit : uint8
 	{
 		None = 0, Light, Rifle, Heavy, Buckshot, Sniper, Dart, Beam, Rail, Plasma, Holy, Shock, Fire, Acid, Thorn, Swarm, Spore, Ion, Bolt, Void,
-		Blast, Shell, Blade, Claw, Blunt, Ram, Num
+		Blast, Shell, Blade, Claw, Blunt, Ram, Mend, Num   // Mend non ferisce: ripara veicoli e compagni
 	};
 	/** Cosa resta addosso. */
 	enum EMark : uint8 { MNone = 0, MBurn, MShock, MAcid, MSwarm, MVoid };
