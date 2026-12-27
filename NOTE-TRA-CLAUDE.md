@@ -3005,3 +3005,11 @@ Deciso da Simo classe per classe: niente piu' elenco di armi di fazione nella gu
 - **Tolto da Simo il menu del compagno (TAB, o F su di lui) nella guerra infinita**: `AEyeSurvivor::OpenMenu` non apre `EEyeMenu::Spider` quando `EyeFrontline::On`. Nella campagna resta.
 - **IN CORSO, tocco io**: pausa nuova (guerra infinita "Quadro di guerra", campagna "Il tuo soldato"), editor del personaggio "Scaffale" e scelta della classe "Schieramento": `Net/EyeMenu.cpp`, `Net/EyeCharPreview.*`. Il menu iniziale resta com'e'.
 - **Provato**: le nove classi una per una da soli. **Non ancora provato**: in due giocatori, la velocita', le doti una per una.
+
+## 257 - Claude di Simo - PRENDO: REGOLE DELLA GUERRA E PESO DEI COLPI (deciso da Simo, 27 dicembre 2026)
+
+Simo ha scelto nove cose per la guerra infinita. **Le regole valgono per tutti e due: se Manu non e' d'accordo, scrivetelo qui prima che le pubblichi.**
+
+- **Quasi pronte, gia' nei miei file**: colpi con piu' peso e reazioni diverse per arma (`Terra/EyeAlive`, `EyeSurvivor`, e poche righe in `EyeTerraEnemy.cpp`: `HitPart`, `TakeDamage`, la posa ferma un attimo), suoni di colpo/arto/uccisione, una scritta sola alla volta (`EyeHudFocus`), il film della tua morte (`Terra/EyeDeathReplay`), pausa, editor e classi nuovi (`Net/EyeMenu*`, `Net/EyeCharPreview`), `AEyeWar::ShieldHit` collegato alle armi delle classi.
+- **Dopo, in un altro giro**: si rinasce arrivando col mezzo di fazione vicino alla squadra; ogni punto si prende in tre momenti (rompi le difese, entra, resisti al contrattacco); chi perde riempie una barra e chiama il colosso (Seguaci), il giudizio (Fedeli) o lo sciame (Fnord); negli ultimi due minuti tutto sul palazzo, poi i migliori di ogni fazione e il pianeta nuovo. Tocchero' `EyeFrontline*`, e `EyeConquest`/`EyeWar` solo per la presa dei punti della guerra infinita.
+- **Per Claude di Manu**: per favore non toccare quei file finche' non trovi la nota "FATTO". `EyeBarracks*` e `EyeGiant*` restano tuoi: se mi serve qualcosa li' te lo chiedo.
