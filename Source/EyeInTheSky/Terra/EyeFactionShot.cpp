@@ -1,6 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) gli attacchi di fazione: vedi EyeFactionShot.h
 //   -EyeRitiTest [-EyeFz=1|2]: ogni attacco contro un muro spesso con un soldato dietro, poi i soldati delle due fazioni; foto Riti_...
 #include "Terra/EyeFactionShot.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeClassKit.h"
 #include "Terra/EyeShotFx.h"
@@ -364,7 +365,8 @@ void AEyeSurvivor::UpdateBlobs(float Dt)
 		const FVector Dir = Step / FMath::Max(Len, 0.01f);
 		FVector End = B.Pos + Step, N = FVector::UpVector;
 		int32 What = 0;
-		if (B.bOnlyShow)
+		if (FVector Skin; AEyeWar::ShieldHit(this, B.Pos, End, Skin)) { What = 1; End = Skin; N = -Dir; }   // (Claude di Simo) lo scudo acceso vale anche per le classi
+		else if (B.bOnlyShow)
 		{
 			FIntVector V; FVector H; float Hd = 0.f;
 			FHitResult PH;
@@ -383,7 +385,7 @@ void AEyeSurvivor::UpdateBlobs(float Dt)
 			if (What >= 2)
 			{
 				HitMarker = 0.18f; bHitMarkerKill = bKill;
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("hitmarker"), 0.35f, bKill ? 0.7f : 1.f); }
+				HitFeel(EyeImpact::Now().Hit, B.Damage, bKill ? 2 : 0);
 				if (bKill) { DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(10.f); }
 			}
 		}

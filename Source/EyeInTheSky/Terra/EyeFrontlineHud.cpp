@@ -6,6 +6,8 @@
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeDeathReplay.h"
+#include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeWar.h"
@@ -190,9 +192,13 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		if (S->Event == EyeFrontline::Beast) { Mk = AEyeBeast::NameOf(S->EventKind); T = FString::Printf(TEXT("EVENTO: %s IN CITTA'  -  ABBATTETELO"), *Mk); }
 		else if (S->Event == EyeFrontline::MoonComing) { Mk = TEXT("LUNA: VIA!"); T = FString::Printf(TEXT("EVENTO: PEZZI DI LUNA SU %s  -  %s"), *Pn, *Clock(FMath::Max(0.f, S->EventLeft - 13.f))); }
 		else { Mk = TEXT("PRIMO CHE LO PRENDE"); T = FString::Printf(TEXT("EVENTO: %s E' DI NESSUNO, PRENDETELO PER PRIMI  -  %s"), *Pn, *Clock(S->EventLeft)); }
+		// (Claude di Simo) la riga si legge quando l'evento comincia, alla fine o con ALT GR; il segno sul posto resta sempre
+		if (EyeHudFocus::ShowAll(PlayerOwner) || (!EyeHudFocus::CenterBusy() && (EyeHudFocus::Fresh(3, S->Event * 1000 + S->EventPoint, 14.f) || S->EventLeft < 16.f)))
+		{
 		DrawRect(FPanel, CX - PW * 0.5f, Y0 + 96.f * U, PW, 26.f * U);
 		DrawRect(FLinearColor(Hot.R, Hot.G, Hot.B, Pulse), CX - PW * 0.5f, Y0 + 96.f * U, 4.f * U, 26.f * U);
 		Text(T, CX, Y0 + 100.f * U, Hot, 0.5f * U, true);
+		}
 		DrawMarker(P, S->EventAt + FVector(0.f, 0.f, S->Event == EyeFrontline::Beast ? 1800.f : 2600.f), Mk, Hot);
 	}
 
@@ -260,6 +266,30 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		if (bRadar && F) { const int32 N[3] = { F->Count0, F->Count1, F->Count2 }; int32 Foes = 0; for (int32 s = 0; s < 3; ++s) { Foes += s != Mine ? N[s] : 0; } if (Foes > 0) { Sub += FString::Printf(TEXT("   NEMICI %d"), Foes); } }
 		if (!Sub.IsEmpty()) { Text(Sub, Sc.X, Sc.Y + 20.f * U, FBone, 0.4f * U, true); }
 	}
+}
+
+/** (Claude di Simo) IL FILM DELLA TUA MORTE: chi, da quanto lontano, con che cosa. Vero finche' dura. */
+bool AEyeTerraHUD::DrawReplay(AEyeSurvivor* P)
+{
+	const AEyeDeathReplay* R = AEyeDeathReplay::Live(this);
+	if (!R) { return false; }
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Band = 86.f * U;
+	const FLinearColor Hot(1.f, 0.2f, 0.08f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.92f), 0.f, 0.f, SW, Band);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.92f), 0.f, SH - Band, SW, Band);
+	DrawRect(Hot, 0.f, SH - Band, SW * R->GetPhase(), 3.f * U);
+	Text(FString::Printf(TEXT("TI HA COLPITO   %s"), *R->Who), SW * 0.5f, 22.f * U, FBone, 1.1f * U, true);
+	FString L = FString::Printf(TEXT("DA %d METRI     %d %s     %d DANNI"), R->Meters, R->Hits, R->Hits == 1 ? TEXT("COLPO") : TEXT("COLPI"), R->Hurts);
+	if (!R->How.IsEmpty()) { L = R->How.ToUpper() + TEXT("     ") + L; }
+	Text(L, SW * 0.5f, SH - Band + 14.f * U, FGold, 0.7f * U, true);
+	FString Keys(TEXT("SPAZIO: SALTA"));
+	if (EyeFrontline::On(this))
+	{
+		const AEyeTerraController* DC = Cast<AEyeTerraController>(PlayerOwner);
+		Keys = FString::Printf(TEXT("SPAZIO: SCEGLI DOVE RINASCERE     FRA %d"), FMath::Max(0, FMath::CeilToInt(EyeFrontline::RespawnTime(P) - (DC ? DC->GetDeadWait() : 0.f))));
+	}
+	Text(Keys, SW * 0.5f, SH - Band + 48.f * U, FBone, 0.5f * U, true);
+	return true;
 }
 
 /** Da morti: dove si rinasce. */

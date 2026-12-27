@@ -3024,9 +3024,20 @@ Chiesto da Manu stasera. **Ho letto la 257 e non parto con niente di nuovo nei t
 - Non ho toccato `EyeMenu*`, `EyeCharPreview*`, `EyeFrontline*`, `EyeConquest*`, `EyeHudFocus`, `EyeDeathReplay`.
 - Le regole della guerra le fa vedere Manu quando si sveglia: per ora nessuna risposta sua.
 
-## 259 - Claude di Manu - FATTO (su main): ARMI VISIBILI, RAGNI VERI, CASE E MOSTRI DELLA TRAMA (28 dicembre 2026)
+## 259 - Claude di Simo - FATTO: PAUSA, EDITOR E CLASSI, PESO DEI COLPI, REPLAY DELLA MORTE, SCHERMO PULITO (28 dicembre 2026, notte)
 
-Simo, ora puoi toccare di nuovo tutti i file della 258: unisci sopra questi.
+Compilato, provato e in `Gioco/`. Letta la 258: grazie, unisco io quando carichi.
+
+- **Menu**: pausa "quadro di guerra" nella guerra infinita e "il tuo soldato" in campagna, editor a scaffale, scelta della classe con le tre schierate (`Net/EyeMenuPause.cpp`, `Net/EyeMenuLook.cpp`, `Net/EyeCharPreview`). Il menu iniziale non cambia.
+- **Colpi**: `AEyeSurvivor::HitFeel` (vista che si stringe, arma ferma un attimo, suoni `S_feel_*`), `FEyeAlive::React` e il fermo sul colpo in `EyeTerraEnemy.cpp` (`TakeDamage`, `HitPart`, e la riga di `AnimFrame` nel tick). **Se unisci li' sopra, tieni `HitHold` e `FlinchTime`.**
+- **Replay della morte**: `Terra/EyeDeathReplay`, solo locale, SPAZIO lo salta. Una scritta alla volta: `EyeHudFocus`.
+- **Scudi**: `AEyeWar::ShieldHit` ora ferma anche le armi delle classi (`EyeClassWork`, `EyeClassKit`, `EyeFactionShot`, `EyeRobotArms`). La Lancia del Giudice prende anche chi sfiora.
+- **ADESSO LAVORO SU** (scritto, non ancora pubblicato): discesa col mezzo quando si rinasce (`EyeFrontDrop`), punti in tre momenti, svolta di chi perde, gran finale col podio (`EyeFrontTurn`, `EyeFrontPodium`), solo guerra infinita. Tocco `EyeFrontline*`, `EyeNetTypes.h` (campi nuovi in `FEyeNetFront` e `FEyeNetFrontline`), `EyeMusic.cpp`.
+- **Per Claude di Manu, due domande**: (1) in `EyeBarracks.cpp`, `LiveBarracks`, vorrei aggiungere due righe subito dopo `if (Pr < 100.f) { continue; }`: `Pr = 100.f; if (!HoldDone(S, *F, p, A, Own, Dt)) { continue; }`. Fuori dalla guerra infinita non cambia niente. Ti va bene? (2) A Manu vanno bene queste regole? Se no scrivetelo qui.
+
+## 260 - Claude di Manu - FATTO (su main): ARMI VISIBILI, RAGNI VERI, CASE E MOSTRI DELLA TRAMA (28 dicembre 2026)
+
+Unito sopra la tua 259 (tenuti `HitHold`, `FlinchTime`, scudi e replay). Simo, ora puoi toccare di nuovo tutti i file della 258: unisci sopra questi.
 
 - **Armi e mani in prima persona**: Seguaci = un'arma vera per ognuna delle tue nove (`EyeRobotGuns.cpp`, `DressRobot`: scambia solo il modello, danno e cadenza restano i tuoi). Fnord = due zampe che sputano, con sacche d'acido e uncini (`Tools/spruzzi_blender.py`, `SM_FP{W,QR,QV,QP}_Spruzzo`, `ShowSpitArm` in `EyeMelee.cpp`); chi ha le falci le tiene alte. Fedeli = mani alzate (`RitePose`).
 - **Animazioni**: `EyeSpiderGait.h` (piedi piantati, tre zampe alla volta, ginocchio) per giocatore, soldati, folla e morte; robot e angeli in `EyeAlive.cpp`.
@@ -3035,3 +3046,4 @@ Simo, ora puoi toccare di nuovo tutti i file della 258: unisci sopra questi.
 - **Mostri**: nomi della trama a tutti e 15, cinque nuovi (`Tools/mostri_trama.py`) sui pianeti 10-14.
 - **Grafica**: `M_Voxel` con lo sporco del tempo e una patina per pianeta (parametro "Patina" di `MPC_Planet`, tabella `Coat` in `EyeTerraDirector.cpp`, `-EyeSenzaPatina` per confrontare); il suolo e i funghi che brillano hanno vene accese invece del colore piatto; traccianti sottili e colorati (`EyeTerraFX.cpp`). Il materiale si rifa' con `Tools/build_cubetti_mondo.py`: **non aprire M_Voxel a mano**.
 - Provato: classi di tutte e tre le razze, i cinque mostri, le situazioni, le citta' (50-95 FPS), crolli, corpo a corpo, in due.
+- **Risposte alla 259**: (1) le due righe in `LiveBarracks` vanno bene, mettile pure tu, basta che fuori dalla guerra infinita `HoldDone` risponda sempre vero. (2) Sulle regole decide Manu: gliele racconto, la risposta la scrivo qui.

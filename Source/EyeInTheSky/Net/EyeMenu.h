@@ -28,19 +28,29 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 private:
-	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest, Look, Campaign, War };
+	enum class EPage : uint8 { Main, Find, Address, Pause, NewGame, Controls, JoinSetup, Diary, Multi, Options, ConfirmNew, ChangeFaction, Conquest, Look, Class, Campaign, War };
 	/** (Claude di Simo) I MENU SCELTI DA SIMO: Main = campagna o guerra infinita (ologrammi); Campaign = la campagna (cinema);
 	    War = i tre manifesti; Conquest = la scheda di arruolamento. Road ricorda da quale strada si e' arrivati. */
 	EEyeMenuStyle Road = EEyeMenuStyle::Holo;
 	EEyeMenuStyle Style() const { return bPause ? EEyeMenuStyle::Pause : Road; }
 	FLinearColor Accent() const;
-	bool IsWide() const { return Page == EPage::Main || Page == EPage::War; }
+	bool IsWide() const { return Page == EPage::Main || Page == EPage::War || Page == EPage::Pause || Page == EPage::Look || Page == EPage::Class; }
 	/** La pagina madre (INDIETRO, ESC, il tasto B). */
 	EPage Parent(EPage P) const;
 	EPage Home() const { return Road == EEyeMenuStyle::Cinema ? EPage::Campaign : (Road == EEyeMenuStyle::Posters ? EPage::War : EPage::Main); }
 	/** La campagna e la guerra tengono ognuna la sua fazione. */
 	void UseFaction(bool bWar);
 	void BuildMain();
+	/** (Claude di Simo) LA PAUSA (Net/EyeMenuPause.cpp): il quadro di guerra nella guerra infinita, il tuo soldato altrove. */
+	void BuildPause();
+	bool PauseWar() const;
+	bool SoldierCam(float Dt);
+	void SoldierEnd(bool bClose = false);
+	bool bHudOff = false;   // (Claude di Simo) la pagina delle classi in pausa: niente schermo di gioco sotto
+	bool bSoldier = false;
+	float SoldierT = 0.f, SoldierYaw = 0.f, SoldierDist = 400.f;
+	FVector SoldierAt = FVector::ZeroVector;
+	FRotator SoldierRot = FRotator::ZeroRotator;
 	void BuildWar();
 	/** Una scelta grande: l'area da premere I di N, e la scritta che segue il modello 3D. */
 	void AddChoice(TSharedRef<class SOverlay> Into, int32 I, int32 N, const FText& Title, const FText& Sub, const FLinearColor& Col, float Under, TFunction<void()> OnClick);
@@ -81,6 +91,18 @@ private:
 	static const TCHAR* LookName(int32 Row);
 	/** Dal menu di pausa: il personaggio in gioco prende l'aspetto nuovo. */
 	void ApplyLookInGame();
+	/** (Claude di Simo) LO SCAFFALE (l'aspetto) e LO SCHIERAMENTO (la classe): Net/EyeMenuLook.cpp. */
+	void OpenLook(EPage P);
+	void BuildShelf();
+	void FillShelf();
+	void BuildLineup();
+	EPage LookFrom = EPage::Main;
+	TSharedPtr<class SBox> ShelfBox;
+	int32 ShelfTab = 1;
+	float LookTurn = 0.f, LookTurnNow = 0.f, LookZoom = 0.f;
+	/** Le scritte delle classi seguono le tre figure. */
+	void PlaceKinds(class AEyeCharPreview* CP);
+	void PauseTest(float Dt);
 	bool LookBackSpin = false;   // prove: il personaggio e' girato di schiena
 	static void SetPreviewSpin(UWorld* W, float Add);
 	void AddControls();

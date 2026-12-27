@@ -59,6 +59,8 @@
 #include "Terra/EyeVehicleCall.h"
 #include "Terra/EyeGunFeel.h"
 #include "Terra/EyeImpact.h"
+#include "Terra/EyeHudFocus.h"
+#include "Terra/EyeDeathReplay.h"
 #include "Components/LightComponent.h"
 
 
@@ -2613,7 +2615,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	// il cannocchiale del cassero: zoom forte
 	TargetFov = FMath::Lerp(TargetFov, 14.f, Spyglass);
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
-	Camera->SetFieldOfView(Fov);
+	Camera->SetFieldOfView(Fov - FeelPunch);   // la vista si stringe sul colpo (HitFeel)
 	// le armi hanno un campo visivo loro: non si deformano correndo, si avvicinano mirando
 	Camera->SetFirstPersonFieldOfView(GunFov);
 
@@ -2660,6 +2662,14 @@ void AEyeSurvivor::PhotoEnd()
 	if (AEyeTerraBase* B = AEyeTerraBase::Get(this); B && B->GetPilot() == this && !(PhotoViewWas & 2)) { B->DebugSetThirdPerson(false); }
 	if (AEyeWingShip* WS = AEyeWingShip::PilotedBy(this); WS && (PhotoViewWas & 4)) { WS->SetCockpitView(true); }
 	if (ViewRoot && !bThirdPerson) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
+}
+
+void AEyeSurvivor::MenuBody(float Dt)
+{
+	bThirdShown = true;
+	if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(0.001f)); }
+	const UWorld* Wd = GetWorld();
+	if (Wd && Wd->IsPaused()) { UpdateSelfBody(Dt); }   // in rete il mondo va avanti e lo fa gia' lui
 }
 
 void AEyeSurvivor::PhotoHideMe(bool bHide)
@@ -3075,9 +3085,9 @@ void AEyeSurvivor::Fire()
 	{
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
-		if (Sfx) { Sfx->Play2D(TEXT("hitmarker"), 0.35f, bAnyKill ? 0.7f : 1.f); }
+		HitFeel(BlowHit, G.Damage * FMath::Max(G.Pellets, 1), bAnyKill ? 2 : 0);
 		if (bAnyKill && Sfx) { if (const TCHAR* Smack = EyeImpact::Style(BlowHit).Sound) { Sfx->Play2D(Smack, 0.45f); } }
-		if (bAnyKill) { HitStop(0.045f); DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(10.f); }   // un attimo fermo sull'uccisione
+		if (bAnyKill) { DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(10.f); }   // un attimo fermo sull'uccisione
 	}
 
 	// Vampata, luce, fumo, bossolo
@@ -3205,8 +3215,42 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	}
 }
 
+void AEyeSurvivor::MarkHit(bool bKill)
+{
+	HitMarker = bKill ? 0.45f : 0.25f; bHitMarkerKill = bKill;
+	HitFeel(EyeImpact::Now().Hit, 30.f, bKill ? 2 : 0);
+}
+
+void AEyeSurvivor::HitFeel(uint8 Blow, float Damage, int32 What)
+{
+	if (bRemote || bDead || (What == 0 && Damage < 6.f)) { return; }   // il fuoco che cova non suona
+	if (What > FeelWhat) { FeelWhat = What; FeelBlow = Blow; }
+	FeelDamage = FMath::Max(FeelDamage, Damage);
+}
+
+void AEyeSurvivor::UpdateHitFeel(float Dt)
+{
+	FeelWait -= Dt;
+	FeelPunch = FMath::FInterpTo(FeelPunch, 0.f, Dt, 13.f);
+	if (FeelWhat < 0 || (FeelWait > 0.f && FeelWhat == 0)) { FeelWhat = FeelWait > 0.f ? -1 : FeelWhat; FeelDamage = 0.f; return; }
+	const float W = FMath::Clamp(FeelDamage / 150.f, 0.12f, 1.f);
+	if (UEyeSfx* S = UEyeSfx::Get(this))
+	{
+		static const TCHAR* const Snd[3] = { TEXT("feel_colpo"), TEXT("feel_arto"), TEXT("feel_morte") };
+		// piu' il colpo pesa, piu' il suono e' basso e forte
+		S->Play2D(Snd[FeelWhat], FeelWhat == 0 ? FMath::Lerp(0.3f, 0.6f, W) : FeelWhat == 1 ? 0.65f : 0.75f, FMath::Lerp(1.16f, 0.84f, W) * FMath::FRandRange(0.97f, 1.03f));
+	}
+	const float Hold = (FeelWhat == 2 ? 0.05f : FeelWhat == 1 ? 0.03f : 0.f) + 0.07f * W * W;
+	ArmHold = FMath::Max(ArmHold, Hold);
+	FeelPunch = FMath::Min(5.f, FeelPunch + (FeelWhat == 2 ? 2.6f : FeelWhat == 1 ? 1.5f : 0.5f) * (0.5f + W));
+	if (FeelWhat == 2 || W > 0.6f) { HitStop(Hold); }
+	FeelWait = 0.055f;
+	FeelWhat = -1; FeelDamage = 0.f;
+}
+
 void AEyeSurvivor::UpdateWeapon(float Dt)
 {
+	UpdateHitFeel(Dt);
 	FEyeGun& G = Guns[Current];
 	FireCooldown -= Dt;
 	SwitchTimer = FMath::Max(0.f, SwitchTimer - Dt);
@@ -3339,6 +3383,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 
 void AEyeSurvivor::UpdateViewModel(float Dt)
 {
+	if (ArmHold > 0.f) { ArmHold -= Dt; Dt *= 0.05f; }   // (Claude di Simo) l'arma resta piantata un attimo nel colpo
 	const FEyeGun& G = Guns[Current];
 	FVector Off = FMath::Lerp(G.Hip, G.Ads, AimAlpha);
 	// col cannocchiale si guarda DENTRO la lente: il fucile (e le mani) non si disegnano, c'e' solo la vista ingrandita
@@ -3559,7 +3604,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 			return V->TakeDamage(Damage, Event, EventInstigator, DamageCauser);
 		}
 	}
-	if (DamageCauser) { LastHitBy = DamageCauser; FEyeClassWork::Hurt(this, DamageCauser, Damage); }
+	if (DamageCauser) { LastHitBy = DamageCauser; AEyeDeathReplay::Hurt(this, DamageCauser, DamageCauser->GetActorLocation(), Damage); FEyeClassWork::Hurt(this, DamageCauser, Damage); }
 	if (Damage > 1.f) { EyePad::Buzz(FMath::Clamp(Damage / 60.f, 0.25f, 1.f), 0.2f); }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
@@ -3915,6 +3960,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			In = FEyeSurvivorInput();
 		}
 	}
+	AEyeDeathReplay::Watch(this, Dt);   // (Claude di Simo) gli ultimi secondi, per rivederli da morto
 	if (bDead)
 	{
 		DeadTime += Dt;
@@ -3982,7 +4028,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	GlareAmount = FMath::Max(0.f, GlareAmount - Dt * 0.5f);
 	ComboTimer = FMath::Max(0.f, ComboTimer - Dt);
 	if (ComboTimer <= 0.f) { Combo = 0; }
-	MessageTime = FMath::Max(0.f, MessageTime - Dt);
+	if (bRemote || !EyeHudFocus::CardOn()) { MessageTime = FMath::Max(0.f, MessageTime - Dt); }   // (Claude di Simo) sotto al cartello del premio aspetta
 
 	// Il cuore quando stai per morire
 	const bool bLow = !bDead && Health < 35.f;

@@ -230,7 +230,14 @@ public:
 	float GetHitMarker() const { return HitMarker; }
 	bool GetHitMarkerKill() const { return bHitMarkerKill; }
 	/** I colpi della nave (cannoni, bordate) mettono il segno sul mirino come le armi. */
-	void MarkHit(bool bKill) { HitMarker = bKill ? 0.45f : 0.25f; bHitMarkerKill = bKill; }
+	void MarkHit(bool bKill);
+	/** (Claude di Simo) IL PESO DEL COLPO: What 0 colpito, 1 arto strappato, 2 ucciso. Un suono solo per volta (il piu' importante), le mani che si
+	 *  fermano un attimo, la vista che si stringe. Da soli si ferma anche il mondo; in rete solo quello che vedi tu. */
+	void HitFeel(uint8 Blow, float Damage, int32 What);
+	void UpdateHitFeel(float Dt);
+	int32 FeelWhat = -1;
+	uint8 FeelBlow = 0;
+	float FeelDamage = 0.f, FeelWait = 0.f, ArmHold = 0.f, FeelPunch = 0.f;
 	/** GAME FEEL: un istante quasi fermo sui colpi grossi (solo in partita da soli: in rete il tempo e' di tutti). */
 	void HitStop(float Seconds);
 	/** DIARIO DI BORDO: i conti che restano fra una partita e l'altra (Net/EyeMenu: pagina DIARIO). */
@@ -451,6 +458,8 @@ public:
 	void PhotoBegin();
 	void PhotoEnd();
 	void PhotoHideMe(bool bHide);
+	/** (Claude di Simo) il corpo intero nella pausa, che respira anche col mondo fermo (dopo PhotoBegin). */
+	void MenuBody(float Dt);
 	bool bPhotoMode = false;
 	bool bPhotoHide = false;
 	uint8 PhotoViewWas = 0;   // 1 a piedi in terza, 2 nave-casa in terza, 4 navetta dalla cabina

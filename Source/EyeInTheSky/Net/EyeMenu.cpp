@@ -47,6 +47,7 @@
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Engine/World.h"
+#include "GameFramework/HUD.h"
 #include "Camera/CameraActor.h"
 #include "Scalability.h"
 #include "HAL/IConsoleManager.h"
@@ -257,6 +258,7 @@ TSharedRef<SWidget> SEyeMenu::Button(const FText& Label, TFunction<void()> OnCli
 
 SEyeMenu::~SEyeMenu()
 {
+	SoldierEnd(true);
 	if (AEyeTerraController* SPC = Owner.Get())
 	{
 		if (AEyeMenuStage* Stage = AEyeMenuStage::Find(SPC->GetWorld())) { Stage->Destroy(); }
@@ -273,7 +275,10 @@ SEyeMenu::~SEyeMenu()
 void SEyeMenu::UpdateMenuCam(float Dt)
 {
 	AEyeTerraController* PC = Owner.Get();
-	const bool bLookPage = Page == EPage::Look;
+	const bool bLookPage = Page == EPage::Look || Page == EPage::Class;
+	PauseTest(Dt);
+	if (SoldierCam(Dt)) { return; }   // (Claude di Simo) la pausa: davanti al personaggio
+	SoldierEnd();
 	if (bPause && PC && PC->GetWorld() && !bLookPage)
 	{
 		// (Claude di Simo) si esce dall'editor aperto in pausa: via la pedana, si torna a guardare con gli occhi del personaggio
@@ -329,6 +334,7 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 					int32 Pw[4];
 					GetStartPowers(Pw);
 					Rec->SetPlain(true);
+					Rec->SetLineup(Page == EPage::Class ? FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) : -1);
 					Rec->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) + 1, FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
 					Stage->SetRecruit(GetSetting(TEXT("Faction"), 0), Rec->GetLookKey());
 					Rec->SetActorLocation(Stage->GetRecruitSpot());
@@ -338,6 +344,12 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 			FVector SP;
 			FRotator SR;
 			Stage->GetView(SP, SR);
+			if (bLookPage && Rec)   // (Claude di Simo) l'editor: vicino al personaggio, il pianeta dietro
+			{
+				const FVector F = Rec->GetFocus(), D = FVector(SP.X - F.X, SP.Y - F.Y, 0.f).GetSafeNormal();
+				SP = F + D * (Page == EPage::Class ? 600.f : 450.f) + FVector(0.f, 0.f, 12.f);
+				SR = (F + FVector(0.f, 0.f, Page == EPage::Class ? 23.f : 1.f) - SP).Rotation();
+			}
 			MenuCam->SetActorLocationAndRotation(SP, SR);
 			{
 				// (Claude di Simo) GRIMDARK: colori spenti, ombre nere, bordi scuri, un poco di grana. Il pianeta piu' di tutti
@@ -358,9 +370,10 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 				G.AutoExposureBias = bDesk ? (Fz == 1 ? -0.55f : (Fz == 2 ? 0.f : 0.25f)) : (bHolo ? -0.2f : -0.45f);
 				G.LocalExposureShadowContrastScale = 0.95f;
 				Lens->PostProcessBlendWeight = 1.f;
-				Lens->SetFieldOfView(FMath::FInterpTo(Lens->FieldOfView, bDesk ? 80.f : 55.f, Dt, 2.5f));
+				Lens->SetFieldOfView(FMath::FInterpTo(Lens->FieldOfView, bLookPage ? 72.f : (bDesk ? 80.f : 55.f), Dt, 2.5f));
 			}
 			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
+			if (Page == EPage::Class) { PlaceKinds(Rec); return; }
 			for (int32 k = 0; k < 3; ++k) { FVector2D Px; if (PC->ProjectWorldLocationToScreen(Stage->GetChoice(k), Px)) { ChoiceAt[k] = Px / FMath::Max(0.01f, GetCachedGeometry().Scale); } }
 			return;
 		}
@@ -374,21 +387,26 @@ void SEyeMenu::UpdateMenuCam(float Dt)
 			int32 Pw[4];
 			GetStartPowers(Pw);
 			CP->SetPlain(false);
+			CP->SetLineup(Page == EPage::Class ? FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) : -1);
 			CP->SetLook(GetSetting(TEXT("Faction"), 0), FMath::Clamp(GetSetting(TEXT("Outfit"), 0), 0, EyeOutfits::Num - 1), Pw, EyeMarks::Pack(FMath::Clamp(GetSetting(TEXT("Kind"), 0), 0, 2) + 1, FMath::Clamp(GetSetting(TEXT("Mark"), 0), 0, EyeMarks::Num - 1)), (uint32)GetSetting(TEXT("Style"), 0));
 			const FVector F = CP->GetFocus();
-			const float Distance = bPortrait ? 465.f + 15.f*FMath::Sin(MenuOrbit*0.05f) : 540.f;
+			const float Distance = Page == EPage::Class ? 600.f : Page == EPage::Look ? 430.f : 540.f;
 			const FVector CamPos = F + FVector(Distance, 0.f, bPortrait ? 18.f : 45.f);
 			const FVector Fwd = (F - CamPos).GetSafeNormal();
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
 			// il personaggio sta a destra dello schermo: a sinistra c'e' il menu
-			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * (bPortrait ? Distance*0.20f : 125.f) - CamPos).Rotation());
+			MenuCam->SetActorLocationAndRotation(CamPos, (F - Right * (bLookPage ? 0.f : 125.f) + FVector(0.f, 0.f, Page == EPage::Class ? 23.f : 0.f) - CamPos).Rotation());
+			MenuCam->GetCameraComponent()->SetFieldOfView(bLookPage ? 72.f : 55.f);
 			if (PC->GetViewTarget() != MenuCam.Get()) { PC->SetViewTarget(MenuCam.Get()); }
 			if (bPause)
 			{
 				// il mondo e' fermo: pedana e telecamera le muove il menu
 				if (UGameplayStatics::IsGamePaused(PC)) { CP->Tick(Dt); }
+				PC->GetWorld()->bIsCameraMoveableWhenPaused = true;
+				if (bLookPage && PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; bHudOff = true; }
 				if (PC->PlayerCameraManager) { PC->PlayerCameraManager->UpdateCamera(Dt); }
 			}
+			if (Page == EPage::Class) { PlaceKinds(CP); }
 			return;
 		}
 	}
@@ -430,6 +448,7 @@ void SEyeMenu::OpenHangar(AEyeTerraController* PC)
 
 void SEyeMenu::Resume()
 {
+	SoldierEnd(true);
 	if (AEyeTerraController* RPC = Owner.Get()) { if (AEyeCharPreview* CP = AEyeCharPreview::Find(RPC->GetWorld())) { CP->Destroy(); } }   // via la pedana del personaggio
 	if (AEyeTerraController* SPC = Owner.Get())   // (Claude di Simo) via la scena del menu
 	{
@@ -516,7 +535,8 @@ void SEyeMenu::ShowPage(EPage P)
 			Add(Button(LOCTEXT("New0", "NUOVA CAMPAGNA"), [this]() { SetSetting(TEXT("CampFaction"), 0); UseFaction(false); ShowPage(EPage::NewGame); }));
 		}
 		Add(Button(LOCTEXT("MultiM", "COOPERATIVA"), [this]() { ShowPage(EPage::Multi); }));
-		Add(Button(LOCTEXT("LookM", "PERSONAGGIO"), [this]() { ShowPage(EPage::Look); }));
+		Add(Button(LOCTEXT("LookM", "PERSONAGGIO"), [this]() { OpenLook(EPage::Look); }));
+		Add(Button(LOCTEXT("KindM", "CLASSE"), [this]() { OpenLook(EPage::Class); }));
 		Add(Button(LOCTEXT("HangarM", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
 		Add(Button(LOCTEXT("OptM", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
 		Add(Button(LOCTEXT("BackCa", "INDIETRO"), [this]() { ShowPage(EPage::Main); }, false));
@@ -573,10 +593,11 @@ void SEyeMenu::ShowPage(EPage P)
 		break;
 
 	case EPage::Look:
-		// (Claude di Simo) IL TUO PERSONAGGIO, dal menu principale e dalla pausa: solo l'aspetto
-		Heading(LOCTEXT("LookH", "IL TUO PERSONAGGIO"));
-		AddLook();
-		Add(Button(LOCTEXT("LookOk", "FATTO"), [this]() { ShowPage(Parent(Page)); }));
+		BuildShelf();
+		break;
+
+	case EPage::Class:
+		BuildLineup();
 		break;
 
 	case EPage::NewGame:
@@ -671,30 +692,8 @@ void SEyeMenu::ShowPage(EPage P)
 	}
 
 	case EPage::Pause:
-	{
-		Heading((Owner.IsValid() && Owner->GetWorld() && Owner->GetWorld()->GetNetMode() == NM_Standalone) ? LOCTEXT("PauseH1", "PAUSA: IL MONDO E' FERMO") : LOCTEXT("PauseH", "PAUSA (IN RETE IL MONDO NON SI FERMA)"));
-		Add(Button(LOCTEXT("Resume", "RIPRENDI"), [this]() { Resume(); }));
-		Add(Button(LOCTEXT("LookP", "PERSONAGGIO"), [this]() { ShowPage(EPage::Look); }));
-		Add(Button(LOCTEXT("HangarP", "HANGAR"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { OpenHangar(P2.Get()); } }));
-		Add(Button(LOCTEXT("KeysP", "COMANDI"), [this]() { ShowPage(EPage::Controls); }));
-		Add(Button(LOCTEXT("PhotoP", "MODALITA' FOTO"), [this, PC]() { const TWeakObjectPtr<AEyeTerraController> P2 = PC; Resume(); if (P2.IsValid()) { EyePhoto::Open(Cast<AEyeSurvivor>(P2->GetPawn())); } }));
-		Add(Button(LOCTEXT("DiaryP", "DIARIO DI BORDO"), [this]() { ShowPage(EPage::Diary); }));
-		Add(Button(LOCTEXT("FactP", "CAMBIA FAZIONE"), [this]() { UEyeSessions* S = Sessions(); FactionBeforeChange = S ? S->GetFaction() : -1; ShowPage(EPage::ChangeFaction); }));
-		Add(Button(LOCTEXT("OptP", "OPZIONI"), [this]() { ShowPage(EPage::Options); }));
-		const UWorld* W = Owner.IsValid() ? Owner->GetWorld() : nullptr;
-		const ENetMode Mode = W ? W->GetNetMode() : NM_Standalone;
-		if (Mode == NM_ListenServer)
-		{
-			Add(Button(LOCTEXT("Invite", "INVITA AMICI (STEAM)"), [this]() { if (UEyeSessions* S = Sessions()) { S->InviteFriends(); } }));
-		}
-		if (Mode == NM_Standalone)
-		{
-			Add(Button(LOCTEXT("Open", "APRI AGLI AMICI (RICOMINCIA)"), [this]() { if (UEyeSessions* S = Sessions()) { S->Host(); } }));
-		}
-		Add(Button(Mode == NM_Standalone ? LOCTEXT("Menu", "TORNA AL MENU") : LOCTEXT("Leave", "ESCI DALLA PARTITA"), [this]() { if (UEyeSessions* S = Sessions()) { S->LeaveToMenu(); } }));
-		Add(Button(LOCTEXT("Quit2", "ESCI DAL GIOCO"), [PC]() { if (PC.IsValid()) { UKismetSystemLibrary::QuitGame(PC.Get(), PC.Get(), EQuitPreference::Quit, false); } }));
+		BuildPause();
 		break;
-	}
 	}
 }
 
@@ -719,13 +718,14 @@ FLinearColor SEyeMenu::Accent() const
 SEyeMenu::EPage SEyeMenu::Parent(EPage P) const
 {
 	if (bPause) { return EPage::Pause; }
+	if (P == EPage::Look || P == EPage::Class) { return LookFrom; }   // (Claude di Simo) si torna da dove si e' venuti
 	const bool bWar = Road == EEyeMenuStyle::Posters;
 	switch (P)
 	{
 	case EPage::Campaign: case EPage::War: return EPage::Main;
 	case EPage::Conquest: return EPage::War;
 	case EPage::Find: case EPage::Address: case EPage::JoinSetup: return bWar ? EPage::Conquest : EPage::Multi;
-	case EPage::Multi: case EPage::NewGame: case EPage::ConfirmNew: case EPage::Look: return EPage::Campaign;
+	case EPage::Multi: case EPage::NewGame: case EPage::ConfirmNew: return EPage::Campaign;
 	default: return Home();
 	}
 }
@@ -1318,6 +1318,7 @@ void SEyeMenu::AddNewGameSetup()
 	};
 
 	AddLook();
+	if (Road == EEyeMenuStyle::Posters) { return; }   // nella guerra infinita niente poteri ne' nave-casa: solo la classe
 	// I 4 POTERI INIZIALI (Claude di Simo): clicca un posto, poi il potere da metterci. Si vedono come sfere intorno al personaggio.
 	Small(TEXT("I 4 POTERI INIZIALI, SOLO PER LA CAMPAGNA (TASTIERINO 1-4 E RUOTA CON Q; SI CAMBIANO ANCHE DOPO, TAB > POTERI)"), Dim, 15);
 	{
@@ -1442,121 +1443,6 @@ void SEyeMenu::ApplyLookInGame()
 void SEyeMenu::SetPreviewSpin(UWorld* W, float Add)
 {
 	if (AEyeCharPreview* CP = W ? AEyeCharPreview::Find(W) : nullptr) { CP->Spin = FMath::Fmod(CP->Spin + Add, 360.f); }
-}
-
-void SEyeMenu::AddLook()
-{
-	auto Mini = [](const FText& T, TFunction<void()> OnClick, float W) -> TSharedRef<SWidget>
-	{
-		return SNew(SBox).WidthOverride(W)
-		[
-			// la scritta sta sopra il pulsante, non dentro: i margini del pulsante tagliavano le frecce
-			SNew(SOverlay)
-			+ SOverlay::Slot()[SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.16f, 0.13f, 0.12f, 0.95f)).OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })]
-			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0.f, 3.f)[SNew(STextBlock).Text(T).Font(Font(13)).ColorAndOpacity(Ink).Visibility(EVisibility::HitTestInvisible)]
-		];
-	};
-	// le azioni veloci
-	TSharedRef<SHorizontalBox> Top = SNew(SHorizontalBox);
-	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkRnd", "A CASO"), [this]()
-	{
-		FEyeStyle Rnd = FEyeStyle::Random();
-		Rnd.V[FEyeStyle::Deco] = (uint8)LookGet(L_Deco);   // la decorazione resta quella scelta
-		SetSetting(TEXT("Style"), (int32)Rnd.Pack());
-		SetSetting(TEXT("Outfit"), FMath::RandRange(0, EyeOutfits::Num - 1));
-		SetSetting(TEXT("Mark"), FMath::RandRange(0, EyeMarks::Num - 1));
-		SetSetting(TEXT("Kind"), FMath::RandRange(0, 2));
-		ApplyLookInGame();
-	}, 110.f)];
-	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkZero", "TOGLI TUTTO"), [this]()
-	{
-		SetSetting(TEXT("Style"), 0); SetSetting(TEXT("Outfit"), 0); SetSetting(TEXT("Mark"), 0);
-		ApplyLookInGame();
-	}, 140.f)];
-	Top->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Mini(LOCTEXT("LkSpin", "GIRA"), [this]() { SetPreviewSpin(Owner.IsValid() ? Owner->GetWorld() : nullptr, 60.f); }, 100.f)];
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Top];
-
-	// (Claude di Simo) per prima la classe; teste, spalle, vestiti e segni erano fatti per i corpi vecchi: le classi hanno il loro modello
-	static const int32 Rows[] = { L_Visor, L_Build, L_Pattern, L_Finish };
-	for (const int32 R : Rows)
-	{
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(200.f)[SNew(STextBlock).Text(FText::FromString(LookTitle(R))).Font(Font(13)).ColorAndOpacity(Dim)]]
-			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkPrev", "<"), [this, R]() { LookSet(R, LookGet(R) - 1); ApplyLookInGame(); }, 34.f)]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(SBox).WidthOverride(300.f).HAlign(HAlign_Center)
-				[
-					SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Ink)
-					.Text_Lambda([R]() { return FText::FromString(FString::Printf(TEXT("%s   %d/%d"), LookName(R), LookGet(R) + 1, LookCount(R))); })
-				]
-			]
-			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkNext", ">"), [this, R]() { LookSet(R, LookGet(R) + 1); ApplyLookInGame(); }, 34.f)]
-		];
-		if (R != L_Visor) { continue; }
-		// (Claude di Simo) che cosa sa fare la classe scelta
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
-		[
-			SNew(STextBlock).AutoWrapText(true).Font(Font(12, false)).ColorAndOpacity(Ink)
-			.Text_Lambda([]()
-			{
-				const int32 Fc = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, 2), Kd = FMath::Clamp(LookGet(L_Visor) + 1, 1, 3);
-				FString Arms;
-				for (int32 i = 0; i < 3; ++i) { if (const EyeFactionShot::FAttack* A = EyeFactionShot::Get(Fc, i, Kd)) { Arms += (i ? TEXT("  -  ") : TEXT("")) + FString(A->Name); } }
-				const FEyeClassWork::FInfo& Ab = FEyeClassWork::Get(Fc, Kd);
-				const FEyeClassWork::FInfo& Gf = FEyeClassWork::Gift(Fc, Kd);
-				return FText::FromString(FString::Printf(TEXT("ARMI: %s\nABILITA' (Q) %s: %s\nDOTE %s: %s"), *Arms, Ab.Name, Ab.Desc, Gf.Name, Gf.Desc));
-			})
-		];
-	}
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
-	[
-		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
-		.Text_Lambda([]()
-		{
-			const int32 Rk = EyeFrontline::Rank();
-			return FText::FromString(Rk >= 8 ? FString(TEXT("SEI GENERALE: HAI TUTTE LE DECORAZIONI.")) : FString::Printf(TEXT("SEI %s, %d ONORE. LA PROSSIMA DECORAZIONE, %s, A %d ONORE (SI GUADAGNA NELLA CONQUISTA)."),
-				EyeFrontline::RankName(), EyeFrontline::Honor(), FEyeStyle::Name(FEyeStyle::Deco, Rk + 1, 0), EyeFrontline::RankAt(Rk + 1)));
-		})
-	];
-	for (int32 R = L_ColorA; R < L_Deco; ++R)
-	{
-		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-		for (int32 c = 0; c < LookCount(R); ++c)
-		{
-			const FLinearColor Col = c == 0 ? FLinearColor(0.02f, 0.02f, 0.025f) : FEyeStyle::Swatch(c);
-			Row->AddSlot().AutoWidth().Padding(0, 0, 3, 0)
-			[
-				// la cornice bianca dice quale e' scelta
-				SNew(SBorder).Padding(2.f).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor_Lambda([R, c]() { return LookGet(R) == c ? FLinearColor::White : FLinearColor(0.f, 0.f, 0.f, 0.f); })
-				[
-					SNew(SBorder).Padding(0.f).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Col)
-					[
-						SNew(SBox).WidthOverride(30.f).HeightOverride(24.f)
-						[
-							SNew(SOverlay)
-							+ SOverlay::Slot()[SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f)).OnClicked_Lambda([this, R, c]() { LookSet(R, c); ApplyLookInGame(); return FReply::Handled(); })]
-							+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(STextBlock).Text(c == 0 ? LOCTEXT("LkNone", "X") : FText::GetEmpty()).Font(Font(11)).ColorAndOpacity(Dim).Visibility(EVisibility::HitTestInvisible)]
-						]
-					]
-				]
-			];
-		}
-		Body->AddSlot().AutoHeight().Padding(0, 4, 0, 2)
-		[
-			SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Dim)
-			.Text_Lambda([R]() { return FText::FromString(FString::Printf(TEXT("%s:  %s"), LookTitle(R), LookName(R))); })
-		];
-		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Row];
-	}
-	Body->AddSlot().AutoHeight().Padding(0, 4, 0, 12)
-	[
-		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(Dim)
-		.Text(LOCTEXT("LkNote", "E' SOLO ESTETICA (IL VESTITO DA' ANCHE UN PO' DI PROTEZIONE O VELOCITA'). GLI ALTRI GIOCATORI TI VEDONO COSI'."))
-	];
 }
 
 // (Claude di Simo) il disegno del controller nella scheda CONTROLLER
@@ -1780,6 +1666,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("CONQUISTA"), TEXT("menu MULTIGIOCATORE > CONQUISTA: tre fazioni, un fronte solo. Prendi i punti COLLEGATI al tuo campo (cerchiati di giallo), segui il segno") },
 		{ TEXT("ALLERTA"), TEXT("ogni 70 minuti, per 20 minuti: chi alla fine ha piu' punti vince il pianeta (il palazzo vale doppio) e il fronte si sposta su un altro") },
 		{ TEXT("A  /  D da caduto"), TEXT("nella Conquista: scegli dove rinascere: al campo base, in un punto vostro collegato o accanto a un compagno di squadra") }, { TEXT("W  /  S da caduto"), TEXT("nella Conquista: cambi squadra (ALFA, BRAVO, CHARLIE, DELTA, 5 giocatori l'una)") },
+		{ TEXT("SPAZIO da caduto"), TEXT("salta il film della tua morte (chi ti ha colpito, da dove e con che cosa) e scegli subito dove rinascere; col controller il tasto in basso") },
 		{ TEXT("ALT GR"), TEXT("tienilo premuto: tutti i pannelli insieme (obiettivo, missione, punti comando, citta') e i tasti. Di solito si vede solo la scheda che conta adesso") },
 		{ TEXT("I GRADI"), TEXT("nella Conquista l'onore ti fa salire da recluta a generale: ogni grado sblocca una DECORAZIONE (menu, ASPETTO) che vedono tutti") },
 		{ TEXT("GLI EVENTI"), TEXT("nella Conquista, ogni pochi minuti: il MOSTRO del pianeta entra in citta', o PEZZI DI LUNA cadono su un punto e lo liberano. Chi vince ha i rinforzi") },

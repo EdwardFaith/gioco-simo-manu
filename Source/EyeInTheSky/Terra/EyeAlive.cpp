@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) i soldati vivi: vedi EyeAlive.h
 #include "Terra/EyeAlive.h"
+#include "Terra/EyeImpact.h"
 #include "Components/StaticMeshComponent.h"
 
 namespace
@@ -31,6 +32,30 @@ void FEyeAlive::Hit(float Front, float Side, float Power)
 	PV = FMath::Clamp(PV - Front * 330.f * Power, -420.f, 420.f);
 	RV = FMath::Clamp(RV + Side * 330.f * Power, -420.f, 420.f);
 	DV = FMath::Min(DV + 95.f * Power, 160.f);
+}
+
+void FEyeAlive::React(uint8 Blow, float Side, float Power)
+{
+	uint8 Want = None;
+	float Len = 0.4f;
+	switch (Blow)
+	{
+	case EyeImpact::Blunt: case EyeImpact::Ram: case EyeImpact::Buckshot: Want = Crush; Len = 0.55f; break;
+	case EyeImpact::Heavy: case EyeImpact::Rifle: case EyeImpact::Dart: case EyeImpact::Thorn: Want = Jerk; Len = 0.32f; break;
+	case EyeImpact::Holy: Want = Daze; Len = 1.1f; break;
+	case EyeImpact::Fire: case EyeImpact::Plasma: case EyeImpact::Swarm: Want = Flail; Len = 0.8f; break;
+	case EyeImpact::Acid: case EyeImpact::Spore: Want = Fold; Len = 0.9f; break;
+	case EyeImpact::Shock: case EyeImpact::Ion: Want = Shiver; Len = 0.7f; break;
+	case EyeImpact::Blade: case EyeImpact::Claw: Want = Twist; Len = 0.45f; break;
+	case EyeImpact::Sniper: case EyeImpact::Rail: case EyeImpact::Bolt: case EyeImpact::Beam: Want = Pierce; Len = 0.5f; break;
+	default: return;
+	}
+	Power = FMath::Clamp(Power, 0.f, 1.f);
+	const float Left = ActT < ActLen ? ActPow * (1.f - ActT / ActLen) : 0.f;
+	if (Want != Act && Left > Power) { return; }   // un graffio non interrompe una mazzata
+	// lo stesso colpo a raffica non ricomincia da capo: tiene viva la reazione
+	ActT = Want == Act && Left > 0.f && Want != Twist && Want != Crush ? FMath::Min(ActT, ActLen * 0.25f) : 0.f;
+	Act = Want; ActLen = Len; ActPow = FMath::Max(Power, Left); ActSide = Side < 0.f ? -1.f : 1.f;
 }
 
 void FEyeAlive::Tick(float Dt, int32 F, uint32 Seed, float Move, float Hurt, bool bAlert, float Walk)
@@ -109,6 +134,23 @@ void FEyeAlive::Tick(float Dt, int32 F, uint32 Seed, float Move, float Hurt, boo
 	Body.Pitch += Pc; Body.Roll += Rc; Body.Yaw += Rc * 0.5f; Shift.Z -= FMath::Clamp(D, -2.f, 14.f);
 	Head.Pitch += Pc * 0.8f; Head.Roll += Rc * 0.7f;
 	Arm[0] -= Pc * 0.9f - Rc * 0.5f; Arm[1] -= Pc * 0.9f + Rc * 0.5f;
+	// LA REAZIONE DI QUEL COLPO: parte forte e si spegne
+	if (Act == None) { return; }
+	ActT += Dt;
+	const float U = ActT / ActLen;
+	if (U >= 1.f) { Act = None; return; }
+	const float Out = FMath::Square(1.f - U), K = ActPow * Out, Bell = ActPow * FMath::Sin(PI * FMath::Min(1.f, U * 1.6f));
+	switch (Act)
+	{
+	case Crush: Shift.Z -= 24.f * Bell; Body.Pitch -= 20.f * Bell; Head.Pitch -= 26.f * Bell; Arm[0] -= 26.f * Bell; Arm[1] -= 26.f * Bell; break;
+	case Jerk: { const float S = FMath::Sin(ActT * 58.f); Body.Yaw += 13.f * S * K; Body.Pitch += 8.f * K; Head.Roll -= 16.f * S * K; Arm[0] += 20.f * S * K; Arm[1] -= 20.f * S * K; break; }
+	case Daze: Body.Roll += 13.f * FMath::Sin(ActT * 7.f) * K; Body.Pitch += 9.f * FMath::Cos(ActT * 7.f) * K; Head.Roll += 26.f * FMath::Cos(ActT * 7.f) * K; Head.Pitch -= 16.f * K; Arm[0] -= 22.f * K; Arm[1] -= 22.f * K; bShut = U < 0.6f; break;
+	case Flail: Arm[0] += 46.f * FMath::Sin(ActT * 21.f) * K; Arm[1] += 46.f * FMath::Sin(ActT * 21.f + 2.f) * K; Body.Yaw += 14.f * FMath::Sin(ActT * 13.f) * K; Head.Pitch += 13.f * K; break;
+	case Fold: Body.Pitch -= 30.f * Bell; Shift.Z -= 9.f * Bell; Head.Pitch -= 18.f * Bell; Arm[0] += 24.f * Bell; Arm[1] += 24.f * Bell; break;
+	case Shiver: { const float S = Dice((uint32)(int32)(ActT * 40.f), Seed), Z = Dice((uint32)(int32)(ActT * 40.f), Seed + 7u); Body.Roll += 9.f * S * K; Body.Pitch += 9.f * Z * K; Head.Yaw += 22.f * Z * K; Arm[0] += 24.f * S * K; Arm[1] += 24.f * Z * K; break; }
+	case Twist: Body.Yaw += 44.f * ActSide * Bell; Body.Roll += 12.f * ActSide * Bell; Head.Yaw += 24.f * ActSide * Bell; break;
+	default: Body.Pitch += 24.f * K; Body.Yaw += 18.f * ActSide * K; Head.Pitch += 30.f * K; Arm[1] += 34.f * K; break;
+	}
 }
 
 // ----------------------------------------------------------------------

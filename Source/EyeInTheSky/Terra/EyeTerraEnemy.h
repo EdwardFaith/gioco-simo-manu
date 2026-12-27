@@ -490,6 +490,7 @@ private:
 	float DeadTime = 0.f;
 	float DownTime = 0.f;
 	float FlinchTime = 0.f;
+	float HitHold = 0.f;   // (Claude di Simo) fermo un attimo sul colpo: tanto piu' quanto pesa
 	float StateTime = 0.f;
 	float FireTimer = 0.f;
 	int32 BurstLeft = 0;

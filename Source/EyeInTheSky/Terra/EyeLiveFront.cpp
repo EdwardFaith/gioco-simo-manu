@@ -509,7 +509,8 @@ void AEyeTerraHUD::DrawLiveFront(AEyeSurvivor* P)
 	if (!EyeLiveFront::Line(this, Who, Words, A)) { return; }
 	const AEyeSpiderBot* Bot = AEyeSpiderBot::Get(P);
 	const bool bBot = Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty(), bMate = EyeMates::Line(this, A2, B2, K);
-	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Sz = 0.72f * U, Y = SH - (bBot && bMate ? 385.f : bBot || bMate ? 280.f : 225.f) * U;
+	if (bBot || bMate) { return; }   // (Claude di Simo) una voce sola in basso: la radio parla quando gli altri tacciono
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Sz = 0.72f * U, Y = SH - 225.f * U;
 	const FString N = FString::Printf(TEXT("RADIO, %s:  "), *Who);
 	const float NW = TextWidth(N, Sz), W = NW + TextWidth(Words, Sz), X = (SW - W) * 0.5f;
 	const FLinearColor Col = SideColor(S.Side);
