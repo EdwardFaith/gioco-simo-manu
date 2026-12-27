@@ -2,6 +2,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
+#include "Terra/EyeBeast.h"
 #include "Terra/EyeBlocks.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeSurvivor.h"
@@ -34,6 +35,14 @@ namespace
 		UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
 		APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
 		return PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
+	}
+}
+
+namespace
+{
+	const TCHAR* GunHelp(int32 F)
+	{
+		return F == 0 ? TEXT("CLIC: CANNONE PESANTE   CLIC DESTRO: MISSILI   F: SCENDI") : (F == 1 ? TEXT("CLIC (TIENI): RAGGIO SACRO   CLIC DESTRO: PIUME DI LUCE   F: SCENDI") : TEXT("CLIC: MITRAGLIATRICI   CLIC DESTRO: MORTAIO DI ACIDO   F: SCENDI"));
 	}
 }
 
@@ -126,6 +135,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	PoseDt = Dt;
 	EyeRobot::Tick(Robot, Dt, this);
 	TickFalling(Dt);
+	TickShots(Dt);
 	PlaceCockpit(Dt);   // LA CABINA DI GUIDA nella testa: si vede che si guida
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (bDead) { TickDead(Dt); return; }
@@ -150,10 +160,9 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		TickPuppet(Dt, P, MyPC);
 		return;
 	}
-	// (Claude di Simo) SPENTO (o dei Fnord e tu sei Fnord): F ai piedi per salire in testa e guidarlo
-	// (Claude di Simo) ORA SEMPRE: anche acceso e nemico, ci si arrampica fino alla testa (F ai piedi) e diventa tuo
+	// (Claude di Manu) si sale solo sui colossi della PROPRIA fazione (F ai piedi): i mezzi dei nemici non si guidano
 	{
-		const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
+		const bool bNear = P->GetFaction() == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
 		PromptCool -= Dt;
 		if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL COLOSSO E GUIDALO"), 0.6f); }
 		if (bNear && MyPC && MyPC->WasInputKeyJustPressed(EKeys::F))
@@ -162,6 +171,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 			Pilot = P;
 			P->CloseMenu();
 			P->SetRiding(true);
+			P->ShowMessage(GunHelp(Faction), 6.f);
 			UE_LOG(LogTemp, Display, TEXT("EyeGiant: guidato dal giocatore"));
 			return;
 		}
@@ -180,9 +190,14 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	if (PreyTimer <= 0.f) { PreyTimer = 1.5f; Prey = ChoosePrey(P, bFriendly); }
 	AActor* Tgt = Prey.Get();
 	if (const AEyeTerraEnemy* TE = Cast<AEyeTerraEnemy>(Tgt); TE && TE->IsDead()) { Tgt = nullptr; }
-	const bool bHunt = Tgt != nullptr;
+	// (Claude di Manu) a cosa spara: la preda, se no la folla, i mezzi, gli altri colossi, le caserme nemiche
+	MarkTimer -= Dt;
+	if (MarkTimer <= 0.f || (Tgt && bMark)) { if (MarkTimer <= 0.f) { MarkTimer = 0.8f; } bMark = !GTestStill && FindMark(Tgt, Mark); }
+	const bool bHunt = Tgt != nullptr || bMark;
+	const bool bToMark = !Tgt && bMark;
 	if (!Tgt) { Tgt = P; }   // nessuna preda: va da te (amico: ti segue a distanza)
-	FVector To = Tgt->GetActorLocation() - Loc;
+	const FVector GoTo = bToMark ? Mark : Tgt->GetActorLocation();
+	FVector To = GoTo - Loc;
 	To.Z = 0.f;
 	const float D = To.Size();
 	const bool bWalk = !GTestStill && D > ((bFriendly && !bHunt) ? 6500.f : (Faction == 2 ? 4200.f : 3200.f));
@@ -198,14 +213,22 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		const double Gap = FVector::Dist2D(It->GetActorLocation(), Loc);
 		if (*It != this && !It->bDead && Gap < 2400.0) { Loc += (Loc - It->GetActorLocation() + FVector(1.f, 0.f, 0.f)).GetSafeNormal2D() * FMath::Min(2400.0 - Gap, 500.0 * Dt); }
 	}
+	for (TActorIterator<AEyeBeast> It(GetWorld()); It; ++It)
+	{
+		// (Claude di Manu) nemmeno dentro un mostro gigante: il busto e' una sfera
+		if (It->IsHiddenUnder()) { continue; }
+		FVector C = Loc + FVector(0.f, 0.f, 1500.f);
+		const FVector Was = C;
+		if (It->PushBody(C, 1100.f)) { Loc += (C - Was).GetSafeNormal2D() * FMath::Min((C - Was).Size2D(), 600.0 * Dt); }
+	}
 	Loc.Z = WalkZ(Loc, Dt);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	{
 		const FVector Eye = GetEyePoint();
-		Pose(FMath::Clamp((Tgt->GetActorLocation() - Eye).Rotation().Pitch, -35.f, 10.f));
+		Pose(FMath::Clamp((GoTo - Eye).Rotation().Pitch, -35.f, 10.f));
 	}
 	Steps(1.f);
-	if (!GTestStill) { UpdateGuns(Dt, (!bFriendly || bHunt) ? Tgt : nullptr); }
+	UpdateGuns(Dt);
 	if (!bSeen && D < 60000.f)
 	{
 		bSeen = true;
@@ -227,7 +250,7 @@ AActor* AEyeGiant::ChoosePrey(AEyeSurvivor* P, bool bFriendly) const
 {
 	const FVector Me = GetActorLocation();
 	AActor* Best = nullptr;
-	float BestD = 16000.f;
+	float BestD = 32000.f;
 	if (!bFriendly && P && !P->IsDead())
 	{
 		const float D = FVector::Dist2D(Me, P->GetActorLocation()) * 0.7f;   // tu sei la preda preferita
@@ -339,7 +362,7 @@ void AEyeGiant::CheckParts(AActor* By)
 		UE_LOG(LogTemp, Display, TEXT("EyeGiant: spento (occhi %d di %d)"), EyeNow, EyeStart);
 		if (AEyeSurvivor* P = LocalPlayer(this))
 		{
-			P->ShowMessage(TEXT("IL COLOSSO SI E' SPENTO! VAI AI SUOI PIEDI E PREMI F: E' TUO"), 4.f, true);
+			P->ShowMessage(P->GetFaction() == Faction ? TEXT("IL COLOSSO SI E' SPENTO! VAI AI SUOI PIEDI E PREMI F") : TEXT("IL COLOSSO NEMICO E' ACCECATO E FERMO: SPEZZAGLI LE GAMBE"), 4.f, true);
 			P->AddKill(500, TEXT("COLOSSO SPENTO"));
 		}
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Smoke(GetActorLocation() + FVector(0, 0, 4200.f), 6, 300.f, FLinearColor(0.12f, 0.12f, 0.12f), 6.f, 60.f); }
@@ -377,7 +400,6 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	Loc += FRotator(0.f, Heading, 0.f).Vector() * Pace * Dt;
 	Loc.Z = WalkZ(Loc, Dt);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
-	bAiming = !bMenu && (PC->IsInputKeyDown(EKeys::LeftMouseButton) || AEyeGiant::GTestFire);
 	Pose(FMath::Clamp(P->GetView().Pitch, -35.f, 10.f));
 	Steps(0.7f);
 	// il pilota sta nella testa: la vista e' quella del gigante
@@ -398,27 +420,7 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 		}
 		else if (Cockpit.IsBuilt()) { P->SetSeatCam(true, Cockpit.GetEye()); }   // gli occhi del pilota seduto in cabina
 	}
-	// CLIC: tutte le armi insieme, dove guardi (fino a 160 m)
-	BeamCool -= Dt;
-	if (bAiming && Aim > 0.5f && BeamCool <= 0.f)
-	{
-		BeamCool = 1.f;
-		static const FLinearColor Col[3] = { FLinearColor(1.f, 0.22f, 0.1f), FLinearColor(1.f, 0.8f, 0.35f), FLinearColor(0.4f, 1.f, 0.25f) };
-		const FVector Eye = P->GetEye();
-		const FVector Dir = P->GetView().Vector();
-		const float Skip = GThirdView ? FMath::Max(900.f, FVector::DotProduct(GetActorLocation() + FVector(0.f, 0.f, 3000.f) - Eye, Dir) + 1500.f) : 900.f;   // da fuori: oltre il colosso
-		FIntVector V; FVector Hit, N; float D = 0.f;
-		const FVector At = W->Raycast(Eye + Dir * Skip, Dir, 16000.f, V, Hit, N, D) ? Hit : Eye + Dir * (Skip + 16000.f);
-		TArray<FVector> M;
-		Muzzles(M);
-		if (EyeNow > 0 || M.Num() == 0) { M.Add(GetEyePoint()); }
-		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
-		{
-			for (const FVector& F : M) { FX->Lance(F, At, Col[Faction], 26.f, 0.22f); FX->Flash(F, Col[Faction], 14.f, 1600.f, 0.12f); }
-		}
-		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_near"), Eye, 0.6f, 0.7f, 40000.f); }
-		Boom(At, 420.f, 220.f, P);
-	}
+	PilotGuns(Dt, P, PC, bMenu);   // le armi (Terra/EyeGiantGuns.cpp)
 }
 
 void AEyeGiant::TickDead(float Dt)
@@ -612,9 +614,10 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	GaitWeight = FMath::Lerp(GaitWeight,bStepping?1.f:0.f,EyeMotion::Blend(4.f,Dt));
 	Pose(bStill ? -25.f : NetPitch);
 	if (!bStill) { Steps(0.8f); }
+	if (bStepping) { Smash(Dt, 1.f, this); }   // (Claude di Manu) chi ospita rompe per chi e' entrato e guida
 	// salire nella testa: spento (o dei Fnord e tu sei Fnord) e nessuno lo guida
-	if (!bPuppet || !P || !PC || RemotePilotId >= 0) { return; }   // (Claude di Simo) si sale sempre
-	const bool bNear = !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
+	if (!bPuppet || !P || !PC || RemotePilotId >= 0) { return; }   // solo chi e' della sua fazione
+	const bool bNear = P->GetFaction() == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
 	PromptCool -= Dt;
 	if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL COLOSSO E GUIDALO"), 0.6f); }
 	if (bNear && PC->WasInputKeyJustPressed(EKeys::F))
@@ -622,6 +625,7 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 		Pilot = P;
 		P->CloseMenu();
 		P->SetRiding(true);
+		P->ShowMessage(GunHelp(Faction), 6.f);
 		if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_GiantPilot(NetId, true); }
 	}
 }

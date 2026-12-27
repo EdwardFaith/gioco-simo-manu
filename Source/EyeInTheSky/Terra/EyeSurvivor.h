@@ -141,7 +141,7 @@ struct FEyeSurvivorInput
 	bool bCrouch = false, bCrouchPressed = false;
 	bool bFire = false, bFirePressed = false;
 	bool bAim = false;
-	bool bReload = false, bKick = false, bUse = false, bGrenade = false;
+	bool bReload = false, bKick = false, bKickHeld = false, bUse = false, bGrenade = false;
 	bool bAbility = false;   // P a piedi: l'abilita' della fazione (prima V)
 	bool bThirdKey = false;   // V a piedi: terza / prima persona
 	bool bFactionKey = false;   // (Claude di Manu) J a piedi: rampino di tela (Fnord), due armi (Fedeli)
@@ -274,6 +274,12 @@ public:
 	int32 GetSplashKind() const { return MeleeSplashKind; }
 	int32 GetSplashSeed() const { return MeleeSeed; }
 	bool IsExecuting() const { return ExecTime > 0.f; }
+	/** (Claude di Manu) la fatality o il pasto (E tenuto): lo schermo si fa da cinema. E un corpo da mangiare vicino a un Fnord ferito. */
+	bool IsFatality() const;
+	float FatalityTime() const { return ExecT; }
+	FString FatalityName() const;
+	bool HasMealNear() const { return bMealNear; }
+	bool StartMeal();
 
 	/** Testo in mezzo allo schermo. */
 	void ShowMessage(const FString& Text, float Seconds = 3.f, bool bBig = false);
@@ -881,6 +887,13 @@ private:
 	int32 ExecStomps = 0;        // quanti attimi della mossa sono gia' passati
 	// --- (Claude di Manu) IL CORPO A CORPO (Terra/EyeMelee.cpp): i colpi di E, le esecuzioni, le mani e la gamba ---
 	int32 ExecStyle = 0, LastFin = -1;
+	float KickHold = -1.f;
+	bool bKickSent = false, bMealNear = false;
+	FVector MealAt = FVector::ZeroVector;
+	void KickKey(bool bPressed, bool bHeld, float Dt);
+	void StartFatality(AEyeTerraEnemy* T);
+	void UpdateMeal(float Dt);
+	void FatalFX(uint8 What, const FVector& At, const FVector& Fwd, bool bDark);
 	float ExecT = 0.f, ExecLen = 1.f, ExecHold = 0.f;
 	bool bExecKilled = false;
 	FVector ExecPush = FVector::ZeroVector;

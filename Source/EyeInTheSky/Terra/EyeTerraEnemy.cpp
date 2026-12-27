@@ -802,23 +802,21 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 	{
 		Die(Dir, Player, 0);
 	}
-	// Senza gambe: si striscia
-	if (!bDead && Kind != EEyeEnemyKind::Spider && !IsCelestial())
+}
+
+/** (Claude di Manu) Chi perde le gambe CADE: conta anche lo stinco (prima, saltato solo quello, restava in piedi sul moncone). */
+void AEyeTerraEnemy::CheckLegs()
+{
+	if (bDead || Legs.Num() == 0 || IsCelestial() || (HeldTime > 0.f && bHeldUp)) { return; }   // chi e' tenuto su da qualcuno non cade
+	int32 Left = 0;
+	for (const int32 L : Legs)
 	{
-		int32 LegsLeft = 0;
-		for (int32 L : Legs) { LegsLeft += Parts[L].bDetached ? 0 : 1; }
-		if (LegsLeft < 2 && !bCrawling)
-		{
-			bCrawling = true;
-			DownTime = 0.f;
-		}
+		bool bGood = !Parts[L].bDetached;
+		for (int32 c = 0; c < Parts.Num() && bGood; ++c) { bGood = !(Parts[c].Parent == L && Parts[c].bLeg && Parts[c].bDetached); }
+		Left += bGood ? 1 : 0;
 	}
-	if (Kind == EEyeEnemyKind::Spider && !bDead)
-	{
-		int32 LegsLeft = 0;
-		for (int32 L : Legs) { LegsLeft += Parts[L].bDetached ? 0 : 1; }
-		if (LegsLeft <= 3) { DownTime = FMath::Max(DownTime, 2.5f); }
-	}
+	if (Kind == EEyeEnemyKind::Spider) { if (Left <= Legs.Num() / 2) { DownTime = 1.e6f; } return; }   // il ragno con mezze zampe non si rialza piu'
+	if (Left < 2 && !bCrawling) { bCrawling = true; DownTime = 0.f; }
 }
 
 void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
@@ -886,6 +884,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 			if (Parts[c].Parent == I) { Stack.Add(c); }
 		}
 	}
+	if (HasAuthority()) { CheckLegs(); }
 	// Il moncone spruzza
 	if (!IsCelestial())
 	{

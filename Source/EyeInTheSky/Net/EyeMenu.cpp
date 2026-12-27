@@ -1,5 +1,6 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
+#include "Terra/EyeTraining.h"
 #include "Terra/EyePad.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SLeafWidget.h"
@@ -1623,7 +1624,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("F"), TEXT("usa: porte, casse, sedili, botola, armeria, timone...") },
 		{ TEXT("V"), TEXT("prima / terza persona: a piedi e in ogni veicolo, gundam, colosso e nave") },
 		{ TEXT("tieni ALT"), TEXT("ti guardi intorno senza girarti") }, { TEXT("tieni ALT GR"), TEXT("mostra in basso i tasti utili in quel momento, a piedi e in ogni veicolo") },
-		{ TEXT("H"), TEXT("medicina") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, poteri, arsenale...") },
+		{ TEXT("H"), TEXT("siringa: +60 vita. Se perdi una parte del corpo sanguini: i Seguaci prendono i circuiti dai nemici abbattuti, i Fedeli stanno fermi 10 secondi, i Fnord mangiano i nemici, vivi o morti (E tenuto)") }, { TEXT("L"), TEXT("torcia") }, { TEXT("TAB  /  I"), TEXT("menu del compagno: zaino, poteri, arsenale...") },
 		{ TEXT("O"), TEXT("telefono: segna dove andare (obiettivo, zaino perso, amici)") },
 		{ TEXT("M"), TEXT("MAPPA 3D del pianeta: si sblocca la prima volta che entri nella sua atmosfera") },
 		{ TEXT("F6"), TEXT("MINIMAPPA 3D: normale, grande, spenta. Occhio = Seguaci, aureola = Fedeli, insetto = Fnord, teschio = uomini teschio, artigli = mostri; l'asta dice quanto stanno in alto o sottoterra") },
@@ -1644,7 +1645,7 @@ void SEyeMenu::AddControls()
 		{ TEXT("FEDELI (campagna)"), TEXT("la luce buca i muri (il 5 fino a 12 m) e colpisce chi c'e' dietro; il 4 sono le mani sacre") },
 		{ TEXT("FNORD (campagna)"), TEXT("il 4 sono le falci; l'acido cade ad arco e lascia pozze che bruciano e mangiano i blocchi") },
 		 { TEXT("tieni CLIC CENTRALE  /  Y"), TEXT("ruota delle armi: scegli col mouse e lascia; dentro la ruota clic SINISTRO / DESTRO cambia modello della stessa famiglia") },
-		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("nella campagna: la mano dei POTERI al posto dell'arma (scheda POTERI)") },
+		{ TEXT("G"), TEXT("granata") }, { TEXT("E"), TEXT("pugni e calci di fila; su un nemico ferito, a terra o di spalle: ESECUZIONE. TIENI PREMUTO: la FATALITY del tuo personaggio (anche tasto laterale del mouse)") }, { TEXT("Q"), TEXT("nella campagna: la mano dei POTERI al posto dell'arma (scheda POTERI)") },
 		{ TEXT("Q"), TEXT("nella GUERRA ETERNA: l'ABILITA' della tua classe (la classe si sceglie nel personaggio). La dote lavora da sola") },
 		{ TEXT("P"), TEXT("la stessa abilita' nella campagna, dove Q sono i poteri") },
 		{ TEXT("1 - 3  /  ROTELLA"), TEXT("guerra eterna: le TRE ARMI della classe. I Seguaci girano il tamburo nel braccio destro") },
@@ -1995,6 +1996,7 @@ void SEyeMenu::ResetProgress(AEyeTerraController* PC)
 	}
 	if (PC) { if (AEyeSurvivor* Me = Cast<AEyeSurvivor>(PC->GetPawn())) { Me->ForgetPowers(); } }   // (Claude di Simo) anche i ranghi dei poteri
 	EyeMissions::Restart();
+	EyeTraining::Forget();   // (Claude di Manu) anche il campo d'addestramento
 	EyeMates::Forget();   // (Claude di Simo) i compagni tornano reclute
 	// la guerra galattica da capo (decide chi ospita: qui si e' sempre da soli o si ospita)
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("EyeGuerra.sav")), false, false, true);

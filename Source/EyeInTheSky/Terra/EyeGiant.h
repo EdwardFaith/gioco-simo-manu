@@ -75,6 +75,8 @@ public:
 	bool SetRemotePilot(int32 PlayerId, bool bOn);
 	int32 GetRemotePilot() const { return RemotePilotId; }
 	void SetNetMove(const FVector& Pos, float H, float Ph, float Pitch) { NetPos = Pos; NetHeading = H; NetPhase = Ph; NetPitch = Pitch; }
+	/** Un colpo arrivato dalla rete: bReal da chi lo guida a chi ospita, se no solo da vedere. */
+	void NetShot(uint8 Kind, const FVector& From, const FVector& To, AActor* By, bool bReal);
 	static void DuoTest(UObject* Ctx);   // prova -EyeGiantDuoTest
 
 private:
@@ -119,8 +121,22 @@ private:
 	void PoseSpider(float Dt, float HeadPitch);
 	/** Le bocche delle armi ancora attaccate (mondo). */
 	void Muzzles(TArray<FVector>& Out) const;
-	/** Chi ospita: spara (raffiche e il colpo dell'occhio) alla preda. */
-	void UpdateGuns(float Dt, AActor* Tgt);
+	// --- (Claude di Manu) LE ARMI, diverse per fazione (Terra/EyeGiantGuns.cpp) ---
+	struct FGunShot { uint8 Kind = 0; int32 N = 0; FVector From = FVector::ZeroVector, To = FVector::ZeroVector, Last = FVector::ZeroVector; float T = 0.f, Len = 0.f, Arc = 0.f; bool bLive = false, bReal = false, bTrack = false; TWeakObjectPtr<AActor> By; };
+	TArray<FGunShot> Shots;
+	FVector Mark = FVector::ZeroVector;      // a cosa spara (e verso dove va, senza una preda)
+	bool bMark = false, bBeamHot = false;
+	float GunCool[2] = { 2.f, 5.f }, BeamHeat = 0.f;
+	int32 ShotsFired = 0, Trampled = 0;      // per le prove
+	bool FindMark(AActor* Tgt, FVector& Out) const;
+	bool GunFrom(uint8 Kind, int32 N, FVector& Out) const;
+	void Trigger(int32 W, const FVector& At, AActor* By, bool bTrack);
+	void Launch(FGunShot& S, bool bReal);
+	void TickShots(float Dt);
+	void UpdateGuns(float Dt);
+	void PilotGuns(float Dt, class AEyeSurvivor* P, class APlayerController* PC, bool bMenu);
+	/** Il suolo vero sotto P (non i tetti). */
+	float TrueGround(const FVector& P) const;
 	void PlaceCockpit(float Dt);
 	void HideHead(bool bHide);
 	void Collapse(AActor* By);
@@ -134,8 +150,7 @@ private:
 	float Aim = 0.f;         // 0..1 le armi alzate
 	bool bAiming = false;
 	float Sink = 0.f;        // il ragno che crolla: quanto si e' abbassato (0..1)
-	float BurstCool = 3.f, ShotCool = 0.f, BoltCool = 8.f;
-	int32 BurstLeft = 0, NextMuzzle = 0;
+	int32 NextMuzzle = 0;
 	float PoseDt = 0.016f;
 	int32 CellsStart = 0, CellsNow = 0, EyeStart = 0, EyeNow = 0;
 	float Phase = 0.f;
@@ -143,7 +158,7 @@ private:
 	float StompCool = 3.f;
 	// se il colosso e' della tua fazione combatte per te, se no viene per te e per gli altri
 	TWeakObjectPtr<AActor> Prey;
-	float PreyTimer = 0.f;
+	float PreyTimer = 0.f, MarkTimer = 0.f;
 	AActor* ChoosePrey(class AEyeSurvivor* P, bool bFriendly) const;
 	float Flash = 0.f;
 	float DeadTime = 0.f;
@@ -167,7 +182,6 @@ private:
 	EyeRobot::FSet Robot;   // (Claude di Simo) i pezzi del ragno titano (rif. 01)
 	friend void ::EyeRobotTest(UObject*, AEyeSurvivor*, float);
 	TWeakObjectPtr<class AEyeSurvivor> Pilot;
-	float BeamCool = 0.f;
 	float PromptCool = 0.f;
 	void CheckParts(AActor* By);
 	void Pose(float HeadPitch);

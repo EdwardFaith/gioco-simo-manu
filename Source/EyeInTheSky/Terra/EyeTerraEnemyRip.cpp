@@ -13,12 +13,12 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 
-void AEyeTerraEnemy::Grabbed(float Sec, AActor* By, bool bStand)
+void AEyeTerraEnemy::Grabbed(float Sec, AActor* By, bool bStand, bool bLift)
 {
 	// chi lo tiene lo vede fermo subito, senza aspettare la risposta di chi ospita
 	if (bDead || IsCelestial()) { return; }
-	HeldTime = Sec; HeldBy = By; bHeldUp = bStand;
-	const float Amount = Sec + (bStand ? 100.f : 0.f);
+	HeldTime = Sec; HeldBy = By; bHeldUp = bStand; bHeldLift = bLift && Sec > 0.f;
+	const float Amount = Sec + (bStand ? 100.f : 0.f) + (bLift ? 200.f : 0.f);
 	if (EyeNet::ForwardCommand(this, 8, Amount, By, FVector::ZeroVector)) { return; }
 	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeCommand(this, 8, Amount, By, FVector::ZeroVector)); }
 	if (Sec > 0.f)
@@ -64,6 +64,7 @@ void AEyeTerraEnemy::Jolt(const FVector& Dir, float K)
 void AEyeTerraEnemy::PoseHeld(float Dt)
 {
 	HeldBlend = EyeMotion::Follow(HeldBlend, HeldTime > 0.f && bHeldUp && !bDead ? 1.f : 0.f, 14.f, Dt);
+	HeldLift = EyeMotion::Follow(HeldLift, HeldTime > 0.f && bHeldLift && !bDead ? 1.f : 0.f, bHeldLift ? 5.f : 22.f, Dt);
 	EyeMotion::Spring(JoltP, JoltPV, 0.f, 12.f, Dt);
 	EyeMotion::Spring(JoltR, JoltRV, 0.f, 12.f, Dt);
 	if (bDead || Torso == INDEX_NONE || (HeldBlend < 0.01f && FMath::Abs(JoltP) + FMath::Abs(JoltR) < 0.3f)) { return; }
@@ -74,11 +75,11 @@ void AEyeTerraEnemy::PoseHeld(float Dt)
 	if (Head != INDEX_NONE && !Parts[Head].bDetached) { EyePose::Turn(Parts[Head].Pivot, FRotator(JoltP * 0.9f + 6.f * HeldBlend, JoltR * 0.8f, JoltR * 0.7f)); }
 	if (!IsHuman() || HeldBlend < 0.01f) { return; }
 	// le ginocchia cedono e le braccia annaspano
-	EyePose::Place(P, P->GetRelativeLocation() + FVector(0.f, 0.f, -9.f * HeldBlend));
+	EyePose::Place(P, P->GetRelativeLocation() + FVector(0.f, 0.f, -9.f * HeldBlend + 46.f * HeldLift));   // sollevato: i piedi scalciano nel vuoto
 	for (int32 i = 0; i < Legs.Num(); ++i)
 	{
 		if (Parts[Legs[i]].bDetached) { continue; }
-		EyePose::Turn(Parts[Legs[i]].Pivot, FMath::Lerp(Parts[Legs[i]].Pivot->GetRelativeRotation(), FRotator(i == 0 ? 38.f : 14.f, 0.f, i == 0 ? -6.f : 6.f), HeldBlend));
+		EyePose::Turn(Parts[Legs[i]].Pivot, FMath::Lerp(Parts[Legs[i]].Pivot->GetRelativeRotation(), FRotator(FMath::Lerp(i == 0 ? 38.f : 14.f, 12.f + 26.f * FMath::Sin(T * 11.f + i * 2.6f), HeldLift), 0.f, i == 0 ? -6.f : 6.f), HeldBlend));
 		for (const FEyeBodyPart& C : Parts) { if (C.Parent == Legs[i] && !C.bDetached) { EyePose::Turn(C.Pivot, FRotator(-(i == 0 ? 58.f : 40.f) * HeldBlend, 0.f, 0.f)); } }
 	}
 	for (int32 i = 0; i < Arms.Num(); ++i)

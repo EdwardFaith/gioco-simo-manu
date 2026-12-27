@@ -113,6 +113,11 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 		{
 			for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It) { if (It->IsCapital()) { bPass |= It->PushShip(Center, Radius); } }
 		}
+		// (Claude di Manu) e il ponte di un incrociatore precipitato, per chi e' piccolo: blocco per blocco
+		if (Radius < 300.f || Cast<AEyeSurvivor>(Ctx))
+		{
+			for (TActorIterator<AEyeSpacePirateShip> It(World); It; ++It) { if (It->IsCapital() && It->IsSinking()) { bPass |= It->PushWreck(Center, FMath::Min(Radius, 300.f)); } }
+		}
 		// (Claude di Manu) le navi dei pirati e dei generali: solide per tutto quello che vola
 		if (Radius >= 150.f && !Cast<AEyeSurvivor>(Ctx))
 		{

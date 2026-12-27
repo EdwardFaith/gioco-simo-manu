@@ -14,6 +14,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Terra/EyeVehicle.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/FileHelper.h"
@@ -567,6 +569,14 @@ void AEyeGiant::Steps(float Amount)
 			const float FR = N == 8 ? 170.f : 380.f;
 			AEyeHorde::Blast(this, Foot, FR, 400.f, this);
 			EyeLanding::CrushPawns(this, Foot, FR, [&Foot](const FVector& Q) { return FMath::Abs(Q.Z - Foot.Z) < 400.f; });
+			// (Claude di Manu) i mezzi sotto il piede, e l'orma nel suolo
+			for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
+			{
+				if (It->IsWrecked() || FVector::DistSquared2D(It->GetActorLocation(), Foot) > FMath::Square(FR + 250.f) || FMath::Abs(It->GetActorLocation().Z - Foot.Z) > 500.f) { continue; }
+				FPointDamageEvent Ev; Ev.Damage = 700.f; Ev.ShotDirection = FVector::DownVector; Ev.HitInfo.ImpactPoint = It->GetActorLocation() + FVector(0.f, 0.f, 150.f);
+				It->TakeDamage(700.f, Ev, nullptr, this);
+			}
+			if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { const FVector Print(Foot.X, Foot.Y, TrueGround(Foot) + 40.f); if (VW->IsGeneratedAt(Print)) { VW->Carve(Print, N == 8 ? 75.f : 150.f, false, N == 8 ? 2 : 6); } }
 		}
 		AEyeSurvivor::Shake(this, Foot, 0.5f * V, 9000.f);
 		if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->PlayFar(TEXT("explosion_far"), Foot, 0.5f * V, N == 8 ? 0.7f : 0.45f, 40000.f); }
@@ -608,8 +618,9 @@ FVector AEyeGiant::FindSpot(const AEyeVoxelWorld* W, const FVector& P, int32 F)
 float AEyeGiant::WalkZ(const FVector& Loc, float Dt) const
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	const float G = W ? W->GroundZ(Loc) : Loc.Z;
-	if (G - Loc.Z > 900.f && Dt > 0.f) { return Loc.Z; }   // un palazzo: non ci sale sopra, lo sfonda
+	// (Claude di Manu) il suolo vero: sulle case non ci sale, ci passa in mezzo e le sbriciola
+	const float G = W ? TrueGround(Loc) : Loc.Z;
+	if (Dt <= 0.f) { return G; }
 	return FMath::FInterpTo(Loc.Z, G, Dt, 2.f);
 }
 
@@ -623,7 +634,7 @@ float AEyeGiant::Steer(float Want, float Dt)
 		const FVector Me = GetActorLocation();
 		const float R = Faction == 2 ? 1500.f : 700.f;
 		// prima la strada di adesso (non cambia idea a ogni passo), poi sempre piu' di lato
-		const float Try[10] = { SteerOff, 0.f, 25.f, -25.f, 50.f, -50.f, 80.f, -80.f, 115.f, -115.f };
+		const float Try[4] = { SteerOff, 0.f, 25.f, -25.f };   // (Claude di Manu) una strada quasi dritta la prende, se no passa in mezzo ai palazzi
 		bWall = true;
 		for (const float Off : Try)
 		{
@@ -645,25 +656,6 @@ void AEyeGiant::Boom(const FVector& At, float Radius, float Damage, AActor* By)
 	Mine = this;
 	if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { W->Detonate(At, Radius, Damage, By); }
 	Mine = nullptr;
-}
-
-void AEyeGiant::Smash(float Dt, float Fwd, AActor* By)
-{
-	SmashCool -= Dt;
-	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!W || SmashCool > 0.f || FMath::Abs(Fwd) < 0.1f) { return; }
-	SmashCool = 0.55f;
-	const FVector Me = GetActorLocation(), Dir = FRotator(0.f, Heading, 0.f).Vector() * FMath::Sign(Fwd), Sd(-Dir.Y, Dir.X, 0.f);
-	const float Reach = Faction == 2 ? 1900.f : 1150.f, Wide = Faction == 2 ? 1100.f : 450.f;
-	for (int32 s = -1; s <= 1; ++s)
-	{
-		const FVector Q = Me + Dir * Reach + Sd * (s * Wide);
-		if (!W->IsGeneratedAt(Q)) { continue; }
-		const float Top = W->GroundZ(Q);
-		if (Top - Me.Z < 900.f) { continue; }
-		Boom(FVector(Q.X, Q.Y, FMath::Min(Top - 200.f, Me.Z + FMath::FRandRange(500.f, 2200.f))), 620.f, 40.f, By);
-		return;
-	}
 }
 
 void AEyeGiant::HideHead(bool bHide)
@@ -708,46 +700,6 @@ void AEyeGiant::Muzzles(TArray<FVector>& Out) const
 			for (int32 n = 0; n < 2; ++n) { Out.Add(P.Pivot->GetComponentTransform().TransformPosition(FVector(270.f, s == 0 ? 20.f : -20.f, -44.f) * K)); }   // le mitragliatrici sparano di piu'
 		}
 	}
-}
-
-void AEyeGiant::UpdateGuns(float Dt, AActor* Tgt)
-{
-	static const FLinearColor Col[3] = { FLinearColor(1.f, 0.22f, 0.1f), FLinearColor(1.f, 0.8f, 0.35f), FLinearColor(0.4f, 1.f, 0.25f) };
-	static const float Every[3] = { 0.26f, 0.2f, 0.11f };
-	static const int32 Shots[3] = { 6, 8, 16 };
-	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
-	const float Dist = Tgt ? FVector::Dist(Tgt->GetActorLocation(), GetActorLocation()) : 1e9f;
-	bAiming = D && Dist < 16000.f;
-	if (!bAiming) { BurstLeft = 0; return; }
-	const FVector At = Tgt->GetActorLocation() + FVector(0.f, 0.f, 100.f);
-	BurstCool -= Dt;
-	ShotCool -= Dt;
-	BoltCool -= Dt;
-	if (BurstCool <= 0.f) { BurstCool = FMath::FRandRange(4.5f, 6.5f); BurstLeft = Shots[Faction]; }
-	if (BurstLeft > 0 && ShotCool <= 0.f && Aim > 0.6f)
-	{
-		ShotCool = Every[Faction];
-		--BurstLeft;
-		TArray<FVector> M;
-		Muzzles(M);
-		if (M.Num() > 0)
-		{
-			const FVector From = M[NextMuzzle++ % M.Num()];
-			const FVector Dir = ((At - From).GetSafeNormal() + FMath::VRand() * 0.02f).GetSafeNormal();
-			D->FireBullet(From, Dir * 13000.f, Faction == 0 ? 12.f : (Faction == 1 ? 9.f : 6.f), this, Col[Faction], Faction == 0 ? 160.f : 0.f, Faction);
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(From, Col[Faction], 14.f, 1600.f, 0.09f); }
-			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_far"), From, 0.35f, Faction == 0 ? 1.7f : 2.2f, 30000.f); }
-		}
-	}
-	// IL COLPO DELL'OCCHIO: si vede che carica, poi una sfera lenta che scoppia (si schiva)
-	if (EyeNow <= 0) { return; }
-	const FVector Eye = GetEyePoint();
-	if (BoltCool < 1.3f && FMath::FRand() < Dt * 14.f) { if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Eye, Col[Faction], 45.f, 3500.f, 0.14f); } }
-	if (BoltCool > 0.f) { return; }
-	BoltCool = FMath::FRandRange(10.f, 14.f);
-	const FVector From = Eye + GetActorForwardVector() * 350.f;
-	D->FireBullet(From, (At - From).GetSafeNormal() * 6000.f, 30.f, this, Col[Faction], 330.f, Faction);
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(TEXT("explosion_near"), From, 0.8f, 0.5f, 40000.f); }
 }
 
 // ---------------------------------------------------------------------------
@@ -951,13 +903,14 @@ void AEyeGiant::ColossiTest(UObject* Ctx, float Dt)
 			Step = 12;
 		}
 	}
-	else if (Step == 12 && T > Start.Z + 5.5f)
+	else if (Step == 12 && T > Start.Z + 6.6f)
 	{
 		Shot(TEXT("guida_spara"));
+		if (G[0].IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeColossi: chi guida ha sparato %d colpi, camminando rotti %d blocchi"), G[0]->ShotsFired, G[0]->Trampled); }
 		GTestFire = false;
 		Step = 13;
 	}
-	else if (Step == 13 && T > Start.Z + 6.2f)
+	else if (Step == 13 && T > Start.Z + 7.4f)
 	{
 		AEyeGiant* R = G[0].Get();
 		if (R) { R->LeavePilot(false); UE_LOG(LogTemp, Display, TEXT("EyeColossi: sceso, a cavallo %d, testa visibile %d"), P->IsRiding() ? 1 : 0, R->Parts[Head].Mesh->GetVisibleFlag() ? 1 : 0); }

@@ -1,6 +1,7 @@
 // EYE IN THE SKY - TERRA: la vita di Edward (zaino,
 // casse, piccone, menu, costruzione, poteri, risveglio). Stessa classe di
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyeSurvivor.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
@@ -163,7 +164,9 @@ void AEyeSurvivor::UpdateLife(float Dt)
 
 void AEyeSurvivor::UseMedkit()
 {
-	if (Health >= 100.f && GetLostLimbs() == 0 && BareParts == 0)
+	// (Claude di Manu) la siringa da' solo vita: le parti del corpo ognuno se le rifa' a modo suo (EyeBleeding). I Fnord non ne usano: mangiano
+	if (Faction == 2) { ShowMessage(EyeBleeding::HowTo(2), 2.5f); return; }
+	if (Health >= 100.f)
 	{
 		return;
 	}
@@ -173,7 +176,6 @@ void AEyeSurvivor::UseMedkit()
 		return;
 	}
 	Heal(60.f);
-	RestoreLimbs();   // la siringa riattacca braccia e gambe
 	ShowMessage(TEXT("SIRINGA: +60"), 1.5f);
 	Sfx2D(this, TEXT("heal"), 0.9f);
 }
@@ -448,6 +450,7 @@ bool AEyeSurvivor::Sell(int32 Item, int32 N)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::OpenMenu(EEyeMenu M, AEyeTerraEnemy* Trader)
 {
+	if (M == EEyeMenu::Spider && EyeFrontline::On(this)) { return; }   // (Claude di Simo) nella guerra infinita il menu del compagno non c'e' (chiesto da Simo): armi e abilita' le da' la classe
 	Menu = M;
 	TradePartner = Trader;
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -485,7 +488,7 @@ void AEyeSurvivor::UpdateMenus(float Dt)
 		return;
 	}
 	if (In.bEscape && Menu != EEyeMenu::None) { CloseMenu(); return; }
-	if (In.bMenuSpider)
+	if (In.bMenuSpider && !EyeFrontline::On(this))
 	{
 		if (Menu == EEyeMenu::Spider) { CloseMenu(); }
 		else { CloseMenu(); OpenMenu(EEyeMenu::Spider); }
@@ -2538,7 +2541,7 @@ EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
 	const FVector Eye = GetEye();
 	const FVector Fwd = Camera->GetForwardVector();
 	// il ragno: lo guardi (o gli premi sopra col mirino) e si apre il suo menu
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this); Bot && Bot->IsOut())   // (Claude di Simo) solo se c'e' davvero
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this); Bot && Bot->IsOut() && !EyeFrontline::On(this))   // (Claude di Simo) solo se c'e' davvero
 	{
 		const FVector To = Bot->GetBodyCenter() - Eye;
 		const float D = To.Size();

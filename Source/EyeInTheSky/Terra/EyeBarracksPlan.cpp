@@ -908,6 +908,7 @@ namespace EyeBase
 			B.Skeleton();
 			switch (Style) { case 0: B.StyleRed(); break; case 1: B.StyleGold(); break; case 2: B.StyleGreen(); break; default: B.StyleScrap(); break; }
 			B.Furnish();
+			PlaceTurrets(*P, Style, Size, GPal[Style].Accent, GPal[Style].Column);
 			B.Prune();
 			return P;
 		}

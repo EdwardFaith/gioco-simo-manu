@@ -1226,6 +1226,15 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		FVector End = A + Step, AcidN = FVector::UpVector;
 		bool bDone = B.Life <= 0.f;
 
+		// (Claude di Manu) LO SCUDO delle caserme: da fuori non entra niente, da dentro si spara fuori
+		FVector Skin;
+		if (AEyeWar::ShieldHit(this, A, End, Skin))
+		{
+			if (FX) { FX->Sparks(Skin, -Dir, 6, FLinearColor(0.3f, 0.6f, 1.f), 700.f); FX->Flash(Skin, FLinearColor(0.3f, 0.6f, 1.f), 4.f, 400.f, 0.1f); }
+			if (B.Explode > 0.f && W && !B.bCosmetic) { W->Detonate(Skin - Dir * 40.f, B.Explode, B.Damage * 1.5f, B.Owner.Get()); }
+			Bullets.RemoveAtSwap(i);
+			continue;
+		}
 		// (Claude di Simo) che colpo e': quello di chi l'ha sparato (Terra/EyeImpact)
 		uint8 BlowHit = EyeImpact::None;
 		if (const AEyeTerraEnemy* By = Cast<AEyeTerraEnemy>(B.Owner.Get())) { BlowHit = B.Damage >= 27.f ? (uint8)EyeImpact::Sniper : EyeImpact::SoldierHit(By->GetSoldierFaction(), 0); }
@@ -1494,7 +1503,7 @@ void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
 			case 1: Player->GiveAmmo(1, 8); Msg = TEXT("+8 CARTUCCE"); break;
 			case 2: Player->GiveAmmo(2, 30); Msg = TEXT("+30 COLPI MITRA"); break;
 			case 3: Player->GiveGrenades(2); Msg = TEXT("+2 GRANATE"); break;
-			default: Player->Heal(50.f); Msg = TEXT("SIRINGA: +50"); break;
+			default: if (Player->GetFaction() == 2) { break; } Player->Heal(50.f); Msg = TEXT("SIRINGA: +50"); break;
 			}
 			if (!Msg.IsEmpty())
 			{

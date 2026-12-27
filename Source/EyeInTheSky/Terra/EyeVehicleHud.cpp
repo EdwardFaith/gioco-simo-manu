@@ -103,7 +103,7 @@ void AEyeGiant::FillRide(FEyeRideInfo& I) const
 {
 	auto Hurt = [this](int32 p) { return Parts.IsValidIndex(p) && Parts[p].Mesh && Parts[p].Start > 0 ? FMath::Clamp((1.f - (float)Parts[p].Mesh->NumCells() / Parts[p].Start) / 0.5f, 0.f, 1.f) : 0.f; };
 	auto Gone = [this](int32 p) { return !Parts.IsValidIndex(p) || Parts[p].bGone; };
-	auto Set = [&](FEyeRidePart& A, int32 p, bool bArm) { A.bGone = Gone(p); A.Hurt = Hurt(p); A.bWeapon = bArm; if (bArm) { A.Fire = FMath::Clamp((BeamCool - 0.55f) / 0.45f, 0.f, 1.f); } };
+	auto Set = [&](FEyeRidePart& A, int32 p, bool bArm) { A.bGone = Gone(p); A.Hurt = Hurt(p); A.bWeapon = bArm; if (bArm) { A.Fire = bAiming && FMath::Max(GunCool[0], 0.f) > 0.05f ? 1.f : 0.f; } };
 	I.Name = GetGiantName();
 	I.Hull = GetHealth();
 	I.Color = EyeConquest::SideColor(Faction);
@@ -141,7 +141,14 @@ void AEyeGiant::FillRide(FEyeRideInfo& I) const
 		Set(I.Poly({ FVector2D(-0.38f, -0.62f), FVector2D(0.38f, -0.62f), FVector2D(0.27f, -0.05f), FVector2D(-0.27f, -0.05f) }, 0.f), Chest, false);
 		Set(I.Disc(0.f, -0.78f, 0.14f, 0.f), Head, true);
 	}
-	I.Gun(TEXT("TUTTE LE ARMI"), TEXT("CLIC"), 1.f - BeamCool, FMath::Clamp((BeamCool - 0.55f) / 0.45f, 0.f, 1.f));
+	// (Claude di Manu) le due armi, diverse per fazione (Terra/EyeGiantGuns.cpp)
+	static const TCHAR* GunName[3][2] = { { TEXT("CANNONE PESANTE"), TEXT("MISSILI") }, { TEXT("RAGGIO SACRO"), TEXT("PIUME DI LUCE") }, { TEXT("MITRAGLIATRICI"), TEXT("MORTAIO DI ACIDO") } };
+	static const float GunLoad[3][2] = { { 1.3f, 6.f }, { 0.12f, 1.6f }, { 0.13f, 5.f } };
+	for (int32 w = 0; w < 2; ++w)
+	{
+		const float Left = FMath::Clamp(GunCool[w] / GunLoad[Faction][w], 0.f, 1.f);
+		I.Gun(GunName[Faction][w], w == 0 ? TEXT("CLIC") : TEXT("DESTRO"), Faction == 1 && w == 0 ? 1.f - BeamHeat : 1.f - Left, bAiming && Left > 0.6f ? 1.f : 0.f);
+	}
 }
 
 void AEyeWingShip::FillRide(FEyeRideInfo& I) const

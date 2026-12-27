@@ -279,6 +279,7 @@ public:
 	UFUNCTION(Server, Reliable) void Server_GiantHit(int32 Id, FVector_NetQuantize At, float Radius);
 	/** (Claude di Simo) un colpo a un mostro gigante (Terra/EyeBeast.cpp). */
 	UFUNCTION(Server, Reliable) void Server_BeastHit(int32 Id, FVector_NetQuantize At, float Damage);
+	UFUNCTION(Server, Unreliable) void Server_GiantShot(int32 Id, uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To);   // (Claude di Manu)
 	UFUNCTION(Server, Reliable) void Server_GiantPilot(int32 Id, bool bOn);
 	UFUNCTION(Server, Unreliable) void Server_GiantMove(int32 Id, FVector_NetQuantize10 Pos, float Heading, float Phase, int8 HeadPitch);
 	/** (Claude di Simo) LE NAVI PIRATA IN RETE (Space/EyeSpacePirates.cpp): un colpo (Kind 0 palla di cannone, 1 colpo/esplosione),
@@ -380,6 +381,9 @@ private:
 	void PowerFrame(int32 Pw, float X, float Y, float W, float H, bool bHot, float Alpha = 1.f);
 	/** Un bottone col riquadro del potere: true se cliccato. */
 	bool PowerButton(int32 Pw, float X, float Y, float W, float H, const FString& Label, bool bEnabled);
+	void DrawSplash(class AEyeSurvivor* P);
+	void DrawBars(class AEyeSurvivor* P);
+	float Bars = 0.f;
 	void DrawGame(class AEyeSurvivor* P);
 	void DrawSpiderMenu(class AEyeSurvivor* P);
 	/** (Claude di Simo) il mezzo che guidi: la SAGOMA coi danni, le armi, i tasti (Terra/EyeVehicleHud.cpp). Vero = ne guidi uno. */

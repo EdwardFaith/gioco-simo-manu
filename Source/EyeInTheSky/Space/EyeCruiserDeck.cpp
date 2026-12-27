@@ -126,7 +126,8 @@ FVector AEyeSpacePirateShip::GetCaptainSeat() const { return ToWorld(FVector(149
 FVector AEyeSpacePirateShip::DispatchPanel() const { return ToWorld(FVector(52.f, 42.f, DeckZ)); }
 bool AEyeSpacePirateShip::PanelOnline() const { return HasCell(54, 41, DeckZ + 2) || HasCell(54, 42, DeckZ + 2); }
 bool AEyeSpacePirateShip::HelmOnline() const { return HasCell(149, 20, DeckZ - 1); }
-bool AEyeSpacePirateShip::BayOnline(int32 Bay) const { return Bay == 0 ? HasCell(18, 33, DeckZ + 2) : HasCell(24, 43, DeckZ + 3); }
+// (Claude di Manu) via le macchine finte di cubi: i mezzi veri arrivano dalla stiva con la capsula. Pronto = non ancora sbarcato
+bool AEyeSpacePirateShip::BayOnline(int32 Bay) const { const AEyeSkyWar* SW = AEyeSkyWar::Get(this); return SW && SW->CargoSent(CapIndex) < 5 + Bay; }
 bool AEyeSpacePirateShip::StationOnline(int32 Station) const
 {
 	if (Station == 0) { return HasCell(80, 1, DeckZ + 2); }
@@ -490,7 +491,7 @@ void AEyeSpacePirateShip::BuildCapital()
 		Guide(114, DLen - 1, 10, 10, 2);
 	}
 
-	// --- PONTE, POPPA: L'HANGAR. Due mezzi pronti allo sbarco, la consolle per mandarli giu', le casse ---
+	// --- PONTE, POPPA: L'HANGAR. Due piazzole libere per lo sbarco, la consolle per mandarli giu', le casse ---
 	for (int32 Y : { 33, 43 }) for (int32 X = 11; X <= 28; ++X) for (int32 s : { -1, 1 }) { Put(X, Y + s * 4, DeckZ - 1, X % 4 ? Hazard : Lamp); }
 	Fill(54, 55, 39, 44, DeckZ, DeckZ + 1, St.Frame);
 	Fill(54, 54, 39, 44, DeckZ + 2, DeckZ + 2, ScreenBlue);
@@ -551,7 +552,6 @@ void AEyeSpacePirateShip::BuildCapital()
 		Fill(2, 6, 37, 43, F - 1, F - 1, Hazard); Fill(3, 5, 38, 42, F - 1, F - 1, NeonCyan);
 	}
 
-	ParkCargo(0);
 	FurnishDeck();
 	// ogni blocco ha il suo numero (uguale su tutti i computer): i danni viaggiano cosi'
 	IndexCell.Reset(Cells.Num());
@@ -766,55 +766,11 @@ void AEyeSpacePirateShip::RemeshDeck()
 		M->ClearAllMeshSections();
 		M->CreateMeshSection_LinearColor(0, V, Tr, N, UV, Col, false, false);
 		M->SetMaterial(0, EyeAssets::Material(TEXT("M_VoxelShip")));
-		M->SetWorldLocation(Offset);
+		if (!bHung) { M->SetWorldLocation(Offset); }   // (sul relitto resta attaccato allo scafo)
 	}
 	DirtyChunks.Reset();
 	bDirty = false;
 	RemeshTimer = 0.1f;
-}
-
-// ---------------------------------------------------------------------------
-// Il carico: gli stessi mezzi che sbarcano a terra
-// ---------------------------------------------------------------------------
-void AEyeSpacePirateShip::ParkCargo(int32 Count)
-{
-	if (ParkedCount == Count) { return; }
-	if (Count > 0 && Count < 5 && ParkedCount >= 0) { ParkedCount = Count; return; }
-	const int32 Previous = ParkedCount;
-	ParkedCount = Count;
-	const uint8 Paint = Faction == 0 ? GoodsRed : (Faction == 1 ? Marble : Moss);
-	for (int32 Bay = 0; Bay < 2; ++Bay)
-	{
-		if (Previous >= 0 && ((Previous >= 5 + Bay) == (Count >= 5 + Bay))) { continue; }
-		const int32 Y = Bay == 1 ? 43 : 33;
-		auto Part = [&](int32 X0, int32 X1, int32 A, int32 B, int32 Z0, int32 Z1, uint8 Material)
-		{
-			for (int32 X = X0; X <= X1; ++X) for (int32 D = A; D <= B; ++D) for (int32 H = Z0; H <= Z1; ++H) { Put(X + 9, Y + D, DeckZ + H, Material); TouchDeck(ShipToCell(X + 9, Y + D, DeckZ + H)); }
-		};
-		Part(3, 18, -3, 3, 0, 5, Air);
-		if (Count >= 5 + Bay) { continue; }
-		if (Bay == 1)
-		{
-			for (int32 S : { -3, 3 }) { Part(5, 18, S, S, 0, 1, Hull); Part(5, 18, S, S, 2, 2, Rail); }
-			Part(5, 18, -2, 2, 1, 2, Paint);
-			Part(9, 15, -2, 2, 3, 4, Steel);
-			Part(3, 9, 0, 0, 4, 4, Pipe);
-			Part(12, 13, 0, 1, 5, 5, ConsoleLit);
-		}
-		else
-		{
-			Part(6, 15, -1, 1, 1, 1, Paint);
-			Part(6, 9, -1, 1, 2, 2, Paint);
-			Part(10, 10, -1, 1, 2, 3, GlassDark);
-			Part(10, 14, -1, 1, 4, 4, Paint);
-			for (int32 S : { -1, 1 })
-			{
-				Part(14, 14, S, S, 2, 3, Steel);
-				Part(6, 6, S, S, 2, 2, Lamp);
-				for (int32 X : { 7, 13 }) { Part(X, X + 1, S * 2, S * 2, 0, 1, Hull); }
-			}
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -925,7 +881,7 @@ bool AEyeSpacePirateShip::IsArmour(const FIntVector& C) const
 bool AEyeSpacePirateShip::RemoveDeckCell(const FIntVector& C, bool bRecord)
 {
 	const uint8* T = Cells.Find(C);
-	if (!T || (*T & 0x7F) == GhostShip || IsArmour(C)) { return false; }
+	if (!T || (*T & 0x7F) == GhostShip || (!bHung && IsArmour(C))) { return false; }
 	Cells.Remove(C);
 	TouchDeck(C);
 	if (const int32* I = PropAt.Find(C))
@@ -936,7 +892,7 @@ bool AEyeSpacePirateShip::RemoveDeckCell(const FIntVector& C, bool bRecord)
 	}
 	if (bRecord)
 	{
-		if (const int32* N = CellIndex.Find(C)) { if (AEyeSkyWar* Fleet = AEyeSkyWar::Get(this)) { Fleet->RecordDeckHit(CapIndex, *N, !PanelOnline(), !BayOnline(0), !BayOnline(1)); } }
+		if (const int32* N = CellIndex.Find(C)) { if (AEyeSkyWar* Fleet = AEyeSkyWar::Get(this)) { Fleet->RecordDeckHit(CapIndex, *N, !PanelOnline(), false, false); } }
 	}
 	return true;
 }
@@ -1023,6 +979,98 @@ void AEyeSpacePirateShip::FollowWreck()
 	for (const FDeckLamp& L : DeckLamps) { if (L.C) { L.C->SetVisibility(false); } }
 	CapCockpit.SetVisible(false);
 	RootComponent->AttachToComponent(C->Root, Keep);
+	HungAt = RootComponent->GetComponentTransform();
+	bHung = true;
+}
+
+// ---------------------------------------------------------------------------
+// (Claude di Manu) IL RELITTO E' SOLIDO: il ponte cade storto con lo scafo e prima ci si passava dentro. I blocchi restano quelli:
+// un punto del mondo si riporta a quando la nave era dritta, si guarda li', e la spinta torna indietro.
+// ---------------------------------------------------------------------------
+FVector AEyeSpacePirateShip::ToUpright(const FVector& W) const { return bHung ? HungAt.TransformPositionNoScale(RootComponent->GetComponentTransform().InverseTransformPositionNoScale(W)) : W; }
+FVector AEyeSpacePirateShip::FromUpright(const FVector& W) const { return bHung ? RootComponent->GetComponentTransform().TransformPositionNoScale(HungAt.InverseTransformPositionNoScale(W)) : W; }
+
+AEyeSpacePirateShip* AEyeSpacePirateShip::WreckOf(const UObject* Ctx, int32 Cap)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (!W) { return nullptr; }
+	for (TActorIterator<AEyeSpacePirateShip> It(W); It; ++It) { if (It->bHung && It->CapIndex == Cap && !It->IsActorBeingDestroyed()) { return *It; } }
+	return nullptr;
+}
+
+bool AEyeSpacePirateShip::NearDeck(const FVector& Upright, float Radius) const
+{
+	const FVector S = ToShip(Upright);
+	const float R = Radius / DVS + 1.f;
+	return S.X > -FEyeDeckPlan::ApronX - R && S.X < Len + FEyeDeckPlan::ApronX + R && S.Y > -FEyeDeckPlan::ApronY - R && S.Y < Wid + FEyeDeckPlan::ApronY + R
+		&& S.Z > -R && S.Z < Fl(FEyeDeckPlan::Roof) + 14.f + R;
+}
+
+bool AEyeSpacePirateShip::PushWreck(FVector& Center, float Radius) const
+{
+	if (!bHung) { return false; }
+	FVector L = ToUpright(Center);
+	if (!NearDeck(L, Radius)) { return false; }
+	L -= Offset;
+	bool bAny = false;
+	auto Solid = [this](const FIntVector& C) { const uint8* T = Cells.Find(C); return T && (*T & 0x7F) != GhostShip; };
+	const FIntVector A = AEyeVoxelWorld::ToVoxel(L - FVector(Radius)), B = AEyeVoxelWorld::ToVoxel(L + FVector(Radius));
+	for (int32 z = A.Z; z <= B.Z; ++z) for (int32 y = A.Y; y <= B.Y; ++y) for (int32 x = A.X; x <= B.X; ++x)
+	{
+		if (!Solid(FIntVector(x, y, z))) { continue; }
+		const FVector Lo = FVector(x, y, z) * DVS, Hi = Lo + FVector(DVS);
+		const FVector Q(FMath::Clamp(L.X, Lo.X, Hi.X), FMath::Clamp(L.Y, Lo.Y, Hi.Y), FMath::Clamp(L.Z, Lo.Z, Hi.Z));
+		const FVector D = L - Q;
+		const double Dist = D.Size();
+		if (Dist >= Radius) { continue; }
+		if (Dist > KINDA_SMALL_NUMBER) { L = Q + D / Dist * Radius; }
+		else
+		{
+			// il centro e' dentro il blocco: dalla faccia libera piu' vicina
+			double Best = 1e9; FVector Go = FVector(0., 0., Hi.Z - L.Z + Radius);
+			for (int32 a = 0; a < 3; ++a) for (int32 s = -1; s <= 1; s += 2)
+			{
+				FIntVector N(x, y, z); N[a] += s;
+				const double Out = s > 0 ? Hi[a] - L[a] : L[a] - Lo[a];
+				if (Out < Best && !Solid(N)) { Best = Out; Go = FVector::ZeroVector; Go[a] = s * (Out + Radius); }
+			}
+			L += Go;
+		}
+		bAny = true;
+	}
+	if (bAny) { Center = FromUpright(L + Offset); }
+	return bAny;
+}
+
+bool AEyeSpacePirateShip::RayWreck(const FVector& Start, const FVector& Way, float& Best) const
+{
+	if (!bHung) { return false; }
+	const FVector A = ToUpright(Start), D = ToUpright(Start + Way * 100.f) - A;   // D: un metro
+	const FVector Mid = ToWorld(FVector(Len * 0.5f, Wid * 0.5f, DeckZ));
+	const float Reach = (Len + 2 * FEyeDeckPlan::ApronX) * DVS;
+	const float Along = FVector::DotProduct(Mid - A, D / 100.f);
+	for (float T = FMath::Max(0.f, Along - Reach); T < FMath::Min(Best, Along + Reach); T += 20.f)
+	{
+		const uint8* C = Cells.Find(AEyeVoxelWorld::ToVoxel(A + D * (T / 100.f) - Offset));
+		if (C && (*C & 0x7F) != GhostShip) { Best = T; return true; }
+	}
+	return false;
+}
+
+int32 AEyeSpacePirateShip::HitWreck(const FVector& At, float Radius)
+{
+	if (!bHung) { return 0; }
+	const FVector P = ToUpright(At);
+	if (!NearDeck(P, Radius)) { return 0; }
+	const FIntVector Mid = AEyeVoxelWorld::ToVoxel(P - Offset);
+	const int32 R = FMath::Clamp(FMath::CeilToInt(Radius / DVS), 0, 24);
+	int32 Gone = 0;
+	for (int32 z = -R; z <= R; ++z) for (int32 y = -R; y <= R; ++y) for (int32 x = -R; x <= R; ++x)
+	{
+		if (x * x + y * y + z * z <= R * R + 1) { Gone += RemoveDeckCell(Mid + FIntVector(x, y, z), false); }
+	}
+	if (Gone > 0) { if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(At, FLinearColor(0.2f, 0.2f, 0.22f), FMath::Min(24, 3 + Gone), FVector(0.f, 0.f, 200.f), 600.f, 14.f); } }
+	return Gone;
 }
 
 AEyeSpacePirateShip* AEyeSpacePirateShip::OfCapital(const UObject* Ctx, int32 Cap)
@@ -1053,7 +1101,7 @@ void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 	// l'incrociatore e' precipitato da solo (cannonate dell'altra flotta): l'interno se ne va con lui
 	AEyeSkyWar* SW = AEyeSkyWar::Get(this);
 	if (!bSinking && !bBreach && SW && SW->IsCapitalSinking(CapIndex)) { Sink(true); return; }
-	if (SW && !bBreach && !bSinking) { ParkCargo(SW->CargoSent(CapIndex)); ApplyDeckDamage(); }
+	if (SW && !bBreach && !bSinking) { ApplyDeckDamage(); }
 	DeckLighting();
 	if (!bBreach) { return; }
 	BreachLeft -= Dt;
@@ -1082,8 +1130,8 @@ void AEyeSpacePirateShip::UpdateCapital(float Dt, AEyeSurvivor* P)
 // per le navi (sfere grandi) il ponte e' fatto di scatole: la sovrastruttura, la terrazza, i due chioschi degli scaloni
 bool AEyeSpacePirateShip::PushShip(FVector& Center, float Radius) const
 {
-	if (!bCapital || bSinking) { return false; }
-	const FVector S = ToShip(Center);
+	if (!bCapital || (bSinking && !bHung)) { return false; }
+	const FVector S = ToShip(ToUpright(Center));   // (il relitto: storto, ma le scatole sono le stesse)
 	const float R = Radius / DVS;
 	constexpr int32 Ax = FEyeDeckPlan::ApronX, Ay = FEyeDeckPlan::ApronY;
 	const float F = Fl(FEyeDeckPlan::Roof);
@@ -1105,7 +1153,7 @@ bool AEyeSpacePirateShip::PushShip(FVector& Center, float Radius) const
 		else { L = Q + D / Dist * R; }
 		bAny = true;
 	}
-	if (bAny) { Center = ToWorld(L); }
+	if (bAny) { Center = FromUpright(ToWorld(L)); }
 	return bAny;
 }
 

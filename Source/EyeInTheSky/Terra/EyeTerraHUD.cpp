@@ -6,6 +6,8 @@
 // vede attraverso i muri, il mirino del fucile di precisione, il bagliore.
 // Menu (mouse): lo zaino del ragno (ZAINO / FABBRICA / POTERI / COSTRUISCI),
 // il mercante (compra / vendi), la mappa dei luoghi conosciuti.
+#include "Terra/EyeTraining.h"
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyePad.h"
 #include "Core/EyeAssets.h"
@@ -648,6 +650,7 @@ void AEyeTerraHUD::DrawHUD()
 		P->ShowMessage(FString::Printf(TEXT("MAPPA 3D DI %s SBLOCCATA: PREMI M"), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(P->GetActorLocation().X)).Name), 4.f, true);
 	}
 	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && DrawMoon(P)) { return; }   // (Claude di Simo) ai comandi di una luna
+	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && P->IsFatality()) { DrawSplash(P); DrawBars(P); return; }
 	DrawGame(P);
 	if (!P->IsReady() || P->IsDead())
 	{
@@ -678,6 +681,54 @@ void AEyeTerraHUD::DrawHUD()
 	case EEyeMenu::Workers: DrawWorkers(P); break;
 	default: break;
 	}
+}
+
+void AEyeTerraHUD::DrawSplash(AEyeSurvivor* P)
+{
+	const float SW = Canvas ? Canvas->ClipX : 0.f, SH = Canvas ? Canvas->ClipY : 0.f;
+	// (Claude di Manu) il sangue schizzato sugli occhi dopo un colpo da vicino: gocce ai bordi, colano e svaniscono
+	if (Canvas && P->GetMeleeSplash() > 0.01f)
+	{
+		static const FLinearColor Bl[3] = { FLinearColor(0.32f, 0.004f, 0.004f), FLinearColor(0.9f, 0.6f, 0.15f), FLinearColor(0.05f, 0.34f, 0.04f) };
+		const float Am = P->GetMeleeSplash();
+		FRandomStream Rs(P->GetSplashSeed());
+		const int32 N = FMath::RoundToInt(5.f + 13.f * FMath::Min(1.f, Am * 1.3f));
+		auto Dot = [&](const FVector2D& At, float R, FLinearColor C) { C.A = FMath::Min(1.f, Am * 1.5f) * 0.82f; Canvas->K2_DrawPolygon(nullptr, At, FVector2D(R, R), 12, C); };
+		for (int32 i = 0; i < N; ++i)
+		{
+			// ogni schizzo: una goccia, la coda che si assottiglia verso il bordo e le goccioline attorno; poi cola
+			const float An = Rs.FRandRange(0.f, 2.f * PI), Far = Rs.FRandRange(0.74f, 1.02f), R = (4.f + 15.f * FMath::Square(Rs.FRand())) * U;
+			const FVector2D Out(FMath::Cos(An), FMath::Sin(An));
+			const FVector2D At(SW * (0.5f + 0.5f * Far * Out.X), SH * (0.5f + 0.5f * Far * Out.Y));
+			const FLinearColor C = Bl[FMath::Clamp(P->GetSplashKind(), 0, 2)] * Rs.FRandRange(0.35f, 0.8f);
+			float Rk = R; FVector2D Pk = At;
+			for (int32 k = 0; k < 9; ++k) { Dot(Pk, Rk, C); Pk += Out * Rk * 0.75f; Rk *= 0.8f; }
+			const float Drip = (1.f - Am) * 90.f * U * Rs.FRandRange(0.2f, 1.f);
+			if (R > 9.f * U && Drip > 4.f) { DrawRect(FLinearColor(C.R, C.G, C.B, FMath::Min(1.f, Am * 1.5f) * 0.7f), At.X - R * 0.16f, At.Y, R * 0.32f, R + Drip); }
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const float A2 = An + Rs.FRandRange(-1.1f, 1.1f), D2 = R * Rs.FRandRange(1.3f, 4.5f);
+				Dot(At + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * D2, R * Rs.FRandRange(0.08f, 0.26f), C);
+			}
+		}
+	}
+}
+
+/** (Claude di Manu) la fatality: due strisce nere come al cinema e il suo nome, tutto il resto sparisce. */
+void AEyeTerraHUD::DrawBars(AEyeSurvivor* P)
+{
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	Bars = FMath::FInterpTo(Bars, P->IsFatality() ? 1.f : 0.f, P->GetWorld()->GetDeltaSeconds(), 9.f);
+	if (Bars < 0.01f) { return; }
+	const float H = SH * 0.105f * Bars;
+	DrawRect(FLinearColor::Black, 0.f, 0.f, SW, H);
+	DrawRect(FLinearColor::Black, 0.f, SH - H, SW, H);
+	if (!P->IsFatality()) { return; }
+	FString Big, Name = P->FatalityName();
+	if (!Name.Split(TEXT(": "), &Big, &Name)) { Big.Reset(); }
+	const float In = FMath::Clamp(P->FatalityTime() * 4.f, 0.f, 1.f);
+	if (!Big.IsEmpty()) { Text(Big, SW * 0.5f, H * 0.2f, FLinearColor(0.85f, 0.03f, 0.02f, In), (1.75f - 0.35f * In) * U, true); }
+	Text(Name, SW * 0.5f, SH - H * 0.68f, FLinearColor(0.92f, 0.88f, 0.8f, In), 0.95f * U, true);
 }
 
 void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
@@ -738,32 +789,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	{
 		DrawRect(FLinearColor(1.f, 0.95f, 0.8f, FMath::Clamp(P->GetGlare(), 0.f, 0.95f)), 0, 0, SW, SH);
 	}
-	// (Claude di Manu) il sangue schizzato sugli occhi dopo un colpo da vicino: gocce ai bordi, colano e svaniscono
-	if (Canvas && P->GetMeleeSplash() > 0.01f)
-	{
-		static const FLinearColor Bl[3] = { FLinearColor(0.32f, 0.004f, 0.004f), FLinearColor(0.9f, 0.6f, 0.15f), FLinearColor(0.05f, 0.34f, 0.04f) };
-		const float Am = P->GetMeleeSplash();
-		FRandomStream Rs(P->GetSplashSeed());
-		const int32 N = FMath::RoundToInt(5.f + 13.f * FMath::Min(1.f, Am * 1.3f));
-		auto Dot = [&](const FVector2D& At, float R, FLinearColor C) { C.A = FMath::Min(1.f, Am * 1.5f) * 0.82f; Canvas->K2_DrawPolygon(nullptr, At, FVector2D(R, R), 12, C); };
-		for (int32 i = 0; i < N; ++i)
-		{
-			// ogni schizzo: una goccia, la coda che si assottiglia verso il bordo e le goccioline attorno; poi cola
-			const float An = Rs.FRandRange(0.f, 2.f * PI), Far = Rs.FRandRange(0.74f, 1.02f), R = (4.f + 15.f * FMath::Square(Rs.FRand())) * U;
-			const FVector2D Out(FMath::Cos(An), FMath::Sin(An));
-			const FVector2D At(SW * (0.5f + 0.5f * Far * Out.X), SH * (0.5f + 0.5f * Far * Out.Y));
-			const FLinearColor C = Bl[FMath::Clamp(P->GetSplashKind(), 0, 2)] * Rs.FRandRange(0.35f, 0.8f);
-			float Rk = R; FVector2D Pk = At;
-			for (int32 k = 0; k < 9; ++k) { Dot(Pk, Rk, C); Pk += Out * Rk * 0.75f; Rk *= 0.8f; }
-			const float Drip = (1.f - Am) * 90.f * U * Rs.FRandRange(0.2f, 1.f);
-			if (R > 9.f * U && Drip > 4.f) { DrawRect(FLinearColor(C.R, C.G, C.B, FMath::Min(1.f, Am * 1.5f) * 0.7f), At.X - R * 0.16f, At.Y, R * 0.32f, R + Drip); }
-			for (int32 k = 0; k < 6; ++k)
-			{
-				const float A2 = An + Rs.FRandRange(-1.1f, 1.1f), D2 = R * Rs.FRandRange(1.3f, 4.5f);
-				Dot(At + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * D2, R * Rs.FRandRange(0.08f, 0.26f), C);
-			}
-		}
-	}
+	DrawSplash(P);
 	// Danno: rosso
 	if (P->GetDamageFlash() > 0.f)
 	{
@@ -1132,7 +1158,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (Base && Base->GetObjectLocation(EyeItems::B_Shipyard, Yard)) { Pin(Yard, TEXT("N"), FLinearColor(0.4f, 1.f, 0.5f)); }
 		FVector Wp;
 		FString WpLabel;
-		if (Bot && Bot->GetWaypoint(Wp, WpLabel)) { Pin(Wp, TEXT("V"), CGold); }   // l'obiettivo: solo il segno, senza scritta
+		if (EyeTraining::Active()) { if (EyeTraining::GetGoal(Wp)) { Pin(Wp, TEXT("V"), CGold); } }
+		else if (Bot && Bot->GetWaypoint(Wp, WpLabel)) { Pin(Wp, TEXT("V"), CGold); }   // l'obiettivo: solo il segno, senza scritta
 	}
 
 	// L'ora e il bioma (in alto a destra della bussola)
@@ -1157,7 +1184,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	FString MTitle, MLine;
 	float MProg = -1.f;
 	bool bCardBot = false, bCardMis = false;
-	if (!bMenu && !bFrontline)
+	if (!bMenu && !bFrontline && !EyeTraining::Active())
 	{
 		const bool bMis = EyeMissions::GetPanel(MTitle, MLine, MProg);
 		FVector To;
@@ -1195,6 +1222,33 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				DrawRect(CM, X + 14.f * U, Y + 52.f * U, (W - 28.f * U) * MProg, 4.f * U);
 			}
 		}
+	}
+
+	// (Claude di Manu) il campo d'addestramento, e le ferite: cosa manca, il sangue, come ci si cura (Terra/EyeTraining, EyeBleeding)
+	if (!bMenu)
+	{
+		auto Lines = [&](const FString& Title, const TArray<FString>& L, float Bar, float X, float Y, const FLinearColor& C, float Sc)
+		{
+			float W = Title.IsEmpty() ? 0.f : TextWidth(Title, 0.5f * U);
+			for (const FString& Q : L) { W = FMath::Max(W, TextWidth(Q, Sc * U)); }
+			W += 28.f * U;
+			const float Row = 44.f * Sc * U, H = (Title.IsEmpty() ? 8.f : 28.f) * U + Row * L.Num() + (Bar >= 0.f ? 16.f : 6.f) * U;
+			Panel(X, Y, W, H);
+			float Ty = Y + 6.f * U;
+			if (!Title.IsEmpty()) { Text(Title, X + 14.f * U, Ty, C, 0.5f * U); Ty += 22.f * U; }
+			for (int32 i = 0; i < L.Num(); ++i) { Text(L[i], X + 14.f * U, Ty, i == 0 ? (Title.IsEmpty() ? C : CGold) : CBone, Sc * U); Ty += Row; }
+			if (Bar >= 0.f)
+			{
+				DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X + 14.f * U, Ty + 4.f * U, W - 28.f * U, 5.f * U);
+				DrawRect(C, X + 14.f * U, Ty + 4.f * U, (W - 28.f * U) * FMath::Clamp(Bar, 0.f, 1.f), 5.f * U);
+			}
+			return Y + H;
+		};
+		FString TTitle;
+		TArray<FString> TLines;
+		float TBar = -1.f, Low = 390.f * U;   // sotto i messaggi al centro
+		if (EyeTraining::GetPanel(P, TTitle, TLines, TBar)) { Low = FMath::Max(Low, Lines(TTitle, TLines, TBar, 30.f * U, 24.f * U, FLinearColor(0.95f, 0.75f, 0.25f), 0.78f) + 16.f * U); }
+		if (EyeBleeding::GetPanel(P, TLines, TBar)) { Lines(FString(), TLines, TBar, 30.f * U, Low, EyeBleeding::IsBleeding() ? CBlood : CGold, 0.75f); }
 	}
 
 	// (Claude di Manu) il luogo della conquista dove sei: avamposto o torre (Terra/EyePosts.cpp)
@@ -1343,6 +1397,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			DrawSight(P, CX, CY);   // (Claude di Simo) una forma per famiglia di armi (Terra/EyeGunFeel)
 		}
 	}
+	DrawBars(P);
+
 	{
 		const float CX = SW * 0.5f, CY = SH * 0.5f;
 		if (P->GetHitMarker() > 0.f)
@@ -1359,7 +1415,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		if (P->GetExecuteTarget() && !P->IsExecuting())
 		{
-			Text(TEXT("[E] ESECUZIONE"), CX, CY + 90.f * U, CBlood, (0.95f + 0.08f * FMath::Sin(P->GetWorld()->GetTimeSeconds() * 9.f)) * U, true);
+			Text(P->GetFaction() == 2 ? TEXT("[E] ESECUZIONE   TIENI PREMUTO: LO MANGI VIVO") : TEXT("[E] ESECUZIONE   TIENI PREMUTO: FATALITY"), CX, CY + 90.f * U, CBlood, (0.95f + 0.08f * FMath::Sin(P->GetWorld()->GetTimeSeconds() * 9.f)) * U, true);
+		}
+		else if (P->HasMealNear())
+		{
+			Text(TEXT("TIENI [E]: MANGIA IL CORPO E TI CURI"), CX, CY + 90.f * U, CBlood, (0.95f + 0.08f * FMath::Sin(P->GetWorld()->GetTimeSeconds() * 9.f)) * U, true);
 		}
 		else if (!P->GetUsePrompt().IsEmpty())
 		{
@@ -1691,7 +1751,8 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		{
 			if (bShowExtra)
 			{
-				KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),EyeFrontline::On(this) ? TEXT("ABILITA'") : TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U);
+				if (EyeFrontline::On(this)) { KeyHints({ { TEXT("Q"),EyeFrontline::On(this) ? TEXT("ABILITA'") : TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U); }
+				else { KeyHints({ { TEXT("TAB"),AEyeSpiderBot::FormName(P) }, { TEXT("Q"),EyeFrontline::On(this) ? TEXT("ABILITA'") : TEXT("POTERI") }, { TEXT("M"),TEXT("MAPPA") }, { TEXT("B"),TEXT("COSTRUISCI") }, { TEXT("F7"),TEXT("OPERAI") }, { TEXT("ESC"),TEXT("MENU") } },SW*.5f,RowY,.5f*U); }
 			}
 			else if (!P->IsReloading() && P->GetDamageFlash()<=0.f && P->GetMessageTime()<=0.f && P->GetPowerComboTime()<=0.f)
 			{

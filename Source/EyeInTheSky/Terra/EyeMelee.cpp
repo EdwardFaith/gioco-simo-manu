@@ -4,6 +4,7 @@
 //  il ragno Fnord infilza con le zampe, affetta con gli artigli e morde coi cheliceri.
 //  - E senza vittime deboli: una combinazione di quattro colpi. Premuto prima che il colpo finisca, il prossimo parte da solo.
 //  - E su un nemico ferito, a terra o preso alle spalle: un'ESECUZIONE. Diverse per ogni fazione e con o senza piccone (tabella Fin).
+//  - E TENUTO su un nemico da finire: la FATALITY del personaggio (Terra/EyeFatality.inl). I Fnord mangiano: vivi e morti, e cosi' si curano.
 //  - Le braccia in piu' (Extra): tre coppie, U alta, D bassa, M in mezzo. Angelo: sei mani. Fnord: due coppie di zampe e i cheliceri.
 //  - Clic col piccone: quattro colpi di fila (PickPose), ognuno con caricamento, schiocco e ritorno.
 //
@@ -18,13 +19,16 @@
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EyeAssets.h"
+#include "Core/EyeCarve.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeArsenal.h"
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSfx.h"
@@ -38,7 +42,7 @@ namespace
 {
 	/** Una posa: quando, dove (avanti, destra, su dagli occhi), girata come, con che foga ci si arriva, mano aperta che afferra. */
 	struct FPoseKey { float T; FVector At; FRotator Rot; float Pow = 0.f; bool bGrab = false; };
-	enum EBeat : uint8 { BGrab, BThud, BCrack, BStab, BArm, BArm2, BHead, BHeadShow, BBurst, BHeart, BSqueeze, BGut, BDrop, BSwing, BBite };
+	enum EBeat : uint8 { BGrab, BThud, BCrack, BStab, BArm, BArm2, BHead, BHeadShow, BBurst, BHeart, BSqueeze, BGut, BDrop, BSwing, BBite, BLift, BSlam, BFire, BBoom, BLance, BSing, BWeb, BEat, BDive, NumBeats };
 	struct FBeat { float T; uint8 What; uint8 Limb; };   // Limb, per chi guarda da fuori: 0 destra, 1 sinistra, 2 montante, 3 calcio, 4 piccone, 5 tutte le braccia insieme
 	enum ENeed : uint8 { Standing = 1, Lying = 2, Hands = 4, Pick = 8, NeedsArm = 16 };
 	struct FFin
@@ -50,6 +54,7 @@ namespace
 		TArray<FBeat> Beats;
 		uint8 Fac = 0;
 		TArray<FPoseKey> U, D, M;   // le braccia in piu', la destra (la sinistra e' lo specchio)
+		uint8 Cls = 0, Fatal = 0;   // di quale classe; 1 fatality (E tenuto premuto), 2 il pasto su un corpo morto
 	};
 	/** La stessa mossa dall'altra parte. */
 	void Mirror(FVector& At, FRotator& Rot) { At.Y = -At.Y; Rot.Yaw = -Rot.Yaw; Rot.Roll = -Rot.Roll; }
@@ -307,7 +312,9 @@ namespace
 			{ { 0, V(0), R3(0) }, { .10f, V(-3, 1, -8), R3(-6, 3, 4) }, { .22f, V(9, 0, 3), R3(3, -2, -4), 2.4f }, { .48f, V(-5, 0, 4), R3(5, 0, 4) }, { .57f, V(18, 0, -2), R3(-3, 3, 9), 2.6f }, { .74f, V(10, 0, -1), R3(-1, -4, -8) }, { .84f, V(19, 0, -2), R3(-3, 4, 11), 2.4f }, { 1.0f, V(17, 0, -2), R3(-2, -5, -11) }, { 1.14f, V(-15, 0, 6), R3(9, 0, 0), 2.4f }, { 1.62f, V(0), R3(0) } },
 			{ { .06f, BSwing, 4 }, { .21f, BStab, 4 }, { .57f, BBite, 5 }, { .84f, BBite, 5 }, { 1.14f, BHead, 5 } }, 2,
 			{ { .16f, LU, R3(10, -10, 0) }, { .36f, V(72, 20, 0), R3(-14, -22, 0), 2.4f }, { 1.14f, V(70, 20, -1), R3(-14, -22, 0) }, { 1.5f, LU, R3(10, -10, 0) } }, {},
-			{ { .30f, PP, R3(10, 34, 0) }, { .48f, V(30, 15, 16), R3(8, 17.6, -34) }, { .57f, V(36, 8.5, 14), R3(0, -9.6, 16), 2.6f }, { .74f, V(31, 14, 18), R3(6, 16, -34) }, { .84f, V(37, 7.5, 14), R3(0, -12.8, 16), 2.4f }, { 1.14f, V(34, 7.5, 15), R3(4, -12, 16) }, { 1.5f, PP, R3(10, 34, 0) } } } };
+			{ { .30f, PP, R3(10, 34, 0) }, { .48f, V(30, 15, 16), R3(8, 17.6, -34) }, { .57f, V(36, 8.5, 14), R3(0, -9.6, 16), 2.6f }, { .74f, V(31, 14, 18), R3(6, 16, -34) }, { .84f, V(37, 7.5, 14), R3(0, -12.8, 16), 2.4f }, { 1.14f, V(34, 7.5, 15), R3(4, -12, 16) }, { 1.5f, PP, R3(10, 34, 0) } } },
+
+#include "Terra/EyeFatality.inl"
 	constexpr int32 NumFin = UE_ARRAY_COUNT(Fin);
 
 	const FLinearColor BloodOf[3] = { FLinearColor(0.34f, 0.006f, 0.006f), FLinearColor(0.95f, 0.6f, 0.12f), FLinearColor(0.07f, 0.42f, 0.05f) };
@@ -487,7 +494,7 @@ void AEyeSurvivor::StartFinisher(AEyeTerraEnemy* T, int32 Which)
 		int32 Again = -1;
 		for (int32 i = 0; i < NumFin; ++i)
 		{
-			if (Fin[i].Fac != FMath::Min<int32>(Faction, 2)) { continue; }
+			if (Fin[i].Fatal || Fin[i].Fac != FMath::Min<int32>(Faction, 2)) { continue; }
 			const uint8 N = Fin[i].Need;
 			if (bPick ? !(N & Pick) : !(N & Hands)) { continue; }
 			if (!bArms && Faction == 0 && i != 4) { continue; }   // l'angelo e il ragno ne hanno altre
@@ -509,9 +516,10 @@ void AEyeSurvivor::StartFinisher(AEyeTerraEnemy* T, int32 Which)
 	ExecHold = 0.f;
 	MeleeTime = 0.f; KickTime = 0.f; SwingTime = 0.f; ReloadTimer = 0.f; bMeleeNext = false;
 	bExecKilled = false;
-	T->Grabbed(ExecLen + 0.1f, this, (Fin[Which].Need & Standing) != 0);
+	T->Grabbed(ExecLen + (Fin[Which].Fatal ? 2.f : 0.1f), this, (Fin[Which].Need & Standing) != 0);
 	RigNet(1, Which);
-	ShowMessage(Fin[Which].Name, 1.1f);
+	if (!Fin[Which].Fatal) { ShowMessage(Fin[Which].Name, 1.1f); }
+	KickHold = -1.f;
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.7f, 0.8f); }
 	UE_LOG(LogTemp, Display, TEXT("EyeMischia: esecuzione %d %s"), Which, Fin[Which].Name);
 }
@@ -555,6 +563,7 @@ void AEyeSurvivor::UpdateExecution(float Dt)
 	SayPick(Dt);
 	if (ExecTime <= 0.f) { return; }
 	const FFin& F = Fin[FMath::Clamp(ExecStyle, 0, NumFin - 1)];
+	if (F.Fatal == 2) { UpdateMeal(Dt); return; }
 	AEyeTerraEnemy* T = ExecTarget;
 	if (!IsValid(T) || bDead || (T->IsDead() && !bExecKilled && ExecStomps == 0))
 	{
@@ -590,6 +599,183 @@ void AEyeSurvivor::UpdateExecution(float Dt)
 	if (ExecTime <= 0.f) { EndFinisher(); }
 }
 
+// ----------------------------------------------------------------------
+// LE FATALITY E IL PASTO DEI FNORD (E tenuto premuto)
+// ----------------------------------------------------------------------
+/** Quello che si vede e si sente di un attimo speciale, uguale per chi lo fa e per chi guarda da fuori. */
+void AEyeSurvivor::FatalFX(uint8 What, const FVector& At, const FVector& Fwd, bool bDark)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* S = UEyeSfx::Get(this);
+	if (!FX) { return; }
+	auto Snd = [&](const TCHAR* N, float Vol, float Pt) { if (S) { if (bRemote) { S->Play(N, At, Vol, Pt, 3500.f); } else { S->Play2D(N, Vol, Pt * FMath::FRandRange(0.96f, 1.04f)); } } };
+	const FVector Rt(-Fwd.Y, Fwd.X, 0.f), Up(0, 0, 1);
+	const FLinearColor Gold(1.f, 0.82f, 0.4f), Fire(1.f, 0.42f, 0.08f);
+	switch (What)
+	{
+	case BSlam:
+		Snd(TEXT("stomp"), 1.f, 0.6f); Snd(TEXT("gore"), 0.8f, 0.8f);
+		FX->Smoke(At - Up * 50.f, 7, 70.f, FLinearColor(0.32f, 0.3f, 0.27f), 1.2f, 50.f);
+		FX->Debris(At - Up * 60.f, FLinearColor(0.3f, 0.28f, 0.25f), 22, FVector(0, 0, 260.f), 520.f, 8.f);
+		break;
+	case BFire:
+		Snd(TEXT("impact_flesh"), 0.7f, 0.6f); Snd(TEXT("laser"), 0.35f, 0.5f);
+		FX->Flash(At, Fire, 9.f, 420.f, 0.2f);
+		FX->Sparks(At, -Fwd + Up * 0.6f, 16, Fire, 480.f);
+		FX->Debris(At, FLinearColor(1.f, 0.3f, 0.04f), 9, -Fwd * 60.f, 170.f, 4.5f);   // le gocce di metallo fuso
+		FX->Smoke(At + Up * 20.f, 2, 26.f, FLinearColor(0.12f, 0.1f, 0.09f), 0.9f, 90.f);
+		break;
+	case BBoom:
+	{
+		const bool bHoly = Faction == 1;
+		Snd(TEXT("explosion_near"), 0.9f, bHoly ? 1.3f : 1.05f); Snd(TEXT("gib"), 1.f, 0.8f);
+		if (bHoly) { FX->Flash(At, Gold, 16.f, 900.f, 0.3f); FX->LightShards(At, 34, Gold, 720.f); }
+		else { FX->Fireball(At + Fwd * 40.f, 150.f); FX->Shell(At, At + Fwd * 2600.f + Up * 260.f, Fire, 9000.f, 9.f); }
+		break;
+	}
+	case BLance:
+	{
+		// scende da sopra una spalla e lo passa da parte a parte
+		const float Sd = (ExecStomps & 1) ? 1.f : -1.f;
+		const FVector From = At + Up * 330.f + Rt * Sd * 230.f - Fwd * 60.f, To = At - (From - At).GetSafeNormal() * 120.f;
+		Snd(TEXT("laser"), 0.7f, 0.75f); Snd(TEXT("impact_flesh"), 1.f, 0.7f);
+		FX->Lance(From, To, Gold, 9.f, 0.55f);
+		FX->Flash(At, Gold, 11.f, 520.f, 0.2f);
+		FX->LightShards(At, 12, Gold, 420.f);
+		break;
+	}
+	case BSing:
+		Snd(TEXT("celestial_choir"), 0.55f, 1.f + 0.09f * (ExecStomps % 5)); Snd(TEXT("bell"), 0.5f, 0.8f + 0.12f * (ExecStomps % 5));
+		FX->Flash(At + Up * 40.f, Gold, 8.f, 520.f, 0.25f);
+		// le onde del canto: cerchi che si aprono
+		for (int32 k = 0; k < 18; ++k)
+		{
+			const float A = k / 18.f * 2.f * PI, B = A + 2.f * PI / 18.f, R = 34.f + 9.f * (ExecStomps % 4);
+			const FVector C = At + Up * 34.f - Fwd * 6.f;
+			FX->Beam(C + (Rt * FMath::Cos(A) + Up * FMath::Sin(A)) * R, C + (Rt * FMath::Cos(B) + Up * FMath::Sin(B)) * R, Gold, 1.1f, 0.24f);
+		}
+		break;
+	case BWeb:
+		Snd(TEXT("swing"), 0.6f, 1.4f); Snd(TEXT("spider_chitter"), 0.35f, 1.2f);
+		for (int32 k = 0; k < 16; ++k)
+		{
+			const float Z = FMath::FRandRange(-60.f, 60.f), Sl = FMath::FRandRange(-14.f, 14.f);
+			FX->Beam(At + Up * Z - Rt * 27.f - Fwd * 20.f, At + Up * (Z + Sl) + Rt * 27.f - Fwd * 20.f, FLinearColor(0.10f, 0.105f, 0.09f), 0.45f, 2.3f - ExecT * 0.5f);
+		}
+		break;
+	case BEat:
+		Snd(TEXT("eat"), 1.f, 0.75f); Snd(TEXT("gore"), 1.f, 1.1f); Snd(TEXT("spider_chitter"), 0.4f, 0.8f);
+		FX->Blood(At + Up * 25.f, -Fwd + Up * 0.5f, 40, 460.f, 0.9f, bDark);
+		FX->Blood(At + Up * 25.f, Up, 22, 380.f, 0.7f, bDark);
+		break;
+	case BDive:
+	{
+		// il falco: arriva in picchiata da un lato, passa sulla vittima e risale
+		const float Sd = (ExecStomps & 1) ? 1.f : -1.f;
+		const FVector From = At + Up * 420.f + Rt * Sd * 520.f - Fwd * 160.f, Out = At + Up * 380.f - Rt * Sd * 520.f + Fwd * 200.f;
+		const FLinearColor Red(1.f, 0.16f, 0.08f);
+		Snd(TEXT("screech"), 0.8f, 1.35f); Snd(TEXT("swing"), 1.f, 0.7f);
+		for (int32 k = -1; k <= 1; ++k) { FX->Beam(From + Fwd * k * 26.f, At + Fwd * k * 9.f, Red, k ? 0.7f : 1.8f, 0.12f); FX->Beam(At + Fwd * k * 9.f, Out + Fwd * k * 26.f, Red, k ? 0.7f : 1.8f, 0.2f); }
+		FX->Sparks(At, Up - Rt * Sd, 18, Red, 700.f);
+		FX->Flash(At, Red, 7.f, 420.f, 0.12f);
+		break;
+	}
+	default: break;
+	}
+}
+
+bool AEyeSurvivor::IsFatality() const { return ExecTime > 0.f && Fin[FMath::Clamp(ExecStyle, 0, NumFin - 1)].Fatal != 0; }
+FString AEyeSurvivor::FatalityName() const { return Fin[FMath::Clamp(ExecStyle, 0, NumFin - 1)].Name; }
+
+/** La fatality di questo personaggio. Senza braccia, o su chi striscia, resta l'esecuzione normale. */
+void AEyeSurvivor::StartFatality(AEyeTerraEnemy* T)
+{
+	const int32 Fc = FMath::Min<int32>(Faction, 2);
+	const int32 Kd = Fc > 0 && FMath::FRand() < 0.25f ? 0 : GetKind();   // ogni tanto quella comune a tutta la fazione
+	const bool bArms = !(LostLimbs & (EyeLimb::ArmL | EyeLimb::ArmR));
+	int32 Pick = -1;
+	if (T && (bArms || Fc == 2) && !T->IsCrawling() && T->IsHuman())
+	{
+		for (int32 i = 0; i < NumFin; ++i) { if (Fin[i].Fatal == 1 && Fin[i].Fac == Fc && (Fin[i].Cls == Kd || Pick < 0)) { Pick = i; } }
+	}
+	StartFinisher(T, Pick);
+}
+
+/** Il Fnord si china su un corpo e lo mangia: vita, sangue fermo, parti del corpo. */
+bool AEyeSurvivor::StartMeal()
+{
+	FVector At; AEyeTerraEnemy* Body = nullptr;
+	if (Faction != 2 || ExecTime > 0.f || !MoveState.bGround || !EyeBleeding::FindMeal(this, At, &Body, true)) { return false; }
+	int32 Which = -1;
+	for (int32 i = 0; i < NumFin; ++i) { if (Fin[i].Fatal == 2) { Which = i; } }
+	ExecStyle = Which; ExecTarget = Body; MealAt = At;
+	ExecLen = ExecTime = Fin[Which].Len;
+	ExecT = 0.f; ExecStomps = 0; ExecHold = 0.f; bExecKilled = true;
+	MeleeTime = KickTime = SwingTime = ReloadTimer = 0.f; bMeleeNext = false; KickHold = -1.f;
+	RigNet(1, Which);
+	UE_LOG(LogTemp, Display, TEXT("EyeMischia: pasto su un corpo, vita %.0f, arti persi %d"), Health, LostLimbs);
+	return true;
+}
+
+void AEyeSurvivor::UpdateMeal(float Dt)
+{
+	const FFin& F = Fin[ExecStyle];
+	if (ExecHold > 0.f) { ExecHold -= Dt; } else { ExecT += Dt; ExecTime = FMath::Max(0.f, ExecLen - ExecT); }
+	const FVector Gap(MealAt.X - GetActorLocation().X, MealAt.Y - GetActorLocation().Y, 0.f), Fwd = Gap.IsNearlyZero(1.f) ? FRotator(0.f, Yaw, 0.f).Vector() : Gap.GetSafeNormal2D();
+	ExecPush = ExecT < 1.6f ? ((Gap - Fwd * F.Dist) * 11.f).GetClampedToMaxSize(900.f) : FVector::ZeroVector;
+	const FRotator Look = (MealAt + FVector(0, 0, 18.f) - GetEye()).Rotation();
+	Yaw += FRotator::NormalizeAxis(Look.Yaw - Yaw) * EyeMotion::Blend(14.f, Dt);
+	Pitch = FMath::Lerp(Pitch, ExecT < 1.6f ? FMath::Clamp(Look.Pitch, -62.f, 0.f) : -14.f, EyeMotion::Blend(ExecT < 1.6f ? 14.f : 6.f, Dt));
+	AEyeTerraEnemy* T = ExecTarget;
+	const int32 Bk = IsValid(T) ? BloodKind(T) : 0;
+	while (ExecStomps < F.Beats.Num() && ExecT >= F.Beats[ExecStomps].T)
+	{
+		const FBeat B = F.Beats[ExecStomps++];
+		MeleeNet(B.Limb);
+		const FVector At = MealAt + FVector(0, 0, 22.f);
+		if (B.What == BEat)
+		{
+			FatalFX(BEat, At - FVector(0, 0, 25.f), Fwd, Bk == 2);
+			if (IsValid(T)) { EyeCarve::HitActor(T, T->GetCenter() + FMath::VRand() * 22.f, 12.f); }
+			EyeBleeding::Fed(this, 22.f, false);
+			StainHands(Bk);
+			Trauma = FMath::Min(1.f, Trauma + 0.45f); ExecHold = 0.07f;
+			MeleeSplash = FMath::Min(1.f, MeleeSplash + 0.35f); MeleeSplashKind = Bk; MeleeSeed = FMath::Rand();
+		}
+		else if (B.What == BGut)
+		{
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Blood(At, FVector(0, 0, 1), 60, 620.f, 0.9f, Bk == 2); FX->Debris(At, BloodOf[Bk], 24, FVector(0, 0, 200.f), 420.f, 8.f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("gib"), 1.f, 0.85f); }
+			if (IsValid(T)) { T->Rip(AEyeTerraEnemy::RipAll, Fwd, this); }
+			EyeBleeding::Fed(this, 20.f, true);
+			Trauma = FMath::Min(1.f, Trauma + 0.6f); ExecHold = 0.08f;
+		}
+		else if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("impact_flesh"), 0.7f, 0.8f); }
+	}
+	if (ExecTime <= 0.f) { ExecTarget = nullptr; EndFinisher(); }
+}
+
+/** E: premuto e lasciato i colpi (o l'esecuzione veloce), TENUTO la fatality; i Fnord mangiano anche i morti e tenendolo continuano a colpire. */
+void AEyeSurvivor::KickKey(bool bPressed, bool bHeld, float Dt)
+{
+	if (bPressed)
+	{
+		KickHold = 0.f;
+		// chi e' gia' da finire (o da mangiare) aspetta di capire se tieni premuto
+		bKickSent = !(FindExecuteTarget() || (bMealNear && !MeleeAimAt(260.f)));
+		if (bKickSent) { DoKick(); }
+		return;
+	}
+	if (KickHold < 0.f) { return; }
+	if (!bHeld) { KickHold = -1.f; if (!bKickSent) { DoKick(); } return; }
+	KickHold += Dt;
+	if (KickHold < 0.26f) { return; }
+	if (AEyeTerraEnemy* T = bNoFinish || MeleeTime > 0.12f ? nullptr : FindExecuteTarget()) { StartFatality(T); return; }
+	AEyeTerraEnemy* Near = MeleeAimAt(260.f);
+	if (!Near && bMealNear && StartMeal()) { return; }
+	if (MeleeTime <= 0.f && (Near || Faction == 2)) { bKickSent = true; DoKick(); }
+}
+
 void AEyeSurvivor::EndFinisher()
 {
 	DropTrophy(0.f);
@@ -622,8 +808,29 @@ void AEyeSurvivor::FinisherBeat(AEyeTerraEnemy* T, uint8 What, const FVector& Fw
 		DiaryAdd(TEXT("Diario.Uccisioni")); AddPowerEnergy(20.f);
 	};
 	const bool bChest = ExecStyle == 3 || ExecStyle >= 13;   // il cuore e le zampe: nel petto
+	if (What >= BLift) { FatalFX(What, Mid, Fwd, bDark); }
+	const float Rest = FMath::Max(0.3f, ExecLen - ExecT) + 1.5f;
 	switch (What)
 	{
+	case BLift: Snd(TEXT("impact_flesh"), 0.5f, 0.7f); T->Grabbed(Rest, this, true, true); Trauma = FMath::Min(1.f, Trauma + 0.15f); break;
+	case BSlam: T->Grabbed(Rest, this, true, false); T->Jolt(Fwd, 1.6f); T->Rip(AEyeTerraEnemy::RipSkull, Fwd, this); Spray(Mid, 40, 640.f); Trauma = 1.f; ExecHold = 0.12f; HitStop(0.07f); Splash(0.4f); break;
+	case BFire: T->Jolt((Rt * FMath::FRandRange(-1.f, 1.f) + Fwd * 0.5f).GetSafeNormal(), 0.8f); T->DebugHole(Mid - Fwd * 8.f + FMath::VRand() * 12.f, 7.f); Trauma = FMath::Min(1.f, Trauma + 0.22f); break;
+	case BLance: T->Jolt((Fwd + Rt * FMath::FRandRange(-0.8f, 0.8f)).GetSafeNormal(), 1.3f); T->Rip(AEyeTerraEnemy::RipChest, Fwd, this); Spray(Mid, 26, 560.f); Trauma = FMath::Min(1.f, Trauma + 0.55f); ExecHold = 0.08f; Splash(0.25f); break;
+	case BSing: T->Jolt((Rt * FMath::FRandRange(-1.f, 1.f) - Fwd * 0.5f).GetSafeNormal(), 1.2f); Trauma = FMath::Min(1.f, Trauma + 0.35f); if (FX) { FX->Blood(Head, -Fwd, 10, 260.f, 0.6f, bDark); } break;
+	case BWeb: T->Jolt(Rt * FMath::FRandRange(-1.f, 1.f), 0.7f); Trauma = FMath::Min(1.f, Trauma + 0.12f); break;
+	case BDive: Trauma = FMath::Min(1.f, Trauma + 0.35f); break;
+	case BEat:
+		T->Jolt((Rt * FMath::FRandRange(-1.f, 1.f) + Fwd * 0.4f).GetSafeNormal(), 1.2f);
+		if (!bExecKilled) { T->Rip(AEyeTerraEnemy::RipChest, Fwd, this); }
+		StainHands(Bk); EyeBleeding::Fed(this, 34.f, true);
+		Trauma = FMath::Min(1.f, Trauma + 0.5f); ExecHold = 0.08f; Splash(0.5f);
+		break;
+	case BBoom:
+		Spray(Mid, 90, 1150.f);
+		if (FX) { FX->Debris(Mid, BloodOf[Bk], 34, Fwd * 420.f + FVector(0, 0, 260.f), 680.f, 9.f); }
+		if (bExecKilled) { T->Rip(AEyeTerraEnemy::RipAll, Fwd, this); } else { Kill(AEyeTerraEnemy::RipAll, Fwd); }
+		Trauma = 1.f; ExecHold = 0.14f; HitStop(0.1f); Splash(1.f);
+		break;
 	case BGrab: Snd(TEXT("impact_flesh"), 0.6f, 0.8f); Trauma = FMath::Min(1.f, Trauma + 0.12f); T->Jolt(-Fwd, 0.5f); break;
 	case BSwing: Snd(TEXT("swing"), 0.8f, 0.8f); break;
 	case BBite:
@@ -632,6 +839,7 @@ void AEyeSurvivor::FinisherBeat(AEyeTerraEnemy* T, uint8 What, const FVector& Fw
 		T->Jolt((Rt * FMath::FRandRange(-1.f, 1.f) + Fwd * 0.4f).GetSafeNormal(), 1.1f);
 		T->Rip(AEyeTerraEnemy::RipSkull, Fwd, this);
 		StainHands(Bk);
+		if (Faction == 2) { EyeBleeding::Fed(this, 18.f, false); }   // ogni morso guarisce
 		Trauma = FMath::Min(1.f, Trauma + 0.55f);
 		ExecHold = 0.07f;
 		Splash(0.45f);
@@ -722,7 +930,7 @@ void AEyeSurvivor::FinisherBeat(AEyeTerraEnemy* T, uint8 What, const FVector& Fw
 		ExecHold = 0.13f; HitStop(0.09f);
 		Splash(1.f);
 		break;
-	case BDrop: DropTrophy(ExecStyle == 2 ? 1500.f : 260.f); Snd(TEXT("swing"), 0.6f, 1.1f); break;
+	case BDrop: DropTrophy(ExecStyle == 2 || Fin[ExecStyle].Fatal ? 1500.f : 260.f); Snd(TEXT("swing"), 0.6f, 1.1f); break;
 	default: break;
 	}
 }
@@ -890,7 +1098,9 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 				FIntVector Vx; FVector HP, HN; float HD = 0.f;
 				if (W && W->Raycast(Eye, Fwd, Faction == 2 ? 250.f : 170.f, Vx, HP, HN, HD))
 				{
-					W->HitVoxel(Vx, (MeleeMove == 3 ? 3 : 2) * (Faction == 2 ? 3 : 1), HP, HN);
+					// (Claude di Manu) gli Fnord non hanno piccone: le zampe scavano una galleria come lui (il calcio e' la mazzata)
+					if (Faction == 2 && !EyeTerra::IsCrate(W->GetVoxel(Vx))) { SwingStyle = MeleeMove == 3 ? 2 : 0; DigCount += DigBlow(HP, HN, Fwd); SwingHold = 0.f; }
+					else { W->HitVoxel(Vx, MeleeMove == 3 ? 3 : 2, HP, HN); }
 					MeleeHold = 0.05f;
 					Trauma = FMath::Min(1.f, Trauma + 0.3f);
 					if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(HP, FLinearColor(0.3f, 0.28f, 0.25f), 8, HN * 160.f, 300.f, 5.f); }
@@ -907,7 +1117,7 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 		}
 	}
 	// chi si puo' finire: la scritta sotto il mirino
-	if ((MeleeLook -= Dt) <= 0.f) { MeleeLook = 0.1f; MeleeMark = ExecTime > 0.f || bDead || Driving.IsValid() || bRiding ? nullptr : FindExecuteTarget(); }
+	if ((MeleeLook -= Dt) <= 0.f) { MeleeLook = 0.1f; MeleeMark = ExecTime > 0.f || bDead || Driving.IsValid() || bRiding ? nullptr : FindExecuteTarget(); FVector Mat; bMealNear = Faction == 2 && ExecTime <= 0.f && !bDead && !Driving.IsValid() && !bRiding && (Health < 99.f || LostLimbs || EyeBleeding::IsBleeding()) && EyeBleeding::FindMeal(this, Mat, nullptr, false); }
 }
 
 // ----------------------------------------------------------------------
@@ -1221,13 +1431,14 @@ void AEyeSurvivor::UpdateRemoteRig(float Dt, FEyeAvatarIn& A)
 		{
 			const uint8 B = F.Beats[ExecStomps++].What;
 			AEyeTerraEnemy* T = RigFoe.Get();
-			static const float Stop[15] = { 0.f, 0.05f, 0.06f, 0.10f, 0.07f, 0.07f, 0.09f, 0.09f, 0.11f, 0.08f, 0.f, 0.13f, 0.f, 0.f, 0.07f };
+			static const float Stop[NumBeats] = { 0.f, 0.05f, 0.06f, 0.10f, 0.07f, 0.07f, 0.09f, 0.09f, 0.11f, 0.08f, 0.f, 0.13f, 0.f, 0.f, 0.07f, 0.f, 0.12f, 0.f, 0.14f, 0.08f, 0.f, 0.f, 0.08f, 0.f };
 			ExecHold = Stop[B];
 			if (T && (B == BHeadShow || (ExecStyle == 1 && (B == BArm || B == BArm2)))) { TakeTrophy(T, B == BHeadShow ? AEyeTerraEnemy::RipHead : (B == BArm ? AEyeTerraEnemy::RipArmL : AEyeTerraEnemy::RipArmR)); }
-			if (B != BGrab && B != BThud && B != BCrack && B != BSwing && B != BDrop && B != BSqueeze) { StainHands(T ? BloodKind(T) : 0); }
+			if (B != BGrab && B != BThud && B != BCrack && B != BSwing && B != BDrop && B != BSqueeze && (B < BLift || B == BEat || B == BBoom)) { StainHands(T ? BloodKind(T) : 0); }
 			if (Heart && B == BHeart) { Heart->SetVisibility(true, true); Heart->SetRelativeScale3D(FVector(1.f)); }
 			if (Heart && B == BSqueeze) { Heart->SetVisibility(false, true); }
-			if (B == BDrop) { DropTrophy(ExecStyle == 2 ? 1500.f : 260.f); }
+			if (B == BDrop) { DropTrophy(ExecStyle == 2 || F.Fatal ? 1500.f : 260.f); }
+			if (B >= BLift) { FatalFX(B, T ? T->GetCenter() : GetActorLocation() + FRotator(0.f, Yaw, 0.f).Vector() * 95.f + FVector(0, 0, F.Fatal == 2 ? 10.f : 100.f), FRotator(0.f, Yaw, 0.f).Vector(), T && BloodKind(T) == 2); }
 		}
 	}
 	if (ExecTime <= 0.f) { if (Trophy) { DropTrophy(0.f); } if (Heart && Heart->IsVisible()) { Heart->SetVisibility(false, true); } }
@@ -1307,6 +1518,66 @@ void AEyeSurvivor::MeleeTest()
 			}
 		}
 	}
+	// PROVA -EyeTieniTest [-EyeFz=n]: il tasto E vero. 0 un tocco su un ferito = esecuzione; 1 tenuto su un ferito = fatality; 2 tenuto su uno sano = colpi e poi
+	// fatality; 3 (Fnord) tenuto su un corpo morto = pasto; 4 (Fnord) un corpo della folla lontana
+	static const bool bHoldKey = FParse::Param(FCommandLine::Get(), TEXT("EyeTieniTest"));
+	if (bHoldKey && !bRemote)
+	{
+		static int32 Step = -1, Ph = 0; static float Go = 20.f, T0 = 0.f; static FVector Spot; static TWeakObjectPtr<AEyeTerraEnemy> E;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		bGodMode = true;
+		if (Tm < Go) { return; }
+		if (Step < 0) { int32 Fz = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Fz); if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { TS->SetFaction(Fz); } Spot = GetActorLocation(); Step = 0; Go = Tm + 1.f;
+			// dove c'e' piu' spazio davanti
+			float Far = -1.f; const float Y0 = Yaw; const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			for (int32 q = 0; q < 16 && W; ++q)
+			{
+				FIntVector Vx; FVector H, N; float D = 1500.f;
+				if (!W->Raycast(Spot + FVector(0, 0, 90), FRotator(0.f, Y0 + q * 22.5f, 0.f).Vector(), 1500.f, Vx, H, N, D)) { D = 1500.f; }
+				if (D > Far) { Far = D; Yaw = Y0 + q * 22.5f; }
+			}
+			return;
+		}
+		if (Step > (Faction == 2 ? 4 : 2)) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: FINE")); FGenericPlatformMisc::RequestExit(false); Go = Tm + 99.f; return; }
+		const FVector F = FRotator(0.f, Yaw, 0.f).Vector();
+		static uint16 Crowd = 0;
+		if (Ph == 0)
+		{
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), Spot) < 2500.f) { It->Destroy(); } }
+			SetActorLocation(Spot); Vel = FVector::ZeroVector; Pitch = -4.f; Health = 100.f; LostLimbs = 0;
+			if (Step == 4) { if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->DebugCorpse(0, Spot + F * 150.f); } }
+			else if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				E = D->SpawnEnemy(EEyeEnemyKind::Bandit, Spot + F * 170.f + FVector(0, 0, 20.f));
+				if (E.IsValid()) { E->MakeSoldier(Faction == 0 ? 2 : 0, false); E->DebugCalm(); E->Grabbed(12.f, this, true); }
+			}
+			Ph = 1; Go = Tm + (Step >= 3 ? 0.9f : 0.2f);
+			return;
+		}
+		if (Ph == 1)
+		{
+			if (Step == 3 && E.IsValid()) { E->Rip(AEyeTerraEnemy::RipHeart, F, this); }
+			if (Step >= 3) { Health = 40.f; LostLimbs |= EyeLimb::ArmL; }
+			Ph = 2; Go = Tm + (Step >= 3 ? 1.2f : 0.2f);
+			return;
+		}
+		if (Ph == 2 && Step < 2 && E.IsValid()) { E->DebugWeaken(); }   // (ferito adesso: se no lo finiscono le guardie della citta')
+		if (Ph == 2) { if (E.IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: premo E, caso %d: vittima morta %d, vita %.2f, da finire %d"), Step, E->IsDead(), E->Life01(), FindExecuteTarget() != nullptr); } bScripted = true; Scripted = FEyeSurvivorInput(); Scripted.bKick = true; Scripted.bKickHeld = true; T0 = Tm; Ph = 3; return; }
+		if (Step == 0) { Scripted.bKickHeld = Tm - T0 < 0.08f; }
+		if (ExecTime > 0.f && Ph == 3)
+		{
+			const int32 Got = Fin[ExecStyle].Fatal, Want = Step == 0 ? 0 : (Step < 3 ? 1 : 2);
+			UE_LOG(LogTemp, Display, TEXT("EyeTieni: %s caso %d, fazione %d: parte %s dopo %.2f s"), Got == Want ? TEXT("OK") : TEXT("SBAGLIATO"), Step, Faction, Fin[ExecStyle].Name, Tm - T0);
+			Scripted.bKickHeld = false; Ph = 4;
+		}
+		if ((Ph == 4 && ExecTime <= 0.f) || Tm - T0 > 8.f)
+		{
+			if (Ph == 3) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: SBAGLIATO caso %d, fazione %d: non parte niente (vittima %d, morta %d, vita %.2f, nemica %d, a %.0f cm, pasto vicino %d, a terra %d)"), Step, Faction, E.IsValid(), E.IsValid() && E->IsDead(), E.IsValid() ? E->Life01() : 0.f, E.IsValid() && E->IsHostileTo(this), E.IsValid() ? FVector::Dist2D(E->GetActorLocation(), GetActorLocation()) : 0.f, bMealNear, MoveState.bGround); }
+			else if (Step >= 3) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: %s mangiato: vita %.0f, arti persi %d"), Health > 90.f && !LostLimbs ? TEXT("OK") : TEXT("SBAGLIATO"), Health, LostLimbs); }
+			Scripted = FEyeSurvivorInput(); ++Step; Ph = 0; Go = Tm + 0.6f;
+		}
+		return;
+	}
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeMischiaTest"));
 	if (!bOn || bRemote) { return; }
 	static int32 Move = -1, Shot = 0, Fz = 0, Vit = 2, Last = NumFin + 7;
@@ -1314,7 +1585,8 @@ void AEyeSurvivor::MeleeTest()
 	static FVector Spot; static float Yaw0 = 0.f;
 	static TWeakObjectPtr<AEyeTerraEnemy> Foe;
 	const float Tm = GetWorld()->GetTimeSeconds();
-	Health = 100.f; bGodMode = true;
+	if (ExecTime <= 0.f && Shot >= -2) { Health = 100.f; }
+	bGodMode = true;
 	if (Tm < Wait) { return; }
 	auto Foto = [](const FString& N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Mis%d_%s"), Fz, *N), true, false); };
 	if (Move < 0)
@@ -1363,6 +1635,8 @@ void AEyeSurvivor::MeleeTest()
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), Spot) < 2500.f) { It->Destroy(); } }
 		SetActorLocation(Spot); Vel = FVector::ZeroVector; Yaw = Yaw0; Pitch = -4.f;
 		SetPowerHand(false);
+		if (bFin && Fin[Move].Fatal && GetVisor() != Fin[Move].Cls && Fin[Move].Cls > 0) { SetVisor(Fin[Move].Cls); }
+		if (bFin && Fin[Move].Fatal && Faction == 2) { Health = 40.f; }
 		SwitchTimer = 0.f;
 		const bool bPick = bFin ? !(Fin[Move].Need & Hands) : Move >= NumFin + 4;
 		SwitchTo(bPick ? 3 : 2);
@@ -1374,12 +1648,14 @@ void AEyeSurvivor::MeleeTest()
 		Shot = -2; Wait = Tm + 1.3f;
 		return;
 	}
+	if (Shot == -3) { LostLimbs |= EyeLimb::ArmL; Health = 40.f; bNoFinish = false; if (!StartMeal()) { UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: SBAGLIATO niente da mangiare")); } LostLimbs |= EyeLimb::ArmL; Shot = 0; return; }
 	if (Shot == -2)
 	{
 		static bool bRestShot = false;
 		if (bOutside && !bRestShot) { bRestShot = true; Foto(FString::Printf(TEXT("%d_riposo"), Move)); return; }   // l'arma in mano, prima del colpo
 		bRestShot = false;
 		if (!Foe.IsValid() && !bAlone) { UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: %d niente vittima"), Move); ++Move; Shot = -1; return; }
+		if (bFin && Fin[Move].Fatal == 2) { Health = 40.f; LostLimbs |= EyeLimb::ArmL; Foe->Rip(AEyeTerraEnemy::RipHeart, FRotator(0.f, Yaw, 0.f).Vector(), this); Wait = Tm + 1.2f; Shot = -3; return; }
 		if (bFin) { if (!(Fin[Move].Need & Standing)) { Foe->Kicked(FVector::ZeroVector, this); } StartFinisher(Foe.Get(), Move); if (!(Fin[Move].Need & Standing)) { Wait = Tm + 0.05f; } }
 		else if (Move < NumFin + 4) { MeleeMove = Move - NumFin - 1; MeleeLast = MeleeMove < 0 ? -9.f : Tm; if (Foe.IsValid()) { Foe->Grabbed(3.f, this, true); } LastFin = -1; MeleeTime = 0.f; DoKick(); }
 		else { SwingTime = 0.f; SwingStyle = (Move - NumFin - 4 + 3) % 4; SwingLast = Tm; Swing(); }
@@ -1400,6 +1676,7 @@ void AEyeSurvivor::MeleeTest()
 		if (ExecTime > 0.f) { return; }
 		Foto(FString::Printf(TEXT("%d_99"), Move));
 		UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: %d %s, vittima %s, a %.0f cm"), Move, F.Name, Foe.IsValid() ? (Foe->IsDead() ? TEXT("MORTA") : TEXT("VIVA (sbagliato)")) : TEXT("sparita"), Foe.IsValid() ? FVector::Dist2D(Foe->GetActorLocation(), GetActorLocation()) : -1.f);
+		if (F.Fatal) { UE_LOG(LogTemp, Display, TEXT("EyeMischiaTest: fatality %d, vita %.0f, arti persi %d"), Move, Health, LostLimbs); }
 		++Move; Shot = -1; Wait = Tm + 0.5f;
 		return;
 	}

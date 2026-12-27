@@ -2,6 +2,7 @@
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyCraft.h"
+#include "Terra/EyeShipLanding.h"
 #include "Terra/EyeVehicle.h"
 #include "Net/EyeNet.h"
 #include "Terra/EyeConquest.h"
@@ -254,7 +255,13 @@ bool AEyeSkyWar::RayHit(const FVector& Start, const FVector& Dir, float MaxDist,
 	};
 	for (const FEyeFighter& F : Fighters) { if (F.Respawn <= 0.f && F.Root) { Try(F.Root, 3000.f); } }
 	for (const FEyeCapital& C : Capitals) { if (C.Root) { Try(C.Root, 40000.f); } }
-	for (const FEyeCapital& C : Capitals) { if (C.Root && !C.bSinking && EyeCruiser::Ray(C.Parts, Start, Dir, Best)) { bAny = true; } }   // (Claude di Simo) anche i pezzi
+	for (const FEyeCapital& C : Capitals) { if (C.Root && EyeCruiser::Ray(C.Parts, Start, Dir, Best)) { bAny = true; } }   // (Claude di Simo) anche i pezzi
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		// (Claude di Manu) e il ponte del relitto
+		if (!Capitals[i].bSinking) { continue; }
+		if (const AEyeSpacePirateShip* D = AEyeSpacePirateShip::WreckOf(this, i)) { bAny |= D->RayWreck(Start, Dir, Best); }
+	}
 	for (const FEyeLander& L : Landers) { if (L.State != 0 && L.Root) { Try(L.Root, 9000.f); } }
 	for (const FSkyWreck& Wr : Wrecks) { if (Wr.Root && Wr.Dead <= 0.f) { Try(Wr.Root, 3000.f); } }   // (Claude di Manu) anche quelli caduti
 	for (const FEyeCapital& C : Capitals)
@@ -390,6 +397,20 @@ void AEyeSkyWar::TakeShot(const FVector& At, bool bBig, float Power)
 			else { ShootCapital(Ci, At, Power); }
 			return;
 		}
+	}
+	// (Claude di Manu) e quello che cade o e' caduto: resta di ferro, si smonta pezzo per pezzo
+	for (int32 i = 0; i < Capitals.Num(); ++i)
+	{
+		FEyeCapital& C = Capitals[i];
+		if (!C.bSinking || !C.Root || !C.Hull.ExpandBy(3500.f).IsInside(C.Root->GetComponentTransform().InverseTransformPositionNoScale(At))) { continue; }
+		EyeCruiser::Hit(C.Parts, C.Root, At, bBig ? Power : 20.f, bBig ? 1.f : Power / 1100.f);
+		UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+		const float Hole = bBig ? Power * 0.6f : 0.f;
+		if (AEyeSpacePirateShip* D = AEyeSpacePirateShip::WreckOf(this, i)) { D->HitWreck(At, Hole); }
+		FVector Cell = At;
+		if (bBig) { if (M) { M->Blast(At, Hole, true); } SendHit(1, i, C.Root, At, Hole); }
+		else if (M && M->HitCell(At, Power, M->CellTough(), true, Cell) == 1) { SendHit(1, i, C.Root, Cell, M->PieceSize() * 0.4f); }
+		return;
 	}
 	for (FEyeLander& L : Landers)
 	{
@@ -708,6 +729,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 					// (Claude di Manu) ROMPE TUTTO: tutta la lunghezza dello scafo, ogni 40 m, due file (destra e sinistra), crateri da 20 m
 					const float HalfL = FMath::Max(20000.f, C.Hull.GetSize().X * 0.5f);
 					const FVector Rt = FRotator(0.f, Rot.Yaw + 90.f, 0.f).Vector();
+					bCrashing = true;
 					for (float d = -HalfL; d <= HalfL; d += 4000.f)
 					{
 						for (int32 side = -1; side <= 1; side += 2)
@@ -716,18 +738,25 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 							CW->Detonate(FVector(At.X, At.Y, CW->GroundZ(At) + 400.f), 2000.f, 500.f, nullptr);
 						}
 					}
+					bCrashing = false;
+					C.SinkT = FMath::Max(C.SinkT, 0.01f);
+					// chi (non giocatore) stava sotto e' schiacciato; ai giocatori ci pensa CrushUnder
+					C.Root->SetWorldLocationAndRotation(Pos, Rot);
+					const FTransform At0 = C.Root->GetComponentTransform();
+					EyeLanding::CrushPawns(this, Pos, HalfL + 3000.f, [&](const FVector& L) { return C.Hull.IsInside(At0.InverseTransformPositionNoScale(L)); });
 					if (FX) { for (int32 k = 0; k < 8; ++k) { FX->Fireball(Pos + Fw * FMath::FRandRange(-28000.f, 28000.f), 4000.f); } }
 					AEyeSurvivor::Shake(this, Pos, 1.f, 120000.f);
 					UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: la corazzata %d si e' schiantata a terra"), i);
 				}
 			}
-			if (FX && FMath::FRand() < Dt * 6.f)
+			if (FX && FMath::FRand() < Dt * (K > 45.f ? 0.7f : 6.f))
 			{
 				const FVector Fire = C.Root->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(-25000.f, 25000.f), FMath::FRandRange(-3000.f, 3000.f), 2000.f));
 				FX->Fireball(Fire, 2500.f);
 				FX->Smoke(Fire, 3, 5000.f, FLinearColor(0.04f, 0.035f, 0.03f), 20.f, 400.f);
 			}
-			if (K > 45.f && (C.bCrashed || K > 100.f))
+			// (Claude di Manu) il relitto resta li' finche' c'e' qualcuno vicino (al massimo quattro minuti): non sparisce da sotto i piedi
+			if (C.bCrashed ? K > 45.f && (K > 240.f || NearestPlayer(Pos) > 120000.f) : K > 100.f)
 			{
 				C.bHeld = false;
 				C.bSinking = false;
@@ -750,7 +779,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			}
 		}
 		MoveCapital(i, Pos, Rot);
-		if (C.bSinking) { continue; }
+		if (C.bSinking) { CrushUnder(C); continue; }
 		// (Claude di Manu) ROMPE LE COSE: ogni tanto una salva sulla citta' che ha sotto (caserme e truppe nemiche)
 		if (!bNetCopy)
 		{
@@ -1643,6 +1672,68 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	if (bWreckTest && Player && Player->IsReady()) { WreckTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bDropTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSbarcoTest"));
 	if (bDropTest && Player && Player->IsReady()) { DropTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
+	static const bool bDefects = FParse::Param(FCommandLine::Get(), TEXT("EyeDifettiTest"));   // (Claude di Manu) Terra/EyeDifettiTest.cpp
+	if (bDefects) { extern void EyeDefectsTest(UObject*, AEyeSurvivor*, float); EyeDefectsTest(this, EyeNet::LocalSurvivor(this), Dt); }
+	// (Claude di Manu) -EyeCadutaTest: un incrociatore cade accanto, poi si prova a camminarci dentro da otto lati
+	static const bool bFallTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCadutaTest"));
+	if (AEyeSurvivor* Me = bFallTest ? EyeNet::LocalSurvivor(this) : nullptr; Me && Me->IsReady())
+	{
+		static float T = 0.f, Side = 0.f;
+		static int32 St = 0, In = 0, Free = 0, Steps = 0;
+		static FVector Last;
+		APlayerController* Ctl = GetWorld()->GetFirstPlayerController();
+		const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+		const int32 Ci = 0;
+		auto Key = [&](bool bDown) { if (Ctl) { Ctl->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f)); } };
+		T += Dt;
+		Me->bGodMode = St < 90;
+		if (St == 0 && T > 11.f && Capitals.IsValidIndex(Ci)) { CallCruiser(Capitals[Ci].Side, Me->GetActorLocation() + FVector(26000.f, 0.f, 0.f)); Capitals[Ci].CallBlend = 0.98f; St = 1; T = 0.f; }
+		else if (St == 1 && T > 4.f) { Capitals[Ci].HP = 0.f; SinkIfDone(Ci, Me->GetActorLocation()); St = 2; T = 0.f; }
+		else if (St == 2 && (Capitals[Ci].bCrashed || T > 60.f)) { UE_LOG(LogTemp, Display, TEXT("EyeCaduta: a terra %d dopo %.1f s"), Capitals[Ci].bCrashed ? 1 : 0, T); St = 3; T = 0.f; }
+		else if (St == 3 && T > 4.f) { St = 10; T = 0.f; }
+		else if (St >= 10 && St < 18)
+		{
+			const FEyeCapital& C = Capitals[Ci];
+			UEyeBlockMesh* M = C.Root ? EyeBlocks::MeshOf(C.Root) : nullptr;
+			if (!M || !VW) { UE_LOG(LogTemp, Display, TEXT("EyeCaduta: SBAGLIATO il relitto non c'e' piu'")); St = 98; }
+			else
+			{
+				const FTransform X = C.Root->GetComponentTransform();
+				const FVector Core = X.TransformPosition(C.Hull.GetCenter());
+				if (T - Dt <= 0.f)
+				{
+					// da fuori: dove finisce lo scafo da quella parte, e dieci metri piu' in la'
+					const FVector Go = FRotator(0.f, (St - 10) * 45.f + 20.f, 0.f).Vector();
+					FVector Q = Core;
+					for (float D = 40000.f; D > 0.f; D -= 200.f) { FVector P = Core + Go * D; P.Z = VW->GroundZ(P) + 120.f; if (M->SolidAt(X.InverseTransformPositionNoScale(P)) || M->SolidAt(X.InverseTransformPositionNoScale(P + FVector(0.f, 0.f, 300.f)))) { break; } Q = P; }
+					Q += Go * 900.f; Q.Z = VW->GroundZ(Q) + 5.f;
+					Me->Teleport(Q);
+					Me->SetView((-Go).Rotation().Yaw, 5.f);
+					Last = Q; Side = 0.f;
+					Key(true);
+				}
+				const FVector L = X.InverseTransformPositionNoScale(Me->GetActorLocation() + FVector(0.f, 0.f, 100.f));
+				++Steps;
+				if (M->SolidAt(L)) { ++In; }
+				if (T > 5.f)
+				{
+					Key(false);
+					FVector C2 = Me->GetActorLocation() + FVector(0.f, 0.f, 100.f); const FVector C1 = C2;
+					EyeSolid::PushOut(this, C2, 40.f, Me);
+					UE_LOG(LogTemp, Display, TEXT("EyeCaduta: lato %d, camminato %.1f m, nel ferro %d, spinto di %.0f cm"), St - 10, FVector::Dist2D(Last, Me->GetActorLocation()) / 100.f, M->SolidAt(L) ? 1 : 0, FVector::Dist(C1, C2));
+					if (St == 12 || St == 15) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Caduta_%d"), St - 10), false, false); }
+					++St; T = 0.f;
+				}
+			}
+		}
+		else if (St == 18 || St == 98)
+		{
+			UE_LOG(LogTemp, Display, TEXT("EyeCaduta: %s dentro lo scafo per %d fotogrammi su %d"), In == 0 ? TEXT("OK") : TEXT("SBAGLIATO"), In, Steps);
+			UE_LOG(LogTemp, Display, TEXT("EyeCaduta: FINE"));
+			St = 99;
+			FPlatformMisc::RequestExit(false);
+		}
+	}
 	static const bool bRobotTest = FParse::Param(FCommandLine::Get(), TEXT("EyeRobotTest"));   // (Claude di Simo) Terra/EyeRobotTest.cpp
 	if (bRobotTest) { extern void EyeRobotTest(UObject*, AEyeSurvivor*, float); EyeRobotTest(this, EyeNet::LocalSurvivor(this), Dt); }
 	static const bool bCarTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCarriTest"));
@@ -2044,7 +2135,9 @@ void AEyeSkyWar::SinkIfDone(int32 i, const FVector& At)
 void AEyeSkyWar::OnExplosion(const FVector& At, float Radius)
 {
 	// granate, razzi, colpi dei carri e del gundam, cannonate: se scoppiano sullo scafo lo bucano (TakeShot: anche in rete)
+	if (bCrashing) { return; }   // (Claude di Manu) i crateri dello schianto non smontano il relitto che li fa
 	bool bTouch = Capitals.Num() > 0 && FindCapitalNear(At, Radius + 1500.f) >= 0;
+	for (const FEyeCapital& C : Capitals) { bTouch |= C.bSinking && C.Root && C.Hull.ExpandBy(1500.f + Radius).IsInside(C.Root->GetComponentTransform().InverseTransformPositionNoScale(At)); }
 	// (Claude di Manu) e anche su un caccia (in volo o caduto) o una nave da sbarco
 	auto Touches = [&](const USceneComponent* Root, float Far)
 	{
@@ -2369,6 +2462,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		{
 			C.bSinking = false; C.bCrashed = false; C.HP = EyeCapitalTough::Hull;
 			if (UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root)) { M->Restore(); }
+			C.bDeck = false; C.DeckCarved.Empty();
 		}
 		if ((X.Flags & 2) && !(PrevCap[i] & 2))
 		{
@@ -2527,7 +2621,11 @@ void AEyeSkyWar::NetHit(uint8 Kind, int32 Idx, const FVector& Local, float Radiu
 	if (Kind == 0) { CraftHit(0, Fighters[Idx].Craft, M, At, Radius, Fighters[Idx].Dir * Fighters[Idx].Speed * 0.6f); }
 	else if (Kind == 2 && Radius >= 3000.f) { if (M) { M->Blast(At, Radius, true); } EyeRobot::BreakAll(Landers[Idx].Craft, true); }
 	else if (Kind == 2) { CraftHit(2, Landers[Idx].Craft, M, At, Radius, FVector::ZeroVector); }
-	else if (M) { M->Blast(At, Radius, true); }
+	else if (M)
+	{
+		M->Blast(At, Radius, true);
+		if (Capitals[Idx].bSinking) { if (AEyeSpacePirateShip* D = AEyeSpacePirateShip::WreckOf(this, Idx)) { D->HitWreck(At, Radius); } }
+	}
 }
 
 void AEyeSkyWar::NetCapCommand(int32 Idx, int32 Pid, bool bOn)

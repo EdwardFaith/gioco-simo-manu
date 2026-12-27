@@ -1,4 +1,5 @@
 #include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeTraining.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -383,8 +384,8 @@ void AEyeSpiderBot::UpdateAdvice(float Dt, AEyeSurvivor* P)
 		return true;
 	};
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
-	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0, TEXT("Stai sanguinando. H per la siringa."), 30.f)) { return; }
-	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && Inv.Get(Medkit) == 0, TEXT("Sei messo male. Al riparo guarisci da solo. O ti fabbrico una siringa (Tab)."), 60.f)) { return; }
+	if (Tip(TEXT("hurt"), P->GetHealth() < 30.f && Inv.Get(Medkit) > 0 && P->GetFaction() != 2, TEXT("Sei messo male. H per la siringa."), 30.f)) { return; }
+	if (Tip(TEXT("hurtnokit"), P->GetHealth() < 30.f && (Inv.Get(Medkit) == 0 || P->GetFaction() == 2), P->GetFaction() == 0 ? TEXT("Sei messo male. Prendi i circuiti dai nemici che hai abbattuto.") : (P->GetFaction() == 1 ? TEXT("Sei messo male. Mettiti al riparo e resta fermo dieci secondi.") : TEXT("Sei messo male. Mangia qualcuno: tieni premuto E su un nemico, vivo o morto.")), 60.f)) { return; }
 	if (Tip(TEXT("night"), Sky && Sky->IsNight(), TEXT("E' notte. Scendono i celesti. Stai vicino a un fuoco, o dormi (letto, F)."), 400.f)) { return; }
 	if (Tip(TEXT("ammo"), P->GetGun().Reserve + P->GetGun().Ammo < 6 && !P->GetGun().bMelee, TEXT("Sei a secco. Le munizioni le fabbrico io, le paga la fazione (Tab)."), 90.f)) { return; }
 	if (Tip(TEXT("teeth"), Inv.Get(Teeth) >= 200, TEXT("Hai un sacco di denti. In metro c'e' chi vende il fucile di precisione."), 300.f)) { return; }
@@ -732,6 +733,7 @@ void AEyeSpiderBot::Tick(float DeltaSeconds)
 		return;
 	}
 	if (!bAfterShipTick) { if (AEyeTerraBase* SB = AEyeTerraBase::Get(this)) { AddTickPrerequisiteActor(SB); bAfterShipTick = true; } }   // (Claude di Simo) prima la nave, poi il ragno: in volo non trema
+	if (EyeTraining::Active()) { Line.Reset(); LineTime = 0.f; Queue.Reset(); QueueAt.Reset(); }   // (Claude di Manu) nel campo d'addestramento parla solo il campo
 	OutTime = WorkTime > 0.f ? 2.5f : FMath::Max(0.f, OutTime - DeltaSeconds);
 	UpdateMove(DeltaSeconds, P);
 	{

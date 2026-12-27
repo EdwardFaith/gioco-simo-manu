@@ -19,6 +19,8 @@
 #include "Terra/EyeSkyWar.h"
 #include "GameFramework/WorldSettings.h"
 #include "Terra/EyeMissions.h"
+#include "Terra/EyeTraining.h"
+#include "Terra/EyeBleeding.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeGiant.h"
@@ -598,7 +600,7 @@ void AEyeSurvivor::LoseLimb(int32 Limb)
 	}
 	LostLimbs |= Bit;
 	static const TCHAR* Names[4] = { TEXT("IL BRACCIO SINISTRO"), TEXT("IL BRACCIO DESTRO"), TEXT("LA GAMBA SINISTRA"), TEXT("LA GAMBA DESTRA") };
-	ShowMessage(FString::Printf(TEXT("HAI PERSO %s!  H: SIRINGA PER RIATTACCARLO"), Names[Limb]), 4.f, true);
+	ShowMessage(FString::Printf(TEXT("HAI PERSO %s! SANGUINI: %s"), Names[Limb], *EyeBleeding::HowTo(Faction)), 5.f, true);
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		const FVector At = GetActorLocation() + FVector(0, 0, Limb < 2 ? 120.f : 50.f);
@@ -1731,6 +1733,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
+	In.bKickHeld = Down(EKeys::E) || Down(EKeys::ThumbMouseButton);
 	if (Press(EKeys::U) && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
 	const bool bHandsFree = !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this);
 	In.bAbility = bWar ? Press(EKeys::Q) && bHandsFree : Press(EKeys::P) && !bRiding;
@@ -2230,7 +2233,39 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 			if (Into < 0.f) { Vel -= N * Into; }
 			if (N.Z > 0.6f) { R.bGround = true; Vel.Z = FMath::Max(Vel.Z, 0.f); }   // in piedi sopra
 		}
-		else if (bBig) { RideOn = nullptr; }
+		else if (bBig)
+		{
+			// (Claude di Manu) la spinta finiva in un muro o nel suolo e allora si passava ATTRAVERSO lo scafo: prima si prova di
+			// lato, se no ci si ferma dov'eri (mai se stai gia' uscendo: li' ti lascia andare)
+			RideOn = nullptr;
+			const FVector Side(Pushed.X, Pushed.Y, Feet.Z), Was = GetActorLocation();
+			const FVector Push = Pushed - Feet, Step = Feet - Was;
+			if (FVector::DistSquared2D(Side, Feet) > 1.0 && !W->BoxBlocked(Side, Half)) { Feet = Side; }
+			else if (FVector::DotProduct(Step, Push) < 0.0 && Step.Size() < 300.0)
+			{
+				const FVector Stay(Was.X, Was.Y, Feet.Z);
+				Feet = W->BoxBlocked(Stay, Half) ? Was : Stay;
+				Vel.X = Vel.Y = 0.f;
+			}
+		}
+		// (Claude di Manu) NEL FERRO DI UN INCROCIATORE CADUTO NON SI STA MAI: se ci stavi entrando resti dov'eri, se ci sei gia' (ti e' caduto
+		// addosso, o la spinta di prima ti ha messo in un altro pezzo) esci nel posto libero piu' vicino
+		if (const AEyeSkyWar* Sky = bWasOnDeck ? nullptr : AEyeSkyWar::Get(this); Sky && Sky->InWreckIron(Feet))
+		{
+			const FVector Was = GetActorLocation();
+			if (!Sky->InWreckIron(Was)) { Feet = Was; Vel.X = Vel.Y = 0.f; }
+			else
+			{
+				bool bOut = false;
+				for (float D = 50.f; D <= 1500.f && !bOut; D += 50.f)
+				for (int32 a = 0; a < 16 && !bOut; ++a)
+				for (const float Up : { 0.f, 60.f, 160.f, 320.f })
+				{
+					const FVector Q = Feet + FRotator(0.f, a * 22.5f, 0.f).Vector() * D + FVector(0.f, 0.f, Up);
+					if (!Sky->InWreckIron(Q) && !W->BoxBlocked(Q, Half)) { Feet = Q; bOut = true; break; }
+				}
+			}
+		}
 		if (const AActor* Ri = RideOn.Get()) { RideFeet = Feet; RideLocal = Ri->GetActorTransform().InverseTransformPosition(Feet); }
 	}
 	// Atterraggio
@@ -3202,7 +3237,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 		}
 		SwitchTo(N);
 	}
-	if (In.bKick) { DoKick(); if (ExecTime > 0.f) { return; } }
+	KickKey(In.bKick, In.bKickHeld, Dt); if (ExecTime > 0.f) { return; }   // (Claude di Manu) E, premuto o tenuto
 	if (In.bGrenade) { ThrowGrenade(); }
 	if (In.bUse)
 	{
@@ -3839,7 +3874,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiTest"));
 	if (bGunTest && IsLocallyControlled()) { GunFeelTest(Dt); }
-	if (IsLocallyControlled()) { EyeMissions::Tick(this, Dt); }   // l'inizio guidato e le missioni della fazione
+	if (IsLocallyControlled()) { EyeTraining::Tick(this, Dt); if (!EyeTraining::Active()) { EyeMissions::Tick(this, Dt); } }   // l'inizio guidato e le missioni della fazione
 	// prova (-EyeAimTest): mira con ogni arma e fa una foto (si vede se il modello copre il mirino)
 	static const bool bAimTest = FParse::Param(FCommandLine::Get(), TEXT("EyeAimTest"));
 	if (bAimTest && IsLocallyControlled())
@@ -3934,9 +3969,11 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	SendPose(Dt);
 
 	// Vita che torna se nessuno ti colpisce per un po'
-	if (!bDead && Time - LastHurt > 2.f && Health < 100.f)   // FACILE: si guarisce prima (Claude di Simo: dopo 2 s, 20 al secondo)
+	// (Claude di Manu) da sola torna solo fin dove dice la fazione: il resto e' la sua cura (Terra/EyeBleeding.h)
+	EyeBleeding::Tick(this, Dt);
+	if (const float SelfTo = EyeBleeding::SelfHealTo(this); !bDead && Time - LastHurt > 2.f && Health < SelfTo)   // FACILE: si guarisce prima (Claude di Simo: dopo 2 s, 20 al secondo)
 	{
-		Health = FMath::Min(100.f, Health + 20.f * Dt);
+		Health = FMath::Min(SelfTo, Health + 20.f * Dt);
 	}
 	DamageFlash = FMath::Max(0.f, DamageFlash - Dt * 1.2f);
 	GlareAmount = FMath::Max(0.f, GlareAmount - Dt * 0.5f);

@@ -214,6 +214,13 @@ public:
 	bool IsCommanding(const class AEyeSurvivor* P) const { return CommandCap >= 0 && Commander.Get() == P && P != nullptr; }
 	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
 	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
+	/** (Claude di Manu) Da qui si puo' toccare un relitto (incrociatore o caccia caduto)? Per la folla: PushHull costa. */
+	/** (Claude di Manu) un corpo in piedi e' nel ferro di un incrociatore che cade o caduto? */
+	bool InWreckIron(const FVector& Feet) const;
+	bool WreckNear(const FVector& P) const;
+	/** Chi e' a piedi e si ritrova dentro lo scafo che cade: schiacciato. */
+	void CrushUnder(const FEyeCapital& C);
+	bool bCrashing = false;
 	/** Le altre navi stanno al largo: ne' dentro lo scafo ne' attraverso il ponte da visitare (Terra/EyeCruiserHull.cpp).
 	 *  Center: dove sta per andare la nave, Radius: la sua mezza lunghezza. true: l'ha spostata. */
 	bool KeepClear(FVector& Center, float Radius) const;
