@@ -1487,7 +1487,8 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	if (!Me || !Me->IsReady()) { return; }
 	static const int32 Only = [] { int32 V = -1; FParse::Value(FCommandLine::Get(), TEXT("EyeMostro="), V); return V; }();
-	static int32 K = FMath::Max(0, Only), Step = 0, Shots = 0;
+	static const int32 From0 = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeMostroDa="), V); return FMath::Clamp(V, 0, NumKinds - 1); }();   // da quale partire
+	static int32 K = Only >= 0 ? Only : From0, Step = 0, Shots = 0, LimbShots = 0;
 	static float T = 0.f, Low = 1.0e9f, Worst = 0.f;
 	static TWeakObjectPtr<AEyeBeast> B;
 	static FVector Spot;
@@ -1557,6 +1558,36 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 	case 7: if (T > (RigOf(K) == Worm ? 0.5f : (K == Scorpion ? 6.f : 3.f)) && X) { if (RigOf(K) != Worm) { X->Aim = Me->GetActorLocation(); X->Go(K == Manta ? Tired : MoveC); } Next(); } break;
 	case 8: if (RigOf(K) != Worm) { Watch(2300.f, 600.f); } if (T > (RigOf(K) == Yeti ? 1.85f : (K == Manta || K == Scorpion ? 3.f : 1.5f))) { if (RigOf(K) != Worm) { Photo(TEXT("mossa3")); } Next(); } break;
 	case 9:
+		// (Claude di Simo) prima un arto solo, a colpi veri: si deve staccare
+		if (X && X->State != Dead && LimbShots >= 0 && LimbShots < 100)
+		{
+			if (T < 0.03f) { break; }
+			T = 0.f;
+			int32 L = INDEX_NONE;
+			auto Left = [X](int32 i) { return float(X->Parts[i].Mesh->Cells.Num()) - X->Parts[i].Hold * X->Parts[i].Start; };
+			for (int32 i = 0; i < X->Parts.Num(); ++i) { if (X->Parts[i].bCanLose && !X->Parts[i].bGone && X->Parts[i].Start > 0 && X->Parts[i].Mesh->GetVisibleFlag() && (L == INDEX_NONE || Left(i) < Left(L))) { L = i; } }
+			if (L == INDEX_NONE && X->GoneMask() == 0)
+			{
+				// i vermi mostrano la coda solo quando saltano
+				if (RigOf(K) == Worm && (X->IsHiddenUnder() || X->State != MoveA)) { X->Aim = X->GetActorLocation() + FVector(4800.f, 0.f, 0.f); X->Aim.Z = FloorZ(W, (uint8)K, X->Aim); X->Go(MoveA); }
+				static float Wait = 0.f; Wait += 0.03f;
+				if (Wait > 30.f) { UE_LOG(LogTemp, Display, TEXT("EyeMostri: %s nessun arto da colpire"), NameOf((uint8)K)); LimbShots = -1; }
+				break;
+			}
+			if (X->GoneMask() != 0)
+			{
+				UE_LOG(LogTemp, Display, TEXT("EyeMostri: %s arto %d staccato con %d colpi, persi %x"), NameOf((uint8)K), L, LimbShots, X->GoneMask());
+				LimbShots = -1; break;
+			}
+			++LimbShots;
+			if (X->IsHiddenUnder() && RigOf(K) != Worm) { X->Go(MoveB); X->StateT = 2.f; }
+			const auto& Cs = X->Parts[L].Box;
+			FPointDamageEvent Ev;
+			Ev.HitInfo.ImpactPoint = X->Parts[L].Mesh->GetComponentTransform().TransformPosition(FMath::RandPointInBox(Cs));
+			X->TakeDamage(40.f, Ev, nullptr, Me);
+			if (LimbShots == 100) { UE_LOG(LogTemp, Display, TEXT("EyeMostri: %s arto %d NON staccato, cubetti %d su %d"), NameOf((uint8)K), L, X->Parts[L].Mesh->Cells.Num(), X->Parts[L].Start); }
+			break;
+		}
 		// colpi da 40: meta' nel punto debole
 		if (X && X->State != Dead && Shots < 600 && T > 0.03f)
 		{
@@ -1583,7 +1614,7 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 	case 11:
 		if (T < 0.7f) { break; }
 		if (X) { X->Destroy(); }
-		Shots = 0; Worst = 0.f; T = 0.f; Step = 0; ++K;
+		Shots = LimbShots = 0; Worst = 0.f; T = 0.f; Step = 0; ++K;
 		if (K >= NumKinds || Only >= 0) { UE_LOG(LogTemp, Display, TEXT("EyeMostri: FINITO")); FPlatformMisc::RequestExit(false); Step = 99; }
 		break;
 	default: break;

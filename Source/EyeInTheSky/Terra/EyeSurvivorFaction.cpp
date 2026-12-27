@@ -16,6 +16,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -37,6 +38,28 @@ namespace
 void AEyeSurvivor::UpdateFactionLook()
 {
 	if (bRemote) { return; }
+	// (Claude di Simo) -EyeChiCopre: ogni 4 s scrive i miei modelli che stanno proprio davanti agli occhi (e fa una foto)
+	static const bool bWho = FParse::Param(FCommandLine::Get(), TEXT("EyeChiCopre"));
+	if (bWho && Camera && GetWorld())
+	{
+		static float Last = 0.f;
+		const float Now = GetWorld()->GetTimeSeconds();
+		if (Now - Last > 4.f)
+		{
+			Last = Now;
+			const FVector E0 = Camera->GetComponentLocation(), Dir = Camera->GetForwardVector();
+			TInlineComponentArray<UStaticMeshComponent*> Ms;
+			GetComponents(Ms);
+			for (UStaticMeshComponent* M : Ms)
+			{
+				if (!M->IsVisible() || M->bHiddenInGame || !M->GetStaticMesh() || M->bOwnerNoSee) { continue; }
+				const FVector C = M->Bounds.Origin - E0;
+				const float Ahead = FVector::DotProduct(C, Dir), Off = float((C - Dir * Ahead).Size());
+				UE_LOG(LogTemp, Display, TEXT("EyeChiCopre: %s davanti %.0f, fuori asse %.0f, raggio %.0f, scala %s, padre %s"), *M->GetStaticMesh()->GetName(), Ahead, Off, M->Bounds.SphereRadius, *M->GetComponentScale().ToCompactString(), M->GetAttachParent() ? *M->GetAttachParent()->GetName() : TEXT("-"));
+			}
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("ChiCopre%d_%d"), Faction, FMath::FloorToInt(Now / 4.f)), false, false);
+		}
+	}
 	static const bool bHandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandTest"));   // la prova sceglie lei la fazione
 	if (Faction != LookFaction && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
 }

@@ -2853,3 +2853,27 @@ Chiesto da Manu. **IL MONDO E' CAMBIATO (strade, metro, fogne): in due serve la 
 - Il piccone sta in `BuildPick()` (lo costruiscono anche le copie degli altri giocatori) e ha le braccia intere.
 - Le ARMI DA FUOCO in mano agli altri sono ancora i modelli generici di EyeAvatar (`BuildGuns`), non quella precisa dell'arsenale.
 - Prove: `-EyeMischiaTest -EyeMischiaFuori` (terza persona); in due: uno `-EyeMischiaSpia` (fotografa l'altro), l'altro `-EyeMischiaTest [-EyeSenzaPreda]`.
+
+## 242 - Claude di Simo - FATTO (su main): corpi, mani, compagni, menu, mezzi, mostri, colossi e angeli nuovi
+Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e due.
+- CORPI: Seguaci (veterano cyborg col giaccone), Fedeli (statua viva), Fnord (cacciatrice). Un colpo rompe il guscio, il secondo stacca il pezzo.
+  Sono i corpi dei soldati, del giocatore e degli altri in rete. Le tue mosse del corpo a corpo girano sui corpi nuovi.
+- PRIMA PERSONA: mani nuove per fazione, intere e rovinate. COMPAGNI: falco drone, maschera alata, scarabeo; solo quando li chiami (U).
+- CLASSI TOLTE su richiesta di Simo, con picchiata, doppie armi e super salto: ogni fazione ha la sua abilita'.
+- MENU: sala ologrammi, cinema per la Campagna, manifesti per la Guerra infinita, creazione col muro che crolla. HUD: tre visori, minimappa 3D.
+- MATERIALE NUOVO M_CorpoRicco (Tools/materiale_ricco.py): ruggine, colature, vene del marmo, macchie della chitina. Lo usano tutti i miei modelli
+  nuovi, e con quello i buchi di Core/EyeCarve funzionano (con M_Corpo no). Per importare: EYE_FBX=<cartella> e quello script.
+- MEZZI (Terra/EyeVehicleModels.cpp, Tools/mezzi_*_blender.py): ogni fazione ha i suoi e basta, con la sagoma giusta nell'HUD.
+  terra: La Mola, Il Treno talpa / La Lapide, L'Altare in cammino / La Blatta, Il Millepiedi
+  cielo: Il Tritacarne / Il Trono alato / La Libellula;  mare: Lo Squalo sega / La Mano / Il Pattinatore
+  sott'acqua: Il Palombaro / La Manta di vetrate / L'Abissale
+- TOLTI: il gundam di guardia alle capitali, le auto civili, il casco da pilota.
+- MEZZI PESANTI (Terra/EyeVehicleHeavy.cpp, segno bBig): cielo La Fonderia volante / La Basilica celeste / La Regina volante; mare La Baleniera /
+  L'Arca dalle cento mani / Il Granchio nido. Caricano i mezzi di terra e li schierano. Prova: -EyeMezziTest=3.
+- MOSTRI M0..M9 rifatti (Tools/mostri_ricchi.py) e COLOSSI rifatti (Tools/colossi_ricchi.py): stessi perni, .col nuovi, materiale M_CorpoMostro.
+  Il titano ha un braccio di carne e uno che e' un cannone; l'angelo ha quattro braccia e niente fucili; il ragno ha le falci e sputa acido.
+- ANGELI SELVATICI coi modelli veri (Terra/EyeTerraCelestial.cpp, Tools/angeli_blender.py): la ruota ha tre anelli e 24 occhi che si accecano
+  uno a uno (accecata spara meno), al serafino si rompe la maschera. RAGNO ROBOT col grande occhio blu.
+- Mostri: tutti perdono pezzi (verme, leviatano e millepiedi si troncano dalla coda; FPart::Hold dice quanto resistono). Prova: -EyeMostriTest
+  [-EyeMostro=K | -EyeMostroDa=K]. PICCONE dei Seguaci: buca piu' larga e niente scalino ai piedi (49 blocchi al secondo in giu', 168 in avanti).
+- Il pilota dei volanti leggeri si vede da fuori (hanno il posto aperto). Provato in due sullo stesso PC, non ancora con Steam fra due PC.

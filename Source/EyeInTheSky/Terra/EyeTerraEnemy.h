@@ -132,6 +132,7 @@ public:
 	bool IsHostileTo(const AEyeSurvivor* P) const;
 	bool IsInCover() const { return bCover && !bDead; }
 	bool HasLandedDead() const { return SkyFall == 2; }
+	FVector DebugEye() const { return Parts.IsValidIndex(Eye) && Parts[Eye].Pivot ? Parts[Eye].Pivot->GetComponentLocation() : GetActorLocation(); }
 	void DebugHurt(float D) { Health -= D; }
 	void DebugKill(const FVector& Dir) { Die(Dir, nullptr, 0); }
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }

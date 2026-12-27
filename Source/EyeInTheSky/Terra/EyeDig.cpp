@@ -26,11 +26,18 @@ int32 AEyeSurvivor::DigBlow(const FVector& At, const FVector& Normal, const FVec
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return 0; }
 	const bool bHeavy = SwingStyle == 2;
-	const float R = bHeavy ? 245.f : 172.f;
+	const float R = bHeavy ? 285.f : 205.f;
 	// la buca si apre in avanti, nel verso del colpo: cosi' scavando dritto viene una galleria alta quanto te
 	const FVector C = At + Fwd * R * 0.5f - Normal * 20.f;
 	const FLinearColor Col = EyeTerra::BlockColor(W->GetVoxel(AEyeVoxelWorld::ToVoxel(At - Normal * 30.f)));
-	const int32 N = W->Carve(C, R, false, bHeavy ? 34 : 16);
+	int32 N = W->Carve(C, R, false, bHeavy ? 34 : 16);
+	// scavando dritto si apre anche davanti ai piedi (senza bucare il pavimento): se no resta uno scalino e ci si blocca
+	if (FMath::Abs(Fwd.Z) < 0.4f)
+	{
+		const FVector Flat = Fwd.GetSafeNormal2D();
+		const float Feet = float(GetActorLocation().Z);
+		for (const float Ahead : { 0.f, 110.f }) { N += W->Carve(FVector(At.X, At.Y, Feet + 90.f) + Flat * (Ahead + 40.f), 108.f, false, 0); }
+	}
 	SwingHold = bHeavy ? 0.06f : 0.03f;
 	Trauma = FMath::Min(1.f, Trauma + (bHeavy ? 0.42f : 0.2f));
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))

@@ -125,7 +125,7 @@ public:
 	/** Verso dove parte il colpo perche' arrivi sotto il mirino di P (in prima e in terza persona). */
 	FVector AimDir(const AEyeSurvivor* P) const;
 	/** Il corpo di chi guida si vede da fuori (jeep, carro col portello aperto; nell'auto le ali bucavano il tetto)? */
-	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Sedan || Kind == EEyeVehicleKind::Tank || (IsBoat() && !bBig); }
+	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Sedan || Kind == EEyeVehicleKind::Tank || ((IsBoat() || IsGunship()) && !bBig); }   // i volanti nuovi hanno il posto aperto
 	/** La sagoma e le armi per l'HUD (Terra/EyeVehicleHud.cpp). */
 	void FillRide(struct FEyeRideInfo& I) const;
 	/** Il danno di una zona: 0 nuova, 1 distrutta. */

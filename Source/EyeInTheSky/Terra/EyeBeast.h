@@ -86,6 +86,7 @@ private:
 		UEyeBlockMesh* Mesh = nullptr;
 		int32 Parent = -1;
 		bool bCanLose = false;   // si stacca quando e' rovinata a meta'
+		float Hold = 0.55f;      // si stacca quando i cubetti rimasti sono meno di questa parte
 		bool bGone = false;
 		bool bFalling = false;
 		FBox Box = FBox(ForceInit);

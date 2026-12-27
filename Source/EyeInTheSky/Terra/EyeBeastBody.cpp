@@ -168,8 +168,12 @@ void AEyeBeast::Build()
 		AddPart(TEXT("Testa"));
 		if (Kind != Worm) { AddPart(TEXT("Mandibola"), 0); }
 		else { for (int32 k = 0; k < 4; ++k) { AddPart(TEXT("Petalo"), 0, false, true); } }
-		for (int32 k = 0; k < Rings; ++k) { AddPart(TEXT("Anello")); }
-		AddPart(TEXT("Coda"));
+		// (Claude di Simo) dal quinto anello in giu' si tronca: cade quell'anello con tutto quello che viene dopo
+		int32 Before = -1;
+		for (int32 k = 0; k < Rings; ++k) { Before = AddPart(TEXT("Anello"), k > 4 ? Before : -1, false, k >= 4); }
+		AddPart(TEXT("Coda"), Before, false, true);
+		// gli anelli sono enormi: a meta' non ci si arriva mai prima che muoia
+		for (FPart& Q : Parts) { Q.Hold = Q.Start > 2000 ? 0.92f : 0.7f; }
 	}
 	else if (Rig() == Yeti)
 	{
@@ -183,6 +187,7 @@ void AEyeBeast::Build()
 			const int32 Arm = AddPart(TEXT("Braccio"), -1, s == 1, true);
 			AddPart(TEXT("Avambraccio"), Arm, s == 1, true);
 		}
+		for (FPart& Q : Parts) { Q.Hold = 0.7f; }
 	}
 	else if (Kind == Queen)
 	{
@@ -846,7 +851,7 @@ void AEyeBeast::CheckParts()
 {
 	for (int32 i = 0; i < Parts.Num(); ++i)
 	{
-		if (Parts[i].bCanLose && !Parts[i].bGone && Parts[i].Start > 0 && Parts[i].Mesh->Cells.Num() < Parts[i].Start * 0.55f) { Sever(i); }
+		if (Parts[i].bCanLose && !Parts[i].bGone && Parts[i].Start > 0 && Parts[i].Mesh->Cells.Num() < Parts[i].Start * Parts[i].Hold) { Sever(i); }
 	}
 }
 

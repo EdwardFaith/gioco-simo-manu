@@ -2575,7 +2575,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	AEyeWingShip* WS = bRiding ? AEyeWingShip::PilotedBy(this) : nullptr;
 	const bool bHelm = B && B->IsFlying() && B->GetPilot() == this;
 	const AEyeVehicle* RideV = Driving.IsValid() ? Driving.Get() : PassengerOf.Get();
-	const bool bRideBody = (bRideCam || GEyeSeatTest) && RideV && !bDead && (RideV->ShowsRiders() || (!Driving.IsValid() && RideV->IsGunship()));   // (Claude di Simo) seduto sul veicolo
+	const bool bRideBody = (bRideCam || GEyeSeatTest) && RideV && !bDead && RideV->ShowsRiders();   // (Claude di Simo) seduto sul veicolo
 	const bool bShow = ((bShipCamOn && (bHelm || WS) && !bDead) || bThirdShown || bRideBody) && !bPhotoHide;
 	// (Claude di Manu) in prima persona il corpo intero c'e' lo stesso, ma si vede solo la sua OMBRA (gli anelli e le ali dei
 	// Fedeli, il ragno, l'armatura rossa): prima la faceva un manichino di palle e cilindri uguale per tutti
@@ -2662,7 +2662,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		{
 			// gli occhi stanno davanti al petto: piu' guardi in giu', piu' il corpo resta indietro (come quando abbassi la testa)
 			A.OwnEye = Camera ? float(Camera->GetRelativeLocation().Z) : EyeHeight;
-			F -= Q.GetForwardVector() * FMath::Lerp(14.f, Faction == EyeFaction::Fnord ? 42.f : 29.f, FMath::SmoothStep(12.f, 80.f, -Pitch));
+			F -= Q.GetForwardVector() * FMath::Lerp(Faction == EyeFaction::Fnord ? 62.f : 14.f, Faction == EyeFaction::Fnord ? 74.f : 29.f, FMath::SmoothStep(12.f, 80.f, -Pitch));   // (Claude di Simo) la cacciatrice ha il collo 44 cm avanti: piu' indietro, o il petto copre la vista
 		}
 	}
 	else

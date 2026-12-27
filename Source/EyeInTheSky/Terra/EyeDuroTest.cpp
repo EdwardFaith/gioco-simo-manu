@@ -157,7 +157,7 @@ namespace
 			if (!PC || !E[i].IsValid()) { Next(Step == 23 ? 3 : Step + 1); return; }
 			if (!Cam.IsValid()) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; Cam = Base->GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP); PC->SetViewTarget(Cam.Get()); }
 			if (Step == 23 && ST < 0.1f && !bShot) { E[0]->DebugHurt(500.f); }
-			const FVector A = E[i]->GetActorLocation(), F = E[i]->GetActorRotation().Vector();
+			const FVector A = E[i]->GetActorLocation(), F = i == 1 ? E[i]->GetActorRotation().Vector() : (E[i]->DebugEye() - A).GetSafeNormal2D();
 			const FVector From = A + FRotator(0.f, F.Rotation().Yaw + 28.f, 0.f).Vector() * (i == 0 ? 900.f : 1150.f) + FVector(0.f, 0.f, i == 2 ? -150.f : 60.f);
 			if (Cam.IsValid()) { Cam->SetActorLocationAndRotation(From, (A - From).Rotation()); }
 			static const TCHAR* Nm[4] = { TEXT("Angeli_vicino_serafino"), TEXT("Angeli_vicino_ruota"), TEXT("Angeli_vicino_campana"), TEXT("Angeli_vicino_maschera") };

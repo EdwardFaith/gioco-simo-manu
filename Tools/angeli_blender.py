@@ -96,7 +96,7 @@ def ala(L, H, fuoco, seme, m=MARMO, chiaro=0.75, piano=V(1, 0.1, 0.05), num=22):
     for fila, (n, lun, w, x, u0) in enumerate(((num, 1.0, 0.062, -2.0, 0.10), (int(num * 0.85), 0.62, 0.058, 2.0, 0.06), (int(num * 0.85), 0.32, 0.052, 5.0, 0.03))):
         for k in range(n):
             u = k / (n - 1); q = P[int((u0 + (1 - u0) * u) * 49)] + V(x, 0, 0); a = math.radians(-100 + 92 * u ** 1.25 + rng.normal() * 2.5); l = H * lun * (0.62 + 0.50 * SN(min(1, u * 1.1) * PI * 0.55)) * (1 + rng.normal() * 0.05)
-            d = unit(V(-0.08 - 0.05 * fila, C(a), SN(a))); piuma(p, q, q + d * l, L * w, piano, seme * 100 + fila * 40 + k, chiaro + 0.12 * u, 9 if fila == 0 else 7, 3)
+            d = unit(V(-0.08 - 0.05 * fila, C(a), SN(a))); piuma(p, q, q + d * l, L * w, piano, seme * 100 + fila * 40 + k, chiaro + 0.12 * u, 9 if fila == 0 else 7, 3); p.c[-2] = np.clip(p.c[-2] * 1.75, 0, 0.72)   # piu' chiare: nel gioco venivano nere
             if fuoco and fila < 2:   # la punta e' brace, poi fiamma
                 e = q + d * l; loft(p, CARB, [e - d * l * 0.16, e - d * l * 0.02], [(L * w * 0.42, 2.4), (L * w * 0.30, 2.0)], ref=np.cross(piano, d), seg=8)
                 loft(p, FUOCO, [e - d * l * 0.05, e + d * l * 0.10 + V(-3, 0, 5), e + d * l * 0.30 + V(-8, rng.normal() * 6, 14)], [(L * w * 0.34, 3.2), (L * w * 0.26, 3.0), (0.6, 0.6)], ref=np.cross(piano, d), seg=8)
