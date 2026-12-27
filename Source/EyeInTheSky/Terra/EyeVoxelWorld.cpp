@@ -1708,8 +1708,9 @@ void AEyeVoxelWorld::Detonate(const FVector& InCenter, float Radius, float Damag
 // ----------------------------------------------------------------------
 void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
 {
-	constexpr int32 Limit = 14000;   // (Edward) anche i pezzi grossi appesi cadono (prima oltre 6000 blocchi restavano in aria)
+	constexpr int32 Limit = 24000;   // (Claude di Manu: le statue grandi) (Edward) anche i pezzi grossi appesi cadono (prima oltre 6000 blocchi restavano in aria)
 	TSet<FIntVector> Supported;
+	TArray<FIntVector> Corners;   // (Claude di Manu) chi toccava solo di spigolo un pezzo caduto (anelli, cavi): si ricontrolla, se no resta appeso a niente
 	static const FIntVector Order[6] = { FIntVector(0, 0, 1), FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, -1) };
 	for (const FIntVector& Seed0 : Seeds)
 	{
@@ -1753,8 +1754,20 @@ void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
 		else
 		{
 			SpawnFalling(Seen.Array());
+			for (const FIntVector& V : Seen)
+			{
+				for (int32 dz = -1; dz <= 1; ++dz) for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+				{
+					if (FMath::Abs(dx) + FMath::Abs(dy) + FMath::Abs(dz) < 2) { continue; }
+					const FIntVector N = V + FIntVector(dx, dy, dz);
+					if (Seen.Contains(N)) { continue; }
+					const uint8 T = GetVoxel(N);
+					if (T != 0 && T != 255) { Corners.Add(N); }
+				}
+			}
 		}
 	}
+	if (Corners.Num()) { CheckCollapse(Corners); }
 }
 
 void AEyeVoxelWorld::UpdatePendingCollapse()

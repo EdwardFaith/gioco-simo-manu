@@ -183,6 +183,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bGiro = FParse::Param(FCommandLine::Get(), TEXT("EyeGiroTest"));   // (Claude di Manu) si atterra e si gira a piedi un incrociatore
 	if (bGiro && Me) { extern void EyeCruiserTour(UObject*, AEyeSurvivor*, float); EyeCruiserTour(this, Me, Dt); }
 	static const bool bCityTour = FParse::Param(FCommandLine::Get(), TEXT("EyeCityTour"));
+	static const bool bScenes = FParse::Param(FCommandLine::Get(), TEXT("EyeScenari"));
+	if (bScenes && Me) { extern void EyeScenesTour(UObject*, AEyeSurvivor*, float); EyeScenesTour(this, Me, Dt); }   // i grandi scenari (Terra/EyeScenesTour.cpp)
 	if (bCityTour && Me) { extern void EyeCityTour(UObject*, AEyeSurvivor*, float); EyeCityTour(this, Me, Dt); }   // le citta' infinite (Terra/EyeCityTour.cpp)
 	// (Claude di Manu) riaperta la partita dopo che chi ospitava e' uscito: lo si dice
 	if (UEyeSessions* Ses = UEyeSessions::Get(this); Ses && Ses->bTellContinued && Me && Time > 6.f)

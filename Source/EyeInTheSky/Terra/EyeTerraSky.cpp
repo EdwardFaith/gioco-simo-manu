@@ -329,7 +329,7 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		FStyle S;
 		switch (EyeTerra::CityStyle(Pl))
 		{
-		case 1: S = { FLinearColor(0.60f, 0.93f, 1.47f), FLinearColor(1.08f, 1.f, 0.95f), 0.2f, 0.8f, 0.6f, 1.4f, 0.85f }; break;
+		case 1: S = { FLinearColor(0.56f, 0.86f, 1.58f), FLinearColor(1.08f, 1.f, 0.95f), 0.2f, 0.8f, 0.6f, 1.4f, 0.85f }; break;
 		case 2: S = { FLinearColor(0.5f, 1.02f, 1.36f), FLinearColor(0.82f, 1.18f, 0.94f), 0.12f, 0.5f, 0.5f, 1.05f, 0.7f }; break;
 		default: S = { FLinearColor(0.84f, 0.98f, 1.2f), FLinearColor(1.1f, 1.f, 0.92f), 0.4f, 0.6f, 0.55f, 1.05f, 1.05f }; break;
 		}

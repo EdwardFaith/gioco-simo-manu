@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
+#include "Math/RandomStream.h"
 #include "Terra/EyeBarracksPlan.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/Optional.h"
@@ -1151,6 +1152,18 @@ namespace EyeTerra
 			B.Wall = (M < 0.6f) ? Cladding : FactoryBrick;
 			return B;
 		}
+		// (Claude di Manu) I GRANDI SCENARI: nelle capitali e nei distretti certi lotti sono un monumento (non dove servono i palazzi)
+		if (B.Kind == 0 && !(City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3))
+		{
+			B.Scene = SceneAt(LotX, LotY, City.Capital < 3 ? 3 : 4, City.Seed);
+			if (B.Scene)
+			{
+				B.Min = FIntPoint(BaseX + StreetWidth, BaseY + StreetWidth);
+				B.Max = FIntPoint(BaseX + LotPitch - 1, BaseY + LotPitch - 1);
+				B.Height = FMath::Min(78, WorldHeight - City.Ground - 6);
+				B.Ruin = 0.f;
+			}
+		}
 		return B;
 	}
 
@@ -1792,9 +1805,34 @@ namespace EyeTerra
 					const FVector2f C(cx * Cell + Cell * 0.25f + Hash01(Hc * 3u) * Cell * 0.5f, cy * Cell + Cell * 0.25f + Hash01(Hc * 5u) * Cell * 0.5f);
 					if (EdgeDistance((int32)C.X, (int32)C.Y) < EdgeSea + Reach) { continue; }   // niente sul mare del bordo
 					if (FCity Cap; FindCity((int32)C.X, (int32)C.Y, Cap) && Cap.Capital < 3) { continue; }   // ne' sopra la capitale
+					if (Salt != 0x60151u)   // (Claude di Manu) ne' attraverso un grande scenario
+					{
+						bool bScene = false;
+						for (const FIntPoint& Q : { FIntPoint(0, 0), FIntPoint(18, 0), FIntPoint(-18, 0), FIntPoint(0, 18), FIntPoint(0, -18) }) { bScene |= SprawlLot(FloorDiv((int32)C.X + Q.X, LotPitch), FloorDiv((int32)C.Y + Q.Y, LotPitch)).B.Scene != 0; }
+						if (bScene) { continue; }
+					}
 					Fn(C, Hc);
 				}
 			};
+			if (CityStyle(Pl) == 1 && !IsMoon(Pl))
+			{
+				// (Claude di Manu) LE ISOLE DEI FEDELI: galleggiano sopra le guglie piu' alte che hanno sotto, coi giardini e le cascate
+				ForCells(230, 32, 0x60151u, [&](const FVector2f& C, uint32 Hc)
+				{
+					if (Hash01(Hc) > 0.6f) { return; }
+					const float R = 15.f + Hash01(Hc * 7u) * 12.f;
+					if (C.X + R + 4.f < X0 || C.X - R - 4.f > X0 + ChunkSize || C.Y + R + 4.f < Y0 || C.Y - R - 4.f > Y0 + ChunkSize) { return; }
+					int32 Top = Sample((int32)C.X, (int32)C.Y).Height + 60;
+					for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+					{
+						const FBuilding Bd = SprawlLot(FloorDiv((int32)(C.X + dx * R), LotPitch), FloorDiv((int32)(C.Y + dy * R), LotPitch)).B;
+						if (Bd.bValid) { Top = FMath::Max(Top, Bd.Ground + Bd.Height + (Bd.Scene ? 26 : 8)); }
+					}
+					const float Zi = Top + R * 1.5f + 2.f;
+					if (Zi + R * 1.75f > WorldHeight - 4) { return; }   // qui i palazzi sono troppo alti: niente isola
+					StampGoldIsland(St, C.X, C.Y, Zi, R, Pl, Hc | 1u);
+				});
+			}
 			if (Pl == 2)
 			{
 				// GRAN BANDA: ISOLE SOSPESE, rocce che galleggiano alte sopra la giungla (si raggiungono volando)

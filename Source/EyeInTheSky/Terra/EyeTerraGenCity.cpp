@@ -31,6 +31,8 @@ namespace EyeTerra
 			{
 			case 1: case 10: return (M < 0.45f) ? RustMetal : (M < 0.8f ? Brick : Concrete);         // Ruggine, Forgia
 			case 2: return (M < 0.5f) ? PaleCap : BoneWall;                                          // Gran Banda
+			case 3: return (M < 0.5f) ? MarbleGold : TileWhite;                                      // Corona (prima: cemento e mattoni, come Terra)
+			case 13: return (M < 0.5f) ? Bone : (M < 0.75f ? Scorched : BoneWall);                   // Cineraria
 			case 4: case 14: return (M < 0.5f) ? Ice : TileWhite;                                    // Gelo, Aurora
 			case 5: return (M < 0.5f) ? ConcreteDark : BoneWall;                                     // Velo
 			case 6: return (M < 0.5f) ? ConcreteDark : (M < 0.8f ? RustMetal : Concrete);            // Brace
@@ -549,6 +551,21 @@ namespace EyeTerra
 				L.CraterR = 8.f + FMath::Square(Hash01(H * 17u)) * 19.f;
 				L.Crater = FVector2f(BX + Hash01(H * 23u) * LP, BY + Hash01(H * 29u) * LP);
 			}
+			// (Claude di Manu) UN GRANDE SCENARIO: uno ogni quattro isolati, mai sui viali larghi (li' manca lo spazio)
+			if (const uint8 Sc = StreetW(AX) == SW && StreetW(AY) == SW && S.Collapsed < 0.6f && S.StreetZ > WaterLevel - 6 ? SceneAt(FloorDiv(Cx, LP), FloorDiv(Cy, LP), 4, Seed) : (uint8)0)
+			{
+				FBuilding& M = L.B;
+				M.bValid = true; M.Scene = Sc;
+				M.Seed = H * 2654435761u + 91u;
+				M.Style = CityStyle(PlanetAt(Cx));
+				M.Ground = S.StreetZ;
+				M.Wall = PlanetWall(PlanetAt(Cx), 0.3f);
+				M.Min = FIntPoint(BX + SW, BY + SW);
+				M.Max = FIntPoint(BX + LP - 1, BY + LP - 1);
+				M.Height = FMath::Min(78, WorldHeight - M.Ground - 8);
+				L.CraterR = 0.f;
+				return;
+			}
 			const float Deep = FMath::Clamp((float)(WaterLevel - S.StreetZ) / 13.f, 0.f, 1.f);
 			const float Chance = FMath::Lerp(0.92f, 0.5f, FMath::Max(S.Collapsed, Deep));
 			if (Hash01(H * 3u) > Chance) { return; }   // una piazza
@@ -730,12 +747,14 @@ namespace EyeTerra
 		const int32 AX = FloorDiv(X0, LP), AY = FloorDiv(Y0, LP);
 		FSprawlLot L[3][3];
 		FRuin R[3][3];
+		FBuilding Scenes[3][3];   // i lotti che sono un monumento: per il resto valgono come piazze vuote
 		bool bAny = false;
 		for (int32 j = 0; j < 3; ++j)
 		for (int32 i = 0; i < 3; ++i)
 		{
 			L[j][i] = SprawlLot(AX + i - 1, AY + j - 1);
 			bAny |= L[j][i].bStreets || L[j][i].B.bValid;
+			if (L[j][i].B.Scene) { Scenes[j][i] = L[j][i].B; L[j][i].B = FBuilding(); }
 			if (L[j][i].B.bValid) { R[j][i] = MakeRuin(L[j][i].B); }
 		}
 		if (!bAny) { return; }
@@ -985,6 +1004,23 @@ namespace EyeTerra
 		{
 			const FSprawlLot& Lo = L[j][i];
 			const FBuilding& B = Lo.B;
+			// (Claude di Manu) GLI INCROCI: ogni tanto qualcosa di grande in mezzo (solo fra due strade normali; nei distretti e nelle capitali di piu')
+			{
+				const int32 Cax = AX + i - 1, Cay = AY + j - 1;
+				const bool bCity = Lo.bDistrict || Lo.bStreets;
+				const uint8 Cs = B.bValid ? B.Style : (Scenes[j][i].bValid ? Scenes[j][i].Style : (Lo.Capital < 3 ? Lo.Capital : Style));
+				const uint32 Ch = Hash(Lo.Seed & 0xFFFFFF, 41, Seed ^ 0xC2055u);
+				if (bCity && !Scenes[j][i].bValid && Lo.Collapsed < 0.4f && Lo.Ground > WaterLevel - 3 && (Lo.bDistrict || (StreetW(Cax) == SW && StreetW(Cay) == SW)) && Hash01(Ch) < (Lo.Capital < 3 ? 0.3f : 0.17f))
+				{
+					StampCrossing(St, Cax * LP + SW / 2, Cay * LP + SW / 2, Lo.Ground, Cs, PlanetAt(X0 + ChunkSize / 2), Ch | 1u, Lo.Capital < 3);
+				}
+			}
+			if (Scenes[j][i].bValid)
+			{
+				const int32 Sax = AX + i - 1, Say = AY + j - 1;
+				StampScene(St, Scenes[j][i], Sax * LP, Say * LP, Lo.bDistrict ? SW : StreetW(Sax), Lo.bDistrict ? SW : StreetW(Say), PlanetAt(X0 + ChunkSize / 2), Lo.Capital < 3);
+				continue;
+			}
 			if (!Lo.bStreets && !B.bValid) { continue; }
 			const FRuin& Ru = R[j][i];
 			const int32 Lx = (AX + i - 1) * LP, Ly = (AY + j - 1) * LP, G = Lo.Ground;

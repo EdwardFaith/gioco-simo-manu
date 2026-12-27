@@ -258,6 +258,7 @@ namespace EyeTerra
 		uint32 Seed = 0;
 		uint8 Kind = 0;            // 0 palazzo, 2 capannone, 3 ciminiera, 4 serbatoi
 		uint8 Style = 0;           // la civilta' che l'ha costruito (CityStyle)
+		uint8 Scene = 0;           // (Claude di Manu) 1..4: non un palazzo ma un GRANDE SCENARIO (Terra/EyeTerraGenScenes.cpp)
 	};
 
 	/**

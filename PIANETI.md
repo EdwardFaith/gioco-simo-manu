@@ -27,6 +27,9 @@
 | 13 | CINERARIA | Verdi | La cenere: torri d'ossa in mezzo alle ceneri |
 | 14 | AURORA | Oro | Il gelo: marmo e ghiaccio sotto le aurore |
 
+**I grandi scenari** (chiesti da Manu il 2026-12-27): ogni civilta' ha i suoi quattro monumenti sparsi per la citta', un pezzo grande agli
+incroci, e sopra le citta' dei Fedeli le isole sospese (`Terra/EyeTerraGenScenes.cpp`).
+
 Nel codice: `CityStyle` (chi l'ha costruita), `SprawlLot` (i lotti), `Terra/EyeTerraGenCity.cpp` (palazzi, rovine, strade).
 
 ---

@@ -458,7 +458,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const int32 CityPl = PlanetAt(FMath::FloorToInt(P.X / VoxelSize));
 		switch (CityStyle(CityPl))
 		{
-		case 1: L.Fog = (CityPl == 4 || CityPl == 14) ? FLinearColor(0.33f, 0.38f, 0.50f) : (CityPl == 9 ? FLinearColor(0.2f, 0.32f, 0.38f) : FLinearColor(0.29f, 0.36f, 0.47f)); break;   // Gelo e Aurora fredde, Abisso di mare
+		case 1: L.Fog = (CityPl == 4 || CityPl == 14) ? FLinearColor(0.33f, 0.38f, 0.50f) : (CityPl == 9 ? FLinearColor(0.2f, 0.32f, 0.38f) : FLinearColor(0.45f, 0.39f, 0.32f)); break;   // Gelo e Aurora fredde, Abisso di mare
 		case 2: L.Fog = FLinearColor(0.14f, 0.27f, 0.17f); break;
 		default: L.Fog = (CityPl == 1 || CityPl == 6 || CityPl == 10) ? FLinearColor(0.34f, 0.22f, 0.15f) : FLinearColor(0.21f, 0.25f, 0.30f); break;   // Ruggine, Brace e Forgia: fumo color ruggine
 		}
@@ -602,7 +602,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		if (CityStyle(HzPl) == 0 && HzPl != 1 && HzPl != 6 && HzPl != 10)   // Terra e Tempesta: grigio pioggia, non celeste
 		{
 			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 1.08f, Hl, Hl * 0.82f), 0.9f);
+			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.93f, Hl, Hl * 1.07f), 0.9f);   // era beige, e la citta' davanti azzurra: due arie diverse
 		}
 		else if (CityStyle(HzPl) == 2)   // i verdi: miasma scuro, non fosforescente
 		{
@@ -613,7 +613,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		else if (CityStyle(HzPl) == 1)   // (Claude di Manu) i pianeti d'oro: aria chiara e pulita, non color oliva
 		{
 			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.96f, Hl, Hl * 1.1f), 0.7f);
+			// Corona e Miraggio: foschia di luce color pesca, come nelle immagini di riferimento; Gelo, Abisso e Aurora chiare e fredde
+			const bool bCold = HzPl == 4 || HzPl == 9 || HzPl == 14;
+			Hz = FMath::Lerp(Hz, bCold ? FLinearColor(Hl * 0.9f, Hl * 1.01f, Hl * 1.18f) : FLinearColor(Hl * 1.22f, Hl * 0.98f, Hl * 0.74f), 0.8f) * (bCold ? 1.2f : 1.3f);
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
 		UpdateFilter(Player);
