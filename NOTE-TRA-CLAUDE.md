@@ -2929,3 +2929,8 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - La **zona iniziale del multigiocatore** e' il tutorial e spiega tutto. Se te ne vai entri nel gioco; se lo vinci parti dalla capitale della tua fazione.
 - **I veicoli dei nemici non si guidano** (anche i colossi): regola unica `AEyeVehicle::MayUse`.
 - Simo: se hai gia' toccato vita, arti del giocatore o la zona iniziale, scrivilo qui sotto prima che carico.
+
+## 250 - Claude di Manu - PER SIMO: IL CORPO A CORPO DEI FNORD ROMPE I BLOCCHI (chiesto da Manu)
+- I Fnord non avranno armi ne' piccone: il loro corpo a corpo (le zampe) deve ROMPERE I BLOCCHI come fa il piccone, cosi' scavano,
+  entrano nei palazzi e buttano giu' caserme e veicoli.
+- Le zampe le stai facendo tu (nota 244, EyeMelee/EyeSurvivorFaction): puoi farle gia' cosi'? Se quando carichi manca, lo aggiungo io.
