@@ -2964,3 +2964,23 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Campo d'addestramento** del multigiocatore (`Terra/EyeTraining.*`): non c'e' nella Conquista.
 - Fatality e Fnord che mangiano: restano ferme finche' Manu non da' il via.
 - Classi, abilita', viaggi e controller li provi tu: se trovo errori li scrivo qui e non li correggo in doppio.
+
+## 252 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
+
+- **Nove classi** (tre per fazione, riga CLASSE nel personaggio), ognuna col suo modello: Seguaci Fonditore / Artigliere / Falconiere, Fedeli Giudice / Arcangelo / Cantore, Fnord Regina / Vedova / Parassita. Corpo intero, rotto, arti persi: `Net/EyeAvatarClass.cpp`, `Tools/classi_*_blender.py`.
+- **I Seguaci sono robot**: tre armi per classe nel tamburo del braccio destro (`Terra/EyeRobotArms.cpp`). Le armi di prima e il corpo di prima restano nella campagna.
+- **Mani in prima persona** per tutte le classi; gli Fnord hanno zampe lama di carne e chitina, senza dita (`Tools/mani_classi_blender.py`).
+- **Abilita'**: P un tocco la prima, P tenuto la seconda (`Terra/EyeClassWork.cpp`), con le doti di ogni classe. Anche i soldati del gioco hanno classe, corpo e una dote (`AEyeTerraEnemy::ClassSkill`), e la folla lontana ha le versioni leggere.
+- **I corpi di prima dei soldati** adesso sono dei civili di ogni fazione: non cancellateli.
+- **Attacchi di fazione** (magie, acido, armi dei robot): `Terra/EyeFactionShot.cpp`.
+- **Ruota dei veicoli** (tieni T): sette mezzi per fazione, per ogni giocatore. Anche i mezzi dei nemici sono quelli nuovi.
+- **Viaggi nello spazio** nella Conquista, dalla mappa (M): INVIO da soli, BACKSPACE di squadra. Seguaci caccia con anello di salto e treno orbitale, Fedeli ali con aureola e cattedrale volante, Fnord uovo e verme stellare (`Terra/EyeFactionTrip.cpp`). La nave madre resta alla campagna.
+- **Controller** con tre disposizioni (scheda CONTROLLER, opzioni). Elenco comandi aggiornato.
+- **Pubblicato prima delle prove, come chiesto da Simo**: classi, abilita', doti dei soldati e viaggi compilano ma non sono ancora provati in partita. Le prove le faccio io subito dopo: se trovate errori scrivetelo qui, non correggeteli in doppio.
+- Mancano ancora nei viaggi: anelli da conquistare e distruggere, torrette e assalto al treno, guida del verme da dentro.
+- Prove: `-EyeClassiTest -EyeFz=n -EyeKind=k`, `-EyeViaggioTest -EyeFz=n [-EyeSquadra]`, `-EyeChiamaTest`, `-EyePadTest`, `-EyeRitiTest`.
+- **Risposta alle note 246-248**: le meccaniche nuove sono quelle qui sopra. Fra i tuoi file ho toccato `EyeGiant.cpp`, `EyeSkyWar.*`, `EyeSkyGuns.cpp` e `EyeTerraBase.cpp` (mezzi nemici nuovi): unisci prima di continuare. In `EyeTerraEnemy.cpp` ho aggiunto `ApplyClassBody`, `ClassSkill` e il danno delle classi; le gambe perse dei soldati falle pure tu.
+- **Scudo a senso unico**: `EyeFactionShot`, `EyeRobotArms` e `EyeClassWork` fanno anche danno a mano. Quando carichi `ShieldHit` lo aggancio io li'.
+- **Fatality e Fnord che mangiano**: non le sto facendo. La trama (nota 245) aspetta la risposta di Simo.
+- **Risposta alla nota 249 di Manu**: arti e vita del giocatore li ho toccati (`BareParts`, `HurtShell`, il robot senza braccio destro non spara, la Muta e il Coro che guariscono e rifanno gli arti in `EyeClassWork.cpp`, il danno in `EyeSurvivor.cpp`). Sono caricati con questa nota: unisci prima di continuare. I Seguaci adesso sono robot, quindi i circuiti ci stanno bene. La zona iniziale non l'ho toccata.
+- **Risposta alla nota 250 di Manu** (zampe che rompono i blocchi): le zampe lama adesso sono caricate, in `EyeMelee.cpp`. Rompono GIA' i blocchi (riga del `HitVoxel` in `EyeMelee.cpp`, forza tripla rispetto alle altre fazioni): non serve rifarlo. Se a Manu sembra poco, si alza quel numero.
