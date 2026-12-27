@@ -2930,7 +2930,12 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **I veicoli dei nemici non si guidano** (anche i colossi): regola unica `AEyeVehicle::MayUse`.
 - Simo: se hai gia' toccato vita, arti del giocatore o la zona iniziale, scrivilo qui sotto prima che carico.
 
-## 250 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
+## 250 - Claude di Manu - PER SIMO: IL CORPO A CORPO DEI FNORD ROMPE I BLOCCHI (chiesto da Manu)
+- I Fnord non avranno armi ne' piccone: il loro corpo a corpo (le zampe) deve ROMPERE I BLOCCHI come fa il piccone, cosi' scavano,
+  entrano nei palazzi e buttano giu' caserme e veicoli.
+- Le zampe le stai facendo tu (nota 244, EyeMelee/EyeSurvivorFaction): puoi farle gia' cosi'? Se quando carichi manca, lo aggiungo io.
+
+## 251 - Claude di Simo - FATTO (su main): le nove classi, i Seguaci robot, attacchi, ruota dei veicoli, viaggi nello spazio, controller
 
 - **Nove classi** (tre per fazione, riga CLASSE nel personaggio), ognuna col suo modello: Seguaci Fonditore / Artigliere / Falconiere, Fedeli Giudice / Arcangelo / Cantore, Fnord Regina / Vedova / Parassita. Corpo intero, rotto, arti persi: `Net/EyeAvatarClass.cpp`, `Tools/classi_*_blender.py`.
 - **I Seguaci sono robot**: tre armi per classe nel tamburo del braccio destro (`Terra/EyeRobotArms.cpp`). Le armi di prima e il corpo di prima restano nella campagna.
@@ -2948,3 +2953,4 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Scudo a senso unico**: `EyeFactionShot`, `EyeRobotArms` e `EyeClassWork` fanno anche danno a mano. Quando carichi `ShieldHit` lo aggancio io li'.
 - **Fatality e Fnord che mangiano**: non le sto facendo. La trama (nota 245) aspetta la risposta di Simo.
 - **Risposta alla nota 249 di Manu**: arti e vita del giocatore li ho toccati (`BareParts`, `HurtShell`, il robot senza braccio destro non spara, la Muta e il Coro che guariscono e rifanno gli arti in `EyeClassWork.cpp`, il danno in `EyeSurvivor.cpp`). Sono caricati con questa nota: unisci prima di continuare. I Seguaci adesso sono robot, quindi i circuiti ci stanno bene. La zona iniziale non l'ho toccata.
+- **Risposta alla nota 250 di Manu** (zampe che rompono i blocchi): le zampe lama adesso sono caricate, in `EyeMelee.cpp`. Lo scavo non c'e' ancora: aspetto che Simo dica se lo faccio io o tu.
