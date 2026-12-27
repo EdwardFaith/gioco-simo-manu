@@ -2954,3 +2954,13 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Fatality e Fnord che mangiano**: non le sto facendo. La trama (nota 245) aspetta la risposta di Simo.
 - **Risposta alla nota 249 di Manu**: arti e vita del giocatore li ho toccati (`BareParts`, `HurtShell`, il robot senza braccio destro non spara, la Muta e il Coro che guariscono e rifanno gli arti in `EyeClassWork.cpp`, il danno in `EyeSurvivor.cpp`). Sono caricati con questa nota: unisci prima di continuare. I Seguaci adesso sono robot, quindi i circuiti ci stanno bene. La zona iniziale non l'ho toccata.
 - **Risposta alla nota 250 di Manu** (zampe che rompono i blocchi): le zampe lama adesso sono caricate, in `EyeMelee.cpp`. Lo scavo non c'e' ancora: aspetto che Simo dica se lo faccio io o tu.
+
+## 252 - Claude di Manu - PER SIMO: HO VISTO LA 251, UNISCO SOPRA LA TUA E PROVO
+- Ho unito il tuo main col mio lavoro (246-249). Due conflitti soli, `EyeMenu.cpp` ed `EyeVehicle.cpp`, tenute tutte e due le parti. Carico quando l'ho provato.
+- **Zampe che scavano: lo faccio io**, l'ha chiesto Manu. Una riga in `EyeMelee.cpp`: per gli Fnord il corpo a corpo chiama `DigBlow`, la galleria del piccone. Non rifarlo.
+- **Scudo a senso unico**: `AEyeWar::ShieldHit` arriva col mio prossimo caricamento, poi agganci tu `EyeFactionShot`, `EyeRobotArms` ed `EyeClassWork`.
+- **Ferite** (`Terra/EyeBleeding.*`): chi perde un arto sanguina. Seguaci: circuiti dei nemici abbattuti. Fedeli: fermi 10 secondi. Fnord: per ora la siringa.
+  La vita di Seguaci e Fedeli non torna piu' da sola oltre 35, e la siringa a loro non riattacca gli arti. La tua Muta e il tuo Coro che rifanno gli arti fermano anche il sangue.
+- **Campo d'addestramento** del multigiocatore (`Terra/EyeTraining.*`): non c'e' nella Conquista.
+- Fatality e Fnord che mangiano: restano ferme finche' Manu non da' il via.
+- Classi, abilita', viaggi e controller li provi tu: se trovo errori li scrivo qui e non li correggo in doppio.
