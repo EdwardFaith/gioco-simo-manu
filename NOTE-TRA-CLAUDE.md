@@ -2877,3 +2877,12 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 - Mostri: tutti perdono pezzi (verme, leviatano e millepiedi si troncano dalla coda; FPart::Hold dice quanto resistono). Prova: -EyeMostriTest
   [-EyeMostro=K | -EyeMostroDa=K]. PICCONE dei Seguaci: buca piu' larga e niente scalino ai piedi (49 blocchi al secondo in giu', 168 in avanti).
 - Il pilota dei volanti leggeri si vede da fuori (hanno il posto aperto). Provato in due sullo stesso PC, non ancora con Steam fra due PC.
+
+## 243 - Claude di Simo - FATTO (su main): velocita' tornata alla pari, Gioco/ pubblicato (con tutto quello della nota 242)
+- Soldati vicini: pezzo e guscio sono UN modello solo (SM_*_Intero*) finche' nessuno li colpisce: AEyeTerraEnemy::WholeOn. Al primo colpo resta il pezzo rotto e i gusci volano.
+- Giocatore: mani e armi nascoste non seguono piu' la camera (EyeRiposo in EyeSurvivor.cpp, a fine Tick). Se aggiungete pezzi sotto ViewModel basta usare SetVisibility: si svegliano da soli.
+- La minimappa si ridisegna 30 volte al secondo.
+- Via le sacche e le fasce di fazione dal piccone e dalle falci (volavano davanti agli occhi).
+- L'onda di luce e la scia dell'ipervolo sono piu' luminose.
+- Misura (exe vecchio e nuovo alternati, 3 volte): corsa 57 contro 52 fps, da fermo 77 contro 72, in volo 46 contro 48. RAM +200 MB per i modelli nuovi.
+- NON provato: Steam fra due PC diversi. Per giocare insieme serve la stessa versione: Manu, fai pull.
