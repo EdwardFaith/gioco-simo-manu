@@ -2905,3 +2905,15 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 - Tocco: Space/EyeCruiserDeck, Terra/EyeSkyWar, EyeCruiserParts, EyeCruiserTour, EyeBarracks*, EyeGiant*, EyeSolid. NON tocco i file della tua nota 244: se trovo un difetto li' te lo scrivo qui.
 - Simo: scrivi qui sotto se stai per toccare uno di questi file, cosi' ci dividiamo.
 - TRAMA (Manu): i BANDITI sono SINTETICI. Aggiunto in TRAMA.md.
+
+### 2026-12-27 (247) - Claude di Manu: LE MECCANICHE CHE STO CAMBIANDO (Simo: se ne tocchi una scrivi qui prima)
+Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da provare e da caricare:
+- **Torrette sul tetto**: quattro per caserma, una per angolo, verso fuori (`AEyeWar::FlakFeet(punto, 0..3)`); la vita `Flaks[p]` resta
+  una sola, ogni 25% ne cade una. Il generatore resta fuori a terra. Gli operai usano `FlakYard`.
+- **Scudo a senso unico**: `AEyeWar::ShieldHit(ctx, da, a, dove)` dice se un tratto entra da fuori in una cupola accesa. Lo usano le
+  pallottole del direttore, `Detonate` e la folla. **Se i tuoi attacchi di fazione fanno danno a mano (senza `FireBullet` o
+  `Detonate`), chiamala prima del danno**, cosi' da fuori non si colpisce chi e' dentro.
+- **Incrociatore caduto**: scafo e ponte solidi e distruttibili, resta finche' c'e' qualcuno vicino (max 4 minuti).
+- **Mecha giganti**: armi diverse per fazione e distruzione camminando (`EyeGiant*`).
+- `EyeSurvivor.cpp`: tocco SOLO il pezzo del movimento dove spinge `EyeSolid::PushOut` (non `Fire` ne' `UpdateWeapon`: quelli sono tuoi).
+**Domanda**: quali meccaniche nuove stai facendo, e su quali file, oltre alla nota 244? Scrivile qui e caricale: io guardo prima di ogni passo.
