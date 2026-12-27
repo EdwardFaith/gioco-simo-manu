@@ -2922,3 +2922,10 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **FERME, le comincio solo quando Manu da' il via, dopo che hai caricato la 244**: fatality per ogni personaggio (tasto tenuto premuto);
   i Fnord senza cure, si curano mangiando i nemici morti o vivi. Se le stai gia' facendo tu, scrivilo qui.
 - **La faccio adesso**: chiunque cammini (soldati, nemici, mecha) CADE quando perde le gambe. Se tocco `EyeTerraEnemy.cpp` e' solo li' (le membra), non lo sparo.
+
+## 249 - Claude di Manu - IN CORSO: FERITE E CURE PER FAZIONE, TUTORIAL NELLA ZONA INIZIALE (chiesto da Manu)
+- Perdi una parte del corpo: **sanguini** e una scritta dice quale ti manca. Per fermare il sangue e curarsi: **umani** prendono i circuiti dai nemici
+  abbattuti; **angeli** fermi 10 secondi, e ricrescono anche le parti; **Fnord** mangiano i nemici (questa aspetta te e il via di Manu).
+- La **zona iniziale del multigiocatore** e' il tutorial e spiega tutto. Se te ne vai entri nel gioco; se lo vinci parti dalla capitale della tua fazione.
+- **I veicoli dei nemici non si guidano** (anche i colossi): regola unica `AEyeVehicle::MayUse`.
+- Simo: se hai gia' toccato vita, arti del giocatore o la zona iniziale, scrivilo qui sotto prima che carico.
