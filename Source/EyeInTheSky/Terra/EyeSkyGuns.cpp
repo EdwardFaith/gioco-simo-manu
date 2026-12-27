@@ -205,8 +205,7 @@ void AEyeSkyWar::DropWreck(int32 i)
 		{
 			if (!P.C) { continue; }
 			P.C->SetCastShadow(false);
-			const FString N = P.C->GetStaticMesh() ? P.C->GetStaticMesh()->GetName() : FString();
-			P.Anim = N.Contains(TEXT("_Ala")) ? EyeRobot::EAnim::Flap : (N.Contains(TEXT("_Anello")) ? EyeRobot::EAnim::Spin : EyeRobot::EAnim::None);
+			P.Anim = P.BornAnim;
 		}
 		Sp.Craft = MoveTemp(W.Craft);
 		W.Root->SetVisibility(false, true);

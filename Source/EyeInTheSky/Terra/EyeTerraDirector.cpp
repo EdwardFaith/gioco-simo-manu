@@ -1,7 +1,10 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyePad.h"
+#include "InputKeyEventArgs.h"
 #include "GameFramework/PlayerState.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
+#include "Terra/EyeFactionShot.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeConquest.h"
 #include "Space/EyeTerraSpace.h"
@@ -1157,9 +1160,10 @@ void AEyeTerraDirector::UpdateWar(float Dt, AEyeSurvivor* Player)
 // ----------------------------------------------------------------------
 // Proiettili nemici: traccianti lenti, si schivano
 // ----------------------------------------------------------------------
-void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, float Damage, AActor* Shooter, const FLinearColor& Color, float Explode, int32 Faction)
+void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, float Damage, AActor* Shooter, const FLinearColor& Color, float Explode, int32 Faction, uint8 Rite)
 {
 	FEyeBullet B;
+	B.Rite = Rite;
 	B.Faction = (int8)Faction;
 	B.Pos = Start;
 	B.Vel = InVel;
@@ -1186,14 +1190,15 @@ void AEyeTerraDirector::FireBullet(const FVector& Start, const FVector& InVel, f
 	{
 		if (AEyeNetState* NS = AEyeNetState::Get(this))
 		{
-			NS->Multicast_Bullet(Start, InVel, Color.ToFColor(true), Explode);
+			NS->Multicast_Bullet(Start, InVel, Color.ToFColor(true), Explode, Rite);
 		}
 	}
 }
 
-void AEyeTerraDirector::FireCosmetic(const FVector& Start, const FVector& InVel, const FLinearColor& Color, float Explode)
+void AEyeTerraDirector::FireCosmetic(const FVector& Start, const FVector& InVel, const FLinearColor& Color, float Explode, uint8 Rite)
 {
 	FEyeBullet B;
+	B.Rite = Rite;
 	B.Pos = Start;
 	B.Vel = InVel;
 	B.Damage = 0.f;
@@ -1213,11 +1218,12 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 	{
 		FEyeBullet& B = Bullets[i];
 		B.Life -= Dt;
+		if (B.Rite == 2) { B.Vel.Z -= EyeFactionShot::AcidGravity * Dt; }
 		const FVector A = B.Pos;
 		const FVector Step = B.Vel * Dt;
 		const float Len = Step.Size();
 		const FVector Dir = Step / FMath::Max(Len, 1.f);
-		FVector End = A + Step;
+		FVector End = A + Step, AcidN = FVector::UpVector;
 		bool bDone = B.Life <= 0.f;
 
 		// (Claude di Manu) LO SCUDO delle caserme: da fuori non entra niente, da dentro si spara fuori
@@ -1232,6 +1238,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		// (Claude di Simo) che colpo e': quello di chi l'ha sparato (Terra/EyeImpact)
 		uint8 BlowHit = EyeImpact::None;
 		if (const AEyeTerraEnemy* By = Cast<AEyeTerraEnemy>(B.Owner.Get())) { BlowHit = B.Damage >= 27.f ? (uint8)EyeImpact::Sniper : EyeImpact::SoldierHit(By->GetSoldierFaction(), 0); }
+		else if (B.Rite) { BlowHit = B.Rite == 1 ? EyeImpact::Holy : EyeImpact::Acid; }
 		else if (Cast<AEyeTerraBase>(B.Owner.Get())) { BlowHit = B.Damage > 30.f ? EyeImpact::Heavy : EyeImpact::Rifle; }
 		EyeImpact::FScope Blow(BlowHit, 0.85f, Dir);
 		// I giocatori (in rete: tutti; il danno arriva al computer di chi e' colpito)
@@ -1327,7 +1334,23 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			FIntVector V;
 			FVector Hit, N;
 			float D = 0.f;
-			if (W->Raycast(A, Dir, Len, V, Hit, N, D))
+			const bool bWall = W->Raycast(A, Dir, Len, V, Hit, N, D);
+			float Through = -1.f;
+			if (bWall && B.Rite == 1 && B.Pierce > 30.f)
+			{
+				// (Claude di Simo) la luce buca il muro e prosegue (chi guarda e basta la vede passare: il buco arriva da chi ospita)
+				if (B.bCosmetic) { Through = 100.f; }
+				else if (RiteBudget >= 1.f) { RiteBudget -= 1.f; Through = EyeFactionShot::Bore(W, Hit, Dir, B.Pierce, 72.f); }
+			}
+			if (bWall && B.Rite == 2) { AcidN = N; }
+			if (Through > 0.f)
+			{
+				B.Pierce -= Through;
+				End = Hit + Dir * Through;
+				if (FX) { FX->Sparks(Hit, N, 12, B.Color, 700.f); FX->Sparks(End, Dir, 8, B.Color, 500.f); FX->Flash(Hit, B.Color, 12.f, 500.f, 0.08f); }
+				if (S) { S->Play(TEXT("block_break"), Hit, 0.6f, FMath::FRandRange(1.1f, 1.3f), 3500.f); }
+			}
+			else if (bWall)
 			{
 				if (B.Explode <= 0.f && !B.bCosmetic) { W->HitVoxel(V, 1, Hit, N); EyePlanetRules::OnShot(W, A, Hit, 0); }
 				if (FX)
@@ -1345,13 +1368,28 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		{
 			W->Detonate(End, B.Explode, B.Damage * 1.5f, B.Owner.Get());
 		}
+		if (bDone && B.Rite == 2 && B.Life > 0.f)
+		{
+			const AEyeTerraEnemy* By = Cast<AEyeTerraEnemy>(B.Owner.Get());
+			SpillAcid(End, AcidN, 95.f, 7.f, B.Owner.Get(), B.Faction >= 0 ? (int32)B.Faction : (By ? By->GetSoldierFaction() : 2), B.bCosmetic);
+			if (S) { S->Play(TEXT("hit_acido"), End, 0.6f, FMath::FRandRange(0.9f, 1.15f), 3000.f); }
+		}
+		if (FX && B.Rite == 2)
+		{
+			// lo sputo: una goccia allungata che perde gocce piu' piccole
+			FEyeParticle P;
+			P.Pos = End; P.Rot = Dir.ToOrientationQuat(); P.Size = FVector(FMath::Max(30.f, Len * 0.7f), 14.f, 14.f);
+			P.Life = Dt * 1.5f; P.Gravity = 0.f; P.Color = EyeFactionShot::Color(2); P.Emissive = 3.5f;
+			FX->Spawn(P, true);
+			if (FMath::FRand() < Dt * 30.f) { P.Vel = B.Vel * 0.2f + FMath::VRand() * 50.f; P.Size = FVector(4.f); P.Life = 0.4f; P.Gravity = 700.f; P.Flags = EyeFX::Shrink; FX->Spawn(P, true); }
+		}
 		// Il tracciante: una lama di luce (arancione; azzurra quella dei celesti)
-		if (FX)
+		if (FX && B.Rite != 2)
 		{
 			const FVector Tail = End - Dir * FMath::Min(260.f, FVector::Dist(A, End) + 200.f);
 			FEyeParticle P;
 			P.Pos = (Tail + End) * 0.5f;
-			const float Thick = B.Explode > 0.f ? 40.f : 4.f;
+			const float Thick = B.Explode > 0.f ? 40.f : (B.Rite == 1 ? 11.f : 4.f);
 			P.Size = FVector(FVector::Dist(Tail, End), Thick, Thick);
 			P.Rot = Dir.ToOrientationQuat();
 			P.Life = Dt * 1.2f;
@@ -1617,6 +1655,7 @@ void AEyeTerraDirector::Tick(float DeltaSeconds)
 	else if (Player && Player->IsReady()) { AEyeFront::UpdateAll(this, Player, Dt); }   // (Claude di Simo) chi entra accende le copie dei fronti di chi ospita
 	SlowMo = FMath::Max(0.f, SlowMo - Dt);
 	UpdateBullets(Dt * (SlowMo > 0.f ? 0.15f : 1.f), Player);
+	UpdateAcid(Dt);
 	UpdatePickups(Dt, Player);
 	UpdateShip(Dt, Player);
 	// (Edward) LA GUERRA DELLE FAZIONI tipo PlanetSide: basi da conquistare, legioni, carri (Terra/EyeWar)
@@ -2521,8 +2560,15 @@ void AEyeTerraController::RunTest(float Dt)
 	}
 }
 
+bool AEyeTerraController::InputKey(const FInputKeyEventArgs& Params)
+{
+	EyePad::OnKey(Params);
+	return Super::InputKey(Params);
+}
+
 void AEyeTerraController::PlayerTick(float DeltaTime)
 {
+	EyePad::Tick(this, DeltaTime);   // (Claude di Simo) prima che i tasti si leggano
 	Super::PlayerTick(DeltaTime);
 	if (bWalk) { RunWalk(DeltaTime); }
 	if (bTest)

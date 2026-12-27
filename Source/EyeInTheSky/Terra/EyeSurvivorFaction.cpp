@@ -82,12 +82,13 @@ void AEyeSurvivor::UpdateFactionLook()
 		}
 	}
 	static const bool bHandTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHandTest"));   // la prova sceglie lei la fazione
-	if (Faction != LookFaction && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
+	if ((Faction != LookFaction || GetKind() != LookKind) && !(bHandTest && LookFaction >= 0)) { ApplyFactionLook(Faction); }
 }
 
 void AEyeSurvivor::ApplyFactionLook(int32 F)
 {
 	LookFaction = F;
+	LookKind = GetKind();
 	for (const TWeakObjectPtr<USceneComponent>& X : FactionExtras) { if (X.IsValid()) { X->DestroyComponent(); } }
 	FactionExtras.Reset();
 	FpArms.Reset();
@@ -158,7 +159,7 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
 		FEyeGun& G = Guns[i];
-		if (!G.Model || !G.Muzzle || G.bMelee) { continue; }   // (Claude di Simo) niente sacche e fasce sul piccone e sulle falci: volavano da sole
+		if (!G.Model || !G.Muzzle || G.bMelee || !bTech) { continue; }   // (Claude di Simo) niente sacche e fasce sul piccone e sulle falci: volavano da sole
 		const FVector Mz = G.Muzzle->GetRelativeLocation();
 		const float MX = FMath::Max(Mz.X, 10.f), MZ = Mz.Z;
 		if (bTech)
@@ -347,6 +348,7 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 		M->bCastHiddenShadow = true;
 		M->SetCastShadow(true);
 	}
+	TakeAttacks(F);   // (Claude di Simo) Terra/EyeFactionShot.cpp
 	ApplyFpHands(F);
 	ApplyFpLegs(F);
 	// (Claude di Simo) col corpo vero quello vecchio a cubi resta spento anche nei pezzi appena aggiunti (si vedevano occhi e antenne volanti)
@@ -367,8 +369,18 @@ void AEyeSurvivor::PaintFirstPerson()
 // ----------------------------------------------------------------------
 namespace
 {
+	int32 GFpKind = 0;   // la classe di chi si sta vestendo adesso (FpHand, ApplyFpHands)
 	UStaticMesh* FpMesh(const TCHAR* S, const TCHAR* Piece, bool bRight = false)
 	{
+		if (GFpKind > 0)
+		{
+			// (Claude di Simo) LE MANI DELLE NOVE CLASSI (Tools/mani_classi_blender.py)
+			static const TCHAR* const Cls[3][3] = { { TEXT("KF"), TEXT("KA"), TEXT("KN") }, { TEXT("FG"), TEXT("FA"), TEXT("FC") }, { TEXT("QR"), TEXT("QV"), TEXT("QP") } };
+			const int32 Fc = FCString::Strcmp(S, TEXT("N")) == 0 ? 0 : (FCString::Strcmp(S, TEXT("O")) == 0 ? 1 : 2);
+			if (Fc == 2 && (FCString::Strcmp(Piece, TEXT("Dito")) == 0 || FCString::Strcmp(Piece, TEXT("Punta")) == 0 || FCString::Strcmp(Piece, TEXT("Pollice")) == 0)) { return nullptr; }   // gli Fnord non hanno dita: la zampa finisce in una lama (Simo)
+			const FString K = FString::Printf(TEXT("SM_FP%s_%s"), Cls[Fc][FMath::Clamp(GFpKind, 1, 3) - 1], Piece);
+			if (UStaticMesh* KM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *K, *K))) { return KM; }
+		}
 		// (Claude di Simo) i corpi nuovi (Tools/prima_blender.py): i Seguaci hanno la destra di metallo e la sinistra di carne
 		const TCHAR* New = FCString::Strcmp(S, TEXT("N")) == 0 ? (bRight ? TEXT("IM") : TEXT("IC")) : (FCString::Strcmp(S, TEXT("O")) == 0 ? TEXT("S") : TEXT("W"));
 		const FString M = FString::Printf(TEXT("SM_FP%s_%s"), New, Piece);
@@ -407,6 +419,7 @@ float AEyeSurvivor::Presa(int32 i)
 USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen, bool bWrap)
 {
 	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
+	GFpKind = GetKind();
 	auto Mk = [this, bMirror](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
 	{
 		USceneComponent* C = nullptr;
@@ -530,7 +543,7 @@ void AEyeSurvivor::ShowFpBare()
 		if (!bD && !M->ComponentHasTag(TEXT("EyeFpS"))) { continue; }
 		FString St, Piece;
 		if (!M->GetStaticMesh()->GetName().RightChop(5).Split(TEXT("_"), &St, &Piece)) { continue; }   // SM_FP<stile>_<pezzo>
-		St.RemoveFromEnd(TEXT("R"));
+		if (St != TEXT("QR")) { St.RemoveFromEnd(TEXT("R")); }   // QR e' la Regina, non una mano rovinata
 		if (Want & (bD ? EyeLimb::ArmR : EyeLimb::ArmL)) { St += TEXT("R"); }
 		const FString N = TEXT("SM_FP") + St + TEXT("_") + Piece;
 		if (UStaticMesh* New = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N))) { M->SetStaticMesh(New); }
@@ -540,6 +553,7 @@ void AEyeSurvivor::ShowFpBare()
 void AEyeSurvivor::ApplyFpHands(int32 F)
 {
 	const TCHAR* S = F == EyeFaction::Faithful ? TEXT("O") : (F == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
+	GFpKind = GetKind();
 	if (!FpMesh(S, TEXT("Palmo"))) { return; }   // niente modelli: restano le scatole
 	// --- la mano dei poteri: via le scatole (non il globo e le particelle), i pezzi veri sulle stesse giunture
 	if (PowerHand)
@@ -603,6 +617,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 	}
 	FpBareShown = 0;
 	BuildMeleeRig(S);   // (Claude di Manu) le mani nude e la gamba per il corpo a corpo
+	BuildFpDrum();
 }
 
 // ----------------------------------------------------------------------

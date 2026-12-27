@@ -114,6 +114,7 @@ struct FEyeGun
 	bool bMelee = false;     // il piccone
 	bool bOwned = true;      // il fucile di precisione si compra
 	bool bScope = false;
+	bool bRite = false;      // (Claude di Simo) non e' un'arma: uno sputo o una magia (Terra/EyeFactionShot)
 	/** Esplode dove colpisce (raggio in cm, 0: no): il lanciarazzi. */
 	float Explode = 0.f;
 	FLinearColor Tracer = FLinearColor(1.f, 0.75f, 0.35f);
@@ -173,6 +174,8 @@ struct FEyePowerMark
 /** (Manu) La guerra galattica: il pianeta di casa e' sicuro finche' nessun'altra parte ci combatte (Terra/EyeWar.cpp). */
 EYEINTHESKY_API bool EyeWarHomeSafe(const class AEyeSurvivor* P);
 
+namespace EyeFactionShot { struct FAttack; }
+
 UCLASS()
 class EYEINTHESKY_API AEyeSurvivor : public APawn
 {
@@ -211,6 +214,8 @@ public:
 	float GetSpread() const { return CurrentSpread; }
 	int32 GetGunSlot() const { return Current; }
 	FVector GetEye() const;
+	float GetViewYaw() const { return Yaw; }
+	float GetViewPitch() const { return Pitch; }
 	/** (Claude di Simo) l'altezza degli occhi dai piedi (senza la telecamera da fuori). */
 	float GetEyeHeight() const { return EyeHeight; }
 	FRotator GetView() const { return FRotator(Pitch, Yaw, 0.f); }
@@ -317,7 +322,13 @@ public:
 	void AddPowerEnergy(float E) { PowerEnergy = FMath::Clamp(PowerEnergy + E, 0.f, 100.f); }
 	/** POTERI STILE BIOSHOCK: la mano al posto dell'arma (Q), la ruota dei poteri (tieni Q). */
 	bool IsPowerHand() const { return bPowerHand; }
-	bool IsPowerWheelOpen() const { return bPowerWheelOpen; }
+	bool IsPowerWheelOpen() const { return bPowerWheelOpen || bCarWheel; }
+	/** (Claude di Simo) LA RUOTA DEI VEICOLI (tieni T; Terra/EyeVehicleCall). */
+	bool IsCarWheelOpen() const { return bCarWheel; }
+	int32 GetCarPick() const { return CarPick; }
+	float GetCarWait() const;
+	void CallVehicle(int32 Ride);
+	void VehicleCalled(int32 Ride, uint8 Code, float Meters);
 	int32 GetPowerWheelPick() const { return PowerWheelPick; }
 	void SetPowerHand(bool bOn);
 	/** ATTERRAGGIO: il nome del pianeta in grande, per qualche secondo (solo i pianeti, niente nomi delle zone). */
@@ -373,8 +384,15 @@ public:
 	int32 GetOutfit() const { return Outfit; }
 	bool OwnsOutfit(int32 O) const { return (OutfitsOwned & (1u << O)) != 0; }
 	/** (Claude di Simo) il visore da pilota (EyeVisors): 0 nessuno. Si salva nelle impostazioni ("Visor"). */
-	int32 GetVisor() const { return Visor; }
+	int32 GetVisor() const { return Visor; }   // adesso e' LA CLASSE (1..3): FEyeAvatar::KindName
 	void SetVisor(int32 V);
+	/** La classe che vale adesso: 1..3, o 0 per il corpo e le armi di prima (i Seguaci nella campagna). */
+	int32 GetKind() const;
+	/** Ripara un veicolo o cura un compagno, anche su un altro computer. */
+	void MendActor(AActor* Who, float Much, const FVector& At);
+	/** Segna un bersaglio: prende piu' danni da chi l'ha segnato. */
+	void TagFoe(AActor* Who, float Secs);
+	float TagBonus(const AActor* Who) const;
 	/** (Claude di Simo) rilegge l'aspetto scelto nell'editor del personaggio (dal menu di pausa). */
 	void ReloadLook();
 	/** I colori scelti anche sulle mani e sulle gambe in prima persona. */
@@ -572,6 +590,44 @@ private:
 	void UpdateGrenades(float Dt);
 	void UpdateExecution(float Dt);
 	void Fire();
+	/** (Claude di Simo) GLI ATTACCHI DI FAZIONE (Terra/EyeFactionShot): Fnord e Fedeli non hanno armi, i posti 1-8 sono sputi e magie. */
+	bool NoGuns() const { return Faction == 1 || Faction == 2 || IsRobot(); }
+	/** (Claude di Simo) I ROBOT DEI SEGUACI (Terra/EyeRobotArms.cpp): un Seguace con una classe; le armi stanno nel braccio destro. */
+	bool IsRobot() const { return Faction == 0 && GetKind() > 0; }
+	void BuildFpDrum();
+	void UpdateFpDrum(float Dt);
+	void ArmPose(int32 s, FVector& At, FRotator& Rot) const;
+	void CastArm(const FEyeGun& G, const FVector& Muzzle, const FVector& Eye, const FVector& Dir, int32 Pellet, TArray<FVector>& NetEnds, bool& bHit, bool& bKill);
+	void ArmLook(const EyeFactionShot::FAttack& A, const FVector& Muzzle, const FVector& End, int32 Pellet);
+	bool FriendRide(const class AEyeVehicle* V) const;
+	void UpdateTags(float Dt);
+	struct FTagged { TWeakObjectPtr<AActor> Who; float Until = 0.f; };
+	TArray<FTagged> Tagged;
+	float TagTick = 0.f, DrumTurn = 0.f, DrumOut[3] = { 1.f, 0.f, 0.f };
+	int32 PourCount = 0, LookKind = -1;
+	TWeakObjectPtr<USceneComponent> FpDrum, FpArm[3];
+	friend struct FEyeTrip;        // i viaggi nello spazio delle fazioni (Terra/EyeFactionTrip.cpp)
+	friend struct FEyeClassWork;   // le abilita' delle classi (Terra/EyeClassWork.cpp)
+	void TakeAttacks(int32 F);
+	FVector RiteMuzzle() const;
+	void CastPellet(const FEyeGun& G, const FVector& Muzzle, const FVector& Eye, const FVector& Dir, int32 Pellet, TArray<FVector>& NetEnds, bool& bHit, bool& bKill);
+	void RiteHeard(const struct FEyeNetShot& Shot);
+	void UpdateBlobs(float Dt);
+	void RitePose(int32 s, FVector& At, FRotator& Rot) const;
+	void RiteTest();
+	void CallTest();
+	bool bCarWheel = false;
+	int32 CarPick = -1;
+	float PadCast = 0.f;
+	float CarHeld = -1.f, CarReadyAt = -1.f;
+	FVector2D CarAim = FVector2D::ZeroVector;
+	/** Un colpo dritto: 0 niente, 1 un blocco, 2 qualcuno, 3 qualcosa di grosso (veicolo, nave), 4 una caserma o uno schermo. Da' lui il danno di G. */
+	int32 StrikeRay(const FVector& Eye, const FVector& Dir, float Range, const FEyeGun& G, bool bHitBlocks, const TArray<AActor*>& Skip, FVector& End, FVector& VNormal, bool& bAnyKill, AActor*& OutWho);
+	struct FAcidBlob { FVector Pos, Vel; float Damage = 0.f, Pool = 0.f, Life = 5.f, Boom = 0.f; bool bOnlyShow = false; };
+	TArray<FAcidBlob> Blobs;
+	bool bRites = false, RiteHand = true, bNoFinish = false;
+	float RiteKick[2] = { 0.f, 0.f };
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> RiteOrb[2];
 	void StartReload();
 	void DoKick();
 	void ThrowGrenade();
@@ -674,7 +730,7 @@ private:
 	int32 Outfit = 0;
 	uint32 OutfitsOwned = 1;
 	void ApplyOutfit();
-	int32 Visor = 0;
+	int32 Visor = 1;   // la classe, 1..3
 	/** (Claude di Simo) il segno della fazione (EyeMarks), dall'editor del corpo. */
 	int32 Mark = 0;
 	/** (Claude di Simo) l'aspetto unico (Net/EyeStyle.h) e quello con cui e' stato fatto il corpo. */
@@ -692,6 +748,7 @@ private:
 	FEyeGun Guns[NumGuns];
 	// l'arsenale
 	FEyeGun BaseGuns[NumGuns];
+	FEyeGun GunsKept[NumGuns];   // le armi dei Seguaci, mentre si gioca con un'altra fazione
 	bool bShipEditing = false;
 	bool bAfterShip = false;
 	bool bChoicesApplied = false;

@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyePad.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Core/EyeCarve.h"
@@ -475,7 +476,7 @@ bool AEyeVehicle::MayUse(const AEyeSurvivor* P) const
 
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
-	if (!P || bWrecked || Carrier) { return; }
+	if (!P || bWrecked || Carrier || IsArriving()) { return; }
 	// (Claude di Manu) I VEICOLI DEI NEMICI NON SI GUIDANO: una regola sola per tutti (quelli di nessuno li prende chiunque)
 	if (IsPirate() && CrewAlive() > 0) { P->ShowMessage(TEXT("A BORDO CI SONO ANCORA I PIRATI"), 3.f, true); return; }
 	if (!MayUse(P))
@@ -696,6 +697,7 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
 	// (Claude di Manu) un attimo dopo: se e' di un esercito il suo modello l'ha gia' messo PaintArmy
 	if (bBuilt && LookWait >= 0.f && (LookWait += Dt) > (HasAuthority() ? 0.6f : 1.5f)) { LookWait = -1.f; if (!bArmyPainted) { BuildCivilLook(); } }
+	if (!ArriveDone && !bWrecked && TickArrive(Dt)) { return; }   // (Claude di Simo) chiamato con la ruota: sta arrivando
 	if (IsNaval()) { TickShots(Dt); }   // siluri e bombe in viaggio, su tutti i computer
 	if (bBig) { TickBig(Dt); }
 	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
@@ -757,8 +759,8 @@ void AEyeVehicle::Drive(float Dt)
 	if (P && PC && !P->IsInMenu())
 	{
 		auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
-		Thr = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
-		St = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		Thr = EyePad::Axis(PC, EKeys::W, EKeys::S);
+		St = EyePad::Axis(PC, EKeys::D, EKeys::A);
 		bHand = Down(EKeys::SpaceBar);
 		bBoost = Down(EKeys::LeftShift);
 		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F)) { Exit(); return; }
@@ -1348,7 +1350,16 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 {
 	if (Damage <= 0.f || DamageCauser == this) { return 0.f; }
 	// la vita del veicolo la tiene chi ospita
+	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyeImpact::Now().Hit != EyeImpact::Mend) { Damage *= By->TagBonus(this); }
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
+	if (EyeImpact::Now().Hit == EyeImpact::Mend)
+	{
+		// (Claude di Simo) riparato: torna la vita e si spengono le zone ferite sulla sagoma
+		if (bWrecked) { return 0.f; }
+		Health = FMath::Min(MaxHealth, Health + Damage);
+		for (float& Z : Zone) { Z = FMath::Max(0.f, Z - Damage); }
+		return 0.f;
+	}
 	if (bWrecked)
 	{
 		// (Claude di Manu) il relitto si puo' ancora sparare: si consuma cubo per cubo
@@ -1554,6 +1565,7 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
+	DOREPLIFETIME(AEyeVehicle, Arrive);
 	DOREPLIFETIME(AEyeVehicle, MechFaction);
 	DOREPLIFETIME(AEyeVehicle, bBig);
 	DOREPLIFETIME(AEyeVehicle, Carrier);

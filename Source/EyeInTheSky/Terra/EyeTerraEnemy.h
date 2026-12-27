@@ -101,6 +101,11 @@ public:
 	void Setup(EEyeEnemyKind InKind);
 	// Prima di FinishSpawning: l'ordine dei pezzi deve coincidere su server e client.
 	static void RagniTest(UObject* Ctx, class AEyeSurvivor* Me, float Dt);
+	void SetClassKind(uint8 K) { ClassKind = K; }
+	/** (Claude di Simo) la dote della classe del soldato, ogni tanto quando vede il nemico (chi ospita). */
+	void ClassSkill(float Dt, AActor* T, bool bSee, float Dist);
+	float SkillWait = 8.f;
+	uint8 GetClassKind() const { return ClassKind; }
 	void SetWildForm(uint8 Form) { WildForm = Kind == EEyeEnemyKind::Spider && Form <= 4 ? Form : 0; }
 	bool IsWildForm() const { return WildForm != 0; }
 
@@ -154,6 +159,8 @@ public:
 	void SetMarksman(bool bValue) { bMarksman = bValue; }
 	void MakeSoldier(int32 InFaction, bool bFriendly);
 	/** La fazione del soldato (-1 se non e' un soldato). */
+	/** (Claude di Simo) come combatte: 0 armi, 1 magie dei Fedeli, 2 falci e acido degli Fnord (anche i compagni). */
+	int32 RiteSide() const { return MateSlot >= 0 ? MateSide : GetSoldierFaction(); }
 	int32 GetSoldierFaction() const { return EyeTeam::IsFaction(Team) ? Team - EyeTeam::FactionFirst : -1; }
 	void SetHome(const FVector& InHome, float InRadius) { Home = InHome; HomeRadius = InRadius; bHomeSet = true; }
 	/** FRONTE DI TRINCEA: il suo posto. bHold = resta li' (al riparo, sul gradino) e spara; altrimenti ci corre
@@ -200,6 +207,8 @@ public:
 	void SetSoldierRole(uint8 InRole);
 	uint8 GetSoldierRole() const { return SoldierRole; }
 	const TCHAR* RoleName() const;
+	float GetHealth() const { return Health; }
+	int32 GetShotsFired() const { return ShotsFired; }
 	void DebugCalm() { FireTimer = 5.f; BurstLeft = 0; WishSpeed = 0.f; Target = nullptr; }
 	FString DebugAfflict() const { return FString::Printf(TEXT("vita %.0f, brucia %.1f, sciolto %.1f, inchiodato %.1f, fermo %.1f%s"), Health, DotTime, MeltTime, PinTime, HaltTime, bDead ? TEXT(", MORTO") : TEXT("")); }
 	static void RoleTest(AEyeSurvivor* Me, float Dt);
@@ -334,6 +343,9 @@ private:
 
 	UPROPERTY(Replicated) EEyeEnemyKind Kind = EEyeEnemyKind::Raider;
 	UPROPERTY(Replicated) uint8 WildForm = 0;
+	/** (Claude di Simo) la classe del soldato, 1..3 (0: il corpo di prima). La decide chi ospita. */
+	UPROPERTY(Replicated) uint8 ClassKind = 0;
+	bool ApplyClassBody(int32 F, const int32 (&ArmIdx)[2], const int32 (&ForeIdx)[2], const int32 (&LegIdx)[2], const int32 (&ShinIdx)[2]);
 	float WildRest = 0.f;
 	TArray<int32> Crest;
 	UPROPERTY(Replicated) uint8 Team = EyeTeam::Monsters;

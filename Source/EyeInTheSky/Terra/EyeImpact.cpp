@@ -41,6 +41,7 @@ namespace EyeImpact
 			{ TEXT("ARTIGLI"),        340.f,  90.f,   0.f, 0.40f, 0.0f, 1.f, 0.4f, 1.0f, MNone,  false, nullptr },
 			{ TEXT("BOTTA"),         1250.f, 520.f, 260.f, 0.80f, 1.6f, 1.f, 0.8f, 1.1f, MNone,  false, TEXT("hit_carne") },
 			{ TEXT("INVESTITO"),      900.f, 430.f, 320.f, 0.70f, 1.5f, 1.f, 1.0f, 1.0f, MNone,  true,  TEXT("hit_carne") },
+			{ TEXT("RIPARA"),           0.f,   0.f,   0.f, 0.00f, 0.0f, 1.f, 1.0f, 1.0f, MNone,  false, nullptr },
 		};
 		return S[Hit < Num ? Hit : 0];
 	}

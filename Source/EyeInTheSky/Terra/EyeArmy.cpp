@@ -366,13 +366,15 @@ void AEyeFront::SpawnTank(int32 Side)
 	FVector HP, HN;
 	float HD = 0.f;
 	if (W->Raycast(At + FVector(0, 0, 3000.f), FVector(0, 0, -1.f), 6000.f, V, HP, HN, HD)) { At = HP; }
-	AEyeVehicle* T = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, At, YawToward(Side));
+	// (Claude di Simo) uno su tre e' il mezzo veloce della fazione (Mola, Lapide, Blatta), gli altri quello corazzato
+	static int32 Turn = 0;
+	AEyeVehicle* T = AEyeVehicle::Spawn(GetWorld(), ++Turn % 3 == 2 ? EEyeVehicleKind::Jeep : EEyeVehicleKind::Tank, At, YawToward(Side));
 	if (!T) { return; }
 	const int32 A = Army[Side];
 	// (Edward) GUERRA CONDIVISA: il carro di una fazione e' ostile a chi non e' della sua (giocatore per giocatore)
 	T->MakeArmy(TeamOf(Side), true, TankPost(Side, K), GetArmyColor(Side));
 	Tanks[Side].Add(T);
-	UE_LOG(LogTemp, Display, TEXT("EyeFront: carro dei %s in arrivo"), *GetArmyName(Side));
+	UE_LOG(LogTemp, Display, TEXT("EyeFront: %s dei %s in arrivo"), *FString(T->GetKindName()), *GetArmyName(Side));
 }
 
 void AEyeFront::UpdateTanks(float Dt)

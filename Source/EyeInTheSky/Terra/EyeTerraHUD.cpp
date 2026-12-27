@@ -9,9 +9,11 @@
 #include "Terra/EyeTraining.h"
 #include "Terra/EyeBleeding.h"
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyePad.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeRoad.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFactionShot.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSquad.h"
@@ -33,6 +35,7 @@
 #include "Space/EyeTerraSpace.h"
 #include "Space/EyeSpaceHazards.h"
 #include "Terra/EyePlanetMap.h"
+#include "Terra/EyeFactionTrip.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeSkyWar.h"
@@ -302,8 +305,11 @@ float AEyeTerraHUD::CostLine(const EyeItems::FInventory& Inv, const TArray<EyeIt
 	return X - X0;
 }
 
-float AEyeTerraHUD::KeyCap(const FString& Key, float X, float Y, float Scale)
+float AEyeTerraHUD::KeyCap(const FString& Key0, float X, float Y, float Scale)
 {
+	// (Claude di Simo) col controller in mano si legge il suo pulsante
+	const FString Pad = EyePad::Label(Key0);
+	const FString& Key = Pad.IsEmpty() ? Key0 : Pad;
 	const float TW = TextWidth(Key, Scale);
 	const float W = FMath::Max(TW + 20.f * Scale, 40.f * Scale), H = 38.f * Scale;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X + 2.f * Scale, Y + 3.f * Scale, W, H);
@@ -319,7 +325,7 @@ float AEyeTerraHUD::KeyCap(const FString& Key, float X, float Y, float Scale)
 void AEyeTerraHUD::KeyHints(const TArray<TPair<FString, FString>>& Hints, float CX, float Y, float Scale)
 {
 	float Total = 0.f;
-	for (const TPair<FString, FString>& H : Hints) { Total += FMath::Max(TextWidth(H.Key, Scale) + 20.f * Scale, 40.f * Scale) + 8.f * Scale + TextWidth(H.Value, Scale) + 30.f * Scale; }
+	for (const TPair<FString, FString>& H : Hints) { const FString Pad = EyePad::Label(H.Key); Total += FMath::Max(TextWidth(Pad.IsEmpty() ? H.Key : Pad, Scale) + 20.f * Scale, 40.f * Scale) + 8.f * Scale + TextWidth(H.Value, Scale) + 30.f * Scale; }
 	if (Total <= 0.f) { return; }
 	// (Astra) mai piu' larghi dello schermo: la riga si stringe, e resta dentro i bordi
 	const float Room = FMath::Min(1.9f * FMath::Min(CX, float(Canvas->ClipX) - CX), float(Canvas->ClipX) - 36.f * U);
@@ -879,6 +885,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const float X = CX + FMath::Sin(A) * RX, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = P->GetWheelPick() == g;
 			const bool bOwned = P->GetGunAt(g).bOwned;
+			if (!bOwned && P->GetFaction() == 0 && P->GetKind() > 0) { continue; }   // i robot hanno tre armi
 			const float W = 240.f * U, H = 62.f * U;
 			DrawRect(bPick ? FLinearColor(0.45f, 0.06f, 0.04f, 0.92f) : FLinearColor(0.06f, 0.05f, 0.045f, 0.85f), X - W * 0.5f, Y - H * 0.5f, W, H);
 			if (g == P->GetGunIndex()) { DrawRect(FLinearColor(0.9f, 0.75f, 0.4f, 0.9f), X - W * 0.5f, Y + H * 0.5f - 4.f * U, W, 4.f * U); }
@@ -886,11 +893,11 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			const FEyeGun& WG = P->GetGunAt(g);
 			int32 FamI = 1, FamN = 1;
 			P->GetFamilyInfo(g, FamI, FamN);
-			const FString Ammo = WG.bMelee ? FString(TEXT("MISCHIA")) : FString::Printf(TEXT("%d / %d"), WG.Ammo, WG.Reserve);
+			const FString Ammo = WG.bMelee ? FString(TEXT("MISCHIA")) : (WG.bRite ? FString::Printf(TEXT("%d"), WG.Ammo) : FString::Printf(TEXT("%d / %d"), WG.Ammo, WG.Reserve));
 			Text(FamN > 1 ? FString::Printf(TEXT("%s   MODELLO %d/%d"), *Ammo, FamI, FamN) : Ammo, X, Y + 4.f * U, bPick && FamN > 1 ? CGold : CDim, 0.45f * U, true);
 		}
 		Text(TEXT("MUOVI IL MOUSE E LASCIA"), CX, CY - 10.f * U, CDim, 0.5f * U, true);
-		Text(TEXT("CLIC SINISTRO / DESTRO: CAMBIA MODELLO DELLA FAMIGLIA"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
+		if (P->GetFaction() == 0 && P->GetKind() == 0) Text(TEXT("CLIC SINISTRO / DESTRO: CAMBIA MODELLO DELLA FAMIGLIA"), CX, CY + 16.f * U, CGold, 0.45f * U, true);
 	}
 
 	// ATTERRAGGIO: il nome del pianeta in grande, fra due righe sottili, che appare e svanisce
@@ -1046,8 +1053,10 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (bSh) { Text(FString::Printf(TEXT("SCUDO  %.0f S"), P->GetShieldTime()), SW * 0.5f, SH * 0.82f, FLinearColor(0.5f, 0.75f, 1.f, 0.9f), 0.5f * U, true); }
 	}
 
+	if (P->IsCarWheelOpen() && !bMenu) { DrawCarWheel(P); }
+
 	// La ruota dei POTERI (tenendo Q): i 4 equipaggiati, uno per lato, del colore del potere
-	if (P->IsPowerWheelOpen() && !bMenu)
+	if (P->IsPowerWheelOpen() && !P->IsCarWheelOpen() && !bMenu)
 	{
 		const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 200.f * U, RX = 330.f * U;   // un ovale: gli spicchi non si toccano
 		DrawRect(FLinearColor(0.f, 0.f, 0.03f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
@@ -1721,6 +1730,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 	}
 
+	if (P->IsCarWheelOpen()) { return; }   // (Claude di Simo) niente scritte sopra la ruota dei veicoli: restano in coda e tornano quando si chiude
 	if (!P->IsInMenu()) { DrawMates(P); DrawLiveFront(P); DrawRoles(P); }
 	const float RewardEnd = DrawReward(P);
 	// Messaggi
@@ -1978,6 +1988,28 @@ void AEyeTerraHUD::DrawSpiderMenu(AEyeSurvivor* P)
 	}
 	case EyeTab::Arsenal:
 	{
+		if (const int32 Fa = P->GetFaction(); EyeFactionShot::Get(Fa, 0, P->GetKind()))
+		{
+			// (Claude di Simo) Fedeli e Fnord non hanno armi: qui leggono i loro attacchi
+			Text(Fa == 0 ? TEXT("LE ARMI STANNO NEL TUO BRACCIO DESTRO: CAMBIANDO ARMA IL TAMBURO GIRA") : Fa == 1 ? TEXT("LE MAGIE DEI FEDELI: LA LUCE BUCA I MURI E COLPISCE CHI C'E' DIETRO") : TEXT("GLI FNORD: FALCI DA VICINO, ACIDO DA LONTANO. LE POZZE BRUCIANO E MANGIANO I BLOCCHI"), CX, CY, Signal, 0.55f * U);
+			for (int32 s = 0; s < AEyeSurvivor::NumGuns; ++s)
+			{
+				const EyeFactionShot::FAttack* Has = EyeFactionShot::Get(Fa, s, P->GetKind());
+				if (!Has) { break; }
+				const EyeFactionShot::FAttack& A = *Has;
+				const float Y = CY + 44.f * U + s * 62.f * U;
+				DrawRect(FLinearColor(0.1f, 0.08f, 0.07f, 0.9f), CX, Y, PW - 60.f * U, 56.f * U);
+				DrawRect(EyeFactionShot::Color(Fa), CX, Y, 5.f * U, 56.f * U);
+				Text(FString::Printf(TEXT("%d   %s"), s + 1, A.Name), CX + 18.f * U, Y + 14.f * U, s == P->GetGunIndex() ? Signal : CBone, 0.6f * U);
+				FString St = FString::Printf(TEXT("DANNO %d%s   COLPI/S %.1f"), FMath::RoundToInt(A.Damage), A.Pellets > 1 ? *FString::Printf(TEXT("x%d"), A.Pellets) : TEXT(""), A.Rate);
+				if (A.Mag > 0) { St += FString::Printf(TEXT("   CARICA %d"), A.Mag); }
+				if (A.Pierce > 0.f) { St += FString::Printf(TEXT("   BUCA %.0f m DI MURO"), A.Pierce / 100.f); }
+				if (A.Pool > 0.f) { St += FString::Printf(TEXT("   POZZA %.1f m"), A.Pool / 100.f); }
+				if (A.Explode > 0.f) { St += TEXT("   ESPLODE"); }
+				Text(St, CX + 430.f * U, Y + 17.f * U, CBone, 0.45f * U);
+			}
+			break;
+		}
 		// l'arsenale: 60 armi, divise per posto (1-8). Quelle di un'altra fazione si vedono ma non si prendono.
 		for (int32 s = 0; s < EyeArsenal::NumSlots; ++s)
 		{
@@ -2194,7 +2226,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	}
 	// quale pianeta: quello dove sei (se sbloccato), poi Q / E tra gli sbloccati
 	TArray<int32> Open;
-	for (int32 i = 0; i < EyeTerra::BodyCount; ++i) { if (EyePlanetMap::IsUnlocked(i) && !EyeTerra::IsMoonGone(i)) { Open.Add(i); } }
+	for (int32 i = 0; i < EyeTerra::BodyCount; ++i) { if ((EyePlanetMap::IsUnlocked(i) || (i < EyeTerra::SystemCount && FEyeTrip::Allowed(P))) && !EyeTerra::IsMoonGone(i)) { Open.Add(i); } }   // nella Conquista si viaggia dappertutto
 	if (bJustOpened)
 	{
 		MapPlanet = EyePlanetMap::IsUnlocked(Here) ? Here : (Open.Num() ? Open[0] : -1);
@@ -2414,6 +2446,21 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	Key(TEXT("A D W S"), TEXT("gira anche coi tasti"));
 	Key(TEXT("ROTELLA"), TEXT("zoom"));
 	if (Open.Num() > 1) { Key(TEXT("Q / E"), TEXT("altri pianeti sbloccati")); }
+	if (FEyeTrip::Allowed(P))
+	{
+		// (Claude di Simo) IL VIAGGIO DELLA FAZIONE: verso il puntino se e' su questo pianeta, se no nello stesso posto di adesso
+		const float Left = FEyeTrip::Cooldown(P);
+		Key(TEXT("INVIO"), *(FString(FEyeTrip::Name(P->GetFaction(), false)) + (Left > 0.f ? FString::Printf(TEXT(" (%.0f s)"), Left) : FString())));
+		Key(TEXT("BACKSPACE"), *(FString(FEyeTrip::Name(P->GetFaction(), true)) + TEXT(" (SQUADRA)")));
+		const bool bSolo = PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::Enter), bCrew = PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::BackSpace);
+		if (bSolo || bCrew)
+		{
+			const FVector Mine = P->GetActorLocation();
+			FVector To(EyeTerra::PlanetCenterX(MapPlanet) + (Mine.X - EyeTerra::PlanetCenterX(Here)), Mine.Y, 0.f);
+			if (bPin && EyeTerra::PlanetAtWorld(PinPos.X) == MapPlanet) { To = PinPos; }
+			if (FEyeTrip::Start(P, To, bCrew)) { P->CloseMenu(); }
+		}
+	}
 	LY += 14.f * U;
 	Text(FString::Printf(TEXT("MAPPE SBLOCCATE: %d su %d"), Open.Num(), EyeTerra::BodyCount), LX, LY, CDim, 0.56f * U);
 	LY += 26.f * U;

@@ -163,6 +163,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 {
 	Style = FEyeStyle::Unpack(InStyle);
 	Outfit = InOutfit;
+	Kind = InVisor & 15;
 	Visor = 0;   // (Claude di Simo) il casco da pilota copriva le teste nuove: non c'e' piu'
 	Mark = (InVisor >> 4) & 15;   // (Claude di Simo) il segno della fazione (EyeMarks::Pack)
 	Owner = InOwner;
@@ -195,7 +196,12 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	const bool bModels = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto")) != nullptr;
 	bMesh = false;
 	bLook = bModels && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_PG_R_Testa1.SM_PG_R_Testa1")) != nullptr;
-	if (Faction == EyeFaction::Fnord && bModels)
+	if (!HasKind(Faction, Kind)) { Kind = 0; }
+	if (Kind)
+	{
+		BuildKind();
+	}
+	else if (Faction == EyeFaction::Fnord && bModels)
 	{
 		BuildSpiderBody();
 	}
@@ -216,7 +222,8 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 		BuildHuman();
 	}
 	BuildGuns();
-	if (bLook) { BuildLook(); }
+	if (Kind) {}   // le classi hanno il loro modello: niente pezzi sopra
+	else if (bLook) { BuildLook(); }
 	else if (Outfit >= 0 && Faction == EyeFaction::Eye) { BuildGear(); }
 	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
 	if (!bLook && Visor > 0 && !Core && !bSpider) { BuildVisor(); }
@@ -303,6 +310,8 @@ void FEyeAvatar::Destroy()
 	ShownHoles.Reset();
 	Root = Neck = AimRoot = Core = nullptr;
 	SkinBody.Reset(); OldArms.Reset(); HoldBlend = -1.f; FoldK = 1.f;
+	Kind = ArmPick = 0; CoreZ = 118.f; DrumYaw = 0.f; Drum = nullptr;
+	for (int32 k = 0; k < 3; ++k) { ArmSlot[k] = Mask[k] = nullptr; ArmOut[k] = 0.f; if (k < 2) { Blade[k] = nullptr; } }
 	Holding = nullptr; bMesh = false; ShownTwo = -1; Dual = nullptr; DualOf = -1; bLeft = false;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
 	for (USceneComponent*& W : GoldWing) { W = nullptr; }
@@ -679,7 +688,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 
 	ShowBare(In.Bare, In.Lost);
 	// l'arma in mano (niente arma senza braccio destro, o alla guida)
-	const int32 WantGun = bRigOn || (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun == 5 ? 2 : (In.Gun == 6 ? 4 : (In.Gun == 7 ? 1 : In.Gun)), 0, 4);   // le armi nuove: il modello piu' simile
+	const int32 WantGun = bRigOn || In.bNoGun || (In.Lost & EyeLimb::ArmR) || In.bDriving || (In.Flags & EyePoseFlags::Dead) ? -1 : FMath::Clamp(In.Gun == 5 ? 2 : (In.Gun == 6 ? 4 : (In.Gun == 7 ? 1 : In.Gun)), 0, 4);   // le armi nuove: il modello piu' simile
 	if (WantGun != ShownGun)
 	{
 		for (int32 g = 0; g < 5; ++g)
@@ -818,7 +827,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	if (Core)
 	{
 		// (Claude di Simo) il serafino spezzato: l'aureola gira piano dietro la testa; coi tuoi occhi il busto sta sotto lo sguardo, senza testa e senza aureola
-		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 86.f : 118.f) + FMath::Sin(Time * 1.7f) * 3.f));
+		Core->SetRelativeLocation(FVector(0.f, 0.f, (bOwn ? 86.f : CoreZ) + FMath::Sin(Time * 1.7f) * 3.f));
 		Core->SetRelativeScale3D(FVector(bOwn ? 0.84f : 1.f));
 		if (Rings[0])
 		{
@@ -960,6 +969,17 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float Free = FMath::Sin(WalkPhase + s * PI + PI) * 22.f * WalkAmount*TravelFront;
 		float P = bHolding ? (s == 1 ? 80.f : 70.f) : -Free;
 		float Y = bHolding ? (s == 1 ? 0.f : 28.f) : 0.f;
+		if (In.bNoGun && !In.bDriving && Active > 0.f)
+		{
+			// (Claude di Simo) i Fedeli: mani avanti pronte a benedire, e spingono quando lanciano
+			P = FMath::Lerp(34.f - Free * 0.5f, 78.f, FMath::Max(Kick, (In.Flags & EyePoseFlags::Aim) ? 0.7f : 0.f)); Y = s == 0 ? 10.f : -10.f;
+		}
+		if (Drum && !In.bDriving && Active > 0.f)
+		{
+			// il braccio armato segue la mira, l'altro bilancia
+			const float Up = FMath::Max(Kick, (In.Flags & EyePoseFlags::Aim) ? 0.8f : 0.f);
+			P = s == 1 ? FMath::Lerp(46.f - Free * 0.3f, 66.f, Up) : 14.f - Free * 0.8f; Y = s == 1 ? -4.f : 0.f;
+		}
 		if (In.bDriving) { P = 60.f; Y = s == 0 ? 15.f : -15.f; }
 		if (In.bPilot) { P = 42.f; Y = s == 0 ? -10.f : 10.f; }   // (Claude di Simo) mani sulla manetta e sulla cloche della cabina
 		if (ShownGun == 3) { P += (Pick * 32.f + Arc.Hit * 24.f) * Active; Y += Twist * 0.4f; }
@@ -990,6 +1010,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	{
 		Gun[3]->SetRelativeRotation(FRotator(Arc.Pitch()*.62f,Arc.Side()*.7f,Arc.Roll()*.8f));
 	}
+	TickKind(Dt, In);
 	TickSoul(bOwn);
 	PoseSkin(bOwn, In.Lost, Dt);
 }
@@ -1351,7 +1372,12 @@ void FEyeAvatar::BuildRings()
 		UStaticMeshComponent* A = Model(HaloArm[K], K % 2 ? (S > 0 ? TEXT("S_BraccioAperto") : TEXT("S_BraccioApertoS")) : (S > 0 ? TEXT("S_Braccio") : TEXT("S_BraccioS")));
 		if (K % 2 == 0) { Shell(A, S > 0 ? EyeLimb::ArmR : EyeLimb::ArmL, S > 0 ? TEXT("S_BraccioRotto") : TEXT("S_BraccioRottoS")); }
 	}
-	// l'anima
+	BuildSoul();
+}
+
+/** L'anima: aloni bianchi e oro, e la luce. */
+void FEyeAvatar::BuildSoul()
+{
 	static const FVector At[4] = { FVector(-22.f, 0.f, 66.f), FVector(0.f, 0.f, 24.f), FVector(4.f, 0.f, 68.f), FVector(-4.f, 0.f, 46.f) };
 	for (int32 k = 0; k < 4; ++k)
 	{

@@ -7,6 +7,7 @@
 //  - motori, elica, mitragliera, tubi e bombe si staccano a colpi; distrutti, affondano.
 // Chi li mette in mare: Terra/EyeSea.cpp. Rete, posti e vita sono quelli degli altri veicoli (Terra/EyeVehicle.cpp).
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeClimate.h"
 #include "Terra/EyeConquest.h"
@@ -355,8 +356,8 @@ void AEyeVehicle::DriveNaval(float Dt)
 	if (P && PC && !P->IsInMenu())
 	{
 		auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
-		Thr = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
-		St = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+		Thr = EyePad::Axis(PC, EKeys::W, EKeys::S);
+		St = EyePad::Axis(PC, EKeys::D, EKeys::A);
 		bBoost = Down(EKeys::LeftShift);
 		if (bSub) { Up = (Down(EKeys::SpaceBar) ? 1.f : 0.f) - (Down(EKeys::LeftControl) ? 1.f : 0.f); }
 		else { bBrake = Down(EKeys::SpaceBar); }

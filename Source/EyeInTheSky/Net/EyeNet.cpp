@@ -483,12 +483,12 @@ void AEyeNetState::ServerVoxels(const TArray<uint8>& Data, int32 Origin)
 	}
 }
 
-void AEyeNetState::Multicast_Bullet_Implementation(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode)
+void AEyeNetState::Multicast_Bullet_Implementation(FVector_NetQuantize Start, FVector_NetQuantize Vel, FColor Color, float Explode, uint8 Rite)
 {
 	if (HasAuthority()) { return; }
 	if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
 	{
-		D->FireCosmetic(Start, Vel, FLinearColor(Color), Explode);
+		D->FireCosmetic(Start, Vel, FLinearColor(Color), Explode, Rite);
 	}
 }
 

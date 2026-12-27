@@ -1,6 +1,9 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeMotion.h"
+#include "Terra/EyeImpact.h"
+#include "Terra/EyeShotFx.h"
+#include "Terra/EyeFactionShot.h"
 #include "Terra/EyeBodies.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeSkyWar.h"
@@ -1346,7 +1349,8 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 			const float SideSign = (U.Slot & 1) ? 1.f : -1.f;
 			const bool Wing = U.Slot % 3 == 1;
 			FVector Next = U.Want + Flank * SideSign * (Wing ? 780.f : 180.f);
-			if (Range < 850.f || U.Kind == EyeHordeKind::Sniper) { Next = U.Pos - Dir * 490.f + Flank * SideSign * 210.f; }
+			if (U.Side == 2 && U.Kind != EyeHordeKind::Sniper && U.Kind != EyeHordeKind::Rocket && Range < 2600.f) { Next = Range > 190.f ? Threat - Dir * 130.f + Flank * SideSign * 40.f : U.Pos; }   // (Claude di Simo) gli Fnord vanno addosso
+			else if (Range < 850.f || U.Kind == EyeHordeKind::Sniper) { Next = U.Pos - Dir * 490.f + Flank * SideSign * 210.f; }
 			if (Q.City >= 0) { Next = StreetSnap(Q.City, Next); }
 			if (Q.City < 0 || !LineBlocked(Q.City,U.Pos+FVector(0,0,80),Next+FVector(0,0,80))) { U.Want = Next; }
 		}
@@ -1453,7 +1457,8 @@ void AEyeHorde::Fire(int32 I)
 	{
 		const FVector Dir = FMath::VRandCone((TP - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.32f : 1.6f + Dist / 3000.f));
 		const float Spd = bSplash ? 5200.f : (U.Side == 0 ? 9500.f : (U.Side == 1 ? 5200.f : 6200.f));
-		D->FireBullet(Muzzle, Dir * Spd, St.Damage * (bSplash ? 0.6f : 0.75f), this, ShotColor(U.Side), bSplash ? St.Splash * 0.6f : 0.f, U.Side < 3 ? U.Side : -1);
+		if (!bSplash && !bMarksman && (U.Side == 1 || U.Side == 2)) { D->FireRite(Muzzle, TP, U.Side, FMath::Max(St.Damage, U.Kind == EyeHordeKind::Heavy ? 9.f : 14.f) * 0.75f, this, 1.6f + Dist / 3000.f, U.Side); }   // (Claude di Simo) luce e acido
+		else D->FireBullet(Muzzle, Dir * Spd, St.Damage * (bSplash ? 0.6f : 0.75f), this, ShotColor(U.Side), bSplash ? St.Splash * 0.6f : 0.f, U.Side < 3 ? U.Side : -1);
 	}
 	else
 	{
@@ -1483,9 +1488,10 @@ void AEyeHorde::Fire(int32 I)
 		else if (bHit && T)
 		{
 			++DbgHits[U.Side & 3];
-			EyeImpact::FScope Blow(EyeImpact::SoldierHit(U.Side, U.Kind), 0.85f, Hit - Muzzle);
+			const bool bClaw = U.Side == 2 && Dist < 420.f;   // (Claude di Simo) da vicino gli Fnord tagliano: fa piu' male
+			EyeImpact::FScope Blow(bClaw ? (uint8)EyeImpact::Claw : EyeImpact::SoldierHit(U.Side, U.Kind), 0.85f, Hit - Muzzle);
 			// (Claude di Manu) non tutti nello stesso punto: i buchi si vedono sparsi sul corpo
-			HitUnit(this, T->Id, St.Damage, Hit + FVector(FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-45.f, 40.f)), this);
+			HitUnit(this, T->Id, St.Damage * (bClaw ? 1.8f : 1.f), Hit + FVector(FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-13.f, 13.f), FMath::FRandRange(-45.f, 40.f)), this);
 		}
 		Tracer(Muzzle, Hit, U.Side, U.Kind);
 	}
@@ -1515,6 +1521,15 @@ void AEyeHorde::Tracer(const FVector& From, const FVector& To, int32 Side, uint8
 	const FVector Dir = (To - From).GetSafeNormal();
 	const float Len = FVector::Dist(From, To);
 	const FLinearColor C = ShotColor(Side);
+	if (CD < 14000.f && (Side == 1 || Side == 2) && Kind != EyeHordeKind::Tank && Kind != EyeHordeKind::Rocket)
+	{
+		// (Claude di Simo) da vicino si vede che attacco e': lo sputo ad arco degli Fnord, il dardo di luce dei Fedeli
+		const uint8 K = Side == 1 ? EyeShotFx::Pulse : EyeShotFx::Acid;
+		if (Side == 2 && Len < 420.f) { return; }   // a quella distanza sono falci
+		EyeShotFx::Trail(FX, K, From, To, C, 0, 1, 1.f);
+		EyeShotFx::Impact(FX, K, To, -Dir, C, 0, 1);
+		return;
+	}
 	FEyeParticle P;
 	const float Streak = FMath::Min(Len, Kind == EyeHordeKind::Tank || Kind == EyeHordeKind::Rocket ? 600.f : 380.f);
 	P.Pos = To - Dir * Streak * 0.5f - Dir * FMath::FRandRange(0.f, FMath::Max(0.f, Len - Streak));
@@ -1724,7 +1739,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 		for (int32 i : Hit)
 		{
 			FUnit& U = Units[i];
-			if (!U.bAlive || U.Real.IsValid() || U.RealTank.IsValid()) { continue; }
+			if (!U.bAlive || U.Real.IsValid() || U.RealTank.IsValid() || U.Side == SpareSide) { continue; }
 			const float D = FVector::Dist(U.Pos + FVector(0, 0, 80), Point);
 			if (D > Reach) { continue; }
 			FVector Skin;
@@ -1860,7 +1875,7 @@ void AEyeHorde::Promote(float Dt)
 			if (!E) { continue; }
 			++DbgSpawns;
 			E->SetMarksman(U.Kind == EyeHordeKind::Sniper);
-			if (U.Side < 3) { E->MakeSoldier(U.Side, false); }
+			if (U.Side < 3) { E->SetClassKind((uint8)(1 + U.Id % 3)); E->MakeSoldier(U.Side, false); }   // la stessa classe che si vedeva da lontano
 			// (Claude di Simo) da vicino ognuno ha il suo ruolo (Terra/EyeRoles.cpp); un medico ogni squadra
 			E->SetSoldierRole(U.Kind == EyeHordeKind::Heavy ? AEyeTerraEnemy::RoleShield : U.Kind == EyeHordeKind::Officer ? AEyeTerraEnemy::RoleOfficer
 				: U.Kind == EyeHordeKind::Sniper ? AEyeTerraEnemy::RoleSniper : U.Kind == EyeHordeKind::Rifle && U.Slot == 5 && U.Side < 3 ? AEyeTerraEnemy::RoleMedic : AEyeTerraEnemy::RoleNone);
@@ -3075,22 +3090,59 @@ void AEyeHorde::Pose(FUnit& U, float Dt)
 
 void AEyeHorde::BodyTank(FUnit& U, const FTransform& Root)
 {
-	// (Claude di Manu) gli stessi pezzi del carro vero (Terra/EyeVehicle BuildFactionLook): da vicino non cambia aspetto
+	// (Claude di Simo) gli stessi pezzi del mezzo vero (Terra/EyeVehicleModels::MountLand): Treno talpa, Altare in cammino, Millepiedi
+	static const TCHAR* const Names[3][6] = {
+		{ TEXT("MZ_R2_Motrice"), TEXT("MZ_R2_Trivella"), TEXT("MZ_R2_Torre"), TEXT("MZ_R2_Vagone"), nullptr, nullptr },
+		{ TEXT("MZ_O2_Corpo"), TEXT("MZ_O2_Rosone"), TEXT("MZ_O2_Guglia"), TEXT("MZ_O2_Braccio"), nullptr, nullptr },
+		{ TEXT("MZ_V2_Testa"), TEXT("MZ_V2_Tenaglia"), TEXT("MZ_V2_Anello"), TEXT("MZ_V2_Zampa"), TEXT("MZ_V2_Coda"), nullptr } };
+	const int32 F = U.Side < 3 ? U.Side : 0;
 	if (!BI.bTanks)
 	{
 		BI.bTanks = true;
-		static const TCHAR* F[3] = { TEXT("R"), TEXT("O"), TEXT("V") };
-		static const TCHAR* N[3] = { TEXT("Scafo"), TEXT("Torretta"), TEXT("Cannone") };
-		for (int32 s = 0; s < 3; ++s) { for (int32 k = 0; k < 3; ++k) { BI.Tank[s][k] = Bodies->Piece(*FString::Printf(TEXT("CAR_%s_%s"), F[s], N[k])); } }
+		for (int32 s = 0; s < 3; ++s) { for (int32 k = 0; k < 6; ++k) { BI.Tank[s][k] = Names[s][k] ? Bodies->Piece(Names[s][k]) : -1; } }
 	}
-	const int32* Id = BI.Tank[U.Side < 3 ? U.Side : 0];
+	const int32* Id = BI.Tank[F];
 	FEyeBodyLook L;
 	L.Off = U.bAlive ? 0.f : 0.75f;   // il relitto: bruciato e spento
-	const FTransform Tu = FTransform(FRotator(0.f, U.bAlive ? 0.f : 23.f, U.bAlive ? 0.f : 6.f), FVector(10.f, 0.f, U.bAlive ? 132.f : 120.f)) * Root;
-	const FTransform Gun = FTransform(FRotator(U.bAlive ? FMath::Clamp(U.AimPitch, -8.f, 25.f) : -9.f, 0.f, U.Side == 2 ? U.Anim * 40.f : 0.f), FVector(128.f - U.Recoil * 45.f, 0.f, 38.f)) * Tu;
-	Bodies->Put(Id[0], Root, L);
-	Bodies->Put(Id[1], FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.15f)) * Tu, L);
-	Bodies->Put(Id[2], Gun, L);
+	const float Aim = U.bAlive ? FMath::Clamp(U.AimPitch, -8.f, 25.f) : -9.f, Kick = U.Recoil * 30.f, Walk = U.Anim * 1.5f;
+	const FTransform Base = FTransform(FRotator(0.f, 0.f, U.bAlive ? 0.f : 7.f)) * Root;
+	auto Put = [&](int32 k, const FVector& At, const FRotator& R = FRotator::ZeroRotator, bool bLeft = false)
+	{
+		if (Id[k] >= 0) { Bodies->Put(Id[k], FTransform(R, FVector(At.X, bLeft ? -At.Y : At.Y, At.Z), FVector(1.f, bLeft ? -1.f : 1.f, 1.f)) * Base, L); }
+	};
+	if (F == 0)
+	{
+		Put(0, FVector::ZeroVector);
+		Put(1, FVector(246.f, 0.f, 128.f), FRotator(0.f, 0.f, FMath::Fmod(U.Anim * 60.f, 360.f)));
+		Put(2, FVector(-134.f - Kick, 0.f, 274.f), FRotator(Aim, 0.f, 0.f));
+		for (int32 c = 0; c < 2; ++c)
+		{
+			const float X = -435.f - 390.f * c;
+			Put(3, FVector(X, 0.f, 0.f));
+			Put(2, FVector(X + 85.f, 0.f, 201.f)); Put(2, FVector(X - 85.f, 0.f, 201.f));
+		}
+		return;
+	}
+	if (F == 1)
+	{
+		Put(0, FVector(0.f, 0.f, 170.f));
+		Put(1, FVector(266.f - Kick, 0.f, 408.f), FRotator(Aim, 0.f, 0.f));
+		for (int32 s = 0; s < 2; ++s)
+		{
+			for (const float X : { 190.f, -190.f }) { Put(2, FVector(X, 112.f, 376.f), FRotator::ZeroRotator, s == 0); }
+			for (int32 k = 0; k < 3; ++k) { Put(3, FVector(200.f - 200.f * k, 168.f, 191.f), FRotator(0.f, 9.f * FMath::Sin(Walk + ((k + s) % 2) * PI), 0.f), s == 0); }
+		}
+		return;
+	}
+	Put(0, FVector(330.f - Kick, 0.f, 112.f), FRotator(Aim * 0.5f, 0.f, 0.f));
+	for (int32 s = 0; s < 2; ++s) { Put(1, FVector(396.f - Kick, 46.f, 84.f), FRotator::ZeroRotator, s == 0); }
+	for (int32 i = 0; i < 5; ++i)
+	{
+		const float X = 250.f - 122.f * i;
+		Put(2, FVector(X, 0.f, 104.f));
+		for (int32 s = 0; s < 2; ++s) { for (const float D : { 28.f, -28.f }) { Put(3, FVector(X + D, 58.f, 92.f), FRotator(0.f, 13.f * FMath::Sin(Walk + i * 1.1f + (D > 0.f ? 0.f : 0.55f) + s * PI), 0.f), s == 0); } }
+	}
+	Put(4, FVector(-302.f, 0.f, 102.f));
 }
 
 /** (Claude di Simo) sotto questa parte di vita il guscio e' saltato: il corpo della folla cambia modello. */
@@ -3129,6 +3181,21 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		Load(BI.W[0], { TEXT("WF_Corpo"), TEXT("WF_Testa"), TEXT("WF_Addome"), TEXT("W_Falci") });
 		Load(BI.W[1], { TEXT("W_Corpo"), TEXT("W_Testa"), TEXT("W_Addome"), TEXT("WR_Falci") });
 		Load(BI.WLeg, { TEXT("W_Zampa"), TEXT("W_ZampaOssa") });
+		static const TCHAR* const Cls[3][3] = { { TEXT("KF"), TEXT("KA"), TEXT("KN") }, { TEXT("FG"), TEXT("FA"), TEXT("FC") }, { TEXT("QR"), TEXT("QV"), TEXT("QP") } };
+		static const TCHAR* const NI[10] = { TEXT("Busto"), TEXT("Testa"), TEXT("Coscia"), TEXT("CosciaS"), TEXT("Stinco"), TEXT("StincoS"), TEXT("Braccio"), TEXT("BraccioS"), TEXT("Avambraccio"), TEXT("AvambraccioS") };
+		static const TCHAR* const NF[5] = { TEXT("Corpo"), TEXT("BracciaD"), TEXT("BracciaS"), TEXT("AliD"), TEXT("AliS") };
+		static const TCHAR* const NQ[4] = { TEXT("Corpo"), TEXT("Testa"), TEXT("Addome"), TEXT("Falci") };
+		for (int32 c = 0; c < 3; ++c)
+		{
+			for (int32 r = 0; r < 2; ++r)
+			{
+				auto Pc = [&](int32 f, const TCHAR* N) { return B->Piece(*FString::Printf(TEXT("%s%s_%s"), Cls[f][c], r ? TEXT("R") : TEXT("F"), N)); };
+				for (int32 k = 0; k < 10; ++k) { BI.CI[c][r][k] = Pc(0, NI[k]); }
+				for (int32 k = 0; k < 5; ++k) { BI.CF[c][r][k] = k < 3 || c == 1 ? Pc(1, NF[k]) : -1; }
+				for (int32 k = 0; k < 4; ++k) { BI.CQ[c][r][k] = Pc(2, NQ[k]); }
+			}
+			BI.CLeg[c] = B->Piece(*FString::Printf(TEXT("%s_Zampa"), Cls[2][c]));
+		}
 		Load(BI.Crate, { TEXT("VOL_R_Cassa"), TEXT("VOL_O_Cassa"), TEXT("VOL_V_Cassa") });
 	}
 	FEyeBodyLook L;
@@ -3136,6 +3203,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 	L.Flash = 0.f;   // U.Flash e' il lampo dello sparo, non un colpo preso
 	const bool bWorker = U.Kind == EyeHordeKind::Worker;
 	const int32 Bare = !U.bAlive || U.HP < ShellAt * U.MaxHP ? 1 : 0;   // il guscio e' saltato
+	const int32 Cl = U.Id % 3;   // (Claude di Simo) la classe; chi lavora tiene il corpo di prima
+	const bool bClass = !bWorker && U.Side < 3 && (U.Side == 0 ? BI.CI[Cl][0][0] : U.Side == 1 ? BI.CF[Cl][0][0] : BI.CQ[Cl][0][0]) >= 0;
 	// (Claude di Manu) chi porta i rifornimenti cammina con la cassa in braccio (il modello di quella da sbarco, in piccolo)
 	const bool bCarry = bWorker && U.bAlive && U.Vel.Size2D() > 80.f;
 	const FTransform CrateXf(FRotator(0.f, 90.f, 0.f), FVector(36.f, 0.f, 4.f), FVector(0.085f));
@@ -3153,7 +3222,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const float Fly = FMath::Clamp(St.Speed / 300.f, 0.f, 1.f);
 		const FQuat Bank = FRotator(-Fly * 13.f * St.Dir.X - St.Lean * 1.4f + St.Flinch * 20.f, 0.f, Fly * 13.f * St.Dir.Y + St.Side * 1.4f).Quaternion();
 		const FTransform Core = FTransform(Bank, FVector(-St.Flinch * 8.f, 0.f, (bWorker ? 113.3f : 118.f) + FMath::Sin(Ph * 1.7f) * 3.f), FVector(K)) * Root;
-		B->Put(BI.S[Bare][0], Core, L);
+		B->Put(bClass ? BI.CF[Cl][Bare][0] : BI.S[Bare][0], Core, L);
 		if (U.bAlive && BI.Soul >= 0) { B->Put(BI.Soul, FTransform(FQuat::Identity, FVector(-22.f, 0.f, 66.f + 3.f * FMath::Sin(Ph * 1.1f)), FVector(1.15f + 0.08f * FMath::Sin(Ph * 1.7f))) * Core, L); }
 		const float Run = FMath::Clamp(U.Vel.Size2D() / 300.f, 0.f, 1.f);
 		const float Flap = FMath::Sin(Ph * 2.1f + 4.f * U.FlightPhase) * (6.f + Run * 12.f) * FMath::Exp(-3.f * DeadT);
@@ -3161,9 +3230,9 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			const int32 k = s > 0 ? 1 : 0;
-			B->Put(BI.S[Bare][1 + k], FTransform(FRotator(Flap * 0.2f, 0.f, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(s * (Flap - Drop * (34.f + Profile * 20.f)))), FVector(-12.f, s * 7.f, 26.f)) * Core, L);
+			if (!bClass || Cl == 1) B->Put(bClass ? BI.CF[Cl][Bare][k ? 3 : 4] : BI.S[Bare][1 + k], FTransform(FRotator(Flap * 0.2f, 0.f, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(s * (Flap - Drop * (34.f + Profile * 20.f)))), FVector(-12.f, s * 7.f, 26.f)) * Core, L);
 			// le mani scagliano la magia: vanno avanti a ogni colpo
-			B->Put(BI.S[Bare][3 + k], FTransform(FRotator(Aim * 0.5f + Kick * 1.4f + Breath * 2.f, s * (-Kick * 3.f + FMath::Sin(Ph * 0.8f + k) * 3.f), s * Drop * 20.f), FVector(-2.f, s * 20.f, 34.f)) * Core, L);
+			B->Put(bClass ? BI.CF[Cl][Bare][k ? 1 : 2] : BI.S[Bare][3 + k], FTransform(FRotator(Aim * 0.5f + Kick * 1.4f + Breath * 2.f, s * (-Kick * 3.f + FMath::Sin(Ph * 0.8f + k) * 3.f), s * Drop * 20.f), FVector(-2.f, s * 20.f, 34.f)) * Core, L);
 		}
 		return;
 	}
@@ -3173,9 +3242,9 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const float Amp = FMath::Clamp(U.Vel.Size2D() / 250.f, 0.f, 1.f);
 		const FQuat Tip = FRotator(-St.Lean * 0.8f + St.Flinch * 11.f + FMath::Sin(U.Anim * 2.f) * 1.6f * Amp, FMath::Sin(U.Anim) * 3.f * Amp, St.Side * 0.8f + FMath::Sin(U.Anim) * 2.4f * Amp).Quaternion();
 		const FTransform C = FTransform(Tip, FVector(0.f, 0.f, 78.f * Big - Cr * 20.f + FMath::Abs(FMath::Sin(U.Anim)) * 3.f * Amp - St.Flinch * 6.f), FVector(Big)) * Root;
-		B->Put(BI.W[Bare][0], C, L);
-		B->Put(BI.W[Bare][1], FTransform(FRotator(Aim * 0.4f, 0.f, 0.f), FVector(44.f, 0.f, 62.f)) * C, L);
-		B->Put(BI.W[Bare][2], FTransform(FRotator(Breath*3.f, Profile*4.f, 0.f), FVector(-26.f, 0.f, 2.f), FVector(1.f+Profile*0.10f)) * C, L);
+		B->Put(bClass ? BI.CQ[Cl][Bare][0] : BI.W[Bare][0], C, L);
+		B->Put(bClass ? BI.CQ[Cl][Bare][1] : BI.W[Bare][1], FTransform(FRotator(Aim * 0.4f, 0.f, 0.f), FVector(44.f, 0.f, 62.f)) * C, L);
+		B->Put(bClass ? BI.CQ[Cl][Bare][2] : BI.W[Bare][2], FTransform(FRotator(Breath*3.f, Profile*4.f, 0.f), FVector(-26.f, 0.f, 2.f), FVector(1.f+Profile*0.10f)) * C, L);
 		static const float A[3] = { 50.f, 92.f, 138.f };
 		for (int32 s = -1; s <= 1; s += 2)
 		{
@@ -3192,15 +3261,15 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 					const int32 n = k + (s > 0 ? 3 : 0);
 					const float Curl = EyeMotion::Ease((DeadT - (bFlip ? 0.7f : 0.85f)) / 0.8f), Give = EyeMotion::Ease(DeadT / 0.26f) * (48.f + 6.f * k);
 					const float Shut = bFlip ? -66.f - 6.f * ((n * 7) % 3) : 44.f + 5.f * ((n * 5) % 3), Jerk = FMath::Exp(-1.5f * DeadT) * FMath::Sin(DeadT * (19.f + n * 2.3f) + n * 1.9f) * 17.f;
-					B->Put(BI.WLeg[Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0], FTransform(FRotator(FMath::Lerp(Give, Shut, Curl) + Jerk, s * FMath::Lerp(A[k], 92.f + (A[k] - 92.f) * 0.55f, Curl) + Jerk * 0.4f, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
+					B->Put(bClass ? BI.CLeg[Cl] : BI.WLeg[Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0], FTransform(FRotator(FMath::Lerp(Give, Shut, Curl) + Jerk, s * FMath::Lerp(A[k], 92.f + (A[k] - 92.f) * 0.55f, Curl) + Jerk * 0.4f, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
 					continue;
 				}
-				B->Put(BI.WLeg[Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
+				B->Put(bClass ? BI.CLeg[Cl] : BI.WLeg[Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
 			}
 		}
 		// le falci: chi lavora le usa per costruire, chi combatte le abbatte a ogni colpo; la cassa si porta sulla schiena
 		const float Hit = bWorker ? (U.Vel.Size2D() < 80.f && U.bAlive ? FMath::Sin(Time * 9.f + I * 1.7f) * 22.f : 0.f) : Aim - Kick * 5.f;
-		B->Put(BI.W[Bare][3], FTransform(FRotator(Hit + Breath * 2.f - (U.bAlive ? 0.f : 30.f * EyeMotion::Ease(DeadT / 0.6f)), 0.f, 0.f), FVector::ZeroVector) * C, L);
+		B->Put(bClass ? BI.CQ[Cl][Bare][3] : BI.W[Bare][3], FTransform(FRotator(Hit + Breath * 2.f - (U.bAlive ? 0.f : 30.f * EyeMotion::Ease(DeadT / 0.6f)), 0.f, 0.f), FVector::ZeroVector) * C, L);
 		if (bCarry) { B->Put(BI.Crate[2], FTransform(FRotator(0.f, 90.f, 0.f), FVector(-30.f, 0.f, 34.f), FVector(0.085f)) * C, L); }
 		return;
 	}
@@ -3228,6 +3297,20 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		const FTransform Hand = EyeBody::Arm(B, BI.Arm[A0], BI.Arm[A0 + 2], Ch, false, 40.f + Hit * 0.8f, 30.f + Hit * 0.6f, 8.f, L);
 		B->Put(BI.Hammer, FTransform(FVector(4.f, 0.f, -31.f)) * Hand, L);
 		EyeBody::Arm(B, BI.Arm[A0 + 1], BI.Arm[A0 + 3], Ch, true, -Walk * 28.f, 12.f + FMath::Max(0.f, -Walk) * 25.f, 7.f, L);
+		return;
+	}
+	if (bRed && bClass)
+	{
+		// (Claude di Simo) IL ROBOT: niente fucile in mano, l'arma e' il braccio destro. Da fermo lo tiene basso, sparando si distende
+		const int32* Id = BI.CI[Cl][Bare];
+		EyeBody::Legs(B, Id[2], Id[3], Id[4], Id[5], P, L);
+		B->Put(Id[0], Ch, L);
+		const float Scan = U.bAlive ? FMath::Sin(Ph * 0.41f + I) * 30.f * U.Rest : 0.f;
+		B->Put(Id[1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f - St.Limp * 14.f, -P.Yaw + Scan, St.Limp * Profile * 60.f), EyeBody::Collo) * Ch, L);
+		const float Fall = U.bAlive ? 0.f : EyeMotion::Ease(DeadT / 0.45f), Up = (1.f - U.Rest * 0.75f) * (1.f - Fall);
+		EyeBody::Arm(B, Id[6], Id[8], Ch, false, FMath::Lerp(Walk * 22.f, 74.f + Aim + P.Lean, Up) - Kick * 1.6f * Up + Fall * (40.f + Profile * 90.f), FMath::Lerp(26.f, 12.f, Up) + Kick * 2.4f * Up, 7.f + Fall * 45.f, L);
+		EyeBody::Arm(B, Id[7], Id[9], Ch, true, FMath::Lerp(-Walk * 26.f, 30.f + Aim * 0.4f, Up) + Fall * (60.f - Profile * 120.f), FMath::Lerp(18.f, 62.f, Up), 8.f + Fall * 40.f, L);
+		if (U.Kind == EyeHordeKind::Banner) { B->Put(BI.Banner, FTransform(FRotator(Walk * 4.f, 0.f, Walk * 3.f), FVector(-24.f, -10.f, 20.f)) * Ch, L); }
 		return;
 	}
 	if (bRed) { const int32* Id = BI.I[Bare]; EyeBody::Legs(B, Id[2], Id[3], Id[4], Id[5], P, L); }

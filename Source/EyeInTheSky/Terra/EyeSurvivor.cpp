@@ -1,4 +1,7 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeClassWork.h"
+#include "Terra/EyeFactionTrip.h"
+#include "Terra/EyePad.h"
 #include "GameFramework/PlayerState.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeLiveFront.h"
@@ -52,6 +55,8 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Terra/EyeShotFx.h"
+#include "Terra/EyeFactionShot.h"
+#include "Terra/EyeVehicleCall.h"
 #include "Terra/EyeGunFeel.h"
 #include "Terra/EyeImpact.h"
 #include "Components/LightComponent.h"
@@ -272,7 +277,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	}
 	P.Faction = Faction;
 	P.Outfit = (uint8)FMath::Clamp(Outfit, 0, 254);
-	P.Visor = (uint8)EyeMarks::Pack(FMath::Clamp(Visor, 0, 15), Mark);
+	P.Visor = (uint8)EyeMarks::Pack(GetKind(), Mark);
 	P.Style = Style;
 	EyeSquad::Fill(this, P);   // la squadra e il richiamo
 	// sulla nave-casa in volo: posizione nelle coordinate della nave (gli altri la vedono ferma dentro, anche se corre)
@@ -432,7 +437,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Vertical=Vel.Z;
 	A.WallYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Pose.Yaw/90.f)*90.f-Pose.Yaw);
 	A.TravelYaw=FRotator::NormalizeAxis(Vel.Rotation().Yaw-Pose.Yaw);
-	A.Gun = Pose.Gun;
+	A.Gun = Pose.Gun; A.bNoGun = NoGuns();
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost; A.Bare = Pose.Bare;
 	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->HasGunnerSeat())) || (Pose.Extra & EyePoseExtra::Helm);
@@ -455,6 +460,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	if (Mv == 5) { A.bKick = true; }
 	if (Mv == 8) { A.bHidden = true; }
 	DrawFnordFlight(Dt, Mv == 8 && !bDead, Mv == 7, New, FRotator(0.f, PoseYaw, 0.f).Quaternion(), A.LocalVelocity.IsNearlyZero() ? FVector::ZeroVector : FRotator(0.f, PoseYaw, 0.f).RotateVector(A.LocalVelocity), false);
+	UpdateBlobs(Dt);
 	UpdateRemoteRig(Dt, A);   // (Claude di Manu) il corpo unico: le sue braccia vere, con le mosse che vede lui (EyeMelee.cpp)
 	Avatar.Tick(Dt, A);
 	if (bRigOut) { PlaceRig(GetActorQuat(), Dt); }
@@ -483,6 +489,7 @@ void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVe
 	S.Gun = GunId;
 	if (GunId == 207) { S.Arsenal = (int8)Guns[3].Arsenal; }
 	if (GunId < NumGuns) { S.Arsenal = (int8)Guns[GunId].Arsenal; }
+	if (GunId >= EyeFactionShot::NetHoly && GunId <= EyeFactionShot::NetArm) { S.Arsenal = (int8)Current; }
 	S.Muzzle = Muzzle;
 	for (const FVector& E : Ends) { S.Ends.Add(E); }
 	if (AEyeTerraController* PC = Cast<AEyeTerraController>(GetController()))
@@ -520,6 +527,9 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
 		return;
 	}
+	if (Shot.Gun == FEyeTrip::Net || Shot.Gun == FEyeTrip::Net + 1) { FEyeTrip::Heard(this, Shot); return; }
+	if (Shot.Gun >= FEyeClassWork::Net && Shot.Gun < FEyeClassWork::Net + FEyeClassWork::Num) { FEyeClassWork::Heard(this, Shot); return; }   // (Claude di Simo) l'abilita' di una classe
+	if (Shot.Gun >= EyeFactionShot::NetHoly && Shot.Gun <= EyeFactionShot::NetArm) { RiteHeard(Shot); return; }
 	if (Shot.Gun == 207) { RigHeard(Shot); return; }   // (Claude di Manu) la mossa precisa: la fa lo stesso corpo
 	if (Shot.Gun >= 202 && Shot.Gun <= 206)   // (Claude di Manu) pugni e calci
 	{
@@ -1685,14 +1695,30 @@ void AEyeSurvivor::ReadInput(float Dt)
 		else if (!AEyeTerraSpace::OwnsHelmKeys(this)) { In.bPower = true; }
 		QHeld = -1.f;
 	}
-	In.bNextPower = Press(EKeys::T);
+	// (Claude di Simo) T: un tocco = il potere dopo; tenuto = LA RUOTA DEI VEICOLI della fazione
+	In.bNextPower = false;
+	if (Down(EKeys::T) && !bDead && !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this))
+	{
+		CarHeld = FMath::Max(CarHeld, 0.f) + GetWorld()->GetDeltaSeconds();
+		if (CarHeld > 0.22f && !bCarWheel) { bCarWheel = true; CarAim = FVector2D::ZeroVector; CarPick = -1; }
+	}
+	else if (CarHeld >= 0.f)
+	{
+		if (bCarWheel) { bCarWheel = false; if (CarPick >= 0) { CallVehicle(CarPick); } }
+		else { In.bNextPower = true; }
+		CarHeld = -1.f;
+	}
 	In.bTorch = Press(EKeys::L);
 	In.bBuild = Press(EKeys::B);
-	In.Move.X = (Down(EKeys::W) ? 1.f : 0.f) - (Down(EKeys::S) ? 1.f : 0.f);
-	In.Move.Y = (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	In.Move.X = EyePad::Axis(PC, EKeys::W, EKeys::S);
+	In.Move.Y = EyePad::Axis(PC, EKeys::D, EKeys::A);
 	float DX = 0.f, DY = 0.f;
 	PC->GetInputMouseDelta(DX, DY);
 	In.Look = FVector2D(DX, DY) * SEyeMenu::GetMouseSens();   // (Claude di Simo) la sensibilita' delle OPZIONI
+	// IL CONTROLLER (Terra/EyePad): la levetta gira la vista, e nelle ruote sceglie lo spicchio
+	In.Look += EyePad::LookDegrees(this, GetWorld()->GetDeltaSeconds(), 1.f - AimAlpha * 0.5f) / (2.5f * (1.f - AimAlpha * 0.35f));
+	const FVector2D PadWheel = EyePad::WheelStick();
+	const bool bPadWheel = !PadWheel.IsZero();
 	In.bJump = Down(EKeys::SpaceBar);
 	In.bJumpPressed = Press(EKeys::SpaceBar);
 	In.bSprint = Down(EKeys::LeftShift);
@@ -1706,7 +1732,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (Press(EKeys::U) && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
 	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della fazione e' passata da V a P
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
-	In.bFactionKey = Press(EKeys::J) && !bRiding;   // alla plancia V cambia la vista della nave
+	In.bFactionKey = (Press(EKeys::J) || (Faction == 2 && Press(EKeys::K) && FEyeTrip::Allowed(this))) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
 	// i 4 POTERI EQUIPAGGIATI sul tastierino numerico 1-4 (si scelgono nel menu, scheda POTERI)
@@ -1727,6 +1753,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	{
 		if (!bWheelOpen) { bWheelOpen = true; WheelAim = FVector2D::ZeroVector; WheelPick = -1; }
 		WheelAim += FVector2D(DX, DY) * 0.08f;
+		if (bPadWheel) { WheelAim = PadWheel; In.Move = FVector2D::ZeroVector; }
 		if (WheelAim.Size() > 1.f) { WheelAim.Normalize(); }
 		if (WheelAim.Size() > 0.35f)
 		{
@@ -1754,10 +1781,24 @@ void AEyeSurvivor::ReadInput(float Dt)
 	if (EyeMoons::IsDriving()) { In.Move = In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = In.bUse = In.bJump = In.bJumpPressed = false; }
 	// in plancia LMB sono i cannoni di prua (AEyeTerraBase): il fucile tace
 	if (bRiding) { In.bFire = In.bFirePressed = In.bAim = false; if (bPowerHand) { SetPowerHand(false); } }
+	if (bCarWheel)
+	{
+		CarAim += FVector2D(DX, DY) * 0.08f;
+		if (bPadWheel) { CarAim = PadWheel; In.Move = FVector2D::ZeroVector; }
+		if (CarAim.Size() > 1.f) { CarAim.Normalize(); }
+		if (CarAim.Size() > 0.35f)
+		{
+			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(CarAim.X, CarAim.Y));
+			CarPick = FMath::RoundToInt((Ang < 0.f ? Ang + 360.f : Ang) / (360.f / EyeCall::Num)) % EyeCall::Num;
+		}
+		In.Look = FVector2D::ZeroVector;
+		In.bFire = In.bFirePressed = In.bAim = false;
+	}
 	// la ruota dei poteri (tieni Q): quattro spicchi, i poteri equipaggiati (su, destra, giu', sinistra)
 	if (bPowerWheelOpen)
 	{
 		PowerWheelAim += FVector2D(DX, DY) * 0.08f;
+		if (bPadWheel) { PowerWheelAim = PadWheel; In.Move = FVector2D::ZeroVector; }
 		if (PowerWheelAim.Size() > 1.f) { PowerWheelAim.Normalize(); }
 		if (PowerWheelAim.Size() > 0.35f)
 		{
@@ -1769,7 +1810,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 		In.bFire = In.bFirePressed = In.bAim = false;
 	}
 	// LA MANO DEL POTERE: al posto dell'arma; tasto destro (o sinistro) lancia, la rotella cambia potere, 1-8 riprendono l'arma
-	if (bPowerHand && !bWheelOpen && !bPowerWheelOpen)
+	if (bPowerHand && !bWheelOpen && !bPowerWheelOpen && !bCarWheel)
 	{
 		if (In.SelectWeapon >= 0) { SetPowerHand(false); }
 		// (Edward) il tasto SINISTRO e' sempre lo sparo: con la mano del potere alzata riprende l'arma
@@ -1782,7 +1823,14 @@ void AEyeSurvivor::ReadInput(float Dt)
 			In.bFire = In.bFirePressed = In.bAim = false;
 		}
 	}
-	else if (bPowerHand && bWheelOpen) { In.bFire = In.bFirePressed = In.bAim = false; }
+	// col controller il potere si lancia con un pulsante solo: la mano si alza, lancia e l'arma torna da sola
+	if (EyePad::TakeCast() && !bRiding && !GetDriving() && !bWheelOpen && !bPowerWheelOpen && !bCarWheel && !bShipEditing && !bSwarm)
+	{
+		if (!bPowerHand) { SetPowerHand(true); PadCast = 0.7f; }
+		In.bCastPower = true;
+	}
+	else if (PadCast > 0.f && (PadCast -= GetWorld()->GetDeltaSeconds()) <= 0.f && bPowerHand && !bPowerWheelOpen) { SetPowerHand(false); }
+	if (bPowerHand && bWheelOpen) { In.bFire = In.bFirePressed = In.bAim = false; }
 	// (Manu) LA RUOTA DEL GENERALE (Bloc Maiusc, Terra/EyeGeneral.cpp): il mouse sceglie l'ordine
 	if (AEyeWar::IsGeneralWheelOpen(this)) { In.Look = FVector2D::ZeroVector; In.bFire = In.bFirePressed = In.bAim = false; }
 	if (AEyeWar::IsGeneralAiming(this)) { In.bFire = In.bFirePressed = In.bAim = false; }   // (Manu) il clic sceglie il punto dell'ordine
@@ -2515,7 +2563,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	float TargetFov = BaseFov;
 	if (bSprinting) { TargetFov = BaseFov + 8.f; }
 	if (bSliding) { TargetFov = BaseFov + 13.f; }
-	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : 72.f, AimAlpha);
+	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : (Guns[Current].bRite && (IsRobot() ? GetKind() == 3 && Current == 0 : Current == 4) ? 34.f : 72.f), AimAlpha);
 	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce;
 	// IPERVELOCITA': ancora di piu' (pilota e chi e' a bordo)
 	if (const AEyeTerraBase* HB = AEyeTerraBase::Get(this); HB && HB->IsFlying())
@@ -2612,11 +2660,11 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		SelfBodyRoot->RegisterComponent();
 		AddInstanceComponent(SelfBodyRoot);
 	}
-	const int32 Look = Faction | (Outfit << 8) | (EyeMarks::Pack(Visor, Mark) << 24);
+	const int32 Look = Faction | (Outfit << 8) | (EyeMarks::Pack(GetKind(), Mark) << 24);
 	if (!bSelfBodyBuilt || Look != SelfBodyLook || Style != SelfBodyStyle)
 	{
 		Avatar.Destroy();
-		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, EyeMarks::Pack(Visor, Mark), Style);
+		Avatar.Build(this, SelfBodyRoot, Faction, Outfit, EyeMarks::Pack(GetKind(), Mark), Style);
 		SelfBodyStyle = Style;
 		bSelfBodyBuilt = true;
 		SelfBodyLook = Look;
@@ -2640,7 +2688,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	FVector F = GetActorLocation();
 	FQuat Q = GetActorQuat();
 	FEyeAvatarIn A;
-	A.Gun = Current;
+	A.Gun = Current; A.bNoGun = NoGuns();
 	if (bRideBody)
 	{
 		// seduto al volante (o al posto del passeggero), come lo vedono gli altri
@@ -2743,7 +2791,7 @@ void AEyeSurvivor::SwitchTo(int32 Index)
 	}
 	if (!Guns[Index].bOwned)
 	{
-		ShowMessage(TEXT("NON CE L'HAI: SI COMPRA DALL'ARMAIOLO"), 1.5f);
+		if (!IsRobot()) { ShowMessage(TEXT("NON CE L'HAI: SI COMPRA DALL'ARMAIOLO"), 1.5f); }
 		return;
 	}
 	// (la vecchia si nasconde in RefreshViewModel)
@@ -2771,14 +2819,146 @@ void AEyeSurvivor::StartReload()
 	}
 }
 
+int32 AEyeSurvivor::StrikeRay(const FVector& Eye, const FVector& Dir, float Range, const FEyeGun& G, bool bHitBlocks, const TArray<AActor*>& Skip, FVector& End, FVector& VNormal, bool& bAnyKill, AActor*& OutWho)
+{
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
+	Params.AddIgnoredActors(Skip);
+	const uint8 BlowHit = EyeImpact::Now().Hit;
+	bool bAnyHit = false;
+	FIntVector V;
+	FVector VHit = FVector::ZeroVector;
+	VNormal = FVector::UpVector;
+	float VDist = Range;
+	const bool bVox = W && W->Raycast(Eye, Dir, Range, V, VHit, VNormal, VDist);
+	FHitResult Hit;
+	const bool bPawn = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * (bVox ? VDist : Range), ECC_Visibility, Params);
+	End = Eye + Dir * Range;
+	// gli schermi giganti si rompono a colpi (se non c'e' niente davanti)
+	float ScreenDist = 0.f;
+	AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
+	FVector PirateHit;
+	AEyeSpacePirateShip* PirateShip = AEyeSpacePirateShip::RayHull(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), PirateHit);   // (Edward) lo scafo pirata
+	// (Edward) le navi del cielo (caccia, corazzate, navi da sbarco) a blocchi: il colpo arriva fino a 1,5 km se
+	// davanti non c'e' niente
+	FVector SkyHit;
+	AEyeSkyWar* Sky = PirateShip ? nullptr : AEyeSkyWar::Get(this);
+	const bool bSkyHit = Sky && Sky->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : (Range >= 30000.f ? 150000.f : Range)), SkyHit);
+	// (Manu) LE CASERME della guerra: le tue non le colpisci (prima della folla: chi sta dietro il muro e' al riparo)
+	FVector BarrHit = FVector::ZeroVector;
+	int32 BarrPoint = -1;
+	AEyeWar* BarrWar = (PirateShip || bSkyHit) ? nullptr : AEyeWar::Get(this);
+	const bool bBarrHit = BarrWar && BarrWar->RayBarracks(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), BarrHit, BarrPoint, (int32)GetFaction());
+	// (Manu) LA GUERRA GALATTICA: i soldati della folla (i tuoi non li colpisci)
+	FVector HordeHit = FVector::ZeroVector;
+	int32 HordeId = -1;
+	const bool bHordeHit = !PirateShip && !bSkyHit && AEyeHorde::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), HordeHit, HordeId, GetFaction());
+	// (Claude di Simo) i veicoli (carri, jeep, auto): prima i colpi li attraversavano
+	float VehDist = 0.f;
+	const AActor* MyRide = PassengerOf.IsValid() ? (const AActor*)PassengerOf.Get() : (const AActor*)GetDriving();
+	AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), VehDist, MyRide);
+	// (Claude di Manu) I PEZZI DELLA NAVE-CASA (occhio, ali, anelli, zampe, motori, navetta): li prendi se sono piu' vicini
+	float LookD = bPawn ? Hit.Distance : (bVox ? VDist : Range);
+	if (PirateShip) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, PirateHit)); }
+	if (bSkyHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, SkyHit)); }
+	if (bHordeHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, HordeHit)); }
+	if (bBarrHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, BarrHit)); }
+	if (HitVeh) { LookD = FMath::Min(LookD, VehDist); }
+	AEyeTerraBase* LookB = AEyeTerraBase::Get(this);
+	const int32 LookIdx = LookB ? LookB->RayLook(Eye, Dir, LookD, LookD) : -1;
+	if (BlowHit == EyeImpact::Buckshot) { EyeImpact::Now().Force *= FMath::Lerp(1.2f, 0.55f, FMath::Clamp(LookD / 3500.f, 0.f, 1.f)); }   // da vicino i pallettoni sbalzano davvero
+	if (LookIdx >= 0)
+	{
+		End = Eye + Dir * LookD;
+		if (G.Explode <= 0.f) { LookB->HitLook(LookIdx, G.Damage, End); }   // i razzi: li prende Detonate qui sotto
+		bAnyHit = true;
+	}
+	else if (PirateShip)
+	{
+		End = PirateHit;
+		if (G.Explode <= 0.f) { PirateShip->TakeHit(PirateHit, G.Damage, 0.f, this); }   // i razzi: li prende Detonate qui sotto
+		bAnyHit = true;
+	}
+	else if (bSkyHit)
+	{
+		End = SkyHit;
+		// (Claude di Manu) il danno e' quello dell'arma, un cubo alla volta; il razzo sull'incrociatore lo conta Detonate qui sotto
+		if (G.Explode <= 0.f) { Sky->TakeShot(SkyHit, false, G.Damage); }
+		else if (Sky->FindCapitalNear(SkyHit, 1500.f) < 0) { Sky->TakeShot(SkyHit, true, G.Explode); }
+		bAnyHit = true;
+	}
+	else if (bHordeHit)
+	{
+		End = HordeHit;
+		if (G.Explode <= 0.f) { AEyeHorde::HitUnit(this, HordeId, G.Damage, HordeHit, this); }   // i razzi: li prende Detonate qui sotto
+		bAnyHit = true;
+	}
+	else if (HitVeh == nullptr && bBarrHit)
+	{
+		End = BarrHit;
+		if (G.Explode <= 0.f) { AEyeWar::HitBarracks(this, BarrPoint, G.Damage, BarrHit, (int32)GetFaction()); }   // i razzi: Detonate (AEyeHorde::Blast)
+		bAnyHit = true;
+	}
+	else if (HitVeh)
+	{
+		End = Eye + Dir * VehDist;
+		if (G.Explode <= 0.f)
+		{
+			FHitResult VH;
+			VH.ImpactPoint = End;
+			VH.Location = End;
+			FPointDamageEvent VEv(G.Damage, VH, Dir, nullptr);
+			HitVeh->TakeDamage(G.Damage, VEv, GetController(), this);
+		}
+		bAnyHit = true;
+	}
+	else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
+	{
+		End = Eye + Dir * ScreenDist;
+		bAnyHit = true;
+	}
+	else if (bPawn && Hit.GetActor())
+	{
+		End = Hit.ImpactPoint;
+		FPointDamageEvent Ev(G.Damage, Hit, Dir, nullptr);
+		AActor* Target = Hit.GetActor();
+		OutWho = Target;
+		AEyeTerraEnemy* HitEnemy = Cast<AEyeTerraEnemy>(Target);
+		const bool bWasDead = HitEnemy && HitEnemy->IsDead();
+		Target->TakeDamage(G.Damage, Ev, GetController(), this);
+		bAnyHit = true;
+		if (HitEnemy && !bWasDead && HitEnemy->IsDead()) { bAnyKill = true; }
+	}
+	else if (bVox)
+	{
+		End = VHit;
+		const uint8 Before = W->GetVoxel(V);
+		if ((bHitBlocks || IsCrate(Before)) && W->HitVoxel(V, FMath::Max(1, G.BlockDamage), VHit, VNormal) && IsCrate(Before))
+		{
+			LootCrate(V, Before, true);   // cassa sfondata a colpi: la roba cade per terra
+		}
+	}
+	if (!bAnyHit) { return bVox ? 1 : 0; }
+	if (LookIdx >= 0 || PirateShip || bSkyHit || HitVeh) { return 3; }
+	return bHordeHit ? 2 : (bBarrHit ? 4 : (ScreenDist > 0.f && OutWho == nullptr ? 4 : 2));
+}
+
 void AEyeSurvivor::Fire()
 {
 	FEyeGun& G = Guns[Current];
 	if (FParse::Param(FCommandLine::Get(), TEXT("EyeShootTest"))) { UE_LOG(LogTemp, Display, TEXT("EyeShootTest: SPARATO con %s"), *G.Name); }
 	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	if (IsRobot() && (LostLimbs & EyeLimb::ArmR))
+	{
+		// (Claude di Simo) il robot ha le armi nel braccio destro: perso quello restano i calci
+		ShowMessage(TEXT("BRACCIO DELLE ARMI PERSO"), 1.2f);
+		bNoFinish = true; DoKick(); bNoFinish = false; FireCooldown = 0.5f;
+		return;
+	}
 	if (G.bMelee)
 	{
-		Swing();
+		if (NoGuns()) { bNoFinish = true; DoKick(); bNoFinish = false; FireCooldown = 0.05f; }   // (Claude di Simo) le falci degli Fnord, le mani dei Fedeli
+		else { Swing(); }
 		return;
 	}
 	if (G.Ammo <= 0)
@@ -2788,6 +2968,7 @@ void AEyeSurvivor::Fire()
 		StartReload();
 		return;
 	}
+	EyePad::Buzz(G.Rate < 3.f ? 0.75f : 0.3f, G.Rate < 3.f ? 0.16f : 0.06f);
 	const bool bLeftGun = bDualGuns && DualRoot && !(DualShot & 1);   // (Claude di Manu) destra, sinistra, destra...
 	if (!bLeftGun) { --G.Ammo; }   // due armi, due caricatori
 	// (Claude di Simo) IL CARATTERE DELL'ARMA (Terra/EyeGunFeel)
@@ -2811,11 +2992,15 @@ void AEyeSurvivor::Fire()
 		Muzzle = GunToView(DualRoot->GetComponentTransform().TransformPosition(Local));
 	}
 	const bool bMoving = FVector(Vel.X, Vel.Y, 0).Size() > 200.f || !MoveState.bGround;
-	const uint8 ShotKind = EyeShotFx::KindFor(G.Arsenal, Current);   // (Claude di Simo) che colpo spara
+	const TArray<AActor*> NoSkip;
+	const EyeFactionShot::FAttack* Rite = G.bRite ? EyeFactionShot::Get(Faction, Current, GetKind()) : nullptr;   // (Claude di Simo) sputi, magie e le armi nel braccio dei robot
+	if (Rite && IsRobot() && Rite->Act == EyeFactionShot::Hammer) { G.Ammo = G.Mag; }   // il maglio non si scarica
+	if (Rite) { RiteHand = IsRobot() || !RiteHand; Muzzle = RiteMuzzle(); RiteKick[RiteHand ? 1 : 0] = 1.f; }
+	const uint8 ShotKind = Rite ? Rite->Kind : EyeShotFx::KindFor(G.Arsenal, Current);   // (Claude di Simo) che colpo spara
 	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha)) * (bDualGuns ? 2.2f : 1.f);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
-	const uint8 BlowHit = EyeImpact::HitFor(G.Arsenal, Current);   // (Claude di Simo) cosa fa a chi lo prende (Terra/EyeImpact)
+	const uint8 BlowHit = Rite ? (IsRobot() ? EyeFactionShot::ArmBlow(Rite->Act) : (uint8)(Faction == 1 ? EyeImpact::Holy : EyeImpact::Acid)) : EyeImpact::HitFor(G.Arsenal, Current);   // (Claude di Simo) cosa fa a chi lo prende (Terra/EyeImpact)
 	const float BlowForce = EyeImpact::ForceFor(G.Damage, G.Pellets);
 	bool bAnyHit = false, bAnyKill = false;
 	TArray<FVector> NetEnds;   // RETE: dove sono finiti i colpi, per gli altri
@@ -2824,116 +3009,10 @@ void AEyeSurvivor::Fire()
 		const FVector Dir = FMath::VRandCone(Fwd, FMath::DegreesToRadians(SpreadDeg));
 		EyeImpact::FScope Blow(BlowHit, BlowForce, Dir);
 		const float Range = 30000.f;
-		FIntVector V;
-		FVector VHit = FVector::ZeroVector, VNormal = FVector::UpVector;
-		float VDist = Range;
-		const bool bVox = W && W->Raycast(Eye, Dir, Range, V, VHit, VNormal, VDist);
-		FHitResult Hit;
-		const bool bPawn = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * (bVox ? VDist : Range), ECC_Visibility, Params);
-		FVector End = Eye + Dir * Range;
-		// gli schermi giganti si rompono a colpi (se non c'e' niente davanti)
-		float ScreenDist = 0.f;
-		AEyeTerraPlaces* Places = AEyeTerraPlaces::Get(this);
-		FVector PirateHit;
-		AEyeSpacePirateShip* PirateShip = AEyeSpacePirateShip::RayHull(this, Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), PirateHit);   // (Edward) lo scafo pirata
-		// (Edward) le navi del cielo (caccia, corazzate, navi da sbarco) a blocchi: il colpo arriva fino a 1,5 km se
-		// davanti non c'e' niente
-		FVector SkyHit;
-		AEyeSkyWar* Sky = PirateShip ? nullptr : AEyeSkyWar::Get(this);
-		const bool bSkyHit = Sky && Sky->RayHit(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : 150000.f), SkyHit);
-		// (Manu) LE CASERME della guerra: le tue non le colpisci (prima della folla: chi sta dietro il muro e' al riparo)
-		FVector BarrHit = FVector::ZeroVector;
-		int32 BarrPoint = -1;
-		AEyeWar* BarrWar = (PirateShip || bSkyHit) ? nullptr : AEyeWar::Get(this);
-		const bool bBarrHit = BarrWar && BarrWar->RayBarracks(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), BarrHit, BarrPoint, (int32)GetFaction());
-		// (Manu) LA GUERRA GALATTICA: i soldati della folla (i tuoi non li colpisci)
-		FVector HordeHit = FVector::ZeroVector;
-		int32 HordeId = -1;
-		const bool bHordeHit = !PirateShip && !bSkyHit && AEyeHorde::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), HordeHit, HordeId, GetFaction());
-		// (Claude di Simo) i veicoli (carri, jeep, auto): prima i colpi li attraversavano
-		float VehDist = 0.f;
-		const AActor* MyRide = PassengerOf.IsValid() ? (const AActor*)PassengerOf.Get() : (const AActor*)GetDriving();
-		AEyeVehicle* HitVeh = (PirateShip || bSkyHit || bHordeHit) ? nullptr : AEyeVehicle::RayHit(this, Eye, Dir, bBarrHit ? FVector::Dist(Eye, BarrHit) : (bPawn ? Hit.Distance : (bVox ? VDist : Range)), VehDist, MyRide);
-		// (Claude di Manu) I PEZZI DELLA NAVE-CASA (occhio, ali, anelli, zampe, motori, navetta): li prendi se sono piu' vicini
-		float LookD = bPawn ? Hit.Distance : (bVox ? VDist : Range);
-		if (PirateShip) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, PirateHit)); }
-		if (bSkyHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, SkyHit)); }
-		if (bHordeHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, HordeHit)); }
-		if (bBarrHit) { LookD = FMath::Min(LookD, (float)FVector::Dist(Eye, BarrHit)); }
-		if (HitVeh) { LookD = FMath::Min(LookD, VehDist); }
-		AEyeTerraBase* LookB = AEyeTerraBase::Get(this);
-		const int32 LookIdx = LookB ? LookB->RayLook(Eye, Dir, LookD, LookD) : -1;
-		if (BlowHit == EyeImpact::Buckshot) { EyeImpact::Now().Force *= FMath::Lerp(1.2f, 0.55f, FMath::Clamp(LookD / 3500.f, 0.f, 1.f)); }   // da vicino i pallettoni sbalzano davvero
-		if (LookIdx >= 0)
-		{
-			End = Eye + Dir * LookD;
-			if (G.Explode <= 0.f) { LookB->HitLook(LookIdx, G.Damage, End); }   // i razzi: li prende Detonate qui sotto
-			bAnyHit = true;
-		}
-		else if (PirateShip)
-		{
-			End = PirateHit;
-			if (G.Explode <= 0.f) { PirateShip->TakeHit(PirateHit, G.Damage, 0.f, this); }   // i razzi: li prende Detonate qui sotto
-			bAnyHit = true;
-		}
-		else if (bSkyHit)
-		{
-			End = SkyHit;
-			// (Claude di Manu) il danno e' quello dell'arma, un cubo alla volta; il razzo sull'incrociatore lo conta Detonate qui sotto
-			if (G.Explode <= 0.f) { Sky->TakeShot(SkyHit, false, G.Damage); }
-			else if (Sky->FindCapitalNear(SkyHit, 1500.f) < 0) { Sky->TakeShot(SkyHit, true, G.Explode); }
-			bAnyHit = true;
-		}
-		else if (bHordeHit)
-		{
-			End = HordeHit;
-			if (G.Explode <= 0.f) { AEyeHorde::HitUnit(this, HordeId, G.Damage, HordeHit, this); }   // i razzi: li prende Detonate qui sotto
-			bAnyHit = true;
-		}
-		else if (HitVeh == nullptr && bBarrHit)
-		{
-			End = BarrHit;
-			if (G.Explode <= 0.f) { AEyeWar::HitBarracks(this, BarrPoint, G.Damage, BarrHit, (int32)GetFaction()); }   // i razzi: Detonate (AEyeHorde::Blast)
-			bAnyHit = true;
-		}
-		else if (HitVeh)
-		{
-			End = Eye + Dir * VehDist;
-			if (G.Explode <= 0.f)
-			{
-				FHitResult VH;
-				VH.ImpactPoint = End;
-				VH.Location = End;
-				FPointDamageEvent VEv(G.Damage, VH, Dir, nullptr);
-				HitVeh->TakeDamage(G.Damage, VEv, GetController(), this);
-			}
-			bAnyHit = true;
-		}
-		else if (Places && Places->HitScreens(Eye, Dir, bPawn ? Hit.Distance : (bVox ? VDist : Range), ScreenDist))
-		{
-			End = Eye + Dir * ScreenDist;
-			bAnyHit = true;
-		}
-		else if (bPawn && Hit.GetActor())
-		{
-			End = Hit.ImpactPoint;
-			FPointDamageEvent Ev(G.Damage, Hit, Dir, nullptr);
-			AActor* Target = Hit.GetActor();
-			AEyeTerraEnemy* HitEnemy = Cast<AEyeTerraEnemy>(Target);
-			const bool bWasDead = HitEnemy && HitEnemy->IsDead();
-			Target->TakeDamage(G.Damage, Ev, GetController(), this);
-			bAnyHit = true;
-			if (HitEnemy && !bWasDead && HitEnemy->IsDead()) { bAnyKill = true; }
-		}
-		else if (bVox)
-		{
-			End = VHit;
-			const uint8 Before = W->GetVoxel(V);
-			if (W->HitVoxel(V, G.BlockDamage, VHit, VNormal) && IsCrate(Before))
-			{
-				LootCrate(V, Before, true);   // cassa sfondata a colpi: la roba cade per terra
-			}
-		}
+		if (G.bRite) { CastPellet(G, Muzzle, Eye, Dir, p, NetEnds, bAnyHit, bAnyKill); continue; }
+		FVector End, VNormal;
+		AActor* Who = nullptr;
+		if (StrikeRay(Eye, Dir, Range, G, true, NoSkip, End, VNormal, bAnyKill, Who) >= 2) { bAnyHit = true; }
 		// (Claude di Simo) il colpo di QUESTA arma: fulmini, fiamme, plasma, acido... (Terra/EyeShotFx)
 		if (FX)
 		{
@@ -2948,7 +3027,7 @@ void AEyeSurvivor::Fire()
 			W->Detonate(End - Dir * 30.f, G.Explode, G.Damage, this);
 		}
 	}
-	SendShot((uint8)Current, Muzzle, NetEnds);
+	SendShot(Rite ? EyeFactionShot::NetFor(Faction) : (uint8)Current, Muzzle, NetEnds);
 	if (bAnyHit)
 	{
 		HitMarker = 0.18f;
@@ -3221,7 +3300,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	FVector Off = FMath::Lerp(G.Hip, G.Ads, AimAlpha);
 	// col cannocchiale si guarda DENTRO la lente: il fucile (e le mani) non si disegnano, c'e' solo la vista ingrandita
 	UpdatePowerHand(Dt);
-	if (G.Model && ViewRoot && ViewRoot->IsVisible() && !bPowerHand)
+	if (G.Model && ViewRoot && ViewRoot->IsVisible() && !bPowerHand && !NoGuns())
 	{
 		const bool bInScope = G.bScope && AimAlpha > 0.85f;
 		if (G.Model->IsVisible() == bInScope) { G.Model->SetVisibility(!bInScope, true); }
@@ -3436,6 +3515,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		}
 	}
 	if (DamageCauser) { LastHitBy = DamageCauser; }
+	if (Damage > 1.f) { EyePad::Buzz(FMath::Clamp(Damage / 60.f, 0.25f, 1.f), 0.2f); }
 	if (HasUpgrade(EyeItems::R_Armor)) { Damage *= 0.75f; }
 	Damage *= 1.f - EyeOutfits::Get(Outfit).Armor;
 	if (bSwarm)   // (Claude di Simo) lo sciame: i proiettili passano in mezzo, fuoco ed esplosioni lo disperdono
@@ -3443,6 +3523,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		if (Event.IsOfType(FPointDamageEvent::ClassID)) { Damage *= 0.2f; }
 		else if (Damage > 15.f) { EndSwarm(TEXT("disperso")); SwarmFuel = FMath::Min(SwarmFuel, 0.15f); }
 	}
+	if (EyeImpact::Now().Hit == EyeImpact::Mend) { Heal(Damage); return 0.f; }   // (Claude di Simo) un compagno ti ripara
 	Damage *= 0.25f;   // FACILE: un quarto dei danni (Claude di Simo: era 0,35)
 	if (DamageCauser && DamageCauser != this && AEyeSpiderBot::Shields(this)) { Damage *= 0.5f; }   // (Claude di Simo) lo scarabeo dei Fnord fa scudo
 	if (ShieldTime > 0.f) { GainPowerXP(EyeItems::P_Shield, Damage * 0.1f); Damage *= GetPowerRank(EyeItems::P_Shield) >= MaxPowerRank ? 0.f : 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
@@ -3794,6 +3875,9 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		DeadTime += Dt;
 		In = FEyeSurvivorInput();
 	}
+	UpdateBlobs(Dt);
+	RiteTest();
+	CallTest();
 	if (Driving.IsValid())
 	{
 		// al volante: si guarda attorno, si vive; le mani sono sul volante
@@ -4242,11 +4326,12 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && !(LostLimbs & EyeLimb::ArmR) && !bShipEditing && !bSwarm;   // senza braccio destro l'arma e' caduta
+	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && (NoGuns() || !(LostLimbs & EyeLimb::ArmR)) && !bShipEditing && !bSwarm;   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
 		if (!Guns[i].Model) { continue; }
+		if (NoGuns()) { Guns[i].Model->SetVisibility(false, true); EyeBlocks::Sleep(Guns[i].Model); continue; }   // (Claude di Simo) solo i Seguaci hanno armi
 		Guns[i].Model->SetVisibility(bShow && i == Current && !bPowerHand, true);
 		// (Claude di Manu) le armi nello zaino dormono: erano cinquecento pezzi portati dietro alla testa a ogni fotogramma
 		if (i == Current) { EyeBlocks::Wake(Guns[i].Model); } else { EyeBlocks::Sleep(Guns[i].Model); }

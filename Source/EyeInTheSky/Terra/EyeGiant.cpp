@@ -1,5 +1,6 @@
 // EYE IN THE SKY - I COLOSSI: che fanno, come si guidano, la rete. Vedi EyeGiant.h (il corpo e la posa: EyeGiantBody.cpp).
 #include "Terra/EyeGiant.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeBlocks.h"
@@ -387,8 +388,8 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	if (PC->WasInputKeyJustPressed(EKeys::F) && !P->IsInMenu()) { LeavePilot(false); return; }
 	const bool bMenu = P->IsInMenu();
 	if (PC->WasInputKeyJustPressed(EKeys::V) && !bMenu) { GThirdView = !GThirdView; P->ShowMessage(GThirdView ? TEXT("TERZA PERSONA") : TEXT("PRIMA PERSONA"), 1.2f); }
-	const float Fwd = AEyeGiant::GTestWalk ? 1.f : bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 0.6f : 0.f);
-	const float Turn = bMenu ? 0.f : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+	const float Fwd = AEyeGiant::GTestWalk ? 1.f : bMenu ? 0.f : FMath::Max(EyePad::Axis(PC, EKeys::W, EKeys::S), -0.6f);
+	const float Turn = bMenu ? 0.f : EyePad::Axis(PC, EKeys::D, EKeys::A);
 	Heading += Turn * 35.f * Dt;
 	FVector Loc = GetActorLocation();
 	const bool bWalk = FMath::Abs(Fwd) > 0.f;

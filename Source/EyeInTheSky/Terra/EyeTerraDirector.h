@@ -43,6 +43,19 @@ struct FEyeBullet
 	bool bFriendly = false; // sparato da un tuo alleato: non ti colpisce
 	bool bCosmetic = false; // in rete, da chi entra: solo da vedere (il colpo vero lo calcola chi ospita)
 	int8 Faction = -1;      // (Manu) sparato da un soldato della folla di questa fazione: non colpisce i suoi (giocatori e soldati)
+	uint8 Rite = 0;         // (Claude di Simo) 1 = luce dei Fedeli (buca i muri), 2 = acido degli Fnord (fa l'arco e lascia la pozza)
+	float Pierce = 260.f;   // quanti cm di muro puo' ancora bucare
+};
+
+/** (Claude di Simo) una pozza d'acido: brucia chi ci sta dentro e mangia i blocchi (Terra/EyeFactionShot.cpp). */
+struct FEyeAcidPool
+{
+	FVector Pos = FVector::ZeroVector, N = FVector::UpVector;
+	float R = 100.f, Damage = 0.f, Life = 3.f, Next = 0.12f, Look = 0.f;
+	int32 Eat = 3;
+	int8 Faction = 2;
+	bool bOnlyShow = false;
+	TWeakObjectPtr<AActor> By;
 };
 
 struct FEyePickup
@@ -74,7 +87,11 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void FireBullet(const FVector& Start, const FVector& Vel, float Damage, AActor* Shooter, const FLinearColor& Color = FLinearColor(1.f, 0.45f, 0.12f), float Explode = 0.f, int32 Faction = -1);
+	void FireBullet(const FVector& Start, const FVector& Vel, float Damage, AActor* Shooter, const FLinearColor& Color = FLinearColor(1.f, 0.45f, 0.12f), float Explode = 0.f, int32 Faction = -1, uint8 Rite = 0);
+	/** (Claude di Simo) il soldato di una fazione senza armi: luce (Side 1) o acido (Side 2). */
+	void FireRite(const FVector& From, const FVector& At, int32 Side, float Damage, AActor* Shooter, float SpreadDeg, int32 Faction = -1);
+	void SpillAcid(const FVector& At, const FVector& N, float R, float Damage, AActor* By, int32 Faction, bool bOnlyShow);
+	int32 NumPools() const { return Pools.Num(); }
 	void SpawnPickup(const FVector& Pos, int32 Type);
 	/** Una risorsa per terra (EyeItems::EItem). */
 	void SpawnItem(const FVector& Pos, int32 Item, int32 Count);
@@ -82,7 +99,7 @@ public:
 	bool IsWreckLooted() const { return bWreckLooted; }
 	AEyeTerraEnemy* SpawnEnemy(EEyeEnemyKind Kind, const FVector& Feet, uint8 WildForm = 0);
 	/** In rete, da chi entra: un proiettile nemico sparato dal server, solo da vedere. */
-	void FireCosmetic(const FVector& Start, const FVector& Vel, const FLinearColor& Color, float Explode);
+	void FireCosmetic(const FVector& Start, const FVector& Vel, const FLinearColor& Color, float Explode, uint8 Rite = 0);
 
 	/** Il bioma in cui e' il giocatore (per HUD e colori). */
 	EyeTerra::EBiome GetBiome() const { return CurrentBiome; }
@@ -100,6 +117,9 @@ private:
 	void UpdateEnvironment(float Dt, AEyeSurvivor* Player);
 	void UpdateSpawns(float Dt, AEyeSurvivor* Player);
 	void UpdateBullets(float Dt, AEyeSurvivor* Player);
+	void UpdateAcid(float Dt);
+	TArray<FEyeAcidPool> Pools;
+	float RiteBudget = 8.f;   // quanti buchi al secondo possono fare in tutto
 	void UpdatePickups(float Dt, AEyeSurvivor* Player);
 	void UpdateShip(float Dt, AEyeSurvivor* Player);
 	void BuildShip();
@@ -159,7 +179,9 @@ private:
 	/** GUERRA DELLE FAZIONI: sui pianeti tenuti da una fazione arrivano squadre che si sparano. */
 	float WarTimer = 30.f;
 	void UpdateWar(float Dt, AEyeSurvivor* Player);
+public:
 	void SpawnSquad(int32 Faction, const FVector& At, const FVector& Goal, bool bFriendly, int32 Count);
+private:
 	float Time = 0.f;
 	float CleanTimer = 0.f;
 	// in rete: attorno a chi mettere i nemici (a turno fra i giocatori)
@@ -194,6 +216,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void PlayerTick(float DeltaTime) override;
+	/** (Claude di Simo) il controller passa da qui: Terra/EyePad traduce i pulsanti nei tasti del gioco. */
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	// --- Menu (Net/EyeMenu) ---
 	void OpenEyeMenu(bool bPause);
@@ -226,6 +250,9 @@ public:
 	/** Sei morto (Killer: chi ti ha ucciso, se e' un giocatore). */
 	UFUNCTION(Server, Reliable) void Server_Died(AActor* Killer);
 	/** Sali / scendi da un veicolo. */
+	/** (Claude di Simo) la ruota dei veicoli: chi ospita fa arrivare il mezzo (Terra/EyeVehicleCall.cpp). */
+	UFUNCTION(Server, Reliable) void Server_CallVehicle(uint8 Ride);
+	UFUNCTION(Client, Reliable) void Client_VehicleCalled(uint8 Ride, uint8 Code, float Meters);
 	UFUNCTION(Server, Reliable) void Server_Drive(AActor* Vehicle, bool bEnter);
 	/** (Claude di Simo) PASSEGGERI: mi siedo (o mi alzo) al posto Seat del veicolo. */
 	UFUNCTION(Server, Reliable) void Server_Ride(AActor* Vehicle, int32 Seat, bool bOn);
@@ -340,6 +367,7 @@ public:
 
 private:
 	void Text(const FString& S, float X, float Y, const FLinearColor& C, float Scale, bool bCenter = false);
+	void DrawCarWheel(class AEyeSurvivor* P);   // (Claude di Simo) la ruota dei veicoli (Terra/EyeVehicleWheel.cpp)
 	float TextWidth(const FString& S, float Scale);
 	/** Un bottone: ritorna true se cliccato questo fotogramma. */
 	bool Button(float X, float Y, float W, float H, const FString& Label, bool bEnabled, const FLinearColor& Accent);

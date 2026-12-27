@@ -1,6 +1,8 @@
 // EYE IN THE SKY - TERRA: l'ABILITA' DELLA FAZIONE e l'ARSENALE (Terra/EyeArsenal).
 // Stessa classe di EyeSurvivor.cpp, file a parte.
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeClassWork.h"
+#include "Terra/EyeFactionTrip.h"
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -67,6 +69,16 @@ void AEyeSurvivor::ApplyGunLook(int32 Slot)
 
 bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 {
+	if (bRites)
+	{
+		// (Claude di Simo) con Fnord e Fedeli le armi restano da parte: si cambia quella che ritrovano i Seguaci
+		for (int32 i = 0; i < NumGuns; ++i) { Swap(Guns[i], GunsKept[i]); }
+		bRites = false;
+		const bool b = EquipArsenal(Weapon, Slot);
+		bRites = true;
+		for (int32 i = 0; i < NumGuns; ++i) { Swap(Guns[i], GunsKept[i]); }
+		return b;
+	}
 	if (Weapon < 0)
 	{
 		// di nuovo l'arma di base di quel posto
@@ -132,10 +144,10 @@ void AEyeSurvivor::ApplyStartChoices()
 	LoadPowers();
 	ApplyStartPowers();   // (Claude di Simo) i 4 poteri iniziali dell'editor del personaggio
 	// (Claude di Simo) il visore da pilota; nelle prove (-nomenu) c'e' sempre, per poter guidare
-	int32 Vz = 2;   // mai scelto: il casco da volo (come mostra l'editor)
-	GConfig->GetInt(Section, TEXT("Visor"), Vz, GGameUserSettingsIni);
-	if (Vz <= 0 && FParse::Param(FCommandLine::Get(), TEXT("nomenu")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNoVisor"))) { Vz = 2; }
-	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
+	int32 Vz = 0;   // (il visore non c'e' piu': al suo posto viaggia LA CLASSE, 1..3. Net/EyeAvatarClass.cpp)
+	GConfig->GetInt(Section, TEXT("Kind"), Vz, GGameUserSettingsIni);
+	FParse::Value(FCommandLine::Get(), TEXT("EyeKind="), Vz);
+	Visor = FMath::Clamp(Vz, 0, 2) + 1;
 	{ int32 Mk = 0; GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni); Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1); }   // (Claude di Simo) il segno della fazione
 	{ int32 St = 0; GConfig->GetInt(Section, TEXT("Style"), St, GGameUserSettingsIni); Style = (uint32)St; }
 	if (FString Cmd; FParse::Value(FCommandLine::Get(), TEXT("EyeStyle="), Cmd)) { Style = (uint32)FCString::Strtoui64(*Cmd, nullptr, 10); }   // prove: un aspetto deciso da riga di comando
@@ -146,28 +158,28 @@ void AEyeSurvivor::ApplyStartChoices()
 void AEyeSurvivor::ReloadLook()
 {
 	if (!GConfig || bRemote) { return; }
-	int32 O = Outfit, Vz = Visor, Mk = Mark, St = (int32)Style;
+	int32 O = Outfit, Vz = Visor - 1, Mk = Mark, St = (int32)Style;
 	GConfig->GetInt(Section, TEXT("Outfit"), O, GGameUserSettingsIni);
-	GConfig->GetInt(Section, TEXT("Visor"), Vz, GGameUserSettingsIni);
+	GConfig->GetInt(Section, TEXT("Kind"), Vz, GGameUserSettingsIni);
 	GConfig->GetInt(Section, TEXT("Mark"), Mk, GGameUserSettingsIni);
 	GConfig->GetInt(Section, TEXT("Style"), St, GGameUserSettingsIni);
 	O = FMath::Clamp(O, 0, (int32)EyeOutfits::Num - 1);
 	OutfitsOwned |= 1u << O;
 	if (O != Outfit) { WearOutfit(O); }
-	Visor = FMath::Clamp(Vz, 0, EyeVisors::Num - 1);
+	Visor = FMath::Clamp(Vz, 0, 2) + 1;
 	Mark = FMath::Clamp(Mk, 0, EyeMarks::Num - 1);
 	if ((uint32)St != Style) { Style = (uint32)St; ApplyFactionLook(Faction); }   // mani e gambe in prima persona rifatte coi colori nuovi
 }
 
 void AEyeSurvivor::SetVisor(int32 V)
 {
-	Visor = FMath::Clamp(V, 0, EyeVisors::Num - 1);
+	Visor = FMath::Clamp(V, 1, 3);
 	if (GConfig && !bRemote)
 	{
-		GConfig->SetInt(Section, TEXT("Visor"), Visor, GGameUserSettingsIni);
+		GConfig->SetInt(Section, TEXT("Kind"), Visor - 1, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
-	if (Visor > 0) { ShowMessage(FString::Printf(TEXT("VISORE: %s. ORA PUOI GUIDARE LE NAVI"), EyeVisors::Get(Visor).Name), 2.5f, true); }
+	ShowMessage(FEyeAvatar::KindName(Faction, Visor), 2.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.6f, 1.4f); }
 }
 
@@ -176,7 +188,7 @@ bool AEyeSurvivor::CheckPilotVisor() { return true; }   // (Claude di Simo) il c
 void AEyeSurvivor::SaveLoadout() const
 {
 	static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("EyeArmiTest"));   // la prova non tocca le armi di chi gioca
-	if (!GConfig || bRemote || bTesting)
+	if (!GConfig || bRemote || bTesting || bRites)
 	{
 		return;
 	}
@@ -274,7 +286,9 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 	// il cannocchiale: si apre piano, si chiude muovendosi o con F
 	if (bSpyglass && (In.Move.SizeSquared() > 0.1f || bDead || IsInMenu())) { bSpyglass = false; }
 	Spyglass = FMath::FInterpTo(Spyglass, bSpyglass ? 1.f : 0.f, Dt, 8.f);
-	if (In.bAbility && !bDead && !IsInMenu())
+	FEyeTrip::Tick(this, Dt);        // (Claude di Simo) i viaggi nello spazio delle fazioni
+	FEyeClassWork::Tick(this, Dt);   // (Claude di Simo) le abilita' delle nove classi: P un tocco e P tenuto
+	if (In.bAbility && !bDead && !IsInMenu() && GetKind() <= 0)
 	{
 		UseAbility();
 	}
@@ -283,7 +297,8 @@ void AEyeSurvivor::UpdateAbility(float Dt)
 	{
 		if (AEyeTerraBase* B = AEyeTerraBase::Get(this))
 		{
-			if (In.bCallShip) { B->CallShip(this); }
+			if (In.bCallShip && FEyeTrip::Allowed(this)) { ShowMessage(TEXT("NELLA CONQUISTA SI VIAGGIA DALLA MAPPA (M)"), 2.5f, true); }   // la nave madre resta alla campagna
+			else if (In.bCallShip) { B->CallShip(this); }
 			else { B->ToggleEditor(this); }
 		}
 	}
@@ -312,6 +327,7 @@ void AEyeSurvivor::CycleFamily(int32 Slot, int32 Dir)
 	{
 		return;
 	}
+	if (bRites) { return; }
 	TArray<int32> L;
 	FamilyList(Slot, L);
 	if (L.Num() < 2)
@@ -330,6 +346,6 @@ void AEyeSurvivor::GetFamilyInfo(int32 Slot, int32& OutIndex, int32& OutCount) c
 {
 	TArray<int32> L;
 	FamilyList(FMath::Clamp(Slot, 0, NumGuns - 1), L);
-	OutCount = L.Num();
+	OutCount = bRites ? 1 : L.Num();
 	OutIndex = FMath::Max(0, L.IndexOfByKey(Guns[FMath::Clamp(Slot, 0, NumGuns - 1)].Arsenal)) + 1;
 }

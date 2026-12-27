@@ -330,6 +330,16 @@ void AEyeSurvivor::BuildMeleeRig(const TCHAR* S)
 			FpHand(MeleeHand[s * 2 + g], S, FVector::ZeroVector, FQuat(FVector::ForwardVector, PI), 0.86f, s == 1, g ? Grab : Fist, g ? 10.f : 0.f, 0.f, 0.f, 0.86f, g == 0);
 		}
 	}
+	if (Same(S, TEXT("O")))
+	{
+		// (Claude di Simo) la luce nel palmo aperto
+		for (int32 s = 0; s < 2; ++s)
+		{
+			if (!RiteOrb[s]) { RiteOrb[s] = Box(MeleeHand[s * 2 + 1], FVector(6.5f, 0.f, -5.6f), FVector(3.4f), FLinearColor(1.f, 0.86f, 0.5f), 0.3f, 0.f, 9.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+			RiteOrb[s]->SetRelativeScale3D(FVector(0.0001f));
+		}
+	}
+	else { for (TObjectPtr<UStaticMeshComponent>& O : RiteOrb) { if (O) { O->SetRelativeScale3D(FVector(0.0001f)); } } }
 	// il sangue che resta sulle nocche e sulla punta del piccone
 	if (MeleeGore.Num() == 0)
 	{
@@ -379,6 +389,10 @@ void AEyeSurvivor::BuildMeleeRig(const TCHAR* S)
 		{
 			const TCHAR* N = Pair < 2 ? (EyeAssets::CloseBody(TEXT("W_FalceGiu")) ? TEXT("W_FalceGiu") : TEXT("V_Zampa")) : (bRight ? TEXT("V_PalpoD") : TEXT("V_PalpoS"));   // (Claude di Simo) colpisce con le sue falci
 			UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), N, N));
+			// (Claude di Simo) la zampa lama della classe: la punta e' gia' nell'origine del modello
+			static const TCHAR* const Own[3] = { TEXT("FPQR_Lama"), TEXT("FPQV_Lama"), TEXT("FPQP_Lama") };
+			UStaticMesh* Mine = Pair < 2 && GetKind() > 0 ? EyeAssets::CloseBody(Own[FMath::Clamp(GetKind(), 1, 3) - 1]) : nullptr;
+			if (Mine) { M = Mine; }
 			if (!M) { continue; }
 			const FBox B = M->GetBoundingBox();
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
@@ -389,7 +403,8 @@ void AEyeSurvivor::BuildMeleeRig(const TCHAR* S)
 			const float Sz = Pair < 2 ? 1.f : 1.5f;
 			C->SetRelativeScale3D(FVector(Sz));
 			const FRotator Up(22.f, 0.f, 0.f);   // la zampa e' un arco: alzata cosi' la punta arriva da sopra e va avanti
-			if (Pair < 2) { C->SetRelativeLocationAndRotation(-Up.RotateVector(FVector(B.Max.X, 0.f, B.Min.Z) * Sz), Up); }
+			if (Mine) { C->ComponentTags.Add(bRight ? TEXT("EyeFpD") : TEXT("EyeFpS")); }   // colpita si spezza (ShowFpBare)
+			else if (Pair < 2) { C->SetRelativeLocationAndRotation(-Up.RotateVector(FVector(B.Max.X, 0.f, B.Min.Z) * Sz), Up); }
 			C->RegisterComponent();
 			FactionExtras.Add(C);
 		}
@@ -459,7 +474,7 @@ AEyeTerraEnemy* AEyeSurvivor::FindExecuteTarget() const
 void AEyeSurvivor::StartFinisher(AEyeTerraEnemy* T, int32 Which)
 {
 	if (!T || ExecTime > 0.f) { return; }
-	const bool bPick = Guns[Current].bMelee && !bPowerHand;
+	const bool bPick = Guns[Current].bMelee && !bPowerHand && !NoGuns();
 	// senza un braccio restano gli stivali
 	const bool bArms = !(LostLimbs & (EyeLimb::ArmL | EyeLimb::ArmR));
 	const bool bLow = T->IsCrawling() || T->GetKind() == EEyeEnemyKind::Spider;
@@ -764,7 +779,7 @@ void AEyeSurvivor::DropTrophy(float Speed)
 void AEyeSurvivor::DoKick()
 {
 	if (ExecTime > 0.f) { return; }
-	if (AEyeTerraEnemy* T = FindExecuteTarget()) { StartFinisher(T); return; }
+	if (AEyeTerraEnemy* T = bNoFinish ? nullptr : FindExecuteTarget()) { StartFinisher(T); return; }
 	if (MeleeTime > 0.f) { bMeleeNext = true; return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	MeleeMove = Now - MeleeLast < 1.1f ? (MeleeMove + 1) % 4 : 0;
@@ -844,7 +859,9 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 			const FVector Eye = GetEye(), Fwd = Camera->GetForwardVector();
 			EyeImpact::FScope Blow(Faction == 2 ? (uint8)EyeImpact::Claw : B.Kind, MeleeMove == 3 ? 1.25f : (MeleeMove == 2 ? 0.9f : 0.7f), Fwd + FVector(0, 0, MeleeMove == 2 ? 0.7f : 0.f));
 			SwingStyle = MeleeMove == 0 ? 0 : (MeleeMove == 1 ? 1 : 2);
-			const int32 N = MeleeSweep(B.Dmg, MeleeMove == 3 ? 265.f : 230.f, 0.75f, true);
+			// (Claude di Simo) gli Fnord combattono cosi': le falci arrivano piu' lontano e tagliano il doppio
+			const float Edge = Faction == 2 ? 1.9f : (Faction == 1 && Current == 3 ? 1.4f : 1.f);
+			const int32 N = MeleeSweep(B.Dmg * Edge, (MeleeMove == 3 ? 265.f : 230.f) + (Faction == 2 ? 70.f : 0.f), Faction == 2 ? 1.f : 0.75f, true);
 			SwingHold = 0.f;
 			if (N > 0)
 			{
@@ -865,9 +882,11 @@ void AEyeSurvivor::UpdateMelee(float Dt)
 			{
 				AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 				FIntVector Vx; FVector HP, HN; float HD = 0.f;
-				if (W && W->Raycast(Eye, Fwd, 170.f, Vx, HP, HN, HD))
+				if (W && W->Raycast(Eye, Fwd, Faction == 2 ? 250.f : 170.f, Vx, HP, HN, HD))
 				{
-					W->HitVoxel(Vx, MeleeMove == 3 ? 3 : 2, HP, HN);
+					// (Claude di Manu) gli Fnord non hanno piccone: le zampe scavano una galleria come lui (il calcio e' la mazzata)
+					if (Faction == 2 && !EyeTerra::IsCrate(W->GetVoxel(Vx))) { SwingStyle = MeleeMove == 3 ? 2 : 0; DigCount += DigBlow(HP, HN, Fwd); SwingHold = 0.f; }
+					else { W->HitVoxel(Vx, MeleeMove == 3 ? 3 : 2, HP, HN); }
 					MeleeHold = 0.05f;
 					Trauma = FMath::Min(1.f, Trauma + 0.3f);
 					if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(HP, FLinearColor(0.3f, 0.28f, 0.25f), 8, HN * 160.f, 300.f, 5.f); }
@@ -918,11 +937,27 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 	const float T = bExec ? ExecT : Blows[M].Len - MeleeTime;
 	MeleeUp = FMath::Clamp(MeleeUp + Dt * (bHands ? 18.f : -6.5f), 0.f, 1.f);
 	const bool bView = ViewRoot && !bDead && (bRigOut || bRemote || !bThirdShown) && !Driving.IsValid() && !bRiding && !bSeatCam && !bCockpitCam;
+	// (Claude di Simo) LE MANI DEI FEDELI: sempre davanti, aperte, con la luce nel palmo (Terra/EyeFactionShot.cpp)
+	const bool bRite = (Faction == 1 || IsRobot()) && !bHands && !bExec && bView && !bRigOut && !bRemote && !bPowerHand;
+	if (bRite) { MeleeUp = FMath::Min(1.f, MeleeUp + Dt * 12.f); }
 	for (int32 s = 0; s < 2; ++s)
 	{
 		FVector At = s ? GR : GL; FRotator Rot = s ? RR : RL; bool bGrab = false;
 		if (bHands) { Play(bExec ? (s ? F->R : F->L) : (s ? AllR : AllL)[FMath::Min<int32>(Faction, 2)][M], T, At, Rot, &bGrab); MeleeAt[s] = At; MeleeRot[s] = Rot; MeleeOpen[s] = bGrab; }
+		else if (bRite)
+		{
+			// dal pugno alla mano aperta senza scatti
+			FVector To; FRotator Tr;
+			if (IsRobot()) { ArmPose(s, To, Tr); } else { RitePose(s, To, Tr); }
+			At = MeleeAt[s] = FMath::VInterpTo(MeleeAt[s], To, Dt, 26.f); Rot = MeleeRot[s] = FMath::RInterpTo(MeleeRot[s], Tr, Dt, 26.f); bGrab = true;
+		}
 		else { At = MeleeAt[s]; Rot = MeleeRot[s]; bGrab = false; }
+		if (RiteOrb[s])
+		{
+			const FEyeGun& Rg = Guns[Current];
+			const float Glow = bRite && Rg.bRite ? (0.35f + 0.65f * Rg.Ammo / FMath::Max(1, Rg.Mag)) * (1.f + 0.9f * RiteKick[s] + 0.07f * FMath::Sin(GetWorld()->GetTimeSeconds() * 7.f + s * 2.f)) : 0.f;
+			RiteOrb[s]->SetRelativeScale3D(FVector(FMath::Max(0.0001f, 0.034f * Glow)));
+		}
 		At.Z -= (1.f - EyeMotion::Ease(MeleeUp)) * 34.f;
 		// la forza trema nelle braccia mentre si tira
 		if (bGrab && bExec) { const float Q = GetWorld()->GetTimeSeconds() * 34.f; At += FVector(FMath::Sin(Q + s), FMath::Cos(Q * 1.13f + s * 2.f), FMath::Sin(Q * 0.9f + 1.f)) * 0.28f; }
@@ -975,7 +1010,8 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			Rest = FMath::FInterpTo(Rest, 1.f, Dt, 7.f);
 			const float W = GetWorld()->GetTimeSeconds(), Side = bRight ? 1.f : -1.f, Go = FMath::Clamp((float)GetVelocity().Size2D() / 600.f, 0.f, 1.f);
 			const float Step = FMath::Sin(W * 9.f + (bRight ? 0.f : PI)) * Go;
-			const FVector Tip(64.f + 5.f * Step + 0.8f * FMath::Sin(W * 1.1f + i), Side * (31.f + 1.2f * FMath::Sin(W * 0.8f + i)), -33.f + FMath::Abs(Step) * 3.f + 1.1f * FMath::Sin(W * 1.6f + i * 2.f) - 26.f * (1.f - Rest));
+			const float Spit = FMath::Max(RiteKick[0], RiteKick[1]);   // sputando si aprono
+			const FVector Tip(64.f + 5.f * Step + 0.8f * FMath::Sin(W * 1.1f + i), Side * (31.f + 9.f * Spit + 1.2f * FMath::Sin(W * 0.8f + i)), -33.f + 4.f * Spit + FMath::Abs(Step) * 3.f + 1.1f * FMath::Sin(W * 1.6f + i * 2.f) - 26.f * (1.f - Rest));
 			Extra[i]->SetRelativeLocationAndRotation(Tip, FRotator(-4.f + 2.f * FMath::Sin(W * 1.3f + i) - 5.f * Step, -Side * 9.f, Side * 10.f));
 			continue;
 		}
@@ -1010,7 +1046,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 bool AEyeSurvivor::RigBusy() const
 {
 	if (bDead) { return false; }
-	const bool bPickOut = Current == 3 && !(LostLimbs & (EyeLimb::ArmL | EyeLimb::ArmR));
+	const bool bPickOut = Current == 3 && !NoGuns() && !(LostLimbs & (EyeLimb::ArmL | EyeLimb::ArmR));
 	return ExecTime > 0.f || MeleeTime > 0.f || SwingTime > 0.f || MeleeUp > 0.35f || bPickOut;
 }
 
@@ -1114,7 +1150,7 @@ void AEyeSurvivor::RigNet(int32 Kind, int32 Index)
 void AEyeSurvivor::SayPick(float Dt)
 {
 	RigSay -= Dt;
-	if (Current != 3) { RigSaid = -99; return; }
+	if (Current != 3 || NoGuns()) { RigSaid = -99; return; }
 	if (RigSaid == Guns[3].Arsenal && RigSay > 0.f) { return; }
 	RigSaid = Guns[3].Arsenal; RigSay = 12.f;
 	RigNet(3, 0);
@@ -1195,7 +1231,7 @@ void AEyeSurvivor::UpdateRemoteRig(float Dt, FEyeAvatarIn& A)
 	A.bRigLegs = bRig && Faction == EyeFaction::Fnord && Extra[0] && Extra[0]->IsVisible();
 	A.bRigPalps = bRig && Faction == EyeFaction::Fnord && Extra[4] && Extra[4]->IsVisible();
 	FEyeGun& G = Guns[3];
-	const bool bPick = bRig && Current == 3 && !(LostLimbs & EyeLimb::ArmR);
+	const bool bPick = bRig && Current == 3 && !NoGuns() && !(LostLimbs & EyeLimb::ArmR);
 	if (G.Model && G.Model->IsVisible() != bPick) { if (bPick) { EyeBlocks::Wake(G.Model); } G.Model->SetVisibility(bPick, true); if (!bPick) { EyeBlocks::Sleep(G.Model); } else { PaintRig(); } }
 	if (bPick)
 	{

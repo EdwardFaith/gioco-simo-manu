@@ -1428,7 +1428,9 @@ namespace
 		P_Coscia, P_CosciaS, P_Stinco, P_StincoS, PC_Busto, PC_Busto2, PO_Busto, PC_TestaA, PC_TestaB, PC_TestaC, PO_Testa, PC_Mano, PC_ManoS,
 		P_Busto, P_Testa, P_Mano, P_ManoS, O_Cerchio, O_Nucleo, OO_Armi, OC_Armi, O_AlaD, O_AlaS, O_AlaBassaD, O_AlaBassaS,
 		VC_Corpo, VC_Testa, VC_Addome, VO_Corpo, VO_Testa, V_Addome, V_Zampa, V_Mano, Martello,
-		RC_Br, RC_BrS, RC_Av, RC_AvS, RO_Br, RO_BrS, RO_Av, RO_AvS, PC_Br, PC_BrS, PC_Av, PC_AvS, P_Br, P_BrS, P_Av, P_AvS, NumBodyIds
+		RC_Br, RC_BrS, RC_Av, RC_AvS, RO_Br, RO_BrS, RO_Av, RO_AvS, PC_Br, PC_BrS, PC_Av, PC_AvS, P_Br, P_BrS, P_Av, P_AvS,
+		// (Claude di Simo) i corpi di prima dei soldati adesso sono della gente di ogni fazione
+		IF_Busto, IF_Testa, IF_Br, IF_BrS, IF_Av, IF_AvS, IF_Coscia, IF_CosciaS, IF_Stinco, IF_StincoS, I_FaldaS, I_FaldaD, SF_Corpo, SF_AliS, SF_AliD, SF_BrS, SF_BrD, WF_Corpo, WF_Testa, WF_Addome, W_Zampa, W_Falci, NumBodyIds
 	};
 	const TCHAR* BodyNames[NumBodyIds] = {
 		TEXT("RC_Busto"), TEXT("RC_Testa"), TEXT("RC_Mano"), TEXT("RC_ManoS"), TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS"),
@@ -1436,7 +1438,9 @@ namespace
 		TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Mano"), TEXT("P_ManoS"), TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("OO_Armi"), TEXT("OC_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"),
 		TEXT("VC_Corpo"), TEXT("VC_Testa"), TEXT("VC_Addome"), TEXT("VO_Corpo"), TEXT("VO_Testa"), TEXT("V_Addome"), TEXT("V_Zampa"), TEXT("V_Mano"), TEXT("Martello"),
 		TEXT("RC_Braccio"), TEXT("RC_BraccioS"), TEXT("RC_Avambraccio"), TEXT("RC_AvambraccioS"), TEXT("RO_Braccio"), TEXT("RO_BraccioS"), TEXT("RO_Avambraccio"), TEXT("RO_AvambraccioS"),
-		TEXT("PC_Braccio"), TEXT("PC_BraccioS"), TEXT("PC_Avambraccio"), TEXT("PC_AvambraccioS"), TEXT("P_Braccio"), TEXT("P_BraccioS"), TEXT("P_Avambraccio"), TEXT("P_AvambraccioS") };
+		TEXT("PC_Braccio"), TEXT("PC_BraccioS"), TEXT("PC_Avambraccio"), TEXT("PC_AvambraccioS"), TEXT("P_Braccio"), TEXT("P_BraccioS"), TEXT("P_Avambraccio"), TEXT("P_AvambraccioS"),
+		TEXT("IF_Busto"), TEXT("IF_Testa"), TEXT("IF_Braccio"), TEXT("IF_BraccioS"), TEXT("IF_Avambraccio"), TEXT("IF_AvambraccioS"), TEXT("IF_Coscia"), TEXT("IF_CosciaS"), TEXT("IF_Stinco"), TEXT("IF_StincoS"), TEXT("I_CappottoS"), TEXT("I_CappottoD"),
+		TEXT("SF_Corpo"), TEXT("SF_AliS"), TEXT("SF_AliD"), TEXT("SF_BracciaS"), TEXT("SF_BracciaD"), TEXT("WF_Corpo"), TEXT("WF_Testa"), TEXT("WF_Addome"), TEXT("W_Zampa"), TEXT("W_Falci") };
 }
 
 void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float Walk, float ArmL, float ArmR, float Lean, bool bTool)
@@ -1463,6 +1467,18 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		// (Claude di Manu) si butta in avanti quando va, ondeggia quando sta; chi scappa batte le ali forte
 		const float Go = C.bAlive ? FMath::Clamp(C.Speed / 350.f, 0.f, 1.f) : 0.f;
 		const FTransform Core = FTransform(FRotator(-15.f * Go + Lean * 0.4f, FMath::Sin(Ph * 0.6f) * 9.f * (1.f - Go), FMath::Sin(Ph * 1.1f) * 4.f), FVector(0.f, 0.f, 113.3f + FMath::Sin(Ph * 1.7f) * 2.5f), FVector(K)) * Root;
+		if (Id[SF_Corpo] >= 0)
+		{
+			// la statua viva: chi abita qui, un po' piu' piccola dei soldati. Chi ripara muove le mani
+			const float Fl = C.bAlive ? FMath::Sin(Ph * 2.1f + C.Anim * 0.5f) * (6.f + Go * 15.f) : -30.f;
+			B->Put(Id[SF_Corpo], Core, L);
+			for (int32 s = -1; s <= 1; s += 2)
+			{
+				B->Put(s > 0 ? Id[SF_AliD] : Id[SF_AliS], FTransform(FRotator(Fl * 0.2f, 0.f, s * Fl).Quaternion(), FVector(-12.f, s * 7.f, 26.f)) * Core, L);
+				if (Has(s > 0 ? PArmR : PArmL)) { B->Put(s > 0 ? Id[SF_BrD] : Id[SF_BrS], FTransform(FRotator(bTool ? FMath::Sin(C.Tool + s) * 20.f : FMath::Sin(Ph * 0.8f + s) * 4.f, 0.f, 0.f), FVector(-2.f, s * 20.f, 34.f)) * Core, L); }
+			}
+			return;
+		}
 		for (int32 k = 0; k < (bBuild ? 3 : 2); ++k)
 		{
 			const float Spin = Ph * (0.5f + 0.2f * k) * (k == 1 ? -1.f : 1.f);
@@ -1483,9 +1499,10 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 		const float Amp = FMath::Clamp(C.Speed / 200.f, 0.f, 1.f);
 		const float Look = C.bAlive ? FMath::Sin(Ph * 0.7f + I) * FMath::Square(FMath::Sin(Ph * 0.31f + I * 2.f)) * 34.f * (1.f - Amp) : 0.f, Brt = C.bAlive ? FMath::Sin(Ph * 1.9f) : 0.f;
 		const FTransform Cc = FTransform(FRotator(FMath::Sin(C.Anim * 2.f) * 1.6f * Amp, FMath::Sin(C.Anim) * 3.f * Amp, FMath::Sin(C.Anim) * 2.4f * Amp), FVector(0.f, 0.f, 78.f + FMath::Abs(FMath::Sin(C.Anim)) * 3.f * Amp + Brt * 0.8f)) * Root;
-		B->Put(bBuild ? Id[VO_Corpo] : Id[VC_Corpo], Cc, L);
-		if (Has(PHead)) { B->Put(bBuild ? Id[VO_Testa] : Id[VC_Testa], FTransform(FRotator(-6.f + Brt * 2.f, Look, 0.f), FVector(22.f, 0.f, 2.f)) * Cc, L); }
-		B->Put(bBuild ? Id[V_Addome] : Id[VC_Addome], FTransform(FRotator(Brt * 4.f, 0.f, 0.f), FVector(-28.f, 0.f, 2.f), FVector(1.f + Brt * 0.02f)) * Cc, L);
+		const bool bNew = Id[WF_Corpo] >= 0;
+		B->Put(bNew ? Id[WF_Corpo] : bBuild ? Id[VO_Corpo] : Id[VC_Corpo], Cc, L);
+		if (Has(PHead)) { B->Put(bNew ? Id[WF_Testa] : bBuild ? Id[VO_Testa] : Id[VC_Testa], FTransform(FRotator(-6.f + Brt * 2.f, Look, 0.f), bNew ? FVector(44.f, 0.f, 62.f) : FVector(22.f, 0.f, 2.f)) * Cc, L); }
+		B->Put(bNew ? Id[WF_Addome] : bBuild ? Id[V_Addome] : Id[VC_Addome], FTransform(FRotator(Brt * 4.f, 0.f, 0.f), FVector(bNew ? -26.f : -28.f, 0.f, 2.f), FVector(1.f + Brt * 0.02f)) * Cc, L);
 		static const float A[3] = { 50.f, 92.f, 138.f };
 		for (int32 s = -1; s <= 1; s += 2)
 		{
@@ -1496,10 +1513,16 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 				const EyeMotion::FStep Foot = EyeMotion::Step(P);
 				const float Sw = Foot.Reach * 14.f * Amp, Up = Foot.Lift * 17.f * Amp;
 				const float Ar = FMath::DegreesToRadians(A[k]);
-				B->Put(Id[V_Zampa], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * Cc, L);
+				B->Put(Id[bNew ? W_Zampa : V_Zampa], FTransform(FRotator(Up, s * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * s, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * Cc, L);
 			}
 		}
 		const float Hit = bTool ? FMath::Sin(C.Tool) * 30.f : 0.f;
+		if (bNew)
+		{
+			// le falci stanno raccolte; chi ripara le batte
+			if (Has(PArmR) && Has(PArmL)) { B->Put(Id[W_Falci], FTransform(FRotator(Hit * 0.7f + Brt * 2.f - (C.bAlive ? 0.f : 30.f), 0.f, 0.f)) * Cc, L); }
+			return;
+		}
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			// (Claude di Simo) le mani si sfregano una con l'altra quando sta fermo; una si alza per salutare
@@ -1511,7 +1534,9 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 	}
 	// gli umani: il busto ondeggia col passo, le braccia piegano il gomito
 	int32 Busto, Testa, Arms;
-	if (C.Side == 0) { Busto = bBuild ? RO_Busto : RC_Busto; Testa = bBuild ? RO_Testa : RC_Testa; Arms = bBuild ? RO_Br : RC_Br; }
+	const bool bCoat = C.Side == 0 && Id[IF_Busto] >= 0;   // i Seguaci: gli uomini di metallo e carne col giaccone
+	if (bCoat) { Busto = IF_Busto; Testa = IF_Testa; Arms = IF_Br; }
+	else if (C.Side == 0) { Busto = bBuild ? RO_Busto : RC_Busto; Testa = bBuild ? RO_Testa : RC_Testa; Arms = bBuild ? RO_Br : RC_Br; }
 	else if (bBuild) { Busto = PO_Busto; Testa = PO_Testa; Arms = PC_Br; }
 	else
 	{
@@ -1536,9 +1561,16 @@ void AEyeCitizens::BodyCit(int32 I, const FCit& C, const FTransform& Root, float
 	St.Limp = C.bAlive ? 0.f : 1.f;
 	EyeBody::FPose P;
 	EyeBody::Stand(Root, St, 1.f, P);
-	EyeBody::Legs(B, Has(PLegR) ? Id[P_Coscia] : -1, Has(PLegL) ? Id[P_CosciaS] : -1, Has(PLegR) ? Id[P_Stinco] : -1, Has(PLegL) ? Id[P_StincoS] : -1, P, L);
+	const int32 Lg = bCoat ? IF_Coscia : P_Coscia;   // Coscia, CosciaS, Stinco, StincoS in fila
+	EyeBody::Legs(B, Has(PLegR) ? Id[Lg] : -1, Has(PLegL) ? Id[Lg + 1] : -1, Has(PLegR) ? Id[Lg + 2] : -1, Has(PLegL) ? Id[Lg + 3] : -1, P, L);
 	const FTransform& Ch = P.Chest;
 	B->Put(Id[Busto], Ch, L);
+	for (int32 s = 0; s < 2 && bCoat; ++s)
+	{
+		const float Thigh = FRotator::NormalizeAxis(P.Leg[s][0].GetRelativeTransform(Ch).Rotator().Pitch);
+		const FQuat Q = FRotator(FMath::Clamp(Thigh * (Thigh > 0.f ? 0.62f : 0.8f), -50.f, 60.f), 0.f, 0.f).Quaternion();
+		B->Put(Id[I_FaldaS + s], FTransform(Q, FVector(0.f, 0.f, 9.f) - Q.RotateVector(FVector(0.f, 0.f, 9.f))) * Ch, L);
+	}
 	if (Has(PHead))
 	{
 		// si guarda intorno; se gli passi vicino ti segue con gli occhi; chi scappa ogni tanto si volta

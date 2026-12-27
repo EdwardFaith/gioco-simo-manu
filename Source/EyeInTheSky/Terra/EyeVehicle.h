@@ -191,6 +191,9 @@ public:
 	/** (Claude di Simo) il primo veicolo colpito da un raggio (i proiettili non lo attraversano piu'). */
 	static AEyeVehicle* RayHit(const UObject* Ctx, const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist, const AActor* Ignore);
 	bool IsWrecked() const { return bWrecked; }
+	/** (Claude di Simo) CHIAMATO da un giocatore con la ruota (Terra/EyeVehicleCall.cpp, solo chi ospita). Torna un EyeCall::ECode. */
+	static uint8 CallFor(AEyeSurvivor* P, int32 Ride, float& OutMeters);
+	bool IsArriving() const { return (Arrive != 0 || ArriveT >= 0.f) && !ArriveDone; }
 	/** Vero mentre il veicolo passa a chi guida la sua parte del danno (non va rimandata al veicolo). */
 	static bool IsPassingDamage() { return bPassing; }
 	/** Chi sta in piedi in Feet (largo Radius) e compenetra un veicolo viene spinto fuori. Vero se spinto. */
@@ -216,6 +219,15 @@ private:
 	void Wreck();
 	static bool bPassing;
 
+	/** L'arrivo: la fazione + 1 mentre arriva, poi 0. */
+	bool TickArrive(float Dt);
+	UPROPERTY(Replicated) uint8 Arrive = 0;
+	uint8 ArriveWas = 0;
+	bool ArriveDone = false;
+	float ArriveT = -1.f;
+	TArray<FVector> ArriveScale;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> ArriveEgg;
+	UPROPERTY() TObjectPtr<USceneComponent> ArriveRig;
 	UPROPERTY(Replicated) EEyeVehicleKind Kind = EEyeVehicleKind::Jeep;
 	/** (Claude di Manu) il Gundam: di quale fazione (0..2), le gambe che camminano, il braccio col cannone. */
 	UPROPERTY(Replicated) uint8 MechFaction = 0;

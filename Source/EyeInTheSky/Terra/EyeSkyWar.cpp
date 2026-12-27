@@ -104,52 +104,19 @@ UStaticMeshComponent* AEyeSkyWar::Cyl(USceneComponent* Parent, const FVector& Lo
 	return Box(Parent, Loc, FVector(Dia, Dia, Len), Color, Emissive, R, TEXT("Cylinder"), Metal);
 }
 
-USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, int32 Variant)
+USceneComponent* AEyeSkyWar::MakeFighter(int32 Side, EyeRobot::FSet& Craft)
 {
 	USceneComponent* R = NewObject<USceneComponent>(this);
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
-	// (Claude di Simo) LA FORMA PER I COLPI: segue i modelli di Blender (Terra/EyeSkyCraft), che si vedono al suo posto
+	// (Claude di Simo) i veicoli nuovi: prima i modelli, poi la forma per i colpi (nascosta) presa dai modelli stessi
 	const FLinearColor C = HullOf(Side);
-	const FLinearColor Glow = ShotOf(Side);
-	auto Ball = [&](const FVector& L, const FVector& S, const FRotator& Rt = FRotator::ZeroRotator) { Box(R, L, S, C, 0.f, Rt, TEXT("Sphere")); };
-	if (Side == 1)
-	{
-		Ball(FVector(300, 0, 0), FVector(4000, 900, 700));
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Ball(FVector(-300, s * 460.f, 0), FVector(2200, 420, 420));
-			Box(R, FVector(-900, s * 1500.f, 300), FVector(1300, 2100, 260), C, 0.f, FRotator(0, s * 14.f, s * -8.f));     // l'ala di luce
-			Box(R, FVector(-1360, s * 460.f, 500), FVector(420, 90, 800), C, 0.f, FRotator(0, 0, s * 33.f));
-			Box(R, FVector(-1320, s * 420.f, -480), FVector(380, 90, 720), C, 0.f, FRotator(0, 0, s * -30.f));
-		}
-		for (int32 k = 0; k < 20; ++k)                                                                                     // i due anelli
-		{
-			const float A = 2.f * PI * k / 20.f;
-			Box(R, FVector(-80, FMath::Cos(A) * 1180.f, FMath::Sin(A) * 1180.f), FVector(220, 400, 160), Glow, 1.f, FRotator(0, 0, 90.f - FMath::RadiansToDegrees(A)));
-			Box(R, FVector(-280, FMath::Cos(A) * 900.f, FMath::Sin(A) * 900.f), FVector(180, 310, 130), Glow, 1.f, FRotator(0, 0, 90.f - FMath::RadiansToDegrees(A)));
-		}
-	}
-	else
-	{
-		Ball(FVector(Side ? -300 : -80, 0, Side ? 130 : 50), FVector(Side ? 3500 : 4000, 1050, 1080));
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Cyl(R, FVector(-760, s * 840.f, -80), 1200.f, 540.f, C);                                                       // il motore
-			if (Side)
-			{
-				Ball(FVector(1080, s * 320.f, 110), FVector(720, 560, 740));                                               // gli occhi
-				Box(R, FVector(-560, s * 1600.f, 850), FVector(1300, 2400, 160), C, 0.f, FRotator(0, s * 20.f, s * -18.f));     // l'ala di libellula
-				Box(R, FVector(-950, s * 1500.f, -220), FVector(560, 1100, 220), C, 0.f, FRotator(0, s * 18.f, s * 6.f));
-			}
-			else
-			{
-				Box(R, FVector(-560, s * 1450.f, 60), FVector(900, 2300, 170), C, 0.f, FRotator(0, s * 26.f, s * (Variant ? 2.f : 0.f)));   // l'ala a freccia
-			}
-		}
-		if (!Side) { Box(R, FVector(-1400, 0, 960), FVector(560, 110, 800), C, 0.f, FRotator(24, 0, 0)); Ball(FVector(1600, 0, 0), FVector(620, 640, 640)); }
-	}
+	const bool bOk = EyeSkyCraft::Fighter(this, nullptr, Side, 4.f, Craft);
+	if (bOk) { EyeSkyCraft::Hull(Craft, [&](const FVector& At, const FVector& Sz, const FRotator& Rt, bool bRound) { Box(R, At, Sz, C, 0.f, Rt, bRound ? TEXT("Sphere") : TEXT("Cube")); }); }
+	else { Box(R, FVector::ZeroVector, FVector(3600, 1000, 1000), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere")); }
+	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(R, 60.f, false)) { BM->Brighten(2.4f, 0.16f, 0.15f); }
+	if (bOk) { EyeSkyCraft::Attach(Craft, R); EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(R)); }
 	return R;
 }
 
@@ -245,26 +212,14 @@ USceneComponent* AEyeSkyWar::MakeLander(FEyeLander& Ld)
 	R->SetupAttachment(RootComponent);
 	R->SetAbsolute(true, true, true);
 	R->RegisterComponent();
-	// (Claude di Simo) LA FORMA PER I COLPI: 110 m di scafo coi quattro reattori, come i modelli (Terra/EyeSkyCraft)
+	// (Claude di Simo) la fortezza volante della fazione; la forma per i colpi viene dai modelli (Terra/EyeSkyCraft)
 	const FLinearColor C = HullOf(Ld.Side);
 	const FLinearColor Glow = ShotOf(Ld.Side);
-	Box(R, FVector(-200, 0, 0), FVector(11000, 4500, 2700), C, 0.f, FRotator::ZeroRotator, Ld.Side ? TEXT("Sphere") : TEXT("Cube"));
-	Box(R, FVector(-300, 0, 0), FVector(8000, 4000, 2300), C);
-	Box(R, FVector(5400, 0, 0), FVector(2600, 2500, 1900), C, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-	Box(R, FVector(0, 0, -1450), FVector(5900, 2900, 300), C);                                                                    // la stiva
-	if (Ld.Side != 2) { Box(R, FVector(Ld.Side ? -1500 : -2600, 0, 1800), FVector(Ld.Side ? 5600 : 2800, 1750, 1400), C); }      // il ponte, la navata
-	for (int32 s = -1; s <= 1; s += 2)
-	{
-		for (int32 k = -1; k <= 1; k += 2)
-		{
-			const FVector P(k * 3600.f, s * 3900.f, 0.f);
-			Box(R, P + FVector(0, -s * 900.f, 100.f), FVector(1000, 1600, 560), C);
-			Box(R, P, FVector(1650, 1650, 2700), C, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		}
-		if (Ld.Side == 1) { Box(R, FVector(-1300, s * 4000.f, 1500), FVector(1500, 4200, 260), C, 0.f, FRotator(0, s * 12.f, s * -9.f)); }   // l'ala di luce
-	}
-	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(R, 200.f, false)) { BM->Brighten(2.6f, 0.16f, 0.15f); }   // (Edward) TUTTO A BLOCCHI (il fascio di luce qui sotto resta luce)
-	if (EyeSkyCraft::Lander(this, R, Ld.Side, Ld.Craft)) { EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(R)); }
+	const bool bOk = EyeSkyCraft::Lander(this, nullptr, Ld.Side, Ld.Craft);
+	if (bOk) { EyeSkyCraft::Hull(Ld.Craft, [&](const FVector& At, const FVector& Sz, const FRotator& Rt, bool bRound) { Box(R, At, Sz, C, 0.f, Rt, bRound ? TEXT("Sphere") : TEXT("Cube")); }); }
+	else { Box(R, FVector::ZeroVector, FVector(10000, 4000, 2600), C); }
+	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(R, 200.f, false)) { BM->Brighten(2.6f, 0.16f, 0.15f); }
+	if (bOk) { EyeSkyCraft::Attach(Ld.Craft, R); EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(R)); }
 	// il fascio di luce della stiva: si accende quando sbarcano
 	Ld.Beam = NewObject<USceneComponent>(this);
 	Ld.Beam->SetupAttachment(R);
@@ -579,10 +534,8 @@ void AEyeSkyWar::NewCraft(FEyeFighter& F, int32 Idx)
 		Spares.RemoveAtSwap(k);
 		return;
 	}
-	F.Root = MakeFighter(F.Side, (Idx / 3) % 2);
-	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(F.Root, 60.f, false)) { BM->Brighten(2.4f, 0.16f, 0.15f); }   // (Edward) TUTTO A BLOCCHI
 	F.Craft = EyeRobot::FSet();
-	if (EyeSkyCraft::Fighter(this, F.Root, F.Side, 4.f, F.Craft)) { EyeSkyCraft::HideBlocks(EyeBlocks::MeshOf(F.Root)); }   // (Claude di Simo) si vede il modello
+	F.Root = MakeFighter(F.Side, F.Craft);
 }
 
 void AEyeSkyWar::BeginPlay()
@@ -1064,6 +1017,7 @@ void AEyeSkyWar::UpdateCargo(float Dt)
 		{
 			AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), C.Sent == 4 ? EEyeVehicleKind::Jeep : EEyeVehicleKind::Tank,At,(Goal-At).Rotation().Yaw);
 			if (!V) { Retry(); continue; }
+			V->SetFactionLook(C.Side);   // il veicolo della fazione che lo sbarca
 			if (C.Sent == 5) { V->MakeArmy(EyeTeam::FactionFirst+C.Side,true,Goal,ShotOf(C.Side)); }
 		}
 		else
@@ -1204,17 +1158,6 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 			if (S) { S->Play(TEXT("impact_dirt"), Gd, 0.9f, 0.6f, 4000.f); }
 			AEyeSurvivor::Shake(this, Gd, 0.12f, 1500.f);
 			L.Jumpers.RemoveAt(k);
-		}
-		// i reattori si orientano: spingono indietro quando corre, davanti quando frena, verso terra quando sta ferma
-		{
-			const float A = FMath::Clamp(L.T / (L.State == 1 ? DescendTime : AscendTime), 0.f, 1.f);
-			const float Want = L.State == 1 ? (A < 0.3f ? -72.f : FMath::Lerp(38.f, 0.f, FMath::SmoothStep(0.3f, 0.95f, A))) : (L.State == 3 ? -74.f * FMath::SmoothStep(0.05f, 0.5f, A) : 4.f * FMath::Sin(L.T * 0.8f));
-			L.Vector = FMath::FInterpTo(L.Vector, Want, Dt, 1.6f);
-			for (EyeRobot::FPart& P : L.Craft.Parts)
-			{
-				if (!P.C || P.bGone || P.Anim != EyeRobot::EAnim::None || FMath::Abs(P.Loc.Y) < 3000.f) { continue; }
-				P.C->SetRelativeRotation(FRotator(L.Vector + 1.2f * FMath::Sin(Time * 23.f + P.Loc.X), 0.f, 0.f));
-			}
 		}
 		// ripartendo vira verso la rotta d'uscita
 		if (L.State == 3) { L.Yaw = FMath::FixedTurn(L.Yaw, 33.7f, Dt * 9.f); }

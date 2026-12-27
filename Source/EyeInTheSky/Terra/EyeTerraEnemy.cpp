@@ -1,7 +1,10 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeClassWork.h"
 #include "Terra/EyeMates.h"
 #include "Core/EyeCarve.h"
 #include "Terra/EyeImpact.h"
+#include "Terra/EyeFactionShot.h"
+#include "Terra/EyeShotFx.h"
 #include "Core/EyePose.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeRoadRules.h"
@@ -432,6 +435,8 @@ void AEyeTerraEnemy::MakeSoldier(int32 InFaction, bool bFriendly)
 	// (Edward) GUERRA CONDIVISA: un soldato combatte chi non e' della sua fazione, giocatore per giocatore
 	// (IsHostileTo); bFriendly (riferito a chi ospita) non serve piu' a decidere
 	(void)bFriendly;
+	static const bool bOldBody = FParse::Param(FCommandLine::Get(), TEXT("EyeCorpiVecchi"));
+	if (ClassKind == 0 && HasAuthority() && !bOldBody) { ClassKind = (uint8)(1 + GetUniqueID() % 3); }   // (Claude di Simo) i soldati usano le nove classi
 	bHostileToPlayer = true;
 	bRogue = false;
 	bArmed = true;
@@ -597,6 +602,8 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	{
 		return 0.f;
 	}
+	if (EyeImpact::Now().Hit == EyeImpact::Mend) { return 0.f; }
+	if (AEyeSurvivor* Hunter = Cast<AEyeSurvivor>(DamageCauser)) { Damage *= FEyeClassWork::Hit(Hunter, this, Damage); }   // (Claude di Simo) i segnati e le doti delle classi
 	// in rete: chi entra spedisce il colpo a chi ospita; chi ospita lo applica e lo fa ripetere a tutti
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
 	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeHit(this, Damage, Event, DamageCauser)); }
@@ -1286,6 +1293,70 @@ bool AEyeTerraEnemy::CanSee(AActor* At) const
 	return W->LineOfSight(GetHeadLocation(), EyeOf(At));
 }
 
+/** (Claude di Simo) LE DOTI DEI SOLDATI: una per classe, piu' deboli di quelle dei giocatori. Usano solo cose che viaggiano gia' in rete. */
+void AEyeTerraEnemy::ClassSkill(float Dt, AActor* T, bool bSee, float Dist)
+{
+	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
+	const int32 F = GetSoldierFaction();
+	if (!D || !T || F < 0 || F > 2 || !HasAuthority()) { return; }
+	SkillWait -= Dt;
+	if (SkillWait > 0.f || !bSee) { return; }
+	const FVector Me = GetCenter(), To = EyeOf(T), Dir = (To - Me).GetSafeNormal(), Muz = Me + FVector(0.f, 0.f, 45.f) + Dir * 90.f;
+	SkillWait = FMath::FRandRange(13.f, 21.f);
+	switch (F * 3 + FMath::Clamp((int32)ClassKind, 1, 3) - 1)
+	{
+	case 0:   // Il Fonditore: tre colate che scoppiano
+		if (Dist > 2200.f) { SkillWait = 2.f; return; }
+		for (int32 i = -1; i <= 1; ++i) { D->FireBullet(Muz, (Dir.RotateAngleAxis(i * 6.f, FVector::UpVector) + FVector(0.f, 0.f, 0.06f)) * 3800.f, 12.f, this, FLinearColor(1.f, 0.4f, 0.05f), 160.f); }
+		break;
+	case 1:   // L'Artigliere: un missile
+		if (Dist < 900.f) { SkillWait = 2.f; return; }
+		D->FireBullet(Muz, Dir * 4200.f, 22.f, this, FLinearColor(1.f, 0.25f, 0.08f), 300.f);
+		break;
+	case 2:   // Il Falconiere: un colpo preciso da lontano
+		D->FireBullet(Muz, ((To + T->GetVelocity() * FMath::Min(0.6f, Dist / 14500.f)) - Muz).GetSafeNormal() * 14500.f, 30.f, this, FLinearColor(1.f, 0.7f, 0.3f));
+		break;
+	case 3:   // Il Giudice: la lancia di luce
+		D->FireRite(Muz, To - FVector(0.f, 0.f, 40.f), 1, 38.f, this, 0.3f, -1);
+		break;
+	case 4:   // L'Arcangelo: un balzo con le ali e tre raggi dall'alto
+		Vel = Dir.GetSafeNormal2D() * 500.f + FVector(0.f, 0.f, 760.f);
+		for (int32 i = 0; i < 3; ++i) { D->FireRite(Muz + FVector(0.f, 0.f, 60.f), To, 1, 14.f, this, 2.5f, -1); }
+		break;
+	case 5:   // Il Cantore: guarisce chi gli sta intorno
+	{
+		int32 Healed = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+		{
+			if (It->bDead || It->Team != Team || FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) > 1100.f * 1100.f || It->Health >= It->FullHealth) { continue; }
+			It->Health = FMath::Min(It->FullHealth, It->Health + 35.f); ++Healed;
+		}
+		if (Healed == 0) { SkillWait = 4.f; }
+		return;
+	}
+	case 6:   // La Regina: una covata, se intorno non ce n'e' gia' tanti
+	{
+		int32 Near = 0;
+		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { Near += !It->bDead && It->Team == Team && FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) < 4000.f * 4000.f ? 1 : 0; }
+		SkillWait = FMath::FRandRange(38.f, 55.f);
+		if (Near < 8) { D->SpawnSquad(2, GetActorLocation() + Dir.GetSafeNormal2D() * 200.f, T->GetActorLocation(), IsAlly() || !bHostileToPlayer, 2); }
+		return;
+	}
+	case 7:   // La Vedova: il salto addosso
+		if (Dist < 400.f || Dist > 2000.f) { SkillWait = 2.f; return; }
+		Vel = Dir.GetSafeNormal2D() * FMath::Clamp(Dist * 1.05f, 500.f, 1500.f) + FVector(0.f, 0.f, 520.f);
+		AttackTimer = 0.f;
+		break;
+	default:   // Il Parassita: una pozza d'acido sotto il nemico, e si nutre
+		if (Dist > 2600.f) { SkillWait = 2.f; return; }
+		D->FireRite(GetHeadLocation() + Dir * 45.f, To - FVector(0.f, 0.f, 90.f), 2, 24.f, this, 1.f, -1);
+		Health = FMath::Min(FullHealth, Health + 25.f);
+		break;
+	}
+	RifleKick = 1.f; ++ShotsFired;
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(F == 0 ? FName(TEXT("weapon_switch")) : EyeImpact::SoldierShot(F, 0), Me, 1.f, 0.75f, 12000.f); }
+}
+
 void AEyeTerraEnemy::FireBurstShot(AActor* At)
 {
 	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
@@ -1293,16 +1364,32 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	{
 		return;
 	}
-	const FVector Muzzle = Parts[Weapon].Pivot->GetComponentTransform().TransformPosition(FVector(52, 0, 2));
+	const int32 Rite = RiteSide();
+	const bool bRite = Rite == 1 || Rite == 2;
+	const FVector Aim2 = (EyeOf(At) - GetHeadLocation()).GetSafeNormal();
+	// (Claude di Simo) la luce parte dalle mani, l'acido dalla bocca
+	const FVector Muzzle = Rite == 2 ? GetHeadLocation() + Aim2 * 45.f - FVector(0, 0, 12.f)
+		: (Rite == 1 ? GetHeadLocation() + Aim2 * 55.f + FVector(-Aim2.Y, Aim2.X, 0.f) * ((ShotsFired & 1) ? 24.f : -24.f) - FVector(0, 0, 35.f)
+		: Parts[Weapon].Pivot->GetComponentTransform().TransformPosition(FVector(52, 0, 2)));
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
-	if (!World || !World->LineOfSight(Muzzle, EyeOf(At))) { return; }
+	const bool bClear = World && World->LineOfSight(Muzzle, EyeOf(At));
+	if (!World || (!bClear && Rite != 1)) { return; }   // i Fedeli tirano anche attraverso il muro
 	RifleKick = 1.f;
 	++ShotsFired;
-	const FVector AimAt = EyeOf(At) - FVector(0, 0, 40) + At->GetVelocity() * (bMarksman ? FMath::Min(0.65f,float(FVector::Dist(Muzzle, EyeOf(At)) / 14500.f)) : 0.12f);
+	const FVector AimAt = (bClear ? EyeOf(At) : LastSeen + FVector(0, 0, 120)) - FVector(0, 0, 40) + (bClear ? At->GetVelocity() : FVector::ZeroVector) * (bMarksman ? FMath::Min(0.65f,float(FVector::Dist(Muzzle, EyeOf(At)) / 14500.f)) : 0.12f);
 	const float Dist = FVector::Dist(Muzzle, AimAt);
 	const FVector Dir = FMath::VRandCone((AimAt - Muzzle).GetSafeNormal(), FMath::DegreesToRadians(bMarksman ? 0.25f : (MateSlot >= 0 ? 0.8f : 1.8f + Dist / 2500.f)));
 	const float Dmg = (Kind == EEyeEnemyKind::Raider) ? 16.f : (Team == EyeTeam::Allies ? 22.f : (Kind == EEyeEnemyKind::Civilian ? 12.f : 14.f));
 	// i soldati delle fazioni: ognuno con la tecnologia sua
+	if (bRite)
+	{
+		const float Base = Rite == 1 ? 17.f : 20.f;
+		const float Hurt = MateSlot >= 0 ? (bMarksman ? 60.f : 24.f) * MatePower : (bMarksman ? 42.f : Base);
+		D->FireRite(Muzzle, AimAt, Rite, Hurt, this, bMarksman ? 0.25f : (MateSlot >= 0 ? 0.8f : 1.8f + Dist / 2500.f), -1);
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { EyeShotFx::Muzzle(FX, Rite == 1 ? EyeShotFx::Halo : EyeShotFx::Acid, Muzzle, Dir, EyeFactionShot::Color(Rite), 0.3f, 1); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::SoldierShot(Rite, 0), Muzzle, 0.9f, FMath::FRandRange(0.94f, 1.06f), 15000.f); }
+		return;
+	}
 	if (MateSlot >= 0)
 	{
 		// (Claude di Simo) i compagni: il colore della loro gente, e colpi piu' forti a ogni grado
@@ -1578,25 +1665,52 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 		// i difensori non escono dal recinto
 		if (bHomeSet && Team != EyeTeam::Allies && FVector::Dist2D(Me + WishDir * 200.f, Home) > HomeRadius + 600.f) { WishDir = (Home - Me).GetSafeNormal2D(); }
 		ScopeTime = bSee && T && Vel.Size2D() < 90.f ? ScopeTime + Dt : 0.f;
-		if (!bSee || DownTime > 0.f) { BurstLeft = 0; }
-		if ((!bMarksman || ScopeTime >= 0.9f) && bSee && T && DownTime <= 0.f && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
+		// (Claude di Simo) i Fedeli sentono chi si e' appena nascosto e bucano il muro; gli Fnord sputano di rado, e da vicino usano le falci
+		const int32 Rite = RiteSide();
+		const bool bFeel = !bSee && Rite == 1 && T && UnseenTime < 3.f && DistLast < 4500.f;
+		if ((!bSee && !bFeel) || DownTime > 0.f) { BurstLeft = 0; }
+		if (Rite == 2 && T && DownTime <= 0.f)
+		{
+			AttackTimer -= Dt;
+			const FVector Gap = T->GetActorLocation() - Me;
+			if (Gap.Size2D() < 260.f && FMath::Abs(Gap.Z) < 260.f)
+			{
+				BurstLeft = 0; FireTimer = FMath::Max(FireTimer, 1.2f);
+				if (AttackTimer <= 0.f)
+				{
+					AttackTimer = FMath::FRandRange(0.85f, 1.25f);
+					RifleKick = 1.f; ++ShotsFired;
+					FPointDamageEvent Ev;
+					Ev.Damage = MateSlot >= 0 ? 55.f * MatePower : 24.f;
+					Ev.ShotDirection = Gap.GetSafeNormal();
+					Ev.HitInfo.ImpactPoint = T->GetActorLocation() + FVector(0, 0, 100.f) - Ev.ShotDirection * 25.f;
+					EyeImpact::FScope Blow(EyeImpact::Claw, 0.8f, Ev.ShotDirection);
+					T->TakeDamage(Ev.Damage, Ev, nullptr, this);
+					if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetCenter(), 1.f, FMath::FRandRange(0.8f, 0.95f), 3000.f); S->Play(TEXT("hit_carne"), Ev.HitInfo.ImpactPoint, 0.8f, 1.f, 3000.f); }
+				}
+			}
+		}
+		if ((!bMarksman || ScopeTime >= 0.9f) && (bSee || bFeel) && T && DownTime <= 0.f && Weapon != INDEX_NONE && !Parts[Weapon].bDetached)
 		{
 			FireTimer -= Dt;
 			if (FireTimer <= 0.f)
 			{
 				FireTimer = FMath::FRandRange(1.6f, 3.0f) * (Kind == EEyeEnemyKind::Civilian ? 1.4f : 1.f);
 				BurstLeft = (Kind == EEyeEnemyKind::Civilian) ? FMath::RandRange(1, 2) : FMath::RandRange(3, 5);
+				if (Rite == 1) { FireTimer = FMath::FRandRange(1.2f, 2.1f); BurstLeft = FMath::RandRange(2, 3); if (bFeel) { FireTimer *= 1.4f; } }
+				if (Rite == 2) { BurstLeft = 1; FireTimer = FMath::FRandRange(2.2f, 3.6f); }
 				if (bMarksman) { FireTimer = 3.6f; BurstLeft = 1; }
 				BurstTimer = 0.f;
 			}
 		}
-		if (!bSee) { BurstLeft=0; }
+		if (!bSee && !bFeel) { BurstLeft=0; }
+		if (ClassKind > 0 && DownTime <= 0.f) { ClassSkill(Dt, T, bSee, DistLast); }
 		if (BurstLeft > 0 && T)
 		{
 			BurstTimer -= Dt;
 			if (BurstTimer <= 0.f)
 			{
-				BurstTimer = (Kind == EEyeEnemyKind::Civilian) ? 0.3f : 0.11f;
+				BurstTimer = (Kind == EEyeEnemyKind::Civilian) ? 0.3f : (Rite == 1 ? 0.26f : 0.11f);
 				--BurstLeft;
 				FireBurstShot(T);
 			}
@@ -1710,6 +1824,15 @@ void AEyeTerraEnemy::ThinkSoldier(float Dt, const FVector& Me, AActor* T, bool b
 	{
 		WishDir = FVector::ZeroVector;
 		WishSpeed = 0.f;
+		return;
+	}
+	if (RiteSide() == 2 && T && !bHurt && (bSee || UnseenTime < 4.f) && DistLast < 4200.f)
+	{
+		// (Claude di Simo) GLI FNORD CARICANO: niente ripari, corrono addosso a zig zag e colpiscono con le falci
+		const float D2 = FVector::Dist2D(T->GetActorLocation(), Me);
+		WishDir = D2 > 900.f ? (Fwd + Side * 0.45f).GetSafeNormal() : Fwd;
+		WishSpeed = D2 > 165.f ? (D2 > 900.f ? 620.f : 700.f) : 0.f;
+		if (D2 < 260.f) { Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((T->GetActorLocation() - Me).Rotation().Yaw - Yaw), Dt, 9.f); }
 		return;
 	}
 	// (Claude di Manu) LA GRANATA: il bersaglio si e' nascosto da poco, a tiro di lancio, e nessun compagno e' li'
@@ -2452,7 +2575,7 @@ void AEyeTerraEnemy::PoseHands(float Dt, float Run, float Move)
 	const float WantTilt = AimBlend > 0.05f && HasAuthority() ? FMath::Clamp(float(To.Rotation().Pitch), -38.f, 48.f) : 0.f;
 	AimTilt = EyeMotion::Follow(AimTilt, WantTilt, 10.f, Dt);
 	// il caricatore: ogni tanti colpi, appena finisce la raffica
-	if (ShotsFired >= 13 && BurstLeft <= 0 && ReloadAnim <= 0.f && !bMarksman)
+	if (ShotsFired >= 13 && RiteSide() != 1 && RiteSide() != 2 && BurstLeft <= 0 && ReloadAnim <= 0.f && !bMarksman)
 	{
 		ShotsFired = 0;
 		ReloadAnim = 1.5f;
@@ -3617,6 +3740,7 @@ void AEyeTerraEnemy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	// questi servono prima che nasca il corpo (arrivano insieme all'attore)
 	DOREPLIFETIME(AEyeTerraEnemy, Kind);
 	DOREPLIFETIME(AEyeTerraEnemy, WildForm);
+	DOREPLIFETIME(AEyeTerraEnemy, ClassKind);
 	DOREPLIFETIME(AEyeTerraEnemy, Team);
 	DOREPLIFETIME(AEyeTerraEnemy, SoldierRole);
 	DOREPLIFETIME(AEyeTerraEnemy, bHostileToPlayer);
@@ -3956,6 +4080,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 		else if (N == TEXT("leg_l")) { LegIdx[0] = i; } else if (N == TEXT("leg_r")) { LegIdx[1] = i; }
 		else if (N == TEXT("shin_l")) { ShinIdx[0] = i; } else if (N == TEXT("shin_r")) { ShinIdx[1] = i; }
 	}
+	if (F < 3 && ClassKind > 0 && ApplyClassBody(F, ArmIdx, ForeIdx, LegIdx, ShinIdx)) { return; }   // (Claude di Simo) le nove classi
 	static const TCHAR* GunsN[3][2] = { { TEXT("AN_Fucile"), TEXT("AN_Mitra") }, { TEXT("AO_Fucile"), TEXT("AO_Mitra") }, { TEXT("AV_Fucile"), TEXT("AV_Mitra") } };
 	if (F == 1)
 	{
@@ -4075,6 +4200,141 @@ void AEyeTerraEnemy::ApplyModelBody()
 		}
 		if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AN_Cecchino") : GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
 	}
+}
+
+/** (Claude di Simo) IL SOLDATO COL CORPO DELLA SUA CLASSE: gli stessi pezzi del giocatore (Net/EyeAvatarClass.cpp) sulle giunture del nemico. */
+bool AEyeTerraEnemy::ApplyClassBody(int32 F, const int32 (&ArmIdx)[2], const int32 (&ForeIdx)[2], const int32 (&LegIdx)[2], const int32 (&ShinIdx)[2])
+{
+	static const TCHAR* const Pre[3][3] = { { TEXT("KF_"), TEXT("KA_"), TEXT("KN_") }, { TEXT("FG_"), TEXT("FA_"), TEXT("FC_") }, { TEXT("QR_"), TEXT("QV_"), TEXT("QP_") } };
+	const int32 Kd = FMath::Clamp((int32)ClassKind, 1, 3);
+	// i nomi restano in memoria: i gusci li ricordano fino al colpo
+	auto N = [&](const FString& Piece) -> const TCHAR*
+	{
+		static TMap<FString, TUniquePtr<FString>> Names;
+		const FString Full = FString(Pre[F][Kd - 1]) + Piece;
+		TUniquePtr<FString>& Q = Names.FindOrAdd(Full);
+		if (!Q) { Q = MakeUnique<FString>(Full); }
+		return **Q;
+	};
+	if (!EyeAssets::CloseBody(N(F == 0 ? TEXT("InteroBusto") : TEXT("Corpo")))) { return false; }
+	auto Idx = [&](int32 i) { return i != INDEX_NONE ? i : Torso; };
+	const FVector O = FVector::ZeroVector;
+	if (F == 0)
+	{
+		WholeOn(Torso, N(TEXT("InteroBusto")), N(TEXT("Busto")), { N(TEXT("GuscioPetto")), N(TEXT("GuscioSchiena")) }, O);
+		if (Head != INDEX_NONE) { WholeOn(Head, N(TEXT("InteroTesta")), N(TEXT("Testa")), { N(TEXT("GuscioTesta")) }, FVector(-1.3f, 0.f, -1.2f)); }
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float S = i == 0 ? -1.f : 1.f;
+			const FString L = i == 0 ? TEXT("S") : TEXT("");
+			auto Limb = [&](int32 P, const TCHAR* Bone, const FVector& At, const FRotator& R = FRotator::ZeroRotator) { WholeOn(P, N(FString(TEXT("Intero")) + Bone + L), N(FString(Bone) + L), { N(FString(TEXT("Guscio")) + Bone + L) }, At, R); };
+			Limb(ArmIdx[i], TEXT("Braccio"), FVector(-2.2f, -S * 1.7f, -3.9f), FRotator(0.f, 0.f, S * 7.f));
+			Limb(ForeIdx[i], TEXT("Avambraccio"), FVector(-2.2f, S * 1.7f, -1.6f));
+			Limb(LegIdx[i], TEXT("Coscia"), FVector(2.7f, S * 1.1f, 5.6f));
+			Limb(ShinIdx[i], TEXT("Stinco"), FVector(2.7f, S * 1.1f, 2.8f));
+		}
+		// le armi sono parte del braccio: il tamburo, una distesa e due ripiegate. Il fucile dei cubi resta nascosto
+		const FVector Drum(-2.2f, 1.7f, -16.6f);
+		const float R = Kd == 3 ? 3.9f : 5.2f;
+		const int32 Pick = SoldierRole % 3;
+		ModelOn(ForeIdx[1], N(TEXT("Tamburo")), Drum);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float G = 120.f * (i - Pick), Ga = FMath::DegreesToRadians(G);
+			const bool bOut = i == Pick;
+			ModelOn(ForeIdx[1], N(FString::Printf(TEXT("Arma%d"), i + 1)), Drum + FVector(FMath::Cos(Ga), FMath::Sin(Ga), 0.f) * R * (bOut ? 1.1f : 1.6f) + FVector(0.f, 0.f, -3.f),
+				(FRotator(0.f, G, 0.f).Quaternion() * FRotator(bOut ? 0.f : 118.f, 0.f, 0.f).Quaternion()).Rotator(), bOut ? 1.f : 0.62f);
+		}
+		return true;
+	}
+	if (F == 1)
+	{
+		const FVector Up(0.f, 0.f, Kd == 1 ? 14.f : (Kd == 2 ? 10.f : 0.f)), C = FVector(0.f, 0.f, 22.f) + Up;
+		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(FVector(-1.43f, 0.f, 74.3f) + Up); }
+		ModelOn(Torso, N(TEXT("Corpo")), C);
+		ShellOn(ModelOn(Torso, N(TEXT("GuscioPetto")), C), Torso);
+		ShellOn(ModelOn(Torso, N(TEXT("GuscioSchiena")), C), Torso);
+		if (Kd != 2) { ShellOn(ModelOn(Torso, N(TEXT("GuscioGonna")), C), Idx(LegIdx[0])); }
+		ModelOn(Head, TEXT("S_Testa"), O);
+		ShellOn(ModelOn(Head, N(TEXT("GuscioTesta")), O), Head);
+		if (Kd == 1) { if (UStaticMeshComponent* R = ModelOn(Torso, N(TEXT("Aureola")), C + FVector(-24.f, 0.f, 66.f))) { ModelRings.Add(R); } }
+		if (Kd == 3)
+		{
+			ShellOn(ModelOn(Torso, N(TEXT("Organo")), C), Torso, N(TEXT("OrganoRotto")));
+			static const FVector At[3] = { FVector(14.f, -58.f, 44.f), FVector(14.f, 60.f, 58.f), FVector(14.f, 52.f, -8.f) };
+			for (const FVector& P : At) { ModelOn(Torso, N(TEXT("Maschera")), C + P); }
+		}
+		if (Kd == 2)
+		{
+			for (int32 w = 0; w < 4; ++w)
+			{
+				const bool bLeft = w & 1, bLow = w >= 2;
+				const float S = bLeft ? -1.f : 1.f;
+				UStaticMeshComponent* W = ModelOn(Torso, N(FString(bLow ? TEXT("AlaBassa") : TEXT("Ala")) + (bLeft ? TEXT("S") : TEXT(""))), C + (bLow ? FVector(-15.f, S * 7.f, 14.f) : FVector(-13.f, S * 7.f, 38.f)));
+				if (W) { ModelWings.Add(W); }
+				if (!bLow) { ShellOn(W, Idx(LegIdx[bLeft ? 0 : 1]), N(bLeft ? TEXT("AlaOssaS") : TEXT("AlaOssa"))); }
+			}
+			for (int32 i = 0; i < 2; ++i)
+			{
+				const float S = i == 0 ? -1.f : 1.f;
+				const TCHAR* L = i == 0 ? TEXT("S") : TEXT("");
+				ModelOn(Torso, N(FString(TEXT("Gamba")) + L), C + FVector(-2.f, S * 7.f, -16.f));
+				ShellOn(ModelOn(Torso, N(FString(TEXT("GuscioGamba")) + L), C + FVector(-2.f, S * 7.f, -16.f)), Idx(LegIdx[i]));
+			}
+		}
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const float S = k == 0 ? 1.f : -1.f;
+			const int32 Arm = Idx(ArmIdx[k == 0 ? 1 : 0]);
+			UStaticMeshComponent* A = ModelOn(Torso, k == 0 ? TEXT("S_Braccio") : TEXT("S_BraccioS"), C + FVector(-2.42f, S * 22.33f, 42.7f));
+			ModelHaloArms.Add(A); ModelHaloArms.Add(nullptr);   // il posto delle mani basse resta vuoto
+			ShellOn(A, Arm, k == 0 ? TEXT("S_BraccioRotto") : TEXT("S_BraccioRottoS"));
+			auto Held = [&](const TCHAR* Piece, const FVector& At, const FRotator& R, bool bShell)
+			{
+				UStaticMeshComponent* H = ModelOn(Torso, N(Piece), At, R);
+				if (!H || !A) { return; }
+				H->AttachToComponent(A, FAttachmentTransformRules::KeepRelativeTransform);
+				if (bShell) { ShellOn(H, Arm); }
+			};
+			Held(k == 0 ? TEXT("GuscioSpalla") : TEXT("GuscioSpallaS"), O, FRotator::ZeroRotator, true);
+			const FVector Palm(26.f, S * 51.f, -4.f);
+			if (Kd == 1) { Held(k == 0 ? TEXT("Lancia") : TEXT("Bilancia"), Palm, k == 0 ? FRotator(62.f, 0.f, 0.f) : FRotator::ZeroRotator, false); }
+			if (Kd == 2) { Held(TEXT("Anello"), Palm, FRotator::ZeroRotator, false); }
+		}
+		if (UStaticMeshComponent* A = ModelOn(Torso, TEXT("S_Alone"), C + FVector(-22.f, 0.f, 66.f), FRotator::ZeroRotator, 1.15f)) { A->SetCastShadow(false); }
+		return true;
+	}
+	static const FVector Big[3] = { FVector(1.12f, 1.18f, 1.12f), FVector(0.92f, 0.74f, 1.14f), FVector(0.80f, 0.86f, 0.74f) };
+	const FVector K = Big[Kd - 1], C(0.f, 0.f, -18.f), Waist = C + FVector(-26.f, 0.f, 2.f) * K;
+	if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(C + FVector(44.f, 0.f, 62.f) * K); }
+	ModelOn(Torso, N(TEXT("Corpo")), C);
+	for (const TCHAR* G : { TEXT("GuscioPetto"), TEXT("GuscioDorso"), TEXT("GuscioAnche") }) { ShellOn(ModelOn(Torso, N(G), C), Torso); }
+	if (Kd == 2) { ShellOn(ModelOn(Torso, N(TEXT("GuscioManto")), C), Torso); }
+	ModelOn(Torso, N(TEXT("Addome")), Waist);
+	ShellOn(ModelOn(Torso, N(TEXT("GuscioVentre")), Waist), Torso); ShellOn(ModelOn(Torso, N(TEXT("GuscioCoda")), Waist), Torso);
+	if (Kd == 1) { ShellOn(ModelOn(Torso, N(TEXT("GuscioUovaD")), Waist), Idx(LegIdx[1])); ShellOn(ModelOn(Torso, N(TEXT("GuscioUovaS")), Waist), Idx(LegIdx[0])); }
+	ModelOn(Head, N(TEXT("Testa")), O);
+	ShellOn(ModelOn(Head, N(TEXT("GuscioTesta")), O), Head);
+	static const float A[3] = { 50.f, 92.f, 138.f };
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const float Ar = FMath::DegreesToRadians(A[k]);
+			UStaticMeshComponent* Z = ModelOn(Torso, N(TEXT("Zampa")), C + FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f) * K, FRotator(0.f, s * A[k], 0.f));
+			ModelLegs.Add(Z);
+			ShellOn(Z, Idx(LegIdx[s < 0 ? 0 : 1]), N(TEXT("ZampaOssa")));
+		}
+	}
+	for (int32 S = 1; S >= -1; S -= 2)
+	{
+		UStaticMeshComponent* Up = ModelOn(Torso, N(TEXT("Braccio")), C + FVector(32.f, S * 14.f, 31.f) * K);
+		UStaticMeshComponent* Low = ModelOn(Torso, N(TEXT("Arma")), FVector(15.f, 0.f, 29.f) * K);
+		if (Up && Low) { Low->AttachToComponent(Up, FAttachmentTransformRules::KeepRelativeTransform); }
+		ModelHaloArms.Add(Up); ModelHaloArms.Add(Low);
+		ShellOn(Up, Idx(ArmIdx[S > 0 ? 1 : 0]), N(TEXT("BraccioOssa")));
+	}
+	return true;
 }
 
 void AEyeTerraEnemy::TickModelBody(float Dt)

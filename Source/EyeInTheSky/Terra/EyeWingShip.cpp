@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "Space/EyeSpacePirates.h"
 #include "Terra/EyeSkyWar.h"
@@ -638,7 +639,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	if (!bHelmInit) { HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bHelmFree = false; Me->SetView(HelmYaw, HelmPitch); }
 	const bool bFreeLook = !bMenu && EyeFlight::FreeLook(PC);   // (Claude di Simo) ALT tenuto o K
 	if (!bMenu) { EyeFlight::SteerWithMouse(Me, bFreeLook, HelmYaw, HelmPitch, 60.f, bHelmFree); }
-	const float AD = bMenu ? 0.f : (Down(EKeys::D) ? 1.f : 0.f) - (Down(EKeys::A) ? 1.f : 0.f);
+	const float AD = bMenu ? 0.f : EyePad::Axis(PC, EKeys::D, EKeys::A);
 	const float NoseKey = bMenu ? 0.f : (Down(EKeys::Up) ? 1.f : 0.f) - (Down(EKeys::Down) ? 1.f : 0.f);
 	if (!FS.bStrafeAD) { HelmYaw += AD * 70.f * Dt; }
 	HelmPitch = FMath::Clamp(HelmPitch + NoseKey * 55.f * Dt, -60.f, 60.f);
@@ -2196,7 +2197,7 @@ void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
 	{
 		Base->DebugLaunch(Me);
 		Base->DebugSetThirdPerson(false);   // prima la vista dalla cabina
-		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: decollo, visore %d (%s)"), Me->GetVisor(), EyeVisors::Get(Me->GetVisor()).Name);
+		UE_LOG(LogTemp, Display, TEXT("EyeCockpitTest: decollo, classe %d"), Me->GetVisor());
 		Step = 1;
 	}
 	else if (Step == 1 && T > 27.f)

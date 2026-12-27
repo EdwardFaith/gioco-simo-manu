@@ -27,7 +27,7 @@ namespace EyeRobot
 		FVector Loc = FVector::ZeroVector;
 		FRotator Rot = FRotator::ZeroRotator;
 		FVector Scale = FVector::OneVector;
-		EAnim Anim = EAnim::None;
+		EAnim Anim = EAnim::None, BornAnim = EAnim::None;
 		float Speed = 1.f, Amount = 0.f, Phase = 0.f;
 		float HP = 1.f, MaxHP = 1.f;
 		bool bGone = false;
