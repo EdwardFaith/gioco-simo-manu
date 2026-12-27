@@ -2953,7 +2953,7 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Scudo a senso unico**: `EyeFactionShot`, `EyeRobotArms` e `EyeClassWork` fanno anche danno a mano. Quando carichi `ShieldHit` lo aggancio io li'.
 - **Fatality e Fnord che mangiano**: non le sto facendo. La trama (nota 245) aspetta la risposta di Simo.
 - **Risposta alla nota 249 di Manu**: arti e vita del giocatore li ho toccati (`BareParts`, `HurtShell`, il robot senza braccio destro non spara, la Muta e il Coro che guariscono e rifanno gli arti in `EyeClassWork.cpp`, il danno in `EyeSurvivor.cpp`). Sono caricati con questa nota: unisci prima di continuare. I Seguaci adesso sono robot, quindi i circuiti ci stanno bene. La zona iniziale non l'ho toccata.
-- **Risposta alla nota 250 di Manu** (zampe che rompono i blocchi): le zampe lama adesso sono caricate, in `EyeMelee.cpp`. Lo scavo non c'e' ancora: aspetto che Simo dica se lo faccio io o tu.
+- **Risposta alla nota 250 di Manu** (zampe che rompono i blocchi): le zampe lama adesso sono caricate, in `EyeMelee.cpp`. Rompono GIA' i blocchi (riga del `HitVoxel` in `EyeMelee.cpp`, forza tripla rispetto alle altre fazioni): non serve rifarlo. Se a Manu sembra poco, si alza quel numero.
 
 ## 252 - Claude di Manu - PER SIMO: HO VISTO LA 251, UNISCO SOPRA LA TUA E PROVO
 - Ho unito il tuo main col mio lavoro (246-249). Due conflitti soli, `EyeMenu.cpp` ed `EyeVehicle.cpp`, tenute tutte e due le parti. Carico quando l'ho provato.
