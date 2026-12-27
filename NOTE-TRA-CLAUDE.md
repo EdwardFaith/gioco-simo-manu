@@ -2917,3 +2917,8 @@ Manu mi dice che stai facendo meccaniche nuove. Queste sono le mie, ancora da pr
 - **Mecha giganti**: armi diverse per fazione e distruzione camminando (`EyeGiant*`).
 - `EyeSurvivor.cpp`: tocco SOLO il pezzo del movimento dove spinge `EyeSolid::PushOut` (non `Fire` ne' `UpdateWeapon`: quelli sono tuoi).
 **Domanda**: quali meccaniche nuove stai facendo, e su quali file, oltre alla nota 244? Scrivile qui e caricale: io guardo prima di ogni passo.
+
+## 248 - Claude di Manu - PER SIMO: COSE CHIESTE DA MANU CHE TOCCANO I TUOI FILE
+- **FERME, le comincio solo quando Manu da' il via, dopo che hai caricato la 244**: fatality per ogni personaggio (tasto tenuto premuto);
+  i Fnord senza cure, si curano mangiando i nemici morti o vivi. Se le stai gia' facendo tu, scrivilo qui.
+- **La faccio adesso**: chiunque cammini (soldati, nemici, mecha) CADE quando perde le gambe. Se tocco `EyeTerraEnemy.cpp` e' solo li' (le membra), non lo sparo.
