@@ -181,10 +181,10 @@ def telo(p, mat, f, nu, nv, spess=0.6, macchia=0.25):
     UM.aggiungi(p, P, F, C, D, mat); UM.aggiungi(p, P - N * spess, F[:, ::-1], C * 0.6, D, mat); a = p.n - 2 * n; p.f += [(int(a + x), int(a + n + x), int(a + n + y), int(a + y)) for x, y in UM.bordo(F)]
 
 
-def cappotto():
+def cappotto(lati=SY):
     """Il cappotto lungo dalla cintura ai polpacci, aperto davanti e spaccato dietro, l'orlo stracciato."""
     p = Pezzo(); C2 = PELLE_G
-    for s in SY:
+    for s in lati:
         def f(u, v):
             a = math.radians(20 + 157 * u) * s; fz = 2.0 * s; pg = math.sin(u * 21 + fz + 0.8 * v) * (0.4 + 2.5 * v) + math.sin(u * 47 + v * 5) * (0.2 + 0.7 * v); r = 1 + 0.0 * v; lung = 74 + 8 * u + 3.5 * math.sin(u * 17 + s) + 2.6 * math.sin(u * 41)
             strappo = 9 * max(0, math.sin(u * 13 + s * 2)) ** 14; return V((12.6 + 7.5 * v ** 1.2 + pg) * math.cos(a) - 7 * v * v, (15.6 + 8.0 * v ** 1.1 + pg) * math.sin(a), 9.5 - (lung - strappo) * v)
@@ -302,24 +302,31 @@ def guscio_coscia_uomo():
     p = Pezzo(); lastra(p, "coscia", lambda q, n: (q[:, 2] < -5) & (q[:, 2] > -26) & (n[:, 1] + 0.8 * n[:, 0] > -0.1), 2.0, ROSSO_S, 1.2, 6, 75); lastra(p, "coscia", lambda q, n: (q[:, 2] < -27.4) & (q[:, 2] > -39.0) & (n[:, 0] + 0.5 * n[:, 1] > 0.05), 1.7, ACCIAIO, 1.1, 6, 76); box(p, CUOIO, (0, 11.4, -31), (7, 3.0, 9), bev=0.3); box(p, CUOIO_S, (0, 12.7, -28.2), (7.4, 1.2, 3.6), bev=0.3); return p
 
 
+def scarpa(p, mat, suola, da=0, piu=0.0, a=9):
+    """Lo stivale: una forma liscia dal tacco alla punta (niente dita), con la suola spessa e il tacco. 'da' e 'a' = quali tratti, per la punta d'acciaio."""
+    T = -50.7; X = [-8.2, -7.0, -4.0, 0.0, 4.0, 8.5, 12.5, 15.6, 17.4][da:a]; H = [3.6, 7.6, 10.4, 11.0, 9.4, 7.2, 6.2, 4.9, 2.4][da:a]; W = [1.8, 3.4, 4.2, 4.2, 4.3, 4.8, 4.7, 3.6, 1.6][da:a]
+    loft(p, mat, [V(x, 0, T + 1.4 + h / 2) for x, h in zip(X, H)], [(h / 2 + piu, w + piu) for h, w in zip(H, W)], (0, 0, 1), 26, 2.5)
+    if suola: loft(p, suola, [V(x * 1.02, 0, T + 1.0) for x in X], [(1.0, w * 1.09 + 0.2) for w in W], (0, 0, 1), 26, 5.0); box(p, suola, (-4.6, 0, T + 0.7), (6.4, 8.2, 1.4), bev=0.2)
+
+
 def stinco():
     p = Pezzo(); cyl(p, FERRO, (0, 0, -3), (-1.4, 0, -40), 1.8, 1.5, 16); muscolo(p, (-3.4, 1.8, -2), (-4.6, 0.4, -38), 3.6, 10, 0.6, FIBRA, 0.30, 1); muscolo(p, (-3.2, -2.0, -2), (-4.6, -0.4, -38), 3.4, 10, 0.6, FIBRA, 0.30, 2); muscolo(p, (2.8, 1.0, -4), (0.8, 0.6, -38), 2.2, 8, 0.6, FIBRA, 0.34, 3)
-    loft(p, FERRO_S, [V(-1.4, 0, -36), V(-1.0, 0, -45)], [3.4, 4.6], (1, 0, 0), 18); pistone(p, (3.2, -2.4, -6), (2.0, -1.6, -39), 0.95); giunto(p, (-1.5, 0, -41), 3.2, 6.4); lastra(p, "stinco", lambda q, n: q[:, 2] < -40.5, 0.7, FERRO, 0.8, 0, 81, 0.5); lastra(p, "stinco", lambda q, n: q[:, 2] < -48.3, 1.2, SUOLA, 0.9, 0, 82, usura=0.0); return p
+    loft(p, FERRO_S, [V(-1.4, 0, -36), V(-1.0, 0, -45)], [3.4, 4.6], (1, 0, 0), 18); pistone(p, (3.2, -2.4, -6), (2.0, -1.6, -39), 0.95); giunto(p, (-1.5, 0, -41), 3.2, 6.4); scarpa(p, FERRO, SUOLA); return p
 
 
 def guscio_stinco():
-    p = Pezzo(); lastra(p, "stinco", lambda q, n: (q[:, 2] < -7.5) & (q[:, 2] > -37.5) & (n[:, 0] > -0.10), 2.0, ROSSO, 1.3, 6, 83); lastra(p, "stinco", lambda q, n: (q[:, 2] < 5.5) & (q[:, 2] > -6.2) & (n[:, 0] > 0.0), 2.5, ACCIAIO, 1.3, 5, 84); lastra(p, "stinco", lambda q, n: (q[:, 2] < -9) & (q[:, 2] > -30) & (n[:, 0] < -0.30), 1.6, ROSSO_S, 1.1, 6, 85); lastra(p, "stinco", lambda q, n: (q[:, 2] < -41.5) & (n[:, 2] > 0.15) & (q[:, 0] > 2), 1.7, ROSSO_S, 0.9, 5, 86); return p
+    p = Pezzo(); lastra(p, "stinco", lambda q, n: (q[:, 2] < -7.5) & (q[:, 2] > -37.5) & (n[:, 0] > -0.10), 2.0, ROSSO, 1.3, 6, 83); lastra(p, "stinco", lambda q, n: (q[:, 2] < 5.5) & (q[:, 2] > -6.2) & (n[:, 0] > 0.0), 2.5, ACCIAIO, 1.3, 5, 84); lastra(p, "stinco", lambda q, n: (q[:, 2] < -9) & (q[:, 2] > -30) & (n[:, 0] < -0.30), 1.6, ROSSO_S, 1.1, 6, 85); scarpa(p, ROSSO_S, None, 5, 0.7); return p
 
 
 def stinco_uomo():
     """Lo stivale di cuoio vero, coi lacci, la suola e il risvolto."""
-    p = Pezzo(); C2 = Mat(tuple(CUOIO.col * 0.95), 0.62, 0.0, var=0.35); loft(p, CUOIO_S, [V(-2.0, 0, -26), V(-2.2, 0, -36), V(-1.0, 0, -45)], [5.0, 4.6, 5.4], (1, 0, 0), 20); lastra(p, "stinco", lambda q, n: q[:, 2] < 1.5, 0.75, CUOIO, 0.6, 0, 87, usura=0.0, pieghe=0.5); lastra(p, "stinco", lambda q, n: q[:, 2] < -15, 1.5, C2, 0.8, 0, 88, usura=0.12, pieghe=0.30); lastra(p, "stinco", lambda q, n: q[:, 2] < -47.6, 2.2, SUOLA, 1.0, 0, 89, usura=0.0)
+    p = Pezzo(); C2 = Mat(tuple(CUOIO.col * 0.95), 0.62, 0.0, var=0.35); loft(p, CUOIO_S, [V(-2.0, 0, -26), V(-2.2, 0, -36), V(-1.0, 0, -45)], [5.0, 4.6, 5.4], (1, 0, 0), 20); lastra(p, "stinco", lambda q, n: (q[:, 2] < 1.5) & (q[:, 2] > -41), 0.75, CUOIO, 0.6, 0, 87, usura=0.0, pieghe=0.5); scarpa(p, C2, SUOLA); lastra(p, "stinco", lambda q, n: (q[:, 2] < -15) & (q[:, 2] > -43.5), 1.5, C2, 0.8, 0, 88, usura=0.12, pieghe=0.30)
     for z in (-18, -27, -36): lastra(p, "stinco", lambda q, n, z=z: (q[:, 2] < z + 1.0) & (q[:, 2] > z - 1.0), 2.0, CUOIO_S, 0.7, 0, 90, usura=0.0)
     return p
 
 
 def guscio_stinco_uomo():
-    p = Pezzo(); lastra(p, "stinco", lambda q, n: (q[:, 2] < -8) & (q[:, 2] > -36) & (n[:, 0] > -0.1), 2.7, ROSSO_S, 1.2, 6, 92); lastra(p, "stinco", lambda q, n: (q[:, 2] < 5.5) & (q[:, 2] > -6.5) & (n[:, 0] > 0.1), 2.3, ACCIAIO, 1.2, 5, 93); return p
+    p = Pezzo(); lastra(p, "stinco", lambda q, n: (q[:, 2] < -8) & (q[:, 2] > -36) & (n[:, 0] > -0.1), 2.7, ROSSO_S, 1.2, 6, 92); lastra(p, "stinco", lambda q, n: (q[:, 2] < 5.5) & (q[:, 2] > -6.5) & (n[:, 0] > 0.1), 2.3, ACCIAIO, 1.2, 5, 93); scarpa(p, ACCIAIO, None, 5, 0.6); return p
 
 
 from cacciatrice_blender import uno, sopra, _spostato
@@ -336,7 +343,15 @@ def _gambe():
     return p
 
 
-cappotto = sopra(cappotto, lambda: [uno(busto), uno(_petto), uno(_gambe)], _Z(-75, 10), lim=9.0, raggio=9.0)
+_coda = cappotto
+
+
+def cappotto_d(): return _coda((1,))
+def cappotto_s(): return _coda((-1,))
+
+
+_SOTTO = lambda: [uno(busto), uno(_petto), uno(_gambe)]
+cappotto_d = sopra(cappotto_d, _SOTTO, _Z(-75, 10), lim=9.0, raggio=9.0); cappotto_s = sopra(cappotto_s, _SOTTO, _Z(-75, 10), lim=9.0, raggio=9.0)      # due falde: ognuna segue la sua gamba
 guscio_testa = sopra(guscio_testa, lambda: [uno(testa), _spostato(uno(busto), -_TESTA), _spostato(uno(_petto), -_TESTA), _spostato(uno(_schiena), -_TESTA)], [V(-1, 0, -14), V(-0.5, 0, 9)], lim=7.0, raggio=5.0)
 guscio_braccio = sopra(guscio_braccio, lambda: [uno(braccio)], _Z(0, -30)); guscio_braccio_uomo = sopra(guscio_braccio_uomo, lambda: [uno(braccio_uomo)], _Z(0, -30)); guscio_avambraccio = sopra(guscio_avambraccio, lambda: [uno(avambraccio)], _Z(0, -24)); guscio_avambraccio_uomo = sopra(guscio_avambraccio_uomo, lambda: [uno(avambraccio_uomo)], _Z(0, -30), margine=0.12)
 guscio_coscia = sopra(guscio_coscia, lambda: [uno(coscia)], _Z(0, -46)); guscio_coscia_uomo = sopra(guscio_coscia_uomo, lambda: [uno(coscia_uomo)], _Z(0, -46)); guscio_stinco = sopra(guscio_stinco, lambda: [uno(stinco)], _Z(6, -47, -1)); guscio_stinco_uomo = sopra(guscio_stinco_uomo, lambda: [uno(stinco_uomo)], _Z(6, -47, -1))
@@ -346,21 +361,21 @@ ARTI = {"Braccio": (braccio, guscio_braccio, braccio_uomo, guscio_braccio_uomo),
 
 
 def arto(n, s, danno):
-    a, g, b, h = ARTI[n]; p = Pezzo(); p.join((a if s > 0 else b)())
-    if not danno: p.join((g if s > 0 else h)())
+    a, g, b, h = ARTI[n]; p = Pezzo(); p.join(uno(a if s > 0 else b))
+    if not danno: p.join(uno(g if s > 0 else h))
     return p if s > 0 else mirror(p)
 
 
-def braccia():
+def braccia(danno=0):
     from soldati_blender import ARMA_U, FORE_U
     p = Pezzo(); o = V(0, 0, IN.SPALLA[2])
-    for s, h in ((1, ARMA_U + V(0, 0, 1)), (-1, ARMA_U + FORE_U)): sh = IN.SPALLA * V(1, s, 1); R1, g, R2 = IN.due_ossa(sh, h, (-0.35, s * 0.75, -1.0)); p.join(arto("Braccio", s, 0), R1, sh - o); p.join(arto("Avambraccio", s, 0), R2, g - o)
+    for s, h in ((1, ARMA_U + V(0, 0, 1)), (-1, ARMA_U + FORE_U)): sh = IN.SPALLA * V(1, s, 1); R1, g, R2 = IN.due_ossa(sh, h, (-0.35, s * 0.75, -1.0)); p.join(arto("Braccio", s, danno), R1, sh - o); p.join(arto("Avambraccio", s, danno), R2, g - o)
     return p
 
 
 def tutto(danno=0):
-    p = Pezzo(); B = V(0, 0, 96); C = V(-1.3, 0, 154.8); p.join(busto(), None, B); p.join(testa(), None, C)
-    if not danno: p.join(guscio_petto(), None, B); p.join(guscio_schiena(), None, B); p.join(cappotto(), None, B); p.join(guscio_testa(), None, C)
+    p = Pezzo(); B = V(0, 0, 96); C = V(-1.3, 0, 154.8); p.join(uno(busto), None, B); p.join(uno(testa), None, C)
+    if not danno: p.join(uno(guscio_petto), None, B); p.join(uno(guscio_schiena), None, B); p.join(uno(cappotto_d), None, B); p.join(uno(cappotto_s), None, B); p.join(uno(guscio_testa), None, C)
     a = ala()
     for s in SY:
         S = V(1, s, 1); p.join(a if s > 0 else mirror(a), None, V(-19, 9, 146) * S); sh = V(-2.2, 20.3, 146) * S; R1, e, R2 = IN.due_ossa(sh, sh + V(10, s * 9, -49), (-0.5, s * 0.6, -0.2)); h = V(2.7, 11.1, 97.6) * S
@@ -369,8 +384,21 @@ def tutto(danno=0):
 
 
 M = lambda f: (lambda: mirror(f()))
-PEZZI = {"I_Busto": (busto, 26000), "I_GuscioPetto": (guscio_petto, 10000), "I_GuscioSchiena": (guscio_schiena, 11000), "I_Cappotto": (cappotto, 9000), "I_Testa": (testa, 18000), "I_GuscioTesta": (guscio_testa, 11000), "I_AlaD": (ala, 6000), "I_AlaS": (M(ala), 6000), "I_Braccia": (braccia, 18000)}
+PEZZI = {"I_Busto": (busto, 26000), "I_GuscioPetto": (guscio_petto, 10000), "I_GuscioSchiena": (guscio_schiena, 11000), "I_CappottoD": (cappotto_d, 5000), "I_CappottoS": (cappotto_s, 5000), "I_Testa": (testa, 18000), "I_GuscioTesta": (guscio_testa, 11000), "I_AlaD": (ala, 6000), "I_AlaS": (M(ala), 6000), "I_Braccia": (braccia, 18000)}
 for _n, (_a, _g, _b, _h) in ARTI.items(): PEZZI["I_" + _n] = (_a, 8000); PEZZI["I_Guscio" + _n] = (_g, 5000); PEZZI["I_" + _n + "S"] = (M(_b), 7000); PEZZI["I_Guscio" + _n + "S"] = (M(_h), 5000)
+
+
+
+def _insieme(*L):
+    p = Pezzo()
+    for f in L: p.join(uno(f))
+    return p
+
+
+# per la folla: il pezzo col suo guscio in un modello solo (IF_ intero, IR_ rotto); quelli rotti sono i pezzi nudi di sopra
+PEZZI["IF_Busto"] = (lambda: _insieme(busto, guscio_petto, guscio_schiena), 17000); PEZZI["IF_Testa"] = (lambda: _insieme(testa, guscio_testa), 12000); PEZZI["IR_Braccia"] = (lambda: braccia(1), 13000)
+for _n in ARTI:
+    PEZZI["IF_" + _n] = ((lambda n: (lambda: arto(n, 1, 0)))(_n), 7000); PEZZI["IF_" + _n + "S"] = ((lambda n: (lambda: arto(n, -1, 0)))(_n), 7000)
 
 
 def main():

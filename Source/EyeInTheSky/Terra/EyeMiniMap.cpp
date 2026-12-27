@@ -227,7 +227,7 @@ namespace EyeMini
 		auto Visible = [&](uint32 Id, const FVector& Body, bool bShoots)
 		{
 			if (bRadar) { return true; }
-			if (bShoots) { Seen.Add(Id, Now); return true; }
+			if (bShoots || AEyeSpiderBot::Spots(P, Body)) { Seen.Add(Id, Now); return true; }   // (Claude di Simo) il falco vede anche dietro ai muri
 			if (const float* When = Seen.Find(Id); When && Now - *When < 1.f) { return true; }
 			for (const FVector& F : Friends) { if (FVector::DistSquared(F, Body) < FMath::Square(2500.0)) { Seen.Add(Id, Now); return true; } }
 			const FVector To = Body - EyeAt;

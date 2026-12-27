@@ -300,6 +300,17 @@ PEZZI = {"W_Corpo": (corpo, 16000), "W_GuscioPetto": (guscio_petto, 5000), "W_Gu
          "W_Zampa": (zampa, 5000), "W_ZampaOssa": (lambda: zampa(True), 4000), "W_FalceSu": (falce_su, 4000), "W_FalceSuOssa": (lambda: falce_su(True), 4000), "W_FalceGiu": (falce_giu, 5000), "W_Falci": (falci, 12000)}
 
 
+
+def _insieme(*L):
+    p = Pezzo()
+    for f in L: p.join(uno(f))
+    return p
+
+
+# per la folla: WF_ intera; quella rotta e' coi pezzi nudi e WR_Falci
+PEZZI["WF_Corpo"] = (lambda: _insieme(corpo, guscio_petto, guscio_dorso, guscio_anche), 17000); PEZZI["WF_Testa"] = (lambda: _insieme(testa, guscio_testa), 11000); PEZZI["WF_Addome"] = (lambda: _insieme(addome, guscio_ventre, guscio_coda), 14000); PEZZI["WR_Falci"] = (lambda: falci(True), 9000)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]; nomi = a[2:] or list(PEZZI)
     for t, danno in (("foto", 0), ("rotto", 1)):

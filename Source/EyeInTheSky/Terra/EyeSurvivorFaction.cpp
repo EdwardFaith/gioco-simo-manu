@@ -321,8 +321,12 @@ void AEyeSurvivor::PaintFirstPerson()
 // ----------------------------------------------------------------------
 namespace
 {
-	UStaticMesh* FpMesh(const TCHAR* S, const TCHAR* Piece)
+	UStaticMesh* FpMesh(const TCHAR* S, const TCHAR* Piece, bool bRight = false)
 	{
+		// (Claude di Simo) i corpi nuovi (Tools/prima_blender.py): i Seguaci hanno la destra di metallo e la sinistra di carne
+		const TCHAR* New = FCString::Strcmp(S, TEXT("N")) == 0 ? (bRight ? TEXT("IM") : TEXT("IC")) : (FCString::Strcmp(S, TEXT("O")) == 0 ? TEXT("S") : TEXT("W"));
+		const FString M = FString::Printf(TEXT("SM_FP%s_%s"), New, Piece);
+		if (UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *M, *M))) { return SM; }
 		const FString N = FString::Printf(TEXT("SM_FP%s_%s"), S, Piece);
 		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N));
 	}
@@ -357,13 +361,14 @@ float AEyeSurvivor::Presa(int32 i)
 USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen, bool bWrap)
 {
 	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
-	auto Mk = [this](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
+	auto Mk = [this, bMirror](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
 	{
 		USceneComponent* C = nullptr;
 		if (SM)
 		{
 			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 			M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+			M->ComponentTags.Add(bMirror ? TEXT("EyeFpD") : TEXT("EyeFpS"));   // di quale braccio (ShowFpBare)
 			C = M;
 		}
 		else { C = NewObject<USceneComponent>(this); }
@@ -374,10 +379,10 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 		return C;
 	};
 	USceneComponent* H = Mk(Parent, nullptr, At, Q.Rotator(), FVector(Scale, bMirror ? -Scale : Scale, Scale));
-	Mk(H, FpMesh(S, TEXT("Palmo")), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
-	UStaticMesh* Up = ArmLen < 1.f ? FpMesh(S, TEXT("Omero")) : nullptr;   // (in cabina no: la' le mani stanno sui comandi)
+	Mk(H, FpMesh(S, TEXT("Palmo"), bMirror), FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f));
+	UStaticMesh* Up = ArmLen < 1.f ? FpMesh(S, TEXT("Omero"), bMirror) : nullptr;   // (in cabina no: la' le mani stanno sui comandi)
 	// attaccate all'arma e non alla mano: la destra e' specchiata, e girare un pezzo dentro uno specchio lo manda storto
-	USceneComponent* Fore = Mk(Up ? Parent : H, FpMesh(S, TEXT("Braccio")), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(ArmLen, 1.f, 1.f));
+	USceneComponent* Fore = Mk(Up ? Parent : H, FpMesh(S, TEXT("Braccio"), bMirror), FVector::ZeroVector, FRotator(ArmPitch, ArmYaw, 0.f), FVector(ArmLen, 1.f, 1.f));
 	if (Up)
 	{
 		FFpArm& A = FpArms.AddDefaulted_GetRef();
@@ -387,17 +392,17 @@ USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, c
 	for (int32 f = 0; f < 4; ++f)
 	{
 		const float Lf = (f == 0 || f == 3) ? 0.85f : 1.f;
-		USceneComponent* Fi = Mk(H, FpMesh(S, TEXT("Dito")), FVector(5.2f, -2.85f + f * 1.9f, 0.3f), FRotator(Curl[f], 0.f, 0.f), FVector(Lf));
-		Mk(Fi, FpMesh(S, TEXT("Punta")), FVector(4.4f, 0.f, 0.f), FRotator(Curl[f] * (bWrap ? 1.1f : 0.95f), 0.f, 0.f), FVector(1.f));
+		USceneComponent* Fi = Mk(H, FpMesh(S, TEXT("Dito"), bMirror), FVector(5.2f, -2.85f + f * 1.9f, 0.3f), FRotator(Curl[f], 0.f, 0.f), FVector(Lf));
+		Mk(Fi, FpMesh(S, TEXT("Punta"), bMirror), FVector(4.4f, 0.f, 0.f), FRotator(Curl[f] * (bWrap ? 1.1f : 0.95f), 0.f, 0.f), FVector(1.f));
 	}
 	if (bWrap)
 	{
 		// il pollice gira attorno al manico dall'altra parte e si chiude sopra le dita
-		USceneComponent* Th = Mk(H, FpMesh(S, TEXT("Pollice")), FVector(-0.2f, -3.7f, 0.9f), FRotator(76.f, 0.f, 0.f), FVector(0.76f, 0.92f, 0.92f));
-		Mk(Th, FpMesh(S, TEXT("Punta")), FVector(5.4f, 0.f, 0.f), FRotator(-36.f, 0.f, 0.f), FVector(1.25f, 1.08f, 1.08f));
+		USceneComponent* Th = Mk(H, FpMesh(S, TEXT("Pollice"), bMirror), FVector(-0.2f, -3.7f, 0.9f), FRotator(76.f, 0.f, 0.f), FVector(0.76f, 0.92f, 0.92f));
+		Mk(Th, FpMesh(S, TEXT("Punta"), bMirror), FVector(5.4f, 0.f, 0.f), FRotator(-36.f, 0.f, 0.f), FVector(1.25f, 1.08f, 1.08f));
 		return H;
 	}
-	Mk(H, FpMesh(S, TEXT("Pollice")), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
+	Mk(H, FpMesh(S, TEXT("Pollice"), bMirror), FVector(1.f, -3.6f, 0.6f), FRotator(10.f + Thumb * 0.35f, -45.f + Thumb * 0.5f, -20.f), FVector(1.f));
 	return H;
 }
 
@@ -406,22 +411,25 @@ void AEyeSurvivor::UpdateFpArms()
 	// (Claude di Manu) come nei giochi veri: le braccia vanno dalle mani alle spalle senza tagli. La spalla sta ferma sotto e
 	// di lato alla testa, il gomito in basso e in fuori; avambraccio e braccio si allungano un poco se la mano va lontano.
 	if (!Camera || FpArms.Num() == 0) { return; }
-	const FTransform Cam = Camera->GetComponentTransform();
+	// (Claude di Manu) viste da fuori le braccia partono dalle spalle del corpo, non da sotto gli occhi
+	const FTransform Cam = bRigOut && ViewRoot ? FTransform(ViewRoot->GetComponentQuat(), ViewRoot->GetComponentLocation()) : Camera->GetComponentTransform();
+	const FTransform Body = bRigOut ? Avatar.RigFrame() : FTransform::Identity;
 	for (const FFpArm& A : FpArms)
 	{
 		USceneComponent* H = A.Hand.Get(); USceneComponent* F = A.Fore.Get(); USceneComponent* U = A.Upper.Get();
 		if (!H || !F || !U || !H->IsVisible()) { continue; }
 		const FTransform HT = H->GetComponentTransform();
 		const float Sc = (float)HT.GetScale3D().GetAbsMax(), Side = A.bRight ? 1.f : -1.f;
+		if (Sc < 0.02f) { F->SetWorldScale3D(FVector(0.001f)); U->SetWorldScale3D(FVector(0.001f)); continue; }   // l'arma messa via in terza persona
 		const FVector Wrist = HT.TransformPosition(FVector(-3.f, 0.f, 0.f));
-		const FVector Shoulder = Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f));
+		const FVector Shoulder = bRigOut ? Body.TransformPosition(Faction == 1 ? FVector(-2.f, Side * 15.f, -16.f) + A.Shift * 0.4f : FVector(-2.2f, Side * 20.3f, -1.9f) + A.Shift) : Cam.TransformPosition(FVector(-9.f, Side * 19.f, -23.f) + A.Shift);
 		const float L1 = 28.f, L2 = 24.f * FMath::Clamp(Sc, 0.6f, 1.f);
 		const FVector To = Wrist - Shoulder;
 		const float D = FMath::Max(1.f, (float)To.Size()), Grow = FMath::Max(1.f, D / ((L1 + L2) * 0.985f));
 		const float a = L1 * Grow, b = L2 * Grow;
 		const FVector X = To / D;
 		const float Along = FMath::Clamp((a * a - b * b + D * D) / (2.f * D), -a, a);
-		FVector Pole = Cam.TransformVectorNoScale(FVector(-0.25f, Side * 0.55f, -1.f));
+		FVector Pole = Cam.TransformVectorNoScale(FVector(-0.25f, Side * (A.bUp ? 1.2f : 0.55f), A.bUp ? 0.7f : -1.f));
 		Pole = (Pole - X * FVector::DotProduct(Pole, X)).GetSafeNormal();
 		const FVector Elbow = Shoulder + X * Along + Pole * FMath::Sqrt(FMath::Max(0.f, a * a - Along * Along));
 		// l'avambraccio: +X verso il polso, il dorso (-Z) come quello della mano; lungo da -27 a -3 nel modello
@@ -463,6 +471,26 @@ void AEyeSurvivor::UpdateCabinHands()
 	}
 }
 
+void AEyeSurvivor::ShowFpBare()
+{
+	const uint8 Want = BareParts & EyeLimb::Arms;
+	if (Want == FpBareShown) { return; }
+	FpBareShown = Want;
+	for (const TWeakObjectPtr<USceneComponent>& X : FactionExtras)
+	{
+		UStaticMeshComponent* M = Cast<UStaticMeshComponent>(X.Get());
+		if (!M || !M->GetStaticMesh()) { continue; }
+		const bool bD = M->ComponentHasTag(TEXT("EyeFpD"));
+		if (!bD && !M->ComponentHasTag(TEXT("EyeFpS"))) { continue; }
+		FString St, Piece;
+		if (!M->GetStaticMesh()->GetName().RightChop(5).Split(TEXT("_"), &St, &Piece)) { continue; }   // SM_FP<stile>_<pezzo>
+		St.RemoveFromEnd(TEXT("R"));
+		if (Want & (bD ? EyeLimb::ArmR : EyeLimb::ArmL)) { St += TEXT("R"); }
+		const FString N = TEXT("SM_FP") + St + TEXT("_") + Piece;
+		if (UStaticMesh* New = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N))) { M->SetStaticMesh(New); }
+	}
+}
+
 void AEyeSurvivor::ApplyFpHands(int32 F)
 {
 	const TCHAR* S = F == EyeFaction::Faithful ? TEXT("O") : (F == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
@@ -478,6 +506,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
 			M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
 			M->SetupAttachment(P); M->SetRelativeScale3D(Sc); M->RegisterComponent();
+			M->ComponentTags.Add(TEXT("EyeFpS"));
 			M->SetVisibility(PowerHand->IsVisible(), false);
 			FactionExtras.Add(M);
 		};
@@ -508,7 +537,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 			const float C = Presa(13), Sc = Presa(14);
 			const float Fist[4] = { C - 2.f, C, C, C + 4.f };
 			B->SetRelativeLocationAndRotation(FVector(6.f, 0.f, bRight ? Presa(6) : Presa(5)), FRotator(0.f, bRight ? Presa(10) : Presa(7), 0.f));
-			FpHand(B, S, FVector(-3.6f * Sc, (bRight ? 3.9f : -3.9f) * Sc, 0.f), FQuat(FVector::ForwardVector, bRight ? HALF_PI : -HALF_PI), Sc, bRight, Fist, 0.f, bRight ? Presa(11) : Presa(8), bRight ? Presa(12) : Presa(9), Presa(15), true);
+			FpHand(B, S, FVector(-3.6f * Sc, (bRight ? 3.9f : -3.9f) * Sc, 0.f), FQuat(FVector::ForwardVector, bRight ? HALF_PI : -HALF_PI), Sc, bRight, Fist, 0.f, bRight ? Presa(11) : Presa(8), bRight ? Presa(12) : Presa(9), FMath::Min(Presa(15), 0.9f), true);   // (braccio intero fino alla spalla: visto da fuori restava staccato)
 			continue;
 		}
 		if (HB.Value == 0)
@@ -526,6 +555,8 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 			FpHand(B, S, FVector(-1.f, -3.2f, -3.6f), Q, 0.72f, false, Hold, 20.f, 42.f, -25.f);
 		}
 	}
+	FpBareShown = 0;
+	BuildMeleeRig(S);   // (Claude di Manu) le mani nude e la gamba per il corpo a corpo
 }
 
 // ----------------------------------------------------------------------
@@ -575,14 +606,14 @@ void AEyeSurvivor::ApplyFpLegs(int32 F)
 		for (int32 s = 0; s < 2; ++s)
 		{
 			const float S = s == 0 ? -1.f : 1.f;   // s = 0 e' la sinistra: i modelli "S"
-			Put(BodyHip[s], Mesh(s == 0 ? TEXT("R_CosciaS") : TEXT("R_Coscia")), FVector(2.7f, S * 1.1f, 5.6f));
-			Put(BodyKnee[s], Mesh(s == 0 ? TEXT("R_StincoS") : TEXT("R_Stinco")), FVector(2.7f, S * 1.1f, 2.8f));
+			Put(BodyHip[s], Mesh(s == 0 ? TEXT("IF_CosciaS") : TEXT("IF_Coscia")), FVector(2.7f, S * 1.1f, 5.6f));
+			Put(BodyKnee[s], Mesh(s == 0 ? TEXT("IF_StincoS") : TEXT("IF_Stinco")), FVector(2.7f, S * 1.1f, 2.8f));
 		}
 	}
 	else if (!bHoly)
 	{
-		Put(BodyPelvis, Mesh(TEXT("V_Corpo")), FVector(0.f, 0.f, -18.f));
-		Put(BodyPelvis, Mesh(TEXT("V_Addome")), FVector(-28.f, 0.f, -16.f));
+		Put(BodyPelvis, Mesh(TEXT("WF_Corpo")), FVector(0.f, 0.f, -18.f));
+		Put(BodyPelvis, Mesh(TEXT("WF_Addome")), FVector(-26.f, 0.f, -16.f));
 		// (Manu) le zampe davanti piu' di lato e tutto un po' piu' basso: prima la zampa davanti a destra copriva l'angolo dello schermo
 		static const float A[3] = { 78.f, 108.f, 142.f };
 		for (int32 i = 0; i < 6; ++i)
@@ -594,7 +625,7 @@ void AEyeSurvivor::ApplyFpLegs(int32 F)
 			J->SetRelativeLocationAndRotation(FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -38.f), FRotator(0.f, sd * A[k], 0.f));
 			J->RegisterComponent();
 			FactionExtras.Add(J);
-			Put(J, Mesh(TEXT("V_Zampa")), FVector::ZeroVector);
+			Put(J, Mesh(TEXT("W_Zampa")), FVector::ZeroVector);
 			FpSpiderLegs.Add(J);
 		}
 	}

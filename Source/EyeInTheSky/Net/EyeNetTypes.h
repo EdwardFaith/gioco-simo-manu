@@ -48,6 +48,8 @@ struct FEyeNetPose
 	UPROPERTY() uint8 Flags = 0;
 	/** Braccia e gambe perse: 1 braccio sx, 2 braccio dx, 4 gamba sx, 8 gamba dx. */
 	UPROPERTY() uint8 Lost = 0;
+	/** (Claude di Simo) i gusci saltati (EyeLimb, piu' petto e schiena): sotto si vede il corpo rovinato; un altro colpo li' e l'arto si stacca. */
+	UPROPERTY() uint8 Bare = 0;
 	UPROPERTY() uint8 Health = 100;
 	/** EyePoseExtra: sulla nave-casa (Pos e Yaw sono nelle coordinate della nave), in plancia... */
 	UPROPERTY() uint8 Extra = 0;
@@ -112,7 +114,7 @@ namespace EyePoseExtra
 
 namespace EyeLimb
 {
-	enum : uint8 { ArmL = 1, ArmR = 2, LegL = 4, LegR = 8, Arms = ArmL | ArmR, Legs = LegL | LegR, Head = 16 };   // Head: la testa staccata (solo da morti)
+	enum : uint8 { ArmL = 1, ArmR = 2, LegL = 4, LegR = 8, Arms = ArmL | ArmR, Legs = LegL | LegR, Head = 16, Chest = 32, Back = 64 };   // Head: la testa staccata (solo da morti)
 }
 
 /** Uno sparo di un altro giocatore: da dove e fin dove (per i traccianti, la vampata e il suono). */

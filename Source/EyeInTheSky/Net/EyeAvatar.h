@@ -35,6 +35,7 @@ struct FEyeAvatarIn
 	uint8 Flags = 0;
 	/** EyeLimb */
 	uint8 Lost = 0;
+	uint8 Bare = 0;   // (Claude di Simo) i gusci saltati (EyeLimb)
 	bool bDriving = false;
 	/** (Claude di Simo) al posto di guida di una nave: mani su cloche (destra) e manetta (sinistra). */
 	bool bPilot = false;
@@ -45,6 +46,9 @@ struct FEyeAvatarIn
 	bool bSliding = false;
 	float KickPhase = 1.f, ThrowPhase = 1.f;
 	bool bDual = false;   // (Claude di Manu) i Fedeli con due armi
+	/** (Claude di Manu) IL CORPO UNICO: braccia e piccone sono quelli che il giocatore vede coi suoi occhi (AEyeSurvivor::PlaceRig), qui si
+	 *  spengono i nostri; idem le due zampe davanti e i palpi del ragno quando colpiscono loro. */
+	bool bRig = false, bRigLegs = false, bRigPalps = false;
 	/** (Claude di Manu) in prima persona: a che altezza dai piedi stanno i tuoi occhi (0 = corpo visto da fuori). */
 	float OwnEye = 0.f;
 	/** (Claude di Manu) seduto su un veicolo (AEyeVehicle::RiderSeat): 0 no, 1 aperto, 2 sotto un tetto, 3 in piedi nel portello. */
@@ -79,8 +83,15 @@ public:
 	static FVector UnpackHole(uint32 H, float& R);
 	/** Colpo di piccone / calcio. */
 	void Swing();
+	/** (Claude di Manu) a mani nude: 0 destro, 1 gancio sinistro, 2 montante, 3 calcio, 4 tutte le braccia insieme (Terra/EyeMelee.cpp). */
+	void Melee(int32 Limb);
 	/** La bocca dell'arma in mano (per i traccianti). */
 	FVector GetMuzzle() const;
+	/** (Claude di Manu) dove sono le spalle (e come sono girate): da qui partono le braccia vere del giocatore. */
+	FTransform RigFrame() const { return AimRoot ? AimRoot->GetComponentTransform() : FTransform::Identity; }
+	/** Dove sono attaccate le zampe davanti del ragno (0 sinistra, 1 destra) e i palpi. */
+	FVector RigLeg(int32 Right) const { const USceneComponent* L = Scythe[Right ? 1 : 0] ? Scythe[Right ? 1 : 0] : SpiderLeg[Right ? 3 : 0]; return L ? L->GetComponentLocation() : RigFrame().GetLocation(); }
+	FVector RigPalp(int32 Right) const { const USceneComponent* L = Wing[Right ? 1 : 0]; return L ? L->GetComponentLocation() : RigFrame().GetLocation(); }
 	/** La testa (per il nome sopra). */
 	FVector GetHead() const;
 
@@ -109,6 +120,19 @@ private:
 	/** Un pezzo del Fnord (OBJ da Blender) sulla giuntura. */
 	class UEyeMesh* FnordPart(USceneComponent* Parent, const TCHAR* Name, uint32 Hex, float Rough, float Metal, const FVector& At = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator, const FVector& Scale = FVector(1.f));
 	void LoseFX(USceneComponent* Limb, bool bArm);
+	/** (Claude di Simo) I GUSCI: intero e' il corpo bello, colpito perde quel pezzo e sotto c'e' la rovina. Broken = il modello che prende il suo
+	 *  posto (nessuno: il pezzo sparisce e si vede quello che copriva). */
+	struct FShell { UStaticMeshComponent* C = nullptr; UStaticMesh* Full = nullptr; UStaticMesh* Broken = nullptr; uint8 Bits = 0; };
+	TArray<FShell> Shells;
+	uint8 ShownBare = 0;
+	bool bBareKnown = false;
+	void Shell(UStaticMeshComponent* C, uint8 Bits, const TCHAR* Broken = nullptr);
+	void ShowBare(uint8 Bare, uint8 Lost);
+	void BreakFX(const FShell& Sh);
+	/** L'anima dei Fedeli: aloni bianchi e oro senza bordi e una luce; piu' il marmo e' rotto, piu' brillano. */
+	TArray<UStaticMeshComponent*> Soul;
+	class UPointLightComponent* SoulLight = nullptr;
+	void TickSoul(bool bOwn);
 	/** (Claude di Manu) i pezzi a forme lisce attaccati a J (elmo, zaino, visore, segno, piccone) diventano cubetti da 2,5 cm. */
 	void Cubes(USceneComponent* J);
 
@@ -145,10 +169,13 @@ private:
 	void UpdateDual(bool bWant, float Dt);
 	uint8 ShownLost = 0;
 	bool bShownHidden = false;
+	bool bRigOn = false;
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
 	float Kick = 0.f, SwingT = 0.f, SwingAgo = 9.f;
+	float MeleeT = 0.f;
+	int32 MeleeLimb = 0;
 	float FoldK = 1.f;      // ali e zampe raccolte sul sedile
 	int32 SwingStyle = 0;   // (Claude di Manu) i tre colpi di fila (Terra/EyeMotion.h)
 	float DeadAlpha = 0.f, CrouchAlpha = 0.f, ReloadAlpha = 0.f, SitAlpha = 0.f;
@@ -158,7 +185,7 @@ private:
 	int8 ShownTwo = -1;
 	USceneComponent* Core = nullptr;           // il nucleo del Fedele
 	USceneComponent* Rings[3] = { nullptr, nullptr, nullptr };
-	USceneComponent* GoldWing[4] = { nullptr, nullptr, nullptr, nullptr };
+	USceneComponent* GoldWing[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };   // alte, medie, basse: destra e sinistra
 	USceneComponent* Elbow[2] = { nullptr, nullptr };   // il gomito del soldato rosso
 	USceneComponent* SpiderLeg[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 	bool bSpider = false;

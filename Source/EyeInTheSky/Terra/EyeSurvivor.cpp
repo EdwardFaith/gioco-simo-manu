@@ -258,6 +258,7 @@ void AEyeSurvivor::SendPose(float Dt)
 	if (bGrapple) { P.Hook = GrapplePt; }
 	P.Flags = F;
 	P.Lost = LostLimbs;
+	P.Bare = BareParts;
 	P.Holes = Holes;
 	P.Health = (uint8)FMath::Clamp(FMath::RoundToInt(Health), 0, 255);
 	P.Vehicle = Driving.Get();
@@ -324,6 +325,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	bDead = (Pose.Flags & EyePoseFlags::Dead) != 0;
 	Health = Pose.Health;
 	LostLimbs = Pose.Lost;
+	BareParts = Pose.Bare;
 	// (Claude di Simo) anche vestito, classe e visore: se cambiano (o arrivano dopo) il corpo si rifa'
 	const int32 Look = Pose.Faction | (Pose.Outfit << 8) | (Pose.Visor << 24);
 	if (Pose.Faction != Faction || Look != SelfBodyLook || Pose.Style != SelfBodyStyle)
@@ -429,7 +431,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.TravelYaw=FRotator::NormalizeAxis(Vel.Rotation().Yaw-Pose.Yaw);
 	A.Gun = Pose.Gun;
 	A.Flags = Pose.Flags;
-	A.Lost = Pose.Lost;
+	A.Lost = Pose.Lost; A.Bare = Pose.Bare;
 	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->HasGunnerSeat())) || (Pose.Extra & EyePoseExtra::Helm);
 	A.bSeated = RideV != nullptr;   // passeggero: seduto, ma con l'arma in mano
 	A.bPilot = (Pose.Extra & EyePoseExtra::Helm) != 0;
@@ -450,7 +452,9 @@ void AEyeSurvivor::TickRemote(float Dt)
 	if (Mv == 5) { A.bKick = true; }
 	if (Mv == 8) { A.bHidden = true; }
 	DrawFnordFlight(Dt, Mv == 8 && !bDead, Mv == 7, New, FRotator(0.f, PoseYaw, 0.f).Quaternion(), A.LocalVelocity.IsNearlyZero() ? FVector::ZeroVector : FRotator(0.f, PoseYaw, 0.f).RotateVector(A.LocalVelocity), false);
+	UpdateRemoteRig(Dt, A);   // (Claude di Manu) il corpo unico: le sue braccia vere, con le mosse che vede lui (EyeMelee.cpp)
 	Avatar.Tick(Dt, A);
+	if (bRigOut) { PlaceRig(GetActorQuat(), Dt); }
 	if (AEyeTerraFX* MFX = AEyeTerraFX::Get(this))
 	{
 		if (Mv == 4)
@@ -474,6 +478,7 @@ void AEyeSurvivor::SendShot(uint8 GunId, const FVector& Muzzle, const TArray<FVe
 	}
 	FEyeNetShot S;
 	S.Gun = GunId;
+	if (GunId == 207) { S.Arsenal = (int8)Guns[3].Arsenal; }
 	if (GunId < NumGuns) { S.Arsenal = (int8)Guns[GunId].Arsenal; }
 	S.Muzzle = Muzzle;
 	for (const FVector& E : Ends) { S.Ends.Add(E); }
@@ -512,9 +517,17 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
 		return;
 	}
+	if (Shot.Gun == 207) { RigHeard(Shot); return; }   // (Claude di Manu) la mossa precisa: la fa lo stesso corpo
+	if (Shot.Gun >= 202 && Shot.Gun <= 206)   // (Claude di Manu) pugni e calci
+	{
+		Avatar.Melee(Shot.Gun - 202);
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetActorLocation(), 0.7f, 1.15f, 2500.f); }
+		return;
+	}
 	if (Shot.Gun == 3 || Shot.Gun == 200)
 	{
 		Avatar.Swing();
+		RigHeard(Shot);
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("swing"), GetActorLocation(), 0.7f, 1.f, 2500.f); }
 		return;
 	}
@@ -545,11 +558,22 @@ void AEyeSurvivor::HurtLimb(int32 Limb, float Damage)
 	{
 		return;
 	}
-	LimbHealth[Limb] -= Damage;
-	if (LimbHealth[Limb] <= 0.f)
-	{
-		LoseLimb(Limb);
-	}
+	// (Claude di Simo, scelto da Simo) in due tempi: prima salta il guscio e si vede cosa c'e' sotto, poi un altro colpo li' stacca l'arto
+	if (!HurtShell(Limb, Damage)) { LoseLimb(Limb); }
+}
+
+bool AEyeSurvivor::HurtShell(int32 Part, float Damage)
+{
+	const uint8 Bit = (uint8)(1 << Part);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (BareParts & Bit) { return Now - BareAt[Part] < 0.8f || Damage < 1.f; }   // la stessa raffica non fa tutte e due le cose
+	ShellHurt[Part] += Damage;
+	if (ShellHurt[Part] < 14.f) { return true; }
+	BareParts |= Bit;
+	BareAt[Part] = Now;
+	Trauma = FMath::Min(1.f, Trauma + 0.35f);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(Faction == 1 ? TEXT("glass_hit") : TEXT("metal_break"), 0.8f, 0.9f); }
+	return true;
 }
 
 void AEyeSurvivor::LoseLimb(int32 Limb)
@@ -583,6 +607,8 @@ void AEyeSurvivor::RestoreLimbs()
 	Holes.Reset();
 	const bool bHad = LostLimbs != 0;
 	LostLimbs = 0;
+	BareParts = 0;
+	for (float& H : ShellHurt) { H = 0.f; }
 	for (float& L : LimbHealth) { L = 45.f; }
 	if (bHad)
 	{
@@ -673,7 +699,7 @@ FVector AEyeSurvivor::GunToView(const FVector& WorldPos) const
 {
 	// le armi si disegnano con un campo visivo loro (GunFov): un punto dell'arma (la bocca) appare sullo
 	// schermo dove, col campo visivo della camera, starebbe questo punto (stessa profondita')
-	if (!Camera) { return WorldPos; }
+	if (!Camera || bRigOut) { return WorldPos; }   // (Claude di Manu) sul corpo visto da fuori e' gia' nel posto giusto
 	const FTransform CT = Camera->GetComponentTransform();
 	FVector L = CT.InverseTransformPosition(WorldPos);
 	const float K = FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
@@ -724,6 +750,44 @@ void AEyeSurvivor::BuildHands(USceneComponent* Gun, const FVector& Grip, const F
 	HandBones.Add({ RA, 1 });
 	HandBones.Add({ L, 2 });
 	HandBones.Add({ LA, 3 });
+	BuildTag = OldTag;
+}
+
+/** (Claude di Manu) il piccone con le sue mani: anche sul corpo degli altri giocatori, che non hanno le altre armi in prima persona. */
+void AEyeSurvivor::BuildPick()
+{
+	const uint8 OldTag = BuildTag;
+	BuildTag = 1;
+	const FLinearColor Blued(0.055f, 0.058f, 0.066f);
+	const FLinearColor WoodL(0.2f, 0.085f, 0.035f);
+	const FLinearColor WoodD(0.11f, 0.045f, 0.018f);
+	const FLinearColor Worn(0.16f, 0.16f, 0.17f);   // l'acciaio consumato sugli spigoli
+	const float TanH = FMath::Tan(FMath::DegreesToRadians(GunFov * 0.5f));
+	auto HipAt = [TanH](float Sx, float Sy, float Dist) { return FVector(Dist, Sx * Dist * TanH, Sy * Dist * TanH / 1.7778f); };
+	// --- Piccone: manico tondo di frassino col nastro, testa forgiata a punta e a scalpello ---
+	{
+		FEyeGun& G = Guns[3];
+		G.Name = TEXT("PICCONE");
+		G.Mag = G.Ammo = 0; G.Reserve = 0; G.MaxReserve = 0;
+		G.Rate = 2.4f; G.Damage = 55.f; G.Recoil = 0.f; G.bMelee = true;
+		G.Hip = HipAt(0.36f, -0.7f, 34.f); G.Ads = G.Hip;
+		USceneComponent* M = Part(ViewRoot, G.Hip);
+		G.Model = M;
+		G.Moving = Part(M, FVector::ZeroVector);
+		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
+		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
+		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f));                                   // l'occhio
+		PickHead.Add(Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")));  // il cuneo
+		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
+		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
+		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
+		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
+		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
+		Blade->SetHiddenInGame(true);
+		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
+		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
+	}
 	BuildTag = OldTag;
 }
 
@@ -888,30 +952,7 @@ void AEyeSurvivor::BuildViewModel()
 		G.Muzzle = Part(M, FVector(44.5f, 0, 0.8f));
 		BuildHands(M, FVector(-7.f, 0, -6.f), FVector(21.f, 0, 0.7f), 2.3f);
 	}
-	// --- Piccone: manico tondo di frassino col nastro, testa forgiata a punta e a scalpello ---
-	{
-		FEyeGun& G = Guns[3];
-		G.Name = TEXT("PICCONE");
-		G.Mag = G.Ammo = 0; G.Reserve = 0; G.MaxReserve = 0;
-		G.Rate = 2.4f; G.Damage = 55.f; G.Recoil = 0.f; G.bMelee = true;
-		G.Hip = HipAt(0.36f, -0.7f, 34.f); G.Ads = G.Hip;
-		USceneComponent* M = Part(ViewRoot, G.Hip);
-		G.Model = M;
-		G.Moving = Part(M, FVector::ZeroVector);
-		Box(G.Moving, FVector(6, 0, 10), FVector(3.3f, 3.3f, 46.f), WoodL, 0.55f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder"));   // il manico
-		for (int32 i = 0; i < 5; ++i) { Box(G.Moving, FVector(6, 0, -10.f + i * 1.6f), FVector(3.6f, 3.6f, 1.2f), FLinearColor(0.07f, 0.06f, 0.05f), 0.9f, 0.f, 0.f, FRotator(0, 0, i % 2 ? 6.f : -6.f), TEXT("Cylinder")); }
-		Box(G.Moving, FVector(6, 0, -13.5f), FVector(3.8f, 3.8f, 2.f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		PickHead.Add(Box(G.Moving, FVector(9, 0, 31), FVector(7.f, 4.6f, 6.f), Blued * 2.f, 0.4f, 1.f));                                   // l'occhio
-		PickHead.Add(Box(G.Moving, FVector(9, 0, 34.2f), FVector(3.6f, 3.6f, 0.8f), WoodD, 0.6f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Cylinder")));  // il cuneo
-		PickHead.Add(Box(G.Moving, FVector(22, 0, 32), FVector(3.6f, 3.f, 24.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone")));     // la punta
-		PickHead.Add(Box(G.Moving, FVector(26, 0, 31.6f), FVector(1.4f, 1.6f, 10.f), Worn * 1.6f, 0.25f, 1.f, 0.f, FRotator(-96, 0, 0), TEXT("Cone"))); // il filo lucido
-		PickHead.Add(Box(G.Moving, FVector(-3, 0, 32), FVector(5.f, 4.f, 14.f), Blued * 2.f, 0.35f, 1.f, 0.f, FRotator(84, 0, 0), TEXT("Cone")));        // lo scalpello
-		// ARSENALE: la lama di luce (spade laser), spenta finche' non la scegli
-		Blade = Box(G.Moving, FVector(6, 0, 56), FVector(2.6f, 2.6f, 62.f), FLinearColor(0.25f, 0.55f, 1.f), 0.2f, 0.f, 25.f, FRotator::ZeroRotator, TEXT("Cylinder"));
-		Blade->SetHiddenInGame(true);
-		G.Muzzle = Part(G.Moving, FVector(30, 0, 31));
-		BuildHands(G.Moving, FVector(6, 0, -4), FVector(6, 0, 12), 1.7f);
-	}
+	BuildPick();
 	// --- Fucile di precisione: canna pesante, freno di bocca, cannocchiale vero, otturatore a pomello ---
 	{
 		FEyeGun& G = Guns[4];
@@ -1659,7 +1700,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
-	if (Press(EKeys::U)) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
+	if (Press(EKeys::U) && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
 	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della fazione e' passata da V a P
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
 	In.bFactionKey = Press(EKeys::J) && !bRiding;   // alla plancia V cambia la vista della nave
@@ -2068,6 +2109,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		Vel.Z = FMath::Max(Vel.Z, -900.f);
 		if (bGround || bInWater) { bPodFall = false; }
 	}
+	if (ExecTime > 0.f) { Vel.X = ExecPush.X; Vel.Y = ExecPush.Y; }   // (Claude di Manu) addosso alla vittima
 	FallSpeed = Vel.Z;
 
 	const FVector Half(bSwarm ? 24.f : Radius, bSwarm ? 24.f : Radius, bSwarm ? 62.f : Height);   // (Claude di Simo) lo sciame passa dai buchi di un blocco
@@ -2290,8 +2332,10 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	// a bordo della nave-casa inclinata (non al timone: il pilota guarda dove va la nave) la vista si inclina con lei
 	const FQuat Tilt = bRiding ? FQuat::Identity : ShipTiltAt(this, GetActorLocation());
 	// (Claude di Manu) la testa accompagna il colpo: indietro caricando, giu' e di lato quando cala
-	const EyeMotion::Attack Blow(SwingTime, SwingStyle);
-	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP + Blow.Pitch() * 0.035f, Yaw + RecoilYaw + SY + Blow.Side() * 0.04f, Lean + SR + Blow.Roll() * 0.06f).Quaternion());
+	FVector MelOff; FRotator MelRot;
+	MeleeCamera(MelOff, MelRot);
+	if (!bThirdPerson) { Camera->AddRelativeLocation(MelOff); }
+	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP + MelRot.Pitch, Yaw + RecoilYaw + SY + MelRot.Yaw, Lean + SR + MelRot.Roll).Quaternion());
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
@@ -2444,6 +2488,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	else if (bThirdShown)
 	{
 		bThirdShown = false;
+		if (bRigOut) { SetRigOut(false); }
 		if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
 	}
 
@@ -2537,6 +2582,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	const bool bShadow = !bShow && !bPhotoHide && !bDead && !bRiding && !Driving.IsValid() && bWorldReady && !bCockpitCam && !bSeatCam && !bHelm;
 	if (!bShow && !bShadow)
 	{
+		if (bRigOut) { SetRigOut(false); }
 		if (SelfBodyRoot && SelfBodyRoot->IsVisible()) { SelfBodyRoot->SetVisibility(false, true); }
 		return;
 	}
@@ -2583,7 +2629,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		// seduto al volante (o al posto del passeggero), come lo vedono gli altri
 		Q = FRotator(0.f, Driving.IsValid() ? RideV->GetActorRotation().Yaw : Yaw, 0.f).Quaternion();
 		A.Pitch = Pitch;
-		A.Lost = LostLimbs;
+		A.Lost = LostLimbs; A.Bare = BareParts;
 		A.bDriving = Driving.IsValid() || IsTankGunner();
 		A.bSeated = !A.bDriving;
 		SitOn(RideV, Driving.IsValid() ? 0 : FMath::Max(1, PassengerSeat), Faction, Yaw, !A.bDriving && AimAlpha > 0.5f, F, Q, A);
@@ -2596,7 +2642,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 		A.Speed = FVector(Vel.X, Vel.Y, 0.f).Size();
 		A.bHidden = bSwarm;
 		A.bAir = !MoveState.bGround;
-		A.Lost = LostLimbs;
+		A.Lost = LostLimbs; A.Bare = BareParts;
 		A.LocalVelocity = Q.UnrotateVector(Vel);
 		A.Flags = AimAlpha > 0.5f ? EyePoseFlags::Aim : 0;
 		if (bCrouched || bSliding) { A.Flags |= EyePoseFlags::Crouch; }
@@ -2655,7 +2701,17 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
         }
         SelfBodyRoot->SetWorldLocationAndRotation(F,Q);
     }
+	// (Claude di Manu) IL CORPO UNICO: visto da fuori colpisco con le stesse braccia che vedo coi miei occhi
+	{
+		const bool bRig = bThirdShown && !bRideBody && !A.bWall && !A.bPilot && ViewRoot && !bPowerHand && RigBusy();
+		if (bRig != bRigOut) { SetRigOut(bRig); }
+		A.bRig = bRig;
+		const bool bMine = bRig || bShadow;
+		A.bRigLegs = bMine && Faction == EyeFaction::Fnord && Extra[0] && Extra[0]->IsVisible();
+		A.bRigPalps = bMine && Faction == EyeFaction::Fnord && Extra[4] && Extra[4]->IsVisible();
+	}
 	Avatar.Tick(Dt, A);
+	if (bRigOut) { PlaceRig(Q, Dt); }
 	Avatar.SetHoles(Holes, FTransform(FRotator(0.f, Yaw, 0.f), GetActorLocation()));
 }
 
@@ -2952,40 +3008,6 @@ void AEyeSurvivor::Fire()
 	}
 }
 
-AEyeTerraEnemy* AEyeSurvivor::FindExecuteTarget() const
-{
-	AEyeTerraEnemy* Best = nullptr;
-	float BestD = 280.f;
-	const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
-	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
-	{
-		if (!It->IsDown())
-		{
-			continue;
-		}
-		const FVector D = It->GetActorLocation() - GetActorLocation();
-		const float L = FVector(D.X, D.Y, 0).Size();
-		if (L < BestD && FVector::DotProduct(D.GetSafeNormal2D(), Fwd) > 0.1f && FMath::Abs(D.Z) < 150.f)
-		{
-			BestD = L;
-			Best = *It;
-		}
-	}
-	return Best;
-}
-
-void AEyeSurvivor::DoKick()
-{
-	if (KickTime > 0.f || ExecTime > 0.f)
-	{
-		return;
-	}
-	KickTime = 0.55f;
-	bKickHit = false;
-	Boot->SetVisibility(true, true);
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("swing"), 0.6f, FMath::FRandRange(0.9f, 1.1f)); }
-}
-
 void AEyeSurvivor::ThrowGrenade()
 {
 	if (Grenades <= 0 || GrenadeAnim > 0.f)
@@ -3044,53 +3066,6 @@ void AEyeSurvivor::UpdateGrenades(float Dt)
 	}
 }
 
-void AEyeSurvivor::UpdateExecution(float Dt)
-{
-	if (ExecTime <= 0.f)
-	{
-		return;
-	}
-	ExecTime -= Dt;
-	AEyeTerraEnemy* T = ExecTarget;
-	if (!T || (T->IsDead() && ExecStomps == 0))
-	{
-		ExecTime = 0.f;
-		Boot->SetVisibility(false, true);
-		return;
-	}
-	// Guardo la testa
-	const FVector Head = T->GetHeadLocation();
-	const FRotator Look = (Head - GetEye()).Rotation();
-	Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Look.Yaw - Yaw), Dt, 10.f);
-	Pitch = FMath::FInterpTo(Pitch, Look.Pitch, Dt, 10.f);
-	const float Elapsed = 1.15f - ExecTime;
-	const int32 Want = FMath::Min(3, (int32)(Elapsed / 0.3f));
-	if (Want > ExecStomps)
-	{
-		ExecStomps = Want;
-		AEyeTerraFX* FX = AEyeTerraFX::Get(this);
-		if (FX)
-		{
-			FX->Blood(Head, FVector(0, 0, 1), 26, 700.f, 0.9f, T->GetKind() == EEyeEnemyKind::Spider);
-		}
-		Trauma = FMath::Min(1.f, Trauma + 0.5f);
-		if (UEyeSfx* S = UEyeSfx::Get(this))
-		{
-			S->Play(TEXT("stomp"), Head, 1.f, FMath::FRandRange(0.85f, 1.05f), 3000.f);
-			S->Play(TEXT("gore"), Head, 0.8f, FMath::FRandRange(0.8f, 1.1f), 3000.f);
-		}
-		if (ExecStomps >= 3)
-		{
-			T->Execute(this);
-		}
-	}
-	if (ExecTime <= 0.f)
-	{
-		Boot->SetVisibility(false, true);
-		ExecTarget = nullptr;
-	}
-}
-
 void AEyeSurvivor::UpdateWeapon(float Dt)
 {
 	FEyeGun& G = Guns[Current];
@@ -3108,6 +3083,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	EyeMotion::Spring(DualRoll, DualRollV, 0.f, 11.f, Dt);
 	DualAlpha = FMath::FInterpTo(DualAlpha, bDualGuns && !bPowerHand ? 1.f : 0.f, Dt, 9.f);
 
+	UpdateMelee(Dt);   // (Claude di Manu) Terra/EyeMelee.cpp
 	if (bDead || ExecTime > 0.f)
 	{
 		return;
@@ -3124,17 +3100,14 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 		}
 		SwitchTo(N);
 	}
-	if (In.bKick) { DoKick(); }
+	if (In.bKick) { DoKick(); if (ExecTime > 0.f) { return; } }
 	if (In.bGrenade) { ThrowGrenade(); }
 	if (In.bUse)
 	{
-		if (AEyeTerraEnemy* T = FindExecuteTarget())
+		if (AEyeTerraEnemy* T = FindExecuteTarget(); T && T->IsDown())
 		{
-			ExecTarget = T;
-			ExecTime = 1.15f;
-			ExecStomps = 0;
-			Boot->SetVisibility(true, true);
-			ShowMessage(TEXT("ESECUZIONE"), 1.f);
+			StartFinisher(T);
+			return;
 		}
 		else
 		{
@@ -3203,7 +3176,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	}
 
 	const bool bWantFire = (G.bAuto || G.bMelee) ? In.bFire : In.bFirePressed;
-	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && GrenadeAnim <= 0.f)
+	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && MeleeTime <= 0.f && GrenadeAnim <= 0.f)
 	{
 		Fire();
 	}
@@ -3217,40 +3190,6 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	if (KickTime > 0.f)
 	{
 		KickTime -= Dt;
-		if (!bKickHit && KickTime < 0.4f)
-		{
-			bKickHit = true;
-			const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
-			bool bHit = false;
-			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
-			{
-				if (It->IsDead()) { continue; }
-				const FVector D = It->GetCenter() - (GetActorLocation() + FVector(0, 0, 90));
-				if (D.Size() < 240.f && FVector::DotProduct(D.GetSafeNormal(), Fwd) > 0.35f)
-				{
-					It->Kicked(Fwd, this);
-					bHit = true;
-				}
-			}
-			AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-			FIntVector V;
-			FVector HP, HN;
-			float HD;
-			if (!bHit && W && W->Raycast(GetActorLocation() + FVector(0, 0, 60), Fwd, 140.f, V, HP, HN, HD))
-			{
-				W->HitVoxel(V, 3, HP, HN);
-				bHit = true;
-			}
-			if (bHit)
-			{
-				Trauma = FMath::Min(1.f, Trauma + 0.35f);
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("kick_hit"), 0.9f, FMath::FRandRange(0.9f, 1.1f)); }
-			}
-		}
-		if (KickTime <= 0.f && ExecTime <= 0.f)
-		{
-			Boot->SetVisibility(false, true);
-		}
 	}
 	if (GrenadeAnim > 0.f)
 	{
@@ -3347,13 +3286,14 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	// Il piccone: si alza e cala
 	if (G.bMelee)
 	{
-		const EyeMotion::Attack Arc(SwingTime, SwingStyle);
-		// (Claude di Simo) il piccone che scava: il giro e' piu' largo, la punta si pianta e la strappi via con uno scossone
-		const float Big = Digs() ? 1.32f : 1.f;
+		FVector PAt; FRotator PRot;
+		PickPose(PAt, PRot);   // (Claude di Manu) Terra/EyeMelee.cpp
+		// (Claude di Simo) il piccone che scava: giro piu' largo, la punta si pianta e la strappi via con uno scossone
+		const float Big = Digs() ? 1.12f : 1.f;
 		const float Stuck = Digs() && SwingHold > 0.f ? 1.f : 0.f;
 		const float Rip = Digs() ? EyeMotion::Gesture((0.24f - SwingTime) / 0.2f, 0.35f) : 0.f;
-		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(Arc.Pitch()*Big+Presa(0)+Stuck*FMath::FRandRange(-3.f,3.f)+Rip*9.f,Arc.Side()*Big,Arc.Roll()*Big+Presa(1)+Stuck*FMath::FRandRange(-4.f,4.f)));
-		Off+=FVector(Arc.Ahead()*Big-Rip*5.f,Arc.Right()*Big,Arc.Up()*Big+Rip*2.f);
+		G.Moving->SetRelativeLocationAndRotation(FVector(Presa(2),Presa(3),Presa(4)),FRotator(PRot.Pitch*Big+Presa(0)+Stuck*FMath::FRandRange(-3.f,3.f)+Rip*9.f,PRot.Yaw*Big,PRot.Roll*Big+Presa(1)+Stuck*FMath::FRandRange(-4.f,4.f)));
+		Off+=PAt*Big+FVector(-Rip*5.f,0.f,Rip*2.f);
 		Rot.Roll+=Rip*(SwingStyle==1?7.f:-7.f);
 	}
 	if (SwitchTimer > 0.f)
@@ -3369,10 +3309,11 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	SlidePose = FMath::Lerp(SlidePose,bSliding?1.f:0.f,EyeMotion::Blend(14.f,Dt));
 	Rot.Roll -= 14.f*SlidePose;
 	Off.Y -= 2.f*SlidePose;
-	const float Brace = FMath::Max(EyeMotion::Gesture(1.f-KickTime/0.55f,0.29f),EyeMotion::Gesture(1.f-ExecTime/1.15f,0.37f));
+	const float Brace = PoseMeleeRig(Dt);   // le mani nude al posto dell'arma
 	Off.Y += 8.f*Brace;
-	Off.Z -= 6.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
+	Off.Z -= 38.f*Brace + 10.f*EyeMotion::Gesture(1.f-GrenadeAnim/0.5f,0.4f);
 	Rot.Roll += 18.f*Brace;
+	Rot.Pitch -= 30.f*Brace;
 	if (!bRiding && !Driving.IsValid())
 	{
 		// (Astra) l'arma sale e scende col salto, si abbassa all'atterraggio, ondeggia sul muro
@@ -3442,20 +3383,6 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		}
 	}
 
-	// Lo scarpone: calcio in avanti, oppure i pestoni dell'esecuzione
-	if (ExecTime > 0.f)
-	{
-		const float E = 1.15f - ExecTime;
-		const float Ph = FMath::Fmod(E, 0.3f) / 0.3f;
-		const float Up = FMath::Sin(Ph * PI);
-		Boot->SetRelativeLocationAndRotation(FVector(48.f, 4.f, -60.f + Up * 25.f), FRotator(-20.f - Up * 30.f, 0.f, 0.f));
-	}
-	else if (KickTime > 0.f)
-	{
-		const float P = 1.f - KickTime / 0.55f;
-		const float Ext = FMath::Sin(FMath::Clamp(P * 1.4f, 0.f, 1.f) * PI);
-		Boot->SetRelativeLocationAndRotation(FVector(10.f + Ext * 55.f, 6.f, -85.f + Ext * 30.f), FRotator(Ext * 12.f, 0.f, 0.f));
-	}
 	if (GrenadeAnim > 0.f)
 	{
 		const float P = 1.f - GrenadeAnim / 0.5f;
@@ -3500,6 +3427,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		else if (Damage > 15.f) { EndSwarm(TEXT("disperso")); SwarmFuel = FMath::Min(SwarmFuel, 0.15f); }
 	}
 	Damage *= 0.25f;   // FACILE: un quarto dei danni (Claude di Simo: era 0,35)
+	if (DamageCauser && DamageCauser != this && AEyeSpiderBot::Shields(this)) { Damage *= 0.5f; }   // (Claude di Simo) lo scarabeo dei Fnord fa scudo
 	if (ShieldTime > 0.f) { GainPowerXP(EyeItems::P_Shield, Damage * 0.1f); Damage *= GetPowerRank(EyeItems::P_Shield) >= MaxPowerRank ? 0.f : 0.15f; if (AEyeTerraFX* SFX = AEyeTerraFX::Get(this)) { SFX->LightShards(GetEye() + Camera->GetForwardVector() * 120.f, 8, EyeItems::PowerColor(EyeItems::P_Shield), 300.f); } }   // SCUDO: la bolla ferma quasi tutto
 	// dove ti ha preso: gambe, braccia, testa (il doppio)
 	bool bHeadShot = false;
@@ -3511,14 +3439,18 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		{
 			const FVector L = FRotator(0.f, Yaw, 0.f).UnrotateVector(Impact - GetActorLocation());
 			AddHole(Impact, Damage);
-			if (L.Z > 150.f) { Damage *= 2.f; bHeadShot = true; }
+			if (L.Z > 150.f) { Damage *= 2.f; bHeadShot = true; HurtShell(4, Damage); }
 			else if (L.Z < 95.f) { HurtLimb(L.Y < 0.f ? 2 : 3, Damage); }
 			else if (FMath::Abs(L.Y) > 17.f) { HurtLimb(L.Y < 0.f ? 0 : 1, Damage); }
+			else { HurtShell(L.X < 0.f ? 6 : 5, Damage); }
 		}
 	}
 	else if (Damage >= 25.f && FMath::FRand() < 0.5f)
 	{
-		LoseLimb(FMath::RandRange(0, 3));   // un'esplosione forte stacca un pezzo (o due)
+		// un'esplosione forte: prima i gusci, poi stacca un pezzo (o due)
+		const int32 Hit = FMath::RandRange(0, 3);
+		HurtShell(FMath::RandRange(5, 6), Damage);
+		if (!(LostLimbs & (1 << Hit)) && !HurtShell(Hit, Damage)) { LoseLimb(Hit); }
 		if (Damage >= 70.f) { LoseLimb(FMath::RandRange(0, 3)); }
 	}
 	if (!Event.IsOfType(FPointDamageEvent::ClassID) && DamageCauser && Damage > 3.f)
@@ -3823,7 +3755,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 			if (!IsTankGunner()) { UpdateWeapon(Dt); }
 			UpdateGrenades(Dt);
 			UpdateCamera(Dt);
-			UpdateViewModel(Dt); UpdateFpArms();
+			UpdateViewModel(Dt); UpdateFpArms(); if (bRigOut) { RootLegs(true); }
 			UpdateLife(Dt);
 			UsePrompt = PassengerOf->IsSub() ? TEXT("[CLIC] SILURI     [F] SCENDI") : IsTankGunner() ? TEXT("[CLIC] CANNONE     [F] SCENDI") : TEXT("[F] SCENDI");
 		}
@@ -3834,10 +3766,11 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdateMovement(Dt);
 		UpdateWeapon(Dt);
 		UpdateAbility(Dt);
+		MeleeTest();
 		UpdateExecution(Dt);
 		UpdateGrenades(Dt);
 		UpdateCamera(Dt);
-		UpdateViewModel(Dt); UpdateFpArms();
+		UpdateViewModel(Dt); UpdateFpArms(); if (bRigOut) { RootLegs(true); }
 		UpdateFactionLook();   // FAZIONI: armi, braccia e corpo della propria fazione
 		UpdateLife(Dt);
 		UpdateBuild(Dt);
@@ -3974,7 +3907,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 	HandRaise = FMath::FInterpTo(HandRaise, 1.f, Dt, 9.f);
 	FVector Off = PowerHandRest();
 	FRotator Rot(10.f, -14.f, -28.f);
-	Off.Z -= (1.f - HandRaise) * 24.f;
+	Off.Z -= (1.f - HandRaise) * 24.f + MeleeUp * 34.f;
 	Rot.Pitch -= (1.f - HandRaise) * 40.f;
 	// il passo e lo sguardo: come le armi
 	Off.Z += FMath::Sin(BobPhase * 2.f) * 0.8f * BobAmount;
@@ -4272,6 +4205,7 @@ void AEyeSurvivor::RefreshViewModel()
 	Camera->SetEnableFirstPersonScale(true);
 	Camera->SetFirstPersonFieldOfView(GunFov);
 	Camera->SetFirstPersonScale(0.22f);
+	if (bRigOut) { PaintRig(); }
 }
 
 // ----------------------------------------------------------------------

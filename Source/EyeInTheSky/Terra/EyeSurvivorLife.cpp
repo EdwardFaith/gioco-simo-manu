@@ -163,7 +163,7 @@ void AEyeSurvivor::UpdateLife(float Dt)
 
 void AEyeSurvivor::UseMedkit()
 {
-	if (Health >= 100.f && GetLostLimbs() == 0)
+	if (Health >= 100.f && GetLostLimbs() == 0 && BareParts == 0)
 	{
 		return;
 	}
@@ -187,68 +187,57 @@ void AEyeSurvivor::Swing()
 	{
 		return;
 	}
-	// (Claude di Manu) i colpi di fila sono tre diversi; se ti fermi si riparte dal primo
+	// (Claude di Manu) i colpi di fila sono quattro diversi (Terra/EyeMelee.cpp); se ti fermi si riparte dal primo
 	const float Now = GetWorld()->GetTimeSeconds();
-	SwingStyle = Now - SwingLast < 1.05f ? (SwingStyle + 1) % 3 : 0;
+	SwingStyle = Now - SwingLast < 1.05f ? (SwingStyle + 1) % 4 : 0;
 	SwingLast = Now; SwingHold = 0.f;
 	SwingTime = 0.42f;
 	if (bThirdShown) { Avatar.Swing(); }
 	bSwingHit = false;
+	Lunge();
 	FireCooldown = Digs() ? 0.31f : 1.f / Guns[3].Rate;   // (Claude di Simo) il piccone va di fretta
 	Sfx2D(this, *EyeArsenal::ShotSound(Guns[3].Arsenal, 3).ToString(), 0.75f, FMath::FRandRange(0.94f, 1.05f));
-	SendShot(3, GetEye(), TArray<FVector>());   // RETE: gli altri vedono il colpo di piccone
+	SendShot(3, GetEye(), { FVector(2.f, SwingStyle, 0.f) });   // RETE: gli altri vedono il colpo di piccone, proprio questo
 }
 
 void AEyeSurvivor::SwingImpact(const FVector& At, const FVector& Fwd, const FLinearColor& Chip, bool bFlesh)
 {
 	// (Claude di Manu) il peso del colpo: l'arma si ferma un attimo, la vista sobbalza, saltano sangue, schegge e cubetti
-	SwingHold = SwingStyle == 2 ? 0.085f : 0.055f;
-	Trauma = FMath::Min(1.f, Trauma + (SwingStyle == 2 ? 0.45f : 0.3f));
+	const bool bBig = SwingStyle >= 2;
+	SwingHold = bBig ? 0.095f : 0.06f;
+	Trauma = FMath::Min(1.f, Trauma + (bBig ? 0.5f : 0.34f));
+	if (bFlesh && ExecTime <= 0.f) { MeleeSplash = FMath::Min(0.5f, MeleeSplash + (bBig ? 0.22f : 0.1f)); MeleeSplashKind = 0; if (MeleeSplash < 0.3f) { MeleeSeed = FMath::Rand(); } }
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
-		const FVector Way = (Fwd + Camera->GetRightVector() * (SwingStyle == 0 ? -0.7f : (SwingStyle == 1 ? 0.7f : 0.f))).GetSafeNormal();
-		if (bFlesh) { FX->Blood(At, Way + FVector(0, 0, 0.3f), SwingStyle == 2 ? 26 : 15, 520.f); }
-		FX->Debris(At, Chip, SwingStyle == 2 ? 12 : 7, Way * 220.f, 330.f, 5.f);
+		const FVector Way = (Fwd + Camera->GetRightVector() * (SwingStyle == 0 ? -0.7f : (SwingStyle == 1 ? 0.7f : 0.f)) + FVector(0, 0, SwingStyle == 3 ? 0.9f : 0.f)).GetSafeNormal();
+		if (bFlesh) { FX->Blood(At, Way + FVector(0, 0, 0.3f), bBig ? 44 : 26, 640.f); FX->Blood(At, -Fwd + FVector(0, 0, 0.5f), bBig ? 16 : 8, 380.f); }
+		FX->Debris(At, Chip, bBig ? 14 : 8, Way * 220.f, 330.f, 5.f);
 		if (!bFlesh || Guns[3].bGlow) { FX->Sparks(At, -Fwd, 16, Guns[3].bGlow ? Guns[3].Tracer : FLinearColor(1.f, 0.62f, 0.25f), 800.f); }
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(bFlesh ? TEXT("gore") : TEXT("hitmarker"), 0.6f, FMath::FRandRange(0.8f, 1.1f)); }
 }
 
-void AEyeSurvivor::UpdateSwing(float Dt)
+/** (Claude di Manu) il colpo ad arco, del piccone o a mani nude (bFist). Il tipo di colpo lo dice chi chiama (EyeImpact::FScope). */
+int32 AEyeSurvivor::MeleeSweep(float Dmg, float Reach, float FanK, bool bFist)
 {
-	if (SwingTime <= 0.f)
-	{
-		return;
-	}
-	if (SwingHold > 0.f) { SwingHold -= Dt; return; }
-	SwingTime = FMath::Max(0.f, SwingTime - Dt * (Digs() ? 1.45f : 1.f));
-	if (bSwingHit || SwingTime > 0.22f)
-	{
-		return;
-	}
-	bSwingHit = true;
 	const FVector Eye = GetEye();
 	const FVector Fwd = Camera->GetForwardVector();
-	UEyeSfx* S = UEyeSfx::Get(this);
 	// prima i corpi
 	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(EyePick), false, this);
-	EyeImpact::FScope Blow(EyeImpact::HitFor(Guns[3].Arsenal, 3), EyeImpact::ForceFor(Guns[3].Damage, 1), Fwd);   // (Claude di Simo) la lama taglia, il martello sbalza
-	const float Reach = Guns[3].Reach;   // le spade laser e la frusta arrivano piu' lontano
 	// (Claude di Manu) IL COLPO PRENDE TUTTO QUELLO CHE STA NELL'ARCO, anche la folla (operai, soldati, abitanti): prima vedeva solo i
 	// nemici veri e i blocchi. Fino a tre bersagli; la mazzata (il terzo colpo di fila) fa molto piu' male
-	const float Dmg = Guns[3].Damage * (SwingStyle == 2 ? 2.2f : 1.35f);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	// (di lato, in giu'): anche piu' in basso del mirino, se no ragni e angeli, che sono bassi, si mancano
 	static const float Fan[13] = { 0.f, 7.f, -7.f, 0.f, 15.f, -15.f, 10.f, -10.f, 0.f, 24.f, -24.f, 12.f, -12.f };
 	static const float Low[13] = { 0.f, 0.f, 0.f, 13.f, 0.f, 0.f, 13.f, 13.f, 26.f, 8.f, 8.f, 26.f, 26.f };
-	const float FanK = SwingStyle == 1 ? 1.f : (SwingStyle == 0 ? 0.7f : 0.45f);
 	TArray<const AActor*> Took;
 	TArray<int32> TookId;
 	bool bAnyKill = false;
-	for (int32 k = 0; k < 13 && Took.Num() + TookId.Num() < 3; ++k)
+	const AEyeTerraEnemy* Low1 = MeleeAimAt(Reach);   // il primo colpo va dritto addosso a chi si sta colpendo
+	for (int32 k = Low1 ? -1 : 0; k < 13 && Took.Num() + TookId.Num() < 3; ++k)
 	{
-		const FVector Dir = Fwd.RotateAngleAxis(Low[k], Camera->GetRightVector()).RotateAngleAxis(Fan[k] * FanK, Camera->GetUpVector());
+		const FVector Dir = k < 0 ? (Low1->GetCenter() - Eye).GetSafeNormal() : Fwd.RotateAngleAxis(Low[k], Camera->GetRightVector()).RotateAngleAxis(Fan[k] * FanK, Camera->GetUpVector());
 		FIntVector Vx; FVector Vp, Vn;
 		float Free = Reach;
 		if (W && W->Raycast(Eye, Dir, Reach, Vx, Vp, Vn, Free) == false) { Free = Reach; }
@@ -260,7 +249,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 		{
 			if (TookId.Contains(Id)) { continue; }
 			TookId.Add(Id);
-			if (Guns[3].Explode <= 0.f) { AEyeHorde::HitUnit(this, Id, Dmg, At, this); }
+			if (bFist || Guns[3].Explode <= 0.f) { AEyeHorde::HitUnit(this, Id, Dmg, At, this); }
 			SwingImpact(At - Dir * 18.f, Dir, FLinearColor(0.3f, 0.05f, 0.04f), true);
 			continue;
 		}
@@ -277,7 +266,7 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 			SwingImpact(Hit.ImpactPoint, Dir, FLinearColor(0.3f, 0.05f, 0.04f), E != nullptr);
 			continue;
 		}
-		if (k > 0) { continue; }
+		if (k != 0) { continue; }
 		// solo dove guardi: veicoli e caserme
 		float VD = 0.f;
 		if (AEyeVehicle* Veh = AEyeVehicle::RayHit(this, Eye, Dir, Far, VD, GetDriving()))
@@ -296,12 +285,37 @@ void AEyeSurvivor::UpdateSwing(float Dt)
 			SwingImpact(At, Dir, FLinearColor(0.3f, 0.28f, 0.25f), false);
 		}
 	}
-	if (Took.Num() + TookId.Num() > 0)
+	const int32 Num = Took.Num() + TookId.Num();
+	if (Num > 0)
 	{
-		if (Guns[3].Explode > 0.f && W) { W->Detonate(Eye + Fwd * FMath::Min(Reach, 160.f), Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
+		if (!bFist && Guns[3].Explode > 0.f && W) { W->Detonate(Eye + Fwd * FMath::Min(Reach, 160.f), Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
+	}
+	return Num;
+}
+
+void AEyeSurvivor::UpdateSwing(float Dt)
+{
+	if (SwingTime <= 0.f)
+	{
 		return;
+	}
+	if (SwingHold > 0.f) { SwingHold -= Dt; return; }
+	SwingTime = FMath::Max(0.f, SwingTime - Dt * (Digs() ? 1.45f : 1.f));   // (Claude di Simo) chi scava va di fretta
+	if (bSwingHit || SwingTime > 0.22f)
+	{
+		return;
+	}
+	bSwingHit = true;
+	const FVector Eye = GetEye();
+	const FVector Fwd = Camera->GetForwardVector();
+	const float Reach = Guns[3].Reach;   // le spade laser e la frusta arrivano piu' lontano
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	{
+		EyeImpact::FScope Blow(EyeImpact::HitFor(Guns[3].Arsenal, 3), EyeImpact::ForceFor(Guns[3].Damage, 1), Fwd + FVector(0, 0, SwingStyle == 3 ? 0.6f : 0.f));   // (Claude di Simo) la lama taglia, il martello sbalza
+		static const float Mul[4] = { 1.35f, 1.35f, 2.2f, 1.9f }, Wide[4] = { 0.7f, 1.f, 0.45f, 0.45f };
+		if (MeleeSweep(Guns[3].Damage * Mul[SwingStyle & 3], Reach, Wide[SwingStyle & 3], false) > 0) { return; }
 	}
 	// poi i blocchi: si scava, e quello che si rompe va nello zaino
 	FIntVector V;
@@ -2523,7 +2537,7 @@ EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
 	const FVector Eye = GetEye();
 	const FVector Fwd = Camera->GetForwardVector();
 	// il ragno: lo guardi (o gli premi sopra col mirino) e si apre il suo menu
-	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this))
+	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this); Bot && Bot->IsOut())   // (Claude di Simo) solo se c'e' davvero
 	{
 		const FVector To = Bot->GetBodyCenter() - Eye;
 		const float D = To.Size();

@@ -252,10 +252,9 @@ void AEyeTerraEnemy::PoseDeath(float Dt)
 		{
 			USceneComponent* R = ModelRings[k].Get();
 			if (!R || R->IsUsingAbsoluteRotation() || !D.RingWas.IsValidIndex(k)) { continue; }
-			const float Slow = 1.4f * (1.f - FMath::Exp(-2.4f * DeadTime)) * (k == 1 ? -1.f : 1.f);
-			const FQuat Now = D.RingWas[k] * FQuat(FVector::UpVector, Slow);
-			const FQuat Lie = FRotator(90.f + (k - 1) * 3.5f, 0.f, 0.f).Quaternion() * FQuat(FRotator(0.f, 0.f, (k * 2 - 2) * 2.f)) * FQuat(FVector::UpVector, Slow);
-			EyePose::Set(R, FVector(-13.f * Flat * FMath::Sign(Lay), 0.f, 22.f), FQuat::Slerp(Now, Lie, Flat));
+			// (Claude di Simo) l'aureola rallenta, si ferma e resta appoggiata dietro la testa
+			const float Slow = 1.4f * (1.f - FMath::Exp(-2.4f * DeadTime));
+			EyePose::Set(R, FMath::Lerp(FVector(-27.f, 0.f, 96.f), FVector(-15.f, 0.f, 92.f), Flat), D.RingWas[k] * FQuat(FVector::ForwardVector, Slow));
 		}
 		for (int32 k = 0; k < ModelWings.Num(); ++k)
 		{
@@ -263,17 +262,18 @@ void AEyeTerraEnemy::PoseDeath(float Dt)
 			if (!Wg || Wg->IsUsingAbsoluteRotation()) { continue; }
 			const float Side = Wg->GetRelativeLocation().Y < 0.f ? -1.f : 1.f;
 			const float Close = EyeMotion::Ease((DeadTime - 0.05f - (Side > 0.f ? 0.1f : 0.f)) / 0.7f), Beat = FMath::Exp(-3.f * DeadTime) * FMath::Sin(DeadTime * 26.f) * 16.f;
-			const float Low = k % 2 ? 26.f : 68.f + (D.Dice % 3) * 8.f * Side;
-			EyePose::Turn(Wg, FRotator(0.f, Side * Beat, Side * (Close * Low + Beat)));
+			// le ali alte si chiudono lungo i fianchi, quelle sotto si adagiano
+			const float Low = -(k < 2 ? 52.f + (D.Dice % 3) * 7.f * Side : (k < 4 ? 24.f : 6.f));
+			EyePose::Turn(Wg, FRotator(0.f, 0.f, Side * (Close * Low + Beat)));
 		}
 		// le mani di luce si aprono e restano stese
-		static const float Base[4] = { -12.f, -48.f, 192.f, 228.f };
+		static const float Base[4] = { 38.f, -20.f, -38.f, 20.f };
 		for (int32 j = 0; j < ModelHaloArms.Num() && j < 4; ++j)
 		{
 			USceneComponent* Arm = ModelHaloArms[j].Get();
 			if (!Arm || Arm->IsUsingAbsoluteRotation()) { continue; }
 			const float Limp = EyeMotion::Ease((DeadTime - 0.1f - j * 0.05f) / 0.8f);
-			EyePose::Turn(Arm, FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Base[j])) * FRotator(0.f, (j < 2 ? 78.f : -78.f) * Limp, 0.f).Quaternion());
+			EyePose::Turn(Arm, FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Base[j] + (j < 2 ? 1.f : -1.f) * (j % 2 ? 12.f : 26.f) * Limp)) * FRotator(0.f, (j < 2 ? 24.f : -24.f) * Limp, 0.f).Quaternion());
 		}
 		if (FX && DeadTime < 1.6f && FMath::FRand() < Dt * 14.f * (1.6f - DeadTime)) { FX->LightShards(GetActorLocation() + FVector(0.f, 0.f, D.Z), 2, FLinearColor(1.f, 0.85f, 0.5f), 160.f); }
 		return;
@@ -414,7 +414,7 @@ void AEyeTerraEnemy::PoseDeath(float Dt)
 			USceneComponent* Wg = ModelWings[k].Get();
 			if (!Wg || Wg->IsUsingAbsoluteRotation()) { continue; }
 			const float Side = Wg->GetRelativeLocation().Y < 0.f ? -1.f : 1.f;
-			EyePose::Turn(Wg, FRotator(0.f, 0.f, Side * 58.f * EyeMotion::Ease((DeadTime - 0.1f) / 0.6f)));
+			EyePose::Turn(Wg, FRotator(0.f, 0.f, Side * 10.f * EyeMotion::Ease((DeadTime - 0.1f) / 0.6f)));
 		}
 		if (FX && DeadTime < 3.f && FMath::FRand() < Dt * 5.f * (1.f - DeadTime / 3.f)) { FX->Sparks(Parts[Torso].Pivot->GetComponentTransform().TransformPosition(FVector(10.f, 0.f, 34.f)), FVector::UpVector, 5, FLinearColor(1.f, 0.55f, 0.15f), 420.f); }
 	}

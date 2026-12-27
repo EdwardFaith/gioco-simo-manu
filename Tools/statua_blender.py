@@ -285,6 +285,35 @@ PEZZI = {"S_Corpo": (corpo, 17000), "S_Testa": (testa, 12000), "S_GuscioTesta": 
 for _n in range(1, 6): PEZZI["S_Guscio%d" % _n] = ((lambda n: (lambda: guscio(n)))(_n), 4500)
 
 
+def _corpo_folla(danno):
+    p = Pezzo(); p.join(corpo()); p.join(testa(), None, COLLO)
+    if not danno:
+        for n in range(1, 6): p.join(guscio(n))
+        p.join(guscio_testa(), None, COLLO)
+    return p
+
+
+ALI_F, BRA_F = V(-12, 7, 26), V(-2, 20, 34)      # i perni delle ali e delle braccia della folla
+
+
+def _ali_folla(danno):
+    p = Pezzo()
+    for i in range(3): p.join(ala_ossa() if danno and i == 0 else ala(i), None, ALI[i][0] - ALI_F)
+    return p
+
+
+def _braccia_folla(danno):
+    p = Pezzo()
+    for i in range(2): p.join(braccio_rotto() if danno and i == 0 else braccio(bool(i)), giro(*POSA[i]), SPALLE[i] - BRA_F)
+    return p
+
+
+# per la folla: SF_ intero, SR_ rotto
+for _d, _s in ((0, "SF_"), (1, "SR_")):
+    PEZZI[_s + "Corpo"] = ((lambda d: (lambda: _corpo_folla(d)))(_d), 20000 if _d == 0 else 17000); PEZZI[_s + "AliD"] = ((lambda d: (lambda: _ali_folla(d)))(_d), 13000); PEZZI[_s + "BracciaD"] = ((lambda d: (lambda: _braccia_folla(d)))(_d), 8000)
+PEZZI["SF_AliS"] = (M(lambda: _ali_folla(0)), 13000); PEZZI["SF_BracciaS"] = (M(lambda: _braccia_folla(0)), 8000)
+
+
 def alone(danno):
     """Solo per le foto: l'anima, un alone bianco e oro senza bordi. Tante velature morbide rivolte alla camera, come le particelle additive del gioco."""
     def mat(nome, col, forza):

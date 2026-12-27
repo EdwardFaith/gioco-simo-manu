@@ -72,6 +72,10 @@ public:
 
 	/** (Claude di Simo) compare solo quando lo chiami (tasto U) e se ne va quando lo richiami: non sta piu' fra i piedi. La voce resta. */
 	void Call(bool bCome);
+	/** Lo scarabeo ti fa scudo (mezzo danno). */
+	static bool Shields(const AEyeSurvivor* P);
+	/** Il falco vede quel punto (60 m, anche dietro ai muri): minimappa e visore. */
+	static bool Spots(const UObject* Ctx, const FVector& At);
 	bool IsCalled() const { return bCalled; }
 	/** Si vede? Chiamato, oppure al lavoro sulla nave o sul cantiere (poi sparisce da solo). */
 	bool IsOut() const { return bCalled || OutTime > 0.f || TestForm >= 0; }
@@ -84,9 +88,12 @@ private:
 	void Build();
 	void BuildForm();
 	void ClearForm();
-	void BuildSpider();
-	void BuildSeer();
-	void BuildSeraph();
+	void BuildFalcon();
+	void BuildMask();
+	void BuildScarab();
+	void UpdateArrival(float Dt, AEyeSurvivor* P);
+	void UpdateGifts(float Dt, AEyeSurvivor* P);
+	void DropBomb(AEyeSurvivor* P);
 	class UStaticMeshComponent* Piece(USceneComponent* Parent, const TCHAR* Name, const FVector& At, const FVector& Scale = FVector(1.f));
 	USceneComponent* Spinner(const FVector& At, const FRotator& Rot = FRotator::ZeroRotator);
 	void UpdateForm(float Dt);
@@ -117,6 +124,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Spinners;
 	int32 Form = -1;
 	float BodyZ = 62.f;
+	float FlapPhase = 0.f, StrikeT = 1.f, BombTime = 3.f, GiftTime = 0.f, PulseTime = 0.f, DigTime = 0.f, DustTime = 0.f;
+	FVector StrikeAt = FVector::ZeroVector;
 	float JetGlow = 0.f, LastZ = 0.f;   // i propulsori del ragno, quando sale o scende in fretta
 
 	FVector Feet = FVector::ZeroVector;

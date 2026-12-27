@@ -378,6 +378,8 @@ private:
 	struct FBodyIds
 	{
 		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
+		// (Claude di Simo) i corpi nuovi: [0] interi, [1] col guscio saltato
+		int32 I[2][7], IArm[2][4], Coat[2], Pod[2], S[2][5], Soul = -1, W[2][4], WLeg[2];
 		int32 Tank[3][3];   // (Claude di Manu) scafo, torretta, cannone
 		bool bTanks = false;
 		bool bInit = false;

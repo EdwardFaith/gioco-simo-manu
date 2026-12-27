@@ -262,6 +262,8 @@ namespace EyeNet
 			case 4: E->Hack(H.Damage); return;
 			case 5: E->SetSlowed(H.Damage); return;
 			case 6: E->ToggleWait(); return;
+			case 8: E->Grabbed(H.Damage >= 100.f ? H.Damage - 100.f : H.Damage, Causer, H.Damage >= 100.f); return;   // (Claude di Manu) le esecuzioni
+			case 9: E->Rip(FMath::RoundToInt(H.Damage), H.Dir, Causer); return;
 			default: break;
 			}
 		}
@@ -918,6 +920,7 @@ void AEyeTerraController::Server_Shot_Implementation(const FEyeNetShot& Shot)
 	if (AEyeSurvivor* S = Cast<AEyeSurvivor>(GetPawn()))
 	{
 		S->Multicast_Shot(Shot);
+		if (Shot.Gun == 207 && Shot.Ends.Num() > 0 && FMath::RoundToInt(Shot.Ends[0].X) == 3) { return; }   // (Claude di Manu) dice solo che piccone ha in mano: non fa rumore
 		// gli spari si sentono: chi e' vicino viene a vedere
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 		{
