@@ -25,6 +25,7 @@
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeBleeding.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeHorde.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeSfx.h"
@@ -653,10 +654,10 @@ void AEyeSurvivor::FatalFX(uint8 What, const FVector& At, const FVector& Fwd, bo
 		break;
 	case BWeb:
 		Snd(TEXT("swing"), 0.6f, 1.4f); Snd(TEXT("spider_chitter"), 0.35f, 1.2f);
-		for (int32 k = 0; k < 7; ++k)
+		for (int32 k = 0; k < 16; ++k)
 		{
 			const float Z = FMath::FRandRange(-60.f, 60.f), Sl = FMath::FRandRange(-14.f, 14.f);
-			FX->Beam(At + Up * Z - Rt * 27.f - Fwd * 20.f, At + Up * (Z + Sl) + Rt * 27.f - Fwd * 20.f, FLinearColor(0.85f, 0.87f, 0.8f), 1.3f, 2.3f - ExecT * 0.5f);
+			FX->Beam(At + Up * Z - Rt * 27.f - Fwd * 20.f, At + Up * (Z + Sl) + Rt * 27.f - Fwd * 20.f, FLinearColor(0.10f, 0.105f, 0.09f), 0.45f, 2.3f - ExecT * 0.5f);
 		}
 		break;
 	case BEat:
@@ -1505,6 +1506,66 @@ void AEyeSurvivor::MeleeTest()
 				}
 			}
 		}
+	}
+	// PROVA -EyeTieniTest [-EyeFz=n]: il tasto E vero. 0 un tocco su un ferito = esecuzione; 1 tenuto su un ferito = fatality; 2 tenuto su uno sano = colpi e poi
+	// fatality; 3 (Fnord) tenuto su un corpo morto = pasto; 4 (Fnord) un corpo della folla lontana
+	static const bool bHoldKey = FParse::Param(FCommandLine::Get(), TEXT("EyeTieniTest"));
+	if (bHoldKey && !bRemote)
+	{
+		static int32 Step = -1, Ph = 0; static float Go = 20.f, T0 = 0.f; static FVector Spot; static TWeakObjectPtr<AEyeTerraEnemy> E;
+		const float Tm = GetWorld()->GetTimeSeconds();
+		bGodMode = true;
+		if (Tm < Go) { return; }
+		if (Step < 0) { int32 Fz = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Fz); if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { TS->SetFaction(Fz); } Spot = GetActorLocation(); Step = 0; Go = Tm + 1.f;
+			// dove c'e' piu' spazio davanti
+			float Far = -1.f; const float Y0 = Yaw; const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			for (int32 q = 0; q < 16 && W; ++q)
+			{
+				FIntVector Vx; FVector H, N; float D = 1500.f;
+				if (!W->Raycast(Spot + FVector(0, 0, 90), FRotator(0.f, Y0 + q * 22.5f, 0.f).Vector(), 1500.f, Vx, H, N, D)) { D = 1500.f; }
+				if (D > Far) { Far = D; Yaw = Y0 + q * 22.5f; }
+			}
+			return;
+		}
+		if (Step > (Faction == 2 ? 4 : 2)) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: FINE")); FGenericPlatformMisc::RequestExit(false); Go = Tm + 99.f; return; }
+		const FVector F = FRotator(0.f, Yaw, 0.f).Vector();
+		static uint16 Crowd = 0;
+		if (Ph == 0)
+		{
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), Spot) < 2500.f) { It->Destroy(); } }
+			SetActorLocation(Spot); Vel = FVector::ZeroVector; Pitch = -4.f; Health = 100.f; LostLimbs = 0;
+			if (Step == 4) { if (AEyeHorde* H = AEyeHorde::Get(this, true)) { H->DebugCorpse(0, Spot + F * 150.f); } }
+			else if (AEyeTerraDirector* D = AEyeTerraDirector::Get(this))
+			{
+				E = D->SpawnEnemy(EEyeEnemyKind::Bandit, Spot + F * 170.f + FVector(0, 0, 20.f));
+				if (E.IsValid()) { E->MakeSoldier(Faction == 0 ? 2 : 0, false); E->DebugCalm(); E->Grabbed(12.f, this, true); }
+			}
+			Ph = 1; Go = Tm + (Step >= 3 ? 0.9f : 0.2f);
+			return;
+		}
+		if (Ph == 1)
+		{
+			if (Step == 3 && E.IsValid()) { E->Rip(AEyeTerraEnemy::RipHeart, F, this); }
+			if (Step >= 3) { Health = 40.f; LostLimbs |= EyeLimb::ArmL; }
+			Ph = 2; Go = Tm + (Step >= 3 ? 1.2f : 0.2f);
+			return;
+		}
+		if (Ph == 2 && Step < 2 && E.IsValid()) { E->DebugWeaken(); }   // (ferito adesso: se no lo finiscono le guardie della citta')
+		if (Ph == 2) { if (E.IsValid()) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: premo E, caso %d: vittima morta %d, vita %.2f, da finire %d"), Step, E->IsDead(), E->Life01(), FindExecuteTarget() != nullptr); } bScripted = true; Scripted = FEyeSurvivorInput(); Scripted.bKick = true; Scripted.bKickHeld = true; T0 = Tm; Ph = 3; return; }
+		if (Step == 0) { Scripted.bKickHeld = Tm - T0 < 0.08f; }
+		if (ExecTime > 0.f && Ph == 3)
+		{
+			const int32 Got = Fin[ExecStyle].Fatal, Want = Step == 0 ? 0 : (Step < 3 ? 1 : 2);
+			UE_LOG(LogTemp, Display, TEXT("EyeTieni: %s caso %d, fazione %d: parte %s dopo %.2f s"), Got == Want ? TEXT("OK") : TEXT("SBAGLIATO"), Step, Faction, Fin[ExecStyle].Name, Tm - T0);
+			Scripted.bKickHeld = false; Ph = 4;
+		}
+		if ((Ph == 4 && ExecTime <= 0.f) || Tm - T0 > 8.f)
+		{
+			if (Ph == 3) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: SBAGLIATO caso %d, fazione %d: non parte niente (vittima %d, morta %d, vita %.2f, nemica %d, a %.0f cm, pasto vicino %d, a terra %d)"), Step, Faction, E.IsValid(), E.IsValid() && E->IsDead(), E.IsValid() ? E->Life01() : 0.f, E.IsValid() && E->IsHostileTo(this), E.IsValid() ? FVector::Dist2D(E->GetActorLocation(), GetActorLocation()) : 0.f, bMealNear, MoveState.bGround); }
+			else if (Step >= 3) { UE_LOG(LogTemp, Display, TEXT("EyeTieni: %s mangiato: vita %.0f, arti persi %d"), Health > 90.f && !LostLimbs ? TEXT("OK") : TEXT("SBAGLIATO"), Health, LostLimbs); }
+			Scripted = FEyeSurvivorInput(); ++Step; Ph = 0; Go = Tm + 0.6f;
+		}
+		return;
 	}
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeMischiaTest"));
 	if (!bOn || bRemote) { return; }

@@ -160,7 +160,8 @@ void EyeDefectsTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				Say(Roof == 4, FString::Printf(TEXT("torrette sul tetto: %d di 4"), Roof));
 				const FVector In = Feet + FVector(0.f, 0.f, 500.f), Ex = Feet + Out * (H + 3000.f) + FVector(0.f, 0.f, 500.f);
 				FVector Hit;
-				Say(AEyeWar::ShieldHit(Ctx, Ex, In, Hit), FString::Printf(TEXT("da fuori lo scudo ferma il colpo (a %.0f m dal centro)"), FVector::Dist2D(Hit, Feet) / 100.f));
+				const bool bStop = AEyeWar::ShieldHit(Ctx, Ex, In, Hit);
+				Say(bStop, FString::Printf(TEXT("da fuori lo scudo ferma il colpo (a %.0f m dal centro)"), FVector::Dist2D(Hit, Feet) / 100.f));
 				Say(!AEyeWar::ShieldHit(Ctx, In, Ex, Hit), TEXT("da dentro si spara fuori"));
 				Shot(TEXT("3_torrette"));
 			}

@@ -215,6 +215,8 @@ public:
 	/** (Claude di Simo) LO SCAFO E' SOLIDO: spinge fuori la sfera dalle corazzate (non da quella Skip: ci sei dentro). */
 	bool PushHull(FVector& Center, float Radius, int32 Skip) const;
 	/** (Claude di Manu) Da qui si puo' toccare un relitto (incrociatore o caccia caduto)? Per la folla: PushHull costa. */
+	/** (Claude di Manu) un corpo in piedi e' nel ferro di un incrociatore che cade o caduto? */
+	bool InWreckIron(const FVector& Feet) const;
 	bool WreckNear(const FVector& P) const;
 	/** Chi e' a piedi e si ritrova dentro lo scafo che cade: schiacciato. */
 	void CrushUnder(const FEyeCapital& C);

@@ -54,6 +54,7 @@ namespace EyeBase
 		TArray<int32> Solid; // gli indici dei blocchi pieni, dal basso in alto (l'ordine degli operai)
 		TArray<FProp> Props;
 		TArray<FVector3f> Lights;
+		TArray<FVector3f> Flak;   // le quattro torrette sul tetto: il centro, coi piedi sul piano
 		FORCEINLINE int32 W() const { return Box * 2; }
 		FORCEINLINE bool In(int32 X, int32 Y, int32 Z) const { return X >= -Box && X < Box && Y >= -Box && Y < Box && Z >= 0 && Z < Top; }
 		FORCEINLINE int32 Id(int32 X, int32 Y, int32 Z) const { return (X + Box) + (Y + Box) * W() + Z * W() * W(); }
@@ -61,6 +62,8 @@ namespace EyeBase
 		FORCEINLINE FIntVector Cell(int32 I) const { return FIntVector(I % W() - Box, (I / W()) % W() - Box, I / (W() * W())); }
 	};
 	EYEINTHESKY_API const FPlan& Plan(int32 Style, int32 Size);
+	/** (mentre si fa il progetto) Sceglie i quattro posti delle torrette e, dove il tetto non regge, ci costruisce una piattaforma con le gambe. */
+	void PlaceTurrets(FPlan& P, int32 Style, int32 Size, uint8 Floor, uint8 Leg);
 
 	/** Dove sta la caserma di un punto della guerra (stesso indice di EyeConquest::FLayout::Points). */
 	struct FSite

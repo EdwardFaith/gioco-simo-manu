@@ -81,6 +81,8 @@ public:
 	}
 	/** (Claude di Manu) mangiato da un Fnord: il corpo affonda e sparisce. */
 	void Eaten(uint16 Id);
+	/** (prove) un caduto della folla. */
+	void DebugCorpse(uint8 Side, const FVector& At) { const int32 I = NewUnit(Side, 0, At, -1, -1); if (Units.IsValidIndex(I)) { Units[I].bAlive = false; Units[I].HP = 0.f; Units[I].DeadTime = 0.5f; } }
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
 	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };

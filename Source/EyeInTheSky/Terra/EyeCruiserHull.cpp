@@ -230,6 +230,19 @@ void AEyeSkyWar::CrushUnder(const FEyeCapital& C)
 	}
 }
 
+bool AEyeSkyWar::InWreckIron(const FVector& Feet) const
+{
+	for (const FEyeCapital& C : Capitals)
+	{
+		if (!C.Root || !C.Root->IsVisible() || (!C.bSinking && !C.bCrashed)) { continue; }
+		const FTransform T = C.Root->GetComponentTransform();
+		if (!C.Hull.ExpandBy(200.f).IsInside(T.InverseTransformPositionNoScale(Feet))) { continue; }
+		const UEyeBlockMesh* M = EyeBlocks::MeshOf(C.Root);
+		for (const float Hz : { 40.f, 100.f, 160.f }) { if (M && M->SolidAt(T.InverseTransformPositionNoScale(Feet + FVector(0.f, 0.f, Hz)))) { return true; } }
+	}
+	return false;
+}
+
 bool AEyeSkyWar::WreckNear(const FVector& P) const
 {
 	for (const FEyeCapital& C : Capitals) { if (C.bCrashed && C.Root && C.Hull.ExpandBy(300.f).IsInside(C.Root->GetComponentTransform().InverseTransformPositionNoScale(P))) { return true; } }

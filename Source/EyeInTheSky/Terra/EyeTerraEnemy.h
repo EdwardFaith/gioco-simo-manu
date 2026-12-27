@@ -238,6 +238,7 @@ public:
 	void Jolt(const FVector& Dir, float K);
 	bool HasArm(int32 Side) const { return Arms.IsValidIndex(Side) && !Parts[Arms[Side]].bDetached; }
 	bool IsCrawling() const { return bCrawling; }
+	void DebugWeaken() { Health *= 0.4f; }   // (prove) da finire
 	bool IsHeld() const { return HeldTime > 0.f && !bDead; }
 	float Life01() const { return Health / FMath::Max3(1.f, StartHealth, FullHealth); }
 	/** Una copia dei modelli di un pezzo, steso lungo -Z dall'attacco. */

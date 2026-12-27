@@ -231,14 +231,14 @@ namespace
 {
 	float FlakScale(int32 Size) { return Size == EyeBase::SmallFort ? 0.6f : (Size == EyeBase::Palace ? 0.9f : 0.72f); }
 
-	const TArray<FVector3f>& RoofSpots(int32 Style, int32 Size)
+	const TArray<FVector3f>& RoofSpots(int32 Style, int32 Size) { return EyeBase::Plan(Style, Size).Flak; }
+}
+
+namespace EyeBase
+{
+	void PlaceTurrets(FPlan& P, int32 Style, int32 Size, uint8 Floor, uint8 Leg)
 	{
-		static TArray<FVector3f> All[4][EyeBase::NumSizes];
-		Style = FMath::Clamp(Style, 0, 3);
-		Size = FMath::Clamp(Size, 0, EyeBase::NumSizes - 1);
-		TArray<FVector3f>& Out = All[Style][Size];
-		if (Out.Num()) { return Out; }
-		const EyeBase::FPlan& P = EyeBase::Plan(Style, Size);
+		TArray<FVector3f>& Out = P.Flak;
 		const FVector2D Sz = EyeBase::ShieldOf(Size);
 		const float S = FlakScale(Size);
 		const int32 R = FMath::CeilToInt(190.f * S / VoxelSize), Far = FMath::CeilToInt(480.f * S / VoxelSize), Roof = P.Floors * 8;
@@ -270,10 +270,18 @@ namespace
 				const float Score = 12.f * On / (4.f * R * R) + 6.f * (a + b2) / (2.f * P.Half) - 0.02f * Wall - 0.35f * FMath::Abs(Up - Roof);
 				if (Score > Best) { Best = Score; At = FVector3f(Cx, Cy, Up); }
 			}
+			// il tetto li' non e' piano (gli archi dei Fnord, le cupole): si fa una piattaforma, con le gambe fino al primo pieno sotto
+			const int32 Ax = FMath::RoundToInt(At.X), Ay = FMath::RoundToInt(At.Y), Az = FMath::RoundToInt(At.Z);
+			int32 Added = 0;
+			auto Fill = [&](int32 X, int32 Y, int32 Z, uint8 T) { if (P.In(X, Y, Z) && !Full(X, Y, Z)) { P.Cells[P.Id(X, Y, Z)] = T; ++Added; } };
+			for (int32 y = Ay - R; y < Ay + R; ++y) for (int32 x = Ax - R; x < Ax + R; ++x) { Fill(x, y, Az - 1, Floor); }
+			if (Added > 0)
+			{
+				for (const int32 x : { Ax - R, Ax + R - 1 }) for (const int32 y : { Ay - R, Ay + R - 1 }) { for (int32 z = Az - 2; z >= 0 && !Full(x, y, z); --z) { Fill(x, y, z, Leg); } }
+			}
 			Out.Add(At);
-			UE_LOG(LogTemp, Display, TEXT("EyeTorrette: stile %d misura %d, angolo %d: %.0f %.0f quota %.0f (solaio %d), voto %.1f"), Style, Size, q, At.X, At.Y, At.Z, Roof, Best);
+			UE_LOG(LogTemp, Display, TEXT("EyeTorrette: stile %d misura %d, angolo %d: %.0f %.0f quota %.0f (solaio %d), voto %.1f, blocchi messi %d"), Style, Size, q, At.X, At.Y, At.Z, Roof, Best, Added);
 		}
-		return Out;
 	}
 }
 

@@ -2232,6 +2232,24 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 				Vel.X = Vel.Y = 0.f;
 			}
 		}
+		// (Claude di Manu) NEL FERRO DI UN INCROCIATORE CADUTO NON SI STA MAI: se ci stavi entrando resti dov'eri, se ci sei gia' (ti e' caduto
+		// addosso, o la spinta di prima ti ha messo in un altro pezzo) esci nel posto libero piu' vicino
+		if (const AEyeSkyWar* Sky = bWasOnDeck ? nullptr : AEyeSkyWar::Get(this); Sky && Sky->InWreckIron(Feet))
+		{
+			const FVector Was = GetActorLocation();
+			if (!Sky->InWreckIron(Was)) { Feet = Was; Vel.X = Vel.Y = 0.f; }
+			else
+			{
+				bool bOut = false;
+				for (float D = 50.f; D <= 1500.f && !bOut; D += 50.f)
+				for (int32 a = 0; a < 16 && !bOut; ++a)
+				for (const float Up : { 0.f, 60.f, 160.f, 320.f })
+				{
+					const FVector Q = Feet + FRotator(0.f, a * 22.5f, 0.f).Vector() * D + FVector(0.f, 0.f, Up);
+					if (!Sky->InWreckIron(Q) && !W->BoxBlocked(Q, Half)) { Feet = Q; bOut = true; break; }
+				}
+			}
+		}
 		if (const AActor* Ri = RideOn.Get()) { RideFeet = Feet; RideLocal = Ri->GetActorTransform().InverseTransformPosition(Feet); }
 	}
 	// Atterraggio

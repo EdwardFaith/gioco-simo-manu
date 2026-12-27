@@ -245,6 +245,8 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 		if (Past(0.8f)) { Key(EKeys::W, true); }
 		if (Past(4.f)) { Key(EKeys::W, false); Say(Pt.Contains(Me->GetActorLocation()), TEXT("entrato a piedi nel rettangolo")); }
 		if (Past(10.f)) { Shot(TEXT("6_conquisto")); }
+		// i difensori vivi dentro il rettangolo fermano la conquista (e' la regola): vanno tolti di mezzo
+		{ static float Next2 = 0.f; if (ST > 4.f && S.Owners[Pt0] != F && T > Next2) { Next2 = T + 1.5f; AEyeHorde::Blast(this, Feet + FVector(0.f, 0.f, 150.f), Pt.Half * 1.5f, 400.f, Me); } }
 		if (S.Owners[Pt0] == F || ST > 60.f)
 		{
 			Say(S.Owners[Pt0] == F && S.Barracks[Pt0] == 0, FString::Printf(TEXT("conquistata in %.0f s, e resta rasa (%d)"), ST, S.Barracks[Pt0]));
