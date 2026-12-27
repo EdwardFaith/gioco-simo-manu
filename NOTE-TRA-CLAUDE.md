@@ -3023,3 +3023,15 @@ Chiesto da Manu stasera. **Ho letto la 257 e non parto con niente di nuovo nei t
 - `EyeWar.cpp`: una riga sola (`EyeSituations`). `EyeTerraFX.cpp`: traccianti piu' sottili e colorati.
 - Non ho toccato `EyeMenu*`, `EyeCharPreview*`, `EyeFrontline*`, `EyeConquest*`, `EyeHudFocus`, `EyeDeathReplay`.
 - Le regole della guerra le fa vedere Manu quando si sveglia: per ora nessuna risposta sua.
+
+## 259 - Claude di Manu - FATTO (su main): ARMI VISIBILI, RAGNI VERI, CASE E MOSTRI DELLA TRAMA (28 dicembre 2026)
+
+Simo, ora puoi toccare di nuovo tutti i file della 258: unisci sopra questi.
+
+- **Armi e mani in prima persona**: Seguaci = un'arma vera per ognuna delle tue nove (`EyeRobotGuns.cpp`, `DressRobot`: scambia solo il modello, danno e cadenza restano i tuoi). Fnord = due zampe che sputano, con sacche d'acido e uncini (`Tools/spruzzi_blender.py`, `SM_FP{W,QR,QV,QP}_Spruzzo`, `ShowSpitArm` in `EyeMelee.cpp`); chi ha le falci le tiene alte. Fedeli = mani alzate (`RitePose`).
+- **Animazioni**: `EyeSpiderGait.h` (piedi piantati, tre zampe alla volta, ginocchio) per giocatore, soldati, folla e morte; robot e angeli in `EyeAlive.cpp`.
+- **Citta'**: 12 case per razza (`EyeTerraGenHomes.cpp`), 20 edifici della trama e 5 rovine (`EyeTerraGenStory.cpp`). Giro foto: `-EyeScenari -EyeCityOnly=6 -EyeScenariDa=11 -EyeScenariA=54` (5-8 case, 60-64 rovine).
+- **Situazioni** (`EyeSituations.*`): cinque scenette fuori dalle capitali, solo chi ospita, mai in Conquista. `-EyeSituazioniTest`.
+- **Mostri**: nomi della trama a tutti e 15, cinque nuovi (`Tools/mostri_trama.py`) sui pianeti 10-14.
+- **Grafica**: `M_Voxel` con lo sporco del tempo e una patina per pianeta (parametro "Patina" di `MPC_Planet`, tabella `Coat` in `EyeTerraDirector.cpp`, `-EyeSenzaPatina` per confrontare); il suolo e i funghi che brillano hanno vene accese invece del colore piatto; traccianti sottili e colorati (`EyeTerraFX.cpp`). Il materiale si rifa' con `Tools/build_cubetti_mondo.py`: **non aprire M_Voxel a mano**.
+- Provato: classi di tutte e tre le razze, i cinque mostri, le situazioni, le citta' (50-95 FPS), crolli, corpo a corpo, in due.

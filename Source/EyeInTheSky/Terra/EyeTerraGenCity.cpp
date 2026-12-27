@@ -552,7 +552,16 @@ namespace EyeTerra
 				L.Crater = FVector2f(BX + Hash01(H * 23u) * LP, BY + Hash01(H * 29u) * LP);
 			}
 			// (Claude di Manu) UN GRANDE SCENARIO: uno ogni quattro isolati, mai sui viali larghi (li' manca lo spazio)
-			if (const uint8 Sc = StreetW(AX) == SW && StreetW(AY) == SW && S.Collapsed < 0.6f && S.StreetZ > WaterLevel - 6 ? SceneAt(FloorDiv(Cx, LP), FloorDiv(Cy, LP), 4, Seed) : (uint8)0)
+			// Attorno, a macchie, le citta' della trama; e sparse le case della razza che ha costruito il pianeta (queste stanno anche sui viali)
+			uint8 Sc = 0;
+			if (S.Collapsed < 0.6f && S.StreetZ > WaterLevel - 6)
+			{
+				const int32 Lx = FloorDiv(Cx, LP), Ly = FloorDiv(Cy, LP);
+				const uint8 Th = StoryTheme(Lx, Ly, 12, Seed);
+				if (!Th && StreetW(AX) == SW && StreetW(AY) == SW) { Sc = SceneAt(Lx, Ly, 4, Seed); }
+				if (!Sc && Hash01(H * 43u) < (Th ? 0.72f : 0.2f)) { Sc = (uint8)((Th ? Th * 10 + 1 : 5) + (Hash(Lx, Ly, 5u) >> 4) % 4u); }
+			}
+			if (Sc)
 			{
 				FBuilding& M = L.B;
 				M.bValid = true; M.Scene = Sc;
@@ -562,7 +571,7 @@ namespace EyeTerra
 				M.Wall = PlanetWall(PlanetAt(Cx), 0.3f);
 				M.Min = FIntPoint(BX + SW, BY + SW);
 				M.Max = FIntPoint(BX + LP - 1, BY + LP - 1);
-				M.Height = FMath::Min(78, WorldHeight - M.Ground - 8);
+				M.Height = FMath::Min(SceneHeight(M.Scene, M.Style), WorldHeight - M.Ground - 8);
 				L.CraterR = 0.f;
 				return;
 			}
@@ -595,6 +604,61 @@ namespace EyeTerra
 		FWriteScopeLock WL(GSprawlLock);
 		if (GSprawl.Num() > 150000) { GSprawl.Reset(); }
 		return GSprawl.Add(Key, L);
+	}
+
+	// ------------------------------------------------------------------
+	// (Claude di Manu) I relitti: la porta degli umani, il colosso, la chiglia, il cimitero dei robot, il pozzo dei server
+	// ------------------------------------------------------------------
+	static FRWLock GRelicLock;
+	static TMap<uint64, FGenerator::FRelic> GRelics;
+
+	bool FGenerator::RelicIn(int32 CellX, int32 CellY, FRelic& Out) const
+	{
+		const uint64 Key = ((uint64)(uint32)(CellX + 100000) << 40) ^ ((uint64)(uint32)(CellY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
+		{
+			FReadScopeLock R(GRelicLock);
+			if (const FRelic* Hit = GRelics.Find(Key)) { Out = *Hit; return Out.Kind >= 0; }
+		}
+		FRelic Re;
+		const uint32 H = Hash(CellX, CellY, Seed ^ 0x9E11Cu);
+		for (int32 k = 0; k < 7 && Re.Kind < 0 && Hash01(H) < 0.8f; ++k)
+		{
+			const uint32 Hk = Hash(k, 77, H);
+			const int32 X = CellX * RelicCell + 48 + (int32)(Hash01(Hk) * (RelicCell - 96)), Y = CellY * RelicCell + 48 + (int32)(Hash01(Hk * 5u) * (RelicCell - 96));
+			if (IsMoon(PlanetAt(X)) || EdgeDistance(X, Y) < EdgeSea + 60) { continue; }
+			// tutto attorno: niente citta', niente acqua, e abbastanza in piano
+			int32 Lo = 9999, Hi = -9999; bool bOk = true;
+			for (int32 q = 0; q < 9 && bOk; ++q)
+			{
+				const FColumnSample S = Sample(X + (q % 3 - 1) * 30, Y + (q / 3 - 1) * 30);
+				bOk = S.Urban < 0.35f && S.CityWeight <= 0.f && S.Height > WaterLevel + 1;
+				Lo = FMath::Min(Lo, S.Height); Hi = FMath::Max(Hi, S.Height);
+			}
+			if (!bOk || Hi - Lo > 9) { continue; }
+			TArray<FPlace> Pl;
+			PlacesNear(X, Y, 80, Pl);
+			if (Pl.Num()) { continue; }
+			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); bOk &= FMath::Abs(Sh.X - X) > 130 || FMath::Abs(Sh.Y - Y) > 130; }
+			if (!bOk) { continue; }
+			Re.X = X; Re.Y = Y; Re.Z = (float)Sample(X, Y).Height; Re.Seed = Hk;
+			Re.Kind = (int32)((Hk >> 7) % 5u);
+			if (Re.Kind == 4 && Re.Z < WaterLevel + 6) { Re.Kind = 3; }   // il pozzo si allagherebbe
+		}
+		FWriteScopeLock WL(GRelicLock);
+		if (GRelics.Num() > 40000) { GRelics.Reset(); }
+		Out = GRelics.Add(Key, Re);
+		return Out.Kind >= 0;
+	}
+
+	bool FGenerator::RelicNear(int32 X, int32 Y, float Dist) const
+	{
+		const int32 D = FMath::CeilToInt(Dist);
+		for (int32 cy = FloorDiv(Y - D, RelicCell); cy <= FloorDiv(Y + D, RelicCell); ++cy)
+		for (int32 cx = FloorDiv(X - D, RelicCell); cx <= FloorDiv(X + D, RelicCell); ++cx)
+		{
+			if (FRelic R; RelicIn(cx, cy, R) && FMath::Square(R.X - X) + FMath::Square(R.Y - Y) < Dist * Dist) { return true; }
+		}
+		return false;
 	}
 
 	// ------------------------------------------------------------------

@@ -44,12 +44,12 @@ void AEyeSurvivor::ApplyGunLook(int32 Slot)
 		return;
 	}
 	const FEyeGun& G = Guns[Slot];
-	if (GunAccents.IsValidIndex(Slot) && GunAccents[Slot])
+	if (GunAccents.IsValidIndex(G.Body) && GunAccents[G.Body])
 	{
-		GunAccents[Slot]->SetHiddenInGame(!G.bGlow);
-		GunAccents[Slot]->SetCustomPrimitiveDataVector4(0, FVector4(G.Tracer.R, G.Tracer.G, G.Tracer.B, 14.f));
+		GunAccents[G.Body]->SetHiddenInGame(!G.bGlow);
+		GunAccents[G.Body]->SetCustomPrimitiveDataVector4(0, FVector4(G.Tracer.R, G.Tracer.G, G.Tracer.B, 14.f));
 	}
-	if (Slot == EyeArsenal::SMelee)
+	if (G.Body == EyeArsenal::SMelee)
 	{
 		// le spade di luce: la lama accesa al posto della testa del piccone
 		const bool bBlade = G.bGlow;
@@ -77,6 +77,7 @@ bool AEyeSurvivor::EquipArsenal(int32 Weapon, int32 Slot)
 		const bool b = EquipArsenal(Weapon, Slot);
 		bRites = true;
 		for (int32 i = 0; i < NumGuns; ++i) { Swap(Guns[i], GunsKept[i]); }
+		if (bRobotGuns) { for (int32 i = 0; i < NumGuns; ++i) { ApplyGunLook(i); } }   // le armi dei robot riprendono il loro aspetto
 		return b;
 	}
 	if (Weapon < 0)

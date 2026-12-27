@@ -437,7 +437,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Vertical=Vel.Z;
 	A.WallYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Pose.Yaw/90.f)*90.f-Pose.Yaw);
 	A.TravelYaw=FRotator::NormalizeAxis(Vel.Rotation().Yaw-Pose.Yaw);
-	A.Gun = Pose.Gun; A.bNoGun = NoGuns();
+	A.Gun = BodyGun(); A.bNoGun = NoGuns();
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost; A.Bare = Pose.Bare; A.Health = FMath::Clamp(Pose.Health / 100.f, 0.f, 1.f);
 	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->HasGunnerSeat())) || (Pose.Extra & EyePoseExtra::Helm);
@@ -1106,6 +1106,7 @@ void AEyeSurvivor::BuildViewModel()
 			Acc = Box(Guns[i].Muzzle, FVector(-14.f, 1.7f, 0.f), FVector(18.f, 0.4f, 0.7f), FLinearColor(1.f, 1.f, 1.f), 0.2f, 0.f, 12.f);   // sul fianco: mai sulla linea di mira
 		}
 		GunAccents.Add(Acc);
+		Guns[i].Body = i;
 		BaseGuns[i] = Guns[i];
 	}
 	for (int32 i = 0; i < NumGuns; ++i)
@@ -2424,7 +2425,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	const float SY = FMath::PerlinNoise1D(ShakeTime * 11.f + 50.f) * 2.2f * T2;
 	const float SR = FMath::PerlinNoise1D(ShakeTime * 11.f + 100.f) * 1.8f * T2;
 
-	const float AimBack = EyeGunFeel::Get(Guns[Current].Arsenal, Current).Return;
+	const float AimBack = EyeGunFeel::Get(Guns[Current].Looks(), Guns[Current].Body).Return;
 	RecoilPitch = FMath::FInterpTo(RecoilPitch, 0.f, Dt, AimBack);
 	RecoilYaw = FMath::FInterpTo(RecoilYaw, 0.f, Dt, AimBack);
 	const float TargetLean = bDead ? 75.f : (bSliding ? -8.f : -In.Move.Y * 1.2f);
@@ -2724,7 +2725,7 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	FVector F = GetActorLocation();
 	FQuat Q = GetActorQuat();
 	FEyeAvatarIn A;
-	A.Gun = Current; A.bNoGun = NoGuns();
+	A.Gun = BodyGun(); A.bNoGun = NoGuns();
 	if (bRideBody)
 	{
 		// seduto al volante (o al posto del passeggero), come lo vedono gli altri
@@ -2852,7 +2853,7 @@ void AEyeSurvivor::StartReload()
 	ReloadPhaseDuration = ReloadTimer;
 	if (!G.bShellByShell)
 	{
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReloadSound(EyeGunFeel::ReloadFor(G.Arsenal, Current)), 0.7f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReloadSound(EyeGunFeel::ReloadFor(G.Looks(), G.Body)), 0.7f); }
 	}
 }
 
@@ -3011,7 +3012,7 @@ void AEyeSurvivor::Fire()
 	const bool bLeftGun = bDualGuns && DualRoot && !(DualShot & 1);   // (Claude di Manu) destra, sinistra, destra...
 	if (!bLeftGun) { --G.Ammo; }   // due armi, due caricatori
 	// (Claude di Simo) IL CARATTERE DELL'ARMA (Terra/EyeGunFeel)
-	const EyeGunFeel::FFeel& Feel = EyeGunFeel::Get(G.Arsenal, Current);
+	const EyeGunFeel::FFeel& Feel = EyeGunFeel::Get(G.Looks(), G.Body);
 	GunStreak = FireCooldown < -0.28f ? 0 : GunStreak + 1;
 	const FVector2D Climb = EyeGunFeel::Path(Feel.Path, GunStreak);
 	EyeLiveFront::Shot(this);
@@ -3036,6 +3037,7 @@ void AEyeSurvivor::Fire()
 	const TArray<AActor*> NoSkip;
 	const EyeFactionShot::FAttack* Rite = G.bRite ? EyeFactionShot::Get(Faction, Current, KitKind()) : nullptr;   // (Claude di Simo) sputi, magie e le armi nel braccio dei robot
 	if (Rite && IsRobot() && Rite->Act == EyeFactionShot::Hammer) { G.Ammo = G.Mag; }   // il maglio non si scarica
+	if (Rite && IsRobot() && Rite->Act == EyeFactionShot::Hammer) { HammerT = 0.f; }
 	if (Rite) { RiteHand = IsRobot() || !RiteHand; Muzzle = RiteMuzzle(); RiteKick[RiteHand ? 1 : 0] = 1.f; }
 	const uint8 ShotKind = Rite ? Rite->Kind : EyeShotFx::KindFor(G.Arsenal, Current);   // (Claude di Simo) che colpo spara
 	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha)) * (bDualGuns ? 2.2f : 1.f);
@@ -3214,7 +3216,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	AimAlpha = FMath::FInterpTo(AimAlpha, (In.bAim && !bDualGuns && !bSprinting && ReloadTimer <= 0.f && !bDead) ? 1.f : 0.f, Dt, 14.f);
 	FlashTime -= Dt;
 	if (FlashTime <= 0.f) { MuzzleLight->SetIntensity(0.f); }
-	EyeMotion::Spring(Kick,KickVel,0.f,EyeGunFeel::Get(G.Arsenal, Current).Stiff,Dt);
+	EyeMotion::Spring(Kick,KickVel,0.f,EyeGunFeel::Get(G.Looks(), G.Body).Stiff,Dt);
 	Kick = FMath::Clamp(Kick, -0.5f, 1.2f);
 	EyeMotion::Spring(DualKick, DualKickV, 0.f, 17.f, Dt); DualKick = FMath::Clamp(DualKick, -0.5f, 1.2f);
 	EyeMotion::Spring(DualRoll, DualRollV, 0.f, 11.f, Dt);
@@ -3308,7 +3310,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 			const int32 Take = FMath::Min(Need, G.Reserve);
 			G.Ammo += Take;
 			G.Reserve -= Take;
-			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReadySound(EyeGunFeel::ReloadFor(G.Arsenal, Current)), 0.7f); }
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(EyeGunFeel::ReadySound(EyeGunFeel::ReloadFor(G.Looks(), G.Body)), 0.7f); }
 		}
 	}
 
@@ -3354,7 +3356,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 	Off.Z += SwayLag.Y * 0.8f * Calm;
 	Rot.Yaw += SwayLag.X * 1.2f * Calm;
 	Rot.Pitch += SwayLag.Y * 1.2f * Calm;
-	Off.X -= Kick * EyeGunFeel::Get(G.Arsenal, Current).Back;
+	Off.X -= Kick * EyeGunFeel::Get(G.Looks(), G.Body).Back;
 	Rot.Pitch += Kick * G.Recoil * 1.4f;
 	Off.Z -= LandDip * 0.08f;
 
@@ -3382,7 +3384,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		const float Phase = ReloadProgress();
 		const float Raise = FMath::SmoothStep(0.f, 0.2f, Phase);
 		const float Settle = 1.f - FMath::SmoothStep(0.72f, 1.f, Phase);
-		const uint8 Hands = G.bShellByShell ? (uint8)EyeGunFeel::RMag : EyeGunFeel::ReloadFor(G.Arsenal, Current);
+		const uint8 Hands = G.bShellByShell ? (uint8)EyeGunFeel::RMag : EyeGunFeel::ReloadFor(G.Looks(), G.Body);
 		const float S = G.bShellByShell ? FMath::Min(1.f, ReloadTimer * 6.f) * 0.7f : Hands != EyeGunFeel::RMag ? 0.f : Raise * Settle;
 		if (Hands != EyeGunFeel::RMag) { EyeGunFeel::ReloadPose(Hands, Phase, Off, Rot); }
 		Off.X -= 3.2f * S;
@@ -3394,7 +3396,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		{
 			Off.Z += FMath::Sin(Phase * PI) * 1.5f;
 		}
-		else if (Current == 2)
+		else if (G.Body == 2)
 		{
 			// il caricatore esce e rientra
 			const float P = 1.f - ReloadTimer / G.ReloadTime;
@@ -3409,7 +3411,7 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 			G.Moving->SetRelativeLocationAndRotation(FVector(-4.f - Back * 5.f, 2.f, 1.f), FRotator(0.f, 0.f, -Back * 70.f));
 		}
 	}
-	else if (Current == 2)
+	else if (G.Body == 2)
 	{
 		G.Moving->SetRelativeLocation(FVector(4.f, 0.f, -3.5f));
 	}
@@ -3474,8 +3476,9 @@ void AEyeSurvivor::UpdateViewModel(float Dt)
 		}
 		G.Moving->SetRelativeLocation(FVector(22.f - P * 9.f, 0.f, -1.9f));
 	}
+	HammerPose(Off, Rot);
 	// Il tamburo gira a ogni colpo
-	if (Current == 0)
+	if (G.Body == 0)
 	{
 		const float Angle = (6 - G.Ammo) * 60.f + Kick * 30.f;
 		G.Moving->SetRelativeRotation(FRotator(0.f, 0.f, Angle));

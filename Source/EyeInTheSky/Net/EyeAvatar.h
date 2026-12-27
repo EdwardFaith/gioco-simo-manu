@@ -4,6 +4,7 @@
 // accovacciato, seduto alla guida, morto per terra. Braccia e gambe si possono perdere.
 #pragma once
 
+#include "Terra/EyeSpiderGait.h"
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeStyle.h"
@@ -131,6 +132,7 @@ private:
 	void BuildAngel(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
 	void BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
 	void TurnDrum(float Dt, int32 Pick);
+	bool HoldGun(int32 Arm, float Reload);
 	void TickKind(float Dt, const FEyeAvatarIn& In);
 	int32 Kind = 0, ArmPick = 0;
 	float CoreZ = 118.f, DrumYaw = 0.f, ArmOut[3] = { 0.f, 0.f, 0.f };
@@ -216,6 +218,12 @@ private:
 	USceneComponent* GoldWing[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };   // alte, medie, basse: destra e sinistra
 	USceneComponent* Elbow[2] = { nullptr, nullptr };   // il gomito del soldato rosso
 	USceneComponent* SpiderLeg[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+	/** (Claude di Manu) le ginocchia del ragno e i piedi piantati nel mondo (Terra/EyeSpiderGait.h). */
+	USceneComponent* SpiderKnee[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+	FEyeSpiderGait Gait;
+	FVector LastRoot = FVector::ZeroVector, RootVel = FVector::ZeroVector;
+	void BuildSpiderLeg(int32 i, const TCHAR* Prefix);
+	void TickSpiderLegs(float Dt, const FEyeAvatarIn& In, float Air, float Wall, const float (&Raise)[6]);
 	bool bSpider = false;
 	EyeMotion::State Motion;
 	float WingBeat=0.f, ClimbAngle=0.f, FootKick=0.f;

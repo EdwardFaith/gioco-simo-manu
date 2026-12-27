@@ -639,13 +639,26 @@ void AEyeTerraFX::Tracer(const FVector& From, const FVector& To, const FLinearCo
 	FEyeParticle P;
 	P.Pos = From + D / Len * FMath::Min(150.f, Len * 0.5f);
 	P.Vel = D / Len * Speed;
-	P.Size = FVector(FMath::Min(Len, 260.f), Width, Width);
+	// (Claude di Manu) era una sbarra sola, larga e bianca: ora una testa corta e rovente e dietro una scia sottile del suo colore
+	const float L = FMath::Min(Len, 260.f);
+	const FVector Dir = D / Len;
+	const float Top = FMath::Max3(Color.R, Color.G, FMath::Max(Color.B, 0.01f));
+	const FLinearColor Pure(FMath::Square(Color.R / Top), FMath::Square(Color.G / Top), FMath::Square(Color.B / Top));
 	P.Life = FMath::Max(0.02f, (Len - 150.f) / Speed);
 	P.Gravity = 0.f;
-	P.Color = Color;
-	P.Emissive = 20.f;
 	P.Flags = AlignVel;
+	P.Size = FVector(L * 0.24f, Width * 0.62f, Width * 0.62f);
+	P.Color = FMath::Lerp(Pure, FLinearColor::White, 0.35f);
+	P.Emissive = 12.f;
 	Spawn(P, true);
+	if (Len > 200.f)
+	{
+		P.Pos -= Dir * L * 0.52f;
+		P.Size = FVector(L * 0.8f, Width * 0.30f, Width * 0.30f);
+		P.Color = Pure;
+		P.Emissive = 5.f;
+		Spawn(P, true);
+	}
 }
 
 void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
@@ -792,12 +805,12 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	FEyeParticle P;
 	P.Pos = (From + To) * 0.5f;
 	P.Vel = FVector::ZeroVector;
-	P.Size = FVector(Len, Width, Width);
+	P.Size = FVector(Len, Width * 0.55f, Width * 0.55f);
 	P.Rot = FRotationMatrix::MakeFromX(D / Len).ToQuat();
 	P.Life = Life;
 	P.Gravity = 0.f;
-	P.Color = Color;
-	P.Emissive = 25.f;
+	P.Color = FMath::Lerp(Color, FLinearColor::White, 0.12f);
+	P.Emissive = 9.f;   // (Claude di Manu) a 25 diventava una sbarra bianca: cosi' resta del suo colore
 	P.Flags = Fade;
 	Spawn(P, true);
 }

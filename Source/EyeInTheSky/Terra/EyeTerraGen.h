@@ -365,6 +365,11 @@ namespace EyeTerra
 		FBuilding BuildingAt(const FCity& City, int32 LotX, int32 LotY) const;
 		/** (Claude di Manu) Il lotto della citta' infinita: X = AX * LotPitch .. + LotPitch - 1 (la strada e' nei primi StreetWidth). */
 		FSprawlLot SprawlLot(int32 AX, int32 AY) const;
+		/** (Claude di Manu) I relitti della trama: al massimo uno per cella, dove non c'e' niente (sempre lo stesso posto). */
+		struct FRelic { float X = 0.f, Y = 0.f, Z = 0.f; int32 Kind = -1; uint32 Seed = 0; };
+		static constexpr int32 RelicCell = 288;
+		bool RelicIn(int32 CellX, int32 CellY, FRelic& Out) const;
+		bool RelicNear(int32 X, int32 Y, float Dist) const;
 		/** Riempie una colonna intera (ColumnVolume byte, indice x + 32*(y + 32*z)). */
 		void GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples = nullptr) const;
 		/** La citta' di una cella della griglia delle citta' (se c'e'). */

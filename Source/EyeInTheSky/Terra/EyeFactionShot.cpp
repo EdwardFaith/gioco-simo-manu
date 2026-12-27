@@ -161,6 +161,7 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 	{
 		if (bRites) { for (int32 i = 0; i < NumGuns; ++i) { Guns[i] = GunsKept[i]; } }
 		bRites = false;
+		DressRobot();
 		return;
 	}
 	if (!bRites) { for (int32 i = 0; i < NumGuns; ++i) { GunsKept[i] = Guns[i]; } }
@@ -187,6 +188,7 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 		for (int32 i = 0; i < 3; ++i) { Guns[i].bMelee = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Blades; Guns[i].bRite = !Guns[i].bMelee; Guns[i].BlockDamage = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Shoot ? 1 : 2; Guns[i].Tracer = EyeFactionShot::ArmColor(EyeFactionShot::Get(F, i, Kd)->Act); }
 	}
 	Current = F == EyeFaction::Fnord && Kd <= 0 ? 3 : 0;   // gli Fnord partono con le falci
+	DressRobot();
 }
 
 FVector AEyeSurvivor::RiteMuzzle() const
@@ -194,11 +196,17 @@ FVector AEyeSurvivor::RiteMuzzle() const
 	const FVector Eye = Camera->GetComponentLocation(), Fwd = Camera->GetForwardVector();
 	if (IsRobot())
 	{
-		// dalla bocca dell'arma in cima al tamburo
-		if (!bThirdShown && FpDrum.IsValid() && FpDrum->IsVisible()) { return GunToView(FpDrum->GetComponentLocation() + Fwd * 24.f); }
+		// dalla bocca dell'arma che ha in mano
+		if (!bThirdShown && Guns[Current].Muzzle && Guns[Current].Model->IsVisible()) { return GunToView(Guns[Current].Muzzle->GetComponentLocation()); }
 		return Eye + Fwd * 70.f + Camera->GetRightVector() * 22.f - Camera->GetUpVector() * 22.f;
 	}
-	if (Faction == EyeFaction::Fnord) { return Eye + Fwd * 55.f - Camera->GetUpVector() * 24.f; }   // dalla bocca
+	if (Faction == EyeFaction::Fnord)
+	{
+		// (Claude di Manu) dalla punta delle due braccia davanti, una volta a destra e una a sinistra: si vede da dove esce
+		const USceneComponent* Claw = Extra[RiteHand ? 0 : 1];
+		if (!bThirdShown && Claw && Claw->IsVisible()) { return GunToView(Claw->GetComponentLocation()); }
+		return Eye + Fwd * 60.f + Camera->GetRightVector() * (RiteHand ? 22.f : -22.f) - Camera->GetUpVector() * 24.f;
+	}
 	const float Side = RiteHand ? 1.f : -1.f;
 	if (!bThirdShown && MeleeHand[RiteHand ? 3 : 1] && MeleeHand[RiteHand ? 3 : 1]->IsVisible()) { return GunToView(MeleeHand[RiteHand ? 3 : 1]->GetComponentLocation() + Fwd * 12.f); }
 	return Eye + Fwd * 60.f + Camera->GetRightVector() * Side * 24.f - Camera->GetUpVector() * 20.f;
@@ -428,7 +436,8 @@ void AEyeSurvivor::RitePose(int32 s, FVector& At, FRotator& Rot) const
 	const float T = GetWorld()->GetTimeSeconds(), Side = s ? 1.f : -1.f, K = RiteKick[s];
 	const bool bLow = Current == 3;
 	const float Walk = FMath::Sin(BobPhase + s * PI) * BobAmount;
-	At = FVector(35.f + 1.4f * Walk, Side * (16.f + 0.4f * FMath::Sin(T * 0.9f + s)), (bLow ? -23.f : -17.5f) + 0.5f * FMath::Sin(T * 1.5f + s * 1.3f) - FMath::Abs(Walk) * 0.8f);
+	// (Claude di Manu) piu' in alto e piu' vicine: si devono vedere sempre tutte e due
+	At = FVector(33.f + 1.4f * Walk, Side * (14.5f + 0.4f * FMath::Sin(T * 0.9f + s)), (bLow ? -18.f : -11.5f) + 0.5f * FMath::Sin(T * 1.5f + s * 1.3f) - FMath::Abs(Walk) * 0.8f);
 	Rot = FRotator(bLow ? 18.f : 44.f + 2.f * FMath::Sin(T * 1.2f + s * 2.f), -Side * 10.f, Side * 14.f);
 	At += FVector(15.f, -Side * 5.f, 6.f) * K;
 	Rot.Pitch += 26.f * K;

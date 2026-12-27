@@ -107,6 +107,12 @@ namespace EyeTerra
 	/** Una colonna del palazzo, nello stile della sua civilta'. bAlive: intatto, finestre accese, bordo del tetto Accent. */
 	/** (Claude di Manu) Un grande scenario (B.Scene) sul lotto che comincia a LotX, LotY; Sx, Sy: quanto sono larghe le sue strade. */
 	void StampScene(FStamp& St, const FBuilding& B, int32 LotX, int32 LotY, int32 Sx, int32 Sy, int32 Pl, bool bAlive);
+	/** (Claude di Manu) Le citta' della trama: quale (1..5, 0 nessuna) copre il lotto LX, LY; macchie rotonde dentro celle di N lotti. */
+	uint8 StoryTheme(int32 LX, int32 LY, int32 N, uint32 S);
+	/** Quanto e' alto, circa, un lotto-scenario (per le sagome viste in volo e per le isole che ci passano sopra). */
+	int32 SceneHeight(uint8 Scene, uint8 Style);
+	/** Un relitto grande nel paese vuoto: 0 la porta, 1 il colosso caduto, 2 la chiglia, 3 il cimitero dei robot, 4 il pozzo dei server. */
+	void StampRelic(FStamp& St, float X, float Y, float Z, int32 Kind, uint32 InSeed);
 	/** Il pezzo grande in mezzo a un incrocio: dado di schermi (0), crociera di marmo (1), tela con le zanne (2). Sotto ci si passa. */
 	void StampCrossing(FStamp& St, int32 X, int32 Y, int32 Ground, uint8 Style, int32 Pl, uint32 InSeed, bool bAlive);
 	/** Un'isola che galleggia sopra le citta' dei Fedeli: guglia, anello, cascate. Z = il prato. */

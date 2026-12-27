@@ -41,18 +41,35 @@ void EyeScenesTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		for (const FString& Bit : Bits)
 		{
 			const int32 Pl = FCString::Atoi(*Bit), AX0 = FloorDiv(Pl * PlanetSpacing, LP);
-			FIntPoint Found[5]; bool bOk[5] = {};
+			FIntPoint Found[64]; bool bOk[64] = {};
+			int32 First = 1, Until = 4;   // -EyeScenariDa= -EyeScenariA=: 5..8 le case, 11..54 le citta' della trama, 60..64 i relitti
+			FParse::Value(FCommandLine::Get(), TEXT("EyeScenariDa="), First); FParse::Value(FCommandLine::Get(), TEXT("EyeScenariA="), Until);
 			for (int32 r = 6; r < 70; ++r) for (int32 s = 0; s < r * 8; ++s)
 			{
 				// un quadrato sempre piu' largo attorno al centro del pianeta
 				const int32 Side = s / (r * 2), K = s % (r * 2) - r;
 				const FIntPoint A = Side == 0 ? FIntPoint(K, -r) : (Side == 1 ? FIntPoint(r, K) : (Side == 2 ? FIntPoint(-K, r) : FIntPoint(-r, -K)));
 				const FSprawlLot L = Gen.SprawlLot(AX0 + A.X, A.Y);
-				if (!L.B.bValid || !L.B.Scene || bOk[L.B.Scene] || (L.Capital < 3) != bCap || L.Collapsed > 0.3f || L.Ground < WaterLevel + 3) { continue; }
+				if (!L.B.bValid || !L.B.Scene || L.B.Scene > 59 || bOk[L.B.Scene] || (L.Capital < 3) != bCap || L.Collapsed > 0.3f || L.Ground < WaterLevel + 3) { continue; }
 				bOk[L.B.Scene] = true; Found[L.B.Scene] = FIntPoint(AX0 + A.X, A.Y);
 			}
-			for (int32 k = 1; k < 5; ++k)
+			if (Until >= 60)
 			{
+				// i relitti: i piu' vicini al centro, uno per tipo
+				const int32 Cx = FloorDiv(Pl * PlanetSpacing, FGenerator::RelicCell);
+				for (int32 r = 0; r < 14; ++r) for (int32 j = -r; j <= r; ++j) for (int32 i = -r; i <= r; ++i)
+				{
+					FGenerator::FRelic Re;
+					if (FMath::Max(FMath::Abs(i), FMath::Abs(j)) != r || !Gen.RelicIn(Cx + i, j, Re) || bOk[60 + FMath::Min(Re.Kind, 3)] && Re.Kind != 4) { continue; }
+					static bool bPit = false; if (Re.Kind == 4) { if (bPit) { continue; } bPit = true; } else { bOk[60 + Re.Kind] = true; }
+					const FVector C = FVector(Re.X, Re.Y, Re.Z) * VoxelSize;
+					FStop S; S.Pl = Pl; S.Scene = 60 + Re.Kind; S.From = C + FVector(-3300.0, -1700.0, 420.0); S.At = C + FVector(0, 0, 900.0); Stops.Add(S);
+					S.bHigh = true; S.From = C + FVector(-2900.0, -2900.0, 2600.0); S.At = C + FVector(0, 0, Re.Kind == 4 ? 0.0 : 600.0); Stops.Add(S);
+				}
+			}
+			for (int32 k = First; k <= FMath::Min(Until, 54); ++k)
+			{
+				if (k > 8 && (k < 11 || k % 10 == 0 || k % 10 > 4)) { continue; }
 				if (!bOk[k]) { UE_LOG(LogTemp, Warning, TEXT("EyeScenari: %d scenario %d NON TROVATO"), Pl, k); continue; }
 				const FBuilding B = Gen.SprawlLot(Found[k].X, Found[k].Y).B;
 				const bool bX = FRng(B.Seed * 31u + 7u).F() < 0.5f;
@@ -62,7 +79,7 @@ void EyeScenesTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				FStop S; S.Pl = Pl; S.Scene = k; S.From = Cross; S.At = C + FVector(0, 0, 1700.0); Stops.Add(S);
 				S.bHigh = true; S.From = C + D.GetSafeNormal() * 4600.0 + FVector(0, 0, 3300.0); S.At = C + FVector(0, 0, 1700.0); Stops.Add(S);
 				// la vista: sopra i tetti, verso l'orizzonte (isole, guglie, l'aria del pianeta)
-				if (k == 1 || k == 3) { S.Scene = 4 + k; S.From = C + FVector(-2500.0, 0, 6500.0); S.At = S.From + (k == 1 ? FVector(4000.0, 2500.0, -300.0) : FVector(-3000.0, 4000.0, 600.0)); Stops.Add(S); }
+				if (k == 1 || k == 3) { S.Scene = 90 + k; S.From = C + FVector(-2500.0, 0, 6500.0); S.At = S.From + (k == 1 ? FVector(4000.0, 2500.0, -300.0) : FVector(-3000.0, 4000.0, 600.0)); Stops.Add(S); }
 			}
 		}
 		if (APlayerController* PC = Cast<APlayerController>(Me->GetController()))
@@ -109,7 +126,7 @@ void EyeScenesTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		UE_LOG(LogTemp, Display, TEXT("EyeScenari: %d %s scenario %d %s: %.1f FPS (peggiore %.1f ms), caricato in %.1f s, blocchi %d"), S.Pl, *Planet(S.Pl).Name, S.Scene, S.bHigh ? TEXT("alto") : TEXT("strada"), 1000.0 * Frames / Sum, Worst, StopT - Ready, Count());
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Scena%02d_%d_%s"), S.Pl, S.Scene, S.bHigh ? TEXT("alto") : TEXT("strada")), false, false);
 		bShot = true;
-		if (bBreak && S.bHigh && S.Scene < 5)
+		if (bBreak && S.bHigh && S.Scene < 90)
 		{
 			const FVector C(S.At.X, S.At.Y, S.At.Z - 1700.0);
 			for (const FVector& D : { FVector(0, 0, 500), FVector(600, 0, 450), FVector(-600, 0, 450), FVector(0, 600, 450), FVector(0, -600, 450) }) { W->Detonate(C + D, 800.f, 300.f, nullptr); }

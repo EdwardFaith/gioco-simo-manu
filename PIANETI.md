@@ -143,24 +143,41 @@ Qui sotto le scelte dell'utente, pianeta per pianeta. Quando un pianeta e' "DECI
   chi ne prende la base mentre cade ne ha i comandi e la puo' deviare. Dopo 10 lune cadute i nemici smettono di lanciarle.
 
 ## I MOSTRI GIGANTI (2026-12-25, Terra/EyeBeast.*)
-- RUGGINE: il VERME DELLE SABBIE (75 m). Viaggia sotto terra e sente i PASSI: chi sta fermo o cammina piano non viene trovato. Salta fuori dove ti ha
+- RUGGINE: IL TARLO DELLA GUERRA (il verme delle sabbie, 75 m). Viaggia sotto terra e sente i PASSI: chi sta fermo o cammina piano non viene trovato. Salta fuori dove ti ha
   sentito, o si alza come una torre e sputa massi. Punto debole: la gola, quando apre la bocca.
-- GELO: lo YETI (18 m). Pugni a terra con la crepa di ghiaccio, massi, la carica: se sbatte in un palazzo resta stordito. Punto debole: il cuore nel petto, gli occhi.
-- BRACE: la SALAMANDRA (45 m). Soffio di fuoco (poi riprende fiato), frustata di coda, palle di lava. Punto debole: la gola, la lava sulla schiena, gli occhi.
+- GELO: PAZIENTE ZERO (lo yeti, 18 m). Pugni a terra con la crepa di ghiaccio, massi, la carica: se sbatte in un palazzo resta stordito. Punto debole: il cuore nel petto, gli occhi.
+- BRACE: LA FEBBRE (la salamandra, 45 m). Soffio di fuoco (poi riprende fiato), frustata di coda, palle di lava. Punto debole: la gola, la lava sulla schiena, gli occhi.
 - Ne arriva uno circa 70 secondi dopo che qualcuno e' a terra; abbattuto, il prossimo dopo 7 minuti. Premio a tutti i vicini: 120 denti, 80 risorse.
-- ABISSO: il LEVIATANO (70 m). Vive solo in mare: salta da un'acqua all'altra passandoti sopra, o si alza e spazza la riva con un getto. Lontano dal mare
+- ABISSO: IL DILUVIO (il leviatano, 70 m). Vive solo in mare: salta da un'acqua all'altra passandoti sopra, o si alza e spazza la riva con un getto. Lontano dal mare
   sei al sicuro. Punto debole: la gola.
-- SELVA: il GUARDIANO DEL TEMPIO (18 m). Pugni, il raggio dell'occhio (poi resta accecato), le radici tre volte sotto i piedi. Punto debole: l'occhio, il cuore di linfa.
-- VELO: la REGINA DELL'ALVEARE (22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
-- GRAN BANDA: la MANTA DEL CIELO, l'unica che vola. Picchiata, pioggia di spore che lasciano nubi, poi si posa 8 secondi a riprendere fiato. Senza un'ala cade e non si rialza. Punto debole: la sacca accesa sotto la pancia, gli occhi.
+- SELVA: IL CUSTODE DELL'EDEN (il guardiano del tempio, 18 m). Pugni, il raggio dell'occhio (poi resta accecato), le radici tre volte sotto i piedi. Punto debole: l'occhio, il cuore di linfa.
+- VELO: LA MADRE DI TUTTI I NIDI (la regina, 22 m). Falci, pioggia d'acido che lascia nubi, il balzo (poi e' stanca). Punto debole: le uova accese nell'addome, gli occhi.
+- GRAN BANDA: IL SUDARIO DI DIO (la manta), che vola. Picchiata, pioggia di spore che lasciano nubi, poi si posa 8 secondi a riprendere fiato. Senza un'ala cade e non si rialza. Punto debole: la sacca accesa sotto la pancia, gli occhi.
 - I BOSS DEI PIANETI-CASA non arrivano da soli: dormono in una tana nascosta a 1,5-3 km dalla base (Terra/EyeHiddenLairs), il ragno avvisa a 250 m,
   a 60 m si svegliano. Se scappi la tana si riaddormenta. Premio: 120 denti + 150 della tana.
-  - TERRA: il MASTINO DI FERRO (macchina da guardia della Edward Industries). Il faro che brucia, tre bombe dalle ciminiere, la mazza sulla coda; dopo il
+  - TERRA: CERBERO 2030 (il mastino di ferro, macchina da guardia della Edward Industries). Il faro che brucia, tre bombe dalle ciminiere, la mazza sulla coda; dopo il
     raggio si surriscalda. Punto debole: la fornace nel petto, il faro.
-  - CORONA: lo SCORPIONE D'ORO (guardiano dei templi). Due chele e il pungiglione, il raggio di luce, si seppellisce e ti esce sotto. Senza pungiglione non
+  - CORONA: IL RELIQUIARIO (lo scorpione d'oro, guardiano dei templi). Due chele e il pungiglione, il raggio di luce, si seppellisce e ti esce sotto. Senza pungiglione non
     spara piu'. Punto debole: la gemma sul dorso, il pungiglione.
-  - OSSARIO: il MILLEPIEDI D'OSSA (75 m). Sente i passi come il verme; sputa sacche da cui nascono larve (mai piu' di sei). Punto debole: la gola verde.
+  - OSSARIO: LA SPINA DI DIO (il millepiedi d'ossa, 75 m). Sente i passi come il verme; sputa sacche da cui nascono larve (mai piu' di sei). Punto debole: la gola verde.
 - MANCANO: i 5 pianeti nuovi.
+
+I nomi sono presi dalla trama (TRAMA.md), scelti da Claude di Manu il 27/12/2026. CINQUE NUOVI, sui pianeti che non ne avevano (Tools/mostri_trama.py):
+- FORGIA: LA CATENA INFINITA. La linea di montaggio che nessuno ha mai fermato: ingranaggi, nastro, trivella. Si muove come la Spina di Dio e sputa macchine
+  finite a meta' che si rimettono in piedi. Punto debole: la fornace sotto la testa.
+- MIRAGGIO: IL FALSO PROFETA. Un sintetico con una veste e uno specchio al posto del volto. Mosse del Reliquiario. Punto debole: le candele sul dorso, il turibolo in coda.
+- TEMPESTA: SERAFINO SENZA DIO. Faceva la scorta a Dio; l'aureola e' spezzata. Vola come il Sudario. Punto debole: il cuore scoperto sotto il petto, gli occhi.
+- CINERARIA: L'OBSOLETO. Un robot del 2026 cresciuto coi pezzi degli altri, col tubo catodico che sorride. Mosse del Custode. Punto debole: lo schermo, la batteria.
+- AURORA: LA VEDOVA DI DIO. Ghiaccio, oro e un velo nero. Mosse della Madre. Punto debole: le luci mai nate nel ventre, gli occhi.
+
+## LE SITUAZIONI (2026-12-27, Terra/EyeSituations.*)
+Scene che succedono da sole a 60-110 m da chi cammina su un pianeta da almeno un minuto e mezzo (mai vicino alle capitali, mai nella Conquista):
+la messa dei Fedeli assediata dai Fnord; i robot disarmati che fanno finta di cenare come gli umani; la fila di sintetici col mercante; il sintetico
+inseguito dai Seguaci (se lo salvi viene con te); i Fnord che mangiano i caduti.
+
+## LE CASE DELLE RAZZE E LE CITTA' DELLA TRAMA (2026-12-27, Terra/EyeTerraGenHomes.cpp, EyeTerraGenStory.cpp)
+Dodici case, quattro per civilta', e venti edifici usciti dalla trama nelle citta' (ospedali e uffici di Edward, reliquie di Dio, nidi e mercati), piu'
+cinque relitti da soli in campagna. Per vederli: `-EyeScenari -EyeCityOnly=0 -EyeScenariDa=5 -EyeScenariA=54`.
 
 ## GLI OBIETTIVI UNICI (2026-12-25, Terra/EyePrizes.*, Terra/EyeTerraGenPrize.cpp)
 - Uno su ogni pianeta di battaglia, a 1-3 km dal centro, segnato sulla mappa. Si prende in tre passi: tre comandi attorno alla costruzione, otto secondi

@@ -1156,11 +1156,23 @@ namespace EyeTerra
 		if (B.Kind == 0 && !(City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3))
 		{
 			B.Scene = SceneAt(LotX, LotY, City.Capital < 3 ? 3 : 4, City.Seed);
+			if (!B.Scene)
+			{
+				// (Claude di Manu) nelle citta' madri si abita nelle case della propria razza (quasi due lotti su tre); in un distretto su tre
+				// resta in piedi una citta' della trama: Edward, i server, la flotta di Dio, i sintetici, gli umani
+				if (City.Capital < 3) { if (Hash01(H * 43u) < 0.62f) { B.Scene = (uint8)(5 + (Hash(LotX, LotY, 5u) >> 4) % 4u); } }
+				else
+				{
+					const uint32 Ch = Hash(City.Center.X, City.Center.Y, City.Seed ^ 0x57A1u);
+					const bool bStory = Hash01(Ch) < 0.36f && D < City.Radius * 0.72f;
+					if (bStory ? Hash01(H * 43u) < 0.6f : Hash01(H * 43u) < 0.24f) { B.Scene = (uint8)((bStory ? 11 + 10 * ((Ch >> 9) % 5u) : 5u) + (Hash(LotX, LotY, 5u) >> 4) % 4u); }
+				}
+			}
 			if (B.Scene)
 			{
 				B.Min = FIntPoint(BaseX + StreetWidth, BaseY + StreetWidth);
 				B.Max = FIntPoint(BaseX + LotPitch - 1, BaseY + LotPitch - 1);
-				B.Height = FMath::Min(78, WorldHeight - City.Ground - 6);
+				B.Height = FMath::Min(SceneHeight(B.Scene, B.Style), WorldHeight - City.Ground - 6);
 				B.Ruin = 0.f;
 			}
 		}
@@ -1932,6 +1944,15 @@ namespace EyeTerra
 			}
 		}
 
+		// --- (Claude di Manu) I RELITTI della trama, nel paese vuoto fra una citta' e l'altra ---
+		{
+			const int32 Rx = FloorDiv(X0 + ChunkSize / 2, RelicCell), Ry = FloorDiv(Y0 + ChunkSize / 2, RelicCell);
+			for (int32 j = -1; j <= 1; ++j) for (int32 i = -1; i <= 1; ++i)
+			{
+				if (FRelic Re; RelicIn(Rx + i, Ry + j, Re)) { StampRelic(St, Re.X, Re.Y, Re.Z, Re.Kind, Re.Seed); }
+			}
+		}
+
 		// --- Avamposti, covi, basi celesti, metro ---
 		for (const FPlace& P : Places)
 		{
@@ -1953,7 +1974,7 @@ namespace EyeTerra
 				const int32 PX = cx * Cell + (int32)(Hash01(H * 3u) * Cell), PY = cy * Cell + (int32)(Hash01(H * 5u) * Cell);
 				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
 				const FColumnSample S = Sample(PX, PY);
-				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f)) { continue; }
+				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || RelicNear(PX, PY, 40.f)) { continue; }
 				if (S.Urban > 0.5f)
 				{
 					// (Claude di Manu) dentro la citta' infinita: il bosco cresce solo dove e' crollata, e mai dentro un palazzo in piedi

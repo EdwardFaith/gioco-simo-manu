@@ -35,10 +35,10 @@ namespace
 	const FSpec Specs[AEyeBeast::NumKinds] = { { 6000.f, 1500.f, 4.5f }, { 5200.f, 620.f, 3.2f }, { 4800.f, 900.f, 3.0f },
 		{ 6400.f, 1700.f, 5.0f }, { 5600.f, 560.f, 3.0f }, { 5600.f, 850.f, 2.6f },
 		{ 4600.f, 1900.f, 3.4f },
-		{ 5200.f, 1000.f, 2.8f }, { 5600.f, 800.f, 2.6f }, { 6200.f, 1600.f, 4.2f } };
+		{ 5200.f, 1000.f, 2.8f }, { 5600.f, 800.f, 2.6f }, { 6200.f, 1600.f, 4.2f }, { 6400.f, 1700.f, 4.0f }, { 5800.f, 760.f, 2.5f }, { 5000.f, 2000.f, 3.2f }, { 6200.f, 520.f, 2.8f }, { 6400.f, 900.f, 2.4f } };
 	const FLinearColor DustCol[AEyeBeast::NumKinds] = { FLinearColor(0.5f, 0.28f, 0.17f), FLinearColor(0.75f, 0.8f, 0.86f), FLinearColor(0.12f, 0.09f, 0.08f),
 		FLinearColor(0.72f, 0.86f, 0.9f), FLinearColor(0.2f, 0.16f, 0.09f), FLinearColor(0.42f, 0.4f, 0.12f), FLinearColor(0.3f, 0.26f, 0.34f),
-		FLinearColor(0.2f, 0.19f, 0.18f), FLinearColor(0.72f, 0.55f, 0.28f), FLinearColor(0.36f, 0.08f, 0.07f) };
+		FLinearColor(0.2f, 0.19f, 0.18f), FLinearColor(0.72f, 0.55f, 0.28f), FLinearColor(0.36f, 0.08f, 0.07f), FLinearColor(0.13f, 0.1f, 0.09f), FLinearColor(0.7f, 0.5f, 0.32f), FLinearColor(0.32f, 0.36f, 0.44f), FLinearColor(0.3f, 0.29f, 0.28f), FLinearColor(0.62f, 0.8f, 0.86f) };
 	constexpr float MantaFeet = 450.f;   // dal centro del corpo agli artigli
 	constexpr float SeaZ = WaterLevel * VoxelSize;
 	/** Mare abbastanza fondo per il leviatano. */
@@ -105,8 +105,8 @@ void AEyeBeast::Go(uint8 NewState)
 
 void AEyeBeast::Cry(float Pitch, float Volume)
 {
-	static const TCHAR* Voice[NumKinds] = { TEXT("spider_screech"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("spider_screech") };
-	static const float Tone[NumKinds] = { 0.32f, 1.25f, 0.5f, 0.7f, 0.5f, 0.8f, 1.7f, 0.85f, 0.62f, 0.4f };
+	static const TCHAR* Voice[NumKinds] = { TEXT("spider_screech"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("spider_screech"), TEXT("colossus_call"), TEXT("colossus_call"), TEXT("spider_screech") };
+	static const float Tone[NumKinds] = { 0.32f, 1.25f, 0.5f, 0.7f, 0.5f, 0.8f, 1.7f, 0.85f, 0.62f, 0.4f, 0.55f, 0.95f, 2.1f, 0.38f, 1.15f };
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->PlayFar(Voice[Kind], GetActorLocation(), Volume, Tone[Kind] * Pitch, 60000.f); }
 }
 
@@ -181,8 +181,8 @@ void AEyeBeast::TickRocks(float Dt)
 		{
 			R.bOn = false;
 			R.Mesh->SetVisibility(false);
-			if (bHit && (Kind == Queen || Kind == Manta)) { Boom(Hit, 240.f, 14.f); Clouds.Add({ Hit + N * 60.f, 7.f, 0.5f }); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("hit_acido"), Hit, 1.f, 0.6f, 9000.f); } }
-			else if (bHit && Kind == Boneworm)
+			if (bHit && (Like() == Queen || Like() == Manta)) { Boom(Hit, 240.f, 14.f); Clouds.Add({ Hit + N * 60.f, 7.f, 0.5f }); if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("hit_acido"), Hit, 1.f, 0.6f, 9000.f); } }
+			else if (bHit && Like() == Boneworm)
 			{
 				// la sacca si rompe: ne escono due larve (mai piu' di sei vive)
 				Boom(Hit, 280.f, 20.f);
@@ -193,18 +193,18 @@ void AEyeBeast::TickRocks(float Dt)
 					FVector Q = Hit + FVector(FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(-220.f, 220.f), 0.f);
 					if (!W->IsGeneratedAt(Q)) { continue; }
 					Q.Z = W->GroundZ(Q) + 2.f;
-					if (AEyeTerraEnemy* E = Dir->SpawnEnemy(EEyeEnemyKind::Spider, Q)) { E->Alert(Aim); Larvae.Add(E); }
+					if (AEyeTerraEnemy* E = Dir->SpawnEnemy(Kind == Chain ? EEyeEnemyKind::Raider : EEyeEnemyKind::Spider, Q)   /* la Catena sputa macchine finite a meta' */) { E->Alert(Aim); Larvae.Add(E); }
 				}
 				UE_LOG(LogTemp, Display, TEXT("EyeBeast: sacca rotta, larve vive %d"), Larvae.Num());
 			}
-			else if (bHit && Kind == Hound) { Boom(Hit, 360.f, 34.f); }
+			else if (bHit && Like() == Hound) { Boom(Hit, 360.f, 34.f); }
 			else if (bHit) { Boom(Hit, 420.f, 50.f); }
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Hit, Kind == Yeti ? FLinearColor(0.7f, 0.9f, 1.f) : DustCol[Kind], 26, FVector(0.f, 0.f, 700.f), 1100.f, 46.f); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Debris(Hit, Like() == Yeti ? FLinearColor(0.7f, 0.9f, 1.f) : DustCol[Kind], 26, FVector(0.f, 0.f, 700.f), 1100.f, 46.f); }
 			continue;
 		}
 		R.Last = At;
 		R.Mesh->SetWorldLocationAndRotation(At, FRotator(R.T * 210.f, R.T * 130.f, 0.f));
-		if ((Kind == Salamander || Kind == Hound) && FMath::FRand() < Dt * 30.f) { if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, FVector::UpVector, 3, FLinearColor(1.f, 0.4f, 0.08f), 500.f); } }
+		if ((Like() == Salamander || Like() == Hound) && FMath::FRand() < Dt * 30.f) { if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, FVector::UpVector, 3, FLinearColor(1.f, 0.4f, 0.08f), 500.f); } }
 	}
 }
 
@@ -217,7 +217,7 @@ void AEyeBeast::TickClouds(float Dt)
 		FCloud& C = Clouds[i];
 		C.T -= Dt;
 		if (C.T <= 0.f) { Clouds.RemoveAtSwap(i); continue; }
-		if (FX && C.T > 1.5f && FMath::FRand() < Dt * 7.f) { FX->Smoke(C.At + FVector(FMath::FRandRange(-260.f, 260.f), FMath::FRandRange(-260.f, 260.f), FMath::FRandRange(0.f, 120.f)), 1, 210.f, Kind == Manta ? FLinearColor(0.55f, 0.16f, 0.62f) : FLinearColor(0.5f, 0.62f, 0.08f), 2.f, 40.f); }
+		if (FX && C.T > 1.5f && FMath::FRand() < Dt * 7.f) { FX->Smoke(C.At + FVector(FMath::FRandRange(-260.f, 260.f), FMath::FRandRange(-260.f, 260.f), FMath::FRandRange(0.f, 120.f)), 1, 210.f, Kind == Fallen ? FLinearColor(0.4f, 0.55f, 0.75f) : Kind == Widow ? FLinearColor(0.3f, 0.75f, 0.68f) : Like() == Manta ? FLinearColor(0.55f, 0.16f, 0.62f) : FLinearColor(0.5f, 0.62f, 0.08f), 2.f, 40.f); }
 		if ((C.Hurt -= Dt) > 0.f) { continue; }
 		C.Hurt = 0.5f;
 		if (bPuppet) { continue; }
@@ -255,7 +255,7 @@ void AEyeBeast::Ray(const FVector& M, float Width, float Hurt, const FLinearColo
 	if (NoiseT > 0.f) { return; }
 	NoiseT = 0.2f;
 	++RayN;
-	if (UEyeSfx* S = UEyeSfx::Get(this); S && RayN % 2 == 0) { S->PlayFar(Kind == Leviathan ? TEXT("splash") : TEXT("nave_laser"), M, 0.8f, Kind == Leviathan ? 0.7f : 0.55f, 16000.f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this); S && RayN % 2 == 0) { S->PlayFar(Like() == Leviathan ? TEXT("splash") : TEXT("nave_laser"), M, 0.8f, Like() == Leviathan ? 0.7f : 0.55f, 16000.f); }
 	if (bPuppet) { return; }
 	Touched.Reset();
 	EyeImpact::FScope Burn(EyeImpact::Beam, 0.4f, Dir);
@@ -339,10 +339,10 @@ void AEyeBeast::Think(float Dt)
 	PreyT -= Dt;
 	if (PreyT <= 0.f) { PreyT = 1.f; Prey = FindPrey(); }
 	MoveCool -= Dt * (bRage ? 1.5f : 1.f);
-	if (!bRage && HP < MaxHP * 0.5f && State == Walk && Rig() != Worm && Kind != Manta) { bRage = true; Go(Roar); return; }
+	if (!bRage && HP < MaxHP * 0.5f && State == Walk && Rig() != Worm && Like() != Manta) { bRage = true; Go(Roar); return; }
 	if (HP < MaxHP * 0.5f) { bRage = true; }
 	if (State == Roar && StateT > 2.f) { Go(Walk); }
-	if (Kind == Leviathan) { ThinkLeviathan(Dt); } else if (Rig() == Worm) { ThinkWorm(Dt); } else if (Rig() == Yeti) { ThinkYeti(Dt); } else if (Kind == Queen) { ThinkQueen(Dt); } else if (Kind == Manta) { ThinkManta(Dt); } else if (Kind == Scorpion) { ThinkScorpion(Dt); } else { ThinkSalamander(Dt); }
+	if (Like() == Leviathan) { ThinkLeviathan(Dt); } else if (Rig() == Worm) { ThinkWorm(Dt); } else if (Rig() == Yeti) { ThinkYeti(Dt); } else if (Like() == Queen) { ThinkQueen(Dt); } else if (Like() == Manta) { ThinkManta(Dt); } else if (Like() == Scorpion) { ThinkScorpion(Dt); } else { ThinkSalamander(Dt); }
 }
 
 void AEyeBeast::ThinkWorm(float Dt)
@@ -689,14 +689,14 @@ void AEyeBeast::ThinkYeti(float Dt)
 	const float D = FVector::Dist2D(At, L), Yaw = (At - L).Rotation().Yaw;
 	const bool bArm = !Parts[5].bGone || !Parts[9].bGone, bRight = !Parts[6].bGone;
 	float Want = 0.f;
-	if (Kind == Guardian && State == MoveB)
+	if (Like() == Guardian && State == MoveB)
 	{
 		// il raggio dell'occhio ti insegue piano: mettiti dietro un muro spesso o corri; poi resta accecato
 		if (T) { Aim = StateT < 0.9f ? At : FMath::VInterpConstantTo(Aim, At, Dt, 560.f); }
 		Heading = FMath::FixedTurn(Heading, (Aim - L).Rotation().Yaw, 45.f * Dt);
 		if (StateT > 4.4f) { MoveCool = 1.f; Go(Tired); }
 	}
-	else if (Kind == Guardian && State == MoveC)
+	else if (Like() == Guardian && State == MoveC)
 	{
 		// le radici: tre volte sotto i tuoi piedi. La terra trema un attimo prima: spostati
 		const float U = StateT < 1.f ? 0.f : FMath::Frac(StateT - 0.7f);
@@ -718,8 +718,8 @@ void AEyeBeast::ThinkYeti(float Dt)
 			{
 				LastMove = LastMove == 2 ? 3 : 2;
 				if (bHigh || D > 6500.f) { LastMove = 2; }
-				if (!bRight && Kind == Yeti) { LastMove = 3; }
-				if (Kind == Guardian) { Go(LastMove == 2 ? MoveB : MoveC); break; }
+				if (!bRight && Like() == Yeti) { LastMove = 3; }
+				if (Like() == Guardian) { Go(LastMove == 2 ? MoveB : MoveC); break; }
 				if (LastMove == 2 || D < 6500.f) { Go(LastMove == 2 ? MoveB : MoveC); break; }
 			}
 		}
@@ -766,7 +766,7 @@ void AEyeBeast::ThinkSalamander(float Dt)
 		if (MoveCool <= 0.f)
 		{
 			if (D < 2300.f && Off > 65.f && !Parts[5].bGone) { Go(MoveB); break; }
-			if (D < (Kind == Hound ? 6500.f : 3200.f) && Off < 30.f && At.Z - L.Z < 1500.f && !(Kind == Hound && LastMove == 0 && D > 2600.f)) { Go(MoveA); break; }
+			if (D < (Like() == Hound ? 6500.f : 3200.f) && Off < 30.f && At.Z - L.Z < 1500.f && !(Like() == Hound && LastMove == 0 && D > 2600.f)) { Go(MoveA); break; }
 			if (D > 3000.f && D < 10000.f && Off < 40.f && LastMove != 3) { LastMove = 3; Go(MoveC); break; }
 			if (D < 3200.f) { LastMove = 0; }
 		}
@@ -775,7 +775,7 @@ void AEyeBeast::ThinkSalamander(float Dt)
 	case MoveA:
 		LastMove = 0;
 		// il fuoco ti insegue piano: corri di lato, o mettiti dietro un muro
-		if (T) { Aim = StateT < 0.6f ? At : FMath::VInterpConstantTo(Aim, At, Dt, Kind == Hound ? 430.f : 520.f); }
+		if (T) { Aim = StateT < 0.6f ? At : FMath::VInterpConstantTo(Aim, At, Dt, Like() == Hound ? 430.f : 520.f); }
 		Heading = FMath::FixedTurn(Heading, (Aim - L).Rotation().Yaw, 28.f * Dt);
 		if (StateT > 4.f) { Go(Tired); }
 		break;
@@ -824,9 +824,9 @@ void AEyeBeast::Act(float Dt)
 		{
 			HeadS = CurveL[2] - 900.f + StateT * WormSpeed;
 			const FVector H = OnCurve(HeadS);
-			if (Kind == Leviathan && FX && (Beat(0.27f))) { FX->Debris(L, DustCol[Kind], 60, FVector(0.f, 0.f, 2200.f), 900.f, 60.f); }
-			if (Beat(0.27f)) { if (Sfx && Kind == Leviathan) { Sfx->PlayFar(TEXT("splash"), L, 1.f, 0.35f, 20000.f); } Boom(L, 520.f, 26.f); Dust(L, 14, 420.f); Cry(1.f); AEyeSurvivor::Shake(this, L, 1.f, 9000.f); }
-			if (H.Z < Aim.Z + 150.f && HeadS > CurveL.Last() * 0.3f && !bSlammed && StateT > 1.f) { bSlammed = true; if (FX && Kind == Leviathan) { FX->Debris(Aim, DustCol[Kind], 60, FVector(0.f, 0.f, 2400.f), 1000.f, 60.f); } if (Sfx && Kind == Leviathan) { Sfx->PlayFar(TEXT("splash"), Aim, 1.f, 0.3f, 20000.f); } Boom(Aim, 560.f, 55.f); Dust(Aim, 16, 460.f); AEyeSurvivor::Shake(this, Aim, 1.f, 9000.f); }
+			if (Like() == Leviathan && FX && (Beat(0.27f))) { FX->Debris(L, DustCol[Kind], 60, FVector(0.f, 0.f, 2200.f), 900.f, 60.f); }
+			if (Beat(0.27f)) { if (Sfx && Like() == Leviathan) { Sfx->PlayFar(TEXT("splash"), L, 1.f, 0.35f, 20000.f); } Boom(L, 520.f, 26.f); Dust(L, 14, 420.f); Cry(1.f); AEyeSurvivor::Shake(this, L, 1.f, 9000.f); }
+			if (H.Z < Aim.Z + 150.f && HeadS > CurveL.Last() * 0.3f && !bSlammed && StateT > 1.f) { bSlammed = true; if (FX && Like() == Leviathan) { FX->Debris(Aim, DustCol[Kind], 60, FVector(0.f, 0.f, 2400.f), 1000.f, 60.f); } if (Sfx && Like() == Leviathan) { Sfx->PlayFar(TEXT("splash"), Aim, 1.f, 0.3f, 20000.f); } Boom(Aim, 560.f, 55.f); Dust(Aim, 16, 460.f); AEyeSurvivor::Shake(this, Aim, 1.f, 9000.f); }
 			if (H.Z > L.Z - 200.f || HeadS < CurveL.Last() * 0.3f) { Touch(H, 620.f, 30.f); }
 			if (bSlammed && FMath::FRand() < Dt * 14.f) { Dust(Aim, 2, 260.f); }
 			return;
@@ -838,7 +838,7 @@ void AEyeBeast::Act(float Dt)
 			const float Rise = EyeMotion::Ease(StateT / 1.5f) * (1.f - EyeMotion::Ease((StateT - 10.6f) / 1.7f));
 			HeadS = FMath::Lerp(CurveL[2] - 900.f, CurveL.Last(), Rise);
 			if (Beat(0.3f)) { Boom(L, 520.f, 26.f); Dust(L, 14, 420.f); Cry(0.9f); AEyeSurvivor::Shake(this, L, 1.f, 9000.f); }
-			if (Kind == Leviathan)
+			if (Like() == Leviathan)
 			{
 				// il getto: due volte tre secondi, dalla gola
 				const FVector M = Mouth(0, FVector(700.f, 0.f, -120.f));
@@ -851,8 +851,8 @@ void AEyeBeast::Act(float Dt)
 			static const float When[4] = { 3.f, 5.2f, 7.4f, 9.2f };
 			for (const float At : When)
 			{
-				if (StateT > At - 0.7f && StateT < At && FX && FMath::FRand() < Dt * 24.f) { FX->Flash(Mouth(0, FVector(560.f, 0.f, Kind == Boneworm ? -200.f : 0.f)), Kind == Boneworm ? FLinearColor(0.7f, 1.f, 0.25f) : FLinearColor(1.f, 0.5f, 0.1f), 16.f, 2200.f, 0.12f); }
-				if (Beat(At)) { const FVector M = Mouth(0, FVector(700.f, 0.f, Kind == Boneworm ? -180.f : 0.f)); const float Far = FVector::Dist(M, Aim); Throw(M, Aim, FMath::Clamp(Far / 3600.f, 0.9f, 2.6f), Far * 0.08f); Cry(1.5f, 0.8f); }
+				if (StateT > At - 0.7f && StateT < At && FX && FMath::FRand() < Dt * 24.f) { FX->Flash(Mouth(0, FVector(560.f, 0.f, Like() == Boneworm ? -200.f : 0.f)), Kind == Boneworm ? FLinearColor(0.7f, 1.f, 0.25f) : FLinearColor(1.f, 0.5f, 0.1f), 16.f, 2200.f, 0.12f); }
+				if (Beat(At)) { const FVector M = Mouth(0, FVector(700.f, 0.f, Like() == Boneworm ? -180.f : 0.f)); const float Far = FVector::Dist(M, Aim); Throw(M, Aim, FMath::Clamp(Far / 3600.f, 0.9f, 2.6f), Far * 0.08f); Cry(1.5f, 0.8f); }
 			}
 			return;
 		}
@@ -866,7 +866,7 @@ void AEyeBeast::Act(float Dt)
 	}
 	if (Rig() == Yeti)
 	{
-		if (State == Warn || (Kind == Yeti && State == MoveC && Beat(0.05f))) { Cry(1.1f); }
+		if (State == Warn || (Like() == Yeti && State == MoveC && Beat(0.05f))) { Cry(1.1f); }
 		if (State == MoveA)
 		{
 			if (Beat(0.1f)) { Cry(1.3f, 0.8f); }
@@ -884,12 +884,12 @@ void AEyeBeast::Act(float Dt)
 				if (!Beat(1.3f + k * 0.16f)) { continue; }
 				const FVector At = L + Fw * (1900.f + k * 620.f);
 				const FVector G(At.X, At.Y, W->GroundZ(At) + 40.f);
-				if (FX) { FX->Debris(G, Kind == Yeti ? FLinearColor(0.65f, 0.88f, 1.f) : FLinearColor(0.2f, 0.32f, 0.08f), 26, FVector(0.f, 0.f, 1300.f), 420.f, 55.f); FX->Smoke(G, 3, 220.f, DustCol[Kind], 2.f, 120.f); }
-				if (Sfx) { Sfx->Play(Kind == Yeti ? TEXT("glass_hit") : TEXT("stomp"), G, 1.f, 0.4f, 9000.f); }
+				if (FX) { FX->Debris(G, Like() == Yeti ? FLinearColor(0.65f, 0.88f, 1.f) : FLinearColor(0.2f, 0.32f, 0.08f), 26, FVector(0.f, 0.f, 1300.f), 420.f, 55.f); FX->Smoke(G, 3, 220.f, DustCol[Kind], 2.f, 120.f); }
+				if (Sfx) { Sfx->Play(Like() == Yeti ? TEXT("glass_hit") : TEXT("stomp"), G, 1.f, 0.4f, 9000.f); }
 				Touch(G, 420.f, 18.f);
 			}
 		}
-		else if (Kind == Guardian && State == MoveB)
+		else if (Like() == Guardian && State == MoveB)
 		{
 			const FVector M = Mouth(2, FVector(330.f, 0.f, 110.f));
 			const FLinearColor Green(0.3f, 1.f, 0.35f);
@@ -897,7 +897,7 @@ void AEyeBeast::Act(float Dt)
 			if (StateT < 1.1f) { if (FX && FMath::FRand() < Dt * 28.f) { FX->Flash(M, Green, 20.f, 2600.f, 0.12f); FX->Sparks(M, Fw, 4, Green, 600.f); } }
 			else if (StateT < 4.1f) { Ray(M, 95.f, 5.f, Green, Dt); }
 		}
-		else if (Kind == Guardian && State == MoveC)
+		else if (Like() == Guardian && State == MoveC)
 		{
 			if (Beat(0.05f)) { Cry(0.9f); }
 			if (Beat(0.92f)) { Dust(L + Fw * 1100.f, 10, 300.f); AEyeSurvivor::Shake(this, L, 0.9f, 7000.f); if (Sfx) { Sfx->PlayFar(TEXT("stomp"), L, 1.f, 0.45f, 16000.f); } }
@@ -940,7 +940,7 @@ void AEyeBeast::Act(float Dt)
 			if (Beat(1.5f)) { const FVector H = Mouth(6, FVector(60.f, 0.f, -700.f)); const float Far = FVector::Dist(H, Aim); Throw(H, Aim, FMath::Clamp(Far / 4200.f, 0.8f, 2.4f), Far * 0.1f); Cry(1.4f, 0.8f); }
 		}
 	}
-	else if (Kind == Manta)
+	else if (Like() == Manta)
 	{
 		const float Under = L.Z - W->GroundZ(L);
 		if (State == MoveA)
@@ -967,9 +967,9 @@ void AEyeBeast::Act(float Dt)
 		{
 			if (Beat(1.5f)) { Dust(L - FVector(0.f, 0.f, MantaFeet), 12, 320.f); AEyeSurvivor::Shake(this, L, 0.8f, 6000.f); if (Sfx) { Sfx->PlayFar(TEXT("stomp"), L, 1.f, 0.5f, 16000.f); } Cry(0.7f, 0.7f); }
 		}
-		if (State != Dead && FX && FMath::FRand() < Dt * 8.f) { FX->LightShards(Mouth(0, FVector(40.f, 0.f, -280.f)), 1, FLinearColor(0.95f, 0.3f, 1.f), 120.f); }
+		if (State != Dead && FX && FMath::FRand() < Dt * 8.f) { FX->LightShards(Mouth(0, FVector(40.f, 0.f, -280.f)), 1, Kind == Fallen ? FLinearColor(0.55f, 0.8f, 1.f) : FLinearColor(0.95f, 0.3f, 1.f), 120.f); }
 	}
-	else if (Kind == Queen)
+	else if (Like() == Queen)
 	{
 		if (State == MoveA)
 		{
@@ -1017,11 +1017,11 @@ void AEyeBeast::Act(float Dt)
 			}
 		}
 	}
-	else if (Kind == Scorpion) { ActScorpion(Dt); }
+	else if (Like() == Scorpion) { ActScorpion(Dt); }
 	else
 	{
 		if ((State == MoveA || State == MoveC) && Beat(0.1f)) { Cry(1.f); }
-		if (Kind == Hound && State == MoveA)
+		if (Like() == Hound && State == MoveA)
 		{
 			// il faro: si accende, poi brucia quello che guarda
 			const FVector M = Mouth(2, FVector(470.f, 0.f, 132.f));
@@ -1030,7 +1030,7 @@ void AEyeBeast::Act(float Dt)
 			if (StateT < 0.9f) { if (FX && FMath::FRand() < Dt * 28.f) { FX->Flash(M, Red, 20.f, 2600.f, 0.12f); FX->Sparks(M, Fw, 4, Red, 600.f); } }
 			else if (StateT < 3.7f) { Ray(M, 85.f, 4.5f, Red, Dt); }
 		}
-		else if (Kind == Hound && State == MoveC)
+		else if (Like() == Hound && State == MoveC)
 		{
 			// le ciminiere sparano: destra, sinistra, destra
 			for (int32 k = 0; k < 3; ++k)
@@ -1119,7 +1119,7 @@ void AEyeBeast::Act(float Dt)
 		{
 			for (int32 k = 0; k < 3; ++k) { if (Beat(1.f + k * 0.7f)) { const FVector M = Mouth(2, FVector(640.f, 0.f, 0.f)); const float Far = FVector::Dist(M, Aim); Throw(M, Aim + FMath::VRand().GetSafeNormal2D() * (k * 160.f), FMath::Clamp(Far / 3400.f, 0.8f, 2.6f), Far * 0.16f); Cry(1.7f, 0.6f); } }
 		}
-		if (Kind == Hound)
+		if (Like() == Hound)
 		{
 			// fumo dalle ciminiere; surriscaldato, sbuffa vapore
 			if (State != Dead && FX && FMath::FRand() < Dt * (State == Tired ? 26.f : 9.f)) { FX->Smoke(Mouth(0, FVector(-262.f, FMath::RandBool() ? 166.f : -166.f, 620.f)), 1, State == Tired ? 210.f : 130.f, State == Tired ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor(0.06f, 0.06f, 0.06f), 3.f, 220.f); }
@@ -1130,12 +1130,12 @@ void AEyeBeast::Act(float Dt)
 	if (State != Dead && Gait > 0.4f && FMath::FloorToInt(Phase * 2.f) != LastStep)
 	{
 		LastStep = FMath::FloorToInt(Phase * 2.f);
-		const float V = Rig() == Yeti ? 1.f : (Kind == Queen || Kind == Scorpion ? 0.55f : (Kind == Hound ? 0.75f : 0.4f));
+		const float V = Rig() == Yeti ? 1.f : (Like() == Queen || Like() == Scorpion ? 0.55f : (Like() == Hound ? 0.75f : 0.4f));
 		AEyeSurvivor::Shake(this, L, 0.32f * V, 4500.f);
 		if (Sfx) { Sfx->PlayFar(TEXT("stomp"), L, 0.9f * V, Rig() == Yeti ? 0.6f : 0.9f, 14000.f); }
 		Dust(L + FVector(FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(-200.f, 200.f), 20.f), 2, 150.f);
 	}
-	if (State == Dead && Kind != Manta && Beat(1.4f)) { Dust(L + Fw * 900.f, 14, 420.f); AEyeSurvivor::Shake(this, L, 1.f, 12000.f); if (Sfx) { Sfx->PlayFar(TEXT("explosion_far"), L, 1.f, 0.4f, 60000.f); } }
+	if (State == Dead && Like() != Manta && Beat(1.4f)) { Dust(L + Fw * 900.f, 14, 420.f); AEyeSurvivor::Shake(this, L, 1.f, 12000.f); if (Sfx) { Sfx->PlayFar(TEXT("explosion_far"), L, 1.f, 0.4f, 60000.f); } }
 }
 
 void AEyeBeast::ActScorpion(float Dt)
@@ -1202,11 +1202,11 @@ void AEyeBeast::Die()
 	UE_LOG(LogTemp, Display, TEXT("EyeBeast: %s abbattuto"), NameOf(Kind));
 	AEyeSurvivor* S = LocalPlayer(this);
 	if (!S || FVector::Dist(S->GetActorLocation(), GetActorLocation()) > 60000.f) { return; }
-	S->AddKill(1500, FString::Printf(TEXT("%s ABBATTUT%s"), NameOf(Kind), Kind == Salamander || Kind == Queen || Kind == Manta ? TEXT("A") : TEXT("O")));
+	S->AddKill(1500, FString::Printf(TEXT("%s ABBATTUT%s"), NameOf(Kind), Kind == Worm || Kind == Yeti || Kind == Leviathan || Kind == Guardian || Kind == Manta || Kind == Hound || Kind == Scorpion || Kind == Prophet || Kind == Fallen || Kind == Obsolete ? TEXT("O") : TEXT("A")));
 	S->GiveItem(EyeItems::Teeth, 120);
 	S->GiveItem(EyeItems::Scrap, 80);
 	EyeLiveFront::Tell(this, EyeLiveFront::Monster, NameOf(Kind));
-	EyeReward::Show(this, EyeReward::Great, FString::Printf(TEXT("%s: ABBATTUTO"), NameOf(Kind)), TEXT("+80 RISORSE ALLA FAZIONE"), FLinearColor(1.f, 0.78f, 0.25f), 120, TEXT("DENTI D'ORO"), GetActorLocation());
+	EyeReward::Show(this, EyeReward::Great, FString(NameOf(Kind)), TEXT("+80 RISORSE ALLA FAZIONE"), FLinearColor(1.f, 0.78f, 0.25f), 120, TEXT("DENTI D'ORO"), GetActorLocation());
 	S->HitStop(0.25f);
 	S->EyeNotice();
 	AEyeSurvivor::DiaryAdd(TEXT("Diario.Mostri"));
@@ -1251,7 +1251,7 @@ void AEyeBeast::Tick(float DeltaSeconds)
 			if (!bTold) { bTold = true; NetPos = GetActorLocation(); }
 			SetActorLocation(NetPos + FVector(0.f, 0.f, FMath::Square(Fall / 84.f) * 430.f - FMath::Max(0.f, StateT - 60.f) * 110.f));
 		}
-		if (Kind == Manta && State == Dead && !bSlammed)
+		if (Like() == Manta && State == Dead && !bSlammed)
 		{
 			// precipita girando su se stessa, e la terra trema
 			FVector Q = GetActorLocation() + FRotator(0.f, Heading, 0.f).Vector() * 700.f * Dt;
@@ -1269,7 +1269,7 @@ void AEyeBeast::Tick(float DeltaSeconds)
 			SetActorLocation(Q);
 		}
 		SetActorRotation(FRotator(-Fall, Heading + Turn, 0.f));
-		if (State != Dead || StateT < 9.f) { if (Rig() == Yeti) { PoseYeti(Dt); } else if (Kind == Queen) { PoseQueen(Dt); } else if (Kind == Manta) { PoseManta(Dt); } else if (Kind == Scorpion) { PoseScorpion(Dt); } else { PoseSalamander(Dt); } }
+		if (State != Dead || StateT < 9.f) { if (Rig() == Yeti) { PoseYeti(Dt); } else if (Like() == Queen) { PoseQueen(Dt); } else if (Like() == Manta) { PoseManta(Dt); } else if (Like() == Scorpion) { PoseScorpion(Dt); } else { PoseSalamander(Dt); } }
 	}
 	bEased = true;
 	TickRocks(Dt);
@@ -1277,7 +1277,7 @@ void AEyeBeast::Tick(float DeltaSeconds)
 	TickFalling(Dt);
 	if (State == Dead)
 	{
-		if (Kind == Salamander && Beat(2.5f)) { EyeBlocks::ScorchActor(this, 0.6f); }   // la lava si raffredda
+		if (Like() == Salamander && Beat(2.5f)) { EyeBlocks::ScorchActor(this, 0.6f); }   // la lava si raffredda
 		if (StateT > 60.f && Rig() != Yeti) { AddActorWorldOffset(FVector(0.f, 0.f, -110.f * Dt)); if (Rig() == Worm) { WormCurve(); } }
 		if (StateT > 80.f) { Destroy(); }
 		return;
@@ -1292,10 +1292,15 @@ void AEyeBeast::Tick(float DeltaSeconds)
 			TEXT("SPARA ALLE UOVA ACCESE NELL'ADDOME. DOPO IL BALZO E' STANCA. STAI FUORI DALLE NUBI"),
 			TEXT("SPARA ALLA SACCA ACCESA SOTTO LA PANCIA. STACCALE UN'ALA E NON VOLA PIU'"),
 			TEXT("DOPO IL RAGGIO SI SURRISCALDA: SPARA NELLA FORNACE DEL PETTO. OCCHIO ALLA MAZZA SULLA CODA"), TEXT("SPARA ALLA GEMMA SUL DORSO E AL PUNGIGLIONE. SE SI SEPPELLISCE, CORRI VIA"),
-			TEXT("SENTE I TUOI PASSI. QUANDO SI ALZA, SPARA NELLA GOLA VERDE, E SCHIACCIA LE LARVE") };
-		static const TCHAR* Bot[NumKinds] = { TEXT("Fermo. Non muoverti. Quella cosa sotto la sabbia sente ogni passo."), TEXT("Uno yeti. Grande. Ha un cuore di ghiaccio, e io so dove si trova."), TEXT("Una salamandra. Quando smette di soffiare, tocca a noi."),
-			TEXT("C'e' qualcosa nell'acqua. E' lungo settanta metri. Io non so nuotare."), TEXT("Il guardiano del tempio si e' svegliato. Un occhio solo, ma vede benissimo."), TEXT("La regina. Ha piu' zampe di me. Mi sento in competizione."), TEXT("Guarda su. No, piu' su. Ecco. Quella non e' una nuvola."),
-			TEXT("Edward Industries, modello da guardia. La garanzia e' scaduta. Lui no."), TEXT("Uno scorpione d'oro. Vale una fortuna. Preferirei di no."), TEXT("Troppe zampe. Lo dico io, che ne ho otto.") };
+			TEXT("SENTE I TUOI PASSI. QUANDO SI ALZA, SPARA NELLA GOLA VERDE, E SCHIACCIA LE LARVE"), TEXT("SENTE I TUOI PASSI. QUANDO SI ALZA, SPARA NELLA FORNACE SOTTO LA TESTA. I PEZZI CHE SPUTA SI RIMETTONO IN PIEDI"),
+			TEXT("LO SPECCHIO NON E' IL SUO VOLTO: SPARA ALLA LUCE DELLE CANDELE SUL DORSO E AL TURIBOLO SULLA CODA"), TEXT("SPARA AL CUORE SCOPERTO SOTTO IL PETTO. STACCAGLI UN'ALA E NON VOLA PIU'"),
+			TEXT("DOPO IL RAGGIO LO SCHERMO SI RIAVVIA: SPARA LI', O ALLA BATTERIA NEL PETTO"), TEXT("SPARA ALLE LUCI NEL VENTRE. DOPO IL BALZO E' STANCA. STAI FUORI DALLE NUBI") };
+		static const TCHAR* Bot[NumKinds] = { TEXT("Fermo. Non muoverti. E' nato mangiando i morti di questa guerra, e sente ogni passo."), TEXT("L'umano che Edward guari' per primo. Il cuore di ghiaccio batte ancora. Miralo."),
+			TEXT("L'ultima malattia. Edward l'aveva tolta agli umani: da qualche parte doveva pur metterla."), TEXT("C'e' qualcosa nell'acqua. E' lungo settanta metri. Io non so nuotare."), TEXT("Dio gli disse di non far entrare nessuno. Dio e' morto. Nessuno gliel'ha detto."),
+			TEXT("Ogni Fnord che hai ucciso era suo figlio. Direi che lo sa."), TEXT("Guarda su. No, piu' su. Quella non e' una nuvola: e' il telo che copriva il corpo di Dio."),
+			TEXT("Edward Industries, modello da guardia del 2030. La garanzia e' scaduta. Lui no."), TEXT("I Fedeli ci hanno chiuso dentro un pezzo di Dio. Ha imparato a camminare."), TEXT("L'hanno trovata nel suo cadavere. Non ha mai smesso di cercare il resto."),
+			TEXT("Una catena di montaggio. Nessuno le ha mai detto di fermarsi. Fabbrica ancora."), TEXT("E' un sintetico. Un bandito con una veste addosso. Pero' la predica e' buona."), TEXT("Faceva la scorta a Dio. Quel giorno era in ritardo."),
+			TEXT("Un robot del 2026, come te. Ti saluta. Rispondi in fretta."), TEXT("Porta il lutto da duecentomila anni. Non diciamole chi ti ha costruito.") };
 		Me->ShowMessage(FString::Printf(TEXT("%s! %s"), NameOf(Kind), Hint[Kind]), 6.f, true);
 		if (AEyeSpiderBot* B = AEyeSpiderBot::Get(this)) { B->Say(Bot[Kind]); }
 	}
@@ -1304,7 +1309,7 @@ void AEyeBeast::Tick(float DeltaSeconds)
 float AEyeBeast::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
 {
 	if (State == Dead || Damage <= 0.f || IsHiddenUnder()) { return 0.f; }
-	FVector At = Rig() == Worm ? OnCurve(HeadS - 400.f) : GetActorLocation() + FVector(0.f, 0.f, Kind == Manta ? 0.f : 900.f);
+	FVector At = Rig() == Worm ? OnCurve(HeadS - 400.f) : GetActorLocation() + FVector(0.f, 0.f, Like() == Manta ? 0.f : 900.f);
 	if (Event.IsOfType(FPointDamageEvent::ClassID)) { At = static_cast<const FPointDamageEvent&>(Event).HitInfo.ImpactPoint; }
 	else if (Event.IsOfType(FRadialDamageEvent::ClassID)) { At = static_cast<const FRadialDamageEvent&>(Event).Origin; }
 	if (bPuppet) { if (AEyeTerraController* C = EyeNet::LocalController(this)) { C->Server_BeastHit(NetId, At, Damage); } return Damage; }
@@ -1342,7 +1347,7 @@ AEyeBeast* AEyeBeast::BringNear(AEyeSurvivor* S, float From)
 	FVector At = L;
 	if (!FindPlace(W, (uint8)K, L, K == Leviathan ? 5000.f : From, 130.f, 30, At)) { return nullptr; }
 	At.Z = FloorZ(W, (uint8)K, At);
-	if (K == Manta) { At.Z += 5000.f; }
+	if (BaseOf(K) == Manta) { At.Z += 5000.f; }
 	return SpawnAt(S->GetWorld(), At, (L - At).Rotation().Yaw, (uint8)K);
 }
 
@@ -1384,7 +1389,7 @@ void AEyeBeast::UpdateSpawner(UObject* Ctx, float Dt)
 		FVector At = L + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * 10000.f;
 		if (!FindPlace(W, (uint8)K, L, K == Leviathan ? 5000.f : 9000.f, 130.f, 30, At) && K == Leviathan) { Next = 10.f; return; }   // niente mare qui vicino
 		At.Z = FloorZ(W, (uint8)K, At);
-		if (K == Manta) { At.Z += 5000.f; }   // arriva dal cielo
+		if (BaseOf(K) == Manta) { At.Z += 5000.f; }   // arriva dal cielo
 		SpawnAt(World, At, (L - At).Rotation().Yaw, (uint8)K);
 		Next = 420.f;
 		return;
@@ -1518,7 +1523,7 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 	AEyeBeast* X = B.Get();
 	// -EyeAla (con -EyeMostro=6): la manta perde un'ala in volo; deve cadere, restare a terra e mordere
 	static const bool bWing = FParse::Param(FCommandLine::Get(), TEXT("EyeAla"));
-	if (bWing && Step == 3 && X && K == Manta)
+	if (bWing && Step == 3 && X && BaseOf(K) == Manta)
 	{
 		static int32 Tick = 0;
 		if (Tick == 0) { X->Sever(3); }
@@ -1543,7 +1548,7 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 			for (int32 i = 0; i < 160; ++i) { const FVector Q = Me->GetActorLocation() + FRotator(0.f, i * 137.5f, 0.f).Vector() * (1500.f + i * 60.f); if (Clear(W, FVector(Q.X, Q.Y, 0.f), W->GroundZ(Q)) && Clear(W, Q + FVector(1500.f, 0.f, 0.f), W->GroundZ(Q)) && Clear(W, Q + FVector(0.f, 1500.f, 0.f), W->GroundZ(Q)) && Clear(W, Q - FVector(0.f, 1500.f, 0.f), W->GroundZ(Q))) { At = Q; break; } }
 			if (K == Leviathan) { UE_LOG(LogTemp, Display, TEXT("EyeMostri: mare trovato %d"), FindPlace(W, (uint8)K, Me->GetActorLocation(), 2500.f, 80.f, 160, At) ? 1 : 0); }
 			At.Z = FloorZ(W, (uint8)K, At);
-			if (K == Manta) { At.Z += 2500.f; }
+			if (BaseOf(K) == Manta) { At.Z += 2500.f; }
 			B = SpawnAt(World, At, 180.f, (uint8)K);
 			Next();
 		}
@@ -1552,11 +1557,11 @@ void AEyeBeast::Test(UObject* Ctx, float Dt)
 	case 3:
 		if (T > 0.6f && X) { X->Aim = Me->GetActorLocation(); X->LastMove = 1; if (RigOf(K) == Worm) { X->Aim = X->GetActorLocation() + FVector(4800.f, 0.f, 0.f); X->Aim.Z = FloorZ(W, (uint8)K, X->Aim); } X->Go(MoveA); Next(); }
 		break;
-	case 4: Watch(RigOf(K) == Worm ? 6500.f : 2700.f, RigOf(K) == Worm ? 1500.f : 600.f); if (T > (RigOf(K) == Worm ? 1.9f : (RigOf(K) == Salamander || K == Manta ? 2.2f : (K == Queen ? 0.95f : (K == Scorpion ? 1.95f : 1.2f))))) { Photo(TEXT("mossa1")); Next(); } break;
+	case 4: Watch(RigOf(K) == Worm ? 6500.f : 2700.f, RigOf(K) == Worm ? 1500.f : 600.f); if (T > (RigOf(K) == Worm ? 1.9f : (RigOf(K) == Salamander || BaseOf(K) == Manta ? 2.2f : (BaseOf(K) == Queen ? 0.95f : (BaseOf(K) == Scorpion ? 1.95f : 1.2f))))) { Photo(TEXT("mossa1")); Next(); } break;
 	case 5: if (T > 5.f && X) { UE_LOG(LogTemp, Display, TEXT("EyeMostri: %s dopo la prima mossa sta nello stato %d, mossa %d"), NameOf((uint8)K), X->State, X->MoveId); if (RigOf(K) == Worm) { X->Aim = Me->GetActorLocation(); } X->Go(MoveB); Next(); } break;
-	case 6: Watch(RigOf(K) == Worm ? 5200.f : 2700.f, RigOf(K) == Worm ? 1700.f : 600.f); if (T > (K == Leviathan ? 4.4f : (RigOf(K) == Worm ? 3.6f : (K == Yeti ? 1.4f : (K == Guardian ? 2.6f : (K == Queen || K == Manta || K == Scorpion ? 2.3f : 1.f)))))) { Photo(TEXT("mossa2")); Next(); } break;
-	case 7: if (T > (RigOf(K) == Worm ? 0.5f : (K == Scorpion ? 6.f : 3.f)) && X) { if (RigOf(K) != Worm) { X->Aim = Me->GetActorLocation(); X->Go(K == Manta ? Tired : MoveC); } Next(); } break;
-	case 8: if (RigOf(K) != Worm) { Watch(2300.f, 600.f); } if (T > (RigOf(K) == Yeti ? 1.85f : (K == Manta || K == Scorpion ? 3.f : 1.5f))) { if (RigOf(K) != Worm) { Photo(TEXT("mossa3")); } Next(); } break;
+	case 6: Watch(RigOf(K) == Worm ? 5200.f : 2700.f, RigOf(K) == Worm ? 1700.f : 600.f); if (T > (K == Leviathan ? 4.4f : (RigOf(K) == Worm ? 3.6f : (K == Yeti ? 1.4f : (K == Guardian ? 2.6f : (BaseOf(K) == Queen || BaseOf(K) == Manta || BaseOf(K) == Scorpion ? 2.3f : 1.f)))))) { Photo(TEXT("mossa2")); Next(); } break;
+	case 7: if (T > (RigOf(K) == Worm ? 0.5f : (BaseOf(K) == Scorpion ? 6.f : 3.f)) && X) { if (RigOf(K) != Worm) { X->Aim = Me->GetActorLocation(); X->Go(BaseOf(K) == Manta ? Tired : MoveC); } Next(); } break;
+	case 8: if (RigOf(K) != Worm) { Watch(2300.f, 600.f); } if (T > (RigOf(K) == Yeti ? 1.85f : (BaseOf(K) == Manta || BaseOf(K) == Scorpion ? 3.f : 1.5f))) { if (RigOf(K) != Worm) { Photo(TEXT("mossa3")); } Next(); } break;
 	case 9:
 		// (Claude di Simo) prima un arto solo, a colpi veri: si deve staccare
 		if (X && X->State != Dead && LimbShots >= 0 && LimbShots < 100)
@@ -1662,7 +1667,7 @@ void AEyeBeast::DuoTest(UObject* Ctx, float Dt)
 				FVector At = Me->GetActorLocation() + FVector(5000.f, 0.f, 0.f);
 				if (K == Leviathan) { FindPlace(W, (uint8)K, Me->GetActorLocation(), 2500.f, 80.f, 160, At); }
 				At.Z = FloorZ(W, (uint8)K, At);
-				if (K == Manta) { At.Z += 2500.f; }
+				if (BaseOf(K) == Manta) { At.Z += 2500.f; }
 				SpawnAt(World, At, 180.f, (uint8)K);
 				Next();
 			}

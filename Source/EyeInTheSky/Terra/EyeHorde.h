@@ -397,8 +397,9 @@ private:
 	{
 		int32 R[9], P[7], RO[4], PO[3], Legs[4], O[9], V[9], Gun[3][5], Arm[8], Hammer = -1, Banner = -1, Crate[3];
 		// (Claude di Simo) i corpi nuovi: [0] interi, [1] col guscio saltato
-		int32 CI[3][2][10], CF[3][2][5], CQ[3][2][4], CLeg[3];   // le nove classi (Tools/folla_classi_blender.py): [classe][intero, rotto]
-		int32 I[2][7], IArm[2][4], Coat[2], Pod[2], S[2][5], Soul = -1, W[2][4], WLeg[2];
+		int32 CI[3][2][10], CF[3][2][5], CQ[3][2][4], CLeg[3], CShin[3];   // le nove classi (Tools/folla_classi_blender.py): [classe][intero, rotto]
+		int32 I[2][7], IArm[2][4], Coat[2], Pod[2], S[2][5], Soul = -1, W[2][4], WLeg[2], WShin[2];   // (Claude di Manu) femore e tibia
+		bool bKnees = false;
 		int32 Tank[3][6];   // i pezzi del mezzo corazzato di ogni fazione
 		bool bTanks = false;
 		bool bInit = false;

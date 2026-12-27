@@ -21,7 +21,7 @@ if "Liscio" not in [str(p.get_editor_property("parameter_name")) for p in par]:
     par = list(mpc.get_editor_property("scalar_parameters"))
     p = unreal.CollectionScalarParameter(); p.set_editor_property("parameter_name", "Liscio"); p.set_editor_property("default_value", 1.0)
     mpc.set_editor_property("scalar_parameters", par + [p]); nuovi = True
-for nome in ("NaveA", "NaveB", "Sole", "Aria"):
+for nome in ("NaveA", "NaveB", "Sole", "Aria", "Patina"):
     if nome not in [str(p.get_editor_property("parameter_name")) for p in vet]:
         p = unreal.CollectionVectorParameter(); p.set_editor_property("parameter_name", nome); p.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
         vet.append(p); mpc.set_editor_property("vector_parameters", vet); nuovi = True
@@ -77,6 +77,12 @@ ACCESO = """
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
     int pat = (int)round(PAT);
+    if (pat == 12 && K < 0.5)
+    {   // LA PELLE CHE BRILLA (il suolo di Gran Banda, funghi, meduse): non tutta uguale e piatta, ma vene e pori accesi su una pelle scura, e la luce ci scorre dentro
+        float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.05, 0.34, vr), 0.22, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
+        float fv = max(E.r, max(E.g, E.b)); float onda = 0.72 + 0.28 * sin(T * 0.9 + dot(P, float3(0.004, 0.0033, 0.005)));
+        return pow(E / max(fv, 1e-4), 1.6) * fv * (0.018 + 0.42 * vena * onda);
+    }
     if (pat == 12 || pat == 14) { float fv = max(E.r, max(E.g, E.b)); return pow(E / max(fv, 1e-4), 1.5) * fv * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
     @STANZE@
     // LE LUCI NON SI SBIANCANO: un rosso molto forte sullo schermo diventava rosa pallido. La tinta si fa piena e la forza si ferma; la
@@ -380,6 +386,27 @@ for (int i = 0; i < 3; ++i)
     nn += w * (nl + tx * nx.x + ty * nx.y); rm += w * float2(A.a, B.a);
     lu += w * lerp(0.58, 1.03, smoothstep(0.12, 0.58, B.b)) * (1.0 - 0.62 * ombra);
 }
+if (K < 0.5 && pat == 12 && max(col.r, max(col.g, col.b)) > 0.18 && min(col.r, min(col.g, col.b)) < 0.55 * max(col.r, max(col.g, col.b)))
+{   // la pelle che brilla: scura fra una vena e l'altra (le vene le accende ACCESO)
+    float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.05, 0.34, vr), 0.22, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
+    col *= lerp(0.26, 0.85, vena); rm.x = lerp(0.34, 0.6, vena);
+}
+// I SEGNI DEL TEMPO (MPC_Planet "Patina": il colore e quanta ce n'e', Terra/EyeTerraDirector.cpp): sui muri colature larghe una spanna che scendono
+// dai cornicioni, lo sporco nelle fughe, e quello che il pianeta lascia cadere sulle facce in su: muschio, brina, cenere, polvere rossa
+if (K < 0.5 && pat != 9 && pat != 6 && pat != 12 && pat != 16 && pat != 14 && pat != 7 && pat != 19)
+{
+    float3 av = abs(NG); bool lat = av.z < 0.4; float3 tu = lat ? (av.x > av.y ? float3(0, 1, 0) : float3(1, 0, 0)) : float3(1, 0, 0), tv = lat ? float3(0, 0, -1) : float3(0, 1, 0);
+    float2 g0 = float2(dot(P, tu), dot(P, tv)), gx = float2(dot(q1, tu), dot(q1, tv)), gy = float2(dot(q2, tu), dot(q2, tv)); float qz = floor((P.z + 40.0) / 400.0);
+    float2 sc = lat ? float2(1.0 / 310.0, 1.0 / 5200.0) : float2(1.0 / 760.0, 1.0 / 760.0), s2 = float2(1.0 / 1500.0, 1.0 / 1500.0);
+    float a1 = TB.SampleGrad(TBSampler, float3(g0 * sc + (lat ? float2(qz * 0.37, 0) : 0), 0), gx * sc, gy * sc).b, a2 = TB.SampleGrad(TBSampler, float3(g0 * s2 + 0.21, 0), gx * s2, gy * s2).b;
+    float zona = 1.0 - smoothstep(0.627, 0.718, a2), cade = frac((P.z + 40.0) / 400.0);   // un piano per volta: forti sotto il cornicione, poi si perdono
+    float cola = lat ? (1.0 - smoothstep(0.60, 0.665, a1)) * smoothstep(0.02, 0.9, cade) * (0.35 + 0.65 * zona) : 0.0;
+    float fuga = 1.0 - smoothstep(0.30, 0.62, lu / 1.03), posa = NG.z > 0.6 ? saturate((1.0 - smoothstep(0.60, 0.718, a1)) * 0.75 + zona * 0.35 + fuga * 0.3) : 0.0;
+    float met = pat == 3 || pat == 13 ? 1.0 : 0.0; float3 sporco = lerp(col * 0.52, float3(0.115, 0.045, 0.018), met * 0.55);
+    col = lerp(col, sporco, saturate(cola * 0.62 + fuga * 0.22)); rm.x = lerp(rm.x, 0.86, cola * 0.55); rm.y *= 1.0 - 0.6 * cola * met;
+    float pt = saturate(posa + (lat ? fuga * 0.45 + cola * 0.35 * zona : 0.0)) * PT.w * (pat == 15 ? 0.45 : 1.0);
+    col = lerp(col, PT.rgb * (0.70 + 0.55 * a1), pt); rm = lerp(rm, float2(0.93, 0.0), pt); nn = normalize(lerp(nn, nl, pt * 0.35)); lu = lerp(lu, 1.0, pt * 0.4);
+}
 nn = normalize(nn); VN = normalize(nn.x * ax + nn.y * ay + nn.z * az + (N - NG) * 0.10);
 VR = rm;
 return float4(max(col, 0.0), lu);"""
@@ -494,7 +521,7 @@ def strato(nome, tipo):
         dis = [e for e in seen if desc(e) == "VoxelColor"][0]; ing = dict(zip(nomi(dis), lib.get_inputs_for_material_expression(m, dis)))
         tx = [n("TextureObject", texture=eal.load_asset("/Game/Materials/" + t), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR) for t in ("TM_Colore", "TM_Rilievo")]
         rel = vicino if tipo == "mondo" else dalla_telecamera(n)
-        vm = cus("EyeVeroMuro", 4, LI=stile, VC=ing["VC"], PAT=ing["PAT"], P=wp, R=rel, NG=n("VertexNormalWS"), N=nb, K=nave if tipo == "mondo" else n("Constant", r=1.0), CP=cp, SOLE=vettore(n, "Sole"), TA=tx[0], TB=tx[1])
+        vm = cus("EyeVeroMuro", 4, LI=stile, VC=ing["VC"], PAT=ing["PAT"], P=wp, R=rel, NG=n("VertexNormalWS"), N=nb, K=nave if tipo == "mondo" else n("Constant", r=1.0), CP=cp, SOLE=vettore(n, "Sole"), PT=vettore(n, "Patina"), TA=tx[0], TB=tx[1])
         O = []
         for nn, t in (("VN", 3), ("VR", 2)):
             o = unreal.CustomOutput(); o.set_editor_property("output_name", nn); o.set_editor_property("output_type", getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % t)); O.append(o)

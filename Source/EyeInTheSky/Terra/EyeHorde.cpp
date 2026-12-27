@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeSpiderGait.h"
 #include "Terra/EyeAlive.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeMotion.h"
@@ -3186,7 +3187,10 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		BI.Soul = B->Piece(TEXT("S_Alone"));
 		Load(BI.W[0], { TEXT("WF_Corpo"), TEXT("WF_Testa"), TEXT("WF_Addome"), TEXT("W_Falci") });
 		Load(BI.W[1], { TEXT("W_Corpo"), TEXT("W_Testa"), TEXT("W_Addome"), TEXT("WR_Falci") });
-		Load(BI.WLeg, { TEXT("W_Zampa"), TEXT("W_ZampaOssa") });
+		// (Claude di Manu) anche da lontano le zampe hanno il ginocchio (Terra/EyeSpiderGait.h)
+		BI.bKnees = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_W_Tibia.SM_W_Tibia")) && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_QP_Tibia.SM_QP_Tibia"));
+		if (BI.bKnees) { Load(BI.WLeg, { TEXT("W_Femore"), TEXT("W_FemoreOssa") }); Load(BI.WShin, { TEXT("W_Tibia"), TEXT("W_TibiaOssa") }); }
+		else { Load(BI.WLeg, { TEXT("W_Zampa"), TEXT("W_ZampaOssa") }); }
 		static const TCHAR* const Cls[3][3] = { { TEXT("KF"), TEXT("KA"), TEXT("KN") }, { TEXT("FG"), TEXT("FA"), TEXT("FC") }, { TEXT("QR"), TEXT("QV"), TEXT("QP") } };
 		static const TCHAR* const NI[10] = { TEXT("Busto"), TEXT("Testa"), TEXT("Coscia"), TEXT("CosciaS"), TEXT("Stinco"), TEXT("StincoS"), TEXT("Braccio"), TEXT("BraccioS"), TEXT("Avambraccio"), TEXT("AvambraccioS") };
 		static const TCHAR* const NF[5] = { TEXT("Corpo"), TEXT("BracciaD"), TEXT("BracciaS"), TEXT("AliD"), TEXT("AliS") };
@@ -3200,7 +3204,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 				for (int32 k = 0; k < 5; ++k) { BI.CF[c][r][k] = k < 3 || c == 1 ? Pc(1, NF[k]) : -1; }
 				for (int32 k = 0; k < 4; ++k) { BI.CQ[c][r][k] = Pc(2, NQ[k]); }
 			}
-			BI.CLeg[c] = B->Piece(*FString::Printf(TEXT("%s_Zampa"), Cls[2][c]));
+			BI.CLeg[c] = B->Piece(*FString::Printf(TEXT("%s_%s"), Cls[2][c], BI.bKnees ? TEXT("Femore") : TEXT("Zampa")));
+			BI.CShin[c] = BI.bKnees ? B->Piece(*FString::Printf(TEXT("%s_Tibia"), Cls[2][c])) : -1;
 		}
 		Load(BI.Crate, { TEXT("VOL_R_Cassa"), TEXT("VOL_O_Cassa"), TEXT("VOL_V_Cassa") });
 	}
@@ -3261,6 +3266,28 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 				const EyeMotion::FStep Foot = EyeMotion::Step(P);   // la zampa a terra resta piantata, poi scatta in avanti sollevata
 				const float Sw = Foot.Reach * 14.f * Amp, Up = Foot.Lift * 19.f * Amp + Cr * 12.f;
 				const float Ar = FMath::DegreesToRadians(A[k]);
+				const int32 Old = Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0;
+				const FVector Hip(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f);
+				const EyeSpider::FGeom& Gm = EyeSpider::Geom(bClass ? Cl + 1 : 0);
+				auto Leg = [&](const FRotator& H, float Kn)
+				{
+					const FTransform T = FTransform(H, Hip) * C;
+					B->Put(bClass ? BI.CLeg[Cl] : BI.WLeg[Old], T, L);
+					B->Put(bClass ? BI.CShin[Cl] : BI.WShin[Old], FTransform(FRotator(Kn, 0.f, 0.f), FVector(Gm.Knee.X, 0.f, Gm.Knee.Y)) * T, L);
+				};
+				if (BI.bKnees && U.bAlive)
+				{
+					// il piede in appoggio sta fermo sul terreno: il corpo ci passa sopra
+					const int32 Li = k + (s > 0 ? 3 : 0);
+					const float Ry = FMath::DegreesToRadians(EyeSpider::RestYaw(Li)), Span = FMath::Min(EyeBody::Cycle(U.Vel.Size2D()) * 0.25f, 52.f) * Amp / Big;
+					FVector Dir = Root.InverseTransformVectorNoScale(U.Vel.GetSafeNormal2D());
+					if (Dir.IsNearlyZero()) { Dir = FVector(1.f, 0.f, 0.f); }
+					const FVector W0(Hip.X + FMath::Cos(Ry) * Gm.Tip.X, Hip.Y + FMath::Sin(Ry) * Gm.Tip.X, 0.f);
+					const FVector Ft = C.InverseTransformPosition(Root.TransformPosition((W0 + Dir * Foot.Reach * Span + FVector(0.f, 0.f, Foot.Lift * 24.f * Amp)) * Big));
+					const EyeSpider::FPose Q = EyeSpider::Solve(Gm, Ft - Hip, EyeSpider::RestYaw(Li));
+					Leg(Q.Hip, Q.Knee);
+					continue;
+				}
 				if (!U.bAlive)
 				{
 					// cedono aprendosi, poi si rattrappiscono con qualche scatto
@@ -3268,6 +3295,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 					const int32 n = k + (s > 0 ? 3 : 0);
 					const float Curl = EyeMotion::Ease((DeadT - (bFlip ? 0.7f : 0.85f)) / 0.8f), Give = EyeMotion::Ease(DeadT / 0.26f) * (48.f + 6.f * k);
 					const float Shut = bFlip ? -66.f - 6.f * ((n * 7) % 3) : 44.f + 5.f * ((n * 5) % 3), Jerk = FMath::Exp(-1.5f * DeadT) * FMath::Sin(DeadT * (19.f + n * 2.3f) + n * 1.9f) * 17.f;
+					if (BI.bKnees) { Leg(FRotator(FMath::Lerp(Give, Shut, Curl) + Jerk, s * FMath::Lerp(A[k], 92.f + (A[k] - 92.f) * 0.55f, Curl) + Jerk * 0.4f, 0.f), -46.f * Curl + Jerk * 0.8f); continue; }
 					B->Put(bClass ? BI.CLeg[Cl] : BI.WLeg[Bare && (k + (s > 0 ? 1 : 0)) % 2 ? 1 : 0], FTransform(FRotator(FMath::Lerp(Give, Shut, Curl) + Jerk, s * FMath::Lerp(A[k], 92.f + (A[k] - 92.f) * 0.55f, Curl) + Jerk * 0.4f, 0.f), FVector(21.f * FMath::Cos(Ar) + 1.f, s * 17.5f * FMath::Sin(Ar), -5.f)) * C, L);
 					continue;
 				}

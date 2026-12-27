@@ -80,6 +80,27 @@ void FEyeAlive::Tick(float Dt, int32 F, uint32 Seed, float Move, float Hurt, boo
 		const float Bl = T * 0.31f;
 		bShut = Bl - FMath::FloorToFloat(Bl) > 0.96f;
 	}
+	// (Claude di Manu) COME CAMMINANO. I robot da umanoidi veri: il bacino passa sul piede d'appoggio, il busto gira contro le anche a mosse di
+	// servomotore (parte, arriva, aspetta), ogni piede che batte fa tremare il telaio e la testa resta ferma come una telecamera stabilizzata.
+	// I Fedeli non hanno passi: si inclinano nella direzione in cui planano e salgono e scendono sulle ali
+	const float Go = FMath::Clamp(Move, 0.f, 1.f);
+	if (F == 0 && Go > 0.02f)
+	{
+		auto Servo = [](float A) { return FMath::Tanh(2.3f * FMath::Sin(A)) * 1.02f; };
+		const float Hu = Walk / PI + 0.25f, Hit01 = Hu - FMath::FloorToFloat(Hu), Slam = FMath::Exp(-Hit01 * 8.f) * FMath::Sin(Hit01 * 30.f) * Go;
+		const float Yw = Servo(Walk) * 7.5f * Go, Rl = Servo(Walk + HALF_PI) * 2.8f * Go;
+		Body.Yaw += Yw; Body.Roll += Rl; Body.Pitch += Slam * 1.7f;
+		Shift.Y += Servo(Walk + HALF_PI) * 2.6f * Go; Shift.Z -= Slam * 1.5f;
+		Head.Yaw = Head.Yaw * (1.f - 0.5f * Go) - Yw; Head.Roll -= Rl; Head.Pitch -= Slam * 1.7f;
+		for (int32 s = 0; s < 2; ++s) { Arm[s] += Slam * 2.f; }
+	}
+	else if (F == 1)
+	{
+		const float Glide = FMath::Sin(T * 1.9f) * Go;
+		Body.Pitch -= 9.f * Go; Head.Pitch += 7.f * Go;                                  // plana in avanti ma guarda dritto
+		Shift.Z += 4.5f * FMath::Sin(T * 1.15f) + 2.5f * Glide; Body.Roll += 3.f * Glide;
+		for (int32 s = 0; s < 2; ++s) { Arm[s] += 5.f * FMath::Sin(T * 1.15f + 0.9f + s * 0.5f) - 7.f * Go; }   // le braccia restano indietro
+	}
 	// ferito zoppica: cade sul lato debole a ogni passo
 	const float Limp = FMath::Clamp((Hurt - 0.35f) * 1.6f, 0.f, 1.f) * FMath::Clamp(Move * 1.5f, 0.f, 1.f), Weak = Seed & 1u ? 1.f : -1.f, Step = FMath::Max(0.f, FMath::Sin(Walk) * Weak);
 	Body.Roll += Weak * Step * 6.f * Limp; Shift.Z -= Step * 5.f * Limp; Body.Pitch -= 5.f * Hurt * (F == 1 ? 0.4f : 1.f);

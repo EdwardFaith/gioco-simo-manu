@@ -236,7 +236,7 @@ void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double E
 			if (InImpact(B.Min.X, B.Min.Y, 1.12f)) { continue; }   // (Claude di Simo) rasi al suolo da una luna
 			// (Claude di Manu) LA STESSA SAGOMA DI QUELLI A BLOCCHI: guglie che si stringono, torri d'ossa a vertebre, padiglioni a
 			// terrazze, cupole. Prima erano tutti barili larghi come il lotto: volando si vedevano sgonfiarsi appena arrivavano i blocchi
-			const int32 Slim = B.Scene ? 13 : 0;   // i monumenti: solo la statua, non tutta la piazza
+			const int32 Slim = !B.Scene ? 0 : (B.Scene < 5 || B.Scene / 10 == 3 ? 13 : 9);   // i monumenti: solo la statua, non tutta la piazza
 			const FVector2D Mn((B.Min.X + Slim) * VoxelSize, (B.Min.Y + Slim) * VoxelSize), Mx((B.Max.X + 1 - Slim) * VoxelSize, (B.Max.Y + 1 - Slim) * VoxelSize);
 			const FVector2D Mid = (Mn + Mx) * 0.5, Sz = Mx - Mn;
 			const bool bAlive = Lt.Capital < 3;

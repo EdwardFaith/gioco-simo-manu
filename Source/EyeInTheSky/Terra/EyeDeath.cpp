@@ -308,6 +308,8 @@ void AEyeTerraEnemy::PoseDeath(float Dt)
 			const float Shut = bFlip ? -66.f - 6.f * ((i * 7) % 3) : 44.f + 5.f * ((i * 5) % 3);
 			const float Twitch = Jerks * FMath::Sin(DeadTime * (19.f + i * 2.3f) + i * 1.9f) * 17.f;
 			EyePose::Turn(Zm, FRotator(FMath::Lerp(Give, Shut, Curl) + Twitch, s * FMath::Lerp(A[k], 92.f + (A[k] - 92.f) * 0.55f, Curl) + Twitch * 0.4f, 0.f));
+			// (Claude di Manu) il ginocchio si chiude verso la pancia, come fanno i ragni morti
+			if (ModelKnees.IsValidIndex(i)) { if (USceneComponent* Kn = ModelKnees[i].Get()) { EyePose::Turn(Kn, FRotator(-10.f * EyeMotion::Ease(DeadTime / 0.26f) - 46.f * Curl + Twitch * 0.8f, 0.f, 0.f)); } }
 		}
 		if (Parts.IsValidIndex(Weapon) && Parts[Weapon].Pivot) { EyePose::Turn(Parts[Weapon].Pivot, FRotator(FMath::Lerp(0.f, bFlip ? -34.f : 24.f, EyeMotion::Ease(DeadTime / 0.6f)) + Jerks * FMath::Sin(DeadTime * 23.f) * 9.f, 0.f, 0.f)); }
 		if (Head != INDEX_NONE && !Parts[Head].bDetached) { EyePose::Turn(Parts[Head].Pivot, FRotator(-22.f * EyeMotion::Ease(DeadTime / 0.5f), Sgn * 16.f * Curl, 0.f)); }

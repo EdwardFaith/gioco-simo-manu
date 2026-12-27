@@ -32,6 +32,7 @@
 // mostri e (se li hai provocati) te; gli alleati combattono chi ti e' ostile.
 #pragma once
 
+#include "Terra/EyeSpiderGait.h"
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -314,6 +315,11 @@ private:
 	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; bool bGun = false; };
 	TArray<FFlyModel> FlyModels;
 	TArray<TWeakObjectPtr<USceneComponent>> ModelRings, ModelWings, ModelLegs, ModelHaloArms;
+	/** (Claude di Manu) i Fnord camminano come ragni veri: ginocchia e piedi piantati (Terra/EyeSpiderGait.h). */
+	TArray<TWeakObjectPtr<USceneComponent>> ModelKnees;
+	FEyeSpiderGait Gait;
+	void AddSpiderLeg(const TCHAR* Prefix, int32 LegKind, const FVector& Hip, float Yaw, int32 PartIdx);
+	void TickSpiderLegs(float Dt);
 	void ApplySkullLook();
 	/** La misura dei cubetti del corpo e il rifare a blocchi busto e testa (dopo la divisa). */
 	float BlockRes() const;
