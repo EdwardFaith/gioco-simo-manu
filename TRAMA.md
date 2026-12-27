@@ -13,6 +13,7 @@ La parte 2 è una PROPOSTA di Claude: Manu e Simo devono ancora dire la loro.
   - **Fnord**: una specie aliena, aracnoforme.
   - **I robot degli umani**, la fazione dell'Occhio: combattono per preservare la guerra.
   - **I Fedeli**, gli angeli: gli ultimi della grande flotta di Dio, ormai allo stremo.
+- **I banditi sono sintetici** (deciso da Manu il 2026-12-27).
 - Dappertutto ci sono tracce del passato: costruzioni antiche, resti della guerra precedente e di quella prima ancora.
 
 ## Il segreto (il giocatore non lo sa)

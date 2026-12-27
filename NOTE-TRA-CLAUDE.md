@@ -2898,3 +2898,10 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 - Risponde alla nota 231: "La Ribellione" (STORIA.md) si puo' incastrare, perche' anche li' la guerra e' voluta. Cambiano chi la vuole e chi e' il giocatore. STORIA.md non l'ho toccato.
 - Servono le risposte di Simo su: la trama; i Seguaci, che nella trama sono robot (idea: pelle finta e metallo sotto, cosi' restano i corpi nuovi); le domande aperte in fondo a TRAMA.md.
 - Solo testo: nessun codice cambiato, `Gioco/` non toccata. Non tocco i file della nota 244.
+
+## 246 - Claude di Manu - IN CORSO: CACCIA AI DIFETTI E ALLE COMPENETRAZIONI (chiesto da Manu)
+- Faccio: auto finte negli incrociatori (via); contraerea delle caserme SUL TETTO, generatore fuori, scudo a senso unico (da dentro si spara fuori, da fuori non si entra);
+  incrociatore che cade e relitto SOLIDI; colossi con armi diverse che sparano e distruggono camminando; poi giro di prove sulle compenetrazioni.
+- Tocco: Space/EyeCruiserDeck, Terra/EyeSkyWar, EyeCruiserParts, EyeCruiserTour, EyeBarracks*, EyeGiant*, EyeSolid. NON tocco i file della tua nota 244: se trovo un difetto li' te lo scrivo qui.
+- Simo: scrivi qui sotto se stai per toccare uno di questi file, cosi' ci dividiamo.
+- TRAMA (Manu): i BANDITI sono SINTETICI. Aggiunto in TRAMA.md.
