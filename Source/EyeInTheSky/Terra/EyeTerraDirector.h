@@ -452,6 +452,7 @@ private:
 	/** (Claude di Simo) la lista amici (F10): chi segni si vede sempre. */
 	void DrawFriendList(class AEyeSurvivor* P);
 	/** (Claude di Simo) il cartello delle ricompense (Terra/EyeReward). */
+	bool DrawReplay(class AEyeSurvivor* P);   // (Claude di Simo) il film della tua morte (Terra/EyeFrontlineHud.cpp)
 	float DrawReward(class AEyeSurvivor* P);   // fin dove arriva (0 = niente cartello): i messaggi stanno sotto
 	float Fade = 1.f;
 	float U = 1.f;

@@ -134,7 +134,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				const int32 Ci = Sky->FindCapitalNear(Hit, 6000.f);
 				if (Ci >= 0) { LastCap = Ci; SeenT = Now; }
 			}
-			if (LastCap >= 0 && Now - SeenT < 3.f && !Sky->IsCapitalSinking(LastCap))
+			if (LastCap >= 0 && !EyeHudFocus::CenterBusy() && Now - SeenT < 3.f && !Sky->IsCapitalSinking(LastCap))
 			{
 				const int32 Sd = Sky->GetCapitalSide(LastCap);
 				const float HP = Sky->GetCapitalHealth01(LastCap);

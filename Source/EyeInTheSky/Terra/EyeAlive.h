@@ -19,11 +19,17 @@ struct FEyeAlive
 
 	/** Un colpo: Front + se spinge in avanti, Side + verso destra, Power 0..1. */
 	void Hit(float Front, float Side, float Power);
+	/** Ogni colpo fa muovere a modo suo (EyeImpact::EHit): il maglio schiaccia, i rivetti fanno sussultare, la campana stordisce, il fuoco
+	 *  fa agitare le braccia, l'acido piega in due, la scossa fa tremare, le lame fanno girare. Power 0..1. */
+	void React(uint8 Blow, float Side, float Power);
 	void Tick(float Dt, int32 Faction, uint32 Seed, float Move01, float Hurt01, bool bAlert, float WalkPhase);
 	/** Un giro di testa a scatti, ripetibile: per la folla, che non ha memoria. -1..1 */
 	static float Snap(float T, uint32 Seed, float Sharp = 6.f);
 
 private:
+	enum EAct : uint8 { None = 0, Crush, Jerk, Daze, Flail, Fold, Shiver, Twist, Pierce };
+	uint8 Act = None;
+	float ActT = 0.f, ActLen = 1.f, ActPow = 0.f, ActSide = 1.f;
 	float Clock = 0.f, P = 0.f, PV = 0.f, R = 0.f, RV = 0.f, D = 0.f, DV = 0.f;
 	friend struct FEyeLoose;
 };

@@ -293,6 +293,7 @@ int32 AEyeSurvivor::MeleeSweep(float Dmg, float Reach, float FanK, bool bFist)
 		if (!bFist && Guns[3].Explode > 0.f && W) { W->Detonate(Eye + Fwd * FMath::Min(Reach, 160.f), Guns[3].Explode, Guns[3].Damage * 0.5f, this); }
 		HitMarker = 0.18f;
 		bHitMarkerKill = bAnyKill;
+		HitFeel(EyeImpact::Now().Hit, bFist ? 40.f : Guns[3].Damage, bAnyKill ? 2 : 0);
 	}
 	return Num;
 }

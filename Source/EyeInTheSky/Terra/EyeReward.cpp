@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) le ricompense: vedi EyeReward.h
 #include "Terra/EyeReward.h"
+#include "Terra/EyeHudFocus.h"
 #include "Terra/EyeMates.h"
 
 #include "Terra/EyeSfx.h"
@@ -158,6 +159,7 @@ float AEyeTerraHUD::DrawReward(AEyeSurvivor* P)
 	float Age = 0.f, Life = 1.f;
 	const EyeReward::FCard* C = EyeReward::Current(this, Age, Life);
 	if (!C || P->IsDead()) { return 0.f; }
+	EyeHudFocus::NoteCard();
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
 	const float Out = FMath::Clamp((Life - Age) / 0.35f, 0.f, 1.f);
 	const float Open = 1.f - FMath::Pow(1.f - FMath::Clamp(Age / 0.28f, 0.f, 1.f), 3.f);   // si apre di scatto e rallenta

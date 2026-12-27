@@ -5,6 +5,7 @@
 //   IL FALCONIERE:  l'IMPULSO segna i bersagli, l'ARPIONE tira a se' i nemici o te verso i muri, il FASCIO ripara mezzi e alleati e brucia i nemici
 // Nella campagna restano le armi e il corpo di prima (AEyeSurvivor::GetKind da' 0).
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeFrontline.h"
@@ -177,6 +178,8 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 		auto InCone = [&](const FVector& At) { const FVector To = At - Eye; const float L = To.Size(); return L < 950.f && (L < 170.f || FVector::DotProduct(To / L, Dir) > 0.55f); };
 		auto Throw = [&](AActor* O, const FVector& At)
 		{
+			FVector Skin;
+			if (AEyeWar::ShieldHit(this, Eye, At, Skin)) { return; }   // (Claude di Simo) lo scudo acceso vale anche per le classi
 			EyeImpact::FScope Far(EyeImpact::Ion, 2.2f, (At - Eye + FVector(0.f, 0.f, 120.f)).GetSafeNormal());
 			FPointDamageEvent Ev;
 			Ev.Damage = G.Damage; Ev.ShotDirection = (At - Eye).GetSafeNormal(); Ev.HitInfo.ImpactPoint = At;

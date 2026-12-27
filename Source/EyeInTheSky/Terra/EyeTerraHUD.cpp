@@ -659,7 +659,8 @@ void AEyeTerraHUD::DrawHUD()
 	// (Manu) LA GUERRA GALATTICA: la citta', i punti, il generale (Terra/EyeWarHUD.cpp)
 	DrawWarGame(P);
     FVector Destination; FLinearColor Signal; FString Activity;
-    if (!P->IsInMenu() && !P->IsRiding() && !P->IsInEditor() && EyeRoad::Marker(P,Destination,Activity,Signal))
+    if (!P->IsInMenu() && !P->IsRiding() && !P->IsInEditor() && EyeRoad::Marker(P,Destination,Activity,Signal) &&
+        ((!EyeFrontline::On(this) || EyeHudFocus::Fresh(2, (int32)GetTypeHash(Activity), 7.f)) && !EyeHudFocus::CenterBusy() || EyeHudFocus::ShowAll(PlayerOwner)))   // (Claude di Simo) una scritta sola al centro
     {
         const FVector Delta=Destination-P->GetActorLocation();
         const float Bearing=FRotator::NormalizeAxis(Delta.Rotation().Yaw-P->GetView().Yaw);
@@ -800,6 +801,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(T * 7.f);
 		DrawRect(FLinearColor(0.3f, 0.f, 0.f, 0.12f + Pulse * 0.1f), 0, 0, SW, SH);
 	}
+	if (P->IsDead() && DrawReplay(P)) { Fade = 0.f; return; }   // (Claude di Simo) prima si rivede chi ti ha colpito
 	if (P->IsDead())
 	{
 		const float A = FMath::Clamp(Fade, 0.f, 1.f);
@@ -1765,11 +1767,12 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (!P->IsInMenu()) { DrawMates(P); DrawLiveFront(P); DrawRoles(P); }
 	const float RewardEnd = DrawReward(P);
 	// Messaggi
-	if (P->GetMessageTime() > 0.f && !P->GetMessage().IsEmpty())
+	if (RewardEnd <= 0.f && P->GetMessageTime() > 0.f && !P->GetMessage().IsEmpty())   // (Claude di Simo) sotto al cartello del premio aspetta il suo turno
 	{
 		const float A = FMath::Clamp(P->GetMessageTime() * 2.f, 0.f, 1.f);
 		if (P->IsMessageBig())
 		{
+			EyeHudFocus::NoteMessage();
 			// (Claude di Simo) rimpicciolita se e' lunga: sta sempre fra i riquadri di sinistra e di destra
 			const float MaxW = SW - 2.f * 420.f * U;
 			const float MS = 0.84f * U * FMath::Min(1.f, MaxW / FMath::Max(1.f, TextWidth(P->GetMessage(), 0.84f * U)));

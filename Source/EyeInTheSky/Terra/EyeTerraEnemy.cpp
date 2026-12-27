@@ -608,6 +608,13 @@ float AEyeTerraEnemy::TakeDamage(float Damage, const FDamageEvent& Event, AContr
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
 	if (HasAuthority() && EyeNet::IsNet(this)) { Multicast_Hit(EyeNet::MakeHit(this, Damage, Event, DamageCauser)); }
 	if (DamageCauser) { LastHitBy = DamageCauser; }
+	// (Claude di Simo) chi ha sparato sente che cosa ha fatto: colpito, arto strappato, ucciso (AEyeSurvivor::HitFeel)
+	struct FTell
+	{
+		AEyeTerraEnemy* E; AEyeSurvivor* By; float D; uint8 Blow; bool bWas; int32 Off;
+		static int32 Gone(const AEyeTerraEnemy* X) { int32 N = 0; for (const FEyeBodyPart& Q : X->Parts) { N += Q.bDetached ? 1 : 0; } return N; }
+		~FTell() { if (By && !bWas) { By->HitFeel(Blow, D, E->bDead ? 2 : Gone(E) > Off ? 1 : 0); } }
+	} Tell{ this, Cast<AEyeSurvivor>(DamageCauser), Damage, EyeImpact::Now().Hit, bDead, FTell::Gone(this) };
 	if (MateSlot >= 0 && !bDead) { return MateHurt(Damage, Event.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Event).ShotDirection).GetSafeNormal() : FVector::ZeroVector, DamageCauser); }
 	if (IsWounded()) { return 0.f; }   // (Claude di Simo) su chi e' gia' a terra non si infierisce
 	FVector Point = GetCenter();
@@ -723,7 +730,8 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		const FName Snd = (Kind == EEyeEnemyKind::Spider) ? FName("impact_metal") : (IsCelestial() ? FName("glass_hit") : FName("impact_flesh"));
 		S->Play(Snd, Point, 0.8f, FMath::FRandRange(0.85f, 1.15f), 4000.f);
 	}
-	FlinchTime = 0.18f;
+	FlinchTime = FMath::Max(FlinchTime, 0.18f);
+	if (D >= 8.f) { HitHold = FMath::Max(HitHold, FMath::Clamp(D * 0.0009f, 0.015f, 0.11f)); }
 	// (Claude di Simo) il busto va dalla parte dove spinge il colpo
 	HitFront = FMath::Clamp(float(FVector::DotProduct(Dir, GetActorForwardVector())) * D * 0.05f, -1.f, 1.f);
 	HitSide = FMath::Clamp(float(FVector::DotProduct(Dir, GetActorRightVector())) * D * 0.05f, -1.f, 1.f);
@@ -732,6 +740,10 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 		const FVector LocalDir = GetActorRotation().UnrotateVector(Dir);
 		const float Blow01 = FMath::Clamp(D * 0.03f, 0.1f, 0.8f);
 		Alive.Hit(float(LocalDir.X), float(LocalDir.Y), Blow01);
+		const uint8 Now = EyeImpact::Now().Hit;
+		Alive.React(Now, float(LocalDir.Y), FMath::Clamp(D * 0.012f, 0.3f, 1.f));
+		if (Now == EyeImpact::Holy && D >= 30.f) { FlinchTime = 0.7f; }          // stordito: non cammina e non spara
+		else if (Now == EyeImpact::Blunt || Now == EyeImpact::Ion) { FlinchTime = 0.45f; }
 		Loose.Hit(LocalDir, Blow01);
 		if (!bDead && FMath::FRand() < 0.35f * Blow01) { if (UStaticMeshComponent* Off = Loose.Break()) { FlingOne(Off, Point, Dir, D); } }   // un cavo, un'antenna, una piuma volano via
 	}
@@ -2319,7 +2331,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 	const float FallSign = bFallBack && !bCrawling && WallBlend < 0.01f ? 1.f : -1.f;
 	BodyPitch = FallSign * FallAngle;
 	BodyPitch = FMath::Lerp(BodyPitch, 90.f, WallBlend);
-	const float Flinch = bDead ? 0.f : EyeMotion::Gesture(1.f-FlinchTime/0.18f,0.2f);
+	const float Flinch = bDead ? 0.f : EyeMotion::Gesture(1.f-FMath::Min(1.f,FlinchTime/0.18f),0.2f);
 	BodyPitch += Flinch*10.f;
 	if (IsCelestial())
 	{
@@ -2363,7 +2375,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Wave = FMath::Sin(T * 2.4f + J) * 4.f + AnimMove * FMath::Sin(WalkPhase) * 6.f;
 			const float Spread = bDead ? -28.f : (bAlerted ? 28.f : 8.f) + Wave;
 			const float Lunge = FMath::Sin(LeapTime * PI) * 22.f;
-			EyePose::Turn(Fin.Pivot, FRotator(FlinchTime * 80.f - Lunge, 0.f, J ? Spread : -Spread));
+			EyePose::Turn(Fin.Pivot, FRotator(FMath::Min(FlinchTime, 0.18f) * 80.f - Lunge, 0.f, J ? Spread : -Spread));
 		}
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
@@ -2948,7 +2960,8 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		if (Vis) { bSeen = Vis->WasRecentlyRendered(0.25f); break; }
 	}
 	AnimSkipDt += Dt;
-	if ((bSeen && ++AnimFrame % Every == 0) || FlinchTime > 0.f)
+	if (HitHold > 0.f && !bDead) { HitHold -= Dt; AnimSkipDt = 0.f; }   // il fermo sul colpo: tutti lo vedono, anche in rete, senza rallentare nessuno
+	else if ((bSeen && ++AnimFrame % Every == 0) || FlinchTime > 0.f)
 	{
 		if (bModelBody) { TickModelBody(FMath::Min(AnimSkipDt, 0.2f)); }
 		Animate(FMath::Min(AnimSkipDt, 0.2f));

@@ -11,6 +11,7 @@
 namespace
 {
 	bool bForceAll = false;   // la prova: come se ALT GR fosse tenuto
+	uint64 CardFrame = 0, MsgFrame = 0;
 	uint64 SiegeFrame = 0;   // a fotogrammi, non a secondi: se il gioco rallenta la scheda non deve lampeggiare
 	/** Il testo senza numeri: un conto alla rovescia non e' un obiettivo nuovo. */
 	uint32 WordsOf(const FString& S)
@@ -24,6 +25,11 @@ namespace
 bool EyeHudFocus::ShowAll(const APlayerController* PC) { return bForceAll || (PC && PC->IsInputKeyDown(EKeys::RightAlt)); }
 void EyeHudFocus::NoteSiege() { SiegeFrame = GFrameCounter; }
 bool EyeHudFocus::SiegeOn() { return SiegeFrame > 0 && GFrameCounter - SiegeFrame <= 2; }
+
+void EyeHudFocus::NoteCard() { CardFrame = GFrameCounter; }
+bool EyeHudFocus::CardOn() { return CardFrame > 0 && GFrameCounter - CardFrame <= 2; }
+void EyeHudFocus::NoteMessage() { MsgFrame = GFrameCounter; }
+bool EyeHudFocus::CenterBusy() { return CardOn() || (MsgFrame > 0 && GFrameCounter - MsgFrame <= 2); }
 
 EyeHudFocus::ECard EyeHudFocus::Pick(const FString& Advice, bool bNear, bool bMission, bool bTraining, bool bMissionLive, const FString& MissionLine)
 {
@@ -59,9 +65,9 @@ EyeHudFocus::ECard EyeHudFocus::Pick(const FString& Advice, bool bNear, bool bMi
 
 bool EyeHudFocus::Fresh(int32 Slot, int32 Key, float Seconds)
 {
-	static int32 Old[4] = { MIN_int32, MIN_int32, MIN_int32, MIN_int32 };
-	static double At[4] = { 0.0, 0.0, 0.0, 0.0 };
-	Slot &= 3;
+	static int32 Old[8] = { MIN_int32, MIN_int32, MIN_int32, MIN_int32, MIN_int32, MIN_int32, MIN_int32, MIN_int32 };
+	static double At[8] = {};
+	Slot &= 7;
 	const double Now = FPlatformTime::Seconds();
 	if (Old[Slot] != Key) { Old[Slot] = Key; At[Slot] = Now; }
 	return Now - At[Slot] < Seconds;

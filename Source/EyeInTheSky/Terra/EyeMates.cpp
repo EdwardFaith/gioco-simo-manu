@@ -636,11 +636,11 @@ void AEyeTerraHUD::DrawMates(AEyeSurvivor* P)
 	// le parole: sopra a quelle del compagno (Veggente, Serafino, ragno)
 	FString Who, Said;
 	float A;
-	if (EyeMates::Line(this, Who, Said, A))
+	const AEyeSpiderBot* Bot = AEyeSpiderBot::Get(P);
+	const bool bBot = Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty();   // (Claude di Simo) una voce sola in basso: prima il compagno
+	if (!bBot && EyeMates::Line(this, Who, Said, A))
 	{
-		const AEyeSpiderBot* Bot = AEyeSpiderBot::Get(P);
-		const bool bBot = Bot && Bot->GetLineAlpha() > 0.f && !Bot->GetLine().IsEmpty();
-		const float Y = SH - (bBot ? 325.f : 225.f) * U, Sz = 0.72f * U;
+		const float Y = SH - 225.f * U, Sz = 0.72f * U;
 		const FString N = Who.ToUpper() + TEXT(":  ");
 		const float NW = TextWidth(N, Sz), W = NW + TextWidth(Said, Sz), X = (SW - W) * 0.5f;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), X - 22.f * U, Y - 8.f * U, W + 44.f * U, 42.f * U);

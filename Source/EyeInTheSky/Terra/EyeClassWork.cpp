@@ -1,6 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) LE ABILITA' DELLE NOVE CLASSI: vedi EyeClassWork.h
 //   -EyeClassiTest -EyeFz=n -EyeKind=k [-EyeConquista]: la classe da davanti intera, coi gusci rotti, senza un braccio, in prima persona e le due abilita'. Foto Classe<f><k>_...
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeClassCast.h"
 #include "Terra/EyeClassKit.h"
 #include "Terra/EyeSurvivor.h"
@@ -154,6 +155,8 @@ void FEyeClassWork::Harm(AEyeSurvivor* S, const FVector& At, float R, float Dama
 	AEyeHorde::SpareSide = -1;
 	auto Bite = [&](AActor* A, const FVector& P)
 	{
+		FVector Skin;
+		if (AEyeWar::ShieldHit(S, S->GetEye(), P, Skin)) { return; }   // (Claude di Simo) lo scudo acceso vale anche per le classi
 		FPointDamageEvent Ev;
 		Ev.Damage = Damage; Ev.ShotDirection = (P - At).GetSafeNormal(); Ev.HitInfo.ImpactPoint = P;
 		A->TakeDamage(Damage, Ev, S->GetController(), S);
@@ -472,9 +475,13 @@ void FEyeClassWork::Work(AEyeSurvivor* S, FThing& T, float Dt)
 	auto Show = [&](int32 i, bool bOn) { if (T.Model.IsValidIndex(i) && T.Model[i].IsValid() && T.Model[i]->IsVisible() != bOn) { T.Model[i]->SetVisibility(bOn); } };
 	auto Shoot = [&](const FVector& From, AActor* A, float Damage, uint8 Look, uint8 Blow, const FLinearColor& C)
 	{
-		const FVector P = Middle(A), Dir = (P - From).GetSafeNormal();
+		FVector P = Middle(A);
+		const FVector Dir = (P - From).GetSafeNormal();
+		FVector Skin;
+		const bool bDome = AEyeWar::ShieldHit(S, From, P, Skin);   // (Claude di Simo) lo scudo acceso vale anche per le classi
+		if (bDome) { P = Skin; }
 		if (FX) { EyeShotFx::Trail(FX, Look, From, P, C, 0, 1, 0.2f); EyeShotFx::Impact(FX, Look, P, -Dir, C, 0, 1); }
-		if (!T.bMine) { return; }
+		if (!T.bMine || bDome) { return; }
 		EyeImpact::FScope Hold(Blow, 0.7f, Dir);
 		FPointDamageEvent Ev;
 		Ev.Damage = Damage; Ev.ShotDirection = Dir; Ev.HitInfo.ImpactPoint = P;
@@ -1062,6 +1069,20 @@ void FEyeClassWork::TestKeys(AEyeSurvivor* S)
 /** -EyeClassiRete in due: chi entra (-EyeFz -EyeKind) usa le tre armi e l'abilita' a giro; chi ospita gli sta accanto e fotografa la sua copia. */
 void FEyeClassWork::TestNet(AEyeSurvivor* S)
 {
+	static const bool bStop = FParse::Param(FCommandLine::Get(), TEXT("EyePausaFoto"));   // la pausa nuova: si apre, due foto (Net/EyeMenuPause.cpp), si richiude
+	if (bStop)
+	{
+		static int32 St = 0; static float At = 24.f;
+		const float Now2 = S->GetWorld()->GetTimeSeconds();
+		int32 F2 = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), F2);
+		if (Now2 < At) { return; }
+		if (St == 0) { St = 1; At = Now2 + 6.f; if (UEyeSessions* Ss = const_cast<UEyeSessions*>(UEyeSessions::Get(S))) { Ss->SetFaction(F2); } }
+		else if (St == 1) { St = 2; At = Now2 + 1.5f; if (AEyeTerraController* C2 = ::Cast<AEyeTerraController>(S->GetController())) { C2->OpenEyeMenu(true); } }
+		else if (St == 2) { St = 3; At = Now2 + 1.f; FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Pausa_dopo%d"), F2), true, false); }
+		else { FPlatformMisc::RequestExit(false); }
+		return;
+	}
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeClassiRete"));
 	if (!bOn) { return; }
 	const float Tm = S->GetWorld()->GetTimeSeconds();

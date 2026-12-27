@@ -72,7 +72,13 @@ int32 SEyeMenuBack::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlat
 		break;
 	}
 	default:
-		Rect(0.f, 0.f, W, H, FLinearColor(0.f, 0.f, 0.f, 0.55f));
+		Rect(0.f, 0.f, W, H, FLinearColor(0.f, 0.f, 0.f, Col > 0.f ? 0.55f : 0.12f));
+		if (Col <= 0.f)   // (Claude di Simo) la pausa a tutto schermo: scuro solo dove si legge
+		{
+			Fade(0.f, 0.f, W * 0.52f, H, FLinearColor(0.f, 0.f, 0.f, 0.78f), Clear, true);
+			Fade(W * 0.76f, 0.f, W * 0.24f, H, Clear, FLinearColor(0.f, 0.f, 0.f, 0.72f), true);
+			Fade(0.f, H * 0.78f, W, H * 0.22f, Clear, FLinearColor(0.f, 0.f, 0.f, 0.8f), false);
+		}
 		if (Col > 0.f)
 		{
 			Rect(0.f, 0.f, Col, H, FLinearColor(0.008f, 0.009f, 0.012f, 0.86f));

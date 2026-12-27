@@ -30,6 +30,10 @@ public:
 	FVector GetFocus() const { return GetActorLocation() + FVector(0.f, 0.f, 98.f); }
 	/** (Claude di Simo) senza la scena della fazione dietro: sta gia' in un'altra scena (il muro dei manifesti). */
 	void SetPlain(bool bIn);
+	/** (Claude di Simo) LO SCHIERAMENTO: le tre classi in piedi insieme, la scelta (0..2) un passo avanti; -1: uno solo, come sempre. Prima di SetLook. */
+	void SetLineup(int32 InChosen);
+	/** Sopra la testa della classe K. */
+	FVector GetHead(int32 K) const;
 	/** Un numero che cambia quando cambia l'aspetto (la scena dietro risponde). */
 	uint32 GetLookKey() const { return HashCombine(Style, GetTypeHash(Outfit * 4096 + Visor)); }
 	/** Il giro in piu' chiesto dal menu (frecce): gradi. */
@@ -52,6 +56,11 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> RimLight;
 	UPROPERTY() TObjectPtr<UPointLightComponent> FillLight;
 	FEyeAvatar Avatar;
+	FEyeAvatar Rank[3];
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Spots;
+	int32 Chosen = -1;
+	bool bRankUp = false;
+	float Ahead[3] = { 0.f, 0.f, 0.f };
 	int32 Faction = -1, Outfit = -1, Visor = 0;
 	uint32 Style = 0;
 	int32 Powers[4] = { -1, -1, -1, -1 };

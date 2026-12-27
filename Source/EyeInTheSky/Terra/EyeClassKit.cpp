@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) le armi delle nove classi: vedi EyeClassKit.h
 #include "Terra/EyeClassKit.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeSurvivor.h"
@@ -20,6 +21,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "EngineUtils.h"
 
 using namespace EyeFactionShot;
@@ -51,7 +54,8 @@ namespace
 	bool Gone(const AActor* A) { const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); const AEyeSurvivor* O = Cast<AEyeSurvivor>(A); return !A || (E && E->IsDead()) || (O && O->IsDead()); }
 	void Bite(AEyeSurvivor* S, AActor* A, float Damage, uint8 Blow, float Force, const FVector& Dir)
 	{
-		if (!A) { return; }
+		FVector Skin;
+		if (!A || AEyeWar::ShieldHit(S, S->GetEye(), MidOf(A), Skin)) { return; }   // (Claude di Simo) lo scudo acceso vale anche per le classi
 		EyeImpact::FScope Hold(Blow, Force, Dir);
 		FPointDamageEvent Ev;
 		Ev.Damage = Damage; Ev.ShotDirection = Dir; Ev.HitInfo.ImpactPoint = MidOf(A);
@@ -422,6 +426,7 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	case HaloBlade:
 	{
 		const bool bRing = T.Act == HaloBlade;
+		const FVector Began = T.Pos;   // da dove parte questo passo: chi e' accanto alla strada viene preso
 		if (T.bBack)
 		{
 			const FVector To = Hand - T.Pos;
@@ -474,18 +479,25 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 			}
 			if (T.Age > 0.75f) { T.bBack = true; T.Cut.Reset(); }
 		}
-		// l'aureola taglia tutti quelli vicini, la lancia solo tornando indietro
-		if (T.bMine && (bRing || T.bBack))
+		static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeClassiTest"));
+		if (bSay && !bRing && T.bMine)
+		{
+			float Close = 1e9f; bool bFoe = false;
+			for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It) { const float Q = FMath::PointDistToSegment(It->GetCenter(), Began, T.Pos); if (!It->IsDead() && Q < Close) { Close = Q; bFoe = It->IsHostileTo(S); } }
+			UE_LOG(LogTemp, Display, TEXT("EyeLancia: eta' %.2f, fatti %.0f da me, torna %d, vicino %.0f ostile %d, tagliati %d"), T.Age, FVector::Dist(T.Pos, Chest), T.bBack ? 1 : 0, Close, bFoe ? 1 : 0, T.Cut.Num());
+		}
+		// l'aureola taglia tutti quelli vicini; la lancia prende chi sfiora, all'andata a danno pieno e al ritorno meno
+		if (T.bMine)
 		{
 			for (int32 k = 0; k < 4; ++k)
 			{
 				AActor* A = nullptr;
 				const float R = bRing ? 150.f : 110.f;
-				for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It) { if (!It->IsDead() && It->IsHostileTo(S) && !T.Cut.Contains(*It) && FVector::Dist(It->GetCenter(), T.Pos) < R) { A = *It; break; } }
+				for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It) { if (!It->IsDead() && It->IsHostileTo(S) && !T.Cut.Contains(*It) && FMath::PointDistToSegment(It->GetCenter(), Began, T.Pos) < R) { A = *It; break; } }
 				if (!A) { AActor* O = FEyeClassWork::Foe(S, T.Pos, R, false); if (O && !T.Cut.Contains(O)) { A = O; } }
 				if (!A) { break; }
 				T.Cut.Add(A);
-				Bite(S, A, T.Damage * (bRing ? 1.f : 0.6f), EyeImpact::Blade, 0.8f, T.Vel.GetSafeNormal());
+				Bite(S, A, T.Damage * (bRing || !T.bBack ? 1.f : 0.6f), EyeImpact::Blade, 0.8f, T.Vel.GetSafeNormal());
 				if (bRing && FMath::FRand() < 0.4f) { Tear(S, A, T.Vel.GetSafeNormal()); }
 				Got(A);
 			}

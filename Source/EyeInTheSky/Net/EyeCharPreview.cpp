@@ -107,6 +107,29 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, const int32 InPow
 		const FLinearColor F = EyeFaction::Color(FMath::Clamp(InFaction, 0, (int32)EyeFaction::Count - 1));
 		Ring->SetCustomPrimitiveDataVector4(0, FVector4(F.R, F.G, F.B, 1.65f));
 	}
+	if (Chosen >= 0)
+	{
+		if (bRankUp && InFaction == Faction && InStyle == Style) { Visor = InVisor; return; }
+		Avatar.Destroy();
+		Faction = InFaction; Style = InStyle; Outfit = InOutfit; Visor = InVisor;
+		const int32 Mk = InVisor;
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (!Spots.IsValidIndex(k))
+			{
+				USceneComponent* C = NewObject<USceneComponent>(this);
+				C->SetupAttachment(Base);
+				C->RegisterComponent();
+				AddInstanceComponent(C);
+				Spots.Add(C);
+			}
+			Rank[k].Destroy();
+			Rank[k].Build(this, Spots[k], Faction, Outfit, EyeMarks::Pack(k + 1, (Mk >> 4) & 15), Style);
+			Ahead[k] = k == Chosen ? 1.f : 0.f;
+		}
+		bRankUp = true;
+		return;
+	}
 	if (InFaction == Faction && InOutfit == Outfit && InVisor == Visor && InStyle == Style && Avatar.IsBuilt())
 	{
 		return;
@@ -119,6 +142,19 @@ void AEyeCharPreview::SetLook(int32 InFaction, int32 InOutfit, const int32 InPow
 	Avatar.Build(this, Turn, Faction, Outfit, Visor, Style);
 	UE_LOG(LogTemp, Display, TEXT("EyeCharPreview: fazione %d, vestito %d"), Faction, Outfit);
 }
+
+void AEyeCharPreview::SetLineup(int32 InChosen)
+{
+	if (InChosen < 0 && bRankUp)
+	{
+		for (FEyeAvatar& A : Rank) { A.Destroy(); }
+		bRankUp = false;
+		Faction = -1;   // SetLook rifa' quello solo
+	}
+	Chosen = InChosen;
+}
+
+FVector AEyeCharPreview::GetHead(int32 K) const { return Spots.IsValidIndex(K) && Spots[K] ? Spots[K]->GetComponentLocation() + FVector(0.f, 0.f, Faction == 1 && K == 0 ? 264.f : 224.f) : GetFocus(); }
 
 void AEyeCharPreview::SetPlain(bool bIn)
 {
@@ -152,10 +188,23 @@ void AEyeCharPreview::Tick(float Dt)
 		// l'arma della classe in mano (0 rivoltella, 1 pompa, 2 mitra, 3 piccone, 4 precisione)
 		static const int32 FactionGun[3] = { 2, 4, 1 };
 		FEyeAvatarIn In;
-		In.Gun = FactionGun[FMath::Clamp(Faction, 0, 2)];
+		In.Gun = (Visor & 15) > 0 ? 0 : FactionGun[FMath::Clamp(Faction, 0, 2)];   // le classi hanno i loro tre posti
 		In.Pitch = -6.f + FMath::Sin(Age * 0.7f) * 4.f;   // si guarda intorno, piano
 		Avatar.Tick(Dt, In);
 	}
+	if (bRankUp)
+	{
+		for (int32 k = 0; k < 3 && k < Spots.Num(); ++k)
+		{
+			Ahead[k] = FMath::FInterpTo(Ahead[k], k == Chosen ? 1.f : 0.f, Dt, 6.f);
+			Spots[k]->SetRelativeLocationAndRotation(FVector(-45.f + 105.f * Ahead[k], (1 - k) * 140.f, 0.f), FRotator(0.f, (k - 1) * -9.f + 7.f * FMath::Sin(Age * 0.5f + k * 2.f) * (0.4f + Ahead[k]), 0.f));
+			FEyeAvatarIn In;
+			In.Gun = 0;
+			In.Pitch = -4.f + FMath::Sin(Age * 0.7f + k) * 3.f;
+			Rank[k].Tick(Dt, In);
+		}
+	}
+	for (UStaticMeshComponent* O : Orbs) { if (O && !bPlain && O->IsVisible() == bRankUp) { O->SetVisibility(!bRankUp); } }
 	// i 4 poteri: sfere che gli girano intorno a altezze diverse, ognuna col suo ritmo
 	for (int32 k = 0; k < Orbs.Num(); ++k)
 	{
@@ -221,7 +270,7 @@ void AEyeCharPreview::BuildStage(int32 Fac)
 			const float A = k * 2.f * PI / 28.f;
 			Glow(S, TEXT("Sphere"), FVector(-260.f, FMath::Cos(A) * 150.f, 150.f + FMath::Sin(A) * 150.f), FVector(16.f), FLinearColor(1.f, 0.72f, 0.25f), 2.5f);
 		}
-		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.035f, 0.048f, 0.083f), 0.f);
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 2200.f, 1300.f), FLinearColor(0.035f, 0.048f, 0.083f), 0.f);
 		break;
 	case 2:   // FNORD
 		for (const float Y : { -200.f, 200.f })
@@ -249,10 +298,10 @@ void AEyeCharPreview::BuildStage(int32 Fac)
 			Glow(S, TEXT("Sphere"), P, FVector(34.f, 30.f, 46.f), FLinearColor(0.6f, 0.65f, 0.55f), 0.f);
 			Glow(S, TEXT("Sphere"), P + FVector(14.f, 0.f, 4.f), FVector(16.f, 16.f, 24.f), FLinearColor(0.3f, 1.f, 0.2f), 3.f);
 		}
-		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.02f, 0.06f, 0.02f), 0.f);
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 2200.f, 1300.f), FLinearColor(0.02f, 0.06f, 0.02f), 0.f);
 		break;
 	default:  // SEGUACI
-		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 600.f, 400.f), FLinearColor(0.024f, 0.005f, 0.009f), 0.f);
+		Glow(S, TEXT("Cube"), FVector(-280.f, 0.f, 150.f), FVector(10.f, 2200.f, 1300.f), FLinearColor(0.024f, 0.005f, 0.009f), 0.f);
 		for (int32 k=0;k<18;++k)
 		{
 			const float A=2.f*PI*k/18.f;
