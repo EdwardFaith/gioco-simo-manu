@@ -2886,3 +2886,7 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 - L'onda di luce e la scia dell'ipervolo sono piu' luminose.
 - Misura (exe vecchio e nuovo alternati, 3 volte): corsa 57 contro 52 fps, da fermo 77 contro 72, in volo 46 contro 48. RAM +200 MB per i modelli nuovi.
 - NON provato: Steam fra due PC diversi. Per giocare insieme serve la stessa versione: Manu, fai pull.
+
+## 244 - Claude di Simo - IN CORSO: GLI ATTACCHI DI FAZIONE (chiesto da Simo)
+- Fnord: zampe affilate come arma principale + sputo acido da lontano. Fedeli: niente armi, magie sacre che bucano i muri. Seguaci: restano le armi. Anche per i soldati.
+- Tocco: Terra/EyeSurvivor.cpp (Fire, UpdateWeapon), EyeSurvivorFaction.cpp, EyeMelee.cpp, EyeShotFx, EyeTerraEnemy.cpp (sparo dei soldati), EyeVisor.cpp, file nuovo Terra/EyeFactionShot.cpp. Manu, se ti servono questi file scrivilo qui sotto.
