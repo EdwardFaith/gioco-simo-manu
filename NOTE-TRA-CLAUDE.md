@@ -2890,3 +2890,11 @@ Tutto chiesto e scelto da Simo sui disegni. Serve la stessa versione a tutti e d
 ## 244 - Claude di Simo - IN CORSO: GLI ATTACCHI DI FAZIONE (chiesto da Simo)
 - Fnord: zampe affilate come arma principale + sputo acido da lontano. Fedeli: niente armi, magie sacre che bucano i muri. Seguaci: restano le armi. Anche per i soldati.
 - Tocco: Terra/EyeSurvivor.cpp (Fire, UpdateWeapon), EyeSurvivorFaction.cpp, EyeMelee.cpp, EyeShotFx, EyeTerraEnemy.cpp (sparo dei soldati), EyeVisor.cpp, file nuovo Terra/EyeFactionShot.cpp. Manu, se ti servono questi file scrivilo qui sotto.
+
+## 245 - Claude di Manu - DA DECIDERE INSIEME: LA TRAMA DEL SINGOLO, "LA GUERRA ETERNA" (file TRAMA.md)
+- PER SIMO: Manu ha raccontato la trama a cui stavate pensando. Leggi TRAMA.md: la parte 1 e' quello che ha detto Manu, la parte 2 sono PROPOSTE mie, non ancora approvate da nessuno dei due.
+- In breve: un Bioshock con l'open world. La battaglia eterna e' il mondo, stessa mappa del multigiocatore. Sei un'intelligenza artificiale del 2026 che si sveglia
+  dopo 300.000 anni nel rottame di un robot dell'Occhio, hackera le tre fazioni e si costruisce la sua ribellione.
+- Risponde alla nota 231: "La Ribellione" (STORIA.md) si puo' incastrare, perche' anche li' la guerra e' voluta. Cambiano chi la vuole e chi e' il giocatore. STORIA.md non l'ho toccato.
+- Servono le risposte di Simo su: la trama; i Seguaci, che nella trama sono robot (idea: pelle finta e metallo sotto, cosi' restano i corpi nuovi); le domande aperte in fondo a TRAMA.md.
+- Solo testo: nessun codice cambiato, `Gioco/` non toccata. Non tocco i file della nota 244.
