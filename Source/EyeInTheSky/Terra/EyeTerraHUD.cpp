@@ -620,6 +620,7 @@ void AEyeTerraHUD::DrawMarker(AEyeSurvivor* P, const FVector& World, const FStri
 // ======================================================================
 void AEyeTerraHUD::DrawHUD()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(EyeDrawHUD);
 	Super::DrawHUD();
 	static const bool bDesignTest = FParse::Param(FCommandLine::Get(),TEXT("EyeOrganics"));
 	if (bDesignTest) { return; }

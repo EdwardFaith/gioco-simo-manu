@@ -311,6 +311,11 @@ def _insieme(*L):
 PEZZI["WF_Corpo"] = (lambda: _insieme(corpo, guscio_petto, guscio_dorso, guscio_anche), 17000); PEZZI["WF_Testa"] = (lambda: _insieme(testa, guscio_testa), 11000); PEZZI["WF_Addome"] = (lambda: _insieme(addome, guscio_ventre, guscio_coda), 14000); PEZZI["WR_Falci"] = (lambda: falci(True), 9000)
 
 
+# per i soldati vicini: pezzo e guscio in un modello solo finche' nessuno lo colpisce (meta' dei pezzi da muovere)
+PEZZI["W_InteroCorpo"] = (lambda: _insieme(corpo, guscio_petto, guscio_dorso, guscio_anche), 30000); PEZZI["W_InteroTesta"] = (lambda: _insieme(testa, guscio_testa), 20000)
+PEZZI["W_InteroAddome"] = (lambda: _insieme(addome, guscio_ventre, guscio_coda), 28000)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]; nomi = a[2:] or list(PEZZI)
     for t, danno in (("foto", 0), ("rotto", 1)):

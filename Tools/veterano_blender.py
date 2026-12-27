@@ -401,6 +401,12 @@ for _n in ARTI:
     PEZZI["IF_" + _n] = ((lambda n: (lambda: arto(n, 1, 0)))(_n), 7000); PEZZI["IF_" + _n + "S"] = ((lambda n: (lambda: arto(n, -1, 0)))(_n), 7000)
 
 
+# per i soldati vicini: pezzo e guscio in un modello solo finche' nessuno lo colpisce (meta' dei pezzi da muovere)
+PEZZI["I_InteroBusto"] = (lambda: _insieme(busto, guscio_petto, guscio_schiena), 40000); PEZZI["I_InteroTesta"] = (lambda: _insieme(testa, guscio_testa), 24000)
+for _n in ARTI:
+    PEZZI["I_Intero" + _n] = ((lambda n: (lambda: arto(n, 1, 0)))(_n), 11000); PEZZI["I_Intero" + _n + "S"] = ((lambda n: (lambda: arto(n, -1, 0)))(_n), 11000)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]; nomi = a[2:] or list(PEZZI)
     for t, danno in (("foto", 0), ("rotto", 1)):

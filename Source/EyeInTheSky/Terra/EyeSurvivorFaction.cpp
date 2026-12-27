@@ -16,6 +16,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "UnrealClient.h"
 
 namespace
@@ -44,6 +45,26 @@ void AEyeSurvivor::UpdateFactionLook()
 	{
 		static float Last = 0.f;
 		const float Now = GetWorld()->GetTimeSeconds();
+		// le palle e i cubi vecchi vicini agli occhi, di chiunque siano, e dove cadono sullo schermo
+		static float Ball = 0.f;
+		if (Now - Ball > 0.3f)
+		{
+			Ball = Now;
+			const APlayerController* BPC = Cast<APlayerController>(GetController());
+			for (TActorIterator<AActor> It(GetWorld()); BPC && It; ++It)
+			{
+				if (FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) > 1.6e5 && *It != this) { continue; }
+				TInlineComponentArray<UStaticMeshComponent*> Bs(*It);
+				for (const UStaticMeshComponent* M : Bs)
+				{
+					FVector2D Sc;
+					if (!M->IsVisible() || M->bHiddenInGame || !M->GetStaticMesh() || M->GetStaticMesh()->GetName() != TEXT("Sphere") || !BPC->ProjectWorldLocationToScreen(M->Bounds.Origin, Sc)) { continue; }
+					const float Far = FVector::Dist(M->Bounds.Origin, Camera->GetComponentLocation()), Px = M->Bounds.SphereRadius / FMath::Max(1.f, Far) * 640.f;
+					if (Px < 15.f || Sc.X < 0 || Sc.Y < 0 || Sc.X > 1280 || Sc.Y > 720) { continue; }
+					UE_LOG(LogTemp, Display, TEXT("EyePalla: %.1f %s di %s, schermo %.0f %.0f, raggio %.0f px, lontana %.0f, rel %s, nosee %d"), Now, M->GetAttachParent() ? *M->GetAttachParent()->GetName() : TEXT("-"), *It->GetName(), Sc.X, Sc.Y, Px, Far, *M->GetRelativeLocation().ToCompactString(), M->bOwnerNoSee ? 1 : 0);
+				}
+			}
+		}
 		if (Now - Last > 4.f)
 		{
 			Last = Now;
@@ -137,7 +158,7 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 	for (int32 i = 0; i < NumGuns; ++i)
 	{
 		FEyeGun& G = Guns[i];
-		if (!G.Model || !G.Muzzle) { continue; }
+		if (!G.Model || !G.Muzzle || G.bMelee) { continue; }   // (Claude di Simo) niente sacche e fasce sul piccone e sulle falci: volavano da sole
 		const FVector Mz = G.Muzzle->GetRelativeLocation();
 		const float MX = FMath::Max(Mz.X, 10.f), MZ = Mz.Z;
 		if (bTech)
@@ -328,6 +349,8 @@ void AEyeSurvivor::ApplyFactionLook(int32 F)
 	}
 	ApplyFpHands(F);
 	ApplyFpLegs(F);
+	// (Claude di Simo) col corpo vero quello vecchio a cubi resta spento anche nei pezzi appena aggiunti (si vedevano occhi e antenne volanti)
+	if (BodyRoot && !BodyRoot->IsVisible()) { BodyRoot->SetVisibility(false, true); }
 	PaintFirstPerson();
 	RefreshViewModel();   // i pezzi nuovi sulle armi: disegnati in prima persona come il resto
 }

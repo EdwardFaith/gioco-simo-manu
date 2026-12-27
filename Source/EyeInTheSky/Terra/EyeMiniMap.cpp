@@ -312,6 +312,7 @@ float AEyeTerraHUD::MiniDrop() const
 
 void AEyeTerraHUD::DrawMiniMap(AEyeSurvivor* P)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(EyeDrawMiniMap);
 	using namespace EyeMini;
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (OfWorld != GetWorld()) { OfWorld = GetWorld(); Cells.Reset(); Seen.Reset(); Blips.Reset(); Blocks.Reset(); HousesAt = FVector(1.e12); NextScan = NextBuild = 0.f; }
@@ -350,7 +351,18 @@ void AEyeTerraHUD::DrawMiniMap(AEyeSurvivor* P)
 	auto Scr = [&](const FVector2D& F, float Z) { return FVector2D(CX + F.X * R, CY - F.Y * R * Tilt - Squash(Z - Floor) / Range * R * Lift); };
 	auto Fade01 = [](const FVector2D& F) { return FMath::Clamp((1.06f - (float)F.Size()) * 4.f, 0.f, 1.f); };
 
-	FInk Ink;
+	// il disegno si rifa' 30 volte al secondo, non a ogni fotogramma (costava piu' di un millisecondo)
+	static FInk Ink;
+	static double InkAt = -1.0;
+	static FVector4f InkFor(0.f, 0.f, 0.f, 0.f);
+	static int32 Foes = 0;
+	const FVector4f For(CX, CY, R, float(Fac * 2 + (bBelow ? 1 : 0)));
+	if (T0 - InkAt > 1.0 / 33.0 || T0 < InkAt || InkFor != For)
+	{
+	InkAt = T0;
+	InkFor = For;
+	Foes = 0;
+	Ink.T.Reset();
 	Ink.T.Reserve(Blocks.Num() * 20 + 600);
 	// il disco, i cerchi e il bordo
 	Ink.Disc(FVector2D(CX, CY), R * 1.04f, R * 1.04f * Tilt, EyeArt::Dark(Fac).CopyWithNewOpacity(0.62f), EyeArt::Dark(Fac).CopyWithNewOpacity(0.42f), 40);
@@ -400,7 +412,6 @@ void AEyeTerraHUD::DrawMiniMap(AEyeSurvivor* P)
 	// chi c'e': prima gli amici, sopra i nemici
 	const float Ago = FMath::Clamp(Now - ScanAt, 0.f, 0.3f);
 	const FLinearColor Blue(0.35f, 0.65f, 1.f);
-	int32 Foes = 0;
 	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
 		for (const FBlip& B : Blips)
@@ -460,6 +471,7 @@ void AEyeTerraHUD::DrawMiniMap(AEyeSurvivor* P)
 		const FVector2D A = M + FVector2D(0.f, -K), B = M + FVector2D(K * 0.7f, K * 0.7f), C = M + FVector2D(0.f, K * 0.3f), D = M + FVector2D(-K * 0.7f, K * 0.7f);
 		Ink.Tri(A, B, C, FLinearColor::White, FLinearColor::White, FLinearColor::White);
 		Ink.Tri(A, C, D, FLinearColor::White, FLinearColor::White, FLinearColor::White);
+	}
 	}
 	FCanvasTriangleItem Item(Ink.T, GWhiteTexture);
 	Item.BlendMode = SE_BLEND_Translucent;

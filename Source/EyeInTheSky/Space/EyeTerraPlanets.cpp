@@ -677,7 +677,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 			{
 				const float A = s * 2.f * PI / Seg;
 				const FVector P = At + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * Rad;
-				WFX->Beam(Prev, P, Col * (0.55f * K), R * (0.004f + 0.012f * K), Life);
+				WFX->Beam(Prev, P, Col * (1.7f * K), R * (0.007f + 0.034f * K), Life);
 				Prev = P;
 			}
 		}
@@ -686,7 +686,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		{
 			const float A = s * PI / 4.f + 0.3f;
 			const FVector P = C - F * R * 0.8f + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * R * 0.2f;
-			WFX->Beam(P, P - F * R * (2.6f + 0.5f * FMath::Sin(Now * 13.f + s * 2.f)) * WarpBlend, Col * (0.3f * WarpBlend), R * 0.008f, Life);
+			WFX->Beam(P, P - F * R * (2.6f + 0.5f * FMath::Sin(Now * 13.f + s * 2.f)) * WarpBlend, Col * (0.9f * WarpBlend), R * 0.018f, Life);
 		}
 	}
 }

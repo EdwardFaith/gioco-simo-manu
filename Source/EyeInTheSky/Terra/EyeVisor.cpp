@@ -48,6 +48,7 @@ namespace
 
 void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(EyeDrawVisor);
 	VisorTest(P);
 	if (P->IsInMenu()) { return; }
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY, Now = GetWorld()->GetTimeSeconds();

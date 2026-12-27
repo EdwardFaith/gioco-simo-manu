@@ -52,6 +52,7 @@
 #include "Terra/EyeShotFx.h"
 #include "Terra/EyeGunFeel.h"
 #include "Terra/EyeImpact.h"
+#include "Components/LightComponent.h"
 
 
 void EyeImpactTest(AEyeSurvivor* Me, float Dt);
@@ -3523,6 +3524,49 @@ void AEyeSurvivor::Die(const FVector& From)
 	UE_LOG(LogEye, Log, TEXT("Edward e' morto. Punti %d, uccisioni %d (ultimo colpo da %s, a Z %.0f)"), Score, Kills, LastHitBy.IsValid() ? *LastHitBy->GetName() : TEXT("niente"), GetActorLocation().Z);
 }
 
+// ----------------------------------------------------------------------
+// (Claude di Simo) I PEZZI NASCOSTI DELLE MANI E DELLE ARMI DORMONO: non seguono la camera finche' non si vedono (erano 330 pezzi
+// spostati tre volte a fotogramma per niente). Si passa una volta sola, a fine Tick, quando la visibilita' e' decisa.
+// ----------------------------------------------------------------------
+namespace EyeRiposo
+{
+	static TMap<TWeakObjectPtr<USceneComponent>, FTransform> Slept;
+
+	static bool AnyShown(const USceneComponent* C)
+	{
+		if (C->IsVisible()) { return true; }
+		for (const USceneComponent* Ch : C->GetAttachChildren()) { if (Ch && AnyShown(Ch)) { return true; } }
+		return false;
+	}
+
+	static void Pass(USceneComponent* Of)
+	{
+		for (USceneComponent* C : Of->GetAttachChildren())
+		{
+			if (!C) { continue; }
+			const FTransform* Was = Slept.Find(C);
+			if (Was)
+			{
+				bool bShow = C->IsVisible();
+				for (const USceneComponent* Ch : C->GetAttachChildren()) { bShow |= Ch && Ch->IsVisible(); }
+				if (!bShow) { continue; }
+				// chi l'ha messo in un punto del mondo mentre dormiva: quel punto resta
+				const bool bWorld = C->ComponentHasTag(TEXT("EyeDorme")) && C->GetRelativeLocation().Size() > 5000.0 && Was->GetLocation().Size() < 5000.0;
+				const FTransform At(C->GetRelativeRotation().Quaternion(), C->GetRelativeLocation(), Was->GetScale3D());
+				if (bWorld) { C->SetRelativeTransform(*Was); }
+				Slept.Remove(C);
+				EyeBlocks::Wake(C);
+				if (bWorld) { C->SetWorldLocationAndRotation(At.GetLocation(), At.GetRotation()); }
+			}
+			if (C->IsVisible() || C->ComponentHasTag(TEXT("EyeDorme"))) { if (C->IsVisible() && C->GetNumChildrenComponents() > 0) { Pass(C); } continue; }
+			if (AnyShown(C)) { Pass(C); continue; }
+			if (C->IsUsingAbsoluteLocation() || C->IsUsingAbsoluteRotation() || C->IsUsingAbsoluteScale() || !C->IsA<USceneComponent>() || C->IsA<ULightComponent>()) { continue; }
+			Slept.Add(C, C->GetRelativeTransform());
+			EyeBlocks::Sleep(C);
+		}
+	}
+}
+
 void AEyeSurvivor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -3809,6 +3853,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	{
 		FX->AshCenter = GetEye();
 	}
+	if (ViewRoot) { EyeRiposo::Pass(ViewRoot); }
 }
 
 // ----------------------------------------------------------------------

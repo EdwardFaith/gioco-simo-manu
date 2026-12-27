@@ -330,6 +330,21 @@ def alone(danno):
             o.scale = (rr * u * rng.uniform(0.7, 1.3), rr * u, 1); o.data.materials.append(bianco if k % 2 else oro)
 
 
+# per i soldati vicini: pezzo e guscio in un modello solo finche' nessuno lo colpisce (meta' dei pezzi da muovere)
+def _intero():
+    p = Pezzo(); p.join(corpo()); p.join(veste())
+    for n in (1, 2, 4, 5): p.join(guscio(n))
+    return p
+
+
+def _testa_intera():
+    p = Pezzo(); p.join(testa()); p.join(guscio_testa())
+    return p
+
+
+PEZZI["S_InteroCorpo"] = (_intero, 48000); PEZZI["S_InteroTesta"] = (_testa_intera, 16000); PEZZI["S_CorpoVeste"] = (lambda: (lambda p: (p.join(corpo()), p.join(veste()), p)[2])(Pezzo()), 34000)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]; nomi = a[2:] or list(PEZZI)
     for t, danno in (("foto", 0), ("rotto", 1)):

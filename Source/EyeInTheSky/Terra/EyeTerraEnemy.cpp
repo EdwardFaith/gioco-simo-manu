@@ -3881,6 +3881,16 @@ void AEyeTerraEnemy::ShellOn(UStaticMeshComponent* C, int32 PartIdx, const TCHAR
 	ModelShells.Add(S);
 }
 
+bool AEyeTerraEnemy::WholeOn(int32 PartIdx, const TCHAR* Whole, const TCHAR* Inner, std::initializer_list<const TCHAR*> Shells, const FVector& At, const FRotator& Rot)
+{
+	UStaticMeshComponent* C = ModelOn(PartIdx, Whole, At, Rot);
+	if (!C) { return false; }
+	ShellOn(C, PartIdx, Inner);
+	int32 n = 0;
+	for (const TCHAR* S : Shells) { if (S && n < 4) { ModelShells.Last().Fly[n++] = S; EyeAssets::CloseBody(S); } }   // gia' caricati: al colpo niente scatto
+	return true;
+}
+
 /** Vero se il guscio di quel pezzo ha preso il colpo (c'era ancora, o e' saltato in questo istante). */
 bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 {
@@ -3899,7 +3909,12 @@ bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 		if (!C || C->IsUsingAbsoluteLocation()) { continue; }
 		bAny = true;
 		if (FX) { FX->Debris(C->Bounds.Origin, Main[F], 8, Dir * 160.f + FVector(0.f, 0.f, 200.f), 340.f, 3.5f); if (F == 1) { FX->LightShards(C->Bounds.Origin, 5, FLinearColor(1.f, 0.85f, 0.5f), 240.f); } }
-		if (S.Broken) { C->SetStaticMesh(S.Broken); }
+		if (S.Broken)
+		{
+			C->SetStaticMesh(S.Broken);
+			// i gusci nascono adesso, solo per volare via
+			for (const TCHAR* N : S.Fly) { if (UStaticMeshComponent* G = N ? ModelOn(PartIdx, N, C->GetRelativeLocation(), C->GetRelativeRotation()) : nullptr) { FlingOne(G, G->Bounds.Origin, Dir + FMath::VRand() * 0.5f, FMath::Min(Force, 60.f)); } }
+		}
 		else { FlingOne(C, C->Bounds.Origin, Dir, FMath::Min(Force, 60.f)); }
 	}
 	if (!bAny) { return false; }
@@ -3949,10 +3964,11 @@ void AEyeTerraEnemy::ApplyModelBody()
 		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(FVector(-1.43f, 0.f, 74.3f)); }
 		const FVector C(0.f, 0.f, 22.f);
 		auto Idx = [&](int32 i) { return i != INDEX_NONE ? i : Torso; };
-		ModelOn(Torso, TEXT("S_Corpo"), C);
+		const bool bWhole = WholeOn(Torso, TEXT("S_InteroCorpo"), TEXT("S_CorpoVeste"), { TEXT("S_Guscio1"), TEXT("S_Guscio2"), TEXT("S_Guscio4"), TEXT("S_Guscio5") }, C);
+		if (!bWhole) { ModelOn(Torso, TEXT("S_Corpo"), C); }
 		const int32 Where[5] = { Torso, Torso, Idx(ArmIdx[0]), Torso, Torso };
-		for (int32 n = 0; n < 5; ++n) { ShellOn(ModelOn(Torso, *FString::Printf(TEXT("S_Guscio%d"), n + 1), C), Where[n]); }
-		ModelOn(Torso, TEXT("S_Veste"), C);
+		for (int32 n = 0; n < 5; ++n) { if (bWhole && n != 2) { continue; } ShellOn(ModelOn(Torso, *FString::Printf(TEXT("S_Guscio%d"), n + 1), C), Where[n]); }
+		if (!bWhole) { ModelOn(Torso, TEXT("S_Veste"), C); }
 		if (UStaticMeshComponent* R = ModelOn(Torso, TEXT("S_Aureola"), FVector(-27.f, 0.f, 96.f))) { ModelRings.Add(R); }
 		static const TCHAR* WingN[6] = { TEXT("S_AlaD"), TEXT("S_AlaS"), TEXT("S_AlaBassaD"), TEXT("S_AlaBassaS"), TEXT("S_AlaGiuD"), TEXT("S_AlaGiuS") };
 		static const FVector WingAt[3] = { FVector(-10.f, 7.f, 58.f), FVector(-15.f, 7.f, 46.f), FVector(-20.f, 6.f, 34.f) };
@@ -3962,8 +3978,11 @@ void AEyeTerraEnemy::ApplyModelBody()
 			if (W) { ModelWings.Add(W); }
 			if (w < 2) { ShellOn(W, Idx(LegIdx[w & 1 ? 0 : 1]), w & 1 ? TEXT("S_AlaOssaS") : TEXT("S_AlaOssaD")); }
 		}
-		ModelOn(Head, TEXT("S_Testa"), FVector::ZeroVector);
-		ShellOn(ModelOn(Head, TEXT("S_GuscioTesta"), FVector::ZeroVector), Head);
+		if (!WholeOn(Head, TEXT("S_InteroTesta"), TEXT("S_Testa"), { TEXT("S_GuscioTesta") }, FVector::ZeroVector))
+		{
+			ModelOn(Head, TEXT("S_Testa"), FVector::ZeroVector);
+			ShellOn(ModelOn(Head, TEXT("S_GuscioTesta"), FVector::ZeroVector), Head);
+		}
 		for (int32 k = 0; k < 4; ++k)
 		{
 			const float S = k < 2 ? 1.f : -1.f;
@@ -3984,12 +4003,9 @@ void AEyeTerraEnemy::ApplyModelBody()
 		if (Head != INDEX_NONE) { Parts[Head].Pivot->SetRelativeLocation(FVector(44.f, 0.f, 44.f)); }
 		const FVector C(0.f, 0.f, -18.f), Waist(-26.f, 0.f, -16.f);
 		auto Idx = [&](int32 i) { return i != INDEX_NONE ? i : Torso; };
-		ModelOn(Torso, TEXT("W_Corpo"), C);
-		for (const TCHAR* N : { TEXT("W_GuscioPetto"), TEXT("W_GuscioDorso"), TEXT("W_GuscioAnche") }) { ShellOn(ModelOn(Torso, N, C), Torso); }
-		ModelOn(Torso, TEXT("W_Addome"), Waist);
-		for (const TCHAR* N : { TEXT("W_GuscioVentre"), TEXT("W_GuscioCoda") }) { ShellOn(ModelOn(Torso, N, Waist), Torso); }
-		ModelOn(Head, TEXT("W_Testa"), FVector::ZeroVector);
-		ShellOn(ModelOn(Head, TEXT("W_GuscioTesta"), FVector::ZeroVector), Head);
+		WholeOn(Torso, TEXT("W_InteroCorpo"), TEXT("W_Corpo"), { TEXT("W_GuscioPetto"), TEXT("W_GuscioDorso"), TEXT("W_GuscioAnche") }, C);
+		WholeOn(Torso, TEXT("W_InteroAddome"), TEXT("W_Addome"), { TEXT("W_GuscioVentre"), TEXT("W_GuscioCoda") }, Waist);
+		WholeOn(Head, TEXT("W_InteroTesta"), TEXT("W_Testa"), { TEXT("W_GuscioTesta") }, FVector::ZeroVector);
 		static const float A[3] = { 50.f, 92.f, 138.f };
 		for (int32 s = -1; s <= 1; s += 2)
 		{
@@ -4033,24 +4049,25 @@ void AEyeTerraEnemy::ApplyModelBody()
 	else
 	{
 		// (Claude di Simo) I SEGUACI: il cyborg col giaccone (Tools/veterano_blender.py), pezzo per pezzo sulle giunture, ognuno col suo guscio
-		ModelOn(Torso, TEXT("I_Busto"), FVector::ZeroVector);
-		ShellOn(ModelOn(Torso, TEXT("I_GuscioPetto"), FVector::ZeroVector), Torso);
-		ShellOn(ModelOn(Torso, TEXT("I_GuscioSchiena"), FVector::ZeroVector), Torso);
+		WholeOn(Torso, TEXT("I_InteroBusto"), TEXT("I_Busto"), { TEXT("I_GuscioPetto"), TEXT("I_GuscioSchiena") }, FVector::ZeroVector);
 		for (int32 s : {-1,1})
 		{
 			if (auto* Pod = ModelOn(Torso, s>0 ? TEXT("I_AlaD") : TEXT("I_AlaS"), FVector(-19.f,s*9.f,50.f))) { ModelWings.Add(Pod); }
 			UStaticMeshComponent* Flap = ModelOn(Torso, s>0 ? TEXT("I_CappottoD") : TEXT("I_CappottoS"), FVector::ZeroVector);
 			ModelTails.Add(Flap); ShellOn(Flap, Torso);
 		}
-		if (Head != INDEX_NONE) { ModelOn(Head, TEXT("I_Testa"), FVector(-1.3f, 0.f, -1.2f)); ShellOn(ModelOn(Head, TEXT("I_GuscioTesta"), FVector(-1.3f, 0.f, -1.2f)), Head); }
+		if (Head != INDEX_NONE) { WholeOn(Head, TEXT("I_InteroTesta"), TEXT("I_Testa"), { TEXT("I_GuscioTesta") }, FVector(-1.3f, 0.f, -1.2f)); }
 		for (int32 i = 0; i < 2; ++i)
 		{
 			const float S = i == 0 ? -1.f : 1.f;
 			const FString L = i == 0 ? TEXT("S") : TEXT("");
 			auto Limb = [&](int32 P, const TCHAR* N, const FVector& At, const FRotator& R = FRotator::ZeroRotator)
 			{
-				ModelOn(P, *(FString(TEXT("I_")) + N + L), At, R);
-				ShellOn(ModelOn(P, *(FString(TEXT("I_Guscio")) + N + L), At, R), P);
+				static const TCHAR* GuscioN[8] = { TEXT("I_GuscioBraccio"), TEXT("I_GuscioBraccioS"), TEXT("I_GuscioAvambraccio"), TEXT("I_GuscioAvambraccioS"), TEXT("I_GuscioCoscia"), TEXT("I_GuscioCosciaS"), TEXT("I_GuscioStinco"), TEXT("I_GuscioStincoS") };
+				const FString Gn = FString(TEXT("I_Guscio")) + N + L;
+				const TCHAR* Fixed = nullptr;
+				for (const TCHAR* G : GuscioN) { if (Gn == G) { Fixed = G; } }
+				WholeOn(P, *(FString(TEXT("I_Intero")) + N + L), *(FString(TEXT("I_")) + N + L), { Fixed }, At, R);
 			};
 			Limb(ArmIdx[i], TEXT("Braccio"), FVector(-2.2f, -S * 1.7f, -3.9f), FRotator(0.f, 0.f, S * 7.f));
 			Limb(ForeIdx[i], TEXT("Avambraccio"), FVector(-2.2f, -S * 1.7f + S * 3.4f, -1.6f));

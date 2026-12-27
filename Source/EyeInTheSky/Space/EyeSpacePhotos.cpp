@@ -112,7 +112,12 @@ void EyeSpacePhotos(AEyeTerraSpace* S, float Dt)
 		{
 			const float F = Base->IsWarping() ? Base->GetWarpTime() / FMath::Max(0.1f, Base->GetWarpLength()) : 1.f;
 			const FVector To = S->PlanetBodies.IsValidIndex(14) ? (S->PlanetBodies[14]->GetComponentLocation() - Out).GetSafeNormal() : FVector::ForwardVector;
-			Look(Out, To.IsNearlyZero() ? FVector::ForwardVector : To, 80.f);
+			// una foto verso il pianeta, una alla nave da fuori (l'onda di luce sulla prua e la scia)
+			const FVector Fw = Base->GetShipForward(), Sd = FVector::CrossProduct(FVector::UpVector, Fw).GetSafeNormal();
+			const float Rs = Base->GetShipRadius();
+			const FVector FromOut = Base->GetShipCenter() + Fw * Rs * (K == 1 ? 2.2f : -2.6f) + Sd * Rs * 2.4f + FVector(0.f, 0.f, Rs * 0.9f);
+			if (K % 2) { Look(FromOut, (Base->GetShipCenter() - FromOut).GetSafeNormal(), 70.f); }
+			else { Look(Out, To.IsNearlyZero() ? FVector::ForwardVector : To, 80.f); }
 			if (K < UE_ARRAY_COUNT(WarpAt) && F > WarpAt[K] && F < 1.f) { Shot(FString::Printf(TEXT("viaggio_%d"), FMath::RoundToInt(F * 100.f))); ++K; }
 			if (!Base->IsWarping() && ST > 3.f) { Next(6); }
 		}

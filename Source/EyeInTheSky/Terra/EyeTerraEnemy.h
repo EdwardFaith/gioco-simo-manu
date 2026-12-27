@@ -286,11 +286,13 @@ private:
 	void PoseHeld(float Dt);
 	bool bModelBody = false;
 	// (Claude di Simo) i gusci dei corpi nuovi (BreakShell)
-	struct FModelShell { TWeakObjectPtr<UStaticMeshComponent> C; UStaticMesh* Broken = nullptr; int32 Part = INDEX_NONE; };
+	struct FModelShell { TWeakObjectPtr<UStaticMeshComponent> C; UStaticMesh* Broken = nullptr; int32 Part = INDEX_NONE; const TCHAR* Fly[4] = { nullptr, nullptr, nullptr, nullptr }; };
 	TArray<FModelShell> ModelShells;
 	TMap<int32, float> ShellGone;
 	TArray<TWeakObjectPtr<USceneComponent>> ModelTails;   // le due falde del giaccone: sinistra, destra
 	void ShellOn(UStaticMeshComponent* C, int32 PartIdx, const TCHAR* Broken = nullptr);
+	/** Pezzo e gusci in un modello solo; al primo colpo resta Inner e i gusci volano. false: il modello unito non c'e'. */
+	bool WholeOn(int32 PartIdx, const TCHAR* Whole, const TCHAR* Inner, std::initializer_list<const TCHAR*> Shells, const FVector& At, const FRotator& Rot = FRotator::ZeroRotator);
 	bool BreakShell(int32 PartIdx, const FVector& Dir, float Force);
 	struct FFlyModel { TWeakObjectPtr<USceneComponent> C; FVector Vel; FRotator Spin; float Time = 0.f; bool bGun = false; };
 	TArray<FFlyModel> FlyModels;
