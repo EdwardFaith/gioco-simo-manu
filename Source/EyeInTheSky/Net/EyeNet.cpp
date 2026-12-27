@@ -262,7 +262,7 @@ namespace EyeNet
 			case 4: E->Hack(H.Damage); return;
 			case 5: E->SetSlowed(H.Damage); return;
 			case 6: E->ToggleWait(); return;
-			case 8: E->Grabbed(H.Damage >= 100.f ? H.Damage - 100.f : H.Damage, Causer, H.Damage >= 100.f); return;   // (Claude di Manu) le esecuzioni
+			case 8: { const int32 How = FMath::Clamp(FMath::FloorToInt(H.Damage / 100.f), 0, 3); E->Grabbed(H.Damage - How * 100.f, Causer, (How & 1) != 0, (How & 2) != 0); return; }   // (Claude di Manu) le esecuzioni
 			case 9: E->Rip(FMath::RoundToInt(H.Damage), H.Dir, Causer); return;
 			default: break;
 			}

@@ -113,7 +113,6 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 		if (P->GetShieldTime() > 0.f) { I.Arc(O, 68.f * U, -220.f, 40.f, Shield, 3.f * U); }
 		for (int32 k = 0; k < 6; ++k) { const float T = FMath::DegreesToRadians(-200.f + k * 44.f); const FVector2D V(FMath::Cos(T), FMath::Sin(T)); I.Soft(O + V * 64.f * U, O + V * 76.f * U + FVector2D(-V.Y, V.X) * 6.f * U, C.CopyWithNewOpacity(0.8f), 3.f * U); }
 		Small(EyeArt::Heart, O.X, O.Y, 1.5f, Life);
-		Count(EyeArt::Medkit, 196.f * U, SH - 58.f * U, Meds);
 	}
 	else
 	{

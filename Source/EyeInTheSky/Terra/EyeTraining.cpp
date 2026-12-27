@@ -3,6 +3,7 @@
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeReward.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeSpiderBot.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraFX.h"
@@ -182,6 +183,7 @@ namespace EyeTraining
 			P->Heal(100.f);
 			EyeReward::Show(P, EyeReward::Good, TEXT("ADDESTRAMENTO VINTO"), FString::Printf(TEXT("BENVENUTO NELLA CAPITALE. ORA COMBATTI PER I %s"), EyeFaction::Name(P->GetFaction())), FLinearColor(1.f, 0.78f, 0.25f), 50, TEXT("DENTI D'ORO"));
 			P->GiveItem(EyeItems::Teeth, 50);
+			if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(P)) { Bot->Say(TEXT("Eccoci nella capitale. A nord gli hangar e la torre, a ovest ospedale e caserme, a est mercato e mezzi, a sud la piazza del governo. Sotto la nave c'e' il tuo bunker.")); }
 			if (UEyeSfx* Sfx = UEyeSfx::Get(P)) { Sfx->Play2D(TEXT("ship_launch"), 0.7f, 1.5f); }
 		}
 
@@ -215,7 +217,7 @@ namespace EyeTraining
 			case Break: for (int32 y = -1; y <= 1; ++y) for (int32 z = 0; z < 4; ++z) { W->SetVoxel(FIntVector(S.C.X + GateB, S.C.Y + y, S.C.Z + z), 0); } P->Teleport(At(GateB + 3, 0.f, 0.1f)); break;
 			case Heal:
 				if (P->GetFaction() == 0) { P->Teleport(At(S.T < 6.f ? 1.f : 5.f, S.T < 6.f ? -5.f : 5.f, 0.1f)); }
-				else if (P->GetFaction() == 2 && S.T > 5.f) { P->Heal(60.f); P->RestoreLimbs(); }
+				else if (P->GetFaction() == 2 && !P->IsExecuting()) { P->Teleport(At(1.f, -5.f, 0.1f)); P->StartMeal(); }
 				break;
 			case Take:  P->Teleport(At(14.f, 0.f, 0.1f)); break;
 			case Learn: P->Teleport(At(GateD + 4, 0.f, 0.1f)); break;
@@ -298,8 +300,7 @@ namespace EyeTraining
 			if (EyeBleeding::Maim(P))
 			{
 				if (AEyeTerraFX* FX = AEyeTerraFX::Get(P)) { FX->Fireball(Me + FVector(120.f, -120.f, 20.f), 180.f); }
-				if (P->GetFaction() == 0) { EyeBleeding::AddWreck(At(1.f, -7.f)); EyeBleeding::AddWreck(At(5.f, 7.f)); }
-				if (P->GetFaction() == 2) { P->GiveItem(EyeItems::Medkit, 1); }
+				if (P->GetFaction() != 1) { EyeBleeding::AddWreck(At(1.f, -7.f)); EyeBleeding::AddWreck(At(5.f, 7.f)); }
 				P->Heal(100.f);
 				Go(Heal, P);
 			}

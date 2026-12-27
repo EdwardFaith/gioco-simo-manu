@@ -164,8 +164,9 @@ void AEyeSurvivor::UpdateLife(float Dt)
 
 void AEyeSurvivor::UseMedkit()
 {
-	const bool bMends = EyeBleeding::SyringeMends(this);   // (Claude di Manu) riattacca le parti solo ai Fnord: gli altri hanno la loro cura
-	if (Health >= 100.f && (!bMends || (GetLostLimbs() == 0 && BareParts == 0)))
+	// (Claude di Manu) la siringa da' solo vita: le parti del corpo ognuno se le rifa' a modo suo (EyeBleeding). I Fnord non ne usano: mangiano
+	if (Faction == 2) { ShowMessage(EyeBleeding::HowTo(2), 2.5f); return; }
+	if (Health >= 100.f)
 	{
 		return;
 	}
@@ -175,7 +176,6 @@ void AEyeSurvivor::UseMedkit()
 		return;
 	}
 	Heal(60.f);
-	if (bMends) { RestoreLimbs(); }   // la siringa riattacca braccia e gambe
 	ShowMessage(TEXT("SIRINGA: +60"), 1.5f);
 	Sfx2D(this, TEXT("heal"), 0.9f);
 }

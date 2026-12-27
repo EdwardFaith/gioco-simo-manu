@@ -37,35 +37,44 @@ namespace EyeBleeding
 		}
 
 		/** I circuiti di un nemico abbattuto a portata di mano: presi (una volta sola per corpo). */
-		bool TakeCircuit(AEyeSurvivor* P, FVector& OutAt)
+		bool TakeCircuit(const AEyeSurvivor* P, FVector& OutAt, float Rad = Reach, AEyeTerraEnemy** OutBody = nullptr, bool bTake = true)
 		{
 			const FVector At = P->GetActorLocation();
 			const float Now = P->GetWorld()->GetTimeSeconds();
 			for (int32 i = 0; i < S.Wrecks.Num(); ++i)
 			{
-				if (FVector::Dist(S.Wrecks[i], At) < Reach) { OutAt = S.Wrecks[i]; S.Wrecks.RemoveAt(i); return true; }
+				if (FVector::Dist(S.Wrecks[i], At) < Rad) { OutAt = S.Wrecks[i]; if (bTake) { S.Wrecks.RemoveAt(i); } return true; }
 			}
 			for (TActorIterator<AEyeTerraEnemy> It(P->GetWorld()); It; ++It)
 			{
 				if (!It->IsDead() || It->GetSoldierFaction() == P->GetFaction() || S.TakenReal.Contains(*It)) { continue; }
-				if (FVector::Dist(It->GetActorLocation(), At) > Reach) { continue; }
-				S.TakenReal.Add(*It);
+				if (FVector::Dist(It->GetActorLocation(), At) > Rad) { continue; }
+				if (bTake) { S.TakenReal.Add(*It); }
+				if (OutBody) { *OutBody = *It; }
 				OutAt = It->GetActorLocation();
 				return true;
 			}
 			for (auto It = S.Taken.CreateIterator(); It; ++It) { if (Now - It->Value > 90.f) { It.RemoveCurrent(); } }
-			if (const AEyeHorde* H = AEyeHorde::Get(P))
+			if (AEyeHorde* H = AEyeHorde::Get(P))
 			{
 				uint16 Id = 0;
-				if (H->FallenNear(At, Reach, P->GetFaction(), [](uint16 K) { return S.Taken.Contains(K); }, Id, OutAt)) { S.Taken.Add(Id, Now); return true; }
+				if (H->FallenNear(At, Rad, P->GetFaction(), [](uint16 K) { return S.Taken.Contains(K); }, Id, OutAt)) { if (bTake) { S.Taken.Add(Id, Now); if (OutBody) { H->Eaten(Id); } } return true; }
 			}
 			return false;
 		}
 	}
 
 	bool IsBleeding() { return S.bBleed; }
-	float SelfHealTo(const AEyeSurvivor* P) { return S.bBleed ? 0.f : (P->GetFaction() == 2 ? 100.f : 35.f); }
-	bool SyringeMends(const AEyeSurvivor* P) { return P->GetFaction() == 2; }
+	float SelfHealTo(const AEyeSurvivor* P) { return S.bBleed ? 0.f : 35.f; }
+	bool FindMeal(const AEyeSurvivor* P, FVector& OutAt, AEyeTerraEnemy** OutBody, bool bTake) { return TakeCircuit(P, OutAt, 240.f, OutBody, bTake); }
+	void Fed(AEyeSurvivor* P, float Life, bool bLimbs)
+	{
+		const bool bBled = S.bBleed;
+		S.bBleed = false;
+		if (bLimbs && P->GetLostLimbs()) { P->RestoreLimbs(); }
+		P->Heal(Life);
+		if (bBled) { P->ShowMessage(TEXT("MANGIATO: SANGUE FERMATO"), 2.f, false); }
+	}
 	void AddWreck(const FVector& At) { S.Wrecks.Add(At); }
 	void ClearWrecks() { S.Wrecks.Reset(); }
 
@@ -75,7 +84,7 @@ namespace EyeBleeding
 		{
 		case 0:  return TEXT("PRENDI I CIRCUITI DAI NEMICI ABBATTUTI: PASSA SOPRA AI CORPI");
 		case 1:  return TEXT("RESTA FERMO 10 SECONDI: TORNANO VITA E PARTI DEL CORPO");
-		default: return TEXT("H: LA SIRINGA FERMA IL SANGUE E RIATTACCA TUTTO");
+		default: return TEXT("TIENI PREMUTO E SU UN NEMICO, VIVO O MORTO: LO MANGI E TI RIFAI");
 		}
 	}
 

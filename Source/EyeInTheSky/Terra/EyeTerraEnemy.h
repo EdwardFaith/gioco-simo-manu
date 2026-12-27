@@ -231,7 +231,7 @@ public:
 	// --- (Claude di Manu) LE ESECUZIONI (Terra/EyeMelee.cpp chiama, Terra/EyeTerraEnemyRip.cpp fa) ---
 	enum ERip { RipArmL = 0, RipArmR, RipHead, RipSkull, RipBurst, RipChest, RipHeart, RipAll };
 	/** Preso: resta li' davanti a chi lo tiene (Sec 0 = lasciato). bStand: in piedi, se no a terra. */
-	void Grabbed(float Sec, AActor* By, bool bStand);
+	void Grabbed(float Sec, AActor* By, bool bStand, bool bLift = false);   // bLift: sollevato da terra (le fatality)
 	/** Strappa o sfonda un pezzo; da RipHead in poi (non RipSkull e RipChest) lo uccide. */
 	void Rip(int32 Code, const FVector& Dir, AActor* By);
 	/** Il contraccolpo del corpo tenuto (solo posa). */
@@ -289,7 +289,8 @@ private:
 	/** Le braccia dei Fedeli (mani di luce) e le zampe dei Fnord stanno sul busto: quelle di un lato. */
 	void SideModels(int32 Side, TArray<USceneComponent*>& Out) const;
 	float HeldTime = 0.f, HeldBlend = 0.f, JoltP = 0.f, JoltPV = 0.f, JoltR = 0.f, JoltRV = 0.f;
-	bool bHeldUp = false;
+	bool bHeldUp = false, bHeldLift = false;
+	float HeldLift = 0.f;
 	TWeakObjectPtr<AActor> HeldBy;
 	bool TickHeld(float Dt);
 	void PoseHeld(float Dt);

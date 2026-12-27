@@ -799,7 +799,7 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 /** (Claude di Manu) Chi perde le gambe CADE: conta anche lo stinco (prima, saltato solo quello, restava in piedi sul moncone). */
 void AEyeTerraEnemy::CheckLegs()
 {
-	if (bDead || Legs.Num() == 0 || IsCelestial()) { return; }
+	if (bDead || Legs.Num() == 0 || IsCelestial() || (HeldTime > 0.f && bHeldUp)) { return; }   // chi e' tenuto su da qualcuno non cade
 	int32 Left = 0;
 	for (const int32 L : Legs)
 	{

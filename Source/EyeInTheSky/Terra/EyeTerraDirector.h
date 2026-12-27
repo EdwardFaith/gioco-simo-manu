@@ -381,6 +381,9 @@ private:
 	void PowerFrame(int32 Pw, float X, float Y, float W, float H, bool bHot, float Alpha = 1.f);
 	/** Un bottone col riquadro del potere: true se cliccato. */
 	bool PowerButton(int32 Pw, float X, float Y, float W, float H, const FString& Label, bool bEnabled);
+	void DrawSplash(class AEyeSurvivor* P);
+	void DrawBars(class AEyeSurvivor* P);
+	float Bars = 0.f;
 	void DrawGame(class AEyeSurvivor* P);
 	void DrawSpiderMenu(class AEyeSurvivor* P);
 	/** (Claude di Simo) il mezzo che guidi: la SAGOMA coi danni, le armi, i tasti (Terra/EyeVehicleHud.cpp). Vero = ne guidi uno. */

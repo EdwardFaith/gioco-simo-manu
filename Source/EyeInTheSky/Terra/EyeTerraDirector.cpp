@@ -1503,7 +1503,7 @@ void AEyeTerraDirector::UpdatePickups(float Dt, AEyeSurvivor* Player)
 			case 1: Player->GiveAmmo(1, 8); Msg = TEXT("+8 CARTUCCE"); break;
 			case 2: Player->GiveAmmo(2, 30); Msg = TEXT("+30 COLPI MITRA"); break;
 			case 3: Player->GiveGrenades(2); Msg = TEXT("+2 GRANATE"); break;
-			default: Player->Heal(50.f); Msg = TEXT("SIRINGA: +50"); break;
+			default: if (Player->GetFaction() == 2) { break; } Player->Heal(50.f); Msg = TEXT("SIRINGA: +50"); break;
 			}
 			if (!Msg.IsEmpty())
 			{

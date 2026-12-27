@@ -1729,6 +1729,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bAim = Down(EKeys::RightMouseButton);
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
+	In.bKickHeld = Down(EKeys::E) || Down(EKeys::ThumbMouseButton);
 	if (Press(EKeys::U) && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
 	In.bAbility = Press(EKeys::P) && !bRiding;   // (Manu) l'abilita' della fazione e' passata da V a P
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
@@ -3196,7 +3197,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 		}
 		SwitchTo(N);
 	}
-	if (In.bKick) { DoKick(); if (ExecTime > 0.f) { return; } }
+	KickKey(In.bKick, In.bKickHeld, Dt); if (ExecTime > 0.f) { return; }   // (Claude di Manu) E, premuto o tenuto
 	if (In.bGrenade) { ThrowGrenade(); }
 	if (In.bUse)
 	{

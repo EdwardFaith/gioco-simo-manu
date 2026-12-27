@@ -79,6 +79,8 @@ public:
 		}
 		return false;
 	}
+	/** (Claude di Manu) mangiato da un Fnord: il corpo affonda e sparisce. */
+	void Eaten(uint16 Id);
 	int32 DebugUnit(uint8 Side, uint8 Kind, const FVector& At) { return NewUnit(Side, Kind, At, -1, -1); }
 	/** (Claude di Manu) i MANICHINI di -EyePassoTest: soldati fermi al loro posto che camminano, corrono, si accucciano, cadono. */
 	struct FPuppet { int32 I = -1; FVector At = FVector::ZeroVector; float Yaw = 0.f; };

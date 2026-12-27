@@ -123,8 +123,10 @@ void EyeDefectsTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Say(V->MechFallen() && !V->IsWrecked(), FString::Printf(TEXT("gundam: gamba spezzata dopo %d colpi da 60"), n));
 		}
 		if (Past(3.3f)) { Shot(TEXT("2_gundam_cade")); }
-		if (Past(5.5f)) { Say(V->IsWrecked(), TEXT("il gundam e' caduto e si e' sfasciato")); Shot(TEXT("2_gundam_a_terra")); }
-		if (T > 6.5f) { Next(3); }
+		// su un PC lento la caduta dura di piu': si aspetta che tocchi terra
+		static float Down = 0.f;
+		if (Down <= 0.f && T > 3.5f && (V->IsWrecked() || T > 20.f)) { Down = T; Say(V->IsWrecked(), TEXT("il gundam e' caduto e si e' sfasciato")); Shot(TEXT("2_gundam_a_terra")); }
+		if (Down > 0.f && T > Down + 1.f) { Next(3); }
 		break;
 	}
 	case 3:

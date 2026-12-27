@@ -3038,6 +3038,11 @@ void AEyeTerraController::Server_HordeHit_Implementation(int32 Id, float Damage,
 // (Claude di Manu) Un soldato coi corpi fatti in Blender (Terra/EyeBodies): rossi e predoni umani veri,
 // Fedeli anelli d'occhi, Fnord ragni. Le pose come prima: passo, accucciato, mira, rinculo; i caduti si piegano gia' in Root.
 // ----------------------------------------------------------------------
+void AEyeHorde::Eaten(uint16 Id)
+{
+	for (FUnit& X : Units) { if (X.bUsed && !X.bAlive && X.Id == Id) { X.DeadTime = FMath::Max(X.DeadTime, CorpseTime - 3.f); } }
+}
+
 void AEyeHorde::DebugPuppets(bool bHit, bool bKill)
 {
 	for (const FPuppet& Pu : Puppets)
