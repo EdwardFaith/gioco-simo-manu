@@ -171,13 +171,7 @@ void AEyeSurvivor::SetVisor(int32 V)
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("build"), 0.6f, 1.4f); }
 }
 
-bool AEyeSurvivor::CheckPilotVisor()
-{
-	if (Visor > 0 || bRemote || Faction != 0) { return true; }   // Fedeli e Fnord guidano senza casco
-	ShowMessage(TEXT("SENZA VISORE NON SI GUIDA: TAB > ARMADIO > VISORE DA PILOTA (O NELL'EDITOR DEL PERSONAGGIO A INIZIO PARTITA)"), 5.f, true);
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("empty"), 0.9f, 0.7f); }
-	return false;
-}
+bool AEyeSurvivor::CheckPilotVisor() { return true; }   // (Claude di Simo) il casco da pilota non c'e' piu': guidano tutti
 
 void AEyeSurvivor::SaveLoadout() const
 {

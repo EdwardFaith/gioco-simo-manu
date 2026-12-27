@@ -40,7 +40,7 @@ namespace
 	constexpr float ExitHeight = 700.f;    // piu' in alto di cosi' non si scende
 }
 
-AEyeVehicle* AEyeVehicle::SpawnGunship(UWorld* World, int32 Faction, const FVector& Ground, float InYaw)
+AEyeVehicle* AEyeVehicle::SpawnGunship(UWorld* World, int32 Faction, const FVector& Ground, float InYaw, bool bInBig)
 {
 	if (!World || World->GetNetMode() == NM_Client) { return nullptr; }
 	FActorSpawnParameters SP;
@@ -48,6 +48,7 @@ AEyeVehicle* AEyeVehicle::SpawnGunship(UWorld* World, int32 Faction, const FVect
 	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Ground, FRotator(0.f, InYaw, 0.f), SP);
 	if (!V) { return nullptr; }
 	V->Kind = EEyeVehicleKind::Gunship;
+	V->bBig = bInBig;
 	V->MechFaction = (uint8)FMath::Clamp(Faction, 0, 2);
 	V->Pos = Ground;
 	V->Yaw = InYaw;
@@ -59,25 +60,41 @@ AEyeVehicle* AEyeVehicle::SpawnGunship(UWorld* World, int32 Faction, const FVect
 	return V;
 }
 
+// I TRE VOLANTI D'ASSALTO (Tools/mezzi_aria_blender.py, misure di monta()): IL TRITACARNE, IL TRONO ALATO, LA LIBELLULA.
+// L'ordine conta: 0 corpo; 1 sega / aureola / testa; 2-3 cannoni / lance / coda e una zampa; 4-5 rotore ed elica / ali grandi / ali davanti
 void EyeRobot::AddGunship(FSet& S, AActor* Owner, USceneComponent* Body, USceneComponent* Gun, int32 F)
 {
-	const TCHAR* L = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : TEXT("R"));
-	// l'ordine conta: 0 scafo, 1 mitragliera, 2-3 razzi, poi i motori (GunEngines) e il resto
-	EyeRobot::Add(S, Owner, Body, *FString::Printf(TEXT("CAN_%s_Scafo"), L), FVector::ZeroVector, FRotator::ZeroRotator, 1.f, 1e9f);
-	EyeRobot::Add(S, Owner, Gun ? Gun : Body, *FString::Printf(TEXT("CAN_%s_Mitra"), L), Gun ? FVector::ZeroVector : FVector(F == 2 ? 290.f : 270.f, 0.f, 92.f), FRotator::ZeroRotator, 1.f, 8.f);
-	for (int32 s = 0; s < 2; ++s) { EyeRobot::Add(S, Owner, Body, *FString::Printf(TEXT("CAN_%s_Razzi"), L), FVector(20.f, 210.f, F == 0 ? 236.f : 150.f), FRotator::ZeroRotator, 1.f, 6.f, EAnim::None, 1.f, 0.f, s == 0); }
-	for (int32 s = 0; s < 2; ++s)
+	constexpr float Core = 1e9f;
+	auto Put = [&](USceneComponent* P, const TCHAR* N, const FVector& At, float HP, EAnim A = EAnim::None, float Sp = 1.f, float Am = 0.f, bool bLeft = false, const FRotator& R = FRotator::ZeroRotator)
 	{
-		const bool bL = s == 0;
-		if (F == 0) { EyeRobot::Add(S, Owner, Body, TEXT("VOL_R_Motore"), FVector(-190.f, 300.f, 262.f), FRotator::ZeroRotator, 1.f, 8.f, EAnim::None, 1.f, 0.f, bL); }
-		else if (F == 2) { EyeRobot::Add(S, Owner, Body, TEXT("VOL_V_Motore"), FVector(-240.f, 200.f, 190.f), FRotator::ZeroRotator, 0.9f, 8.f, EAnim::None, 1.f, 0.f, bL); }
-		else { EyeRobot::Add(S, Owner, Body, TEXT("INC_O_Ala"), FVector(-120.f, 118.f, 250.f), FRotator::ZeroRotator, 0.42f, 8.f, EAnim::Flap, 3.f, 9.f, bL); }
+		EyeRobot::Add(S, Owner, P, N, At, R, 1.f, HP, A, Sp, Am, bLeft);
+	};
+	if (F == 0)
+	{
+		Put(Body, TEXT("MZ_R3_Corpo"), FVector::ZeroVector, Core);
+		Put(Body, TEXT("MZ_R3_Sega"), FVector(128, 0, 74), 7.f, EAnim::SpinY, 16.f);
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_R3_Cannone"), FVector(64, 104, 112), 6.f, EAnim::None, 1.f, 0.f, s == 0); }
+		Put(Body, TEXT("MZ_R3_Rotore"), FVector(-52, 0, 296), 9.f, EAnim::SpinZ, 21.f);
+		Put(Body, TEXT("MZ_R3_Elica"), FVector(-372, 0, 176), 5.f, EAnim::Spin, 27.f);
 	}
-	for (int32 s = 0; s < 2; ++s)
+	else if (F == 1)
 	{
-		if (F == 0) { EyeRobot::Add(S, Owner, Body, TEXT("VOL_R_Ala"), FVector(-60.f, 108.f, 262.f), FRotator::ZeroRotator, 0.72f, 6.f, EAnim::Flap, 1.3f, 2.f, s == 0); }
-		else if (F == 2) { EyeRobot::Add(S, Owner, Body, TEXT("VOL_V_Ala"), FVector(20.f, 104.f, 290.f), FRotator::ZeroRotator, 1.f, 6.f, EAnim::Flap, 34.f, 13.f, s == 0); }
-		else { EyeRobot::Add(S, Owner, Body, TEXT("INC_O_Anello"), s ? FVector(-330.f, 0.f, 224.f) : FVector(-20.f, 0.f, 204.f), FRotator::ZeroRotator, s ? 0.29f : 0.36f, 6.f, EAnim::Spin, s ? -1.4f : 0.9f); }
+		Put(Body, TEXT("MZ_O3_Corpo"), FVector(0, 0, 60), Core);
+		Put(Body, TEXT("MZ_O3_Aureola"), FVector(-104, 0, 330), 7.f, EAnim::Spin, 0.5f);
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_O3_Lancia"), FVector(60, 150, 190), 6.f, EAnim::Bob, 1.4f, 7.f, s == 0); }
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_O3_Ala"), FVector(-86, 52, 262), 8.f, EAnim::Flap, 3.2f, 15.f, s == 0); }
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_O3_AlaBassa"), FVector(-84, 50, 180), 6.f, EAnim::Flap, 3.2f, 9.f, s == 0); }
+	}
+	else
+	{
+		Put(Body, TEXT("MZ_V3_Corpo"), FVector::ZeroVector, Core);
+		Put(Gun ? Gun : Body, TEXT("MZ_V3_Testa"), Gun ? FVector::ZeroVector : FVector(84, 0, 130), 8.f);
+		Put(Body, TEXT("MZ_V3_Coda"), FVector(-376, 0, 116), 6.f, EAnim::Wave, 2.1f, 7.f);
+		Put(Body, TEXT("MZ_V3_Zampa"), FVector(40, 26, 92), 3.f, EAnim::Wave, 1.3f, 5.f, true, FRotator(0.f, -20.f, 0.f));
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_V3_Ala"), FVector(20, 40, 166), 7.f, EAnim::Flap, 41.f, 17.f, s == 0); }
+		for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_V3_AlaDietro"), FVector(-28, 40, 164), 6.f, EAnim::Flap, 37.f, 15.f, s == 0); }
+		Put(Body, TEXT("MZ_V3_Zampa"), FVector(40, 26, 92), 3.f, EAnim::Wave, 1.3f, 5.f, false, FRotator(0.f, -20.f, 0.f));
+		for (int32 k = 1; k < 3; ++k) { for (int32 s = 0; s < 2; ++s) { Put(Body, TEXT("MZ_V3_Zampa"), FVector(40.f - 34.f * k, 26.f, 92.f), 3.f, EAnim::Wave, 1.3f + 0.2f * k, 5.f, s == 0, FRotator(0.f, (k - 1) * 20.f, 0.f)); } }
 	}
 	for (EyeRobot::FPart& P : S.Parts) { P.Phase = 0.f; }
 	S.SmokeMax = 120.f;
@@ -85,18 +102,67 @@ void EyeRobot::AddGunship(FSet& S, AActor* Owner, USceneComponent* Body, USceneC
 
 void AEyeVehicle::BuildGunship()
 {
-	HalfLen = 540.f; HalfWid = 165.f; MaxSpeed = FlyMax; Accel = 1500.f; StepUp = 110.f; WheelBase = 400.f; MaxHealth = Health = 2200.f;
-	Seat = FVector(420.f, 0.f, 215.f);
-	DoorLocal = FVector(150.f, -190.f, 170.f);
-	const int32 F = MechFaction;
+	const int32 F = Fz();
+	static const float Ln[3] = { 300.f, 140.f, 270.f }, Wd[3] = { 95.f, 105.f, 85.f };
+	HalfLen = Ln[F]; HalfWid = Wd[F]; MaxSpeed = FlyMax; Accel = 1500.f; StepUp = 110.f; WheelBase = 300.f; MaxHealth = Health = 1300.f;
+	Seat = AirEye(0);
+	DoorLocal = FVector(30.f, -HalfWid - 25.f, 130.f);
 	Turret = NewObject<USceneComponent>(this);
 	Turret->SetupAttachment(Body);
-	Turret->SetRelativeLocation(FVector(F == 2 ? 290.f : 270.f, 0.f, 92.f));
+	Turret->SetRelativeLocation(F == 2 ? FVector(84.f, 0.f, 130.f) : FVector(120.f, 0.f, 110.f));
 	Turret->RegisterComponent();
 	EyeRobot::AddGunship(Robot, this, Body, Turret, F);
 }
 
-bool AEyeVehicle::FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVector& OutGround)
+/** Gli occhi di chi guida (0) e del secondo (1), nel corpo del mezzo. */
+FVector AEyeVehicle::AirEye(int32 S) const
+{
+	if (bBig) { return BigEye(S); }
+	static const FVector E[3][2] = { { FVector(74, 0, 236), FVector(-16, 0, 232) }, { FVector(12, 0, 238), FVector(70, 36, 236) }, { FVector(22, 0, 236), FVector(-36, 0, 246) } };
+	return E[Fz()][S == 0 ? 0 : 1];
+}
+
+/** Il primo dei pezzi che portano quell'arma, ancora attaccato (a turno se sono due); -1 se sono saltati tutti. */
+int32 AEyeVehicle::AirGun(bool bRocket, bool bOther) const
+{
+	static const int32 G[3][2][2] = { { { 2, 3 }, { 2, 3 } }, { { 2, 3 }, { 1, 1 } }, { { 1, 1 }, { 2, 2 } } };
+	const int32* P = G[Fz()][bRocket ? 1 : 0];
+	if (GunPart(P[bOther ? 1 : 0])) { return P[bOther ? 1 : 0]; }
+	return GunPart(P[bOther ? 0 : 1]) ? P[bOther ? 0 : 1] : -1;
+}
+
+const TCHAR* AEyeVehicle::AirGunName(bool bRocket) const
+{
+	static const TCHAR* const N[3][2] = { { TEXT("CANNONI ROTANTI"), TEXT("BOMBE A GRAPPOLO") }, { TEXT("LANCE DI LUCE"), TEXT("LAMPO DELL'AUREOLA") }, { TEXT("GETTO D'ACIDO"), TEXT("AGHI DELLA CODA") } };
+	return N[Fz()][bRocket ? 1 : 0];
+}
+
+/** Le lame del Tritacarne (e la corsa degli altri due) fanno a pezzi chi ci finisce sotto. */
+void AEyeVehicle::AirCut(float Dt)
+{
+	if (!IsGunship() || bWrecked || (CutT -= Dt) > 0.f || !Body) { return; }
+	CutT = 0.22f;
+	const int32 F = Fz();
+	const bool bSaw = F == 0 && GunPart(1);
+	if (!bSaw && GVel.Size() < 1400.f) { return; }
+	const FVector At = Body->GetComponentTransform().TransformPosition(FVector(bSaw ? 150.f : HalfLen * 0.7f, 0.f, 85.f));
+	const AEyeSurvivor* Drv = Driver.Get();
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || !Drv || !It->IsHostileTo(Drv) || FVector::DistSquared(It->GetCenter(), At) > FMath::Square(190.f)) { continue; }
+		FHitResult H; H.ImpactPoint = H.Location = It->GetCenter();
+		const FVector Dir = (It->GetCenter() - At).GetSafeNormal();
+		It->TakeDamage(bSaw ? 70.f : 40.f, FPointDamageEvent(bSaw ? 70.f : 40.f, H, Dir, nullptr), nullptr, Driver.Get());
+		if (FX) { FX->Sparks(It->GetCenter(), Dir, 8, FLinearColor(0.7f, 0.05f, 0.03f), 600.f); }
+	}
+	// la sega morde anche muri e terra
+	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const FVector Tip = At + GetActorForwardVector() * 70.f;
+	if (bSaw && W && Driver.IsValid() && W->IsGeneratedAt(Tip) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Tip))) { W->Carve(Tip, 110.f, false, 6); if (FX) { FX->Sparks(Tip, FVector::UpVector, 14, FLinearColor(1.f, 0.7f, 0.3f), 800.f); } }
+}
+
+bool AEyeVehicle::FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVector& OutGround, bool bWide)
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	if (!W || !W->IsGeneratedAt(Near) || !W->IsAreaReady(Near, 1)) { return false; }
@@ -118,20 +184,20 @@ bool AEyeVehicle::FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVect
 	for (int32 Ring = 0; Ring < 8; ++Ring)
 	for (int32 a = 0; a < (Ring ? Ring * 6 : 1); ++a)
 	{
-		const FVector C = Near + FRotator(0.f, 360.f * a / FMath::Max(1, Ring * 6), 0.f).Vector() * Ring * 650.f;
+		const FVector C = Near + FRotator(0.f, 360.f * a / FMath::Max(1, Ring * 6), 0.f).Vector() * Ring * (bWide ? 1300.f : 650.f);
 		float Lo = 1e9f, Hi = -1e9f;
 		bool bOk = !AtDoor(C);
 		// GroundZ e' il blocco piu' in alto della colonna: se e' tutto pari non ci sono ne' tetti ne' lampioni sopra
 		for (int32 x = -3; x <= 3 && bOk; ++x)
 		for (int32 y = -3; y <= 3 && bOk; ++y)
 		{
-			const FVector Q = C + FVector(x * 210.f, y * 210.f, 0.f);
+			const FVector Q = C + FVector(x * (bWide ? 420.f : 210.f), y * (bWide ? 420.f : 210.f), 0.f);
 			if (!W->IsGeneratedAt(Q)) { bOk = false; break; }
 			const float Z = W->GroundZ(Q);
 			Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z);
-			bOk = Hi - Lo < 80.f && FMath::Abs(Z - Near.Z) < 160.f;
+			bOk = Hi - Lo < (bWide ? 260.f : 80.f) && FMath::Abs(Z - Near.Z) < (bWide ? 600.f : 160.f);
 		}
-		for (TActorIterator<AEyeVehicle> It(Ctx->GetWorld()); It && bOk; ++It) { if (FVector::Dist2D(It->GetActorLocation(), C) < It->HalfLen + 700.f) { bOk = false; } }
+		for (TActorIterator<AEyeVehicle> It(Ctx->GetWorld()); It && bOk; ++It) { if (FVector::Dist2D(It->GetActorLocation(), C) < It->HalfLen + (bWide ? 1700.f : 700.f)) { bOk = false; } }
 		if (bOk) { OutGround = FVector(C.X, C.Y, Hi + 5.f); return true; }
 	}
 	return false;
@@ -149,7 +215,7 @@ float AEyeVehicle::GetAltitude() const
 /** Da dove guarda e dove mira chi guida: la telecamera (dietro, o in cabina) e il punto sotto il mirino. */
 FVector AEyeVehicle::GunshipEye(const FRotator& View) const
 {
-	if (bCabin) { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(FVector(560.f, 0.f, 215.f)); }
+	if (bCabin) { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(AirEye(0)); }
 	return ChaseEye(View);
 }
 
@@ -186,28 +252,31 @@ void AEyeVehicle::GunshipFire(bool bRocket)
 	AEyeSurvivor* P = Driver.Get();
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!P || !W || !Turret) { return; }
+	if (bBig) { BigFire(bRocket, AimDir(P), P); return; }
 	const int32 Side = (int32)P->GetFaction();
 	const FVector Look = P->GetView().Vector();
 	const FVector Eye = GunshipEye(P->GetView());
-	const FVector Start = Eye + Look * (bCabin ? 100.f : 1900.f);   // da oltre la cannoniera
+	const FVector Start = Eye + Look * (bCabin ? 160.f : 950.f);   // da oltre il mezzo
 	const FVector Aim = Start + Look * GunshipRay(Start, Look, 60000.f, Side);
 	FVector From;
 	if (bRocket)
 	{
-		if (!GunPart(2) && !GunPart(3)) { if (HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(TEXT("I LANCIARAZZI SONO SALTATI"), 1.5f, true); } return; }
 		RocketSide = !RocketSide;
-		if (!GunPart(RocketSide ? 3 : 2)) { RocketSide = !RocketSide; }
+		const int32 G = AirGun(true, RocketSide);
+		if (G < 0) { if (HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(FString::Printf(TEXT("%s: L'ARMA E' SALTATA"), AirGunName(true)), 1.5f, true); } return; }
 		RocketT = 0.45f;
 		ShotAt[1] = GetWorld()->GetTimeSeconds();
-		From = Body->GetComponentTransform().TransformPosition(FVector(160.f, RocketSide ? 210.f : -210.f, MechFaction == 0 ? 172.f : 86.f));
+		From = Body->GetComponentTransform().TransformPosition(MechFaction == 0 ? FVector(130.f, G == 3 ? 104.f : -104.f, 70.f) : (MechFaction == 1 ? FVector(-60.f, 0.f, 330.f) : FVector(-420.f, 0.f, 70.f)));
 	}
 	else
 	{
-		if (!GunPart(1)) { if (HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(TEXT("LA MITRAGLIERA E' SALTATA"), 1.5f, true); } return; }
+		const int32 G = AirGun(false, !GunBarrel);
+		if (G < 0) { if (HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(FString::Printf(TEXT("%s: L'ARMA E' SALTATA"), AirGunName(false)), 1.5f, true); } return; }
 		Reload = 0.11f;
 		ShotAt[0] = GetWorld()->GetTimeSeconds();
 		GunBarrel = !GunBarrel;
-		From = Turret->GetComponentTransform().TransformPosition(FVector(235.f, GunBarrel ? 40.f : -40.f, -34.f));
+		From = MechFaction == 2 ? Turret->GetComponentTransform().TransformPosition(FVector(74.f, 0.f, -17.f))
+			: Body->GetComponentTransform().TransformPosition(MechFaction == 0 ? FVector(188.f, G == 3 ? 104.f : -104.f, 98.f) : FVector(214.f, G == 3 ? 150.f : -150.f, 190.f));
 	}
 	FVector Dir = (Aim - From).GetSafeNormal();
 	if (!bRocket) { Dir = FMath::VRandCone(Dir, FMath::DegreesToRadians(0.5f)); }
@@ -249,9 +318,20 @@ bool AEyeVehicle::GunshipSolid(const FVector& At, FVector* OutHit) const
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!W) { return false; }
 	const FRotator R(0.f, Yaw, 0.f);
+	if (bBig)
+	{
+		for (int32 x = -5; x <= 5; ++x)
+		for (int32 y = -2; y <= 2; ++y)
+		for (int32 z = 0; z < 4; ++z)
+		{
+			const FVector Q = At + R.RotateVector(FVector(x * 0.2f * HalfLen, y * 0.5f * HalfWid, 130.f + z * (BigTop() * 0.75f - 130.f) / 3.f));
+			if (W->IsGeneratedAt(Q) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Q))) { if (OutHit) { *OutHit = Q; } return true; }
+		}
+		return false;
+	}
 	for (const float X : { -0.98f, -0.6f, -0.2f, 0.2f, 0.6f, 0.95f })
 	for (const float Y : { -1.f, 0.f, 1.f })
-	for (const float Z : { 70.f, 190.f, 320.f })
+	for (const float Z : { 70.f, 170.f, 280.f })
 	{
 		const FVector Q = At + R.RotateVector(FVector(X * HalfLen, Y * HalfWid * (FMath::Abs(X) > 0.9f ? 0.4f : 1.f), Z));
 		if (W->IsGeneratedAt(Q) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Q))) { if (OutHit) { *OutHit = Q; } return true; }
@@ -293,15 +373,15 @@ void AEyeVehicle::DriveGunship(float Dt)
 	const float Lean = Eng == 1 ? (GunPart(4) ? 1.f : -1.f) : 0.f;   // 4 = sinistro
 
 	Steer = FMath::FInterpTo(Steer, St, Dt, 4.f);
-	const float DYaw = (Steer * 85.f + (bGrounded ? 0.f : Lean * 7.f)) * Dt * (bGrounded ? 0.3f : 1.f);
+	const float DYaw = (Steer * (bBig ? 30.f : 85.f) + (bGrounded ? 0.f : Lean * 7.f)) * Dt * (bGrounded ? 0.3f : 1.f);
 	const float OldYaw = Yaw;
 	Yaw = FRotator::NormalizeAxis(Yaw + DYaw);
 	if (DYaw != 0.f && GunshipSolid(Pos)) { Yaw = OldYaw; }
 
 	const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector();
-	const float Max = FlyMax * (bBoost && Thr > 0.f ? FlyBoost : 1.f) * Power;
-	const FVector Want = Fwd * (Thr > 0.f ? Thr * Max : Thr * Max * 0.55f) + FVector(0.f, 0.f, Up * ClimbMax * FMath::Max(0.6f, Power));
-	const FVector HV = FMath::VInterpTo(FVector(GVel.X, GVel.Y, 0.f), FVector(Want.X, Want.Y, 0.f), Dt, FMath::Abs(Thr) > 0.f ? 1.1f : 1.7f);
+	const float Max = (bBig ? MaxSpeed : FlyMax) * (bBoost && Thr > 0.f ? FlyBoost : 1.f) * Power;
+	const FVector Want = Fwd * (Thr > 0.f ? Thr * Max : Thr * Max * 0.55f) + FVector(0.f, 0.f, Up * ClimbMax * (bBig ? 0.6f : 1.f) * FMath::Max(0.6f, Power));
+	const FVector HV = FMath::VInterpTo(FVector(GVel.X, GVel.Y, 0.f), FVector(Want.X, Want.Y, 0.f), Dt, (FMath::Abs(Thr) > 0.f ? 1.1f : 1.7f) * (bBig ? 0.55f : 1.f));
 	float VZ = FMath::FInterpTo(GVel.Z, Want.Z, Dt, 2.6f);
 	if (Alt > Ceiling && VZ > 0.f) { VZ = 0.f; }
 	GVel = FVector(HV.X, HV.Y, VZ);
@@ -326,11 +406,11 @@ void AEyeVehicle::DriveGunship(float Dt)
 	}
 	else if (GunshipSolid(Next)) { Next.Z = Pos.Z + 500.f * Dt; }     // qualcosa e' cresciuto dentro lo scafo: sale piano
 	// giganti, incrociatori, caserme, navi: tre sfere lungo lo scafo
-	for (const float X : { 330.f, 0.f, -330.f })
+	for (const float X : { HalfLen * 0.6f, 0.f, -HalfLen * 0.6f })
 	{
-		const FVector C0 = Next + Fwd * X + FVector(0.f, 0.f, 205.f);
+		const FVector C0 = Next + Fwd * X + FVector(0.f, 0.f, 165.f);
 		FVector C = C0, N = FVector::ZeroVector;
-		if (EyeSolid::PushOut(this, C, 150.f, this, &N))
+		if (EyeSolid::PushOut(this, C, 115.f, this, &N))
 		{
 			const FVector D = (C - C0).GetClampedToMaxSize(400.f);
 			Next += D;
@@ -345,16 +425,17 @@ void AEyeVehicle::DriveGunship(float Dt)
 
 	// la mitragliera segue lo sguardo
 	const FRotator Local = P ? (P->GetView() - FRotator(0.f, Yaw, 0.f)).GetNormalized() : FRotator::ZeroRotator;
-	TurretYaw = FMath::FixedTurn(TurretYaw, FMath::Clamp(Local.Yaw, -110.f, 110.f), 220.f * Dt);
-	GunPitch = FMath::FInterpTo(GunPitch, FMath::Clamp(Local.Pitch, -70.f, 12.f), Dt, 9.f);
+	TurretYaw = FMath::FixedTurn(TurretYaw, FMath::Clamp(Local.Yaw, -52.f, 52.f), 220.f * Dt);
+	GunPitch = FMath::FInterpTo(GunPitch, FMath::Clamp(Local.Pitch, -45.f, 20.f), Dt, 9.f);
 	if (Turret) { Turret->SetRelativeRotation(FRotator(GunPitch, TurretYaw, 0.f)); }
 
 	// si inclina: il muso giu' andando avanti, il fianco girando
-	const float WantP = bGrounded ? 0.f : FMath::Clamp(-(Thr * 9.f + Speed / FlyMax * 5.f), -16.f, 12.f);
-	const float WantR = bGrounded ? 0.f : FMath::Clamp(Steer * (8.f + 14.f * FMath::Abs(Speed) / FlyMax), -24.f, 24.f) + Lean * 9.f;
+	const float WantP = bGrounded ? 0.f : FMath::Clamp(-(Thr * 9.f + Speed / FlyMax * 5.f), -16.f, 12.f) * (bBig ? 0.35f : 1.f);
+	const float WantR = bGrounded ? 0.f : FMath::Clamp(Steer * (8.f + 14.f * FMath::Abs(Speed) / FlyMax), -24.f, 24.f) * (bBig ? 0.4f : 1.f) + Lean * 9.f;
 	Pitch = FMath::FInterpTo(Pitch, WantP, Dt, 3.f);
 	Roll = FMath::FInterpTo(Roll, WantR, Dt, 3.f);
 	TickLook(Dt);
+	if (!bBig) { AirCut(Dt); }
 	// i motori soffiano a terra
 	if (Alt < 900.f && !bGrounded && (FlyFx -= Dt) <= 0.f)
 	{
@@ -397,7 +478,7 @@ void AEyeVehicle::SettleGunship(float Dt)
 		const FRotator R(0.f, Yaw, 0.f);
 		float G = -1e9f;
 		bool bAny = false;
-		for (const FVector& Q : { FVector(300.f, 150.f, 0.f), FVector(300.f, -150.f, 0.f), FVector(-300.f, 150.f, 0.f), FVector(-300.f, -150.f, 0.f), FVector::ZeroVector })
+		for (const FVector& Q : { FVector(HalfLen * 0.4f, 85.f, 0.f), FVector(HalfLen * 0.4f, -85.f, 0.f), FVector(-HalfLen * 0.4f, 85.f, 0.f), FVector(-HalfLen * 0.4f, -85.f, 0.f), FVector::ZeroVector })
 		{
 			bool bHit = false;
 			// un punto gia' dentro i blocchi (un rottame contro un palazzo) non e' un suolo: se no salirebbe lungo il muro
@@ -558,10 +639,9 @@ void EyeCannonieraTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{
 			// abbattuta in aria: prima un motore, poi tutto
 			O->DebugPlace(Start + FVector(0.f, 0.f, -1500.f));
-			const FTransform X = O->GetActorTransform();
 			for (int32 k = 0; k < 10; ++k)
 			{
-				FHitResult H; H.ImpactPoint = H.Location = X.TransformPosition(FVector(-200.f, -260.f, 230.f));
+				FHitResult H; H.ImpactPoint = H.Location = O->DebugPartAt(1);
 				O->TakeDamage(60.f, FPointDamageEvent(60.f, H, FVector::ForwardVector, nullptr), nullptr, Me);
 			}
 			UE_LOG(LogTemp, Display, TEXT("EyeCannonieraTest: dopo 10 colpi al motore: vita %.0f%%, pezzi in piedi %d di %d"), O->GetHealth01() * 100.f, O->DebugAlive(), O->DebugParts());

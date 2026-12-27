@@ -18,7 +18,7 @@ void EyeCarTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
 
 namespace EyeRobot
 {
-	enum class EAnim : uint8 { None, Spin, Flap, Bob, Wave };
+	enum class EAnim : uint8 { None, Spin, Flap, Bob, Wave, SpinY, SpinZ };   // Spin gira attorno a X
 
 	struct FPart
 	{

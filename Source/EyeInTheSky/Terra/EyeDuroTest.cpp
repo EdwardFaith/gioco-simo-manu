@@ -9,6 +9,7 @@
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWingShip.h"
+#include "Camera/CameraActor.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
 #include "UnrealClient.h"
@@ -145,7 +146,24 @@ namespace
 			Me->SetView(0.f, 22.f);
 			Next(2);
 		}
-		else if (Step == 2 && ST > 1.5f) { Shot(TEXT("Angeli_1_volo")); Next(3); }
+		else if (Step == 2 && ST > 1.5f) { Shot(TEXT("Angeli_1_volo")); Next(20); }
+		else if (Step >= 20 && Step < 24)
+		{
+			// (Claude di Simo) da vicino, uno alla volta; per ultima la ruota senza meta' degli occhi e il serafino con la maschera rotta
+			static TWeakObjectPtr<ACameraActor> Cam;
+			static bool bShot = false;
+			APlayerController* PC = Base->GetWorld()->GetFirstPlayerController();
+			const int32 i = Step == 23 ? 0 : Step - 20;
+			if (!PC || !E[i].IsValid()) { Next(Step == 23 ? 3 : Step + 1); return; }
+			if (!Cam.IsValid()) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; Cam = Base->GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP); PC->SetViewTarget(Cam.Get()); }
+			if (Step == 23 && ST < 0.1f && !bShot) { E[0]->DebugHurt(500.f); }
+			const FVector A = E[i]->GetActorLocation(), F = E[i]->GetActorRotation().Vector();
+			const FVector From = A + FRotator(0.f, F.Rotation().Yaw + 28.f, 0.f).Vector() * (i == 0 ? 900.f : 1150.f) + FVector(0.f, 0.f, i == 2 ? -150.f : 60.f);
+			if (Cam.IsValid()) { Cam->SetActorLocationAndRotation(From, (A - From).Rotation()); }
+			static const TCHAR* Nm[4] = { TEXT("Angeli_vicino_serafino"), TEXT("Angeli_vicino_ruota"), TEXT("Angeli_vicino_campana"), TEXT("Angeli_vicino_maschera") };
+			if (ST > 2.5f && !bShot) { bShot = true; Shot(Nm[Step - 20]); }
+			if (ST > 3.2f) { bShot = false; if (Step == 23) { PC->SetViewTarget(Me); Next(3); } else { Next(Step + 1); } }
+		}
 		else if (Step == 3 && ST > 0.4f)
 		{
 			for (int32 i = 0; i < 3; ++i) { if (E[i].IsValid()) { Spot[i] = E[i]->GetActorLocation(); E[i]->DebugKill(FVector(0.3f, 0.2f, -1.f)); } }

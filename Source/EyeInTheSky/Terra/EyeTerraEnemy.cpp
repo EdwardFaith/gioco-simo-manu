@@ -379,7 +379,7 @@ void AEyeTerraEnemy::BuildCelestial()
 	{
 		const float A = t * PI / 4.f + 0.3f;
 		int32 Prev = Torso;
-		FVector Loc(FMath::Cos(A) * 180.f, FMath::Sin(A) * 180.f, -100.f);
+		FVector Loc(FMath::Cos(A) * 180.f, FMath::Sin(A) * 180.f, -50.f);
 		for (int32 s = 0; s < 4; ++s)
 		{
 			const int32 P = AddPart(*FString::Printf(TEXT("tent%d_%d"), t, s), Prev, Loc, 40.f, false, true);
@@ -857,7 +857,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[2] : 0.f, 0.f);
 				FLinearColor C(CPD.X, CPD.Y, CPD.Z);
 				const FVector V = Dir * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
-				if (!(bModelBody && Kind == EEyeEnemyKind::Spider) && (Size.GetMax() < 60.f || !IsCelestial()))   // (Claude di Simo) del ragno robot volano i modelli veri
+				if (!(bModelBody && !IsHuman()) && (Size.GetMax() < 60.f || !IsCelestial()))   // (Claude di Simo) del ragno robot volano i modelli veri
 				{
 					FX->Gib(At.GetLocation(), V, Size, C, At.GetRotation(), IsCelestial() ? 6.f : 40.f);
 				}
@@ -2254,10 +2254,11 @@ void AEyeTerraEnemy::Animate(float Dt)
 	{
 		// i due anelli girano uno dentro l'altro
 		SpinAngle += Dt * (bDead ? 20.f : 70.f);
-		if (Rings.Num() == 2)
+		if (Rings.Num() == 3)
 		{
-			EyePose::Turn(Parts[Rings[0]].Pivot, FRotator(SpinAngle, 0.f, 0.f));
+			EyePose::Turn(Parts[Rings[0]].Pivot, FRotator(0.f, 8.f + FMath::Sin(SpinAngle * 0.012f) * 24.f, 0.f).Quaternion() * FRotator(SpinAngle * 0.35f, 0.f, 0.f).Quaternion());
 			EyePose::Turn(Parts[Rings[1]].Pivot, FRotator(0.f, 90.f, SpinAngle * 0.8f));
+			EyePose::Turn(Parts[Rings[2]].Pivot, FRotator(0.f, 25.f + SpinAngle * 0.5f, 72.f).Quaternion() * FRotator(-SpinAngle * 1.2f, 0.f, 0.f).Quaternion());
 		}
 		break;
 	}
@@ -2271,10 +2272,11 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Beat = T*5.f-(i/2)*0.63f;
 			const float Flap = (FMath::Sin(Beat)+0.21f*FMath::Sin(2.f*Beat-0.65f))*
 				(bDead?3.f:19.f+FMath::Clamp(float(Vel.Z)/140.f,-5.f,9.f));
-			const float Base = ((i / 2) - 1) * 35.f;
-			EyePose::Turn(Parts[Wings[i]].Pivot, FRotator(Base, 0.f, S * Flap));
+			// (Claude di Simo) a ventaglio davanti a chi guarda: una coppia in alto, una larga, una in basso
+			const float Fan = ((i / 2) - 1) * 52.f;
+			EyePose::Turn(Parts[Wings[i]].Pivot, FRotator(0.f, S * Flap * 0.5f, -S * (Fan + Flap * 0.45f)));
 		}
-		if (Head != INDEX_NONE) { EyePose::Turn(Parts[Head].Pivot, FRotator(0.f, T * 40.f, 0.f)); }
+		if (Head != INDEX_NONE) { EyePose::Turn(Parts[Head].Pivot, FRotator(FMath::Sin(T * 0.9f) * 5.f, FMath::Sin(T * 0.55f) * 12.f, FMath::Sin(T * 0.7f) * 9.f)); }
 		break;
 	}
 	case EEyeEnemyKind::Celestial:
@@ -3151,25 +3153,25 @@ void AEyeTerraEnemy::BuildSeraph()
 
 void AEyeTerraEnemy::BuildWheel()
 {
-	// Due anelli pieni d'occhi, uno dentro l'altro, che girano. Al centro un fuoco.
+	// (Claude di Simo) tre anelli d'occhi, uno dentro l'altro, che girano. Al centro un fuoco.
 	Half = FVector(260.f, 260.f, 300.f);
 	const FLinearColor Bronze(0.55f, 0.36f, 0.12f);
 	Torso = AddPart(TEXT("hub"), INDEX_NONE, FVector(0, 0, 0), 1300.f, true, false);
 	AddBox(Torso, FVector::ZeroVector, FVector(90, 90, 90), FLinearColor(0.7f, 0.85f, 1.f), 0.2f, 0.f, 12.f, FRotator::ZeroRotator, TEXT("Sphere"));
 	Eye = Torso;
 	Parts[Torso].DamageMul = 2.f;
-	for (int32 r = 0; r < 2; ++r)
+	for (int32 r = 0; r < 3; ++r)
 	{
-		const float Rad = r == 0 ? 280.f : 210.f;
-		const int32 Ring = AddPart(r == 0 ? TEXT("ring_out") : TEXT("ring_in"), Torso, FVector::ZeroVector, 999.f, false, false);
+		const float Rad = r == 0 ? 290.f : (r == 1 ? 222.f : 156.f);
+		const int32 Ring = AddPart(r == 0 ? TEXT("ring_out") : (r == 1 ? TEXT("ring_in") : TEXT("ring_core")), Torso, FVector::ZeroVector, 999.f, false, false);
 		const int32 Seg = 24;
 		for (int32 i = 0; i < Seg; ++i)
 		{
 			const float A = i * 2.f * PI / Seg;
 			const FVector P(FMath::Cos(A) * Rad, 0.f, FMath::Sin(A) * Rad);
 			const FRotator Rot(-A * 180.f / PI, 0.f, 0.f);
-			AddBox(Ring, P, FVector(80, 40, 30), Bronze, 0.35f, 1.f, 0.f, Rot);
-			if (i % 2 == 0)
+			AddBox(Ring, P, FVector(44, 32, r == 0 ? 78 : (r == 1 ? 60 : 43)), Bronze, 0.35f, 1.f, 0.f, Rot);
+			if (false)
 			{
 				// un occhio sul cerchio: bianco, iride, pupilla
 				const FVector Out = P.GetSafeNormal();
@@ -3181,6 +3183,15 @@ void AEyeTerraEnemy::BuildWheel()
 			}
 		}
 		Rings.Add(Ring);
+		// gli occhi: pezzi a parte, si accecano uno a uno
+		const int32 Many = 10 - r * 2;
+		for (int32 k = 0; k < Many; ++k)
+		{
+			const float A = k * 2.f * PI / Many;
+			const int32 Ball = AddPart(*FString::Printf(TEXT("sight%d_%d"), r, k), Ring, FVector(FMath::Cos(A) * Rad, 0.f, FMath::Sin(A) * Rad), 45.f, false, true);
+			AddBox(Ball, FVector::ZeroVector, FVector(42, 78, 42), FLinearColor(0.85f, 0.8f, 0.7f), 0.2f, 0.f, 0.5f, FRotator::ZeroRotator, TEXT("Sphere"));
+			WheelEyes.Add(Ball);
+		}
 	}
 	Glow = NewObject<UPointLightComponent>(this);
 	Glow->SetupAttachment(Body);
@@ -3567,7 +3578,7 @@ void AEyeTerraEnemy::ThinkWheel(float Dt, AEyeSurvivor* Player)
 	if (VolleyTimer <= 0.f && BurstLeft <= 0 && W->LineOfSight(Me, P))
 	{
 		VolleyTimer = FMath::FRandRange(3.5f, 5.f);
-		BurstLeft = 18;
+		BurstLeft = FMath::Max(4, FMath::RoundToInt(18.f * WheelSight()));   // accecata spara meno
 		BurstTimer = 0.f;
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("celestial_choir"), Me, 0.9f, 1.3f, 25000.f); }
 	}
@@ -3900,6 +3911,7 @@ bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 void AEyeTerraEnemy::ApplyModelBody()
 {
 	if (Kind == EEyeEnemyKind::Spider) { ApplySpiderModel(); return; }
+	if (IsCelestial()) { ApplyCelestialModel(); return; }
 	if (!IsHuman() || Torso == INDEX_NONE) { return; }
 	static const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("EyeNoModelBody"));
 	if (bNoModels || !LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto"))) { return; }
@@ -4053,6 +4065,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 {
 	ModelSpeed = FMath::Lerp(ModelSpeed, bClimbing ? float(Vel.Size()) : float(Vel.Size2D()), 1.f-FMath::Exp(-9.f*Dt));
 	if (Kind == EEyeEnemyKind::Spider) { TickSpiderModel(Dt); }
+	else if (Kind == EEyeEnemyKind::Seraph) { TickCelestialModel(); }
 	const float Run = FMath::Clamp(ModelSpeed / 350.f, 0.f, 1.f);
 	WingPhase = FMath::Fmod(WingPhase + Dt*(2.f+Run*5.f), 2.f*PI);
 	// gli anelli d'oro: girano piu' forte quando corre o spara

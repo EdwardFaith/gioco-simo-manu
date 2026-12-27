@@ -154,27 +154,23 @@ void AEyeGiant::Build()
 			AddPart(TEXT("Stinco"), Leg, s == 1, true);
 			AddPart(TEXT("Piede"), Leg + 1, s == 1, true);
 			const int32 Arm = AddPart(TEXT("Braccio"), Chest, s == 1, false);
-			AddPart(TEXT("Avambraccio"), Arm, s == 1, false);
+			AddPart(Faction == 0 && s == 0 ? TEXT("Cannone") : TEXT("Avambraccio"), Arm, s == 1, false);   // (Claude di Simo) il titano: un braccio di carne e uno che e' un cannone
 		}
 		USceneComponent* Bust = Parts[Chest].Pivot;
 		if (Faction == 0)
 		{
-			// (rif. 03) le ali di ferro e piume nere, il fucile nella destra
+			// (rif. 03) le ali di ferro e piume nere
 			for (int32 s = 0; s < 2; ++s) { EyeRobot::Add(Robot, this, Bust, TEXT("ROB_R_AlaPiume"), FVector(-110.f, 80.f, 220.f) * K, FRotator(0.f, -15.f, 0.f), 0.62f * K, 26.f, EAnim::Flap, 0.8f, 5.f, s == 1); }
-			EyeRobot::Add(Robot, this, Parts[BArm + 1].Pivot, TEXT("AN_Fucile"), FVector(26.f, 0.f, -196.f) * K, FRotator(-90.f, 0.f, 0.f), 4.2f * K, 18.f);
 		}
 		else
 		{
-			// (rif. 02) tre paia d'ali di luce, otto fucili che fluttuano, gli anelli incrociati sul petto e sulle braccia, l'aureola
+			// (rif. 02) tre paia d'ali di luce, gli anelli ai polsi, l'aureola; il cuore si vede dallo squarcio
 			static const float WingRoll[3] = { 38.f, 4.f, -34.f }, WingZ[3] = { 235.f, 190.f, 130.f }, WingS[3] = { 0.52f, 0.6f, 0.46f };
 			for (int32 s = 0; s < 2; ++s)
 			{
 				for (int32 w = 0; w < 3; ++w) { EyeRobot::Add(Robot, this, Bust, TEXT("INC_O_Ala"), FVector(-120.f, 60.f, WingZ[w]) * K, FRotator(0.f, -12.f, -WingRoll[w]), WingS[w] * K, 18.f, EAnim::Flap, 0.9f + w * 0.1f, 5.f, s == 1); }
-				for (int32 g = 0; g < 4; ++g) { EyeRobot::Add(Robot, this, Bust, TEXT("AO_Fucile"), FVector(40.f - 30.f * g, 330.f + 50.f * (g % 2), 330.f - 130.f * g) * K, FRotator(0.f, -3.f, 0.f), 3.4f * K, 9.f, EAnim::Bob, 0.8f + g * 0.13f, 70.f, s == 1); }
 				EyeRobot::Add(Robot, this, Parts[BArm + 1 + s * BSide].Pivot, TEXT("INC_O_Anello"), FVector(0.f, 0.f, -70.f) * K, FRotator(90.f, 0.f, 0.f), 0.12f * K, 12.f, EAnim::Spin, 0.9f, 0.f, s == 1);
 			}
-			EyeRobot::Add(Robot, this, Bust, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 140.f) * K, FRotator(62.f, 0.f, 28.f), 0.26f * K, 16.f, EAnim::Spin, 0.5f);
-			EyeRobot::Add(Robot, this, Bust, TEXT("INC_O_Anello"), FVector(0.f, 0.f, 140.f) * K, FRotator(62.f, 180.f, 28.f), 0.24f * K, 16.f, EAnim::Spin, -0.6f);
 			EyeRobot::Add(Robot, this, Parts[Head].Pivot, TEXT("INC_O_Anello"), FVector(-10.f, 0.f, 162.f) * K, FRotator(84.f, 0.f, 0.f), 0.12f * K, 10.f, EAnim::Spin, 1.1f);
 		}
 	}
@@ -190,9 +186,8 @@ void AEyeGiant::Build()
 		}
 		for (int32 i = 0; i < 4; ++i)
 		{
-			// (rif. 01) quattro braccia sulla schiena, ognuna col suo fucile
-			const int32 Arm = AddPart(TEXT("Braccio"), Body, i >= 2, false);
-			EyeRobot::Add(Robot, this, Parts[Arm].Pivot, TEXT("AV_Fucile"), FVector(130.f, 40.f, 200.f) * K, FRotator(6.f, 0.f, 0.f), 3.6f * K, 12.f, EAnim::None, 1.f, 0.f, i >= 2);
+			// (Claude di Simo) quattro falci sulla schiena: niente fucili, le armi se le e' fatte crescere
+			AddPart(TEXT("Braccio"), Body, i >= 2, false);
 		}
 		for (int32 s = 0; s < 2; ++s) { AddPart(TEXT("Palpo"), Body, s == 1, false); }
 	}
@@ -538,7 +533,8 @@ void AEyeGiant::PoseSpider(float Dt, float HeadPitch)
 		const float Sy = i < 2 ? 1.f : -1.f;
 		const int32 k = i % 2;
 		const float Idle = FMath::Sin(Robot.Time * 0.7f + i * 1.7f) * 4.f * (1.f - Sink);
-		Place(SArm + i, Pb + Qb.RotateVector(FVector(k == 0 ? 50.f : -40.f, Sy * 66.f, 60.f) * K), Qb * FQuat(FRotator(FMath::Lerp(Idle, HeadPitch * 0.8f, Aim) - Sink * 25.f, Sy * FMath::Lerp(k == 0 ? -2.f : 22.f, k == 0 ? -4.f : 2.f, Aim) + Idle * 0.5f, 0.f)));
+		const float Slash = 34.f * Aim * (1.f - Sink) * FMath::Pow(FMath::Max(0.f, FMath::Sin(Robot.Time * 2.4f + i * 1.9f)), 3.f);   // le falci calano a turno
+		Place(SArm + i, Pb + Qb.RotateVector(FVector(k == 0 ? 50.f : -40.f, Sy * 66.f, 60.f) * K), Qb * FQuat(FRotator(FMath::Lerp(Idle, HeadPitch * 0.8f, Aim) - Sink * 25.f - Slash, Sy * FMath::Lerp(k == 0 ? -2.f : 22.f, k == 0 ? -4.f : 2.f, Aim) + Idle * 0.5f, 0.f)));
 	}
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -699,6 +695,10 @@ void AEyeGiant::Muzzles(TArray<FVector>& Out) const
 		const FBoxSphereBounds B = P.C->GetStaticMesh()->GetBounds();
 		Out.Add(P.C->GetComponentTransform().TransformPosition(FVector(B.Origin.X + B.BoxExtent.X, 0.f, B.Origin.Z + B.BoxExtent.Z * 0.35f)));
 	}
+	// (Claude di Simo) il cannone del titano e le mani dell'angelo
+	auto From = [&](int32 I, const FVector& At) { if (Parts.IsValidIndex(I) && !Parts[I].bGone) { Out.Add(Parts[I].Pivot->GetComponentTransform().TransformPosition(At * K)); } };
+	if (Faction == 0) { From(BArm + 1, FVector(0.f, 0.f, -262.f)); }
+	if (Faction == 1) { for (int32 s = 0; s < 2; ++s) { From(BArm + 1 + s * BSide, FVector(20.f, 0.f, -225.f)); } From(Chest, FVector(165.f, 0.f, 190.f)); }
 	if (Faction == 2)
 	{
 		for (int32 s = 0; s < 2; ++s)

@@ -66,7 +66,7 @@ bool AEyeVehicle::OverSea(const FVector& At) const
 
 float AEyeVehicle::GetDepth() const { return FMath::Max(0.f, SeaZ() - Pos.Z - 280.f); }
 
-AEyeVehicle* AEyeVehicle::SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int32 Faction, const FVector& Sea, float InYaw)
+AEyeVehicle* AEyeVehicle::SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int32 Faction, const FVector& Sea, float InYaw, bool bInBig)
 {
 	if (!World || World->GetNetMode() == NM_Client) { return nullptr; }
 	FActorSpawnParameters SP;
@@ -74,6 +74,7 @@ AEyeVehicle* AEyeVehicle::SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int3
 	AEyeVehicle* V = World->SpawnActor<AEyeVehicle>(AEyeVehicle::StaticClass(), Sea, FRotator(0.f, InYaw, 0.f), SP);
 	if (!V) { return nullptr; }
 	V->Kind = InKind;
+	V->bBig = bInBig && InKind == EEyeVehicleKind::Boat && Faction < 3;
 	V->MechFaction = (uint8)FMath::Clamp(Faction, 0, InKind == EEyeVehicleKind::Boat ? 3 : 2);
 	V->Pos = Sea;
 	V->Pos.Z = V->SeaZ() - (InKind == EEyeVehicleKind::Sub ? SubFloat : 0.f);
@@ -87,36 +88,91 @@ AEyeVehicle* AEyeVehicle::SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int3
 	return V;
 }
 
+// (Claude di Simo) I MEZZI DI MARE LEGGERI (Tools/mezzi_mare_blender.py, misure di monta()): Lo Squalo sega (anche dei pirati), La Mano,
+// Il Pattinatore; sott'acqua Il Palombaro, La Manta di vetrate, L'Abissale. Quale pezzo fa cosa lo dice SeaPart.
+int32 AEyeVehicle::SeaPart(ESeaPart What) const
+{
+	//                                  spinta A, spinta B, arma A, arma B
+	if (bBig) { static const int32 Bg[4] = { 3, 4, 1, 1 }; return Bg[(int32)What]; }
+	static const int32 Bt[3][4] = { { 3, 4, 1, 1 }, { 3, 4, 1, 2 }, { 3, 4, 1, 1 } };
+	static const int32 Sb[3][4] = { { 1, 1, 2, 3 }, { 2, 3, 0, 0 }, { 1, 1, 2, 2 } };
+	return (IsSub() ? Sb : Bt)[Fz()][(int32)What];
+}
+
+/** Da dove parte il colpo (nel mondo). */
+FVector AEyeVehicle::SeaMuzzle(bool bRight) const
+{
+	const FTransform X = Body->GetComponentTransform();
+	const float S = bRight ? 1.f : -1.f;
+	const int32 F = Fz();
+	if (IsSub()) { return X.TransformPosition(F == 0 ? FVector(275.f, S * 178.f, 136.f) : (F == 1 ? FVector(330.f, S * 38.f, 128.f) : FVector(300.f, S * 30.f, 130.f))); }
+	if (F == 0) { return Turret->GetComponentTransform().TransformPosition(FVector(94.f, S * 8.f, 14.f)); }
+	if (F == 1) { return X.TransformPosition(FVector(388.f, S * 30.f, 122.f)); }
+	return Turret->GetComponentTransform().TransformPosition(FVector(108.f, 0.f, -26.f));
+}
+
+const TCHAR* AEyeVehicle::SeaGunName(bool bSecond) const
+{
+	if (bBig) { return BigGunName(bSecond); }
+	static const TCHAR* const B[3][2] = { { TEXT("MITRAGLIERA DOPPIA"), TEXT("BOMBE DI PROFONDITA'") }, { TEXT("RAGGIO DELLE DITA"), TEXT("LACRIME DI LUCE") }, { TEXT("SPUTO D'ACIDO"), TEXT("UOVA DI PROFONDITA'") } };
+	static const TCHAR* const S[3][2] = { { TEXT("ARPIONI ESPLOSIVI"), TEXT("ARPIONE CHE INSEGUE") }, { TEXT("SCHEGGE DI VETRO"), TEXT("SCHEGGIA CHE INSEGUE") }, { TEXT("BOLO D'ACIDO"), TEXT("PARASSITA CHE INSEGUE") } };
+	return (IsSub() ? S : B)[Fz()][bSecond ? 1 : 0];
+}
+
 void AEyeVehicle::BuildNaval()
 {
+	using EyeRobot::EAnim;
 	const bool bBoat = IsBoat();
-	const int32 F = MechFaction;
-	const TCHAR* L = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : (F == 3 ? TEXT("P") : TEXT("R")));
-	auto Part = [&](const TCHAR* N, USceneComponent* On, const FVector& At, float HP, bool bLeft = false, EyeRobot::EAnim An = EyeRobot::EAnim::None, float Sp = 1.f)
+	const int32 F = Fz();
+	auto Part = [&](const TCHAR* N, USceneComponent* On, const FVector& At, float HP, bool bLeft = false, EAnim An = EAnim::None, float Sp = 1.f, float Am = 0.f, const FRotator& R = FRotator::ZeroRotator)
 	{
-		return EyeRobot::Add(Robot, this, On, *FString::Printf(TEXT("%s_%s_%s"), bBoat ? TEXT("BAR") : TEXT("SOT"), L, N), At, FRotator::ZeroRotator, 1.f, HP, An, Sp, 0.f, bLeft);
+		return EyeRobot::Add(Robot, this, On, N, At, R, 1.f, HP, An, Sp, Am, bLeft);
 	};
 	Turret = NewObject<USceneComponent>(this);
 	Turret->SetupAttachment(Body);
-	Turret->SetRelativeLocation(bBoat ? FVector(250.f, 0.f, 122.f) : FVector(200.f, 0.f, 70.f));
+	Turret->SetRelativeLocation(bBoat ? (F == 0 ? FVector(166.f, 0.f, 138.f) : (F == 1 ? FVector(150.f, 0.f, 90.f) : FVector(150.f, 0.f, 114.f))) : FVector(150.f, 0.f, 150.f));
 	Turret->RegisterComponent();
-	// l'ordine conta (GunPart): 0 scafo; barca 1 mitragliera, 2 bombe, 3-4 motori (sinistro, destro); sottomarino 1 elica, 2-3 tubi, 4-5 pinne
-	Part(TEXT("Scafo"), Body, FVector::ZeroVector, 1e9f);
+	constexpr float Core = 1e9f;
 	if (bBoat)
 	{
-		HalfLen = 465.f; HalfWid = 150.f; MaxSpeed = BoatMax; Accel = 1100.f; StepUp = 40.f; WheelBase = 400.f;
-		MaxHealth = Health = F == 3 ? 700.f : 1500.f;
-		Seat = FVector(-26.f, -44.f, 166.f);
-		DoorLocal = FVector(-40.f, -170.f, 90.f);
-		Part(TEXT("Mitra"), Turret, FVector::ZeroVector, 9.f);
-		Part(TEXT("Bombe"), Body, FVector(-330.f, 0.f, 32.f), 7.f);
-		for (int32 s = 0; s < 2; ++s) { Part(TEXT("Motore"), Body, FVector(-462.f, 70.f, 66.f), 8.f, s == 0); }
-		if (F == 3)
+		static const float Ln[3] = { 340.f, 330.f, 300.f }, Wd[3] = { 110.f, 150.f, 110.f };
+		HalfLen = Ln[F]; HalfWid = Wd[F]; MaxSpeed = BoatMax; Accel = 1100.f; StepUp = 40.f; WheelBase = 400.f;
+		MaxHealth = Health = IsPirate() ? 700.f : 1500.f;
+		Seat = SeaEye(0);
+		DoorLocal = FVector(-20.f, -HalfWid - 25.f, 110.f);
+		if (F == 0)
+		{
+			Part(TEXT("MZ_R5_Scafo"), Body, FVector(0.f, 0.f, 40.f), Core);
+			Part(TEXT("MZ_R1_Mitra"), Turret, FVector::ZeroVector, 9.f);
+			Part(TEXT("MZ_R5_Rostro"), Body, FVector(318.f, 0.f, 84.f), 9.f);
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_R5_Ala"), Body, FVector(-200.f, 80.f, 78.f), 8.f, s == 0); }
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_R5_Ala"), Body, FVector(150.f, 76.f, 76.f), 8.f, s == 0); }
+			Part(TEXT("MZ_R5_Elica"), Body, FVector(-318.f, 0.f, 56.f), 8.f, false, EAnim::Spin, 24.f);
+		}
+		else if (F == 1)
+		{
+			// le dita: 1 indice e 2 medio sparano, 3 pollice e 4 anulare reggono la corsa
+			auto Dito = [&](int32 k) { Part(TEXT("MZ_O5_Dito"), Body, FVector(150.f - FMath::Abs(k - 1.2f) * 12.f, -84.f + k * 56.f, 50.f), 8.f, false, EAnim::Wave, 1.1f, 4.f, FRotator(0.f, (k - 1.5f) * 5.7f, 0.f)); Robot.Parts.Last().Phase = k * 0.9f; };
+			Part(TEXT("MZ_O5_Palmo"), Body, FVector::ZeroVector, Core);
+			Dito(1); Dito(2);
+			Part(TEXT("MZ_O5_Pollice"), Body, FVector(-20.f, 112.f, 52.f), 8.f, false, EAnim::Wave, 0.9f, 4.f, FRotator(0.f, 54.f, 0.f));
+			Dito(3); Dito(0);
+		}
+		else
+		{
+			Part(TEXT("MZ_V5_Corpo"), Body, FVector::ZeroVector, Core);
+			Part(TEXT("MZ_V5_Testa"), Turret, FVector::ZeroVector, 8.f);
+			Part(TEXT("MZ_V5_Zampa"), Body, FVector(24.f, 34.f, 98.f), 6.f, false, EAnim::None, 1.f, 0.f, FRotator(0.f, -5.7f, 0.f));
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_V5_Zampa"), Body, FVector(-46.f, 34.f, 98.f), 6.f, s == 0, EAnim::None, 1.f, 0.f, FRotator(0.f, 35.f, 0.f)); }
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_V5_Zampa"), Body, FVector(92.f, 34.f, 98.f), 6.f, s == 0, EAnim::None, 1.f, 0.f, FRotator(0.f, -43.f, 0.f)); }
+			Part(TEXT("MZ_V5_Zampa"), Body, FVector(24.f, 34.f, 98.f), 6.f, true, EAnim::None, 1.f, 0.f, FRotator(0.f, -5.7f, 0.f));
+		}
+		if (IsPirate())
 		{
 			// la ciurma: il timoniere e il mitragliere, coi pezzi dei predoni (le misure sono quelle di Tools/umani_blender.py)
 			for (int32 k = 0; k < 2; ++k)
 			{
-				const FVector At = k == 0 ? FVector(-78.f, -44.f, 34.f) : FVector(176.f, 0.f, 34.f), B = At + FVector(0.f, 0.f, 96.f);
+				const FVector At = k == 0 ? FVector(-40.f, 0.f, 78.f) : FVector(96.f, 0.f, 82.f), B = At + FVector(0.f, 0.f, 96.f);
 				Crew[k] = Robot.Parts.Num();
 				EyeRobot::Add(Robot, this, Body, TEXT("P_Busto"), B, FRotator::ZeroRotator, 1.f, 2.5f);
 				EyeRobot::Add(Robot, this, Body, TEXT("P_Testa"), B + FVector(-1.3f, 0.f, 58.8f), FRotator::ZeroRotator, 1.f, 2.5f);
@@ -135,29 +191,76 @@ void AEyeVehicle::BuildNaval()
 	}
 	else
 	{
-		HalfLen = 560.f; HalfWid = 165.f; MaxSpeed = SubMax; Accel = 700.f; StepUp = 0.f; WheelBase = 500.f; MaxHealth = Health = 2600.f;
-		Seat = FVector(600.f, 0.f, 150.f);
-		DoorLocal = FVector(-40.f, -180.f, 260.f);
-		Part(TEXT("Elica"), Body, FVector(-586.f, 0.f, 150.f), 10.f, false, EyeRobot::EAnim::Spin, 5.f);
-		for (int32 s = 0; s < 2; ++s) { Part(TEXT("Siluri"), Body, FVector(60.f, 142.f, 70.f), 9.f, s == 0); }
-		for (int32 s = 0; s < 2; ++s) { Part(TEXT("Pinna"), Body, FVector(-400.f, 84.f, 150.f), 5.f, s == 0); }
-		for (const float Y : { -84.f, 84.f })
+		static const float Ln[3] = { 250.f, 280.f, 330.f }, Wd[3] = { 170.f, 240.f, 165.f }, Up[3] = { 194.f, 130.f, 190.f };
+		HalfLen = Ln[F]; HalfWid = Wd[F]; MaxSpeed = SubMax; Accel = 700.f; StepUp = 0.f; WheelBase = 400.f; MaxHealth = Health = 2600.f;
+		Seat = SeaEye(0);
+		DoorLocal = FVector(-40.f, -HalfWid - 25.f, 240.f);
+		const FVector C(0.f, 0.f, Up[F]);   // il centro del mezzo: Pos sta alla chiglia
+		if (F == 0)
+		{
+			Part(TEXT("MZ_R7_Corpo"), Body, C, Core);
+			Part(TEXT("MZ_R5_Elica"), Body, C + FVector(-222.f, 0.f, 0.f), 10.f, false, EAnim::Spin, 5.f);
+			Part(TEXT("MZ_R7_Braccio"), Body, C + FVector(20.f, 176.f, -14.f), 10.f, false, EAnim::Wave, 0.9f, 6.f);
+			Part(TEXT("MZ_R7_Carne"), Body, C + FVector(20.f, 176.f, -14.f), 9.f, true, EAnim::Wave, 1.3f, 9.f);
+		}
+		else if (F == 1)
+		{
+			Part(TEXT("MZ_O7_Corpo"), Body, C, Core);
+			Part(TEXT("MZ_O7_Coda"), Body, C + FVector(-236.f, 0.f, 0.f), 6.f, false, EAnim::Wave, 1.4f, 8.f);
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_O7_Ala"), Body, C + FVector(0.f, 44.f, 4.f), 10.f, s == 0, EAnim::Flap, 1.7f, 11.f); }
+		}
+		else
+		{
+			Part(TEXT("MZ_V7_Corpo"), Body, C, Core);
+			Part(TEXT("MZ_V7_Coda"), Body, C + FVector(-262.f, 0.f, 14.f), 10.f);
+			Part(TEXT("MZ_V7_Mandibola"), Body, C + FVector(40.f, 0.f, -70.f), 10.f, false, EAnim::Wave, 1.5f, 7.f, FRotator(-17.f, 0.f, 0.f));
+			Part(TEXT("MZ_V7_Lenza"), Body, C + FVector(110.f, 0.f, 158.f), 5.f, false, EAnim::Wave, 1.1f, 6.f);
+			for (int32 s = 0; s < 2; ++s) { Part(TEXT("MZ_V7_Pinna"), Body, C + FVector(-60.f, 138.f, -30.f), 6.f, s == 0, EAnim::Flap, 2.2f, 18.f); }
+		}
+		for (const float Y : { -60.f, 60.f })
 		{
 			USpotLightComponent* Lt = NewObject<USpotLightComponent>(this);
 			Lt->SetupAttachment(Body);
-			Lt->SetRelativeLocationAndRotation(FVector(440.f, Y, 68.f), FRotator(-6.f, Y * 0.06f, 0.f));
+			Lt->SetRelativeLocationAndRotation(F == 2 ? C + FVector(316.f, Y * 0.2f, 240.f) : C + FVector(HalfLen * 0.8f, Y, 30.f), FRotator(-6.f, Y * 0.08f, 0.f));
 			Lt->SetIntensity(0.f);
 			Lt->SetAttenuationRadius(5200.f);
 			Lt->SetInnerConeAngle(16.f);
 			Lt->SetOuterConeAngle(36.f);
-			Lt->SetLightColor(FLinearColor(0.65f, 0.92f, 1.f));
+			Lt->SetLightColor(F == 0 ? FLinearColor(1.f, 0.85f, 0.6f) : (F == 1 ? FLinearColor(1.f, 0.96f, 0.85f) : FLinearColor(0.75f, 1.f, 0.35f)));
 			Lt->SetCastShadows(false);
 			Lt->RegisterComponent();
 			Headlights.Add(Lt);
 		}
 	}
-	for (EyeRobot::FPart& P : Robot.Parts) { P.Phase = 0.f; }
+	if (!(bBoat && F == 1)) { for (EyeRobot::FPart& P : Robot.Parts) { P.Phase = 0.f; } }   // le ali di destra e di sinistra battono insieme; le dita no
 	Robot.SmokeMax = 110.f;
+}
+
+/** Gli occhi di chi guida (0) e degli altri, nel corpo del mezzo. */
+FVector AEyeVehicle::SeaEye(int32 S) const
+{
+	if (bBig) { return BigEye(S); }
+	static const FVector B[3][2] = { { FVector(62, 0, 178), FVector(-38, 0, 178) }, { FVector(-20, 0, 170), FVector(66, 50, 150) }, { FVector(52, 0, 220), FVector(-44, 0, 226) } };
+	static const FVector U[3] = { FVector(196, 0, 214), FVector(150, 0, 196), FVector(236, 0, 176) };
+	return IsSub() ? U[Fz()] : B[Fz()][S == 0 ? 0 : 1];
+}
+
+/** Le zampe del Pattinatore battono l'acqua con la corsa; la coda dell'Abissale batte di lato. */
+void AEyeVehicle::AnimateSea(float Dt)
+{
+	if (!IsNaval() || bBig || bWrecked || Fz() != 2) { return; }
+	SeaT += Dt * (1.2f + FMath::Abs(Speed) / 260.f);
+	const float K = FMath::Clamp(FMath::Abs(Speed) / 900.f, 0.f, 1.f);
+	auto Put = [this](int32 i, const FRotator& Add) { if (GunPart(i)) { Robot.Parts[i].C->SetRelativeRotation(FRotator(Robot.Parts[i].Rot.Pitch + Add.Pitch, Robot.Parts[i].Rot.Yaw + Add.Yaw, Robot.Parts[i].Rot.Roll + Add.Roll)); } };
+	if (IsSub()) { Put(1, FRotator(0.f, FMath::Sin(SeaT * 1.6f) * (9.f + 17.f * K), 0.f)); return; }
+	static const int32 Leg[6] = { 2, 3, 4, 5, 6, 7 };
+	for (int32 k = 0; k < 6; ++k)
+	{
+		const bool bLeft = Leg[k] == 3 || Leg[k] == 5 || Leg[k] == 7;
+		const float A = SeaT + (Leg[k] == 2 || Leg[k] == 7 ? 0.f : PI);   // le zampe di mezzo remano, le altre reggono
+		const float R = Leg[k] == 2 || Leg[k] == 7 ? 26.f : 6.f;
+		Put(Leg[k], FRotator(0.f, FMath::Sin(A) * R * K * (bLeft ? -1.f : 1.f), FMath::Max(0.f, FMath::Cos(A)) * -R * 0.35f * K * (bLeft ? -1.f : 1.f)));
+	}
 }
 
 int32 AEyeVehicle::CrewAlive() const
@@ -187,17 +290,29 @@ bool AEyeVehicle::NavalSolid(const FVector& At, FVector* OutHit) const
 	if (!W) { return false; }
 	const FRotator R(0.f, Yaw, 0.f);
 	const bool bSub = IsSub();
+	if (bBig)
+	{
+		const bool bCrab = Fz() == 2;   // il Granchio: le zampe passano dove il corpo no
+		for (int32 x = -5; x <= 5; ++x)
+		for (int32 y = -2; y <= 2; ++y)
+		for (int32 z = 0; z < 3; ++z)
+		{
+			const FVector Q = At + R.RotateVector(FVector(x * 0.2f * HalfLen, y * 0.5f * HalfWid * (FMath::Abs(x) > 3 ? 0.4f : 0.95f), (bCrab ? 0.f : (bGrounded ? -120.f : -170.f)) + z * 150.f));
+			if (W->IsGeneratedAt(Q) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Q))) { if (OutHit) { *OutHit = Q; } return true; }
+		}
+		return false;
+	}
 	for (const float X : { -1.f, -0.6f, -0.2f, 0.2f, 0.6f, 1.f })
 	for (const float Y : { -1.f, 0.f, 1.f })
 	for (int32 k = 0; k < 3; ++k)
 	{
-		const float Z = bSub ? 40.f + k * 115.f : (bGrounded ? 12.f : -22.f) + k * 52.f;   // a galla sente anche i blocchi appena sotto il pelo dell'acqua
+		const float Z = bSub ? 40.f + k * 105.f : (bGrounded ? 12.f : -22.f) + k * 52.f;   // a galla sente anche i blocchi appena sotto il pelo dell'acqua
 		const FVector Q = At + R.RotateVector(FVector(X * HalfLen, Y * HalfWid * (FMath::Abs(X) > 0.9f ? 0.35f : 0.95f), Z));
 		if (W->IsGeneratedAt(Q) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Q))) { if (OutHit) { *OutHit = Q; } return true; }
 	}
 	if (bSub)
 	{
-		const FVector Q = At + FVector(0.f, 0.f, 385.f);   // la torretta
+		const FVector Q = At + FVector(0.f, 0.f, 345.f);   // la cima
 		if (W->IsGeneratedAt(Q) && W->IsSolid(AEyeVoxelWorld::ToVoxel(Q))) { if (OutHit) { *OutHit = Q; } return true; }
 	}
 	return false;
@@ -208,13 +323,13 @@ float AEyeVehicle::NavalRest(const FVector& At) const
 {
 	const FRotator R(0.f, Yaw, 0.f);
 	float G = -1e9f;
-	for (const FVector& Q : { FVector(330.f, 0.f, 0.f), FVector(-330.f, 0.f, 0.f), FVector(0.f, 90.f, 0.f), FVector(0.f, -90.f, 0.f) })
+	for (const FVector& Q : { FVector(bBig ? HalfLen * 0.75f : 330.f, 0.f, 0.f), FVector(bBig ? -HalfLen * 0.75f : -330.f, 0.f, 0.f), FVector(0.f, bBig ? HalfWid * 0.7f : 90.f, 0.f), FVector(0.f, bBig ? -HalfWid * 0.7f : -90.f, 0.f) })
 	{
 		bool bHit = false;
 		const float Z = GroundAt(At + R.RotateVector(Q), At.Z + 40.f, bHit);
 		if (bHit) { G = FMath::Max(G, Z); }
 	}
-	return G + (IsSub() ? -15.f : Keel);
+	return G + (IsSub() ? -15.f : bBig ? -BigLow() : Keel);
 }
 
 void AEyeVehicle::NavalBump(const FVector& At, float Lost)
@@ -260,14 +375,15 @@ void AEyeVehicle::DriveNaval(float Dt)
 	else if (bSub) { if (const AEyeSurvivor* G = GetPassenger(1)) { Aim = AimDir(G); } else { Up = 1.f; } }   // nessuno dentro: torna a galla
 	else if (IsPirate()) { ThinkPirate(Dt, Thr, St, Aim); bBoost = true; }
 
-	const int32 Eng = bSub ? (GunPart(1) ? 2 : 0) : (GunPart(3) ? 1 : 0) + (GunPart(4) ? 1 : 0);
+	const bool bEngA = GunPart(SeaPart(ESeaPart::PushA)), bEngB = GunPart(SeaPart(ESeaPart::PushB));
+	const int32 Eng = (bEngA ? 1 : 0) + (bEngB ? 1 : 0);
 	const float Power = Eng == 2 ? 1.f : (Eng == 1 ? 0.6f : 0.3f);
-	const float Lean = !bSub && Eng == 1 ? (GunPart(3) ? 1.f : -1.f) : 0.f;   // un motore solo tira da un lato
+	const float Lean = !bSub && Eng == 1 ? (bEngA ? 1.f : -1.f) : 0.f;   // un motore solo tira da un lato
 
 	const FVector Was(GVel.X, GVel.Y, 0.f);
 	Steer = FMath::FInterpTo(Steer, St, Dt, 3.5f);
 	const float Move01 = FMath::Clamp(Was.Size() / 900.f, 0.f, 1.f);
-	const float DYaw = (Steer * (bSub ? 22.f + 26.f * Move01 : 14.f + 58.f * Move01) + Lean * 6.f * Move01) * (Speed < -50.f ? -1.f : 1.f) * Dt * (bGrounded ? 0.3f : 1.f);
+	const float DYaw = (Steer * (bBig ? 9.f + 15.f * Move01 : bSub ? 22.f + 26.f * Move01 : 14.f + 58.f * Move01) + Lean * 6.f * Move01) * (Speed < -50.f ? -1.f : 1.f) * Dt * (bGrounded && !(bBig && Fz() == 2) ? 0.3f : 1.f);
 	const float OldYaw = Yaw;
 	Yaw = FRotator::NormalizeAxis(Yaw + DYaw);
 	if (DYaw != 0.f && NavalSolid(Pos)) { Yaw = OldYaw; }
@@ -275,7 +391,7 @@ void AEyeVehicle::DriveNaval(float Dt)
 	// lo scafo taglia l'acqua per il lungo e scivola di lato: girando si derapa
 	const FVector Fwd = FRotator(0.f, Yaw, 0.f).Vector(), Rt(-Fwd.Y, Fwd.X, 0.f);
 	float Along = FVector::DotProduct(Was, Fwd), Side = FVector::DotProduct(Was, Rt);
-	const float Top = (bSub ? SubMax : BoatMax) * Power * (bBoost && Thr > 0.f ? (bSub ? 1.25f : 1.4f) : 1.f) * (IsPirate() && !P ? 0.72f : 1.f) * (bGrounded ? 0.12f : 1.f);
+	const float Top = (bSub ? SubMax : bBig ? MaxSpeed : BoatMax) * Power * (bBoost && Thr > 0.f ? (bSub ? 1.25f : 1.4f) : 1.f) * (IsPirate() && !P ? 0.72f : 1.f) * (bGrounded ? (bBig && Fz() == 2 ? 0.7f : 0.12f) : 1.f);
 	const float Want = Thr > 0.f ? Thr * Top : Thr * Top * 0.4f;
 	Along = FMath::FInterpTo(Along, Want, Dt, bGrounded ? 6.f : (bBrake ? 2.6f : (FMath::Abs(Thr) > 0.f ? 0.85f : 0.45f)));
 	Side = FMath::FInterpTo(Side, 0.f, Dt, bGrounded ? 6.f : 1.7f);
@@ -295,7 +411,7 @@ void AEyeVehicle::DriveNaval(float Dt)
 		NavalBump(Hit, (GVel - Real).Size());
 		Next = Try; GVel = Real;
 	}
-	else if (!bSub && bGrounded && NavalRest(Next) > FMath::Max(NavalRest(Pos) + 5.f, SeaZ() + 40.f)) { Next = Pos; GVel = FVector::ZeroVector; }   // non va in montagna
+	else if (!bSub && bGrounded && NavalRest(Next) > FMath::Max(NavalRest(Pos) + 5.f, SeaZ() + (bBig && Fz() == 2 ? 520.f : 40.f))) { Next = Pos; GVel = FVector::ZeroVector; }   // non va in montagna
 	// altre barche e veicoli
 	FVector HitAt; AActor* Who = nullptr;
 	if (FVector::DistSquared2D(Next, Pos) > 0.01f && ActorBlocks(Next, HitAt, Who))
@@ -311,11 +427,12 @@ void AEyeVehicle::DriveNaval(float Dt)
 		}
 	}
 	// giganti, incrociatori, navi: tre sfere lungo lo scafo
-	for (const float X : { 330.f, 0.f, -330.f })
+	const float Ln3 = bBig ? HalfLen * 0.7f : 330.f, Rd3 = bBig ? HalfWid * 0.8f : 110.f;
+	for (const float X : { Ln3, 0.f, -Ln3 })
 	{
 		const FVector C0 = Next + Fwd * X + FVector(0.f, 0.f, bSub ? 150.f : 70.f);
 		FVector C = C0, N = FVector::ZeroVector;
-		if (EyeSolid::PushOut(this, C, 110.f, this, &N))
+		if (EyeSolid::PushOut(this, C, Rd3, this, &N))
 		{
 			const FVector D = (C - C0).GetClampedToMaxSize(300.f);
 			Next += FVector(D.X, D.Y, bSub ? D.Z : 0.f);
@@ -345,8 +462,9 @@ void AEyeVehicle::DriveNaval(float Dt)
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Sea = (bSub ? FMath::Clamp(1.f - GetDepth() / 300.f, 0.f, 1.f) * 0.5f : 1.f) * (1.f + 1.6f * EyeClimate::Storm(this, PlanetAtWorld(Pos.X))) * (bGrounded ? 0.f : 1.f);
 	const float WantP = bSub ? FMath::Clamp(GVel.Z / 620.f * 14.f, -16.f, 16.f) : FMath::Clamp(Along / BoatMax * 6.5f + (Thr > 0.f ? 2.f : 0.f), -3.f, 9.f) * (bGrounded ? 0.f : 1.f);
-	Pitch = FMath::FInterpTo(Pitch, WantP + Sea * (1.f + K) * 1.5f * FMath::Sin(Now * (1.1f + 1.8f * K) + Pos.X * 0.002f), Dt, 3.f);
-	Roll = FMath::FInterpTo(Roll, Steer * (bSub ? 7.f : 15.f) * K + Lean * 4.f + Sea * 2.2f * FMath::Sin(Now * 0.83f + Pos.Y * 0.002f), Dt, 3.f);
+	const float Rock = bBig ? 0.35f : 1.f;   // i pesanti dondolano poco
+	Pitch = FMath::FInterpTo(Pitch, WantP * Rock + Rock * Sea * (1.f + K) * 1.5f * FMath::Sin(Now * (1.1f + 1.8f * K) + Pos.X * 0.002f), Dt, 3.f);
+	Roll = FMath::FInterpTo(Roll, Steer * (bBig ? -4.f : bSub ? 7.f : 15.f) * K + Lean * 4.f * Rock + Rock * Sea * 2.2f * FMath::Sin(Now * 0.83f + Pos.Y * 0.002f), Dt, 3.f);
 	if (bSub && Robot.Parts.IsValidIndex(1)) { Robot.Parts[1].Phase += Along / 90.f * Dt; }
 	TickCrew();
 	TickLook(Dt);
@@ -508,20 +626,21 @@ void AEyeVehicle::Launch(const FVector& From, const FVector& Vel, bool bCharge, 
 void AEyeVehicle::NavalFire(bool bSecond, const FVector& Dir, AActor* Who)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	if (bBig) { BigFire(bSecond, Dir, Who); return; }
 	if (!W || !Turret || (bSecond ? RocketT : Reload) > 0.f) { return; }
 	AEyeSurvivor* P = Cast<AEyeSurvivor>(Who);
 	const int32 Side = P ? (int32)P->GetFaction() : (int32)MechFaction;
 	UEyeSfx* S = UEyeSfx::Get(this);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	auto Broken = [&](const TCHAR* T) { if (P && P == Driver.Get() && HitTimer <= 0.f) { HitTimer = 1.f; P->ShowMessage(T, 1.5f, true); } };
-	const FTransform X = Body->GetComponentTransform();
 	ShotAt[bSecond ? 1 : 0] = GetWorld()->GetTimeSeconds();
 	if (IsSub())
 	{
-		if (!GunPart(2) && !GunPart(3)) { Broken(TEXT("I TUBI LANCIASILURI SONO SALTATI")); return; }
+		const bool bA = GunPart(SeaPart(ESeaPart::GunA)), bB = GunPart(SeaPart(ESeaPart::GunB));
+		if (!bA && !bB) { Broken(*FString::Printf(TEXT("%s: L'ARMA E' SALTATA"), SeaGunName(false))); return; }
 		RocketSide = !RocketSide;
-		if (!GunPart(RocketSide ? 3 : 2)) { RocketSide = !RocketSide; }
-		const FVector From = X.TransformPosition(FVector(270.f, RocketSide ? 172.f : -172.f, 70.f));
+		if (bA != bB) { RocketSide = bA; }   // A sta a destra
+		const FVector From = SeaMuzzle(RocketSide);
 		AActor* Chase = bSecond ? SeaTarget(From, Dir, Side) : nullptr;
 		if (bSecond && !Chase) { RocketT = 0.6f; ShotAt[1] = -100.f; if (P) { P->ShowMessage(TEXT("NESSUN BERSAGLIO DA INSEGUIRE LAGGIU'"), 1.5f); } return; }
 		if (bSecond) { RocketT = 5.f; ++Net.Shots2; SeenShots2 = Net.Shots2; } else { Reload = 1.1f; ++Net.Shots; SeenShots = Net.Shots; }
@@ -532,15 +651,14 @@ void AEyeVehicle::NavalFire(bool bSecond, const FVector& Dir, AActor* Who)
 	}
 	if (bSecond)
 	{
-		if (!GunPart(2)) { Broken(TEXT("LE BOMBE SONO SALTATE")); return; }
 		RocketT = 1.5f; ++Net.Shots2; SeenShots2 = Net.Shots2;
 		DropCharge(true, Who);
 		return;
 	}
-	if (!GunPart(1)) { Broken(TEXT("LA MITRAGLIERA E' SALTATA")); return; }
+	if (!GunPart(SeaPart(ESeaPart::GunA)) && !GunPart(SeaPart(ESeaPart::GunB))) { Broken(*FString::Printf(TEXT("%s: L'ARMA E' SALTATA"), SeaGunName(false))); return; }
 	Reload = IsPirate() && !P ? 0.16f : 0.1f;
 	GunBarrel = !GunBarrel;
-	const FVector From = Turret->GetComponentTransform().TransformPosition(FVector(194.f, GunBarrel ? 13.f : -13.f, 40.f));
+	const FVector From = SeaMuzzle(GunBarrel);
 	const FVector D = FMath::VRandCone(Dir, FMath::DegreesToRadians(P ? 0.5f : 2.4f));
 	float Len = GunshipRay(From, D, 40000.f, Side);
 	// l'acqua ferma le pallottole
@@ -659,10 +777,11 @@ void AEyeVehicle::FollowShots()
 	{
 		SeenShots = Net.Shots;
 		ShotAt[0] = GetWorld()->GetTimeSeconds();
-		if (IsSub()) { RocketSide = !RocketSide; Launch(Body->GetComponentTransform().TransformPosition(FVector(270.f, RocketSide ? 172.f : -172.f, 70.f)), Dir * 3900.f, false, false, nullptr, nullptr); }
+		if (IsSub()) { RocketSide = !RocketSide; Launch(SeaMuzzle(RocketSide), Dir * 3900.f, false, false, nullptr, nullptr); }
 		else
 		{
-			const FVector M = Turret->GetComponentTransform().TransformPosition(FVector(194.f, 0.f, 40.f));
+			GunBarrel = !GunBarrel;
+			const FVector M = SeaMuzzle(GunBarrel);
 			NavalGunFx(M, M + Dir * GunshipRay(M, Dir, 15000.f, (int32)MechFaction), false);
 		}
 	}
@@ -670,7 +789,7 @@ void AEyeVehicle::FollowShots()
 	{
 		SeenShots2 = Net.Shots2;
 		ShotAt[1] = GetWorld()->GetTimeSeconds();
-		if (IsSub()) { const FVector From = Body->GetComponentTransform().TransformPosition(FVector(270.f, 172.f, 70.f)); Launch(From, Dir * 2600.f, false, false, nullptr, SeaTarget(From, Dir, (int32)MechFaction)); }
+		if (IsSub()) { const FVector From = SeaMuzzle(true); Launch(From, Dir * 2600.f, false, false, nullptr, SeaTarget(From, Dir, (int32)MechFaction)); }
 		else { DropCharge(false, nullptr); }
 	}
 }
@@ -761,7 +880,7 @@ void AEyeVehicle::ThinkPirate(float Dt, float& Thr, float& St, FVector& Aim)
 	if (bDeep)
 	{
 		// sopra il sottomarino: giu' le bombe
-		if (bHelm && D < 1500.f && RocketT <= 0.f && GunPart(2)) { NavalFire(true, FVector::ForwardVector, this); RocketT = 6.f; }
+		if (bHelm && D < 1500.f && RocketT <= 0.f) { NavalFire(true, FVector::ForwardVector, this); RocketT = 6.f; }
 		return;
 	}
 	const FVector To = (On ? On->Pos + FVector(0.f, 0.f, On->IsSub() ? 250.f : 90.f) : S->GetActorLocation() + FVector(0.f, 0.f, 90.f)) - GetMuzzle();

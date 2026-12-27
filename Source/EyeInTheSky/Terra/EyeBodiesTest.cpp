@@ -203,7 +203,7 @@ void EyeBuchiTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		FVector Car = P + F * 1300.f + R * 500.f;
 		AEyeVehicle::FindGunshipSpot(Me, Car, Car);
 		Car.Z = VW->GroundZ(Car);
-		V = AEyeVehicle::Spawn(W, FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiAuto")) ? EEyeVehicleKind::Sedan : EEyeVehicleKind::Tank, Car, (F * -1.f).Rotation().Yaw + 50.f);
+		V = AEyeVehicle::Spawn(W, FParse::Param(FCommandLine::Get(), TEXT("EyeBuchiAuto")) ? EEyeVehicleKind::Jeep : EEyeVehicleKind::Tank, Car, (F * -1.f).Rotation().Yaw + 50.f);
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
 		if (Cam.IsValid()) { Cam->GetCameraComponent()->SetConstraintAspectRatio(false); Cam->GetCameraComponent()->SetFieldOfView(55.f); }

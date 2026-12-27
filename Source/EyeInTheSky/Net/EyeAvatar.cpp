@@ -163,7 +163,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 {
 	Style = FEyeStyle::Unpack(InStyle);
 	Outfit = InOutfit;
-	Visor = InFaction == 0 ? InVisor & 15 : 0;   // (Claude di Simo) il casco da pilota e' roba da umani: ne' angeli ne' insetti
+	Visor = 0;   // (Claude di Simo) il casco da pilota copriva le teste nuove: non c'e' piu'
 	Mark = (InVisor >> 4) & 15;   // (Claude di Simo) il segno della fazione (EyeMarks::Pack)
 	Owner = InOwner;
 	if (!Owner || !Parent || Root)

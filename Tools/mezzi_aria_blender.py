@@ -46,6 +46,7 @@ def trita_corpo():
     for a, b in ((V(-120, 14, 158), V(-330, 6, 190)), (V(-120, -14, 158), V(-330, -6, 190)), (V(-120, 0, 126), V(-330, 0, 172))): tube(p, FERRO, [a, b], 6, 4, 10)
     for k in range(5): u0, u1 = k / 5, (k + 1) / 5; g = lambda y, z, u: V(-120 - 210 * u, y * (1 - 0.57 * u), 126 + 46 * u + z * (1 - 0.44 * u)); tube(p, FERRO_S, [g(14, 32, u0), g(0, 0, u1)], 2.6, 2.6, 6); tube(p, FERRO_S, [g(-14, 32, u0), g(0, 0, u1)], 2.6, 2.6, 6); tube(p, FERRO_S, [g(14, 32, u1), g(-14, 32, u1)], 2.4, 2.4, 6)
     lamiera(p, (-338, 0, 226), (64, 5, 96), R=rot(-16, 0, 0), mat=ROSSO, taper=0.7); [lamiera(p, (-318, s * 46, 186), (46, 84, 5), R=rot(0, s * 12, 0), mat=ROSSO_S) for s in SY]
+    for s in SY: ferraglia(p, -70, 70, s * 57, 112, 146, 6, 70 + s, k=0.42)
     catena(p, (30, 58, 146), (-90, 48, 150), 12, 5, 12); box(p, CUOIO, (-94, 0, 186), (30, 54, 20), bev=0.35); cyl(p, FERRO, (110, 0, 74), (110, 0, 94), 22, 18, 18, 0.15); return p
 
 
@@ -129,23 +130,24 @@ def libe_corpo():
     for x in (22, -36): ring_tube(p, OSSO, [V(x + 25 * C(a), 21 * SN(a), 176 + 3 * C(2 * a)) for a in np.arange(26) / 26 * PI2], 4, 8); ball(p, CARNE_V, (x, 0, 172), (24, 20, 8)); [tube(p, OSSO, [V(x + 22, s * 14, 174), V(x + 32, s * 16, 192), V(x + 24, s * 12, 206)], 3.6, 1.2, 8, 12) for s in SY]      # le due selle vive
     for s in SY:
         for k in range(4): cyl(p, OSSO, (46 - k * 24, s * 42, 148), (34 - k * 24, s * 64, 164), 5, 0.6, 7, 0.02)
-        for x in (20, -28): ball(p, TEND, (x, s * 36, 160), (15, 13, 12))
-    return p
+        for x in (20, -28): ball(p, TEND, (x, s * 36, 160), (15, 13, 12)); [tube(p, CARNE_V, [V(x + 6 * C(a), s * (34 + 8 * SN(a)), 158 + 9 * SN(a)), V(x + 14 * C(a), s * (44 + 8 * SN(a)), 160 + 12 * SN(a))], 2.6, 1.6, 6) for a in np.arange(6) / 6 * PI2]
+        grid_plate(p, LACCA, lambda u, v: (lambda a: (V(58 - 104 * u, s * SN(a) * (52 - 6 * u), 128 + C(a) * (55 - 6 * u)), V(0, s * SN(a), C(a))))(math.radians(52 + 50 * v + 8 * SN(u * PI))), 20, 10, 5, trim=OSSO, trim_r=1.5)
+    setole(p, (0, 0, 128), (75, 50, 52), 260, 3, 11, -0.5); setole(p, (62, 0, 128), (31, 27, 27), 90, 4, 9, -0.6); return p
 
 
 def libe_testa():
     """Due occhi enormi, mandibole a tenaglia, la gola che sputa. Origine sul collo; bocca a x ~70."""
-    p = Pezzo(); ball(p, LACCA_C, (26, 0, 0), (26, 24, 24)); occ = Mat((0.05, 0.16, 0.03), 0.08, 0.2, edge=(0.25, 0.7, 0.10), glow=0.10, var=0.6)
+    p = Pezzo(); ball(p, LACCA_C, (26, 0, 0), (26, 24, 24)); occ = Mat((0.035, 0.075, 0.030), 0.10, 0.25, edge=(0.14, 0.30, 0.08), glow=0.02, var=0.9)
     for s in SY:
-        ball(p, occ, (28, s * 25, 13), (29, 26, 28), R=rot(0, s * 16, 0), seg=30, ring=20); ring_tube(p, OSSO, [V(28, s * 25, 13) + rot(0, s * 16, 0) @ V(27 * C(a), -s * 9, 26 * SN(a)) for a in np.arange(30) / 30 * PI2], 1.6, 6)
+        occhio(p, (28, s * 25, 13), (29, 26, 28), rot(0, s * 16, 0), occ); ring_tube(p, OSSO, [V(28, s * 25, 13) + rot(0, s * 16, 0) @ V(27 * C(a), -s * 9, 26 * SN(a)) for a in np.arange(30) / 30 * PI2], 1.6, 6)
         tube(p, OSSO, [V(44, s * 12, -16), V(64, s * 24, -22), V(80, s * 18, -26), V(88, s * 5, -28)], 6.4, 0.6, 10, 20); [cyl(p, OSSO, (62 + k * 9, s * (21 - k * 2), -23), (64 + k * 9, s * (11 - k * 2), -24), 2.4, 0.3, 6, 0.02) for k in range(3)]
         tube(p, LACCA_C, [V(42, s * 7, 30), V(62, s * 12, 46), V(78, s * 14, 48)], 2.0, 0.6, 7, 12)
-    ball(p, CARNE_V, (46, 0, -16), (17, 12, 11)); ball(p, ACIDO, (60, 0, -17), (6, 6, 5)); [ball(p, BUIO, (50, dy, 24 - abs(dy) * 0.3), 3.6, seg=12, ring=8) for dy in (-7, 0, 7)]; return p
+    ball(p, CARNE_V, (46, 0, -16), (17, 12, 11)); ball(p, ACIDO, (60, 0, -17), (6, 6, 5)); [ball(p, BUIO, (50, dy, 24 - abs(dy) * 0.3), 3.6, seg=12, ring=8) for dy in (-7, 0, 7)]; setole(p, (26, 0, 0), (27, 25, 25), 90, 5, 8, -0.9); return p
 
 
 def velo(p, L, w, seme, cx=0.0):
     """Un'ala di velo con le nervature, aperta verso +Y. Origine all'attacco."""
-    vel = Mat((0.36, 0.46, 0.30), 0.08, 0.0, glow=0.05, edge=(0.62, 0.72, 0.42), var=0.5); f = lambda u, v: V(cx * u * L + (v - 0.42) * w * (0.25 + 0.80 * SN(min(1, u * 0.93 + 0.07) * PI) ** 0.6), 4 + L * u, 3 * SN(u * 7 + v * 4) + 6 * u * u); grid_plate(p, vel, lambda u, v: (f(u, v), V(0, 0, 1)), 40, 12, 0.8, trim=LACCA_C, trim_r=2.2); rs = np.random.RandomState(seme)
+    vel = Mat((0.24, 0.285, 0.165), 0.10, 0.0, glow=0.03, edge=(0.46, 0.50, 0.28), var=0.9); f = lambda u, v: V(cx * u * L + (v - 0.42) * w * (0.25 + 0.80 * SN(min(1, u * 0.93 + 0.07) * PI) ** 0.6), 4 + L * u, 3 * SN(u * 7 + v * 4) + 6 * u * u); grid_plate(p, vel, lambda u, v: (f(u, v), V(0, 0, 1)), 40, 12, 0.8, trim=LACCA_C, trim_r=2.2); rs = np.random.RandomState(seme)
     for v in (0.14, 0.3, 0.46, 0.64, 0.82): tube(p, LACCA_C, [f(u, v) + V(0, 0, 0.6) for u in np.linspace(0.0, 0.96, 22)], 2.4 if v < 0.2 else 1.5, 0.5, 6)
     for i in range(26): u = 0.08 + 0.86 * i / 26; v = rs.uniform(0.1, 0.62); tube(p, LACCA_C, [f(u, v) + V(0, 0, 0.6), f(min(0.97, u + 0.02), v + 0.17) + V(0, 0, 0.6)], 0.8, 0.8, 5)
     ball(p, ACIDO, f(0.90, 0.22) + V(0, 0, 1), (w * 0.09, L * 0.028, 1.8), seg=14, ring=8)
@@ -179,6 +181,11 @@ def fond_scafo():
         for k in range(7): x = -900 + k * 290; tube(p, FERRO_S, [V(x, s * 350, 110), V(x, s * 230, 210), V(x, 0, 250)], 13, 13, 8)
     lamiera(p, (-60, 0, 575), (2080, 840, 30), mat=FERRO); lamiera(p, (-60, 0, 262), (2060, 800, 18), mat=FERRO_S)
     for k in range(9): x = X0 + 110 + k * 250; box(p, FERRO_S, (x, 0, 594), (22, 850, 16), bev=0.1)
+    for s in SY: ferraglia(p, -1000, 760, s * 458, 330, 520, 26, 40 + s, k=1.5); ferraglia(p, -1000, 760, s * 482, 150, 250, 16, 50 + s, k=1.3)
+    for s in SY: ferraglia(p, -1000, 380, 592, s * 300 - 90, s * 300 + 90, 16, 60 + s, "z", 1.5)
+    for k in range(11):      # la ringhiera del ponte
+        for s in SY: x = -1080 + k * 200; cyl(p, FERRO_S, (x, s * 405, 590), (x, s * 405, 668), 5, 5, 8)
+    for s in SY: [tube(p, FERRO, [V(-1080, s * 405, z), V(920, s * 405, z)], 4.5, 4.5, 8) for z in (634, 668)]
     # la bocca: un forno rotondo coi denti
     cyl(p, FERRO, (900, 0, 380), (1090, 0, 370), 300, 262, 40, 0.10); cyl(p, FERRO_S, (1080, 0, 370), (1112, 0, 369), 280, 268, 40, 0.15); cyl(p, BUIO, (1085, 0, 370), (1114, 0, 370), 226, 222, 36, 0.05); cyl(p, BRACE, (1090, 0, 370), (1117, 0, 370), 196, 186, 34, 0.05)
     for i in range(16): a = i / 16 * PI2 + 0.1; q = V(0, C(a), SN(a)); cyl(p, ACCIAIO, V(1106, 0, 370) + q * 232, V(1150, 0, 370) + q * 128, 30, 3, 8, 0.03)
@@ -272,6 +279,7 @@ def reg_torace():
     p = Pezzo(); Z = 420; ball(p, LACCA, (180, 0, Z), (330, 230, 210), exp=2.3, seg=40, ring=26, disp=lambda d: 1 + 0.03 * SN(d[0] * 20) + 0.03 * rum(*(d * 30), 0.1)); ball(p, TEND, (460, 0, Z - 10), (130, 110, 110)); ball(p, CARNE_V, (150, 0, Z - 130), (260, 150, 110)); ball(p, TEND, (-140, 0, Z), (110, 90, 90))
     for k in range(6): x = 400 - k * 92; w = math.sqrt(max(0.05, 1 - ((x - 180) / 345) ** 2)); tube(p, LACCA_C, [V(x, SN(a) * 236 * w, Z + C(a) * 216 * w) for a in np.linspace(-2.0, 2.0, 30)], 22, 22, 9); [cyl(p, OSSO, (x, s * 120 * w, Z + 185 * w), (x - 50, s * 170 * w, Z + 270 * w + 30), 19, 2, 9, 0.02) for s in SY]; [ball(p, ACIDO, (x - 40, s * 224 * w, Z - 20), (22, 10, 16), seg=16, ring=10) for s in SY]
     grid_plate(p, LACCA, lambda u, v: (lambda a: (V(520 - 240 * u, SN(a) * (170 + 80 * SN(u * 2)), Z + 40 + C(a) * (170 + 50 * SN(u * 2))), V(0.2, SN(a), C(a))))(math.radians(-80 + 160 * v)), 22, 34, 16, trim=OSSO, trim_r=9)
+    setole(p, (180, 0, Z), (334, 234, 214), 420, 6, 48, -0.45, r=2.6); setole(p, (460, 0, Z - 10), (133, 113, 113), 120, 7, 40, -0.6, r=2.2)
     # il nido sul dorso: dove stanno chi guida e la squadra
     ring_tube(p, OSSO, [V(120 + 150 * C(a), 96 * SN(a), Z + 214 + 14 * C(2 * a)) for a in np.arange(44) / 44 * PI2], 18, 10); ball(p, CARNE_V, (120, 0, Z + 192), (146, 92, 26)); [tube(p, TEND, [V(120 + 150 * C(a), 96 * SN(a), Z + 214), V(120 + 118 * C(a), 74 * SN(a), Z + 236), V(120 + 80 * C(a), 50 * SN(a), Z + 208)], 8, 3, 7, 12) for a in np.arange(12) / 12 * PI2]
     for s in SY:
@@ -286,9 +294,10 @@ def reg_testa():
     p = Pezzo(); ball(p, LACCA, (110, 0, 0), (130, 96, 90), exp=2.3, seg=34, ring=22); shell(p, LACCA_C, (112, 0, 4), (142, 106, 100), (-75, 75), (8, 78), 10, trim=OSSO, trim_r=5, nu=26, nv=16)
     for i in range(9): a = (i - 4) * 0.36; q = V(20, SN(a) * 92, 70 + C(a) * 26); tube(p, OSSO, [q, q + V(-26, SN(a) * 46, 80), q + V(-60, SN(a) * 60, 150 + 70 * C(a))], 17, 1.5, 10, 20)      # la corona
     for s in SY:
-        for x, y, z, r in ((180, 62, 30, 26), (152, 82, 10, 21), (200, 44, 6, 17), (172, 70, -14, 15), (214, 30, 34, 13)): ball(p, BUIO, (x, s * y, z), r, seg=20, ring=14); ball(p, ACIDO, (x + r * 0.55, s * (y + r * 0.42), z + r * 0.5), r * 0.32, seg=10, ring=7)
+        for x, y, z, r in ((180, 62, 30, 26), (152, 82, 10, 21), (200, 44, 6, 17), (172, 70, -14, 15), (214, 30, 34, 13)): occhio(p, (x, s * y, z), (r, r, r), None, Mat((0.030, 0.040, 0.022), 0.08, 0.2, var=0.8), 0.24); ball(p, ACIDO, (x + r * 0.55, s * (y + r * 0.42), z + r * 0.5), r * 0.32, seg=10, ring=7)
         tube(p, OSSO, [V(180, s * 50, -46), V(250, s * 100, -64), V(320, s * 84, -80), V(352, s * 24, -90)], 26, 2, 12, 28); [cyl(p, OSSO, (262 + k * 26, s * (94 - k * 6), -68 - k * 4), (268 + k * 24, s * (58 - k * 8), -70 - k * 4), 9, 1, 7, 0.02) for k in range(3)]
         tube(p, LACCA_C, [V(190, s * 34, 74), V(300, s * 80, 170), V(430, s * 130, 180), V(520, s * 150, 130)], 9, 2, 8, 30)
+    setole(p, (110, 0, 0), (133, 99, 93), 160, 8, 34, -0.7, r=2.0)
     ball(p, CARNE_V, (206, 0, -44), (56, 42, 34)); ball(p, ACIDO, (246, 0, -48), (22, 24, 16)); [tube(p, CARNE_V, [V(230, y, -66), V(262, y * 1.4, -100), V(256, y * 1.6, -136)], 9, 2, 8, 14) for y in (-26, -9, 9, 26)]; return p
 
 
@@ -317,10 +326,10 @@ def reg_zampa():
 
 
 PEZZI = {
-    "tritacarne": {"MZ_R3_Corpo": (trita_corpo, 17000), "MZ_R3_Rotore": (trita_rotore, 6000), "MZ_R3_Sega": (trita_sega, 4000), "MZ_R3_Elica": (trita_elica, 1200), "MZ_R3_Cannone": (trita_cannone, 4000)},
+    "tritacarne": {"MZ_R3_Corpo": (trita_corpo, 21000), "MZ_R3_Rotore": (trita_rotore, 6000), "MZ_R3_Sega": (trita_sega, 4000), "MZ_R3_Elica": (trita_elica, 1200), "MZ_R3_Cannone": (trita_cannone, 4000)},
     "trono": {"MZ_O3_Corpo": (trono_corpo, 18000), "MZ_O3_Ala": (trono_ala, 8000), "MZ_O3_AlaBassa": (trono_ala_bassa, 6000), "MZ_O3_Aureola": (trono_aureola, 4500), "MZ_O3_Lancia": (trono_lancia, 2200)},
-    "libellula": {"MZ_V3_Corpo": (libe_corpo, 14000), "MZ_V3_Testa": (libe_testa, 7000), "MZ_V3_Ala": (libe_ala, 3500), "MZ_V3_AlaDietro": (libe_ala_dietro, 3500), "MZ_V3_Coda": (libe_coda, 2500), "MZ_V3_Zampa": (libe_zampa, 1500)},
-    "fonderia": {"MZ_R4_Scafo": (fond_scafo, 42000), "MZ_R4_Rotore": (fond_rotore, 6000), "MZ_R4_Braccio": (fond_braccio, 3000), "MZ_R4_Torre": (fond_torre, 5000), "MZ_R4_Rampa": (fond_rampa, 2500)},
+    "libellula": {"MZ_V3_Corpo": (libe_corpo, 20000), "MZ_V3_Testa": (libe_testa, 14000), "MZ_V3_Ala": (libe_ala, 3500), "MZ_V3_AlaDietro": (libe_ala_dietro, 3500), "MZ_V3_Coda": (libe_coda, 2500), "MZ_V3_Zampa": (libe_zampa, 1500)},
+    "fonderia": {"MZ_R4_Scafo": (fond_scafo, 56000), "MZ_R4_Rotore": (fond_rotore, 6000), "MZ_R4_Braccio": (fond_braccio, 3000), "MZ_R4_Torre": (fond_torre, 5000), "MZ_R4_Rampa": (fond_rampa, 2500)},
     "basilica": {"MZ_O4_Navata": (basi_navata, 48000), "MZ_O4_Campanile": (basi_campanile, 9000), "MZ_O4_Ala": (basi_ala, 9000), "MZ_O4_Rosone": (basi_rosone, 7000), "MZ_O4_Anello": (basi_anello, 5000), "MZ_O4_Faro": (basi_faro, 2500)},
     "regina": {"MZ_V4_Torace": (reg_torace, 26000), "MZ_V4_Testa": (reg_testa, 14000), "MZ_V4_Addome": (reg_addome, 22000), "MZ_V4_Ala": (reg_ala, 3500), "MZ_V4_AlaDietro": (reg_ala_dietro, 3500), "MZ_V4_Zampa": (reg_zampa, 4000)},
 }

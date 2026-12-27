@@ -63,6 +63,38 @@ def molla(p, a, b, r, giri=6):
     cyl(p, CROMO, a, b, r * 0.4, r * 0.4, 10)
 
 
+PI2 = 2 * PI
+
+
+def setole(p, c, rag, n, seme, l=9.0, su=-0.2, mat=OSSO, r=0.7):
+    """Peli rigidi su un corpo tondo (c centro, rag raggi): sottili, piegati all'indietro."""
+    rs = np.random.RandomState(seme); c, rag = V(*c), V(*rag)
+    for i in range(n):
+        d = rs.normal(size=3); d /= np.linalg.norm(d)
+        if d[2] < su: continue
+        q = c + d * rag * 0.98; nn = unit(d / rag); e = q + nn * l * rs.uniform(0.6, 1.2) + V(-l * 0.55, 0, 0); tube(p, mat, [q, (q + e) / 2 + nn * l * 0.12, e], r, r * 0.12, 5, 5)
+
+
+def occhio(p, c, rag, R, mat, passo=0.17):
+    """Un occhio composto: centinaia di faccette bombate."""
+    n = lambda d: 1 + 0.030 * abs(SN(d[2] / passo * PI)) * abs(SN((math.atan2(d[1], d[0]) * max(0.15, math.sqrt(max(0, 1 - d[2] * d[2]))) / passo) * PI)); ball(p, mat, c, rag, R=R, seg=54, ring=38, disp=n)
+
+
+def ferraglia(p, x0, x1, y, z0, z1, n, seme, asse="y", k=1.0):
+    """Le cose avvitate su una lamiera grande: scatole, valvole, tubi, griglie, oblo'. y: il piano (o z se asse = "z": allora z0..z1 e' la Y)."""
+    rs = np.random.RandomState(seme); s = 1 if y > 0 else -1
+    P = (lambda a, b, o: V(a, y + s * o, b)) if asse == "y" else (lambda a, b, o: V(a, b, y + o)); N = V(0, s, 0) if asse == "y" else V(0, 0, 1)
+    dim = (lambda a, b, o: (a, o, b)) if asse == "y" else (lambda a, b, o: (a, b, o))
+    for i in range(n):
+        a, b = rs.uniform(x0, x1), rs.uniform(z0, z1); g = rs.uniform(0.6, 1.3) * k; t = rs.randint(6)
+        if t == 0: lamiera(p, P(a, b, 6 * g), dim(46 * g, 34 * g, 14 * g), mat=(FERRO, ROSSO_S, FERRO_S)[rs.randint(3)], bev=0.12); [box(p, FERRO_S, P(a + (j - 1) * 10 * g, b, 14 * g), dim(4 * g, 24 * g, 4 * g), bev=0.2) for j in range(3)]
+        elif t == 1: cyl(p, FERRO_S, P(a, b, 0), P(a, b, 16 * g), 4 * g, 4 * g, 10); q = P(a, b, 16 * g); u = V(1, 0, 0); w = np.cross(N, u); ring_tube(p, OTTONE, [q + (u * C(j / 18 * PI2) + w * SN(j / 18 * PI2)) * 13 * g for j in range(18)], 2 * g, 6); [tube(p, OTTONE, [q - (u * C(j) + w * SN(j)) * 13 * g, q + (u * C(j) + w * SN(j)) * 13 * g], 1.4 * g, 1.4 * g, 5) for j in (0.4, 1.97)]
+        elif t == 2: L = rs.uniform(70, 170) * k; o = 9 * g; tube(p, (FERRO, OTTONE, FERRO_S)[rs.randint(3)], [P(a, b, 0), P(a, b, o), P(a + L, b, o), P(a + L, b - 26 * g, o), P(a + L, b - 26 * g, 0)], 4.4 * g, 4.4 * g, 9, 34); [cyl(p, FERRO, P(a + L * u, b, o) - V(3 * g, 0, 0), P(a + L * u, b, o) + V(3 * g, 0, 0), 6.6 * g, 6.6 * g, 10, 0.2) for u in (0.2, 0.75)]
+        elif t == 3: cyl(p, FERRO, P(a, b, 0), P(a, b, 7 * g), 19 * g, 17 * g, 22, 0.2); cyl(p, BRACE if rs.rand() < 0.5 else BUIO, P(a, b, 4 * g), P(a, b, 7.6 * g), 12 * g, 12 * g, 18); [cyl(p, CROMO, P(a + C(j / 8 * PI2) * 15 * g, b + SN(j / 8 * PI2) * 15 * g, 6 * g), P(a + C(j / 8 * PI2) * 15 * g, b + SN(j / 8 * PI2) * 15 * g, 9 * g), 1.8 * g, 1.6 * g, 6) for j in range(8)]
+        elif t == 4: box(p, FERRO_S, P(a, b, 3 * g), dim(52 * g, 30 * g, 6 * g), bev=0.15); [box(p, FERRO, P(a, b + (j - 2) * 5.6 * g, 7 * g), dim(48 * g, 2.6 * g, 5 * g), bev=0.2) for j in range(5)]
+        else: lamiera(p, P(a, b, 2.5 * g), dim(84 * g, 52 * g, 5 * g), mat=(ROSSO, ROSSO_S, FERRO)[rs.randint(3)], bev=0.1)
+
+
 # ================================================================ SEGUACI: LA MOLA
 RM = 118.0      # la ruota: raggio fuori
 
@@ -192,6 +224,8 @@ def treno_motrice():
     cyl(p, FERRO, (196, 0, 128), (232, 0, 128), 84, 66, 32, 0.08); cyl(p, ACCIAIO, (230, 0, 128), (246, 0, 128), 46, 42, 24, 0.1); bulloni(p, (233, -44, 154), (233, 44, 154), 6, 4, (1, 0, 0))
     ball(p, CARNE_V, (60, 0, 224), (44, 32, 20), disp=lambda d: 1 + 0.10 * rum(*(d * 40), 0.08)); ball(p, OSSO, (84, 0, 232), (19, 19, 17)); ball(p, BRACE, (99, 0, 235), (6.5, 9, 9)); ball(p, BUIO, (104.4, 0, 235.6), (2, 3, 6))
     for i in range(7): a = (i - 3) * 0.42; tube(p, CARNE_V, [V(60 + 20 * C(a), 26 * SN(a), 226), V(30 - 10 * abs(a), 56 * SN(a), 214), V(-6, 74 * SN(a), 196 - 14 * abs(a))], 4.0, 1.2, 7, 18)
+    for s in SY: ferraglia(p, -200, 100, s * 158, 74, 112, 9, 20 + s, k=0.55)
+    ferraglia(p, -190, -60, 258, -70, 70, 7, 24, 'z', 0.6)
     box(p, FERRO, (-236, 0, 78), (22, 50, 26), bev=0.2); cyl(p, ACCIAIO, (-252, 0, 60), (-252, 0, 98), 10, 10, 14, 0.2)
     return p
 
@@ -220,6 +254,8 @@ def treno_vagone():
             x = -106 + k * 106; lamiera(p, (x, s * 96, 148), (100, 8, 88), R=rot(0, 0, s * 7), mat=ROSSO if (k + (s > 0)) % 2 else ROSSO_S); box(p, BUIO, (x, s * 99, 160), (46, 10, 11), bev=0.1); lamiera(p, (x, s * 104, 173), (54, 4, 13), R=rot(0, 0, s * 28), mat=FERRO)
         box(p, CUOIO, (0, s * 66, 106), (270, 34, 9), bev=0.3)
         for k in range(4): lamiera(p, (-120 + k * 80, s * 141, 72), (72, 5, 44), mat=ROSSO if k % 2 else ROSSO_S)
+    for s in SY: ferraglia(p, -130, 90, s * 143, 58, 88, 7, 30 + s, k=0.5)
+    ferraglia(p, -140, 60, 200, -70, 70, 8, 34, 'z', 0.55)
     box(p, FERRO_S, (0, 0, 80), (330, 180, 26), bev=0.1); lamiera(p, (0, 0, 196), (322, 170, 9), mat=FERRO)
     for x in (-160, 160): lamiera(p, (x, 0, 146), (8, 168, 92), mat=ROSSO_S); cyl(p, FERRO, (x - 10, 0, 90), (x + 10, 0, 90), 20, 20, 16, 0.2)
     for x in (-100, 100): cyl(p, FERRO_S, (x, -84, 202), (x, 84, 202), 4, 4, 8)
@@ -242,7 +278,7 @@ def treno_torre():
 # ================================================================ FEDELI: LA LAPIDE
 def pietra(p, c, size, seme, mat=MARMO, rotto=0.0, R=None, fitta=14):
     """Un blocco di marmo scolpito a mano: spigoli mangiati, facce appena mosse; rotto: l'angolo davanti a destra manca."""
-    q = Pezzo(); ball(q, mat, (0, 0, 0), V(*size) * 0.5, seg=fitta * 4, ring=fitta * 2, exp=9.0)
+    q = Pezzo(); ball(q, mat, (0, 0, 0), V(*size) * 0.5, seg=fitta * 4, ring=fitta * 2, exp=18.0)
     P = q.v[0]; h = V(*size) * 0.5; m = max(h)
     for i in range(len(P)):
         w = P[i]; k = rum(*(w + seme * 71), 3.4 / m); P[i] = w * (1 + 0.020 * k)
@@ -400,6 +436,7 @@ def blatta_corpo():
     for x in (28, -62):
         ring_tube(p, OSSO, [V(x + 34 * C(a), 25 * SN(a), 66 + 3 * SN(3 * a)) for a in np.arange(30) / 30 * 2 * PI], 4.2, 8); ball(p, CARNE_V, (x, 0, 58), (32, 23, 9))
         for i in range(8): a = i / 8 * 2 * PI + 0.2; tube(p, TEND, [V(x + 33 * C(a), 24 * SN(a), 66), V(x + 24 * C(a), 17 * SN(a), 72), V(x + 15 * C(a), 10 * SN(a), 66)], 2.0, 0.7, 6, 10)
+    setole(p, (0, 0, 44), (184, 82, 18), 170, 11, 9, -0.6)
     for s in SY: tube(p, LACCA, [V(-190, s * 14, 44), V(-222, s * 26, 52), V(-250, s * 34, 70)], 5.0, 0.9, 8, 14)
     return p
 
@@ -424,6 +461,7 @@ def blatta_testa():
         for k in range(4): cyl(p, OSSO, (62 + k * 8, s * (27 - k * 4), -16), (66 + k * 8, s * (17 - k * 4), -17), 2.6, 0.4, 6, 0.02)
         ball(p, ACIDO, (20, s * 31, -12), (13, 9, 10), seg=18, ring=12); tube(p, TEND, [V(26, s * 32, -14), V(40, s * 26, -18), V(54, s * 9, -14)], 3.6, 2.4, 8, 16)
         for k in range(2): tube(p, TEND, [V(46, s * (8 + k * 6), -16), V(58, s * (10 + k * 8), -26), V(66, s * (8 + k * 6), -34)], 2.2, 0.8, 6, 12)
+    setole(p, (22, 0, 0), (32, 34, 19), 80, 12, 7, -0.4, r=0.55)
     cyl(p, TEND, (46, 0, -10), (64, 0, -11), 7, 5, 12, 0.2); cyl(p, ACIDO, (63.6, 0, -11), (65, 0, -11), 3.8, 3.6, 10); return p
 
 
@@ -454,6 +492,7 @@ def mille_anello():
         ball(p, ACIDO, (10, s * 74, -18), (11, 6, 7), seg=14, ring=9); ring_tube(p, OSSO, [V(10 + 14 * C(a), s * 76, -18 + 10 * SN(a)) for a in np.arange(20) / 20 * 2 * PI], 2.4, 7)
         for k in range(3): ball(p, LARVA, (-30 + k * 26, s * 34, -46), (15, 18, 14), seg=16, ring=10)
     ball(p, CARNE_V, (-4, 0, 66), (33, 24, 9)); ring_tube(p, OSSO, [V(-4 + 35 * C(a), 26 * SN(a), 69 + 3 * C(2 * a)) for a in np.arange(28) / 28 * 2 * PI], 3.8, 8)     # la sella
+    setole(p, (0, 0, -4), (76, 88, 72), 110, 13, 13, -0.75, r=0.9)
     for s in SY: tube(p, OSSO, [V(26, s * 15, 66), V(36, s * 17, 84), V(28, s * 13, 100)], 3.8, 1.4, 8, 12)                                                     # i manici
     return p
 
@@ -472,10 +511,11 @@ def mille_testa():
     p = Pezzo(); ball(p, LACCA_C, (40, 0, -8), (62, 66, 44), exp=2.5)
     grid_plate(p, LACCA, lambda u, v: (lambda a: (V(-22 + 116 * u, SN(a) * (76 - 34 * u ** 2.2), C(a) * (54 - 26 * u ** 2) + 2), unit(V(0.3 * u, SN(a), C(a)))))(math.radians(-96 + 192 * v)), 26, 34, 6.0, trim=OSSO, trim_r=3.2)
     for s in SY:
-        for k, (x, y, z, r) in enumerate(((88, 22, 24, 9), (76, 41, 18, 8), (58, 57, 10, 7), (97, 9, 16, 6))): ball(p, BUIO, (x, s * y, z), r, seg=16, ring=10); ball(p, ACIDO, (x + r * 0.6, s * (y + r * 0.3), z + r * 0.46), r * 0.36, seg=8, ring=6)
+        for k, (x, y, z, r) in enumerate(((88, 22, 24, 9), (76, 41, 18, 8), (58, 57, 10, 7), (97, 9, 16, 6))): occhio(p, (x, s * y, z), (r, r, r), None, BUIO, 0.28); ball(p, ACIDO, (x + r * 0.6, s * (y + r * 0.3), z + r * 0.46), r * 0.36, seg=8, ring=6)
         for k in range(3): cyl(p, OSSO, (30 - k * 22, s * (34 + k * 9), 46 - k * 5), (6 - k * 24, s * (50 + k * 12), 74 - k * 6), 7 - k, 0.7, 8, 0.02)
         for k in range(3): tube(p, TEND, [V(84, s * (10 + k * 9), -28), V(102, s * (12 + k * 11), -46), V(112, s * (8 + k * 8), -62)], 3.6, 0.9, 7, 14)
         q = [V(150 * t, s * (22 + 46 * SN(t * 2.6)), 34 + 60 * SN(t * 2.0)) + V(70, 0, 0) for t in np.linspace(0, 1, 22)]; tube(p, LACCA_C, q, 4.2, 0.6, 7)
+    setole(p, (40, 0, -4), (66, 74, 54), 120, 14, 13, -0.6, r=0.9)
     ball(p, CARNE_V, (92, 0, -14), (15, 27, 15)); cyl(p, BUIO, (100, 0, -14), (108, 0, -14), 14, 12, 18, 0.1); ball(p, ACIDO, (104, 0, -14), (5, 8, 8))
     for i in range(12): a = i / 12 * 2 * PI; cyl(p, OSSO, (104, C(a) * 16, -14 + SN(a) * 14), (118, C(a) * 9, -14 + SN(a) * 8), 3.0, 0.4, 6, 0.02)
     return p
@@ -499,11 +539,11 @@ def mille_coda():
 # ================================================================ il catalogo: nome -> (funzione, triangoli)
 PEZZI = {
     "mola": {"MZ_R1_Ruota": (mola_ruota, 9000), "MZ_R1_Telaio": (mola_telaio, 13000), "MZ_R1_Carrozzino": (mola_carrozzino, 10000), "MZ_R1_Mitra": (mola_mitra, 6000)},
-    "treno": {"MZ_R2_Motrice": (treno_motrice, 20000), "MZ_R2_Trivella": (treno_trivella, 8000), "MZ_R2_Vagone": (treno_vagone, 14000), "MZ_R2_Torre": (treno_torre, 5000)},
+    "treno": {"MZ_R2_Motrice": (treno_motrice, 26000), "MZ_R2_Trivella": (treno_trivella, 8000), "MZ_R2_Vagone": (treno_vagone, 18000), "MZ_R2_Torre": (treno_torre, 5000)},
     "lapide": {"MZ_O1_Lastra": (lapide_lastra, 14000), "MZ_O1_Stele": (lapide_stele, 9000), "MZ_O1_Scheggia": (lapide_scheggia, 3500), "MZ_O1_Raggio": (lapide_raggio, 3500)},
     "altare": {"MZ_O2_Corpo": (altare_corpo, 24000), "MZ_O2_Rosone": (altare_rosone, 7000), "MZ_O2_Guglia": (altare_guglia, 5000), "MZ_O2_Braccio": (altare_braccio, 7000)},
-    "blatta": {"MZ_V1_Corpo": (blatta_corpo, 13000), "MZ_V1_Elitra": (blatta_elitra, 5000), "MZ_V1_Testa": (blatta_testa, 7000), "MZ_V1_Antenna": (blatta_antenna, 900), "MZ_V1_Zampa": (blatta_zampa, 2500)},
-    "millepiedi": {"MZ_V2_Anello": (mille_anello, 7000), "MZ_V2_Zampa": (mille_zampa, 1800), "MZ_V2_Testa": (mille_testa, 9000), "MZ_V2_Tenaglia": (mille_tenaglia, 2500), "MZ_V2_Coda": (mille_coda, 4000)},
+    "blatta": {"MZ_V1_Corpo": (blatta_corpo, 18000), "MZ_V1_Elitra": (blatta_elitra, 5000), "MZ_V1_Testa": (blatta_testa, 7000), "MZ_V1_Antenna": (blatta_antenna, 900), "MZ_V1_Zampa": (blatta_zampa, 2500)},
+    "millepiedi": {"MZ_V2_Anello": (mille_anello, 9000), "MZ_V2_Zampa": (mille_zampa, 1800), "MZ_V2_Testa": (mille_testa, 12000), "MZ_V2_Tenaglia": (mille_tenaglia, 2500), "MZ_V2_Coda": (mille_coda, 4000)},
 }
 _fatti = {}
 

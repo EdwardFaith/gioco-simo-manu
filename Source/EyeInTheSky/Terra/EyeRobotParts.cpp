@@ -53,6 +53,8 @@ namespace EyeRobot
 				switch (P.Anim)
 				{
 				case EAnim::Spin: P.C->SetRelativeRotation(FQuat(P.Rot) * FQuat(FVector::XAxisVector, FMath::Fmod(T, 2.f * PI))); break;
+				case EAnim::SpinY: P.C->SetRelativeRotation(FQuat(P.Rot) * FQuat(FVector::YAxisVector, FMath::Fmod(T, 2.f * PI))); break;
+				case EAnim::SpinZ: P.C->SetRelativeRotation(FQuat(P.Rot) * FQuat(FVector::ZAxisVector, FMath::Fmod(T, 2.f * PI))); break;
 				case EAnim::Flap: P.C->SetRelativeRotation(FRotator(P.Rot.Pitch, P.Rot.Yaw, P.Rot.Roll + FMath::Sin(T) * P.Amount * FMath::Sign(P.Scale.Y))); break;
 				case EAnim::Wave: P.C->SetRelativeRotation(FRotator(P.Rot.Pitch + FMath::Sin(T) * P.Amount, P.Rot.Yaw, P.Rot.Roll)); break;
 				case EAnim::Bob: P.C->SetRelativeLocation(P.Loc + FVector(0.f, 0.f, FMath::Sin(T) * P.Amount)); P.C->SetRelativeRotation(FRotator(P.Rot.Pitch + FMath::Sin(T * 0.7f) * 4.f, P.Rot.Yaw, P.Rot.Roll)); break;

@@ -98,7 +98,8 @@ void FEyeStyle::Paint(UStaticMeshComponent* C) const
 	if (!C || !HasPaint()) { return; }
 	static UMaterialInterface* Whole = EyeAssets::Material(TEXT("M_CorpoVero"));
 	static UMaterialInterface* Mine = EyeAssets::Material(TEXT("M_CorpoMio"));
-	if (!Mine || (C->GetMaterial(0) != Whole && C->GetMaterial(0) != Mine)) { return; }
+	static UMaterialInterface* Rich = EyeAssets::Material(TEXT("M_CorpoRicco"));   // i corpi nuovi (Tools/materiale_ricco.py)
+	if (!Mine || (C->GetMaterial(0) != Whole && C->GetMaterial(0) != Rich && C->GetMaterial(0) != Mine)) { return; }
 	C->SetMaterial(0, Mine);
 	PaintData(C);
 }

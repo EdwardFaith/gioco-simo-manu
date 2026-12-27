@@ -82,13 +82,15 @@ namespace
 		{
 			if (P->GetDriving() || P->GetPassengerOf()) { continue; }
 			const int32 F = (int32)P->GetFaction();
-			for (const EEyeVehicleKind K : { EEyeVehicleKind::Boat, EEyeVehicleKind::Sub })
+			for (int32 w = 0; w < 3; ++w)   // la barca, il sottomarino, la nave pesante
 			{
-				if (Fleet.ContainsByPredicate([&](const AEyeVehicle* V) { return V->GetKind() == K && V->GetMechFaction() == F; })) { continue; }
+				const EEyeVehicleKind K = w == 1 ? EEyeVehicleKind::Sub : EEyeVehicleKind::Boat;
+				const bool bHeavy = w == 2;
+				if (Fleet.ContainsByPredicate([&](const AEyeVehicle* V) { return V->GetKind() == K && V->GetMechFaction() == F && V->IsBig() == bHeavy; })) { continue; }
 				FVector At; float Yaw = 0.f;
-				const float Deep = K == EEyeVehicleKind::Sub ? 420.f : 160.f;
+				const float Deep = bHeavy ? 480.f : K == EEyeVehicleKind::Sub ? 420.f : 160.f;
 				if (!AEyeVehicle::FindSea(Ctx, P->GetActorLocation(), 1200.f, 16000.f, Deep, true, At, Yaw) && !AEyeVehicle::FindSea(Ctx, P->GetActorLocation(), 1200.f, 16000.f, Deep, false, At, Yaw)) { continue; }
-				if (AEyeVehicle* V = AEyeVehicle::SpawnNaval(Ctx->GetWorld(), K, F, At, Yaw)) { Fleet.Add(V); UE_LOG(LogTemp, Display, TEXT("EyeSea: %s in mare a %.0f m da chi gioca"), V->GetKindName(), FVector::Dist2D(At, P->GetActorLocation()) / 100.f); }
+				if (AEyeVehicle* V = AEyeVehicle::SpawnNaval(Ctx->GetWorld(), K, F, At, Yaw, bHeavy)) { Fleet.Add(V); UE_LOG(LogTemp, Display, TEXT("EyeSea: %s in mare a %.0f m da chi gioca"), V->GetKindName(), FVector::Dist2D(At, P->GetActorLocation()) / 100.f); }
 			}
 		}
 		// i pirati: solo se qualcuno sta sull'acqua o a due passi

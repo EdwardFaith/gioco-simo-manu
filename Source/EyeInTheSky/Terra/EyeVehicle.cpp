@@ -89,13 +89,15 @@ AEyeVehicle* AEyeVehicle::SpawnMech(UWorld* World, int32 Faction, const FVector&
 
 const TCHAR* AEyeVehicle::GetKindName() const
 {
+	if (IsLand()) { return LandName(); }
+	if (bBig) { return BigName(); }
 	switch (Kind)
 	{
 	case EEyeVehicleKind::Jeep: return TEXT("JEEP");
 	case EEyeVehicleKind::Sedan: return TEXT("AUTO");
-	case EEyeVehicleKind::Gunship: return MechFaction == 1 ? TEXT("CANNONIERA SERAFINO") : (MechFaction == 2 ? TEXT("CANNONIERA MOSCA") : TEXT("CANNONIERA AVVOLTOIO"));
-	case EEyeVehicleKind::Boat: return MechFaction == 3 ? TEXT("BARCA DEI PIRATI") : MechFaction == 1 ? TEXT("BARCA DEL SOLE") : (MechFaction == 2 ? TEXT("BARCA IDROMETRA") : TEXT("MOTOVEDETTA SQUALO"));
-	case EEyeVehicleKind::Sub: return MechFaction == 1 ? TEXT("SOTTOMARINO GIONA") : (MechFaction == 2 ? TEXT("SOTTOMARINO DITISCO") : TEXT("SOTTOMARINO NARVALO"));
+	case EEyeVehicleKind::Gunship: return MechFaction == 1 ? TEXT("IL TRONO ALATO") : (MechFaction == 2 ? TEXT("LA LIBELLULA") : TEXT("IL TRITACARNE"));
+	case EEyeVehicleKind::Boat: return MechFaction == 3 ? TEXT("SQUALO DEI PIRATI") : MechFaction == 1 ? TEXT("LA MANO") : (MechFaction == 2 ? TEXT("IL PATTINATORE") : TEXT("LO SQUALO SEGA"));
+	case EEyeVehicleKind::Sub: return MechFaction == 1 ? TEXT("LA MANTA DI VETRATE") : (MechFaction == 2 ? TEXT("L'ABISSALE") : TEXT("IL PALOMBARO"));
 	case EEyeVehicleKind::Mech: return MechFaction == 1 ? TEXT("GUNDAM ARCANGELO") : (MechFaction == 2 ? TEXT("GUNDAM SPETTRO") : TEXT("GUNDAM CICLOPE"));
 	default: return TEXT("CARRO ARMATO");
 	}
@@ -163,6 +165,7 @@ void AEyeVehicle::Build()
 		L->RegisterComponent();
 		Headlights.Add(L);
 	};
+	if (bBig) { BuildBig(); SetActorLocationAndRotation(Pos, FRotator(0.f, Yaw, 0.f)); SetActorTickInterval(IsNaval() ? 0.f : 0.2f); return; }
 	if (IsNaval()) { BuildNaval(); return; }
 	switch (Kind)
 	{
@@ -374,6 +377,13 @@ void AEyeVehicle::ToggleView(AEyeSurvivor* P)
 
 FVector AEyeVehicle::ChaseEye(const FRotator& View) const
 {
+	if (Carrier) { return Carrier->BigChase(View); }
+	if (bBig) { return BigChase(View); }
+	if (IsLand() && Rig)
+	{
+		static const FVector2D C[2][3] = { { FVector2D(300, 760), FVector2D(300, 820), FVector2D(250, 820) }, { FVector2D(520, 1350), FVector2D(780, 1650), FVector2D(380, 1250) } };
+		return ChaseFrom((float)C[IsLight() ? 0 : 1][Fz()].X, (float)C[IsLight() ? 0 : 1][Fz()].Y, 0.f, View);
+	}
 	float Up = 420.f, D = 1500.f, Side = 0.f;
 	switch (Kind)
 	{
@@ -381,10 +391,16 @@ FVector AEyeVehicle::ChaseEye(const FRotator& View) const
 	case EEyeVehicleKind::Sedan: Up = 250.f; D = 640.f; break;
 	case EEyeVehicleKind::Tank: Up = 400.f; D = 950.f; break;
 	case EEyeVehicleKind::Mech: Up = 880.f; D = 1150.f; Side = 260.f; break;   // sopra la spalla destra: il busto non copre il mirino
-	case EEyeVehicleKind::Boat: Up = 340.f; D = 1250.f; break;
-	case EEyeVehicleKind::Sub: Up = 470.f; D = 1700.f; break;
+	case EEyeVehicleKind::Gunship: Up = 340.f; D = 980.f; break;
+	case EEyeVehicleKind::Boat: Up = 330.f; D = 1000.f; break;
+	case EEyeVehicleKind::Sub: Up = 430.f; D = 1250.f; break;
 	default: break;
 	}
+	return ChaseFrom(Up, D, Side, View);
+}
+
+FVector AEyeVehicle::ChaseFrom(float Up, float D, float Side, const FRotator& View) const
+{
 	FVector Pivot = Pos + FVector(0.f, 0.f, Up);
 	const FVector Back = -FRotator(FMath::Clamp(View.Pitch, -70.f, 35.f), View.Yaw, 0.f).Vector();
 	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this))
@@ -445,16 +461,21 @@ float AEyeVehicle::GetZone(int32 Z) const
 
 void AEyeVehicle::Enter(AEyeSurvivor* P)
 {
-	if (!P || bWrecked) { return; }
+	if (!P || bWrecked || Carrier) { return; }
 	// (Claude di Manu) il gundam lo guida solo chi e' della sua fazione
 	if (Kind == EEyeVehicleKind::Mech && (int32)P->GetFaction() != (int32)MechFaction)
 	{
 		P->ShowMessage(FString::Printf(TEXT("E' IL GUNDAM DEI %s: LO GUIDA SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
 		return;
 	}
+	if (IsLand() && Rig && (int32)P->GetFaction() != Fz())
+	{
+		P->ShowMessage(FString::Printf(TEXT("%s E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), LandName(), EyeConquest::SideName(Fz())), 3.f, true);
+		return;
+	}
 	if (IsGunship() && (int32)P->GetFaction() != (int32)MechFaction)
 	{
-		P->ShowMessage(FString::Printf(TEXT("E' LA CANNONIERA DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), EyeConquest::SideName(MechFaction)), 3.f, true);
+		P->ShowMessage(FString::Printf(TEXT("%s E' DEI %s: CI SALE SOLO CHI E' DELLA SUA FAZIONE"), GetKindName(), EyeConquest::SideName(MechFaction)), 3.f, true);
 		return;
 	}
 	if (IsPirate() ? CrewAlive() > 0 : (IsNaval() && (int32)P->GetFaction() != (int32)MechFaction))
@@ -546,7 +567,17 @@ int32 AEyeVehicle::FreePassengerSeat() const
 
 bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uint8& OutKind, float& OutScale) const
 {
-	if (!Body || Kind == EEyeVehicleKind::Mech || IsSub()) { return false; }
+	if (IsLand() && Rig)
+	{
+		FTransform Fr; FVector E;
+		if (!LandSeat(S, Fr, E, OutKind)) { return false; }
+		const int32 Fc = FMath::Clamp(Fac, 0, 2);
+		static const float Sit[3] = { 45.f, 14.f, 30.f }, Stand[3] = { 72.f, 40.f, 40.f }, Ks[3] = { 0.86f, 0.6f, 0.66f }, Kd[3] = { 0.95f, 0.8f, 0.75f };
+		OutScale = OutKind == 3 ? Kd[Fc] : Ks[Fc];
+		Out = FTransform(Fr.GetRotation(), Fr.TransformPosition(E - FVector(8.f, 0.f, OutKind == 3 ? Stand[Fc] : Sit[Fc])));
+		return true;
+	}
+	if (!Body || Kind == EEyeVehicleKind::Mech || IsSub() || bBig) { return false; }   // nei pesanti si sta dentro: non si vede
 	const int32 F = Fac == 1 ? 1 : (Fac == 2 ? 2 : 0);   // umano, angelo, ragno
 	const USceneComponent* Frame = Body.Get();
 	FVector L; FRotator R = FRotator::ZeroRotator;
@@ -562,8 +593,7 @@ bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uin
 	else if (IsGunship())
 	{
 		static const float D[3] = { 58.f, 20.f, 38.f }, Kg[3] = { 0.9f, 0.6f, 0.7f };
-		L = S == 0 ? Seat : FVector(S == 3 ? -110.f : 20.f, (S == 2 ? -1.f : 1.f) * (bLean ? 200.f : 155.f), 265.f);
-		if (S > 0) { R.Yaw = S == 2 ? -90.f : 90.f; }   // seduto sul portellone, la faccia fuori
+		L = AirEye(S);
 		Down = D[F]; K = Kg[F]; OutKind = 1;
 	}
 	else
@@ -571,12 +601,11 @@ bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uin
 		const bool bRoof = Kind == EEyeVehicleKind::Sedan;
 		static const float Open[3] = { 45.f, 14.f, 30.f }, Roof[3] = { 63.f, 36.f, 40.f }, Ko[3] = { 0.86f, 0.52f, 0.66f }, Kr[3] = { 0.72f, 0.38f, 0.48f };
 		if (S == 0) { L = Seat; }
-		else if (IsBoat()) { L = FVector(S == 1 ? -26.f : -132.f, S == 2 ? -44.f : 44.f, 166.f); }
+		else if (IsBoat()) { L = SeaEye(S); }
 		else { L = FVector(S == 1 ? Seat.X : Seat.X - 105.f, (S == 2 ? -1.f : 1.f) * FMath::Abs(Seat.Y), Seat.Z); }
 		if (bLean) { L.Y += FMath::Sign(L.Y) * 22.f; L.Z += 6.f; }
 		L.X -= 8.f;
 		if (bRoof && F == 2) { L.X += 26.f; }   // il ragno e' lungo: piu' avanti, se no la pancia buca lo schienale
-		if (IsBoat()) { L.X -= F == 2 ? 0.f : 30.f; L.Z -= 34.f; }   // i sedili della barca sono piu' bassi e piu' indietro degli occhi
 		Down = bRoof ? Roof[F] : Open[F]; K = bRoof ? Kr[F] : Ko[F]; OutKind = bRoof ? 2 : 1;
 	}
 	static float Try[3] = { 0.f, 0.f, 1.f };   // -EyePosto=giu_avanti_scala: per provare le misure
@@ -590,6 +619,12 @@ bool AEyeVehicle::RiderSeat(int32 S, int32 Fac, bool bLean, FTransform& Out, uin
 
 bool AEyeVehicle::WheelGrips(FVector Out[2]) const
 {
+	if (IsLand() && Rig)   // il manubrio della Mola (gli altri non hanno volante)
+	{
+		if (Fz() != 0 || !IsLight()) { return false; }
+		for (int32 s = 0; s < 2; ++s) { Out[s] = Rig->GetComponentTransform().TransformPosition(FVector(57.f, s == 0 ? -31.f : 31.f, 136.f)); }
+		return true;
+	}
 	if (!SteerWheel) { return false; }
 	const FTransform X = SteerWheel->GetComponentTransform();
 	for (int32 s = 0; s < 2; ++s) { Out[s] = X.TransformPosition(FVector(2.f, s == 0 ? -15.f : 15.f, 3.f)); }
@@ -598,6 +633,8 @@ bool AEyeVehicle::WheelGrips(FVector Out[2]) const
 
 FVector AEyeVehicle::GetPassengerEye(int32 S, bool bLean) const
 {
+	if (IsLand() && Rig) { FTransform Fr; FVector E; uint8 K = 0; if (LandSeat(S, Fr, E, K)) { return Fr.TransformPosition(E); } }
+	if (bBig) { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(BigEye(S)); }
 	if (Kind == EEyeVehicleKind::Tank)
 	{
 		// il cannoniere: dal secondo portello della torretta, accanto al capocarro
@@ -606,14 +643,13 @@ FVector AEyeVehicle::GetPassengerEye(int32 S, bool bLean) const
 	}
 	if (IsGunship())
 	{
-		// ai portelloni: 1 e 3 a destra, 2 a sinistra
-		const FVector G(S == 3 ? -110.f : 20.f, (S == 2 ? -1.f : 1.f) * (bLean ? 200.f : 155.f), 265.f);
+		const FVector G = AirEye(S) + FVector(0.f, bLean ? 34.f : 0.f, bLean ? 10.f : 0.f);
 		return Body ? Body->GetComponentTransform().TransformPosition(G) : GetActorTransform().TransformPosition(G);
 	}
 	if (IsNaval())
 	{
 		FVector N = Seat;
-		if (IsBoat()) { N = FVector(S == 1 ? -26.f : -132.f, S == 2 ? -44.f : 44.f, 166.f); if (bLean) { N.Y += FMath::Sign(N.Y) * 62.f; N.Z += 12.f; } }
+		if (IsBoat()) { N = SeaEye(S); if (bLean) { N.Y += 40.f; N.Z += 12.f; } }
 		return Body ? Body->GetComponentTransform().TransformPosition(N) : GetActorTransform().TransformPosition(N);
 	}
 	// jeep e auto: chi guida sta a sinistra davanti (Seat). 1 = davanti a destra, 2 = dietro a sinistra, 3 = dietro a destra
@@ -656,10 +692,12 @@ void AEyeVehicle::Tick(float DeltaSeconds)
 		bAlwaysRelevant = bPeople;
 	}
 	if (bEaten) { SetActorHiddenInGame(true); return; }
+	if ((Carrier || bCarried) && RideCarrier()) { if (EyeNet::IsNet(this) && IsSimulating()) { SendNet(Dt); } return; }
 	if (IsHidden() == bShow) { SetActorHiddenInGame(!bShow); }
 	// (Claude di Manu) un attimo dopo: se e' di un esercito il suo modello l'ha gia' messo PaintArmy
 	if (bBuilt && LookWait >= 0.f && (LookWait += Dt) > (HasAuthority() ? 0.6f : 1.5f)) { LookWait = -1.f; if (!bArmyPainted) { BuildCivilLook(); } }
 	if (IsNaval()) { TickShots(Dt); }   // siluri e bombe in viaggio, su tutti i computer
+	if (bBig) { TickBig(Dt); }
 	// in rete: chi non lo guida lo vede muoversi coi dati che arrivano
 	if (EyeNet::IsNet(this))
 	{
@@ -725,6 +763,7 @@ void AEyeVehicle::Drive(float Dt)
 		bBoost = Down(EKeys::LeftShift);
 		if (HitTimer <= 0.f && PC->WasInputKeyJustPressed(EKeys::F)) { Exit(); return; }
 		if (PC->WasInputKeyJustPressed(EKeys::V)) { ToggleView(P); }
+		if (IsLight() && Rig && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !GetPassenger(1)) { LightFire(AimDir(P), P); }
 		if (Kind == EEyeVehicleKind::Tank && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { if (GetPassenger(1)) { P->ShowMessage(TEXT("IL CANNONE LO USA IL CANNONIERE"), 1.5f); } else { FireCannon(); } }
 		// (Claude di Manu) il gundam: il cannone del braccio tenendo premuto, il salto a reazione
 		if (Kind == EEyeVehicleKind::Mech)
@@ -1189,7 +1228,8 @@ void AEyeVehicle::Settle(float Dt)
 		const bool bTurretSeat = (Kind == EEyeVehicleKind::Tank || Kind == EEyeVehicleKind::Mech) && Turret;
 		const USceneComponent* Frame = bTurretSeat ? Turret.Get() : Body.Get();
 		const FVector SeatLocal = (Kind == EEyeVehicleKind::Tank) ? FVector(-40.f, 0.f, Robot.Parts.Num() > 0 ? 168.f : 118.f) : (Kind == EEyeVehicleKind::Mech ? FVector(125.f, 0.f, 270.f) : Seat);   // (Claude di Simo) il gundam: gli occhi della testa (da fuori: ChaseEye)
-		const FVector Eye = Frame->GetComponentTransform().TransformPosition(SeatLocal);
+		FVector Eye = Frame->GetComponentTransform().TransformPosition(SeatLocal);
+		if (IsLand() && Rig) { FTransform Fr; FVector E; uint8 K = 0; if (LandSeat(0, Fr, E, K)) { Eye = Fr.TransformPosition(E); } }
 		P->Teleport(Eye - FVector(0.f, 0.f, P->GetEyeHeight()));
 	}
 }
@@ -1203,6 +1243,14 @@ void AEyeVehicle::FireCannon()
 
 void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 {
+	if (IsLand() && Rig)
+	{
+		const int32 St = SeatOf(Who);
+		if (St >= 2) { SideFire(St, Dir, Who); return; }
+		if (IsLight()) { LightFire(Dir, Who); return; }
+		GunBite = 1.f;
+	}
+	if (bBig) { const int32 St = SeatOf(Who); if (St >= 1) { SideFire(St, Dir, Who); } else { BigFire(false, Dir, Who); } return; }
 	if (IsNaval()) { NavalFire(false, Dir, Who); return; }
 	if (Reload > 0.f || !Turret) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -1414,7 +1462,7 @@ bool AEyeVehicle::ActorBlocks(const FVector& NextPos, FVector& At, AActor*& Who)
 	}
 	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It)
 	{
-		if (*It == this) { continue; }
+		if (*It == this || It->Carrier) { continue; }
 		const AEyeVehicle* O = *It;
 		if (FVector::DistSquared2D(O->Pos, NextPos) > FMath::Square(HalfLen + O->HalfLen + 100.f)) { continue; }
 		// i quattro angoli e il centro dell'altro dentro di noi, o il nostro muso dentro l'altro
@@ -1454,10 +1502,22 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 	{
 		const AEyeVehicle* V = *It;
 		if (V == Ignore || V->Driver.Get() == Ctx) { continue; }
+		FTransform Cars[5]; FVector Half[5];
+		for (int32 c = V->SolidBoxes(Cars, Half) - 1; c >= 0; --c)   // i vagoni e gli anelli in fila
+		{
+			FVector Q = Cars[c].InverseTransformPosition(Feet);
+			const double QX = Half[c].X + Radius - FMath::Abs(Q.X), QY = Half[c].Y + Radius - FMath::Abs(Q.Y);
+			if (QX <= 0.0 || QY <= 0.0 || Q.Z < -100.0 || Q.Z > Half[c].Z - 20.0) { continue; }
+			if (QX < QY) { Q.X += FMath::Sign(Q.X == 0.0 ? 1.0 : Q.X) * (QX + 1.0); } else { Q.Y += FMath::Sign(Q.Y == 0.0 ? 1.0 : Q.Y) * (QY + 1.0); }
+			const FVector Out = Cars[c].TransformPosition(Q);
+			Feet.X = Out.X; Feet.Y = Out.Y;
+			bPushed = true;
+		}
+		if (V->Carrier) { continue; }
 		if (FVector::DistSquared2D(V->Pos, Feet) > FMath::Square(V->HalfLen + Radius + 50.f)) { continue; }
 		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
 		FVector L = T.InverseTransformPosition(Feet);
-		const float Top = V->Kind == EEyeVehicleKind::Mech || V->IsGunship() || V->IsNaval() ? V->BodyTop() : (V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f);
+		const float Top = V->Kind == EEyeVehicleKind::Mech || V->IsGunship() || V->IsNaval() ? V->BodyTop() : (V->Rig ? V->LandTop() : (V->Kind == EEyeVehicleKind::Tank ? 260.f : 170.f));
 		if (L.Z < -100.f || L.Z > Top - 20.f) { continue; }   // sopra il tetto ci si puo' stare
 		const float EX = V->HalfLen + Radius, EY = V->HalfWid + Radius;
 		if (FMath::Abs(L.X) >= EX || FMath::Abs(L.Y) >= EY) { continue; }
@@ -1481,6 +1541,9 @@ void AEyeVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AEyeVehicle, Kind);
 	DOREPLIFETIME(AEyeVehicle, MechFaction);
+	DOREPLIFETIME(AEyeVehicle, bBig);
+	DOREPLIFETIME(AEyeVehicle, Carrier);
+	DOREPLIFETIME(AEyeVehicle, CarrySlot);
 	DOREPLIFETIME(AEyeVehicle, RobotGone);
 	DOREPLIFETIME(AEyeVehicle, Net);
 	DOREPLIFETIME(AEyeVehicle, NetDriverPawn);
@@ -1583,7 +1646,7 @@ void AEyeVehicle::FollowNet(float Dt)
 		if (Turret) { Turret->SetRelativeRotation(FRotator(Net.Steer, TurretYaw, 0.f)); }
 		FollowShots();
 		NavalWake(Dt);
-		if (IsSub() && Robot.Parts.IsValidIndex(1)) { Robot.Parts[1].Phase += Speed / 90.f * Dt; }
+		if (IsSub() && Fz() == 0 && Robot.Parts.IsValidIndex(1)) { Robot.Parts[1].Phase += Speed / 90.f * Dt; }
 		TickLook(Dt);
 		if (!bWrecked && (HasDriver() || (IsPirate() && CrewAlive() > 0))) { NavalNoise(Dt, 1.f); }
 		for (USpotLightComponent* L : Headlights) { if (L) { L->SetIntensity(HasDriver() && GetDepth() > 60.f ? 160000.f : 0.f); } }
@@ -1632,6 +1695,12 @@ void AEyeVehicle::FollowNet(float Dt)
 
 void AEyeVehicle::CannonFX(const FVector& Muzzle)
 {
+	if (IsLight())   // la raffica del veloce: un lampo e il suo colpo, niente palla di fuoco
+	{
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Muzzle, EyeConquest::SideColor(Fz()), 14.f, 800.f, 0.06f); }
+		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(EyeImpact::VehicleShot(TEXT("vei_mitragliera"), Fz()), Muzzle, 0.6f, 1.f, 14000.f); }
+		return;
+	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Flash(Muzzle, FLinearColor(1.f, 0.65f, 0.3f), 200000.f, 2500.f, 0.08f);
@@ -1859,7 +1928,7 @@ AEyeVehicle* AEyeVehicle::RayHit(const UObject* Ctx, const FVector& Start, const
 	for (TActorIterator<AEyeVehicle> It(World); It; ++It)
 	{
 		AEyeVehicle* V = *It;
-		if (V == Ignore || V->bWrecked) { continue; }
+		if (V == Ignore || V->bWrecked || V->Carrier) { continue; }
 		const FTransform T(FRotator(0.f, V->Yaw, 0.f), V->Pos);
 		const FVector O = T.InverseTransformPosition(Start);
 		const FVector D = T.InverseTransformVector(Dir);
@@ -1877,6 +1946,20 @@ AEyeVehicle* AEyeVehicle::RayHit(const UObject* Ctx, const FVector& Start, const
 			if (TMin > TMax) { bMiss = true; }
 		}
 		if (!bMiss && TMin < OutDist) { OutDist = TMin; Best = V; }
+		FTransform Cars[5]; FVector Half[5];
+		for (int32 c = V->SolidBoxes(Cars, Half) - 1; c >= 0; --c)
+		{
+			const FVector A = Cars[c].InverseTransformPosition(Start), B = Cars[c].InverseTransformVector(Dir), H2 = Half[c];
+			double N = 0.0, X = OutDist;
+			for (int32 a = 0; a < 3 && N <= X; ++a)
+			{
+				const double L2 = a == 2 ? 0.0 : -H2[a];
+				if (FMath::Abs(B[a]) < 1e-6) { if (A[a] < L2 || A[a] > H2[a]) { X = -1.0; } continue; }
+				const double Q1 = (L2 - A[a]) / B[a], Q2 = (H2[a] - A[a]) / B[a];
+				N = FMath::Max(N, FMath::Min(Q1, Q2)); X = FMath::Min(X, FMath::Max(Q1, Q2));
+			}
+			if (N <= X && N < OutDist) { OutDist = (float)N; Best = V; }
+		}
 	}
 	return Best;
 }
@@ -2016,6 +2099,8 @@ void AEyeVehicle::AnimateMech(float Dt)
 
 FVector AEyeVehicle::GetMuzzle() const
 {
+	if (bBig) { return BigMuzzle(false, BigPart(false, !GunBarrel)); }
+	if (IsLand() && Rig) { return LandMuzzle(); }
 	if (Kind == EEyeVehicleKind::Mech && MechGun) { return MechGun->GetComponentTransform().TransformPosition(FVector(450.f, 0.f, -172.f)); }
 	return Turret ? Turret->GetComponentTransform().TransformPosition(FVector(560.f, 0.f, 38.f)) : Pos + FVector(0, 0, 220.f);
 }
@@ -2073,78 +2158,19 @@ void AEyeVehicle::BuildRobotParts()
 // ASTROLABIO di anelli con l'occhio, CANNONI SOSPESI. Verdi: chitina, otto occhi, ZAMPE DI RAGNO, mitragliatrice che gira.
 void AEyeVehicle::BuildFactionLook(int32 F)
 {
-	using EyeRobot::EAnim;
 	if (Robot.Parts.Num() > 0 || (Kind != EEyeVehicleKind::Tank && Kind != EEyeVehicleKind::Jeep) || !Body) { return; }
 	LookWait = -1.f;
-	const TCHAR* FN = F == 1 ? TEXT("O") : (F == 2 ? TEXT("V") : TEXT("R"));
-	USceneComponent* Gun = nullptr;
-	if (Turret)
-	{
-		TArray<USceneComponent*> Kids;
-		Turret->GetChildrenComponents(false, Kids);
-		for (USceneComponent* K : Kids) { if (K->ComponentHasTag(TEXT("Gun"))) { Gun = K; } }
-	}
 	// la carrozzeria a cubi sparisce (la jeep tiene le sue ruote e il volante)
 	TArray<UPrimitiveComponent*> Prims;
 	GetComponents<UPrimitiveComponent>(Prims);
 	for (UPrimitiveComponent* P : Prims)
 	{
-		USceneComponent* Par = P->GetAttachParent();
-		const bool bShell = Par == Body || Par == Turret || (Gun && Par == Gun);
-		if (Kind == EEyeVehicleKind::Jeep && !bShell) { continue; }
 		P->SetVisibility(false);
 		P->SetCastShadow(false);
 		if (P->IsA<UEyeBlockMesh>()) { EyeBlocks::Sleep(P); }
 	}
-	if (Kind == EEyeVehicleKind::Jeep) { SmoothWheels(); }
-	auto Core = [this, FN](USceneComponent* Par, const TCHAR* N, float S, EAnim An = EAnim::None, float Sp = 1.f)
-	{
-		EyeRobot::Add(Robot, this, Par, *FString::Printf(TEXT("CAR_%s_%s"), FN, N), FVector::ZeroVector, FRotator::ZeroRotator, S, 1e9f, An, Sp);
-	};
-	if (Kind == EEyeVehicleKind::Jeep)
-	{
-		Core(Body, TEXT("Jeep"), 1.f);
-		if (F == 1) { for (int32 s = 0; s < 2; ++s) { EyeRobot::Add(Robot, this, Body, TEXT("INC_O_Ala"), FVector(-170.f, 60.f, 150.f), FRotator(0.f, -30.f, 0.f), 0.14f, 2.f, EAnim::Flap, 2.2f, 8.f, s == 0); } }
-		return;
-	}
-	Core(Body, TEXT("Scafo"), 1.f);
-	if (Turret) { Core(Turret, TEXT("Torretta"), 1.15f); }
-	if (Gun) { Core(Gun, TEXT("Cannone"), 1.f, F == 2 ? EAnim::Spin : EAnim::None, 3.f); }
-	if (F == 1)
-	{
-		for (int32 s = 0; s < 2; ++s)
-		{
-			const bool bL = s == 0;
-			EyeRobot::Add(Robot, this, Body, TEXT("INC_O_Ala"), FVector(-80.f, 170.f, 150.f), FRotator(0.f, -40.f, 0.f), 0.4f, 3.f, EAnim::Flap, 1.4f, 7.f, bL);
-			if (Turret)
-			{
-				EyeRobot::Add(Robot, this, Turret, TEXT("AO_Razzo"), FVector(-20.f, 230.f, 150.f), FRotator(0.f, 0.f, 0.f), 5.f, 3.f, EAnim::Bob, 1.6f, 22.f, bL);
-				EyeRobot::Add(Robot, this, Turret, TEXT("AO_Mitra"), FVector(40.f, 170.f, 260.f), FRotator(-4.f, 0.f, 0.f), 4.5f, 3.f, EAnim::Bob, 1.2f, 28.f, bL);
-			}
-		}
-		if (Turret)
-		{
-			// L'ASTROLABIO: tre anelli che girano attorno all'occhio d'oro
-			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(90.f, 0.f, 0.f), 0.13f, 2.f, EAnim::Spin, 1.1f);
-			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(30.f, 0.f, 60.f), 0.12f, 2.f, EAnim::Spin, -1.5f);
-			EyeRobot::Add(Robot, this, Turret, TEXT("INC_O_Anello"), FVector(-40.f, 0.f, 300.f), FRotator(-30.f, 0.f, -60.f), 0.11f, 2.f, EAnim::Spin, 1.9f);
-			const FLinearColor Gold(1.f, 0.78f, 0.3f);
-			UStaticMeshComponent* E = Box(Turret, FVector(-40.f, 0.f, 300.f), FVector(46.f, 46.f, 46.f), Gold, 0.3f, 0.f, 8.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			E->ComponentTags.Add(TEXT("EyeNoBlock"));
-			UStaticMeshComponent* Pu = Box(Turret, FVector(-18.f, 0.f, 300.f), FVector(8.f, 18.f, 18.f), FLinearColor(0.02f, 0.015f, 0.01f), 0.3f, 0.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			Pu->ComponentTags.Add(TEXT("EyeNoBlock"));
-		}
-	}
-	else if (F == 2)
-	{
-		for (int32 s = 0; s < 2; ++s)
-		{
-			for (int32 k = 0; k < 3; ++k)
-			{
-				EyeRobot::Add(Robot, this, Body, TEXT("INC_V_Zampa"), FVector(-200.f + k * 200.f, 175.f, 210.f), FRotator(0.f, (k - 1) * 25.f, 0.f), 0.22f, 3.f, EAnim::Wave, 2.f + k * 0.3f, 8.f, s == 0);
-			}
-		}
-	}
+	MechFaction = (uint8)FMath::Clamp(F, 0, 2);
+	MountLand();
 }
 
 // (Claude di Manu) le ruote col modello (Tools/veicoli_blender.py Ruota): i cubetti sotto si nascondono
@@ -2202,5 +2228,7 @@ void AEyeVehicle::BuildCivilLook()
 void AEyeVehicle::TickLook(float Dt)
 {
 	EyeRobot::Tick(Robot, Dt, this);
+	if (Rig && !bWrecked) { AnimateLand(Dt); }
+	AnimateSea(Dt);
 	if (HasAuthority()) { RobotGone = EyeRobot::GoneMask(Robot); } else if (RobotGone != EyeRobot::GoneMask(Robot)) { EyeRobot::ApplyMask(Robot, RobotGone); }
 }

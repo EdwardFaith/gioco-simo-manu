@@ -38,14 +38,18 @@ public:
 	 *  guardia alla capitale e spara agli stranieri (come i carri degli eserciti). */
 	static AEyeVehicle* SpawnMech(UWorld* World, int32 Faction, const FVector& Ground, float Yaw);
 	/** (Claude di Simo) LA CANNONIERA DELLA FAZIONE: vola (Terra/EyeVehicleGunship.cpp). La guida e ci sale solo chi e' della sua fazione. */
-	static AEyeVehicle* SpawnGunship(UWorld* World, int32 Faction, const FVector& Ground, float Yaw);
+	static AEyeVehicle* SpawnGunship(UWorld* World, int32 Faction, const FVector& Ground, float Yaw, bool bInBig = false);
 	/** Un posto all'aperto e piano (13 m) attorno a Near, a cerchi sempre piu' larghi. Falso se non c'e' o il mondo non e' pronto. */
-	static bool FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVector& OutGround);
+	static bool FindGunshipSpot(const UObject* Ctx, const FVector& Near, FVector& OutGround, bool bWide = false);
+	/** (Claude di Simo) I MEZZI PESANTI di cielo e di mare (Terra/EyeVehicleHeavy.cpp): Gunship o Boat col segno bBig. */
+	bool IsBig() const { return bBig; }
+	/** Un mezzo di terra nella stiva di un volante pesante. */
+	bool IsCarried() const { return Carrier != nullptr; }
 	bool IsGunship() const { return Kind == EEyeVehicleKind::Gunship; }
 
 	// --- (Claude di Simo) BARCHE E SOTTOMARINI (Terra/EyeVehicleBoat.cpp; chi li mette in mare: Terra/EyeSea.cpp) ---
 	/** InKind Boat o Sub; Faction 0..2, 3 = i pirati del mare (solo barca). Sea: un punto di mare (la quota la mette lui). */
-	static AEyeVehicle* SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int32 Faction, const FVector& Sea, float Yaw);
+	static AEyeVehicle* SpawnNaval(UWorld* World, EEyeVehicleKind InKind, int32 Faction, const FVector& Sea, float Yaw, bool bInBig = false);
 	/** Un tratto di mare fondo Depth fra MinR e MaxR da Near, gia' caricato. bShore: accanto alla riva. */
 	static bool FindSea(const UObject* Ctx, const FVector& Near, float MinR, float MaxR, float Depth, bool bShore, FVector& Out, float& OutYaw);
 	bool IsBoat() const { return Kind == EEyeVehicleKind::Boat; }
@@ -61,9 +65,12 @@ public:
 	bool IsAfloat() const { return bAfloat; }
 	bool IsAground() const { return bGrounded; }
 	/** Il passeggero spara l'arma del mezzo (carro e sottomarino), non la sua. */
-	bool HasGunnerSeat() const { return Kind == EEyeVehicleKind::Tank || IsSub(); }
+	bool HasGunnerSeat() const { return IsLand() || IsSub() || bBig; }
+	/** (Claude di Simo) I MEZZI DI TERRA DELLE FAZIONI (Terra/EyeVehicleModels.cpp): Jeep = il veloce, Tank = il pesante. */
+	bool IsLand() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Tank; }
+	bool IsLight() const { return Kind == EEyeVehicleKind::Jeep; }
 	/** La prima persona della barca. */
-	FVector BowEye() const { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(FVector(70.f, 0.f, 262.f)); }
+	FVector BowEye() const { return (Body ? Body->GetComponentTransform() : GetActorTransform()).TransformPosition(bBig ? BigEye(0) : FVector(70.f, 0.f, 262.f)); }
 	/** Dove si scende: in acqua di fianco, o sulla riva. */
 	FVector ExitSpot() const { return NavalExit(); }
 	bool NavalSolid(const FVector& At, FVector* OutHit = nullptr) const;
@@ -81,6 +88,7 @@ public:
 	void DebugPlace(const FVector& At) { Pos = At; GVel = FVector::ZeroVector; bGrounded = false; SetActorLocation(At); }
 	void DebugCabin(bool b) { bCabin = b; }
 	int32 DebugParts() const { return Robot.Parts.Num(); }
+	FVector DebugPartAt(int32 k) const { for (const auto& P : Robot.Parts) { if (P.C && !P.bGone && P.MaxHP < 1e8f && k-- <= 0) { return P.C->Bounds.Origin; } } return GetActorLocation(); }
 	int32 DebugAlive() const { int32 N = 0; for (const EyeRobot::FPart& P : Robot.Parts) { N += P.bGone ? 0 : 1; } return N; }
 	bool IsMech() const { return Kind == EEyeVehicleKind::Mech; }
 	int32 GetMechFaction() const { return MechFaction; }
@@ -113,10 +121,11 @@ public:
 	void DebugFire(bool bSecond);   // le prove (Terra/EyeVehicleBoat.cpp)
 	/** La telecamera da fuori: sopra e dietro il mezzo lungo lo sguardo, mai dentro i muri. */
 	FVector ChaseEye(const FRotator& View) const;
+	FVector ChaseFrom(float Up, float D, float Side, const FRotator& View) const;
 	/** Verso dove parte il colpo perche' arrivi sotto il mirino di P (in prima e in terza persona). */
 	FVector AimDir(const AEyeSurvivor* P) const;
 	/** Il corpo di chi guida si vede da fuori (jeep, carro col portello aperto; nell'auto le ali bucavano il tetto)? */
-	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Sedan || Kind == EEyeVehicleKind::Tank || IsBoat(); }
+	bool ShowsRiders() const { return Kind == EEyeVehicleKind::Jeep || Kind == EEyeVehicleKind::Sedan || Kind == EEyeVehicleKind::Tank || (IsBoat() && !bBig); }
 	/** La sagoma e le armi per l'HUD (Terra/EyeVehicleHud.cpp). */
 	void FillRide(struct FEyeRideInfo& I) const;
 	/** Il danno di una zona: 0 nuova, 1 distrutta. */
@@ -130,7 +139,7 @@ public:
 
 	// --- (Claude di Simo) PASSEGGERI: uno guida, gli altri sparano ---
 	/** Posti oltre a chi guida: jeep e auto 3 (sparano sporgendosi), carro 1 (il cannoniere: torretta e cannone). */
-	int32 GetPassengerSeats() const { return HasGunnerSeat() ? 1 : (Kind == EEyeVehicleKind::Mech ? 0 : 3); }
+	int32 GetPassengerSeats() const { return bBig ? 3 : IsSub() || IsBoat() || IsGunship() || Kind == EEyeVehicleKind::Jeep ? 1 : (Kind == EEyeVehicleKind::Mech ? 0 : 3); }
 	/** Chi siede al posto Seat (1..), come lo sa il server. */
 	AEyeSurvivor* GetPassenger(int32 S) const { return NetPassengers.IsValidIndex(S - 1) ? NetPassengers[S - 1].Get() : nullptr; }
 	/** Il primo posto libero (1..), o 0 se e' pieno. */
@@ -216,6 +225,36 @@ private:
 	bool bEaten = false;   // il relitto consumato del tutto: non si vede piu'
 	void BuildFactionLook(int32 F);   // (Claude di Simo) carro e jeep della fazione (Tools/veicoli_blender.py)
 	void TickLook(float Dt);
+	// (Claude di Simo) i mezzi di terra delle fazioni
+	int32 Fz() const;
+	const TCHAR* LandName() const;
+	float LandTop() const;
+	void MountLand();
+	void AnimateLand(float Dt);
+	void TickStations(float Dt);
+	void ResetTail();
+	bool CarGone(const USceneComponent* C) const;
+	bool LandSeat(int32 S, FTransform& Frame, FVector& OutEye, uint8& OutKind) const;
+	FVector LandMuzzle() const;
+	int32 SeatOf(const AActor* Who) const;
+	void LandShot(const FVector& From, const FVector& InDir, float Radius, float Damage, AActor* Who, float Spread);
+	void LightFire(const FVector& Dir, AActor* Who);
+	void SideFire(int32 S, const FVector& Dir, AActor* Who);
+	int32 SolidBoxes(FTransform Out[5], FVector OutHalf[5]) const;
+	void FillLand(struct FEyeRideInfo& I) const;
+	void FillAir(struct FEyeRideInfo& I) const;
+	struct FStride { int32 Part = -1; float Phase = 0.f; bool bLeft = false; };
+	struct FStation { USceneComponent* Pivot = nullptr; FVector Muzzle = FVector::ZeroVector; int32 Part = -1; float Wait = 0.f, Think = 0.f, Yaw = 0.f; bool bStill = false; TWeakObjectPtr<class AEyeTerraEnemy> Prey; };
+	UPROPERTY() TObjectPtr<USceneComponent> Rig;         // il corpo che respira e si piega (sotto Body)
+	UPROPERTY() TObjectPtr<USceneComponent> GunJoint;
+	UPROPERTY() TObjectPtr<USceneComponent> FirstRing;
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Tail;   // vagoni e anelli che seguono
+	TArray<FVector> TailAt;
+	TArray<FStride> Strides;
+	TArray<FStation> Stations;
+	int32 WheelPart = -1, GunPartIdx = -1, Lids[2] = { -1, -1 };
+	FVector LandLast = FVector::ZeroVector;
+	float LandYaw = 0.f, LandGo = 0.f, LandWalk = 0.f, LandRoll = 0.f, LandLean = 0.f, LidOpen = 0.f, GunBite = 0.f, DrillSpin = 0.f, DrillAngle = 0.f;
 	USceneComponent* MechLeg[2] = { nullptr, nullptr };
 	USceneComponent* MechGun = nullptr;
 	float MechStep = 0.f;
@@ -233,7 +272,42 @@ private:
 	void BuildMech();
 	// (Claude di Simo) la cannoniera
 	void BuildGunship();
+	enum class ESeaPart : uint8 { PushA, PushB, GunA, GunB };
+	int32 SeaPart(ESeaPart What) const;
+	FVector SeaMuzzle(bool bRight) const;
+	const TCHAR* SeaGunName(bool bSecond) const;
+	FVector SeaEye(int32 S) const;
+	void AnimateSea(float Dt);
+	void FillSea(struct FEyeRideInfo& I) const;
+	float SeaT = 0.f;
 	void DriveGunship(float Dt);
+	// (Claude di Simo) i mezzi pesanti (Terra/EyeVehicleHeavy.cpp)
+	const TCHAR* BigName() const;
+	const TCHAR* BigGunName(bool bSecond) const;
+	float BigTop() const;
+	float BigLow() const;
+	FVector BigChase(const FRotator& View) const;
+	FVector BigEye(int32 S) const;
+	int32 BigPart(bool bSecond, bool bOther) const;
+	FVector BigMuzzle(bool bSecond, int32 Part) const;
+	void BuildBig();
+	void TickBig(float Dt);
+	void BigFire(bool bSecond, const FVector& Dir, AActor* Who);
+	void TickCargo(float Dt);
+	bool RideCarrier();
+	void FillBig(struct FEyeRideInfo& I) const;
+	UPROPERTY(Replicated) bool bBig = false;
+	UPROPERTY(Replicated) TObjectPtr<AEyeVehicle> Carrier;
+	UPROPERTY(Replicated) uint8 CarrySlot = 0;
+	TArray<FVector4> Blasts;   // gli scoppi della salva in arrivo (dove, fra quanto)
+	FVector LastDrop = FVector::ZeroVector;
+	float LastDropT = -1.f, CargoT = 0.f;
+	bool bAirborne = false, bCarried = false;
+	FVector AirEye(int32 S) const;
+	int32 AirGun(bool bRocket, bool bOther) const;
+	const TCHAR* AirGunName(bool bRocket) const;
+	void AirCut(float Dt);
+	float CutT = 0.f;
 	void SettleGunship(float Dt);
 	void GunshipBump(const FVector& At, float Lost, float Impact);
 	void UpdateGunshipSound(float Dt, float Thr);
@@ -270,12 +344,12 @@ private:
 	TWeakObjectPtr<AEyeSurvivor> Prey;
 	uint8 SeenShots2 = 0;
 	/** Il fondo della scatola dei colpi: lo scafo della barca sta anche sotto il pelo dell'acqua. */
-	float BodyLow() const { return IsBoat() ? -60.f : 0.f; }
+	float BodyLow() const { return bBig ? BigLow() : IsBoat() ? -60.f : 0.f; }
 	void AnimateMech(float Dt);
 	/** Alto quanto (la scatola dei colpi e delle spinte). */
-	float BodyTop() const { return Kind == EEyeVehicleKind::Mech ? 830.f : Kind == EEyeVehicleKind::Gunship ? 330.f : IsSub() ? 380.f : IsBoat() ? 215.f : (Kind == EEyeVehicleKind::Tank ? 260.f : 180.f); }
+	float BodyTop() const { return bBig ? BigTop() : Kind == EEyeVehicleKind::Mech ? 830.f : Kind == EEyeVehicleKind::Gunship ? (MechFaction == 0 ? 300.f : (MechFaction == 1 ? 390.f : 200.f)) : IsSub() ? (Fz() == 1 ? 210.f : 370.f) : IsBoat() ? 190.f : Rig ? LandTop() : (Kind == EEyeVehicleKind::Tank ? 260.f : 180.f); }
 	/** I cubetti della carrozzeria: il gundam e' grande, cubetti piu' grossi. */
-	float BlockRes() const { return Kind == EEyeVehicleKind::Mech ? 16.f : 7.f; }
+	float BlockRes() const { return Kind == EEyeVehicleKind::Mech || bBig ? 16.f : 7.f; }
 	FVector GetMuzzle() const;
 	UPROPERTY(Replicated) FEyeNetVehicle Net;
 	UPROPERTY(Replicated) TObjectPtr<AEyeSurvivor> NetDriverPawn;

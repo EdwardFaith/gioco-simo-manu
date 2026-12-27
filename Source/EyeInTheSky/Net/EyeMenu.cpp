@@ -1464,7 +1464,7 @@ void SEyeMenu::AddLook()
 		const int32 R = k == L_ColorA ? (int32)L_Deco : k;
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
 		[
-			SNew(SHorizontalBox).Visibility_Lambda([R]() { return R == L_Visor && GetSetting(TEXT("Faction"), 0) != 0 ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })   // il casco: solo i Seguaci
+			SNew(SHorizontalBox).Visibility_Lambda([R]() { return R == L_Visor ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })   // il casco vecchio non c'e' piu'
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(200.f)[SNew(STextBlock).Text(FText::FromString(LookTitle(R))).Font(Font(13)).ColorAndOpacity(Dim)]]
 			+ SHorizontalBox::Slot().AutoWidth()[Mini(LOCTEXT("LkPrev", "<"), [this, R]() { LookSet(R, LookGet(R) - 1); ApplyLookInGame(); }, 34.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -1487,12 +1487,6 @@ void SEyeMenu::AddLook()
 			return FText::FromString(Rk >= 8 ? FString(TEXT("SEI GENERALE: HAI TUTTE LE DECORAZIONI.")) : FString::Printf(TEXT("SEI %s, %d ONORE. LA PROSSIMA DECORAZIONE, %s, A %d ONORE (SI GUADAGNA NELLA CONQUISTA)."),
 				EyeFrontline::RankName(), EyeFrontline::Honor(), FEyeStyle::Name(FEyeStyle::Deco, Rk + 1, 0), EyeFrontline::RankAt(Rk + 1)));
 		})
-	];
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
-	[
-		SNew(STextBlock).AutoWrapText(true).Font(Font(11, false)).ColorAndOpacity(FLinearColor(1.f, 0.45f, 0.3f))
-		.Visibility_Lambda([]() { return GetSetting(TEXT("Visor"), 2) == 0 && GetSetting(TEXT("Faction"), 0) == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
-		.Text(LOCTEXT("LkNoVisor", "SENZA VISORE NON PUOI GUIDARE LE NAVI."))
 	];
 	for (int32 R = L_ColorA; R < L_Deco; ++R)
 	{

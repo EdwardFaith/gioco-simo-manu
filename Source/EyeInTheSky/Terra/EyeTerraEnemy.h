@@ -132,6 +132,7 @@ public:
 	bool IsHostileTo(const AEyeSurvivor* P) const;
 	bool IsInCover() const { return bCover && !bDead; }
 	bool HasLandedDead() const { return SkyFall == 2; }
+	void DebugHurt(float D) { Health -= D; }
 	void DebugKill(const FVector& Dir) { Die(Dir, nullptr, 0); }
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
 	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
@@ -256,6 +257,13 @@ private:
 	/** (Claude di Manu) i corpi veri fatti in Blender sui pezzi del soldato (Seguaci rossi, Fedeli ad anelli, Fnord ragni):
 	 *  i cubetti restano nascosti per i colpi; un pezzo staccato vola via col suo modello e il sangue. */
 	void ApplyModelBody();
+	// (Claude di Simo) gli angeli selvatici coi modelli veri: Terra/EyeTerraCelestial.cpp
+	void ApplyCelestialModel();
+	void TickCelestialModel();
+	float WheelSight() const;
+	TWeakObjectPtr<UStaticMeshComponent> MaskModel;
+	bool bMaskBroken = false;
+	TArray<int32> WheelEyes;   // la ruota: ogni occhio e' un pezzo che si puo' accecare
 	/** (Claude di Simo) il ragno robot (rif. 12): modelli e propulsori verdi, vedi Terra/EyeSpiderRobot.cpp */
 	void ApplySpiderModel();
 	void TickSpiderModel(float Dt);

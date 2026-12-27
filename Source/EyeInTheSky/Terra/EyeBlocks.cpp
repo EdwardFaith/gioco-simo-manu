@@ -134,7 +134,10 @@ void UEyeBlockMesh::ShellHoles()
 		if (void* To = Mip.BulkData.Lock(LOCK_READ_WRITE)) { FMemory::Memcpy(To, D.GetData(), FMath::Min<int64>(Num, Mip.BulkData.GetBulkDataSize())); }
 		Mip.BulkData.Unlock();
 		Bitten->UpdateResource();
-		if (UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_CorpoScavo")), this))
+		// (Claude di Simo) i mostri e i colossi hanno M_CorpoMostro (Tools/materiale_ricco.py): bucati restano di quel materiale
+		const UMaterialInterface* Was = Shell->GetMaterial(0);
+		const bool bBeast = Was && Was->GetFName() == TEXT("M_CorpoMostro");
+		if (UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(EyeAssets::Material(bBeast ? TEXT("M_CorpoMostroScavo") : TEXT("M_CorpoScavo")), this))
 		{
 			M->SetTextureParameterValue(TEXT("Tolti"), Bitten);
 			M->SetVectorParameterValue(TEXT("Angolo"), FLinearColor(ShLo.X, ShLo.Y, ShLo.Z, Res));

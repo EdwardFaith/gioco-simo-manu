@@ -235,6 +235,9 @@ PEZZI = {
 }
 
 
+import colossi_ricchi; colossi_ricchi.applica(globals())   # (Claude di Simo) i tre colossi rifatti
+
+
 def cubi(p, f, occhi):
     """Il pezzo liscio -> i cubetti: (lo, pieno, superficie, colore[x,y,z,7], segno d'occhio)."""
     GRANA = GR[f]
@@ -336,15 +339,13 @@ def main():
                 m("Coscia", (0, sy * 95, 430), r, mir); q = V(0, sy * 95, 430) + r @ V(0, 0, -210)
                 m("Stinco", q, rot(0, 0, sy * -3), mir); q = q + rot(0, 0, sy * -3) @ V(0, 0, -180); m("Piede", (0, q[1], 40), None, mir)
                 r = rot(8, 0, sy * -14); m("Braccio", (0, sy * 180, 655), r, mir); q = V(0, sy * 180, 655) + r @ V(0, 0, -150)
-                m("Avambraccio", q, rot(42, 0, sy * -4), mir)
+                m("Cannone" if f == "R" and sy > 0 else "Avambraccio", q, rot(42, 0, sy * -4), mir)
             Z = 480
             if f == "R":
                 for mir in (0, 1): st("ROB_R_AlaPiume", (-110, 80, Z + 220), (0, -15, 0), 0.62, mir)
-                st("AN_Fucile", (150, 225, 400), (0, 0, 0), 4.2)
             else:
                 for mir in (0, 1):
                     for pt, zz, s in ((38, 235, 0.52), (4, 190, 0.6), (-34, 130, 0.46)): st("INC_O_Ala", (-120, 60, Z + zz), (0, -12, -pt), s, mir)
-                    for k in range(4): st("AO_Fucile", (40 - 30 * k, 330 + 50 * (k % 2), Z + 330 - 130 * k), (10 - 8 * k, 4, 0), 3.4, mir)
                     st("INC_O_Anello", (0, 235, Z + 40), (90, 0, 0), 0.1, mir)
                 st("INC_O_Anello", (0, 0, Z + 140), (62, 0, 28), 0.26); st("INC_O_Anello", (0, 0, Z + 140), (62, 180, 28), 0.24)
                 st("INC_O_Anello", (0, 0, Z + 395), (84, 0, 0), 0.12)
@@ -363,7 +364,7 @@ def main():
                     m("Femore", hip, r1, mir); m("Tibia", knee, r2, mir)
                 for k, (x, yw) in enumerate(((50, -8), (-40, 16))):
                     r = rot(0, sy * yw, 0); s0 = V(x, sy * 66, H + 60); m("Braccio", s0, r, mir)
-                    q = s0 + r @ V(130, sy * 40, 200); st("AV_Fucile", (q[0], q[1] * sy, q[2]), (14, yw, 0), 3.6, mir)
+                    pass   # niente fucili: le falci
                 m("Palpo", (130, sy * 60, H - 30), rot(-10, sy * 8, 0), mir)
         for o in bpy.data.objects:
             if o.type == 'MESH' and not o.name.split(".")[0].endswith("_c"): o.hide_render = True

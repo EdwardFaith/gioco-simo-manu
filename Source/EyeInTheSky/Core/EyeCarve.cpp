@@ -22,6 +22,10 @@ namespace
 	UMaterialInterface* Mine() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoMio")); return M; }
 	UMaterialInterface* MineBroken() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoMioRotto")); return M; }
 
+	// (Claude di Simo) i modelli nuovi (Tools/materiale_ricco.py): ruggine, venature del marmo, chitina
+	UMaterialInterface* Rich() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoRicco")); return M; }
+	UMaterialInterface* RichBroken() { static UMaterialInterface* M = EyeAssets::Material(TEXT("M_CorpoRiccoRotto")); return M; }
+
 	float Volume(const FHoles& S)
 	{
 		double V = 0.0;
@@ -45,7 +49,8 @@ namespace EyeCarve
 		if (!C || !C->IsVisible() || !C->GetStaticMesh() || Radius <= 0.f || C->IsA<UInstancedStaticMeshComponent>()) { return false; }
 		UMaterialInterface* Now = C->GetMaterial(0);
 		const bool bMine = Now && (Now == Mine() || Now == MineBroken());
-		if (!bMine && Now != Whole() && Now != Broken()) { return false; }
+		const bool bRich = Now && (Now == Rich() || Now == RichBroken());
+		if (!bMine && !bRich && Now != Whole() && Now != Broken()) { return false; }
 		const FTransform T = C->GetComponentTransform();
 		const float Sc = FMath::Max(T.GetScale3D().GetAbsMax(), 0.001f);
 		const FBox B = C->GetStaticMesh()->GetBoundingBox();
@@ -75,7 +80,7 @@ namespace EyeCarve
 		}
 		else { S.H[S.N++] = FVector4(L, R); }
 		C->SetCustomPrimitiveDataVector4(FirstData + k * 4, S.H[k]);
-		if (UMaterialInterface* Open = bMine ? MineBroken() : Broken(); Now != Open) { C->SetMaterial(0, Open); }
+		if (UMaterialInterface* Open = bMine ? MineBroken() : (bRich ? RichBroken() : Broken()); Now != Open) { C->SetMaterial(0, Open); }
 		if (bEat && Eaten(C) > 0.7f)
 		{
 			// ne resta troppo poco: si sbriciola
@@ -136,5 +141,6 @@ namespace EyeCarve
 		for (int32 i = 0; i < NumHoles; ++i) { C->SetCustomPrimitiveDataVector4(FirstData + i * 4, FVector4(0, 0, 0, 0)); }
 		if (C->GetMaterial(0) == Broken()) { C->SetMaterial(0, Whole()); }
 		else if (C->GetMaterial(0) == MineBroken()) { C->SetMaterial(0, Mine()); }
+		else if (C->GetMaterial(0) == RichBroken()) { C->SetMaterial(0, Rich()); }
 	}
 }

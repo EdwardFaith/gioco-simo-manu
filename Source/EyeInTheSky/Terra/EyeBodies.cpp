@@ -102,8 +102,10 @@ void UEyeBodies::Put(int32 Id, const FTransform& T, const FEyeBodyLook& L)
 			int32& Of = TornOf[Id * NumLod + l];
 			if (Of == INDEX_NONE)
 			{
-				UMaterialInterface* Mat = EyeAssets::Material(TEXT("M_CorpoRotto"));
 				UStaticMesh* Mesh = Groups[Id * NumLod + l].C ? Groups[Id * NumLod + l].C->GetStaticMesh() : nullptr;
+				// (Claude di Simo) i corpi nuovi hanno M_CorpoRicco: feriti restano di quel materiale
+				const bool bRich = Mesh && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetFName() == TEXT("M_CorpoRicco");
+				UMaterialInterface* Mat = EyeAssets::Material(bRich ? TEXT("M_CorpoRiccoRotto") : TEXT("M_CorpoRotto"));
 				if (Mat && Mesh) { Of = Torn.Num(); MakeGroup(Torn.AddDefaulted_GetRef(), Mesh, l, Mat, NumData + PieceHoles * 4); }
 			}
 			if (Of != INDEX_NONE) { Add(Torn[Of], T, L, H); return; }

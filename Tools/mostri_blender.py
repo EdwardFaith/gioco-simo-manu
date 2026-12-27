@@ -980,6 +980,11 @@ C.PEZZI["M3"] = {"Torace": (X_Torace, ()), "Ventre": (X_Ventre, [((-190, 0, 300)
 C.PEZZI["M8"] = {"Testa": (O_Testa, [((280, 0, -210), 170)]), "Mandibola": (O_Mandibola, ()), "Anello": (O_Anello, ()), "Coda": (O_Coda, ())}
 
 
+# (Claude di Simo) i dettagli nuovi dei dieci mostri
+import mostri_ricchi
+mostri_ricchi.applica(globals())
+
+
 def ossa(H, F, A, B, piega):
     """Due ossa da H a F: gli assi (X lungo l'osso, Z verso la piega)."""
     D = F - H; L = min(np.linalg.norm(D), (A + B) * 0.998); D = unit(D); N = unit(V(*piega) - D * np.dot(V(*piega), D))

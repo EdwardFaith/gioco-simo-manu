@@ -551,7 +551,7 @@ void AEyeTerraPlaces::ParkVehicle(const FPlace& P)
 	{
 	case EPlace::BanditFort: Kind = EEyeVehicleKind::Tank; break;
 	case EPlace::BanditOutpost: Kind = EEyeVehicleKind::Jeep; break;
-	case EPlace::Metro: case EPlace::CivilOutpost: Kind = EEyeVehicleKind::Sedan; break;
+	case EPlace::Metro: case EPlace::CivilOutpost: Kind = EEyeVehicleKind::Jeep; break;
 	default: return;
 	}
 	if (VehicleSpawned.Contains(P.Id)) { return; }
@@ -597,7 +597,7 @@ void AEyeTerraPlaces::ParkVehicle(const FPlace& P)
 		if (!bOk) { continue; }
 		VehicleSpawned.Add(P.Id);
 		AEyeVehicle::Spawn(GetWorld(), Kind, FVector(C.X, C.Y, G0), Yaw);
-		UE_LOG(LogTemp, Display, TEXT("EyeTerraPlaces: %s parcheggiato a %s (%s)"), Kind == EEyeVehicleKind::Tank ? TEXT("carro") : (Kind == EEyeVehicleKind::Jeep ? TEXT("jeep") : TEXT("auto")), *C.ToString(), PlaceName(P.Type));
+		UE_LOG(LogTemp, Display, TEXT("EyeTerraPlaces: %s parcheggiato a %s (%s)"), Kind == EEyeVehicleKind::Tank ? TEXT("mezzo pesante") : TEXT("mezzo veloce"), *C.ToString(), PlaceName(P.Type));
 		return;
 	}
 }

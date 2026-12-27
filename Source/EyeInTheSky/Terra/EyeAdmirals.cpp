@@ -527,61 +527,36 @@ void AEyeWar::UpdateMechs(float Dt)
 	static const bool bNo = FParse::Param(FCommandLine::Get(), TEXT("EyeNoMechs"));
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (bNo || !W || !EyeConquest::Get(this)) { return; }
-	AEyeVehicle* Have[3] = { nullptr, nullptr, nullptr };
-	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsMech()) { Have[FMath::Clamp(It->GetMechFaction(), 0, 2)] = *It; } }
 	TArray<AEyeSurvivor*> Players;
 	EyeNet::Survivors(this, Players);
 	// (Claude di Simo) LE CANNONIERE: una per fazione. Quella della fazione di chi ospita alla sua base (accanto al deposito), le altre
 	// vicino al gundam della loro capitale. Distrutta o lasciata sola lontano, dopo 5 minuti ne arriva una nuova al suo posto.
-	AEyeVehicle* Gun[3] = { nullptr, nullptr, nullptr };
-	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsGunship()) { Gun[FMath::Clamp(It->GetMechFaction(), 0, 2)] = *It; } }
+	AEyeVehicle* Gun[6] = {};
+	for (TActorIterator<AEyeVehicle> It(GetWorld()); It; ++It) { if (It->IsGunship()) { Gun[FMath::Clamp(It->GetMechFaction(), 0, 2) + (It->IsBig() ? 3 : 0)] = *It; } }
 	static const bool bGunTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCannonieraTest"));
-	for (int32 F = 0; F < 3 && !bGunTest; ++F)
+	for (int32 G = 0; G < 6 && !bGunTest; ++G)   // 0..2 i leggeri, 3..5 i pesanti
 	{
-		if (AEyeVehicle* V = Gun[F])
+		const int32 F = G % 3;
+		const bool bHeavy = G >= 3;
+		if (AEyeVehicle* V = Gun[G])
 		{
 			bool bSomeone = V->HasDriver();
 			for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), V->GetActorLocation()) < 30000.f) { bSomeone = true; } }
-			GunWreckT[F] = V->IsWrecked() ? GunWreckT[F] + 3.f : 0.f;
-			GunAloneT[F] = bSomeone ? 0.f : GunAloneT[F] + 3.f;
-			if (GunWreckT[F] >= 300.f || GunAloneT[F] >= 300.f) { V->Destroy(); GunWreckT[F] = GunAloneT[F] = 0.f; }
+			GunWreckT[G] = V->IsWrecked() ? GunWreckT[G] + 3.f : 0.f;
+			GunAloneT[G] = bSomeone ? 0.f : GunAloneT[G] + 3.f;
+			if (GunWreckT[G] >= 300.f || GunAloneT[G] >= 300.f) { V->Destroy(); GunWreckT[G] = GunAloneT[G] = 0.f; }
 			continue;
 		}
 		FVector Post = MechPost(F);
 		EyeTerra::FPlace HB;
 		if (W->GetGen().HomeBunker(HB) && (int32)HB.Faction == F) { Post = FVector((HB.Center.X + 140.f) * EyeTerra::VoxelSize, (HB.Center.Y - 20.f) * EyeTerra::VoxelSize, HB.Ground * EyeTerra::VoxelSize); }
 		if (Post.IsZero()) { continue; }
+		if (bHeavy) { Post += FVector(-4200.f, 3000.f, 0.f); }
 		bool bNear = false;
 		for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), Post) < 20000.f) { bNear = true; } }
 		FVector Ground;
-		if (!bNear || !AEyeVehicle::FindGunshipSpot(this, Post, Ground)) { continue; }
-		if (AEyeVehicle::SpawnGunship(GetWorld(), F, Ground, 180.f)) { UE_LOG(LogTemp, Display, TEXT("EyeGunship: la cannoniera dei %s e' pronta a %s (%.0f m dal suo posto)"), SideName(F), *Ground.ToCompactString(), FVector::Dist2D(Ground, Post) / 100.f); }
-	}
-	for (int32 F = 0; F < 3; ++F)
-	{
-		if (AEyeVehicle* V = Have[F])
-		{
-			if (!V->IsWrecked()) { MechWreckT[F] = 0.f; continue; }
-			MechWreckT[F] += 3.f;
-			if (MechWreckT[F] < 300.f) { continue; }
-			V->Destroy();   // il rottame se lo portano via: ne arriva un altro
-			MechWreckT[F] = 0.f;
-			continue;
-		}
-		const FVector Post = MechPost(F);
-		if (Post.IsZero()) { continue; }
-		// solo se qualcuno e' vicino (li' il mondo e' pronto, se no cadrebbe nel vuoto)
-		bool bNear = false;
-		for (const AEyeSurvivor* P : Players) { if (P && FVector::Dist2D(P->GetActorLocation(), Post) < 25000.f) { bNear = true; } }
-		if (!bNear || !W->IsGeneratedAt(Post) || !W->IsAreaReady(Post, 1)) { continue; }
-		FVector Ground = Post;
-		Ground.Z = W->GroundZ(Post) + 5.f;
-		const float Yaw = (EyeConquest::Get(this)->Cities[HomeCity(F)].Center() - Post).Rotation().Yaw + 180.f;   // guarda fuori dalla citta'
-		if (AEyeVehicle* V = AEyeVehicle::SpawnMech(GetWorld(), F, Ground, Yaw))
-		{
-			V->MakeArmy(EyeTeam::FactionFirst + F, true, Ground, SideColor(F));
-			UE_LOG(LogTemp, Display, TEXT("EyeMech: il gundam dei %s e' di guardia alla capitale (%s)"), SideName(F), *Ground.ToCompactString());
-		}
+		if (!bNear || !AEyeVehicle::FindGunshipSpot(this, Post, Ground, bHeavy)) { continue; }
+		if (AEyeVehicle::SpawnGunship(GetWorld(), F, Ground, 180.f, bHeavy)) { UE_LOG(LogTemp, Display, TEXT("EyeGunship: il volante dei %s e' pronto a %s (%.0f m dal suo posto)"), SideName(F), *Ground.ToCompactString(), FVector::Dist2D(Ground, Post) / 100.f); }
 	}
 }
 

@@ -436,7 +436,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.bSeated = RideV != nullptr;   // passeggero: seduto, ma con l'arma in mano
 	A.bPilot = (Pose.Extra & EyePoseExtra::Helm) != 0;
 	const AEyeVehicle* AnyV = Cast<AEyeVehicle>(Pose.Vehicle);
-	A.bHidden = AnyV && (AnyV->IsSub() || AnyV->GetKind() == EEyeVehicleKind::Mech);   // (Claude di Simo) dentro il sottomarino non si vede
+	A.bHidden = AnyV && (AnyV->IsSub() || AnyV->IsBig() || AnyV->GetKind() == EEyeVehicleKind::Mech);   // (Claude di Simo) dentro il sottomarino non si vede
 	RemoteLastPos = Target;
 	// (Claude di Manu) le mosse di fazione degli altri: due armi, filo del rampino, tuffo e schianto
 	const uint8 Mv = Pose.Move & 15;
@@ -1300,7 +1300,7 @@ void AEyeSurvivor::UpdatePassenger(float Dt)
 	if (In.bThirdKey && !IsInMenu()) { V->ToggleView(this); }   // V: da fuori o dal posto
 	Teleport(V->GetPassengerEye(PassengerSeat, bLean) - FVector(0.f, 0.f, EyeHeight));
 	// il cannoniere: clic = il cannone (lo spara chi muove il carro)
-	if (IsTankGunner() && In.bFirePressed && !IsInMenu())
+	if (IsTankGunner() && !IsInMenu() && (In.bFirePressed || (In.bFire && V->IsLight() && FMath::Fmod(PassengerTime, 0.15f) < Dt)))   // (Claude di Simo) il veloce spara a raffica
 	{
 		const FVector Dir = V->AimDir(this);
 		if (!EyeNet::IsNet(this) || HasAuthority())

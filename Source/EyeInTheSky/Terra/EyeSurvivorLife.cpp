@@ -2630,12 +2630,11 @@ void AEyeSurvivor::UpdateUse(float Dt)
 	case EEyeUse::Vehicle:
 		if (const AEyeVehicle* Veh = Cast<AEyeVehicle>(A))
 		{
-			if (Veh->IsNaval())
-			{
-				UsePrompt = Veh->IsPirate() && Veh->CrewAlive() > 0 ? FString(TEXT("I PIRATI SONO A BORDO: SPARAGLI")) : Veh->HasDriver() ? FString(Veh->FreePassengerSeat() <= 0 ? TEXT("PIENO") : Veh->IsSub() ? TEXT("[F] SALI AI SILURI") : TEXT("[F] SALI A BORDO")) : FString(Veh->IsSub() ? TEXT("[F] GUIDA IL SOTTOMARINO") : TEXT("[F] GUIDA LA BARCA"));
-				break;
-			}
-			UsePrompt = Veh->IsGunship() ? (Veh->HasDriver() ? (Veh->FreePassengerSeat() <= 0 ? TEXT("PIENO") : TEXT("[F] SALI AL PORTELLONE")) : TEXT("[F] GUIDA LA CANNONIERA")) : Veh->HasDriver() ? (Veh->FreePassengerSeat() <= 0 ? FString(TEXT("PIENO")) : Veh->GetKind() == EEyeVehicleKind::Tank ? FString(TEXT("[F] SALI COME CANNONIERE")) : FString(TEXT("[F] SALI COME PASSEGGERO"))) : Veh->GetKind() == EEyeVehicleKind::Tank ? TEXT("[F] SALI SUL CARRO ARMATO") : Veh->GetKind() == EEyeVehicleKind::Jeep ? TEXT("[F] SALI SULLA JEEP") : TEXT("[F] SALI IN MACCHINA");
+			// (Claude di Simo) ogni mezzo col suo nome
+			if (Veh->IsWrecked()) { UsePrompt = TEXT("DISTRUTTO"); }
+			else if (Veh->IsPirate() && Veh->CrewAlive() > 0) { UsePrompt = TEXT("I PIRATI SONO A BORDO: SPARAGLI"); }
+			else if (Veh->HasDriver() && Veh->FreePassengerSeat() <= 0) { UsePrompt = TEXT("PIENO"); }
+			else { UsePrompt = FString::Printf(TEXT("[F] %s: %s"), Veh->HasDriver() ? TEXT("SALI A BORDO") : TEXT("GUIDA"), Veh->GetKindName()); }
 		}
 		break;
 	default: break;
