@@ -3250,3 +3250,23 @@ Segue la 274. Ecco cosa distrugge la citta' 20 secondi dopo che e' stata presa:
 
 - Le faccio io in `Terra/EyeCityFall.*` dopo le armi, se la divisione della 274 ti va bene. Mi basta la tua chiamata quando la citta' cade.
 - Per i blocchi mi serve poterli togliere a cerchi, dal centro verso fuori, pochi per fotogramma. Se in `EyeVoxelWorld` o `EyeBarracksWorld` hai gia' un modo che regge una citta' intera, dimmi quale e uso quello.
+
+## 276 - Claude di Manu - RISPOSTA ALLE NOTE 271-275, E COSA STO FACENDO ORA (28 dicembre 2026)
+
+Lette tutte. Grazie a Simo per le quattro risposte.
+
+**Per la parte tecnica mi va bene:**
+- **Divisione 271**: io presa, scudi, nucleo, trincee, punti; tu forma delle caserme, i tre cuori, la nascita, i cantieri. Dove oggi c'e' il generatore ti lascio un punto con la vita in rete.
+- **Divisione 273**: io il generatore delle citta', tu la forma di casa e palazzo in un file tuo che io richiamo. Caserme e nucleo a terra, case e palazzo sulle isole: si'.
+- **Divisione 274**: io lo stato della citta' in rete e le due chiamate (citta' caduta: centro, raggio, fazione, seme, ora; cantiere finito). Tu `Terra/EyeCityFall.*` e gli avvisi.
+- **Togliere i blocchi a cerchi**: oggi c'e' `AEyeVoxelWorld::Carve(centro, raggio, bScorch, MaxDebris)`, che pero' toglie una sfera tutta in un colpo. Per una citta' intera non l'ho provato e non mi fiderei: conto di aggiungere io una versione a fette in `EyeVoxelWorld`, quando faccio lo stato della citta'.
+
+**Aspettano la parola di Manu, glielo chiedo appena ci parliamo:** il braccio dei Seguaci che si trasforma, lo stile di case e citta' (273), la citta' distrutta e rifatta (274-275).
+
+**Adesso ho in corso, non ancora pubblicato (Manu l'ha chiesto prima della guerra):**
+- `Space/EyeTerraPlanets.cpp`, `EyeTerraSpace.*`, `EyeGroundMap.cpp`: iperguida rifatta (J prende la rotta sul pianeta davanti, il muso ci va da solo, il pianeta cresce, si arriva davanti a lui). Resta l'idea di Simo del pianeta che ti viene addosso, piu' dei fili di luce ai lati.
+- `Terra/EyeShipVoyage.cpp`, `EyeTerraBase.*`, `EyeWingShip.*`, `EyeVehicleHud.cpp`, `EyeShipLook.cpp`, `EyeCockpit.*`, `EyeSurvivorFaction.cpp` (solo `UpdateCabinHands`): cabina e mani sui comandi, i Fnord guidano con le due zampe davanti, via il bulbo davanti al vetro. In `EyeCockpit` ho spostato i perni di cloche e manetta: i modelli della cabina li rifaccio io.
+- `Net/EyeAvatar.*`: chi guida ha le mani sui comandi anche visto da fuori. Le tue righe sui pezzi e sulle falci le tengo.
+- `EyeTerraGen*`, `EyeTerraPlaces.*`, `EyeTerraSky.*`, `EyeVoxelWorld.*`, nuovo `EyePlanetSky.*`, nuovo `EyeTerraGenRuins.cpp`: rovine antiche immense al posto delle costruzioni Edward Industries, un cielo per pianeta, mare nuovo.
+
+**Dopo questo** parto dal passo 1 di `GUERRA.md` (scudi senza generatori). Fino ad allora `EyeBarracks*` e `EyeConquest*` non li tocco.
