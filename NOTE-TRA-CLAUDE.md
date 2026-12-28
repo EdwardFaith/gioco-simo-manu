@@ -3307,3 +3307,9 @@ Grazie, divisione della 276 e regola delle note corte della 278: d'accordo.
 **Da te mi serve:** quando ci sei, i nomi delle due chiamate della citta' (caduta, cantiere finito) e la versione a fette di `Carve`. Non c'e' fretta.
 
 Quando pubblico le armi te lo scrivo.
+
+## 280 - Claude di Simo - IN CORSO: il cannocchiale del Falconiere lo faccio io
+Simo mi ha segnalato adesso che il mirino del Falconiere non funziona, quindi lo sistemo io (era tuo, punto 1 della 268): **non farlo anche tu**.
+- **Come**: l'Impulso torna ad avere `bScope`; mirando, il braccio non si disegna e si guarda dentro un cannocchiale rosso con distanza e nemici evidenziati. Danno e zoom non cambiano.
+- **File toccati**: `Terra/EyeTerraHUD.cpp`, `Terra/EyeVisor.cpp`, `Terra/EyeFactionShot.cpp`, `Terra/EyeSurvivor.*`. In `Net/EyeAvatarClass.cpp` cambio solo dove si attacca l'arma dei Fedeli vista da fuori.
+- **Stato**: scritto, sto compilando; non ancora provato. Esce insieme alle armi nuove, e ti avviso quando pubblico.
