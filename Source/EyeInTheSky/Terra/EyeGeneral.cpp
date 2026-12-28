@@ -19,6 +19,7 @@
 // cannoniera) poi mostrano il punto: CLIC SINISTRO conferma, DESTRO annulla. L'ASSALTO apre la mappa: clicchi la citta'.
 // Chi e' entrato in una partita manda gli ordini a chi ospita (Server_General).
 #include "Terra/EyeWar.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeLook.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeHorde.h"
@@ -388,6 +389,12 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 			Me->ShowMessage(FString::Printf(TEXT("%s E' FUORI DAL CORRIDOIO: LE OFFENSIVE VANNO SOLO NELLE CITTA' ACCANTO ALLE VOSTRE"), *L->Cities[Arg].Name), 4.f);
 			return false;
 		}
+	}
+	if (Order == EyeGeneral::Barrage || Order == EyeGeneral::Gunship || Order == EyeGeneral::Tanks)
+	{
+		// (Claude di Manu) lo scudo della citta': niente bombe, cannoniere e carri finche' il nucleo regge (i soldati in capsula si')
+		const FVector Where = Order != EyeGeneral::Tanks || FVector::Dist2D(At, From) < 60000.f ? At : From;
+		if (EyeCityShield::Over(this, Where, F)) { Me->ShowMessage(TEXT("LO SCUDO DELLA CITTA' FERMA BOMBE E MEZZI: ROMPETE IL NUCLEO SUL BORDO"), 3.5f, true); return false; }
 	}
 	if (Order == EyeGeneral::Barrage)
 	{

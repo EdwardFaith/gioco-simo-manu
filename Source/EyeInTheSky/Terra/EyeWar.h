@@ -240,6 +240,14 @@ public:
 	static constexpr int32 FlagBit = 1 << 24;
 	/** (Claude di Simo) E quelli agli oggetti da campo di battaglia (Terra/EyeFieldProps.h). */
 	static constexpr int32 FieldBit = 1 << 25;
+	/** (Claude di Manu) E quelli al nucleo di una citta': la citta' | CoreBit. Vale anche come "punto" per gli operai (Terra/EyeCityShield.cpp). */
+	static constexpr int32 CoreBit = 1 << 26;
+	/** Il lavoro degli operai Point (una caserma o un nucleo): la citta' (-1 non esiste), dove, quanto e' largo, come si chiama. */
+	int32 JobCity(int32 Point) const;
+	FVector JobFeet(int32 Point) const;
+	float JobHalf(int32 Point) const;
+	FString JobName(int32 Point) const;
+	void BlastCores(const FVector& Center, float Radius);
 	int32 DebugFlag(int32 Point) const { const FBarracksVis* V = BarracksVis.Find(Point); return V && V->Pole ? V->FlagSide : -1; }
 	void DebugSetOwner(int32 Point, int32 Side);
 	void BlastTrench(const FVector& Center, float Radius);
@@ -269,7 +277,7 @@ public:
 	/** Quante armate mette ogni clic sulla mappa. */
 	static constexpr int32 PlaceStep = 50;
 	/** (Claude di Manu) Cosa c'e' da fare per gli operai di ForSide al punto (solo sui propri): 0 niente. */
-	enum EJob : int32 { JobNone = 0, JobShield, JobRuin, JobWalls, JobFlak, JobHeart = 6 };
+	enum EJob : int32 { JobNone = 0, JobShield, JobRuin, JobWalls, JobFlak, JobHeart = 6, JobCore = 7 };
 	int32 JobAt(int32 Point, int32 ForSide) const;
 	/** Dove gli operai di ForSide servono di piu' in una citta' (-1: da nessuna parte). */
 	int32 NearestRuin(int32 City, const FVector& At, int32 ForSide) const;
@@ -496,6 +504,26 @@ private:
 	void UpdateRect(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	float ShieldMsgT = 0.f;
+	// (Claude di Manu) IL NUCLEO E LO SCUDO DELLA CITTA' (Terra/EyeCityShield.cpp)
+	struct FCoreVis
+	{
+		UEyeBlockMesh* M = nullptr;
+		class UEyeMesh* Dome = nullptr;
+		int32 Mode = -1, Style = -1, DomeStyle = -1;   // 0 in piedi, 1 rotto
+		bool bOn = false;
+		float K = -1.f, FxT = 0.f;
+	};
+	TMap<int32, FCoreVis> CoreVis;
+	TMap<int32, float> CoreHPF;
+	int32 CoreDome = -1;
+	float CoreScanT = 0.f;
+	void DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 BySide);
+	void CoreTick(FEyeNetConquest& S, int32 City, float Dt);
+	void UpdateCores(float Dt, AEyeSurvivor* Me);
+	int32 RayCore(const FVector& Start, const FVector& Dir, float& Best, int32 IgnoreSide) const;
+	bool PushCore(FVector& Center, float Radius) const;
+	void ChipCore(int32 City, float Damage, const FVector& At);
+	void CoreTest(float Dt, AEyeSurvivor* Me);   // -EyeNucleoTest (Terra/EyeCityShieldTest.cpp)
 	TMap<int32, FBarracksVis> BarracksVis;
 	/** Sul server: quanto hanno ricaricato gli operai (scudo) e la vita vera, in danno, dei cuori feriti. */
 	TMap<int32, float> GenHPF;

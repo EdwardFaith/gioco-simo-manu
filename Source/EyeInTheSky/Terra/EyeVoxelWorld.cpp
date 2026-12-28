@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyePlanetSky.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
@@ -1620,7 +1621,7 @@ void AEyeVoxelWorld::DetonateFX(const FVector& Center, float Radius)
 {
 	EyePlanetRules::OnBoom(this, Center, Radius);   // (Claude di Simo) il gas di Velo, la giungla che prende fuoco
 	if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(this)) { Pl->BreakScreensNear(Center, Radius); }   // anche gli schermi si rompono
-	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); War->BlastTrench(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
+	if (AEyeWar* War = AEyeWar::Get(this)) { War->BlastFurnish(Center, Radius); War->BlastTrench(Center, Radius); War->BlastCores(Center, Radius); }   // (Claude di Manu) e i mobili delle caserme
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
 		FX->Fireball(Center, Radius);
@@ -1653,7 +1654,7 @@ void AEyeVoxelWorld::Detonate(const FVector& InCenter, float Radius, float Damag
 {
 	// (Claude di Manu) lo scudo di una caserma ferma granate, razzi e cannonate di chi sta fuori: scoppiano sulla cupola
 	FVector Center = InCenter, Skin;
-	if (!EyeNet::IsApplying()) { AEyeWar::ShieldBoom(this, Center, Cause); }
+	if (!EyeNet::IsApplying()) { AEyeWar::ShieldBoom(this, Center, Cause); EyeCityShield::Boom(this, Center, Cause); }   // (e quello della citta' i colpi di mezzi e navi)
 	// (Claude di Manu) i pezzi della nave-casa vicini all'esplosione perdono vita (si staccano e cadono)
 	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(this, Fleet); for (AEyeTerraBase* LookB : Fleet) { LookB->BlastLook(Center, Radius, Damage); } }
 	if (EyeNet::IsNet(this) && !EyeNet::IsApplying())

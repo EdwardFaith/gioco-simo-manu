@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyePad.h"
 #include "InputKeyEventArgs.h"
@@ -1254,6 +1255,19 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			if (B.Explode > 0.f && W && !B.bCosmetic) { W->Detonate(Skin - Dir * 40.f, B.Explode, B.Damage * 1.5f, B.Owner.Get()); }
 			Bullets.RemoveAtSwap(i);
 			continue;
+		}
+		// (Claude di Manu) lo scudo della citta': i colpi di mezzi e navi
+		if (EyeCityShield::Shot(this, A, End, B.Faction, Skin))
+		{
+			FVector HeavyAt;
+			int32 HeavySide = -1;
+			if (EyeCityShield::Heavy(this, B.Owner.Get(), HeavyAt, HeavySide) && EyeCityShield::Shot(this, A, End, HeavySide, Skin))
+			{
+				EyeCityShield::Touch(this, Skin, Cast<AEyeSurvivor>(B.Owner.Get()), TEXT("I COLPI"));
+				if (B.Explode > 0.f && W && !B.bCosmetic) { W->Detonate(Skin - Dir * 60.f, B.Explode, B.Damage, B.Owner.Get()); }
+				Bullets.RemoveAtSwap(i);
+				continue;
+			}
 		}
 		// (Claude di Simo) che colpo e': quello di chi l'ha sparato (Terra/EyeImpact)
 		uint8 BlowHit = EyeImpact::None;

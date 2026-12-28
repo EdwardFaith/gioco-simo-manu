@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyCraft.h"
@@ -1064,6 +1065,7 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 				FVector G = PlayerPos + D * FMath::FRandRange(9000.f, 14000.f);
 				if (!W->IsGeneratedAt(G) || Dir->IsSafeZone(G, 4000.f)) { continue; }
 				G.Z = W->GroundZ(G);
+				if (EyeCityShield::Over(this, G, Free->Side)) { continue; }   // (Claude di Manu) non dentro lo scudo di una citta' nemica
 				if (G.Z < (WaterLevel + 1) * VoxelSize) { continue; }
 				// (Claude di Manu) solo dove ci sta: niente palazzi che le entrano nella pancia
 				bool bTall = false;
@@ -1556,6 +1558,7 @@ void AEyeSkyWar::UpdateShells(float Dt, const FVector& PlayerPos)
 		if (W && W->IsGeneratedAt(P))
 		{
 			P.Z = W->GroundZ(P);
+			EyeCityShield::FromSky(this, P, -1);   // (Claude di Manu) si ferma sullo scudo della citta'
 			if (EyeNet::IsClient(this)) { W->DetonateFX(P, 420.f); } else { W->Detonate(P, 420.f, 260.f, nullptr); }
 			if (FX)
 			{
@@ -2191,7 +2194,7 @@ bool AEyeSkyWar::BombardBelow(FEyeCapital& C, const FVector& Over)
 	const FVector From = C.Root->GetComponentTransform().TransformPosition(C.Guns.Num() ? C.Guns[FMath::RandRange(0, C.Guns.Num() - 1)] : FVector::ZeroVector);
 	if (AEyeHorde* Hd = AEyeHorde::Get(this, true)) { Hd->PlaySupport(1, From, Target, C.Side, false); }
 	if (AEyeNetState* NS = AEyeNetState::Get(this); NS && EyeNet::IsNet(this)) { NS->Multicast_Support(1, From, Target, (uint8)C.Side); }
-	for (int32 k = 0; k < 3; ++k) { CapitalShot(C, From, Target + FMath::VRand() * 1500.f, 900.f); }
+	for (int32 k = 0; k < 3; ++k) { FVector To = Target + FMath::VRand() * 1500.f; EyeCityShield::FromSky(this, To, C.Side); CapitalShot(C, From, To, 900.f); }   // (sullo scudo della citta', se c'e')
 	return true;
 }
 

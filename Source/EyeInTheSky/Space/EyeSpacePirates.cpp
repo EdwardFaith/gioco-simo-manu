@@ -1,4 +1,5 @@
 #include "Space/EyeSpacePirates.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeWingShip.h"
 #include "EngineUtils.h"
 #include "Net/EyeAvatar.h"
@@ -1280,6 +1281,19 @@ void AEyeSpacePirateShip::UpdateSail(float Dt)
 			Vel = FMath::Lerp(Vel, Delta / FMath::Max(Dt, 0.001f), FMath::Clamp(Dt * 5.f, 0.f, 1.f));
 		}
 	}
+	if (!bSinking && !bDockedNow)   // (Claude di Manu) lo scudo delle citta' nemiche tiene fuori anche loro
+	{
+		const FVector Now = GetCenter();
+		FVector To = Now + Delta, Sn;
+		if (EyeCityShield::Wall(this, Now, To, 2200.f, Faction, false, &Sn))
+		{
+			Delta = To - Now;
+			const float Into = -FVector::DotProduct(Vel, Sn);
+			if (Into > 0.f) { Vel += Sn * Into; }
+			if (LandState == ELand::Descend) { LandState = ELand::None; LandWait = 0.f; }
+			EyeCityShield::Touch(this, To - Sn * 2200.f, nullptr, nullptr);
+		}
+	}
 	HitWorld(Dt, Delta);   // (Claude di Manu) nello stesso mondo di tutti: ci si urta e ci si rompe
 	// chi e' sul ponte viaggia con la nave
 	if (Space && !bSinking)
@@ -1331,7 +1345,7 @@ bool AEyeSpacePirateShip::UpdateLanding(float Dt, FVector& OutWant)
 		const FIntVector V = AEyeVoxelWorld::ToVoxel(Center);
 		if (W->GetGen().Sample(V.X, V.Y).Height <= EyeTerra::WaterLevel + 1) { LandWait = 15.f; return false; }   // sul mare no: riprova fra poco
 		const float Dist = KeelZ - GroundUU;
-		if (Dist < 3000.f || Dist > 200000.f) { LandWait = 15.f; return false; }
+		if (Dist < 3000.f || Dist > 200000.f || EyeCityShield::Over(this, FVector(Center.X, Center.Y, GroundUU), Faction)) { LandWait = 15.f; return false; }   // (Claude di Manu) e non sopra uno scudo
 		LandState = ELand::Descend;
 		LandPad = INT_MIN;
 		CrushTimer = 0.f;

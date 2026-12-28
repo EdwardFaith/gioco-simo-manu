@@ -83,6 +83,7 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 	}
 	else if (Step == 2 && Wait > 1.f)
 	{
+		DamageCore(S, City, 1e6f, F);   // prima il nucleo
 		DropShield(S, L->Cities[City].FirstPoint + 1, F, TEXT("PROVA"));
 		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: giu' il primo scudo: scudo %d (0), gli altri scudi %d (1)"), IsShielded(this, L->Cities[City].FirstPoint + 1) ? 1 : 0, IsShielded(this, L->Cities[City].FirstPoint + 2) ? 1 : 0);
 		Next();
@@ -93,14 +94,14 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 		int32 Done = 0, Total = 0;
 		Siege(this, City, F, Done, Total);
 		for (int32 k = 0; k < Total; ++k) { CapturePoint(S, L->Cities[City].FirstPoint + 1 + k, F); }
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: prese %d caserme: fase %s (deve essere 2)"), Total, *PhaseNow());
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: prese %d caserme: fase %s (deve essere 3)"), Total, *PhaseNow());
 		Next();
 	}
 	else if (Step == 5 && Wait > 3.f) { Shot(TEXT("3_caserme")); Next(); }
 	else if (Step == 6 && Wait > 1.f)
 	{
 		const FCityInfo& CI = L->Cities[City];
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: tocca al palazzo: fase %s (deve essere 2), prendibile %d (1)"), *PhaseNow(), CanTake(this, CI.FirstPoint, F) ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: tocca al palazzo: fase %s (deve essere 3), prendibile %d (1)"), *PhaseNow(), CanTake(this, CI.FirstPoint, F) ? 1 : 0);
 		Go(L->Points[CI.FirstPoint].BarracksFeet() + FVector(100.f, 60.f, 60.f), L->Points[CI.FirstPoint].BarracksDoor());
 		// niente difensori: qui si prova il rettangolo, non la mira
 		S.Garrison[City * Sides + CityGovernor(this, City)] = 0;

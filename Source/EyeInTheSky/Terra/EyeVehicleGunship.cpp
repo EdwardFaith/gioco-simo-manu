@@ -7,6 +7,7 @@
 //  - e' solida: palazzi, terreno, giganti e incrociatori la fermano (e a tutta velocita' la rompono).
 // Rete, posti e vita sono quelli degli altri veicoli (Terra/EyeVehicle.cpp).
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSurvivor.h"
@@ -235,6 +236,7 @@ float AEyeVehicle::GunshipRay(const FVector& From, const FVector& Dir, float Max
 	if (AEyeWar* War = AEyeWar::Get(this)) { if (War->RayBarracks(From, Dir, Best, H, Id, Side)) { Best = FMath::Min(Best, (float)FVector::Dist(From, H)); } }
 	Id = -1;
 	if (AEyeHorde::RayHit(this, From, Dir, Best, H, Id, Side)) { Best = FMath::Min(Best, (float)FVector::Dist(From, H)); }
+	if (EyeCityShield::Shot(this, From, From + Dir * Best, SideNow(), H)) { Best = FMath::Min(Best, (float)FVector::Dist(From, H)); }   // (Claude di Manu) lo scudo della citta'
 	float VD = 0.f;
 	if (AEyeVehicle::RayHit(this, From, Dir, Best, VD, this)) { Best = FMath::Min(Best, VD); }
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
@@ -419,6 +421,13 @@ void AEyeVehicle::DriveGunship(float Dt)
 			const float Into = -FVector::DotProduct(GVel, Nn);
 			if (Into > 0.f) { GVel += Nn * Into * 1.2f; if (Into > 900.f) { GunshipBump(C0, Into, Into); } }
 		}
+	}
+	// (Claude di Manu) lo scudo della citta': ci si scivola sopra
+	if (FVector Sn; EyeCityShield::Wall(this, Pos, Next, HalfLen, SideNow(), false, &Sn))
+	{
+		const float Into = -FVector::DotProduct(GVel, Sn);
+		if (Into > 0.f) { GVel += Sn * Into * 1.15f; }
+		EyeCityShield::Touch(this, Next - Sn * HalfLen, P, TEXT("LE NAVI"));
 	}
 	Pos = Next;
 	if (P) { UpdateGunshipSound(Dt, Thr); }

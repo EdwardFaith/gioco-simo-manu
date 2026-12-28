@@ -92,6 +92,8 @@ public:
 	int32 DebugAlive() const { int32 N = 0; for (const EyeRobot::FPart& P : Robot.Parts) { N += P.bGone ? 0 : 1; } return N; }
 	bool IsMech() const { return Kind == EEyeVehicleKind::Mech; }
 	int32 GetMechFaction() const { return MechFaction; }
+	/** (Claude di Manu) Di che parte e' adesso: chi guida, poi l'esercito che l'ha mandato, poi il suo aspetto. */
+	int32 SideNow() const;
 	/** (Claude di Manu) di che fazione e' (-1 di nessuno), e se P ci puo' salire: i veicoli dei nemici no. */
 	int32 OwnerSide() const;
 	bool MayUse(const class AEyeSurvivor* P) const;

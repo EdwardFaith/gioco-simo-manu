@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyePad.h"
 #include "Misc/CommandLine.h"
@@ -940,6 +941,14 @@ void AEyeVehicle::Drive(float Dt)
 			}
 		}
 	}
+	// (Claude di Manu) lo scudo della citta': i mezzi nemici restano fuori
+	if (FVector Q = Next; EyeCityShield::Wall(this, Pos, Q, HalfLen, SideNow(), true))
+	{
+		if (!bBlocked) { Pos.X = Q.X; Pos.Y = Q.Y; }
+		EyeCityShield::Touch(this, Pos + (Next - Pos).GetSafeNormal2D() * HalfLen + FVector(0.f, 0.f, 150.f), Driver.Get(), TEXT("I MEZZI"));
+		bActorStop = true;
+		Speed *= FMath::Max(0.f, 1.f - 6.f * Dt);
+	}
 	// (Claude di Manu) giganti, navi, generatori e contraeree sono solidi anche per i mezzi
 	if (!bBlocked && !bActorStop && !bPushing && FMath::Abs(Speed) > 1.f)
 	{
@@ -1279,6 +1288,7 @@ void AEyeVehicle::FireCannonDir(const FVector& Dir, AActor* Who)
 		const float T = FVector::DotProduct(C - Muzzle, Dir);
 		if (T > 0.f && T < FVector::Dist(Muzzle, Impact) && FVector::Dist(Muzzle + Dir * T, C) < 90.f) { Impact = Muzzle + Dir * T; break; }
 	}
+	if (FVector Skin; EyeCityShield::Shot(this, Muzzle, Impact, SideNow(), Skin)) { Impact = Skin; EyeCityShield::Touch(this, Skin, P, TEXT("I COLPI")); }   // (Claude di Manu) lo scudo della citta'
 	const int32 GunSide = EyeTeam::IsFaction(ArmyTeam) ? (int32)ArmyTeam - (int32)EyeTeam::FactionFirst : (int32)MechFaction;
 	const uint8 ShellHit = EyeImpact::VehicleHit(GunSide, EyeImpact::Shell);   // (Claude di Simo) acciaio, luce o acido, secondo la fazione
 	EyeImpact::FScope Blow(ShellHit, EyeImpact::VehicleForce(ShellHit, bMechGun ? 190.f : 160.f));
@@ -1609,6 +1619,13 @@ bool AEyeVehicle::IsSimulating() const
 {
 	if (Driver.IsValid()) { return true; }
 	return HasAuthority() && !NetDriverPawn;
+}
+
+int32 AEyeVehicle::SideNow() const
+{
+	const AEyeSurvivor* By = Driver.IsValid() ? Driver.Get() : NetDriverPawn.Get();
+	if (By) { return (int32)By->GetFaction(); }
+	return EyeTeam::IsFaction(ArmyTeam) ? (int32)ArmyTeam - (int32)EyeTeam::FactionFirst : (int32)MechFaction;
 }
 
 void AEyeVehicle::ServerSetDriver(AEyeSurvivor* S, AController* By)

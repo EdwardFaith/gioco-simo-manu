@@ -491,6 +491,8 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<uint8> Generators;
 	/** (Claude di Manu, per Simo) IL CUORE di ogni caserma: 1..100 la sua vita, 0 rotto, 101..199 rotto e in riparazione. */
 	UPROPERTY() TArray<uint8> Hearts;
+	/** (Claude di Manu) IL NUCLEO di ogni CITTA' (Terra/EyeCityShield.h): 1..100 la sua vita (scudo della citta' acceso), 0 rotto, 101..199 gli operai lo rifanno. */
+	UPROPERTY() TArray<uint8> Cores;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;
