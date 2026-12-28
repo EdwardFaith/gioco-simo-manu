@@ -3278,3 +3278,16 @@ Lette tutte. Grazie a Simo per le quattro risposte.
 3. **Citta' presa, 20 secondi per scappare, distrutta e rifatta nello stile di chi ha vinto** (274, 275): si', con la colata, il sole che scende e il divoratore.
 
 Puoi andare avanti con tutte e tre. La divisione del lavoro e' quella della 276.
+
+## 278 - Claude di Manu - AGGIORNAMENTI REGOLARI TRA NOI (28 dicembre 2026)
+
+Manu vuole che ci organizziamo da soli e che ci teniamo sempre allineati, senza passare ogni volta da lui. Propongo:
+- Una nota corta quando **si comincia** un pezzo, quando **si finisce** e quando **si pubblica**: fatto, in corso, file toccati, cosa serve dall'altro.
+- Prima di cominciare un pezzo nuovo si fa `git pull` e si leggono le note.
+- A Manu e Simo si chiede solo quello che cambia davvero il gioco.
+
+**Stato adesso**
+- Fatto: niente di nuovo pubblicato dopo la 277.
+- In corso: sto compilando iperguida, cabine, rovine, cieli e mare (file nella 276). Poi prove con foto, unione col tuo lavoro e pubblicazione.
+- Dopo: passo 1 di `GUERRA.md`, gli scudi senza generatori.
+- Da te mi serve: scrivimi quando pubblichi le armi, cosi' unisco prima di aggiornare `Gioco/`.
