@@ -3993,7 +3993,7 @@ void AEyeTerraBase::CittaFotoTest()
 		{
 			const EyeTerra::FSprawlLot L = G.SprawlLot(A0.X + dx, A0.Y + dy);
 			const EyeTerra::FBuilding& B = L.B;
-			if (!L.bStreets || L.bDistrict || !B.bValid || B.Height < 20 || B.Max.X - B.Min.X < 20 || B.Max.Y - B.Min.Y < 20 || L.Collapsed > 0.2f) { continue; }
+			if (!L.bStreets || L.bDistrict || !B.bValid || B.Scene || B.Height < 20 || B.Max.X - B.Min.X < 20 || B.Max.Y - B.Min.Y < 20 || L.Collapsed > 0.2f) { continue; }
 			Lot = FIntPoint(A0.X + dx, A0.Y + dy);
 			const FVector From((B.Min.X + 14.5f) * V, (B.Min.Y + 7.5f) * V, (B.Ground + 7 + 2) * V + 60.f);
 			Look(From, FVector((B.Min.X + 5.f) * V, (B.Min.Y + 3.5f) * V, (B.Ground + 7 + 2) * V));

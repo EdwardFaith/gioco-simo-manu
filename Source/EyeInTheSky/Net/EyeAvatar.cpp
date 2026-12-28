@@ -8,6 +8,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSurvivor.h"   // EyeOutfits (i vestiti)
 #include "Core/EyeAssets.h"
 
@@ -320,7 +321,8 @@ void FEyeAvatar::Destroy()
 	for (USceneComponent*& A : HaloArm) { A = nullptr; }
 	Shells.Reset(); Soul.Reset(); SoulLight = nullptr; ShownBare = 0; bBareKnown = false;
 	Elbow[0] = Elbow[1] = nullptr;
-	for (int32 k = 0; k < 6; ++k) { SpiderLeg[k] = nullptr; }
+	for (int32 k = 0; k < 6; ++k) { SpiderLeg[k] = SpiderKnee[k] = nullptr; }
+	Gait = FEyeSpiderGait();
 	bSpider = false;
 	Scythe[0] = Scythe[1] = ScytheLow[0] = ScytheLow[1] = nullptr;
 	Motion=EyeMotion::State{};
@@ -460,7 +462,7 @@ void FEyeAvatar::BuildGuns()
 {
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
 	// (Manu) il Fedele tiene il fucile nella mano di luce destra (MANO di Tools/fedeli_blender.py), non dentro gli anelli
-	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : FVector(14.f, 9.f, -28.f)));
+	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : (Kind ? FVector(22.f, 9.f, -21.f) : FVector(14.f, 9.f, -28.f))));
 	if (bSpider || Core)
 	{
 		// (Claude di Simo) niente armi: la vedova sputa dalla gola, il serafino lancia la luce dalla mano destra alta
@@ -521,6 +523,7 @@ void FEyeAvatar::BuildGuns()
 
 void FEyeAvatar::Shot(int32 InGun)
 {
+	if (Kind && Faction == EyeFaction::Eye && ShownGun == 3) { Swing(); }   // (Claude di Manu) il maglio dei robot
 	if (Dual) { bLeft = !bLeft; } else { bLeft = false; }
 	(bLeft ? KickL : Kick) = 1.f;
 }
@@ -814,11 +817,12 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	WingBeat = FMath::Fmod(WingBeat + Dt*(2.25f+WalkAmount*4.f+Air*3.f), 4.f*PI);
 
 	// (Claude di Manu) il ragno Fnord: sei zampe, tre per lato a passo alterno, si alzano mentre vanno avanti
+	float LegRaise[6] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
 	if (bSpider)
 	{
 		// coi tuoi occhi le zampe davanti stanno piu' di lato: non coprono gli angoli dello schermo
 		const float A[3] = { In.OwnEye > 0.f ? 84.f : 50.f, In.OwnEye > 0.f ? 112.f : 92.f, In.OwnEye > 0.f ? 144.f : 138.f };
-		const float Amp = WalkAmount;
+		const float Amp = SpiderKnee[0] ? 0.f : WalkAmount;   // coi ginocchi il passo lo fanno i piedi piantati (TickSpiderLegs)
 		for (int32 i = 0; i < 6; ++i)
 		{
 			if (!SpiderLeg[i]) { continue; }
@@ -833,6 +837,12 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 				// seduto: le due davanti sul volante, quelle in mezzo puntate a terra, quelle dietro raccolte sotto la schiena
 				static const float Ys[3] = { 20.f, 52.f, 158.f }, Ps[3] = { 16.f, -14.f, -10.f };
 				SpiderLeg[i]->SetRelativeRotation(FRotator(Ps[k] + FMath::Sin(Breath + i) * 1.2f, sd * Ys[k], 0.f));
+				if (SpiderKnee[i]) { SpiderKnee[i]->SetRelativeRotation(FRotator::ZeroRotator); }
+				continue;
+			}
+			if (SpiderKnee[i])
+			{
+				LegRaise[i] = Living.Leg[i] + (k == 0 ? KickPose * 46.f + (((sd > 0) == (MeleeLimb != 1) || MeleeLimb == 4 || MUp > 0.f) ? MW * 52.f + MH * (14.f + 40.f * MUp) : 0.f) : 0.f);
 				continue;
 			}
 			SpiderLeg[i]->SetRelativeRotation(FRotator(Up + Living.Leg[i], sd * (A[k] + (k % 2 ? 6.f : -6.f)) - Sw * sd, 0.f));
@@ -874,7 +884,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			if (!GoldWing[w]) { continue; }
 			// sei ali su tre piani: battono insieme, quelle sotto un soffio dopo e meno, cosi' le piume non si incrociano
 			const float S = (w & 1) ? -1.f : 1.f, Tier = float(w / 2);
-			const float Beat = FMath::Sin(RingPhase * 1.95f - Tier * 0.35f) * Span * (1.f - 0.24f * Tier);
+			const float Bt = RingPhase * 1.95f - Tier * 0.35f, Beat = FMath::Sin(Bt + 0.55f * FMath::Sin(Bt)) * Span   /* (Claude di Manu) giu' di forza, su piano: come ali vere */ * (1.f - 0.24f * Tier);
 			const bool bWing = Tier < 1.f || !(In.Lost & (S > 0.f ? EyeLimb::LegR : EyeLimb::LegL));
 			if (GoldWing[w]->IsVisible() != bWing) { GoldWing[w]->SetVisibility(bWing, true); }
 			GoldWing[w]->SetRelativeRotation(FRotator(Beat * 0.25f, S * (Open * 0.5f - 3.f), 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(S * (Beat + Open * (0.5f - 0.2f * Tier)))));
@@ -931,6 +941,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		// (Claude di Simo) il gesto: si inarca, si gira, si alza da terra
 		Root->SetRelativeLocationAndRotation(Stand + FVector(0.f, 0.f, bOwn ? 0.f : Cp.Rise * Cp.K), bOwn ? Upright : Upright * FRotator(Cp.Body * 0.6f * Cp.K, Cp.Twist * Cp.K, 0.f).Quaternion());
 	}
+	if (bSpider && SpiderKnee[0] && !In.Seat) { TickSpiderLegs(Dt, In, Air, Wall, LegRaise); }
 
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -1033,6 +1044,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			Elbow[s]->SetRelativeRotation(FRotator(-Arm.Knee, 0.f, 0.f));
 			continue;
 		}
+		if (!In.bDriving && !In.bPilot && MeleeT <= 0.f && (In.ThrowPhase <= 0.f || In.ThrowPhase >= 1.f) && Cp.K <= 0.f && Active > 0.5f && !(In.Lost & (s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR)) && HoldGun(s, ReloadAlpha)) { continue; }   // (Claude di Manu) i robot impugnano l'arma
 		if (s == 0 && MeleeLimb == 1 && MeleeT > 0.f) { P = 86.f; Y = -52.f * MW + 46.f * MH; }   // il gancio sinistro
 		// un po' di molla: le braccia arrivano alla posa, non ci saltano
 		const FRotator Want(P + FMath::Sin(Breath + s) * 1.2f + (bLive ? Living.Arm[s] : 0.f), Y, 0.f);
@@ -1438,6 +1450,49 @@ void FEyeAvatar::BuildSoul()
 	AllComps.Add(SoulLight);
 }
 
+/** (Claude di Manu) Una zampa in due pezzi: il femore sull'anca, la tibia sul ginocchio. */
+void FEyeAvatar::BuildSpiderLeg(int32 i, const TCHAR* Prefix)
+{
+	const uint8 Bit = i < 3 ? EyeLimb::LegL : EyeLimb::LegR;
+	const FString P(Prefix);
+	if (!EyeAssets::CloseBody(*(P + TEXT("Femore"))) || !EyeAssets::CloseBody(*(P + TEXT("Tibia"))))
+	{
+		Shell(Model(SpiderLeg[i], *(P + TEXT("Zampa"))), Bit, *(P + TEXT("ZampaOssa")));
+		return;
+	}
+	const FVector2f K = EyeSpider::Geom(Kind).Knee;
+	SpiderKnee[i] = Joint(SpiderLeg[i], FVector(K.X, 0.f, K.Y));
+	Shell(Model(SpiderLeg[i], *(P + TEXT("Femore"))), Bit, *(P + TEXT("FemoreOssa")));
+	Shell(Model(SpiderKnee[i], *(P + TEXT("Tibia"))), Bit, *(P + TEXT("TibiaOssa")));
+}
+
+void FEyeAvatar::TickSpiderLegs(float Dt, const FEyeAvatarIn& In, float Air, float Wall, const float (&Raise)[6])
+{
+	FVector Hips[6];
+	for (int32 i = 0; i < 6; ++i) { if (!SpiderLeg[i]) { return; } Hips[i] = SpiderLeg[i]->GetRelativeLocation(); }
+	const FTransform W = Root->GetComponentTransform();
+	const AEyeVoxelWorld* VW = Owner ? AEyeVoxelWorld::Get(Owner) : nullptr;
+	const FVector Vel = Gait.bSet && Dt > 0.0001f && FVector::DistSquared(W.GetLocation(), LastRoot) < FMath::Square(400.f) ? (W.GetLocation() - LastRoot) / Dt : FVector::ZeroVector;
+	LastRoot = W.GetLocation();
+	RootVel = FMath::Lerp(RootVel, Wall > 0.5f ? Vel : FVector(Vel.X, Vel.Y, 0.f), EyeMotion::Blend(14.f, Dt));
+	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
+	const float Floor = Wall > 0.05f ? 0.f : -float(Root->GetRelativeLocation().Z);   // il corpo si abbassa, il terreno no
+	const float Feet = float(W.GetLocation().Z) + Floor;
+	Gait.Tick(Dt, W, Hips, Floor, RootVel, Kind, bDead ? 1.f : Air, Time, [&](const FVector& P, float& Z)
+	{
+		if (!VW) { return false; }
+		Z = VW->GroundNear(FVector(P.X, P.Y, Feet), 75.f);
+		return true;
+	});
+	for (int32 i = 0; i < 6; ++i)
+	{
+		FRotator H = Gait.Out[i].Hip; H.Pitch += Raise[i];
+		SpiderLeg[i]->SetRelativeRotation(H);
+		SpiderKnee[i]->SetRelativeRotation(FRotator(Gait.Out[i].Knee + (bDead ? -38.f * DeadAlpha : 0.f) + Raise[i] * 0.35f, 0.f, 0.f));
+	}
+	if (In.OwnEye <= 0.f && Wall < 0.05f && !bDead) { Root->AddRelativeLocation(FVector(0.f, 0.f, Gait.Bob)); }
+}
+
 // (Claude di Manu) Il Fnord coi modelli (Tools/soldati_blender.py): corpo e addome di ragno, testa davanti, sei zampe,
 // le braccia col fucile verde che girano con la mira. Lo vede cosi' anche l'amico (stesso corpo).
 void FEyeAvatar::BuildSpiderBody()
@@ -1465,7 +1520,7 @@ void FEyeAvatar::BuildSpiderBody()
 		const float Ar = FMath::DegreesToRadians(A[k]);
 		SpiderLeg[i] = Joint(Root, FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), 73.f));
 		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
-		Shell(Model(SpiderLeg[i], TEXT("W_Zampa")), sd < 0 ? EyeLimb::LegL : EyeLimb::LegR, TEXT("W_ZampaOssa"));
+		BuildSpiderLeg(i, TEXT("W_"));
 	}
 	AimRoot = Joint(Root, FVector(13.f, 0.f, 73.f));
 	for (int32 s = 0; s < 2; ++s)

@@ -60,6 +60,10 @@ class Base:
     def guscio_coda(self): return tinto(self.k, CA.uno(CA.guscio_coda), self.v)
     def zampa(self): return tinto(self.k, CA.uno(CA.zampa), self.gamba())
     def zampa_ossa(self): return tinto(self.k, CA.uno(CA.zampa, True), self.gamba())
+    def femore(self): return tinto(self.k, CA.uno(CA.zampa, False, 1), self.gamba())      # (Claude di Manu) la zampa in due pezzi: Terra/EyeSpiderGait
+    def tibia(self): return tinto(self.k, CA.uno(CA.zampa, False, 2), self.gamba())
+    def femore_ossa(self): return tinto(self.k, CA.uno(CA.zampa, True, 1), self.gamba())
+    def tibia_ossa(self): return tinto(self.k, CA.uno(CA.zampa, True, 2), self.gamba())
     def braccio(self): return tinto(self.k, CA.uno(CA.falce_su), self.s)
     def braccio_ossa(self): return tinto(self.k, CA.uno(CA.falce_su, True), self.s)
     def gamba(self): g = (78 - 5 * self.s[2]) / 73; return V(self.s[0], self.s[1], g)      # il piede arriva sempre a terra
@@ -169,7 +173,7 @@ def tinta_lacca(k): return Mat(tuple(LACCA.col * TINTA[k]), LACCA.rough, 0.0, ed
 
 CLASSI = {"QR": QR(), "QV": QV(), "QP": QP()}
 _fatti = {}
-PORI = {"guscio_petto": 1.6, "guscio_dorso": 1.8, "guscio_ventre": 1.6, "guscio_coda": 1.2, "guscio_testa": 0.7, "zampa": 0.6, "braccio": 0.7, "corpo": 0.6, "addome": 0.8}
+PORI = {"guscio_petto": 1.6, "guscio_dorso": 1.8, "guscio_ventre": 1.6, "guscio_coda": 1.2, "guscio_testa": 0.7, "zampa": 0.6, "femore": 0.6, "tibia": 0.6, "braccio": 0.7, "corpo": 0.6, "addome": 0.8}
 
 
 def uno(k, n):
@@ -181,7 +185,7 @@ def uno(k, n):
 
 
 COMUNI = {"Corpo": ("corpo", 24000), "GuscioPetto": ("guscio_petto", 14000), "GuscioDorso": ("guscio_dorso", 22000), "GuscioAnche": ("guscio_anche", 8000), "Testa": ("testa", 18000), "GuscioTesta": ("guscio_testa", 20000),
-          "Addome": ("addome", 24000), "GuscioVentre": ("guscio_ventre", 14000), "GuscioCoda": ("guscio_coda", 12000), "Zampa": ("zampa", 9000), "ZampaOssa": ("zampa_ossa", 6000), "Braccio": ("braccio", 8000), "BraccioOssa": ("braccio_ossa", 6000), "Arma": ("arma", 14000)}
+          "Addome": ("addome", 24000), "GuscioVentre": ("guscio_ventre", 14000), "GuscioCoda": ("guscio_coda", 12000), "Zampa": ("zampa", 9000), "ZampaOssa": ("zampa_ossa", 6000), "Femore": ("femore", 5200), "Tibia": ("tibia", 5200), "FemoreOssa": ("femore_ossa", 3400), "TibiaOssa": ("tibia_ossa", 3400), "Braccio": ("braccio", 8000), "BraccioOssa": ("braccio_ossa", 6000), "Arma": ("arma", 14000)}
 PROPRI = {"QR": {"GuscioUovaD": ("guscio_uova_d", 14000), "GuscioUovaS": ("guscio_uova_s", 14000)}, "QV": {"GuscioManto": ("guscio_manto", 20000)}, "QP": {}}
 POSA = {"QR": ((8, 24), (-14, 30)), "QV": ((20, 22), (-30, 20)), "QP": ((-4, 34), (6, 38))}
 

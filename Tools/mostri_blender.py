@@ -983,6 +983,9 @@ C.PEZZI["M8"] = {"Testa": (O_Testa, [((280, 0, -210), 170)]), "Mandibola": (O_Ma
 # (Claude di Simo) i dettagli nuovi dei dieci mostri
 import mostri_ricchi
 mostri_ricchi.applica(globals())
+# (Claude di Manu) i cinque mostri usciti dalla trama: M10..M14
+import mostri_trama
+mostri_trama.applica(globals())
 
 
 def ossa(H, F, A, B, piega):
@@ -1013,7 +1016,7 @@ def main():
             F = np.diag([1.0, -1.0, 1.0]); X = F @ R @ F @ np.diag([1, -1 if mir else 1, 1])
             Mx = np.eye(4); Mx[:3, :3] = X; Mx[:3, 3] = V(*at) * V(0.01, -0.01, 0.01)
             o.matrix_world = Matrix(Mx.tolist())
-        if f in ("M1", "M9", "M8"):
+        if f in ("M1", "M9", "M8", "M10"):
             # in piedi: un arco che esce dalla sabbia
             pts = spline([V(-900, 0, -500), V(-700, 0, 900), V(-300, 0, 2100), V(700, 0, 2700)], 60)
             L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
@@ -1028,13 +1031,13 @@ def main():
             for k in range(6): q, R = at(L[-1] - 350 - 600 * k); m("Anello", q, R @ rot(0, 0, 12 * k if f == "M1" else 0))
             m("Coda", (900, 1700, 300), rot(-25, 60, 0))
             see, dist = (0, 0, 1500), 7500
-        elif f in ("M4", "M7"):
+        elif f in ("M4", "M7", "M13"):
             m("Bacino", (0, 0, 760)); Rb = rot(-12, 0, 0); b = V(0, 0, 840); m("Busto", b, Rb); m("Testa", b + Rb @ V(200, 0, 700), rot(-4, 0, 0))
             for sy in (-1, 1):
                 r = rot(12, 0, 0); h = V(0, sy * 200, 740); m("Coscia", h, r, sy < 0); k = h + r @ V(0, 0, -380); m("Stinco", k, rot(-8, 0, 0), sy < 0)
                 r = rot(18, 0, sy * -16); h = b + Rb @ V(40, sy * 520, 560); m("Braccio", h, r, sy < 0); k = h + r @ V(0, 0, -430); m("Avambraccio", k, rot(42, 0, sy * 6), sy < 0)
             see, dist = (0, 0, 950), 4300
-        elif f == "M2":
+        elif f in ("M2", "M12"):
             m("Corpo", (0, 0, 0)); m("Testa", (540, 0, 40), rot(-8, 0, 0)); m("Mandibola", (610, 0, -30), rot(-30, 0, 0))
             q = V(-600, 0, 0)
             for i in range(3): r = rot(4 + 6 * i, 8 * i, 0); m("Coda%d" % (i + 1), q, r); q = q + r @ V(-410, 0, 0)
@@ -1049,7 +1052,7 @@ def main():
                 for sy in (-1, 1):
                     h = V(x, sy * 215, H - 20); k, X, X2, base = ossa(h, V(fx, sy * 270, 0), 320, 395, (pz_, 0, 0.1)); m("Coscia", h, base(X, (1, 0, 0)), sy < 0); m("Zampa", k, base(X2, (1, 0, 0)), sy < 0)
             see, dist = (-350, 0, 450), 5400
-        elif f == "M3":
+        elif f in ("M3", "M11"):
             H = 420; m("Torace", (0, 0, H)); m("Ventre", (-300, 0, H + 10)); m("Testa", (390, 0, H + 10))
             q = V(-300 - 560, 0, H + 50)
             for i, a in enumerate((-35, -65, -95, -125, -150)): r = rot(a, 0, 0); m("Coda%d" % (i + 1), q, r); q = q + r @ V(-330, 0, 0)
@@ -1059,7 +1062,7 @@ def main():
                 for x, fx in ((170, 560), (20, 160), (-130, -300), (-260, -760)):
                     h = V(x, sy * 250, H - 30); k, X, X2, base = ossa(h, V(fx, sy * 1080, 0), 480, 820, (0, sy * 0.25, 1)); m("Femore", h, base(X, (0, 0, 1)), sy < 0); m("Zampa", k, base(X2, (0, sy, 0.3)), sy < 0)
             see, dist = (-150, 0, 600), 5600
-        elif f == "M5":
+        elif f in ("M5", "M14"):
             H = 430; m("Torace", (0, 0, H)); m("Addome", (-290, 0, H + 30), rot(-8, 0, 0)); m("Testa", (330, 0, H + 40), rot(-6, 0, 0))
             for sy in (-1, 1):
                 m("Mandibola", (330 + 250, sy * 80, H - 20), rot(-6, 0, 0), sy < 0)

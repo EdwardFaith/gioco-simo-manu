@@ -510,6 +510,28 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const float Hard = FMath::Clamp(SL.SunIntensity / 3.f, 0.f, 1.f) * (1.f - 0.75f * Cover) * FMath::Clamp(float(SD.Z) * 12.f, 0.f, 1.f) * (1.f - ShadeGrade);
 			MPS->SetVectorParameterValue(TEXT("Sole"), FLinearColor((float)SD.X, (float)SD.Y, (float)SD.Z, Hard));
 		}
+		// (Claude di Manu) quello che il pianeta lascia sulle cose: muschio, brina, cenere, polvere (M_Voxel, "Patina" in Tools/build_cubetti_mondo.py)
+		if (UMaterialParameterCollectionInstance* MPT = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
+		{
+			static const FLinearColor Coat[] = {
+				FLinearColor(0.070f, 0.095f, 0.032f, 0.55f),   // 0 Terra: muschio
+				FLinearColor(0.330f, 0.130f, 0.060f, 0.70f),   // 1 Ruggine: polvere rossa
+				FLinearColor(0.120f, 0.050f, 0.150f, 0.50f),   // 2 Gran Banda: spore
+				FLinearColor(0.420f, 0.330f, 0.200f, 0.40f),   // 3 Corona: polvere d'oro
+				FLinearColor(0.600f, 0.680f, 0.760f, 0.85f),   // 4 Gelo: brina
+				FLinearColor(0.260f, 0.230f, 0.050f, 0.55f),   // 5 Velo: zolfo
+				FLinearColor(0.060f, 0.050f, 0.048f, 0.80f),   // 6 Brace: cenere nera
+				FLinearColor(0.045f, 0.105f, 0.022f, 0.85f),   // 7 Selva: muschio fitto
+				FLinearColor(0.300f, 0.250f, 0.180f, 0.60f),   // 8 Ossario: polvere d'ossa
+				FLinearColor(0.055f, 0.110f, 0.085f, 0.65f),   // 9 Abisso: alghe
+				FLinearColor(0.075f, 0.055f, 0.045f, 0.75f),   // 10 Forgia: fuliggine
+				FLinearColor(0.460f, 0.340f, 0.200f, 0.75f),   // 11 Miraggio: sabbia
+				FLinearColor(0.090f, 0.105f, 0.110f, 0.50f),   // 12 Tempesta: sporco bagnato
+				FLinearColor(0.270f, 0.260f, 0.250f, 0.90f),   // 13 Cineraria: cenere
+				FLinearColor(0.560f, 0.680f, 0.720f, 0.70f) }; // 14 Aurora: neve sottile
+			static const bool bNoCoat = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaPatina"));   // per confrontare
+			MPT->SetVectorParameterValue(TEXT("Patina"), bNoCoat || !FMath::IsWithin(WeatherPlanet, 0, (int32)UE_ARRAY_COUNT(Coat)) ? FLinearColor(0.f, 0.f, 0.f, 0.f) : Coat[WeatherPlanet]);
+		}
 		Sun->SetBloomScale(EyeLook::Shafts() * (1.f - Cover) * (1.f - ShadeGrade));   // i raggi attorno al sole, quando non e' coperto
 		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
 		// (Claude di Manu) LA LUCE DELL'ARIA NON HA COLORE: il cielo verde (o color brace) illuminava tutto di quel colore solo, e

@@ -120,6 +120,10 @@ struct FEyeGun
 	FLinearColor Tracer = FLinearColor(1.f, 0.75f, 0.35f);
 	/** ARSENALE: l'arma dell'arsenale in questo posto (-1 quella di base), la striscia accesa, la portata in mischia. */
 	int32 Arsenal = -1;
+	/** (Claude di Manu) IL MODELLO CHE SI VEDE IN MANO: di che posto e' il modello (di solito il suo) e l'arma dell'arsenale di cui prende l'aspetto (i robot dei Seguaci: Terra/EyeRobotGuns.cpp). */
+	int32 Body = 0;
+	int32 Dress = -1;
+	int32 Looks() const { return Arsenal >= 0 ? Arsenal : Dress; }
 	bool bGlow = false;
 	bool bSilent = false;
 	float Reach = 260.f;
@@ -610,9 +614,15 @@ private:
 	void UpdateExecution(float Dt);
 	void Fire();
 	/** (Claude di Simo) GLI ATTACCHI DI FAZIONE (Terra/EyeFactionShot): Fnord e Fedeli non hanno armi, i posti 1-8 sono sputi e magie. */
-	bool NoGuns() const { return Faction == 1 || Faction == 2 || IsRobot(); }
+	bool NoGuns() const { return Faction == 1 || Faction == 2 || (IsRobot() && !bRemote && !bRobotGuns); }
 	/** (Claude di Simo) I ROBOT DEI SEGUACI (Terra/EyeRobotArms.cpp): un Seguace con una classe; le armi stanno nel braccio destro. */
 	bool IsRobot() const { return Faction == 0 && GetKind() > 0; }
+	/** (Claude di Manu) i robot impugnano armi vere, una per ogni attacco della classe (Terra/EyeRobotGuns.cpp). */
+	void DressRobot();
+	bool bRobotGuns = false;
+	float HammerT = 1.f;          // da quanto il maglio e' partito
+	void HammerPose(FVector& Off, FRotator& Rot);
+	int32 BodyGun() const;        // che arma fa vedere il corpo intero (FEyeAvatarIn::Gun)
 	void BuildFpDrum();
 	void UpdateFpDrum(float Dt);
 	void ArmPose(int32 s, FVector& At, FRotator& Rot) const;
@@ -690,6 +700,7 @@ private:
 	void RebuildGunKit(int32 Slot);
 	void ShowBaseGun(int32 Slot, bool bShow);
 	void UpdateGunKits(float Dt);
+	int32 GunOfBody(int32 Body) const;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> GunKits;
 	TArray<TArray<TWeakObjectPtr<UPrimitiveComponent>>> KitHidden;
 	TArray<FVector> BaseMuzzle;
@@ -712,6 +723,10 @@ private:
 	void ShowFpBare();
 	uint8 FpBareShown = 0;
 	float ScytheRest[2] = { 0.f, 0.f };   // le falci basse ai lati (0 giu' .. 1 al loro posto)
+	float SpitRaise = 0.f;   // (Claude di Manu) quanto le braccia che sputano sono alzate
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> SpitDrop[2];
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> SpitArm[2];   // la zampa intera che sputa, con le sacche (Tools/spruzzi_blender.py)
+	void ShowSpitArm(int32 i, bool bSpit);
 	USceneComponent* FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen = 0.5f, bool bWrap = false);
 	/** (Claude di Manu) come si tiene il piccone; per le prove -EyePresa=n_n_n... (x = lascia com'e'). */
 	/** (Claude di Manu) LE BRACCIA INTERE in prima persona: da ogni mano sull'arma al gomito e alla spalla, che sta fuori dallo schermo. */

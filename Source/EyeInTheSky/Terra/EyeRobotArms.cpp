@@ -50,7 +50,7 @@ void AEyeSurvivor::BuildFpDrum()
 {
 	FpDrum = nullptr;
 	for (TWeakObjectPtr<USceneComponent>& S : FpArm) { S = nullptr; }
-	if (!IsRobot() || bRemote || !MeleeHand[3]) { return; }
+	if (!IsRobot() || bRemote || bRobotGuns || !MeleeHand[3]) { return; }   // (Claude di Manu) con le armi in mano il tamburo sul braccio non serve
 	static const TCHAR* const Pre[3] = { TEXT("KF_"), TEXT("KA_"), TEXT("KN_") };
 	const FString P = Pre[FMath::Clamp(GetKind(), 1, 3) - 1];
 	auto Mk = [this](USceneComponent* On, UStaticMesh* SM) -> USceneComponent*

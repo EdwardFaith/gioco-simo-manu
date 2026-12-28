@@ -420,6 +420,24 @@ void AEyeSurvivor::BuildMeleeRig(const TCHAR* S)
 		}
 		Extra[i]->SetVisibility(false, true);
 	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (SpitDrop[i]) { SpitDrop[i]->DestroyComponent(); SpitDrop[i] = nullptr; }
+		if (ExtraFor == 2) { SpitDrop[i] = Box(Extra[i], FVector(1.f, 0.f, 0.f), FVector(3.6f), FLinearColor(0.35f, 1.f, 0.08f), 0.08f, 0.f, 5.f, FRotator::ZeroRotator, TEXT("Sphere")); SpitDrop[i]->SetVisibility(false); }
+		// (Claude di Manu) la zampa che sputa: l'ugello sta nell'origine, la sinistra e' la destra allo specchio
+		if (SpitArm[i]) { SpitArm[i]->DestroyComponent(); SpitArm[i] = nullptr; }
+		static const TCHAR* const Spruzzi[4] = { TEXT("FPW_Spruzzo"), TEXT("FPQR_Spruzzo"), TEXT("FPQV_Spruzzo"), TEXT("FPQP_Spruzzo") };
+		if (UStaticMesh* Sm = ExtraFor == 2 ? EyeAssets::CloseBody(Spruzzi[FMath::Clamp(GetKind(), 0, 3)]) : nullptr)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(Sm); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false);
+			C->SetupAttachment(Extra[i]);
+			C->SetRelativeScale3D(FVector(1.f, i == 0 ? 1.f : -1.f, 1.f));
+			C->SetVisibility(false);
+			C->RegisterComponent();
+			SpitArm[i] = C;
+		}
+	}
 	if (!Heart)
 	{
 		Heart = Part(MeleeHand[3], FVector(6.5f, 0.f, -4.6f));
@@ -1154,7 +1172,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 	MeleeUp = FMath::Clamp(MeleeUp + Dt * (bHands ? 18.f : -6.5f), 0.f, 1.f);
 	const bool bView = ViewRoot && !bDead && (bRigOut || bRemote || !bThirdShown) && !Driving.IsValid() && !bRiding && !bSeatCam && !bCockpitCam;
 	// (Claude di Simo) LE MANI DEI FEDELI: sempre davanti, aperte, con la luce nel palmo (Terra/EyeFactionShot.cpp)
-	const bool bRite = (Faction == 1 || IsRobot()) && !bHands && !bExec && bView && !bRigOut && !bRemote && !bPowerHand;
+	const bool bRite = (Faction == 1 || (IsRobot() && (!bRobotGuns || CastNow.K > 0.02f))) && !bHands && !bExec && bView && !bRigOut && !bRemote && !bPowerHand;
 	if (bRite) { MeleeUp = FMath::Min(1.f, MeleeUp + Dt * 12.f); }
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -1220,6 +1238,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 		const bool bIdle = !bPlay && Fc == 2 && ExtraFor == 2 && Pr == 0 && !bRigOut && !bRemote && !(LostLimbs & (bRight ? EyeLimb::ArmR : EyeLimb::ArmL));
 		const bool bOn = bView && (bPlay || bIdle);
 		if (Extra[i]->IsVisible() != bOn) { Extra[i]->SetVisibility(bOn, true); }
+		if (Pr == 0 && bOn) { ShowSpitArm(i, bIdle && SpitRaise > 0.4f); }
 		if (!bOn) { if (Pr == 0) { ScytheRest[i % 2] = 0.f; } continue; }   // solo le due falci basse: le altre paia le ributtavano giu' a ogni fotogramma
 		if (bIdle)
 		{
@@ -1227,10 +1246,25 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			Rest = FMath::FInterpTo(Rest, 1.f, Dt, 7.f);
 			const float W = GetWorld()->GetTimeSeconds(), Side = bRight ? 1.f : -1.f, Go = FMath::Clamp((float)GetVelocity().Size2D() / 600.f, 0.f, 1.f);
 			const float Step = FMath::Sin(W * 9.f + (bRight ? 0.f : PI)) * Go;
-			const float Spit = FMath::Max(RiteKick[0], RiteKick[1]);   // sputando si aprono
+			// (Claude di Manu) LE BRACCIA CHE SPUTANO ACIDO: con uno sputo in canna stanno alzate davanti, la punta verso il mirino.
+			// Sparando quella di turno scatta avanti, l'altra si ritira a caricare; ricaricando si incrociano e colano
+			const float Spit = RiteKick[bRight ? 1 : 0];
+			const float Up = SpitRaise = FMath::FInterpTo(SpitRaise, Guns[Current].bRite ? 1.f : 0.f, Dt * 0.5f, 9.f);
+			const float Load = ReloadTimer > 0.f ? FMath::Sin(PI * FMath::Clamp(1.f - ReloadTimer / FMath::Max(0.1f, Guns[Current].ReloadTime), 0.f, 1.f)) : 0.f;
 			FVector Tip(64.f + 5.f * Step + 0.8f * FMath::Sin(W * 1.1f + i), Side * (31.f + 9.f * Spit + 1.2f * FMath::Sin(W * 0.8f + i)), (GetKind() > 0 ? -21.f : -33.f) + 4.f * Spit + FMath::Abs(Step) * 3.f + 1.1f * FMath::Sin(W * 1.6f + i * 2.f) - 26.f * (1.f - Rest));
 			FRotator Tr(-4.f + 2.f * FMath::Sin(W * 1.3f + i) - 5.f * Step, -Side * 9.f, Side * 10.f);
+			const FVector Ready(57.f + 4.f * Step + 13.f * Spit - 9.f * RiteKick[bRight ? 0 : 1] + 5.f * AimAlpha, Side * (23.f - 7.f * AimAlpha - 15.f * Load + 1.0f * FMath::Sin(W * 0.9f + i)), -14.5f + 1.1f * FMath::Sin(W * 1.5f + i * 2.f) + FMath::Abs(Step) * 2.f + 3.f * Spit - 6.f * Load - 26.f * (1.f - Rest));
+			const FRotator Aimed(5.f + 2.f * FMath::Sin(W * 1.3f + i) + 9.f * Spit - 16.f * Load, -Side * (15.f - 5.f * AimAlpha), Side * (18.f + 30.f * Load));
+			if (GetKind() > 0) { Tip += FVector(0.f, Side * -15.f, 11.f); Tr += FRotator(-4.f, Side * -18.f, 0.f); }   // (Claude di Manu) le falci di chi taglia stanno alte come quelle di una mantide
+			Tip = FMath::Lerp(Tip, Ready, Up); Tr = FMath::Lerp(Tr, Aimed, Up);
 			EyeCast::Hand(CastNow, bRight ? 1 : 0, Tip, Tr);
+			if (UStaticMeshComponent* Dr = SpitDrop[i])
+			{
+				// la goccia sulla punta: cresce, luccica, salta via col colpo
+				const FEyeGun& Sg = Guns[Current];
+				const float Full = Sg.bRite ? 0.35f + 0.65f * Sg.Ammo / FMath::Max(1, Sg.Mag) : 0.f;
+				Dr->SetRelativeScale3D(FVector(1.f, 0.8f, 1.15f + 0.2f * FMath::Sin(W * 5.f + i * 2.f)) * FMath::Max(0.0001f, 0.036f * Full * (1.f - 0.85f * Spit)));
+			}
 			Extra[i]->SetRelativeLocationAndRotation(Tip, Tr);
 			continue;
 		}
@@ -1308,6 +1342,21 @@ void AEyeSurvivor::SetRigOut(bool bOut)
 	PaintRig();
 }
 
+/** (Claude di Manu) Davanti agli occhi o la zampa che sputa acido o la falce per il corpo a corpo, mai tutte e due. */
+void AEyeSurvivor::ShowSpitArm(int32 i, bool bSpit)
+{
+	if (!SpitArm[i]) { return; }
+	if (SpitArm[i]->IsVisible() != bSpit) { SpitArm[i]->SetVisibility(bSpit); }
+	if (SpitDrop[i] && SpitDrop[i]->IsVisible() != bSpit) { SpitDrop[i]->SetVisibility(bSpit); }
+	for (USceneComponent* K : Extra[i]->GetAttachChildren()) { if (K && K->ComponentHasTag(TEXT("EyeZampa")) && K->IsVisible() == bSpit) { K->SetVisibility(!bSpit); } }
+	if (bSpit)
+	{
+		// a riposo la sacca respira, allo sparo si strizza e l'ugello rincula
+		const float Shot = RiteKick[i == 0 ? 1 : 0], Br = 1.f + 0.018f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.3f + i) - 0.10f * Shot;
+		SpitArm[i]->SetRelativeScale3D(FVector(1.f + 0.05f * Shot, (i == 0 ? 1.f : -1.f) * Br, Br));
+	}
+}
+
 /** Il ragno: visto da fuori la zampa che infilza parte dalla sua anca (la punta arriva dove la vede lui), e i cheliceri dalla bocca. */
 void AEyeSurvivor::RootLegs(bool bOnBody)
 {
@@ -1325,6 +1374,7 @@ void AEyeSurvivor::RootLegs(bool bOnBody)
 		{
 			const FRotator Up(22.f, 0.f, 0.f);
 			C->SetRelativeScale3D(FVector(i < 4 ? 1.f : 1.5f));
+			if (C->ComponentHasTag(TEXT("EyeFpD")) || C->ComponentHasTag(TEXT("EyeFpS"))) { C->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator); continue; }   // quella della classe ha gia' la punta nell'origine
 			if (i < 4) { C->SetRelativeLocationAndRotation(-Up.RotateVector(Tip), Up); } else { C->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator); }
 			continue;
 		}

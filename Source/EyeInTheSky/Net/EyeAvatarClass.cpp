@@ -2,6 +2,7 @@
 // classi_fedeli_blender.py, classi_fnord_blender.py). Kind 1..3 e' la classe; 0 resta il corpo di prima, quello dei civili.
 // Le giunture sono le stesse dei corpi vecchi: pose, arti persi e gusci (FEyeAvatar::Tick) funzionano uguali.
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeMotion.h"
 #include "Net/EyeNetTypes.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeTerraFX.h"
@@ -105,10 +106,23 @@ void FEyeAvatar::BuildRobot(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 		Knee[s] = Joint(Hip[s], FVector(0.f, 0.f, -46.8f));
 		Limb(Knee[s], TEXT("Stinco"), Leg);
 	}
-	Drum = Joint(Elbow[1], FVector(0.f, 0.f, -15.f));
-	Put(Drum, TEXT("Tamburo"), O, R0);
-	for (int32 i = 0; i < 3; ++i) { ArmSlot[i] = Joint(Drum, O); Put(ArmSlot[i], *FString::Printf(TEXT("Arma%d"), i + 1), O, R0); }
-	TurnDrum(1000.f, ArmPick);
+	// (Claude di Manu) niente tamburo sul braccio: il robot impugna le armi con le due mani (BuildGuns, HoldGun)
+}
+
+/** (Claude di Manu) Le due mani del robot sull'arma: la destra all'impugnatura, la sinistra sotto la canna; ricaricando la sinistra scende al caricatore. */
+bool FEyeAvatar::HoldGun(int32 s, float Reload)
+{
+	if (!Kind || Faction != EyeFaction::Eye || ShownGun < 0 || !Gun[ShownGun] || !Shoulder[s] || !Elbow[s]) { return false; }
+	const bool bLong = ShownGun == 3;
+	FVector At = s == 1 ? (bLong ? FVector(0.f, 0.f, -10.f) : FVector(-5.f, 0.f, -5.f)) : (bLong ? FVector(8.f, 0.f, 8.f) : FVector(ShownGun == 0 ? -2.f : 15.f, -1.f, ShownGun == 0 ? -7.f : -3.f));
+	if (s == 0) { At = FMath::Lerp(At, FVector(4.f, -5.f, -17.f + 4.f * FMath::Sin(Time * 11.f)), Reload); }
+	const FVector G = Gun[ShownGun]->GetRelativeTransform().TransformPosition(At) - Shoulder[s]->GetRelativeLocation();
+	const float L1 = FMath::Max(10.f, (float)Elbow[s]->GetRelativeLocation().Size()), L2 = L1 * 1.18f, Fl = FVector2D(G.X, G.Y).Size();
+	const EyeMotion::FLeg Arm = EyeMotion::Solve(Fl, -G.Z, L1, L2);
+	const float Th = FMath::RadiansToDegrees(FMath::Atan2(Fl, -(float)G.Z));
+	Shoulder[s]->SetRelativeRotation(FRotator(2.f * Th - Arm.Hip, FMath::RadiansToDegrees(FMath::Atan2(G.Y, G.X)), 0.f));
+	Elbow[s]->SetRelativeRotation(FRotator(-Arm.Knee, 0.f, 0.f));
+	return true;
 }
 
 /** I FEDELI: la statua viva. Il corpo sta sul nucleo che ondeggia; le ali, l'aureola e le mani sono quelle del Serafino. */
@@ -189,7 +203,7 @@ void FEyeAvatar::BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 		const float Ar = FMath::DegreesToRadians(A[k]);
 		SpiderLeg[i] = Joint(Root, C + FVector(21.f * FMath::Cos(Ar) + 1.f, sd * 17.5f * FMath::Sin(Ar), -5.f) * K);
 		SpiderLeg[i]->SetRelativeRotation(FRotator(0.f, sd * A[k], 0.f));
-		Skin(SpiderLeg[i], TEXT("Zampa"), sd < 0 ? EyeLimb::LegL : EyeLimb::LegR, O, TEXT("ZampaOssa"), R0);
+		BuildSpiderLeg(i, GKind[Faction][Kind - 1]);
 	}
 	AimRoot = Joint(Root, FVector(13.f, 0.f, 73.f));
 	for (int32 s = 0; s < 2; ++s)

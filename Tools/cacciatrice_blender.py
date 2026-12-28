@@ -215,19 +215,28 @@ def guscio_testa():
     return p
 
 
-def zampa(ossa=False):
-    """Ginocchio alto e affilato, piede corto. Anca nell'origine, piede a (82,0,-73). Con ossa=True e' spolpata."""
+GINOCCHIO = V(48, 0, 52)      # (Claude di Manu) il cardine fra femore e tibia: le stesse misure stanno in Terra/EyeSpiderGait.h
+
+
+def zampa(ossa=False, parte=0):
+    """Ginocchio alto e affilato, piede corto. Anca nell'origine, piede a (82,0,-73). Con ossa=True e' spolpata.
+    (Claude di Manu) parte: 0 tutta intera, 1 il femore fino al ginocchio, 2 la tibia col piede (origine il ginocchio): si piegano come un ragno vero."""
     p = Pezzo(); N = [V(2, 0, 0), V(38, 0, 56), V(48, 0, 52), V(74, 0, -20), V(81.5, 0, -64)]
+    su, giu = parte != 2, parte != 1
     if ossa:
         for a, b, r, m in ((0, 1, 2.6, 5), (1, 2, 2.4, 0), (2, 3, 2.1, 5), (3, 4, 1.6, 3)):
+            if not (su if b <= 2 else giu): continue
             A, B = N[a], N[b]; d = unit(B - A); s = unit(np.cross(d, V(0, 1, 0))); u = np.linspace(0, 1, 18); loft(p, OSSO, [A + (B - A) * q + s * 1.2 * math.sin(q * PI) for q in u], r * (0.72 + 0.75 * np.abs(2 * u - 1) ** 5), (0, 1, 0), 10); ball(p, OSSO, A, r * 1.5, None, 12, 8)
             for k in range(m): h = V(0, math.cos(k * 1.25), 0) * r * 1.3 + s * math.sin(k * 1.25) * r * 1.5; tube(p, TEND, [A + d * 2, A + (B - A) * 0.35 + h * 1.25, A + (B - A) * (0.62 + 0.07 * k) + h * 0.8, B - d * 3], 0.95, 0.30, 5, 14)
     else:
-        ball(p, LACCA, (2, 0, 0), (7.2, 6.2, 6.6), seg=22, ring=14); segmento(p, N[0] + V(2, 0, 3), N[1], 5.4, 3.6, LACCA, (-0.8, 0, 0.6), 6, 1, 0.38); segmento(p, N[1], N[2], 3.9, 3.4, LACCA_C, (0, 0, 1), 2, 2, 0.1); segmento(p, N[2], N[3], 3.8, 2.3, LACCA, (0.9, 0, 0.4), 7, 3, 0.35); segmento(p, N[3], N[4], 2.3, 1.7, LACCA_C, (1, 0, 0.1), 4, 4, 0.12)
-        shell(p, LACCA_C, N[1] + V(1, 0, -2), (7.2, 5.4, 9.5), (-180, 180), (18, 86), 1.0, OSSO, 0.45, nu=22, nv=10, R=rot(-20))
-        for k in range(4): q = N[0] + (N[1] - N[0]) * (0.25 + 0.18 * k); tube(p, VE.VENA, [q + V(2, 4.6 - 0.4 * k, 0), q + V(8, 4.4 - 0.4 * k, 6)], 0.4, 0.2, 5, 6)
-    for s in SY: loft(p, OSSO, spline([V(81, 0, -62), V(84.5, s * 1.8, -68), V(85, s * 3.0, -73)], 9), np.linspace(1.7, 0.2, 9), (1, 0, 0), 9)
-    ball(p, CARNE, (81.6, 0, -66), (1.9, 1.9, 2.6), seg=10, ring=7); return p
+        if su: ball(p, LACCA, (2, 0, 0), (7.2, 6.2, 6.6), seg=22, ring=14); segmento(p, N[0] + V(2, 0, 3), N[1], 5.4, 3.6, LACCA, (-0.8, 0, 0.6), 6, 1, 0.38); segmento(p, N[1], N[2], 3.9, 3.4, LACCA_C, (0, 0, 1), 2, 2, 0.1)
+        if giu: segmento(p, N[2], N[3], 3.8, 2.3, LACCA, (0.9, 0, 0.4), 7, 3, 0.35); segmento(p, N[3], N[4], 2.3, 1.7, LACCA_C, (1, 0, 0.1), 4, 4, 0.12)
+        if su: shell(p, LACCA_C, N[1] + V(1, 0, -2), (7.2, 5.4, 9.5), (-180, 180), (18, 86), 1.0, OSSO, 0.45, nu=22, nv=10, R=rot(-20))
+        for k in range(4 if su else 0): q = N[0] + (N[1] - N[0]) * (0.25 + 0.18 * k); tube(p, VE.VENA, [q + V(2, 4.6 - 0.4 * k, 0), q + V(8, 4.4 - 0.4 * k, 6)], 0.4, 0.2, 5, 6)
+    for s in (SY if giu else ()): loft(p, OSSO, spline([V(81, 0, -62), V(84.5, s * 1.8, -68), V(85, s * 3.0, -73)], 9), np.linspace(1.7, 0.2, 9), (1, 0, 0), 9)
+    if giu: ball(p, CARNE, (81.6, 0, -66), (1.9, 1.9, 2.6), seg=10, ring=7)
+    if parte: ball(p, CARNE, GINOCCHIO, (3.7, 3.5, 3.7), seg=14, ring=10)
+    return Pezzo().join(p, None, -GINOCCHIO) if parte == 2 else p
 
 
 def falce_su(ossa=False):
@@ -297,7 +306,7 @@ def tutto(danno=0):
 
 
 PEZZI = {"W_Corpo": (corpo, 16000), "W_GuscioPetto": (guscio_petto, 5000), "W_GuscioDorso": (guscio_dorso, 9000), "W_GuscioAnche": (guscio_anche, 5000), "W_Testa": (testa, 14000), "W_GuscioTesta": (guscio_testa, 8000), "W_Addome": (addome, 18000), "W_GuscioVentre": (guscio_ventre, 8000), "W_GuscioCoda": (guscio_coda, 6000),
-         "W_Zampa": (zampa, 5000), "W_ZampaOssa": (lambda: zampa(True), 4000), "W_FalceSu": (falce_su, 4000), "W_FalceSuOssa": (lambda: falce_su(True), 4000), "W_FalceGiu": (falce_giu, 5000), "W_Falci": (falci, 12000)}
+         "W_Zampa": (zampa, 5000), "W_ZampaOssa": (lambda: zampa(True), 4000), "W_Femore": (lambda: zampa(False, 1), 3000), "W_Tibia": (lambda: zampa(False, 2), 3000), "W_FemoreOssa": (lambda: zampa(True, 1), 2400), "W_TibiaOssa": (lambda: zampa(True, 2), 2400), "W_FalceSu": (falce_su, 4000), "W_FalceSuOssa": (lambda: falce_su(True), 4000), "W_FalceGiu": (falce_giu, 5000), "W_Falci": (falci, 12000)}
 
 
 

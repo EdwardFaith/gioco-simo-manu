@@ -21,7 +21,7 @@ namespace
 	FBody& BodyOf(uint8 K)
 	{
 		static FBody All[AEyeBeast::NumKinds];
-		static const TCHAR* File[AEyeBeast::NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2"), TEXT("M0"), TEXT("M3"), TEXT("M8") };
+		static const TCHAR* File[AEyeBeast::NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2"), TEXT("M0"), TEXT("M3"), TEXT("M8"), TEXT("M10"), TEXT("M11"), TEXT("M12"), TEXT("M13"), TEXT("M14") };
 		FBody& B = All[K];
 		if (B.bRead) { return B; }
 		B.bRead = true;
@@ -93,7 +93,7 @@ namespace
 	enum { SChest = 0, SBelly, SHead, SJaw, STail, SLegs = 8 };
 	// regina: 0 torace, 1 addome, 2 testa, 3-4 mandibole, 5-8 braccio e falce (dx, sx), poi per zampa (tre paia) femore e zampa
 	enum { QChest = 0, QBelly, QHead, QJaw, QArm = 5, QLegs = 9 };
-	const FLinearColor Blood[AEyeBeast::NumKinds] = { FLinearColor(1.f, 0.5f, 0.12f), FLinearColor(0.45f, 0.85f, 1.f), FLinearColor(1.f, 0.38f, 0.06f), FLinearColor(0.2f, 0.9f, 1.f), FLinearColor(0.4f, 1.f, 0.3f), FLinearColor(0.75f, 1.f, 0.15f), FLinearColor(0.95f, 0.3f, 1.f), FLinearColor(1.f, 0.4f, 0.08f), FLinearColor(1.f, 0.8f, 0.3f), FLinearColor(0.7f, 1.f, 0.25f) };
+	const FLinearColor Blood[AEyeBeast::NumKinds] = { FLinearColor(1.f, 0.5f, 0.12f), FLinearColor(0.45f, 0.85f, 1.f), FLinearColor(1.f, 0.38f, 0.06f), FLinearColor(0.2f, 0.9f, 1.f), FLinearColor(0.4f, 1.f, 0.3f), FLinearColor(0.75f, 1.f, 0.15f), FLinearColor(0.95f, 0.3f, 1.f), FLinearColor(1.f, 0.4f, 0.08f), FLinearColor(1.f, 0.8f, 0.3f), FLinearColor(0.7f, 1.f, 0.25f), FLinearColor(1.f, 0.42f, 0.08f), FLinearColor(1.f, 0.66f, 0.25f), FLinearColor(0.55f, 0.8f, 1.f), FLinearColor(0.35f, 1.f, 0.5f), FLinearColor(0.35f, 1.f, 0.8f) };
 	// scorpione: 0 torace, 1 ventre, 2 testa, 3-6 braccio e chela (dx, sx), 7-11 coda, 12 pungiglione, poi quattro paia di femore e zampa
 	enum { XChest = 0, XBelly, XHead, XArm, XTail = 7, XSting = 12, XLegs };
 	// manta: 0 corpo, 1 testa, 2 mandibola, 3-4 ala destra, 5-6 ala sinistra, 7-9 coda
@@ -124,9 +124,9 @@ int32 AEyeBeast::AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bCan
 	Q.Start = Q.Mesh->Cells.Num();
 	for (const TPair<FIntVector, UEyeBlockMesh::FCell>& C : Q.Mesh->Cells) { Q.Box += FVector(C.Key) * B.Grain; Q.Box += FVector(C.Key + FIntVector(1)) * B.Grain; }
 	// (Claude di Manu) sopra i cubetti il modello liscio: dentro c'e' carne, ghiaccio, lava o pietra
-	static const TCHAR* File[NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2"), TEXT("M0"), TEXT("M3"), TEXT("M8") };
-	static const FLinearColor In[NumKinds] = { FLinearColor(0.32f, 0.05f, 0.035f), FLinearColor(0.34f, 0.06f, 0.06f), FLinearColor(0.42f, 0.11f, 0.02f), FLinearColor(0.2f, 0.05f, 0.12f), FLinearColor(0.2f, 0.19f, 0.15f), FLinearColor(0.2f, 0.26f, 0.03f), FLinearColor(0.26f, 0.06f, 0.16f), FLinearColor(0.12f, 0.11f, 0.11f), FLinearColor(0.42f, 0.27f, 0.07f), FLinearColor(0.34f, 0.03f, 0.04f) };
-	static const float Gl[NumKinds] = { 0.f, 0.f, 0.8f, 0.25f, 0.4f, 0.3f, 0.2f, 0.25f, 0.4f, 0.f };
+	static const TCHAR* File[NumKinds] = { TEXT("M1"), TEXT("M4"), TEXT("M6"), TEXT("M9"), TEXT("M7"), TEXT("M5"), TEXT("M2"), TEXT("M0"), TEXT("M3"), TEXT("M8"), TEXT("M10"), TEXT("M11"), TEXT("M12"), TEXT("M13"), TEXT("M14") };
+	static const FLinearColor In[NumKinds] = { FLinearColor(0.32f, 0.05f, 0.035f), FLinearColor(0.34f, 0.06f, 0.06f), FLinearColor(0.42f, 0.11f, 0.02f), FLinearColor(0.2f, 0.05f, 0.12f), FLinearColor(0.2f, 0.19f, 0.15f), FLinearColor(0.2f, 0.26f, 0.03f), FLinearColor(0.26f, 0.06f, 0.16f), FLinearColor(0.12f, 0.11f, 0.11f), FLinearColor(0.42f, 0.27f, 0.07f), FLinearColor(0.34f, 0.03f, 0.04f), FLinearColor(0.1f, 0.08f, 0.07f), FLinearColor(0.12f, 0.1f, 0.1f), FLinearColor(0.2f, 0.28f, 0.36f), FLinearColor(0.12f, 0.115f, 0.1f), FLinearColor(0.1f, 0.24f, 0.26f) };
+	static const float Gl[NumKinds] = { 0.f, 0.f, 0.8f, 0.25f, 0.4f, 0.3f, 0.2f, 0.25f, 0.4f, 0.f, 0.35f, 0.2f, 0.4f, 0.15f, 0.4f };
 	Q.Mesh->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("COL_%s_%s"), File[Kind], Model)), bLeft, In[Kind], Gl[Kind]);
 	Q.Mesh->BuildLater();
 	return I;
@@ -135,12 +135,12 @@ int32 AEyeBeast::AddPart(const TCHAR* Model, int32 Parent, bool bLeft, bool bCan
 void AEyeBeast::AddRocks()
 {
 	// tre massi gia' pronti: ghiaccio, lava o roccia
-	static const FLinearColor Col[NumKinds] = { FLinearColor(0.62f, 0.42f, 0.3f), FLinearColor(0.7f, 0.88f, 1.f), FLinearColor(0.3f, 0.16f, 0.12f), FLinearColor(0.3f, 0.7f, 0.8f), FLinearColor(0.4f, 0.42f, 0.35f), FLinearColor(0.7f, 0.9f, 0.15f), FLinearColor(0.8f, 0.25f, 0.95f), FLinearColor(0.12f, 0.1f, 0.1f), FLinearColor(1.f, 0.8f, 0.3f), FLinearColor(0.45f, 0.08f, 0.07f) };
-	if (Kind == Leviathan || Kind == Guardian || Kind == Scorpion) { return; }   // loro hanno il raggio
-	for (int32 n = 0; n < (Kind == Queen || Kind == Manta ? 5 : 3); ++n)
+	static const FLinearColor Col[NumKinds] = { FLinearColor(0.62f, 0.42f, 0.3f), FLinearColor(0.7f, 0.88f, 1.f), FLinearColor(0.3f, 0.16f, 0.12f), FLinearColor(0.3f, 0.7f, 0.8f), FLinearColor(0.4f, 0.42f, 0.35f), FLinearColor(0.7f, 0.9f, 0.15f), FLinearColor(0.8f, 0.25f, 0.95f), FLinearColor(0.12f, 0.1f, 0.1f), FLinearColor(1.f, 0.8f, 0.3f), FLinearColor(0.45f, 0.08f, 0.07f), FLinearColor(0.16f, 0.13f, 0.12f), FLinearColor(1.f, 0.66f, 0.25f), FLinearColor(0.55f, 0.8f, 1.f), FLinearColor(0.4f, 0.38f, 0.32f), FLinearColor(0.35f, 1.f, 0.8f) };
+	if (Like() == Leviathan || Like() == Guardian || Like() == Scorpion) { return; }   // loro hanno il raggio
+	for (int32 n = 0; n < (Like() == Queen || Like() == Manta ? 5 : 3); ++n)
 	{
 		FRock& R = Rocks.AddDefaulted_GetRef();
-		R.Mesh = EyeBlocks::NewMesh(this, Root, Kind == Queen || Kind == Manta ? 26.f : 42.f, true);
+		R.Mesh = EyeBlocks::NewMesh(this, Root, Like() == Queen || Like() == Manta ? 26.f : 42.f, true);
 		for (int32 x = -5; x < 5; ++x) for (int32 y = -5; y < 5; ++y) for (int32 z = -5; z < 5; ++z)
 		{
 			const float N = FMath::Frac(FMath::Sin(x * 12.9898f + y * 78.233f + z * 37.719f) * 43758.5453f);
@@ -148,11 +148,11 @@ void AEyeBeast::AddRocks()
 			if (D > 4.f + N * 0.9f || D < 2.2f) { continue; }
 			UEyeBlockMesh::FCell C;
 			C.Color = Col[Kind] * (0.75f + 0.35f * N);
-			if (Kind == Salamander && N > 0.55f) { C.Color = FLinearColor(1.f, 0.5f, 0.15f); C.Emissive = 0.4f; }
-			if (Kind == Hound && N > 0.6f) { C.Color = FLinearColor(1.f, 0.42f, 0.08f); C.Emissive = 0.45f; }
-			if (Kind == Boneworm && N > 0.6f) { C.Color = FLinearColor(0.65f, 0.95f, 0.22f); C.Emissive = 0.4f; }
-			if (Kind == Yeti) { C.Emissive = 0.04f; }
-			if (Kind == Queen || Kind == Manta) { C.Emissive = 0.35f; }
+			if (Like() == Salamander && N > 0.55f) { C.Color = FLinearColor(1.f, 0.5f, 0.15f); C.Emissive = 0.4f; }
+			if (Like() == Hound && N > 0.6f) { C.Color = FLinearColor(1.f, 0.42f, 0.08f); C.Emissive = 0.45f; }
+			if (Like() == Boneworm && N > 0.6f) { C.Color = Kind == Chain ? FLinearColor(1.f, 0.42f, 0.08f) : FLinearColor(0.65f, 0.95f, 0.22f); C.Emissive = 0.4f; }
+			if (Like() == Yeti) { C.Emissive = 0.04f; }
+			if (Like() == Queen || Like() == Manta) { C.Emissive = 0.35f; }
 			R.Mesh->Cells.Add(FIntVector(x, y, z), C);
 		}
 		R.Mesh->SetVisibility(false);
@@ -166,7 +166,7 @@ void AEyeBeast::Build()
 	if (Rig() == Worm)
 	{
 		AddPart(TEXT("Testa"));
-		if (Kind != Worm) { AddPart(TEXT("Mandibola"), 0); }
+		if (Like() != Worm) { AddPart(TEXT("Mandibola"), 0); }
 		else { for (int32 k = 0; k < 4; ++k) { AddPart(TEXT("Petalo"), 0, false, true); } }
 		// (Claude di Simo) dal quinto anello in giu' si tronca: cade quell'anello con tutto quello che viene dopo
 		int32 Before = -1;
@@ -189,7 +189,7 @@ void AEyeBeast::Build()
 		}
 		for (FPart& Q : Parts) { Q.Hold = 0.7f; }
 	}
-	else if (Kind == Queen)
+	else if (Like() == Queen)
 	{
 		AddPart(TEXT("Torace"));
 		AddPart(TEXT("Addome"));
@@ -199,7 +199,7 @@ void AEyeBeast::Build()
 		for (int32 s = 0; s < 2; ++s) { const int32 Arm = AddPart(TEXT("Braccio"), -1, s == 1, true); AddPart(TEXT("Falce"), Arm, s == 1, true); }
 		for (int32 k = 0; k < 6; ++k) { AddPart(TEXT("Femore"), -1, k % 2 == 1); AddPart(TEXT("Zampa"), -1, k % 2 == 1); }
 	}
-	else if (Kind == Scorpion)
+	else if (Like() == Scorpion)
 	{
 		AddPart(TEXT("Torace"));
 		AddPart(TEXT("Ventre"));
@@ -209,7 +209,7 @@ void AEyeBeast::Build()
 		AddPart(TEXT("Pungiglione"), XSting - 1, false, true);
 		for (int32 k = 0; k < 8; ++k) { AddPart(TEXT("Femore"), -1, k % 2 == 1); AddPart(TEXT("Zampa"), -1, k % 2 == 1); }
 	}
-	else if (Kind == Manta)
+	else if (Like() == Manta)
 	{
 		AddPart(TEXT("Corpo"));
 		AddPart(TEXT("Testa"));
@@ -354,19 +354,19 @@ void AEyeBeast::PoseWorm(float Dt)
 		return FTransform(Q, At - Me);
 	};
 	const FTransform H = Set(0, HeadS - 420.f, 0.f);
-	const int32 First = Kind == Worm ? 5 : 2;   // dove cominciano gli anelli
-	if (Kind != Worm)
+	const int32 First = Like() == Worm ? 5 : 2;   // dove cominciano gli anelli
+	if (Like() != Worm)
 	{
-		Place(1, H.TransformPosition(FVector(Kind == Boneworm ? 40.f : 150.f, 0.f, Kind == Boneworm ? -200.f : -260.f)), H.GetRotation() * FQuat(FRotator(-Joint[0] * 0.85f, 0.f, 0.f)));
+		Place(1, H.TransformPosition(FVector(Like() == Boneworm ? 40.f : 150.f, 0.f, Like() == Boneworm ? -200.f : -260.f)), H.GetRotation() * FQuat(FRotator(-Joint[0] * 0.85f, 0.f, 0.f)));
 		Show(Parts[1], Parts[0].Mesh->GetVisibleFlag());
 	}
-	for (int32 k = 0; k < 4 && Kind == Worm; ++k)
+	for (int32 k = 0; k < 4 && Like() == Worm; ++k)
 	{
 		const FQuat R = FQuat(FVector::ForwardVector, FMath::DegreesToRadians(90.f * k + 45.f));
 		Place(1 + k, H.TransformPosition(R.RotateVector(FVector(430.f, 0.f, 430.f))), H.GetRotation() * R * FQuat(FRotator(Joint[0], 0.f, 0.f)));
 		Show(Parts[1 + k], Parts[0].Mesh->GetVisibleFlag());
 	}
-	for (int32 k = 0; k < Rings; ++k) { Set(First + k, HeadS - 760.f - RingStep * k, Kind == Worm ? 12.f * k : 0.f); }
+	for (int32 k = 0; k < Rings; ++k) { Set(First + k, HeadS - 760.f - RingStep * k, Like() == Worm ? 12.f * k : 0.f); }
 	Set(First + Rings, HeadS - 760.f - RingStep * Rings, 0.f);
 }
 
@@ -376,7 +376,7 @@ void AEyeBeast::PoseWorm(float Dt)
 void AEyeBeast::PoseYeti(float Dt)
 {
 	const float Tau = 2.f * PI * Phase, G = Gait, t = StateT;
-	const bool bRun = Kind == Yeti && State == MoveC && t > 1.f;
+	const bool bRun = Like() == Yeti && State == MoveC && t > 1.f;
 	// quello che vuole la mossa: busto, testa, braccia (avanti, aperte, gomito) destra e sinistra, quanto si abbassa
 	float Lean = -10.f - 6.f * G, Turn = FMath::Sin(Tau) * 7.f * G, HeadUp = 0.f, Low = 0.f, Rate = 9.f;
 	float Arm[2] = { 14.f + FMath::Sin(Tau + PI) * 30.f * G, 14.f + FMath::Sin(Tau) * 30.f * G };
@@ -404,7 +404,7 @@ void AEyeBeast::PoseYeti(float Dt)
 	case Dead: Lean = -8.f; HeadUp = -10.f; Arm[0] = 120.f; Arm[1] = 30.f; Out[0] = Out[1] = 40.f; Rate = 4.f; break;
 	default: break;
 	}
-	if (Kind == Guardian && State == MoveB)
+	if (Like() == Guardian && State == MoveB)
 	{
 		// il raggio: fermo sulle gambe, la testa punta dove brucia
 		const FVector E = GetActorTransform().InverseTransformPosition(RayAt.IsZero() ? Aim : RayAt) - FVector(0.f, 0.f, 1650.f);
@@ -412,7 +412,7 @@ void AEyeBeast::PoseYeti(float Dt)
 		HeadUp = FMath::Clamp((float)FMath::RadiansToDegrees(FMath::Atan2(E.Z, FMath::Max(300.0, E.Size2D()))), -50.f, 40.f);
 		for (int32 s = 0; s < 2; ++s) { Arm[s] = -18.f; Out[s] = 38.f; Elbow[s] = 40.f; }
 	}
-	if (Kind == Guardian && State == MoveC)
+	if (Like() == Guardian && State == MoveC)
 	{
 		// le radici: affonda i pugni e resta giu' a comandarle
 		if (t < 0.8f) { Lean = 16.f; HeadUp = 10.f; Arm[0] = Arm[1] = 172.f; Out[0] = Out[1] = 10.f; Elbow[0] = Elbow[1] = 25.f; Low = 0.f; Rate = 7.f; }
@@ -479,11 +479,11 @@ void AEyeBeast::PoseSalamander(float Dt)
 	case Dead: Jaw = 26.f; HeadUp = -8.f; Lift = -165.f; Roll = 14.f; Rate = 3.f; break;
 	default: break;
 	}
-	if (Kind == Hound && State == MoveA) { HeadUp = t < 0.9f ? 14.f : -4.f; Jaw = 14.f; Lift = t < 0.9f ? 30.f : -30.f; }
-	if (Kind == Hound && State == MoveC) { HeadUp = 10.f; Jaw = 30.f; Lift = -50.f + (FMath::Frac(FMath::Max(0.f, t - 1.f) / 0.7f) < 0.25f && t > 1.f && t < 2.6f ? -45.f : 0.f); }
+	if (Like() == Hound && State == MoveA) { HeadUp = t < 0.9f ? 14.f : -4.f; Jaw = 14.f; Lift = t < 0.9f ? 30.f : -30.f; }
+	if (Like() == Hound && State == MoveC) { HeadUp = 10.f; Jaw = 30.f; Lift = -50.f + (FMath::Frac(FMath::Max(0.f, t - 1.f) / 0.7f) < 0.25f && t > 1.f && t < 2.6f ? -45.f : 0.f); }
 	Jaw = Ease(0, Jaw, Rate); HeadUp = Ease(1, HeadUp, Rate); HeadYaw = Ease(2, HeadYaw, 5.f); Lift = Ease(3, Lift, Rate); Whip = Ease(4, Whip, 12.f); Roll = Ease(5, Roll, 3.f);
 	const FTransform Me = GetActorTransform();
-	const bool bHound = Kind == Hound;
+	const bool bHound = Like() == Hound;
 	if (bHound && Lift < 0.f) { Lift *= 2.f; }
 	const float H = bHound ? 560.f : 330.f, Cycle = 950.f, Duty = 0.6f;
 	FVector Foot[4];

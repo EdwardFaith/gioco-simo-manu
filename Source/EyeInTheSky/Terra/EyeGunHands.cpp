@@ -56,7 +56,7 @@ void AEyeSurvivor::AnimateGunHands(float Dt)
 		else if (Gun == 8 && T > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyeRicaricaTest: fine")); FGenericPlatformMisc::RequestExit(false); Gun = 9; }
 	}
 	const FEyeGun& G = Guns[Current];
-	if (!G.Model || G.bMelee) { return; }
+	if (!G.Model || G.bMelee || G.Body == 3) { return; }
 	USceneComponent* L = nullptr;
 	for (const TPair<TWeakObjectPtr<USceneComponent>, uint8>& HB : HandBones)
 	{
@@ -69,9 +69,10 @@ void AEyeSurvivor::AnimateGunHands(float Dt)
 	FRotator Rot = FRotator::ZeroRotator;
 
 	// il caricatore di quest'arma: quello del modello dell'arsenale, o quello del mitra di base
-	const bool bKit = GunKits.IsValidIndex(Current) && GunKits[Current];
-	USceneComponent* Mag = bKit ? (KitMag.IsValidIndex(Current) ? KitMag[Current].Get() : nullptr) : (Current == 2 ? G.Moving : nullptr);
-	const FVector MagHome = bKit ? (KitMagAt.IsValidIndex(Current) ? KitMagAt[Current] : FVector::ZeroVector) : FVector(4.f, 0.f, -3.5f);
+	const int32 Bd = G.Body;   // il posto del modello che ho in mano
+	const bool bKit = GunKits.IsValidIndex(Bd) && GunKits[Bd];
+	USceneComponent* Mag = bKit ? (KitMag.IsValidIndex(Bd) ? KitMag[Bd].Get() : nullptr) : (Bd == 2 ? G.Moving : nullptr);
+	const FVector MagHome = bKit ? (KitMagAt.IsValidIndex(Bd) ? KitMagAt[Bd] : FVector::ZeroVector) : FVector(4.f, 0.f, -3.5f);
 	FVector MagOff = FVector::ZeroVector;
 	FRotator MagRot = FRotator::ZeroRotator;
 	bool bShell = false;
@@ -104,7 +105,7 @@ void AEyeSurvivor::AnimateGunHands(float Dt)
 	{
 		// una cartuccia alla volta: dalla cintura al fianco dell'arma
 		const float P = ReloadProgress();
-		const FVector Port = Current == 0 ? FVector(1.f, -4.2f, 0.5f) : (Current == 6 ? FVector(8.f, -3.f, 1.f) : FVector(3.f, -2.6f, -4.2f));
+		const FVector Port = Bd == 0 ? FVector(1.f, -4.2f, 0.5f) : (Bd == 6 ? FVector(8.f, -3.f, 1.f) : FVector(3.f, -2.6f, -4.2f));
 		const FHandKey K[] = {
 			{ 0.00f, Port, FRotator(0.f, 12.f, 35.f) },
 			{ 0.38f, FVector(-8.f, -12.f, -26.f), FRotator(-25.f, 30.f, 50.f) },
@@ -137,8 +138,8 @@ void AEyeSurvivor::AnimateGunHands(float Dt)
 		{
 			if (S) { S->DestroyComponent(); }
 			const uint8 Old = BuildTag; BuildTag = 0;
-			const bool bBig = Current == 1 || Current == 7;
-			S = Current == 6 ? Cyl(G.Model, ShellAt, 16.f, 4.2f, FLinearColor(0.11f, 0.12f, 0.06f), 0.6f, 0.2f)
+			const bool bBig = Bd == 1 || Bd == 7;
+			S = Bd == 6 ? Cyl(G.Model, ShellAt, 16.f, 4.2f, FLinearColor(0.11f, 0.12f, 0.06f), 0.6f, 0.2f)
 				: Cyl(G.Model, ShellAt, bBig ? 5.2f : 2.8f, bBig ? 1.7f : 0.95f, bBig ? FLinearColor(0.45f, 0.03f, 0.02f) : FLinearColor(0.62f, 0.42f, 0.16f), 0.35f, bBig ? 0.f : 1.f);
 			BuildTag = Old;
 			S->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);

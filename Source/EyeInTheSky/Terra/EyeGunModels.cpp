@@ -117,7 +117,7 @@ namespace
 		// --- ESPLOSIVI ---
 		{ TEXT("LANCIAGRANATE"), Olive, Blued, 0.7f, 1.f, 1, BTube, MGrenDrum, SSkel, ODot, XForegrip },
 		{ TEXT("LANCIARAZZI QUADRUPLO"), Olive, Gunmetal, 1.f, 1.f, 4, BTube, MNone, SNone, ODot, XStripes },
-		{ TEXT("MORTAIO PORTATILE"), Blued, Olive, 1.05f, 1.2f, 1, BTube, MNone, SNone, OIrons, XBasePlate | XBipod },
+		{ TEXT("MORTAIO PORTATILE"), Blued, Olive, 1.05f, 1.2f, 1, BTube, MNone, SNone, ODot, XBipod | XForegrip | XStripes },
 		{ TEXT("BOMBARDA DEL MAX"), Gunmetal, Olive, 0.9f, 1.3f, 2, BTube, MNone, SNone, OIrons, XStripes | XHoses },
 		{ TEXT("LACRIMA DELL'OCCHIO"), TechDark, Lacquer, 0.9f, 1.f, 1, BTube, MNone, SNone, OEye, XOrb | XGlowStrip },
 		{ TEXT("TROMBA DEL GIUDIZIO"), Gold, Ivory, 1.f, 1.f, 1, BBell, MNone, SNone, OHalo, XGoldBands | XSunRays },
@@ -170,9 +170,10 @@ namespace
 
 void AEyeSurvivor::ShowBaseGun(int32 Slot, bool bShow)
 {
-	if (Slot < 0 || Slot >= NumGuns || !Guns[Slot].Model) { return; }
+	const int32 Holder = GunOfBody(Slot);   // Slot e' il posto del modello
+	if (Holder < 0 || !Guns[Holder].Model) { return; }
 	if (KitHidden.Num() < NumGuns) { KitHidden.SetNum(NumGuns); }
-	FEyeGun& G = Guns[Slot];
+	FEyeGun& G = Guns[Holder];
 	if (bShow)
 	{
 		for (const TWeakObjectPtr<UPrimitiveComponent>& P : KitHidden[Slot]) { if (P.IsValid()) { P->SetHiddenInGame(false); } }
@@ -203,7 +204,7 @@ void AEyeSurvivor::ShowBaseGun(int32 Slot, bool bShow)
 		GunKits[Slot]->GetChildrenComponents(true, KK);
 		Keep.Append(KK);
 	}
-	const bool bKeepBlade = Slot == EyeArsenal::SMelee && G.Arsenal >= 0 && KeepsBlade(FindMelee(EyeArsenal::Get(G.Arsenal).Name));
+	const bool bKeepBlade = Slot == EyeArsenal::SMelee && G.Looks() >= 0 && KeepsBlade(FindMelee(EyeArsenal::Get(G.Looks()).Name));
 	TArray<USceneComponent*> Kids;
 	G.Model->GetChildrenComponents(true, Kids);
 	for (USceneComponent* K : Kids)
@@ -223,12 +224,13 @@ void AEyeSurvivor::UpdateGunKits(float Dt)
 {
 	// i pezzi di fazione rifatti, la camera della plancia che riaccende tutto: ogni mezzo secondo si rinasconde il modello base
 	// i pezzi che si muovono, sull'arma in mano
-	if (KitSpin.IsValidIndex(Current) && Current >= 0 && Current < NumGuns)
+	if (Current >= 0 && Current < NumGuns && KitSpin.IsValidIndex(Guns[Current].Body))
 	{
 		const FEyeGun& G = Guns[Current];
-		if (USceneComponent* Sp = KitSpin[Current].Get())
+		const int32 B = G.Body;
+		if (USceneComponent* Sp = KitSpin[B].Get())
 		{
-			if (Current == EyeArsenal::SRifle)
+			if (B == EyeArsenal::SRifle)
 			{
 				// le canne della Gatling: prendono velocita' mentre spari, poi rallentano
 				const float Want = Kick > 0.02f ? 1500.f : 0.f;
@@ -242,11 +244,11 @@ void AEyeSurvivor::UpdateGunKits(float Dt)
 				Sp->SetRelativeRotation(FRotator(0.f, 0.f, (G.Mag - G.Ammo) * 60.f + Kick * 30.f));
 			}
 		}
-		if (USceneComponent* Sl = KitSlide[Current].Get())
+		if (USceneComponent* Sl = KitSlide[B].Get())
 		{
 			float P = 0.f;
 			if (PumpTimer > 0.f && PumpTimer < 0.5f) { P = FMath::Sin((0.5f - PumpTimer) / 0.5f * PI); }
-			Sl->SetRelativeLocation(KitSlideAt[Current] - FVector(P * 9.f, 0.f, 0.f));
+			Sl->SetRelativeLocation(KitSlideAt[B] - FVector(P * 9.f, 0.f, 0.f));
 		}
 	}
 	KitCheck -= Dt;
@@ -275,16 +277,23 @@ void AEyeSurvivor::UpdateGunKits(float Dt)
 	}
 }
 
-void AEyeSurvivor::RebuildGunKit(int32 Slot)
+int32 AEyeSurvivor::GunOfBody(int32 Body) const
 {
-	if (Slot < 0 || Slot >= NumGuns) { return; }
-	FEyeGun& G = Guns[Slot];
+	for (int32 i = 0; i < NumGuns; ++i) { if (Guns[i].Body == Body) { return i; } }
+	return -1;
+}
+
+void AEyeSurvivor::RebuildGunKit(int32 Index)
+{
+	if (Index < 0 || Index >= NumGuns) { return; }
+	FEyeGun& G = Guns[Index];
+	const int32 Slot = G.Body;   // da qui in poi conta il posto del modello
 	if (!G.Model || !G.Muzzle) { return; }
 	if (GunKits.Num() < NumGuns) { GunKits.SetNum(NumGuns); }
 	if (BaseMuzzle.Num() != NumGuns)
 	{
 		BaseMuzzle.SetNum(NumGuns);
-		for (int32 i = 0; i < NumGuns; ++i) { BaseMuzzle[i] = Guns[i].Muzzle ? Guns[i].Muzzle->GetRelativeLocation() : FVector::ZeroVector; }
+		for (int32 i = 0; i < NumGuns; ++i) { BaseMuzzle[Guns[i].Body] = Guns[i].Muzzle ? Guns[i].Muzzle->GetRelativeLocation() : FVector::ZeroVector; }
 	}
 	// via il modello di prima
 	if (GunKits[Slot])
@@ -302,8 +311,8 @@ void AEyeSurvivor::RebuildGunKit(int32 Slot)
 	KitSlide[Slot] = nullptr;
 	G.Muzzle->SetRelativeLocation(BaseMuzzle[Slot]);
 	ShowBaseGun(Slot, true);
-	if (G.Arsenal < 0 || G.Arsenal >= EyeArsenal::Num()) { return; }
-	const EyeArsenal::FWeapon& W = EyeArsenal::Get(G.Arsenal);
+	if (G.Looks() < 0 || G.Looks() >= EyeArsenal::Num()) { return; }
+	const EyeArsenal::FWeapon& W = EyeArsenal::Get(G.Looks());
 	const FKitDef* D = Slot == EyeArsenal::SMelee ? nullptr : FindKit(W.Name);
 	const FMeleeDef* MD = Slot == EyeArsenal::SMelee ? FindMelee(W.Name) : nullptr;
 	if (!D && !MD) { return; }

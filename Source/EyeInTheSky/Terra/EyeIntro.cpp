@@ -151,7 +151,7 @@ bool AEyeIntro::FindField(AEyeSurvivor* Me)
 			const FSprawlLot L = G.SprawlLot(FloorDiv(X + dx * 30, FGenerator::LotPitch), FloorDiv(Y + dy * 30, FGenerator::LotPitch));
 			bLot = L.bDistrict || L.Capital < 3 || (Pass == 0 && L.bStreets);
 		}
-		if (bLot) { continue; }
+		if (bLot || G.RelicNear(X, Y, 90.f)) { continue; }
 		TArray<FPlace> Pl;
 		G.PlacesNear(X, Y, 120, Pl);
 		if (Pl.Num()) { continue; }

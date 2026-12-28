@@ -2,6 +2,7 @@
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePrizes.h"
 #include "Terra/EyePlanetRules.h"
+#include "Terra/EyeSituations.h"
 #include "Terra/EyeSea.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeCitizens.h"
@@ -121,6 +122,7 @@ void AEyeWar::Tick(float DeltaSeconds)
 	EyeMoons::Tick(this, Me, Dt);   // (Claude di Simo) le lune: i crateri, chi le guida, lo schianto
 	EyePrizes::Tick(this, Me, Dt);   // (Claude di Simo) gli obiettivi unici dei pianeti: le luci, l'Occhio del tempio
 	EyePlanetRules::Tick(this, Me, Dt);   // (Claude di Simo) le regole speciali dei pianeti
+	EyeSituations::Tick(this, Me, Dt);   // (Claude di Manu) le scene della trama che si incontrano in giro
 	EyeFrontline::Tick(this, Me, Dt);   // (Claude di Simo) la Conquista multigiocatore
 	static const bool bConquista = FParse::Param(FCommandLine::Get(), TEXT("EyeConquistaTest"));
 	if (bConquista && Me) { EyeFrontline::Test(this, Me, Dt); }

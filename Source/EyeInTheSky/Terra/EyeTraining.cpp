@@ -90,7 +90,7 @@ namespace EyeTraining
 					const FSprawlLot L = G.SprawlLot(FloorDiv(X + dx * 22, FGenerator::LotPitch), FloorDiv(Y + dy * 18, FGenerator::LotPitch));
 					bOk = !L.bDistrict && L.Capital >= 3 && (Pass > 0 || !L.bStreets);
 				}
-				if (!bOk) { continue; }
+				if (!bOk || G.RelicNear(X, Y, 110.f)) { continue; }
 				TArray<FPlace> Pl;
 				G.PlacesNear(X, Y, 130, Pl);
 				if (Pl.Num()) { continue; }

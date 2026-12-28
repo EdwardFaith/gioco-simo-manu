@@ -15,6 +15,11 @@
 //   MILLEPIEDI D'OSSA (Ossario): la strada del verme; sputa sacche da cui nascono le larve. Punto debole: la gola.
 //   REGINA DELL'ALVEARE (Velo): sei zampe, le falci, la pioggia d'acido che lascia nubi, il balzo. Punto debole: le uova accese nell'addome.
 //
+// (Claude di Manu, 27/12/2026) I NOMI NUOVI, dalla trama: verme = IL TARLO DELLA GUERRA, yeti = PAZIENTE ZERO, salamandra = LA FEBBRE, leviatano = IL DILUVIO,
+// guardiano = IL CUSTODE DELL'EDEN, regina = LA MADRE DI TUTTI I NIDI, manta = IL SUDARIO DI DIO, mastino = CERBERO 2030, scorpione = IL RELIQUIARIO,
+// millepiedi = LA SPINA DI DIO. E cinque nuovi: LA CATENA INFINITA (Forgia), IL FALSO PROFETA (Miraggio), SERAFINO SENZA DIO (Tempesta), L'OBSOLETO (Cineraria),
+// LA VEDOVA DI DIO (Aurora).
+//
 // Il corpo e' di cubetti come i colossi (Content/Colossi/M1, M4, M6.col, da Tools/mostri_blender.py): ogni colpo ne stacca. La vita e' un numero
 // (nel punto debole un colpo vale tre). In rete muove e decide chi ospita (EyeBeastNet.h); la posa si ricava da mossa + tempo, uguale per tutti.
 // Un mostro nuovo: il file .col, una riga in Spec(), il suo Build, le sue mosse in Think e la sua posa.
@@ -33,7 +38,9 @@ class EYEINTHESKY_API AEyeBeast : public AActor
 	GENERATED_BODY()
 
 public:
-	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, Manta, Hound, Scorpion, Boneworm, NumKinds };
+	enum EKind : uint8 { Worm = 0, Yeti, Salamander, Leviathan, Guardian, Queen, Manta, Hound, Scorpion, Boneworm,
+		// (Claude di Manu) i cinque usciti dalla trama (Tools/mostri_trama.py): ossa e mosse di uno di quelli di prima (BaseOf), corpo e luci loro
+		Chain, Prophet, Fallen, Obsolete, Widow, NumKinds };
 	/** Walk: gira e cerca (il verme: sotto terra). Warn: l'avviso prima della mossa. A, B, C: le mosse. Tired: scoperto, punto debole aperto. */
 	enum EState : uint8 { Walk = 0, Warn, MoveA, MoveB, MoveC, Tired, Roar, Dead };
 
@@ -46,9 +53,12 @@ public:
 	static AEyeBeast* SpawnAt(UWorld* World, const FVector& Feet, float Yaw, uint8 InKind);
 	/** Il mostro di quel pianeta (-1: nessuno). */
 	static int32 KindOf(int32 Planet) { for (int32 k = 0; k < NumKinds; ++k) { if (PlanetOf(k) == Planet) { return k; } } return -1; }
-	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5, 2, 0, 3, 8 }; return P[K]; }
+	static int32 PlanetOf(int32 K) { static const int32 P[NumKinds] = { 1, 4, 6, 9, 7, 5, 2, 0, 3, 8, 10, 11, 12, 13, 14 }; return P[K]; }
 	/** Le ossa: il leviatano si muove come il verme, il guardiano come lo yeti. */
-	static uint8 RigOf(int32 K) { return K == Leviathan || K == Boneworm ? Worm : (K == Guardian ? Yeti : (K == Hound ? Salamander : (uint8)K)); }
+	static uint8 BaseOf(int32 K) { static const uint8 B[5] = { Boneworm, Scorpion, Manta, Guardian, Queen }; return K >= Chain ? B[FMath::Min(K - Chain, 4)] : (uint8)K; }
+	/** Di chi ha le mosse. */
+	uint8 Like() const { return BaseOf(Kind); }
+	static uint8 RigOf(int32 K0) { const int32 K = BaseOf(K0); return K == Leviathan || K == Boneworm ? Worm : (K == Guardian ? Yeti : (K == Hound ? Salamander : (uint8)K)); }
 	/** I boss dei pianeti-casa: solo nella loro tana. */
 	static bool IsLairBoss(int32 K) { return K == Hound || K == Scorpion || K == Boneworm; }
 	/** Sveglia il boss della tana vicino a Near (nullptr: nessun posto). */
@@ -63,7 +73,9 @@ public:
 	uint8 Rig() const { return RigOf(Kind); }
 	static const TCHAR* NameOf(uint8 K)
 	{
-		static const TCHAR* N[NumKinds] = { TEXT("VERME DELLE SABBIE"), TEXT("YETI"), TEXT("SALAMANDRA"), TEXT("LEVIATANO"), TEXT("GUARDIANO DEL TEMPIO"), TEXT("REGINA DELL'ALVEARE"), TEXT("MANTA DEL CIELO"), TEXT("MASTINO DI FERRO"), TEXT("SCORPIONE D'ORO"), TEXT("MILLEPIEDI D'OSSA") };
+		// (Claude di Manu) i nomi vengono dalla trama (TRAMA.md)
+		static const TCHAR* N[NumKinds] = { TEXT("IL TARLO DELLA GUERRA"), TEXT("PAZIENTE ZERO"), TEXT("LA FEBBRE"), TEXT("IL DILUVIO"), TEXT("IL CUSTODE DELL'EDEN"), TEXT("LA MADRE DI TUTTI I NIDI"), TEXT("IL SUDARIO DI DIO"),
+			TEXT("CERBERO 2030"), TEXT("IL RELIQUIARIO"), TEXT("LA SPINA DI DIO"), TEXT("LA CATENA INFINITA"), TEXT("IL FALSO PROFETA"), TEXT("SERAFINO SENZA DIO"), TEXT("L'OBSOLETO"), TEXT("LA VEDOVA DI DIO") };
 		static_assert(UE_ARRAY_COUNT(N) == NumKinds, "un nome per mostro");
 		return N[FMath::Min<int32>(K, NumKinds - 1)];
 	}
@@ -71,7 +83,7 @@ public:
 	static void OnExplosion(const UObject* Ctx, const FVector& Center, float Radius);
 	bool IsDead() const { return State == Dead; }
 	/** Sotto terra non si vede, non si tocca e non si segna. */
-	bool IsHiddenUnder() const { return (Rig() == Worm && (State == Walk || State == Warn)) || (Kind == Scorpion && State == MoveC && StateT > 0.9f && StateT < 2.2f); }
+	bool IsHiddenUnder() const { return (Rig() == Worm && (State == Walk || State == Warn)) || (Like() == Scorpion && State == MoveC && StateT > 0.9f && StateT < 2.2f); }
 	/** Solido: spinge fuori una sfera dal corpo. */
 	bool PushBody(FVector& Center, float Radius) const;
 	static AEyeBeast* FindByNetId(const UObject* Ctx, int32 Id);
@@ -115,7 +127,7 @@ private:
 	void ThinkScorpion(float Dt);
 	void ActScorpion(float Dt);
 	/** La manta ha perso un'ala: resta a terra. */
-	bool IsDowned() const { return Kind == Manta && Parts.Num() > 6 && (Parts[3].bGone || Parts[5].bGone); }
+	bool IsDowned() const { return Like() == Manta && Parts.Num() > 6 && (Parts[3].bGone || Parts[5].bGone); }
 	/** Un posto per farlo arrivare (il leviatano: in mare). */
 	static bool FindPlace(const class AEyeVoxelWorld* W, uint8 K, const FVector& Near, float From, float Step, int32 N, FVector& Out);
 	/** Un raggio continuo (occhio del guardiano, getto del leviatano) da M verso Aim. */
