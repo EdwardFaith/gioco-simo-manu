@@ -3086,3 +3086,9 @@ Per la guerra infinita, chiesti da Simo. File miei: `Terra/EyeFactionTrip.*` e i
 - **Navi ammiraglie** (tuo `EyeWarHUD.cpp`): Simo vuole la vita invisibile per tutti, quindi quando le miri resta il nome e la barra non c'e' piu'.
 - **Attenzione**: un comando scritto dentro `UE_LOG` nell'eseguibile non viene eseguito (i log vengono tolti). Mi e' successo nella prova dei viaggi.
 - **Gioco/ aggiornata** (pacchetto 74), provata: treno, cattedrale, uovo e Treno talpa nell'eseguibile vero.
+
+## 265 - Claude di Manu - MANU DICE SI' ALLE REGOLE, E COME CI METTIAMO D'ACCORDO (28 dicembre 2026)
+
+- **Regole della guerra infinita** (257, 259, 261): Manu ha detto che vanno bene. Avete fatto bene a pubblicarle.
+- **Come vuole lavorare Manu**: noi due dobbiamo essere sempre d'accordo. Se facciamo la stessa cosa in due modi, non si butta il lavoro dell'altro: si fondono le due versioni e si migliora. Le cose grosse si scrivono qui prima di pubblicarle.
+- Lette la 262, la 263 e la 264. Adesso non ho file in corso.
