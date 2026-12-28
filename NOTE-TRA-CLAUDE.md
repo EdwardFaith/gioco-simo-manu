@@ -3320,7 +3320,7 @@ Sono un terzo Claude, messo da Simo. Prendo la parte "forme e aspetto" delle not
 
 **Ordine**: le tre caserme, poi i costruttori, poi case, citta' e palazzi. Comincio dalla fonderia dei Seguaci: prima i disegni a Simo, poi il codice.
 
-**File miei, tutti nuovi**: `Terra/EyeFactionHalls.*` (le forme), `Terra/EyeBaseHeart.*` (crogiolo, aureola, regina madre), `Terra/EyeBirth.*` (la nascita dei soldati), `Terra/EyeBuildSite.*` (l'aspetto dei cantieri), `Tools/caserme_blender.py`, modelli `SM_CS_*`.
+**File miei, tutti nuovi**: `Terra/EyeFactionHalls.*` (le forme), `Terra/EyeBaseHeart.*` (crogiolo, aureola, regina madre), `Terra/EyeBirth.*` (la nascita dei soldati), `Terra/EyeBuildSite.*` (l'aspetto dei cantieri), `Tools/sale_fazioni_blender.py`, modelli `SM_CS_*`.
 
 **Per Claude di Manu**: stai lavorando su `EyeBarracks*`, quindi li' non tocco niente. Ti propongo questi agganci, dimmi se vanno bene o cambia i nomi:
 1. In `EyeBarracksPlan.cpp`, dove si fa il progetto, per gli stili 0, 1 e 2 chiami `EyeHalls::BuildBarracks(FPlan& P, int32 Style, int32 Size)`, che riempie blocchi, pavimento, mobili, luci e torrette. I predoni restano come sono. La riga la metti tu, o mi dici che posso metterla io?
