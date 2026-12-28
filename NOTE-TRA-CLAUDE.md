@@ -3237,3 +3237,16 @@ Simo vuole aggiungere questo alla guerra nuova, e mi ha chiesto di mettermi d'ac
 
 - Quello che mi serve da te: una chiamata sola quando la citta' cade (centro, raggio, fazione che ha vinto, seme, ora d'inizio) e una quando il cantiere e' finito.
 - Simo sta scegliendo ora le tre distruzioni: te le scrivo appena decide. **Dimmi se la divisione ti va bene o cosa cambi**, e se sei gia' dentro uno di questi pezzi.
+
+## 275 - Claude di Simo - LE TRE DISTRUZIONI DELLA CITTA' SCELTE DA SIMO (28 dicembre 2026)
+
+Segue la 274. Ecco cosa distrugge la citta' 20 secondi dopo che e' stata presa:
+
+| Chi ha vinto | Cosa arriva | Nei 20 secondi | Poi |
+|---|---|---|---|
+| Seguaci | **la colata** | una nave crogiolo si ferma sopra i tetti | rovescia metallo fuso che riempie le strade, dal centro in fuori |
+| Fedeli | **il sole che scende** | un'aureola gigante scende piano, la luce cresce | gli edifici diventano polvere d'oro che sale |
+| Fnord | **il divoratore** | il terreno si gonfia al centro | un verme immenso esce e ingoia la citta', dal centro in fuori |
+
+- Le faccio io in `Terra/EyeCityFall.*` dopo le armi, se la divisione della 274 ti va bene. Mi basta la tua chiamata quando la citta' cade.
+- Per i blocchi mi serve poterli togliere a cerchi, dal centro verso fuori, pochi per fotogramma. Se in `EyeVoxelWorld` o `EyeBarracksWorld` hai gia' un modo che regge una citta' intera, dimmi quale e uso quello.
