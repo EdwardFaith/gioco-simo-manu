@@ -1,6 +1,8 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeCityShield.h"
+#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeSpiderGait.h"
 #include "Terra/EyeAlive.h"
@@ -1504,13 +1506,18 @@ int32 AEyeHorde::HeartInFront(const FUnit& U, FVector& OutAt) const
 	if (!War || !Q.bUsed || Q.Mode != Attack || Q.GoalPoint != U.Dome || PointOwner(this, U.Dome) == U.Side || HeartHP(this, U.Dome) <= 0) { return -1; }
 	const FVector C = War->HeartFeet(U.Dome);
 	if (FVector::DistSquared2D(U.Pos, C) > FMath::Square(1100.f)) { return -1; }
-	OutAt = C + FVector(0.f, 0.f, 190.f);
+	// il cuore delle fazioni: ognuno il suo posto (gli anelli del tempio stanno in alto, la regina in fondo alla pancia)
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	const TArray<EyeBase::FSite>* Sites = W ? &EyeBase::Sites(W->GetGen()) : nullptr;
+	const int32 Look = Sites && Sites->IsValidIndex(U.Dome) ? (int32)EyeBase::StateOf((*Sites)[U.Dome], U.Dome).Style : 3;
+	const bool bNew = Look < 3 && EyeHalls::IsNew(Look, (*Sites)[U.Dome].Size);
+	OutAt = C + FVector(0.f, 0.f, bNew ? EyeHalls::HeartOf(Look, (*Sites)[U.Dome].Size).Height * 25.f : 190.f);
 	FIntVector V;
 	FVector P, N;
 	float D = 0.f;
 	const FVector Eye = U.Pos + FVector(0.f, 0.f, 140.f), To = OutAt - Eye;
-	return W && W->Raycast(Eye, To.GetSafeNormal(), To.Size() - 60.f, V, P, N, D) ? -1 : (int32)U.Dome;   // non attraverso i muri
+	const bool bWall = W && W->Raycast(Eye, To.GetSafeNormal(), To.Size() - 60.f, V, P, N, D) && (W->GetVoxel(V) & 0x7F) != EyeTerra::HiddenHull;   // (i blocchi nascosti sono il cuore stesso)
+	return bWall ? -1 : (int32)U.Dome;   // non attraverso i muri
 }
 
 void AEyeHorde::ShootCore(FUnit& U, const FVector& At)

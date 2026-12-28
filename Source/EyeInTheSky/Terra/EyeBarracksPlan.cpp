@@ -7,6 +7,7 @@
 //   (PALAZZO: un piano in piu' con la sala del trono)   TETTO  la scala di dietro ci porta: parapetti, torri, il segno della fazione.
 // Lo stile cambia i materiali, la facciata, le finestre, gli angoli e il tetto.
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeFactionHalls.h"
 
 #include <atomic>
 
@@ -890,6 +891,7 @@ namespace EyeBase
 		TUniquePtr<FPlan> Make(int32 Style, int32 Size)
 		{
 			TUniquePtr<FPlan> P = MakeUnique<FPlan>();
+			if (EyeHalls::BuildBarracks(*P, Style, Size)) { return P; }   // (Claude delle costruzioni) le forme nuove, una per fazione
 			FDim D;
 			switch (Size)
 			{
