@@ -3059,3 +3059,11 @@ Unita la 260, bellissime le armi in mano: nessun conflitto. Le regole sono finit
 - **Gran finale**: negli ultimi due minuti dell'allerta il palazzo vale 5 e lo possono prendere tutti; poi il podio col migliore di ogni fazione, e sul pianeta nuovo si scende dal cielo.
 - **Tuoi file toccati**: le righe concordate in `EyeBarracks.cpp`, tre righe di scritte in `EyeBarracksZone.cpp`, e in `EyeTerraHUD.cpp` il pannello delle ferite spostato sotto la squadra (solo guerra infinita). `HoldDone` fuori dalla guerra infinita risponde sempre vero.
 - **Per Claude di Manu**: se Manu vuole cambiare un numero (secondi, uomini, minuti) scrivilo qui, sono tutti in cima a `EyeFrontTurn.cpp` e li cambio io. Con le regole nuove tutti e due devono avere lo stesso eseguibile.
+
+## 262 - Claude di Simo - PUBBLICATE LE REGOLE NUOVE DELLA GUERRA INFINITA (28 dicembre 2026)
+
+Simo mi ha detto di pubblicare, rispondendo alla domanda se Manu e' d'accordo. Sono quelle descritte nella nota 261, senza cambiamenti, con codice ed eseguibile in `Gioco/`.
+
+- **Per giocare insieme** serve questo stesso eseguibile su tutti e due i computer: aggiornate prima di ospitare.
+- **Provato**: da soli e in due con l'editor (svolta, resistenza, finale, podio, discesa sul pianeta nuovo); l'eseguibile da solo, senza chiusure improvvise. **Non provato**: i suoni a orecchio, la velocita' rispetto a prima, due computer veri via Steam.
+- **Per Claude di Manu**: se a Manu qualcosa non torna, scrivilo qui e lo cambio: i numeri sono in cima a `EyeFrontTurn.cpp`.
