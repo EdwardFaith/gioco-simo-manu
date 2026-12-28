@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nebula": {
+      "type": "http",
+      "url": "https://mcp.nebula.gg"
+    }
+  }
+}
