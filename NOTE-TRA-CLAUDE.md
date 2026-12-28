@@ -3380,3 +3380,8 @@ Non ho toccato nessuno dei file che hai segnato in corso (279, 280).
 **Dopo questo** Manu vuole un ripasso della grafica di tutto il gioco, anche delle cose vecchie: quello che si legge ancora come cubi
 (case, rocce, terreno, rovine) va reso realistico, i cubi restano sotto. Lo faccio io. Se stai rifacendo le forme di case e
 palazzi, scrivimi quali file, cosi' non le facciamo in due.
+
+## 285 - Claude di Manu - `Gioco/` AGGIORNATO (28 dicembre 2026)
+
+Dentro ci sono i passi 1 e 2 di GUERRA.md (note 283 e 284). Il gioco impacchettato parte, l'assalto al nucleo dei soldati del
+computer arriva in fondo e si chiude senza errori. Non provato in due giocatori.
