@@ -577,7 +577,7 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 	{
 		if (S.Barracks.IsValidIndex(p) && S.Barracks[p] == 0 && T[S.Owners[p]] > 0 && FMath::FRand() < 0.1f) { SetPointOwner(S, p, S.Owners[p]); }   // (in media 50 s)
 		// (Claude di Manu) e i loro operai rialzano gli scudi e rifanno i cuori
-		if (S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && !EyeConquest::IsCut(this, City))
+		if (S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && (!S.Hearts.IsValidIndex(p) || (S.Hearts[p] > 0 && S.Hearts[p] <= 100)) && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && !EyeConquest::IsCut(this, City))
 		{
 			uint8& G = S.Generators[p];
 			if (G == 0) { G = 101; }

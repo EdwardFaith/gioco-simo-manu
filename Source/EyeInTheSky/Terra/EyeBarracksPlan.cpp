@@ -145,10 +145,10 @@ namespace EyeBase
 				case 0:
 					if (Z == 0) { return Steel; }
 					if (Zf == 7) { return Steel; }
-					return Rnd(U, Z) < 0.1f ? Concrete : ConcreteDark;
+					return ConcreteDark;
 				case 1:
 					if (Z == 0 || Zf == 7) { return MarbleGold; }
-					return Rnd(FMath::DivideAndRoundDown(U, 3), Z / 2) < 0.18f ? MarbleOld : Marble;
+					return Marble;
 				case 2:
 				{
 					const int32 K = ((U % 6) + 6) % 6;
@@ -223,7 +223,7 @@ namespace EyeBase
 				for (int32 y = -P.Box; y < P.Box; ++y) for (int32 x = -P.Box; x < P.Box; ++x)
 				{
 					const float In = Inside(x, y);
-					uint8 T = Rnd(x, y, 21) < 0.12f ? ConcreteDark : C.Yard;
+					uint8 T = C.Yard;
 					if (In >= 0.f) { T = FMath::Abs(y + 0.5f) < Hw ? C.Hall : C.Room; }
 					if (In >= 0.f && Style == 1) { T = FMath::Abs(y + 0.5f) < Hw ? (((x + y) & 3) < 2 ? TileWhite : Marble) : Tile; }
 					if (In >= 0.f && Style == 2 && Rnd(x, y, 22) < 0.12f) { T = Moss; }

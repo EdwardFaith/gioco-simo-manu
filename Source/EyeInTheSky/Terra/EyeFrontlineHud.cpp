@@ -68,6 +68,14 @@ void AEyeTerraHUD::DrawFrontMap(AEyeSurvivor* P, float X, float Y, float Size, i
 		const FVector2D A = At(G->Camp[s]);
 		if (G->Home[s] >= 0) { Line(A, At(L->Points[G->First + G->Home[s]].BarracksFeet()), SideColor(s), 2.5f * U); }
 		DrawRect(SideColor(s), A.X - Q * 0.35f, A.Y - Q * 0.35f, Q * 0.7f, Q * 0.7f);
+		// (Claude di Manu) il corridoio: le trincee, piene se prese
+		for (int32 k = 0; k < EyeFrontline::NumLines; ++k)
+		{
+			const FVector2D T = At(G->Line[s][k]);
+			const bool bHeld = k < EyeFrontline::Lines(this, s);
+			if (Pick == EyeFrontline::LineBase - k && s == Mine) { DrawRect(FLinearColor::White, T.X - Q * 0.4f, T.Y - Q * 0.4f, Q * 0.8f, Q * 0.8f); }
+			DrawRect(bHeld ? SideColor(s) : FLinearColor(0.3f, 0.3f, 0.3f), T.X - Q * 0.25f, T.Y - Q * 0.12f, Q * 0.5f, Q * 0.24f);
+		}
 		if (Pick == -1 && s == Mine) { DrawRect(FLinearColor::White, A.X - Q * 0.2f, A.Y - Q * 0.2f, Q * 0.4f, Q * 0.4f); }
 	}
 	const float Pulse = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f);
@@ -153,6 +161,16 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 	const FCityInfo& CI = L->Cities[S->City];
 	const FVector Me = P->GetActorLocation();
 	const float Pulse = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f);
+	if (EyeFrontline::AtHome(P))   // (Claude di Manu) nella capitale: niente fronte sullo schermo, solo come andarci
+	{
+		const float W = 430.f * U, X = 30.f * U, Y = 24.f * U;
+		DrawRect(FPanel, X, Y, W, 92.f * U);
+		DrawRect(SideColor(Mine), X, Y, 4.f * U, 92.f * U);
+		Text(TEXT("LA TUA CAPITALE"), X + 14.f * U, Y + 6.f * U, FGold, 0.74f * U);
+		Text(TEXT("INVIO: GUERRA VELOCE"), X + 14.f * U, Y + 36.f * U, FLinearColor(1.f, 1.f, 1.f, Pulse), 0.62f * U);
+		Text(FString::Printf(TEXT("SI COMBATTE A %s, %s"), *CI.Name, *Planet(CI.Planet).Name), X + 14.f * U, Y + 64.f * U, FBone, 0.5f * U);
+		return;
+	}
 	const bool bRadar = HasBonus(this, Mine, EBonus::Radar);
 
 	// --- in alto: i punti, il tempo ---
@@ -228,7 +246,22 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		const int32 To = EyeFrontline::Suggest(P, bDefend);
 		DrawRect(FPanel, LX, Y, W, 84.f * U);
 		DrawRect(FGold, LX, Y, 4.f * U, 84.f * U);
-		if (To >= 0)
+		if (EyeFrontline::Besieging(this, Mine))
+		{
+			// (Claude di Manu) con lo scudo su: la prossima trincea, poi il nucleo (che si puo' rompere anche subito, a piedi)
+			const int32 Ln = EyeFrontline::Lines(this, Mine), Pr = EyeFrontline::LineProgress(this, Mine);
+			const FVector Core = CI.CoreFeet();
+			const bool bLose = Pr < 0 && Ln > 0, bCore = Ln >= EyeFrontline::NumLines && !bLose;
+			const FVector Aim = bCore ? Core : G->Line[Mine][bLose ? Ln - 1 : Ln];
+			const float M = FVector::Dist2D(Aim, Me) / 100.f;
+			Text(bCore ? FString::Printf(TEXT("ROMPI IL NUCLEO %d%%   %.0f m"), CoreHP(this, S->City), M) : FString::Printf(TEXT("%s LA TRINCEA %d DI %d   %.0f m"), bLose ? TEXT("DIFENDI") : TEXT("PRENDI"), bLose ? Ln : Ln + 1, EyeFrontline::NumLines, M), LX + 14.f * U, Y + 5.f * U, FGold, 0.66f * U);
+			Text(bCore ? TEXT("LO SCUDO FERMA SOLO I MEZZI: ENTRATE A PIEDI") : TEXT("DA LI' ARRIVANO RINFORZI E CARRI, E CI RINASCI"), LX + 14.f * U, Y + 34.f * U, FBone, 0.5f * U);
+			Text(bCore ? TEXT("CADUTO IL NUCLEO ENTRANO CARRI, NAVI E COLOSSI") : (Pr != 0 ? FString::Printf(TEXT("%s %d%%"), bLose ? TEXT("LA STANNO PRENDENDO") : TEXT("LA STAI PRENDENDO"), FMath::Abs(Pr)) : FString::Printf(TEXT("O SUBITO A PIEDI AL NUCLEO: %.0f m"), FVector::Dist2D(Core, Me) / 100.f)), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.5f * U);
+			if (Pr != 0 && !bCore) { DrawRect(bLose ? FLinearColor(1.f, 0.25f, 0.1f) : SideColor(Mine), LX, Y + 80.f * U, W * FMath::Abs(Pr) / 100.f, 4.f * U); }
+			DrawMarker(P, Aim + FVector(0.f, 0.f, bCore ? 1300.f : 700.f), bCore ? FString(TEXT("NUCLEO")) : FString::Printf(TEXT("TRINCEA %d"), bLose ? Ln : Ln + 1), FGold);
+			if (!bCore) { DrawMarker(P, Core + FVector(0.f, 0.f, 1300.f), TEXT("NUCLEO"), FBone); }
+		}
+		else if (To >= 0)
 		{
 			const FPoint& Pt = L->Points[To];
 			const FVector Aim = Pt.BarracksFeet();

@@ -3,6 +3,7 @@
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBeast.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeBlocks.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeSurvivor.h"
@@ -221,6 +222,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		const FVector Was = C;
 		if (It->PushBody(C, 1100.f)) { Loc += (C - Was).GetSafeNormal2D() * FMath::Min((C - Was).Size2D(), 600.0 * Dt); }
 	}
+	EyeCityShield::Wall(this, GetActorLocation(), Loc, 1300.f, Faction, true);   // (Claude di Manu) i colossi non passano lo scudo nemico
 	Loc.Z = WalkZ(Loc, Dt);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	{
@@ -398,6 +400,7 @@ void AEyeGiant::UpdatePilot(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	const float Pace = (Faction == 2 ? 800.f : 650.f) * GaitWeight * LastFwd;
 	Phase += Pace * Dt / Cycle();
 	Loc += FRotator(0.f, Heading, 0.f).Vector() * Pace * Dt;
+	if (EyeCityShield::Wall(this, GetActorLocation(), Loc, 1300.f, Faction, true)) { EyeCityShield::Touch(this, Loc + FRotator(0.f, Heading, 0.f).Vector() * 1300.f + FVector(0.f, 0.f, 1500.f), P, TEXT("I COLOSSI")); }   // (Claude di Manu) fuori dallo scudo nemico
 	Loc.Z = WalkZ(Loc, Dt);
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Heading, 0.f));
 	Pose(FMath::Clamp(P->GetView().Pitch, -35.f, 10.f));

@@ -56,7 +56,7 @@ namespace
 	/** (Claude di Manu) e, per la pelle liscia, anche piante, funghi, ossa e chitina: tutto quello che non ha fatto un muratore. */
 	FORCEINLINE bool IsGrown(uint8 Blk)
 	{
-		if (IsSmoothBlock(Blk)) { return true; }
+		if (IsSmoothBlock(Blk) || IsCarved(Blk)) { return true; }
 		switch (Blk & 0x7F) { case Bark: case LeafDark: case LeafGold: case Coral: case JellyGlow: case FungusGlow: case EyeWhite: case Iris: case IrisGold: case Pupil: case ToxicGoo: case WebDense: case BoneRib: case BoneWall: case Chitin: case EggGlow: return true; default: return false; }
 	}
 
@@ -96,6 +96,8 @@ namespace
 			else { M.Tris.Append({Start,Start+2,Start+3,Start,Start+1,Start+2}); }
 		}
 	}
+
+#include "Terra/EyeFacade.inl"
 
 	// ----------------------------------------------------------------------
 	// (Claude di Manu) GLI SPIGOLI SMUSSATI. Vicino a chi guarda ogni spigolo che sporge e' tagliato e arrotondato per davvero.
@@ -210,6 +212,10 @@ namespace
 		struct FPt { FVector3f Off; FVector3f N; bool bSoft; };
 		static constexpr int32 Pad = 3;
 		int32 NX = 0, NY = 0, NZ = 0, SX = 0, SY = 0, SZ = 0;
+		TArray<uint8> Type;           // (Claude di Manu) che blocco e', per le cose sottili (EyeThinShapes.inl)
+		bool bThin = false;
+		FIntVector Org = FIntVector::ZeroValue;   // il primo blocco, nel mondo: la roccia spaccata deve combaciare da una sezione all'altra
+		bool bRock = false;
 		TArray<uint8> Cell, Row;      // le celle col bordo di tre; Row = sei celle in fila, un bit l'una
 		TArray<int32> Id;             // un angolo per volta, calcolato la prima volta che serve
 		TArray<FPt> Pts;
@@ -218,6 +224,7 @@ namespace
 		{
 			NX = X; NY = Y; NZ = Z; SX = X + 2 * Pad; SY = Y + 2 * Pad; SZ = Z + 2 * Pad;
 			Cell.Reset(); Cell.SetNumZeroed(SX * SY * SZ);
+			Type.Reset(); Type.SetNumZeroed(SX * SY * SZ); bThin = false;
 			Id.Reset(); Id.Init(INDEX_NONE, (NX + 1) * (NY + 1) * (NZ + 1));
 			Pts.Reset();
 		}
@@ -227,6 +234,7 @@ namespace
 			if (T == 255) { return Full | Natural; }
 			if (IsThin(T)) { return 0; }
 			const uint8 B = T & 0x7F;
+			if (B == LeafDark || B == LeafGold || B == Rail) { return 0; }   // (foglie e ringhiere: le fa EyeThinShapes.inl)
 			return Full | (IsGrown(T) && B != Hull ? Natural : 0) | (Block(T).Surface == ESurface::Glass || Block(T).Emissive > 0.f ? Glass : 0);
 		}
 		void Close()
@@ -290,10 +298,46 @@ namespace
 			const float Fi = FMath::Clamp(F, 0.f, 1.f) * 128.f;
 			const int32 I0 = FMath::Min((int32)Fi, 127);
 			const float Q = FMath::Lerp(Far.V[I0], Far.V[I0 + 1], Fi - I0);
-			const float Lim = 0.5f + 0.6f * FMath::Clamp((G / (0.3125f * FMath::Exp(-Q * Q / 2.42f)) - 0.65f) / 0.25f, 0.f, 1.f);
+			bool bCarved = bRock;   // scolpito: si liscia fino in fondo anche dove e' sottile (piume, corna, denti)
+			for (int32 o = 0; o < 8 && bCarved; ++o) { if (Bits >> o & 1) { bCarved = IsCarved(Type[C(X - 1 + (o & 1), Y - 1 + ((o >> 1) & 1), Z - 1 + (o >> 2))]); } }
+			const float Lim = (bCarved ? 0.8f : 0.5f) + (bCarved ? 0.3f : 0.6f) * FMath::Clamp((G / (0.3125f * FMath::Exp(-Q * Q / 2.42f)) - 0.65f) / 0.25f, 0.f, 1.f);
 			R.Off = R.N * (FMath::Clamp(Q, -Lim, Lim) * (float)VoxelSize);
 			R.bSoft = true;
+			if (bRock)
+			{
+				int32 Stone = 0, Num = 0;
+				for (int32 o = 0; o < 8; ++o) { if (Bits >> o & 1) { ++Num; Stone += IsStone(Type[C(X - 1 + (o & 1), Y - 1 + ((o >> 1) & 1), Z - 1 + (o >> 2))]) ? 1 : 0; } }
+				if (Stone * 2 > Num) { Crag(FVector3f(Org.X + X, Org.Y + Y, Org.Z + Z), (float)Stone / Num, R); }
+			}
 			return R;
+		}
+		static bool IsStone(uint8 T)
+		{
+			struct FTab { bool B[256]; FTab() { for (int32 i = 0; i < 256; ++i) { const int32 b = i & 0x7F; B[i] = i != 255 && (b == Rock || b == DarkRock || b == Bedrock || b == Rubble); } } };
+			static const FTab T0;
+			return T0.B[T];
+		}
+		/** (Claude di Manu) la roccia si spacca a facce: ogni pezzo (circa due metri e mezzo, piu' largo che alto) ha il suo piano storto e la
+		    sua sporgenza. Prima la pelle liscia faceva dune di sasso. Pareti molto, dove si cammina poco. */
+		static void Crag(const FVector3f& P0, float How, FPt& R)
+		{
+			const FVector3f P(P0.X / 5.2f + 0.11f * P0.Z, P0.Y / 5.2f - 0.07f * P0.Z, P0.Z / 3.6f);
+			const FIntVector B(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), FMath::FloorToInt(P.Z));
+			float Best = 1e9f; uint32 HB = 0; FVector3f DB = FVector3f::ZeroVector;
+			for (int32 k = -1; k <= 1; ++k) for (int32 j = -1; j <= 1; ++j) for (int32 i = -1; i <= 1; ++i)
+			{
+				const uint32 H = Hash3(B.X + i, B.Y + j, B.Z + k, 0xC4A6u);
+				const FVector3f D = P - FVector3f(B.X + i + 0.1f + 0.8f * ((H & 255) / 255.f), B.Y + j + 0.1f + 0.8f * ((H >> 8 & 255) / 255.f), B.Z + k + 0.1f + 0.8f * ((H >> 16 & 255) / 255.f));
+				const float L = D.SizeSquared();
+				if (L < Best) { Best = L; HB = H; DB = D; }
+			}
+			const uint32 H2 = Hash3((int32)HB, 7, 3, 0x51DEu);
+			const FVector3f Tilt((H2 & 255) / 127.5f - 1.f, (H2 >> 8 & 255) / 127.5f - 1.f, (H2 >> 16 & 255) / 127.5f - 1.f);
+			const float Steep = FMath::Clamp((0.93f - R.N.Z) / 0.35f, 0.f, 1.f), Amp = How * FMath::Lerp(0.10f, 0.46f, Steep);
+			const float Hgt = FMath::Clamp(0.7f * ((HB >> 24) / 127.5f - 1.f) + 0.9f * (Tilt | DB), -1.f, 1.f);
+			R.Off += R.N * (Hgt * Amp * (float)VoxelSize);
+			const FVector3f Gr = Tilt * (0.9f * Amp / 4.6f) * 2.2f;   // un po' piu' della pendenza vera: la luce deve staccare le facce
+			R.N = (R.N - (Gr - R.N * (Gr | R.N))).GetSafeNormal();
 		}
 		/** Quello che e' COSTRUITO: si guardano le sezioni (tre piani, una fila di blocchi per volta). Dove il profilo sale o scende a
 		    scalini (almeno due di fila: cupole, torri tonde, anelli, pendenze, cornici) il vertice va sulla linea media; stanze, pilastri,
@@ -391,6 +435,8 @@ namespace
 		static float FSkinD(int32 i) { static const float V[6] = { -1, -4, -5, 5, 4, 1 }; return V[i] / 32.f; }
 	};
 
+#include "Terra/EyeFringe.inl"
+
 	void MeshSection(const TArray<uint8>& P, int32 Section, const TArray<uint8>& Roof, bool bFine, FIntPoint Key, uint8 AirAround, FEyeVoxMeshData& M, FSkin* Skin)
 	{
 		M.Verts.Reset(); M.Tris.Reset(); M.Normals.Reset(); M.UVs.Reset(); M.Colors.Reset();
@@ -402,6 +448,10 @@ namespace
 		const bool bCut = bFine && EyeLook::Bevels();
 		if (EyeLook::Bevels()) { bFine = false; }   // niente cubetti sparsi che spuntano avvicinandosi: le facce sono pulite
 		auto Cuts = [](uint8 T) { return T != 0 && T != 255 && !IsThin(T) && !IsSmoothBlock(T); };
+		// le facciate (EyeFacade.inl): i vetri stanno in dentro
+		static const bool bNoFacade = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaFacciate"));   // per confrontare
+		const bool bFacade = bCut && !bNoFacade;
+		FFacade Facade{ P, M, ZOff };
 		// i colori della terra sfumano da un blocco all'altro: a ogni angolo la media di quello che c'e' attorno
 		auto Earthy = [](uint8 T) { return T != 0 && T != 255 && !IsThin(T) && IsGrown(T) && Block(T).Emissive <= 0.f; };
 		auto Blend = [&](const int32* L, uint8 Me, FLinearColor& Out)
@@ -498,6 +548,7 @@ namespace
 								if (EdgeCut(p, d, sgn, v, -1)) { K |= 1 << 22; }
 								if (EdgeCut(p, d, sgn, v, 1)) { K |= 1 << 23; }
 							}
+							if (bFacade && Facade.Pane(p, d, sgn)) { K |= 1 << 25; }
 							bAny = true;
 						}
 					}
@@ -541,7 +592,7 @@ namespace
 							for (int32 k = 0; k < 4; ++k)
 							{
 								FVector Pos;
-								Pos[d] = D * VoxelSize;
+								Pos[d] = D * VoxelSize - ((K >> 25) & 1 ? sgn * FFacade::In : 0.0);
 								Pos[u] = CU[k] * VoxelSize;
 								Pos[v] = CV[k] * VoxelSize;
 								if ((K >> 20) & 15)
@@ -698,6 +749,9 @@ namespace
 			}
 		}
 		if (!bCut) { return; }
+		if (bFacade) { Facade.Build(); }
+		static const bool bNoFringe = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaBordi"));   // per confrontare
+		if (!bNoFringe) { FFringe{ P, M, Skin, Roof, Key, Section, ZOff }.Build(); }
 		// i tappi negli angoli (ogni punto appartiene alla sezione che lo ha come angolo basso; quelli sul bordo alto li fa la vicina, se non e' tutta aria)
 		for (int32 z = 0; z <= ChunkSize; ++z) for (int32 y = 0; y <= ChunkSize; ++y) for (int32 x = 0; x <= ChunkSize; ++x)
 		{
@@ -731,6 +785,8 @@ namespace
 			}
 		}
 	}
+
+#include "Terra/EyeThinShapes.inl"
 
 	/** Quello che serve per la mesh di una colonna: lei e le otto attorno, com'erano quando e' partito il lavoro. */
 	struct FVoxShot
@@ -774,6 +830,10 @@ namespace
 	{
 		Out.Init(ChunkSize, ChunkSize, ChunkSize);
 		uint8 Kinds[256];
+		bool Slim[256];
+		for (int32 T = 0; T < 256; ++T) { Slim[T] = FThinShapes::KindOf((uint8)T) != FThinShapes::None; }
+		static const bool bNoCrag = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaRoccia"));   // per confrontare
+		Out.bRock = !bNoCrag; Out.Org = FIntVector(W.Key.X * ChunkSize, W.Key.Y * ChunkSize, Section * ChunkSize);
 		for (int32 T = 0; T < 256; ++T) { Kinds[T] = (T != 255 && (T & 0x7F) >= NumBlocks) ? (uint8)FSkin::Full : FSkin::Kind((uint8)T); }
 		constexpr int32 R = FSkin::Pad;
 		for (int32 z = -R; z < ChunkSize + R; ++z)
@@ -792,9 +852,10 @@ namespace
 					uint8* To = Dst + X0 + R;
 					if (!W.bHas[oy][ox]) { FMemory::Memset(To, FSkin::Full | FSkin::Natural, X1 - X0); continue; }
 					const FEyeVoxSection& C = W.S[oy][ox][s];
-					if (!C.Data.IsValid()) { FMemory::Memset(To, Kinds[C.Uniform], X1 - X0); continue; }
+					uint8* Ty = Out.Type.GetData() + (To - Out.Cell.GetData());
+					if (!C.Data.IsValid()) { FMemory::Memset(To, Kinds[C.Uniform], X1 - X0); FMemory::Memset(Ty, C.Uniform, X1 - X0); continue; }
 					const uint8* Src = C.Data->GetData() + Idx(X0 & 31, ly, lz);
-					for (int32 x = X0; x < X1; ++x) { *To++ = Kinds[*Src++]; }
+					for (int32 x = X0; x < X1; ++x) { Out.bThin |= Slim[*Src]; *Ty++ = *Src; *To++ = Kinds[*Src++]; }
 				}
 			}
 		}
@@ -840,7 +901,16 @@ namespace
 				if (sz >= SectionsPerColumn || (W.bHas[oy][ox] && !W.S[oy][ox][sz].Data.IsValid() && W.S[oy][ox][sz].Uniform == 0)) { AirAround |= 1 << o; }
 			}
 			if (bSkin) { SkinSection(W, s, Skin); }
+			static const bool bNoThin = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaRami"));   // per confrontare
+			FEyeVoxMeshData Slim;
+			if (bSkin && !bNoThin) { FThinShapes{ Skin, P, Slim, W.Key, s, s * ChunkSize * (double)VoxelSize, W.bFine }.Build(); }
 			MeshSection(P, s, Roof, W.bFine, W.Key, AirAround, M, bSkin ? &Skin : nullptr);
+			if (Slim.Verts.Num())
+			{
+				const int32 V0 = M.Verts.Num();
+				M.Verts.Append(Slim.Verts); M.Normals.Append(Slim.Normals); M.UVs.Append(Slim.UVs); M.Colors.Append(Slim.Colors);
+				for (const int32 I : Slim.Tris) { M.Tris.Add(V0 + I); }
+			}
 			Out->Parts[s] = UEyeMesh::Prepare(M.Verts, M.Tris, M.Normals, M.UVs, M.Colors, true);
 		}
 		return Out;

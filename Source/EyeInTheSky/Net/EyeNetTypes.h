@@ -437,6 +437,13 @@ struct FEyeNetFrontline
 	UPROPERTY() int32 Win0 = 0;
 	UPROPERTY() int32 Win1 = 0;
 	UPROPERTY() int32 Win2 = 0;
+	/** (Claude di Manu) il corridoio: quante trincee ha preso ogni fazione (0..3), e a che punto e' la prossima (sotto zero: sta perdendo l'ultima). */
+	UPROPERTY() uint8 Line0 = 0;
+	UPROPERTY() uint8 Line1 = 0;
+	UPROPERTY() uint8 Line2 = 0;
+	UPROPERTY() int16 LineP0 = 0;
+	UPROPERTY() int16 LineP1 = 0;
+	UPROPERTY() int16 LineP2 = 0;
 	/** L'evento in corso (EyeFrontline::EEvent), su che punto, dove, quanto manca; quanti ne sono finiti e chi ha vinto l'ultimo (255 nessuno). */
 	UPROPERTY() uint8 Event = 0;
 	UPROPERTY() uint8 EventKind = 0;

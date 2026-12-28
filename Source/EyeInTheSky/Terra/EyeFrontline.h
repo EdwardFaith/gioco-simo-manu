@@ -22,6 +22,9 @@ namespace EyeFrontline
 	enum EEvent : uint8 { NoEvent = 0, Beast, MoonComing, MoonFell };
 	enum class EGift : uint8 { Double, Tanks, Gunship, Radar, Hospital, Goods };
 
+	/** (Claude di Manu) il corridoio: tre trincee per fazione, dal campo alla cupola (Terra/EyeFrontTrench.cpp). Rinascere alla trincea k: LineBase - k. */
+	constexpr int32 NumLines = 3, LineBase = -100;
+
 	/** I collegamenti del fronte: gli indici sono locali (0 = il palazzo). */
 	struct FGraph
 	{
@@ -29,6 +32,7 @@ namespace EyeFrontline
 		TArray<TArray<int32>> Links;
 		TArray<EGift> Gifts;
 		FVector Camp[3] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+		FVector Line[3][NumLines];
 		float CampYaw[3] = { 0.f, 0.f, 0.f };
 		int32 Home[3] = { -1, -1, -1 };
 	};
@@ -43,6 +47,8 @@ namespace EyeFrontline
 	/** Si sta giocando la Conquista (vale su tutti i computer)? */
 	bool On(const UObject* Ctx);
 	const FEyeNetFrontline* State(const UObject* Ctx);
+	/** (Claude di Manu) in questa citta' nucleo e scudo contano? Fuori dalla guerra infinita sempre; li' solo nella citta' del fronte. */
+	bool Fights(const UObject* Ctx, int32 City);
 	/** I collegamenti del fronte di adesso (nullptr se non c'e'). */
 	const FGraph* Graph(const UObject* Ctx);
 	/** Il punto e' del fronte di adesso? */
@@ -63,6 +69,17 @@ namespace EyeFrontline
 	/** I migliori di chi non ha giocatori: soldati dell'IA. */
 	void FillBest(FEyeNetFrontline& F);
 
+	/** (Claude di Manu) Il giocatore di questo computer e' ancora nella sua capitale: ci si nasce, e in guerra ci va quando vuole lui (INVIO: guerra veloce). */
+	bool AtHome(const AEyeSurvivor* P);
+	/** Quante trincee ha preso Side, a che punto e' la prossima (sotto zero: perde l'ultima); assedia una citta' con lo scudo; il posto suo piu' avanti. */
+	int32 Lines(const UObject* Ctx, int32 Side);
+	int32 LineProgress(const UObject* Ctx, int32 Side);
+	bool Besieging(const UObject* Ctx, int32 Side);
+	FVector ForwardBase(const UObject* Ctx, int32 Side);
+	void TrenchLocal(UObject* Ctx, AEyeSurvivor* Me);
+	void TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
+	/** Guerra veloce: si scende al proprio campo del fronte di adesso. */
+	void GoToWar(AEyeSurvivor* P);
 	/** Dentro il campo della propria fazione (niente danni dagli altri). */
 	bool InOwnCamp(const AEyeSurvivor* P);
 	/** Dove si rinasce (falso: non e' Conquista). */

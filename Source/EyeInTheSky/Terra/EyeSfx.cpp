@@ -1,4 +1,5 @@
 #include "Terra/EyeSfx.h"
+#include "Net/EyeMenu.h"
 #include "EyeInTheSky.h"
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeTerraSpace.h"
@@ -557,6 +558,8 @@ FString UEyeSfx::Ambience() const
 void UEyeSfx::Tick(float DeltaTime)
 {
 	Now += DeltaTime;
+	// (Claude di Manu) il volume delle opzioni si rimette sempre: il motore lo riporta a 1 quando carica una mappa e quando finisce una dissolvenza
+	if (GetWorld() && GetWorld()->IsGameWorld()) { SEyeMenu::ApplyOptions(); }
 	if (GetWorld() && GetWorld()->IsGameWorld() && GetWorld()->GetAudioDeviceRaw())
 	{
 		RoomTimer -= DeltaTime;

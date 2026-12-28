@@ -58,13 +58,39 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 	const FCityInfo& CI = L->Cities[City];
 	const FVector Core = CI.CoreFeet(), Out = (Core - CI.Center()).GetSafeNormal2D(), Perp(-Out.Y, Out.X, 0.f);
 	const EyeCityShield::FDome Dome = EyeCityShield::Shape(this, City);
+	const FVector Rim = CI.Center() + Out * Dome.R;   // il bordo della cupola, dalla parte del nucleo
 	auto Ground = [&](const FVector& P) { FVector Q = P; Q.Z = W->GroundZ(P); return Q; };
 	// per la prova niente giganti di guardia, e la citta' non resta tagliata fuori
 	if (Step < 90) { for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { It->Destroy(); } S.Cut[City] = 0; }
+	// un tratto libero di fianco al nucleo: dal largo fin dentro la cupola, senza muri ne' salti
+	static int32 TanksBefore = 0;
+	static float Side = 1900.f;
+	static bool bSide = false;
+	if (Step == 2 && !bSide)
+	{
+		bSide = true;
+		float Best = 1e9f;
+		for (int32 k = 0; k <= 48; ++k)
+		{
+			const float Q = 1500.f + (k / 2) * 450.f * 1.f, Of = (k & 1) ? -Q : Q;
+			float Worst = 0.f, Last = 0.f;
+			for (int32 i = 0; i <= 24; ++i)
+			{
+				const FVector P = Rim + Out * (2100.f - i * 100.f) + Perp * Of;
+				const float Z = W->GroundZ(P);
+				if (i) { Worst = FMath::Max(Worst, FMath::Abs(Z - Last)); }
+				if (W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(P.X, P.Y, Z + 130.f))) || W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(P.X, P.Y, Z + 230.f)))) { Worst = FMath::Max(Worst, 999.f); }
+				Last = Z;
+			}
+			if (Worst < Best - 20.f) { Best = Worst; Side = Of; }
+		}
+		UE_LOG(LogTemp, Display, TEXT("EyeNucleo: tratto libero a %.0f m di fianco (gradino %.0f cm)"), Side / 100.f, Best);
+	}
+	auto MenInside = [&](int32 C, int32 Side) { const AEyeHorde* H = AEyeHorde::Get(this); return H ? H->CountInside(C, Side) : 0; };
 	switch (Step)
 	{
 	case 0:
-		UE_LOG(LogTemp, Display, TEXT("EyeNucleo: %s dei %s, cupola larga %.0f m e alta %.0f m, nucleo a %.0f m dal bordo"), *CI.Name, SideName(CityGovernor(this, City)), Dome.R / 50.0, Dome.H / 100.0, (FVector::Dist2D(Core, CI.Center()) - Dome.R) / 100.f);
+		UE_LOG(LogTemp, Display, TEXT("EyeNucleo: %s dei %s, cupola larga %.0f m e alta %.0f m, nucleo a %.0f m dal bordo (sotto zero: dentro)"), *CI.Name, SideName(CityGovernor(this, City)), Dome.R / 50.0, Dome.H / 100.0, (FVector::Dist2D(Core, CI.Center()) - Dome.R) / 100.f);
 		Say(CityShield(this, City), TEXT("lo scudo della citta' nemica e' acceso"));
 		Me->Teleport(Ground(Core + Out * 2300.f + Perp * 500.f) + FVector(0.f, 0.f, 200.f));
 		if (FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoNostri"))) { Next(11); break; }   // solo l'assalto dei soldati del computer
@@ -91,7 +117,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		// UN MEZZO VERO: una jeep a tavoletta contro la cupola, di fianco al nucleo
 		if (ST > 2.f)
 		{
-			From = Ground(Core + Out * 1800.f + Perp * 1900.f);
+			From = Ground(Rim + Out * 1900.f + Perp * Side);
 			Car = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, From + FVector(0.f, 0.f, 20.f), (-Out).Rotation().Yaw);
 			if (Car.IsValid()) { Car->SetFactionLook(F); Me->Teleport(From + Perp * 300.f + FVector(0.f, 0.f, 60.f)); }
 			MinD = 9.f;
@@ -109,7 +135,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 			const float Went = Car.IsValid() ? FVector::Dist2D(From, Car->GetActorLocation()) / 100.f : 0.f;
 			Say(MinD >= 0.99f && MinD < 1.06f, FString::Printf(TEXT("la jeep ha fatto %.0f m e resta fuori (profondita' %.3f, sotto 1 e' dentro)"), Went, MinD));
 			// i colpi: una cannonata del mezzo sulla prima casa dentro finisce sulla pelle; quella di uno a piedi no
-			FVector In = Core - Out * 4500.f + FVector(0.f, 0.f, 300.f);
+			FVector In = Rim - Out * 3500.f + FVector(0.f, 0.f, 300.f);
 			const FVector Was = In;
 			const bool bCar = EyeCityShield::Boom(this, In, Car.Get());
 			Say(bCar && EyeCityShield::Depth(Dome, In) >= 0.99, FString::Printf(TEXT("la cannonata del mezzo si ferma sulla pelle (%.3f)"), EyeCityShield::Depth(Dome, In)));
@@ -123,15 +149,15 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		}
 		break;
 	case 4:   // A PIEDI si passa
-		if (At(0.3f)) { Me->Teleport(Ground(Core + Out * 400.f + Perp * 1900.f) + FVector(0.f, 0.f, 60.f)); }
+		if (At(0.3f)) { Me->Teleport(Ground(Rim + Out * 900.f + Perp * Side) + FVector(0.f, 0.f, 60.f)); }
 		if (At(0.6f)) { Say(EyeCityShield::Depth(Dome, Me->GetActorLocation()) > 1.0, TEXT("a piedi, parto da fuori")); }
-		if (ST > 0.5f) { Look(CI.Center() + Perp * 1900.f + FVector(0.f, 0.f, 300.f)); }
+		if (ST > 0.5f) { Look(CI.Center() + Perp * Side + FVector(0.f, 0.f, 300.f)); }
 		if (At(0.8f)) { Key(EKeys::W, true); }
 		if (At(2.f)) { Shot(TEXT("a_piedi")); }
 		if (ST > 8.f)
 		{
 			Key(EKeys::W, false);
-			if (EyeCityShield::Depth(Dome, Me->GetActorLocation()) >= 1.0) { UE_LOG(LogTemp, Display, TEXT("EyeNucleo: a piedi ha fatto %.0f m"), FVector::Dist2D(Me->GetActorLocation(), Core + Out * 400.f + Perp * 1900.f) / 100.f); }
+			if (EyeCityShield::Depth(Dome, Me->GetActorLocation()) >= 1.0) { UE_LOG(LogTemp, Display, TEXT("EyeNucleo: a piedi ha fatto %.0f m"), FVector::Dist2D(Me->GetActorLocation(), Rim + Out * 900.f + Perp * Side) / 100.f); }
 			Say(EyeCityShield::Depth(Dome, Me->GetActorLocation()) < 1.0, TEXT("a piedi si entra"));
 			// LA NAVETTA: giu' in picchiata dentro la citta'
 			if (AEyeWingShip* Wg = AEyeWingShip::DebugCall(Me, CI.Center() + Out * (Dome.R + 14000.f) + FVector(0.f, 0.f, Dome.H * 0.6f)))
@@ -206,7 +232,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		if (CityShield(this, City) || ST > 75.f)
 		{
 			Say(CityShield(this, City), FString::Printf(TEXT("gli operai lo rifanno in %.0f s (nella prova vanno quattro volte piu' veloci) e lo scudo torna"), ST));
-			if (AEyeHorde* H = AEyeHorde::Get(this, true)) { for (uint8& K : S.Flaks) { K = 0; } H->ClearFoes(Core, 6000.f, F); H->DropIn(City, F, 36, 1, Core + Out * 5000.f, nullptr); }   // (senza contraerea: le capsule devono arrivare)
+			if (AEyeHorde* H = AEyeHorde::Get(this, true)) { for (uint8& K : S.Flaks) { K = 0; } H->ClearFoes(Core, 6000.f, F); H->DropIn(City, F, 36, 1, Rim + Out * 3000.f, nullptr); }   // (senza contraerea: le capsule devono arrivare)
 			Next(10);
 		}
 		break;
@@ -214,11 +240,13 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		Look(Core + FVector(0.f, 0.f, 400.f));
 		if (ST > 10.f)
 		{
-			if (AEyeHorde* H = AEyeHorde::Get(this, true)) { for (uint8& K : S.Flaks) { K = 0; } H->ClearFoes(Core, 6000.f, F); H->DropIn(City, F, 36, 1, Core + Out * 5000.f, nullptr); }   // (senza contraerea: le capsule devono arrivare)
+			if (AEyeHorde* H = AEyeHorde::Get(this, true)) { for (uint8& K : S.Flaks) { K = 0; } H->ClearFoes(Core, 6000.f, F); H->DropIn(City, F, 36, 1, Rim + Out * 3000.f, nullptr); }   // (senza contraerea: le capsule devono arrivare)
 			Next(10);
 		}
 		break;
-	case 10:   // I NOSTRI, da soli: scesi a 50 m, la squadra e il carro devono andare a romperlo
+	case 10:
+		{ static int32 Was0 = -1; if (Was0 < 0) { Was0 = AEyeHorde::Get(this) ? AEyeHorde::Get(this)->CountInside(City, F, true) : 0; TanksBefore = Was0; } }   // i carri entrati mentre lo scudo era rotto restano
+		// I NOSTRI: con lo scudo su i soldati a piedi entrano e i carri no; rotto il nucleo, tutti
 		Look(Core + FVector(0.f, 0.f, 400.f));
 		if (AEyeHorde* H = AEyeHorde::Get(this); H && FMath::FloorToInt(ST) != FMath::FloorToInt(ST - Dt)) { H->ClearFoes(Core, 6000.f, F); }
 		if (At(20.f)) { Shot(TEXT("assalto_dei_nostri")); }
@@ -230,9 +258,17 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 			UE_LOG(LogTemp, Display, TEXT("EyeNucleo: a %.0f s, al nucleo %d dei nostri, resta il %d%%"), ST, Fi[F], CoreHP(this, City));
 		}
 		if (At(32.f)) { Shot(TEXT("assalto_dei_nostri2")); }
-		if (CoreHP(this, City) < 50 || ST > 55.f)
+		if (At(26.f))
 		{
-			Say(CoreHP(this, City) < 50, FString::Printf(TEXT("i soldati del computer vanno al nucleo da soli: dopo %.0f s e' al %d%%"), ST, CoreHP(this, City)));
+			const int32 In = MenInside(City, F);
+			Say(In > 0, FString::Printf(TEXT("con lo scudo su i soldati a piedi entrano (dentro %d, carri %d)"), In, AEyeHorde::Get(this)->CountInside(City, F, true)));
+			Say(AEyeHorde::Get(this)->CountInside(City, F, true) <= TanksBefore, FString::Printf(TEXT("e nessun carro nuovo (prima %d)"), TanksBefore));
+			DamageCore(S, City, 1e6f, F);
+		}
+		if (ST > 26.f && (MenInside(City, F) >= 10 || ST > 60.f))
+		{
+			const int32 In = MenInside(City, F);
+			Say(In >= 10, FString::Printf(TEXT("rotto il nucleo l'esercito entra: %d dentro dopo %.0f s"), In, ST - 26.f));
 			Next(9);
 		}
 		break;

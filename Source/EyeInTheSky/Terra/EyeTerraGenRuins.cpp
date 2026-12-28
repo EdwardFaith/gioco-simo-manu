@@ -31,16 +31,14 @@ namespace EyeTerra
 			{
 				if (Left < 0.f) { return 0; }
 				const float R = Grain(L, 0x01Du), B = Blot(L);
-				if (Left < 1.6f) { return R < 0.22f ? Rebar : (R < 0.6f ? Rubble : ConcreteDark); }
-				if (L.Z < 5.f + 7.f * B && R < 0.75f) { return Moss; }                              // l'umido che sale da terra
-				if (B > 0.52f) { return R < 0.8f ? Moss : ConcreteDark; }
-				if (B < -0.56f) { return R < 0.5f ? Rubble : ConcreteDark; }                        // l'intonaco e' venuto via
+				if (Left < 1.6f) { return R < 0.22f ? Rebar : ConcreteDark; }
+				// (il muro e' tutto dello stesso cemento: macchie, colate e muschio li disegna il materiale; a blocchi sparsi era una scacchiera)
+				if (L.Z < 1.f + 5.f * B) { return Moss; }                                           // l'umido che sale da terra
+				(void)R;
 				if (FmR(L.Z, 11.f) < 1.f) { return ConcreteDark; }                                  // le riprese del getto
-				const float Drip = Hash01(Hash((int32)FMath::Floor(L.X * 0.5f) + 90, (int32)FMath::Floor(L.Y * 0.5f), S.Seed));
-				if (Drip < 0.16f && FmR(L.Z + Drip * 200.f, 44.f) < 26.f) { return Drip < 0.05f ? RustMetal : ConcreteDark; }   // le colate
-				return R < 0.03f ? Rubble : Concrete;
+				return Concrete;
 			}
-			uint8 Iron(const V3& L) const { const float B = Blot(L); return B > 0.45f ? Moss : (Grain(L, 0x1E0u) < 0.16f ? Steel : RustMetal); }
+			uint8 Iron(const V3& L) const { return Blot(L) > 0.6f ? Moss : RustMetal; }
 		};
 
 		/** Le lastre cadute, mezze affondate: piani storti che scendono fin sottoterra. */

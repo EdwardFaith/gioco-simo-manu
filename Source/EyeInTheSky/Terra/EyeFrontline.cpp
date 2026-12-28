@@ -39,7 +39,7 @@ namespace
 {
 	/** Quanto e' largo un campo base (uu), e da quanto lontano scotta per gli altri. */
 	constexpr float CampRadius = 3500.f;
-	constexpr int32 LotPitch = FGenerator::LotPitch, StreetWidth = FGenerator::StreetWidth;
+	constexpr int32 StreetWidth = FGenerator::StreetWidth;
 	bool GWanted = false;
 
 	float Arg(const TCHAR* Key, float Def) { float V = Def; FParse::Value(FCommandLine::Get(), Key, V); return V; }
@@ -63,6 +63,7 @@ namespace
 		bool bRain = false;
 		int32 KillsAt = 0;
 		float PodiumT = 0.f, DropT = 0.f;
+		bool bHome = false;   // (Claude di Manu) nella capitale, non ancora andato in guerra
 		FVector DropAt = FVector::ZeroVector;
 		TWeakObjectPtr<AEyeBeast> Monster;
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Given;
@@ -78,7 +79,7 @@ namespace
 
 	FString FrontPath() { return FPaths::ProjectSavedDir() / TEXT("EyeFronte.sav"); }
 
-	void BuildGraph(const FLayout& L, int32 City, EyeFrontline::FGraph& G)
+	void BuildGraph(const FLayout& L, int32 City, const FGenerator& Gen, EyeFrontline::FGraph& G)
 	{
 		G = EyeFrontline::FGraph();
 		const FCityInfo& CI = L.Cities[City];
@@ -102,6 +103,22 @@ namespace
 			for (int32 k = 0; k < Near.Num() && k < 2; ++k) { Link(f, Near[k]); }
 		}
 		// i campi: a 120 gradi l'uno dall'altro, girati in modo che ognuno abbia un quartiere suo proprio davanti
+		// (Claude di Manu) i campi stanno FUORI dalla cupola, e fra il campo e la citta' ci sono le tre trincee: niente mare, meno salite possibile
+		const double Rim = CI.Radius() + 1000.0;
+		static const double Out[] = { 17500.0, 12800.0, 8200.0, 3600.0 };   // il campo e le linee, dal bordo della cupola
+		auto Spot = [&](float Deg, int32 k)
+		{
+			const double A = FMath::DegreesToRadians((double)Deg);
+			FVector P(C.X + FMath::Cos(A) * (Rim + Out[k]), C.Y + FMath::Sin(A) * (Rim + Out[k]), 0.0);
+			P.Z = Gen.SampleNow(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * (double)VoxelSize + 4.0;
+			return P;
+		};
+		auto Rough = [&](float Deg)
+		{
+			float Bad = 0.f, Was = CI.City.Ground;
+			for (int32 k = 3; k >= 0; --k) { const float H = Spot(Deg, k).Z / VoxelSize; Bad += (H <= WaterLevel + 1 ? 60.f : 0.f) + FMath::Max(0.f, FMath::Abs(H - Was) - 6.f) * 1.2f; Was = H; }
+			return Bad;
+		};
 		float BestCost = 1e9f, BestA = 0.f;
 		for (int32 a = 0; a < 120; a += 5)
 		{
@@ -117,15 +134,13 @@ namespace
 				Free.RemoveAt(B);
 				Cost = FMath::Max(Cost, Bd);
 			}
+			for (int32 F = 0; F < 3; ++F) { Cost += Rough(a + F * 120.f); }
 			if (Cost < BestCost) { BestCost = Cost; BestA = a; for (int32 F = 0; F < 3; ++F) { G.Home[F] = H[F]; } }
 		}
 		for (int32 F = 0; F < 3; ++F)
 		{
-			// a un incrocio vicino al bordo della citta': strada piana, niente case
-			const float A = FMath::DegreesToRadians(BestA + F * 120.f);
-			const float R = CI.City.Radius * 0.93f;
-			const int32 IX = FMath::RoundToInt((FMath::Cos(A) * R - StreetWidth * 0.5f) / LotPitch), IY = FMath::RoundToInt((FMath::Sin(A) * R - StreetWidth * 0.5f) / LotPitch);
-			G.Camp[F] = FVector((CI.City.Center.X + IX * LotPitch + StreetWidth / 2 + 0.5f) * VoxelSize, (CI.City.Center.Y + IY * LotPitch + StreetWidth / 2 + 0.5f) * VoxelSize, CI.City.Ground * VoxelSize + 4.f);
+			G.Camp[F] = Spot(BestA + F * 120.f, 0);
+			for (int32 k = 0; k < EyeFrontline::NumLines; ++k) { G.Line[F][k] = Spot(BestA + F * 120.f, k + 1); }
 			G.CampYaw[F] = (C - G.Camp[F]).Rotation().Yaw;
 		}
 		static const EyeFrontline::EGift Gs[] = { EyeFrontline::EGift::Tanks, EyeFrontline::EGift::Gunship, EyeFrontline::EGift::Radar, EyeFrontline::EGift::Hospital, EyeFrontline::EGift::Goods };
@@ -176,7 +191,7 @@ namespace
 		for (int32 sx : { -1, 1 })
 		for (int32 sy : { -1, 1 })
 		{
-			for (int32 z = 0; z < 9; ++z)
+			for (int32 z = -7; z < 9; ++z)
 			for (int32 a = 0; a < 1; ++a)
 			for (int32 b = 0; b < 1; ++b)
 			{
@@ -219,16 +234,19 @@ const FEyeNetFrontline* EyeFrontline::State(const UObject* Ctx)
 	return S && S->Frontline.City >= 0 ? &S->Frontline : nullptr;
 }
 
+bool EyeFrontline::Fights(const UObject* Ctx, int32 City) { const FEyeNetFrontline* S = State(Ctx); return !S || S->City == City; }
+
 bool EyeFrontline::On(const UObject* Ctx) { return State(Ctx) != nullptr; }
 
 const EyeFrontline::FGraph* EyeFrontline::Graph(const UObject* Ctx)
 {
 	const FEyeNetFrontline* S = State(Ctx);
 	const FLayout* L = EyeConquest::Get(Ctx);
-	if (!S || !L || !L->Cities.IsValidIndex(S->City)) { return nullptr; }
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+	if (!S || !L || !W || !L->Cities.IsValidIndex(S->City)) { return nullptr; }
 	static FGraph G;
 	static const FLayout* Of = nullptr;
-	if (G.City != S->City || Of != L) { BuildGraph(*L, S->City, G); Of = L; }
+	if (G.City != S->City || Of != L) { BuildGraph(*L, S->City, W->GetGen(), G); Of = L; }
 	return &G;
 }
 
@@ -288,6 +306,34 @@ const TCHAR* EyeFrontline::GiftName(EGift G)
 	}
 }
 
+bool EyeFrontline::AtHome(const AEyeSurvivor* P) { return P && On(P) && P->IsLocallyControlled() && Data(P).bHome; }
+
+void EyeFrontline::GoToWar(AEyeSurvivor* P)
+{
+	const FEyeNetFrontline* S = P ? State(P) : nullptr;
+	const FLayout* L = P ? EyeConquest::Get(P) : nullptr;
+	AEyeVoxelWorld* W = P ? AEyeVoxelWorld::Get(P) : nullptr;
+	if (!S || !L || !W || !L->Cities.IsValidIndex(S->City) || P->IsDead() || P->IsRiding()) { return; }
+	if (AEyeVehicle* V = P->GetDriving()) { V->Exit(); }
+	if (P->GetPassengerOf()) { P->SetPassenger(nullptr, 0); }
+	FLocal& D = Data(P);
+	D.bHome = false;
+	D.Pick = Lines(P, P->GetFaction()) > 0 ? LineBase - (Lines(P, P->GetFaction()) - 1) : -1;
+	FVector At; float Yaw = 0.f; FString Name;
+	if (SpawnSpot(P, At, Yaw, Name))
+	{
+		P->Teleport(At);
+		P->SetView(Yaw, 0.f);
+		W->Focus = At;
+		D.DropAt = At;
+		D.DropT = 10.f;   // si arriva dal cielo, appena il posto e' caricato
+		const FCityInfo& CI = L->Cities[S->City];
+		P->ShowMessage(FString::Printf(TEXT("GUERRA VELOCE: %s, %s. SEGUI IL SEGNO E PRENDI IL PRIMO PUNTO"), *CI.Name, *Planet(CI.Planet).Name), 8.f, true);
+		UE_LOG(LogTemp, Display, TEXT("EyeFrontline: guerra veloce, dalla capitale al campo %s"), *At.ToCompactString());
+	}
+	D.Pick = -2;
+}
+
 bool EyeFrontline::InOwnCamp(const AEyeSurvivor* P)
 {
 	const FGraph* G = P ? Graph(P) : nullptr;
@@ -332,6 +378,7 @@ void EyeFrontline::SpawnChoices(const AEyeSurvivor* P, TArray<int32>& Out)
 	if (!G) { return; }
 	Out.Add(-1);   // il campo base, sempre
 	const int32 F = P->GetFaction();
+	for (int32 k = 0; k < Lines(P, F); ++k) { Out.Add(LineBase - k); }   // (Claude di Manu) le trincee prese
 	for (int32 i = 0; i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
@@ -359,7 +406,7 @@ int32 EyeFrontline::SpawnPick(const AEyeSurvivor* P)
 	for (int32 p : All)
 	{
 		const AEyeSurvivor* M = p <= EyeSquad::MateBase ? EyeSquad::ById(P, EyeSquad::MateBase - p) : nullptr;
-		const FVector At = M ? M->GetActorLocation() : p < 0 ? G->Camp[FMath::Clamp((int32)P->GetFaction(), 0, 2)] : L->Points[p].BarracksFeet();
+		const FVector At = M ? M->GetActorLocation() : p <= LineBase ? G->Line[FMath::Clamp((int32)P->GetFaction(), 0, 2)][FMath::Clamp(LineBase - p, 0, NumLines - 1)] : p < 0 ? G->Camp[FMath::Clamp((int32)P->GetFaction(), 0, 2)] : L->Points[p].BarracksFeet();
 		const float D = FVector::DistSquared2D(At, P->GetActorLocation());
 		if (D < Bd) { Bd = D; Best = p; }
 	}
@@ -379,6 +426,7 @@ FString EyeFrontline::SpawnName(const UObject* Ctx, int32 Pick)
 {
 	const FLayout* L = EyeConquest::Get(Ctx);
 	if (Pick <= EyeSquad::MateBase) { const AEyeSurvivor* M = EyeSquad::ById(Ctx, EyeSquad::MateBase - Pick); return FString::Printf(TEXT("ACCANTO A %s"), M ? *EyeNet::NameOf(M) : TEXT("UN COMPAGNO")); }
+	if (Pick <= LineBase) { return FString::Printf(TEXT("TRINCEA %d"), LineBase - Pick + 1); }
 	return Pick < 0 || !L || !L->Points.IsValidIndex(Pick) ? FString(TEXT("CAMPO BASE")) : FString::Printf(TEXT("%c  %s"), L->Points[Pick].Letter, *L->Points[Pick].Name);
 }
 
@@ -387,7 +435,7 @@ bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FStr
 	const FGraph* G = P ? Graph(P) : nullptr;
 	const FLayout* L = P ? EyeConquest::Get(P) : nullptr;
 	const int32 F = P ? (int32)P->GetFaction() : 3;
-	if (!G || !L || F > 2) { return false; }
+	if (!G || !L || F > 2 || AtHome(P)) { return false; }   // (Claude di Manu) chi non e' ancora andato in guerra si risveglia nella capitale
 	const int32 Pick = SpawnPick(P);
 	const int32 Slot = FMath::Abs(EyeNet::LocalPlayerId(P));
 	Name = SpawnName(P, Pick);
@@ -410,7 +458,15 @@ bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FStr
 		}
 		return true;
 	}
-	if (Pick < 0)
+	if (Pick <= LineBase)
+	{
+		// (Claude di Manu) dietro i sacchi della trincea, dalla parte del campo
+		const FVector& Ln = G->Line[F][FMath::Clamp(LineBase - Pick, 0, NumLines - 1)];
+		const FVector Back = (G->Camp[F] - G->Line[F][0]).GetSafeNormal2D();
+		Feet = Ln + Back * (450.f + 150.f * (Slot / 5 % 4)) + FVector(-Back.Y, Back.X, 0.f) * ((Slot % 5 - 2) * 150.f);
+		OutYaw = (-Back).Rotation().Yaw;
+	}
+	else if (Pick < 0)
 	{
 		// file ordinate lungo la strada che va in citta': nessuno nasce dentro un altro o contro una torretta
 		OutYaw = FMath::RoundToFloat(G->CampYaw[F] / 90.f) * 90.f;
@@ -424,7 +480,7 @@ bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FStr
 		Feet = Pt.BarracksDoor() + Out * 260.f + FVector(-Out.Y, Out.X, 0.f) * ((Slot % 5 - 2) * 130.f) + FVector(0.f, 0.f, 4.f);
 		OutYaw = Out.Rotation().Yaw;
 	}
-	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P); W && W->IsGeneratedAt(Feet)) { Feet.Z = FMath::Max((double)W->GroundNear(Feet, 400.f), Feet.Z - 200.0) + 4.0; }
+	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P); W && W->IsGeneratedAt(Feet)) { Feet.Z = FMath::Max((double)W->GroundNear(Feet, 400.f), Feet.Z - (Pick < 0 ? 900.0 : 200.0)) + 4.0; }
 	return true;
 }
 
@@ -474,6 +530,8 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	F.Winner = 255;
 	F.Score0 = F.Score1 = F.Score2 = 0;
 	F.Event = EyeFrontline::NoEvent;
+	F.Line0 = F.Line1 = F.Line2 = 0;
+	F.LineP0 = F.LineP1 = F.LineP2 = 0;
 	++F.Round;
 	S.Rounds.Reset();
 	S.Fronts.Reset();
@@ -484,12 +542,13 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	for (int32 i = 0; G && i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
-		const int32 Own = i == G->Home[0] ? 0 : (i == G->Home[1] ? 1 : (i == G->Home[2] ? 2 : Neutral));
+		// (Claude di Manu, regola di Manu) la citta' nuova e' tutta dei predoni, col nucleo e lo scudo: ci si arriva dal corridoio
 		S.Barracks[p] = 100;
-		SetPointOwner(S, p, Own);
-		if (Own == Neutral) { S.Generators[p] = 0; S.Flaks[p] = 0; }   // i punti di nessuno: niente scudo, ci si entra subito
+		SetPointOwner(S, p, Neutral);
+		S.Flaks[p] = 0;
 	}
-	for (int32 s = 0; s < Sides; ++s) { S.Garrison[City * Sides + s] = s < 3 ? 60 : 0; }
+	if (S.Cores.IsValidIndex(City)) { S.Cores[City] = 100; CoreHPF.Remove(City); }
+	for (int32 s = 0; s < Sides; ++s) { S.Garrison[City * Sides + s] = s < 3 ? 60 : 90; }
 	FLocal& D = Data(this);
 	D.Given.Reset();
 	D.GiveAt.Reset();
@@ -510,8 +569,8 @@ void AEyeWar::SaveFront() const
 	if (bTrial || !N || N->Frontline.City < 0) { return; }
 	FEyeNetFrontline F = N->Frontline;
 	FBufferArchive Ar;
-	int32 V = 1;
-	Ar << V << F.City << F.Stage << F.Left << F.Round << F.Score0 << F.Score1 << F.Score2 << F.Win0 << F.Win1 << F.Win2;
+	int32 V = 2;
+	Ar << V << F.City << F.Stage << F.Left << F.Round << F.Score0 << F.Score1 << F.Score2 << F.Win0 << F.Win1 << F.Win2 << F.Line0 << F.Line1 << F.Line2;
 	FFileHelper::SaveArrayToFile(Ar, *FrontPath());
 }
 
@@ -655,7 +714,8 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			FEyeNetFrontline X;
 			int32 V = 0;
 			Ar << V << X.City << X.Stage << X.Left << X.Round << X.Score0 << X.Score1 << X.Score2 << X.Win0 << X.Win1 << X.Win2;
-			if (V == 1 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
+			if (V == 2) { Ar << X.Line0 << X.Line1 << X.Line2; }
+			if (V == 2 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
 		}
 		if (F.City < 0) { BeginFront(S, NextCity(*L, -1)); }
 	}
@@ -723,6 +783,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		}
 	}
 	FrontEvents(S, Who);
+	TrenchTick(S, Who);   // (Claude di Manu) il corridoio (Terra/EyeFrontTrench.cpp)
 	FrontTurn(S, Val);   // (Claude di Simo) la svolta e il finale (Terra/EyeFrontTurn.cpp)
 	// i rinforzi: chi ha meno giocatori ha piu' soldati, chi e' ultimo ne ha qualcuno in piu'
 	D.MenT -= 1.f;
@@ -740,7 +801,9 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			const int32 Add = FMath::Clamp(Want - (int32)Men, 0, 24);
 			if (Add > 0) { Men = (uint16)(Men + Add); Waves.FindOrAdd(F.City * Sides + s) += Add; }
 		}
-		S.Garrison[F.City * Sides + Neutral] = 0;
+		// i predoni: finche' la citta' e' loro
+		uint16& Rob = S.Garrison[F.City * Sides + Neutral];
+		Rob = CityGovernor(this, F.City) == Neutral ? (uint16)FMath::Clamp(Rob + 10, 60, 110) : 0;
 	}
 	// i mezzi in regalo: uno per punto, davanti alla porta; un altro due minuti dopo che e' andato
 	D.GiftT -= 1.f;
@@ -794,9 +857,30 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	if (F > 2) { return; }
 	FLocal& D = Data(Ctx);
 	const FCityInfo& CI = L->Cities[S->City];
-	// si va al fronte: la prima volta, e ogni volta che cambia pianeta
-	// (e quando cambia la fazione: chi entra dalla rete la riceve un attimo dopo)
-	if ((D.Round != S->Round || D.Faction != F) && Me->IsReady() && !Me->IsInMenu() && !Me->IsDead())
+	// (Claude di Manu, deciso da Manu e Simo, note 191 e 272) SI NASCE NELLA CAPITALE della propria fazione: al fronte ci si va con INVIO
+	// (guerra veloce) o arrivandoci da soli. Le prove (-EyeConquista) partono dal campo come prima, tranne -EyeNascitaTest.
+	static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("EyeConquista")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNascitaTest"));
+	if (!bStraight && (D.Faction != F || (D.bHome && D.Round != S->Round)) && Me->IsReady() && !Me->IsInMenu() && !Me->IsDead())
+	{
+		const bool bNew = D.Faction != F;
+		D.Round = S->Round;
+		D.Faction = F;
+		D.bHome = true;
+		if (bNew)
+		{
+			D.Owners.Reset();
+			Me->ShowMessage(FString::Printf(TEXT("LA CAPITALE DEI %s: QUI SEI AL SICURO. INVIO: GUERRA VELOCE"), SideName(F)), 8.f, true);
+			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: nato nella capitale dei %s, %s"), SideName(F), *Me->GetActorLocation().ToCompactString());
+		}
+	}
+	if (D.bHome && !Me->IsDead())
+	{
+		const APlayerController* PC = Cast<APlayerController>(Me->GetController());
+		if (FVector::Dist2D(Me->GetActorLocation(), CI.Center()) < CI.BattleRadius() + 20000.f) { D.bHome = false; }   // ci e' arrivato da solo
+		else if (PC && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::Enter)) { GoToWar(Me); }
+	}
+	// si va al fronte: ogni volta che cambia pianeta, chi e' gia' in guerra
+	if (!D.bHome && (D.Round != S->Round || D.Faction != F) && Me->IsReady() && !Me->IsInMenu() && !Me->IsDead())
 	{
 		if (AEyeVehicle* V = Me->GetDriving()) { V->Exit(); }
 		if (Me->GetPassengerOf()) { Me->SetPassenger(nullptr, 0); }
@@ -805,7 +889,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		D.Round = S->Round;
 		if (D.Faction != F) { D.Owners.Reset(); }
 		D.Faction = F;
-		D.Pick = -1;
+		D.Pick = Lines(Me, F) > 0 ? LineBase - (Lines(Me, F) - 1) : -1;
 		FVector At; float Yaw = 0.f; FString Name;
 		if (SpawnSpot(Me, At, Yaw, Name))
 		{
@@ -912,6 +996,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Me->TakeDamage(70.f, FDamageEvent(), nullptr, nullptr);
 		}
 	}
+	TrenchLocal(Ctx, Me);
 	EyeSquad::Tick(Ctx, Me, Dt);
 	// i fasci di luce sui tre campi
 	for (int32 s = 0; s < 3; ++s)

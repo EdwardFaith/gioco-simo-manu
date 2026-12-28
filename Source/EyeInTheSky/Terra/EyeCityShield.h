@@ -11,6 +11,8 @@
 
 class AEyeSurvivor;
 
+class UEyeBlockMesh;
+
 namespace EyeCityShield
 {
 	/** Una cupola accesa. */
@@ -29,6 +31,8 @@ namespace EyeCityShield
 	/** La cupola nemica di Side in cui sta P (nullptr nessuna). */
 	EYEINTHESKY_API const FDome* Over(const UObject* Ctx, const FVector& P, int32 Side);
 
+	/** Il nucleo a cubetti col suo guscio (il generatore delle caserme e' lo stesso, piccolo). */
+	void Paint(UEyeBlockMesh* M, int32 Owner, bool bBroken);
 	/** Il passo From -> To di un mezzo largo Radius della parte Side: se entra da fuori in una cupola nemica To si sposta sulla pelle
 	 *  (ci scivola sopra). bFlat: si sposta solo di lato (chi va per terra). N: la spinta, verso fuori. */
 	EYEINTHESKY_API bool Wall(const UObject* Ctx, const FVector& From, FVector& To, float Radius, int32 Side, bool bFlat, FVector* N = nullptr);

@@ -16,17 +16,20 @@ Dettato da Manu il 28 dicembre 2026 e approvato da lui ("si', e' cosi'"). Scritt
 |---|---|
 | 1. Sbarco | Arrivi con una nave piena dei tuoi, oppure crei un punto di rinascita in una zona libera fuori dalla citta' |
 | 2. Trincee | Il corridoio verso la citta' ha tre linee di trincea (*). Si prendono in ordine, una alla volta |
-| 3. Nucleo | Dietro l'ultima trincea, sul bordo della citta', c'e' il nucleo. Rotto quello, cade lo scudo della citta' |
+| 3. Nucleo | Sta DENTRO la citta', sotto la cupola. Si puo' rompere sempre, anche subito. Rotto quello, cade lo scudo della citta' |
 | 4. Citta' | Si entra con tutto e si prendono le caserme |
 
-- **Lo scudo della citta'** ferma colpi dell'incrociatore, veicoli, navette e navi. A piedi si passa sempre.
+- **A cosa serve il corridoio** (correzione di Manu, 28 dicembre): non e' una serratura. Ogni trincea presa porta piu' vicino alla citta'
+  le risorse: li' si rinasce, da li' partono i rinforzi, li' si parcheggiano i carri. Caduto il nucleo, entra tutto.
+- **Lo scudo della citta'** ferma attrezzature, veicoli, navette, navi, incrociatori, colossi e mostri. **I soldati a piedi passano sempre**,
+  giocatori e computer, di tutte le parti.
 - **Trincea presa** = i tuoi rinascono li'. Chi difende puo' riprendersela: il fronte va avanti e indietro.
 - **Riparare**: se chi difende riprende la zona del nucleo, i suoi operai lo ricostruiscono e lo scudo torna (*: 90 secondi con otto operai).
 
 ## 3. Le caserme
 
-- Via i generatori di scudo.
-- Finche' la tiene chi difende, la caserma ha uno scudo: ferma i colpi da fuori, ma il corpo ci passa. Da dentro si spara normalmente.
+- Ogni caserma ha il suo generatore DENTRO, nella sala. Finche' e' in piedi lo scudo ferma i colpi da fuori e i mezzi, e la caserma e'
+  indistruttibile. A piedi si entra quando si vuole. Rotto il generatore, lo scudo cade.
 - Presa la caserma, lo scudo cade e si puo' radere al suolo con qualunque cosa.
 - Gli operai del nuovo padrone possono rimettere lo scudo.
 - Un colosso che arriva vicino (*: 30 metri) rompe lo scudo.
@@ -69,7 +72,7 @@ A Manu gli abbellimenti di adesso non piacciono: sembrano un parco giochi e non 
 
 ## In che ordine
 
-1. Scudi nuovi delle caserme, senza generatori.
+1. Scudi delle caserme, col generatore dentro.
 2. Nucleo e scudo della citta'.
 3. Trincee da prendere in ordine e punto di rinascita fuori citta'.
 4. Punti comando, pannello e operai.

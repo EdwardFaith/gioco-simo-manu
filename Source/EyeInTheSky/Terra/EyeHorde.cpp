@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeSpiderGait.h"
@@ -384,8 +385,20 @@ void AEyeHorde::FreeUnit(int32 I)
 	FreeUnits.Add(I);
 }
 
-int32 AEyeHorde::SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At, const FVector& Toward, bool bTanks, bool bDrop, float Step)
+int32 AEyeHorde::SpawnSquad(int32 City, uint8 Side, int32 Count, const FVector& At0, const FVector& Toward, bool bTanks, bool bDrop, float Step)
 {
+	FVector At = At0;
+	// (Claude di Manu) un carro non compare mai dentro lo scudo di un altro: si mette fuori, davanti al bordo
+	if (bTanks)
+	{
+		if (const EyeCityShield::FDome* Dm = EyeCityShield::Over(this, At, Side))
+		{
+			FVector Aw = (At - Dm->C).GetSafeNormal2D();
+			if (Aw.IsNearlyZero()) { Aw = FVector::ForwardVector; }
+			At = Dm->C + Aw * (Dm->R + 2500.f);
+			At.Z = Ground(At);
+		}
+	}
 	int32 Q = -1;
 	for (int32 i = 0; i < Squads.Num(); ++i) { if (!Squads[i].bUsed) { Q = i; break; } }
 	if (Q < 0) { Q = Squads.AddDefaulted(); }
@@ -476,6 +489,17 @@ void AEyeHorde::ServerTick(float Dt)
 			ShootCore(U, CoreAt);
 			U.FireCD = Stats(U.Kind).Rate * FMath::FRandRange(0.9f, 1.8f);
 		}
+		else if (FVector HeartAt; U.FireCD <= 0.f && U.Dome >= 0 && U.Kind != EyeHordeKind::Worker && !U.Real.IsValid() && U.Vel.Size2D() < 150.f)
+		{
+			// (Claude di Manu) entrati nella sala, i soldati rompono il generatore: in otto ci mettono una trentina di secondi
+			U.FireCD = 0.4f;
+			if (const int32 Hp = HeartInFront(U, HeartAt); Hp >= 0)
+			{
+				ShootCore(U, HeartAt);
+				U.FireCD = Stats(U.Kind).Rate * FMath::FRandRange(0.9f, 1.8f);
+				AEyeWar::HitBarracks(this, Hp | AEyeWar::HeartBit, EyeConquest::Get(this)->Points[Hp].BarracksMaxHP() * 0.0021f * Stats(U.Kind).Rate / 0.7f, HeartAt, U.Side);
+			}
+		}
 	}
 	// (Claude di Simo) chi si spinge per non stare uno dentro l'altro: 40 volte al secondo bastano
 	static float ApartDt = 0.f;
@@ -492,6 +516,20 @@ void AEyeHorde::ServerTick(float Dt)
 // ----------------------------------------------------------------------
 // Il comandante di una citta': chi scende in campo, a ondate
 // ----------------------------------------------------------------------
+bool AEyeHorde::PostSquad(int32 City, int32 Side, int32 Count, const FVector& At, const FVector& Toward, const FVector* GoTo)
+{
+	if (!LiveCities.Contains(City) || Side < 0 || Side >= Sides) { return false; }
+	FVector P = At;
+	P.Z = Ground(P);
+	const int32 Q = SpawnSquad(City, (uint8)Side, Count, P, Toward, false, false);
+	if (Q < 0) { return false; }
+	Squads[Q].Mode = HoldPos;
+	Squads[Q].GoalPoint = -1;
+	Squads[Q].Goal = GoTo ? *GoTo : P;
+	if (GoTo) { Squads[Q].Path.Reset(); Squads[Q].PathI = 0; Squads[Q].Path.Add(*GoTo); }
+	return true;
+}
+
 void AEyeHorde::Commander(int32 City, float Dt)
 {
 	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeOff"));   // (prove: nessun soldato in campo)
@@ -614,7 +652,7 @@ void AEyeHorde::Commander(int32 City, float Dt)
 				if (To >= 0) { for (int32 p : Exits) { if (FVector::DistSquared2D(L->Points[p].BarracksFeet(), L->Points[To].BarracksFeet()) < FVector::DistSquared2D(L->Points[From].BarracksFeet(), L->Points[To].BarracksFeet())) { From = p; } } }
 				Muster(City, s, From, Post, bAttack);
 			}
-			if (Tanks[s] < WantTanks)
+			if (Tanks[s] < WantTanks && !(CityShield(this, City) && CityGovernor(this, City) != s))   // (dentro lo scudo nemico escono soldati, non carri)
 			{
 				const FPoint& Pt = L->Points[Exits[0]];
 				const int32 Q = SpawnSquad(City, (uint8)s, 1, Pt.BarracksDoor() + (Pt.BarracksDoor() - Pt.BarracksFeet()).GetSafeNormal2D() * 1200.f, Center, true, false);
@@ -626,12 +664,14 @@ void AEyeHorde::Commander(int32 City, float Dt)
 		else
 		{
 			// L'ONDATA: dal bordo della battaglia, dalla parte della loro citta' piu' vicina; chi arriva dallo spazio scende in capsula
-			const FVector Dir = War->ArrivalDir(City, s);
+			const FVector Dir = s < 3 && EyeFrontline::On(this) ? (EyeFrontline::ForwardBase(this, s) - Center).GetSafeNormal2D() : War->ArrivalDir(City, s);
 			const FVector Side2(-Dir.Y, Dir.X, 0.f);
 			bool bOnPlanet = false;
 			for (int32 c : L->PlanetCities[CI.Planet]) { if (c != City) { int32 N[Sides]; CityShares(this, c, N); bOnPlanet |= N[s] > 0; } }
 			const bool bDrop = !bOnPlanet || (WaveTroops > 0 && FMath::FRand() < 0.35f);
-			const float Edge = CI.Radius() + (bDrop ? 1500.f : 5000.f);
+			// (Claude di Manu) nella guerra infinita i rinforzi partono dalla trincea piu' avanti che si e' presa (se no dal campo)
+			const bool bTrench = s < 3 && EyeFrontline::On(this);
+			const float Edge = bTrench ? FVector::Dist2D(EyeFrontline::ForwardBase(this, s), Center) + 900.f : CI.Radius() + (bDrop ? 1500.f : 5000.f);
 			for (int32 k = 0; k < Squ; ++k)
 			{
 				const float Lat = (k - (Squ - 1) * 0.5f) * (bDrop ? 1800.f : 1100.f);
@@ -661,6 +701,7 @@ void AEyeHorde::Commander(int32 City, float Dt)
 		Field += Squ * SquadSize;
 	}
 	for (int32 s = 0; s < Sides; ++s) { if (G[s] > 0 || Alive[s] > 0) { PlanAttack(City, s); } }   // (Claude di Manu) anche chi e' solo sceso in capsula ha i suoi ordini
+	GuardCore(City);
 	// (Claude di Manu) I FRONTI IN CAMPAGNA: sulla strada verso ogni citta' accanto di un'altra parte, le due trincee
 	// (AEyeWar::UpdateFronts le disegna) e le squadre che le tengono e si sparano attraverso la terra di nessuno
 	float& FT = CityTimers.FindOrAdd(200000 + City);
@@ -845,6 +886,7 @@ float AEyeHorde::WatchYaw(const FUnit& U) const
 	if (Q.Mode == HoldPos || Q.Mode == Follow) { return Q.Heading.Rotation().Yaw; }
 	const FLayout* L = EyeConquest::Get(this);
 	const bool bPoint = L && L->Points.IsValidIndex(Q.GoalPoint);
+	if (FVector HeartAt; U.Dome >= 0 && HeartInFront(U, HeartAt) >= 0) { return (HeartAt - U.Pos).Rotation().Yaw; }
 	if (FVector CoreAt; CoreInFront(U, CoreAt)) { return (CoreAt - U.Pos).Rotation().Yaw; }   // (Claude di Manu) chi e' venuto a rompere il nucleo lo guarda
 	if (bPoint && Q.Mode == Attack && !(L->Points[Q.GoalPoint].Contains(U.Pos))) { return (L->Points[Q.GoalPoint].BarracksFeet() - U.Pos).Rotation().Yaw; }   // chi assalta guarda la caserma
 	if (bPoint && L->Points[Q.GoalPoint].Contains(U.Pos)) { return L->Points[Q.GoalPoint].BarracksYaw; }   // chi e' dentro guarda il portone
@@ -1423,6 +1465,14 @@ void AEyeHorde::MoveUnit(FUnit& U, float Dt, bool bAuthority)
 	(void)bAuthority;
 }
 
+int32 AEyeHorde::CountInside(int32 City, int32 Side, bool bTanks) const
+{
+	const EyeCityShield::FDome D = EyeCityShield::Shape(this, City);
+	int32 N = 0;
+	for (const FUnit& U : Units) { N += U.bUsed && U.bAlive && U.Side == Side && (bTanks ? U.Kind == EyeHordeKind::Tank : U.Kind != EyeHordeKind::Worker) && EyeCityShield::Depth(D, U.Pos) < 0.99 ? 1 : 0; }
+	return N;
+}
+
 void AEyeHorde::DumpSquads(int32 Side, const FVector& At) const
 {
 	UE_LOG(LogTemp, Display, TEXT("EyeSquadre: citta' vive %d, in volo %d"), LiveCities.Num(), Supports.Num());
@@ -1444,6 +1494,23 @@ bool AEyeHorde::CoreInFront(const FUnit& U, FVector& OutAt) const
 	if (FVector::DistSquared2D(U.Pos, C) > FMath::Square(1900.f) || !CityShield(this, Q.City) || CityGovernor(this, Q.City) == U.Side) { return false; }
 	OutAt = C + FVector(0.f, 0.f, 450.f);
 	return true;
+}
+
+int32 AEyeHorde::HeartInFront(const FUnit& U, FVector& OutAt) const
+{
+	if (!Squads.IsValidIndex(U.Squad) || U.Dome < 0 || U.Kind == EyeHordeKind::Tank) { return -1; }
+	const FSquad& Q = Squads[U.Squad];
+	const AEyeWar* War = AEyeWar::Get(this);
+	if (!War || !Q.bUsed || Q.Mode != Attack || Q.GoalPoint != U.Dome || PointOwner(this, U.Dome) == U.Side || HeartHP(this, U.Dome) <= 0) { return -1; }
+	const FVector C = War->HeartFeet(U.Dome);
+	if (FVector::DistSquared2D(U.Pos, C) > FMath::Square(1100.f)) { return -1; }
+	OutAt = C + FVector(0.f, 0.f, 190.f);
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+	FIntVector V;
+	FVector P, N;
+	float D = 0.f;
+	const FVector Eye = U.Pos + FVector(0.f, 0.f, 140.f), To = OutAt - Eye;
+	return W && W->Raycast(Eye, To.GetSafeNormal(), To.Size() - 60.f, V, P, N, D) ? -1 : (int32)U.Dome;   // non attraverso i muri
 }
 
 void AEyeHorde::ShootCore(FUnit& U, const FVector& At)
@@ -2188,6 +2255,7 @@ void AEyeHorde::DropIn(int32 City, int32 Side, int32 Count, int32 Tanks, const F
 	{
 		const float A = k * 2.f * PI / Squ + FMath::FRandRange(-0.3f, 0.3f);
 		FVector To = At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(900.f, 1800.f);
+		if (const EyeCityShield::FDome* Dm = EyeCityShield::Over(this, To, Side)) { To = Dm->C + (To - Dm->C).GetSafeNormal2D() * (Dm->R + 900.f + k * 250.f); }   // (Claude di Manu) lo scudo della citta' ferma anche le capsule: si scende fuori
 		To.Z = Ground(To);
 		FSupport P;
 		P.Kind = 3;
