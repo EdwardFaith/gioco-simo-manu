@@ -104,6 +104,11 @@ namespace EyeTerra
 		/* Chitin       */ { FLinearColor(0.04f, 0.16f, 0.05f), 0.f, 7, ESurface::Metal },
 		/* FleshRed     */ { FLinearColor(0.32f, 0.025f, 0.02f), 0.f, 4, ESurface::Flesh },
 		/* HiddenHull   */ { FLinearColor(0.2f, 0.2f, 0.21f), 0.f, 6, ESurface::Metal },
+		/* CarvedMarble */ { FLinearColor(0.70f, 0.68f, 0.63f), 0.f, 8, ESurface::Stone },
+		/* CarvedGold   */ { FLinearColor(0.78f, 0.50f, 0.14f), 0.f, 7, ESurface::Metal },
+		/* CarvedStone  */ { FLinearColor(0.25f, 0.245f, 0.24f), 0.f, 7, ESurface::Stone },
+		/* CarvedIron   */ { FLinearColor(0.20f, 0.18f, 0.165f), 0.f, 9, ESurface::Metal },
+		/* CarvedBone   */ { FLinearColor(0.50f, 0.43f, 0.31f), 0.f, 5, ESurface::Stone },
 	};
 	static_assert(UE_ARRAY_COUNT(GBlocks) == NumBlocks, "Ogni blocco ha la sua riga");
 
@@ -132,11 +137,14 @@ namespace EyeTerra
 		{
 		case Brick: case FactoryBrick: return 1;
 		case BoneWall: return 8;
+		case CarvedMarble: case CarvedStone: case CarvedBone: return 23;   // (Claude di Manu) senza fughe: e' un pezzo solo
+		case CarvedGold: case CarvedIron: return 24;
 		case MarbleOld: return 4;
 		case Web: return 18;
 		case LeafGold: return 16;
 		case ScreenBlue: case ScreenPink: return 17;
-		case Plank: case Bark: return 2;
+		case Plank: return 2;
+		case Bark: return 22;   // (Claude di Manu) la corteccia vera
 		case Steel: case Hull: case Rail: case Pipe: case Cladding: case Gold: case HaloGold: return 3;
 		case Tile: case TileWhite: case Marble: return 4;
 		case Rock: case DarkRock: case Bedrock: case Pebbles: case Rubble: return 5;
@@ -874,27 +882,17 @@ namespace EyeTerra
 		}
 		FCity City;
 		float CoreD = 1e6f;
-		if (FindCity(X, Y, City, 190.f))
+		if (FindCity(X, Y, City))
 		{
 			const float D = FVector2f(X - City.Center.X, Y - City.Center.Y).Size();
-			if (D < City.Radius + 90.f)
-			{
 			S.CityWeight = 1.f - Smooth(City.Radius, City.Radius + 85.f, D);
 			S.CityGround = City.Ground;
 			S.CityCenter = City.Center;
 			S.CityRadius = City.Radius;
 			S.CityKind = City.Kind;
-			}
-			// (Claude di Manu) lo spiazzo del nucleo: piano, al livello delle strade, senza case ne' vie; attorno il terreno ci sale piano (65 m), mai a picco
-			float Even = S.CityWeight;
-			if (D > City.Radius)
-			{
-				const FIntPoint Core = CityCoreSpot(City);
-				const float Dk = FVector2f(X - Core.X, Y - Core.Y).Size();
-				Even = FMath::Max(Even, 1.f - Smooth(20.f, 132.f, Dk));
-				if (Dk < 38.f) { S.Urban = S.Sprawl = 0.f; }
-				CoreD = Dk;
-			}
+			// (Claude di Manu) la piazza del nucleo: un isolato dentro la citta', pavimentato
+			const float Even = S.CityWeight;
+			if (D < City.Radius) { const FIntPoint Core = CityCoreSpot(City); CoreD = FVector2f(X - Core.X, Y - Core.Y).Size(); }
 			H = FMath::Lerp(H, (float)City.Ground, Even);
 			Flat = FMath::Lerp(Flat, (float)City.Ground, Even);
 		}
@@ -1047,21 +1045,31 @@ namespace EyeTerra
 		// (Claude di Manu) il nome del posto: dove ci sono le strade sei in citta' (S.Top resta quello del clima: la neve, la sabbia
 		// e il muschio che coprono l'asfalto qua e la', vedi PaveSprawl)
 		if (S.Sprawl > 0.5f && S.CityWeight <= 0.5f && S.Height > WaterLevel + 1) { S.Biome = EBiome::City; }
-		if (CoreD < 15.f) { S.Top = Concrete; }
+		if (CoreD < 24.f) { S.Top = Concrete; }
 		return S;
 	}
 
 	FIntPoint FGenerator::CityCoreSpot(const FCity& C)
 	{
-		// i forti stanno ad A e A + 180 + 40 gradi (EyeTerraGenPlaces): in mezzo allo spazio piu' largo fra i due
-		const float A = Hash01(C.Seed * 59u + 17u) * 2.f * PI + 1.92f;
-		return FIntPoint(C.Center.X + FMath::RoundToInt(FMath::Cos(A) * (C.Radius + 52.f)), C.Center.Y + FMath::RoundToInt(FMath::Sin(A) * (C.Radius + 52.f)));
+		// DENTRO LA CITTA' (Manu): in mezzo a un isolato, a meta' strada fra due quartieri (gli stessi angoli di WarCrossings),
+		// fuori dalla piazza del governo e dal porto spaziale delle capitali
+		const int32 ND = FMath::Clamp(FMath::RoundToInt(C.Radius / 150.f), 2, 5);
+		const float A0 = Hash01(C.Seed * 71u + 3u) * 2.f * PI;
+		FIntPoint Best = C.Center;
+		for (int32 k = 0; k < ND * 2; ++k)
+		{
+			const float A = A0 + (k % ND + 0.5f) * 2.f * PI / ND, R = C.Radius * (k < ND ? 0.62f : 0.45f);
+			const int32 LX = FMath::FloorToInt(FMath::Cos(A) * R / LotPitch), LY = FMath::FloorToInt(FMath::Sin(A) * R / LotPitch);
+			Best = FIntPoint(C.Center.X + LX * LotPitch + StreetWidth + (LotPitch - StreetWidth) / 2, C.Center.Y + LY * LotPitch + StreetWidth + (LotPitch - StreetWidth) / 2);
+			if (!IsCityPlaza(C, LX, LY) && !IsCapitalBase(C, LX, LY)) { break; }
+		}
+		return Best;
 	}
 
 	bool FGenerator::CoreNear(int32 X, int32 Y, float Dist) const
 	{
 		FCity C;
-		if (!FindCity(X, Y, C, 190.f)) { return false; }
+		if (!FindCity(X, Y, C)) { return false; }
 		const FIntPoint P = CityCoreSpot(C);
 		return FVector2f(X - P.X, Y - P.Y).Size() < Dist;
 	}
@@ -1123,6 +1131,10 @@ namespace EyeTerra
 		if (IsCityPlaza(City, LotX, LotY) || IsCapitalBase(City, LotX, LotY) || IsBarracksLot(City, LotX, LotY))
 		{
 			return B;
+		}
+		if (const FIntPoint Core = CityCoreSpot(City); Core.X >= BaseX && Core.X < BaseX + LotPitch && Core.Y >= BaseY && Core.Y < BaseY + LotPitch)
+		{
+			return B;   // (Claude di Manu) la piazza del nucleo
 		}
 		B.bValid = true;
 		B.Seed = H;
@@ -1516,7 +1528,7 @@ namespace EyeTerra
 		{
 			if (D.Z < -R * 0.6f) { return 0; }
 			if (T == AshSnow) { return (D.Z > R * 0.35f) ? (uint8)AshSnow : (uint8)Rock; }
-			return (L > R - 0.9f && D.Z > 0.f) ? (uint8)Pebbles : T;
+			return T;   // (Claude di Manu) niente cappello di ciottoli: faceva una macchia a quadretti sul masso
 		});
 	}
 
@@ -1665,7 +1677,7 @@ namespace EyeTerra
 				const FVector2f C(cx * Cell + 16 + Hash01(H * 3u) * (Cell - 32), cy * Cell + 16 + Hash01(H * 5u) * (Cell - 32));
 				const FColumnSample CS = Sample(FMath::RoundToInt(C.X), FMath::RoundToInt(C.Y));
 				const float P = (CS.Biome == EBiome::Crater) ? 0.65f : (CS.Biome == EBiome::City ? 0.f : 0.12f);
-				if (Hash01(H) < P && CS.CityWeight < 0.05f && !InPlace(C.X, C.Y, 30.f) && !CoreNear(C.X, C.Y, 70.f))
+				if (Hash01(H) < P && CS.CityWeight < 0.05f && !InPlace(C.X, C.Y, 30.f))
 				{
 					Craters.Add({ C, 7.f + Hash01(H * 7u) * 17.f });
 				}
@@ -2000,7 +2012,7 @@ namespace EyeTerra
 				const int32 PX = cx * Cell + (int32)(Hash01(H * 3u) * Cell), PY = cy * Cell + (int32)(Hash01(H * 5u) * Cell);
 				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
 				const FColumnSample S = Sample(PX, PY);
-				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || CoreNear(PX, PY, 52.f) || RelicNear(PX, PY, 40.f) || MegaNear(PX, PY, 40.f)) { continue; }
+				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || CoreNear(PX, PY, 28.f) || RelicNear(PX, PY, 40.f) || MegaNear(PX, PY, 40.f)) { continue; }
 				if (S.Urban > 0.5f)
 				{
 					// (Claude di Manu) dentro la citta' infinita: il bosco cresce solo dove e' crollata, e mai dentro un palazzo in piedi
@@ -2096,16 +2108,16 @@ namespace EyeTerra
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto
-		// (Claude di Manu) lo spiazzo del nucleo: quello che dalle case e dal bosco ci sporge sopra si taglia, il suolo sotto e' pieno
-		if (CoreNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, 34.f + ChunkSize))
+		// (Claude di Manu) la piazza del nucleo: niente macerie ne' balconi che ci sporgono sopra, il suolo sotto i piedi e' pieno
+		if (CoreNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, 25.f + ChunkSize))
 		{
 			for (int32 ly = 0; ly < ChunkSize; ++ly) for (int32 lx = 0; lx < ChunkSize; ++lx)
 			{
-				if (!CoreNear(X0 + lx, Y0 + ly, 34.f)) { continue; }
+				if (!CoreNear(X0 + lx, Y0 + ly, 25.f)) { continue; }
 				const FColumnSample& S = Samples[lx + ly * ChunkSize];
 				uint8* Col = Out + lx + ly * ChunkSize;
 				for (int32 z = FMath::Max(1, S.Height); z < WorldHeight; ++z) { Col[z * ChunkSize * ChunkSize] = 0; }
-				for (int32 z = FMath::Max(1, S.Height - 10); z < S.Height; ++z) { uint8& V = Col[z * ChunkSize * ChunkSize]; if (!V) { V = z == S.Height - 1 ? S.Top : S.Sub; } }
+				for (int32 z = FMath::Max(1, S.Height - 3); z < S.Height; ++z) { uint8& V = Col[z * ChunkSize * ChunkSize]; if (!V) { V = z == S.Height - 1 ? S.Top : S.Sub; } }
 			}
 		}
 		EyeBase::Stamp(St, X0, Y0, *this);   // (Claude di Manu) le caserme della guerra, sopra a tutto il resto

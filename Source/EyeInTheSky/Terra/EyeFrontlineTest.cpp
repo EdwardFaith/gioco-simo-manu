@@ -1,5 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) la prova della Conquista: -EyeConquista -EyeConquistaTest (anche in due, uno con ?listen).
 #include "Terra/EyeFrontline.h"
+#include "AudioDevice.h"
+#include "AudioThread.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
@@ -46,6 +48,31 @@ void EyeFrontline::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Garrison(Ctx, S->City, 0), Garrison(Ctx, S->City, 1), Garrison(Ctx, S->City, 2), Tanks, Me->GetHealth());
 	}
 	T += Dt;
+	static const bool bBirth = FParse::Param(FCommandLine::Get(), TEXT("EyeNascitaTest"));
+	if (bBirth)   // (Claude di Manu) si nasce nella capitale, INVIO porta al fronte, da morti si rinasce li'
+	{
+		static int32 B = 0;
+		const float Away = FVector::Dist2D(Me->GetActorLocation(), L->Cities[S->City].Center()) / 100.f;
+		const int32 Here = CityAt(Ctx, Me->GetActorLocation(), 8000.f);
+		auto Key = [](bool bDown) { FSlateApplication::Get().SetAllUserFocusToGameViewport(); const FKeyEvent Ev(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0); if (bDown) { FSlateApplication::Get().ProcessKeyDownEvent(Ev); } else { FSlateApplication::Get().ProcessKeyUpEvent(Ev); } };
+		auto Log = [&](const TCHAR* What, bool bOk) { UE_LOG(LogTemp, Display, TEXT("EyeNascita %s: %s %s (fazione %d, citta' %s di %d, dal fronte %.0f m, vita %.0f)"), Who, bOk ? TEXT("OK") : TEXT("SBAGLIATO"), What, F, Here >= 0 ? *L->Cities[Here].Name : TEXT("-"), Here >= 0 ? CityGovernor(Ctx, Here) : -1, Away, Me->GetHealth()); };
+		// il volume vero del motore, dopo il caricamento (da provare con -ini:GameUserSettings:[EyeInTheSky]:Volume=0 e -DeterministicAudio)
+		static float VolT = 0.f; VolT += Dt;
+		if (VolT > 10.f)
+		{
+			VolT = 0.f;
+			if (FAudioDeviceHandle AD = GEngine->GetMainAudioDevice()) { FAudioDevice* Dev = AD.GetAudioDevice(); FAudioThread::RunCommandOnAudioThread([Dev]() { UE_LOG(LogTemp, Display, TEXT("EyeNascita: volume del motore %.2f"), Dev->GetTransientPrimaryVolume()); }); }
+		}
+		if (B == 0 && T > 14.f) { Log(TEXT("nato nella sua capitale"), AtHome(Me) && Here >= 0 && L->Cities[Here].City.Capital == F); Snap(TEXT("nascita1")); B = 1; T = 0.f; }
+		else if (B == 1 && T > 2.f) { Key(true); B = 2; T = 0.f; }
+		else if (B == 2 && T > 0.2f) { Key(false); B = 3; T = 0.f; }
+		else if (B == 3 && T > 16.f) { Log(TEXT("INVIO: al campo del fronte"), !AtHome(Me) && FVector::Dist2D(Me->GetActorLocation(), G->Camp[F]) < 6000.f); Snap(TEXT("nascita2")); Me->TakeDamage(9999.f, FDamageEvent(), nullptr, nullptr); B = 4; T = 0.f; }
+		else if (B == 4 && T > 14.f) { Log(TEXT("morto e rinato al fronte"), !Me->IsDead() && Away < 2500.f); B = 5; T = 0.f; }
+		else if (B == 5 && T > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyeNascita %s: FINE"), Who); B = 6; if (!EyeNet::IsNet(Ctx)) { FGenericPlatformMisc::RequestExit(false); } }
+		return;
+	}
+	static const bool bTrench = FParse::Param(FCommandLine::Get(), TEXT("EyeTrinceaTest"));
+	if (bTrench) { if (!bGuest) { TrenchTest(Ctx, Me, Dt); } return; }   // (Claude di Manu) il corridoio
 	// parti brevi: 1 campo, punto, morte; 2 allerta e fronte nuovo; 3 si guarda la guerra dei soldati
 	static const int32 Part = [](){ int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeConquistaParte="), V); return V; }();
 	if (Part == 1 && Step == 6) { Step = 10; T = 0.f; }

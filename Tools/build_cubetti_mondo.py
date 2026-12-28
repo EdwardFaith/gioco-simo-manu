@@ -336,10 +336,10 @@ return max(col * (su ? 1.05 : (N.z < -0.5 ? 0.82 : 1.0)), 0.0);"""
 VERO_MURO = """
 VN = NG; VR = float2(0.7, 0);
 if (!(LI > 0.5 && LI < 1.5)) { return float4(0, 0, 0, 1); }
-const float TL[22] = { 200, 200, 150, 200, 200, 320, 160, 260, 400, 200, 200, 200, 210, 200, 300, 320, 150, 100, 50, 100, 200, 300 };
-const float DP[22] = { 0.4, 1.4, 0.7, 1.6, 0.0, 7.0, 4.0, 3.0, 0.8, 1.2, 2.6, 0.0, 3.0, 1.4, 2.0, 1.0, 5.0, 0.6, 0.0, 0.0, 3.0, 2.0 };
-const float NF[22] = { 0.8, 1.0, 0.8, 1.0, 0.8, 1.1, 1.0, 0.9, 0.9, 0.7, 1.0, 0.8, 1.0, 1.0, 0.8, 0.8, 1.0, 0.9, 0.8, 0.8, 1.0, 1.0 };
-int pat = clamp((int)round(PAT), 0, 21);
+const float TL[25] = { 200, 200, 150, 200, 200, 320, 160, 260, 400, 200, 200, 200, 210, 200, 300, 320, 150, 100, 50, 100, 200, 300, 160, 260, 150 };
+const float DP[25] = { 0.4, 1.4, 0.7, 1.6, 0.0, 7.0, 4.0, 3.0, 0.8, 1.2, 2.6, 0.0, 3.0, 1.4, 2.0, 1.0, 5.0, 0.6, 0.0, 0.0, 3.0, 2.0, 4.0, 1.0, 1.0 };
+const float NF[25] = { 0.8, 1.0, 0.8, 1.0, 0.8, 1.1, 1.0, 0.9, 0.9, 0.7, 1.0, 0.8, 1.0, 1.0, 0.8, 0.8, 1.0, 0.9, 0.8, 0.8, 1.0, 1.0, 1.1, 1.0, 0.9 };
+int pat = clamp((int)round(PAT), 0, 24);
 if (pat == 0 && K > 0.5) { pat = 21; }
 float3 c = pow(max(VC.rgb, 0.0001), 2.2); float forte = max(c.r, max(c.g, c.b));
 c *= clamp(0.10 / max(forte, 0.001), 1.0, 2.2);
@@ -563,16 +563,20 @@ def vettore(n, nome):
     return n("CollectionParameter", collection=mpc, parameter_name=nome)
 
 
+MONDO = range(25)
+
+
 def texture_del_mondo(cartella):
-    """le 22 immagini di Tools/texture_mondo.py in due texture sole a strati (una lettura per disegno)"""
+    """le 25 immagini di Tools/texture_mondo.py in due texture sole a strati (una lettura per disegno)"""
     at = unreal.AssetToolsHelpers.get_asset_tools(); T = "/Game/Sorgenti/Mondo"
     for lettera, nome in (("A", "TM_Colore"), ("B", "TM_Rilievo")):
         F = []
-        for i in range(22):
+        for i in range(len(MONDO)):
+            if not os.path.exists(os.path.join(cartella, "TM%s_%02d.png" % (lettera, i))): continue   # si rifanno solo quelle nuove
             t = unreal.AssetImportTask(); t.set_editor_property("filename", os.path.join(cartella, "TM%s_%02d.png" % (lettera, i))); t.set_editor_property("destination_path", T)
             t.set_editor_property("automated", True); t.set_editor_property("replace_existing", True); t.set_editor_property("save", False); F.append(t)
         at.import_asset_tasks(F); L = []
-        for i in range(22):
+        for i in range(len(MONDO)):
             x = eal.load_asset("%s/TM%s_%02d" % (T, lettera, i)); x.set_editor_property("srgb", False); x.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7); L.append(x)
         a = eal.load_asset("/Game/Materials/" + nome) if eal.does_asset_exist("/Game/Materials/" + nome) else None
         a = a or at.create_asset(nome, "/Game/Materials", unreal.Texture2DArray, unreal.Texture2DArrayFactory())

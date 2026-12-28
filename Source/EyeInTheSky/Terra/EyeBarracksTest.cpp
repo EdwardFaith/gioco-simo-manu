@@ -3,6 +3,7 @@
 //  -EyeCasermaTest: la vita di una caserma: scudo, crollo a pezzi, rettangolo, conquista entrando a piedi, cantiere degli operai.
 //  -EyeCantiereTest: solo la seconda parte, conquistata e rasa, si chiamano gli operai.
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeHorde.h"
@@ -199,6 +200,28 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 			FVector Sk;
 			const FVector In = Feet + FVector(0.f, 0.f, 500.f), Ex = Feet + Out * (Pt.Half + 3000.f) + FVector(0.f, 0.f, 500.f);
 			Say(ShieldHit(this, Ex, In, Sk) && !ShieldHit(this, In, Ex, Sk), TEXT("i colpi da fuori si fermano, da dentro escono"));
+			// i mezzi no; il generatore sta nella sala: rotto quello, giu' lo scudo
+			{ const FVector Rim = Feet + Out * (EyeBase::ShieldOf(Si.Size).X + 900.f); FVector Go = Feet + Out * EyeBase::ShieldOf(Si.Size).X * 0.8f, Foot = Go; Say(EyeCityShield::Wall(this, Rim, Go, 400.f, F, true) && !EyeCityShield::Wall(this, Rim, Foot, 60.f, F, true), TEXT("i mezzi restano fuori, a piedi si passa")); }
+			{
+				const FVector He = HeartFeet(Pt0);
+				FVector Hp;
+				int32 What = -1;
+				RayBarracks(He + Out * 260.f + FVector(0.f, 0.f, 200.f), -Out, 600.f, Hp, What, F);
+				Say(Pt.Contains(He) && What == (Pt0 | HeartBit), FString::Printf(TEXT("il generatore e' dentro e si colpisce (%d)"), What));
+				Me->Teleport(He + Out * 520.f + FVector(0.f, 0.f, 120.f));
+				Look(He + FVector(0.f, 0.f, 170.f));
+			}
+			Next(11);
+		}
+		break;
+	case 11:
+		Look(HeartFeet(Pt0) + FVector(0.f, 0.f, 170.f));
+		if (Past(1.5f)) { Shot(TEXT("1b_generatore")); }
+		if (Past(2.f)) { int32 n = 0; while (HeartHP(this, Pt0) > 0 && n < 400) { HitBarracks(this, Pt0 | HeartBit, 100.f, HeartFeet(Pt0) + Out * 60.f + FVector(0.f, 0.f, 200.f), F); ++n; } Say(!IsShielded(this, Pt0), FString::Printf(TEXT("rotto il generatore (%d colpi da 100) cade lo scudo"), n)); }
+		if (Past(3.f)) { Shot(TEXT("1c_rotto")); }
+		if (Past(4.f))
+		{
+			S.Hearts[Pt0] = S.Generators[Pt0] = 100;   // di nuovo intera, per il colosso
 			// un colosso NOSTRO a trenta metri dal muro
 			{ FVector P = Feet + Out * (Pt.Half + 2000.f); P.Z = W->GroundZ(P); Big = AEyeGiant::SpawnAt(GetWorld(), P, 0.f, F); }
 			Next(2);

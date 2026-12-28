@@ -310,7 +310,7 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 			switch (Ph)
 			{
 			case 1:
-				if (!EyeFrontline::On(this)) { Aim(5, FString::Printf(TEXT("ROMPI IL NUCLEO   %d%%"), 100 - Done), TEXT("Il nucleo sul bordo della citta' tiene su lo scudo: ferma navi, mezzi e i loro colpi. A piedi si passa. Rompilo, e si entra con tutto.")); break; }
+				if (!EyeFrontline::On(this)) { Aim(5, FString::Printf(TEXT("ROMPI IL NUCLEO   %d%%"), 100 - Done), TEXT("Il nucleo dentro la citta' tiene su lo scudo: ferma navi, mezzi e i loro colpi. A piedi si passa. Rompilo, e si entra con tutto.")); break; }
 				[[fallthrough]];
 			case 2: Aim(0, FString::Printf(TEXT("%s   %d/%d"), TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Lo scudo ferma solo i colpi: entra a piedi, combatti dentro e resta nel rettangolo.")); break;
 			case 3: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Meta' delle caserme e' nostra. Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
@@ -321,7 +321,7 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 		if (EyeConquest::CityGovernor(this, Here) == F)
 		{
 			Mark(L->Points[CI.FirstPoint].Feet(), TEXT("PALAZZO"));
-			Aim(4, FString::Printf(TEXT("DIFENDI %s DAI %s"), *CI.Name, EyeConquest::SideName(R->Attacker)), TEXT("Ci assediano. Difendete il nucleo sul bordo della citta': finche' regge, navi e mezzi restano fuori. Se cade, mandateci gli operai."));
+			Aim(4, FString::Printf(TEXT("DIFENDI %s DAI %s"), *CI.Name, EyeConquest::SideName(R->Attacker)), TEXT("Ci assediano. Difendete il nucleo dentro la citta': finche' regge, navi e mezzi restano fuori. Se cade, mandateci gli operai."));
 			return;
 		}
 	}

@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) I MOSTRI GIGANTI: quando arrivano, cosa fanno, la rete, le prove. Vedi EyeBeast.h (corpo e pose: EyeBeastBody.cpp).
 #include "Terra/EyeBeast.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeHorde.h"
@@ -1228,7 +1229,13 @@ void AEyeBeast::Tick(float DeltaSeconds)
 	if (State == Walk) { bSlammed = false; }
 	if (!bPuppet)
 	{
-		if (State != Dead) { Think(Dt); }
+		if (State != Dead)
+		{
+			const FVector Was = GetActorLocation();
+			Think(Dt);
+			// (Claude di Manu, regola di Manu) i mostri non entrano in nessuna citta' con lo scudo
+			if (FVector Now = GetActorLocation(); EyeCityShield::Wall(this, Was, Now, 1300.f, 99, true)) { SetActorLocation(Now); }
+		}
 	}
 	else
 	{
@@ -1298,7 +1305,7 @@ void AEyeBeast::Tick(float DeltaSeconds)
 		static const TCHAR* Bot[NumKinds] = { TEXT("Fermo. Non muoverti. E' nato mangiando i morti di questa guerra, e sente ogni passo."), TEXT("L'umano che Edward guari' per primo. Il cuore di ghiaccio batte ancora. Miralo."),
 			TEXT("L'ultima malattia. Edward l'aveva tolta agli umani: da qualche parte doveva pur metterla."), TEXT("C'e' qualcosa nell'acqua. E' lungo settanta metri. Io non so nuotare."), TEXT("Dio gli disse di non far entrare nessuno. Dio e' morto. Nessuno gliel'ha detto."),
 			TEXT("Ogni Fnord che hai ucciso era suo figlio. Direi che lo sa."), TEXT("Guarda su. No, piu' su. Quella non e' una nuvola: e' il telo che copriva il corpo di Dio."),
-			TEXT("Edward Industries, modello da guardia del 2030. La garanzia e' scaduta. Lui no."), TEXT("I Fedeli ci hanno chiuso dentro un pezzo di Dio. Ha imparato a camminare."), TEXT("L'hanno trovata nel suo cadavere. Non ha mai smesso di cercare il resto."),
+			TEXT("Un modello da guardia del 2030. La garanzia e' scaduta. Lui no."), TEXT("I Fedeli ci hanno chiuso dentro un pezzo di Dio. Ha imparato a camminare."), TEXT("L'hanno trovata nel suo cadavere. Non ha mai smesso di cercare il resto."),
 			TEXT("Una catena di montaggio. Nessuno le ha mai detto di fermarsi. Fabbrica ancora."), TEXT("E' un sintetico. Un bandito con una veste addosso. Pero' la predica e' buona."), TEXT("Faceva la scorta a Dio. Quel giorno era in ritardo."),
 			TEXT("Un robot del 2026, come te. Ti saluta. Rispondi in fretta."), TEXT("Porta il lutto da duecentomila anni. Non diciamole chi ti ha costruito.") };
 		Me->ShowMessage(FString::Printf(TEXT("%s! %s"), NameOf(Kind), Hint[Kind]), 6.f, true);

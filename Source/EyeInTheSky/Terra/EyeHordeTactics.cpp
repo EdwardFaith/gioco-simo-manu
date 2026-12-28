@@ -11,6 +11,7 @@
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -180,34 +181,45 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 	const FTransform X = BaseFrame(Pt);
 	const FVector Perp(-A.Dir.Y, A.Dir.X, 0.f);
 	int32 In = 0, Fi = 0;
-	// (Claude di Manu) finche' lo scudo della citta' e' su il primo lavoro e' il nucleo: ci vanno i carri (sta fuori dalla cupola) e
-	// due squadre su tre, attorno; la terza tiene impegnate le caserme
+	// (Claude di Manu, regola di Manu) FINCHE' LO SCUDO DELLA CITTA' E' SU ENTRANO SOLO I SOLDATI A PIEDI: una parte va al nucleo, una alle caserme.
+	// I carri aspettano fuori, in fila attorno alla cupola. Nella guerra infinita due squadre su tre prendono prima le trincee.
 	const bool bCoreUp = CityShield(this, City) && CityGovernor(this, City) != Side;
-	const FVector CoreAt = L->Cities[City].CoreFeet(), CoreOut = (CoreAt - L->Cities[City].Center()).GetSafeNormal2D();
+	const EyeCityShield::FDome Dome = EyeCityShield::Shape(this, City);
+	const FVector CoreAt = L->Cities[City].CoreFeet(), Mid = L->Cities[City].Center();
+	const float FaceYaw = (Mean - Mid).Rotation().Yaw;
+	const EyeFrontline::FGraph* Fg = EyeFrontline::Graph(this);
+	const int32 Ln = Fg && Fg->City == City && Side < 3 ? EyeFrontline::Lines(this, Side) : EyeFrontline::NumLines;
+	int32 Raids = 0, Foot = 0, Row = 0;
+	for (int32 q : Sq) { Raids += Squads[q].bRaid ? 1 : 0; Foot += Squads[q].bTanks ? 0 : 1; }
+	const int32 WantRaids = Ln < EyeFrontline::NumLines ? Foot / 3 : FMath::Max(1, (Foot + 1) / 2);
 	for (int32 k = 0; k < Sq.Num(); ++k)
 	{
 		FSquad& Q = Squads[Sq[k]];
 		FVector Goal;
-		if (bCoreUp && (Q.bTanks || k % 3 != 2))
+		if (!bCoreUp) { Q.bRaid = false; }
+		else if (!Q.bTanks && !Q.bRaid && Raids < WantRaids) { Q.bRaid = true; ++Raids; }
+		if (bCoreUp && (Q.bRaid || (EyeCityShield::Depth(Dome, Q.Anchor) >= 1.0 && (Q.bTanks || Ln < EyeFrontline::NumLines))))
 		{
 			Q.Role = RoleAssault;
 			Q.Order = 0;
-			Goal = CoreAt + CoreOut.RotateAngleAxis(Q.bTanks ? 0.f : ((k % 4) - 1.5f) * 50.f, FVector::UpVector) * (Q.bTanks ? 1400.f : 900.f);
-			if (Q.GoalPoint == -1 && FVector::DistSquared2D(Goal, Q.Goal) < 400.f * 400.f) { continue; }
+			if (Q.bRaid) { Goal = CoreAt + (Q.Anchor - CoreAt).GetSafeNormal2D() * 900.f; if (Q.GoalPoint == -1 && FVector::Dist2D(Q.Goal, CoreAt) < 1000.f) { continue; } }
+			else
+			{
+				const int32 At = Row++;
+				// (guerra infinita) prima il corridoio: la prossima trincea
+				if (Ln < EyeFrontline::NumLines)
+				{
+					const FVector& To = Fg->Line[Side][Ln];
+					const FVector Dir = (To - Mid).GetSafeNormal2D();
+					Goal = To + FVector(-Dir.Y, Dir.X, 0.f) * (((At % 2) ? 1.f : -1.f) * ((At + 1) / 2) * 650.f) + Dir * (Q.bTanks ? 1500.f : 0.f);
+				}
+				else Goal = Mid + FRotator(0.f, FaceYaw + ((At % 2) ? 1.f : -1.f) * ((At + 1) / 2) * FMath::RadiansToDegrees(1500.f / Dome.R), 0.f).Vector() * (Dome.R + 3200.f);
+				if (Q.GoalPoint == -1 && FVector::DistSquared2D(Goal, Q.Goal) < 700.f * 700.f) { continue; }   // resta dov'e'
+			}
+			Goal.Z = CoreAt.Z;
 			Q.GoalPoint = -1;
 			Q.Goal = Goal;
-			if (Q.bTanks)
-			{
-				// i carri non passano dalla cupola: le girano attorno fino al nucleo
-				const FVector Mid = L->Cities[City].Center();
-				const float Ring = FVector::Dist2D(Goal, Mid), A0 = (Q.Anchor - Mid).Rotation().Yaw, Turn = FMath::FindDeltaAngleDegrees(A0, (Goal - Mid).Rotation().Yaw);
-				const int32 Steps = FMath::FloorToInt(FMath::Abs(Turn) / 8.f);
-				Q.Path.Reset();
-				Q.PathI = 0;
-				for (int32 i = Steps > 0 ? 0 : 1; i <= Steps; ++i) { FVector P = Mid + FRotator(0.f, A0 + Turn * i / FMath::Max(1, Steps), 0.f).Vector() * (Ring + 400.f); P.Z = Goal.Z; Q.Path.Add(P); }
-				Q.Path.Add(Goal);
-			}
-			else if (FVector::Dist2D(Q.Anchor, Goal) < 5000.f) { Q.Path.Reset(); Q.PathI = 0; Q.Path.Add(Goal); }
+			if (!Q.bRaid || FVector::Dist2D(Q.Anchor, Goal) < 5000.f) { Q.Path.Reset(); Q.PathI = 0; Q.Path.Add(Goal); }
 			else { PlanPath(Q, Goal); }
 			continue;
 		}
@@ -240,6 +252,33 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 		else { PlanPath(Q, Goal); }
 	}
 	(void)X;
+}
+
+void AEyeHorde::GuardCore(int32 City)
+{
+	const FLayout* L = EyeConquest::Get(this);
+	if (!L || !L->Cities.IsValidIndex(City) || !CityShield(this, City)) { return; }
+	const FCityInfo& CI = L->Cities[City];
+	const int32 Gov = CityGovernor(this, City);
+	const FVector Core = CI.CoreFeet(), Post = Core + (Core - CI.Center()).GetSafeNormal2D() * 1100.f;
+	int32 Best = -1;
+	float Bd = 1e30f;
+	for (int32 q = 0; q < Squads.Num(); ++q)
+	{
+		const FSquad& Q = Squads[q];
+		if (!Q.bUsed || Q.Side != Gov || Q.City != City || Q.Members < 4 || Q.bTanks || Q.Leader.IsValid()) { continue; }
+		if (Q.Mode == HoldPos && FVector::Dist2D(Q.Goal, Core) < 1600.f) { return; }   // c'e' gia'
+		if (Q.Mode != Defend) { continue; }
+		const float D = FVector::Dist2D(Q.Anchor, Core) + (Q.Duty == DutyGuard ? 20000.f : 0.f);
+		if (D < Bd) { Bd = D; Best = q; }
+	}
+	if (Best < 0) { return; }
+	FSquad& Q = Squads[Best];
+	Q.Mode = HoldPos;
+	Q.Duty = DutyNone;
+	Q.GoalPoint = -1;
+	Q.Goal = Post;
+	PlanPath(Q, Post);
 }
 
 // ----------------------------------------------------------------------
@@ -434,12 +473,12 @@ bool AEyeHorde::Walled(const FVector& P, float FeetZ) const
 void AEyeHorde::StepUnit(FUnit& U, float Dt)
 {
 	FVector Next = U.Pos + U.Vel * Dt * AEyeFieldProps::DragAt(this, U.Pos, U.Side);   // (Claude di Simo) i fili di seta
+	// (Claude di Manu, regola di Manu) lo scudo della citta' ferma i mezzi: I SOLDATI A PIEDI PASSANO SEMPRE, di tutte le parti
+	if (U.Kind == EyeHordeKind::Tank && EyeCityShield::Wall(this, U.Pos, Next, 420.f, U.Side, true)) { U.Vel *= 0.3f; }
 	const FLayout* L = EyeConquest::Get(this);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!L || !W || !L->Points.IsValidIndex(U.Base) || U.Kind == EyeHordeKind::Tank)
 	{
-		// (Claude di Manu) i carri nemici restano fuori dallo scudo della citta'
-		if (U.Kind == EyeHordeKind::Tank && EyeCityShield::Wall(this, U.Pos, Next, 420.f, U.Side, true)) { U.Vel *= 0.3f; }
 		U.Pos = Next;
 		return;
 	}

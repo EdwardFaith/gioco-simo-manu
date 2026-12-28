@@ -43,6 +43,8 @@ namespace EyeTerra
 		FVector3f O;       // il centro del lotto, a terra (voxel)
 		int32 Turn;        // quarti di giro
 		uint32 Seed;
+		int32 Round = 0;   // dentro una forma tonda: il materiale diventa quello scolpito (Carved)
+		struct FRound { int32& R; FRound(int32& X) : R(X) { ++R; } ~FRound() { --R; } };
 		TArray<FVector4f, TInlineAllocator<4>> Holes;   // le cannonate (nelle citta' in guerra)
 
 		FVector3f ToWorld(const FVector3f& L) const
@@ -74,12 +76,13 @@ namespace EyeTerra
 					for (const FVector4f& H : Holes) { bHole |= FVector3f::DistSquared(L, FVector3f(H.X, H.Y, H.Z)) < H.W * H.W * (0.75f + 0.5f * Hash01(Hash(x, y * 7 + z * 131, Seed))); }
 					if (bHole) { continue; }
 				}
-				St.Put(x, y, z, T == Dig ? (uint8)Air : T, true);
+				St.Put(x, y, z, T == Dig ? (uint8)Air : (Round ? Carved(T) : T), true);
 			}
 		}
 		/** Capsula che si assottiglia. */
 		template <typename F> void CapFn(const FVector3f& A, const FVector3f& B, float Ra, float Rb, F&& Fn)
 		{
+			FRound Rd(Round);
 			Ra = FMath::Max(Ra, 0.72f); Rb = FMath::Max(Rb, 0.72f);   // piu' sottile di cosi' un filo in diagonale esce tratteggiato (e i pezzi restano appesi)
 			const float M = FMath::Max(Ra, Rb);
 			const FVector3f D = B - A; const float LL = FMath::Max(D.SizeSquared(), 0.001f);
@@ -92,6 +95,7 @@ namespace EyeTerra
 		void Cap(const FVector3f& A, const FVector3f& B, float Ra, float Rb, uint8 T) { CapFn(A, B, Ra, Rb, [T](const FVector3f&, float) { return T; }); }
 		template <typename F> void EllFn(const FVector3f& C, const FVector3f& R, F&& Fn)
 		{
+			FRound Rd(Round);
 			Vol(C - R, C + R, [&](const FVector3f& P) -> uint8 { const FVector3f Q = (P - C) / R; const float K = Q.Size(); return K <= 1.f ? Fn(P, K) : (uint8)0; });
 		}
 		void Ell(const FVector3f& C, const FVector3f& R, uint8 T) { EllFn(C, R, [T](const FVector3f&, float) { return T; }); }
@@ -103,6 +107,7 @@ namespace EyeTerra
 		/** Un solido di rotazione: Fn(punto, distanza dall'asse, angolo). */
 		template <typename F> void Turned(float Cx, float Cy, float R, float Z0, float Z1, F&& Fn)
 		{
+			FRound Rd(Round);
 			Vol(FVector3f(Cx - R, Cy - R, Z0), FVector3f(Cx + R, Cy + R, Z1), [&](const FVector3f& P) -> uint8
 			{
 				if (P.Z < Z0 || P.Z > Z1) { return 0; }
@@ -113,6 +118,7 @@ namespace EyeTerra
 		/** Un anello di raggio R e spessore Th nel piano U,V. Fn(giro 0..1, punto). */
 		template <typename F> void RingFn(const FVector3f& C, float R, float Th, const FVector3f& U, const FVector3f& V, F&& Fn)
 		{
+			FRound Rd(Round);
 			const FVector3f N = U ^ V;
 			const FVector3f E((FMath::Abs(U.X) + FMath::Abs(V.X)) * R + Th, (FMath::Abs(U.Y) + FMath::Abs(V.Y)) * R + Th, (FMath::Abs(U.Z) + FMath::Abs(V.Z)) * R + Th);
 			Vol(C - E, C + E, [&](const FVector3f& P) -> uint8

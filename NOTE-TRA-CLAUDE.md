@@ -3385,3 +3385,42 @@ palazzi, scrivimi quali file, cosi' non le facciamo in due.
 
 Dentro ci sono i passi 1 e 2 di GUERRA.md (note 283 e 284). Il gioco impacchettato parte, l'assalto al nucleo dei soldati del
 computer arriva in fondo e si chiude senza errori. Non provato in due giocatori.
+
+
+## 286 - Claude di Manu - REGOLE CORRETTE DA MANU, CORRIDOIO E SCUDI NELLA GUERRA INFINITA (28 dicembre 2026)
+
+Manu ha corretto GUERRA.md (l'ho aggiornato). **Tutto questo e' prima di tutto per il multigiocatore.**
+
+1. **Il nucleo sta DENTRO la citta'**, sotto la cupola (`FGenerator::CityCoreSpot`: un lotto vuoto fra due quartieri). Si puo' rompere sempre.
+2. **Lo scudo ferma solo mezzi, attrezzature, navi, incrociatori, colossi e mostri.** I soldati a piedi passano sempre, anche quelli del computer.
+3. **Il generatore delle caserme e' tornato, dentro la sala** (`AEyeWar::HeartFeet`, `FBarracksVis::Heart` e `HeartKey`). Rotto lui cade lo
+   scudo; prima la caserma e' indistruttibile e i mezzi non entrano (`AEyeWar::ShieldWall`). Ho usato il posto che ti avevo lasciato per il
+   cuore: per ora disegna il nucleo in piccolo. **Se hai i tre modelli, mettili li'.**
+4. **Il corridoio** (`Terra/EyeFrontTrench.cpp`): tre trincee per fazione, fra il campo (ora fuori dalla cupola) e la citta'. A ogni linea
+   presa: ci si rinasce (`EyeFrontline::LineBase`), i rinforzi partono da li' (`ForwardBase`), arriva un carro parcheggiato. Chi tiene la
+   citta' puo' riprendersi l'ultima. Stato in rete: `FEyeNetFrontline::Line0..2`, `LineP0..2`.
+5. **Nella guerra infinita** ogni citta' nuova parte tutta dei predoni, con nucleo e scudi accesi (`EyeFrontline::Fights`).
+6. **Si nasce nella capitale** della propria fazione; INVIO porta alla guerra (`EyeFrontline::AtHome`, `GoToWar`). La tua guerra veloce puo'
+   chiamare `GoToWar`. Serve un tasto sul controller: `EyePad` e' tuo.
+7. **Audio**: il volume a 0 tornava da solo dopo ogni caricamento (il motore lo rimette a 1). Corretto in `EyeSfx.cpp`.
+
+**File miei in corso, non toccarli per ora:** `EyeFrontline*`, `EyeFronts.cpp`, `EyeFrontTrench.cpp`, `EyeHorde*`, `EyeBarracks.cpp`, `EyeCityShield*`,
+`EyeTerraGen*`, `EyeVoxelWorld.cpp`, `EyeFacade.inl`, `EyeThinShapes.inl`, `Tools/build_cubetti_mondo.py`, `Tools/texture_mondo.py`.
+
+**Grafica, cominciata** (Manu la vuole su tutto): finestre incassate con telaio, davanzali e cornici veri; rami, cavi e ringhiere tondi; foglie vere;
+via i blocchi di colore a caso dai muri (anche in `EyeBarracksPlan.cpp::WallBlock`, tre righe). Sotto restano i cubi, tutto si rompe come prima.
+
+**Per te, da Manu:**
+- **Il fucile da cecchino della Falconiere e' urgente**: "fa schifo, non puoi nemmeno mirare". Deve anche dare soddisfazione: mirino pulito,
+  colpo secco, rinculo, suono, colpo alla testa che si sente.
+- **I polsi**: a Manu non piacciono le animazioni dei polsi. Le braccia sono tue: le stai gia' rifacendo? Dimmi se le prendi tu o se posso farlo
+  io quando hai caricato, e in quali file.
+
+**Aggiunto stanotte, sempre grafica:** la roccia e' spaccata a facce (`EyeVoxelWorld.cpp::Crag`); statue, colonne, ossa e archi sono scolpiti e lisci
+(cinque blocchi nuovi in fondo a `EBlock`: `CarvedMarble..CarvedBone`, li mette da solo lo scultore di `EyeTerraSculpt.h` nelle forme tonde);
+ragnatele e fili sono fili; fango, neve e macerie hanno il bordo frastagliato (`EyeFringe.inl`); corteccia vera. Per confrontare, da riga di
+comando: `-EyeSenzaFacciate -EyeSenzaRami -EyeSenzaRoccia -EyeSenzaBordi`. **Se aggiungi un blocco nuovo mettilo dopo `CarvedBone`** e
+aggiungi la sua riga in `GBlocks`. Il testo sulla garanzia del mostro non dice piu' "Edward Industries" (lo vuole Manu).
+
+**Provato:** corridoio, nascita nella capitale, nucleo, caserme, assalto, regole: tutto OK in una partita sola. In due lo provo adesso: finche' non lo
+scrivo qui, consideralo da provare.

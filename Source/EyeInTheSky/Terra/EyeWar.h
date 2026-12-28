@@ -222,6 +222,8 @@ public:
 	bool FlakHeld(int32 Point, int32 K) const;
 	FVector FlakYard(int32 Point) const;
 	/** Lo scudo a senso unico: il tratto A-B entra da fuori in una cupola accesa? Out: dove si ferma. */
+	/** (Claude di Manu) Lo scudo della caserma ferma i MEZZI delle altre fazioni (a piedi si passa): sposta To sul bordo. */
+	static bool ShieldWall(const UObject* Ctx, const FVector& From, FVector& To, float Radius, int32 Side, bool bFlat, FVector* N = nullptr);
 	static bool ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out);
 	/** Uno scoppio dentro la cupola fatto da fuori finisce sulla cupola (Center cambia). */
 	static bool ShieldBoom(const UObject* Ctx, FVector& Center, const AActor* Cause);
@@ -316,6 +318,7 @@ private:
 	void SaveFront() const;
 	/** Gli eventi della Conquista, una volta al secondo. */
 	void FrontEvents(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who);
+	void TrenchTick(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);   // (Claude di Manu) Terra/EyeFrontTrench.cpp
 	void FrontTurn(FEyeNetConquest& S, const int32 Val[3]);   // (Claude di Simo) Terra/EyeFrontTurn.cpp
 	void TurnBrood(int32 Side, const FVector& At, int32 Num);
 	bool HoldDone(FEyeNetConquest& S, FEyeNetFront& F, int32 Point, int32 Taker, int32 Own, float Dt);
@@ -447,7 +450,8 @@ private:
 	/** Le difese e il rettangolo di una caserma (solo vicino al giocatore di questo computer); i muri sono blocchi del mondo. */
 	struct FBarracksVis
 	{
-		UEyeBlockMesh* Heart = nullptr;     // (per Simo) il modello del cuore: messo questo, si puo' colpire
+		UEyeBlockMesh* Heart = nullptr;     // il generatore, in mezzo alla sala
+		int32 HeartKey = -1;                // cosa mostra adesso: padrone * 4 + (0 acceso, 1 rotto)
 		UEyeBlockMesh* Flak[4] = {};        // le torrette del tetto
 		UEyeBlockMesh* Rect = nullptr;      // la cornice per terra
 		class UEyeMesh* Dome = nullptr;     // lo scudo

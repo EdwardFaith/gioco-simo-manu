@@ -56,7 +56,7 @@ bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
 	if (Out.Phase <= 0) { return false; }
 	if (Out.Phase == 1 && !EyeFrontline::On(this))
 	{
-		// IL NUCLEO: un bersaglio solo, sul bordo della citta'
+		// IL NUCLEO: un bersaglio solo, dentro la citta'
 		FEyeSiegeView::FAim A;
 		A.Ground = CI.CoreFeet();
 		A.HP = CoreHP(this, City);

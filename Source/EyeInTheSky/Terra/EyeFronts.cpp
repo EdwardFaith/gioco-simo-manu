@@ -6,6 +6,7 @@
 // chi gioca (sono uguali dappertutto: vengono dalla forma della guerra e da chi governa le citta').
 #include "Terra/EyeWar.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -52,7 +53,53 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 	const FLayout* L = EyeConquest::Get(this);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	TSet<int64> Want;
-	if (L && W && Me && !Me->IsDead() && IsRunning(this))
+	// una linea: sette pezzi a mezzaluna che guardano Dir2, con lo stendardo di Side
+	auto Dig = [&](TArray<UEyeBlockMesh*>& Vis, const FVector& Mid, const FVector& Dir2, int32 Side)
+	{
+		const FVector Perp(-Dir2.Y, Dir2.X, 0.f);
+		for (int32 k = -3; k <= 3; ++k)
+		{
+			FVector At = Mid + Perp * (k * 780.f) + Dir2 * (FMath::Abs(k) * 140.f);   // un po' a mezzaluna
+			At.Z = W->GroundZ(At);
+			UEyeBlockMesh* M = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
+			if (!M) { continue; }
+			M->SetWorldLocationAndRotation(At, Dir2.Rotation());
+			PaintTrench(M);
+			M->SetShell(EyeAssets::CloseBody(TEXT("TRN_Sacchi")), false, FLinearColor(0.30f, 0.23f, 0.14f), 0.f);
+			M->Rebuild();
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Vis.Add(M);
+			if (k != 0) { continue; }
+			// l'asta con lo stendardo di chi la tiene
+			UEyeBlockMesh* A = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
+			if (!A) { continue; }
+			A->SetWorldLocationAndRotation(At, Dir2.Rotation());
+			EyeBlocks::FillBox(A, FVector(-120.f, 0.f, 300.f), FVector(20.f, 20.f, 600.f), FLinearColor(0.20f, 0.125f, 0.065f), 0.f, 0);
+			EyeBlocks::FillBox(A, FVector(-120.f, 100.f, 460.f), FVector(20.f, 180.f, 260.f), SideColor(Side), 0.f, 0);
+			A->SetShell(EyeAssets::CloseBody(Side == EyeFaction::Faithful ? TEXT("TRN_Asta_O") : (Side == EyeFaction::Fnord ? TEXT("TRN_Asta_V") : TEXT("TRN_Asta_R"))), false, SideColor(Side) * 0.5f, 0.f);
+			A->Rebuild();
+			A->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Vis.Add(A);
+		}
+	};
+	// (guerra infinita) il corridoio di ogni fazione
+	if (const EyeFrontline::FGraph* G = EyeFrontline::Graph(this); G && W && Me)
+	{
+		const int32 Gov = CityGovernor(this, G->City);
+		for (int32 s = 0; s < 3; ++s) for (int32 k = 0; k < EyeFrontline::NumLines; ++k)
+		{
+			const FVector& At = G->Line[s][k];
+			if (FVector::Dist2D(At, Me->GetActorLocation()) > FrontViewDist || !W->IsGeneratedAt(At)) { continue; }
+			const bool bHeld = k < EyeFrontline::Lines(this, s);
+			const int32 Side = bHeld ? s : Gov;
+			const int64 Key = (1LL << 50) | ((int64)G->City << 16) | (s << 8) | (k << 4) | Side;
+			Want.Add(Key);
+			if (FrontVis.Contains(Key)) { continue; }
+			const FVector Out = (G->Camp[s] - G->Line[s][0]).GetSafeNormal2D();
+			Dig(FrontVis.Add(Key), At, bHeld ? -Out : Out, Side);   // presa: i sacchi si girano verso la citta'
+		}
+	}
+	else if (L && W && Me && !Me->IsDead() && IsRunning(this))
 	{
 		const FVector P = Me->GetActorLocation();
 		const int32 Z = ZoneAt(this, P);
@@ -80,36 +127,12 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 					if (FrontVis.Contains(Key)) { continue; }
 					// le due linee: chi tiene la citta' dietro, l'altro davanti; tre pezzi ognuna, che seguono il terreno
 					TArray<UEyeBlockMesh*>& Vis = FrontVis.Add(Key);
-					const FVector Perp(-Dir.Y, Dir.X, 0.f);
 					for (int32 Line = 0; Line < 2; ++Line)
 					{
 						const int32 Side = Line == 0 ? Gov : G2;
 						const FVector Dir2 = Line == 0 ? Dir : -Dir;   // ognuno guarda verso l'altro
 						const FVector Mid = Here + Dir * (Line == 0 ? -FrontBack : FrontAhead);
-						for (int32 k = -3; k <= 3; ++k)
-						{
-							FVector At = Mid + Perp * (k * 780.f) + Dir2 * (FMath::Abs(k) * 140.f);   // un po' a mezzaluna
-							At.Z = W->GroundZ(At);
-							UEyeBlockMesh* M = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
-							if (!M) { continue; }
-							M->SetWorldLocationAndRotation(At, Dir2.Rotation());
-							PaintTrench(M);
-							M->SetShell(EyeAssets::CloseBody(TEXT("TRN_Sacchi")), false, FLinearColor(0.30f, 0.23f, 0.14f), 0.f);
-							M->Rebuild();
-							M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-							Vis.Add(M);
-							if (k != 0) { continue; }
-							// l'asta con lo stendardo di chi la tiene
-							UEyeBlockMesh* A = EyeBlocks::NewMesh(this, GetRootComponent(), 20.f, true);
-							if (!A) { continue; }
-							A->SetWorldLocationAndRotation(At, Dir2.Rotation());
-							EyeBlocks::FillBox(A, FVector(-120.f, 0.f, 300.f), FVector(20.f, 20.f, 600.f), FLinearColor(0.20f, 0.125f, 0.065f), 0.f, 0);
-							EyeBlocks::FillBox(A, FVector(-120.f, 100.f, 460.f), FVector(20.f, 180.f, 260.f), SideColor(Side), 0.f, 0);
-							A->SetShell(EyeAssets::CloseBody(Side == EyeFaction::Faithful ? TEXT("TRN_Asta_O") : (Side == EyeFaction::Fnord ? TEXT("TRN_Asta_V") : TEXT("TRN_Asta_R"))), false, SideColor(Side) * 0.5f, 0.f);
-							A->Rebuild();
-							A->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-							Vis.Add(A);
-						}
+						Dig(Vis, Mid, Dir2, Side);
 					}
 				}
 			}

@@ -191,6 +191,8 @@ namespace EyeTerra
 		BoneRib, WebDense, MarbleGold, Chitin, FleshRed,
 		// --- (Claude di Manu) lo scafo della navetta posata: solido e si rompe, ma lo disegna il suo modello (EyeShuttleBody) ---
 		HiddenHull,
+		// --- (Claude di Manu) LE COSE SCOLPITE (statue, colonne, archi): pelle liscia, i cubi si vedono solo quando si rompono ---
+		CarvedMarble, CarvedGold, CarvedStone, CarvedIron, CarvedBone,
 		NumBlocks
 	};
 
@@ -209,6 +211,20 @@ namespace EyeTerra
 	EYEINTHESKY_API FLinearColor BlockColor(uint8 TypeWithFlags);
 	/** Il disegno della faccia (per il materiale dei blocchi: mattoni, assi, lamiera...). */
 	EYEINTHESKY_API uint8 BlockPattern(uint8 Type);
+	inline bool IsCarved(uint8 T) { T &= 0x7F; return T >= CarvedMarble && T <= CarvedBone; }
+	/** Lo stesso materiale, ma scolpito. Le luci e il vetro restano come sono. */
+	inline uint8 Carved(uint8 T)
+	{
+		switch (T)
+		{
+		case Marble: case MarbleOld: case TileWhite: return CarvedMarble;
+		case Gold: case HaloGold: case MarbleGold: return CarvedGold;
+		case Concrete: case ConcreteDark: case Tile: return CarvedStone;
+		case Steel: case RustMetal: case ScrapWall: case Pipe: return CarvedIron;
+		case BoneWall: case BoneRib: return CarvedBone;
+		default: return T;
+		}
+	}
 	inline bool IsCrate(uint8 T) { T &= 0x7F; return T == Crate || T == CrateMil || T == Reliquary; }
 
 	enum class EBiome : uint8 { City, EyeForest, Fungal, Crater, Ashlands, Mountains, Shore, FleshSwamp, GlassDesert, Winter, Sea, Industrial, Num };

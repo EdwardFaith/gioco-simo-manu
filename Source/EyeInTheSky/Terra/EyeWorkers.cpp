@@ -60,7 +60,7 @@ namespace
 			{
 			case AEyeWar::JobRuin: R.What = TEXT("CASERMA RASA AL SUOLO"); if (bWork) { R.Done = F->Build; } break;
 			case AEyeWar::JobShield: R.What = TEXT("SCUDO GIU'"); if (bWork) { R.Done = FMath::Max(ShieldHP(War, p), ShieldRepair(War, p)); } break;
-			case AEyeWar::JobHeart: R.What = TEXT("CUORE DELLA CASERMA ROTTO"); if (bWork) { R.Done = FMath::Max(HeartHP(War, p), HeartRepair(War, p)); } break;
+			case AEyeWar::JobHeart: R.What = TEXT("GENERATORE DELLA CASERMA ROTTO"); if (bWork) { R.Done = FMath::Max(HeartHP(War, p), HeartRepair(War, p)); } break;
 			case AEyeWar::JobWalls: R.What = FString::Printf(TEXT("MURI ROTTI, NE RESTA IL %d%%"), BarracksHP(War, p)); if (bWork) { R.Done = F->Build; } break;
 			default: R.What = TEXT("CONTRAEREA ROTTA"); if (bWork) { R.Done = FlakHP(War, p); } break;
 			}

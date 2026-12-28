@@ -149,13 +149,25 @@ def marmo(n=4):
     c = (1.05 + 0.06 * (i - 0.5) - 0.12 * neb) [:, :, None] * rgb(1, 1, 1); c = mix(c, rgb(0.52, 0.54, 0.60), (0.55 * ven + 0.30 * ven2)[:, :, None]); c = mix(rgb(0.55, 0.53, 0.50), c, m[:, :, None])
     h = mix(0.40, 0.66 + 0.02 * (j - 0.5), m) - 0.012 * ven2; gr = graffi(60, 20, 160, 1)
     return c, np.clip(mix(0.8, 0.20 + 0.05 * (j - 0.5) + 0.08 * ss(0, 2, banda(2, 12)), m) + 0.10 * gr, 0, 1), h, 0 * h, 3.0
+def storci(a, dx, dy):
+    """la stessa immagine letta un po' piu' in la' (dx, dy in pixel): i bordi dritti diventano veri"""
+    iy = (Y * N + dy); ix = (X * N + dx); y0 = np.floor(iy).astype(int); x0 = np.floor(ix).astype(int); fy_ = iy - y0; fx_ = ix - x0
+    g = lambda q, w: a[q % N, w % N]
+    return (g(y0, x0) * (1 - fx_) + g(y0, x0 + 1) * fx_) * (1 - fy_) + (g(y0 + 1, x0) * (1 - fx_) + g(y0 + 1, x0 + 1) * fx_) * fy_
+def cresta(lo, hi, esp=1.0, ax=1.0, ay=1.0): return 1 - np.clip(np.abs(banda(lo, hi, esp, ax, ay)) / 1.8, 0, 1)
 def roccia():
-    d1, b1, i1 = voro(5, 1.3, 5); d2, b2, i2 = voro(14, 1.2, 6); r = 1 - np.abs(banda(2, 90, 1.25)) * 0.8; st = np.sin((Y * 9 + 0.35 * banda(2, 12, 1.2)) * 2 * np.pi); fi = banda(50, 420, 0.45)
-    cre = np.exp(-(b1 / 0.045) ** 2); cr2 = np.exp(-(b2 / 0.05) ** 2) * 0.6
-    h = 0.50 + 0.22 * (i1 - 0.5) + 0.11 * (i2 - 0.5) + 0.13 * r + 0.035 * st + 0.035 * fi - 0.30 * cre - 0.14 * cr2
-    c = (0.62 + 0.24 * (i1 - 0.5) + 0.12 * (i2 - 0.5) + 0.14 * r + 0.05 * fi + 0.04 * st) * (1 - 0.55 * cre) * (1 - 0.35 * cr2); li = ss(1.0, 2.0, banda(4, 60, 1.0))[:, :, None] * 0.35
-    c = mix(grig(c) * (rgb(1, 1, 1) + (0.05 * banda(2, 10))[:, :, None] * rgb(1, 0.2, -0.8)), rgb(0.72, 0.86, 0.5) * 0.8, li)
-    return c, 0.86 + 0.05 * fi, h, 0 * h, 9.0
+    """pietra spaccata: facce inclinate a gradoni, vene, fratture storte di tutte le misure, grana. (prima erano poligoni dritti: sembrava un pavimento)"""
+    wx = 46 * banda(2, 9, 1.4) + 11 * banda(9, 50, 1.1); wy = 46 * banda(2, 9, 1.4) + 11 * banda(9, 50, 1.1)
+    d1, b1, i1 = voro(6, 1.5, 5); r = np.random.default_rng(9); pend = r.random((64, 2)) - 0.5; q = np.clip((i1 * 63).astype(int), 0, 63)
+    facce = storci(0.5 * (i1 - 0.5) + 1.2 * d1 * pend[q, 0] , wx, wy); bordo = storci(b1, wx, wy)
+    d2, b2, i2 = voro(17, 1.3, 6); f2 = storci(i2 - 0.5 + d2 * 0.5, wx * 0.6, wy * 0.6); bordo2 = storci(b2, wx * 0.6, wy * 0.6)
+    strati = storci(np.modf(Y * 7 + 10)[0], 0 * wx, wy * 1.8); fi = banda(60, 450, 0.45); me = banda(4, 60, 1.05); ri = cresta(3, 70, 1.15)
+    frat = np.exp(-(bordo / 0.05) ** 2) * ss(-0.5, 0.9, banda(2, 8, 1.0)); vena = np.exp(-(np.abs(storci(banda(2, 26, 1.3), wx, wy)) / 0.03) ** 2) * ss(0.2, 1.3, banda(2, 6))
+    h = 0.50 + 0.24 * facce + 0.10 * f2 + 0.09 * (strati - 0.5) + 0.05 * me + 0.10 * (ri - 0.6) + 0.030 * fi - 0.22 * frat - 0.03 * np.exp(-(bordo2 / 0.04) ** 2)
+    c = 0.70 + 0.20 * facce + 0.09 * f2 + 0.07 * (strati - 0.5) + 0.06 * me + 0.10 * (ri - 0.6) + 0.055 * fi
+    c = c * (1 - 0.45 * frat) + 0.22 * vena; li = ss(1.2, 2.2, banda(4, 60, 1.0))[:, :, None] * 0.30
+    c = mix(grig(np.clip(c, 0.08, 2)) * (rgb(1, 1, 1) + (0.035 * banda(2, 8, 1.2))[:, :, None] * rgb(1, 0.3, -0.8)), rgb(0.72, 0.84, 0.55) * 0.8, li)
+    return c, 0.88 + 0.04 * fi - 0.1 * vena, h, 0 * h, 9.0
 def fili(quanti, lmin, lmax, larg):
     """erba e foglie strette: ogni filo ha la sua altezza e la sua tinta; quello sopra copre"""
     h = np.zeros((N, N)); t = np.zeros((N, N)); 
@@ -267,7 +279,30 @@ def scafo():
     return mix(grig(c), rgb(1.25, 1.25, 1.3), (nudo * 0.36)[:, :, None]), np.clip(0.40 + 0.04 * amm + 0.02 * fi - 0.05 * nudo + 0.24 * col, 0.15, 1), h, np.clip(0.30 + 0.6 * nudo, 0, 1) * m, 4.0
 
 
-TUTTE = [intonaco, mattoni, assi, lamiera, marmo, roccia, erba, sabbia, cemento, vetro, cassa, pericolo, carne, ruggine, neve, asfalto, foglie, circuiti, tessuto, parati, terra, scafo]
+def corteccia():
+    """la scorza: creste lunghe e storte che si aprono e si richiudono, spaccature profonde, lichene"""
+    a = banda(6, 60, 0.8, 1.0, 5.0)
+    cr = 1 - np.abs(np.clip(a, -2.2, 2.2)) / 2.2; cr = ss(0.25, 0.95, cr); fi = banda(60, 450, 0.4); pi = ss(0.4, 1.6, banda(10, 90, 0.9)); la = banda(2, 9, 1.2)
+    h = 0.80 - 0.52 * cr ** 2 + 0.05 * fi + 0.07 * pi
+    c = (0.98 - 0.62 * cr ** 1.5) * (1 + 0.09 * fi + 0.10 * la) + 0.10 * pi
+    li = (ss(1.1, 2.1, banda(3, 40, 1.0)) * (1 - cr))[:, :, None] * 0.45
+    c = mix(grig(c) * (rgb(1, 1, 1) + (0.03 * la)[:, :, None] * rgb(1, 0.3, -0.7)), rgb(0.80, 0.95, 0.66), li)
+    return c, 0.88 + 0.05 * fi, h, 0 * h, 9.0
+def scolpito():
+    """pietra scolpita senza fughe: vene, colature, sporco nelle conche, qualche scheggiatura"""
+    a = banda(2, 40, 1.35); b = banda(3, 60, 1.25); fi = banda(60, 450, 0.4); la = banda(2, 9, 1.2); me = banda(8, 60, 0.9)
+    ven = np.exp(-(np.abs(a) / 0.05) ** 2) * ss(-0.3, 1.0, la); ven2 = np.exp(-(np.abs(b) / 0.02) ** 2) * 0.6
+    sch = ss(1.7, 2.3, banda(18, 90, 0.7)); col = ss(0.9, 2.2, banda(2, 14, 1.2)) * 0.6
+    c = (1.0 + 0.05 * la + 0.05 * me + 0.03 * fi) * (1 - 0.30 * ven) * (1 - 0.22 * ven2) * (1 - 0.18 * sch) * (1 - 0.32 * col)
+    h = 0.62 + 0.035 * me + 0.012 * fi - 0.10 * sch - 0.02 * ven2
+    return grig(c) * (rgb(1, 1, 1) + (0.10 * col + 0.02 * la)[:, :, None] * rgb(0.6, 0.15, -0.5)), np.clip(0.50 + 0.10 * me + 0.22 * col + 0.2 * sch, 0.2, 1), h, 0 * h, 3.6
+def battuto():
+    """metallo battuto a martello: conche larghe, graffi, patina scura dove l'acqua si ferma"""
+    d1, b1, i1 = voro(13, 1.0, 12); con = ss(0.0, 0.55, d1); fi = banda(120, 450, 0.3); pa = ss(0.3, 1.8, banda(3, 40, 1.15)); gr = graffi(70, 20, 160, 1); col = 0.0 * pa
+    h = 0.45 + 0.22 * con + 0.05 * (i1 - 0.5) + 0.01 * fi - 0.02 * gr; sp = np.clip(0.75 * pa * (1 - con * 0.6) + 0.55 * col, 0, 1)
+    c = (0.92 + 0.10 * con + 0.06 * (i1 - 0.5) + 0.02 * fi + 0.10 * gr) * (1 - 0.55 * sp)
+    return grig(c) * (rgb(1, 1, 1) + (0.10 * sp)[:, :, None] * rgb(0.2, 0.0, -0.6)), np.clip(0.30 + 0.05 * fi + 0.10 * gr + 0.40 * sp, 0.12, 1), h, np.clip(0.95 - 0.55 * sp, 0, 1), 3.2
+TUTTE = [intonaco, mattoni, assi, lamiera, marmo, roccia, erba, sabbia, cemento, vetro, cassa, pericolo, carne, ruggine, neve, asfalto, foglie, circuiti, tessuto, parati, terra, scafo, corteccia, scolpito, battuto]
 if __name__ == "__main__":
     fuori = sys.argv[1]; os.makedirs(fuori, exist_ok=True)
     for k in ([int(a) for a in sys.argv[2:]] or range(len(TUTTE))):

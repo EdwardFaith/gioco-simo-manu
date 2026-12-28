@@ -134,7 +134,7 @@ int32 EyeConquest::CoreRepair(const UObject* Ctx, int32 City)
 bool EyeConquest::CityShield(const UObject* Ctx, int32 City)
 {
 	const FEyeNetConquest* S = CoreState(Ctx);
-	return S && S->Cores.IsValidIndex(City) && S->Cores[City] > 0 && S->Cores[City] <= 100 && !EyeFrontline::On(Ctx) && !IsCut(Ctx, City);
+	return S && S->Cores.IsValidIndex(City) && S->Cores[City] > 0 && S->Cores[City] <= 100 && EyeFrontline::Fights(Ctx, City) && !IsCut(Ctx, City);
 }
 
 FVector EyeConquest::FCityInfo::CoreFeet() const
@@ -190,9 +190,19 @@ namespace EyeCityShield
 		return nullptr;
 	}
 
+	void Paint(UEyeBlockMesh* M, int32 Owner, bool bBroken)
+	{
+		const int32 St = Owner == 1 || Owner == 2 ? Owner : 0;
+		PaintCore(M, St, bBroken);
+		const FLinearColor In[3] = { FLinearColor(0.5f, 0.05f, 0.02f), FLinearColor(0.8f, 0.55f, 0.15f), FLinearColor(0.12f, 0.45f, 0.06f) };
+		if (!bBroken) { M->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("NUC_%c"), TEXT("ROV")[St])), false, In[St], 1.2f); }
+	}
+
 	bool Wall(const UObject* Ctx, const FVector& From, FVector& To, float Radius, int32 Side, bool bFlat, FVector* N)
 	{
 		if (Side < 0) { return false; }
+		// gli scudi delle caserme: solo per i mezzi, i soldati a piedi ci passano
+		if (Radius > 200.f && AEyeWar::ShieldWall(Ctx, From, To, Radius, Side, bFlat, N)) { return true; }
 		for (const FDome& D : Domes(Ctx))
 		{
 			if (D.Owner == Side || Depth(D, To, Radius) >= 1.0 || Depth(D, From, Radius) < 0.96) { continue; }   // (chi e' gia' dentro ci resta, e puo' uscire)
@@ -312,7 +322,7 @@ namespace EyeCityShield
 void AEyeWar::DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 BySide)
 {
 	const FLayout* L = EyeConquest::Get(this);
-	if (!L || !L->Cities.IsValidIndex(City) || !S.Cores.IsValidIndex(City) || Damage <= 0.f || EyeFrontline::On(this)) { return; }
+	if (!L || !L->Cities.IsValidIndex(City) || !S.Cores.IsValidIndex(City) || Damage <= 0.f || !EyeFrontline::Fights(this, City)) { return; }
 	const int32 Own = CityGovernor(this, City);
 	uint8& G = S.Cores[City];
 	if (G == 0 || BySide == Own) { return; }
@@ -337,7 +347,7 @@ void AEyeWar::CoreTick(FEyeNetConquest& S, int32 City, float Dt)
 {
 	const FLayout* L = EyeConquest::Get(this);
 	AEyeHorde* H = AEyeHorde::Get(this);
-	if (!L || !H || !S.Cores.IsValidIndex(City) || EyeFrontline::On(this)) { return; }
+	if (!L || !H || !S.Cores.IsValidIndex(City) || !EyeFrontline::Fights(this, City)) { return; }
 	const FCityInfo& CI = L->Cities[City];
 	const FVector At = CI.CoreFeet();
 	const int32 Own = CityGovernor(this, City);
@@ -413,11 +423,11 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		CoreScanT = 0.5f;
 		CoreDome = -1;
 		float Best = DomeSeeDist;
-		const bool bFront = EyeFrontline::On(this);
 		for (int32 c = 0; c < L->Cities.Num(); ++c)
 		{
 			const FCityInfo& CI = L->Cities[c];
 			const float D = FVector::Dist2D(CI.Center(), View) - CI.Radius();
+			const bool bFront = !EyeFrontline::Fights(this, c);
 			if (!bFront && D < Best) { Best = D; CoreDome = c; }
 			const bool bNear = !bFront && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist;
 			if (bNear || c == CoreDome) { CoreVis.FindOrAdd(c); }
@@ -425,7 +435,7 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		for (auto It = CoreVis.CreateIterator(); It; ++It)
 		{
 			const FCityInfo& CI = L->Cities[It.Key()];
-			const bool bNear = !bFront && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist * 1.1f;
+			const bool bNear = EyeFrontline::Fights(this, It.Key()) && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist * 1.1f;
 			FCoreVis& V = It.Value();
 			if (!bNear && V.M) { V.M->DestroyComponent(); V.M = nullptr; V.Mode = -1; }
 			if (It.Key() != CoreDome && V.Dome) { V.Dome->DestroyComponent(); V.Dome = nullptr; }
@@ -447,10 +457,7 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 			if (V.M) { V.M->DestroyComponent(); }
 			V.M = EyeBlocks::NewMesh(this, GetRootComponent(), 25.f, true);
 			V.M->SetWorldLocationAndRotation(Feet, (Feet - CI.Center()).GetSafeNormal2D().Rotation());   // l'occhio guarda fuori, da dove arriva chi attacca
-			const int32 St = Own == 1 || Own == 2 ? Own : 0;
-			PaintCore(V.M, St, Mode == 1);
-			const FLinearColor In[3] = { FLinearColor(0.5f, 0.05f, 0.02f), FLinearColor(0.8f, 0.55f, 0.15f), FLinearColor(0.12f, 0.45f, 0.06f) };
-			if (Mode == 0) { V.M->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("NUC_%c"), TEXT("ROV")[St])), false, In[St], 1.2f); }
+			EyeCityShield::Paint(V.M, Own, Mode == 1);
 			V.M->Rebuild();
 			V.Mode = Mode;
 			V.Style = Own;

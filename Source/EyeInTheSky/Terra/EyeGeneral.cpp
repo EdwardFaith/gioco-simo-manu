@@ -394,7 +394,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	{
 		// (Claude di Manu) lo scudo della citta': niente bombe, cannoniere e carri finche' il nucleo regge (i soldati in capsula si')
 		const FVector Where = Order != EyeGeneral::Tanks || FVector::Dist2D(At, From) < 60000.f ? At : From;
-		if (EyeCityShield::Over(this, Where, F)) { Me->ShowMessage(TEXT("LO SCUDO DELLA CITTA' FERMA BOMBE E MEZZI: ROMPETE IL NUCLEO SUL BORDO"), 3.5f, true); return false; }
+		if (EyeCityShield::Over(this, Where, F)) { Me->ShowMessage(TEXT("LO SCUDO DELLA CITTA' FERMA BOMBE E MEZZI: ROMPETE IL NUCLEO"), 3.5f, true); return false; }
 	}
 	if (Order == EyeGeneral::Barrage)
 	{

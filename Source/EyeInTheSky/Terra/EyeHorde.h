@@ -115,6 +115,8 @@ public:
 	 */
 	void SendWorkers(int32 City, int32 Side, int32 Point, int32 Count, const FVector& From, bool bDrop, bool bEscort = false);   // bEscort: con loro scende una squadra che tiene il rettangolo
 	/** (Manu) Entro R da P: quanti combattenti (i carri 3) e quanti operai per parte. */
+	/** (Claude di Manu) una squadra che tiene un posto (una trincea); con GoTo ci va da At. */
+	bool PostSquad(int32 City, int32 Side, int32 Count, const FVector& At, const FVector& Toward, const FVector* GoTo = nullptr);
 	void FightersAndWorkersAt(const FVector& P, float R, int32 OutFighters[4], int32 OutWorkers[4]) const;
 	/** (Claude di Manu) Quanti combattenti per parte dentro il rettangolo di una caserma (a qualsiasi piano). */
 	void CountInRect(const FVector& Feet, float Half, int32 Out[4]) const;
@@ -155,6 +157,8 @@ public:
 	/** (Claude di Simo) Le prove in rete: quanti soldati vivi entro R da P (e quanti per fazione). */
 	/** Per le prove: scrive nel log le squadre di una parte e quanto sono lontane da At. */
 	void DumpSquads(int32 Side, const FVector& At) const;
+	/** Quanti soldati di Side sono dentro la cupola della citta' (anche a scudo spento). */
+	int32 CountInside(int32 City, int32 Side, bool bTanks = false) const;
 	int32 CountNear(const FVector& P, float R, int32 OutSides[4]) const
 	{
 		int32 N = 0;
@@ -257,6 +261,7 @@ private:
 		float Wait = 0.f;                   // la sosta alla tappa
 		uint8 Role = 0;                     // ERole: cosa fa nell'assalto
 		uint8 Order = 0;                    // la prima, la seconda... con lo stesso ruolo
+		bool bRaid = false;                 // (Claude di Manu) gli incursori: vanno a rompere il nucleo della citta'
 	};
 	enum EDuty : uint8 { DutyNone = 0, DutyGuard /* tiene un punto, faccia fuori */, DutyPatrol /* gira fra i punti, corre dove attaccano */, DutySupply /* porta casse e operai da una caserma all'altra */ };
 	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat, Build /* (Manu) operai al cantiere */ };
@@ -304,8 +309,12 @@ private:
 	void MoveUnit(FUnit& U, float Dt, bool bAuthority);
 	void Fire(int32 I);
 	/** (Claude di Manu) Il nucleo che la squadra di U e' venuta a rompere: true se ce l'ha a tiro (OutAt: dove mirare). */
+	/** La guardia del nucleo: una squadra di chi governa sta li' davanti. */
+	void GuardCore(int32 City);
 	bool CoreInFront(const FUnit& U, FVector& OutAt) const;
 	/** Un colpo a vista sul nucleo (il danno lo conta AEyeWar::CoreTick, uomo per uomo). */
+	/** Il generatore della caserma che sta assaltando, se e' nella sala e lo scudo e' su. */
+	int32 HeartInFront(const FUnit& U, FVector& OutAt) const;
 	void ShootCore(FUnit& U, const FVector& At);
 	void Promote(float Dt);
 	void SendNet(float Dt);

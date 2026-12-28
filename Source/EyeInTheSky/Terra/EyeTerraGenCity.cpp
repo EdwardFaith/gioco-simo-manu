@@ -258,9 +258,8 @@ namespace EyeTerra
 						{
 							T = Frame;
 							bBone = true;
-							if (bAlive && N3(X / 5.f + 2.f, Y / 5.f, Z / 13.f) > 0.3f) { T = Vein; }   // (Claude di Simo) la capitale rossa: carne con le vene
-							// muffa, fumo: grandi macchie scure
-							if (!bAlive && Frame != Steel && N3(X / 13.f + 5.f, Y / 13.f, Z / 17.f) > 0.28f) { T = ConcreteDark; }
+							if (bAlive && Along % 8 == 4) { T = Vein; }   // (Claude di Simo) la capitale rossa: carne con le vene. (Claude di Manu) che salgono dritte lungo il palazzo: a macchie erano scalini
+							// (Claude di Manu) la muffa e il fumo li disegna il materiale (i segni del tempo): a blocchi facevano una scacchiera
 						}
 					}
 					else if (bInset && bWall) { T = (K == 1 && Zr > 7 && (Along % 2)) ? Rail : 0; }               // la ringhiera
@@ -543,7 +542,7 @@ namespace EyeTerra
 				const float Px = FMath::Max(0.f, FMath::Abs(P.Center.X - (Cx + 7.f)) - 25.f), Py = FMath::Max(0.f, FMath::Abs(P.Center.Y - (Cy + 7.f)) - 25.f);
 				if (FMath::Sqrt(Px * Px + Py * Py) < P.Radius + (P.Type == EPlace::Bunker ? 40.f : 14.f)) { return; }
 			}
-			if (MegaNear(Cx, Cy, 58.f) || CoreNear(Cx, Cy, 80.f)) { return; }   // (Claude di Manu) attorno a una rovina immensa: vuoto
+			if (MegaNear(Cx, Cy, 58.f)) { return; }   // (Claude di Manu) attorno a una rovina immensa: vuoto
 			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); if (FMath::Abs(Sh.X - Cx) < 70 && FMath::Abs(Sh.Y - Cy) < 70) { return; } }
 			L.bStreets = true;
 			if (Hash01(H * 13u + 1u) < 0.13f)
