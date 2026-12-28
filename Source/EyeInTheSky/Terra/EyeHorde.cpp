@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeSpiderGait.h"
 #include "Terra/EyeAlive.h"
 #include "Terra/EyeMates.h"
@@ -1722,6 +1723,17 @@ void AEyeHorde::Blast(const UObject* Ctx, const FVector& Center, float Radius, f
 	(void)By;
 }
 
+void AEyeHorde::FieldTouch(const FVector& At, float R, int32 OnlySide, int32 Spare, float Heal, float Daze, bool bOnlyTanks)
+{
+	for (FUnit& U : Units)
+	{
+		if (!U.bUsed || !U.bAlive || U.Real.IsValid() || U.RealTank.IsValid() || (OnlySide >= 0 && U.Side != OnlySide) || (int32)U.Side == Spare || (bOnlyTanks && U.Kind != EyeHordeKind::Tank)) { continue; }
+		if (FVector::DistSquared(U.Pos, At) > FMath::Square(R)) { continue; }
+		if (Heal > 0.f) { U.HP = FMath::Min(U.MaxHP, U.HP + Heal); }
+		if (Daze > 0.f) { U.FireCD = FMath::Max(U.FireCD, Daze); U.Crouch = 1.f; U.Vel = FVector::ZeroVector; U.Target = -1; U.TargetActor.Reset(); }
+	}
+}
+
 void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius)
 {
 	const EyeImpact::FNow Got = EyeImpact::Read(Damage, bBlast);
@@ -1729,6 +1741,7 @@ void AEyeHorde::ServerHit(int32 Id, float Damage, const FVector& Point, bool bBl
 	if (bBlast)
 	{
 		if (AEyeWar* W = AEyeWar::Get(this)) { W->ServerBarracksBlast(Point, Radius, Damage); }   // (Manu) le caserme
+		AEyeFieldProps::ServerBlast(this, Point, Radius, Damage);   // (Claude di Simo) gli oggetti da campo
 		const float Reach = Radius * 2.4f;
 		const int32 CR = FMath::CeilToInt(Reach / GridCell);
 		const FIntPoint C(FMath::FloorToInt(Point.X / GridCell), FMath::FloorToInt(Point.Y / GridCell));

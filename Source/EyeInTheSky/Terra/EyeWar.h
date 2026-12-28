@@ -241,6 +241,8 @@ public:
 	static constexpr int32 TrenchBit = 1 << 23;
 	/** (Claude di Simo) E quelli all'asta di una bandiera (Terra/EyeLiveFront.cpp). */
 	static constexpr int32 FlagBit = 1 << 24;
+	/** (Claude di Simo) E quelli agli oggetti da campo di battaglia (Terra/EyeFieldProps.h). */
+	static constexpr int32 FieldBit = 1 << 25;
 	int32 DebugFlag(int32 Point) const { const FBarracksVis* V = BarracksVis.Find(Point); return V && V->Pole ? V->FlagSide : -1; }
 	void DebugSetOwner(int32 Point, int32 Side);
 	void BlastTrench(const FVector& Center, float Radius);

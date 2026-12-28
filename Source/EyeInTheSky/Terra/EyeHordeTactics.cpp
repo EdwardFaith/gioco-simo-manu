@@ -10,6 +10,7 @@
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWar.h"
@@ -423,7 +424,7 @@ bool AEyeHorde::Walled(const FVector& P, float FeetZ) const
 
 void AEyeHorde::StepUnit(FUnit& U, float Dt)
 {
-	FVector Next = U.Pos + U.Vel * Dt;
+	FVector Next = U.Pos + U.Vel * Dt * AEyeFieldProps::DragAt(this, U.Pos, U.Side);   // (Claude di Simo) i fili di seta
 	const FLayout* L = EyeConquest::Get(this);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!L || !W || !L->Points.IsValidIndex(U.Base) || U.Kind == EyeHordeKind::Tank) { U.Pos = Next; return; }

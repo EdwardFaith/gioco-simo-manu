@@ -867,6 +867,13 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		Scythe[s]->SetRelativeRotation(FRotator(Up + (In.Seat ? -20.f : (In.bPilot ? 32.f : 0.f)), Side * (27.f - Arc.Hit * 30.f + Arc.Wind * 14.f - MH * 30.f + MW * 12.f), 0.f));
 		if (bLive) { Scythe[s]->AddLocalRotation(FRotator(Living.Arm[s], 0.f, 0.f)); }
 		if (Cp.K > 0.f) { Scythe[s]->SetRelativeRotation(FQuat::Slerp(Scythe[s]->GetRelativeRotation().Quaternion(), FRotator((Cp.Up[s] - 90.f) * 0.6f, Side * (27.f + Cp.Out[s] * 0.6f), 0.f).Quaternion(), Cp.K)); }
+		if (Style.V[FEyeStyle::Head] && Pieces.Num() > 0)
+		{
+			// una testa scelta nell'editor e' piu' larga di quella della classe: la falce alzata le passa di fianco (la posa e' misurata in Tools/pezzi_misura.py)
+			FRotator Fr = Scythe[s]->GetRelativeRotation();
+			const float Wide = FMath::Lerp(8.f, 28.f, FMath::Clamp(Fr.Pitch / 20.f, 0.f, 1.f));
+			if (Fr.Pitch > 0.f && Side * Fr.Yaw < Wide) { Fr.Yaw = Side * Wide; Scythe[s]->SetRelativeRotation(Fr); }
+		}
 		if (ScytheLow[s]) { ScytheLow[s]->SetRelativeRotation(FRotator((s == 1 ? 14.f : -22.f) - Arc.Wind * 26.f + Arc.Hit * 30.f - MW * 26.f + MH * 34.f + Kick * 8.f + FMath::Sin(Breath * 0.8f + s * 2.f) * 3.f, 0.f, 0.f)); }
 	}
 	// il Fedele: gli anelli girano, il nucleo ondeggia, le ali battono piano, le quattro mani d'oro stanno a raggiera
@@ -1125,6 +1132,11 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		if (!Core) { Root->AddLocalRotation(FRotator(Living.Body.Pitch * 0.55f, Living.Body.Yaw * 0.6f, Living.Body.Roll * 0.55f)); Root->AddRelativeLocation(Living.Shift * 0.6f); }
 	}
 	TickKind(Dt, In);
+	for (const FPiece& Pz : Pieces)   // coi tuoi occhi spalle e schiena non coprono la vista; l'arto perso porta via il suo pezzo
+	{
+		const bool bShow = !bOwn && !(In.Lost & Pz.Limb);
+		if (Pz.C && Pz.C->IsVisible() != bShow) { Pz.C->SetVisibility(bShow); }
+	}
 	TickSoul(bOwn);
 	PoseSkin(bOwn, In.Lost, Dt);
 }
@@ -1325,10 +1337,10 @@ void FEyeAvatar::ShowBare(uint8 Bare, uint8 Lost)
 	{
 		if (!Sh.C) { continue; }
 		const bool bOff = (Bare & Sh.Bits) != 0;
-		if ((New & Sh.Bits) && Burst < 3) { BreakFX(Sh); ++Burst; }
+		if ((New & Sh.Bits) && !Sh.bUnder && Burst < 3) { BreakFX(Sh); ++Burst; }
 		// (hidden, non visibility: la visibilita' la muovono gia' arti persi, corpo unico e veicoli)
 		if (Sh.Broken) { UStaticMesh* Want = bOff ? Sh.Broken : Sh.Full; if (Sh.C->GetStaticMesh() != Want) { Sh.C->SetStaticMesh(Want); } }
-		else { Sh.C->SetHiddenInGame(bOff); }
+		else { Sh.C->SetHiddenInGame(bOff != Sh.bUnder); }
 	}
 	if (New && Owner) { if (UEyeSfx* S = UEyeSfx::Get(Owner)) { S->Play(Faction == 1 ? TEXT("glass_hit") : TEXT("metal_break"), Root->GetComponentLocation() + FVector(0.f, 0.f, 110.f), 1.f, FMath::FRandRange(0.8f, 1.05f), 5000.f); } }
 	ShownBare = Bare; bBareKnown = true;

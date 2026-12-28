@@ -1,4 +1,5 @@
 #include "Terra/EyeWar.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePrizes.h"
 #include "Terra/EyePlanetRules.h"
@@ -139,6 +140,7 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bSbarcoDuo && Me) { MoonRaidDuoTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
 	UpdateFurnish(Dt, Me);
+	AEyeFieldProps::Ensure(this);   // (Claude di Simo) gli oggetti da campo attorno ai punti
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
 	UpdateSiegeLights(Me);  // (Claude di Manu) l'assalto: la luce sui bersagli
 	static const bool bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("EyeCasermaTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCantiereTest"));

@@ -139,6 +139,8 @@ public:
 	/** (Claude di Simo) le pozze d'acido non bruciano questa parte (-1: tutti). */
 	static inline int32 SpareSide = -1;
 	/** Sul server: applica (anche quelli arrivati dalla rete). */
+	/** (Claude di Simo) Gli oggetti da campo: cura (Heal) o stordisce (Daze secondi) i soldati attorno. OnlySide / Spare: -1 = tutti / nessuno. */
+	void FieldTouch(const FVector& At, float R, int32 OnlySide, int32 Spare, float Heal, float Daze, bool bOnlyTanks);
 	void NetHit(int32 Id, float Damage, const FVector& Point) { ServerHit(Id, Damage * HitMul(Id), Point, false, 0.f); }
 	void ServerHit(int32 Id, float Damage, const FVector& Point, bool bBlast, float Radius);
 

@@ -1,4 +1,5 @@
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeFrontline.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -317,7 +318,7 @@ namespace EyeConquest
 		if (!L || !L->Cities.IsValidIndex(City)) { return 0; }
 		const FCityInfo& CI = L->Cities[City];
 		int32 N = 0;
-		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { N += (PointOwner(Ctx, p) != Side && FlakHP(Ctx, p) > 0) ? 1 : 0; }
+		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { N += (PointOwner(Ctx, p) != Side && FlakHP(Ctx, p) > 0 && !AEyeFieldProps::PowerCut(Ctx, L->Points[p].BarracksFeet(), PointOwner(Ctx, p))) ? 1 : 0; }
 		return N;
 	}
 

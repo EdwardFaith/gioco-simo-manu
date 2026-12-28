@@ -12,6 +12,9 @@
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeSurvivor.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -26,7 +29,7 @@
 namespace
 {
 	const FLinearColor LBone(0.88f, 0.87f, 0.83f), LSoft(0.62f, 0.62f, 0.6f);
-	const FEyeStyle::EPart Shelves[6] = { FEyeStyle::Build, FEyeStyle::Pattern, FEyeStyle::Finish, FEyeStyle::ColorA, FEyeStyle::ColorB, FEyeStyle::Glow };
+	const FEyeStyle::EPart Shelves[9] = { FEyeStyle::Head, FEyeStyle::Pauldron, FEyeStyle::Back, FEyeStyle::Build, FEyeStyle::Pattern, FEyeStyle::Finish, FEyeStyle::ColorA, FEyeStyle::ColorB, FEyeStyle::Glow };
 
 	/** La figura di una scelta: corpo, disegno, finitura o colore. */
 	class SEyeLookCard : public SLeafWidget
@@ -37,10 +40,11 @@ namespace
 			SLATE_ARGUMENT(int32, Choice)
 			SLATE_ARGUMENT(float, Size)
 			SLATE_ATTRIBUTE(FLinearColor, Tint)
+			SLATE_ATTRIBUTE(int32, Side)
 			SLATE_ATTRIBUTE(bool, On)
 			SLATE_ATTRIBUTE(bool, Over)
 		SLATE_END_ARGS()
-		void Construct(const FArguments& A) { Part = A._Part; Choice = A._Choice; Side = A._Size; Tint = A._Tint; On = A._On; Over = A._Over; SetVisibility(EVisibility::HitTestInvisible); }
+		void Construct(const FArguments& A) { Part = A._Part; Choice = A._Choice; Side = A._Size; Fac = A._Side; Tint = A._Tint; On = A._On; Over = A._Over; SetVisibility(EVisibility::HitTestInvisible); }
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(Side, Side); }
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
 		{
@@ -55,6 +59,25 @@ namespace
 			K.Box(0.f, 0.f, W, B, Edge); K.Box(0.f, H - B, W, B, Edge); K.Box(0.f, 0.f, B, H, Edge); K.Box(W - B, 0.f, B, H, Edge);
 			switch (Part)
 			{
+			case FEyeStyle::Head: case FEyeStyle::Pauldron: case FEyeStyle::Back:
+			{
+				if (Choice == 0) { K.I.Ring(C, R, R, LSoft, 2.f, 24); K.I.Line(C + FVector2D(-R, R) * 0.7f, C + FVector2D(R, -R) * 0.7f, LSoft, 2.f); break; }
+				// la foto del pezzo vero: un foglio per fazione, dieci colonne, tre righe (Tools/pezzi_blender.py: icone)
+				const int32 F = FMath::Clamp(Fac.Get(0), 0, 2);
+				static TStrongObjectPtr<UTexture2D> Sheet[3];
+				static FSlateBrush Br[3];
+				if (!Sheet[F].IsValid())
+				{
+					Sheet[F] = TStrongObjectPtr<UTexture2D>(LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Modelli/T_Pezzi_%c.T_Pezzi_%c"), TEXT("ROV")[F], TEXT("ROV")[F])));
+					Br[F].SetResourceObject(Sheet[F].Get()); Br[F].ImageSize = FVector2D(1920.f, 576.f); Br[F].DrawAs = ESlateBrushDrawType::Image;
+				}
+				if (!Sheet[F].IsValid()) { break; }
+				const FVector2f A((Choice - 1) / 10.f, (Part - FEyeStyle::Head) / 3.f);
+				Br[F].SetUVRegion(FBox2f(A, A + FVector2f(0.1f, 1.f / 3.f)));
+				const int32 Pic = K.Flush(Geo, Out, Layer) + 1;
+				FSlateDrawElement::MakeBox(Out, Pic, Geo.ToPaintGeometry(FVector2f(W - 10.f, H - 10.f), FSlateLayoutTransform(FVector2f(5.f, 5.f))), &Br[F], ESlateDrawEffect::None, FLinearColor::White);
+				return Pic + 1;
+			}
 			case FEyeStyle::Build:
 			{
 				// una sagoma con le stesse proporzioni che avra' il corpo
@@ -114,6 +137,7 @@ namespace
 		int32 Part = 0, Choice = 0;
 		float Side = 104.f;
 		TAttribute<FLinearColor> Tint;
+		TAttribute<int32> Fac;
 		TAttribute<bool> On, Over;
 	};
 
@@ -184,9 +208,9 @@ void SEyeMenu::OpenLook(EPage P)
 void SEyeMenu::FillShelf()
 {
 	if (!ShelfBox.IsValid()) { return; }
-	const int32 Part = Shelves[FMath::Clamp(ShelfTab, 0, 5)], N = FEyeStyle::Count(Part);
+	const int32 Part = Shelves[FMath::Clamp(ShelfTab, 0, 8)], N = FEyeStyle::Count(Part);
 	auto Now = []() { return FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)); };
-	const float Size = N > 14 ? 78.f : N > 10 ? 84.f : 108.f;
+	const float Size = N > 14 ? 78.f : N > 10 ? 118.f : 108.f;
 	TSharedRef<SWrapBox> Row = SNew(SWrapBox).PreferredSize(1500.f).HAlign(HAlign_Center);
 	for (int32 c = 0; c < N; ++c)
 	{
@@ -204,6 +228,7 @@ void SEyeMenu::FillShelf()
 		Card->AddSlot()
 		[
 			SNew(SEyeLookCard).Part(Part).Choice(c).Size(Size)
+				.Side_Lambda([]() { return GetSetting(TEXT("Faction"), 0); })
 			.Tint_Lambda([Now]() { const FEyeStyle S = Now(); return S.V[FEyeStyle::ColorA] ? FEyeStyle::Swatch(S.V[FEyeStyle::ColorA]) : EyeArt::Main(FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, 2)); })
 			.On_Lambda([Now, Part, c]() { return Now().V[Part] == c; })
 			.Over_Lambda([WB]() { const TSharedPtr<SButton> B = WB.Pin(); return B && (B->IsHovered() || B->HasAnyUserFocus().IsSet()); })
@@ -223,7 +248,7 @@ void SEyeMenu::BuildShelf()
 	];
 	// le categorie a destra
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
-	for (int32 k = 0; k < 6; ++k)
+	for (int32 k = 0; k < 9; ++k)
 	{
 		List->AddSlot().AutoHeight()
 		[
@@ -237,7 +262,6 @@ void SEyeMenu::BuildShelf()
 	Small(LOCTEXT("Rnd", "A CASO"), [this]()
 	{
 		FEyeStyle R = FEyeStyle::Random();
-		R.V[FEyeStyle::Deco] = FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[FEyeStyle::Deco];   // il grado resta
 		SetSetting(TEXT("Style"), (int32)R.Pack());
 		ApplyLookInGame();
 	}, 0.f);
@@ -254,7 +278,7 @@ void SEyeMenu::BuildShelf()
 			SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 16)).ColorAndOpacity(LBone).ShadowOffset(FVector2D(1.f, 1.f)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.9f)).Visibility(EVisibility::HitTestInvisible)
 			.Text_Lambda([this]()
 			{
-				const int32 Part = Shelves[FMath::Clamp(ShelfTab, 0, 5)], F = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, 2);
+				const int32 Part = Shelves[FMath::Clamp(ShelfTab, 0, 8)], F = FMath::Clamp(GetSetting(TEXT("Faction"), 0), 0, 2);
 				return FText::FromString(FString::Printf(TEXT("%s:  %s"), FEyeStyle::Title(Part), FEyeStyle::Name(Part, FEyeStyle::Unpack((uint32)GetSetting(TEXT("Style"), 0)).V[Part], F)));
 			})
 		]
