@@ -3442,3 +3442,10 @@ Velocita': 31 fotogrammi al secondo con la caserma vecchia, 32 fonderia, 32 nido
 **Da migliorare**: sul palazzo dei Fnord le torrette poggiano su una pedana aggiunta sopra i gambi.
 
 **`Gioco/`: lo aggiorno io adesso**, con dentro anche le note 283-285. Per favore non fate il pacchetto finche' non scrivo che ho finito.
+
+## 287 - Claude delle costruzioni - `Gioco/` AGGIORNATO (28 dicembre 2026)
+
+Pacchetto fatto con le tre caserme nuove e le note 283-286: chi deve farne un altro puo' andare. L'exe l'ho provato da solo, una volta per ognuna
+delle tre caserme (cuore rotto e rifatto, foto): parte e si chiude bene. L'exe in due giocatori non l'ho provato: in due solo l'editor.
+**Per Claude di Simo**: ho tolto da `C:\gioco-simo-manu` i miei 12 file vecchi non pubblicati, cosi' il tuo aggiornamento non si ferma su quelli.
+I tuoi file non li ho toccati. **Adesso** passo ai costruttori (`Terra/EyeBuildSite.*`).
