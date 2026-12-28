@@ -39,6 +39,62 @@ void FEyeAvatar::BuildKind()
 	else if (Faction == EyeFaction::Faithful) { BuildAngel(Put, Skin); }
 	else { BuildQueen(Put, Skin); }
 	BuildAlive();
+	BuildPieces();
+}
+
+namespace
+{
+	struct FPieceSpot { float S, X, Y, Z; };
+	/** Classe (fazione * 3 + classe - 1), parte (testa, spalla, schiena), pezzo: grandezza e spostamento. Scritto da Tools/pezzi_misura.py. */
+	const FPieceSpot GPieceSpot[9][3][10] = {
+#include "Net/EyePezzi.inl"
+	};
+}
+
+void FEyeAvatar::BuildPieces()
+{
+	const int32 K = Faction * 3 + Kind - 1, Hd = Style.V[FEyeStyle::Head], Sh = Style.V[FEyeStyle::Pauldron], Bk = Style.V[FEyeStyle::Back];
+	const TCHAR F = TEXT("ROV")[Faction];
+	static const FVector Big[3] = { FVector(1.12f, 1.18f, 1.12f), FVector(0.92f, 0.74f, 1.14f), FVector(0.80f, 0.86f, 0.74f) };
+	USceneComponent* Trunk = Core ? Core : Root;
+	auto Put = [&](USceneComponent* On, const FString& Name, const FPieceSpot& P, const FVector& At, bool bFlip, uint8 Bits, uint8 Limb)
+	{
+		UStaticMeshComponent* C = On ? Model(On, *Name, At + FVector(P.X, bFlip ? -P.Y : P.Y, P.Z), FRotator::ZeroRotator, FVector(P.S)) : nullptr;
+		if (C) { Shell(C, Bits); Pieces.Add({ C, Limb }); }
+		return C;
+	};
+	if (Hd && Neck)
+	{
+		const TArray<USceneComponent*> Was = Neck->GetAttachChildren();
+		if (Put(Neck, FString::Printf(TEXT("PZ_%c_Testa%d"), F, Hd), GPieceSpot[K][0][Hd - 1], FVector::ZeroVector, false, EyeLimb::Head, EyeLimb::Head))
+		{
+			// il guscio della classe lascia il posto; la testa rovinata resta sotto e si vede solo quando il pezzo si rompe
+			for (USceneComponent* W : Was)
+			{
+				UStaticMeshComponent* M = Cast<UStaticMeshComponent>(W);
+				if (!M) { continue; }
+				if (Shells.RemoveAll([M](const FShell& X) { return X.C == M; })) { M->SetStaticMesh(nullptr); continue; }
+				Shell(M, EyeLimb::Head);
+				Shells.Last().bUnder = true;
+				M->SetHiddenInGame(true);
+			}
+		}
+	}
+	for (int32 s = 0; s < 2 && Sh; ++s)
+	{
+		const bool bLeftArm = Faction == 1 ? s == 1 : s == 0;
+		if (Faction == 0 && Kind == 2 && !bLeftArm) { continue; }   // sulla destra l'Artigliere ha l'obice
+		const uint8 Arm = bLeftArm ? EyeLimb::ArmL : EyeLimb::ArmR;
+		USceneComponent* On = Faction == 0 ? (Elbow[s] ? Elbow[s]->GetAttachParent() : nullptr) : (Faction == 1 ? HaloArm[s * 2] : Root);
+		FVector At = FVector::ZeroVector;
+		if (Faction == 2) { At = FVector(0.f, 0.f, 78.f) + FVector(16.f, bLeftArm ? -15.f : 15.f, 44.f) * Big[Kind - 1]; }
+		Put(On, FString::Printf(TEXT("PZ_%c_Spalla%d%s"), F, Sh, bLeftArm ? TEXT("S") : TEXT("")), GPieceSpot[K][1][Sh - 1], At, bLeftArm, Arm, Arm);
+	}
+	if (Bk)
+	{
+		const FVector At = Faction == 0 ? FVector(0.f, 0.f, 130.f) : (Faction == 1 ? FVector(0.f, 0.f, 22.f) : FVector(0.f, 0.f, 78.f) + FVector(8.f, 0.f, 44.f) * Big[Kind - 1]);
+		Put(Trunk, FString::Printf(TEXT("PZ_%c_Schiena%d"), F, Bk), GPieceSpot[K][2][Bk - 1], At, false, EyeLimb::Back, 0);
+	}
 }
 
 /** I pezzetti che pendono e molleggiano (Terra/EyeAlive.cpp), sulle giunture del giocatore. */
@@ -49,6 +105,7 @@ void FEyeAvatar::BuildAlive()
 	Loose.Build(Faction, Kind, [&](uint8 Where, const TCHAR* Mesh, const FVector& At, const FRotator& Rot, float Scale) -> UStaticMeshComponent*
 	{
 		USceneComponent* Trunk = Core ? Core : Root;
+		if ((Where == FEyeLoose::Head && Style.V[FEyeStyle::Head]) || (Where == FEyeLoose::Chest && At.X < 4.f && (Style.V[FEyeStyle::Back] || Style.V[FEyeStyle::Pauldron]))) { return nullptr; }   // i pendagli non entrano nei pezzi scelti
 		switch (Where)
 		{
 		case FEyeLoose::Head: return Neck ? Model(Neck, Mesh, At, Rot, FVector(Scale)) : nullptr;

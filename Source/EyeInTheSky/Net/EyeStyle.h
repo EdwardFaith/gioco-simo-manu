@@ -1,6 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) L'ASPETTO UNICO DEL PERSONAGGIO: testa, spalle, schiena, tre colori, disegno, finitura, corporatura.
 // Sta tutto in un numero (Pack): lo salvano le impostazioni ("Style") e viaggia nella posa, cosi' lo vedono tutti. E' solo estetica:
-// vita, velocita' e sagoma dei colpi non cambiano. 0 = di serie. I pezzi: /Game/Modelli/SM_PG_* (Tools/aspetto_blender.py);
+// vita, velocita' e sagoma dei colpi non cambiano. 0 = di serie. I pezzi: /Game/Modelli/SM_PZ_* (Tools/pezzi_blender.py);
 // i colori li mette M_CorpoMio (Tools/materiale_vero.py, dati per pezzo 5..8).
 #pragma once
 
@@ -15,6 +15,8 @@ struct FEyeStyle
 
 	uint32 Pack() const;
 	static FEyeStyle Unpack(uint32 P);
+	/** Una volta sola: porta l'aspetto salvato con le scelte vecchie nell'ordine nuovo. */
+	static void Upgrade();
 	/** Una scelta a caso per ogni parte (la decorazione del grado resta 0: si guadagna nella Conquista, EyeFrontline::Rank). */
 	static FEyeStyle Random();
 	/** Quante scelte ha una parte (la 0 e' "di serie"). */

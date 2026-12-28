@@ -1,6 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) LE ABILITA' DELLE NOVE CLASSI: vedi EyeClassWork.h
 //   -EyeClassiTest -EyeFz=n -EyeKind=k [-EyeConquista]: la classe da davanti intera, coi gusci rotti, senza un braccio, in prima persona e le due abilita'. Foto Classe<f><k>_...
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeClassCast.h"
 #include "Terra/EyeClassKit.h"
@@ -493,7 +494,7 @@ void FEyeClassWork::Work(AEyeSurvivor* S, FThing& T, float Dt)
 	case Turret:
 	{
 		AActor* A = nullptr;
-		if (T.Age > 1.f && (T.Say -= Dt) <= 0.f) { T.Say = 0.2f; T.Who = Foe(S, T.At + FVector(0.f, 0.f, 60.f), 3600.f, true); }
+		if (T.Age > 1.f && (T.Say -= Dt) <= 0.f) { T.Say = 0.2f; T.Who = AEyeFieldProps::PowerCut(S, T.At, S->GetFaction()) ? nullptr : Foe(S, T.At + FVector(0.f, 0.f, 60.f), 3600.f, true); }   // il generatore a occhio rotto la spegne
 		A = T.Who.Get();
 		if (const AEyeTerraEnemy* E = ::Cast<AEyeTerraEnemy>(A); E && E->IsDead()) { A = nullptr; }
 		const FVector Pivot = T.At + FVector(0.f, 0.f, 17.f);

@@ -10,6 +10,7 @@
 //  - gli OPERAI di chi la tiene la rifanno blocco per blocco, e riaggiustano generatore e contraerea.
 // Chi ospita decide tutto (SyncBases, LiveBarracks, CaptureTick); gli altri ricevono i blocchi e lo stato (FEyeNetConquest).
 #include "Terra/EyeWar.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeFrontline.h"
@@ -479,6 +480,7 @@ void AEyeWar::Deliver(int32 Point, int32 Side)
 
 void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 {
+	if (Point & FieldBit) { AEyeFieldProps::ServerHurt(this, Point & ~FieldBit, FMath::Min(Damage, 600.f), BySide); return; }
 	FEyeNetConquest* S = BarrState(this);
 	if (!S || !S->Owners.Num()) { return; }
 	if (Point & FlakBit) { DamageFlak(*S, Point & ~FlakBit, FMath::Min(Damage, 600.f), BySide); }
@@ -822,6 +824,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 	if (Prop >= 0) { OutPoint = Prop | FurnishBit; }
 	const int32 Tr = RayTrench(Start, Dir, Best);
 	if (Tr >= 0) { OutPoint = Tr | TrenchBit; }
+	const int32 Fld = AEyeFieldProps::Ray(this, Start, Dir, Best, IgnoreSide);   // (Claude di Simo) gli oggetti da campo
+	if (Fld >= 0) { OutPoint = Fld | FieldBit; }
 	if (OutPoint < 0) { return false; }
 	OutHit = Start + Dir * Best;
 	return true;
@@ -831,6 +835,13 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 {
 	AEyeWar* W = Get(Ctx);
 	if (!W) { return; }
+	if (Point & FieldBit)
+	{
+		AEyeFieldProps::Chip(Ctx, Point & ~FieldBit, Damage, At);
+		if (!EyeNet::IsClient(Ctx)) { W->ServerBarracksHit(Point, Damage, BySide); }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f, 0, 100, FVector::ZeroVector); }
+		return;
+	}
 	if (Point & TrenchBit) { W->HitTrench(Point & ~TrenchBit, Damage, At); return; }
 	if (Point & FlagBit) { W->HitFlag(Point & ~FlagBit, Damage, At); return; }
 	if (Point & FurnishBit) { W->HitFurnish(Point & ~FurnishBit, Damage, At); return; }
@@ -879,6 +890,7 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius, const UObject* Who) co
 {
 	const AEyeSurvivor* P = Cast<AEyeSurvivor>(Who);
 	bool bAny = P && PushFurnish(Center, Radius);
+	bAny |= AEyeFieldProps::Push(Who, Center, Radius);   // solidi per tutti: chi cammina, soldati, mezzi
 	if (P) { bAny |= PushTrench(Center, Radius); }
 	for (const TPair<int32, FBarracksVis>& It : BarracksVis)
 	{

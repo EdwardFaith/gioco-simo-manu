@@ -74,6 +74,7 @@ UEyeSessions* SEyeMenu::Sessions() const
 void SEyeMenu::Construct(const FArguments& InArgs)
 {
 	Owner = InArgs._Owner;
+	FEyeStyle::Upgrade();
 	bPause = InArgs._Pause;
 	ChildSlot
 	[
@@ -1054,7 +1055,8 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		if (St == 0 && LT > 10.f)
 		{
 			Old[0] = GetSetting(TEXT("Style"), 0); Old[1] = GetSetting(TEXT("Outfit"), 0); Old[2] = GetSetting(TEXT("Mark"), 0); Old[3] = GetSetting(TEXT("Kind"), 0); Old[4] = GetSetting(TEXT("Faction"), 0);
-			ShowPage(EPage::Look); SetFac(0); Zero(); St = 1; LT = 0.f;
+			Road = EEyeMenuStyle::Posters;   // la sala dove c'e' il personaggio
+			ShowPage(EPage::Look); SetFac(0); Zero(); St = 1; LT = -3.f;
 		}
 		else if (St == 1 && LT > 1.f)
 		{
@@ -1082,16 +1084,23 @@ void SEyeMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt
 		}
 		else if (St == 2)
 		{
-			static const uint8 L[6][13] = {   // testa spalle schiena vestito segno visore corpo disegno finitura colori
-				{ 1, 1, 1, 3, 3, 3, 2, 0, 0, 0, 0, 0, 3 }, { 0, 0, 0, 1, 1, 1, 0, 1, 2, 9, 12, 8, 8 },
-				{ 5, 2, 0, 4, 1, 0, 0, 0, 3, 0, 0, 0, 6 }, { 0, 0, 1, 2, 2, 2, 3, 4, 0, 10, 14, 11, 8 },
-				{ 4, 1, 0, 0, 3, 3, 2, 5, 2, 2, 14, 6, 5 }, { 5, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 8 } };
-			if (LT < 0.f || Shots >= 12) { if (Shots >= 12 && LT > 1.f) { St = 3; } }
-			else if (LT < 100.f) { for (int32 r = 0; r < LookRows; ++r) { LookSet(r, L[Shots / 2][r]); } SetFac(Shots / 4); if (Shots % 2) { SetPreviewSpin(Owner->GetWorld(), 180.f); } LT = 200.f; }
-			else if (LT > 202.5f)
+			// i novanta pezzi: dieci figure per fazione (testa, spalle e schiena n), a turno sulle tre classi, davanti e dietro
+			constexpr int32 All = 60;
+			const int32 Fa = Shots / 20, Pn = (Shots / 2) % 10;
+			if (LT < 0.f || Shots >= All) { if (Shots >= All && LT > 1.f) { St = 3; } }
+			else if (LT < 100.f)
 			{
-				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeLook_%d_%d%s"), Shots / 4, (Shots / 2) % 2, Shots % 2 ? TEXT("_dietro") : TEXT("")), true, false);
-				if (Shots % 2) { Shots++; LT = -0.6f; LookBackSpin = true; } else { ++Shots; LT = -0.6f; }
+				FEyeStyle S;
+				S.V[FEyeStyle::Head] = S.V[FEyeStyle::Pauldron] = S.V[FEyeStyle::Back] = (uint8)(Pn + 1);
+				SetSetting(TEXT("Style"), (int32)S.Pack()); SetSetting(TEXT("Kind"), Pn % 3); SetFac(Fa); ShelfTab = Pn % 3;
+				if (Shots % 2) { SetPreviewSpin(Owner->GetWorld(), 180.f); }
+				LT = 200.f;
+			}
+			else if (LT > 201.8f)
+			{
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeLook_%d_%d%s"), Fa, Pn, Shots % 2 ? TEXT("_dietro") : TEXT("")), true, false);
+				if (Shots % 2) { LookBackSpin = true; }
+				++Shots; LT = -0.6f;
 			}
 			if (LookBackSpin && LT > -0.3f) { LookBackSpin = false; SetPreviewSpin(Owner->GetWorld(), -180.f); }
 		}
@@ -1397,7 +1406,7 @@ int32 SEyeMenu::LookCount(int32 Row)
 	const int32 P = StylePart(Row);
 	// le decorazioni: solo quelle dei gradi gia' presi (la prova le guarda tutte)
 	static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("EyeLookTest"));
-	if (Row == L_Deco && !bAll) { return EyeFrontline::Rank() + 1; }
+	if ((Row == L_Dress || Row == L_Mark) && bAll) { return 1; }   // le scelte vecchie non ci sono piu'
 	return P >= 0 ? FEyeStyle::Count(P) : (Row == L_Dress ? EyeOutfits::Num : (Row == L_Mark ? EyeMarks::Num : 3));   // L_Visor: le tre classi della fazione (il visore non c'e' piu')
 }
 

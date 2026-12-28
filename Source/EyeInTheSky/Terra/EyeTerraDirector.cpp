@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyePad.h"
 #include "InputKeyEventArgs.h"
 #include "GameFramework/PlayerState.h"
@@ -1265,6 +1266,10 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 		else if (B.Rite) { BlowHit = B.Rite == 1 ? EyeImpact::Holy : EyeImpact::Acid; }
 		else if (Cast<AEyeTerraBase>(B.Owner.Get())) { BlowHit = B.Damage > 30.f ? EyeImpact::Heavy : EyeImpact::Rifle; }
 		EyeImpact::FScope Blow(BlowHit, 0.85f, Dir);
+		// (Claude di Simo) gli oggetti da campo fermano il colpo prima di chi ci sta dietro
+		float FieldD = (float)FVector::Dist(A, End);
+		const int32 Field = AEyeFieldProps::Ray(this, A, Dir, FieldD, B.Faction);
+		if (Field >= 0) { End = A + Dir * FieldD; }
 		// I giocatori (in rete: tutti; il danno arriva al computer di chi e' colpito)
 		const bool bFactionTurret = B.Faction >= 0 && Cast<AEyeTerraBase>(B.Owner.Get()) != nullptr;
 		if (!B.bCosmetic && (!B.bFriendly || bFactionTurret))
@@ -1353,6 +1358,12 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			}
 		}
 		// I blocchi
+		if (!bDone && Field >= 0 && !(W && !W->LineOfSight(A, End)))
+		{
+			bDone = true;
+			AEyeFieldProps::Chip(this, Field, B.Damage, End);
+			if (!B.bCosmetic && HasAuthority()) { AEyeFieldProps::ServerHurt(this, Field, B.Damage * 0.5f, B.Faction); }
+		}
 		if (!bDone && W)
 		{
 			FIntVector V;

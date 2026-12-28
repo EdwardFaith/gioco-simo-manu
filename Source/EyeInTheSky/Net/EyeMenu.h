@@ -98,7 +98,7 @@ private:
 	void BuildLineup();
 	EPage LookFrom = EPage::Main;
 	TSharedPtr<class SBox> ShelfBox;
-	int32 ShelfTab = 1;
+	int32 ShelfTab = 0;
 	float LookTurn = 0.f, LookTurnNow = 0.f, LookZoom = 0.f;
 	/** Le scritte delle classi seguono le tre figure. */
 	void PlaceKinds(class AEyeCharPreview* CP);

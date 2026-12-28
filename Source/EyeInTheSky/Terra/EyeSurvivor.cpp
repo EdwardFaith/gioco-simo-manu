@@ -1,5 +1,6 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyeFieldProps.h"
 #include "Terra/EyeFactionTrip.h"
 #include "Terra/EyePad.h"
 #include "GameFramework/PlayerState.h"
@@ -2047,6 +2048,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	if (bInWater) { Speed *= 0.55f; }
 	if (AimAlpha > 0.5f) { Speed *= 0.7f; }
 	Speed *= 1.1f;   // il passo che aveva l'assalto leggero, ora di tutti
+	Speed *= AEyeFieldProps::Drag(this);   // i fili di seta, la campana
 
 	if (bSliding)
 	{

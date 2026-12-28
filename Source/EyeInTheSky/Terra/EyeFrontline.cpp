@@ -882,7 +882,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				GConfig->Flush(false, GGameUserSettingsIni);
 				Me->ReloadLook();
 			}
-			EyeReward::Show(Ctx, EyeReward::Epic, FString::Printf(TEXT("PROMOSSO: %s"), RankName(Rk)), FString::Printf(TEXT("DECORAZIONE NUOVA: %s"), FEyeStyle::Name(FEyeStyle::Deco, Rk, F)), FLinearColor(1.f, 0.78f, 0.25f));
+			EyeReward::Show(Ctx, EyeReward::Epic, FString::Printf(TEXT("PROMOSSO: %s"), RankName(Rk)), TEXT("UN GRADO IN PIU' NELLA GUERRA"), FLinearColor(1.f, 0.78f, 0.25f));
 			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: promosso %s, porta %s"), RankName(Rk), FEyeStyle::Name(FEyeStyle::Deco, St.V[FEyeStyle::Deco], F));
 		}
 		D.RankSeen = Rk;

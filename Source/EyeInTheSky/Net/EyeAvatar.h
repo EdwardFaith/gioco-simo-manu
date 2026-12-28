@@ -119,6 +119,10 @@ private:
 	/** (Claude di Simo) L'EDITOR DEL PERSONAGGIO coi pezzi di Tools/aspetto_blender.py: ogni scelta e' un modello vero, per tutte e tre
 	 *  le fazioni. false = mancano i modelli (restano i pezzi vecchi). */
 	bool BuildLook();
+	/** I pezzi scelti nell'editor (Tools/pezzi_blender.py) sulle nove classi: testa, spalle, schiena. I posti sono misurati: non toccano il corpo. */
+	void BuildPieces();
+	struct FPiece { UStaticMeshComponent* C = nullptr; uint8 Limb = 0; };
+	TArray<FPiece> Pieces;
 	FEyeStyle Style;
 	bool bLook = false;
 	void BuildHuman();
@@ -152,7 +156,7 @@ private:
 	void LoseFX(USceneComponent* Limb, bool bArm);
 	/** (Claude di Simo) I GUSCI: intero e' il corpo bello, colpito perde quel pezzo e sotto c'e' la rovina. Broken = il modello che prende il suo
 	 *  posto (nessuno: il pezzo sparisce e si vede quello che copriva). */
-	struct FShell { UStaticMeshComponent* C = nullptr; UStaticMesh* Full = nullptr; UStaticMesh* Broken = nullptr; uint8 Bits = 0; };
+	struct FShell { UStaticMeshComponent* C = nullptr; UStaticMesh* Full = nullptr; UStaticMesh* Broken = nullptr; uint8 Bits = 0; bool bUnder = false; };   // bUnder: al contrario, si vede solo a guscio rotto
 	TArray<FShell> Shells;
 	uint8 ShownBare = 0;
 	bool bBareKnown = false;
