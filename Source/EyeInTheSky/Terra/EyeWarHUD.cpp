@@ -118,7 +118,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			}
 		}
 	}
-	// (Claude di Manu) LA VITA DELL'INCROCIATORE che stai mirando (fino a 5 km): nome e barra, restano 3 s dopo l'ultimo colpo d'occhio
+	// (Claude di Manu) L'INCROCIATORE che stai mirando (fino a 5 km): solo il nome, la vita e' invisibile come per tutti (Simo). Resta 3 s dopo l'ultimo colpo d'occhio
 	if (P && !P->IsInMenu() && PlayerOwner && PlayerOwner->PlayerCameraManager)
 	{
 		if (const AEyeSkyWar* Sky = AEyeSkyWar::Get(this))
@@ -137,12 +137,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			if (LastCap >= 0 && !EyeHudFocus::CenterBusy() && Now - SeenT < 3.f && !Sky->IsCapitalSinking(LastCap))
 			{
 				const int32 Sd = Sky->GetCapitalSide(LastCap);
-				const float HP = Sky->GetCapitalHealth01(LastCap);
-				const float BW = 520.f * U, BH = 14.f * U, BX = Canvas->ClipX * 0.5f - BW * 0.5f, BY = Canvas->ClipY * 0.27f;
-				Text(FString::Printf(TEXT("%s DEI %s%s"), AEyeSkyWar::CapitalName(Sd), SideName(Sd), Sd == P->GetFaction() ? TEXT(" (VOSTRO)") : TEXT("")), Canvas->ClipX * 0.5f, BY - 24.f * U, SideColor(Sd), 0.6f * U, true);
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.65f), BX - 2.f * U, BY - 2.f * U, BW + 4.f * U, BH + 4.f * U);
-				DrawRect(FLinearColor(0.25f, 0.05f, 0.04f, 0.9f), BX, BY, BW, BH);
-				DrawRect(HP > 0.5f ? FLinearColor(0.85f, 0.75f, 0.2f) : FLinearColor(0.95f, 0.25f, 0.1f), BX, BY, BW * HP, BH);
+				Text(FString::Printf(TEXT("%s DEI %s%s"), AEyeSkyWar::CapitalName(Sd), SideName(Sd), Sd == P->GetFaction() ? TEXT(" (VOSTRO)") : TEXT("")), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.27f - 24.f * U, SideColor(Sd), 0.6f * U, true);
 			}
 		}
 	}

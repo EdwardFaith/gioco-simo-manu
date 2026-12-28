@@ -552,7 +552,8 @@ void FEyeTrip::Test(AEyeSurvivor* S)
 		static int32 Try = 0;
 		if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(S)) { FIntVector V; FVector H, N; float D = 3000.f; if (Try < 12 && VW->Raycast(S->GetActorLocation() + FVector(0.f, 0.f, 150.f), FVector::UpVector, 3000.f, V, H, N, D)) { const FVector P = S->GetActorLocation() + FRotator(0.f, 50.f * Try++, 0.f).Vector() * 900.f; S->Teleport(FVector(P.X, P.Y, VW->GroundNear(P + FVector(0.f, 0.f, 200.f), 600.f) + 20.f)); Wait2 = Tm + 1.f; return; } }
 		const int32 Here = EyeTerra::PlanetAtWorld(S->GetActorLocation().X), To = (Here + 2) % EyeTerra::SystemCount;
-		UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: partenza %d dal pianeta %d"), Start(S, FVector(EyeTerra::PlanetCenterX(To) + 60000.f, 40000.f, 0.f), bSquad) ? 1 : 0, Here);
+		const bool bGo = Start(S, FVector(EyeTerra::PlanetCenterX(To) + 60000.f, 40000.f, 0.f), bSquad);   // fuori da UE_LOG: nell'eseguibile i log spariscono
+		UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: partenza %d dal pianeta %d"), bGo ? 1 : 0, Here);
 		Wait2 = Tm + 1.6f; if (State(S).Pend > 0.f) { State(S).Pend = 0.1f; } break;
 	}
 	case 2: Foto(TEXT("1_partenza")); Wait2 = Tm + 1.8f; break;
