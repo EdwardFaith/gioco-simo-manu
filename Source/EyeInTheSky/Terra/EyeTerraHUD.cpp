@@ -2488,7 +2488,7 @@ void AEyeTerraHUD::DrawMap(AEyeSurvivor* P)
 	{
 		// (Claude di Simo) IL VIAGGIO DELLA FAZIONE: verso il puntino se e' su questo pianeta, se no nello stesso posto di adesso
 		const float Left = FEyeTrip::Cooldown(P);
-		Key(TEXT("INVIO"), *(FString(FEyeTrip::Name(P->GetFaction(), false)) + (Left > 0.f ? FString::Printf(TEXT(" (%.0f s)"), Left) : FString())));
+		Key(TEXT("INVIO"), *(FString(FEyeTrip::Name(P->GetFaction(), false)) + (P->GetFaction() == 2 ? TEXT(" (DA NIDO O CAMPO)") : TEXT("")) + (Left > 0.f ? FString::Printf(TEXT(" (%.0f s)"), Left) : FString())));
 		Key(TEXT("BACKSPACE"), *(FString(FEyeTrip::Name(P->GetFaction(), true)) + TEXT(" (SQUADRA)")));
 		const bool bSolo = PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::Enter), bCrew = PlayerOwner && PlayerOwner->WasInputKeyJustPressed(EKeys::BackSpace);
 		if (bSolo || bCrew)

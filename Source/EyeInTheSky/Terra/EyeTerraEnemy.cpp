@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeTripRide.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeMates.h"
 #include "Core/EyeCarve.h"
@@ -2227,7 +2228,10 @@ void AEyeTerraEnemy::Move(float Dt)
 	R.bGround = bGround;
 	const FVector H = (bDead || bCrawling) ? FVector(Half.X, Half.Y, FMath::Min(Half.Z, 50.f)) : Half;
 	const FVector Before = Vel;
+	const TSet<FIntVector>* Deck = AEyeTripRide::DeckAt(Feet);   // (Claude di Simo) gli assalitori sul ponte di un mezzo di squadra
+	if (Deck) { W->SetWalkSolids(Deck); }
 	W->MoveBox(Feet, Vel, H, Dt, bDown ? 14.f : 52.f, R, CorrectionZ);
+	if (Deck) { W->SetWalkSolids(nullptr); }
 	if (bDown)
 	{
 		// (Claude di Simo) il corpo che vola: sbatte sui muri, tocca terra con un tonfo e rimbalza

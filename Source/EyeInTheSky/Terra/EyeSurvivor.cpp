@@ -61,6 +61,8 @@
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeFrontDrop.h"
+#include "Terra/EyeTripRide.h"
+#include "Terra/EyeTripGate.h"
 #include "Terra/EyeDeathReplay.h"
 #include "Terra/EyeFrontPodium.h"
 #include "Components/LightComponent.h"
@@ -533,6 +535,8 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 		PlayRemotePower(Shot.Gun - PowerNetBase, Shot.Muzzle, Shot.Ends.Num() > 0 ? FVector(Shot.Ends[0]) : FVector(Shot.Muzzle));
 		return;
 	}
+	if (Shot.Gun == AEyeTripRide::NetHit) { AEyeTripRide::Heard(Shot); return; }   // (Claude di Simo) la torretta di un mezzo di squadra
+	if (Shot.Gun == AEyeTripGate::NetTake) { AEyeTripGate::Heard(this, Shot); return; }
 	if (Shot.Gun == FEyeTrip::Net || Shot.Gun == FEyeTrip::Net + 1) { FEyeTrip::Heard(this, Shot); return; }
 	if (Shot.Gun >= FEyeClassWork::Net && Shot.Gun <= FEyeClassWork::NetLast) { FEyeClassWork::Heard(this, Shot); return; }   // (Claude di Simo) l'abilita' di una classe
 	if (Shot.Gun >= EyeFactionShot::NetHoly && Shot.Gun <= EyeFactionShot::NetArm) { RiteHeard(Shot); return; }
@@ -2206,6 +2210,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		ShipBase->FreeFromSolids(Feet, Half);
 		W->SetWalkSolids(&ShipBase->GetWalkSolids());
 	}
+	if (const TSet<FIntVector>* Deck = AEyeTripRide::DeckAt(Feet)) { W->SetWalkSolids(Deck); }   // (Claude di Simo) il ponte di un mezzo di squadra
 	W->MoveBox(Feet, Vel, Half, Dt, bGround ? 52.f : 0.f, R, CorrectionZ);
 	W->SetWalkSolids(nullptr);
 	const bool bWasOnDeck = bShipFrame;   // (Claude di Simo) su una nave o una base: la collisione e' gia' la sua
@@ -3039,6 +3044,7 @@ void AEyeSurvivor::Fire()
 	ReloadTimer = 0.f;
 	FireCooldown = (bDualGuns ? 0.5f : 1.f) / G.Rate;
 	if (IsRobot() && G.bRite && G.Rate > 15.f) { FireCooldown /= FMath::Lerp(0.3f, 1.f, FMath::Clamp(GunStreak / 12.f, 0.f, 1.f)); }   // LA ROTANTE deve prendere giri
+	FEyeTrip::Fired(this);
 	FEyeClassWork::Fired(this);   // (Claude di Simo) il Cantore: a tempo?
 	++DualShot;
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -4007,6 +4013,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	else
 	{
 		UpdateMenus(Dt);
+		FEyeTrip::Hands(this);   // (Claude di Simo) a bordo del treno, della cattedrale, del verme: le torrette
 		UpdateMovement(Dt);
 		UpdateWeapon(Dt);
 		UpdateAbility(Dt);
@@ -4021,6 +4028,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 		UpdatePowers(Dt);
 		UpdateLockOn(Dt);   // tasto destro alla guida: aggancia la nave nemica
 		UpdateUse(Dt);
+		FEyeTrip::Prompt(this);
 	}
 	UpdateBody(Dt);
 	TickHoles(Dt);

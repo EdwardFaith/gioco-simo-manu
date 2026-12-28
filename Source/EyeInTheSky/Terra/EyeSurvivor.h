@@ -638,6 +638,8 @@ private:
 	float PourUntil = 0.f;
 	void PourWall(const FVector& Spot);
 	TWeakObjectPtr<USceneComponent> FpDrum, FpArm[3];
+	friend class AEyeTripRide;     // a bordo dei mezzi di squadra (Terra/EyeTripRide.cpp)
+	friend class AEyeTripGate;     // anelli, nidi, aureole (Terra/EyeTripGate.cpp)
 	friend struct FEyeTrip;        // i viaggi nello spazio delle fazioni (Terra/EyeFactionTrip.cpp)
 	friend struct FEyeClassKit;    // le armi delle classi che volano (Terra/EyeClassKit.cpp)
 	friend struct FEyeClassWork;   // le abilita' delle classi (Terra/EyeClassWork.cpp)

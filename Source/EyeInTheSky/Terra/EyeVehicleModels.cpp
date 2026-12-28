@@ -26,7 +26,7 @@ namespace
 	const TCHAR* const GLandName[2][3] = { { TEXT("LA MOLA"), TEXT("LA LAPIDE"), TEXT("LA BLATTA") }, { TEXT("IL TRENO TALPA"), TEXT("L'ALTARE IN CAMMINO"), TEXT("IL MILLEPIEDI") } };
 	const TCHAR* const GLandGun[2][3] = { { TEXT("MITRAGLIERA DOPPIA"), TEXT("OSTENSORIO"), TEXT("SPUTO ACIDO") }, { TEXT("CANNONI DELLA MOTRICE"), TEXT("ROSONE"), TEXT("GETTO D'ACIDO") } };
 	const TCHAR* const GSideGun[3] = { TEXT("TORRETTE DEI VAGONI"), TEXT("FULMINI DELLE GUGLIE"), TEXT("AGHI DEGLI ANELLI") };
-	constexpr float CarLen = 390.f;   // da un gancio all'altro
+	constexpr float CarLen = 346.f;   // da un gancio all'altro
 	constexpr float RingGap = 122.f;
 }
 
@@ -107,7 +107,7 @@ void AEyeVehicle::MountLand()
 		if (Turret) { Turret->SetRelativeLocation(FVector(-134, 0, 274)); GunPartIdx = Put(Turret, TEXT("MZ_R2_Torre"), FVector::ZeroVector, 10.f); }
 		for (int32 c = 0; c < 2; ++c)
 		{
-			USceneComponent* Car = Joint(RootComponent, FVector(-435.f - CarLen * c, 0.f, 0.f));
+			USceneComponent* Car = Joint(RootComponent, FVector(-418.f - CarLen * c, 0.f, 0.f));
 			Car->SetUsingAbsoluteLocation(true); Car->SetUsingAbsoluteRotation(true);
 			Tail.Add(Car);
 			Put(Car, TEXT("MZ_R2_Vagone"), FVector::ZeroVector, 26.f);
@@ -165,7 +165,7 @@ void AEyeVehicle::ResetTail()
 	const FTransform T(FRotator(0.f, Yaw, 0.f), GetActorLocation());
 	for (int32 i = 0; i < Tail.Num(); ++i)
 	{
-		const FVector At = T.TransformPosition(FVector(Fz() == 0 ? -435.f - CarLen * i : 250.f - RingGap * (i + 1), 0.f, 0.f));
+		const FVector At = T.TransformPosition(FVector(Fz() == 0 ? -418.f - CarLen * i : 250.f - RingGap * (i + 1), 0.f, 0.f));
 		TailAt.Add(At);
 		if (Tail[i]) { Tail[i]->SetWorldLocationAndRotation(At, FRotator(0.f, Yaw, 0.f)); }
 	}
@@ -234,8 +234,8 @@ void AEyeVehicle::AnimateLand(float Dt)
 	{
 		if (bJump || TailAt.Num() != Tail.Num()) { ResetTail(); }
 		const FTransform Me(FRotator(0.f, FacingYaw, 0.f), Here);
-		FVector Hook = Me.TransformPosition(FVector(F == 0 ? -248.f : 250.f, 0.f, 0.f));
-		const float Reach = F == 0 ? 187.f : RingGap, Rest = F == 0 ? CarLen - 187.f : 0.f;
+		FVector Hook = Me.TransformPosition(FVector(F == 0 ? -246.f : 250.f, 0.f, 0.f));
+		const float Reach = F == 0 ? 172.f : RingGap, Rest = F == 0 ? CarLen - 172.f : 0.f;   // il gancio sta sul bordo del vagone: anche in curva restano attaccati
 		for (int32 i = 0; i < Tail.Num(); ++i)
 		{
 			FVector Dir = (Hook - TailAt[i]).GetSafeNormal2D();
@@ -244,6 +244,7 @@ void AEyeVehicle::AnimateLand(float Dt)
 			bool bHit = false;
 			const float G = GroundAt(At, FMath::Max(TailAt[i].Z, Here.Z) + StepUp + 40.f, bHit);
 			At.Z = FMath::FInterpTo(TailAt[i].Z, bHit && FMath::Abs(G - Here.Z) < 420.f ? G : (float)Here.Z, Dt, 9.f);
+			if (F == 0) { const float Ahead = i == 0 ? Here.Z : TailAt[i - 1].Z; At.Z = FMath::Clamp((float)At.Z, Ahead - 110.f, Ahead + 110.f); }   // un gradino solo: il treno non si spezza
 			const float Tilt = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2((i == 0 ? Here.Z : TailAt[i - 1].Z) - At.Z, Reach * 2.f)), -25.f, 25.f);
 			TailAt[i] = At;
 			const float Wave = F == 2 ? FMath::Sin(LandWalk * 0.5f - i * 0.9f) * LandGo : 0.f;

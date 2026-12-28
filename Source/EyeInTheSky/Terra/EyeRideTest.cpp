@@ -59,7 +59,7 @@ void EyeRideViewTest(AEyeSurvivor* Me, float Dt)
 	}
 	case 1:   // prima persona
 		Me->SetView(Step == 1 ? 25.f : 0.f, Step == 5 ? -15.f : -5.f);
-		if (V.IsValid() && Step < 2) { V->SetScripted(0.25f, 0.f); }
+		if (V.IsValid() && Step < 2) { V->SetScripted(Step == 1 ? 0.6f : 0.25f, Step == 1 ? 0.5f : 0.f); }
 		if (T > 3.f) { if (V.IsValid()) { V->DebugFire(false); } Phase = 2; T = 0.f; }
 		break;
 	case 2:

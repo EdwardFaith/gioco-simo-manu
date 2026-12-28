@@ -2,6 +2,10 @@
 //   -EyeViaggioTest -EyeFz=n [-EyeSquadra]: parte, attraversa, arriva su un altro pianeta. Foto Viaggio<f><s>_...
 #include "Terra/EyeFactionTrip.h"
 #include "Terra/EyeSurvivor.h"
+#include "EngineUtils.h"
+#include "Terra/EyeTripGate.h"
+#include "Terra/EyeTripRide.h"
+#include "Terra/EyeVehicle.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -28,6 +32,7 @@ namespace
 {
 	constexpr float Rise = 4.5f, Cross = 4.f, Fall = 5.f, High = 350000.f, CruiseSpeed = 150000.f;
 	constexpr float Entry = 150000.f;     // si esce dal portale gia' sotto le nuvole: piu' su si vedrebbe la palla del pianeta da dentro
+	constexpr float Timetable = 30.f, GlideFrom = 22000.f;   // il treno parte ogni 30 s; dalla cattedrale ci si lancia da 220 m
 	constexpr float GateBig = 5.f;        // il portale e' enorme: si vede arrivare da lontano
 	const FLinearColor TripColor[3] = { FLinearColor(1.f, 0.4f, 0.1f), FLinearColor(1.f, 0.82f, 0.35f), FLinearColor(0.4f, 1.f, 0.15f) };
 	enum class EMove : uint8 { Still, Spin, Flap, Wave };
@@ -41,6 +46,11 @@ struct FEyeTrip::FState
 	FVector From = FVector::ZeroVector, To = FVector::ZeroVector, Seat = FVector::ZeroVector, Drift = FVector::ZeroVector, Gate = FVector::ZeroVector, Was = FVector::ZeroVector;
 	TWeakObjectPtr<AEyeSurvivor> Lead;
 	TWeakObjectPtr<ACameraActor> Cam;
+	TWeakObjectPtr<AEyeTripRide> Ride;
+	bool bAboard = false, bRidden = false, bDue = false;
+	float RideT = 0.f, Pend = 0.f;
+	FVector PendTo = FVector::ZeroVector;
+	int32 Car = -1, Place = 0;
 	struct FPiece { TWeakObjectPtr<UStaticMeshComponent> C; FVector At; FRotator Rot; FVector Size; EMove Move; float Phase; bool bGate; };
 	TArray<FPiece> Pieces;
 };
@@ -73,17 +83,32 @@ bool FEyeTrip::Start(AEyeSurvivor* S, const FVector& To, bool bSquad)
 {
 	if (!S || S->bRemote) { return false; }
 	FState& X = State(S);
-	auto No = [S](const FString& Why) { S->ShowMessage(Why, 2.f, true); return false; };
+	auto No = [S](const FString& Why) { S->ShowMessage(Why, 2.f, true); UE_LOG(LogTemp, Display, TEXT("EyeViaggio: non parte: %s"), *Why); return false; };
 	if (!Allowed(S)) { return No(TEXT("QUI SI VIAGGIA CON LA NAVE")); }
 	if (S->bDead || X.bOn) { return false; }
-	if (S->Driving.IsValid()) { return No(TEXT("SCENDI DAL VEICOLO PER PARTIRE")); }
-	if (X.Ready > 0.f) { return No(FString::Printf(TEXT("PRONTO FRA %.0f S"), X.Ready)); }
+	const int32 F = FMath::Clamp((int32)S->GetFaction(), 0, 2);
+	if (S->Driving.IsValid() && !(F == 0 && bSquad)) { return No(TEXT("SCENDI DAL VEICOLO PER PARTIRE")); }
+	const bool bRing = !bSquad && AEyeTripGate::Near(S, AEyeTripGate::Ring);
+	if (F == 2 && !bSquad && EyeFrontline::On(S) && !bRing && !EyeFrontline::InOwnCamp(S) && !AEyeTripGate::Near(S, AEyeTripGate::Nest)) { return No(TEXT("L'UOVO PARTE SOLO DA UN NIDO O DAL CAMPO BASE")); }
+	if (F == 0 && bSquad && X.Pend > 0.f) { X.Pend = 0.f; return No(TEXT("TRENO: PARTENZA ANNULLATA")); }
+	if (X.Ready > (bRing ? Wait - 8.f : 0.f)) { return No(FString::Printf(TEXT("PRONTO FRA %.0f S"), X.Ready)); }
 	if (AEyeTerraSpace::SpaceAlpha(S) > 0.2f) { return No(TEXT("SI PARTE DA TERRA")); }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(S);
 	const FVector Feet = S->GetActorLocation();
 	FIntVector V; FVector H, N; float D = 3000.f;
 	if (W && W->Raycast(Feet + FVector(0.f, 0.f, 150.f), FVector::UpVector, 3000.f, V, H, N, D)) { return No(TEXT("SERVE IL CIELO APERTO SOPRA DI TE")); }
+	if (F == 0 && bSquad && !X.bDue)
+	{
+		// il treno ha i suoi orari
+		X.Pend = Timetable - FMath::Fmod(S->GetWorld()->GetTimeSeconds(), Timetable);
+		if (X.Pend < 6.f) { X.Pend += Timetable; }
+		X.PendTo = To;
+		S->ShowMessage(FString::Printf(TEXT("IL TRENO PARTE FRA %.0f S: LA SQUADRA RESTI ENTRO 18 METRI"), X.Pend), 3.f, true);
+		return true;
+	}
+	const int32 Car = Unseat(S);
 	Begin(S, Feet, To, bSquad, nullptr, S->Yaw);
+	X.Car = Car;
 	TArray<FVector> E;
 	E.Add(To); E.Add(Feet); E.Add(Feet + FRotator(0.f, S->Yaw, 0.f).Vector() * 1000.f);
 	S->SendShot((uint8)(Net + (bSquad ? 1 : 0)), Feet, E);
@@ -100,9 +125,11 @@ void FEyeTrip::Heard(AEyeSurvivor* S, const FEyeNetShot& Shot)
 	Begin(S, From, To, bSquad, nullptr, Turn);
 	// la squadra: chi gioca qui, se e' della stessa fazione ed e' vicino, sale anche lui
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(S);
-	if (bSquad && Me && Me != S && Allowed(Me) && !Me->bDead && !Me->Driving.IsValid() && !State(Me).bOn && Me->GetFaction() == S->GetFaction() && FVector::Dist(Me->GetActorLocation(), From) < 1800.f)
+	if (bSquad && Me && Me != S && Allowed(Me) && !Me->bDead && (S->GetFaction() == 0 || !Me->Driving.IsValid()) && !State(Me).bOn && Me->GetFaction() == S->GetFaction() && FVector::Dist(Me->GetActorLocation(), From) < 1800.f)
 	{
+		const int32 Car = Unseat(Me);
 		Begin(Me, From, To, true, S, Turn);
+		State(Me).Car = Car;
 		Me->ShowMessage(FString::Printf(TEXT("%s: PARTI CON LA SQUADRA"), Name(Me->GetFaction(), true)), 2.f, true);
 	}
 }
@@ -118,6 +145,8 @@ void FEyeTrip::Begin(AEyeSurvivor* S, const FVector& From, const FVector& To, bo
 	EyeNet::Survivors(S, Men);
 	int32 Seat = 0;
 	for (AEyeSurvivor* O : Men) { if (O && O != S && O->GetFaction() == S->GetFaction() && FVector::Dist(O->GetActorLocation(), From) < 1800.f) { ++X.Crew; if (Lead && O->GetUniqueID() < S->GetUniqueID()) { ++Seat; } } }
+	X.Place = Lead ? Seat + 1 : 0;
+	if (S->GetFaction() == 1 && !bSquad) { AEyeTripGate::Place(S, AEyeTripGate::Halo, From, Turn, X.bMine, To, 1.f + 0.25f * FMath::Min(X.Crew - 1, 6)); }
 	if (Lead) { X.Seat = FVector(-170.f - 110.f * (Seat / 2), Seat % 2 ? 90.f : -90.f, 0.f); }
 	else { Build(S, X); }
 	if (X.bMine)
@@ -159,9 +188,11 @@ void FEyeTrip::Build(AEyeSurvivor* S, FState& T)
 		}
 		else
 		{
-			Add(TEXT("MZ_R2_Motrice"), FVector(720.f, 0.f, -290.f)); Add(TEXT("MZ_R2_Trivella"), FVector(966.f, 0.f, -162.f), FRotator::ZeroRotator, FVector::OneVector, EMove::Spin, 0.f);
-			for (int32 i = 0; i < 4; ++i) { Add(TEXT("MZ_R2_Vagone"), FVector(150.f - 520.f * i, 0.f, -290.f), FRotator::ZeroRotator, FVector::OneVector, EMove::Wave, i * 0.8f); }
-			for (int32 i = 0; i < 4; ++i) { Add(TEXT("MZ_R2_Torre"), FVector(330.f - 520.f * i, 0.f, -85.f), FRotator(0.f, i % 2 ? 90.f : -90.f, 0.f), FVector::OneVector, EMove::Wave, i * 0.8f); }
+			// (Simo: "tienile piu' vicine e compatte") il vagone e' lungo 351: uno ogni 340, e il treno resta un corpo solo
+			Add(TEXT("MZ_R2_Motrice"), FVector(588.f, 0.f, -290.f)); Add(TEXT("MZ_R2_Trivella"), FVector(834.f, 0.f, -162.f), FRotator::ZeroRotator, FVector::OneVector, EMove::Spin, 0.f);
+			for (int32 i = 0; i < 6; ++i) { Add(TEXT("MZ_R2_Vagone"), FVector(160.f - 340.f * i, 0.f, -290.f)); }
+			for (int32 i = 0; i < 6; ++i) { Add(TEXT("MZ_R2_Vagone"), FVector(330.f - 340.f * i, 0.f, -272.f), FRotator::ZeroRotator, FVector(0.3f, 0.86f, 0.86f)); }   // il mantice fra un vagone e l'altro
+			for (int32 i = 0; i < 6; ++i) { if (i != 1) { Add(TEXT("MZ_R2_Torre"), FVector(160.f - 340.f * i, 0.f, -85.f), FRotator(0.f, i % 2 ? 90.f : -90.f, 0.f)); } }
 		}
 		// l'anello militare: motori in cerchio
 		for (int32 i = 0; i < 18; ++i) { const float A = 2.f * PI * i / 18.f; Add(TEXT("COS_R_Motore"), FVector(0.f, FMath::Cos(A), FMath::Sin(A)) * 2300.f, FRotationMatrix::MakeFromX(FVector(0.f, -FMath::Cos(A), -FMath::Sin(A))).Rotator(), FVector(6.f), EMove::Still, 0.f, true); }
@@ -215,11 +246,15 @@ void FEyeTrip::Finish(AEyeSurvivor* S, FState& T, bool bArrived)
 		if (UEyeSfx* Sfx = UEyeSfx::Get(S)) { Sfx->PlayFar(F == 1 ? TEXT("arm_tromba") : TEXT("explosion_far"), At, 1.f, 0.7f, 60000.f); }
 		// l'uovo e il verme sfondano il terreno; dall'uovo escono i soldati
 		if (T.bMine && W && F == 2) { W->Detonate(At + FRotator(0.f, T.Turn, 0.f).Vector() * 700.f + FVector(0.f, 0.f, 40.f), T.bSquad ? 620.f : 380.f, 260.f, S); }
-		if (F == 2 && !T.bSquad && S->HasAuthority())
+		if ((F == 2 || (F == 1 && !T.bSquad)) && S->HasAuthority())
 		{
 			const APlayerController* Host = S->GetWorld()->GetFirstPlayerController();
 			const AEyeSurvivor* Hm = Host ? Cast<AEyeSurvivor>(Host->GetPawn()) : nullptr;
-			if (AEyeTerraDirector* Dr = AEyeTerraDirector::Get(S)) { Dr->SpawnSquad(F, At, At, !Hm || Hm->GetFaction() == F, 5); }
+			if (AEyeTerraDirector* Dr = AEyeTerraDirector::Get(S)) { 
+				const bool bPals = !Hm || Hm->GetFaction() == F;
+				if (F == 2 && T.bSquad) { for (int32 k = 0; k < 3; ++k) { const FVector Out = At + FRotator(0.f, T.Turn + 120.f * k, 0.f).Vector() * 1300.f; Dr->SpawnSquad(F, Out, At, bPals, 3); if (FX) { FX->Debris(Out, FLinearColor(0.2f, 0.16f, 0.1f), 30, FVector(0.f, 0.f, 500.f), 700.f, 24.f); } } }   // le tre uscite del verme
+				else { Dr->SpawnSquad(F, At, At, bPals, F == 2 ? 5 : FMath::Min(1 + T.Crew, 6)); }   // l'aureola: piu' si e' a pregare, piu' arrivano
+			}
 		}
 	}
 	for (FState::FPiece& P : T.Pieces) { if (P.C.IsValid()) { P.C->DestroyComponent(); } }
@@ -230,22 +265,70 @@ void FEyeTrip::Finish(AEyeSurvivor* S, FState& T, bool bArrived)
 		if (APlayerController* PC = Cast<APlayerController>(S->GetController())) { PC->SetViewTargetWithBlend(S, 0.35f); }
 		if (T.Cam.IsValid()) { T.Cam->SetLifeSpan(1.f); }
 		S->Vel = FVector::ZeroVector;
+		if (bArrived && T.bSquad && F == 1) { S->DropFrom(); }   // dalla cattedrale ci si lancia
+		if (bArrived && !T.bSquad && F != 1 && W)
+		{
+			// la porta che resta qui: la mette chi arriva, gli altri la ricevono
+			const float Yw = FMath::GridSnap(T.Turn, 90.f);
+			FVector G = At + FRotator(0.f, Yw, 0.f).Vector() * (F == 0 ? 900.f : -650.f);
+			G.X = (FMath::FloorToDouble(G.X / EyeTerra::VoxelSize) + 0.5) * EyeTerra::VoxelSize; G.Y = (FMath::FloorToDouble(G.Y / EyeTerra::VoxelSize) + 0.5) * EyeTerra::VoxelSize;
+			G.Z = W->GroundNear(FVector(G.X, G.Y, At.Z), 160.f);
+			AEyeTripGate::Place(S, F == 0 ? AEyeTripGate::Ring : AEyeTripGate::Nest, G, Yw, true);
+			TArray<FVector> E;
+			E.Add(G); E.Add(G + FRotator(0.f, Yw, 0.f).Vector() * 1000.f);
+			S->SendShot(AEyeTripGate::NetTake, G, E);
+		}
+		if (bArrived && T.Car >= 0) { S->CarReadyAt = 0.f; S->CallVehicle(T.Car); }   // il treno scarica il tuo mezzo
 		if (bArrived) { const EyeTerra::FPlanetInfo& P = EyeTerra::Planet(EyeTerra::PlanetAtWorld(At.X)); S->ShowMessage(P.Name, 4.f, true); }
 		UE_LOG(LogTemp, Display, TEXT("EyeViaggio: fine, arrivato %d sul pianeta %d a %s"), bArrived ? 1 : 0, EyeTerra::PlanetAtWorld(At.X), *At.ToCompactString());
 	}
 	T.bOn = false; T.Ready = Wait;
 }
 
+/** -EyeSeguiTest: la prova in due. Chi entra sta accanto al compagno finche' parte; se resta un'aureola ci cammina dentro. */
+static void FollowTest(AEyeSurvivor* S, bool bOn)
+{
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSeguiTest"));
+	static float Next = 0.f, Last = 0.f;
+	static bool bWas = false;
+	if (!bTest) { return; }
+	const float Now = S->GetWorld()->GetTimeSeconds();
+	if (bWas != bOn) { bWas = bOn; UE_LOG(LogTemp, Display, TEXT("EyeSeguiTest: in viaggio %d, a %s"), bOn ? 1 : 0, *S->GetActorLocation().ToCompactString()); if (!bOn) { Last = Now; } }
+	if (Last > 0.f && Now > Last + 4.f) { Last = 1e9f; UE_LOG(LogTemp, Display, TEXT("EyeSeguiTest: arrivato, pianeta %d"), EyeTerra::PlanetAtWorld(S->GetActorLocation().X)); FScreenshotRequest::RequestScreenshot(TEXT("Segui_arrivo"), true, false); }
+	if (bOn || Last > 0.f || Now < Next) { return; }
+	Next = Now + 1.f;
+	if (const AEyeTripGate* G = AEyeTripGate::Near(S, AEyeTripGate::Halo, 3000.f)) { UE_LOG(LogTemp, Display, TEXT("EyeSeguiTest: entro nell'aureola")); S->Teleport(G->GetActorLocation() + FVector(40.f, 40.f, 20.f)); return; }
+	for (TActorIterator<AEyeSurvivor> It(S->GetWorld()); It; ++It)
+	{
+		if (*It == S || It->GetFaction() != S->GetFaction()) { continue; }
+		const FVector At = It->GetActorLocation();
+		if (!FEyeTrip::Busy(*It) && FVector::Dist(At, S->GetActorLocation()) > 500.f && AEyeTerraSpace::SpaceAlpha(*It) < 0.1f) { S->Teleport(At + FVector(0.f, 150.f, 30.f)); }
+	}
+}
+
 void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 {
 	if (!S || !S->GetWorld()) { return; }
 	FState& X = State(S);
-	if (!S->bRemote) { Test(S); }
-	if (!X.bOn) { X.Ready = FMath::Max(0.f, X.Ready - Dt); return; }
+	if (!S->bRemote) { Test(S); FollowTest(S, X.bOn); }
+	if (!X.bOn)
+	{
+		X.Ready = FMath::Max(0.f, X.Ready - Dt);
+		if (X.Pend > 0.f && !S->bRemote)
+		{
+			const float Before = X.Pend;
+			X.Pend -= Dt;
+			if (S->bDead) { X.Pend = 0.f; }
+			else if (X.Pend <= 0.f) { X.Pend = 0.f; X.bDue = true; Start(S, X.PendTo, true); X.bDue = false; }
+			else if (FMath::FloorToInt(Before / 5.f) != FMath::FloorToInt(X.Pend / 5.f)) { S->ShowMessage(FString::Printf(TEXT("IL TRENO PARTE FRA %.0f S"), FMath::CeilToFloat(X.Pend)), 1.6f, true); }
+		}
+		return;
+	}
 	if (S->bDead) { Finish(S, X, false); return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(S);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(S);
 	const int32 F = FMath::Clamp(S->GetFaction(), 0, 2);
+	if (X.bSquad && !X.bRidden && X.T >= Rise && Aboard(S, X, FMath::Min(S->GetWorld()->GetDeltaSeconds(), 1.f))) { return; }   // il tempo vero: uguale per tutti
 	X.T += Dt; X.Next -= Dt;
 	const FVector Fwd = FRotator(0.f, X.Turn, 0.f).Vector();
 	const FVector Top = X.From + FVector(0.f, 0.f, High) + Fwd * (High * 0.35f);
@@ -281,11 +364,11 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 			const bool bReady = W && W->IsGeneratedAt(FVector(Spot.X, Spot.Y, W->GroundZ(Spot) + 50.f));
 			if (bReady || X.Down < 0.86f || X.Hang > 14.f) { X.Down = FMath::Min(1.f, X.Down + Dt / Fall); } else { X.Hang += Dt; }
 			const float Ground = W ? W->GroundZ(Spot) : 0.f, K = X.Down;
-			At = FVector(Spot.X, Spot.Y, Ground + 30.f + Entry * FMath::Pow(1.f - K, 2.6f));
+			At = FVector(Spot.X, Spot.Y, Ground + (F == 1 && X.bSquad ? GlideFrom : 30.f) + Entry * FMath::Pow(1.f - K, 2.6f));
 			Pitch = -58.f * (1.f - FMath::SmoothStep(0.8f, 1.f, K));
 			if (K >= 1.f)
 			{
-				S->Teleport(FVector(Spot.X, Spot.Y, Ground + 12.f) + FRotator(0.f, X.Turn, 0.f).RotateVector(X.Seat));
+				S->Teleport(FVector(Spot.X, Spot.Y, F == 1 && X.bSquad ? Ground + GlideFrom : Ground + 12.f) + FRotator(0.f, X.Turn, 0.f).RotateVector(X.Seat));
 				Finish(S, X, true);
 				return;
 			}
@@ -310,7 +393,7 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 		const FVector Go = At - X.Was;
 		Pitch = Go.SizeSquared() > 100.f ? FMath::Clamp(Go.Rotation().Pitch, -65.f, 65.f) : 0.f;
 		if (FMath::Abs(Go.X) > 2000000.f) { X.bJumped = true; }
-		if (X.T > Rise + Cross + Fall + 16.f || (X.bJumped && X.T > Rise + Cross + 1.f && W && At.Z < W->GroundZ(At) + 60.f)) { Finish(S, X, true); return; }
+		if (X.T > Rise + Cross + Fall + 16.f || (X.bJumped && X.T > Rise + Cross + 1.f && W && At.Z < W->GroundZ(At) + (F == 1 && X.bSquad ? GlideFrom - 1000.f : 60.f))) { Finish(S, X, true); return; }
 	}
 	X.Was = At;
 	if (X.Lead.IsValid()) { return; }
@@ -345,6 +428,106 @@ void FEyeTrip::Tick(AEyeSurvivor* S, float Dt)
 	}
 }
 
+int32 FEyeTrip::Unseat(AEyeSurvivor* S)
+{
+	AEyeVehicle* V = S->Driving.Get();
+	if (!V) { return -1; }
+	const int32 Ride = V->GetKind() == EEyeVehicleKind::Jeep ? 0 : V->GetKind() == EEyeVehicleKind::Tank ? 1 : V->IsGunship() ? (V->IsBig() ? 3 : 2) : -1;
+	V->Exit();
+	return Ride;
+}
+
+bool FEyeTrip::Join(AEyeSurvivor* S, const FVector& To)
+{
+	if (!S || S->bRemote || S->bDead || !Allowed(S) || State(S).bOn || S->Driving.IsValid()) { return false; }
+	const FVector Feet = S->GetActorLocation();
+	Begin(S, Feet, To, false, nullptr, S->Yaw);
+	TArray<FVector> E;
+	E.Add(To); E.Add(Feet); E.Add(Feet + FRotator(0.f, S->Yaw, 0.f).Vector() * 1000.f);
+	S->SendShot(Net, Feet, E);
+	return true;
+}
+
+/** La traversata: il mezzo da vicino (AEyeTripRide), tutti a piedi. Il viaggio aspetta a X.T = Rise. */
+bool FEyeTrip::Aboard(AEyeSurvivor* S, FState& X, float Dt)
+{
+	X.RideT += Dt;
+	const int32 F = FMath::Clamp((int32)S->GetFaction(), 0, 2);
+	auto Show = [&X](bool b) { for (FState::FPiece& P : X.Pieces) { if (!P.bGate && P.C.IsValid()) { P.C->SetVisibility(b); } } };
+	APlayerController* PC = X.bMine ? Cast<APlayerController>(S->GetController()) : nullptr;
+	if (!X.bAboard)
+	{
+		if (AEyeSurvivor* L = X.Lead.Get()) { X.Ride = State(L).Ride; }
+		if (!X.Ride.IsValid() && (!X.Lead.IsValid() || X.RideT > 1.5f)) { X.Ride = AEyeTripRide::Open(S, X.From, F); }
+		if (!X.Ride.IsValid()) { if (X.RideT > 3.f) { X.bRidden = true; } return !X.bRidden; }
+		X.bAboard = true;
+		Show(false);
+		if (X.bMine)
+		{
+			S->Teleport(X.Ride->Spot(X.Place));
+			S->Vel = FVector::ZeroVector;
+			S->SetView(0.f, 0.f);
+			S->ShieldTime = FMath::Min(S->ShieldTime, 2.f);
+			if (PC) { PC->SetViewTargetWithBlend(S, 0.2f); }
+		}
+		return true;
+	}
+	if (X.Ride.IsValid() && X.RideT < AEyeTripRide::Len) { return true; }
+	// si arriva al portale: di nuovo la vista da fuori
+	if (!X.Lead.IsValid() && X.Ride.IsValid()) { X.Ride->Close(); }
+	X.Ride = nullptr;
+	X.bRidden = true;
+	X.T = Rise;
+	Show(true);
+	if (X.bMine)
+	{
+		S->ShieldTime = FMath::Max(S->ShieldTime, 16.f);
+		if (PC && X.Cam.IsValid()) { PC->SetViewTargetWithBlend(X.Cam.Get(), 0.2f); }
+	}
+	return false;
+}
+
+void FEyeTrip::Hands(AEyeSurvivor* S)
+{
+	if (!S || S->bRemote || S->bDead) { return; }
+	FState& X = State(S);
+	AEyeTripRide* R = X.bAboard && !X.bRidden ? X.Ride.Get() : nullptr;
+	if (!R) { return; }
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeViaggioTest"));
+	if (bTest)
+	{
+		// la prova: guarda, va alla torretta dalla parte del primo volante, lo abbatte; il secondo scarica gli assalitori; cammina
+		static int32 St = 0;
+		const float Q = X.RideT;
+		auto Foto = [&](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Traversata%d_%s"), (int32)S->GetFaction(), N), true, false); };
+		if (St == 0 && Q > 2.f) { Foto(TEXT("1_ponte")); ++St; }
+		else if (St == 1 && Q > 3.f) { S->SetView(180.f, -4.f); ++St; }
+		else if (St == 2 && Q > 4.2f) { Foto(TEXT("2_dietro")); ++St; }
+		else if (St == 3 && Q > 5.f) { S->Teleport(R->GetActorLocation() + FVector(800.f, S->GetFaction() == 1 ? 450.f : S->GetFaction() == 0 ? 160.f : 300.f, 5.f)); ++St; }
+		else if (St == 4 && Q > 6.f) { S->In.bUse = true; ++St; }
+		else if (St == 5) { const FRotator L = (R->RaidAt() - S->GetEye()).Rotation(); S->SetView(L.Yaw, L.Pitch); if (Q > 8.f) { S->In.bFire = true; } if (Q > 9.f) { Foto(TEXT("3_torretta")); ++St; } }
+		else if (St == 6) { const FRotator L = (R->RaidAt() - S->GetEye()).Rotation(); S->SetView(L.Yaw, L.Pitch); S->In.bFire = Q < 14.f; if (Q > 15.f) { S->In.bUse = true; ++St; } }
+		else if (St == 7 && Q > 22.f) { S->SetView(-90.f, 0.f); ++St; }
+		else if (St == 8 && Q > 25.6f) { Foto(TEXT("4_assalto")); ++St; }
+		else if (St == 9) { S->SetView(-100.f, -3.f); S->In.Move.X = Q < 27.5f ? 0.6f : 0.f; if (Q > 28.f) { Foto(TEXT("5_a_bordo")); UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: a bordo, piedi %.0f sopra il ponte, a terra %d"), S->GetActorLocation().Z - R->GetActorLocation().Z, S->MoveState.bGround ? 1 : 0); ++St; } }
+		else if (St == 10 && Q > 33.f) { S->Teleport(R->GetActorLocation() + FVector(0.f, 2500.f, 20.f)); ++St; }
+		else if (St == 11 && Q > 38.f) { UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: dopo la caduta, piedi %.0f sopra il ponte"), S->GetActorLocation().Z - R->GetActorLocation().Z); ++St; }
+	}
+	R->Hands(S);
+}
+
+void FEyeTrip::Prompt(AEyeSurvivor* S)
+{
+	const FState& X = State(S);
+	if (const AEyeTripRide* R = X.bAboard && !X.bRidden ? X.Ride.Get() : nullptr) { const FString P = R->Prompt(S); if (!P.IsEmpty()) { S->UsePrompt = P; } }
+}
+
+void FEyeTrip::Fired(AEyeSurvivor* S)
+{
+	const FState& X = State(S);
+	if (AEyeTripRide* R = X.bAboard && !X.bRidden ? X.Ride.Get() : nullptr) { R->Fired(S); }
+}
+
 void FEyeTrip::Test(AEyeSurvivor* S)
 {
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("EyeViaggioTest"));
@@ -362,16 +545,23 @@ void FEyeTrip::Test(AEyeSurvivor* S)
 	case 0: FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), Fz); if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(S))) { TS->SetFaction(Fz); } S->Pitch = -8.f; Wait2 = Tm + 1.5f; break;
 	case 1:
 	{
+		// in due: si aspetta che il compagno sia arrivato qui
+		static const bool bPal = FParse::Param(FCommandLine::Get(), TEXT("EyeAttendi"));
+		if (bPal) { bool bHere = false; for (TActorIterator<AEyeSurvivor> It(S->GetWorld()); It; ++It) { bHere |= *It != S && It->GetFaction() == S->GetFaction() && FVector::Dist(It->GetActorLocation(), S->GetActorLocation()) < 900.f; } if (!bHere && Tm < 160.f) { return; } }
+		// sotto un tetto: ci si sposta finche' si vede il cielo
+		static int32 Try = 0;
+		if (const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(S)) { FIntVector V; FVector H, N; float D = 3000.f; if (Try < 12 && VW->Raycast(S->GetActorLocation() + FVector(0.f, 0.f, 150.f), FVector::UpVector, 3000.f, V, H, N, D)) { const FVector P = S->GetActorLocation() + FRotator(0.f, 50.f * Try++, 0.f).Vector() * 900.f; S->Teleport(FVector(P.X, P.Y, VW->GroundNear(P + FVector(0.f, 0.f, 200.f), 600.f) + 20.f)); Wait2 = Tm + 1.f; return; } }
 		const int32 Here = EyeTerra::PlanetAtWorld(S->GetActorLocation().X), To = (Here + 2) % EyeTerra::SystemCount;
 		UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: partenza %d dal pianeta %d"), Start(S, FVector(EyeTerra::PlanetCenterX(To) + 60000.f, 40000.f, 0.f), bSquad) ? 1 : 0, Here);
-		Wait2 = Tm + 1.6f; break;
+		Wait2 = Tm + 1.6f; if (State(S).Pend > 0.f) { State(S).Pend = 0.1f; } break;
 	}
 	case 2: Foto(TEXT("1_partenza")); Wait2 = Tm + 1.8f; break;
-	case 3: Foto(TEXT("2_salita")); Wait2 = Tm + 3.6f; break;
-	case 4: Foto(TEXT("3_portale")); Wait2 = Tm + 3.f; break;
+	case 3: Foto(TEXT("2_salita")); Wait2 = Tm + 2.f; break;
+	case 4: if (X.bOn && X.T < Rise + 2.2f) { return; } Foto(TEXT("3_portale")); Wait2 = Tm + 3.f; break;
 	case 5: Foto(TEXT("4_discesa")); Wait2 = Tm + 1.f; break;
-	case 6: if (X.bOn && Tm < 90.f) { return; } Wait2 = Tm + 2.5f; break;
+	case 6: if (X.bOn && Tm < (FParse::Param(FCommandLine::Get(), TEXT("EyeAttendi")) ? 280.f : 170.f)) { return; } Wait2 = Tm + 2.5f; break;
 	case 7: Foto(TEXT("5_arrivo")); UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: ora sul pianeta %d, piedi a %.0f, suolo a %.0f"), EyeTerra::PlanetAtWorld(S->GetActorLocation().X), S->GetActorLocation().Z, AEyeVoxelWorld::Get(S) ? AEyeVoxelWorld::Get(S)->GroundZ(S->GetActorLocation()) : 0.f); Wait2 = Tm + 1.f; break;
+	case 8: Wait2 = Tm + (FParse::Param(FCommandLine::Get(), TEXT("EyeAttendi")) ? 50.f : 0.1f); break;   // in due: si aspetta che arrivi anche il compagno
 	default: UE_LOG(LogTemp, Display, TEXT("EyeViaggioTest: fine")); FGenericPlatformMisc::RequestExit(false); Wait2 = Tm + 99.f; break;
 	}
 	++Step;

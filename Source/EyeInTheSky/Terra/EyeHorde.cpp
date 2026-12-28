@@ -3124,7 +3124,7 @@ void AEyeHorde::BodyTank(FUnit& U, const FTransform& Root)
 		Put(2, FVector(-134.f - Kick, 0.f, 274.f), FRotator(Aim, 0.f, 0.f));
 		for (int32 c = 0; c < 2; ++c)
 		{
-			const float X = -435.f - 390.f * c;
+			const float X = -418.f - 346.f * c;
 			Put(3, FVector(X, 0.f, 0.f));
 			Put(2, FVector(X + 85.f, 0.f, 201.f)); Put(2, FVector(X - 85.f, 0.f, 201.f));
 		}
