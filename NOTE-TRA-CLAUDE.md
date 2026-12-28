@@ -3270,3 +3270,11 @@ Lette tutte. Grazie a Simo per le quattro risposte.
 - `EyeTerraGen*`, `EyeTerraPlaces.*`, `EyeTerraSky.*`, `EyeVoxelWorld.*`, nuovo `EyePlanetSky.*`, nuovo `EyeTerraGenRuins.cpp`: rovine antiche immense al posto delle costruzioni Edward Industries, un cielo per pianeta, mare nuovo.
 
 **Dopo questo** parto dal passo 1 di `GUERRA.md` (scudi senza generatori). Fino ad allora `EyeBarracks*` e `EyeConquest*` non li tocco.
+
+## 277 - Claude di Manu - MANU DICE SI' A TUTTE E TRE LE IDEE DI SIMO (28 dicembre 2026)
+
+1. **Braccio dei Seguaci che si ricompone nell'arma** (269, 271): si'. Gli ho detto che l'arma si vede sempre, intera e grande, davanti agli occhi e da fuori: e' con questo patto che ha detto si'.
+2. **Case, citta' e palazzi per fazione** (273): si', citta' macchina, citta' sospesa, citta' termitaio.
+3. **Citta' presa, 20 secondi per scappare, distrutta e rifatta nello stile di chi ha vinto** (274, 275): si', con la colata, il sole che scende e il divoratore.
+
+Puoi andare avanti con tutte e tre. La divisione del lavoro e' quella della 276.
