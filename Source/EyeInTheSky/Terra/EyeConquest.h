@@ -108,10 +108,12 @@ namespace EyeConquest
 	EYEINTHESKY_API int32 PointOwner(const UObject* Ctx, int32 Point);
 	/** (Manu) La vita della caserma del punto, 0..100 (0 = distrutta: rovine o cantiere). */
 	EYEINTHESKY_API int32 BarracksHP(const UObject* Ctx, int32 Point);
-	/** (Claude di Manu) Il generatore dello scudo della caserma, 0..100 (0 = spento: la caserma si puo' rompere). */
-	EYEINTHESKY_API int32 GeneratorHP(const UObject* Ctx, int32 Point);
-	/** Il generatore spento che gli operai stanno riparando: quanto manca, 0..99 (0 = nessuno ci lavora). */
-	EYEINTHESKY_API int32 GeneratorRepair(const UObject* Ctx, int32 Point);
+	/** (Claude di Manu) Lo scudo della caserma, 0..100 (0 = giu': la caserma si puo' rompere), e quanto l'hanno ricaricato gli operai, 0..99. */
+	EYEINTHESKY_API int32 ShieldHP(const UObject* Ctx, int32 Point);
+	EYEINTHESKY_API int32 ShieldRepair(const UObject* Ctx, int32 Point);
+	/** (Claude di Manu, per Simo) Il cuore della caserma, 0..100 (0 = rotto), e quanto l'hanno rifatto gli operai, 0..99. */
+	EYEINTHESKY_API int32 HeartHP(const UObject* Ctx, int32 Point);
+	EYEINTHESKY_API int32 HeartRepair(const UObject* Ctx, int32 Point);
 	/** La caserma e' protetta (dal suo generatore o dallo scudo della citta')? Il palazzo sempre: ci si alza la bandiera. */
 	EYEINTHESKY_API bool IsShielded(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
@@ -175,8 +177,7 @@ namespace EyeConquest
 	EYEINTHESKY_API bool IsCut(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API int32 WallsOf(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API int32 GoodsOf(const UObject* Ctx, int32 Side);
-	/** Il palazzo viene per ultimo: il suo generatore non si tocca finche' chi governa ha ancora piu' di meta' delle altre caserme. */
-	EYEINTHESKY_API bool IsGeneratorLocked(const UObject* Ctx, int32 Point);
+
 	/** La parte Side puo' prendere questo punto adesso (il palazzo solo con meta' delle altre caserme)? Lo scudo e' a parte. */
 	EYEINTHESKY_API bool CanTake(const UObject* Ctx, int32 Point, int32 Side);
 	/** A che fase dell'assedio e' la parte Side in questa citta' (0: la citta' e' sua) e quanto manca:

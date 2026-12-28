@@ -25,7 +25,6 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 	if (!L || !NS || !PC || Step >= 99) { return; }
 	auto Next = [&](int32 S) { Step = S; ST = 0.f; };
 	auto Shot = [&](const TCHAR* N) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Assalto_%02d_%s"), Shots++, N), true, false); };
-	auto Fire = [&](bool bDown) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f)); };
 	Me->Heal(100.f);
 	FEyeSiegeView V;
 	const bool bGuide = SiegeTargets(Me, V);
@@ -39,12 +38,6 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 		// davanti al bersaglio, dalla parte del centro citta', guardandolo
 		const FVector G = V.Aims[0].Ground;
 		FVector D = (L->Cities[City].Center() - G).GetSafeNormal2D();
-		// come chi gioca: gira attorno finche' il bersaglio si vede
-		for (int32 k = 0; k < 24 && V.Aims[0].bGen; ++k)
-		{
-			const FVector Dk = D.RotateAngleAxis(15.f * (k % 2 ? -(k + 1) / 2 : k / 2), FVector::UpVector);
-			if (AimClear(G + Dk * Away + FVector(0.f, 0.f, 320.f), V.Aims[0])) { D = Dk; UE_LOG(LogTemp, Display, TEXT("EyeAssalto: si vede girando di %d passi"), k); break; }
-		}
 		FVector To = G + (D.IsNearlyZero() ? FVector(1.f, 0.f, 0.f) : D) * Away + FVector(0.f, 0.f, 150.f);
 		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { To.Z = FMath::Max<double>(To.Z, W->GroundNear(To, 900.f) + 20.f); }   // non sotto terra
 		Me->Teleport(To);
@@ -91,28 +84,24 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 	case 3:
 		if (!bGuide) { return; }
 		Face(230.f);
-		if (ST > 4.f && ST - Dt <= 4.f) { Shot(TEXT("fase1_generatore")); Hp0 = V.Aims[0].HP; }
+		if (ST > 4.f && ST - Dt <= 4.f) { Shot(TEXT("fase1_scudo")); Hp0 = V.Aims[0].HP; }
 		if (ST > 2.f && ST - Dt <= 2.f) { Shot(TEXT("fase1_arrivo")); }
-		if (ST > 4.8f && ST < 11.f) { static float Tap = 0.f; Tap -= Dt; if (Tap <= 0.f) { Fire(true); Tap = 0.24f; } else if (Tap < 0.12f) { Fire(false); } }
-		if (ST > 9.f && ST - Dt <= 9.f) { Shot(TEXT("fase1_sparo")); }
-		if (ST > 11.5f)
+		if (ST > 5.f)
 		{
-			Fire(false);
-			UE_LOG(LogTemp, Display, TEXT("EyeAssalto: %s sparando al generatore scende: %d%% -> %d%% (%s)"), V.Aims[0].HP < Hp0 || !V.Aims[0].bGen ? TEXT("OK") : TEXT("BLOCCATO"), Hp0, V.Aims[0].HP, V.Aims[0].bGen ? TEXT("ancora acceso") : TEXT("spento"));
 			Aim0 = V.Aims[0].Point;
-			DamageGenerator(NS->Conquest, Aim0, 1e6f, F);
+			UE_LOG(LogTemp, Display, TEXT("EyeAssalto: %s lo scudo e' acceso e si entra lo stesso (%d)"), IsShielded(this, Aim0) ? TEXT("OK") : TEXT("BLOCCATO"), Hp0);
 			Next(4);
 		}
 		break;
 	case 4:
 	case 6:
 	{
-		// scudo giu': dalla porta si entra A PIEDI e si resta nel rettangolo (4 una caserma, 6 il palazzo)
+		// con lo scudo acceso: dalla porta si entra A PIEDI e si resta nel rettangolo (4 una caserma, 6 il palazzo)
 		const FPoint& Pt = L->Points[Aim0];
 		const FVector Out = (Pt.BarracksDoor() - Pt.BarracksFeet()).GetSafeNormal2D();
 		if (ST > 1.f && ST - Dt <= 1.f) { Me->Teleport(Pt.BarracksDoor() + Out * 900.f + FVector(0.f, 0.f, 150.f)); }
 		if (ST > 1.2f && ST < 9.f) { const FRotator R = (Pt.BarracksFeet() + FVector(0.f, 0.f, 200.f) - Me->GetEye()).Rotation(); Me->SetView(R.Yaw, R.Pitch); }
-		if (ST > 3.5f && ST - Dt <= 3.5f) { Shot(Step == 4 ? TEXT("scudo_giu") : TEXT("palazzo_scudo_giu")); PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.f)); }
+		if (ST > 3.5f && ST - Dt <= 3.5f) { Shot(Step == 4 ? TEXT("alla_porta") : TEXT("palazzo_porta")); PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Pressed, 1.f)); }
 		if (ST > 8.f && ST - Dt <= 8.f)
 		{
 			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, IE_Released, 0.f));
@@ -138,7 +127,7 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 		break;
 	}
 	case 5:
-		// le altre fino a meta' (qui si danno per prese), poi il generatore del palazzo
+		// le altre fino a meta' (qui si danno per prese), poi il palazzo
 		if (ST > 2.f && ST - Dt <= 2.f)
 		{
 			int32 Done = 0, Total = 0;
@@ -156,7 +145,6 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 		{
 			Shot(TEXT("fase2_palazzo"));
 			Aim0 = L->Cities[City].FirstPoint;
-			DamageGenerator(NS->Conquest, Aim0, 1e6f, F);
 			Next(6);
 		}
 		break;

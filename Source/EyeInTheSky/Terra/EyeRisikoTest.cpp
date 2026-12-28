@@ -77,15 +77,14 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 		const int32 p = L->Cities[City].FirstPoint;
 		S.Reserve[F] += 100;
 		// il palazzo prima degli altri: non si deve poter toccare
-		DamageGenerator(S, p, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: fase %s, generatore del palazzo %d (deve essere 100), scudo della prima caserma %d (1), palazzo prendibile %d (0)"), *PhaseNow(), (int32)S.Generators[p], IsShielded(this, p + 1) ? 1 : 0, CanTake(this, p, F) ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: fase %s, scudo del palazzo %d (deve essere 100), scudo della prima caserma %d (1), palazzo prendibile %d (0)"), *PhaseNow(), (int32)S.Generators[p], IsShielded(this, p + 1) ? 1 : 0, CanTake(this, p, F) ? 1 : 0);
 		Shot(TEXT("1_generatori"));
 		Next();
 	}
 	else if (Step == 2 && Wait > 1.f)
 	{
-		DamageGenerator(S, L->Cities[City].FirstPoint + 1, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: spento il primo generatore: scudo %d (0), gli altri scudi %d (1)"), IsShielded(this, L->Cities[City].FirstPoint + 1) ? 1 : 0, IsShielded(this, L->Cities[City].FirstPoint + 2) ? 1 : 0);
+		DropShield(S, L->Cities[City].FirstPoint + 1, F, TEXT("PROVA"));
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: giu' il primo scudo: scudo %d (0), gli altri scudi %d (1)"), IsShielded(this, L->Cities[City].FirstPoint + 1) ? 1 : 0, IsShielded(this, L->Cities[City].FirstPoint + 2) ? 1 : 0);
 		Next();
 	}
 	else if (Step == 3 && Wait > 3.f) { Shot(TEXT("2_scudo")); Next(); }
@@ -101,8 +100,7 @@ void AEyeWar::RisikoTest(float Dt, AEyeSurvivor* Me)
 	else if (Step == 6 && Wait > 1.f)
 	{
 		const FCityInfo& CI = L->Cities[City];
-		DamageGenerator(S, CI.FirstPoint, 1e6f, F);
-		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: scudo del palazzo giu': fase %s (deve essere 3), prendibile %d (1)"), *PhaseNow(), CanTake(this, CI.FirstPoint, F) ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("EyeRisikoTest: tocca al palazzo: fase %s (deve essere 2), prendibile %d (1)"), *PhaseNow(), CanTake(this, CI.FirstPoint, F) ? 1 : 0);
 		Go(L->Points[CI.FirstPoint].BarracksFeet() + FVector(100.f, 60.f, 60.f), L->Points[CI.FirstPoint].BarracksDoor());
 		// niente difensori: qui si prova il rettangolo, non la mira
 		S.Garrison[City * Sides + CityGovernor(this, City)] = 0;

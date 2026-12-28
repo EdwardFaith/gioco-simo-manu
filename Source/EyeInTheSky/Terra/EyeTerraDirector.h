@@ -322,7 +322,7 @@ public:
 	UFUNCTION(Exec) void EyeGive(int32 Item, int32 Count);
 	/** Vai al luogo: 0 avamposto banditi, 1 covo, 2 sopravvissuti, 3 base celeste, 4 metro */
 	UFUNCTION(Exec) void EyeGo(int32 Place);
-	/** Vai al bioma: 0 il mare, 1 le fabbriche della Edward, 2 le montagne */
+	/** Vai al bioma: 0 il mare, 1 le rovine antiche, 2 le montagne */
 	UFUNCTION(Exec) void EyeGoBiome(int32 Kind);
 
 private:

@@ -176,11 +176,8 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 	}
 
 	// --- i ruoli ---
-	const bool bShield = EyeConquest::IsShielded(this, Best);
 	const FTransform X = BaseFrame(Pt);
 	const FVector Perp(-A.Dir.Y, A.Dir.X, 0.f);
-	const FVector Gen = War->GeneratorFeet(Best);
-	const FVector GenOut = (Gen - Feet).GetSafeNormal2D();
 	int32 In = 0, Fi = 0;
 	for (int32 k = 0; k < Sq.Num(); ++k)
 	{
@@ -197,12 +194,6 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 			Q.Role = RoleFire;
 			Q.Order = (uint8)Fi++;
 			Goal = Feet + (A.Dir + Perp * ((Q.Order % 2) ? 0.55f : -0.55f) * (Fi > 1 || Q.bTanks ? 1.f : 0.f)).GetSafeNormal2D() * (Q.bTanks ? FireDist + 1300.f : FireDist);
-		}
-		else if (bShield)
-		{
-			Q.Role = RoleSapper;
-			Q.Order = (uint8)In++;
-			Goal = Gen + GenOut * 700.f;
 		}
 		else
 		{
@@ -232,7 +223,6 @@ bool AEyeHorde::CanMuster(int32 Point, int32 Side) const
 	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(this, Point) != Side || BarracksHP(this, Point) <= 0) { return false; }
 	// (se la stanno prendendo non ne esce piu' nessuno: se no il rettangolo non si libererebbe mai)
 	if (const FEyeNetFront* F = EyeConquest::Front(this, Point); F && F->Capper >= 0 && F->Capper != Side && F->Progress > 0) { return false; }
-	if (EyeConquest::IsShielded(this, Point)) { return true; }
 	const FPoint& Pt = L->Points[Point];
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
@@ -324,15 +314,6 @@ bool AEyeHorde::PostOf(const FUnit& U, const FSquad& Q, FVector& Out, bool& bHol
 			const FVector Dir = (Q.Goal - Pt.BarracksFeet()).GetSafeNormal2D();
 			Out = Q.Goal + FVector(-Dir.Y, Dir.X, 0.f) * (Q.bTanks ? ((S % 2) ? 700.f : -700.f) : (S - 5.5f) * 190.f) + Dir * (S % 3) * 140.f;
 			bHold = U.Kind == EyeHordeKind::Sniper || U.Kind == EyeHordeKind::Heavy || U.Kind == EyeHordeKind::Rocket;
-		}
-		else if (Q.Role == RoleSapper)
-		{
-			// attorno al generatore dal lato di fuori: la prima squadra addosso, le altre un po' piu' larghe a coprirla
-			const FVector Gen = War->GeneratorFeet(Q.GoalPoint);
-			const float Base = (Gen - Pt.BarracksFeet()).Rotation().Yaw;
-			const float An = FMath::DegreesToRadians(Base + (S - 5.5f) * (Q.Order == 0 ? 15.f : 17.f) + Q.Order * 7.f);
-			Out = Gen + FVector(FMath::Cos(An), FMath::Sin(An), 0.f) * (480.f + (S % 3) * 130.f + Q.Order * 520.f);
-			bHold = Q.Order == 0;
 		}
 		else if (Q.Order == 0) { Out = Inside(S); bHold = true; return true; }
 		else { Out = Around(((S + 0.5) / 12.0 + Q.Order * 0.04) * 2.0 * PI, W + 420.0 + Q.Order * 160.0 + (S % 2) * 130.0); }
@@ -429,15 +410,6 @@ void AEyeHorde::StepUnit(FUnit& U, float Dt)
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	if (!L || !W || !L->Points.IsValidIndex(U.Base) || U.Kind == EyeHordeKind::Tank) { U.Pos = Next; return; }
 	const FPoint& Pt = L->Points[U.Base];
-	// lo scudo: i nemici restano fuori
-	if (U.Side != PointOwner(this, U.Base) && EyeConquest::IsShielded(this, U.Base))
-	{
-		const FTransform X = BaseFrame(Pt);
-		FVector P = X.InverseTransformPosition(Next);
-		const double R = Walls(Pt) + 190.0;
-		const double D = FMath::Pow(FMath::Pow(FMath::Abs(P.X), 5.0) + FMath::Pow(FMath::Abs(P.Y), 5.0), 0.2);
-		if (D < R && D > 1.0) { P.X *= R / D; P.Y *= R / D; const double Z = Next.Z; Next = X.TransformPosition(P); Next.Z = Z; }
-	}
 	// i muri: si scivola di lato; incastrato da un pezzo, passa (meglio che fermo per sempre)
 	const FVector D = Next - Pt.BarracksFeet();
 	const bool bClose = FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)) < Pt.Half + 200.f;
@@ -476,8 +448,8 @@ FString AEyeHorde::DebugPlan() const
 		for (const FSquad& Q : Squads) { if (Q.bUsed && Q.City * Sides + Q.Side == It.Key && Q.Mode == Attack) { ++N[Q.Role % 3]; M += Q.Members; } }
 		int32 In[4];
 		CountInRect(L->Points[A.Target].BarracksFeet(), L->Points[A.Target].Half, In);
-		Out += FString::Printf(TEXT("[%s -> %s: %s da %.0f s, %d uomini, squadre assalto %d guastatori %d fuoco %d, dentro %d/%d/%d/%d, generatore %d] "), SideName(It.Key % Sides), *L->Points[A.Target].Name,
-			A.Stage == 0 ? TEXT("raduno") : TEXT("assalto"), A.T, M, N[RoleAssault], N[RoleSapper], N[RoleFire], In[0], In[1], In[2], In[3], EyeConquest::GeneratorHP(this, A.Target));
+		Out += FString::Printf(TEXT("[%s -> %s: %s da %.0f s, %d uomini, squadre assalto %d fuoco %d, dentro %d/%d/%d/%d, scudo %d] "), SideName(It.Key % Sides), *L->Points[A.Target].Name,
+			A.Stage == 0 ? TEXT("raduno") : TEXT("assalto"), A.T, M, N[RoleAssault], N[RoleFire], In[0], In[1], In[2], In[3], EyeConquest::ShieldHP(this, A.Target));
 	}
 	return Out;
 }

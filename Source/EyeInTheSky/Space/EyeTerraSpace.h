@@ -127,6 +127,20 @@ public:
 	/** (Claude di Simo) la navetta e' in viaggio verso un altro pianeta: niente orbita libera intanto (come il viaggio della nave-casa). */
 	void SetWingTrip(bool b) { bWingTrip = b; }
 	bool bWingTrip = false;
+	// (Claude di Manu) L'IPERGUIDA RIFATTA: il viaggio e' uno solo, senza stacchi. Si parte da dove sei, il pianeta resta davanti
+	// al muso e cresce, e si esce davanti a lui, non sopra. Prima all'inizio e alla fine si saltava da un'altra parte del cielo.
+	/** Da che parte vedi la meta mentre viaggi (zero se non si viaggia): il muso la segue. */
+	FVector GetTripDir() const { return TripDir; }
+	/** Da che parte vedi un pianeta adesso (zero: non si vede). bBlocked: il pianeta di sotto e' in mezzo. */
+	FVector GetDirTo(int32 Index, bool& bBlocked) const;
+	/** Fine del viaggio: si passa nello spazio della meta. Ritorna dove mettere la nave (il cielo resta identico). */
+	FVector Arrive(int32 Target, const FVector& From);
+	/** A che distanza dal centro si esce dall'iperguida. */
+	static double ArriveDistance(int32 Target);
+	FVector TripDir = FVector::ZeroVector;
+	FVector3d TripOff = FVector3d::ZeroVector;
+	FVector ArrivedAt = FVector::ZeroVector, ArrivedFrom = FVector::ZeroVector;
+	int32 Settle = 0;   // fotogrammi in cui la telecamera sta ancora arrivando
 	static constexpr float PlanetDistance = 1400000.f;
 	/** Le cose piu' lontane dell'Occhio si disegnano dietro di lui (l'Occhio sta a 24 km). */
 	static constexpr float BehindEyeDistance = 3000000.f;
@@ -185,6 +199,11 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AtmoLayers;   // lo strato continuo dell'aria, al posto dei cumuli
 	float WarpBlend = 0.f;
  UPROPERTY() TObjectPtr<class UEyeMesh> DeepSky;
+	// (Claude di Manu) il cunicolo dell'iperguida: fili di luce che scorrono attorno, col centro sempre libero (M_Iperguida)
+	void UpdateTunnel(const FVector& Cam, const FVector& Fwd, const FLinearColor& Col, bool bTravel, float Dt);
+	UPROPERTY() TObjectPtr<class UEyeMesh> TunnelMesh;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> TunnelMat;
+	float TunnelRun = 0.f, TunnelSpeed = 0.f;
  UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> StarLayers;
  float StreakAcc = 0.f;   // GAME FEEL: le strisce di velocita' intorno alla nave
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Plasma;

@@ -397,7 +397,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 			const int32 Bc = CityAt(this, At, 0.f);
 			for (int32 p = Bc >= 0 ? BL->Cities[Bc].FirstPoint : 0; Bc >= 0 && p < BL->Cities[Bc].FirstPoint + BL->Cities[Bc].NumPoints; ++p)
 			{
-				if (BL->Points[p].Contains(At) && EyeConquest::IsShielded(this, p)) { Me->ShowMessage(TEXT("LO SCUDO FERMA LE BOMBE: PRIMA SPEGNETE IL GENERATORE"), 3.5f); return false; }
+				if (BL->Points[p].Contains(At) && EyeConquest::IsShielded(this, p)) { Me->ShowMessage(TEXT("LO SCUDO FERMA LE BOMBE: PRIMA PRENDETE LA CASERMA"), 3.5f); return false; }
 			}
 		}
 	}

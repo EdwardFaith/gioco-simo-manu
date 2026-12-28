@@ -442,7 +442,7 @@ bool AEyeFieldProps::Place(int32 Point, int32 Side, uint8 Kind, int32 Try, bool&
 	I.At = FVector(V.X * VoxelSize, V.Y * VoxelSize, (V.Z + 1) * VoxelSize);
 	const FVector P = I.At;
 	if (FVector::Dist2D(P, Pt.Feet()) < 650.f || FVector::Dist2D(P, Pt.BarracksDoor()) < 750.f || Pt.Contains(P)) { return false; }
-	if (const AEyeWar* War = AEyeWar::Get(this)) { if (FVector::Dist2D(P, War->GeneratorFeet(Point)) < 550.f || FVector::Dist2D(P, War->FlakYard(Point)) < 450.f) { return false; } }
+	if (const AEyeWar* War = AEyeWar::Get(this)) { if (FVector::Dist2D(P, War->FlakYard(Point)) < 450.f) { return false; } }
 	// lontano dagli altri oggetti, dai mezzi e da chi gioca
 	FBox Mine(ForceInit);
 	for (int32 p = 0; p < PartsOf(Kind); ++p) { TArray<FBox> Ls; Shapes(Kind, p, Ls); for (const FBox& B : Ls) { Mine += B.TransformBy(Frame(I)); } }

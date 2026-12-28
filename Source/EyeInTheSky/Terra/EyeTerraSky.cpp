@@ -8,8 +8,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Core/EyeMesh.h"
+#include "Terra/EyePlanetSky.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "GameFramework/PlayerController.h"
 
 namespace
@@ -142,7 +145,20 @@ void AEyeTerraSky::BeginPlay()
 	EyeCorona->SetVisibleInRayTracing(false);
 	EyeCorona->SetTranslucentSortPriority(-5);
 	EyeCorona->RegisterComponent();
-	// niente lune ne' pianeti nel cielo: solo l'Occhio (piu' pulito e piu' leggero)
+	// (Claude di Manu) il cielo del pianeta: una sfera attorno alla telecamera, oltre l'Occhio (M_CieloPianeta)
+	Dome = NewObject<UStaticMeshComponent>(this);
+	Dome->SetupAttachment(RootComponent);
+	Dome->SetAbsolute(true, true, true);
+	Dome->SetStaticMesh(EyeAssets::Shape(TEXT("Sphere")));
+	DomeMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_CieloPianeta")), this);
+	Dome->SetMaterial(0, DomeMat);
+	Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Dome->SetCastShadow(false);
+	Dome->bNeverDistanceCull = true;
+	Dome->SetVisibleInRayTracing(false);
+	Dome->SetTranslucentSortPriority(-10);
+	Dome->SetWorldScale3D(FVector(3200000.f / 50.f));
+	Dome->RegisterComponent();
 	Evaluate();
 }
 
@@ -325,17 +341,10 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 	// tutto no. Di notte non si scurisce oltre.
 	{
 		const int32 Pl = EyeTerra::PlanetAtWorld(Cam.X);
-		struct FStyle { FLinearColor Sky, Fog; float Keep, SkyMul, FogMul, Sun, Amb; };
-		FStyle S;
-		switch (EyeTerra::CityStyle(Pl))
-		{
-		case 1: S = { FLinearColor(0.56f, 0.86f, 1.58f), FLinearColor(1.08f, 1.f, 0.95f), 0.2f, 0.8f, 0.6f, 1.4f, 0.85f }; break;
-		case 2: S = { FLinearColor(0.5f, 1.02f, 1.36f), FLinearColor(0.82f, 1.18f, 0.94f), 0.12f, 0.5f, 0.5f, 1.05f, 0.7f }; break;
-		default: S = { FLinearColor(0.84f, 0.98f, 1.2f), FLinearColor(1.1f, 1.f, 0.92f), 0.4f, 0.6f, 0.55f, 1.05f, 1.05f }; break;
-		}
-		if (Pl == 2) { S.SkyMul = 0.8f; S.FogMul = 1.f; S.Sun = 1.15f; S.Amb = 1.5f; }   // Gran Banda e' gia' scurita qui sopra
-		if (Pl == 0 || Pl == 12) { S.Keep = 0.2f; }                       // Terra e Tempesta: grigio pioggia
-		if (Pl == 4 || Pl == 14 || Pl == 9) { S.Fog = FLinearColor(0.82f, 1.f, 1.2f); S.Sun = 1.1f; }   // Gelo, Aurora, Abisso: fredde
+		// (Claude di Manu, 28/12) ogni pianeta la sua aria (EyePlanetSky.cpp); del colore dell'ora resta solo un po'
+		const FEyePlanetSky& Row = EyePlanetSky::Of(Pl);
+		struct { FLinearColor Sky, Fog; float Keep, SkyMul, FogMul, Sun, Amb; } S{ Row.Air, Row.Haze, 0.15f, Row.AirMul, Row.HazeMul, Row.SunMul, Row.Amb };
+		Look.SunColor *= FMath::Lerp(FLinearColor::White, Row.Sun, Daylight);
 		const float DayK = Daylight;
 		auto Toward = [DayK](FLinearColor& C, const FLinearColor& T, float Keep, float Mul)
 		{
@@ -348,6 +357,7 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 		Look.SunIntensity *= FMath::Lerp(1.f, S.Sun, DayK);
 		Look.SkyLight *= FMath::Lerp(4.5f, S.Amb, DayK);   // di notte il cielo e' quasi nero: senza spinta la strada non si legge
 	}
+	UpdateDome(Cam);
 	// SPAZIO: salendo con la nave-casa il cielo diventa spazio nero (Space/EyeTerraSpace)
 	if (const float SpaceA = AEyeTerraSpace::SkyAlpha(this); SpaceA > 0.f)
 	{
@@ -363,4 +373,39 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 	{
 		Player->Glare(Dt);
 	}
+}
+
+void AEyeTerraSky::UpdateDome(const FVector& Cam)
+{
+	if (!Dome || !DomeMat) { return; }
+	const int32 Pl = EyeTerra::PlanetAtWorld(Cam.X);
+	static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("EyeCieloVecchio"));   // per confrontare
+	const float Show = bOff || EyeTerra::IsMoon(Pl) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 2.f, 0.f, 1.f);
+	if (Dome->IsVisible() != Show > 0.01f) { Dome->SetVisibility(Show > 0.01f); }
+	if (Show <= 0.01f) { return; }
+	Dome->SetWorldLocation(Cam);
+	const FEyePlanetSky& R = EyePlanetSky::Of(Pl);
+	if (DomePlanet != Pl)
+	{
+		DomePlanet = Pl;
+		auto Moon = [&](const TCHAR* Where, const TCHAR* Color, const FEyePlanetSky::FMoon& M)
+		{
+			const FVector D = FRotator(M.El, M.Az, 0.f).Vector();
+			DomeMat->SetVectorParameterValue(Where, FLinearColor(D.X, D.Y, D.Z, FMath::Sin(FMath::DegreesToRadians(M.R))));
+			DomeMat->SetVectorParameterValue(Color, FLinearColor(M.Col.R, M.Col.G, M.Col.B, (float)M.Type));
+		};
+		Moon(TEXT("LunaA"), TEXT("LunaAColore"), R.A); Moon(TEXT("LunaB"), TEXT("LunaBColore"), R.B);
+		DomeMat->SetVectorParameterValue(TEXT("Anello"), R.Ring); DomeMat->SetVectorParameterValue(TEXT("AnelloColore"), R.RingCol);
+		DomeMat->SetVectorParameterValue(TEXT("Aurora"), R.Aurora); DomeMat->SetVectorParameterValue(TEXT("AuroraB"), R.AuroraB);
+		DomeMat->SetVectorParameterValue(TEXT("Stelle"), R.Stars);
+		FLinearColor Nb = R.Clouds; if (R.bRealClouds) { Nb.R = 0.f; }
+		DomeMat->SetVectorParameterValue(TEXT("Nubi"), Nb);
+	}
+	// le nuvole prendono la luce dell'ora: brace all'alba, buie di notte
+	const FLinearColor Lum = Look.SunColor * (Look.SunIntensity * 0.085f) + FLinearColor(0.02f, 0.022f, 0.03f);
+	DomeMat->SetVectorParameterValue(TEXT("NubeChiara"), FLinearColor(R.Light.R * Lum.R, R.Light.G * Lum.G, R.Light.B * Lum.B, R.Light.A));
+	const float Lm = FMath::Lerp(Lum.GetLuminance(), 0.03f, 0.1f);
+	DomeMat->SetVectorParameterValue(TEXT("NubeScura"), FLinearColor(R.Dark.R * Lm, R.Dark.G * Lm, R.Dark.B * Lm, R.Dark.A));
+	DomeMat->SetVectorParameterValue(TEXT("Sole"), FLinearColor(SunDir.X, SunDir.Y, SunDir.Z, Daylight));
+	DomeMat->SetScalarParameterValue(TEXT("Forza"), Show);
 }

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Terra/EyeSpiderGait.h"
+#include "Terra/EyeBodyWeight.h"
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeStyle.h"
@@ -225,6 +226,7 @@ private:
 	/** (Claude di Manu) le ginocchia del ragno e i piedi piantati nel mondo (Terra/EyeSpiderGait.h). */
 	USceneComponent* SpiderKnee[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 	FEyeSpiderGait Gait;
+	FEyeWeight Heavy; FEyeStance Stance; FEyeWings Plumes;   // (Claude di Manu) il peso, i piedi sui gradini, le ali: Terra/EyeBodyWeight.h
 	FVector LastRoot = FVector::ZeroVector, RootVel = FVector::ZeroVector;
 	void BuildSpiderLeg(int32 i, const TCHAR* Prefix);
 	void TickSpiderLegs(float Dt, const FEyeAvatarIn& In, float Air, float Wall, const float (&Raise)[6]);

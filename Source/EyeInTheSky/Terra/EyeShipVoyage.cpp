@@ -133,8 +133,8 @@ void AEyeTerraBase::UpdateVoyage(float Dt, AEyeSurvivor* Me, bool bOwner)
 
 	// GAME FEEL: la vista si allarga con la velocita' e nel salto (l'inclinazione della nave la fa UpdateFlight)
 	// (Claude di Simo) solo un accenno: allargando di piu' la prospettiva si storceva (chiesto da Simo)
-	float Kick = FMath::Min(8.f, ShipVel.Size() / 4000.f) + WarpCharge * 2.f;
-	if (WarpTime >= 0.f) { Kick = 8.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((WarpLength - WarpTime) / 0.7f, 0.f, 1.f); }
+	float Kick = FMath::Min(8.f, ShipVel.Size() / 4000.f) - WarpCharge * 5.f;   // (Claude di Manu) caricando la vista si stringe, poi scatta
+	if (WarpTime >= 0.f) { Kick = 9.f * FMath::Clamp(WarpTime / 0.4f, 0.f, 1.f) * FMath::Clamp((WarpLength - WarpTime) / 0.7f, 0.f, 1.f); }
 	FovKick = FMath::FInterpTo(FovKick, Kick, Dt, 4.f);
 
 	// chi non guida vede il salto quando la nave "sparisce" di colpo verso un altro pianeta
@@ -248,7 +248,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 		// (Claude di Simo) ANNULLARE IL VIAGGIO: X o BACKSPACE al timone, prima del salto. La nave resta dov'e'
 		{
 			const bool bHelmNow = Me && bSeated && Rider.Get() == Me && bOwner && !Me->IsInMenu();
-			if (bHelmNow && !bWarpJumped && WarpTarget != EyeBody && Me && FMath::Fmod(WarpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("X O BACKSPACE: ANNULLA IL VIAGGIO"), 1.6f, false); }
+			if (bHelmNow && !bWarpJumped && WarpTarget != EyeBody && WarpTime - Dt < 0.4f && WarpTime >= 0.4f) { Me->ShowMessage(TEXT("X: ANNULLA IL VIAGGIO"), 2.f, false); }
 			if (bHelmNow && (!bWarpJumped || WarpTarget == EyeBody) && PC && (PC->WasInputKeyJustPressed(EKeys::X) || PC->WasInputKeyJustPressed(EKeys::BackSpace)))
 			{
 				WarpTime = -1.f;
@@ -263,7 +263,7 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 				return;
 			}
 		}
-		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.25f, 8000.f);   // (Edward) un fremito, non un terremoto
+		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.1f, 8000.f);   // (Edward) un fremito, non un terremoto
 		const bool bLong = WarpLength > 3.f;
 		// VERSO L'OCCHIO: a meta' viaggio si e' vicinissimi, la nave brucia; poi l'Occhio la respinge
 		if (WarpTarget == EyeBody)
@@ -281,97 +281,107 @@ void AEyeTerraBase::UpdateWarp(float Dt, AEyeSurvivor* Me, bool bOwner)
 			}
 			bWarpJumped = true;   // nessun pianeta d'arrivo: si torna dove si era
 		}
-		if (bOwner && !bWarpJumped && WarpTime >= (bLong ? WarpLength - 0.2f : 1.3f))
+		if (bOwner && !bWarpJumped && WarpTime >= (bLong ? WarpLength : 1.3f))
 		{
-			// il salto: la nave (e chi c'e' dentro) passa sopra l'altro pianeta, alla stessa quota
 			bWarpJumped = true;
 			const FVector OldOff = ShipOffset;
 			const FQuat OldQ = ShipQuat;
-			const double Delta = PlanetCenterX(WarpTarget) - GetShipCenter().X + FMath::FRandRange(-20000.f, 20000.f);
-			ShipOffset.X += Delta;
+			AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+			if (bLong && Sp && InSystem(WarpTarget))
+			{
+				// (Claude di Manu) L'ARRIVO: la nave passa nello spazio della meta, davanti a lei e con lo stesso muso: non si vede nessuno stacco
+				const FVector To = Sp->Arrive(WarpTarget, GetShipCenter());
+				ShipOffset += To - GetShipCenter();
+			}
+			else
+			{
+				// il salto corto: sopra l'altro pianeta, alla stessa quota
+				ShipOffset.X += PlanetCenterX(WarpTarget) - GetShipCenter().X + FMath::FRandRange(-20000.f, 20000.f);
+			}
 			CarryAboard(OldOff, OldQ, ShipYaw);
 			if (AEyeSurvivor* R = Rider.Get()) { if (bSeated) { FVector Cab; FRotator Lk; GetShipCabin(Cab, Lk); R->Teleport(FlyPoint(Cab)); } }
+			if (bLong) { WarpTime = WarpLength; }
 			SendNetShip(0.f, true);
 			const FPlanetInfo& P = Planet(WarpTarget);
-			if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *P.Name, *P.Desc), 6.f, true); }
+			if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *P.Name, *P.Desc), 5.f, true); }
 		}
+		// chi viaggia sulla nave di un altro aspetta che sia lui a dire che si e' arrivati
+		if (!bOwner && bLong && WarpTime >= WarpLength && WarpTime < WarpLength + 1.5f) { return; }
 		if (WarpTime >= WarpLength)
 		{
 			WarpTime = -1.f;
-			if (bOwner) { ShipVel = GetShipForward() * 3000.f; }
-			// IL COLPO ALL'USCITA: lampo, scossa forte, il pianeta davanti
+			if (bOwner)
+			{
+				// si esce ancora lanciati e si frena in un attimo
+				ShipVel = GetShipForward() * (bLong ? 45000.f : 3000.f);
+				FlySpeed = bLong ? 45000.f : 3000.f;
+				SendNetShip(0.f, true);
+			}
 			AEyeSurvivor::Shake(this, GetShipCenter(), 0.35f, 20000.f);
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 80.f, 12000.f, 0.5f); FX->LightShards(GetShipCenter() + GetShipForward() * 2500.f, 60, FLinearColor(0.7f, 0.85f, 1.f), 6000.f); }
+			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 40.f, 12000.f, 0.35f); }
 			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
 		}
 		return;
 	}
+	// (Claude di Manu) LA ROTTA: J ha scelto la meta. Il muso ci va da solo (UpdateFlight), i motori si caricano e si parte.
+	// Prima l'ipervelocita' partiva per conto suo appena passavi col muso su un pianeta, e le scritte erano quattro.
 	const bool bHelm = Me && bSeated && Rider.Get() == Me && bOwner && !Me->IsInMenu();
-	const bool bJ = bHelm && PC && PC->IsInputKeyDown(EKeys::J);
-	if (bHelm && PC && PC->WasInputKeyJustPressed(EKeys::J))
-	{
-		AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
-		if (A < 0.5f || !Sp || Sp->GetAimedPlanet() < 0)
-		{
-			// solo l'ipervelocita' (la accende UpdateFlight)
-		}
-		else if (!AEyeTerraSpace::InOrbit(this))
-		{
-			Me->ShowMessage(TEXT("PER IL VIAGGIO FRA I PIANETI SALI IN ORBITA (SOPRA 2,5 KM)"), 2.5f, true);
-		}
-		else if (GetEngineHealth() < 0.25f)
-		{
-			Me->ShowMessage(TEXT("MOTORI DISTRUTTI: NIENTE VIAGGIO. SCENDI A TERRA E FALLI RIPARARE AL RAGNO"), 2.5f, true);
-		}
-		else if (UEyeSfx* S = UEyeSfx::Get(this))
-		{
-			S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f);
-		}
-	}
+	if (RouteTo < 0) { WarpCharge = FMath::Max(0.f, WarpCharge - Dt * 1.5f); return; }
 	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	bool bBlocked = false;
+	const FVector To = Sp ? Sp->GetDirTo(RouteTo, bBlocked) : FVector::ZeroVector;
+	if (!bHelm || bWrecking || bLanding || A < 0.5f || To.IsZero() || !AEyeTerraSpace::InOrbit(this)) { DropRoute(bHelm ? Me : nullptr, TEXT("ROTTA PERSA")); return; }
+	if (GetEngineHealth() < 0.25f) { DropRoute(Me, TEXT("MOTORI DISTRUTTI: SCENDI A TERRA E FALLI RIPARARE AL RAGNO")); return; }
+	RouteT += Dt;
+	const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(GetShipForward(), To), -1.f, 1.f)));
+	if (Ang < 25.f) { WarpCharge = FMath::Min(1.f, WarpCharge + Dt / 1.6f); }
+	AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.35f * WarpCharge, 8000.f);
+	if (RouteT > 9.f) { DropRoute(Me, TEXT("NON RIESCO A PUNTARE: GIRA LA NAVE VERSO LA META E RIPREMI J")); return; }
+	if (WarpCharge < 1.f || Ang > (RouteT > 5.f ? 12.f : 4.f)) { return; }
+	WarpTarget = RouteTo;
+	RouteTo = -1;
+	WarpTime = 0.f;
+	WarpLength = FMath::Max(3.4f, VoyageLength(WarpTarget));
+	WarpCharge = 0.f;
+	bWarpJumped = false;
+	bHyper = false;
+	Energy = FMath::Max(0.f, Energy - 30.f);
+	SendNetShip(0.f, true);
+	AEyeSurvivor::Shake(this, GetShipCenter(), 0.5f, 20000.f);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter() + GetShipForward() * 4000.f, FLinearColor(0.6f, 0.8f, 1.f), 40.f, 12000.f, 0.4f); }
+	UE_LOG(LogTemp, Display, TEXT("EyeIperguida: partita verso %d, %.1f s (muso a %.1f gradi, preparata in %.1f s)"), WarpTarget, WarpLength, Ang, RouteT);
+}
+
+bool AEyeTerraBase::TakeRoute(AEyeSurvivor* By)
+{
+	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
 	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
-	// (Edward) ANDARE SUGLI ALTRI PIANETI: prima ci volavi incontro e non arrivavi mai (sono lontanissimi, si
-	// raggiungono solo col viaggio). Ora: in orbita, muso sul pianeta + IPERVELOCITA' per 2 secondi = si parte
-	// da soli; oppure J tenuto come prima. L'energia stellare non blocca piu' il viaggio (se c'e', si consuma).
-	static float AutoHold = 0.f;
-	static int32 LastHint = -1;
-	const bool bCanGo = bHelm && A >= 0.5f && Aimed >= 0 && Aimed != EyeBody && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f;
-	AutoHold = (bCanGo && bHyper) ? AutoHold + Dt : 0.f;
-	if (bCanGo && Aimed != LastHint && Me)
-	{
-		Me->ShowMessage(FString::Printf(TEXT("%s: TIENI IL MUSO SOPRA E VAI IN IPERVELOCITA' (O TIENI J) PER ANDARCI"), *BodyName(Aimed)), 3.5f, true);
-	}
-	LastHint = bCanGo ? Aimed : -1;
-	// puntato ma ancora troppo basso: dillo, invece di non fare niente
-	if (bHelm && bHyper && A >= 0.5f && Aimed >= 0 && Aimed != EyeBody && !AEyeTerraSpace::InOrbit(this) && Me && FMath::Fmod(Time, 3.f) < Dt)
-	{
-		Me->ShowMessage(FString::Printf(TEXT("PER ANDARE SU %s SALI ANCORA: SOPRA 2,5 KM (MUSO IN SU)"), *BodyName(Aimed)), 2.5f, true);
-	}
-	if (AutoHold > 0.f && bCanGo && Me && FMath::Fmod(AutoHold, 1.f) < Dt) { Me->ShowMessage(FString::Printf(TEXT("ROTTA SU %s..."), *BodyName(Aimed)), 1.f, true); }
-	if ((bJ || AutoHold > 0.7f) && A >= 0.5f && Aimed >= 0 && AEyeTerraSpace::InOrbit(this) && GetEngineHealth() >= 0.25f)
-	{
-		WarpCharge = AutoHold > 0.7f ? 1.f : FMath::Min(1.f, WarpCharge + Dt / 0.6f);
-		AutoHold = 0.f;
-		AEyeSurvivor::Shake(this, GetShipCenter(), Dt * 0.6f * WarpCharge, 8000.f);   // la carica: la nave trema sempre di piu'
-		WarpTarget = Aimed;
-		if (WarpCharge >= 1.f)
-		{
-			WarpTime = 0.f;
-			WarpLength = VoyageLength(Aimed);
-			WarpCharge = 0.f;
-			bWarpJumped = false;
-			bHyper = false;
-			Energy = FMath::Max(0.f, Energy - 30.f);
-			Me->ShowMessage(FString::Printf(TEXT("VIAGGIO VERSO %s: %d SECONDI"), *BodyName(Aimed), FMath::RoundToInt(WarpLength)), 3.f, true);
-			SendNetShip(0.f, true);
-			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 1.f, 1.5f); S->Play2D(TEXT("explosion_far"), 0.6f, 0.4f); }
-			if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(GetShipCenter(), FLinearColor(0.6f, 0.8f, 1.f), 60.f, 9000.f, 0.6f); }
-		}
-	}
-	else
-	{
-		WarpCharge = FMath::Max(0.f, WarpCharge - Dt * 1.5f);
-	}
+	if (!By || WarpTime >= 0.f || Aimed < 0 || Aimed == EyeBody || AEyeTerraSpace::SpaceAlpha(this) < 0.5f) { return false; }
+	if (!AEyeTerraSpace::InOrbit(this)) { By->ShowMessage(FString::Printf(TEXT("PER ANDARE SU %s SALI SOPRA 2,5 KM"), *BodyName(Aimed)), 2.5f, true); return false; }
+	if (GetEngineHealth() < 0.25f) { By->ShowMessage(TEXT("MOTORI DISTRUTTI: SCENDI A TERRA E FALLI RIPARARE AL RAGNO"), 2.5f, true); return true; }
+	bool bBlocked = false;
+	Sp->GetDirTo(Aimed, bBlocked);
+	if (bBlocked) { By->ShowMessage(FString::Printf(TEXT("%s E' DIETRO IL PIANETA: GIRACI INTORNO"), *BodyName(Aimed)), 2.5f, true); return true; }
+	RouteTo = Aimed;
+	RouteT = 0.f;
+	bHyper = false;
+	By->ShowMessage(FString::Printf(TEXT("ROTTA SU %s   |   J ANNULLA"), *BodyName(Aimed)), 2.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f); }
+	return true;
+}
+
+void AEyeTerraBase::DropRoute(AEyeSurvivor* By, const TCHAR* Why)
+{
+	if (RouteTo < 0) { return; }
+	RouteTo = -1;
+	if (By && Why) { By->ShowMessage(Why, 2.f, true); }
+}
+
+void AEyeTerraBase::DebugSetHyper(bool b)
+{
+	if (b && TakeRoute(Rider.Get())) { return; }
+	bHyper = b;
 }
 
 // ----------------------------------------------------------------------

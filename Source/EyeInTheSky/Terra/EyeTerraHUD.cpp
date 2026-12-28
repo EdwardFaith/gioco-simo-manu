@@ -871,7 +871,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				{
 					if (Mk.Index == Goal.Id && PlayerOwner && PlayerOwner->PlayerCameraManager)
 					{
-						DrawMarker(P, PlayerOwner->PlayerCameraManager->GetCameraLocation() + Mk.Dir * 200000.f, FString::Printf(TEXT("META: %s - %s"), *Goal.Name, AEyeTerraSpace::InOrbit(this) ? TEXT("TIENI J IN PLANCIA") : TEXT("SALI IN ORBITA (2,5 KM)")), GC);
+						DrawMarker(P, PlayerOwner->PlayerCameraManager->GetCameraLocation() + Mk.Dir * 200000.f, FString::Printf(TEXT("META: %s - %s"), *Goal.Name, AEyeTerraSpace::InOrbit(this) ? TEXT("PREMI J IN PLANCIA") : TEXT("SALI IN ORBITA (2,5 KM)")), GC);
 					}
 				}
 			}
@@ -1547,7 +1547,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 				if (bAim)
 				{
 					Text(PI2.Desc, S.X, S.Y + 4.f * U, CBone, 0.5f * U, true);
-					Text(SB->IsPiloting() ? (AEyeTerraSpace::InOrbit(this) ? TEXT("TIENI J: VIAGGIO FRA I PIANETI (30 ENERGIA)") : TEXT("SALI IN ORBITA (2,5 KM) PER IL VIAGGIO")) : TEXT("IN PLANCIA: J PER IL VIAGGIO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
+					Text(SB->IsPiloting() ? (AEyeTerraSpace::InOrbit(this) ? TEXT("PREMI J: ROTTA E VIAGGIO (30 ENERGIA)") : TEXT("SALI IN ORBITA (2,5 KM) PER IL VIAGGIO")) : TEXT("IN PLANCIA: J PER IL VIAGGIO"), S.X, S.Y + 30.f * U, FLinearColor(0.7f, 0.9f, 1.f), 0.55f * U, true);
 				}
 			}
 			// SISTEMA: l'Occhio puntato
@@ -2550,7 +2550,7 @@ void AEyeTerraHUD::DrawPhone(AEyeSurvivor* P)
 			else
 			{
 				P->SetPhoneTarget((uint8)D.Kind, D.Id);
-				P->ShowMessage(D.Kind == EyePhone::EKind::Planet ? FString::Printf(TEXT("META: %s. SALI IN ORBITA (2,5 KM) E TIENI J IN PLANCIA"), *D.Name) : FString::Printf(TEXT("META: %s (%s). SEGUI IL SEGNO"), *D.Name, *D.Info), 3.f, false);
+				P->ShowMessage(D.Kind == EyePhone::EKind::Planet ? FString::Printf(TEXT("META: %s. SALI IN ORBITA (2,5 KM) E PREMI J IN PLANCIA"), *D.Name) : FString::Printf(TEXT("META: %s (%s). SEGUI IL SEGNO"), *D.Name, *D.Info), 3.f, false);
 			}
 		}
 		Y += 50.f * U;

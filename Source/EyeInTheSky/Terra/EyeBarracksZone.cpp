@@ -89,7 +89,7 @@ void AEyeWar::UpdateRect(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me)
 		}
 	}
 	// si puo' prendere adesso (da chi gioca qui)? allora si accende
-	const bool bOpen = Mine >= 0 && Mine < 3 && Own != Mine && !IsShielded(this, p) && CanTake(this, p, Mine);
+	const bool bOpen = Mine >= 0 && Mine < 3 && Own != Mine && CanTake(this, p, Mine);
 	const bool bHot = Taker >= 0;
 	const float Pulse = 0.75f + 0.25f * FMath::Sin(Time * 4.f);
 	const FLinearColor C = SideColor(bHot ? Taker : Own);
@@ -141,8 +141,7 @@ void AEyeTerraHUD::DrawRectangle(AEyeSurvivor* P)
 		int32 Foes = 0;
 		if (F) { const int32 N[4] = { F->Count0, F->Count1, F->Count2, F->Count3 }; for (int32 s = 0; s < 4; ++s) { Foes += s != Mine ? N[s] : 0; } }
 		Full = F && F->Capper == Mine ? F->Progress / 100.f : 0.f;
-		if (IsShielded(this, In)) { Big = TEXT("SCUDO ACCESO"); Small = TEXT("SPEGNI IL GENERATORE QUI FUORI, DI FIANCO"); C = Bad; }
-		else if (EyeFrontline::On(this) && !CanTake(this, In, Mine)) { Big = TEXT("PUNTO NON COLLEGATO"); Small = TEXT("PRIMA PRENDI QUELLO IN MEZZO: LE LINEE SULLA PIANTINA"); C = Bad; }
+		if (EyeFrontline::On(this) && !CanTake(this, In, Mine)) { Big = TEXT("PUNTO NON COLLEGATO"); Small = TEXT("PRIMA PRENDI QUELLO IN MEZZO: LE LINEE SULLA PIANTINA"); C = Bad; }
 		else if (!CanTake(this, In, Mine)) { Big = TEXT("PRIMA LE CASERME"); Small = TEXT("IL PALAZZO SI PRENDE PER ULTIMO"); C = Bad; }
 		else if (Foes > 0) { Big = FString::Printf(TEXT("CONQUISTA FERMA  %d%%"), FMath::RoundToInt(Full * 100.f)); Small = FString::Printf(TEXT("NEMICI DENTRO IL RETTANGOLO: %d. ELIMINALI"), Foes); C = Bad; }
 		else if (F && F->Hold > 0) { Big = FString::Printf(TEXT("RESISTI  %d S"), F->Hold); Small = TEXT("CONTRATTACCANO: NON USCIRE DAL RETTANGOLO"); Full = 1.f - F->Hold / 30.f; }

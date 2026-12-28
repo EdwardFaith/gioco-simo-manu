@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA CABINA DI GUIDA STANDARD (vedi EyeCockpit.h). Claude di Simo.
 #include "Terra/EyeCockpit.h"
+#include "Components/PointLightComponent.h"
 #include "Terra/EyeMotion.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeBlocks.h"
@@ -97,15 +98,30 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 		AllComps.Add(M);
 		return true;
 	};
+	{
+		// (Claude di Manu) la luce di cabina, sopra i comandi: nello spazio e di notte le mani e le leve erano nere
+		UPointLightComponent* L = NewObject<UPointLightComponent>(Owner);
+		L->SetupAttachment(Root);
+		L->SetRelativeLocation(FVector(26.f, 0.f, 146.f));
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetCastShadows(false);
+		L->SetAttenuationRadius(190.f);
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetIntensity(0.f);
+		L->SetLightColor(Fac == 0 ? FLinearColor(1.f, 0.72f, 0.55f) : (Fac == 1 ? FLinearColor(1.f, 0.9f, 0.68f) : FLinearColor(0.72f, 1.f, 0.66f)));
+		L->RegisterComponent();
+		Owner->AddInstanceComponent(L);
+		AllComps.Add(L);
+	}
 	const bool bModel = Model(Root, TEXT("Base"));
 	if (bModel)
 	{
-		StickJoint = Joint(Root, FVector(27, 32, 70));
+		StickJoint = Joint(Root, JointAt(1));
 		Model(StickJoint, TEXT("Cloche"));
-		Lit(StickJoint, CkCyl, FVector(1.6f, 0, 28.6f), FVector(1.6f, 1.6f, 1.2f), FLinearColor(1.f, 0.1f, 0.05f), 4.f);
-		ThrottleJoint = Joint(Root, FVector(24, -32, 70));
+		if (Fac != 2) Lit(StickJoint, CkCyl, FVector(1.6f, 0, 28.6f), FVector(1.6f, 1.6f, 1.2f), FLinearColor(1.f, 0.1f, 0.05f), 4.f);
+		ThrottleJoint = Joint(Root, JointAt(0));
 		Model(ThrottleJoint, TEXT("Manetta"));
-		Lit(ThrottleJoint, CkCube, FVector(3.f, 0, 19), FVector(0.5f, 8, 0.9f), Accent, 3.f);
+		if (Fac != 2) Lit(ThrottleJoint, CkCube, FVector(3.f, 0, 19), FVector(0.5f, 8, 0.9f), Accent, 3.f);
 		if (Style == Wing) { Model(Root, TEXT("Telaio")); }
 		// GLI STRUMENTI: l'orizzonte che resta dritto, il motore a tacche, il radar che gira
 		USceneComponent* Top = Joint(Root, FVector(90, 0, 68), FRotator(38, 0, 0));
@@ -150,16 +166,16 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 		Part(Root, CkCube, FVector(-10, S * 32.f, 56), FVector(6, 6, 20), CkFrame, 0.45f, 0.6f);
 	}
 	// LA CLOCHE (a destra) e LA MANETTA (a sinistra), in fondo ai braccioli
-	StickJoint = Joint(Root, FVector(27, 32, 70));
+	StickJoint = Joint(Root, JointAt(1));
 	Part(StickJoint, CkCyl, FVector(0, 0, 9), FVector(3.5f, 3.5f, 18), CkSteel, 0.3f, 0.9f);
 	Part(StickJoint, CkCube, FVector(0, 0, 21), FVector(5.5f, 6.5f, 11), CkDark, 0.6f);
 	Lit(StickJoint, CkCyl, FVector(1.5f, 0, 27), FVector(2.2f, 2.2f, 1.5f), FLinearColor(1.f, 0.1f, 0.05f), 4.f);
-	Part(Root, CkCube, FVector(27, 32, 70), FVector(10, 10, 4), CkDark, 0.5f);
-	ThrottleJoint = Joint(Root, FVector(24, -32, 70));
+	Part(Root, CkCube, JointAt(1), FVector(10, 10, 4), CkDark, 0.5f);
+	ThrottleJoint = Joint(Root, JointAt(0));
 	Part(ThrottleJoint, CkCyl, FVector(0, 0, 9), FVector(3, 3, 18), CkSteel, 0.3f, 0.9f);
 	Part(ThrottleJoint, CkCube, FVector(0, 0, 19), FVector(6, 10, 5), CkDark, 0.6f);
 	Lit(ThrottleJoint, CkCube, FVector(3.1f, 0, 19), FVector(0.4f, 8, 1.2f), Accent, 3.f);
-	Part(Root, CkCube, FVector(24, -32, 70), FVector(14, 8, 4), CkDark, 0.5f);
+	Part(Root, CkCube, JointAt(0), FVector(14, 8, 4), CkDark, 0.5f);
 
 	// IL CRUSCOTTO: basso (sotto la linea degli occhi: la vista davanti resta libera), tre schermi inclinati verso il pilota
 	Part(Root, CkCube, FVector(100, 0, 32), FVector(36, 136, 64), CkPanel, 0.55f, 0.3f);
@@ -206,6 +222,22 @@ void FEyeCockpit::Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle
 	bVisible = true;
 }
 
+void FEyeCockpit::SolveLeg(const FVector& Hip, const FVector& Tip, const FVector& Pole, float S, FTransform& OutFemur, FTransform& OutTibia)
+{
+	// le misure dei modelli (Tools/cacciatrice_blender.py): anca (0,0), ginocchio (48,52), punta (85,-73)
+	const float L1 = 70.8f * S, L2 = 130.4f * S;
+	const FVector To = Tip - Hip;
+	const float D = FMath::Clamp((float)To.Size(), FMath::Abs(L2 - L1) * 1.02f, (L1 + L2) * 0.995f);
+	const FVector X = To.GetSafeNormal();
+	const FVector P = (Pole - X * FVector::DotProduct(Pole, X)).GetSafeNormal();
+	const float Along = (L1 * L1 - L2 * L2 + D * D) / (2.f * D);
+	const FVector Knee = Hip + X * Along + P * FMath::Sqrt(FMath::Max(0.f, L1 * L1 - Along * Along));
+	const FVector N = FVector::CrossProduct(P, X).GetSafeNormal();
+	auto Lay = [&](const FVector& Dir, float Pitch) { return FRotationMatrix::MakeFromXY(Dir, N).ToQuat() * FRotator(Pitch, 0.f, 0.f).Quaternion().Inverse(); };
+	OutFemur = FTransform(Lay((Knee - Hip).GetSafeNormal(), 47.3f), Hip, FVector(S));
+	OutTibia = FTransform(Lay((Tip - Knee).GetSafeNormal(), -73.5f), Knee, FVector(S));
+}
+
 void FEyeCockpit::Destroy()
 {
 	for (int32 i = AllComps.Num() - 1; i >= 0; --i)
@@ -242,6 +274,7 @@ void FEyeCockpit::Tick(float Dt, const FVector2D& Stick, float Throttle, bool bP
 	Time += Dt;
 	// col pilota seduto la cabina si accende (all'avvio un lampo e poi la luce piena); vuota resta in penombra
 	Power = FMath::FInterpTo(Power, bPiloted ? 1.f : 0.3f, Dt, bPiloted ? 2.5f : 1.f);
+	for (USceneComponent* C : Root->GetAttachChildren()) { if (UPointLightComponent* L = Cast<UPointLightComponent>(C)) { L->SetIntensity(5.f * FMath::Max(0.f, Power - 0.3f) / 0.7f); break; } }
 	for (int32 i = 0; i < Screens.Num(); ++i)
 	{
 		if (!Screens[i]) { continue; }

@@ -214,6 +214,7 @@ void AEyeWar::UpdateMoons(FEyeNetConquest& S)
 		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 		{
 			S.Generators[p] = 0;
+			if (S.Hearts.IsValidIndex(p)) { S.Hearts[p] = 0; }
 			GenHPF.Remove(p);
 			if (S.Flaks.IsValidIndex(p) && S.Flaks[p] > 0) { S.Flaks[p] = 0; }
 			if (EyeConquest::WrapDist2D(At, L->Points[p].Feet()) > R * 1.25f) { continue; }

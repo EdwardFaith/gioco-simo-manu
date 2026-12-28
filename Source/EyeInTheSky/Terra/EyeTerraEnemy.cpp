@@ -2476,6 +2476,30 @@ void AEyeTerraEnemy::Animate(float Dt)
 		const float Ready = AimBlend * (1.f - 0.55f * FMath::Min(M, 1.f)), Rest01 = 1.f - EyeMotion::Unit(M / 0.35f);
 		const float LegHeight = FMath::Sqrt(85.f*85.f-Planted*Planted) - (bThrown ? 0.f : 8.f * Ready + 2.f * HurtBlend + HurtBlend * FMath::Min(M, 1.f) * 6.f * FMath::Max(0.f, -FMath::Sin(WalkPhase)));
 
+		// (Claude di Manu) ogni piede segue il suo gradino, e da fermi non striscia quando il busto si gira. Solo da vicino e per chi ha due gambe
+		{
+			const APawn* Eyes = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
+			const bool bFeet = Legs.Num() == 2 && (!bModelBody || GetSoldierFaction() == 0 || GetSoldierFaction() > 2) && !bDead && !bThrown && !bKneel && !bCrawling && !bClimbing && AirBlend < 0.2f && (!Eyes || FVector::DistSquared(Eyes->GetActorLocation(), GetActorLocation()) < FMath::Square(4500.f));
+			if (bFeet)
+			{
+				const FTransform At = GetActorTransform();
+				FVector FootAt[2];
+				for (int32 i = 0; i < 2; ++i)
+				{
+					const EyeMotion::FStep St = EyeMotion::Step(WalkPhase + (i == 0 ? 0.f : PI));
+					FootAt[i] = At.TransformPosition(FVector(St.Reach * LegReach * ForwardWeight, (i == 0 ? -10.f : 10.f) + St.Reach * LegReach * Lateral, 0.f));
+				}
+				const float FeetZ = float(At.GetLocation().Z);
+				const AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this);
+				Stance.Tick(Dt, FootAt, FeetZ, float(At.Rotator().Yaw), HS, MoveState.bGround, [&](const FVector& P, float& Z)
+				{
+					if (!VW) { return false; }
+					Z = VW->GroundNear(FVector(P.X, P.Y, FeetZ), 52.f);
+					return true;
+				});
+			}
+			else { Stance.Reset(); }
+		}
 		for (int32 i = 0; i < Legs.Num(); ++i)
 		{
 			const int32 UL = Legs[i];
@@ -2485,7 +2509,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Weak = i == 1 ? HurtBlend : 0.f;   // la destra ferita: mezzo passo, striscia
 			const float Stand = (i == 0 ? 1.f : -1.f) * FMath::Lerp(5.f, 15.f, Ready) * Rest01;   // da fermo un piede davanti all'altro
 			const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight*(1.f-0.4f*Weak) + Stand,
-				LegHeight-Foot.Lift*(LegReach*0.52f*(1.f-0.6f*Weak) + 9.f*TurnBlend),44.f,43.f);
+				LegHeight-Foot.Lift*(LegReach*0.52f*(1.f-0.6f*Weak) + 9.f*TurnBlend) - Stance.Up[FMath::Min(i, 1)],44.f,43.f);
 
 			float Hip = Leg.Hip;
 			float Knee = -Leg.Knee;
@@ -2497,7 +2521,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 				Hip = FMath::Lerp(Hip, (i == 0 ? 52.f : 30.f) * FMath::Sign(Trail), FMath::Abs(Trail)) + Jerk * FMath::Sin(T * 37.f + i * 2.f) * 24.f;
 				Knee = FMath::Lerp(Knee, i == 0 ? 38.f : 16.f, AirBlend) + Jerk * 18.f * (1.f + FMath::Sin(T * 31.f + i));
 			}
-			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, (i == 0 ? -7.f : 7.f) * Rest01 * (1.f + Ready), -Foot.Reach*Lateral*19.f + (i == 0 ? -3.f : 3.f) * Rest01));
+			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, (i == 0 ? -7.f : 7.f) * Rest01 * (1.f + Ready) + Stance.Yaw, -Foot.Reach*Lateral*19.f + (i == 0 ? -3.f : 3.f) * Rest01));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
 				if (Parts[c].Parent == UL && !Parts[c].bDetached) { EyePose::Turn(Parts[c].Pivot, FRotator(-Knee, 0.f, 0.f)); }
@@ -2544,7 +2568,7 @@ void AEyeTerraEnemy::Animate(float Dt)
  FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
 			EyePose::Turn(Parts[Torso].Pivot, FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
 			if (bKneel) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 60)); }
-			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f + FMath::Lerp(LegHeight - 85.f, Bob, FMath::Min(M, 1.f)) + (1.f - FMath::Min(M, 1.f)) * FMath::Sin(T * 1.6f) * 0.5f)); }
+			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f - Stance.Drop + FMath::Lerp(LegHeight - 85.f, Bob, FMath::Min(M, 1.f)) + (1.f - FMath::Min(M, 1.f)) * FMath::Sin(T * 1.6f) * 0.5f)); }
 		}
 		if (!bThrown && !bKneel && !bCrawling) { PoseHands(Dt, Run, FMath::Min(M, 1.f)); }
 		break;
@@ -4155,7 +4179,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 		P.Pivot->GetChildrenComponents(false, Ch);
 		for (USceneComponent* C : Ch) { if (C && C->ComponentHasTag(TEXT("EyeModel"))) { C->DestroyComponent(); } }
 	}
-	ModelRings.Reset(); ModelWings.Reset(); ModelLegs.Reset(); ModelKnees.Reset(); Gait = FEyeSpiderGait(); ModelHaloArms.Reset(); ModelTails.Reset(); ModelShells.Reset(); ShellGone.Reset(); Loose.Reset();
+	ModelRings.Reset(); ModelWings.Reset(); ModelLegs.Reset(); ModelKnees.Reset(); Gait = FEyeSpiderGait(); Plumes.Seed((GetUniqueID() % 97) * 0.37f); ModelHaloArms.Reset(); ModelTails.Reset(); ModelShells.Reset(); ShellGone.Reset(); Loose.Reset();
 	bModelBody = true;
 	// i cubetti restano (nascosti) per i colpi e i buchi
 	for (const FEyeBodyPart& P : Parts)
@@ -4453,6 +4477,14 @@ void AEyeTerraEnemy::PoseAlive(float Dt)
 		USceneComponent* P = Parts[Torso].Pivot;
 		EyePose::Turn(P, P->GetRelativeRotation().Quaternion() * Alive.Body.Quaternion());
 		EyePose::Place(P, P->GetRelativeLocation() + Alive.Shift);
+		// (Claude di Manu) il ragno segue la pendenza; l'angelo si inclina in curva e sale quando le ali spingono giu'
+		if (GetSoldierFaction() == 2 && ModelKnees.Num() == 6) { EyePose::Turn(P, Gait.Tilt.Quaternion() * P->GetRelativeRotation().Quaternion()); }
+		else if (GetSoldierFaction() == 1)
+		{
+			Heavy.Tick(Dt, 1, GetActorRotation().UnrotateVector(Vel), float(GetActorRotation().Yaw));
+			EyePose::Turn(P, P->GetRelativeRotation().Quaternion() * (Heavy.Body * 0.7f).Quaternion());
+			EyePose::Place(P, P->GetRelativeLocation() + FVector(0.f, 0.f, Plumes.Heave));
+		}
 		if (Head != INDEX_NONE && !Parts[Head].bDetached) { USceneComponent* H = Parts[Head].Pivot; EyePose::Turn(H, H->GetRelativeRotation().Quaternion() * Alive.Head.Quaternion()); }
 	}
 	else { for (float& X : Alive.Leg) { X = 0.f; } }
@@ -4508,6 +4540,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 	{
 		if (USceneComponent* R = ModelRings[k].Get()) { EyePose::Spin(R, FQuat(Mine == 1 ? FVector::ForwardVector : FVector::UpVector, Dt * RingSpd * 0.4f)); }
 	}
+	if (Mine == 1 && ModelWings.Num() > 0) { Plumes.Tick(Dt, ModelSpeed, float(Vel.Z), FMath::Clamp(AirBlend, 0.f, 1.f), RifleKick, bAlerted, bDead); }   // (Claude di Manu) le ali si aprono e si chiudono
 	for (int32 k = 0; k < ModelWings.Num(); ++k)
 	{
 		USceneComponent* W = ModelWings[k].Get();
@@ -4530,8 +4563,7 @@ void AEyeTerraEnemy::TickModelBody(float Dt)
 			continue;
 		}
 		const float Tier = float(k / 2);   // sei ali su tre piani: quelle sotto un soffio dopo e meno, cosi' le piume non si incrociano
-		const float Fw = WingPhase + (GetUniqueID() % 97) * 0.37f - Tier * 0.35f, Flap = FMath::Sin(Fw + 0.55f * FMath::Sin(Fw)) * (6.f + Run * 13.f) * (1.f - 0.24f * Tier);
-		EyePose::Turn(W, FRotator(Flap * 0.25f, -Side * 3.f, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Side * Flap)));
+		EyePose::Turn(W, Plumes.Pose(Side, Tier));
 	}
 	// le sei zampe del ragno: tre per lato a passo alterno
 	const float Amp = FMath::Clamp(ModelSpeed / 200.f, 0.f, 1.f);

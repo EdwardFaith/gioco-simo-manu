@@ -161,7 +161,9 @@ void AEyeWingShip::FillRide(FEyeRideInfo& I) const
 	I.Shield = GetShield() / 100.f;
 	I.Kmh = Vel.Size() * 0.036f;
 	I.bAlarm = GetHull() < 25.f;
-	if (bHyper) { I.Status = TEXT("IPERVELOCITA'"); }
+	if (IsJumping()) { I.Status = TEXT("IPERGUIDA"); }
+	else if (JumpHint >= 0) { I.Status = TEXT("ROTTA PRESA"); }
+	else if (bHyper) { I.Status = TEXT("IPERVELOCITA'"); }
 	else if (bLanding || IsDeckBusy()) { I.Status = TEXT("ATTERRAGGIO"); }
 	else if (bAutopilot) { I.Status = TEXT("AUTOPILOTA"); }
 	for (const float Sg : { -1.f, 1.f })
@@ -193,7 +195,7 @@ void AEyeTerraBase::FillRide(FEyeRideInfo& I) const
 	I.Kmh = GetShipSpeed() * 0.036f;
 	I.Alt = GetShipAltitude() / 100.f;
 	I.bAlarm = IsWrecking() || ShipHull < 25.f;
-	I.Status = IsWrecking() ? TEXT("PRECIPITA!") : IsLanding() ? TEXT("ATTERRAGGIO") : IsAutopilot() ? TEXT("AUTOPILOTA") : IsHyper() ? TEXT("IPERVELOCITA'")
+	I.Status = IsWrecking() ? TEXT("PRECIPITA!") : IsLanding() ? TEXT("ATTERRAGGIO") : IsAutopilot() ? TEXT("AUTOPILOTA") : IsWarping() ? TEXT("IPERGUIDA") : GetRoute() >= 0 ? TEXT("ROTTA PRESA") : IsHyper() ? TEXT("IPERVELOCITA'")
 		: (!IsWarping() && Energy < 60.f && GetSailLight() <= 0.3f) ? TEXT("VELE IN OMBRA") : TEXT("");
 	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
 	const float RL = Sp ? Sp->GetBroadside01(-1) : 1.f, RR = Sp ? Sp->GetBroadside01(1) : 1.f;

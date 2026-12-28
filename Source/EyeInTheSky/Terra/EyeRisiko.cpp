@@ -142,9 +142,8 @@ int32 EyeConquest::GoodsOf(const UObject* Ctx, int32 Side)
 	return S && S->Goods.IsValidIndex(Side) ? S->Goods[Side] : 0;
 }
 
-// L'ASSEDIO (Claude di Manu): le caserme si prendono UNA PER VOLTA. Ognuna ha il suo scudo (il generatore accanto): spento quello si
-// entra nel rettangolo e la si conquista, in piedi o rasa al suolo. Presa meta' delle caserme, tocca al palazzo: il suo generatore,
-// poi dentro. Preso il palazzo, la citta' intera e' di chi attacca.
+// L'ASSEDIO (Claude di Manu): le caserme si prendono UNA PER VOLTA. Lo scudo ferma i colpi da fuori, a piedi si passa: si
+// entra nel rettangolo e la si conquista, poi si puo' radere al suolo. Presa meta' delle caserme, tocca al palazzo. Preso il palazzo, la citta' intera e' di chi attacca.
 namespace
 {
 	/** Quante caserme (senza il palazzo) deve prendere chi attacca, e quante chi governa non ha gia' piu'. */
@@ -158,17 +157,6 @@ namespace
 	}
 }
 
-bool EyeConquest::IsGeneratorLocked(const UObject* Ctx, int32 Point)
-{
-	const FLayout* L = Get(Ctx);
-	if (!L || !L->Points.IsValidIndex(Point)) { return false; }
-	const FCityInfo& CI = L->Cities[L->Points[Point].City];
-	if (!IsPalace(CI, Point) || EyeFrontline::On(Ctx)) { return false; }
-	int32 Lost = 0;
-	const int32 Need = HalfOfCity(Ctx, CI, Lost);
-	return Lost < Need;
-}
-
 bool EyeConquest::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 {
 	const FLayout* L = Get(Ctx);
@@ -177,14 +165,14 @@ bool EyeConquest::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 	if (EyeFrontline::On(Ctx)) { return EyeFrontline::CanTake(Ctx, Point, Side); }   // (Claude di Simo) solo i punti collegati
 	if (!IsPalace(CI, Point)) { return true; }
 	int32 Done = 0, Total = 0;
-	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 3;
+	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 2;
 }
 
 bool EyeConquest::IsShielded(const UObject* Ctx, int32 Point)
 {
 	const FLayout* L = Get(Ctx);
 	if (!L || !L->Points.IsValidIndex(Point) || BarracksHP(Ctx, Point) <= 0) { return false; }
-	return !IsCut(Ctx, L->Points[Point].City) && GeneratorHP(Ctx, Point) > 0;   // accerchiata: niente corrente agli scudi
+	return !IsCut(Ctx, L->Points[Point].City) && ShieldHP(Ctx, Point) > 0;   // accerchiata: niente corrente agli scudi
 }
 
 int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done, int32& Total)
@@ -205,9 +193,8 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 	Total = HalfOfCity(Ctx, CI, Lost);
 	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { Done += PointOwner(Ctx, p) == Side ? 1 : 0; }
 	if (Done < Total) { return 1; }
-	if (IsShielded(Ctx, CI.FirstPoint)) { Total = 100; Done = 100 - GeneratorHP(Ctx, CI.FirstPoint); return 2; }
 	Done = Total;
-	return 3;
+	return 2;
 }
 
 bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int32 Point)
@@ -226,8 +213,7 @@ const TCHAR* EyeConquest::PhaseName(int32 Phase)
 	switch (Phase)
 	{
 	case 1: return TEXT("CASERME");
-	case 2: return TEXT("SCUDO DEL PALAZZO");
-	case 3: return TEXT("PALAZZO");
+	case 2: return TEXT("PALAZZO");
 	default: return TEXT("");
 	}
 }
@@ -398,7 +384,7 @@ void AEyeWar::FireCannon(FEyeNetConquest& S, int32 City, int32 F)
 	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		if (S.Owners[p] != G || S.Generators[p] == 0 || S.Generators[p] > 100) { continue; }
-		DamageGenerator(S, p, 1e6f, F);
+		DropShield(S, p, F, TEXT("IL CANNONE COLPISCE"));
 		break;
 	}
 	Announce(FString::Printf(TEXT("IL CANNONE DI %s COLPISCE %s"), *L->Cities[City].Name, *CI.Name), CI.Center(), CI.BattleRadius() + 200000.f);
@@ -555,7 +541,8 @@ void AEyeWar::TakeCity(FEyeNetConquest& S, int32 City, int32 Side)
 	const FLayout* L = EyeConquest::Get(this);
 	const FCityInfo& CI = L->Cities[City];
 	const int32 Was = CityGovernor(this, City);
-	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (S.Owners[p] != Side) { SetPointOwner(S, p, Side); } }
+	const bool bFought = Live.Contains(City);   // dove si combatte davvero lo scudo del nuovo padrone lo rialzano gli operai
+	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (S.Owners[p] != Side) { SetPointOwner(S, p, Side); if (bFought) { DropShield(S, p, Side, nullptr); } } }
 	if (Was != Side)
 	{
 		S.Garrison[City * Sides + Was] = 0;

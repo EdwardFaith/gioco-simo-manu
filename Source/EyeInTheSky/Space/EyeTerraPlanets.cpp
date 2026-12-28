@@ -117,12 +117,6 @@ namespace
 		}
 	}
 
-	double Smoother(double T)
-	{
-		T = FMath::Clamp(T, 0.0, 1.0);
-		return T * T * T * (T * (T * 6.0 - 15.0) + 10.0);
-	}
-
 	/** Il bordo dell'aria visto dallo spazio. */
 	FLinearColor RimColor(int32 Planet)
 	{
@@ -338,6 +332,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 	const double T = bWingGo ? (double)Wg->JumpDone() : bTrip ? FMath::Clamp((double)(Base->GetWarpTime() / Base->GetWarpLength()), 0.0, 1.0) : 0.0;
 	const int32 Target = bWingGo ? Wg->GetJumpTarget() : bTrip ? Base->GetWarpTarget() : Here;
 	bVoyage = bTrip && T > 0.02 && T < 0.98;
+	if (!bTrip) { TripDir = FVector::ZeroVector; TripOff = FVector3d::ZeroVector; }
 
 	auto HideAll = [this]()
 	{
@@ -366,8 +361,12 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		}
 		else if (InSystem(Target) && Target != Here)
 		{
-			E = Smoother(T);
+			// (Claude di Manu) quanto manca si accorcia sempre della stessa parte: la partenza strappa via il tuo pianeta, la meta
+			// cresce per tutta la seconda meta' del viaggio invece di spuntare nell'ultimo istante
 			P1 = SystemPos(Target, Days);
+			const double Far = FMath::Max((P1 - P0).Size(), 1.0), Rest = FMath::Clamp(ArriveDistance(Target) * 0.012 / Far, 1e-7, 0.2);
+			const double U = T * T * (3.0 - 2.0 * T);
+			E = (1.0 - FMath::Pow(Rest, U)) / (1.0 - Rest);
 		}
 		FVector3d B = P0 + (P1 - P0) * E;
 		// (Claude di Simo) UNA LUNA CHE CADE (Terra/EyeMoons): chi ci sta sopra vede il pianeta venirgli addosso
@@ -393,7 +392,14 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 		FVector3d Off = bFree ? FVector3d(Cam) - FVector3d(FreeCenter) : FVector3d(0.0, 0.0, Cam.Z + PlanetRadius(Here));
 		if (Target != EyeBody && InSystem(Target) && Target != Here)
 		{
-			Off = Off + (FVector3d(0.0, 0.0, Cam.Z + PlanetRadius(Target)) - Off) * E;
+			// si esce DAVANTI alla meta, dalla parte da cui si arriva: cosi' il muso non deve mai girarsi
+			FVector3d S1[3];
+			S1[0] = (-P1).GetSafeNormal();
+			S1[1] = (FVector3d(0, 0, 1) - S1[0] * S1[0].Z).GetSafeNormal();
+			S1[2] = S1[1].Cross(S1[0]);
+			const FVector3d Off1 = -ToWorld((P1 - P0).GetSafeNormal(), S1, W) * ArriveDistance(Target);
+			TripOff = Off1;
+			Off = Off + (Off1 - Off) * E;
 		}
 		CamSys = B + ToSys(Off, S, W);
 		const double StarDist = CamSys.Size();
@@ -490,6 +496,7 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 				continue;
 			}
 			const FVector Dir = FVector(V / Dist);
+			if (bTrip && k == Target) { TripDir = Dir; }
 			// piu' lontano dell'Occhio E dietro il suo disco: si disegna dietro di lui (che lo copre)
 			const double EyeAng = FMath::Atan(EyeAngTan * EyeScaleNow) * 1.15;
 			const bool bBehind = Dist > StarDist && FMath::Acos(FMath::Clamp(FVector3d(Dir).Dot(Sun), -1.0, 1.0)) < EyeAng;
@@ -645,20 +652,31 @@ void AEyeTerraSpace::UpdatePlanets(const FVector& Cam, float A, float Dt)
 	// (Claude di Simo) L'IPERVOLO SCELTO DA SIMO: niente tunnel e stelle ferme, e' il pianeta che ti viene addosso; sulla prua si apre
 	// un'onda di luce del colore della fazione, che scorre lungo lo scafo e lascia la scia
 	float Tunnel = 0.f;
-	if (Wg) { Tunnel = Wg->IsJumping() ? 1.f : (Wg->IsHyper() ? 0.55f : 0.f); }
+	if (Wg)
+	{
+		const float J = Wg->JumpDone();
+		Tunnel = J >= 0.f ? FMath::Clamp(J / 0.08f, 0.f, 1.f) * FMath::Clamp((1.f - J) / 0.14f, 0.f, 1.f) : (Wg->IsHyper() ? 0.55f : Wg->GetRouteCharge() * 0.35f);
+	}
 	else if (Base && Base->IsFlying())
 	{
 		if (Base->IsWarping())
 		{
 			const float WT = Base->GetWarpTime(), Len = Base->GetWarpLength();
-			Tunnel = FMath::Clamp(WT / 0.4f, 0.f, 1.f) * FMath::Clamp((Len - WT) / 0.6f, 0.f, 1.f);
+			Tunnel = FMath::Clamp(WT / 0.4f, 0.f, 1.f) * FMath::Clamp((Len - WT) / 0.8f, 0.f, 1.f);
 		}
 		else { Tunnel = Base->IsHyper() ? 0.55f : Base->GetWarpCharge() * 0.35f; }
 	}
 	WarpBlend = FMath::FInterpTo(WarpBlend, Tunnel, Dt, Tunnel > WarpBlend ? 3.5f : 5.f);
 	if (Streaks && Streaks->IsVisible()) { Streaks->SetVisibility(false); }
+	{
+		const bool bIn = Wg || (Base && Base->IsFlying());
+		const FVector Fd = Wg ? Wg->GetActorForwardVector() : (bIn ? Base->GetShipForward() : Look);
+		UpdateTunnel(Cam, Fd, EyeArt::Main(TripMe ? TripMe->GetFaction() : 0), bTrip, Dt);
+	}
+	// l'onda di luce lungo lo scafo si vede da fuori: dalla cabina erano righe spezzate davanti agli occhi
+	const bool bInside = Wg ? Wg->IsCockpitView() : (Base && Base->IsCockpitView());
 	AEyeTerraFX* WFX = AEyeTerraFX::Get(this);
-	if (WFX && WarpBlend > 0.03f && (Wg || Base))
+	if (WFX && !bInside && WarpBlend > 0.03f && (Wg || Base))
 	{
 		const FVector F = Wg ? Wg->GetActorForwardVector() : Base->GetShipForward();
 		const FVector C = Wg ? Wg->GetPos() : Base->GetShipCenter();
@@ -802,6 +820,91 @@ void AEyeTerraSpace::EnterSphere(int32 Here, double A, double B, const FVector2D
 	MapAt = Flat;
 }
 
+double AEyeTerraSpace::ArriveDistance(int32 Target)
+{
+	const double R = PlanetRadius(Target);
+	return R + FMath::Max(R * 0.3, 700000.0);   // almeno 7 km sopra: le lune sono piccole
+}
+
+FVector AEyeTerraSpace::GetDirTo(int32 Index, bool& bBlocked) const
+{
+	bBlocked = false;
+	for (const FPlanetMark& M : Marks)
+	{
+		if (M.Index != Index) { continue; }
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		if (PC && PC->PlayerCameraManager)
+		{
+			const FVector3d Cam = FVector3d(PC->PlayerCameraManager->GetCameraLocation());
+			const int32 Here = bFree ? FreeHere : PlanetAtWorld(Cam.X);
+			const double R = bFree ? FreeR : PlanetRadius(Here);
+			const FVector3d To = (bFree ? FVector3d(FreeCenter) : FVector3d(Cam.X, Cam.Y, -R)) - Cam;
+			const double Along = To.Dot(FVector3d(M.Dir));
+			bBlocked = Along > 0.0 && (To - FVector3d(M.Dir) * Along).Size() < R * 0.998;
+		}
+		return M.Dir;
+	}
+	return FVector::ZeroVector;
+}
+
+FVector AEyeTerraSpace::Arrive(int32 Target, const FVector& From)
+{
+	// il punto della sfera della meta da cui si arriva, e il suo posto sulla mappa (come in FlatUnder, con la faccia ferma)
+	const double Dist = ArriveDistance(Target), Rw = PlanetWrapRadius(Target);
+	const FVector M = TripOff.IsNearlyZero() ? FVector::UpVector : FVector(TripOff.GetSafeNormal());
+	const float SY = FQuat(FVector(0, 1, 0), -1.f).RotateVector(FVector::UpVector).X / FMath::Sin(1.f);
+	const float TX = FQuat(FVector(1, 0, 0), -1.f).RotateVector(FVector::UpVector).Y / FMath::Sin(1.f);
+	const double A = FMath::Asin(FMath::Clamp(M.X / SY, -1.f, 1.f)), B = FMath::Atan2(M.Y / TX, M.Z);
+	const double Y = (double)WrapAround(FMath::RoundToInt(B * Rw / VoxelSize), 0, TileOf(Target)) * VoxelSize;
+	EnterSphere(Target, A, B, FVector2D(PlanetCenterX(Target) - A * Rw, Y));
+	bOrbit = true;
+	Settle = 3;
+	UE_LOG(LogTemp, Display, TEXT("EyeIperguida: fuori davanti al pianeta %d, a %.0f km dal suolo"), Target, (Dist - FreeR) / 100000.0);
+	ArrivedFrom = From;
+	ArrivedAt = FreeCenter + M * Dist;
+	return ArrivedAt;
+}
+
+void AEyeTerraSpace::UpdateTunnel(const FVector& Cam, const FVector& Fwd, const FLinearColor& Col, bool bTravel, float Dt)
+{
+	if (!TunnelMesh)
+	{
+		UMaterialInterface* Mat = EyeAssets::Material(TEXT("M_Iperguida"));
+		if (!Mat) { return; }
+		TunnelMesh = NewObject<UEyeMesh>(this);
+		TArray<FVector> V, N; TArray<int32> Tr; TArray<FVector2D> UV;
+		constexpr int32 Seg = 64, Len = 12;
+		for (int32 y = 0; y <= Len; ++y) for (int32 x = 0; x <= Seg; ++x)
+		{
+			// una botte lunga: stretta davanti e dietro, larga dove stai tu
+			const float A = x * 2.f * PI / Seg, Q = (float)y / Len, Rad = FMath::Lerp(9000.f, 30000.f, FMath::Sin(PI * FMath::Clamp(Q * 0.86f + 0.14f, 0.f, 1.f)));
+			const FVector D(0.f, FMath::Cos(A), FMath::Sin(A));
+			const int32 J = V.Add(D * Rad + FVector(FMath::Lerp(-90000.f, 320000.f, Q), 0.f, 0.f)); N.Add(-D); UV.Add(FVector2D((float)x / Seg, Q));
+			if (x && y) { Tr.Append({ J - Seg - 2, J - Seg - 1, J, J - Seg - 2, J, J - 1 }); }
+		}
+		TunnelMesh->SetupAttachment(RootComponent);
+		TunnelMesh->SetAbsolute(true, true, true);
+		TunnelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		TunnelMesh->SetCastShadow(false);
+		TunnelMesh->bNeverDistanceCull = true;
+		TunnelMesh->SetVisibleInRayTracing(false);
+		TunnelMesh->SetTranslucentSortPriority(4);
+		TunnelMesh->RegisterComponent();
+		TunnelMesh->CreateMeshSection(0, V, Tr, N, UV, TArray<FColor>(), false);
+		TunnelMat = UMaterialInstanceDynamic::Create(Mat, this);
+		TunnelMesh->SetMaterial(0, TunnelMat);
+	}
+	const bool bOn = WarpBlend > 0.01f;
+	if (TunnelMesh->IsVisible() != bOn) { TunnelMesh->SetVisibility(bOn); }
+	if (!bOn) { TunnelSpeed = 0.f; return; }
+	TunnelSpeed = FMath::FInterpTo(TunnelSpeed, bTravel ? 1.f : 0.32f, Dt, 1.8f);
+	TunnelRun = FMath::Fmod(TunnelRun + TunnelSpeed * Dt, 1000.f);
+	TunnelMesh->SetWorldLocationAndRotation(Cam, Fwd.Rotation());
+	TunnelMat->SetVectorParameterValue(TEXT("Colore"), FLinearColor(Col.R, Col.G, Col.B, WarpBlend));
+	TunnelMat->SetScalarParameterValue(TEXT("Corsa"), TunnelRun);
+	TunnelMat->SetScalarParameterValue(TEXT("Lungo"), TunnelSpeed);   // piu' corre, piu' i fili si allungano
+}
+
 void AEyeTerraSpace::FollowSpace(const UObject* Ctx, int32 Space)
 {
 	AEyeTerraSpace* S = Get(Ctx);
@@ -821,7 +924,11 @@ void AEyeTerraSpace::UpdateFreeOrbit(const FVector& Cam)
 {
 	const AEyeTerraBase* Base = AEyeTerraBase::Get(this);
 	if (Base && !Base->IsMine() && Base->IsFlying()) { return; }   // (Claude di Manu) a bordo della nave di un altro: decide lei (FollowSpace)
-	const bool bTrip = (Base && Base->IsVoyage()) || bWingTrip;   // (Claude di Simo) anche il viaggio della navetta
+	const bool bTrip = bWingTrip;   // i viaggi di fazione stanno nel mondo dei pianeti in fila
+	// (Claude di Manu) con l'iperguida si resta nello spazio in cui si e': a cambiarlo ci pensa Arrive, alla fine
+	const AEyeSurvivor* Fly = GetPlayer();
+	const AEyeWingShip* FlyW = Fly ? AEyeWingShip::PilotedBy(Fly) : nullptr;
+	if (Settle > 0 || (Base && Base->IsVoyage()) || (FlyW && FlyW->IsJumping())) { return; }
 	if (!bFree)
 	{
 		const int32 Here = PlanetAtWorld(Cam.X);

@@ -78,9 +78,14 @@ public:
 
 private:
 	void Evaluate();
+	/** (Claude di Manu) Il cielo del pianeta dove sei (EyePlanetSky.cpp): nuvole, anelli, lune, aurore. */
+	void UpdateDome(const FVector& Cam);
 
 	UPROPERTY() TObjectPtr<class UEyeMesh> EyeBall;      // la stella-occhio (M_OcchioSole): sfera fitta, bordo tondo
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> EyeCorona;              // la corona attorno (M_OcchioCorona), un disco rivolto a te
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> DomeMat;
+	int32 DomePlanet = -1;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> EyeMat;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CoronaMat;
 

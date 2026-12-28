@@ -47,7 +47,6 @@ struct FEyeWarHudPoint
 	// (Claude di Manu) il generatore dello scudo: vita (0 = spento), la riparazione degli operai, dove sta
 	int32 Gen = 100;
 	int32 GenRepair = 0;
-	FVector Generator = FVector::ZeroVector;
 };
 
 struct FEyeWarHud
@@ -89,9 +88,9 @@ struct FEyeSiegeView
 	{
 		FVector Ground = FVector::ZeroVector;
 		float Dist = 0.f, Radius = 0.f;
-		int32 HP = 0;            // del generatore, o quanto l'hai gia' conquistata
+		int32 HP = 0;            // quanto l'hai gia' conquistata
 		int32 Point = -1;
-		bool bGen = false;       // c'e' da spegnere il generatore (se no: entrare nel rettangolo)
+		bool bShield = false;    // ha lo scudo: da fuori non si colpisce, si entra a piedi
 		FString Name;
 	};
 	int32 City = -1, Phase = 0, Done = 0, Total = 0, Flag = 0;
@@ -214,12 +213,10 @@ public:
 	/** Sul server: danno da un colpo (BySide: chi ha sparato) e da un'esplosione. */
 	void ServerBarracksHit(int32 Point, float Damage, int32 BySide);
 	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
-	/** (Claude di Manu) Dove stanno il generatore dello scudo e la contraerea della caserma del punto (piedi, mondo). */
-	FVector GeneratorFeet(int32 Point) const;
+	/** (Claude di Manu, per Simo) Dove sta il cuore della caserma del punto (piedi, mondo): per ora il centro. */
+	FVector HeartFeet(int32 Point) const;
 	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
 	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
-	/** Da qui il colpo arriva davvero al bersaglio, o c'e' un muro in mezzo? */
-	bool AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A) const;
 	/** (Claude di Manu) Le quattro torrette sul tetto (K 0..3): dove poggiano, e se il tetto li' sotto c'e' ancora. FlakYard: gli operai. */
 	FVector FlakFeet(int32 Point, int32 K = 0) const;
 	bool FlakHeld(int32 Point, int32 K) const;
@@ -228,8 +225,8 @@ public:
 	static bool ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out);
 	/** Uno scoppio dentro la cupola fatto da fuori finisce sulla cupola (Center cambia). */
 	static bool ShieldBoom(const UObject* Ctx, FVector& Center, const AActor* Cause);
-	/** I colpi al generatore passano da RayBarracks/HitBarracks col punto | GenBit. */
-	static constexpr int32 GenBit = 1 << 20;
+	/** I colpi al cuore passano da RayBarracks/HitBarracks col punto | HeartBit (serve FBarracksVis::Heart, il modello). */
+	static constexpr int32 HeartBit = 1 << 20;
 	/** (Claude di Manu) I FRONTI IN CAMPAGNA: quanto stanno le trincee dal punto del fronte (dietro chi tiene la citta', davanti l'altro). */
 	static constexpr float FrontBack = 2500.f;
 	static constexpr float FrontAhead = 3500.f;
@@ -248,7 +245,7 @@ public:
 	void BlastTrench(const FVector& Center, float Radius);
 	/** Un'esplosione rompe i mobili vicini (tutti i computer, da DetonateFX). */
 	void BlastFurnish(const FVector& Center, float Radius);
-	/** Il generatore e la contraerea sono solidi, e lo scudo tiene fuori i nemici a piedi (Terra/EyeSolid). */
+	/** La contraerea e il cuore sono solidi; lo scudo ferma i colpi, non chi cammina (Terra/EyeSolid). */
 	bool PushBarracks(FVector& Center, float Radius, const UObject* Who) const;
 	// --- (Claude di Manu) LA CONQUISTA A TURNI (Terra/EyeRisiko.cpp) ---
 	static float TurnLength();
@@ -272,7 +269,7 @@ public:
 	/** Quante armate mette ogni clic sulla mappa. */
 	static constexpr int32 PlaceStep = 50;
 	/** (Claude di Manu) Cosa c'e' da fare per gli operai di ForSide al punto (solo sui propri): 0 niente. */
-	enum EJob : int32 { JobNone = 0, JobGenerator, JobRuin, JobWalls, JobFlak };
+	enum EJob : int32 { JobNone = 0, JobShield, JobRuin, JobWalls, JobFlak, JobHeart = 6 };
 	int32 JobAt(int32 Point, int32 ForSide) const;
 	/** Dove gli operai di ForSide servono di piu' in una citta' (-1: da nessuna parte). */
 	int32 NearestRuin(int32 City, const FVector& At, int32 ForSide) const;
@@ -442,18 +439,19 @@ private:
 	/** Le difese e il rettangolo di una caserma (solo vicino al giocatore di questo computer); i muri sono blocchi del mondo. */
 	struct FBarracksVis
 	{
-		UEyeBlockMesh* Gen = nullptr;
+		UEyeBlockMesh* Heart = nullptr;     // (per Simo) il modello del cuore: messo questo, si puo' colpire
 		UEyeBlockMesh* Flak[4] = {};        // le torrette del tetto
 		UEyeBlockMesh* Rect = nullptr;      // la cornice per terra
 		class UEyeMesh* Dome = nullptr;     // lo scudo
 		UStaticMeshComponent* Lights[8] = {};   // quattro veli di luce sui lati, quattro fasci agli angoli
 		int32 Mode = -1;         // 0 in piedi, 1 rasa al suolo
-		int32 GenMode = -1;      // 0 acceso, 1 spento (rotto)
+		int32 ShieldMode = -1;   // 0 acceso, 1 giu'
 		int32 FlakMode[4] = { -1, -1, -1, -1 };   // 0 spara, 1 rottame, 2 niente (il tetto non c'e' piu')
 		int32 FlakLast = 3, FlakTurn = 0;
 		bool bFlakHeld[4] = { true, true, true, true };
 		float FlakYaw[4] = {}, FlakScanT = 0.f;
-		int32 GenStyle = -1;
+		int32 ShieldStyle = -1;
+		bool bMeIn = false;      // chi gioca qui sta dentro lo scudo
 		int32 RectKey = -1;      // cosa mostra la cornice adesso
 		bool bShieldOn = false;
 		UEyeBlockMesh* Pole = nullptr;       // (Claude di Simo) l'asta e il telo della bandiera
@@ -499,9 +497,13 @@ private:
 	void UpdateDefenses(FBarracksVis& V, int32 Point, float Dt, AEyeSurvivor* Me);
 	float ShieldMsgT = 0.f;
 	TMap<int32, FBarracksVis> BarracksVis;
-	/** Sul server: la vita vera (in danno) dei generatori feriti; nello stato va in percentuale. */
+	/** Sul server: quanto hanno ricaricato gli operai (scudo) e la vita vera, in danno, dei cuori feriti. */
 	TMap<int32, float> GenHPF;
-	void DamageGenerator(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
+	TMap<int32, float> HeartHPF;
+	/** Lo scudo cade (Why: l'annuncio, se c'e'). Vero se era acceso. */
+	bool DropShield(FEyeNetConquest& S, int32 Point, int32 BySide, const TCHAR* Why);
+	void GiantsBreakShields(FEyeNetConquest& S);
+	void DamageHeart(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */
 	TMap<int32, float> FlakHPF;
 	void DamageFlak(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);

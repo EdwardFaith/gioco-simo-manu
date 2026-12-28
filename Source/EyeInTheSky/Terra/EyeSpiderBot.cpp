@@ -301,18 +301,14 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 				const float D = FVector::DistSquared2D(At, L->Points[p].Feet());
 				if (D < BestD) { BestD = D; Best = p; }
 			}
-			bool bGenOn = false;
 			if (Best >= 0)
 			{
-				const AEyeWar* War = AEyeWar::Get(this);
-				bGenOn = EyeConquest::IsShielded(this, Best);
-				Mark(bGenOn && War ? War->GeneratorFeet(Best) : L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph));
+				Mark(L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph));
 			}
 			switch (Ph)
 			{
-			case 1: Aim(0, FString::Printf(TEXT("%s   %d/%d"), bGenOn ? TEXT("SPEGNI IL GENERATORE DELLA CASERMA") : TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Luce azzurra: il generatore, sparaci. Caduto lo scudo, entra nel rettangolo e restaci.")); break;
-			case 2: Aim(1, FString::Printf(TEXT("SPEGNI IL GENERATORE DEL PALAZZO   %d%%"), Done), TEXT("Meta' delle caserme e' nostra. Ora il generatore del palazzo, in centro.")); break;
-			case 3: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Scudo giu'! Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
+			case 1: Aim(0, FString::Printf(TEXT("%s   %d/%d"), TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Lo scudo ferma solo i colpi: entra a piedi, combatti dentro e resta nel rettangolo.")); break;
+			case 2: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Meta' delle caserme e' nostra. Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
 			default: break;
 			}
 			return;

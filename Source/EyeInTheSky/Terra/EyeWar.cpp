@@ -211,6 +211,7 @@ void AEyeWar::ServerTick(float Dt)
 	}
 	if (S.Barracks.Num() != S.Owners.Num()) { S.Barracks.Init(100, S.Owners.Num()); }
 	if (S.Generators.Num() != S.Owners.Num()) { S.Generators.Init(100, S.Owners.Num()); }   // (Claude di Manu) gli scudi
+	if (S.Hearts.Num() != S.Owners.Num()) { S.Hearts.Init(100, S.Owners.Num()); }   // e i cuori delle caserme
 	if (S.Flaks.Num() != S.Owners.Num()) { InitFlaks(S); }   // (Claude di Manu) la contraerea
 	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
@@ -261,6 +262,7 @@ void AEyeWar::ServerTick(float Dt)
 		if (!bFrontline) { UpdatePosts(S, 1.f); UpdateGuardian(S); }
 		SyncBases(S);   // (Claude di Manu) i blocchi delle caserme
 		FarJobsTick(S);
+		GiantsBreakShields(S);   // (Claude di Manu) i colossi vicini alle caserme
 		for (int32 C : Live) { LiveBarracks(S, C, 1.f); if (!bFrontline) { LiveRound(S, C, 1.f); } }
 		// le pause dopo le battaglie finiscono anche dove non c'e' piu' nessuno
 		for (FEyeNetCityRound& R : S.Rounds) { if (R.Left < 0.f && !Live.Contains(R.City)) { R.Left -= 1.f; } }
@@ -300,6 +302,7 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	S.Owners.SetNum(L->Points.Num());
 	S.Barracks.Init(100, L->Points.Num());
 	S.Generators.Init(100, L->Points.Num());
+	S.Hearts.Init(100, L->Points.Num());
 	InitFlaks(S);
 	S.Garrison.SetNumZeroed(L->Cities.Num() * Sides);
 	for (int32 c = 0; c < L->Cities.Num(); ++c)
@@ -568,7 +571,7 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		if (S.Barracks.IsValidIndex(p) && S.Barracks[p] == 0 && T[S.Owners[p]] > 0 && FMath::FRand() < 0.1f) { SetPointOwner(S, p, S.Owners[p]); }   // (in media 50 s)
-		// (Claude di Manu) e i loro operai riaccendono i generatori degli scudi
+		// (Claude di Manu) e i loro operai rialzano gli scudi e rifanno i cuori
 		if (S.Generators.IsValidIndex(p) && S.Generators[p] != 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && !EyeConquest::IsCut(this, City))
 		{
 			uint8& G = S.Generators[p];
@@ -577,6 +580,7 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 			else { G = (uint8)FMath::Min(100, G + 10); }
 			GenHPF.Remove(p);
 		}
+		if (S.Hearts.IsValidIndex(p) && S.Hearts[p] != 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && FMath::FRand() < 0.1f) { S.Hearts[p] = 100; HeartHPF.Remove(p); }
 		// (Claude di Manu) e rimettono in piedi la contraerea
 		if (S.Flaks.IsValidIndex(p) && S.Flaks[p] < 100 && S.Barracks[p] > 0 && T[S.Owners[p]] > 0 && EyeConquest::HasFlak(*L, p))
 		{
@@ -625,7 +629,8 @@ void AEyeWar::SetPointOwner(FEyeNetConquest& S, int32 Point, int32 Side)
 	const bool bLive = PL && Live.Contains(PL->Points[Point].City);
 	const bool bUp = !bLive || (S.Barracks.IsValidIndex(Point) && S.Barracks[Point] > 0);
 	if (S.Barracks.IsValidIndex(Point) && !bLive) { S.Barracks[Point] = 100; }
-	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = bUp ? 100 : 0; }   // (Claude di Manu) col generatore nuovo
+	if (S.Generators.IsValidIndex(Point)) { S.Generators[Point] = bUp ? 100 : 0; }   // (Claude di Manu) con lo scudo nuovo (preso combattendo no: vedi CapturePoint)
+	if (S.Hearts.IsValidIndex(Point)) { if (!bLive) { S.Hearts[Point] = 100; } else if (!bUp) { S.Hearts[Point] = 0; } HeartHPF.Remove(Point); }
 	if (S.Flaks.IsValidIndex(Point)) { const FLayout* FL = EyeConquest::Get(this); S.Flaks[Point] = (bUp && FL && EyeConquest::HasFlak(*FL, Point)) ? 100 : 0; }   // e la contraerea
 	BuildLeft.Remove(Point);
 	TakeF.Remove(Point);
@@ -868,9 +873,8 @@ bool AEyeWar::GetHud(const FVector& At, FEyeWarHud& Out) const
 			HP.Count[0] = F->Count0; HP.Count[1] = F->Count1; HP.Count[2] = F->Count2; HP.Count[3] = F->Count3;
 		}
 		HP.HP = BarracksHP(this, p);
-		HP.Gen = EyeConquest::IsCut(this, C) ? 0 : EyeConquest::GeneratorHP(this, p);
-		HP.GenRepair = EyeConquest::GeneratorRepair(this, p);
-		HP.Generator = GeneratorFeet(p);
+		HP.Gen = EyeConquest::IsCut(this, C) ? 0 : EyeConquest::ShieldHP(this, p);
+		HP.GenRepair = EyeConquest::ShieldRepair(this, p);
 		HP.Barracks = Pt.BarracksFeet();
 		HP.Dist = FVector::Dist(Pt.BarracksFeet(), At);
 		Out.Points.Add(HP);
@@ -995,13 +999,13 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 	}
 	const int32 Mine = Me->GetFaction();
 	const FVector At = Me->GetActorLocation();
-	// (Claude di Manu) i generatori e le caserme nemici caduti dove combatti (per le missioni)
+	// (Claude di Manu) gli scudi e le caserme nemici caduti dove combatti (per le missioni)
 	if (const int32 Here = CityAt(this, At, 0.f); Here >= 0)
 	{
 		static int32 WasCity = -1, WasUp = 0;
 		int32 Up = 0;
 		const FCityInfo& HC = L->Cities[Here];
-		for (int32 p = HC.FirstPoint; p < HC.FirstPoint + HC.NumPoints; ++p) { if (PointOwner(this, p) != Mine) { Up += (BarracksHP(this, p) > 0 ? 1 : 0) + (GeneratorHP(this, p) > 0 ? 1 : 0); } }
+		for (int32 p = HC.FirstPoint; p < HC.FirstPoint + HC.NumPoints; ++p) { if (PointOwner(this, p) != Mine) { Up += (BarracksHP(this, p) > 0 ? 1 : 0) + (ShieldHP(this, p) > 0 ? 1 : 0); } }
 		if (Here == WasCity && Up < WasUp) { MyBreaks += WasUp - Up; }
 		WasCity = Here;
 		WasUp = Up;

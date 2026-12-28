@@ -4,6 +4,7 @@
 //  -EyeCantiereTest: solo la seconda parte, conquistata e rasa, si chiamano gli operai.
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeGiant.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeVoxelWorld.h"
@@ -95,6 +96,7 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 {
 	static float T = 0.f, ST = 0.f, Boom = 0.f;
 	static int32 Step = 0, Pt0 = -1, LastHP = 101, Booms = 0;
+	static TWeakObjectPtr<AEyeGiant> Big;
 	const FLayout* L = EyeConquest::Get(this);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeNetState* NS = AEyeNetState::Get(this);
@@ -163,7 +165,6 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 		Watch(Feet);
 		if (ST > 12.f)
 		{
-			DamageGenerator(S, Pt0, 1e6f, F);
 			RazeBarracks(S, Pt0, F);
 			CapturePoint(S, Pt0, F);
 			S.Garrison[Pt.City * Sides + F] = 150;
@@ -179,7 +180,7 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 		}
 		break;
 	case 1:
-		// lo scudo: si vede, e un nemico a piedi non passa
+		// lo scudo: si vede, ferma i colpi, ma a piedi si passa
 		if (ST > 8.f && ST < 14.f) { Watch(Feet + FVector(0.f, 0.f, 500.f)); }
 		if (Past(13.f)) { Shot(TEXT("1_scudo")); }
 		if (Past(14.f)) { Me->Teleport(Feet + Out * (EyeBase::ShieldOf(Si.Size).X + 500.f) + FVector(0.f, 0.f, 100.f)); }
@@ -188,12 +189,18 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 		{
 			Key(EKeys::W, false);
 			const FVector D = Me->GetActorLocation() - Feet;
-			Say(IsShielded(this, Pt0) && FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)) > Pt.Half, FString::Printf(TEXT("lo scudo tiene fuori chi cammina: fermo a %.0f cm dal centro (bordo %.0f)"), FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)), Pt.Half));
+			Say(IsShielded(this, Pt0) && FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)) < Pt.Half + 150.f, FString::Printf(TEXT("con lo scudo acceso si entra a piedi: arrivato a %.0f cm dal centro (bordo %.0f)"), FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)), Pt.Half));
 			const uint8 Was = S.Barracks[Pt0];
 			W->Detonate(Feet + Out * (Pt.Half - 130.f) + FVector(0.f, 0.f, 500.f), 400.f, 500.f, Me);
 			SyncBases(S);
 			Say(S.Barracks[Pt0] == Was, FString::Printf(TEXT("con lo scudo acceso i muri non si rompono: %d%%"), S.Barracks[Pt0]));
-			DamageGenerator(S, Pt0, 1e6f, F);
+			Shot(TEXT("1_dentro"));
+			// i colpi: da fuori no, da dentro si'
+			FVector Sk;
+			const FVector In = Feet + FVector(0.f, 0.f, 500.f), Ex = Feet + Out * (Pt.Half + 3000.f) + FVector(0.f, 0.f, 500.f);
+			Say(ShieldHit(this, Ex, In, Sk) && !ShieldHit(this, In, Ex, Sk), TEXT("i colpi da fuori si fermano, da dentro escono"));
+			// un colosso NOSTRO a trenta metri dal muro
+			{ FVector P = Feet + Out * (Pt.Half + 2000.f); P.Z = W->GroundZ(P); Big = AEyeGiant::SpawnAt(GetWorld(), P, 0.f, F); }
 			Next(2);
 		}
 		break;
@@ -201,7 +208,8 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 	{
 		// si rompe a pezzi: esplosioni a caso sui muri che ci sono
 		Watch(Feet + FVector(0.f, 0.f, 500.f));
-		if (Past(1.5f)) { Say(!IsShielded(this, Pt0), TEXT("spento il generatore lo scudo cade")); Shot(TEXT("2_scudo_giu")); }
+		if (AEyeGiant* Gi = Big.Get()) { FVector P = Feet + Out * (Pt.Half + 3000.f); P.Z = Gi->GetActorLocation().Z; Gi->SetActorLocation(P); }   // (nascendo si sposta lontano dai palazzi)
+		if (Past(2.5f)) { Say(!IsShielded(this, Pt0), TEXT("arrivato un colosso lo scudo cade")); Shot(TEXT("2_scudo_giu")); if (AEyeGiant* Gi = Big.Get()) { Gi->Destroy(); } }
 		if (ST < 3.f) { return; }
 		Boom -= Dt;
 		if (Boom <= 0.f && S.Barracks[Pt0] > 0)
@@ -277,7 +285,7 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 		}
 		if (S.Barracks[Pt0] >= 100 || ST > 110.f)
 		{
-			Say(S.Barracks[Pt0] >= 100 && S.Generators[Pt0] == 100, FString::Printf(TEXT("ricostruita in %.0f s: muri %d%%, generatore %d"), ST, S.Barracks[Pt0], S.Generators[Pt0]));
+			Say(S.Barracks[Pt0] >= 100 && S.Generators[Pt0] == 100, FString::Printf(TEXT("ricostruita in %.0f s: muri %d%%, scudo %d"), ST, S.Barracks[Pt0], S.Generators[Pt0]));
 			Next(6);
 		}
 		break;
@@ -333,7 +341,7 @@ void AEyeWar::SoldiersTest(float Dt, AEyeSurvivor* Me)
 	if (!H->AttackOn(City, F, Look, From)) { H->AttackOn(City, Foe, Look, From); }
 	const FPoint& Pt = L->Points[Look];
 	const FVector Feet = Pt.BarracksFeet(), Out = (Pt.BarracksDoor() - Feet).GetSafeNormal2D();
-	// tre posti di guardia, uno ogni 11 secondi: dietro chi attacca, davanti al portone, di lato al generatore
+	// tre posti di guardia, uno ogni 11 secondi: dietro chi attacca, davanti al portone, di lato
 	const int32 Cam = Shots % 3;
 	const FVector Side(-Out.Y, Out.X, 0.f), Come = (From.IsNearlyZero() ? Out : (From - Feet).GetSafeNormal2D());
 	const FVector Eye = Feet + (Cam == 0 ? Come * (Pt.Half + 3600.f) : (Cam == 1 ? Out * (Pt.Half + 2300.f) + Side * 500.f : Side * (Pt.Half + 1900.f) + Out * 1500.f)) + FVector(0.f, 0.f, Cam == 0 ? 1500.f : 900.f);

@@ -231,8 +231,7 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		if (To >= 0)
 		{
 			const FPoint& Pt = L->Points[To];
-			const bool bGen = !bDefend && IsShielded(this, To);
-			const FVector Aim = bGen && AEyeWar::Get(this) ? AEyeWar::Get(this)->GeneratorFeet(To) : Pt.BarracksFeet();
+			const FVector Aim = Pt.BarracksFeet();
 			const float M = FVector::Dist2D(Aim, Me) / 100.f;
 			bool bOd = false;
 			const bool bOrder = EyeSquad::OrderPoint(P, bOd) == To;
@@ -241,9 +240,9 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 			if (bOrder) { const FString Od(TEXT("ORDINE")); Text(Od, LX + W - 12.f * U - TextWidth(Od, 0.5f * U), Y + 9.f * U, FLinearColor(0.3f, 1.f, 1.f), 0.5f * U); }
 			Text(FString::Printf(TEXT("%s %c   %.0f m"), bDefend ? TEXT("DIFENDI") : TEXT("PRENDI"), Pt.Letter, M), LX + 14.f * U, Y + 5.f * U, FGold, 0.74f * U);
 			Text(FString::Printf(TEXT("%s: %s"), *Pt.Name, EyeFrontline::GiftName(G->Gifts[To - G->First])), LX + 14.f * U, Y + 34.f * U, FBone, 0.54f * U);
-			const FString Resist = Tf && Tf->Hold > 0 ? (bDefend ? FString::Printf(TEXT("ULTIMI %d SECONDI: ENTRATE E CACCIATELI"), Tf->Hold) : FString::Printf(TEXT("3: RESISTI AL CONTRATTACCO  %d S"), Tf->Hold)) : FString();
-			Text(!Resist.IsEmpty() ? *Resist : bCalm ? TEXT("RESTATE QUI E TENETELO") : bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : (bGen ? TEXT("1: SPEGNI IL GENERATORE (SPARAGLI)") : TEXT("2: ENTRA NEL RETTANGOLO DI LUCE E RESTACI")), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
-			DrawMarker(P, Aim + FVector(0.f, 0.f, bGen ? 500.f : 1500.f), bGen ? FString::Printf(TEXT("GENERATORE %c"), Pt.Letter) : FString::Printf(TEXT("%c"), Pt.Letter), FGold);
+			const FString Resist = Tf && Tf->Hold > 0 ? (bDefend ? FString::Printf(TEXT("ULTIMI %d SECONDI: ENTRATE E CACCIATELI"), Tf->Hold) : FString::Printf(TEXT("RESISTI AL CONTRATTACCO  %d S"), Tf->Hold)) : FString();
+			Text(!Resist.IsEmpty() ? *Resist : bCalm ? TEXT("RESTATE QUI E TENETELO") : bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : TEXT("ENTRA A PIEDI NEL RETTANGOLO DI LUCE E RESTACI"), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
+			DrawMarker(P, Aim + FVector(0.f, 0.f, 1500.f), FString::Printf(TEXT("%c"), Pt.Letter), FGold);
 		}
 		else { Text(TEXT("IL FRONTE E' TUTTO VOSTRO: DIFENDETELO"), LX + 14.f * U, Y + 28.f * U, FGold, 0.5f * U); }
 		Y += 92.f * U;
@@ -280,7 +279,7 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		FString Sub;
 		if (F && F->Capper >= 0 && F->Progress > 0) { Sub = FString::Printf(TEXT("%s %d%%"), SideName(F->Capper), F->Progress); }
 		else if (Own != Mine && !EyeFrontline::Linked(this, p, Mine)) { Sub = TEXT("NON COLLEGATO"); }
-		else if (Own != Mine) { Sub = IsShielded(this, p) ? TEXT("SCUDO ACCESO") : TEXT("SI PUO' PRENDERE"); }
+		else if (Own != Mine) { Sub = IsShielded(this, p) ? TEXT("SI PUO' PRENDERE (SCUDO)") : TEXT("SI PUO' PRENDERE"); }
 		if (D > 25000.f) { Sub.Reset(); }
 		if (bRadar && F) { const int32 N[3] = { F->Count0, F->Count1, F->Count2 }; int32 Foes = 0; for (int32 s = 0; s < 3; ++s) { Foes += s != Mine ? N[s] : 0; } if (Foes > 0) { Sub += FString::Printf(TEXT("   NEMICI %d"), Foes); } }
 		if (!Sub.IsEmpty()) { Text(Sub, Sc.X, Sc.Y + 20.f * U, FBone, 0.4f * U, true); }

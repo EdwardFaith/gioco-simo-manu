@@ -30,7 +30,7 @@ namespace
 {
 	const FLinearColor GBone(0.9f, 0.87f, 0.78f), GDim(0.58f, 0.55f, 0.48f, 0.9f), GGold(1.f, 0.78f, 0.25f), GGreen(0.35f, 0.95f, 0.5f);
 
-	FLinearColor AimColor(bool bGen) { return bGen ? FLinearColor(0.25f, 0.8f, 1.f) : FLinearColor(1.f, 0.8f, 0.2f); }
+	FLinearColor AimColor(bool bShield) { return bShield ? FLinearColor(0.25f, 0.8f, 1.f) : FLinearColor(1.f, 0.8f, 0.2f); }
 }
 
 bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
@@ -61,9 +61,9 @@ bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
 		FEyeSiegeView::FAim A;
 		const FPoint& Pt = L->Points[p];
 		const FEyeNetFront* F = EyeConquest::Front(this, p);
-		A.bGen = IsShielded(this, p);
-		A.Ground = A.bGen ? GeneratorFeet(p) : Pt.BarracksFeet();
-		A.HP = A.bGen ? GeneratorHP(this, p) : (F && F->Capper == Mine ? F->Progress : 0);
+		A.bShield = IsShielded(this, p);
+		A.Ground = Pt.BarracksFeet();
+		A.HP = F && F->Capper == Mine ? F->Progress : 0;
 		A.Dist = FVector::Dist(A.Ground, At);
 		A.Name = Pt.Name;
 		A.Point = p;
@@ -80,21 +80,6 @@ bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
 		Out.Flag = F->Capper == Mine ? F->Progress : 0;
 	}
 	return true;
-}
-
-bool AEyeWar::AimClear(const FVector& Eye, const FEyeSiegeView::FAim& A) const
-{
-	if (!A.bGen) { return true; }
-	const FVector To = A.Ground + FVector(0.f, 0.f, 230.f) - Eye;
-	const float Far = To.Size();
-	const FVector Dir = To.GetSafeNormal();
-	FVector Hit, N;
-	int32 Got = -1;
-	if (!RayBarracks(Eye, Dir, Far + 600.f, Hit, Got, -1) || Got != (A.Point | GenBit)) { return false; }
-	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	FIntVector Vx;
-	float D = 0.f;
-	return !W || !W->Raycast(Eye, Dir, FVector::Dist(Eye, Hit) - 20.f, Vx, Hit, N, D);
 }
 
 // ---------------------------------------------------------------------------
@@ -139,33 +124,9 @@ void AEyeWar::UpdateSiegeLights(AEyeSurvivor* Me)
 		B->SetWorldScale3D(FVector(Wide / 100.f, Wide / 100.f, Tall / 100.f));
 		if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(B->GetMaterial(0)))
 		{
-			M->SetVectorParameterValue(TEXT("Colore"), AimColor(A.bGen));
+			M->SetVectorParameterValue(TEXT("Colore"), AimColor(A.bShield));
 			M->SetScalarParameterValue(TEXT("Alto"), Tall);
 			M->SetScalarParameterValue(TEXT("Forza"), (i == 0 ? 1.5f : 0.7f) * FMath::GetMappedRangeValueClamped(FVector2f(900.f, 5000.f), FVector2f(0.12f, 1.f), A.Dist));
-		}
-	}
-	// i generatori da spegnere brillano d'azzurro: coi colori della fazione si perdevano fra i muri
-	for (TPair<int32, FBarracksVis>& It : BarracksVis)
-	{
-		if (!It.Value.Look) { continue; }
-		const bool bGlow = bOn && It.Value.GenMode == 0 && V.Aims.ContainsByPredicate([&It](const FEyeSiegeView::FAim& A) { return A.bGen && A.Point == It.Key; });
-		for (EyeRobot::FPart& P : It.Value.Look->Set[FEyeBarracksLook::Generator].Parts)
-		{
-			if (!P.C) { continue; }
-			UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(P.C->GetOverlayMaterial());
-			if (!bGlow || P.bGone)
-			{
-				if (M) { P.C->SetOverlayMaterial(nullptr); }
-				continue;
-			}
-			if (!M)
-			{
-				M = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Faro")), this);
-				M->SetVectorParameterValue(TEXT("Colore"), AimColor(true));
-				M->SetScalarParameterValue(TEXT("Alto"), 4000.f);
-				P.C->SetOverlayMaterial(M);
-			}
-			M->SetScalarParameterValue(TEXT("Forza"), 3.2f + 1.2f * FMath::Sin(Time * 4.f));
 		}
 	}
 }
@@ -192,11 +153,11 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		Text(TEXT("QUESTO ASSEDIO NON E' VOSTRO: SE CI RESTI, QUANDO CEDONO TOCCA A VOI"), X + 16.f * U, Y + 33.f * U, GBone, 0.4f * U);
 		return true;
 	}
-	static const TCHAR* Steps[] = { TEXT("PRENDI LE CASERME, UNA PER VOLTA"), TEXT("ABBATTI LO SCUDO DEL PALAZZO"), TEXT("ENTRA E PRENDI IL PALAZZO") };
+	static const TCHAR* Steps[] = { TEXT("PRENDI LE CASERME, UNA PER VOLTA"), TEXT("ENTRA E PRENDI IL PALAZZO") };
 	const FEyeSiegeView::FAim& Near = V.Aims[0];
-	const bool bIn = !Near.bGen && L->Points[Near.Point].Contains(P->GetActorLocation());
-	const FLinearColor AC = AimColor(Near.bGen);
-	const float H = (54.f + 2 * 31.f + 102.f) * U;
+	const bool bIn = L->Points[Near.Point].Contains(P->GetActorLocation());
+	const FLinearColor AC = AimColor(Near.bShield);
+	const float H = (54.f + 31.f + 102.f) * U;
 	DrawRect(FLinearColor(0.004f, 0.01f, 0.016f, 0.74f), X, Y, W, H);
 	DrawRect(SideColor(P->GetFaction()), X, Y, 4.f * U, H);
 	Text(FString::Printf(TEXT("PRENDI %s"), *CI.Name), X + 16.f * U, Y + 7.f * U, GGold, 0.72f * U);
@@ -208,7 +169,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	}
 	else if (!V.bInside) { const FString Go = TEXT("ENTRA IN CITTA'"); Text(Go, X + W - 16.f * U - TextWidth(Go, 0.46f * U), Y + 12.f * U, GBone, 0.46f * U); }
 	Y += 44.f * U;
-	for (int32 k = 1; k <= 3; ++k)
+	for (int32 k = 1; k <= 2; ++k)
 	{
 		const bool bNow = k == V.Phase, bDone = k < V.Phase;
 		const FLinearColor C = bNow ? AC : (bDone ? GGreen : GDim);
@@ -225,14 +186,14 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		if (bNow)
 		{
 			// le due mosse sul bersaglio piu' vicino: quella fatta in verde, quella di adesso accesa
-			Text(TEXT("A  SPEGNI IL GENERATORE: SPARA ALLA MACCHINA CHE BRILLA"), X + 46.f * U, Y + 30.f * U, Near.bGen ? GBone : GGreen, 0.5f * U);
-			if (!bIn) { Text(TEXT("B  ENTRA NEL RETTANGOLO DI LUCE E RESTACI"), X + 46.f * U, Y + 53.f * U, Near.bGen ? GDim : GBone, 0.5f * U); }
+			Text(Near.bShield ? TEXT("A  LO SCUDO FERMA SOLO I COLPI: PASSACI A PIEDI") : TEXT("A  NIENTE SCUDO: SI PUO' COLPIRE ANCHE DA FUORI"), X + 46.f * U, Y + 30.f * U, bIn ? GGreen : GBone, 0.5f * U);
+			if (!bIn) { Text(TEXT("B  ENTRA NEL RETTANGOLO DI LUCE E RESTACI"), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U); }
 			else
 			{
 				const bool bUp = V.Them == 0;
 				Text(bUp ? FString::Printf(TEXT("B  LA STAI PRENDENDO: %d%%, RESTA DENTRO"), Near.HP) : FString::Printf(TEXT("B  FERMA: %d NEMICI NEL RETTANGOLO"), V.Them), X + 46.f * U, Y + 53.f * U, bUp ? GGreen : FLinearColor(1.f, 0.4f, 0.25f), 0.5f * U);
 			}
-			const float Full = Near.bGen ? 1.f - Near.HP / 100.f : Near.HP / 100.f;
+			const float Full = Near.HP / 100.f;
 			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.14f), X + 46.f * U, Y + 81.f * U, W - 70.f * U, 7.f * U);
 			DrawRect(C, X + 46.f * U, Y + 81.f * U, (W - 70.f * U) * FMath::Clamp(Full, 0.f, 1.f), 6.f * U);
 		}
@@ -246,9 +207,9 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	{
 		const FEyeSiegeView::FAim& A = V.Aims[i];
 		if (i == 0 && bIn) { continue; }     // sei gia' dentro
-		const FLinearColor C = AimColor(A.bGen);
-		const FString What = A.bGen ? FString::Printf(TEXT("GENERATORE %s"), *A.Name) : A.Name;
-		const FVector At = A.Ground + FVector(0.f, 0.f, A.bGen ? 260.f : 300.f);
+		const FLinearColor C = AimColor(A.bShield);
+		const FString& What = A.Name;
+		const FVector At = A.Ground + FVector(0.f, 0.f, 300.f);
 		const FVector Loc = CM->GetCameraRotation().UnrotateVector(At - CM->GetCameraLocation());
 		const FVector Sc = Canvas->Project(At);
 		const float Mx = 90.f * U, Top = 215.f * U, Bot = 170.f * U;
@@ -259,7 +220,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		if (bSeen)
 		{
 			// la cornice: quattro angoli, grande quanto il bersaglio
-			const float Real = (A.bGen ? 330.f : 900.f) / Loc.X * SW * 0.5f / FMath::Tan(FMath::DegreesToRadians(CM->GetFOVAngle() * 0.5f));
+			const float Real = 900.f / Loc.X * SW * 0.5f / FMath::Tan(FMath::DegreesToRadians(CM->GetFOVAngle() * 0.5f));
 			const float R = FMath::Clamp(Real, 16.f * U, 190.f * U) * (bMain ? 1.f + 0.06f * FMath::Sin(Now * 6.f) : 0.8f);
 			const float T = (bMain ? 3.5f : 2.f) * U, Ln = R * 0.42f;
 			const FLinearColor K(C.R, C.G, C.B, bMain ? 1.f : 0.6f);
@@ -272,14 +233,11 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 			const float Ty = Sc.Y - R - (bMain ? 52.f : 24.f) * U;
 			if (bMain)
 			{
-				// "SPARA QUI" solo se il colpo ci arriva: con un muro in mezzo si diceva di sparare al muro
-				const TCHAR* Say = A.bGen ? TEXT("SPARA QUI") : TEXT("ENTRA QUI");
-				if (A.Dist > 9000.f) { Say = TEXT("VAI QUI"); }
-				else if (!War->AimClear(CM->GetCameraLocation(), A)) { Say = TEXT("E' DIETRO: GIRACI ATTORNO"); }
+				const TCHAR* Say = A.Dist > 9000.f ? TEXT("VAI QUI") : TEXT("ENTRA QUI");
 				Text(Say, Sc.X, Ty, FLinearColor::White, 0.66f * U, true);
 			}
 			Text(FString::Printf(TEXT("%s  %.0f m"), *What, A.Dist / 100.f), Sc.X, Ty + (bMain ? 29.f : 0.f) * U, K, (bMain ? 0.48f : 0.4f) * U, true);
-			if (A.bGen || A.HP > 0)
+			if (A.HP > 0)
 			{
 				const float Bw = FMath::Max(90.f * U, R * 1.4f);
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Sc.X - Bw * 0.5f, Sc.Y + R + 7.f * U, Bw, 7.f * U);

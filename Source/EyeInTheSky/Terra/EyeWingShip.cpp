@@ -334,14 +334,17 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 
 void AEyeWingShip::GetSeat(FVector& OutFloor, FQuat& OutRot) const
 {
-	OutFloor = LocalToWorld(HelmLocal() - FVector(0.f, 0.f, 0.05f));
+	OutFloor = LocalToWorld(HelmLocal() - FVector(0.f, 0.f, 0.95f));   // (Claude di Manu) piu' in fondo allo scafo: da fuori la testa del pilota bucava il tetto
 	OutRot = Rot.Quaternion();
 }
 
 FVector AEyeWingShip::GetCockpitEye() const
 {
-	// (Claude di Manu) la vista "dalla cabina" e' la TELECAMERA DEL MUSO (Manu: si guida guardando le telecamere della nave)
-	return LocalToWorld(FVector(WingLen + 0.6f, WingW * 0.5f, 3.f));
+	if (bNoseCam) { return LocalToWorld(FVector(WingLen + 0.6f, WingW * 0.5f, 3.f)); }
+	// (Claude di Manu) gli occhi del pilota seduto: davanti ha le mani sui comandi e il vetro libero
+	FVector Floor; FQuat Q;
+	GetSeat(Floor, Q);
+	return Floor + Q.RotateVector(FEyeCockpit::EyeLocal());
 }
 
 void AEyeWingShip::TickRemote(float Dt)
@@ -591,9 +594,14 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	}
 	if (!bMenu && Hit(EKeys::J))
 	{
-		bHyper = !bHyper;
-		Me->ShowMessage(bHyper ? TEXT("IPERVELOCITA'") : TEXT("VELOCITA' NORMALE"), 1.5f);
-		Sfx(this, bHyper ? TEXT("jet_pass") : TEXT("slide"), Pos, 0.9f, bHyper ? 0.8f : 1.f);
+		// (Claude di Manu) come la nave-casa: un pianeta davanti = si prende la rotta; se no la corsa
+		if (JumpHint >= 0) { JumpHint = -1; Me->ShowMessage(TEXT("ROTTA ANNULLATA"), 1.5f, true); }
+		else if (bHyper || !TakeRoute(Me))
+		{
+			bHyper = !bHyper;
+			Me->ShowMessage(bHyper ? TEXT("IPERVELOCITA'   |   J SPEGNI") : TEXT("VELOCITA' NORMALE"), 1.5f);
+			Sfx(this, bHyper ? TEXT("jet_pass") : TEXT("slide"), Pos, 0.9f, bHyper ? 0.8f : 1.f);
+		}
 	}
 	// (Claude di Simo) GLI STESSI TASTI DELLA NAVE-CASA (in rete chi entra guida la navetta):
 	// V la vista dalla cabina, L atterra, P pilota automatico, Q/E le bordate
@@ -608,25 +616,36 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 		Me->ShowMessage(TEXT("AUTOPILOTA SPENTO: GUIDI TU"), 1.5f, true);
 	}
 	BroadsideReady = FMath::Max(0.f, BroadsideReady - Dt);
-	// (Claude di Simo) IL VIAGGIO: in orbita, muso su un pianeta + ipervelocita' per 2 secondi (o J tenuto) = si parte
+	// (Claude di Manu) LA ROTTA: il muso ci va da solo, i motori si caricano, si parte
+	if (JumpHint >= 0)
 	{
 		const AEyeTerraSpace* JSp = AEyeTerraSpace::Get(this);
-		const int32 Aimed = JSp ? JSp->GetAimedPlanet() : -1;
-		const bool bCan = !bMenu && Aimed >= 0 && Aimed != EyeBody && AEyeTerraSpace::InOrbit(this) && AEyeTerraSpace::SpaceAlpha(this) >= 0.5f;
-		if (bCan && Aimed != JumpHint) { Me->ShowMessage(FString::Printf(TEXT("%s: TIENI IL MUSO SOPRA E VAI IN IPERVELOCITA' (O TIENI J) PER ANDARCI"), *BodyName(Aimed)), 3.5f, true); }
-		JumpHint = bCan ? Aimed : -1;
-		JumpHold = (bCan && (bHyper || Down(EKeys::J))) ? JumpHold + Dt : 0.f;
-		if (JumpHold > 0.f && FMath::Fmod(JumpHold, 1.f) < Dt) { Me->ShowMessage(FString::Printf(TEXT("ROTTA SU %s..."), *BodyName(Aimed)), 1.f, true); }
-		if (JumpHold > 0.7f) { JumpHold = 0.f; StartJump(Aimed, Me); return; }
+		bool bBlocked = false;
+		const FVector To = JSp ? JSp->GetDirTo(JumpHint, bBlocked) : FVector::ZeroVector;
+		RouteT += Dt;
+		if (bMenu || Hit(EKeys::X) || Hit(EKeys::S) || Hit(EKeys::BackSpace)) { JumpHint = -1; Me->ShowMessage(TEXT("ROTTA ANNULLATA"), 1.5f, true); }
+		else if (To.IsZero() || RouteT > 9.f || !AEyeTerraSpace::InOrbit(this)) { JumpHint = -1; Me->ShowMessage(TEXT("ROTTA PERSA"), 1.5f, true); }
+		else
+		{
+			const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Rot.Vector(), To), -1.f, 1.f)));
+			if (Ang < 25.f) { JumpHold = FMath::Min(1.f, JumpHold + Dt / 1.4f); }
+			HelmYaw = To.Rotation().Yaw;
+			HelmPitch = FMath::Clamp(To.Rotation().Pitch, -60.f, 60.f);
+			Me->SetView(HelmYaw, HelmPitch);
+			if (JumpHold >= 1.f && Ang < (RouteT > 4.f ? 32.f : 4.f)) { const int32 Go = JumpHint; JumpHint = -1; StartJump(Go, Me); return; }
+		}
 	}
+	else { JumpHold = 0.f; }
 	const float SpaceScale = 1.f + 2.f * AEyeTerraSpace::SpaceAlpha(this);
 	const bool bOrbit = AEyeTerraSpace::InOrbit(this);
 	const bool bBoost = !bMenu && Down(EKeys::LeftShift);
 	float MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;
 	if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
+	if (bHyper && bOrbit) { MaxSpeed *= FMath::Clamp(AEyeTerraSpace::AltitudeOf(this, Pos) / 1500000.f, 1.f, 5.f); }   // (Claude di Manu) lontano corre di piu', vicino rallenta da sola
 	if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; Vel = FVector::ZeroVector; }   // X: FERMA DI COLPO, anche in ipervelocita'
+	else if (JumpHint >= 0) { Throttle = FMath::FInterpTo(Throttle, 2500.f, Dt, 2.5f); }
 	else if (bHyper && Throttle > MaxSpeed) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, 400000.f); }
-	else if (bHyper) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }
+	else if (bHyper) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bOrbit ? FMath::Max(90000.f, MaxSpeed * 0.45f) : 20000.f); }
 	else if (!bMenu && (Down(EKeys::W) || bAutopilot)) { Throttle = FMath::FInterpConstantTo(Throttle, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
 	else if (!bMenu && Down(EKeys::X)) { Throttle = 0.f; bHyper = false; Vel = FVector::ZeroVector; }   // X: FERMA DI COLPO, a qualsiasi velocita'
 	else if (!bMenu && Down(EKeys::S)) { Throttle = FMath::FInterpConstantTo(Throttle, -1500.f * SpaceScale, Dt, Throttle > 0.f ? 30000.f : 2500.f); }   // frena, poi indietro
@@ -739,8 +758,10 @@ void AEyeWingShip::DebugKey(TCHAR Key, AEyeSurvivor* By)
 {
 	if (Key == TEXT('V'))
 	{
-		bCockpitView = !bCockpitView;
-		if (By) { By->ShowMessage(bCockpitView ? TEXT("VISTA DALLA CABINA") : TEXT("VISTA DA FUORI"), 1.2f); }
+		// (Claude di Manu) cabina coi comandi, telecamera del muso, da fuori
+		if (bCockpitView && !bNoseCam) { bNoseCam = true; }
+		else { bCockpitView = !bCockpitView; bNoseCam = false; }
+		if (By) { By->ShowMessage(!bCockpitView ? TEXT("VISTA DA FUORI") : bNoseCam ? TEXT("TELECAMERA DEL MUSO") : TEXT("CABINA"), 1.2f); }
 	}
 	else if (Key == TEXT('L'))
 	{
@@ -801,61 +822,85 @@ void AEyeWingShip::StartJump(int32 Target, AEyeSurvivor* By)
 	}
 	JumpTime = 0.f;
 	JumpTarget = Target;
-	bJumped = false;
+	JumpHint = -1;
+	JumpHold = 0.f;
 	bHyper = false;
 	bAutopilot = false;
-	if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->SetWingTrip(true); }   // si lascia l'orbita libera
+	const AEyeTerraSpace* LSp = AEyeTerraSpace::Get(this);
+	const int32 From = AEyeTerraSpace::FreePlanet(this) >= 0 ? AEyeTerraSpace::FreePlanet(this) : PlanetAtWorld(Pos.X);
+	JumpLength = LSp ? LSp->VoyageSeconds(From, Target) : 5.f;
 	if (By) { By->ShowMessage(FString::Printf(TEXT("VIAGGIO VERSO %s"), *BodyName(Target)), 2.f, true); }
-	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("ship_launch"), 0.9f, 1.6f); }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Pos + Rot.Vector() * 2500.f, FLinearColor(0.6f, 0.8f, 1.f), 30.f, 9000.f, 0.35f); }
 	UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: la navetta parte dal pianeta %d verso %d"), PlanetAtWorld(Pos.X), Target);
+}
+
+bool AEyeWingShip::TakeRoute(AEyeSurvivor* By)
+{
+	const AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	const int32 Aimed = Sp ? Sp->GetAimedPlanet() : -1;
+	if (!By || Aimed < 0 || Aimed == EyeBody || AEyeTerraSpace::SpaceAlpha(this) < 0.5f) { return false; }
+	if (!AEyeTerraSpace::InOrbit(this)) { By->ShowMessage(FString::Printf(TEXT("PER ANDARE SU %s SALI SOPRA 2,5 KM"), *BodyName(Aimed)), 2.5f, true); return false; }
+	bool bBlocked = false;
+	Sp->GetDirTo(Aimed, bBlocked);
+	if (bBlocked) { By->ShowMessage(FString::Printf(TEXT("%s E' DIETRO IL PIANETA: GIRACI INTORNO"), *BodyName(Aimed)), 2.5f, true); return true; }
+	JumpHint = Aimed;
+	JumpHold = RouteT = 0.f;
+	bHyper = false;
+	By->ShowMessage(FString::Printf(TEXT("ROTTA SU %s   |   J ANNULLA"), *BodyName(Aimed)), 2.f, true);
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("eye_whisper"), 0.8f, 0.5f); }
+	return true;
 }
 
 void AEyeWingShip::UpdateJump(float Dt, AEyeSurvivor* Me)
 {
 	JumpTime += Dt;
-	// (Claude di Simo) X o BACKSPACE prima del salto: viaggio annullato, si rallenta e si resta qui
-	if (!bJumped)
+	// (Claude di Simo) X o BACKSPACE: viaggio annullato, si rallenta e si resta qui
 	{
 		const APlayerController* JPC = Me ? Cast<APlayerController>(Me->GetController()) : nullptr;
 		if (JPC && (JPC->WasInputKeyJustPressed(EKeys::X) || JPC->WasInputKeyJustPressed(EKeys::BackSpace)))
 		{
 			JumpTime = -1.f;
-			bJumped = false;
 			Vel = Rot.Vector() * 2000.f;
 			Throttle = 2000.f;
-			JumpHold = 0.f;
-			if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->SetWingTrip(false); }
 			if (Me) { Me->ShowMessage(TEXT("VIAGGIO ANNULLATO"), 2.f, true); }
 			UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: annullato"));
 			return;
 		}
-		if (Me && FMath::Fmod(JumpTime, 2.f) < Dt) { Me->ShowMessage(TEXT("X O BACKSPACE: ANNULLA IL VIAGGIO"), 1.2f, false); }
+		if (Me && JumpTime >= 0.4f && JumpTime - Dt < 0.4f) { Me->ShowMessage(TEXT("X: ANNULLA IL VIAGGIO"), 2.f, false); }
 	}
-	// OLTRE LA LUCE: dritta, veloce, con un fremito (il salto vero lo si fa a meta')
-	Vel = Rot.Vector() * 60000.f;
+	// (Claude di Manu) la navetta quasi non si muove: a correre e' il sistema intorno (EyeTerraPlanets). Il muso resta sulla meta
+	Vel = Rot.Vector() * 1500.f;
 	Pos += Vel * Dt;
-	AEyeSurvivor::Shake(this, Pos, Dt * 0.3f, 6000.f);
-	if (!bJumped && JumpTime >= JumpLength - 0.15f)
+	AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this);
+	if (Sp && !Sp->GetTripDir().IsZero())
 	{
-		// il salto: la navetta (e chi c'e' dentro) passa sopra l'altro pianeta, alla stessa quota
-		bJumped = true;
-		Pos.X = PlanetCenterX(JumpTarget) + FMath::FRandRange(-20000.f, 20000.f);
-		ApplyTransform();
-		const FPlanetInfo& PInfo = Planet(JumpTarget);
-		if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *PInfo.Name, *PInfo.Desc), 6.f, true); }
-		SendNet(0.f, true);
-		UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: arrivata sopra il pianeta %d (quota %.0f m)"), PlanetAtWorld(Pos.X), Pos.Z / 100.f);
+		const FRotator To = Sp->GetTripDir().Rotation();
+		HelmYaw = To.Yaw;
+		HelmPitch = FMath::Clamp(To.Pitch, -60.f, 60.f);
+		Rot.Yaw = FRotator::NormalizeAxis(Rot.Yaw + EyeFlight::Turn(FMath::FindDeltaAngleDegrees(Rot.Yaw, HelmYaw), YawSpin, 90.f, 260.f, 4.f, Dt));
+		Rot.Pitch = FMath::Clamp(Rot.Pitch + EyeFlight::Turn(HelmPitch - Rot.Pitch, PitchSpin, 70.f, 220.f, 4.f, Dt), -60.f, 60.f);
+		float RollNow = Rot.Roll;
+		EyeMotion::Spring(RollNow, RollSpin, FMath::Clamp(YawSpin * 0.42f, -40.f, 40.f), 3.5f, Dt);
+		Rot.Roll = RollNow;
+		if (Me && !EyeFlight::FreeLook(GetWorld()->GetFirstPlayerController())) { Me->SetView(HelmYaw, HelmPitch); }
 	}
-	if (JumpTime >= JumpLength)
-	{
-		JumpTime = -1.f;
-		Vel = Rot.Vector() * 3000.f;
-		Throttle = 3000.f;
-		if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this)) { Sp->SetWingTrip(false); }
-		AEyeSurvivor::Shake(this, Pos, 0.35f, 20000.f);
-		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Pos + Rot.Vector() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 80.f, 12000.f, 0.5f); }
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
-	}
+	AEyeSurvivor::Shake(this, Pos, Dt * 0.1f, 6000.f);
+	if (JumpTime < JumpLength) { return; }
+	// l'arrivo: davanti alla meta, con lo stesso muso
+	JumpTime = -1.f;
+	if (Sp && InSystem(JumpTarget)) { Pos = Sp->Arrive(JumpTarget, Pos); }
+	else { Pos.X = PlanetCenterX(JumpTarget); }
+	Vel = Rot.Vector() * 45000.f;
+	Throttle = 45000.f;
+	ApplyTransform();
+	const FPlanetInfo& PInfo = Planet(JumpTarget);
+	if (Me) { Me->ShowMessage(FString::Printf(TEXT("%s - %s"), *PInfo.Name, *PInfo.Desc), 5.f, true); }
+	SendNet(0.f, true);
+	UE_LOG(LogTemp, Display, TEXT("EyeWingTrip: arrivata davanti al pianeta %d (quota %.0f m)"), JumpTarget, AEyeTerraSpace::AltitudeOf(this, Pos) / 100.f);
+	AEyeSurvivor::Shake(this, Pos, 0.35f, 20000.f);
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Flash(Pos + Rot.Vector() * 3000.f, FLinearColor(0.7f, 0.85f, 1.f), 40.f, 12000.f, 0.35f); }
+	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("explosion_far"), 0.8f, 0.6f); }
 }
 
 void AEyeWingShip::SitDown(AEyeSurvivor* By)
@@ -876,6 +921,7 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	TakeOff();   // se era posata, i blocchi tornano nave
 	By->CloseMenu();
 	By->SetRiding(true);
+	By->AddTickPrerequisiteActor(this);   // (Claude di Manu) prima la navetta e poi gli occhi: se no la cabina trema
 	By->Teleport(LocalToWorld(HelmLocal()));
 	By->SetView(Rot.Yaw, 0.f);
 	By->ShowMessage(TEXT("NAVETTA   |   [W/S] SPINTA   |   [V] VISTA   |   [U] TORNA NELL'HANGAR   |   [ALT GR] COMANDI"), 3.5f, false);
@@ -888,6 +934,7 @@ void AEyeWingShip::StandUpPublic(AEyeSurvivor* By)
 	if (!By || !bPiloted || Pilot.Get() != By) { return; }
 	bPiloted = false;
 	bHyper = false;
+	JumpHint = -1;
 	Throttle = 0.f;
 	Pilot.Reset();
 	By->SetRiding(false);
@@ -945,6 +992,7 @@ void AEyeWingShip::StandUp(AEyeSurvivor* By)
 	}
 	bPiloted = false;
 	bHyper = false;
+	JumpHint = -1;
 	Throttle = 0.f;
 	Pilot.Reset();
 	By->SetRiding(false);
@@ -2193,6 +2241,8 @@ void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
 		const FVector Cam = Floor + Q.RotateVector(FVector(150.f, 70.f, 175.f));
 		Me->DebugCamera(true, Cam, (Eye - Cam).Rotation());
 	};
+	static int32 TestFz = -2;   // (Claude di Manu) -EyeFz=n: la fazione di chi guida
+	if (TestFz == -2) { TestFz = -1; if (FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), TestFz)) { if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(Base))) { TS->SetFaction(TestFz); } } }
 	if (Step == 0 && T > 18.f)
 	{
 		Base->DebugLaunch(Me);
@@ -2238,7 +2288,7 @@ void AEyeWingShip::UpdateCockpitTest(AEyeTerraBase* Base)
 	}
 	else if (Step == 70 && T > 40.f && W)
 	{
-		W->DebugKey(TEXT('V'), Me);
+		W->DebugKey(TEXT('V'), Me); W->DebugKey(TEXT('V'), Me);   // muso, poi da fuori
 		Step = 7;
 	}
 	else if (Step == 7 && W)

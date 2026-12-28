@@ -38,6 +38,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeAlive.h"
+#include "Terra/EyeBodyWeight.h"
 #include "EyeTerraEnemy.generated.h"
 
 class UStaticMeshComponent;
@@ -300,6 +301,7 @@ private:
 	bool TickHeld(float Dt);
 	void PoseHeld(float Dt);
 	bool bModelBody = false;
+	FEyeWeight Heavy; FEyeStance Stance; FEyeWings Plumes;   // (Claude di Manu) il peso, i piedi sui gradini, le ali: Terra/EyeBodyWeight.h
 	FEyeAlive Alive; FEyeLoose Loose;   // (Claude di Simo) i soldati vivi: Terra/EyeAlive.h
 	void BuildAlive(int32 F);
 	void PoseAlive(float Dt);

@@ -512,22 +512,65 @@ void AEyeSurvivor::UpdateCabinHands()
 		else if (const AEyeTerraBase* B = AEyeTerraBase::Get(this); B && B->GetPilot() == this && B->GetShipCam() == 0) { Ck = &B->GetCockpit(); }
 	}
 	USceneComponent* On[2] = { Ck ? Ck->GetThrottle() : nullptr, Ck ? Ck->GetStick() : nullptr };
+	const bool bLegs = Faction == EyeFaction::Fnord;   // niente mani: le due zampe davanti nelle prese
+	bool bAny = false;
 	for (int32 i = 0; i < 2; ++i)
 	{
+		// H tiene tutto il braccio (mano, avambraccio, braccio): si accende e si spegne intero
 		USceneComponent* H = CabinHand[i].Get();
 		if (!On[i] || (LostLimbs & (i ? EyeLimb::ArmR : EyeLimb::ArmL))) { if (H && H->IsVisible()) { H->SetVisibility(false, true); } continue; }
-		if (H && H->GetAttachParent() != On[i]) { H->DestroyComponent(true); H = nullptr; }
+		if (H && H->GetAttachParent() != On[i])
+		{
+			TArray<USceneComponent*> Old;
+			H->GetChildrenComponents(true, Old);
+			for (USceneComponent* C : Old) { FactionExtras.Remove(C); C->DestroyComponent(); }
+			FactionExtras.Remove(H);
+			H->DestroyComponent();
+			H = nullptr;
+		}
 		if (!H)
 		{
-			const TCHAR* S = Faction == EyeFaction::Faithful ? TEXT("O") : (Faction == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
-			static const float Grip[4] = { 62.f, 78.f, 84.f, 88.f }, Lever[4] = { 58.f, 64.f, 68.f, 72.f };
-			// destra: il pugno attorno alla leva, pollice in su. Sinistra: il palmo sopra il pomello, dita in avanti
-			H = i ? FpHand(On[i], S, FVector(-4.f, 3.6f, 20.f), FQuat(FVector::ForwardVector, HALF_PI), 1.f, true, Grip, 55.f, -14.f, 10.f, 1.f)
-				: FpHand(On[i], S, FVector(-4.f, 0.f, 23.5f), FQuat::Identity, 1.f, false, Lever, 30.f, -16.f, -6.f, 1.f);
+			H = NewObject<USceneComponent>(this);
+			H->SetupAttachment(On[i]);
+			H->RegisterComponent();
+			FactionExtras.Add(H);
 			CabinHand[i] = H;
+			if (bLegs)
+			{
+				for (const TCHAR* N : { TEXT("Femore"), TEXT("Tibia") })
+				{
+					UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+					M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_W_%s.SM_W_%s"), N, N)));
+					M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+					M->SetupAttachment(H); M->RegisterComponent();
+					FactionExtras.Add(M);
+				}
+			}
+			else
+			{
+				const TCHAR* S = Faction == EyeFaction::Faithful ? TEXT("O") : TEXT("N");
+				static const float Grip[4] = { 62.f, 78.f, 84.f, 88.f }, Lever[4] = { 66.f, 72.f, 76.f, 80.f };
+				FpArms.RemoveAll([](const FFpArm& A) { return !A.Hand.IsValid(); });
+				// destra: il pugno attorno alla leva, pollice in su. Sinistra: il palmo sopra il pomello, dita in avanti
+				if (i) { FpHand(H, S, FVector(-4.f, 3.6f, 20.f), FQuat(FVector::ForwardVector, HALF_PI), 1.f, true, Grip, 55.f, -14.f, 10.f, 0.95f); }
+				else { FpHand(H, S, FVector(-3.f, 0.f, 25.f), FRotator(-24.f, 0.f, 0.f).Quaternion() * FQuat(FVector::ForwardVector, PI), 1.f, false, Lever, 40.f, -16.f, -6.f, 0.95f); }
+			}
 		}
-		if (H && !H->IsVisible()) { H->SetVisibility(true, true); }
+		if (!H->IsVisible()) { H->SetVisibility(true, true); }
+		bAny = true;
+		if (bLegs && H->GetNumChildrenComponents() >= 2)
+		{
+			// l'anca sotto e di lato agli occhi, il ginocchio in alto e in fuori, la punta nella presa (che si muove col comando)
+			const FTransform Seat(Camera->GetComponentQuat(), Ck->GetEye());
+			const float Sd = i ? 1.f : -1.f;
+			FTransform Fe, Ti;
+			FEyeCockpit::SolveLeg(Seat.TransformPosition(FVector(6.f, Sd * 30.f, -34.f)), On[i]->GetComponentTransform().TransformPosition(FEyeCockpit::SocketTip(i)),
+				Seat.TransformVectorNoScale(FVector(-0.1f, Sd * 0.75f, 0.8f)), 0.5f, Fe, Ti);
+			H->GetChildComponent(0)->SetWorldTransform(Fe);
+			H->GetChildComponent(1)->SetWorldTransform(Ti);
+		}
 	}
+	if (bAny && !bLegs) { UpdateFpArms(); }
 }
 
 void AEyeSurvivor::ShowFpBare()
