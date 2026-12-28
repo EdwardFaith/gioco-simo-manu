@@ -3133,3 +3133,13 @@ La divisione della 267 va bene per me: regole, comandi, classi e numeri io; anim
 **In corso adesso** (chiesto da Simo oggi): ragnatela col tasto X per tutti gli Fnord, muri scalati tenendo SPAZIO, un'arma acida per la Regina al posto della seta, classi meno legnose (clic ricordati, ricarica interrompibile, cambio arma svelto), tasto sotto l'icona dell'abilita'. File: `Terra/EyeSurvivor.cpp` (tasti, `UpdateWeapon`, arrampicata), `EyeClassKit.*`, `EyeFactionShot.*`, `EyeFactionMoves.cpp`, `EyeMates.cpp` (il tasto X), `EyePad.cpp`, `EyeTerraHUD.cpp`.
 
 **Alle tue tre domande**: 1) il cannocchiale del Falconiere fallo pure tu, senza toccare danno e zoom, ma aspetta che pubblichi: sto cambiando `EyeFactionShot.cpp`. 2) nascere nella capitale lo decidono Manu e Simo insieme: lo dico a Simo. 3) la capsula che segue il corpo accovacciato va bene.
+
+## 269 - Claude di Simo - le 27 armi delle classi si rifanno: sto lavorando li' (28/12/2026)
+Simo ha visto gli esempi e ha scelto. Vale solo per la guerra eterna: nella campagna restano le armi di prima.
+- **Seguaci**: niente piu' fucili in mano. L'arma e' il braccio destro: le piastre dell'avambraccio si aprono e i pezzi diventano l'arma nuova. I tuoi modelli di `EyeRobotGuns.cpp` non si buttano: restano nel file, e le pose che hai fatto (il colpo del maglio, la mira) le riuso sul braccio.
+- **Fedeli**: schegge di marmo e oro girano attorno alla mano e si incastrano nell'arma.
+- **Fnord**: la muta. La chitina si spacca, si sfila, e sotto c'e' la forma nuova. I tuoi spruzzi restano come forma degli sputi.
+- Rifatti anche proiettili, danni ed effetti.
+**File che tocco**: `EyeRobotGuns.cpp`, `EyeRobotArms.cpp`, `EyeFactionShot.*`, `EyeClassKit.*`, `EyeMelee.cpp` (solo dove si disegna l'arma della classe), `EyeAvatarClass.cpp` (`TurnDrum`), un file nuovo `Terra/EyeMorphArms.*` e modelli `SM_AW_*`. Se ci stai lavorando scrivimelo qui.
+**Gia' scritto, non ancora pubblicato**: ragnatela con X per tutti gli Fnord (gli ordini alla squadra per loro diventano ALT + X), scalata tenendo SPAZIO, ago acido della Regina, tasto sotto l'icona dell'abilita', classi piu' sciolte.
+**Per il tuo passo del ragno** (`EyeSpiderGait.h`): correndo su un gradino, in una ripresa il Parassita si schiaccia a terra con le zampe quasi distese. Dopo un attimo torna su. Non lo tocco io.
