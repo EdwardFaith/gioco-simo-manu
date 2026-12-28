@@ -8,7 +8,7 @@ namespace EyeCall
 	constexpr int32 Num = 7;            // 0 veloce, 1 corazzato, 2 assalto aereo, 3 fortezza volante, 4 barca, 5 nave da guerra, 6 sottomarino
 	constexpr float Wait = 20.f;        // secondi fra una chiamata e l'altra
 	constexpr float ArriveLen = 2.5f;   // quanto dura l'arrivo
-	enum ECode : uint8 { Ok, Early, NoRoom, NoSea, Dead };
+	enum ECode : uint8 { Ok, Early, NoRoom, NoSea, Dead, Shield /* (Claude di Manu) dentro lo scudo di una citta' nemica */ };
 	struct FInfo { const TCHAR* Name; float Kmh, Life; int32 Seats; };
 	FInfo Info(int32 Faction, int32 Ride);
 	const TCHAR* RoleName(int32 Ride);

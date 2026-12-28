@@ -206,6 +206,7 @@ void AEyeWar::UpdateMoons(FEyeNetConquest& S)
 	const FVector At = WorldOf(Pl, FIntPoint(K.X, K.Y));
 	const float R = ImpactRadius * (float)VoxelSize;
 	FString Hit;
+	for (int32 c : L->PlanetCities[Pl]) { if (S.Cores.IsValidIndex(c) && EyeConquest::WrapDist2D(At, L->Cities[c].Center()) <= R * 1.2f + L->Cities[c].Radius()) { S.Cores[c] = 0; CoreHPF.Remove(c); } }   // (Claude di Manu) e il nucleo
 	for (int32 c : L->PlanetCities[Pl])
 	{
 		const EyeConquest::FCityInfo& CI = L->Cities[c];

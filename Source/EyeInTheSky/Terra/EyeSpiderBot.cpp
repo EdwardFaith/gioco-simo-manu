@@ -13,6 +13,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Core/EyeAssets.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeBlocks.h"
 #include "Net/EyeNet.h"
@@ -301,14 +302,18 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 				const float D = FVector::DistSquared2D(At, L->Points[p].Feet());
 				if (D < BestD) { BestD = D; Best = p; }
 			}
-			if (Best >= 0)
+			if (Ph == 1 && !EyeFrontline::On(this)) { Mark(CI.CoreFeet(), EyeConquest::PhaseName(Ph)); }   // (Claude di Manu) il nucleo
+			else if (Best >= 0)
 			{
 				Mark(L->Points[Best].BarracksFeet(), EyeConquest::PhaseName(Ph));
 			}
 			switch (Ph)
 			{
-			case 1: Aim(0, FString::Printf(TEXT("%s   %d/%d"), TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Lo scudo ferma solo i colpi: entra a piedi, combatti dentro e resta nel rettangolo.")); break;
-			case 2: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Meta' delle caserme e' nostra. Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
+			case 1:
+				if (!EyeFrontline::On(this)) { Aim(5, FString::Printf(TEXT("ROMPI IL NUCLEO   %d%%"), 100 - Done), TEXT("Il nucleo sul bordo della citta' tiene su lo scudo: ferma navi, mezzi e i loro colpi. A piedi si passa. Rompilo, e si entra con tutto.")); break; }
+				[[fallthrough]];
+			case 2: Aim(0, FString::Printf(TEXT("%s   %d/%d"), TEXT("ENTRA NEL RETTANGOLO E CONQUISTA"), Done, Total), TEXT("Le caserme si prendono una per volta. Lo scudo ferma solo i colpi: entra a piedi, combatti dentro e resta nel rettangolo.")); break;
+			case 3: Aim(2, FString::Printf(TEXT("PRENDI IL PALAZZO   %d%%"), R->Flag), TEXT("Meta' delle caserme e' nostra. Entra nel palazzo e resta nel rettangolo: preso quello, la citta' e' nostra.")); break;
 			default: break;
 			}
 			return;
@@ -316,7 +321,7 @@ void AEyeSpiderBot::UpdateQuest(AEyeSurvivor* P)
 		if (EyeConquest::CityGovernor(this, Here) == F)
 		{
 			Mark(L->Points[CI.FirstPoint].Feet(), TEXT("PALAZZO"));
-			Aim(4, FString::Printf(TEXT("DIFENDI %s DAI %s"), *CI.Name, EyeConquest::SideName(R->Attacker)), TEXT("Ci assediano. Difendete i generatori: finche' girano, le caserme non cadono."));
+			Aim(4, FString::Printf(TEXT("DIFENDI %s DAI %s"), *CI.Name, EyeConquest::SideName(R->Attacker)), TEXT("Ci assediano. Difendete il nucleo sul bordo della citta': finche' regge, navi e mezzi restano fuori. Se cade, mandateci gli operai."));
 			return;
 		}
 	}

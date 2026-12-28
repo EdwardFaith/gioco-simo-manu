@@ -1,11 +1,10 @@
 // EYE IN THE SKY - (Claude di Manu) COME SI PRENDE UNA CITTA', spiegato mentre lo fai.
 //
 // In una citta' nemica le caserme si prendono UNA PER VOLTA:
-//  - a sinistra i TRE PASSI (le caserme, lo scudo del palazzo, il palazzo): quello di adesso dice cosa fare in due mosse, SPEGNI IL
-//    GENERATORE e ENTRA NEL RETTANGOLO;
-//  - sullo schermo il BERSAGLIO giusto, uno per volta: la cornice sul generatore o sul rettangolo, coi metri; se sta fuori dallo
+//  - a sinistra i TRE PASSI (il nucleo della citta', le caserme, il palazzo): quello di adesso dice cosa fare in due mosse;
+//  - sullo schermo il BERSAGLIO giusto, uno per volta: la cornice sul nucleo o sul rettangolo, coi metri; se sta fuori dallo
 //    schermo, la freccia sul bordo dice da che parte girarsi;
-//  - nel mondo un FASCIO DI LUCE sopra ogni bersaglio, che si vede da tutta la citta' (azzurro il generatore, d'oro il rettangolo).
+//  - nel mondo un FASCIO DI LUCE sopra ogni bersaglio, che si vede da tutta la citta' (azzurro il nucleo, d'oro il rettangolo).
 #include "Camera/PlayerCameraManager.h"
 #include "Terra/EyeHudFocus.h"
 #include "Components/StaticMeshComponent.h"
@@ -55,6 +54,19 @@ bool AEyeWar::SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const
 	}
 	Out.Phase = Siege(this, City, Mine, Out.Done, Out.Total);
 	if (Out.Phase <= 0) { return false; }
+	if (Out.Phase == 1 && !EyeFrontline::On(this))
+	{
+		// IL NUCLEO: un bersaglio solo, sul bordo della citta'
+		FEyeSiegeView::FAim A;
+		A.Ground = CI.CoreFeet();
+		A.HP = CoreHP(this, City);
+		A.Dist = FVector::Dist(A.Ground, At);
+		A.Name = TEXT("NUCLEO");
+		A.Point = -1;
+		A.Radius = 480.f;
+		Out.Aims.Add(A);
+		return true;
+	}
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		if (!IsSiegeTarget(this, City, Mine, p)) { continue; }
@@ -124,7 +136,7 @@ void AEyeWar::UpdateSiegeLights(AEyeSurvivor* Me)
 		B->SetWorldScale3D(FVector(Wide / 100.f, Wide / 100.f, Tall / 100.f));
 		if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(B->GetMaterial(0)))
 		{
-			M->SetVectorParameterValue(TEXT("Colore"), AimColor(A.bShield));
+			M->SetVectorParameterValue(TEXT("Colore"), AimColor(A.bShield || A.Point < 0));
 			M->SetScalarParameterValue(TEXT("Alto"), Tall);
 			M->SetScalarParameterValue(TEXT("Forza"), (i == 0 ? 1.5f : 0.7f) * FMath::GetMappedRangeValueClamped(FVector2f(900.f, 5000.f), FVector2f(0.12f, 1.f), A.Dist));
 		}
@@ -153,11 +165,12 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		Text(TEXT("QUESTO ASSEDIO NON E' VOSTRO: SE CI RESTI, QUANDO CEDONO TOCCA A VOI"), X + 16.f * U, Y + 33.f * U, GBone, 0.4f * U);
 		return true;
 	}
-	static const TCHAR* Steps[] = { TEXT("PRENDI LE CASERME, UNA PER VOLTA"), TEXT("ENTRA E PRENDI IL PALAZZO") };
+	static const TCHAR* Steps[] = { TEXT("ROMPI IL NUCLEO DELLA CITTA'"), TEXT("PRENDI LE CASERME, UNA PER VOLTA"), TEXT("ENTRA E PRENDI IL PALAZZO") };
 	const FEyeSiegeView::FAim& Near = V.Aims[0];
-	const bool bIn = L->Points[Near.Point].Contains(P->GetActorLocation());
-	const FLinearColor AC = AimColor(Near.bShield);
-	const float H = (54.f + 31.f + 102.f) * U;
+	const bool bCore = Near.Point < 0;
+	const bool bIn = !bCore && L->Points[Near.Point].Contains(P->GetActorLocation());
+	const FLinearColor AC = AimColor(Near.bShield || bCore);
+	const float H = (54.f + 31.f * 2.f + 102.f) * U;
 	DrawRect(FLinearColor(0.004f, 0.01f, 0.016f, 0.74f), X, Y, W, H);
 	DrawRect(SideColor(P->GetFaction()), X, Y, 4.f * U, H);
 	Text(FString::Printf(TEXT("PRENDI %s"), *CI.Name), X + 16.f * U, Y + 7.f * U, GGold, 0.72f * U);
@@ -169,7 +182,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	}
 	else if (!V.bInside) { const FString Go = TEXT("ENTRA IN CITTA'"); Text(Go, X + W - 16.f * U - TextWidth(Go, 0.46f * U), Y + 12.f * U, GBone, 0.46f * U); }
 	Y += 44.f * U;
-	for (int32 k = 1; k <= 2; ++k)
+	for (int32 k = 1; k <= 3; ++k)
 	{
 		const bool bNow = k == V.Phase, bDone = k < V.Phase;
 		const FLinearColor C = bNow ? AC : (bDone ? GGreen : GDim);
@@ -181,19 +194,25 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		if (!bDone && !bNow) { DrawRect(FLinearColor(0.01f, 0.015f, 0.02f, 1.f), X + 18.f * U, Y + 2.f * U, Q - 4.f * U, Q - 4.f * U); }
 		Text(bDone ? FString(TEXT("OK")) : FString::FromInt(k), X + 26.f * U, Y + 2.f * U, bDone || bNow ? FLinearColor::Black : GDim, bDone ? 0.4f * U : 0.5f * U, true);
 		FString Line = Steps[k - 1];
-		if (bNow && k == 1) { Line += FString::Printf(TEXT("  %d SU %d"), V.Done, V.Total); }
+		if (bNow && k == 2) { Line += FString::Printf(TEXT("  %d SU %d"), V.Done, V.Total); }
 		Text(Line, X + 46.f * U, Y - 1.f * U, bNow ? FLinearColor::White : C, (bNow ? 0.62f : 0.55f) * U);
 		if (bNow)
 		{
 			// le due mosse sul bersaglio piu' vicino: quella fatta in verde, quella di adesso accesa
-			Text(Near.bShield ? TEXT("A  LO SCUDO FERMA SOLO I COLPI: PASSACI A PIEDI") : TEXT("A  NIENTE SCUDO: SI PUO' COLPIRE ANCHE DA FUORI"), X + 46.f * U, Y + 30.f * U, bIn ? GGreen : GBone, 0.5f * U);
-			if (!bIn) { Text(TEXT("B  ENTRA NEL RETTANGOLO DI LUCE E RESTACI"), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U); }
+			if (bCore)
+			{
+				Text(TEXT("A  LO SCUDO FERMA NAVI E MEZZI: VACCI A PIEDI"), X + 46.f * U, Y + 30.f * U, Near.Dist < 6000.f ? GGreen : GBone, 0.5f * U);
+				Text(FString::Printf(TEXT("B  SPARA AL NUCLEO: REGGE AL %d%%"), Near.HP), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U);
+			}
+			else { Text(Near.bShield ? TEXT("A  LO SCUDO FERMA SOLO I COLPI: PASSACI A PIEDI") : TEXT("A  NIENTE SCUDO: SI PUO' COLPIRE ANCHE DA FUORI"), X + 46.f * U, Y + 30.f * U, bIn ? GGreen : GBone, 0.5f * U); }
+			if (bCore) {}
+			else if (!bIn) { Text(TEXT("B  ENTRA NEL RETTANGOLO DI LUCE E RESTACI"), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U); }
 			else
 			{
 				const bool bUp = V.Them == 0;
 				Text(bUp ? FString::Printf(TEXT("B  LA STAI PRENDENDO: %d%%, RESTA DENTRO"), Near.HP) : FString::Printf(TEXT("B  FERMA: %d NEMICI NEL RETTANGOLO"), V.Them), X + 46.f * U, Y + 53.f * U, bUp ? GGreen : FLinearColor(1.f, 0.4f, 0.25f), 0.5f * U);
 			}
-			const float Full = Near.HP / 100.f;
+			const float Full = (bCore ? 100 - Near.HP : Near.HP) / 100.f;   // si riempie man mano che cede
 			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.14f), X + 46.f * U, Y + 81.f * U, W - 70.f * U, 7.f * U);
 			DrawRect(C, X + 46.f * U, Y + 81.f * U, (W - 70.f * U) * FMath::Clamp(Full, 0.f, 1.f), 6.f * U);
 		}
@@ -207,7 +226,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	{
 		const FEyeSiegeView::FAim& A = V.Aims[i];
 		if (i == 0 && bIn) { continue; }     // sei gia' dentro
-		const FLinearColor C = AimColor(A.bShield);
+		const FLinearColor C = AimColor(A.bShield || bCore);
 		const FString& What = A.Name;
 		const FVector At = A.Ground + FVector(0.f, 0.f, 300.f);
 		const FVector Loc = CM->GetCameraRotation().UnrotateVector(At - CM->GetCameraLocation());
@@ -233,7 +252,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 			const float Ty = Sc.Y - R - (bMain ? 52.f : 24.f) * U;
 			if (bMain)
 			{
-				const TCHAR* Say = A.Dist > 9000.f ? TEXT("VAI QUI") : TEXT("ENTRA QUI");
+				const TCHAR* Say = A.Dist > 9000.f ? TEXT("VAI QUI") : (bCore ? TEXT("ROMPILO") : TEXT("ENTRA QUI"));
 				Text(Say, Sc.X, Ty, FLinearColor::White, 0.66f * U, true);
 			}
 			Text(FString::Printf(TEXT("%s  %.0f m"), *What, A.Dist / 100.f), Sc.X, Ty + (bMain ? 29.f : 0.f) * U, K, (bMain ? 0.48f : 0.4f) * U, true);

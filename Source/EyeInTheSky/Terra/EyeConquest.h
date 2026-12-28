@@ -74,6 +74,8 @@ namespace EyeConquest
 		int32 StartOwner = Neutral;
 		/** Il centro (mondo, al livello delle strade). */
 		FVector Center() const;
+		/** (Claude di Manu) Il piede del nucleo, sul bordo della citta' (mondo). */
+		FVector CoreFeet() const;
 		/** Il raggio delle case (uu). */
 		float Radius() const { return City.Radius * EyeTerra::VoxelSize; }
 		/** Fin dove arriva la battaglia (uu): case, forti, campi attorno. */
@@ -114,6 +116,11 @@ namespace EyeConquest
 	/** (Claude di Manu, per Simo) Il cuore della caserma, 0..100 (0 = rotto), e quanto l'hanno rifatto gli operai, 0..99. */
 	EYEINTHESKY_API int32 HeartHP(const UObject* Ctx, int32 Point);
 	EYEINTHESKY_API int32 HeartRepair(const UObject* Ctx, int32 Point);
+	/** (Claude di Manu) IL NUCLEO DELLA CITTA' (Terra/EyeCityShield.cpp): la vita 0..100 (0 = rotto), quanto l'hanno rifatto gli operai 0..99,
+	 *  e se lo scudo della citta' e' acceso (nella guerra infinita per ora mai). */
+	EYEINTHESKY_API int32 CoreHP(const UObject* Ctx, int32 City);
+	EYEINTHESKY_API int32 CoreRepair(const UObject* Ctx, int32 City);
+	EYEINTHESKY_API bool CityShield(const UObject* Ctx, int32 City);
 	/** La caserma e' protetta (dal suo generatore o dallo scudo della citta')? Il palazzo sempre: ci si alza la bandiera. */
 	EYEINTHESKY_API bool IsShielded(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */
@@ -181,7 +188,7 @@ namespace EyeConquest
 	/** La parte Side puo' prendere questo punto adesso (il palazzo solo con meta' delle altre caserme)? Lo scudo e' a parte. */
 	EYEINTHESKY_API bool CanTake(const UObject* Ctx, int32 Point, int32 Side);
 	/** A che fase dell'assedio e' la parte Side in questa citta' (0: la citta' e' sua) e quanto manca:
-	 *  1 le caserme, una per volta; 2 lo scudo del palazzo; 3 dentro il palazzo. */
+	 *  1 il nucleo (Done = quanto e' rotto, su 100); 2 le caserme, una per volta; 3 dentro il palazzo. Le caserme si possono prendere anche prima. */
 	EYEINTHESKY_API int32 Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done, int32& Total);
 	EYEINTHESKY_API const TCHAR* PhaseName(int32 Phase);
 	/** Il punto e' quello che serve adesso a chi assedia (lo usano le squadre e il segnalino del giocatore)? */

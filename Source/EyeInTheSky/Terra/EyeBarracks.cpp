@@ -481,6 +481,7 @@ void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 	if (Point & FieldBit) { AEyeFieldProps::ServerHurt(this, Point & ~FieldBit, FMath::Min(Damage, 600.f), BySide); return; }
 	FEyeNetConquest* S = BarrState(this);
 	if (!S || !S->Owners.Num()) { return; }
+	if (Point & CoreBit) { DamageCore(*S, Point & ~CoreBit, FMath::Min(Damage, 600.f), BySide); return; }
 	if (Point & FlakBit) { DamageFlak(*S, Point & ~FlakBit, FMath::Min(Damage, 600.f), BySide); }
 	else if (Point & HeartBit) { DamageHeart(*S, Point & ~HeartBit, FMath::Min(Damage, 600.f), BySide); }
 	// (senza segno e' lo scudo: non si fa niente. I muri sono blocchi del mondo: AEyeVoxelWorld)
@@ -495,6 +496,7 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 	if (City < 0) { return; }
 	const FCityInfo& CI = L->Cities[City];
 	const float Reach = Radius * 2.f + 100.f;
+	if (const float Dc = FMath::Max(0.f, FVector::Dist(Center, CI.CoreFeet() + FVector(0.f, 0.f, 450.f)) - 450.f); Dc <= Reach) { DamageCore(*S, City, Damage * 2.f * (1.f - Dc / Reach), -1); }   // il nucleo
 	// i muri li scava l'esplosione da sola; qui le contraeree sul tetto
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
@@ -571,6 +573,7 @@ void AEyeWar::BuildTick(FEyeNetConquest& S, float Dt)
 	for (int32 City : Live)
 	{
 		const FCityInfo& CI = L->Cities[City];
+		CoreTick(S, City, Dt);   // il nucleo della citta' (Terra/EyeCityShield.cpp)
 		for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 		{
 			if (!All.IsValidIndex(p) || (S.Barracks[p] >= 100 && S.Generators[p] == 100 && S.Flaks[p] >= 100 && (!S.Hearts.IsValidIndex(p) || S.Hearts[p] == 100))) { continue; }
@@ -764,6 +767,7 @@ int32 AEyeWar::NearestRuin(int32 City, const FVector& At, int32 ForSide) const
 	const FCityInfo& CI = L->Cities[City];
 	int32 Best = -1;
 	float BestD = 1e18f;
+	if (JobAt(City | CoreBit, ForSide) != JobNone) { Best = City | CoreBit; BestD = FVector::DistSquared2D(CI.CoreFeet(), At) * 0.5f; }   // il nucleo vale piu' di quasi tutto
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		const int32 Job = JobAt(p, ForSide);
@@ -778,6 +782,7 @@ int32 AEyeWar::NearestRuin(int32 City, const FVector& At, int32 ForSide) const
 int32 AEyeWar::JobAt(int32 Point, int32 ForSide) const
 {
 	const FLayout* L = EyeConquest::Get(this);
+	if (Point >= 0 && (Point & CoreBit)) { const int32 C = JobCity(Point); return C >= 0 && !EyeFrontline::On(this) && CityGovernor(this, C) == ForSide && !IsCut(this, C) && EyeConquest::CoreHP(this, C) < 60 ? JobCore : JobNone; }
 	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(this, Point) != ForSide) { return 0; }
 	const int32 HP = BarracksHP(this, Point);
 	if (HP <= 0) { return JobRuin; }
@@ -824,6 +829,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 			break;
 		}
 	}
+	const int32 Core = RayCore(Start, Dir, Best, IgnoreSide);
+	if (Core >= 0) { OutPoint = Core | CoreBit; }
 	const int32 Prop = RayFurnish(Start, Dir, Best);
 	if (Prop >= 0) { OutPoint = Prop | FurnishBit; }
 	const int32 Tr = RayTrench(Start, Dir, Best);
@@ -849,6 +856,14 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 	if (Point & TrenchBit) { W->HitTrench(Point & ~TrenchBit, Damage, At); return; }
 	if (Point & FlagBit) { W->HitFlag(Point & ~FlagBit, Damage, At); return; }
 	if (Point & FurnishBit) { W->HitFurnish(Point & ~FurnishBit, Damage, At); return; }
+	if (Point & CoreBit)
+	{
+		W->ChipCore(Point & ~CoreBit, Damage, At);
+		if (AEyeTerraFX* Fx = AEyeTerraFX::Get(Ctx)) { Fx->Sparks(At, FVector::UpVector, 6, FLinearColor(1.f, 0.7f, 0.3f), 800.f); }
+		if (!EyeNet::IsClient(Ctx)) { W->ServerBarracksHit(Point, Damage, BySide); }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f, 0, 100, FVector::ZeroVector); }
+		return;
+	}
 	const bool bHeart = (Point & HeartBit) != 0, bFlak = (Point & FlakBit) != 0;
 	const int32 P = Point & ~(HeartBit | FlakBit);
 	AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx);
@@ -896,6 +911,7 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius, const UObject* Who) co
 	bool bAny = P && PushFurnish(Center, Radius);
 	bAny |= AEyeFieldProps::Push(Who, Center, Radius);   // solidi per tutti: chi cammina, soldati, mezzi
 	if (P) { bAny |= PushTrench(Center, Radius); }
+	bAny |= PushCore(Center, Radius);   // il nucleo della citta': solido per tutti
 	for (const TPair<int32, FBarracksVis>& It : BarracksVis)
 	{
 		const FBarracksVis& V = It.Value;

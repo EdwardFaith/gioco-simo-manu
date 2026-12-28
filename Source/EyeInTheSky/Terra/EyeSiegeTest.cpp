@@ -77,6 +77,14 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 		break;
 	case 2:
 		if (!bGuide) { return; }
+		if (V.Phase == 1)
+		{
+			// il primo passo: il nucleo (qui si rompe di colpo: la prova vera e' -EyeNucleoTest)
+			if (ST > 0.5f && ST - Dt <= 0.5f) { Stand(3200.f); }
+			if (ST > 0.7f) { Face(550.f); }
+			if (ST > 5.f) { Shot(TEXT("fase1_nucleo")); DamageCore(NS->Conquest, City, 1e6f, F); Next(2); }
+			return;
+		}
 		if (ST > 1.f && ST - Dt <= 1.f) { Me->SetView((V.Aims[0].Ground - Me->GetActorLocation()).Rotation().Yaw + 150.f, 0.f); }
 		if (ST > 2.f && ST - Dt <= 2.f) { Shot(TEXT("freccia")); }
 		if (ST > 2.6f) { Stand(2600.f); Next(3); }
@@ -136,7 +144,8 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 			for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints && Done < Total; ++p) { if (PointOwner(this, p) != F) { CapturePoint(NS->Conquest, p, F); ++Done; } }
 		}
 		if (ST < 4.f) { return; }
-		if (!bGuide || V.Phase < 2) { if (ST > 14.f) { UE_LOG(LogTemp, Display, TEXT("EyeAssalto: BLOCCATO alla fase %d"), V.Phase); Step = 99; FGenericPlatformMisc::RequestExit(false); } return; }
+		if (bGuide && V.Phase == 1) { DamageCore(NS->Conquest, City, 1e6f, F); return; }   // gli operai l'hanno rifatto
+		if (!bGuide || V.Phase < 3) { if (ST > 14.f) { UE_LOG(LogTemp, Display, TEXT("EyeAssalto: BLOCCATO alla fase %d"), V.Phase); Step = 99; FGenericPlatformMisc::RequestExit(false); } return; }
 		// il gigante di guardia ci ha seguito fin qui: nella prova si toglie, se no si finisce dentro le sue gambe
 		for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { It->Destroy(); }
 		if (ST > 4.5f && ST - Dt <= 4.5f) { Stand(2600.f); }

@@ -165,7 +165,7 @@ bool EyeConquest::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 	if (EyeFrontline::On(Ctx)) { return EyeFrontline::CanTake(Ctx, Point, Side); }   // (Claude di Simo) solo i punti collegati
 	if (!IsPalace(CI, Point)) { return true; }
 	int32 Done = 0, Total = 0;
-	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 2;
+	return Siege(Ctx, L->Points[Point].City, Side, Done, Total) == 3;
 }
 
 bool EyeConquest::IsShielded(const UObject* Ctx, int32 Point)
@@ -191,10 +191,12 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 	const FCityInfo& CI = L->Cities[City];
 	int32 Lost = 0;
 	Total = HalfOfCity(Ctx, CI, Lost);
+	// (Claude di Manu) prima di tutto il nucleo: finche' vive lo scudo tiene fuori navi e mezzi, e il palazzo non cade
+	if (CityShield(Ctx, City)) { Total = 100; Done = 100 - CoreHP(Ctx, City); return 1; }
 	for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { Done += PointOwner(Ctx, p) == Side ? 1 : 0; }
-	if (Done < Total) { return 1; }
+	if (Done < Total) { return 2; }
 	Done = Total;
-	return 2;
+	return 3;
 }
 
 bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int32 Point)
@@ -205,15 +207,16 @@ bool EyeConquest::IsSiegeTarget(const UObject* Ctx, int32 City, int32 Side, int3
 	const bool bPalace = L->Points[Point].Kind == EPointKind::Government;
 	int32 Done = 0, Total = 0;
 	const int32 Ph = Siege(Ctx, City, Side, Done, Total);
-	return Ph == 1 ? !bPalace : (Ph > 1 && bPalace);
+	return Ph == 1 || Ph == 2 ? !bPalace : (Ph > 2 && bPalace);
 }
 
 const TCHAR* EyeConquest::PhaseName(int32 Phase)
 {
 	switch (Phase)
 	{
-	case 1: return TEXT("CASERME");
-	case 2: return TEXT("PALAZZO");
+	case 1: return TEXT("NUCLEO");
+	case 2: return TEXT("CASERME");
+	case 3: return TEXT("PALAZZO");
 	default: return TEXT("");
 	}
 }
@@ -459,6 +462,7 @@ bool AEyeWar::BuildGuns(FEyeNetConquest& S, int32 F, int32 City)
 	if (!L || !L->Cities.IsValidIndex(City) || !IsFriendly(this, City, F) || S.Cut[City] || S.Goods[F] < GunsPrice) { return false; }
 	const FCityInfo& CI = L->Cities[City];
 	int32 Fixed = 0;
+	if (S.Cores.IsValidIndex(City) && S.Cores[City] != 100 && !Live.Contains(City)) { S.Cores[City] = 100; CoreHPF.Remove(City); ++Fixed; }   // (Claude di Manu) il nucleo: solo dove non si combatte
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
 		if (S.Owners[p] != F || S.Barracks[p] == 0) { continue; }
@@ -545,6 +549,7 @@ void AEyeWar::TakeCity(FEyeNetConquest& S, int32 City, int32 Side)
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (S.Owners[p] != Side) { SetPointOwner(S, p, Side); if (bFought) { DropShield(S, p, Side, nullptr); } } }
 	if (Was != Side)
 	{
+		if (S.Cores.IsValidIndex(City)) { S.Cores[City] = bFought ? 0 : 100; CoreHPF.Remove(City); }   // il nucleo nuovo lo fanno gli operai di chi l'ha presa
 		S.Garrison[City * Sides + Was] = 0;
 		if (S.Walls.IsValidIndex(City)) { S.Walls[City] = 0; }
 		if (Side < 3 && S.Goods.IsValidIndex(Side)) { S.Goods[Side] = FMath::Min(S.Goods[Side] + 60, MaxGoods); }
@@ -699,8 +704,8 @@ void AEyeWar::LiveRound(FEyeNetConquest& S, int32 City, float Dt)
 	if (Now > R->Phase)
 	{
 		// ogni fase cambia la battaglia: piu' tempo e uomini freschi a chi attacca, e un altro bersaglio per tutti
-		static const TCHAR* Do[] = { TEXT(""), TEXT("PRENDETE LE CASERME UNA PER VOLTA: SPEGNETE IL GENERATORE, POI ENTRATE NEL RETTANGOLO"),
-			TEXT("META' DELLE CASERME E' PRESA: ORA IL GENERATORE DEL PALAZZO"), TEXT("LO SCUDO DEL PALAZZO E' GIU': ENTRATE E PRENDETELO") };
+		static const TCHAR* Do[] = { TEXT(""), TEXT("ROMPETE IL NUCLEO SUL BORDO DELLA CITTA': CADE LO SCUDO ED ENTRANO NAVI E MEZZI"),
+			TEXT("LO SCUDO DELLA CITTA' E' GIU': ENTRATE E PRENDETE LE CASERME, UNA PER VOLTA"), TEXT("META' DELLE CASERME E' PRESA: ENTRATE NEL PALAZZO E PRENDETELO") };
 		if (R->Phase > 0)
 		{
 			R->Left += PhaseTime;

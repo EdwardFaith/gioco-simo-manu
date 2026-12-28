@@ -70,6 +70,7 @@ namespace EyeTerra
 			Out.Add(Gov);
 			for (const FIntPoint& P : D) { Out.Add(FGenerator::BarracksOfCrossing(P)); }
 			for (int32 k = 0; k < FGenerator::FortsPerCity; ++k) { Out.Add(FGenerator::CityFortSpot(C, k)); }
+			Out.Add(FGenerator::CityCoreSpot(C));   // (Claude di Manu) e il nucleo
 		}
 		Out.RemoveAll([X, Y](const FIntPoint& P) { return FMath::Abs(P.X - X) > 110 || FMath::Abs(P.Y - Y) > 110; });
 	}

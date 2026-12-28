@@ -139,6 +139,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bSbarcoDuo = FParse::Param(FCommandLine::Get(), TEXT("EyeSbarcoDuo"));
 	if (bSbarcoDuo && Me) { MoonRaidDuoTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
+	UpdateCores(Dt, Me);   // (Claude di Manu) i nuclei e gli scudi delle citta'
+	static const bool bCoreTest = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest"));
+	if (bCoreTest && Me) { CoreTest(Dt, Me); }
 	UpdateFurnish(Dt, Me);
 	AEyeFieldProps::Ensure(this);   // (Claude di Simo) gli oggetti da campo attorno ai punti
 	UpdateFronts(Dt, Me);   // (Claude di Manu) le trincee dei fronti in campagna
@@ -212,6 +215,7 @@ void AEyeWar::ServerTick(float Dt)
 	if (S.Barracks.Num() != S.Owners.Num()) { S.Barracks.Init(100, S.Owners.Num()); }
 	if (S.Generators.Num() != S.Owners.Num()) { S.Generators.Init(100, S.Owners.Num()); }   // (Claude di Manu) gli scudi
 	if (S.Hearts.Num() != S.Owners.Num()) { S.Hearts.Init(100, S.Owners.Num()); }   // e i cuori delle caserme
+	if (S.Cores.Num() != L->Cities.Num()) { S.Cores.Init(100, L->Cities.Num()); }   // e i nuclei delle citta'
 	if (S.Flaks.Num() != S.Owners.Num()) { InitFlaks(S); }   // (Claude di Manu) la contraerea
 	if (S.AiGenerals.Num() != GeneralsPerFaction * 3) { InitGenerals(S); }   // (Claude di Manu) i generali IA
 	if (S.Story == 0) { S.Story = FDateTime::UtcNow().ToUnixTimestamp(); }
@@ -303,6 +307,7 @@ void AEyeWar::InitState(FEyeNetConquest& S)
 	S.Barracks.Init(100, L->Points.Num());
 	S.Generators.Init(100, L->Points.Num());
 	S.Hearts.Init(100, L->Points.Num());
+	S.Cores.Init(100, L->Cities.Num());
 	InitFlaks(S);
 	S.Garrison.SetNumZeroed(L->Cities.Num() * Sides);
 	for (int32 c = 0; c < L->Cities.Num(); ++c)
@@ -587,6 +592,15 @@ void AEyeWar::AbstractBattle(FEyeNetConquest& S, int32 City)
 			S.Flaks[p] = (uint8)FMath::Min(100, S.Flaks[p] + 8);
 			FlakHPF.Remove(p);
 		}
+	}
+	// (Claude di Manu) e il nucleo
+	if (S.Cores.IsValidIndex(City) && S.Cores[City] != 100 && T[FMath::Clamp((int32)S.Owners[CI.FirstPoint], 0, Sides - 1)] > 0 && !EyeConquest::IsCut(this, City))
+	{
+		uint8& G = S.Cores[City];
+		if (G == 0) { G = 101; }
+		else if (G > 100) { G = G + 6 >= 200 ? 100 : (uint8)(G + 6); }
+		else { G = (uint8)FMath::Min(100, G + 6); }
+		CoreHPF.Remove(City);
 	}
 	if (Present == 0) { return; }
 	// le perdite: ognuno spara a tutti gli altri; chi tiene il governo si difende meglio

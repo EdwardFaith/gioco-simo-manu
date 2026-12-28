@@ -208,8 +208,8 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 			FString Todo;
 			switch (H.Phase)
 			{
-			case 1: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("PRENDETE LE CASERME UNA PER VOLTA") : TEXT("DIFENDETE LE CASERME, PERSE"), H.PhaseDone, H.PhaseTotal); break;
-			case 2: Todo = bAtt ? TEXT("SPEGNETE IL GENERATORE DEL PALAZZO") : TEXT("DIFENDETE IL GENERATORE DEL PALAZZO"); break;
+			case 1: Todo = FString::Printf(TEXT("%s, REGGE AL %d%%"), bAtt ? TEXT("ROMPETE IL NUCLEO DELLA CITTA'") : TEXT("DIFENDETE IL NUCLEO DELLA CITTA'"), H.PhaseTotal - H.PhaseDone); break;
+			case 2: Todo = FString::Printf(TEXT("%s: %d SU %d"), bAtt ? TEXT("PRENDETE LE CASERME UNA PER VOLTA") : TEXT("DIFENDETE LE CASERME, PERSE"), H.PhaseDone, H.PhaseTotal); break;
 			default: Todo = FString::Printf(TEXT("%s: %d%%"), bAtt ? TEXT("ENTRATE NEL PALAZZO E PRENDETELO") : TEXT("TUTTI AL PALAZZO, LO STANNO PRENDENDO"), H.Flag); break;
 			}
 			if (!bAtt && H.Governor != Mine) { Todo = FString::Printf(TEXT("I %s ASSEDIANO I %s"), SideName(H.Attacker), SideName(H.Governor)); }

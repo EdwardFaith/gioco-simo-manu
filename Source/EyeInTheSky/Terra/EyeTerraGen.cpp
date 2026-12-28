@@ -716,7 +716,7 @@ namespace EyeTerra
 		return FIntPoint(City.Center.X + FMath::RoundToInt(FMath::Cos(A) * D), City.Center.Y + FMath::RoundToInt(FMath::Sin(A) * D));
 	}
 
-	bool FGenerator::FindCity(int32 X, int32 Y, FCity& Out) const
+	bool FGenerator::FindCity(int32 X, int32 Y, FCity& Out, float Margin) const
 	{
 		const int32 CX = FloorDiv(X, CityCell), CY = FloorDiv(Y, CityCell);
 		float Best = 1e9f;
@@ -731,7 +731,7 @@ namespace EyeTerra
 					continue;
 				}
 				const float D = FVector2f(X - C.Center.X, Y - C.Center.Y).Size() - C.Radius;
-				if (D < 90.f && D < Best)
+				if (D < Margin && D < Best)
 				{
 					Best = D;
 					Out = C;
@@ -873,16 +873,30 @@ namespace EyeTerra
 			}
 		}
 		FCity City;
-		if (FindCity(X, Y, City))
+		float CoreD = 1e6f;
+		if (FindCity(X, Y, City, 190.f))
 		{
 			const float D = FVector2f(X - City.Center.X, Y - City.Center.Y).Size();
+			if (D < City.Radius + 90.f)
+			{
 			S.CityWeight = 1.f - Smooth(City.Radius, City.Radius + 85.f, D);
 			S.CityGround = City.Ground;
 			S.CityCenter = City.Center;
 			S.CityRadius = City.Radius;
 			S.CityKind = City.Kind;
-			H = FMath::Lerp(H, (float)City.Ground, S.CityWeight);
-			Flat = FMath::Lerp(Flat, (float)City.Ground, S.CityWeight);
+			}
+			// (Claude di Manu) lo spiazzo del nucleo: piano, al livello delle strade, senza case ne' vie; attorno il terreno ci sale piano (65 m), mai a picco
+			float Even = S.CityWeight;
+			if (D > City.Radius)
+			{
+				const FIntPoint Core = CityCoreSpot(City);
+				const float Dk = FVector2f(X - Core.X, Y - Core.Y).Size();
+				Even = FMath::Max(Even, 1.f - Smooth(20.f, 132.f, Dk));
+				if (Dk < 38.f) { S.Urban = S.Sprawl = 0.f; }
+				CoreD = Dk;
+			}
+			H = FMath::Lerp(H, (float)City.Ground, Even);
+			Flat = FMath::Lerp(Flat, (float)City.Ground, Even);
 		}
 		S.Height = FMath::Clamp(FMath::RoundToInt(H), 4, WorldHeight - 4);
 		S.StreetZ = FMath::Clamp(FMath::RoundToInt(Flat), 4, WorldHeight - 4);
@@ -1033,7 +1047,23 @@ namespace EyeTerra
 		// (Claude di Manu) il nome del posto: dove ci sono le strade sei in citta' (S.Top resta quello del clima: la neve, la sabbia
 		// e il muschio che coprono l'asfalto qua e la', vedi PaveSprawl)
 		if (S.Sprawl > 0.5f && S.CityWeight <= 0.5f && S.Height > WaterLevel + 1) { S.Biome = EBiome::City; }
+		if (CoreD < 15.f) { S.Top = Concrete; }
 		return S;
+	}
+
+	FIntPoint FGenerator::CityCoreSpot(const FCity& C)
+	{
+		// i forti stanno ad A e A + 180 + 40 gradi (EyeTerraGenPlaces): in mezzo allo spazio piu' largo fra i due
+		const float A = Hash01(C.Seed * 59u + 17u) * 2.f * PI + 1.92f;
+		return FIntPoint(C.Center.X + FMath::RoundToInt(FMath::Cos(A) * (C.Radius + 52.f)), C.Center.Y + FMath::RoundToInt(FMath::Sin(A) * (C.Radius + 52.f)));
+	}
+
+	bool FGenerator::CoreNear(int32 X, int32 Y, float Dist) const
+	{
+		FCity C;
+		if (!FindCity(X, Y, C, 190.f)) { return false; }
+		const FIntPoint P = CityCoreSpot(C);
+		return FVector2f(X - P.X, Y - P.Y).Size() < Dist;
 	}
 
 	void FGenerator::WarCrossings(const FCity& C, FIntPoint& OutGov, TArray<FIntPoint>& OutDistricts)
@@ -1635,7 +1665,7 @@ namespace EyeTerra
 				const FVector2f C(cx * Cell + 16 + Hash01(H * 3u) * (Cell - 32), cy * Cell + 16 + Hash01(H * 5u) * (Cell - 32));
 				const FColumnSample CS = Sample(FMath::RoundToInt(C.X), FMath::RoundToInt(C.Y));
 				const float P = (CS.Biome == EBiome::Crater) ? 0.65f : (CS.Biome == EBiome::City ? 0.f : 0.12f);
-				if (Hash01(H) < P && CS.CityWeight < 0.05f && !InPlace(C.X, C.Y, 30.f))
+				if (Hash01(H) < P && CS.CityWeight < 0.05f && !InPlace(C.X, C.Y, 30.f) && !CoreNear(C.X, C.Y, 70.f))
 				{
 					Craters.Add({ C, 7.f + Hash01(H * 7u) * 17.f });
 				}
@@ -1970,7 +2000,7 @@ namespace EyeTerra
 				const int32 PX = cx * Cell + (int32)(Hash01(H * 3u) * Cell), PY = cy * Cell + (int32)(Hash01(H * 5u) * Cell);
 				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
 				const FColumnSample S = Sample(PX, PY);
-				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || RelicNear(PX, PY, 40.f) || MegaNear(PX, PY, 40.f)) { continue; }
+				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || CoreNear(PX, PY, 52.f) || RelicNear(PX, PY, 40.f) || MegaNear(PX, PY, 40.f)) { continue; }
 				if (S.Urban > 0.5f)
 				{
 					// (Claude di Manu) dentro la citta' infinita: il bosco cresce solo dove e' crollata, e mai dentro un palazzo in piedi
@@ -2066,6 +2096,18 @@ namespace EyeTerra
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto
+		// (Claude di Manu) lo spiazzo del nucleo: quello che dalle case e dal bosco ci sporge sopra si taglia, il suolo sotto e' pieno
+		if (CoreNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, 34.f + ChunkSize))
+		{
+			for (int32 ly = 0; ly < ChunkSize; ++ly) for (int32 lx = 0; lx < ChunkSize; ++lx)
+			{
+				if (!CoreNear(X0 + lx, Y0 + ly, 34.f)) { continue; }
+				const FColumnSample& S = Samples[lx + ly * ChunkSize];
+				uint8* Col = Out + lx + ly * ChunkSize;
+				for (int32 z = FMath::Max(1, S.Height); z < WorldHeight; ++z) { Col[z * ChunkSize * ChunkSize] = 0; }
+				for (int32 z = FMath::Max(1, S.Height - 10); z < S.Height; ++z) { uint8& V = Col[z * ChunkSize * ChunkSize]; if (!V) { V = z == S.Height - 1 ? S.Top : S.Sub; } }
+			}
+		}
 		EyeBase::Stamp(St, X0, Y0, *this);   // (Claude di Manu) le caserme della guerra, sopra a tutto il resto
 		if (OutSamples)
 		{

@@ -543,7 +543,7 @@ namespace EyeTerra
 				const float Px = FMath::Max(0.f, FMath::Abs(P.Center.X - (Cx + 7.f)) - 25.f), Py = FMath::Max(0.f, FMath::Abs(P.Center.Y - (Cy + 7.f)) - 25.f);
 				if (FMath::Sqrt(Px * Px + Py * Py) < P.Radius + (P.Type == EPlace::Bunker ? 40.f : 14.f)) { return; }
 			}
-			if (MegaNear(Cx, Cy, 58.f)) { return; }   // (Claude di Manu) attorno a una rovina immensa: vuoto
+			if (MegaNear(Cx, Cy, 58.f) || CoreNear(Cx, Cy, 80.f)) { return; }   // (Claude di Manu) attorno a una rovina immensa: vuoto
 			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); if (FMath::Abs(Sh.X - Cx) < 70 && FMath::Abs(Sh.Y - Cy) < 70) { return; } }
 			L.bStreets = true;
 			if (Hash01(H * 13u + 1u) < 0.13f)

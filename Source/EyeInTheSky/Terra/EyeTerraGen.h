@@ -364,7 +364,7 @@ namespace EyeTerra
 		/** (Claude di Simo) L'obiettivo unico del pianeta (Terra/EyePrizes); false se non ne ha. */
 		bool PrizeOf(int32 PlanetIndex, FPlace& Out) const;
 		/** La citta' piu' vicina (se esiste) che tocca questo punto. */
-		bool FindCity(int32 X, int32 Y, FCity& Out) const;
+		bool FindCity(int32 X, int32 Y, FCity& Out, float Margin = 90.f) const;   // Margin: fin dove oltre le case (voxel)
 		/** Il palazzo del lotto che contiene (X,Y), se c'e'. */
 		FBuilding BuildingAt(const FCity& City, int32 LotX, int32 LotY) const;
 		/** (Claude di Manu) Il lotto della citta' infinita: X = AX * LotPitch .. + LotPitch - 1 (la strada e' nei primi StreetWidth). */
@@ -438,6 +438,10 @@ namespace EyeTerra
 		 * dell'incrocio). OutGov e' il centro della citta' nelle citta' grandi (la piazza). Uguale su tutti i computer.
 		 */
 		static void WarCrossings(const FCity& City, FIntPoint& OutGov, TArray<FIntPoint>& OutDistricts);
+		/** (Claude di Manu) Dove sta il NUCLEO della citta' (voxel): sul bordo, a meta' strada fra i due forti. Il terreno li' e' spianato. */
+		static FIntPoint CityCoreSpot(const FCity& City);
+		/** Entro Dist voxel dal nucleo della citta': li' non cresce e non si costruisce niente (si deve vedere, e ci si combatte attorno). */
+		bool CoreNear(int32 X, int32 Y, float Dist) const;
 		/** Il lotto (LotX, LotY) e' quello di una caserma (ha l'incrocio di un quartiere nell'angolo basso): niente palazzo. */
 		static bool IsBarracksLot(const FCity& City, int32 LotX, int32 LotY);
 		/** Il centro (voxel) della caserma che sta accanto all'incrocio Crossing: in mezzo al lotto. */

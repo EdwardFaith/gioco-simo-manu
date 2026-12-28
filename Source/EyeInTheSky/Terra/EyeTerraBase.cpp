@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "EyeHullDamage.h"
@@ -2564,6 +2565,12 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	}
 	else if (bLanding)
 	{
+		// (Claude di Manu) sopra una citta' nemica con lo scudo acceso non si scende: ci resterebbe appoggiata
+		if (const AEyeSurvivor* By = R ? R : EyeNet::LocalSurvivor(this); By && !bLandSeek && EyeCityShield::Over(this, GetShipCenter() * FVector(1.f, 1.f, 0.f) + FVector(0.f, 0.f, 3000.f), (int32)By->GetFaction()))
+		{
+			bLanding = bSummoned = false;
+			EyeCityShield::Touch(this, GetShipCenter() - FVector(0.f, 0.f, 1700.f), By, TEXT("LA NAVE"));
+		}
 		// prima si raddrizza (i blocchi tornano nel mondo dritti), poi scende dritta
 		bHyper = false;
 		TurnTo = 0.f;
@@ -2780,7 +2787,22 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 			}
 		}
 	}
+	const FVector ShipWas = GetShipCenter();
 	ShipOffset += ShipVel * Dt;
+	// (Claude di Manu) LO SCUDO DELLA CITTA': la nave-casa ci scivola sopra
+	if (const AEyeSurvivor* By = bFlying && !bWrecking ? (R ? R : EyeNet::LocalSurvivor(this)) : nullptr)
+	{
+		const FVector Now = GetShipCenter();
+		FVector To = Now, Sn;
+		if (FVector::DistSquared(ShipWas, Now) < FMath::Square(60000.0) && EyeCityShield::Wall(this, ShipWas, To, 1700.f, (int32)By->GetFaction(), false, &Sn))
+		{
+			ShipOffset += To - Now;
+			const float Into = -FVector::DotProduct(ShipVel, Sn);
+			if (Into > 0.f) { ShipVel += Sn * Into * 1.1f; }
+			bHyper = false;
+			EyeCityShield::Touch(this, To - Sn * 1700.f, By, TEXT("LA NAVE"));
+		}
+	}
 	// (Claude di Simo) GIGANTI E CORAZZATE SONO SOLIDI anche per la nave-casa: tre sfere dalla poppa alla prua
 	if (bFlying)
 	{

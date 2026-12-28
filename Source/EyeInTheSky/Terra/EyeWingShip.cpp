@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "Space/EyeSpacePirates.h"
@@ -279,8 +280,26 @@ void AEyeWingShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	const FVector Was = Pos;
 	if (bLocal) { TickLocal(Dt); }
 	else { TickRemote(Dt); }
+	// (Claude di Manu) LO SCUDO DELLA CITTA': le navette nemiche ci scivolano sopra, non entrano
+	if (bLocal && Dock < 0 && !bFalling && HangarPhase < 0 && !bLanded && FVector::DistSquared(Was, Pos) < FMath::Square(30000.0))
+	{
+		const AEyeSurvivor* By = Pilot.IsValid() ? Pilot.Get() : EyeNet::LocalSurvivor(this);
+		FVector Sn, To = Pos;
+		if (By && EyeCityShield::Wall(this, Was, To, 700.f, (int32)By->GetFaction(), false, &Sn))
+		{
+			Pos = To;
+			const float Into = -FVector::DotProduct(Vel, Sn);
+			if (Into > 0.f) { Vel += Sn * Into * 1.15f; Throttle = FMath::Min(Throttle, Vel.Size()); }
+			bHyper = false;
+			if (bLanding) { bLanding = false; }
+			if (bComing) { bComing = bAutoLand = false; }
+			ApplyTransform();
+			EyeCityShield::Touch(this, Pos - Sn * 700.f, By, TEXT("LE NAVI"));
+		}
+	}
 	// agganciata e unita alla nave-casa: i suoi blocchi sono la' (la mesh qui si nasconde)
 	const AEyeTerraBase* B = AEyeTerraBase::Get(this);
 	bool bLandedHere = bLocal ? bLanded : NetLast.bLanded;

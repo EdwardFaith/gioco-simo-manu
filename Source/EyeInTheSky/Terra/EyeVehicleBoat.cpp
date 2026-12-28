@@ -7,6 +7,7 @@
 //  - motori, elica, mitragliera, tubi e bombe si staccano a colpi; distrutti, affondano.
 // Chi li mette in mare: Terra/EyeSea.cpp. Rete, posti e vita sono quelli degli altri veicoli (Terra/EyeVehicle.cpp).
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeClimate.h"
@@ -441,6 +442,12 @@ void AEyeVehicle::DriveNaval(float Dt)
 			const float Into = -FVector::DotProduct(GVel, Nn);
 			if (Into > 0.f) { GVel += Nn * Into * 1.2f; NavalBump(C0, Into); }
 		}
+	}
+	if (FVector Sn; EyeCityShield::Wall(this, Pos, Next, HalfLen, SideNow(), true, &Sn))   // (Claude di Manu) lo scudo della citta'
+	{
+		const float Into = -FVector::DotProduct(GVel, Sn);
+		if (Into > 0.f) { GVel += Sn * Into * 1.1f; }
+		EyeCityShield::Touch(this, Next - Sn * HalfLen, Driver.Get(), TEXT("LE NAVI"));
 	}
 	Pos = Next;
 	// finita dentro i blocchi (la marea, un crollo): dopo un attimo si sposta nel posto libero piu' vicino

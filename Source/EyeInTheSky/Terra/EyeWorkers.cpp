@@ -66,6 +66,22 @@ namespace
 			}
 			Out.Add(R);
 		}
+		// (Claude di Manu) i nuclei delle citta' che governiamo
+		for (int32 c = 0; c < L->Cities.Num(); ++c)
+		{
+			const int32 Pt = c | AEyeWar::CoreBit;
+			if (War->JobAt(Pt, Mine) == AEyeWar::JobNone) { continue; }
+			FJobRow R;
+			R.Arg = Pt;
+			R.Kind = AEyeWar::JobCore;
+			R.City = c;
+			R.Dist = FVector::Dist2D(L->Cities[c].CoreFeet(), At) * 0.5f + (L->Cities[c].Planet == Here ? 0.f : 1e8f);   // il primo della lista
+			R.Name = TEXT("NUCLEO DELLA CITTA'");
+			const int32 Hp = CoreHP(War, c), Rep = CoreRepair(War, c);
+			R.What = Hp > 0 ? FString::Printf(TEXT("IL NUCLEO E' AL %d%%: SE SI ROMPE CADE LO SCUDO"), Hp) : FString(TEXT("NUCLEO ROTTO: LO SCUDO DELLA CITTA' E' GIU'"));
+			if (Rep > 0) { R.Done = Rep; }
+			Out.Add(R);
+		}
 		const int32 City = CityAt(War, At, 25000.f);
 		if (const AEyeCitizens* Ci = AEyeCitizens::Get(War); Ci && City >= 0)
 		{
@@ -110,8 +126,9 @@ bool AEyeWar::OrderWorkers(FEyeNetConquest& S, AEyeSurvivor* By, int32 F, int32 
 		Arg = City >= 0 ? NearestRuin(City, From, F) : -1;
 	}
 	if (JobAt(Arg, F) == JobNone) { OutSay = TEXT("QUI NON C'E' NIENTE DA RIFARE"); return false; }
-	const FPoint& Pt = L->Points[Arg];
-	const FVector Feet = Pt.BarracksFeet();
+	// (una caserma o il nucleo della citta')
+	const struct { int32 City; FString Name; float Half; } Pt = { JobCity(Arg), JobName(Arg), JobHalf(Arg) };
+	const FVector Feet = JobFeet(Arg);
 	if (!Live.Contains(Pt.City))
 	{
 		FarJobs.Add(Arg, S.Clock + FarTime);
@@ -147,6 +164,16 @@ void AEyeWar::FarJobsTick(FEyeNetConquest& S)
 	for (auto It = FarJobs.CreateIterator(); It; ++It)
 	{
 		const int32 p = It.Key();
+		if (p & CoreBit)
+		{
+			const int32 c = JobCity(p), Own = c >= 0 ? CityGovernor(this, c) : Neutral;
+			if (Own > 2) { It.RemoveCurrent(); continue; }
+			if (Live.Contains(c)) { FString Say; OrderWorkers(S, nullptr, Own, p, L->Cities[c].CoreFeet() + (L->Cities[c].Center() - L->Cities[c].CoreFeet()).GetSafeNormal2D() * 2000.f, Say); It.RemoveCurrent(); continue; }
+			if (S.Clock < It.Value()) { continue; }
+			if (S.Cores.IsValidIndex(c)) { S.Cores[c] = 100; CoreHPF.Remove(c); }
+			It.RemoveCurrent();
+			continue;
+		}
 		if (!L->Points.IsValidIndex(p) || !S.Owners.IsValidIndex(p) || S.Owners[p] > 2) { It.RemoveCurrent(); continue; }
 		if (Live.Contains(L->Points[p].City))
 		{
@@ -197,7 +224,7 @@ void AEyeTerraHUD::DrawWorkers(AEyeSurvivor* P)
 	{
 		const FJobRow& R = All[i];
 		const bool bHover = MouseX >= X && MouseX <= X + ListW && MouseY >= Y && MouseY <= Y + RowH;
-		const FLinearColor KC = R.Kind == AEyeWar::JobRuin ? Hot : (R.Kind == AEyeWar::JobShield ? FLinearColor(0.35f, 0.7f, 1.f) : (R.Kind == 5 ? Bone : Gold));
+		const FLinearColor KC = R.Kind == AEyeWar::JobRuin ? Hot : (R.Kind == AEyeWar::JobShield || R.Kind == AEyeWar::JobCore ? FLinearColor(0.35f, 0.7f, 1.f) : (R.Kind == 5 ? Bone : Gold));
 		DrawRect(bHover ? FLinearColor(0.07f, 0.11f, 0.12f, 1.f) : FLinearColor(0.028f, 0.042f, 0.05f, 0.96f), X, Y, ListW, RowH);
 		DrawRect(KC, X, Y, 6.f * U, RowH);
 		Text(R.Name, X + 20.f * U, Y + 6.f * U, FLinearColor::White, 0.6f * U);

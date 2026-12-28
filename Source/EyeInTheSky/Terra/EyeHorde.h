@@ -153,6 +153,8 @@ public:
 	float GetTime() const { return Time; }
 	int32 CountUsed() const { int32 N = 0; for (const FUnit& U : Units) { N += U.bUsed ? 1 : 0; } return N; }
 	/** (Claude di Simo) Le prove in rete: quanti soldati vivi entro R da P (e quanti per fazione). */
+	/** Per le prove: scrive nel log le squadre di una parte e quanto sono lontane da At. */
+	void DumpSquads(int32 Side, const FVector& At) const;
 	int32 CountNear(const FVector& P, float R, int32 OutSides[4]) const
 	{
 		int32 N = 0;
@@ -301,6 +303,10 @@ private:
 	float WatchYaw(const FUnit& U) const;
 	void MoveUnit(FUnit& U, float Dt, bool bAuthority);
 	void Fire(int32 I);
+	/** (Claude di Manu) Il nucleo che la squadra di U e' venuta a rompere: true se ce l'ha a tiro (OutAt: dove mirare). */
+	bool CoreInFront(const FUnit& U, FVector& OutAt) const;
+	/** Un colpo a vista sul nucleo (il danno lo conta AEyeWar::CoreTick, uomo per uomo). */
+	void ShootCore(FUnit& U, const FVector& At);
 	void Promote(float Dt);
 	void SendNet(float Dt);
 	void PlanPath(FSquad& Q, const FVector& To);

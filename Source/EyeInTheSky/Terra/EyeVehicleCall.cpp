@@ -1,6 +1,7 @@
 // EYE IN THE SKY - (Claude di Simo) chiamare i veicoli: vedi EyeVehicleCall.h
 //   -EyeChiamaTest [-EyeFz=n]: apre la ruota, chiama i mezzi uno dopo l'altro e fa le foto Chiama<fazione>_...
 #include "Terra/EyeVehicleCall.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
@@ -129,6 +130,7 @@ uint8 AEyeVehicle::CallFor(AEyeSurvivor* P, int32 Ride, float& OutMeters)
 		}
 		if (!bFound && (bHeavy || !FindRough(P, Me, Face, At))) { return EyeCall::NoRoom; }
 	}
+	if (EyeCityShield::Over(P, At, F)) { return EyeCall::Shield; }
 	AEyeVehicle* V = nullptr;
 	switch (Ride)
 	{
@@ -179,6 +181,7 @@ void AEyeSurvivor::VehicleCalled(int32 Ride, uint8 Code, float Meters)
 	case EyeCall::Early: ShowMessage(TEXT("UN MEZZO E' APPENA ARRIVATO: ASPETTA QUALCHE SECONDO"), 2.f); break;
 	case EyeCall::NoSea: ShowMessage(FString::Printf(TEXT("%s: CHIAMALO VICINO ALL'ACQUA PROFONDA"), Name), 3.f); break;
 	case EyeCall::NoRoom: ShowMessage(FString::Printf(TEXT("%s: QUI NON C'E' SPAZIO, VAI ALL'APERTO"), Name), 3.f); break;
+	case EyeCall::Shield: ShowMessage(TEXT("LO SCUDO DELLA CITTA' NON FA SCENDERE I MEZZI: ROMPETE IL NUCLEO SUL BORDO"), 3.5f); break;
 	default: break;
 	}
 }

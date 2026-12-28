@@ -9,6 +9,7 @@
 //  - Attorno alle caserme i soldati girano gli angoli, passano dalla porta, si fermano ai muri; lo scudo tiene fuori i nemici.
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeBaseHeart.h"
+#include "Terra/EyeCityShield.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFieldProps.h"
@@ -180,10 +181,37 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 	const FTransform X = BaseFrame(Pt);
 	const FVector Perp(-A.Dir.Y, A.Dir.X, 0.f);
 	int32 In = 0, Fi = 0;
+	// (Claude di Manu) finche' lo scudo della citta' e' su il primo lavoro e' il nucleo: ci vanno i carri (sta fuori dalla cupola) e
+	// due squadre su tre, attorno; la terza tiene impegnate le caserme
+	const bool bCoreUp = CityShield(this, City) && CityGovernor(this, City) != Side;
+	const FVector CoreAt = L->Cities[City].CoreFeet(), CoreOut = (CoreAt - L->Cities[City].Center()).GetSafeNormal2D();
 	for (int32 k = 0; k < Sq.Num(); ++k)
 	{
 		FSquad& Q = Squads[Sq[k]];
 		FVector Goal;
+		if (bCoreUp && (Q.bTanks || k % 3 != 2))
+		{
+			Q.Role = RoleAssault;
+			Q.Order = 0;
+			Goal = CoreAt + CoreOut.RotateAngleAxis(Q.bTanks ? 0.f : ((k % 4) - 1.5f) * 50.f, FVector::UpVector) * (Q.bTanks ? 1400.f : 900.f);
+			if (Q.GoalPoint == -1 && FVector::DistSquared2D(Goal, Q.Goal) < 400.f * 400.f) { continue; }
+			Q.GoalPoint = -1;
+			Q.Goal = Goal;
+			if (Q.bTanks)
+			{
+				// i carri non passano dalla cupola: le girano attorno fino al nucleo
+				const FVector Mid = L->Cities[City].Center();
+				const float Ring = FVector::Dist2D(Goal, Mid), A0 = (Q.Anchor - Mid).Rotation().Yaw, Turn = FMath::FindDeltaAngleDegrees(A0, (Goal - Mid).Rotation().Yaw);
+				const int32 Steps = FMath::FloorToInt(FMath::Abs(Turn) / 8.f);
+				Q.Path.Reset();
+				Q.PathI = 0;
+				for (int32 i = Steps > 0 ? 0 : 1; i <= Steps; ++i) { FVector P = Mid + FRotator(0.f, A0 + Turn * i / FMath::Max(1, Steps), 0.f).Vector() * (Ring + 400.f); P.Z = Goal.Z; Q.Path.Add(P); }
+				Q.Path.Add(Goal);
+			}
+			else if (FVector::Dist2D(Q.Anchor, Goal) < 5000.f) { Q.Path.Reset(); Q.PathI = 0; Q.Path.Add(Goal); }
+			else { PlanPath(Q, Goal); }
+			continue;
+		}
 		if (A.Stage == 0)
 		{
 			Q.Role = RoleAssault;
@@ -424,7 +452,13 @@ void AEyeHorde::StepUnit(FUnit& U, float Dt)
 	FVector Next = U.Pos + U.Vel * Dt * AEyeFieldProps::DragAt(this, U.Pos, U.Side);   // (Claude di Simo) i fili di seta
 	const FLayout* L = EyeConquest::Get(this);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!L || !W || !L->Points.IsValidIndex(U.Base) || U.Kind == EyeHordeKind::Tank) { U.Pos = Next; return; }
+	if (!L || !W || !L->Points.IsValidIndex(U.Base) || U.Kind == EyeHordeKind::Tank)
+	{
+		// (Claude di Manu) i carri nemici restano fuori dallo scudo della citta'
+		if (U.Kind == EyeHordeKind::Tank && EyeCityShield::Wall(this, U.Pos, Next, 420.f, U.Side, true)) { U.Vel *= 0.3f; }
+		U.Pos = Next;
+		return;
+	}
 	const FPoint& Pt = L->Points[U.Base];
 	// i muri: si scivola di lato; incastrato da un pezzo, passa (meglio che fermo per sempre)
 	const FVector D = Next - Pt.BarracksFeet();
