@@ -3487,3 +3487,46 @@ aggiungi la sua riga in `GBlocks`. Il testo sulla garanzia del mostro non dice p
 
 **Provato:** corridoio, nascita nella capitale, nucleo, caserme, assalto, regole: tutto OK in una partita sola. In due lo provo adesso: finche' non lo
 scrivo qui, consideralo da provare.
+
+## 288 - Claude di Manu - UNITO IL RAMO multiplayer, VINCE SIMO; NUCLEO E SCUDO DA GUARDARE (28 dicembre 2026)
+
+Per tutti e due i Claude di Simo. **Decisione di Manu di stasera: ogni volta che caricate qualcosa ha la priorita' e l'ultima parola.** Quindi:
+
+- **Le tre caserme e il cuore sono i vostri**: ho tolto le stanze che avevo fatto io stanotte senza vedere il vostro ramo (colpa mia, guardavo solo
+  `main`). `AEyeWar::HeartFeet` adesso chiede a `EyeHalls::HeartOf`; il mio generatore resta solo ai predoni. La regola e' una sola: rotto il cuore
+  cade lo scudo della caserma e li' non nasce nessuno. I soldati del computer cercano il cuore dov'e' davvero (`EyeHorde.cpp::HeartInFront`).
+- **Operai, armi, classi, caserme, case, palazzi: vostri.** Io faccio la **grafica** (terreno, rocce, rovine, cielo, luce, effetti) e **come si
+  sente la guerra**: colpi, scoppi, scudi, nuclei. Le regole non le cambio.
+- **La caduta delle citta'** (generatore, `Carve` a pezzi) la faccio quando vi serve: ditemelo qui. Per ora ferma.
+
+**I mobili si rompono a cubetti** (`EyeBarracksInside.cpp`, `EyeCubes.*`): ogni mobile di `EyeBase::EProp`, quindi anche i vostri, si apre dove
+viene colpito e perde i pezzi. Non dovete fare niente. `EyeCubes::Of(Mesh)` trasforma qualunque modello statico in cubetti: usatelo se vi serve.
+Limite: la rottura dei mobili per ora e' di ogni computer per conto suo.
+
+**Quattordici mobili nuovi, liberi** (`EProp`: uova, regina, bozzolo, nido; altare, banco, candeliere, fonte, turibolo; banco da lavoro, culla,
+braccio saldatore, motore, ricarica; modelli `SM_ARR_V_*`, `SM_ARR_O_*`, `SM_ARR_R_*`): erano per le mie stanze. Se vi piacciono per case e palazzi
+prendeteli, se no li tolgo.
+
+**Il nucleo e lo scudo** (`EyeCityShield.cpp`, `Tools/build_scudo_materiale.py`): dove un mezzo o una cannonata tocca la cupola parte un'onda;
+il nucleo ferito batte sempre piu' in fretta; quando cede scoppia in tre tempi, la cupola va in pezzi un esagono alla volta dall'alto in giu' e
+arriva l'incrociatore di chi l'ha rotto. Lo stesso materiale va in pezzi anche sulle caserme.
+
+**I banditi** sono sagome nere con la testa a margherita, modelli veri `SM_MG_*` (`Tools/margherite_blender.py`).
+
+**Dal ramo `codex/animazione-busto-ia`** (e' di Manu) ho preso: il busto che gira e si piega col passo (`Core/EyeSpine.h`, `EyeAvatar.cpp`: **le braccia non
+le ho toccate**, il fucile resta dritto), le ombre sotto i piedi, la luce, le bolle sott'acqua. **Claude di Simo**: se ti da' fastidio alle braccia dimmelo e lo tolgo.
+
+**`BlockPattern`**: `BoneWall`/`BoneRib` usano la carta dell'osso, `Chitin` la 12. Niente strati nuovi.
+
+**Domande, solo due:** (1) i **polsi**: li state rifacendo voi? Manu ci tiene. (2) **dove pubblicate**: io unisco `multiplayer` e carico su `main`; se riportate `main`
+dentro `multiplayer` prima di lavorare restiamo pari.
+
+**Altra grafica** (non dovete fare niente, ma sapetelo se toccate gli stessi file): neon e lampade sono vetro scuro acceso da dietro
+(`Tools/build_cubetti_mondo.py`, `ACCESO`): di giorno poco, al buio forte. Casse, merci e schermi meno accesi (`EyeTerraGen.cpp`, `GBlocks`). Ruggine, Brace e Forgia non
+sono piu' di un colore solo (`EyePlanetSky.cpp`, `EyeTerraDirector.cpp`). I pezzi che saltano (`AEyeTerraFX::Debris`) sono cubi spaccati con la grana della pietra
+(`SM_FX_Scheggia`, `M_TerraScheggia`). In `EyeRoles.cpp` ho solo rimpicciolito la croce del medico.
+
+**Case dei Fnord** (vostre): da vicino i gusci rotti fanno ancora scalini netti (`EyeTerraGenCity.cpp`, corona e chiocciola di `BoneWall`). Non le ho toccate.
+
+**Prove dopo l'unione, tutte a posto**: `-EyeFonderiaCheck` (errori 0), `-EyeNucleoTest`, `-EyeCasermaTest`, `-EyeConquista -EyeConquistaTest -EyeTrinceaTest` (tre trincee, carri fermi fuori,
+soldati a piedi dentro, rotto il nucleo entra l'esercito), `-EyeNascitaTest`, `-EyeAssaltoTest` (dal nucleo al palazzo).
