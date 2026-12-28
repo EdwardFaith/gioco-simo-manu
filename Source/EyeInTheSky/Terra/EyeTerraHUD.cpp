@@ -1251,7 +1251,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		TArray<FString> TLines;
 		float TBar = -1.f, Low = 390.f * U;   // sotto i messaggi al centro
 		if (EyeTraining::GetPanel(P, TTitle, TLines, TBar)) { Low = FMath::Max(Low, Lines(TTitle, TLines, TBar, 30.f * U, 24.f * U, FLinearColor(0.95f, 0.75f, 0.25f), 0.78f) + 16.f * U); }
-		if (EyeBleeding::GetPanel(P, TLines, TBar)) { Lines(FString(), TLines, TBar, 30.f * U, Low, EyeBleeding::IsBleeding() ? CBlood : CGold, 0.75f); }
+		if (EyeBleeding::GetPanel(P, TLines, TBar)) { Lines(FString(), TLines, TBar, 30.f * U, EyeFrontline::On(this) ? FMath::Max(float(Low), 552.f * U) : float(Low), EyeBleeding::IsBleeding() ? CBlood : CGold, 0.75f); }
 	}
 
 	// (Claude di Manu) il luogo della conquista dove sei: avamposto o torre (Terra/EyePosts.cpp)

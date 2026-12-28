@@ -145,11 +145,13 @@ void AEyeTerraHUD::DrawRectangle(AEyeSurvivor* P)
 		else if (EyeFrontline::On(this) && !CanTake(this, In, Mine)) { Big = TEXT("PUNTO NON COLLEGATO"); Small = TEXT("PRIMA PRENDI QUELLO IN MEZZO: LE LINEE SULLA PIANTINA"); C = Bad; }
 		else if (!CanTake(this, In, Mine)) { Big = TEXT("PRIMA LE CASERME"); Small = TEXT("IL PALAZZO SI PRENDE PER ULTIMO"); C = Bad; }
 		else if (Foes > 0) { Big = FString::Printf(TEXT("CONQUISTA FERMA  %d%%"), FMath::RoundToInt(Full * 100.f)); Small = FString::Printf(TEXT("NEMICI DENTRO IL RETTANGOLO: %d. ELIMINALI"), Foes); C = Bad; }
+		else if (F && F->Hold > 0) { Big = FString::Printf(TEXT("RESISTI  %d S"), F->Hold); Small = TEXT("CONTRATTACCANO: NON USCIRE DAL RETTANGOLO"); Full = 1.f - F->Hold / 30.f; }
 		else { Big = FString::Printf(TEXT("STAI CONQUISTANDO  %d%%"), FMath::RoundToInt(Full * 100.f)); Small = TEXT("RESTA DENTRO IL RETTANGOLO"); }
 	}
 	else
 	{
-		if (F && F->Capper >= 0 && F->Capper != Mine && F->Progress > 0) { Big = FString::Printf(TEXT("I %s LA STANNO PRENDENDO  %d%%"), SideName(F->Capper), F->Progress); Small = TEXT("CACCIALI DAL RETTANGOLO"); Full = F->Progress / 100.f; C = SideColor(F->Capper); }
+		if (F && F->Hold > 0 && F->Capper >= 0 && F->Capper != Mine) { Big = FString::Printf(TEXT("ANCORA %d S E LA PERDETE"), F->Hold); Small = TEXT("CACCIALI DAL RETTANGOLO"); Full = F->Hold / 30.f; C = Bad; }
+		else if (F && F->Capper >= 0 && F->Capper != Mine && F->Progress > 0) { Big = FString::Printf(TEXT("I %s LA STANNO PRENDENDO  %d%%"), SideName(F->Capper), F->Progress); Small = TEXT("CACCIALI DAL RETTANGOLO"); Full = F->Progress / 100.f; C = SideColor(F->Capper); }
 		else if (F && F->Builder == Mine && F->Build > 0) { Big = FString::Printf(TEXT("CANTIERE  %d%%"), F->Build); Small = TEXT("GLI OPERAI RICOSTRUISCONO: DIFENDILI"); Full = F->Build / 100.f; }
 		else if (BarracksHP(this, In) <= 0) { Big = TEXT("RASA AL SUOLO"); Small = F && F->Builder == Mine ? TEXT("GLI OPERAI SONO ARRIVATI") : TEXT("F7: CHIAMA GLI OPERAI A RICOSTRUIRLA"); }
 		else { return; }
