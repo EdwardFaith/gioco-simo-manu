@@ -222,6 +222,26 @@ UTexture2D* EyeGroundMap::Get(const FGenerator& Gen, int32 Planet, FLinearColor&
 
 void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double Extent, TArray<FFarHouse>& Out)
 {
+	// (Claude di Manu) le rovine immense: si vedono da lontano, come punti di riferimento
+	auto Megas = [&](int32 Cell, double Far, bool bCity)
+	{
+		const double Cu = Cell * VoxelSize; const int32 N = FMath::CeilToInt(FMath::Min(Far, Extent) / Cu), Mx = FMath::FloorToInt(Center.X / Cu), My = FMath::FloorToInt(Center.Y / Cu);
+		TArray<FMegaPart> Parts;
+		for (int32 j = -N; j <= N; ++j) for (int32 i = -N; i <= N; ++i)
+		{
+			FGenerator::FRelic Re; if (!(bCity ? Gen.MegaIn(Mx + i, My + j, Re) : Gen.RelicIn(Mx + i, My + j, Re)) || Re.Kind < 10 || InImpact((int32)Re.X, (int32)Re.Y, 1.12f)) { continue; }
+			Parts.Reset(); MegaShape(Re.Kind, Re.Seed, Parts);
+			for (const FMegaPart& Pt : Parts)
+			{
+				FFarHouse H; H.Color = Block(Concrete).Color * 0.9f; H.bRound = Pt.bRound; H.Foot = Re.Z * VoxelSize;
+				H.Mid = FVector2D(Re.X * VoxelSize - Center.X, Re.Y * VoxelSize - Center.Y);
+				H.Pos = FVector(H.Mid.X + Pt.At.X * VoxelSize, H.Mid.Y + Pt.At.Y * VoxelSize, H.Foot - 100.0); H.Size = FVector(Pt.Size.X * VoxelSize, Pt.Size.Y * VoxelSize, Pt.H * VoxelSize + 100.0);
+				Out.Add(H);
+			}
+		}
+	};
+	Megas(FGenerator::MegaCell, 320000.0, true);
+	Megas(FGenerator::RelicCell, 120000.0, false);
 	const double Lot = FGenerator::LotPitch * VoxelSize;
 	const int32 R = FMath::CeilToInt(Extent / Lot);
 	const int32 CX = FMath::FloorToInt(Center.X / Lot), CY = FMath::FloorToInt(Center.Y / Lot);

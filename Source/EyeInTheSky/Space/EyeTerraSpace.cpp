@@ -332,7 +332,13 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
 	const APlayerController* PC = LocalPC(this);
-	const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	if (Settle > 0)
+	{
+		// (Claude di Manu) appena arrivati la telecamera e' ancora dall'altra parte: il cielo si mette gia' dove sara' lei, se no per un attimo e' tutto nero
+		--Settle;
+		if (FVector::DistSquared(Cam, ArrivedFrom) < FVector::DistSquared(Cam, ArrivedAt)) { Cam += ArrivedAt - ArrivedFrom; }
+	}
 	UpdateFreeOrbit(Cam);   // SPAZIO LIBERO: in orbita la sfera si ferma e ci si vola intorno
 	{
 		if ((GFrameCounter % 10) == 0) { UpdateGroundHide(GetWorld(), PC ? PC->GetPawn() : nullptr); }   // (Claude di Simo) via quello che sta sul terreno quando il mondo e' spento
@@ -2179,6 +2185,11 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 	FVector HC, HF, HR;
 	const bool bHome = GetHomeShip(HC, HF, HR);
 
+	{
+		// (Claude di Manu) -EyeFz=n: la cabina e le mani di quella fazione
+		static int32 TestFz = -2;
+		if (TestFz == -2 && P) { TestFz = -1; if (FParse::Value(FCommandLine::Get(), TEXT("EyeFz="), TestFz)) { if (UEyeSessions* TS = const_cast<UEyeSessions*>(UEyeSessions::Get(this))) { TS->SetFaction(TestFz); } } }
+	}
 	switch (TestStep)
 	{
 	case 0:
@@ -2752,14 +2763,35 @@ void AEyeTerraSpace::UpdateTest(float Dt)
 		break;
 	}
 	case 152:
+		// (Claude di Manu) le foto del viaggio: partenza, meta', l'arrivo
+		if (Base && Base->IsWarping())
+		{
+			static const float At[5] = { 0.06f, 0.3f, 0.5f, 0.7f, 0.92f };
+			static int32 N = 0;
+			const float F = Base->GetWarpTime() / FMath::Max(0.1f, Base->GetWarpLength());
+			if (N < 5 && F >= At[N])
+			{
+
+				UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: viaggio al %.0f%%, muso a %.1f gradi dalla meta"), F * 100.f, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Base->GetShipForward(), TripDir), -1.f, 1.f))));
+				Shot(*FString::Printf(TEXT("EyeVoyage_%d"), N)); ++N;
+			}
+		}
 		if (Base && !Base->IsWarping())
 		{
 			UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: arrivato sul pianeta %d (%s), quota %.0f m"), EyeTerra::PlanetAtWorld(Base->GetShipCenter().X), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(Base->GetShipCenter().X)).Name, AltitudeOf(this, Base->GetShipCenter()) / 100.f);
 			Base->DebugSetHyper(false);
 			Shot(TEXT("EyeCockpitArrive"));
+			if (FParse::Param(FCommandLine::Get(), TEXT("EyeVoyageBreve"))) { TestStep = 159; TestTime = 0.f; break; }
 			TestTime = 500.f;
 			TestStep = 153;
 		}
+		break;
+	case 159:
+		// (Claude di Manu) due secondi dopo l'arrivo, da dentro e da fuori, e fine
+		if (TestTime > 2.f && TestTime - Dt <= 2.f) { Shot(TEXT("EyeVoyageDopo")); }
+		if (TestTime > 2.6f && TestTime - Dt <= 2.6f && Base) { Base->DebugSetThirdPerson(true); UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: quota %.0f km, spazio %d"), AltitudeOf(this, Base->GetShipCenter()) / 100000.f, FreePlanet(this)); }
+		if (TestTime > 4.5f && TestTime - Dt <= 4.5f) { Shot(TEXT("EyeVoyageFuori")); }
+		if (TestTime > 6.f) { UE_LOG(LogTemp, Display, TEXT("EyeVoyageTest: FINE")); FPlatformMisc::RequestExit(false); TestStep = 99; }
 		break;
 	case 153:
 		// la discesa: la nave scende a 250 m/s fino a 300 m dal suolo

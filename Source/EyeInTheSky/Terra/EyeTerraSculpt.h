@@ -178,5 +178,8 @@ namespace EyeTerra
 
 	/** Le case delle razze (Scene 5..8), le citta' della trama (Scene 11..54): in Q voxel dal centro del lotto. */
 	void StampHome(FSculptor& S, const FPalette& P, float Q, uint8 Style, int32 K, bool bAlive);
+	/** (Claude di Manu) Le rovine antiche (EyeTerraGenRuins.cpp): su un lotto (K 0..3) e quelle immense (10..15). */
+	void StampOld(FSculptor& S, float Q, int32 K);
+	void StampMega(FSculptor& S, int32 Kind);
 	void StampStory(FSculptor& S, float Q, int32 Theme, int32 K);
 }

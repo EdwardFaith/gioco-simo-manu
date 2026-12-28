@@ -1,10 +1,9 @@
 // EYE IN THE SKY - (Claude di Manu) LE CITTA' DELLA TRAMA (TRAMA.md): chi c'era prima della guerra, uno strato sull'altro.
-//   1  LA CITTA' DI EDWARD WHITE (2030)   la statua del guaritore, la clinica dell'elica, la sede, la cupola delle culle vuote
+//   1  LE ROVINE ANTICHE              la civilta' scomparsa, senza nome (EyeTerraGenRuins.cpp)
 //   2  LA CITTA' DEI SERVER (dove ti svegli)  le torri d'archivio, il raffreddamento, l'orecchio, il nucleo spento
 //   3  LA FLOTTA DI DIO                   la nave-cattedrale piantata a terra, la mano, il volto, l'ancora
 //   4  I SINTETICI (i banditi)            i container, il totem delle teste, il mercato, il colosso abitato
-//   5  GLI UMANI (2026)                   le villette, il cinema, la ruota del luna park, il distributore
-// e I RELITTI nel paese vuoto: la porta degli umani, il colosso della guerra di prima, la chiglia, il cimitero dei robot, il pozzo.
+// e I RELITTI nel paese vuoto: il colosso della guerra di prima, la chiglia, il cimitero dei robot, il pozzo, e le rovine immense.
 // Stessi blocchi, stessa scultura dei monumenti: tutto si rompe e ci si entra.
 #include "Terra/EyeTerraSculpt.h"
 
@@ -25,114 +24,6 @@ namespace EyeTerra
 				return M > Q - 1.1f ? Edge : (((int32)FMath::Floor(L.X / Cell) + (int32)FMath::Floor(L.Y / Cell)) & 1 ? A : B);
 			});
 			S.Vol(V3(-Q, -Q, 0.f), V3(Q, Q, 26.f), [&](const V3& L) -> uint8 { return FMath::Abs(L.X) <= Q && FMath::Abs(L.Y) <= Q && L.Z > 0.f ? FSculptor::Dig : (uint8)0; });
-		}
-
-		// ================================================================== 1. EDWARD WHITE
-		void EdwardStatue(FSculptor& S, float Q)
-		{
-			// IL GUARITORE: Edward White in giacca, alza l'elica. Sul basamento la data
-			for (int32 k = 0; k < 3; ++k) { const float H = 13.f - k * 2.5f; S.BoxFn(V3(-H, -H, k * 4.f), V3(H, H, k * 4.f + 4.f), [&](const V3& L) -> uint8 { return L.Z > k * 4.f + 3.f ? (uint8)Gold : (uint8)(k == 1 && FMath::Abs(L.Y) < 7.f && L.X > H - 1.f && Fm(L.Y + 40.f, 3.f) > 1.f && L.Z < k * 4.f + 2.7f && L.Z > 4.8f ? NeonCyan : TileWhite); }); }
-			for (const float s : { -1.f, 1.f })
-			{
-				S.CapFn(V3(0.f, s * 3.4f, 12.f), V3(0.f, s * 2.8f, 36.f), 3.f, 3.2f, [&](const V3& L, float) -> uint8 { return FMath::Abs(L.X - 2.4f) < 0.5f ? Steel : MarbleOld; });
-				S.EllFn(V3(2.f, s * 3.4f, 13.f), V3(4.6f, 2.6f, 2.f), [](const V3&, float) { return Steel; });
-			}
-			S.Vol(V3(-6.f, -9.f, 32.f), V3(6.f, 9.f, 62.f), [&](const V3& L) -> uint8
-			{
-				const float T = (L.Z - 32.f) / 30.f, Wy = FMath::Lerp(6.6f, 8.4f, FMath::Clamp(T * 1.3f, 0.f, 1.f)) - FMath::Square(FMath::Max(0.f, T - 0.78f)) * 90.f, Wx = 4.4f - FMath::Max(0.f, T - 0.8f) * 6.f;
-				if (FMath::Square(L.Y / FMath::Max(Wy, 0.5f)) + FMath::Square(L.X / Wx) > 1.f) { return 0; }
-				if (L.X > 1.8f && FMath::Abs(L.Y) < (T > 0.35f ? (T - 0.35f) * 6.f : 0.f)) { return FMath::Abs(L.Y) < 1.f ? (uint8)GoodsBlue : (uint8)TileWhite; }   // la camicia e la cravatta
-				return FMath::Abs(FMath::Abs(L.Y) - (T > 0.35f ? (T - 0.35f) * 6.f + 1.f : 0.6f)) < 0.7f && L.X > 1.6f ? (uint8)Steel : (uint8)Marble;
-			});
-			S.Cap(V3(0, 0, 61.f), V3(0.4f, 0, 66.f), 2.2f, 2.2f, MarbleOld);
-			S.EllFn(V3(0.8f, 0, 70.f), V3(4.6f, 4.f, 5.6f), [&](const V3& L, float) -> uint8
-			{
-				if (L.Z > 73.f || (L.X < -0.5f && L.Z > 68.f)) { return Steel; }   // i capelli
-				if (L.X > 3.2f && FMath::Abs(FMath::Abs(L.Y) - 1.7f) < 0.8f && L.Z > 69.8f && L.Z < 71.2f) { return NeonCyan; }
-				return Marble;
-			});
-			// il braccio alzato con l'elica della vita, l'altro dietro la schiena
-			S.Cap(V3(0, 8.f, 57.f), V3(3.f, 13.f, 66.f), 2.8f, 2.3f, Marble); S.Cap(V3(3.f, 13.f, 66.f), V3(5.f, 12.f, 78.f), 2.3f, 1.8f, Marble); S.Ell(V3(5.f, 12.f, 80.f), V3(2.4f), MarbleOld);
-			S.Cap(V3(0, -8.f, 57.f), V3(-2.f, -11.f, 46.f), 2.7f, 2.3f, Marble); S.Cap(V3(-2.f, -11.f, 46.f), V3(-5.f, -4.f, 41.f), 2.2f, 1.8f, Marble);
-			for (int32 i = 0; i < 40; ++i)
-			{
-				const float A = i * 0.36f, Z = 82.f + i * 0.5f; const V3 C(5.f, 12.f, Z), D(FMath::Cos(A) * 3.f, FMath::Sin(A) * 3.f, 0.f);
-				S.Ell(C + D, V3(0.9f), NeonCyan); S.Ell(C - D, V3(0.9f), HaloGold); if (i % 4 == 0) { S.Cap(C + D, C - D, 0.45f, 0.45f, Steel); }
-			}
-			for (const float sx : { -1.f, 1.f }) for (const float sy : { -1.f, 1.f }) { const float E = Q - 3.f; S.Turned(sx * E, sy * E, 2.4f, 0.f, 3.f, [&](const V3& L, float D, float) -> uint8 { return D > 1.5f || L.Z < 1.f ? TileWhite : Moss; }); S.Ell(V3(sx * E, sy * E, 4.f), V3(2.2f, 2.2f, 2.f), LeafDark); }
-		}
-
-		void EdwardClinic(FSculptor& S, float Q)
-		{
-			// LA CLINICA: due torri bianche avvolte dall'elica, l'atrio di vetro, la croce accesa
-			const float R = FMath::Min(6.5f, Q * 0.34f);
-			S.Turned(0, 0, Q - 2.f, 0.f, 11.f, [&](const V3& L, float D, float A) -> uint8
-			{
-				const float Ro = Q - 2.f; if (L.Z > 9.f) { return D > Ro - 1.2f && L.Z > 10.f ? NeonCyan : (L.Z < 10.f ? TileWhite : (uint8)0); }
-				if (L.Z < 1.f) { return Fm(D, 5.f) < 1.f ? Steel : TileWhite; }
-				if (D > Ro - 1.2f) { return FMath::Abs(A) < 0.22f && L.Z < 7.f ? (uint8)0 : (Fm(A * 14.f / PI, 1.f) < 0.18f ? (uint8)Steel : (Rough(S, L, 5u) < 0.24f ? (uint8)0 : (uint8)FusedGlass)); }
-				if (FMath::Abs(D - Ro * 0.62f) < 1.4f && Fm(A * 9.f / PI + 9.f, 1.f) < 0.5f && L.Z < 3.6f) { return L.Z < 2.f ? (uint8)Steel : (uint8)TileWhite; }   // i letti in cerchio
-				return 0;
-			});
-			for (const float s : { -1.f, 1.f })
-			{
-				const float H = s > 0 ? 66.f : 52.f, Y = s * (R + 1.5f);
-				S.Turned(0, Y, R, 9.f, H, [&](const V3& L, float D, float A) -> uint8
-				{
-					const float Rr = L.Z > H - 6.f ? R * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square((L.Z - H + 6.f) / 6.f))) : R; if (D > Rr) { return 0; }
-					const float K = Fm(L.Z, 7.f); if (D > Rr - 1.2f) { return K > 2.f && K < 5.f && FMath::Abs(FMath::Cos(A * 5.f)) > 0.25f ? (uint8)(Hash01(Hash((int32)(A * 5.f) + 20, (int32)(L.Z / 7.f), S.Seed)) < 0.2f ? WindowLit : GlassDark) : (uint8)TileWhite; }
-					return K < 1.f ? (uint8)Tile : (uint8)0;
-				});
-			}
-			for (int32 i = 0; i < 110; ++i) { const float A = i * 0.16f, Z = 11.f + i * 0.5f, Rx = R + 3.f, Ry = 2.f * R + 3.6f; const V3 P(FMath::Cos(A) * Rx, FMath::Sin(A) * Ry, Z); S.Ell(P, V3(1.2f), Steel); S.Ell(V3(-P.X, -P.Y, Z), V3(1.2f), i % 6 < 3 ? NeonCyan : TileWhite); }
-			for (const float s : { 0.f, 1.f }) { S.Box(V3(R - 1.f, -7.f + s * 2.6f - R + 1.f, 40.f - s * 3.f), V3(R + 1.5f, -R - 0.f - s * 2.6f + 4.5f, 43.f + s * 3.f), NeonCyan); }
-		}
-
-		void EdwardTower(FSculptor& S, float Q)
-		{
-			// LA SEDE: gradoni bianchi e vetro, le costole d'acciaio, in cima la E accesa dentro un anello. L'angolo e' crollato
-			const float B0 = Q - 2.f; constexpr float H = 78.f;
-			const V3 Bite(B0 * 0.8f, -B0 * 0.75f, 62.f);
-			S.Vol(V3(-B0, -B0, 0.f), V3(B0, B0, H), [&](const V3& L) -> uint8
-			{
-				const float St = FMath::Floor(L.Z / 19.5f), B = B0 * (1.f - 0.2f * St), M = FMath::Max(FMath::Abs(L.X), FMath::Abs(L.Y)); if (M > B) { return 0; }
-				if (FVector3f::DistSquared(L, Bite) < FMath::Square(17.f + 2.5f * FMath::Sin(L.X) * FMath::Cos(L.Z * 0.8f + L.Y))) { return 0; }
-				const float Al = FMath::Abs(L.X) > FMath::Abs(L.Y) ? L.Y : L.X, K = Fm(L.Z, 6.5f);
-				if (M > B - 1.4f)
-				{
-					if (L.Z < 9.f && FMath::Abs(Al) < 4.f && L.Z > 0.f) { return 0; }
-					if (Fm(L.Z, 19.5f) > 18.f) { return NeonCyan; }
-					if (Fm(Al + 60.f, 5.f) < 1.3f) { return L.Z > 9.f && Fm(Al + 60.f, 10.f) < 1.3f ? Steel : TileWhite; }
-					return K < 1.6f ? (uint8)TileWhite : (uint8)(Hash01(Hash((int32)(Al / 5.f) + 60, (int32)(L.Z / 6.5f), S.Seed)) < 0.16f ? WindowLit : GlassDark);
-				}
-				if (K < 1.f) { return FMath::Abs(L.X) < 2.5f && FMath::Abs(L.Y) < 2.5f ? (uint8)0 : (uint8)Tile; }
-				return FMath::Abs(L.X) < 3.5f && FMath::Abs(L.Y) < 3.5f && (FMath::Abs(L.X) > 2.5f || FMath::Abs(L.Y) > 2.5f) && !(FMath::Abs(L.Y) < 1.5f && K < 5.f) ? (uint8)Concrete : (uint8)0;
-			});
-			S.Cap(V3(0, 0, H - 1.f), V3(0, 0, H + 6.f), 1.6f, 1.2f, Steel);
-			S.Ring(V3(0, 0, H + 13.f), 8.f, 1.1f, V3(0, 1, 0), V3(0, 0, 1), Steel);
-			S.Box(V3(-0.9f, -4.f, H + 8.f), V3(0.9f, -2.2f, H + 18.f), NeonCyan); for (int32 k = 0; k < 3; ++k) { S.Box(V3(-0.9f, -4.f, H + 8.f + k * 4.1f), V3(0.9f, 3.6f, H + 9.7f + k * 4.1f), NeonCyan); }
-		}
-
-		void EmptyCradles(FSculptor& S, float Q)
-		{
-			// LE CULLE VUOTE: qui gli umani hanno aspettato di andarsene. La cupola e' rotta, i gusci sono aperti e non c'e' nessuno
-			const float R = Q - 1.5f;
-			S.Turned(0, 0, R, 0.f, R * 0.95f + 1.f, [&](const V3& L, float D, float A) -> uint8
-			{
-				const float Rr = FMath::Sqrt(D * D + FMath::Square(L.Z / 0.95f)); if (Rr > R || Rr < R - 1.3f) { return 0; }
-				if (L.Z < 9.f && FMath::Abs(A) < 0.26f) { return 0; }
-				const bool bRib = FMath::Abs(FMath::Cos(A * 6.f)) > 0.965f || Fm(L.Z, 8.f) < 1.f; if (bRib) { return L.Z < 2.f ? TileWhite : Steel; }
-				return FMath::Sin(A * 2.f + 1.f) * FMath::Sin(L.Z * 0.17f) > 0.35f || Rough(S, L, 9u) < 0.12f ? (uint8)0 : (uint8)FusedGlass;
-			});
-			for (int32 r = 0; r < 2; ++r) for (int32 k = 0; k < 8 + r * 5; ++k)
-			{
-				const float N = 8.f + r * 5.f, A = (k + 0.5f) / N * 2.f * PI, D = R * (r ? 0.74f : 0.43f); if (FMath::Abs(FMath::Atan2(FMath::Sin(A), FMath::Cos(A))) < 0.3f) { continue; }
-				const V3 U(FMath::Cos(A), FMath::Sin(A), 0.f), B = U * D; const uint32 Hh = Hash(k, r, S.Seed ^ 0xC0Du); const bool bOn = Hash01(Hh) < 0.35f;
-				S.CapFn(B + V3(0, 0, 1.f), B + U * 1.6f + V3(0, 0, 9.f), 1.9f, 1.7f, [&](const V3& L, float) -> uint8 { const float F = (L - B) | U; return F < 0.5f ? (uint8)(L.Z > 1.6f && L.Z < 9.f ? FSculptor::Dig : TileWhite) : (uint8)(FMath::Abs(((L - B) | V3(-U.Y, U.X, 0.f))) < 0.6f && bOn ? NeonCyan : TileWhite); });
-				S.Cap(B + V3(0, 0, 0.f), B * 0.2f + V3(0, 0, 0.6f), 0.5f, 0.5f, Cable);
-			}
-			S.CapFn(V3(0, 0, 0.f), V3(0, 0, R * 0.95f), 2.6f, 1.4f, [&](const V3& L, float) -> uint8 { return Fm(L.Z, 5.f) < 1.f ? (uint8)NeonCyan : (uint8)TileWhite; });
-			S.Eyeball(V3(0, 0, R * 0.95f + 3.f), 4.f, V3(0.7f, 0, 0.7f), NeonCyan);
 		}
 
 		// ================================================================== 2. I SERVER
@@ -393,108 +284,17 @@ namespace EyeTerra
 			for (int32 k = 0; k < 4; ++k) { const V3 A = V3(10.f, -15.f + k * 4.f, 18.f + k * 3.f) * K, B = V3(6.f, 14.f - k * 3.f, 26.f + k * 4.f) * K; S.Curve(A, (A + B) * 0.5f - V3(0, 0, 3.f), B, 0.45f, 0.45f, 16, [&](int32 i, float) { return i % 4 == 0 ? (k & 1 ? Cloth : Lamp) : Cable; }); }
 		}
 
-		// ================================================================== 5. GLI UMANI, 2026
-		void Suburb(FSculptor& S, float Q)
-		{
-			// LE VILLETTE: quattro uguali, la staccionata, il prato secco, l'altalena, la cassetta della posta
-			const uint8 Wall[4] = { Wallpaper, Cloth, TileWhite, Brick }; const float O = Q * 0.52f, Hx = Q * 0.36f, Hy = Q * 0.32f;
-			for (int32 k = 0; k < 4; ++k)
-			{
-				const float X = k & 1 ? O : -O, Y = k & 2 ? O : -O, Fw = X > 0.f ? 1.f : -1.f; const uint8 Wl = Wall[(k + (S.Seed & 3)) & 3]; const uint32 Hh = Hash(k, 9, S.Seed); const bool bBurnt = Hash01(Hh) < 0.3f, bLit = !bBurnt && Hash01(Hh * 5u) < 0.45f;
-				S.BoxFn(V3(X - Hx, Y - Hy, 0.f), V3(X + Hx, Y + Hy, 13.f), [&](const V3& L) -> uint8
-				{
-					const float Ex = Hx - FMath::Abs(L.X - X), Ey = Hy - FMath::Abs(L.Y - Y), U = L.Y - Y; const bool bFront = (L.X - X) * Fw > Hx - 1.f, bW = Ex < 1.f || Ey < 1.f;
-					if (bBurnt && L.Z > 7.f + 3.f * FMath::Sin(L.X * 0.7f + L.Y * 0.5f)) { return 0; }
-					if (L.Z < 1.f) { return Plank; } if (L.Z > 6.f && L.Z < 7.f) { return Ex < 4.f && Ey < 4.f ? (uint8)0 : (uint8)Plank; }
-					if (!bW) { return L.Z < 2.6f && FMath::Abs(U) < 2.2f && FMath::Abs((L.X - X) * Fw + 2.f) < 1.f ? (uint8)Sofa : (L.Z < 1.6f && FMath::Abs(U) < 3.f ? (uint8)Carpet : (uint8)0); }
-					const float Zr = L.Z > 7.f ? L.Z - 6.f : L.Z; if (bFront && FMath::Abs(U) < 1.3f && L.Z < 5.5f) { return 0; }
-					const float Al = Ex < 1.f ? U : L.X - X; if (Zr > 2.f && Zr < 5.f && FMath::Abs(FMath::Abs(Al) - Hy * 0.6f) < 1.5f) { return bLit ? (uint8)WindowLit : (Rough(S, L, 12u) < 0.5f ? (uint8)GlassDark : (uint8)0); }
-					return bBurnt && Rough(S, L, 13u) < 0.5f ? (uint8)Scorched : (Ex < 1.f && Ey < 1.f ? (uint8)TileWhite : Wl);
-				});
-				if (!bBurnt)
-				{
-					S.Vol(V3(X - Hx - 1.f, Y - Hy - 1.f, 13.f), V3(X + Hx + 1.f, Y + Hy + 1.f, 22.f), [&](const V3& L) -> uint8 { const float U = FMath::Abs(L.Y - Y); if (U > Hy + 1.f || FMath::Abs(L.X - X) > Hx + 1.f) { return 0; } const float T = 13.f + (Hy + 1.f - U) * 0.95f; return L.Z < T ? (L.Z > T - 1.5f ? (uint8)(k & 1 ? FactoryBrick : ConcreteDark) : (FMath::Abs(L.X - X) > Hx - 1.f && FMath::Abs(L.X - X) < Hx ? Wl : (uint8)0)) : (uint8)0; });
-					S.Box(V3(X - 1.f, Y + 1.5f, 14.f), V3(X + 1.f, Y + 3.5f, 23.f), Brick);
-				}
-				S.Box(V3(X + Fw * (Hx + 3.f) - 0.5f, Y + 3.f, 0.f), V3(X + Fw * (Hx + 3.f) + 0.5f, Y + 4.f, 3.f), Plank); S.Box(V3(X + Fw * (Hx + 3.f) - 0.6f, Y + 2.6f, 3.f), V3(X + Fw * (Hx + 3.f) + 0.6f, Y + 4.4f, 4.f), GoodsRed);
-			}
-			S.Vol(V3(-Q, -Q, 0.f), V3(Q, Q, 3.f), [&](const V3& L) -> uint8 { const float M = FMath::Max(FMath::Abs(L.X), FMath::Abs(L.Y)); return M < Q - 1.f && M > Q - 2.f && FMath::Min(FMath::Abs(L.X), FMath::Abs(L.Y)) > 3.f && L.Z > 0.f && L.Z < 3.f && (Fm(L.X + L.Y + 80.f, 2.f) < 1.f || (L.Z > 1.f && L.Z < 2.f)) ? TileWhite : (uint8)0; });
-			for (const float s : { -1.f, 1.f }) { S.Cap(V3(s * 2.5f, -3.f, 0.f), V3(0, -3.f, 7.f), 0.5f, 0.5f, GoodsBlue); S.Cap(V3(s * 2.5f, 3.f, 0.f), V3(0, 3.f, 7.f), 0.5f, 0.5f, GoodsBlue); S.Cap(V3(0, s * 1.2f, 7.f), V3(0, s * 1.2f, 2.f), 0.4f, 0.4f, Cable); S.Box(V3(-0.8f, s * 1.2f - 0.7f, 1.6f), V3(0.8f, s * 1.2f + 0.7f, 2.3f), GoodsRed); }
-			S.Cap(V3(0, -3.f, 7.f), V3(0, 3.f, 7.f), 0.5f, 0.5f, GoodsBlue);
-			S.Cap(V3(0, Q - 4.f, 0.f), V3(0, Q - 4.f, 15.f), 0.6f, 0.5f, Steel); S.Cap(V3(0, Q - 4.f, 15.f), V3(4.f, Q - 4.f, 16.f), 0.5f, 0.5f, Steel); S.Ell(V3(4.4f, Q - 4.f, 15.4f), V3(1.1f, 0.9f, 0.7f), Lamp);
-		}
-
-		void Cinema(FSculptor& S, float Q)
-		{
-			// IL CINEMA: l'insegna verticale, la pensilina di lampadine, la sala con lo schermo ancora acceso
-			const float Hx = Q - 3.f, Hy = FMath::Min(Q - 3.f, 17.f);
-			S.BoxFn(V3(-Hx, -Hy, 0.f), V3(Hx - 5.f, Hy, 27.f), [&](const V3& L) -> uint8
-			{
-				const float Xf = Hx - 5.f - L.X, Ay = Hy - FMath::Abs(L.Y), Xb = L.X + Hx; if (L.Z > 26.f) { return Ay > 5.f && Xb > 6.f && Xb < 16.f && FMath::Abs(L.Y) < 6.f ? (uint8)0 : (uint8)ConcreteDark; }
-				if (Xf < 1.5f) { if (L.Z < 8.f && FMath::Abs(L.Y) < 7.f) { return Fm(L.Y + 40.f, 7.f) < 1.f ? (uint8)Gold : (uint8)0; } if (L.Z > 8.f && L.Z < 24.f && Fm(L.Y + 60.f, 8.f) < 5.f && FMath::Abs(L.Y) < Hy - 2.f) { return Fm(L.Y + 60.f, 8.f) < 1.f || Fm(L.Y + 60.f, 8.f) > 4.f ? (uint8)Gold : (uint8)(L.Z > 14.f && L.Z < 20.f ? ScreenPink : GoodsRed); } return Brick; }
-				if (Ay < 1.f || Xb < 1.f) { return L.Z < 9.f ? GoodsRed : Brick; }
-				if (Xb < 2.2f) { return L.Z > 6.f && L.Z < 21.f && Ay > 3.f ? (Rough(S, L, 14u) < 0.08f ? (uint8)Pupil : (Len2(L.Y, L.Z - 13.5f) < 5.f ? (Len2(L.Y, L.Z - 13.5f) < 2.f ? (uint8)Pupil : (uint8)TileWhite) : (uint8)ScreenBlue)) : (uint8)Cloth; }
-				const float Fl = FMath::Max(0.f, (Xb - 9.f) * 0.32f); if (L.Z < 1.f + Fl && Xf > 6.f) { return Carpet; }
-				if (Xb > 9.f && Xf > 7.f && Fm(Xb, 4.f) < 1.6f && FMath::Abs(L.Y) > 1.6f && Ay > 3.f && L.Z < 3.4f + Fl) { return Rough(S, L, 15u) < 0.12f ? (uint8)0 : (uint8)Sofa; }
-				return 0;
-			});
-			S.BoxFn(V3(Hx - 5.f, -9.f, 9.f), V3(Hx + 1.f, 9.f, 13.f), [&](const V3& L) -> uint8 { const float M = FMath::Min(Hx + 1.f - L.X, 9.f - FMath::Abs(L.Y)); return L.Z < 10.f ? (((int32)FMath::Floor(L.X) + (int32)FMath::Floor(L.Y)) & 1 ? (uint8)Lamp : (uint8)TileWhite) : (M < 1.f ? (L.Z > 12.f ? (uint8)NeonPink : (Hash01(Hash((int32)FMath::Floor(L.Y) + 30, 1, S.Seed)) < 0.6f ? (uint8)Pupil : (uint8)TileWhite)) : (uint8)Steel); });
-			S.BoxFn(V3(Hx - 6.f, Hy - 4.f, 14.f), V3(Hx - 1.f, Hy - 1.f, 52.f), [&](const V3& L) -> uint8 { const float U = L.X - Hx + 3.5f; if (L.Z > 51.f || L.Z < 15.f || FMath::Abs(U) > 1.6f) { return Fm(L.Z, 2.f) < 1.f ? Lamp : NeonPink; } const float K = Fm(L.Z - 15.f, 6.f); return K < 4.f && Hash01(Hash((int32)FMath::Floor(U * 1.f) + 5, (int32)FMath::Floor(L.Z), S.Seed)) < 0.66f ? NeonCyan : GlassDark; });
-		}
-
-		void Funfair(FSculptor& S, float Q)
-		{
-			// LA RUOTA DEL LUNA PARK: ferma da trecentomila anni; una cabina ha ancora la luce
-			const V3 C(0, 0, 36.f); const float R = FMath::Min(Q - 1.f, 22.f) + 8.f; const V3 U(0, 1, 0), V(0, 0, 1); const float Rr = FMath::Min(R, Q + 6.f);
-			for (const float s : { -1.f, 1.f })
-			{
-				S.RingFn(C + V3(s * 3.f, 0, 0), Rr, 0.9f, U, V, [&](float T, const V3&) -> uint8 { return T > 0.13f && T < 0.18f ? (uint8)0 : (Fm(T * 48.f, 3.f) < 1.f ? (Fm(T * 48.f, 6.f) < 1.f ? (uint8)NeonPink : (uint8)Lamp) : (uint8)Steel); });
-				S.Ring(C + V3(s * 3.f, 0, 0), Rr * 0.55f, 0.8f, U, V, RustMetal);
-				for (int32 k = 0; k < 12; ++k) { const float A = k * 0.5236f + 0.2f; const V3 D = U * FMath::Cos(A) + V * FMath::Sin(A); S.Cap(C + V3(s * 3.f, 0, 0) + D * 2.f, C + V3(s * 3.f, 0, 0) + D * Rr, 0.5f, 0.5f, k % 3 ? Steel : RustMetal); }
-				for (const float t : { -1.f, 1.f }) { S.CapFn(V3(s * 7.f, t * 13.f, -3.f), C + V3(s * 4.5f, 0, 0), 1.5f, 1.2f, [&](const V3& L, float) -> uint8 { return Fm(L.Z, 6.f) < 3.f ? GoodsRed : TileWhite; }); }
-			}
-			S.Cap(C - V3(6.f, 0, 0), C + V3(6.f, 0, 0), 2.f, 2.f, Hazard); S.EllFn(C + V3(6.f, 0, 0), V3(1.2f, 3.6f, 3.6f), [&](const V3& L, float) -> uint8 { return Len2(L.Y, L.Z - C.Z) < 1.6f ? NeonPink : GoodsYellow; });
-			const uint8 Cols[4] = { GoodsRed, GoodsBlue, GoodsYellow, NeonPink };
-			for (int32 k = 0; k < 12; ++k)
-			{
-				const float A = k * 0.5236f + 0.2f; const V3 P = C + (U * FMath::Cos(A) + V * FMath::Sin(A)) * Rr; if (k == 5) { continue; } const V3 B = P - V3(0, 0, 4.f); if (B.Z < 3.f) { continue; }
-				S.Cap(P - V3(3.f, 0, 0), P + V3(3.f, 0, 0), 0.5f, 0.5f, Steel);
-				S.BoxFn(B - V3(2.4f, 2.4f, 2.8f), B + V3(2.4f, 2.4f, 4.f), [&](const V3& L) -> uint8 { const V3 D = L - B; const float M = FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)); if (D.Z > 3.f || D.Z < -2.f) { return Cols[k & 3]; } return D.Z < 0.f ? (M > 1.4f ? Cols[k & 3] : (uint8)0) : (FMath::Abs(D.X) > 1.4f && FMath::Abs(D.Y) > 1.4f ? (uint8)Steel : (k == 3 && M < 1.f && D.Z > 1.5f ? (uint8)Lamp : (uint8)0)); });
-			}
-			// la giostra: il tendone a spicchi e i cavalli
-			S.Turned(-Q * 0.5f, Q * 0.52f, 8.f, 0.f, 16.f, [&](const V3& L, float D, float A) -> uint8 { if (L.Z < 1.f) { return D < 7.5f ? Plank : (uint8)0; } if (L.Z > 8.f) { const float T = 15.5f - D * 0.95f; return FMath::Abs(L.Z - T) < 0.8f && D < 8.f ? (FMath::Cos(A * 6.f) > 0.f ? GoodsRed : TileWhite) : (uint8)0; } if (D < 1.3f) { return Gold; } return FMath::Abs(D - 5.f) < 1.f && FMath::Cos(A * 6.f) > 0.72f ? (L.Z > 3.f && L.Z < 5.f ? TileWhite : (FMath::Cos(A * 6.f) > 0.97f ? Gold : (uint8)0)) : (uint8)0; });
-			S.BoxFn(V3(Q * 0.45f, -Q + 2.f, 0.f), V3(Q - 3.f, -Q * 0.45f, 8.f), [&](const V3& L) -> uint8 { const float M = FMath::Min(FMath::Min(L.X - Q * 0.45f, Q - 3.f - L.X), FMath::Min(L.Y + Q - 2.f, -Q * 0.45f - L.Y)); return L.Z > 7.f ? (Fm(L.X + L.Y + 60.f, 3.f) < 1.5f ? GoodsYellow : TileWhite) : (M < 1.f && (L.Z < 3.f || M < 0.f) ? GoodsBlue : (uint8)0); });
-		}
-
-		void PetrolStop(FSculptor& S, float Q)
-		{
-			// IL DISTRIBUTORE: la tettoia, le pompe, il negozio, l'insegna alta, l'auto lasciata col pieno a meta'
-			S.BoxFn(V3(-2.f, -Q + 3.f, 12.f), V3(Q - 2.f, 5.f, 15.f), [&](const V3& L) -> uint8 { const float M = FMath::Min(FMath::Min(L.X + 2.f, Q - 2.f - L.X), FMath::Min(L.Y + Q - 3.f, 5.f - L.Y)); return M < 1.f ? (L.Z > 13.f && L.Z < 14.f ? NeonRed : GoodsYellow) : (L.Z < 13.f ? (Fm(L.X + 40.f, 6.f) < 2.f && Fm(L.Y + 40.f, 6.f) < 2.f ? Lamp : TileWhite) : TileWhite); });
-			for (int32 i = 0; i < 2; ++i) for (int32 j = 0; j < 2; ++j) { const float X = 3.f + i * (Q - 10.f), Y = -Q + 7.f + j * (Q - 6.f); S.Box(V3(X - 1.f, Y - 1.f, 0.f), V3(X + 1.f, Y + 1.f, 12.f), Steel); }
-			for (int32 j = 0; j < 3; ++j) { const float X = Q * 0.42f, Y = -Q + 8.f + j * 5.f; S.BoxFn(V3(X - 1.f, Y - 1.4f, 0.f), V3(X + 1.f, Y + 1.4f, 5.f), [&](const V3& L) -> uint8 { return L.Z < 1.f ? Hazard : (L.Z > 3.f && L.Z < 4.f ? (j == 1 ? ScreenBlue : GlassDark) : GoodsRed); }); S.Curve(V3(X, Y + 1.5f, 3.f), V3(X, Y + 2.6f, 0.6f), V3(X, Y + 1.5f, 1.4f), 0.4f, 0.4f, 8, [](int32, float) { return Cable; }); }
-			S.BoxFn(V3(-Q + 2.f, -Q + 4.f, 0.f), V3(-4.f, 8.f, 10.f), [&](const V3& L) -> uint8
-			{
-				const float Xf = -4.f - L.X, M = FMath::Min(FMath::Min(L.X + Q - 2.f, Xf), FMath::Min(L.Y + Q - 4.f, 8.f - L.Y)); if (L.Z > 9.f || L.Z < 1.f) { return L.Z < 1.f ? Tile : Concrete; }
-				if (M < 1.f) { if (Xf < 1.f) { return FMath::Abs(L.Y + 4.f) < 2.f && L.Z < 6.f ? (uint8)0 : (L.Z > 7.f ? (uint8)GoodsRed : (Rough(S, L, 16u) < 0.4f ? (uint8)0 : (uint8)FusedGlass)); } return Brick; }
-				const float K = Fm(L.Y + 40.f, 5.f); return K < 1.4f && Xf > 3.f && M > 2.f && L.Z < 5.5f ? (Fm(L.Z, 2.f) < 1.f ? (uint8)Steel : (Rough(S, L, 17u) < 0.6f ? (uint8)(Rough(S, L, 18u) < 0.4f ? GoodsRed : (Rough(S, L, 18u) < 0.7f ? GoodsYellow : GoodsBlue)) : (uint8)0)) : (uint8)0;
-			});
-			S.Box(V3(Q - 6.f, Q - 6.f, 0.f), V3(Q - 4.f, Q - 4.f, 34.f), Steel); S.EllFn(V3(Q - 5.f, Q - 5.f, 38.f), V3(6.f, 1.8f, 6.f), [&](const V3& L, float K) -> uint8 { return K > 0.82f ? NeonRed : (Len2(L.X - Q + 5.f, L.Z - 38.f) < 2.4f ? GoodsRed : GoodsYellow); });
-			const V3 A(Q * 0.42f + 5.f, -Q + 13.f, 0.f);
-			S.BoxFn(A + V3(-2.4f, -5.f, 0.f), A + V3(2.4f, 5.f, 5.f), [&](const V3& L) -> uint8 { const V3 D = L - A; if (D.Z < 1.f) { return FMath::Abs(FMath::Abs(D.Y) - 3.2f) < 1.f && FMath::Abs(D.X) > 1.4f ? Pupil : (uint8)0; } if (D.Z < 3.f) { return FMath::Abs(D.Y) > 4.f && FMath::Abs(D.X) > 1.f ? TileWhite : GoodsBlue; } return FMath::Abs(D.Y - 0.5f) < 2.8f ? (D.Z > 4.f ? GoodsBlue : GlassDark) : (uint8)0; });
-			S.BoxFn(V3(-Q + 3.f, 12.f, 0.f), V3(2.f, Q - 2.f, 7.f), [&](const V3& L) -> uint8 { const float U = Fm(L.X + Q - 3.f, 7.f); return L.Z < 1.f ? (U < 0.8f ? TileWhite : Asphalt) : (uint8)0; });
-			S.CapFn(V3(-Q + 6.f, Q - 8.f, 3.f), V3(-6.f, Q - 8.f, 3.f), 2.8f, 2.8f, [&](const V3& L, float) -> uint8 { return Fm(L.X + 60.f, 7.f) < 1.f ? RustMetal : TileWhite; });
-		}
 	}
 
 	void StampStory(FSculptor& S, float Q, int32 Theme, int32 K)
 	{
 		using FMake = void (*)(FSculptor&, float);
-		static const FMake All[5][4] = { { EdwardStatue, EdwardClinic, EdwardTower, EmptyCradles }, { Archive, Cooling, Listening, DeadCore }, { FallenShip, GodHand, GodFace, Anchor }, { Containers, HeadTotem, Bazaar, ColossusHouse }, { Suburb, Cinema, Funfair, PetrolStop } };
-		static const uint8 Fl[5][3] = { { TileWhite, Tile, Steel }, { ConcreteDark, Steel, Hazard }, { MarbleOld, Dirt, Gold }, { Dirt, Rubble, RustMetal }, { Moss, AshGrass, Concrete } };
-		Theme = FMath::Clamp(Theme, 0, 4); K = FMath::Clamp(K, 0, 3);
-		const bool bPaved = Theme == 4 && K > 0;
-		Floor0(S, Q, bPaved ? (uint8)Asphalt : Fl[Theme][0], bPaved ? (uint8)Asphalt : Fl[Theme][1], Fl[Theme][2], Theme == 4 ? 2.f : 4.f);
-		All[Theme][K](S, Q);
+		Theme = FMath::Clamp(Theme, 0, 3); K = FMath::Clamp(K, 0, 3);
+		if (Theme == 0) { StampOld(S, Q, K); return; }   // le rovine antiche (EyeTerraGenRuins.cpp)
+		static const FMake All[3][4] = { { Archive, Cooling, Listening, DeadCore }, { FallenShip, GodHand, GodFace, Anchor }, { Containers, HeadTotem, Bazaar, ColossusHouse } };
+		static const uint8 Fl[3][3] = { { ConcreteDark, Steel, Hazard }, { MarbleOld, Dirt, Gold }, { Dirt, Rubble, RustMetal } };
+		Floor0(S, Q, Fl[Theme - 1][0], Fl[Theme - 1][1], Fl[Theme - 1][2], 4.f);
+		All[Theme - 1][K](S, Q);
 	}
 
 	uint8 StoryTheme(int32 LX, int32 LY, int32 N, uint32 S)
@@ -505,36 +305,27 @@ namespace EyeTerra
 		if (Hash01(H) > 0.52f) { return 0; }
 		const float X = Mod(LX, N) - N * 0.5f + 0.5f, Y = Mod(LY, N) - N * 0.5f + 0.5f;
 		if (FMath::Sqrt(X * X + Y * Y) > N * 0.42f) { return 0; }
-		return (uint8)(1 + Mod(Cx + 2 * Cy + (int32)((S >> 5) & 7u), 5));
+		return (uint8)(1 + Mod(Cx + 2 * Cy + (int32)((S >> 5) & 7u), 5) % 4);   // 1 le rovine antiche (due volte su cinque), 2 i server, 3 la flotta di Dio, 4 i sintetici
 	}
 
 	int32 SceneHeight(uint8 Scene, uint8 Style)
 	{
 		static const uint8 Home[3][4] = { { 70, 60, 64, 52 }, { 80, 48, 58, 74 }, { 63, 46, 60, 72 } };
-		static const uint8 Story[5][4] = { { 84, 66, 96, 28 }, { 66, 62, 46, 50 }, { 84, 66, 58, 86 }, { 46, 52, 54, 62 }, { 22, 50, 62, 42 } };
-		if (Scene >= 11) { return Story[FMath::Clamp(Scene / 10 - 1, 0, 4)][FMath::Clamp(Scene % 10 - 1, 0, 3)]; }
+		static const uint8 Story[4][4] = { { 92, 86, 52, 24 }, { 66, 62, 46, 50 }, { 84, 66, 58, 86 }, { 46, 52, 54, 62 } };
+		if (Scene >= 11) { return Story[FMath::Clamp(Scene / 10 - 1, 0, 3)][FMath::Clamp(Scene % 10 - 1, 0, 3)]; }
 		return Scene >= 5 ? Home[FMath::Min<int32>(Style, 2)][FMath::Clamp(Scene - 5, 0, 3)] : 78;
 	}
 
 	// ------------------------------------------------------------------ I RELITTI NEL PAESE VUOTO
 	void StampRelic(FStamp& St, float X, float Y, float Z, int32 Kind, uint32 InSeed)
 	{
-		constexpr float Reach = 46.f;
+		const float Reach = Kind >= 10 ? 128.f : 46.f;
 		if (X + Reach < St.X0 || X - Reach > St.X0 + ChunkSize || Y + Reach < St.Y0 || Y - Reach > St.Y0 + ChunkSize) { return; }
 		FRng Rn(InSeed);
 		FSculptor S{ St, FVector3f(X, Y, Z), Rn.I(0, 3), InSeed };
+		if (Kind >= 10) { StampMega(S, Kind); return; }
 		auto Iron = [&](const V3& L, float) -> uint8 { const float N = FMath::Sin(L.X * 0.4f + 2.f) * FMath::Sin(L.Z * 0.35f) * FMath::Sin(L.Y * 0.45f + 1.f); return N > 0.38f ? (uint8)Moss : (N < -0.35f ? (uint8)RustMetal : (uint8)(Fm(L.X + L.Y + 200.f, 9.f) < 1.f ? Steel : Hull)); };
-		if (Kind == 0)
-		{
-			// LA PORTA: l'anello da cui sono passati gli umani. E' spenta: solo un arco trema ancora
-			const V3 C(0, 0, 30.f);
-			S.RingFn(C, 32.f, 3.4f, V3(0, 1, 0), V3(0, 0, 1), [&](float T, const V3& L) -> uint8 { if (T > 0.63f && T < 0.71f) { return 0; } const float R = Len2(L.Y, L.Z - 30.f); return R < 30.f ? (T < 0.3f && Fm(T * 90.f, 3.f) < 2.f ? (uint8)NeonCyan : (uint8)Electronics) : (Fm(T * 36.f, 3.f) < 1.f ? (uint8)TileWhite : (uint8)Steel); });
-			for (int32 k = 0; k < 9; ++k) { const float A = k * 0.698f + 0.2f; const V3 D(0, FMath::Cos(A), FMath::Sin(A)); if (C.Z + D.Z * 33.f < 2.f) { continue; } S.BoxFn(C + D * 34.f - V3(4.4f, 3.f, 3.f), C + D * 34.f + V3(4.4f, 3.f, 3.f), [&](const V3& L) -> uint8 { return FMath::Abs(L.X) > 3.4f ? NeonCyan : TileWhite; }); }
-			for (int32 i = 0; i < 9; ++i) { S.Box(V3(-20.f + i * 1.8f, -11.f, -8.f), V3(20.f - i * 1.8f, 11.f, -3.f + i * 0.7f), i % 3 ? Concrete : TileWhite); }
-			for (const float s : { -1.f, 1.f }) for (int32 k = 0; k < 5; ++k) { const float Px = 8.f + k * 7.f; S.Box(V3(Px - 1.f, s * 13.f - 1.f, -8.f), V3(Px + 1.f, s * 13.f + 1.f, 9.f), TileWhite); S.Ell(V3(Px, s * 13.f, 10.f), V3(1.3f), k == 2 ? NeonCyan : GlassDark); }
-			FRng R2(InSeed * 7u + 1u); for (int32 k = 0; k < 22; ++k) { const float Px = R2.R(9.f, 38.f), Py = R2.R(-10.f, 10.f); S.Box(V3(Px - 1.f, Py - 1.5f, -2.f), V3(Px + 1.f, Py + 1.5f, 1.6f), k % 3 == 0 ? GoodsRed : (k % 3 == 1 ? Cloth : Crate)); }   // le valigie lasciate qui
-		}
-		else if (Kind == 1)
+		if (Kind == 1)
 		{
 			// IL COLOSSO DELLA GUERRA DI PRIMA: caduto sulla schiena, il braccio ancora alzato, l'erba gli e' cresciuta addosso
 			S.Vol(V3(-18.f, -14.f, -6.f), V3(12.f, 14.f, 15.f), [&](const V3& L) -> uint8 { const float M = FMath::Max3(FMath::Abs(L.X + 3.f) / 15.f, FMath::Abs(L.Y) / (13.f - 0.18f * (L.X + 18.f)), (L.Z + 2.f) / 15.f); if (M > 1.f) { return 0; } if (M < 0.84f) { return Fm(L.X + 40.f, 7.f) < 1.f ? (uint8)Steel : (uint8)0; } if (L.Z > 8.f && FMath::Abs(L.Y) < 5.f && FMath::Abs(L.X + 6.f) < 5.f) { return Len2(L.Y, L.X + 6.f) < 4.6f ? (uint8)0 : (uint8)Hazard; } return L.Z > 11.f && Rough(S, L, 20u) < 0.5f ? (uint8)Moss : Iron(L, 0.f); });

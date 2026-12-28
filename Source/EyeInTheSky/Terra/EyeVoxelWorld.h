@@ -317,7 +317,9 @@ private:
 	// Lontano
 	UPROPERTY() TObjectPtr<UEyeMesh> FarNear;
 	UPROPERTY() TObjectPtr<UEyeMesh> FarFar;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Water;
+	UPROPERTY() TObjectPtr<UEyeMesh> Water;   // (Claude di Manu) il mare (M_Acqua): fitto vicino a te, largo lontano
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaterMat;
+	int32 WaterPlanet = -1;
 	// (Claude di Manu) volando si vedono i palazzi veri anche oltre i blocchi (Space/EyeGroundMap)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> CityBox;
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> CityRound;

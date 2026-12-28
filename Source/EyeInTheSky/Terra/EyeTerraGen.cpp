@@ -181,7 +181,7 @@ namespace EyeTerra
 		case EBiome::GlassDesert: return TEXT("IL DESERTO DI VETRO");
 		case EBiome::Winter: return TEXT("L'INVERNO ATOMICO");
 		case EBiome::Sea: return TEXT("IL MARE");
-		case EBiome::Industrial: return TEXT("LE FABBRICHE DELLA EDWARD INDUSTRIES");
+		case EBiome::Industrial: return TEXT("LE ROVINE ANTICHE");
 		default: return TEXT("");
 		}
 	}
@@ -1140,16 +1140,18 @@ namespace EyeTerra
 			default: B.Wall = (M < 0.45f) ? BoneRib : (M < 0.8f ? Chitin : Bone); break;   // (Claude di Simo) i blocchi nuovi
 			}
 		}
-		// le fabbriche della Edward Industries: capannoni, ciminiere, serbatoi
+		// (Claude di Manu) LE ROVINE ANTICHE: torri di raffreddamento, cittadelle, viadotti e cupole di una civilta' scomparsa
 		if (City.Kind == 1)
 		{
-			const float K = Hash01(H * 31u);
-			B.Kind = (K < 0.55f) ? 2 : (K < 0.8f ? 3 : 4);
-			B.Min = FIntPoint(BaseX + StreetWidth + 2, BaseY + StreetWidth + 2);
-			B.Max = FIntPoint(BaseX + LotPitch - 3, BaseY + LotPitch - 3);
-			B.Height = (B.Kind == 3) ? 46 + (int32)(Hash01(H * 37u) * 30.f) : 15 + (int32)(Hash01(H * 37u) * 9.f);
-			B.Ruin = FMath::Min(B.Ruin, 0.55f);
-			B.Wall = (M < 0.6f) ? Cladding : FactoryBrick;
+			B.Scene = (uint8)(11 + (Hash(LotX, LotY, 5u) >> 4) % 4u);
+			const bool bRuin = Hash01(H * 31u) < 0.66f;
+			B.Wall = (M < 0.6f) ? Concrete : ConcreteDark;
+			B.Ruin = FMath::Max(B.Ruin, 0.45f);
+			if (!bRuin) { B.Scene = 0; return B; }
+			B.Min = FIntPoint(BaseX + StreetWidth, BaseY + StreetWidth);
+			B.Max = FIntPoint(BaseX + LotPitch - 1, BaseY + LotPitch - 1);
+			B.Height = FMath::Min(SceneHeight(B.Scene, B.Style), WorldHeight - City.Ground - 6);
+			B.Ruin = 0.f;
 			return B;
 		}
 		// (Claude di Manu) I GRANDI SCENARI: nelle capitali e nei distretti certi lotti sono un monumento (non dove servono i palazzi)
@@ -1159,13 +1161,13 @@ namespace EyeTerra
 			if (!B.Scene)
 			{
 				// (Claude di Manu) nelle citta' madri si abita nelle case della propria razza (quasi due lotti su tre); in un distretto su tre
-				// resta in piedi una citta' della trama: Edward, i server, la flotta di Dio, i sintetici, gli umani
+				// resta in piedi una citta' della trama: le rovine antiche, i server, la flotta di Dio, i sintetici
 				if (City.Capital < 3) { if (Hash01(H * 43u) < 0.62f) { B.Scene = (uint8)(5 + (Hash(LotX, LotY, 5u) >> 4) % 4u); } }
 				else
 				{
 					const uint32 Ch = Hash(City.Center.X, City.Center.Y, City.Seed ^ 0x57A1u);
 					const bool bStory = Hash01(Ch) < 0.36f && D < City.Radius * 0.72f;
-					if (bStory ? Hash01(H * 43u) < 0.6f : Hash01(H * 43u) < 0.24f) { B.Scene = (uint8)((bStory ? 11 + 10 * ((Ch >> 9) % 5u) : 5u) + (Hash(LotX, LotY, 5u) >> 4) % 4u); }
+					if (bStory ? Hash01(H * 43u) < 0.6f : Hash01(H * 43u) < 0.24f) { B.Scene = (uint8)((bStory ? 11 + 10 * ((Ch >> 9) % 5u % 4u) : 5u) + (Hash(LotX, LotY, 5u) >> 4) % 4u); }
 				}
 			}
 			if (B.Scene)
@@ -1491,7 +1493,8 @@ namespace EyeTerra
 	static void Kelp(FStamp& St, const FVector& Base, FRng& Rn)
 	{
 		// alghe che salgono fino a pelo d'acqua, ondeggiando
-		const int32 Top = FMath::Min((int32)Base.Z + Rn.I(4, 16), WaterLevel - 1);
+		// (Claude di Manu) restano sotto: a pelo d'acqua le cime sembravano piastrelle verdi che galleggiano
+		const int32 Top = FMath::Min((int32)Base.Z + Rn.I(3, 12), WaterLevel - 4);
 		FVector P = Base;
 		for (int32 z = (int32)Base.Z; z < Top; ++z)
 		{
@@ -1784,14 +1787,6 @@ namespace EyeTerra
 
 					if (bStreet) { continue; }
 
-					// --- Il palazzo del lotto ---
-					const FBuilding& B = LotOf(LX, LY);
-					if (!B.bValid || X < B.Min.X || X > B.Max.X || Y < B.Min.Y || Y > B.Max.Y) { continue; }
-					if (B.Kind >= 2)
-					{
-						StampFactoryColumn(Col, B, X, Y, Seed);
-						continue;
-					}
 					// (Claude di Manu) i palazzi li scrive StampSprawl (EyeTerraGenCity.cpp), uguali nei distretti e fuori
 				}
 			}
@@ -1951,6 +1946,7 @@ namespace EyeTerra
 			{
 				if (FRelic Re; RelicIn(Rx + i, Ry + j, Re)) { StampRelic(St, Re.X, Re.Y, Re.Z, Re.Kind, Re.Seed); }
 			}
+			if (FRelic Re; MegaIn(FloorDiv(X0 + ChunkSize / 2, MegaCell), FloorDiv(Y0 + ChunkSize / 2, MegaCell), Re)) { StampRelic(St, Re.X, Re.Y, Re.Z, Re.Kind, Re.Seed); }
 		}
 
 		// --- Avamposti, covi, basi celesti, metro ---
@@ -1974,7 +1970,7 @@ namespace EyeTerra
 				const int32 PX = cx * Cell + (int32)(Hash01(H * 3u) * Cell), PY = cy * Cell + (int32)(Hash01(H * 5u) * Cell);
 				// Sempre il campione "puro" (senza crateri): uguale da ogni colonna, l'albero non si spezza ai bordi
 				const FColumnSample S = Sample(PX, PY);
-				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || RelicNear(PX, PY, 40.f)) { continue; }
+				if (S.CityWeight > 0.5f || InPlace(PX, PY, 4.f) || RelicNear(PX, PY, 40.f) || MegaNear(PX, PY, 40.f)) { continue; }
 				if (S.Urban > 0.5f)
 				{
 					// (Claude di Manu) dentro la citta' infinita: il bosco cresce solo dove e' crollata, e mai dentro un palazzo in piedi
@@ -2030,7 +2026,7 @@ namespace EyeTerra
 					else if (R < 0.12f) { Boulder(St, Base, Rn, S.Height > 150 ? AshSnow : Rock); }
 					break;
 				case EBiome::Sea:
-					if (R < 0.2f) { Kelp(St, Base, Rn); }
+					if (R < 0.06f) { for (int32 k = Rn.I(2, 5); k > 0; --k) { Kelp(St, Base + FVector(Rn.R(-2.f, 2.f), Rn.R(-2.f, 2.f), 0.f), Rn); } }   // (Claude di Manu) a ciuffi
 					else if (R < 0.26f) { Boulder(St, Base, Rn, DarkRock); }
 					break;
 				case EBiome::Industrial:
@@ -2065,7 +2061,7 @@ namespace EyeTerra
 			for (int32 i = 0; i < 256; ++i) { Map[i] = (uint8)i; }
 			auto Swap = [&Map](uint8 From, uint8 To) { if (To) { Map[From] = To; Map[From | BloodFlag] = To | BloodFlag; } };
 			for (uint8 G : { (uint8)AshGrass, (uint8)RedGrass, (uint8)Moss }) { Swap(G, PFlora.Grass); }
-			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap, (uint8)Seaweed }) { Swap(L, PFlora.Leaf); }
+			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap }) { Swap(L, PFlora.Leaf); }
 			Swap(Bark, PFlora.Wood);
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}

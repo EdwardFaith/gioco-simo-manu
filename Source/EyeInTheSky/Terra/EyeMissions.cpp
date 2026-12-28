@@ -114,7 +114,7 @@ namespace EyeMissions
 			case T_Helm:   return TEXT("2/5  AL TIMONE: F IN PLANCIA (O AL TIMONE DELLA TUA NAVE)");
 			case T_Space:  return TEXT("3/5  DECOLLA E SALI FINO ALLO SPAZIO (TIENI SPAZIO)");
 			case T_Pirate: return TEXT("4/5  METTI IN AVARIA UNA NAVE PIRATA (Q ED E: LE BORDATE)");
-			case T_Planet: return TEXT("5/5  UN ALTRO PIANETA: IN PLANCIA GUARDALO E TIENI J");
+			case T_Planet: return TEXT("5/5  UN ALTRO PIANETA: IN PLANCIA GUARDALO E PREMI J");
 			default:       return FString();
 			}
 		}
@@ -228,7 +228,7 @@ namespace EyeMissions
 		case EKind::Siege:    OutLine = FString::Printf(TEXT("SPEGNI GENERATORI O ABBATTI CASERME: %d / %d"), S.Have, S.Goal); break;
 		case EKind::Crates:   OutLine = FString::Printf(TEXT("PRENDI LE CASSE DEI NEMICI: %d / %d"), S.Have, S.Goal); break;
 		case EKind::Pirate:   OutLine = TEXT("METTI IN AVARIA O CONQUISTA UNA NAVE PIRATA NELLO SPAZIO"); break;
-		case EKind::Planet:   OutLine = TEXT("ESPLORA UN ALTRO PIANETA (IN PLANCIA: GUARDALO E TIENI J)"); break;
+		case EKind::Planet:   OutLine = TEXT("ESPLORA UN ALTRO PIANETA (IN PLANCIA: GUARDALO E PREMI J)"); break;
 		default: break;
 		}
 		OutLine += FString::Printf(TEXT("   PREMIO %d DENTI"), S.Reward);

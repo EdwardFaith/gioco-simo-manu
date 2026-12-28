@@ -109,6 +109,11 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		}
 		if (LookShuttle->IsVisible() == bOut) { LookShuttle->SetVisibility(!bOut, true); RefreshWalkSolids(); }
 	}
+	// (Claude di Manu) chi guida dalla plancia non deve avere il bulbo davanti: per chi guarda da fuori c'e' sempre
+	{
+		const bool bPlancia = GetPilot() && IsCockpitView() && GetShipCam() < 2;
+		for (UStaticMeshComponent* C : LookEyes) { if (IsValid(C) && C->bHiddenInGame != bPlancia) { C->SetHiddenInGame(bPlancia); } }
+	}
 	// si rifa' tutto quando cambia la fazione, quando la nave e' finita o si e' posata altrove
 	const int32 Fac = ShipStage >= EyeItems::ShipFlyStage ? FMath::Clamp(GetShipFaction(), 0, 2) : -1;
 	const uint32 Sig = HashCombine(GetTypeHash(ShipOrigin), (uint32)(Fac + 1) * 31u + (ShipDirX > 0 ? 7u : 3u));
@@ -119,6 +124,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 	LookParts.Reset();
 	LookInfo.Reset();
 	LookSpin.Reset();
+	LookEyes.Reset();
 	LookShuttle = nullptr;
 	ShuttleSolids.Reset();
 	SeatSolids.Reset();
@@ -147,6 +153,7 @@ void AEyeTerraBase::UpdateShipLook(float Dt)
 		FLookPart& I = LookInfo.AddDefaulted_GetRef();
 		C->bForceMipStreaming = true;   // (Claude di Manu) le texture dei modelli grandi sempre intere
 		I.Comp = LookParts.Add(C);
+		if (Name.EndsWith(TEXT("Occhio"))) { LookEyes.Add(C); }
 		I.Box = SM->GetBoundingBox();
 		I.Shape = Name.EndsWith(TEXT("Anello")) ? 1 : 0;
 		// la vita: i pezzi grandi reggono di piu', le armi appese poco

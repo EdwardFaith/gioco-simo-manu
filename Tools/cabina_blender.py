@@ -17,7 +17,12 @@ PELLE = {"R": Mat((0.075, 0.022, 0.02), 0.8, 0.0, edge=(0.17, 0.07, 0.06), var=0
          "V": Mat((0.06, 0.07, 0.035), 0.8, 0.0, edge=(0.15, 0.18, 0.08), var=0.35, groove=0.5)}
 CORPO = {"R": M["ferro"], "O": M["marmo"], "V": GB.VERDE}
 BORDO = {"R": M["rosso"], "O": M["oro"], "V": M["ferro"]}
+CH = Mat((0.125, 0.165, 0.088), 0.30, 0.0, edge=(0.42, 0.50, 0.28), var=0.30, groove=0.7)     # la chitina dei Fnord
+GOMMA = Mat((0.30, 0.09, 0.07), 0.38, 0.0, edge=(0.5, 0.2, 0.15), var=0.35, groove=0.8)    # la carne della guaina
 SPIA = {"R": M["rlux"], "O": M["luce"], "V": M["vlux"]}
+
+
+CX, CY, CZ = 54, 17, 84   # il perno di cloche (destra) e manetta (sinistra): lo stesso punto sta in Terra/EyeCockpit.h (GripAt)
 
 
 def viti(p, pts, r=0.9, d=(0, 0, 1)):
@@ -73,21 +78,35 @@ def Base(f):
         tube(p, NERO, [V(14, s * 70, 12), V(30, s * 78, 20), V(60, s * 79, 16), V(88, s * 74, 26)], 3, 3, 10, 18, ridges=14)
         tube(p, B, [V(14, s * 72, 22), V(34, s * 80, 30), V(62, s * 80, 27), V(90, s * 74, 38)], 1.8, 1.8, 8, 18)
         viti(p, [(18 + k * 17, s * 75.2, z1) for k in range(4) for z1 in (12, 48)], 1.1, (0, s, 0))
-        # il soffietto dei comandi
-        for k in range(4): band_ring(p, NERO, (27 if s > 0 else 24, s * 32, 68.4 + k * 1.5), 6.6 - k * 0.8, 1.7, 1.4, seg=24)
+    # (Manu) davanti agli occhi non ci va niente: via l'occhio, l'anello e le uova che stavano sul cruscotto e coprivano la rotta
     if f == "R":
-        VB.lens_eye(p, (100, 0, 88), 7, (-1, 0, 0.2))
         for s in SY: tube(p, M["vena"], [V(96, s * 70, 70), V(80, s * 76, 60), V(50, s * 77, 56), V(12, s * 74, 50)], 1.5, 1.2, 8, 20)
-    elif f == "O":
-        band_ring(p, M["oro"], (106, 0, 97), 11, 2, 1.4, R=rot(90, 0, 0), seg=40); ball(p, M["luce"], (106, 0, 97), 3.4, seg=16, ring=10)
-    else:
-        for s in SY:
-            for k in range(4): ball(p, M["uovo"], (100, s * (56 + k * 5), 84 + (k % 2) * 4), 3.6 - k * 0.4, seg=14, ring=8)
+    # LE COLONNE DEI COMANDI: escono dai braccioli e portano cloche e manetta davanti al petto, dove il pilota le vede e le stringe
+    for s in SY:
+        loft(p, C, [V(24, s * 33, 61), V(35, s * 31.5, 62), V(46, s * 25, 69), V(CX, s * CY, CZ - 5)], [(6, 5), (5.4, 4.6), (5, 4.4), (6.5, 6.5)], ref=(0, 0, 1), seg=18, exp=2.8)
+        tube(p, B, [V(22, s * 38, 60), V(34, s * 37, 60.5), V(47, s * 29, 66), V(CX + 2, s * (CY + 6.5), CZ - 6)], 1.1, 1.1, 8, 18)
+        tube(p, NERO, [V(20, s * 28, 58), V(34, s * 26, 56), V(48, s * 20, 62), V(CX, s * CY, CZ - 7)], 1.5, 1.5, 8, 18, ridges=10)
+        cyl(p, C, (CX, s * CY, CZ - 8), (CX, s * CY, CZ - 1.6), 7.4, 6.8, 26, 0.2)
+        viti(p, [(CX + 5.4 * math.cos(a), s * CY + 5.4 * math.sin(a), CZ - 1.6) for a in (0.8, 2.36, 3.93, 5.5)], 0.7)
+        for k in range(4): band_ring(p, NERO, (CX, s * CY, CZ - 1.4 + k * 1.5), 5.6 - k * 0.8, 1.7, 1.4, seg=24)   # il soffietto
     return p
+
+
+def Presa(p, d):
+    """I Fnord non hanno mani: la zampa si infila in una guaina di carne stretta da due uncini di chitina (d = verso dove si apre)."""
+    d = unit(V(*d)); c = V(0, 0, 20); R = rot(math.degrees(math.asin(d[2])), math.degrees(math.atan2(d[1], d[0])), 0)
+    loft(p, CH, [V(0, 0, -1), V(1.5, 0, 6), V(1.2, 0, 13), c - d * 4], [(3.0, 2.8), (2.2, 2.0), (2.6, 2.4), (4.4, 4.2)], ref=(1, 0, 0), seg=18)
+    loft(p, GOMMA, [c - d * 5, c - d * 2, c + d * 3, c + d * 5], [(2.5, 2.5), (5.4, 5.2), (5.6, 5.4), (4.2, 4.0)], ref=(0, 1, 0), seg=22)
+    ball(p, NERO, c + d * 3.4, 3.4, seg=16, ring=10)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2; o = R @ V(0, math.cos(a), math.sin(a))
+        tube(p, CH, [c - d * 4 + o * 3.5, c + o * 6.8, c + d * 5 + o * 6.6, c + d * 8.6 + o * 4.4], 1.3, 0.25, 8, 14)
+    for k in range(3): band_ring(p, SPIA["V"], (1.4, 0, 6 + k * 3), 2.5, 0.5, 0.4, seg=20)
 
 
 def Cloche(f):
     p = Pezzo(); L, B = PELLE[f], BORDO[f]
+    if f == "V": Presa(p, (-0.55, 0.25, 0.8)); return p
     cyl(p, M["ferro"], (0, 0, -1), (0, 0, 14), 1.7, 1.5, 14)
     loft(p, NERO, [V(0, 0, 11), V(-0.6, 0, 15), V(-0.4, 0, 20), V(0.8, 0, 25), V(1.8, 0, 28)], [(2.2, 2), (2.7, 2.4), (2.5, 2.3), (3, 2.7), (2.2, 2.2)], ref=(1, 0, 0), seg=18, exp=2.6)
     for k in range(4): box(p, L, (2.2, 0, 14.6 + k * 2.6), (1.6, 3.2, 1.8), bev=0.4)
@@ -98,6 +117,7 @@ def Cloche(f):
 
 def Manetta(f):
     p = Pezzo(); B = BORDO[f]
+    if f == "V": Presa(p, (-0.55, -0.25, 0.8)); return p
     for s in SY: box(p, M["ferro"], (0, s * 2.2, 8), (2.6, 1.4, 19), bev=0.3)
     loft(p, NERO, [V(0, y, 19) for y in (-6.4, -5, 0, 5, 6.4)], [(2, 1.6), (3, 2.4), (2.8, 2.4), (3, 2.4), (2, 1.6)], ref=(1, 0, 0), seg=18, exp=2.6)
     for y in (-3.6, 0, 3.6): band_ring(p, B, (0, y, 19), 3, 0.8, 0.6, R=rot(0, 0, 90), seg=22)
@@ -135,7 +155,7 @@ def main():
     if len(a) > 1:
         for i, o in enumerate(O):
             k = i // 4; y = -(k - 1) * 2.1
-            o.location = [(0, y, 0), (0.27, y - 0.32, 0.7), (0.24, y + 0.32, 0.7), (0, y, 0)][i % 4]
+            o.location = [(0, y, 0), (0.5, y - 0.24, 0.72), (0.5, y + 0.24, 0.72), (0, y, 0)][i % 4]
             if i % 4 == 3: o.hide_render = True
         IB.photo(os.path.abspath(a[1]), (40, 0, 60), 560, yaw=205.0, pitch=28, size=(1500, 820), lens=36, sky=(0.35, 0.36, 0.4), samples=12)
 

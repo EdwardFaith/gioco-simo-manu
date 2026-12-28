@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyePlanetSky.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeImpact.h"
 #include "Misc/CommandLine.h"
@@ -933,7 +934,7 @@ AEyeVoxelWorld::AEyeVoxelWorld()
 	}
 
 
-	Water = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Water"));
+	Water = CreateDefaultSubobject<UEyeMesh>(TEXT("Mare"));
 	Water->SetupAttachment(RootComponent);
 	Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Water->SetCastShadow(false);
@@ -987,14 +988,22 @@ void AEyeVoxelWorld::BeginPlay()
 		C->RegisterComponent();
 		(k ? CityRound : CityBox) = C;
 	}
-	Water->SetStaticMesh(EyeAssets::Shape(TEXT("Plane")));
-	Water->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBody")));
-	Water->SetCustomPrimitiveDataVector4(0, FVector4(0.012f, 0.03f, 0.012f, 0.06f));
-	Water->SetCustomPrimitiveDataFloat(4, 0.04f);
-	Water->SetCustomPrimitiveDataFloat(5, 0.f);
-	Water->SetCustomPrimitiveDataFloat(10, -1.f);   // l'acqua non e' a cubetti
-	Water->SetCustomPrimitiveDataFloat(8, 1.f);   // FASE B: il mare si curva col suolo (M_TerraBody, Tools/build_curve_materials.py)
-	Water->SetWorldScale3D(FVector(1400.f, 1400.f, 1.f));
+	{
+		// (Claude di Manu) il mare: cerchi sempre piu' larghi attorno a te, cosi' vicino le onde sono onde e lontano costa niente
+		constexpr int32 Nr = 96, Na = 128;
+		TArray<FVector> V, N; TArray<int32> T; TArray<FVector2D> UV;
+		for (int32 r = 0; r <= Nr; ++r)
+		{
+			const double K = (double)r / Nr, R = 9000.0 * K + 61000.0 * FMath::Pow(K, 5.0) ;
+			for (int32 a = 0; a <= Na; ++a) { const double A = 2.0 * PI * (a % Na) / Na; V.Add(FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 0.0)); N.Add(FVector::UpVector); UV.Add(FVector2D::ZeroVector); }
+		}
+		for (int32 r = 0; r < Nr; ++r) for (int32 a = 0; a < Na; ++a) { const int32 I = r * (Na + 1) + a, J = I + Na + 1; if (r) { T.Append({ I, I + 1, J }); } T.Append({ I + 1, J + 1, J }); }
+		Water->CreateMeshSection(0, V, T, N, UV, TArray<FColor>(), false);
+		WaterMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Acqua")), this);
+		Water->SetMaterial(0, WaterMat);
+		Water->SetVisibleInRayTracing(false);
+		Water->bNeverDistanceCull = true;
+	}
 }
 
 void AEyeVoxelWorld::EndPlay(const EEndPlayReason::Type Reason)
@@ -2404,7 +2413,14 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
 	UpdateFarLook(Focus);
-	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 10000.0), FMath::GridSnap(Focus.Y, 10000.0), WaterLevel * VoxelSize - 12.0 + EyePlanetRules::Tide(this, PlanetAtWorld(Focus.X))));   // (Claude di Simo) con la marea
+	Water->SetWorldLocation(FVector(FMath::GridSnap(Focus.X, 100.0), FMath::GridSnap(Focus.Y, 100.0), WaterLevel * VoxelSize - 12.0 + EyePlanetRules::Tide(this, PlanetAtWorld(Focus.X))));   // (Claude di Simo) con la marea
+	if (const int32 WPl = PlanetAtWorld(Focus.X); WaterMat && WPl != WaterPlanet)
+	{
+		WaterPlanet = WPl;
+		const FEyePlanetSky& Sea = EyePlanetSky::Of(WPl);
+		WaterMat->SetVectorParameterValue(TEXT("Diffonde"), Sea.Scatter); WaterMat->SetVectorParameterValue(TEXT("Assorbe"), Sea.Absorb); WaterMat->SetVectorParameterValue(TEXT("Vene"), Sea.Glow);
+		WaterMat->SetScalarParameterValue(TEXT("Onda"), Sea.Wave); WaterMat->SetScalarParameterValue(TEXT("Schiuma"), Sea.Foam);
+	}
 	// sotto il livello del mare ma sulla terraferma (una buca, una base scavata): il piano del mare visto da sotto
 	// copriva tutto il mondo. Lo si spegne finche' non si torna su (o nel mare vero).
 	if (!bSuspended)

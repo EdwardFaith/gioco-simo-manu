@@ -125,10 +125,7 @@ private:
 	void UpdateScreens(const FVector& PlayerPos);
 	void BreakScreen(int32 Index);
 	void NextVideo();
-	/** Le fabbriche della Edward: l'insegna sul pilone, il fumo delle ciminiere, il ronzio. */
-	void UpdateFactories(const FVector& PlayerPos, float Dt);
 	FActive Fixed;   // gli schermi che non appartengono a un luogo (la TV della nave)
-	void BuildFactorySign(const EyeTerra::FCity& City);
 	void FindVideos();
 
 	TMap<uint64, FActive> Active;
@@ -161,14 +158,4 @@ private:
 	bool bVideoOpen = false;
 	double VideoOpenedAt = 0.0;
 	TSet<FIntVector> BrokenScreens;  // gli schermi rotti restano rotti (chiave = posizione in metri)
-
-	TSet<FIntPoint> FactorySigns;           // le citta'-fabbrica con l'insegna gia' fatta
-	TArray<FVector> Chimneys;               // le bocche delle ciminiere vicine
-	FVector ChimneyCenter = FVector(1e12);
-	UPROPERTY() TObjectPtr<UAudioComponent> FactoryHum;
-	float HumVolume = 0.f;
-	float SmokeTimer = 0.f;
-	bool bFactoryNear = false;
-	EyeTerra::FCity FactoryCity;
-	TArray<USceneComponent*> FactorySignRoots;
 };

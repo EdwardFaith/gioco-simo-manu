@@ -43,6 +43,7 @@
 #include "Components/PostProcessComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/SkyAtmosphereComponent.h"
+#include "Terra/EyePlanetSky.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/VolumetricCloudComponent.h"
@@ -320,7 +321,7 @@ void AEyeTerraDirector::SetupEnvironment()
 	P.bOverride_MotionBlurAmount = true;
 	P.MotionBlurAmount = 0.12f;
 	P.bOverride_MotionBlurMax = true;
-	P.MotionBlurMax = 3.f;
+	P.MotionBlurMax = 4.5f;   // (Claude di Manu) il mosso si vede sulle cose veloci, mai come una pasta su tutto lo schermo
 	P.bOverride_LensFlareIntensity = true;
 	P.LensFlareIntensity = 0.12f;
 	P.bOverride_LocalExposureHighlightContrastScale = true;
@@ -621,23 +622,11 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		auto Warm = [Sl](float C) { return 1.8f * FMath::Clamp(1.f + (C / Sl - 1.f) * 0.6f, 0.75f, 1.25f); };
 		FLinearColor Hz = FogColor * FogTint * FLinearColor(Warm(Sc.R), Warm(Sc.G), Warm(Sc.B));
 		const int32 HzPl = PlanetAtWorld(P.X);
-		if (CityStyle(HzPl) == 0 && HzPl != 1 && HzPl != 6 && HzPl != 10)   // Terra e Tempesta: grigio pioggia, non celeste
 		{
-			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.93f, Hl, Hl * 1.07f), 0.9f);   // era beige, e la citta' davanti azzurra: due arie diverse
-		}
-		else if (CityStyle(HzPl) == 2)   // i verdi: miasma scuro, non fosforescente
-		{
-			// (Claude di Manu) verde come il cielo che c'e' dietro: era marrone, e le torri lontane sembravano sagome senza texture
-			const float Hl = Hz.GetLuminance();
-			Hz = FMath::Lerp(Hz, FLinearColor(Hl * 0.7f, Hl * 1.08f, Hl * 0.98f), 0.6f) * 0.7f;
-		}
-		else if (CityStyle(HzPl) == 1)   // (Claude di Manu) i pianeti d'oro: aria chiara e pulita, non color oliva
-		{
-			const float Hl = Hz.GetLuminance();
-			// Corona e Miraggio: foschia di luce color pesca, come nelle immagini di riferimento; Gelo, Abisso e Aurora chiare e fredde
-			const bool bCold = HzPl == 4 || HzPl == 9 || HzPl == 14;
-			Hz = FMath::Lerp(Hz, bCold ? FLinearColor(Hl * 0.9f, Hl * 1.01f, Hl * 1.18f) : FLinearColor(Hl * 1.22f, Hl * 0.98f, Hl * 0.74f), 0.8f) * (bCold ? 1.2f : 1.3f);
+			// (Claude di Manu, 28/12) la foschia ha il colore dell'aria di quel pianeta: citta' lontana e cielo sono la stessa aria
+			const FLinearColor Hc = EyePlanetSky::Of(HzPl).Haze; const float Hl = Hz.GetLuminance() / FMath::Max(Hc.GetLuminance(), 0.05f);
+			const float Hk = CityStyle(HzPl) == 1 ? 1.25f : (CityStyle(HzPl) == 2 ? 0.75f : 1.f);
+			Hz = FMath::Lerp(Hz, Hc * Hl, 0.85f) * Hk;
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
 		UpdateFilter(Player);
@@ -680,7 +669,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const bool bVolWant = SK < 0.3f;
 		if (Fog->bEnableVolumetricFog != bVolWant) { Fog->SetVolumetricFog(bVolWant); }
 		// e niente nuvole volumetriche del cielo: dallo spazio erano chiazze beige sospese tutto intorno
-		if (Clouds && Clouds->IsVisible() != bVolWant && Clouds->GetMaterial()) { Clouds->SetVisibility(bVolWant); }
+		const bool bRealClouds = bVolWant && EyePlanetSky::Of(PlanetAtWorld(P.X)).bRealClouds;   // (Claude di Manu) sugli altri le disegna il cielo del pianeta
+		if (Clouds && Clouds->IsVisible() != bRealClouds && Clouds->GetMaterial()) { Clouds->SetVisibility(bRealClouds); }
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
@@ -704,14 +694,19 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		PS.BloomIntensity = FMath::Lerp(0.42f+0.12f*Night+0.035f*Rain,0.2f,SpaceK)*
 			FMath::Clamp(1.f+0.4f*EyeClimate::ExposureBias(this,P),0.4f,1.3f);
 		PS.BloomThreshold = 2.05f-0.47f*Night;
-		PS.MotionBlurAmount = 0.085f*(1.f-SpaceK)*(1.f-Sight);
+		// (Claude di Manu) il mosso: poco camminando, di piu' correndo forte o cadendo, niente mirando. -EyeMosso=0 per confrontare
+		static const float Smear = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeMosso="), V); return V; }();
+		const float Rush = FMath::Clamp((float(Player->GetVelocity().Size())-650.f)/2400.f,0.f,1.f);
+		PS.MotionBlurAmount = Smear*FMath::Lerp(0.2f,0.42f,Rush)*(1.f-SpaceK)*(1.f-Sight);
 		PS.ColorContrastShadows = FVector4(1.f,1.f,1.f,1.f-0.07f*Night-0.05f*ShadeGrade);
 		PS.ColorGammaShadows = FVector4(1.f,1.f+0.023f*Night,1.f+0.042f*Night+0.019f*Rain,1.f);
 		PS.ColorOffsetShadows = FVector4(-0.001f*Surface,0.001f+0.002f*Rain,0.002f+0.004f*Night,0.f);
 		PS.LocalExposureHighlightContrastScale = 0.81f-0.1f*Night-0.05f*Rain;
 		// (Claude di Manu) il nemico nell'ombra si deve vedere: l'aria rischiara i vicoli (di piu' di notte), sotto terra resta buio
-		PS.LocalExposureShadowContrastScale = 0.68f+0.06f*ShadeGrade-0.05f*Night;
-		static const float Leak = [] { float V = 0.75f; FParse::Value(FCommandLine::Get(), TEXT("EyeAria="), V); return V; }();
+		// (Claude di Manu, 28/12) meno aria finta e ombre meno schiarite: sotto i cornicioni e ai piedi dei muri torna il buio vero
+		static const float Deep = [] { float V = 0.8f; FParse::Value(FCommandLine::Get(), TEXT("EyeFondo="), V); return V; }();
+		PS.LocalExposureShadowContrastScale = Deep+0.06f*ShadeGrade-0.08f*Night;
+		static const float Leak = [] { float V = 0.5f; FParse::Value(FCommandLine::Get(), TEXT("EyeAria="), V); return V; }();
 		PS.LumenSkylightLeaking = Leak*(1.f-0.7f*ShadeGrade)*(1.f-SpaceK)*(1.f+0.4f*Night);
 	}
 	const bool bUnder = Player->IsUnderwater();
@@ -2420,9 +2415,9 @@ void AEyeTerraController::RunTest(float Dt)
 	}
 	case 26: case 27: case 28: case 29: case 30:
 	{
-		// i biomi nuovi: il mare (due foto), le fabbriche, l'insegna, le montagne
+		// i biomi nuovi: il mare (due foto), le rovine antiche, le montagne
 		static const int32 Kinds[] = { 0, 0, 1, 1, 2 };
-		static const TCHAR* Names[] = { TEXT("26_mare"), TEXT("27_mare_2"), TEXT("28_fabbriche"), TEXT("29_insegna_edward"), TEXT("30_montagne") };
+		static const TCHAR* Names[] = { TEXT("26_mare"), TEXT("27_mare_2"), TEXT("28_fabbriche"), TEXT("29_rovine_antiche"), TEXT("30_montagne") };
 		const int32 k = TestStep - 26;
 		const bool bMove = (k == 0 || k == 2 || k == 4);
 		if (bEnter)
@@ -2435,23 +2430,7 @@ void AEyeTerraController::RunTest(float Dt)
 				else { UE_LOG(LogTemp, Warning, TEXT("EyeTerraTest: bioma %d non trovato"), Kinds[k]); }
 			}
 		}
-		if (k == 3)
-		{
-			// l'insegna sul pilone: la cerco e la guardo
-			FVector Sign = P->GetEye() + TestLook.Vector() * 1000.f;
-			for (TActorIterator<AEyeTerraPlaces> It(GetWorld()); It; ++It)
-			{
-				TArray<USceneComponent*> Comps;
-				It->GetComponents<USceneComponent>(Comps);
-				for (USceneComponent* C : Comps) { if (C->ComponentHasTag(TEXT("EdwardSign"))) { Sign = C->GetComponentLocation(); } }
-			}
-			const FRotator R = (Sign - P->GetEye()).Rotation();
-			P->SetView(R.Yaw, R.Pitch);
-		}
-		else
-		{
-			P->SetView(TestLook.Yaw, TestLook.Pitch);
-		}
+		P->SetView(TestLook.Yaw, TestLook.Pitch);
 		const float Wait = (k == 1) ? 6.f : (k == 3 ? 3.f : (k == 4 ? 25.f : 10.f));
 		if (TestTime > Wait && (W->IsAreaReady(P->GetActorLocation(), 2) || TestTime > 30.f) && Next(TestTime))
 		{

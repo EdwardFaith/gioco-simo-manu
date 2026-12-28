@@ -28,6 +28,8 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	static int32 Shot = 0, Act = -1;
 	static FVector At;
 	static TWeakObjectPtr<AEyeTerraEnemy> Men[4];
+	static const int32 Fz = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("EyePosaFz="), V); return V; }();   // (Claude di Manu) 1 Fedeli, 2 Fnord
+	static const bool bSteps = FParse::Param(FCommandLine::Get(), TEXT("EyePosaScale"));   // sui gradini
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	AEyeTerraDirector* D = AEyeTerraDirector::Get(Ctx);
 	if (!W || !D || !Me->IsReady() || Act > 90) { return; }
@@ -48,9 +50,16 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		for (int32 k = 0; k < 4 && !bPeople; ++k)
 		{
 			FVector P = At + FVector((k - 1.5) * 190.0, 0.0, 0.0);
-			P.Z = W->GroundNear(P, 200.f) + 2.f;
+			if (bSteps)
+			{
+				// un gradino alto un blocco sotto meta' del corpo
+				const float Z0 = W->GroundNear(P, 200.f);
+				for (int32 x = -1; x <= 1; ++x) { for (int32 y = -2; y <= 2; ++y) { if ((Fz == 2 ? x : y) >= 1) { W->SetVoxel(FIntVector(FMath::FloorToInt(P.X / EyeTerra::VoxelSize) + x, FMath::FloorToInt(P.Y / EyeTerra::VoxelSize) + y, FMath::FloorToInt(Z0 / EyeTerra::VoxelSize)), 3); } } }
+				P.Z = Z0 + 2.f;
+			}
+			else { P.Z = W->GroundNear(P, 200.f) + 2.f; }
 			Men[k] = D->SpawnEnemy(k == 3 ? EEyeEnemyKind::Civilian : EEyeEnemyKind::Bandit, P);
-			if (Men[k].IsValid()) { if (k % 2 == 0) { Men[k]->MakeSoldier(0, k == 2); } Men[k]->SetActorRotation(FRotator(0.f, 25.f, 0.f)); }
+			if (Men[k].IsValid()) { if (Fz) { Men[k]->MakeSoldier(Fz, k == 2); } else if (k % 2 == 0) { Men[k]->MakeSoldier(0, k == 2); } Men[k]->SetActorRotation(FRotator(0.f, 25.f, 0.f)); }
 		}
 		Act = 0; T = 0.f; GEyePose = 0;
 	}

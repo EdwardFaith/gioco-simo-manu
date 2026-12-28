@@ -81,13 +81,18 @@ public:
 	const FEyeCockpit& GetCockpit() const { return Cockpit; }
 	void GetSeat(FVector& OutFloor, FQuat& OutRot) const;
 	bool IsCockpitView() const { return bCockpitView && bPiloted; }
+	bool IsNoseCam() const { return bNoseCam; }
 	bool WantsCockpitView() const { return bCockpitView; }
 	void SetCockpitView(bool b) { bCockpitView = b; }   // (Claude di Simo) la modalita' foto guarda da fuori
 	/** (Claude di Simo) il viaggio fra i pianeti della navetta: in corso? (per le prove) */
 	bool IsJumping() const { return JumpTime >= 0.f; }
 	/** (Claude di Simo) il viaggio della navetta: quanto ne e' passato (0..1; -1 se non viaggia o e' gia' arrivata) e verso dove. */
-	static constexpr float JumpLength = 1.7f;
-	float JumpDone() const { return JumpTime >= 0.f && !bJumped ? FMath::Clamp(JumpTime / (JumpLength - 0.15f), 0.f, 1.f) : -1.f; }
+	float JumpLength = 4.f;   // (Claude di Manu) come la nave-casa: dipende da quanto e' lontano
+	float JumpDone() const { return JumpTime >= 0.f ? FMath::Clamp(JumpTime / JumpLength, 0.f, 1.f) : -1.f; }
+	/** (Claude di Manu) la rotta presa con J: la meta (-1 nessuna) e quanto sono carichi i motori (0..1). */
+	int32 GetRoute() const { return JumpHint; }
+	float GetRouteCharge() const { return JumpHint >= 0 ? JumpHold : 0.f; }
+	bool TakeRoute(AEyeSurvivor* By);
 	int32 GetJumpTarget() const { return JumpTarget; }
 	/** (Claude di Simo) prove: comandi come i tasti (V, P, Q/E, viaggio verso un pianeta). */
 	void DebugKey(TCHAR Key, AEyeSurvivor* By);
@@ -208,15 +213,16 @@ private:
 	bool bHelmFree = false;    // ALT: sguardo libero (Terra/EyeFlightControls)
 	bool bHelmMouse = false;   // il pilota guida col mouse: la sua vista e' la prua, non gira con la nave
 	bool bCockpitView = true; // (Claude di Simo) V
+	bool bNoseCam = false;   // (Claude di Manu) V: la telecamera del muso (senza cabina)
 	FEyeCockpit Cockpit;
 	bool bAutopilot = false;   // (Claude di Simo) P: tiene rotta e velocita'
 	float BroadsideReady = 0.f;
 	int32 LastSide = 0;        // l'ultima bordata: -1 sinistra, 1 destra
 	float JumpTime = -1.f;     // il viaggio verso un altro pianeta (-1 fermo)
 	int32 JumpTarget = -1;
-	bool bJumped = false;
-	float JumpHold = 0.f;      // muso sul pianeta in ipervelocita' (2 s = si parte)
-	int32 JumpHint = -1;
+	float JumpHold = 0.f;      // quanto sono carichi i motori (1 = si parte)
+	int32 JumpHint = -1;       // la meta presa con J
+	float RouteT = 0.f;
 	float Time = 0.f;
 	float AlignWait = 0.f;
 	int32 AlignCap = INDEX_NONE;

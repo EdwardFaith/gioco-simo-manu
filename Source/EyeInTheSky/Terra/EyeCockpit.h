@@ -25,6 +25,17 @@ public:
 	/** Gli occhi del pilota seduto, nelle coordinate del modulo. */
 	static FVector EyeLocal() { return FVector(4.f, 0.f, 124.f); }
 
+	/** (Claude di Manu) i perni di manetta (lato 0, sinistra) e cloche (lato 1): davanti al petto, dove gli occhi li vedono. Lo stesso
+	 *  punto sta in Tools/cabina_blender.py (CX, CY, CZ). */
+	static FVector JointAt(int32 Side) { return FVector(54.f, Side ? 17.f : -17.f, 84.f); }
+	/** Dove si stringono (a meta' impugnatura), nelle coordinate del modulo: ci vanno le mani di chi guida, viste da tutti. */
+	static FVector GripAt(int32 Side) { return JointAt(Side) + FVector(0.f, 0.f, 20.f); }
+	/** I Fnord non hanno mani: guidano con le due zampe davanti, infilate nelle prese. Femore e tibia (SM_W_*, scala S) dall'anca alla
+	 *  punta, col ginocchio verso Pole. */
+	static void SolveLeg(const FVector& Hip, const FVector& Tip, const FVector& Pole, float S, FTransform& OutFemur, FTransform& OutTibia);
+	/** La punta della zampa dentro la presa, nelle coordinate della leva. */
+	static FVector SocketTip(int32 Side) { return FVector(-1.1f, Side ? 0.5f : -0.5f, 21.6f); }
+
 	void Build(AActor* InOwner, USceneComponent* Parent, EStyle InStyle, const FLinearColor& InAccent, int32 InFac = 0);
 	int32 GetFaction() const { return Fac; }
 	void Destroy();

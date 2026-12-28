@@ -2354,9 +2354,9 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		if (bSeated && R == Me && Hit(EKeys::V))
 		{
 			// (Claude di Manu) V: CAM PRUA -> CAM SOTTO -> CAM POPPA -> PLANCIA -> DA FUORI -> CAM PRUA
-			if (bThirdPerson) { bThirdPerson = false; ShipCamIdx = 1; }
-			else if (ShipCamIdx == 0) { bThirdPerson = true; }
-			else { ShipCamIdx = ShipCamIdx == 3 ? 0 : ShipCamIdx + 1; }
+			if (bThirdPerson) { bThirdPerson = false; ShipCamIdx = 0; }   // (Claude di Manu) prima la plancia coi comandi, poi le telecamere
+			else if (ShipCamIdx == 3) { bThirdPerson = true; }
+			else { ++ShipCamIdx; }
 			Me->ShowMessage(bThirdPerson ? TEXT("VISTA DA FUORI") : FString::Printf(TEXT("%s (V CAMBIA)"), GetShipCamName()), 1.4f);
 		}
 		if (bSeated && R == Me && PadPhase == 0 && Hit(EKeys::L))
@@ -2534,6 +2534,16 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		const float WarpSpeed = WarpLength > 3.f ? 1500.f : 60000.f;
 		Want = GetShipForward() * WarpSpeed;
 		MaxSpeed = WarpSpeed;
+		// (Claude di Manu) il muso resta sulla meta per tutto il viaggio, e i comandi con lui: all'arrivo non c'e' nessuno scatto
+		if (const AEyeTerraSpace* VSp = AEyeTerraSpace::Get(this); VSp && IsVoyage() && !VSp->GetTripDir().IsZero())
+		{
+			const FRotator To = VSp->GetTripDir().Rotation();
+			TurnTo = To.Yaw;
+			PitchTo = FMath::Clamp(To.Pitch, -MaxPitch, MaxPitch);
+			HelmYaw = TurnTo;
+			HelmPitch = PitchTo;
+			if (bSeated && R && IsMine() && !EyeFlight::FreeLook(PC)) { R->SetView(HelmYaw, HelmPitch); }
+		}
 	}
 	else if (bSummoned && !bLanding)
 	{
@@ -2604,11 +2614,28 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		HelmPitch = FMath::Clamp(HelmPitch + Nose * 45.f * Dt, -MaxPitch, MaxPitch);
 		if (!bFreeLook && (AD != 0.f || Nose != 0.f)) { R->SetView(HelmYaw, HelmPitch); }
 		Bank = FS.bStrafeAD ? AD * 15.f : AD * 38.f;
+		// (Claude di Manu) rotta presa con J: il timone va da solo sulla meta (X, S o J la lasciano)
+		if (RouteTo >= 0)
+		{
+			bool bBlocked = false;
+			const AEyeTerraSpace* RSp = AEyeTerraSpace::Get(this);
+			const FVector To = RSp ? RSp->GetDirTo(RouteTo, bBlocked) : FVector::ZeroVector;
+			if (Hit(EKeys::X) || Hit(EKeys::S) || Hit(EKeys::BackSpace)) { DropRoute(R, TEXT("ROTTA ANNULLATA")); }
+			else if (!To.IsZero())
+			{
+				HelmYaw = To.Rotation().Yaw;
+				HelmPitch = FMath::Clamp(To.Rotation().Pitch, -MaxPitch, MaxPitch);
+				if (!bFreeLook) { R->SetView(HelmYaw, HelmPitch); }
+				Bank = 0.f;
+			}
+		}
 		TurnTo = HelmYaw;
 		PitchTo = HelmPitch;
 		if (Hit(EKeys::J))   // J: ipervelocita' (tenuto su un pianeta, nello spazio: il salto istantaneo)
 		{
-			if (!bHyper && Alt < 3000.f)
+			if (RouteTo >= 0) { DropRoute(R, TEXT("ROTTA ANNULLATA")); }
+			else if (!bHyper && TakeRoute(R)) {}   // (Claude di Manu) c'e' un pianeta davanti: si prende la rotta
+			else if (!bHyper && Alt < 3000.f)
 			{
 				R->ShowMessage(TEXT("TROPPO VICINO AL SUOLO PER L'IPERVELOCITA'"), 2.f, true);
 			}
@@ -2626,6 +2653,8 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		const bool bOrbit = AEyeTerraSpace::InOrbit(this);
 		MaxSpeed = bHyper ? (bOrbit ? 320000.f : 30000.f * SpaceScale) : (bBoost ? 12000.f : 4500.f) * SpaceScale;   // SPAZIO: nel vuoto corre di piu'
 		if (bBoost && bOrbit && !bHyper) { MaxSpeed *= 2.f; }
+		// (Claude di Manu) lontano dal pianeta la corsa e' piu' veloce, e rallenta da sola man mano che ci si avvicina
+		if (bHyper && bOrbit) { MaxSpeed *= FMath::Clamp(AEyeTerraSpace::AltitudeOf(this, GetShipCenter()) / 1500000.f, 1.f, 5.f); }
 		MaxSpeed *= 1.f + 0.15f * GetDockedCount();   // MEGAZORD: ogni nave agganciata spinge
 		const FEyeShipStats ShipSt = GetShipStats();
 		if (!bHyper) { MaxSpeed *= 1.f + ShipSt.SpeedBonus; }   // EDITOR: i propulsori messi dal giocatore
@@ -2640,12 +2669,13 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 		}
 		// la spinta (PlanetSide 2): W avanti, S frena e poi va indietro, senza tasti resta SOSPESA (o tiene la velocita')
 		if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; ShipVel = FVector::ZeroVector; if (Hit(EKeys::X)) { AEyeSurvivor::Shake(this, GetShipCenter(), 0.6f, 6000.f); R->ShowMessage(TEXT("FERMA!"), 0.8f, true); } }   // X: FERMA DI COLPO, anche in ipervelocita'
-		else if (bHyper && !bOrbit && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
-		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? 90000.f : 20000.f); }   // in ipervelocita' corre da sola
+		else if (RouteTo >= 0) { FlySpeed = FMath::FInterpTo(FlySpeed, 2500.f, Dt, 2.5f); }   // si allinea quasi ferma, coi motori che caricano
+		else if (bHyper && FlySpeed > MaxSpeed) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, 400000.f); }   // rientro: frena di colpo
+		else if (bHyper) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bOrbit ? FMath::Max(90000.f, MaxSpeed * 0.45f) : 20000.f); }   // in ipervelocita' corre da sola
 		else if (Down(EKeys::W)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, MaxSpeed, Dt, bBoost ? 9000.f : 2600.f); }
 		else if (Down(EKeys::X)) { FlySpeed = 0.f; bHyper = false; bHelmBrake = true; ShipVel = FVector::ZeroVector; if (Hit(EKeys::X)) { AEyeSurvivor::Shake(this, GetShipCenter(), 0.6f, 6000.f); } }   // X: FERMA DI COLPO, a qualsiasi velocita'
 		else if (Down(EKeys::S)) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, -1500.f * SpaceScale, Dt, FlySpeed > 0.f ? 30000.f : 2500.f); bHelmBrake = FlySpeed > 0.f; }
-		else if (FS.bHover) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, FlySpeed > 6000.f ? 9000.f : 2600.f); }
+		else if (FS.bHover) { FlySpeed = FMath::FInterpConstantTo(FlySpeed, 0.f, Dt, FlySpeed > 6000.f ? FMath::Max(9000.f, FlySpeed * 1.4f) : 2600.f); }   // (Claude di Manu) uscendo dalla corsa frena in un paio di secondi
 		else { FlySpeed = FMath::FInterpConstantTo(FlySpeed, FMath::Max(FlySpeed, 0.f), Dt, 1800.f); }
 		Want = GetShipForward() * FlySpeed;
 		if (Strafe != 0.f)
@@ -2662,7 +2692,7 @@ void AEyeTerraBase::UpdateFlight(float Dt)
 	{
 		bHyper = false;   // nessuno al timone: si ferma e si raddrizza
 	}
-	if (!bSeated) { bHelmInit = false; }   // chi si risiede riparte dalla prua com'e'
+	if (!bSeated) { bHelmInit = false; RouteTo = -1; }   // chi si risiede riparte dalla prua com'e'
 	bHelmMouse = bManual;
 	if (!bManual)
 	{

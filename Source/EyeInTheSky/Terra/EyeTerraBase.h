@@ -143,7 +143,12 @@ public:
 	void DebugSetShipOffset(const FVector& O) { ShipOffset = O; ShipVel = FVector::ZeroVector; }
 	/** (Claude di Manu) -EyeSalitaTest: la nave sale di Dz (il resto del volo va avanti normale). */
 	void DebugClimb(float Dz) { ShipOffset.Z += Dz; if (ShipVel.Z < 0.f) { ShipVel.Z = 0.f; } }
-	void DebugSetHyper(bool b) { bHyper = b; }
+	void DebugSetHyper(bool b);
+	/** (Claude di Manu) J IN PLANCIA: con un pianeta davanti prende la rotta (il muso ci va da solo, i motori si caricano, si parte);
+	 *  se no accende o spegne la corsa. false: non c'e' nessuna meta da raggiungere. */
+	bool TakeRoute(AEyeSurvivor* By);
+	void DropRoute(AEyeSurvivor* By, const TCHAR* Why);
+	int32 GetRoute() const { return RouteTo; }
 	void DebugSetThirdPerson(bool b) { bThirdPerson = b; }
 	/** (Edward) al timone in prima persona (V): guidi dalla plancia vera, quella di blocchi nella prua. */
 	bool IsCockpitView() const { return bFlying && bSeated && !bThirdPerson && !bWrecking; }
@@ -368,6 +373,8 @@ private:
 	bool WarpAimed() const;
 	float SailLight = 1.f;
 	float Energy = 100.f;   // FACILE: si parte col pieno
+	int32 RouteTo = -1;       // la meta mentre il muso si allinea e i motori si caricano
+	float RouteT = 0.f;
 	float WarpCharge = 0.f;
 	float WarpTime = -1.f;
 	int32 WarpTarget = 0;
@@ -514,6 +521,7 @@ private:
 	void MakeShipQuat();
 	FVector ShipPivot = FVector::ZeroVector;
 	bool bThirdPerson = true;
+	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> LookEyes;   // (Claude di Manu) gli occhi di prua: dalla plancia non si disegnano, coprivano la rotta
 	int32 ShipCamIdx = 0;   // (Claude di Manu) la telecamera di guida: di base la plancia, con la cloche e le mani (V: le altre)
 	float NetSendClock = 0.f;
 	int32 NetLaunchSeq = 0;

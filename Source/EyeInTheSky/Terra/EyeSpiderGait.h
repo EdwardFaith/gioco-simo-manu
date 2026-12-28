@@ -53,6 +53,8 @@ struct FEyeSpiderGait
 	float Bob = 0.f, BobV = 0.f, Tap = 2.f, Len = 0.16f;
 	int32 Turn = 0;
 	bool bSet = false;
+	/** Quanto il corpo si inclina col terreno sotto i sei piedi (gradi), da dare al corpo PRIMA di chiamare Tick. */
+	FRotator Tilt = FRotator::ZeroRotator;
 
 	/** Frame: il corpo nel mondo (compresa la scala). Hips: le sei anche in quel corpo. Floor: a che altezza del corpo sta il terreno.
 	    Ground(P, Z): l'altezza vera del terreno sotto P, se c'e'. Air: 0 a terra, 1 in volo. */
@@ -113,9 +115,33 @@ struct FEyeSpiderGait
 			Out[i] = EyeSpider::Solve(G, L - Hips[i], EyeSpider::RestYaw(i));
 		}
 		EyeMotion::Spring(Bob, BobV, 0.f, 16.f, Dt);
+		Slope(Dt, Frame, bFlat && Air < 0.3f);
 	}
 
 private:
+	float TiltP = 0.f, TiltPV = 0.f, TiltR = 0.f, TiltRV = 0.f;
+	/** Il piano che passa meglio per i sei piedi: davanti piu' alti = il muso sale, destra piu' alta = si inclina a sinistra. */
+	void Slope(float Dt, const FTransform& Frame, bool bOn)
+	{
+		float P = 0.f, R = 0.f;
+		if (bOn)
+		{
+			const FVector Fw = Frame.GetUnitAxis(EAxis::X).GetSafeNormal2D(), Rt(-Fw.Y, Fw.X, 0.f);
+			FVector C = FVector::ZeroVector, At[6];
+			for (int32 i = 0; i < 6; ++i) { At[i] = Swing[i] > -1.f ? To[i] : Foot[i]; C += At[i] / 6.f; }
+			float XX = 1.f, XZ = 0.f, YY = 1.f, YZ = 0.f;
+			for (const FVector& A : At)
+			{
+				const FVector V = A - C;
+				const float X = float(V | Fw), Y = float(V | Rt), Z = float(V.Z);
+				XX += X * X; XZ += X * Z; YY += Y * Y; YZ += Y * Z;
+			}
+			P = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(XZ / XX)) * 0.85f, -28.f, 28.f);
+			R = FMath::Clamp(-FMath::RadiansToDegrees(FMath::Atan(YZ / YY)) * 0.85f, -24.f, 24.f);
+		}
+		EyeMotion::Spring(TiltP, TiltPV, P, 9.f, Dt); EyeMotion::Spring(TiltR, TiltRV, R, 9.f, Dt);
+		Tilt = FRotator(TiltP, 0.f, TiltR);
+	}
 	static int32 Team(int32 i) { return (i % 3 + (i >= 3 ? 1 : 0)) % 2; }
 	void Lift(int32 i, float Late, const FVector& Rest, const FVector& Vel, bool bFlat, TFunctionRef<bool(const FVector&, float&)> Ground, float Sc)
 	{

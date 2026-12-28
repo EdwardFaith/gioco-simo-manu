@@ -543,6 +543,7 @@ namespace EyeTerra
 				const float Px = FMath::Max(0.f, FMath::Abs(P.Center.X - (Cx + 7.f)) - 25.f), Py = FMath::Max(0.f, FMath::Abs(P.Center.Y - (Cy + 7.f)) - 25.f);
 				if (FMath::Sqrt(Px * Px + Py * Py) < P.Radius + (P.Type == EPlace::Bunker ? 40.f : 14.f)) { return; }
 			}
+			if (MegaNear(Cx, Cy, 58.f)) { return; }   // (Claude di Manu) attorno a una rovina immensa: vuoto
 			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); if (FMath::Abs(Sh.X - Cx) < 70 && FMath::Abs(Sh.Y - Cy) < 70) { return; } }
 			L.bStreets = true;
 			if (Hash01(H * 13u + 1u) < 0.13f)
@@ -559,7 +560,7 @@ namespace EyeTerra
 				const int32 Lx = FloorDiv(Cx, LP), Ly = FloorDiv(Cy, LP);
 				const uint8 Th = StoryTheme(Lx, Ly, 12, Seed);
 				if (!Th && StreetW(AX) == SW && StreetW(AY) == SW) { Sc = SceneAt(Lx, Ly, 4, Seed); }
-				if (!Sc && Hash01(H * 43u) < (Th ? 0.72f : 0.2f)) { Sc = (uint8)((Th ? Th * 10 + 1 : 5) + (Hash(Lx, Ly, 5u) >> 4) % 4u); }
+				if (!Sc && Hash01(H * 43u) < (Th == 1 ? 0.4f : (Th ? 0.72f : 0.2f))) { Sc = (uint8)((Th ? Th * 10 + 1 : 5) + (Hash(Lx, Ly, 5u) >> 4) % 4u); }
 			}
 			if (Sc)
 			{
@@ -607,10 +608,58 @@ namespace EyeTerra
 	}
 
 	// ------------------------------------------------------------------
-	// (Claude di Manu) I relitti: la porta degli umani, il colosso, la chiglia, il cimitero dei robot, il pozzo dei server
+	// (Claude di Manu) I relitti: le rovine immense, il colosso, la chiglia, il cimitero dei robot, il pozzo dei server
 	// ------------------------------------------------------------------
 	static FRWLock GRelicLock;
 	static TMap<uint64, FGenerator::FRelic> GRelics;
+
+	/** C'e' posto per una rovina larga 240 voxel? bCity: dentro la citta' infinita, se no nel paese vuoto. */
+	static bool RoomForMega(const FGenerator& G, int32 X, int32 Y, bool bCity)
+	{
+		int32 Lo = 9999, Hi = -9999;
+		for (int32 q = 0; q < 25; ++q)
+		{
+			const FColumnSample S = G.Sample(X + (q % 5 - 2) * 55, Y + (q / 5 - 2) * 55);
+			if (S.CityWeight > 0.f || (bCity ? S.Urban < 0.5f : S.Urban > 0.35f)) { return false; }
+			const int32 Z = bCity ? S.StreetZ : S.Height; if (Z < WaterLevel - 5) { return false; }
+			Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z);
+		}
+		if (Hi - Lo > 16) { return false; }
+		TArray<FPlace> Pl; G.PlacesNear(X, Y, 150, Pl);
+		for (const FPlace& P : Pl) { if (P.Type != EPlace::Metro) { return false; } }
+		for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = G.ShipSite(i); if (FMath::Abs(Sh.X - X) < 200 && FMath::Abs(Sh.Y - Y) < 200) { return false; } }
+		return true;
+	}
+
+	static TMap<uint64, FGenerator::FRelic> GMegas;
+	bool FGenerator::MegaIn(int32 CellX, int32 CellY, FRelic& Out) const
+	{
+		static_assert(MegaCell == LotPitch * 12, "le macchie della trama sono di 12 lotti");
+		const uint64 Key = ((uint64)(uint32)(CellX + 100000) << 40) ^ ((uint64)(uint32)(CellY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
+		{
+			FReadScopeLock R(GRelicLock);
+			if (const FRelic* Hit = GMegas.Find(Key)) { Out = *Hit; return Out.Kind >= 0; }
+		}
+		FRelic Re;
+		if (StoryTheme(CellX * 12 + 6, CellY * 12 + 6, 12, Seed) == 1)
+		{
+			const int32 X = CellX * MegaCell + MegaCell / 2, Y = CellY * MegaCell + MegaCell / 2;
+			if (!IsMoon(PlanetAt(X)) && EdgeDistance(X, Y) > EdgeSea + 160 && RoomForMega(*this, X, Y, true))
+			{
+				Re.Seed = Hash(CellX, CellY, Seed ^ 0x3E6Au); Re.X = X; Re.Y = Y; Re.Z = (float)Sample(X, Y).StreetZ; Re.Kind = 10 + (int32)((Re.Seed >> 6) % 6u);
+			}
+		}
+		FWriteScopeLock WL(GRelicLock);
+		if (GMegas.Num() > 20000) { GMegas.Reset(); }
+		Out = GMegas.Add(Key, Re);
+		return Out.Kind >= 0;
+	}
+
+	/** Dist: quanto spazio lasciare oltre il bordo della rovina (larga 120 voxel per parte). */
+	bool FGenerator::MegaNear(int32 X, int32 Y, float Dist) const
+	{
+		FRelic R; return MegaIn(FloorDiv(X, MegaCell), FloorDiv(Y, MegaCell), R) && FMath::Square(R.X - X) + FMath::Square(R.Y - Y) < FMath::Square(Dist + 90.f);
+	}
 
 	bool FGenerator::RelicIn(int32 CellX, int32 CellY, FRelic& Out) const
 	{
@@ -641,8 +690,10 @@ namespace EyeTerra
 			for (int32 i = 0; i < 2; ++i) { const FIntPoint Sh = ShipSite(i); bOk &= FMath::Abs(Sh.X - X) > 130 || FMath::Abs(Sh.Y - Y) > 130; }
 			if (!bOk) { continue; }
 			Re.X = X; Re.Y = Y; Re.Z = (float)Sample(X, Y).Height; Re.Seed = Hk;
-			Re.Kind = (int32)((Hk >> 7) % 5u);
-			if (Re.Kind == 4 && Re.Z < WaterLevel + 6) { Re.Kind = 3; }   // il pozzo si allagherebbe
+			Re.Kind = 1 + (int32)((Hk >> 7) % 4u);
+			// due volte su tre una ROVINA IMMENSA, se c'e' posto: il suolo in piano e libero per 120 metri
+			if (Hash01(Hk * 7u) < 0.67f && RoomForMega(*this, X, Y, false)) { Re.Kind = 10 + (int32)((Hk >> 11) % 6u); }
+			else if (Re.Kind == 4 && Re.Z < WaterLevel + 6) { Re.Kind = 3; }   // il pozzo si allagherebbe
 		}
 		FWriteScopeLock WL(GRelicLock);
 		if (GRelics.Num() > 40000) { GRelics.Reset(); }
@@ -652,11 +703,11 @@ namespace EyeTerra
 
 	bool FGenerator::RelicNear(int32 X, int32 Y, float Dist) const
 	{
-		const int32 D = FMath::CeilToInt(Dist);
+		const int32 D = FMath::CeilToInt(Dist) + 80;   // le rovine immense sono piu' larghe
 		for (int32 cy = FloorDiv(Y - D, RelicCell); cy <= FloorDiv(Y + D, RelicCell); ++cy)
 		for (int32 cx = FloorDiv(X - D, RelicCell); cx <= FloorDiv(X + D, RelicCell); ++cx)
 		{
-			if (FRelic R; RelicIn(cx, cy, R) && FMath::Square(R.X - X) + FMath::Square(R.Y - Y) < Dist * Dist) { return true; }
+			if (FRelic R; RelicIn(cx, cy, R) && FMath::Square(R.X - X) + FMath::Square(R.Y - Y) < FMath::Square(Dist + (R.Kind >= 10 ? 80.f : 0.f))) { return true; }
 		}
 		return false;
 	}

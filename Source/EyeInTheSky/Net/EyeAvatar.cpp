@@ -1,4 +1,5 @@
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeCockpit.h"
 #include "Terra/EyeClassCast.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeMotion.h"
@@ -526,6 +527,8 @@ void FEyeAvatar::Shot(int32 InGun)
 	if (Kind && Faction == EyeFaction::Eye && ShownGun == 3) { Swing(); }   // (Claude di Manu) il maglio dei robot
 	if (Dual) { bLeft = !bLeft; } else { bLeft = false; }
 	(bLeft ? KickL : Kick) = 1.f;
+	static const float Shove[5] = { 0.45f, 1.1f, 0.28f, 0.f, 1.35f };   // (Claude di Manu) il rinculo passa nel corpo
+	Heavy.Recoil(Shove[FMath::Clamp(ShownGun, 0, 4)], bLeft ? -0.6f : 0.6f);
 }
 
 void FEyeAvatar::UpdateDual(bool bWant, float Dt)
@@ -740,7 +743,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 	// (Claude di Manu) su un veicolo: seduto (o in piedi nel portello), rimpicciolito quanto serve, ali e zampe raccolte
 	if (In.Seat) { SitAlpha = In.Seat == 3 ? 0.f : 1.f; }
 	if (const FVector RootK(In.Seat ? In.SeatScale : 1.f); !Root->GetRelativeScale3D().Equals(RootK, 0.001f)) { Root->SetRelativeScale3D(RootK); }
-	if (const float WantK = In.Seat == 2 ? 0.3f : (In.Seat ? 0.55f : 1.f); WantK != FoldK)
+	if (const float WantK = In.Seat == 2 ? 0.3f : (In.Seat || In.bPilot ? 0.55f : 1.f); WantK != FoldK)
 	{
 		const float Mul = WantK / FoldK;
 		FoldK = WantK;
@@ -806,6 +809,10 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		}
 		Living.Tick(Dt, Faction, uint32(PTRINT(this) >> 4), FMath::Min(1.f, SmoothSpeed / 300.f), bDead || In.Health < 0.f ? 0.f : 1.f - In.Health, (In.Flags & EyePoseFlags::Aim) != 0 || Kick > 0.05f, WalkPhase);
 		if (!bLive) { const bool bEye = Living.bShut || bDead; const float Fo = Living.Focus; const float Sw = bDead ? 0.f : Living.Swell; Living.Body = Living.Head = FRotator::ZeroRotator; Living.Shift = FVector::ZeroVector; Living.Arm[0] = Living.Arm[1] = 0.f; for (float& X : Living.Leg) { X = 0.f; } Living.bShut = bEye; Living.Focus = Fo; Living.Swell = Sw; }
+		// (Claude di Manu) il peso: parte, frena e curva col corpo (Terra/EyeBodyWeight.h)
+		const float FaceYaw = Root->GetAttachParent() ? float(Root->GetAttachParent()->GetComponentRotation().Yaw) : 0.f;
+		Heavy.Tick(Dt, Faction, bNoDir || bSit ? FVector::ZeroVector : In.LocalVelocity, FaceYaw);
+		if (bLive) { const float Ba = Core ? 1.f : 1.7f; Living.Body += Heavy.Body * Ba; Living.Shift.Z -= Heavy.Dip * Ba; Living.Head -= Heavy.Body * 0.7f; }
 		Loose.Tick(Dt, Living, In.LocalVelocity, FQuat::Identity, !bOwn && !(In.Lost & EyeLimb::Head), Time);
 	}
 	const float Walk = FMath::Lerp(FMath::Clamp(SmoothSpeed / 320.f, 0.f, 1.4f),0.25f,Air);
@@ -857,7 +864,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		if (Scythe[s]->IsVisible() != bShow) { Scythe[s]->SetVisibility(bShow, true); }
 		const float Late = s == 1 ? 1.f : 0.72f;   // la destra guida
 		const float Up = Arc.Wind * 34.f * Late - Arc.Hit * 46.f * Late - Arc.Finish * 20.f + ((MeleeLimb == 4 || MeleeLimb == 2 || (s == 1) == (MeleeLimb != 1)) ? MW * 40.f - MH * 52.f : 0.f) + SmoothPitch * 0.3f + Air * 12.f + FMath::Sin(Breath + s * 0.8f) * 2.5f + FMath::Sin(WalkPhase * 1.6f + s * PI) * 5.f * WalkAmount;
-		Scythe[s]->SetRelativeRotation(FRotator(Up + (In.Seat ? -20.f : 0.f), Side * (27.f - Arc.Hit * 30.f + Arc.Wind * 14.f - MH * 30.f + MW * 12.f), 0.f));
+		Scythe[s]->SetRelativeRotation(FRotator(Up + (In.Seat ? -20.f : (In.bPilot ? 32.f : 0.f)), Side * (27.f - Arc.Hit * 30.f + Arc.Wind * 14.f - MH * 30.f + MW * 12.f), 0.f));
 		if (bLive) { Scythe[s]->AddLocalRotation(FRotator(Living.Arm[s], 0.f, 0.f)); }
 		if (Cp.K > 0.f) { Scythe[s]->SetRelativeRotation(FQuat::Slerp(Scythe[s]->GetRelativeRotation().Quaternion(), FRotator((Cp.Up[s] - 90.f) * 0.6f, Side * (27.f + Cp.Out[s] * 0.6f), 0.f).Quaternion(), Cp.K)); }
 		if (ScytheLow[s]) { ScytheLow[s]->SetRelativeRotation(FRotator((s == 1 ? 14.f : -22.f) - Arc.Wind * 26.f + Arc.Hit * 30.f - MW * 26.f + MH * 34.f + Kick * 8.f + FMath::Sin(Breath * 0.8f + s * 2.f) * 3.f, 0.f, 0.f)); }
@@ -875,6 +882,8 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			if (Rings[0]->IsVisible() == bOwn) { Rings[0]->SetVisibility(!bOwn, true); }
 		}
 		if (Rings[1]) { Rings[1]->SetRelativeRotation(FRotator(-FMath::Min(SmoothSpeed, 900.f) * 0.026f + FMath::Sin(Time * 1.3f) * 2.5f, 0.f, FMath::Sin(Time * 0.9f) * 2.f + Twist * 0.3f)); }   // la veste resta indietro
+		Plumes.Tick(Dt, SmoothSpeed, In.Vertical, Air, FMath::Max(Arc.Wind, MH), (In.Flags & EyePoseFlags::Aim) != 0 || Kick > 0.05f, bDead);
+		if (!bOwn && !In.Seat) { Core->AddRelativeLocation(FVector(0.f, 0.f, Plumes.Heave)); }
 		if (Neck && Neck->IsVisible() == bOwn) { Neck->SetVisibility(!bOwn, true); }
 		static const float Rest[4] = { 38.f, -20.f, -38.f, 20.f };
 		const float Span = 6.f + FMath::Min(SmoothSpeed, 900.f)*0.018f + Air*9.f;
@@ -887,6 +896,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float Bt = RingPhase * 1.95f - Tier * 0.35f, Beat = FMath::Sin(Bt + 0.55f * FMath::Sin(Bt)) * Span   /* (Claude di Manu) giu' di forza, su piano: come ali vere */ * (1.f - 0.24f * Tier);
 			const bool bWing = Tier < 1.f || !(In.Lost & (S > 0.f ? EyeLimb::LegR : EyeLimb::LegL));
 			if (GoldWing[w]->IsVisible() != bWing) { GoldWing[w]->SetVisibility(bWing, true); }
+			if (!In.Seat && !bOwn) { GoldWing[w]->SetRelativeRotation(Plumes.Pose(S, Tier)); continue; }   // (Claude di Manu) si aprono e si chiudono
 			GoldWing[w]->SetRelativeRotation(FRotator(Beat * 0.25f, S * (Open * 0.5f - 3.f), 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(S * (Beat + Open * (0.5f - 0.2f * Tier)))));
 		}
 		for (int32 w = 0; w < 4; ++w)
@@ -904,14 +914,49 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			const float Roll = Rest[w] + Hand * (bUpper ? Fan : -Fan) + Twist * 0.4f + (bUpper ? Hand * ReloadAlpha * 12.f : 0.f);
 			FQuat Hq = FRotator(SmoothPitch * 0.32f + Arc.Pitch() * 0.65f, Turn, 0.f).Quaternion() * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll));
 			if (Cp.K > 0.f && bUpper) { const int32 s = w < 2 ? 1 : 0; Hq = FQuat::Slerp(Hq, FQuat::FindBetweenNormals(FVector(22.f, Hand * 43.f, -5.f).GetSafeNormal(), EyeCast::ArmDir(Cp.Up[s], Cp.Out[s], Hand)), Cp.K); }
+			float ArmK = 1.f;
+			if (In.bPilot && bUpper && Root->GetAttachParent())
+			{
+				// (Claude di Manu) l'angelo che guida: le due mani alte sulla manetta e sulla cloche, quelle basse in grembo
+				const FVector G = Core->GetComponentTransform().InverseTransformPosition(Root->GetAttachParent()->GetComponentTransform().TransformPosition(FEyeCockpit::GripAt(w < 2 ? 1 : 0))) - HaloArm[w]->GetRelativeLocation();
+				const FVector Pm(PalmAt.X, Hand * PalmAt.Y, PalmAt.Z);
+				Hq = FQuat::FindBetweenNormals(Pm.GetSafeNormal(), G.GetSafeNormal());
+				ArmK = FMath::Clamp(float(G.Size() / Pm.Size()), 0.75f, 1.3f);
+			}
+			HaloArm[w]->SetRelativeScale3D(FVector(ArmK));
 			HaloArm[w]->SetRelativeRotation(Hq);
 		}
 	}
+
+	// (Claude di Manu) i robot: ogni piede segue il suo gradino, e da fermi i piedi non strisciano quando il busto si gira
+	const bool bFeet = !bSpider && !Core && Hip[0] && Hip[1] && !In.Seat && Active > 0.9f && !(In.Lost & (EyeLimb::LegL | EyeLimb::LegR));
+	if (bFeet)
+	{
+		const USceneComponent* Under = Root->GetAttachParent();
+		const FTransform At = Under ? Under->GetComponentTransform() : Root->GetComponentTransform();
+		FVector FootAt[2];
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const EyeMotion::FStep St = EyeMotion::Step(WalkPhase + s * PI);
+			FootAt[s] = At.TransformPosition(FVector(St.Reach * Reach * TravelFront, Hip[s]->GetRelativeLocation().Y + St.Reach * Reach * TravelSide, 0.f));
+		}
+		const float FeetZ = float(At.GetLocation().Z);
+		const AEyeVoxelWorld* VW = Owner ? AEyeVoxelWorld::Get(Owner) : nullptr;
+		Stance.Tick(Dt, FootAt, FeetZ, float(At.Rotator().Yaw), SmoothSpeed, Air < 0.2f && SlideBlend < 0.2f, [&](const FVector& P, float& Z)
+		{
+			if (!VW) { return false; }
+			Z = VW->GroundNear(FVector(P.X, P.Y, FeetZ), 52.f);
+			return true;
+		});
+		if (Stance.bStep) { WalkPhase += Dt * 11.f; }
+	}
+	else { Stance.Reset(); }
 
 	const int32 Legs = ((In.Lost & EyeLimb::LegL) ? 0 : 1) + ((In.Lost & EyeLimb::LegR) ? 0 : 1);
 
 	// tutto il corpo: accovacciato, seduto, senza gambe, morto (cade all'indietro); su e giu' col passo
 	float Drop = CrouchAlpha * 28.f + SitAlpha * 40.f + Land * 14.f + (Arc.Wind * 3.f + Arc.Finish * 5.f) * Active;
+	if (!bOwn) { Drop += Stance.Drop; }
 	if (Legs == 0) { Drop = FMath::Max(Drop, 88.f); }
 	const float Contact = EyeMotion::Support(WalkPhase)*Reach;
 	const float Height = FMath::Sqrt(85.f*85.f-Contact*Contact);
@@ -941,7 +986,24 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		// (Claude di Simo) il gesto: si inarca, si gira, si alza da terra
 		Root->SetRelativeLocationAndRotation(Stand + FVector(0.f, 0.f, bOwn ? 0.f : Cp.Rise * Cp.K), bOwn ? Upright : Upright * FRotator(Cp.Body * 0.6f * Cp.K, Cp.Twist * Cp.K, 0.f).Quaternion());
 	}
+	// (Claude di Manu) il ragno sul sedile: petto indietro e in alto, cosi' le zampe davanti arrivano ai comandi e la testa non ci finisce sopra
+	if (bSpider && In.bPilot) { Root->SetRelativeLocationAndRotation(FVector(-34.f, 0.f, -24.f), FRotator(4.f, 0.f, 0.f)); }
 	if (bSpider && SpiderKnee[0] && !In.Seat) { TickSpiderLegs(Dt, In, Air, Wall, LegRaise); }
+	// (Claude di Manu) il ragno che guida: le due zampe davanti nelle prese di manetta e cloche
+	if (bSpider && SpiderKnee[0] && In.bPilot && Root && Root->GetAttachParent())
+	{
+		const FTransform Seat = Root->GetAttachParent()->GetComponentTransform();
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const int32 i = s ? 3 : 0;
+			if (!SpiderLeg[i] || !SpiderKnee[i]) { continue; }
+			FTransform Fe, Ti;
+			FEyeCockpit::SolveLeg(SpiderLeg[i]->GetComponentLocation(), Seat.TransformPosition(FEyeCockpit::JointAt(s) + FEyeCockpit::SocketTip(s)),
+				Seat.TransformVectorNoScale(FVector(0.f, s ? 0.75f : -0.75f, 0.8f)), (float)SpiderLeg[i]->GetComponentScale().GetAbsMax(), Fe, Ti);
+			SpiderLeg[i]->SetWorldRotation(Fe.GetRotation());
+			SpiderKnee[i]->SetWorldRotation(Ti.GetRotation());
+		}
+	}
 
 	for (int32 s = 0; s < 2; ++s)
 	{
@@ -949,7 +1011,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float F = WalkPhase + s * PI;
 		const EyeMotion::FStep Foot = EyeMotion::Step(F);
 		const float Swing = Foot.Reach*28.f*WalkAmount;
-		const float Lift = Foot.Lift*Reach*0.52f;
+		const float Lift = Foot.Lift*(Reach*0.52f + (Stance.bStep ? 10.f : 0.f)) + (bOwn ? 0.f : Stance.Up[s]);
 		const float SideStep = Foot.Reach*Reach*TravelSide;
 		// in salto: salendo la gamba davanti si raccoglie, scendendo si distendono tutte e due
 		const float Tuck = Air*(s ? 8.f+14.f*Motion.Rise : 5.f+10.f*Motion.Rise);
@@ -960,7 +1022,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		const float HipPose = FMath::Lerp(FMath::Lerp(Leg.Hip,78.f,SlideBlend),89.f,Boot);
 		const float KneePose = FMath::Lerp(FMath::Lerp(Leg.Knee,-16.f,SlideBlend),-9.f,Boot);
 		const float Abduction = FMath::RadiansToDegrees(FMath::Atan2(-SideStep,Down));
-		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,In.Seat == 2 ? 72.f : 86.f,SitAlpha)*(1.f-DeadAlpha),0.f,Abduction)); }
+		if (Hip[s]) { Hip[s]->SetRelativeRotation(FRotator(FMath::Lerp(HipPose+Lean,In.Seat == 2 ? 72.f : 86.f,SitAlpha)*(1.f-DeadAlpha),bFeet ? Stance.Yaw : 0.f,Abduction)); }
 		if (Knee[s]) { Knee[s]->SetRelativeRotation(FRotator(FMath::Lerp(KneePose,In.Seat == 2 ? -38.f : -78.f,SitAlpha)*(1.f-DeadAlpha),0.f,0.f)); }
 		if (Tail[s] && Holding && Hip[s])
 		{
@@ -1033,10 +1095,11 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			P += s==0 ? Throw*68.f-ReloadAlpha*24.f : -Throw*14.f+Kick*5.f;
 			Y += s==0 ? -Throw*19.f+Draw*17.f : -ReloadAlpha*5.f;
 		}
-		if (In.bGrip && Elbow[s] && !(In.Lost & (s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR)))
+		const bool bCabin = In.bPilot && Root && Root->GetAttachParent();   // (Claude di Manu) in cabina: su cloche e manetta, dove le vede chi guida
+		if ((In.bGrip || bCabin) && Elbow[s] && !(In.Lost & (s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR)))
 		{
 			// (Claude di Manu) la mano sul volante davvero: spalla e gomito calcolati fino all'impugnatura
-			const FVector G = AimRoot->GetComponentTransform().InverseTransformPosition(In.Grip[s]) - Shoulder[s]->GetRelativeLocation();
+			const FVector G = AimRoot->GetComponentTransform().InverseTransformPosition(In.bGrip ? In.Grip[s] : Root->GetAttachParent()->GetComponentTransform().TransformPosition(FEyeCockpit::GripAt(s))) - Shoulder[s]->GetRelativeLocation();
 			const float L1 = FMath::Max(10.f, (float)Elbow[s]->GetRelativeLocation().Size()), L2 = L1 * 1.18f, Fl = FVector2D(G.X, G.Y).Size();
 			const EyeMotion::FLeg Arm = EyeMotion::Solve(Fl, -G.Z, L1, L2);
 			const float Th = FMath::RadiansToDegrees(FMath::Atan2(Fl, -(float)G.Z));
@@ -1474,6 +1537,7 @@ void FEyeAvatar::TickSpiderLegs(float Dt, const FEyeAvatarIn& In, float Air, flo
 	const AEyeVoxelWorld* VW = Owner ? AEyeVoxelWorld::Get(Owner) : nullptr;
 	const FVector Vel = Gait.bSet && Dt > 0.0001f && FVector::DistSquared(W.GetLocation(), LastRoot) < FMath::Square(400.f) ? (W.GetLocation() - LastRoot) / Dt : FVector::ZeroVector;
 	LastRoot = W.GetLocation();
+	if (In.OwnEye <= 0.f && Wall < 0.05f) { Root->AddLocalRotation(Gait.Tilt); }   // il corpo segue la pendenza sotto le zampe
 	RootVel = FMath::Lerp(RootVel, Wall > 0.5f ? Vel : FVector(Vel.X, Vel.Y, 0.f), EyeMotion::Blend(14.f, Dt));
 	const bool bDead = (In.Flags & EyePoseFlags::Dead) != 0;
 	const float Floor = Wall > 0.05f ? 0.f : -float(Root->GetRelativeLocation().Z);   // il corpo si abbassa, il terreno no

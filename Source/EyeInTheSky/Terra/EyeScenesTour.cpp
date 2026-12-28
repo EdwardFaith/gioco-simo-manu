@@ -1,6 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) PROVA: IL GIRO DEI GRANDI SCENARI (Terra/EyeTerraGenScenes.cpp).
 // -EyeScenari: sui pianeti -EyeCityOnly=0,3,8 (se manca: questi tre) fotografa i quattro monumenti, dalla strada e dall'alto, e misura
-// i fotogrammi. -EyeCityHour=0.4: l'ora. -EyeScenariCapitale: quelli della capitale.
+// i fotogrammi. -EyeScenariMare: solo la riva piu' vicina di ogni pianeta, da terra e dall'alto. -EyeCityHour=0.4: l'ora. -EyeScenariCapitale: quelli della capitale.
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Terra/EyeTerraSky.h"
@@ -41,7 +41,31 @@ void EyeScenesTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		for (const FString& Bit : Bits)
 		{
 			const int32 Pl = FCString::Atoi(*Bit), AX0 = FloorDiv(Pl * PlanetSpacing, LP);
-			FIntPoint Found[64]; bool bOk[64] = {};
+			if (FParse::Param(FCommandLine::Get(), TEXT("EyeScenariMare")))
+			{
+				// la riva: un punto asciutto con tanta acqua fonda davanti
+				auto H = [&](int32 X, int32 Y) { return Gen.Sample(Pl * PlanetSpacing + X, Y).Height; };
+				bool bGot = false;
+				for (int32 r = 4; r < 160 && !bGot; ++r) for (int32 s = 0; s < 32 && !bGot; ++s)
+				{
+					const double A = s * PI / 16.0; const int32 X = int32(FMath::Cos(A) * r * 100), Y = int32(FMath::Sin(A) * r * 100);
+					if (H(X, Y) < WaterLevel + 1 || H(X, Y) > WaterLevel + 14) { continue; }
+					for (int32 q = 0; q < 8 && !bGot; ++q)
+					{
+						const FVector Dv(FMath::Cos(q * PI / 4.0), FMath::Sin(q * PI / 4.0), 0.0);
+						bool bSea = true;
+						for (int32 d = 30; d <= 150 && bSea; d += 20) { bSea = H(X + int32(Dv.X * d), Y + int32(Dv.Y * d)) < WaterLevel - 3; }
+						if (!bSea) { continue; }
+						bGot = true;
+						const FVector C = FVector(Pl * PlanetSpacing + X, Y, FMath::Max((float)H(X, Y), (float)WaterLevel)) * VoxelSize;
+						FStop S; S.Pl = Pl; S.Scene = 95; S.From = C + FVector(0, 0, 260); S.At = S.From + Dv * 3000.0 - FVector(0, 0, 330); Stops.Add(S);
+						S.bHigh = true; S.From = C + Dv * 2500.0 + FVector(0, 0, 900); S.At = S.From + Dv * 3000.0 - FVector(0, 0, 900); Stops.Add(S);
+					}
+				}
+				if (!bGot) { UE_LOG(LogTemp, Warning, TEXT("EyeScenari: %d nessun mare"), Pl); }
+				continue;
+			}
+			FIntPoint Found[80]; bool bOk[80] = {};
 			int32 First = 1, Until = 4;   // -EyeScenariDa= -EyeScenariA=: 5..8 le case, 11..54 le citta' della trama, 60..64 i relitti
 			FParse::Value(FCommandLine::Get(), TEXT("EyeScenariDa="), First); FParse::Value(FCommandLine::Get(), TEXT("EyeScenariA="), Until);
 			for (int32 r = 6; r < 70; ++r) for (int32 s = 0; s < r * 8; ++s)
@@ -60,11 +84,12 @@ void EyeScenesTour(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				for (int32 r = 0; r < 14; ++r) for (int32 j = -r; j <= r; ++j) for (int32 i = -r; i <= r; ++i)
 				{
 					FGenerator::FRelic Re;
-					if (FMath::Max(FMath::Abs(i), FMath::Abs(j)) != r || !Gen.RelicIn(Cx + i, j, Re) || bOk[60 + FMath::Min(Re.Kind, 3)] && Re.Kind != 4) { continue; }
+					if (FMath::Max(FMath::Abs(i), FMath::Abs(j)) != r || !Gen.RelicIn(Cx + i, j, Re) || bOk[60 + Re.Kind] && Re.Kind != 4) { continue; }
 					static bool bPit = false; if (Re.Kind == 4) { if (bPit) { continue; } bPit = true; } else { bOk[60 + Re.Kind] = true; }
+					const double Far = Re.Kind >= 10 ? 2.7 : 1.0;   // le rovine immense si guardano da lontano
 					const FVector C = FVector(Re.X, Re.Y, Re.Z) * VoxelSize;
-					FStop S; S.Pl = Pl; S.Scene = 60 + Re.Kind; S.From = C + FVector(-3300.0, -1700.0, 420.0); S.At = C + FVector(0, 0, 900.0); Stops.Add(S);
-					S.bHigh = true; S.From = C + FVector(-2900.0, -2900.0, 2600.0); S.At = C + FVector(0, 0, Re.Kind == 4 ? 0.0 : 600.0); Stops.Add(S);
+					FStop S; S.Pl = Pl; S.Scene = 60 + Re.Kind; S.From = C + FVector(-3300.0 * Far, -1700.0 * Far, 420.0); S.At = C + FVector(0, 0, Far > 1.0 ? 2200.0 : 900.0); Stops.Add(S);
+					S.bHigh = true; S.From = C + FVector(-2900.0 * Far, -2900.0 * Far, 2600.0 * Far); S.At = C + FVector(0, 0, Re.Kind == 4 ? 0.0 : 600.0); Stops.Add(S);
 				}
 			}
 			for (int32 k = First; k <= FMath::Min(Until, 54); ++k)

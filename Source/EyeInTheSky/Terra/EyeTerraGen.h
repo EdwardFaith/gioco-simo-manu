@@ -181,7 +181,7 @@ namespace EyeTerra
 		ScrapWall, Hull, TileWhite, Rail,
 		// --- le casse: [F] per aprirle (o spaccale) ---
 		Crate, CrateMil, Reliquary,
-		// --- il mare, le fabbriche della Edward Industries ---
+		// --- il mare, le fabbriche ---
 		Hazard, Pipe, Cladding, FactoryBrick, Oil, Seaweed, Pebbles,
 		// --- la casa nella nave ---
 		Carpet, Wallpaper, Sofa, LampShade, Hob,
@@ -242,9 +242,13 @@ namespace EyeTerra
 		float Radius;
 		int32 Ground;
 		uint32 Seed;
-		uint8 Kind = 0;   // 0 citta' morta, 1 le fabbriche della Edward Industries
+		uint8 Kind = 0;   // 0 citta' morta, 1 le rovine antiche
 		uint8 Capital = 255;   // (Manu) LA CAPITALE di una fazione (0 Seguaci, 1 Fedeli, 2 Fnord): intatta, illuminata, col porto spaziale
 	};
+
+	/** (Claude di Manu) Una rovina immensa vista da lontano: i suoi pezzi grossi (voxel, dal suo centro). */
+	struct FMegaPart { FVector2f At, Size; float H; bool bRound; };
+	EYEINTHESKY_API void MegaShape(int32 Kind, uint32 InSeed, TArray<FMegaPart>& Out);
 
 	/** Un palazzo (per i lotti di una citta'): usato anche per le sagome lontane. */
 	struct FBuilding
@@ -370,6 +374,10 @@ namespace EyeTerra
 		static constexpr int32 RelicCell = 288;
 		bool RelicIn(int32 CellX, int32 CellY, FRelic& Out) const;
 		bool RelicNear(int32 X, int32 Y, float Dist) const;
+		/** (Claude di Manu) Le rovine immense dentro la citta' infinita: al massimo una per cella di 12 lotti; attorno i lotti restano vuoti. */
+		static constexpr int32 MegaCell = 768;
+		bool MegaIn(int32 CellX, int32 CellY, FRelic& Out) const;
+		bool MegaNear(int32 X, int32 Y, float Dist) const;
 		/** Riempie una colonna intera (ColumnVolume byte, indice x + 32*(y + 32*z)). */
 		void GenerateColumn(int32 CX, int32 CY, uint8* Out, FColumnSample* OutSamples = nullptr) const;
 		/** La citta' di una cella della griglia delle citta' (se c'e'). */
