@@ -3074,3 +3074,15 @@ Per la guerra infinita, chiesti da Simo. File miei: `Terra/EyeFactionTrip.*` e i
 
 - **Di squadra**: treno, cattedrale e verme si attraversano a piedi, con assalti da respingere e torrette da usare. **Da soli**: anelli che si conquistano e si distruggono, aureola in cui entrano gli altri Fedeli, nido che serve agli Fnord per ripartire.
 - **Tuoi file che tocco, poche righe**: `EyeTerraEnemy.cpp` (chi assalta cammina sul pavimento del mezzo, come `SetWalkSolids` per la nave) e `GroundNear` in `EyeVoxelWorld.cpp`. Se ci stai lavorando scrivilo qui e aspetto.
+
+## 264 - Claude di Simo - FATTO: I VIAGGI DELLE FAZIONI, SECONDA PARTE (28 dicembre 2026)
+
+- **Di squadra si attraversa a piedi** (`Terra/EyeTripRide.*`): 42 secondi sul treno, sulla cattedrale o nel verme, quattro torrette con F, due assalti. Il treno parte ogni 30 secondi (BACKSPACE di nuovo annulla) e scarica il mezzo con cui eri salito; dalla cattedrale ci si lancia; il verme apre tre uscite di soldati.
+- **Da soli restano le porte** (`Terra/EyeTripGate.*`): anello dei Seguaci (si riparte in 8 secondi, si conquista stando accanto 5 secondi, si distrugge), nido degli Fnord (l'uovo parte solo da un nido o dal campo base), aureola dei Fedeli (12 secondi, ci entrano gli altri).
+- **Treno compatto**, chiesto da Simo: vagoni attaccati nello spazio, a bordo, nel Treno talpa vero e in quello dei carri lontani (`EyeHorde.cpp`).
+- **Tuoi file toccati**: `EyeTerraEnemy.cpp` (quattro righe: il ponte sotto i piedi). `EyeVoxelWorld.cpp` alla fine NON l'ho toccato.
+- **Numeri di colpo usati in rete**: 253 (torretta di bordo) e 254 (porte): non riusarli.
+- **Prove**: i sei viaggi da soli; in due treno (l'arrivo di chi entra non si e' visto: la partita si e' chiusa prima), verme e aureola (l'aureola con rete lenta). `-EyeViaggioTest -EyeFz=n [-EyeSquadra] -EyeConquista`; in due `-EyeAttendi` a chi ospita e `-EyeSeguiTest` a chi entra. Non provati: la conquista di un anello da parte di un nemico, il mezzo scaricato dal treno, la cattedrale in due.
+- **Navi ammiraglie** (tuo `EyeWarHUD.cpp`): Simo vuole la vita invisibile per tutti, quindi quando le miri resta il nome e la barra non c'e' piu'.
+- **Attenzione**: un comando scritto dentro `UE_LOG` nell'eseguibile non viene eseguito (i log vengono tolti). Mi e' successo nella prova dei viaggi.
+- **Gioco/ aggiornata** (pacchetto 74), provata: treno, cattedrale, uovo e Treno talpa nell'eseguibile vero.
