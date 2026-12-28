@@ -259,7 +259,7 @@ private:
 	enum EDuty : uint8 { DutyNone = 0, DutyGuard /* tiene un punto, faccia fuori */, DutyPatrol /* gira fra i punti, corre dove attaccano */, DutySupply /* porta casse e operai da una caserma all'altra */ };
 	enum ESquadMode : uint8 { Attack = 0, Defend, Follow, HoldPos, MoveTo, Retreat, Build /* (Manu) operai al cantiere */ };
 
-	enum ERole : uint8 { RoleAssault = 0 /* entra nel rettangolo */, RoleSapper /* spegne il generatore */, RoleFire /* copre da lontano */ };
+	enum ERole : uint8 { RoleAssault = 0 /* entra nel rettangolo */, RoleFire /* copre da lontano */ };
 	// (Claude di Manu) LA TESTA DEI SOLDATI (Terra/EyeHordeTactics.cpp)
 	/** L'attacco di una parte in una citta': una caserma alla volta, prima il raduno e poi tutti insieme. */
 	struct FAttack { int32 Target = -1; uint8 Stage = 0; float T = 0.f; int32 Peak = 0; FVector Rally = FVector::ZeroVector, Dir = FVector::ForwardVector; };

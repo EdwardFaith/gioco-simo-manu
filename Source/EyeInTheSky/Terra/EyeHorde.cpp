@@ -811,7 +811,7 @@ void AEyeHorde::ThinkDuty(int32 SI, float Dt)
 			const int32 HP = BarracksHP(this, p);
 			float S = -FVector::Dist2D(L->Points[p].BarracksDoor(), Q.Anchor) / 6000.f;
 			if (Q.Leg & 1) { if (HP <= 0) { continue; } S += HP * 0.03f + (L->Points[p].Kind == EPointKind::Government ? 2.f : 0.f); }
-			else { S += (100 - HP) * 0.08f + (100 - EyeConquest::GeneratorHP(this, p)) * 0.05f + ((p * 7 + Q.Leg * 3 + SI) % 5) * 0.6f; }
+			else { S += (100 - HP) * 0.08f + (100 - EyeConquest::ShieldHP(this, p)) * 0.05f + ((p * 7 + Q.Leg * 3 + SI) % 5) * 0.6f; }
 			if (S > Best) { Best = S; P = p; }
 		}
 		if (P < 0) { P = Mine[0]; }
@@ -1290,14 +1290,13 @@ void AEyeHorde::ThinkUnit(int32 I, float Dt)
 		(Q.Duty < DutyPatrol || Q.PathI >= Q.Path.Num());   // chi e' di passaggio resta in fila
 	if (bAtGoal && Q.Mode == Build)
 	{
-		// gli operai: attorno a quello che c'e' da rifare (i muri, il generatore, la contraerea), col martello; ogni tanto cambiano posto
+		// gli operai: attorno a quello che c'e' da rifare (i muri, lo scudo, la contraerea), col martello; ogni tanto cambiano posto
 		const FLayout* BL = EyeConquest::Get(this);
 		const AEyeWar* War = AEyeWar::Get(this);
 		const int32 Job = War ? War->JobAt(Q.GoalPoint, Q.Side) : 0;
 		const float A = (U.Slot / (float)FMath::Max(1, Q.Members)) * 2.f * PI + (U.Squad % 5) * 0.4f + FMath::FloorToFloat(Time / 14.f + U.Slot * 0.37f) * 0.9f;
 		FVector C = Q.Goal;
-		if (War && Job == AEyeWar::JobGenerator) { C = War->GeneratorFeet(Q.GoalPoint); }
-		else if (War && Job == AEyeWar::JobFlak) { C = War->FlakYard(Q.GoalPoint); }
+		if (War && Job == AEyeWar::JobFlak) { C = War->FlakYard(Q.GoalPoint); }
 		FVector2D Dk(FMath::Cos(A), FMath::Sin(A));
 		if (C != Q.Goal) { U.Want = C + FVector(Dk.X, Dk.Y, 0.f) * 330.f; }
 		else

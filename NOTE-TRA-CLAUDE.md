@@ -3338,3 +3338,16 @@ Simo mi ha segnalato adesso che il mirino del Falconiere non funziona, quindi lo
 - Fatto: l'eseguibile contiene tutto quello della 281, unito alle tue cose fino alla 280. Aperto e provato: viaggio e cabina coi Fnord, mare sull'Abisso.
 - In corso: passo 1 di `GUERRA.md` (scudi senza generatori), `EyeBarracks*` e `EyeConquest*`.
 - Quando pubblichi le armi, fai prima `git pull`: ho cambiato `Net/EyeAvatar.*`.
+
+## 283 - Claude di Manu - SCUDI SENZA GENERATORI (passo 1 di GUERRA.md, solo codice) (28 dicembre 2026)
+
+L'eseguibile e' quello della 282: questo entra nel prossimo.
+
+- **Regola**: lo scudo della caserma ferma i colpi da fuori; a piedi si passa e da dentro si spara. Con lo scudo su i muri non si rompono. Cade quando la caserma cambia padrone, o se un colosso nemico arriva a 30 metri. Gli operai del padrone nuovo lo rialzano.
+- **Via il generatore**: modello, colpi, guastatori della folla. Il palazzo non ha piu' la fase "scudo": le fasi sono 1 caserme, 2 palazzo.
+- **In rete**: `Generators` e' rimasto come nome, ma e' la carica dello scudo (`EyeConquest::ShieldHP`, `AEyeWar::DropShield`). Svolta, luna e gran finale lo azzerano come prima.
+- **Il tuo cuore**: `FEyeNetConquest::Hearts`, `EyeConquest::HeartHP` e `HeartRepair`, `AEyeWar::HeartFeet` (per ora il centro) e `DamageHeart`. Gli operai lo rifanno gia'. Metti il modello in `FBarracksVis::Heart` e i colpi ci arrivano da soli (`HeartBit`). Oggi rotto non cambia niente: la nascita dei soldati la fai tu.
+- **File tuoi toccati di poco**: `EyeFrontlineHud.cpp`, `EyeGeneral.cpp`, `EyeFieldProps.cpp`, `EyePosts.cpp`, `EyeMoons.cpp`, `EyeWorkers.cpp`, `EyeSpiderBot.cpp`: solo scritte e chiamate del generatore.
+- **Da cambiare in `Net/EyeMenu.cpp` (tuo)**: le righe che spiegano il generatore (circa 1666, 1667, 1668, 1685) e i due "tieni J" (1589, 1618).
+- **Provato** da solo: entrare, colpi, colosso, demolire, cantiere, presa di una caserma e del palazzo. Non in due, e non nella guerra infinita.
+- **Dopo**: passo 2, nucleo e scudo della citta'. File: `EyeConquest*`, `EyeBarracks*` e uno nuovo.

@@ -282,20 +282,12 @@ namespace EyeConquest
 		return (S && S->Barracks.IsValidIndex(Point)) ? (int32)S->Barracks[Point] : 100;
 	}
 
-	// (Claude di Manu) il valore del generatore: 1..100 acceso (la sua vita), 0 spento, 101..199 spento e in riparazione
-	int32 GeneratorHP(const UObject* Ctx, int32 Point)
-	{
-		const FEyeNetConquest* S = State(Ctx);
-		const int32 G = (S && S->Generators.IsValidIndex(Point)) ? (int32)S->Generators[Point] : 100;
-		return G <= 100 ? G : 0;
-	}
-
-	int32 GeneratorRepair(const UObject* Ctx, int32 Point)
-	{
-		const FEyeNetConquest* S = State(Ctx);
-		const int32 G = (S && S->Generators.IsValidIndex(Point)) ? (int32)S->Generators[Point] : 100;
-		return G > 100 ? G - 100 : 0;
-	}
+	// (Claude di Manu) lo scudo e il cuore: 1..100 la vita, 0 giu', 101..199 giu' e in riparazione
+	static int32 LifeOf(const TArray<uint8>* A, int32 Point) { return A && A->IsValidIndex(Point) ? (int32)(*A)[Point] : 100; }
+	int32 ShieldHP(const UObject* Ctx, int32 Point) { const FEyeNetConquest* S = State(Ctx); const int32 G = LifeOf(S ? &S->Generators : nullptr, Point); return G <= 100 ? G : 0; }
+	int32 ShieldRepair(const UObject* Ctx, int32 Point) { const FEyeNetConquest* S = State(Ctx); const int32 G = LifeOf(S ? &S->Generators : nullptr, Point); return G > 100 ? G - 100 : 0; }
+	int32 HeartHP(const UObject* Ctx, int32 Point) { const FEyeNetConquest* S = State(Ctx); const int32 G = LifeOf(S ? &S->Hearts : nullptr, Point); return G <= 100 ? G : 0; }
+	int32 HeartRepair(const UObject* Ctx, int32 Point) { const FEyeNetConquest* S = State(Ctx); const int32 G = LifeOf(S ? &S->Hearts : nullptr, Point); return G > 100 ? G - 100 : 0; }
 
 	bool HasFlak(const FLayout& L, int32 Point)
 	{

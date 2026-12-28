@@ -184,7 +184,7 @@ void AEyeWar::FireTowers(FEyeNetConquest& S)
 		for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p)
 		{
 			if (S.Owners[p] != Gov || S.Generators[p] == 0 || S.Generators[p] > 100) { continue; }
-			DamageGenerator(S, p, 1e6f, X.Owner);
+			DropShield(S, p, X.Owner, TEXT("IL CANNONE DELLA TORRE"));
 			break;
 		}
 		Announce(FString::Printf(TEXT("IL CANNONE DELLA TORRE COLPISCE %s"), *CI.Name), CI.Center(), CI.BattleRadius() + 200000.f);

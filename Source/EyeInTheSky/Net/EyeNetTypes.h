@@ -486,9 +486,11 @@ struct FEyeNetConquest
 	/** (Manu) LE CASERME: la vita della caserma di ogni punto, 0..100 (0 = distrutta). Il cantiere (chi la rifa' e quanto)
 	 *  e' nel suo FEyeNetFront: Capper = chi costruisce, Progress = quanto, CountN = gli operai di ogni parte. */
 	UPROPERTY() TArray<uint8> Barracks;
-	/** (Claude di Manu) IL GENERATORE DELLO SCUDO di ogni caserma, 0..100: finche' e' acceso (> 0) la caserma e' protetta
-	 *  dallo scudo e non si rompe. Si distrugge a colpi ed esplosioni; gli operai di chi la tiene lo riparano. */
+	/** (Claude di Manu) LA CARICA DELLO SCUDO di ogni caserma: 1..100 acceso, 0 giu', 101..199 giu' e gli operai lo ricaricano.
+	 *  Non c'e' piu' un generatore da rompere: cade quando la caserma cambia padrone, o se un colosso nemico arriva vicino. */
 	UPROPERTY() TArray<uint8> Generators;
+	/** (Claude di Manu, per Simo) IL CUORE di ogni caserma: 1..100 la sua vita, 0 rotto, 101..199 rotto e in riparazione. */
+	UPROPERTY() TArray<uint8> Hearts;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;

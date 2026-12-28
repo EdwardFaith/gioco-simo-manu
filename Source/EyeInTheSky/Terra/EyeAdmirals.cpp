@@ -409,6 +409,7 @@ void AEyeWar::ServerOfferWar(const TArray<uint8>& Data)
 	BuildLeft.Reset();
 	TakeF.Reset();
 	GenHPF.Reset();
+	HeartHPF.Reset();
 	Waves.Reset();
 	SaveTimer = 2.f;
 	Announce(TEXT("SI CONTINUA LA STORIA PIU' RECENTE: QUELLA DI CHI E' APPENA ENTRATO"));

@@ -59,7 +59,8 @@ namespace
 			switch (Job)
 			{
 			case AEyeWar::JobRuin: R.What = TEXT("CASERMA RASA AL SUOLO"); if (bWork) { R.Done = F->Build; } break;
-			case AEyeWar::JobGenerator: R.What = TEXT("SCUDO SPENTO, IL GENERATORE E' ROTTO"); if (bWork) { R.Done = FMath::Max(GeneratorHP(War, p), GeneratorRepair(War, p)); } break;
+			case AEyeWar::JobShield: R.What = TEXT("SCUDO GIU'"); if (bWork) { R.Done = FMath::Max(ShieldHP(War, p), ShieldRepair(War, p)); } break;
+			case AEyeWar::JobHeart: R.What = TEXT("CUORE DELLA CASERMA ROTTO"); if (bWork) { R.Done = FMath::Max(HeartHP(War, p), HeartRepair(War, p)); } break;
 			case AEyeWar::JobWalls: R.What = FString::Printf(TEXT("MURI ROTTI, NE RESTA IL %d%%"), BarracksHP(War, p)); if (bWork) { R.Done = F->Build; } break;
 			default: R.What = TEXT("CONTRAEREA ROTTA"); if (bWork) { R.Done = FlakHP(War, p); } break;
 			}
@@ -196,7 +197,7 @@ void AEyeTerraHUD::DrawWorkers(AEyeSurvivor* P)
 	{
 		const FJobRow& R = All[i];
 		const bool bHover = MouseX >= X && MouseX <= X + ListW && MouseY >= Y && MouseY <= Y + RowH;
-		const FLinearColor KC = R.Kind == AEyeWar::JobRuin ? Hot : (R.Kind == AEyeWar::JobGenerator ? FLinearColor(0.35f, 0.7f, 1.f) : (R.Kind == 5 ? Bone : Gold));
+		const FLinearColor KC = R.Kind == AEyeWar::JobRuin ? Hot : (R.Kind == AEyeWar::JobShield ? FLinearColor(0.35f, 0.7f, 1.f) : (R.Kind == 5 ? Bone : Gold));
 		DrawRect(bHover ? FLinearColor(0.07f, 0.11f, 0.12f, 1.f) : FLinearColor(0.028f, 0.042f, 0.05f, 0.96f), X, Y, ListW, RowH);
 		DrawRect(KC, X, Y, 6.f * U, RowH);
 		Text(R.Name, X + 20.f * U, Y + 6.f * U, FLinearColor::White, 0.6f * U);

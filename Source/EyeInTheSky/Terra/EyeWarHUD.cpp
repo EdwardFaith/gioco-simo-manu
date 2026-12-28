@@ -271,7 +271,7 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				Text(Lab, Sc.X, Sc.Y - 16.f * U, Pt.Owner == Mine ? FLinearColor::White : C, 0.46f * U, true);
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Sc.X - BW2 * 0.5f, Sc.Y, BW2, 6.f * U);
 				DrawRect(C, Sc.X - BW2 * 0.5f, Sc.Y, BW2 * Pt.HP / 100.f, 6.f * U);
-				// (Claude di Manu) lo scudo: acceso (col generatore) o giu'
+				// (Claude di Manu) lo scudo: acceso o giu'
 				const FLinearColor ShC(0.35f, 0.65f, 1.f);
 				const FLinearColor Warn(1.f, 0.4f, 0.2f);
 				const bool bLocked = Pt.Kind == EPointKind::Government && Pt.Owner != Mine && H.Phase < 2;
@@ -280,21 +280,10 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 				if (Pt.Capper >= 0 && Pt.Progress > 0) { St = FString::Printf(TEXT("%s %d%%"), Pt.Capper == Mine ? TEXT("LA STATE PRENDENDO") : TEXT("LA STANNO PRENDENDO"), FMath::RoundToInt(Pt.Progress * 100.f)); Sc2 = SideColor(Pt.Capper); }
 				else if (bLocked && Pt.Gen > 0) { St = TEXT("IL PALAZZO VIENE DOPO LE CASERME"); Sc2 = ShC; }
 				else if (H.bCut) { St = TEXT("ACCERCHIATA: SCUDO SPENTO"); }
-				else if (Pt.Gen > 0) { St = Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : TEXT("SCUDO ACCESO: SPEGNI IL GENERATORE"); Sc2 = ShC; }
-				else if (Pt.GenRepair > 0) { St = FString::Printf(TEXT("SCUDO GIU' - OPERAI AL GENERATORE %d%%"), Pt.GenRepair); Sc2 = WGold; }
+				else if (Pt.Gen > 0) { St = Pt.Owner == Mine ? TEXT("SCUDO ACCESO") : TEXT("LO SCUDO FERMA SOLO I COLPI: ENTRA A PIEDI"); Sc2 = ShC; }
+				else if (Pt.GenRepair > 0) { St = FString::Printf(TEXT("SCUDO GIU' - GLI OPERAI LO RIALZANO %d%%"), Pt.GenRepair); Sc2 = WGold; }
 				else { St = Pt.Owner == Mine ? TEXT("SCUDO GIU': CHIAMA GLI OPERAI (F7)") : TEXT("SCUDO GIU': ENTRA NEL RETTANGOLO"); }
 				Text(St, Sc.X, Sc.Y + 9.f * U, Sc2, 0.4f * U, true);
-				// il segno sul generatore (vicino)
-				if (Pt.Gen > 0 && Pt.Dist < 16000.f)
-				{
-					const FVector Gs = Canvas->Project(Pt.Generator + FVector(0.f, 0.f, 650.f));
-					if (Gs.Z > 0.f && Gs.X > 0.f && Gs.X < SW && Gs.Y > Y0 + PH + 20.f * U && Gs.Y < SH)
-					{
-						Text(TEXT("GENERATORE"), Gs.X, Gs.Y - 14.f * U, ShC, 0.4f * U, true);
-						DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Gs.X - 40.f * U, Gs.Y, 80.f * U, 5.f * U);
-						DrawRect(ShC, Gs.X - 40.f * U, Gs.Y, 80.f * U * Pt.Gen / 100.f, 5.f * U);
-					}
-				}
 			}
 			else if (Pt.Builder >= 0 && Pt.Build > 0.f)
 			{
