@@ -132,7 +132,7 @@ namespace EyeTerra
 					if (D > R) { return 0; }
 					if (D < R - 1.7f) { return L.Z < 3.f ? (uint8)Ember : (uint8)0; }
 					if (L.Z < 6.f && FMath::Cos(A * 10.f) > 0.1f) { return 0; }   // i piedi incrociati: si vede il fuoco
-					if (L.Z > H - 3.f) { return FMath::Fmod(A + 10.f, 0.6f) < 0.3f ? (uint8)Hazard : P.Trim; }
+					if (L.Z > H - 3.f) { return L.Z > H - 1.2f ? P.Trim : P.Dark; }   // l'orlo: un anello scuro e la cornice (prima denti a strisce gialle)
 					return FMath::Fmod(L.Z, 11.f) < 1.f ? P.Trim : (FMath::Cos(A * 16.f) > 0.9f ? P.Alt : P.Main);
 				});
 			}

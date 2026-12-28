@@ -50,9 +50,14 @@ void EyeLook::Apply(UObject* Ctx, UMaterialParameterCollection* MPC, UDirectiona
 	// la luce si tocca solo quando cambia (rifarla costa)
 	const float Angle = bSoft ? 1.5f : 0.78f;
 	const bool bOcc = bSoft && !bSpace;
-	if (Sun->LightSourceAngle != Angle || (Sun->bEnableLightShaftOcclusion != 0) != bOcc)
+	// Keep the shadow under boots and armour local, independent of camera distance.
+    const float Contact = bOcc ? 12.f : 0.03f;
+    if (Sun->ContactShadowLength != Contact || bool(Sun->ContactShadowLengthInWS) != bOcc || Sun->LightSourceAngle != Angle || (Sun->bEnableLightShaftOcclusion != 0) != bOcc)
 	{
-		Sun->LightSourceAngle = Angle;            // ombre piu' morbide lontano da chi le fa
+		Sun->ContactShadowLengthInWS = bOcc;
+        Sun->ContactShadowLength = Contact;
+        Sun->ContactShadowCastingIntensity = bOcc ? 0.78f : 1.f;
+        Sun->LightSourceAngle = Angle;            // ombre piu' morbide lontano da chi le fa
 		Sun->bEnableLightShaftOcclusion = bOcc;   // e l'ombra dei palazzi dentro la foschia
 		Sun->OcclusionMaskDarkness = 0.6f;
 		Sun->MarkRenderStateDirty();

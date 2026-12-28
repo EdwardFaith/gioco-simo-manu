@@ -88,8 +88,11 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 {
 	if (Solid.Parts.Num() == 0)
 	{
-		SolidISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
-		SolidISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+		// (Claude di Manu) i pezzi che saltano sono cubi spaccati, con la grana della pietra (Tools/schegge_blender.py, build_schegge_material.py)
+		UStaticMesh* Chip = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_FX_Scheggia.SM_FX_Scheggia"));
+		UMaterialInterface* ChipMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_TerraScheggia.M_TerraScheggia"));
+		SolidISM->SetStaticMesh(Chip ? Chip : EyeAssets::Shape(TEXT("Cube")));
+		SolidISM->SetMaterial(0, ChipMat ? ChipMat : EyeAssets::Material(TEXT("M_TerraParticle")));
 		GlowISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 		GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
 		InitPool(Solid, SolidISM, MaxSolid);
@@ -403,7 +406,13 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		if (D.Y > 2000.f) { P.Y -= 4000.f; } else if (D.Y < -2000.f) { P.Y += 4000.f; }
 		if (D.Z < -600.f) { P.Z += 2000.f; } else if (D.Z > 1400.f) { P.Z -= 2000.f; }
 		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) * AshSize : 0.f;
-		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
+		// Wind-swept flakes and elongated embers. Fade out at the camera and volume edges.
+        const float NearFade=FMath::SmoothStep(45.f,260.f,float(D.Size()));
+        const float EdgeFade=1.f-FMath::SmoothStep(1550.f,2000.f,float(FMath::Max(FMath::Abs(D.X),FMath::Abs(D.Y))));
+        const float Fine=S*NearFade*EdgeFade*(0.39f+0.14f*FMath::Sin(Ph*1.6f));
+        const bool Spark=(i%23)==0;
+        const FRotator Facing=Spark ? (AshVel[i]*AshFall+AshWind).Rotation() : FRotator(Ph*40.f,Ph*70.f,Ph*33.f);
+        X[i]=FTransform(Facing,P,Spark ? FVector(Fine*3.4f,Fine*0.49f,Fine*0.49f) : FVector(Fine,Fine*0.62f,Fine*0.1f));
 	}
 	AshISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(X.GetData(), Todo), false, false, true);
 }

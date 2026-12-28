@@ -68,7 +68,11 @@ DENTRO = "return A.w > 0.5 && all(P > A.xyz - 5.0) && all(P < B.xyz + 5.0) ? 1.0
 # il bianco puro al sole si bruciava e i cubetti sparivano: il piu' chiaro dei colori si ferma a 0,62 (resta bianco lo stesso)
 COLORE = """
 float forte = max(C.r, max(C.g, C.b));
-if (LI > 0.5 && LI < 1.5 && VERO > 0.5) { return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w; }
+if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
+{   // quello che fa luce e' vetro SCURO: di giorno si vede la luce che esce, non una vernice rosa o beige (le cose vive e i cristalli restano come sono)
+    int pt = (int)round(PAT); float ac = saturate(max(E.r, max(E.g, E.b)) * 2.0);
+    return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w * lerp(1.0, pt == 12 || pt == 14 ? 1.0 : (pt == 9 ? 0.12 : 0.10), ac);
+}
 float tono = LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.985 + 0.03 * Q.z : 0.86 + 0.28 * Q.z), fondo = LI > 1.5 ? 1.04 : (LI > 0.5 ? 0.97 : 0.50);
 C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si legge nero: si alza, la tinta resta
 return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, tono * lerp(fondo, 1.04, Q.x), Q.y) * R.w;"""
@@ -97,10 +101,15 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
               float2 fb = frac(G / 4.0); float pz = max(fwidth(G.x), fwidth(G.y)) / 4.0; bool giac = abs(Parameters.TangentToWorld[2].z) > 0.6;
               float di = giac ? abs(max(abs(fb.x - 0.5), abs(fb.y - 0.5)) - 0.27) : abs(abs(fb.y - 0.5) - 0.23);
               float tubo = 1.0 - smoothstep(0.055 - pz, 0.075 + pz, di), cuore = 1.0 - smoothstep(0.0, 0.05, di), alone = exp(-di * 9.0) * 0.30;
-              float3 vicino = puro * (tubo * 1.5 + alone) + (puro * 0.6 + 0.4) * cuore * 0.55;
-              return lerp(vicino, puro * 0.34, smoothstep(0.10, 0.30, pz));
+              float3 vicino = puro * (tubo * 3.2 + alone * 1.5) + (puro * 0.6 + 0.4) * cuore * 1.3;
+              // da lontano e' un pannello di vetro scuro acceso da dietro, ogni due metri il suo telaio: di giorno poco (col sole un neon e' quasi spento, prima
+              // sembrava vernice rossa), al buio forte. Il giorno lo dice l'aria ("Aria": 0.10 di giorno, 0.03 di notte e sotto terra)
+              float buio = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070);
+              float2 gb = abs(frac(G / 16.0) - 0.5) * 2.0; float mb = max(gb.x, gb.y), vl = 1.0 - smoothstep(0.10, 0.34, pz * 0.25);
+              float3 lont = puro * lerp(0.40, 1.45, buio) * lerp(0.80, (1.20 - 0.55 * mb * mb) * (1.0 - 0.85 * smoothstep(0.84, 0.92, mb)), vl);
+              return lerp(vicino * lerp(0.75, 1.1, buio), lont, smoothstep(0.10, 0.30, pz));
           }
-          E = lerp(E, puro * min(f0, 1.05), tin);
+          E = lerp(E, puro * min(f0, 1.05) * lerp(0.62, 1.15, 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070)), tin);
       } }
     float lamp = max(E.r, max(E.g, E.b)), giu = K > 0.5 ? 8.0 : 4.0, vic = 1.0 - smoothstep(0.35, 1.1, max(fwidth(G.x), fwidth(G.y)));
     float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
@@ -542,7 +551,7 @@ def strato(nome, tipo):
     q = cus("EyeCubo", 4, U=cus("EyeDove", 2, D=(ril, "Dove")), G=u, T=tempo, RND=zero)
     cod = n("CollectionParameter", collection=mpc, parameter_name="Codice")
     base = fin[MP.MP_BASE_COLOR]; em = fin[MP.MP_EMISSIVE_COLOR] or zero
-    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile), "", MP.MP_BASE_COLOR)
+    lib.connect_material_property(cus("EyeCuboBase", 3, C=base, Q=q, R=ril, LI=stile, E=em, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0)), "", MP.MP_BASE_COLOR)
     lib.connect_material_property(cus("EyeCuboNormale", 3, R=ril), "", MP.MP_NORMAL)
     lib.connect_material_property(cus("EyeCuboLuce", 3, E=em, B=base, Q=q, G=u, PAT=ing["PAT"] if tipo != "pezzo" else n("Constant", r=0.0), COD=cod, P=wp, K=nave, T=tempo, LI=stile, AR=vettore(n, "Aria")), "", MP.MP_EMISSIVE_COLOR)
     lib.connect_material_property(cus("EyeCuboRuvido", 1, R=fin[MP.MP_ROUGHNESS] or n("Constant", r=0.7), Q=q, LI=stile, **vr), "", MP.MP_ROUGHNESS)

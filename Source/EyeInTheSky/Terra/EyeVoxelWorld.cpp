@@ -2231,6 +2231,8 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, uint8 Mask, bool bUrgent)
 		W->Scars[dy][dx] = N->Scars;
 		for (int32 s = 0; s < SectionsPerColumn; ++s) { W->S[dy][dx][s] = N->Sections[s]; }
 	}
+	static const bool bSpy = FParse::Param(FCommandLine::Get(), TEXT("EyePelleSpia"));   // quanti blocchi rotti (li' niente pelle) ha ogni colonna
+	if (bSpy && C.Scars.IsValid() && C.Scars->Num()) { UE_LOG(LogTemp, Display, TEXT("EyePelle: colonna %d %d, %d rotti, a %.0f s"), C.Key.X, C.Key.Y, C.Scars->Num(), GetWorld()->GetTimeSeconds()); }
 	// quello che si rompe sotto gli occhi passa davanti; il mondo che arriva da lontano sta in sottofondo
 	C.MeshTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [W]() { return MeshColumn(*W); }, bUrgent ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::BackgroundNormal);
 }

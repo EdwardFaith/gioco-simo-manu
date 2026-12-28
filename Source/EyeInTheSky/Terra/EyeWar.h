@@ -26,6 +26,7 @@ class UEyeBlockMesh;
 class UEyeMesh;
 struct FEyeNetConquest;
 struct FEyeNetFront;
+namespace EyeCityShield { struct FDome; }
 
 /** Quello che lo schermo mostra della citta' dove sei. */
 struct FEyeWarHudPoint
@@ -217,6 +218,8 @@ public:
 	FVector HeartFeet(int32 Point) const;
 	/** (Claude delle costruzioni) I cubetti invisibili del cuore, che prendono i colpi (Terra/EyeBaseHeart.cpp). nullptr: via. */
 	void SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1 = nullptr, UEyeBlockMesh* In2 = nullptr);
+	/** (Claude di Manu) un colpo ha toccato la pelle di uno scudo di citta' qui: parte l'onda. */
+	void SkinHit(const FVector& At);
 	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
 	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
 	/** (Claude di Manu) Le quattro torrette sul tetto (K 0..3): dove poggiano, e se il tetto li' sotto c'e' ancora. FlakYard: gli operai. */
@@ -475,6 +478,7 @@ private:
 		bool bFlagGone = false;
 		float FlagK = 0.f, FlagT = 0.f, FlagPaintT = 0.f, PoleHP = 0.f;
 		float ShieldK = 0.f, RectK = 0.f, FxT = 0.f, FlakT = 0.f, FlakWarnT = 0.f;
+		float ShieldBreak = 0.f;   // (Claude di Manu) lo scudo che va in pezzi, esagono per esagono (0 intero)
 		TSharedPtr<struct FEyeBarracksLook> Look;   // (Claude di Simo) i modelli di Blender (Terra/EyeBarracksLook.h)
 	};
 	void HideBase(FBarracksVis& V);
@@ -522,14 +526,25 @@ private:
 		int32 Mode = -1, Style = -1, DomeStyle = -1;   // 0 in piedi, 1 rotto
 		bool bOn = false;
 		float K = -1.f, FxT = 0.f;
+		float Rompe = 0.f;      // la cupola che va in pezzi, esagono per esagono (0 intera, 1 non c'e' piu')
+		float Crisis = -1.f;    // il nucleo che esplode in tre tempi: quanti secondi sono passati (-1 niente)
+		int32 Beat = 0;
+		float PulseT = 0.f;     // il battito del nucleo ferito
 	};
 	TMap<int32, FCoreVis> CoreVis;
+	struct FSkinHit { FVector At = FVector::ZeroVector; double T = -100.0; };
+	FSkinHit SkinHits[3];           // gli ultimi colpi sulla pelle di uno scudo: le onde (Tools/build_scudo_materiale.py)
+	int32 SkinNext = 0;
+	/** Le onde e la rottura, dentro il materiale di una cupola. */
+	void SkinTo(class UMaterialInstanceDynamic* M, const class UEyeMesh* Dome, float Rompe) const;
 	TMap<int32, float> CoreHPF;
 	int32 CoreDome = -1;
 	float CoreScanT = 0.f;
 	void DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 BySide);
 	void CoreTick(FEyeNetConquest& S, int32 City, float Dt);
 	void UpdateCores(float Dt, AEyeSurvivor* Me);
+	void CoreBeat(int32 Beat, const FVector& Mid, const FVector& Feet, int32 Own);
+	void DomeRain(const EyeCityShield::FDome& D, float Rompe, const FVector& View);
 	int32 RayCore(const FVector& Start, const FVector& Dir, float& Best, int32 IgnoreSide) const;
 	bool PushCore(FVector& Center, float Radius) const;
 	void ChipCore(int32 City, float Damage, const FVector& At);

@@ -12,6 +12,7 @@
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
@@ -79,8 +80,7 @@ namespace
 		TArray<FVector2D> UV;
 		TArray<FLinearColor> C;
 		TArray<int32> T;
-		// (il materiale legge l'altezza in V, 0..45: gli esagoni vengono da una quindicina di metri)
-		const double Around = 2.0 * PI * S.R / ((S.R + S.H) / 45.0);
+		const double Unit = (S.R + S.H) / 45.0;   // (gli esagoni vengono da una quindicina di metri)
 		for (int32 v = 0; v <= Nv; ++v) for (int32 u = 0; u <= Nu; ++u)
 		{
 			const double A = u * 2.0 * PI / Nu, B = v * HALF_PI / Nv;
@@ -89,8 +89,19 @@ namespace
 			const FVector P(FMath::Cos(A) * Rk * S.R, FMath::Sin(A) * Rk * S.R, v == 0 ? -3000.0 : Zk * S.H);
 			V.Add(P);
 			N.Add(FVector(FMath::Cos(A) * Rk * Rk / S.R, FMath::Sin(A) * Rk * Rk / S.R, Zk * Zk / S.H).GetSafeNormal(1e-12, FVector::UpVector));
-			UV.Add(FVector2D(u * Around / Nu, v * 45.0 / Nv));
-			C.Add(FLinearColor::White);
+			UV.Add(FVector2D::ZeroVector);
+			C.Add(FLinearColor(v / (float)Nv, 1.f, 1.f));   // (il materiale legge qui l'altezza, 0..1)
+		}
+		// gli esagoni si contano dalla cima lungo la pelle: tutti uguali (prima giravano attorno, e in alto si stiravano a raggiera)
+		for (int32 u = 0; u <= Nu; ++u)
+		{
+			double Arc = 0.0;
+			for (int32 v = Nv; v >= 0; --v)
+			{
+				const int32 I = u + v * (Nu + 1);
+				if (v < Nv) { Arc += (V[I] - V[I + Nu + 1]).Size(); }
+				UV[I] = FVector2D(FMath::Cos(u * 2.0 * PI / Nu), FMath::Sin(u * 2.0 * PI / Nu)) * Arc / Unit;
+			}
 		}
 		for (int32 v = 0; v < Nv; ++v) for (int32 u = 0; u < Nu; ++u)
 		{
@@ -308,6 +319,7 @@ namespace EyeCityShield
 			FxAt = Now;
 			FX->Sparks(At, FVector::UpVector, 14, ShieldBlue, 1400.f);
 			FX->Flash(At, ShieldBlue, 9.f, 1800.f, 0.16f);
+			if (AEyeWar* War = AEyeWar::Get(Ctx)) { War->SkinHit(At); }   // l'onda sulla pelle
 			if (UEyeSfx* S = UEyeSfx::Get(Ctx)) { S->Play(TEXT("build"), At, 0.5f, 1.7f, 12000.f); }
 		}
 		if (!Who || !What || Now - SayAt < 5.0 || Who != EyeNet::LocalSurvivor(Ctx)) { return; }
@@ -341,6 +353,14 @@ void AEyeWar::DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 ByS
 	}
 	Announce(FString::Printf(TEXT("ROTTO IL NUCLEO DI %s: LO SCUDO DELLA CITTA' E' GIU'! ENTRANO NAVI E MEZZI"), *CI.Name), CI.CoreFeet(), CI.BattleRadius() + 60000.f);
 	UE_LOG(LogTemp, Display, TEXT("EyeNucleo: rotto il nucleo di %s dei %s, da %d"), *CI.Name, SideName(Own), BySide);
+	// caduto lo scudo entra tutto l'esercito: arriva anche l'incrociatore di chi l'ha rotto
+	if (AEyeSkyWar* SW = BySide >= 0 && BySide < 3 ? AEyeSkyWar::Get(this) : nullptr)
+	{
+		if (SW->CallCruiser(BySide, CI.Center()) && EyeNet::IsNet(this))
+		{
+			if (AEyeNetState* NS = AEyeNetState::Get(this)) { NS->Multicast_Support(5, CI.Center(), CI.Center(), (uint8)BySide); }
+		}
+	}
 }
 
 void AEyeWar::CoreTick(FEyeNetConquest& S, int32 City, float Dt)
@@ -463,11 +483,13 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 			V.Style = Own;
 			if (Was == 0 && Mode == 1 && FX)
 			{
+				V.Crisis = 0.f; V.Beat = 0;   // il resto dello scoppio arriva a tempi (sotto)
+				if (Me && EyeNet::IsClient(this)) { Me->ShowMessage(FString::Printf(TEXT("ROTTO IL NUCLEO DI %s: LO SCUDO DELLA CITTA' E' GIU'! ENTRANO NAVI E MEZZI"), *CI.Name), 4.f, true); }
 				for (int32 k = 0; k < 6; ++k) { FX->Fireball(Mid + FMath::VRand() * 350.f, FMath::FRandRange(350.f, 700.f)); }
 				FX->Debris(Mid, FLinearColor(0.08f, 0.07f, 0.07f), 60, FVector(0.f, 0.f, 500.f), 1800.f, 45.f);
 				FX->LightShards(Mid, 60, SideColor(Own), 2200.f);
 				FX->Smoke(Mid, 14, 700.f, FLinearColor(0.06f, 0.055f, 0.05f), 10.f, 160.f);
-				AEyeSurvivor::Shake(this, Mid, 1.6f, 14000.f);
+				AEyeSurvivor::Shake(this, Mid, 1.6f, 22000.f);
 				if (Sfx) { Sfx->Play(TEXT("explosion_near"), Mid, 1.f, 0.55f, 30000.f); Sfx->PlayFar(TEXT("explosion_far"), Mid, 1.f, 0.6f, 300000.f); }
 			}
 			else if (Was == 1 && Mode == 0 && FX) { FX->Flash(Mid, SideColor(Own), 30.f, 4000.f, 1.f); if (Sfx) { Sfx->Play(TEXT("bell"), Mid, 1.f, 0.8f, 30000.f); } }
@@ -480,7 +502,28 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 				V.FxT = 0.25f;
 				if (Mode == 1) { FX->Smoke(Feet + FVector(0.f, 0.f, 200.f), 1, 260.f, FLinearColor(0.05f, 0.05f, 0.05f), 5.f, 150.f); if (Rep > 0) { FX->Sparks(Feet + FVector(FMath::FRandRange(-350.f, 350.f), FMath::FRandRange(-350.f, 350.f), 200.f + Rep * 6.f), FVector::UpVector, 6, FLinearColor(1.f, 0.7f, 0.3f), 500.f); } }
 				else if (HP < 50) { FX->Smoke(Mid, 1, 220.f, FLinearColor(0.07f, 0.07f, 0.07f), 4.f, 140.f); FX->Sparks(Mid + FMath::VRand() * 300.f, FVector::UpVector, 8, SideColor(Own), 900.f); }
+				if (Mode == 0 && HP < 25 && FMath::FRand() < 0.35f) { FX->Fireball(Mid + FMath::VRand() * 260.f, FMath::FRandRange(90.f, 170.f)); }
 			}
+			// IL NUCLEO FERITO BATTE: sempre piu' in fretta mano a mano che cede. Da vicino si sente e si vede
+			if (Mode == 0 && HP < 100)
+			{
+				V.PulseT -= Dt;
+				if (V.PulseT <= 0.f)
+				{
+					const float Hurt = 1.f - HP / 100.f;
+					V.PulseT = FMath::Lerp(1.5f, 0.42f, Hurt);
+					FX->Flash(Mid, SideColor(Own), FMath::Lerp(40000.f, 260000.f, Hurt), FMath::Lerp(2200.f, 5200.f, Hurt), 0.3f);
+					if (Sfx) { Sfx->Play(TEXT("heartbeat"), Mid, FMath::Lerp(0.5f, 1.f, Hurt), FMath::Lerp(0.6f, 0.95f, Hurt), 7000.f); }
+				}
+			}
+		}
+		// LO SCOPPIO DEL NUCLEO A TEMPI: il lampo e l'onda sul terreno, due botti dentro, la colonna di fumo e i cubetti che piovono
+		if (V.Crisis >= 0.f && FX)
+		{
+			static const float When[] = { 0.05f, 0.45f, 0.95f, 1.5f, 2.3f, 3.4f };
+			V.Crisis += Dt;
+			while (V.Beat < UE_ARRAY_COUNT(When) && V.Crisis >= When[V.Beat]) { CoreBeat(V.Beat++, Mid, Feet, Own); }
+			if (V.Beat >= UE_ARRAY_COUNT(When)) { V.Crisis = -1.f; }
 		}
 		// LA CUPOLA: si alza dal bordo, sfarfalla quando il nucleo e' ferito
 		const bool bOn = CityShield(this, It.Key);
@@ -490,20 +533,29 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 			V.DomeStyle = Own;
 		}
 		if (V.K < 0.f) { V.K = bOn ? 1.f : 0.f; }   // la prima volta: gia' com'e'
-		if (V.bOn && !bOn && FX && FVector::Dist2D(CI.Center(), View) < 120000.f)
+		// LO SCUDO CADE: va in pezzi un esagono alla volta, dall'alto in giu' (tre secondi), e i pezzi vicini a chi guarda piovono giu'
+		if (V.bOn && !bOn && FVector::Dist2D(CI.Center(), View) < 160000.f)
 		{
-			const EyeCityShield::FDome D = EyeCityShield::Shape(this, It.Key);
-			for (int32 k = 0; k < 24; ++k)
+			V.Rompe = 0.001f;
+			AEyeSurvivor::Shake(this, CI.Center(), 0.9f, CI.Radius() + 25000.f);
+			if (Sfx)
 			{
-				const FVector O = FRotator(0.f, k * 15.f, 0.f).Vector();
-				const double Up = 0.15 + 0.2 * (k % 4), Side = FMath::Pow(1.0 - Up * Up * Up, 1.0 / 3.0);
-				FX->LightShards(D.C + O * D.R * Side + FVector(0.0, 0.0, D.H * Up), 12, ShieldBlue, 2500.f);
+				Sfx->PlayFar(TEXT("explosion_far"), CI.Center(), 1.f, 1.5f, 250000.f);
+				Sfx->Play(TEXT("glass_hit"), View, 0.9f, 0.45f, 6000.f);
+				Sfx->Play(TEXT("collapse"), View + FVector(0.f, 0.f, 1500.f), 0.6f, 1.5f, 9000.f);
 			}
-			FX->Flash(D.C + FVector(0.0, 0.0, D.H * 0.8), ShieldBlue, 40.f, 30000.f, 0.6f);
-			if (Sfx) { Sfx->PlayFar(TEXT("explosion_far"), D.C, 1.f, 1.5f, 200000.f); }
 		}
 		V.bOn = bOn;
-		V.K = FMath::FInterpConstantTo(V.K, bOn ? 1.f : 0.f, Dt, bOn ? 0.35f : 0.8f);
+		if (bOn) { V.Rompe = 0.f; }
+		if (V.Rompe > 0.f)
+		{
+			const float Was = V.Rompe;
+			V.Rompe += Dt / 3.f;
+			V.K = V.Rompe < 1.f ? 1.f : 0.f;
+			if (FX && V.Rompe < 1.f && FMath::FloorToInt(Was * 26.f) != FMath::FloorToInt(V.Rompe * 26.f)) { DomeRain(EyeCityShield::Shape(this, It.Key), V.Rompe, View); }
+			if (V.Rompe >= 1.f) { V.Rompe = 0.f; }
+		}
+		else { V.K = FMath::FInterpConstantTo(V.K, bOn ? 1.f : 0.f, Dt, bOn ? 0.35f : 0.8f); }
 		if (!V.Dome) { continue; }
 		if (V.DomeStyle != Own) { V.DomeStyle = Own; if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(V.Dome->GetMaterial(0))) { M->SetVectorParameterValue(TEXT("Colore"), DomeColor(Own)); } }
 		const bool bSee = V.K > 0.01f;
@@ -512,10 +564,132 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		{
 			const float Weak = HP > 0 && HP < 40 ? 0.6f + 0.4f * FMath::Sin(Time * 19.f) * FMath::Sin(Time * 6.1f) : 1.f;
 			const bool bMine = Me && (int32)Me->GetFaction() == Own;
-			M->SetScalarParameterValue(TEXT("Forza"), V.K * Weak * (bMine ? 0.22f : 0.5f));
+			M->SetScalarParameterValue(TEXT("Forza"), V.K * (V.Rompe > 0.f ? 0.9f : Weak * (bMine ? 0.22f : 0.5f)));
 			M->SetScalarParameterValue(TEXT("Sale"), V.K);
+			SkinTo(M, V.Dome, V.Rompe);
 		}
 	}
+}
+
+void AEyeWar::SkinTo(UMaterialInstanceDynamic* M, const UEyeMesh* Dome, float Rompe) const
+{
+	static const FName Slot[3] = { TEXT("Urto0"), TEXT("Urto1"), TEXT("Urto2") };
+	M->SetScalarParameterValue(TEXT("Rompe"), Rompe);
+	const FVector C0 = Dome->Bounds.Origin;   // (per il materiale "il centro dell'oggetto" e' quello dei bordi)
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const FVector Rel = SkinHits[k].At - C0;
+		M->SetVectorParameterValue(Slot[k], FLinearColor(Rel.X, Rel.Y, Rel.Z, (float)FMath::Min(GetWorld()->GetTimeSeconds() - SkinHits[k].T, 100.0)));
+	}
+}
+
+void AEyeWar::SkinHit(const FVector& At)
+{
+	SkinHits[SkinNext].At = At;
+	SkinHits[SkinNext].T = GetWorld()->GetTimeSeconds();
+	SkinNext = (SkinNext + 1) % 3;
+}
+
+/** I tempi dello scoppio del nucleo (V.Crisis). Solo da vedere: il danno e lo scudo li decide chi ospita. */
+void AEyeWar::CoreBeat(int32 Beat, const FVector& Mid, const FVector& Feet, int32 Own)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	UEyeSfx* Sfx = UEyeSfx::Get(this);
+	const FLinearColor Hot = SideColor(Own);
+	if (!FX) { return; }
+	auto Ring = [&](int32 Num, float Speed, float Size, float Life, float Up)
+	{
+		// la polvere che corre a terra tutt'attorno
+		for (int32 k = 0; k < Num; ++k)
+		{
+			const FVector O = FRotator(0.f, k * 360.f / Num + FMath::FRandRange(-5.f, 5.f), 0.f).Vector();
+			FEyeParticle P;
+			P.Pos = Feet + O * 450.f + FVector(0.f, 0.f, FMath::FRandRange(60.f, 260.f));
+			P.Vel = O * Speed * FMath::FRandRange(0.8f, 1.15f) + FVector(0.f, 0.f, Up);
+			P.Size = FVector(Size * FMath::FRandRange(0.7f, 1.3f));
+			P.Life = Life * FMath::FRandRange(0.8f, 1.2f);
+			P.Gravity = -12.f;
+			P.Drag = 1.5f;
+			P.Color = FLinearColor(0.30f, 0.27f, 0.24f) * FMath::FRandRange(0.6f, 1.1f);
+			P.Emissive = 0.42f;
+			P.Flags = EyeFX::Haze | EyeFX::Grow;
+			FX->Spawn(P, false);
+		}
+	};
+	if (Beat == 0)
+	{
+		FX->Flash(Mid, FLinearColor(1.f, 0.95f, 0.85f), 900000.f, 16000.f, 0.35f);
+		FX->LightShards(Mid, 90, Hot, 3800.f);
+		Ring(44, 3600.f, 340.f, 3.2f, 60.f);
+	}
+	else if (Beat == 1 || Beat == 2)
+	{
+		// i colpi di dentro: ognuno da una parte
+		const FVector At = Mid + FRotator(0.f, Beat * 137.f + Own * 40.f, 0.f).Vector() * 420.f - FVector(0.f, 0.f, 220.f);
+		FX->Fireball(At, 620.f);
+		FX->Debris(At, FLinearColor(0.10f, 0.09f, 0.085f), 34, FVector(0.f, 0.f, 700.f), 2100.f, 38.f);
+		FX->Sparks(At, FVector::UpVector, 60, Hot, 2600.f);
+		AEyeSurvivor::Shake(this, At, 0.8f, 9000.f);
+		if (Sfx) { Sfx->Play(TEXT("explosion_near"), At, 0.9f, 0.7f + 0.12f * Beat, 24000.f); }
+	}
+	else if (Beat == 3)
+	{
+		// la botta grossa: tutto in aria
+		for (int32 k = 0; k < 9; ++k) { FX->Fireball(Mid + FMath::VRand() * 420.f + FVector(0.f, 0.f, k * 130.f), FMath::FRandRange(520.f, 980.f)); }
+		FX->Flash(Mid, FMath::Lerp(Hot, FLinearColor::White, 0.45f), 1200000.f, 22000.f, 0.7f);
+		FX->Debris(Mid, FLinearColor(0.09f, 0.08f, 0.08f), 90, FVector(0.f, 0.f, 1500.f), 2800.f, 60.f);
+		FX->Debris(Mid, Hot * 0.6f, 40, FVector(0.f, 0.f, 1800.f), 2400.f, 28.f);
+		FX->LightShards(Mid, 120, Hot, 5200.f);
+		Ring(60, 5200.f, 480.f, 4.5f, 90.f);
+		AEyeSurvivor::Shake(this, Mid, 2.2f, 30000.f);
+		if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this); Me && FVector::Dist(Me->GetActorLocation(), Mid) < 9000.f) { Me->HitStop(0.12f); }
+		if (Sfx) { Sfx->Play(TEXT("explosion_near"), Mid, 1.f, 0.42f, 45000.f); Sfx->PlayFar(TEXT("explosion_far"), Mid, 1.f, 0.42f, 400000.f); Sfx->Play(TEXT("collapse"), Mid, 1.f, 0.6f, 30000.f); }
+	}
+	else
+	{
+		// la colonna di fumo che resta, con le braci dentro
+		FX->Smoke(Mid + FVector(0.f, 0.f, 300.f), 16, 900.f, FLinearColor(0.055f, 0.05f, 0.048f), 14.f, 320.f);
+		FX->Sparks(Mid, FVector::UpVector, 40, FLinearColor(1.f, 0.5f, 0.15f), 1500.f);
+	}
+	// L'ESERCITO ENTRA: il corno e il grido di chi attaccava, da fuori verso il centro
+	if (Beat == 5 && Sfx)
+	{
+		Sfx->PlayFar(TEXT("ship_horn"), Mid, 1.f, 0.62f, 300000.f);
+		for (int32 k = 0; k < 5; ++k) { Sfx->Play(TEXT("raider_shout"), Mid + FRotator(0.f, k * 72.f, 0.f).Vector() * 3500.f, 0.8f, FMath::FRandRange(0.75f, 1.1f), 20000.f); }
+	}
+}
+
+/** I pezzi dello scudo che cadono: quelli vicini a chi guarda, all'altezza dove la cupola si sta rompendo adesso. */
+void AEyeWar::DomeRain(const EyeCityShield::FDome& D, float Rompe, const FVector& View)
+{
+	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+	if (!FX) { return; }
+	const double Face = FMath::Atan2(View.Y - D.C.Y, View.X - D.C.X);
+	for (int32 k = 0; k < 7; ++k)
+	{
+		const double Up = FMath::Clamp(1.05 - Rompe * 1.1 + FMath::FRandRange(-0.25, 0.25), 0.03, 0.98);
+		const double Side = FMath::Pow(1.0 - Up * Up * Up, 1.0 / 3.0), A = Face + FMath::FRandRange(-0.9, 0.9);
+		const FVector P = D.C + FVector(FMath::Cos(A) * Side * D.R, FMath::Sin(A) * Side * D.R, Up * D.H);
+		FX->LightShards(P, 14, ShieldBlue, 1600.f);
+		for (int32 j = 0; j < 5; ++j)
+		{
+			// le schegge larghe, che volteggiano giu'
+			FEyeParticle S;
+			S.Pos = P + FMath::VRand() * 700.f;
+			S.Vel = FMath::VRand() * 500.f;
+			S.Size = FVector(FMath::FRandRange(60.f, 170.f), FMath::FRandRange(50.f, 130.f), 6.f);
+			S.Rot = FMath::VRand().ToOrientationQuat();
+			S.Spin = FMath::VRand() * 4.f;
+			S.Life = FMath::FRandRange(2.2f, 4.2f);
+			S.Gravity = 620.f;
+			S.Drag = 0.35f;
+			S.Color = ShieldBlue;
+			S.Emissive = 5.f;
+			S.Flags = EyeFX::Fade;
+			FX->Spawn(S, true);
+		}
+	}
+	if (Rompe < 0.5f) { FX->Flash(FVector(View.X, View.Y, D.C.Z + D.H * 0.7), ShieldBlue, 200000.f, 20000.f, 0.25f); }
 }
 
 int32 AEyeWar::RayCore(const FVector& Start, const FVector& Dir, float& Best, int32 IgnoreSide) const

@@ -21,6 +21,9 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "UObject/UObjectIterator.h"
+#include "Terra/EyeTerraGen.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
@@ -45,10 +48,37 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	UWorld* W = Ctx->GetWorld();
 	if (Step == -1)
 	{
-		if (T < 14.f) { return; }
+		static const bool bQuiet = FParse::Param(FCommandLine::Get(), TEXT("EyeMargherite"));
+		static bool bMoved = false;
+		if (bQuiet && T > 9.f && !bMoved)
+		{
+			// i banditi in posa: un prato piano lontano dalla capitale, se no i soldati li fanno a pezzi
+			bMoved = true;
+			if (AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(Ctx))
+			{
+				FVector Best = Me->GetActorLocation();
+				float Flat = 1e9f;
+				for (int32 k = 0; k < 160 && Flat > 60.f; ++k)
+				{
+					const FVector Q = Me->GetActorLocation() + FRotator(0.f, k * 137.5f, 0.f).Vector() * (70000.f + k * 900.f);
+					float Lo = 1e9f, Hi = -1e9f;
+					for (int32 y = -2; y <= 2; ++y) for (int32 x = -2; x <= 2; ++x) { const float Z = Vw->GroundZ(Q + FVector(x * 400.f, y * 400.f, 0.f)); Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z); }
+					if (Lo > EyeTerra::WaterLevel * EyeTerra::VoxelSize + 200.f && Hi - Lo < Flat) { Flat = Hi - Lo; Best = FVector(Q.X, Q.Y, Hi); }
+				}
+				Me->Teleport(Best + FVector(0.f, 0.f, 120.f));
+				UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: in posa a %s, dislivello %.0f cm"), *Best.ToString(), Flat);
+			}
+		}
+		if (T < (bQuiet ? 24.f : 14.f)) { return; }
 		AEyeHorde* H = AEyeHorde::Get(Ctx, true);
 		if (!H) { return; }
-		P = Me->GetActorLocation() - FVector(0, 0, 90.f);
+		if (bQuiet)
+		{
+			// col sole alle spalle di chi fotografa, e senza scritte
+			for (TObjectIterator<UDirectionalLightComponent> It; It; ++It) { if (It->GetWorld() == W && It->IsVisible()) { Me->SetView(It->GetForwardVector().Rotation().Yaw, 0.f); Me->SetActorRotation(FRotator(0.f, It->GetForwardVector().Rotation().Yaw, 0.f)); break; } }
+			if (APlayerController* Pc = W->GetFirstPlayerController(); Pc && Pc->GetHUD()) { Pc->GetHUD()->bShowHUD = false; }
+		}
+		P = Me->GetActorLocation() - FVector(0, 0, bQuiet ? 0.f : 90.f);
 		F = FRotator(0.f, Me->GetActorRotation().Yaw, 0.f).Vector(); R = FVector::CrossProduct(FVector::UpVector, F);
 		static const uint8 Kinds[7] = { EyeHordeKind::Rifle, EyeHordeKind::Heavy, EyeHordeKind::Rocket, EyeHordeKind::Sniper, EyeHordeKind::Officer, EyeHordeKind::Banner, EyeHordeKind::Worker };
 		int32 N = 0;
@@ -163,6 +193,17 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPosing ? TEXT("Margherite") : bPortrait ? TEXT("Ritratto") : TEXT("Corpi"), Step, bPosing ? Posing[FMath::Min(Step, 2)].Name : bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		if (bPosing && Step == 0 && Cam.IsValid())
+		{
+			// di che cosa e' fatto quello che si vede in fondo
+			if (AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(Ctx)) for (int32 r = 0; r < 5; ++r) for (int32 c = 0; c < 9; ++c)
+			{
+				const FRotator Cr = Cam->GetActorRotation();
+				const FVector Dir = (Cr.Vector() + FRotationMatrix(Cr).GetUnitAxis(EAxis::Y) * ((c - 4) * 0.13f) + FVector(0, 0, r * 0.075f)).GetSafeNormal();
+				FIntVector V; FVector Hit, Nr; float Ds = 0.f;
+				if (Vw->Raycast(Cam->GetActorLocation(), Dir, 30000.f, V, Hit, Nr, Ds)) { UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: raggio %d %d blocco %d a %.0f m, voxel %d %d %d"), r, c, (int32)Vw->GetVoxel(V), Ds / 100.f, V.X, V.Y, V.Z); }
+			}
+		}
 		// le scatole nude che si vedono vicino alla camera: non ce ne devono essere
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{

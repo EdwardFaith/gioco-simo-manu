@@ -1431,7 +1431,7 @@ void AEyeTerraEnemy::FireBurstShot(AActor* At)
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
-		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 40000.f, 900.f, 0.06f);
+		FX->Flash(Muzzle + Dir * 95.f + FVector(0, 0, 25), FLinearColor(1.f, 0.5f, 0.2f), 24000.f, 900.f, 0.06f);   // (Claude di Manu) davanti alla canna: appiccicata al petto sbiancava la sagoma nera
 		FEyeParticle P;
 		P.Pos = Muzzle;
 		P.Size = FVector(14.f);
@@ -3595,7 +3595,7 @@ void AEyeTerraEnemy::FireShotgun(AActor* At)
 	}
 	if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))
 	{
-		FX->Flash(Muzzle, FLinearColor(1.f, 0.5f, 0.2f), 80000.f, 1200.f, 0.08f);
+		FX->Flash(Muzzle + To * 95.f + FVector(0, 0, 25), FLinearColor(1.f, 0.5f, 0.2f), 48000.f, 1200.f, 0.08f);
 		FX->Smoke(Muzzle + To * 20.f, 4, 12.f, FLinearColor(0.25f, 0.24f, 0.22f), 1.f, 40.f);
 	}
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(TEXT("arm_pompa"), Muzzle, 0.9f, 0.96f, 18000.f); }

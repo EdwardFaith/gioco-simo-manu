@@ -111,7 +111,7 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 		{
 		case Moss: Blade = FLinearColor(0.09f, 0.2f, 0.04f); PTuft = 0.85f; PFlower = 0.07f; Petal = FLinearColor(0.35f, 0.4f, 1.f); Heart = FLinearColor(0.9f, 0.9f, 0.6f); PetalGlow = 0.4f; break;
 		case AshGrass: Blade = FLinearColor(0.21f, 0.22f, 0.11f); PTuft = 0.7f; PFlower = 0.1f; break;
-		case RedGrass: Blade = FLinearColor(0.5f, 0.05f, 0.03f); PTuft = 0.8f; PFlower = 0.04f; Petal = FLinearColor(0.85f, 0.8f, 0.7f); Heart = FLinearColor(0.15f, 0.02f, 0.02f); break;
+		case RedGrass: Blade = FLinearColor(0.27f, 0.105f, 0.06f); PTuft = 0.8f; PFlower = 0.04f; Petal = FLinearColor(0.85f, 0.8f, 0.7f); Heart = FLinearColor(0.15f, 0.02f, 0.02f); break;
 		case Dirt: Blade = FLinearColor(0.24f, 0.19f, 0.09f); PTuft = 0.22f; PPebble = 0.1f; HMin = 10.f; HMax = 26.f; Stone = FLinearColor(0.2f, 0.15f, 0.1f); break;
 		case Rock: case Rubble: PPebble = 0.35f; Stone = FLinearColor(0.22f, 0.21f, 0.2f); break;
 		case DarkRock: case Scorched: PPebble = 0.3f; Stone = FLinearColor(0.08f, 0.075f, 0.07f); break;

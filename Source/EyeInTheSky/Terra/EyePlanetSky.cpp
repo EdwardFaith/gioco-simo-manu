@@ -14,8 +14,8 @@ namespace
 			  { 20.f, 34.f, 7.5f, 3, C(0.95f, 0.92f, 0.85f) }, None, C(0, 0, 0, 0), C::Black, C(0.16f, 0.2f, 0.36f, 0.f),
 			  C(0.12f, 0.20f, 0.19f), C(4.2f, 1.9f, 1.7f), C(0, 0, 0, 0), 1.f, 0.4f, false },
 			// 1 RUGGINE: polvere rossa stirata dal vento, due lunette di ferro
-			{ C(1.75f, 0.82f, 0.42f), C(1.6f, 0.86f, 0.52f), C(1.f, 0.72f, 0.5f), 0.62f, 0.6f, 1.1f, 0.95f,
-			  C(0.42f, 0.35f, 2.6f, 3.f), C(1.f, 0.62f, 0.38f, 0.8f), C(0.45f, 0.20f, 0.11f, 0.8f), C(0, 0, 1, 0), C::Black,
+			{ C(0.98f, 0.98f, 1.04f), C(1.14f, 0.98f, 0.84f), C(1.f, 0.95f, 0.90f), 0.62f, 0.6f, 1.1f, 0.95f,
+			  C(0.42f, 0.35f, 2.6f, 3.f), C(1.f, 0.88f, 0.76f, 0.8f), C(0.34f, 0.29f, 0.27f, 0.8f), C(0, 0, 1, 0), C::Black,
 			  { 60.f, 40.f, 3.2f, 0, C(0.9f, 0.62f, 0.46f) }, { 38.f, 27.f, 1.5f, 0, C(0.8f, 0.7f, 0.6f) }, C(0, 0, 0, 0), C::Black, C(0.4f, 0.14f, 0.06f, 0.f),
 			  C(0.42f, 0.13f, 0.05f), C(1.3f, 3.4f, 5.2f), C(0, 0, 0, 0), 0.5f, 0.2f, false },
 			// 2 GRAN BANDA: fasce di nubi larghe come continenti, una luna pallida enorme
@@ -39,8 +39,8 @@ namespace
 			  None, None, C(0, 0, 0, 0), C::Black, C(0.2f, 0.3f, 0.05f, 0.f),
 			  C(0.34f, 0.44f, 0.05f), C(1.7f, 1.0f, 5.f), C(0.5f, 1.f, 0.1f, 0.12f), 0.6f, 0.6f, false },
 			// 6 BRACE: fumo nero acceso da sotto, un mondo spaccato e pieno di lava appeso sopra la testa
-			{ C(1.75f, 0.62f, 0.4f), C(1.6f, 0.74f, 0.48f), C(1.f, 0.6f, 0.4f), 0.4f, 0.5f, 1.1f, 0.85f,
-			  C(0.62f, 0.8f, 1.3f, 2.2f), C(0.85f, 0.30f, 0.13f, 0.5f), C(0.07f, 0.05f, 0.05f, 0.95f), C(0, 0, 1, 0), C::Black,
+			{ C(0.84f, 0.94f, 1.18f), C(1.18f, 0.93f, 0.80f), C(1.f, 0.92f, 0.86f), 0.4f, 0.5f, 1.1f, 0.85f,
+			  C(0.62f, 0.8f, 1.3f, 2.2f), C(0.60f, 0.47f, 0.40f, 0.5f), C(0.07f, 0.05f, 0.05f, 0.95f), C(0, 0, 1, 0), C::Black,
 			  { 25.f, 32.f, 17.f, 2, C(0.34f, 0.24f, 0.21f) }, None, C(0, 0, 0, 0), C::Black, C(0.5f, 0.1f, 0.03f, 0.1f),
 			  C(0.05f, 0.02f, 0.015f), C(6.f, 9.f, 11.f), C(1.f, 0.24f, 0.03f, 9.f), 0.35f, 0.f, false },
 			// 7 SELVA: cumuli gonfi d'acqua, un gigante verde a fasce
@@ -59,7 +59,7 @@ namespace
 			  { 15.f, 22.f, 9.f, 1, C(0.32f, 0.6f, 1.f) }, None, C(0, 0, 0, 0), C::Black, C(0.06f, 0.16f, 0.5f, 0.2f),
 			  C(0.03f, 0.17f, 0.42f), C(4.4f, 1.1f, 0.42f), C(0.1f, 0.6f, 1.f, 0.10f), 1.8f, 0.8f, false },
 			// 10 FORGIA: smog color rame, un anello di rottami
-			{ C(1.5f, 0.92f, 0.56f), C(1.34f, 0.96f, 0.68f), C(1.f, 0.8f, 0.6f), 0.5f, 0.75f, 0.9f, 1.f,
+			{ C(0.98f, 1.00f, 1.00f), C(1.16f, 0.98f, 0.82f), C(1.f, 0.92f, 0.82f), 0.5f, 0.75f, 0.9f, 1.f,
 			  C(0.75f, 0.6f, 1.2f, 1.6f), C(0.74f, 0.54f, 0.38f, 0.6f), C(0.20f, 0.16f, 0.14f, 0.92f), C(0.8f, 0.1f, 0.58f, 0.75f), C(0.7f, 0.5f, 0.36f, 0.06f),
 			  None, None, C(0, 0, 0, 0), C::Black, C(0.3f, 0.12f, 0.05f, 0.f),
 			  C(0.05f, 0.045f, 0.035f), C(6.f, 6.6f, 7.4f), C(1.f, 0.45f, 0.1f, 0.25f), 0.4f, 0.2f, false },

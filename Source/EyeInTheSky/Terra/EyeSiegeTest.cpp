@@ -124,6 +124,12 @@ void AEyeWar::AssaultTest(float Dt, AEyeSurvivor* Me)
 			// i nemici dentro cadono, come sotto i colpi di chi gioca e delle sue squadre
 			// (non un'esplosione: farebbe crollare il palazzo addosso a chi e' dentro)
 			if (AEyeHorde* H = AEyeHorde::Get(this); H && ST > 15.f) { H->ClearFoes(Pt.BarracksFeet(), Pt.Half + 300.f, F); }
+			// quelle date per prese hanno ancora dentro la guarnigione, che se le riprende in pochi secondi e il palazzo si richiude: qui la presidiano i nostri
+			if (AEyeHorde* H = AEyeHorde::Get(this); H && Step == 6)
+			{
+				const FCityInfo& CI = L->Cities[City];
+				for (int32 p = CI.FirstPoint + 1; p < CI.FirstPoint + CI.NumPoints; ++p) { if (PointOwner(this, p) == F) { H->ClearFoes(L->Points[p].BarracksFeet(), L->Points[p].Half + 2500.f, F); } }
+			}
 		}
 		if (PointOwner(this, Aim0) == F || ST > 120.f)
 		{

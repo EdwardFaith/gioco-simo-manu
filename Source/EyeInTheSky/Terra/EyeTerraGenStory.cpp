@@ -248,12 +248,14 @@ namespace EyeTerra
 				S.Vol(V3(X - W - 1.f, Y - W - 1.f, 6.f), V3(X + W + 1.f, Y + W + 1.f, 12.f), [&](const V3& L) -> uint8 { const float U = (L.X - X) / (W + 1.f) * (X > 0.f ? 1.f : -1.f), V = FMath::Abs(L.Y - Y) / (W + 1.f); if (FMath::Abs(U) > 1.f || V > 1.f) { return 0; } const float Zt = 8.6f + U * 1.6f + 0.8f * FMath::Cos(V * 3.f); return FMath::Abs(L.Z - Zt) < 0.62f ? (Fm(L.Y + 40.f, 3.f) < 1.5f ? Co : (uint8)TileWhite) : (uint8)0; });
 				const float In = X > 0.f ? -1.f : 1.f; S.BoxFn(V3(X + In * W - 1.f, Y - W + 1.f, 0.f), V3(X + In * W + 1.f, Y + W - 1.f, 4.f), [&](const V3& L) -> uint8 { return L.Z < 3.f ? (uint8)Plank : (Rough(S, L, 11u) < 0.55f ? (uint8)(Hash01(Hh + (int32)L.Y) < 0.4f ? Electronics : (Hash01(Hh * 3u) < 0.5f ? GoodsRed : GoodsYellow)) : (uint8)0); });
 				if (Hash01(Hh * 7u) < 0.5f) { S.Box(V3(X - 1.f, Y - 1.f, 0.f), V3(X + 1.f, Y + 1.f, 2.f), Hash01(Hh * 9u) < 0.3f ? CrateMil : Crate); }
-				S.Ell(V3(X, Y, 6.6f), V3(0.9f), Lamp);
+				S.Ell(V3(FMath::FloorToFloat(X) + 0.5f, FMath::FloorToFloat(Y) + 0.5f, 6.5f), V3(0.6f), Lamp);
 			}
 			S.CapFn(V3(0, 0, -2.f), V3(0, 0, 46.f), 1.9f, 1.5f, [&](const V3& L, float) -> uint8 { return Fm(L.Z, 5.f) < 1.2f ? Hazard : RustMetal; });
 			S.Cap(V3(0, -9.f, 45.f), V3(0, Q - 2.f, 49.f), 1.2f, 0.8f, Hazard); S.Cap(V3(0, 0, 45.f), V3(0, 0, 56.f), 1.f, 0.6f, Steel); S.Cap(V3(0, 0, 56.f), V3(0, Q - 3.f, 49.f), 0.45f, 0.45f, Cable); S.Cap(V3(0, 0, 56.f), V3(0, -9.f, 45.f), 0.45f, 0.45f, Cable); S.Box(V3(-2.5f, -12.f, 41.f), V3(2.5f, -7.f, 46.f), ConcreteDark);
 			S.Cap(V3(0, Q - 5.f, 48.f), V3(0, Q - 5.f, 28.f), 0.45f, 0.45f, Cable); S.BoxFn(V3(-3.5f, Q - 9.f, 20.f), V3(3.5f, Q - 2.f, 27.f), [&](const V3& L) -> uint8 { return Fm(L.Y + 40.f, 2.f) < 1.f ? RustMetal : GoodsBlue; });
-			for (int32 k = 0; k < 6; ++k) { const float A = k * 1.047f; const V3 B(FMath::Cos(A) * (Q - 2.f), FMath::Sin(A) * (Q - 2.f), 11.f); S.Curve(V3(0, 0, 26.f), B * 0.5f + V3(0, 0, 10.f), B, 0.45f, 0.45f, 18, [&](int32 i, float) { return i % 3 == 1 ? (i % 2 ? NeonPink : Lamp) : Cable; }); }
+			for (int32 k = 0; k < 6; ++k) { const float A = k * 1.047f; const V3 B(FMath::Cos(A) * (Q - 2.f), FMath::Sin(A) * (Q - 2.f), 11.f); S.Curve(V3(0, 0, 26.f), B * 0.5f + V3(0, 0, 10.f), B, 0.45f, 0.45f, 18, [&](int32, float) { return Cable; });
+				// (Claude di Manu) le lanterne: una per volta, appese sotto al filo (prima il filo stesso si accendeva a pezzi, dadi grandi e bianchi per aria)
+				for (int32 i = 1; i < 6; ++i) { const float T = i / 6.f, U0 = 1.f - T; const V3 Pl = V3(0, 0, 26.f) * (U0 * U0) + (B * 0.5f + V3(0, 0, 10.f)) * (2.f * U0 * T) + B * (T * T) - V3(0, 0, 1.2f); S.Ell(V3(FMath::FloorToFloat(Pl.X) + 0.5f, FMath::FloorToFloat(Pl.Y) + 0.5f, FMath::FloorToFloat(Pl.Z) + 0.5f), V3(0.6f), Lamp); } }
 		}
 
 		void ColossusHouse(FSculptor& S, float Q)

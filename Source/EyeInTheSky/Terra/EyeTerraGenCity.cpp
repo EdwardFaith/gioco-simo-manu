@@ -1167,14 +1167,20 @@ namespace EyeTerra
 					FVector P, N;
 					if (!Wallpoint(j, i, Face, Fr, Z0, P, N) || !Wallpoint(j, i, Face, Fr, Z0 + Hn, P, N)) { continue; }
 					P.Z = G + Z0 + 0.5f;
-					for (int32 z = 0; z < Hn; ++z)
-					for (int32 n = 0; n < 4; ++n)
+					// (Claude di Manu) un'insegna vera: il cassone scuro tutto pieno, la cornice di ferro, e le LETTERE (3 x 4) scritte coi tubi accesi. Prima i pezzi
+					// spenti erano fili sottili e quelli accesi restavano per aria: da lontano sembravano dadi rosa appesi
+					static const uint16 Font[10] = { 0x5757, 0x7467, 0x7557, 0x5575, 0x7444, 0x2227, 0x7555, 0x7217, 0x4657, 0x2525 };   // quattro righe di tre, dal basso
+					const int32 Hs = Hn / 5 * 5;
+					for (int32 z = -1; z < Hs; ++z)
+					for (int32 n = 0; n < 5; ++n)
 					{
-						// "lettere" larghe 3, alte 4: i tubi accesi e quelli morti
-						const bool bRow = z % 5 == 4;
-						const bool bOn = n > 0 && !bRow && Hash01(Hash3(n, z % 5, z / 5, Gl)) < 0.62f && (bAlive || Hash01(Hash(z / 5, 9, Gl)) < 0.7f);
-						if (n == 0 && z % 5 != 0) { continue; }
-						PutAt(P + N * n + FVector(0, 0, z), bOn ? Glow : Cable, false);
+						const int32 Rw = Mod(z, 5), Wd = FloorDiv(z, 5);
+						if (n == 0) { if (Rw == 1 && z >= 0) { PutAt(P + FVector(0, 0, z), Steel, false); } continue; }
+						const bool bLit = z >= 0 && Rw < 4 && n < 4 && ((Font[Hash(Wd, 3, Gl) % 10] >> (12 - Rw * 4)) >> (3 - n) & 1) != 0;
+						const bool bDead = !bAlive && Hash01(Hash(Wd, 9, Gl)) < 0.3f;
+						if (n == 4 || z == -1) { PutAt(P + N * n + FVector(0, 0, z), Steel, false); continue; }
+						if (bDead && Hash01(Hash3(n, z, 5, Gl)) < 0.3f) { continue; }   // le lettere rotte
+						PutAt(P + N * n + FVector(0, 0, z), bLit && !bDead ? Glow : GlassDark, false);
 					}
 				}
 				// --- SCHERMI GIGANTI SPACCATI ---
@@ -1417,7 +1423,9 @@ namespace EyeTerra
 							const FVector Q = P - FVector(0, 0, Drop + PodR);
 							if (Q.Z - PodR < G + 4.f) { continue; }
 							St.Line(P, P - FVector(0, 0, Drop), 0.4f, WebT);
-							St.Sphere(Q, PodR, [&](const FVector& D, float Ll) { return (uint8)(Ll < PodR - 1.f ? EggGlow : (Mod(FMath::FloorToInt(D.Z * 2.f) + FMath::FloorToInt(D.X * 2.f), 3) == 0 ? EggGlow : WebT)); });
+							// (Claude di Manu) una goccia piena, liscia, col cappuccio di chitina: prima era un reticolo di uova e ragnatela, e da lontano sembrava una croce di dadi verdi
+							const float Pr = FMath::Max(PodR, 2.1f), Ph = Pr * 1.45f;
+							St.Sphere(Q - FVector(0, 0, Ph - PodR), Ph, [&](const FVector& D, float) { const float U = FMath::Clamp((float)D.Z / Ph, -1.f, 1.f), Wd = Pr * FMath::Sqrt(1.f - U * U) * (U > 0.f ? 1.f - 0.5f * U : 1.f); return (uint8)(D.Size2D() > Wd ? 0 : (U > 0.62f ? Chitin : EggGlow)); });
 						}
 					}
 					if (bBridge)
@@ -1443,7 +1451,7 @@ namespace EyeTerra
 					for (int32 e = Rn.I(2, 5); e > 0; --e)
 					{
 						const float Re = Rn.R(0.9f, 2.f), Ex = Rn.R(-3.f, 3.f), Ey = Rn.R(-3.f, 3.f);
-						St.Sphere(FVector(Lx + Qx + Ex, Ly + Qy + Ey, G + Re * 0.6f), Re, [](const FVector& D, float) { return (uint8)(Mod(FMath::FloorToInt(D.X) + FMath::FloorToInt(D.Y) + FMath::FloorToInt(D.Z), 3) == 0 ? Web : EggGlow); });
+						St.Sphere(FVector(Lx + Qx + Ex, Ly + Qy + Ey, G + Re * 0.6f), Re, [](const FVector&, float) { return (uint8)EggGlow; });
 					}
 				}
 				// --- COSTOLE che fanno arco sopra la strada ---

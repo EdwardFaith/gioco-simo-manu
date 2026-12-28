@@ -81,5 +81,6 @@ def add_curve(name, gated):
 add_curve("M_Voxel", False)
 add_curve("M_PlanetSurface", False)
 add_curve("M_TerraParticle", False)
+add_curve("M_TerraScheggia", False)
 add_curve("M_TerraBody", True)
 unreal.log("CURVA finita")

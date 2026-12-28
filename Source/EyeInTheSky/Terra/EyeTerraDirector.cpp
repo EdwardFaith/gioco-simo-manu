@@ -559,7 +559,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			if (UMaterialParameterCollectionInstance* MPA = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
 			{
 				static const float Fill = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeRiempi="), V); return V; }();
-				const float Day = FMath::Lerp(0.10f, 0.030f, Twilight) * (1.f - 0.85f * ShadeGrade);
+				const float Day = FMath::Lerp(St == 2 ? 0.17f : 0.115f, 0.030f, Twilight) * (1.f - 0.85f * ShadeGrade);   // (sotto le nubi dei Fnord le trincee erano nere)
 				MPA->SetVectorParameterValue(TEXT("Aria"), FLinearColor(0.80f, 0.93f, 1.12f) * (Fill * FMath::Lerp(Day, 0.055f, SpaceK)));
 			}
 		}
@@ -572,7 +572,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			SkyRefresh = 0.2f;
 			const bool bIce=WeatherPlanet==4 || WeatherPlanet==9 || WeatherPlanet==14;
 			const bool bCinder=WeatherPlanet==1 || WeatherPlanet==6 || WeatherPlanet==10;
-			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(228,145,99) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(172,196,230))));
+			Fog->SetVolumetricFogAlbedo(bIce ? FColor(172,209,240) : (bCinder ? FColor(204,176,156) : (CityStyle(WeatherPlanet)==2 ? FColor(156,207,168) : FColor(172,196,230))));
 			Fog->SetVolumetricFogExtinctionScale(1.05f+0.7f*Cover+(bCinder ? 0.18f : 0.f));
 			Fog->SetVolumetricFogScatteringDistribution(0.52f+0.24f*(1.f-Cover));
 			Sun->SetVolumetricScatteringIntensity((0.62f+0.45f*Twilight)*(1.f-0.3f*Cover)*(EyeLook::Get() == 1 ? 1.2f : 1.f));   // (Claude di Manu) di giorno l'aria resta limpida: prima il sole la riempiva tutta di beige
@@ -583,11 +583,11 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const FVector AirAt(PlanetCenterX(AirPl), 0.0, 0.0);
 			if (!Atmosphere->GetComponentLocation().Equals(AirAt, 1.0)) { Atmosphere->SetWorldLocation(AirAt); Atmosphere->MarkRenderStateDirty(); }
 			const bool bRusty = AirPl == 1 || AirPl == 6 || AirPl == 10;   // Ruggine, Brace, Forgia restano color fuoco
-			Atmosphere->SetMieScattering(AirSt == 1 ? FLinearColor(0.80f, 0.82f, 0.86f) : (AirSt == 2 ? FLinearColor(0.62f, 0.86f, 0.70f) : (bRusty ? FLinearColor(0.9f, 0.72f, 0.5f) : FLinearColor(0.74f, 0.80f, 0.88f))));
-			Atmosphere->SetMieAbsorption(AirSt == 1 ? FLinearColor(0.4f, 0.4f, 0.42f) : (bRusty ? FLinearColor(0.5f, 0.6f, 0.8f) : FLinearColor(0.5f, 0.5f, 0.5f)));
+			Atmosphere->SetMieScattering(AirSt == 1 ? FLinearColor(0.80f, 0.82f, 0.86f) : (AirSt == 2 ? FLinearColor(0.62f, 0.86f, 0.70f) : (bRusty ? FLinearColor(0.84f, 0.79f, 0.73f) : FLinearColor(0.74f, 0.80f, 0.88f))));
+			Atmosphere->SetMieAbsorption(AirSt == 1 ? FLinearColor(0.4f, 0.4f, 0.42f) : (bRusty ? FLinearColor(0.48f, 0.52f, 0.58f) : FLinearColor(0.5f, 0.5f, 0.5f)));
 			// (Claude di Manu) nello spazio niente polvere nell'aria: verso il sole velava di marrone il nero e i pianeti
 			Atmosphere->SetMieScatteringScale((AirSt == 1 ? 0.006f : 0.012f) * FMath::Square(1.f - AEyeTerraSpace::SkyAlpha(this)));
-			Atmosphere->SetOtherAbsorption(bRusty ? FLinearColor(0.2f, 0.4f, 0.9f) : (AirSt == 2 ? FLinearColor(0.7f, 0.25f, 0.6f) : FLinearColor(0.35f, 0.35f, 0.3f)));
+			Atmosphere->SetOtherAbsorption(bRusty ? FLinearColor(0.32f, 0.34f, 0.42f) : (AirSt == 2 ? FLinearColor(0.7f, 0.25f, 0.6f) : FLinearColor(0.35f, 0.35f, 0.3f)));
 			// e la pellicola: ombre e luci della civilta' (prima luci color brace dappertutto)
 			FPostProcessSettings& Film = Post->Settings;
 			Film.ColorGainHighlights = AirSt == 1 ? FVector4(1.07f, 1.01f, 0.9f, 1.f) : (AirSt == 2 ? FVector4(0.94f, 1.04f, 0.96f, 1.f) : (bRusty ? FVector4(1.06f, 0.99f, 0.9f, 1.f) : FVector4(0.98f, 1.f, 1.05f, 1.f)));
@@ -722,6 +722,28 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'
 	ExposureBias = FMath::FInterpTo(ExposureBias, (bUnderground ? -1.3f : 0.f) + EyeClimate::ExposureBias(this, P), Dt, 1.5f);   // la luce del pianeta (Terra/EyeClimate, Claude di Simo)
 	PS.AutoExposureBias = ExposureBias;
+    // Keep silhouettes readable in shadow without lifting true black in caves.
+    const bool bFilmLight=EyeLook::Get()==1;
+    const float SurfaceGrade=bFilmLight ? (1.f-AEyeTerraSpace::SkyAlpha(this))*(1.f-ShadeGrade) : 0.f;
+    PS.ColorContrast=FVector4(1.12f-0.085f*SurfaceGrade,1.12f-0.085f*SurfaceGrade,1.12f-0.085f*SurfaceGrade,1.f);
+    PS.ColorGainHighlights=FVector4(1.06f-0.045f*SurfaceGrade,0.99f+0.01f*SurfaceGrade,0.9f+0.072f*SurfaceGrade,1.f);
+    PS.bOverride_AmbientOcclusionIntensity=bFilmLight;
+    PS.bOverride_AmbientOcclusionRadius=bFilmLight;
+    PS.bOverride_AmbientOcclusionRadiusInWS=bFilmLight;
+    PS.AmbientOcclusionRadiusInWS=true;
+    PS.AmbientOcclusionRadius=46.f;
+    PS.AmbientOcclusionIntensity=0.48f*SurfaceGrade;
+    if (bUnder && PlanetAtWorld(P.X)==9)
+    {
+        FString Gauge; FLinearColor Hue; float AirLeft=1.f;
+        if(EyePlanetRules::Meter(Player,Gauge,Hue,AirLeft))
+        {
+            const float Panic=1.f-FMath::SmoothStep(0.02f,0.36f,AirLeft);
+            const float Pulse=0.5f+0.5f*FMath::Sin(GetWorld()->GetTimeSeconds()*5.6f);
+            PS.VignetteIntensity+=Panic*(0.14f+0.07f*Pulse);
+            PS.ColorSaturation.W=1.f-0.34f*Panic;
+        }
+    }
 
 	// Suoni lontani: campane che nessuno suona, pianti
 	UEyeSfx* S = UEyeSfx::Get(this);

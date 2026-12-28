@@ -69,13 +69,13 @@ float3 nn = normalize(normalize(-g + 1e-4) + 0.55 * normalize(q + 1e-3) - v * 0.
 float om = 0;
 if (SOLE.w > 0.01) { [loop] for (int j = 1; j < 5; ++j) { om += saturate(F.denso(q + SOLE.xyz * j * 0.15, 3) * 3.0); } }
 float solco = smoothstep(-0.05, 0.30, d0 + 0.10), ombra = exp(-om * 0.62);
-Colore = max(C, float3(0.075, 0.070, 0.066)) * lerp(0.62, 1.10, saturate(q.z * 0.5 + 0.5)) * lerp(1.0, ombra, 0.75 * SOLE.w) * lerp(1.12, 0.80, solco);
+Colore = max(C, float3(0.120, 0.112, 0.105)) * lerp(0.62, 1.10, saturate(q.z * 0.5 + 0.5)) * lerp(1.0, ombra, 0.75 * SOLE.w) * lerp(1.12, 0.80, solco);
 // il fuoco: il cuore bianco e giallo, attorno arancio e rosso, le lingue si spengono verso fuori
 float lingue = F.onda(q * 3.4 + F.seme * 1.7 + float3(0, 0, -T * 1.6), 4);
 float k = saturate(caldo * (1.25 - 0.55 * length(q) + 1.1 * lingue + 0.5 * saturate(d0 * 2.0)) - (1.0 - caldo) * 0.32);
 k *= step(0.004, caldo);
 float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.62, 0.20), smoothstep(0.50, 1.0, k));
-Luce = fuoco * k * k * lerp(3.5, 9.0, smoothstep(500.0, 2500.0, dist)) + Colore * 0.13 * (0.22 + 0.78 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
+Luce = fuoco * k * k * lerp(3.5, 9.0, smoothstep(500.0, 2500.0, dist)) + Colore * 0.15 * (0.55 + 0.45 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
 Dentro = max(t - 0.0, 0.0) * raggio;
 return float4(nn, 1);"""
 

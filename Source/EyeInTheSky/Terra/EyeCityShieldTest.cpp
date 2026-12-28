@@ -3,6 +3,8 @@
 #include "Terra/EyeCityShield.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -41,7 +43,8 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 	const int32 F = Me->GetFaction();
 	if (Step == 0)
 	{
-		if (T < 20.f || S.Cores.Num() == 0) { return; }
+		static const bool bFoto = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoFoto"));
+		if (T < (bFoto ? 50.f : 20.f) || S.Cores.Num() == 0) { return; }   // (per le foto si aspetta che i modelli ci siano tutti)
 		double Best = 1e30;
 		int32 Style = -1;
 		FParse::Value(FCommandLine::Get(), TEXT("EyeNucleoStile="), Style);
@@ -86,6 +89,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		}
 		UE_LOG(LogTemp, Display, TEXT("EyeNucleo: tratto libero a %.0f m di fianco (gradino %.0f cm)"), Side / 100.f, Best);
 	}
+	const int32 By = CityGovernor(this, City) == F ? (F + 1) % 3 : F;   // (nelle foto: chi rompe non e' mai chi governa)
 	auto MenInside = [&](int32 C, int32 Side) { const AEyeHorde* H = AEyeHorde::Get(this); return H ? H->CountInside(C, Side) : 0; };
 	switch (Step)
 	{
@@ -94,6 +98,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		Say(CityShield(this, City), TEXT("lo scudo della citta' nemica e' acceso"));
 		Me->Teleport(Ground(Core + Out * 2300.f + Perp * 500.f) + FVector(0.f, 0.f, 200.f));
 		if (FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoNostri"))) { Next(11); break; }   // solo l'assalto dei soldati del computer
+		if (FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoFoto"))) { Next(20); break; }   // solo da guardare: onde, battito, scoppio, scudo in pezzi
 		Next(1);
 		break;
 	case 1:   // davanti al nucleo, con la guida
@@ -277,6 +282,48 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		Look(CI.Center() + FVector(0.f, 0.f, Dome.H * 0.45f));
 		if (At(9.f)) { Shot(TEXT("cupola")); }
 		if (ST > 11.f) { Next(98); }
+		break;
+	case 20:   // DA FUORI: tre cannonate sulla cupola, le onde
+	case 22:   // lo scudo in pezzi, visto da fuori
+	{
+		const FVector Eye0 = Rim + Out * (Dome.R * 0.35f + 2500.f) + Perp * 2600.f;
+		const FVector Skin0 = CI.Center() + Out * (Dome.R * 0.985f) + FVector(0.f, 0.f, 1500.f) - Perp * 500.f;
+		static FVector Perch = FVector::ZeroVector;   // in aria, sopra i tetti (a terra si finiva dentro una trincea)
+		if (At(0.2f)) { Perch = Ground(Eye0) + FVector(0.f, 0.f, 5200.f); }
+		if (!Perch.IsZero()) { Me->SetActorLocation(Perch); if (UPawnMovementComponent* Mv = Me->GetMovementComponent()) { Mv->StopMovementImmediately(); } }
+		if (AEyeHorde* H = AEyeHorde::Get(this); H && FMath::FloorToInt(ST) != FMath::FloorToInt(ST - Dt)) { H->ClearFoes(Me->GetActorLocation(), 9000.f, F); }
+		if (PC->GetHUD()) { PC->GetHUD()->bShowHUD = false; }
+		if (Step == 20)
+		{
+			Look(Skin0 + FVector(0.f, 0.f, 300.f));
+			if (At(8.f)) { Shot(TEXT("scudo_intero")); }
+			if (At(9.f)) { EyeCityShield::Touch(this, Skin0, nullptr, nullptr); }
+			if (At(9.35f)) { EyeCityShield::Touch(this, Skin0 + Perp * 1800.f + FVector(0.f, 0.f, 900.f), nullptr, nullptr); Shot(TEXT("onda1")); }
+			if (At(9.8f)) { Shot(TEXT("onda2")); }
+			if (ST > 11.f) { Next(21); }
+			break;
+		}
+		Look(CI.Center() + Out * Dome.R * 0.6f + FVector(0.f, 0.f, Dome.H * 0.42f));
+		if (At(6.f)) { S.Rounds.RemoveAll([](const FEyeNetCityRound& X) { return X.City == City; }); DamageCore(S, City, 1e6f, By); }
+		for (int32 k = 0; k < 6; ++k) { if (At(6.4f + k * 0.5f)) { Shot(*FString::Printf(TEXT("in_pezzi%d"), k)); } }
+		if (At(26.f)) { Shot(TEXT("incrociatore")); }
+		if (ST > 27.f) { Next(98); }
+		break;
+	}
+	case 21:   // DA VICINO: il battito, poi lo scoppio a tempi
+		if (At(0.2f)) { Me->Teleport(Ground(Core + Out * 2100.f + Perp * 900.f) + FVector(0.f, 0.f, 60.f)); }
+		if (AEyeHorde* H = AEyeHorde::Get(this); H && FMath::FloorToInt(ST) != FMath::FloorToInt(ST - Dt)) { H->ClearFoes(Core, 6000.f, F); }
+		Look(Core + FVector(0.f, 0.f, 700.f));
+		if (At(4.f)) { S.Rounds.RemoveAll([](const FEyeNetCityRound& X) { return X.City == City; }); DamageCore(S, City, 5000.f, By); }
+		if (At(6.f)) { Shot(TEXT("batte1")); }
+		if (At(6.25f)) { Shot(TEXT("batte2")); }
+		if (At(7.f)) { DamageCore(S, City, 1e6f, By); }
+		{
+			static const float Sec[8] = { 7.1f, 7.3f, 7.6f, 8.1f, 8.6f, 8.85f, 9.3f, 11.f };
+			for (int32 k = 0; k < 8; ++k) { if (At(Sec[k])) { Shot(*FString::Printf(TEXT("scoppio%d"), k)); } }
+		}
+		if (At(14.f)) { S.Cores[City] = 100; CoreHPF.Remove(City); }
+		if (ST > 18.f) { Next(22); }
 		break;
 	case 98:
 		UE_LOG(LogTemp, Display, TEXT("EyeNucleo: FINE, %d sbagliati"), Bad);
