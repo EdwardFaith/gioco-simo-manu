@@ -6,7 +6,7 @@
 struct FThinShapes
 {
 	static constexpr int32 R = FSkin::Pad;
-	enum : uint8 { None, Wood, Wire, Rod, Handrail, Leaf };
+	enum : uint8 { None, Wood, Wire, Rod, Handrail, Leaf, Canvas, Bulb };
 	const FSkin& K;
 	TArray<uint8>& P;
 	FEyeVoxMeshData& M;
@@ -26,6 +26,8 @@ struct FThinShapes
 		case Rebar: return Rod;
 		case Rail: return Handrail;
 		case LeafDark: case LeafGold: return Leaf;
+		case Cloth: case Carpet: case Sofa: return Canvas;
+		case Lamp: return Bulb;
 		default: return None;
 		}
 	}
@@ -68,7 +70,27 @@ struct FThinShapes
 		O.Rad = B == WebDense ? FMath::Min(4.f + N * 0.55f, 10.f) : B == Web ? 2.2f : Kd == Wire ? 4.f : (Kd == Rod ? 3.f : FMath::Clamp(50.f * FMath::Sqrt(N / 5.f / PI) * 0.86f, 13.f, 46.f) * (0.9f + 0.2f * Rnd01(C, 7)));
 		return Nodes.Add(Id(C), O);
 	}
-	bool Thin(const FIntVector& C) { const uint8 Kd = KindOf(T(C)); return Kd != None && (Kd != Wood || Node(C).bThin); }
+	/** Una tenda: stoffa tesa, con l'aria sopra e sotto (o un palo). Tappeti e divani restano blocchi. */
+	bool Tent(const FIntVector& C) const
+	{
+		const uint8 Me = T(C);
+		if (Me == 0 || KindOf(Me) != Canvas || T(C + FIntVector(0, 0, 1)) != 0) { return false; }
+		const uint8 U = T(C - FIntVector(0, 0, 1)), Ku = KindOf(U);
+		return U == 0 || Ku == Wood || Ku == Rod || Ku == Wire || (U & 0x7F) == Lamp;
+	}
+	/** Una lampada da sola (non una fila e non murata): diventa una lanterna. */
+	bool Alone(const FIntVector& C) const
+	{
+		int32 Air = 0;
+		for (int32 k = 0; k < 6; ++k)
+		{
+			const uint8 O = T(C + FIntVector(k == 0 ? 1 : k == 1 ? -1 : 0, k == 2 ? 1 : k == 3 ? -1 : 0, k == 4 ? 1 : k == 5 ? -1 : 0));
+			if (O != 255 && (O & 0x7F) == Lamp && O != 0) { return false; }
+			Air += O == 0 ? 1 : 0;
+		}
+		return Air >= 4;
+	}
+	bool Thin(const FIntVector& C) { const uint8 Kd = KindOf(T(C)); if (Kd == Canvas) { return Tent(C); } if (Kd == Bulb) { return Alone(C); } return Kd != None && (Kd != Wood || Node(C).bThin); }
 
 	/** I vicini a cui il blocco e' attaccato (di spigolo solo se non c'e' una strada per le facce). */
 	void Links(const FIntVector& C, TArray<FIntVector, TInlineAllocator<12>>& Out) const
@@ -147,6 +169,8 @@ struct FThinShapes
 			const float Pat = (float)BlockPattern(Me);
 			if (Kd == Leaf) { Leaves(C, Col); continue; }
 			if (Kd == Handrail) { Railing(C, Col); continue; }
+			if (Kd == Canvas) { Fabric(C, Col); continue; }
+			if (Kd == Bulb) { Lantern(C, Col); continue; }
 			const FNode N = Node(C);
 			L.Reset(); Links(C, L);
 			// un blocco da solo o la punta: finisce sottile
@@ -197,6 +221,85 @@ struct FThinShapes
 			const int32 V0 = M.Verts.Num();
 			for (int32 k = 0; k < 4; ++k) { M.Verts.Add(Pt[k] + FVector(0.0, 0.0, ZOff)); M.Normals.Add(N); M.Colors.Add(Cl); M.UVs.Add(FVector2D(6.0, 1.0)); }
 			M.Tris.Append({ V0, V0 + 1, V0 + 2, V0, V0 + 2, V0 + 3, V0, V0 + 2, V0 + 1, V0, V0 + 3, V0 + 2 });   // si vede da tutte e due le parti
+		}
+	}
+
+	/** Quanto sta giu' la stoffa in un angolo: tesa ai bordi e sui pali, molle in mezzo. */
+	double Sag(int32 X, int32 Y, int32 Z) const
+	{
+		int32 N = 0; bool bPole = false;
+		for (int32 o = 0; o < 4; ++o)
+		{
+			const FIntVector C(X - 1 + (o & 1), Y - 1 + (o >> 1), Z);
+			N += Tent(C) ? 1 : 0; const uint8 Ku = KindOf(T(C - FIntVector(0, 0, 1))); bPole |= Ku == Wood || Ku == Rod;
+		}
+		return bPole ? 6.0 : (N == 4 ? 24.0 + 9.0 * Rnd01(FIntVector(X, Y, Z), 31) : 15.0);
+	}
+	void Fabric(const FIntVector& C, const FLinearColor& Col)
+	{
+		const double S = VoxelSize;
+		auto At = [&](int32 X, int32 Y) { return FVector(X * S, Y * S, (C.Z + 1) * S - Sag(X, Y, C.Z) + ZOff); };
+		auto Face = [&](const FVector& A, const FVector& B, const FVector& E, const FVector& D, const FVector& Na, const FVector& Nb, const FVector& Ne, const FVector& Nd, float Light)
+		{
+			// davanti e dietro: la stoffa si vede da tutte e due le parti
+			for (int32 s = 0; s < 2; ++s)
+			{
+				const int32 V0 = M.Verts.Num(); const double Sg = s ? -1.0 : 1.0;
+				const FVector V[4] = { A, B, E, D }, N[4] = { Na, Nb, Ne, Nd };
+				for (int32 k = 0; k < 4; ++k) { M.Verts.Add(V[k] + N[k] * (Sg * 0.6)); M.Normals.Add(N[k] * Sg); FLinearColor K = Col * (Light * (s ? 0.62f : 1.f)); K.A = 0.f; M.Colors.Add(K); M.UVs.Add(FVector2D(18.0, s ? 0.0 : 1.0)); }
+				const FVector G = FVector::CrossProduct(M.Verts[V0 + 1] - M.Verts[V0], M.Verts[V0 + 2] - M.Verts[V0]);
+				if (FVector::DotProduct(G, M.Normals[V0]) > 0.0) { M.Tris.Append({ V0, V0 + 2, V0 + 1, V0, V0 + 3, V0 + 2 }); }
+				else { M.Tris.Append({ V0, V0 + 1, V0 + 2, V0, V0 + 2, V0 + 3 }); }
+			}
+		};
+		auto Nrm = [&](int32 X, int32 Y) { return FVector(Sag(X + 1, Y, C.Z) - Sag(X - 1, Y, C.Z), Sag(X, Y + 1, C.Z) - Sag(X, Y - 1, C.Z), 2.0 * S).GetSafeNormal(); };
+		const int32 X = C.X, Y = C.Y;
+		Face(At(X, Y), At(X + 1, Y), At(X + 1, Y + 1), At(X, Y + 1), Nrm(X, Y), Nrm(X + 1, Y), Nrm(X + 1, Y + 1), Nrm(X, Y + 1), 1.f);
+		// la balza che pende dal bordo, a smerli
+		static const int32 Dx[4] = { 1, -1, 0, 0 }, Dy[4] = { 0, 0, 1, -1 };
+		for (int32 k = 0; k < 4; ++k)
+		{
+			if (Tent(C + FIntVector(Dx[k], Dy[k], 0))) { continue; }
+			const FIntPoint P0(X + (Dx[k] > 0 ? 1 : 0), Y + (Dy[k] > 0 ? 1 : 0)), P1(P0.X + (Dx[k] ? 0 : 1), P0.Y + (Dx[k] ? 1 : 0));
+			const FVector A = At(P0.X, P0.Y), B = At(P1.X, P1.Y), N(Dx[k], Dy[k], 0.0);
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const double T0 = i / 6.0, T1 = (i + 1) / 6.0;
+				auto Low = [&](double t) { return FMath::Lerp(A, B, t) - FVector(0.0, 0.0, 9.0 + 9.0 * FMath::Abs(FMath::Sin(t * 2.0 * PI))) + N * 2.5; };
+				Face(FMath::Lerp(A, B, T0), FMath::Lerp(A, B, T1), Low(T1), Low(T0), N, N, N, N, 0.9f);
+			}
+		}
+	}
+
+	/** La lanterna: il bulbo caldo, la gabbia di ferro, il cappello; appesa, posata o su una mensola secondo cosa ha vicino. */
+	void Lantern(const FIntVector& C, const FLinearColor& Col)
+	{
+		const FVector O = (FVector(C.X, C.Y, C.Z) + 0.5) * (double)VoxelSize, U(0, 0, 1);
+		FLinearColor Iron = BlockColor(Steel) * 0.45f; Iron.A = 0.f;
+		FLinearColor Glow(1.f, 0.60f, 0.24f, Col.A * 0.55f);
+		const float Pi = (float)BlockPattern(Steel), Pg = (float)BlockPattern(Lamp);
+		const int32 S = bFine ? 8 : 6;
+		auto Tb = [&](double Z0, double Z1, float R0, float R1, const FLinearColor& Cl, float Pt) { Tube(O + U * Z0, O + U * Z1, U, U, R0, R1, Cl, Pt, S); };
+		Tb(-14.0, -5.0, 4.f, 10.f, Glow, Pg); Tb(-5.0, 5.0, 10.f, 9.f, Glow, Pg); Tb(5.0, 14.0, 9.f, 4.f, Glow, Pg);
+		Tb(14.0, 15.5, 1.f, 19.f, Iron, Pi); Tb(15.5, 22.0, 19.f, 4.f, Iron, Pi); Tb(-19.0, -14.5, 17.f, 15.f, Iron, Pi); Tb(-14.5, -14.0, 15.f, 0.5f, Iron, Pi);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const FVector D(k < 2 ? 14.0 : -14.0, k & 1 ? 14.0 : -14.0, 0.0);
+			Tube(O + D * 0.8 - U * 16.0, O + D * 0.8 + U * 15.0, U, U, 1.4f, 1.4f, Iron, Pi, 4);
+		}
+		const bool bUp = T(C + FIntVector(0, 0, 1)) != 0, bDown = T(C - FIntVector(0, 0, 1)) != 0;
+		if (bUp) { Tb(20.0, 27.0, 2.f, 2.f, Iron, Pi); }
+		if (bDown) { Tb(-27.0, -19.0, 9.f, 6.f, Iron, Pi); }
+		if (!bUp && !bDown)
+		{
+			static const int32 Dx[4] = { 1, -1, 0, 0 }, Dy[4] = { 0, 0, 1, -1 };
+			for (int32 k = 0; k < 4; ++k)
+			{
+				if (T(C + FIntVector(Dx[k], Dy[k], 0)) == 0) { continue; }
+				const FVector D(Dx[k], Dy[k], 0.0);
+				Tube(O + U * 20.0, O + U * 20.0 + D * 28.0, D, D, 2.f, 2.6f, Iron, Pi, 6); Tube(O + D * 27.0 + U * 2.0, O + D * 12.0 + U * 20.0, D, D, 1.8f, 1.8f, Iron, Pi, 6);
+				break;
+			}
 		}
 	}
 

@@ -27,7 +27,9 @@ struct Fumo
         }
         return f;
     }
-    float denso(float3 q, int ott) { return 0.80 - length(q) - soglia + 0.80 * onda(q * 2.3 + seme, ott); }
+    float denso(float3 q, int ott) { // storta e sfilacciata: mai la sagoma di una palla (verso il bordo della sfera la densita' muore da sola)
+        float r = length(q), storta = length((q + 0.24 * sin(q.yzx * 2.6 + seme.zxy)) * (1.0 + 0.22 * sin(seme.yzx * 3.1)));
+        return 0.76 - storta - soglia + 0.95 * onda(q * 2.1 + seme, ott) - 2.2 * max(0.0, r - 0.74); }
 } F;
 float lp = max(length(ddx(L)) + length(ddy(L)), 1e-6), S = (length(ddx(P)) + length(ddy(P))) / lp;   // quanti cm e' un cm della forma
 float dist = length(P); float3 v = P / max(dist, 1e-3);
@@ -73,7 +75,7 @@ float lingue = F.onda(q * 3.4 + F.seme * 1.7 + float3(0, 0, -T * 1.6), 4);
 float k = saturate(caldo * (1.25 - 0.55 * length(q) + 1.1 * lingue + 0.5 * saturate(d0 * 2.0)) - (1.0 - caldo) * 0.32);
 k *= step(0.004, caldo);
 float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.62, 0.20), smoothstep(0.50, 1.0, k));
-Luce = fuoco * k * k * 11.0 + Colore * 0.13 * (0.22 + 0.78 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
+Luce = fuoco * k * k * lerp(3.5, 9.0, smoothstep(500.0, 2500.0, dist)) + Colore * 0.13 * (0.22 + 0.78 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
 Dentro = max(t - 0.0, 0.0) * raggio;
 return float4(nn, 1);"""
 

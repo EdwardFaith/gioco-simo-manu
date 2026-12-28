@@ -789,7 +789,7 @@ void AEyeTerraEnemy::HitPart(int32 PartIdx, float Damage, const FVector& Point, 
 	}
 	// (Claude di Manu) il gioco e' violento: coi corpi veri un colpo di fucile su braccio, gamba o testa li fa saltare
 	// (Claude di Simo) in due tempi: prima salta il guscio, poi l'arto. Un colpo forte in testa resta mortale subito
-	if (bModelBody && IsHuman())
+	if (bModelBody && (IsHuman() || IsDaisy()))
 	{
 		const bool bShelled = (D >= 12.f || P.HP <= 0.f) && !(PartIdx == Head && D >= 40.f) && BreakShell(PartIdx, Dir, D);
 		if (bShelled && PartIdx != Torso) { P.HP = FMath::Max(P.HP, 6.f); }
@@ -883,7 +883,7 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 					M->GetCustomPrimitiveData().Data.Num() >= 3 ? M->GetCustomPrimitiveData().Data[2] : 0.f, 0.f);
 				FLinearColor C(CPD.X, CPD.Y, CPD.Z);
 				const FVector V = Dir * FMath::Clamp(Force * 6.f, 200.f, 900.f) + FVector(0, 0, FMath::FRandRange(250.f, 600.f)) + FMath::VRand() * 150.f;
-				if (!(bModelBody && !IsHuman()) && (Size.GetMax() < 60.f || !IsCelestial()))   // (Claude di Simo) del ragno robot volano i modelli veri
+				if (!(bModelBody && (!IsHuman() || HasFlower())) && (Size.GetMax() < 60.f || !IsCelestial()))   // (Claude di Simo) del ragno robot volano i modelli veri
 				{
 					FX->Gib(At.GetLocation(), V, Size, C, At.GetRotation(), IsCelestial() ? 6.f : 40.f);
 				}
@@ -911,10 +911,9 @@ void AEyeTerraEnemy::Detach(int32 PartIdx, const FVector& Dir, float Force)
 	{
 		const FVector Where = P.Pivot->GetComponentLocation();
 		BleedFX(Where, Dir, 22);
-		if (PartIdx == Head && IsDaisy())
+		if (PartIdx == Head && HasFlower())
 		{
-			const bool bRed = Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter;
-			FX->Petals(Where + FVector(0, 0, 25), 26, bRed ? FLinearColor(0.42f, 0.015f, 0.015f) : FLinearColor(0.78f, 0.76f, 0.7f));
+			FX->Petals(Where + FVector(0, 0, 25), 26, PetalColor());
 			FX->Blood(Where, FVector(0, 0, 1), 40, 900.f, 0.8f);
 		}
 		else if (PartIdx == Head && IsHuman())
@@ -4140,7 +4139,8 @@ bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 	bool bAny = false;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	static const FLinearColor Main[3] = { FLinearColor(0.12f, 0.07f, 0.045f), FLinearColor(0.60f, 0.60f, 0.58f), FLinearColor(0.02f, 0.045f, 0.02f) };
-	const int32 F = FMath::Clamp(GetSoldierFaction(), 0, 2);
+	const bool bFlower = HasFlower();
+	const int32 F = bFlower ? 0 : FMath::Clamp(GetSoldierFaction(), 0, 2);
 	for (int32 i = ModelShells.Num() - 1; i >= 0; --i)
 	{
 		if (ModelShells[i].Part != PartIdx) { continue; }
@@ -4149,7 +4149,8 @@ bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 		UStaticMeshComponent* C = S.C.Get();
 		if (!C || C->IsUsingAbsoluteLocation()) { continue; }
 		bAny = true;
-		if (FX) { FX->Debris(C->Bounds.Origin, Main[F], 8, Dir * 160.f + FVector(0.f, 0.f, 200.f), 340.f, 3.5f); if (F == 1) { FX->LightShards(C->Bounds.Origin, 5, FLinearColor(1.f, 0.85f, 0.5f), 240.f); } }
+		if (FX && bFlower) { FX->Petals(C->Bounds.Origin, 34, PetalColor()); }   // il primo colpo in testa sfoglia la margherita
+		else if (FX) { FX->Debris(C->Bounds.Origin, Main[F], 8, Dir * 160.f + FVector(0.f, 0.f, 200.f), 340.f, 3.5f); if (F == 1) { FX->LightShards(C->Bounds.Origin, 5, FLinearColor(1.f, 0.85f, 0.5f), 240.f); } }
 		if (S.Broken)
 		{
 			C->SetStaticMesh(S.Broken);
@@ -4168,7 +4169,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 {
 	if (Kind == EEyeEnemyKind::Spider) { ApplySpiderModel(); return; }
 	if (IsCelestial()) { ApplyCelestialModel(); return; }
-	if (!IsHuman() || Torso == INDEX_NONE) { return; }
+	if (!(IsHuman() || IsDaisy()) || Torso == INDEX_NONE) { return; }
 	static const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("EyeNoModelBody"));
 	if (bNoModels || !LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_R_Busto.SM_R_Busto"))) { return; }
 	// via quelli vecchi (MakeSoldier dopo BeginPlay rifa tutto)
@@ -4187,7 +4188,7 @@ void AEyeTerraEnemy::ApplyModelBody()
 		if (!P.Pivot) { continue; }
 		for (USceneComponent* Ch : P.Pivot->GetAttachChildren()) { if (UEyeBlockMesh* B = Cast<UEyeBlockMesh>(Ch)) { B->SetVisibility(false); EyeBlocks::Sleep(B); } }
 	}
-	const int32 F = EyeTeam::IsFaction(Team) ? GetSoldierFaction() : 3;   // (Claude di Manu) 3: predoni e gente, anche loro col corpo vero
+	const int32 F = EyeTeam::IsFaction(Team) && !IsDaisy() ? GetSoldierFaction() : 3;   // (Claude di Manu) 3: banditi e gente, anche loro col corpo vero
 	const bool bBig = Kind == EEyeEnemyKind::Brute;
 	int32 ArmIdx[2] = { INDEX_NONE, INDEX_NONE }, ForeIdx[2] = { INDEX_NONE, INDEX_NONE }, LegIdx[2] = { INDEX_NONE, INDEX_NONE }, ShinIdx[2] = { INDEX_NONE, INDEX_NONE };
 	for (int32 i = 0; i < Parts.Num(); ++i)
@@ -4269,21 +4270,30 @@ void AEyeTerraEnemy::ApplyModelBody()
 	}
 	else if (F == 3)
 	{
-		// I PREDONI (corazza e casco) e LA GENTE (tre facce, due vestiti): gli stessi pezzi della folla e degli abitanti
+		// I BANDITI (sagome nere con la testa a margherita) e LA GENTE (tre facce, due vestiti): gli stessi pezzi della folla e degli abitanti
 		const bool bCivil = Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader;
 		static const TCHAR* Faces[3] = { TEXT("PC_TestaA"), TEXT("PC_TestaB"), TEXT("PC_TestaC") };
 		const uint32 Who = GetUniqueID();
-		ModelOn(Torso, bCivil ? (Who % 2 ? TEXT("PC_Busto") : TEXT("PC_Busto2")) : TEXT("P_Busto"), FVector::ZeroVector);
-		if (Head != INDEX_NONE) { ModelOn(Head, bCivil ? Faces[Who % 3] : TEXT("P_Testa"), FVector(-1.3f, 0.f, -1.2f)); }
+		const bool bFlower = HasFlower();
+		ModelOn(Torso, bCivil ? (Who % 2 ? TEXT("PC_Busto") : TEXT("PC_Busto2")) : (bFlower ? TEXT("MG_Busto") : TEXT("P_Busto")), FVector::ZeroVector);
+		if (Head != INDEX_NONE && bFlower)
+		{
+			const float Big = bBig ? 1.18f : 1.f;
+			ModelOn(Head, TEXT("MG_Testa"), FVector(-1.3f, 0.f, -1.2f), FRotator::ZeroRotator, Big);
+			const bool bRed = Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter;
+			ShellOn(ModelOn(Head, bRed ? TEXT("MG_PetaliR") : (Who % 3 == 0 ? TEXT("MG_PetaliB") : TEXT("MG_Petali")), FVector(-1.3f, 0.f, -1.2f), FRotator::ZeroRotator, Big), Head);
+		}
+		else if (Head != INDEX_NONE) { ModelOn(Head, bCivil ? Faces[Who % 3] : TEXT("P_Testa"), FVector(-1.3f, 0.f, -1.2f)); }
 		for (int32 i = 0; i < 2; ++i)
 		{
 			const float S = i == 0 ? -1.f : 1.f;
-			const FString C = bCivil ? TEXT("PC_") : TEXT("P_"), L = i == 0 ? TEXT("S") : TEXT("");
+			const FString C = bCivil ? TEXT("PC_") : (bFlower ? TEXT("MG_") : TEXT("P_")), Lg = bFlower ? TEXT("MG_") : TEXT("P_"), L = i == 0 ? TEXT("S") : TEXT("");
 			ModelOn(ArmIdx[i], *(C + TEXT("Braccio") + L), FVector(-2.2f, -S * 1.7f, -3.9f), FRotator(0.f, 0.f, S * 7.f));
 			ModelOn(ForeIdx[i], *(C + TEXT("Avambraccio") + L), FVector(-2.2f, -S * 1.7f + S * 3.4f, -1.6f));
-			ModelOn(LegIdx[i], *(FString(TEXT("P_Coscia")) + L), FVector(2.7f, S * 1.1f, 5.6f));
-			ModelOn(ShinIdx[i], *(FString(TEXT("P_Stinco")) + L), FVector(2.7f, S * 1.1f, 2.8f));
+			ModelOn(LegIdx[i], *(Lg + TEXT("Coscia") + L), FVector(2.7f, S * 1.1f, 5.6f));
+			ModelOn(ShinIdx[i], *(Lg + TEXT("Stinco") + L), FVector(2.7f, S * 1.1f, 2.8f));
 		}
+		if (Kind == EEyeEnemyKind::Cutter) { ModelOn(ForeIdx[1], TEXT("MG_Lama"), FVector(0.f, 1.7f, -33.f), FRotator(-38.f, 0.f, 0.f)); }
 		if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AN_Cecchino") : GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
 	}
 	else

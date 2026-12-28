@@ -57,6 +57,8 @@ def importa(cartella, mat):
             ns = sm.get_editor_property("nanite_settings"); ns.enabled = False; sm.set_editor_property("nanite_settings", ns)
         except Exception: pass
         sm.set_material(0, mat)
+        # (Claude di Manu) i mobili delle caserme si rompono a cubetti: il gioco li legge dal modello (Terra/EyeCubes.cpp)
+        sm.set_editor_property("allow_cpu_access", sm.get_name().startswith("SM_ARR_"))
         try: sm.set_editor_property("light_map_resolution", 4)
         except Exception: pass
         eal.save_asset(path, False)

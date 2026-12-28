@@ -57,7 +57,7 @@ namespace EyeTerra
 			const float R = Q - 3.f; constexpr float H = 62.f;
 			S.Turned(0, 0, R, 0.f, H, [&](const V3& L, float D, float A) -> uint8
 			{
-				const float T = L.Z / H, Rr = R * FMath::Sqrt(0.36f + 1.0f * FMath::Square(T - 0.68f) * 1.38f); if (D > Rr || D < Rr - 1.8f) { return L.Z < 1.f && D < Rr ? (uint8)(Fm(D, 4.f) < 2.f ? ToxicGoo : ConcreteDark) : (uint8)0; }
+				const float T = L.Z / H, Rr = R * FMath::Sqrt(0.36f + 1.0f * FMath::Square(T - 0.68f) * 1.38f); if (D > Rr || D < Rr - 3.1f) { return L.Z < 1.f && D < Rr ? (uint8)(Fm(D, 4.f) < 2.f ? ToxicGoo : ConcreteDark) : (uint8)0; }
 				if (L.Z < 9.f) { const float U = Fm(A * 12.f / PI + L.Z * 0.12f, 1.f), V = Fm(A * 12.f / PI - L.Z * 0.12f, 1.f); return U < 0.26f || V < 0.26f || L.Z < 1.f ? (uint8)Concrete : (uint8)0; }   // le gambe a croce
 				const float Crack = FMath::Abs(A - 0.9f - 0.16f * FMath::Sin(L.Z * 0.35f)); if (Crack < 0.36f * FMath::Max(0.f, T - 0.45f) + (T > 0.45f ? 0.05f : 0.f)) { return 0; }
 				if (T > 0.94f) { return Fm(A * 8.f / PI + 8.f, 1.f) < 0.5f ? NeonRed : Concrete; }
@@ -73,13 +73,14 @@ namespace EyeTerra
 			const float R = Q - 2.f; const V3 C(0, 0, 24.f), N = V3(0.62f, 0.12f, 0.77f).GetSafeNormal();
 			for (int32 k = 0; k < 3; ++k) { const float A = k * 2.094f + 0.6f; S.CapFn(V3(FMath::Cos(A) * 12.f, FMath::Sin(A) * 12.f, -2.f), C - N * 3.f, 1.7f, 1.3f, [&](const V3& L, float) -> uint8 { return Fm(L.Z, 6.f) < 1.f ? Hazard : Steel; }); }
 			S.Turned(0, 0, 6.f, 0.f, 8.f, [&](const V3& L, float D, float A) -> uint8 { return D > 4.7f && !(FMath::Abs(A) < 0.4f && L.Z < 6.f) || L.Z > 7.f ? (L.Z > 3.f && L.Z < 5.f && FMath::Abs(A) > 1.f ? GlassDark : Concrete) : (uint8)0; });
+			FSculptor::FRound Tondo(S.Round);   // (tutta scolpita: prima era a gradini)
 			S.Vol(C - V3(R, R, R), C + V3(R, R, R + 10.f), [&](const V3& L) -> uint8
 			{
 				const V3 D = L - C; const float H = D | N, Rr = (D - N * H).Size(); if (Rr > R) { return 0; }
-				const float Hp = Rr * Rr / (R * 1.55f); if (H < Hp - 1.1f || H > Hp + 0.6f) { return 0; }
+				const float Hp = Rr * Rr / (R * 1.55f); if (H < Hp - 2.1f || H > Hp + 0.6f) { return 0; }
 				const V3 U = (V3(0, 0, 1) ^ N).GetSafeNormal(), V = N ^ U; const float A = FMath::Atan2(D | V, D | U);
 				if (Rr > R * 0.62f && FMath::Abs(A + 2.f) < 0.42f + 0.07f * FMath::Sin(Rr * 1.4f)) { return 0; }
-				return Rr > R - 1.3f ? (uint8)NeonRed : (FMath::Abs(FMath::Sin(A * 6.f)) < 0.09f || Fm(Rr, 6.f) < 0.9f ? (uint8)Steel : (Rough(S, L, 3u) < 0.06f ? (uint8)0 : (uint8)TileWhite));
+				return Rr > R - 1.2f ? (uint8)(Fm(A * 6.f / PI + 6.f, 1.f) < 0.12f ? NeonRed : CarvedIron) : (FMath::Abs(FMath::Sin(A * 6.f)) < 0.09f || Fm(Rr, 6.f) < 0.9f ? (uint8)Steel : (Rough(S, L, 3u) < 0.06f ? (uint8)0 : (uint8)TileWhite));
 			});
 			const V3 F = C + N * (R * 0.72f); for (int32 k = 0; k < 3; ++k) { const V3 U = (V3(0, 0, 1) ^ N).GetSafeNormal(), V = N ^ U; const float A = k * 2.094f + 0.5f; S.Cap(C + (U * FMath::Cos(A) + V * FMath::Sin(A)) * R * 0.6f + N * R * 0.25f, F, 0.7f, 0.7f, Steel); }
 			S.Eyeball(F, 3.2f, N, NeonRed);
@@ -115,12 +116,12 @@ namespace EyeTerra
 				const V3 D = L - A; const float T = (D | N) / Ln; if (T < 0.f || T > 1.f) { return 0; } const float X = D | U, Y = D | V;
 				const float Wt = W * FMath::Pow(FMath::Clamp(T * 1.7f, 0.f, 1.f), 0.6f) * (T > 0.85f ? 1.12f : 1.f), Ax = FMath::Abs(X) / (Wt * 1.25f), Ay = FMath::Abs(Y) / Wt, M = FMath::Max3(Ax, Ay, (Ax + Ay) * 0.72f); if (M > 1.f) { return 0; }
 				const float Th = 1.f - 1.8f / FMath::Max(Wt, 2.f), Zl = T * Ln;
-				if (X > 0.f && Ay < 0.62f && T > 0.24f && T < 0.62f + 0.05f * FMath::Sin(Y * 2.f)) { return M < Th && Fm(Zl, 11.f) < 1.2f ? (uint8)Plank : (M < Th ? (uint8)0 : (Fm(Zl, 11.f) < 1.6f ? (uint8)Gold : (uint8)0)); }   // lo squarcio: restano le costole d'oro
-				if (M < Th) { return Fm(Zl, 11.f) < 1.f && Rough(S, L, 7u) > 0.2f ? (uint8)MarbleOld : (uint8)0; }
-				if (T > 0.95f) { return Fm(Ax * 6.f, 2.f) < 1.f ? (uint8)Scorched : (uint8)Gold; }
-				if (Fm(Zl, 11.f) < 1.4f || FMath::Abs(Ax - Ay) < 0.05f) { return Gold; }
+				if (X > 0.f && Ay < 0.62f && T > 0.24f && T < 0.62f + 0.05f * FMath::Sin(Y * 2.f)) { return M < Th && Fm(Zl, 11.f) < 1.2f ? (uint8)Plank : (M < Th ? (uint8)0 : (Fm(Zl, 11.f) < 1.6f ? (uint8)CarvedGold : (uint8)0)); }   // lo squarcio: restano le costole d'oro
+				if (M < Th) { return Fm(Zl, 11.f) < 1.f && Rough(S, L, 7u) > 0.2f ? (uint8)CarvedMarble : (uint8)0; }
+				if (T > 0.95f) { return CarvedGold; }
+				if (Fm(Zl, 11.f) < 1.4f || FMath::Abs(Ax - Ay) < 0.05f) { return CarvedGold; }
 				if (Ay > 0.8f && FMath::Abs(X) < 2.f && Fm(Zl, 11.f) > 3.f && Fm(Zl, 11.f) < 9.f) { return Hash01(Hash((int32)(Zl / 11.f), Y > 0.f, S.Seed)) < 0.4f ? (uint8)HaloGold : (uint8)GlassDark; }
-				return FMath::Sin(Zl * 0.5f + X) * FMath::Sin(Y * 0.7f) > 0.55f ? (uint8)Scorched : (uint8)MarbleOld;
+				return CarvedMarble;   // un guscio solo, levigato (prima le bruciature lo spezzavano a quadretti)
 			});
 			for (int32 k = 0; k < 3; ++k) { const V3 C = A + N * (Ln + 1.f) + U * ((k - 1) * W * 0.8f); S.CapFn(C - N * 5.f, C + N * 5.f, 2.2f, 3.4f, [&](const V3& L, float T) -> uint8 { return T > 0.6f && FMath::Sqrt(FMath::Max(0.f, (L - C).SizeSquared() - FMath::Square((L - C) | N))) < 2.f ? (uint8)Pupil : (uint8)(T > 0.9f ? Gold : Steel); }); }
 			for (const float s : { -1.f, 1.f }) { S.Curve(A + N * 48.f + V * s * W, A + N * 62.f + V * s * (W + 11.f), A + N * 84.f + V * s * (W + 7.f), 2.f, 0.7f, 16, [&](int32 i, float) { return i % 4 ? MarbleOld : Gold; }); }   // le ali-timone

@@ -39,7 +39,7 @@ struct FFringe
 	}
 	void Build()
 	{
-		constexpr int32 Cuts = 5;
+		constexpr int32 Cuts = 8;
 		const double S = VoxelSize;
 		for (int32 z = 0; z < ChunkSize; ++z) for (int32 y = 0; y < ChunkSize; ++y) for (int32 x = 0; x < ChunkSize; ++x)
 		{
@@ -73,8 +73,10 @@ struct FFringe
 				{
 					const float T = i / (float)Cuts;
 					// ai capi il bordo dipende dall'angolo (che e' dei due vicini), in mezzo dal lato
-					const float R = i == 0 ? Rnd(Wx + A.X, Wy + A.Y, Wz, 1) : (i == Cuts ? Rnd(Wx + B.X, Wy + B.Y, Wz, 1) : Rnd(Wx * 2 + A.X + B.X, Wy * 2 + A.Y + B.Y, Wz, 10 + i));
-					const float Far = 0.10f + 0.42f * R * R + ((i & 1) ? 0.08f : 0.f);
+					const float RA = Rnd(Wx + A.X, Wy + A.Y, Wz, 1), RB = Rnd(Wx + B.X, Wy + B.Y, Wz, 1), Sm = T * T * (3.f - 2.f * T);
+					const float Bump = FMath::Sin(PI * T) * (Rnd(Wx * 2 + A.X + B.X, Wy * 2 + A.Y + B.Y, Wz, 3) - 0.35f);   // una pancia sola per lato, e sopra la grana
+					const float R = FMath::Clamp(FMath::Lerp(RA, RB, Sm) * 0.8f + Bump * 0.8f + (i % Cuts ? 0.16f * (Rnd(Wx * 2 + A.X + B.X, Wy * 2 + A.Y + B.Y, Wz, 10 + i) - 0.5f) : 0.f), 0.f, 1.f);
+					const float Far = 0.06f + 0.50f * R;
 					const FVector E = FMath::Lerp(Pt[0], Pt[1], T), F = FMath::Lerp(Pt[2], Pt[3], T), N0 = FMath::Lerp(Nr[0], Nr[1], T).GetSafeNormal(), N1 = FMath::Lerp(Nr[2], Nr[3], T).GetSafeNormal();
 					M.Verts.Add(E + N0 * 2.0); M.Normals.Add(N0); M.Colors.Add(Col); M.UVs.Add(UV);
 					M.Verts.Add(FMath::Lerp(E, F, Far) + N1 * 0.6); M.Normals.Add(N1); M.Colors.Add(Col * 0.82f); M.UVs.Add(UV);

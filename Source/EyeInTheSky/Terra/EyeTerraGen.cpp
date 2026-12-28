@@ -136,7 +136,7 @@ namespace EyeTerra
 		switch (Type & 0x7F)
 		{
 		case Brick: case FactoryBrick: return 1;
-		case BoneWall: return 8;
+		case BoneWall: case BoneRib: return 23;   // (Claude di Manu) osso vero, un pezzo solo: coi mattoni e il cemento le case dei Fnord sembravano muri
 		case CarvedMarble: case CarvedStone: case CarvedBone: return 23;   // (Claude di Manu) senza fughe: e' un pezzo solo
 		case CarvedGold: case CarvedIron: return 24;
 		case MarbleOld: return 4;
@@ -164,10 +164,9 @@ namespace EyeTerra
 		case Wallpaper: return 19;
 		case Hob: return 3;
 		case LampShade: return 18;
-		case BoneRib: return 1;      // (Claude di Simo) le costole: file di ossa come mattoni
 		case WebDense: return 18;
 		case MarbleGold: return 4;
-		case Chitin: return 3;       // piastre lucide
+		case Chitin: return 12;      // guscio d'insetto: placche tonde lucide (con la lamiera aveva viti e griglie)
 		case FleshRed: return 12;
 		case FungusGlow: case JellyGlow: case ToxicGoo: case EyeWhite: case Iris: case IrisGold: case EggGlow: return 12;   // vivi: pelle, non pannelli di luce
 		default: return 0;
@@ -239,8 +238,8 @@ namespace EyeTerra
 				}
 			}
 			// la flora: l'erba, le foglie e i tronchi di un altro mondo
-			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, NeonGreen, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
-			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, NeonRed, Iris, IrisGold, HaloGold, Vein, NeonGreen, PaleCap };
+			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, EggGlow, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
+			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, Coral, Iris, IrisGold, LeafGold, Vein, FungusGlow, PaleCap };
 			static const uint8 Woods[] = { Bark, Bone, Marble, FleshDark, PaleCap, DarkRock, Coral, RustMetal };
 			P.Grass = Grasses[R.RandRange(0, UE_ARRAY_COUNT(Grasses) - 1)];
 			P.Leaf = Leaves[R.RandRange(0, UE_ARRAY_COUNT(Leaves) - 1)];
@@ -318,7 +317,7 @@ namespace EyeTerra
 				Set(EPlanetLook::Toxic, 0.11f, 4.5e7, 5.f, 3.f, 2.f, 0);
 				P.Name = TEXT("VELO");
 				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Fungal);   // paludi gialle
-				P.Grass = NeonGreen; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
+				P.Grass = Moss; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
 				P.Color = FLinearColor(0.9f, 0.8f, 0.45f); P.Atmo = FLinearColor(0.95f, 0.9f, 0.4f); P.bRing = false;
 				P.Desc = TEXT("SEMPRE COPERTO DA NUBI GIALLE. SOTTO: PALUDI E SCIAMI");
 				break;
@@ -376,7 +375,7 @@ namespace EyeTerra
 				Set(EPlanetLook::Bands, 0.35f, 1.8e8, 38.f, 5.9f, 15.f, 3);
 				P.Name = TEXT("TEMPESTA");
 				P.BiomeMask = Base | Bio(EBiome::Mountains) | Bio(EBiome::GlassDesert);   // altipiani sferzati dai fulmini
-				P.Grass = AshSnow; P.Leaf = NeonGreen; P.Wood = Steel; P.Fauna = 4; P.Hills = 1.5f;
+				P.Grass = AshSnow; P.Leaf = FungusGlow; P.Wood = Steel; P.Fauna = 4; P.Hills = 1.5f;
 				P.Color = FLinearColor(0.35f, 0.4f, 0.6f); P.Atmo = FLinearColor(0.6f, 0.7f, 1.f); P.bRing = false;
 				P.Desc = TEXT("UN GIGANTE DI FULMINI. ALTIPIANI E TORRI DI METALLO");
 				break;
@@ -1816,9 +1815,8 @@ namespace EyeTerra
 						// la capitale e' viva: i lampioni lungo i marciapiedi (niente macerie ne' carcasse)
 						if ((U == StreetWidth && V > StreetWidth && Mod(V, 16) == 8) || (V == StreetWidth && U > StreetWidth && Mod(U, 16) == 8))
 						{
-							for (int32 z = G; z < G + 7; ++z) { Col[z * ChunkSize * ChunkSize] = Steel; }
+							for (int32 z = G; z < G + 7; ++z) { Col[z * ChunkSize * ChunkSize] = z == G + 5 ? CapAcc : (uint8)CarvedIron; }   // il palo tornito con la fascia della fazione, in cima la lanterna
 							Col[(G + 7) * ChunkSize * ChunkSize] = Lamp;
-							Col[(G + 8) * ChunkSize * ChunkSize] = CapAcc;
 						}
 					}
 					if (M > 0.42f)
@@ -2104,7 +2102,7 @@ namespace EyeTerra
 			auto Swap = [&Map](uint8 From, uint8 To) { if (To) { Map[From] = To; Map[From | BloodFlag] = To | BloodFlag; } };
 			for (uint8 G : { (uint8)AshGrass, (uint8)RedGrass, (uint8)Moss }) { Swap(G, PFlora.Grass); }
 			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap }) { Swap(L, PFlora.Leaf); }
-			Swap(Bark, PFlora.Wood);
+			Swap(Bark, PFlora.Wood == DarkRock ? (uint8)CarvedStone : Carved(PFlora.Wood));
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto

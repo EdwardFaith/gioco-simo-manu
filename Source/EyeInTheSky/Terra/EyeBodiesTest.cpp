@@ -52,7 +52,7 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		F = FRotator(0.f, Me->GetActorRotation().Yaw, 0.f).Vector(); R = FVector::CrossProduct(FVector::UpVector, F);
 		static const uint8 Kinds[7] = { EyeHordeKind::Rifle, EyeHordeKind::Heavy, EyeHordeKind::Rocket, EyeHordeKind::Sniper, EyeHordeKind::Officer, EyeHordeKind::Banner, EyeHordeKind::Worker };
 		int32 N = 0;
-		for (int32 s = 0; s < 4; ++s)
+		for (int32 s = FParse::Param(FCommandLine::Get(), TEXT("EyeMargherite")) ? 4 : 0; s < 4; ++s)   // (-EyeMargherite: solo i banditi, in posa)
 		{
 			for (int32 k = 0; k < 7; ++k) { N += H->DebugUnit((uint8)s, Kinds[k], P + F * (900.f + s * 450.f) + R * (k - 3) * 120.f) >= 0 ? 1 : 0; }
 		}
@@ -74,12 +74,16 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			for (int32 e = 0; e < 5; ++e)
 			{
 				const FVector At = P + F * 500.f + R * (220.f + e * 150.f) + FVector(0, 0, 4.f);
-				AEyeTerraEnemy* E = D->SpawnEnemy(e == 4 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, At);
+				// -EyeMargherite: i banditi (sagome nere con la testa a margherita): bandito, bruto, predone, tagliatore, dolente
+				static const bool bDaisies = FParse::Param(FCommandLine::Get(), TEXT("EyeMargherite"));
+				static const EEyeEnemyKind Daisies[5] = { EEyeEnemyKind::Bandit, EEyeEnemyKind::Brute, EEyeEnemyKind::Raider, EEyeEnemyKind::Cutter, EEyeEnemyKind::Mourner };
+				AEyeTerraEnemy* E = D->SpawnEnemy(bDaisies ? Daisies[e] : (e == 4 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit), At);
 				if (!E) { continue; }
-				E->MakeSoldier(e < 3 ? e : 0, false);
+				if (bDaisies) { E->DebugCalm(); E->SetCanBeDamaged(false); }
+				else { E->MakeSoldier(e < 3 ? e : 0, false); }
 				E->SetPost(At, (F * -1.f).Rotation().Yaw, false);
 				E->SetActorRotation((F * -1.f).Rotation());
-				if (e == 3) { E->DebugTearArm(); }
+				if (e == 3 && !bDaisies) { E->DebugTearArm(); }
 				Near[e] = E;
 			}
 		}
@@ -96,8 +100,12 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		FEyeAvatarIn In; In.Gun = a == 0 ? 1 : (a == 1 ? 2 : 4); In.Speed = (Step % 2) ? 300.f : 0.f; In.Pitch = 5.f;
 		Av[a].Tick(Dt, In);
 	}
+	static const bool bPosing = FParse::Param(FCommandLine::Get(), TEXT("EyeMargherite"));
+	if (bPosing) { for (TWeakObjectPtr<AEyeTerraEnemy>& E : Near) { if (E.IsValid()) { E->DebugCalm(); } } }
 	// le inquadrature: 0 tutti da lontano, 1-4 ogni fila da vicino, 5 i corpi del giocatore, 6 da 40 m, 7 da 90 m
 	struct FShot { FVector From, At; const TCHAR* Name; };
+	const FVector Mid = P + F * 500.f + R * 520.f;
+	const FShot Posing[3] = { { Mid - F * 640.f + FVector(0, 0, 150.f), Mid + FVector(0, 0, 100.f), TEXT("fila") }, { P + F * 500.f + R * 220.f - F * 210.f + R * 70.f + FVector(0, 0, 175.f), P + F * 500.f + R * 235.f + FVector(0, 0, 135.f), TEXT("bandito") }, { P + F * 500.f + R * 670.f - F * 230.f - R * 60.f + FVector(0, 0, 170.f), P + F * 500.f + R * 660.f + FVector(0, 0, 125.f), TEXT("tagliatore") } };
 	auto Row = [](int32 s) { return P + F * (900.f + s * 450.f); };
 	static const bool bPortrait = FParse::Param(FCommandLine::Get(), TEXT("EyeRitratto"));   // un soldato solo, contro il cielo
 	if (bPortrait && AvActor[0].IsValid()) { AvActor[0]->SetActorLocation(P + FVector(0, 0, 4000.f)); }
@@ -146,13 +154,13 @@ void EyeBodiesTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	ShotT += Dt; FpsT += Dt; ++Frames;
 	if (APlayerController* PC = W->GetFirstPlayerController(); PC && Cam.IsValid())
 	{
-		const FShot& S = bPortrait ? Portrait[FMath::Min(Step, 2)] : Shots[FMath::Min(Step, 8)];
+		const FShot& S = bPosing ? Posing[FMath::Min(Step, 2)] : bPortrait ? Portrait[FMath::Min(Step, 2)] : Shots[FMath::Min(Step, 8)];
 		Cam->SetActorLocationAndRotation(S.From, (S.At - S.From).Rotation());
 		PC->SetViewTarget(Cam.Get());
 	}
 	if (ShotT > 2.5f)
 	{
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPortrait ? TEXT("Ritratto") : TEXT("Corpi"), Step, bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s_%d_%s"), bPosing ? TEXT("Margherite") : bPortrait ? TEXT("Ritratto") : TEXT("Corpi"), Step, bPosing ? Posing[FMath::Min(Step, 2)].Name : bPortrait ? Portrait[FMath::Min(Step, 2)].Name : Shots[FMath::Min(Step, 8)].Name), false, false);
 		UE_LOG(LogTemp, Display, TEXT("EyeCorpiTest: foto %d %s, %.1f FPS; gioco %.1f ms, disegno %.1f, scheda video %.1f"), Step, Shots[FMath::Min(Step, 8)].Name, Frames / FMath::Max(FpsT, 0.01f),
 			FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		// le scatole nude che si vedono vicino alla camera: non ce ne devono essere

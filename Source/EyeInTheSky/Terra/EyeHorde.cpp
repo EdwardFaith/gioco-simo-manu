@@ -3301,6 +3301,9 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		auto Load = [B](int32* Out, std::initializer_list<const TCHAR*> Names) { int32 k = 0; for (const TCHAR* N : Names) { Out[k++] = N ? B->Piece(N) : -1; } };
 		Load(BI.R, { TEXT("R_Busto"), TEXT("R_Testa"), TEXT("R_Coscia"), TEXT("R_CosciaS"), TEXT("R_Stinco"), TEXT("R_StincoS"), TEXT("R_Braccia"), TEXT("R_AlaD"), TEXT("R_AlaS") });
 		Load(BI.P, { TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Braccia"), TEXT("PC_Mano"), TEXT("PC_ManoS"), TEXT("PO_Busto"), TEXT("PO_Testa") });
+		Load(BI.MG, { TEXT("MG_Busto"), TEXT("MG_Fiore"), TEXT("MG_FioreB"), TEXT("MG_FioreR"), TEXT("MG_Braccia") });
+		Load(BI.MGLegs, { TEXT("MG_Coscia"), TEXT("MG_CosciaS"), TEXT("MG_Stinco"), TEXT("MG_StincoS") });
+		Load(BI.MGArm, { TEXT("MG_Braccio"), TEXT("MG_BraccioS"), TEXT("MG_Avambraccio"), TEXT("MG_AvambraccioS") });
 		Load(BI.RO, { TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS") });
 		Load(BI.Legs, { TEXT("P_Coscia"), TEXT("P_CosciaS"), TEXT("P_Stinco"), TEXT("P_StincoS") });
 		Load(BI.O, { TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("O_Armi"), TEXT("OO_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"), TEXT("OC_Armi") });
@@ -3485,9 +3488,9 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		return;
 	}
 	if (bRed) { const int32* Id = BI.I[Bare]; EyeBody::Legs(B, Id[2], Id[3], Id[4], Id[5], P, L); }
-	else { EyeBody::Legs(B, BI.Legs[0], BI.Legs[1], BI.Legs[2], BI.Legs[3], P, L); }
+	else { EyeBody::Legs(B, BI.MGLegs[0], BI.MGLegs[1], BI.MGLegs[2], BI.MGLegs[3], P, L); }
 	// il busto ondeggia col passo; la testa resta dritta verso il bersaglio e, se non c'e' nessuno, si guarda intorno
-	B->Put(bRed ? BI.I[Bare][0] : BI.P[0], Ch, L);
+	B->Put(bRed ? BI.I[Bare][0] : BI.MG[0], Ch, L);
 	if (bRed && !Bare)
 	{
 		// (Claude di Simo) le due falde del giaccone: ognuna segue la sua coscia
@@ -3500,8 +3503,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		}
 	}
 	const float Look = U.bAlive ? (FMath::Sin(Ph * 0.41f + I) + 0.6f * FMath::Sin(Ph * 0.93f + I * 2.f)) * 21.f * U.Rest : 0.f;
-	B->Put(bRed ? BI.I[Bare][1] : BI.P[1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f + Breath * 0.6f - St.Limp * 14.f - U.Reload * 24.f, -P.Yaw + Look, Profile * 6.f + St.Limp * Profile * 60.f), EyeBody::Collo, FVector(1.f+Profile*0.11f)) * Ch, L);
-	const int32* ArmId = bRed ? BI.IArm[1] : BI.Arm + 4;
+	B->Put(bRed ? BI.I[Bare][1] : BI.MG[I % 3 == 0 ? 2 : 1], FTransform(FRotator(Aim * 0.4f + P.Lean * 0.85f + Breath * 0.6f - St.Limp * 14.f - U.Reload * 24.f, -P.Yaw + Look, Profile * 6.f + St.Limp * Profile * 60.f), EyeBody::Collo, FVector(1.f+Profile*0.11f)) * Ch, L);
+	const int32* ArmId = bRed ? BI.IArm[1] : BI.MGArm;
 	if (!U.bAlive && ArmId[0] >= 0)
 	{
 		// (Claude di Manu) da morti le mani mollano il fucile: le braccia si aprono ognuna a modo suo e l'arma cade li' accanto
@@ -3536,7 +3539,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 	// si abbassa; il rinculo spinge indietro e alza la canna
 	const float Bob = FMath::Abs(Walk) * 1.6f * (0.4f + 0.6f * U.Rest), Low = U.Rest * FMath::Lerp(27.f, 17.f, P.Run) - U.Reload * (9.f + 5.f * FMath::Sin(Time * 11.f));
 	const FTransform Sh = FTransform(FRotator(Aim + P.Lean * 0.9f - Low + Kick * 0.9f + Bob + Breath * 0.5f - St.Limp * 22.f, -P.Yaw + Walk * 3.f - U.Rest * 9.f - U.Reload * 12.f, U.Reload * 26.f), FVector(0.f, 0.f, EyeBody::Spalla.Z + Bob * 0.6f)) * Ch;
-	B->Put(bRed ? BI.I[Bare][6] : BI.P[2], FTransform(FVector(-Kick, 0.f, 0.f)) * Sh, L);
+	B->Put(bRed ? BI.I[Bare][6] : BI.MG[4], FTransform(FVector(-Kick, 0.f, 0.f)) * Sh, L);
 	B->Put(BI.Gun[0][G], FTransform(EyeBody::Arma - FVector(Kick, 0.f, EyeBody::Spalla.Z)) * Sh, L);
 	}
 	if (bRed)

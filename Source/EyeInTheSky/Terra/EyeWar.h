@@ -489,6 +489,7 @@ private:
 		FTransform X;
 		FBox Box = FBox(ForceInit);
 		FIntVector Hold = FIntVector::ZeroValue;   // il blocco che lo regge
+		TWeakObjectPtr<class UEyeBlockMesh> Body;  // gia' colpito: i suoi cubetti veri, col guscio liscio sopra (Terra/EyeCubes.h)
 	};
 	TArray<FFurnish> Furnish;
 	TMap<int32, int32> FurnishOf, FurnishHP;       // le caserme arredate (di che stile) e la loro vita di prima
@@ -498,6 +499,8 @@ private:
 	bool bFurnishDirty = false;
 	void UpdateFurnish(float Dt, AEyeSurvivor* Me);
 	void BreakFurnish(int32 I, bool bLoud);
+	class UStaticMesh* FurnishMesh(const FFurnish& F) const;
+	void BiteFurnish(int32 I, float Radius, const FVector& At);
 	int32 RayFurnish(const FVector& Start, const FVector& Dir, float& Best) const;
 	void HitFurnish(int32 I, float Damage, const FVector& At);
 	bool PushFurnish(FVector& Center, float Radius) const;

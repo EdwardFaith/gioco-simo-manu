@@ -687,8 +687,8 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 		const FVector D = (FMath::VRand() + FVector(0, 0, 0.35f)).GetSafeNormal();
 		const float K = FMath::FRandRange(0.15f, 1.f);
 		P.Pos = Pos + D * Radius * 0.35f * K;
-		P.Vel = D * Radius * 2.6f * K + FVector(0, 0, Radius * 0.55f);
-		P.Size = FVector(Radius * FMath::FRandRange(0.42f, 0.72f));
+		P.Vel = D * Radius * 2.0f * K + FVector(0, 0, Radius * 0.55f);
+		P.Size = FVector(Radius * FMath::Lerp(1.15f, 0.62f, K) * FMath::FRandRange(0.8f, 1.2f));   // grossi al cuore, piccoli fuori: una nuvola sola
 		P.Life = FMath::FRandRange(1.4f, 4.f);
 		P.Gravity = -Radius * 0.12f;
 		P.Drag = 2.3f;
