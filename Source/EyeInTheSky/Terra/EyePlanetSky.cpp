@@ -24,8 +24,8 @@ namespace
 			  { 330.f, 30.f, 16.f, 1, C(0.95f, 0.82f, 0.66f) }, None, C(0, 0, 0, 0), C::Black, C(0.3f, 0.2f, 0.1f, 0.f),
 			  C(0.40f, 0.27f, 0.08f), C(1.1f, 2.0f, 5.0f), C(0, 0, 0, 0), 1.3f, 0.5f, false },
 			// 3 CORONA: azzurro pulito, veli d'oro e il grande anello da un orizzonte all'altro
-			{ C(0.56f, 0.86f, 1.58f), C(1.08f, 1.f, 0.95f), C(1.f, 0.95f, 0.84f), 0.8f, 0.6f, 1.4f, 0.85f,
-			  C(0.34f, 0.9f, 1.4f, 0.8f), C(1.f, 0.95f, 0.86f, 1.1f), C(0.62f, 0.62f, 0.74f, 0.9f), C(0.72f, 0.34f, 0.6f, 1.f), C(1.f, 0.84f, 0.55f, 0.13f),
+			{ C(0.36f, 0.84f, 1.80f), C(0.95f, 1.f, 1.09f), C(1.f, 0.95f, 0.84f), 1.35f, 0.6f, 1.4f, 0.85f,
+			  C(0.17f, 0.9f, 1.4f, 0.8f), C(1.f, 0.95f, 0.86f, 1.1f), C(0.62f, 0.62f, 0.74f, 0.9f), C(0.72f, 0.34f, 0.6f, 1.f), C(1.f, 0.84f, 0.55f, 0.13f),
 			  None, None, C(0, 0, 0, 0), C::Black, C(0.3f, 0.24f, 0.14f, 0.f),
 			  C(0.10f, 0.52f, 0.55f), C(3.0f, 0.42f, 0.30f), C(0, 0, 0, 0), 0.7f, 0.35f, false },
 			// 4 GELO: aria di vetro, una luna di ghiaccio a falce, un filo d'aurora

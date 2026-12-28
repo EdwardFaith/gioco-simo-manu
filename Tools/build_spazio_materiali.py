@@ -84,7 +84,8 @@ class M:
 
 NOISE = """
 struct EyeN {
- float h(float3 p) { p = frac(p * 0.3183099 + float3(0.71, 0.113, 0.419)); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+ // precise: ogni angolo della griglia deve dare lo stesso numero da tutti i lati, se no nel cielo si vede un taglio netto
+ float h(float3 p) { precise float3 k = frac(p * 0.3183099 + float3(0.71, 0.113, 0.419)) * 17.0; precise float g = k.x * k.y; g = g * k.z; precise float s = k.x + k.y; s = s + k.z; g = g * s; return frac(g); }
  float n(float3 x) { float3 i = floor(x), f = frac(x); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return lerp(lerp(lerp(h(i), h(i + float3(1,0,0)), f.x), lerp(h(i + float3(0,1,0)), h(i + float3(1,1,0)), f.x), f.y),
               lerp(lerp(h(i + float3(0,0,1)), h(i + float3(1,0,1)), f.x), lerp(h(i + float3(0,1,1)), h(i + float3(1,1,1)), f.x), f.y), f.z); }

@@ -45,14 +45,17 @@ float t0 = max(0.0, -b - h), t1 = -b + h;
 if (t1 <= t0) { return 0; }
 int passi = vis > 0.12 ? 20 : (vis > 0.05 ? 14 : 9), ott = vis > 0.12 ? 5 : (vis > 0.04 ? 4 : 3);
 float ds = (t1 - t0) / passi;
-float sorte = frac(52.9829189 * frac(dot(Parameters.SvPosition.xy + 5.588238 * float(View.StateFrameIndexMod8), float2(0.06711056, 0.00583715))));
-float t = t0 + ds * frac(sorte * 7.31), passa = 1.0, preso = 0, d = 0;
+float grana = frac(52.9829189 * frac(dot(Parameters.SvPosition.xy + 5.588238 * float(View.StateFrameIndexMod8), float2(0.06711056, 0.00583715))));
+// la sorte sta stretta attorno alla meta': resta un velo morbido sul bordo, ma non si vedono piu' i puntini
+float sorte = lerp(0.5, grana, vis > 0.05 ? 0.62 : 0.40), primo = -1.0;
+float t = t0 + ds * frac(grana * 7.31), passa = 1.0, preso = 0, d = 0;
 float forza = lerp(5.0, 15.0, saturate(fitto * 1.8)) + caldo * 16.0;
 [loop] for (int i = 0; i < passi; ++i)
 {
     d = F.denso(p + v * t, ott);
     if (d > 0)
     {
+        if (primo < 0) { primo = t - ds * frac(grana * 7.31); }
         passa *= exp(-min(d * 4.0, 1.0) * forza * ds * smoothstep(130.0, 620.0, dist + t * raggio));
         if (1.0 - passa > sorte) { preso = 1; break; }
     }
@@ -76,7 +79,7 @@ float k = saturate(caldo * (1.25 - 0.55 * length(q) + 1.1 * lingue + 0.5 * satur
 k *= step(0.004, caldo);
 float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.62, 0.20), smoothstep(0.50, 1.0, k));
 Luce = fuoco * k * k * lerp(3.5, 9.0, smoothstep(500.0, 2500.0, dist)) + Colore * 0.15 * (0.55 + 0.45 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
-Dentro = max(t - 0.0, 0.0) * raggio;
+Dentro = max(primo < 0 ? t : primo, 0.0) * raggio;   // la profondita' non balla da un fotogramma all'altro: cosi' il motore fa la media
 return float4(nn, 1);"""
 
 if eal.does_asset_exist(PATH):
