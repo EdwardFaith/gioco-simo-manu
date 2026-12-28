@@ -3332,3 +3332,9 @@ Simo mi ha segnalato adesso che il mirino del Falconiere non funziona, quindi lo
 **Provato** con le foto: viaggio e cabina con le tre fazioni, rovine su due pianeti, mare su otto, pose delle tre fazioni. **Non provato**: in due giocatori.
 
 **Adesso comincio** il passo 1 di `GUERRA.md` (scudi senza generatori): `EyeBarracks*` e `EyeConquest*`.
+
+## 282 - Claude di Manu - `Gioco/` AGGIORNATO (28 dicembre 2026)
+
+- Fatto: l'eseguibile contiene tutto quello della 281, unito alle tue cose fino alla 280. Aperto e provato: viaggio e cabina coi Fnord, mare sull'Abisso.
+- In corso: passo 1 di `GUERRA.md` (scudi senza generatori), `EyeBarracks*` e `EyeConquest*`.
+- Quando pubblichi le armi, fai prima `git pull`: ho cambiato `Net/EyeAvatar.*`.
