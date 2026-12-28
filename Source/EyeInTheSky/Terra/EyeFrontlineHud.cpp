@@ -7,6 +7,8 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeDeathReplay.h"
+#include "Terra/EyeFrontPodium.h"
+#include "Net/EyeAvatar.h"
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
@@ -160,6 +162,7 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 	DrawRect(bAlert ? FLinearColor(1.f, 0.3f, 0.1f, Pulse) : SideColor(Mine), CX - PW * 0.5f, Y0, PW, 3.f * U);
 	FString Top;
 	if (S->Stage == EyeFrontline::Pause) { Top = FString::Printf(TEXT("%s E' DEI %s   -   NUOVO FRONTE FRA %s"), *Planet(CI.Planet).Name, SideName(S->Winner), *Clock(S->Left)); }
+	else if (EyeFrontline::Finale(this)) { Top = FString::Printf(TEXT("GRAN FINALE  %s   -   IL PALAZZO VALE 5"), *Clock(S->Left)); }
 	else if (bAlert) { Top = FString::Printf(TEXT("ALLERTA  %s   -   CHI HA PIU' PUNTI VINCE %s"), *Clock(S->Left), *Planet(CI.Planet).Name); }
 	else { Top = FString::Printf(TEXT("%s, %s   -   ALLERTA FRA %s"), *CI.Name, *Planet(CI.Planet).Name, *Clock(S->Left)); }
 	Text(Top, CX, Y0 + 7.f * U, bAlert ? FLinearColor(1.f, 0.55f, 0.25f) : FBone, 0.56f * U, true);
@@ -181,6 +184,21 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 			const FString T = bAlert ? FString::Printf(TEXT("%s %d  (%d)"), SideName(s), EyeFrontline::Worth(this, s), Held[s]) : FString::Printf(TEXT("%s %d"), SideName(s), EyeFrontline::Worth(this, s));
 			Text(T, CX + (s - 1) * PW * 0.33f, Y0 + 70.f * U, SideColor(s), 0.5f * U, true);
 		}
+	}
+
+	// --- (Claude di Simo) la svolta: la barra di chi perde, sotto il suo nome; piena, il segno del posto ---
+	if (S->Stage != EyeFrontline::Pause)
+	{
+		const int32 Full[3] = { S->Turn0, S->Turn1, S->Turn2 };
+		for (int32 s = 0; s < 3; ++s)
+		{
+			const bool bNow = S->TurnSide == s;
+			if (!bNow && Full[s] < 5) { continue; }
+			const float Bw = PW * 0.24f, Bx = CX + (s - 1) * PW * 0.33f - Bw * 0.5f;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), Bx, Y0 + 86.f * U, Bw, 4.f * U);
+			DrawRect(bNow ? FLinearColor(1.f, 1.f, 1.f, Pulse) : SideColor(s), Bx, Y0 + 86.f * U, Bw * (bNow ? FMath::Clamp(S->TurnLeft / 60.f, 0.f, 1.f) : Full[s] / 100.f), 4.f * U);
+		}
+		if (S->TurnSide < 3) { DrawMarker(P, S->TurnAt + FVector(0.f, 0.f, 3000.f), EyeFrontline::TurnName(S->TurnSide), SideColor(S->TurnSide)); }
 	}
 
 	// --- l'evento: una riga sotto i punti, e il segno ---
@@ -223,7 +241,8 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 			if (bOrder) { const FString Od(TEXT("ORDINE")); Text(Od, LX + W - 12.f * U - TextWidth(Od, 0.5f * U), Y + 9.f * U, FLinearColor(0.3f, 1.f, 1.f), 0.5f * U); }
 			Text(FString::Printf(TEXT("%s %c   %.0f m"), bDefend ? TEXT("DIFENDI") : TEXT("PRENDI"), Pt.Letter, M), LX + 14.f * U, Y + 5.f * U, FGold, 0.74f * U);
 			Text(FString::Printf(TEXT("%s: %s"), *Pt.Name, EyeFrontline::GiftName(G->Gifts[To - G->First])), LX + 14.f * U, Y + 34.f * U, FBone, 0.54f * U);
-			Text(bCalm ? TEXT("RESTATE QUI E TENETELO") : bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : (bGen ? TEXT("1: SPEGNI IL GENERATORE (SPARAGLI)") : TEXT("ENTRA NEL RETTANGOLO DI LUCE E RESTACI")), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
+			const FString Resist = Tf && Tf->Hold > 0 ? (bDefend ? FString::Printf(TEXT("ULTIMI %d SECONDI: ENTRATE E CACCIATELI"), Tf->Hold) : FString::Printf(TEXT("3: RESISTI AL CONTRATTACCO  %d S"), Tf->Hold)) : FString();
+			Text(!Resist.IsEmpty() ? *Resist : bCalm ? TEXT("RESTATE QUI E TENETELO") : bDefend ? TEXT("CACCIA I NEMICI DAL RETTANGOLO") : (bGen ? TEXT("1: SPEGNI IL GENERATORE (SPARAGLI)") : TEXT("2: ENTRA NEL RETTANGOLO DI LUCE E RESTACI")), LX + 14.f * U, Y + 56.f * U, FLinearColor::White, 0.54f * U);
 			DrawMarker(P, Aim + FVector(0.f, 0.f, bGen ? 500.f : 1500.f), bGen ? FString::Printf(TEXT("GENERATORE %c"), Pt.Letter) : FString::Printf(TEXT("%c"), Pt.Letter), FGold);
 		}
 		else { Text(TEXT("IL FRONTE E' TUTTO VOSTRO: DIFENDETELO"), LX + 14.f * U, Y + 28.f * U, FGold, 0.5f * U); }
@@ -266,6 +285,28 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		if (bRadar && F) { const int32 N[3] = { F->Count0, F->Count1, F->Count2 }; int32 Foes = 0; for (int32 s = 0; s < 3; ++s) { Foes += s != Mine ? N[s] : 0; } if (Foes > 0) { Sub += FString::Printf(TEXT("   NEMICI %d"), Foes); } }
 		if (!Sub.IsEmpty()) { Text(Sub, Sc.X, Sc.Y + 20.f * U, FBone, 0.4f * U, true); }
 	}
+}
+
+/** (Claude di Simo) I MIGLIORI: il nome sopra la testa, quanti ne ha fatti fuori. */
+bool AEyeTerraHUD::DrawPodium(AEyeSurvivor* P)
+{
+	const AEyeFrontPodium* A = AEyeFrontPodium::Live(this);
+	const FEyeNetFrontline* S = EyeFrontline::State(this);
+	if (!A || !S || S->Winner > 2) { return false; }
+	const float SW = Canvas->ClipX, SH = Canvas->ClipY;
+	Text(FString::Printf(TEXT("VINCONO I %s"), SideName(S->Winner)), SW * 0.5f, SH * 0.035f, SideColor(S->Winner), 1.7f * U, true);
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const int32 F = A->SideAt(k);
+		const FEyeNetBest& B = F == 0 ? S->Best0 : (F == 1 ? S->Best1 : S->Best2);
+		const FVector Sc = Canvas->Project(A->HeadOf(k));
+		if (Sc.Z <= 0.f || B.Name.IsEmpty()) { continue; }
+		const float Ny = FMath::Max(float(Sc.Y) - 58.f * U, SH * 0.115f);
+		Text(B.Name, Sc.X, Ny, FBone, (k == 0 ? 0.95f : 0.75f) * U, true);
+		Text(FString::Printf(TEXT("%s   %d ABBATTUTI"), FEyeAvatar::KindName(F, B.Kind), B.Points), Sc.X, Ny + 32.f * U, SideColor(F), 0.52f * U, true);
+	}
+	Text(FString::Printf(TEXT("NUOVO PIANETA FRA %s     SPAZIO: SALTA"), *Clock(S->Left)), SW * 0.5f, SH * 0.92f, FBone, 0.62f * U, true);
+	return true;
 }
 
 /** (Claude di Simo) IL FILM DELLA TUA MORTE: chi, da quanto lontano, con che cosa. Vero finche' dura. */

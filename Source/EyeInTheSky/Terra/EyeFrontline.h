@@ -53,6 +53,15 @@ namespace EyeFrontline
 	bool CanTake(const UObject* Ctx, int32 Point, int32 Side);
 	int32 Worth(const UObject* Ctx, int32 Side);
 	const TCHAR* GiftName(EGift G);
+	/** (Claude di Simo) il gran finale: gli ultimi due minuti dell'allerta, tutto sul palazzo (Terra/EyeFrontTurn.cpp). */
+	constexpr float FinaleTime = 120.f;
+	bool Finale(const UObject* Ctx);
+	/** La svolta di chi perde: come si chiama. */
+	const TCHAR* TurnName(int32 Side);
+	/** Per la musica: 0 calma, 1 si prende un punto qui vicino, 2 si resiste (o e' il finale). */
+	int32 Heat(const AEyeSurvivor* P);
+	/** I migliori di chi non ha giocatori: soldati dell'IA. */
+	void FillBest(FEyeNetFrontline& F);
 
 	/** Dentro il campo della propria fazione (niente danni dagli altri). */
 	bool InOwnCamp(const AEyeSurvivor* P);

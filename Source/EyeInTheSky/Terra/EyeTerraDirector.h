@@ -252,6 +252,9 @@ public:
 	/** Sali / scendi da un veicolo. */
 	/** (Claude di Simo) la ruota dei veicoli: chi ospita fa arrivare il mezzo (Terra/EyeVehicleCall.cpp). */
 	UFUNCTION(Server, Reliable) void Server_CallVehicle(uint8 Ride);
+	/** (Claude di Simo) la discesa di chi rinasce (Terra/EyeFrontDrop.cpp): la vedono anche gli altri. */
+	UFUNCTION(Server, Reliable) void Server_FrontScore(int32 Points);
+	UFUNCTION(Server, Reliable) void Server_Drop(FVector_NetQuantize From, FVector_NetQuantize To);
 	UFUNCTION(Client, Reliable) void Client_VehicleCalled(uint8 Ride, uint8 Code, float Meters);
 	UFUNCTION(Server, Reliable) void Server_Drive(AActor* Vehicle, bool bEnter);
 	/** (Claude di Simo) PASSEGGERI: mi siedo (o mi alzo) al posto Seat del veicolo. */
@@ -452,6 +455,7 @@ private:
 	/** (Claude di Simo) la lista amici (F10): chi segni si vede sempre. */
 	void DrawFriendList(class AEyeSurvivor* P);
 	/** (Claude di Simo) il cartello delle ricompense (Terra/EyeReward). */
+	bool DrawPodium(class AEyeSurvivor* P);
 	bool DrawReplay(class AEyeSurvivor* P);   // (Claude di Simo) il film della tua morte (Terra/EyeFrontlineHud.cpp)
 	float DrawReward(class AEyeSurvivor* P);   // fin dove arriva (0 = niente cartello): i messaggi stanno sotto
 	float Fade = 1.f;

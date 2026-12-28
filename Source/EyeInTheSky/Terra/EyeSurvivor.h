@@ -477,6 +477,8 @@ public:
 	/** (Claude di Manu) LA CAPSULA: il terreno asciutto piu' vicino sotto di te, e ci scendi frenando. false: solo mare. */
 	bool PodToGround();
 	bool bPodFall = false;
+	/** (Claude di Simo) lasciato dal mezzo che ti ha portato (Terra/EyeFrontDrop). */
+	void DropFrom() { Vel = FVector(0.f, 0.f, -200.f); bPodFall = true; }
 	float DeckLeft = -100.f;   // (Claude di Manu) quando sei stato l'ultima volta su una nave: se cadi di sotto ti prende la capsula
 	/** A bordo della nave che decolla: niente gravita', ti porta lei. */
 	void SetRiding(bool b) { bRiding = b; Vel = FVector::ZeroVector; }

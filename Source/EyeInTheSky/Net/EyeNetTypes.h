@@ -280,6 +280,8 @@ struct FEyeNetFront
 	/** Chi lo sta conquistando (-1 nessuno; 0..2 fazioni, 3 predoni) e quanto (0..100). */
 	UPROPERTY() int8 Capper = -1;
 	UPROPERTY() uint8 Progress = 0;
+	/** (Claude di Simo) guerra infinita, terzo momento: quanti secondi bisogna ancora resistere (0 = non ancora). */
+	UPROPERTY() uint8 Hold = 0;
 	/** (Claude di Manu) Il cantiere degli operai: di chi (-1 nessuno ci lavora) e quanto e' alto (0..100). */
 	UPROPERTY() int8 Builder = -1;
 	UPROPERTY() uint8 Build = 0;
@@ -402,6 +404,18 @@ struct FEyeNetMoonFall
 	UPROPERTY() float Length = 0.f;
 };
 
+/** (Claude di Simo) il migliore di una fazione alla fine dell'allerta (Terra/EyeFrontPodium). */
+USTRUCT()
+struct FEyeNetBest
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Name;
+	UPROPERTY() int32 Points = 0;
+	UPROPERTY() uint8 Kind = 1;
+	UPROPERTY() bool bBot = true;
+};
+
 /** (Claude di Simo) LA CONQUISTA MULTIGIOCATORE (Terra/EyeFrontline.h): il fronte di adesso e l'allerta. */
 USTRUCT()
 struct FEyeNetFrontline
@@ -431,6 +445,18 @@ struct FEyeNetFrontline
 	UPROPERTY() float EventLeft = 0.f;
 	UPROPERTY() uint8 EventN = 0;
 	UPROPERTY() uint8 EventWinner = 255;
+	/** La svolta (Terra/EyeFrontTurn.cpp): quanto e' piena la barra di chi perde (0..100); di chi e' quella in corso (255 nessuno), dove, quanto manca. */
+	UPROPERTY() uint8 Turn0 = 0;
+	UPROPERTY() uint8 Turn1 = 0;
+	UPROPERTY() uint8 Turn2 = 0;
+	UPROPERTY() uint8 TurnSide = 255;
+	UPROPERTY() int16 TurnPoint = -1;
+	UPROPERTY() FVector_NetQuantize TurnAt = FVector::ZeroVector;
+	UPROPERTY() float TurnLeft = 0.f;
+	/** I migliori delle tre fazioni, alla fine. */
+	UPROPERTY() FEyeNetBest Best0;
+	UPROPERTY() FEyeNetBest Best1;
+	UPROPERTY() FEyeNetBest Best2;
 };
 
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */

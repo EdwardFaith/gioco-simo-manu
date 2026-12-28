@@ -60,7 +60,9 @@
 #include "Terra/EyeGunFeel.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeHudFocus.h"
+#include "Terra/EyeFrontDrop.h"
 #include "Terra/EyeDeathReplay.h"
+#include "Terra/EyeFrontPodium.h"
 #include "Components/LightComponent.h"
 
 
@@ -1941,6 +1943,13 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	SwayLag = FMath::Vector2DInterpTo(SwayLag, FVector2D::ZeroVector, Dt, 9.f);
 	SwayLag.X = FMath::Clamp(SwayLag.X, -3.f, 3.f);
 	SwayLag.Y = FMath::Clamp(SwayLag.Y, -3.f, 3.f);
+	if (!bRemote && AEyeFrontDrop::Carry(this, In.bJumpPressed))   // (Claude di Simo) appeso al mezzo che ti porta al fronte
+	{
+		Vel = FVector::ZeroVector;
+		bInWater = false;
+		MoveState.bGround = false;
+		return;
+	}
 	if (bRiding)
 	{
 		// a bordo: si guarda, non si cammina
@@ -3583,7 +3592,7 @@ float AEyeSurvivor::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 		return Damage;
 	}
 	// (Edward) L'HANGAR: mentre personalizzi la nave nessuno ti fa male
-	if (bShipEditing) { return 0.f; }
+	if (bShipEditing || AEyeFrontPodium::Live(this)) { return 0.f; }   // ne' mentre guardi il podio
 	// (Claude di Simo) negli editor e sul pianeta di casa della tua fazione i nemici non ti fanno male (cadute si')
 	if (DamageCauser && DamageCauser != this && (IsSafeFromEnemies() || EyeFrontline::InOwnCamp(this))) { return 0.f; }
 	if (DamageCauser && DamageCauser != this && AEyeWingShip::PilotedBy(this)) { return 0.f; }   // (Claude di Simo) in navetta i nemici non ti fanno niente: si esplora in pace

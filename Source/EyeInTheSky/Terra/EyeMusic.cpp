@@ -7,6 +7,7 @@
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraGen.h"
 #include "Components/AudioComponent.h"
@@ -79,7 +80,10 @@ int32 UEyeMusic::Choose()
 		}
 	}
 	if (Foes >= 2 || (Foes == 1 && P->SinceHurt() < 6.f)) { Fight = FightHold; }
-	if (HugeLeft > 0.f) { return Huge; }
+	// (Claude di Simo) la guerra infinita: la musica sale mentre si prende un punto, e di piu' quando si resiste
+	const int32 Heat = Up < 0.6f ? EyeFrontline::Heat(P) : 0;
+	if (Heat == 1) { Fight = FMath::Max(Fight, 3.f); }
+	if (HugeLeft > 0.f || Heat == 2) { return Huge; }
 	if (Fight > 0.f) { return Fight0 + F; }
 	if (Up > 0.5f) { return Space; }
 	if (AEyeTerraSpace::MoonAlpha(this) > 0.5f) { return Moon; }

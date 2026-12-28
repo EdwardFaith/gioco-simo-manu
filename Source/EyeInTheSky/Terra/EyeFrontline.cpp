@@ -4,6 +4,8 @@
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeFrontDrop.h"
+#include "Terra/EyeFrontPodium.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeReward.h"
 #include "Terra/EyeSquad.h"
@@ -59,6 +61,9 @@ namespace
 		float NextEvent = -1.f, FellAt = 0.f;
 		int32 Kinds = 0, EventSeen = -1, EventEnds = -1, RankSeen = -1;
 		bool bRain = false;
+		int32 KillsAt = 0;
+		float PodiumT = 0.f, DropT = 0.f;
+		FVector DropAt = FVector::ZeroVector;
 		TWeakObjectPtr<AEyeBeast> Monster;
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Given;
 		TMap<int32, float> GiveAt;
@@ -256,14 +261,17 @@ bool EyeFrontline::Linked(const UObject* Ctx, int32 Point, int32 Side)
 bool EyeFrontline::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 {
 	const FEyeNetFrontline* S = State(Ctx);
-	return S && S->Stage != Pause && Linked(Ctx, Point, Side) && PointOwner(Ctx, Point) != Side;
+	const FGraph* Fg = Graph(Ctx);
+	const bool bAll = Fg && Point == Fg->First && Finale(Ctx);   // nel gran finale il palazzo e' aperto a tutti
+	return S && S->Stage != Pause && (bAll || Linked(Ctx, Point, Side)) && PointOwner(Ctx, Point) != Side;
 }
 
 int32 EyeFrontline::Worth(const UObject* Ctx, int32 Side)
 {
 	const FGraph* G = Graph(Ctx);
 	int32 N = 0;
-	for (int32 i = 0; G && i < G->Num; ++i) { N += PointOwner(Ctx, G->First + i) == Side ? (i == 0 ? 2 : 1) : 0; }
+	const int32 Pal = Finale(Ctx) ? 5 : 2;
+	for (int32 i = 0; G && i < G->Num; ++i) { N += PointOwner(Ctx, G->First + i) == Side ? (i == 0 ? Pal : 1) : 0; }
 	return N;
 }
 
@@ -434,6 +442,7 @@ int32 EyeFrontline::Suggest(const AEyeSurvivor* P, bool& bDefend)
 	if (const int32 O = EyeSquad::OrderPoint(P, bDefend); O >= 0) { return O; }   // l'ordine del capo della squadra
 	bDefend = false;
 	const int32 F = P->GetFaction();
+	if (Finale(P)) { bDefend = PointOwner(P, G->First) == F; return G->First; }   // tutti al palazzo
 	int32 Best = -1;
 	float Bd = 1e30f;
 	for (int32 i = 0; i < G->Num; ++i)
@@ -678,6 +687,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 				if (A > B || (A == B && Held[s] > Held[Best])) { Best = s; }
 			}
 			F.Winner = (uint8)Best;
+			EyeFrontline::FillBest(F);
 			(Best == 0 ? F.Win0 : (Best == 1 ? F.Win1 : F.Win2)) += 1;
 			F.Stage = EyeFrontline::Pause;
 			F.Left = PauseLength;
@@ -713,6 +723,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		}
 	}
 	FrontEvents(S, Who);
+	FrontTurn(S, Val);   // (Claude di Simo) la svolta e il finale (Terra/EyeFrontTurn.cpp)
 	// i rinforzi: chi ha meno giocatori ha piu' soldati, chi e' ultimo ne ha qualcuno in piu'
 	D.MenT -= 1.f;
 	if (D.MenT <= 0.f && F.Stage != EyeFrontline::Pause)
@@ -801,10 +812,17 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Me->Teleport(At);
 			Me->SetView(Yaw, 0.f);
 			W->Focus = At;
+			if (!bFirst) { D.DropAt = At; D.DropT = 10.f; }   // sul pianeta nuovo si arriva dal cielo, appena il posto e' caricato
 			Me->ShowMessage(FString::Printf(TEXT("%s: %s, %s. SEGUI IL SEGNO E PRENDI IL PRIMO PUNTO"), bFirst ? TEXT("CONQUISTA") : TEXT("NUOVO FRONTE"), *CI.Name, *Planet(CI.Planet).Name), 8.f, true);
 			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: vado al campo dei %s, %s"), SideName(F), *At.ToCompactString());
 		}
 		D.Pick = -2;
+	}
+	if (D.DropT > 0.f)
+	{
+		D.DropT -= Dt;
+		if (Me->IsDead() || FVector::DistSquared2D(Me->GetActorLocation(), D.DropAt) > FMath::Square(1500.0)) { D.DropT = 0.f; }   // si e' gia' mosso
+		else if (Me->IsReady() && W->IsGeneratedAt(D.DropAt)) { D.DropT = 0.f; AEyeFrontDrop::Begin(Me, D.DropAt); }
 	}
 	if (!Me->IsDead() && D.Pick != -2 && Me->GetHealth() > 0.f) { D.Pick = -2; }
 	// l'allerta e la fine
@@ -813,13 +831,17 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		if (D.Stage >= 0 && S->Stage == Alert) { if (UEyeSfx* Sfx = UEyeSfx::Get(Ctx)) { Sfx->Play2D(TEXT("ship_horn"), 0.9f, 0.8f); } }
 		if (D.Stage == Alert && S->Stage == Pause)
 		{
+			if (AEyeTerraController* PC = Cast<AEyeTerraController>(Me->GetController())) { PC->Server_FrontScore(Me->GetKills() - D.KillsAt); }
+			D.PodiumT = 2.5f;
 			const bool bWon = S->Winner == F;
 			AddHonor(bWon ? 200 : 75);
 			if (bWon) { EyeReward::Show(Ctx, EyeReward::Epic, TEXT("VITTORIA!"), FString::Printf(TEXT("%s E' VOSTRO"), *Planet(CI.Planet).Name), SideColor(F), 200, TEXT("ONORE"), Me->GetActorLocation(), 300000); }
 			else { Me->ShowMessage(FString::Printf(TEXT("%s E' DEI %s   +75 ONORE"), *Planet(CI.Planet).Name, SideName(S->Winner)), 8.f, true); }
 		}
+		if (S->Stage == Alert) { D.KillsAt = Me->GetKills(); }
 		D.Stage = S->Stage;
 	}
+	if (D.PodiumT > 0.f && (D.PodiumT -= Dt) <= 0.f) { AEyeFrontPodium::Open(Me); }   // i migliori delle tre fazioni
 	// gli eventi: cosa succede, e chi ha vinto
 	if (D.EventSeen != S->Event)
 	{

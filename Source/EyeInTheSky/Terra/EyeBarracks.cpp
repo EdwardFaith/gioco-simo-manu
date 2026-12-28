@@ -744,6 +744,8 @@ void AEyeWar::LiveBarracks(FEyeNetConquest& S, int32 City, float Dt)
 		Pr += (3.5f + 0.5f * FMath::Min(In[A], 12)) * Dt;   // un giocatore da solo: 20 secondi
 		F->Progress = (uint8)FMath::Clamp(FMath::FloorToInt(Pr), 0, 100);
 		if (Pr < 100.f) { continue; }
+		Pr = 100.f;
+		if (!HoldDone(S, *F, p, A, Own, Dt)) { continue; }   // (Claude di Simo) guerra infinita: al terzo momento si resiste (Terra/EyeFrontTurn.cpp)
 		TakeF.Remove(p);
 		if (p == CI.FirstPoint && !EyeFrontline::On(this)) { TakeCity(S, City, A); }   // il palazzo: cade tutta la citta'
 		else { CapturePoint(S, p, A); }

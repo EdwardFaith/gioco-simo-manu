@@ -309,6 +309,9 @@ private:
 	void SaveFront() const;
 	/** Gli eventi della Conquista, una volta al secondo. */
 	void FrontEvents(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who);
+	void FrontTurn(FEyeNetConquest& S, const int32 Val[3]);   // (Claude di Simo) Terra/EyeFrontTurn.cpp
+	void TurnBrood(int32 Side, const FVector& At, int32 Num);
+	bool HoldDone(FEyeNetConquest& S, FEyeNetFront& F, int32 Point, int32 Taker, int32 Own, float Dt);
 	// --- server ---
 	void ServerTick(float Dt);
 	void InitState(FEyeNetConquest& S);

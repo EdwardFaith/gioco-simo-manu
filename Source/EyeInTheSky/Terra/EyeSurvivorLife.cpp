@@ -11,6 +11,7 @@
 #include "Terra/EyeMates.h"
 #include "Terra/EyeLiveFront.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeFrontDrop.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeCitizens.h"
@@ -2801,7 +2802,7 @@ void AEyeSurvivor::Respawn()
 	}
 	if (bFront)
 	{
-		ShowMessage(FString::Printf(TEXT("RINATO: %s"), *FrontName), 3.f);
+		if (!AEyeFrontDrop::Begin(this, GetActorLocation())) { ShowMessage(FString::Printf(TEXT("RINATO: %s"), *FrontName), 3.f); }   // (Claude di Simo) si arriva dal cielo
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 		return;
 	}

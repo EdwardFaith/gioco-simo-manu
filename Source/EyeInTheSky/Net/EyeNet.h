@@ -137,6 +137,7 @@ public:
 	/** (Manu) LA FOLLA DELLE BATTAGLIE: un pezzo dei soldati (chi ospita lo manda di continuo, vedi Terra/EyeHorde). */
 	UFUNCTION(NetMulticast, Unreliable) void Multicast_Horde(const TArray<uint8>& Data);
 	/** (Manu) Un supporto chiamato da un generale (bombardamento, cannoniera...): tutti lo vedono. */
+	UFUNCTION(NetMulticast, Unreliable) void Multicast_Drop(FVector_NetQuantize From, FVector_NetQuantize To, uint8 Faction, int32 Who);   // (Claude di Simo) Terra/EyeFrontDrop
 	UFUNCTION(NetMulticast, Reliable) void Multicast_Support(uint8 Kind, FVector_NetQuantize From, FVector_NetQuantize To, uint8 Faction);
 	/** (Claude di Simo) I GIGANTI: lo stato di ognuno (li muove chi ospita, vedi Terra/EyeGiantNet.h). */
 	UPROPERTY(Replicated) TArray<FEyeNetGiant> Giants;

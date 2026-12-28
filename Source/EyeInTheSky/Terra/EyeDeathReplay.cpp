@@ -158,6 +158,8 @@ void AEyeDeathReplay::Watch(AEyeSurvivor* Me, float Dt)
 	if (!PC || L.Taken.Num() == 0 || L.Film.Num() < 6) { return; }
 	const FReplayHit Last = L.Taken.Last();
 	if (L.Film.Last().At - Last.At > 1.5) { return; }   // caduto, annegato: nessuno da mostrare
+	// un colpo senza un posto da cui viene (chi l'ha tirato non c'e' piu'): niente film
+	if (FVector::DistSquared(Last.From, L.Film.Last().Pos) > FMath::Square(60000.0)) { return; }
 	FActorSpawnParameters SP;
 	SP.ObjectFlags |= RF_Transient;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -288,6 +290,8 @@ void AEyeDeathReplay::Tick(float Dt)
 				if (Q > Top + 0.02f) { Top = Q; View = i; }
 				if (Top > 0.99f) { break; }
 			}
+			// un muro in mezzo: dall'alto si vedrebbero solo i tetti, meglio stare alle tue spalle
+			if (View == 7 && Top < 0.9f) { View = Open(Chest, Seen[5]) >= Open(Chest, Seen[6]) ? 5 : 6; }
 			UE_LOG(LogTemp, Display, TEXT("EyeReplay: vista %d, libera %.2f"), View, Top);
 		}
 		FVector Want = Seen[FMath::Clamp(View, 0, 7)];

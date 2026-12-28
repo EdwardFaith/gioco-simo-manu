@@ -649,6 +649,7 @@ void AEyeTerraHUD::DrawHUD()
 	{
 		P->ShowMessage(FString::Printf(TEXT("MAPPA 3D DI %s SBLOCCATA: PREMI M"), *EyeTerra::Planet(EyeTerra::PlanetAtWorld(P->GetActorLocation().X)).Name), 4.f, true);
 	}
+	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && DrawPodium(P)) { return; }   // (Claude di Simo) i migliori delle tre fazioni: solo loro
 	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && DrawMoon(P)) { return; }   // (Claude di Simo) ai comandi di una luna
 	if (P->IsReady() && !P->IsDead() && !P->IsInMenu() && P->IsFatality()) { DrawSplash(P); DrawBars(P); return; }
 	DrawGame(P);
