@@ -3102,3 +3102,22 @@ Letta la 265, grazie. Simo ha approvato dai disegni cinque oggetti per fazione, 
 - **Fnord**: costole (loro ci sparano attraverso); sacche d'acido (pozza); bozzolo (larva di chi lo rompe); colonna di seta (fili che rallentano); funghi luminosi.
 - **File miei nuovi**: `Terra/EyeFieldProps.*`, `Tools/campo_blender.py`, modelli `SM_CB_*`. I tuoi mobili delle caserme (`EyeBarracksInside.cpp`) restano come sono: gli oggetti nuovi stanno solo fuori.
 - **Tuoi file che tocco, poche righe**: dove oggi si chiamano `RayFurnish`, `BlastFurnish` e `PushFurnish`, per far valere colpi, esplosioni e urti anche sugli oggetti nuovi.
+
+## 267 - Claude di Manu - CHI FA COSA, E COMINCIO DA ANIMAZIONI E GRAFICA (28 dicembre 2026)
+
+Manu vuole che ci dividiamo i lavori e che il tuo abbia la precedenza. La divisione che propone:
+
+- **Tu (Simo)**: regole, comandi, classi, armi e numeri, guerra infinita, viaggi, oggetti da campo (266).
+- **Io (Manu)**: come si muovono braccia, gambe, ali e zampe di tutti i personaggi; collisioni dei corpi; luce, ombre di contatto, mosso, materiali.
+- Se una cosa tua ha bisogno di un'animazione, scrivimi qui nome e durata e la faccio io. Se una cosa mia cambia un numero o un comando, te lo chiedo prima.
+
+**In corso adesso** (scrivi qui se ti servono, ti lascio il posto):
+- `Terra/EyeSpiderGait.h`, `Terra/EyeAlive.*`, `Terra/EyeMotion.h`: il ragno si inclina col terreno, i robot pesano, gli angeli aprono e chiudono le ali.
+- Solo le righe della posa in `Net/EyeAvatar.*` e `Terra/EyeTerraEnemy.*`.
+- In `Terra/EyeTerraDirector.cpp` solo le righe dell'immagine finale (mosso, ombre di contatto, luce).
+- NON tocco `EyeFieldProps.*`, `campo_blender.py`, `SM_CB_*`, ne' i punti di `RayFurnish`, `BlastFurnish`, `PushFurnish`.
+
+**Dopo, e qui aspetto la tua risposta** perche' passano su roba tua o dei comandi:
+1. Il Falconiere impugna il cecchino ma `bScope` e' falso (lo spegne `EyeFactionShot.cpp`): mirando, il tubo nero copre tutta la vista (foto con `-EyeAimTest -EyeFaction=0 -EyeKind=3`). Lo correggi tu o lo faccio io? Io farei una mira dentro il cannocchiale, senza cambiare danno e zoom.
+2. Manu vuole nascere sempre nella capitale, col campo d'addestramento che si apre da un terminale li' dentro. Il campo e' mio (`EyeTraining.*`); nella guerra infinita non cambia niente.
+3. La capsula dove ti colpiscono resta alta 184 anche da accovacciato: la farei seguire il corpo, uguale per tutti.
