@@ -117,7 +117,7 @@ namespace
 		// --- ESPLOSIVI ---
 		{ TEXT("LANCIAGRANATE"), Olive, Blued, 0.7f, 1.f, 1, BTube, MGrenDrum, SSkel, ODot, XForegrip },
 		{ TEXT("LANCIARAZZI QUADRUPLO"), Olive, Gunmetal, 1.f, 1.f, 4, BTube, MNone, SNone, ODot, XStripes },
-		{ TEXT("MORTAIO PORTATILE"), Blued, Olive, 1.05f, 1.2f, 1, BTube, MNone, SNone, OIrons, XBipod | XForegrip | XStripes },
+		{ TEXT("MORTAIO PORTATILE"), Blued, Olive, 1.05f, 1.2f, 1, BTube, MNone, SNone, ODot, XBipod | XForegrip | XStripes },
 		{ TEXT("BOMBARDA DEL MAX"), Gunmetal, Olive, 0.9f, 1.3f, 2, BTube, MNone, SNone, OIrons, XStripes | XHoses },
 		{ TEXT("LACRIMA DELL'OCCHIO"), TechDark, Lacquer, 0.9f, 1.f, 1, BTube, MNone, SNone, OEye, XOrb | XGlowStrip },
 		{ TEXT("TROMBA DEL GIUDIZIO"), Gold, Ivory, 1.f, 1.f, 1, BBell, MNone, SNone, OHalo, XGoldBands | XSunRays },
