@@ -280,6 +280,7 @@ void AEyeHorde::MusterTick()
 {
 	const FLayout* L = EyeConquest::Get(this);
 	static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeCuoreProva"));
+	static int32 SayQ = -1;      // la squadra della prova: esce davvero dalla porta nuova?
 	if (static float SayAt = -1.f; bSay && L && L->Points.IsValidIndex(UEyeBaseHeart::TrialPoint) && Time > SayAt)
 	{
 		SayAt = Time + 3.f;
@@ -287,6 +288,24 @@ void AEyeHorde::MusterTick()
 		int32 N[4] = { 0, 0, 0, 0 };
 		CountAt(L->Points[p].BarracksFeet(), L->Points[p].Half + 600.f, N);
 		UE_LOG(LogTemp, Display, TEXT("EyeCuoreProva: %.0f s, cuore %d, rifatto %d, padrone %d, puo' nascere %s, vicini %d %d %d %d"), Time, EyeConquest::HeartHP(this, p), EyeConquest::HeartRepair(this, p), Own, CanMuster(p, Own) ? TEXT("SI") : TEXT("NO"), N[0], N[1], N[2], N[3]);
+		if (static bool bAsked = false; !bAsked && CanMuster(p, Own)) { bAsked = true; Muster(L->Points[p].City, Own, p, p, false); SayQ = -2; }
+		if (SayQ >= 0)
+		{
+			const FTransform X = BaseFrame(L->Points[p]);
+			const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+			int32 In = 0, All = 0, Stuck = 0;
+			FString Where;
+			for (const FUnit& U : Units)
+			{
+				if (U.Squad != SayQ || U.HP <= 0.f) { continue; }
+				const FVector P = X.InverseTransformPosition(U.Pos);
+				++All;
+				In += FMath::Abs(P.X) < L->Points[p].Half && FMath::Abs(P.Y) < L->Points[p].Half;
+				Stuck += W && W->IsSolid(W->ToVoxel(U.Pos + FVector(0.f, 0.f, 75.f)));
+				if (All % 3 == 1) { Where += FString::Printf(TEXT(" (%.0f %.0f %.0f)"), P.X / 50.f, P.Y / 50.f, P.Z / 50.f); }
+			}
+			UE_LOG(LogTemp, Display, TEXT("EyeCuoreProva: squadra della prova: vivi %d, ancora dentro il recinto %d, dentro un muro %d, dove%s"), All, In, Stuck, *Where);
+		}
 	}
 	for (int32 k = Musters.Num() - 1; k >= 0; --k)
 	{
@@ -299,6 +318,7 @@ void AEyeHorde::MusterTick()
 		const FHall H = HallOf(this, M.Point);
 		const int32 Q = SpawnSquad(M.City, M.Side, 12, X.TransformPosition(FVector(H.X1 - 120.0, 0.0, 0.0)), Pt.BarracksDoor(), false, false, 125.f);
 		if (Q < 0) { continue; }
+		if (SayQ == -2 && M.Point == UEyeBaseHeart::TrialPoint) { SayQ = Q; }
 		FSquad& S = Squads[Q];
 		S.Mode = M.bAttack ? Attack : Defend;
 		S.GoalPoint = M.bAttack ? -1 : M.Post;

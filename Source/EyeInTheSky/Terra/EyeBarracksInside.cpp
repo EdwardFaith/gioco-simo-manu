@@ -156,7 +156,7 @@ void AEyeWar::UpdateFurnish(float Dt, AEyeSurvivor* Me)
 			if (!bUse) { continue; }
 			C->SetWorldLocation(Near[Order[i]].Value);
 			C->SetLightColor(Glow[Tone[Order[i]] & 3]);
-			C->SetIntensity(Tone[Order[i]] == 1 ? 6500.f : (Tone[Order[i]] == 2 ? 11000.f : 26000.f));   // (costruzioni) il marmo chiaro del tempio abbagliava, e il nido sta in penombra
+			C->SetIntensity(Tone[Order[i]] == 1 ? 6500.f : (Tone[Order[i]] == 2 ? 11000.f : (Tone[Order[i]] == 0 ? 12000.f : 26000.f)));   // (costruzioni) il marmo chiaro del tempio abbagliava, e il nido sta in penombra
 		}
 	}
 	if (!bFurnishDirty) { return; }

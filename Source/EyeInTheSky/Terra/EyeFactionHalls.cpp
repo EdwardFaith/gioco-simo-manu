@@ -494,6 +494,8 @@ namespace EyeHalls
 	bool BuildBarracks(FPlan& P, int32 Style, int32 Size)
 	{
 		if (Style < 0 || Style > 2) { return false; }
+		static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("EyeCaserneVecchie"));   // solo per misurare quanto pesavano quelle di prima
+		if (bOld) { return false; }
 		Size = FMath::Clamp(Size, 0, (int32)EyeBase::NumSizes - 1);
 		P = FPlan();
 		if (Style == 1) { BuildTemple(P, Size); GNew.fetch_or(1u << (Style * 4 + Size)); return true; }

@@ -224,14 +224,19 @@ namespace EyeHalls
 				using namespace EyeBase;
 				TArray<FCradle> Cr;
 				NestCradles(Size, Cr);
-				for (const FCradle& C : Cr) { Taken.Add({ FBox2f(FVector2f(C.At.X - 1.3f, C.At.Y - 1.3f), FVector2f(C.At.X + 1.3f, C.At.Y + 1.3f)), 0, 3 }); }
+				for (const FCradle& C : Cr) { Taken.Add({ FBox2f(FVector2f(C.At.X - 2.2f, FMath::Min(0.f, C.At.Y - 2.2f)), FVector2f(C.At.X + 2.2f, FMath::Max(0.f, C.At.Y + 2.2f))), 0, 5 }); }   // l'uovo aperto, e davanti chi ne esce
 				Taken.Add({ FBox2f(FVector2f(-D.H, -4.4f * D.K - 1.5f), FVector2f(D.Qx + 6.f * D.K, 4.4f * D.K + 1.5f)), 0, 40 });   // la regina e le sue braccia
 				Taken.Add({ FBox2f(FVector2f(D.Qx, -2.6f), FVector2f((float)D.H, 2.6f)), 0, 6 });                                       // la gola resta libera
 				// contro la parete curva: si prova da fuori verso dentro finche' entra
 				auto Wall = [&](uint8 Kind, float X, int32 S, int32 Z)
 				{
 					const FVector3f E = PropSize(Kind);
-					for (float Y = D.Wm - 2.f - E.X; Y > 2.6f + E.X; Y -= 0.25f) { if (Prop(Kind, X, S * Y, Z, S > 0 ? -90.f : 90.f)) { return; } }
+					// (a terra, se li' non c'e' posto, si cerca un po' piu' avanti o piu' indietro lungo la parete)
+					for (int32 k = 0; k < (Z ? 1 : 25); ++k)
+					{
+						const float Xk = X + (k & 1 ? 1 : -1) * ((k + 1) / 2);
+						for (float Y = D.Wm - 2.f - E.X; Y > (Z ? 2.6f : D.Wm * 0.45f) + E.X; Y -= 0.25f) { if (Prop(Kind, Xk, S * Y, Z, S > 0 ? -90.f : 90.f)) { return; } }
+					}
 				};
 				const float Xe = Cr.Num() ? Cr[0].At.X : 0.f;
 				Wall(Rack, Xe + 2.f, -1, 0); Wall(MedBed, Xe + 2.f, 1, 0); Wall(Rack, Xe + 6.f, -1, 0); Wall(Cabinet, Xe + 6.f, 1, 0);

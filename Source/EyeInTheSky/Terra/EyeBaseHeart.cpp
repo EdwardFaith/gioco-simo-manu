@@ -295,7 +295,7 @@ void UEyeBaseHeart::Live(FShow& S, double Time, float Dt)
 	{
 		const float T = (float)FMath::Fmod(Time, 1000.0);
 		S.Lamp->SetVisibility(S.bOn);
-		S.Lamp->SetIntensity(1500.f * (0.85f + 0.08f * FMath::Sin(T * 7.1f) + 0.07f * FMath::Sin(T * 11.7f) + 0.5f * Tip));
+		S.Lamp->SetIntensity(650.f * (0.85f + 0.08f * FMath::Sin(T * 7.1f) + 0.07f * FMath::Sin(T * 11.7f) + 0.5f * Tip));
 	}
 	for (int32 i = 0; i < S.Cradles.Num(); ++i)
 	{
@@ -602,6 +602,19 @@ void UEyeBaseHeart::Trial(AEyeVoxelWorld* W, AEyeSurvivor* Me, float Dt)
 		}
 		if (FrontY < 1e8f) { Q.At.Y = FrontY; }
 	}
+	if (Step == 1 || Step == 2)
+	{
+		// due blocchi appesi in aria sotto lo scudo, che si toccano solo di spigolo: una volta il controllo dei crolli non finiva piu'
+		static TArray<FIntVector> Hang;
+		if (Step == 1 && Hang.IsEmpty() && EyeConquest::IsShielded(this, Point))
+		{
+			Hang = { Si.ToWorld(FIntVector(0, 0, 34)), Si.ToWorld(FIntVector(1, 1, 34)), Si.ToWorld(FIntVector(0, 0, 35)) };
+			W->ShowHulls(Hang, true);
+			W->ShowHulls({ Hang[2] }, false);
+			UE_LOG(LogTemp, Display, TEXT("EyeFonderiaFoto: messi due blocchi appesi sotto lo scudo"));
+		}
+		if (Step == 2 && Hang.Num()) { W->ShowHulls(Hang, false); Hang.Reset(); UE_LOG(LogTemp, Display, TEXT("EyeFonderiaFoto: blocchi appesi superati, il gioco va avanti OK")); }
+	}
 	if (Step == NumViews)
 	{
 		// senza scudo, col cuore rifatto (come quando gli operai hanno finito)
@@ -650,7 +663,8 @@ void UEyeBaseHeart::Trial(AEyeVoxelWorld* W, AEyeSurvivor* Me, float Dt)
 void UEyeBaseHeart::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	if (!EyeHalls::AnyNew() || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
+	static const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("EyeCaserneVecchie"));
+	if ((!EyeHalls::AnyNew() && !bOld) || GetWorld()->GetNetMode() == NM_DedicatedServer) { return; }
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	if (!W || !Me) { return; }
