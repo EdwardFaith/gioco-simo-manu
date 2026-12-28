@@ -8,6 +8,7 @@
 //  - I rinforzi escono dal portone delle caserme in piedi, una squadra dopo l'altra; chi non ne ha arriva dal bordo o dal cielo.
 //  - Attorno alle caserme i soldati girano gli angoli, passano dalla porta, si fermano ai muri; lo scudo tiene fuori i nemici.
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeBaseHeart.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFieldProps.h"
@@ -223,6 +224,12 @@ bool AEyeHorde::CanMuster(int32 Point, int32 Side) const
 	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(this, Point) != Side || BarracksHP(this, Point) <= 0) { return false; }
 	// (se la stanno prendendo non ne esce piu' nessuno: se no il rettangolo non si libererebbe mai)
 	if (const FEyeNetFront* F = EyeConquest::Front(this, Point); F && F->Capper >= 0 && F->Capper != Side && F->Progress > 0) { return false; }
+	if (UEyeBaseHeart::Life(this, Point) == 0.f)
+	{
+		static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeCuoreProva"));
+		if (bSay) { UE_LOG(LogTemp, Display, TEXT("EyeCuoreProva: nascita fermata alla caserma %d"), Point); }
+		return false;
+	}   // (Claude delle costruzioni) rotto il cuore, li' non nasce nessuno finche' non e' rifatto
 	const FPoint& Pt = L->Points[Point];
 	TArray<AEyeSurvivor*> All;
 	EyeNet::Survivors(this, All);
@@ -244,6 +251,15 @@ void AEyeHorde::Muster(int32 City, int32 Side, int32 Point, int32 Post, bool bAt
 void AEyeHorde::MusterTick()
 {
 	const FLayout* L = EyeConquest::Get(this);
+	static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeCuoreProva"));
+	if (static float SayAt = -1.f; bSay && L && L->Points.IsValidIndex(UEyeBaseHeart::TrialPoint) && Time > SayAt)
+	{
+		SayAt = Time + 3.f;
+		const int32 p = UEyeBaseHeart::TrialPoint, Own = PointOwner(this, p);
+		int32 N[4] = { 0, 0, 0, 0 };
+		CountAt(L->Points[p].BarracksFeet(), L->Points[p].Half + 600.f, N);
+		UE_LOG(LogTemp, Display, TEXT("EyeCuoreProva: %.0f s, cuore %d, rifatto %d, padrone %d, puo' nascere %s, vicini %d %d %d %d"), Time, EyeConquest::HeartHP(this, p), EyeConquest::HeartRepair(this, p), Own, CanMuster(p, Own) ? TEXT("SI") : TEXT("NO"), N[0], N[1], N[2], N[3]);
+	}
 	for (int32 k = Musters.Num() - 1; k >= 0; --k)
 	{
 		const FMuster M = Musters[k];

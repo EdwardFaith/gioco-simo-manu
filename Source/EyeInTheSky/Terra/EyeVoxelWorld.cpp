@@ -1762,6 +1762,17 @@ void AEyeVoxelWorld::CheckCollapse(const TArray<FIntVector>& Seeds)
 		}
 		else
 		{
+			// (Claude delle costruzioni) sotto lo scudo di una caserma i blocchi non si tolgono: un pezzo appeso li' resta dov'e'. Prima si
+			// provava a farlo cadere, restava, e due pezzi che si toccano di spigolo si richiamavano a vicenda per sempre: gioco bloccato
+			const FIntVector* Lock = nullptr;
+			if (!bBaseEdit) { for (const FIntVector& V : Seen) { if (IsBaseLocked(V)) { Lock = &V; break; } } }
+			if (Lock)
+			{
+				static int32 Said = 0;
+				if (Said < 40) { ++Said; const int32 Pb = EyeBase::PointAt(Gen, Lock->X, Lock->Y); const EyeBase::FSite& Sb = EyeBase::Sites(Gen)[Pb]; const FIntPoint Lp = Sb.ToLocal(Lock->X, Lock->Y); UE_LOG(LogEye, Display, TEXT("Crollo: %d blocchi appesi restano, sotto lo scudo della caserma %d (blocco %d in %d %d %d)"), Seen.Num(), Pb, (int32)GetVoxel(*Lock), Lp.X, Lp.Y, Lock->Z - Sb.Ground); }
+				Supported.Append(Seen);
+				continue;
+			}
 			SpawnFalling(Seen.Array());
 			for (const FIntVector& V : Seen)
 			{

@@ -4,6 +4,7 @@
 // (SetBase, CrumbleBase, BuildBase) e gli altri computer ricevono gli stessi blocchi, piu' il segno BaseMark quando una
 // caserma cambia tutta insieme.
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeVoxelWorld.h"
 
@@ -135,6 +136,14 @@ void AEyeVoxelWorld::CrumbleBase(int32 Point)
 	for (int32 k : Keys) { SpawnFalling(Bands[k]); }
 }
 
+void AEyeVoxelWorld::ShowHulls(const TArray<FIntVector>& Cells, bool bOn)
+{
+	TGuardValue<bool> Edit(bBaseEdit, true);
+	TGuardValue<bool> Quiet(bNetSync, false);
+	const uint8 From = bOn ? (uint8)EyeTerra::Air : (uint8)EyeTerra::HiddenHull, To = bOn ? (uint8)EyeTerra::HiddenHull : (uint8)EyeTerra::Air;
+	for (const FIntVector& V : Cells) { if ((GetVoxel(V) & 0x7F) == From) { SetVoxel(V, To); } }
+}
+
 int32 AEyeVoxelWorld::BuildBase(int32 Point, int32 Style, int32 Num, FVector* OutAt)
 {
 	const TArray<EyeBase::FSite>& Sites = EyeBase::Sites(Gen);
@@ -143,8 +152,10 @@ int32 AEyeVoxelWorld::BuildBase(int32 Point, int32 Style, int32 Num, FVector* Ou
 	const EyeBase::FPlan& P = EyeBase::Plan(Style, S.Size);
 	TGuardValue<bool> Edit(bBaseEdit, true);
 	int32 Left = 0, Done = 0;
+	const bool bNoHeart = EyeHalls::IsNew(Style, S.Size) && EyeConquest::HeartHP(this, Point) == 0 && EyeConquest::BarracksHP(this, Point) > 0;   // il cuore si rifa' a parte
 	for (int32 I : P.Solid)
 	{
+		if (bNoHeart && P.Cells[I] == EyeTerra::HiddenHull) { continue; }
 		const FIntVector V = S.ToWorld(P.Cell(I));
 		const uint8 T = GetVoxel(V);
 		if (T == 255) { return -1; }

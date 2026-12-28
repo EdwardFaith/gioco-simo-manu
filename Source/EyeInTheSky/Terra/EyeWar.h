@@ -215,6 +215,8 @@ public:
 	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
 	/** (Claude di Manu, per Simo) Dove sta il cuore della caserma del punto (piedi, mondo): per ora il centro. */
 	FVector HeartFeet(int32 Point) const;
+	/** (Claude delle costruzioni) I cubetti invisibili del cuore, che prendono i colpi (Terra/EyeBaseHeart.cpp). nullptr: via. */
+	void SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1 = nullptr, UEyeBlockMesh* In2 = nullptr);
 	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
 	bool SiegeTargets(const AEyeSurvivor* Me, FEyeSiegeView& Out) const;
 	/** (Claude di Manu) Le quattro torrette sul tetto (K 0..3): dove poggiano, e se il tetto li' sotto c'e' ancora. FlakYard: gli operai. */
@@ -440,6 +442,7 @@ private:
 	struct FBarracksVis
 	{
 		UEyeBlockMesh* Heart = nullptr;     // (per Simo) il modello del cuore: messo questo, si puo' colpire
+		UEyeBlockMesh* HeartIn[2] = {};     // (costruzioni) gli anelli di dentro del tempio: valgono come il cuore
 		UEyeBlockMesh* Flak[4] = {};        // le torrette del tetto
 		UEyeBlockMesh* Rect = nullptr;      // la cornice per terra
 		class UEyeMesh* Dome = nullptr;     // lo scudo

@@ -202,6 +202,9 @@ public:
 	void SetBase(int32 Point, int32 Style, bool bRazed);
 	/** Riscrive la caserma del punto com'e' nel suo stato (solo su questo computer). */
 	void RestampBase(int32 Point);
+	/** (Claude delle costruzioni) I blocchi nascosti di un cuore o di uno stampo: ci sono o no, anche sotto lo scudo. Solo su questo
+	 *  computer (lo dice la vita del cuore, che e' gia' in rete). */
+	void ShowHulls(const TArray<FIntVector>& Cells, bool bOn);
 	/** Quanti blocchi del progetto (di quello stile) ci sono ancora, 0..1; -1 se il mondo li' non e' caricato. */
 	float MeasureBase(int32 Point, int32 Style) const;
 	/** Quel che resta della caserma viene giu' tutto (a pezzi, per tutti). */

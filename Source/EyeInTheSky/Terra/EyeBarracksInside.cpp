@@ -35,7 +35,7 @@ namespace
 		}
 	}
 	const FLinearColor Chips[4] = { FLinearColor(0.10f, 0.09f, 0.10f), FLinearColor(0.55f, 0.42f, 0.22f), FLinearColor(0.34f, 0.32f, 0.20f), FLinearColor(0.30f, 0.17f, 0.09f) };
-	const FLinearColor Glow[4] = { FLinearColor(1.f, 0.66f, 0.46f), FLinearColor(1.f, 0.86f, 0.62f), FLinearColor(0.68f, 1.f, 0.55f), FLinearColor(1.f, 0.74f, 0.42f) };
+	const FLinearColor Glow[4] = { FLinearColor(1.f, 0.66f, 0.46f), FLinearColor(1.f, 0.91f, 0.78f), FLinearColor(0.93f, 1.f, 0.76f), FLinearColor(1.f, 0.74f, 0.42f) };
 	bool Hangs(uint8 K) { return K == EyeBase::Banner || K == EyeBase::Chandelier; }
 }
 
@@ -156,6 +156,7 @@ void AEyeWar::UpdateFurnish(float Dt, AEyeSurvivor* Me)
 			if (!bUse) { continue; }
 			C->SetWorldLocation(Near[Order[i]].Value);
 			C->SetLightColor(Glow[Tone[Order[i]] & 3]);
+			C->SetIntensity(Tone[Order[i]] == 1 ? 6500.f : (Tone[Order[i]] == 2 ? 11000.f : 26000.f));   // (costruzioni) il marmo chiaro del tempio abbagliava, e il nido sta in penombra
 		}
 	}
 	if (!bFurnishDirty) { return; }

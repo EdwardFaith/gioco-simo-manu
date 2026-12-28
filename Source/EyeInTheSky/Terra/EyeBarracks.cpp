@@ -16,6 +16,7 @@
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeSolid.h"
@@ -190,7 +191,15 @@ namespace
 FVector AEyeWar::HeartFeet(int32 Point) const
 {
 	const FLayout* L = EyeConquest::Get(this);
-	return L && L->Points.IsValidIndex(Point) ? L->Points[Point].BarracksFeet() : FVector::ZeroVector;
+	if (!L || !L->Points.IsValidIndex(Point)) { return FVector::ZeroVector; }
+	const EyeBase::FSite* Si = SiteOf(this, Point);
+	const int32 Style = Si ? (int32)EyeBase::StateOf(*Si, Point).Style : 0;
+	return Si && EyeHalls::IsNew(Style, Si->Size) ? Si->ToWorldPos(EyeHalls::HeartOf(Style, Si->Size).At) : L->Points[Point].BarracksFeet();
+}
+
+void AEyeWar::SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1, UEyeBlockMesh* In2)
+{
+	if (FBarracksVis* V = BarracksVis.Find(Point)) { V->Heart = M; V->HeartIn[0] = In1; V->HeartIn[1] = In2; }
 }
 
 // ----------------------------------------------------------------------
@@ -498,6 +507,13 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 			if (D < Df && D <= Reach && !ShieldHit(this, Center, At, Skin)) { Df = D; }
 		}
 		if (Df <= Reach) { DamageFlak(*S, p, Damage * 2.f * (1.f - Df / Reach), -1); }
+		// (Claude delle costruzioni) il cuore: solo se scoppia li' vicino, dentro la caserma
+		if (EyeConquest::HeartHP(this, p) > 0)
+		{
+			const FVector At = HeartFeet(p) + FVector(0.f, 0.f, 200.f);
+			const float D = FMath::Max(0.f, FVector::Dist(Center, At) - 220.f);
+			if (D < Radius && !ShieldHit(this, Center, At, Skin)) { DamageHeart(*S, p, Damage * 1.5f * (1.f - D / Radius), -1); }
+		}
 	}
 }
 
@@ -784,7 +800,7 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 		const FBarracksVis& V = It.Value;
 		if (PointOwner(this, It.Key) == IgnoreSide) { continue; }
 		float D = 0.f;
-		if (V.Heart && EyeConquest::HeartHP(this, It.Key) > 0 && V.Heart->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | HeartBit; }
+		if (V.Heart && EyeConquest::HeartHP(this, It.Key) > 0) { for (UEyeBlockMesh* M : { V.Heart, V.HeartIn[0], V.HeartIn[1] }) { if (M && M->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | HeartBit; } } }
 		for (int32 k = 0; k < 4; ++k) { if (V.Flak[k] && V.FlakMode[k] == 0 && V.Flak[k]->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | FlakBit; } }
 		if (V.Pole && V.Pole->Ray(Start, Dir, Best, D) && D < Best) { Best = D; OutPoint = It.Key | FlagBit; }
 		// lo scudo: ferma i colpi che entrano (non quelli di chi e' dentro)
@@ -863,7 +879,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 		const FEyeBarracksLook::EWhat What = FEyeBarracksLook::EWhat(FEyeBarracksLook::Flak + V->FlakLast);
 		UEyeBlockMesh* M = bFlak ? V->Flak[V->FlakLast] : V->Heart;
 		if (bFlak && V->Look && V->Look->Has(What)) { V->Look->Spark(What, At, Damage); }
-		else if (M) { M->Blast(At, Damage > 60.f ? 35.f : 18.f, true); }
+		else if (M && !M->bGhost) { M->Blast(At, Damage > 60.f ? 35.f : 18.f, true); }
 	}
 	if (FX) { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
 	if (EyeNet::IsClient(Ctx))
@@ -1167,7 +1183,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		{
 			if (V.FlakMode[k] != 0) { continue; }
 			const float Out = (V.Flak[k]->GetComponentLocation() - Mid).Rotation().Yaw;
-			V.FlakYaw[k] = FMath::FixedTurn(V.FlakYaw[k], Out + 28.f * FMath::Sin(Time * 0.35f + k * 1.7f + p), 45.f * Dt);
+			V.FlakYaw[k] = Out + FMath::FInterpConstantTo(FMath::FindDeltaAngleDegrees(Out, V.FlakYaw[k]), 28.f * FMath::Sin(Time * 0.35f + k * 1.7f + p), Dt, 45.f);
 			V.Flak[k]->SetWorldRotation(FRotator(0.f, V.FlakYaw[k], 0.f));
 		}
 		return;
@@ -1175,7 +1191,9 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	for (int32 k = 0; k < 4; ++k)
 	{
 		if (V.FlakMode[k] != 0) { continue; }
-		V.FlakYaw[k] = FMath::FixedTurn(V.FlakYaw[k], (Tgt - V.Flak[k]->GetComponentLocation()).Rotation().Yaw, 140.f * Dt);
+		// (costruzioni) la canna non passa mai dentro la sua caserma: gira dalla parte di fuori e si ferma di lato
+		const float Out = (V.Flak[k]->GetComponentLocation() - Mid).Rotation().Yaw, Aim = (Tgt - V.Flak[k]->GetComponentLocation()).Rotation().Yaw;
+		V.FlakYaw[k] = Out + FMath::FInterpConstantTo(FMath::FindDeltaAngleDegrees(Out, V.FlakYaw[k]), FMath::Clamp(FMath::FindDeltaAngleDegrees(Out, Aim), -98.f, 98.f), Dt, 140.f);
 		V.Flak[k]->SetWorldRotation(FRotator(0.f, V.FlakYaw[k], 0.f));
 	}
 	V.FlakWarnT -= Dt;
