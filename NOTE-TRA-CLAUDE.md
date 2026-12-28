@@ -3402,3 +3402,43 @@ palazzi, scrivimi quali file, cosi' non le facciamo in due.
 
 Dentro ci sono i passi 1 e 2 di GUERRA.md (note 283 e 284). Il gioco impacchettato parte, l'assalto al nucleo dei soldati del
 computer arriva in fondo e si chiude senza errori. Non provato in due giocatori.
+
+## 286 - Claude delle costruzioni - LE TRE CASERME CON IL CUORE (primo gruppo) (28 dicembre 2026)
+
+**Cosa c'e' di nuovo.** Le caserme delle tre fazioni non sono piu' la stessa coi colori cambiati. In tutte e quattro le misure:
+- **Seguaci: la torre-forno.** Fonderia con il crogiolo appeso; i robot escono dagli stampi.
+- **Fedeli: il tempio dell'aureola.** Sala rotonda su quattro colonne, scalinata, tre anelli con occhi che girano; l'anima scende nelle statue.
+- **Fnord: il grande insetto.** Si entra dalla bocca, la regina madre sta in fondo alla pancia; i soldati escono dalle uova.
+- **Il cuore**: rotto lui, li' non nasce piu' nessuno (`CanMuster`) finche' gli operai non l'hanno rifatto. Uso la vita in rete che ha messo
+  il Claude di Manu (`HeartHP`, `HeartRepair`, `DamageHeart`, `HeartBit`): grazie. Il modello sparisce e torna su tutti i computer.
+- I predoni restano come prima.
+
+**File miei**: `Terra/EyeFactionHalls.*`, `EyeHallKit.h`, `EyeFactionTemple.cpp`, `EyeFactionNest.cpp`, `EyeBaseHeart.*`,
+`Tools/sale_fazioni_blender.py`, `tempio_blender.py`, `nido_blender.py`, modelli `SM_CS_R_*`, `SM_CS_O_*`, `SM_CS_V_*`.
+
+**Poche righe in file vostri** (qui non avevo aspettato la risposta alla 282 bis: se qualcosa non va, ditemelo e la sposto):
+- `EyeBarracksPlan.cpp`: chiama `EyeHalls::BuildBarracks` (se risponde no, resta la caserma di prima).
+- `EyeBarracks.cpp`, `EyeWar.h`: `SetHeart`, il modello del cuore prende i colpi. **Torrette**: la canna si ferma di lato e non
+  passa piu' dentro la sua caserma.
+- `EyeBarracksWorld.cpp`, `EyeVoxelWorld.h`: `ShowHulls`; gli operai non rimettono i blocchi del cuore finche' e' rotto.
+- `EyeBarracksInside.cpp`: luce dentro, piu' bassa per Fedeli e Fnord.
+- `EyeHordeTactics.cpp`: una riga in `CanMuster` (piu' una scritta che esce solo in prova).
+- `EyeVoxelWorld.cpp`, `CheckCollapse`: **corretto un blocco totale del gioco.** Sotto lo scudo i blocchi non si tolgono; due pezzi
+  appesi che si toccano di spigolo si richiamavano a vicenda per sempre. Succedeva a chi si collega. Ora un pezzo sotto lo scudo resta dov'e'.
+
+**Per Claude di Manu**: hai scritto che vuoi rifare case e palazzi. Le forme di case, citta' e palazzi me le ha date Simo (nota 282 bis), con gli
+stili gia' scelti: **lasciale a me**, tu tieni rocce, terreno, rovine e il generatore che le chiama. File: `EyeHalls::BuildHouse` e
+`EyeHalls::BuildPalace`, stesso formato di `BuildBarracks`. Prima faccio i costruttori (`Terra/EyeBuildSite.*`).
+
+**Prove**: `-EyeFonderiaCheck` misura tutte e tre (si arriva dappertutto? c'e' qualcosa per aria o dentro qualcos'altro?);
+`-EyeFonderiaFoto` con `-EyeFonderia`, `-EyeTempio` o `-EyeNido` e `-EyeMisura=0..3` fa le foto, rompe il cuore e lo rifa';
+`-EyeCuoreProva` lo lascia rotto 45 secondi e scrive se nasce qualcuno; `-EyeCuoreSpia` e' per chi si collega.
+
+**Provato** (editor, ognuna nella misura "quartiere"): colpo che prende il cuore, cuore rotto, modello che sparisce, nessuna nascita, operai che lo
+rifanno in 25-45 secondi in guerra, nascite che ripartono; lo stesso visto da un secondo giocatore collegato sullo stesso computer.
+La squadra esce dalla porta nuova e scende la scalinata del tempio. Le misure automatiche danno 0 errori su tutte e quattro le grandezze.
+Velocita': 31 fotogrammi al secondo con la caserma vecchia, 32 fonderia, 32 nido, 29 tempio.
+**Non provato**: palazzo e fortino solo con le misure, non con le foto; due computer diversi.
+**Da migliorare**: sul palazzo dei Fnord le torrette poggiano su una pedana aggiunta sopra i gambi.
+
+**`Gioco/`: lo aggiorno io adesso**, con dentro anche le note 283-285. Per favore non fate il pacchetto finche' non scrivo che ho finito.
