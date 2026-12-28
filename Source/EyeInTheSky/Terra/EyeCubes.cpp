@@ -53,7 +53,7 @@ namespace EyeCubes
 		const int32 NumI = L.IndexBuffer.GetNumIndices();
 		if (Pos.GetNumVertices() == 0 || !Pos.GetVertexData() || NumI < 3 || L.IndexBuffer.GetIndexDataSize() == 0) { return M; }
 		const FBox B = Model->GetBoundingBox();
-		M.Res = FMath::Clamp((float)B.GetSize().GetMax() / 30.f, 4.f, 10.f);
+		M.Res = FMath::Max(FMath::Clamp((float)B.GetSize().GetMax() / 30.f, 4.f, 10.f), (float)B.GetSize().GetMax() / 70.f);   // i giganti (le meraviglie sospese): cubi piu' grossi
 		const bool bCol = Col.GetNumVertices() == Pos.GetNumVertices() && Col.GetVertexData();
 		// --- il guscio: ogni triangolo colora i cubetti che attraversa (un filo piu' dentro) ---
 		struct FMix { FVector3f C = FVector3f::ZeroVector; int32 N = 0; };
@@ -133,9 +133,54 @@ namespace EyeCubes
 		return B;
 	}
 
-	int32 DropLoose(UEyeBlockMesh* B, const FModel& M)
+	/** Sospeso: tiene il pezzo piu' grosso (e quelli gia' staccati in origine), il resto cade. Sono decine di migliaia di cubetti: si cammina
+	 *  in una griglia piena, non in una mappa (cosi' costa un paio di millesimi). */
+	static int32 DropAfloat(UEyeBlockMesh* B, const FModel& M)
+	{
+		FIntVector Lo(MAX_int32), Hi(MIN_int32);
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : B->Cells) { for (int32 a = 0; a < 3; ++a) { Lo[a] = FMath::Min(Lo[a], It.Key[a] - 1); Hi[a] = FMath::Max(Hi[a], It.Key[a] + 1); } }
+		const FIntVector D = Hi - Lo + FIntVector(1);
+		const int64 Room = (int64)D.X * D.Y * D.Z;
+		if (Room > 4000000) { return 0; }
+		TArray<int32> Of;                      // 0 aria, -1 un cubetto ancora da guardare, n il pezzo n
+		Of.SetNumZeroed((int32)Room);
+		auto Id = [&](const FIntVector& C) { return (C.X - Lo.X) + D.X * ((C.Y - Lo.Y) + D.Y * (C.Z - Lo.Z)); };
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : B->Cells) { Of[Id(It.Key)] = -1; }
+		int32 Near[26], NumN = 0;
+		for (int32 z = -1; z <= 1; ++z) for (int32 y = -1; y <= 1; ++y) for (int32 x = -1; x <= 1; ++x) { if (x || y || z) { Near[NumN++] = x + D.X * (y + D.Y * z); } }
+		TArray<int32> Stack;
+		int32 Pieces = 0, Best = 0, BestN = 0;
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : B->Cells)
+		{
+			const int32 At = Id(It.Key);
+			if (Of[At] != -1) { continue; }
+			int32 N = 0;
+			Of[At] = ++Pieces;
+			Stack.Add(At);
+			while (Stack.Num())
+			{
+				const int32 C = Stack.Pop(EAllowShrinking::No);
+				++N;
+				for (const int32 G : Near) { if (Of[C + G] == -1) { Of[C + G] = Pieces; Stack.Add(C + G); } }
+			}
+			if (N > BestN) { BestN = N; Best = Pieces; }
+		}
+		if (Pieces < 2) { return 0; }
+		TSet<int32> Keep = { Best };
+		for (const FIntVector& C : M.Loose) { if (B->Cells.Contains(C)) { Keep.Add(Of[Id(C)]); } }
+		TArray<FIntVector> Off;
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : B->Cells) { if (!Keep.Contains(Of[Id(It.Key)])) { Off.Add(It.Key); } }
+		if (Off.IsEmpty()) { return 0; }
+		TMap<FIntVector, UEyeBlockMesh::FCell> Fall;
+		B->Take(Off, Fall);
+		Crumble(B, Fall, M.Res, B->GetComponentTransform(), FVector::ZeroVector, FMath::Clamp(Off.Num() / 6, 2, 40));
+		return Off.Num();
+	}
+
+	int32 DropLoose(UEyeBlockMesh* B, const FModel& M, bool bAfloat)
 	{
 		if (!B || B->Cells.IsEmpty()) { return 0; }
+		if (bAfloat) { return DropAfloat(B, M); }
 		TSet<FIntVector> Fast;
 		Held(B->Cells, &M.Loose, M.bHung, EdgeOf(M.Cells, M.bHung), Fast);
 		if (Fast.Num() == B->Cells.Num()) { return 0; }

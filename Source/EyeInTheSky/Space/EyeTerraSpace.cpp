@@ -540,7 +540,7 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 		{
 			static float BT = 0.f;
 			static const float When[3] = { 0.25f, 0.9f, 2.f };
-			if (BP && BW && BStep == 0 && Time > 22.f) { BT = Time; BW->Detonate(BP->GetEye() + BP->GetActorForwardVector() * 3000.f, 700.f, 0.f, BP); BStep = 1; }
+			if (BP && BW && BStep == 0 && Time > 22.f) { BT = Time; static const float Far = [] { float V = 3000.f; FParse::Value(FCommandLine::Get(), TEXT("EyeBoomA="), V); return V; }(); FVector Bp = BP->GetActorLocation() + BP->GetActorForwardVector() * Far; Bp.Z = BW->GroundZ(Bp) + 60.f; BW->Detonate(Bp, Far < 1500.f ? 420.f : 700.f, 0.f, BP); BStep = 1; }
 			else if (BStep >= 1 && BStep <= 3 && Time > BT + When[BStep - 1]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeBoomG%d"), BStep), false, false); ++BStep; }
 			else if (BStep == 4 && Time > BT + 4.f) { UE_LOG(LogTemp, Display, TEXT("EyeBoomTest: fine")); BStep = 5; FGenericPlatformMisc::RequestExit(false); }
 			return;

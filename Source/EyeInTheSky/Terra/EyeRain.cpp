@@ -220,10 +220,10 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 			const float A = FMath::Frac(k / (float)Puffs + Time * 0.016f + C.Seed);
 			const float Ph = k * 2.4f + C.Seed * 40.f;
 			const float Bend = FMath::Pow(A, 1.5f);
-			const FVector P = C.Base + FVector(Bend * 5200.f + FMath::Sin(Ph + A * 5.f) * 260.f * (0.3f + A), Bend * 1900.f + FMath::Cos(Ph * 1.7f + A * 4.f) * 260.f * (0.3f + A), 100.f + A * 10500.f);
+			const FVector P = C.Base + FVector(Bend * 5200.f + FMath::Sin(Ph + A * 5.f) * 260.f * (0.3f + A), Bend * 1900.f + FMath::Cos(Ph * 1.7f + A * 4.f) * 260.f * (0.3f + A), 100.f + FMath::Pow(A, 1.3f) * 10800.f);   // in basso gli sbuffi sono piccoli: piu' vicini, se no si contavano uno per uno
 			// dentro o vicino a una colonna il fumo si apre: non deve accecare
 			const float D = FVector::Dist(P, Cam);
-			const float S = FMath::Lerp(3.2f, 20.f, FMath::Pow(A, 0.8f));
+			const float S = FMath::Lerp(5.2f, 25.f, FMath::Pow(A, 0.85f)) * (0.85f + 0.3f * FMath::Frac(k * 0.618f));
 			const float Fade = FMath::Clamp((D - S * 70.f) / 1500.f, 0.f, 1.f);
 			// (Claude di Manu) cubo dritto e uguale sui tre lati: lo vuole M_TerraSmoke. Girato e schiacciato si vedeva a schegge nere
 			SmokeXf[I] = FTransform(FQuat::Identity, P, FVector(S) * (Fade > 0.f ? 1.f : 0.f));

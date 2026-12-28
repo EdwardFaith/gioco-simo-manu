@@ -4,6 +4,7 @@
 //   corsa   : venti secondi a 30 m/s (un'auto): il mondo sta dietro? fin dove si vede?
 //   volo    : dodici secondi a 60 m/s, a 45 metri
 // Alla fine Saved/EyePeso.txt. "scatti" = fotogrammi oltre 50 millesimi.
+// Con -EyePesoDa=<secondi> non si muove niente: da quel momento guarda per mezzo minuto quello che succede (una battaglia) e scrive.
 #include "Components/PrimitiveComponent.h"
 #include "DynamicRHI.h"
 #include "EngineUtils.h"
@@ -132,6 +133,12 @@ void EyePeso(UObject* Ctx)
 		++Step;
 	};
 	auto Foto = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Peso_%s"), Name), false, false); };
+	if (static const float Wait = [] { float V = -1.f; FParse::Value(FCommandLine::Get(), TEXT("EyePesoDa="), V); return V; }(); Wait >= 0.f)
+	{
+		if (Step == 0 && StepT > Wait) { Step = 1; StepT = 0.0; L.Reset(); }
+		else if (Step > 0 && Step < 4 && Dt > 0.f) { L.Add(Dt, Drawn); if (StepT > 10.0) { Next(Step == 1 ? TEXT("guerra1") : (Step == 2 ? TEXT("guerra2") : TEXT("guerra3"))); } }
+		return;
+	}
 	const float Full = (W->LoadRadius - 1.5f) * ChunkSize * VoxelSize;
 	switch (Step)
 	{

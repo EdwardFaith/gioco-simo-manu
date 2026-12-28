@@ -27,8 +27,8 @@ namespace EyeCubes
 	EYEINTHESKY_API bool Ray(const TMap<FIntVector, UEyeBlockMesh::FCell>& Cells, float Res, const FVector& Start, const FVector& Dir, double T0, double T1, double& OutT);
 	/** Il modello diventa cubetti veri col suo guscio liscio sopra. */
 	EYEINTHESKY_API UEyeBlockMesh* Open(AActor* Owner, UStaticMesh* Model, const FModel& M, const FTransform& X, const FLinearColor& Inner, float Glow);
-	/** Cade tutto quello che non e' piu' attaccato alla base (o al gancio). Ritorna quanti cubetti. */
-	EYEINTHESKY_API int32 DropLoose(UEyeBlockMesh* B, const FModel& M);
+	/** Cade tutto quello che non e' piu' attaccato alla base (o al gancio; bAfloat: al pezzo piu' grosso). Ritorna quanti cubetti. */
+	EYEINTHESKY_API int32 DropLoose(UEyeBlockMesh* B, const FModel& M, bool bAfloat = false);
 	/** Va in pezzi: vola una manciata dei suoi cubetti, coi colori veri. */
 	EYEINTHESKY_API void Crumble(const UObject* Ctx, const TMap<FIntVector, UEyeBlockMesh::FCell>& Cells, float Res, const FTransform& X, const FVector& From, int32 Count);
 }

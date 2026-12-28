@@ -50,5 +50,5 @@ private:
 
 	static constexpr int32 MaxDrops = 1100;
 	static constexpr int32 MaxCols = 6;
-	static constexpr int32 Puffs = 20;
+	static constexpr int32 Puffs = 24;
 };

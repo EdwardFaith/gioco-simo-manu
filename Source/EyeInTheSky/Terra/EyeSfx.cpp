@@ -1,4 +1,5 @@
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Net/EyeMenu.h"
 #include "EyeInTheSky.h"
 #include "Space/EyeSpacePirates.h"
@@ -462,8 +463,9 @@ void UEyeSfx::UpdateUnder(float Dt)
 	const float Want = P && P->IsUnderwater() ? (P->GetDriving() || P->GetPassengerOf() ? 0.6f : 1.f) : 0.f;
 	if (Want > 0.f && Under < 0.05f && Now > 2.f) { Play2D(TEXT("splash"), 0.5f, 0.7f); }
 	Under = FMath::FInterpConstantTo(Under, Want, Dt, Want > Under ? 5.f : 3.f);
-	if (FMath::Abs(Under - UnderSet) < 0.04f && !(Under == 0.f && UnderSet > 0.f)) { return; }
-	UnderSet = Under;
+	const float Cut = FMath::Max(Under, 0.8f * EyeBlast::Shock());   // (Claude di Manu) e dopo uno scoppio addosso le orecchie si chiudono un attimo
+	if (FMath::Abs(Cut - UnderSet) < 0.04f && !(Cut == 0.f && UnderSet > 0.f)) { return; }
+	UnderSet = Cut;
 	// un taglio di tutti gli acuti sopra ogni suono (spari, musica, voci): quattro fasce che scendono insieme
 	if (!Sea) { Sea = NewObject<USubmixEffectSubmixEQPreset>(this); }
 	FSubmixEffectSubmixEQSettings E;
@@ -471,13 +473,13 @@ void UEyeSfx::UpdateUnder(float Dt)
 	for (int32 i = 0; i < 4; ++i)
 	{
 		FSubmixEffectEQBand& B = E.EQBands.AddDefaulted_GetRef();
-		B.Frequency = Hz[i]; B.Bandwidth = 1.6f; B.GainDb = Db[i] * Under; B.bEnabled = true;
+		B.Frequency = Hz[i]; B.Bandwidth = 1.6f; B.GainDb = Db[i] * Cut; B.bEnabled = true;
 	}
 	Sea->Settings = E;
 	Sea->SetSettings(E);
-	if ((Under > 0.f) != bSeaOn)
+	if ((Cut > 0.f) != bSeaOn)
 	{
-		bSeaOn = Under > 0.f;
+		bSeaOn = Cut > 0.f;
 		if (bSeaOn) { UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(this, Sea); }
 		else { UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(this, Sea); }
 	}

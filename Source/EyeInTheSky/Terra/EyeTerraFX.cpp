@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeMotion.h"
@@ -477,6 +478,7 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	++FrameCount;
 	StainsThisFrame = 0;
 	UpdateShelter(Dt);
+	EyeBlast::Tick(this, Dt);
 	if (Shelter.IsValid()) { for (FEyeParticle& P : HazePool.Parts) { if (P.bAlive && P.Size.X > 700.f && FromRooms(P.Pos) < P.Size.X * 0.5f) { P.Life = 0.f; } } }   // la nuvola di fuori che si allarga
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
@@ -645,6 +647,7 @@ void AEyeTerraFX::Tracer(const FVector& From, const FVector& To, const FLinearCo
 	{
 		return;
 	}
+	EyeBlast::Whizz(this, From, To, Speed, Width >= 9.f);   // (Claude di Manu) se ti sfiora, fischia
 	FEyeParticle P;
 	P.Pos = From + D / Len * FMath::Min(150.f, Len * 0.5f);
 	P.Vel = D / Len * Speed;
@@ -688,6 +691,7 @@ void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
 void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 {
 	if (ShutOut(Pos, Radius * 2.5f) || (Radius > 450.f && Shelter.IsValid() && FromRooms(Pos) <= 0.f)) { return; }   // (lo scoppio di dentro e' piccolo)
+	EyeBlast::Boom(this, Pos, Radius);   // (Claude di Manu) la terra che schizza, le orecchie, la testa
 	// (Claude di Manu) LA PALLA DI FUOCO: sbuffi roventi che si gonfiano di scatto, salgono, si raffreddano e diventano fumo nero;
 	// attorno, cubetti accesi che schizzano via
 	for (int32 i = 0; i < 15; ++i)
@@ -698,7 +702,7 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 		P.Pos = Pos + D * Radius * 0.35f * K;
 		P.Vel = D * Radius * 2.0f * K + FVector(0, 0, Radius * 0.55f);
 		P.Size = FVector(Radius * FMath::Lerp(1.15f, 0.62f, K) * FMath::FRandRange(0.8f, 1.2f));   // grossi al cuore, piccoli fuori: una nuvola sola
-		P.Life = FMath::FRandRange(1.4f, 4.f);
+		P.Life = FMath::FRandRange(1.4f, 4.f) * (FVector::DistSquared(Pos, AshCenter) < FMath::Square(1600.f) ? 0.62f : 1.f);   // addosso: il fumo se ne va prima, si deve tornare a vedere
 		P.Gravity = -Radius * 0.12f;
 		P.Drag = 2.3f;
 		P.Color = FLinearColor(0.52f, 0.485f, 0.45f) * FMath::FRandRange(0.45f, 1.25f);
@@ -883,6 +887,7 @@ void AEyeTerraFX::Shell(const FVector& From, const FVector& To, const FLinearCol
 	const FVector D = To - From;
 	const float Len = D.Size();
 	if (Len < 1.f) { return; }
+	EyeBlast::Whizz(this, From, To, Speed, true);
 	const FVector Dir = D / Len;
 	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
 	const float W = Width * FMath::Clamp(FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter) / 30000.f, 0.12f, 1.f);

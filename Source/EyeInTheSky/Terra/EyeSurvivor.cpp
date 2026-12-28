@@ -1,4 +1,5 @@
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeFactionTrip.h"
@@ -2455,6 +2456,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	MeleeCamera(MelOff, MelRot);
 	if (!bThirdPerson) { Camera->AddRelativeLocation(MelOff); }
 	Camera->SetWorldRotation(Tilt * FRotator(Pitch + RecoilPitch + SP + MelRot.Pitch, Yaw + RecoilYaw + SY + MelRot.Yaw, Lean + SR + MelRot.Roll).Quaternion());
+	if (const FRotator Nod = EyeBlast::Head(); !bThirdPerson && !Nod.IsNearlyZero(0.01f)) { Camera->AddLocalRotation(Nod); }   // (Claude di Manu) lo scoppio vicino ti sposta la testa
 	// alla plancia della nave-casa: di base la vista da fuori, dietro la nave (V cambia)
 	{
 		AEyeTerraBase* ShipB = bRiding ? AEyeTerraBase::Get(this) : nullptr;
