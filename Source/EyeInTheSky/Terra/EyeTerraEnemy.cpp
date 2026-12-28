@@ -7,6 +7,7 @@
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeShotFx.h"
 #include "Core/EyePose.h"
+#include "Terra/EyeDaisy.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeRoadRules.h"
 #include "Space/EyeSpacePirates.h"
@@ -2304,11 +2305,15 @@ void AEyeTerraEnemy::Animate(float Dt)
 		const float MoveYaw = FMath::RadiansToDegrees(FMath::Atan2(Vel.Y, Vel.X));
 		const bool bFaceTarget = bAlerted && bArmed && (Kind == EEyeEnemyKind::Raider || IsHuman());
 		const float Want = bFaceTarget ? (LastSeen - GetActorLocation()).Rotation().Yaw : MoveYaw;
-		Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(Want - Yaw), Dt, 8.f);
+		// Do not snap through a half turn in one AI update.
+        const float ErrorYaw = FRotator::NormalizeAxis(Want-Yaw);
+        const float MaxTurn = (bFaceTarget ? 335.f : 265.f)*Dt;
+        Yaw += FMath::Clamp(ErrorYaw*EyeMotion::Blend(9.f,Dt),-MaxTurn,MaxTurn);
 	}
 	else if (!bDead && bAlerted && bArmed && (Kind == EEyeEnemyKind::Raider || IsHuman()))
 	{
-		Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis((LastSeen - GetActorLocation()).Rotation().Yaw - Yaw), Dt, 6.f);
+		const float ErrorYaw = FRotator::NormalizeAxis((LastSeen-GetActorLocation()).Rotation().Yaw-Yaw);
+        Yaw += FMath::Clamp(ErrorYaw*EyeMotion::Blend(8.f,Dt),-285.f*Dt,285.f*Dt);
 	}
 	if (!IsCelestial())
 	{
@@ -2467,11 +2472,15 @@ void AEyeTerraEnemy::Animate(float Dt)
 		HitSide *= FMath::Exp(-7.f * Dt);
 		FullHealth = FMath::Max(FullHealth, Health);
 		HurtBlend = EyeMotion::Follow(HurtBlend, bDead ? 0.f : EyeMotion::Unit((0.45f - Health / FullHealth) / 0.3f), 2.f, Dt);
-		const float Lateral = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorRightVector()))/380.f,-1.f,1.f);
+		const float Lateral = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorRightVector()))/FMath::Max(1.f,HS),-1.f,1.f);
 		const float ForwardWeight = FMath::Clamp(float(FVector::DotProduct(Vel,GetActorForwardVector()))/FMath::Max(1.f,HS),-1.f,1.f);
 		const float M = AnimMove;
 		const float Run = FMath::Clamp((HS - 250.f) / 350.f, 0.f, 1.f);
-		const float LegReach = FMath::Lerp(28.f,44.f,Run)*EyeMotion::Unit(M);
+		const bool bBalance = !bThrown && !bKneel && !bCrawling && !bClimbing && MoveState.bGround && HeldBlend<0.01f;
+        const FVector Planar = FRotator(0.f,Yaw,0.f).UnrotateVector(FVector(Vel.X,Vel.Y,0.));
+        const float SightDelta = bAim ? FRotator::NormalizeAxis((LastSeen-GetActorLocation()).Rotation().Yaw-Yaw) : 0.f;
+        const FRotator Bend = Spine.Advance(Dt,Yaw,Planar,WalkPhase,bBalance ? 1.f : 0.f,AimBlend,AimTilt*AimBlend,SightDelta);
+        const float LegReach = FMath::Lerp(28.f,44.f,Run)*EyeMotion::Unit(M);
 		const float Planted = LegReach*EyeMotion::Support(WalkPhase);
 		const float Ready = AimBlend * (1.f - 0.55f * FMath::Min(M, 1.f)), Rest01 = 1.f - EyeMotion::Unit(M / 0.35f);
 		const float LegHeight = FMath::Sqrt(85.f*85.f-Planted*Planted) - (bThrown ? 0.f : 8.f * Ready + 2.f * HurtBlend + HurtBlend * FMath::Min(M, 1.f) * 6.f * FMath::Max(0.f, -FMath::Sin(WalkPhase)));
@@ -2484,8 +2493,10 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const EyeMotion::FStep Foot = EyeMotion::Step(Ph);
 			const float Weak = i == 1 ? HurtBlend : 0.f;   // la destra ferita: mezzo passo, striscia
 			const float Stand = (i == 0 ? 1.f : -1.f) * FMath::Lerp(5.f, 15.f, Ready) * Rest01;   // da fermo un piede davanti all'altro
-			const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight*(1.f-0.4f*Weak) + Stand,
-				LegHeight-Foot.Lift*(LegReach*0.52f*(1.f-0.6f*Weak) + 9.f*TurnBlend),44.f,43.f);
+			const float SideReach = Foot.Reach*LegReach*Lateral*(1.f-0.4f*Weak);
+            const float DownReach = LegHeight-Foot.Lift*(LegReach*0.52f*(1.f-0.6f*Weak) + 9.f*TurnBlend);
+            const EyeMotion::FLeg Leg = EyeMotion::Solve(Foot.Reach*LegReach*ForwardWeight*(1.f-0.4f*Weak) + Stand,
+                FMath::Sqrt(DownReach*DownReach+SideReach*SideReach),44.f,43.f);
 
 			float Hip = Leg.Hip;
 			float Knee = -Leg.Knee;
@@ -2497,7 +2508,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 				Hip = FMath::Lerp(Hip, (i == 0 ? 52.f : 30.f) * FMath::Sign(Trail), FMath::Abs(Trail)) + Jerk * FMath::Sin(T * 37.f + i * 2.f) * 24.f;
 				Knee = FMath::Lerp(Knee, i == 0 ? 38.f : 16.f, AirBlend) + Jerk * 18.f * (1.f + FMath::Sin(T * 31.f + i));
 			}
-			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, (i == 0 ? -7.f : 7.f) * Rest01 * (1.f + Ready), -Foot.Reach*Lateral*19.f + (i == 0 ? -3.f : 3.f) * Rest01));
+			EyePose::Turn(Parts[UL].Pivot, FRotator(Hip, (i == 0 ? -7.f : 7.f) * Rest01 * (1.f + Ready), (bBalance ? FMath::RadiansToDegrees(FMath::Atan2(-SideReach,DownReach)) : 0.f) + (i == 0 ? -3.f : 3.f) * Rest01));
 			for (int32 c = 0; c < Parts.Num(); ++c)
 			{
 				if (Parts[c].Parent == UL && !Parts[c].bDetached) { EyePose::Turn(Parts[c].Pivot, FRotator(-Knee, 0.f, 0.f)); }
@@ -2533,7 +2544,7 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Mv = FMath::Min(M, 1.f);
 			const float Bob = (LegHeight-85.f)*Mv + FMath::Sin(T * 1.6f) * 0.6f * (1.f - Mv);   // giu' a gambe aperte; il respiro
 			const float Lean = FMath::Lerp(-Run*10.f*Mv*ForwardWeight,-7.f + AimTilt * 0.3f,AimBlend)+RifleKick*2.5f - GaitTilt.X - HurtBlend*7.f - HitFront*17.f - TurnBlend*2.f;                                  // in corsa ci si butta avanti
-			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*4.f + GaitTilt.Y + HitSide*13.f + HurtBlend*(3.f + 4.f*Mv*FMath::Max(0.f, -FMath::Sin(WalkPhase)));                                 // il peso da un lato all'altro
+			const float Sway = FMath::Sin(WalkPhase)*3.f*Mv + Lateral*2.f*Mv + GaitTilt.Y + HitSide*13.f + HurtBlend*(3.f + 4.f*Mv*FMath::Max(0.f, -FMath::Sin(WalkPhase)));                                 // il peso da un lato all'altro
 			const float Twist = FMath::Sin(WalkPhase) * FMath::Lerp(5.f, 10.f, Run) * Mv + HitSide*12.f;        // le spalle contro le anche
 			// la testa resta piu' ferma del busto (gli occhi stabilizzano)
 			// (Claude di Simo) chi non ha nessuno da mirare si guarda intorno (ognuno coi suoi tempi); chi mira segue il bersaglio; chi ricarica guarda le mani
@@ -2542,7 +2553,17 @@ void AEyeTerraEnemy::Animate(float Dt)
 			const float Down = ReloadAnim > 0.f ? 24.f * EyeMotion::Gesture(1.f - ReloadAnim / 1.5f, 0.35f) : 0.f;
 			EyePose::Turn(Parts[Head].Pivot, FRotator(Bow * 0.6f - Lean * 0.75f + AimTilt * 0.5f * AimBlend - Down, -Twist * 0.7f + Look,
  FMath::Sin(T * 0.8f) * 4.f * (1.f - Mv) - Sway * 0.6f));
-			EyePose::Turn(Parts[Torso].Pivot, FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway));
+			const FQuat BasePose = FRotator(bKneel ? Bow * 0.5f : Lean, Twist, Sway).Quaternion();
+            EyePose::Turn(Parts[Torso].Pivot, BasePose*Bend.Quaternion());
+            if (!Bend.IsNearlyZero())
+            {
+                const FQuat Stable = Bend.Quaternion().Inverse();
+                for (int32 Thigh : Legs)
+                    if (!Parts[Thigh].bDetached && Parts[Thigh].Parent==Torso)
+                        EyePose::Add(Parts[Thigh].Pivot,Stable.Rotator());
+                EyePose::Add(Parts[Head].Pivot,FRotator(-0.45f*Bend.Pitch,
+                    FMath::Clamp(SightDelta-Bend.Yaw,-16.f,16.f)*AimBlend-0.55f*Bend.Yaw*(1.f-AimBlend),-0.7f*Bend.Roll));
+            }
 			if (bKneel) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 60)); }
 			else if (!bDead) { EyePose::Place(Parts[Torso].Pivot, FVector(0, 0, 96.f + FMath::Lerp(LegHeight - 85.f, Bob, FMath::Min(M, 1.f)) + (1.f - FMath::Min(M, 1.f)) * FMath::Sin(T * 1.6f) * 0.5f)); }
 		}
@@ -2718,9 +2739,9 @@ void AEyeTerraEnemy::Tick(float DeltaSeconds)
 		const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 		EyePose::FOnce Once(RootComponent);
 		if (bModelBody) { TickModelBody(Dt); }
-		Vel = FRotator(0.f, 25.f, 0.f).Vector() * GEyePoseSpeed * (GEyePose == 5 ? -0.7f : 1.f);
+		Vel = FRotator(0.f, GEyePose==9 ? 115.f : (GEyePose==10 ? -65.f : 25.f), 0.f).Vector() * GEyePoseSpeed * (GEyePose == 5 ? -0.7f : 1.f);
 		MoveState.bGround = true;
-		bAlerted = GEyePose == 3 || GEyePose == 4 || GEyePose == 5 || GEyePose == 6 || GEyePose == 8;
+		bAlerted = GEyePose == 3 || GEyePose == 4 || GEyePose == 5 || GEyePose == 6 || GEyePose >= 8;
 		LastSeen = GetActorLocation() + FRotator(GEyePose == 4 ? 35.f : 0.f, GEyePose == 8 ? 25.f + GEyePoseTime * 150.f : 25.f, 0.f).Vector() * 3000.f + FVector(0.f, 0.f, 130.f);
 		if (GEyePose == 3 && FMath::Fmod(GEyePoseTime, 0.3f) < Dt) { RifleKick = 1.f; }
 		BurstLeft = 0;
@@ -4250,7 +4271,12 @@ void AEyeTerraEnemy::ApplyModelBody()
 		static const TCHAR* Faces[3] = { TEXT("PC_TestaA"), TEXT("PC_TestaB"), TEXT("PC_TestaC") };
 		const uint32 Who = GetUniqueID();
 		ModelOn(Torso, bCivil ? (Who % 2 ? TEXT("PC_Busto") : TEXT("PC_Busto2")) : TEXT("P_Busto"), FVector::ZeroVector);
-		if (Head != INDEX_NONE) { ModelOn(Head, bCivil ? Faces[Who % 3] : TEXT("P_Testa"), FVector(-1.3f, 0.f, -1.2f)); }
+		const bool bDaisy = !bCivil && Team==EyeTeam::Bandits && !IsSkull();
+        if (Head != INDEX_NONE)
+        {
+            if (bDaisy) EyeDaisy::Bloom(this, Parts[Head].Pivot, bBig);
+            else ModelOn(Head, bCivil ? Faces[Who % 3] : TEXT("P_Testa"), FVector(-1.3f, 0.f, -1.2f));
+        }
 		for (int32 i = 0; i < 2; ++i)
 		{
 			const float S = i == 0 ? -1.f : 1.f;
@@ -4260,7 +4286,22 @@ void AEyeTerraEnemy::ApplyModelBody()
 			ModelOn(LegIdx[i], *(FString(TEXT("P_Coscia")) + L), FVector(2.7f, S * 1.1f, 5.6f));
 			ModelOn(ShinIdx[i], *(FString(TEXT("P_Stinco")) + L), FVector(2.7f, S * 1.1f, 2.8f));
 		}
-		if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AN_Cecchino") : GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
+		if (bDaisy)
+        {
+            UMaterialInstanceDynamic* Ink=nullptr;
+            for (int32 Id : {Torso,ArmIdx[0],ArmIdx[1],ForeIdx[0],ForeIdx[1],LegIdx[0],LegIdx[1],ShinIdx[0],ShinIdx[1]})
+            {
+                if (!Parts.IsValidIndex(Id) || !Parts[Id].Pivot) continue;
+                for (USceneComponent* Child : Parts[Id].Pivot->GetAttachChildren())
+                {
+                    auto* Piece=Cast<UStaticMeshComponent>(Child);
+                    if (!Piece || !Piece->ComponentHasTag(TEXT("EyeModel"))) continue;
+                    if (!Ink) Ink=EyeAssets::ApplySurface(Piece,FLinearColor(0.005f,0.007f,0.011f),0.52f,0.17f);
+                    if (Ink) for (int Slot=0;Slot<Piece->GetNumMaterials();++Slot) Piece->SetMaterial(Slot,Ink);
+                }
+            }
+        }
+        if (Weapon != INDEX_NONE) { ModelOn(Weapon, bMarksman ? TEXT("AN_Cecchino") : GunsN[0][bBig ? 1 : 0], FVector(-8.f, 0.f, -2.f)); }
 	}
 	else
 	{

@@ -6,6 +6,7 @@
 
 #include "Terra/EyeSpiderGait.h"
 #include "CoreMinimal.h"
+#include "Core/EyeSpine.h"
 #include "Terra/EyeMotion.h"
 #include "Net/EyeStyle.h"
 #include "Net/EyeSkinBody.h"
@@ -206,6 +207,7 @@ private:
 	bool bRigOn = false;
 	float RingPhase = 0.f;
 	float WalkPhase = 0.f, WalkAmount = 0.f;
+	FEyeSpine Spine;
 	float TravelFront = 0.f, TravelSide = 0.f, SlideBlend = 0.f;
 	float Kick = 0.f, SwingT = 0.f, SwingAgo = 9.f;
 	float MeleeT = 0.f;

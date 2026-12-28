@@ -1068,7 +1068,31 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 		if (Neck) { Neck->AddLocalRotation(Living.Head); }
 		if (!Core) { Root->AddLocalRotation(FRotator(Living.Body.Pitch * 0.55f, Living.Body.Yaw * 0.6f, Living.Body.Roll * 0.55f)); Root->AddRelativeLocation(Living.Shift * 0.6f); }
 	}
-	TickKind(Dt, In);
+    // Rotate about the pelvis, after gait and before skinning. The camera and damage volumes stay untouched.
+    const bool bFreeSpine = !bSit && !In.Seat && !In.bGrip && !bDead && !bClimb && Legs > 0;
+    const float LoadSpine = bFreeSpine ? Active*(1.f-Wall)*(1.f-SlideBlend)*(1.f-0.65f*Air)*(1.f-Cp.K) : 0.f;
+    const float FocusSpine = (In.Flags & EyePoseFlags::Aim) ? 1.f : 0.f;
+    const float FaceSpine = Root->GetAttachParent() ? Root->GetAttachParent()->GetComponentRotation().Yaw : 0.f;
+    const FRotator Bend = Spine.Advance(Dt, FaceSpine, In.LocalVelocity, WalkPhase, LoadSpine, FocusSpine, AimPitch, 0.f);
+    if (!Bend.IsNearlyZero())
+    {
+        const float ScaleSpine = bOwn ? 0.18f : (bSpider ? 0.35f : 1.f);
+        const FQuat DeltaSpine = FRotator(bOwn ? 0.f : Bend.Pitch*ScaleSpine,Bend.Yaw*ScaleSpine,Bend.Roll*ScaleSpine).Quaternion();
+        const FVector Centre(0.,0.,bSpider ? 64. : 96.);
+        const FQuat BeforeSpine = Root->GetRelativeRotation().Quaternion();
+        Root->SetRelativeLocationAndRotation(Root->GetRelativeLocation()+BeforeSpine.RotateVector(Centre-DeltaSpine.RotateVector(Centre)),BeforeSpine*DeltaSpine);
+        const FQuat CounterSpine = DeltaSpine.Inverse();
+        for (auto* JointLeg : Hip)
+        {
+            if (JointLeg && JointLeg->GetAttachParent()==Root)
+                JointLeg->SetRelativeRotation(CounterSpine*JointLeg->GetRelativeRotation().Quaternion());
+        }
+        if (AimRoot && AimRoot->GetAttachParent()==Root)
+            AimRoot->SetRelativeRotation(CounterSpine*AimRoot->GetRelativeRotation().Quaternion());
+        if (Neck && Neck->GetAttachParent()==Root)
+            Neck->SetRelativeRotation(FQuat::Slerp(FQuat::Identity,CounterSpine,0.72f)*Neck->GetRelativeRotation().Quaternion());
+    }
+    TickKind(Dt, In);
 	for (const FPiece& Pz : Pieces)   // coi tuoi occhi spalle e schiena non coprono la vista; l'arto perso porta via il suo pezzo
 	{
 		const bool bShow = !bOwn && !(In.Lost & Pz.Limb);

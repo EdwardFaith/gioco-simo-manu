@@ -726,6 +726,28 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'
 	ExposureBias = FMath::FInterpTo(ExposureBias, (bUnderground ? -1.3f : 0.f) + EyeClimate::ExposureBias(this, P), Dt, 1.5f);   // la luce del pianeta (Terra/EyeClimate, Claude di Simo)
 	PS.AutoExposureBias = ExposureBias;
+    // Keep silhouettes readable in shadow without lifting true black in caves.
+    const bool bFilmLight=EyeLook::Get()==1;
+    const float SurfaceGrade=bFilmLight ? (1.f-AEyeTerraSpace::SkyAlpha(this))*(1.f-ShadeGrade) : 0.f;
+    PS.ColorContrast=FVector4(1.12f-0.085f*SurfaceGrade,1.12f-0.085f*SurfaceGrade,1.12f-0.085f*SurfaceGrade,1.f);
+    PS.ColorGainHighlights=FVector4(1.06f-0.045f*SurfaceGrade,0.99f+0.01f*SurfaceGrade,0.9f+0.072f*SurfaceGrade,1.f);
+    PS.bOverride_AmbientOcclusionIntensity=bFilmLight;
+    PS.bOverride_AmbientOcclusionRadius=bFilmLight;
+    PS.bOverride_AmbientOcclusionRadiusInWS=bFilmLight;
+    PS.AmbientOcclusionRadiusInWS=true;
+    PS.AmbientOcclusionRadius=46.f;
+    PS.AmbientOcclusionIntensity=0.48f*SurfaceGrade;
+    if (bUnder && PlanetAtWorld(P.X)==9)
+    {
+        FString Gauge; FLinearColor Hue; float AirLeft=1.f;
+        if(EyePlanetRules::Meter(Player,Gauge,Hue,AirLeft))
+        {
+            const float Panic=1.f-FMath::SmoothStep(0.02f,0.36f,AirLeft);
+            const float Pulse=0.5f+0.5f*FMath::Sin(GetWorld()->GetTimeSeconds()*5.6f);
+            PS.VignetteIntensity+=Panic*(0.14f+0.07f*Pulse);
+            PS.ColorSaturation.W=1.f-0.34f*Panic;
+        }
+    }
 
 	// Suoni lontani: campane che nessuno suona, pianti
 	UEyeSfx* S = UEyeSfx::Get(this);

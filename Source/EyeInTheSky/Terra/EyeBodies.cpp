@@ -25,7 +25,8 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 {
 	const FName Key(Name);
 	if (const int32* Found = Ids.Find(Key)) { return *Found; }
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
+	const bool bFlower = Key==TEXT("DaisyBandit");
+    UStaticMesh* Mesh = bFlower ? EyeAssets::Shape(TEXT("Sphere")) : LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/SM_%s.SM_%s"), Name, Name));
 	if (!Mesh)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("EyeBodies: manca SM_%s"), Name);
@@ -50,7 +51,8 @@ int32 UEyeBodies::Piece(const TCHAR* Name)
 	for (int32 l = 0; l < NumLod; ++l)
 	{
 		TornOf.Add(INDEX_NONE);
-		MakeGroup(Groups.AddDefaulted_GetRef(), Mesh, l, Mat, NumData);
+		MakeGroup(Groups.AddDefaulted_GetRef(),Mesh,l,bFlower ? EyeAssets::Material(TEXT("M_TerraParticle")) : Mat,NumData);
+        if (bFlower) Groups.Last().C->ComponentTags.Add(TEXT("EyeDaisy"));
 	}
 	Ids.Add(Key, Id);
 	return Id;
@@ -93,9 +95,32 @@ void UEyeBodies::Put(int32 Id, const FTransform& T, const FEyeBodyLook& L)
 	const float D2 = FVector::DistSquared(T.GetLocation(), Cam);
 	int32 l = 0;
 	while (l < NumLod - 1 && D2 > FMath::Square(LodDist[l])) { ++l; }
-	if (Wounds)
-	{
-		FVector4f H[PieceHoles];
+	// Single batched flower mesh group. Fixed number of wound ordinals at every LOD.
+    FGroup& Batch=Groups[Id*NumLod+l];
+    if (Batch.C && Batch.C->ComponentHasTag(TEXT("EyeDaisy")))
+    {
+        if (Wounds) { FVector4f Holes[PieceHoles]; Pierce(Id,T,Holes); }
+        auto Part=[&](FVector Pos,FVector Scale,float Angle,FLinearColor Color)
+        {
+            FEyeBodyLook Pixel;
+            Pixel.Tint=Color*(1.f-L.Off);
+            Add(Batch,FTransform(FRotator(0,0,Angle),Pos,Scale)*T,Pixel,nullptr);
+        };
+        Part(FVector(0,0,6),FVector(0.20,0.18,0.25),0,FLinearColor(0.005f,0.007f,0.011f));
+        const int Count=D2<2500.f*2500.f ? 12 : (D2<5100.f*5100.f ? 7 : 0);
+        const FLinearColor Cream(0.92f,0.87f,0.72f);
+        if (!Count) Part(FVector(8,0,8),FVector(0.05,0.32,0.32),0,Cream);
+        for (int j=0;j<Count;++j)
+        {
+            const float Angle=360.f*j/Count;
+            Part(FVector(8,0,8)+FRotator(0,0,Angle).RotateVector(FVector(0,0,11)),FVector(0.024,Count==12?0.065:0.1,0.156),Angle,Cream);
+        }
+        Part(FVector(11,0,8),FVector(0.066,0.135,0.135),0,FLinearColor(1.f,0.48f,0.02f));
+        return;
+    }
+    if (Wounds)
+    {
+        FVector4f H[PieceHoles];
 		if (Pierce(Id, T, H) > 0)
 		{
 			// un pezzo ferito si disegna nel gruppo coi buchi; quelli sani restano dove sono sempre stati

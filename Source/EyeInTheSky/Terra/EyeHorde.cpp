@@ -3177,7 +3177,7 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 		BI.bInit = true;
 		auto Load = [B](int32* Out, std::initializer_list<const TCHAR*> Names) { int32 k = 0; for (const TCHAR* N : Names) { Out[k++] = N ? B->Piece(N) : -1; } };
 		Load(BI.R, { TEXT("R_Busto"), TEXT("R_Testa"), TEXT("R_Coscia"), TEXT("R_CosciaS"), TEXT("R_Stinco"), TEXT("R_StincoS"), TEXT("R_Braccia"), TEXT("R_AlaD"), TEXT("R_AlaS") });
-		Load(BI.P, { TEXT("P_Busto"), TEXT("P_Testa"), TEXT("P_Braccia"), TEXT("PC_Mano"), TEXT("PC_ManoS"), TEXT("PO_Busto"), TEXT("PO_Testa") });
+		Load(BI.P, { TEXT("P_Busto"), TEXT("DaisyBandit"), TEXT("P_Braccia"), TEXT("PC_Mano"), TEXT("PC_ManoS"), TEXT("PO_Busto"), TEXT("PO_Testa") });
 		Load(BI.RO, { TEXT("RO_Busto"), TEXT("RO_Testa"), TEXT("RO_Mano"), TEXT("RO_ManoS") });
 		Load(BI.Legs, { TEXT("P_Coscia"), TEXT("P_CosciaS"), TEXT("P_Stinco"), TEXT("P_StincoS") });
 		Load(BI.O, { TEXT("O_Cerchio"), TEXT("O_Nucleo"), TEXT("O_Armi"), TEXT("OO_Armi"), TEXT("O_AlaD"), TEXT("O_AlaS"), TEXT("O_AlaBassaD"), TEXT("O_AlaBassaS"), TEXT("OC_Armi") });
@@ -3323,7 +3323,8 @@ void AEyeHorde::BodyUnit(int32 I, const FUnit& U, const FTransform& Root, const 
 	}
 	// gli umani: i Seguaci (rossi) e i predoni
 	const bool bRed = U.Side == 0;
-	EyeBody::FPose P;
+    if (U.Side==3 && !bWorker) L.Tint=FLinearColor(0.005f,0.007f,0.011f);
+    EyeBody::FPose P;
 	EyeBody::Stand(Root, St, Big, P);
 	const FTransform& Ch = P.Chest;
 	const float Walk = P.Swing;

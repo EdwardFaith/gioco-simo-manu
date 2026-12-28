@@ -38,6 +38,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeAlive.h"
+#include "Core/EyeSpine.h"
 #include "EyeTerraEnemy.generated.h"
 
 class UStaticMeshComponent;
@@ -452,6 +453,7 @@ private:
 	float ScopeTime = 0.f;
 	float AimBlend = 0.f;
 	// (Claude di Simo) IL CORPO DEL SOLDATO VERO (PoseHands): dove punta, quanto si gira, come parte e frena, il colpo da che parte, il caricatore
+	FEyeSpine Spine;
 	float AimTilt = 0.f, TurnBlend = 0.f, LastYaw = 0.f, ReloadAnim = 0.f, HitFront = 0.f, HitSide = 0.f, HurtBlend = 0.f, FullHealth = 1.f;
 	FVector2f GaitVel = FVector2f::ZeroVector, GaitTilt = FVector2f::ZeroVector;
 	int32 ShotsFired = 0;

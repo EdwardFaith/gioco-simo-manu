@@ -23,7 +23,9 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	struct FAct { const TCHAR* Name; float Speed, Settle, Step; int32 Shots; };
 	// i numeri sono quelli che leggono AEyeTerraEnemy::Tick e AEyeCitizens::Tick
 	static const FAct Acts[] = { { TEXT("fermo"), 0.f, 1.5f, 0.8f, 3 }, { TEXT("cammina"), 160.f, 1.f, 0.14f, 4 }, { TEXT("corre"), 480.f, 1.f, 0.1f, 4 }, { TEXT("mira"), 0.f, 1.2f, 0.3f, 2 },
-		{ TEXT("inalto"), 0.f, 1.f, 0.3f, 1 }, { TEXT("avanza"), 170.f, 1.f, 0.16f, 3 }, { TEXT("ricarica"), 0.f, 0.25f, 0.28f, 5 }, { TEXT("ferito"), 150.f, 1.2f, 0.16f, 4 }, { TEXT("gira"), 0.f, 0.6f, 0.14f, 3 } };
+		{ TEXT("inalto"), 0.f, 1.f, 0.3f, 1 }, { TEXT("avanza"), 170.f, 1.f, 0.16f, 3 }, { TEXT("ricarica"), 0.f, 0.25f, 0.28f, 5 }, { TEXT("ferito"), 150.f, 1.2f, 0.16f, 4 }, { TEXT("gira"), 0.f, 0.6f, 0.14f, 3 },
+        { TEXT("destra"), 310.f, 0.85f, 0.13f, 4 }, { TEXT("sinistra"), 310.f, 0.15f, 0.13f, 5 },
+        { TEXT("frenata"), 0.f, 0.06f, 0.12f, 4 } };
 	static float T = 0.f;
 	static int32 Shot = 0, Act = -1;
 	static FVector At;
@@ -68,5 +70,5 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Posa%s%d_%s_%d"), bPeople ? TEXT("G") : TEXT(""), Act, A.Name, Shot), false, false);
 	if (++Shot < A.Shots) { return; }
 	Shot = 0; T = 0.f;
-	if (++Act >= UE_ARRAY_COUNT(Acts)) { UE_LOG(LogTemp, Display, TEXT("EyePosaTest: fine")); Act = 99; FGenericPlatformMisc::RequestExit(false); }
+	if (++Act >= (bPeople ? 9 : UE_ARRAY_COUNT(Acts))) { UE_LOG(LogTemp, Display, TEXT("EyePosaTest: fine")); Act = 99; FGenericPlatformMisc::RequestExit(false); }
 }

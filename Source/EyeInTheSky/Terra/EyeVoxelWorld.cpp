@@ -100,7 +100,7 @@ namespace
 	// Uno spigolo sporge se attorno c'e' un blocco solo: la faccia si ritira di Bevel e una striscia (con la luce che gira da una
 	// faccia all'altra) la unisce a quella accanto. Negli angoli restano dei buchi piccoli: quali, dipende solo dagli otto blocchi attorno al punto.
 	// ----------------------------------------------------------------------
-	constexpr double Bevel = 5.0;
+	constexpr double Bevel = 7.5;
 
 	struct FCornerFix
 	{
