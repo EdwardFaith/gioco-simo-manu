@@ -145,7 +145,7 @@ void AEyeWar::FrontTurn(FEyeNetConquest& S, const int32 Val[3])
 			D.Giant = AEyeGiant::SpawnAt(GetWorld(), D.Rise, (At - D.Rise).Rotation().Yaw, 0);
 			F.TurnLeft = FMath::Max(F.TurnLeft, 40.f);
 		}
-		if (bFast && Mine)
+		if (bFast && Mine && Mine->IsReady())
 		{
 			const int32 Sec = FMath::RoundToInt(TurnTime - F.TurnLeft);
 			const FPoint& Tp = L->Points[F.TurnPoint];
@@ -186,7 +186,7 @@ void AEyeWar::FrontTurn(FEyeNetConquest& S, const int32 Val[3])
 	for (int32 s = 0; s < 3; ++s)
 	{
 		// circa quattro minuti con un punto di svantaggio, meno se si perde di piu'
-		D.Bar[s] = FMath::Clamp(D.Bar[s] + (Val[s] < Top || (bFast && Mine && Mine->GetFaction() == s) ? 100.f / 240.f * (0.7f + 0.3f * (Top - Val[s])) * (bFast ? 12.f : 1.f) : -0.25f), 0.f, 100.f);
+		D.Bar[s] = FMath::Clamp(D.Bar[s] + (Val[s] < Top || (bFast && Mine && Mine->IsReady() && Mine->GetFaction() == s) ? 100.f / 240.f * (0.7f + 0.3f * (Top - Val[s])) * (bFast ? 12.f : 1.f) : -0.25f), 0.f, 100.f);
 		BarOf(F, s) = (uint8)D.Bar[s];
 		if (D.Bar[s] < 100.f) { continue; }
 		// dove: il punto di chi e' in testa che si puo' prendere, il piu' vicino a un proprio giocatore

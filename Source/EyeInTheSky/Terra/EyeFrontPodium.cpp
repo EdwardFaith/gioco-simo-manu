@@ -47,7 +47,7 @@ void AEyeFrontPodium::Open(AEyeSurvivor* P)
 {
 	const FEyeNetFrontline* S = P ? EyeFrontline::State(P) : nullptr;
 	APlayerController* PC = P ? Cast<APlayerController>(P->GetController()) : nullptr;
-	if (!S || !PC || S->Winner > 2 || Live(P)) { return; }
+	if (!S || !PC || S->Winner > 2 || Live(P) || !P->IsReady() || P->IsDead() || P->IsInMenu()) { return; }
 	FActorSpawnParameters SP;
 	SP.ObjectFlags |= RF_Transient;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
