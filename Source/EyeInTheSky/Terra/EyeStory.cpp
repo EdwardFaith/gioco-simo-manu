@@ -427,7 +427,7 @@ namespace EyeStory
 		}
 		if (Test()) { P->bGodMode = true; }
 		P->AddPowerEnergy(Dt * 7.f);   // niente siringhe qui: il braccio si ricarica da solo
-		if (Test()) { EyeAwakening::Play(P, W); if (S.bThrust) { if (AEyeWingShip* Sh = AEyeWingShip::Mine(P); Sh && P->IsRiding()) { Sh->DebugFly(FVector(-2600.f, -300.f, 620.f)); } } }
+		if (Test()) { EyeAwakening::Play(P, W); if (S.bThrust) { if (AEyeWingShip* Sh = AEyeWingShip::Mine(P); Sh && P->IsRiding()) { Sh->DebugFly(FVector(-1500.f, -200.f, 1700.f)); } } }
 		EyeAwakening::Tick(P, W, Dt);
 		Companion(P, W, Dt);
 	}

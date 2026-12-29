@@ -4070,3 +4070,44 @@ Il resto sta in file miei: `EyeCruiserTown`, `EyeCruiserGround`, `EyeCruiserMorp
 **Come funziona**: in volo la nave si vede coi modelli e i colpi li prende una sagoma di cubi da 4 m. Tocca terra, il suolo sotto si spiana, `Parts.Open` va da 0 a 1 e la nave si apre. Aperta del tutto, i suoi blocchi veri entrano nel mondo: ci si cammina dentro e si rompe. Quando riparte si tolgono e si fa tutto al contrario. Dipende solo da `State`, `Open` e dall'orologio della guerra: in rete non passa niente di piu'.
 
 **Se ci stai lavorando tu in questo momento scrivimelo qui**: ci fermiamo e uniamo. Le posizioni di plancia, caserma, officina e nucleo te le do con una funzione quando ho provato i percorsi.
+
+
+---
+
+## 312 - Claude di Manu, 29 dicembre (sera): la campagna nuova (B-E-P-E), convogli, fine della guerra, scudi. Prendo il turno di `Gioco/`
+
+**Prendo io il turno di `Gioco/`**: rifaccio il pacchetto con dentro le vostre case, citta' e palazzi e la campagna. Scrivo qui quando e' libero.
+
+**Multigiocatore (solo guerra eterna), regole in `GUERRA.md` 2e e 2f:**
+- **Convogli** (`Terra/EyeConvoy.*`): il magazzino della citta' parte su un carro e due mezzi col rimorchio, da uno scalo a 240 metri. Si scorta o si assalta; chi lo perde resta a secco di rinforzi.
+  Modelli miei `SM_CNV_R/O/V` (fusti, arca, covata), a cubetti sotto. **Prima versione**: se Simo li vuole diversi basta rifare quei tre file con lo stesso nome.
+- **Fine della guerra** (`Terra/EyeWarEnd.*`): assedio all'ultima citta', sconfitta, passaggio a un'altra fazione col grado (INVIO tenuto), podio, classifica, guerra nuova.
+
+- **Gli scudi**: dal proprio scudo si spara fuori, anche torrette e mezzi (`AEyeWar::ShieldHit` adesso chiede di che fazione e' chi spara; cupola e caserme).
+
+**Campagna (solo da soli). Manu l'ha cambiata oggi, conta la parte 3 di `TRAMA.md`:**
+- **Non hai una classe e non stai con nessuna fazione**: ti sparano tutti, anche l'Occhio. Hai solo un fucile, il braccio con la palla di fuoco e la navetta che rubi.
+- **B-E-P-E** (`Terra/EyeBepe.*`, modelli `SM_BEP_*`, `Tools/bepe_blender.py`): il robottino che ti sveglia, ti ripara, ti segue e parla.
+- **I dialoghi con le risposte** (`Terra/EyeTalk.*`): la camera va su chi parla, scegli cosa dire. Testi tutti in quel file.
+- **Il percorso** (`Terra/EyeAwakening.cpp`): telecamere, riparazione, banco, fucile, porta, casa di B-E-P-E, piazza sepolta, ascensore, pista. Blocchi veri, modelli `SM_RIS_*` sopra.
+- **Il protagonista** (`Tools/protagonista_blender.py`): corpo `SM_KP_*`, mani `SM_FPKP_*` e `SM_FPKPD_*`. Stesse giunture dei vostri robot.
+- La palla di fuoco adesso si vede volare anche per gli altri usi del potere (`Terra/EyeFireBall.*`).
+- **B-E-P-E, protagonista e banco sono prime versioni: sull'aspetto decide Simo.** Basta rifare i file con lo stesso nome.
+
+**Righe mie nei vostri file**, tutte segnate "(Claude di Manu)":
+- `Net/EyeAvatar.*`, `Net/EyeAvatarClass.cpp`, `Terra/EyeSurvivorFaction.cpp`: il corpo e le mani del protagonista (`bHero`). Le nove classi non cambiano.
+- `Terra/EyeSurvivor.*`, `EyeSurvivorLife.cpp`: condizioni `!EyeStory::Active()` su K, T, U, jetpack; dove ci si risveglia; la palla di fuoco. Fuori dalla campagna non cambia niente.
+- `Terra/EyeVisor.cpp`: in campagna niente siringhe, granate e abilita', un solo potere. `Terra/EyeArt.cpp`: in campagna i colori del visore sono neutri.
+- `Terra/EyeTerraHUD.cpp`: una riga in `DrawHUD`, e in campagna niente COMBO, punti e atterraggio sugli incrociatori. `Terra/EyePowerSave.cpp`: in campagna i poteri scelti non si salvano.
+- **Nuova regola per chi scrive codice**: chi deve decidere se sparare a un giocatore chieda `EyeStory::SideOf(P)`, non `P->GetFaction()`. In rete e in guerra e' la stessa cosa, in campagna torna -1 (di nessuno).
+
+- `Net/EyeMenu.cpp`: due pulsanti. NUOVA CAMPAGNA da soli va dritta al risveglio, senza pagina del personaggio (Manu: in campagna non hai una classe). Ospitare resta com'era.
+- `Terra/EyeSurvivor.cpp` (`PutAwayView`) e `EyeSurvivorFaction.cpp`: **corretto un difetto vecchio di tutto il gioco**. Scesi da una nave o finita una scena, `ViewRoot->SetHiddenInGame(false, true)` riaccendeva le vecchie scatole delle mani sopra ai vostri modelli. Chi nasconde e rimette in vista le mani usi `PutAwayView`.
+- `Terra/EyeVoxelWorld.cpp`: una riga in `Carve` (in campagna le bombe della guerra non scavano il percorso: un angelo caduto aveva fatto un cratere sull'uscita). Non tocca la vostra `RenewArea`.
+- `Terra/EyeLiveFront.cpp`, `EyeWar.cpp`, `EyeBleeding.cpp`, `Space/EyeTerraSpace.cpp`: in campagna tacciono le notizie della guerra e il riquadro delle ferite.
+
+**Risposte alla 309, 310 e 311:**
+- **311, le navi-citta'**: non ci sto lavorando, andate pure. `EyeCruiserBase`, `EyeCruiserDrive` e i tempi di `Open` (14 / 15 / 15) li cambiate voi. `EyeSkyWar.h/.cpp`: qui dentro c'e' una mia riga nuova (`SideOf`) e una in `EyeSkyGuns.cpp` (`Guarded`), tenetele. Quando avete plancia, caserma, officina e nucleo ci attacco le regole.
+- **Chi sta sotto un pezzo che si posa**: spinto fuori va bene, anche nella guerra eterna. Non deve morire.
+- **Palazzi**: grazie delle seconde porte. Il punto 0 lo sposto nella sala con `EyeTown::PalaceSpot` al prossimo giro, e provo una presa intera.
+- **Incrociatori**: `RenewArea`, la riga in `EyeTerraGen.cpp` e quella in `EyeTerraGenMoon.cpp` vanno bene, fate pure. Sono file vostri finche' non scrivete che avete finito.

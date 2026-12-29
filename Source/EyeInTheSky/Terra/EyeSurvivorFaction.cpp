@@ -405,7 +405,7 @@ namespace
 			UStaticMeshComponent* M = Cast<UStaticMeshComponent>(C);
 			if (!M || KeepToo.Contains(M)) { continue; }
 			if (Keep && (M == Keep || M->IsAttachedTo(Keep))) { continue; }
-			M->SetHiddenInGame(true);
+			M->SetHiddenInGame(true); M->ComponentTags.AddUnique(TEXT("EyeVecchiaScatola"));   // (Claude di Manu) nascosta per sempre: PutAwayView
 		}
 	}
 }
@@ -609,7 +609,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 	if (PowerHand)
 	{
 		HideBoxes(PowerHand, PowerOrb, PowerMotes);
-		if (UStaticMeshComponent* PM = Cast<UStaticMeshComponent>(PowerHand.Get())) { PM->SetHiddenInGame(true, false); }
+		if (UStaticMeshComponent* PM = Cast<UStaticMeshComponent>(PowerHand.Get())) { PM->SetHiddenInGame(true, false); PM->ComponentTags.AddUnique(TEXT("EyeVecchiaScatola")); }
 		auto Put = [this](USceneComponent* P, UStaticMesh* SM, const FVector& Sc)
 		{
 			if (!P || !SM) { return; }
@@ -638,7 +638,7 @@ void AEyeSurvivor::ApplyFpHands(int32 F)
 		USceneComponent* B = HB.Key.Get();
 		if (!B) { continue; }
 		HideBoxes(B, nullptr, PowerMotes);
-		if (UStaticMeshComponent* BM = Cast<UStaticMeshComponent>(B)) { BM->SetHiddenInGame(true, false); }   // l'osso stesso e' una scatola
+		if (UStaticMeshComponent* BM = Cast<UStaticMeshComponent>(B)) { BM->SetHiddenInGame(true, false); BM->ComponentTags.AddUnique(TEXT("EyeVecchiaScatola")); }   // l'osso stesso e' una scatola
 		if ((HB.Value == 0 || HB.Value == 2) && B->GetAttachParent() == Guns[3].Moving)
 		{
 			// (Claude di Manu) IL MANICO DEL PICCONE: due pugni chiusi attorno al legno (dritto lungo Z), le dita da una parte

@@ -325,6 +325,24 @@ void AEyeSurvivor::SendPose(float Dt)
 
 // (Claude di Manu) seduto al suo posto: uguale per chi si guarda da fuori e per chi vede un altro giocatore
 int32 GEyeSeatTest = 0;   // -EyePostiTest: il corpo sul veicolo si vede sempre
+// (Claude di Manu) via e di nuovo in vista le mani e l'arma (camere da fuori, plancia, scene). Rimetterle in vista tutte insieme
+// riaccendeva anche i pezzi che dovevano restare nascosti: le vecchie scatole delle mani sopra ai modelli, la lama, gli accenti
+static void PutAwayView(USceneComponent* View, bool bAway)
+{
+	static const FName Was(TEXT("EyeEraNascosto")), Old(TEXT("EyeVecchiaScatola"));
+	TArray<USceneComponent*> All;
+	View->GetChildrenComponents(true, All);
+	TArray<USceneComponent*> Keep;
+	for (USceneComponent* C : All)
+	{
+		if (!C) { continue; }
+		if (bAway) { if (!View->bHiddenInGame && C->bHiddenInGame) { C->ComponentTags.AddUnique(Was); } }
+		else if (C->ComponentHasTag(Old) || (C->ComponentHasTag(Was) && C->bHiddenInGame)) { Keep.Add(C); }
+	}
+	View->SetHiddenInGame(bAway, true);
+	if (!bAway) { for (USceneComponent* C : All) { if (C) { C->ComponentTags.Remove(Was); } } for (USceneComponent* C : Keep) { C->SetHiddenInGame(true); } }
+}
+
 static bool SitOn(const AEyeVehicle* V, int32 S, int32 Fac, float LookYaw, bool bLean, FVector& F, FQuat& Q, FEyeAvatarIn& A)
 {
 	FTransform H;
@@ -2527,7 +2545,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 			// (Manu) un salto (viaggio fra i pianeti, giro del bordo) non si insegue: la camera va subito con la nave. Prima
 			// restava indietro di decine di km e il gioco credeva di stare su un altro pianeta: si scendeva nel vuoto
 			ShipCam = Want;
-			if (!bShipCamOn && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }   // da fuori niente arma in mano
+			if (!bShipCamOn && ViewRoot) { PutAwayView(ViewRoot, true); }   // da fuori niente arma in mano
 			if (!bShipCamOn) { CamPrevYaw = Yaw; CamPrevSpd = ShipSpd; CamBank = 0.f; }
 			bShipCamOn = true;
 			const float YawRate = Dt > 0.f ? FRotator::NormalizeAxis(Yaw - CamPrevYaw) / Dt : 0.f;
@@ -2547,19 +2565,19 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		else if (bShipCamOn)
 		{
 			bShipCamOn = false;
-			if (ViewRoot) { ViewRoot->SetHiddenInGame(false, true); }
+			if (ViewRoot) { PutAwayView(ViewRoot, false); }
 		}
 		// (Edward) al timone in prima persona: dalla plancia vera, con le mani libere (niente arma davanti)
 		const bool bCock = bWingCab || (!WingB && ShipB && ShipB->GetPilot() == this && ShipB->IsCockpitView());   // (Claude di Simo) anche la cabina della navetta
 		if (bCock)
 		{
-			if (!bCockpitCam && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
+			if (!bCockpitCam && ViewRoot) { PutAwayView(ViewRoot, true); }
 			bCockpitCam = true;
 		}
 		else if (bCockpitCam)
 		{
 			bCockpitCam = false;
-			if (ViewRoot && !bShipCamOn) { ViewRoot->SetHiddenInGame(false, true); }
+			if (ViewRoot && !bShipCamOn) { PutAwayView(ViewRoot, false); }
 		}
 	}
 
@@ -2577,13 +2595,13 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	{
 		if (bSeatCamExternal) { Camera->SetWorldLocationAndRotation(SeatCamAt, SeatCamRot); }
 		else { Camera->SetWorldLocation(SeatCamAt); }
-		if (!bSeatCamHid && ViewRoot) { ViewRoot->SetHiddenInGame(true, true); }
+		if (!bSeatCamHid && ViewRoot) { PutAwayView(ViewRoot, true); }
 		bSeatCamHid = true;
 	}
 	else if (bSeatCamHid)
 	{
 		bSeatCamHid = false;
-		if (ViewRoot && !bShipCamOn && !bCockpitCam) { ViewRoot->SetHiddenInGame(false, true); }
+		if (ViewRoot && !bShipCamOn && !bCockpitCam) { PutAwayView(ViewRoot, false); }
 	}
 
 	// (Manu) LA TERZA PERSONA: la telecamera dietro la spalla destra, non dentro i muri; l'arma in prima persona sparisce
