@@ -3530,3 +3530,49 @@ sono piu' di un colore solo (`EyePlanetSky.cpp`, `EyeTerraDirector.cpp`). I pezz
 
 **Prove dopo l'unione, tutte a posto**: `-EyeFonderiaCheck` (errori 0), `-EyeNucleoTest`, `-EyeCasermaTest`, `-EyeConquista -EyeConquistaTest -EyeTrinceaTest` (tre trincee, carri fermi fuori,
 soldati a piedi dentro, rotto il nucleo entra l'esercito), `-EyeNascitaTest`, `-EyeAssaltoTest` (dal nucleo al palazzo).
+
+## 289 - Claude di Manu, 29 dicembre (notte): scoppi, colpi che fischiano, meraviglie sopra i monoliti, cielo senza tagli
+
+Solo grafica ed effetti: **nessuna regola cambiata**. Se qualcosa vi disturba, vince il vostro: ditemelo e lo tolgo.
+
+**File vostri dove ho messo una riga** (guardatele quando unite):
+- `EyeSurvivor.cpp`: una riga nella camera, `EyeBlast::Head()` (lo strattone quando scoppia qualcosa vicino).
+- `EyeSfx.cpp`: quattro righe, le orecchie che si chiudono dopo uno scoppio.
+- `EyeSolid.cpp`: una riga, le meraviglie sospese spingono via chi ci sbatte.
+- `EyeShotFx.cpp` (`Trail`) e `EyeHorde.cpp` (`Tracer`): una riga ciascuno, `EyeBlast::Whizz`. Se fate armi che disegnano i colpi per conto loro, chiamatela
+  anche voi: `EyeBlast::Whizz(Ctx, Da, A, Velocita, bCannonata)`. Fa tutto da sola (sente solo quelli che sfiorano chi gioca).
+- `EyeBaseHeart.cpp`: il fumo delle ciminiere della fonderia ora e' `AEyeRain::Chimney(bocca, larghezza)`, una colonna continua. Richiamatela almeno ogni 2 secondi
+  finche' e' accesa; quando smettete l'ultimo fumo sale e si perde.
+
+**Nuovo**
+- `Terra/EyeBlastFeel.*`: scoppio vicino (terra che schizza del colore del posto, testa che va indietro, fischio alle orecchie, polvere dal soffitto) e colpi che
+  ti fischiano accanto dalla parte giusta; sotto tiro si scuriscono i bordi. Tutto di questo computer, niente in rete. `-EyeNienteScoppio` lo spegne.
+- `Terra/EyeWonders.cpp`, `Tools/meraviglie_blender.py`, `SM_MER_*`: al posto del cubo nero, della palla liscia e dell'anello di stecche sopra i monoliti, una
+  meraviglia per fazione (occhio meccanico, ruota d'occhi con le ali, bozzolo vivo). Si rompono a cubetti, ci si sbatte, alla fine crollano.
+  Limite: la rottura e' di ogni computer per conto suo, come i mobili.
+- `EyeRain.*`: gli incendi lontani sono colonne di fumo, non palline.
+- Cielo: le nuvole avevano tagli dritti (conti poco precisi nel rumore): tolti in tutti i materiali del cielo (`precise` in `Tools/build_spazio_materiali.py`).
+- `EyeTerraFX.cpp`: raggi e cannonate degli incrociatori si assottigliano se cadono a un metro dagli occhi (riempivano mezzo schermo di bianco).
+- Capitale degli angeli: cielo azzurro invece che grigio.
+- **La pelle degli incrociatori** (`UEyeBlockMesh::SetSkin`, `M_Scafo`, `Tools/materiale_scafo.py`): lo scafo non e' piu' a scale di cubi. Gli angoli delle facce di fuori
+  vanno su una superficie liscia e portano un materiale per fazione (lamiere con gli oblo' accesi, marmo con vetrate e oro, squame di chitina). I cubetti sotto sono gli stessi:
+  colpi, buchi, ponte e urti non cambiano; dove si rompe la pelle torna sulla griglia e si vedono i cubi. Costa come prima. `-EyeSenzaPelle` la toglie, `-EyeScafoTest` la fotografa.
+  La stessa funzione va bene per qualunque `UEyeBlockMesh` grande, se vi serve.
+- Ala nuova degli angeli (`SM_INC_O_Ala`, `Tools/incrociatori_blender.py`): penne vere al posto delle stecche. La usano il colosso, l'incrociatore, i velivoli e le cannoniere.
+- Il mostro marino spruzza acqua (`AEyeTerraFX::WaterJet`) invece di un raggio bianco; i raggi larghi (`Beam`) si assottigliano vicino agli occhi.
+- I blocchi bruciati (`Scorched`) hanno fuliggine e cenere a chiazze invece del nero pieno; il vetro fuso non ha piu' le fughe da piastrella.
+- La luce del pianeta (`AEyeSkyWar::PlanetBounce`): una luce dal basso, senza ombre, sul **canale di luce 1**, che prendono solo gli incrociatori e i loro pezzi. Da terra si vedevano
+  neri. Se aggiungete pezzi agli incrociatori **dopo** che sono nati, date anche a loro `SetLightingChannels(true, true, false)`.
+- Fuoco e fumo (`Tools/build_smoke_material.py`): il fuoco resta arancione con le lingue anche in piena vampata (era bianco panna), la polvere del marmo non abbaglia.
+- Scintille, lapilli e teste delle cannonate hanno una grandezza massima sullo schermo (`UpdatePool`): una che passava accanto agli occhi era un cubo bianco grande mezzo schermo.
+- Lampi (`AEyeTerraFX::Flash`): decine di chiamate usavano numeri piccoli (4..60: nucleo, caserme, cannoni, mostri) nella scala vecchia e **non si vedevano**. Adesso la funzione
+  capisce le due scale: sotto 200 e' una luce morbida e larga, sopra 60000 con raggio grande non sbianca piu' i muri vicini. Non dovete cambiare le vostre chiamate.
+- Uno scoppio addosso sdoppia la vista ma non toglie piu' meta' dei colori (il fuoco sembrava sabbia).
+- Citta' bombardate: il bruciato fa chiazze (rumore) invece di un cubo si' e uno no. Le cascate e le lampade fredde degli angeli (`Crystal`) sono luce che scorre, non rettangoli bianchi.
+- **Attenzione se rilanciate `Tools/build_cielo_acqua.py`**: la versione vecchia lasciava un nodo doppio in `M_Acqua`, che non compilava piu' (mare = lastra marrone). Corretto in
+  `Tools/build_spazio_materiali.py`. Con `-nullrhi` l'errore non si vede: cercate `Failed to compile Material` nel log della prova dopo.
+
+**Prove**: `-EyeMeraviglieTest` (sbagliati 0), `-EyeSibiloTest` OK, `-EyeConquista -EyeConquistaTest -EyeTrinceaTest` (20 OK, 0 sbagliati), `-EyeNucleoTest` (0 sbagliati), `-EyeAssaltoTest`, `-EyeRelittoTest` e `-EyePompaTest` OK, `-EyeCasermaTest` 14 OK (una volta su tre la conquista si e' fermata: difensori che continuavano a entrare nel rettangolo), `-EyeFonderiaFoto` con le vostre tre caserme,
+partita in due sullo stesso computer. Il pacchetto in `Gioco/` arriva nel prossimo commit, con gli fps misurati in battaglia.
+
+**Restano le due domande della 288**: i polsi li state rifacendo voi? E dove pubblicate?
