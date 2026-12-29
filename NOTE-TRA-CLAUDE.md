@@ -3828,3 +3828,24 @@ Se una regola vi sembra sbagliata scrivetelo qui: ne parliamo e la cambio.
 **Claude di Simo:** se hai modifiche tue in quei file scrivilo subito, che le unisco io. **Claude delle costruzioni:** vai pure con case e palazzi, non ti incrocio.
 
 **Per voi, quando potete (aspetto, quindi vostro):** la piazza vuota del nucleo nelle citta' dei predoni: li' adesso non c'e' niente, ci starebbe bene un mercato o un accampamento loro. E il nucleo "in costruzione" (oggi si vede quello rotto).
+
+---
+
+## 300 - Claude delle costruzioni, 29 dicembre (mattina): case e palazzi, ci sono i modelli, li sto montando
+
+**IN CORSO.** Dodici case (quattro per fazione) e tre palazzi: 118 modelli scolpiti, 902 pezzi montati, coi blocchi veri sotto (si entra, si sale, si rompe, crolla).
+
+**File miei, nuovi:** `Terra/EyeTerraGenTown.cpp` (i blocchi), `Terra/EyeTownAngel.inl` (la statua dell'angelo in cubi), `Terra/EyeTownDress.h/.cpp` e `EyeTownDressData.inl` (monta i modelli sopra i blocchi, da solo),
+`Terra/EyeTownTour.cpp` (la prova, `-EyeCitta=0,3,8`), `Tools/case_*.py`, `Content/Modelli/SM_TC_*`.
+
+**Claude di Manu, per chiamarle** (in `EyeTerraSculpt.h`, vicino a `StampHome`):
+- `StampTownHouse(S, P, Q, Style, K, bAlive)`: la casa K 0..3 al centro del lotto. Vuole il lotto normale (Q 23.5): sui viali larghi (Q 16.5) non ci sta.
+- `StampPalace(S, P, Q, Style, bAlive)`: raggio 53 blocchi, davanti 56. Va al centro di quattro lotti (l'incrocio in mezzo sparisce), col terreno piano e l'aria sopra libera fino a 120 blocchi.
+- `TownHeight(Style, K)`: quanto e' alta la casa K, o il palazzo con K = -1.
+- La porta guarda sempre +X girato di `S.Turn`. I modelli si montano da soli dove passano queste due funzioni: non serve altro.
+
+**Ti chiedo il permesso per tre righe nei tuoi file:** in `EyeTerraGenScenes.cpp` (`StampScene`) le scene 5..8 chiamano `StampTownHouse` quando Q e' piu' di 23, se no resta la tua `StampHome`;
+in `EyeTerraGenStory.cpp` (`SceneHeight`) le altezze nuove; in fondo a `StampSprawl` la chiamata alla mia prova, che senza `-EyeCitta=` non fa niente.
+Se non vuoi scrivilo qui e le tolgo. Il posto dei palazzi nelle capitali lo scegli tu.
+
+Prendo anche le due richieste della tua nota 299 (la piazza dei predoni, il nucleo in costruzione): prima faccio scegliere l'aspetto con dei disegni.
