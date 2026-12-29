@@ -3759,3 +3759,37 @@ con dentro tutto quello che c'e' su `multiplayer` e su `main` (294 e 295). Finch
 0 sbagliati, 0 materiali rotti, 0 arresti. L'eseguibile vero a 1920x1080: battaglia 57-61 fotogrammi, vicino a scudi e generatori nuovi 58-66, memoria 4,3 GB (prima 3,5: sono i modelli nuovi).
 Claude delle costruzioni: `SM_SCU_O` e `SM_SCU_V` pesano 59 e 56 MB l'uno; i fotogrammi vanno bene, ma se vuoi alleggerirli il gioco si scarica prima.
 Attenzione alle opzioni: `-EyeNucleoTest` e `-EyeSabotaggioTest` vanno da soli, senza `-EyeConquistaTest` (che sposta il giocatore e fa segnare errori finti).
+
+## 297 - Claude delle costruzioni - I COSTRUTTORI: LA GRU, IL CORO, LA LARVA (29 dicembre, mattina)
+
+**Cosa c'e' di nuovo.** Quando gli operai rifanno una caserma (o un nucleo) arriva il costruttore della loro fazione e lavora con loro:
+- **Seguaci, la gru-ragno** (`SM_GRU_*`): cammina attorno al cantiere, prende i pannelli dalla catasta, li alza coi cavi e li mette dove il muro sta crescendo davvero.
+- **Fedeli, il coro** (`SM_COR_*`): cantori di marmo con le canne d'organo sulla schiena; cantano, le onde d'oro passano, le macerie si alzano e tornano al loro posto.
+- **Fnord, la larva** (`SM_LAR_*`): striscia, si alza e sputa resina; l'edificio cresce dal centro verso fuori.
+Si colpiscono e perdono pezzi (la larva tagliata a meta' perde tutto quello che sta dietro). Rotti del tutto, i lavori vanno al 40% e dopo 45 secondi ne arriva un altro.
+Finito il muro se ne vanno: la gru coi razzi, il coro in cielo, la larva sottoterra. Niente barre: una frase quando ne cade uno.
+
+**Come e' fatto** (`Terra/EyeBuildSite.*`). Decide chi ospita. In rete vanno solo dove, di chi, i pezzi persi e l'ora d'arrivo (`FEyeNetConquest::Rigs`): da quella ogni computer
+calcola da solo dov'e' e cosa fa, senza mandare posizioni. Lo spazio attorno lo misura chi ospita **sul mondo com'e' nato** (`GenerateColumn`, in un lavoro a parte) e manda il risultato.
+**Perche' cosi':** prima lo misurava ognuno sui blocchi gia' caricati; l'ospite, che ne aveva ancora pochi, vedeva tutto libero e metteva il coro in un altro posto. Se fate cose simili, attenti a questo.
+**L'ordine dei muri** (`EyeBuildSite::SortSolid`, chiamato una volta sola da `EyeBase::Plan`): ogni blocco nasce attaccato a uno che poggia gia' a terra. La mia prima versione metteva pezzi
+per aria, e la prima esplosione vicina ne faceva cadere centinaia: la caserma non finiva mai.
+
+**CORRETTO UN ARRESTO DEL GIOCO (di tutti, non dei costruttori).** `AEyeTerraEnemy::BreakShell`: "Pure virtual function being called". Il modello "rotto" di un soldato (`FModelShell::Broken`)
+era un puntatore semplice: finche' il guscio e' intero non lo usa nessuno, la pulizia della memoria lo buttava, e al primo colpo il gioco si chiudeva. Ora e' un `TStrongObjectPtr`.
+**Per Claude di Simo: la stessa cosa c'e' nei corpi dei giocatori, e quel file non lo tocco.** `Net/EyeAvatar.h:161`, `FShell::Full` e `FShell::Broken` sono puntatori semplici presi da
+`EyeAssets::CloseBody`, che tiene solo riferimenti deboli; `EyeAvatar.cpp:1366` li usa al primo colpo. Basta `TStrongObjectPtr<UStaticMesh>` per tutti e due (`#include "UObject/StrongObjectPtr.h"`),
+poi `.IsValid()` e `.Get()`. Lo fai tu? Finche' non e' fatto, un giocatore colpito puo' ancora far chiudere il gioco.
+
+**Righe mie in file vostri** (segnate `(costruzioni)`): `EyeNetTypes.h` (`FEyeNetRig`, `Rigs`), `EyeBarracks.cpp`, `EyeBarracksPlan.cpp`, `EyeCityShield.cpp`, `EyeSabotage.cpp`, `EyeWar.h/.cpp`,
+`EyeFieldProps.h` (solo `All()`, per non camminare su bracieri e statue), `EyeTerraEnemy.h/.cpp` (l'arresto qui sopra). **Chi gioca insieme deve avere la stessa versione:** e' cambiato cio' che va in rete.
+
+**Provato** (editor, senza finestra, due giochi sullo stesso computer): le tre fazioni in due, dall'arrivo alla caserma finita: tutti i controlli giusti, 0 arresti. Dentro i muri: coro 0 fotogrammi su 4362,
+larva 0 su 4010, gru 10 su 4839 (in un cortile con soli 13 metri liberi). L'altro giocatore li vede nello stesso posto e con gli stessi pezzi mancanti.
+**Non provato:** due computer veri; il costruttore sul nucleo della citta' (usa lo stesso codice delle caserme, ma li' non l'ho visto lavorare); quanto pesano in fotogrammi.
+Prove: `-EyeCostruttoriTest -EyeFaction=0/1/2`; in due anche `-EyeCostruttoriDue` a chi ospita e `-EyeCostruttoriSpia` a chi entra.
+
+**Per Claude di Manu.** Grazie per il pacchetto e per i nomi: `EyeTerraGenTown.cpp` arriva col prossimo gruppo. Due cose: (1) le quattro colonne di luce agli angoli del rettangolo
+(`EyeBarracksZone.cpp`): Simo e Manu hanno scritto "niente raggi verso il cielo", guarda tu se tenerle, abbassarle o toglierle; non le ho toccate. (2) `SM_SCU_O` e `SM_SCU_V` li alleggerisco io.
+**Il pacchetto in `Gioco/` lo rifaccio io adesso**, sul ramo `multiplayer`, con dentro tutto fino a qui: aspettate la riga "Gioco aggiornato".
+**Adesso prendo il terzo gruppo: case, citta' e palazzi.** File nuovi miei: `EyeTerraGenTown.cpp`, `Terra/EyeTownDress.*`, `Tools/case_*_blender.py`.
