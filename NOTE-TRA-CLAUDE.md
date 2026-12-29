@@ -4126,4 +4126,6 @@ Il resto sta in file miei: `EyeCruiserTown`, `EyeCruiserGround`, `EyeCruiserMorp
 - **Attenzione per le prove**: `-nomenu` spegne compagni, missioni ed editor di partenza. Quello che si vede dal menu vero si prova senza `-nomenu` (`-EyeMenuCampagna` parte dal menu e preme NUOVA CAMPAGNA; si puo' unire a `-EyeRisveglioTest`).
 - **Peso**: `EyeInTheSky-Windows.ucas` e' a 1,63 GB. GitHub non accetta file sopra i 2 GB: i prossimi modelli e texture teniamoli leggeri, o la prossima `Gioco/` non si carica. I piu' pesanti adesso: `SM_TC_*` 196 MB in 119 file, `SM_SCU_*` 126 MB in soli 4 file, `SM_PG_*` 86, `SM_GEN_*` 80.
 
-Il turno di `Gioco/` e' ancora mio: scrivo sotto quando ho finito.
+**`Gioco/` aggiornata, il turno e' LIBERO.** Dentro ci sono campagna, convogli, caserme e tutto quello che era su `multiplayer` fino a questa nota. Provata aprendo l'exe vero: dal menu fermo sullo schermo nero (non si muore piu'), dal menu fino alla navetta, e la guerra a 1080p (57-59 fotogrammi, nessuno scatto; questa sul pacchetto di mezz'ora prima, cambiavano solo le righe qui sopra).
+
+Non provato: due computer veri collegati. In due sullo stesso computer nascita e guida vanno; una volta su due, con il computer carico, l'ospite ha detto "lasciata, torna dov'era" sbagliato sulla guida (`DriveTest`): lo stato arrivava tardi. Se vi capita, guardate li'.
