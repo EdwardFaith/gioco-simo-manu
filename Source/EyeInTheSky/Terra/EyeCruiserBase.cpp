@@ -45,7 +45,7 @@ namespace
 	/** Le prove partono con le case base gia' a terra. */
 	bool Quick()
 	{
-		static const bool b = FParse::Param(FCommandLine::Get(), TEXT("EyeConquistaTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeStrategiaTest"));
+		static const bool b = FParse::Param(FCommandLine::Get(), TEXT("EyeConquistaTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeStrategiaTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeGuidaTest"));
 		return b;
 	}
 

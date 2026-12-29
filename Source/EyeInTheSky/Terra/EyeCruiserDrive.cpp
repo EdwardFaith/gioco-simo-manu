@@ -191,7 +191,7 @@ void AEyeSkyWar::DriveTest(float Dt)
 		{
 			const FEyeNetBase* O = NetBase(i);
 			if (!O) { continue; }
-			if (EyeNet::IsClient(this) ? (O->State == 1 && Capitals[i].bTouched && Capitals[i].Side == (int32)Me->GetFaction() && T > 20.f) : (O->State == 3 && !FVector(O->Fly).IsZero())) { Idx = i; }
+			if (EyeNet::IsClient(this) ? (O->State == 1 && Capitals[i].bTouched && Capitals[i].Side == (int32)Me->GetFaction() && T > 25.f && FVector::Dist2D(Me->GetActorLocation(), O->At) < 60000.f) : (O->State == 3 && !FVector(O->Fly).IsZero())) { Idx = i; }
 		}
 		if (Idx < 0) { return; }
 		A = Capitals[Idx].BaseRest;
@@ -225,7 +225,7 @@ bool AEyeSkyWar::BoardBase(int32 i)
 	AEyeWar* War = AEyeWar::Get(this);
 	const FEyeNetBase* B = NetBase(i);
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
-	if (!War || !B || !Me || B->State != 1) { return false; }
+	if (!War || !B || !Me || B->State != 1 || Capitals[i].Side != (int32)Me->GetFaction()) { return false; }
 	if (!War->PayCP(EyeFrontline::FlyCost)) { Me->ShowMessage(FString::Printf(TEXT("SERVONO %.0f PUNTI COMANDO"), EyeFrontline::FlyCost), 2.5f, true); return false; }
 	OrderBase(i, EyeGeneral::BaseFly, B->At);
 	return true;

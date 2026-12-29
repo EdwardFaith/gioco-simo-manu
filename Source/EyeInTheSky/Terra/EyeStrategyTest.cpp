@@ -421,7 +421,22 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 	}
 	case 9:
 		if (At(2.f)) { Say(CP > 80.f, FString::Printf(TEXT("a ogni giocatore della fazione arrivano i punti comando del premio (%d)"), FMath::FloorToInt(CP))); }
-		if (ST > 3.f) { UE_LOG(LogTemp, Display, TEXT("EyeStrategia: FINE, %d giusti, %d sbagliati"), Good, Bad); Step = 99; FGenericPlatformMisc::RequestExit(false); }
+		// da morto si sceglie dove rinascere, come in Battlefield: qui il secondo incrociatore
+		if (At(3.f)) { Me->TakeDamage(1.0e6f, FDamageEvent(), nullptr, nullptr); }
+		if (At(8.f)) { Shot(TEXT("scelta_rinascita")); }
+		if (At(9.f))
+		{
+			TArray<int32> All;
+			EyeFrontline::SpawnChoices(Me, All);
+			const bool bDead = Me->IsDead();
+			for (int32 c : All) { if (c <= EyeFrontline::BaseCode && c > EyeFrontline::CarCode) { EyeFrontline::SetPick(Me, c); } }
+			const FString Name = EyeFrontline::SpawnName(Me, EyeFrontline::SpawnPick(Me));
+			FVector Want; float Yaw = 0.f; FString N2;
+			const bool bSpot = EyeFrontline::SpawnSpot(Me, Want, Yaw, N2);
+			Me->Respawn();
+			Say(bDead && bSpot && !Me->IsDead() && FVector::Dist2D(Me->GetActorLocation(), Want) < 1500.f, FString::Printf(TEXT("da morto %d posti; scelto %s, rinato a %.0f m da li'"), All.Num(), *Name, FVector::Dist2D(Me->GetActorLocation(), Want) / 100.0));
+		}
+		if (ST > 12.f) { UE_LOG(LogTemp, Display, TEXT("EyeStrategia: FINE, %d giusti, %d sbagliati"), Good, Bad); Step = 99; FGenericPlatformMisc::RequestExit(false); }
 		break;
 	default: break;
 	}
