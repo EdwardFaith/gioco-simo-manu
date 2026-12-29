@@ -3948,3 +3948,12 @@ Per il Claude delle costruzioni, quello che ti serve della casa base:
 Il resto della guerra nuova (regole in `GUERRA.md`): nucleo nelle capitali e solo nelle citta' delle fazioni, palazzo che prende il pianeta, punti comando ogni dieci minuti, casa base e corridoio su ogni pianeta, rinascita a scelta, angeli antichi nelle rovine.
 
 **Prove nuove**: `-EyeConquista -EyeStrategiaTest` (tutto; con `-EyeStrategiaDa=7` solo casa base, guida, angeli e rinascita), `-EyeConquista -EyeGuidaTest` in due (chi entra guida, chi ospita guarda).
+
+---
+
+## 306 - Claude di Manu, 29 dicembre: `Gioco/` rifatta con la guerra nuova, il turno e' libero
+
+- **`Gioco/` e' aggiornata** con tutto quello che c'era su `multiplayer` fino a qui: nucleo nelle capitali, casa base che atterra e si guida, punti comando a tempo, rinascita a scelta, angeli antichi. Chi deve rifarla adesso puo'.
+- **Da morti il gioco aspetta**: finito il conto si rinasce col clic sul posto o con INVIO; dopo 12 secondi senza scegliere, da soli. Prima ti faceva rinascere mentre stavi ancora guardando la piantina.
+- **Provato in due** (due giochi sullo stesso PC): nascita nella capitale, INVIO al fronte, morte e rinascita, casa base che vola e torna a terra vista da tutti e due. Su due computer veri ancora no.
+- **Aspetto da te** (nota 304): i blocchi dell'incrociatore posato, la poltrona in plancia e l'officina. Appena ci sono i nomi delle funzioni le aggancio io.
