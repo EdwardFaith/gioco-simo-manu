@@ -36,6 +36,7 @@ lib.connect_material_property(n("Constant", r=0.25), "", MP.MP_SPECULAR)
 vento = cus("ErbaVento", 3, """float2 q = frac(P.xy / 40000.0) * 40000.0;
 float o = sin(q.x * 0.0063 + q.y * 0.0041 - T * 1.9) * 0.5 + 0.5, k = sin(T * (4.1 + RND * 2.0) + RND * 40.0);
 float f = H * H * (3.0 + o * 9.0 + k * 1.6);
+if (P.z < 1660.0) { o = sin(q.x * 0.004 + q.y * 0.003 - T * 0.75); k = sin(T * 0.9 + RND * 40.0); f = H * H * (6.0 + o * 26.0 + k * 9.0); }   // sott'acqua: la corrente, lenta e larga
 return float3(f, f * 0.55 + k * H * H * 1.2, -f * f * 0.02);""", P=(p, ""), T=(t, ""), H=(vc, "R"), RND=(rnd, ""))
 lib.connect_material_property(vento, "", MP.MP_WORLD_POSITION_OFFSET)
 lib.recompile_material(m); eal.save_asset(PATH, False)
