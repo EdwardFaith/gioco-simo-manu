@@ -42,6 +42,21 @@ void FEyeAvatar::BuildKind()
 	BuildPieces();
 }
 
+/** (Claude di Manu) IL PROTAGONISTA: le giunture dei robot coi suoi pezzi, e i due teli da polvere che gli pendono dai fianchi. */
+void FEyeAvatar::BuildHero()
+{
+	bMesh = true;
+	const FString Pre = TEXT("KP_");
+	auto Put = [&](USceneComponent* On, const TCHAR* N, const FVector& At = FVector::ZeroVector, const FRotator& R = FRotator::ZeroRotator) { return Model(On, *(Pre + N), At, R); };
+	auto Skin = [&](USceneComponent* On, const TCHAR* N, uint8 Bit, const FVector& At = FVector::ZeroVector, const TCHAR* Broken = nullptr, const FRotator& R = FRotator::ZeroRotator) { Shell(Put(On, N, At, R), Bit, nullptr); };
+	BuildRobot(Put, Skin);
+	for (int32 s = 0; s < 2; ++s)
+	{
+		Tail[s] = Joint(Root, FVector(0.f, 0.f, 105.f));
+		Shell(Put(Tail[s], s == 0 ? TEXT("TeloS") : TEXT("TeloD"), FVector(0.f, 0.f, -9.f)), EyeLimb::Back);
+	}
+}
+
 namespace
 {
 	struct FPieceSpot { float S, X, Y, Z; };
@@ -169,7 +184,7 @@ void FEyeAvatar::BuildRobot(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 /** (Claude di Manu) Le due mani del robot sull'arma: la destra all'impugnatura, la sinistra sotto la canna; ricaricando la sinistra scende al caricatore. */
 bool FEyeAvatar::HoldGun(int32 s, float Reload)
 {
-	if (!Kind || Faction != EyeFaction::Eye || ShownGun < 0 || !Gun[ShownGun] || !Shoulder[s] || !Elbow[s]) { return false; }
+	if ((!Kind && !bHero) || Faction != EyeFaction::Eye || ShownGun < 0 || !Gun[ShownGun] || !Shoulder[s] || !Elbow[s]) { return false; }
 	const bool bLong = ShownGun == 3;
 	FVector At = s == 1 ? (bLong ? FVector(0.f, 0.f, -10.f) : FVector(-5.f, 0.f, -5.f)) : (bLong ? FVector(8.f, 0.f, 8.f) : FVector(ShownGun == 0 ? -2.f : 15.f, -1.f, ShownGun == 0 ? -7.f : -3.f));
 	if (s == 0) { At = FMath::Lerp(At, FVector(4.f, -5.f, -17.f + 4.f * FMath::Sin(Time * 11.f)), Reload); }

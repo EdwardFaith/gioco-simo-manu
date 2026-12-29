@@ -4,6 +4,8 @@
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeConvoy.h"
+#include "Terra/EyeWarEnd.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeAncients.h"
@@ -98,6 +100,16 @@ void AEyeTerraHUD::DrawFrontMap(AEyeSurvivor* P, float X, float Y, float Size, i
 		if (Pick == -1 && s == Mine) { DrawRect(FLinearColor::White, A.X - Q * 0.2f, A.Y - Q * 0.2f, Q * 0.4f, Q * 0.4f); }
 	}
 	const float Pulse = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f);
+	if (const AEyeNetState* Ns = AEyeNetState::Get(this))   // (Claude di Manu) i convogli in viaggio
+	{
+		for (const FEyeNetConvoy& Cn : Ns->Conquest.Convoys)
+		{
+			if (Cn.City != City || !EyeConvoy::CanSee(P, Cn)) { continue; }
+			const FVector2D A = At(EyeConvoy::Where(this, Cn));
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, Pulse), A.X - Q * 0.24f, A.Y - Q * 0.24f, Q * 0.48f, Q * 0.48f);
+			DrawRect(SideColor(Cn.Side), A.X - Q * 0.17f, A.Y - Q * 0.17f, Q * 0.34f, Q * 0.34f);
+		}
+	}
 	for (int32 i = 0; i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
@@ -198,6 +210,7 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 	const FLayout* L = EyeConquest::Get(this);
 	const int32 Mine = P->GetFaction();
 	if (!S || !G || !L || Mine > 2) { return; }
+	if (DrawWarEnd(P)) { return; }   // (Claude di Manu) la guerra e' finita: la classifica
 	const bool bFrontHere = City == S->City;
 	const float SW = Canvas->ClipX, SH = Canvas->ClipY, CX = SW * 0.5f, Y0 = 84.f * U;
 	const FCityInfo& CI = L->Cities[City];
@@ -323,6 +336,13 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 		const FEyeNetBase* Home = EyeFrontline::BaseIn(this, City, Mine);
 		const bool bFlown = Home && Home->State == 3 && !FVector(Home->Fly).IsZero();
 		if (Home) { DrawMarker(P, FVector(bFlown ? Home->Fly : Home->At) + FVector(0.f, 0.f, bFlown ? 9000.f : 1600.f), Home->State == 1 ? TEXT("CASA BASE") : (Home->State == 3 ? TEXT("CASA BASE IN VOLO") : TEXT("ATTERRA QUI")), SideColor(Mine)); }
+		// (Claude di Manu) i convogli: il proprio sempre, quello dei nemici da vicino o col radar (Terra/EyeConvoy.cpp)
+		const FEyeNetConquest& Cv = AEyeNetState::Get(this)->Conquest;
+		for (const FEyeNetConvoy& C : Cv.Convoys)
+		{
+			if (C.City != City || !EyeConvoy::CanSee(P, C)) { continue; }
+			DrawMarker(P, EyeConvoy::Where(this, C) + FVector(0.f, 0.f, 520.f), C.Side == Mine ? FString::Printf(TEXT("CONVOGLIO %d%%"), C.Left) : FString(TEXT("CONVOGLIO NEMICO")), C.Side == Mine ? SideColor(Mine) : FLinearColor(1.f, 0.25f, 0.15f));
+		}
 		// dove si sale per guidarla (Terra/EyeCruiserDrive.cpp)
 		if (Home && Home->State == 1 && FVector::Dist2D(Me, Home->At) < 7000.f) { DrawMarker(P, EyeFrontline::HelmSpot(this, *Home) + FVector(0.f, 0.f, 350.f), TEXT("GUIDA"), FGold); }
 		if (const FEyeNetBase* Twin = EyeFrontline::BaseIn(this, City, Mine, 1)) { DrawMarker(P, FVector(Twin->At) + FVector(0.f, 0.f, 1600.f), TEXT("SECONDA BASE"), SideColor(Mine)); }
@@ -388,6 +408,33 @@ void AEyeTerraHUD::DrawFrontline(AEyeSurvivor* P)
 				++i;
 			}
 			if (!bMineAll) { Y += 26.f * U; }
+		}
+		// (Claude di Manu) a chi resta un solo pianeta (Terra/EyeWarEnd.cpp)
+		for (int32 s = 0; s < 3; ++s)
+		{
+			const int32 Fa = EyeWarEnd::Fate(this, s);
+			if (Fa == 0 || (Fa == 2 && s == Mine)) { continue; }
+			DrawRect(FPanel, LX, Y, W, 22.f * U);
+			DrawRect(SideColor(s), LX, Y, 4.f * U, 22.f * U);
+			Text(Fa == 2 ? FString::Printf(TEXT("%s: SCONFITTI"), SideName(s)) : (s == Mine ? FString(TEXT("CI RESTA UN SOLO PIANETA: DIFENDIAMOLO")) : FString::Printf(TEXT("%s: ULTIMO PIANETA, ASSEDIO FINALE"), SideName(s))), LX + 14.f * U, Y + 3.f * U, Fa == 1 ? FLinearColor(1.f, 0.45f, 0.25f, Pulse) : FDim, 0.46f * U);
+			Y += 25.f * U;
+		}
+		// (Claude di Manu) le risorse in viaggio: il convoglio, quando parte il prossimo, o cosa manca perche' parta
+		if (const FEyeNetConvoy* C = EyeConvoy::Of(this, Mine))
+		{
+			DrawRect(FPanel, LX, Y, W, 24.f * U);
+			DrawRect(SideColor(Mine), LX, Y + 21.f * U, W * C->Way / 100.f, 3.f * U);
+			Text(FString::Printf(TEXT("CONVOGLIO: %d RISORSE, INTATTO AL %d%%"), (int32)C->Cargo, C->Left), LX + 14.f * U, Y + 3.f * U, C->Left > 50 ? FGold : FLinearColor(1.f, 0.4f, 0.2f), 0.46f * U);
+			const FString Ds = FString::Printf(TEXT("%.0f m"), FVector::Dist2D(EyeConvoy::Where(this, *C), Me) / 100.f);
+			Text(Ds, LX + W - 10.f * U - TextWidth(Ds, 0.46f * U), Y + 3.f * U, FBone, 0.46f * U);
+			Y += 28.f * U;
+		}
+		else if (Cv.Store.IsValidIndex(Mine) && Cv.NextConvoy.IsValidIndex(Mine) && Home && Home->State == 1)
+		{
+			const bool bCan = Cv.NextConvoy[Mine] > 0.f;
+			DrawRect(FPanel, LX, Y, W, 22.f * U);
+			Text(bCan ? FString::Printf(TEXT("PROSSIMO CONVOGLIO FRA %s   CARICO %d"), *Clock(FMath::Max(0.f, Cv.NextConvoy[Mine] - Cv.Clock)), Cv.Store[Mine]) : FString::Printf(TEXT("MAGAZZINO %d: PRENDI UNA TRINCEA E PARTONO I CONVOGLI"), Cv.Store[Mine]), LX + 14.f * U, Y + 3.f * U, bCan ? FBone : FDim, 0.44f * U);
+			Y += 26.f * U;
 		}
 		DrawFrontMap(P, LX, Y, 210.f * U, -2);
 		Text(FString::Printf(TEXT("GRADO: %s   %d ONORE"), EyeFrontline::RankName(), EyeFrontline::Honor()), LX, Y + 216.f * U, FBone, 0.5f * U);

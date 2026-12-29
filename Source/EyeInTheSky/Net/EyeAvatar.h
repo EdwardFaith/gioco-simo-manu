@@ -135,6 +135,8 @@ private:
 	void BuildRedBody();
 	void BuildSoul();
 	void BuildKind();
+	void BuildHero();   // (Claude di Manu) il protagonista della campagna (Tools/protagonista_blender.py)
+	bool bHero = false;
 	void BuildRobot(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
 	void BuildAngel(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);
 	void BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*, const TCHAR*, const FVector&, const FRotator&)> Put, TFunctionRef<void(USceneComponent*, const TCHAR*, uint8, const FVector&, const TCHAR*, const FRotator&)> Skin);

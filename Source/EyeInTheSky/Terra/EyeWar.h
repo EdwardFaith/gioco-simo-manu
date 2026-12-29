@@ -336,6 +336,12 @@ private:
 	/** (Claude di Manu) gli incrociatori a terra, le case base (Terra/EyeCruiserBase.cpp): chi ospita. */
 	void BasesTick(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);
 	void PlanetTaken(FEyeNetConquest& S, int32 City, int32 Side, int32 Was);
+	/** (Claude di Manu) i convogli delle risorse (Terra/EyeConvoy.cpp): chi ospita, una volta al secondo. */
+	void ConvoyTick(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);
+	/** (Claude di Manu) la fine della guerra (Terra/EyeWarEnd.cpp): chi e' all'ultimo pianeta, chi e' fuori, chi ha vinto; e la mappa da capo. */
+	void WarEndTick(FEyeNetConquest& S);
+	void NewWar(FEyeNetConquest& S);
+	void WarEndTest(class AEyeSurvivor* Me, float Dt);
 public:
 	/** (Claude di Manu) gli angeli antichi, tre per pianeta (Terra/EyeAncients.cpp). */
 	void AncientsTick(FEyeNetConquest& S, float Dt);
@@ -348,6 +354,8 @@ public:
 	void BaseMove(const class AEyeSurvivor* By, const FVector& Pos, float Yaw);
 	void BaseReturn(FEyeNetConquest& S, FEyeNetBase& B);
 	bool BasePiloted(const FEyeNetBase& B, const TArray<class AEyeSurvivor*>& Who) const;
+	int32 CapitalCity(int32 Faction) const { return HomeCity(Faction); }
+	void GiveCP(float N) { CP = FMath::Min(GetMaxCP(), CP + N); }
 	bool PayCP(float Points) { if (CP < Points) { return false; } CP -= Points; return true; }
 	/** Quanto costa un ordine dato da qui (in guerra infinita l'incrociatore cambia prezzo: il primo poco, il secondo molto). */
 	float OrderCost(uint8 Order, const FVector& At) const;

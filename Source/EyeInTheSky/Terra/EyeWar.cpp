@@ -13,6 +13,7 @@
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeReward.h"
@@ -147,6 +148,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	UpdateSabotage(Dt, Me);   // (Claude delle costruzioni) le cariche sui generatori
 	static const bool bStrategy = FParse::Param(FCommandLine::Get(), TEXT("EyeStrategiaTest"));
 	if (bStrategy && Me) { StrategyTest(Dt, Me); }   // (Claude di Manu) nuclei, palazzo, punti comando, il giro dei fronti
+	static const bool bWarEnd = FParse::Param(FCommandLine::Get(), TEXT("EyeFineGuerraTest"));
+	if (bWarEnd && Me) { WarEndTest(Me, Dt); }   // (Claude di Manu) la fine della guerra (Terra/EyeWarEnd.cpp)
 	static const bool bSabotage = FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioCasa"));
 	if (bSabotage && Me) { SabotageTest(Dt, Me); }
 	static const bool bCoreTest = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest"));
@@ -757,6 +760,7 @@ void AEyeWar::Announce(const FString& Msg, const FVector& Where, float MaxDist)
 	// da solo (o solo a chi e' vicino): il messaggio sullo schermo
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
 	{
+		if (EyeStory::Active() && MaxDist <= 0.f) { return; }   // (Claude di Manu) nella storia le notizie dagli altri pianeti coprono le voci
 		if (MaxDist <= 0.f || FVector::Dist2D(Me->GetActorLocation(), Where) < MaxDist) { Me->ShowMessage(Msg, 4.f, false); }
 	}
 }

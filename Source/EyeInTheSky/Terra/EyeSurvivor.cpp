@@ -22,6 +22,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Terra/EyeMissions.h"
 #include "Terra/EyeTraining.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeBleeding.h"
 #include "Terra/EyePhone.h"
 #include "Terra/EyeWingShip.h"
@@ -3844,6 +3845,7 @@ void AEyeSurvivor::Tick(float DeltaSeconds)
 	}
 
 	ReadInput(Dt);
+	EyeStory::Input(this, In);   // (Claude di Manu) la campagna: nelle scene il corpo sta fermo
 	if (bTestWalk) { In.Move = FVector2D(1.f, 0.f); }
 	UpdateUiTest();   // prova -EyeUiTest (anche coi menu aperti)
 	UpdateRideTest();   // prova -EyeRideTest (passeggeri in rete)

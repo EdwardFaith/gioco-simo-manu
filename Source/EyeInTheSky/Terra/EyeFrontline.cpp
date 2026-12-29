@@ -4,6 +4,8 @@
 #include "Net/EyeStyle.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeConvoy.h"
+#include "Terra/EyeWarEnd.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeFrontDrop.h"
 #include "Terra/EyeFrontPodium.h"
@@ -267,6 +269,7 @@ int32 EyeFrontline::NextFront(const UObject* Ctx, int32 After, int32 Round)
 	if (!L) { return -1; }
 	const TArray<int32> All = FrontCities(*L);
 	if (All.Num() == 0) { return -1; }
+	if (const int32 Last = EyeWarEnd::SiegeFront(Ctx, After, Round); Last >= 0) { return Last; }   // (Claude di Manu) a chi resta un solo pianeta tocca l'assedio finale
 	const int32 At = All.Find(After);
 	if (At == INDEX_NONE) { static const int32 Fixed = (int32)Arg(TEXT("EyeFronteN="), 0.f); return All[FMath::Clamp(Fixed, 0, All.Num() - 1)]; }
 	// (Claude di Manu) prima si conquistano i pianeti dei predoni; ogni tre fronti si va a togliere un pianeta a chi sta vincendo
@@ -696,6 +699,7 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	// Una gia' conquistata la difende chi ce l'ha: tutte le caserme sue, il suo nucleo e lo scudo
 	const int32 Own = CityGovernor(this, City);
 	const bool bHeld = Own >= 0 && Own < 3;
+	F.Held = bHeld ? (uint8)Own : (uint8)Neutral;
 	for (int32 i = 0; G && i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
@@ -725,11 +729,12 @@ void AEyeWar::SaveFront() const
 	if (bTrial || !N || N->Frontline.City < 0) { return; }
 	FEyeNetFrontline F = N->Frontline;
 	FBufferArchive Ar;
-	int32 V = 3;
+	int32 V = 4;
 	Ar << V << F.City << F.Stage << F.Left << F.Round << F.Score0 << F.Score1 << F.Score2 << F.Win0 << F.Win1 << F.Win2 << F.Line0 << F.Line1 << F.Line2;
 	int32 Nb = N->Conquest.Bases.Num();
 	Ar << Nb;
 	for (FEyeNetBase B : N->Conquest.Bases) { FVector At = B.At; if (B.State == 3) { B.State = 1; } Ar << B.Side << B.Slot << B.State << B.City << At << B.Lines; }
+	Ar << F.Fate0 << F.Fate1 << F.Fate2 << F.Peak0 << F.Peak1 << F.Peak2 << F.Held << F.WarNo << F.Wars0 << F.Wars1 << F.Wars2 << F.WarBorn;
 	FFileHelper::SaveArrayToFile(Ar, *FrontPath());
 }
 
@@ -861,7 +866,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 	S.Perks.SetNumZeroed(3);
 	S.Reserve.SetNumZeroed(3);
 	S.TurnEnd = S.Clock + 60.f;
-	S.Winner = 255;
+	S.Winner = F.WarWinner;   // (Claude di Manu) Terra/EyeWarEnd.cpp
 	if (F.City < 0)
 	{
 		// si riprende il fronte salvato, o se ne apre uno
@@ -875,7 +880,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			Ar << V << X.City << X.Stage << X.Left << X.Round << X.Score0 << X.Score1 << X.Score2 << X.Win0 << X.Win1 << X.Win2;
 			if (V >= 2) { Ar << X.Line0 << X.Line1 << X.Line2; }
 			TArray<FEyeNetBase> Kept;
-			if (V == 3)
+			if (V >= 3)
 			{
 				int32 Nb = 0;
 				Ar << Nb;
@@ -889,8 +894,9 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 					if (!Ar.IsError() && B.Side < 3 && B.State < 2 && L->Cities.IsValidIndex(B.City)) { B.State = 1; Kept.Add(B); }
 				}
 			}
+			if (V >= 4) { Ar << X.Fate0 << X.Fate1 << X.Fate2 << X.Peak0 << X.Peak1 << X.Peak2 << X.Held << X.WarNo << X.Wars0 << X.Wars1 << X.Wars2 << X.WarBorn; }
 			if (!Ar.IsError()) { S.Bases = Kept; }
-			if (V >= 2 && V <= 3 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
+			if (V >= 2 && V <= 4 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
 		}
 		if (F.City < 0) { BeginFront(S, EyeFrontline::NextFront(this, -1, 0)); }
 	}
@@ -931,6 +937,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: allerta finita, vincono i %s; tenuti %d %d %d, vittorie %d %d %d"), SideName(Best), Held[0], Held[1], Held[2], F.Win0, F.Win1, F.Win2);
 			SaveFront();
 		}
+		else if (F.WarWinner < 3) { NewWar(S); return; }   // (Claude di Manu) la guerra e' finita: da capo
 		else { BeginFront(S, EyeFrontline::NextFront(this, F.City, F.Round)); return; }
 	}
 
@@ -961,6 +968,9 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 	BasesTick(S, Who);   // (Claude di Manu) le case base: gli incrociatori a terra (Terra/EyeCruiserBase.cpp)
 	CoresRest(S, Who);   // (Claude di Manu) i nuclei delle capitali e delle citta' conquistate (Terra/EyeHoldings.cpp)
 	TrenchTick(S, Who);   // (Claude di Manu) il corridoio (Terra/EyeFrontTrench.cpp)
+	WarEndTick(S);   // (Claude di Manu) chi e' all'ultimo pianeta, chi e' sconfitto, chi ha vinto la guerra (Terra/EyeWarEnd.cpp)
+	if (F.WarWinner < 3) { return; }
+	ConvoyTick(S, Who);   // (Claude di Manu) le risorse viaggiano (Terra/EyeConvoy.cpp)
 	FrontTurn(S, Val);   // (Claude di Simo) la svolta e il finale (Terra/EyeFrontTurn.cpp)
 	// i rinforzi: chi ha meno giocatori ha piu' soldati, chi e' ultimo ne ha qualcuno in piu'
 	D.MenT -= 1.f;
@@ -972,10 +982,13 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		{
 			// (Claude di Manu, regola di Manu) piu' pianeti e citta' si hanno, piu' risorse, riserva e uomini arrivano (Terra/EyeHoldings.cpp)
 			const EyeConquest::FHoldings Hd = EyeConquest::Holdings(this, s, true);
-			S.Goods[s] = FMath::Min(999, S.Goods[s] + Goods[s] + Hd.Planets);
+			// (Claude di Manu) da sole arrivano solo le briciole: quello che danno i punti va nel magazzino e viaggia coi convogli
+			S.Goods[s] = FMath::Min(999, S.Goods[s] + 1 + Hd.Planets);
+			if (S.Store.IsValidIndex(s)) { S.Store[s] = FMath::Min(240, S.Store[s] + Goods[s]); }
 			S.Reserve[s] = FMath::Min(FMath::Max(S.Reserve[s], Hd.MaxReserve()), S.Reserve[s] + Hd.ReserveGrow());
 			int32 Want = 40 + 4 * FMath::Max(0, 20 - Players[s]) + 4 * FMath::Clamp(Hd.Planets - 1, 0, 10);
 			if (Top > Low) { Want = Val[s] == Top ? Want * 8 / 10 : (Val[s] == Low ? Want * 5 / 4 : Want); }
+			Want = FMath::RoundToInt(Want * EyeConvoy::Supply(this, s));   // (Claude di Manu) chi ha perso il convoglio resta a secco
 			if (!EyeFrontline::BaseUp(this, F.City, s) && CityGovernor(this, F.City) != s) { continue; }   // (Claude di Manu) senza casa base non arriva nessuno
 			uint16& Men = S.Garrison[F.City * Sides + s];
 			const int32 Add = FMath::Clamp(Want - (int32)Men, 0, 24);
@@ -1034,11 +1047,13 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	if (!S || !L || !W || !Me || !War) { return; }
 	const int32 Mine = Here(Me);   // (Claude di Manu) la citta' per cui combatte: il fronte, o quella dove c'e' un incrociatore
 	const FGraph* G = GraphOf(Ctx, Mine);
+	EyeWarEnd::Local(Ctx, Me, Dt);   // (Claude di Manu) la fine della guerra
 	if (!G) { return; }
 	const int32 F = Me->GetFaction();
 	if (F > 2) { return; }
 	FLocal& D = Data(Ctx);
 	const FCityInfo& CI = L->Cities[S->City];
+	if (D.bHome && D.Faction == F && Me->IsReady() && !Me->IsDead() && !Me->IsInMenu() && CityGovernor(Ctx, AEyeWar::Get(Ctx) ? AEyeWar::Get(Ctx)->CapitalCity(F) : -1) != F) { GoToWar(Me); }   // la capitale non e' piu' nostra: si va al fronte
 	// (Claude di Manu, deciso da Manu e Simo, note 191 e 272) SI NASCE NELLA CAPITALE della propria fazione: al fronte ci si va con INVIO
 	// (guerra veloce) o arrivandoci da soli. Le prove (-EyeConquista) partono dal campo come prima, tranne -EyeNascitaTest.
 	static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("EyeConquista")) && !FParse::Param(FCommandLine::Get(), TEXT("EyeNascitaTest"));
@@ -1181,6 +1196,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		}
 	}
 	TrenchLocal(Ctx, Me);
+	EyeConvoy::Local(Ctx, Me, Dt);
 	EyeSquad::Tick(Ctx, Me, Dt);
 	// i fasci di luce sui tre campi
 	for (int32 s = 0; s < 3; ++s)

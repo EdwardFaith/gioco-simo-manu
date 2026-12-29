@@ -444,6 +444,22 @@ struct FEyeNetFrontline
 	UPROPERTY() int16 LineP0 = 0;
 	UPROPERTY() int16 LineP1 = 0;
 	UPROPERTY() int16 LineP2 = 0;
+	/** (Claude di Manu) LA FINE DELLA GUERRA (Terra/EyeWarEnd.cpp): la sorte di ogni fazione (0 in guerra, 1 un solo pianeta, 2 sconfitta), quanti
+	 *  pianeti ha avuto al massimo, le guerre vinte; di chi era la citta' del fronte quando e' cominciato; la guerra che si combatte, chi l'ha vinta. */
+	UPROPERTY() uint8 Fate0 = 0;
+	UPROPERTY() uint8 Fate1 = 0;
+	UPROPERTY() uint8 Fate2 = 0;
+	UPROPERTY() uint8 Peak0 = 0;
+	UPROPERTY() uint8 Peak1 = 0;
+	UPROPERTY() uint8 Peak2 = 0;
+	UPROPERTY() uint8 Held = 3;
+	UPROPERTY() uint8 WarWinner = 255;
+	UPROPERTY() int32 WarNo = 1;
+	UPROPERTY() int32 Wars0 = 0;
+	UPROPERTY() int32 Wars1 = 0;
+	UPROPERTY() int32 Wars2 = 0;
+	UPROPERTY() float WarBorn = 0.f;
+	UPROPERTY() float WarTime = 0.f;
 	/** (Claude di Manu) quando scende da solo l'incrociatore di chi non ha scelto dove (orologio della guerra). */
 	UPROPERTY() float Land0 = 0.f;
 	UPROPERTY() float Land1 = 0.f;
@@ -551,6 +567,28 @@ struct FEyeNetAncient
 	UPROPERTY() float Back = 0.f;
 };
 
+/** (Claude di Manu) UN CONVOGLIO (Terra/EyeConvoy.cpp): le risorse di una fazione in viaggio dalla casa base alla trincea piu' avanzata. */
+USTRUCT()
+struct FEyeNetConvoy
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Id = 0;
+	/** Di chi e'; 0 in viaggio, 1 arrivato, 2 distrutto (By: da chi, 0..2 fazioni, 3 predoni). */
+	UPROPERTY() uint8 Side = 0;
+	UPROPERTY() uint8 State = 0;
+	UPROPERTY() uint8 By = 255;
+	/** La citta', la trincea (0..2) dove va, le risorse che porta, quanto ne resta e quanta strada ha fatto (0..100). */
+	UPROPERTY() int16 City = -1;
+	UPROPERTY() uint8 Line = 0;
+	UPROPERTY() int16 Cargo = 0;
+	UPROPERTY() uint8 Left = 100;
+	UPROPERTY() uint8 Way = 0;
+	UPROPERTY() FVector_NetQuantize At = FVector::ZeroVector;
+	UPROPERTY() float Born = 0.f;
+	UPROPERTY() float End = 0.f;
+};
+
 USTRUCT()
 struct FEyeNetConquest
 {
@@ -591,6 +629,10 @@ struct FEyeNetConquest
 	/** (Claude di Manu) gli incrociatori a terra, le case base; e gli angeli antichi abbattuti. */
 	UPROPERTY() TArray<FEyeNetBase> Bases;
 	UPROPERTY() TArray<FEyeNetAncient> Ancients;
+	/** (Claude di Manu) i convogli in viaggio; il magazzino di ogni fazione (3) e quando parte il prossimo (orologio della guerra, 0 = non puo' partire). */
+	UPROPERTY() TArray<FEyeNetConvoy> Convoys;
+	UPROPERTY() TArray<int32> Store;
+	UPROPERTY() TArray<float> NextConvoy;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;

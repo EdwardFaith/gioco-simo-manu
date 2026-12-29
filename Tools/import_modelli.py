@@ -58,7 +58,7 @@ def importa(cartella, mat):
         except Exception: pass
         sm.set_material(0, mat)
         # (Claude di Manu) i mobili delle caserme si rompono a cubetti: il gioco li legge dal modello (Terra/EyeCubes.cpp)
-        sm.set_editor_property("allow_cpu_access", sm.get_name().startswith(("SM_ARR_", "SM_MOB_", "SM_MER_")))
+        sm.set_editor_property("allow_cpu_access", sm.get_name().startswith(("SM_ARR_", "SM_MOB_", "SM_MER_", "SM_CNV_")))
         try: sm.set_editor_property("light_map_resolution", 4)
         except Exception: pass
         eal.save_asset(path, False)
@@ -66,7 +66,7 @@ def importa(cartella, mat):
 
 
 arg = [a for a in sys.argv[1:] if not a.startswith("-")]
-mat = materiale()
+mat = unreal.EditorAssetLibrary.load_asset(MAT) if os.environ.get("EYE_NOMAT") else materiale()   # EYE_NOMAT=1: importa e basta, M_Corpo resta com'e'
 cart = os.environ.get("EYE_FBX") or (arg[-1] if arg else None)   # la cartella: variabile EYE_FBX o ultimo argomento
 if cart:
     importa(cart, mat)

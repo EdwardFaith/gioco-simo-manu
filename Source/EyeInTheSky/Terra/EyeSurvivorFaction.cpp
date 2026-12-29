@@ -9,6 +9,7 @@
 // Ogni pezzo del modello si registra mentre si costruisce (AEyeSurvivor::Box con BuildTag): qui si ricolora secondo la
 // fazione, e si aggiungono i pezzi propri della fazione (tolti e rifatti se la fazione cambia nel menu).
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeCockpit.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeTerraBase.h"
@@ -370,8 +371,14 @@ void AEyeSurvivor::PaintFirstPerson()
 namespace
 {
 	int32 GFpKind = 0;   // la classe di chi si sta vestendo adesso (FpHand, ApplyFpHands)
+	bool GFpHero = false;   // (Claude di Manu) il protagonista della campagna: sinistra di ferro, destra di ceramica
 	UStaticMesh* FpMesh(const TCHAR* S, const TCHAR* Piece, bool bRight = false)
 	{
+		if (GFpHero && FCString::Strcmp(S, TEXT("N")) == 0)
+		{
+			const FString K = FString::Printf(TEXT("SM_FP%s_%s"), bRight ? TEXT("KPD") : TEXT("KP"), Piece);
+			if (UStaticMesh* KM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *K, *K))) { return KM; }
+		}
 		if (GFpKind > 0)
 		{
 			// (Claude di Simo) LE MANI DELLE NOVE CLASSI (Tools/mani_classi_blender.py)
@@ -419,7 +426,7 @@ float AEyeSurvivor::Presa(int32 i)
 USceneComponent* AEyeSurvivor::FpHand(USceneComponent* Parent, const TCHAR* S, const FVector& At, const FQuat& Q, float Scale, bool bMirror, const float Curl[4], float Thumb, float ArmPitch, float ArmYaw, float ArmLen, bool bWrap)
 {
 	// una mano in posa fissa (per le armi): stesse giunture della mano dei poteri
-	GFpKind = GetKind();
+	GFpKind = GetKind(); GFpHero = GFpKind == 0 && EyeStory::Hero(this);
 	auto Mk = [this, bMirror](USceneComponent* P, UStaticMesh* SM, const FVector& L, const FRotator& R, const FVector& Sc) -> USceneComponent*
 	{
 		USceneComponent* C = nullptr;
@@ -596,7 +603,7 @@ void AEyeSurvivor::ShowFpBare()
 void AEyeSurvivor::ApplyFpHands(int32 F)
 {
 	const TCHAR* S = F == EyeFaction::Faithful ? TEXT("O") : (F == EyeFaction::Fnord ? TEXT("V") : TEXT("N"));
-	GFpKind = GetKind();
+	GFpKind = GetKind(); GFpHero = GFpKind == 0 && EyeStory::Hero(this);
 	if (!FpMesh(S, TEXT("Palmo"))) { return; }   // niente modelli: restano le scatole
 	// --- la mano dei poteri: via le scatole (non il globo e le particelle), i pezzi veri sulle stesse giunture
 	if (PowerHand)

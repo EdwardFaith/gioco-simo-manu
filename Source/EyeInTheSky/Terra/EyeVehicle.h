@@ -179,6 +179,11 @@ public:
 	void SetFactionLook(int32 F) { MechFaction = (uint8)FMath::Clamp(F, 0, 2); LookWait = -1.f; BuildFactionLook(MechFaction); }
 	void MakeArmy(uint8 InTeam, bool bInHostile, const FVector& InGoal, const FLinearColor& Tint);
 	void SetArmyGoal(const FVector& InGoal) { ArmyGoal = InGoal; }
+	/** (Claude di Manu) nei convogli (Terra/EyeConvoy.cpp): la velocita' massima (0 = come vuole), dove mira, dove sta il gancio, chi l'ha colpito per ultimo. */
+	float ArmyPace = 0.f;
+	void AimArmy(float InYaw) { ArmyAimYaw = InYaw; }
+	float GetRear() const { return HalfLen; }
+	int32 GetHitSide() const { return HitSide; }
 	bool IsArmy() const { return bArmy; }
 	uint8 GetArmyTeam() const { return ArmyTeam; }
 	/** E' un nemico di quel soldato? (per i bersagli dei soldati e dei carri) */
@@ -434,6 +439,7 @@ private:
 	bool bArmyPainted = false;
 	void PaintArmy(const FLinearColor& Tint);
 	bool bArmyHostile = false;
+	int32 HitSide = -1;
 	float ArmyBack = 0.f;   // in retromarcia dopo aver toccato un muro
 	FVector ArmyGoal = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> ArmyTarget;

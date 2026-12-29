@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeConvoy.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyePad.h"
@@ -785,7 +786,7 @@ void AEyeVehicle::Drive(float Dt)
 		}
 	}
 	if (bScriptDrive && P) { Thr = ScriptThrottle; St = ScriptSteer; }
-	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); }
+	if (!P && bArmy) { ArmyDrive(Dt, Thr, St); if (ArmyPace > 0.f && Speed > ArmyPace) { Thr = Speed > ArmyPace * 1.15f ? -0.35f : 0.f; } }   // (Claude di Manu) nei convogli si va al passo
 
 	const bool bMech = Kind == EEyeVehicleKind::Mech;
 	if (bMech && MechFallen()) { Thr = St = 0.f; Speed = 0.f; bGrounded = true; }   // (Claude di Manu) cade: non cammina piu'
@@ -984,9 +985,9 @@ void AEyeVehicle::Drive(float Dt)
 	{
 		const float Impact = FMath::Abs(Speed);
 		// (Manu) un carro dell'esercito senza nemici davanti non sfonda i palazzi della sua citta': si ferma, arretra e gira
-		const bool bPeace = bArmy && !P && !ArmyTarget.IsValid();
+		const bool bPeace = bArmy && !P && !ArmyTarget.IsValid() && ArmyPace <= 0.f;   // (Claude di Manu) i mezzi dei convogli si aprono la strada
 		if (bPeace) { ArmyBack = 1.6f; }
-		if (bTank && Impact > 40.f && !bPeace)
+		if ((bTank || (ArmyPace > 0.f && !P)) && Impact > 40.f && !bPeace)
 		{
 			// il carro sfonda: i blocchi davanti al muso saltano, lui rallenta e passa
 			W->Carve(BumpAt + Fwd * (Speed > 0.f ? 40.f : -40.f), 120.f, false, 16);
@@ -1363,6 +1364,7 @@ float AEyeVehicle::TakeDamage(float Damage, const FDamageEvent& Event, AControll
 	// la vita del veicolo la tiene chi ospita
 	if (const AEyeSurvivor* By = Cast<AEyeSurvivor>(DamageCauser); By && EyeImpact::Now().Hit != EyeImpact::Mend) { Damage *= FEyeClassWork::Hit(const_cast<AEyeSurvivor*>(By), this, Damage); }
 	if (EyeNet::ForwardHit(this, Damage, Event, DamageCauser)) { return Damage; }
+	if (const AEyeSurvivor* A = Cast<AEyeSurvivor>(DamageCauser)) { HitSide = FMath::Clamp((int32)A->GetFaction(), 0, 2); } else if (const AEyeVehicle* A2 = Cast<AEyeVehicle>(DamageCauser)) { HitSide = A2->SideNow(); }
 	if (EyeImpact::Now().Hit == EyeImpact::Mend)
 	{
 		// (Claude di Simo) riparato: torna la vita e si spengono le zone ferite sulla sagoma
@@ -1518,6 +1520,7 @@ bool AEyeVehicle::ActorBlocks(const FVector& NextPos, FVector& At, AActor*& Who)
 		}
 		if (bHit && Ahead(O->Pos)) { At = (O->Pos + NextPos) * 0.5f + FVector(0, 0, 80.f); Who = It->bWrecked ? nullptr : const_cast<AEyeVehicle*>(O); return true; }
 	}
+	if (AEyeConvoyCart* Q = AEyeConvoyCart::Touching(this, T, HalfLen, HalfWid, this)) { if (Ahead(Q->GetActorLocation())) { At = Q->GetActorLocation() + FVector(0, 0, 80.f); return true; } }   // (Claude di Manu) i rimorchi dei convogli
 	if (const AEyeTerraBase* Base = AEyeTerraBase::Get(this))
 	{
 		for (const FEyeBaseObject& O : Base->GetObjects())
@@ -1533,7 +1536,7 @@ bool AEyeVehicle::PushOut(const UObject* Ctx, FVector& Feet, float Radius, const
 {
 	const UWorld* World = Ctx ? Ctx->GetWorld() : nullptr;
 	if (!World) { return false; }
-	bool bPushed = false;
+	bool bPushed = AEyeConvoyCart::PushOut(Ctx, Feet, Radius);   // (Claude di Manu) e i rimorchi dei convogli
 	for (TActorIterator<AEyeVehicle> It(World); It; ++It)
 	{
 		const AEyeVehicle* V = *It;

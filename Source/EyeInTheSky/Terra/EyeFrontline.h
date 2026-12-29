@@ -119,6 +119,8 @@ namespace EyeFrontline
 	bool Besieging(const UObject* Ctx, int32 Side, int32 City = -1);
 	FVector ForwardBase(const UObject* Ctx, int32 Side, int32 City = -1);
 	void TrenchLocal(UObject* Ctx, AEyeSurvivor* Me);
+	/** Il carro arrivato col convoglio resta alla trincea, se quello che c'era e' andato (falso: c'e' ancora). */
+	bool GiveTank(const UObject* Ctx, int32 City, int32 Side, int32 K, AEyeVehicle* V);
 	void TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
 	/** Guerra veloce: si scende al proprio campo del fronte di adesso. */
 	void GoToWar(AEyeSurvivor* P);

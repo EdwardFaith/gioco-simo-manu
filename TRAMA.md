@@ -111,3 +111,20 @@ Stessa mappa e stesse rovine, ma la guerra resta fra le tre fazioni. La tua ribe
 1. Chi ti parla alla radio? Idea: una voce gentile che ti aiuta dall'inizio, e alla fine scopri che è Edward.
 2. Ti sei svegliato per caso, o qualcuno ha voluto riaccenderti?
 3. Come ti chiami?
+
+# PARTE 3 - COM'E' NEL GIOCO (29 dicembre 2026)
+
+La campagna parte da NUOVA CAMPAGNA, si gioca da soli coi Seguaci, e si ricorda capitolo e passo. Codice: `Terra/EyeStory.*`, `Terra/EyeAwakening.cpp`.
+Chi aveva già una partita e preme CONTINUA non viene spostato.
+
+1. **Accensione** (fatto). Schermo nero: "C'È QUALCUNO?". Guardi dalle telecamere della sala server; sopra si combatte, il soffitto cede, torna la corrente.
+   Entri nel rottame e ti alzi, col solo piccone. Corridoio con le finestre sulla terra, tre registrazioni, il primo robot da hackerare (NOVE, che resta con te
+   e apre la porta), la piazza sepolta coi ragni, il sergente che ti scambia per uno dei suoi e ti dà il fucile, la madre del nido.
+   Poi l'ascensore che risale gli strati: 2031, le città dopo, la guerra col cielo, il marmo, il ferro. Fuori, la guerra eterna.
+2. **Soldato** (fatto). La trincea, la linea dei Fedeli, l'avamposto della campana da prendere.
+3. **Disertore** (fatto). L'Occhio ordina di restituirlo. Resti: liberi due robot invece di sparargli, accendi il primo NODO, lo difendi da tre ondate.
+4. **Il nido**, 5. **La flotta**, 6. **Gli archivi**, 7. **La porta**: sono nella tabella dei capitoli, da costruire. Finito il 3 si gioca liberi.
+
+- **Chi sei**: il corpo è un manutentore di sala fatto di ceramica rotta e cavi, con un braccio sinistro preso a un soldato dell'Occhio. Si vede solo in campagna.
+- **Morire**: la coscienza salta in un altro rottame, lì vicino.
+- **La voce alla radio**: gentile, ti aspettava. Chi è resta una domanda aperta.

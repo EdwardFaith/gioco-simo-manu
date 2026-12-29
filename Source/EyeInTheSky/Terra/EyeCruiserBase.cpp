@@ -472,7 +472,7 @@ void AEyeWar::PlanetTaken(FEyeNetConquest& S, int32 City, int32 Side, int32 Was)
 	{
 		const int32 Gov = CityGovernor(this, c);
 		if (c != City && Gov != Was && Gov != Neutral) { continue; }   // una terza fazione tiene quella che ha
-		if (L->Cities[c].StartOwner != Neutral && c != City) { continue; }   // le capitali non cadono da lontano
+		if (L->Cities[c].StartOwner != Neutral && c != City && HomeCity(Was) != City) { continue; }   // le capitali non cadono da lontano; caduta la capitale cadono le sue citta'
 		for (int32 p = L->Cities[c].FirstPoint; p < L->Cities[c].FirstPoint + L->Cities[c].NumPoints; ++p) { if (S.Owners[p] != Side) { SetPointOwner(S, p, Side); } }
 		if (c != City && S.Cores.IsValidIndex(c)) { S.Cores[c] = 101; CoreHPF.Remove(c); }
 		for (int32 s = 0; s < Sides; ++s) { if (s != Side) { S.Garrison[c * Sides + s] = 0; } }

@@ -4,6 +4,7 @@
 #include "Terra/EyeReward.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraFX.h"
@@ -227,11 +228,14 @@ namespace EyeTraining
 		}
 	}
 
-	bool Active() { return S.Step > Off && S.Step < Over; }
-	void Forget() { Remember(false); S = FState(); }
+	// la CAMPAGNA (Terra/EyeStory.h) passa di qui: il riquadro, la meta e il silenzio degli altri servono anche a lei
+	bool Active() { return (S.Step > Off && S.Step < Over) || EyeStory::Active(); }
+	void Forget() { Remember(false); S = FState(); EyeStory::Forget(); }
 
 	void Tick(AEyeSurvivor* P, float Dt)
 	{
+		EyeStory::Tick(P, Dt);
+		if (EyeStory::Active()) { return; }
 		if (!P || !P->GetWorld() || !P->IsReady()) { return; }
 		if (S.World.Get() != P->GetWorld()) { S = FState(); S.World = P->GetWorld(); }
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P);
@@ -337,6 +341,7 @@ namespace EyeTraining
 
 	bool GetGoal(FVector& Out)
 	{
+		if (EyeStory::Active()) { return EyeStory::GetGoal(Out); }
 		switch (S.Step)
 		{
 		case Walk:  Out = At(GateA + 1, 0.f, 2.f); return true;
@@ -352,6 +357,7 @@ namespace EyeTraining
 	{
 		Out.Reset();
 		OutBar = -1.f;
+		if (EyeStory::Active()) { return EyeStory::GetPanel(P, OutTitle, Out, OutBar); }
 		if (!Active() || !P) { return false; }
 		const int32 F = P->GetFaction();
 		OutTitle = FString::Printf(TEXT("ADDESTRAMENTO  %d / 7"), FMath::Clamp(S.Step - Load - (S.Step > Hurt ? 1 : 0), 1, 7));

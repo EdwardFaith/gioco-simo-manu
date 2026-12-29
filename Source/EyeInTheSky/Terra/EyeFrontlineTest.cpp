@@ -4,6 +4,7 @@
 #include "AudioThread.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeConvoy.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeSurvivor.h"
@@ -71,6 +72,10 @@ void EyeFrontline::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		else if (B == 5 && T > 1.f) { UE_LOG(LogTemp, Display, TEXT("EyeNascita %s: FINE"), Who); B = 6; if (!EyeNet::IsNet(Ctx)) { FGenericPlatformMisc::RequestExit(false); } }
 		return;
 	}
+	static const bool bConvoy = FParse::Param(FCommandLine::Get(), TEXT("EyeConvoglioTest"));
+	static const bool bWarEnd = FParse::Param(FCommandLine::Get(), TEXT("EyeFineGuerraTest"));
+	if (bWarEnd) { return; }   // (Claude di Manu) la fine della guerra: AEyeWar::WarEndTest
+	if (bConvoy) { EyeConvoy::Test(Ctx, Me, Dt); return; }   // (Claude di Manu) i convogli
 	static const bool bTrench = FParse::Param(FCommandLine::Get(), TEXT("EyeTrinceaTest"));
 	if (bTrench) { if (!bGuest) { TrenchTest(Ctx, Me, Dt); } return; }   // (Claude di Manu) il corridoio
 	// parti brevi: 1 campo, punto, morte; 2 allerta e fronte nuovo; 3 si guarda la guerra dei soldati

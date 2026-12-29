@@ -1,4 +1,5 @@
 #include "Net/EyeAvatar.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeCockpit.h"
 #include "Terra/EyeClassCast.h"
 #include "Terra/EyeBlocks.h"
@@ -200,10 +201,12 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 	bMesh = false;
 	bLook = bModels && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_PG_R_Testa1.SM_PG_R_Testa1")) != nullptr;
 	if (!HasKind(Faction, Kind)) { Kind = 0; }
+	bHero = !Kind && Faction == EyeFaction::Eye && EyeStory::Hero(Owner);   // (Claude di Manu) il protagonista della campagna
 	if (Kind)
 	{
 		BuildKind();
 	}
+	else if (bHero) { BuildHero(); }
 	else if (Faction == EyeFaction::Fnord && bModels)
 	{
 		BuildSpiderBody();
@@ -225,7 +228,7 @@ void FEyeAvatar::Build(AActor* InOwner, USceneComponent* Parent, int32 InFaction
 		BuildHuman();
 	}
 	BuildGuns();
-	if (Kind) {}   // le classi hanno il loro modello: niente pezzi sopra
+	if (Kind || bHero) {}   // le classi hanno il loro modello: niente pezzi sopra
 	else if (bLook) { BuildLook(); }
 	else if (Outfit >= 0 && Faction == EyeFaction::Eye) { BuildGear(); }
 	// (Manu) il ragno Fnord senza vestiti, visore e segno: si rivedono dopo; resta solo il jetpack dell'assalto leggero
@@ -463,7 +466,7 @@ void FEyeAvatar::BuildGuns()
 {
 	// coi modelli: l'arma vera nelle mani del soldato (dove la tengono le braccia), o che fluttua davanti al Fedele
 	// (Manu) il Fedele tiene il fucile nella mano di luce destra (MANO di Tools/fedeli_blender.py), non dentro gli anelli
-	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : (Kind ? FVector(22.f, 9.f, -21.f) : FVector(14.f, 9.f, -28.f))));
+	const FVector Hand = !bMesh ? FVector(34.f, 10.f, -22.f) : (bSpider ? FVector(36.f, 5.f, -16.f) : (Core ? FVector(40.f, 84.f, -48.f) : (Kind || bHero ? FVector(22.f, 9.f, -21.f) : FVector(14.f, 9.f, -28.f))));
 	if (bSpider || Core)
 	{
 		// (Claude di Simo) niente armi: la vedova sputa dalla gola, il serafino lancia la luce dalla mano destra alta
@@ -524,7 +527,7 @@ void FEyeAvatar::BuildGuns()
 
 void FEyeAvatar::Shot(int32 InGun)
 {
-	if (Kind && Faction == EyeFaction::Eye && ShownGun == 3) { Swing(); }   // (Claude di Manu) il maglio dei robot
+	if ((Kind || bHero) && Faction == EyeFaction::Eye && ShownGun == 3) { Swing(); }   // (Claude di Manu) il maglio dei robot
 	if (Dual) { bLeft = !bLeft; } else { bLeft = false; }
 	(bLeft ? KickL : Kick) = 1.f;
 	static const float Shove[5] = { 0.45f, 1.1f, 0.28f, 0.f, 1.35f };   // (Claude di Manu) il rinculo passa nel corpo

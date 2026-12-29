@@ -464,6 +464,8 @@ private:
 	void DrawFriendList(class AEyeSurvivor* P);
 	/** (Claude di Simo) il cartello delle ricompense (Terra/EyeReward). */
 	bool DrawPodium(class AEyeSurvivor* P);
+	bool DrawStory(class AEyeSurvivor* P);   // (Claude di Manu) la campagna: avvio, telecamere, sottotitoli (Terra/EyeStory.cpp)
+	bool DrawWarEnd(class AEyeSurvivor* P);   // (Claude di Manu) la classifica della guerra finita, e chi e' sconfitto (Terra/EyeWarEnd.cpp)
 	bool DrawReplay(class AEyeSurvivor* P);   // (Claude di Simo) il film della tua morte (Terra/EyeFrontlineHud.cpp)
 	float DrawReward(class AEyeSurvivor* P);   // fin dove arriva (0 = niente cartello): i messaggi stanno sotto
 	float Fade = 1.f;

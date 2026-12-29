@@ -3,6 +3,7 @@
 // EyeSurvivor.cpp, file a parte per non farne uno da tremila righe.
 #include "Terra/EyeBleeding.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeStory.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Character.h"
@@ -2613,7 +2614,7 @@ void AEyeSurvivor::UpdateUse(float Dt)
 {
 	UsePrompt.Reset();
 	UseKind = EEyeUse::None;
-	if (bDead || IsInMenu() || bBuildMode)
+	if (bDead || IsInMenu() || bBuildMode || EyeStory::OwnsUse())   // (Claude di Manu) la F della storia
 	{
 		return;
 	}
@@ -2818,7 +2819,7 @@ void AEyeSurvivor::Respawn()
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 }
 
-bool AEyeSurvivor::RestartAsFaction()
+bool AEyeSurvivor::RestartAsFaction(bool bKeep)
 {
 	// (Claude di Manu) CAMBIO DI FAZIONE: come nei giochi di guerra online, chi passa dall'altra parte riparte da recluta.
 	// Il mondo (la guerra, le citta', la nave-casa) resta com'e': e' di tutti.
@@ -2831,9 +2832,9 @@ bool AEyeSurvivor::RestartAsFaction()
 	if (AEyeTerraBase* HB = AEyeTerraBase::Mine(this); HB && HB->GetPilot() == this) { HB->DebugStandUp(this); }
 	if (AEyeTerraSpace::SpaceAlpha(this) > 0.01f) { AEyeTerraSpace::ForgetFreeOrbit(this); }
 	// da zero: punti e missioni della fazione, armi di base in tutti i posti
-	EyeMissions::Restart();
+	if (!bKeep) { EyeMissions::Restart(); }
 	for (int32 s = 0; s < NumGuns; ++s) { EquipArsenal(-1, s); }
-	if (GConfig)
+	if (GConfig && !bKeep)
 	{
 		for (const TCHAR* K : { TEXT("FactionPoints"), TEXT("Loadout") }) { GConfig->RemoveKey(TEXT("EyeInTheSky"), K, GGameUserSettingsIni); }
 		GConfig->Flush(false, GGameUserSettingsIni);
@@ -2855,7 +2856,7 @@ bool AEyeSurvivor::RestartAsFaction()
 	RestoreLimbs();
 	if (const UEyeSessions* Ses = UEyeSessions::Get(this)) { Faction = (uint8)Ses->GetFaction(); }
 	RefreshViewModel();
-	ShowMessage(FString::Printf(TEXT("ORA SEI DEI %s. SI RIPARTE DA RECLUTA NELLA TUA NUOVA CAPITALE."), EyeFaction::Name(Faction)), 6.f, true);
+	ShowMessage(bKeep ? FString::Printf(TEXT("ORA COMBATTI PER I %s. IL TUO GRADO RESTA."), EyeFaction::Name(Faction)) : FString::Printf(TEXT("ORA SEI DEI %s. SI RIPARTE DA RECLUTA NELLA TUA NUOVA CAPITALE."), EyeFaction::Name(Faction)), 6.f, true);
 	UE_LOG(LogTemp, Display, TEXT("EyeFactionChange: ora fazione %d, rinato a %s"), (int32)Faction, *GetActorLocation().ToCompactString());
 	return true;
 }

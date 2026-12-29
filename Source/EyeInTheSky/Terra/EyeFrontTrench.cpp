@@ -4,7 +4,7 @@
 // Regola di Manu: il nucleo si puo' rompere sempre (a piedi si passa dallo scudo, giocatori e soldati; mezzi, incrociatori, colossi e mostri no), ma il corridoio serve ad ARRIVARCI con le risorse.
 // Ogni fazione ha il suo, tre linee dal campo alla cupola, da prendere in ordine. A ogni linea presa:
 //  - i giocatori ci rinascono e i rinforzi partono da li' (AEyeHorde::Commander, EyeFrontline::ForwardBase);
-//  - arriva un carro armato, parcheggiato dietro i sacchi, fuori dallo scudo.
+//  - arriva un carro armato, parcheggiato dietro i sacchi, fuori dallo scudo (se si perde, il prossimo lo porta un convoglio: EyeConvoy).
 // Quando il nucleo cade tutto quello che si e' portato avanti entra in citta'. Chi tiene la citta' puo' riprendersi l'ultima linea.
 // Decide chi ospita; quante linee ha ogni fazione sta in FEyeNetFrontline (Line, LineP).
 #include "Terra/EyeFrontline.h"
@@ -38,7 +38,6 @@ namespace
 		TMap<int32, float> P;               // quanto manca alla linea (chiave: citta' * 3 + fazione)
 		TMap<int32, int32> Guards;          // le linee dove la guarnigione c'e' gia' stata (bit k)
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Tanks;
-		TMap<int32, float> TankAt;
 		int32 Seen[3] = { -1, -1, -1 };     // per i messaggi di questo computer
 		int32 SeenCity = -1;
 	};
@@ -78,6 +77,18 @@ FVector EyeFrontline::ForwardBase(const UObject* Ctx, int32 Side, int32 City)
 	return N > 0 ? G->Line[Side][N - 1] : G->Camp[Side];
 }
 
+bool EyeFrontline::GiveTank(const UObject* Ctx, int32 City, int32 Side, int32 K, AEyeVehicle* V)
+{
+	if (!V || V->IsWrecked()) { return false; }
+	FTrench& D = Trench(Ctx);
+	TWeakObjectPtr<AEyeVehicle>& Slot = D.Tanks.FindOrAdd((City * 3 + Side) * 3 + K);
+	const FGraph* G = GraphOf(Ctx, City);
+	if (Slot.IsValid() && !Slot->IsWrecked() && G && FVector::Dist2D(Slot->GetActorLocation(), G->Line[Side][K]) < 7500.f) { return false; }
+	if (Slot.IsValid() && Slot->IsWrecked()) { Slot->Destroy(); }
+	Slot = V;
+	return true;
+}
+
 /** Una volta al secondo, chi ospita. */
 void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 {
@@ -93,7 +104,7 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 	{
 		D.Round = F.Round;
 		D.PushT = PushEvery;
-		for (int32 s = 0; s < 3; ++s) { D.P.Remove(F.City * 3 + s); D.Guards.Remove(F.City * 3 + s); for (int32 k = 0; k < NumLines; ++k) { D.Tanks.Remove((F.City * 3 + s) * 3 + k); D.TankAt.Remove((F.City * 3 + s) * 3 + k); } }
+		for (int32 s = 0; s < 3; ++s) { D.P.Remove(F.City * 3 + s); D.Guards.Remove(F.City * 3 + s); for (int32 k = 0; k < NumLines; ++k) { D.Tanks.Remove((F.City * 3 + s) * 3 + k); } }
 	}
 	// (Claude di Manu) tutti i corridoi: i tre del fronte, e uno per ogni incrociatore atterrato su un altro pianeta (dove c'e' qualcuno a combattere)
 	struct FWay { int32 City, Side; uint8* Num; int16* Net; };
@@ -187,17 +198,15 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 			const int32 Key = WayKey * 3 + k;
 			AEyeVehicle* Old = D.Tanks.FindRef(Key).Get();
 			const FVector Spot = G->Line[s][k] + Out * 1100.f + FVector(-Out.Y, Out.X, 0.f) * (k % 2 ? -1300.f : 1300.f);
-			if (Old && !Old->IsWrecked() && FVector::Dist2D(Old->GetActorLocation(), Spot) < 6000.f) { D.TankAt.Remove(Key); continue; }
-			const float At = D.TankAt.FindOrAdd(Key, D.Tanks.Contains(Key) ? S.Clock + 120.f : S.Clock);
-			if (S.Clock < At || !W->IsAreaReady(Spot, 1)) { continue; }
+			if (Old && !Old->IsWrecked() && FVector::Dist2D(Old->GetActorLocation(), Spot) < 6000.f) { continue; }
+			if (D.Tanks.Contains(Key)) { continue; }   // perso: il prossimo arriva col convoglio (Terra/EyeConvoy.cpp)
+			if (!W->IsAreaReady(Spot, 1)) { continue; }
 			bool bNear = false;
 			for (const AEyeSurvivor* A : Who) { bNear |= A && FVector::Dist2D(A->GetActorLocation(), Spot) < 25000.f; }
 			if (!bNear) { continue; }
 			AEyeVehicle* V = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Tank, FVector(Spot.X, Spot.Y, W->GroundZ(Spot)), (-Out).Rotation().Yaw);
-			D.TankAt.Remove(Key);
 			if (!V) { continue; }
 			V->SetFactionLook(s);
-			if (Old && Old->IsWrecked()) { Old->Destroy(); }
 			D.Tanks.Add(Key, V);
 			UE_LOG(LogTemp, Display, TEXT("EyeTrincea: un carro alla linea %d dei %s"), k + 1, SideName(s));
 		}

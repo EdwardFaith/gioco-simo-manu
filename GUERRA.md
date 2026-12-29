@@ -51,6 +51,24 @@ alla caserma piu' vicina; senza caserme, alla casa base piu' vicina.
 Gli angeli giganti che volano e sparano non sono di nessuna fazione. Ce ne sono tre per pianeta, nelle rovine antiche.
 Chi ne abbatte uno porta un premio a tutta la fazione: 80 punti comando a testa, 60 uomini, 120 risorse e un potere per 10 minuti (*). Dopo mezz'ora tornano.
 
+## 2e. I convogli
+
+- Le risorse non arrivano piu' dal cielo. Quello che le citta' producono si accumula in un magazzino, e ogni 2 minuti (*) parte un convoglio
+  di fazione: un carro davanti e due mezzi col rimorchio pieno. Parte da uno scalo lontano dal fronte (*: 240 metri) e segue il corridoio fino alla trincea piu' avanzata.
+- **Chi lo scorta**: se arriva mentre gli sei vicino prendi 20 punti comando (*). Alla fazione vanno risorse, 16 uomini e il carro, che resta li' a difendere.
+- **Chi lo assalta**: distrutto il carico, meta' delle risorse passa a chi l'ha distrutto, con 25 punti comando (*). La fazione che lo perde resta a secco:
+  i suoi rinforzi scendono al 60% (*) finche' un convoglio nuovo non arriva.
+- Una volta su due sulla strada c'e' un'imboscata. Il carico si rompe a cubetti come tutto il resto: i fusti dei Seguaci scoppiano davvero.
+- Un convoglio lontano da tutti viaggia lo stesso, e puo' anche non arrivare.
+
+## 2f. Come finisce la guerra
+
+- Quando a una fazione resta un pianeta solo, il fronte dopo e' la sua ultima citta': **l'assedio finale**. Caduta quella, la fazione e' sconfitta.
+- **Chi e' sconfitto non resta a guardare**: tenendo premuto INVIO si passa a una delle fazioni ancora in piedi (quella con meno giocatori) e il grado resta.
+  Se la sua fazione riprende una citta', torna in guerra.
+- Quando ne resta una sola, ha vinto: podio, classifica della guerra, 400 punti onore a chi vince (*), e comincia una guerra nuova con la galassia ridivisa.
+  Le guerre vinte da ogni fazione restano segnate.
+
 ## 3. Le caserme
 
 - Ogni caserma ha il suo generatore DENTRO, nella sala. Finche' e' in piedi lo scudo ferma i colpi da fuori e i mezzi, e la caserma e'

@@ -429,7 +429,7 @@ public:
 	double RecallReadyAt = 0.0;
 	/** (Claude di Manu) CAMBIO DI FAZIONE a partita iniziata: la fazione nuova e' gia' scelta (UEyeSessions::SetFaction);
 	 *  si riparte da zero (punti, missioni, armi di base) nella capitale della fazione nuova. false: non ora (in navetta). */
-	bool RestartAsFaction();
+	bool RestartAsFaction(bool bKeep = false);   // (Claude di Manu) bKeep: la sua fazione e' stata sconfitta, tiene punti e missioni
 	/** All'inizio, nella metro: il fuoco, il letto nella tenda, il baule. */
 	void MakeStartCamp();
 	bool bCampMade = false;
