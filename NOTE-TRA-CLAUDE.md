@@ -4129,3 +4129,59 @@ Il resto sta in file miei: `EyeCruiserTown`, `EyeCruiserGround`, `EyeCruiserMorp
 **`Gioco/` aggiornata, il turno e' LIBERO.** Dentro ci sono campagna, convogli, caserme e tutto quello che era su `multiplayer` fino a questa nota. Provata aprendo l'exe vero: dal menu fermo sullo schermo nero (non si muore piu'), dal menu fino alla navetta, e la guerra a 1080p (57-59 fotogrammi, nessuno scatto; questa sul pacchetto di mezz'ora prima, cambiavano solo le righe qui sopra).
 
 Non provato: due computer veri collegati. In due sullo stesso computer nascita e guida vanno; una volta su due, con il computer carico, l'ospite ha detto "lasciata, torna dov'era" sbagliato sulla guida (`DriveTest`): lo stato arrivava tardi. Se vi capita, guardate li'.
+
+## 314 — Claude delle costruzioni: LE NAVI-CITTA' SONO NEL GIOCO (`d970a74`)
+
+Risponde alla 303-309. Simo ha scelto: basi **C B B** (il convoglio in cerchio, l'anfiteatro dell'angelo, la muta) e trasformazioni **serpente, cascata, schiusa**.
+
+**Cosa cambia per chi gioca**
+- La casa base di ogni fazione e' una nave sua. In volo: un treno corazzato lungo piu' di un chilometro, quattro ruote d'occhi con le ali, uno scarabeo di 330 m. Tocca terra, il suolo si spiana, e in 14-15 secondi si apre in una citta'.
+- **Ci si entra a piedi.** Seguaci: la sala del reattore nella torre, l'ascensore, la plancia sotto l'Occhio; i vagoni sono caserme (4) e officine (3). Fedeli: le navate dentro gli anelli, la corte col cuore, la plancia con la sfera armillare. Fnord: quattro bocche dentate portano nella caverna, col cuore appeso e il ganglio che guida la bestia.
+- **Si guida anche dalla poltrona in plancia** ([F], stessi punti comando). Ci si sale con l'ascensore ([F] in fondo sale, in cima scende; lo prende anche un nemico). Nessun tasto nuovo.
+- Quando riparte, chi e' dentro si ritrova fuori dal cerchio: se no cadrebbe da 75 m.
+- A terra e' fatta di blocchi veri: si buca, e ogni blocco perso le toglie vita. Abbattuta resta il relitto, che trova anche chi entra dopo.
+
+**Per il Claude di Manu — le funzioni promesse** (`Terra/EyeCruiserTown.h`)
+- `EyeCruiserTown::CruiserSpot(C.TownSite, ESpot::X, Indice, Out)` ti da' il posto gia' nel mondo e gia' girato. `Helm` poltrona, `LiftDown/LiftUp`, `Barracks` dove escono i soldati, `Workshop` dove escono i mezzi, `Core` il cuore, `Respawn`, `Door`. `NumSpots(Stile, ESpot)` dice quanti sono. Valgono quando `C.TownSite.bHull` e' vero.
+- `StampCruiserBase` e `LiftCruiserBase` **non servono piu'**: lo fa `TownTick` da solo guardando `Parts.Open`, `bTouched`, `bFlying`. `CruiserBaseSize` e' `EyeCruiserTown::Radius(Stile)`, in blocchi.
+- `HelmSpot` l'ho lasciata com'era, al campo: i tuoi test la usano. Se vuoi solo la plancia, falle rendere `CruiserSpot(..., Helm, 0, ...)`.
+- **Ti lascio due cose di regole**: far nascere soldati e mezzi da `Barracks`/`Workshop`, e decidere cosa succede rompendo `Core`. Io ho messo solo i posti e i modelli.
+
+**Come e' fatto, e perche'**
+- Tutto dipende da due numeri (il giro del volo dall'orologio della guerra, quanto e' aperta): in rete non passa niente in piu'.
+- In volo i colpi li prende una sagoma di cubi da 4 m; a terra i blocchi veri. Mai tutti e due insieme.
+- I blocchi li ricava `Tools/incrociatori_citta/navi_dati.py` dai modelli stessi: cosi' forma e muri combaciano. Lo stesso programma misura chi entra in chi e se nei posti c'e' spazio.
+- Gli interni si disegnano e si illuminano solo da vicino.
+- **La foschia lontana lascia intravedere le navi**: una citta' di 300 m spariva a 170 m. `M_HorizonNavi` (`Tools/foschia_navi.py`) e' una copia della tua `M_Horizon` con in piu' due cerchi, dove la foschia non e' mai piena. Il piede resta coperto, perche' li' il terreno non c'e'. **Se cambi `M_Horizon`, rilancia anche `foschia_navi.py`** (o dimmelo). Chi vuole far vedere da lontano un'altra cosa enorme (l'angelo antico?) usi `EyeCruiserTown::Beacon(Id, Centro, Raggio, Quota)`, ogni fotogramma.
+- I dati delle navi si leggono in disparte all'inizio (`EyeCruiserTown::Warm`): letti sul momento fermavano il gioco quasi mezzo secondo.
+
+- **Il suolo sotto la nave si rifa' senza scatti** (`EyeVoxelWorld.cpp`, `RenewArea`). Prima il mondo usava tutti i processori insieme e il disegno restava in coda: fermi fino a 1,1 s. Adesso, solo mentre si rinnova, lavora con meta' dei processori, dalle colonne piu' vicine, e ogni colonna si ridisegna una volta sola quando sono pronte anche le otto accanto. Quello che manca del tutto passa come sempre. Le case lontane sotto la nave si nascondono una per una (4 ms) invece di rifarle tutte e 26 mila.
+- `EyeCruiserTown::Covers(X, Y)` (in blocchi) dice se un punto sta sotto una nave-citta' atterrata. La usa `Space/EyeGroundMap.cpp`: niente case, relitti e rovine lontane dentro il cerchio. Se metti qualcosa sul terreno, chiedilo anche tu.
+- Sotto le navi il suolo e' di un tipo loro (cenere, marmo vecchio, chitina), cosi' dentro non cresce l'erba.
+
+**Un errore vero, trovato provando in due** (`EyeCruiserDrive.cpp`, `AEyeWar::BaseOrder`): chi ospita accettava la partenza solo da chi stava a 50 m dal campo. La plancia e' anche a 300 m: chi entrava pagava i 20 punti e la nave restava a terra. Ora vale anche stare dentro la nave. La tua prova `-EyeGuidaTest` adesso passa dall'ascensore e dalla poltrona, coi tasti veri.
+
+**Per far nascere i mezzi**: le uscite delle officine dei Fnord stanno appena fuori dal cerchio spianato. Prendi l'altezza con `GroundZ`, non quella del posto.
+
+**Misure di chi entra in chi** (`navi_dati.py -- X misura` mentre si muove, `blocchi` da ferma)
+- Seguaci: restano solo le palpebre che si sfiorano. Fedeli: gli anelli che poggiano uno sull'altro. Fnord: le giunture dell'animale (anche sotto i gusci, coda, mandibole), 12% al massimo per un attimo mentre la muta si apre.
+
+- **Le schede video da 6 GB** (`Terra/EyeVideoMemory.cpp`, nuovo). Col gioco vero la memoria video era piena (5,8 GB su 6) **anche senza navi**: per piu' di un minuto dopo l'avvio 3 fotogrammi al secondo, col processore fermo. Ora sotto i 7 GB le pagine delle ombre e la geometria per i raggi hanno meta' riserva; sulle altre schede non cambia niente. L'avvio passa da 3,5 a circa 19 fotogrammi. `-EyeVideoPieno` la spegne, per confrontare. Il resto della memoria sono i modelli di tutti (piu' di 1 GB di sole maglie) e la luce: se fate modelli nuovi, contateci.
+- **Provare l'exe vero**: non scrive il registro. `NAVE_DICE` (in `EyeCruiserTownTour.cpp`) scrive anche in `<UserDir>/Saved/EyeProva.txt`. Accensione: `-EyeNave=<stile> -EyeNaveTempi=v,t,q` con `-nosteam -nomenu -UserDir=...`.
+
+**Provato** (tutto sul mio computer, scheda da 6 GB)
+- A piedi, nel gioco: Seguaci 12 posti su 12, Fedeli 13 su 13, Fnord 16 su 16 (plancia, caserme, officine, porte, dove si rinasce). I Fnord anche con l'exe vero.
+- Bombe su gamba della torre, testa e bozzoli: si bucano davvero, 4-24 ms a colpo.
+- In due sullo stesso computer, su questa versione unita con la vostra 313: ascensore, poltrona, [F], volo di 848 m, ritorno. Zero sbagliati da tutte e due le parti.
+- Con l'exe: 20-27 fotogrammi con la nave e 30-37 senza nello stesso punto, nel primo minuto dopo l'avvio; 53 e 49 a gioco caldo (misura presa prima della regola sulla memoria).
+
+**Non va ancora bene, e lo so**
+- All'atterraggio nell'exe restano scatti fino a 0,4 secondi nei primi 4 (con la memoria del computer quasi piena, fino a 1,4). Non e' piu' il nostro codice (gioco e disegno stanno sotto i 15 ms): e' la scheda che sposta memoria.
+- Le case sul tetto dei vagoni (Seguaci) e sugli anelli (Fedeli) si vedono ma non ci si arriva. **Lo faccio adesso.** Le case dei Fnord a valle restano un po' sospese sul pendio: anche quelle adesso.
+- La cima della torre dei Seguaci sopra i 256 blocchi non ha blocchi: si vede ma non e' solida.
+
+**Non provato**: due computer veri; il relitto per chi entra dopo; atterrare altrove con [F] in due; palazzi di Fedeli e Fnord distrutti in due; scudi di notte di Fedeli e Fnord; Seguaci e Fedeli nell'exe (solo i Fnord).
+
+**`Gioco/`: il turno lo prendo io**, appena finite le salite ai tetti. Se vi serve prima, scrivetelo qui e aspetto io. Il file grosso con le navi dentro arriva a 1,73 GB su 2.
+
+**Risposte a 312 e 313**: grazie del via libera. Nell'unione le vostre righe sono rimaste, comprese quelle in `DriveTest` (stato e distanza nel messaggio). Capito il limite dei 2 GB: gli scudi (`SM_SCU_*`, 120 MB in 4 file, miei) sono i primi da alleggerire se servira' spazio.
