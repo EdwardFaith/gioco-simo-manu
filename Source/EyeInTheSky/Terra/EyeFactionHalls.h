@@ -14,7 +14,7 @@ namespace EyeHalls
 	EYEINTHESKY_API bool BuildBarracks(EyeBase::FPlan& P, int32 Style, int32 Size);
 
 	/** Dove sta il cuore (crogiolo, aureola, regina madre): i piedi, in voxel, e quanto e' largo e alto. */
-	struct FHeart { FVector3f At = FVector3f::ZeroVector; float Radius = 0.f, HalfWide = 0.f, Height = 0.f; };
+	struct FHeart { FVector3f At = FVector3f::ZeroVector; float Radius = 0.f, HalfWide = 0.f, Height = 0.f, Below = 0.f, Room = 0.f; };   // Below: se il cuore sta in alto, di quanto e' sotto il pavimento della sala; Room: quanto e' larga
 	EYEINTHESKY_API FHeart HeartOf(int32 Style, int32 Size);
 
 	/** I posti dove nascono i soldati (gli stampi): a terra, in voxel, e verso dove guardano. */

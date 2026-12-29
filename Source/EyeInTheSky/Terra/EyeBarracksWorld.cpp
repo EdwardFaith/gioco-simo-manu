@@ -153,9 +153,12 @@ int32 AEyeVoxelWorld::BuildBase(int32 Point, int32 Style, int32 Num, FVector* Ou
 	TGuardValue<bool> Edit(bBaseEdit, true);
 	int32 Left = 0, Done = 0;
 	const bool bNoHeart = EyeHalls::IsNew(Style, S.Size) && EyeConquest::HeartHP(this, Point) == 0 && EyeConquest::BarracksHP(this, Point) > 0;   // il cuore si rifa' a parte
+	// (solo i blocchi del cuore: scale, parapetti e labbra hanno anche loro blocchi nascosti, e quelli si rifanno)
+	TSet<int32> Heart;
+	if (bNoHeart) { TArray<FIntVector> In; EyeHalls::HeartCells(Style, S.Size, In); for (const FIntVector& V : In) { if (P.In(V.X, V.Y, V.Z)) { Heart.Add(P.Id(V.X, V.Y, V.Z)); } } }
 	for (int32 I : P.Solid)
 	{
-		if (bNoHeart && P.Cells[I] == EyeTerra::HiddenHull) { continue; }
+		if (Heart.Contains(I)) { continue; }
 		const FIntVector V = S.ToWorld(P.Cell(I));
 		const uint8 T = GetVoxel(V);
 		if (T == 255) { return -1; }

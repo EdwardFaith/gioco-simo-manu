@@ -1663,8 +1663,9 @@ void SEyeMenu::AddControls()
 
 	// (Claude di Manu) LA GUERRA: tutto quello che serve per capire una battaglia
 	static const FKeyRow War[] = {
-		{ TEXT("COME SI VINCE UNA CITTA'"), TEXT("1) rompi il GENERATORE di una caserma: cade il suo scudo  2) entra nel rettangolo di luce e restaci finche' si riempie  3) presi i quartieri, il palazzo") },
-		{ TEXT("SCUDO  /  GENERATORE"), TEXT("la bolla blu ferma i colpi alla caserma; il GENERATORE accanto (con la sua barra di vita) si rompe a colpi, granate e poteri") },
+		{ TEXT("COME SI VINCE UNA CITTA'"), TEXT("1) sabota il GENERATORE di una caserma: cade il suo scudo  2) entra nel rettangolo di luce e restaci finche' si riempie  3) presi i quartieri, il palazzo") },
+		{ TEXT("TIENI F  (X SUL CONTROLLER)"), TEXT("IL SABOTAGGIO: davanti al generatore di uno scudo nemico pianti una CARICA. Scoppia dopo 20 secondi: difendila, i nemici corrono a toglierla. Sul tuo generatore, lo stesso tasto la toglie") },
+		{ TEXT("SCUDI  /  GENERATORI"), TEXT("saette (Seguaci), aureole alate (Fedeli) o sciame (Fnord): fermano colpi e mezzi, a piedi si passa. Il generatore delle citta' sta sul bordo, quello delle caserme e' il cuore, dentro. Spararci serve poco: e' corazzato") },
 		{ TEXT("F7"), TEXT("OPERAI: scegli cosa riparare o ricostruire (INVIO = il primo lavoro). Difendili: riaccendono anche i generatori") },
 		{ TEXT("ANTIAEREA"), TEXT("le torrette accanto alle caserme sparano alle navi delle altre fazioni: scendi a terra o abbattile") },
 		{ TEXT("CARRI ARMATI"), TEXT("li fermi con razzi, granate, poteri, e dall'alto con i cannoni della tua nave") },

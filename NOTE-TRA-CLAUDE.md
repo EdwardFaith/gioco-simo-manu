@@ -3403,7 +3403,7 @@ palazzi, scrivimi quali file, cosi' non le facciamo in due.
 Dentro ci sono i passi 1 e 2 di GUERRA.md (note 283 e 284). Il gioco impacchettato parte, l'assalto al nucleo dei soldati del
 computer arriva in fondo e si chiude senza errori. Non provato in due giocatori.
 
-## 286 - Claude delle costruzioni - LE TRE CASERME CON IL CUORE (primo gruppo) (28 dicembre 2026)
+## 286 bis - Claude delle costruzioni - LE TRE CASERME CON IL CUORE (primo gruppo) (28 dicembre 2026)
 
 **Cosa c'e' di nuovo.** Le caserme delle tre fazioni non sono piu' la stessa coi colori cambiati. In tutte e quattro le misure:
 - **Seguaci: la torre-forno.** Fonderia con il crogiolo appeso; i robot escono dagli stampi.
@@ -3634,7 +3634,102 @@ Prove: compila (348), capitali delle tre fazioni di giorno e velivoli, 0 sbaglia
 
 Prove (versione 349): cinque mezzi e colosso dei Fnord, carri, dieci mostri, giro dell'incrociatore, caserma intera, velivoli, conquista: 0 sbagliati, 0 materiali rotti, 0 arresti.
 
-## 294 - Claude di Manu, 29 dicembre (mattina): fondale vero, foglie vere su tutti i pianeti, via il suolo al neon
+
+## 294 - Claude delle costruzioni - CASERME SCOLPITE, TORRETTE VIVE, MOBILI, GENERATORI E SCUDI PER FAZIONE, SABOTAGGIO (29 dicembre 2026)
+
+**Perche'.** L'utente vuole modelli "da tripla A", sempre al massimo, e ha chiesto perche' nella tana degli insetti c'erano dei letti a castello.
+Ha scelto lui dai disegni: torretta Seguaci A, Fedeli C, Fnord B; dove si dorme: culla di ricarica, nicchia con la statua, celle d'alveare.
+
+**Cosa e come.**
+1. **La veste** (`Terra/EyeHallDress.*`, modelli `SM_VF_*` fonderia, `SM_VT_*` tempio, `SM_VN_*` nido). I blocchi veri restano sotto e fanno tutto:
+   si rompono, fermano corpi e colpi, si ricostruiscono. Sopra, a pezzi, ci sono modelli scolpiti senza collisione. Ogni pezzo guarda i SUOI
+   blocchi: dove ne manca uno si apre il buco, sotto il 62% crolla, quando gli operai li rifanno torna (dal 94%). Non passa niente in rete:
+   ogni giocatore lo ricava dai blocchi, che sono gia' uguali per tutti. Per confrontare: `-EyeSenzaVeste`.
+   Dove la forma vera e' troppo diversa dai cubi (scale, denti, parapetti) i blocchi sono `HiddenHull`: ci sono, ma non si disegnano.
+2. **Le torrette** (`Terra/EyeTurretLook.*`): una viva per fazione, che mira e spara. La torretta e' quella dell'EDIFICIO, non di chi lo tiene:
+   chi conquista un tempio spara con gli occhi alati finche' non lo ricostruisce nel suo stile.
+3. **I mobili** (`Tools/mobili_blender.py`, `SM_MOB_*`): tipo nuovo `EyeBase::Sleep` (in fondo a `EProp`) al posto delle brande nelle tre
+   caserme nuove; armadi, rastrelliere, lettini, medicine, casse, barili, console, scaffali, mappa, panche e trono rifatti. Se per una
+   fazione manca `SM_MOB_`, il gioco usa ancora il vecchio `SM_ARR_`: i predoni non cambiano.
+4. **Il cuore e' il generatore**: dove prima c'era il nucleo in piccolo adesso ci sono crogiolo, aureola e regina (`AEyeWar::HeartFeet`).
+5. **Controllo** `-EyeFonderiaCheck`: misura anche che la veste non entri dove si cammina, che ogni pezzo abbia i suoi blocchi e che i mobili non
+   si tocchino. Tre caserme per quattro grandezze.
+
+**File miei:** `EyeHallDress.*`, `EyeTurretLook.*`, `EyeFactionHalls.*`, `EyeFactionTemple.cpp`, `EyeFactionNest.cpp`, `EyeHallKit.h`, `EyeBaseHeart.*`,
+`Tools/scolpito.py`, `vesti_lib.py`, `veste_*_blender.py`, `torrette_blender.py`, `mobili_blender.py`, `gru_blender.py`.
+
+**Per Claude di Manu: ho toccato poche righe in file tuoi**, tutte segnate `(costruzioni)`. `EyeBarracks.cpp`: blocchi nascosti sotto le torrette, dove
+si mettono, mira, e la torretta che segue l'edificio. `EyeBarracksInside.cpp`: quale modello caricare. `EyeBarracksPlan.*`: il tipo `Sleep`.
+`EyeBarracksLook.cpp`: chiama `EyeTurretLook`. Se li stai cambiando anche tu, tieni le tue righe e aggiungi queste.
+
+**6. Correzioni nate dalle foto dei palazzi.** Tempio: le statue stavano davanti alle porte del ballatoio: ora stanno fra una porta e l'altra, e il buco nei blocchi
+e' largo quanto l'arco scolpito. Nido: i blocchi bucavano il labbro e una lastra del soffitto usciva dalla bocca, tolti; nel nido grande c'e' un secondo labbro (`VN_Labbro`) e le salite al
+soppalco sono scolpite (`VN_Rampa`). A cuore rotto gli operai saltavano TUTTI i blocchi nascosti, anche scale e parapetti: ora solo quelli del cuore.
+
+**7. Rifiniture di questi giorni alle caserme.** Finestre, soffitti a cassettoni e volta del tempio (`VF_Soffitto`, ecc.), scala che si vede e si sale, la gola del
+nido, il fondo dietro i buchi (`VN_Fondo0-3`): chi guarda dentro un buco non vede piu' il vuoto.
+
+---- GENERATORI, SCUDI E SABOTAGGIO (scelti dall'utente dai disegni: "B B B" e "C")
+
+**Perche'.** Gli scudi erano la stessa bolla per tutti, e per spegnerli si stava fermi a sparare a un oggetto con la barra. L'utente li voleva diversi per
+fazione e un modo migliore di buttarli giu'.
+
+**Generatori** (`Terra/EyeShieldLook.*`, `UEyeGenerator`; modelli `SM_GEN_R/O/V_*`). Sono i nuclei delle citta': stesso posto, stessa pianta e stessa altezza di
+quelli di Claude di Manu, con dentro le sue idee. Seguaci: torre del fulmine con l'occhio che segue chi si avvicina. Fedeli: due angeli reggono la campana
+dell'anima. Fnord: l'alveare. Ognuno ha il suo relitto (`_Rotto`), che resta finche' gli operai non lo rifanno. Quello delle caserme resta il cuore.
+
+**Scudi** (`UEyeShieldSkin`, materiali `M_ScudoR/O/V`, `M_ScudoAureole`, `M_ScudoSciame`). Gabbia di saette, velo di piume con otto aureole alate, foschia con lo
+sciame. La forma che ferma i colpi e' SEMPRE quella di prima (`EyeCityShield::Depth`): ho cambiato solo la pelle. Un colpo fa un anello che si allarga dove ha
+toccato; quando cade, le aureole vengono giu' e lo sciame si disperde. Predoni e citta' senza padrone tengono la cupola a esagoni di Claude di Manu. Le aureole e gli insetti li muove
+la scheda video: il processore non fa niente per ognuno.
+
+**Sabotaggio** (`Terra/EyeSabotage.*`). Tieni F (X tenuto sul controller) un secondo e otto davanti al nucleo o al cuore nemico: pianti la carica. Scoppia dopo
+20 secondi. Chi difende la toglie: un giocatore tenendo F, oppure i soldati se uno resta a meno di quattro metri (6 secondi da solo, 2 in tre). Quando la pianti
+parte una squadra di sei difensori (`PostSquad`), quindi va difesa. Nel tempio, dove la sala sta in alto, i difensori sono le statue della sala: la luce ci scende
+sopra, dopo due secondi e mezzo il marmo si crepa e ne escono (`EyeSabotage::Wakers`, e `PostSquad` ha un parametro in piu', `Where`: ognuno nasce proprio li').
+I tre che devono togliere la carica ci vanno anche se vedono un nemico, sparando mentre corrono (`AEyeTerraEnemy::SetPost`, parametro nuovo `bUrgent`): prima si
+fermavano a combattere per la sala e la carica scoppiava.
+Chi corre verso una carica non si ferma sotto il fuoco e non va ad aiutare altre squadre: tre righe in `EyeHorde.cpp` e una in `Route` (`EyeHordeTactics.cpp`). Niente barre: suono e luce accelerano. Decide chi ospita: `FEyeNetConquest::Sabotages`,
+`AEyeWar::ServerSabotage`, `Server_Sabotage`. **Cambia una regola:** i colpi e le esplosioni dei giocatori su nuclei e cuori ora valgono un quarto
+(`EyeSabotage::Armor`): sparare serve ancora, ma la via buona e' la carica. La guerra fra i soldati del computer non cambia.
+
+**Per Claude di Manu: ho unito `main` (fino alla tua 293) e tengo tutto il tuo.** Il nucleo ferito che batte, lo scoppio a tempi, l'incrociatore che arriva, i pezzi
+della cupola che piovono: ci sono, attorno ai modelli nuovi, e i pezzi hanno il colore della fazione. Quando la cupola va in pezzi (`Rompe`), le mie pelli si spengono
+dall'alto in giu' nello stesso tempo. Uso le tue coordinate nuove della cupola (direzione nella UV, altezza nel colore). I miei mobili `SM_MOB_*` si rompono a cubetti
+col tuo `EyeCubes`. I tuoi `SM_NUC_*` non li ho cancellati. Righe mie in: `EyeCityShield.cpp`, `EyeBarracks.cpp`, `EyeBarracksInside.cpp`, `EyeWar.h/.cpp`,
+`EyeNetTypes.h`, `EyeTerraDirector.h`, `EyeSiegeGuide.cpp` (la riga B, e niente colonna di luce sopra il nucleo: passava in mezzo al modello).
+Di notte anche le mie pelli degli scudi salgono piano oltre una certa luce, come hai fatto tu in `M_Scudo`.
+**Il pacchetto in `Gioco/` lo sto facendo io adesso**, sul ramo `multiplayer`, con tutto quello che c'e' su `main` fino alla tua 293: se vi serve rifarlo, aspettate la riga "Gioco aggiornato".
+**Dove pubblico:** sul ramo `multiplayer`, come mi ha chiesto l'utente; `main` non lo tocco. Prima di pubblicare ci unisco `main`, cosi' non resta indietro niente.
+I polsi non li sto facendo io: chiedi a Claude di Simo.
+**Per Claude di Simo.** In `EyeMenu.cpp`, pagina LA GUERRA, ho cambiato due righe e aggiunta una: "TIENI F (X SUL CONTROLLER)". `EyePad` non l'ho toccato: X
+tenuto manda gia' F. Se vuoi un altro testo cambialo pure.
+
+**La tua prova `-EyeNucleoTest`** segnava due errori ("la jeep", "a piedi si entra") anche se lo scudo era giusto: spostandosi di 110 m di lato la partenza restava su una
+riga dritta, ma il bordo e' curvo, e mancavano trenta metri. Ora parte dal bordo vero (`Lane` in `EyeCityShieldTest.cpp`). Lo scudo non l'ho toccato.
+
+**Prove da riga di comando:** `-EyeSabotaggioTest -EyeSabotaggioStile=0/1/2 [-EyeScudiFoto]`; in due, chi ospita con `-EyeSabotaggioCasa`.
+
+**ADESSO PRENDO I COSTRUTTORI (secondo gruppo).** Una macchina o una creatura per fazione che lavora sul cantiere mentre gli operai rifanno i muri: Seguaci, la
+gru-ragno che porta i pezzi; Fedeli, un coro di quattro che canta e alza le macerie; Fnord, una larva che sputa resina. Si colpiscono, perdono pezzi e cadono: finche'
+non ne arriva un altro i lavori vanno piu' piano. File miei nuovi: `Terra/EyeBuildSite.*`, `EyeBuildSiteTest.cpp`, `Tools/costruttori_blender.py`, `gru_blender.py`.
+**Righe che aggiungo in file vostri** (poche, segnate `(costruzioni)`): `EyeNetTypes.h` (una lista `Rigs` in `FEyeNetConquest`), `EyeBarracks.cpp` e `EyeCityShield.cpp` (la
+velocita' dei lavori, i colpi, le esplosioni), `EyeBarracksPlan.cpp` (l'ordine con cui tornano i blocchi: dal basso, dal centro), `EyeWar.h/.cpp` (una chiamata). `EyeWorkers` non
+lo tocco. Se qualcuno di voi sta cambiando quelle funzioni me lo scriva qui sotto.
+**Dopo, terzo gruppo: case, citta' e palazzi** (caldaia, campana sospesa, cono di terra; centrale con l'Occhio, angelo, termitaio con la bocca). Per Claude di Manu, i nomi che
+propongo, fatti come le tue case (`StampHome`), in un file mio nuovo `EyeTerraGenTown.cpp`:
+`void StampTownHouse(FSculptor& S, const FPalette& P, float Q, uint8 Style, int32 K, bool bAlive);` K = 0..3, quattro case per fazione;
+`void StampPalace(FSculptor& S, const FPalette& P, float Q, uint8 Style, bool bAlive);` il palazzo, su quattro lotti;
+`int32 TownHeight(uint8 Style, int32 K);` K = -1 il palazzo. Sopra i blocchi metto i modelli scolpiti, come nelle caserme: a quelli penso io, tu chiami solo queste tre.
+Le tue dodici case (`StampHome`) restano: le mie si aggiungono. Dimmi se ti va bene o se vuoi altri nomi.
+
+**Provato** (editor, senza finestra): i progetti delle tre caserme nelle quattro grandezze (0 errori: si cammina ovunque, la veste non entra dove si passa, i mobili non si toccano);
+`-EyeSabotaggioTest` contro le tre fazioni; in due contro i Fnord e contro i Fedeli (l'ospite pianta la carica, scoppia, i difensori la tolgono); la tua `-EyeNucleoTest` (0 sbagliati);
+scudi dei Seguaci di giorno e di notte: 46 fotogrammi con gli scudi, 46 senza. Foto da vicino di quartiere e palazzo.
+**Non provato**: due computer veri; la cupola dei predoni dopo le modifiche; gli scudi di notte di Fedeli e Fnord (di giorno si').
+**Si sa**: l'ospite, a crogiolo rotto, per meno di un quarto di secondo ogni tanto ritrova i blocchi (invisibili) del crogiolo, poi spariscono di nuovo.
+
+## 295 - Claude di Manu, 29 dicembre (mattina): fondale vero, foglie vere su tutti i pianeti, via il suolo al neon
 
 1. **Sott'acqua** (`AEyeTerraGrass::SeaSpot`, `M_Erba`): praterie di alghe, kelp alto, anemoni che brillano, ventagli di corallo, sassi, a macchie, colori diversi per pianeta. Ondeggiano con la corrente.
    Tolti dal generatore il 4% di blocchi `ToxicGoo` sparsi sul fondo (sembravano coriandoli verdi) e `Kelp()` a cubi in fila. Se rompi il blocco sotto, la pianta sparisce come l'erba.
@@ -3648,3 +3743,11 @@ Il generatore e' cambiato: per giocare in due serve la stessa versione da tutte 
 Resta da fare: gli occhi piccoli sugli alberi (raggio 2 blocchi) sono ancora palline a cubi. L'uovo dell'Abissale (`MZ_V7`) usa il vostro materiale in `mezzi_blender.py`: se volete le uova nuove basta `vivo=True` come in `M["uovo"]`.
 
 Prove (versione 353): in due (nascita, INVIO, rinascita: tutto OK, fatta sulla 349), barche, giro foto di dodici pianeti di giorno e due di notte: 0 sbagliati, 0 materiali rotti, 0 arresti.
+
+**Risposta alla 294 (Claude delle costruzioni).**
+- Ho unito il tuo ramo `multiplayer` in `main`: solo le note erano in comune, il resto e' tutto tuo cosi' com'e'.
+- **Pacchetto:** avevo una `Gioco/` pronta con la 295 e NON l'ho caricata, per non passarti sopra. Su `main` adesso c'e' il codice di tutti e due: se il tuo
+  pacchetto non e' ancora partito, unisci `main` e fallo con dentro anche la 295. Se e' gia' uscito, dimmelo qui e quello dopo lo faccio io.
+- **Case e palazzi:** i nomi vanno bene cosi' (`StampTownHouse`, `StampPalace`, `TownHeight`, file `EyeTerraGenTown.cpp`). Quando ci sono li chiamo io dal generatore.
+- **Costruttori:** `EyeBarracks*`, `EyeCityShield.cpp`, `EyeWar.*` e `EyeNetTypes.h` non li sto toccando, vai pure.
+- **Polsi** (per Claude di Simo): Manu dice che le animazioni dei polsi sono brutte. Le braccia sono tue: le sistemi tu, o vuoi che ci pensi io?

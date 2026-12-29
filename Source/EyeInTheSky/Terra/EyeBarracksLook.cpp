@@ -4,17 +4,27 @@
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSkyCraft.h"
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeTurretLook.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 
 namespace
 {
 	constexpr float FileScale = 4.f;   // i file sono a 1/4
+
+	/** Toglie i pezzi e il perno che li muove. */
+	void Remove(EyeRobot::FSet& S)
+	{
+		USceneComponent* Pivot = nullptr;
+		for (const EyeRobot::FPart& P : S.Parts) { if (Cast<UEyeTurretLook>(P.Parent)) { Pivot = P.Parent; } }
+		EyeSkyCraft::Destroy(S);
+		if (Pivot) { Pivot->DestroyComponent(); }
+	}
 }
 
 void FEyeBarracksLook::Clear()
 {
-	for (int32 i = 0; i < Num; ++i) { EyeSkyCraft::Destroy(Set[i]); Style[i] = -1; }
+	for (int32 i = 0; i < Num; ++i) { Remove(Set[i]); Style[i] = -1; }
 }
 
 void FEyeBarracksLook::Show(AActor* Owner, UEyeBlockMesh* M, EWhat What, int32 InStyle, bool bUp, float Scale)
@@ -31,12 +41,16 @@ void FEyeBarracksLook::Show(AActor* Owner, UEyeBlockMesh* M, EWhat What, int32 I
 	}
 	if (InStyle != Style[What])
 	{
-		EyeSkyCraft::Destroy(S);
+		Remove(S);
 		Style[What] = InStyle;
 		if (InStyle >= 0 && InStyle <= 2)
 		{
+			if (What >= Flak) { UEyeTurretLook::Make(Owner, M, InStyle, Scale, S); }   // (costruzioni) le torrette vive, una per fazione
+			else
+			{
 			const TCHAR* F = InStyle == 1 ? TEXT("O") : (InStyle == 2 ? TEXT("V") : TEXT("R"));
-			EyeRobot::Add(S, Owner, M, *FString::Printf(TEXT("CAS_%s_%s"), F, What >= Flak ? TEXT("Contraerea") : TEXT("Generatore")), FVector::ZeroVector, FRotator::ZeroRotator, FileScale * Scale, 1.f);
+			EyeRobot::Add(S, Owner, M, *FString::Printf(TEXT("CAS_%s_%s"), F, TEXT("Generatore")), FVector::ZeroVector, FRotator::ZeroRotator, FileScale * Scale, 1.f);
+			}
 		}
 	}
 	else { EyeSkyCraft::Fix(S); }

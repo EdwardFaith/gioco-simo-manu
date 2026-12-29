@@ -10,6 +10,7 @@
 
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Terra/EyeHallDress.h"
 #include "Terra/EyeHallKit.h"
 
 namespace EyeHalls
@@ -37,13 +38,17 @@ namespace EyeHalls
 	{
 		const FVector3f S = EyeBase::PropSize(Kind);
 		const bool bTurn = FMath::Abs(FMath::Fmod(FMath::Abs(Yaw), 180.f) - 90.f) < 1.f;
-		const FVector2f E(bTurn ? S.Y : S.X, bTurn ? S.X : S.Y);
+		const float Co = FMath::Cos(FMath::DegreesToRadians(Yaw)), Si = FMath::Sin(FMath::DegreesToRadians(Yaw));
+		const bool bSkew = Kind == EyeBase::Sleep && FMath::Abs(Co) > 0.01f && FMath::Abs(Si) > 0.01f;   // le nicchie nelle sale tonde guardano il centro: contano solo i blocchi sotto la loro sagoma
+		const FVector2f E = bSkew ? FVector2f(FMath::Abs(Co) * S.X + FMath::Abs(Si) * S.Y, FMath::Abs(Si) * S.X + FMath::Abs(Co) * S.Y) : FVector2f(bTurn ? S.Y : S.X, bTurn ? S.X : S.Y);
 		const FBox2f B(FVector2f(X, Y) - E, FVector2f(X, Y) + E);
 		const int32 Z1 = Z + FMath::CeilToInt(S.Z) - 1;
 		for (const FTaken& T : Taken) { if (T.Z0 <= Z1 && T.Z1 >= Z && T.B.Intersect(B)) { return false; } }
 		for (int32 y = FMath::FloorToInt(B.Min.Y + 0.02f); y <= FMath::FloorToInt(B.Max.Y - 0.02f); ++y)
 		for (int32 x = FMath::FloorToInt(B.Min.X + 0.02f); x <= FMath::FloorToInt(B.Max.X - 0.02f); ++x)
 		{
+			const FVector2f Q(x + 0.5f - X, y + 0.5f - Y);
+			if (bSkew && (FMath::Abs(Q.X * Co + Q.Y * Si) > S.X + 0.4f || FMath::Abs(Q.Y * Co - Q.X * Si) > S.Y + 0.4f)) { continue; }
 			if (Z > 0 && P.Get(x, y, Z - 1) == 0) { return false; }
 			for (int32 z = Z; z <= Z1; ++z) { if (P.Get(x, y, z) != 0) { return false; } }
 		}
@@ -73,11 +78,7 @@ namespace EyeHalls
 		return Cut;
 	}
 
-	struct FForgeDim
-	{
-		int32 H, Nave, Floors, Roof, Xa, Xs, Edge, Door, DoorHigh, Top;
-		float Rt, Tx, Rc;   // la torre: raggio e centro; il raggio delle ciminiere
-		explicit FForgeDim(int32 Size)
+	FForgeDim::FForgeDim(int32 Size)
 		{
 			using namespace EyeBase;
 			H = Size == SmallFort ? 15 : (Size == Palace ? 26 : 19);
@@ -94,10 +95,6 @@ namespace EyeHalls
 			DoorHigh = 6;
 			Top = Roof + FMath::RoundToInt(H * 0.85f);     // la bocca della torre
 		}
-		float TowerR(int32 Z) const { return Rt * (1.f - 0.32f * FMath::Clamp((Z - 8) / (float)(Top - 8), 0.f, 1.f)); }
-		/** Lo spessore del muro: sotto e' piu' sottile, cosi' si gira attorno al crogiolo. */
-		static float Thick(int32 Z) { return Z < 6 ? 1.6f : 2.f; }
-	};
 
 	struct FForge : FKit
 	{
@@ -115,6 +112,7 @@ namespace EyeHalls
 			return Rnd(U / 2, Z / 2, 3) < 0.14f ? RustMetal : (Rnd(U, Z / 2, 5) < 0.18f ? (uint8)FactoryBrick : (uint8)ConcreteDark);
 		}
 		/** I vetri a riquadri interi (larghi 4, alti 4): qualcuno acceso, gli altri scuri. */
+		uint8 Lit(int32 U, int32 Z) const { return Rnd(U + 65, Z + 40, 9) < 0.35f ? NeonRed : GlassDark; }   // una finestra: o tutta accesa o tutta spenta
 		uint8 Pane(int32 U, int32 Z) const { return Rnd(FMath::FloorToInt((U + 65) / 4.f), FMath::FloorToInt(Z / 8.f), 9) < 0.3f ? NeonRed : GlassDark; }
 
 		void Line(const FVector3f& A, const FVector3f& B, float R, uint8 T)
@@ -172,11 +170,11 @@ namespace EyeHalls
 				// le scale, contro il muro di fuori: un piano verso il fondo, quello dopo verso la porta
 				for (int32 f = 0; f < D.Floors; ++f)
 				{
-					const int32 Z0 = f * 8, Dir = (f & 1) ? 1 : -1, X0 = (f & 1) ? (D.Floors == 2 ? -1 : D.Xa + 4) : H - 5;   // (coi due piani sta in mezzo: agli angoli del tetto vanno le torrette)
+					const int32 Z0 = f * 8, Dir = (f & 1) ? 1 : -1, X0 = (f & 1) ? (D.Floors == 2 ? (H < 16 ? -3 : -1) : D.Xa + 4) : H - 5;   // (coi due piani sta in mezzo: agli angoli del tetto vanno le torrette)
 					for (int32 i = 0; i < 7; ++i)
 					{
 						const int32 x = X0 + Dir * i;
-						SideBox(S, x, H - 4, Z0 + FMath::Max(0, i - 1), x, H - 2, Z0 + i, ConcreteDark);
+						SideBox(S, x, H - 4, Z0 + FMath::Max(0, i - 1), x, H - 2, Z0 + i, HiddenHull);   // (si vede la rampa di ferro: VF_Scala)
 						if (i > 0) { SideBox(S, x, H - 4, Z0 + 7, x, H - 2, Z0 + 7, 0); if (i < 5) { Set(x, Side(S, H - 5), Z0 + 8, Rail); } }   // (in cima si esce anche di lato)
 					}
 					Taken.Add({ BoxOf(S, X0 - (Dir > 0 ? 2 : 8), H - 5, X0 + (Dir > 0 ? 9 : 3), H - 1), Z0, Z0 + 9 });
@@ -192,9 +190,9 @@ namespace EyeHalls
 				}
 				for (int32 f = 0; f < D.Floors; ++f)
 				{
-					for (int32 x = H - 6; x > D.Xa + 2; x -= 6) { for (int32 k = 0; k < 3; ++k) for (int32 z = 2; z < 6; ++z) { Set(x + k, Side(S, H - 1), f * 8 + z, z == 4 ? (uint8)Steel : Pane(x + k, f * 8 + z)); } }
+					for (int32 x = H - 5; x > D.Xa + 2; x -= 6) { for (int32 k = 0; k < 3; ++k) for (int32 z = 2; z < 6; ++z) { Set(x + k, Side(S, H - 1), f * 8 + z, z == 4 ? (uint8)Steel : Lit(x, f * 8 + S)); } }
 					const int32 Yc = (N + H) / 2;
-					if (f > 0) { for (int32 k = -1; k <= 1; ++k) for (int32 z = 2; z < 6; ++z) { Set(H - 1, Side(S, Yc + k), f * 8 + z, z == 4 ? (uint8)Steel : Pane(Yc + k, f * 8 + z)); } }
+					if (f > 0) { for (int32 k = -1; k <= 1; ++k) for (int32 z = 2; z < 6; ++z) { for (int32 x : { H - 1, D.Xa }) { Set(x, Side(S, Yc + k), f * 8 + z, z == 4 ? (uint8)Steel : Lit(x + S, f * 8)); } } }
 				}
 				// la porta di dietro dell'ala, fra la torre e la ciminiera
 				SideBox(S, D.Xa, N + 1, 0, D.Xa, N + 2, 4, 0);
@@ -210,6 +208,11 @@ namespace EyeHalls
 		{
 			const int32 H = D.H, N = D.Nave, Step = 6, Hh = 5;
 			for (int32 y = -N; y < N; ++y) for (int32 z = 0; z <= D.Roof; ++z) { Set(H - 1, y, z, Wall(y, z)); }
+			if (D.Roof > 20)   // nei palazzi la facciata ha una fila di finestre in piu' (sotto i VF_Pannello)
+			{
+				const int32 M = FMath::RoundToInt(N / 3.f), Z0 = D.Roof - 14;
+				for (int32 i = 0; i < M; ++i) { const float Yc = -N + 2.f * N * (i + 0.5f) / M; for (int32 y = -N; y < N; ++y) { if (FMath::Abs(y + 0.5f - Yc) < 1.6f) { for (int32 z = Z0 + 2; z < Z0 + 6; ++z) { Set(H - 1, y, z, z == Z0 + 4 ? (uint8)Steel : Lit(i, Z0)); } } } }
+			}
 			for (int32 f = 1; f < D.Floors; ++f)
 			{
 				const int32 z = f * 8 - 1;
@@ -266,7 +269,7 @@ namespace EyeHalls
 				for (int32 x = Cx; x <= D.Edge + 1; ++x) for (int32 z = 0; z <= Zh; ++z)
 				{
 					if (ToTower(x, y) < D.TowerR(z) - FForgeDim::Thick(z)) { continue; }
-					Set(x, y, z, z == Zh ? Steel : 0);
+					Set(x, y, z, z == Zh && ToTower(x, y) <= D.TowerR(z) ? RustMetal : 0);   // (fuori dal muro della torre niente: c'e' l'arco della veste)
 				}
 			}
 			// la porta di servizio dietro
@@ -276,11 +279,11 @@ namespace EyeHalls
 				Set(x, y, z, (y == -3 || y == 2 || z == 5) ? Steel : 0);
 			}
 			// il tubo dell'aria che gira attorno alla torre (fuori dalla navata)
-			const int32 Zp = D.Roof + 4;
+			const int32 Zp = D.Roof + 5;
 			for (int32 y = -Rb; y <= Rb; ++y) for (int32 x = Cx - Rb; x <= Cx + Rb; ++x)
 			{
 				const float L = ToTower(x, y) - D.TowerR(Zp);
-				if (L <= 0.f || L > 1.6f || (x >= D.Xs && FMath::Abs(y + 0.5f) < D.Nave + 1)) { continue; }
+				if (L <= 0.f || L > 1.f || (x >= D.Xs && FMath::Abs(y + 0.5f) < D.Nave + 1)) { continue; }
 				for (int32 z = Zp; z <= Zp + 1; ++z) { if (P.Get(x, y, z) == 0) { Set(x, y, z, RustMetal); } }
 			}
 			P.Lights.Add(FVector3f(D.Tx + D.Rt * 0.55f, 0.f, 8.f));
@@ -380,14 +383,14 @@ namespace EyeHalls
 			Row(-1, 0, Rack, Xb + 4.f, Xm, 3.4f);
 			Row(-1, 0, Locker, Xb + 2.f, D.Xs - 0.5f, 2.4f, true);
 			Prop(Crates, Xm + 2.f, -Ym, 0, 0.f);
-			Row(1, 0, Kitchen, Xb + 5.f, Xm - 2.f, 5.2f);
+			Row(1, 0, Cabinet, Xb + 3.f, Xm - 1.6f, 2.6f);   // (i robot non mangiano: pezzi di ricambio e olio)
 			Row(1, 0, MedBed, Xm + 1.f, Xm + 5.f, 3.f);
 			Row(1, 0, Cabinet, Xb + 2.f, D.Xs - 0.5f, 2.6f, true);
 			for (int32 S : { -1, 1 }) { Prop(Barrel, Xf - 1.f, S * (D.Nave + 2.f), 0, 0.f); Prop(Barrel, Xf - 1.f, S * (D.Nave + 3.4f), 0, 30.f); }
 			// sopra: le camerate
 			for (int32 S : { -1, 1 })
 			{
-				Row(S, 1, Bunk, Xm - 1.f, Xf - 2.f, 3.f);
+				Row(S, 1, Sleep, Xb + 0.2f, Xf - 1.4f, 2.5f);
 				Row(S, 1, Locker, Xb + 2.f, D.Xs - 0.5f, 2.4f, true);
 				if (D.Floors > 2) { Row(S, 2, S < 0 ? Console : Shelf, Xb + 2.f, Xm - 1.f, 3.6f); Prop(MapTable, Xb + 4.f, S * Ym, 16, 90.f); Prop(EyeBase::Sofa, Xf - 1.2f, S * Ym, 16, 180.f); }
 			}
@@ -405,6 +408,8 @@ namespace EyeHalls
 			Out.At = FVector3f(0.f, 0.f, D.HaloZ());
 			Out.Radius = Out.HalfWide = D.HaloR();
 			Out.Height = 2.f;
+			Out.Below = D.HaloZ() - D.Fl;
+			Out.Room = D.R;
 			return Out;
 		}
 		if (Style == 2)
@@ -561,21 +566,46 @@ namespace EyeHalls
 			for (float S : { -1.f, 1.f }) { const float A = S * Heart.Radius, B = S * Heart.HalfWide; Legs.Add({ FBox(FVector(Heart.At.X - Leg, FMath::Min(A, B), 0.f), FVector(Heart.At.X + Leg, FMath::Max(A, B), Heart.Height)), TEXT("cavalletto") }); }
 			for (const FCradle& C : Cr) { Solid.Add({ FBox(FVector(C.At.X - 1.9f, C.At.Y - 1.9f, 1.f), FVector(C.At.X + 1.9f, C.At.Y + 1.9f, 7.f)), TEXT("stampo") }); }
 		}
+		TMap<int32, EyeBase::FProp> Skew;   // i mobili messi di sbieco nelle sale tonde: si misura la loro sagoma vera, non il quadrato che la contiene
 		for (const EyeBase::FProp& Pr : P.Props)
 		{
 			const FVector3f S = EyeBase::PropSize(Pr.Kind);
+			if (FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Pr.Yaw * 2.f))) > 0.01f) { Skew.Add(Solid.Num(), Pr); }
 			const float A = FMath::DegreesToRadians(Pr.Yaw), C = FMath::Abs(FMath::Cos(A)), N = FMath::Abs(FMath::Sin(A));
 			const FVector E(S.X * C + S.Y * N, S.X * N + S.Y * C, 0.f), At(Pr.At);
 			Solid.Add({ FBox(At - E, At + E + FVector(0.f, 0.f, S.Z)), EyeBase::PropName(Pr.Kind) });
 		}
 		Solid.Append(Legs);
 		int32 Mixed = 0;
+		// gli angoli della sagoma in pianta, e se due sagome si toccano (assi separatori)
+		auto Shape = [&](int32 I, FVector2D* Q)
+		{
+			if (const EyeBase::FProp* Pr = Skew.Find(I))
+			{
+				const FVector3f S = EyeBase::PropSize(Pr->Kind); const float A = FMath::DegreesToRadians(Pr->Yaw); const FVector2D U(FMath::Cos(A), FMath::Sin(A)), N(-U.Y, U.X), M(Pr->At.X, Pr->At.Y);
+				const double X = S.X - 0.12, Y = S.Y - 0.12; Q[0] = M + U * X + N * Y; Q[1] = M - U * X + N * Y; Q[2] = M - U * X - N * Y; Q[3] = M + U * X - N * Y;
+				return;
+			}
+			const FBox B = Solid[I].Key.ExpandBy(-0.12); Q[0] = FVector2D(B.Max.X, B.Max.Y); Q[1] = FVector2D(B.Min.X, B.Max.Y); Q[2] = FVector2D(B.Min.X, B.Min.Y); Q[3] = FVector2D(B.Max.X, B.Min.Y);
+		};
+		auto Touch = [](const FVector2D* Q, const FVector2D* W)
+		{
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const FVector2D E = k < 2 ? Q[k + 1] - Q[k] : W[k - 1] - W[k - 2], N(-E.Y, E.X);
+				double A0 = 1e9, A1 = -1e9, B0 = 1e9, B1 = -1e9;
+				for (int32 i = 0; i < 4; ++i) { const double A = Q[i] | N, B = W[i] | N; A0 = FMath::Min(A0, A); A1 = FMath::Max(A1, A); B0 = FMath::Min(B0, B); B1 = FMath::Max(B1, B); }
+				if (A1 <= B0 || B1 <= A0) { return false; }
+			}
+			return true;
+		};
 		for (int32 a = 0; a < Solid.Num(); ++a)
 		{
+			FVector2D Qa[4]; Shape(a, Qa);
 			const FBox B = Solid[a].Key.ExpandBy(-0.12);
-			for (int32 b = a + 1; b < Solid.Num(); ++b) { if (B.Intersect(Solid[b].Key.ExpandBy(-0.12))) { ++Mixed; UE_LOG(LogTemp, Display, TEXT("EyeFonderia:   %s dentro %s"), *Solid[a].Value, *Solid[b].Value); } }
+			for (int32 b = a + 1; b < Solid.Num(); ++b) { FVector2D Qb[4]; Shape(b, Qb); if (B.Intersect(Solid[b].Key.ExpandBy(-0.12)) && Touch(Qa, Qb)) { ++Mixed; UE_LOG(LogTemp, Display, TEXT("EyeFonderia:   %s dentro %s"), *Solid[a].Value, *Solid[b].Value); } }
 			int32 In = 0;
-			for (int32 z = FMath::FloorToInt(B.Min.Z); z <= FMath::FloorToInt(B.Max.Z); ++z) for (int32 y = FMath::FloorToInt(B.Min.Y); y <= FMath::FloorToInt(B.Max.Y); ++y) for (int32 x = FMath::FloorToInt(B.Min.X); x <= FMath::FloorToInt(B.Max.X); ++x) { const uint8 T = P.Get(x, y, z); In += T != 0 && T != HiddenHull; }
+			for (int32 z = FMath::FloorToInt(B.Min.Z); z <= FMath::FloorToInt(B.Max.Z); ++z) for (int32 y = FMath::FloorToInt(B.Min.Y); y <= FMath::FloorToInt(B.Max.Y); ++y) for (int32 x = FMath::FloorToInt(B.Min.X); x <= FMath::FloorToInt(B.Max.X); ++x) { if (Skew.Contains(a)) { const FVector2D Qc[4] = { FVector2D(x + 1, y + 1), FVector2D(x, y + 1), FVector2D(x, y), FVector2D(x + 1, y) }; if (!Touch(Qa, Qc)) { continue; } } const uint8 T = P.Get(x, y, z); In += T != 0 && T != HiddenHull; }
 			if (In) { ++Mixed; UE_LOG(LogTemp, Display, TEXT("EyeFonderia:   %s a %s dentro %d blocchi"), *Solid[a].Value, *B.GetCenter().ToCompactString(), In); }
 		}
 		Say(Mixed == 0, FString::Printf(TEXT("niente dentro niente: %d scontri"), Mixed));
@@ -611,6 +641,7 @@ namespace EyeHalls
 			}
 		}
 		auto Reached = [&](float X, float Y, int32 Z, int32 R) { for (int32 y = -R; y <= R; ++y) for (int32 x = -R; x <= R; ++x) { const FIntVector C(FMath::FloorToInt(X) + x, FMath::FloorToInt(Y) + y, Z); if (P.In(C.X, C.Y, C.Z) && Seen[P.Id(C.X, C.Y, C.Z)]) { return true; } } return false; };
+		Bad += CheckDress(P, Style, Size, Seen);
 		if (Style == 1) { Bad += CheckTemple(P, Size, Seen); }
 		else if (Style == 2) { Bad += CheckNest(P, Size, Seen); }
 		else

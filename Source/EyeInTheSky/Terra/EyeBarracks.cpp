@@ -20,10 +20,13 @@
 #include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeTurretLook.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeSabotage.h"
+#include "Terra/EyeShieldLook.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWingShip.h"
@@ -116,6 +119,29 @@ namespace
 		P.M = M;
 		P.S = Scale;
 		const FLinearColor Glow = SideColor(Style), Metal = FactionMetal(Style), Dark(0.035f, 0.035f, 0.04f);
+		// (costruzioni) sotto i modelli nuovi (Terra/EyeTurretLook): i blocchi nascosti hanno la loro forma, cosi' si colpisce quello che si vede
+		if (Style == 1)
+		{
+			P.Box(0, 0, 25, 350, 350, 50, Metal, 0.f, 3); P.Box(0, 0, 85, 230, 230, 75, Metal, 0.f, 3); P.Box(0, 0, 145, 90, 90, 60, Metal, 0.f, 3);
+			P.Blob(0, 0, 362, 80, 80, 80, Metal, 0.f, 3); P.Blob(0, 0, 362, 70, 178, 178, Metal, 0.f, 3, true, 40.f);
+			P.Box(200, 0, 362, 270, 75, 75, Metal, 0.f, 3);
+			for (const float Sy : { -1.f, 1.f }) { P.Box(-150, Sy * 100, 460, 50, 110, 190, Metal, 0.f, 3); P.Box(-150, Sy * 185, 520, 50, 90, 150, Metal, 0.f, 3); }
+			return;
+		}
+		if (Style == 2)
+		{
+			P.Blob(0, 0, 0, 180, 180, 115, Metal, 0.f, 3); P.Box(-40, 0, 200, 110, 110, 210, Metal, 0.f, 3);
+			P.Blob(80, 0, 358, 80, 85, 85, Metal, 0.f, 3); P.Box(270, 0, 358, 260, 65, 65, Metal, 0.f, 3);
+			for (int32 i = 0; i < 7; ++i) { const float A = 2.f * PI * i / 7 + HALF_PI; for (const float R : { 105.f, 150.f, 190.f }) { P.Box(100 + R * 0.85f, R * FMath::Cos(A), 358 + R * FMath::Sin(A), 65, 60, 60, Metal, 0.f, 3); } }
+			return;
+		}
+		if (Style == 0)
+		{
+			P.Box(0, 0, 32, 370, 370, 64, Dark, 0.f, 3); P.Box(0, 0, 85, 220, 220, 45, Dark, 0.f, 3); P.Box(-78, 0, 170, 120, 120, 140, Metal, 0.f, 3);
+			for (const float Sy : { -1.f, 1.f }) { P.Box(-10, Sy * 95, 205, 80, 30, 230, Metal, 0.f, 3); P.Box(-90, Sy * 28, 300, 30, 30, 130, Dark, 0.f, 3); P.Box(255, Sy * 78, 300, 320, 58, 58, Dark, 0.f, 3); }
+			P.Blob(0, 0, 300, 78, 75, 78, Metal, 0.f, 3);
+			return;
+		}
 		P.Box(0, 0, 40, 380, 380, 80, Dark, 0.f, 3);
 		P.Box(0, 0, 150, 170, 170, 140, Metal, 0.f, 3);
 		P.Box(0, 0, 290, 280, 240, 150, Metal, 0.f, 3);
@@ -194,7 +220,7 @@ namespace
 		M->SetVisibleInRayTracing(false);
 		M->RegisterComponent();
 		M->CreateMeshSection_LinearColor(0, V, T, N, UV, C);
-		M->SetMaterial(0, UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Scudo")), Owner));
+		UEyeShieldSkin::Wear(M, Sz.X, Sz.Y, (float)DomeN, 1.f);   // (costruzioni) la pelle della fazione: la mette UpdateDefenses
 		return M;
 	}
 }
@@ -212,9 +238,25 @@ FVector AEyeWar::HeartFeet(int32 Point) const
 	return L->Points[Point].BarracksFeet() + FRotator(0.f, L->Points[Point].BarracksYaw, 0.f).RotateVector(FVector((P.HallX0 * 0.6f + P.HallX1 * 0.4f) * 50.f, 0.f, 0.f));
 }
 
+bool AEyeWar::UnderHeart(int32 Point, const FVector& Feet) const
+{
+	// (costruzioni) l'aureola sta sopra il tetto: la carica si pianta sul pavimento della sala, proprio sotto
+	const EyeBase::FSite* Si = SiteOf(this, Point);
+	if (!Si) { return false; }
+	const int32 Style = EyeBase::StateOf(*Si, Point).Style;
+	if (!EyeHalls::IsNew(Style, Si->Size)) { return false; }
+	const EyeHalls::FHeart H = EyeHalls::HeartOf(Style, Si->Size);
+	const FVector To = Si->ToWorldPos(H.At) - Feet;
+	return H.Below > 0.f && To.Size2D() < H.Room * 50.f * 0.75f && FMath::Abs(To.Z - H.Below * 50.f) < 250.f;
+}
+
 void AEyeWar::SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1, UEyeBlockMesh* In2)
 {
-	if (FBarracksVis* V = BarracksVis.Find(Point)) { V->Heart = M; V->HeartIn[0] = In1; V->HeartIn[1] = In2; }
+	FBarracksVis* V = BarracksVis.Find(Point);
+	if (!V) { return; }
+	if (V->HeartKey >= 0 && V->Heart && !V->Heart->bGhost) { V->Heart->DestroyComponent(); }   // c'era il generatore di prima
+	V->HeartKey = -1;
+	V->Heart = M; V->HeartIn[0] = In1; V->HeartIn[1] = In2;
 }
 
 bool AEyeWar::ShieldWall(const UObject* Ctx, const FVector& From, FVector& To, float Radius, int32 Side, bool bFlat, FVector* N)
@@ -272,24 +314,39 @@ namespace EyeBase
 		{
 			const int32 Sx = q == 0 || q == 3 ? 1 : -1, Sy = q < 2 ? 1 : -1;
 			float Best = -1e9f;
+			int32 Touch = -1;
 			FVector3f At(Sx * P.Half * 0.6f, Sy * P.Half * 0.6f, (float)Roof);
 			for (int32 a = R; a <= P.Box - R; ++a) for (int32 b2 = R; b2 <= P.Box - R; ++b2)
 			{
 				const int32 Cx = Sx * a, Cy = Sy * b2;
-				int32 Up = 0, On = 0, Wall = 0;
+				int32 Up = 0, On = 0, Wall = 0, Hit = 0, Any = 0;
 				for (int32 y = Cy - R; y < Cy + R; ++y) for (int32 x = Cx - R; x < Cx + R; ++x) { Up = FMath::Max(Up, H(x, y)); }
 				if (Up < 6) { continue; }
 				for (int32 y = Cy - R; y < Cy + R; ++y) for (int32 x = Cx - R; x < Cx + R; ++x) { On += Full(x, y, Up - 1); }
+				if (DomeAt(FVector(a * VoxelSize + 110.f * S, b2 * VoxelSize + 110.f * S, Up * VoxelSize + UEyeTurretLook::HighZ(Style) * S), Sz) > 0.98) { continue; }   // (costruzioni) le ali e i petali stanno sotto lo scudo
 				const FVector Tip((a + R) * VoxelSize, (b2 + R) * VoxelSize, Up * VoxelSize + 390.f * S);
 				if (DomeAt(Tip, Sz) > 0.98) { continue; }
 				for (int32 y = Cy - Far; y < Cy + Far; ++y) for (int32 x = Cx - Far; x < Cx + Far; ++x)
 				{
 					if (x < -P.Box || x >= P.Box || y < -P.Box || y >= P.Box) { continue; }
 					Wall += FMath::Max(0, H(x, y) - Up - 2);
+					// (costruzioni) girando, il modello entrerebbe qui dentro?
+					const FVector2D D(x + 0.5f - Cx, y + 0.5f - Cy);
+					const bool bFront = FMath::Abs(FMath::FindDeltaAngleDegrees(FMath::RadiansToDegrees(FMath::Atan2((float)Cy, (float)Cx)), FMath::RadiansToDegrees(FMath::Atan2((float)D.Y, (float)D.X)))) < 112.f;
+					if (H(x, y) <= Up) { continue; }
+					// (una caserma presa mette le torrette del nuovo padrone: contano anche le altre, ma meno)
+					bool bAny = false;
+					for (int32 St = 0; St < 3; ++St)
+					{
+						if ((H(x, y) - Up) * VoxelSize <= UEyeTurretLook::LowZ(St, FMath::Max(0.f, (float)D.Size() - 0.5f) * VoxelSize / S, bFront) * S) { continue; }
+						bAny = true;
+						Hit += St == Style;
+					}
+					Any += bAny;
 				}
 				if (FVector2D(Cx - P.Half * 0.55f, Cy).Size() < R + 2.f) { continue; }   // l'asta della bandiera
-				const float Score = 12.f * On / (4.f * R * R) + 6.f * (a + b2) / (2.f * P.Half) - 0.02f * Wall - 0.35f * FMath::Abs(Up - Roof);
-				if (Score > Best) { Best = Score; At = FVector3f(Cx, Cy, Up); }
+				const float Score = 12.f * On / (4.f * R * R) + 6.f * (a + b2) / (2.f * P.Half) - 0.02f * Wall - 0.35f * FMath::Abs(Up - Roof) - 2.f * Hit - 0.3f * Any - (Style == 0 && Up > Roof && Up < Roof + 4 ? 6.f : 0.f);   // (una pedana bassa sul tetto piano chiude le scale)
+				if (Score > Best) { Best = Score; Touch = Hit * 1000 + Any; At = FVector3f(Cx, Cy, Up); }
 			}
 			// il tetto li' non e' piano (gli archi dei Fnord, le cupole): si fa una piattaforma, con le gambe fino al primo pieno sotto
 			const int32 Ax = FMath::RoundToInt(At.X), Ay = FMath::RoundToInt(At.Y), Az = FMath::RoundToInt(At.Z);
@@ -301,7 +358,7 @@ namespace EyeBase
 				for (const int32 x : { Ax - R, Ax + R - 1 }) for (const int32 y : { Ay - R, Ay + R - 1 }) { for (int32 z = Az - 2; z >= 0 && !Full(x, y, z); --z) { Fill(x, y, z, Leg); } }
 			}
 			Out.Add(At);
-			UE_LOG(LogTemp, Display, TEXT("EyeTorrette: stile %d misura %d, angolo %d: %.0f %.0f quota %.0f (solaio %d), voto %.1f, blocchi messi %d"), Style, Size, q, At.X, At.Y, At.Z, Roof, Best, Added);
+			UE_LOG(LogTemp, Display, TEXT("EyeTorrette: stile %d misura %d, angolo %d: %.0f %.0f quota %.0f (solaio %d), voto %.1f, blocchi messi %d, colonne toccate girando %d (torrette di altri %d)"), Style, Size, q, At.X, At.Y, At.Z, Roof, Best, Added, Touch / 1000, Touch % 1000);
 		}
 	}
 }
@@ -523,9 +580,9 @@ void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 	if (Point & FieldBit) { AEyeFieldProps::ServerHurt(this, Point & ~FieldBit, FMath::Min(Damage, 600.f), BySide); return; }
 	FEyeNetConquest* S = BarrState(this);
 	if (!S || !S->Owners.Num()) { return; }
-	if (Point & CoreBit) { DamageCore(*S, Point & ~CoreBit, FMath::Min(Damage, 600.f), BySide); return; }
+	if (Point & CoreBit) { DamageCore(*S, Point & ~CoreBit, FMath::Min(Damage, 600.f) * EyeSabotage::Armor, BySide); return; }   // (costruzioni) corazzato: la via buona e' la carica
 	if (Point & FlakBit) { DamageFlak(*S, Point & ~FlakBit, FMath::Min(Damage, 600.f), BySide); }
-	else if (Point & HeartBit) { DamageHeart(*S, Point & ~HeartBit, FMath::Min(Damage, 600.f), BySide); }
+	else if (Point & HeartBit) { DamageHeart(*S, Point & ~HeartBit, FMath::Min(Damage, 600.f) * EyeSabotage::Armor, BySide); }
 	// (senza segno e' lo scudo: non si fa niente. I muri sono blocchi del mondo: AEyeVoxelWorld)
 }
 
@@ -538,7 +595,7 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 	if (City < 0) { return; }
 	const FCityInfo& CI = L->Cities[City];
 	const float Reach = Radius * 2.f + 100.f;
-	if (const float Dc = FMath::Max(0.f, FVector::Dist(Center, CI.CoreFeet() + FVector(0.f, 0.f, 450.f)) - 450.f); Dc <= Reach) { DamageCore(*S, City, Damage * 2.f * (1.f - Dc / Reach), -1); }   // il nucleo
+	if (const float Dc = FMath::Max(0.f, FVector::Dist(Center, CI.CoreFeet() + FVector(0.f, 0.f, 450.f)) - 450.f); Dc <= Reach) { DamageCore(*S, City, Damage * 2.f * EyeSabotage::Armor * (1.f - Dc / Reach), -1); }   // il nucleo
 	// i muri li scava l'esplosione da sola; qui le contraeree sul tetto
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p)
 	{
@@ -556,7 +613,7 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 		{
 			const FVector At = HeartFeet(p) + FVector(0.f, 0.f, 200.f);
 			const float D = FMath::Max(0.f, FVector::Dist(Center, At) - 220.f);
-			if (D < Radius && !ShieldHit(this, Center, At, Skin)) { DamageHeart(*S, p, Damage * 1.5f * (1.f - D / Radius), -1); }
+			if (D < Radius && !ShieldHit(this, Center, At, Skin)) { DamageHeart(*S, p, Damage * 1.5f * EyeSabotage::Armor * (1.f - D / Radius), -1); }
 		}
 	}
 }
@@ -916,14 +973,15 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 		// sullo scudo: il colpo si spegne con un lampo azzurro, e si dice cosa fare
 		if (FX)
 		{
-			FX->Sparks(At, FVector::UpVector, 8, FLinearColor(0.3f, 0.6f, 1.f), 900.f);
-			FX->Flash(At, FLinearColor(0.3f, 0.6f, 1.f), 6.f, 500.f, 0.12f);
+			const FLinearColor Hue = DomeTouched(Ctx, At);   // (costruzioni) la pelle risponde li', col colore della fazione
+			FX->Sparks(At, FVector::UpVector, 8, Hue, 900.f);
+			FX->Flash(At, Hue, 6.f, 500.f, 0.12f);
 		}
 		W->SkinHit(At);   // l'onda sulla pelle
 		if (W->Time - W->ShieldMsgT > 5.f)
 		{
 			W->ShieldMsgT = W->Time;
-			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx)) { Me->ShowMessage(TEXT("LO SCUDO FERMA COLPI E MEZZI: ENTRA A PIEDI E ROMPI IL GENERATORE"), 3.5f, true); }
+			if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx)) { Me->ShowMessage(TEXT("LO SCUDO FERMA COLPI E MEZZI: ENTRA A PIEDI E PIANTA UNA CARICA SUL GENERATORE"), 3.5f, true); }
 		}
 		return;
 	}
@@ -939,6 +997,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 		const FEyeBarracksLook::EWhat What = FEyeBarracksLook::EWhat(FEyeBarracksLook::Flak + V->FlakLast);
 		UEyeBlockMesh* M = bFlak ? V->Flak[V->FlakLast] : V->Heart;
 		if (bFlak && V->Look && V->Look->Has(What)) { V->Look->Spark(What, At, Damage); }
+		else if (UEyeGenerator* G = bFlak ? nullptr : UEyeGenerator::Of(M)) { G->Spark(At, Damage); }   // (costruzioni)
 		else if (M && !M->bGhost) { M->Blast(At, Damage > 60.f ? 35.f : 18.f, true); }
 	}
 	if (FX) { FX->Sparks(At, FVector::UpVector, 5, FLinearColor(1.f, 0.7f, 0.3f), 700.f); }
@@ -1068,6 +1127,8 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	const FPoint& Pt = L->Points[p];
 	const int32 Own = PointOwner(this, p);
 	const int32 Style = Own;
+	const EyeBase::FState Built = EyeBase::StateOf(*Si, p);
+	const int32 TurretStyle = Built.bRazed ? Own : Built.Style;   // (costruzioni) la torretta e' quella dell'EDIFICIO: chi conquista spara con le torrette che ci trova, finche' non lo ricostruisce nel suo stile
 	const int32 GHP = V.Mode == 0 ? EyeConquest::ShieldHP(this, p) : 0;
 	const int32 GMode = EyeConquest::IsShielded(this, p) ? 0 : 1;
 	auto Make = [&](UEyeBlockMesh*& M, float Res, const FVector& At)
@@ -1082,6 +1143,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	{
 		const bool bBreak = V.HeartKey >= 0 && (V.HeartKey & 3) == 0 && Key >= 0 && (Key & 3) == 1;
 		V.HeartKey = Key;
+		if (UEyeGenerator* G = bBreak ? UEyeGenerator::Of(V.Heart) : nullptr) { G->Shatter(); }
 		if (V.Heart && !V.Heart->bGhost) { V.Heart->DestroyComponent(); V.Heart = nullptr; }
 		if (Key >= 0)
 		{
@@ -1113,14 +1175,14 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		if (V.ShieldStyle != Style)
 		{
 			for (int32& Fm : V.FlakMode) { Fm = -1; }   // la contraerea si ridipinge sotto, col suo stato
-			if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(V.Dome->GetMaterial(0))) { M->SetVectorParameterValue(TEXT("Colore"), SideColor(Style) * 0.45f + FLinearColor(0.1f, 0.35f, 0.9f) * 0.55f); }
+			if (UEyeShieldSkin* K = UEyeShieldSkin::Of(V.Dome)) { K->SetStyle(Style); }   // (costruzioni) lo scudo e' di chi comanda
 		}
 		const FVector GC = Pt.BarracksFeet() + FVector(0.f, 0.f, 900.f);
 		if (Was == 0 && GMode == 1 && FX)
 		{
-			// il campo si spezza: scintille azzurre lungo tutto il bordo
-			for (int32 k = 0; k < 12; ++k) { const FVector O = FRotator(0.f, k * 30.f, 0.f).Vector(); FX->Sparks(Pt.BarracksFeet() + O * EyeBase::ShieldOf(Si->Size).X + FVector(0.f, 0.f, 200.f + 160.f * (k % 4)), O, 10, FLinearColor(0.3f, 0.6f, 1.f), 1200.f); }
-			FX->Flash(Pt.BarracksFeet() + FVector(0.f, 0.f, 1000.f), FLinearColor(0.3f, 0.6f, 1.f), 12.f, 2500.f, 0.4f);   // lo scudo si spegne
+			// il campo si spezza: scintille lungo tutto il bordo
+			for (int32 k = 0; k < 12; ++k) { const FVector O = FRotator(0.f, k * 30.f, 0.f).Vector(); FX->Sparks(Pt.BarracksFeet() + O * EyeBase::ShieldOf(Si->Size).X + FVector(0.f, 0.f, 200.f + 160.f * (k % 4)), O, 10, UEyeShieldSkin::Color(Style), 1200.f); }
+			FX->Flash(Pt.BarracksFeet() + FVector(0.f, 0.f, 1000.f), UEyeShieldSkin::Color(Style), 12.f, 2500.f, 0.4f);   // lo scudo si spegne
 			if (Sfx) { Sfx->Play(TEXT("explosion_near"), GC, 0.8f, 1.6f, 9000.f); Sfx->Play(TEXT("glass_hit"), GC, 1.f, 0.5f, 9000.f); Sfx->Play(TEXT("collapse"), GC, 0.7f, 1.4f, 9000.f); }
 			V.ShieldBreak = 0.001f;
 			AEyeSurvivor::Shake(this, GC, 0.7f, 7000.f);
@@ -1153,19 +1215,20 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		for (int32 i = 0; i < Row.Num() && i < Up; ++i) { Want[Row[i]] = 0; }
 		for (int32 k = 0; k < 4; ++k)
 		{
-			if (!bFlakHere || V.FlakMode[k] == Want[k]) { continue; }
+			const FEyeBarracksLook::EWhat What = FEyeBarracksLook::EWhat(FEyeBarracksLook::Flak + k);
+			const bool bRestyle = V.FlakMode[k] == 0 && V.Look->Style[What] != TurretStyle;   // l'edificio e' passato a un'altra fazione
+			if (!bFlakHere || (V.FlakMode[k] == Want[k] && !bRestyle)) { continue; }
 			const int32 WasF = V.FlakMode[k];
 			const FVector Feet = FlakFeet(p, k);
-			const FEyeBarracksLook::EWhat What = FEyeBarracksLook::EWhat(FEyeBarracksLook::Flak + k);
 			UEyeBlockMesh* M = V.Flak[k];
 			if (WasF < 0) { V.FlakYaw[k] = (Feet - Mid).Rotation().Yaw; }   // le canne verso fuori
 			M->SetWorldLocationAndRotation(Feet, FRotator(0.f, V.FlakYaw[k], 0.f));
 			M->Cells.Reset();
-			if (Want[k] != 2) { PaintFlak(M, Style, FScale); }
+			if (Want[k] != 2) { PaintFlak(M, TurretStyle, FScale); }
 			if (Want[k] == 1) { BreakFlak(M); }
 			M->Rebuild();
-			V.Look->Show(this, M, What, Style, Want[k] == 0, FScale);
-			if (WasF == 0 && FX)
+			V.Look->Show(this, M, What, TurretStyle, Want[k] == 0, FScale);
+			if (WasF == 0 && Want[k] != 0 && FX)
 			{
 				const FVector FC = Feet + FVector(0.f, 0.f, 200.f);
 				FX->Fireball(FC, 320.f);
@@ -1188,7 +1251,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		{
 			const FVector2D Sz = EyeBase::ShieldOf(Si->Size);
 			const double Up = FMath::Clamp(1.0 - V.ShieldBreak, 0.05, 0.95), A = FMath::FRandRange(0.0, 2.0 * PI);
-			FX->LightShards(Pt.BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.0) * (Sz.X * FMath::Sqrt(1.0 - Up * Up)) + FVector(0.0, 0.0, Sz.Y * Up), 10, FLinearColor(0.3f, 0.6f, 1.f), 700.f);
+			FX->LightShards(Pt.BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.0) * (Sz.X * FMath::Sqrt(1.0 - Up * Up)) + FVector(0.0, 0.0, Sz.Y * Up), 10, UEyeShieldSkin::Color(Style), 700.f);
 		}
 		if (V.ShieldBreak >= 1.f) { V.ShieldBreak = 0.f; }
 	}
@@ -1203,22 +1266,22 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 			V.bMeIn = bIn;
 			if (V.bShieldOn && FVector::Dist2D(At, Pt.BarracksFeet()) < Pt.Half + 1200.f)
 			{
-				FX->Flash(At + FVector(0.f, 0.f, 60.f), FLinearColor(0.3f, 0.6f, 1.f), 5.f, 420.f, 0.18f);
-				FX->Sparks(At, FVector::UpVector, 12, FLinearColor(0.4f, 0.7f, 1.f), 500.f);
+				const FLinearColor Hue = DomeTouched(this, At);
+				FX->Flash(At + FVector(0.f, 0.f, 60.f), Hue, 5.f, 420.f, 0.18f);
+				FX->Sparks(At, FVector::UpVector, 12, Hue, 500.f);
 				if (Sfx) { Sfx->Play(TEXT("build"), At, 0.5f, 1.8f, 2500.f); }
 			}
 		}
 	}
 	const bool bSee = V.ShieldK > 0.01f;
 	if (V.Dome->GetVisibleFlag() != bSee) { V.Dome->SetVisibility(bSee); }
-	if (bSee)
+	if (UEyeGenerator* G = GHP > 0 ? UEyeGenerator::Of(V.Heart) : nullptr) { G->SetLife(GHP * 0.01f); }
 	{
-		if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(V.Dome->GetMaterial(0)))
+		if (UEyeShieldSkin* K = UEyeShieldSkin::Of(V.Dome))
 		{
 			const float Weak = GHP > 0 && GHP < 35 ? 0.55f + 0.45f * FMath::Sin(Time * 23.f) * FMath::Sin(Time * 7.3f) : 1.f;
-			M->SetScalarParameterValue(TEXT("Forza"), V.ShieldK * Weak * (Me && Me->GetFaction() == Own ? 0.55f : 1.f));
-			M->SetScalarParameterValue(TEXT("Sale"), V.ShieldK);
-			SkinTo(M, V.Dome, V.ShieldBreak);
+			K->Show(V.ShieldK * Weak * (Me && Me->GetFaction() == Own ? 0.55f : 1.f), V.ShieldBreak > 0.f ? 1.f - V.ShieldBreak : V.ShieldK, V.bShieldOn);
+			if (UMaterialInstanceDynamic* M = K->Plain()) { M->SetScalarParameterValue(TEXT("Sale"), V.ShieldK); SkinTo(M, V.Dome, V.ShieldBreak); }   // i predoni tengono la cupola a esagoni, che va in pezzi
 		}
 	}
 
@@ -1285,6 +1348,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 			const float Out = (V.Flak[k]->GetComponentLocation() - Mid).Rotation().Yaw;
 			V.FlakYaw[k] = Out + FMath::FInterpConstantTo(FMath::FindDeltaAngleDegrees(Out, V.FlakYaw[k]), 28.f * FMath::Sin(Time * 0.35f + k * 1.7f + p), Dt, 45.f);
 			V.Flak[k]->SetWorldRotation(FRotator(0.f, V.FlakYaw[k], 0.f));
+			if (UEyeTurretLook* TL = UEyeTurretLook::Of(V.Flak[k])) { TL->Rest(); }
 		}
 		return;
 	}
@@ -1295,6 +1359,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		const float Out = (V.Flak[k]->GetComponentLocation() - Mid).Rotation().Yaw, Aim = (Tgt - V.Flak[k]->GetComponentLocation()).Rotation().Yaw;
 		V.FlakYaw[k] = Out + FMath::FInterpConstantTo(FMath::FindDeltaAngleDegrees(Out, V.FlakYaw[k]), FMath::Clamp(FMath::FindDeltaAngleDegrees(Out, Aim), -98.f, 98.f), Dt, 140.f);
 		V.Flak[k]->SetWorldRotation(FRotator(0.f, V.FlakYaw[k], 0.f));
+		if (UEyeTurretLook* TL = UEyeTurretLook::Of(V.Flak[k])) { TL->AimAt(Tgt); }
 	}
 	V.FlakWarnT -= Dt;
 	if (V.FlakWarnT <= 0.f && !ShipTgt && CapTgt < 0)
@@ -1308,13 +1373,14 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	// sparano a turno: meno ne restano, meno spesso arriva il colpo
 	V.FlakTurn = (V.FlakTurn + 1) % 4;
 	if (V.FlakMode[V.FlakTurn] != 0) { return; }
-	const FVector Muzzle = V.Flak[V.FlakTurn]->GetComponentTransform().TransformPosition(FVector(480.f, 0.f, 300.f) * FScale);
+	UEyeTurretLook* Gun = UEyeTurretLook::Of(V.Flak[V.FlakTurn]);
+	const FVector Muzzle = Gun ? Gun->Fire() : V.Flak[V.FlakTurn]->GetComponentTransform().TransformPosition(FVector(480.f, 0.f, 300.f) * FScale);
 	// la granata scoppia vicino alla nave: piu' e' lontana, piu' sbaglia
 	const float D = To.Size();
 	const FVector Burst = Tgt + FMath::VRand() * FMath::FRandRange(0.f, CapTgt >= 0 ? 600.f : 350.f + D * 0.035f);
 	if (FX)
 	{
-		FX->Flash(Muzzle, FLinearColor(1.f, 0.7f, 0.3f), 10.f, 1200.f, 0.1f);
+		FX->Flash(Muzzle, Gun ? Gun->Glow() : FLinearColor(1.f, 0.7f, 0.3f), 10.f, 1200.f, 0.1f);
 		FX->Smoke(Muzzle, 1, 160.f, FLinearColor(0.2f, 0.2f, 0.2f), 1.5f, 40.f);
 		FEyeParticle Pc;
 		Pc.Pos = Burst;

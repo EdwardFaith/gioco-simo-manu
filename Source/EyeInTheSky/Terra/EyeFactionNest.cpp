@@ -81,7 +81,7 @@ namespace EyeHalls
 			const int32 Size;
 			FNest(FPlan& In, int32 InSize) : FKit(In), D(InSize), Size(InSize) {}
 
-			static uint8 Meat(int32 X, int32 Y, int32 Z) { return Rnd(FMath::FloorToInt(X / 3.f) + Z / 2 * 31, FMath::FloorToInt(Y / 3.f), 11) < 0.22f ? (uint8)FleshDark : (uint8)FleshRed; }
+			static uint8 Meat(int32 X, int32 Y, int32 Z) { return Rnd(FMath::FloorToInt(X / 3.f) + Z / 2 * 31, FMath::FloorToInt(Y / 3.f), 11) < 0.22f ? (uint8)Flesh : (uint8)FleshRed; }   // (niente FleshDark sparso: da solo diventa un ramo tondo che buca la veste)
 			bool Inside(int32 X, int32 Y, int32 Z) const { return D.Within(X + 0.5f, Y + 0.5f, Z + 0.5f, 2.f); }
 			int32 Phase(int32 X) const { return ((X + D.H) % 6 + 6) % 6; }
 			void Line(const FVector3f& A, const FVector3f& B, float R0, float R1, uint8 T)
@@ -118,9 +118,9 @@ namespace EyeHalls
 					const float X = x + 0.5f, Y = y + 0.5f, Z = z + 0.5f, Up = Z / (D.High * FMath::Max(0.2f, D.Wide(X)));
 					const int32 Ph = Phase(x);
 					const bool bRib = Ph < 2 && Up > 0.2f && X < D.Xf - 1.f;
-					if (!D.Within(X, Y, Z, bRib ? -1.f : 0.f)) { continue; }
+					if (!D.Within(X, Y, Z, 0.f)) { continue; }
 					uint8 T = Meat(x, y, z);
-					if (bRib) { T = D.Within(X, Y, Z, 1.f) ? (uint8)BoneWall : (uint8)Chitin; }   // fuori l'anello lucido, dentro la costola
+					if (bRib) { T = D.Within(X, Y, Z, 1.f) ? Meat(x, y, z) : (uint8)Chitin; }   // fuori l'anello lucido (la costola di dentro e' della veste)
 					else if ((Ph == 3 || Ph == 4) && Up < 0.72f && X < D.Xf - 3.f && X > D.Xb + 5.f && ((z >= 4 && z < 6) || (D.Loft && z >= D.Loft + 3 && z < D.Loft + 5))) { T = EggGlow; }
 					Set(x, y, z, T);
 				}
@@ -129,7 +129,7 @@ namespace EyeHalls
 				{
 					if (Phase(x) != 0) { continue; }
 					const float T = D.High * D.Wide(x + 1.f);
-					Line(FVector3f(x + 1.f, 0.f, T - 0.5f), FVector3f(x - 1.5f, 0.f, T + 4.f), 1.2f, 0.6f, BoneWall);
+					Line(FVector3f(x + 1.f, 0.f, T - 0.5f), FVector3f(x - 1.5f, 0.f, T + 4.f), 0.9f, 0.45f, BoneWall);
 				}
 			}
 
@@ -139,9 +139,9 @@ namespace EyeHalls
 				{
 					const float X = i * D.H * 0.34f - 1.f, F = D.Wide(X);
 					const FVector3f A(X, S * D.Wm * F * 0.86f, D.High * F * 0.5f), Knee(X + i * 1.5f, S * (D.H - 2.6f), D.High * 0.80f), Foot(X + i * 2.5f, S * (D.H - 1.6f), 0.f);
-					Line(A, Knee, 1.7f, 1.5f, Chitin);
-					Line(Knee, Foot, 1.6f, 1.1f, Chitin);
-					Line(Knee, Knee + FVector3f(0.f, S * 0.6f, 3.f), 1.1f, 0.6f, BoneWall);
+					Line(A, Knee, 1.1f, 1.f, Chitin);
+					Line(Knee, Foot, 1.15f, 0.95f, Chitin);
+					Line(Knee, Knee + FVector3f(0.f, S * 0.6f, 3.f), 0.8f, 0.45f, BoneWall);
 				}
 			}
 
@@ -154,7 +154,7 @@ namespace EyeHalls
 					const float Dx = x + 0.5f - Sx * C, Dy = y + 0.5f - Sy * C, L = FMath::Sqrt(Dx * Dx + Dy * Dy);
 					for (int32 z = 0; z <= Top; ++z)
 					{
-						const float R = z >= Top - 3 ? 2.2f + 0.6f * (z - Top + 4) : 2.1f + 0.45f * FMath::Sin(z * 1.05f) + (z == 0 ? 0.9f : 0.f);
+						const float R = FMath::Min(z >= Top - 3 ? 2.7f + 0.5f * (z - Top + 4) : 2.8f + 0.3f * FMath::Sin(z * 1.05f) + (z == 0 ? 0.9f : 0.f), 4.f) * Cs / 4.f;
 						if (z == Top ? L < Cs * 1.25f : L < R) { if (P.Get(x, y, z) == 0 && !Inside(x, y, z)) { Set(x, y, z, z == Top || z % 6 == 5 ? (uint8)Chitin : Meat(x, y, z)); } }
 					}
 				}
@@ -169,20 +169,19 @@ namespace EyeHalls
 				{
 					const float E = FMath::Square((y + 0.5f) / W) + FMath::Square((z + 0.5f) / T);
 					if (E < 1.f) { Set(x, y, z, 0); }
-					else if (x >= Xf - 1 && E < 1.75f) { Set(x, y, z, x > Xf ? (uint8)FleshRed : Meat(x, y, z)); }   // il labbro
+					else if (x >= Xf - 1 && E < 1.75f) { Set(x, y, z, x >= Xf ? (uint8)HiddenHull : Meat(x, y, z)); }   // il labbro (si vede quello scolpito di EyeHallDress: i blocchi lo bucavano)
 				}
 				// i denti: pendono, ma sotto ci si passa in piedi
 				for (int32 y = -D.Door; y < D.Door; ++y)
 				{
 					const int32 Top = FMath::FloorToInt(T * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square((y + 0.5f) / W))));
-					if (y & 1) { for (int32 z = 5; z <= Top; ++z) { if (P.Get(Xf, y, z) == 0) { Set(Xf, y, z, BoneWall); } } }
+					if (y & 1) { for (int32 z = 5; z <= Top; ++z) { if (P.Get(Xf, y, z) == 0) { Set(Xf, y, z, HiddenHull); } } }
 				}
+				const float Km = W / 4.5f;   // (largo come la bocca della veste)
 				for (int32 S : { -1, 1 })
 				{
-					Line(FVector3f(D.Xf, S * (D.Door + 3.2f), 0.f), FVector3f(D.H - 0.6f, S * (D.Door + 3.4f), 5.f), 1.2f, 1.f, Chitin);
-					Line(FVector3f(D.H - 0.6f, S * (D.Door + 3.4f), 5.f), FVector3f(D.H + 0.6f, S * (D.Door + 1.4f), 9.f), 1.f, 0.6f, Chitin);
-					// gli occhi, sopra la bocca
-					for (int32 i = 0; i < 3; ++i) { const int32 Y = Side(S, 1 + 2 * i), Z = 11 - i; for (int32 x = D.H; x > 0; --x) { if (P.Get(x, Y, Z) != 0) { Set(x, Y, Z, EggGlow); Set(x, Y, Z - 1, EggGlow); break; } } }
+					Line(FVector3f(D.Xf, S * 7.8f * Km, 0.f), FVector3f(D.H - 0.6f, S * 7.9f * Km, 5.f), 0.8f, 0.7f, HiddenHull);   // (si vedono le mandibole della veste)
+					Line(FVector3f(D.H - 0.6f, S * 7.9f * Km, 5.f), FVector3f(D.H + 0.6f, S * 5.4f * Km, 9.f), 0.7f, 0.45f, HiddenHull);
 				}
 			}
 
@@ -206,14 +205,14 @@ namespace EyeHalls
 				for (int32 y = -D.H; y < D.H; ++y) for (int32 x = D.X2; x <= X3; ++x)
 				{
 					if (!Inside(x, y, Z - 1)) { continue; }
-					Set(x, y, Z - 1, x == D.X2 || Phase(x) == 0 ? BoneWall : FleshDark);
+					Set(x, y, Z - 1, FleshDark);
 					const bool bRamp = y >= Side(-1, D.Ramp + 2) && (y >= D.Ramp - 1 || y <= Side(-1, D.Ramp - 1));
-					if ((x == X3 || (x == D.X2 && !bRamp)) && Inside(x, y, Z)) { Set(x, y, Z, BoneWall); if (y & 1) { Set(x, y, Z + 1, BoneWall); } }
+					if ((x == X3 || (x == D.X2 && !bRamp)) && Inside(x, y, Z)) { Set(x, y, Z, BoneWall); if (y & 1) { Set(x, y, Z + 1, HiddenHull); } }
 				}
 				for (int32 i = 0; i < Z; ++i) for (int32 S : { -1, 1 }) for (int32 k = 0; k < 3; ++k)
 				{
 					const int32 x = D.X2 - Z + i, y = Side(S, D.Ramp + k);
-					for (int32 z = FMath::Max(0, i - 3); z <= i; ++z) { if (Inside(x, y, z)) { Set(x, y, z, z == i ? (uint8)Chitin : Meat(x, y, z)); } }
+					for (int32 z = FMath::Max(0, i - 1); z <= i; ++z) { if (Inside(x, y, z)) { Set(x, y, z, HiddenHull); } }   // (si vede VN_Rampa)
 				}
 				for (int32 S : { -1, 1 }) { const float A = S * D.Ramp, B = S * (D.Ramp + 3.f); Taken.Add({ FBox2f(FVector2f(D.X2 - Z - 3.f, FMath::Min(A, B)), FVector2f(D.X2 + 3.5f, FMath::Max(A, B))), 0, Z + 5 }); }
 				Taken.Add({ FBox2f(FVector2f((float)D.X2, (float)-D.H), FVector2f(D.X2 + 3.5f, (float)D.H)), Z, Z + 5 });   // in cima alle rampe si passa
@@ -240,15 +239,16 @@ namespace EyeHalls
 				};
 				const float Xe = Cr.Num() ? Cr[0].At.X : 0.f;
 				Wall(Rack, Xe + 2.f, -1, 0); Wall(MedBed, Xe + 2.f, 1, 0); Wall(Rack, Xe + 6.f, -1, 0); Wall(Cabinet, Xe + 6.f, 1, 0);
-				if (!D.Loft) { Wall(Locker, Xe - 2.f, 1, 0); Wall(Bunk, D.Qx - 2.f, 1, 0); return; }
-				for (int32 x = D.X2 + 5; x < D.H - 4; x += 4) { for (int32 S : { -1, 1 }) { Wall(Bunk, x, S, D.Loft); Wall(Locker, x + 2.f, S, D.Loft); } }
+				if (!D.Loft) { Wall(Locker, Xe - 2.f, 1, 0); Wall(Sleep, D.Qx - 2.f, 1, 0); Wall(Sleep, D.Qx - 2.f, -1, 0); return; }
+				for (float x = D.X2 + 4.8f; x < D.H - 3.f; x += 2.3f) { for (int32 S : { -1, 1 }) { Wall(Sleep, x, S, D.Loft); } }   // celle una accanto all'altra: un favo
+				for (int32 S : { -1, 1 }) { Wall(Locker, Xe - 3.f, S, 0); }
 			}
 
 			void Lamps()
 			{
 				const float Y = 4.4f * D.K + 1.6f;
 				for (int32 S : { -1, 1 }) { P.Lights.Add(FVector3f(D.Qx - 3.f, S * Y, 6.5f)); }
-				P.Lights.Add(FVector3f(D.H - 7.f, 0.f, 5.8f));
+				P.Lights.Add(FVector3f(D.H - 9.f, 0.f, 4.2f));   // (bassa: il soffitto bagnato, da vicino, brillava bianco)
 				P.Lights.Add(FVector3f(D.Qx + 8.f * D.K, 0.f, 5.8f));
 				if (D.Loft) { P.Lights.Add(FVector3f(D.X2 + 4.f, 0.f, D.Loft + 4.5f)); }
 			}

@@ -467,6 +467,26 @@ struct FEyeNetFrontline
 };
 
 /** (Manu) Lo stato della guerra galattica: lo decide chi ospita, tutti lo copiano. */
+/** (Claude delle costruzioni) UNA CARICA SU UN GENERATORE (Terra/EyeSabotage.h): scoppia quando Left arriva a zero, se chi difende non la toglie prima. */
+USTRUCT()
+struct FEyeNetSabotage
+{
+	GENERATED_BODY()
+
+	/** Citta' | AEyeWar::CoreBit, oppure punto | AEyeWar::HeartBit. */
+	UPROPERTY() int32 Id = -1;
+	UPROPERTY() uint8 Side = 0;
+	/** Secondi allo scoppio. */
+	UPROPERTY() uint8 Left = 20;
+	/** Un difensore ci sta mettendo le mani. */
+	UPROPERTY() bool bPulled = false;
+	UPROPERTY() FVector_NetQuantize At = FVector::ZeroVector;
+	UPROPERTY() FVector_NetQuantizeNormal N = FVector::UpVector;
+	// solo chi ospita (bLive: piantata in questa partita, non riletta da un salvataggio)
+	float Fuse = 0.f, Pull = 0.f;
+	bool bLive = false;
+};
+
 USTRUCT()
 struct FEyeNetConquest
 {
@@ -500,6 +520,8 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<uint8> Hearts;
 	/** (Claude di Manu) IL NUCLEO di ogni CITTA' (Terra/EyeCityShield.h): 1..100 la sua vita (scudo della citta' acceso), 0 rotto, 101..199 gli operai lo rifanno. */
 	UPROPERTY() TArray<uint8> Cores;
+	/** (Claude delle costruzioni) le cariche piantate sui generatori. */
+	UPROPERTY() TArray<FEyeNetSabotage> Sabotages;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;

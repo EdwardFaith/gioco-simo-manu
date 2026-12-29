@@ -466,6 +466,7 @@ FVector AEyeHorde::Route(const FUnit& U, const FVector& To) const
 	const FPoint& Pt = L->Points[U.Base];
 	const FTransform X = BaseFrame(Pt);
 	const FVector A3 = X.InverseTransformPosition(U.Pos), B3 = X.InverseTransformPosition(To);
+	if (A3.Z > 350.0 && FMath::Abs(B3.Z - A3.Z) < 250.0) { return To; }   // (Claude delle costruzioni) e' gia' di sopra, nella sala rotonda del tempio: niente portone
 	const FVector2D A(A3.X, A3.Y), B(B3.X, B3.Y);
 	const double H = Walls(Pt) + 60.0, O = H + 300.0;   // i muri coi contrafforti, e il giro largo
 	auto In = [&](const FVector2D& P) { return FMath::Abs(P.X) < H && FMath::Abs(P.Y) < H; };

@@ -12,6 +12,7 @@
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeShieldLook.h"
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
@@ -39,7 +40,6 @@ namespace
 		return S ? &S->Conquest : nullptr;
 	}
 
-	FLinearColor DomeColor(int32 Side) { return SideColor(Side) * 0.4f + FLinearColor(0.1f, 0.35f, 0.9f) * 0.6f; }
 
 	/** I cubetti del nucleo: riempiono il modello (Tools/nucleo_blender.py), si vedono nei buchi. */
 	void PaintCore(UEyeBlockMesh* M, int32 Style, bool bBroken)
@@ -117,10 +117,9 @@ namespace
 		M->bNeverDistanceCull = true;
 		M->RegisterComponent();
 		M->CreateMeshSection_LinearColor(0, V, T, N, UV, C);
-		UMaterialInstanceDynamic* Mi = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_Scudo")), Owner);
-		if (Mi) { Mi->SetVectorParameterValue(TEXT("Colore"), DomeColor(S.Owner)); }
-		M->SetMaterial(0, Mi);
 		M->SetWorldLocation(S.C);
+		// (costruzioni) la pelle e i pezzi volanti della fazione: saette, aureole alate, sciame
+		UEyeShieldSkin::Wear(M, S.R, S.H, 2.f, FMath::Clamp(S.R / 6000.0, 1.0, 7.0))->SetStyle(S.Owner);
 		return M;
 	}
 }
@@ -204,6 +203,8 @@ namespace EyeCityShield
 	void Paint(UEyeBlockMesh* M, int32 Owner, bool bBroken)
 	{
 		const int32 St = Owner == 1 || Owner == 2 ? Owner : 0;
+		// (costruzioni) i generatori scelti da Simo: torre del fulmine, campana dell'anima, alveare. Il nucleo di prima resta se manca il modello
+		if (EyeAssets::CloseBody(*FString::Printf(TEXT("GEN_%c_%s"), TEXT("ROV")[St], bBroken ? TEXT("Rotto") : (St == 0 ? TEXT("Torre") : TEXT("Base"))))) { UEyeGenerator::Mount(M, St, bBroken); return; }
 		PaintCore(M, St, bBroken);
 		const FLinearColor In[3] = { FLinearColor(0.5f, 0.05f, 0.02f), FLinearColor(0.8f, 0.55f, 0.15f), FLinearColor(0.12f, 0.45f, 0.06f) };
 		if (!bBroken) { M->SetShell(EyeAssets::CloseBody(*FString::Printf(TEXT("NUC_%c"), TEXT("ROV")[St])), false, In[St], 1.2f); }
@@ -317,8 +318,9 @@ namespace EyeCityShield
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx); FX && Now - FxAt > 0.12)
 		{
 			FxAt = Now;
-			FX->Sparks(At, FVector::UpVector, 14, ShieldBlue, 1400.f);
-			FX->Flash(At, ShieldBlue, 9.f, 1800.f, 0.16f);
+			const FLinearColor Hue = AEyeWar::DomeTouched(Ctx, At);   // (costruzioni) la pelle risponde li', col colore della fazione
+			FX->Sparks(At, FVector::UpVector, 14, Hue, 1400.f);
+			FX->Flash(At, Hue, 9.f, 1800.f, 0.16f);
 			if (AEyeWar* War = AEyeWar::Get(Ctx)) { War->SkinHit(At); }   // l'onda sulla pelle
 			if (UEyeSfx* S = UEyeSfx::Get(Ctx)) { S->Play(TEXT("build"), At, 0.5f, 1.7f, 12000.f); }
 		}
@@ -474,6 +476,7 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		if (FVector::Dist2D(Feet, View) < CoreSeeDist && (!V.M || V.Mode != Mode || V.Style != Own))
 		{
 			const int32 Was = V.Mode;
+			if (UEyeGenerator* G = Was == 0 && Mode == 1 ? UEyeGenerator::Of(V.M) : nullptr) { G->Shatter(); }
 			if (V.M) { V.M->DestroyComponent(); }
 			V.M = EyeBlocks::NewMesh(this, GetRootComponent(), 25.f, true);
 			V.M->SetWorldLocationAndRotation(Feet, (Feet - CI.Center()).GetSafeNormal2D().Rotation());   // l'occhio guarda fuori, da dove arriva chi attacca
@@ -494,6 +497,7 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 			}
 			else if (Was == 1 && Mode == 0 && FX) { FX->Flash(Mid, SideColor(Own), 30.f, 4000.f, 1.f); if (Sfx) { Sfx->Play(TEXT("bell"), Mid, 1.f, 0.8f, 30000.f); } }
 		}
+		if (UEyeGenerator* G = Mode == 0 ? UEyeGenerator::Of(V.M) : nullptr) { G->SetLife(HP * 0.01f); }
 		if (V.M && FX)
 		{
 			V.FxT -= Dt;
@@ -557,16 +561,17 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		}
 		else { V.K = FMath::FInterpConstantTo(V.K, bOn ? 1.f : 0.f, Dt, bOn ? 0.35f : 0.8f); }
 		if (!V.Dome) { continue; }
-		if (V.DomeStyle != Own) { V.DomeStyle = Own; if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(V.Dome->GetMaterial(0))) { M->SetVectorParameterValue(TEXT("Colore"), DomeColor(Own)); } }
+		UEyeShieldSkin* Skin = UEyeShieldSkin::Of(V.Dome);
+		V.DomeStyle = Own;
+		if (Skin) { Skin->SetStyle(Own); }
 		const bool bSee = V.K > 0.01f;
 		if (V.Dome->GetVisibleFlag() != bSee) { V.Dome->SetVisibility(bSee); }
-		if (UMaterialInstanceDynamic* M = bSee ? Cast<UMaterialInstanceDynamic>(V.Dome->GetMaterial(0)) : nullptr)
+		if (Skin)
 		{
 			const float Weak = HP > 0 && HP < 40 ? 0.6f + 0.4f * FMath::Sin(Time * 19.f) * FMath::Sin(Time * 6.1f) : 1.f;
 			const bool bMine = Me && (int32)Me->GetFaction() == Own;
-			M->SetScalarParameterValue(TEXT("Forza"), V.K * (V.Rompe > 0.f ? 0.9f : Weak * (bMine ? 0.22f : 0.5f)));
-			M->SetScalarParameterValue(TEXT("Sale"), V.K);
-			SkinTo(M, V.Dome, V.Rompe);
+			Skin->Show(V.K * (V.Rompe > 0.f ? 1.f : Weak * (bMine ? 0.5f : 1.f)), V.Rompe > 0.f ? 1.f - V.Rompe : V.K, bOn);
+			if (UMaterialInstanceDynamic* M = Skin->Plain()) { M->SetScalarParameterValue(TEXT("Forza"), V.K * (V.Rompe > 0.f ? 0.9f : Weak * (bMine ? 0.22f : 0.5f))); M->SetScalarParameterValue(TEXT("Sale"), V.K); SkinTo(M, V.Dome, V.Rompe); }   // i predoni
 		}
 	}
 }
@@ -664,13 +669,14 @@ void AEyeWar::DomeRain(const EyeCityShield::FDome& D, float Rompe, const FVector
 {
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	if (!FX) { return; }
+	const FLinearColor Hue = UEyeShieldSkin::Color(D.Owner);   // (costruzioni) i pezzi hanno il colore della fazione
 	const double Face = FMath::Atan2(View.Y - D.C.Y, View.X - D.C.X);
 	for (int32 k = 0; k < 7; ++k)
 	{
 		const double Up = FMath::Clamp(1.05 - Rompe * 1.1 + FMath::FRandRange(-0.25, 0.25), 0.03, 0.98);
 		const double Side = FMath::Pow(1.0 - Up * Up * Up, 1.0 / 3.0), A = Face + FMath::FRandRange(-0.9, 0.9);
 		const FVector P = D.C + FVector(FMath::Cos(A) * Side * D.R, FMath::Sin(A) * Side * D.R, Up * D.H);
-		FX->LightShards(P, 14, ShieldBlue, 1600.f);
+		FX->LightShards(P, 14, Hue, 1600.f);
 		for (int32 j = 0; j < 5; ++j)
 		{
 			// le schegge larghe, che volteggiano giu'
@@ -683,13 +689,13 @@ void AEyeWar::DomeRain(const EyeCityShield::FDome& D, float Rompe, const FVector
 			S.Life = FMath::FRandRange(2.2f, 4.2f);
 			S.Gravity = 620.f;
 			S.Drag = 0.35f;
-			S.Color = ShieldBlue;
+			S.Color = Hue;
 			S.Emissive = 5.f;
 			S.Flags = EyeFX::Fade;
 			FX->Spawn(S, true);
 		}
 	}
-	if (Rompe < 0.5f) { FX->Flash(FVector(View.X, View.Y, D.C.Z + D.H * 0.7), ShieldBlue, 200000.f, 20000.f, 0.25f); }
+	if (Rompe < 0.5f) { FX->Flash(FVector(View.X, View.Y, D.C.Z + D.H * 0.7), Hue, 200000.f, 20000.f, 0.25f); }
 }
 
 int32 AEyeWar::RayCore(const FVector& Start, const FVector& Dir, float& Best, int32 IgnoreSide) const
@@ -714,9 +720,36 @@ bool AEyeWar::PushCore(FVector& Center, float Radius) const
 	return bAny;
 }
 
+/** (costruzioni) Un colpo sulla pelle di uno scudo, citta' o caserma: l'anello si allarga da li'. Ritorna il colore della fazione. */
+FLinearColor AEyeWar::DomeTouched(const UObject* Ctx, const FVector& At)
+{
+	const AEyeWar* W = AEyeWar::Get(Ctx);
+	UEyeShieldSkin* Best = nullptr;
+	double Gap = 1500.0;
+	auto Look = [&](const USceneComponent* D, double R, double H)
+	{
+		UEyeShieldSkin* K = D && D->GetVisibleFlag() ? UEyeShieldSkin::Of(D) : nullptr;
+		if (!K) { return; }
+		const FVector L = At - D->GetComponentLocation();
+		const double G = FMath::Abs(FMath::Pow(FMath::Pow(L.Size2D() / R, 3.0) + FMath::Pow(FMath::Max(0.0, L.Z) / H, 3.0), 1.0 / 3.0) - 1.0) * R;
+		if (G < Gap) { Gap = G; Best = K; }
+	};
+	if (W)
+	{
+		for (const TPair<int32, FCoreVis>& It : W->CoreVis) { if (It.Value.Dome) { const EyeCityShield::FDome D = EyeCityShield::Shape(W, It.Key); Look(It.Value.Dome, D.R, D.H); } }
+		for (const TPair<int32, FBarracksVis>& It : W->BarracksVis) { if (It.Value.Dome) { const FBoxSphereBounds B = It.Value.Dome->Bounds; Look(It.Value.Dome, B.BoxExtent.X, B.BoxExtent.Z * 2.0); } }
+	}
+	if (Best) { Best->Hit(At); return UEyeShieldSkin::Color(Best->GetStyle()); }
+	return ShieldBlue;
+}
+
 void AEyeWar::ChipCore(int32 City, float Damage, const FVector& At)
 {
-	if (FCoreVis* V = CoreVis.Find(City); V && V->M && V->Mode == 0) { V->M->Blast(At, Damage > 60.f ? 60.f : 26.f, true); }
+	if (FCoreVis* V = CoreVis.Find(City); V && V->M && V->Mode == 0)
+	{
+		if (UEyeGenerator* G = UEyeGenerator::Of(V->M)) { G->Spark(At, Damage); }
+		else { V->M->Blast(At, Damage > 60.f ? 60.f : 26.f, true); }
+	}
 }
 
 /** Le esplosioni: i cubetti saltano qui, il danno lo conta chi ospita. */
@@ -724,6 +757,10 @@ void AEyeWar::BlastCores(const FVector& Center, float Radius)
 {
 	for (TPair<int32, FCoreVis>& It : CoreVis)
 	{
-		if (It.Value.M && It.Value.Mode == 0 && FVector::DistSquared(It.Value.M->GetComponentLocation() + FVector(0.f, 0.f, 500.f), Center) < FMath::Square(Radius + 900.f)) { It.Value.M->Blast(Center, Radius * 0.55f, true); }
+		if (It.Value.M && It.Value.Mode == 0 && FVector::DistSquared(It.Value.M->GetComponentLocation() + FVector(0.f, 0.f, 500.f), Center) < FMath::Square(Radius + 900.f))
+		{
+			if (UEyeGenerator* G = UEyeGenerator::Of(It.Value.M)) { G->Spark(Center, FMath::Min(Radius, 180.f)); }
+			else { It.Value.M->Blast(Center, Radius * 0.55f, true); }
+		}
 	}
 }

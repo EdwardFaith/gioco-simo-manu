@@ -537,22 +537,22 @@ void UEyeBaseHeart::Trial(AEyeVoxelWorld* W, AEyeSurvivor* Me, float Dt)
 	const float B = P.Half, X1 = P.HallX1, N = P.HallHalf, Rf = P.Floors * 8.f;
 	struct FView { const TCHAR* Name; FVector3f At, Look; };
 	const FView Forge[] = {
-		{ TEXT("1_davanti"), FVector3f(B + 30.f, 9.f, 12.f), FVector3f(0.f, 0.f, 13.f) },
+		{ TEXT("1_davanti"), FVector3f(B + 20.f, 7.f, 11.f), FVector3f(0.f, 0.f, 11.f) },
 		{ TEXT("2_angolo"), FVector3f(B + 24.f, B + 20.f, 40.f), FVector3f(-2.f, 0.f, 10.f) },
 		{ TEXT("3_dietro"), FVector3f(-B - 26.f, B + 14.f, 38.f), FVector3f(-4.f, 0.f, 12.f) },
 		{ TEXT("4_porta"), FVector3f(B + 10.f, 2.f, 3.4f), FVector3f(0.f, 0.f, 6.f) },
 		{ TEXT("5_sala"), FVector3f(X1 - 1.f, 0.f, 4.f), FVector3f(H.At.X, 0.f, 5.f) },
 		{ TEXT("6_crogiolo"), FVector3f(H.At.X + H.Radius + 5.5f, 3.f, 5.f), FVector3f(H.At.X, 0.f, 5.f) },
 		{ TEXT("7_stampo"), FVector3f(P.HallX0 + 6.5f, 0.f, 4.f), FVector3f(P.HallX0 + 1.f, N * 0.6f, 3.f) },
-		{ TEXT("8_ballatoio"), FVector3f(B - 4.f, N * 0.4f, 12.f), FVector3f(H.At.X, -1.f, 4.f) },
-		{ TEXT("9_ala"), FVector3f(B - 3.f, -(N + B) * 0.5f, 4.f), FVector3f(-B * 0.4f, -(N + B) * 0.5f - 1.f, 3.f) },
+		{ TEXT("8_dormitorio"), FVector3f(B * 0.05f, N + 2.2f, 8.1f), FVector3f(-B * 0.38f, B - 2.f, 6.9f) },
+		{ TEXT("9_ala"), FVector3f(B - 3.f, -N - 2.4f, 0.1f), FVector3f(-B * 0.4f, -(N + B) * 0.5f - 1.f, 0.9f) },
 		{ TEXT("10_tetto"), FVector3f(B - 3.f, (N + B) * 0.5f, Rf + 4.f), FVector3f(H.At.X, 0.f, Rf + 7.f) },
 		{ TEXT("11_rotto"), FVector3f(H.At.X + H.Radius + 5.5f, 3.f, 5.f), FVector3f(H.At.X, 0.f, 4.f) },
 	};
 	const EyeHalls::FTempleDim TD(Si.Size);
 	const float F = TD.Fl, Sh = TD.R;
 	const FView Temple[] = {
-		{ TEXT("1_davanti"), FVector3f(B + 30.f, 11.f, 14.f), FVector3f(0.f, 0.f, 16.f) },
+		{ TEXT("1_davanti"), FVector3f(B + 21.f, 8.f, 13.f), FVector3f(0.f, 0.f, 15.f) },
 		{ TEXT("2_angolo"), FVector3f(B + 24.f, B + 20.f, 40.f), FVector3f(-2.f, 0.f, 16.f) },
 		{ TEXT("3_dietro"), FVector3f(-B - 26.f, B + 14.f, 30.f), FVector3f(-2.f, 0.f, 15.f) },
 		{ TEXT("4_scala"), FVector3f(B + 5.f, 1.f, 3.4f), FVector3f(TD.Xt, 0.f, F) },
@@ -561,7 +561,7 @@ void UEyeBaseHeart::Trial(AEyeVoxelWorld* W, AEyeSurvivor* Me, float Dt)
 		{ TEXT("7_statua2"), FVector3f(-Sh + 11.5f, 2.f, F + 2.6f), FVector3f(-Sh + 5.6f, 0.f, F + 3.f) },
 		{ TEXT("8_ballatoio"), FVector3f(Sh * 0.8f + 1.f, Sh * 0.8f + 1.f, F + 3.4f), FVector3f(-2.f, Sh + 3.f, F + TD.High) },
 		{ TEXT("9_piazza"), FVector3f(6.f, TD.Sw + 4.f, 3.4f), FVector3f(TD.Xc, 0.f, 4.f) },
-		{ TEXT("10_cella"), FVector3f(TD.Xc + TD.Rc - 2.5f, 0.f, 3.4f), FVector3f(TD.Xc - 4.f, 1.f, 2.f) },
+		{ TEXT("10_cella"), FVector3f(TD.Xc + TD.Rc - 2.4f, -1.2f, 0.1f), FVector3f(TD.Xc - 4.f, 1.4f, 1.0f) },
 		{ TEXT("11_rotto"), FVector3f(B + 24.f, B + 20.f, 40.f), FVector3f(-2.f, 0.f, 16.f) },
 	};
 	const EyeHalls::FNestDim ND(Si.Size);
@@ -570,11 +570,11 @@ void UEyeBaseHeart::Trial(AEyeVoxelWorld* W, AEyeSurvivor* Me, float Dt)
 	const FVector3f Eg0 = Eg[0].At;
 	const float Zl = ND.Loft + 3.2f;
 	const FView Nest[] = {
-		{ TEXT("1_davanti"), FVector3f(B + 30.f, 11.f, 12.f), FVector3f(0.f, 0.f, 9.f) },
+		{ TEXT("1_davanti"), FVector3f(B + 20.f, 8.f, 9.f), FVector3f(0.f, 0.f, 8.f) },
 		{ TEXT("2_angolo"), FVector3f(B + 24.f, B + 20.f, 40.f), FVector3f(-2.f, 0.f, 8.f) },
 		{ TEXT("3_dietro"), FVector3f(-B - 26.f, B + 14.f, 30.f), FVector3f(-2.f, 0.f, 8.f) },
 		{ TEXT("4_bocca"), FVector3f(B + 9.f, 1.f, 3.f), FVector3f(ND.Xf, 0.f, 5.f) },
-		{ TEXT("5_gola"), FVector3f(ND.Xf - 1.f, 0.f, 3.4f), FVector3f(ND.Qx, 0.f, 6.f) },
+		{ TEXT("5_gola"), FVector3f(ND.Xf + 1.f, 0.6f, 0.6f), FVector3f(ND.Qx, 0.f, 3.6f) },
 		{ TEXT("6_uovo"), FVector3f(Eg0.X + 4.2f, Eg0.Y * 0.1f, 2.6f), FVector3f(Eg0.X, Eg0.Y, 1.8f) },
 		{ TEXT("7_nascita"), FVector3f(Eg0.X + 4.2f, Eg0.Y * 0.1f, 2.6f), FVector3f(Eg0.X, Eg0.Y, 1.8f) },
 		{ TEXT("8_regina"), FVector3f(ND.Qx + 9.5f * ND.K, 2.f, 3.6f), FVector3f(ND.Qx, 0.f, ND.Rise + 6.5f * ND.K) },

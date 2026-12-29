@@ -32,6 +32,7 @@ namespace EyeBase
 		Eggs, Queen, Cocoon, Nest,                  // V: uova, l'uovo gigante, il bozzolo appeso, il nido
 		Altar, Pew, Candles, Font, Censer,          // O: altare, panca, candelabro, fonte, incensiere appeso
 		Bench, Cradle, Welder, Engine, Charger,     // R: banco, robot smontato, braccio che salda, motore appeso, nicchia di ricarica
+		Sleep,   // (costruzioni) dove dorme chi sta in caserma, in piedi contro il muro: culla di ricarica, nicchia, alveare (SM_MOB_*, Tools/mobili_blender.py)
 		NumProps
 	};
 	EYEINTHESKY_API const TCHAR* PropName(uint8 Kind);
