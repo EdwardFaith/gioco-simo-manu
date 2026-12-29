@@ -249,107 +249,7 @@ void AEyeTerraPlaces::BuildSpire(const FPlace& P)
 	Spires.Add(P.Id);
 }
 
-void AEyeTerraPlaces::BuildWonder(const FPlace& P)
-{
-	Wonders.Add(P.Id);
-	const float G = P.Ground * VoxelSize;
-	const FVector C(P.Center.X * VoxelSize + 25.f, P.Center.Y * VoxelSize + 25.f, G);
-	FRandomStream Rn((int32)(P.Seed & 0x7FFFFFFF));
-	auto Add = [&](const FVector& At, const FRotator& Spin, float Bob) -> USceneComponent*
-	{
-		FWonderShape S;
-		S.Root = NewRoot(At);
-		S.Base = At;
-		S.Spin = Spin;
-		S.Bob = Bob;
-		S.Phase = Rn.FRandRange(0.f, 6.f);
-		WonderShapes.Add(S);
-		return S.Root;
-	};
-	if (P.Type == EPlace::Monolith)
-	{
-		const int32 Kind = (int32)(P.Seed % 3u);
-		// sempre: un solido nero enorme, di traverso, alto sopra la piazza, che gira su se stesso
-		{
-			USceneComponent* R = Add(C + FVector(0, 0, 4200.f + Kind * 600.f), FRotator(3.f, 7.f, 2.f), 120.f);
-			UStaticMeshComponent* M = Box(R, FVector::ZeroVector, FVector(1400.f), FLinearColor(0.004f, 0.004f, 0.005f), 0.05f, 1.f, 0.f, FRotator(35.f, 45.f, 0.f));
-			M->bNeverDistanceCull = true;
-			M->SetCastShadow(true);
-			// sotto, un occhio rosso acceso che guarda la piazza
-			UStaticMeshComponent* L = Box(R, FVector(0, 0, -1350.f), FVector(360.f), FLinearColor(1.f, 0.06f, 0.02f), 0.5f, 0.f, 40.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			L->bNeverDistanceCull = true;
-		}
-		// una sfera a specchio piu' in alto, che riflette il cielo e l'Occhio
-		{
-			USceneComponent* R = Add(C + FVector(Rn.FRandRange(-1500.f, 1500.f), Rn.FRandRange(-1500.f, 1500.f), 7800.f), FRotator(0.f, 4.f, 0.f), 300.f);
-			UStaticMeshComponent* M = Box(R, FVector::ZeroVector, FVector(1800.f), FLinearColor(0.9f, 0.9f, 0.92f), 0.02f, 1.f, 0.f, FRotator::ZeroRotator, TEXT("Sphere"));
-			M->bNeverDistanceCull = true;
-			M->SetCastShadow(true);
-		}
-		// l'aureola: un anello di lame d'oro che gira attorno al cubo, inclinato
-		{
-			USceneComponent* R = Add(C + FVector(0, 0, 4200.f + Kind * 600.f), FRotator(0.f, -11.f, 0.f), 120.f);
-			R->SetRelativeRotation(FRotator(20.f, 0.f, 12.f));
-			for (int32 i = 0; i < 36; ++i)
-			{
-				const float A = i * 2.f * PI / 36.f;
-				UStaticMeshComponent* M = Box(R, FVector(FMath::Cos(A) * 2200.f, FMath::Sin(A) * 2200.f, 0.f), FVector(320.f, 60.f, 60.f), FLinearColor(1.f, 0.7f, 0.25f), 0.3f, 1.f, 3.f, FRotator(0.f, A * 57.2958f + 90.f, 0.f));
-				M->bNeverDistanceCull = true;
-			}
-		}
-		// e piccoli tetraedri neri che orbitano lenti
-		for (int32 i = 0; i < 5; ++i)
-		{
-			const FVector At = C + FVector(Rn.FRandRange(-2600.f, 2600.f), Rn.FRandRange(-2600.f, 2600.f), Rn.FRandRange(1600.f, 3200.f));
-			USceneComponent* R = Add(At, FRotator(Rn.FRandRange(-20.f, 20.f), Rn.FRandRange(-30.f, 30.f), Rn.FRandRange(-20.f, 20.f)), Rn.FRandRange(60.f, 200.f));
-			UStaticMeshComponent* M = Box(R, FVector::ZeroVector, FVector(Rn.FRandRange(150.f, 380.f)), FLinearColor(0.01f, 0.01f, 0.012f), 0.1f, 1.f, 0.f, FRotator(Rn.FRandRange(0.f, 90.f), 0.f, 0.f), TEXT("Cone"));
-			M->bNeverDistanceCull = true;
-			M->SetCastShadow(true);
-		}
-	}
-	else if (P.Type == EPlace::Skyscraper)
-	{
-		// sul tetto del grattacielo, la luce rossa dell'antenna lampeggia: la vedi da lontano, nella nebbia
-		const int32 W = 18 + (int32)(P.Seed % 3u) * 2;
-		const float Roof = (P.Ground + FMath::Max(3, P.Floor / 8) * 8 + 13) * VoxelSize;
-		const FVector At((P.Center.X - W / 2 + 5) * VoxelSize + 25.f, (P.Center.Y - W / 2 + W - 5) * VoxelSize + 25.f, Roof + 25.f);
-		USceneComponent* R = Add(At, FRotator::ZeroRotator, 0.f);
-		UStaticMeshComponent* M = Box(R, FVector::ZeroVector, FVector(60.f), FLinearColor(1.f, 0.05f, 0.02f), 0.5f, 0.f, 80.f, FRotator::ZeroRotator, TEXT("Sphere"));
-		M->bNeverDistanceCull = true;
-		M->SetCastShadow(false);
-	}
-}
-
-void AEyeTerraPlaces::UpdateWonders(float Dt)
-{
-	WonderTime += Dt;
-	// (Manu) piu' leggero: solo le meraviglie di questo pianeta, quelle vicine sempre e le lontane una volta ogni 8 (a turno)
-	static uint32 Turn = 0;
-	++Turn;
-	const AEyeSurvivor* Viewer = ThePlayer(this);
-	const FVector Me = Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector;
-	uint32 Idx = 0;
-	for (FWonderShape& S : WonderShapes)
-	{
-		++Idx;
-		if (!S.Root) { continue; }
-		const double D = FVector::Dist2D(S.Base, Me);
-		if (Viewer && D > 2000000.0) { continue; }
-		const bool bBlink = S.Spin.IsZero() && S.Bob == 0.f;
-		const bool bSlow = Viewer && !bBlink && D > 30000.0;
-		if (bSlow && ((Idx + Turn) % 8) != 0) { continue; }
-		const float Step = bSlow ? Dt * 8.f : Dt;
-		if (S.Spin.IsZero() && S.Bob == 0.f)
-		{
-			// le luci delle antenne: un lampo ogni due secondi
-			const bool bOn = FMath::Fmod(WonderTime + S.Phase, 2.f) < 0.25f;
-			if (S.Root->GetVisibleFlag() != bOn) { S.Root->SetVisibility(bOn, true); }
-			continue;
-		}
-		S.Root->SetWorldLocation(S.Base + FVector(0, 0, FMath::Sin(WonderTime * 0.35f + S.Phase) * S.Bob));
-		S.Root->AddLocalRotation(S.Spin * Step);
-	}
-}
+// (Claude di Manu) le meraviglie sospese sopra i monoliti: Terra/EyeWonders.cpp
 
 // ----------------------------------------------------------------------
 // Gli abitanti
@@ -804,6 +704,7 @@ void AEyeTerraPlaces::BreakScreen(int32 Index)
 
 bool AEyeTerraPlaces::HitScreens(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist)
 {
+	if (HitWonders(Start, Dir, MaxDist, OutDist)) { return true; }   // (Claude di Manu) le meraviglie sospese
 	int32 Best = INDEX_NONE;
 	float BestT = MaxDist;
 	for (int32 i = 0; i < Screens.Num(); ++i)
@@ -829,6 +730,7 @@ bool AEyeTerraPlaces::HitScreens(const FVector& Start, const FVector& Dir, float
 
 void AEyeTerraPlaces::BreakScreensNear(const FVector& Center, float Radius)
 {
+	BlastWonders(Center, Radius);
 	for (int32 i = 0; i < Screens.Num(); ++i)
 	{
 		if (!Screens[i].bBroken && FVector::Dist(Screens[i].Pos, Center) < Radius + FMath::Max(Screens[i].Size.X, Screens[i].Size.Y) * 0.5f) { BreakScreen(i); }
@@ -905,6 +807,7 @@ void AEyeTerraPlaces::Tick(float DeltaSeconds)
 	}
 	const FVector Me = Player->GetActorLocation();
 	UpdateWonders(DeltaSeconds);
+	TestWonders(DeltaSeconds);
 	SpawnWaiting();
 	Timer -= DeltaSeconds;
 	if (Timer > 0.f)

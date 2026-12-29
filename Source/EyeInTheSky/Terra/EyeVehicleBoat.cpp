@@ -176,16 +176,16 @@ void AEyeVehicle::BuildNaval()
 			{
 				const FVector At = k == 0 ? FVector(-40.f, 0.f, 78.f) : FVector(96.f, 0.f, 82.f), B = At + FVector(0.f, 0.f, 96.f);
 				Crew[k] = Robot.Parts.Num();
-				EyeRobot::Add(Robot, this, Body, TEXT("P_Busto"), B, FRotator::ZeroRotator, 1.f, 2.5f);
-				EyeRobot::Add(Robot, this, Body, TEXT("P_Testa"), B + FVector(-1.3f, 0.f, 58.8f), FRotator::ZeroRotator, 1.f, 2.5f);
-				EyeRobot::Add(Robot, this, Body, TEXT("P_Braccia"), B + FVector(0.f, 0.f, 50.1f), FRotator::ZeroRotator, 1.f, 2.5f);
+				EyeRobot::Add(Robot, this, Body, TEXT("MG_Busto"), B, FRotator::ZeroRotator, 1.f, 2.5f);
+				EyeRobot::Add(Robot, this, Body, k ? TEXT("MG_FioreB") : TEXT("MG_Fiore"), B + FVector(-1.3f, 0.f, 58.8f), FRotator::ZeroRotator, 1.f, 2.5f);
+				EyeRobot::Add(Robot, this, Body, TEXT("MG_Braccia"), B + FVector(0.f, 0.f, 50.1f), FRotator::ZeroRotator, 1.f, 2.5f);
 				EyeRobot::Add(Robot, this, Body, TEXT("AN_Mitra"), B + FVector(14.f, 9.f, 24.f), FRotator::ZeroRotator, 1.f, 2.5f);
 				for (int32 s = 0; s < 2; ++s)
 				{
 					const TCHAR* Side = s ? TEXT("S") : TEXT("");
 					const FVector Hip = B + FVector(2.7f, s ? -11.1f : 11.1f, 1.6f);
-					EyeRobot::Add(Robot, this, Body, *FString::Printf(TEXT("P_Coscia%s"), Side), Hip, FRotator::ZeroRotator, 1.f, 2.5f);
-					EyeRobot::Add(Robot, this, Body, *FString::Printf(TEXT("P_Stinco%s"), Side), Hip - FVector(0.f, 0.f, 46.8f), FRotator::ZeroRotator, 1.f, 2.5f);
+					EyeRobot::Add(Robot, this, Body, *FString::Printf(TEXT("MG_Coscia%s"), Side), Hip, FRotator::ZeroRotator, 1.f, 2.5f);
+					EyeRobot::Add(Robot, this, Body, *FString::Printf(TEXT("MG_Stinco%s"), Side), Hip - FVector(0.f, 0.f, 46.8f), FRotator::ZeroRotator, 1.f, 2.5f);
 				}
 			}
 			for (int32 i = Crew[0]; i < Robot.Parts.Num(); ++i) { Robot.Parts[i].bSoft = true; }

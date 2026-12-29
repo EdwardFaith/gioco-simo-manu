@@ -21,7 +21,19 @@ float band = smoothstep(NEAR, FAR, d);
 float sky = 1.0 - smoothstep(0.02, 0.30, dir.z);
 float over = smoothstep(FAR * 1.05, FAR * 1.35, d);
 float a = lerp(band, sky, over) * AMT;
-return lerp(SCENE.rgb, HAZE.rgb, saturate(a));
+// (Claude di Manu) IL COLORE DELLA FOSCHIA VIENE DAL CIELO VERO: prima era uno solo, e una montagna alta contro il cielo rosso
+// diventava un ritaglio di carta beige. Quello del cielo in questa direzione lo sa gia' la luce del cielo (le sue armoniche); vicino
+// all'orizzonte resta quello del pianeta, salendo diventa il cielo che c'e' dietro. E una montagna si legge sempre un poco.
+float3 nd = normalize(float3(dir.xy, max(dir.z, 0.06)));
+float4 n1 = float4(nd, 1.0); float4 nb = nd.xyzz * nd.yzzx; float nc = nd.x * nd.x - nd.y * nd.y;
+float3 cielo = max(0.0, float3(dot(View.SkyIrradianceEnvironmentMap[0], n1), dot(View.SkyIrradianceEnvironmentMap[1], n1), dot(View.SkyIrradianceEnvironmentMap[2], n1))
+ + float3(dot(View.SkyIrradianceEnvironmentMap[3], nb), dot(View.SkyIrradianceEnvironmentMap[4], nb), dot(View.SkyIrradianceEnvironmentMap[5], nb)) + View.SkyIrradianceEnvironmentMap[6].xyz * nc);
+float su = smoothstep(0.0, 0.17, dir.z) * CIELO * step(1.0e-5, dot(cielo, 1.0));
+// e anche in basso la tinta e' in parte quella del cielo vero (prima una fascia beige sotto un cielo rosso): la forza resta quella dell'aria
+float3 L3 = float3(0.3, 0.59, 0.11); float3 bassa = lerp(HAZE.rgb, cielo * dot(HAZE.rgb, L3) / max(dot(cielo, L3), 1.0e-5), 0.6 * CIELO * step(1.0e-5, dot(cielo, 1.0)));
+float3 foschia = lerp(bassa, cielo, su);
+a *= 1.0 - 0.16 * su * (1.0 - over);
+return lerp(SCENE.rgb, foschia, saturate(a));
 """
 
 if eal.does_asset_exist(PATH):
@@ -51,7 +63,7 @@ haze.set_editor_property("parameter_name", "Haze")
 haze.set_editor_property("default_value", unreal.LinearColor(0.2, 0.25, 0.3, 1.0))
 wires = [("SCENE", scene(unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0, -100)), ("DEPTH", scene(unreal.SceneTextureId.PPI_SCENE_DEPTH, 100)),
          ("CAM", lib.create_material_expression(m, unreal.MaterialExpressionCameraVectorWS, -700, 250)),
-         ("NEAR", num("Near", 11000.0, 350)), ("FAR", num("Far", 17600.0, 450)), ("AMT", num("Amount", 0.0, 550)), ("HAZE", haze)]
+         ("NEAR", num("Near", 11000.0, 350)), ("FAR", num("Far", 17600.0, 450)), ("AMT", num("Amount", 0.0, 550)), ("HAZE", haze), ("CIELO", num("Cielo", 1.0, 850))]
 c = lib.create_material_expression(m, unreal.MaterialExpressionCustom, -200, 100)
 ins = []
 for n, _ in wires:

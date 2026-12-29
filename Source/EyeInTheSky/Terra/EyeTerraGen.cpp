@@ -17,7 +17,7 @@ namespace EyeTerra
 		/* Bedrock      */ { FLinearColor(0.03f, 0.03f, 0.03f), 0.f, 255, ESurface::Stone },
 		/* Dirt         */ { FLinearColor(0.115f, 0.075f, 0.045f), 0.f, 2, ESurface::Soft },
 		/* AshGrass     */ { FLinearColor(0.15f, 0.15f, 0.085f), 0.f, 2, ESurface::Soft },
-		/* RedGrass     */ { FLinearColor(0.42f, 0.035f, 0.02f), 0.f, 2, ESurface::Soft },
+		/* RedGrass     */ { FLinearColor(0.20f, 0.078f, 0.050f), 0.f, 2, ESurface::Soft },
 		/* Rock         */ { FLinearColor(0.19f, 0.18f, 0.17f), 0.f, 8, ESurface::Stone },
 		/* DarkRock     */ { FLinearColor(0.07f, 0.065f, 0.06f), 0.f, 10, ESurface::Stone },
 		/* Ash          */ { FLinearColor(0.36f, 0.34f, 0.30f), 0.f, 1, ESurface::Soft },
@@ -59,9 +59,9 @@ namespace EyeTerra
 		/* Vein         */ { FLinearColor(0.72f, 0.05f, 0.035f), 0.10f, 1, ESurface::Flesh },
 		/* NeonRed      */ { FLinearColor(1.0f, 0.08f, 0.06f), 1.f, 1, ESurface::Glass },
 		/* NeonGreen    */ { FLinearColor(0.2f, 1.0f, 0.3f), 1.f, 1, ESurface::Glass },
-		/* GoodsRed     */ { FLinearColor(0.6f, 0.07f, 0.04f), 0.f, 1, ESurface::Soft },
-		/* GoodsYellow  */ { FLinearColor(0.75f, 0.55f, 0.08f), 0.f, 1, ESurface::Soft },
-		/* GoodsBlue    */ { FLinearColor(0.12f, 0.35f, 0.75f), 0.f, 1, ESurface::Glass },
+		/* GoodsRed     */ { FLinearColor(0.38f, 0.065f, 0.045f), 0.f, 1, ESurface::Soft },
+		/* GoodsYellow  */ { FLinearColor(0.46f, 0.34f, 0.10f), 0.f, 1, ESurface::Soft },
+		/* GoodsBlue    */ { FLinearColor(0.10f, 0.20f, 0.36f), 0.f, 1, ESurface::Glass },
 		/* Electronics  */ { FLinearColor(0.06f, 0.18f, 0.1f), 0.12f, 3, ESurface::Metal },
 		/* ConsoleLit   */ { FLinearColor(0.2f, 0.9f, 0.75f), 1.f, 3, ESurface::Glass },
 		/* Cloth        */ { FLinearColor(0.42f, 0.32f, 0.22f), 0.f, 1, ESurface::Soft },
@@ -72,8 +72,8 @@ namespace EyeTerra
 		/* Hull         */ { FLinearColor(0.32f, 0.33f, 0.34f), 0.f, 16, ESurface::Metal },
 		/* TileWhite    */ { FLinearColor(0.55f, 0.56f, 0.5f), 0.f, 4, ESurface::Stone },
 		/* Rail         */ { FLinearColor(0.12f, 0.08f, 0.06f), 0.f, 14, ESurface::Metal },
-		/* Crate        */ { FLinearColor(0.42f, 0.24f, 0.08f), 0.06f, 4, ESurface::Wood },
-		/* CrateMil     */ { FLinearColor(0.12f, 0.2f, 0.06f), 0.05f, 6, ESurface::Metal },
+		/* Crate        */ { FLinearColor(0.27f, 0.17f, 0.080f), 0.020f, 4, ESurface::Wood },
+		/* CrateMil     */ { FLinearColor(0.10f, 0.135f, 0.055f), 0.015f, 6, ESurface::Metal },
 		/* Reliquary    */ { FLinearColor(0.95f, 0.75f, 0.3f), 0.6f, 8, ESurface::Metal },
 		/* Hazard       */ { FLinearColor(0.78f, 0.56f, 0.04f), 0.f, 10, ESurface::Metal },
 		/* Pipe         */ { FLinearColor(0.36f, 0.37f, 0.38f), 0.f, 12, ESurface::Metal },
@@ -89,8 +89,8 @@ namespace EyeTerra
 		/* Hob          */ { FLinearColor(0.7f, 0.1f, 0.03f), 0.07f, 4, ESurface::Metal },
 		/* NeonPink     */ { FLinearColor(1.0f, 0.04f, 0.4f), 0.28f, 1, ESurface::Glass },
 		/* NeonCyan     */ { FLinearColor(0.02f, 0.6f, 1.0f), 0.28f, 1, ESurface::Glass },
-		/* ScreenBlue   */ { FLinearColor(0.04f, 0.28f, 0.55f), 0.07f, 1, ESurface::Glass },
-		/* ScreenPink   */ { FLinearColor(0.5f, 0.06f, 0.36f), 0.07f, 1, ESurface::Glass },
+		/* ScreenBlue   */ { FLinearColor(0.05f, 0.25f, 0.46f), 0.040f, 1, ESurface::Glass },
+		/* ScreenPink   */ { FLinearColor(0.42f, 0.07f, 0.31f), 0.035f, 1, ESurface::Glass },
 		/* Rebar        */ { FLinearColor(0.085f, 0.045f, 0.032f), 0.f, 3, ESurface::Metal },
 		/* BoneWall     */ { FLinearColor(0.42f, 0.36f, 0.26f), 0.f, 5, ESurface::Stone },
 		/* Web          */ { FLinearColor(0.42f, 0.5f, 0.4f), 0.f, 1, ESurface::Soft },
@@ -136,7 +136,7 @@ namespace EyeTerra
 		switch (Type & 0x7F)
 		{
 		case Brick: case FactoryBrick: return 1;
-		case BoneWall: return 8;
+		case BoneWall: case BoneRib: return 23;   // (Claude di Manu) osso vero, un pezzo solo: coi mattoni e il cemento le case dei Fnord sembravano muri
 		case CarvedMarble: case CarvedStone: case CarvedBone: return 23;   // (Claude di Manu) senza fughe: e' un pezzo solo
 		case CarvedGold: case CarvedIron: return 24;
 		case MarbleOld: return 4;
@@ -151,12 +151,12 @@ namespace EyeTerra
 		case AshGrass: case RedGrass: case Moss: case Dirt: case Seaweed: return 6;
 		case Sand: case Ash: return 7;
 		case Concrete: case ConcreteDark: case Scorched: return 8;
-		case GlassDark: case FusedGlass: case WindowLit: return 9;
+		case GlassDark: case WindowLit: return 9;
 		case Crate: case CrateMil: case Reliquary: return 10;
 		case Hazard: return 11;
 		case Flesh: case FleshDark: case Vein: case FungusCap: case PaleCap: return 12;
 		case RustMetal: case ScrapWall: return 13;
-		case AshSnow: case Ice: case Crystal: return 14;
+		case AshSnow: case Ice: case Crystal: case FusedGlass: return 14;   // (Claude di Manu) il vetro fuso e' una roccia di vetro: con le lastre e le fughe nere sembrava un muro di piastrelle
 		case Asphalt: case Oil: return 15;
 		case LeafDark: return 16;
 		case Electronics: case ConsoleLit: return 17;
@@ -164,10 +164,9 @@ namespace EyeTerra
 		case Wallpaper: return 19;
 		case Hob: return 3;
 		case LampShade: return 18;
-		case BoneRib: return 1;      // (Claude di Simo) le costole: file di ossa come mattoni
 		case WebDense: return 18;
 		case MarbleGold: return 4;
-		case Chitin: return 3;       // piastre lucide
+		case Chitin: return 12;      // guscio d'insetto: placche tonde lucide (con la lamiera aveva viti e griglie)
 		case FleshRed: return 12;
 		case FungusGlow: case JellyGlow: case ToxicGoo: case EyeWhite: case Iris: case IrisGold: case EggGlow: return 12;   // vivi: pelle, non pannelli di luce
 		default: return 0;
@@ -239,8 +238,8 @@ namespace EyeTerra
 				}
 			}
 			// la flora: l'erba, le foglie e i tronchi di un altro mondo
-			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, NeonGreen, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
-			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, NeonRed, Iris, IrisGold, HaloGold, Vein, NeonGreen, PaleCap };
+			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, EggGlow, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
+			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, Coral, Iris, IrisGold, LeafGold, Vein, FungusGlow, PaleCap };
 			static const uint8 Woods[] = { Bark, Bone, Marble, FleshDark, PaleCap, DarkRock, Coral, RustMetal };
 			P.Grass = Grasses[R.RandRange(0, UE_ARRAY_COUNT(Grasses) - 1)];
 			P.Leaf = Leaves[R.RandRange(0, UE_ARRAY_COUNT(Leaves) - 1)];
@@ -318,7 +317,7 @@ namespace EyeTerra
 				Set(EPlanetLook::Toxic, 0.11f, 4.5e7, 5.f, 3.f, 2.f, 0);
 				P.Name = TEXT("VELO");
 				P.BiomeMask = Base | Bio(EBiome::FleshSwamp) | Bio(EBiome::Fungal);   // paludi gialle
-				P.Grass = NeonGreen; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
+				P.Grass = Moss; P.Leaf = FungusGlow; P.Wood = FleshDark; P.Fauna = 1; P.Hills = 0.8f;
 				P.Color = FLinearColor(0.9f, 0.8f, 0.45f); P.Atmo = FLinearColor(0.95f, 0.9f, 0.4f); P.bRing = false;
 				P.Desc = TEXT("SEMPRE COPERTO DA NUBI GIALLE. SOTTO: PALUDI E SCIAMI");
 				break;
@@ -376,7 +375,7 @@ namespace EyeTerra
 				Set(EPlanetLook::Bands, 0.35f, 1.8e8, 38.f, 5.9f, 15.f, 3);
 				P.Name = TEXT("TEMPESTA");
 				P.BiomeMask = Base | Bio(EBiome::Mountains) | Bio(EBiome::GlassDesert);   // altipiani sferzati dai fulmini
-				P.Grass = AshSnow; P.Leaf = NeonGreen; P.Wood = Steel; P.Fauna = 4; P.Hills = 1.5f;
+				P.Grass = AshSnow; P.Leaf = FungusGlow; P.Wood = Steel; P.Fauna = 4; P.Hills = 1.5f;
 				P.Color = FLinearColor(0.35f, 0.4f, 0.6f); P.Atmo = FLinearColor(0.6f, 0.7f, 1.f); P.bRing = false;
 				P.Desc = TEXT("UN GIGANTE DI FULMINI. ALTIPIANI E TORRI DI METALLO");
 				break;
@@ -1816,9 +1815,8 @@ namespace EyeTerra
 						// la capitale e' viva: i lampioni lungo i marciapiedi (niente macerie ne' carcasse)
 						if ((U == StreetWidth && V > StreetWidth && Mod(V, 16) == 8) || (V == StreetWidth && U > StreetWidth && Mod(U, 16) == 8))
 						{
-							for (int32 z = G; z < G + 7; ++z) { Col[z * ChunkSize * ChunkSize] = Steel; }
+							for (int32 z = G; z < G + 7; ++z) { Col[z * ChunkSize * ChunkSize] = z == G + 5 ? CapAcc : (uint8)CarvedIron; }   // il palo tornito con la fascia della fazione, in cima la lanterna
 							Col[(G + 7) * ChunkSize * ChunkSize] = Lamp;
-							Col[(G + 8) * ChunkSize * ChunkSize] = CapAcc;
 						}
 					}
 					if (M > 0.42f)
@@ -2104,7 +2102,7 @@ namespace EyeTerra
 			auto Swap = [&Map](uint8 From, uint8 To) { if (To) { Map[From] = To; Map[From | BloodFlag] = To | BloodFlag; } };
 			for (uint8 G : { (uint8)AshGrass, (uint8)RedGrass, (uint8)Moss }) { Swap(G, PFlora.Grass); }
 			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap }) { Swap(L, PFlora.Leaf); }
-			Swap(Bark, PFlora.Wood);
+			Swap(Bark, PFlora.Wood == DarkRock ? (uint8)CarvedStone : Carved(PFlora.Wood));
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto

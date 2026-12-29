@@ -8,6 +8,7 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeBlocks.h"
+#include "Terra/EyeTerraPlaces.h"
 #include "Space/EyeSpacePirates.h"
 #include "Space/EyeSpaceStation.h"
 #include "Space/EyeTerraSpace.h"
@@ -108,6 +109,7 @@ bool EyeSolid::PushOut(const UObject* Ctx, FVector& Center, float Radius, const 
 		}
 		// (Claude di Manu) i generatori, le contraeree e gli scudi delle caserme (Terra/EyeBarracks.cpp)
 		if (const AEyeWar* War = AEyeWar::Get(Ctx)) { bPass |= War->PushBarracks(Center, Radius, Ctx); }
+		if (AEyeTerraPlaces* Pl = AEyeTerraPlaces::Get(Ctx)) { bPass |= Pl->PushWonders(Center, Radius); }   // (Claude di Manu) le meraviglie sospese
 		// (Claude di Manu) il ponte degli incrociatori per le navi grandi: scatole (chi cammina ha la sua griglia di blocchi)
 		if (Radius >= 300.f && !Cast<AEyeSurvivor>(Ctx))
 		{

@@ -258,11 +258,11 @@ UEyeShieldSkin* UEyeShieldSkin::Of(const USceneComponent* InDome)
 	return nullptr;
 }
 
-UEyeShieldSkin* UEyeShieldSkin::Wear(UEyeMesh* InDome, double InR, double InH, float InSquare, float U, float V, float InBig)
+UEyeShieldSkin* UEyeShieldSkin::Wear(UEyeMesh* InDome, double InR, double InH, float InSquare, float InBig)
 {
 	UEyeShieldSkin* K = NewObject<UEyeShieldSkin>(InDome->GetOwner());
 	K->Dome = InDome;
-	K->R = InR; K->H = InH; K->Square = InSquare; K->UMax = U; K->VMax = V; K->Big = InBig;
+	K->R = InR; K->H = InH; K->Square = InSquare; K->Big = InBig;
 	K->SetupAttachment(InDome);
 	K->RegisterComponent();
 	return K;
@@ -278,7 +278,6 @@ void UEyeShieldSkin::SetStyle(int32 InStyle)
 	Dome->SetMaterial(0, Skin);
 	if (Skin && bMine)
 	{
-		Skin->SetVectorParameterValue(TEXT("Mis UV"), FLinearColor(UMax, VMax, 0.f, 0.f));
 		Skin->SetVectorParameterValue(TEXT("Misure"), FLinearColor(R * 0.01, Big, (R + H) * 0.008, 0.f));   // (lungo la pelle: circa otto decimi di raggio + altezza)
 	}
 	else if (Skin) { Skin->SetVectorParameterValue(TEXT("Colore"), FLinearColor(0.3f, 0.45f, 0.8f)); }

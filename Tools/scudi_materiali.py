@@ -14,8 +14,11 @@ exec(_src[:_src.index("\nm = M(")])
 BASE = """
 struct FS { float h(float2 p) { p = frac(p * float2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
  float n1(float x, float s) { float i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f); return lerp(h(float2(i, s)), h(float2(i + 1.0, s)), f) * 2.0 - 1.0; }
- float n2(float2 p) { float2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + float2(1, 1)), f.x), f.y); } } S;
-float a = UV.x / UM.x, v = UV.y / UM.y;                       // attorno 0..1, dal suolo alla cima 0..1
+ float n2(float2 p) { float2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + float2(1, 1)), f.x), f.y); }
+ float np(float2 p, float per) { float2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); float x0 = i.x - per * floor(i.x / per), x1 = i.x + 1.0 - per * floor((i.x + 1.0) / per);   // dopo per passi ricomincia: fa il giro senza la riga
+  return lerp(lerp(h(float2(x0, i.y)), h(float2(x1, i.y)), f.x), lerp(h(float2(x0, i.y + 1.0)), h(float2(x1, i.y + 1.0)), f.x), f.y); }
+ float3 notte(float3 c, float urto) { float o = max(View.PreExposure, 0.02), l = max(max(c.r, max(c.g, c.b)) * o, 1.0e-4), t = 0.55 + 1.8 * urto; return c * ((l <= 0.45 ? l : 0.45 + t * (1.0 - exp(-(l - 0.45) / t))) / l); } } S;   // (come M_Scudo di Claude di Manu) di notte l'occhio si apre e lo scudo accecava: oltre una certa luce sale piano, i colpi restano forti
+float a = frac(atan2(UV.y, UV.x) * 0.1591549431 + 1.0), v = VC;   // attorno 0..1, dal suolo alla cima 0..1 (la cupola di Manu conta gli esagoni dalla cima: la direzione sta nella UV, l'altezza nel colore)
 float giro = MIS.x * 6.4, alto = MIS.z;                       // metri attorno al piede, metri dal piede alla cima lungo la pelle; MIS.y quanto e' tutto piu' grosso
 float su = v * alto, stringe = pow(saturate(1.0 - pow(sin(v * 1.5708), 2.0)), 0.3333);   // in cima il giro si stringe
 float mu = abs(dot(normalize(N), normalize(V))), orlo = pow(1.0 - mu, 3.0);
@@ -31,7 +34,7 @@ float4 Cq[4] = { C1, C2, C3, C4 };
 def scudo(nome, codice, colore):
     m = M(nome, unreal.BlendMode.BLEND_ADDITIVE, True)
     c = m.cus(3, BASE + codice, UV=m.n("TextureCoordinate"), N=m.n("VertexNormalWS"), V=m.n("CameraVectorWS"), TIME=m.n("Time"), SD=m.n("SceneDepth"), PD=m.n("PixelDepth"), LP=(pl(m), ""),
-              SALE=m.num("Sale", 1.0), K=m.num("Forza", 1.0), UM=m.vec("Mis UV", (160.0, 40.0, 0, 0)), MIS=m.vec("Misure", (25.0, 1.0, 40.0, 0)), C=m.vec("Colore", colore),
+              VC=(m.n("VertexColor"), "R"), SALE=m.num("Sale", 1.0), K=m.num("Forza", 1.0), MIS=m.vec("Misure", (25.0, 1.0, 40.0, 0)), C=m.vec("Colore", colore),
               C1=m.vec("Colpo1", (0, 0, 0, 9)), C2=m.vec("Colpo2", (0, 0, 0, 9)), C3=m.vec("Colpo3", (0, 0, 0, 9)), C4=m.vec("Colpo4", (0, 0, 0, 9)))
     m.out(c, P.MP_EMISSIVE_COLOR); m.fine(); unreal.log_warning("SCUDI: %s fatto" % nome)
 
@@ -64,9 +67,9 @@ float rh = 5.2 * g;                                              // i rami di tr
 }
 float corona = exp(-pow((1.0 - v) * 7.0, 2.0));                  // in cima si annodano
 float piede = exp(-su / (1.1 * g)) * alone * 2.2;                // dove toccano terra scoppiettano
-float pelle = 0.012 + 0.10 * orlo + 0.05 * S.n2(float2(a * giro / g * 0.5, su / g * 0.5 - T * 1.2)) * orlo;
+float pelle = 0.012 + 0.10 * orlo + 0.05 * S.np(float2(a * round(giro / g * 0.5), su / g * 0.5 - T * 1.2), round(giro / g * 0.5)) * orlo;
 float3 caldo = C.rgb, c = caldo * (alone * 0.75 + piede + pelle + corona * 0.25 + tocca * (0.10 + 0.5 * alone) + colpo * 0.55) + float3(1.0, 0.80, 0.62) * (bianco * 2.6 + lampo * 0.7);
-return min(c, 14.0) * sale * K;
+return S.notte(min(c, 14.0) * sale * K, saturate(colpo + lampo));
 """, (1.0, 0.27, 0.075, 1))
 
 # ------------------------------------------------------------------------------------------------ Fedeli: il velo di piume
@@ -83,20 +86,20 @@ float g = MIS.y, n = max(12.0, round(giro / (3.4 * g))), righe = max(6.0, round(
 	luce += dentro * (0.05 + 0.20 * onda) * (0.45 + 0.55 * barbe) * respiro * (1.0 - 0.6 * pl); filo += (bordo * 0.55 + rach * 0.8) * (0.10 + 0.85 * onda) * respiro * dentro;
 }
 luce *= smoothstep(0.12, 0.62, stringe); filo *= smoothstep(0.20, 0.75, stringe);   // in cima le file si fanno strette: sfumano, niente raggiera
-float vela = pow(S.n2(float2(a * n * 0.45 + T * 0.05, v * 1.3 + T * 0.03)), 2.0), cima = exp(-pow((1.0 - v) * 5.0, 2.0));
+float vela = pow(S.np(float2(a * round(n * 0.45) + T * 0.05, v * 1.3 + T * 0.03), round(n * 0.45)), 2.0), cima = exp(-pow((1.0 - v) * 5.0, 2.0));
 float3 oro = C.rgb, bia = float3(1.0, 0.93, 0.80), c = oro * (luce * 1.1 + vela * 0.05 + 0.22 * orlo + tocca * 0.45 + colpo * 0.9) + bia * (filo * 0.85 + cima * 0.12 + lampo * 1.2 + colpo * filo * 2.0);
-return min(c, 9.0) * saturate(0.35 + stringe) * sale * K;
+return S.notte(min(c, 9.0) * saturate(0.35 + stringe) * sale * K, saturate(colpo + lampo));
 """, (1.0, 0.70, 0.34, 1))
 
 # ------------------------------------------------------------------------------------------------ Fnord: la foschia dello sciame
 scudo("M_ScudoV", """
-float g = MIS.y; float2 nq = float2(a * giro, su) / (6.0 * g); float rot = S.n2(nq * 0.6 + float2(T * 0.10, 0.0)) * 5.0;
-float f1 = S.n2(nq + float2(T * 0.35 + rot * 0.30, rot * 0.25)), f2 = S.n2(nq * 2.7 + float2(T * 0.8, -T * 0.22) + rot * 0.4), f3 = S.n2(nq * 7.0 + float2(T * 1.9, T * 0.3) + rot);
+float g = MIS.y; float NA = max(3.0, round(giro / (6.0 * g))); float2 nq = float2(a * NA, su / (6.0 * g)); float rot = S.np(nq * float2(1.0, 0.6) + float2(T * 0.10, 40.0), NA) * 5.0;
+float f1 = S.np(nq + float2(T * 0.35 + rot * 0.30, rot * 0.25), NA), f2 = S.np(nq * float2(3.0, 2.7) + float2(T * 0.8, -T * 0.22) + rot * 0.4, NA * 3.0), f3 = S.np(nq * 7.0 + float2(T * 1.9, T * 0.3) + rot, NA * 7.0);
 float nube = pow(saturate(f1 * 0.62 + f2 * 0.34 + f3 * 0.16 - 0.24), 1.7), filam = pow(1.0 - abs(f1 * 0.6 + f2 * 0.4 - 0.5) * 2.0, 9.0);
-float2 z = float2(a * giro + T * (2.6 + 1.5 * f1) * g, su + sin(T * 0.7 + a * 60.0) * 0.5 * g) / (0.62 * g), zi = floor(z), zf = z - zi - 0.5; float hz = S.h(zi);   // i puntini lontani dello sciame, che corrono
+float NZ = round(giro / (0.62 * g)); float2 z = float2(a * NZ + T * 4.2 + 2.4 * f1, (su + sin(T * 0.7 + a * 62.8318) * 0.5 * g) / (0.62 * g)), zi = floor(z), zf = z - zi - 0.5; zi.x -= NZ * floor(zi.x / NZ); float hz = S.h(zi);   // i puntini lontani dello sciame, che corrono
 float w = max(fwidth(z.x), fwidth(z.y)), sp = step(0.62, hz) * smoothstep(0.17, 0.05, length(zf - (float2(S.h(zi + 3.1), S.h(zi + 7.7)) - 0.5) * 0.6)) * saturate(1.4 - w * 2.4) * (0.4 + f1);
 float3 ver = C.rgb, c = ver * (nube * 0.40 + filam * 0.075 + sp * 0.55 + 0.16 * orlo * (0.4 + f2) + tocca * (0.20 + 0.5 * f2) + colpo * 0.7) + float3(0.62, 0.95, 0.25) * lampo * 1.1;
-return min(c, 8.0) * saturate(1.15 - v * 0.35) * sale * K;
+return S.notte(min(c, 8.0) * saturate(1.15 - v * 0.35) * sale * K, saturate(colpo + lampo));
 """, (0.20, 0.50, 0.045, 1))
 
 # ------------------------------------------------------------------------------------------------ i pezzi: aureole alate e insetti

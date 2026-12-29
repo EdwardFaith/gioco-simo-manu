@@ -17,6 +17,7 @@
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeRain.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWar.h"
 #include "UnrealClient.h"
@@ -325,7 +326,7 @@ void UEyeBaseHeart::Live(FShow& S, double Time, float Dt)
 	if (S.SmokeT <= 0.f && S.bOn)
 	{
 		S.SmokeT = FMath::FRandRange(0.7f, 1.1f);
-		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { for (const FVector& V : S.Stacks) { FX->Smoke(V, 1, 190.f, FLinearColor(0.07f, 0.065f, 0.065f), 5.f, 170.f); } }
+		if (AEyeRain* Air = AEyeRain::Get(this)) { for (const FVector& V : S.Stacks) { Air->Chimney(V, 190.f); } }   // (Claude di Manu) una colonna continua, non palline
 	}
 }
 

@@ -3,7 +3,9 @@
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
+#include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeConquest.h"
+#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
@@ -19,6 +21,7 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
 #include "UnrealClient.h"
 
 using namespace EyeConquest;
@@ -126,6 +129,34 @@ namespace
 	FString NameOf(const FLayout* L, int32 Id) { return (Id & AEyeWar::CoreBit) ? L->Cities[CityOf(L, Id)].Name : L->Points[Id & ~AEyeWar::HeartBit].Name; }
 }
 
+bool EyeSabotage::Ticking(const UObject* Ctx, const FVector& Goal, FVector& OutAt, float Near)
+{
+	const FEyeNetConquest* S = SabState(Ctx);
+	if (!S) { return false; }
+	for (const FEyeNetSabotage& X : S->Sabotages) { if (X.bLive && FVector::DistSquared(X.At, Goal) < FMath::Square(Near)) { OutAt = X.At; return true; } }
+	return false;
+}
+
+bool EyeSabotage::Wakers(const UObject* Ctx, int32 Point, const FVector& At, TArray<FVector>& Out)
+{
+	Out.Reset();
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+	if (!W) { return false; }
+	const TArray<EyeBase::FSite>& All = EyeBase::Sites(W->GetGen());
+	if (!All.IsValidIndex(Point) || EyeBase::StateOf(All[Point], Point).Style != 1 || !EyeHalls::IsNew(1, All[Point].Size) || EyeHalls::HeartOf(1, All[Point].Size).Below <= 0.f) { return false; }
+	TArray<EyeHalls::FCradle> Cr;
+	EyeHalls::CradlesOf(1, All[Point].Size, Cr);
+	for (const EyeHalls::FCradle& C : Cr)
+	{
+		const float A = FMath::DegreesToRadians(C.Yaw);
+		const FVector Q = All[Point].ToWorldPos(C.At + FVector3f(FMath::Cos(A), FMath::Sin(A), 0.f) * 2.4f);      // un passo davanti alla nicchia
+		if (!W->IsSolid(AEyeVoxelWorld::ToVoxel(Q + FVector(0.f, 0.f, 80.f)))) { Out.Add(Q); }
+	}
+	Out.Sort([&At](const FVector& A, const FVector& B) { return FVector::DistSquared(A, At) > FVector::DistSquared(B, At); });
+	if (Out.Num() > 6) { Out.SetNum(6); }
+	return Out.Num() > 0;
+}
+
 void AEyeWar::ServerSabotage(AEyeSurvivor* P, int32 Id, const FVector& At, const FVector& N, bool bPlant)
 {
 	FEyeNetConquest* S = SabState(this);
@@ -145,15 +176,17 @@ void AEyeWar::ServerSabotage(AEyeSurvivor* P, int32 Id, const FVector& At, const
 	X.Id = Id; X.Side = (uint8)Side; X.Left = (uint8)EyeSabotage::Fuse; X.At = At; X.N = N; X.Fuse = EyeSabotage::Fuse; X.bLive = true;
 	Announce(FString::Printf(TEXT("CARICA SUL GENERATORE DI %s: SCOPPIA FRA VENTI SECONDI"), *NameOf(L, Id)), At, 60000.f);
 	UE_LOG(LogTemp, Display, TEXT("EyeSabotaggio: i %s piantano una carica a %s (%s dei %s)"), SideName(Side), *NameOf(L, Id), (Id & CoreBit) ? TEXT("nucleo") : TEXT("cuore"), SideName(Own));
-	// l'allarme: una squadra di chi difende parte di corsa verso la carica
-	if (AEyeHorde* H = Own >= 0 && Own < Sides ? AEyeHorde::Get(this, true) : nullptr)
+	// l'allarme: una squadra di chi difende parte di corsa verso la carica (nel tempio, dopo due secondi e mezzo, si svegliano le statue della sala: vedi ServerTickSabotage)
+	TArray<FVector> Up;
+	const bool bWake = !(Id & CoreBit) && EyeSabotage::Wakers(this, Id & ~HeartBit, At, Up);
+	if (AEyeHorde* H = Own >= 0 && Own < Sides && !bWake ? AEyeHorde::Get(this, true) : nullptr)
 	{
 		const int32 City = CityOf(L, Id);
 		FVector From;
 		if (Id & CoreBit) { const FVector C = L->Cities[City].CoreFeet(); From = C + (L->Cities[City].Center() - C).GetSafeNormal2D() * 2600.f; }
 		else { const FPoint& Pt = L->Points[Id & ~HeartBit]; From = Pt.BarracksFeet() + FRotator(0.f, Pt.BarracksYaw, 0.f).Vector() * (Pt.Half + 900.f); }
 		const FVector Goal = At;
-		if (!H->PostSquad(City, Own, 6, From, At - From, &Goal)) { UE_LOG(LogTemp, Display, TEXT("EyeSabotaggio: nessuna squadra libera per l'allarme")); }
+		if (!H->PostSquad(City, Own, 6, From, At, &Goal)) { UE_LOG(LogTemp, Display, TEXT("EyeSabotaggio: nessuna squadra libera per l'allarme")); }
 	}
 }
 
@@ -170,6 +203,13 @@ void AEyeWar::ServerTickSabotage(float Dt)
 		if (!X.bLive || City < 0 || LifeOf(*S, Id) <= 0 || Own == X.Side) { S->Sabotages.RemoveAt(i); continue; }
 		X.Fuse -= Dt;
 		const FVector At = X.At;
+		constexpr float Dawn = EyeSabotage::Fuse - EyeSabotage::WakeAfter;
+		if (TArray<FVector> Up; !(Id & CoreBit) && X.Fuse < Dawn && X.Fuse + Dt >= Dawn && EyeSabotage::Wakers(this, Id & ~HeartBit, At, Up))
+		{
+			AEyeHorde* H = Own >= 0 && Own < Sides ? AEyeHorde::Get(this, true) : nullptr;
+			const bool bOut = H && H->PostSquad(City, Own, FMath::Min(6, Up.Num()), L->Points[Id & ~HeartBit].BarracksDoor(), At, &At, &Up);
+			UE_LOG(LogTemp, Display, TEXT("EyeSabotaggio: statue sveglie nella sala: %d"), bOut ? Up.Num() : 0);
+		}
 		if (X.Fuse <= 0.f)
 		{
 			const int32 By = X.Side;
@@ -182,7 +222,7 @@ void AEyeWar::ServerTickSabotage(float Dt)
 		X.Left = (uint8)FMath::CeilToInt(X.Fuse);
 		// chi difende, li' accanto: la folla e i nemici veri
 		int32 Fi[4] = {}, Wo[4] = {}, Hands = 0;
-		if (AEyeHorde* H = AEyeHorde::Get(this)) { H->FightersAndWorkersAt(At, 420.f, Fi, Wo); }
+		if (AEyeHorde* H = AEyeHorde::Get(this)) { TArray<FVector> Up; const bool bHigh = !(Id & CoreBit) && EyeSabotage::Wakers(this, Id & ~HeartBit, At, Up); H->FightersAndWorkersAt(At, 420.f, Fi, Wo, bHigh ? 350.f : 1e9f); }   // nella sala alta del tempio non conta chi sta sotto, fra le colonne
 		if (Own >= 0 && Own < 4) { Hands = Fi[Own] + Wo[Own]; }
 		for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead() && !It->IsWounded() && It->GetSoldierFaction() == Own && FVector::DistSquared(It->GetActorLocation(), At) < FMath::Square(420.f)) { ++Hands; } }
 		X.Pull = FMath::Clamp(X.Pull + (Hands > 0 ? Dt * FMath::Min(Hands, 3) / EyeSabotage::SoldierPull : -Dt * 0.5f), 0.f, 1.f);
@@ -205,7 +245,29 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 	// le cariche che si vedono
 	for (const FEyeNetSabotage& X : S->Sabotages)
 	{
-		if (!Charges.Contains(X.Id)) { Charges.Add(X.Id, UEyeCharge::Plant(this, X.Side, X.At, X.N)); }
+		if (!Charges.Contains(X.Id))
+		{
+			Charges.Add(X.Id, UEyeCharge::Plant(this, X.Side, X.At, X.N));
+			// nel tempio: la luce scende sulle statue, poi il marmo si crepa e ne escono i difensori (lo vedono tutti; chi ospita li mette in campo)
+			TArray<FVector> Up;
+			if (!(X.Id & CoreBit) && X.Left + 2 >= (int32)EyeSabotage::Fuse && EyeSabotage::Wakers(this, X.Id & ~HeartBit, X.At, Up))
+			{
+				const FLinearColor Gold(1.f, 0.80f, 0.45f);
+				if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play(TEXT("bell"), X.At, 1.f, 0.62f, 9000.f); }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { for (const FVector& Q : Up) { FX->Flash(Q + FVector(0.f, 0.f, 170.f), Gold, 14.f, 520.f, 2.2f); FX->LightShards(Q + FVector(0.f, 0.f, 330.f), 7, Gold, 130.f); } }
+				FTimerHandle Th;
+				GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this, Up, Gold]()
+				{
+					AEyeTerraFX* FX = AEyeTerraFX::Get(this);
+					UEyeSfx* Sfx = UEyeSfx::Get(this);
+					for (const FVector& Q : Up)
+					{
+						if (FX) { FX->Debris(Q + FVector(0.f, 0.f, 110.f), FLinearColor(0.55f, 0.54f, 0.52f), 9, (Up[0] - Q).GetSafeNormal2D() * 60.f, 340.f, 7.f); FX->Flash(Q + FVector(0.f, 0.f, 130.f), Gold, 24.f, 620.f, 0.35f); FX->LightShards(Q + FVector(0.f, 0.f, 120.f), 9, Gold, 320.f); }
+					}
+					if (Sfx) { Sfx->Play(TEXT("celestial"), Up[0], 0.9f, 1.15f, 7000.f); }
+				}), EyeSabotage::WakeAfter - 0.15f, false);
+			}
+		}
 		if (UEyeCharge* C = Charges[X.Id].Get()) { C->SetLeft(X.Left); }
 	}
 	for (auto It = Charges.CreateIterator(); It; ++It)
@@ -258,6 +320,20 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 	else
 	{
 		Id = -1;
+		// posata davanti ai piedi, sul pavimento vero: sopra un gradino, mai dentro (se davanti c'e' un muro, piu' vicina)
+		const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(this);
+		auto Lay = [&]()
+		{
+			const FVector Fw = Dir.GetSafeNormal2D();
+			for (const float D : { 110.f, 80.f, 55.f })
+			{
+				FVector Q = Feet + Fw * D;
+				if (!Vw || !Vw->IsGeneratedAt(Q)) { return Q; }
+				Q.Z = Vw->GroundNear(FVector(Q.X, Q.Y, Feet.Z), 145.f);
+				if (FMath::Abs(Q.Z - Feet.Z) < 155.f && !Vw->IsSolid(AEyeVoxelWorld::ToVoxel(Q + FVector(0.f, 0.f, 30.f)))) { return Q; }
+			}
+			return Feet + Fw * 45.f;
+		};
 		for (const TPair<int32, FBarracksVis>& It : BarracksVis)
 		{
 			if (!It.Value.Heart || PointOwner(this, It.Key) == F) { continue; }
@@ -265,7 +341,7 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 			const bool bUnder = UnderHeart(It.Key, Feet);
 			if (!bUnder && (To.Size2D() > 620.f || FMath::Abs(To.Z) > 450.f || (To.Size2D() > 150.f && FVector::DotProduct(To.GetSafeNormal2D(), Dir.GetSafeNormal2D()) < 0.6f))) { continue; }
 			Id = It.Key | HeartBit;
-			Hit = Feet + Dir.GetSafeNormal2D() * 110.f;
+			Hit = Lay();
 			N = FVector::UpVector;
 		}
 		// lo stesso per i nuclei: radici e gradini tengono lontani, e la carica va ai loro piedi
@@ -275,8 +351,7 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 			const FVector To = L->Cities[It.Key].CoreFeet() - Feet;
 			if (To.Size2D() > 860.f || FMath::Abs(To.Z) > 450.f || FVector::DotProduct(To.GetSafeNormal2D(), Dir.GetSafeNormal2D()) < 0.7f) { continue; }
 			Id = It.Key | CoreBit;
-			Hit = Feet + Dir.GetSafeNormal2D() * 110.f;
-			if (AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { const float Z = W->GroundZ(Hit); if (FMath::Abs(Z - Feet.Z) < 160.f) { Hit.Z = Z; } }
+			Hit = Lay();
 			N = FVector::UpVector;
 		}
 	}

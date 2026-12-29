@@ -3,6 +3,10 @@
 // comunque pezzo per pezzo) e sul dorso ha una TERRAZZA PIANA su cui poggia il ponte da visitare (Space/EyeCruiserDeck.cpp).
 // Qui: la terrazza, il pozzo che si apre quando il ponte nasce, chi sta in piedi sullo scafo mentre si muove, il ritorno in plancia.
 #include "Terra/EyeSkyWar.h"
+#include "Core/EyeAssets.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -10,9 +14,11 @@
 #include "Net/EyeNetTypes.h"
 #include "Space/EyeDeckPlan.h"
 #include "Space/EyeSpacePirates.h"
+#include "Space/EyeTerraSpace.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeTerraSky.h"
 
 namespace
 {
@@ -53,6 +59,48 @@ float AEyeSkyWar::BestDeckX(const FEyeCapital& C, const UEyeBlockMesh* M, float 
 	return Best;
 }
 
+// LA LUCE DEL PIANETA (Claude di Manu): il terreno al sole rimanda in su un quinto della luce. Una luce sola, dal basso, senza ombre, su un canale
+// suo (1): la prendono solo gli incrociatori coi loro pezzi, di qualunque materiale. Segue il sole: di notte sparisce, in orbita e' piu' debole.
+void AEyeSkyWar::PlanetBounce()
+{
+	static const float Much = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeRimbalzo="), V); return V; }();
+	if (Capitals.Num() == 0 || Much <= 0.f) { return; }
+	if (!Bounce)
+	{
+		Bounce = NewObject<UDirectionalLightComponent>(this);
+		Bounce->SetupAttachment(RootComponent);
+		Bounce->SetMobility(EComponentMobility::Movable);
+		Bounce->SetUsingAbsoluteRotation(true);
+		Bounce->SetRelativeRotation(FRotator(82.f, 40.f, 0.f));   // verso l'alto
+		Bounce->SetCastShadows(false);
+		Bounce->bAtmosphereSunLight = false;
+		Bounce->bAllowMegaLights = false;
+		Bounce->bAffectTranslucentLighting = false;
+		Bounce->VolumetricScatteringIntensity = 0.f;
+		Bounce->SpecularScale = 0.25f;   // luce larga: niente puntini lucidi
+		Bounce->LightingChannels.bChannel0 = false;
+		Bounce->LightingChannels.bChannel1 = true;
+		Bounce->SetIntensity(0.f);
+		Bounce->RegisterComponent();
+		TArray<USceneComponent*> Kids;
+		for (const FEyeCapital& C : Capitals)
+		{
+			if (!C.Root) { continue; }
+			C.Root->GetChildrenComponents(true, Kids);
+			for (USceneComponent* S : Kids) { if (UPrimitiveComponent* P = Cast<UPrimitiveComponent>(S)) { P->SetLightingChannels(true, true, false); } }
+		}
+	}
+	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
+	if (!Sky) { return; }
+	const float Up = FMath::Clamp((float)Sky->GetSunDir().Z * 1.6f + 0.12f, 0.f, 1.f);
+	const float E = Much * 0.30f * Sky->GetLook().SunIntensity * Up * FMath::Lerp(1.f, 0.45f, AEyeTerraSpace::SkyAlpha(this));
+	if (FMath::Abs(E - Bounce->Intensity) > 0.02f) { Bounce->SetIntensity(E); }
+	const bool bOn = E > 0.03f;
+	if (Bounce->IsVisible() != bOn) { Bounce->SetVisibility(bOn); }
+	const FLinearColor Tint = FMath::Lerp(FLinearColor(1.f, 0.90f, 0.78f), Sky->GetLook().SunColor, 0.4f);
+	if (!Bounce->GetLightColor().Equals(Tint, 0.02f)) { Bounce->SetLightColor(Tint); }
+}
+
 // una volta sola, alla nascita: il dorso si spiana sotto il ponte e il dentro prende i colori della fazione (si vede dai buchi)
 void AEyeSkyWar::SolidCapital(FEyeCapital& C)
 {
@@ -82,6 +130,19 @@ void AEyeSkyWar::SolidCapital(FEyeCapital& C)
 		const UEyeBlockMesh::FCell Like = M->Cells.FindChecked(FIntVector(T.Key.X, T.Key.Y, T.Value - 1));
 		for (int32 z = T.Value; z < Top; ++z) { M->Cells.Add(FIntVector(T.Key.X, T.Key.Y, z), Like); ++Added; }
 	}
+	// (le luci piccole erano un cubetto solo che sporgeva: sulla pelle liscia diventavano bernoccoli gialli. Le finestre le fa M_Scafo)
+	{
+		TArray<FIntVector> Knobs;
+		static const FIntVector Six[6] = { FIntVector(1, 0, 0), FIntVector(-1, 0, 0), FIntVector(0, 1, 0), FIntVector(0, -1, 0), FIntVector(0, 0, 1), FIntVector(0, 0, -1) };
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : M->Cells)
+		{
+			int32 Near = 0;
+			for (const FIntVector& D : Six) { Near += M->Cells.Contains(It.Key + D) ? 1 : 0; }
+			if (Near <= 2) { Knobs.Add(It.Key); }
+		}
+		for (const FIntVector& X : Knobs) { M->Cells.Remove(X); }
+		UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, tolti %d cubetti isolati"), CapitalName(C.Side), Knobs.Num());
+	}
 	C.DeckTop = Top * Res;
 	C.bTerrace = true;
 	// il dentro: scuro con le vene accese
@@ -99,8 +160,15 @@ void AEyeSkyWar::SolidCapital(FEyeCapital& C)
 	}
 	// i cubetti da 4 m sono fatti di pezzi da 1 m: sono quelli che si staccano (Terra/EyeBlocks)
 	M->Fine = 4;
-	M->Bevel();
 	M->Remember();
+	// LA PELLE: da fuori e' una nave vera, liscia, con le sue lamiere; i cubetti si vedono dove la rompi. La terrazza del ponte resta dritta
+	if (UMaterialInterface* Sk = FParse::Param(FCommandLine::Get(), TEXT("EyeSenzaPelle")) ? nullptr : EyeAssets::Material(TEXT("M_Scafo")))
+	{
+		const double T0 = FPlatformTime::Seconds();
+		M->SetSkin(Sk, C.Side, FBox(FVector(C.DeckX - TerraceX - Res, -TerraceY - Res, C.DeckTop - 1.f), FVector(C.DeckX + TerraceX + Res, TerraceY + Res, C.DeckTop + 1.f)));
+		UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, pelle fatta in %.0f ms"), CapitalName(C.Side), (FPlatformTime::Seconds() - T0) * 1000.0);
+	}
+	else { M->Bevel(); M->Remember(); }
 	M->Rebuild();
 	UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, terrazza a %.0f m sopra il centro (%d cubetti spianati, %d aggiunti)"), CapitalName(C.Side), C.DeckTop / 100.f, Cut, Added);
 }

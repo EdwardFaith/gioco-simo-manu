@@ -339,6 +339,9 @@ private:
 	void ClientSync(float Dt, const FVector& PlayerPos);
 	// (Claude di Manu) lo scafo pieno con la terrazza (Terra/EyeCruiserHull.cpp)
 	void SolidCapital(FEyeCapital& C);
+	/** (Claude di Manu) la luce che il pianeta rimanda in su: la pancia degli incrociatori, vista da terra, era nera. */
+	void PlanetBounce();
+	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> Bounce;
 	float BestDeckX(const FEyeCapital& C, const UEyeBlockMesh* M, float HalfX, float HalfY, float Height) const;
 	/** Sposta lo scafo e chi ci sta in piedi. */
 	void MoveCapital(int32 i, const FVector& Pos, const FRotator& Rot);

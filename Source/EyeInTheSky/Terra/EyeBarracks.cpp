@@ -16,8 +16,8 @@
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeBlocks.h"
-#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeCityShield.h"
+#include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeTurretLook.h"
@@ -183,7 +183,6 @@ namespace
 		TArray<FVector2D> UV;
 		TArray<FLinearColor> C;
 		TArray<int32> T;
-		const double Around = 8.0 * Sz.X / 100.0;   // metri attorno (circa)
 		for (int32 v = 0; v <= Nv; ++v) for (int32 u = 0; u <= Nu; ++u)
 		{
 			const double A = u * 2.0 * PI / Nu, B = v * HALF_PI / Nv;
@@ -195,8 +194,19 @@ namespace
 			FVector G(DomeAt(P + FVector(E, 0, 0), Sz) - DomeAt(P - FVector(E, 0, 0), Sz), DomeAt(P + FVector(0, E, 0), Sz) - DomeAt(P - FVector(0, E, 0), Sz), DomeAt(P + FVector(0, 0, E), Sz) - DomeAt(P - FVector(0, 0, E), Sz));
 			V.Add(P);
 			N.Add(G.GetSafeNormal(1e-12, FVector::UpVector));
-			UV.Add(FVector2D(u * Around / Nu, v * (Sz.Y / 100.0 + Sz.X / 100.0) / Nv));
-			C.Add(FLinearColor::White);
+			UV.Add(FVector2D::ZeroVector);
+			C.Add(FLinearColor(v / (float)Nv, 1.f, 1.f));
+		}
+		// gli esagoni si contano dalla cima, in metri (come sulla cupola della citta')
+		for (int32 u = 0; u <= Nu; ++u)
+		{
+			double Arc = 0.0;
+			for (int32 v = Nv; v >= 0; --v)
+			{
+				const int32 I = u + v * (Nu + 1);
+				if (v < Nv) { Arc += (V[I] - V[I + Nu + 1]).Size(); }
+				UV[I] = FVector2D(FMath::Cos(u * 2.0 * PI / Nu), FMath::Sin(u * 2.0 * PI / Nu)) * Arc / 100.0;
+			}
 		}
 		for (int32 v = 0; v < Nv; ++v) for (int32 u = 0; u < Nu; ++u)
 		{
@@ -210,7 +220,7 @@ namespace
 		M->SetVisibleInRayTracing(false);
 		M->RegisterComponent();
 		M->CreateMeshSection_LinearColor(0, V, T, N, UV, C);
-		UEyeShieldSkin::Wear(M, Sz.X, Sz.Y, (float)DomeN, Around, (Sz.X + Sz.Y) / 100.0, 1.f);   // (costruzioni) la pelle della fazione: la mette UpdateDefenses
+		UEyeShieldSkin::Wear(M, Sz.X, Sz.Y, (float)DomeN, 1.f);   // (costruzioni) la pelle della fazione: la mette UpdateDefenses
 		return M;
 	}
 }
@@ -219,11 +229,12 @@ FVector AEyeWar::HeartFeet(int32 Point) const
 {
 	const FLayout* L = EyeConquest::Get(this);
 	const EyeBase::FSite* Si = SiteOf(this, Point);
-	if (!L || !Si || !L->Points.IsValidIndex(Point)) { return FVector::ZeroVector; }
-	const int32 Style = EyeBase::StateOf(*Si, Point).Style;
-	if (EyeHalls::IsNew(Style, Si->Size)) { return Si->ToWorldPos(EyeHalls::HeartOf(Style, Si->Size).At); }   // (costruzioni) il generatore E' il cuore: crogiolo, aureola, regina
-	// in mezzo alla sala, dentro i muri: per romperlo bisogna entrarci
-	const EyeBase::FPlan& P = EyeBase::Plan(EyeBase::StateOf(*Si, Point).Style, Si->Size);
+	if (!L || !L->Points.IsValidIndex(Point)) { return FVector::ZeroVector; }
+	if (!Si) { return L->Points[Point].BarracksFeet(); }
+	const int32 Style = (int32)EyeBase::StateOf(*Si, Point).Style;
+	if (EyeHalls::IsNew(Style, Si->Size)) { return Si->ToWorldPos(EyeHalls::HeartOf(Style, Si->Size).At); }
+	// i predoni: in mezzo alla sala, dentro i muri. Per romperlo bisogna entrarci
+	const EyeBase::FPlan& P = EyeBase::Plan(Style, Si->Size);
 	return L->Points[Point].BarracksFeet() + FRotator(0.f, L->Points[Point].BarracksYaw, 0.f).RotateVector(FVector((P.HallX0 * 0.6f + P.HallX1 * 0.4f) * 50.f, 0.f, 0.f));
 }
 
@@ -243,7 +254,7 @@ void AEyeWar::SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1, UEyeBl
 {
 	FBarracksVis* V = BarracksVis.Find(Point);
 	if (!V) { return; }
-	if (V->HeartKey >= 0 && V->Heart) { V->Heart->DestroyComponent(); }   // c'era il generatore di prima
+	if (V->HeartKey >= 0 && V->Heart && !V->Heart->bGhost) { V->Heart->DestroyComponent(); }   // c'era il generatore di prima
 	V->HeartKey = -1;
 	V->Heart = M; V->HeartIn[0] = In1; V->HeartIn[1] = In2;
 }
@@ -590,8 +601,6 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 	{
 		float Df = 1e9f;
 		FVector Skin;
-		const FVector He = HeartFeet(p) + FVector(0.f, 0.f, 180.f);
-		if (const float Dh = FMath::Max(0.f, FVector::Dist(Center, He) - 150.f); Dh <= Radius && !ShieldHit(this, Center, He, Skin)) { DamageHeart(*S, p, Damage * 2.f * EyeSabotage::Armor * (1.f - Dh / (Radius + 1.f)), -1); }   // il generatore
 		for (int32 k = 0; k < 4; ++k)
 		{
 			const FVector At = FlakFeet(p, k) + FVector(0.f, 0.f, 150.f);
@@ -968,6 +977,7 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 			FX->Sparks(At, FVector::UpVector, 8, Hue, 900.f);
 			FX->Flash(At, Hue, 6.f, 500.f, 0.12f);
 		}
+		W->SkinHit(At);   // l'onda sulla pelle
 		if (W->Time - W->ShieldMsgT > 5.f)
 		{
 			W->ShieldMsgT = W->Time;
@@ -1040,6 +1050,7 @@ void AEyeWar::HideBase(FBarracksVis& V)
 {
 	if (V.Look) { V.Look->Clear(); }
 	DropFlag(V, false);
+	if (V.Heart && V.Heart->bGhost) { V.Heart = nullptr; }   // (quello delle fazioni e' di UEyeBaseHeart)
 	for (UEyeBlockMesh* M : { V.Heart, V.Flak[0], V.Flak[1], V.Flak[2], V.Flak[3], V.Rect }) { if (M) { M->DestroyComponent(); } }
 	if (V.Dome) { V.Dome->DestroyComponent(); }
 	for (UStaticMeshComponent* C : V.Lights) { if (C) { C->DestroyComponent(); } }
@@ -1127,15 +1138,13 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		M->SetWorldLocationAndRotation(At, FRotator(0.f, Pt.BarracksYaw, 0.f));
 	};
 	for (int32 k = 0; k < 4; ++k) { Make(V.Flak[k], 25.f, FlakFeet(p, k)); }
-	// IL GENERATORE: il nucleo in piccolo, in mezzo alla sala
-	const bool bMyHeart = EyeHalls::IsNew(EyeBase::StateOf(*Si, p).Style, Si->Size);   // (costruzioni) qui il generatore e' il cuore: lo disegna UEyeBaseHeart
-	if (bMyHeart && V.HeartKey >= 0) { if (V.Heart) { V.Heart->DestroyComponent(); } V.Heart = nullptr; V.HeartKey = -1; }
-	if (const int32 Key = V.Mode == 0 ? Own * 4 + (EyeConquest::HeartHP(this, p) > 0 ? 0 : 1) : -2; !bMyHeart && V.HeartKey != Key)
+	// IL GENERATORE dei predoni: il nucleo in piccolo, in mezzo alla sala. Le tre fazioni hanno il cuore di UEyeBaseHeart (crogiolo, aureola, regina)
+	if (const int32 Key = V.Mode == 0 && !EyeHalls::IsNew(EyeBase::StateOf(*Si, p).Style, Si->Size) ? Own * 4 + (EyeConquest::HeartHP(this, p) > 0 ? 0 : 1) : -2; V.HeartKey != Key)
 	{
 		const bool bBreak = V.HeartKey >= 0 && (V.HeartKey & 3) == 0 && Key >= 0 && (Key & 3) == 1;
 		V.HeartKey = Key;
 		if (UEyeGenerator* G = bBreak ? UEyeGenerator::Of(V.Heart) : nullptr) { G->Shatter(); }
-		if (V.Heart) { V.Heart->DestroyComponent(); V.Heart = nullptr; }
+		if (V.Heart && !V.Heart->bGhost) { V.Heart->DestroyComponent(); V.Heart = nullptr; }
 		if (Key >= 0)
 		{
 			Make(V.Heart, 25.f, HeartFeet(p));
@@ -1174,7 +1183,9 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 			// il campo si spezza: scintille lungo tutto il bordo
 			for (int32 k = 0; k < 12; ++k) { const FVector O = FRotator(0.f, k * 30.f, 0.f).Vector(); FX->Sparks(Pt.BarracksFeet() + O * EyeBase::ShieldOf(Si->Size).X + FVector(0.f, 0.f, 200.f + 160.f * (k % 4)), O, 10, UEyeShieldSkin::Color(Style), 1200.f); }
 			FX->Flash(Pt.BarracksFeet() + FVector(0.f, 0.f, 1000.f), UEyeShieldSkin::Color(Style), 12.f, 2500.f, 0.4f);   // lo scudo si spegne
-			if (Sfx) { Sfx->Play(TEXT("explosion_near"), GC, 0.8f, 1.6f, 9000.f); }
+			if (Sfx) { Sfx->Play(TEXT("explosion_near"), GC, 0.8f, 1.6f, 9000.f); Sfx->Play(TEXT("glass_hit"), GC, 1.f, 0.5f, 9000.f); Sfx->Play(TEXT("collapse"), GC, 0.7f, 1.4f, 9000.f); }
+			V.ShieldBreak = 0.001f;
+			AEyeSurvivor::Shake(this, GC, 0.7f, 7000.f);
 		}
 		else if (Was == 1 && GMode == 0 && FX)
 		{
@@ -1231,7 +1242,20 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 	for (int32 k = 3; k >= 0; --k) { V.Flak[k]->SetVisibility(bFlakHere && V.FlakMode[k] != 2); if (bFlakHere && V.FlakMode[k] == 0) { ++NumUp; FirstUp = k; } }
 	// LO SCUDO: si accende e si spegne piano; sfarfalla quando e' ancora scarico
 	V.bShieldOn = GMode == 0;
-	V.ShieldK = FMath::FInterpConstantTo(V.ShieldK, V.bShieldOn ? 1.f : 0.f, Dt, V.bShieldOn ? 1.2f : 2.5f);
+	if (V.bShieldOn) { V.ShieldBreak = 0.f; }
+	if (V.ShieldBreak > 0.f)
+	{
+		V.ShieldBreak += Dt / 1.3f;   // va in pezzi, dall'alto in giu'
+		V.ShieldK = V.ShieldBreak < 1.f ? 1.f : 0.f;
+		if (FX && V.ShieldBreak < 1.f && FMath::FRand() < Dt * 22.f)
+		{
+			const FVector2D Sz = EyeBase::ShieldOf(Si->Size);
+			const double Up = FMath::Clamp(1.0 - V.ShieldBreak, 0.05, 0.95), A = FMath::FRandRange(0.0, 2.0 * PI);
+			FX->LightShards(Pt.BarracksFeet() + FVector(FMath::Cos(A), FMath::Sin(A), 0.0) * (Sz.X * FMath::Sqrt(1.0 - Up * Up)) + FVector(0.0, 0.0, Sz.Y * Up), 10, UEyeShieldSkin::Color(Style), 700.f);
+		}
+		if (V.ShieldBreak >= 1.f) { V.ShieldBreak = 0.f; }
+	}
+	else { V.ShieldK = FMath::FInterpConstantTo(V.ShieldK, V.bShieldOn ? 1.f : 0.f, Dt, V.bShieldOn ? 1.2f : 2.5f); }
 	// attraversarlo a piedi: un lampo sulla pelle dello scudo e uno sfrigolio
 	if (Me && FX)
 	{
@@ -1256,7 +1280,8 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		if (UEyeShieldSkin* K = UEyeShieldSkin::Of(V.Dome))
 		{
 			const float Weak = GHP > 0 && GHP < 35 ? 0.55f + 0.45f * FMath::Sin(Time * 23.f) * FMath::Sin(Time * 7.3f) : 1.f;
-			K->Show(V.ShieldK * Weak * (Me && Me->GetFaction() == Own ? 0.55f : 1.f), V.ShieldK, V.bShieldOn);
+			K->Show(V.ShieldK * Weak * (Me && Me->GetFaction() == Own ? 0.55f : 1.f), V.ShieldBreak > 0.f ? 1.f - V.ShieldBreak : V.ShieldK, V.bShieldOn);
+			if (UMaterialInstanceDynamic* M = K->Plain()) { M->SetScalarParameterValue(TEXT("Sale"), V.ShieldK); SkinTo(M, V.Dome, V.ShieldBreak); }   // i predoni tengono la cupola a esagoni, che va in pezzi
 		}
 	}
 

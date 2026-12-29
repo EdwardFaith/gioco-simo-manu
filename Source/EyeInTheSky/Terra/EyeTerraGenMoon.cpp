@@ -153,7 +153,8 @@ namespace EyeTerra
 					for (int32 z = FMath::Max(2, New - 1); z < FMath::Min(New + 90, WorldHeight - 1); ++z)
 					{
 						uint8& V = At(z);
-						if (V && !IsCrate(V) && Hash01(H * 7u + z * 131u) < Burn) { V = Hash01(H + z * 17u) < Burn * 0.4f && z > New ? 0 : (uint8)Scorched; }
+						// (a chiazze grandi, col bordo sfrangiato: un cubo si' e uno no faceva una scacchiera)
+						if (V && !IsCrate(V) && FMath::PerlinNoise3D(FVector(X / 6.3f, Y / 6.3f, z / 7.9f)) + Hash01(H * 7u + z * 131u) * 0.16f < (Burn - 0.5f) * 0.9f + 0.04f) { V = Hash01(H + z * 17u) < Burn * 0.4f && z > New ? 0 : (uint8)Scorched; }
 					}
 				}
 			}

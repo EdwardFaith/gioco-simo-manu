@@ -21,6 +21,11 @@ namespace EyeSabotage
 	constexpr float PullHold = 2.6f;      // e per toglierla
 	constexpr float SoldierPull = 6.f;    // un soldato da solo
 	constexpr float Armor = 0.25f;        // quanto passa degli spari e degli scoppi sul generatore
+	constexpr float WakeAfter = 2.5f;     // nel tempio: dalla carica alle statue che si svegliano
+	/** Le statue della sala alta di un tempio dei Fedeli (le sei piu' lontane da At), dove escono i difensori quando suona l'allarme. Falso: qui il cuore sta a terra. */
+	bool Wakers(const UObject* Ctx, int32 Point, const FVector& At, TArray<FVector>& Out);
+	/** Una carica accesa a meno di Near da qui? OutAt dove. (chi ospita: la folla ci manda le mani, EyeHorde.cpp) */
+	bool Ticking(const UObject* Ctx, const FVector& Goal, FVector& OutAt, float Near = 900.f);
 }
 
 /** La carica che si vede: il corpo piantato, il pezzo che si muove, la luce che accelera. */

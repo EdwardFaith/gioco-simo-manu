@@ -1012,8 +1012,8 @@ namespace EyeTerra
 				const uint8 Good = (uint8)(GoodsRed + (r * 4 + c) % 3);
 				B(X, Y, G, X + 8, Y, G, Plank);
 				for (int32 k = 0; k <= 8; k += 2) { Pt(X + k, Y, G + 1, (k % 4) ? Good : Crate); }
-				for (const int32 Px : { X, X + 8 }) for (const int32 Py : { Y - 2, Y + 4 }) { B(Px, Py, G, Px, Py, G + 5, Plank); }
-				for (int32 k = 0; k <= 8; ++k) { B(X + k, Y - 2, G + 6, X + k, Y + 4, G + 6, (k / 2) % 2 ? Cloth : Acc); }
+				for (const int32 Px : { X, X + 8 }) for (const int32 Py : { Y - 2, Y + 4 }) { B(Px, Py, G, Px, Py, G + 5, F == 1 ? CarvedGold : (F == 2 ? CarvedBone : Pipe)); }
+				for (int32 k = -1; k <= 9; ++k) { B(X + k, Y - 3, G + 6, X + k, Y + 5, G + 6, ((k + 1) / 2) % 2 ? Cloth : ((r + c) % 2 ? Carpet : Sofa)); }   // (Claude di Manu) tende di stoffa vera
 				Pt(X + 4, Y + 1, G + 5, Lamp);
 			}
 			// --- IL DEPOSITO: la tettoia e i posti dei carri (i mezzi veri li mette MakeStartCamp) ---

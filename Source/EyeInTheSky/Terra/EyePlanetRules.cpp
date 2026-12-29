@@ -34,7 +34,8 @@ namespace
 	struct FRules
 	{
 		TWeakObjectPtr<UWorld> World;
-		float Guard = 1.f;            // la protezione, 0..1
+		float ExhaleClock = 0.f;
+        float Guard = 1.f;            // la protezione, 0..1
 		int32 GuardPlanet = -1;
 		bool bShow = false;
 		float Seen = 0.f, SeenWait = 0.f, SeenNext = 0.f;
@@ -472,7 +473,38 @@ namespace EyePlanetRules
 			Floor = 0.f;
 			break;
 		}
-		R.Guard = FMath::Clamp(R.Guard + Rate * Dt, 0.f, 1.f);
+		// Oxygen is authoritative. Bubbles are local, bounded and do not consume additional air.
+        if (Pl==9 && Rate<0.f && R.Guard>0.f && !Me->IsDead() && Me->IsLocallyControlled())
+        {
+            R.ExhaleClock-=Dt;
+            if (R.ExhaleClock<=0.f)
+            {
+                const float Panic=1.f-FMath::SmoothStep(0.03f,0.42f,R.Guard);
+                R.ExhaleClock=FMath::Lerp(2.85f,0.82f,Panic);
+                if (auto* BreathFX=AEyeTerraFX::Get(Me))
+                {
+                    const FRotator View=Me->GetView();
+                    const FVector Out=View.Vector(), Right=FRotationMatrix(View).GetUnitAxis(EAxis::Y);
+                    for (int32 j=0;j<6;++j)
+                    {
+                        FEyeParticle Bubble;
+                        const float Side=j%2 ? 1.f : -1.f;
+                        Bubble.Pos=Me->GetEye()+Out*(42.f+3.f*j)+Right*(Side*(12.f+j))-FVector(0,0,14+j);
+                        Bubble.Vel=Out*(24.f+j*3.f)+Right*(Side*(11.f+j))+FVector(0,0,30+7*j);
+                        Bubble.Size=FVector(0.58f+0.25f*(j%3),0.58f+0.25f*(j%3),0.52f+0.2f*(j%3));
+                        Bubble.Gravity=-56.f;
+                        Bubble.Drag=0.58f;
+                        Bubble.Life=0.78f+0.09f*j;
+                        Bubble.Color=FLinearColor(0.36f,0.81f,0.94f);
+                        Bubble.Emissive=0.42f;
+                        Bubble.Flags=EyeFX::Drop|EyeFX::Fade;
+                        BreathFX->Spawn(Bubble,false);
+                    }
+                }
+            }
+        }
+        else R.ExhaleClock=0.f;
+        R.Guard = FMath::Clamp(R.Guard + Rate * Dt, 0.f, 1.f);
 		R.bShow = Pl != 9 || R.Guard < 0.995f;
 		if (R.Guard > 0.f || Rate > 0.f) { return 0.f; }
 		return Pl == 9 ? 9.f : 1.3f + 1.2f * Storm;

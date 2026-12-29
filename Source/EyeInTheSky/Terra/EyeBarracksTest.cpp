@@ -56,6 +56,12 @@ void AEyeWar::BaseShow(float Dt, AEyeSurvivor* Me)
 		{ TEXT("6_lato"), FVector3f(Hx, P.HallHalf + 4.f, 3.3f), FVector3f(P.HallX1, H, 3.f) },
 		{ TEXT("7_piano2"), FVector3f(Hx, H - 3.5f, 11.f), FVector3f(P.HallX1, -H, 10.f) },
 		{ TEXT("8_piano2b"), FVector3f(-H + 4.5f, -H + 4.5f, 11.f), FVector3f(H, H * 0.5f, 10.f) },
+		// le quattro stanze a terra, dalla porta della sala
+		{ TEXT("9_davanti_sx"), FVector3f(1.5f, -P.HallHalf - 2.2f, 4.2f), FVector3f(H - 1.f, -H + 2.f, 1.5f) },
+		{ TEXT("a_davanti_dx"), FVector3f(1.5f, P.HallHalf + 2.2f, 4.2f), FVector3f(H - 1.f, H - 2.f, 1.5f) },
+		{ TEXT("b_dietro_sx"), FVector3f(-3.f, -P.HallHalf - 2.2f, 4.2f), FVector3f(-H + 1.f, -H + 2.f, 1.5f) },
+		{ TEXT("c_dietro_dx"), FVector3f(-3.f, P.HallHalf + 2.2f, 4.2f), FVector3f(-H + 1.f, H - 2.f, 1.5f) },
+		{ TEXT("d_sala_alta"), FVector3f(P.HallX0 - 4.f, 0.f, 11.f), FVector3f(P.HallX1, 0.f, 7.f) },
 	};
 	auto Put = [&](int32 v)
 	{
@@ -77,6 +83,24 @@ void AEyeWar::BaseShow(float Dt, AEyeSurvivor* Me)
 		return;
 	}
 	Put(View);
+	// -EyeBaseRompi: si spara ai mobili mentre si guarda, per vedere i cubetti che se ne vanno
+	static const bool bShoot = FParse::Param(FCommandLine::Get(), TEXT("EyeBaseRompi"));
+	if (bShoot && T < 1.5f)
+	{
+		static int32 Hits = 0, Shots = 0;
+		const FVector Eye = Si.ToWorldPos(Views[View].At);
+		const FRotator Aim = (Si.ToWorldPos(Views[View].Look) - Eye).Rotation() + FRotator(FMath::FRandRange(-16.f, 12.f), FMath::FRandRange(-34.f, 34.f), 0.f);
+		float Best = 4000.f;
+		const int32 F = RayFurnish(Eye, Aim.Vector(), Best);
+		++Shots;
+		if (F >= 0) { ++Hits; HitFurnish(F, 60.f, Eye + Aim.Vector() * Best); }
+		if (Shots % 200 == 0)
+		{
+			int32 Open = 0, Off = 0;
+			for (const FFurnish& X : Furnish) { Open += X.Body.IsValid() ? 1 : 0; Off += X.bOn ? 0 : 1; }
+			UE_LOG(LogTemp, Display, TEXT("EyeBaseRompi: %d colpi, %d presi; mobili aperti a cubetti %d, distrutti %d su %d"), Shots, Hits, Open, Off, Furnish.Num());
+		}
+	}
 	if (T > 2.2f)
 	{
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Base%d_%d_%s"), Kind, Style, Views[View].Name), true, false);

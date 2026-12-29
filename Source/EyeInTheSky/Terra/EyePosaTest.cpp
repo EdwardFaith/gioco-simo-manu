@@ -38,8 +38,18 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	if (Act == -1)
 	{
 		if (T < 8.f) { return; }
+		// (Claude di Manu) un posto piano: su un pendio la camera finiva dentro la terra e i soldati non si vedevano
 		At = FVector(EyeTerra::PlanetCenterX(0) - 60000.0, 42000.0, 0.0);
+		double Best = 1e9; const FVector Mid = At;
+		const int32 Wide = FParse::Param(FCommandLine::Get(), TEXT("EyePosaQui")) ? 0 : 12;
+		for (int32 i = -Wide; i <= Wide; ++i) { for (int32 j = -Wide; j <= Wide; ++j)
+		{
+			const FVector Q = Mid + FVector(i * 900.0, j * 900.0, 0.0); double Lo = 1e9, Hi = -1e9;
+			for (int32 k = 0; k < 12; ++k) { const double Z = W->GroundZ(Q + FVector((k % 4 - 1.5) * 300.0, -(k / 4) * 260.0, 0.0)); Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z); }
+			if (Hi - Lo < Best) { Best = Hi - Lo; At = Q; }
+		} }
 		At.Z = W->GroundZ(At);
+		UE_LOG(LogTemp, Display, TEXT("EyePosaTest: posto %s, dislivello %.0f"), *At.ToString(), Best);
 		Me->Teleport(At + FVector(0.f, -560.f, 60.f));
 		T = 0.f; Act = -2;
 	}
@@ -65,6 +75,13 @@ void EyePosaTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	}
 	if (Act < 0) { return; }
 	const FAct& A = Acts[Act];
+	static const bool bSpy = FParse::Param(FCommandLine::Get(), TEXT("EyePosaSpia"));   // spegne un pezzo di grafica alla volta: si capisce chi disegna cosa
+	if (static int32 Spied = -1; bSpy && Spied != Act)
+	{
+		static const TCHAR* Flags[] = { TEXT(""), TEXT("Translucency"), TEXT("PostProcessing"), TEXT("InstancedStaticMeshes"), TEXT("Particles"), TEXT("Fog"), TEXT("VolumetricFog"), TEXT("DynamicShadows"), TEXT("SkyLighting") };
+		for (int32 f = 1; f < UE_ARRAY_COUNT(Flags); ++f) { if (GEngine) { GEngine->Exec(Ctx->GetWorld(), *FString::Printf(TEXT("ShowFlag.%s %d"), Flags[f], f == Act ? 0 : 2)); } }
+		Spied = Act;
+	}
 	GEyePose = Act; GEyePoseTime = T; GEyePoseSpeed = A.Speed;
 	FVector Eye = At + FVector(0.f, bPeople ? -520.f : -380.f, 0.f);
 	Eye.Z = W->GroundNear(Eye, 100.f) + 5.f;

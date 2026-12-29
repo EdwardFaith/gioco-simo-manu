@@ -79,11 +79,16 @@ void AEyeTerraEnemy::BuildGear()
 	{
 		const FLinearColor White(0.82f, 0.82f, 0.8f);
 		EyeBlocks::FillBox(M, FVector(-36.f, 0.f, 132.f), FVector(24.f, 44.f, 52.f), White, 0.f, 0);
-		EyeBlocks::FillBox(M, FVector(-50.f, 0.f, 132.f), FVector(4.f, 12.f, 36.f), HealGreen, 7.f, 0);
-		EyeBlocks::FillBox(M, FVector(-50.f, 0.f, 132.f), FVector(4.f, 36.f, 12.f), HealGreen, 7.f, 0);
+		EyeBlocks::FillBox(M, FVector(-50.f, 0.f, 132.f), FVector(4.f, 8.f, 28.f), HealGreen, 3.f, 0);
+		EyeBlocks::FillBox(M, FVector(-50.f, 0.f, 132.f), FVector(4.f, 28.f, 8.f), HealGreen, 3.f, 0);
 		EyeBlocks::FillBox(M, FVector(-36.f, 16.f, 186.f), FVector(4.f, 4.f, 56.f), Steel, 0.f, 0);        // l'antenna con la croce: si vede anche da davanti
-		EyeBlocks::FillBox(M, FVector(-36.f, 16.f, 224.f), FVector(8.f, 8.f, 28.f), HealGreen, 7.f, 0);
-		EyeBlocks::FillBox(M, FVector(-36.f, 16.f, 224.f), FVector(8.f, 28.f, 8.f), HealGreen, 7.f, 0);
+		// (Claude di Manu) una targa vera: piastra scura e la croce accesa sottile, davanti e dietro (da vicino era un blocco verde grosso come la testa)
+		EyeBlocks::FillBox(M, FVector(-36.f, 16.f, 226.f), FVector(4.f, 28.f, 28.f), Steel * 0.35f, 0.f, 0);
+		for (const float s : { -4.f, 4.f })
+		{
+			EyeBlocks::FillBox(M, FVector(-36.f + s, 16.f, 226.f), FVector(4.f, 4.f, 20.f), HealGreen, 3.f, 0);
+			EyeBlocks::FillBox(M, FVector(-36.f + s, 16.f, 226.f), FVector(4.f, 20.f, 4.f), HealGreen, 3.f, 0);
+		}
 	}
 	else if (SoldierRole == RoleOfficer)
 	{

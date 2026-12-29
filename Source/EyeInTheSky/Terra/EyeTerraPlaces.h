@@ -94,6 +94,10 @@ public:
 	bool HitScreens(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist);
 	/** Un'esplosione rompe gli schermi vicini. */
 	void BreakScreensNear(const FVector& Center, float Radius);
+	/** (Claude di Manu) Le meraviglie sospese sono solide (Terra/EyeSolid.cpp). */
+	bool PushWonders(FVector& Center, float Radius);
+	/** Per le prove: la meraviglia piu' vicina (il cuore). */
+	bool NearestWonder(const FVector& From, FVector& OutPos) const;
 
 private:
 	struct FActive
@@ -115,10 +119,26 @@ private:
 	UStaticMeshComponent* Box(USceneComponent* Parent, const FVector& Loc, const FVector& Size, const FLinearColor& C, float Rough = 0.7f, float Metal = 0.f, float Em = 0.f, const FRotator& Rot = FRotator::ZeroRotator, const TCHAR* Shape = TEXT("Cube"));
 	USceneComponent* NewRoot(const FVector& At, const FRotator& Rot = FRotator::ZeroRotator);
 	void BuildSpire(const EyeTerra::FPlace& P);
-	/** Sopra i monoliti: solidi enormi che galleggiano e girano piano (un cubo di traverso, una sfera a specchio, un anello). */
+	/** (Claude di Manu) Sopra i monoliti, una per fazione (Terra/EyeWonders.cpp): l'occhio meccanico, la ruota degli occhi, il bozzolo;
+	 *  attorno gira un anello, e piu' in la' i piccoli. Si rompono a cubetti; finito il cuore, viene giu' tutto. */
 	void BuildWonder(const EyeTerra::FPlace& P);
 	void UpdateWonders(float Dt);
-	struct FWonderShape { USceneComponent* Root = nullptr; FVector Base = FVector::ZeroVector; FRotator Spin = FRotator::ZeroRotator; float Bob = 0.f; float Phase = 0.f; };
+	struct FWonderShape
+	{
+		USceneComponent* Root = nullptr; FVector Base = FVector::ZeroVector; FRotator Spin = FRotator::ZeroRotator; float Bob = 0.f; float Phase = 0.f;
+		UStaticMeshComponent* Mesh = nullptr;       // il modello intero (nascosto quando e' aperto a cubetti)
+		TWeakObjectPtr<class UEyeBlockMesh> Body;   // i suoi cubetti, dopo il primo colpo
+		int32 Group = -1;                           // la meraviglia di cui fa parte: l'indice del suo cuore (-1: la luce di un'antenna)
+		uint8 Style = 0;
+		float Reach = 0.f;                          // quanto e' grande (raggio)
+		bool bGone = false, bBitten = false;        // bitten: fra un attimo si guarda che cosa non si regge piu'
+	};
+	bool HitWonders(const FVector& Start, const FVector& Dir, float MaxDist, float& OutDist);
+	void BlastWonders(const FVector& Center, float Radius);
+	bool OpenWonder(FWonderShape& S);
+	void BiteWonder(int32 I, const FVector& At, float Radius);
+	void FallWonder(int32 I, const FVector& From);
+	void TestWonders(float Dt);   // -EyeMeraviglieTest
 	TArray<FWonderShape> WonderShapes;
 	float WonderTime = 0.f;
 	void AddScreen(FActive& A, const FVector& Pos, const FRotator& Rot, const FVector2D& Size, bool bPoles);

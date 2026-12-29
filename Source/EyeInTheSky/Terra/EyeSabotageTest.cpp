@@ -205,7 +205,7 @@ void AEyeWar::SabotageTest(float Dt, AEyeSurvivor* Me)
 		if (Point < 0) { Next(3); break; }
 		const FEyeNetSabotage* X = Find(Point | HeartBit);
 		if (X) { bSaw = true; Look(X->At); }
-		if (Every(3.f) && X) { int32 Fi[4] = {}, Wo[4] = {}, Fj[4] = {}; const int32 Own = PointOwner(this, Point); if (AEyeHorde* H = AEyeHorde::Get(this)) { H->FightersAndWorkersAt(X->At, 420.f, Fi, Wo); H->FightersAndWorkersAt(X->At, 3500.f, Fj, Wo); } if (Own >= 0 && Own < 4) { UE_LOG(LogTemp, Display, TEXT("EyeSabotaggioTest: mancano %d s, difensori accanto %d, entro 35 m %d, mani sopra %d"), X->Left, Fi[Own], Fj[Own], X->bPulled ? 1 : 0); } }
+		if (Every(3.f) && X) { int32 Fi[4] = {}, Wo[4] = {}, Fj[4] = {}; const int32 Own = PointOwner(this, Point); if (AEyeHorde* H = AEyeHorde::Get(this)) { UE_LOG(LogTemp, Display, TEXT("EyeSabotaggioTest: %s"), *H->WhereAre(Own, X->At)); H->FightersAndWorkersAt(X->At, 420.f, Fi, Wo); H->FightersAndWorkersAt(X->At, 3500.f, Fj, Wo); } if (Own >= 0 && Own < 4) { UE_LOG(LogTemp, Display, TEXT("EyeSabotaggioTest: mancano %d s, difensori accanto %d, entro 35 m %d, mani sopra %d"), X->Left, Fi[Own], Fj[Own], X->bPulled ? 1 : 0); } }
 		if (At(8.f)) { Shot(TEXT("difensori")); }
 		if ((bSaw && !X) || ST > 24.f) { Say(HeartHP(this, Point) > 0, FString::Printf(TEXT("senza difesa i soldati la tolgono (dopo %.0f s) e il cuore vive"), ST)); Next(HeartHP(this, Point) > 0 ? 5 : 6); }
 		break;
@@ -213,8 +213,10 @@ void AEyeWar::SabotageTest(float Dt, AEyeSurvivor* Me)
 	case 5:   // di nuovo, e stavolta la difendo
 		Calm(Spot());
 		if (ST < 4.f) { Look(Spot() + FVector(0.f, 0.f, 130.f)); }
-		if (At(1.5f)) { Key(true); }
-		if (At(4.2f)) { Key(false); Say(Find(Point | HeartBit) != nullptr, TEXT("ripiantata")); }
+		if (At(0.2f)) { Me->Teleport(Spot() + FRotator(0.f, L->Points[Point].BarracksYaw, 0.f).Vector() * 480.f + FVector(0.f, 0.f, 60.f)); }   // (la battaglia lo puo' aver spinto via)
+		if (At(0.3f) || At(0.9f) || At(1.6f) || At(3.f)) { const FVector D = Me->GetActorLocation() - Spot(); UE_LOG(LogTemp, Display, TEXT("EyeSabotaggioTest: a %.1f s io sono a %.0f %.0f %.0f dal cuore, velocita' %.0f"), ST, D.X, D.Y, D.Z, Me->GetVelocity().Size()); }
+		if (At(1.7f)) { Key(true); }
+		if (At(4.6f)) { Key(false); Say(Find(Point | HeartBit) != nullptr, FString::Printf(TEXT("ripiantata (io a %.0f cm, %s%s)"), FVector::Dist2D(Me->GetActorLocation(), Spot()), Me->IsDead() ? TEXT("morto") : TEXT("vivo"), HeartHP(this, Point) > 0 ? TEXT("") : TEXT(", cuore gia' rotto"))); }
 		if (Find(Point | HeartBit)) { bSaw = true; }
 		if (ST > 5.f && bSaw && !Find(Point | HeartBit) && Most == 0) { Most = 1; ST = 100.f; }
 		if (At(100.4f)) { Shot(TEXT("cuore_scoppio")); }

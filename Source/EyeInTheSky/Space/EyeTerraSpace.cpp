@@ -534,6 +534,17 @@ void AEyeTerraSpace::Tick(float DeltaSeconds)
 			const FRotator CamR = PC0 && PC0->PlayerCameraManager ? PC0->PlayerCameraManager->GetCameraRotation() : FRotator::ZeroRotator;
 			UE_LOG(LogTemp, Display, TEXT("EyeBoomTest %s: mesh visibili %d su %d, giocatore %s vita %.0f, camera %s %s, orbita %d"), When, Vis, All, BP ? *BP->GetActorLocation().ToString() : TEXT("-"), BP ? BP->GetHealth() : -1.f, *CamL.ToString(), *CamR.ToString(), InOrbit(this) ? 1 : 0);
 		};
+		// -EyeBoomGuarda: lo scoppio visto da 30 metri, tre foto (0,25 - 0,9 - 2 secondi)
+		static const bool bBoomSee = FParse::Param(FCommandLine::Get(), TEXT("EyeBoomGuarda"));
+		if (bBoomSee)
+		{
+			static float BT = 0.f;
+			static const float When[3] = { 0.25f, 0.9f, 2.f };
+			if (BP && BW && BStep == 0 && Time > 22.f) { BT = Time; static const float Far = [] { float V = 3000.f; FParse::Value(FCommandLine::Get(), TEXT("EyeBoomA="), V); return V; }(); FVector Bp = BP->GetActorLocation() + BP->GetActorForwardVector() * Far; Bp.Z = BW->GroundZ(Bp) + 60.f; BW->Detonate(Bp, Far < 1500.f ? 420.f : 700.f, 0.f, BP); BStep = 1; }
+			else if (BStep >= 1 && BStep <= 3 && Time > BT + When[BStep - 1]) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeBoomG%d"), BStep), false, false); ++BStep; }
+			else if (BStep == 4 && Time > BT + 4.f) { UE_LOG(LogTemp, Display, TEXT("EyeBoomTest: fine")); BStep = 5; FGenericPlatformMisc::RequestExit(false); }
+			return;
+		}
 		if (BP && BW && BStep == 0 && Time > 22.f) { Count(TEXT("prima")); BW->Detonate(BP->GetActorLocation() + BP->GetActorForwardVector() * 700.f, 420.f, 160.f, BP); BStep = 1; }
 		else if (BP && BW && BStep == 1 && Time > 23.f) { BW->Detonate(BP->GetActorLocation() + BP->GetActorForwardVector() * 300.f, 600.f, 60.f, BP); BStep = 2; }
 		else if (BStep == 2 && Time > 25.f) { Count(TEXT("dopo")); FScreenshotRequest::RequestScreenshot(TEXT("EyeBoom"), true, false); BStep = 3; }

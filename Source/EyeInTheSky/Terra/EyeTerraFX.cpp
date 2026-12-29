@@ -1,9 +1,11 @@
 #include "Terra/EyeTerraFX.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeLamps.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeSurvivor.h"
 #include "Space/EyeDeckPlan.h"
@@ -88,8 +90,11 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 {
 	if (Solid.Parts.Num() == 0)
 	{
-		SolidISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
-		SolidISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraParticle")));
+		// (Claude di Manu) i pezzi che saltano sono cubi spaccati, con la grana della pietra (Tools/schegge_blender.py, build_schegge_material.py)
+		UStaticMesh* Chip = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Modelli/SM_FX_Scheggia.SM_FX_Scheggia"));
+		UMaterialInterface* ChipMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_TerraScheggia.M_TerraScheggia"));
+		SolidISM->SetStaticMesh(Chip ? Chip : EyeAssets::Shape(TEXT("Cube")));
+		SolidISM->SetMaterial(0, ChipMat ? ChipMat : EyeAssets::Material(TEXT("M_TerraParticle")));
 		GlowISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 		GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
 		InitPool(Solid, SolidISM, MaxSolid);
@@ -333,6 +338,13 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		}
 		// a un palmo dagli occhi un pezzetto riempirebbe lo schermo: si rimpicciolisce (fumo e raggi no)
 		if (!(P.Flags & EyeFX::Haze) && P.Flags != Fade && Scale.X < 80.f) { Scale *= FMath::SmoothStep(20.f, 150.f, (float)FVector::Dist(P.Pos, AshCenter)); }
+		// un pezzo acceso (la testa di una cannonata, i lapilli attorno a una lancia) che ti passa accanto era un cubo bianco grande mezzo schermo:
+		// quello che brilla resta una scintilla, a qualunque distanza (i raggi, Flags == Fade, si regolano da soli in Beam e Lance)
+		if (ISM == GlowISM && P.Flags != Fade)
+		{
+			const float Thick = FMath::Max(Scale.Y, Scale.Z), Most = 0.6f + 0.026f * (float)FVector::Dist(P.Pos, AshCenter);
+			if (Thick > Most) { Scale *= Most / Thick; }
+		}
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
 	// alla scheda video vanno solo i pezzi cambiati (prima 7500 si rifacevano da capo a ogni fotogramma)
@@ -403,7 +415,13 @@ void AEyeTerraFX::UpdateAsh(float Dt)
 		if (D.Y > 2000.f) { P.Y -= 4000.f; } else if (D.Y < -2000.f) { P.Y += 4000.f; }
 		if (D.Z < -600.f) { P.Z += 2000.f; } else if (D.Z > 1400.f) { P.Z -= 2000.f; }
 		const float S = (i < Live) ? ((i % 23) == 0 ? 0.025f : 0.04f + (i % 5) * 0.008f) * AshSize : 0.f;
-		X[i] = FTransform(FRotator(Ph * 40.f, Ph * 70.f, 0.f), P, FVector(S, S, S * 0.4f));
+		// Wind-swept flakes and elongated embers. Fade out at the camera and volume edges.
+        const float NearFade=FMath::SmoothStep(45.f,260.f,float(D.Size()));
+        const float EdgeFade=1.f-FMath::SmoothStep(1550.f,2000.f,float(FMath::Max(FMath::Abs(D.X),FMath::Abs(D.Y))));
+        const float Fine=S*NearFade*EdgeFade*(0.39f+0.14f*FMath::Sin(Ph*1.6f));
+        const bool Spark=(i%23)==0;
+        const FRotator Facing=Spark ? (AshVel[i]*AshFall+AshWind).Rotation() : FRotator(Ph*40.f,Ph*70.f,Ph*33.f);
+        X[i]=FTransform(Facing,P,Spark ? FVector(Fine*3.4f,Fine*0.49f,Fine*0.49f) : FVector(Fine,Fine*0.62f,Fine*0.1f));
 	}
 	AshISM->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(X.GetData(), Todo), false, false, true);
 }
@@ -468,6 +486,7 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	++FrameCount;
 	StainsThisFrame = 0;
 	UpdateShelter(Dt);
+	EyeBlast::Tick(this, Dt);
 	if (Shelter.IsValid()) { for (FEyeParticle& P : HazePool.Parts) { if (P.bAlive && P.Size.X > 700.f && FromRooms(P.Pos) < P.Size.X * 0.5f) { P.Life = 0.f; } } }   // la nuvola di fuori che si allarga
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
@@ -636,6 +655,7 @@ void AEyeTerraFX::Tracer(const FVector& From, const FVector& To, const FLinearCo
 	{
 		return;
 	}
+	EyeBlast::Whizz(this, From, To, Speed, Width >= 9.f);   // (Claude di Manu) se ti sfiora, fischia
 	FEyeParticle P;
 	P.Pos = From + D / Len * FMath::Min(150.f, Len * 0.5f);
 	P.Vel = D / Len * Speed;
@@ -679,6 +699,7 @@ void AEyeTerraFX::Casing(const FVector& Pos, const FVector& Vel, bool bShell)
 void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 {
 	if (ShutOut(Pos, Radius * 2.5f) || (Radius > 450.f && Shelter.IsValid() && FromRooms(Pos) <= 0.f)) { return; }   // (lo scoppio di dentro e' piccolo)
+	EyeBlast::Boom(this, Pos, Radius);   // (Claude di Manu) la terra che schizza, le orecchie, la testa
 	// (Claude di Manu) LA PALLA DI FUOCO: sbuffi roventi che si gonfiano di scatto, salgono, si raffreddano e diventano fumo nero;
 	// attorno, cubetti accesi che schizzano via
 	for (int32 i = 0; i < 15; ++i)
@@ -687,9 +708,9 @@ void AEyeTerraFX::Fireball(const FVector& Pos, float Radius)
 		const FVector D = (FMath::VRand() + FVector(0, 0, 0.35f)).GetSafeNormal();
 		const float K = FMath::FRandRange(0.15f, 1.f);
 		P.Pos = Pos + D * Radius * 0.35f * K;
-		P.Vel = D * Radius * 2.6f * K + FVector(0, 0, Radius * 0.55f);
-		P.Size = FVector(Radius * FMath::FRandRange(0.42f, 0.72f));
-		P.Life = FMath::FRandRange(1.4f, 4.f);
+		P.Vel = D * Radius * 2.0f * K + FVector(0, 0, Radius * 0.55f);
+		P.Size = FVector(Radius * FMath::Lerp(1.15f, 0.62f, K) * FMath::FRandRange(0.8f, 1.2f));   // grossi al cuore, piccoli fuori: una nuvola sola
+		P.Life = FMath::FRandRange(1.4f, 4.f) * (FVector::DistSquared(Pos, AshCenter) < FMath::Square(1600.f) ? 0.62f : 1.f);   // addosso: il fumo se ne va prima, si deve tornare a vedere
 		P.Gravity = -Radius * 0.12f;
 		P.Drag = 2.3f;
 		P.Color = FLinearColor(0.52f, 0.485f, 0.45f) * FMath::FRandRange(0.45f, 1.25f);
@@ -787,6 +808,17 @@ void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Int
 	const bool bShade = (AEyeLamps::AllShadows() ? Radius >= 350.f : (Radius >= 1500.f && Life >= 0.12f)) && FVector::DistSquared(Pos, AshCenter) < FMath::Square(6500.f);
 	if (L->CastShadows != bShade) { L->SetCastShadows(bShade); }
 	L->SetVolumetricScatteringIntensity(Intensity>80000.f ? 0.32f : 0.08f);
+	// (Claude di Manu) DUE SCALE. Meta' dei lampi del gioco (nucleo, caserme, cannoni, mostri: 4..60) erano scritti nella scala vecchia: con la
+	// luce "fisica" valevano zero e non si vedevano. E gli scoppi (85000..660000), a due metri da un muro, lo facevano diventare bianco. Tutti e
+	// due adesso hanno una luce larga e uguale (niente punto accecante): tanti lux al centro, che calano fino al bordo. Il sole ne fa 6.5
+	const bool bOld = Intensity < 200.f, bBig = Intensity > 60000.f && Radius > 500.f, bWide = (bOld || bBig) && AEyeTerraDirector::Get(this);
+	if (L->bUseInverseSquaredFalloff == bWide) { L->SetUseInverseSquaredFalloff(!bWide); }
+	if (bWide)
+	{
+		L->SetLightFalloffExponent(bBig ? 3.2f : 2.4f);
+		Intensity = bBig ? 9.f + 15.f * FMath::Min(1.f, Intensity / 660000.f) : FMath::Min(24.f, Intensity * 0.55f);
+		if (bBig) { L->SetVolumetricScatteringIntensity(0.6f); }
+	}
 	L->SetIntensity(Intensity);
 	L->SetVisibility(true);
 	LightLife[i] = Life;
@@ -802,6 +834,31 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	{
 		return;
 	}
+	// (Claude di Manu) un raggio largo che ti arriva addosso era una lama bianca su tutto lo schermo: vicino agli occhi si fa a pezzi e si assottiglia
+	const float Close = FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter);
+	if (Width > 24.f && Close < Width * 5.f && Len > 200.f)
+	{
+		const FVector Dir = D / Len;
+		for (float A = 0.f; A < Len;)
+		{
+			const float Far = FVector::Dist(From + Dir * A, AshCenter), Step = FMath::Min(Len - A, FMath::Max(60.f, Far * 0.35f));
+			const FVector Mid = From + Dir * (A + Step * 0.5f);
+			const float W = FMath::Min(Width, FMath::Max(2.f, (FVector::Dist(Mid, AshCenter) - Step * 0.4f) * 0.11f));
+			A += Step;
+			if (Far < 70.f) { continue; }
+			FEyeParticle P;
+			P.Pos = Mid;
+			P.Size = FVector(Step, W * 0.55f, W * 0.55f);
+			P.Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
+			P.Life = Life;
+			P.Gravity = 0.f;
+			P.Color = FMath::Lerp(Color, FLinearColor::White, 0.12f);
+			P.Emissive = 9.f;
+			P.Flags = Fade;
+			Spawn(P, true);
+		}
+		return;
+	}
 	FEyeParticle P;
 	P.Pos = (From + To) * 0.5f;
 	P.Vel = FVector::ZeroVector;
@@ -815,6 +872,69 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	Spawn(P, true);
 }
 
+void AEyeTerraFX::WaterJet(const FVector& From, const FVector& To, const FVector& Normal, bool bHit, float Width, float Dt)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 50.f) { return; }
+	const FVector Dir = D / Len;
+	const float Speed = 6200.f;
+	auto Some = [Dt](float PerSecond) { const float N = PerSecond * FMath::Min(Dt, 0.05f); return FMath::FloorToInt(N) + (FMath::FRand() < FMath::Frac(N) ? 1 : 0); };
+	for (int32 i = Some(95.f); i > 0; --i)   // l'acqua polverizzata: stretta alla gola, larga in fondo
+	{
+		FEyeParticle P;
+		P.Pos = From + Dir * FMath::FRandRange(0.f, Speed * Dt);
+		P.Vel = Dir * Speed * FMath::FRandRange(0.85f, 1.1f) + FMath::VRand() * 260.f;
+		P.Size = FVector(Width * FMath::FRandRange(0.7f, 1.25f));
+		P.Life = FMath::Clamp(Len / Speed, 0.15f, 2.f) * FMath::FRandRange(0.85f, 1.05f);
+		P.Gravity = 160.f;
+		P.Color = FLinearColor(0.62f, 0.78f, 0.84f) * FMath::FRandRange(0.85f, 1.15f);
+		P.Emissive = 0.55f;
+		P.Flags = EyeFX::Haze;
+		Spawn(P, false);
+	}
+	for (int32 i = Some(150.f); i > 0; --i)   // le gocce pesanti che si staccano e cadono
+	{
+		FEyeParticle P;
+		P.Pos = From + D * FMath::FRand() * 0.8f + FMath::VRand() * Width * 0.3f;
+		P.Vel = Dir * Speed * FMath::FRandRange(0.35f, 0.9f) + FMath::VRand() * 420.f;
+		P.Size = FVector(FMath::FRandRange(5.f, 15.f));
+		P.Life = FMath::FRandRange(0.5f, 1.3f);
+		P.Gravity = 1400.f;
+		P.Color = FLinearColor(0.45f, 0.62f, 0.70f);
+		P.Flags = Collide | AlignVel | Shrink | EyeFX::Drop;
+		Spawn(P, false);
+	}
+	if (!bHit) { return; }
+	const FVector Back = (Dir - Normal * 2.f * FVector::DotProduct(Dir, Normal)).GetSafeNormal();
+	for (int32 i = Some(26.f); i > 0; --i)
+	{
+		FEyeParticle P;
+		P.Pos = To + Normal * Width * 0.4f + FMath::VRand() * Width * 0.6f;
+		P.Vel = Back * FMath::FRandRange(300.f, 1100.f) + Normal * FMath::FRandRange(200.f, 700.f) + FMath::VRand() * 300.f;
+		P.Size = FVector(Width * FMath::FRandRange(1.2f, 2.3f));
+		P.Life = FMath::FRandRange(0.5f, 1.1f);
+		P.Gravity = 300.f;
+		P.Drag = 1.2f;
+		P.Color = FLinearColor(0.68f, 0.80f, 0.85f);
+		P.Emissive = 0.42f;
+		P.Flags = EyeFX::Haze;
+		Spawn(P, false);
+	}
+	for (int32 i = Some(90.f); i > 0; --i)
+	{
+		FEyeParticle P;
+		P.Pos = To + Normal * 20.f;
+		P.Vel = (Back * 0.6f + Normal * 0.7f + FMath::VRand() * 0.8f) * FMath::FRandRange(400.f, 1500.f);
+		P.Size = FVector(FMath::FRandRange(5.f, 13.f));
+		P.Life = FMath::FRandRange(0.6f, 1.4f);
+		P.Gravity = 1400.f;
+		P.Color = FLinearColor(0.45f, 0.62f, 0.70f);
+		P.Flags = Collide | AlignVel | Shrink | EyeFX::Drop;
+		Spawn(P, false);
+	}
+}
+
 void AEyeTerraFX::Lance(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life)
 {
 	const FVector D = To - From;
@@ -822,7 +942,8 @@ void AEyeTerraFX::Lance(const FVector& From, const FVector& To, const FLinearCol
 	if (Len < 1.f) { return; }
 	const FVector Dir = D / Len;
 	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
-	auto WideAt = [&](const FVector& P) { return Width * FMath::Clamp(FVector::Dist(P, AshCenter) / 30000.f, 0.08f, 1.f); };
+	// (vicinissimo agli occhi si assottiglia: un raggio che cade a un metro riempiva mezzo schermo di bianco)
+	auto WideAt = [&](const FVector& P) { const float Far = FVector::Dist(P, AshCenter); return FMath::Min(Width * FMath::Clamp(Far / 30000.f, 0.08f, 1.f), FMath::Max(3.f, Far * 0.12f)); };
 	auto Indoors = [&](const FVector& P, float R) { return Shelter.IsValid() && FromRooms(P) < R; };   // (sparano da fuori: nelle stanze non passano)
 	// il filo: a pezzi, ognuno largo quanto basta per la sua distanza
 	const int32 Segs = FMath::Clamp(FMath::CeilToInt(Len / 2500.f), 3, 28);
@@ -874,9 +995,11 @@ void AEyeTerraFX::Shell(const FVector& From, const FVector& To, const FLinearCol
 	const FVector D = To - From;
 	const float Len = D.Size();
 	if (Len < 1.f) { return; }
+	EyeBlast::Whizz(this, From, To, Speed, true);
 	const FVector Dir = D / Len;
 	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
-	const float W = Width * FMath::Clamp(FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter) / 30000.f, 0.12f, 1.f);
+	const float Far = FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter);
+	const float W = FMath::Min(Width * FMath::Clamp(Far / 30000.f, 0.12f, 1.f), FMath::Max(6.f, Far * 0.2f));
 	for (int32 i = 0; i < 9; ++i)
 	{
 		const float Back = i == 0 ? 0.f : FMath::FRandRange(0.5f, 4.5f) * W;

@@ -148,6 +148,9 @@ public:
 	bool IsCelestial() const { return Kind == EEyeEnemyKind::Celestial || Kind == EEyeEnemyKind::Seraph || Kind == EEyeEnemyKind::Wheel; }
 	bool IsHuman() const { return Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute || Kind == EEyeEnemyKind::Civilian || Kind == EEyeEnemyKind::Trader; }
 	bool IsDaisy() const { return Kind == EEyeEnemyKind::Mourner || Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter; }
+	/** (Claude di Manu) I BANDITI sono sagome nere con la testa a margherita (Tools/margherite_blender.py), come le vecchie margherite. */
+	bool HasFlower() const { return IsDaisy() || ((Kind == EEyeEnemyKind::Bandit || Kind == EEyeEnemyKind::Brute) && !EyeTeam::IsFaction(Team) && Team != EyeTeam::Skulls); }
+	FLinearColor PetalColor() const { return Kind == EEyeEnemyKind::Raider || Kind == EEyeEnemyKind::Cutter ? FLinearColor(0.42f, 0.015f, 0.015f) : FLinearColor(0.78f, 0.76f, 0.7f); }
 	uint8 GetTeam() const { return Team; }
 	bool IsAlly() const { return Team == EyeTeam::Allies; }
 	bool IsTrader() const { return Kind == EEyeEnemyKind::Trader; }

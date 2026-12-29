@@ -50,6 +50,7 @@ namespace EyeTerra
 		}
 		void Line(const FVector& A, const FVector& B, float R, uint8 T, bool bOverwrite = false)
 		{
+			T = Carved(T & 0x7F) | (T & 0x80);   // (Claude di Manu) rami, punte, aste: pezzi scolpiti, non pile di pannelli
 			const float Len = FVector::Dist(A, B);
 			const int32 Steps = FMath::Max(1, FMath::CeilToInt(Len * 2.f));
 			for (int32 i = 0; i <= Steps; ++i)

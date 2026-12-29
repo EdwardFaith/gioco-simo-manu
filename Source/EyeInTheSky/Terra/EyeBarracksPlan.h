@@ -22,11 +22,16 @@ namespace EyeConquest { enum class EPointKind : uint8; }
 
 namespace EyeBase
 {
-	/** I mobili: SM_ARR_<R|O|V|P>_<nome> (Tools/arredi_blender.py). Il davanti guarda verso +X, l'origine e' a terra in mezzo. */
+	/** I mobili: SM_ARR_<R|O|V|P>_<nome> (Tools/arredi_blender.py). Il davanti guarda verso +X, l'origine e' a terra in mezzo.
+	 *  Da Eggs in poi (Tools/dentro_caserme_blender.py) sono di una fazione sola: il nido dei Fnord, la sala di preghiera dei Fedeli,
+	 *  l'officina dei Seguaci. */
 	enum EProp : uint8
 	{
 		Bunk = 0, Locker, Table, Rack, Shelf, MapTable, Console, Desk, Throne, MedBed, Cabinet, Kitchen, Barrel, Crates, Banner,
 		Chandelier, LampPost, Idol, Sofa,
+		Eggs, Queen, Cocoon, Nest,                  // V: uova, l'uovo gigante, il bozzolo appeso, il nido
+		Altar, Pew, Candles, Font, Censer,          // O: altare, panca, candelabro, fonte, incensiere appeso
+		Bench, Cradle, Welder, Engine, Charger,     // R: banco, robot smontato, braccio che salda, motore appeso, nicchia di ricarica
 		Sleep,   // (costruzioni) dove dorme chi sta in caserma, in piedi contro il muro: culla di ricarica, nicchia, alveare (SM_MOB_*, Tools/mobili_blender.py)
 		NumProps
 	};

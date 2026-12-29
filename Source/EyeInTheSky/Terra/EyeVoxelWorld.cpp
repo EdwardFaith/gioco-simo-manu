@@ -208,7 +208,7 @@ namespace
 	// ----------------------------------------------------------------------
 	struct FSkin
 	{
-		enum : uint8 { Full = 1, Natural = 2, Scar = 4, Glass = 8 };
+		enum : uint8 { Full = 1, Natural = 2, Scar = 4, Glass = 8, Box = 16 };
 		struct FPt { FVector3f Off; FVector3f N; bool bSoft; };
 		static constexpr int32 Pad = 3;
 		int32 NX = 0, NY = 0, NZ = 0, SX = 0, SY = 0, SZ = 0;
@@ -235,6 +235,7 @@ namespace
 			if (IsThin(T)) { return 0; }
 			const uint8 B = T & 0x7F;
 			if (B == LeafDark || B == LeafGold || B == Rail) { return 0; }   // (foglie e ringhiere: le fa EyeThinShapes.inl)
+			if (IsCrate(T) || B == GoodsRed || B == GoodsYellow || B == GoodsBlue || B == Lamp || B == Electronics) { return Full | Box; }   // casse e merce: scatole dritte
 			return Full | (IsGrown(T) && B != Hull ? Natural : 0) | (Block(T).Surface == ESurface::Glass || Block(T).Emissive > 0.f ? Glass : 0);
 		}
 		void Close()
@@ -259,7 +260,7 @@ namespace
 				if (V & Full) { Bits |= 1 << o; All &= V; }
 				Any |= V;
 			}
-			if (Bits == 0 || Bits == 255 || (Any & Scar)) { return R; }   // rotto: si vedono i cubi
+			if (Bits == 0 || Bits == 255 || (Any & (Scar | Box))) { return R; }   // rotto: si vedono i cubi
 			const bool bNat = (All & Natural) != 0;
 			if (!bNat)
 			{
@@ -299,7 +300,7 @@ namespace
 			const int32 I0 = FMath::Min((int32)Fi, 127);
 			const float Q = FMath::Lerp(Far.V[I0], Far.V[I0 + 1], Fi - I0);
 			bool bCarved = bRock;   // scolpito: si liscia fino in fondo anche dove e' sottile (piume, corna, denti)
-			for (int32 o = 0; o < 8 && bCarved; ++o) { if (Bits >> o & 1) { bCarved = IsCarved(Type[C(X - 1 + (o & 1), Y - 1 + ((o >> 1) & 1), Z - 1 + (o >> 2))]); } }
+			for (int32 o = 0; o < 8 && bCarved; ++o) { if (Bits >> o & 1) { const uint8 Ty = Type[C(X - 1 + (o & 1), Y - 1 + ((o >> 1) & 1), Z - 1 + (o >> 2))], Tb = Ty & 0x7F; bCarved = IsCarved(Ty) || Tb == EggGlow || Tb == FungusGlow || Tb == JellyGlow || Tb == Chitin; } }
 			const float Lim = (bCarved ? 0.8f : 0.5f) + (bCarved ? 0.3f : 0.6f) * FMath::Clamp((G / (0.3125f * FMath::Exp(-Q * Q / 2.42f)) - 0.65f) / 0.25f, 0.f, 1.f);
 			R.Off = R.N * (FMath::Clamp(Q, -Lim, Lim) * (float)VoxelSize);
 			R.bSoft = true;
@@ -2230,6 +2231,8 @@ void AEyeVoxelWorld::LaunchMesh(FEyeVoxColumn& C, uint8 Mask, bool bUrgent)
 		W->Scars[dy][dx] = N->Scars;
 		for (int32 s = 0; s < SectionsPerColumn; ++s) { W->S[dy][dx][s] = N->Sections[s]; }
 	}
+	static const bool bSpy = FParse::Param(FCommandLine::Get(), TEXT("EyePelleSpia"));   // quanti blocchi rotti (li' niente pelle) ha ogni colonna
+	if (bSpy && C.Scars.IsValid() && C.Scars->Num()) { UE_LOG(LogTemp, Display, TEXT("EyePelle: colonna %d %d, %d rotti, a %.0f s"), C.Key.X, C.Key.Y, C.Scars->Num(), GetWorld()->GetTimeSeconds()); }
 	// quello che si rompe sotto gli occhi passa davanti; il mondo che arriva da lontano sta in sottofondo
 	C.MeshTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [W]() { return MeshColumn(*W); }, bUrgent ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::BackgroundNormal);
 }

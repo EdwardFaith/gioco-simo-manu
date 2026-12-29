@@ -57,8 +57,8 @@ class UEyeShieldSkin : public USceneComponent
 	GENERATED_BODY()
 public:
 	UEyeShieldSkin() { PrimaryComponentTick.bCanEverTick = true; }
-	/** R, H: raggio e altezza (cm); Square: 5 la pianta quadra delle caserme, 2 tonda; U, V: quanto valgono in cima le coordinate della cupola; Big: quanto e' tutto piu' grosso. */
-	static UEyeShieldSkin* Wear(UEyeMesh* InDome, double InR, double InH, float InSquare, float U, float V, float Big);
+	/** R, H: raggio e altezza (cm); Square: 5 la pianta quadra delle caserme, 2 tonda; Big: quanto e' tutto piu' grosso. */
+	static UEyeShieldSkin* Wear(UEyeMesh* InDome, double InR, double InH, float InSquare, float Big);
 	static UEyeShieldSkin* Of(const USceneComponent* InDome);
 	void SetStyle(int32 InStyle);
 	/** A ogni fotogramma: quanto si vede, e quanto e' salita dal suolo. bOn: accesa (i pezzi volanti se ne vanno piano per conto loro). */
@@ -68,6 +68,8 @@ public:
 	/** Il colore dello scudo di questa fazione (scintille e lampi). */
 	static FLinearColor Color(int32 InStyle);
 	int32 GetStyle() const { return Style; }
+	/** La cupola a esagoni di Manu (predoni e nessuno), null per le tre fazioni. */
+	UMaterialInstanceDynamic* Plain() const { return Style < 0 || Style > 2 ? Skin.Get() : nullptr; }
 
 	virtual void TickComponent(float Dt, ELevelTick Type, FActorComponentTickFunction* Fn) override;
 
@@ -78,7 +80,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Wings;
 	FVector4f Hits[4] = { FVector4f(0, 0, 0, 9), FVector4f(0, 0, 0, 9), FVector4f(0, 0, 0, 9), FVector4f(0, 0, 0, 9) };
 	double R = 2000.0, H = 1500.0;
-	float Square = 5.f, UMax = 1.f, VMax = 1.f, Big = 1.f, Up = 0.f, Force = 1.f, SwapT = 0.f;
+	float Square = 5.f, Big = 1.f, Up = 0.f, Force = 1.f, SwapT = 0.f;
 	int32 Style = -1, NextHit = 0;
 	bool bOn = false, bNear = false, bLive = false;
 };
