@@ -55,7 +55,11 @@ float crepa = ROMPE < 0.001 ? 0.0 : saturate(ROMPE * 6.0) * linea;
 float forza = 0.035 + 0.30 * orlo + linea * (0.10 + 0.5 * onda) + 0.10 * cella + 0.8 * tocca;
 forza += onde * (0.55 + 1.6 * linea) + brucia * (1.6 + 2.5 * linea) + crepa * 0.9;
 float3 tinta = lerp(C.rgb, float3(0.85, 0.95, 1.0), saturate(onde * 0.35 + brucia * 0.6));
-return tinta * forza * sale * resta * K * 1.6;
+float3 esce = tinta * forza * sale * resta * K * 1.6;
+// di notte l'occhio si apre e lo scudo accecava (tutto il resto diventava nero): oltre una certa luce sale piano. I colpi e la rottura restano forti
+float occhio = max(View.PreExposure, 0.02), lum = max(max(esce.r, max(esce.g, esce.b)) * occhio, 1.0e-4), tetto = 0.22 + 1.4 * saturate(onde + brucia);
+float piega = lum <= 0.16 ? lum : 0.16 + tetto * (1.0 - exp(-(lum - 0.16) / tetto));
+return esce * piega / lum;
 """, UV=m.n("TextureCoordinate"), VC=m.n("VertexColor"), N=m.n("VertexNormalWS"), V=m.n("CameraVectorWS"), TIME=m.n("Time"), SD=m.n("SceneDepth"), PD=m.n("PixelDepth"),
     REL=m.rel(), U0=m.vec("Urto0", (0, 0, 0, 100)), U1=m.vec("Urto1", (0, 0, 0, 100)), U2=m.vec("Urto2", (0, 0, 0, 100)), ROMPE=m.num("Rompe", 0.0),
     SALE=m.num("Sale", 1.0), C=m.vec("Colore", (0.2, 0.5, 1, 1)), K=m.num("Forza", 1.0))

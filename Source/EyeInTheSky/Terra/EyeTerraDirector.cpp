@@ -509,7 +509,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const float Twilight = FMath::Max(1.f-EyeMotion::Ease((float(Sky->GetSunDir().Z)+0.14f)/0.4f), 1.f - Sky->GetDaylight());
 		NightGrade=FMath::Lerp(NightGrade,Twilight,EyeMotion::Blend(1.7f,Dt));
 		WetGrade=FMath::Lerp(WetGrade,Cover,EyeMotion::Blend(1.2f,Dt));
-		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f));
+		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f)*(1.f+0.7f*(1.f-Sky->GetDaylight())));   // (la luna: i nemici si devono distinguere)
 		// (Claude di Manu) il sole dentro i cubetti: M_Voxel e gli altri ci fanno le piccole ombre (Tools/build_cubetti_mondo.py)
 		if (UMaterialParameterCollectionInstance* MPS = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
 		{
@@ -540,7 +540,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			MPT->SetVectorParameterValue(TEXT("Patina"), bNoCoat || !FMath::IsWithin(WeatherPlanet, 0, (int32)UE_ARRAY_COUNT(Coat)) ? FLinearColor(0.f, 0.f, 0.f, 0.f) : Coat[WeatherPlanet]);
 		}
 		Sun->SetBloomScale(EyeLook::Shafts() * (1.f - Cover) * (1.f - ShadeGrade));   // i raggi attorno al sole, quando non e' coperto
-		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f)));
+		Sun->SetLightColor(FMath::Lerp(SL.SunColor,FLinearColor(0.58f,0.76f,1.f),FMath::Min(0.92f,Shower*0.38f+Fl*0.66f+0.62f*(1.f-Sky->GetDaylight()))));   // (di notte luce di luna, non rosso mattone)
 		// (Claude di Manu) LA LUCE DELL'ARIA NON HA COLORE: il cielo verde (o color brace) illuminava tutto di quel colore solo, e
 		// quello che non era verde - armi, muri, ombre - diventava nero, come se i colori non si caricassero. Il colore del pianeta
 		// resta nel cielo e nella foschia; quello che arriva sulle cose e' quasi bianco. Si toglie dalla luce la tinta che ha il cielo
@@ -549,9 +549,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const uint8 St = CityStyle(WeatherPlanet);
 			const bool bEmber = WeatherPlanet == 1 || WeatherPlanet == 6 || WeatherPlanet == 10;
 			FLinearColor Air = St == 2 ? FLinearColor(1.30f, 0.91f, 1.16f) : (bEmber ? FLinearColor(0.88f, 1.02f, 1.22f) : FLinearColor(1.06f, 1.f, 0.94f));
-			const float Lift = St == 2 ? 1.7f : 1.12f;   // e un po' piu' forte: nelle ombre si deve leggere di che cosa e' fatto
+			const float Lift = St == 2 ? 1.95f : 1.12f;   // e un po' piu' forte: nelle ombre si deve leggere di che cosa e' fatto
 			// di notte la luce e' quella della luna: fredda, appena piu' forte (il cielo di ogni pianeta non e' piu' blu: la vecchia correzione arancione tingeva tutto di fango)
-			Air = FMath::Lerp(Air * Lift, (St == 2 ? FLinearColor(1.18f, 1.f, 1.02f) * 1.75f : FLinearColor(0.90f, 1.f, 1.16f) * 1.35f), Twilight);
+			Air = FMath::Lerp(Air * Lift, (St == 2 ? FLinearColor(1.08f, 1.f, 1.08f) * 3.2f : FLinearColor(0.90f, 1.f, 1.16f) * 1.7f), Twilight);
 			Air = FMath::Lerp(Air, FLinearColor::White, SpaceK);
 			static const bool bOldAir = FParse::Param(FCommandLine::Get(), TEXT("EyeAriaVecchia"));   // per confrontare
 			if (bOldAir) { Air = FLinearColor::White; }
@@ -563,7 +563,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			if (UMaterialParameterCollectionInstance* MPA = PlanetMPC ? GetWorld()->GetParameterCollectionInstance(PlanetMPC) : nullptr)
 			{
 				static const float Fill = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeRiempi="), V); return V; }();
-				const float Day = FMath::Lerp(St == 2 ? 0.17f : 0.115f, 0.030f, Twilight) * (1.f - 0.85f * ShadeGrade);   // (sotto le nubi dei Fnord le trincee erano nere)
+				const float Day = FMath::Lerp(St == 2 ? 0.23f : 0.115f, St == 2 ? 0.040f : 0.030f, Twilight) * (1.f - 0.85f * ShadeGrade);   // (sotto le nubi dei Fnord le trincee erano nere)
 				MPA->SetVectorParameterValue(TEXT("Aria"), FLinearColor(0.80f, 0.93f, 1.12f) * (Fill * FMath::Lerp(Day, 0.055f, SpaceK)));
 			}
 		}

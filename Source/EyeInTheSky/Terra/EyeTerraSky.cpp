@@ -220,6 +220,9 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	Time += Dt;
+	// (Claude di Manu) -EyeOra=0.86: ogni prova parte a quell'ora e ci resta (0.13 mattina, 0.33 mezzogiorno, 0.64 tramonto, 0.86 notte)
+	static const float TestHour = [] { float V = -1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeOra="), V); return V; }();
+	if (TestHour >= 0.f) { DayTime = FMath::Frac(TestHour); }
 	if (!bFrozen)
 	{
 		const float Before = DayTime;
